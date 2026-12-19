@@ -141,7 +141,9 @@ comparison:
         $F_{\mathrm{ED}} \le F_{\mathrm{vN}} \le F_2$. On repulsive 2D Hubbard ($U/t=4$),
         $\hat{P}_{\mathbf{k}=0}$ VAP at $M=8$ recovers $94.8\%$ ($2\times 4$) and $67.3\%$ ($4\times
         4$); full space-group + spin-flip projection ($\lvert G\rvert = 256$, GPU) at $M=16$ reaches
-        $92.65\%$ ($U/t=4$) and $77.27\%$ ($U/t=8$) on $4\times 4$ with zero sign problem.
+        $92.65\%$ ($U/t=4$) and $77.27\%$ ($U/t=8$) on $4\times 4$ with zero sign problem. The
+        $\lvert G\rvert = 256$ rows come from `hubbard4x4_hpc.csv`; the script and run outputs behind that
+        file are not in the repository, so these two numbers cannot be regenerated from committed code.
     - target: "Quantum impurities: SIAM & symmetric 2CK (`2105.01088`)"
       calculation: >-
         [Boutin–Bauer LCGS optimization, exact two-copy Rényi-2 entropy, and symmetric 2CK fixed

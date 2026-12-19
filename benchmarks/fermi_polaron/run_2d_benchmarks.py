@@ -23,6 +23,182 @@ from gaussianx.models import fermi_polaron as fp
 OUT_DIR = Path(__file__).resolve().parent
 
 
+def _plot_fig3(
+    *,
+    xs_rad,
+    E_pol,
+    E_mol_disc,
+    fine_anchors,
+    x_cross_disc,
+    e_cross_disc,
+    Z_pol,
+    Z_mol,
+    Z_B,
+    Z_M,
+    inv_kFa_cart,
+    k0_vals,
+    cart_disp,
+    x_c_cart,
+    rad_dp_inv,
+    cart_dp_inv,
+    outdir,
+) -> None:
+    """Draw Fig. 3 (crossing, residues, heavy-impurity dispersion) from arrays; labels state the grids used."""
+    with plotting.style():
+        fig, axes = plt.subplots(1, 3, figsize=(10.5, 3.25))
+
+        # (a) Equal-mass radial polaron vs molecule energy
+        ax = axes[0]
+        grid_lbl = rf"$\delta_p = k_F/{rad_dp_inv}$"
+        ax.plot(xs_rad, E_pol, "-", color=plotting.BLUE, lw=1.35, label=f"NGS polaron ($N_f$), {grid_lbl}")
+        ax.plot(xs_rad, E_mol_disc, "-", color=plotting.RUST, lw=1.35, label=f"NGS molecule ($N_f+1$), {grid_lbl}")
+        # The k_F/40 anchors are an independent grid check only when the curves use another spacing.
+        if rad_dp_inv != 40:
+            fx = np.array(list(fine_anchors.keys()))
+            ax.plot(
+                fx,
+                [fine_anchors[v][0] for v in fx],
+                "o",
+                ms=3.8,
+                mfc="none",
+                color=plotting.BLUE,
+                label=r"$\delta_p = k_F/40$ check",
+            )
+            ax.plot(
+                fx,
+                [fine_anchors[v][1] for v in fx],
+                "o",
+                ms=3.8,
+                mfc="none",
+                color=plotting.RUST,
+            )
+        ax.axvline(x_cross_disc, color=plotting.GRAY, ls=":", lw=0.9)
+        ax.plot([x_cross_disc], [e_cross_disc], "*", color=plotting.INK, ms=6.5, zorder=5)
+        ax.text(
+            x_cross_disc + 0.08,
+            e_cross_disc + 0.12,
+            rf"$x_c \approx {x_cross_disc:.2f}$",
+            fontsize=7.5,
+            color=plotting.INK,
+        )
+        ax.set_xlim(0.0, 4.05)
+        ax.set_ylim(-0.82, 0.48)
+        ax.set_xlabel(r"$(k_F a_{\mathrm{2D}})^{-1}$")
+        ax.set_ylabel(r"$(E - E_{\mathrm{FS}} + E_B) / E_F$")
+        ax.set_title(r"(a) Polaron–molecule crossing ($m_{\mathrm{imp}}=m_b$)")
+        ax.legend(loc="upper right", fontsize=7.0)
+
+        # (b) Residues Z, Z_mol, Z_B, Z_M
+        ax = axes[1]
+        ax.plot(xs_rad, Z_pol, "-", color=plotting.BLUE, lw=1.3, label=r"Polaron $\mathcal{Z}$")
+        ax.plot(xs_rad, Z_mol, "--", color=plotting.GRAY, lw=1.1, label=r"Molecular $\mathcal{Z}_{\mathrm{mol}}$")
+        mask_m = xs_rad >= 0.99
+        ax.plot(xs_rad[mask_m], Z_B[mask_m], "-", color=plotting.RUST, lw=1.3, label=r"$\mathcal{Z}_B$ ($(k_F a_X)^{-1}=4$)")
+        ax.plot(xs_rad[mask_m], Z_M[mask_m], ":", color=plotting.INK, lw=1.3, label=r"Yosida $\mathcal{Z}_M$")
+        ax.axvline(x_cross_disc, color=plotting.GRAY, ls=":", lw=0.9)
+        ax.set_xlim(0.0, 4.05)
+        ax.set_ylim(0.0, 1.02)
+        ax.set_xlabel(r"$(k_F a_{\mathrm{2D}})^{-1}$")
+        ax.set_ylabel(r"Quasiparticle / molecular residue")
+        ax.set_title(r"(b) Residues across transition ($m_{\mathrm{imp}}=m_b$)")
+        ax.legend(loc="center right", fontsize=6.8)
+
+        # (c) Heavy impurity 2D Cartesian dispersion E(K0) - E(0)
+        ax = axes[2]
+        colors = [plotting.BLUE, plotting.GRAY, plotting.INK, plotting.RUST, plotting.TEAL]
+        markers = ["o", "s", "^", "v", "D"]
+        for xv, col, mk in zip(inv_kFa_cart, colors, markers):
+            ax.plot(
+                k0_vals,
+                cart_disp[xv] * 1e2,
+                f"{mk}-",
+                color=col,
+                ms=3.8,
+                lw=1.15,
+                label=rf"$(k_F a_{{\mathrm{{2D}}}})^{{-1}}={xv:.2f}$",
+            )
+        ax.axhline(0.0, color=plotting.GRAY, ls="--", lw=0.7)
+        ax.set_xlim(0.0, 1.55)
+        ax.set_xlabel(r"$K_0 / k_F$")
+        ax.set_ylabel(r"$[E(K_0) - E(0)] / E_F \times 10^2$")
+        ax.set_title(
+            rf"(c) Heavy impurity ($m_{{\mathrm{{imp}}}}=5m_b$, $\delta_p=k_F/{cart_dp_inv}$, $x_c\approx{x_c_cart:.2f}$)"
+        )
+        ax.legend(loc="upper left", fontsize=6.8)
+
+        plotting.savepdf(fig, outdir / "fig3_2d_polaron_molecule.pdf")
+        plt.close(fig)
+
+
+def plot_fig3_from_csv(outdir: Path) -> None:
+    """Re-draw Fig. 3 from the saved ``fig3_2d_polaron_molecule.csv`` without recomputing."""
+    groups: dict[tuple[str, str], list[list[str]]] = {}
+    with open(outdir / "fig3_2d_polaron_molecule.csv", newline="") as f:
+        for row in csv.DictReader(f):
+            groups.setdefault((row["section"], row["param"]), []).append(
+                [row[c] for c in ("x", "y1", "y2", "y3", "y4")]
+            )
+
+    def one(section: str) -> tuple[str, np.ndarray]:
+        keys = [k for k in groups if k[0] == section]
+        if len(keys) != 1:
+            raise ValueError(f"expected one parameter label for {section}, found {keys}")
+        rows = groups[keys[0]]
+        return keys[0][1], np.array([[float(v) if v != "" else np.nan for v in r] for r in rows])
+
+    lbl_e, rad_e = one("radial_energy")
+    _, rad_z = one("radial_residue")
+    _, rad_f = one("radial_fine")
+    lbl_c, _ = one("cartesian_jump")
+    rad_dp_inv = int(lbl_e.split("dp=kF/")[1].split("_")[0])
+    cart_dp_inv = int(lbl_c.split("dp=kF/")[1].split("_")[0])
+    xs_rad, E_pol, E_mol_disc = rad_e[:, 0], rad_e[:, 1], rad_e[:, 2]
+    diff = E_mol_disc - E_pol
+    ic = int(np.where(diff < 0)[0][0])
+    x_cross = float(xs_rad[ic - 1] + (xs_rad[ic] - xs_rad[ic - 1]) * diff[ic - 1] / (diff[ic - 1] - diff[ic]))
+    e_cross = float(
+        E_pol[ic - 1] + (E_pol[ic] - E_pol[ic - 1]) * (x_cross - xs_rad[ic - 1]) / (xs_rad[ic] - xs_rad[ic - 1])
+    )
+    cart_keys = sorted(k for k in groups if k[0] == "cartesian_disp")
+    inv_kFa_cart = np.array([float(k[1].split("=")[1]) for k in cart_keys])
+    cart_disp = {
+        xv: np.array([float(r[1]) for r in groups[k]]) for xv, k in zip(inv_kFa_cart, cart_keys)
+    }
+    k0_vals = np.array([float(r[0]) for r in groups[cart_keys[0]]])
+    jump = np.array([[float(r[0]), float(r[1])] for r in groups[("cartesian_jump", lbl_c)]])
+    neg = np.where(jump[:, 1] < 0)[0]
+    if len(neg) > 0 and neg[0] > 0:
+        j = int(neg[0])
+        x_c_cart = float(
+            jump[j - 1, 0] + (jump[j, 0] - jump[j - 1, 0]) * jump[j - 1, 1] / (jump[j - 1, 1] - jump[j, 1])
+        )
+    else:
+        x_c_cart = float("nan")
+    _plot_fig3(
+        xs_rad=xs_rad,
+        E_pol=E_pol,
+        E_mol_disc=E_mol_disc,
+        fine_anchors={float(r[0]): (float(r[1]), float(r[2])) for r in rad_f},
+        x_cross_disc=x_cross,
+        e_cross_disc=e_cross,
+        Z_pol=rad_z[:, 1],
+        Z_mol=rad_z[:, 2],
+        Z_B=rad_z[:, 3],
+        Z_M=rad_z[:, 4],
+        inv_kFa_cart=inv_kFa_cart,
+        k0_vals=k0_vals,
+        cart_disp=cart_disp,
+        x_c_cart=x_c_cart,
+        rad_dp_inv=rad_dp_inv,
+        cart_dp_inv=cart_dp_inv,
+        outdir=outdir,
+    )
+    print(
+        f"Fig. 3 re-drawn from CSV: radial dp=kF/{rad_dp_inv}, Cartesian dp=kF/{cart_dp_inv}, "
+        f"x_c={x_cross:.3f}, E={e_cross:.4f} EF, x_c_cart={x_c_cart:.3f}"
+    )
+
+
 def run_fig3(
     *,
     rad_dp_inv: int = 20,
@@ -206,7 +382,7 @@ def run_fig3(
             w.writerow(
                 [
                     "radial_energy",
-                    "dp=kF/20_nlam=8",
+                    f"dp=kF/{rad_dp_inv}_nlam=8",
                     f"{xv:.4f}",
                     f"{E_pol[i]:.8f}",
                     f"{E_mol_disc[i]:.8f}",
@@ -217,7 +393,7 @@ def run_fig3(
             w.writerow(
                 [
                     "radial_residue",
-                    "dp=kF/20_nlam=8",
+                    f"dp=kF/{rad_dp_inv}_nlam=8",
                     f"{xv:.4f}",
                     f"{Z_pol[i]:.8f}",
                     f"{Z_mol[i]:.8f}",
@@ -233,7 +409,7 @@ def run_fig3(
             w.writerow(
                 [
                     "cartesian_jump",
-                    "m_imp=5_dp=kF/6",
+                    f"m_imp=5_dp=kF/{cart_dp_inv}",
                     f"{xv:.4f}",
                     f"{cart_dE_kF[xv]:.8f}",
                     f"{cart_Z0[xv]:.8f}",
@@ -242,86 +418,25 @@ def run_fig3(
                 ]
             )
 
-    # Plot Fig. 3 (3 clean panels)
-    with plotting.style():
-        fig, axes = plt.subplots(1, 3, figsize=(10.5, 3.25))
-
-        # (a) Equal-mass radial polaron vs molecule energy
-        ax = axes[0]
-        ax.plot(xs_rad, E_pol, "-", color=plotting.BLUE, lw=1.35, label="NGS polaron ($N_f$)")
-        ax.plot(xs_rad, E_mol_disc, "-", color=plotting.RUST, lw=1.35, label="NGS molecule ($N_f+1$)")
-        fx = np.array(list(fine_anchors.keys()))
-        ax.plot(
-            fx,
-            [fine_anchors[v][0] for v in fx],
-            "o",
-            ms=3.8,
-            mfc="none",
-            color=plotting.BLUE,
-            label=r"$\delta_p = k_F/40$ check",
-        )
-        ax.plot(
-            fx,
-            [fine_anchors[v][1] for v in fx],
-            "o",
-            ms=3.8,
-            mfc="none",
-            color=plotting.RUST,
-        )
-        ax.axvline(x_cross_disc, color=plotting.GRAY, ls=":", lw=0.9)
-        ax.plot([x_cross_disc], [e_cross_disc], "*", color=plotting.INK, ms=6.5, zorder=5)
-        ax.text(
-            x_cross_disc + 0.08,
-            e_cross_disc + 0.12,
-            rf"$x_c \approx {x_cross_disc:.2f}$",
-            fontsize=7.5,
-            color=plotting.INK,
-        )
-        ax.set_xlim(0.0, 4.05)
-        ax.set_ylim(-0.82, 0.48)
-        ax.set_xlabel(r"$(k_F a_{\mathrm{2D}})^{-1}$")
-        ax.set_ylabel(r"$(E - E_{\mathrm{FS}} + E_B) / E_F$")
-        ax.set_title(r"(a) Polaron–molecule crossing ($m_{\mathrm{imp}}=m_b$)")
-        ax.legend(loc="upper right", fontsize=7.0)
-
-        # (b) Residues Z, Z_mol, Z_B, Z_M
-        ax = axes[1]
-        ax.plot(xs_rad, Z_pol, "-", color=plotting.BLUE, lw=1.3, label=r"Polaron $\mathcal{Z}$")
-        ax.plot(xs_rad, Z_mol, "--", color=plotting.GRAY, lw=1.1, label=r"Molecular $\mathcal{Z}_{\mathrm{mol}}$")
-        mask_m = xs_rad >= 0.99
-        ax.plot(xs_rad[mask_m], Z_B[mask_m], "-", color=plotting.RUST, lw=1.3, label=r"$\mathcal{Z}_B$ ($(k_F a_X)^{-1}=4$)")
-        ax.plot(xs_rad[mask_m], Z_M[mask_m], ":", color=plotting.INK, lw=1.3, label=r"Yosida $\mathcal{Z}_M$")
-        ax.axvline(x_cross_disc, color=plotting.GRAY, ls=":", lw=0.9)
-        ax.set_xlim(0.0, 4.05)
-        ax.set_ylim(0.0, 1.02)
-        ax.set_xlabel(r"$(k_F a_{\mathrm{2D}})^{-1}$")
-        ax.set_ylabel(r"Quasiparticle / molecular residue")
-        ax.set_title(r"(b) Residues across transition ($m_{\mathrm{imp}}=m_b$)")
-        ax.legend(loc="center right", fontsize=6.8)
-
-        # (c) Heavy impurity 2D Cartesian dispersion E(K0) - E(0)
-        ax = axes[2]
-        colors = [plotting.BLUE, plotting.GRAY, plotting.INK, plotting.RUST]
-        markers = ["o", "s", "^", "v"]
-        for xv, col, mk in zip(inv_kFa_cart, colors, markers):
-            ax.plot(
-                k0_vals,
-                cart_disp[xv] * 1e2,
-                f"{mk}-",
-                color=col,
-                ms=3.8,
-                lw=1.15,
-                label=rf"$(k_F a_{{\mathrm{{2D}}}})^{{-1}}={xv:.2f}$",
-            )
-        ax.axhline(0.0, color=plotting.GRAY, ls="--", lw=0.7)
-        ax.set_xlim(0.0, 1.55)
-        ax.set_xlabel(r"$K_0 / k_F$")
-        ax.set_ylabel(r"$[E(K_0) - E(0)] / E_F \times 10^2$")
-        ax.set_title(rf"(c) Heavy impurity ($m_{{\mathrm{{imp}}}}=5m_b,\, x_c\approx{x_c_cart:.2f}$)")
-        ax.legend(loc="upper left", fontsize=6.8)
-
-        plotting.savepdf(fig, OUT_DIR / "fig3_2d_polaron_molecule.pdf")
-        plt.close(fig)
+    _plot_fig3(
+        xs_rad=xs_rad,
+        E_pol=E_pol,
+        E_mol_disc=E_mol_disc,
+        fine_anchors=fine_anchors,
+        x_cross_disc=x_cross_disc,
+        e_cross_disc=e_cross_disc,
+        Z_pol=Z_pol,
+        Z_mol=Z_mol,
+        Z_B=Z_B,
+        Z_M=Z_M,
+        inv_kFa_cart=inv_kFa_cart,
+        k0_vals=k0_vals,
+        cart_disp=cart_disp,
+        x_c_cart=x_c_cart,
+        rad_dp_inv=rad_dp_inv,
+        cart_dp_inv=cart_dp_inv,
+        outdir=OUT_DIR,
+    )
 
     elapsed = time.perf_counter() - t0
     print(f"=== Fig. 3 complete in {elapsed:.1f} s ===")
@@ -562,9 +677,15 @@ def main():
     parser.add_argument("--cart-dp-inv", type=int, default=6, help="Inverse Cartesian spacing k_F/dp (default: 6).")
     parser.add_argument("--cart-klam", type=float, default=4.0, help="Cartesian UV cutoff k_lam/k_F (default: 4.0).")
     parser.add_argument("--outdir", type=Path, default=OUT_DIR, help="Output directory.")
+    parser.add_argument(
+        "--plot-fig3-only", action="store_true", help="Re-draw Fig. 3 from the saved CSV without recomputing."
+    )
     args = parser.parse_args()
     OUT_DIR = Path(args.outdir)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
+    if args.plot_fig3_only:
+        plot_fig3_from_csv(OUT_DIR)
+        return
     t_all = time.perf_counter()
     with jax.enable_x64():
         s3 = run_fig3(

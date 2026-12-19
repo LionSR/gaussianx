@@ -83,6 +83,8 @@ def compute_all() -> dict[str, np.ndarray]:
             xs_10[p_idx] = xs
             n_plotted = 0
             for k_idx, aeff in enumerate(a_list_10):
+                # Outside the model (a_eff <= a_eff,-(U)): left as NaN and not drawn.
+                # This omits 6 of 19 curves at a_B/L_U = 0.7 and 2 of 19 at 0.9.
                 if np.isfinite(a_m) and a_m < 0.0 and aeff <= a_m + 0.05:
                     continue
                 E_10[p_idx, k_idx] = np.asarray(mod.energy(jnp.asarray(xs), float(aeff), n0_10)) * scale_9
@@ -282,6 +284,7 @@ def render_standalone_figs(data: dict[str, np.ndarray]) -> None:
         cb10.set_label(r"$a_{\mathrm{eff}}\sigma_g^{-1/2}$", fontsize=10, labelpad=5)
         cb10.ax.tick_params(labelsize=8.5, length=3.5)
 
+        # Panel titles copied from the published figure; the landscapes are not classified here.
         titles_10 = ["1st order transition", "critical point", "crossover"]
         pan_10 = ["a)", "b)", "c)"]
         axes10 = []

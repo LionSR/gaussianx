@@ -250,3 +250,20 @@ def test_fermion_twist_is_smooth_where_it_vanishes():
     exact = psi @ np.asarray(fock.expm_herm(math.pi * np.asarray(n_ops[0]), 1j) @ c_ops[0] @ c_ops[1]) @ psi
     np.testing.assert_allclose(fermion_twist.fermion_twisted_expect(Gm, alpha, jnp.stack([c0, c1])), exact, atol=1e-13)
     np.testing.assert_allclose(fermion_twist.fermion_twisted_2pt(Gm, alpha, c0, c1), exact, atol=1e-13)
+
+
+def test_twist_matrix_pfaffian_matches_ed():
+    """perm_sign * Pf(B) of the public twist matrix equals the ED value of exp(i alpha . n)."""
+    from gaussianx.gaussian import pfaffian
+
+    with jax.enable_x64():
+        sp_f = fock.FermionFock(3)
+        a1, a2 = sp_f.majorana_ops()
+        A = [np.asarray(x) for x in (*a1, *a2)]
+        K = np.random.default_rng(7).normal(size=(6, 6))
+        rho = np.array(fock.expm_herm(sum(0.25j * (K - K.T)[p, q] * (A[p] @ A[q]) for p in range(6) for q in range(6)), -0.6))
+        rho /= np.trace(rho)
+        alpha = jnp.array([0.4, -1.3, 2.9])
+        B, _, perm_sign = fermion_twist.twist_matrix(jnp.asarray(_majorana_cov_ed(rho, sp_f)), alpha)
+        twist = fock.expm_herm(sum(a * np.asarray(n) for a, n in zip(np.asarray(alpha), sp_f.number_ops())), 1j)
+        np.testing.assert_allclose(perm_sign * pfaffian.pf(B), np.trace(rho @ np.asarray(twist)), atol=1e-12)
