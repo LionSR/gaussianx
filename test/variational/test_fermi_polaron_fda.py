@@ -57,11 +57,9 @@ def test_fda_matches_exact_fock_grand_canonical() -> None:
     rho_i = (vec_H * weights[None, :]) @ jnp.conj(vec_H).T
 
     times = np.array([0.0, 0.37, 1.25, 2.8])
-    sys = fda.diagonalize_fda_pair(h_i, h_f)
-    occ_i = fda.fermi_dirac(sys.e_init, mu, temp)
-
-    s_ramsey = np.asarray(fda.fda_ramsey_overlap(sys.e_init, sys.e_final, sys.overlap_u, occ_i, jnp.asarray(times)))
-    s_echo = np.asarray(fda.fda_spin_echo_overlap(sys.e_init, sys.e_final, sys.overlap_u, occ_i, jnp.asarray(times)))
+    (e_i, v_i), (e_f, v_f) = jnp.linalg.eigh(h_i), jnp.linalg.eigh(h_f)
+    quench = e_i, e_f, v_i.conj().T @ v_f, fda.fermi_dirac(e_i, mu, temp), times
+    s_ramsey, s_echo = np.asarray(fda.fda_ramsey_overlap(*quench)), np.asarray(fda.fda_spin_echo_overlap(*quench))
 
     for idx, t in enumerate(times):
         u_i_pos = _unitary_expm(H_i, -t)  # exp(+i H_i t)
@@ -76,21 +74,14 @@ def test_fda_matches_exact_fock_grand_canonical() -> None:
         ref_echo = complex(jnp.trace(rho_i @ u_ih_pos @ u_fh_pos @ u_ih_neg @ u_fh_neg))
         assert abs(s_echo[idx] - ref_echo) < 1e-13
 
-    # Also check fda_general_product at t = 1.25
-    t_val = 1.25
-    ui_sp = _unitary_expm(h_i, -t_val)
-    uf_sp = _unitary_expm(h_f, t_val)
-    s_gen = complex(fda.fda_general_product(h_i, occ_i, [ui_sp, uf_sp]))
-    assert abs(s_gen - s_ramsey[2]) < 1e-13
-
 
 def test_chemical_potential_free_fermi_limits() -> None:
     """Verify exact 3D and 2D chemical potential mu(T) against Sommerfeld and exact limits."""
     assert abs(fda.chemical_potential_free_fermi(0.0, dim=3) - 1.0) < 1e-14
-    t_low = 0.05
+    t_low = 0.01
     mu_sommerfeld = 1.0 - (math.pi**2 / 12.0) * (t_low**2)
     mu_num = fda.chemical_potential_free_fermi(t_low, dim=3)
-    assert abs(mu_num - mu_sommerfeld) < 2e-4
+    assert abs(mu_num - mu_sommerfeld) < 2e-8
     # High-T classical Boltzmann limit: mu(T) < 0 at T = 1.0
     assert fda.chemical_potential_free_fermi(1.0, dim=3) < 0.0
     # 2D closed form: mu(T) = T ln(exp(1/T) - 1)

@@ -137,7 +137,7 @@ def exact(T, lam, dim):
 
 @jax.jit
 @partial(jax.vmap, in_axes=(0, None, None, None, None))
-def minimize(free, fixed, T, lam, rule) -> minimizers.Minimum:
+def minimize(free, fixed, T, lam, rule) -> minimizers.SolveResult:
     return minimizers.lbfgs(
         free_energy, free, fixed, T, lam, rule, gtol=1e-10, max_steps=200
     )
@@ -192,15 +192,15 @@ def solve(name, T, lam, rule, fine):
         if T == 0:
             fixed["log_n"] = -jnp.inf  # pure reference, ν = 1
         found = minimize(free, fixed, T, lam, rule)
-        best = jnp.argmin(found.value)
-        free = jax.tree.map(lambda leaf: leaf[best], found.x)
+        best = jnp.argmin(found.objective)
+        free = jax.tree.map(lambda leaf: leaf[best], found.value)
         gradient_fine, hessian_min = certify(free, fixed, T, lam, fine)
         row = {
             "converged": found.converged[best],
             "starts_converged": found.converged.sum(),
-            "start_spread": jnp.ptp(found.value),
+            "start_spread": jnp.ptp(found.objective),
             "steps": found.steps[best],
-            "gradient": found.gradient[best],
+            "gradient": found.residual[best],
             "gradient_refined": gradient_fine,
             "hessian_min": hessian_min,
         }
