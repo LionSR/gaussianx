@@ -23,13 +23,13 @@ body:
   id: comparison
   attributes:
     label: Comparison
-    description: What did the paper report? What did you find? Include units and uncertainty where relevant.
+    description: Compare your result with the paper. Include units and uncertainty where relevant.
   validations:
     required: true
 - type: textarea
   id: limits
   attributes:
     label: Limits
-    description: What changed or remains unknown? Give the next check if the claim is still open.
+    description: Mention any settings you changed and what the evidence leaves open.
   validations:
     required: true

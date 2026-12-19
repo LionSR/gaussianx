@@ -21,6 +21,21 @@ _YOSHIDA_W0 = 1.0 - 2.0 * _YOSHIDA_W1
 # ---------------------------------------------------------------------------
 
 
+def _orbital_scaling(diagonal: Array, occupied: Array, floor: float, weight: float = 1.0):
+    r"""Factor the approximate inverse Hessian in the occupied eigenbasis.
+
+    For $S=V\,\mathrm{diag}(\epsilon)V^\dagger$, a variation from orbital
+    $j$ to mode $i$ has approximate curvature $2w(d_i-\epsilon_j)$.
+    Scale by the inverse square root of the clipped curvature before rotating
+    back. The pullback supplies the other factor. Both are fixed throughout
+    one local L-BFGS solve.
+    """
+    eps, V = jnp.linalg.eigh(0.5 * (occupied + occupied.conj().mT))
+    gap = jnp.maximum(diagonal[:, None] - eps[..., None, :], floor)
+    scale = jax.lax.rsqrt(2.0 * weight * gap)
+    return lambda v: (v * scale) @ V.conj().mT
+
+
 def _as_orbitals_or_density(obj) -> tuple[Array | None, Array | None]:
     """Classify input as `(X_orbitals, Gamma_density)` or `(None, Gamma_density)`."""
     if isinstance(obj, FermionGaussian):

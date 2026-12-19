@@ -24,6 +24,27 @@ def _slater_rho0_from_C(C0: jax.Array, space: fock.FermionFock) -> jax.Array:
     return jnp.outer(psi, psi.conj())
 
 
+def _exact_wire(params: dw.DephasingWireParams, rho0: jax.Array, times: np.ndarray | None):
+    """Exact two-point functions, cumulants and relative entropies; without `times`, those of the steady state."""
+    qutip = pytest.importorskip("qutip")
+    L = params.n_sites
+    H, jumps = params.lindblad_operators([qutip.fdestroy(L, j) for j in range(L)])
+    if times is None:
+        states = [qutip.steadystate(H, jumps)]
+    else:
+        options = {"method": "vern9", "atol": 1e-14, "rtol": 1e-13}
+        states = qutip.mesolve(H, qutip.Qobj(np.asarray(rho0), dims=H.dims), times, jumps, options=options).states
+    results = [
+        ng_obs.fock_non_gaussianity_diagnostics(jnp.asarray(rho.full()), fock.FermionFock(L), normal_only=True)
+        for rho in states
+    ]
+    return (
+        np.stack([d.two_pt for d in results]),
+        np.stack([d.cumulant.cumulant for d in results]),
+        np.stack([d.relative_entropy for d in results]),
+    )
+
+
 def test_relative_entropy_and_wick_cumulant_on_pure_and_mixed_gaussian_states():
     """S(rho || rho_G) = 0 (< 1e-13) and G = 0 (< 1e-14) on pure Slater, pure paired HFB, and thermal Gaussian states."""
     with jax.enable_x64():
@@ -83,20 +104,19 @@ def test_dephasing_wire_local_hierarchy_matches_exact_fock_lindblad(L: int):
 
         dt = 0.0025
         n_steps = 200
-        fock_res = dw.exact_dephasing_wire_fock_lindblad(
-            params, rho0, dt, n_steps, stride=50, integrator="gl4"
-        )
+        times = dt * np.arange(0, n_steps + 1, 50)
+        C_exact, G_exact, relative_entropy = _exact_wire(params, rho0, times)
         _, C_hier, G_hier = dw.evolve_four_point_cumulant(
             params, C0, None, dt, n_steps, stride=50, integrator="gl4"
         )
 
-        np.testing.assert_allclose(C_hier, fock_res.C_traj, atol=1.0e-12, rtol=1.0e-12)
-        np.testing.assert_allclose(G_hier, fock_res.G_traj, atol=1.0e-11, rtol=1.0e-11)
+        np.testing.assert_allclose(C_hier, C_exact, atol=1.0e-12, rtol=1.0e-12)
+        np.testing.assert_allclose(G_hier, G_exact, atol=1.0e-11, rtol=1.0e-11)
 
         # Dephasing strictly generates non-Gaussianity from a Gaussian initial state
-        assert float(fock_res.relative_entropy_traj[0]) < 1.0e-13
-        assert float(fock_res.relative_entropy_traj[-1]) > 1.0e-3
-        assert float(fock_res.cumulant_norm_traj[-1]) > 1.0e-2
+        assert float(relative_entropy[0]) < 1.0e-13
+        assert float(relative_entropy[-1]) > 1.0e-3
+        assert np.linalg.norm(G_exact[-1]) > 1.0e-2
 
         # Fast O(L^2) and O(L^4) chain propagators match general hierarchy to < 1e-14
         _, _, C_fast = dw.evolve_local_dephasing_chain_two_point(
@@ -127,14 +147,12 @@ def test_boundary_driven_dephasing_wire_dynamics_and_exact_ness():
         rho0 = _slater_rho0_from_C(C0, space)
 
         # Short-time dynamics match (< 1e-11)
-        fock_dyn = dw.exact_dephasing_wire_fock_lindblad(
-            params, rho0, 0.0025, 120, stride=40, integrator="gl4"
-        )
+        C_exact, G_exact, _ = _exact_wire(params, rho0, 0.0025 * np.arange(0, 121, 40))
         _, C_dyn, G_dyn = dw.evolve_four_point_cumulant(
             params, C0, None, 0.0025, 120, stride=40, integrator="gl4"
         )
-        np.testing.assert_allclose(C_dyn, fock_dyn.C_traj, atol=1.0e-12)
-        np.testing.assert_allclose(G_dyn, fock_dyn.G_traj, atol=1.0e-11)
+        np.testing.assert_allclose(C_dyn, C_exact, atol=1.0e-12)
+        np.testing.assert_allclose(G_dyn, G_exact, atol=1.0e-11)
 
         # Exact NESS solvers (2-point & 4-point cumulant) match stationary Fock Lindblad
         C_ness = dw.solve_two_point_ness(params)
@@ -144,12 +162,10 @@ def test_boundary_driven_dephasing_wire_dynamics_and_exact_ness():
             float(jnp.linalg.norm(dw.four_point_cumulant_rhs((C_ness, G_ness), params)[1]))
             < 1.0e-11
         )
-        fock_ss = dw.exact_dephasing_wire_fock_lindblad(
-            params, rho0, 0.02, 2000, stride=2000, integrator="rk4"
-        )
-        np.testing.assert_allclose(C_ness, fock_ss.C_traj[-1], atol=1.0e-10)
-        np.testing.assert_allclose(G_ness, fock_ss.G_traj[-1], atol=1.0e-10)
-        assert float(fock_ss.relative_entropy_traj[-1]) > 1.0e-4
+        C_steady, G_steady, relative_entropy = _exact_wire(params, rho0, None)
+        np.testing.assert_allclose(C_ness, C_steady[0], atol=1.0e-10)
+        np.testing.assert_allclose(G_ness, G_steady[0], atol=1.0e-10)
+        assert float(relative_entropy[0]) > 1.0e-4
 
         # Uniform current across all bonds in bulk NESS
         currents = dw.bond_current(C_ness, params.h)

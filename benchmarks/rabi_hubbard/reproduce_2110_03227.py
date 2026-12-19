@@ -144,7 +144,6 @@ class UniformQPTChainTask(RabiHubbardTask):
     z2_symmetric: bool = True
     max_bond: int = 24
     seed: int = 42  # random MPS that starts the first coupling
-    max_iter: int = 300  # alternating DMRG/phonon steps; a point that uses all of them is unconverged
 
     @property
     def slug(self) -> str:
@@ -318,7 +317,7 @@ def _run_exact_qpt(task: ExactQPTCheckTask) -> dict[str, Any]:
             z2_symmetric=False,
             multi_start=True,
             tol=1e-7,
-        )
+        ).checked().value
         obs_ev, ov = z2_projected_observables(st_ng, sys_rh)
         mid_l, mid_r = N // 2 - 1, N // 2
         rows.append(
@@ -458,28 +457,27 @@ def _run_uniform_qpt(task: UniformQPTChainTask) -> dict[str, Any]:
     for ratio in task.g_ratios:
         sys_rh = u.with_g(ratio * gc)
         if task.z2_symmetric:
-            st = solve_spin_boson_ngsmps_ground(
+            result = solve_spin_boson_ngsmps_ground(
                 sys_rh,
                 max_bond=task.max_bond,
                 z2_symmetric=True,
                 init_state=prev_sym,
                 tol=1e-7,
-                max_iter=task.max_iter,
                 seed=task.seed,
             )
-            prev_sym = st
+            st = prev_sym = result.value
             obs = spin_boson_observables(st, sys_rh)
             ov = 1.0
         else:
-            st = solve_spin_boson_ngsmps_ground(
+            result = solve_spin_boson_ngsmps_ground(
                 sys_rh,
                 max_bond=task.max_bond,
                 z2_symmetric=False,
                 multi_start=True,
                 tol=1e-7,
-                max_iter=task.max_iter,
                 seed=task.seed,
             )
+            st = result.value
             obs, ov = z2_projected_observables(st, sys_rh)
         c_center = float(abs(obs.corr_xx[mid_l, mid_r]))
         c_half = float(np.mean([abs(obs.corr_xx[i, j]) for i, j in half_pairs]))
@@ -498,7 +496,9 @@ def _run_uniform_qpt(task: UniformQPTChainTask) -> dict[str, Any]:
                 "C_half_scaled": c_half * scale,
                 "n_col0": float(obs.n_collective[0]),
                 "parity_overlap": float(ov),
-                "iterations": len(st.history),
+                "iterations": int(result.steps),
+                "converged": int(bool(result.converged)),
+                "residual": float(result.residual),
             }
         )
     return {"rows": rows, "wall_s": time.perf_counter() - t0}
@@ -519,7 +519,7 @@ def _run_qpt_exp_n10(task: CalibratedQPTN10Task) -> dict[str, Any]:
             z2_symmetric=False,
             multi_start=True,
             tol=1e-7,
-        )
+        ).checked().value
         obs, ov = z2_projected_observables(st, sys_rh)
         row: dict[str, Any] = {
             "trap_shift_khz": float(task.trap_shift_khz),
@@ -554,7 +554,7 @@ def _run_qpt_exp_size(task: CalibratedQPTSizeTask) -> dict[str, Any]:
             z2_symmetric=False,
             multi_start=True,
             tol=1e-7,
-        )
+        ).checked().value
         obs, ov = z2_projected_observables(st, sys_rh)
         c_mid = float(abs(obs.corr_xx[mid_l, mid_r]))
         rows.append(
@@ -598,7 +598,7 @@ def _run_adiabatic_gs(task: AdiabaticQuenchGSTask) -> dict[str, Any]:
                 z2_symmetric=False,
                 multi_start=True,
                 tol=1e-7,
-            )
+            ).checked().value
             obs, _ = z2_projected_observables(st, sys_rh)
             sz_mean = float(np.mean(np.asarray(obs.sigma_z)))
             n0 = float(obs.n_collective[0])
@@ -1636,7 +1636,6 @@ def _uniform_scaling(cfg: SuiteConfig) -> None:
     base = UniformQPTChainTask().seed
     rel = [abs(c / center[24, base, g] - 1.0) for (chi, seed, g), c in center.items() if chi == chi_max]
     rel_seed = [abs(c / center[24, base, g] - 1.0) for (chi, seed, g), c in center.items() if seed == UNIFORM_SEED_CHECK]
-    cap = UniformQPTChainTask().max_iter
     last = cross_rows[-1]
     summary = {
         "largest_ions": N_max,
@@ -1650,7 +1649,7 @@ def _uniform_scaling(cfg: SuiteConfig) -> None:
         "seed_check_center_rel": float(f"{max(rel_seed):.2g}"),
         "projected_lower_from": _projected_lower_from(rows),
         "max_iterations": max(int(r["iterations"]) for r in [*rows, *check_rows]),
-        "unconverged_points": sum(int(r["iterations"]) >= cap for r in [*rows, *check_rows]),
+        "unconverged_points": sum(not r["converged"] for r in [*rows, *check_rows]),
     }
     (BENCH_DIR / "qpt_uniform_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(f"  S5 summary: {summary}", flush=True)

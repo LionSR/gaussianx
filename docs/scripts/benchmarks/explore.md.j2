@@ -38,8 +38,16 @@ search:
 <button type="reset">{{ spec.reset|e }}</button>
 </div>
 </form>
-<p><output aria-live="polite" data-empty="{{ spec.empty|e }}" data-one="{{ spec.result|e }}" data-many="{{ spec.results|e }}">{{ records|length }} {{ spec.results|e }}</output></p>
-<ol class="bench-records">
+{% macro pager(location) -%}
+<nav class="bench-actions bench-pages" aria-label="Results {{ location }}" hidden>
+<button type="button" data-move="-1" aria-controls="bench-results">Previous page</button>
+<span></span>
+<button type="button" data-move="1" aria-controls="bench-results">Next page</button>
+</nav>
+{%- endmacro %}
+<p><output tabindex="-1" aria-live="polite" data-empty="{{ spec.empty|e }}" data-one="{{ spec.result|e }}" data-many="{{ spec.results|e }}">{{ records|length }} {{ spec.results|e }}</output></p>
+{{ pager("above list") }}
+<ol class="bench-records" id="bench-results">
 {% for row in records %}
 <li data-fields='{{ row.fields|tojson }}' data-search="{{ row.search|e }}">
 <div class="bench-record">
@@ -57,4 +65,5 @@ search:
 </li>
 {% endfor %}
 </ol>
+{{ pager("below list") }}
 </div>
