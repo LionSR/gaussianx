@@ -59,7 +59,7 @@ Choose a task to see what the paper reports and what still needs checking. You c
 ### Impurity screening and transport
 
 - [ ] **[Ashida et al. (2018 PRL) · Figs. 1–4](https://sirui-lu.com/gaussianx/benchmarks/impurities/ashida_2018_kondo/#arxiv180105825-fig-2-kondo-screening-length-scaling-and-universal-cloud-collapse)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-screening)<br>
-    **Partial** **System size** Check the quench and cloud curves first, then repeat the conductance scan.
+    **Partial** **System size** Check the quench and cloud curves first, then repeat the conductance scan. `reproduce_1801_05825.py` lists, runs and assembles the 124 points at the published sizes, including half-length, half-step and second-seed checks. These published-size results are pending: they have not been assembled or compared, so the page still shows the reduced sizes.
 
 - [ ] **[Ashida et al. (2018 PRB) · Figs. 7–10](https://sirui-lu.com/gaussianx/benchmarks/impurities/ashida_2018_kondo/#arxiv180203861-fig-8-steady-state-current-plateaus-across-bias-potentials)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-transport)<br>
     **Partial** **System size** Recover the reported GPU traces, fill missing biases and compare both curves with the paper.
