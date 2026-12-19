@@ -59,17 +59,12 @@
   overflow-wrap: anywhere;
 }
 
-.fig-pane:has(.fig-note) {
-  padding-bottom: 0;
-}
-
-/* Align labels, plots and captions across both panes. Stacked panes keep
-   each caption directly below the corresponding plot. */
-.fig-pair-grid.side .fig-pane:has(.fig-note) {
+/* Align the two labels and canvases even when one label wraps. */
+.fig-pair-grid.side .fig-pane {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: subgrid;
-  grid-row: span 3;
+  grid-row: span 2;
 }
 
 .fig-pair-grid.side .fig-pane > :is(.fig-pair-toolbar, .fig-pane-label) {
@@ -180,8 +175,7 @@
   object-fit: contain;
 }
 
-/* The pane label identifies the source. Both captions use the same quiet
-   disclosure and the same reading size, including the no-script layout. */
+/* Each note spans the full comparison width in either plot layout. */
 .md-typeset details.fig-note {
   min-width: 0;
   margin: 0;
@@ -248,7 +242,7 @@
   }
 }
 
-/* A comparison table scrolls inside its calculation pane. */
+/* A comparison table scrolls inside the calculation note. */
 .md-typeset details.fig-calculation > .md-typeset__scrollwrap {
   margin-inline: 0;
   max-width: 100%;

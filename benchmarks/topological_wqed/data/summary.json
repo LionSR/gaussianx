@@ -1,0 +1,251 @@
+{
+  "fig2": {
+    "bound_state_limit": {
+      "0.05": 0.3086419753086419,
+      "0.1": 0.510204081632653,
+      "0.3": 0.7785467128027682,
+      "0.5": 0.8573388203017831,
+      "0.7": 0.8948137326515705
+    },
+    "late_time_mean_t_60_100": {
+      "0.05": 0.29229725400388357,
+      "0.1": 0.5073649770741866,
+      "0.3": 0.7783316034005102,
+      "0.5": 0.8575930194860805,
+      "0.7": 0.894707770415684
+    },
+    "max_abs_diff_ring_vs_contour": 7.327471962526033e-15
+  },
+  "fig3": {
+    "a_bound_state_energies": [
+      [
+        2.3348,
+        2.3751,
+        2.315
+      ],
+      [
+        0.0,
+        -0.0,
+        -0.0136
+      ],
+      [
+        -2.3348,
+        -2.3751,
+        -2.364
+      ]
+    ],
+    "a_max_abs_ca_middle_state": [
+      0.0,
+      3.886968816657464e-17,
+      0.030835457243720055
+    ],
+    "b_inverse_length_mean_std": {
+      "diagonal, Delta=0.0": [
+        [
+          1.099,
+          0.0
+        ],
+        [
+          0.906,
+          0.249
+        ]
+      ],
+      "diagonal, Delta=2.06": [
+        [
+          1.099,
+          0.0
+        ],
+        [
+          0.966,
+          0.231
+        ]
+      ],
+      "off-diagonal, Delta=0.0": [
+        [
+          1.099,
+          0.0
+        ],
+        [
+          1.395,
+          0.338
+        ]
+      ],
+      "off-diagonal, Delta=2.06": [
+        [
+          1.099,
+          0.0
+        ],
+        [
+          1.111,
+          0.375
+        ]
+      ]
+    },
+    "c_exact_maximum_and_delta": [
+      [
+        0.7122255322261941,
+        0.17499999999999993
+      ],
+      [
+        0.5668435316787833,
+        0.08500000000000008
+      ],
+      [
+        0.49219127382059646,
+        0.05500000000000005
+      ],
+      [
+        0.44220693676293793,
+        0.04500000000000004
+      ]
+    ],
+    "c_exact_over_markov_at_delta_0p5": [
+      0.9300554242228328,
+      0.9263009457225497,
+      0.9254147810525278,
+      0.9252611112354671
+    ],
+    "c_max_exact_for_negative_delta": 0.0,
+    "c_smallest_delta_with_bound_state": [
+      0.04500000000000004,
+      0.04500000000000004,
+      0.03500000000000003,
+      0.03500000000000003
+    ]
+  },
+  "fig4": {
+    "cx_r1_to_r4": {
+      "0.1": [
+        -1.0,
+        -0.0,
+        0.0,
+        0.0
+      ],
+      "1.5": [
+        -0.7729,
+        -0.4085,
+        0.456,
+        0.3658
+      ],
+      "5.0": [
+        -0.5875,
+        -0.5055,
+        0.5574,
+        0.498
+      ]
+    },
+    "cz_r1": {
+      "0.1": -1.0,
+      "1.5": -0.5629,
+      "5.0": -0.2028
+    },
+    "max_eigen_residual": 9.073134106889201e-10,
+    "saturation_mu": {
+      "xi=0.1": 1.01,
+      "xi=1.0": 1.54,
+      "xi=2.0": 2.2800000000000002,
+      "xi=3.0": 2.88
+    },
+    "vbs_upper_mu": {
+      "xi=0.1": 1.0,
+      "xi=1.0": 0.46,
+      "xi=2.0": 0.15,
+      "xi=3.0": 0.15
+    },
+    "xi5_plateau_mu_steps": [
+      0.1471,
+      0.4567,
+      0.8024,
+      1.1835,
+      1.5876,
+      2.0039,
+      2.4264,
+      2.8529,
+      3.284,
+      3.722
+    ]
+  },
+  "fig5": {
+    "eit_position_over_Gamma_e": 0.5262126535036927,
+    "lamb_shift_g2_alpha_1_minus_alpha_over_J_1_plus_delta": {
+      "topological": 0.0672,
+      "trivial": 0.0224
+    },
+    "one_emitter_dip_shift": {
+      "single": -4.57820731092351e-05,
+      "topological": 0.0671715935685433,
+      "trivial": 0.02232302717454826
+    },
+    "topological_max_transmission_near_eit": 0.9997299630202068,
+    "trivial_dip_full_width_at_half_maximum_over_Gamma_e": 2.086905335373846,
+    "two_emitter_Delta": 1.6513878188659974,
+    "two_emitter_Gamma_e": 0.022275238742148932
+  },
+  "figS2": {
+    "exact_rate_range_upper_band": [
+      0.2932764286363269,
+      0.3681821758479772
+    ],
+    "markov_rate_minimum": 0.3200003956106177,
+    "max_sum_rule_violation": 4.744264642992785e-13,
+    "middle_bound_state_residue_at_Delta_0": 0.9258569800223417,
+    "unstable_pole_detuning_range_upper_band": [
+      0.9250000000000003,
+      2.1250000000000004
+    ]
+  },
+  "figS3": {
+    "edge_cut_over_power_law_at_check_times": [
+      0.15984205724150743,
+      0.6806204434893581,
+      0.9927109472440098,
+      1.0000143756069295,
+      1.000001293432409
+    ],
+    "fitted_exponent_t_100_1000": -2.982762464740067,
+    "max_rel_diff_ring_vs_contour": 1.5091415894730176e-08,
+    "mean_ratio_to_power_law_t_100_1000": 1.0449018146600104
+  },
+  "figS4": {
+    "topological": {
+      "critical_out_mid_formula": [
+        1.3599999999999999,
+        -1.6400000000000001
+      ],
+      "last_grid_point_before_middle_state_changes": -1.65,
+      "last_grid_point_before_upper_state_changes": 1.3500000000000005
+    },
+    "trivial": {
+      "critical_out_mid_formula": [
+        1.7866666666666666,
+        0.7866666666666666
+      ],
+      "last_grid_point_before_middle_state_changes": 0.7750000000000004,
+      "last_grid_point_before_upper_state_changes": 1.7750000000000004
+    }
+  },
+  "figS5": {
+    "one_emitter_omega0_green_exact_three_level": [
+      6.960666095707554e-07,
+      6.960666095681647e-07,
+      7.07572622267489e-07
+    ],
+    "one_emitter_population_period": 4513350.605251439,
+    "one_emitter_topological_min_population": 5.98212890625958e-08,
+    "one_emitter_trivial_min_population": 0.902998745884224,
+    "two_emitter_topological_max_transfer": 0.9931117325386813,
+    "two_emitter_topological_poles_exact": [
+      0.012208637863902153,
+      0.014073378774288936
+    ],
+    "two_emitter_topological_poles_green": [
+      0.014079139399074918,
+      0.012187812605765548
+    ],
+    "two_emitter_trivial_coupling_markov_exact": [
+      0.0012009383424950106,
+      0.0011910210852716522
+    ],
+    "two_emitter_trivial_max_transfer": 0.9969965654687686
+  }
+}

@@ -28,6 +28,7 @@ from gaussianx.experiment import (
     run_cli,
     runs,
     subcommand_cli,
+    sweep,
     table,
 )
 from gaussianx.experiment.__main__ import main as cli_main
@@ -426,6 +427,37 @@ def test_runs_records_and_table_aggregation(tmp_path: Path):
         df.columns
     )
     assert set(df["N"].tolist()) == {4, 8, 12}
+
+
+def test_sweep_shards_partition_cache_force_and_deduplicate(tmp_path: Path):
+    grid = [SweepConfig(N=n, J=j) for n in (4, 6, 8) for j in (0.5, 1.0, 1.5, 2.0)]
+    calls: list[SweepConfig] = []
+
+    def compute(cfg: SweepConfig, run: Run):
+        calls.append(cfg)
+        return {"energy": -cfg.J * cfg.N}
+
+    def ids(configs, shard):
+        return [r.id for r in sweep(configs, compute, shard=shard, root=tmp_path)]
+
+    everything = ids(grid + grid[:3], None)
+    assert everything == [Run.of(cfg, tmp_path).id for cfg in grid]
+    assert calls == grid
+
+    extended = [SweepConfig(N=10), *reversed(grid)]
+    for count in (1, 2, 3, 5, 16):
+        shards = [ids(grid, (i, count)) for i in range(count)]
+        assert sorted(sum(shards, [])) == sorted(everything)
+        for i, part in enumerate(shards):
+            assert set(part) <= set(ids(extended, (i, count)))
+    assert len(calls) == len(grid) + 1
+
+    forced = sweep(grid, compute, shard=(1, 3), root=tmp_path, force=True)
+    assert forced
+    assert calls[len(grid) + 1 :] == [r.load_config(SweepConfig) for r in forced]
+
+    with pytest.raises(ValueError, match="shard"):
+        sweep(grid, compute, shard=(3, 3), root=tmp_path)
 
 
 def test_run_cli_subcommand_cli_and_module_inspector(

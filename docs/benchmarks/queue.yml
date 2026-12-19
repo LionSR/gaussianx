@@ -9,6 +9,7 @@ groups:
   impurities: Impurity screening and transport
   resolution: Bath resolution and lattice size
   basis: Basis size, sampling and timing
+  cavity: Cavity modes and light–matter coupling
 
 runs:
   knoerzer-ions:
@@ -182,6 +183,23 @@ runs:
       two_channel_sites_total: { measurement: channels, side: local }
     observables: [extrapolated energy, screening profiles]
     compare: Use `--cluster` to check the large-bath extrapolation and the collapse of the screening curves.
+
+  bravyi-lower-bound:
+    group: impurities
+    page: impurity-rank
+    anchor: bravyi-2017-fig-2
+    refs: [fig2]
+    needs: compute
+    target:
+      fermi_modes: 8–40 in steps of 4
+      interaction: [1, 8, 64]
+      lower_bound: semidefinite program of Sec. 5.4 with k = 4
+      gaussian_states: [1, 2]
+    baseline:
+      lower_bound: none, distances are to the lowest variational energy
+      gaussian_states: [1, 2, 3]
+    observables: [separation of upper and lower bounds on the ground energy]
+    compare: Compute the semidefinite lower bound and plot the separation for one and two Gaussian states. Check that the rank-2 separation stays below $2\times10^{-6}$.
 
   ashida-magnetization:
     group: resolution
@@ -421,6 +439,52 @@ runs:
     observables: [mean runtime]
     compare: Compare the timing bars and record differences in hardware and software.
 
+  bello-bath-table:
+    group: impurities
+    page: waveguide
+    anchor: bello-2019-table-s1
+    refs: [tables1]
+    needs: compute
+    target:
+      baths: [staggered cavity array, SSH, SSH with staggered energies, SSH with next-nearest neighbours]
+    baseline:
+      baths: SSH
+    observables: [Zak phase, edge states, middle bound-state energy, sublattice weights, response to disorder]
+    compare: Add the three other baths and check each Yes or No entry of the table for an emitter in the middle of the gap.
+  gonzalez-tudela-lattice:
+    group: resolution
+    page: structured-bath
+    anchor: pra-fig-13
+    refs: ['pra-fig13(a,c)', 'pra-fig14(b)']
+    needs: compute
+    target:
+      lattice_side: 1024
+      four_emitter_sizes: 1–8
+      final_time: 1000
+    baseline:
+      lattice_side: 256 for the markers of Fig. 13(c), 256 and 512 for Fig. 14
+      final_time: 1000 for the markers, with curves from the resolvent without a lattice
+    observables: [four-emitter population, rate ratio at 15 emitters]
+    compare: Repeat the lattice runs on a larger lattice. Compare the ripples of Fig. 13(a) and the rate ratio of Fig. 14(b) at the weakest coupling.
+    result:
+      outcome: partial
+      evidence: https://github.com/LionSR/gaussianx/pull/168
+      finding: The runs on 512, 1024 and 2048 sites per side settle the ripples. The published $n = 8$ curve of Fig. 13(a) follows the $512^2$ run to $3\times10^{-4}$. The rate ratio at 15 emitters is $4.613$ on all three lattices.
+      limits: The $g = 0.05J$ series of Fig. 14(b) still reaches $5.10$ in the paper. A larger lattice cannot change it, so the remaining step is the source question on that series.
+  ashida-eigenmode-sum:
+    group: cavity
+    page: ferroelectric
+    anchor: ashida-2020-fig-8
+    refs: [fig3(c), fig8, fig14]
+    needs: compute
+    target:
+      mode_sum: cavity eigenmodes of Appendix G
+      boundary: effective phonon frequency reaches zero
+    baseline:
+      mode_sum: bulk branches at standing-wave wavenumbers
+      boundary: fitted threshold 0.17 and fitted unit-cell volume
+    observables: [phase boundary, free-energy minimum, effective phonon frequency]
+    compare: Sum the fluctuation over all cavity branches up to the cutoff and compare the boundaries for all three interaction strengths.
   shchadilova-sct:
     group: basis
     page: bose-polaron
@@ -482,5 +546,27 @@ checks:
     observables: [transition points, order parameter profiles]
     compare: Tag each point as cached or new. Record both lead lengths for each transport run.
     tags: [size]
+
+  bello-subradiant-detuning:
+    page: waveguide
+    anchor: bello-2019-fig-5
+    refs: [fig5(B)]
+    needs: source
+    target:
+      two_emitter_detuning: original value behind Δ ≃ 1.65 J
+      candidate: 1.6514 J
+    observables: [transmission dip width, transparency frequency]
+    compare: Check whether the plotted detuning is the subradiant root 1.6514 J or the rounded 1.65 J.
+
+  bello-emitter-position:
+    page: waveguide
+    anchor: bello-2019-fig-s5
+    refs: [figs5(a-c)]
+    needs: source
+    target:
+      emitter_site: original
+      candidate: B sublattice of cell 19 of 40
+    observables: [oscillation period, photon density map]
+    compare: Identify the site meant by the middle of the bath and compare the oscillation period.
 
 questions: Each open question links to the comparison and the evidence needed to resolve it.
