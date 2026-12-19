@@ -11,10 +11,9 @@ $$
 
 including:
 
-1. **Constrained Riemannian variance-minimization flow** $\dot{P} = [B(P), P]$ on the
-   Slater Grassmannian ($P^2 = P$, $\operatorname{Tr} P = N/2$) minimizing
-   $\operatorname{Var}_H(P)$ at fixed mean energy $E(P) = E(P_0)$ via unitary
-   exponential retraction.
+1. **Minimum variance at fixed energy:** minimization of $\operatorname{Var}_H(P)$ over the
+   Slater Grassmannian ($P^2 = P$, $\operatorname{Tr} P = N/2$) with $E(P) = E(P_0)$, by L-BFGS
+   in charts of the energy shell.
 2. **Real-time TDVP Krylov Gaussian subspace** $V_\Psi = \operatorname{span}\{|\Psi_G(k\Delta t)\rangle\}$
    with greedy orthogonal filtering ($\|(I - \Pi_\Psi)|\Psi_G^k\rangle\|^2 > \eta_{\mathrm{tol}}$)
    and exact variance-minimizing superposition $|\mu_\Psi\rangle$ from
@@ -26,14 +25,12 @@ including:
 4. **Canonical Gaussian sampling** (`iGasampling` via vectorized imaginary-time TDVP
    with exact log-norm $\ln\|\Psi_G(\beta/2)\|^2 = -2\int_0^{\beta/2} E(\tau)\,\mathrm{d}\tau$,
    and `rGasampling` via Krylov-subspace Boltzmann weighting).
-5. **Exact momentum-blocked Fock diagonalization** (`exact_tv_ed`) for $4\times 4$
-   half-filled benchmarks ($D = \binom{16}{8} = 12{,}870$).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import lru_cache, partial
 import math
 from typing import Any
 
@@ -43,10 +40,12 @@ from jax import Array
 import numpy as np
 
 from .. import dynamics, solvers
+from .._compat import replace
 from ..gaussian import fermions, transition
 from ..gaussian.fermion_overlap import slater_overlap
-from ..geometry.manifolds import polar_retract
+from ..geometry.manifolds import GrassmannManifold, polar_retract, project_grassmann
 from ..lattice import PeriodicLattice, dispersion_cubic
+from ..minimizers import ManifoldProblem, SolveResult, minimize
 from ..operator.contraction import hamiltonian_squared_matrix
 from ..operator.terms import OperatorSum, fermion_density_density_word, fermion_quadratic_word
 from ..vqs.gaussian_sum import GaussianSum, SlaterKet
@@ -198,154 +197,76 @@ def tv_subsystem_entropy(P: Array, sub_sites: Array) -> Array:
 
 
 # ---------------------------------------------------------------------------
-# 1. Constrained Riemannian variance-minimization flow (Sec. III.A / App. A)
+# 1. Minimum variance at fixed energy (Sec. III.A / App. A)
 # ---------------------------------------------------------------------------
 
 
-def _variance_grad_hermitian(P: Array, adj: Array, edges: Array, J: float, V: float) -> Array:
-    r"""Return exact Hermitian gradient $F_{ij} = \partial \operatorname{Var}_H(P) / \partial P_{ji}$."""
-    # Wire real/imag split so jax.grad works cleanly for complex Hermitian P
-    def _var_re_im(Pr: Array, Pi: Array) -> Array:
-        Pc = Pr + 1j * Pi
-        Pc = 0.5 * (Pc + Pc.conj().T)
-        return tv_variance_pure(Pc, adj, edges, J=J, V=V)
+def _fixed_energy_problem(E0: Array, adj: Array, edges: Array, J: Array, V: Array) -> ManifoldProblem:
+    r"""Variance over Slater frames $U$ with $E(UU^\dagger) = E_0$, in charts that stay on this energy shell."""
+    manifold = GrassmannManifold()
 
-    g_re, g_im = jax.grad(_var_re_im, argnums=(0, 1))(P.real, P.imag)
-    # df = Re Tr(F dP) = sum_{ij} (Re F_{ij} dP_{ji,r} - Im F_{ij} dP_{ji,i})
-    #    = sum_{ab} (Re F_{ba} dP_{ab,r} - Im F_{ba} dP_{ab,i}) -> F = (g_re - i g_im)^T = g_re^T - i g_im^T
-    F = g_re.T - 1j * g_im.T
-    return 0.5 * (F + F.conj().T)
+    def energy_gradient(U: Array) -> Array:
+        """Half of the Riemannian gradient of the energy."""
+        return project_grassmann(U, tv_energy_and_mf(U @ U.conj().T, adj, J=J, V=V)[1] @ U)
 
+    def excess(step: Array, U: Array, xi: Array) -> Array:
+        X = manifold.retract_step(U, xi, step)
+        return tv_energy_and_mf(X @ X.conj().T, adj, J=J, V=V)[0] - E0
 
-def _constrained_flow_generator(P: Array, adj: Array, edges: Array, J: float, V: float) -> tuple[Array, Array, Array]:
-    r"""Compute skew-Hermitian energy-preserving descent generator $B$ for $\dot{P} = [B, P]$."""
-    E, h = tv_energy_and_mf(P, adj, J=J, V=V)
-    F = _variance_grad_hermitian(P, adj, edges, J, V)
-    # Tangent vectors in skew-Hermitian Lie algebra u(N):
-    # dVar/ds = Tr(F [B, P]) = Tr([P, F] B) = -Re Tr(([P, F])^dag B).
-    # For descent, xi_F = [P, F] (since xi_F^dag = [F, P] = -xi_F, Tr([P, F] [P, F]) = -||[P, F]||_F^2 <= 0).
-    xi_F = P @ F - F @ P
-    xi_E = P @ h - h @ P
-    # Real Frobenius inner product <X, Y> = Re Tr(X^dag Y)
-    norm_E2 = jnp.real(jnp.sum(xi_E.conj() * xi_E))
-    proj = jnp.where(
-        norm_E2 > 1e-28,
-        jnp.real(jnp.sum(xi_E.conj() * xi_F)) / jnp.where(norm_E2 > 1e-28, norm_E2, 1.0),
-        0.0,
-    )
-    B = xi_F - proj * xi_E
-    B = 0.5 * (B - B.conj().T)
-    return B, E, norm_E2
+    def chart(U: Array):
+        def point(K: Array) -> Array:
+            X = manifold.retract_step(U, manifold.project_tangent(U, K), 1.0)
+            # Return to the energy shell along the energy gradient.
+            xi = energy_gradient(X)
+            step, _, error = solvers.newton(excess, jnp.zeros_like(E0), X, xi, atol=1e-10, max_steps=20)
+            # Without a root the objective is not finite and the line search takes a shorter step.
+            step = jnp.where(error <= 1e-10, step, jnp.nan)
+            return manifold.retract_step(X, xi, step)
 
+        return point
 
-@lru_cache(maxsize=64)
-def _build_min_var_jit(
-    Lx: int,
-    Ly: int,
-    max_steps: int,
-    lr_init: float,
-    lr_min: float,
-    lr_max: float,
-    grad_tol: float,
-    energy_correct: bool,
-):
-    """Build and cache a compiled constrained variance-flow kernel for `(Lx, Ly)`."""
+    def residual(U: Array, grad: Array) -> Array:
+        g = manifold.riemannian_grad(U, grad)
+        xi = energy_gradient(U)
+        norm2 = jnp.sum(xi.real**2 + xi.imag**2)
+        along = jnp.real(jnp.vdot(xi, g)) / jnp.where(norm2 > 1e-24, norm2, 1.0)
+        # The norm of the generator B in the flow dP/dt = [B, P] of the paper.
+        return jnp.linalg.norm(g - along * xi) / math.sqrt(2.0)
 
-    @jax.jit
-    def _run(P_start: Array, adj: Array, edges: Array, J: Array, V: Array):
-        E_target, _ = tv_energy_and_mf(P_start, adj, J=J, V=V)
+    def variance(U: Array) -> Array:
+        return tv_variance_pure(U @ U.conj().T, adj, edges, J=J, V=V)
 
-        def _retract(P: Array, B: Array, eta: Array) -> Array:
-            U = jax.scipy.linalg.expm(eta * B)
-            P_new = U @ P @ U.conj().T
-            return 0.5 * (P_new + P_new.conj().T)
-
-        def _energy_project(P: Array) -> Array:
-            for _ in range(2):
-                E_cur, h = tv_energy_and_mf(P, adj, J=J, V=V)
-                dE = E_cur - E_target
-                xi_E = P @ h - h @ P
-                n2 = jnp.real(jnp.sum(xi_E.conj() * xi_E))
-                alpha = jnp.where(n2 > 1e-24, dE / jnp.where(n2 > 1e-24, n2, 1.0), 0.0)
-                alpha = jnp.clip(alpha, -0.5, 0.5)
-                P = _retract(P, xi_E, alpha)
-            return P
-
-        var0 = tv_variance_pure(P_start, adj, edges, J=J, V=V)
-
-        def cond(carry):
-            _, _, lr, gnorm, step = carry
-            return (step < max_steps) & (gnorm > grad_tol) & (lr > lr_min)
-
-        def body(carry):
-            P, var_cur, lr, _, step = carry
-            B, _, _ = _constrained_flow_generator(P, adj, edges, J, V)
-            gnorm = jnp.sqrt(jnp.real(jnp.sum(B.conj() * B)))
-            eta_try = jnp.minimum(lr, 0.35 / jnp.maximum(gnorm, 1e-12))
-
-            def ls_cond(ls_st):
-                _, ok, k, _ = ls_st
-                return (~ok) & (k < 12)
-
-            def ls_body(ls_st):
-                eta_c, _, k, _ = ls_st
-                P_cand = _retract(P, B, eta_c)
-                if energy_correct:
-                    P_cand = _energy_project(P_cand)
-                v_cand = tv_variance_pure(P_cand, adj, edges, J=J, V=V)
-                ok = v_cand <= var_cur - 1e-4 * eta_c * (gnorm**2)
-                return (
-                    jnp.where(ok, eta_c, 0.4 * eta_c),
-                    ok,
-                    k + 1,
-                    jnp.where(ok, P_cand, P),
-                )
-
-            eta_acc, ok, _, P_next = jax.lax.while_loop(ls_cond, ls_body, (eta_try, jnp.asarray(False), 0, P))
-            v_next = jnp.where(ok, tv_variance_pure(P_next, adj, edges, J=J, V=V), var_cur)
-            lr_next = jnp.where(ok, jnp.minimum(lr_max, eta_acc * 1.35), lr * 0.25)
-            return (P_next, v_next, lr_next, gnorm, step + 1)
-
-        P_fin, var_fin, _, _, steps = jax.lax.while_loop(
-            cond, body, (P_start, var0, jnp.asarray(lr_init), jnp.asarray(1.0), 0)
-        )
-        B, E_fin, _ = _constrained_flow_generator(P_fin, adj, edges, J, V)
-        residual = jnp.sqrt(jnp.real(jnp.sum(B.conj() * B)))
-        return solvers.SolveResult(P_fin, residual, steps, residual <= grad_tol, var_fin, {"energy": E_fin})
-
-    return _run
+    return ManifoldProblem(variance, chart, residual)
 
 
-def minimize_variance_flow(
+@partial(jax.jit, static_argnames="max_steps")
+def _minimize_variance(U0, adj, edges, J, V, grad_tol, max_steps) -> SolveResult:
+    E0, _ = tv_energy_and_mf(U0 @ U0.conj().T, adj, J=J, V=V)
+    problem = _fixed_energy_problem(E0, adj, edges, J, V)
+    result = minimize(problem, U0, tol=grad_tol, max_steps=max_steps)
+    P = result.value @ result.value.conj().T
+    return replace(result, value=P, aux={**result.aux, "energy": tv_energy_and_mf(P, adj, J=J, V=V)[0]})
+
+
+def minimize_variance(
     P0: Array,
     spec: TVLatticeSpec,
     *,
-    max_steps: int = 400,
-    lr_init: float = 0.25,
-    lr_min: float = 1e-6,
-    lr_max: float = 2.0,
+    max_steps: int = 2000,
     grad_tol: float = 1e-6,
-    energy_correct: bool = True,
-) -> solvers.SolveResult:
-    r"""Minimize $\operatorname{Var}_H(P)$ at fixed mean energy $E(P) = E(P_0)$ on the Slater Grassmannian.
+) -> SolveResult:
+    r"""Minimize $\operatorname{Var}_H(P)$ over Slater determinants with the mean energy of the projector $P_0$.
 
-    Uses unitary exponential retraction $P \mapsto e^{\eta B} P e^{-\eta B}$ with
-    Armijo backtracking line search inside `jax.lax.while_loop`, optionally
-    correcting tiny $O(\eta^2)$ curvature drift in $E(P)$ via tangent Newton
-    projection along $\xi_E = [P, h(P)]$. Compiled kernels are cached per lattice
-    size so repeated calls over many initial states incur zero recompilation.
+    Uses `minimizers.minimize` (L-BFGS) in charts of the Grassmannian that return to the energy
+    shell $E(P) = E(P_0)$. The variance has many local minima: compare several `P0`.
 
     Returns a `SolveResult` with the projector as `value`, the variance as `objective` and
     the mean energy as `aux["energy"]`. It has converged when `residual`, the norm of the
     gradient at fixed energy, is at most `grad_tol`.
     """
-    adj = spec.adjacency
+    U0 = orbitals_from_1rdm(jnp.asarray(P0, dtype=jnp.complex128), spec.n_occ)
     edges = jnp.asarray(spec.lattice.edges(), dtype=jnp.int32)
-    P_init = jnp.asarray(P0, dtype=jnp.complex128)
-    fn = _build_min_var_jit(
-        spec.Lx, spec.Ly, int(max_steps), float(lr_init), float(lr_min), float(lr_max), float(grad_tol), bool(energy_correct)
-    )
-    return fn(P_init, adj, edges, jnp.asarray(spec.J, dtype=jnp.float64), jnp.asarray(spec.V, dtype=jnp.float64))
+    return _minimize_variance(U0, spec.adjacency, edges, spec.J, spec.V, grad_tol, max_steps)
 
 
 # ---------------------------------------------------------------------------
@@ -516,8 +437,12 @@ def select_krylov_orbitals(
 
 @jax.jit
 def _slater_gram_matrix_jit(U_stack: Array) -> Array:
-    r"""Compute exact Slater overlap Gram matrix $S_{ab} = \det(U_a^\dagger U_b)$."""
-    return slater_overlap(U_stack[:, None], U_stack[None, :])
+    r"""Compute exact Slater overlap Gram matrix $S_{ab} = \det(U_a^\dagger U_b)$ in blocks of rows.
+
+    Blocks of 16 rows bound the intermediate overlap matrices to $16 K N_e^2$ entries, so trajectories of
+    thousands of snapshots fit in memory.
+    """
+    return jax.lax.map(lambda U_a: slater_overlap(U_a, U_stack), U_stack, batch_size=16)
 
 
 def krylov_subspace_dimension(
@@ -773,8 +698,13 @@ def thermal_mf_tv(
     }
 
 
+# Steps per compiled Metropolis call: a long scan holds memory in proportion to its length on Linux CPU (~0.6 MB per
+# step at L = 6), so `igasampling_tv` runs the chains in calls of this many steps and carries the configurations.
+_IGASAMPLING_CHUNK = 200
+
+
 @lru_cache(maxsize=32)
-def _build_igasampling_jit(Lx: int, Ly: int, n_chains: int, n_burnin: int, n_samples: int, n_it: int):
+def _build_igasampling_jit(Lx: int, Ly: int, n_chains: int, n_steps: int, n_it: int):
     @jax.jit
     def _run_mcmc(occ0: Array, master_key: Array, adj: Array, eta: Array, tau: Array, J: Array, V: Array):
         def _eval_one_fock(occ: Array) -> tuple[Array, Array, Array]:
@@ -809,11 +739,36 @@ def _build_igasampling_jit(Lx: int, Ly: int, n_chains: int, n_burnin: int, n_sam
             m4_n = jnp.where(accept, m4_p, m4)
             return (occ_n, lw_n, m2_n, m4_n), (m2_n, m4_n, accept.astype(jnp.float64))
 
-        keys = jax.random.split(master_key, n_burnin + n_samples)
-        _, (m2_all, m4_all, acc_all) = jax.lax.scan(_step, (occ0, log_w0, m2_0, m4_0), keys)
-        return m2_all[n_burnin:], m4_all[n_burnin:], acc_all[n_burnin:]
+        keys = jax.random.split(master_key, n_steps)
+        (occ_f, *_), series = jax.lax.scan(_step, (occ0, log_w0, m2_0, m4_0), keys)
+        return occ_f, series
 
     return _run_mcmc
+
+
+def binder_chain_statistics(m2_chain: np.ndarray, m4_chain: np.ndarray) -> dict[str, Any]:
+    r"""Pool independent Markov chains into $M_2$, the Binder cumulant $U_4 = 1 - m_4/(3M_2^2)$ and their errors.
+
+    `m2_chain` and `m4_chain` hold the per-chain sample means of $m^2$ and $m^4$. The error of $M_2$ is the
+    standard error across chains and that of $U_4$ a leave-one-chain-out jackknife. Chains from separate
+    runs at the same temperature can be concatenated before the call.
+    """
+    m2_chain = np.asarray(m2_chain, dtype=np.float64)
+    m4_chain = np.asarray(m4_chain, dtype=np.float64)
+    n = m2_chain.size
+
+    def _u4(m2, m4):
+        return 1.0 - m4 / np.maximum(3.0 * m2**2, 1e-30)
+
+    M2 = float(np.mean(m2_chain))
+    m4 = float(np.mean(m4_chain))
+    stats = {"M2": M2, "M2_err": 0.0, "m4": m4, "U4": float(_u4(M2, m4)), "U4_err": 0.0}
+    if n > 1:
+        stats["M2_err"] = float(np.std(m2_chain, ddof=1) / math.sqrt(n))
+    if n > 2:
+        jk = _u4((M2 * n - m2_chain) / (n - 1), (m4 * n - m4_chain) / (n - 1))
+        stats["U4_err"] = float(math.sqrt((n - 1.0) / n * np.sum((jk - np.mean(jk)) ** 2)))
+    return {**stats, "M2_chain": m2_chain, "m4_chain": m4_chain}
 
 
 def igasampling_tv(
@@ -833,6 +788,8 @@ def igasampling_tv(
     via vectorized parallel Markov chains (half initialized from checkerboard
     order, half from random half-filled Fock states) using single particle–hole
     hop proposals. Compiled MCMC kernel is cached across temperatures `beta`.
+    The per-step series `m2_samples` and `m4_samples` of shape `(n_samples, n_chains)` are returned for
+    autocorrelation and burn-in analysis.
     """
     N = spec.n_sites
     n_occ = spec.n_occ
@@ -854,42 +811,21 @@ def igasampling_tv(
             idx = rng.choice(N, size=n_occ, replace=False)
             occ_init[c, idx] = 1
 
-    fn = _build_igasampling_jit(spec.Lx, spec.Ly, int(n_chains), int(n_burnin), int(n_samples), n_it)
-    m2_s, m4_s, acc_s = fn(
-        jnp.asarray(occ_init),
-        jax.random.PRNGKey(seed + 101),
-        adj,
-        eta,
-        jnp.asarray(tau, dtype=jnp.float64),
-        jnp.asarray(spec.J, dtype=jnp.float64),
-        jnp.asarray(spec.V, dtype=jnp.float64),
-    )
-    # Per-chain means for unbiased standard errors across independent chains
-    m2_chain = np.mean(np.asarray(m2_s), axis=0)
-    m4_chain = np.mean(np.asarray(m4_s), axis=0)
-    M2_mean = float(np.mean(m2_chain))
-    M2_err = float(np.std(m2_chain, ddof=1) / math.sqrt(n_chains)) if n_chains > 1 else 0.0
-    m4_mean = float(np.mean(m4_chain))
-    U4_mean = float(1.0 - m4_mean / max(3.0 * M2_mean**2, 1e-30))
-    # Jackknife SE for U4 across chains
-    if n_chains > 2:
-        u4_jk = []
-        for c in range(n_chains):
-            m2_j = np.mean(np.delete(m2_chain, c))
-            m4_j = np.mean(np.delete(m4_chain, c))
-            u4_jk.append(1.0 - m4_j / max(3.0 * m2_j**2, 1e-30))
-        u4_jk_arr = np.asarray(u4_jk)
-        U4_err = float(math.sqrt((n_chains - 1.0) / n_chains * np.sum((u4_jk_arr - np.mean(u4_jk_arr)) ** 2)))
-    else:
-        U4_err = 0.0
+    n_total = int(n_burnin) + int(n_samples)
+    fn = _build_igasampling_jit(spec.Lx, spec.Ly, int(n_chains), min(n_total, _IGASAMPLING_CHUNK), n_it)
+    params = tuple(jnp.asarray(x, dtype=jnp.float64) for x in (tau, spec.J, spec.V))
+    occ, key, chunks = jnp.asarray(occ_init), jax.random.PRNGKey(seed + 101), []
+    for _ in range(-(-n_total // _IGASAMPLING_CHUNK)):
+        key, sub = jax.random.split(key)
+        occ, series = fn(occ, sub, adj, eta, *params)
+        chunks.append(np.asarray(series))
+    m2_s, m4_s, acc_s = np.concatenate(chunks, axis=1)[:, n_burnin:n_total]
     return {
-        "M2": M2_mean,
-        "M2_err": M2_err,
-        "m4": m4_mean,
-        "U4": U4_mean,
-        "U4_err": U4_err,
-        "accept_rate": float(np.mean(np.asarray(acc_s))),
+        **binder_chain_statistics(m2_s.mean(axis=0), m4_s.mean(axis=0)),
+        "accept_rate": float(acc_s.mean()),
         "n_total_samples": int(n_chains * n_samples),
+        "m2_samples": m2_s,
+        "m4_samples": m4_s,
     }
 
 
@@ -1028,319 +964,20 @@ def rgasampling_tv_exact_or_mcmc(
     return out
 
 
-# ---------------------------------------------------------------------------
-# 5. Exact momentum-blocked Fock ED for 4x4 half-filled t-V model (D = 12,870)
-# ---------------------------------------------------------------------------
-
-
-def exact_tv_ed(spec: TVLatticeSpec, *, compute_sub_entropy: bool = True) -> dict[str, Any]:
-    r"""Exact full-spectrum half-filled Fock diagonalization of the 2D $t\text{--}V$ model.
-
-    Uses 2D translation symmetry ($T_x, T_y$ momentum sectors) to diagonalize
-    the $4 \times 4$ half-filled sector ($D = \binom{16}{8} = 12{,}870$) into
-    16 blocks of size $\approx 800$ in $< 2\,\mathrm{s}$ on CPU, returning all
-    exact eigenenergies, exact eigenstates (when `Lx * Ly <= 16`), exact $M_2$,
-    exact $2\times 2$ subsystem von Neumann entropies, and exact canonical
-    $M_2(T)$ helper data.
-    """
-    from itertools import combinations
-
-    Lx, Ly = spec.Lx, spec.Ly
-    N = Lx * Ly
-    n_occ = N // 2
-    if N > 16:
-        raise ValueError("exact_tv_ed is restricted to N <= 16 (D <= 12,870).")
-
-    # Enumerate half-filled bitstrings
-    states = np.fromiter(
-        (sum(1 << i for i in comb) for comb in combinations(range(N), n_occ)),
-        dtype=np.int32,
-    )
-    D = len(states)
-    state_to_idx = np.full(1 << N, -1, dtype=np.int32)
-    state_to_idx[states] = np.arange(D, dtype=np.int32)
-
-    edges = spec.lattice.edges()
-    eta = spec.lattice.sublattice_signs()
-
-    # Diagonal observables on every Fock basis state: V-interaction energy and staggered m
-    bits = ((states[:, None] >> np.arange(N, dtype=np.int32)[None, :]) & 1).astype(np.float64)  # (D, N)
-    q_bits = bits - 0.5
-    diag_V = float(spec.V) * np.sum(q_bits[:, edges[:, 0]] * q_bits[:, edges[:, 1]], axis=1)
-    m_diag = (bits @ eta) / float(N)
-    m2_diag = m_diag**2
-
-    # Build sparse off-diagonal hopping matrix (exact Jordan-Wigner fermion sign!)
-    rows_list: list[np.ndarray] = []
-    cols_list: list[np.ndarray] = []
-    vals_list: list[np.ndarray] = []
-    for i, j in edges:
-        lo, hi = (int(i), int(j)) if i < j else (int(j), int(i))
-        between_mask = ((1 << hi) - 1) ^ ((1 << (lo + 1)) - 1)
-        occ_lo = (states >> lo) & 1
-        occ_hi = (states >> hi) & 1
-        hop = (occ_lo ^ occ_hi) == 1
-        src = np.where(hop)[0]
-        dst_bits = states[src] ^ (1 << lo) ^ (1 << hi)
-        dst = state_to_idx[dst_bits]
-        # Parity of occupied bits strictly between lo and hi
-        between = states[src] & between_mask
-        # Fast popcount for 16-bit ints
-        pc = np.zeros_like(between)
-        tmp = between.copy()
-        while np.any(tmp):
-            pc += tmp & 1
-            tmp >>= 1
-        sgn = np.where((pc & 1) == 0, 1.0, -1.0) * float(spec.J)
-        rows_list.append(dst)
-        cols_list.append(src)
-        vals_list.append(sgn)
-
-    from scipy import sparse
-
-    H_sp = sparse.csr_matrix(
-        (
-            np.concatenate([diag_V] + vals_list),
-            (
-                np.concatenate([np.arange(D, dtype=np.int32)] + rows_list),
-                np.concatenate([np.arange(D, dtype=np.int32)] + cols_list),
-            ),
-        ),
-        shape=(D, D),
-        dtype=np.float64,
-    )
-
-    # 2D translation permutation tables with exact fermionic sign!
-    def _build_shift_perm(dx: int, dy: int) -> tuple[np.ndarray, np.ndarray]:
-        site_map = np.empty(N, dtype=np.int32)
-        for x in range(Lx):
-            for y in range(Ly):
-                site_map[x * Ly + y] = ((x + dx) % Lx) * Ly + ((y + dy) % Ly)
-        # Apply permutation to every Fock basis state and count inversions among occupied sites
-        dst_states = np.zeros(D, dtype=np.int32)
-        inv_parity = np.zeros(D, dtype=np.int32)
-        for a in range(N):
-            ba = (states >> a) & 1
-            dst_states |= ba << site_map[a]
-            for b in range(a + 1, N):
-                if site_map[a] > site_map[b]:
-                    bb = (states >> b) & 1
-                    inv_parity ^= (ba & bb)
-        perm_idx = state_to_idx[dst_states]
-        perm_sgn = np.where(inv_parity == 0, 1.0, -1.0)
-        return perm_idx, perm_sgn
-
-    tx_idx, tx_sgn = _build_shift_perm(1, 0)
-    ty_idx, ty_sgn = _build_shift_perm(0, 1)
-
-    # Precompute all Lx*Ly translations T_x^rx T_y^ry on basis indices & signs
-    n_trans = Lx * Ly
-    trans_idx = np.empty((n_trans, D), dtype=np.int32)
-    trans_sgn = np.empty((n_trans, D), dtype=np.float64)
-    for rx in range(Lx):
-        for ry in range(Ly):
-            t_id = rx * Ly + ry
-            cur_i = np.arange(D, dtype=np.int32)
-            cur_s = np.ones(D, dtype=np.float64)
-            for _ in range(rx):
-                cur_s = cur_s * tx_sgn[cur_i]
-                cur_i = tx_idx[cur_i]
-            for _ in range(ry):
-                cur_s = cur_s * ty_sgn[cur_i]
-                cur_i = ty_idx[cur_i]
-            trans_idx[t_id] = cur_i
-            trans_sgn[t_id] = cur_s
-
-    # Partition basis into translation orbits
-    rep_of = np.min(trans_idx, axis=0)
-    reps = np.unique(rep_of)
-    # Identify stabilizer and orbit members for each representative
-    all_evals: list[np.ndarray] = []
-    all_m2: list[np.ndarray] = []
-    all_sent: list[np.ndarray] = []
-
-    # Precompute 2x2 subsystem (sites (0,0),(0,1),(1,0),(1,1)) partition indices + exact JW fermion sign
-    sub_sites = np.array([0, 1, Ly, Ly + 1], dtype=np.int32)
-    rest_sites = np.array([s for s in range(N) if s not in set(sub_sites.tolist())], dtype=np.int32)
-    sub_code = np.zeros(D, dtype=np.int32)
-    for bit_pos, s in enumerate(sub_sites):
-        sub_code |= ((states >> s) & 1) << bit_pos
-    rest_code = np.zeros(D, dtype=np.int32)
-    for bit_pos, s in enumerate(rest_sites):
-        rest_code |= ((states >> s) & 1) << bit_pos
-    _, rest_compact = np.unique(rest_code, return_inverse=True)
-    n_rest = int(np.max(rest_compact)) + 1
-    # Exact fermion reordering sign moving all occupied sub_sites in front of occupied rest_sites
-    jw_parity = np.zeros(D, dtype=np.int32)
-    for a in sub_sites:
-        ba = (states >> int(a)) & 1
-        for b in rest_sites:
-            if int(a) > int(b):
-                jw_parity ^= ba & ((states >> int(b)) & 1)
-    sub_jw_sgn = np.where(jw_parity == 0, 1.0, -1.0)
-
-    # Also store full-space basis eigenvectors? Keep momentum basis projector (sparse!) for exact LDOS
-    basis_blocks: list[tuple[sparse.csc_matrix, np.ndarray, np.ndarray]] = []
-
-    rx_arr = np.repeat(np.arange(Lx), Ly)
-    ry_arr = np.tile(np.arange(Ly), Lx)
-
-    for kx in range(Lx):
-        for ky in range(Ly):
-            phases = np.exp(-2j * np.pi * (kx * rx_arr / Lx + ky * ry_arr / Ly))  # (n_trans,)
-            # Build orthonormal momentum-sector basis matrix B_k (D, d_k)
-            orb_rows: list[np.ndarray] = []
-            orb_cols: list[np.ndarray] = []
-            orb_vals: list[np.ndarray] = []
-            col_id = 0
-            for r in reps:
-                imgs = trans_idx[:, r]
-                sgns = trans_sgn[:, r]
-                uniq_imgs, inv = np.unique(imgs, return_inverse=True)
-                amps = np.zeros(len(uniq_imgs), dtype=np.complex128)
-                np.add.at(amps, inv, phases * sgns)
-                nrm = float(np.linalg.norm(amps))
-                if nrm > 1e-8:
-                    orb_rows.append(uniq_imgs)
-                    orb_cols.append(np.full(len(uniq_imgs), col_id, dtype=np.int32))
-                    orb_vals.append(amps / nrm)
-                    col_id += 1
-            if col_id == 0:
-                continue
-            B_k = sparse.csc_matrix(
-                (np.concatenate(orb_vals), (np.concatenate(orb_rows), np.concatenate(orb_cols))),
-                shape=(D, col_id),
-                dtype=np.complex128,
-            )
-            H_k = (B_k.conj().T @ (H_sp @ B_k)).toarray()
-            H_k = 0.5 * (H_k + H_k.conj().T)
-            ev_k, vec_k = np.linalg.eigh(H_k)
-            all_evals.append(ev_k)
-
-            # Diagonal M2 in momentum basis (m2_diag is T_x, T_y invariant -> diagonal in Fock basis!)
-            M2_k_op = (B_k.conj().T @ sparse.diags(m2_diag) @ B_k).toarray()
-            m2_k = np.real(np.einsum("ij,ik,kj->j", vec_k.conj(), M2_k_op, vec_k))
-            all_m2.append(m2_k)
-            basis_blocks.append((B_k, ev_k, vec_k))
-
-            if compute_sub_entropy:
-                # Reconstruct full vectors in batches of 64 for 2x2 subsystem entropy (fast: 16x16 SVD!)
-                sent_k = np.empty(col_id, dtype=np.float64)
-                bs = 64
-                for s0 in range(0, col_id, bs):
-                    s1 = min(col_id, s0 + bs)
-                    psi_full = (B_k @ vec_k[:, s0:s1])  # (D, b)
-                    for j_loc in range(s1 - s0):
-                        v = psi_full[:, j_loc] * sub_jw_sgn
-                        mat = np.zeros((16, n_rest), dtype=np.complex128)
-                        mat[sub_code, rest_compact] = v
-                        rho_A = mat @ mat.conj().T
-                        e_a = np.clip(np.linalg.eigvalsh(0.5 * (rho_A + rho_A.conj().T)), 1e-15, 1.0)
-                        sent_k[s0 + j_loc] = -float(np.sum(e_a * np.log(e_a)))
-                all_sent.append(sent_k)
-
-    evals = np.concatenate(all_evals)
-    m2_all = np.concatenate(all_m2)
-    sent_all = np.concatenate(all_sent) if compute_sub_entropy else None
-    order = np.argsort(evals)
-    return {
-        "states": states,
-        "evals": evals[order],
-        "m2": m2_all[order],
-        "sub_entropy": sent_all[order] if sent_all is not None else None,
-        "basis_blocks": basis_blocks,
-        "sub_sites": sub_sites,
-        "sub_code": sub_code,
-        "rest_compact": rest_compact,
-        "n_rest": n_rest,
-        "sub_jw_sgn": sub_jw_sgn,
-    }
-
-
-def slater_fock_amplitudes(U: Array, states: np.ndarray) -> np.ndarray:
-    r"""Exact Fock-basis amplitudes $\langle n_1 \dots n_N | U \rangle = \det(U_{\mathrm{occ}, :})$ for a Slater ket."""
-    U_np = np.asarray(U, dtype=np.complex128)
-    N, n_occ = U_np.shape
-    D = len(states)
-    # Extract occupied site indices for every basis state (D, n_occ)
-    occ_sites = np.empty((D, n_occ), dtype=np.int32)
-    col = np.zeros(D, dtype=np.int32)
-    for site in range(N):
-        mask = ((states >> site) & 1) == 1
-        occ_sites[mask, col[mask]] = site
-        col[mask] += 1
-    mats = U_np[occ_sites]  # (D, n_occ, n_occ)
-    return np.linalg.det(mats)
-
-
-def state_ldos_and_sub_entropy_ed(
-    psi_fock: np.ndarray,
-    ed_data: dict[str, Any],
-    *,
-    e_grid: np.ndarray,
-    sigma: float = 0.4,
-) -> dict[str, Any]:
-    r"""Project a normalized Fock state vector `psi_fock` onto exact momentum-blocked ED eigenstates.
-
-    Returns exact eigenstate overlaps `weights`, Gaussian-broadened LDOS on `e_grid`,
-    real-space Fock IPR $\sum_n |\psi_n|^4$, and exact $2\times 2$ subsystem entropy.
-    """
-    psi = np.asarray(psi_fock, dtype=np.complex128)
-    psi = psi / max(float(np.linalg.norm(psi)), 1e-30)
-
-    ev_list = []
-    w_list = []
-    for B_k, ev_k, vec_k in ed_data["basis_blocks"]:
-        proj = vec_k.conj().T @ (B_k.conj().T @ psi)
-        ev_list.append(ev_k)
-        w_list.append(np.abs(proj) ** 2)
-    ev_all = np.concatenate(ev_list)
-    w_all = np.concatenate(w_list)
-
-    # Gaussian-broadened LDOS
-    diff = e_grid[:, None] - ev_all[None, :]
-    kernel = np.exp(-0.5 * (diff / sigma) ** 2) / (math.sqrt(2.0 * math.pi) * sigma)
-    ldos = kernel @ w_all
-
-    # Exact 2x2 subsystem entropy with exact Jordan-Wigner bipartition sign
-    sub_code = ed_data["sub_code"]
-    rest_compact = ed_data["rest_compact"]
-    n_rest = ed_data["n_rest"]
-    sub_jw_sgn = ed_data["sub_jw_sgn"]
-    mat = np.zeros((16, n_rest), dtype=np.complex128)
-    mat[sub_code, rest_compact] = psi * sub_jw_sgn
-    rho_A = mat @ mat.conj().T
-    e_a = np.clip(np.linalg.eigvalsh(0.5 * (rho_A + rho_A.conj().T)), 1e-15, 1.0)
-    sub_ent = -float(np.sum(e_a * np.log(e_a)))
-
-    probs_fock = np.abs(psi) ** 2
-    ipr = float(np.sum(probs_fock**2))
-    return {
-        "evals": ev_all,
-        "weights": w_all,
-        "ldos": ldos,
-        "sub_entropy": sub_ent,
-        "fock_probs": probs_fock,
-        "ipr": ipr,
-    }
-
-
 __all__ = [
     "TVLatticeSpec",
+    "binder_chain_statistics",
     "build_krylov_gram_matrices",
-    "exact_tv_ed",
     "igasampling_tv",
     "krylov_m2_expectation",
     "krylov_m2_matrix",
-    "minimize_variance_flow",
+    "minimize_variance",
     "orbitals_from_1rdm",
     "random_half_filled_slater",
     "rgasampling_tv_exact_or_mcmc",
     "select_krylov_orbitals",
-    "slater_fock_amplitudes",
     "solve_krylov_from_matrices",
     "solve_krylov_min_variance",
-    "state_ldos_and_sub_entropy_ed",
     "tdvp_imag_time_1rdm",
     "tdvp_real_time_orbitals",
     "thermal_mf_tv",

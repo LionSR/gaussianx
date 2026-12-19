@@ -9,6 +9,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
+from scipy.optimize import curve_fit
 
 from gaussianx.observable.entanglement import (
     renyi2_entropy,
@@ -92,29 +93,10 @@ def eq6_entropy_model(L: np.ndarray | Sequence[float] | Array, C: float, B: floa
     S_2(L; N) = \frac{C N}{B} \ln\!\left(1 + \frac{B}{\pi} \sin\!\frac{\pi L}{N}\right),
     $$
 
-    using the smooth small-$B$ Taylor expansion $C N x (1 - \tfrac{1}{2} B x)$ with
-    $x = \frac{1}{\pi}\sin(\pi L / N)$ for $B < 10^{-8}$.
+    with the limit $(C N / \pi) \sin(\pi L / N)$ at $B = 0$.
     """
-    s = np.sin(np.pi * np.asarray(L, dtype=np.float64) / float(N))
-    if B < 1e-8:
-        x = s / np.pi
-        return C * N * x * (1.0 - 0.5 * B * x)
-    return (C * N / B) * np.log1p((B / np.pi) * s)
-
-
-def _eq6_basis_and_deriv(s: np.ndarray, B: float, N: int) -> tuple[np.ndarray, np.ndarray]:
-    r"""Evaluate $g(s; B) = S_2(L; N) / C$ and $\partial g / \partial B$ without small-$B$ cancellation."""
-    x = s / np.pi
-    bx = B * x
-    small = bx < 1e-4
-    g_small = N * x * (1.0 - 0.5 * bx + (bx**2) / 3.0 - (bx**3) / 4.0 + (bx**4) / 5.0)
-    dg_small = N * (x**2) * (-0.5 + (2.0 / 3.0) * bx - 0.75 * (bx**2) + 0.8 * (bx**3))
-    B_safe = np.where(small, 1.0, B)
-    bx_safe = np.where(small, 1.0, bx)
-    log1p_bx = np.log1p(bx_safe)
-    g_gen = (N / B_safe) * log1p_bx
-    dg_gen = (N / B_safe) * (x / (1.0 + bx_safe) - log1p_bx / B_safe)
-    return np.where(small, g_small, g_gen), np.where(small, dg_small, dg_gen)
+    x = np.sin(np.pi * np.asarray(L, dtype=np.float64) / N) / np.pi
+    return C * N * (np.log1p(B * x) / B if B > 0.0 else x)
 
 
 def fit_entropy_profile(
@@ -123,14 +105,11 @@ def fit_entropy_profile(
     N: int,
     se_vals: Sequence[float] | np.ndarray | None = None,
 ) -> tuple[float, float, float, float, float]:
-    r"""Fit `2204.02923` Eq. (6) to $S_2(L; N)$ via variable-projection least squares.
+    r"""Least-squares fit of `2204.02923` Eq. (6) to $S_2(L; N)$ over $C \in [0, 5]$, $B \in [0, 10^4]$.
 
-    Eliminates the linear parameter $C^*(B)$ analytically over $C \in [0, 5]$,
-    then minimizes the reduced weighted residual over $B \in [0, 10^4]$ using a
-    logarithmic grid search and golden-section refinement. Computes the
-    Gauss–Newton parameter standard error $\mathrm{se}_C$ with residual-variance
-    scaling $s^2 = \chi^2 / (n - 2)$ (matching `scipy.optimize.curve_fit` with
-    `absolute_sigma=False`).
+    The linear parameter $C$ is eliminated on a logarithmic grid of $B$ to find the basin, and
+    `scipy.optimize.curve_fit` refines both. The standard error of $C$ is scaled by the residual
+    variance.
 
     Parameters
     ----------
@@ -157,59 +136,30 @@ def fit_entropy_profile(
     if y_fit.size == 0 or float(np.max(y_fit)) < 1e-12:
         return 0.0, 0.0, 0.0, 0.0, 0.0
 
-    s_fit = np.sin(np.pi * L_fit / float(N))
-    inv_sig = np.ones_like(y_fit)
+    sigma = np.ones_like(y_fit)
     if se_vals is not None:
         se_arr = np.asarray(se_vals, dtype=np.float64)[mask]
         if np.all(np.isfinite(se_arr)) and np.all(se_arr > 0):
-            inv_sig = 1.0 / np.maximum(se_arr, 1e-6)
-    w = inv_sig * inv_sig
+            sigma = np.maximum(se_arr, 1e-6)
 
-    def _eval_B(B_val: float) -> tuple[float, float]:
-        g, _ = _eq6_basis_and_deriv(s_fit, B_val, N)
-        denom = float(np.sum(w * g * g))
-        C_val = float(np.clip(np.sum(w * g * y_fit) / denom, 0.0, 5.0)) if denom > 0.0 else 0.0
-        r = (y_fit - C_val * g) * inv_sig
-        return float(np.dot(r, r)), C_val
-
-    grid = np.concatenate([[0.0], np.geomspace(1e-7, 1e4, 256)])
-    losses = np.array([_eval_B(float(b))[0] for b in grid], dtype=np.float64)
-    k = int(np.argmin(losses))
-    lo = float(grid[max(k - 1, 0)])
-    hi = float(grid[min(k + 1, len(grid) - 1)])
-
-    gr = 0.5 * (math.sqrt(5.0) - 1.0)
-    a, b = lo, hi
-    c = b - gr * (b - a)
-    d = a + gr * (b - a)
-    fc = _eval_B(c)[0]
-    fd = _eval_B(d)[0]
-    for _ in range(90):
-        if fc < fd:
-            b, d, fd = d, c, fc
-            c = b - gr * (b - a)
-            fc = _eval_B(c)[0]
-        else:
-            a, c, fc = c, d, fd
-            d = a + gr * (b - a)
-            fd = _eval_B(d)[0]
-
-    B_hat = 0.5 * (a + b)
-    best_loss, C_hat = _eval_B(B_hat)
-    for B_edge in (0.0, 1e4):
-        loss_e, C_e = _eval_B(B_edge)
-        if loss_e < best_loss:
-            best_loss, C_hat, B_hat = loss_e, C_e, B_edge
-
-    g, dg = _eq6_basis_and_deriv(s_fit, B_hat, N)
-    se_C = 0.0
-    if y_fit.size > 2:
-        Jw = np.column_stack([g * inv_sig, C_hat * dg * inv_sig])
-        _, sv, Vt = np.linalg.svd(Jw, full_matrices=False)
-        if sv[0] > 0.0 and sv[1] > 1e-12 * sv[0]:
-            s_sq = best_loss / (y_fit.size - 2)
-            cov_00 = s_sq * float(np.sum((Vt[:, 0] / sv) ** 2))
-            se_C = float(np.sqrt(max(cov_00, 0.0)))
+    grid = np.geomspace(1e-7, 1e4, 256)
+    shapes = np.stack([eq6_entropy_model(L_fit, 1.0, B, N) for B in grid]) / sigma
+    target = y_fit / sigma
+    C_grid = np.clip(shapes @ target / np.sum(shapes**2, axis=1), 0.0, 5.0)
+    best = np.argmin(np.sum((target - C_grid[:, None] * shapes) ** 2, axis=1))
+    (C_hat, B_hat), covariance = curve_fit(
+        lambda L, C, B: eq6_entropy_model(L, C, B, N),
+        L_fit,
+        y_fit,
+        p0=(C_grid[best], grid[best]),
+        sigma=sigma,
+        bounds=((0.0, 0.0), (5.0, 1e4)),
+        x_scale=(1.0, grid[best]),
+        ftol=1e-14,
+        xtol=1e-14,
+        gtol=1e-14,
+    )
+    se_C = float(np.sqrt(covariance[0, 0]))
 
     A_hat = (C_hat * N / B_hat) if B_hat > 1e-10 else float("nan")
     pred = eq6_entropy_model(L_fit, C_hat, B_hat, N)

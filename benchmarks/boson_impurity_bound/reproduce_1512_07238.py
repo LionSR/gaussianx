@@ -46,7 +46,6 @@ FIG4_OMEGA = 0.5
 T_MATRIX_HALF_WIDTH = 500  # 1001 sites, the bath size of the paper's DMRG
 MAX_HALF_WIDTH = 1200  # longer bound states are skipped; the paper's 1000 sites would not hold them either
 WIDTH_FACTOR = 10.0  # half-width of the diagonalized chain in units of the variational xi_g
-MAX_RESTARTS = 300  # Lanczos cycles of 80 steps; the gap closes at weak coupling
 RESIDUAL = 1e-9  # points with a larger residual norm are not stored
 
 VARIATIONAL_FIELDS = (
@@ -143,7 +142,7 @@ def run_exact(point: dict, max_dimension: float) -> None:
         return
     else:
         chain = bi.BosonImpurityModel.folded_chain(Delta, Omega, half_width)
-        state = bi.exact_fock_bound_state(chain, N, max_restarts=MAX_RESTARTS)
+        state = bi.exact_fock_bound_state(chain, N)
         row |= {"method": "fock", "half_width": half_width, "dimension": point["dimension"]}
         if not state.residual < RESIDUAL:
             print(f"not converged N={N} Delta={Delta:+.1f} Omega={Omega}: residual {state.residual:.1e}", flush=True)

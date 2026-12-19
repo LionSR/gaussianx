@@ -77,7 +77,7 @@ method: |-
   `gaussianx.models.gfpeps` supplies the analytical families, disorder-gap Krylov solver, finite-cluster `FermionFock` projection check and variational L-BFGS fits on $\mathrm{SO}(2n_{\mathrm{tot}})$ and quaternionic $\mathrm{Sp}(1 + d\chi/2)$ charts.
 
 modules: |-
-  `gaussianx.vqs.GaussianFPEPS`, `gaussianx.models.gfpeps`, `gaussianx.minimizers` (`LBFGS`), `gaussianx.geometry.krylov` (`lanczos_ground_state_restarted`), `gaussianx.fock` (`FermionFock`) · **Benchmark script:** [reproduce_gfpeps.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/reproduce_gfpeps.py) · **Data & PDFs:** [benchmarks/gfpeps](https://github.com/LionSR/gaussianx/tree/main/benchmarks/gfpeps)
+  `gaussianx.vqs.GaussianFPEPS`, `gaussianx.models.gfpeps`, `gaussianx.minimizers` (`LBFGS`), `gaussianx.geometry.krylov` (`eigsh`), `gaussianx.fock` (`FermionFock`) · **Benchmark script:** [reproduce_gfpeps.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/reproduce_gfpeps.py) · **Data & PDFs:** [benchmarks/gfpeps](https://github.com/LionSR/gaussianx/tree/main/benchmarks/gfpeps)
 
 compute: |-
   The three [CPU runs](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/timings.json) took 13.81, 91.31 and 36.41 seconds on Apple Silicon with `float64`. Rendering took 6.04 seconds. Run `python benchmarks/gfpeps/reproduce_gfpeps.py --suite guide` to redraw the comparisons from the saved data.
@@ -162,7 +162,7 @@ notes:
     tags: [size, sampling]
     refs: [1405-fig5]
     body: |-
-      The paper averages 225 realizations per size up to $N_v=100$ and reports $c=1.204\pm0.003$. Our smaller run averages 40 per size for $N_v=10,20,\ldots,60$. The means are `1.286, 1.256, 1.243, 1.230, 1.224, 1.221` and the fit gives $c=1.216$. The matrix-free FFT Lanczos solver (`lanczos_ground_state_restarted`) costs $O(N_v^2\log N_v)$ per step and agrees with dense diagonalization to within $6.7\times10^{-16}$ on the test cases.
+      The paper averages 225 realizations per size up to $N_v=100$ and reports $c=1.204\pm0.003$. Our smaller run averages 40 per size for $N_v=10,20,\ldots,60$. The means are `1.286, 1.256, 1.243, 1.230, 1.224, 1.221` and the fit gives $c=1.216$. The matrix-free FFT Lanczos solver (`eigsh`) costs $O(N_v^2\log N_v)$ per step and agrees with dense diagonalization to within $6.7\times10^{-16}$ on the test cases.
 
   - id: note-restore-purity-of-the-rounded-matrix-in-sec-ivb
     note: Restore purity of the rounded matrix in Sec. IV.B

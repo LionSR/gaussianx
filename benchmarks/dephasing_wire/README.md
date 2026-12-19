@@ -10,7 +10,7 @@ Comparison with P. E. Dolgirev, J. Marino, D. Sels, and E. Demler, *Non-Gaussian
   - ring propagators (`evolve_local_dephasing_chain_two_point`, `evolve_local_dephasing_chain_four_point`, `evolve_local_dephasing_momentum_strang`);
   - Green's functions and steady-state densities of the infinite chain (`local_dephasing_retarded_greens`, `local_dephasing_keldysh_greens`, `local_dephasing_local_dos`, `local_dephasing_ness_density_origin`, `local_dephasing_ness_density_profile`);
   - the stochastic Schrödinger equation (`evolve_local_dephasing_sse`), batched over trajectories and compiled once for a sweep over the dephasing rate;
-  - a Fock-space master equation for small chains (`exact_dephasing_wire_fock_lindblad`).
+  - the Hamiltonian and jump operators for an exact solution of small chains with QuTiP (`DephasingWireParams.lindblad_operators`).
 
 ## Run
 
