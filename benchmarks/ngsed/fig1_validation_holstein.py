@@ -22,7 +22,7 @@ from gaussianx.models.ngsed import (
 )
 from gaussianx.experiment import read_rows, write_rows
 
-from clusters import CLUSTERS, ngsed_observables, solve_ngsed_ground
+from clusters import CLUSTERS, ngsed_observables, run_ngsed_ground, solve_ngsed_ground
 
 OUT_DIR = Path(__file__).resolve().parent
 
@@ -112,7 +112,7 @@ def compute_all(primary_name: str = "tilted_8", *, include_10site: bool = True) 
     g_conv = math.sqrt(lam_conv * om_conv)
 
     for u_val in (0.0, 5.0, 10.0):
-        st_c, hist_c = solve_ngsed_ground(
+        run = run_ngsed_ground(
             lat_main,
             n_half,
             n_half,
@@ -123,8 +123,8 @@ def compute_all(primary_name: str = "tilted_8", *, include_10site: bool = True) 
             multi_start=False,
             max_iter=50,
             tol=1e-13,
-            return_history=True,
         )
+        hist_c = run.aux["history"]
         e_star = hist_c[-1]
         for k, e_k in enumerate(hist_c):
             rows.append(

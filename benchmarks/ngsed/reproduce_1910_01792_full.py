@@ -28,7 +28,7 @@ from gaussianx.models import holstein
 from gaussianx.observable.mean_field import thermal_gap
 from gaussianx.models.ngsed import PeriodicLattice, bond_form_factor
 
-from clusters import dressed_pair_correlations, ngsed_excitation_gap, ngsed_observables, solve_ngsed_ground
+from clusters import dressed_pair_correlations, ngsed_excitation_gap, ngsed_observables, run_ngsed_ground, solve_ngsed_ground
 
 HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_1910"
@@ -148,12 +148,13 @@ def fig2_history(lattice: PeriodicLattice, n_spin: int, u_val: float, iterations
         obs = ngsed_observables(lattice, st, **kw)
         return {"u": u_val, "iter": k, **{key: float(obs[key]) for key in ("E_per_site", "N_pi", "S_pi")}}
 
-    st = solve_ngsed_ground(lattice, n_spin, n_spin, U=u_val, omega=FIG2_OMEGA, g=0.0, max_iter=2)
+    st = solve_ngsed_ground(lattice, n_spin, n_spin, U=u_val, omega=FIG2_OMEGA, g=0.0)
     yield row(0, st)
-    st = solve_ngsed_ground(lattice, n_spin, n_spin, **kw, init_lam_frac=0.05, multi_start=False, max_iter=1, tol=0.0)
+    one_step = dict(**kw, max_iter=1, tol=0.0)
+    st = run_ngsed_ground(lattice, n_spin, n_spin, **one_step, init_lam_frac=0.05, multi_start=False).value
     yield row(1, st)
     for k in range(2, iterations + 1):
-        st = solve_ngsed_ground(lattice, n_spin, n_spin, **kw, init_state=st, max_iter=1, tol=0.0)
+        st = run_ngsed_ground(lattice, n_spin, n_spin, **one_step, init_state=st).value
         yield row(k, st)
 
 

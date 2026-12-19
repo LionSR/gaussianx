@@ -219,8 +219,8 @@ def _run_nonlocal_1d_l8(t: Nonlocal1DCheckL8) -> dict[str, Any]:
 
         ed_be = ExactMatterBackend.from_sector(t.L, t.n_dn, t.n_up)
         res_ed = solve_ngsmps_ground(
-            sys_nl, ed_be, max_iter=30, tol=1e-9, squeezing="full", gauge="zero_far_field", init_W_x=W_init
-        )
+            sys_nl, ed_be, tol=1e-9, squeezing="full", gauge="zero_far_field", init_W_x=W_init
+        ).checked().value
 
         q_be = QuimbMPSBackend(
             t.L,
@@ -238,8 +238,8 @@ def _run_nonlocal_1d_l8(t: Nonlocal1DCheckL8) -> dict[str, Any]:
             ),
         )
         res_mps = solve_ngsmps_ground(
-            sys_nl, q_be, max_iter=30, tol=1e-9, squeezing="full", gauge="zero_far_field", init_W_x=W_init
-        )
+            sys_nl, q_be, tol=1e-9, squeezing="full", gauge="zero_far_field", init_W_x=W_init
+        ).checked().value
         vd, vu = q_be.number_variance(res_mps.matter_state)
 
         return {
@@ -286,13 +286,12 @@ def _run_nonlocal_1d_l16(t: Nonlocal1DChainL16) -> dict[str, Any]:
         res = solve_ngsmps_ground(
             sys_nl,
             q_be,
-            max_iter=12,
             tol=1e-5,
             squeezing="full",
             translation_invariant=t.translation_invariant,
             gauge="zero_far_field",
             init_W_x=W_init,
-        )
+        ).checked().value
         vd, vu = q_be.number_variance(res.matter_state)
         dens_np = np.asarray(res.density, dtype=np.float64)
         bulk_dens = dens_np[2:-2]
@@ -348,13 +347,12 @@ def _run_ladder_2d(t: Ladder2DScan) -> dict[str, Any]:
         res_mps = solve_ngsmps_ground(
             sys_2d,
             q_be,
-            max_iter=10 if N > 8 else 14,
             tol=1e-5 if N > 8 else 1e-7,
             squeezing="diagonal",
             gauge="zero_mode",
             init_W_x=init_W,
             multi_start=False,
-        )
+        ).checked().value
         vd, vu = q_be.number_variance(res_mps.matter_state)
         S_rho_mps = float(stagger @ res_mps.density_density @ stagger) / N
         S_corr_mps = q_be.spin_correlations(res_mps.matter_state)
@@ -385,13 +383,12 @@ def _run_ladder_2d(t: Ladder2DScan) -> dict[str, Any]:
             res_ed = solve_ngsmps_ground(
                 sys_2d,
                 ed_be,
-                max_iter=25,
                 tol=1e-9,
                 squeezing="diagonal",
                 gauge="zero_mode",
                 init_W_x=init_W,
                 multi_start=False,
-            )
+            ).checked().value
             pairs_ed = dressed_pair_correlations(
                 res_ed.weyl, res_ed.bosons, ed_be.pair_correlations(res_ed.matter_state)
             )
@@ -518,10 +515,9 @@ def _run_spinless_holstein(t: SpinlessHolsteinBench) -> dict[str, Any]:
             max_bond=t.max_bond,
             cutoff=1e-12,
             dmrg_tol=1e-10,
-            max_iter=25,
             tol=1e-8,
             squeezing="full",
-        )
+        ).checked().value
         stagger = jnp.asarray([(-1.0) ** i for i in range(t.L)], dtype=jnp.float64)
         S_rho_pi = float(stagger @ res.density_density @ stagger) / t.L
         out: dict[str, Any] = {
