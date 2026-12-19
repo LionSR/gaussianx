@@ -1043,7 +1043,22 @@ def test_two_channel_kondo_keeps_sparse_exchange_with_traced_coupling():
 
         assert_allclose(np.asarray(lcgs_impurity.two_channel_kondo(t_mat, 1.3).terms[1].sites), [0, 1, L])
         assert_allclose(jax.jit(energy)(1.3), energy(1.3), rtol=1e-13)
-        H_dense = fermion_quadratic_word(jnp.asarray(t_mat)) + fermion_spin_exchange_word(
-            jnp.asarray(lcgs_impurity.two_channel_kondo_exchange(L, 1.3))
-        )
-        assert_allclose(energy(1.3), st.expect(H_dense), rtol=1e-13)
+        J_mat = jnp.asarray(lcgs_impurity.two_channel_kondo_exchange(L, 1.3))
+        # Reference contracts over every site: a traced J with all 2L sites (a concrete J would
+        # be restricted to its detected support again)
+        E_all_sites = jax.jit(
+            lambda J: st.expect(
+                fermion_quadratic_word(jnp.asarray(t_mat)) + fermion_spin_exchange_word(J, sites=range(2 * L))
+            )
+        )(J_mat)
+        assert_allclose(energy(1.3), E_all_sites, rtol=1e-13)
+
+
+def test_spin_exchange_rejects_sites_missing_part_of_concrete_support():
+    """A concrete `J` coupling a site outside `sites` raises instead of dropping the coupling."""
+    from gaussianx.models import lcgs_impurity
+
+    with jax.enable_x64():
+        J_mat = jnp.asarray(lcgs_impurity.two_channel_kondo_exchange(3, 1.3))
+        with pytest.raises(ValueError, match="not in `sites`"):
+            fermion_spin_exchange_word(J_mat, sites=(0, 1))

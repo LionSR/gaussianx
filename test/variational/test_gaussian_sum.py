@@ -697,6 +697,7 @@ def test_hermitian_pair_matrices_match_full_evaluation():
                 assert_allclose(x, y, atol=1e-12)
 
 
+@pytest.mark.slow
 def test_greedy_fed_growth_and_boson_varpro():
     """Verify monotonic greedy_fed M=1->2->3 growth on 6-site t-V chain and BosonKet VarPro purity."""
     with jax.enable_x64():

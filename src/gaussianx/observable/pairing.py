@@ -56,6 +56,7 @@ class PairingWitnessResult(NamedTuple):
     n_pairs: Array
     U_passive: Array
     steps: Array
+    converged: Array
 
 
 def pairing_witness(
@@ -130,6 +131,7 @@ def pairing_witness(
         n_pairs=n_pairs,
         U_passive=U_fin,
         steps=sol.steps,
+        converged=sol.converged,
     )
 
 
