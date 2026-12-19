@@ -3,16 +3,19 @@ evidence: benchmarks/lcgs_fermion/data_1408/published_basis.csv
 comparison: >-
   Each printed basis of Tables I-II was grown greedily on the 4 x 4 lattice with the printed n, symmetry
   and determinant type (GHF-FED for the 18 rows of Table I, UHF-FED for the four UHF rows of Table II),
-  one determinant at a time with the earlier ones fixed. 17 of the 18 Table I energies agree with the
-  printed GHF-FED values within their rounding (largest excess 4.1e-5 t per site, eight rows below);
-  U = 4t, N_e = 10 ends 7.9e-6 above the printed -1.22380 (rounding 5e-6). Three of the four UHF bases
-  end within 2.6e-5 per site of the printed energies.
+  one determinant at a time with the earlier ones fixed. All 18 Table I energies agree with the printed
+  GHF-FED values within their rounding (largest excess 4.1e-5 t per site, eight rows below); the closest
+  is U = 4t, N_e = 10, 4.98e-6 above the printed -1.22380 (rounding 5e-6). Of the four UHF bases of
+  Table II, U = 4t, N_e = 12 ends 2.2e-5 per site above the printed energy and the other three end below
+  it by 5.0e-6 to 1.7e-5 per site. Re-solving every final basis at overlap cuts 1e-11 and 1e-13
+  (benchmarks/lcgs_fermion/data_1408/published_basis_cuts.csv) changes only UHF U = 8t, N_e = 14, by
+  -1.2e-6 per site.
 limits: >-
-  UHF U = 8t, N_e = 14 is reported at n = 100 (-0.741608 per site, 4.8e-5 above the printed n = 130
-  value): adding determinant 101 raises the projected energy by 7.2e-5 per site and later determinants
-  do not lower it. In six bases (GHF U/Ne = 12/16, 4/10, 8/16; UHF 4/12, 8/12, 8/14), 67 steps took
-  zero L-BFGS iterations, either because the gradient through degenerate overlap directions was NaN or
-  because the new start fell under the overlap cut, so they added an unoptimized determinant; those six energies are upper bounds until regrown with the fixed
-  gradient. Each step's L-BFGS is capped at 200 iterations; 43 of 798 steps hit the cap, and seven
-  replays with a cap of 1,000 change no energy by more than 1.4e-8 per site. 290 steps predate the
-  iteration count. Greedy growth is the paper's procedure, but our seeds and optimization path differ.
+  Six bases (GHF U/Ne = 12/16, 4/10, 8/16; UHF 4/12, 8/12, 8/14) first added unoptimized determinants
+  at zero-iteration steps and were regrown from those steps with the corrected greedy step (finite
+  Hellmann-Feynman gradient, redrawn flat starts, tighter cut where the energy would rise). Ten steps
+  still take zero iterations after the redraws and lower no energy. Each step's L-BFGS is capped at 200
+  iterations; 47 of 798 steps hit the cap and 43 stopped early without SciPy's success flag (41 of them
+  in UHF 4/12). Seven replays with a cap of 1,000 change no energy by more than 1.4e-8 per site. 290
+  steps predate the iteration count. Greedy growth is the paper's procedure, but our seeds and
+  optimization path differ.

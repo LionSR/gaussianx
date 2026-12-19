@@ -42,7 +42,7 @@ modules: |-
   `gaussianx.models.hubbard_fed` (`greedy_fed_hubbard`, `exact_su2_grid`, `fed_projected_observables`), `gaussianx.vqs.gaussian_sum` (`SlaterKet`, `GaussianSum`), `gaussianx.gaussian.pfaffian` (division-free $O(NN_e^2)$ SVD cofactors), `gaussianx.group` ($\mathrm{SU}(2)$ Wigner-$D$ Gauss–Legendre quadrature & $T_{\mathbf{r}} \times D_4$ space-group projectors) · **Benchmark script:** [reproduce_1408_2567.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/reproduce_1408_2567.py)
 
 compute: |-
-  Tables I–II: one resumable job per row (`--basis-row 0..21`), float64, on one P100 or V100 GPU, with one CPU core for the smallest GHF rows; about 15 GPU-hours and 30 CPU core-hours in all, including runs cancelled when rows moved to GPUs · Figs. 2–9: single CPU workstation (float64, 4 CPU threads), UHF-FED (1D $\beta$-quadrature) on $4 \times 4$ ($n \le 6$), $6 \times 6$ ($n = 4$), $8 \times 8$ ($n = 3$), and $16 \times 4$ ($N = 64, n = 3$); `--cluster` raises the UHF counts to $n = 10\text{–}20$.
+  Tables I–II: one resumable job per row (`--basis-row 0..21`), float64, on one P100 or V100 GPU, with one CPU core for the smallest GHF rows; about 15 GPU-hours and 30 CPU core-hours in all, including runs cancelled when rows moved to GPUs; regrowing six bases and re-solving all 22 at tighter overlap cuts took 2.5 V100-hours · Figs. 2–9: single CPU workstation (float64, 4 CPU threads), UHF-FED (1D $\beta$-quadrature) on $4 \times 4$ ($n \le 6$), $6 \times 6$ ($n = 4$), $8 \times 8$ ($n = 3$), and $16 \times 4$ ($N = 64, n = 3$); `--cluster` raises the UHF counts to $n = 10\text{–}20$.
 
 measurements:
   tables:
@@ -68,7 +68,7 @@ notes:
           Tables I–II grow every printed basis with the printed $n$, symmetry and determinant type: GHF-FED with complex orbitals and the exact $(\alpha, \beta, \gamma)$ grid for the 18 rows of Table I, and UHF-FED with the exact $\beta$ grid for the four UHF rows of Table II. Figs. 2–9 still use collinear UHF-FED with $n = 1\text{–}6$ on $4\times 4$ ([Fig. 2][fig2], [6][fig6], [7][fig7]), $n = 4, 3$ on $6\times 6, 8\times 8$ ([Fig. 3][fig3]) and $n = 3$ on $16\times 4$ ($N = 64, N_e = 56$, Figs. [4][fig4], [5][fig5], [8][fig8], [9][fig9]). Their L-BFGS steps were capped at 35–45 iterations and were not checked for convergence.
       - role: verification
         body: |-
-          Every basis reaches the published $n$ except UHF $U = 8t$, $N_e = 14$ (below); six bases contain unoptimized steps and are upper bounds until regrown (see the note on unoptimized determinants). In 17 of the 18 rows of Table I the grown GHF-FED energy agrees with the printed one within its rounding: the largest excess is $4.1\times10^{-5}\,t$ per site ($U = 8t$, $N_e = 8$, $n = 20$, printed to four decimals), and eight rows end below the printed value, by at most $4.9\times10^{-5}$ ($U = 12t$, $N_e = 4$, $n = 1$). The exception is $U = 4t$, $N_e = 10$, $n = 20$, which ends $7.9\times10^{-6}$ above the printed $-1.22380$, outside its rounding of $5\times10^{-6}$; that basis has unoptimized steps (see the note on unoptimized determinants). Three of the four UHF bases of Table II end within $2.6\times10^{-5}$ per site of the printed energies. For $U = 8t$, $N_e = 14$ the energy at $n = 100$ is $-0.741608$, $4.8\times10^{-5}$ above the printed $n = 130$ value; adding determinant 101 raises the projected energy by $7.2\times10^{-5}$ per site and the remaining ones do not lower it, so the table reports $n = 100$ (see the [calculation](#calculation-tables-i-ii)).
+          Every basis reaches the published $n$. The six bases that contained unoptimized steps were regrown from their first such step with the corrected greedy step (see the note on unoptimized determinants). All 18 rows of Table I agree with the printed GHF-FED energy within its rounding: the largest excess is $4.1\times10^{-5}\,t$ per site ($U = 8t$, $N_e = 8$, $n = 20$, printed to four decimals), and eight rows end below the printed value, by at most $4.9\times10^{-5}$ ($U = 12t$, $N_e = 4$, $n = 1$). The closest call is $U = 4t$, $N_e = 10$, $n = 20$, which ends $4.98\times10^{-6}$ above the printed $-1.22380$, just inside its rounding of $5\times10^{-6}$. Of the four UHF bases of Table II, $U = 4t$, $N_e = 12$ ends $2.2\times10^{-5}$ per site above the printed energy, and the other three end below it, by $5.0\times10^{-6}$ ($U = 8t$, $N_e = 14$, $n = 130$) to $1.7\times10^{-5}$ ($U = 4t$, $N_e = 14$). Solving every grown basis again at overlap cuts $10^{-11}$ and $10^{-13}$ leaves all final energies unchanged except $U = 8t$, $N_e = 14$, which drops by $1.2\times10^{-6}$ per site at either cut.
       - role: resolution
         body: |-
           Figs. 2–9 at the published $n = 10\text{–}40$ remain to be run, with GHF determinants where the paper uses them.
@@ -79,7 +79,7 @@ notes:
     parts:
       - role: observation
         body: |-
-          Each new determinant's L-BFGS stops after 200 iterations. Of the 798 grown steps, 396 converged after at least one iteration, 43 stopped at that cap, 2 stopped early without converging and 67 took zero iterations (see the next note); the other 290 were saved before the iteration count was recorded.
+          Each new determinant's L-BFGS stops after 200 iterations. Of the 798 grown steps, 408 converged after at least one iteration, 47 stopped at that cap, 43 stopped early without converging and 10 took zero iterations (see the next note); the other 290 were saved before the iteration count was recorded. 41 of the early stops are in the regrown UHF $U = 4t$, $N_e = 12$ basis, after 42–141 iterations, where SciPy's line search ended without its success flag.
       - role: verification
         body: |-
           Replaying the last step of seven bases with a cap of 1,000 changes no energy by more than $1.4\times10^{-8}$ per site; those steps converge after 76–335 iterations. Two further replays took zero iterations and test nothing. Regrowing GHF $U = 4t$, $N_e = 8$ with another seed and a cap of 1,000 ends $1.2\times10^{-6}$ per site lower at $n = 10$. The cap therefore costs far less than the printed precision.
@@ -90,11 +90,10 @@ notes:
     parts:
       - role: observation
         body: |-
-          A step that takes zero L-BFGS iterations added its random starting determinant unoptimized. Two causes are seen. Once two or more directions of the projected overlap fall below the cut of the generalized eigenproblem they are exactly degenerate, reverse-mode differentiation through `eigh` returns NaN, and the objective then reports a large value with zero gradient, so L-BFGS-B stops at once (UHF $U = 8t$, $N_e = 14$, step 101). Alternatively the new start falls under the relative overlap cut itself, so the energy equals that of the previous step and the gradient is below the tolerance (UHF $U = 4t$, $N_e = 12$, step 53: gradient $2.6\times10^{-8}$). This happened in six grown bases: GHF $U = 12t$, $N_e = 16$ (steps 7, 10); GHF $U = 4t$, $N_e = 10$ (steps 10, 13, 17); GHF $U = 8t$, $N_e = 16$ (step 10); UHF $U = 4t$, $N_e = 12$ (22 steps from 53); UHF $U = 8t$, $N_e = 12$ (5 steps from 119); and UHF $U = 8t$, $N_e = 14$ (steps 86, 92, 94, 98 and every step from 101, where the energy also rises). Steps saved before iteration counts were recorded (290) cannot be checked this way.
+          A step that takes zero L-BFGS iterations added its random starting determinant unoptimized. In the first growth two causes were seen. Once two or more directions of the projected overlap fall below the cut of the generalized eigenproblem they are exactly degenerate, reverse-mode differentiation through `eigh` returns NaN, and the objective then reported a large value with zero gradient, so L-BFGS-B stopped at once (UHF $U = 8t$, $N_e = 14$, step 101). Alternatively the new start falls under the relative overlap cut itself, so the energy equals that of the previous step and the gradient is below the tolerance (UHF $U = 4t$, $N_e = 12$, step 53: gradient $2.6\times10^{-8}$). This happened in six bases: GHF $U = 12t$, $N_e = 16$ (from step 7); GHF $U = 4t$, $N_e = 10$ (from step 10); GHF $U = 8t$, $N_e = 16$ (step 10); UHF $U = 4t$, $N_e = 12$ (from step 53); UHF $U = 8t$, $N_e = 12$ (from step 119); and UHF $U = 8t$, $N_e = 14$ (from step 86, with an energy that rose at step 101).
       - role: resolution
         body: |-
-          The energies of these six bases are upper bounds for their $n$. They will be regrown from their first zero-iteration step once `greedy_fed_hubbard` takes a Hellmann–Feynman gradient of the Rayleigh–Ritz energy, which stays finite at degenerate overlap directions. That fix addresses the first cause; steps of the second kind may need a different start.
-
+          `greedy_fed_hubbard` now differentiates the Rayleigh–Ritz energy at fixed coefficients (Hellmann–Feynman), which stays finite at degenerate overlap directions, raises on a non-finite value, redraws a start that lies within the span of the earlier determinants up to four times, and solves a step whose energy rises again with cuts $10^{-11}$ and $10^{-13}$, recording the cut used. The six bases were regrown from the steps above with `--from-step`. No energy now rises with $n$. The cut was tightened to $10^{-11}$ at 11 steps of UHF $U = 8t$, $N_e = 14$ (92–94, 104–107, 112–115) and nowhere else. Ten steps still take zero iterations after the redraws: GHF $U = 8t$, $N_e = 16$ (step 10), GHF $U = 12t$, $N_e = 16$ (step 7) and UHF $U = 4t$, $N_e = 12$ (steps 92, 106, 117, 121, 122, 124, 126, 128). Either the earlier determinants already span the projected ground state there, or every start fell within their span; these steps lower no energy. Steps saved before iteration counts were recorded (290) cannot be checked this way.
 content:
   - ledger:
       guide: Figures and tables
@@ -233,7 +232,7 @@ content:
           - $-1.22368(2)$
           - $-1.22380(4)$
           - $-1.22380\;[n=20]$
-          - $-1.22379\;[n=20]$
+          - $-1.22380\;[n=20]$
           - $-1.22381$
         - - "8"
           - "10"
@@ -372,7 +371,7 @@ content:
           - $^1A_1$
           - $-14.914(3)$
           - $-14.9227\;[n=160]$
-          - $-14.9228\;[n=160]$
+          - $-14.9229\;[n=160]$
           - $-14.920(1)$
           - $-14.9232\;[n=35]$
           - $-14.925$
@@ -390,7 +389,7 @@ content:
           - $^1B_1$
           - $-11.872(3)$
           - $-11.8665\;[n=130]$
-          - $-11.8657\;[n=100]$
+          - $-11.8666\;[n=130]$
           - $-11.847(3)$
           - $-11.8672\;[n=40]$
           - $-11.8688$
@@ -404,9 +403,9 @@ content:
         image: rodriguez_guzman_2014_fed/repro_1408_tables_basis.webp
         alt: Left, the gaussianx GHF-FED energy minus the published one for every Table I row with rounding bars; right, the energy above ED against the number of determinants for the four Table II systems, with the published bases as stars
       result: |-
-        Left: 17 of the 18 Table I rows lie within the rounding of the printed GHF-FED energy, eight of them below it; $U = 4t$, $N_e = 10$ ends $7.9\times10^{-6}$ above the printed value, outside its $5\times10^{-6}$ bar. Right: the UHF bases of Table II approach ED as $n$ grows. At the published $n$ they end $+4.0\times10^{-4}$ ($U = 4t$, $N_e = 12$), $-8\times10^{-5}$ ($U = 8t$, $N_e = 12$) and $-2.7\times10^{-4}$ ($U = 4t$, $N_e = 14$) from the printed total energies.
+        Left: all 18 Table I rows lie within the rounding of the printed GHF-FED energy, eight of them below it; $U = 4t$, $N_e = 10$ ends $4.98\times10^{-6}$ above the printed value, just inside its $5\times10^{-6}$ bar. Right: the UHF bases of Table II approach ED as $n$ grows. At the published $n$ they end $+3.5\times10^{-4}$ ($U = 4t$, $N_e = 12$), $-1.5\times10^{-4}$ ($U = 8t$, $N_e = 12$), $-2.7\times10^{-4}$ ($U = 4t$, $N_e = 14$) and $-8\times10^{-5}$ ($U = 8t$, $N_e = 14$) from the printed total energies.
 
-        For $U = 8t$, $N_e = 14$ the basis reaches $+7.7\times10^{-4}$ at $n = 100$. Adding determinant 101 raises the projected energy by $1.2\times10^{-3}$ (the step in the purple curve), and the next 29 determinants stop after zero L-BFGS iterations without lowering it, so the projected Rayleigh–Ritz problem breaks down there; the table reports $n = 100$. No other basis has an energy that rises with $n$, but five more contain steps that added an unoptimized determinant (see the note on unoptimized determinants), so these six values are upper bounds until regrown. The dashed curves are the GHF bases of Table I for the same systems.
+        The six bases with unoptimized steps in their first growth were regrown with the corrected greedy step; no energy rises with $n$ (see the note on unoptimized determinants). The dashed curves are the GHF bases of Table I for the same systems.
 
   - divider: true
 

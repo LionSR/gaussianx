@@ -342,8 +342,10 @@ def collect_basis_rows() -> None:
     """Write the energy and L-BFGS iteration count after every determinant each run of each basis optimized.
 
     `converged` is SciPy's L-BFGS-B success flag, false for a step stopped at `max_iter`. It is empty for steps
-    saved before it was recorded, which also have `iterations` `-1` if saved before those were."""
-    rows = []
+    saved before it was recorded, which also have `iterations` `-1` if saved before those were. `overlap_cut` is the
+    relative cut each energy was solved with. The final energy of every re-evaluated basis at each of
+    `REEVALUATE_CUTS` goes to `published_basis_cuts.csv`."""
+    rows, cut_rows = [], []
     for index, (ansatz, U, Ne, irrep, n, e_pub, ed) in enumerate(BASIS_ROWS):
         for run in BASIS_RUNS:
             path, seed, max_iter = _basis_run(index, run)
@@ -352,14 +354,23 @@ def collect_basis_rows() -> None:
                 energies = saved["energies"] / 16.0
                 iterations = saved.get("iterations", np.full(len(energies), -1))
                 converged = saved.get("converged", np.full(len(energies), ""))
+                cuts = saved.get("overlap_cut", np.full(len(energies), ""))
                 rows += [
                     {"ansatz": ansatz, "U": U, "Ne": Ne, "irrep": irrep, "run": run, "seed": seed,
                      "max_iter": max_iter, "n_published": n, "n": k + 1, "E_per_site": e, "iterations": it,
-                     "converged": "" if it < 0 or ok == "" else bool(ok), "E_published": e_pub, "E_ED": ed}
-                    for k, (e, it, ok) in enumerate(zip(energies, iterations, converged, strict=True))
+                     "converged": "" if it < 0 or ok == "" else bool(ok), "overlap_cut": cut,
+                     "E_published": e_pub, "E_ED": ed}
+                    for k, (e, it, ok, cut) in enumerate(zip(energies, iterations, converged, cuts, strict=True))
                     if run != "replay" or k == len(energies) - 1
                 ]
+        cut_path = _basis_run(index)[0]
+        cut_path = cut_path.with_name(cut_path.stem + "_cuts.npz")
+        if cut_path.exists():
+            saved = np.load(cut_path)
+            cut_rows.append({"ansatz": ansatz, "U": U, "Ne": Ne, "irrep": irrep, "n": saved["energies"].shape[1]}
+                            | {f"E_per_site_cut_{cut:g}": e / 16.0 for cut, e in zip(saved["cuts"], saved["energies"][:, -1])})
     write_rows(DATA_DIR / "published_basis.csv", rows)
+    write_rows(DATA_DIR / "published_basis_cuts.csv", cut_rows)
     grown = [r for r in rows if r["run"] == "grow"]
     reached = {a: max((r["n"] for r in grown if r["ansatz"] == a), default=0) for a in ("ghf", "uhf")}
     summary = {"determinants": f"GHF ≤{reached['ghf']}, UHF ≤{reached['uhf']}"}
