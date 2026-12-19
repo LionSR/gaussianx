@@ -41,6 +41,7 @@ from ..geometry.manifolds import (
     retract_hfb_uv,
 )
 from ..geometry.tangent import qr_orthonormalize as _qr_orthonormalize
+from ..group import su2
 from ..lattice import PeriodicLattice
 from ..quadrature import QuadratureGrid
 from ._base import _EnergyState
@@ -1598,44 +1599,6 @@ def project_translation(
     return project_symmetry(ref, inv_perm, weights=w_base.astype(cdtype), spin_flip=False)
 
 
-def wigner_small_d(S: float, M: float, K: float, beta: np.ndarray | float) -> np.ndarray:
-    r"""Evaluate Wigner small-$d$ matrix element $d^S_{M K}(\beta)$ for spin $S$ and projections $M, K$.
-
-    Uses the exact finite Wigner polynomial expansion with zero external dependencies.
-    """
-    two_s = int(round(2.0 * S))
-    two_m = int(round(2.0 * M))
-    two_k = int(round(2.0 * K))
-    if abs(two_m) > two_s or abs(two_k) > two_s or (two_s - two_m) % 2 != 0 or (two_s - two_k) % 2 != 0:
-        raise ValueError(f"Invalid spin quantum numbers S={S}, M={M}, K={K}.")
-    sp_m = (two_s + two_m) // 2
-    sm_m = (two_s - two_m) // 2
-    sp_k = (two_s + two_k) // 2
-    sm_k = (two_s - two_k) // 2
-    m_minus_k = (two_m - two_k) // 2
-
-    beta_arr = np.asarray(beta, dtype=np.float64)
-    cb = np.cos(0.5 * beta_arr)
-    sb = np.sin(0.5 * beta_arr)
-    pref = math.sqrt(math.factorial(sp_m) * math.factorial(sm_m) * math.factorial(sp_k) * math.factorial(sm_k))
-
-    t_min = max(0, -m_minus_k)
-    t_max = min(sp_k, sm_m)
-    out = np.zeros_like(beta_arr, dtype=np.float64)
-    for t in range(t_min, t_max + 1):
-        denom = (
-            math.factorial(sp_k - t)
-            * math.factorial(t)
-            * math.factorial(m_minus_k + t)
-            * math.factorial(sm_m - t)
-        )
-        sgn = -1.0 if ((m_minus_k + t) % 2 != 0) else 1.0
-        p_c = sp_k + sm_m - 2 * t
-        p_s = m_minus_k + 2 * t
-        out = out + (sgn * pref / denom) * (cb**p_c) * (sb**p_s)
-    return out
-
-
 def space_group_irrep(
     Lx: int,
     Ly: int,
@@ -1719,7 +1682,16 @@ def su2_spin_grid(
     # Gauss-Legendre in x = cos(beta) in [-1, 1] -> int_0^pi sin(beta) d(beta) f(beta) = sum_b w_b f(arccos x_b)
     gl = QuadratureGrid.gauss_legendre(int(n_beta), -1.0, 1.0)
     betas = np.arccos(np.clip(gl.nodes, -1.0, 1.0))
-    d_mk = wigner_small_d(float(S), float(M), float(K), betas)
+    two_s, two_m, two_k = (int(round(2.0 * float(v))) for v in (S, M, K))
+    if abs(two_m) > two_s or abs(two_k) > two_s or (two_s - two_m) % 2 != 0 or (two_s - two_k) % 2 != 0:
+        raise ValueError(f"Invalid spin quantum numbers S={S}, M={M}, K={K}.")
+    # d^S_{MK}(beta) is entry (S - M, S - K) of the spin-S lift of exp(-i beta S_y).
+    with jax.enable_x64(), jax.ensure_compile_time_eval():
+        d_mk = np.asarray(
+            su2.su2_to_spin_S_element(
+                su2.euler_to_su2(jnp.asarray(betas), 0.0), 0.5 * two_s, (two_s - two_m) // 2, (two_s - two_k) // 2
+            ).real
+        )
     wb = 0.5 * (2.0 * float(S) + 1.0) * gl.weights * d_mk
 
     if n_alpha == 1:
@@ -1880,5 +1852,4 @@ __all__ = [
     "square_d4_perms",
     "su2_spin_grid",
     "translation_perms",
-    "wigner_small_d",
 ]

@@ -39,7 +39,6 @@ from .gaussian_sum import (
     space_group_perms,
     square_d4_perms,
     translation_perms,
-    wigner_small_d,
 )
 from .matter_backend import (
     EffectiveHubbardHamiltonian,
@@ -108,5 +107,4 @@ __all__ = [
     "symmetrized_boundary_cm",
     "translation_perms",
     "virtual_bond_covariance_k",
-    "wigner_small_d",
 ]
