@@ -160,7 +160,7 @@ content:
         image: shi_2020_thermal/repro_fig2_bcs.webp
         alt: gaussianx Fig. 2
       result: |-
-        **Agreement:** FEFVM matches exact $50 \times 50$ BCS to $1.9 \times 10^{-10}$ in gap and $3 \times 10^{-14}$ in free energy. It gives $T_c = 0.205588$, $|\Delta_s(0)| = 0.376089$, and shifted free energy $f(0) - U/4 = -1.638860$. Across all 60 printed PDF markers, shifted free energies match to $1.6 \times 10^{-6}$, and gaps match to $1.7 \times 10^{-5}$ through $T/t = 0.195$. Both ITVM inset curves agree within $1.9 \times 10^{-5}$ in gap and $9 \times 10^{-7}$ in free energy.
+        **Agreement:** FEFVM matches exact $50 \times 50$ BCS to $1.9 \times 10^{-10}$ in gap and $3 \times 10^{-14}$ in free energy. It gives $T_c = 0.205588$, $|\Delta_s(0)| = 0.376089$, and shifted free energy $f(0) - U/4 = -1.638860$. Against marker centers extracted from the source PDF, shifted free energies agree to $1.6 \times 10^{-6}$ at all 60 markers, and gaps to $1.7 \times 10^{-5}$ through $T/t = 0.195$. Only the five zoom markers are stored (in `bcs.py`); the full extraction is not, so the 60-marker figures cannot be rechecked from the repository. Both ITVM inset curves agree with extracted vertices within $1.9 \times 10^{-5}$ in gap and $9 \times 10^{-7}$ in free energy; those vertices are not stored either, so the inset comparison cannot be rechecked.
       details:
         - title: Calculation setup
           body: |-
@@ -182,7 +182,7 @@ content:
         image: shi_2020_thermal/repro_fig3ab_temperature.webp
         alt: gaussianx Fig. 3(a,b)
       result: |-
-        **Agreement:** At $g/t = 5$, $|\Delta_0|$ matches within $1.65 \times 10^{-4}$ up to $T/t = 0.99$, and $|\Delta_\pi|$ matches within $1.23 \times 10^{-4}$ at all temperatures. In panel (b), all 295 matched signs agree with the finite increment $D = \mu(0.60) - \mu(0.59)$. At $g = 5$ and $T = 0.2$, we get $D = -0.041187$ vs. $-0.041186$ digitized.
+        **Agreement:** At $g/t = 5$, $|\Delta_0|$ matches within $1.65 \times 10^{-4}$ up to $T/t = 0.99$ but differs by $0.024$ at the last visible point, $T/t = 1.03$, and $|\Delta_\pi|$ matches within $1.23 \times 10^{-4}$ at all temperatures. In panel (b), all 295 matched signs agree with the finite increment $D = \mu(0.60) - \mu(0.59)$. At $g = 5$ and $T = 0.2$, we get $D = -0.041187$ vs. $-0.041186$ digitized.
       details:
         - title: Calculation setup
           body: |-
@@ -249,8 +249,8 @@ comparison:
         [BCS, projected free-energy flow and ITVM](shi_bcs/README.md), [figure](shi_bcs/fig2.pdf) and
         [data](shi_bcs/fig2.csv)
       limits: >-
-        Compared to published points. The gap tail near the transition differs from the converged
-        branch even when free energies agree.
+        Compared to marker centers extracted from the PDF; only the five zoom markers are stored. The
+        gap tail near the transition differs from the converged branch even when free energies agree.
     - target: "3"
       calculation: >-
         [56 uniform points](filling/grid.csv), [34 mixed-order solutions and digitized

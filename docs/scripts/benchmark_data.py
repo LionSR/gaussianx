@@ -55,7 +55,7 @@ def row_anchor(row: dict) -> str:
 
 def _identifier(value, prefix: str, path: str) -> str:
     if not isinstance(value, str) or not re.fullmatch(
-        prefix + r"-[a-z0-9][a-z0-9.-]*", value
+        prefix + r"-[a-z0-9][a-z0-9._-]*", value
     ):
         raise ValueError(f"{path}: expected a stable {prefix}-… id, got {value!r}")
     return value

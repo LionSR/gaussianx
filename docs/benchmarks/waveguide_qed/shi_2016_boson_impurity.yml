@@ -122,7 +122,7 @@ notes:
       - **Chain length.** At $N=3$, $\Delta=0.2J$ and $\Omega = 0.15J$ to $0.25J$, Lanczos energies on chains of half-width $10\,\xi_{\mathrm{g}}$ differ from the T-matrix on 1001 sites by $2\times10^{-8}J$ to $8\times10^{-8}J$.
       - **Limits.** Second-order perturbation theory and the ansatz agree to $4\times10^{-5}$ of $\widetilde{E}_3$ at $\Delta=-0.2J$, $\Omega=0.02J$, and differ by 2% at $\Omega=0.1J$, outside the perturbative range. A zero-bandwidth bath reproduces the Jaynes–Cummings energies.
 
-      Lanczos residual norms $\lVert H\psi-E\psi\rVert$ are below $10^{-10}J$ at every stored marker. The first two items and the limits are tested in `test/variational/test_boson_impurity_bound.py`. The 281-site and chain-length comparisons were run for this page.
+      Lanczos residual norms $\lVert H\psi-E\psi\rVert$ are below $10^{-10}J$ at 171 of the 172 stored markers and $1.7\times10^{-10}J$ at the last ($N=3$, $\Delta=-0.2J$, $\Omega=0.05J$). The first two items and the limits are tested in `test/variational/test_boson_impurity_bound.py`. The 281-site and chain-length comparisons were run for this page.
 
 content:
   - ledger:

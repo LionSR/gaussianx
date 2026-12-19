@@ -90,7 +90,7 @@ comparison:
     - target: "González-Tudela & Cirac (2017), Letter · [Figs. 1–3][structured-bath.prl-fig2]"
       calculation: "[Decay, emission maps and collective states](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/gonzalez_tudela_2017_structured_bath/#prl) via `models.structured_bath`"
       limits: >-
-        The lattice size is not stated and is set to $512^2$. A sparse matrix exponential reproduces the four populations of Fig. 3(a) to $10^{-6}$. [Eq. (3)][structured-bath.prl-eq3] needs a sign restored.
+        The lattice size is not stated and is set to $512^2$. Our split-step populations for Fig. 3(a) agree with an independent sparse matrix exponential to $10^{-6}$; that is an internal check, and the comparison with the printed panel is by eye. [Eq. (3)][structured-bath.prl-eq3] needs a sign restored.
     - target: "González-Tudela & Cirac (2017), long paper · [Figs. 1–15][structured-bath.pra-fig7]"
       calculation: "[Contour parts, pole rates, lattice dynamics and bath loss](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/gonzalez_tudela_2017_structured_bath/#pra) ([notes](structured_bath/README.md))"
       limits: >-
@@ -178,7 +178,7 @@ notes:
     note: Independent checks of the dynamics, bound states and poles
     tags: [method]
     body: |-
-      - **Lattice dynamics.** A sparse matrix exponential of the single-excitation Hamiltonian, with no Fourier transform or splitting, agrees with the split-step populations of [Letter Fig. 3(a)][prl-fig3] to $2.6\times10^{-5}$ at $dt = 0.25/J$ and $1.0\times10^{-6}$ at $dt = 0.05/J$.
+      - **Lattice dynamics.** A sparse matrix exponential of the single-excitation Hamiltonian, with no Fourier transform or splitting, agrees with our split-step populations for [Letter Fig. 3(a)][prl-fig3] to $2.6\times10^{-5}$ at $dt = 0.25/J$ and $1.0\times10^{-6}$ at $dt = 0.05/J$. This checks our own integrator, not the published curves.
       - **Contour against lattice.** For one emitter with $g = 0.1J$ on $400^2$ sites, the contour integral agrees with the lattice to $7.6\times10^{-5}$ at $\Delta = 0$ and $8.9\times10^{-10}$ at $\Delta = -3J$ up to $tJ = 150$.
       - **Bound states.** A separate root search with SciPy gives $E_{\mathrm{BS}}/J = -6.18431$, $-4.34813$ and $-4.00011$ with residues $0.96173$, $0.79932$ and $0.00140$ for $g = J$ and $\Delta/J = -6, -4, -3$, equal to the model to all digits. [Eq. (37)][pra-eq37] gives $-6.2126$, $-4.3576$ and $-4.00011$.
       - **Single-emitter rate.** The exact pole gives $\bar\Gamma_e = 2.2840\times10^{-2}J$ at $g = 0.1J$. [Eq. (39)][pra-eq39] gives $2.303\times10^{-2}J$.

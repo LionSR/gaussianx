@@ -13,7 +13,7 @@ papers:
     tags: [partial]
     authors: Guaita et al. (2019)
     comparison: Figs. 1–9, 11
-    coverage: Bose–Hubbard excitations in 1D–3D. DMRG points from the paper
+    coverage: Bose–Hubbard excitations in 1D–3D. The DMRG curve of Fig. 1 is neither recomputed nor redrawn
     references:
       appe: A5
       eq15: S3.E15
@@ -101,8 +101,9 @@ content:
   - ledger:
       rows:
         - refs: [fig1]
-          description: Ground-state energy and published DMRG points
-          tags: [compared]
+          description: Ground-state energy without the DMRG curve
+          tags: [partial]
+          detail: DMRG curve not drawn
         - refs: [fig2]
           description: Collective and continuum spectra in 1D, 2D and 3D
           tags: [compared]
@@ -156,11 +157,11 @@ content:
         caption: |-
           Comparison of ground state energies in 1d. We compare the following approaches: (a) Minimal energy on manifold of coherent states $E_{|\beta^c_0\rangle}$ from Eq. (A5), (b) Bogoliubov ground state energy $E_{\mathrm{Bogoliubov}} = E_{|\beta^c_0\rangle} - \Delta$ from Eq. (A17) in the limit $N \to \infty$, (c) DMRG energy $E_{\mathrm{DMRG}}$, and (d) minimal energy $E_{|\psi^g\rangle}$ of all Gaussian states for $N = 501$.
       calculation:
-        label: Gaussian energy · published DMRG points
+        label: Coherent, Bogoliubov and Gaussian energies · no DMRG
         image: guaita_2019_bose_hubbard/repro_fig1_ground_energy.webp
         alt: gaussianx Fig. 1
       result: |-
-        We plot the ground-state energy per site $E/N$ against chemical potential $\mu$ on the 1D Bose–Hubbard chain ($N = 501$, hopping $J = 1$). The top panel uses interaction $U = 1$ and the bottom panel uses $U = 20$. Across both superfluid and Mott-insulator regimes, `gaussianx` reproduces the energy ordering $E_{\mathrm{coh}} > E_g > E_{\mathrm{Bog}}$. At the inset anchor ($U = 1, \mu = 4$), the values ($-18.000000$, $-19.262946$, $-19.564016$) match all printed digits. We did not recompute the published DMRG points.
+        We plot the ground-state energy per site $E/N$ against chemical potential $\mu$ on the 1D Bose–Hubbard chain ($N = 501$, hopping $J = 1$). The top panel uses interaction $U = 1$ and the bottom panel uses $U = 20$. Across both superfluid and Mott-insulator regimes, `gaussianx` reproduces the energy ordering $E_{\mathrm{coh}} > E_g > E_{\mathrm{Bog}}$. At the inset anchor ($U = 1, \mu = 4$), the values ($-18.000000$, $-19.262946$, $-19.564016$) match all printed digits. Our plot has no DMRG curve: we neither recomputed it nor stored readings of the published one.
 
   - section: Figure 2 — Excitation spectra in 1D, 2D, and 3D
 

@@ -14,7 +14,7 @@ papers:
     tags: [partial]
     authors: Wang, Guo, Yi & Shi (2020)
     comparison: Figs. 1–6
-    coverage: Self-bound dysprosium droplets. Fig. 4 compares calculated and published critical atom counts. Figs. 1, 2 and 4 reuse experimental points.
+    coverage: Self-bound dysprosium droplets. All six figures are compared by eye or against values read from the published plots. The Fig. 1 bin readings are stored in the script; the Fig. 4 readings appear only in the table below, with no digitization file or method. Figs. 1, 2 and 4 reuse experimental points.
     references:
       eq7: S0.E7
       eq9: S0.E9
@@ -70,38 +70,56 @@ notes:
         body: |-
           [Fig. 2(c)][fig2] does not state its energy unit on the axis; matching our SI calculation identifies it as energy per atom in Kelvin, $E/(N k_B)$ (units of $10^{-6}\,\mathrm{K}$). In the SBL phase, the bare contact/three-body pairing generates sub-$1\%$ Bogoliubov depletion modes whose count ([Fig. 5][fig5] NPSMs) rises gently with axial grid cutoff (`max = 10` on $N_\rho = 14, N_{z,\mathrm{half}} = 18$ vs. `16` in published Fig. 5), while $f_c$, $n_{\mathrm{peak}}$, $\sigma_\rho$, and the SBG–SBL phase boundary are converged to `1–3%`. For [Fig. 4][fig4]'s eGPE baseline ($a_{\mathrm{dd}} = 131\,a_B$, exact $\mathcal{Q}_5$), we plot both the globally self-bound ($E = 0$) and metastable ($\mu = 0$) thresholds from our 2D cylindrical eGPE solver.
 
+  - id: note-the-dipolar-ratio-in-fig-1-is-chosen-not-given
+    note: The dipolar ratio in Fig. 1 is chosen, not given
+    tags: [s2, c2, inferred, parameters]
+    refs: [fig1]
+    body: |-
+      The paper does not print $\varepsilon_{\mathrm{dd}}$ for [Fig. 1][fig1]. The script solves at $\varepsilon_{\mathrm{dd}} = 2.10$, while its comment says $2.08$. Neither value is derived from the scattering length at $B = 6.624\,\mathrm{G}$, and no run at $2.08$ is stored. The bin heights quoted for Fig. 1 hold for this chosen value only.
+    next_check: |-
+      Derive $\varepsilon_{\mathrm{dd}}$ from $a_s(6.624\,\mathrm{G})$ with a cited source, and compare the distribution at that value and at $2.08$.
+
+  - id: note-read-the-critical-atom-numbers-of-fig-4-over-the-whole-range
+    note: Read the critical atom numbers of Fig. 4 over the whole range
+    tags: [s3, c3, missing]
+    refs: [fig4]
+    body: |-
+      The "published" column of the Fig. 4 table was read from the printed solid curve. The readings are quoted only in that table, with no digitization file or description of how they were read. Over $a_s \in [90, 105]\,a_B$ our GST values lie within $0.1\%$–$3.6\%$ of them, but at $80$ and $85\,a_B$ they are $15\%$ and $10\%$ higher. The GST curve uses $a_{\mathrm{dd}} = 129\,a_B$ and the eGPE curves use $131\,a_B$, so the two are not computed at the same dipolar length.
+    next_check: |-
+      Store the digitization (source and method), and run the GST at $a_{\mathrm{dd}} = 131\,a_B$ as well.
+
 content:
   - ledger:
       rows:
         - item: Fig. 1 (`numstat.pdf`)
           description: Particle-number distribution (PND) at $N^* = 790$, $g_3^* = 6.73 \times 10^{-40}\hbar\,\mathrm{m}^6/\mathrm{s}$ vs. $^{164}\mathrm{Dy}$ experiment ($B = 6.624\,\mathrm{G}$)
           refs: [fig1]
-          tags: [compared]
+          tags: [compared, parameters]
           detail: Both squeezing conventions
         - item: Fig. 2 (`phnum.pdf`)
           description: Coherent fraction $f_c(\varepsilon_{\mathrm{dd}}, N)$ phase diagram (EG, SBG, SBL), dual cuts ($N = 1000$, $\varepsilon_{\mathrm{dd}} = 1.92$), and energy components ($E_{\mathrm{kin}}, \lvert E_{2B}\rvert, E_{3B}$)
           refs: [fig2]
-          tags: [matched]
+          tags: [compared]
         - item: Fig. 3 (`denwid.pdf`)
           description: Peak density $\log_{10}(n_{\mathrm{peak}}/\mathrm{m}^{-3})$ and radial $1/e^2$ width $\sigma_\rho$ ($\mu\mathrm{m}$) across $(\varepsilon_{\mathrm{dd}}, N)$
           refs: [fig3]
-          tags: [matched]
+          tags: [compared]
         - item: Fig. 4 (`dy162.pdf`)
           description: |-
             Critical atom number $N_c(a_s)$ for $^{162}\mathrm{Dy}$ SBL phase: GST ($a_{\mathrm{dd}} = 129\,a_B$), first-principles eGPE ($a_{\mathrm{dd}} = 131\,a_B$), and experiment
           refs: [fig4]
-          tags: [matched]
+          tags: [compared, missing]
         - item: Fig. 5 (`squmodes.pdf`)
           description: Contour plot of notably-populated squeezed modes (NPSMs, $N_{s,j}/N_s \ge 0.5\%$) on $(\varepsilon_{\mathrm{dd}}, N)$
           refs: [fig5]
-          tags: [matched]
+          tags: [partial, size]
         - item: Fig. 6 (`wave.pdf`)
           description: Radial and axial coherent ($n_c$) and squeezed ($n_s$) density profiles at $N = 700$ for $\varepsilon_{\mathrm{dd}} \in \{2.08, 1.92, 1.67, 1.33\}$
           refs: [fig6]
-          tags: [matched]
+          tags: [compared]
 
   - text: |-
-      This benchmark reproduces all six figures of Wang, Guo, Yi, and Shi (2020) using the reusable Layer-4 module `gaussianx.models.dipolar_bec` for continuum dipolar $^{164}\mathrm{Dy}$ and $^{162}\mathrm{Dy}$ Bose–Einstein condensates with contact, magnetic dipole–dipole, and conservative three-body interactions ($g_3^* = 6.73 \times 10^{-40}\hbar\,\mathrm{m}^6/\mathrm{s}$).
+      This benchmark recomputes all six figures of Wang, Guo, Yi, and Shi (2020) using the reusable Layer-4 module `gaussianx.models.dipolar_bec` for continuum dipolar $^{164}\mathrm{Dy}$ and $^{162}\mathrm{Dy}$ Bose–Einstein condensates with contact, magnetic dipole–dipole, and conservative three-body interactions ($g_3^* = 6.73 \times 10^{-40}\hbar\,\mathrm{m}^6/\mathrm{s}$).
 
   - divider: true
 
@@ -120,7 +138,7 @@ content:
         image: wang_2020_dipolar_bec/repro_2002_fig1.webp
         alt: gaussianx Fig. 1
       result: |-
-        Solved on the high-resolution cylindrical grid ($N_\rho = 16, N_{z,\mathrm{half}} = 22$, $R_{\max} = 0.65\,\mu\mathrm{m}$, $Z_{\max} = 3.6\,\mu\mathrm{m}$) at $N^* = 790, \varepsilon_{\mathrm{dd}} = 2.10$, giving $f_c = 0.8857$ ($N_c = 699.7$, $N_s = 90.3$). Evaluating `particle_number_distribution` with the Gerry–Knight [Eq. (9)][eq9] sign convention ($\xi_j \to -|\xi_j|$, red triangles) reproduces the published asymmetric peak and right tail across every 50-atom bin (`0.0005, 0.340, 0.290, 0.133, 0.079, 0.050, 0.033, 0.022` vs. published `0.0017, 0.322, 0.327, 0.137, 0.077, 0.047, 0.030, 0.019`). The black dashed curve shows the exact [Eq. (7)][eq7] PND with the ground state's actual $F > 0$ sign, whose Wick standard deviation $\sigma_N = 431.2$ spreads the distribution smoothly over the full axis.
+        Solved on the high-resolution cylindrical grid ($N_\rho = 16, N_{z,\mathrm{half}} = 22$, $R_{\max} = 0.65\,\mu\mathrm{m}$, $Z_{\max} = 3.6\,\mu\mathrm{m}$) at $N^* = 790$ and a chosen $\varepsilon_{\mathrm{dd}} = 2.10$ (the paper prints no value; see the note above), giving $f_c = 0.8857$ ($N_c = 699.7$, $N_s = 90.3$). Evaluating `particle_number_distribution` with the Gerry–Knight [Eq. (9)][eq9] sign convention ($\xi_j \to -|\xi_j|$, red triangles) follows the published asymmetric peak and right tail at this chosen $\varepsilon_{\mathrm{dd}}$ (50-atom bins `0.0005, 0.340, 0.290, 0.133, 0.079, 0.050, 0.033, 0.022` vs. published `0.0017, 0.322, 0.327, 0.137, 0.077, 0.047, 0.030, 0.019`, stored as `PUB_FIG1_RED` in the script). The second bin of the peak is $11\%$ low ($0.290$ vs. $0.327$) and the first bin differs by a factor of about three. The black dashed curve shows the exact [Eq. (7)][eq7] PND with the ground state's actual $F > 0$ sign, whose Wick standard deviation $\sigma_N = 431.2$ spreads the distribution smoothly over the full axis.
 
   - divider: true
 
@@ -139,7 +157,7 @@ content:
         image: wang_2020_dipolar_bec/repro_2002_fig2.webp
         alt: gaussianx Fig. 2
       result: |-
-        Panel (a) maps $f_c$ across $15 \times 21 = 315$ GST solves ($N_\rho = 14, N_{z,\mathrm{half}} = 18$), recovering the expanding-gas (EG, $E_{\mathrm{tot}} > 0$) region, the third-order $\mathbb{Z}_2$ boundary separating squeezed vacuum ($f_c = 0$) from squeezed coherent SBG ($\varepsilon_{\mathrm{dd}} \approx 1.56$ at $N = 400$ down to $1.28$ at $N = 1400$), and the first-order SBG–SBL boundary passing directly through the 7 experimental $^{164}\mathrm{Dy}$ triangles of Schmitt et al. (2016). Panel (b) resolves the abrupt SBL jump on the $N_\rho = 16, N_{z,\mathrm{half}} = 22$ grid at $\varepsilon_{\mathrm{dd}} \in [1.792, 1.810]$ ($f_c: 0.666 \to 0.829$ for $N = 1000$) and $N \in [812, 830]$ ($f_c: 0.680 \to 0.819$ for $\varepsilon_{\mathrm{dd}} = 1.92$). Panel (c) reproduces all three energy components per atom in $\mu\mathrm{K}$: at $\varepsilon_{\mathrm{dd}} = 2.40$, $E_{\mathrm{kin}}/N = 0.427\,\mu\mathrm{K}$, $|E_{2B}|/N = 1.766\,\mu\mathrm{K}$, and $E_{3B}/N = 0.732\,\mu\mathrm{K}$ (published: $0.42, 1.73, 0.72\,\mu\mathrm{K}$).
+        Panel (a) maps $f_c$ across $15 \times 21 = 315$ GST solves ($N_\rho = 14, N_{z,\mathrm{half}} = 18$), recovering the expanding-gas (EG, $E_{\mathrm{tot}} > 0$) region, the third-order $\mathbb{Z}_2$ boundary separating squeezed vacuum ($f_c = 0$) from squeezed coherent SBG ($\varepsilon_{\mathrm{dd}} \approx 1.56$ at $N = 400$ down to $1.28$ at $N = 1400$), and the first-order SBG–SBL boundary near the 7 experimental $^{164}\mathrm{Dy}$ triangles of Schmitt et al. (2016). On the $71$-atom grid of panel (a), the jump lies within one grid step of the triangle at $\varepsilon_{\mathrm{dd}} \approx 1.98$, roughly $100$–$220$ atoms above the triangles for $\varepsilon_{\mathrm{dd}} \ge 2.04$ and about $100$–$180$ atoms below the one at $1.94$. Panel (b) resolves the abrupt SBL jump on the $N_\rho = 16, N_{z,\mathrm{half}} = 22$ grid at $\varepsilon_{\mathrm{dd}} \in [1.792, 1.810]$ ($f_c: 0.666 \to 0.829$ for $N = 1000$) and $N \in [812, 830]$ ($f_c: 0.680 \to 0.819$ for $\varepsilon_{\mathrm{dd}} = 1.92$). Panel (c) gives all three energy components per atom in $\mu\mathrm{K}$: at $\varepsilon_{\mathrm{dd}} = 2.40$, $E_{\mathrm{kin}}/N = 0.427\,\mu\mathrm{K}$, $|E_{2B}|/N = 1.766\,\mu\mathrm{K}$, and $E_{3B}/N = 0.732\,\mu\mathrm{K}$ (published: $0.42, 1.73, 0.72\,\mu\mathrm{K}$).
 
   - divider: true
 
@@ -176,7 +194,7 @@ content:
         image: wang_2020_dipolar_bec/repro_2002_fig4.webp
         alt: gaussianx Fig. 4
       result: |-
-        Computed for $^{162}\mathrm{Dy}$ ($M = 161.927\,\mathrm{u}$, $a_{\mathrm{dd}} = 129\,a_B$) with the identical $g_3^* = 6.73 \times 10^{-40}\hbar\,\mathrm{m}^6/\mathrm{s}$ via bracketed bisection on the SBG–SBL jump across $a_s \in [80, 106]\,a_B$. The GST curve matches the published solid curve to `0.1%–3.6%` across $a_s \in [90, 105]\,a_B$ (`3117` at $90\,a_B$, `4342` at $95\,a_B$, `6662` at $100\,a_B$, `10655` at $105\,a_B$) and tracks the experimental $^{162}\mathrm{Dy}$ data of Böttcher et al. (2019). The blue dashed ($E = 0$) and dotted ($\mu = 0$) curves show first-principles 2D cylindrical eGPE thresholds at $a_{\mathrm{dd}} = 131\,a_B$ with exact $\mathcal{Q}_5(\varepsilon_{\mathrm{dd}})$, bracketing the published eGPE reference curve.
+        Computed for $^{162}\mathrm{Dy}$ ($M = 161.927\,\mathrm{u}$, $a_{\mathrm{dd}} = 129\,a_B$) with the identical $g_3^* = 6.73 \times 10^{-40}\hbar\,\mathrm{m}^6/\mathrm{s}$ via bracketed bisection on the SBG–SBL jump across $a_s \in [80, 106]\,a_B$. Against values read from the published solid curve (not stored), the GST curve lies within `0.1%–3.6%` over $a_s \in [90, 105]\,a_B$ (`3117` at $90\,a_B$, `4342` at $95\,a_B$, `6662` at $100\,a_B$, `10655` at $105\,a_B$) and `10%–15%` above them at $80$ and $85\,a_B$. It follows the experimental $^{162}\mathrm{Dy}$ data of Böttcher et al. (2019). The blue dashed ($E = 0$) and dotted ($\mu = 0$) curves show first-principles 2D cylindrical eGPE thresholds at $a_{\mathrm{dd}} = 131\,a_B$ with exact $\mathcal{Q}_5(\varepsilon_{\mathrm{dd}})$, bracketing the published eGPE reference curve. The GST and eGPE curves use different dipolar lengths.
 
   - section: Dysprosium-162 Critical Atom Number Comparison (`a_dd = 129 a_B` GST vs. `a_dd = 131 a_B` eGPE)
     level: 3
@@ -187,7 +205,7 @@ content:
       refs: [fig4]
       columns:
         - $a_s / a_B$
-        - Published Fig. 4 GST
+        - Published Fig. 4 GST (read from plot)
         - "`gaussianx` GST"
         - '`gaussianx` eGPE ($\mu = 0$)'
         - "`gaussianx` eGPE ($E = 0$)"
@@ -249,7 +267,7 @@ content:
         image: wang_2020_dipolar_bec/repro_2002_fig5.webp
         alt: gaussianx Fig. 5
       result: |-
-        Counts eigenmodes of $S_{0,e}$ and $S_{0,o}$ satisfying $N_{s,j} / N_s \ge 0.5\%$. Across the entire SBG phase, a single macroscopically squeezed mode dominates (`NPSM = 1`, with positive $s_1 > 0$). Across the first-order SBG–SBL boundary, $N_s$ drops sharply as coherent atoms take over while repulsive three-body depletion populates multiple negative-$s_j$ Bogoliubov modes, causing the NPSM count to jump abruptly along the same curved boundary as Figs. 2–3 (reaching `10` at $(2.4, 1400)$ on the $14 \times 18$ 2D grid).
+        Counts eigenmodes of $S_{0,e}$ and $S_{0,o}$ satisfying $N_{s,j} / N_s \ge 0.5\%$. Across the entire SBG phase, a single macroscopically squeezed mode dominates (`NPSM = 1`, with positive $s_1 > 0$). Across the first-order SBG–SBL boundary, $N_s$ drops sharply as coherent atoms take over while repulsive three-body depletion populates multiple negative-$s_j$ Bogoliubov modes, causing the NPSM count to jump abruptly along the same curved boundary as Figs. 2–3 (reaching `10` at $(2.4, 1400)$ on the $14 \times 18$ 2D grid). The count depends on the grid: our coarser grid reaches `10`, against `16` in the published panel.
 
   - divider: true
 
@@ -342,9 +360,11 @@ comparison:
         `quadrature.QuadratureGrid`, and `minimizers.lbfgs`
       limits: >-
         Full 6-figure run on Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`, `1196.2 s`, `--plot-only` `6.9
-        s`). Matches $^{162}\mathrm{Dy}$ $N_c(a_s)$ to `0.1%–3.6%`, $(2.40, 1000)$ energies per atom
-        (`0.427, 1.766, 0.732` vs `0.42, 1.73, 0.72` $\mu\mathrm{K}$), and Schmitt $^{164}\mathrm{Dy}$
-        triangles. The squeezing sign in [Eq. (7)][droplet.eq7] gives $\sigma_N=431.2$.
+        s`). $^{162}\mathrm{Dy}$ $N_c(a_s)$ lies within `0.1%–3.6%` of values read from the plot (quoted only in the table) for
+        $a_s \ge 90\,a_B$ and `10%–15%` above them at $80$–$85\,a_B$. Energies per atom at $(2.40, 1000)$:
+        `0.427, 1.766, 0.732` vs `0.42, 1.73, 0.72` $\mu\mathrm{K}$. The SBG–SBL jump lies up to roughly 220 atoms
+        from the Schmitt $^{164}\mathrm{Dy}$ triangles. Fig. 1 uses a chosen
+        $\varepsilon_{\mathrm{dd}} = 2.10$. The squeezing sign in [Eq. (7)][droplet.eq7] gives $\sigma_N=431.2$.
         To recover the [Fig. 1][droplet.fig1] peak, reverse the sign and use
         $\sqrt{N_c}\,\alpha_j$ for the coherent amplitude in [Eq. (9)][droplet.eq9].
         The plotted relative counts are fractions.
