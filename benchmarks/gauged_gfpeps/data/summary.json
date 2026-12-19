@@ -6,8 +6,6 @@
     "gap_t0_L8": 8508.0,
     "gap_t1_L6": 2190.2,
     "gap_t1_L8": 0.0,
-    "degeneracy": 13.8,
-    "refine": 376.0,
     "pure_gauge": 61.8,
     "gap_vs_t": 2558.6,
     "gap_vs_t_alt": 709.7,
@@ -45,7 +43,24 @@
     "computed_points": 1836,
     "unconverged_points_first_pass": 0,
     "unconverged_points": 0,
-    "min_gap": 0.0
+    "min_gap": 0.0,
+    "refined_points": 0,
+    "refined_max_residual": 0.0,
+    "degenerate_points": 2,
+    "checked_jumps_y_z_first_pass_gap_deficit": [
+      [
+        -1.0,
+        0.0,
+        1.0,
+        0.9975013687741716
+      ],
+      [
+        1.0,
+        0.0,
+        1.0,
+        0.9975013687741716
+      ]
+    ]
   },
   "gap_t0_L8": {
     "grid": [
@@ -55,7 +70,24 @@
     "computed_points": 1836,
     "unconverged_points_first_pass": 24,
     "unconverged_points": 0,
-    "min_gap": 0.0
+    "min_gap": 0.0,
+    "refined_points": 24,
+    "refined_max_residual": 8.325700845689186e-11,
+    "degenerate_points": 2,
+    "checked_jumps_y_z_first_pass_gap_deficit": [
+      [
+        -1.0,
+        0.0,
+        1.0,
+        0.9990116484646533
+      ],
+      [
+        1.0,
+        0.0,
+        1.0,
+        0.9990116484646533
+      ]
+    ]
   },
   "gap_t1_L6": {
     "grid": [
@@ -65,7 +97,11 @@
     "computed_points": 3636,
     "unconverged_points_first_pass": 0,
     "unconverged_points": 0,
-    "min_gap": 0.0
+    "min_gap": 0.0,
+    "refined_points": 0,
+    "refined_max_residual": 0.0,
+    "degenerate_points": 0,
+    "checked_jumps_y_z_first_pass_gap_deficit": []
   },
   "gap_t1_L8": {
     "grid": [
@@ -75,33 +111,25 @@
     "computed_points": 3636,
     "unconverged_points_first_pass": 27,
     "unconverged_points": 0,
-    "min_gap": 0.0
-  },
-  "fig8_checked_jumps_t_L1_y_z_deficit": [
-    [
-      0.0,
-      6.0,
-      1.0,
-      0.0,
-      0.9975013687741716
-    ],
-    [
-      0.0,
-      8.0,
-      1.0,
-      0.0,
-      0.9990116484646533
-    ],
-    [
-      1.0,
-      8.0,
-      1.0,
-      0.0,
-      0.9683179985770431
+    "min_gap": 0.0,
+    "refined_points": 28,
+    "refined_max_residual": 9.335199125392882e-11,
+    "degenerate_points": 2,
+    "checked_jumps_y_z_first_pass_gap_deficit": [
+      [
+        -1.0,
+        0.0,
+        0.5593351851787192,
+        0.9683179985770431
+      ],
+      [
+        1.0,
+        0.0,
+        0.5593351851787189,
+        0.9683179985770431
+      ]
     ]
-  ],
-  "fig8_refined_points": 20,
-  "fig8_refined_max_residual": 9.335199125392882e-11,
+  },
   "fig10_W_nc_L4": {
     "A": -4.319610147857019e-09,
     "B": -0.0002584639766230488,

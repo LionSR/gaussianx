@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 import yaml
+from benchmark_audit import audit_block
 from benchmark_data import (
     DATA,
     DEFAULT_COLUMNS,
@@ -157,6 +158,10 @@ def contribution_prompt(key: str, task: dict, protocol: dict) -> str:
     )
 
 
+def audit_state(page: dict) -> str:
+    return page["audit"]["state"] if "audit" in page else "unaudited"
+
+
 TEMPLATES.tests["contains"] = operator.contains
 TEMPLATES.globals.update(
     settings=settings,
@@ -170,6 +175,7 @@ TEMPLATES.globals.update(
     resolved=resolved,
     item_tags=item_tags,
     accent=accent,
+    audit_state=audit_state,
     anchor=anchor,
     tag_config=tag_config,
     vocabulary=vocabulary,
@@ -433,7 +439,16 @@ def main():
         metavar="TASK",
         help="print the contribution prompt for an open task",
     )
+    mode.add_argument(
+        "--audit",
+        metavar="RECORD",
+        type=Path,
+        help="print the audit block for a record, with the digest of its present state",
+    )
     args = parser.parse_args()
+    if args.audit:
+        print(audit_block(read(args.audit), ROOT / "benchmarks"))
+        return
     if args.data_json:
         pages = catalog()
         print(json_text(explore_data(pages, queue(pages)["tasks"])), end="")

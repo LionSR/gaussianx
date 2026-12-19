@@ -6,13 +6,20 @@ Provides canonical `NOTATION.md`-compliant Hilbert spaces (`FermionFock`, `Boson
 (`state_vector`, `density_matrix`, `to_fock`, `apply_transformation`), and dense/Krylov
 solvers and entanglement utilities (`eigh`, `ground_state`, `evolve`,
 `spectral_weights`, `expm_step`, `expm_herm`,
-`expect`, `variance`, `fidelity`, `partial_trace`, `vn_entropy`, `renyi2_entropy`).
+`expect`, `variance`, `fidelity`, `partial_trace`, `vn_entropy`, `renyi2_entropy`), and
+sparse number-conserving boson bilinears in one sector of fixed boson number
+(`boson_raising_tables`, `boson_sector_matvec`).
 
 Pure JAX + NumPy only (zero optional dependencies).
 """
 
 from .compile import FockOperator, compile_operator, to_dense
 from .lift import apply_transformation, density_matrix, state_vector, to_fock
+from .number_sector import (
+    BosonRaisingTables,
+    boson_raising_tables,
+    boson_sector_matvec,
+)
 from .solve import (
     eigh,
     evolve,
@@ -31,6 +38,7 @@ from .spaces import BosonFock, FermionFock, FockSpace, ProductSpace, SpinFock, S
 
 __all__ = [
     "BosonFock",
+    "BosonRaisingTables",
     "FermionFock",
     "FockOperator",
     "FockSpace",
@@ -38,6 +46,8 @@ __all__ = [
     "SpinFock",
     "SymmetrySector",
     "apply_transformation",
+    "boson_raising_tables",
+    "boson_sector_matvec",
     "compile_operator",
     "density_matrix",
     "eigh",
