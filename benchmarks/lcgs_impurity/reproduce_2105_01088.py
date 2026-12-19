@@ -79,7 +79,8 @@ class ReproConfig:
     dmrg_bonds: tuple[int, ...] = (8, 12, 16, 20, 24, 28, 32)
     dmrg_plot_bonds: tuple[int, ...] = (16, 24, 32)
     dmrg_ref_bond: int = 64
-    dmrg_sweeps: int = 3
+    dmrg_sweeps: int = 10  # cap in full sweeps; a bond dimension that reaches it is flagged unconverged
+    dmrg_tol: float = 1.0e-10  # absolute energy change between half-sweeps
     siam_chunk: int = 16  # branch pairs per batch; bounds memory (about 0.5 GB per pair at L = 500)
     fit_threshold: float = 4.0e-5  # E(delta_H^2) fit window; the paper uses 2e-5
     # Fig 4: SIAM + Wilson tail scaling collapse
@@ -116,10 +117,12 @@ def make_config(cluster: bool) -> ReproConfig:
         siam_L=500,
         siam_R_max=16,
         siam_n_list=(50, 75, 100, 150, 200, 250),
-        dmrg_bonds=(64, 96, 128, 192, 256, 384, 512),
-        dmrg_plot_bonds=(128, 256, 512),
-        dmrg_ref_bond=512,
-        dmrg_sweeps=5,
+        # DMRG is the paper's reference method, recomputed only where it is cheap (about an
+        # hour on one core); the published m = 600-3000 runs are not repeated.
+        dmrg_bonds=(32, 48, 64, 96, 128),
+        dmrg_plot_bonds=(64, 96, 128),
+        dmrg_ref_bond=128,
+        dmrg_tol=1.0e-9,
         siam_chunk=4,
         fit_threshold=2.0e-5,
         fig4_L_uni=1000,
@@ -262,17 +265,19 @@ def _siam_unfolded_mpo(t_mat: np.ndarray, U: float) -> Any:
     return tn.build_mpo(H, [tn.SpinlessFermionSite()] * (2 * L), site_order=order)
 
 
-def _dmrg_sweep(mps: Any, H_mpo: Any, max_bond: int, n_sweeps: int, eig_tol: float) -> tuple[float, Any]:
+def _dmrg_sweep(
+    mps: Any, H_mpo: Any, max_bond: int, n_sweeps: int, eig_tol: float, tol: float
+) -> tn.DMRGResult:
     """Warm-started DMRG2 at fixed bond dimension; one sweep is a right-then-left pass."""
-    res = tn.solve_dmrg2(
+    return tn.solve_dmrg2(
         H_mpo,
         max_bond=max_bond,
         cutoffs=1.0e-14,
+        tol=tol,
         p0=mps,
         max_sweeps=2 * n_sweeps,
         local_eig_tol=eig_tol,
     )
-    return res.energy, res.mps
 
 
 def _mps_siam_correlations(psi: Any, L: int) -> np.ndarray:
@@ -625,6 +630,7 @@ def dmrg_scan(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
             "E": np.zeros(len(bonds)),
             "wall": np.zeros(len(bonds)),
             "max_bond": np.zeros(len(bonds), dtype=np.int32),
+            "converged": np.zeros(len(bonds), dtype=bool),
             "C": {},
             "mps": tn.random_mps([2] * (2 * L), bond_dim=8, seed=123),
         }
@@ -632,14 +638,15 @@ def dmrg_scan(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
         m_bond = bonds[bi]
         t_d = time.perf_counter()
         eig_tol = 1.0e-10 if m_bond == cfg.dmrg_ref_bond else 1.0e-9
-        E_m, mps = _dmrg_sweep(state["mps"], W_mpo, m_bond, cfg.dmrg_sweeps, eig_tol)
-        msg = f"  DMRG m={m_bond:4d}: E={E_m:.10f}"
+        res = _dmrg_sweep(state["mps"], W_mpo, m_bond, cfg.dmrg_sweeps, eig_tol, cfg.dmrg_tol)
+        E_m, mps, conv = res.energy, res.mps, res.converged
+        msg = f"  DMRG m={m_bond:4d}: E={E_m:.10f}{'' if conv else ' (sweep cap reached)'}"
         if m_bond in cfg.dmrg_plot_bonds:
             C_m = _mps_siam_correlations(mps, L)
             state["C"][m_bond] = C_m
             msg += f", Sig={1.0 + float(np.sum(C_m[1:])) / float(C_m[0]):.2e}, min(Ce)={float(np.min(C_m[2::2])):+.2e}"
         state["E"][bi], state["wall"][bi] = E_m, time.perf_counter() - t_d
-        state["max_bond"][bi] = mps.max_bond()
+        state["max_bond"][bi], state["converged"][bi] = mps.max_bond(), conv
         state |= {"done": bi + 1, "mps": mps}
         _save_checkpoint(ckpt_path, state)
         print(f"{msg} (max bond {state['max_bond'][bi]}, {state['wall'][bi]:.1f}s)", flush=True)
@@ -648,6 +655,7 @@ def dmrg_scan(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
         "E": state["E"],
         "wall": state["wall"],
         "max_bond": state["max_bond"],
+        "converged": state["converged"],
     }
     out |= {f"C_dmrg_m{m}": c for m, c in state["C"].items()}
     _savez(out_path, **out)
@@ -720,6 +728,7 @@ def compute_figs123(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
         "dmrg_E": dm["E"][:n_bonds],
         "dmrg_wall": dm["wall"],
         "dmrg_max_bond": dm["max_bond"],
+        "dmrg_converged": dm["converged"],
         "E_dmrg_ref": np.asarray(E_dmrg_ref),
         "dmrg_ref_bond": dm["bonds"][-1],
         # Fig. 2 plots E_0 - E_ref on a log axis: E* unless the best DMRG energy lies below it
