@@ -129,7 +129,7 @@ The [NGSED page](../benchmarks/electron_phonon/wang_2020_ngsed.yml) uses this pa
 
 To quote the same value in a scope summary, paper coverage, note body or calculation result, write `{measurement:cluster}` for the formatted comparison or `{measurement:cluster.local}` and `{measurement:cluster.paper}` for the individual values. Preserve the paper’s original caption.
 
-Use saved data when available. For example, `local: { file: ngsed/data_1910/fig10_doped.csv, field: N }` reads a constant column. A tracked `metrics.json` from `gaussianx.experiment` can supply a scalar using a slash-separated field path. For NPZ files, include `axis` to read a dimension. Paths are relative to `benchmarks/`. The [reader](benchmark_measurements.py) rejects missing or ambiguous values. Building the guide never starts a solver.
+Use saved data when available. For example, `local: { file: ngsed/data_1910/fig10_doped.csv, field: N }` reads a constant column. A tracked `metrics.json` from `gaussianx.experiment` can supply a scalar using a slash-separated field path. For NPZ files, include `axis` to read a dimension, or omit it to read a zero-dimensional array such as a saved lead length. Paths are relative to `benchmarks/`. The [reader](benchmark_measurements.py) rejects missing or ambiguous values. Building the guide never starts a solver.
 
 [tags.yml](../benchmarks/tags.yml) defines labels, meanings, tones, measurement formats, allowed tags and the order used in each view. [explore.yml](../benchmarks/explore.yml) selects the filter fields. Change those files to adjust the controls. Keep paper-specific values out of the vocabulary.
 
@@ -153,6 +153,25 @@ notes:
 The [protocol](../benchmarks/protocol.md) explains the two optional scores. A `question` sends this observation to the queue. `next_check` gives the action. Keep its ID stable if the title changes. Use `collapsed: true` for a long explanation. For a finding that affects several results, list the primary comparison first. The others link back to it. Leave `refs` out for a general method note.
 
 A note can use `parts` in place of `body`. Each part has a `title` or a shared `role` and its own `body`. When the parts concern different claims, give each a stable `key`, put the `refs` on the parts, and add specific `tags` where useful. See [Tables IV–VI](../benchmarks/bosonic_geometry/windt_2021_gaussian_opt.yml). The scores belong to the observation. They do not grade the whole paper.
+
+### Record an audit
+
+The [audit](../benchmarks/protocol.md#independent-audit) belongs to someone who wrote neither the code nor the record. The auditor prints this block for the state that was checked and returns it with the report.
+
+```sh
+.venv/bin/python docs/scripts/benchmark_pages.py --audit docs/benchmarks/impurities/mochida_2024_cavity_kondo.yml
+```
+
+```yaml
+audit:
+  date: 2026-12-19
+  by: Name of the person or model
+  verdict: findings   # or passed
+  report: https://github.com/LionSR/gaussianx/pull/1
+  digest: sha256:0123456789abcdef
+```
+
+Paste the block in the record as returned. The [digest](benchmark_audit.py) covers the YAML values outside `audit` and every CSV, JSON, NPY and NPZ file under `benchmarks/` that they name by path. It leaves out scripts, library code and images. The command lists the files it covers, so a missing one is easy to notice. After a correction the page says that the record changed since the audit. Only a new audit should change the digest. A missing or outdated audit never fails `--check`.
 
 ### Link to the paper
 

@@ -120,7 +120,7 @@ def test_quimb_realspace_inhomogeneous_2x4_cylinder():
         U_val, om_val, g_val = 3.0, 2.0, 1.3
         order = snake_order_2d(Lx, Ly)
 
-        ed_be = ExactMatterBackend.from_sector(N, 3, 3, lanczos_m=45)
+        ed_be = ExactMatterBackend.from_sector(N, 3, 3)
         mps_be = QuimbMPSBackend(
             N,
             3,

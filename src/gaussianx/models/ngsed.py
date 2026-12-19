@@ -43,11 +43,12 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
+from jax.tree_util import Partial
 
 from .. import dynamics, fock
 from .._compat import replace
 from ..gaussian import bosons
-from ..geometry.krylov import krylov_expm_multiply, lanczos_ground_state_restarted
+from ..geometry.krylov import eigsh, krylov_expm_multiply
 from ..lattice import PeriodicLattice
 from ..minimizers import lbfgs as _lbfgs
 from ..operator.terms import (
@@ -621,35 +622,37 @@ def _get_gap_kernel(lattice: PeriodicLattice, n_dn: int, n_up: int, lanczos_m: i
     """Compile the deflated Lanczos solve of `ngsed_excitation_gap` once per sector."""
     ops = _get_sector_ops(lattice, n_dn, n_up)
     space = ops.space
-    m_eff = min(lanczos_m, space.dim)
     N = lattice.n_sites
     v_zero = jnp.zeros((N,), dtype=jnp.float64)
     dr_zero = jnp.zeros((2,), dtype=jnp.float64)
 
-    def _eq_matvec(lam_q, s_q, U, omega, g, t, A_vec):
+    @jax.jit
+    def matter_terms(lam_q, s_q, U, omega, g, t, A_vec):
         params = effective_hamiltonian_params(
             lattice, lam_q, v_zero, _diag_gamma_q(s_q), dr_zero, U=U, omega=omega, g=g, t=t
         )
-        return _build_fast_matvec(
-            lattice, ops, params["t_dirs"], params["V_nn"], params["h_n"], params["E_const"], U=U, A_vec=A_vec
-        )[0]
+        diag = _effective_diag(space, params["V_nn"], params["h_n"], params["E_const"], U)
+        return diag, _directed_hop_amps(lattice, params["t_dirs"], A_vec)
 
     @jax.jit
+    def matvec(terms, psi):
+        diag, dir_amps = terms
+        return _apply_nn_hopping(ops, psi, dir_amps, out=diag * psi)
+
+    @jax.jit
+    def deflated_matvec(terms, psi0, shift, v):
+        overlap = jnp.vdot(psi0, v)
+        hv = matvec(terms, v - overlap * psi0)
+        return hv + (shift * overlap - jnp.vdot(psi0, hv)) * psi0
+
     def deflated_lanczos_solve(lam_q, s_q, U, omega, g, t, A_vec, psi0, shift, v_in):
-        mv = _eq_matvec(lam_q, s_q, U, omega, g, t, A_vec)
-
-        def mv_def(v_m):
-            proj = v_m - jnp.vdot(psi0, v_m) * psi0
-            hv = mv(proj)
-            return (hv - jnp.vdot(psi0, hv) * psi0) + shift * jnp.vdot(psi0, v_m) * psi0
-
+        terms = matter_terms(lam_q, s_q, U, omega, g, t, A_vec)
         v_orth = v_in - jnp.vdot(psi0, v_in) * psi0
-        _, v_m = lanczos_ground_state_restarted(
-            mv_def, v_orth, m=m_eff, max_restarts=3, tol=1e-9
-        )
+        found = eigsh(Partial(deflated_matvec, terms, psi0, shift), v_orth, ncv=lanczos_m, tol=1e-9)
+        v_m = found.value[1]
         v_m = v_m - jnp.vdot(psi0, v_m) * psi0
         v_m = v_m / jnp.linalg.norm(v_m)
-        return jnp.real(jnp.vdot(v_m, mv(v_m)))
+        return replace(found, value=jnp.real(jnp.vdot(v_m, matvec(terms, v_m))))
 
     return deflated_lanczos_solve
 
@@ -800,7 +803,10 @@ def ngsed_excitation_gap(
     lanczos_m: int = 40,
     seed: int = 123,
 ) -> float:
-    r"""Compute exact first electronic excitation gap $\Delta E = E_1 - E_0$ of $H_{\mathrm{eff}}$ via deflated Lanczos."""
+    r"""Compute exact first electronic excitation gap $\Delta E = E_1 - E_0$ of $H_{\mathrm{eff}}$ with the ground state projected out.
+
+    Raises `RuntimeError` if the excited state does not converge or lies below `state`.
+    """
     space = state.psi_e.space
     deflated_solve = _get_gap_kernel(lattice, space.n_dn, space.n_up, lanczos_m)
     s_q = jnp.clip(state.Gamma_q[:, 1, 1], 1e-4, 1.0)
@@ -812,8 +818,11 @@ def ngsed_excitation_gap(
     v = jnp.asarray(np.random.default_rng(seed).normal(size=space.shape), dtype=jnp.complex128)
     U_j, om_j, t_j = (jnp.asarray(x, dtype=jnp.float64) for x in (U, omega, t))
     A_j = jnp.zeros((lattice.dim,), dtype=jnp.float64) if A_vec is None else jnp.asarray(A_vec, dtype=jnp.float64)
-    e1 = deflated_solve(state.u_q, s_q, U_j, om_j, g_q, t_j, A_j, state.psi_e.psi, shift, v)
-    return max(0.0, float(e1) - e0)
+    found = deflated_solve(state.u_q, s_q, U_j, om_j, g_q, t_j, A_j, state.psi_e.psi, shift, v).checked()
+    gap = float(found.value) - e0
+    if gap < -1e-8:
+        raise RuntimeError(f"`state` is not the ground state: a state lies {-gap:.3e} below it.")
+    return max(0.0, gap)
 
 
 # ---------------------------------------------------------------------------
@@ -1459,8 +1468,7 @@ def exact_hubbard_holstein_ed(
     )
     e0, v_gs = fock.ground_state(
         H0_jit,
-        m=min(lanczos_m, prod_space.dim),
-        max_restarts=4,
+        max_steps=8 * lanczos_m,
         tol=1e-11,
         seed=seed,
         dense_threshold=0,

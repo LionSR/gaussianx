@@ -102,6 +102,12 @@ notes:
     next_check: |-
       Compare the cutoff rule and retained trace after each optical operation at amplitude four.
 
+  - note: The loss in Fig. 7 is fitted to the published peak heights
+    tags: [s2, c4, inferred, parameters]
+    refs: [fig7]
+    body: |-
+      The caption of [Fig. 7][fig7] gives no loss value. We set $\eta = 0.99$ so that $W(0,0) = \frac{1}{2\pi}(1 + e^{-4\alpha^2(1-\eta)})$ reproduces the published bottom-row origin heights $0.2948, 0.2431, 0.1969$. The heights at the origin therefore agree by construction. With $\eta$ fixed, the lobe positions and fringe periods are an independent comparison, made by eye.
+
   - note: Check total variance for the conditional update in Fig. 11
     tags: [s4, c5, formula]
     refs: [fig11, tableiii]
@@ -166,7 +172,8 @@ content:
         - refs: [fig7]
           type: Numerical (two cat states in lossy 50:50 BS, Fock-50 vs LCG)
           section: "[Figure 7](#figure-7-two-cat-states-through-a-lossy-beam-splitter-fock-50-vs-lcg)"
-          tags: [compared]
+          tags: [compared, parameters]
+          detail: Loss fitted to the origin heights
         - refs: [fig8]
           type: Numerical (20 dB GKP teleported onto 15 dB squeezed state, Fock-50 vs LCG)
           section: "[Figure 8](#figure-8-high-energy-gkp-teleportation-fock-50-vs-lcg)"
@@ -307,7 +314,7 @@ content:
         image: bourassa_2021_bosonic/repro_2103_fig7.webp
         alt: gaussianx Fig. 7
       result: |-
-        Two even cat states $\lvert 0^\alpha\rangle_{\mathrm{cat}}^{\otimes 2}$ ($\alpha = 2, 4, 6$) interfere on a 50:50 beam-splitter ($\theta = \pi/4, \phi = 0$) with $1\%$ pure loss ($\eta = 0.99$), and mode 2 is traced out. The value $\eta = 0.99$ is fixed uniquely by the published bottom-row origin heights $W(0,0) = 0.2948, 0.2431, 0.1969$ via $W(0,0) = \frac{1}{2\pi}(1 + e^{-4\alpha^2(1-\eta)})$. In the bottom row, `gaussian_cptp_channel` and `wigner_eval` use a fixed 16-component LCG expansion for all $\alpha$. This reproduces every bottom panel including side lobes at $q = \pm 2\sqrt{\eta}\alpha \approx \pm 4, \pm 8, \pm 12\,\sqrt{\hbar}$ and non-negative $p$-fringes of period $\pi/(2\alpha)$. In the top row, an exact $D = 50$ Fock simulation (`fock_wigner_1mode`) matches $\alpha = 2$ ($\operatorname{Tr}\rho_1 = 1.0000$, $W(0,0) = 0.2948$) and collapses to blank white at $\alpha = 6$ ($\langle N\rangle = 72 > 50$, $\operatorname{Tr}\rho_1 = 0.0028$, $W(0,0) = 0.0006$).
+        Two even cat states $\lvert 0^\alpha\rangle_{\mathrm{cat}}^{\otimes 2}$ ($\alpha = 2, 4, 6$) interfere on a 50:50 beam-splitter ($\theta = \pi/4, \phi = 0$) with $1\%$ pure loss ($\eta = 0.99$), and mode 2 is traced out. The caption gives no loss value. We fitted $\eta = 0.99$ to the published bottom-row origin heights $W(0,0) = 0.2948, 0.2431, 0.1969$ via $W(0,0) = \frac{1}{2\pi}(1 + e^{-4\alpha^2(1-\eta)})$, so these heights agree by construction. In the bottom row, `gaussian_cptp_channel` and `wigner_eval` use a fixed 16-component LCG expansion for all $\alpha$. By eye, the bottom panels show the same side lobes at $q = \pm 2\sqrt{\eta}\alpha \approx \pm 4, \pm 8, \pm 12\,\sqrt{\hbar}$ and non-negative $p$-fringes of period $\pi/(2\alpha)$ as the published ones. In the top row, an exact $D = 50$ Fock simulation (`fock_wigner_1mode`) matches $\alpha = 2$ ($\operatorname{Tr}\rho_1 = 1.0000$, $W(0,0) = 0.2948$) and collapses to blank white at $\alpha = 6$ ($\langle N\rangle = 72 > 50$, $\operatorname{Tr}\rho_1 = 0.0028$, $W(0,0) = 0.0006$).
 
   - section: Figure 8 — High-Energy GKP Teleportation (Fock-50 vs LCG)
 

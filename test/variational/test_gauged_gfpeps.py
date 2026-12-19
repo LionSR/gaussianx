@@ -11,7 +11,6 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from gaussianx.geometry.krylov import lanczos_extremal_eigs
 from gaussianx.models import gauged_gfpeps as gpeps
 from gaussianx.vqs import GaussianFPEPS
 
@@ -325,7 +324,7 @@ def test_loop_correlator_matches_dense_transfer_matrices():
 
 
 def test_degenerate_leading_eigenvalue_is_detected_by_two_starts():
-    """At (y, z) = (1, 0) the leading eigenvalue is degenerate: one Krylov pass misses it, two starts expose it."""
+    """At (y, z) = (1, 0) the leading eigenvalue is degenerate: one start can miss it, two starts expose it."""
     with jax.enable_x64():
         L1 = 4
         basis = jnp.eye(6**L1, dtype=jnp.complex128).reshape((-1,) + (6,) * L1)
@@ -340,10 +339,10 @@ def test_degenerate_leading_eigenvalue_is_detected_by_two_starts():
             res = gpeps.gauged_transfer_spectrum(t, y, z, L1, krylov_m=60)
             if degenerate:
                 assert deficit > 1e-2
-                # The single pass returns the next distinct eigenvalue, or a zero gap if there is none
+                # One start returns either the second copy or the next distinct eigenvalue
                 distinct = dense[dense < dense[0] * (1.0 - 1e-8)]
-                expected = distinct[0] if distinct.size else dense[0]
-                np.testing.assert_allclose(res.lam2, expected, rtol=1e-8, atol=1e-10 * float(dense[0]))
+                candidates = np.append(distinct[:1], dense[0])
+                assert np.min(np.abs(candidates - float(res.lam2))) < 1e-8 * dense[0]
                 assert float(res.residual) < 1e-9
             else:
                 assert deficit < 1e-8
@@ -352,19 +351,8 @@ def test_degenerate_leading_eigenvalue_is_detected_by_two_starts():
 
 @pytest.mark.slow
 def test_transfer_operator_hermiticity_and_spectrum():
-    """T_odd = T_even^dagger, and Lanczos eigenvalues of T_2 match dense diagonalization."""
+    """T_odd = T_even^dagger, and matrix-free eigenvalues of T_2 match dense diagonalization."""
     with jax.enable_x64():
-        rng = np.random.default_rng(123)
-        M = rng.normal(size=(16, 16)) + 1.0j * rng.normal(size=(16, 16))
-        H = jnp.asarray(M + M.conj().T)
-        v0 = jnp.asarray(rng.normal(size=(16,)) + 1.0j * rng.normal(size=(16,)))
-        exact = jnp.linalg.eigvalsh(H)
-        targets = {"LA": exact[::-1][:2], "SA": exact[:2], "LM": exact[jnp.argsort(-jnp.abs(exact))][:2]}
-        for which, target in targets.items():
-            evals, vecs = lanczos_extremal_eigs(lambda x: H @ x, v0, k=2, m=16, which=which)
-            np.testing.assert_allclose(evals, target, atol=1e-12)
-            np.testing.assert_allclose(H @ vecs[0], evals[0] * vecs[0], atol=1e-12)
-
         L1 = 4
         zeros = [0] * L1
         basis = jnp.eye(6**L1, dtype=jnp.complex128).reshape((-1,) + (6,) * L1)

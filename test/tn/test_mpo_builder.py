@@ -70,7 +70,7 @@ def test_stepped_and_compiled_ngsed_agree():
         U_val, om_val, g_val = 3.0, 2.0, 1.3
         A_vec = jnp.array([0.21, -0.17], dtype=jnp.float64)
 
-        backend = ExactMatterBackend.from_sector(lat.n_sites, 2, 2, lanczos_m=36, krylov_m=16)
+        backend = ExactMatterBackend.from_sector(lat.n_sites, 2, 2, krylov_m=16)
         sectors = QuSpinEDBackend(lat.n_sites, 2, 2, sectors=lattice_sectors(lat, 2, 2, inversion=False))
         assert isinstance(backend, MatterBackend) and isinstance(sectors, MatterBackend)
 

@@ -113,7 +113,7 @@ def test_ngsmps_pullback_v_inst_v_ret_and_natural_gradient_vs_lbfgs():
     with jax.enable_x64():
         for L, (n_dn, n_up) in ((4, (2, 2)), (6, (2, 2))):
             sys_nl = ElectronPhononSystem.chain_1d(L, t=1.0, U=4.0, omega=1.0, g0=0.65, r_g=2)
-            ed_be = vqs.ExactMatterBackend.from_sector(L, n_dn, n_up, lanczos_m=40)
+            ed_be = vqs.ExactMatterBackend.from_sector(L, n_dn, n_up)
 
             res_lbfgs = solve_ngsmps_ground(
                 sys_nl,
@@ -219,7 +219,7 @@ def test_ngsmps_pullback_v_inst_v_ret_and_natural_gradient_vs_lbfgs():
 
         # Translation-invariant NGSMPS* & spin-resolved (N_b, 2*N) covariance nullspace
         sys4 = ElectronPhononSystem.chain_1d(4, t=1.0, U=4.0, omega=1.0, g0=0.65, r_g=2)
-        ed4 = vqs.ExactMatterBackend.from_sector(4, 2, 2, lanczos_m=40)
+        ed4 = vqs.ExactMatterBackend.from_sector(4, 2, 2)
         res_star_lbfgs = solve_ngsmps_ground(
             sys4, ed4, max_iter=25, tol=1e-9, translation_invariant=True, phonon_solver="lbfgs"
         )

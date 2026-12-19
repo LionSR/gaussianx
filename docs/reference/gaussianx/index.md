@@ -16,7 +16,7 @@ Follow the [Bose–Hubbard example](../../user_guide/new_model.ipynb#bose-hubbar
 
 - **Build a model** [models](models/index.md) [operator](operator/index.md) [lattice](lattice.md)
 - **Choose a state** [vqs](vqs/index.md) [gaussian](gaussian/index.md) [transformations](transformations/index.md)
-- **Solve and evolve** [driver](driver/index.md) [minimizers](minimizers/index.md) [solvers](solvers.md) [dynamics](dynamics.md)
+- **Solve and evolve** [driver](driver/index.md) [minimizers](minimizers/index.md) [solvers](solvers.md) [results](results.md) [dynamics](dynamics.md)
 - **Measure and check** [observable](observable/index.md) [fock](fock/index.md) [ed](ed/index.md) [tn](tn/index.md)
 - **Mathematical tools** [geometry](geometry/index.md) [group](group/index.md) [quadrature](quadrature.md)
 - **Run and plot** [experiment](experiment/index.md) [plotting](plotting.md)

@@ -66,6 +66,12 @@ notes:
     next_check: |-
       Recalculate all peaks with the original window, damping and normalization, keeping one setting across the spectrum.
 
+  - note: The chemical-potential grid of Fig. 12 is inferred
+    tags: [s2, c4, inferred, sampling]
+    refs: [fig12]
+    body: |-
+      The published curves are polylines through discrete $\mu$ samples, and the paper does not give the spacing. Of seven candidate spacings, exactly one per panel keeps every traced gap column within $4$ pixels of our lowest branch ([spacing.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/sublattice/scans/spacing.csv)). We use that spacing in the comparison plot, so the straight segments across the first-order jump agree partly by construction.
+
   - note: Keep the signed and non-negative spectra separate in Fig. 5
     tags: [convention]
     refs: [fig5]
@@ -181,7 +187,7 @@ content:
           tags: [compared]
         - refs: [fig12]
           description: Holstein chemical-potential scans
-          tags: [compared]
+          tags: [compared, sampling]
         - refs: [fig13]
           description: Pairing fields and charge order
           tags: [compared]
@@ -210,7 +216,7 @@ content:
         image: shi_2018_ngs/repro_fig1_holstein.webp
         alt: gaussianx Fig. 1
       result: |-
-        **Agreement:** `gaussianx` matches all four dispersion and residue curves. Checks on 100 sites shift energies by at most $2 \times 10^{-7}$.
+        **Agreement:** By eye, the four dispersion and residue curves follow the published ones. Checks on 100 sites shift energies by at most $2 \times 10^{-7}$.
 
         **Scope & limits:** At coupling $g = 1.375$, two stationary states sit $0.0057$ apart ($Z_0 = 0.0508$ and $0.0006$). The printed curve reads $Z_0 = 0.025 \pm 0.005$ there. For $g \ge 1.5$, both the paper and `gaussianx` sit on the self-trapped Lang–Firsov branch, $0.13\text{–}0.24$ above second-order strong-coupling perturbation theory. Global optimality is not verified.
       details:
@@ -317,7 +323,7 @@ content:
       result: |-
         Each column uses one of the four parameter settings in [Fig. 5][fig5]. The top two rows use rectangular and triangular windows. The bottom row shows the Gram-matrix spectrum. Dotted lines mark the printed peaks.
 
-        **Agreement:** Both undamped injection spectra at $Tt_0=100$ reproduce all 14 peak positions within reading error. For example, the triangular window gives $-2.171$ for Holstein $g=0.5$ (printed $-2.168 \pm 0.012$) and $-2.754$ for $g=1$ (printed $-2.747\pm0.015$). The separate Gram spectrum agrees on 11 of 14 positions.
+        **Agreement:** Both undamped injection spectra at $Tt_0=100$ place a peak within reading error of each of the 14 printed peaks. For example, the triangular window gives $-2.171$ for Holstein $g=0.5$ (printed $-2.168 \pm 0.012$) and $-2.754$ for $g=1$ (printed $-2.747\pm0.015$). The separate Gram spectrum agrees on 11 of 14 positions. For strong-coupling SSH the printed peaks are broad (full widths $0.25$–$0.33\,t_0$) and their reading errors reach $0.065\,t_0$, so agreement within reading error is a weak test there.
 
   - section: Figure 6 — Real-space Holstein phonon dynamics after electron injection
 
@@ -394,7 +400,7 @@ content:
         image: shi_2018_ngs/repro_fig9_squeezing.webp
         alt: gaussianx Fig. 9
       result: |-
-        **Agreement:** Converged `gaussianx` fixed points match the localization-crossover ridge. They peak at $S_X = 0.0674$ for $\Delta = 0.01$ and $0.2168$ for $\Delta = 0.1$.
+        **Agreement:** Converged `gaussianx` fixed points follow the localization-crossover ridge by eye. They peak at $S_X = 0.0674$ for $\Delta = 0.01$ and $0.2168$ for $\Delta = 0.1$.
 
         **Scope & limits:** Our converged peaks sit above the printed values ($\sim 0.053$ and $\sim 0.16$). This matches the $\tau \approx 500$ imaginary-time stopping found in Fig. 8(c).
       details:
@@ -437,7 +443,7 @@ content:
         image: shi_2018_ngs/repro_fig11_quench.webp
         alt: gaussianx Fig. 11
       result: |-
-        **Agreement:** `gaussianx` matches all six quench panels. Kondo panels (d, e) agree with the exact $J_\perp = 0$ solution within $1.9\%$.
+        **Agreement:** By eye, the six quench panels follow the published ones. Kondo panels (d, e) agree with the exact $J_\perp = 0$ solution within $1.9\%$.
       details:
         - title: Calculation setup
           body: |-
@@ -457,7 +463,7 @@ content:
         image: shi_2018_ngs/repro_fig12_holstein_mu.webp
         alt: gaussianx Fig. 12
       result: |-
-        **Agreement:** We sample the branch at the published steps: $\Delta\mu = 0.1$ for $g = 4, 5$ and $0.05$ for $g = 6, 7$. All 962 traced columns of gap $\Delta$ and 600 of density $n_\sigma$ lie within $2.9$ pixels. This is narrower than the $4\text{–}6$ pixel stroke width.
+        **Agreement:** The paper does not print its $\mu$ grid. We sample the branch at steps inferred from the figure: $\Delta\mu = 0.1$ for $g = 4, 5$ and $0.05$ for $g = 6, 7$, each the one spacing of seven candidates that keeps the traced gap within $4$ pixels. All 962 traced columns of gap $\Delta$ and 600 of density $n_\sigma$ then lie within $2.9$ pixels, narrower than the $4\text{–}6$ pixel stroke width. Along the straight segments across the jump, this agreement follows from the chosen spacing.
 
         **Scope & limits:** On the fine scan, the SC–CDW transition is first order, separated by a mixed-order saddle at higher grand potential $\Omega$. The slanted flanks in the print come from straight lines joining the last SC and first CDW grid points. Checks on $20 \times 20$ and $50 \times 50$ lattices confirm that only the low-density shell oscillations at $g = 0.4\,\omega_0$ are finite-size effects.
       details:
@@ -587,8 +593,8 @@ comparison:
         for $g/\omega_0=0.4$–$0.7$ on $10\times10$, with the Fig. 13 maps and a size control;
         [selected stationary points](sublattice/README.md)
       limits: >-
-        Fig. 12 is reproduced within the stroke width of the raster panels as the lowest-$\Omega$
-        branch on the published sampling grid; the transition is first order. Fig. 13 color-bar
+        Fig. 12 lies within the stroke width of the raster panels as the lowest-$\Omega$
+        branch on a sampling grid inferred from the figure; the transition is first order. Fig. 13 color-bar
         bottoms agree, while the published tops lie below the computed maxima. Restricted to one
         two-sublattice family and compared against raster digitization.
     - target: "[14][phonon.fig14] (schematic)"

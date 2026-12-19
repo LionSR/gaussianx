@@ -9,8 +9,8 @@ Runs locally on the C4-symmetric 8-site tilted periodic cluster (`tilted_8`, N=8
     D_e=3,136, omega_0=t_h, lambda=4, u=6.6 & u=7.0 on the anisotropic CDW-seeded
     intermediate branch matching the paper's competing CDW/spin regime).
 
-Pass `--cluster` to target the full 4x4 (N=16, 12.5% doping, D_e=1.31e8) HPC cluster
-used in the paper.
+`--cluster` selects the paper's doped 4x4 cluster (N=16, 12.5% doping, D_e=1.31e8), which
+does not fit in memory yet (see the wang-pump queue run).
 
 Outputs (all cached under `benchmarks/ngsed/data_2101/`):
   - `fig2_2101_dynamics.pdf`
@@ -1209,7 +1209,7 @@ def main() -> None:
     parser.add_argument(
         "--cluster",
         action="store_true",
-        help="Target full 4x4 (12.5%% doping, D_e=1.31e8) HPC cluster.",
+        help="Paper's doped 4x4 cluster (D_e=1.31e8); does not fit in memory yet.",
     )
     parser.add_argument(
         "--figs",
