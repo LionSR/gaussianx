@@ -1316,7 +1316,7 @@ def evolve_td_ngsed(
                 full_rhs, carry, t0 + step_idx * dt, dt, fixed_iters=n_gl4_inner
             )
             u_n, v_n, G_n, R_n = _retract_boson_tuple(lattice, (u_n, v_n, G_n, R_n))
-            return (psi_n / jnp.linalg.norm(psi_n), u_n, v_n, G_n, R_n), None
+            return psi_n / jnp.linalg.norm(psi_n), u_n, v_n, G_n, R_n
     else:
         def _expm_normalized(mv, psi_in, step_dt):
             v_out = krylov_expm_multiply(lambda v: mv(v.reshape(shape)).ravel(), psi_in.ravel(), step_dt, m=m_eff, imag=True)
@@ -1353,40 +1353,27 @@ def evolve_td_ngsed(
                 lattice, psi, tuple(bos), t0 + step_idx * dt, dt,
                 eval_rhs=_eval_stage_rhs, step_single=_step_single, step_pair=_step_pair,
             )
-            return (psi_n, *bos_n), None
+            return psi_n, *bos_n
 
     n_blocks, rem = divmod(n_steps, stride)
     init_carry = (state0.psi_e.psi.astype(jnp.complex128), state0.u_q, state0.v_q, state0.Gamma_q, state0.Delta_R0)
     pack_state = lambda c: HubbardHolsteinNGSED.from_cartesian(ExactKet(c[0], space), c[1], c[2], c[3], c[4])  # noqa: E731
 
+    def step(timed, step_idx):
+        return single_step(timed[0], step_idx), t0 + (step_idx + 1) * dt
+
+    def sample(timed):
+        return None if observe is None else observe(timed[1], pack_state(timed[0]))
+
     @jax.jit
-    def run_blocks(carry0):
-        def block_body(carry, blk_idx):
-            carry_end, _ = jax.lax.scan(single_step, carry, blk_idx * stride + jnp.arange(stride, dtype=jnp.int64))
-            obs_val = observe(t0 + (blk_idx + 1) * stride * dt, pack_state(carry_end)) if observe is not None else None
-            return carry_end, obs_val
+    def run(carry):
+        indices = jnp.arange(n_blocks * stride, dtype=jnp.int64).reshape(n_blocks, stride)
+        (carry, _), samples = dynamics.record_steps(step, (carry, jnp.asarray(t0, dtype=jnp.float64)), indices, sample)
+        carry = jax.lax.fori_loop(0, rem, lambda i, c: single_step(c, n_blocks * stride + i), carry)
+        return carry, samples
 
-        carry_mid, obs_blocks = jax.lax.scan(block_body, carry0, jnp.arange(n_blocks, dtype=jnp.int64))
-        carry_final = (
-            jax.lax.scan(single_step, carry_mid, n_blocks * stride + jnp.arange(rem, dtype=jnp.int64))[0]
-            if rem > 0
-            else carry_mid
-        )
-        return carry_final, obs_blocks
-
-    obs0 = observe(jnp.asarray(t0, dtype=jnp.float64), state0) if observe is not None else None
-    carry_final, obs_blocks = run_blocks(init_carry)
-    times = t0 + dt * stride * jnp.arange(n_blocks + 1, dtype=jnp.float64)
-    obs_traj = (
-        jax.tree_util.tree_map(
-            lambda a, b: jnp.concatenate([jnp.expand_dims(a, axis=0), b], axis=0),
-            obs0,
-            obs_blocks,
-        )
-        if observe is not None
-        else None
-    )
-    return pack_state(carry_final), times, obs_traj
+    carry_final, obs_traj = run(init_carry)
+    return pack_state(carry_final), t0 + dt * stride * jnp.arange(n_blocks + 1, dtype=jnp.float64), obs_traj
 
 
 # ---------------------------------------------------------------------------
@@ -1626,12 +1613,12 @@ def exact_hubbard_holstein_ed(
         dense_threshold=0,
     )
 
-    def measure_ed(v_flat: Array) -> dict[str, float]:
+    def measure_ed(v_flat: Array) -> dict[str, Array]:
         psi_3 = v_flat.reshape(D_dn, D_up, D_b)
         p_3 = psi_3.real**2 + psi_3.imag**2
         nn_ij, ss_ij, nn_du = _weighted_density_corrs(space, jnp.sum(p_3, axis=2))
         N_q, S_q = lattice.real_to_momentum_corr(nn_ij), lattice.real_to_momentum_corr(ss_ij)
-        n_d = float(jnp.mean(jnp.diag(nn_du)))
+        n_d = jnp.mean(jnp.diag(nn_du))
 
         idx_dn, sgn_dn_g, idx_up, sgn_up_g = ops.gather_idx_dn, ops.gather_sgn_dn, ops.gather_idx_up, ops.gather_sgn_up
 
@@ -1641,9 +1628,9 @@ def exact_hubbard_holstein_ed(
 
         sites = jnp.arange(N, dtype=jnp.int32)
         V_s = jax.vmap(pair_vec_eb)(sites, sites)
-        P_s = float(lattice.real_to_momentum_corr(V_s.conj() @ V_s.T)[q0])
+        P_s = lattice.real_to_momentum_corr(V_s.conj() @ V_s.T)[q0]
 
-        P_d = 0.0
+        P_d = jnp.zeros(())
         if lattice.dim == 2:
             b_vecs = [
                 (jax.vmap(pair_vec_eb)(sites, nb) + jax.vmap(pair_vec_eb)(nb, sites)) / math.sqrt(2.0)
@@ -1652,12 +1639,12 @@ def exact_hubbard_holstein_ed(
             ]
             V_b = jnp.concatenate(b_vecs, axis=0)
             W_d = bond_form_factor(lattice)
-            P_d = float(lattice.real_to_momentum_corr(W_d @ (V_b.conj() @ V_b.T) @ W_d.T)[q0])
+            P_d = lattice.real_to_momentum_corr(W_d @ (V_b.conj() @ V_b.T) @ W_d.T)[q0]
 
-        n_ph_nz = float(jnp.sum(jnp.sum(p_3, axis=(0, 1)) * b_tot_occ))
+        n_ph_nz = jnp.sum(jnp.sum(p_3, axis=(0, 1)) * b_tot_occ)
         return {
-            "N_pi": float(N_q[lattice.q_idx_pi]) if lattice.q_idx_pi is not None else 0.0,
-            "S_pi": float(S_q[lattice.q_idx_pi]) if lattice.q_idx_pi is not None else 0.0,
+            "N_pi": N_q[lattice.q_idx_pi] if lattice.q_idx_pi is not None else jnp.zeros(()),
+            "S_pi": S_q[lattice.q_idx_pi] if lattice.q_idx_pi is not None else jnp.zeros(()),
             "n_d": n_d,
             "m_z2": (N_e / N) - 2.0 * n_d,
             "P_s": P_s,
@@ -1665,16 +1652,15 @@ def exact_hubbard_holstein_ed(
             "n_ph": (n_ph_nz + (g_q0 / omega) ** 2 * (N_e**2 / N)) / N,
         }
 
-    gs_obs = measure_ed(v_gs)
+    gs_obs = jax.tree.map(float, measure_ed(v_gs))
     result: dict[str, object] = {"E": float(e0), "E_per_site": float(e0) / N, "psi_gs": v_gs, "dim": D_e * D_b, **gs_obs}
 
     if n_steps > 0:
         m_rt = min(18, D_e * D_b)
         gl4 = dynamics.GL4_COEFFS
-        zero_A = jnp.zeros((lattice.dim,), dtype=jnp.float64)
 
-        @jax.jit
-        def _step_ed(v_in: Array, A1: Array, A2: Array) -> Array:
+        def step_ed(v_in: Array, step_idx: Array) -> Array:
+            A1, A2 = (None if A_fn is None else A_fn((step_idx + c) * dt) for c in (gl4.c1, gl4.c2))
             t1 = lattice.hopping_matrix(t_dirs_bare, A_vec=A1)
             t2 = lattice.hopping_matrix(t_dirs_bare, A_vec=A2)
             v_next = _cf4_matter_propagate(
@@ -1693,18 +1679,12 @@ def exact_hubbard_holstein_ed(
             )
             return v_next / jnp.linalg.norm(v_next)
 
-        v_cur = v_gs.astype(jnp.complex128)
-        times_l, traj_l = [0.0], [gs_obs]
-        for step_i in range(n_steps):
-            t_n = step_i * dt
-            A1 = zero_A if A_fn is None else A_fn(t_n + gl4.c1 * dt)
-            A2 = zero_A if A_fn is None else A_fn(t_n + gl4.c2 * dt)
-            v_cur = _step_ed(v_cur, A1, A2)
-            if (step_i + 1) % stride == 0:
-                times_l.append((step_i + 1) * dt)
-                traj_l.append(measure_ed(v_cur))
-        result["times"] = np.asarray(times_l, dtype=np.float64)
-        result["traj"] = traj_l
+        n_out = n_steps // stride
+        indices = jnp.arange(n_out * stride).reshape(n_out, stride)
+        run = jax.jit(lambda v: dynamics.record_steps(step_ed, v, indices, measure_ed)[1])
+        samples = jax.device_get(run(v_gs.astype(jnp.complex128)))
+        result["times"] = dt * stride * np.arange(n_out + 1, dtype=np.float64)
+        result["traj"] = [{key: float(values[i]) for key, values in samples.items()} for i in range(n_out + 1)]
 
     return result
 
