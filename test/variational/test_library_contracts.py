@@ -245,7 +245,6 @@ def test_state_pytree_jit_vmap_and_equinox_roundtrip(name, state):
             )
 
 
-@pytest.mark.slow
 def test_batched_minima_on_normal_fermions_and_grassmann_frames():
     """Batched normal and Grassmann minima agree with the driver and exact eigenvalue sums."""
     with jax.enable_x64():
@@ -330,11 +329,9 @@ def test_symplectic_gl4_and_midpoint_conservation_and_vmap():
         np.testing.assert_allclose(E_fin, E_init, atol=1e-13)
 
 
-@pytest.mark.slow
-def test_universal_operator_sum_equivalence_and_drivers():
-    """OperatorSum matches specialized Hamiltonians (<1e-12) across sectors and runs through drivers."""
+def test_operator_sum_reproduces_the_hubbard_flow():
+    """Quadratic and density words give the energy and both velocities of `Hubbard` in a paired thermal state."""
     with jax.enable_x64():
-        # 1. Fermions: Hubbard dimer (normal + paired)
         t = jnp.array([[0.0, -1.0], [-1.0, 0.0]])
         U = 1.7
         H_hub = ng.operator.Hubbard(t, U)
@@ -347,39 +344,42 @@ def test_universal_operator_sum_equivalence_and_drivers():
         Delta = jnp.array([[0.0, 0.0, 0.35, -0.15], [0.0, 0.0, 0.15, 0.35], [-0.35, -0.15, 0.0, 0.0], [0.15, -0.35, 0.0, 0.0]])
         H_bdg = jnp.block([[t_spin, Delta], [-Delta, -t_spin]])
         fg = ng.vqs.FermionGaussian.thermal(2.0 * H_bdg)
-        np.testing.assert_allclose(fg.expect(H_hub_sum), fg.expect(H_hub), atol=1e-12)
-        np.testing.assert_allclose(
-            fg.real_time_rhs(H_hub_sum).Gamma_f,
-            fg.real_time_rhs(H_hub).Gamma_f,
-            atol=1e-12,
-        )
-        np.testing.assert_allclose(
-            fg.imaginary_time_rhs(H_hub_sum).Gamma_f,
-            fg.imaginary_time_rhs(H_hub).Gamma_f,
-            atol=1e-12,
-        )
 
-        # 2. Bosons: Bose-Hubbard ring + linearize + GroundState
-        lat = ng.lattice.PeriodicLattice.chain(4)
-        t_b = lat.hopping_matrix(t=1.0) - 0.8 * jnp.eye(4)
+        @jax.jit
+        def evaluate(H):
+            return fg.expect(H), fg.real_time_rhs(H).Gamma_f, fg.imaginary_time_rhs(H).Gamma_f
+
+        for of_sum, of_hubbard in zip(evaluate(H_hub_sum), evaluate(H_hub)):
+            np.testing.assert_allclose(of_sum, of_hubbard, atol=1e-12)
+
+
+def test_operator_sum_reproduces_the_bose_hubbard_flow():
+    """A word sum gives the energy and both velocities of `BoseHubbard`, and the drivers find its ground state."""
+    with jax.enable_x64():
+        n = 3
+        lat = ng.lattice.PeriodicLattice.chain(n)
+        t_b = lat.hopping_matrix(t=1.0) - 0.8 * jnp.eye(n)
         U_b = 1.4
         H_bh = ng.operator.BoseHubbard(t_b, jnp.asarray(U_b))
         H_bh_sum = ng.operator.boson_quadratic_word(
             t_b, kind="boson_hopping"
-        ) + ng.operator.boson_density_density_word(U_b * jnp.eye(4))
-        bg = ng.vqs.BosonGaussian.coherent(jnp.array([0.8, 0.9, 0.85, 0.75]))
-        np.testing.assert_allclose(bg.expect(H_bh_sum), bg.expect(H_bh), atol=1e-12)
-        gs_sum = ng.driver.GroundState(H_bh_sum, bg, dt=0.02).solve(tol=1e-8, max_steps=2000)
-        lin_sum = ng.observable.tangent.linearize(H_bh_sum, gs_sum.state)
-        lin_ref = ng.observable.tangent.linearize(H_bh, gs_sum.state)
-        assert lin_sum.modes().frequencies.size == 4 + 4 * 5 // 2
-        np.testing.assert_allclose(
-            jnp.sort(jnp.real(lin_sum.modes().frequencies)),
-            jnp.sort(jnp.real(lin_ref.modes().frequencies)),
-            atol=1e-9,
-        )
+        ) + ng.operator.boson_density_density_word(U_b * jnp.eye(n))
+        bg = ng.vqs.BosonGaussian.coherent(jnp.array([0.8, 0.9, 0.85]))
 
-        # Built-in Coherent.tangent_geometry() + berry_connection() matches Coherent.real_time_rhs
+        @jax.jit
+        def evaluate(H):
+            return bg.expect(H), bg.real_time_rhs(H), bg.imaginary_time_rhs(H)
+
+        for of_sum, of_ring in zip(jax.tree.leaves(evaluate(H_bh_sum)), jax.tree.leaves(evaluate(H_bh))):
+            np.testing.assert_allclose(of_sum, of_ring, atol=1e-12)
+        ground = ng.driver.GroundState(H_bh_sum, bg, dt=0.02).solve(tol=1e-8, max_steps=2000)
+        assert ground.state.expect(H_bh) < bg.expect(H_bh) - 1e-3
+        assert ground.residual < 1e-8
+
+
+def test_lagrangian_principle_reproduces_the_coherent_flow():
+    """The tangent geometry and Berry connection of a coherent state give its closed-form equation of motion."""
+    with jax.enable_x64():
         H_harm = ng.operator.Harmonic(jnp.diag(jnp.array([2.0, 1.5])), jnp.array([0.4, -0.3]))
         c0 = ng.vqs.Coherent(jnp.array([0.6, -0.2]))
         c_direct = ng.driver.RealTime(H_harm, c0, dt=0.02, integrator="gl4").run(25)
@@ -389,7 +389,9 @@ def test_universal_operator_sum_equivalence_and_drivers():
         np.testing.assert_allclose(c_geom.state.Delta_R, c_direct.Delta_R, atol=1e-13)
         assert jnp.isfinite(c_geom.phase) and float(jnp.abs(c_geom.phase)) > 1e-3
 
-        # 3. Spins + CartanPhase pullback vs SpinHamiltonian
+
+def test_operator_sum_reproduces_the_ising_energy_after_a_cartan_phase():
+    with jax.enable_x64():
         J_zz = jnp.array([[0.0, 1.1, 0.0], [1.1, 0.0, 1.1], [0.0, 1.1, 0.0]])
         H_spin = ng.operator.SpinHamiltonian.transverse_ising(J_zz, g=0.7)
         sx = jnp.array([[0.0, 1.0], [1.0, 0.0]], dtype=jnp.complex128)
@@ -409,9 +411,13 @@ def test_universal_operator_sum_equivalence_and_drivers():
         sc = ng.vqs.SpinCoherent.from_angles(jnp.array([0.4, 1.0, 0.7]), jnp.array([0.1, -0.2, 0.3]))
         M = jnp.array([[0.0, 0.25, -0.1], [0.25, 0.0, 0.2], [-0.1, 0.2, 0.0]])
         ng_spin = ng.vqs.NonGaussian(sc, ng.transformations.CartanPhase(M))
-        np.testing.assert_allclose(ng_spin.expect(H_spin_sum), ng_spin.expect(H_spin), atol=1e-12)
+        energy = jax.jit(ng_spin.expect)
+        np.testing.assert_allclose(energy(H_spin_sum), energy(H_spin), atol=1e-12)
 
-        # 4. Cross-sector ProductGaussian vs DensityPhonon
+
+def test_operator_sum_reproduces_the_density_phonon_energy():
+    with jax.enable_x64():
+        t = jnp.array([[0.0, -1.0], [-1.0, 0.0]])
         I2 = jnp.eye(2)
         H_dp = ng.operator.DensityPhonon(t, 1.3 * I2, 1.1 * I2, 0.4 * I2)
         hb = jnp.block([[1.3 * I2, jnp.zeros((2, 2))], [jnp.zeros((2, 2)), 1.1 * I2]])

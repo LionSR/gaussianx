@@ -14,9 +14,11 @@ Pick one claim in the [queue](https://sirui-lu.com/gaussianx/benchmarks/queue/).
 
 ## What to report
 
-**With a coding assistant**, choose **Copy prompt** on a task. The prompt includes the paper, the settings and the comparison to make. Check the evidence and review the proposed changes before submitting.
+Choose **Report a finding on GitHub** on a task to share the evidence in your own words. The issue form already identifies the paper and the claim. If a discussion exists, add your finding there.
 
-**By hand**, choose **Submit a result** on the same task. Enter your evidence, comparison and limits. Credit collaborators who want to be named. Review the YAML, copy it into the new file on GitHub and open a pull request.
+To contribute a permanent record, choose **Prepare a pull request**. Describe the comparison and its limits, link the evidence and credit anyone who wants to be named. Review the contribution, copy the generated file into GitHub and open a pull request.
+
+The optional **Use a coding assistant** section includes the paper, settings and a prompt for the task. Check the evidence and review any proposed changes before submitting.
 
 [File format and example](https://github.com/LionSR/gaussianx/tree/main/benchmarks/contributions) · [Discuss a discrepancy](https://github.com/LionSR/gaussianx/issues/new?template=reproduction.yml)
 
@@ -26,9 +28,9 @@ Pick one claim in the [queue](https://sirui-lu.com/gaussianx/benchmarks/queue/).
 - **Share data** Link the original or saved data. Identify the row, column or trace and say how it was obtained.
 - **Run a calculation** Check saved runs first. For a new run, give the commit, command, settings and output link or run ID.
 
-**Comparison.** What did the paper report? What did you find? Include units and uncertainty where relevant.
+**Comparison.** Compare your result with the paper. Include units and uncertainty where relevant.
 
-**Limits.** What changed or remains unknown? Give the next check if the claim is still open.
+**Limits.** Mention any settings you changed and what the evidence leaves open.
 
 <details id="example" markdown="1">
 <summary>Example · Check a Holstein peak without running code</summary>
@@ -166,7 +168,7 @@ findings.
 - **S3** **C5** [A finite grid affects long-distance correlations](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#note-check-how-the-grid-changes-the-tail-in-fig-3b)
 - **S5** **C5** [A sign changes whether a state is pure](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#note-restore-purity-in-the-appendix-b-covariance-matrix)
 
-[Browse reproduction notes](https://sirui-lu.com/gaussianx/benchmarks/#reproduction-notes) · [Reproduction queue](https://sirui-lu.com/gaussianx/benchmarks/queue/) · [Filter results](https://sirui-lu.com/gaussianx/benchmarks/explore/)
+[Browse findings](https://sirui-lu.com/gaussianx/benchmarks/#findings) · [Reproduction queue](https://sirui-lu.com/gaussianx/benchmarks/queue/) · [Filter results](https://sirui-lu.com/gaussianx/benchmarks/explore/)
 
 ## Benchmark tags
 
@@ -224,6 +226,28 @@ These tags describe a known limit or a question worth checking. They do not assi
 | **Plot labels** | An axis, legend, caption or panel reference needs checking. |
 | **Precision** | Rounding or numerical resolution limits the comparison. |
 | **Method** | The algorithms or physical approximations differ. |
+
+</details>
+
+<details markdown="1">
+<summary>Performance</summary>
+
+| Tag | Meaning |
+|---|---|
+| **Problem size** | A recorded calculation establishes the size of one instance. |
+| **Matrix-free** | The method avoids forming a full dense matrix. |
+| **Memory** | Storage required for a specified calculation or algorithm. |
+| **Runtime** | Elapsed time for a stated workload and hardware. |
+
+</details>
+
+<details markdown="1">
+<summary>Performance evidence</summary>
+
+| Tag | Meaning |
+|---|---|
+| **Saved output** | The stated value comes from a saved calculation. |
+| **Algorithm** | The implementation establishes how the calculation works. |
 
 </details>
 
