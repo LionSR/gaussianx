@@ -166,7 +166,7 @@ def test_vmg_1mode_kerr_matches_fock_ed():
             t_final=1.0,
             dt=0.01,
             n_save=5,
-            reg=1e-11,
+            reg=1e-7,
             peak_normalized=True,
             relative_reg=True,
             integrator="rk4",
