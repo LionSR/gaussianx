@@ -75,7 +75,7 @@ energies. For attraction, the same table gives the gap and number
 residuals and two checks on the full pairing sum. The discrepancy in
 Table I remains open.
 
-The [spectra](1205_5113_spectra.npz) have axes $k_x,k_y$ and increasing
+The [spectra](1205_5113_spectra.nc) have axes $k_x,k_y$ and increasing
 positive frequency. The [channel table](1205_5113_channels.csv)
 projects each observable onto the entire frequency space at each cut
 point. For a matrix $V$ of independent eigenvectors of either sign at a
@@ -98,7 +98,7 @@ pure-state manifold at first order.
   [spin-wave check](fig1_validation_summary.csv) compare the coupled
   random-phase calculation with dense linearization in physical time.
   The length-two direction contains one bond per pair.
-* [The collective modes](fig4_rpa_paths.npz) use the full momentum
+* [The collective modes](fig4_rpa_paths.nc) use the full momentum
   coupling on $31\times31$ and $32\times32$ grids, with broadening
   $0.05t$ for the response maps. The odd grid approaches the
   zone boundary at $30\pi/31$. The two nominal particle–hole partners

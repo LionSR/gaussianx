@@ -25,9 +25,10 @@ import numpy as np
 import pandas as pd
 
 if __package__:
-    from . import compare_1205_5113 as comparison
+    from . import compare_1205_5113 as comparison, dispersion_data
 else:
     import compare_1205_5113 as comparison
+    import dispersion_data
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -108,12 +109,12 @@ def attractive_cuts():
             )
     write_rows(HERE / "fig2_uneg_table1_2.csv", table1_rows, list(table1_rows[0].keys()))
     write_rows(HERE / "fig2_uneg_slices.csv", uneg_slice_rows, ["u", "mu", "k_idx", "kx", "w1", "w2", "w4", "Ek_half"])
-    np.savez(HERE / "fig2_uneg_surfaces.npz", **uneg_surfaces)
+    dispersion_data.frequencies(HERE / "fig2_uneg_surfaces.nc", uneg_surfaces)
     return uneg_params
 
 
 def compute_all_data() -> None:
-    """Compute all benchmark datasets and write CSV/NPZ records under benchmarks/kraus_dispersion/."""
+    """Compute all benchmark datasets and write CSV/NetCDF records under benchmarks/kraus_dispersion/."""
     # ------------------------------------------------------------------
     # 1. Exact TDVP = RPA validation on (2, 3) BCS & (2, 4) AFM + Heisenberg limit
     # ------------------------------------------------------------------
@@ -248,8 +249,8 @@ def compute_all_data() -> None:
     gam_path = 0.5 * (np.cos(afm_u4.q_coords[:, 0]) + np.cos(afm_u4.q_coords[:, 1]))
     w_heis16 = 2.0 * J16 * np.sqrt(np.maximum(1.0 - gam_path * gam_path, 0.0))
 
-    np.savez(
-        HERE / "fig4_rpa_paths.npz",
+    dispersion_data.collective(
+        HERE / "fig4_rpa_paths.nc",
         bcs_path_s=bcs_paths["u-4_mu1"].path_s,
         bcs_ticks=np.asarray(bcs_paths["u-4_mu1"].tick_positions),
         bcs_w_grid=w_grid_bcs,
@@ -312,8 +313,8 @@ def plot_spectrum(data, number, cmap):
             if col == 1:
                 continue
             a = ax[1, col]
-            with np.load(HERE / "1205_5113_spectra.npz") as spectra:
-                surface = spectra[f"reversed_u{u}_mu{mu}"][1:, 1:, :].max(axis=-1).T
+            spectra = dispersion_data.load(HERE / "1205_5113_spectra.nc")
+            surface = spectra[f"reversed_u{u}_mu{mu}"][1:, 1:, :].max(axis=-1).T
             im = a.imshow(surface, origin="lower", extent=[.5, 30.5, .5, 30.5],
                           cmap=cmap, vmin=0, vmax=3.25 if u < 0 else 2.45)
             a.set(xlabel=r"$31 k_x / (2\pi)$", ylabel=r"$31 k_y / (2\pi)$",
@@ -456,7 +457,7 @@ def plot_all_figures() -> None:
     # ------------------------------------------------------------------
     # Fig. 4: Full Momentum-Coupled Generalized RPA (Goldstone Sound & AFM Magnon)
     # ------------------------------------------------------------------
-    d4 = np.load(HERE / "fig4_rpa_paths.npz")
+    d4 = dispersion_data.load(HERE / "fig4_rpa_paths.nc")
     s_b = d4["bcs_path_s"]
     t_b = d4["bcs_ticks"]
     w_b = d4["bcs_w_grid"]
@@ -567,7 +568,7 @@ def plot_all_figures() -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--plot-only", action="store_true", help="Re-plot figures from saved CSV/NPZ data.")
+    modes.add_argument("--plot-only", action="store_true", help="Re-plot figures from saved CSV/NetCDF data.")
     modes.add_argument("--data-only", action="store_true", help="Recompute all data without invoking pdftoppm.")
     args = parser.parse_args()
     if not args.plot_only:

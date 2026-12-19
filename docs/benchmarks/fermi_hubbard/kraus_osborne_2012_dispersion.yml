@@ -42,7 +42,7 @@ modules: |-
   [Calculation, extraction scripts and data](https://github.com/LionSR/gaussianx/tree/main/benchmarks/kraus_dispersion) · `gaussianx.models.kraus_dispersion` · `gaussianx.observable.fermion_rpa` · `gaussianx.observable.tangent`
 
 compute: |-
-  The calculation uses double precision on CPU. The gap and density residuals at the three attractive points are below $10^{-12}$. At fixed spin populations the occupied kinetic levels give the minimum in the collinear translation-invariant class. The mode calculations use direct diagonalization. We group equal frequencies to $10^{-9}t$ when comparing channels.
+  The calculation uses double precision on CPU. The gap and density residuals at the three attractive points are below $10^{-12}$. At fixed spin populations the occupied kinetic levels give the minimum in the collinear translation-invariant class. We diagonalize the independent momentum blocks directly. In the coupled calculation we locate collective modes at zeros of the response determinant, of order three for the paired state and two for the antiferromagnet. We group equal frequencies to $10^{-9}t$ when comparing channels.
 
 notes:
   - id: note-check-the-factor-of-four-in-the-frequencies-in-figs-23
@@ -123,7 +123,7 @@ content:
   - text: |-
       We read the [published points](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/published_1205_5113.csv) from the vector drawings in the [preprint source](https://arxiv.org/src/1205.5113v1). The tick marks give the scale. In the two unnumbered panels of Fig. 2 we use one unit per vertical division. The markers have a reading bound of 0.11 PDF points. On the surfaces adjacent edges determine the grid indices, and the labelled axes give the height above the base plane to 0.18 points. In the left surface of Fig. 2 the drawing clips 13 vertices. We calculate the entire mesh and compare only the readable vertices.
 
-      The [pointwise comparisons](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/1205_5113_comparison.csv) give the frequency and signed residual after each change of settings. A missing flat branch is counted as outside the bound. The [spectra](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/1205_5113_spectra.npz) retain the roots for every momentum. At the self-inverse origin the formal four-mode block duplicates a momentum. Only the conventional zero-based control includes that endpoint. The inferred assignment uses distinct pairs throughout.
+      The [pointwise comparisons](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/1205_5113_comparison.csv) give the frequency and signed residual after each change of settings. A missing flat branch is counted as outside the bound. The [spectra](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/1205_5113_spectra.nc) retain the roots for every momentum. For the attractive model the [quasiparticle energies](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/fig2_uneg_surfaces.nc) are tabulated separately as $E_{\mathbf k}/2$, with [cuts](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/fig2_uneg_slices.csv) at $k_y=0$. At the self-inverse origin the formal four-mode block duplicates a momentum. Only the conventional zero-based control includes that endpoint. The inferred assignment uses distinct pairs throughout.
 
   - section: The variational projection
     id: figure-1-fermionic-gaussian-tdvp-equivalence-mathcalon-generalized-rpa-validation
@@ -210,7 +210,7 @@ content:
         image: kraus_osborne_2012_dispersion/repro_fig4_full_rpa_collective.webp
         alt: The paired phase has a sound mode, and the antiferromagnet has a gapless spin wave.
       result: |-
-        This calculation extends the preprint. The [coupled response](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/fig4_rpa_paths.npz) on $31\times31$ squares restores the acoustic branch. At the smallest nonzero wave number the [frequency divided by wave number](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/fig4_bcs_rpa_summary.csv) is $1.007,1.145,1.007$ in lattice units. These are finite-grid estimates. The nearest point to $X$ on this odd grid has $k_x=30\pi/31$. For the $32\times32$ Néel state the magnon dispersion approaches $2J\sqrt{1-\gamma_Q^2}$ with $\gamma_Q=(\cos Q_x+\cos Q_y)/2$.
+        This calculation extends the preprint. The [coupled response](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/fig4_rpa_paths.nc) on $31\times31$ squares restores the acoustic branch. At the smallest nonzero wave number the [frequency divided by wave number](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/fig4_bcs_rpa_summary.csv) is $1.007,1.145,1.007$ in lattice units. These are finite-grid estimates. The nearest point to $X$ on this odd grid has $k_x=30\pi/31$. For the $32\times32$ Néel state the magnon dispersion approaches $2J\sqrt{1-\gamma_Q^2}$ with $\gamma_Q=(\cos Q_x+\cos Q_y)/2$.
 
   - section: Fillings and pairing in the preprint
 
@@ -237,11 +237,11 @@ content:
         - ['$(4,-4)$', '0.81', '0', '0.70864', '0.81270', '—', '0']
 
   - text: |-
-      The two sign columns give the minimum within the spin-balanced homogeneous family. At $u<0$ the reported pairing sum uses the $+\mu N$ solution. At $u>0$ the normal solutions are unpaired. The [state table](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/1205_5113_states.csv) gives the energy per site for each repulsive reference state.
+      The two sign columns give the minimum within the spin-balanced homogeneous family. At $u<0$ the reported pairing sum uses the $+\mu N$ solution. At $u>0$ the normal solutions are unpaired. The [state table](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/1205_5113_states.csv) gives three energies per site for the repulsive interaction with $+\mu N$. These are the minimum over the two spin populations, the minimum at equal populations and the energy of the inferred split shells. For $-\mu N$ and the unsplit bare sea the table gives only the fillings.
 
 audit:
-  date: 2026-12-19
+  date: 2026-12-20
   by: OpenAI Codex (GPT-6)
   verdict: passed
   report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/kraus_osborne_2012_dispersion.md
-  digest: sha256:f7bdad2c94c71b49
+  digest: sha256:a016e69662e89508

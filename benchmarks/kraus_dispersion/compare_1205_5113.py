@@ -14,6 +14,12 @@ import pandas as pd
 
 from gaussianx.models.kraus_dispersion import kraus_osborne_k_block_modes as blocks
 from gaussianx.observable.fermion_rpa import solve_hubbard_bcs
+from gaussianx.experiment import write_rows
+
+if __package__:
+    from . import dispersion_data
+else:
+    import dispersion_data
 
 
 HERE = Path(__file__).parent
@@ -37,7 +43,13 @@ SHELL = .02
 
 
 def save(name, table):
-    pd.DataFrame(table).to_csv(HERE / f"{name}.csv", index=False, float_format="%.10g")
+    def value(x):
+        if pd.isna(x):
+            return None
+        return format(x, ".10g") if isinstance(x, float) else x
+
+    rows = pd.DataFrame(table).to_dict("records")
+    write_rows(HERE / f"{name}.csv", ({k: value(x) for k,x in row.items()} for row in rows), lineterminator="\n")
 
 
 def spin_sea(eps, u, mu):
@@ -225,7 +237,7 @@ def main():
     save("1205_5113_states", checks)
     save("1205_5113_channels", projections)
     save("prb_88_195126_comparison", all_journal)
-    np.savez_compressed(HERE / "1205_5113_spectra.npz", **spectra)
+    dispersion_data.frequencies(HERE / "1205_5113_spectra.nc", spectra)
     print(all_rows.groupby("figure")[[c for c in all_rows if c.endswith("_within")]].sum().to_string())
     print(all_journal.groupby("panel")[[c for c in all_journal if c.endswith("_within")]].sum().to_string())
 

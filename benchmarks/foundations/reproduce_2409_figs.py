@@ -109,7 +109,7 @@ def compute_fig4(n_times: int = 501) -> dict[str, np.ndarray | float]:
 
     # Write CSV
     with (OUT_DIR / "fig4_2409_phase_evolution.csv").open("w", newline="") as f:
-        w = csv.writer(f)
+        w = csv.writer(f, lineterminator="\n")
         w.writerow(
             [
                 "t",
@@ -217,7 +217,7 @@ def compute_fig6(grid_n: int = 181) -> dict[str, np.ndarray | float]:
 
     # Save diagnostic summary CSV (key slices: c=0, a=0, lightcone a=c, and grid max error)
     with (OUT_DIR / "fig6_2409_boson_summary.csv").open("w", newline="") as f:
-        w = csv.writer(f)
+        w = csv.writer(f, lineterminator="\n")
         w.writerow(["slice", "a", "c", "abs_mp", "arg_mp", "abs_exact", "arg_exact", "abs_err"])
         for label, idxs in [
             ("c=0", [(0, j) for j in range(0, grid_n, 10)]),
@@ -286,7 +286,7 @@ def compute_fig8(grid_n: int = 91) -> dict[str, np.ndarray | float]:
             max_ed_err = max(max_ed_err, abs(amp_spin[i, j] - ed_val))
 
     with (OUT_DIR / "fig8_2409_fermion_summary.csv").open("w", newline="") as f:
-        w = csv.writer(f)
+        w = csv.writer(f, lineterminator="\n")
         w.writerow(["slice", "n1", "n3", "abs_spin", "arg_spin", "abs_exact", "arg_exact", "abs_err"])
         for label, idxs in [
             ("n3=0", [(0, j) for j in range(0, grid_n, 5)]),

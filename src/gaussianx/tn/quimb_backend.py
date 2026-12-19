@@ -117,7 +117,10 @@ def solve_dmrg2(
     threads : int or None, optional
         BLAS and OpenMP threads during the sweeps (default `1`). The many small contractions
         of a sweep make extra threads spin: an 80-site chain took 5.6 times longer with 8 threads
-        than with one. `None` leaves the thread pools as they are.
+        than with one. Large bonds gain from a few threads: one sweep of a 100-site chain on
+        8 cores took 10.3, 10.7 and 10.8 s with 1, 2 and 4 threads at bond dimension 32,
+        272, 236 and 196 s at 128, and 1822, 1217 and 993 s at 256. Pass `threads=4` from bond
+        dimension about 128. `None` leaves the thread pools as they are.
     """
     qtn = _require_quimb()
 
