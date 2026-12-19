@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from gaussianx import driver, operator, vqs
+from gaussianx import driver, dynamics, operator, vqs
 
 
 @pytest.fixture(params=[driver.RealTime, driver.ImaginaryTime])
@@ -194,3 +194,25 @@ def test_non_autonomous_realtime_driven_oscillator(integrator):
         )
         assert_allclose(end_sp.Delta_R, end_tr.Delta_R, atol=1e-15)
         assert_allclose(traj_sp, traj_tr, atol=1e-15)
+
+
+def test_recorder_samples_custom_steps_at_irregular_times():
+    """A linear chirp is sampled on an irregular grid, and per-step increments accumulate in order."""
+    with jax.enable_x64():
+        times = np.array([0.5, 0.5, 0.6, 1.7, 1.9])
+        xs, counts = dynamics.substeps(times, 0.02)
+        assert np.all(xs[1] <= 0.02) and counts[0] == 0 and counts[2] >= 55
+        last, (t, y) = dynamics.record_steps(
+            lambda s, x: (x[0] + x[1], dynamics.rk4_step_t(lambda y, t: -1j * t * y, s[1], *x)),
+            (0.5, jnp.exp(-0.125j)),
+            xs,
+            lambda s: s,
+            counts=counts,
+        )
+        assert_allclose(t, times, atol=1e-14)
+        assert_allclose(y, np.exp(-0.5j * times**2), atol=1e-8)
+        assert_allclose(last[1], y[-1])
+
+        noise = jax.random.normal(jax.random.key(0), (4, 3))
+        _, walk = dynamics.record_steps(lambda w, dw: w + dw, jnp.zeros(()), noise, lambda w: w)
+        assert_allclose(walk[1:], jnp.cumsum(noise.ravel())[2::3], atol=1e-14)

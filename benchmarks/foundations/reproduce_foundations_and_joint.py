@@ -1,5 +1,5 @@
 """Reproduce gaussianx theoretical foundations (2010.15518, 2409.11628, 1707.05902 U_3)
-and the cross-paper Two-Impurity Kondo joint experiment (paper_coverage.md §4).
+and the cross-paper Two-Impurity Kondo joint experiment.
 
 Generates two publication-grade figures + CSV datasets:
   1. `fig1_kahler_metaplectic_u3.pdf`:
@@ -14,7 +14,7 @@ Generates two publication-grade figures + CSV datasets:
            superposition norm ratio & observable interference (<n>, <x^2>, <x>) via
            `transformations.ParityFilter` + `boson_twist` + `metaplectic_overlap` vs Fock ED.
   2. `fig2_two_impurity_kondo_joint.pdf`:
-     - paper_coverage.md §4 Cross-Paper Joint Experiment: Two spin-1/2 Kondo impurities
+     - Cross-Paper Joint Experiment: Two spin-1/2 Kondo impurities
        at separation R in BOTH a normal 1D bath (U=0) and an attractive superconducting
        bath (U=2.0, below & above the single-impurity YSR critical coupling J_c ~ 1.91),
        using `TwoSpinParityDecoupling` + SU(2) pi-rotations (R_x, R_y, R_z) + `fermion_cayley_bb`.
@@ -390,7 +390,7 @@ def compute_fig1_u3() -> tuple[list[dict[str, object]], dict[str, float]]:
 
 
 # ---------------------------------------------------------------------------
-# Fig. 2 computations: paper_coverage.md §4 Two-Impurity Kondo Joint Experiment
+# Fig. 2 computations: Two-Impurity Kondo Joint Experiment
 # ---------------------------------------------------------------------------
 
 
@@ -404,7 +404,7 @@ def _solve_kondo_cayley(H: TwoImpurityKondoHamiltonian, seed: FermionGaussian) -
 def compute_fig2_two_impurity_kondo(
     L: int,
 ) -> tuple[list[dict[str, object]], list[dict[str, object]], dict[str, float]]:
-    """Run paper_coverage.md §4 Two-Impurity Kondo across separation R in normal & SC baths."""
+    """Run Two-Impurity Kondo across separation R in normal & SC baths."""
     if L % 2 != 0 or L < 12:
         raise ValueError(f"--L-kondo must be an even integer >= 12, got {L}.")
 

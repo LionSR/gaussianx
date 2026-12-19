@@ -84,17 +84,6 @@ def _eval_g4_l4_gen(Gm_r: Array, e_vec: Array, times: Array) -> tuple[Array, Arr
     return g4_v, l4_v
 
 
-@jax.jit
-def _bdg_gap_step(h_e: Array, d_vec: Array, U: Array) -> Array:
-    r"""Single compiled $2N \times 2N$ spin-decoupled BdG self-consistency update."""
-    N = h_e.shape[0]
-    D_m = jnp.diag(d_vec)
-    H_sub = jnp.block([[h_e, D_m], [D_m, -h_e]])
-    _, evecs = jnp.linalg.eigh(0.5 * (H_sub + H_sub.T))
-    pos = evecs[:, N:]
-    return U * jnp.sum(pos[:N, :] * pos[N:, :], axis=1)
-
-
 def _bath_spin_squared(Gamma_f: Array) -> Array:
     r"""Exact Gaussian Wick expectation $\langle \mathbf{S}_{\mathrm{bath}}^2 \rangle = \frac{1}{4}\sum_{\gamma \in \{x,y,z\}} \langle (\sum_j \sigma_j^\gamma)^2 \rangle$.
 

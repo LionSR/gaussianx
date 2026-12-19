@@ -93,7 +93,7 @@ FIG2_VMC_ERR_PCT = {2: 0.24, 4: 0.69, 8: 0.93, 12: 0.45, 16: 0.41}
 def _rhf_energy(Lx: int, Ly: int, Ne: int, U: float) -> float:
     """Standard symmetry-preserving RHF ground-state energy on Lx x Ly periodic Hubbard."""
     spec = HubbardFEDSpec(Lx, Ly, Ne, t=1.0, U=U)
-    evals = np.linalg.eigvalsh(spec.hopping_matrix_np())
+    evals = np.linalg.eigvalsh(spec.hopping_matrix())
     k = Ne // 2
     e_kin = 2.0 * float(np.sum(evals[:k]))
     n_fill = Ne / float(Lx * Ly)
