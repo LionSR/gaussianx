@@ -142,11 +142,12 @@ class UniformQPTChainTask(RabiHubbardTask):
     )
     z2_symmetric: bool = True
     max_bond: int = 24
+    seed: int = 42  # random MPS that starts the first coupling
 
     @property
     def slug(self) -> str:
         tag = "z2sym" if self.z2_symmetric else "proj"
-        return f"uniform-qpt-N{self.n_sites}-{tag}-chi{self.max_bond}-m{len(self.g_ratios)}"
+        return f"uniform-qpt-N{self.n_sites}-{tag}-chi{self.max_bond}-m{len(self.g_ratios)}-s{self.seed}"
 
 
 class CalibratedQPTN10Task(RabiHubbardTask):
@@ -238,6 +239,8 @@ class TDNGSMPSDynamicsTask(RabiHubbardTask):
 
 
 UNIFORM_SIZES = (2, 4, 6, 8, 10, 12, 16, 20, 24, 30)
+UNIFORM_MAX_ITER = 30  # alternating DMRG/phonon steps; a point that uses all of them is unconverged
+UNIFORM_SEED_CHECK = 7  # second random start for the sensitivity check of the largest chain
 UNIFORM_WINDOW = (0.9, 0.96, 1.00, 1.01, 1.02, 1.03, 1.04, 1.05, 1.06, 1.08, 1.12)
 
 
@@ -458,6 +461,8 @@ def _run_uniform_qpt(task: UniformQPTChainTask) -> dict[str, Any]:
                 z2_symmetric=True,
                 init_state=prev_sym,
                 tol=1e-7,
+                max_iter=UNIFORM_MAX_ITER,
+                seed=task.seed,
             )
             prev_sym = st
             obs = spin_boson_observables(st, sys_rh)
@@ -469,6 +474,8 @@ def _run_uniform_qpt(task: UniformQPTChainTask) -> dict[str, Any]:
                 z2_symmetric=False,
                 multi_start=True,
                 tol=1e-7,
+                max_iter=UNIFORM_MAX_ITER,
+                seed=task.seed,
             )
             obs, ov = z2_projected_observables(st, sys_rh)
         c_center = float(abs(obs.corr_xx[mid_l, mid_r]))
@@ -488,6 +495,7 @@ def _run_uniform_qpt(task: UniformQPTChainTask) -> dict[str, Any]:
                 "C_half_scaled": c_half * scale,
                 "n_col0": float(obs.n_collective[0]),
                 "parity_overlap": float(ov),
+                "iterations": len(st.history),
             }
         )
     return {"rows": rows, "wall_s": time.perf_counter() - t0}
@@ -1563,6 +1571,11 @@ def _uniform_scaling(cfg: SuiteConfig) -> None:
         print(f"  {task.slug} done ({res['wall_s']:.2f}s)", flush=True)
     write_rows(BENCH_DIR / "qpt_uniform_bond_check.csv", bond_rows)
 
+    # Sensitivity: the largest chain again from another random start.
+    task = UniformQPTChainTask(n_sites=N_max, g_ratios=UNIFORM_WINDOW, seed=UNIFORM_SEED_CHECK)
+    seeded = {round(float(r["g_over_gc"]), 6): float(r["C_center_scaled"]) for r in _run_cached(task, cfg)["rows"]}
+    print(f"  {task.slug} done", flush=True)
+
     # Crossings of consecutive sizes from N = 6 on, inside the window of panels (b, e).
     def series(N: int, key: str) -> tuple[np.ndarray, np.ndarray]:
         sub = sorted((float(r["g_over_gc"]), float(r[key])) for r in rows if int(r["n_sites"]) == N)
@@ -1596,6 +1609,9 @@ def _uniform_scaling(cfg: SuiteConfig) -> None:
         ),
         "bond_check_max_bond": chi_max,
         "bond_check_center_rel": float(f"{max(rel):.2g}"),
+        "seed_check_center_rel": float(f"{max(abs(c / center[24, g] - 1.0) for g, c in seeded.items()):.2g}"),
+        "max_iterations": max(int(r["iterations"]) for r in [*rows, *bond_rows]),
+        "unconverged_points": sum(int(r["iterations"]) >= UNIFORM_MAX_ITER for r in [*rows, *bond_rows]),
     }
     (BENCH_DIR / "qpt_uniform_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(f"  S5 summary: {summary}", flush=True)
