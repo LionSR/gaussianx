@@ -40,6 +40,7 @@ from gaussianx import lattice, plotting
 from gaussianx.models.ngsed import (
     PeriodicLattice,
     ngsed_observables,
+    ngsmps_realspace_seeds,
     solve_ngsed_ground,
     solve_ngsmps_realspace_ground,
 )
@@ -942,21 +943,23 @@ def compute_fig9(cluster: bool = False, force: bool = False) -> dict:
     # Panel (c) runs the seeds of the multi-start one by one and keeps every result. NGSED is translation
     # invariant, so the main panel compares it with the lowest real-space solution of uniform density; the
     # staggered-density seed can reach a lower, translation-breaking bipolaron crystal, stored beside it.
+    # A seed the library does not offer for this lattice leaves NaN in its column.
     om_c, g_c = 1.0, 2.0
-    n_bar = 2 * n_dop / N
-    amp = min(0.45 * n_bar, 0.45 * (2.0 - n_bar), 0.35)
-    W_lf = (g_c / om_c) * np.eye(N)
-    seeds_c = {"weak": (0.05 * W_lf, None), "strong": (0.95 * W_lf, None), "cdw": (0.5 * W_lf, n_bar + amp * sgn)}
-    log_c = SolveLog("c", (len(us_c), len(seeds_c)))
-    mz2_c, nstd_c = np.zeros((2, len(us_c), len(seeds_c)))
+    seed_names = ("weak", "strong", "cdw")
+    seeds_c = ngsmps_realspace_seeds(t_torus, g_c, om_c, 2 * n_dop / N)
+    log_c = SolveLog("c", (len(us_c), len(seed_names)))
+    mz2_c, nstd_c = np.full((2, len(us_c), len(seed_names)), np.nan)
     E_c_ed, mz2_ed = np.zeros((2, len(us_c)))
     for iu, u in enumerate(us_c):
         o_ed = momentum_space_reference(lat, n_dop, U=float(u), omega=om_c, g=g_c)
         E_c_ed[iu], mz2_ed[iu] = float(o_ed["E"]), float(o_ed["m_z2"])
-        for js, (W0, n0) in enumerate(seeds_c.values()):
+        for js, name in enumerate(seed_names):
+            if name not in seeds_c:
+                continue
+            W0, n0 = seeds_c[name]
             sol = solve_ngsmps_realspace_ground(
                 t_torus, float(u), g_c, om_c, be_dop, tol=1e-9, squeezing="diagonal",
-                init_W_x=jnp.asarray(W0), init_density=None if n0 is None else jnp.asarray(n0), multi_start=False,
+                init_W_x=W0, init_density=n0, multi_start=False,
             )
             log_c[iu, js] = sol
             n_v = np.asarray(sol.value.moments.density)
@@ -967,7 +970,7 @@ def compute_fig9(cluster: bool = False, force: bool = False) -> dict:
     E_seeds = log_c.energy
     E_uniform = np.where(nstd_c < 1e-3, E_seeds, np.inf)
     rows = np.arange(len(us_c))
-    i_uni, i_low = E_uniform.argmin(axis=1), E_seeds.argmin(axis=1)
+    i_uni, i_low = E_uniform.argmin(axis=1), np.nan_to_num(E_seeds, nan=np.inf).argmin(axis=1)
     has_uniform = np.isfinite(E_uniform[rows, i_uni])
 
     data = {
@@ -980,7 +983,7 @@ def compute_fig9(cluster: bool = False, force: bool = False) -> dict:
         "E_c_mps": np.where(has_uniform, E_seeds[rows, i_uni], np.nan),
         "mz2_c_mps": np.where(has_uniform, mz2_c[rows, i_uni], np.nan),
         "E_c_low": E_seeds[rows, i_low], "mz2_c_low": mz2_c[rows, i_low], "nstd_c_low": nstd_c[rows, i_low],
-        "seeds_c": np.asarray(list(seeds_c)), "mz2_c_seeds": mz2_c, "nstd_c_seeds": nstd_c,
+        "seeds_c": np.asarray(seed_names), "mz2_c_seeds": mz2_c, "nstd_c_seeds": nstd_c,
         **log_a.arrays(), **log_b.arrays(), **log_c.arrays(),
     }
     np.savez(cache, **data)
