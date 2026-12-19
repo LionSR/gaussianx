@@ -718,6 +718,7 @@ def merge_exact_shards(sizes: list[int], shards: int, outdir: Path) -> None:
 FINITE_H_FIELDS = np.round(np.arange(0.0, 1.01, 0.1), 2)
 FINITE_H_G_GRID = np.round(np.arange(0.0, 3.01, 0.1), 2)
 FINITE_H_SHARD_DIR = _THIS_DIR / "finite_h_shards"
+FINITE_H_GCS_MAX_STEPS = 130
 
 
 def finite_h_subsystems(N: int) -> np.ndarray:
@@ -743,7 +744,7 @@ def finite_h_shard(
         FINITE_H_G_GRID,
         jax.random.fold_in(jax.random.fold_in(root, samples), shard),
         cs_restarts=6,
-        gcs_max_steps=130,
+        gcs_max_steps=FINITE_H_GCS_MAX_STEPS,
         gcs_tol=5e-5,
         dual_init_below=0.0,
         compute_entropy_Ls=finite_h_subsystems(N),
@@ -757,6 +758,7 @@ def finite_h_shard(
         chi_sumsq=(chi**2).sum(1),
         S2_sum=S2.sum(1),
         S2_sumsq=(S2**2).sum(1),
+        at_cap=np.array([np.sum(sweep[float(g)]["steps_gcs"] >= FINITE_H_GCS_MAX_STEPS) for g in FINITE_H_G_GRID]),
         seed=np.array(seed),
     )
 
@@ -768,7 +770,7 @@ def merge_finite_h_shards(N: int, shards: int, outdir: Path) -> None:
     for h_val in FINITE_H_FIELDS:
         parts = [np.load(FINITE_H_SHARD_DIR / f"N{N}_h{h_val:.1f}_shard{i:04d}of{shards}.npz") for i in range(shards)]
         n = sum(int(p["count"]) for p in parts)
-        stat = {k: sum(p[k] for p in parts) / n for k in ("chi_sum", "chi_sumsq", "S2_sum", "S2_sumsq")}
+        stat = {k: sum(p[k] for p in parts) / n for k in ("chi_sum", "chi_sumsq", "S2_sum", "S2_sumsq", "at_cap")}
         se = {k: np.sqrt(np.maximum(stat[f"{k}_sumsq"] - stat[f"{k}_sum"] ** 2, 0.0) * n / (n - 1) / n) for k in ("chi", "S2")}
         for gi, g_val in enumerate(FINITE_H_G_GRID):
             C_hat, se_C = (
@@ -788,6 +790,7 @@ def merge_finite_h_shards(N: int, shards: int, outdir: Path) -> None:
                     M_x=np.nan,
                     M_x_se=np.nan,
                     n_samples=n,
+                    gcs_at_cap=stat["at_cap"][gi],
                 )
             )
     path = outdir / "fig5_finite_h.csv"
