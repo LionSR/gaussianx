@@ -15,9 +15,9 @@ import jax
 from jax import Array, lax
 import jax.numpy as jnp
 
-from ..gaussian import low_rank, pfaffian, transition
-from ..vqs.gaussian import BosonGaussian, BosonKet, Coherent, FermionGaussian
-from ..vqs.gaussian_sum import (
+from ...gaussian import low_rank, pfaffian, transition
+from ...vqs.gaussian import BosonGaussian, BosonKet, Coherent, FermionGaussian
+from ...vqs.gaussian_sum import (
     GaussianMixture,
     GaussianSum,
     HFBKet,
@@ -32,8 +32,8 @@ from ..vqs.gaussian_sum import (
     _pairwise_map,
     project_symmetry,
 )
-from ..vqs.slater import SpinSlater
-from .terms import OperatorSum, OperatorWord
+from ...vqs.slater import SpinSlater
+from ..terms import OperatorSum, OperatorWord
 
 
 def _flatten_layers(U):
@@ -431,8 +431,8 @@ def _overlap_and_matrix_element(operator: Any, branch_a: Any, branch_b: Any) -> 
                 total = total + _contract_boson_word_transition(S_ab, Delta_ab, Gamma_ab, word)
             return S_ab, total
 
-        from .bose_hubbard import BoseHubbard, BosePolaronRecoil
-        from .quadratic import Harmonic
+        from ..bose_hubbard import BoseHubbard, BosePolaronRecoil
+        from ..quadratic import Harmonic
 
         if isinstance(operator, Harmonic):
             lin = (
@@ -472,7 +472,7 @@ def _overlap_and_matrix_element(operator: Any, branch_a: Any, branch_b: Any) -> 
                 total = total + _contract_slater_word_transition(tr, word)
             return S_ab, total
 
-        from .quadratic import QuadraticFermion
+        from ..quadratic import QuadraticFermion
 
         if isinstance(operator, QuadraticFermion):
             h_f = jnp.asarray(operator.H_f)
@@ -501,8 +501,8 @@ def _overlap_and_matrix_element(operator: Any, branch_a: Any, branch_b: Any) -> 
                 total = total + _contract_spin_slater_word_transition(tr_dn, tr_up, n_sites, word)
             return S_ab, total
 
-        from .hubbard import Hubbard
-        from .quadratic import QuadraticFermion
+        from ..hubbard import Hubbard
+        from ..quadratic import QuadraticFermion
 
         if isinstance(operator, Hubbard):
             val = (
@@ -538,8 +538,8 @@ def _overlap_and_matrix_element(operator: Any, branch_a: Any, branch_b: Any) -> 
                 total = total + _contract_hfb_word_transition(tr, word)
             return S_ab, total
 
-        from .hubbard import Hubbard
-        from .quadratic import QuadraticFermion
+        from ..hubbard import Hubbard
+        from ..quadratic import QuadraticFermion
 
         if isinstance(operator, QuadraticFermion):
             return S_ab, transition.hfb_1body(tr, operator.H_f) + operator.constant * S_ab
@@ -1029,7 +1029,7 @@ def _extract_slater_canonical(
             const, h_mat, W_mat = _add_word(word, const, h_mat, W_mat)
         return const, h_mat, W_mat
 
-    from .quadratic import QuadraticFermion
+    from ..quadratic import QuadraticFermion
 
     if isinstance(operator, QuadraticFermion):
         h_f = jnp.asarray(operator.H_f, dtype=dtype)
@@ -1432,8 +1432,8 @@ def _extract_hfb_canonical(
             )
         return const, h_mat, Delta, W_mat, has_W
 
-    from .hubbard import Hubbard
-    from .quadratic import QuadraticFermion
+    from ..hubbard import Hubbard
+    from ..quadratic import QuadraticFermion
 
     if isinstance(operator, QuadraticFermion):
         h_f = jnp.asarray(operator.H_f, dtype=dtype)
@@ -1580,8 +1580,8 @@ def _overlap_h_h2_pair(operator: Any, branch_a: Any, branch_b: Any) -> tuple[Arr
             branch_a.down, branch_a.up, branch_b.down, branch_b.up, *(jax.tree.leaves(operator))
         )
 
-        from .hubbard import Hubbard
-        from .quadratic import QuadraticFermion
+        from ..hubbard import Hubbard
+        from ..quadratic import QuadraticFermion
 
         if isinstance(operator, Hubbard):
             u_vec = jnp.broadcast_to(jnp.asarray(operator.U, dtype=dtype), (n_sites,))
@@ -1764,7 +1764,7 @@ def slater_tv_variance(
 
     without forming a Fock-space basis.
     """
-    from .terms import fermion_density_density_word, fermion_quadratic_word
+    from ..terms import fermion_density_density_word, fermion_quadratic_word
 
     H = (
         fermion_quadratic_word(t_mat)
