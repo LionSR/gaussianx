@@ -22,7 +22,7 @@ Ask before running a simulation. Time a small case first and use a batch job for
 {% else %}
 Use existing evidence. Ask before running a simulation.
 {% endif %}
-Compare one claim with units and uncertainty where relevant. Flag smaller systems and inferred settings. If you find no citable evidence, stop and tell me what is missing.
+Compare one claim with units and uncertainty where relevant. Flag smaller systems and inferred settings. Check that the comparison can fail: the reference is independent of the run, and data that disagree stay in. If you find no citable evidence, stop and tell me what is missing.
 
 On a branch, add benchmarks/contributions/{{ key }}-<short-slug>.yml following benchmarks/contributions/README.md. Include task, evidence, comparison and limits. Ask whom to credit publicly. Leave the verdict to a reviewer.
 Run python docs/scripts/benchmark_pages.py --check with the docs dependencies. Show me the diff, check results and draft PR. Only after I approve, push and open a PR with the task ID in its title.

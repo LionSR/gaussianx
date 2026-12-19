@@ -129,6 +129,14 @@ def test_1d_ramsey_unitarity_energy_and_observables():
     k_lab, n_k = fp.momentum_distribution_1d(sol.X, H.k, float(H.Q), float(H.L))
     assert_allclose(np.sum(n_k), 1.0, atol=1e-11)
     assert_allclose(np.sum(k_lab * n_k), float(H.Q) - sol.P_f, atol=1e-10)
+    # A missing peak violates normalization even for a symmetric distribution.
+    incomplete = np.array(n_k, copy=True)
+    incomplete[np.argmax(incomplete)] = 0.0
+    assert abs(incomplete.sum() - 1.0) > 1e-3
+    # Translating the grid preserves the mass but spoils the first moment.
+    spacing = 2.0 * np.pi / float(H.L)
+    shifted = np.sum((k_lab + spacing) * n_k) - (float(H.Q) - sol.P_f)
+    assert abs(shifted) > 0.9 * spacing
     assert np.min(n_k) > -1e-11
 
     # Pair correlator normalization: (1/L) int_0^L G2(x) dx == 1
@@ -197,6 +205,13 @@ def test_2d_radial_energy_gradient_bound_state_and_ramsey():
     # jax.grad(E_herm_radial)(Gs) == H^n directly!
     grad_Zs = jax.grad(E_herm_radial)(Gs)
     assert_allclose(grad_Zs, Hn_an, rtol=1e-13, atol=1e-13)
+
+    # Reversing the recoil exchange sign adds twice its magnitude.
+    # An interior channel needs no boundary prescription for the Fermi sea.
+    k = H.n_lam
+    adjacent = Gs[k - 1] + Gs[k + 1]
+    opposite = Hn_an[k] + jnp.outer(H.p, H.p) * adjacent.T / H.m_imp
+    assert jnp.max(jnp.abs(grad_Zs[k] - opposite)) > 1e-2
 
     # 3. Verify 2D radial unitary evolution preserves unitarity & energy to < 1e-10 even at x = 4
     H_stiff = H.with_scattering(4.0)

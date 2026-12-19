@@ -256,7 +256,9 @@ def compute_all_1d() -> dict:
         print(f"      Mass-ratio scan + Fig. 10 map complete in {time.perf_counter()-t0:.1f}s", flush=True)
 
         # =====================================================================
-        # 3. Fig. 2: Soft quench gamma = 6 -> 5 at Q = Q* (~1.06 k_F, N=51, Lambda=5kF)
+        # 3. Fig. 2: Soft quench gamma = 6 -> 5 (N=51, Lambda=5kF). The paper uses Q = k_F. Q = 1.06 k_F is set
+        #    by hand here; the zero-group-velocity point found by _find_q_star at M = m is Q* = 1.036 k_F
+        #    (cached as qstar_m1), and no run at Q = k_F or Q = 1.036 k_F is saved.
         # =====================================================================
         print("[4/8] Computing Fig. 2 soft quench delta G_2(x, t)...", flush=True)
         t0 = time.perf_counter()
@@ -399,6 +401,91 @@ def compute_all_1d() -> dict:
     np.savez_compressed(CACHE_PATH, **data)
     print(f"ALL 1D DATA CACHED TO {CACHE_PATH} in {time.perf_counter()-t_start:.1f}s!", flush=True)
     return data
+
+
+def render_ramsey():
+    """Read both spectra and their common width from the saved Ramsey data."""
+    with plotting.style():
+        # FIG 3(c-f) — 2x2 Ramsey S(t) and RF spectra A_w for Q=0 and Q=k_F
+        # =====================================================================
+        print("Rendering 2008.02416 Fig. 3(c-f)...", flush=True)
+        fig, axes = plt.subplots(2, 2, figsize=(8.8, 5.2), layout="none", gridspec_kw={"wspace": 0.14, "hspace": 0.10})
+        # Data from ramsey_1d.py: N = 251 traces and spectra relative to the ground-state frequency
+        tr = read_rows(RAMSEY_DIR / "fig3_ramsey_traces.csv", default=float)
+        sp = read_rows(RAMSEY_DIR / "fig3_ramsey_spectra.csv", default=float)
+        ramsey = json.loads((RAMSEY_DIR / "fig3_ramsey.json").read_text())
+        width_label = rf"$\eta\,t_F = {ramsey['eta']:.3f}$ (our choice)"
+        t3 = np.array([r["t_tF"] for r in tr])
+        S0 = np.array([r["re_S_Q0"] + 1j * r["im_S_Q0"] for r in tr])
+        Sk = np.array([r["re_S_QkF"] + 1j * r["im_S_QkF"] for r in tr])
+        w3 = np.array([r["omega_tF"] for r in sp])
+        A0_p = np.array([r["A_Q0"] for r in sp])
+        Ak = np.array([r["A_QkF"] for r in sp])
+        wpm3 = ramsey["points"][ramsey["target"]["QkF"]]["w_pm"]
+
+        # (c) Q = 0 S(t)
+        ax = axes[0, 0]
+        ax.plot(t3, S0.real, "--", color="#2B7BBA", lw=1.0, label=r"$\mathrm{Re}\,\mathcal{S}$")
+        ax.plot(t3, np.abs(S0), "-", color="#E31A1C", lw=1.5, label=r"$|\mathcal{S}|$")
+        ax.set_xlim(0.0, 140.0)
+        ax.set_ylim(-0.95, 1.08)
+        ax.tick_params(labelbottom=False)
+        ax.text(0.03, 0.94, "(c)", transform=ax.transAxes, fontsize=10.5, fontweight="bold", va="top")
+        ax.text(0.55, 0.92, r"$Q = 0$", transform=ax.transAxes, fontsize=10.5, ha="center", va="top")
+
+        # (d) Q = k_F S(t)
+        ax = axes[1, 0]
+        ax.plot(t3, Sk.real, "--", color="#2B7BBA", lw=1.0, label=r"$\mathrm{Re}\,\mathcal{S}$")
+        ax.plot(t3, np.abs(Sk), "-", color="#E31A1C", lw=1.5, label=r"$|\mathcal{S}|$")
+        ax.set_xlim(0.0, 140.0)
+        ax.set_ylim(-0.35, 1.06)
+        ax.set_xlabel(r"$t / t_F$")
+        ax.text(0.03, 0.94, "(d)", transform=ax.transAxes, fontsize=10.5, fontweight="bold", va="top")
+        ax.text(0.60, 0.92, r"$Q = k_F$", transform=ax.transAxes, fontsize=10.5, ha="center", va="top")
+        ax.legend(loc="center right", fontsize=8.5, frameon=False)
+
+        # (e) Q = 0 A_w
+        ax = axes[0, 1]
+        ax.plot(w3, A0_p, "-", color="#E31A1C", lw=1.3)
+        ax.fill_between(w3, 0.0, np.maximum(A0_p, 0.0), color="#B88655", alpha=0.65)
+        ax.set_xlim(-0.5, 4.0)
+        ax.set_ylim(0.0, max(25.0, float(np.max(A0_p)) * 1.08))
+        ax.tick_params(labelbottom=False)
+        ax.spines["right"].set_visible(True)
+        ax.spines["left"].set_visible(False)
+        ax.yaxis.tick_right()
+        ax.yaxis.set_label_position("right")
+        ax.set_ylabel(r"$\mathcal{A}_\omega E_F$", rotation=270, labelpad=14)
+        ax.text(0.03, 0.94, "(e)", transform=ax.transAxes, fontsize=10.5, fontweight="bold", va="top")
+        ax.text(0.58, 0.92, r"$Q = 0$", transform=ax.transAxes, fontsize=10.5, ha="center", va="top")
+        ax.text(0.58, 0.80, width_label, transform=ax.transAxes, fontsize=8.5, ha="center", va="top")
+
+        # (f) Q = k_F A_w
+        ax = axes[1, 1]
+        ax.plot(w3, Ak, "-", color="#E31A1C", lw=1.3)
+        ax.fill_between(w3, 0.0, np.maximum(Ak, 0.0), color="#B88655", alpha=0.65)
+        ax.axvline(0.0, color=plotting.INK, lw=0.9)
+        ax.axvline(wpm3, color="#1B368F", ls="--", lw=1.1)
+        ymax_f = max(1.5, float(np.max(Ak)) * 1.22)
+        ax.annotate("", xy=(wpm3, ymax_f * 0.88), xytext=(0.0, ymax_f * 0.88),
+                    arrowprops=dict(arrowstyle="<->", color=plotting.INK, lw=0.9))
+        ax.text(0.5 * wpm3, ymax_f * 0.90, r"$\omega_{\mathrm{pm}}$", ha="center", va="bottom", fontsize=9.0)
+        ax.set_xlim(-0.5, 4.0)
+        ax.set_ylim(0.0, ymax_f)
+        ax.set_xlabel(r"$\omega t_F$")
+        ax.spines["right"].set_visible(True)
+        ax.spines["left"].set_visible(False)
+        ax.yaxis.tick_right()
+        ax.yaxis.set_label_position("right")
+        ax.set_ylabel(r"$\mathcal{A}_\omega E_F$", rotation=270, labelpad=14)
+        ax.text(0.03, 0.94, "(f)", transform=ax.transAxes, fontsize=10.5, fontweight="bold", va="top")
+        ax.text(0.58, 0.92, r"$Q = k_F$", transform=ax.transAxes, fontsize=10.5, ha="center", va="top")
+        ax.text(0.58, 0.80, width_label, transform=ax.transAxes, fontsize=8.5, ha="center", va="top")
+
+        fig.subplots_adjust(left=0.08, right=0.90, top=0.95, bottom=0.12)
+        plotting.savefig(fig, OUT_DIR / "repro_2008_fig3_ramsey.pdf", webp=ASSET_DIR / "repro_2008_fig3_ramsey.webp", close=True)
+
+        # =====================================================================
 
 
 def render_all_1d():
@@ -553,83 +640,8 @@ def render_all_1d():
         plotting.savefig(fig, OUT_DIR / "repro_2008_fig2_soft_quench.pdf", webp=ASSET_DIR / "repro_2008_fig2_soft_quench.webp", close=True)
 
         # =====================================================================
-        # FIG 3(c-f) — 2x2 Ramsey S(t) and RF spectra A_w for Q=0 and Q=k_F
-        # =====================================================================
-        print("Rendering 2008.02416 Fig. 3(c-f)...", flush=True)
-        fig, axes = plt.subplots(2, 2, figsize=(8.8, 5.2), layout="none", gridspec_kw={"wspace": 0.14, "hspace": 0.10})
-        # Data from ramsey_1d.py: N = 251 traces and spectra relative to the ground-state frequency
-        tr = read_rows(RAMSEY_DIR / "fig3_ramsey_traces.csv", default=float)
-        sp = read_rows(RAMSEY_DIR / "fig3_ramsey_spectra.csv", default=float)
-        ramsey = json.loads((RAMSEY_DIR / "fig3_ramsey.json").read_text())
-        t3 = np.array([r["t_tF"] for r in tr])
-        S0 = np.array([r["re_S_Q0"] + 1j * r["im_S_Q0"] for r in tr])
-        Sk = np.array([r["re_S_QkF"] + 1j * r["im_S_QkF"] for r in tr])
-        w3 = np.array([r["omega_tF"] for r in sp])
-        A0_p = np.array([r["A_Q0"] for r in sp])
-        Ak = np.array([r["A_QkF"] for r in sp])
-        wpm3 = ramsey["points"][ramsey["target"]["QkF"]]["w_pm"]
+        render_ramsey()
 
-        # (c) Q = 0 S(t)
-        ax = axes[0, 0]
-        ax.plot(t3, S0.real, "--", color="#2B7BBA", lw=1.0, label=r"$\mathrm{Re}\,\mathcal{S}$")
-        ax.plot(t3, np.abs(S0), "-", color="#E31A1C", lw=1.5, label=r"$|\mathcal{S}|$")
-        ax.set_xlim(0.0, 140.0)
-        ax.set_ylim(-0.95, 1.08)
-        ax.tick_params(labelbottom=False)
-        ax.text(0.03, 0.94, "(c)", transform=ax.transAxes, fontsize=10.5, fontweight="bold", va="top")
-        ax.text(0.55, 0.92, r"$Q = 0$", transform=ax.transAxes, fontsize=10.5, ha="center", va="top")
-
-        # (d) Q = k_F S(t)
-        ax = axes[1, 0]
-        ax.plot(t3, Sk.real, "--", color="#2B7BBA", lw=1.0, label=r"$\mathrm{Re}\,\mathcal{S}$")
-        ax.plot(t3, np.abs(Sk), "-", color="#E31A1C", lw=1.5, label=r"$|\mathcal{S}|$")
-        ax.set_xlim(0.0, 140.0)
-        ax.set_ylim(-0.35, 1.06)
-        ax.set_xlabel(r"$t / t_F$")
-        ax.text(0.03, 0.94, "(d)", transform=ax.transAxes, fontsize=10.5, fontweight="bold", va="top")
-        ax.text(0.60, 0.92, r"$Q = k_F$", transform=ax.transAxes, fontsize=10.5, ha="center", va="top")
-        ax.legend(loc="center right", fontsize=8.5, frameon=False)
-
-        # (e) Q = 0 A_w
-        ax = axes[0, 1]
-        ax.plot(w3, A0_p, "-", color="#E31A1C", lw=1.3)
-        ax.fill_between(w3, 0.0, np.maximum(A0_p, 0.0), color="#B88655", alpha=0.65)
-        ax.set_xlim(-0.5, 4.0)
-        ax.set_ylim(0.0, max(25.0, float(np.max(A0_p)) * 1.08))
-        ax.tick_params(labelbottom=False)
-        ax.spines["right"].set_visible(True)
-        ax.spines["left"].set_visible(False)
-        ax.yaxis.tick_right()
-        ax.yaxis.set_label_position("right")
-        ax.set_ylabel(r"$\mathcal{A}_\omega E_F$", rotation=270, labelpad=14)
-        ax.text(0.03, 0.94, "(e)", transform=ax.transAxes, fontsize=10.5, fontweight="bold", va="top")
-        ax.text(0.58, 0.92, r"$Q = 0$", transform=ax.transAxes, fontsize=10.5, ha="center", va="top")
-
-        # (f) Q = k_F A_w
-        ax = axes[1, 1]
-        ax.plot(w3, Ak, "-", color="#E31A1C", lw=1.3)
-        ax.fill_between(w3, 0.0, np.maximum(Ak, 0.0), color="#B88655", alpha=0.65)
-        ax.axvline(0.0, color=plotting.INK, lw=0.9)
-        ax.axvline(wpm3, color="#1B368F", ls="--", lw=1.1)
-        ymax_f = max(1.5, float(np.max(Ak)) * 1.22)
-        ax.annotate("", xy=(wpm3, ymax_f * 0.88), xytext=(0.0, ymax_f * 0.88),
-                    arrowprops=dict(arrowstyle="<->", color=plotting.INK, lw=0.9))
-        ax.text(0.5 * wpm3, ymax_f * 0.90, r"$\omega_{\mathrm{pm}}$", ha="center", va="bottom", fontsize=9.0)
-        ax.set_xlim(-0.5, 4.0)
-        ax.set_ylim(0.0, ymax_f)
-        ax.set_xlabel(r"$\omega t_F$")
-        ax.spines["right"].set_visible(True)
-        ax.spines["left"].set_visible(False)
-        ax.yaxis.tick_right()
-        ax.yaxis.set_label_position("right")
-        ax.set_ylabel(r"$\mathcal{A}_\omega E_F$", rotation=270, labelpad=14)
-        ax.text(0.03, 0.94, "(f)", transform=ax.transAxes, fontsize=10.5, fontweight="bold", va="top")
-        ax.text(0.58, 0.92, r"$Q = k_F$", transform=ax.transAxes, fontsize=10.5, ha="center", va="top")
-
-        fig.subplots_adjust(left=0.08, right=0.90, top=0.95, bottom=0.12)
-        plotting.savefig(fig, OUT_DIR / "repro_2008_fig3_ramsey.pdf", webp=ASSET_DIR / "repro_2008_fig3_ramsey.webp", close=True)
-
-        # =====================================================================
         # FIG 4 — Attractive gamma = -5 dispersion
         # =====================================================================
         print("Rendering 2008.02416 Fig. 4...", flush=True)

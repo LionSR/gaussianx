@@ -41,7 +41,7 @@ modules: |-
   `gaussianx.models.bose_hubbard`, `gaussianx.observable.low_rank`, `gaussianx.geometry.krylov` · **Benchmark scripts:** [benchmarks/bose_hubbard](https://github.com/LionSR/gaussianx/tree/main/benchmarks/bose_hubbard)
 
 compute: |-
-  [Reported wall times](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/README.md#L146-L149) on a CPU workstation in float64 were 5.5 s for `ground_and_gap.py` and 172.5 s for `dispersion_and_spectra.py`, including the finite-temperature extension.
+  [Reported wall times](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/README.md#L149-L152) on a CPU workstation in float64 were 5.5 s for `ground_and_gap.py` and 172.5 s for `dispersion_and_spectra.py`, including the finite-temperature extension.
 
 measurements:
   dispersion-sites:
@@ -77,9 +77,9 @@ notes:
     tags: [memory, matrix-free, algorithm]
     refs: [fig5, fig6, fig8]
     sources:
-      - file: benchmarks/bose_hubbard/dispersion_and_spectra.py#L317-L368
+      - file: benchmarks/bose_hubbard/dispersion_and_spectra.py#L307-L358
       - file: src/gaussianx/observable/low_rank.py#L923-L975
-      - file: benchmarks/bose_hubbard/dispersion_and_spectra.py#L519-L570
+      - file: benchmarks/bose_hubbard/dispersion_and_spectra.py#L509-L560
     body: |-
       The spectra use a three-moment Woodbury resolvent in frequency batches. The 501-site time evolution uses an $h$-skew Krylov propagator. For fixed batch and Krylov sizes the working arrays grow linearly with site count. Peak memory was not measured.
 
@@ -191,7 +191,7 @@ content:
         image: guaita_2019_bose_hubbard/repro_fig3_continuum_zoom.webp
         alt: gaussianx Fig. 3 Continuum Zoom
       result: |-
-        At $N=501$, $\mu=0$ and $U=0.01$, the [sampled continuum](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig3_merge_zoom.csv) at $k=0$ extends from $0.4462$ to $11.3294$. The lower edge falls below the bare Bogoliubov dispersion at sampled momenta from about $0.271\pi$ to $0.711\pi$. This crossing does not locate the TDVP merge. For example, at $k=68$ the TDVP mode is still below the continuum ($1.78448$ versus $1.78880$). The comparison with the published interval is approximate.
+        At $N=501$, $\mu=0$ and $U=0.01$, the [sampled continuum](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig3_merge_zoom.csv) at $k=0$ extends from $0.4462$ to $11.3294$. The lower edge falls below the bare Bogoliubov dispersion at sampled momenta from about $0.271\pi$ to $0.711\pi$. This crossing does not locate the TDVP merge. For the bare lower envelope, substituting the closed form of Eq. (A15) is a consistency check, as is plotting the asymptote of Eq. (15) in Fig. 4. For example, at $k=68$ the TDVP mode is still below the continuum ($1.78448$ versus $1.78880$). The comparison with the published interval is approximate.
 
   - section: Figure 4 — Fixed-density k = 0 Higgs gap and Appendix E normalization
 
@@ -224,7 +224,7 @@ content:
         image: guaita_2019_bose_hubbard/repro_fig5_spectral_functions.webp
         alt: gaussianx Fig. 5 Spectral Functions
       result: |-
-        We compute the density and kinetic spectral weights on 1D ($N=501$), 2D ($101^2$) and 3D ($41^3$) lattices. The [saved slices](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig5_slices.csv) and [driver](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/dispersion_and_spectra.py#L296-L323) cover $U=0.1$. The $U=1$ panels in the local image are unverified. The archive lacks both the data and the generating code for them. We use frequency broadening in place of the paper’s binning. The map widths are $0.08,0.12,0.18$ in order of increasing dimension. We normalize $\hat{n}_k=N^{-1/2}\sum_r e^{ik\cdot r}\hat{b}_r^\dagger\hat{b}_r$. Removing the normalization $N^{-1/2}$ from the same probe multiplies its weight by $N$. The paper’s Eqs. [(20)][eq20] and [(21)][eq21] use cosines. Our [complex Fourier modes](https://github.com/LionSR/gaussianx/blob/main/src/gaussianx/observable/low_rank.py#L81-L89) also differ in this respect.
+        We compute the density and kinetic spectral weights on 1D ($N=501$), 2D ($101^2$) and 3D ($41^3$) lattices. The [saved slices](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig5_slices.csv) and [driver](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/dispersion_and_spectra.py#L286-L313) cover $U=0.1$. The $U=1$ panels in the local image are unverified. The archive lacks both the data and the generating code for them. We use frequency broadening in place of the paper’s binning. The map widths are $0.08,0.12,0.18$ in order of increasing dimension. We normalize $\hat{n}_k=N^{-1/2}\sum_r e^{ik\cdot r}\hat{b}_r^\dagger\hat{b}_r$. Removing the normalization $N^{-1/2}$ from the same probe multiplies its weight by $N$. The paper’s Eqs. [(20)][eq20] and [(21)][eq21] use cosines. Our [complex Fourier modes](https://github.com/LionSR/gaussianx/blob/main/src/gaussianx/observable/low_rank.py#L81-L89) also differ in this respect.
 
   - section: Figure 6 — Density variation versus lattice modulation at $k = 0$ and the Ward identity
 
@@ -272,7 +272,7 @@ content:
         image: guaita_2019_bose_hubbard/repro_fig8_beliaev_time.webp
         alt: gaussianx Fig. 8 Beliaev Time
       result: |-
-        We use the $h$-skew Krylov propagator for $0\le t\le500$. [All six saved trajectories](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig8_beliaev_survival.csv#L252) give $W_k(500)=0.93759,0.88348,0.19658,0.01037,0.01817,0.01647$ for $k=50,60,69,75,88,125$, respectively. The [local plot](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/plot_gallery_figures.py#L547-L556) shows five of these curves and omits $k=75$. The inset suggests momenta near $0.20,0.30,0.35,0.50$ in units of $\pi$, to about $0.01$ by line width. At $N=501$ the nearest modes are $50,75,88,125$. With that identification the paper gives approximately $0.86$ and $0.23$ at the two middle momenta, with reading uncertainty about $0.01$. The corresponding calculated endpoints are $0.01037$ and $0.01817$. The archive has no dense time series for an independent precision check.
+        Strong decay of a prepared state does not establish that the isolated mode has disappeared. At $k=75$ the pole at $1.96726051$ lies just below the pair edge $1.96737013$. We use the $h$-skew Krylov propagator for $0\le t\le500$. [All six saved trajectories](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig8_beliaev_survival.csv#L252) give $W_k(500)=0.93759,0.88348,0.19658,0.01037,0.01817,0.01647$ for $k=50,60,69,75,88,125$, respectively. The [local plot](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/plot_gallery_figures.py#L540-L549) shows all six curves. The inset suggests momenta near $0.20,0.30,0.35,0.50$ in units of $\pi$, to about $0.01$ by line width. At $N=501$ the nearest modes are $50,75,88,125$. With that identification the paper gives approximately $0.86$ and $0.23$ at the two middle momenta, with reading uncertainty about $0.01$. The corresponding calculated endpoints are $0.01037$ and $0.01817$. The test `test_survival_probability_matches_the_dense_propagator` compares the Krylov propagator with a dense matrix exponential at $N=41$ and $N=101$ to $10^{-10}$ with a shared generator. The $N=501$ archive has no dense time series.
 
   - section: Figure 9 (Appendix A) — Bogoliubov 1-, 2-, and $n$-particle excitation spectrum
 
@@ -304,7 +304,7 @@ content:
         image: guaita_2019_bose_hubbard/repro_fig11_iterated_bogoliubov.webp
         alt: gaussianx Fig. 11 Iterated Bogoliubov
       result: |-
-        On the 501-site chain at $\mu=0$ and $U=1$ we compare the [saved spectra](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig11_iterated_bogoliubov.csv) at 51 momenta. At $k=0$ and at the last sampled momentum $500\pi/501$, respectively, the quasiparticle energies are $1.5548$ and $6.1309$, the TDVP Goldstone energies are $0$ and $5.5719$, and the doublon energies are $12.4810$ and $9.7023$. The saved TDVP continuum edges equal the iterated Bogoliubov pair-band edges at all 51 points. The interaction is a finite-rank update. The archive cannot explain the apparent shifts in the published plot.
+        On the 501-site chain at $\mu=0$ and $U=1$ we compare the [saved spectra](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig11_iterated_bogoliubov.csv) at 51 momenta. At $k=0$ and at the last sampled momentum $500\pi/501$, respectively, the quasiparticle energies are $1.5548$ and $6.1309$, the TDVP Goldstone energies are $0$ and $5.5719$, and the doublon energies are $12.4810$ and $9.7023$. The saved continuum edges agree at all 51 points by construction. Both routines take the extrema of $E_p+E_{k-p}$. The superfluid Goldstone energy at $k=0$ is imposed. These are consistency checks. The interaction is a finite-rank update. The archive cannot explain the apparent shifts in the published plot.
 
   - section: Extension — Finite-temperature superfluid transition and thermal Landau scattering
 
@@ -314,7 +314,7 @@ content:
         image: guaita_2019_bose_hubbard/repro_thermal_extension.webp
         alt: gaussianx Thermal Landau Extension
       result: |-
-        This finite-temperature extension goes beyond the zero-temperature paper. In (a), the [sampled stationary branches](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig_thermal_branches.csv) for $N=101$, $U=1$, $\mu=0$ give an interpolated crossing near $T=2.2243$. The superfluid branch has its last finite sample at $T=2.56$. The next sample at $2.58$ has no finite branch value. These samples do not locate the spinodal. For panels (b) and (c), [the driver](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/dispersion_and_spectra.py#L745-L753) [selects the branch with the lowest free energy](https://github.com/LionSR/gaussianx/blob/main/src/gaussianx/models/bose_hubbard.py#L209-L213). The archive omits spectra for the other branches. The [thermal spectra](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig_thermal_landau.csv) for 1D ($N=201$, $k=30$) and 2D ($51^2$, $\mathbf{k}=(8,0)$) show a low-frequency Landau continuum below the pair-creation threshold.
+        This finite-temperature extension goes beyond the zero-temperature paper. In (a), the [sampled stationary branches](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig_thermal_branches.csv) for $N=101$, $U=1$, $\mu=0$ give an interpolated crossing near $T=2.2243$. The superfluid branch has its last finite sample at $T=2.56$. The next sample at $2.58$ has no finite branch value. These samples do not locate the spinodal. For panels (b) and (c), [the driver](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/dispersion_and_spectra.py#L680-L690) [selects the branch with the lowest free energy](https://github.com/LionSR/gaussianx/blob/main/src/gaussianx/models/bose_hubbard.py#L209-L213). [The free energies of all branches found](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig_thermal_selection.csv) give two solutions at five of the eight settings. At $N=201,T=1.5$ the superfluid and normal free energies per site are $-2.484389$ and $-2.068466$. Only the lower branch contributes to the saved spectrum. The [thermal spectra](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig_thermal_landau.csv) for 1D ($N=201$, $k=30$) and 2D ($51^2$, $\mathbf{k}=(8,0)$) show a low-frequency Landau continuum below the pair-creation threshold.
 
 comparison:
   order: 40
@@ -343,7 +343,7 @@ comparison:
       limits: >-
         Fig. 3 compares the sampled continuum with the bare dispersion. The precise TDVP merge is unresolved.
         Fig. 5 has saved spectra at $U=0.1$ only. Fig. 6 shows the zero-momentum kinetic response and the
-        lowest nonzero momentum density response. Five of six saved real-time trajectories appear in Fig. 8.
+        lowest nonzero momentum density response. Fig. 8 shows all six saved trajectories.
         The thermal scan’s last finite superfluid sample leaves the spinodal unresolved.
 
 audit:
@@ -351,4 +351,4 @@ audit:
   by: OpenAI Codex (GPT-6)
   verdict: findings
   report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/guaita_2019_bose_hubbard.md
-  digest: sha256:af6b16df1afe5553
+  digest: sha256:f0b96fdba7b5e666

@@ -30,6 +30,7 @@ HERE = Path(__file__).parent
 AMBER = "#C68623"
 TEAL = "#1F8A70"
 PURPLE = "#6A4C93"
+OLIVE = "#5B7F2B"
 APRICOT = "#F6D9BD"
 LIGHT_BLUE = "#D7E8F5"
 LIGHT_RED = "#F5D0CE"
@@ -129,7 +130,7 @@ def run_fig2_3():
         th = 2.0 * math.pi * int(kx) / N3
         q_idx = (int(kx) - p_all) % N3
         b2_min = float(np.min(Ec3 + Ec3[q_idx]))
-        # 1D n-particle Bogoliubov lower bound (1907.04837 Eq. (A14)): min(E_k^c, sqrt(4 + 2 mu) * theta)
+        # 1D n-particle Bogoliubov lower bound (1907.04837 Eq. (A15)): min(E_k^c, sqrt(4 + 2 mu) * theta)
         bn_min = min(float(Ec3[int(kx)]), 2.0 * th)
         wg = np.nan if modes["omega_G"] is None else float(modes["omega_G"])
         wd = np.nan if modes["omega_D"] is None else float(modes["omega_D"])
@@ -243,14 +244,6 @@ def plot_fig2_3(data2, data3) -> None:
     ax3a.plot(th, data3["w_G"], color=TEAL, lw=1.55, label="Goldstone (TDVP)")
     ax3a.plot(th, data3["E_c"], color=plotting.RUST, lw=1.2, ls="--", label="Bogoliubov $E_k^c$")
     ax3a.plot(th, data3["w_D"], color=plotting.BLUE, lw=1.45, label="Doublon (TDVP)")
-    ax3a.annotate(
-        "Merge",
-        xy=(0.48 * np.pi, 3.25),
-        xytext=(0.24 * np.pi, 5.8),
-        arrowprops=dict(arrowstyle="->", color=plotting.INK, lw=0.8),
-        fontsize=8,
-        color=plotting.INK,
-    )
     _format_pi_ticks(ax3a)
     ax3a.set_ylim(0.0, 12.2)
     ax3a.set_ylabel(r"$\omega$")
@@ -271,12 +264,10 @@ def plot_fig2_3(data2, data3) -> None:
     ax3b.axhline(0.0, color=plotting.RUST, lw=1.2, ls="--", label=r"Bog. $E_k^c$")
     ax3b.plot(th, wg_rel, color=TEAL, lw=1.45, label="Goldstone (TDVP)")
     ax3b.annotate(
-        r"Merge ($\approx 0.27\pi$–$0.72\pi$)",
-        xy=(0.48 * np.pi, -0.15),
-        xytext=(0.28 * np.pi, 0.48),
+        r"Bare $E_k^c$ inside continuum",
+        xy=(0.48 * np.pi, 0.0), xytext=(0.5 * np.pi, 0.48),
         arrowprops=dict(arrowstyle="->", color=plotting.INK, lw=0.8),
-        fontsize=7.6,
-        color=plotting.INK,
+        fontsize=8.0, ha="center", color=plotting.INK,
     )
     _format_pi_ticks(ax3b)
     ax3b.set_ylim(-1.12, 0.90)
@@ -559,7 +550,7 @@ def run_fig7_8():
 
     # Fig. 8: real-time 1-particle survival probability W_k(t) via O(N) bh_beliaev_survival
     t_grid = np.linspace(0.0, 500.0, 251)
-    # Include both exact pre-merge / merge-edge momenta (50, 60, 69) AND paper inset momenta (75, 88, 125):
+    # Paper inset momenta (50, 75, 88, 125) plus two momenta bracketing the crossing of the bare dispersion near 0.271pi (60, 69):
     ks8 = [50, 60, 69, 75, 88, 125]
     data8: dict[int, np.ndarray] = {}
     rows8: list[dict] = []
@@ -594,7 +585,7 @@ def run_fig7_8():
 @plotting.style()
 def plot_fig7_8(data7, data8, t_grid, env) -> None:
     N = 501
-    fig = Figure(figsize=(9.6, 3.85))
+    fig = Figure(figsize=(9.8, 4.68))
     ax7, ax8 = fig.subplots(1, 2)
 
     # Panel (a): Fig. 7 — peak merging into continuum
@@ -608,7 +599,7 @@ def plot_fig7_8(data7, data8, t_grid, env) -> None:
     ax7.set_xlabel(r"$\omega$")
     ax7.set_ylabel(r"$Z_k^{\mathrm{density}}(\omega)$")
     ax7.set_title(r"Fig. 7: Peak merging into continuum ($N=501,\ U=0.01$)")
-    ax7.legend(loc="lower center", ncol=2, fontsize=7.0, bbox_to_anchor=(0.45, 0.01))
+    ax7.legend(loc="upper center", ncol=2, fontsize=7.5, bbox_to_anchor=(0.50, -0.15))
     ax7.annotate(
         "Broadened Beliaev\nresonance ($k=90$)",
         xy=(2.43, 2.5e3),
@@ -643,12 +634,15 @@ def plot_fig7_8(data7, data8, t_grid, env) -> None:
     ins7.spines["right"].set_visible(True)
 
     # Panel (b): Fig. 8 — Beliaev damping survival probability W_k(t)
+    # Paper inset momenta (1907.04837 Fig. 8): 0.20pi, 0.30pi, 0.35pi, 0.50pi -> k = 50, 75, 88, 125.
+    # k = 60 and k = 69 are additional momenta on either side of the crossing of the bare dispersion near 0.271pi.
     plot_specs8 = [
-        (50, plotting.BLUE, "-", r"$0.20\pi\ (k=50)$: isolated"),
-        (60, TEAL, "-", r"$0.24\pi\ (k=60)$: pre-merge"),
-        (69, AMBER, "-", r"$0.275\pi\ (k=69)$: merge edge"),
-        (88, plotting.RUST, "--", r"$0.35\pi\ (k=88)$: merged"),
-        (125, PURPLE, "-", r"$0.50\pi\ (k=125)$: Beliaev decay"),
+        (50, plotting.BLUE, "-", r"$0.20\pi\ (k=50)$ [paper]"),
+        (60, TEAL, "-", r"$0.24\pi\ (k=60)$"),
+        (69, AMBER, "-", r"$0.275\pi\ (k=69)$"),
+        (75, OLIVE, "-.", r"$0.30\pi\ (k=75)$ [paper]"),
+        (88, plotting.RUST, "--", r"$0.35\pi\ (k=88)$ [paper]"),
+        (125, PURPLE, "-", r"$0.50\pi\ (k=125)$ [paper]"),
     ]
     for k, col, ls, lab in plot_specs8:
         ax8.plot(t_grid, data8[k], color=col, ls=ls, lw=1.25, label=lab)
@@ -657,7 +651,7 @@ def plot_fig7_8(data7, data8, t_grid, env) -> None:
     ax8.set_xlabel(r"Time $t$")
     ax8.set_ylabel(r"$W_k(t) = |\langle \psi_k(0) | e^{K_k t} | \psi_k(0) \rangle_h|^2$")
     ax8.set_title(r"Fig. 8: Real-time 1-particle survival & Beliaev damping")
-    ax8.legend(loc="lower left", fontsize=6.7, bbox_to_anchor=(0.01, 0.02))
+    ax8.legend(loc="upper center", ncol=2, fontsize=7.5, bbox_to_anchor=(0.50, -0.15))
 
     ins8 = ax8.inset_axes([0.55, 0.34, 0.42, 0.38])
     ins8.fill_between(env["theta"], env["c_min"], env["c_max"], color=APRICOT, alpha=0.88)
@@ -681,6 +675,18 @@ def plot_fig7_8(data7, data8, t_grid, env) -> None:
 # ---------------------------------------------------------------------------
 # Thermal Extension: First-order branch crossing + Landau scattering band
 # ---------------------------------------------------------------------------
+
+
+def landau_state(eps, shape, T, rows):
+    """Record all stationary free energies used to select a spectrum."""
+    branches = bh.solve_bloch_branches(eps, shape, U=1.0, T=T)
+    free = {name: float(st.free_energy(eps, 1.0, T)) / np.prod(shape)
+            for name, st in branches.items()}
+    chosen = min(free, key=free.get)
+    for name, value in free.items():
+        rows.append(dict(dim=len(shape), L=shape[0], T=T, branch=name,
+                         F_per_site=float(value), selected=name == chosen))
+    return branches[chosen]
 
 
 def run_thermal_extension():
@@ -737,13 +743,14 @@ def run_thermal_extension():
     ]
     landau_data: dict[int, dict] = {}
     rows_l: list[dict] = []
+    branch_rows = []
     for dim, shape, k_t, w_grid, eta in landau_specs:
         eps = bh.dispersion_cubic(shape, mu=0.0, J=1.0)
         z_grid = jnp.asarray(w_grid + 1j * eta)
         curves = {}
         bounds = {}
         for T in T_list:
-            st = bh.solve_bloch(eps, shape, U=1.0, T=T)
+            st = landau_state(eps, shape, T, branch_rows)
             Ep = np.asarray(st.E_k)
             # E is even in momentum, so E(k - p) = E(p - k).
             Eq = np.roll(Ep.reshape(shape), k_t, axis=tuple(range(dim))).ravel()
@@ -775,6 +782,7 @@ def run_thermal_extension():
         landau_data[dim] = {"w": w_grid, "curves": curves, "bounds": bounds, "k": k_t, "shape": shape}
 
     write_rows(HERE / "fig_thermal_landau.csv", rows_l)
+    write_rows(HERE / "fig_thermal_selection.csv", branch_rows, lineterminator="\n")
     return {
         "Ts": Ts,
         "F_sf": F_sf_arr,

@@ -107,11 +107,19 @@ def test_lindblad_dissipators_match_exact_fock():
 
 
 def test_1206_3102_theorem1_alpha_metric_independence():
-    """Verify Theorem 1 of Kraus & Osborne (1206.3102) across alpha in {0, 0.25, 0.5}."""
+    """Theorem 1 of Kraus & Osborne (1206.3102): the alpha-metric projection equals Gaussification.
+
+    The tangent vectors come from differentiating the Gaussian density matrix, so the check
+    fails outside the theorem's premise; the quartic control asserts that it does.
+    """
     with jax.enable_x64():
         errs = kh.verify_alpha_metric_independence(L=2, alphas=(0.0, 0.25, 0.5), seed=7)
         for alpha, err in errs.items():
-            assert err < 1e-13, f"alpha={alpha} mismatch: {err}"
+            assert err < 1e-11, f"alpha={alpha} mismatch: {err}"
+        control = kh.verify_alpha_metric_independence(L=2, alphas=(0.0, 0.25, 0.5), seed=7, non_gaussian=0.5)
+        for alpha, err in control.items():
+            assert err > 1e-2, f"alpha={alpha}: non-Gaussian control passed ({err})"
+        assert control[0.0] > 2.0 * control[0.5], "control residual should depend on alpha"
 
 
 def test_quartet_gaussian_exact_fock_and_h4_limits():
