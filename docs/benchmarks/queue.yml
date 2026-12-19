@@ -126,6 +126,34 @@ runs:
       with particle-number or SU(2) symmetry first: the dense quimb backend of gaussianx.tn takes
       minutes per solve already for a 16-site chain at bond dimension 32.
 
+  jiang-gallery-converged:
+    group: electron-phonon
+    page: cylinder
+    anchor: arxiv260708176-fig-9-appendix-b2-torus-benchmark-ngs-mps-vs-ngs-ed
+    refs: [fig1, fig3, fig9, fig11]
+    needs: compute
+    target:
+      iteration_cap: raised until every solve reports convergence
+      convergence_flag: stored per point
+      fig9c_branch: translation-invariant branch of both methods
+    baseline:
+      iteration_cap: [8, 20, 35, 18]
+      convergence_flag: none (only the history length)
+      fig9c_branch: unrestricted real-space minimum (bipolaron crystal)
+    observables: [nearest-neighbor attraction, structure factors, local moment, double occupancy]
+    tags: [method]
+    compare: >-
+      Rerun the local gallery for Figs. 1, 3, 9(c) and 11 once the alternating NGSMPS solver
+      returns a converged flag (being added by the session maintaining main). Solves stop at their
+      iteration caps in both the stored files and a rerun of current main: Fig. 1, 18 of 60 open
+      chains at 8 iterations with the energy still moving (both); Fig. 3, 17 (stored) and 12 (rerun)
+      of 152 points at 20; Fig. 9(c), 3 and 2 of 7 points at 35, u = 6.6 still moving by 5e-3 t in
+      the rerun; Fig. 11, 16 and 9 of 27 solves at 18. Since 775d9e67 the multi-start also reaches
+      lower minima than the stored ones in Figs. 3, 9(c) and 11. In Fig. 9(c) compare like with like: the main
+      panel shows the translation-invariant branch of both the real-space and the momentum-space
+      solver, and the lower energy of the translation-breaking bipolaron crystal (1.2-2.0 t below
+      NGSED on the doped tilted_8 torus) is reported beside it, not hidden.
+
   ashida-screening:
     group: impurities
     page: kondo
