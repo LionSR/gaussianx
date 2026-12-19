@@ -9,9 +9,10 @@ Run everything with the reduced laptop settings, or re-plot from the cached data
     OMP_NUM_THREADS=2 python benchmarks/vmg_trajectories/reproduce_2609_30225.py --plot-only
 
 The committed data use `--cluster` (finer time steps, longer averaging, more trajectories). Each stage
-(`--list-stages`) is an independent job whose trajectories can be shared among `--workers` processes;
-plot once all of them are cached:
-    python benchmarks/vmg_trajectories/reproduce_2609_30225.py --cluster --force --stage fig3cd_2d_6x6 --workers 33
+(`--list-stages`) is cached on its own. The lattice stages run best on a GPU, where each is one vmapped
+call over all its trajectories; on CPUs they can be shared among `--workers` single-threaded processes.
+Plot once all of them are cached:
+    python benchmarks/vmg_trajectories/reproduce_2609_30225.py --cluster --force --stage figA1_2d_6x6_nc1 fig3cd_2d_6x6
 """
 
 from __future__ import annotations
@@ -82,8 +83,12 @@ def _variational_series(
     t_tot: float,
     t_obs: float,
     with_s2: bool = False,
+    **step_limits: float,
 ) -> np.ndarray:
-    """sVMG series of <n_pi> (and the mode-0 Renyi-2 entropy) per (F, key) pair, shape `(batch, n_obs, n_blocks)`."""
+    """sVMG series of <n_pi> (and the mode-0 Renyi-2 entropy) per (F, key) pair, shape `(batch, n_obs, n_blocks)`.
+
+    `step_limits` are the `max_width_step` and `max_phase_step` of `evolve_parameter_batch`.
+    """
     stride = int(round(t_obs / dt))
 
     def observe(st):
@@ -102,6 +107,7 @@ def _variational_series(
             reg=reg,
             stride=stride,
             observe=observe,
+            **step_limits,
         )
         return np.stack([np.asarray(o) for o in obs], axis=1)
 
@@ -124,16 +130,21 @@ def _fock_dimer_steady(
 
 
 def _lindblad_dimer_npi(F: np.ndarray, *, spec: vt.DrivenBoseHubbardSpec, n_cut: int) -> np.ndarray:
-    """Steady-state <n_pi> of the deterministic Lindblad master equation for each drive in `F`."""
+    """<n_pi> and the residual ||L rho|| of the Lindblad equation at its final time, shape `(len(F), 2)`."""
     with jax.enable_x64():
-        return np.array(
-            [float(vt.exact_fock_dimer_lindblad_steady(dataclasses.replace(spec, F=float(F_v)), n_cut=n_cut)["n_pi"]) for F_v in F]
-        )
+        runs = [vt.exact_fock_dimer_lindblad_steady(dataclasses.replace(spec, F=float(F_v)), n_cut=n_cut) for F_v in F]
+        return np.array([[float(r["n_pi"]), float(r["residual"])] for r in runs])
 
 
 def _stack_states(states: list[vt.MultiGaussianWavefunction]) -> vt.MultiGaussianWavefunction:
     """Stack a Python list of `MultiGaussianWavefunction`s along batch axis 0."""
     return jax.tree.map(lambda *xs: jnp.stack(xs, axis=0), *states)
+
+
+def _save(path: Path, arrays: dict[str, np.ndarray]) -> None:
+    """Write a dataset and print its path, so that a cluster log names every file the job produced."""
+    np.savez(path, **arrays)
+    print(f"  wrote {path}", flush=True)
 
 
 # ---------------------------------------------------------------------------
@@ -155,8 +166,9 @@ def compute_fig2ab(*, force: bool = False, cluster: bool = False) -> dict[str, n
     stride = int(round(0.01 / dt))  # save 1000 points over [0, 10]
     ts = np.arange(1, n_steps // stride + 1) * (stride * dt)
 
+    noise_seed = 7  # one noise realization, shared with the exact reference; not selected among several
     with jax.enable_x64():
-        dZ_conj = vt.sample_heterodyne_noise(jax.random.PRNGKey(7), n_steps, 2, dt)
+        dZ_conj = vt.sample_heterodyne_noise(jax.random.PRNGKey(noise_seed), n_steps, 2, dt)
         _, npi_exact, s2_exact = jax.jit(
             lambda dz: vt.exact_fock_dimer_sse(spec, n_cut=16, dt=dt, dZ_conj=dz, stride=stride)
         )(dZ_conj)
@@ -174,7 +186,7 @@ def compute_fig2ab(*, force: bool = False, cluster: bool = False) -> dict[str, n
                     dt=dt,
                     n_steps=n_steps,
                     dZ_conj=dz,
-                    reg=1e-9,
+                    reg=vt.DEFAULT_REG,
                     stride=stride,
                     observe=lambda st: vt.pi_mode_occupation(st, spec.sublattice_signs),
                 )
@@ -193,6 +205,8 @@ def compute_fig2ab(*, force: bool = False, cluster: bool = False) -> dict[str, n
     out = {
         "ts": ts,
         "dt": np.array(dt),
+        "reg": np.array(vt.DEFAULT_REG),
+        "noise_seed": np.array(noise_seed),
         "wall_s": np.array(wall),
         "npi_exact": np.asarray(npi_exact),
         "s2_exact": np.asarray(s2_exact),
@@ -205,7 +219,7 @@ def compute_fig2ab(*, force: bool = False, cluster: bool = False) -> dict[str, n
         "err_nc4": rel_err[4],
         "err_nc6": rel_err[6],
     }
-    np.savez(cache, **out)
+    _save(cache, out)
     print(f"[Fig 2ab] Done in {wall:.2f}s (dt={dt})")
     return out
 
@@ -243,11 +257,13 @@ def compute_fig2cd(*, force: bool = False, cluster: bool = False, workers: int =
         spec=base_spec, n_cut=n_cut, dt=dt_fock, t_tot=t_tot, t_obs=t_obs, burn_blk=burn_blk,
     )
     (npi_exact, npi_exact_se), (s2_exact, s2_exact_se) = _mean_se(fock[..., 0]), _mean_se(fock[..., 1])
-    npi_lindblad = _parallel(_lindblad_dimer_npi, F_lindblad, workers=workers, spec=base_spec, n_cut=12)
+    npi_lindblad, lindblad_residual = _parallel(
+        _lindblad_dimer_npi, F_lindblad, workers=workers, spec=base_spec, n_cut=12
+    ).T
     print(
         f"  [Fig 2cd] Exact Fock SSE ({time.perf_counter() - t_ex0:.1f}s, {n_traj_exact} traj): "
         f"n_pi(F={F_lindblad})={npi_exact[lind_idx].round(4)} +/- {npi_exact_se[lind_idx].round(4)} | "
-        f"Lindblad={npi_lindblad.round(4)}"
+        f"Lindblad={npi_lindblad.round(4)} (residual {lindblad_residual.max():.1e})"
     )
 
     # 2. TWA
@@ -265,7 +281,7 @@ def compute_fig2cd(*, force: bool = False, cluster: bool = False, workers: int =
     def _variational_sweep(nc: int, n_traj: int, key_seed: int) -> np.ndarray:
         series = _parallel(
             _variational_series, np.repeat(F_grid, n_traj), _keys(key_seed, n_traj).reshape((n_F * n_traj, -1)),
-            workers=workers, spec=base_spec, nc=nc, rank=None, seed=nc, reg=1e-9, dt=dt_sse, t_tot=t_tot, t_obs=t_obs,
+            workers=workers, spec=base_spec, nc=nc, rank=None, seed=nc, reg=vt.DEFAULT_REG, dt=dt_sse, t_tot=t_tot, t_obs=t_obs,
             with_s2=True,
         )
         return np.moveaxis(series[..., burn_blk:].mean(axis=-1).reshape(n_F, n_traj, 2), -1, 0)
@@ -280,6 +296,7 @@ def compute_fig2cd(*, force: bool = False, cluster: bool = False, workers: int =
     )
     out = {
         "F_grid": F_grid,
+        "reg": np.array(vt.DEFAULT_REG),
         "wall_s": np.array(wall),
         "n_traj_vmg": np.array(n_traj_vmg),
         "n_traj_exact": np.array(n_traj_exact),
@@ -292,6 +309,7 @@ def compute_fig2cd(*, force: bool = False, cluster: bool = False, workers: int =
         "s2_exact_se": s2_exact_se,
         "F_lindblad": F_lindblad,
         "npi_lindblad": npi_lindblad,
+        "lindblad_residual": lindblad_residual,
         "npi_svmg": npi_svmg,
         "npi_svmg_se": npi_svmg_se,
         "s2_svmg": s2_svmg,
@@ -302,7 +320,39 @@ def compute_fig2cd(*, force: bool = False, cluster: bool = False, workers: int =
         "s2_gta_se": s2_gta_se,
         "npi_twa": npi_twa,
     }
-    np.savez(cache, **out)
+    _save(cache, out)
+    return out
+
+
+def compute_fock_cutoff(*, force: bool = False) -> dict[str, np.ndarray]:
+    """Fock cutoff of the exact dimer trajectories: 16 against 32 levels per site at the largest drive of Fig. 2(c)-(d).
+
+    Both cutoffs see the same noise, the first keys of the exact sweep at that drive, so the difference is
+    the truncation error alone.
+    """
+    cache = DATA_DIR / "fig2cd_fock_cutoff.npz"
+    if cache.exists() and not force:
+        return dict(np.load(cache))
+    t0 = time.perf_counter()
+    spec = vt.DrivenBoseHubbardSpec.dimer(U=2.0, J=-2.5, Delta=-1.4, F=4.5, gamma=1.0)
+    n_cuts, n_traj, dt, t_tot, t_obs = np.array([16, 32]), 4, 0.001, 40.0, 0.2
+    n_steps, stride = int(round(t_tot / dt)), int(round(t_obs / dt))
+    with jax.enable_x64():
+        keys = jax.random.split(jax.random.PRNGKey(1000), 16 * 1024)[15 * 1024 : 15 * 1024 + n_traj]
+        noise = jax.vmap(lambda k: vt.sample_heterodyne_noise(k, n_steps, 2, dt))(keys)
+        series = np.array([
+            np.asarray(jax.jit(jax.vmap(
+                lambda dz, n=int(n): jnp.stack(vt.exact_fock_dimer_sse(spec, n_cut=n, dt=dt, dZ_conj=dz, stride=stride)[1:])
+            ))(noise))
+            for n in n_cuts
+        ])  # (cutoff, trajectory, observable, observation)
+    out = {
+        "F": np.array(spec.F), "n_cut": n_cuts, "dt": np.array(dt), "ts": t_obs * np.arange(1, series.shape[-1] + 1),
+        "npi": series[:, :, 0], "s2": series[:, :, 1], "wall_s": np.array(time.perf_counter() - t0),
+    }
+    _save(cache, out)
+    diff = np.abs(series[1] - series[0]).max(axis=(0, 2))
+    print(f"  [Fock cutoff] F={spec.F:g}, n_cut {n_cuts[0]} vs {n_cuts[1]}: max |d n_pi| {diff[0]:.1e}, max |d S2| {diff[1]:.1e}")
     return out
 
 
@@ -374,7 +424,7 @@ def compute_fig2ef(*, force: bool = False, cluster: bool = False) -> dict[str, n
                 keys=keys,
                 dt=dt,
                 n_steps=n_steps,
-                reg=1e-9,
+                reg=vt.DEFAULT_REG,
                 stride=stride,
                 observe=lambda st: (
                     vt.pi_mode_occupation(st, base_spec.sublattice_signs),
@@ -399,12 +449,13 @@ def compute_fig2ef(*, force: bool = False, cluster: bool = False) -> dict[str, n
         "s2_mf": s2_mf,
         "F_grid": F_grid,
         "N_list": N_list,
+        "reg": np.array(vt.DEFAULT_REG),
         "npi_norm": npi_norm,
         "s2_mean": s2_mean,
         "n_traj": np.array(n_traj),
         "wall_s": np.array(wall),
     }
-    np.savez(cache, **out)
+    _save(cache, out)
     return out
 
 
@@ -428,8 +479,9 @@ def compute_fig3ab(*, force: bool = False, cluster: bool = False) -> dict[str, n
     out = {"ts": ts, "idx_t50": np.array(idx_t50), "dt": np.array(dt)}
 
     with jax.enable_x64():
-        # One representative trajectory per lattice (Nc=2, K=2, reg=1e-6).
-        for dim, tag, seed, key_idx in [("1d", "1d_36x1", 11, 2), ("2d", "2d_6x6", 12, 0)]:
+        # One trajectory per lattice (Nc=2, K=2, reg=1e-6) whose noise key and initial state follow from `seed`
+        # alone: an example, not selected among several. Ensemble averages are the Fig. 3(c)-(d) and Fig. A1 stages.
+        for dim, tag, seed in [("1d", "1d_36x1", 11), ("2d", "2d_6x6", 12)]:
             spec = lattice_spec(tag)
             _, (occ, stats) = jax.jit(
                 lambda s0, k: vt.evolve_trajectory(
@@ -447,8 +499,9 @@ def compute_fig3ab(*, force: bool = False, cluster: bool = False) -> dict[str, n
                 )
             )(
                 vt.MultiGaussianWavefunction.vacuum(36, n_components=2, rank=2, seed=seed),
-                jax.random.split(jax.random.PRNGKey(42), 8)[key_idx],
+                jax.random.PRNGKey(seed),
             )
+            out[f"seed_{dim}"] = np.array(seed)
             out[f"stats_{dim}"] = np.asarray(stats)
             out[f"snap_{dim}_t50"] = np.asarray(occ[idx_t50])
     out["snap_2d_t50"] = out["snap_2d_t50"].reshape(6, 6)
@@ -459,7 +512,7 @@ def compute_fig3ab(*, force: bool = False, cluster: bool = False) -> dict[str, n
         f"[Fig 3ab] Done in {float(out['wall_s']):.2f}s | 1D t=50: nA={st1[idx_t50,0]:.3f}, nB={st1[idx_t50,2]:.3f} | "
         f"2D t=50: nA={st2[idx_t50,0]:.3f}, nB={st2[idx_t50,2]:.3f}"
     )
-    np.savez(cache, **out)
+    _save(cache, out)
     return out
 
 
@@ -467,17 +520,34 @@ def compute_fig3ab(*, force: bool = False, cluster: bool = False) -> dict[str, n
 # time step) so that a cluster can run them as separate jobs via `--stage NAME`.
 F_GRID_LATTICE = (2.0, 2.4, 2.8, 3.2, 3.5, 3.8, 4.0, 4.4, 4.8, 5.4, 6.0)
 F_CONVERGENCE = 3.8
-FIG3_LATTICES = {  # tag: (label, trajectories per F locally, on a cluster)
-    "1d_4x1": (r"$4 \times 1$", 8, 16),
-    "1d_8x1": (r"$8 \times 1$", 6, 16),
-    "1d_16x1": (r"$16 \times 1$", 4, 24),
-    "1d_32x1": (r"$32 \times 1$", 3, 24),
-    "2d_2x2": (r"$2 \times 2$", 8, 16),
-    "2d_4x4": (r"$4 \times 4$", 4, 24),
-    "2d_6x6": (r"$6 \times 6$", 3, 24),
+FIG3_LATTICES = {  # tag: (label, trajectories per F locally)
+    "1d_4x1": (r"$4 \times 1$", 8),
+    "1d_8x1": (r"$8 \times 1$", 6),
+    "1d_16x1": (r"$16 \times 1$", 4),
+    "1d_32x1": (r"$32 \times 1$", 3),
+    "2d_2x2": (r"$2 \times 2$", 8),
+    "2d_4x4": (r"$4 \times 4$", 4),
+    "2d_6x6": (r"$6 \times 6$", 3),
 }
+FIG3_TRAJECTORIES = 32  # per drive, on a cluster
 FIGA1_LATTICES = ("2d_6x6", "1d_32x1")
 FIGA1_NCS = (1, 2, 3, 4)
+FIGA1_TRAJECTORIES = {"2d_6x6": 256, "1d_32x1": 512}
+# One numerical setting of the Fig. A1 run on the ring changed at a time. The variants reuse the keys and initial
+# states of the first trajectories of the Fig. A1 run, so their differences from it are paired.
+FIGA1_VARIANTS = {
+    "shift1e-10": dict(reg=1e-10),
+    "shift1e-8": dict(reg=1e-8),
+    "shift1e-7": dict(reg=1e-7),
+    "shift1e-4": dict(reg=1e-4),
+    "nolimit": dict(max_width_step=math.inf, max_phase_step=math.inf),
+    "dt0.0025": dict(dt=0.0025),
+}
+FIGA1_VARIANT_RUNS = {2: ("shift1e-10", "shift1e-8", "shift1e-7"), 3: tuple(v for v in FIGA1_VARIANTS if v != "shift1e-7")}
+FIGA1_VARIANT_TRAJECTORIES = 128
+FIGA1_VARIANT_LATTICE = "1d_32x1"
+# The ring mean still drifts at gamma t = 120 for N_c = 1, so a smaller independent ensemble runs twice as long.
+FIGA1_LONG = dict(n_traj=64, t_tot=240.0, t_burn=120.0)
 DT_CONVERGENCE = (0.01, 0.005, 0.0025)
 
 
@@ -490,18 +560,24 @@ def lattice_spec(tag: str) -> vt.DrivenBoseHubbardSpec:
 
 def lattice_units(cluster: bool) -> dict[str, dict]:
     """Settings of every cached steady-state unit, keyed by cache name."""
-    common = dict(dt=0.005, t_tot=60.0, t_burn=20.0) if cluster else dict(dt=0.01, t_tot=45.0, t_burn=15.0)
+    # On the largest lattices the mean still rises at gamma t = 20, so the cluster runs average over gamma t in [60, 120].
+    common = dict(reg=1e-6) | (dict(dt=0.005, t_tot=120.0, t_burn=60.0) if cluster else dict(dt=0.01, t_tot=45.0, t_burn=15.0))
     units = {}
-    for i, (tag, (_, n_local, n_cluster)) in enumerate(FIG3_LATTICES.items()):
+    for i, (tag, (_, n_local)) in enumerate(FIG3_LATTICES.items()):
         units[f"fig3cd_{tag}"] = dict(
-            tag=tag, F_values=F_GRID_LATTICE, nc=2, n_traj=n_cluster if cluster else n_local, seed=31 + i, **common
+            tag=tag, F_values=F_GRID_LATTICE, nc=2, n_traj=FIG3_TRAJECTORIES if cluster else n_local, seed=31 + i, **common
         )
     for i, tag in enumerate(FIGA1_LATTICES):
         for nc in FIGA1_NCS:
-            n_traj = 32 if cluster else (4 if nc <= 2 else 2)
-            units[f"figA1_{tag}_nc{nc}"] = dict(
-                tag=tag, F_values=(F_CONVERGENCE,), nc=nc, n_traj=n_traj, seed=70 + 10 * i + nc, **common
-            )
+            n_traj = FIGA1_TRAJECTORIES[tag] if cluster else (4 if nc <= 2 else 2)
+            unit = common | dict(tag=tag, F_values=(F_CONVERGENCE,), nc=nc, n_traj=n_traj, seed=70 + 10 * i + nc)
+            units[f"figA1_{tag}_nc{nc}"] = unit
+            if tag == FIGA1_VARIANT_LATTICE:
+                n_var = FIGA1_VARIANT_TRAJECTORIES if cluster else 2
+                for variant in FIGA1_VARIANT_RUNS.get(nc, ()):
+                    units[f"a1var_{tag}_nc{nc}_{variant}"] = unit | dict(n_traj=n_var) | FIGA1_VARIANTS[variant]
+                long = FIGA1_LONG if cluster else dict(n_traj=2, t_tot=90.0, t_burn=45.0)
+                units[f"a1long_{tag}_nc{nc}"] = unit | long | dict(seed=170 + nc)
     for dt in DT_CONVERGENCE:
         units[f"dtconv_1d_16x1_dt{dt:g}"] = dict(
             tag="1d_16x1", F_values=(F_CONVERGENCE,), nc=2, n_traj=32, seed=90, **(common | dict(dt=dt))
@@ -509,43 +585,124 @@ def lattice_units(cluster: bool) -> dict[str, dict]:
     return units
 
 
+T_WINDOW = 15.0  # the per-trajectory averages over successive windows of this length show how the mean settles
+
+
+def trajectory_stats(series: np.ndarray, drive: np.ndarray, n_drives: int, t_obs: float, t_burn: float) -> dict[str, np.ndarray]:
+    """Per-trajectory averages and per-drive sufficient statistics of trajectories `series[k]` at drive index `drive[k]`.
+
+    Per trajectory: the average of <n_pi>/N over `t > t_burn` and over successive windows of `T_WINDOW`. Per drive:
+    the sum and the sum of squares over trajectories at every observation, so that disjoint sets of trajectories
+    merge exactly.
+    """
+    window = int(round(T_WINDOW / t_obs))
+    n_windows = series.shape[-1] // window
+    sums = np.zeros((2, n_drives, series.shape[-1]))
+    np.add.at(sums, (0, drive), series)
+    np.add.at(sums, (1, drive), series**2)
+    return {
+        "per_traj": series[:, int(round(t_burn / t_obs)):].mean(axis=-1),
+        "window_means": series[:, : n_windows * window].reshape(len(series), n_windows, window).mean(axis=-1),
+        "series_sum": sums[0],
+        "series_sumsq": sums[1],
+    }
+
+
+def finalize_stats(stats: dict[str, np.ndarray], n_drives: int) -> dict[str, np.ndarray]:
+    """Stored form: per-trajectory averages `(drive, trajectory)`, and mean and standard error over trajectories."""
+    n = len(stats["per_traj"]) // n_drives
+    mean = stats["series_sum"] / n
+    var = np.maximum(stats["series_sumsq"] - n * mean**2, 0.0) / (n - 1)
+    return {
+        "per_traj": stats["per_traj"].reshape(n_drives, n),
+        "window_means": stats["window_means"].reshape(n_drives, n, -1),
+        "series_mean": mean,
+        "series_se": np.sqrt(var / n),
+    }
+
+
+def _merge_shards(paths: list[Path], n_drives: int) -> dict[str, np.ndarray]:
+    """Join the shards of one unit: per-trajectory arrays in trajectory order, sums added."""
+    shards = [dict(np.load(p)) for p in paths]
+    if sorted(int(s["shard"]) for s in shards) != list(range(int(shards[0]["n_shards"]))):
+        raise RuntimeError(f"incomplete shards: {[p.name for p in paths]}")
+    order = np.argsort(np.concatenate([s["flat_index"] for s in shards]))
+    stats = {key: np.concatenate([s[key] for s in shards])[order] for key in ("per_traj", "window_means")}
+    stats |= {key: sum(s[key] for s in shards) for key in ("series_sum", "series_sumsq")}
+    return finalize_stats(stats, n_drives) | {
+        "ts": shards[0]["ts"], "wall_s": np.array(sum(float(s["wall_s"]) for s in shards))
+    }
+
+
 def compute_lattice_unit(
-    name: str, *, force: bool = False, cluster: bool = False, workers: int = 1
+    name: str, *, force: bool = False, cluster: bool = False, workers: int = 1, shard: tuple[int, int] | None = None
 ) -> dict[str, np.ndarray]:
-    """Steady-state <n_pi>/N of one lattice with rank K=2: per-trajectory time averages over `t >= t_burn`."""
+    """Steady-state <n_pi>/N of one lattice with rank K=2, in the stored form of `finalize_stats`.
+
+    With `workers=1` the whole ensemble is one vmapped call, which is the form to run on a GPU. With
+    `shard=(i, n)` only trajectories `i, i + n, ...` of the flattened (drive, trajectory) list run, and their
+    statistics go to `data_2609/shards/`; a later call without `shard` merges the complete set and deletes it.
+    The keys do not depend on `workers` or `shard`, so every split runs the same trajectories (up to roundoff,
+    which a different batch size changes and the chaotic dynamics amplifies).
+    """
     cache = DATA_DIR / f"{name}.npz"
-    if cache.exists() and not force:
+    shard_dir = DATA_DIR / "shards"
+    cfg = lattice_units(cluster)[name]
+    F_values = np.asarray(cfg["F_values"], dtype=np.float64)
+    settings = {"F": F_values} | {key: np.array(cfg[key]) for key in ("nc", "dt", "t_tot", "t_burn", "reg", "seed")}
+    if shard is None and (paths := sorted(shard_dir.glob(f"{name}.shard*.npz"))):
+        out = settings | _merge_shards(paths, F_values.size)
+        _save(cache, out)
+        for path in paths:
+            path.unlink()
+        return out
+    if shard is None and cache.exists() and not force:
         return dict(np.load(cache))
 
-    cfg = lattice_units(cluster)[name]
     t0 = time.perf_counter()
     spec = lattice_spec(cfg["tag"])
     dt, n_traj = cfg["dt"], cfg["n_traj"]
-    F_values = np.asarray(cfg["F_values"], dtype=np.float64)
+    step_limits = {k: cfg[k] for k in ("max_width_step", "max_phase_step") if k in cfg}
     t_obs = 0.3
-    burn_blk = int(round(cfg["t_burn"] / t_obs))
+    flat = np.arange(F_values.size * n_traj)
+    if shard is not None:
+        flat = flat[shard[0] :: shard[1]]
     with jax.enable_x64():
-        keys = np.asarray(jax.random.split(jax.random.PRNGKey(100 * cfg["seed"]), F_values.size * n_traj))
-    npi = _parallel(
-        _variational_series, np.repeat(F_values, n_traj), keys, workers=workers,
-        spec=spec, nc=cfg["nc"], rank=2, seed=cfg["seed"], reg=1e-6, dt=dt, t_tot=cfg["t_tot"], t_obs=t_obs,
-    ) / spec.n_modes
-    series = npi.reshape(F_values.size, n_traj, -1)
-    out = {
-        "F": F_values,
-        "per_traj": series[..., burn_blk:].mean(axis=-1),
-        "series_mean": series.mean(axis=1),
-        "ts": t_obs * np.arange(1, series.shape[-1] + 1),
-        "nc": np.array(cfg["nc"]),
-        "dt": np.array(dt),
-        "t_tot": np.array(cfg["t_tot"]),
-        "t_burn": np.array(cfg["t_burn"]),
-        "wall_s": np.array(time.perf_counter() - t0),
-    }
-    np.savez(cache, **out)
+        keys = np.asarray(jax.random.split(jax.random.PRNGKey(100 * cfg["seed"]), F_values.size * n_traj))[flat]
+    run = functools.partial(
+        _variational_series, spec=spec, nc=cfg["nc"], rank=2, seed=cfg["seed"], reg=cfg["reg"], dt=dt,
+        t_tot=cfg["t_tot"], t_obs=t_obs, **step_limits,
+    )
+    F_flat = np.repeat(F_values, n_traj)[flat]
+    if shard is None:
+        npi = _parallel(run, F_flat, keys, workers=workers)
+    else:
+        # One trajectory at a time, saved after each (temporary file, then os.replace), so that a job stopped at
+        # its time limit loses at most one trajectory and a resubmission continues where it stopped.
+        shard_dir.mkdir(exist_ok=True)
+        partial = shard_dir / f"{name}.shard{shard[0]:03d}of{shard[1]:03d}.partial.npy"
+        done = list(np.load(partial)) if partial.exists() else []
+        for F_v, key in zip(F_flat[len(done) :], keys[len(done) :]):
+            done.append(run(F_v[None], key[None])[0])
+            tmp = partial.with_suffix(".tmp.npy")
+            np.save(tmp, np.stack(done))
+            os.replace(tmp, partial)
+        npi = np.stack(done)
+    npi = npi / spec.n_modes
+    stats = trajectory_stats(npi.reshape(flat.size, -1), flat // n_traj, F_values.size, t_obs, cfg["t_burn"])
+    ts = t_obs * np.arange(1, stats["series_sum"].shape[-1] + 1)
+    wall = np.array(time.perf_counter() - t0)
+    if shard is not None:
+        path = shard_dir / f"{name}.shard{shard[0]:03d}of{shard[1]:03d}.npz"
+        _save(path, stats | dict(flat_index=flat, shard=np.array(shard[0]), n_shards=np.array(shard[1]), ts=ts, wall_s=wall))
+        partial.unlink()
+        print(f"  [{name}] shard {shard[0]} of {shard[1]}: {flat.size} trajectories, {float(wall):.1f}s", flush=True)
+        return stats
+    out = settings | finalize_stats(stats, F_values.size) | {"ts": ts, "wall_s": wall}
+    _save(cache, out)
     mean, se = _mean_se(out["per_traj"])
     print(
-        f"  [{name}] Nc={cfg['nc']}, dt={dt:g}, traj={n_traj}, {float(out['wall_s']):.1f}s | "
+        f"  [{name}] Nc={cfg['nc']}, dt={dt:g}, traj={n_traj}, {float(wall):.1f}s | "
         + ", ".join(f"F={F:g}: {m:.4f}+/-{e:.4f}" for F, m, e in zip(F_values, mean, se)),
         flush=True,
     )
@@ -573,7 +730,7 @@ def compute_fig3_mean_field(*, force: bool = False) -> dict[str, np.ndarray]:
     with jax.enable_x64():
         curve = vt.mean_field_dimer_curve(F_mf, U=1.0, zJ=-2.5, Delta=-1.4, gamma=1.0, t_final=200.0, dt=0.01)
     out = {"F_mf": F_mf, "npi_mf": np.asarray(curve["n_pi_per_site"])}
-    np.savez(cache, **out)
+    _save(cache, out)
     return out
 
 
@@ -792,26 +949,90 @@ def plot_figA1(d_a1: dict) -> None:
         savefig(fig, HERE / "fig_2609_A1_convNc.pdf", webp=ASSETS_DIR / "repro_2609_figA1_convNc.webp", close=True)
 
 
-def write_summary_csv(d_ab: dict, d_cd: dict, d_ef: dict, d3_ab: dict, d3_cd: dict, d_a1: dict, d_dt: dict) -> None:
-    """Write `summary.csv` (metric, value, standard error) and `timings.json` from the cached datasets."""
+def plot_figA1_checks(lattice: dict[str, dict]) -> None:
+    """Plot the ring behind Fig. A1: ensemble mean against time, against the metric shift, and other changed settings.
+
+    Solid lines are the Fig. A1 runs, dashed lines the longer and smaller ensembles; shading marks the averaging windows.
+    """
+    tag = FIGA1_VARIANT_LATTICE
+    colors = dict(zip(FIGA1_NCS, (GRAY, TEAL, BLUE, RUST)))
+    with style():
+        fig, (ax_t, ax_s, ax_o) = plt.subplots(
+            1, 3, figsize=(12.0, 3.4), gridspec_kw=dict(width_ratios=[1.4, 1.0, 0.6], wspace=0.32)
+        )
+        for group, ls, alpha in (("figA1", "-", 0.25), ("a1long", "--", 0.12)):
+            for nc in FIGA1_NCS:
+                unit = lattice[group][f"{tag}_nc{nc}"]
+                mean, se = unit["series_mean"][0], unit["series_se"][0]
+                ax_t.fill_between(unit["ts"], mean - se, mean + se, color=colors[nc], alpha=alpha, lw=0)
+                ax_t.plot(unit["ts"], mean, color=colors[nc], lw=0.9, ls=ls, label=f"$N_c = {nc}$" if ls == "-" else None)
+            t_burn, t_tot = (float(unit[k]) for k in ("t_burn", "t_tot"))
+            ax_t.axvspan(t_burn, t_tot, color=INK, alpha=0.06, lw=0)
+        ax_t.set_xlim(0.0, t_tot)
+        ax_t.set_ylim(bottom=0.0)
+        ax_t.set_xlabel(r"$\gamma t$")
+        ax_t.set_ylabel(r"$\langle \hat{n}_\pi \rangle / N$, trajectory mean")
+        ax_t.legend(loc="lower right", fontsize=8.5, ncols=2)
+
+        ref = {nc: lattice["figA1"][f"{tag}_nc{nc}"] for nc in FIGA1_VARIANT_RUNS}
+        variants = {(nc, v): lattice["a1var"][f"{tag}_nc{nc}_{v}"] for nc, vs in FIGA1_VARIANT_RUNS.items() for v in vs}
+        for nc, unit in ref.items():
+            shifted = [unit, *(variants[nc, v] for v in FIGA1_VARIANT_RUNS[nc] if set(FIGA1_VARIANTS[v]) == {"reg"})]
+            shifted.sort(key=lambda u: float(u["reg"]))
+            stats = np.array([_mean_se(u["per_traj"]) for u in shifted])[..., 0]
+            ax_s.errorbar(
+                [float(u["reg"]) for u in shifted], stats[:, 0], yerr=stats[:, 1], color=colors[nc], marker="o", ms=4.5,
+                lw=1.0, capsize=2.5, label=f"$N_c = {nc}$",
+            )
+        ax_s.set_xscale("log")
+        ax_s.set_xlabel("metric shift")
+        ax_s.set_ylim(bottom=0.0)
+        ax_s.set_ylabel(r"$\overline{\langle \hat{n}_\pi \rangle} / N$")
+        ax_s.legend(loc="lower right", fontsize=8.5)
+
+        nc = 3
+        others = {"Fig. A1 run": ref[nc], "no step limit": variants[nc, "nolimit"], r"$\gamma\,\delta t / 2$": variants[nc, "dt0.0025"]}
+        stats = np.array([_mean_se(u["per_traj"]) for u in others.values()])[..., 0]
+        ax_o.errorbar(range(len(others)), stats[:, 0], yerr=stats[:, 1], color=colors[nc], marker="o", ms=4.5, ls="none", capsize=2.5)
+        ax_o.set_xticks(range(len(others)), others.keys(), rotation=25, ha="right", fontsize=8.5)
+        ax_o.set_xlim(-0.5, len(others) - 0.5)
+        ax_o.set_ylim(ax_s.get_ylim())
+        ax_o.text(0.05, 0.9, f"$N_c = {nc}$", transform=ax_o.transAxes, fontsize=9)
+        savefig(fig, HERE / "fig_2609_A1_checks.pdf", webp=ASSETS_DIR / "repro_2609_figA1_checks.webp", close=True)
+
+
+def write_summary_csv(d_ab: dict, d_cd: dict, d_cut: dict, d_ef: dict, d3_ab: dict, lattice: dict[str, dict]) -> None:
+    """Write `summary.csv` (metric, value, standard error), `timings.json` and `metrics.json` from the cached datasets.
+
+    `metrics.json` holds the settings that the docs record quotes and that no array shape carries.
+    """
     lind = np.isin(d_cd["F_grid"], d_cd["F_lindblad"])
     rows: list[tuple[str, float, float | None]] = [
         *((f"fig2ab_nc{nc}_median_rel_err", float(np.median(d_ab[f"err_nc{nc}"][50:])), None) for nc in (1, 2, 4, 6)),
         ("fig2cd_exact_sse_vs_lindblad_npi_max_abs", float(np.max(np.abs(d_cd["npi_exact"][lind] - d_cd["npi_lindblad"]))), None),
+        ("fig2cd_lindblad_residual_max", float(np.max(d_cd["lindblad_residual"])), None),
+        *(
+            (f"fig2cd_fock_cutoff_{obs}_max_abs", float(np.max(np.abs(d_cut[obs][1] - d_cut[obs][0]))), None)
+            for obs in ("npi", "s2")
+        ),
         ("fig2cd_svmg_vs_exact_npi_max_abs", float(np.max(np.abs(d_cd["npi_svmg"] - d_cd["npi_exact"]))), None),
         ("fig2cd_svmg_vs_exact_s2_max_abs", float(np.max(np.abs(d_cd["s2_svmg"] - d_cd["s2_exact"]))), None),
         ("fig2ef_mf_peak_npi_per_N", float(np.max(d_ef["npi_mf"])), None),
         ("fig2ef_N1024_peak_npi_per_N", float(np.max(d_ef["npi_norm"][-1])), None),
         ("fig2ef_mf_peak_s2", float(np.max(d_ef["s2_mf"])), None),
     ]
-    units = {
-        f"{prefix}_{name}": unit
-        for prefix, group in [("fig3cd", d3_cd), ("figA1", d_a1), ("dtconv", d_dt)]
-        for name, unit in group.items()
-    }
+    units = {f"{prefix}_{name}": unit for prefix, group in lattice.items() for name, unit in group.items()}
     for name, unit in units.items():
         mean, se = _mean_se(unit["per_traj"])
         rows += [(f"{name}_F{F:g}_npi_per_N", float(m), float(e)) for F, m, e in zip(unit["F"], mean, se)]
+        if name.startswith(("figA1", "a1long")):  # how the Fig. A1 means settle in time
+            for j, (m, e) in enumerate(zip(*_mean_se(np.moveaxis(unit["window_means"][0], 0, -1)))):
+                rows.append((f"{name}_window{j * T_WINDOW:g}-{(j + 1) * T_WINDOW:g}_npi_per_N", float(m), float(e)))
+    for name, unit in lattice.get("a1var", {}).items():  # paired with the first trajectories of the Fig. A1 run
+        ref = lattice["figA1"][name.rsplit("_", 1)[0]]
+        if unit["dt"] == ref["dt"]:  # a different step draws different noise
+            m, e = _mean_se(unit["per_traj"] - ref["per_traj"][:, : unit["per_traj"].shape[-1]])
+            rows.append((f"a1var_{name}_minus_figA1_npi_per_N", float(m[0]), float(e[0])))
     walls = {"fig2ab": d_ab, "fig2cd": d_cd, "fig2ef": d_ef, "fig3ab": d3_ab, **units}
     timings = {f"wall_{name}_s": float(d["wall_s"]) for name, d in walls.items()}
     timings["wall_total_s"] = sum(timings.values())
@@ -821,24 +1042,40 @@ def write_summary_csv(d_ab: dict, d_cd: dict, d_ef: dict, d3_ab: dict, d3_cd: di
         ["metric", "value", "standard_error"],
     )
     (DATA_DIR / "timings.json").write_text(json.dumps(timings, indent=2) + "\n", encoding="utf-8")
+    def common(group: str, key: str) -> float:
+        (value,) = {unit[key].item() for unit in lattice[group].values()}
+        return value
+
+    window = ("t_burn", "t_tot")
+    metrics = {
+        "fig3cd": {key: common("fig3cd", key) for key in ("nc", *window)},
+        **{group: {key: common(group, key) for key in window} for group in ("figA1", "a1long")},
+    }
+    (DATA_DIR / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
 
 
 def main() -> None:
-    stage_names = ["fig2ab", "fig2cd", "fig2ef", "fig3ab", *UNIT_NAMES]
+    stage_names = ["fig2ab", "fig2cd", "fockcut", "fig2ef", "fig3ab", *UNIT_NAMES]
     parser = argparse.ArgumentParser(description="Reproduce arXiv:2609.30225 Figs. 2, 3, and A1.")
     parser.add_argument("--fig", choices=["all", "2", "3", "a1", "dt"], default="all")
-    parser.add_argument("--stage", choices=stage_names, metavar="STAGE", help="Compute one cached stage and exit.")
+    parser.add_argument("--stage", choices=stage_names, nargs="+", metavar="STAGE", help="Compute these cached stages in order and exit.")
     parser.add_argument("--list-stages", action="store_true", help="Print the stage names and exit.")
     parser.add_argument("--plot-only", action="store_true", help="Ignore --force; stages missing from the cache are still computed.")
     parser.add_argument("--force", action="store_true", help="Recompute even if cached .npz exists.")
     parser.add_argument("--cluster", action="store_true", help="Finer time steps, longer averaging and more trajectories.")
     parser.add_argument("--workers", type=int, default=1, help="Processes sharing the trajectories of a sweep.")
+    parser.add_argument(
+        "--shard", type=int, nargs=2, metavar=("I", "N"),
+        help="With --stage: run only trajectories I, I+N, ... of the lattice stages, for a job array; "
+        "a later --stage call without --shard merges the shards.",
+    )
     args = parser.parse_args()
     kw = dict(force=args.force and not args.plot_only, cluster=args.cluster)
     pooled = dict(kw, workers=args.workers)
     stages = {
         "fig2ab": functools.partial(compute_fig2ab, **kw),
         "fig2cd": functools.partial(compute_fig2cd, **pooled),
+        "fockcut": functools.partial(compute_fock_cutoff, force=kw["force"]),
         "fig2ef": functools.partial(compute_fig2ef, **kw),
         "fig3ab": functools.partial(compute_fig3ab, **kw),
         **{name: functools.partial(compute_lattice_unit, name, **pooled) for name in UNIT_NAMES},
@@ -849,22 +1086,27 @@ def main() -> None:
         print("\n".join(stages))
         return
     if args.stage:
-        stages[args.stage]()
+        for name in args.stage:
+            if args.shard:
+                compute_lattice_unit(name, **pooled, shard=tuple(args.shard))
+            else:
+                stages[name]()
         return
     if args.fig in ("all", "2"):
         d_ab, d_cd, d_ef = stages["fig2ab"](), stages["fig2cd"](), stages["fig2ef"]()
         plot_fig2(d_ab, d_cd, d_ef)
+    groups = {"3": ("fig3cd",), "a1": ("figA1", "a1var", "a1long"), "dt": ("dtconv",)}
+    wanted = [g for fig, names in groups.items() if args.fig in ("all", fig) for g in names]
+    lattice = {group: compute_units(f"{group}_", **pooled) for group in wanted}
     if args.fig in ("all", "3"):
-        d3_ab, d3_cd = stages["fig3ab"](), compute_units("fig3cd_", **pooled)
-        plot_fig3(d3_ab, d3_cd, compute_fig3_mean_field(force=kw["force"]))
+        d3_ab = stages["fig3ab"]()
+        plot_fig3(d3_ab, lattice["fig3cd"], compute_fig3_mean_field(force=kw["force"]))
     if args.fig in ("all", "a1"):
-        d_a1 = compute_units("figA1_", **pooled)
-        plot_figA1(d_a1)
-    if args.fig in ("all", "dt"):
-        d_dt = compute_units("dtconv_", **pooled)
+        plot_figA1(lattice["figA1"])
+        plot_figA1_checks(lattice)
 
     if args.fig == "all":
-        write_summary_csv(d_ab, d_cd, d_ef, d3_ab, d3_cd, d_a1, d_dt)
+        write_summary_csv(d_ab, d_cd, stages["fockcut"](), d_ef, d3_ab, lattice)
     print(f"Total script elapsed: {time.perf_counter() - t_all:.2f}s")
 
 

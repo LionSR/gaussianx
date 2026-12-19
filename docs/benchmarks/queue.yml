@@ -454,7 +454,7 @@ runs:
       trajectories_per_drive: 128
     baseline:
       gaussians: { measurement: gaussians, side: local }
-      trajectories_per_drive: 24
+      trajectories_per_drive: { measurement: trajectories, side: local }
     observables: [steady-state staggered population per site]
     compare: Repeat the drive sweeps with four Gaussians once the convergence question for Fig. A1 is settled, and compare the peak heights.
 

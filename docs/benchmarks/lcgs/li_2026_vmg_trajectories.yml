@@ -4,7 +4,7 @@ illustration: trajectories
 label: Monitored cavities
 order: 285
 nav_order: 70
-scope_note: The paper gives no trajectory counts, averaging windows or lattice time steps. The lattice sweeps use {measurement:gaussians.local} Gaussians where the paper allows {measurement:gaussians.paper}. In Fig. A1 the results with three and four Gaussians lie below the published ones.
+scope_note: The paper gives no trajectory counts, averaging windows or lattice time steps. The lattice sweeps use {measurement:gaussians.local} Gaussians where the paper allows {measurement:gaussians.paper}. In Fig. A1 our values do not show the published plateau from two to four Gaussians. On the ring they still fall, and on the $6 \times 6$ lattice they scatter by more than their errors and lie well above the paper.
 
 intro: |-
   When the light leaving a driven cavity array is measured, each run stays in a pure state. GaussianX follows that state with a few Gaussian wave packets. Fig. 2(c) compares six packets with the exact average for two coupled cavities.
@@ -15,7 +15,7 @@ papers:
     authors: Li & Tosca (2026)
     comparison: Figs. 2, 3, A1
     coverage: |-
-      Published lattice sizes with {measurement:trajectories.local} trajectories per point. {measurement:gaussians.local} Gaussians vs {measurement:gaussians.paper} in Fig. 3(c)–(d). Fig. A1 differs at three and four Gaussians
+      Published lattice sizes with {measurement:trajectories.local} trajectories per point. {measurement:gaussians.local} Gaussians vs {measurement:gaussians.paper} in Fig. 3(c)–(d). Fig. A1 converges more slowly in the number of Gaussians than the paper
     references:
       eq8: S2.E8
       eq9: S3.E9
@@ -38,13 +38,13 @@ method: |-
 
   with $\Delta = -1.4\gamma$ and total hopping $zJ = -2.5\gamma$. Heterodyne detection of the lost light gives a stochastic Schrödinger equation for a pure state. The state is a superposition of $N_c$ Gaussian wave packets ([Eq. (11)][eq11]) whose widths carry rank-$K$ correlations, and each stochastic step is projected onto this family ([Eq. (8)][eq8]). The observable is the population of the staggered mode $\hat{a}_\pi = N^{-1/2} \sum_i (-1)^{i_x + i_y} \hat{a}_i$, which grows with the number of sites when the two sublattices fill unequally.
 
-  `gaussianx.models.vmg_trajectories` integrates the projected equation with the Stratonovich Euler–Heun scheme named in the paper, compiled once and batched over noise realizations and drive strengths. The diagonal shift of the metric is $10^{-9}$ for the dimer and $10^{-6}$ for lattices, inside the range $10^{-12}$–$10^{-6}$ given in the paper. The exact reference for the dimer integrates the same stochastic equation in Fock space with 16 levels per site: detuning and Kerr phases exactly by Strang splitting, Euler–Heun for the drive, hopping and measurement. Its trajectories change by less than $10^{-11}$ between 16 and 24 levels.
+  `gaussianx.models.vmg_trajectories` integrates the projected equation with the Stratonovich Euler–Heun scheme named in the paper, compiled once and batched over noise realizations and drive strengths. The diagonal shift of the metric is $10^{-7}$ for the dimer and $10^{-6}$ for lattices, inside the range $10^{-12}$–$10^{-6}$ given in the paper. Smaller shifts make single trajectories depend on roundoff. On one dimer trajectory of Fig. 2(a) ($N_c = 4$, $\gamma\,\delta t = 10^{-4}$), a $10^{-13}$ relative change of the initial state moves $\langle \hat{n}_\pi \rangle$ by $1.2 \times 10^{-2}$ at a shift of $10^{-9}$, $1.4 \times 10^{-5}$ at $10^{-8}$ and $7 \times 10^{-7}$ at $10^{-7}$, where the error against the exact trajectory is also smallest ($1.1 \times 10^{-3}$). On the lattices, at the shift of $10^{-6}$ used, the same change moves $\langle \hat{n}_\pi \rangle / N$ by at most $2 \times 10^{-9}$ (ring of 32 sites, $N_c = 2$) and $3 \times 10^{-10}$ ($6 \times 6$, $N_c = 3$) up to $\gamma t = 15$. A different shift sends each trajectory on a different path within $\gamma t \approx 1$, so the shift is tested on paired ensembles (see [Fig. A1](#fig-a1)). The exact reference for the dimer integrates the same stochastic equation in Fock space with 16 levels per site: detuning and Kerr phases exactly by Strang splitting, Euler–Heun for the drive, hopping and measurement. The cutoff is converged: at the largest drive, $F = 4.5\gamma$, four trajectories over $\gamma t \le 40$ with the same noise change by at most $8 \times 10^{-12}$ in $\langle \hat{n}_\pi \rangle$ and $4 \times 10^{-12}$ in $S_2$ between 16 and 32 levels per site (`fig2cd_fock_cutoff.npz`). As a check only, `exact_fock_dimer_lindblad_steady` integrates the Lindblad equation with 12 levels per site from the vacuum to $\gamma t = 20$; its residual $\lVert \mathcal{L}\rho \rVert$ at that time is stored with the data and is at most $5.5 \times 10^{-5}$.
 
 modules: |-
   `gaussianx.models.vmg_trajectories` (`MultiGaussianWavefunction`, `DrivenBoseHubbardSpec`, `evolve_trajectory`, `evolve_parameter_batch`, `exact_fock_dimer_sse`, `exact_fock_dimer_lindblad_steady`, `twa_dimer_steady`, `mean_field_dimer_curve`) · **Benchmark script:** [reproduce_2609_30225.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/vmg_trajectories/reproduce_2609_30225.py)
 
 compute: |-
-  CPU cluster, float64, one batch job per cached stage with `--cluster`. The kernels are single-threaded, so each job shares its trajectories among `--workers` processes on as many cores. The committed data took about 440 core-hours. The $6 \times 6$ sweep of Fig. 3(d) alone took 203 (48 cores for 4.2 h): one Euler–Heun step of one $6 \times 6$ trajectory with $N_c = 2$ costs about 60 ms on an otherwise idle core and about 210 ms when all 48 cores of a node run it at once.
+  float64, one cached stage per job with `--cluster`. The lattice stages ran on single V100 GPUs as one vmapped call per stage, or, while the GPUs were taken, as CPU job arrays of one core per task (`--shard`) merged afterwards. One Euler–Heun step per trajectory costs about 0.3 ms on a V100 for the $6 \times 6$ lattice with $N_c = 2$ in a batch of 256, 0.8 ms with $N_c = 4$, and 0.6 ms for the ring of 32 sites with $N_c = 4$ in a batch of 512; on one CPU core the $6 \times 6$ step costs 24 ms, and about 3.5 times more when all cores of a node are busy. `data_2609/timings.json` lists the wall time of each stage.
 
 comparison:
   order: 195
@@ -56,44 +56,62 @@ comparison:
         [Monitored Bose–Hubbard dimer, rings of 4–36 sites and square lattices up to $6\times 6$](vmg_trajectories/README.md)
         ([reproduce_2609_30225.py](vmg_trajectories/reproduce_2609_30225.py)) via `models.vmg_trajectories`
       limits: >-
-        **◐ Lattice sweeps use 2 Gaussians where the paper allows up to 4, with 16–32 trajectories per point.**
+        **◐ Lattice sweeps use 2 Gaussians where the paper allows up to 4, with 32 trajectories per drive.**
         On the dimer, six Gaussians match 1024 exact trajectories within sampling error at all 16 drives
-        (largest difference `0.014` in the antibonding population, `0.0026` in the Rényi-2 entropy). In Fig. A1
-        the values at three and four Gaussians lie below the published plateau.
+        (largest difference `0.013` in the antibonding population, `0.0026` in the Rényi-2 entropy). In Fig. A1
+        our values do not reach the published plateau between 2 and 4 Gaussians.
 
 measurements:
-  gaussians: { metric: gaussians, local: 2, paper: up to 4 }
-  trajectories: { metric: samples, local: 16–32 }
+  gaussians:
+    metric: gaussians
+    local: { file: vmg_trajectories/data_2609/metrics.json, field: fig3cd/nc }
+    paper: up to 4
+  trajectories:
+    metric: samples
+    local: { file: vmg_trajectories/data_2609/fig3cd_2d_4x4.npz, field: per_traj, axis: 1 }
+  ring:
+    metric: samples
+    local: { file: vmg_trajectories/data_2609/figA1_1d_32x1_nc1.npz, field: per_traj, axis: 1 }
+  square:
+    metric: samples
+    local: { file: vmg_trajectories/data_2609/figA1_2d_6x6_nc1.npz, field: per_traj, axis: 1 }
   rescaled: { metric: gaussians, local: 2, paper: 4 }
 
 notes:
-  - id: note-fewer-staggered-photons-at-three-and-four-gaussians-than-in-fig-a1
-    note: Fewer staggered photons at three and four Gaussians than in Fig. A1
-    tags: [s3, c3, convergence, sampling]
+  - id: note-slower-convergence-in-the-number-of-gaussians-than-in-fig-a1
+    note: Slower convergence in the number of Gaussians than in Fig. A1
+    tags: [s3, c3, convergence]
     refs: [figa1, fig3]
+    limits: [ring, square]
     question:
       id: li-gaussian-convergence
       needs: compute
       target:
-        gaussians: [3, 4]
-        final_time: γt = 120
-        trajectories_per_point: 128
+        gaussians: [5, 6]
+        final_time: γt = 240
+        trajectories_per_point: 512
       observables: [steady-state staggered population per site]
     body: |-
-      [Fig. A1][figa1] of the paper is flat from $N_c = 2$ to $4$: about $0.185$ on the $6 \times 6$ lattice and $0.078$ on the ring of 32 sites (read from the plot). With 32 trajectories per point and $\gamma t \in [20, 60]$ we find
+      [Fig. A1][figa1] of the paper is flat from $N_c = 2$ to $4$: about $0.185$ on the $6 \times 6$ lattice and $0.078$ on the ring of 32 sites (read from the plot). With {measurement:ring.local} trajectories on the ring and {measurement:square.local} on the $6 \times 6$ lattice, averaged over $\gamma t \in [60, 120]$, we find (standard errors over trajectories)
 
       | $N_c$ | $6 \times 6$ | Paper | $32 \times 1$ | Paper |
       |---|---|---|---|---|
-      | 1 | $0.219 \pm 0.006$ | $0.21$ | $0.105 \pm 0.013$ | $0.094$ |
-      | 2 | $0.212 \pm 0.009$ | $0.185$ | $0.072 \pm 0.012$ | $0.079$ |
-      | 3 | $0.200 \pm 0.008$ | $0.184$ | $0.050 \pm 0.007$ | $0.077$ |
-      | 4 | $0.155 \pm 0.014$ | $0.185$ | $0.053 \pm 0.010$ | $0.079$ |
+      | 1 | $0.2169 \pm 0.0019$ | $0.21$ | $0.1045 \pm 0.0030$ | $0.094$ |
+      | 2 | $0.2098 \pm 0.0025$ | $0.185$ | $0.0954 \pm 0.0028$ | $0.079$ |
+      | 3 | $0.2169 \pm 0.0020$ | $0.184$ | $0.0816 \pm 0.0022$ | $0.077$ |
+      | 4 | $0.1986 \pm 0.0028$ | $0.185$ | $0.0744 \pm 0.0020$ | $0.079$ |
 
-      $N_c = 1$ agrees on both lattices and $N_c = 2$ agrees on the ring. On the $6 \times 6$ lattice $N_c = 2$ is $3$ standard errors above the paper and $N_c = 4$ is $2$ below. On the ring $N_c = 3$ and $4$ are $3.8$ and $2.6$ standard errors below. The published plateau is not reproduced.
+      Three gaps remain, and the results do not match the paper.
 
-      Two properties of these runs can bias the averages. The ensemble mean is still rising at $\gamma t = 20$ on both lattices, and for $N_c = 1$ on the ring it rises until $\gamma t = 60$ (means over successive windows of $10/\gamma$: $0.089$, $0.097$, $0.114$, $0.120$). Single trajectories on the ring spread from $0.003$ to $0.24$ in their time average, so 32 trajectories leave a large sampling error. The integrator also limits each update of the widths and phases and shifts the metric by $10^{-6}$; neither choice was varied at these sizes.
+      1. **Slower convergence in $N_c$.** The paper is flat from $N_c = 2$. On the ring our values still fall from $N_c = 2$ to $4$; $N_c = 3$ and $4$ end $2.1$ and $2.3$ standard errors from the published plateau, on opposite sides. On the $6 \times 6$ lattice $N_c = 2, 3, 4$ give $0.210$, $0.217$ and $0.199$: no trend, but differences of up to $5$ standard errors between neighbouring $N_c$, and all $5$–$16$ standard errors above the published $0.185$.
+      2. **$N_c = 2$ above the paper.** By $5.9$ standard errors on the ring and $9.9$ on the $6 \times 6$ lattice.
+      3. **The ring mean still drifts at $\gamma t = 120$.** From $\gamma t \in [60, 90]$ to $[90, 120]$ it rises by $0.0078 \pm 0.0032$ for $N_c = 1$ and $0.0072 \pm 0.0029$ for $N_c = 4$ (paired over the same trajectories). Independent runs to $\gamma t = 240$ with 64 trajectories give, over $[120, 240]$, $0.122 \pm 0.006$ for $N_c = 1$, $0.090 \pm 0.005$ for $N_c = 2$, $0.083 \pm 0.005$ for $N_c = 3$ and $0.074 \pm 0.005$ for $N_c = 4$. Only $N_c = 1$ is clearly higher than over $[60, 120]$ (by $0.017 \pm 0.007$); for $N_c = 2$ to $4$ the two windows agree within one standard error, so the drift does not explain the gaps above. The $6 \times 6$ mean settles by $\gamma t \approx 45$.
+
+      The numerics were checked on the ring at $N_c = 3$ with 128 trajectories that reuse the keys and initial states of the run above, so the differences are paired. Halving the time step to $\gamma\,\delta t = 2.5 \times 10^{-3}$ gives $0.0823 \pm 0.0045$. Removing the limits on single updates changes the result by $0.0035 \pm 0.0027$. Shifting the metric by $10^{-8}$ instead of $10^{-6}$ changes it by $-0.0083 \pm 0.0046$, and by $10^{-10}$ by $-0.0066 \pm 0.0048$. At $N_c = 2$ the shifts $10^{-7}$, $10^{-8}$ and $10^{-10}$ change it by $-0.0062 \pm 0.0062$, $-0.0048 \pm 0.0068$ and $-0.0099 \pm 0.0061$. Each smaller shift lowers the value, always in the same direction and each time by less than $2$ standard errors. Taken together they point to a systematic decrease of about $0.005$–$0.01$ below the shift of $10^{-6}$ used: smaller than the excess of $N_c = 2$ over the paper ($0.016$), but as large as the differences from the paper at $N_c = 3$ and $4$, so those two are not resolved by these runs. A shift of $10^{-4}$, outside the range $10^{-12}$–$10^{-6}$ of the paper, raises it by $0.024 \pm 0.007$. Single trajectories spread widely: on the ring their averages range from $0.02$ to $0.15$–$0.20$ between the 10th and 90th percentiles.
+
+      Before the fix in this pull request, a step guard of the integrator froze some trajectories near the vacuum for good (5 of 24 on the ring with $N_c = 2$), and the earlier version of this note, based on those runs, reported values that fell below the paper at $N_c = 3$ and $4$.
     next_check: |-
-      Extend the runs with three and four Gaussians to $\gamma t = 120$ with 128 trajectories, average over the second half, and repeat one point with the metric shift at $10^{-8}$ and without the update limits.
+      Run the ring with $N_c = 5$ and $6$ to see where the values stop falling, and extend the ring runs to $\gamma t = 240$ with 512 trajectories. Compare with the paper once its averaging window and trajectory count are known ([li-sampling-settings](#note-sampling-settings-the-paper-does-not-give)).
 
   - id: note-sampling-settings-the-paper-does-not-give
     note: Sampling settings the paper does not give
@@ -116,9 +134,9 @@ notes:
   - id: note-the-ring-result-does-not-depend-on-the-time-step-within-its-sampling-error
     note: The ring result does not depend on the time step within its sampling error
     tags: [precision]
-    refs: [fig3]
+    refs: [fig3, figa1]
     body: |-
-      On the ring of 16 sites at $F = 3.8\gamma$ with $N_c = 2$, $K = 2$ and 32 trajectories, the steady-state population per site is $0.121 \pm 0.009$, $0.126 \pm 0.010$ and $0.106 \pm 0.010$ for $\gamma\,\delta t = 10^{-2}$, $5 \times 10^{-3}$ and $2.5 \times 10^{-3}$. The three values agree within $1.5$ combined standard errors and show no trend. The lattice runs use $5 \times 10^{-3}$. The three runs use the same seed for the initial state and for the noise keys, but the noise increments differ with the step, so they are not paired.
+      On the ring of 16 sites at $F = 3.8\gamma$ with $N_c = 2$, $K = 2$ and 32 trajectories, the steady-state population per site is $0.120 \pm 0.008$, $0.110 \pm 0.009$ and $0.127 \pm 0.009$ for $\gamma\,\delta t = 10^{-2}$, $5 \times 10^{-3}$ and $2.5 \times 10^{-3}$: no trend, all within $1.4$ combined standard errors. On the ring of 32 sites with $N_c = 3$, halving the step from $5 \times 10^{-3}$ gives $0.0823 \pm 0.0045$ against $0.0816 \pm 0.0022$. The lattice runs use $5 \times 10^{-3}$. Runs with a different step draw different noise, so they are not paired.
 
 content:
   - ledger:
@@ -146,7 +164,7 @@ content:
           description: |-
             Convergence in $N_c = 1$–$4$ at $F = 3.8\gamma$, $K = 2$, on the ring of 32 sites and the $6 \times 6$ lattice
           tags: [partial]
-          limits: [trajectories]
+          limits: [ring, square]
 
   - section: Settings used here
     id: settings
@@ -164,7 +182,7 @@ content:
         - - Fig. 2(a)–(b)
           - $N_c = 1, 2, 4, 6$, full widths
           - $10^{-4}$, as in the paper
-          - 1, noise shared with the exact reference
+          - 1 (noise key 7, not selected), shared with the exact reference
           - —
         - - Fig. 2(c)–(d), variational
           - $N_c = 6$ and $N_c = 1$
@@ -172,7 +190,7 @@ content:
           - 24 and 32 per drive
           - $\gamma t \in [10, 40]$
         - - Fig. 2(c)–(d), exact
-          - Fock space, 16 levels per site
+          - Fock space, 16 levels per site (converged against 32)
           - $10^{-3}$
           - 1024 per drive
           - $\gamma t \in [10, 40]$
@@ -189,18 +207,28 @@ content:
         - - Fig. 3(a)–(b)
           - $N_c = 2$, $K = 2$
           - $5 \times 10^{-3}$
-          - 1
+          - 1 per lattice (seeds 11 and 12, not selected)
           - —
         - - Fig. 3(c)–(d)
           - $N_c = 2$, $K = 2$
           - $5 \times 10^{-3}$
-          - 16 per drive on 4 and 8 sites and $2 \times 2$, 24 on larger lattices
-          - $\gamma t \in [20, 60]$
+          - 32 per drive
+          - $\gamma t \in [60, 120]$
         - - Fig. A1
           - $N_c = 1$–$4$, $K = 2$
           - $5 \times 10^{-3}$
-          - 32 per point
-          - $\gamma t \in [20, 60]$
+          - 512 (ring), 256 ($6 \times 6$)
+          - $\gamma t \in [60, 120]$
+        - - Fig. A1 checks (ring)
+          - $N_c = 2, 3$; metric shift, update limits, step
+          - $5 \times 10^{-3}$, $2.5 \times 10^{-3}$
+          - 128, paired with the Fig. A1 run
+          - $\gamma t \in [60, 120]$
+        - - Fig. A1 long runs (ring)
+          - $N_c = 1$–$4$
+          - $5 \times 10^{-3}$
+          - 64
+          - $\gamma t \in [120, 240]$
 
   - divider: true
   - section: Fig. 2 · Two coupled cavities
@@ -218,9 +246,9 @@ content:
         image: li_2026_vmg_trajectories/repro_2609_fig2_dimer.webp
         alt: gaussianx 2609.30225 Fig. 2
       result: |-
-        - **(a)–(b) One trajectory.** The variational and exact states see the same noise at $\gamma\,\delta t = 10^{-4}$. The noise realization differs from the paper, so the traces agree in character and not point by point. For $\gamma t \ge 0.5$ the median relative error of $\langle \hat{n}_\pi \rangle$ is $0.44$, $2.2 \times 10^{-2}$, $6.5 \times 10^{-3}$ and $4.7 \times 10^{-4}$ for $N_c = 1, 2, 4, 6$. The published panel shows the same ordering, with errors of about $10^{-4}$–$10^{-3}$ at $N_c = 6$.
-        - **(c)–(d) Steady state.** Six Gaussians (24 trajectories per drive) agree with the exact average (1024 trajectories) within sampling error at all 16 drives. The largest differences are $0.014$ in $\overline{\langle \hat{n}_\pi \rangle}$ and $0.0026$ in $\overline{S_2}$, and the root-mean-square deviations are $1.1$ and $0.7$ combined standard errors. Error bars show the standard error of the variational average. The exact trajectory average matches the Lindblad steady state at $F/\gamma = 1.5, 2.5, 3.5, 4.5$ to $2 \times 10^{-3}$. As in the paper, the exact population peaks at $0.52$ near $F = 3.1\gamma$, Gaussian trajectories stay below $0.25$ and give an entropy of $0.02$ instead of $0.07$, and truncated Wigner overshoots to $0.73$ at strong drive.
-        - **(e)–(f) Mean-field limit.** With 16 trajectories per point, the $\mathcal{N} = 1024$ curve peaks at $\overline{\langle \hat{n}_\pi \rangle}/\mathcal{N} = 0.229$ against the mean-field $0.234$ at $F = 2.6\gamma$. Its entropy follows the Bogoliubov curve to within $0.003$ through both cusps. The runs with $\mathcal{N} \ge 128$ use $N_c = 2$, where the paper uses $N_c = 4$ for all $\mathcal{N}$. The smallest sizes are the noisiest: the $\mathcal{N} = 8$ curve has a kink near $F = 3.1\gamma$ that the published curve does not show.
+        - **(a)–(b) One trajectory.** One noise realization (key 7, not selected among several), shared by the variational and exact states at $\gamma\,\delta t = 10^{-4}$. It differs from the paper's, so the traces agree in character and not point by point. For $\gamma t \ge 0.5$ the median relative error of $\langle \hat{n}_\pi \rangle$ is $0.44$, $2.0 \times 10^{-2}$, $1.1 \times 10^{-3}$ and $1.0 \times 10^{-3}$ for $N_c = 1, 2, 4, 6$, with a metric shift of $10^{-7}$. An earlier run with a shift of $10^{-9}$ gave $3.2 \times 10^{-3}$ at $N_c = 4$; that value depended on roundoff and became $6.2 \times 10^{-3}$ on another CPU, so the panel was rerun. The published panel shows the same ordering, with errors of about $10^{-4}$–$10^{-3}$ at $N_c = 6$.
+        - **(c)–(d) Steady state.** Six Gaussians (24 trajectories per drive) agree with the exact average (1024 trajectories) within sampling error at all 16 drives. The largest differences are $0.013$ in $\overline{\langle \hat{n}_\pi \rangle}$ and $0.0026$ in $\overline{S_2}$, and the root-mean-square deviations are $1.1$ and $0.7$ combined standard errors. Error bars show the standard error of the variational average. As a check, the exact trajectory average matches the Lindblad state at $\gamma t = 20$ at $F/\gamma = 1.5, 2.5, 3.5, 4.5$ to $2 \times 10^{-3}$. As in the paper, the exact population peaks at $0.52$ near $F = 3.1\gamma$, Gaussian trajectories stay below $0.25$ and give an entropy of $0.02$ instead of $0.07$, and truncated Wigner overshoots to $0.73$ at strong drive.
+        - **(e)–(f) Mean-field limit.** Every trajectory starts from the mean-field steady state at its drive, not from the vacuum. With 16 trajectories per point, the $\mathcal{N} = 1024$ curve peaks at $\overline{\langle \hat{n}_\pi \rangle}/\mathcal{N} = 0.232$ against the mean-field $0.234$ at $F = 2.6\gamma$. Its entropy follows the Bogoliubov curve to within $0.003$ through both cusps. The runs with $\mathcal{N} \ge 128$ use $N_c = 2$, where the paper uses $N_c = 4$ for all $\mathcal{N}$. The smallest sizes are the noisiest: the $\mathcal{N} = 8$ curve has a kink near $F = 3.1\gamma$ that the published curve does not show.
 
   - divider: true
   - section: Fig. 3 · Rings and square lattices
@@ -239,10 +267,10 @@ content:
         image: li_2026_vmg_trajectories/repro_2609_fig3_lattices.webp
         alt: gaussianx 2609.30225 Fig. 3
       result: |-
-        - **(a)–(b) One trajectory.** On the $6 \times 6$ lattice the two sublattices separate, as in the paper: averaged over $\gamma t \ge 30$ they hold $1.22$ and $0.58$ photons per site, and the snapshot at $\gamma t = 50$ is a checkerboard. On the ring of 36 sites the averages are $0.82$ and $0.98$ and the snapshot shows short staggered domains without long-range order, also as in the paper. The noise realization differs, so the traces are not the published ones.
-        - **(c) Rings.** The peak of $\overline{\langle \hat{n}_\pi \rangle}/N$ falls with the length: $0.284 \pm 0.009$ (4 sites), $0.212 \pm 0.010$ (8), $0.141 \pm 0.013$ (16) and $0.075 \pm 0.015$ (32), at $F = 3.8$–$4.0\gamma$. The published peaks, read from the plot, are about $0.28$, $0.20$, $0.11$ and $0.08$. The ring of 16 sites is $2$ standard errors above the paper and the others agree within one.
-        - **(d) Square lattices.** The peaks are $0.268 \pm 0.011$ for $2 \times 2$, $0.195 \pm 0.012$ for $4 \times 4$ and $0.216 \pm 0.008$ for $6 \times 6$. The published peaks are about $0.28$, $0.19$ and $0.19$. In both, the peak stops falling with size in two dimensions, which signals the staggered order. Our $6 \times 6$ peak is $3$ standard errors above the published one, as is the independent $N_c = 2$ point of the [convergence check](#fig-a1).
-        - **Limits.** All curves use $N_c = 2$ and 16–24 trajectories per drive. The paper uses up to $N_c = 4$ and does not say which curve uses which. The [convergence check](#fig-a1) shows that our results still move between $N_c = 2$ and $4$, so the agreement here is not evidence of convergence in $N_c$.
+        - **(a)–(b) One trajectory.** Each panel shows one trajectory drawn with a fixed key (seed 11 for the ring, 12 for the $6 \times 6$ lattice), not selected among several. On the $6 \times 6$ lattice the two sublattices separate, as in the paper: averaged over $\gamma t \ge 30$ they hold $0.57$ and $1.29$ photons per site, and the snapshot at $\gamma t = 50$ is a checkerboard. On the ring of 36 sites the averages are $0.78$ and $1.01$ and the snapshot shows short staggered domains without long-range order, also as in the paper. The noise differs from the paper's, so the traces are not the published ones.
+        - **(c) Rings.** With 32 trajectories per drive averaged over $\gamma t \in [60, 120]$, the peak of $\overline{\langle \hat{n}_\pi \rangle}/N$ falls with the length: $0.274 \pm 0.004$ (4 sites), $0.206 \pm 0.006$ (8), $0.132 \pm 0.009$ (16) and $0.102 \pm 0.011$ (32). The published peaks, read from the plot, are about $0.28$, $0.20$, $0.11$ and $0.08$. The rings of 16 and 32 sites are $2.4$ and $2.0$ standard errors above the paper.
+        - **(d) Square lattices.** The peaks are $0.271 \pm 0.004$ for $2 \times 2$, $0.209 \pm 0.006$ for $4 \times 4$ and $0.221 \pm 0.005$ for $6 \times 6$. The published peaks are about $0.28$, $0.19$ and $0.19$; the $6 \times 6$ peak is $6$ standard errors above the paper, in line with the $N_c = 2$ excess in [Fig. A1](#fig-a1). In both, the peak stops falling with size in two dimensions, which signals the staggered order.
+        - **Limits.** All curves use $N_c = 2$. The paper uses up to $N_c = 4$ and does not say which curve uses which. The [convergence check](#fig-a1) shows that our values still fall between $N_c = 2$ and $4$ and lie above the paper at $N_c = 2$, so agreement here is not evidence of convergence in $N_c$.
 
   - divider: true
   - section: Fig. A1 · Convergence in the number of Gaussians
@@ -257,8 +285,16 @@ content:
         caption: |-
           Steady-state normalized $\pi$-mode population obtained with different $N_c$ for two lattice sizes ($32 \times 1$ and $6 \times 6$) with driving $F = 3.8\gamma$ and $K = 2$.
       calculation:
-        label: 32 trajectories per point
+        label: 512 (ring) and 256 (6 × 6) trajectories per point
         image: li_2026_vmg_trajectories/repro_2609_figA1_convNc.webp
         alt: gaussianx 2609.30225 Fig. A1
       result: |-
-        With 32 trajectories per point, $N_c = 1$ gives $0.219 \pm 0.006$ on the $6 \times 6$ lattice and $0.105 \pm 0.013$ on the ring, against about $0.21$ and $0.094$ in the paper. The published curves are flat from $N_c = 2$ to $4$. Ours are not: the $6 \times 6$ value falls from $0.212 \pm 0.009$ to $0.155 \pm 0.014$ and the ring value from $0.072 \pm 0.012$ to $0.053 \pm 0.010$, below the published $0.185$ and $0.078$. The [note](#note-fewer-staggered-photons-at-three-and-four-gaussians-than-in-fig-a1) gives all eight values and what may bias them. The vertical axis starts at $0.02$ instead of $0.05$ so that every point is visible.
+        Averages over $\gamma t \in [60, 120]$ with their standard errors over trajectories. $N_c = 1$ gives $0.2169 \pm 0.0019$ on the $6 \times 6$ lattice and $0.1045 \pm 0.0030$ on the ring, against about $0.21$ and $0.094$ in the paper. The published curves are flat from $N_c = 2$ to $4$. Ours are not. On the ring they fall from $0.0954 \pm 0.0028$ to $0.0744 \pm 0.0020$, against the published $0.078$. On the $6 \times 6$ lattice $N_c = 2, 3, 4$ give $0.2098 \pm 0.0025$, $0.2169 \pm 0.0020$ and $0.1986 \pm 0.0028$, all well above the published $0.185$. The time step, the update limits and the metric shift do not explain the difference; the [note](#note-slower-convergence-in-the-number-of-gaussians-than-in-fig-a1) gives all values, the drift of the ring mean and the checks.
+
+  - figure:
+      calculation:
+        label: Fig. A1 checks on the ring
+        image: li_2026_vmg_trajectories/repro_2609_figA1_checks.webp
+        alt: gaussianx 2609.30225 Fig. A1 checks
+      result: |-
+        (a) Ensemble mean of $\langle \hat{n}_\pi \rangle/N$ against time for the Fig. A1 runs (solid, 512 trajectories) and the runs to $\gamma t = 240$ (dashed, 64 trajectories), with the averaging windows shaded. (b) The average over $\gamma t \in [60, 120]$ against the metric shift, for $N_c = 2$ and $3$ with 128 trajectories that share their keys with the Fig. A1 run. (c) $N_c = 3$: the Fig. A1 run, the run without update limits and the run at half the time step.
