@@ -211,7 +211,7 @@ def get_siam_solver(
                 if with_corr
                 else jnp.zeros((L,), dtype=jnp.float64)
             )
-            return sol.x, sol.value, var, C_r, sol.steps
+            return sol.x, sol.value, var, C_r, sol.converged
 
         _SIAM_SOLVER_CACHE[key] = _solve
     return _SIAM_SOLVER_CACHE[key]
@@ -242,7 +242,7 @@ def get_tck_solver(L_ch: int, R: int, t: float = 0.5):
             )
             C_r = contraction.spin_spin_correlations(sol.x, source_site=0, chunk_size=chunk)
             n0_v = sol.x.expect(n0_op)
-            return sol.x, sol.value, C_r, n0_v, sol.steps
+            return sol.x, sol.value, C_r, n0_v, sol.steps, sol.converged
 
         _TCK_SOLVER_CACHE[key] = _solve
     return _TCK_SOLVER_CACHE[key]
@@ -534,7 +534,9 @@ def siam_reference(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
     U_rhf = jnp.asarray(np.linalg.eigh(t_rhf)[1][:, : L // 2])
     st_rhf = GaussianSum.from_branches(jnp.ones((1,)), [SpinSlater(down=U_rhf, up=U_rhf)])
     solve1 = get_siam_solver(L, 1, with_var=True, with_corr=False, chunk=cfg.siam_chunk)
-    st_uhf, E_uhf, var_uhf, _, _ = solve1(t_j, U_j, lcgs_impurity.siam_seed(t_mat), jnp.asarray(200, dtype=jnp.int32))
+    st_uhf, E_uhf, var_uhf, _, uhf_ok = solve1(t_j, U_j, lcgs_impurity.siam_seed(t_mat), jnp.asarray(200, dtype=jnp.int32))
+    if not bool(uhf_ok):
+        raise RuntimeError(f"UHF seed did not converge in 200 steps at L = {L}")
     ref = {
         "E_rhf": float(st_rhf.expect(H)),
         "var_rhf": float(contraction.energy_variance(H, st_rhf)),
@@ -582,6 +584,9 @@ def sgs_sequence(cfg: ReproConfig, ni: int, force: bool = False) -> dict[str, An
         t0 = time.perf_counter()
         st_cur = siam_expand_by_one(st_cur, rng, scale=0.35, win=16)
         solver_R = get_siam_solver(L, R, with_var=True, with_corr=False, chunk=cfg.siam_chunk)
+        # A fixed budget of n steps per rank is the paper's protocol (Sec. III C): these points are not
+        # meant to converge, E* comes from the E(delta_H^2) extrapolation, so each energy is saved
+        # with its exact variance instead of a convergence flag.
         st_cur, E_R, v_R, _, _ = solver_R(t_j, U_j, st_cur, jnp.asarray(n_it, dtype=jnp.int32))
         state["E"][R - 1], state["var"][R - 1] = float(E_R), max(float(v_R), 1.0e-15)
         if R in plot_ranks:
@@ -753,7 +758,8 @@ def compute_fig4(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
     ug_list = cfg.fig4_ug_list
     print(f"=== [Fig 4] SIAM L={L_uni}+L_W={L_w} (lam={lam}), R={R}, U/Gamma={ug_list} ===")
 
-    # Build clean R-branch state at U/Gamma = 5.0 via staged growth 1 -> 2 -> 4 -> ... -> R
+    # Warm start at U/Gamma = 5.0 by staged growth 1 -> 2 -> 4 -> ... -> R; only the sweep points
+    # below are results, and they save their convergence flags.
     t0 = time.perf_counter()
     tm5, U_vec, _ = lcgs_impurity.siam_chain(L_uni, 1.0, 5.0, t=1.0, L_wilson=L_w, lam=lam)
     U_j = jnp.asarray(U_vec)
@@ -773,6 +779,7 @@ def compute_fig4(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
     solver_R = get_siam_solver(L_tot, R, with_var=False, with_corr=True)
     C_all = np.zeros((len(ug_list), L_tot), dtype=np.float64)
     E_all = np.zeros(len(ug_list), dtype=np.float64)
+    converged = np.zeros(len(ug_list), dtype=bool)
     Sig_end = np.zeros(len(ug_list), dtype=np.float64)
     xi_01 = np.zeros(len(ug_list), dtype=np.float64)
 
@@ -785,10 +792,11 @@ def compute_fig4(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
             ug = ug_list[k]
             tk = time.perf_counter()
             tm, _, _ = lcgs_impurity.siam_chain(L_uni, 1.0, ug, t=1.0, L_wilson=L_w, lam=lam)
-            st_cur, E_k, _, C_k, _ = solver_R(
+            st_cur, E_k, _, C_k, conv_k = solver_R(
                 jnp.asarray(tm), U_j, st_cur, jnp.asarray(cfg.fig4_steps, dtype=jnp.int32)
             )
             jax.block_until_ready(E_k)
+            converged[k] = bool(conv_k)
             C_np = np.asarray(C_k, dtype=np.float64)
             C_all[k] = C_np
             E_all[k] = float(E_k)
@@ -835,6 +843,7 @@ def compute_fig4(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
         "R": np.asarray(R),
         "ug_list": np.asarray(ug_list, dtype=np.float64),
         "E_all": E_all,
+        "converged": converged,
         "C_all": C_all,
         "Sig_end": Sig_end,
         "r_odd": r_odd,
@@ -907,6 +916,7 @@ def compute_fig5(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
     S2_raw = np.full((len(ug_list), L - 1), np.nan, dtype=np.float64)
     S2_U = np.full((len(ug_list), L - 1), np.nan, dtype=np.float64)
     S_imp_over_ln2 = np.full((len(ug_list), L - 1), np.nan, dtype=np.float64)
+    converged = np.zeros(len(ug_list), dtype=bool)
 
     idx_6 = ug_list.index(6.0)
     sweeps = [list(range(idx_6, len(ug_list))), list(range(idx_6 - 1, -1, -1))]
@@ -916,10 +926,11 @@ def compute_fig5(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
             ug = ug_list[k]
             tk = time.perf_counter()
             tm, _, _ = lcgs_impurity.siam_chain(L, 1.0, ug, t=1.0)
-            st_cur, E_k, _, _, _ = solver_R(
+            st_cur, E_k, _, _, conv_k = solver_R(
                 jnp.asarray(tm), U_j, st_cur, jnp.asarray(cfg.fig5_steps, dtype=jnp.int32)
             )
             jax.block_until_ready(E_k)
+            converged[k] = bool(conv_k)
             t_opt = time.perf_counter() - tk
             l_max_k = L - 1 if ug in full_ugs else l_short_max
             s2_k = np.array([eval_s2(st_cur, lv) for lv in range(1, l_max_k + 1)], dtype=np.float64)
@@ -954,6 +965,7 @@ def compute_fig5(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
         "R": np.asarray(R),
         "ug_list": np.asarray(ug_list, dtype=np.float64),
         "full_ugs": np.asarray(sorted(full_ugs), dtype=np.float64),
+        "converged": converged,
         "l_all": l_all,
         "S2_free": S2_free,
         "S2_free_U": S2_free_U,
@@ -989,19 +1001,21 @@ def compute_figs67(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
     K_2kf_all = np.zeros((len(g_list), len(r_vals)), dtype=np.float64)
     E_all = np.zeros(len(g_list), dtype=np.float64)
     n0_all = np.zeros(len(g_list), dtype=np.float64)
+    converged = np.zeros(len(g_list), dtype=bool)
 
     # Anchor at g = 0.50 (mid-coupling) and sweep downward (0.45..0.15) and upward (0.55..1.50)
     idx_mid = g_list.index(0.50)
     st_seed = lcgs_impurity.two_channel_kondo_seed(tm, R, seed=7)
     t0 = time.perf_counter()
-    st_mid, E_mid, C_mid, n0_mid, steps_mid = solver(
+    st_mid, E_mid, C_mid, n0_mid, steps_mid, conv_mid = solver(
         jnp.asarray(4.0 * t_hop * 0.50),
         st_seed,
         jnp.asarray(cfg.tck_init_steps, dtype=jnp.int32),
     )
     jax.block_until_ready(E_mid)
 
-    def _record(k: int, E_k, C_k, n0_k, dt: float, steps_k: int) -> None:
+    def _record(k: int, E_k, C_k, n0_k, dt: float, steps_k: int, conv_k) -> None:
+        converged[k] = bool(conv_k)
         C_np = np.asarray(C_k, dtype=np.float64)
         K_r = np.array([C_np[r] + C_np[L_ch + r - 1] for r in r_vals], dtype=np.float64)
         # Separate K(r) = -K_U(r) + (-1)^r K_{2k_F}(r) with positive staggered envelope K_{2k_F}(r) > 0:
@@ -1022,23 +1036,23 @@ def compute_figs67(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
         print(
             f"  g={g_list[k]:4.2f}: E={E_all[k]:.6f}, n0={n0_all[k]:.6f}, "
             f"K_U(r=5,7,10)={[round(float(K_U[i]), 5) for i in (4, 6, 9) if i < len(K_U)]}, "
-            f"steps={steps_k} ({dt:.1f}s)"
+            f"steps={steps_k}{'' if converged[k] else ' (step cap reached)'} ({dt:.1f}s)"
         )
 
-    _record(idx_mid, E_mid, C_mid, n0_mid, time.perf_counter() - t0, int(steps_mid))
+    _record(idx_mid, E_mid, C_mid, n0_mid, time.perf_counter() - t0, int(steps_mid), conv_mid)
 
     for sweep in [list(range(idx_mid - 1, -1, -1)), list(range(idx_mid + 1, len(g_list)))]:
         st_cur = st_mid
         for k in sweep:
             gk = g_list[k]
             tk = time.perf_counter()
-            st_cur, E_k, C_k, n0_k, steps_k = solver(
+            st_cur, E_k, C_k, n0_k, steps_k, conv_k = solver(
                 jnp.asarray(4.0 * t_hop * gk),
                 st_cur,
                 jnp.asarray(cfg.tck_cont_steps, dtype=jnp.int32),
             )
             jax.block_until_ready(E_k)
-            _record(k, E_k, C_k, n0_k, time.perf_counter() - tk, int(steps_k))
+            _record(k, E_k, C_k, n0_k, time.perf_counter() - tk, int(steps_k), conv_k)
 
     # Fig. 7: scaling collapse of K_{2k_F}(r) for weak-to-intermediate g in [0.15, 0.75], r <= L_ch // 2
     g_arr = np.asarray(g_list, dtype=np.float64)
@@ -1073,6 +1087,7 @@ def compute_figs67(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
         "g_list": g_arr,
         "r_vals": r_vals,
         "E_all": E_all,
+        "converged": converged,
         "n0_all": n0_all,
         "K_all": K_all,
         "K_U_all": K_U_all,
