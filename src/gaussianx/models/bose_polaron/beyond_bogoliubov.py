@@ -270,7 +270,7 @@ def _solve_coherent_jit(
         )
 
     sol = minimizers.lbfgs(lambda z: energy_phi(z / d), d * phi0, gtol=tol, max_steps=max_iter, memory=15)
-    phi_opt = sol.x / d
+    phi_opt = sol.value / d
     E_opt, grad_opt = jax.value_and_grad(energy_phi)(phi_opt)
     gnorm = jnp.linalg.norm(grad_opt)
     return {
@@ -319,8 +319,8 @@ def _solve_gaussian_jit(
         max_steps=max_iter,
         memory=15,
     )
-    phi = free * sol.x[0] / d_phi
-    xi, G, F = _eta_to_xiGF(sol.x[1] / d_xi)
+    phi = free * sol.value[0] / d_phi
+    xi, G, F = _eta_to_xiGF(sol.value[1] / d_xi)
     E_cur, eta_fld, E_mat, D_mat = _gs_energy_and_fields_jit(phi, G, F, p)
     R = D_mat + jnp.matmul(E_mat, xi) + jnp.matmul(xi, E_mat) + jnp.matmul(jnp.matmul(xi, D_mat), xi)
     R = 0.5 * (R + jnp.swapaxes(R, -1, -2))

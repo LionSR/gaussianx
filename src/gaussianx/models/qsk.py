@@ -450,9 +450,9 @@ def optimize_product_spin(
         adaptive=True,
     )
     return ProductSpinResult(
-        phi=bloch_to_spinors(sol.x),
-        energy=sol.value,
-        grad_norm=sol.gradient,
+        phi=bloch_to_spinors(sol.value),
+        energy=sol.objective,
+        grad_norm=sol.residual,
         steps=sol.steps,
         converged=sol.converged,
     )
@@ -508,9 +508,9 @@ def optimize_chart_b(
         adaptive=adaptive,
     )
     return ChartBResult(
-        state=sol.x,
-        energy=sol.value,
-        grad_norm=sol.gradient,
+        state=sol.value,
+        energy=sol.objective,
+        grad_norm=sol.residual,
         steps=sol.steps,
         converged=sol.converged,
     )
@@ -575,9 +575,9 @@ def optimize_thermal_chart_b(
         adaptive=adaptive,
     )
     return ThermalChartBResult(
-        state=sol.x,
-        free_energy=sol.value,
-        grad_norm=sol.gradient,
+        state=sol.value,
+        free_energy=sol.objective,
+        grad_norm=sol.residual,
         steps=sol.steps,
         converged=sol.converged,
     )
