@@ -396,6 +396,28 @@ def systems() -> Iterator[Illustration]:
         explanation="A negative polarization means a measurement is more likely to find the spin down than up.",
         note="The two frequencies, 2 and 7 kHz, label the coupling between a spin and its ion’s motion. Both ions start with polarization +1 and no phonons. The calculation uses a finite phonon cutoff.",
     )
+    source = "nonuniform_dicke/echo.csv"
+    yield Illustration(
+        "nonuniform-dicke",
+        "Nonuniform Dicke model",
+        "Does the total spin stay maximal?",
+        "Unequal couplings reduce the total spin.",
+        "60 ions · two clusters",
+        source,
+        Plot(
+            columns(source, "time_ms s2", initial="x", clusters=2),
+            "Time (ms)",
+            "Normalized total spin ⟨S²⟩",
+            (0, 1, 2, 3, 4),
+            (0, 0.25, 0.5, 0.75, 1),
+        ),
+        (("Spins", 26, 15), ("Shared mode", 116, 71)),
+        "2603.27627",
+        result=Result("Fig. 1g", "guo-fig1"),
+        motivation="All 60 spins start aligned along −x.",
+        explanation="If every ion coupled identically to the shared vibration, the normalized total spin would stay at one.",
+        note="The model groups the ions into two clusters with different couplings. We divide ⟨S²⟩ by its maximum, 30 × 31. Values below one show that part of the state has left the fully symmetric spin sector. This curve shows the model prediction for one of the two initial states in Fig. 1g.",
+    )
     source = "dicke_ising/data/fig2_dicke.npz"
     with np.load(BENCH / source, allow_pickle=False) as data:
         sizes = data["sizes"].tolist()
@@ -1521,7 +1543,7 @@ def methods() -> Iterator[Illustration]:
             "Gaussian terms in phase space",
             "Relative parity error vs exact",
             (6, 12, 18, 24),
-            (1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2),
+            (1e-5, 1e-4, 1e-3, 1e-2, 1e-1),
             kind="points",
             log_y=True,
         ),

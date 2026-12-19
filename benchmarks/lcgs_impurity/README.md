@@ -1,7 +1,7 @@
 # Quantum Impurity LCGS: Boutin–Bauer Optimization, Rényi-2 Entropy, and Two-Channel Kondo
 
 - **Target:** Boutin & Bauer (`arXiv:2105.01088`, PRR 3, 033188 (2021)) `GaussianSum[SpinSlater]` benchmarks for the Single-Impurity Anderson Model (SIAM) and symmetric Two-Channel Kondo (2CK) model.
-- **Key result:** Matches 6-site Fock ED to $2.98\times 10^{-7}$ (SIAM, $M = 12$) and $5.49\times 10^{-6}$ (2CK, $M = 16$), achieves $\delta_H^2 = 5.89\times 10^{-6}$ and $\Sigma(L-1) = 3.67\times 10^{-7}$ on $L = 16$ SIAM ($U/\Gamma = 5, M = 8$), and locates the 2CK non-Fermi-liquid fixed point at $g^* \approx 0.70$ across $2L = 16, 60, 100$.
+- **Key result:** Matches 6-site Fock ED to $2.98\times 10^{-7}$ (SIAM, $M = 12$) and $5.49\times 10^{-6}$ (2CK, $M = 16$), achieves $\delta_H^2 = 5.89\times 10^{-6}$ and $\Sigma(L-1) = 3.67\times 10^{-7}$ on $L = 16$ SIAM ($U/\Gamma = 5, M = 8$), and brackets the 2CK sign reversal of $K_U(r=3)$ between $g = 0.50$ and $0.70$ on the five-point grid at $2L = 16, 60, 100$ (the finer $2L = 32$ scan places it between $0.60$ and $0.75$ depending on $r$).
 - **Run the 26-point CPU suite, export CSVs, and plot** (~60 s from the repository root):
 
 ```sh
@@ -11,7 +11,7 @@
 ## Reproduction
 
 - **Amplitude-preconditioned Riemannian minimization (`minimize_gaussian_sum(..., strategy="boutin_bauer")`):** Alternates exact generalized eigenproblems $H c = E S c$ with parallel decoupled orthogonal updates preconditioned by $w_\mu = 1/\sqrt{|c_\mu|^2 + \epsilon^2}$, using monotone backtracking and staged rank growth.
-- **Subsystem Rényi-2 entanglement entropy (`observable.gaussian_sum_renyi2_entropy`):** Evaluates the division-free two-copy fermionic SWAP determinant in nats directly on Gaussian branches without a $2^N$ Fock basis, staying exact across orthogonal branch pairs ($S_{\alpha\beta} = 0$).
+- **Subsystem Rényi-2 entanglement entropy (`observable.entanglement.gaussian_sum_renyi2_entropy`):** Evaluates the division-free two-copy fermionic SWAP determinant in nats directly on Gaussian branches without a $2^N$ Fock basis, staying exact across orthogonal branch pairs ($S_{\alpha\beta} = 0$).
 - **Spin-exchange operator and correlations (`operator.fermion_spin_exchange_word`, `observable.spin_spin_correlations`):** Performs one-pass $O(N^2)$-memory contractions verified against dense Fock ED to $< 10^{-13}$.
 - **Files:** [run_boutin_bauer.py](run_boutin_bauer.py) (`gaussianx.experiment` typed driver with `Config`/`Choice`/`Resources`/`cache_or_run`/`records`/`run_cli`, zero `argparse`), [fig1_boutin_bauer_impurity.pdf](fig1_boutin_bauer_impurity.pdf) (2×2 figure via `gaussianx.plotting.style()` and `savepdf()`), and tables [siam_convergence.csv](siam_convergence.csv), [siam_entropy.csv](siam_entropy.csv), [two_channel_kondo.csv](two_channel_kondo.csv), [ed_verification.csv](ed_verification.csv), and [hpc_summary.csv](hpc_summary.csv) covering the CPU suite and GPU large-bath runs ($L = 60, 100$ SIAM and $2L = 60, 100$ 2CK).
 
@@ -70,7 +70,7 @@ H_{\mathrm{2CK}} = -t \sum_{\alpha=1,2}\sum_{x=1}^{L-1}\sum_\sigma \left(c_{\alp
 + J\,\mathbf{S}_0 \cdot \left(\mathbf{S}_{1,1} + \mathbf{S}_{2,1}\right).
 $$
 
-Because impurity charge $n_0 = 1$ commutes with $H_{\mathrm{2CK}}$, every `SpinSlater` branch is initialized in the $n_0 = 1$ sector, maintaining $\langle n_0\rangle = 1$ and $\mathrm{Var}(n_0) < 10^{-15}$ throughout optimization. The uniform component $K_U(r)$ of the channel-summed spin–spin correlator $K(r) = \langle \mathbf{S}_0 \cdot (\mathbf{S}_{1,r} + \mathbf{S}_{2,r})\rangle = -K_U(r) - (-1)^r K_{2k_F}(r)$ reverses sign across the intermediate-coupling non-Fermi-liquid fixed point $g^* \approx 0.7$ ($2L = 16$, $M = 12$, [two_channel_kondo.csv](two_channel_kondo.csv)):
+Because impurity charge $n_0 = 1$ commutes with $H_{\mathrm{2CK}}$, every `SpinSlater` branch is initialized in the $n_0 = 1$ sector, maintaining $\langle n_0\rangle = 1$ and $\mathrm{Var}(n_0) < 10^{-15}$ throughout optimization. The uniform component $K_U(r)$ of the channel-summed spin–spin correlator $K(r) = \langle \mathbf{S}_0 \cdot (\mathbf{S}_{1,r} + \mathbf{S}_{2,r})\rangle = -K_U(r) - (-1)^r K_{2k_F}(r)$ reverses sign between $g = 0.50$ and $g = 0.70$ on this grid ($2L = 16$, $M = 12$, [two_channel_kondo.csv](two_channel_kondo.csv)); the grid has no point between those two, so it does not locate the crossing more precisely:
 
 | $g = J/(4t)$ | $J$ | $E_{\mathrm{total}}$ | $K_U(r=3)$ | $K_U(r=5)$ | $K_U(r=7)$ | $\mathrm{Var}(n_0)$ |
 |---:|---:|---:|---:|---:|---:|---:|
@@ -99,7 +99,7 @@ Both models are checked against exact diagonalization in the $(3_\downarrow, 3_\
 
 ## 4. Large-bath GPU scaling ($L = 60, 100$ SIAM and $2L = 60, 100$ 2CK, [hpc_summary.csv](hpc_summary.csv))
 
-GPU runs extend the Boutin–Bauer `GaussianSum[SpinSlater]` solver to $L = 60$ and $L = 100$ sites in SIAM and to $2L = 60$ and $2L = 100$ sites in symmetric 2CK (21 points in [hpc_summary.csv](hpc_summary.csv)). During staged SIAM rank expansion ($M = 1 \to 4 \to 8 \to 16$), restricting orthogonal branch perturbations to an impurity-localized window of $\min(L, 16)$ sites leaves far-boundary bath orbitals untouched and prevents branch-overlap collapse at $L = 100$.
+GPU runs extend the Boutin–Bauer `GaussianSum[SpinSlater]` solver to $L = 60$ and $L = 100$ sites in SIAM and to $2L = 60$ and $2L = 100$ sites in symmetric 2CK. Provenance: the suite is defined in `run_boutin_bauer.py --suite hpc` (26 points), but [hpc_summary.csv](hpc_summary.csv) was copied in from cluster runs whose run directories and logs are not in the repository, and no committed code writes this file, so its rows cannot be checked against run records here. It holds 21 of the 26 points: all ten 2CK points, all eight $L = 60$ SIAM points, and three of the eight $L = 100$ SIAM points ($U/\Gamma = 5$, $M = 1, 4, 8$). The $L = 100$, $U/\Gamma = 5$, $M = 16$ point and all four $L = 100$, $U/\Gamma = 10$ points are absent. During staged SIAM rank expansion ($M = 1 \to 4 \to 8 \to 16$), restricting orthogonal branch perturbations to an impurity-localized window of $\min(L, 16)$ sites leaves far-boundary bath orbitals untouched; this was introduced to avoid branch-overlap collapse at $L = 100$, but no $L = 100$, $M = 16$ row is saved to show the outcome.
 
 ### SIAM GPU convergence ($U = t = 1$)
 
@@ -119,7 +119,7 @@ GPU runs extend the Boutin–Bauer `GaussianSum[SpinSlater]` solver to $L = 60$ 
 
 ### Symmetric 2CK GPU scaling ($t = 0.5$, $M = 24$)
 
-Across $2L = 60$ and $2L = 100$ sites, the uniform spin–spin correlator $K_U(r = 3)$ changes sign between $g = 0.50$ and $g = 0.70$, placing the intermediate-coupling non-Fermi-liquid fixed point near $g^* \approx 0.70$ independent of bath size:
+Across $2L = 60$ and $2L = 100$ sites, the uniform spin–spin correlator $K_U(r = 3)$ changes sign between $g = 0.50$ and $g = 0.70$ at both bath sizes. The grid has no point between these, so the crossing is bracketed to $(0.50, 0.70)$ and not located at a specific $g^*$ (linear interpolation gives $0.66$ at both sizes). On the finer $2L = 32$ scan of `reproduce_2105_01088.py` the sign change lies between $0.70$ and $0.75$ at $r = 3$, between $0.65$ and $0.70$ at $r = 6$, and between $0.60$ and $0.65$ at $r = 10$:
 
 | $g = J/(4t)$ | $E_{\mathrm{total}}$ ($2L = 60$) | $K_U(r=3)$ ($2L = 60$) | $E_{\mathrm{total}}$ ($2L = 100$) | $K_U(r=3)$ ($2L = 100$) |
 |---:|---:|---:|---:|---:|

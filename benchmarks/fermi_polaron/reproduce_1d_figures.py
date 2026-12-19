@@ -270,7 +270,9 @@ def compute_all_1d() -> dict:
         print(f"      Mass-ratio scan + Fig. 10 map complete in {time.perf_counter()-t0:.1f}s", flush=True)
 
         # =====================================================================
-        # 3. Fig. 2: Soft quench gamma = 6 -> 5 at Q = Q* (~1.06 k_F, N=51, Lambda=5kF)
+        # 3. Fig. 2: Soft quench gamma = 6 -> 5 (N=51, Lambda=5kF). The paper uses Q = k_F. Q = 1.06 k_F is set
+        #    by hand here; the zero-group-velocity point found by _find_q_star at M = m is Q* = 1.036 k_F
+        #    (cached as qstar_m1), and no run at Q = k_F or Q = 1.036 k_F is saved.
         # =====================================================================
         print("[4/8] Computing Fig. 2 soft quench delta G_2(x, t)...", flush=True)
         t0 = time.perf_counter()
@@ -620,6 +622,7 @@ def render_all_1d():
         ax.set_ylabel(r"$\mathcal{A}_\omega E_F$", rotation=270, labelpad=14)
         ax.text(0.03, 0.94, "(e)", transform=ax.transAxes, fontsize=10.5, fontweight="bold", va="top")
         ax.text(0.58, 0.92, r"$Q = 0$", transform=ax.transAxes, fontsize=10.5, ha="center", va="top")
+        ax.text(0.58, 0.80, r"$\eta\,t_F = 0.008$ (our choice)", transform=ax.transAxes, fontsize=8.5, ha="center", va="top")
 
         # (f) Q = k_F A_w
         ax = axes[1, 1]
@@ -641,6 +644,7 @@ def render_all_1d():
         ax.set_ylabel(r"$\mathcal{A}_\omega E_F$", rotation=270, labelpad=14)
         ax.text(0.03, 0.94, "(f)", transform=ax.transAxes, fontsize=10.5, fontweight="bold", va="top")
         ax.text(0.58, 0.92, r"$Q = k_F$", transform=ax.transAxes, fontsize=10.5, ha="center", va="top")
+        ax.text(0.58, 0.80, r"$\eta\,t_F = 0.020$ (our choice)", transform=ax.transAxes, fontsize=8.5, ha="center", va="top")
 
         fig.subplots_adjust(left=0.08, right=0.90, top=0.95, bottom=0.12)
         plotting.savefig(fig, OUT_DIR / "repro_2008_fig3_ramsey.pdf", webp=ASSET_DIR / "repro_2008_fig3_ramsey.webp", close=True)
