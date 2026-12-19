@@ -154,6 +154,9 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
 - [ ] **[Ashida et al. (2020) · Figs. 3(c), 8, 14](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/ashida_2020_cavity_ferroelectric/#ashida-2020-fig-8)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-eigenmode-sum)<br>
     **Method** Sum the fluctuation over all cavity branches up to the cutoff and compare the boundaries for all three interaction strengths.
 
+- [ ] **[Mochida & Ashida (2024) · Figs. 2–4](https://sirui-lu.com/gaussianx/benchmarks/impurities/mochida_2024_cavity_kondo/#note-specify-the-cutoff-filling-and-momentum-dependence-of-the-exchange)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-mochida-one-length)<br>
+    **Inferred** Fix one ring length per electron count and predict the other L-dependent features without retuning. Report the Eq. (A18) dip ratio over a range of L.
+
 
 
 ## Open questions
