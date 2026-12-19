@@ -774,9 +774,9 @@ def gauged_transfer_spectrum(
     $\mathcal{T}_{\mathrm{odd}} = \mathcal{T}_{\mathrm{even}}^\dagger$ makes
     $\mathcal{T}_2 = \mathcal{T}_{\mathrm{odd}} \mathcal{T}_{\mathrm{even}}$ Hermitian and
     positive semidefinite, and
-    :func:`gaussianx.geometry.krylov.extremal_eigenpairs` finds both eigenvalues in the Krylov
-    space of one random vector. It stops once the residuals are below `tol`, which away from
-    the gapless lines happens well before `krylov_m` steps. The returned `residual` is the
+    :func:`gaussianx.geometry.krylov.extremal_eigenpairs` finds both eigenvalues from one
+    random vector. It stops once the residuals are below `tol`, which away from the gapless
+    lines happens well before `krylov_m` operator products. The returned `residual` is the
     true residual; near gapless lines it stays above `tol` and `krylov_m` must be raised.
     `lam2` is the next distinct eigenvalue, or $\lambda_1$ itself when $\mathcal{T}_2$ is a
     multiple of the identity. Any other degeneracy of $\lambda_1$ is detected by
@@ -789,7 +789,7 @@ def gauged_transfer_spectrum(
     L1 : int
         Cylinder circumference (even for $t > 0$).
     krylov_m : int, optional
-        Largest number of steps (default `40`); the memory does not depend on it.
+        Largest number of operator products (default `40`); the memory does not depend on it.
     tol : float or None, optional
         Relative residual at which the iteration stops early (default `1e-10`);
         `None` continues to rounding error.

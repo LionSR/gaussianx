@@ -565,24 +565,13 @@ def _apply_boson_mode_op(
     kind: str,
 ) -> Array:
     """Apply `b`, `bd`, or `x` on bosonic `mode` of `(D_spin, prod(cutoffs))` array in $O(D)$."""
-    d_spin = psi_sb.shape[0]
-    d_left = math.prod(cutoffs[:mode]) if mode > 0 else 1
-    d_m = cutoffs[mode]
-    d_right = math.prod(cutoffs[mode + 1 :]) if mode + 1 < len(cutoffs) else 1
-    t = psi_sb.reshape((d_spin * d_left, d_m, d_right))
-    sq = jnp.sqrt(jnp.arange(1, d_m, dtype=jnp.float64)).astype(psi_sb.dtype)
-    z = jnp.zeros((d_spin * d_left, 1, d_right), dtype=psi_sb.dtype)
-    if kind == "b":
-        y = jnp.concatenate((t[:, 1:, :] * sq[None, :, None], z), axis=1)
-    elif kind == "bd":
-        y = jnp.concatenate((z, t[:, :-1, :] * sq[None, :, None]), axis=1)
-    elif kind == "x":
-        b_t = jnp.concatenate((t[:, 1:, :] * sq[None, :, None], z), axis=1)
-        bd_t = jnp.concatenate((z, t[:, :-1, :] * sq[None, :, None]), axis=1)
-        y = b_t + bd_t
-    else:
-        raise ValueError(f"Unknown boson op kind {kind!r}.")
-    return y.reshape(psi_sb.shape)
+    from ..fock.spaces import BosonFock
+
+    boson = BosonFock(1, cutoffs[mode])
+    terms = {"b": (boson.apply_b,), "bd": (boson.apply_bd,), "x": (boson.apply_b, boson.apply_bd)}[kind]
+    t = psi_sb.reshape(-1, cutoffs[mode], math.prod(cutoffs[mode + 1 :]))
+    out = jax.vmap(lambda column: sum(apply(column) for apply in terms), in_axes=-1, out_axes=-1)(t)
+    return out.reshape(psi_sb.shape)
 
 
 def rabi_hubbard_fock_operator(
@@ -780,8 +769,7 @@ def exact_rabi_hubbard_fock_ground(
     mode_basis: str = "local",
     mode_cutoffs: Sequence[int] | None = None,
     dense_threshold: int = 1024,
-    m: int = 50,
-    max_restarts: int = 8,
+    max_steps: int = 2000,
     tol: float = 1e-11,
 ) -> ExactRabiHubbardGroundResult:
     r"""Solve exact Rabi–Hubbard ground state via `gaussianx.fock.ground_state`."""
@@ -803,7 +791,7 @@ def exact_rabi_hubbard_fock_ground(
     e0, psi0 = fock.ground_state(
         H_op,
         v0=v0_j,
-        max_steps=2 * m * max_restarts,
+        max_steps=max_steps,
         tol=tol,
         dense_threshold=dense_threshold,
     )
