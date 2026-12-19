@@ -36,7 +36,7 @@ from gaussianx import lattice, plotting
 from gaussianx.models import kraus_hubbard as kh
 from gaussianx.observable.mean_field import critical_beta, thermal_gap
 from gaussianx.operator.hubbard import Hubbard
-from gaussianx.experiment import write_rows
+from gaussianx.experiment import Config, sweep, write_rows
 from gaussianx.solvers import SolveResult
 
 OUT_DIR = Path(__file__).resolve().parent
@@ -544,99 +544,105 @@ def plot_fig10_spin_axis(s10: dict[str, np.ndarray]) -> None:
 # ---------------------------------------------------------------------------
 
 
+# Figs. 15 and 17: one run per (V_t, u) column of the 21 x 21 (u, mu) grid, so a job array covers the maps.
+TRAP_DIR = OUT_DIR / "runs" / "trap_maps"
+TRAP_VTS = (0.0, 0.05, 0.1, 0.25)
+TRAP_US = tuple(float(u) for u in range(-10, 11))
+TRAP_MUS = np.linspace(-5.0, 5.0, 21)
+
+
+class TrapColumn(Config):
+    """gHFT ground states at every mu of one (V_t, u) column, each the lowest of a start and its displacements."""
+
+    Vt: float
+    u: float
+    tol: float = 1e-8
+    max_steps: int = 5000
+    n_displaced: int = 3
+
+
+def _trap_point(H: Hubbard, u: float, init: kh.FermionGaussian, n_displaced: int, tol: float, max_steps: int):
+    """Lowest gHFT minimum from `init` and seeded 1e-6 displacements; also every start's energy and flag."""
+    starts = [init, *(init.perturb(jax.random.PRNGKey(k), 1e-6) for k in range(n_displaced))]
+    sols = [kh.solve_ghft_ground_state(H, SHAPE, u=u, init=s, tol=tol, max_steps=max_steps) for s in starts]
+    return min(sols, key=lambda sol: float(sol.objective)), [[float(r.objective), bool(r.converged)] for r in sols]
+
+
+def trap_column(cfg: TrapColumn, run) -> tuple[dict, dict]:
+    """Solve one column; exact entries (u <= 0 without a trap, u = 0, saturated corners) are flagged converged.
+
+    Attractive columns warm-start outward from mu = -u/2, where pairing is active, so the pairing never freezes at 0;
+    repulsive columns start every mu from the staggered-spin seed. Every solved point keeps the lowest of the start
+    and `n_displaced` seeded 1e-6 displacements, since exactly symmetric starts can stop on saddles.
+    """
+    t0 = time.perf_counter()
+    Vt, u, pbc = cfg.Vt, cfg.u, cfg.Vt == 0.0
+    n_mu = len(TRAP_MUS)
+    n_center, N_tot, P_pp = np.zeros(n_mu), np.zeros(n_mu), np.zeros(n_mu)
+    converged = np.ones(n_mu, dtype=bool)
+    starts = np.full((n_mu, cfg.n_displaced + 1, 2), np.nan)  # (mu, start, [energy, converged])
+    hamiltonian = lambda mu: kh.kraus_hubbard_hamiltonian(SHAPE, u=u, mu=float(mu), V_trap=Vt, pbc=pbc, shifted_interaction=False)[0]
+
+    def solve(im: int, init: kh.FermionGaussian) -> kh.FermionGaussian:
+        H = hamiltonian(TRAP_MUS[im])
+        sol, per_start = _trap_point(H, u, init, cfg.n_displaced, cfg.tol, cfg.max_steps)
+        converged[im], starts[im] = bool(sol.converged), per_start
+        obs = kh.hubbard_ghft_observables(sol.value, SHAPE)
+        n_center[im], N_tot[im] = float(obs.density_map[4, 4]), float(obs.n_tot)
+        if u < 0.0:
+            P_pp[im] = _kraus_pairing_per_particle(obs) if float(obs.n_tot) > 0.2 else 0.0
+        return sol.value
+
+    if pbc and u <= 0.0:  # exact Bach-Lieb-Solovej solution of the translation-invariant attractive model
+        for im, mu in enumerate(TRAP_MUS):
+            ex = kh.exact_homogeneous_ghft_2d(SHAPE, u=u, mu=float(mu), shifted_interaction=False)
+            n_center[im] = 2.0 * ex.n_per_spin
+            N_tot[im] = 100.0 * n_center[im]
+            P_pp[im] = ex.pairing / n_center[im] if n_center[im] > 1e-6 else 0.0
+    elif u == 0.0:  # non-interacting
+        for im, mu in enumerate(TRAP_MUS):
+            evals, evecs = jnp.linalg.eigh(hamiltonian(mu).hopping)
+            diag_n = 2.0 * jnp.sum((evecs**2) * (evals < 0.0)[None, :], axis=1).reshape(SHAPE)
+            n_center[im], N_tot[im] = float(diag_n[4, 4]), float(jnp.sum(diag_n))
+    elif u < 0.0:
+        im_mid = int(np.argmin(np.abs(TRAP_MUS + 0.5 * u)))
+        mid = solve(im_mid, kh.make_hubbard_ghft_seed(hamiltonian(TRAP_MUS[im_mid]), SHAPE, u=u))
+        for indices in (range(im_mid + 1, n_mu), range(im_mid - 1, -1, -1)):
+            cur = mid
+            for im in indices:
+                mu = float(TRAP_MUS[im])
+                if mu > -0.5 * u + 4.5:  # empty
+                    continue
+                if pbc and mu < -0.5 * u - 4.5:  # full
+                    n_center[im], N_tot[im] = 2.0, 200.0
+                    continue
+                cur = solve(im, cur)
+    else:
+        for im, mu in enumerate(TRAP_MUS):
+            if mu >= 4.25:  # empty
+                continue
+            solve(im, kh.make_hubbard_ghft_seed(hamiltonian(mu), SHAPE, u=u))
+    metrics = {"converged": int(converged.sum()), "points": n_mu, "wall_s": time.perf_counter() - t0}
+    print(f"[Figs 15/17] V_t={Vt:.2f} u={u:+.0f}: {metrics}", flush=True)
+    return metrics, {"n_center": n_center, "N_tot": N_tot, "P_pp": P_pp, "converged": converged, "starts": starts}
+
+
+def trap_columns() -> list[TrapColumn]:
+    return [TrapColumn(Vt=Vt, u=u) for Vt in TRAP_VTS for u in TRAP_US]
+
+
 def compute_stage2_trap_maps(force: bool = False) -> dict[str, np.ndarray]:
+    """Assemble the Fig. 15/17 maps (V_t, mu, u) from the column runs, computing any that are missing."""
     cache = DATA_DIR / "stage2_trap_maps.npz"
     if cache.exists() and not force:
         return dict(np.load(cache, allow_pickle=False))
-
-    t0 = time.perf_counter()
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    Vts = np.array([0.0, 0.05, 0.1, 0.25])
-    us = np.arange(-10, 11, dtype=np.float64)       # 21 values: -10..+10
-    mus = np.linspace(-5.0, 5.0, 21)                # 21 values: -5.0..+5.0 (step 0.5)
-    n_center = np.zeros((4, len(mus), len(us)))
-    N_tot_map = np.zeros((4, len(mus), len(us)))
-    P_pp_map = np.zeros((4, len(mus), len(us)))
-    # Capped on purpose (tol 1e-4 to 1e-5, at most 130 steps); exact entries count as converged.
-    converged = np.ones((4, len(mus), len(us)), dtype=bool)
-
-    for iv, Vt in enumerate(Vts):
-        pbc = float(Vt) == 0.0
-        vt_t0 = time.perf_counter()
-        for ju, u in enumerate(us):
-            if pbc and u <= 0.0:
-                # Exact analytical Bach-Lieb-Solovej for translationally invariant u <= 0
-                for im, mu in enumerate(mus):
-                    ex = kh.exact_homogeneous_ghft_2d(SHAPE, u=float(u), mu=float(mu), shifted_interaction=False)
-                    n_c = 2.0 * ex.n_per_spin
-                    n_center[iv, im, ju] = n_c
-                    N_tot_map[iv, im, ju] = 100.0 * n_c
-                    P_pp_map[iv, im, ju] = (ex.pairing / n_c) if n_c > 1e-6 else 0.0
-                continue
-
-            if u == 0.0:
-                # Exact non-interacting diagonalization for u = 0
-                for im, mu in enumerate(mus):
-                    H, _ = kh.kraus_hubbard_hamiltonian(SHAPE, u=0.0, mu=float(mu), V_trap=float(Vt), pbc=pbc, shifted_interaction=False)
-                    evals, evecs = jnp.linalg.eigh(H.hopping)
-                    occ = (evals < 0.0).astype(jnp.float64)
-                    diag_n = 2.0 * jnp.sum((evecs ** 2) * occ[None, :], axis=1).reshape(SHAPE)
-                    n_center[iv, im, ju] = float(diag_n[4, 4])
-                    N_tot_map[iv, im, ju] = float(jnp.sum(diag_n))
-                    P_pp_map[iv, im, ju] = 0.0
-                continue
-
-            if u < 0.0:
-                # Outward warm-start from mu = -u/2 (active pairing window) so F never freezes at 0
-                idx_mid = int(np.argmin(np.abs(mus - (-0.5 * float(u)))))
-                H_m, _ = kh.kraus_hubbard_hamiltonian(SHAPE, u=float(u), mu=float(mus[idx_mid]), V_trap=float(Vt), pbc=pbc, shifted_interaction=False)
-                sol_m = kh.solve_ghft_ground_state(H_m, SHAPE, u=float(u), tol=1e-5, max_steps=130)
-                converged[iv, idx_mid, ju] = bool(sol_m.converged)
-                obs_m = kh.hubbard_ghft_observables(sol_m.value, SHAPE)
-                n_center[iv, idx_mid, ju] = float(obs_m.density_map[4, 4])
-                N_tot_map[iv, idx_mid, ju] = float(obs_m.n_tot)
-                P_pp_map[iv, idx_mid, ju] = _kraus_pairing_per_particle(obs_m) if float(obs_m.n_tot) > 0.2 else 0.0
-
-                for idx_seq in (range(idx_mid + 1, len(mus)), range(idx_mid - 1, -1, -1)):
-                    cur = sol_m.value
-                    for im in idx_seq:
-                        mu = float(mus[im])
-                        # Fast exact shortcuts deep inside saturated empty / full regimes
-                        if mu > -0.5 * float(u) + 4.5:
-                            n_center[iv, im, ju] = 0.0
-                            N_tot_map[iv, im, ju] = 0.0
-                            P_pp_map[iv, im, ju] = 0.0
-                            continue
-                        if float(Vt) == 0.0 and mu < -0.5 * float(u) - 4.5:
-                            n_center[iv, im, ju] = 2.0
-                            N_tot_map[iv, im, ju] = 200.0
-                            P_pp_map[iv, im, ju] = 0.0
-                            continue
-                        H, _ = kh.kraus_hubbard_hamiltonian(SHAPE, u=float(u), mu=mu, V_trap=float(Vt), pbc=pbc, shifted_interaction=False)
-                        sol = kh.solve_ghft_ground_state(H, SHAPE, u=float(u), init=cur, tol=1e-5, max_steps=100)
-                        converged[iv, im, ju] = bool(sol.converged)
-                        cur = sol.value
-                        obs = kh.hubbard_ghft_observables(sol.value, SHAPE)
-                        n_center[iv, im, ju] = float(obs.density_map[4, 4])
-                        N_tot_map[iv, im, ju] = float(obs.n_tot)
-                        P_pp_map[iv, im, ju] = _kraus_pairing_per_particle(obs) if float(obs.n_tot) > 0.2 else 0.0
-            else:
-                # Repulsive u > 0: cold-start with weak AFM seed so particle number adjusts cleanly
-                for im, mu in enumerate(mus):
-                    mu_f = float(mu)
-                    if mu_f >= 4.25:
-                        n_center[iv, im, ju] = 0.0
-                        N_tot_map[iv, im, ju] = 0.0
-                        continue
-                    H, _ = kh.kraus_hubbard_hamiltonian(SHAPE, u=float(u), mu=mu_f, V_trap=float(Vt), pbc=pbc, shifted_interaction=False)
-                    sol = kh.solve_ghft_ground_state(H, SHAPE, u=float(u), init=None, tol=1e-4, max_steps=90)
-                    converged[iv, im, ju] = bool(sol.converged)
-                    obs = kh.hubbard_ghft_observables(sol.value, SHAPE)
-                    n_center[iv, im, ju] = float(obs.density_map[4, 4])
-                    N_tot_map[iv, im, ju] = float(obs.n_tot)
-        print(f"[Figs 15/17] V_t={Vt:.2f} 21x21 grid done in {time.perf_counter()-vt_t0:.1f}s (total {time.perf_counter()-t0:.1f}s)")
-
-    out = {"Vts": Vts, "us": us, "mus": mus, "n_center": n_center, "N_tot": N_tot_map, "P_pp": P_pp_map, "converged": converged}
+    columns = {(c.Vt, c.u): run.load_arrays() for run in sweep(trap_columns(), trap_column, root=TRAP_DIR)
+               for c in [run.load_config(TrapColumn)]}
+    stack = lambda key: np.stack([np.stack([columns[Vt, u][key] for u in TRAP_US], axis=-1) for Vt in TRAP_VTS])
+    out = {"Vts": np.array(TRAP_VTS), "us": np.array(TRAP_US), "mus": TRAP_MUS}
+    out |= {key: stack(key) for key in ("n_center", "N_tot", "P_pp", "converged")}
+    out["start_energies"] = stack("starts")[..., 0, :]  # (V_t, mu, start, u): NaN where the entry is exact
     np.savez_compressed(cache, **out)
     return out
 
@@ -1370,12 +1376,18 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="1-to-1 reproduction of Kraus & Cirac (arXiv:1005.5284)")
     parser.add_argument("--plot-only", action="store_true", help="Skip computation and re-plot from cached data_1005/")
     parser.add_argument("--force", action="store_true", help="Force recomputation of all stages")
+    parser.add_argument("--trap-shard", nargs=2, type=int, metavar=("I", "N"), help="Run every N-th Fig. 15/17 (V_t, u) column from column I on (one task of a job array).")
+    parser.add_argument("--trap-collect", action="store_true", help="Rebuild the Fig. 15/17 maps from the stored column runs and replot from the other caches.")
     args = parser.parse_args()
 
     with jax.enable_x64():
-        if args.plot_only:
+        if args.trap_shard:
+            i, n = args.trap_shard
+            sweep(trap_columns()[i::n], trap_column, root=TRAP_DIR)
+            return
+        if args.plot_only or args.trap_collect:
             s1 = dict(np.load(DATA_DIR / "stage1_homogeneous.npz", allow_pickle=False))
-            s2 = dict(np.load(DATA_DIR / "stage2_trap_maps.npz", allow_pickle=False))
+            s2 = compute_stage2_trap_maps(force=args.trap_collect)
             s3 = dict(np.load(DATA_DIR / "stage3_trapped.npz", allow_pickle=False))
             s4 = dict(np.load(DATA_DIR / "stage4_ramps.npz", allow_pickle=False))
             s10 = dict(np.load(DATA_DIR / "fig10_spin_axis.npz", allow_pickle=False))

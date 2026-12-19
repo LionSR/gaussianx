@@ -9,9 +9,10 @@ Strict 1-to-1 reproduction of Table I and Fig. 2(a-c) (excluding schematics Figs
      matching `deFinetti_numerics.pdf`'s exact layout without jamming Table I into Fig. 2.
 
 Usage:
-  python -B benchmarks/kraus_hubbard/reproduce_1305_4577.py              # compute missing & plot Fig. 2
-  python -B benchmarks/kraus_hubbard/reproduce_1305_4577.py --force      # recompute all 3 Table I pts
-  python -B benchmarks/kraus_hubbard/reproduce_1305_4577.py --plot-only  # instant re-plot from cache
+  python -B benchmarks/kraus_hubbard/reproduce_1305_4577.py                  # compute missing points & plot Fig. 2
+  python -B benchmarks/kraus_hubbard/reproduce_1305_4577.py --table1-point I  # one task of a job array
+  python -B benchmarks/kraus_hubbard/reproduce_1305_4577.py --force          # rebuild Table I and Fig. 2 from the runs
+  python -B benchmarks/kraus_hubbard/reproduce_1305_4577.py --plot-only      # instant re-plot from cache
 """
 
 from __future__ import annotations
@@ -36,13 +37,14 @@ from gaussianx.models import kraus_hubbard as kh
 from gaussianx.observable import pairing_witness
 from gaussianx.solvers import SolveResult
 from gaussianx.vqs import FermionGaussian, QuartetGaussian
-from gaussianx.experiment import write_rows
+from gaussianx.experiment import Config, sweep, write_rows
 
 OUT_DIR = Path(__file__).resolve().parent
 WEB_DIR = OUT_DIR.parents[1] / "docs" / "assets" / "benchmarks" / "kraus_hubbard"
 SHAPE = (10, 10)
 CORR_CACHE = OUT_DIR / "1305_4577_corr6.npz"
 TABLE1_CSV = OUT_DIR / "1305_4577_table1.csv"
+TABLE1_DIR = OUT_DIR / "runs" / "table1_1305"
 
 # Published Table I targets of arXiv:1305.4577 (10x10 PBC repulsive Hubbard)
 TABLE1_REF = [
@@ -129,136 +131,90 @@ def _lowest_ghft(H, U: float, seed: FermionGaussian, *, normal_only: bool, n_dis
     return min(sols, key=lambda sol: float(sol.objective))
 
 
-def compute_corr6_only() -> dict[str, np.ndarray]:
-    """Compute and cache the (U, mu) = (6, -1.5), N=98 FSBS_4 correlation functions for Fig. 2."""
+class Table1Point(Config):
+    """One (U, mu) point of Table I on the 10 x 10 torus (row `index` of `TABLE1_REF`)."""
+
+    index: int
+    max_steps: int = 20000
+
+
+def table1_point(cfg: Table1Point, run) -> tuple[dict, dict]:
+    """gHFT at the matched N and grand canonically, FSBS_4 from a fixed-N and a Bogoliubov-mixed dimer tiling.
+
+    Returns the Table I row and the spin correlations of the fixed-N FSBS_4 state (Fig. 2 at (6, -1.5)).
+    """
     t0 = time.perf_counter()
-    U, mu, ref_N = 6.0, -1.5, 98
+    U, mu, ref_N, ref_Eg, ref_Eq, ref_M = TABLE1_REF[cfg.index]
     H, _ = kh.kraus_hubbard_hamiltonian(SHAPE, u=U, mu=mu, pbc=True, shifted_interaction=False)
-    beta_init = float(-0.5 * np.arctan(U / 4.0))
-    q_fixed = QuartetGaussian.dimer_tiling(
-        SHAPE, n_occ_dimers=ref_N // 2, beta=beta_init, empty_beta=0.05, bog_scale=0.0
-    )
-    sol_q_fixed = kh.optimize_quartet_hubbard(
-        H, q_fixed, tol=1e-7, max_steps=2200
-    )
-    C_y, A_y, S_k = sol_q_fixed.value.spin_correlations_from_origin(SHAPE, origin=0)
-    corr_6 = {
-        "C_y": np.asarray(C_y),
-        "A_y": np.asarray(A_y),
-        "S_k": np.asarray(S_k),
-        "E_FSBS4_doped": np.asarray(float(sol_q_fixed.objective)),
-        "converged": np.asarray(bool(sol_q_fixed.converged)),
-    }
-    np.savez_compressed(CORR_CACHE, **corr_6)
-    print(
-        f"[1305.4577 Fig. 2 corr6] Done in {time.perf_counter()-t0:.1f}s: "
-        f"E={float(sol_q_fixed.objective):.4f}, C(0,0)={float(C_y[0,0]):.4f}, S(pi,pi)={float(S_k[5,5]):.2f}"
-    )
-    return corr_6
-
-
-def run_table1_10x10() -> tuple[list[dict[str, float]], dict[str, np.ndarray]]:
-    """Run all three Table I (U, mu) points on 10x10 PBC repulsive Hubbard."""
-    t0 = time.perf_counter()
-    results: list[dict[str, float]] = []
-    corr_6: dict[str, np.ndarray] = {}
 
     x_grid = jnp.arange(10)[:, None]
     y_grid = jnp.arange(10)[None, :]
     stag = ((-1.0) ** (x_grid + y_grid)).reshape(-1).astype(jnp.float64)
+    n_each = ref_N // 2
+    _, u_dn = jnp.linalg.eigh(H.hopping + 0.3 * U * jnp.diag(stag))
+    _, u_up = jnp.linalg.eigh(H.hopping - 0.3 * U * jnp.diag(stag))
+    C_dn = u_dn[:, :n_each] @ u_dn[:, :n_each].T
+    C_up = u_up[:, :n_each] @ u_up[:, :n_each].T
+    seed_fixed = FermionGaussian.from_density(jax.scipy.linalg.block_diag(C_dn, C_up))
+    sol_g_fixed = _lowest_ghft(H, U, seed_fixed, normal_only=True)
+    sol_g_gc = _lowest_ghft(H, U, kh.make_hubbard_ghft_seed(H, SHAPE, u=U), normal_only=False)
 
-    for idx_pt, (U, mu, ref_N, ref_Eg, ref_Eq, ref_M) in enumerate(TABLE1_REF):
-        pt_t0 = time.perf_counter()
-        H, _ = kh.kraus_hubbard_hamiltonian(SHAPE, u=U, mu=mu, pbc=True, shifted_interaction=False)
+    beta_init = float(-0.5 * np.arctan(U / 4.0))
+    q_fixed = QuartetGaussian.dimer_tiling(
+        SHAPE, n_occ_dimers=ref_N // 2, beta=beta_init, empty_beta=0.05, bog_scale=0.0
+    )
+    sol_q_fixed = kh.optimize_quartet_hubbard(H, q_fixed, tol=1e-7, max_steps=cfg.max_steps)
+    q_bog = QuartetGaussian.dimer_tiling(
+        SHAPE, n_occ_dimers=ref_N // 2, beta=beta_init, empty_beta=0.05,
+        bog_scale=0.35, key=jax.random.PRNGKey(100 + cfg.index),
+    )
+    sol_q_bog = kh.optimize_quartet_hubbard(H, q_bog, tol=1e-7, max_steps=cfg.max_steps)
+    best_sol = min((sol_q_fixed, sol_q_bog), key=lambda sol: float(sol.objective))
+    q_doped: QuartetGaussian = sol_q_fixed.value
+    C_y, A_y, S_k = q_doped.spin_correlations_from_origin(SHAPE, origin=0)
 
-        n_each = ref_N // 2
-        h_mat = H.hopping
-        h_dn = h_mat + 0.3 * U * jnp.diag(stag)
-        h_up = h_mat - 0.3 * U * jnp.diag(stag)
-        _, u_dn = jnp.linalg.eigh(h_dn)
-        _, u_up = jnp.linalg.eigh(h_up)
-        C_dn = u_dn[:, :n_each] @ u_dn[:, :n_each].T
-        C_up = u_up[:, :n_each] @ u_up[:, :n_each].T
-        seed_fixed = FermionGaussian.from_density(jax.scipy.linalg.block_diag(C_dn, C_up))
-        sol_g_fixed = _lowest_ghft(H, U, seed_fixed, normal_only=True)
-        sol_g_gc = _lowest_ghft(H, U, kh.make_hubbard_ghft_seed(H, SHAPE, u=U), normal_only=False)
-        E_ghft_matched = float(sol_g_fixed.objective)
-        E_ghft_gc = float(sol_g_gc.objective)
-        N_ghft_gc = float(jnp.real(jnp.trace(sol_g_gc.value.density_matrix)))
+    row = {
+        "U": U,
+        "mu": mu,
+        "ref_N": float(ref_N),
+        "ref_E_gHFT": ref_Eg,
+        "ref_E_FSBS4": ref_Eq,
+        "ref_M": ref_M,
+        "N_gHFT_gc": float(jnp.real(jnp.trace(sol_g_gc.value.density_matrix))),
+        "E_gHFT_matchedN": float(sol_g_fixed.objective),
+        "E_gHFT_gc": float(sol_g_gc.objective),
+        "N_FSBS4_doped": float(q_doped.n_particles()),
+        "E_FSBS4_doped": float(sol_q_fixed.objective),
+        "M_FSBS4_doped": _best_pairing_witness(q_doped, seeds=(0, 1)),
+        "N_FSBS4_best": float(best_sol.value.n_particles()),
+        "E_FSBS4_best": float(best_sol.objective),
+        "M_FSBS4_best": _best_pairing_witness(best_sol.value, seeds=(0, 1)),
+        "M_gHFT": _best_pairing_witness(sol_g_gc.value, seeds=(0,)),
+        "C00": float(C_y[0, 0]),
+        "S_pipi": float(S_k[5, 5]),
+        "steps_FSBS4_doped": int(sol_q_fixed.steps),
+        "steps_FSBS4_best": int(best_sol.steps),
+        "converged_gHFT_matchedN": bool(sol_g_fixed.converged),
+        "converged_gHFT_gc": bool(sol_g_gc.converged),
+        "converged_FSBS4_doped": bool(sol_q_fixed.converged),
+        "converged_FSBS4_best": bool(best_sol.converged),
+        "wall_s": time.perf_counter() - t0,
+    }
+    print(f"[Table I] (U={U:.0f}, mu={mu:.1f}): {row}", flush=True)
+    return row, {"C_y": np.asarray(C_y), "A_y": np.asarray(A_y), "S_k": np.asarray(S_k)}
 
-        beta_init = float(-0.5 * np.arctan(U / 4.0))
-        q_fixed = QuartetGaussian.dimer_tiling(
-            SHAPE, n_occ_dimers=ref_N // 2, beta=beta_init, empty_beta=0.05, bog_scale=0.0
-        )
-        sol_q_fixed = kh.optimize_quartet_hubbard(
-            H, q_fixed, tol=1e-7, max_steps=2200
-        )
-        q_bog = QuartetGaussian.dimer_tiling(
-            SHAPE, n_occ_dimers=ref_N // 2, beta=beta_init, empty_beta=0.05,
-            bog_scale=0.35, key=jax.random.PRNGKey(100 + idx_pt),
-        )
-        sol_q_bog = kh.optimize_quartet_hubbard(
-            H, q_bog, tol=1e-7, max_steps=2200
-        )
 
-        best_sol = sol_q_bog if float(sol_q_bog.objective) < float(sol_q_fixed.objective) else sol_q_fixed
-        q_opt: QuartetGaussian = best_sol.value
-        q_doped: QuartetGaussian = sol_q_fixed.value
-
-        M_ghft = _best_pairing_witness(sol_g_gc.value, seeds=(0,))
-        M_doped = _best_pairing_witness(q_doped, seeds=(0, 1))
-        M_best = _best_pairing_witness(q_opt, seeds=(0, 1))
-
-        C_y, A_y, S_k = q_doped.spin_correlations_from_origin(SHAPE, origin=0)
-        S_pipi = float(S_k[5, 5])
-        C00 = float(C_y[0, 0])
-
-        row = {
-            "U": U,
-            "mu": mu,
-            "ref_N": float(ref_N),
-            "ref_E_gHFT": ref_Eg,
-            "ref_E_FSBS4": ref_Eq,
-            "ref_M": ref_M,
-            "N_gHFT_gc": N_ghft_gc,
-            "E_gHFT_matchedN": E_ghft_matched,
-            "E_gHFT_gc": E_ghft_gc,
-            "N_FSBS4_doped": float(q_doped.n_particles()),
-            "E_FSBS4_doped": float(sol_q_fixed.objective),
-            "M_FSBS4_doped": M_doped,
-            "N_FSBS4_best": float(q_opt.n_particles()),
-            "E_FSBS4_best": float(best_sol.objective),
-            "M_FSBS4_best": M_best,
-            "M_gHFT": M_ghft,
-            "C00": C00,
-            "S_pipi": S_pipi,
-            "steps": float(sol_q_fixed.steps),
-            "converged_gHFT_matchedN": bool(sol_g_fixed.converged),
-            "converged_gHFT_gc": bool(sol_g_gc.converged),
-            "converged_FSBS4_doped": bool(sol_q_fixed.converged),
-            "converged_FSBS4_best": bool(best_sol.converged),
-        }
-        results.append(row)
-        print(
-            f"[Table I] (U={U:.0f}, mu={mu:.1f}) [{time.perf_counter()-pt_t0:.1f}s]: "
-            f"E_gHFT(N={ref_N})={E_ghft_matched:.4f} (ref {ref_Eg:.4f}) | "
-            f"E_FSBS4(doped N={row['N_FSBS4_doped']:.0f})={row['E_FSBS4_doped']:.4f} (M={M_doped:.3f}, ref {ref_Eq:.4f}/{ref_M}) | "
-            f"E_FSBS4(best N={row['N_FSBS4_best']:.0f})={row['E_FSBS4_best']:.4f} (M={M_best:.3f}) | "
-            f"S(pi,pi)={S_pipi:.2f}"
-        )
-
-        if U == 6.0 and mu == -1.5:
-            corr_6 = {
-                "C_y": np.asarray(C_y),
-                "A_y": np.asarray(A_y),
-                "S_k": np.asarray(S_k),
-                "E_FSBS4_doped": np.asarray(float(sol_q_fixed.objective)),
-            }
-            np.savez_compressed(CORR_CACHE, **corr_6)
-
-    write_rows(TABLE1_CSV, results)
-    print(f"[1305.4577] Total 10x10 runtime: {time.perf_counter()-t0:.1f}s")
-    return results, corr_6
+def run_table1_10x10() -> dict[str, np.ndarray]:
+    """Run any missing Table I points, write the table and cache the (6, -1.5) correlations for Fig. 2."""
+    runs = sweep([Table1Point(index=i) for i in range(len(TABLE1_REF))], table1_point, root=TABLE1_DIR)
+    write_rows(TABLE1_CSV, [run.metrics for run in runs])
+    fig2 = runs[2]
+    corr_6 = fig2.load_arrays() | {
+        "E_FSBS4_doped": np.asarray(fig2.metrics["E_FSBS4_doped"]),
+        "converged": np.asarray(fig2.metrics["converged_FSBS4_doped"]),
+    }
+    np.savez_compressed(CORR_CACHE, **corr_6)
+    return corr_6
 
 
 def make_figure(corr_6: dict[str, np.ndarray]) -> None:
@@ -325,21 +281,20 @@ def make_figure(corr_6: dict[str, np.ndarray]) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="1-to-1 reproduction of Kraus, Lewenstein & Cirac (arXiv:1305.4577)")
     parser.add_argument("--plot-only", action="store_true", help="Re-plot Fig. 2 from cached 1305_4577_corr6.npz")
-    parser.add_argument("--force", action="store_true", help="Force full Table I + Fig. 2 recomputation")
+    parser.add_argument("--force", action="store_true", help="Rebuild Table I and Fig. 2 from the point runs, running missing ones")
+    parser.add_argument("--table1-point", type=int, metavar="I", help="Run only Table I point I (one task of a job array).")
     args = parser.parse_args()
 
     with jax.enable_x64():
-        if args.plot_only and CORR_CACHE.exists():
+        if args.table1_point is not None:
+            sweep([Table1Point(index=args.table1_point)], table1_point, root=TABLE1_DIR)
+            return
+        if args.plot_only or (not args.force and CORR_CACHE.exists()):
             corr_6 = dict(np.load(CORR_CACHE, allow_pickle=False))
-        elif not args.force and TABLE1_CSV.exists() and CORR_CACHE.exists():
-            corr_6 = dict(np.load(CORR_CACHE, allow_pickle=False))
-        elif not args.force and TABLE1_CSV.exists():
-            verify_h4_limits()
-            corr_6 = compute_corr6_only()
         else:
             verify_h4_limits()
             verify_2x2_exact()
-            _, corr_6 = run_table1_10x10()
+            corr_6 = run_table1_10x10()
         make_figure(corr_6)
 
 
