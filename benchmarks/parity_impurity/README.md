@@ -35,6 +35,13 @@ JAX_PLATFORMS=cpu .venv/bin/python -u benchmarks/parity_impurity/reproduce_2501_
 # arXiv:1904.00932 (Figs. 3-11)
 JAX_PLATFORMS=cpu .venv/bin/python -u benchmarks/parity_impurity/reproduce_1904_00932.py
 
+# arXiv:1801.05825 Figs. 1-4 at the published sizes (L = 400 chains, L = 200 leads): one cached
+# run per parameter point, about 1,000 core-hours in single-thread processes on a cluster
+python benchmarks/parity_impurity/reproduce_1801_05825.py --stage list
+python benchmarks/parity_impurity/reproduce_1801_05825.py --stage run --points 0 1 2 3
+python benchmarks/parity_impurity/reproduce_1801_05825.py --stage assemble   # runs -> data_1801/
+python benchmarks/parity_impurity/reproduce_1801_05825.py --stage plot       # data_1801/ -> figures
+
 # Re-render any figure from saved data
 JAX_PLATFORMS=cpu .venv/bin/python benchmarks/parity_impurity/bench_fig1_kondo_qpt.py --plot-only
 JAX_PLATFORMS=cpu .venv/bin/python benchmarks/parity_impurity/bench_fig2_kondo_quench.py --plot-only
