@@ -156,7 +156,7 @@ notes:
     tags: [sampling, method]
     refs: [1405-fig5]
     body: |-
-      The paper does not state a weighting. An unweighted fit to the points of its source figure in the arXiv e-print reproduces its printed parameters, so we fit unweighted too. The same fit of $a e^{-bN_v}+c$ to our 2,250 samples gives $c=1.207\pm0.002$ against the paper's $1.204\pm0.003$ (95% intervals), but $a=0.112\pm0.005$ and $b=0.040\pm0.004$ against $0.101\pm0.005$ and $0.033\pm0.004$. Our per-size means lie within 2.1 standard errors of the paper's fitted curve for $N_v\ge20$ and 3.1 at $N_v=10$; $a$ and $b$ are set mostly by the few smallest tori and our disorder realizations differ from the paper's, so only $c$ is compared closely. Weighting each sample by the inverse variance at its size gives $a=0.106\pm0.007$, $b=0.036\pm0.004$, $c=1.205\pm0.002$; this is not the paper's method and is kept only as a check.
+      The paper does not state a weighting. We report the unweighted fit and keep the weighted one as a check. The unweighted fit of $a e^{-bN_v}+c$ to our 2,250 samples gives $c=1.207\pm0.002$ against the paper's $1.204\pm0.003$ (95% intervals), but $a=0.112\pm0.005$ and $b=0.040\pm0.004$ against $0.101\pm0.005$ and $0.033\pm0.004$. Our per-size means lie within 2.1 standard errors of the paper's fitted curve for $N_v\ge20$ and 3.1 at $N_v=10$; $a$ and $b$ are set mostly by the few smallest tori and our disorder realizations differ from the paper's, so only $c$ is compared closely. Weighting each sample by the inverse variance at its size gives $a=0.106\pm0.007$, $b=0.036\pm0.004$, $c=1.205\pm0.002$; this is not the paper's method and is kept only as a check.
 
       Above $15\times15$ the lowest eigenvalue of $H_{\mathrm{dis}}^2$ comes from SciPy's `eigsh` on matrix-free FFT products (`gaussianx.geometry.krylov.eigsh`), which raises unless every sample meets the residual tolerance $10^{-9}$. At $N_v=20$ these gaps agree with dense diagonalization to $2.9\times10^{-15}$. The earlier unchecked restarted-Lanczos kernel gave gaps up to $2.6\times10^{-5}$ higher (69 of 2,250 samples, largest at $N_v=90$); the fitted parameters are unchanged at the printed precision.
 
@@ -417,7 +417,7 @@ content:
         image: kraus_wahl_gfpeps/repro_1405_fig2.webp
         alt: Log-log decay along the axis and diagonal
       result: |-
-        On the paper's 2,000 × 2,000 lattice, the fitted slopes for steps 10 through 80 are $-3.05$ along an axis and $-2.99$ along the diagonal, against the paper's $-3.05$. These depend on the distance range rather than the lattice: on 4,000 × 4,000 they change by less than $0.004$. Fits from step 10 to a quarter of the grid move toward $3$ as the lattice grows, from $-3.01$ and $-3.07$ on 500 × 500 to $-2.99$ and $-3.04$ on 4,000 × 4,000, as the paper states.
+        On the paper's 2,000 × 2,000 lattice, the fitted slopes for steps 10 through 80 are $-3.05$ along an axis and $-2.99$ along the diagonal, against the paper's $-3.05$. These depend on the distance range rather than the lattice: on 4,000 × 4,000 they change by less than $0.004$. Fits from step 10 to a quarter of the grid come within $0.005$ (axis) and $0.04$ (diagonal) of $3$ on 4,000 × 4,000, from $-3.01$ and $-3.07$ on 500 × 500; the paper states that the exponent converges to $3$.
 
   - section: Fig. 3 · Parent Hamiltonian
     id: wahl-2014-fig-3
@@ -555,7 +555,7 @@ content:
         image: kraus_wahl_gfpeps/repro_1405_fig10.webp
         alt: Hopping amplitude as a function of distance along the boundary
       result: |-
-        With the paper's $20{,}000$ boundary sites, periodic around the cylinder as for Fig. 9, the log-log slope over $100\le y\le2000$ is $-0.883$ and the local slope near $y=2000$ is $-0.926$. Antiperiodic boundaries change the amplitudes by up to 6.1% and give $-0.862$ and $-0.863$; on $80{,}000$ periodic sites the slopes are $-0.870$ and $-0.886$. So at $y\lesssim2000$ the curve on $20{,}000$ sites still carries finite-size effects of a few percent, in the paper as here. The form $(A\ln y+B)/y$ of Appendix C fits the $20{,}000$-site curve for $y\ge100$ to 2.5%. The paper's slope of $-1$ is the asymptote, which the plotted range approaches only logarithmically.
+        With the paper's $20{,}000$ boundary sites, periodic around the cylinder as for Fig. 9, the log-log slope over $100\le y\le2000$ is $-0.883$ and the local slope near $y=2000$ is $-0.926$. Antiperiodic boundaries change the amplitudes by up to 6.1% and give $-0.862$ and $-0.863$; on $80{,}000$ periodic sites the slopes are $-0.870$ and $-0.886$. So at $y\lesssim2000$ the curve on $20{,}000$ sites still carries finite-size effects of a few percent. The form $(A\ln y+B)/y$ of Appendix C fits the $20{,}000$-site curve for $y\ge100$ to 2.5%. The paper's slope of $-1$ is the asymptote, which the plotted range approaches only logarithmically. With periodic boundaries the $k_y=0$ term of the boundary Hamiltonian is exactly zero (the inter-edge mode), so the transform is well defined and that term does not change the slopes.
 
   - section: Fig. 12 · Edges of a Chern insulator
     id: wahl-2014-fig-12
@@ -689,7 +689,7 @@ comparison:
     - target: "Wahl et al. (2014) · [Fig. 10][chiral.1405-fig10]"
       calculation: "[Boundary hopping](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-10)"
       limits: >-
-        With 20,000 periodic sites the slope is $-0.883$ over $100\le y\le2000$ and $-0.926$ near $y=2000$, approaching the paper's asymptotic $-1$ as $\ln(y)/y$ does. Antiperiodic boundaries give $-0.862$.
+        With 20,000 periodic sites the slope is $-0.883$ over $100\le y\le2000$; 80,000 sites give $-0.870$, and the local slope near $y=2000$ ($-0.926$, $-0.886$ on 80,000 sites) is not converged in size. The approach to the paper's asymptotic $-1$ follows $\ln(y)/y$. Antiperiodic boundaries give $-0.862$.
     - target: "Wahl et al. (2014) · [Fig. 12][chiral.1405-fig12]"
       calculation: "[Boundary spectrum and edge coupling](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-12)"
       limits: >-

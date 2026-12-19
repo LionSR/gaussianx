@@ -95,7 +95,7 @@ Choose a task to see what the paper reports and what still needs checking. You c
     **Partial** **System size** Compare the profile along the published path, returning along the diagonal.
 
 - [ ] **[Wahl, Haßler, Tu, Cirac & Schuch (2014) · Fig. 2](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-2)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wahl-bulk)<br>
-     Compare the axial and diagonal slopes with the smaller grid at matching separations.
+     Compare the axial and diagonal slopes with the paper's exponent and check them against the other grid sizes.
 
 - [ ] **[Wahl, Haßler, Tu, Cirac & Schuch (2014) · Fig. 5](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-5)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wahl-disorder)<br>
      Fit an exponential plus a constant and compare the extrapolated value with the paper.

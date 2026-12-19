@@ -35,7 +35,7 @@ The [recorded run](timings.json) used JAX on an Apple Silicon CPU with 10 logica
 | ------------------------ | ------: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `kraus` (`0904.4667`)    | 13.81 s | $2\times 2$ Fock check (`12` modes, $2^{12}$ dim); $4097\times 4097$ critical FFT; $10\times 10$ variational $p+ip$ ($\chi = 1, 2, 3$)                                                              |
 | `wahl1308` (`1308.0316`) | 91.31 s | $500\times 500$ analytical $C_4$ correlations; $10\times 10$ QWZ two-stage L-BFGS fits ($\chi = 2, 4, 6, 8$); 18 thermal & 13 $e_S$ variational solves ($\chi = 2$)                                 |
-| `wahl1405` (`1405.0447`) | — | $21\times 21$ $(\mu_0,\nu_0)$ phase grid; bulk grids up to $4000^2$; $N_v \le 4600$ entropy; $N_v = 20{,}000$ boundary hopping; $225$ disorder realizations per $N_v \in \{10, \ldots, 100\}$ via matrix-free 2D-FFT products and SciPy `eigsh` with checked convergence |
+| `wahl1405` (`1405.0447`) | ≈13 min (4 cores) | $21\times 21$ $(\mu_0,\nu_0)$ phase grid; bulk grids up to $4000^2$; $N_v \le 4600$ entropy; $N_v = 20{,}000$ boundary hopping; $225$ disorder realizations per $N_v \in \{10, \ldots, 100\}$ via matrix-free 2D-FFT products and SciPy `eigsh` with checked convergence |
 | `plot`                   |  6.04 s | 18 WebP plots and 3 vector PDFs                                                                                                                                                                     |
 
 ## Kraus, Schuch, Verstraete & Cirac (2010)

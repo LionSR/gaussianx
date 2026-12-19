@@ -3,8 +3,9 @@ evidence: benchmarks/gfpeps/wahl_1405_boundary_hopping.csv
 comparison: >-
   With N_v = 20,000 boundary sites, as in the paper, and periodic boundaries around
   the cylinder as for Fig. 9, the log-log slope of the hopping amplitude over
-  100 <= y <= 2000 is -0.883 and the local slope near y = 2000 is -0.926, approaching
-  the asymptotic -1 that the paper describes, as ln(y)/y does.
+  100 <= y <= 2000 is -0.883 (-0.870 on 80,000 sites). The local slope near
+  y = 2000, -0.926 (-0.886 on 80,000 sites), is not converged in size; the approach
+  to the asymptotic -1 that the paper describes follows ln(y)/y.
 limits: >-
   The paper does not state the boundary condition. Antiperiodic boundaries change the
   amplitudes by up to 6.1% and give -0.862 and -0.863 (column hop_amp_apbc); on

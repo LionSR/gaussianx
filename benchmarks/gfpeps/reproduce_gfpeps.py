@@ -100,7 +100,8 @@ class Wahl1405Task(GfPEPSTask):
     n_phase_grid: int = 21
     n_ky: int = 240
     boundary_doublings: int = 18
-    # Fig. 10: 2 * 10^4 boundary sites, hopping shown for y <= 2000; a half-size run checks the tail.
+    # Fig. 10: 2 * 10^4 boundary sites, hopping shown for y <= 2000, periodic around the cylinder;
+    # antiperiodic and four-times-larger runs check the tail.
     n_hop: int = 20000
     hop_y_max: int = 2000
     # Fig. 2: the 2000 x 2000 lattice; the other grids show how the exponent converges.
@@ -126,7 +127,7 @@ class Wahl1405DisorderPoint(Config):
 
     @property
     def slug(self) -> str:
-        return f"wahl1405-gap-N{self.nv}-s{self.samples}-{self.method}"
+        return f"wahl1405-gap-N{self.nv}-s{self.samples}-{self.method}-checked"
 
 
 class GfPEPSRunConfig(Config):
