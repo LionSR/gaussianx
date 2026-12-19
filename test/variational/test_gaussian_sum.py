@@ -42,6 +42,7 @@ from gaussianx.vqs import (
     project_translation,
     project_u1_number,
 )
+from gaussianx.vqs.gaussian_sum import _pairwise_map
 import pytest
 
 
@@ -578,6 +579,39 @@ def test_chunked_hamiltonian_matrix_gradient_memory():
         jax.tree.map(functools.partial(assert_allclose, rtol=1e-11, atol=1e-11), chunked(st), full(st))
         temp = [c.memory_analysis().temp_size_in_bytes for c in (full, chunked)]
         assert temp[1] < 0.2 * temp[0], temp
+
+
+@pytest.mark.slow
+def test_hermitian_pair_matrices_match_full_evaluation():
+    """Upper-triangle evaluation of Hermitian pair matrices equals the full one, with gradients."""
+    with jax.enable_x64():
+        N, K, M = 8, 4, 5
+        H_op = Hubbard(jnp.asarray(ng.lattice.PeriodicLattice.chain(N).hopping_matrix(t=1.0)), 2.0)
+        rng = np.random.default_rng(11)
+        st = GaussianSum.from_branches(
+            jnp.asarray(rng.normal(size=M) + 1j * rng.normal(size=M)),
+            [SpinSlater(*(jnp.asarray(_random_unitary(rng, N)[:, :K]) for _ in range(2))) for _ in range(M)],
+        )
+        close = functools.partial(assert_allclose, atol=1e-12)
+
+        for chunk in (None, 4):
+            jax.tree.map(
+                close,
+                contraction.hamiltonian_matrix(H_op, st, chunk_size=chunk, hermitian=True),
+                contraction.hamiltonian_matrix(H_op, st, chunk_size=chunk),
+            )
+            ref = _pairwise_map(
+                lambda a, b: contraction._overlap_h_h2_pair(H_op, a, b), st.branches, chunk_size=chunk
+            )
+            jax.tree.map(close, contraction.hamiltonian_squared_matrix(H_op, st, chunk_size=chunk), ref)
+
+        def energy(b, hermitian):
+            S_m, H_m = contraction.hamiltonian_matrix(
+                H_op, GaussianSum(coeffs=st.coeffs, branches=b), chunk_size=4, hermitian=hermitian
+            )
+            return jnp.real(jnp.vdot(st.coeffs, H_m @ st.coeffs) / jnp.vdot(st.coeffs, S_m @ st.coeffs))
+
+        jax.tree.map(close, jax.grad(energy)(st.branches, True), jax.grad(energy)(st.branches, False))
 
 
 def test_boson_varpro_approaches_the_vacuum():
