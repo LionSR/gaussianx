@@ -24,6 +24,7 @@ import numpy as np
 import pandas as pd
 
 from gaussianx import plotting
+from gaussianx.experiment import read_arrays, write_arrays
 from gaussianx.models import holstein
 from gaussianx.observable.mean_field import thermal_gap
 from gaussianx.models.ngsed import PeriodicLattice, bond_form_factor
@@ -219,7 +220,7 @@ def compute_all(resume: bool = False) -> None:
         print(f"[1910 Figs 3 & 15] done in {time.perf_counter()-t0:.1f}s", flush=True)
 
     # --- Fig. 4: Full BZ S(q) and N(q) ---
-    if resume and (DATA_DIR / "fig4_bz.npz").exists():
+    if resume and (DATA_DIR / "fig4_bz.nc").exists():
         print("[1910 Fig 4] cached", flush=True)
     else:
         t0 = time.perf_counter()
@@ -228,14 +229,14 @@ def compute_all(resume: bool = False) -> None:
         obs_afm = ngsed_observables(lat8, st_afm, U=10.0, omega=5.0, g=g45)
         st_cdw = solve_ngsed_ground(lat8, 4, 4, U=0.0, omega=5.0, g=g45, multi_start=True)
         obs_cdw = ngsed_observables(lat8, st_cdw, U=0.0, omega=5.0, g=g45)
-        np.savez_compressed(
-            DATA_DIR / "fig4_bz.npz",
-            q_grid=np.asarray(lat8.q_grid),
-            S_afm=np.real(np.asarray(obs_afm["S_q"])),
-            N_afm=np.real(np.asarray(obs_afm["N_q"])),
-            S_cdw=np.real(np.asarray(obs_cdw["S_q"])),
-            N_cdw=np.real(np.asarray(obs_cdw["N_q"])),
-        )
+        fig4 = {
+            "q_grid": np.asarray(lat8.q_grid),
+            "S_afm": np.real(np.asarray(obs_afm["S_q"])),
+            "N_afm": np.real(np.asarray(obs_afm["N_q"])),
+            "S_cdw": np.real(np.asarray(obs_cdw["S_q"])),
+            "N_cdw": np.real(np.asarray(obs_cdw["N_q"])),
+        }
+        write_arrays(DATA_DIR / "fig4_bz.nc", fig4, {"q_grid": ("q", "xy")} | {name: ("q",) for name in fig4 if name != "q_grid"})
         print(f"[1910 Fig 4] done in {time.perf_counter()-t0:.1f}s", flush=True)
 
     # --- Figs. 5, 6, 8, 16, 17 ---
@@ -291,13 +292,13 @@ def compute_all(resume: bool = False) -> None:
             fflo_snaps[f"u_lam{int(lam_c)}"] = np.array(u_mid)
             fflo_snaps[f"Pq_lam{int(lam_c)}"] = p_s_q
             fflo_snaps[f"Pij_lam{int(lam_c)}"] = p_s_ij
-        np.savez_compressed(
-            DATA_DIR / "fig6_16_snaps.npz",
-            q_grid=np.asarray(lat8.q_grid),
-            coords=np.asarray(lat8.coords),
-            **vq_snaps,
-            **fflo_snaps,
+        snaps = {"q_grid": np.asarray(lat8.q_grid), "coords": np.asarray(lat8.coords), **vq_snaps, **fflo_snaps}
+        snap_dims = (
+            {"q_grid": ("q", "xy"), "coords": ("site", "xy")}
+            | {name: ("q",) for name in snaps if name.startswith(("lam_u", "Ueff_u", "Pq_"))}
+            | {name: ("site", "site_2") for name in snaps if name.startswith("Pij_")}
         )
+        write_arrays(DATA_DIR / "fig6_16_snaps.nc", snaps, snap_dims)
 
         rows_map5 = []
         for lam_m in np.linspace(0.5, 5.0, 10):
@@ -545,7 +546,7 @@ def plot_all() -> None:
         plt.close(fig)
 
     # --- Fig. 4 ---
-    d4 = np.load(DATA_DIR / "fig4_bz.npz")
+    d4 = read_arrays(DATA_DIR / "fig4_bz.nc", as_dict=True)
     qg4 = d4["q_grid"]
     # Tile periodically into [0, 2pi]^2 for exact 1-to-1 stem visual
     pts_x, pts_y, idx_m = [], [], []
@@ -649,7 +650,7 @@ def plot_all() -> None:
         plt.close(fig)
 
     # --- Fig. 6 ---
-    snaps = np.load(DATA_DIR / "fig6_16_snaps.npz")
+    snaps = read_arrays(DATA_DIR / "fig6_16_snaps.nc", as_dict=True)
     qg6 = snaps["q_grid"]
     u_snaps = [6.0, 7.0, 7.5, 8.0, 9.0]
     with plotting.style():

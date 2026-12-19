@@ -131,11 +131,6 @@ class WignerGaussianSum(VariationalState):
         return int(self.alpha.shape[1] // 2)
 
     @property
-    def target_weight_sum(self) -> float:
-        r"""Target weight sum $\sum_i c_i$ required for $\operatorname{Tr}\hat{\rho} = 1$."""
-        return 0.5 if self.even_parity else 1.0
-
-    @property
     def is_block_diag(self) -> bool:
         """Whether covariances are block-diagonal per mode."""
         return self.cov_kind in ("squeezed", "squeezed_cartesian")

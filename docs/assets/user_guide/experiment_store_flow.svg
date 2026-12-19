@@ -81,7 +81,7 @@
     </g>
     <g transform="translate(6 132)">
       <circle r="5" class="blue paper" stroke="currentColor" stroke-width="1.8" fill="currentColor"/>
-      <text class="code" x="23" y="5">arrays.npz</text>
+      <text class="code" x="23" y="5">arrays.nc</text>
       <text class="muted small" x="172" y="5">optional</text>
     </g>
     <g transform="translate(6 176)">
