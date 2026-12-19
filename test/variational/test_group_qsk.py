@@ -553,6 +553,7 @@ def test_thermal_cs_cooling_sweep_leaves_the_paramagnet():
     script = Path(__file__).parents[2] / "benchmarks" / "qsk" / "reproduce_qsk.py"
     if not script.exists():
         pytest.skip("benchmarks/ is not checked out")
+    pytest.importorskip("pandas")  # the benchmark script needs the `benchmarks` extra
     spec = importlib.util.spec_from_file_location("reproduce_qsk", script)
     rq = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(rq)
