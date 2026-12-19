@@ -7,7 +7,7 @@ Lindblad AD-TDVP with exact trace-retracted RK4 and cached parameter sweeps).
 Run locally (M1 Ultra CPU, cached under data_2507/):
     OMP_NUM_THREADS=4 PYTHONPATH=src python benchmarks/lcgs_boson/reproduce_2507_14076.py
 
-The Fig. 4 points (`--fig4-ed KAPPA`, `--fig4-vmg INDEX`) and the Figs. 6-8 lattice runs
+The Fig. 4 points (`--fig4-ed INDEX`, `--fig4-vmg INDEX`) and the Figs. 6-8 lattice runs
 (`--lattice-point INDEX`) are saved one per file under data_2507/ so a job array can compute
 them. A plain run then computes any missing Fig. 4 point serially and assembles the lattice
 sizes whose runs are all saved.
@@ -16,6 +16,7 @@ sizes whose runs are all saved.
 from __future__ import annotations
 
 import argparse
+import itertools
 from functools import lru_cache
 import math
 from pathlib import Path
@@ -62,70 +63,55 @@ def _ring_fock_observables(rho: Array) -> tuple[Array, Array]:
     return N, hop / (3.0 * N)
 
 
-# Liouvillian of the Fig. 4 ring, split as L = L_0 + G L_G + kappa L_kappa so that one compiled
-# scan serves every (G, kappa).
-_RING_PARTS = (
-    KerrLatticeSpec.nonlocal_ring(3, U=10.0, G=0.0, gamma=1.0, eta=1.0, kappa=0.0),
-    KerrLatticeSpec.nonlocal_ring(3, U=0.0, G=1.0, gamma=0.0, eta=0.0, kappa=0.0),
-    KerrLatticeSpec.nonlocal_ring(3, U=0.0, G=0.0, gamma=0.0, eta=0.0, kappa=1.0),
-)
-
-
-def _ring_rhs(rho: Array, couplings: Array) -> Array:
-    base, drive, loss = (kerr_fock_lindblad_rhs(rho, spec) for spec in _RING_PARTS)
-    return base + couplings[0] * drive + couplings[1] * loss
-
-
-def _ring_observe(rho: Array, couplings: Array, _) -> tuple[Array, Array, Array]:
-    N, g1 = _ring_fock_observables(rho)
-    return N, g1, jnp.linalg.norm(_ring_rhs(rho, couplings))
-
-
-def ring_fock_steady_states(
+def ring_fock_steady_state(
     kappa: float,
-    G_grid: np.ndarray,
+    G_v: float,
     *,
     n_c: int,
-    chunk: float = 1.0,
-    tol: float = 1e-7,
+    tol: float = 1e-6,
     t_min: float = 2.0,
-    t_max: float = 40.0,
+    t_max: float = 30.0,
 ) -> dict[str, np.ndarray]:
-    """Exact Fock steady states of the Fig. 4 ring along `G_grid`, each warm-started from the previous one.
+    """Exact Fock steady state of the Fig. 4 ring at one (kappa, G), relaxed from the vacuum.
 
     Product basis of `n_c` states per mode (`n_c**3` Fock states), matrix-free
-    `kerr_fock_lindblad_rhs` and RK4 (`driver.sample_path`). Each G is integrated in chunks of
-    `chunk` until N and g1_12 change by less than `tol` over a chunk (at least `t_min`, at most
-    `t_max`). The step is set by a power-iteration estimate of the spectral radius at the
-    largest coupling.
+    `kerr_fock_lindblad_rhs` and RK4 (`driver.sample_path`), integrated in unit-time chunks
+    until N and g1_12 change by less than `tol` over a chunk (at least `t_min`, at most
+    `t_max`; `converged` records which). The step is 2 / (spectral radius), estimated by
+    power iteration.
     """
+    spec = KerrLatticeSpec.nonlocal_ring(3, U=10.0, G=float(G_v), gamma=1.0, eta=1.0, kappa=kappa)
+
+    def rhs(rho: Array, _) -> Array:
+        return kerr_fock_lindblad_rhs(rho, spec)
+
+    def observe(rho: Array, *_) -> tuple[Array, Array, Array]:
+        return (*_ring_fock_observables(rho), jnp.linalg.norm(rhs(rho, None)))
+
     rho = jnp.zeros((n_c,) * 6, dtype=jnp.complex128).at[(0,) * 6].set(1.0)
-    top = jnp.array([float(np.max(G_grid)), kappa])
+    jitted = jax.jit(rhs)
     v = jax.random.normal(jax.random.PRNGKey(0), rho.shape, dtype=jnp.complex128)
-    ring_rhs = jax.jit(_ring_rhs)
     for _ in range(40):
-        w = ring_rhs(v, top)
+        w = jitted(v, None)
         radius = float(jnp.linalg.norm(w) / jnp.linalg.norm(v))
         v = w / jnp.linalg.norm(w)
     n_save = 4
-    stride = math.ceil(chunk / n_save / (2.0 / radius))
-    dt = chunk / n_save / stride
-    out = {k: np.zeros(len(G_grid)) for k in ("N", "g1", "residual", "t_relax", "change")}
-    for gi, G_v in enumerate(G_grid):
-        couplings = jnp.array([float(G_v), kappa])
-        t, last = 0.0, None
-        while True:
-            rho, (N_t, g1_t, res_t) = sample_path(_ring_rhs, rho, couplings, dt, n_save * stride, _ring_observe, stride=stride)
-            t += chunk
-            now = np.array([float(N_t[-1]), float(g1_t[-1])])
-            change = np.inf if last is None else float(np.max(np.abs(now - last)))
-            last = now
-            if (t >= t_min and change < tol) or t >= t_max:
-                break
-        out["N"][gi], out["g1"][gi] = now
-        out["residual"][gi], out["t_relax"][gi], out["change"][gi] = float(res_t[-1]), t, change
-        print(f"  ED n_c={n_c} kappa={kappa:g} G={G_v:g}: N={now[0]:.6f} g1={now[1]:.6f} t={t:g} change={change:.1e}", flush=True)
-    return out | {"dt": np.array(dt), "n_c": np.array(n_c)}
+    stride = math.ceil(1.0 / n_save / (2.0 / radius))
+    dt = 1.0 / n_save / stride
+    t, last = 0.0, None
+    while True:
+        rho, (N_t, g1_t, res_t) = sample_path(rhs, rho, None, dt, n_save * stride, observe, stride=stride)
+        t += 1.0
+        now = np.array([float(N_t[-1]), float(g1_t[-1])])
+        change = np.inf if last is None else float(np.max(np.abs(now - last)))
+        last = now
+        if (t >= t_min and change < tol) or t >= t_max:
+            break
+    print(f"  ED n_c={n_c} kappa={kappa:g} G={G_v:g}: N={now[0]:.6f} g1={now[1]:.6f} t={t:g} change={change:.1e}", flush=True)
+    return {
+        "N": now[0], "g1": now[1], "residual": float(res_t[-1]), "t_relax": t, "change": change,
+        "converged": change < tol, "dt": dt, "n_c": n_c,
+    }
 
 
 def _frustrated_ring_seed(n_pairs: int, seed: int = 7) -> WignerGaussianSum:
@@ -226,6 +212,8 @@ FIG4_G = np.arange(1.0, 21.0)
 FIG4_KAPPAS = (2.0, 4.0, 8.0)
 FIG4_PAIRS = 64
 FIG4_NC = 10
+# The exact Fock reference (about an hour per point) is computed on a subset of the G grid.
+FIG4_G_ED = np.array([1.0, 4.0, 8.0, 12.0, 16.0, 20.0])
 FIG4_PARTS = DATA_DIR / "fig4_parts"
 
 
@@ -257,14 +245,14 @@ def fig4_vmg_point(kappa: float, G_v: float, n_pairs: int = FIG4_PAIRS) -> Path:
     return path
 
 
-def fig4_ed_curve(kappa: float, n_c: int = FIG4_NC) -> Path:
-    """Exact Fock steady states along `FIG4_G` at one kappa; skip if saved."""
-    path = FIG4_PARTS / f"ed_k{kappa:g}_nc{n_c}.npz"
+def fig4_ed_point(kappa: float, G_v: float, n_c: int = FIG4_NC) -> Path:
+    """Exact Fock steady state at one (kappa, G); skip if saved."""
+    path = FIG4_PARTS / f"ed_k{kappa:g}_G{G_v:g}_nc{n_c}.npz"
     if not path.exists():
         t0 = time.perf_counter()
-        out = ring_fock_steady_states(kappa, FIG4_G, n_c=n_c)
+        out = ring_fock_steady_state(kappa, G_v, n_c=n_c)
         FIG4_PARTS.mkdir(exist_ok=True)
-        np.savez(path, **out, wall_time=np.array(time.perf_counter() - t0))
+        np.savez(path, **{k: np.asarray(v) for k, v in out.items()}, wall_time=np.array(time.perf_counter() - t0))
     return path
 
 
@@ -279,15 +267,16 @@ def compute_fig4_nonlocal(force: bool = False):
     p_path = DATA_DIR / "fig4_nonlocal_3mode.npz"
     if not force and p_path.exists():
         return dict(np.load(p_path, allow_pickle=True))
-    out = {"G_grid": FIG4_G, "kappas": np.asarray(FIG4_KAPPAS), "n_pairs": np.asarray(FIG4_PAIRS), "n_c": np.asarray(FIG4_NC)}
+    out = {"G_grid": FIG4_G, "G_ed": FIG4_G_ED, "kappas": np.asarray(FIG4_KAPPAS), "n_pairs": np.asarray(FIG4_PAIRS), "n_c": np.asarray(FIG4_NC)}
     for kap in FIG4_KAPPAS:
-        ed = np.load(fig4_ed_curve(kap))
+        ed = [np.load(fig4_ed_point(kap, G_v)) for G_v in FIG4_G_ED]
         vmg = [np.load(fig4_vmg_point(kap, G_v)) for G_v in FIG4_G]
         k = int(kap)
         out |= {
-            f"n_ed_k{k}": ed["N"],
-            f"g1_ed_k{k}": ed["g1"],
-            f"ed_change_k{k}": ed["change"],
+            **{
+                f"{name}_k{k}": np.array([e[key] for e in ed])
+                for name, key in (("n_ed", "N"), ("g1_ed", "g1"), ("ed_change", "change"), ("ed_converged", "converged"))
+            },
             f"n_vmg_k{k}": np.array([v["N"][-1] for v in vmg]),
             f"g1_vmg_k{k}": np.array([v["g1"][-1] for v in vmg]),
             # Change over the last unit of time, as a convergence measure of the VMG relaxation
@@ -301,10 +290,11 @@ def compute_fig4_nonlocal(force: bool = False):
 FIG6_L = (3, 4, 5, 6, 8, 10, 12)
 FIG6_G = np.linspace(0.1, 1.5, 15)
 FIG6_PAIRS = 8
-FIG6_T_FINAL = {3: 10.0, 4: 12.0, 5: 25.0, 6: 40.0, 8: 60.0, 10: 100.0, 12: 120.0}
+# Final times of the published runs (L = 5-12); the small sizes relax within 10.
+FIG6_T_FINAL = {3: 10.0, 4: 10.0, 5: 20.0, 6: 40.0, 8: 60.0, 10: 120.0, 12: 120.0}
 FIG7_G = np.linspace(0.1, 1.1, 11)
 FIG7_T_FINAL = 20.0
-FIG7_L = 8
+FIG7_L = 12
 FIG678_PARTS = DATA_DIR / "fig678_parts"
 LATTICE_DT = 0.005
 CHECKPOINT_SPAN = 5.0
@@ -484,9 +474,9 @@ def plot_all_figures(d23: dict, d4: dict, d678: dict):
     k_cols = {2: "#2ca02c", 4: "#1f77b4", 8: "#d62728"}
     for kap in (2, 4, 8):
         c = k_cols[kap]
-        ax1.plot(G4, d4[f"n_ed_k{kap}"], "-o", color=c, ms=4.5, lw=1.2, label=rf"Exact Diag (${int(d4['n_c'])}$ states per mode) $\kappa/\gamma = {kap}$")
+        ax1.plot(d4["G_ed"], d4[f"n_ed_k{kap}"], "-o", color=c, ms=4.5, lw=1.2, label=rf"Exact Diag (${int(d4['n_c'])}$ states per mode) $\kappa/\gamma = {kap}$")
         ax1.plot(G4, d4[f"n_vmg_k{kap}"], "--^", color=c, ms=5.5, lw=1.1, label=rf"VMG ($N_{{\mathrm{{G}}}}={2*int(d4['n_pairs'])}$) $\kappa/\gamma = {kap}$")
-        ax2.plot(G4, d4[f"g1_ed_k{kap}"], "-o", color=c, ms=4.5, lw=1.2)
+        ax2.plot(d4["G_ed"], d4[f"g1_ed_k{kap}"], "-o", color=c, ms=4.5, lw=1.2)
         ax2.plot(G4, d4[f"g1_vmg_k{kap}"], "--^", color=c, ms=5.5, lw=1.1)
     ax2.axhline(-1.0 / 3.0, ls=":", color="0.4", lw=0.9)
     ax1.set_ylabel(r"$N$")
@@ -505,8 +495,12 @@ def plot_all_figures(d23: dict, d4: dict, d678: dict):
     # --- Fig. 6: 2D Bose-Hubbard steady-state parity & 2D Ising collapse (1x3) ---
     L_list = [int(x) for x in d678["L_list"]]
     G6 = d678["G_grid"]
+    # G_c is the paper's estimate and the exponents are the 2D quantum Ising values; the
+    # crossings printed below are our own estimate of G_c.
     beta_is, nu_is = 0.32641871, 0.62997097
     Gc = 1.0
+    crossings = scaled_parity_crossings(G6, d678, L_list, beta_is / nu_is)
+    print("[2507] Fig. 6 crossings of Pi L^(beta/nu) for successive L:", dict(zip(L_list[1:], np.round(crossings, 3))))
     cols_L = plt.cm.copper_r(np.linspace(0.15, 0.9, len(L_list)))
     mks_L = ["v", "s", "p", "*", "h"]
 
@@ -595,28 +589,46 @@ def plot_all_figures(d23: dict, d4: dict, d678: dict):
     print("[2507] All 6 standalone PDFs saved under benchmarks/lcgs_boson/fig_2507_*.pdf")
 
 
+def scaled_parity_crossings(G: np.ndarray, data, L_list: list[int], beta_over_nu: float) -> np.ndarray:
+    """G at which Pi_ss L^(beta/nu) of each size crosses that of the next smaller size.
+
+    Linear interpolation on the first sign change; nan where the curves do not cross.
+    At G_c the scaled curves of all sizes meet, so the crossings estimate G_c.
+    """
+    out = []
+    for L0, L1 in itertools.pairwise(L_list):
+        diff = data[f"P_ss_L{L1}"] * L1**beta_over_nu - data[f"P_ss_L{L0}"] * L0**beta_over_nu
+        flips = np.flatnonzero(np.sign(diff[:-1]) != np.sign(diff[1:]))
+        if flips.size == 0:
+            out.append(np.nan)
+            continue
+        i = flips[0]
+        out.append(G[i] - diff[i] * (G[i + 1] - G[i]) / (diff[i + 1] - diff[i]))
+    return np.array(out)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Reproduce all 6 numerical figures of arXiv:2507.14076.")
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--plot-only", action="store_true")
     parser.add_argument("--refresh-fig4", action="store_true")
-    parser.add_argument("--fig4-ed", type=float, metavar="KAPPA", help="Only compute the exact Fig. 4 curve at this kappa.")
-    parser.add_argument("--fig4-nc", type=int, default=FIG4_NC, help="Fock states per mode of --fig4-ed.")
+    parser.add_argument("--fig4-ed", type=int, metavar="INDEX", help="Only compute exact Fig. 4 point INDEX of kappa x FIG4_G_ED.")
     parser.add_argument("--fig4-vmg", type=int, metavar="INDEX", help="Only compute Fig. 4 VMG point INDEX of kappa x G.")
     parser.add_argument("--lattice-point", type=int, metavar="INDEX", help="Only compute run INDEX of lattice_points().")
     args = parser.parse_args()
     if args.lattice_point is not None:
         L, G_v, displaced = lattice_points()[args.lattice_point]
         with jax.enable_x64():
-            lattice_relaxation(L, G_v, displaced=displaced)
+            print("wrote", lattice_relaxation(L, G_v, displaced=displaced), flush=True)
         return
     if args.fig4_ed is not None or args.fig4_vmg is not None:
         with jax.enable_x64():
             if args.fig4_ed is not None:
-                fig4_ed_curve(args.fig4_ed, args.fig4_nc)
+                kap, G_v = FIG4_KAPPAS[args.fig4_ed // len(FIG4_G_ED)], FIG4_G_ED[args.fig4_ed % len(FIG4_G_ED)]
+                print("wrote", fig4_ed_point(kap, G_v), flush=True)
             else:
                 kap, G_v = FIG4_KAPPAS[args.fig4_vmg // len(FIG4_G)], FIG4_G[args.fig4_vmg % len(FIG4_G)]
-                fig4_vmg_point(kap, G_v)
+                print("wrote", fig4_vmg_point(kap, G_v), flush=True)
         return
 
     with jax.enable_x64():
