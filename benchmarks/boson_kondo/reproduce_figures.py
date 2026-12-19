@@ -66,14 +66,29 @@ def _safe_dt(lam: float, *, cap: float) -> float:
     return float(min(cap, 0.113 / max(lam, 1e-6)))
 
 
-def _peak_mean_freq(t: np.ndarray, mz: np.ndarray, f_lo: float, f_hi: float, t_max: float):
-    r"""Spectral-weight mean frequency within 40 kHz of the main peak of $\tilde m_z(\omega)$."""
-    m = t <= t_max + 1e-9
+# The precession peaks are read from the first ANALYSIS_T_MAX of m_z(t), before the m_z revivals split the
+# line into a comb whose highest member switches from point to point; every drawn spectrum uses the same window.
+ANALYSIS_T_MAX = 0.20  # ms
+
+
+def _spectrum(t: np.ndarray, mz: np.ndarray, om: np.ndarray, *, subtract_mean: bool = True) -> np.ndarray:
+    r"""Hann-windowed $\tilde m_z(\omega)$ of the first `ANALYSIS_T_MAX` of a trajectory."""
+    m = t <= ANALYSIS_T_MAX + 1e-9
+    return np.asarray(bk.magnetization_spectrum(jnp.asarray(t[m]), jnp.asarray(mz[m]), jnp.asarray(om), subtract_mean=subtract_mean, hann=True))
+
+
+def _peak_freq(t: np.ndarray, mz: np.ndarray, f_lo: float, f_hi: float) -> float:
+    r"""Position of the maximum of $\tilde m_z(\omega)$ in [`f_lo`, `f_hi`], refined by a parabola through it and its neighbours.
+
+    NaN when the maximum sits on the window edge, i.e. there is no peak inside the window.
+    """
     om = np.linspace(f_lo, f_hi, 1641)
-    sp = np.asarray(bk.magnetization_spectrum(jnp.asarray(t[m]), jnp.asarray(mz[m]), jnp.asarray(om), subtract_mean=True, hann=True))
-    win = np.abs(om - om[int(np.argmax(sp))]) <= 40.0
-    w = sp[win] ** 2
-    return float(np.sum(om[win] * w) / max(float(np.sum(w)), 1e-15))
+    sp = _spectrum(t, mz, om)
+    i = int(np.argmax(sp))
+    if i in (0, len(om) - 1):
+        return float("nan")
+    a, b, c = sp[i - 1 : i + 2]
+    return float(om[i] + 0.5 * (om[1] - om[0]) * (a - c) / (a - 2.0 * b + c))
 
 
 def _revivals(t: np.ndarray, S: np.ndarray, t_min: float = 0.1, half_width: float = 0.06) -> tuple[np.ndarray, np.ndarray]:
@@ -177,17 +192,16 @@ def _static_mc() -> dict:
         )
 
 
-# Frequency window (kHz) and time window (ms) of the precession peak for each scan
-PEAK_WINDOWS = {"xxz": (150.0, 850.0, 0.35), "iso_wf": (100.0, 900.0, 0.20), "iso_hz": (150.0, 650.0, 0.30),
-                "xxz_hz": (150.0, 520.0, 0.45), "xxz_hz_lo": (80.0, 420.0, 0.45)}
+# Frequency window (kHz) of the precession peak for each scan
+PEAK_WINDOWS = {"xxz": (150.0, 850.0), "iso_wf": (100.0, 900.0), "iso_hz": (100.0, 900.0), "xxz_hz": (150.0, 850.0), "xxz_hz_lo": (80.0, 420.0)}
 
 
 def _summary(pts: dict[str, dict]) -> dict:
     """Peak frequency, minimum of m_z and spin drift of each trajectory, and the Ramsey revivals."""
     s = {}
     for name, p in pts.items():
-        lo, hi, t_max = PEAK_WINDOWS[name.rsplit("_", 1)[0]]
-        s[name] = dict(om=_peak_mean_freq(p["t"], p["mz"], lo, hi, t_max), mz_min=float(p["mz"][p["t"] <= 0.505].min()), drift=float(p["drift"]))
+        s[name] = dict(om=_peak_freq(p["t"], p["mz"], *PEAK_WINDOWS[name.rsplit("_", 1)[0]]),
+                       mz_min=float(p["mz"][p["t"] <= 0.505].min()), drift=float(p["drift"]))
         if "S" in p:
             tr, hr = _revivals(p["t"], p["S"])
             s[name] |= dict(revival_t=[round(float(x), 4) for x in tr[:4]], revival_abs=[float(x) for x in hr[:4]],
@@ -198,7 +212,8 @@ def _summary(pts: dict[str, dict]) -> dict:
 def _slopes(summary: dict) -> dict:
     """Least-squares sqrt(rho) prefactors, power-law exponents of omega(rho) and field slopes d(omega)/d(h_z) of the complete scans."""
     def om(names):
-        return np.array([summary[n]["om"] for n in names]) if all(n in summary for n in names) else None
+        w = np.array([summary[n]["om"] for n in names]) if all(n in summary for n in names) else None
+        return w if w is not None and np.all(np.isfinite(w)) else None
 
     out = {}
     for key, rhos, names in [("a_iso", ISO_RHOS, [f"iso_wf_{i}" for i in range(len(ISO_RHOS))]),
@@ -210,6 +225,27 @@ def _slopes(summary: dict) -> dict:
     for key, family, hz in [("slope_iso", "iso_hz", ISO_HZ), ("slope_xxz", "xxz_hz", XXZ_HZ), ("slope_xxz_lo", "xxz_hz_lo", XXZ_HZ)]:
         if (w := om([f"{family}_{i}" for i in range(len(hz))])) is not None:
             out[key] = float(np.polyfit(hz, w, 1)[0])
+    return out
+
+
+def _bath_summary(n_modes: int, n_grid: int) -> dict:
+    """Highest bath mode, bound states of V_mean and exact mean-field (quadratic) Ramsey overlap of one radial basis.
+
+    Eq. (55) of 1905.09615 is the expectation in the full initial wavefunction: keep the two inner states dropped
+    from the dynamics basis (App. B, `drop_inner = 2`), otherwise the shift is 25% too small. The mean-field
+    overlap has no penalty and no flip-flop term, so its revivals isolate the bath input.
+    """
+    t_mf = np.linspace(0.0, 1.0, 2001)
+    out = dict(mean_field={})
+    with jax.enable_x64():
+        for drop in (2, 0):
+            bath = bk.build_rydberg_bath(n_modes=n_modes, n_grid=n_grid, drop_inner=drop)
+            for rho in XXZ_RHOS:
+                S_mf, dmf = bk.mean_field_ramsey(bath, rho, jnp.asarray(t_mf))
+                tr, hr = _revivals(t_mf, np.asarray(S_mf))
+                out["mean_field"][f"drop{drop}_{rho:.1e}"] = dict(dmf=float(dmf), revival_t=[float(x) for x in tr[:4]], revival_abs=[float(x) for x in hr[:4]])
+            if drop == 2:
+                out |= dict(highest_mode_khz=float(bath.eps.max()), bound_energies_khz=[float(x) for x in bath.bound_energies_mean[:3]])
     return out
 
 
@@ -232,36 +268,30 @@ def merge(points_dir: Path, *, n_modes: int, n_grid: int) -> None:
         if not name.startswith("xxz_hz_lo"):
             data |= {f"{name}_{k}": v for k, v in p.items() if k != "drift"}
     data |= {f"{name}_om": np.asarray(v["om"]) for name, v in target.items()}
-    # Eq. (55) of 1905.09615 is the expectation in the full initial wavefunction: keep the two inner states
-    # dropped from the dynamics basis (App. B), otherwise the shift is 25% too small.
-    # The exact quadratic (mean-field) overlap has no penalty and no flip-flop term: its revivals isolate the bath input.
-    t_mf = np.linspace(0.0, 1.0, 2001)
-    mean_field = {}
-    with jax.enable_x64():
-        for drop in (2, 0):
-            bath = bk.build_rydberg_bath(n_modes=n_modes, n_grid=n_grid, drop_inner=drop)
-            for rho in XXZ_RHOS:
-                S_mf, dmf = bk.mean_field_ramsey(bath, rho, jnp.asarray(t_mf))
-                mean_field[f"drop{drop}_{rho:.1e}"] = dict(dmf=float(dmf), revival_abs=[float(x) for x in _revivals(t_mf, np.asarray(S_mf))[1][:4]])
-            if drop == 2:
-                highest_mode_khz = float(bath.eps.max())
+    bases = {f"nb{nb}_grid{grid}": _bath_summary(nb, grid) for nb, grid in sorted({k[:2] for k in configs})}
+    mean_field = bases[f"nb{n_modes}_grid{n_grid}"]["mean_field"]
     data |= {f"xxz_{rho:.1e}_dmf": np.asarray(mean_field[f"drop0_{rho:.1e}"]["dmf"]) for rho in XXZ_RHOS}
     np.savez_compressed(CACHE_PATH, **data, **_static_mc())
 
-    columns = ["n_modes", "n_grid", "dt_scale", "lam_scale", "lam_fixed", "perturb", "point", "omega_khz", "mz_min"]
+    columns = ["n_modes", "n_grid", "dt_scale", "lam_scale", "lam_fixed", "perturb", "point", "omega_khz", "mz_min", "drift"]
     rows = []
     for k, s in summary.items():
         for name, v in s.items():
-            row = dict(zip(columns, (*k, name, v["om"], v.get("mz_min"))))
+            row = dict(zip(columns, (*k, name, v["om"], v["mz_min"], v["drift"])))
+            row |= {f"revival_{j + 1}_t": x for j, x in enumerate(v.get("revival_t", []))}
             row |= {f"revival_{j + 1}_abs": a for j, a in enumerate(v.get("revival_abs", []))}
             rows.append(row)
-    write_rows(OUT_DIR / "convergence.csv", rows, columns + [f"revival_{j}_abs" for j in range(1, 5)])
+    write_rows(OUT_DIR / "convergence.csv", rows, columns + [f"revival_{j}_{f}" for f in ("t", "abs") for j in range(1, 5)])
+    # basis check: per basis size, the base configuration with the most trajectories (then the finest grid)
+    base = {}
+    for k in configs:
+        if k[2:] == (1.0, 1.0, 0.0, 0.0) and (k[0] not in base or (len(configs[k]), k[1]) > (len(configs[base[k[0]]]), base[k[0]][1])):
+            base[k[0]] = k
     np.savez_compressed(
         OUT_DIR / "convergence.npz",
         **{
             f"nb{k[0]}_{name}_{field}": configs[k][name][field]
-            for k in sorted(configs)
-            if k[1:] == (max(g for nb, g, *_ in configs if nb == k[0]), 1.0, 1.0, 0.0, 0.0)
+            for k in sorted(base.values())
             for name in CONVERGENCE_POINTS
             if name in configs[k]
             for field in ("t", "mz", "S")
@@ -269,7 +299,7 @@ def merge(points_dir: Path, *, n_modes: int, n_grid: int) -> None:
         },
     )
     metrics = dict(
-        n_modes=n_modes, n_grid=n_grid, highest_mode_khz=highest_mode_khz, mean_field=mean_field,
+        n_modes=n_modes, n_grid=n_grid, **bases[f"nb{n_modes}_grid{n_grid}"], bases=bases,
         configurations=[dict(zip(columns[:6], k), **_slopes(s)) for k, s in summary.items()],
         **{f"xxz_{rho:.1e}": target[f"xxz_{rho:.1e}"] for rho in XXZ_RHOS},
         iso_density_omega=[target[f"iso_wf_{i}"]["om"] for i in range(len(ISO_RHOS))],
@@ -476,17 +506,7 @@ def render_all_1to1():
             mz_np = extra[f"iso_wf_{idx}_mz"]
             om_m = float(extra[f"iso_wf_{idx}_om"])
             om_means_a.append(om_m)
-            # Compute un-mean-subtracted or lightly mean-subtracted spectrum so DC + peak show like paper!
-            m_use = t_np <= 0.22
-            sp = np.asarray(
-                bk.magnetization_spectrum(
-                    jnp.asarray(t_np[m_use]),
-                    jnp.asarray(mz_np[m_use]),
-                    jnp.asarray(om_wf_a),
-                    subtract_mean=True,
-                    hann=True,
-                )
-            )
+            sp = _spectrum(t_np, mz_np, om_wf_a)
             sp_clip = np.clip(sp, 0.0, 0.09)
             verts = [list(zip(om_wf_a, np.full_like(om_wf_a, rho12), sp_clip)) + [(om_wf_a[-1], rho12, 0.0), (om_wf_a[0], rho12, 0.0)]]
             poly = Poly3DCollection(verts, facecolors=cols_a[idx], alpha=0.22, edgecolor="none")
@@ -523,15 +543,7 @@ def render_all_1to1():
             mz_np = extra[f"iso_hz_{idx}_mz"]
             om_m = float(extra[f"iso_hz_{idx}_om"])
             dw_means_b.append(om_m - om0_iso)
-            sp = np.asarray(
-                bk.magnetization_spectrum(
-                    jnp.asarray(t_np),
-                    jnp.asarray(mz_np),
-                    jnp.asarray(om0_iso + dw_grid),
-                    subtract_mean=True,
-                    hann=True,
-                )
-            )
+            sp = _spectrum(t_np, mz_np, om0_iso + dw_grid)
             sp_clip = np.clip(sp, 0.0, 0.12)
             verts = [list(zip(dw_grid, np.full_like(dw_grid, hz), sp_clip)) + [(dw_grid[-1], hz, 0.0), (dw_grid[0], hz, 0.0)]]
             poly = Poly3DCollection(verts, facecolors=cols_b[idx], alpha=0.22, edgecolor="none")
@@ -733,17 +745,7 @@ def render_all_1to1():
             tag = f"xxz_{rho:.1e}"
             t_np = extra[f"{tag}_t"]
             mz_np = extra[f"{tag}_mz"]
-            m5 = t_np <= 0.505
-            # Include DC component (subtract_mean=False) so central peak at omega=0 appears like paper Fig. 3b!
-            sp = np.asarray(
-                bk.magnetization_spectrum(
-                    jnp.asarray(t_np[m5]),
-                    jnp.asarray(mz_np[m5]),
-                    jnp.asarray(om_sym),
-                    subtract_mean=False,
-                    hann=True,
-                )
-            )
+            sp = _spectrum(t_np, mz_np, om_sym, subtract_mean=False)  # keep the omega = 0 peak, as in the paper
             ax_b.semilogy(om_sym, np.maximum(sp, 1e-4), color=col, lw=1.2)
             ax_b.fill_between(om_sym, 1e-4, np.maximum(sp, 1e-4), color=col, alpha=0.18)
             om_sc = a_f3 * math.sqrt(rho / 1e12)
@@ -782,15 +784,7 @@ def render_all_1to1():
             idx = int(np.argmin(np.abs(xxz_hz - h_target)))
             t_np = extra[f"xxz_hz_{idx}_t"]
             mz_np = extra[f"xxz_hz_{idx}_mz"]
-            sp = np.asarray(
-                bk.magnetization_spectrum(
-                    jnp.asarray(t_np),
-                    jnp.asarray(mz_np),
-                    jnp.asarray(om0_x + dw_g4),
-                    subtract_mean=True,
-                    hann=True,
-                )
-            )
+            sp = _spectrum(t_np, mz_np, om0_x + dw_g4)
             ax1.plot(dw_g4, sp, color=col, ls=ls, lw=1.4, label=lbl)
             ax1.fill_between(dw_g4, 0.0, sp, color=col, alpha=0.14)
             ax1.axvline(-h_target, color=col, ls="--", lw=0.85, alpha=0.75)

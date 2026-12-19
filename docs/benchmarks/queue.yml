@@ -243,10 +243,10 @@ runs:
     observables: [magnetization peaks]
     compare: >-
       The page shows the converged basis (160 modes, 4,800 grid points; 192 and 256 modes agree to
-      a few kHz). The paper used 80 modes, which leave the peaks up to 21% low against the
+      within 2 kHz). The paper used 80 modes, which put the peaks off by up to 21% against the
       converged result. The peaks depend on the unreported penalty strength (the density law follows
-      its schedule), and in the field scan they sit on two lines that do not follow the paper's
-      shift. Compare again once the penalty strength and the tabulated scattering potentials are
+      its schedule), and in the field scan the peak rises slowly with the field instead of following
+      the paper's shift. Compare again once the penalty strength and the tabulated scattering potentials are
       known (question rydberg-spin-traces).
 
   ashida-revivals:
@@ -264,7 +264,7 @@ runs:
     observables: [late Ramsey revivals, magnetization spectra]
     compare: >-
       The page shows the converged basis (160 modes, 4,800 grid points); the paper used 80 modes,
-      which leave the precession peaks up to 21% low against it. The revivals decay far more slowly than in the
+      which put the precession peaks off by up to 21% against it. The revivals decay far more slowly than in the
       paper, also in the exact mean-field overlap. Compare again with the tabulated scattering
       potentials (question rydberg-spin-traces).
 
