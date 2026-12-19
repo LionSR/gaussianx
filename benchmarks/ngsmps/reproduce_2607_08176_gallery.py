@@ -43,6 +43,7 @@ from gaussianx.models.ngsed import (
     solve_ngsed_ground,
     solve_ngsmps_realspace_ground,
 )
+from gaussianx.ed import QuSpinEDBackend, lattice_sectors
 from gaussianx.vqs import ExactMatterBackend
 
 HERE = Path(__file__).resolve().parent
@@ -91,6 +92,13 @@ def make_backend(
             ),
         )
     return ExactMatterBackend.from_sector(n_sites, n_dn, n_up, lanczos_m=lanczos_m)
+
+
+def momentum_space_reference(lat: PeriodicLattice, n: int, *, U: float, omega: float, g: float) -> dict:
+    """Observables of the momentum-space NGSED ground state with `n` electrons of each spin."""
+    backend = QuSpinEDBackend(lat.n_sites, n, n, sectors=lattice_sectors(lat, n, n))
+    state = solve_ngsed_ground(lat, n, n, U=U, omega=omega, g=g, backend=backend)
+    return ngsed_observables(lat, state, U=U, omega=omega, g=g, backend=backend)
 
 
 # ---------------------------------------------------------------------------
@@ -535,8 +543,7 @@ def compute_fig4_and_tables(cluster: bool = False, force: bool = False) -> dict:
         dr = np.real(np.asarray(r_p.weyl.hopping_dressing(r_p.bosons.Delta_R, r_p.bosons.Gamma_b)))
         t2_tx.append(float(dr[c_site, x_nb]))
         t2_ty.append(float(dr[c_site, y_nb]))
-        st_t = solve_ngsed_ground(lat8, 4, 4, U=u_p, omega=om, g=g_p, multi_start=True)
-        t2_torus.append(float(ngsed_observables(lat8, st_t, U=u_p, omega=om, g=g_p)["t_dirs"][0]))
+        t2_torus.append(float(momentum_space_reference(lat8, 4, U=u_p, omega=om, g=g_p)["t_dirs"][0]))
 
     # Write Table I and Table II CSVs
     with (DATA_DIR / "table1_luttinger.csv").open("w", newline="") as f:
@@ -871,8 +878,7 @@ def compute_fig9(cluster: bool = False, force: bool = False) -> dict:
         Srho_ed, Ssig_ed, P0_ed = [], [], []
         Srho_mps, Ssig_mps, P0_mps = [], [], []
         for u in us:
-            st_ed = solve_ngsed_ground(lat, n_half, n_half, U=float(u), omega=om, g=g, multi_start=True)
-            o_ed = ngsed_observables(lat, st_ed, U=float(u), omega=om, g=g)
+            o_ed = momentum_space_reference(lat, n_half, U=float(u), omega=om, g=g)
             Srho_ed.append(float(o_ed["N_pi"]))
             Ssig_ed.append(float(o_ed["S_pi"]))
             P0_ed.append(float(o_ed["P_s"]))
@@ -895,8 +901,7 @@ def compute_fig9(cluster: bool = False, force: bool = False) -> dict:
     mz2_ed, mz2_mps = [], []
     om_c, g_c = 1.0, 2.0
     for u in us_c:
-        st_ed = solve_ngsed_ground(lat, n_dop, n_dop, U=float(u), omega=om_c, g=g_c, multi_start=True)
-        o_ed = ngsed_observables(lat, st_ed, U=float(u), omega=om_c, g=g_c)
+        o_ed = momentum_space_reference(lat, n_dop, U=float(u), omega=om_c, g=g_c)
         mz2_ed.append(float(o_ed["m_z2"]))
         res_m = _solve_2d_multi(t_torus, float(u), g_c, om_c, be_dop, max_iter=35, tol=1e-9)
         n_v = np.asarray(res_m.moments.density)

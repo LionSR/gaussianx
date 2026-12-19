@@ -64,7 +64,7 @@ method: |-
   The $4 \times 4$ checks cover finite-temperature free energy ([Fig. A1][1910-figa1]), adiabatic mean field ([Fig. B1][1910-figb1]) and the pure Holstein limit ([Fig. D1][1910-figd1]). Both scripts accept `--cluster` or `--lattice square_4x4` for the full lattice.
 
 modules: |-
-  `gaussianx.models.ngsed`, `gaussianx.models.holstein.cdw`, `gaussianx.vqs.ExactKet`, `gaussianx.vqs.MatterBackend`, `gaussianx.transformations.WeylLangFirsov`, `gaussianx.geometry.krylov` · **Benchmark scripts:** [reproduce_1910_01792_full.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsed/reproduce_1910_01792_full.py), [reproduce_2101_03495.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsed/reproduce_2101_03495.py) · **Companion NGSMPS benchmark:** [Jiang & Shi (2026) — arXiv:2607.08176](jiang_2026_ngsmps.md)
+  `gaussianx.models.ngsed`, `gaussianx.models.holstein.cdw`, `gaussianx.ed.QuSpinEDBackend`, `gaussianx.transformations.WeylLangFirsov`, `gaussianx.geometry.krylov` · **Benchmark scripts:** [reproduce_1910_01792_full.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsed/reproduce_1910_01792_full.py), [reproduce_2101_03495.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsed/reproduce_2101_03495.py) · **Companion NGSMPS benchmark:** [Jiang & Shi (2026) — arXiv:2607.08176](jiang_2026_ngsmps.md)
 
 compute: |-
   Single CPU workstation (float64) & 1× NVIDIA V100 GPU (float64) · local `tilted_8` ($D_e \le 4{,}900$) suites: ~120 s / 161.8 s / 58.4 s (`fig1–fig3`) and ~11 min for the full `2101.03495` gallery · closed-shell 10-site PBC ($D_e = 63{,}504$) on 1× V100 GPU · pass `--cluster` / `--lattice square_4x4` for $4 \times 4$ HPC runs.
@@ -692,7 +692,7 @@ comparison:
         [C1][charge-order.1910-figc1]–[C2][charge-order.1910-figc2], [D1][charge-order.1910-figd1],
         [E1][charge-order.1910-fige1]–[E2][charge-order.1910-fige2]
       calculation: >-
-        [Alternating Lanczos–phonon NGSED](ngsed/README.md) with `ExactKet`, `WeylLangFirsov` and
+        [Alternating Lanczos–phonon NGSED](ngsed/README.md) with `QuSpinEDBackend`, `WeylLangFirsov` and
         `models.ngsed`. [Fock ED and Holstein checks](ngsed/fig1_validation_and_holstein.pdf),
         [phase diagram](ngsed/fig2_hh_phase_diagram.pdf) and
         [appendix comparisons](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/wang_2020_ngsed/#arxiv191001792-fig-11-appendix-a1-finite-temperature-convergence-vs-beta-1t).
@@ -705,7 +705,7 @@ comparison:
         ($D>10^8$) exceeds the available memory for exact-sector Lanczos.
     - target: "2021 · Figs. 2–8"
       calculation: >-
-        [Kählerized TD-NGSED](ngsed/README.md) with `geometry.krylov` and `models.ngsed`.
+        [Kählerized TD-NGSED](ngsed/README.md) with `ed.QuSpinEDBackend` and `models.ngsed`.
         [Pump dynamics and the Fig. 5 check](ngsed/fig3_td_ngsed_pump.pdf).
       coverage: charge-order.2101-fig2
       limits: >-
