@@ -27,7 +27,7 @@ Recompute the stages that fit on a workstation (Figs. 4–6, 10, 12, 18, 19; abo
 python benchmarks/gauged_gfpeps/reproduce_1507_08837.py --stages matter,pure_gauge,cuts --workers 6 --force
 ```
 
-The remaining stages are `gap_t0_L6`, `gap_t1_L6`, `gap_t0_L8`, `gap_t1_L8` (the four panels of Fig. 8), `degeneracy` and `refine` (rechecks of those panels), `gap_vs_t` and `gap_vs_t_alt` (Fig. 13) and `matter_gauge` (Figs. 14, 16, 17). The $L_1 = 8$ stages contract boundary vectors of $6^8$ amplitudes. One application of the two-row transfer operator at $t = 1$ takes 6.9 s on one CPU core and 0.16 s on a V100 GPU, so the $L_1 = 8$ gap maps belong on a GPU, as a single process:
+The remaining stages are `gap_t0_L6`, `gap_t1_L6`, `gap_t0_L8`, `gap_t1_L8` (the four panels of Fig. 8), `degeneracy` and `refine` (which correct those panels in place), `gap_vs_t` and `gap_vs_t_alt` (Fig. 13) and `matter_gauge` (Figs. 14, 16, 17). The $L_1 = 8$ stages contract boundary vectors of $6^8$ amplitudes. One application of the two-row transfer operator at $t = 1$ takes 6.9 s on one CPU core and 0.16 s on a V100 GPU, so the $L_1 = 8$ gap maps belong on a GPU, as a single process:
 
 ```sh
 JAX_PLATFORMS=cuda python benchmarks/gauged_gfpeps/reproduce_1507_08837.py --stages gap_t1_L8 --workers 1 --no-plot
@@ -48,8 +48,9 @@ The tests in `test/variational/test_gauged_gfpeps.py` compare the row-transfer c
 
 - **Gap.** Rows alternate between even and odd vertices and $\mathcal{T}_{\mathrm{odd}} = \mathcal{T}_{\mathrm{even}}^\dagger$. The gap of Figs. 8, 13 and 18 is $\Delta = 1 - \lambda_2 / \lambda_1$ of the two-row operator $\mathcal{T}_{\mathrm{odd}} \mathcal{T}_{\mathrm{even}}$. A gap per single row does not reproduce Fig. 18.
 - **Symmetry of the $(y, z)$ plane.** The gap is invariant under $(y, z) \to (-y, -z)$, and at $t = 0$ under each sign separately. Fig. 8 computes one quadrant at $t = 0$ and one half plane at $t = 1$. The tests check both statements and that $y \to -y$ alone is not a symmetry at $t = 1$.
-- **Unconverged points.** A gap is drawn only if the residual $\|\mathcal{T}_2 v - \lambda v\| / \lambda_1$ of both eigenpairs is below $10^{-3}$. The stage `refine` repeats the points that fail this with four times the Krylov dimension. `data/summary.json` lists the counts before and after.
-- **Degenerate leading eigenvalue.** One Lanczos pass finds one vector of each eigenspace, so at a degenerate $\lambda_1$ it returns the gap to the next distinct eigenvalue. The stage `degeneracy` checks every point of a gap map that differs by more than `0.3` from all four neighbours with `gauged_leading_degeneracy` and the plot sets the gap to zero where the check finds a degeneracy. This happens at $(\pm 1, 0)$.
+- **Unconverged points.** A gap is drawn only if the residual $\|\mathcal{T}_2 v - \lambda v\| / \lambda_1$ of both eigenpairs is below $10^{-3}$. The stage `refine` repeats the points that fail this with four times the Krylov dimension and stores the result in the gap map. `data/summary.json` lists the counts before and after.
+- **Degenerate leading eigenvalue.** One Lanczos pass finds one vector of each eigenspace, so at a degenerate $\lambda_1$ it returns the gap to the next distinct eigenvalue. The stage `degeneracy` checks every point of a gap map that differs by more than `0.3` from all four neighbours with `gauged_leading_degeneracy` and sets the gap to zero in the gap map where the check finds a degeneracy. This happens at $(\pm 1, 0)$.
+- **Corrected points.** The gap maps `data/gap_*.npz` hold the final values. For every point, `correction` gives the reason code (`0` first pass, `1` refined, `2` degenerate; the labels are saved as `correction_reasons`). A corrected point keeps its first-pass values in `first_pass_gap` and `first_pass_residual`, and every checked point its two-start deficit in `deficit`; these arrays are NaN elsewhere.
 
 ## Measured compute & key numbers
 
