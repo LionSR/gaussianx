@@ -27,8 +27,10 @@ Usage::
     python benchmarks/lcgs_impurity/reproduce_2105_01088.py --cluster --figs 1 2 3
     python benchmarks/lcgs_impurity/reproduce_2105_01088.py --cluster --figs 4 5 6 7
 
-    # Seed check of Figs. 1-3: shard k on the rotation seed of shard k + 3 (files *_seed3*).
+    # Seed check of Figs. 1-3: shard k on the rotation seed of shard k + 3 (files *_seed3*), then
+    # assemble figs123_L500_seed3.npz; figures and summary_metrics.json stay on seed 0.
     python benchmarks/lcgs_impurity/reproduce_2105_01088.py --cluster --stage sgs --shard 0 --seed-shift 3
+    python benchmarks/lcgs_impurity/reproduce_2105_01088.py --cluster --figs 1 2 3 --seed-shift 3
 """
 
 from __future__ import annotations
@@ -658,7 +660,7 @@ def sgs_sequence(cfg: ReproConfig, ni: int, force: bool = False) -> dict[str, An
         solver_R = get_siam_solver(L, R, with_var=True, with_corr=False, chunk=cfg.siam_chunk)
         # A fixed budget of n steps per rank is the paper's protocol (Sec. III C): these points are not
         # meant to converge, E* comes from the E(delta_H^2) extrapolation, so each energy is saved
-        # with its exact variance instead of a convergence flag.
+        # with its exact variance; steps, residual and converged are kept only as diagnostics.
         st_cur, E_R, v_R, _, steps_R, res_R, conv_R = solver_R(t_j, U_j, st_cur, jnp.asarray(n_it, dtype=jnp.int32))
         state["E"][R - 1], state["var"][R - 1] = float(E_R), max(float(v_R), 1.0e-15)
         for key, value in (("steps", int(steps_R)), ("residual", float(res_R)), ("converged", bool(conv_R))):
@@ -755,7 +757,8 @@ def compute_figs123(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
 
     L, n_list = cfg.siam_L, cfg.siam_n_list
     print(f"=== [Figs 1-3] SIAM L={L}, U=t=1, U/Gamma=5, R=1..{cfg.siam_R_max}, n={n_list} ===")
-    ref = siam_reference(cfg, force=force)
+    shared_force = force and not cfg.siam_seed_shift  # a seed check reuses the rank-1 states and DMRG scan
+    ref = siam_reference(cfg, force=shared_force)
     seqs = [sgs_sequence(cfg, ni, force=force) for ni in range(len(n_list))]
     E_grid = np.stack([s["E"] for s in seqs])
     var_grid = np.stack([s["var"] for s in seqs])
@@ -782,7 +785,7 @@ def compute_figs123(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
     print(f"  Extrapolated E* = {E_star:.8f} +/- {sigma_E_star:.2e} (n_pts={len(vx)}, thresh={thresh:.1e})")
 
     print(f"=== [Figs 2a & 3] Unfolded 2-site DMRG on SIAM L={L}, bonds={cfg.dmrg_bonds} ===")
-    dm = dmrg_scan(cfg, force=force)
+    dm = dmrg_scan(cfg, force=shared_force)
     n_bonds = len(cfg.dmrg_bonds)
     E_dmrg_ref = float(dm["E"][-1])
     print(f"  DMRG ref m={int(dm['bonds'][-1])}: E={E_dmrg_ref:.8f}, |E* - E_ref|={abs(E_star - E_dmrg_ref):.2e}")
@@ -2025,12 +2028,17 @@ def main() -> None:
         help="Figs. 1-3 seed check: shard k uses the rotation seed of shard k + shift; results get a _seed<shift> suffix.",
     )
     args = parser.parse_args()
+    assemble_only = args.stage == "all" and not args.plot_only and set(args.figs) <= {1, 2, 3}
+    if args.seed_shift and args.stage != "sgs" and not assemble_only:
+        parser.error("--seed-shift only reruns the Figs. 1-3 rank growth: use it with --stage sgs or --figs 1 2 3")
     with jax.enable_x64(True):
         cfg = replace(make_config(args.cluster), siam_seed_shift=args.seed_shift)
         if args.stage == "sgs":
             sgs_sequence(cfg, args.shard, force=args.force)
         elif args.stage == "dmrg":
             dmrg_scan(cfg, force=args.force)
+        elif args.seed_shift:
+            compute_figs123(cfg, force=args.force)  # seed-check data only: figures and summary stay on seed 0
         else:
             run(cfg, args)
 
