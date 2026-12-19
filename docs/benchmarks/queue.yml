@@ -2,7 +2,7 @@
 title: Reproduction queue
 
 intro: |-
-  Open a task and copy its prompt into a coding assistant, or contribute a result yourself. A source line or a saved measurement can settle a question.
+  Choose a task to see what the paper reports and what still needs checking. You can share a finding on GitHub with a citation or a single row of data.
 
 groups:
   electron-phonon: Electron–phonon models
@@ -129,6 +129,11 @@ runs:
       doped 4 x 4 sector (D = 1.31e8) has the same memory and single-thread limits as the
       equilibrium run (wang-equilibrium), and our 20-trajectory sweep takes 48,000 time steps of
       roughly 15 sector matvecs each, so this waits for the same library work.
+      Before that, regenerate the 8-site equilibrium data `data_2101/fig2_eq_tilted_8.npz` and
+      its figure with the symmetry-resolved QuSpin matter backend once it is on main. Use a
+      multi-start, lowest-energy selection at every point, and compare every point with the
+      stored file: the lambda = 4 cut including u > 7.4, and the (u, lambda) map. The backend
+      already finds lower states at u = 6.8, 6.9 and 7.0 on that cut.
 
   jiang-stripes:
     group: electron-phonon
@@ -676,6 +681,17 @@ checks:
     observables: [Kondo temperature ratio]
     compare: Check the original plotting inputs for the electron count and the cutoff setting the horizontal scale.
     tags: [parameters]
+
+  shi-2d-qmc-energies:
+    page: binding
+    anchor: fig-4-2d-ground-state-energy-per-site
+    refs: [fig4]
+    needs: data
+    target:
+      panels: Fig. 4(a–d)
+      source: AFQMC energies digitized from Fig. 4(a, b), or the authors' data
+    observables: [ground-state energy, systematic error]
+    compare: Compute the FGS error against the digitized AFQMC energies and compare with panels (c, d).
 
   hackl-digitized-curves:
     page: instability

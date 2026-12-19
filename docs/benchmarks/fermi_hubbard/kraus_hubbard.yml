@@ -79,7 +79,8 @@ compute: |-
   Single CPU workstation (float64) · $10 \times 10$ PBC/OBC (plus $8 \times 8$, $12 \times 12$, and $21 \times 21$ grids) for `1005.5284` gHFT, $10 \times 10$ PBC + $2 \times 2$ Fock ED for `1305.4577` $\mathrm{FSBS}_4$, and $L = 4$ ($2^8$-dim Lindblad, $t \in [0, 400]$) for `1206.3102` · cached arrays re-render in ~10 s (`--plot-only`).
 
 notes:
-  - note: Check the energy offset, interaction sign and contour labels in Figs. 4, 14 and 17
+  - id: note-check-the-energy-offset-interaction-sign-and-contour-labels-in-figs-4-14-and-17
+    note: Check the energy offset, interaction sign and contour labels in Figs. 4, 14 and 17
     tags: [s3, c4, labels, convention]
     refs: [1005-fig4, 1005-fig14, 1005-fig17, 1005-fig9]
     parts:
@@ -96,7 +97,8 @@ notes:
         body: |-
           Fig. 9's caption says "blue triangles," while the plot and text use blue diamonds. Its legend also prints "gFT" instead of "gHFT." In Sec. VI.A, the text says ramping from $u = 2$ to "positive values of $u$" stays unpaired. The caption and plot instead ramp to negative $u$.
 
-  - note: Match chemical potentials, momentum grids and pairing conventions
+  - id: note-match-chemical-potentials-momentum-grids-and-pairing-conventions
+    note: Match chemical potentials, momentum grids and pairing conventions
     tags: [convention, parameters]
     refs:
       [
@@ -128,7 +130,8 @@ notes:
         body: |-
           Trapped figures plot pairing per particle, which the paper does not define. We infer $P_{\mathrm{pp}} = \frac{1}{N_{\mathrm{tot}}}\sum_{kl}|\langle a^\dagger_k a^\dagger_l\rangle|^2$, half of `gaussian_pairing_per_particle`, from the published values. At half-filling ($N_{\mathrm{tot}} = 100$), $P_{\mathrm{pp}}$ equals $P = \frac{2}{M}\sum_{kl}|\langle a^\dagger_k a^\dagger_l\rangle|^2$. For $V_t = 0$ at half-filling, pseudospin $\mathrm{SU}(2)$ symmetry mixes BCS pairing with CDW order at constant energy. Our pure-BCS seed reaches the upper envelope $P_{\max}$ (`0.1348` at $u = -2$). Published Figs. [18][1005-fig18] and 22 sample a rotated gauge (`0.0093`, factor $\cos^2\theta \approx 0.069$) with the same ramp ratio ($P(0)/P(-2) = 0.67$ vs. `0.68`).
 
-  - note: Choose the Néel axis before comparing the correlations in Fig. 10
+  - id: note-choose-the-neel-axis-before-comparing-the-correlations-in-fig-10
+    note: Choose the Néel axis before comparing the correlations in Fig. 10
     tags: [s3, c3, convention, missing]
     refs: [1005-fig10, 1005-fig11]
     body: |-
@@ -159,13 +162,15 @@ notes:
     next_check: |-
       Commit the digitized Figs. 10–11 and the fit script with the digitize-lib PR, and link this table to them.
 
-  - note: Which lattices and grids were used for the thermal calculations?
+  - id: note-which-lattices-and-grids-were-used-for-the-thermal-calculations
+    note: Which lattices and grids were used for the thermal calculations?
     tags: [size]
     refs: [1005-fig10, 1005-fig7, 1005-tablei, 1005-fig15, 1005-fig17]
     body: |-
       The calculations use the published lattice sizes of $10\times 10$ PBC/OBC, including the spin correlations of [Fig. 10][1005-fig10], plus $8\times 8$ and $12\times 12$ for Fig. [7][1005-fig7] and Table I. Figs. [15][1005-fig15] and [17][1005-fig17] run on the full $21\times 21$ `(u, mu)` grids. All arrays are cached in `benchmarks/kraus_hubbard/data_1005/`, so `--plot-only` re-renders all 23 figures in ~10 seconds.
 
-  - note: Use the unshifted interaction to match Table I of the quartet study
+  - id: note-use-the-unshifted-interaction-to-match-table-i-of-the-quartet-study
+    note: Use the unshifted interaction to match Table I of the quartet study
     tags: [s3, c4, convention]
     refs: [1305-tablei, 1305-eq84]
     parts:
@@ -176,7 +181,8 @@ notes:
         body: |-
           The unshifted form $U\sum_x n_{x\uparrow}n_{x\downarrow} + \mu\sum_{x,\sigma} n_{x\sigma}$ at $(U, \mu) = (3, -0.5)$ gives $N_{\mathrm{tot}} = 74$ and $E_{\mathrm{gHFT}} = -152.428447$. That matches published [Table I][1305-tablei] (`-152.4284`) to all 7 printed digits. Shifted Eq. (84) gives neither $N_{\mathrm{tot}} = 74$ nor `-152.4284`.
 
-  - note: Compare the doped branch at fixed filling and check convergence
+  - id: note-compare-the-doped-branch-at-fixed-filling-and-check-convergence
+    note: Compare the doped branch at fixed filling and check convergence
     tags: [convergence]
     refs: [1305-tablei, 1305-fig2]
     parts:
@@ -187,7 +193,8 @@ notes:
         body: |-
           `QuartetGaussian` (`dimer_tiling`) uses Layer-3 `riemannian_bb` over $\mathrm{O}(400)\times\mathbb{R}^{50}$ for `2200` steps (vs. `~50,000` first-order steps in the paper). Every run stops at this cap, so the stored energies are upper bounds. At $(6, -1.5)$ with $N = 98$, the upper bound `-209.6849` already lies below published `-209.3691`. This deeper minimum raises the Néel peak to $S(\pi, \pi) = 60.0$ (vs. `8.0`). Panel (c) evaluates $A(\vec{y})$ from origin `(0, 0)` on the minority-$\uparrow$ sublattice.
 
-  - note: Start the Gaussian curve in Fig. 2 from the maximally mixed state
+  - id: note-start-the-gaussian-curve-in-fig-2-from-the-maximally-mixed-state
+    note: Start the Gaussian curve in Fig. 2 from the maximally mixed state
     tags: [s4, c4, parameters]
     refs: [1206-fig2]
     parts:
@@ -209,7 +216,8 @@ content:
   - ledger:
       guide: Figures and tables · Kraus & Cirac (2010)
       rows:
-        - item: Fig. 1
+        - id: coverage-1-1
+          item: Fig. 1
           description: Schematic workflow for real-time, imaginary-time, and thermal fixed-point gHFT
           tags: [schematic]
         - refs: [1005-fig2]
@@ -375,6 +383,9 @@ content:
         Critical exponent $\gamma$ for the phase transition from a paired to an unpaired phase for various values of $u$. We have fitted $P$ around the critical temperature $T_c$ to a curve of the form $P = a(T_c - T)^\gamma$ for lattice sizes $8\times 8$, $10\times 10$ and $12\times 12$, finding the same values of $\gamma$ for the given precision.
 
   - table:
+      id: values-pairing-exponent
+      guide: Pairing exponent and critical temperature
+      refs: [1005-tablei]
       columns:
         - Coupling $u$
         - Exact $\beta_c$ ($10\times 10$)
@@ -814,7 +825,8 @@ content:
   - ledger:
       guide: Figures and tables · Kraus, Lewenstein & Cirac (2013)
       rows:
-        - item: Fig. 1
+        - id: coverage-2-1
+          item: Fig. 1
           description: Diagram of permutation-symmetric fermionic operators $\bar{A}_{\vec{\mu}}^{(k)}$
           tags: [schematic]
         - refs: [1305-tablei]
@@ -824,7 +836,8 @@ content:
         - refs: [1305-fig2]
           description: Correlation functions $C(\vec{y})$, $S(\vec{k})$, and $A(\vec{y})$ at $(U, \mu) = (6, -1.5)$
           tags: [compared]
-        - item: Fig. 3
+        - id: coverage-2-4
+          item: Fig. 3
           description: Sketch illustrating minimal mean energy of symmetric Hamiltonian $H_d$
           tags: [schematic]
 
@@ -838,6 +851,9 @@ content:
         Numerical results for the $2d$ Hubbard model with repulsive interaction $U$ and chemical potential $\mu$ on a $10\times 10$ lattice. We present the total particle number $N_{\mathrm{tot}}$, the minimal variational energy obtained in gHFT, $E_{\mathrm{gHFT}}$, the minimal variational energy obtained for the variational states using the FSBS for $M' = 4$, $E_{\mathrm{FSBS}_4}$, as well as the pairing $\mathcal{M}(\rho)$ obtained using the FSBS for $M' = 4$.
 
   - table:
+      id: values-hubbard-witness
+      guide: Total energies and pairing witness
+      refs: [1305-tablei]
       columns:
         - $(U, \mu)$
         - $N_{\mathrm{tot}}$
@@ -916,7 +932,8 @@ content:
   - ledger:
       guide: Figures and tables · Kraus & Osborne (2012)
       rows:
-        - item: Fig. 1
+        - id: coverage-3-1
+          item: Fig. 1
           description: Geometric schematic of mixed-state TDVP projection onto variational manifold $\mathcal{V}$
           tags: [schematic]
         - refs: [1206-fig2]
