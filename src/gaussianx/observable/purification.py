@@ -30,13 +30,16 @@ from jax import Array
 from jax.scipy.linalg import expm, solve_triangular
 import numpy as np
 
+from .._compat import replace
 from ..gaussian import bosons, fermions, metaplectic
 from ..geometry.manifolds import polar_retract
 from ..minimizers import (
+    AbstractMinimizer,
     ManifoldProblem,
     RiemannianArmijo,
     RiemannianBB,
     RiemannianCG,
+    minimize_multistart,
 )
 
 
@@ -86,10 +89,17 @@ def _embed_subsystem_blocked(
     return out
 
 
-def _apply_ancilla_congruence(
+def transform_ancilla(
     Gamma_pure: Array, M_anc: Array, n_phys: int, n_anc: int
 ) -> Array:
-    r"""Apply $(I_{AB} \oplus M_{A'B'}) \Gamma_{\mathrm{pure}} (I_{AB} \oplus M_{A'B'})^{\mathsf{T}}$ in blocked order."""
+    r"""Covariance $(I_{AB} \oplus M_{A'B'}) \Gamma_{\mathrm{pure}} (I_{AB} \oplus M_{A'B'})^{\mathsf{T}}$ after a transformation of the ancilla modes.
+
+    With $\Gamma_{\mathrm{pure}}$ from `boson_canonical_purification` or
+    `fermion_canonical_purification`, all Gaussian purifications of the same state follow
+    from symplectic or orthogonal $M_{A'B'}$, so this is the building block of an objective
+    for `trace_purification_descent`. The first `n_phys` modes stay fixed; matrices are in
+    blocked order $(x_{AB}, x_{A'B'}, p_{AB}, p_{A'B'})$.
+    """
     M_full = _embed_subsystem_blocked(M_anc, n_phys, n_anc)
     return M_full @ Gamma_pure @ M_full.T
 
@@ -672,7 +682,8 @@ class PurificationResult:
     converged : Array
         Boolean convergence flag of the winning restart.
     all_values : Array
-        Array of final objective values across all restarts (shape `(n_restarts,)`).
+        Array of final objective values across all restarts (shape `(n_restarts,)`), NaN for a
+        restart that ended at a non-finite point.
     """
 
     value: Array
@@ -749,23 +760,30 @@ def _build_minimizer(
     raise ValueError(f"Unknown method {method!r}; expected 'rcg', 'rbb', or 'armijo'.")
 
 
-def _run_multistart(
-    manifold,
-    obj_fn,
+def _minimize_over_ancilla(
+    problem: ManifoldProblem,
+    solver: AbstractMinimizer,
     M_starts: Array,
+    G_pure0: Array,
+    n_phys: int,
     *,
-    method: Literal["rcg", "rbb", "armijo"],
-    tol: float,
-    max_steps: int,
-):
-    r"""Compile and `vmap` a Layer-3 Riemannian minimizer across `M_starts`."""
-    problem = ManifoldProblem.from_manifold(manifold, obj_fn)
-    solver = _build_minimizer(method, tol=tol, max_steps=max_steps)
+    transpose_sign: float,
+) -> PurificationResult:
+    r"""Minimize over ancillary transformations $M$ and rebuild the purified covariance.
 
-    def _solve_one(M0: Array):
-        return solver.minimize(problem, M0)
-
-    return jax.jit(jax.vmap(_solve_one))(M_starts)
+    `transpose_sign` is $+1$ for symmetric $\Gamma_b$ and $-1$ for antisymmetric $\Gamma_m$.
+    """
+    res = minimize_multistart(problem, M_starts, solver)
+    G_opt = transform_ancilla(G_pure0, res.value, n_phys, res.value.shape[-1] // 2)
+    return PurificationResult(
+        value=res.objective,
+        M_opt=res.value,
+        Gamma_pure=0.5 * (G_opt + transpose_sign * G_opt.T),
+        residual=res.residual,
+        steps=res.steps,
+        converged=res.converged,
+        all_values=res.aux,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -805,7 +823,7 @@ def gaussian_eop_boson(
         Mode counts in purifying subsystems $A'$ and $B'$. Default to `n_A` and `n_B`
         (minimal purification of Conjecture 2).
     n_restarts : int, default=8
-        Number of parallel `vmap` restarts (first restart starts at the canonical purification).
+        Number of restarts (the first starts at the canonical purification).
     init_scale : float, default=0.6
         Frobenius scale of random $\mathfrak{sp}(2N_{\mathrm{anc}}, \mathbb{R})$ perturbations.
     method : {'rcg', 'rbb', 'armijo'}, default='rcg'
@@ -840,7 +858,7 @@ def gaussian_eop_boson(
     idx_aa = _subblock_aa_indices(n_A, n_B, n_ap, n_bp)
 
     def obj_fn(M_anc: Array) -> Array:
-        G_full = _apply_ancilla_congruence(G_pure0, M_anc, n_phys, n_anc)
+        G_full = transform_ancilla(G_pure0, M_anc, n_phys, n_anc)
         G_aa = G_full[idx_aa, :][:, idx_aa]
         return boson_gaussian_entropy(G_aa)
 
@@ -848,19 +866,13 @@ def gaussian_eop_boson(
     M_starts = _sample_sp_starts(
         jax.random.PRNGKey(seed), n_anc, n_restarts, init_scale, G_pure0.dtype
     )
-    res = _run_multistart(manifold, obj_fn, M_starts, method=method, tol=tol, max_steps=max_steps)
-    best_i = jnp.argmin(res.objective)
-    M_opt = res.value[best_i]
-    G_opt = _apply_ancilla_congruence(G_pure0, M_opt, n_phys, n_anc)
-    G_opt = 0.5 * (G_opt + G_opt.T)
-    return PurificationResult(
-        value=res.objective[best_i],
-        M_opt=M_opt,
-        Gamma_pure=G_opt,
-        residual=res.residual[best_i],
-        steps=res.steps[best_i],
-        converged=res.converged[best_i],
-        all_values=res.objective,
+    return _minimize_over_ancilla(
+        ManifoldProblem.from_manifold(manifold, obj_fn),
+        _build_minimizer(method, tol=tol, max_steps=max_steps),
+        M_starts,
+        G_pure0,
+        n_phys,
+        transpose_sign=1.0,
     )
 
 
@@ -903,7 +915,7 @@ def gaussian_eop_fermion(
     idx_aa = _subblock_aa_indices(n_A, n_B, n_ap, n_bp)
 
     def obj_fn(M_anc: Array) -> Array:
-        G_full = _apply_ancilla_congruence(G_pure0, M_anc, n_phys, n_anc)
+        G_full = transform_ancilla(G_pure0, M_anc, n_phys, n_anc)
         G_aa = G_full[idx_aa, :][:, idx_aa]
         return fermion_gaussian_entropy(G_aa)
 
@@ -916,19 +928,13 @@ def gaussian_eop_fermion(
         G_pure0.dtype,
         include_reflections=include_reflections,
     )
-    res = _run_multistart(manifold, obj_fn, M_starts, method=method, tol=tol, max_steps=max_steps)
-    best_i = jnp.argmin(res.objective)
-    M_opt = res.value[best_i]
-    G_opt = _apply_ancilla_congruence(G_pure0, M_opt, n_phys, n_anc)
-    G_opt = 0.5 * (G_opt - G_opt.T)
-    return PurificationResult(
-        value=res.objective[best_i],
-        M_opt=M_opt,
-        Gamma_pure=G_opt,
-        residual=res.residual[best_i],
-        steps=res.steps[best_i],
-        converged=res.converged[best_i],
-        all_values=res.objective,
+    return _minimize_over_ancilla(
+        ManifoldProblem.from_manifold(manifold, obj_fn),
+        _build_minimizer(method, tol=tol, max_steps=max_steps),
+        M_starts,
+        G_pure0,
+        n_phys,
+        transpose_sign=-1.0,
     )
 
 
@@ -959,27 +965,25 @@ def gaussian_cop_boson(
     G_R = jnp.eye(2 * n_tot, dtype=G_pure0.dtype) if Gamma_b_R is None else Gamma_b_R
 
     def obj_fn(M_anc: Array) -> Array:
-        G_T = _apply_ancilla_congruence(G_pure0, M_anc, n_phys, n_a)
+        G_T = transform_ancilla(G_pure0, M_anc, n_phys, n_a)
         return boson_gaussian_complexity_sq(G_T, G_R)
 
     manifold = SymplecticGroupManifold(use_expm=use_expm)
     M_starts = _sample_sp_starts(
         jax.random.PRNGKey(seed), n_a, n_restarts, init_scale, G_pure0.dtype
     )
-    res = _run_multistart(manifold, obj_fn, M_starts, method=method, tol=tol, max_steps=max_steps)
-    best_i = jnp.argmin(res.objective)
-    M_opt = res.value[best_i]
-    G_opt = _apply_ancilla_congruence(G_pure0, M_opt, n_phys, n_a)
-    G_opt = 0.5 * (G_opt + G_opt.T)
-    all_c = jnp.sqrt(jnp.maximum(res.objective, 0.0))
-    return PurificationResult(
-        value=all_c[best_i],
-        M_opt=M_opt,
-        Gamma_pure=G_opt,
-        residual=res.residual[best_i],
-        steps=res.steps[best_i],
-        converged=res.converged[best_i],
-        all_values=all_c,
+    res = _minimize_over_ancilla(
+        ManifoldProblem.from_manifold(manifold, obj_fn),
+        _build_minimizer(method, tol=tol, max_steps=max_steps),
+        M_starts,
+        G_pure0,
+        n_phys,
+        transpose_sign=1.0,
+    )
+    return replace(
+        res,
+        value=jnp.sqrt(jnp.maximum(res.value, 0.0)),
+        all_values=jnp.sqrt(jnp.maximum(res.all_values, 0.0)),
     )
 
 
@@ -1019,7 +1023,7 @@ def gaussian_cop_fermion(
     )
 
     def obj_fn(M_anc: Array) -> Array:
-        G_T = _apply_ancilla_congruence(G_pure0, M_anc, n_phys, n_a)
+        G_T = transform_ancilla(G_pure0, M_anc, n_phys, n_a)
         return fermion_gaussian_complexity_sq(G_T, G_R)
 
     manifold = OrthogonalGroupManifold(use_expm=use_expm)
@@ -1031,20 +1035,18 @@ def gaussian_cop_fermion(
         G_pure0.dtype,
         include_reflections=include_reflections,
     )
-    res = _run_multistart(manifold, obj_fn, M_starts, method=method, tol=tol, max_steps=max_steps)
-    best_i = jnp.argmin(res.objective)
-    M_opt = res.value[best_i]
-    G_opt = _apply_ancilla_congruence(G_pure0, M_opt, n_phys, n_a)
-    G_opt = 0.5 * (G_opt - G_opt.T)
-    all_c = jnp.sqrt(jnp.maximum(res.objective, 0.0))
-    return PurificationResult(
-        value=all_c[best_i],
-        M_opt=M_opt,
-        Gamma_pure=G_opt,
-        residual=res.residual[best_i],
-        steps=res.steps[best_i],
-        converged=res.converged[best_i],
-        all_values=all_c,
+    res = _minimize_over_ancilla(
+        ManifoldProblem.from_manifold(manifold, obj_fn),
+        _build_minimizer(method, tol=tol, max_steps=max_steps),
+        M_starts,
+        G_pure0,
+        n_phys,
+        transpose_sign=-1.0,
+    )
+    return replace(
+        res,
+        value=jnp.sqrt(jnp.maximum(res.value, 0.0)),
+        all_values=jnp.sqrt(jnp.maximum(res.all_values, 0.0)),
     )
 
 
@@ -1084,7 +1086,7 @@ def eop_analytical_bounds_boson(
     can_upper = boson_gaussian_entropy(G_can[idx_aa, :][:, idx_aa])
 
     # Eq. (192): T = T_AB (+) T_AB applies the same symplectic mixing S_ab on A'B' as on AB.
-    G_sym = _apply_ancilla_congruence(G_can, S_ab, n_phys, n_phys)
+    G_sym = transform_ancilla(G_can, S_ab, n_phys, n_phys)
     sym_upper = boson_gaussian_entropy(G_sym[idx_aa, :][:, idx_aa])
 
     zero = jnp.asarray(0.0, dtype=Gamma_b_AB.dtype)
@@ -1117,7 +1119,7 @@ def eop_analytical_bounds_fermion(
     idx_aa = _subblock_aa_indices(n_A, n_B, n_A, n_B)
     can_upper = fermion_gaussian_entropy(G_can[idx_aa, :][:, idx_aa])
 
-    G_sym = _apply_ancilla_congruence(G_can, O_ab, n_phys, n_phys)
+    G_sym = transform_ancilla(G_can, O_ab, n_phys, n_phys)
     sym_upper = fermion_gaussian_entropy(G_sym[idx_aa, :][:, idx_aa])
 
     zero = jnp.asarray(0.0, dtype=Gamma_m_AB.dtype)
@@ -1250,4 +1252,5 @@ __all__ = [
     "gaussian_eop_boson",
     "gaussian_eop_fermion",
     "trace_purification_descent",
+    "transform_ancilla",
 ]

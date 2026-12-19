@@ -81,31 +81,19 @@ class TVLatticeSpec:
     def n_occ(self) -> int:
         return self.n_sites // 2
 
-    def edges_np(self) -> np.ndarray:
-        """Undirected nearest-neighbor bonds of shape `(n_edges, 2)`."""
-        lat = _lattice(self.Lx, self.Ly)
-        src = np.repeat(np.arange(lat.n_sites), 2)
-        pairs = np.sort(np.stack([src, lat.pos_neighbors.ravel()], axis=1), axis=1)
-        # Each bond once: the hypercube table doubles the wrap-around bond at L = 2
-        # and holds a self-bond at L = 1.
-        _, first = np.unique(pairs, axis=0, return_index=True)
-        pairs = pairs[np.sort(first)]
-        return pairs[pairs[:, 0] != pairs[:, 1]].astype(np.int32)
+    @property
+    def lattice(self) -> PeriodicLattice:
+        """Periodic lattice with site index `x * Ly + y`."""
+        return _lattice(self.Lx, self.Ly)
 
-    def adjacency_np(self) -> np.ndarray:
-        """Symmetric `(N, N)` nearest-neighbor adjacency matrix."""
-        A = np.zeros((self.n_sites, self.n_sites), dtype=np.float64)
-        i, j = self.edges_np().T
-        A[i, j] = A[j, i] = 1.0
-        return A
-
-    def staggered_eta_np(self) -> np.ndarray:
-        r"""Checkerboard sublattice sign $\eta_{x, y} = (-1)^{x + y}$ of shape `(N,)`."""
-        return 1.0 - 2.0 * (_lattice(self.Lx, self.Ly).coords.sum(axis=1) % 2)
+    @property
+    def adjacency(self) -> Array:
+        """`(N, N)` adjacency matrix; a length-two axis has one bond per pair of sites."""
+        return self.lattice.adjacency_matrix(double_bonds=False)
 
     def as_operator_sum(self) -> OperatorSum:
         r"""Build Layer-2 `OperatorSum` for exact `hamiltonian_squared_matrix` contractions."""
-        A = jnp.asarray(self.adjacency_np(), dtype=jnp.float64)
+        A = self.adjacency
         t_mat = float(self.J) * A
         # fermion_density_density_word represents (1/2) sum_{ij} V_{ij} (n_i + o_i)(n_j + o_j)
         V_mat = float(self.V) * A
@@ -346,8 +334,8 @@ def minimize_variance_flow(
     projection along $\xi_E = [P, h(P)]$. Compiled kernels are cached per lattice
     size so repeated calls over many initial states incur zero recompilation.
     """
-    adj = jnp.asarray(spec.adjacency_np(), dtype=jnp.float64)
-    edges = jnp.asarray(spec.edges_np(), dtype=jnp.int32)
+    adj = spec.adjacency
+    edges = jnp.asarray(spec.lattice.edges(), dtype=jnp.int32)
     P_init = jnp.asarray(P0, dtype=jnp.complex128)
     fn = _build_min_var_jit(
         spec.Lx, spec.Ly, int(max_steps), float(lr_init), float(lr_min), float(lr_max), float(grad_tol), bool(energy_correct)
@@ -364,22 +352,16 @@ def minimize_variance_flow(
 def _build_rt_tdvp_jit(Lx: int, Ly: int, n_steps: int, sub_steps: int):
     @jax.jit
     def _run(U_start: Array, adj: Array, dt: Array, J: Array, V: Array) -> Array:
-        h_dt = dt / float(sub_steps)
-
         def _rhs(U: Array) -> Array:
             P = U @ U.conj().T
             _, hm = tv_energy_and_mf(P, adj, J=J, V=V)
             return -1j * (hm @ U)
 
-        def _substep(U: Array, _: None) -> tuple[Array, None]:
-            return polar_retract(dynamics.rk4_step(_rhs, U, h_dt)), None
+        def _step(U: Array, h: Array) -> Array:
+            return polar_retract(dynamics.rk4_step(_rhs, U, h))
 
-        def _outer(U_cur: Array, _: None):
-            U_end, _ = jax.lax.scan(_substep, U_cur, None, length=sub_steps)
-            return U_end, U_end
-
-        _, traj = jax.lax.scan(_outer, U_start, None, length=n_steps)
-        return jnp.concatenate([U_start[None, :, :], traj], axis=0)
+        dts = jnp.full((n_steps, sub_steps), dt / sub_steps)
+        return dynamics.record_steps(_step, U_start, dts, lambda U: U)[1]
 
     return _run
 
@@ -397,7 +379,7 @@ def tdvp_real_time_orbitals(
     Uses 4th-order RK4 with polar re-orthonormalization preserving $U^\dagger U = I$
     and mean energy $E(t) = E(0)$. Compiled kernels are cached per `(Lx, Ly, n_steps, sub_steps)`.
     """
-    adj = jnp.asarray(spec.adjacency_np(), dtype=jnp.float64)
+    adj = spec.adjacency
     U_init = jnp.asarray(U0, dtype=jnp.complex128)
     fn = _build_rt_tdvp_jit(spec.Lx, spec.Ly, int(n_steps), int(sub_steps))
     return fn(
@@ -679,12 +661,12 @@ def _build_thermal_mf_jit(Lx: int, Ly: int, max_iter: int, tol: float, mixing: f
             return 0.5 * (P_new + P_new.T)
 
         # `max_iter` counts evaluations of the map, the first one included.
-        P_fin, steps, diff_fin = solvers.fixed_point(
+        sol = solvers.fixed_point(
             _gibbs, P_init, mixing=mixing, tol=tol, max_steps=max_iter - 1
         )
-        E_fin, _ = tv_energy_and_mf(P_fin, adj, J=J, V=V)
-        M2, m4 = tv_staggered_moments(P_fin, eta)
-        return P_fin, E_fin, M2, m4, diff_fin, steps + 1
+        E_fin, _ = tv_energy_and_mf(sol.value, adj, J=J, V=V)
+        M2, m4 = tv_staggered_moments(sol.value, eta)
+        return sol.value, E_fin, M2, m4, sol.residual, sol.steps + 1
 
     return _solve
 
@@ -708,9 +690,9 @@ def _build_thermal_bloch_jit(Lx: int, Ly: int, max_iter: int, tol: float, mixing
             return jnp.stack([jnp.mean(0.5 * delta * th), -jnp.mean(0.125 * t_eff * (eps**2) * th)])
 
         x0 = jnp.stack([seed_order, jnp.zeros_like(seed_order)])
-        x, steps, diff = solvers.fixed_point(_update, x0, mixing=mixing, tol=tol, max_steps=max_iter - 1)
-        delta, t_eff, th = _bloch(x)
-        return 0.5 - 0.5 * (t_eff * eps) * th, 0.5 * delta * th, diff, steps + 1
+        sol = solvers.fixed_point(_update, x0, mixing=mixing, tol=tol, max_steps=max_iter - 1)
+        delta, t_eff, th = _bloch(sol.value)
+        return 0.5 - 0.5 * (t_eff * eps) * th, 0.5 * delta * th, sol.residual, sol.steps + 1
 
     return _solve
 
@@ -732,8 +714,8 @@ def thermal_mf_tv(
     1-RDM via 2D IFFT to evaluate exact `E`, `M2`, 4th moment `m4`, and Binder
     cumulant `U4`. Falls back to real-space self-consistency for odd/tiny grids.
     """
-    adj = jnp.asarray(spec.adjacency_np(), dtype=jnp.float64)
-    eta = jnp.asarray(spec.staggered_eta_np(), dtype=jnp.float64)
+    adj = spec.adjacency
+    eta = jnp.asarray(spec.lattice.sublattice_signs(), dtype=jnp.float64)
     Lx, Ly = int(spec.Lx), int(spec.Ly)
     J_f, V_f, beta_f = float(spec.J), float(spec.V), float(beta)
 
@@ -751,7 +733,7 @@ def thermal_mf_tv(
         ys = np.tile(np.arange(Ly), Lx)
         dx = (xs[:, None] - xs[None, :]) % Lx
         dy = (ys[:, None] - ys[None, :]) % Ly
-        eta_np = spec.staggered_eta_np()
+        eta_np = np.asarray(eta)
         P_fin = jnp.asarray(g0[dx, dy] + eta_np[:, None] * gQ[dx, dy], dtype=jnp.float64)
         E_fin, _ = tv_energy_and_mf(P_fin, adj, J=J_f, V=V_f)
         M2, m4 = tv_staggered_moments(P_fin, eta)
@@ -885,15 +867,15 @@ def igasampling_tv(
     """
     N = spec.n_sites
     n_occ = spec.n_occ
-    adj = jnp.asarray(spec.adjacency_np(), dtype=jnp.float64)
-    eta = jnp.asarray(spec.staggered_eta_np(), dtype=jnp.float64)
+    adj = spec.adjacency
+    eta = jnp.asarray(spec.lattice.sublattice_signs(), dtype=jnp.float64)
     tau = 0.5 * float(beta)
     n_it = max(4, int(n_it_steps))
 
     rng = np.random.default_rng(seed)
     occ_init = np.zeros((n_chains, N), dtype=np.int32)
-    cb_a = np.where(spec.staggered_eta_np() > 0)[0]
-    cb_b = np.where(spec.staggered_eta_np() < 0)[0]
+    cb_a = np.where(np.asarray(eta) > 0)[0]
+    cb_b = np.where(np.asarray(eta) < 0)[0]
     for c in range(n_chains):
         if c < n_chains // 4:
             occ_init[c, cb_a] = 1
@@ -959,10 +941,10 @@ def rgasampling_tv_exact_or_mcmc(
     """
     N = spec.n_sites
     n_occ = spec.n_occ
-    adj = spec.adjacency_np()
-    h_kin = jnp.asarray(-float(spec.J) * adj, dtype=jnp.float64)
-    V_int = jnp.asarray(float(spec.V) * adj, dtype=jnp.float64)
-    eta = jnp.asarray(spec.staggered_eta_np(), dtype=jnp.float64)
+    adj = spec.adjacency
+    h_kin = -float(spec.J) * adj
+    V_int = float(spec.V) * adj
+    eta = jnp.asarray(spec.lattice.sublattice_signs(), dtype=jnp.float64)
 
     t_max_max = max(t_max_list)
     n_steps_max = int(round(t_max_max / dt))
@@ -976,7 +958,7 @@ def rgasampling_tv_exact_or_mcmc(
     if N <= 18:
         from itertools import combinations
 
-        edges = spec.edges_np()
+        edges = spec.lattice.edges()
         states = np.fromiter(
             (sum(1 << i for i in comb) for comb in combinations(range(N), n_occ)),
             dtype=np.int32,
@@ -1088,8 +1070,8 @@ def exact_tv_ed(spec: TVLatticeSpec, *, compute_sub_entropy: bool = True) -> dic
     state_to_idx = np.full(1 << N, -1, dtype=np.int32)
     state_to_idx[states] = np.arange(D, dtype=np.int32)
 
-    edges = spec.edges_np()
-    eta = spec.staggered_eta_np()
+    edges = spec.lattice.edges()
+    eta = spec.lattice.sublattice_signs()
 
     # Diagonal observables on every Fock basis state: V-interaction energy and staggered m
     bits = ((states[:, None] >> np.arange(N, dtype=np.int32)[None, :]) & 1).astype(np.float64)  # (D, N)

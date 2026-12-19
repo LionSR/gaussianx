@@ -1,7 +1,7 @@
 {% macro tag(key, link=true) -%}
 {% set entry = vocabulary()[key] -%}
 {% if explore -%}
-{% set link = link and entry.kind != "paper" -%}
+{% set link = link and entry.kind not in ("paper", "audit") -%}
 {% set element = 'a' if link else 'span' -%}
 <{{ element }} class='bench-tag tone-{{ entry.tone }}' data-tag='{{ key|e }}' data-tone='{{ entry.tone }}' title='{{ entry.meaning|e }}'{% if link %} href='{{ filter_link(explore, entry.kind, key)|e }}'{% endif %}>{{ entry.label|e }}</{{ element }}>
 {%- else -%}

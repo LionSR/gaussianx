@@ -9,8 +9,8 @@ Runs locally on the C4-symmetric 8-site tilted periodic cluster (`tilted_8`, N=8
     D_e=3,136, omega_0=t_h, lambda=4, u=6.6 & u=7.0 on the anisotropic CDW-seeded
     intermediate branch matching the paper's competing CDW/spin regime).
 
-Pass `--cluster` to target the full 4x4 (N=16, 12.5% doping, D_e=1.31e8) HPC cluster
-used in the paper.
+`--cluster` selects the paper's doped 4x4 cluster (N=16, 12.5% doping, D_e=1.31e8), which
+does not fit in memory yet (see the wang-pump queue run).
 
 Outputs (all cached under `benchmarks/ngsed/data_2101/`):
   - `fig2_2101_dynamics.pdf`
@@ -25,6 +25,7 @@ Outputs (all cached under `benchmarks/ngsed/data_2101/`):
 from __future__ import annotations
 
 import argparse
+from functools import lru_cache
 import math
 from pathlib import Path
 import time
@@ -39,19 +40,17 @@ import numpy as np
 
 from gaussianx import plotting
 from gaussianx.models.ngsed import (
+    HubbardHolsteinNGSED,
     PeriodicLattice,
-    _bond_phonon_dressing,
-    _d_wave_incidence,
-    _get_exact_backend,
-    _get_sector_ops,
-    _positive_bonds,
-    _solve_ngsed_alternating,
+    bond_form_factor,
+    dressed_pair_correlations,
     evolve_td_ngsed,
     exact_hubbard_holstein_ed,
     gaussian_peierls_pulse,
     ngsed_observables,
     solve_ngsed_ground,
 )
+from gaussianx.vqs import ExactKet, SpinSectorSpace
 
 HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_2101"
@@ -62,6 +61,9 @@ ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "wang_2020_ngsed"
 # ---------------------------------------------------------------------------
 # Helpers: anisotropic CDW-seeded ground solver & real-space d-wave correlator
 # ---------------------------------------------------------------------------
+
+
+_spin_sector = lru_cache(SpinSectorSpace.create)  # built once per sector, not at every point of a map
 
 
 def _solve_cdw_branch(
@@ -83,31 +85,23 @@ def _solve_cdw_branch(
     if g < 1e-14:
         return solve_ngsed_ground(lattice, n_up, n_dn, U=U, omega=omega, g=0.0, lanczos_m=lanczos_m)
     lam_lf = g / omega
-    ops = _get_sector_ops(lattice, n_dn, n_up)
-    psi_rand = jnp.asarray(np.random.default_rng(seed).normal(size=ops.space.shape), dtype=jnp.complex128)
+    space = _spin_sector(N, n_dn, n_up)
+    psi_rand = jnp.asarray(np.random.default_rng(seed).normal(size=space.shape), dtype=jnp.complex128)
     psi_rand = psi_rand / jnp.linalg.norm(psi_rand)
 
     lam_init = jnp.full((N,), 0.15 * lam_lf, dtype=jnp.float64).at[q0].set(lam_lf)
     if qpi is not None:
         lam_init = lam_init.at[qpi].set(0.95 * lam_lf)
-    st, _ = _solve_ngsed_alternating(
-        lattice,
-        n_dn=n_dn,
-        n_up=n_up,
-        U=U,
-        omega=omega,
-        g=g,
-        t=1.0,
-        A_vec=None,
-        lam_init=lam_init,
-        s_init=jnp.ones((N,), dtype=jnp.float64),
-        matter_init=psi_rand,
-        max_iter=max_iter,
-        tol=1e-11,
-        lanczos_m=lanczos_m,
-        backend=None,
+    init_state = HubbardHolsteinNGSED(
+        psi_e=ExactKet(psi_rand, space),
+        lam_q=lam_init,
+        phi_q=jnp.zeros((N,), dtype=jnp.float64),
+        Gamma_q=jnp.broadcast_to(jnp.eye(2, dtype=jnp.float64), (N, 2, 2)),
+        Delta_R0=jnp.zeros((2,), dtype=jnp.float64),
     )
-    return st
+    return solve_ngsed_ground(
+        lattice, n_up, n_dn, U=U, omega=omega, g=g, init_state=init_state, seed=seed, lanczos_m=lanczos_m, max_iter=max_iter
+    )
 
 
 def _solve_global_ground(
@@ -137,12 +131,8 @@ def _solve_global_ground(
 
 def _realspace_dwave_corr_vec(lattice: PeriodicLattice, state) -> jnp.ndarray:
     """Compute exact real-space phonon-dressed <Delta_r^(d)† Delta_0^(d)> (Eq. A26, factor 0.5)."""
-    N = lattice.n_sites
-    sp = state.psi_e.space
-    be = _get_exact_backend(N, sp.n_dn, sp.n_up)
-    pairs = be.pair_correlations(state.psi_e, bonds=_positive_bonds(lattice))
-    W_d = jnp.asarray(_d_wave_incidence(lattice))
-    P_bond_dr = _bond_phonon_dressing(lattice, state.u_q, state.v_q, state.Gamma_q) * pairs.P_bond
+    W_d = jnp.asarray(bond_form_factor(lattice))
+    _, P_bond_dr = dressed_pair_correlations(lattice, state)
     P_d_ij = 0.5 * (W_d @ P_bond_dr @ W_d.T)
     return jnp.real(P_d_ij[:, 0])
 
@@ -1225,7 +1215,7 @@ def main() -> None:
     parser.add_argument(
         "--cluster",
         action="store_true",
-        help="Target full 4x4 (12.5%% doping, D_e=1.31e8) HPC cluster.",
+        help="Paper's doped 4x4 cluster (D_e=1.31e8); does not fit in memory yet.",
     )
     parser.add_argument(
         "--figs",
@@ -1254,19 +1244,11 @@ def main() -> None:
             check_fig5_widths()
         return
 
-    jax.config.update("jax_enable_x64", True)
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     if args.figs == "all":
         figs = {2, 3, 4, 5, 6, 7, 8}
     else:
         figs = {int(x.strip()) for x in args.figs.split(",") if x.strip()}
-
-    if args.cluster:
-        lattice = PeriodicLattice.square(4, 4)
-        n_up, n_dn = 7, 7
-    else:
-        lattice = PeriodicLattice.tilted_8()
-        n_up, n_dn = 3, 3
 
     out_pdfs: dict[int, Path] = {
         2: HERE / "fig2_2101_dynamics.pdf",
@@ -1279,6 +1261,13 @@ def main() -> None:
     }
 
     with jax.enable_x64():
+        if args.cluster:
+            lattice = PeriodicLattice.square(4, 4)
+            n_up, n_dn = 7, 7
+        else:
+            lattice = PeriodicLattice.tilted_8()
+            n_up, n_dn = 3, 3
+
         eq_data = None
         sweep_data = None
         freq_data = None
