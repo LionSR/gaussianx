@@ -28,6 +28,7 @@ from typing import NamedTuple
 import jax
 from jax import Array, lax
 import jax.numpy as jnp
+import numpy as np
 
 from ..geometry.tangent import symmetric_function
 from . import overlap, pfaffian
@@ -1239,7 +1240,9 @@ def hfb_from_thouless(Z: Array) -> tuple[Array, Array]:
     Because $U \succ 0$ has $\det U = \det(I + Z^\dagger Z)^{-1/2} > 0$,
     $|U, V\rangle = |Z\rangle$ with no phase ambiguity. Uses a degeneracy-safe
     `custom_jvp` for $H^{-1/2}$ so `jax.grad` is exact and NaN-free even though
-    $Z^{\mathsf{T}} Z^*$ always has Youla-degenerate eigenvalue pairs.
+    $Z^{\mathsf{T}} Z^*$ always has Youla-degenerate eigenvalue pairs. Squaring $Z$ costs a
+    relative accuracy $\epsilon \max|Z|^2$: for nearly filled orbitals ($|Z| \gtrsim 10^5$) pass
+    $(U, V)$ directly instead.
     """
     Z_arr = jnp.asarray(Z)
     Z_skew = 0.5 * (Z_arr - Z_arr.mT)
@@ -1255,8 +1258,7 @@ def hfb_from_thouless(Z: Array) -> tuple[Array, Array]:
 class HFBTransition(NamedTuple):
     r"""Division-free paired HFB / Bogoliubov transition data from one $2N \times 2N$ Pfaffian pass.
 
-    Computed in the single-valued canonical Robledo gauge on the Thouless chart
-    ($\det U \neq 0$):
+    The kets are in the canonical Robledo gauge on the Thouless chart ($\det U \neq 0$):
 
     $$
     |U, V\rangle = \frac{\det(U)^*}{|\det U|^{1/2}}
@@ -1267,16 +1269,22 @@ class HFBTransition(NamedTuple):
     $\prod_k \beta_k |0\rangle$) and reduces identically to
     $\det(I + Z^\dagger Z)^{-1/4} \exp(\tfrac{1}{2} c^\dagger Z c^\dagger) |0\rangle$
     for `hfb_from_thouless(Z)`.
+
+    With $C = (c, c^\dagger)$, every transition element follows from the skew matrix
+    $M$, its adjugate $G = \mathrm{Pf}(M) M^{-1}$, the couplings $K$ and the ordered
+    contraction $E$: $\langle a | b \rangle = s\,\mathrm{Pf}(M)$ and
+    $\langle a | C_p C_q | b \rangle = s\,(\mathrm{Pf}(M) E - K^{\mathsf{T}} G K)_{pq}$.
+    All entries are bounded by one.
     """
 
     overlap: Array  # (...,) exact signed complex S_ab = <a | b>
     W1: Array  # (..., 2*N, 2*N) exact division-free <a | C C^\dagger | b>
-    M_ab: Array  # (..., 2*N, 2*N) Robledo skew matrix M_U(a, b)
+    M_ab: Array  # (..., 2*N, 2*N) skew Pfaffian matrix M, rows ordered (b, a)
     pf_val: Array  # (...,) Pf(M_ab)
     adj_G: Array  # (..., 2*N, 2*N) Pfaffian adjugate G(M_ab) = Pf(M_ab) M_ab^{-1}
-    scale: Array  # (...,) scalar (-1)^{N(N+1)/2} |det U_a|^{-1/2} |det U_b|^{-1/2}
-    U_a: Array  # (..., N, N) bra Bogoliubov U_a
-    U_b: Array  # (..., N, N) ket Bogoliubov U_b
+    scale: Array  # (...,) phase s = (-1)^{N(N+1)/2} det(Q_a) det(Q_b)^*
+    K_ab: Array  # (..., 2*N, 2*N) couplings of the rows of M_ab to (c, c^\dagger)
+    E_ab: Array  # (..., 2*N, 2*N) ordered contraction of C_p C_q, with <c^\dagger_i c_i> = 1
 
     def normalized_covariance(self, *, tol: float | None = None) -> Array:
         r"""Return normalized transition Nambu covariance $R_{ab} = W^{(1)}_{ab} / S_{ab}$ safely when $S_{ab} \neq 0$."""
@@ -1292,79 +1300,150 @@ def hfb_transition_covariance(tr: HFBTransition, *, tol: float | None = None) ->
     return jnp.where(ok[..., None, None], tr.W1 / safe_S[..., None, None], jnp.zeros_like(tr.W1))
 
 
+def _hfb_polar_gauge(U: Array, V: Array) -> tuple[Array, Array, Array]:
+    r"""Return `(det Q, P^{1/2}, V Q^\dagger)` for the polar decomposition $U = P Q$.
+
+    $V Q^\dagger$ is skew. Where $U$ has singular values $u \ll 1$ the rotation $Q$ is known only
+    to $\epsilon / u$, so the skew part is taken and its norm restored from
+    $\hat V \hat V^\dagger = 1 - u^2$; what remains uncertain is the phase of the ket, which is
+    the same in every overlap that contains it. Pairs with $u \lesssim \epsilon$ have no defined
+    phase and get a fixed one. Odd-parity kets lie outside the Thouless chart and give NaN.
+    """
+    n = U.shape[-1]
+    D, u, Ch = jnp.linalg.svd(U)
+    X = D.mT @ V @ Ch.conj().mT
+    X = 0.5 * (X - X.mT)
+    # Singular values below one come in equal pairs, counted from the smallest.
+    order = np.arange(n)
+    partner = np.maximum(n - 1 - ((n - 1 - order) ^ 1), 0)
+    empty = jnp.minimum(u, u[..., partner]) < 32.0 * jnp.finfo(u.dtype).eps
+    J = (partner[:, None] == order) * np.sign(order - order[:, None])
+    X = jnp.where(empty[..., :, None] | empty[..., None, :], empty[..., :, None] * J, X)
+    target = jnp.eye(n, dtype=X.dtype) * (1.0 - u * u)[..., None, :]
+    for _ in range(3):
+        defect = target - X @ X.conj().mT
+        X = X + 0.25 * (defect @ X + X @ defect.mT)
+    defect = jnp.max(jnp.abs(target - X @ X.conj().mT), axis=(-2, -1))
+    det_q = jnp.linalg.det(D) * jnp.linalg.det(Ch)
+    det_q = jnp.where(defect < 0.1, det_q / jnp.abs(det_q), jnp.nan)
+    root_p = (D * jnp.sqrt(u)[..., None, :]) @ D.conj().mT
+    return det_q, root_p, D.conj() @ X @ D.conj().mT
+
+
+@jax.custom_jvp
+def _hfb_contractions(
+    U_a: Array, V_a: Array, U_b: Array, V_b: Array
+) -> tuple[Array, Array, Array, Array]:
+    r"""Return `(scale, M, K, E)` of `HFBTransition` for Bogoliubov-unitary inputs.
+
+    Derivatives use that a tangent vector of the manifold inserts a quasiparticle pair operator
+    $\tfrac12 C^{\mathsf{T}} A C$ next to the ket or bra. Normal ordering it changes `(M, K, E)` by
+    terms of order $A$. Differentiating $P^{1/2}$ and $V Q^\dagger$ instead would cancel terms of
+    order $1/u$. Only the phase of a complex ket, fixed relative to the vacuum, varies that fast.
+    """
+    n = U_a.shape[-1]
+    q_a, root_a, Vh_a = _hfb_polar_gauge(U_a, V_a)
+    q_b, root_b, Vh_b = _hfb_polar_gauge(U_b, V_b)
+    sign_N = -1.0 if ((n * (n + 1) // 2) % 2 == 1) else 1.0
+    off = root_b @ root_a
+    zero = jnp.zeros_like(off)
+    eye = jnp.broadcast_to(jnp.eye(n, dtype=off.dtype), off.shape)
+    M = jnp.block([[Vh_b.conj(), -off], [off.mT, -Vh_a]])
+    K = jnp.block([[zero, root_b], [root_a.mT, zero]])
+    E = jnp.block([[zero, zero], [eye, zero]])
+    return sign_N * q_a * q_b.conj(), M, K, E
+
+
+def _hfb_pair_insertion(U: Array, V: Array, dU: Array, dV: Array) -> tuple[Array, Array]:
+    r"""Write the tangent of a ket as $(\tfrac12 C^{\mathsf{T}} A C + i\omega) |U, V\rangle$ and return `(A, omega)`."""
+    X = U.conj().mT @ dU + V.conj().mT @ dV
+    Y = V.mT @ dU + U.mT @ dV  # dU = U X + V^* Y, dV = V X + U^* Y
+    perp = jnp.concatenate((V.conj(), U.conj()), axis=-2)
+    A = (perp @ Y @ perp.mT).conj()
+    A = 0.5 * (A - A.mT)
+    if not jnp.iscomplexobj(U):
+        return A, jnp.zeros(U.shape[:-2], dtype=U.dtype)
+    inv = lax.stop_gradient(jnp.linalg.inv(U))
+    inv = jnp.where(jnp.all(jnp.isfinite(inv), axis=(-2, -1), keepdims=True), inv, 0.0)
+    _, inv = pfaffian._det_inv_from_precomp(U, jnp.ones(U.shape[:-2], dtype=U.dtype), inv)
+    g = jnp.einsum("...ij,...jk,...ki->...", inv, V.conj(), Y)
+    return A, -jnp.linalg.trace(X).imag - 0.5 * g.imag
+
+
+@_hfb_contractions.defjvp
+def _hfb_contractions_jvp(primals, tangents):
+    U_a, V_a, U_b, V_b = primals
+    dU_a, dV_a, dU_b, dV_b = tangents
+    scale, M, K, E = _hfb_contractions(U_a, V_a, U_b, V_b)
+    A_a, w_a = _hfb_pair_insertion(U_a, V_a, dU_a, dV_a)
+    A_b, w_b = _hfb_pair_insertion(U_b, V_b, dU_b, dV_b)
+    n = U_a.shape[-1]
+    A_a = -jnp.roll(A_a.conj(), (n, n), axis=(-2, -1))  # (C^T A C)^dagger = -C^T tau A^* tau C
+    dlog = 0.5 * jnp.sum((A_a + A_b) * E, axis=(-2, -1))
+    if jnp.iscomplexobj(U_a):
+        dlog = dlog + 1j * (w_b - w_a)
+    dM = K @ (A_a + A_b) @ K.mT
+    dK = K @ (A_a @ E - A_b @ E.mT)
+    dE = -(E @ A_b @ E.mT) - E.mT @ A_a @ E
+    return (scale, M, K, E), (scale * dlog, dM, dK, dE)
+
+
+def _hfb_orthonormalize(U: Array, V: Array) -> tuple[Array, Array]:
+    r"""One Newton–Schulz step $W \mapsto W (3 - W^\dagger W) / 2$ toward the Bogoliubov manifold.
+
+    It leaves Bogoliubov-unitary inputs unchanged and projects derivatives onto the tangent space.
+    """
+    G = U.conj().mT @ U + V.conj().mT @ V
+    H = V.mT @ U + U.mT @ V
+    return (
+        1.5 * U - 0.5 * (U @ G + V.conj() @ H),
+        1.5 * V - 0.5 * (V @ G + U.conj() @ H),
+    )
+
+
 def hfb_transition(U_a: Array, V_a: Array, U_b: Array, V_b: Array) -> HFBTransition:
     r"""Exact signed paired HFB transition `(S_ab, W^{(1)}_{ab}, ...)` via a single `pfaffian.pf_and_adjugate` call.
 
-    Forms the $2N \times 2N$ skew-symmetric Robledo matrix
+    Robledo's Pfaffian carries the prefactor $|\det U_a|^{-1/2} |\det U_b|^{-1/2}$, which amplifies
+    roundoff when a ket is nearly orthogonal to the vacuum (some singular value $u \to 0$, an almost
+    filled orbital). As in Carlsson and Rotureau
+    ([Phys. Rev. Lett. **126**, 172501 (2021)](https://arxiv.org/abs/2010.08459)), the prefactor is
+    absorbed into the matrix. With the polar decomposition $U = P Q$ and the skew matrix
+    $\hat V = V Q^\dagger$,
 
     $$
-    \mathbb{M}_{ab} = \begin{pmatrix} U_b^\dagger V_b^* & -U_b^\dagger U_a \\ U_a^{\mathsf{T}} U_b^* & V_a^{\mathsf{T}} U_a \end{pmatrix},
+    S_{ab} = (-1)^{N(N+1)/2} \det(Q_a) \det(Q_b)^*\, \mathrm{Pf}
+    \begin{pmatrix} \hat V_b^* & -P_b^{1/2} P_a^{1/2} \\ (P_b^{1/2} P_a^{1/2})^{\mathsf{T}} & -\hat V_a \end{pmatrix},
     $$
 
-    evaluates $(\mathrm{Pf}(\mathbb{M}_{ab}), G(\mathbb{M}_{ab}))$ in a single
-    call to `pfaffian.pf_and_adjugate`, and returns exact signed
-    $S_{ab} = s_N |\det U_a|^{-1/2} |\det U_b|^{-1/2} \mathrm{Pf}(\mathbb{M}_{ab})$
-    with $s_N = (-1)^{N(N+1)/2}$, together with the exact division-free weighted
-    Nambu contraction matrix $W^{(1)}_{ab} = \langle a | C C^\dagger | b \rangle$:
+    and $W^{(1)}_{ab} = \langle a | C C^\dagger | b \rangle$ follows from the adjugate of the same
+    matrix (see `HFBTransition`). Values and derivatives are accurate at any $u$ and smooth through
+    $S_{ab} = 0$. Only the phase of a ket is uncertain, by $\epsilon / u$, because it is defined
+    relative to the vacuum; it cancels in expectation values.
 
-    $$
-    W^{(1)}_{ab} = \frac{s_N}{|\det U_a|^{1/2} |\det U_b|^{1/2}}
-    \begin{pmatrix}
-      -U_a G_{21} U_b^\dagger & -U_a G_{22} U_a^{\mathsf{T}} \\
-      -U_b^* G_{11} U_b^\dagger & \mathrm{Pf}(\mathbb{M}_{ab}) I_N - U_b^* G_{12} U_a^{\mathsf{T}}
-    \end{pmatrix}.
-    $$
-
-    Never inverts $U_a$ or $U_b$, avoids complex square-root branch cuts, and
-    remains finite and $C^\infty$-smooth even at exact zero overlap ($S_{ab} = 0$).
-    Supports broadcastable leading batch axes `(...,)`.
+    Inputs are Bogoliubov-unitary, with derivatives projected onto the tangent space. Supports
+    broadcastable leading batch axes `(...,)`.
     """
     dtype = jnp.result_type(U_a, V_a, U_b, V_b)
     n = U_a.shape[-1]
     batch = jnp.broadcast_shapes(U_a.shape[:-2], V_a.shape[:-2], U_b.shape[:-2], V_b.shape[:-2])
-    Ua = jnp.broadcast_to(jnp.asarray(U_a, dtype=dtype), (*batch, n, n))
-    Va = jnp.broadcast_to(jnp.asarray(V_a, dtype=dtype), (*batch, n, n))
-    Ub = jnp.broadcast_to(jnp.asarray(U_b, dtype=dtype), (*batch, n, n))
-    Vb = jnp.broadcast_to(jnp.asarray(V_b, dtype=dtype), (*batch, n, n))
-
-    # Build Robledo 2N x 2N matrix and explicitly skew-symmetrize so tangents off
-    # the Bogoliubov manifold stay consistent between pf_and_adjugate and _pf_adj_d1.
-    top = jnp.concatenate((Ub.conj().mT @ Vb.conj(), -(Ub.conj().mT @ Ua)), axis=-1)
-    bot = jnp.concatenate((Ua.mT @ Ub.conj(), Va.mT @ Ua), axis=-1)
-    M_raw = jnp.concatenate((top, bot), axis=-2)
-    M_ab = 0.5 * (M_raw - M_raw.mT)
-
+    Ua, Va, Ub, Vb = (
+        jnp.broadcast_to(jnp.asarray(x, dtype=dtype), (*batch, n, n)) for x in (U_a, V_a, U_b, V_b)
+    )
+    scale, M_ab, K, E = _hfb_contractions(
+        *_hfb_orthonormalize(Ua, Va), *_hfb_orthonormalize(Ub, Vb)
+    )
     pf_val, G = pfaffian.pf_and_adjugate(M_ab)
-
-    _, logabs_a = jnp.linalg.slogdet(Ua)
-    _, logabs_b = jnp.linalg.slogdet(Ub)
-    sign_N = -1.0 if ((n * (n + 1) // 2) % 2 == 1) else 1.0
-    scale = (sign_N * jnp.exp(-0.5 * (logabs_a + logabs_b))).astype(dtype)
-    S_ab = scale * pf_val
-
-    G11 = G[..., :n, :n]
-    G12 = G[..., :n, n:]
-    G21 = G[..., n:, :n]
-    G22 = G[..., n:, n:]
-    eye = jnp.eye(n, dtype=dtype)
-
-    W11 = -(Ua @ G21 @ Ub.conj().mT)
-    W12 = -(Ua @ G22 @ Ua.mT)
-    W21 = -(Ub.conj() @ G11 @ Ub.conj().mT)
-    W22 = pf_val[..., None, None] * eye - (Ub.conj() @ G12 @ Ua.mT)
-    W1_top = jnp.concatenate((W11, W12), axis=-1)
-    W1_bot = jnp.concatenate((W21, W22), axis=-1)
-    W1 = scale[..., None, None] * jnp.concatenate((W1_top, W1_bot), axis=-2)
-
+    CC = pf_val[..., None, None] * E - K.mT @ G @ K
     return HFBTransition(
-        overlap=S_ab,
-        W1=W1,
+        overlap=scale * pf_val,
+        W1=scale[..., None, None] * jnp.roll(CC, n, axis=-1),
         M_ab=M_ab,
         pf_val=pf_val,
         adj_G=G,
         scale=scale,
-        U_a=Ua,
-        U_b=Ub,
+        K_ab=K,
+        E_ab=E,
     )
 
 
@@ -1419,28 +1498,24 @@ def _hfb_2body_density_one(tr: HFBTransition, V: Array) -> Array:
 
     def _singular(args):
         tr_, V_ = args
-        M_ab = tr_.M_ab
-        G = tr_.adj_G
-        pf_val = tr_.pf_val
-        U_a = tr_.U_a
-        U_b = tr_.U_b
+        M_ab, G, pf_val, K, E = tr_.M_ab, tr_.adj_G, tr_.pf_val, tr_.K_ab, tr_.E_ab
         t, L, s = lax.stop_gradient(pfaffian._skew_block_diag_one(M_ab))
-        idx = jnp.arange(n)
-        zeros_n = jnp.zeros(n, dtype=M_ab.dtype)
+        K_c, K_d = K[:, :n], K[:, n:]
 
-        def _make_delta(j):
-            u_vec = jnp.concatenate((U_b[j, :].conj(), zeros_n))
-            v_vec = jnp.concatenate((zeros_n, U_a[j, :]))
-            return jnp.outer(u_vec, v_vec) - jnp.outer(v_vec, u_vec)
+        def _pair_direction(k_d, k_c):
+            dA = jnp.outer(k_d, k_c) - jnp.outer(k_c, k_d)
+            dG = pfaffian._pf_adj_d1(M_ab, t, L, s, G, dA)[1]
+            return -jnp.sum(K_d * (dG @ K_c), axis=0)
 
-        Deltas = jax.vmap(_make_delta)(idx)
-        _, dGs = jax.vmap(lambda dA: pfaffian._pf_adj_d1(M_ab, t, L, s, G, dA))(Deltas)
-        dG12 = dGs[:, :n, n:]
-        Pf4 = -jnp.einsum("ia,jab,ib->ij", U_b.conj(), dG12, U_a)
-        g12_diag = jnp.einsum("ia,ab,ib->i", U_b.conj(), G[:n, n:], U_a)
-        pair = (pf_val - g12_diag[:, None] - g12_diag[None, :] + Pf4) * (
-            1.0 - jnp.eye(n, dtype=M_ab.dtype)
-        )
+        # <n_i n_j> for i != j: Wick sums over the contractions E and F = -K^T G K.
+        F4 = jax.vmap(_pair_direction, in_axes=1, out_axes=1)(K_d, K_c)
+        F = -(K.mT @ G @ K)
+        E_dc, F_dc = jnp.diagonal(E[n:, :n]), jnp.diagonal(F[n:, :n])
+        EE = jnp.outer(E_dc, E_dc) - E[n:, n:] * E[:n, :n] + E[n:, :n] * E[:n, n:]
+        EF = jnp.outer(E_dc, F_dc) + jnp.outer(F_dc, E_dc)
+        EF = EF - E[n:, n:] * F[:n, :n] - F[n:, n:] * E[:n, :n]
+        EF = EF + E[n:, :n] * F[:n, n:] + F[n:, :n] * E[:n, n:]
+        pair = (pf_val * EE + EF + F4) * (1.0 - jnp.eye(n, dtype=M_ab.dtype))
         return 0.5 * tr_.scale * jnp.sum(V_ * pair)
 
     return lax.cond(use_fast, _fast, _singular, (tr, V_arr))
