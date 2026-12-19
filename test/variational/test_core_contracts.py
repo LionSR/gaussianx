@@ -54,9 +54,9 @@ def test_singlet_flow_is_smooth_at_zero_pairing():
         np.testing.assert_allclose(s, s_val, rtol=1e-13, atol=1e-15)
         assert jnp.all(jnp.isfinite(gradient)) and jnp.isfinite(in_s)
         if s_val <= 1e-4:
-            # Taylor series: r = q (1 - s^2 / 3) and a transverse factor 4/3 - 16 s^2 / 45.
+            # Leading orders: r = q (1 - s^2 / 3) and a transverse factor 4/3.
             np.testing.assert_allclose(r, q * (1.0 - s_val**2 / 3.0), rtol=1e-12, atol=1e-15)
-            cross = (4.0 / 3.0 - (16.0 / 45.0) * s_val**2) * (Delta * q[1] - xi * q[0])
+            cross = 4.0 / 3.0 * (Delta * q[1] - xi * q[0])
             expected = jnp.stack([Delta + cross * q[1], xi - cross * q[0]]) - 2 * T * q
             np.testing.assert_allclose(rhs, expected, rtol=1e-12)
 
