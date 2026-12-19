@@ -1339,6 +1339,29 @@ def effective_interaction(
     return 0.5 * (V_eff + V_eff.T)
 
 
+def ngsmps_realspace_seeds(
+    t_bare: Array, g_eph: float | Array, omega_0: float | Array, filling: float
+) -> dict[str, tuple[Array, Array | None]]:
+    r"""Starting points `(W_x, density)` that `solve_ngsmps_realspace_ground` compares when `multi_start=True`.
+
+    `"weak"` and `"strong"` scale the Lang–Firsov matrix $K_x^{-1} B_x$ by 0.05 and 0.95 and leave the
+    density to the solver (`None`). `"cdw"` scales it by 0.5 and staggers the density around `filling`
+    (electrons per site) on the two sublattices of the hopping graph, or on alternate sites if the graph is
+    not bipartite. It is absent for an empty or full lattice and for a hopping matrix without bonds.
+    Pass one as `init_W_x` and `init_density` to follow a single branch.
+    """
+    t_np = np.asarray(t_bare)
+    B_x, K_x, _ = _normalize_realspace_couplings(t_np.shape[0], g_eph, omega_0)
+    W_lf = jnp.linalg.solve(K_x, B_x)
+    seeds: dict[str, tuple[Array, Array | None]] = {"weak": (0.05 * W_lf, None), "strong": (0.95 * W_lf, None)}
+    stagger = _staggered_bipartite_signs(t_np)
+    stagger = stagger - float(np.mean(stagger))
+    amp = min(0.45 * filling, 0.45 * (2.0 - filling), 0.35)
+    if amp > 1e-6 and float(np.max(np.abs(stagger))) > 0.0:
+        seeds["cdw"] = 0.50 * W_lf, jnp.asarray(filling + amp * stagger, dtype=jnp.float64)
+    return seeds
+
+
 def solve_ngsmps_realspace_ground(
     t_bare: Array,
     U: float | Array,
@@ -1358,11 +1381,9 @@ def solve_ngsmps_realspace_ground(
 ) -> SolveResult:
     r"""Solve inhomogeneous real-space NGSMPS ground state (`arXiv:2607.08176`) on open chains or 2D cylinders.
 
-    When `multi_start=True` (default, and `init_W_x is None`), compares weak-polaron
-    (`0.05 * W_lf`), strong-polaron (`0.95 * W_lf`), and staggered CDW density-seeded
-    (`0.50 * W_lf` with bipartite checkerboard density modulation) branches and returns
-    the one of lowest energy. The result is the `SolveResult` of `solvers.alternate` with a
-    `RealSpaceNGSState` as `value`.
+    When `multi_start=True` (default, and `init_W_x is None`), runs every start of
+    `ngsmps_realspace_seeds` and returns the branch of lowest energy. The result is the
+    `SolveResult` of `solvers.alternate` with a `RealSpaceNGSState` as `value`.
     """
     if squeezing not in ("diagonal", "full", "none"):
         raise ValueError(f"Unknown squeezing {squeezing!r}; expected 'diagonal', 'full', or 'none'.")
@@ -1453,20 +1474,10 @@ def solve_ngsmps_realspace_ground(
     if not multi_start:
         return _run_branch(0.5 * W_lf, init_matter, init_density)
 
-    # Multi-start seeds: weak polaron, strong polaron, and bipartite staggered CDW density modulation
-    stagger = _staggered_bipartite_signs(np.asarray(t_mat))
-    stagger_centered = stagger - float(np.mean(stagger))
-    amp = min(0.45 * n_bar, 0.45 * (2.0 - n_bar), 0.35)
-    n_cdw = jnp.asarray(n_bar + amp * stagger_centered, dtype=jnp.float64)
-
-    seeds: list[tuple[Array, Array | None]] = [
-        (0.05 * W_lf, init_density),
-        (0.95 * W_lf, init_density),
-    ]
-    if amp > 1e-6 and float(np.max(np.abs(stagger_centered))) > 0.0:
-        seeds.append((0.50 * W_lf, n_cdw))
-
-    return solvers.lowest(_run_branch(W_s, init_matter, n_s) for W_s, n_s in seeds)
+    seeds = ngsmps_realspace_seeds(t_mat, B_x, K_x, n_bar)
+    return solvers.lowest(
+        _run_branch(W_s, init_matter, init_density if n_s is None else n_s) for W_s, n_s in seeds.values()
+    )
 
 
 __all__ = [
@@ -1482,6 +1493,7 @@ __all__ = [
     "gaussian_peierls_pulse",
     "ngsed_excitation_gap",
     "ngsed_observables",
+    "ngsmps_realspace_seeds",
     "solve_ngsed_ground",
     "solve_ngsmps_realspace_ground",
 ]
