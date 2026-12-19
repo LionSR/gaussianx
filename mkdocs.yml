@@ -127,6 +127,7 @@ nav:
       - Overview: benchmarks/index.md
       - Explore benchmarks: benchmarks/explore.md
       - Reproduction protocol: benchmarks/protocol.md
+      - Hubbard reference software: benchmarks/hubbard_software.md
       - Reproduction queue: benchmarks/queue.md
       # docs/scripts/guide_pages.py replaces this entry with one section per topic,
       # listing the records it finds in docs/benchmarks/<topic>/.
