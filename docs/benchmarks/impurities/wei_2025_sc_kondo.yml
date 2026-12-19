@@ -96,7 +96,7 @@ notes:
       [Section VI.B.4][secvib4] of arXiv:2501.05562 states that the bulk superconducting phase winds as $\phi_\pm(t) = \phi_\pm(0) \pm Vt/2$. Because Cooper pairs carry charge $2e$, the exact Heisenberg evolution of $\Delta_j = U\langle c_{j\downarrow} c_{j\uparrow}\rangle$ under $V_\pm = \pm V/2$ winds twice as fast: $\phi_\pm(t) = \mp Vt$. This gives $\phi_{\mp}(3.6)/\pi = \pm 0.36/\pi = \pm 0.1146$ and $\phi_{\mp}(7.2)/\pi = \pm 0.72/\pi = \pm 0.2292$. Both values match our simulation and the published curves in `ksc_regIV_AC.pdf` panel (a).
 
   - note: The Zeeman coupling behind T_K in Fig. A1(a) is not stated
-    tags: [s3, c3, open, convention]
+    tags: [s3, c3, inferred, convention]
     refs: [figa1, eqc1]
     body: |-
       [Appendix C][appc] of arXiv:2501.05562 defines the Kondo temperature in [Eq. (53)][eqc1] as $T_K = \big(\tfrac{1}{4}\,[\partial m/\partial h_z]^{-1}\big)_{h_z \to 0}$ with $m = \langle\hat{s}_{\mathrm{imp}}^z\rangle$ and $h_z$ "an externally applied local magnetic field on the impurity". How $h_z$ enters the Hamiltonian is left to the paper's Ref. [80]. We use Eq. (53) with $H_Z = -h_z\hat{s}_{\mathrm{imp}}^z$. Our $T_K$ then lies at about twice the published curve for all three geometries. A Pauli-field coupling $H_Z = -h_z\hat{\sigma}_{\mathrm{imp}}^z$ would halve it, but the paper does not say which coupling it uses, so we do not apply the factor and claim no agreement in magnitude.
