@@ -2113,16 +2113,23 @@ def fig11_kondo_temperatures() -> list[dict]:
     # T_K vs J_K at U=0 from Eq. (53), T_K = [4 dm/dh_z]^{-1} with m = <s^z_imp>. The paper does not state how h_z
     # enters H (it cites its Ref. [80]); we use the library's H_Z = -h_z s^z_imp.
     dh = 2e-3
+    # The spin-symmetric seed (theta = pi/4) can relax to the hz = 0 triplet when the number of doubly occupied
+    # bath levels is odd (L = 2 mod 4; seen for the 55-orbit A1 block). A tilted impurity spinor breaks that
+    # symmetry, and every point checks that the hz = 0 state is the singlet (sum_chi = -3/4, triplet +1/4).
+    theta = 0.3 * math.pi
 
     def kondo_temperatures(geom: str, make_H, seed, J_K_grid) -> list[dict]:
         rows, prev = [], seed
         for JK in J_K_grid:
             H0, H1 = make_H(JK, 0.0), make_H(JK, dh)
             r0 = kp.solve_parity_ground(H0, prev, tol=1e-8, max_steps=4000, raise_on_unconverged=True)
+            sum_chi = float(H0.spin_correlations(r0.state).sum_chi)
+            if sum_chi > -0.5:
+                raise RuntimeError(f"{geom} J_K={JK}: hz = 0 state is not the singlet (sum_chi = {sum_chi:+.4f})")
             r1 = kp.solve_parity_ground(H1, r0.state, tol=1e-8, max_steps=4000, raise_on_unconverged=True)
             prev = r0.state
             chi = abs(float(H1.impurity_sz(r1.state)) - float(H0.impurity_sz(r0.state))) / dh
-            rows.append({"geom": geom, "J_K": JK, "T_K": 1.0 / (4.0 * chi)})
+            rows.append({"geom": geom, "J_K": JK, "T_K": 1.0 / (4.0 * chi), "sum_chi": sum_chi})
         return rows
 
     def end_coupled(h_bath, sx):
@@ -2132,19 +2139,19 @@ def fig11_kondo_temperatures() -> list[dict]:
 
     J_K_wide = [2.0, 2.8, 3.6, 4.4, 5.2, 6.0, 6.8, 7.6, 8.0]
     # 1D folded chain (L = 80): J_K = J.
-    seed1, sx1 = kp.kondo_singlet_seed(kp.folded_kondo_chain(80, 1.0, 1.0).h_bath)
+    seed1, sx1 = kp.kondo_singlet_seed(kp.folded_kondo_chain(80, 1.0, 1.0).h_bath, theta=theta)
     rows_tk = kondo_temperatures(
         "1D", lambda JK, hz: kp.folded_kondo_chain(80, JK, JK, hz=hz, sigma_x_imp=sx1), seed1, [2.0, 2.5, 3.0, 3.5, 4.0]
     )
     # Two leads coupled at their ends with W = J [[1, 1], [1, 1]]: only the even mode (c_L + c_R)/sqrt(2) couples,
     # an open chain of L_lead = 61 sites (odd, for an exact singlet seed) with coupling J_K = 2J.
     h_end = lattice.open_chain_hopping(61, t=1.0)
-    seed_2l, sx_2l = kp.kondo_singlet_seed(h_end)
+    seed_2l, sx_2l = kp.kondo_singlet_seed(h_end, theta=theta)
     rows_tk += kondo_temperatures("2leads", end_coupled(h_end, sx_2l), seed_2l, J_K_wide)
     # 2D at U = 0: only the A1 block of D4 couples to the central impurity. 19 x 19 has an odd A1 block (55 orbits),
     # which admits an exact half-filled singlet seed.
     h_A1 = kp.build_d4_square_geometry(19).h_blocks[0]
-    seed_2d, sx_2d = kp.kondo_singlet_seed(h_A1)
+    seed_2d, sx_2d = kp.kondo_singlet_seed(h_A1, theta=theta)
     rows_tk += kondo_temperatures("2D", end_coupled(h_A1, sx_2d), seed_2d, J_K_wide)
     return rows_tk
 
