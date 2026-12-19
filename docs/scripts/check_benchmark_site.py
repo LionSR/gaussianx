@@ -117,6 +117,24 @@ def check_explorer(page, site):
     assert rows.locator('a[href$="#note-dispersion-size"]').count() == 1
 
 
+def check_experiments(page):
+    """The experiment finder links to questions, not individual figure panels."""
+    page.goto("https://guide.test/benchmarks/experiments/")
+    systems = page.locator("article h2 a:not(.headerlink)")
+    targets = systems.evaluate_all("links => links.map(a => a.href)")
+    questions = page.locator("article li a").evaluate_all(
+        "links => links.map(a => a.href)"
+    )
+    assert targets and questions
+    headings = []
+    for url in targets:
+        page.goto(url)
+        ids = page.locator("article h2").evaluate_all("els => els.map(h => h.id)")
+        assert ids and all(ids), url
+        headings.extend(f"{url}#{anchor}" for anchor in ids)
+    assert questions == headings
+
+
 def check_destinations(page, site):
     # Let the browser process the fragment during initial document load.
     page.route(
@@ -164,6 +182,7 @@ def check(site: Path) -> None:
         page.on("pageerror", lambda e: errors.append(str(e)))
         check_queue(page, site)
         check_explorer(page, site)
+        check_experiments(page)
         check_destinations(page, site)
         assert not errors, errors
         browser.close()

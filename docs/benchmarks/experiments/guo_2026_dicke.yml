@@ -3,10 +3,13 @@ id: nonuniform-dicke
 illustration: nonuniform-dicke
 label: Nonuniform Dicke
 order: 45
+nav_title: Nonuniform Dicke dynamics
 nav_order: 80
 scope_note: Two initial states at all 17 times. The 10-ion distributions and 200-ion subsystem entropies are not covered.
 intro: |-
   When all ions couple equally to a shared vibration, their total spin stays maximal. Splitting the crystal into two groups with different couplings allows total spin to fall. How much of the observed decrease can that explain?
+
+  Start with [total spin](#guo-fig1) to test whether the ions remain in the maximal-spin sector. Then follow the [three components of magnetization](#guo-fig8) for the two initial spin directions. A loss of magnetization alone need not imply a loss of total spin.
 papers:
   - arxiv: 2603.27627v3
     tags: [partial]
@@ -66,7 +69,7 @@ content:
         - refs: [fig8]
           description: One, two and three clusters with no fit to the measured spin traces
           tags: [partial, method]
-  - section: Fig. 1(g) · How much total spin remains?
+  - section: How much total spin remains? · Fig. 1(g)
     id: guo-fig1
   - figure:
       calculation:
@@ -75,11 +78,14 @@ content:
         alt: Total spin stays maximal in the uniform model. From negative y the two-cluster prediction falls well below the measurements by four milliseconds.
       result: |-
         [Fig. 1(g)][fig1] shows measurements. GaussianX adds the curves. At 4 ms, the two-cluster prediction is **0.671 vs 0.633 measured** from $-x$ but **0.258 vs 0.596** from $-y$. The measured points use $60/62$ times the sum of the three archived second moments of $2S_p/60$. Those files do not give their standard errors. The ratio $\langle S^2\rangle/930$ is not the probability of remaining in the symmetric sector.
+  - section: Oscillator cutoff and cluster cost
+    id: guo-cluster-checks
+    level: 3
   - text: |-
       **Independent endpoint check.** With the same two groups and a [finite oscillator](https://github.com/LionSR/gaussianx/blob/main/benchmarks/nonuniform_dicke/fock.csv), the 4 ms value from negative y is 0.280481 at both 96 and 128 levels. Most of the disagreement remains.
 
       **Scaling.** At 60 ions the merged spin dimension grows from 961 for two groups to 65,536 for four. The [median time per fixed block](https://github.com/LionSR/gaussianx/blob/main/benchmarks/nonuniform_dicke/scaling.csv) grows from 8.68 to 231.78 ms on an M1 Ultra. The timing probe uses 12 substeps and bond cap 12, not matched accuracy. This approach suits a few large groups, not many small ones.
-  - section: Figs. 1(c–f) and 8 · Magnetization
+  - section: How does the initial direction affect magnetization? · Figs. 1(c–f) and 8
     id: guo-fig8
   - figure:
       calculation:
@@ -88,6 +94,9 @@ content:
         alt: Three spin components from negative x and negative y compared with the experiment and archived two-cluster theory.
       result: |-
         The first split improves agreement for both initial states. A third cluster reduces the weighted residual for $-y$ only slightly. The [saved traces](https://github.com/LionSR/gaussianx/blob/main/benchmarks/nonuniform_dicke/echo.csv) include the discrete cumulative means for panels (e,f), including time zero.
+  - section: Weighted residuals against the measurements
+    id: guo-residuals
+    level: 3
   - text: |-
       **Source check.** With the authors’ theory arrays and experimental standard errors from 200 repetitions, we recover all six [Fig. 8][fig8] values to their printed precision. Each entry below is $\chi^2=\sum_{t,p}[(O_{t,p}-E_{t,p})/\sigma_{t,p}]^2$ over 51 values, without division by degrees of freedom. The independent calculation uses no fit.
   - table:

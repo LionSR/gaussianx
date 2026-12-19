@@ -11,6 +11,7 @@ from benchmark_pages import (
     checklist,
     comparisons,
     grouped_notes,
+    nav_position,
     navigation,
     overview,
     paper_page,
@@ -73,7 +74,7 @@ def on_config(config, **kwargs):
     for group in navigation(catalog()):
         [records] = group.values()
         if next(iter(records[0].values())).startswith(prefix):
-            experiments[:] = records
+            experiments[:] = [{"Choose an experiment": prefix + "index.md"}, *records]
         else:
             topics.append(group)
     section[at : at + 1] = topics
@@ -117,6 +118,15 @@ def on_files(files, config, **kwargs):
         )
 
     benchmark("index.md", overview(pages, groups))
+    experiments = sorted(
+        (p for p in pages.values() if p["path"].startswith("experiments/")),
+        key=nav_position,
+    )
+    publish(
+        "benchmarks/experiments/index.md",
+        render("experiments", experiments=experiments),
+        "docs/scripts/benchmarks/experiments.md.j2",
+    )
     benchmark("protocol.md", protocol())
     data = queue(pages)
     benchmark("queue.md", checklist(data))

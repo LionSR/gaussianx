@@ -1,0 +1,13 @@
+# Choose an experiment
+
+Choose a system for the full comparison, or jump to a question below. The [reproduction protocol](../protocol.md) explains how to distinguish agreement with a measurement from agreement with an exact calculation.
+
+{% for page in experiments %}
+{% set path = page.path.split("/")[-1] %}
+## [{{ page.title }}]({{ path }})
+
+{% for block in page.content if block.section is defined and block.id is defined and block.level|default(2) == 2 %}
+- [{{ block.section }}]({{ path }}#{{ block.id }})
+{% endfor %}
+
+{% endfor %}
