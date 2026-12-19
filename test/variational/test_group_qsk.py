@@ -522,3 +522,28 @@ def test_thermal_chart_b_schur_and_entropy_velocity():
     lam_cur, f_vals = _run_entropy_velocity_descent(jnp.array([2.5, -0.3]))
     assert bool(np.all(np.diff(np.asarray(f_vals)) <= 1e-14))
     np.testing.assert_allclose(lam_cur, -h_g / T_g, rtol=1e-12, atol=1e-13)
+
+
+@pytest.mark.parametrize("N, g, h", [(7, 0.4, 0.0), (8, 1.3, 0.5)])
+def test_transverse_ising_exact_matches_dense_diagonalization(N, g, h):
+    """Matrix-free Lanczos extremes, chi_sg and M_x agree with dense `eigh` of the Pauli-sum Hamiltonian."""
+    J, hz = qsk.sample_qsk_couplings(jax.random.PRNGKey(3 * N), N, J=1.0, h=h)
+    def op(m, n):
+        return _kron_all([m if k == n else I2 for k in range(N)]).real
+
+    Z = [op(SZ, n) for n in range(N)]
+    X = sum(op(SX, n) for n in range(N))
+    J_np, h_np = np.asarray(J), np.asarray(hz)
+    H = -sum(J_np[i, j] * Z[i] @ Z[j] for i in range(N) for j in range(i + 1, N)) - g * X
+    H -= sum(h_np[n] * Z[n] for n in range(N))
+    evals, evecs = np.linalg.eigh(H)
+    psi = evecs[:, 0]
+    C = np.array([[psi @ Z[i] @ Z[j] @ psi for j in range(N)] for i in range(N)])
+
+    r = qsk.transverse_ising_exact(J, hz, g)
+    np.testing.assert_allclose([r.E_min, r.E_max], [evals[0], evals[-1]], rtol=0, atol=1e-10)
+    np.testing.assert_allclose(r.chi_sg, np.sum(C**2) / N, rtol=1e-9)
+    np.testing.assert_allclose(r.M_x, psi @ X @ psi, rtol=1e-9)
+    assert float(r.residual) < 1e-8
+    # The diagonal is H without its transverse field.
+    np.testing.assert_allclose(np.asarray(qsk.transverse_ising_diagonal(J, hz)).ravel(), np.diag(H + g * X), atol=1e-12)

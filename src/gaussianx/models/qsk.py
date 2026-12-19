@@ -16,6 +16,7 @@ Provides:
 """
 
 from dataclasses import dataclass, field
+from functools import partial
 from typing import NamedTuple
 
 import jax
@@ -24,6 +25,7 @@ from jax import Array
 
 from .. import dynamics, minimizers
 from ..geometry import spin_cartan
+from ..geometry.krylov import lanczos_ground_state_restarted
 from ..geometry.manifolds import retract_bloch
 from ..group import su2
 from ..vqs._base import _EnergyState
@@ -356,6 +358,95 @@ def spin_glass_susceptibility(C_lab: Array, *, include_diagonal: bool = True) ->
         eye = jnp.eye(N, dtype=bool)
         C_zz = jnp.where(eye, 0.0, C_zz)
     return jnp.sum(C_zz * C_zz, axis=(-2, -1)) / N
+
+
+class TransverseIsingExact(NamedTuple):
+    """Matrix-free exact extremes of a transverse-field Ising Hamiltonian (`transverse_ising_exact`)."""
+
+    E_min: Array  # ground-state energy
+    E_max: Array  # highest energy
+    chi_sg: Array  # spin-glass susceptibility of the ground state (diagonal included)
+    M_x: Array  # total transverse magnetization sum_n <sigma_n^x> of the ground state
+    psi: Array  # ground state, shape (2,) * N, axis n = spin n with sigma^z = (+1, -1)
+    residual: Array  # ||H psi - E_min psi||
+
+
+def transverse_ising_diagonal(J_mat: Array, h_z: Array) -> Array:
+    r"""Diagonal $-\tfrac{1}{2}\sum_{i \ne j} J_{ij} z_i z_j - \sum_i h_i z_i$ as a `(2,) * N` tensor.
+
+    Built spin by spin in $O(N\,2^N)$ without a `(2^N, N)` sign table.
+    """
+    N = J_mat.shape[0]
+    z = jnp.array([1.0, -1.0], dtype=J_mat.dtype)
+    diag = jnp.zeros((), dtype=J_mat.dtype)
+    for k in range(N):
+        # Field on spin k from spins j < k, broadcast over the first k axes.
+        bias = h_z[k] + sum(
+            (J_mat[k, j] * z).reshape((1,) * j + (2,) + (1,) * (k - 1 - j)) for j in range(k)
+        )
+        diag = diag[..., None] - z * bias[..., None]
+    return diag
+
+
+def _sum_sigma_x(v: Array) -> Array:
+    r"""$\sum_n \sigma_n^x v$ for `v` of shape `(2,) * N`: one axis reversal per spin."""
+    return sum(jnp.flip(v, axis=n) for n in range(v.ndim))
+
+
+@partial(jax.jit, static_argnames=("m", "max_restarts"))
+def transverse_ising_exact(
+    J_mat: Array,
+    h_z: Array,
+    g: Array | float,
+    *,
+    m: int = 64,
+    max_restarts: int = 60,
+    tol: float = 1e-9,
+) -> TransverseIsingExact:
+    r"""Exact extremes of $H = -\tfrac{1}{2}\sum_{i \ne j} J_{ij}\sigma_i^z\sigma_j^z - g\sum_i \sigma_i^x - \sum_i h_i\sigma_i^z$.
+
+    Restarted Lanczos (`geometry.krylov.lanczos_ground_state_restarted`) on a matrix-free
+    $O(N\,2^N)$ matvec, so $N \approx 24$ fits in memory. For $g > 0$ both extremes are
+    Perron–Frobenius states: the ground state starts from the uniform vector and the top
+    state from its $\prod_n \sigma_n^z$ image, which keeps $h = 0$ runs inside the
+    $\prod_n\sigma_n^x$ sector of each extreme. `tol` bounds the ground-state residual; the
+    top state uses `sqrt(tol)` since only its energy enters.
+    """
+    N = J_mat.shape[0]
+    diag = transverse_ising_diagonal(J_mat, h_z)
+
+    def matvec(v):
+        return diag * v - g * _sum_sigma_x(v)
+
+    uniform = jnp.ones((2,) * N, dtype=diag.dtype)
+    stagger = jnp.ones((), dtype=diag.dtype)
+    for _ in range(N):
+        stagger = stagger[..., None] * jnp.array([1.0, -1.0], dtype=diag.dtype)
+    lanczos = partial(lanczos_ground_state_restarted, m=m, max_restarts=max_restarts)
+    E_min, psi = lanczos(matvec, uniform, tol=tol)
+    neg_E_max, _ = lanczos(lambda v: -matvec(v), stagger, tol=jnp.sqrt(tol))
+    psi = psi / jnp.linalg.norm(psi)
+    residual = jnp.linalg.norm(matvec(psi) - E_min * psi)
+
+    p = psi * psi
+    axes = tuple(range(N))
+    z = jnp.array([1.0, -1.0], dtype=p.dtype)
+    # <z_i z_j> from the two-spin marginals of the Born distribution; C is symmetric with unit
+    # diagonal, so only the pairs i < j need a pass over p.
+    pairs = [(i, j) for i in range(N) for j in range(i + 1, N)]
+    rows, cols = jnp.array([i for i, _ in pairs]), jnp.array([j for _, j in pairs])
+    corr = jnp.stack(
+        [jnp.einsum("ab,a,b->", jnp.sum(p, axis=tuple(a for a in axes if a not in pair)), z, z) for pair in pairs]
+    )
+    C_zz = jnp.eye(N, dtype=p.dtype).at[rows, cols].set(corr).at[cols, rows].set(corr)
+    return TransverseIsingExact(
+        E_min=E_min,
+        E_max=-neg_E_max,
+        chi_sg=spin_glass_susceptibility(C_zz),
+        M_x=jnp.vdot(psi, _sum_sigma_x(psi)).real,
+        psi=psi,
+        residual=residual,
+    )
 
 
 def spinors_to_bloch(phi: Array) -> Array:
