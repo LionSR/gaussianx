@@ -417,7 +417,8 @@ def partial_trace(
         if any(i < 0 or i >= n for i in keep_t):
             raise ValueError(f"keep indices {keep_t} out of range [0, {n}).")
         full_sp = FermionFock(n)
-        occ_np = np.asarray(fspace.occupations, dtype=np.int64)
+        with jax.ensure_compile_time_eval():
+            occ_np = np.asarray(fspace.occupations, dtype=np.int64)
         shifts = np.arange(n - 1, -1, -1, dtype=np.int64)
         full_idx = jnp.asarray(np.sum(occ_np << shifts[None, :], axis=1), dtype=jnp.int32)
         if _is_density_matrix(st, fspace.dim):
