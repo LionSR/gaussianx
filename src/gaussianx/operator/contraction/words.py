@@ -25,6 +25,9 @@ from ...vqs.gaussian_sum import (
     _extract_boson_moments,
 )
 from ...vqs.slater import SpinSlater
+from ..bose_hubbard import BoseHubbard, BosePolaronRecoil
+from ..hubbard import Hubbard
+from ..quadratic import Harmonic, QuadraticFermion
 from ..terms import OperatorSum, OperatorWord
 
 
@@ -382,9 +385,6 @@ def _overlap_and_matrix_element(operator: Any, branch_a: Any, branch_b: Any) -> 
                 total = total + _contract_boson_word_transition(S_ab, Delta_ab, Gamma_ab, word)
             return S_ab, total
 
-        from ..bose_hubbard import BoseHubbard, BosePolaronRecoil
-        from ..quadratic import Harmonic
-
         if isinstance(operator, Harmonic):
             lin = (
                 None
@@ -423,8 +423,6 @@ def _overlap_and_matrix_element(operator: Any, branch_a: Any, branch_b: Any) -> 
                 total = total + _contract_slater_word_transition(tr, word)
             return S_ab, total
 
-        from ..quadratic import QuadraticFermion
-
         if isinstance(operator, QuadraticFermion):
             h_f = jnp.asarray(operator.H_f)
             n = h_f.shape[-1] // 2
@@ -451,9 +449,6 @@ def _overlap_and_matrix_element(operator: Any, branch_a: Any, branch_b: Any) -> 
             for word in operator.terms:
                 total = total + _contract_spin_slater_word_transition(tr_dn, tr_up, n_sites, word)
             return S_ab, total
-
-        from ..hubbard import Hubbard
-        from ..quadratic import QuadraticFermion
 
         if isinstance(operator, Hubbard):
             val = (
@@ -488,9 +483,6 @@ def _overlap_and_matrix_element(operator: Any, branch_a: Any, branch_b: Any) -> 
             for word in operator.terms:
                 total = total + _contract_hfb_word_transition(tr, word)
             return S_ab, total
-
-        from ..hubbard import Hubbard
-        from ..quadratic import QuadraticFermion
 
         if isinstance(operator, QuadraticFermion):
             return S_ab, transition.hfb_1body(tr, operator.H_f) + operator.constant * S_ab

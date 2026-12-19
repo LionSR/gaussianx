@@ -30,7 +30,14 @@ from ...vqs.gaussian_sum import (
     project_symmetry,
 )
 from ...vqs.slater import SpinSlater
-from ..terms import OperatorSum, OperatorWord
+from ..hubbard import Hubbard
+from ..quadratic import QuadraticFermion
+from ..terms import (
+    OperatorSum,
+    OperatorWord,
+    fermion_density_density_word,
+    fermion_quadratic_word,
+)
 
 
 def projected_energy_variance(
@@ -149,8 +156,6 @@ def _extract_slater_canonical(
         for word in operator.terms:
             const, h_mat, W_mat = _add_word(word, const, h_mat, W_mat)
         return const, h_mat, W_mat
-
-    from ..quadratic import QuadraticFermion
 
     if isinstance(operator, QuadraticFermion):
         h_f = jnp.asarray(operator.H_f, dtype=dtype)
@@ -553,9 +558,6 @@ def _extract_hfb_canonical(
             )
         return const, h_mat, Delta, W_mat, has_W
 
-    from ..hubbard import Hubbard
-    from ..quadratic import QuadraticFermion
-
     if isinstance(operator, QuadraticFermion):
         h_f = jnp.asarray(operator.H_f, dtype=dtype)
         n = h_f.shape[-1] // 2
@@ -700,9 +702,6 @@ def _overlap_h_h2_pair(operator: Any, branch_a: Any, branch_b: Any) -> tuple[Arr
         dtype = jnp.result_type(
             branch_a.down, branch_a.up, branch_b.down, branch_b.up, *(jax.tree.leaves(operator))
         )
-
-        from ..hubbard import Hubbard
-        from ..quadratic import QuadraticFermion
 
         if isinstance(operator, Hubbard):
             u_vec = jnp.broadcast_to(jnp.asarray(operator.U, dtype=dtype), (n_sites,))
@@ -885,8 +884,6 @@ def slater_tv_variance(
 
     without forming a Fock-space basis.
     """
-    from ..terms import fermion_density_density_word, fermion_quadratic_word
-
     H = (
         fermion_quadratic_word(t_mat)
         + fermion_density_density_word(V_mat, offset=offset)
