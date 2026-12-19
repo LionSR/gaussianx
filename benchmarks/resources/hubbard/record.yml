@@ -1,0 +1,195 @@
+title: Fermi–Hubbard calculations
+as_of: 2026-12-19 22:36 UTC
+stages:
+  uniform:
+    papers: [1005.5284v2]
+    group: Kraus and coauthors
+    method: Uniform Gaussian states
+    target: Figs. 2–14, Table I
+    role: Theory
+  doped:
+    papers: [1005.5284v2]
+    group: Kraus and coauthors
+    method: Doped Gaussian states
+    target: Fig. 12
+    role: Theory
+  trap:
+    papers: [1005.5284v2]
+    group: Kraus and coauthors
+    method: Trapped Gaussian states
+    target: Figs. 15 and 17
+    role: Theory
+  sector:
+    papers: [1005.5284v2]
+    group: Kraus and coauthors
+    method: Fixed particle number and spin
+    target: Figs. 12 and 15
+    role: Theory
+  relax:
+    papers: [1005.5284v2]
+    group: Kraus and coauthors
+    method: Imaginary-time trajectories
+    target: Fig. 15
+    role: Convergence
+  thermal:
+    papers: [1005.5284v2]
+    group: Kraus and coauthors
+    method: Thermal Gaussian states
+    target: Figs. 16, 18–20
+    role: Theory
+  ramps:
+    papers: [1005.5284v2]
+    group: Kraus and coauthors
+    method: Time-dependent Gaussian states
+    target: Figs. 21–24
+    role: Theory
+  quartet:
+    papers: [1305.4577v2]
+    group: Kraus and coauthors
+    method: Gaussian and quartet states
+    target: Table I and Fig. 2
+    role: Theory
+  alternating:
+    papers: [1305.4577v2]
+    group: Kraus and coauthors
+    method: Alternating orbital and pair updates
+    target: Table I
+    role: Convergence
+  dispersion:
+    papers: [1205.5113v1]
+    group: Kraus and coauthors
+    method: Linearized Gaussian dynamics
+    target: Figs. 2, 3 and Tables I–IV
+    role: Theory
+  balanced:
+    papers: [2308.06700v1]
+    group: Y.-R. Shi et al.
+    method: Gaussian states at equal spin populations
+    target: Figs. 1–5
+    role: Theory
+  spin:
+    papers: [2308.06700v1]
+    group: Y.-R. Shi et al.
+    method: Gaussian states with unequal spin populations
+    target: Fig. 6
+    role: Theory
+  controls:
+    papers: [2308.06700v1]
+    group: Y.-R. Shi et al.
+    method: Riemannian minimization, quimb and QuSpin
+    target: Figs. 2–6
+    role: Control
+  mps:
+    papers: [2308.06700v1]
+    group: Y.-R. Shi et al.
+    method: Spin-adapted matrix product states
+    target: Figs. 2, 3 and 6
+    role: Reference
+  projection:
+    papers: [1005.5284v2, 2308.06700v1]
+    group: Projector Monte Carlo
+    method: Auxiliary-field projection, shared grids
+    target: Kraus Figs. 7, 9 and Shi Figs. 4, 5
+    role: Reference
+  tail:
+    papers: [1005.5284v2]
+    group: Projector Monte Carlo
+    method: Auxiliary-field projection on the 12 × 12 square
+    target: Fig. 7, refinement
+    role: Reference
+  mc-check:
+    papers: [1005.5284v2, 2308.06700v1]
+    group: Projector Monte Carlo
+    method: Dimer, ring and pilot calculations
+    target: Projector checks
+    role: Control
+  tables:
+    papers: [1408.2567v1]
+    group: Rodríguez-Guzmán et al.
+    method: Re-evaluation and orbital refinement
+    target: Tables I and II
+    role: Convergence
+  ed:
+    papers: [1408.2567v1]
+    group: Rodríguez-Guzmán et al.
+    method: QuSpin diagonalization
+    target: Tables I and II, Figs. 2, 6, 7
+    role: Reference
+  basis:
+    papers: [1408.2567v1]
+    group: Rodríguez-Guzmán et al.
+    method: Projected determinants
+    target: Figs. 2 and 4–9
+    role: Theory
+  size:
+    papers: [1408.2567v1]
+    group: Rodríguez-Guzmán et al.
+    method: Projected collinear determinants
+    target: Fig. 3
+    role: Theory
+  ghf:
+    papers: [1408.2567v1]
+    group: Rodríguez-Guzmán et al.
+    method: Spin-mixed orbitals
+    target: Fig. 3
+    role: Control
+  peak:
+    papers: [1408.2567v1]
+    group: Rodríguez-Guzmán et al.
+    method: Spin structure factor
+    target: Fig. 3 and text
+    role: Theory
+  correlation:
+    papers: [1408.2567v1]
+    group: Rodríguez-Guzmán et al.
+    method: Projected correlations
+    target: Figs. 4–9
+    role: Theory
+  extra:
+    papers: [1408.2567v1]
+    group: Rodríguez-Guzmán et al.
+    method: Larger bases and doped lattices
+    target: Sec. III A, energies in the text
+    role: Extension
+  hf-test:
+    papers: []
+    group: Timings and software checks
+    method: GaussianX and AutoHF
+    target: Single-determinant minimization
+    role: Timing
+  sf-test:
+    papers: [2308.06700v1]
+    group: Timings and software checks
+    method: SAFIRE and projector checks
+    target: Figs. 4, 5 on 4 × 4
+    role: Control
+  prof-k:
+    papers: [1005.5284v2, 1305.4577v2]
+    group: Timings and software checks
+    method: Gaussian and quartet kernels
+    target: Trap, ramps and quartets
+    role: Timing
+  prof-fed:
+    papers: [1408.2567v1]
+    group: Timings and software checks
+    method: Matrix elements and derivatives
+    target: Projected determinants
+    role: Timing
+  prof-spin:
+    papers: [2308.06700v1]
+    group: Timings and software checks
+    method: Finite-system checks
+    target: Polarization and diagonalization
+    role: Timing
+  prof-mc:
+    papers: [1005.5284v2, 2308.06700v1]
+    group: Timings and software checks
+    method: Projector kernels
+    target: Memory and timing
+    role: Timing
+  suite:
+    papers: []
+    group: Timings and software checks
+    method: Library, documentation and integration tests
+    target: Multiple changes
+    role: Validation

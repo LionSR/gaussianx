@@ -604,14 +604,14 @@ def compute_fig4_and_tables(cluster: bool = False, force: bool = False) -> dict:
 
     # Write Table I and Table II CSVs
     with (DATA_DIR / "table1_luttinger.csv").open("w", newline="") as f:
-        w = csv.writer(f)
+        w = csv.writer(f, lineterminator="\n")
         w.writerow(["u", "lambda", "K_rho_repro", "K_sigma_repro", "K_d_repro", "K_rho_pub", "K_sigma_pub", "K_d_pub"])
         pub_t1 = [(1.68, 1.64, 1.68), (1.75, 1.49, 1.70), (2.08, 1.02, 1.90), (1.71, 1.63, 1.72), (1.97, 1.28, 1.82)]
         for (u_p, lam_p), kr, ks, kd, (pkr, pks, pkd) in zip(t1_pts, t1_Kr, t1_Ks, t1_Kd, pub_t1):
             w.writerow([u_p, lam_p, f"{kr:.4f}", f"{ks:.4f}", f"{kd:.4f}", pkr, pks, pkd])
 
     with (DATA_DIR / "table2_teff.csv").open("w", newline="") as f:
-        w = csv.writer(f)
+        w = csv.writer(f, lineterminator="\n")
         w.writerow(["u", "lambda", "t_eff_x_cyl", "t_eff_y_cyl", "t_eff_torus8", "t_eff_x_pub", "t_eff_y_pub"])
         pub_t2 = [(1.000, 1.000), (0.930, 0.929), (0.862, 0.861), (0.730, 0.730)]
         for (u_p, lam_p), tx, ty, tt, (ptx, pty) in zip(t2_pts, t2_tx, t2_ty, t2_torus, pub_t2):

@@ -75,6 +75,12 @@ Use one source image and its caption per `figure.paper`. Set `source` to the pri
 
 Pair the paper with a `figure.calculation` containing `image` and `alt`. Use `label` for additional settings. The corresponding ledger entry supplies the coverage and limits. The template supplies both headings. Summarize the comparison in `figure.result` and keep optional steps in `figure.details`. For a schematic, omit the calculation. For a separate numerical check, omit the paper. Keep composite PDFs as optional downloads.
 
+### Record computational cost
+
+Start from the [choice of scientific targets](../benchmarks/protocol.md#choosing-a-paper) and the [cost convention](../benchmarks/protocol.md#computational-cost). A substantial calculation may add a folder under `benchmarks/resources/` with two files, following the [Hubbard example](../../benchmarks/resources/hubbard/). The `record.yml` file gives the title, observation time in UTC, and the purpose, method, figures and paper revisions of each stage. The `allocations.csv` file gives one row per allocation. Use a single stage with several `papers` for shared work, and an empty list for general software checks. Give allocations unique local identifiers and remove private machine and account details. State the measurement boundaries and missing information in a short README.
+
+`benchmark_pages.py` checks the assignments and generates the protocol summary and the expandable tables on the relevant pages. Replace an interim measurement with its successor. Separate folders should cover disjoint allocations. Timing measurements are independent of the scientific classifications and audit digests.
+
 ### Add a paper
 
 A paper adds its own files and edits no shared list, so several papers can be open as pull requests at once.
@@ -215,7 +221,7 @@ audit:
   digest: sha256:0123456789abcdef
 ```
 
-Paste the block in the record as returned. The [digest](benchmark_audit.py) covers the YAML values outside `audit` and every CSV, JSON, NPY and NPZ file under `benchmarks/` that they name by path. It leaves out scripts, library code and images. The command lists the files it covers, so a missing one is easy to notice. After a correction the page says that the record changed since the audit. Only a new audit should change the digest. A missing or outdated audit never fails `--check`.
+Paste the block in the record as returned. The [digest](benchmark_audit.py) covers the YAML values outside `audit` and every CSV, JSON, NetCDF, NPY and NPZ file under `benchmarks/` that they name by path. It leaves out scripts, library code and images. The command lists the files it covers, so a missing one is easy to notice. After a correction the page says that the record changed since the audit. Only a new audit should change the digest. A missing or outdated audit never fails `--check`.
 
 ### Link to the paper
 

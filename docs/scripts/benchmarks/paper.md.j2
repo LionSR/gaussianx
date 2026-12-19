@@ -98,6 +98,22 @@
 [Independent audit pending](../protocol.md#independent-audit)
 
 {% endif %}
+{% for report, keys in resource_rows %}
+<details markdown="1">
+<summary>Computational cost through {{ report.as_of }}</summary>
+
+| Calculation | Target | Role | CPU core-hours | {{ report.device }} hours |
+| --- | --- | --- | ---: | ---: |
+{% for id in keys -%}
+{% set a=report.stages[id] -%}
+{% set bill=report.totals[id] -%}
+| {{ a.method|e }} | {{ a.target|e }} | {{ a.role|e }}{% if a.papers|length>1 %} (shared){% endif %} | {{ "%.3f"|format(bill.core / 3600) }} | {{ "%.3f"|format(bill.gpu / 3600) }} |
+{% endfor %}
+A shared entry appears on each relevant page and counts once in the [total](../protocol.md#computational-cost). The [allocation record]({{ repo }}/tree/main/{{ report.folder }}) gives the coverage and the cost of unsuccessful attempts.
+
+</details>
+
+{% endfor %}
 <details markdown="1">
 <summary>{{ page.method_label|e }}</summary>
 
