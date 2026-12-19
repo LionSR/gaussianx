@@ -1691,6 +1691,9 @@ def write_summary(stage_stats: dict[str, Any]) -> None:
                 for key in ("e_ngs", "phase_e_ngs", "random_e_ref")
             },
             "ngs_minus_ref_per_spin_min": np.min(d5["e_ngs"] - d5["e_ref"], axis=1).tolist(),
+            # Lowest energy per spin over every NGS start (both windows) and over every reference run
+            "ngs_lowest_energy_per_spin": np.minimum(d5["e_ngs"].min(axis=1), d5["phase_e_ngs"].min(axis=1)).tolist(),
+            "ref_lowest_energy_per_spin": np.minimum(d5["e_ref"].min(axis=1), d5["random_e_ref"].min(axis=1)).tolist(),
             # Energy per spin of the random-start reference above the seeded one (metastable branch if > 0)
             "random_ref_excess_per_spin_max": np.max(d5["random_e_ref"] - d5["e_ref"].min(axis=1, keepdims=True), axis=1).tolist(),
         },

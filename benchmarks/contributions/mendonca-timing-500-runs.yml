@@ -2,13 +2,18 @@ task: mendonca-timing
 evidence: benchmarks/dicke_ising/data/summary.json
 comparison: >-
   Fig. 5(c) at N = 100, J = -0.8 with 500 realizations per bar, quimb DMRG2 on two threads of an
-  Intel Xeon Platinum 8268. Mean runtimes at g = 0.7, 0.8, 0.9: NGS-DMRG 11.6, 39.4 and 26.3 s;
-  Reference DMRG from a random start (the paper's protocol) 10.5, 27.3 and 34.2 s; from a
-  symmetry-broken seed 9.3, 16.7 and 29.6 s (summary.json, fig5_runtime). The published bars show
-  NGS-DMRG several times faster at every g; here it is faster only at g = 0.9, by a factor 1.3.
-  At g = 0.8 all 500 random-start reference runs stay in the metastable normal branch,
-  8.9e-3 per spin above the ground state (ref_random_excess_per_spin).
+  Intel Xeon Platinum 8268, one stopping rule for both methods (total-energy change below 1e-8).
+  Median runtimes at g = 0.7, 0.8, 0.9 (summary.json, fig5_runtime): NGS-DMRG from a uniform start
+  window 30.6, 66.9 and 78.7 s; from the paper's phase-dependent window (100 starts per g) 20.3,
+  58.4 and 60.1 s; Reference DMRG from a symmetry-broken seed 10.4, 52.3 and 32.2 s; from a random
+  start 11.0, 42.1 and 37.3 s. The published bars show NGS-DMRG several times faster at every g;
+  here it is not faster at any g, from either window. At g = 0.8, 238 of 500 uniform-window NGS
+  runs stop at the 20-iteration cap on the normal side, the random-start reference stays in the
+  metastable normal branch (8.9e-3 per spin above the ground state), and the seeded reference
+  never meets the tolerance within 60 half-sweeps (still descending at 120), so its energy is an
+  upper bound and its time is the time to the cap.
 limits: >-
   Different hardware (2 threads instead of 24 cores) and software (quimb with an exact five-bond
   real MPO instead of ITensors.jl). The published timings are read only from the bars, so the
-  comparison is of ordering and ratios, not seconds.
+  comparison is of ordering and ratios, not seconds. The paper's start window uses knowledge of
+  the phase at each g.
