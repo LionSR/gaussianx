@@ -232,11 +232,25 @@ runs:
     refs: [fig7, fig8, fig9, fig10, fig11]
     needs: compute
     target:
-      sites_per_lead: { measurement: transient, side: paper }
+      sites_per_lead: { measurement: polaron, side: paper }
     baseline:
-      sites_per_lead: [48, 60]
+      sites_per_lead: { measurement: polaron, side: local }
     observables: [conductance, transient current, transferred charge]
     compare: Repeat the bias and pulse scans. Compare the traces at the published phonon couplings.
+    result:
+      outcome: partial
+      evidence: https://github.com/LionSR/gaussianx/pull/219
+      finding: >-
+        Figs. 7–9 were rerun at the published 100 sites per lead. Fig. 8 matches the published traces (double
+        occupation I_min = -4.55e-3, n_d dips to 1.8558; Kondo I in [-0.0205, 0.0116], n_d(0) = 1.017). Fig. 9(a)
+        gives N_tran(2) = 17.10e-3 against about 17.2e-3. The runs that produced the data reported equilibria
+        converged below 1e-8 (their logs, not stored in the repository).
+      limits: >-
+        Figs. 10–11 at 100 sites per lead are still running and go into a follow-up PR; they stay at 60 here. Fig. 9(b)
+        depends on where N_tran is integrated (4.39e-3 at t = 42, 3.86e-3 at t = 100 for V_e0 = 2, published about
+        3.8e-3); the paper does not state the cutoff. In Fig. 7(a) the Kondo current falls between
+        |V_e| = 0.4 and 0.5, so the conductance turns negative there instead of returning to about 1.0; the cause is
+        not known.
 
   wei-transitions:
     group: impurities
@@ -331,12 +345,33 @@ runs:
     refs: [2008-fig3(c–f)]
     needs: compute
     target:
-      bath_fermions: { measurement: fermions, side: paper }
+      bath_fermions: 251
       momenta: [Q = 0, Q = kF]
+      time_step: converged
+      momentum_cutoff: 5 k_F
+      spectral_window: original
     baseline:
-      bath_fermions: { measurement: fermions, side: local }
+      bath_fermions: 251, with checks at 151 and 201
+      time_step: 0.05 t_F, with a check at 0.025 t_F
+      momentum_cutoff: 5 k_F, with a check at 10 k_F
+      spectral_window: Lorentzian damping 0.008 E_F (the paper states none)
     observables: [Ramsey contrast, radio-frequency peaks]
     compare: Compare the time traces and peak positions at both momenta.
+
+  dolgirev-collective-mode:
+    group: resolution
+    page: fermi-polaron
+    anchor: 2008-fig1
+    refs: [2008-fig1(b–e), 2008-fig10]
+    needs: compute
+    target:
+      ground_states: converged to the solver's default tolerance, residual and iterations stored
+    baseline:
+      ground_states: step-capped at 100–400 iterations with tol 1e-6 to 1e-9, convergence not checked
+    observables: [Q* of the sharp collective mode, collective-mode peak positions]
+    compare: >-
+      Rerun the Q* bisection and the DOS ground states to convergence, refuse capped solves, and check whether
+      the equal-mass collective peak settles at 0.690 or 0.720 against the paper's 0.71.
 
   kraus-spin-profile:
     group: resolution
@@ -363,11 +398,11 @@ runs:
     refs: [1405-fig2]
     needs: compute
     target:
-      lattice: { measurement: bulk, side: paper }
+      lattice: 2,000 × 2,000
     baseline:
-      lattice: { measurement: bulk, side: local }
+      lattice: 2,000 × 2,000, with 500, 1,000 and 4,000 as convergence checks
     observables: [bulk correlation decay]
-    compare: Compare the axial and diagonal slopes with the smaller grid at matching separations.
+    compare: Compare the axial and diagonal slopes with the paper's exponent and check them against the other grid sizes.
 
   wahl-disorder:
     group: resolution
@@ -377,10 +412,10 @@ runs:
     needs: compute
     target:
       largest_lattice: 100 × 100
-      disorder_samples_per_size: { measurement: disorder, side: paper }
+      disorder_samples_per_size: 225
     baseline:
-      largest_lattice: 60 × 60
-      disorder_samples_per_size: { measurement: disorder, side: local }
+      largest_lattice: 100 × 100
+      disorder_samples_per_size: 225
     observables: [flat-band gap]
     compare: Fit an exponential plus a constant and compare the extrapolated value with the paper.
 
@@ -391,11 +426,13 @@ runs:
     refs: [1405-fig9]
     needs: compute
     target:
-      max_circumference_sites: { measurement: circumference, side: paper }
+      max_circumference_sites: 4600
       fit_start_sites: 4000
       fit_points: 31
     baseline:
-      max_circumference_sites: 500
+      max_circumference_sites: 4600
+      fit_start_sites: 4000
+      fit_points: 31
     observables: [von Neumann entropy, Rényi-0 entropy]
     compare: Fit the area-law coefficient at evenly spaced circumferences.
 
@@ -406,9 +443,9 @@ runs:
     refs: [1405-fig10]
     needs: compute
     target:
-      boundary_sites: { measurement: boundary, side: paper }
+      boundary_sites: "20,000"
     baseline:
-      boundary_sites: { measurement: boundary, side: local }
+      boundary_sites: "20,000"
     observables: [boundary hopping]
     compare: Compare the long-distance slopes after normalizing each inverse Fourier transform.
 
@@ -520,8 +557,8 @@ runs:
       spins: [16, 22]
       susceptibility_samples: 1000
     baseline:
-      spins: [8, 12]
-      susceptibility_samples: { measurement: samples, side: local }
+      spins: [8, 12, 16, 22]
+      susceptibility_samples: 1000
     observables: [energy, transverse magnetization, susceptibility]
     compare: Check energy and magnetization against exact diagonalization. Average susceptibility over disorder.
 
@@ -551,7 +588,7 @@ runs:
       runs_per_bar: { measurement: runs, side: paper }
     baseline:
       runs_per_bar: { measurement: runs, side: local }
-    observables: [mean runtime]
+    observables: [median runtime with interquartile range]
     compare: Compare the timing bars and record differences in hardware and software.
 
   ashida-frg-boundary:
@@ -726,6 +763,24 @@ checks:
       levels: 42
     observables: [level crossing in closeup (a), anticrossing gaps in closeup (b)]
     compare: Digitize the published closeups and compare the level positions with the saved spectrum.
+
+  schindler-exact-chi:
+    page: spins
+    anchor: figure-2-spin-glass-susceptibility-and-transition-shift
+    refs: [2204-fig2]
+    needs: source
+    target:
+      spins: [12, 16, 22]
+      fields: 0.1J to J
+    observables: [spin-glass susceptibility]
+    compare: >-
+      Find why the published susceptibility differs from ours for both ED and GCS at N ≥ 12 and
+      g ≈ 0.25–1J, with the order of the two methods reversed at g = 0.5J. Our ED is exact for our
+      Hamiltonian, so first match conventions with the paper's text and, where possible, its data or
+      code: the χ_sg definition (diagonal terms, 1/N or 1/(N−1)), the J_ij variance convention and
+      the transverse-field convention (σ or S). Commit the digitized published panel together with
+      its digitizer once the digitize-lib PR is merged.
+    tags: [convention]
 
   mochida-cutoff:
     page: cavity-kondo
