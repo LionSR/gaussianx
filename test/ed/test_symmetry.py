@@ -166,7 +166,8 @@ def test_point_symmetries_of_the_current_couplings():
 
     # A single impurity leaves a C4v about its own site, but no momentum.
     impurity = replace(H, h_n=jnp.eye(9)[2])
-    backend, spectrum = _scan(lattice, impurity, counts)
+    with pytest.warns(UserWarning, match="translation"):
+        backend, spectrum = _scan(lattice, impurity, counts)
     assert len(backend.sectors) == 5
     assert all(not s.star and all(p[2] == 2 for p, _ in s.blocks) for s in backend.sectors)
     np.testing.assert_allclose(spectrum, _exact(impurity, counts), atol=1e-11, rtol=0)
@@ -184,13 +185,25 @@ def test_canonical_couplings_and_partial_translations():
     np.testing.assert_allclose(spectrum, _exact(H, counts), atol=1e-11, rtol=0)
 
     staggered = replace(H, h_n=H.h_n + a % 2, const_shift=jnp.asarray(0.7))
-    partial, spectrum = _scan(lattice, staggered, counts)
+    with pytest.warns(UserWarning, match=r"3 of 6 translations.*by \[1\].*0\.25") as caught:
+        partial, spectrum = _scan(lattice, staggered, counts)
+    assert len(caught) == 1
     assert sum(len(star) for star in {s.star for s in partial.sectors}) == 3
     np.testing.assert_allclose(spectrum, _exact(staggered, counts), atol=1e-11, rtol=0)
 
     perturbed = replace(H, h_n=H.h_n.at[0].add(1e-13))
     sectors = plan(perturbed, lattice=lattice, n_particles=counts)
     assert all(s.max_coupling_change == pytest.approx(1e-13, abs=1e-16) for s in sectors)
+
+
+def test_roundoff_in_dressed_couplings_preserves_translations():
+    lattice = PeriodicLattice.chain(4)
+    V = -1e3 * jnp.eye(4)
+    params = dict(t_dirs=0.8, V_nn=V.at[0, 0].add(1e-11), h_n=jnp.zeros(4), E_const=0.0)
+    H = EffectiveHubbardHamiltonian.from_ngsed_params(lattice, params, U=0.0)
+    sectors = plan(H, lattice=lattice, n_particles=(1, 1))
+    assert {k for s in sectors for k in s.star} == set(range(4))
+    assert sectors[0].max_coupling_change > 1e-12
 
 
 def test_glide_already_generates_the_surviving_translation():
@@ -203,7 +216,8 @@ def test_glide_already_generates_the_surviving_translation():
         t_mat=lattice.hopping_matrix(A_vec=jnp.array([0.2, 0.0])),
         h_n=jnp.asarray((-1) ** x * y % 4, dtype=float),
     )
-    backend, spectrum = _scan(lattice, H, (1, 1))
+    with pytest.warns(UserWarning, match="translation"):
+        backend, spectrum = _scan(lattice, H, (1, 1))
     assert all(len(s.blocks) == 2 and s.flips_spin for s in backend.sectors)
     assert {s.blocks[0][1] for s in backend.sectors} == set(range(4))
     np.testing.assert_allclose(spectrum, _exact(H, (1, 1)), atol=1e-11, rtol=0)
@@ -211,10 +225,10 @@ def test_glide_already_generates_the_surviving_translation():
 
 def test_tolerance_cannot_admit_an_incomplete_group():
     lattice = PeriodicLattice.chain(4)
-    # The shift by one is within tolerance, but its square is not.
-    H = replace(_hubbard(lattice), h_n=jnp.array([0.0, 0.75, 1.5, 0.75]) * 1e-12)
+    # With U = 4 the tolerance is 1. The shift by one passes, but its square fails.
+    H = replace(_hubbard(lattice), h_n=jnp.array([0.0, 0.75, 1.5, 0.75]))
     with pytest.raises(ValueError, match="do not form a group"):
-        plan(H, lattice=lattice, n_particles=(1, 1))
+        plan(H, lattice=lattice, n_particles=(1, 1), rtol=0.25)
 
 
 def test_twist_distinguishes_opposite_momenta():

@@ -413,7 +413,9 @@ def test_driven_run_requires_a_sector_preserved_by_the_field():
 def test_driven_dimer_matches_fock_space():
     """Under a Peierls pulse the dimer is exact without phonons and within two percent at moderate coupling."""
     dimer = PeriodicLattice.dimer()
-    ed2 = _quspin_backend(dimer, 1, 1, A_vec=peierls_test_field(dimer))
+    # Exchanging the sites conjugates the Peierls phase on the single bond.
+    with pytest.warns(UserWarning, match="1 of 2 translations"):
+        ed2 = _quspin_backend(dimer, 1, 1, A_vec=peierls_test_field(dimer))
     A_fn = gaussian_peierls_pulse(A0=0.4, Omega=5.0, sigma=1.5, t0=2.5, pol=(1.0,))
 
     # (a) Pure Hubbard limit (g=0): TD-NGSED matches exact Fock ED to < 1e-8 across the laser pulse!

@@ -75,17 +75,18 @@ def _lattice_maps(lattice: PeriodicLattice, full_group: bool) -> np.ndarray:
     return _group(candidates).remove_duplicates().to_array()
 
 
-def _invariant_maps(H, maps, atol):
+def _invariant_maps(H, maps, rtol):
     """Test the canonical coefficients, including both orientations of complex hopping."""
     n = maps.shape[1]
-    # All five layers are spin independent. Recombine the two hopping layers
-    # so that atol bounds the modulus of the change in each complex coefficient.
+    # Use the modulus of the complex hopping both for the scale and for the change.
     real, imag, V, U, h = _sector_couplings(H, n)
     couplings = np.stack((real + 1j * imag, V, U, h))
     if not np.isfinite(couplings).all():
         raise ValueError("Nonfinite coupling in the effective Hamiltonian.")
+    scale = np.max(np.abs(couplings))
     changes = np.array([np.max(np.abs(couplings[:, p[:, None], p] - couplings)) for p in maps])
-    keep = changes <= atol
+    relative = changes / scale if scale else changes
+    keep = relative <= rtol
     defect = float(changes[keep].max())
     logging.getLogger(__name__).info(
         "Retained %d of %d site maps. Maximum coupling change %.3g (%.3g over all candidates).",
@@ -94,7 +95,7 @@ def _invariant_maps(H, maps, atol):
         defect,
         changes.max(),
     )
-    return maps[keep], np.flatnonzero(keep[:n]), defect
+    return maps[keep], np.flatnonzero(keep[:n]), defect, relative[:n]
 
 
 def _group(maps):
@@ -121,7 +122,7 @@ def _stars(lattice, maps, translations):
         try:
             conjugates = _group(maps).conjugacy_table[: len(translations)].T
         except RuntimeError as exc:
-            raise ValueError("The maps within tolerance do not form a group. Reduce atol.") from exc
+            raise ValueError("The maps within tolerance do not form a group. Reduce rtol.") from exc
     seen = set()
     for k in representatives.values():
         if k in seen:
@@ -220,7 +221,7 @@ def plan(
     lattice: PeriodicLattice,
     full_group: bool = False,
     unique_ground: bool = False,
-    atol: float = 1e-12,
+    rtol: float = 1e-12,
 ) -> tuple[SymmetrySector, ...]:
     r"""List nonempty QuSpin blocks for the current effective Hubbard couplings.
 
@@ -239,14 +240,16 @@ def plan(
         A unique ground state spans a one-dimensional representation. Keep only
         even-spin blocks of multiplicity one. This requires the unique-singlet
         criterion at half filling. Leave this option off for `lowest_levels`.
-    atol : float
-        Maximum absolute change of a canonical coefficient under an accepted map.
+    rtol : float
+        A map is retained if no canonical coefficient changes by more than
+        `rtol` times the largest coefficient magnitude. If any translations
+        are lost, one warning gives the shift with the largest relative change.
 
     Returns
     -------
     tuple[SymmetrySector, ...]
         Pass as `sectors` to `QuSpinEDBackend`. Recompute when the couplings change.
-        Each sector carries the maximum coupling change over all retained symmetries.
+        Each sector carries the maximum absolute coupling change over all retained symmetries.
 
     Notes
     -----
@@ -281,9 +284,9 @@ def plan(
         or any(not isinstance(x, (int, np.integer)) or not 0 <= x <= n for x in n_particles)
     ):
         raise ValueError(f"Invalid spin populations {n_particles} for {n} sites.")
-    if not np.isfinite(atol) or atol < 0:
-        raise ValueError("atol must be finite and nonnegative.")
-    maps, translations, defect = _invariant_maps(H_eff, _lattice_maps(lattice, full_group), atol)
+    if not np.isfinite(rtol) or rtol < 0:
+        raise ValueError("rtol must be finite and nonnegative.")
+    maps, translations, defect, relative = _invariant_maps(H_eff, _lattice_maps(lattice, full_group), rtol)
     if unique_ground and not _ground_state_is_singlet(H_eff, *n_particles):
         raise ValueError("The sufficient conditions for a unique singlet ground state are not satisfied.")
     sectors = (
@@ -297,6 +300,13 @@ def plan(
     expected = prod(comb(n, x) for x in n_particles)
     if dim != expected:
         raise ValueError(f"Weighted block dimensions add up to {dim}, expected {expected}.")
+    if len(translations) < n:
+        i = relative.argmax()
+        warnings.warn(
+            f"Lost {n - len(translations)} of {n} translations. Translation by {lattice.coords[i].tolist()} "
+            f"gives the largest relative coupling change ({relative[i]:.3g}, rtol={rtol:g}).",
+            stacklevel=2,
+        )
     return tuple(
         replace(s, max_coupling_change=defect, requires_singlet=unique_ground)
         for s in result
