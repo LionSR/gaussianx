@@ -51,12 +51,13 @@ runs:
     target:
       lattice: 10 × 10
       grid: 21 × 21 in (u, μ) for V_t = 0, 0.05, 0.1, 0.25
-      convergence: gradient below tolerance, seeds displaced from the symmetric antiferromagnet
+      convergence: gradient below tolerance, lowest of seeded, displaced, empty and cold starts
+      ramps: slow Fig. 21 ramps rerun past u = 0
     baseline:
       lattice: 10 × 10
       convergence: step-capped solves from an exactly symmetric seed
     observables: [trap-center density, pairing per particle, ramp energy]
-    compare: Recompute the Fig. 15 and Fig. 17 maps to convergence, store the converged flag for every point, and keep the lowest of the symmetric and displaced starts. Rerun the slow Fig. 21 ramps and record where they stop being reproducible. Then compare the maps and the late ramp with the paper.
+    compare: The Fig. 15 and Fig. 17 maps are converged (1,763 of 1,764 points). Rerun the slow Fig. 21 ramps, record where they stop being reproducible, and compare the late ramp with the paper.
 
   kraus-table1-rerun:
     group: resolution
@@ -66,30 +67,12 @@ runs:
     needs: compute
     target:
       lattice: 10 × 10
-      ghft: lowest of the symmetric and three displaced seeds, converged flag stored
-      fsbs4: optimized to the gradient tolerance
+      fsbs4: several fixed-N starts per point, each optimized to the gradient tolerance
     baseline:
       lattice: 10 × 10
-      ghft: symmetric seed only, no stored flag
-      fsbs4: stopped at the 2200-step cap
+      fsbs4: one fixed-N and one Bogoliubov start, converged within 20,000 steps
     observables: [gHFT energy, FSBS₄ energy, pairing witness, spin correlations]
-    compare: Rerun Table I and the Fig. 2 state with the committed script, store the converged flags, and compare the matched-N gHFT and FSBS₄ energies, the pairing witness and S(π,π) with the paper.
-
-  kraus-fsbs4-converge:
-    group: resolution
-    page: hubbard
-    anchor: table-i-13054577-10times-10-repulsive-hubbard-energies-and-pairing-witness-mathcalmrho
-    refs: [1305-tablei, 1305-fig2]
-    needs: compute
-    target:
-      lattice: 10 × 10
-      points: (3, −0.5), (5, −1), (6, −1.5)
-      convergence: gradient below tolerance before the step cap
-    baseline:
-      lattice: 10 × 10
-      convergence: stopped at the 2200-step cap (upper bounds)
-    observables: [FSBS4 energy, pairing witness, structure factor]
-    compare: Run after PRs 217 and 235 have landed. Rerun the three Table I points with a larger step cap, store the converged flag, and start each run from its stored state if one was saved. Then compare the converged energies with Table I.
+    compare: The converged FSBS₄ lies below the published energy at (3, −0.5) and (6, −1.5) and 0.42 above it at (5, −1). Try more fixed-N starts at (5, −1), and compare S(π,π) at (6, −1.5), 48.1 here against the published 8.0.
 
   guo-dicke-echo:
     group: electron-phonon
