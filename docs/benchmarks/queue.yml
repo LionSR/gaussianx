@@ -557,8 +557,8 @@ runs:
       spins: [16, 22]
       susceptibility_samples: 1000
     baseline:
-      spins: [8, 12]
-      susceptibility_samples: { measurement: samples, side: local }
+      spins: [8, 12, 16, 22]
+      susceptibility_samples: 1000
     observables: [energy, transverse magnetization, susceptibility]
     compare: Check energy and magnetization against exact diagonalization. Average susceptibility over disorder.
 
@@ -763,6 +763,24 @@ checks:
       levels: 42
     observables: [level crossing in closeup (a), anticrossing gaps in closeup (b)]
     compare: Digitize the published closeups and compare the level positions with the saved spectrum.
+
+  schindler-exact-chi:
+    page: spins
+    anchor: figure-2-spin-glass-susceptibility-and-transition-shift
+    refs: [2204-fig2]
+    needs: source
+    target:
+      spins: [12, 16, 22]
+      fields: 0.1J to J
+    observables: [spin-glass susceptibility]
+    compare: >-
+      Find why the published susceptibility differs from ours for both ED and GCS at N ≥ 12 and
+      g ≈ 0.25–1J, with the order of the two methods reversed at g = 0.5J. Our ED is exact for our
+      Hamiltonian, so first match conventions with the paper's text and, where possible, its data or
+      code: the χ_sg definition (diagonal terms, 1/N or 1/(N−1)), the J_ij variance convention and
+      the transverse-field convention (σ or S). Commit the digitized published panel together with
+      its digitizer once the digitize-lib PR is merged.
+    tags: [convention]
 
   mochida-cutoff:
     page: cavity-kondo
