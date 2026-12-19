@@ -135,9 +135,11 @@ def _boson_apply_Q(psi: Array, idx: int, space: BosonFock) -> Array:
 
 
 def _materialize_dense(matvec: Callable[[Array], Array], dim: int, dtype: Any) -> Array:
-    """Materialize a `(dim, dim)` matrix from a linear `matvec` using `jax.vmap`."""
-    eye = jnp.eye(dim, dtype=dtype)
-    return jax.vmap(matvec)(eye).T
+    """Materialize a `(dim, dim)` matrix from a linear `matvec`, in batches of columns when it is large."""
+    if dim <= 1024:
+        return jax.vmap(matvec)(jnp.eye(dim, dtype=dtype)).T
+    column = lambda i: matvec(jnp.zeros(dim, dtype=dtype).at[i].set(1.0))
+    return jax.lax.map(column, jnp.arange(dim), batch_size=256).T
 
 
 # ---------------------------------------------------------------------------
@@ -1693,9 +1695,7 @@ def _try_compile_word_dense(word: OperatorWord, space: FockSpace, dtype: Any) ->
 def _compile_dense(op: Any, space: FockSpace, dtype: Any) -> Array:
     """Direct dense compiler exploiting diagonal words, `OperatorSum` linearity, and `ProductSpace` Kronecker structure."""
     dim = _space_dim(space)
-    if isinstance(op, FockOperator):
-        if op.dim != dim:
-            raise ValueError(f"FockOperator dim {op.dim} != space dim {dim}.")
+    if isinstance(op, FockOperator) and op.dim == dim:
         return op.to_dense().astype(dtype)
 
     if isinstance(op, (jax.Array, np.ndarray)):
@@ -1704,7 +1704,7 @@ def _compile_dense(op: Any, space: FockSpace, dtype: Any) -> Array:
             raise ValueError(f"Expected dense operator of shape ({dim}, {dim}), got {M.shape}.")
         return M
 
-    if isinstance(space, SymmetrySector):
+    if isinstance(space, SymmetrySector) and not isinstance(op, FockOperator):
         parent = _compile_dense(op, _as_fock_space(space.space), dtype)
         keep = np.flatnonzero(space.amplitudes)
         if keep.size == dim:  # the sector of a diagonal symmetry is a set of basis states
@@ -1746,9 +1746,11 @@ def _compile_dense(op: Any, space: FockSpace, dtype: Any) -> Array:
 def _compile_to_matvec(op: Any, space: FockSpace) -> Callable[[Array], Array]:
     """Recursively compile any supported operator or Hamiltonian into a matrix-free `matvec`."""
     if isinstance(op, FockOperator):
-        if op.dim != _space_dim(space):
-            raise ValueError(f"FockOperator dim {op.dim} != space dim {_space_dim(space)}.")
-        return op.matvec
+        if op.dim == _space_dim(space):
+            return op.matvec
+        if isinstance(space, SymmetrySector) and op.dim == _space_dim(space.space):
+            return _compile_sector_matvec(op, space)
+        raise ValueError(f"FockOperator dim {op.dim} != space dim {_space_dim(space)}.")
 
     if isinstance(op, (jax.Array, np.ndarray)):
         M = jnp.asarray(op)
@@ -1840,6 +1842,7 @@ def compile_operator(
 
     On a symmetry sector (`SpinFock(n, n_up)`, `SymmetrySector`) an operator that leaves the
     sector raises `ValueError`. A traced operator is projected onto the sector unchecked.
+    A `SymmetrySector` also accepts a `FockOperator` of its full space.
     """
     if mode not in ("auto", "dense", "matvec"):
         raise ValueError(f"Unknown compile mode {mode!r}; expected 'auto', 'dense', or 'matvec'.")
@@ -1847,9 +1850,7 @@ def compile_operator(
     dim = _space_dim(space)
     use_dense = (mode == "dense") or (mode == "auto" and dim <= int(dense_threshold))
 
-    if isinstance(op, FockOperator):
-        if op.dim != dim:
-            raise ValueError(f"FockOperator dim {op.dim} != space dim {dim}.")
+    if isinstance(op, FockOperator) and op.dim == dim:
         if use_dense and op._dense is None:
             dense = op.to_dense()
             return FockOperator(space=space, matvec=lambda v: dense @ v, _dense=dense, dtype=dense.dtype)
