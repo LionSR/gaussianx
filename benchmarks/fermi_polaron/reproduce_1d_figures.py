@@ -25,6 +25,7 @@ from gaussianx import plotting
 from gaussianx.experiment import read_rows
 from gaussianx.gaussian import fermions
 from gaussianx.models import fermi_polaron as fp
+from ramsey_1d import MAX_ITER, TOL  # one ground-state tolerance and iteration cap for all 2008 figures
 
 OUT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = OUT_DIR.parents[1]
@@ -34,25 +35,38 @@ RAMSEY_DIR = OUT_DIR / "data_2008"  # written by ramsey_1d.py
 # Gaussian width (E_F) of the RPA densities of states: 2D maps (Figs. 1b, 9, 10) and cuts (Figs. 1c-e, 9)
 DOS_WIDTH_MAP, DOS_WIDTH_CUT = 0.045, 0.032
 
+Q_STAR_TOL = 1e-6  # bisection width for Q*, in k_F
+SOLVES: list[tuple[float, int]] = []  # (residual, iterations) of every ground state, saved with the cache
+
+
+def _ground(H: fp.FermiPolaron1D, X_init: jax.Array | None = None) -> fp.Polaron1DSolution:
+    """Ground state at momentum `H.Q`; raises unless the solver reached TOL before its iteration cap."""
+    sol = fp.solve_1d_polaron(H, X_init=X_init, tol=TOL, max_iter=MAX_ITER)
+    if not (sol.residual <= TOL and sol.iters < MAX_ITER):
+        raise RuntimeError(
+            f"unconverged polaron at Q = {H.Q / H.k_F:.6f} k_F: residual {sol.residual:.1e} after {sol.iters} iterations"
+        )
+    SOLVES.append((sol.residual, sol.iters))
+    return sol
+
 
 def _find_q_star(H_base: fp.FermiPolaron1D, X_seed: jax.Array, *, pre_sweep: bool = True) -> tuple[float, fp.Polaron1DSolution]:
     kF = H_base.k_F
     X_cur = X_seed
     if pre_sweep:
         for qf in (0.35, 0.70, 1.02):
-            X_cur = fp.solve_1d_polaron(H_base.with_Q(qf * kF), X_init=X_cur, tol=1e-8, max_iter=250).X
+            X_cur = _ground(H_base.with_Q(qf * kF), X_init=X_cur).X
     lo, hi = 0.99 * kF, 1.08 * kF
-    sol_mid = None
-    for _ in range(9):
+    while hi - lo > Q_STAR_TOL * kF:
         mid = 0.5 * (lo + hi)
-        sol_mid = fp.solve_1d_polaron(H_base.with_Q(mid), X_init=X_cur, tol=1e-9, max_iter=350)
+        sol_mid = _ground(H_base.with_Q(mid), X_init=X_cur)
         X_cur = sol_mid.X
         if sol_mid.P_f < mid:
             lo = mid
         else:
             hi = mid
     qst = 0.5 * (lo + hi)
-    sol_st = fp.solve_1d_polaron(H_base.with_Q(qst), X_init=X_cur, tol=1e-9, max_iter=400)
+    sol_st = _ground(H_base.with_Q(qst), X_init=X_cur)
     return qst, sol_st
 
 
@@ -79,12 +93,12 @@ def _compute_2d_dos_map(M_val: float, q_grid_over_kF: np.ndarray, w_grid: np.nda
     """Compute 2D RPA DOS map nu(omega, Q) for Q in [0, 2 k_F] (symmetric around Q*)."""
     H0 = fp.FermiPolaron1D.ring(N=N, gamma=gamma, M=M_val, lam_mult=lam_mult, Q=0.0)
     kF, EF = H0.k_F, H0.E_F
-    sol0 = fp.solve_1d_polaron(H0, tol=1e-7, max_iter=160)
+    sol0 = _ground(H0)
     dos_map = np.empty((len(w_grid), len(q_grid_over_kF)), dtype=np.float64)
     X_cur = sol0.X
     for j, q_over_kF in enumerate(q_grid_over_kF):
         Hq = H0.with_Q(float(q_over_kF * kF))
-        solq = fp.solve_1d_polaron(Hq, X_init=X_cur, tol=1e-7, max_iter=140)
+        solq = _ground(Hq, X_init=X_cur)
         X_cur = solq.X
         w_rpa = fp.rpa_collective_modes_1d(Hq, solq.Gamma, max_empty=max_empty) / EF
         dos_map[:, j] = np.asarray(fp.broadened_dos(w_rpa, w_grid, width=sigma, kind="gaussian"))
@@ -167,7 +181,7 @@ def compute_all_1d() -> dict:
             for N, q_disp in [(51, q_disp_51), (101, q_disp_101)]:
                 H0 = fp.FermiPolaron1D.ring(N=N, gamma=gam, M=1.0, lam_mult=10.0, Q=0.0)
                 kF, EF = H0.k_F, H0.E_F
-                sol0 = fp.solve_1d_polaron(H0, tol=1e-6, max_iter=140)
+                sol0 = _ground(H0)
                 E0 = sol0.energy
                 X_fwd = sol0.X
                 e_fwd = np.full(len(q_disp), np.inf)
@@ -177,7 +191,7 @@ def compute_all_1d() -> dict:
                         continue
                     if gam < 0 and q > 1.16:
                         continue
-                    sq = fp.solve_1d_polaron(H0.with_Q(float(q * kF)), X_init=X_fwd, tol=1e-6, max_iter=100)
+                    sq = _ground(H0.with_Q(float(q * kF)), X_init=X_fwd)
                     X_fwd = sq.X
                     e_fwd[i] = (sq.energy - E0) / EF
                 if gam < 0:
@@ -188,7 +202,7 @@ def compute_all_1d() -> dict:
                         q = q_disp[i]
                         if q < 0.89:
                             break
-                        sq = fp.solve_1d_polaron(H0.with_Q(float(q * kF)), X_init=X_bwd, tol=1e-6, max_iter=100)
+                        sq = _ground(H0.with_Q(float(q * kF)), X_init=X_bwd)
                         X_bwd = sq.X
                         e_bwd[i] = (sq.energy - E0) / EF
                     em = np.minimum(e_fwd, e_bwd)
@@ -236,7 +250,7 @@ def compute_all_1d() -> dict:
         wpk_1e, wpm_1e = [], []
         for M_val in mr_fig1e:
             Hm = fp.FermiPolaron1D.ring(N=51, gamma=5.0, M=float(M_val), lam_mult=5.0, Q=0.0)
-            s0 = fp.solve_1d_polaron(Hm, tol=1e-7, max_iter=160)
+            s0 = _ground(Hm)
             q_st, sst = _find_q_star(Hm, s0.X)
             wr = fp.rpa_collective_modes_1d(Hm.with_Q(q_st), sst.Gamma, max_empty=46) / Hm.E_F
             wpk, _, _ = _extract_rpa_peak(wr, w_lo=0.40, w_hi=1.05, sigma=DOS_WIDTH_CUT)
@@ -248,7 +262,7 @@ def compute_all_1d() -> dict:
         dos_fig10 = np.empty((len(w_fig10), len(mr_fig10)), dtype=np.float64)
         for j, M_val in enumerate(mr_fig10):
             Hm = fp.FermiPolaron1D.ring(N=51, gamma=5.0, M=float(M_val), lam_mult=5.0, Q=0.0)
-            s0 = fp.solve_1d_polaron(Hm, tol=1e-7, max_iter=160)
+            s0 = _ground(Hm)
             q_st, sst = _find_q_star(Hm, s0.X)
             wr = fp.rpa_collective_modes_1d(Hm.with_Q(q_st), sst.Gamma, max_empty=46) / Hm.E_F
             dos_fig10[:, j] = np.asarray(fp.broadened_dos(wr, w_fig10, width=DOS_WIDTH_MAP, kind="gaussian"))
@@ -266,7 +280,7 @@ def compute_all_1d() -> dict:
         q_f2 = 1.06 * H5_base.k_F
         H6_f2 = fp.FermiPolaron1D.ring(N=51, gamma=6.0, M=1.0, lam_mult=5.0, Q=q_f2)
         H5_f2 = H5_base.with_Q(q_f2)
-        sol6_f2 = fp.solve_1d_polaron(H6_f2, tol=1e-10, max_iter=400)
+        sol6_f2 = _ground(H6_f2)
         xkF_f2 = np.linspace(-2.5, 2.5, 101)
         t_f2, _, G2_f2, _ = _evolve_1d_trajectory(H5_f2, sol6_f2.X, dt_tF=0.05, n_steps=500, x_grid_kF=xkF_f2)
         dG2_f2 = G2_f2 - G2_f2[0:1, :]
@@ -283,11 +297,11 @@ def compute_all_1d() -> dict:
         H_p10 = fp.FermiPolaron1D.ring(N=51, gamma=+10.0, M=1.0, lam_mult=15.0, Q=0.0)
         H_m10 = fp.FermiPolaron1D.ring(N=51, gamma=-10.0, M=1.0, lam_mult=15.0, Q=0.0)
         kF10 = H_p10.k_F
-        sp0 = fp.solve_1d_polaron(H_p10, tol=1e-9, max_iter=350)
-        spk = fp.solve_1d_polaron(H_p10.with_Q(kF10), X_init=sp0.X, tol=1e-9, max_iter=350)
-        sp08 = fp.solve_1d_polaron(H_p10.with_Q(0.8 * kF10), X_init=sp0.X, tol=1e-9, max_iter=350)
-        sm0 = fp.solve_1d_polaron(H_m10, tol=1e-9, max_iter=350)
-        sm08 = fp.solve_1d_polaron(H_m10.with_Q(0.8 * kF10), X_init=sm0.X, tol=1e-9, max_iter=350)
+        sp0 = _ground(H_p10)
+        spk = _ground(H_p10.with_Q(kF10), X_init=sp0.X)
+        sp08 = _ground(H_p10.with_Q(0.8 * kF10), X_init=sp0.X)
+        sm0 = _ground(H_m10)
+        sm08 = _ground(H_m10.with_Q(0.8 * kF10), X_init=sm0.X)
 
         xkF_f5 = np.linspace(0.0, 2.0 * math.pi, 241)
         x_f5 = jnp.asarray(xkF_f5 / kF10)
@@ -355,8 +369,8 @@ def compute_all_1d() -> dict:
         for N_oc in Ns_oc:
             Hm = fp.FermiPolaron1D.ring(N=N_oc, gamma=5.0, M=1.0, lam_mult=5.0, Q=0.0)
             Hs = fp.FermiPolaron1D.ring(N=N_oc, gamma=5.0, M=math.inf, lam_mult=5.0, Q=0.0)
-            sm = fp.solve_1d_polaron(Hm, tol=1e-9, max_iter=350)
-            ss = fp.solve_1d_polaron(Hs, tol=1e-9, max_iter=350)
+            sm = _ground(Hm)
+            ss = _ground(Hs)
             Ls_oc.append(float(Hm.L))
             R_mob.append(sm.residue)
             R_sta.append(ss.residue)
@@ -388,9 +402,9 @@ def compute_all_1d() -> dict:
                 for idx in idxs:
                     gv = float(gammas_8[idx])
                     Hg = fp.FermiPolaron1D.ring(N=51, gamma=gv, M=1.0, lam_mult=lam_m, Q=0.0)
-                    s0 = fp.solve_1d_polaron(Hg, X_init=X_prev, tol=1e-7, max_iter=150)
+                    s0 = _ground(Hg, X_init=X_prev)
                     X_prev = s0.X
-                    sq = fp.solve_1d_polaron(Hg.with_Q(dq_m * Hg.k_F), X_init=s0.X, tol=1e-7, max_iter=100)
+                    sq = _ground(Hg.with_Q(dq_m * Hg.k_F), X_init=s0.X)
                     e0_vm[idx] = (s0.energy - Hg.E_FS) / Hg.E_F
                     dE_q = (sq.energy - s0.energy) / Hg.E_F
                     meff_vm[idx] = (dq_m**2) / max(dE_q, 1e-12)
@@ -398,6 +412,8 @@ def compute_all_1d() -> dict:
             data[f"fig8_meff_{ltag}"] = meff_vm
         print(f"      Fig. 8 complete in {time.perf_counter()-t0:.1f}s", flush=True)
 
+    data["solve_residual"], data["solve_iters"] = (np.asarray(x) for x in zip(*SOLVES, strict=True))
+    print(f"{len(SOLVES)} ground states, max residual {data['solve_residual'].max():.1e}, max iterations {data['solve_iters'].max()}", flush=True)
     np.savez_compressed(CACHE_PATH, **data)
     print(f"ALL 1D DATA CACHED TO {CACHE_PATH} in {time.perf_counter()-t_start:.1f}s!", flush=True)
     return data
@@ -897,11 +913,14 @@ def render_all_1d():
 
 def main():
     parser = argparse.ArgumentParser(description="1-to-1 figures for arXiv:2008.02416.")
-    parser.add_argument("--plot-only", action="store_true")
+    stage = parser.add_mutually_exclusive_group()
+    stage.add_argument("--plot-only", action="store_true")
+    stage.add_argument("--compute-only", action="store_true", help="write the cache without rendering (no pdftoppm needed)")
     args = parser.parse_args()
     if not args.plot_only:
         compute_all_1d()
-    render_all_1d()
+    if not args.compute_only:
+        render_all_1d()
 
 
 if __name__ == "__main__":
