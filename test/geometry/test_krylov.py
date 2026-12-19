@@ -1,4 +1,4 @@
-"""Properties of the matrix-free eigensolver `gaussianx.geometry.krylov.extremal_eigenpairs`."""
+"""Properties of `gaussianx.geometry.krylov.eigsh`, the adapter to SciPy's and CuPy's eigensolvers."""
 
 import jax
 import jax.numpy as jnp
@@ -7,57 +7,53 @@ import pytest
 from numpy.testing import assert_allclose
 
 from gaussianx import fock
-from gaussianx.geometry.krylov import extremal_eigenpairs
+from gaussianx.geometry.krylov import eigsh
 
 
-@pytest.mark.parametrize("which, wanted", [("SA", [-3, -1, -1]), ("LA", [60, 60, 55]), ("LM", [60, 60, 55])])
+@pytest.mark.parametrize("which, first", [("SA", -3.0), ("LA", 60.0), ("LM", 60.0)])
 @pytest.mark.parametrize("complex_mat", [False, True], ids=["real", "complex"])
-def test_extremal_eigenpairs_find_every_state_of_a_degenerate_level(which, wanted, complex_mat):
-    """Orthonormal eigenvectors with the right multiplicities, on arrays of any shape, batched under `jit`."""
+def test_eigsh_returns_orthonormal_eigenvectors(which, first, complex_mat):
+    """Also within a degenerate level, on arrays of any shape, and for `k` beyond SciPy's limit."""
     with jax.enable_x64():
         rng = np.random.default_rng(5)
         shape, n = (12, 15), 180
         spectrum = np.concatenate(([-3.0, -1.0, -1.0, 55.0, 60.0, 60.0], rng.uniform(0.0, 50.0, n - 6)))
 
         def normal(*size):
-            return rng.normal(size=size) + (1j * rng.normal(size=size) if complex_mat else 0.0)
+            return jnp.asarray(rng.normal(size=size) + (1j * rng.normal(size=size) if complex_mat else 0.0))
 
-        Q = np.linalg.qr(normal(2, n, n))[0]
-        H = jnp.asarray((Q * spectrum) @ Q.conj().swapaxes(-1, -2))
-
-        def matvec(H, v):
-            return (H @ v.ravel()).reshape(shape)
-
-        found = jax.jit(
-            jax.vmap(lambda H, v: extremal_eigenpairs(lambda x: matvec(H, x), v, k=3, which=which, tol=1e-9))
-        )(H, jnp.asarray(normal(2, 3, *shape))).checked()
-        energies, states = found.value
-        assert_allclose(energies, [wanted, wanted], atol=1e-11)
-        flat = states.reshape(2, 3, n)
-        assert_allclose(flat.conj() @ flat.mT, np.broadcast_to(np.eye(3), (2, 3, 3)), atol=1e-11)
-        for matrix, values, vectors in zip(H, energies, flat, strict=True):
-            assert float(jnp.max(jnp.linalg.norm(vectors @ matrix.T - values[:, None] * vectors, axis=1))) < 2e-9
+        Q = jnp.linalg.qr(normal(n, n))[0]
+        H = (Q * spectrum) @ Q.conj().T
+        for k in (3, n):
+            found = eigsh(lambda v: (H @ v.ravel()).reshape(shape), normal(*shape), k=k, which=which, tol=1e-11).checked()
+            energies, states = found.value
+            assert_allclose(energies[0], first, atol=1e-11)
+            flat = states.reshape(k, n)
+            assert_allclose(flat.conj() @ flat.T, np.eye(k), atol=1e-11)
+            assert_allclose(flat @ H.T, energies[:, None] * flat, atol=2e-9)
 
 
-def test_unfinished_ground_state_is_reported_and_continues_from_its_last_vector():
-    """A run cut short says so and loses nothing: its vector completes the work in the remaining steps."""
+def test_unfinished_ground_state_is_reported():
+    """A run cut short says so and returns a finite variational state; `fock.ground_state` raises."""
     with jax.enable_x64():
         n = 300
         hopping = -jnp.eye(n, k=1) - jnp.eye(n, k=-1)
         exact = -2.0 * np.cos(np.pi / (n + 1))
         start = jnp.ones(n).at[0].set(2.0)
-
-        def solve(v, max_steps):
-            return extremal_eigenpairs(lambda x: hopping @ x, v, tol=1e-9, max_steps=max_steps)
-
-        whole = solve(start, 2000).checked()
-        assert_allclose(whole.value[0], exact, atol=1e-12)
-        part = solve(start, whole.steps // 2)
-        assert not part.converged and jnp.all(jnp.isfinite(part.value[1]))
-        assert exact < part.value[0] < 0.0
-        assert solve(part.value[1], 2000).checked().steps < whole.steps
-
-        options = {"dense_threshold": 0, "max_steps": 20}
+        assert_allclose(eigsh(lambda x: hopping @ x, start).checked().value[0], exact, atol=1e-12)
+        part = eigsh(lambda x: hopping @ x, start, max_steps=40)
+        assert not part.converged and exact < part.value[0] < 0.0
+        assert_allclose(jnp.linalg.norm(hopping @ part.value[1] - part.value[0] * part.value[1]), part.residual)
         with pytest.raises(RuntimeError, match="Not converged"):
-            fock.ground_state(hopping, **options)
-        assert jnp.isnan(jax.jit(lambda h: fock.ground_state(h, **options)[0])(hopping))
+            fock.ground_state(hopping, dense_threshold=0, max_steps=40)
+
+
+def test_preconditioner_resolves_a_spectrum_over_many_decades():
+    with jax.enable_x64():
+        n = 400
+        diagonal = jnp.logspace(-4, 4, n)
+        u = jnp.full(n, 0.1 / np.sqrt(n))
+        found = eigsh(
+            lambda x: diagonal * x - u * (u @ x), jnp.ones(n), precondition=lambda r: r / diagonal, tol=1e-9, max_steps=200
+        ).checked()
+        assert_allclose(found.value[0], np.linalg.eigvalsh(np.diag(diagonal) - np.outer(u, u))[0], atol=1e-12)

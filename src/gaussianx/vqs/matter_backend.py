@@ -18,8 +18,9 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
+from jax.tree_util import Partial
 
-from ..geometry.krylov import extremal_eigenpairs, krylov_expm_multiply
+from ..geometry.krylov import eigsh, krylov_expm_multiply
 from ..lattice import PeriodicLattice
 from ..transformations.displacement import WeylLangFirsov
 from .exact_sector import ExactKet, SpinSectorSpace, _spin_sector_basis
@@ -476,7 +477,7 @@ def _exact_backend_kernels(
     krylov_m: int,
     has_peierls_omega: bool,
 ):
-    """Compile and cache JIT ground-state and Krylov real-time kernels per sector."""
+    """Compiled operator product and Krylov real-time step of one sector."""
     shape = space.shape
     dim = space.dim
     m_kry = min(krylov_m, dim)
@@ -492,9 +493,8 @@ def _exact_backend_kernels(
         )
 
     @jax.jit
-    def ground(psi, tol, max_steps, t_mat, U, h_n, V_nn, const_shift, peierls_omega):
-        mv = _make_mv(t_mat, U, h_n, V_nn, const_shift, peierls_omega)
-        return extremal_eigenpairs(mv, psi, tol=tol, max_steps=max_steps)
+    def matvec(t_mat, U, h_n, V_nn, const_shift, peierls_omega, psi):
+        return _make_mv(t_mat, U, h_n, V_nn, const_shift, peierls_omega)(psi)
 
     @jax.jit
     def krylov_step(v_in, dt, t_mat, U, h_n, V_nn, const_shift, peierls_omega):
@@ -507,7 +507,7 @@ def _exact_backend_kernels(
         nrm = jnp.linalg.norm(v_next)
         return v_next / jnp.where(nrm > 0.0, nrm, 1.0)
 
-    return ground, krylov_step
+    return matvec, krylov_step
 
 
 @dataclass
@@ -515,7 +515,7 @@ class ExactMatterBackend:
     r"""Exact spin-factorized `ExactKet` implementation of `MatterBackend`.
 
     Wraps `SpinSectorSpace`, `ExactKet`, and the matrix-free
-    `geometry.krylov` (`extremal_eigenpairs`, `krylov_expm_multiply`) so exact
+    `geometry.krylov` (`eigsh`, `krylov_expm_multiply`) so exact
     diagonalization satisfies the identical `MatterBackend` contract as tensor
     network adapters with zero code duplication.
     """
@@ -661,9 +661,9 @@ class ExactMatterBackend:
         max_sweeps: int = 12,
         init_state: ExactKet | None = None,
     ) -> tuple[ExactKet, MatterMoments]:
-        """Find the exact ground state of `H_eff` to residual norm `tol`, starting from `init_state`.
+        """Find the exact ground state of `H_eff` to relative residual `tol`, starting from `init_state`.
 
-        Raises `RuntimeError` if `100 * max_sweeps` operator products do not suffice.
+        Raises `RuntimeError` if about `100 * max_sweeps` operator products do not suffice.
         """
         shape = self.space.shape
         dim = self.space.dim
@@ -683,7 +683,7 @@ class ExactMatterBackend:
             v = jnp.asarray(rng.normal(size=(dim,)), dtype=jnp.complex128)
 
         has_om = H_eff.peierls_omega is not None
-        ground, _ = _exact_backend_kernels(self.space, self.krylov_m, has_om)
+        matvec, _ = _exact_backend_kernels(self.space, self.krylov_m, has_om)
         t_c = jnp.asarray(H_eff.t_mat, dtype=jnp.complex128)
         u_vec = H_eff.U_vec
         h_n = jnp.asarray(H_eff.h_n, dtype=jnp.float64)
@@ -691,7 +691,8 @@ class ExactMatterBackend:
         c_sh = jnp.asarray(H_eff.const_shift, dtype=jnp.float64)
         om = H_eff.peierls_omega if has_om else jnp.zeros((1,), dtype=jnp.float64)
 
-        found = ground(v.reshape(shape), tol, 100 * max_sweeps, t_c, u_vec, h_n, V_nn, c_sh, om)
+        H = Partial(matvec, t_c, u_vec, h_n, V_nn, c_sh, om)
+        found = eigsh(H, v.reshape(shape), tol=tol, max_steps=100 * max_sweeps)
         ket = ExactKet(found.checked().value[1], self.space)
         return ket, self.moments(ket, H_eff=H_eff)
 

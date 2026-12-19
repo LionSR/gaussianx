@@ -39,6 +39,7 @@ import math
 import jax
 import jax.numpy as jnp
 from jax import Array
+from jax.tree_util import Partial
 import numpy as np
 
 from .. import fock
@@ -996,19 +997,16 @@ def nearest_neighbor_fermion_gaussian_limit(
     return state, energy, avg_mz
 
 
-@partial(jax.jit, static_argnames=("n_cells", "n_up", "delta_sign", "dense_threshold", "max_steps", "tol"))
-def _sector_ground_state(
-    weights: Array, v0: Array, *, n_cells: int, n_up: int, delta_sign: int, dense_threshold: int, max_steps: int, tol: float
-) -> tuple[Array, Array, Array]:
-    """`(E0, psi0, residual)` of the chiral XY exchange on `SpinFock(2 * n_cells, n_up)`, compiled once for all `weights`."""
+@partial(jax.jit, static_argnames=("n_cells", "n_up", "delta_sign"))
+def _apply_chiral_exchange(weights: Array, psi: Array, *, n_cells: int, n_up: int, delta_sign: int) -> Array:
+    """Chiral XY exchange on `SpinFock(2 * n_cells, n_up)`, compiled once for all `weights`."""
     a, b, _ = _chiral_bonds(n_cells, delta_sign)
     # A traced operator is projected onto the sector, where sigma_x sigma_x equals sigma_+ sigma_- + h.c.
     flip = jnp.broadcast_to(jnp.array([[0.0, 1.0], [1.0, 0.0]]), (a.size, 2, 2, 2))
     H = fock.compile_operator(
         local_spin_word(np.stack([a, b], axis=1), flip, weights), fock.SpinFock(2 * n_cells, n_up), mode="matvec"
     )
-    e0, psi = fock.ground_state(H, v0=v0, max_steps=max_steps, tol=tol, dense_threshold=dense_threshold)
-    return e0, psi, jnp.linalg.norm(H.matvec(psi) - e0 * psi)
+    return H.matvec(psi)
 
 
 def solve_spin_chain_u1_sector(
@@ -1029,11 +1027,11 @@ def solve_spin_chain_u1_sector(
     r"""Exact ground state `(E0, psi0)` of Eq. (16) in the fixed-$N_\uparrow$ sector.
 
     Dispatches to dense `jnp.linalg.eigh` for sector dimension $D \le$ `dense_threshold`
-    and to the matrix-free `gaussianx.geometry.krylov.extremal_eigenpairs` (at most `max_steps` products,
+    and to the matrix-free `gaussianx.geometry.krylov.eigsh` (about `max_steps` products at most,
     started from `v0` or a seeded random vector) for larger sectors, e.g.
     $N_e = 20$, $N_\uparrow = 10$ with $D = 184{,}756$. With `return_residual=True`
     the eigen-residual $\|H\psi_0 - E_0\psi_0\|_2$ is appended. Raises `RuntimeError` if the
-    products do not suffice for a residual of `tol`. `psi0` and `v0` are in the
+    products do not suffice for a residual of `tol * max(1, |E0|)`. `psi0` and `v0` are in the
     basis of `gaussianx.fock.SpinFock(2 * n_cells, n_up)`.
     """
     n_cells, n_up = int(n_cells), int(n_up)
@@ -1043,20 +1041,13 @@ def solve_spin_chain_u1_sector(
     if v0 is None:
         v0 = jax.random.normal(jax.random.PRNGKey(seed), (dim,), dtype=jnp.float64)
     weights = jnp.asarray(_chiral_bond_weights(_chiral_bonds(n_cells, delta_sign)[2], xi, J0))
-    e0, psi, residual = _sector_ground_state(
-        weights,
-        v0,
-        n_cells=n_cells,
-        n_up=n_up,
-        delta_sign=delta_sign,
-        dense_threshold=int(dense_threshold),
-        max_steps=int(max_steps),
-        tol=float(tol),
-    )
-    if math.isnan(float(e0)):
-        raise RuntimeError(f"Not converged after {max_steps} steps: residual={float(residual)}")
+    apply = Partial(partial(_apply_chiral_exchange, n_cells=n_cells, n_up=n_up, delta_sign=delta_sign), weights)
+    H = fock.FockOperator(fock.SpinFock(n_e, n_up), apply, dtype=weights.dtype)
+    e0, psi = fock.ground_state(H, v0=v0, max_steps=max_steps, tol=tol, dense_threshold=dense_threshold)
     energy = float(e0) - 0.5 * float(mu) * (2 * n_up - n_e)
-    return (energy, psi, float(residual)) if return_residual else (energy, psi)
+    if return_residual:
+        return energy, psi, float(jnp.linalg.norm(apply(psi) - e0 * psi))
+    return energy, psi
 
 
 @partial(jax.jit, static_argnames=("n_e", "n_up", "s0", "r_max"))

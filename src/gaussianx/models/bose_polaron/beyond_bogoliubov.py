@@ -22,9 +22,10 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
+from jax.tree_util import Partial
 
 from ... import minimizers
-from ...geometry.krylov import extremal_eigenpairs
+from ...geometry.krylov import eigsh
 from ...geometry.tangent import symmetric_function, whitened_decompose
 from ...quadrature import QuadratureGrid, pchip_interpolate
 from ._numerov import gaussian_scattering_length
@@ -475,27 +476,27 @@ def _de_matvec(p: _BBParams, W_DE: Array, b0: Array, b1: Array, a2: Array) -> tu
 
 
 @partial(jax.jit, static_argnames="pair_only")
-def _solve_double_excitation_jit(p: _BBParams, W_DE: Array, starts: Array, pair_only: bool, tol: float, max_steps: int):
-    """Ground state in the span of the starts, preconditioned by the diagonal.
+def _de_apply(p: _BBParams, W_DE: Array, v: Array, *, pair_only: bool) -> Array:
+    """Hamiltonian on flat vectors, projected onto symmetric pairs (and no other component if `pair_only`)."""
+    out = _de_pack(*_de_matvec(p, W_DE, *_de_unpack(v, p, pair_only)))
+    return _de_pack(*_de_unpack(out, p, pair_only))
 
-    The continuum two-boson kinetic energies span about seven decades while the polaron
-    binding gap can be $O(10^{-4})$. Of several starts, the best combination is used.
+
+@partial(jax.jit, static_argnames="pair_only")
+def _de_precondition(p: _BBParams, modes, energy: Array, v: Array, *, pair_only: bool) -> Array:
+    """Inverse of $H$ without any coupling between bosons, measured from just below its minimum and `energy`.
+
+    `modes` are the one-boson energies and eigenvectors of every partial wave.
     """
-    diag_h = jnp.diagonal(p.h1, axis1=1, axis2=2) + (2.0 if p.hybrid_born else 1.0) * p.n0 * p.Vk2
-    diagonal = p.E0 + _de_pack(jnp.zeros(()), diag_h[0], diag_h[:, :, None] + diag_h[:, None, :])
-
-    def matvec(v):
-        out = _de_pack(*_de_matvec(p, W_DE, *_de_unpack(v, p, pair_only)))
-        return _de_pack(*_de_unpack(out, p, pair_only))
-
-    def precondition(residual, energy):
-        # Positive, so that the correction also lowers the energy from above excited states.
-        gap = jnp.maximum(jnp.abs(diagonal - energy), jnp.maximum(1e-5, 1e-3 * jnp.abs(energy)))
-        return _de_pack(*_de_unpack(residual / gap, p, pair_only))
-
-    return extremal_eigenpairs(
-        matvec, starts, k=1, basis=30, tol=tol, max_steps=max_steps, precondition=precondition
-    )
+    w, U = modes
+    pairs = w[:, :, None] + w[:, None, :]
+    # Two unbound bosons have excitation energies down to 1e-5; the full ground state is better separated.
+    lowest, offset = (jnp.min(pairs), 1e-5) if pair_only else (jnp.minimum(0.0, jnp.min(pairs)), 1e-3)
+    bottom = jnp.minimum(energy - p.E0, lowest) - offset
+    b0, b1, a2 = _de_unpack(v, p, pair_only)
+    b1 = U[0] @ ((b1 @ U[0]) / (w[0] - bottom))
+    a2 = U @ ((U.mT @ a2 @ U) / (pairs - bottom)) @ U.mT
+    return _de_pack(-b0 / bottom, b1, 0.5 * (a2 + a2.mT))
 
 
 class BeyondBogoliubovBosePolaron:
@@ -1030,8 +1031,11 @@ class BeyondBogoliubovBosePolaron:
         max_iter: int = 120,
         tol: float = 1e-9,
     ) -> dict[str, float | bool | int | np.ndarray]:
-        r"""Solve the 0/1/2-excitation correlated superposition with `geometry.krylov.extremal_eigenpairs`.
+        r"""Solve the 0/1/2-excitation correlated superposition by LOBPCG (`geometry.krylov.eigsh`).
 
+        The continuum two-boson kinetic energies span about seven decades while the polaron
+        binding gap can be $O(10^{-4})$, so the iteration is preconditioned by the
+        inverse of the Hamiltonian without boson-boson coupling.
         Stops at residual norm `tol` or after about `max_iter` operator products; check
         `converged`. The returned `vec` continues an unfinished run as `init_vec`.
         """
@@ -1051,9 +1055,13 @@ class BeyondBogoliubovBosePolaron:
             return np.concatenate([[b0], b1, a2.ravel()])
 
         def solve(seeds: list[np.ndarray], pair_only: bool = False):
-            return _solve_double_excitation_jit(
-                self._params_jax(), jnp.asarray(self.W_DE_unit), jnp.asarray(np.stack(seeds)), pair_only, tol, max_iter
-            )
+            p, W_DE, start = self._params_jax(), jnp.asarray(self.W_DE_unit), jnp.asarray(sum(seeds))
+            H = Partial(partial(_de_apply, pair_only=pair_only), p, W_DE)
+            start = _de_pack(*_de_unpack(start, p, pair_only))
+            energy = jnp.vdot(start, H(start)) / jnp.vdot(start, start)
+            modes = jnp.linalg.eigh(p.h1 + jnp.diag((2.0 if p.hybrid_born else 1.0) * p.n0 * p.Vk2))
+            M = Partial(partial(_de_precondition, pair_only=pair_only), p, modes, energy)
+            return eigsh(H, start, tol=tol, max_steps=max_iter, precondition=M)
 
         p2 = np.exp(-0.5 * (self.k * self.L_g) ** 2)
         a2_s = np.zeros((L1, Nk, Nk), dtype=np.float64)
@@ -1062,11 +1070,13 @@ class BeyondBogoliubovBosePolaron:
             a2_s[1] = 0.35 * np.outer(self.k * p2, self.k * p2)
         v2 = np.zeros(1 + Nk + a2_s.size)
         v2[1 + Nk :] = a2_s.ravel() / max(float(np.linalg.norm(a2_s)), 1e-30)
-        # A zero starting vector is ignored and keeps the compiled shapes the same.
-        first = np.zeros_like(v2) if init_vec is None else init_vec
+
+        def seeds(*vectors):
+            """Every seed at full weight, or as a small admixture to `init_vec`."""
+            return list(vectors) if init_vec is None else [init_vec, *(0.01 * v for v in vectors)]
 
         if sector == "pair":
-            found = solve([first, v2], pair_only=True)
+            found = solve(seeds(v2), pair_only=True)
         elif self.n0 == 0.0:
             res_1 = self.solve_double_excitation(sector="single")
             res_2 = self.solve_double_excitation(sector="pair", max_iter=max_iter, tol=tol)
@@ -1083,13 +1093,13 @@ class BeyondBogoliubovBosePolaron:
             b1_s = -self.f_vec / np.maximum(eps_k, 1e-4)
             n1 = float(np.linalg.norm(b1_s))
             v1[1 : 1 + Nk] = (b1_s / n1) if n1 > 1e-14 else (p2 / float(np.linalg.norm(p2)))
-            found = solve([first, v0, v1, v2])
+            found = solve(seeds(v0, v1, v2))
 
-        (energies, (psi,)), rnorm = jax.device_get((found.value, found.residual[0]))
+        (energy, psi), rnorm = jax.device_get((found.value, found.residual))
         psi = -psi if psi[0] < 0.0 else psi
         a2 = psi[1 + Nk :].reshape(L1, Nk, Nk)
         return self._pack_de_result(
-            energies[0], psi[0], psi[1 : 1 + Nk], a2,
+            energy, psi[0], psi[1 : 1 + Nk], a2,
             converged=found.converged, iters=found.steps, rnorm=rnorm, vec=psi,
         )  # fmt: skip
 

@@ -324,7 +324,7 @@ def test_loop_correlator_matches_dense_transfer_matrices():
 
 
 def test_degenerate_leading_eigenvalue_is_detected_by_two_starts():
-    """At (y, z) = (1, 0) the leading eigenvalue is degenerate: one Krylov pass misses it, two starts expose it."""
+    """At (y, z) = (1, 0) the leading eigenvalue is degenerate: one start can miss it, two starts expose it."""
     with jax.enable_x64():
         L1 = 4
         basis = jnp.eye(6**L1, dtype=jnp.complex128).reshape((-1,) + (6,) * L1)
@@ -339,10 +339,10 @@ def test_degenerate_leading_eigenvalue_is_detected_by_two_starts():
             res = gpeps.gauged_transfer_spectrum(t, y, z, L1, krylov_m=60)
             if degenerate:
                 assert deficit > 1e-2
-                # The single pass returns the next distinct eigenvalue, or a zero gap if there is none
+                # One start returns either the second copy or the next distinct eigenvalue
                 distinct = dense[dense < dense[0] * (1.0 - 1e-8)]
-                expected = distinct[0] if distinct.size else dense[0]
-                np.testing.assert_allclose(res.lam2, expected, rtol=1e-8, atol=1e-10 * float(dense[0]))
+                candidates = np.append(distinct[:1], dense[0])
+                assert np.min(np.abs(candidates - float(res.lam2))) < 1e-8 * dense[0]
                 assert float(res.residual) < 1e-9
             else:
                 assert deficit < 1e-8

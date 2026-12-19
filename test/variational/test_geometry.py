@@ -14,8 +14,6 @@ from gaussianx.geometry import (
     conserve_projector,
     horizontal,
     kahler_defect,
-    krylov,
-    masked_symmetric_solve,
     masked_symplectic_solve,
     project_flow,
     safe_svd,
@@ -203,13 +201,7 @@ def test_degenerate_omega_and_safe_svd_golub_pereyra_ad():
     x_svd = geom3.solve_symplectic(-dE3)
     x_saddle = geom3.two_pass_saddle_solve(-dE3)
 
-    G3 = masked_symmetric_solve(g3, jnp.eye(3))
-    x_lanczos = krylov.g_skew_lanczos(
-        lambda v: -(G3 @ (w3 @ v)), lambda v: g3 @ v, G3 @ dE3, max_iter=3
-    )
-    # Note: J x = G dE <=> -G ω x = G dE <=> ω x = -dE!
     np.testing.assert_allclose(x_svd, x_saddle, rtol=1e-11, atol=1e-12)
-    np.testing.assert_allclose(x_svd, x_lanczos, rtol=1e-11, atol=1e-12)
     # Exact energy conservation (conditioning-aware scaled residual!) even when dE ∉ im ω:
     assert abs(float(dE3 @ x_svd)) < 1e-14 * float(jnp.linalg.norm(dE3) * jnp.linalg.norm(x_svd))
     # Coordinate invariance under GL(3):

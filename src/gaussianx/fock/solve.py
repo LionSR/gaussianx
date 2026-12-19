@@ -1,8 +1,8 @@
 r"""Exact diagonalization, Krylov time evolution, expectation values, and entanglement entropy (`gaussianx.fock`).
 
 Automatically dispatches between dense `jnp.linalg.eigh` ($D \le \text{dense\_threshold}$)
-and the matrix-free `geometry.krylov` routines (`extremal_eigenpairs` and
-`krylov_expm_multiply`), which store a few vectors, for larger spaces.
+and the matrix-free `geometry.krylov` routines for larger spaces: `eigsh` (SciPy or CuPy)
+and `krylov_expm_multiply`.
 """
 
 from __future__ import annotations
@@ -19,9 +19,8 @@ from jax.tree_util import Partial
 import numpy as np
 
 from .. import dynamics
-from ..geometry.krylov import extremal_eigenpairs, krylov_expm_multiply
+from ..geometry.krylov import eigsh, krylov_expm_multiply
 from ..vqs.exact_sector import SpinSectorSpace
-from ..vqs.matter_backend import _is_traced
 from .compile import FockOperator
 from .spaces import (
     BosonFock,
@@ -77,16 +76,14 @@ def ground_state(
     r"""Compute the lowest `k` eigenpairs of Hermitian `H`.
 
     - When `D <= dense_threshold`: uses dense `eigh(H)`.
-    - When `D > dense_threshold`: uses matrix-free `geometry.krylov.extremal_eigenpairs`
-      until every residual norm $\|H\psi - E\psi\|$ is at most `tol` (or the rounding
-      error of `H`, if larger). It starts from `v0`, of shape `(D,)` or `(D, j)` with
-      $j \le k$, completed by random vectors.
+    - When `D > dense_threshold`: uses matrix-free `geometry.krylov.eigsh` from `v0` of
+      shape `(D,)`, or from a random vector, until every residual norm $\|H\psi - E\psi\|$ is
+      at most `tol * max(1, |E|)`. It cannot run inside `jax.jit`, and it can miss copies of a
+      degenerate level.
 
     Returns `(E0, psi0)` (scalar and `(D,)`) when `k == 1`, or `(evals, evecs)`
-    of shapes `(k,)` and `(D, k)` when `k > 1`. If `max_steps` operator products do not
-    suffice, raises `RuntimeError`; under `jax.jit` the energies are NaN instead. To keep
-    and continue an unfinished run, call `extremal_eigenpairs(H.matvec, v0)`, which
-    always returns its last vectors.
+    of shapes `(k,)` and `(D, k)` when `k > 1`. Raises `RuntimeError` if about `max_steps`
+    operator products do not suffice.
     """
     dim, matvec, _, op_dtype = _op_dim_and_matvec(H)
     k_int = int(k)
@@ -101,25 +98,16 @@ def ground_state(
 
     # Real vectors when the operator and any supplied v0 are real.
     dtype = jnp.result_type(op_dtype, jnp.float64)
-    given = jnp.zeros((dim, 0), dtype)
-    if v0 is not None:
-        given = jnp.asarray(v0)
-        if given.shape[:1] != (dim,) or given.size > dim * k_int:
-            raise ValueError(f"v0 must have shape ({dim},) or ({dim}, j <= {k_int}), got {given.shape}.")
-        dtype = jnp.result_type(dtype, given)
-        given = given.reshape(dim, -1)
-    rng = np.random.default_rng(seed)
-    random = rng.normal(size=(k_int - given.shape[1], dim))
-    if jnp.issubdtype(dtype, jnp.complexfloating):
-        random = random + 1j * rng.normal(size=random.shape)
-    starts = jnp.concatenate([given.T.astype(dtype), jnp.asarray(random, dtype)])
-
-    found = extremal_eigenpairs(matvec, starts, k=k_int, tol=tol, max_steps=max_steps)
-    evals, evecs = found.value
-    if _is_traced(found.converged):
-        evals = jnp.where(found.converged, evals, jnp.nan)
-    else:
-        found.checked()
+    if v0 is None:
+        rng = np.random.default_rng(seed)
+        v0 = rng.normal(size=dim)
+        if jnp.issubdtype(dtype, jnp.complexfloating):
+            v0 = v0 + 1j * rng.normal(size=dim)
+    start = jnp.asarray(v0)
+    if start.shape != (dim,):
+        raise ValueError(f"v0 must have shape ({dim},), got {start.shape}.")
+    start = start.astype(jnp.result_type(dtype, start))
+    evals, evecs = eigsh(matvec, start, k=k_int, tol=tol, max_steps=max_steps).checked().value
     return (evals[0], evecs[0]) if k_int == 1 else (evals, evecs.T)
 
 

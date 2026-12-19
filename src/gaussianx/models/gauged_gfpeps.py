@@ -20,7 +20,7 @@ Ann. Phys. **363**, 385 (2015), ``arXiv:1507.08837``:
    $\mathcal{T}_2 = \mathcal{T}_{\mathrm{even}}^\dagger \mathcal{T}_{\mathrm{even}}$ Hermitian
    and positive semidefinite. Its gap, Wilson and 't Hooft loops, meson strings and the
    horseshoe order parameter are evaluated on infinite cylinders by matrix-free row-MPO
-   contractions and :func:`gaussianx.geometry.krylov.extremal_eigenpairs`.
+   contractions and :func:`gaussianx.geometry.krylov.eigsh`.
 """
 
 from __future__ import annotations
@@ -33,9 +33,10 @@ import math
 import jax
 import jax.numpy as jnp
 from jax import Array
+from jax.tree_util import Partial
 import numpy as np
 
-from ..geometry.krylov import extremal_eigenpairs
+from ..geometry.krylov import eigsh
 from ..vqs.gaussian_peps import GaussianFPEPS, fhs_chern_number
 
 
@@ -637,18 +638,31 @@ def _plain_rows(A: tuple[Array, Array], L1: int) -> tuple[tuple[Array, ...], tup
 
 
 @lru_cache(maxsize=64)
-def _boundary_solver(shapes: tuple[tuple[int, int, int, int], ...]):
-    """Compiled leading eigenvector of $T_{odd} T_{even}$ in the Krylov space of the zero-flux boundary."""
+def _two_row_applier(shapes: tuple[tuple[int, int, int, int], ...]):
+    r"""Compiled $\mathcal{T}_2 = \mathcal{T}_{\mathrm{odd}} \mathcal{T}_{\mathrm{even}}$."""
     apply = _row_applier(shapes)
+    return jax.jit(lambda W_even, W_odd, v: apply(W_odd, apply(W_even, v)))
 
-    @jax.jit
-    def solve(W_even, W_odd):
-        start = jnp.zeros((6,) * len(shapes), W_even[0].dtype).at[(0,) * len(shapes)].set(1.0)
-        return extremal_eigenpairs(
-            lambda v: apply(W_odd, apply(W_even, v)), start, which="LA", tol=0.0, rtol=1e-13
-        )
 
-    return solve
+def _two_rows(plain: tuple[tuple[Array, ...], tuple[Array, ...]]) -> Partial:
+    return Partial(_two_row_applier(tuple(w.shape for w in plain[0])), *plain)
+
+
+@jax.jit
+def _apply_within(two_rows: Partial, mask: Array, v: Array) -> Array:
+    return mask * two_rows(mask * v)
+
+
+def _within_reach(two_rows: Partial, start: Array) -> Partial:
+    r"""$\mathcal{T}_2$ on the components that its powers reach from `start`, and zero on all others.
+
+    ARPACK continues with a random vector when the powers of $\mathcal{T}_2$ on `start` span a
+    small space. Without this restriction it then returns the leading vector of another flux sector.
+    """
+    reached, mask = 0, start != 0
+    while (count := int(jnp.sum(mask))) > reached:
+        reached, mask = count, mask | (two_rows(mask.astype(start.dtype)) != 0)
+    return Partial(_apply_within, two_rows, mask)
 
 
 class _Cylinder:
@@ -668,10 +682,11 @@ class _Cylinder:
         return build_gauged_row_mpo(_row_sites(self.A, self.L1, r), dE_d, dE_u, dE_s, **insertions)
 
     def _fixed_point(self) -> FixedPoint:
-        _, v = _boundary_solver(tuple(w.shape for w in self.plain[0]))(*self.plain).checked().value
-        # Powers of the positive semidefinite T_2 keep a positive overlap with the zero-flux start
+        start = jnp.zeros((6,) * self.L1, self.plain[0][0].dtype).at[(0,) * self.L1].set(1.0)
+        _, v = eigsh(_within_reach(_two_rows(self.plain), start), start, which="LA", tol=1e-13).checked().value
+        # Powers of the positive semidefinite T_2 keep a positive overlap with the zero-flux start, which can underflow
         overlap = v[(0,) * self.L1].conj()
-        v = v * (overlap / jnp.abs(overlap))
+        v = v * jnp.where(overlap == 0, 1.0, overlap / jnp.where(overlap == 0, 1.0, jnp.abs(overlap)))
         w = apply_gauged_row_mpo(self.plain[0], v)
         scale = jnp.linalg.norm(w)
         return v, w / scale, scale
@@ -701,8 +716,8 @@ def gauged_cylinder_fixed_point(
 ) -> FixedPoint:
     r"""Leading boundary vectors `(v_even, v_odd, scale)` of the infinite cylinder of circumference $L_1$.
 
-    :func:`gaussianx.geometry.krylov.extremal_eigenpairs` finds the leading eigenvector of
-    $\mathcal{T}_2 = \mathcal{T}_{\mathrm{odd}} \mathcal{T}_{\mathrm{even}}$ in the Krylov space of
+    :func:`gaussianx.geometry.krylov.eigsh` finds the leading eigenvector of
+    $\mathcal{T}_2 = \mathcal{T}_{\mathrm{odd}} \mathcal{T}_{\mathrm{even}}$ from
     the zero-flux boundary $X_i = \prod_{x_1} |\Omega_d\rangle\langle\Omega_d|$ of `1507.08837`
     Eq. (136), the limit of repeated application of $\mathcal{T}_2$ to it, to a residual of
     $10^{-13} \|\mathcal{T}_2\|$.
@@ -716,47 +731,24 @@ def gauged_cylinder_fixed_point(
     return cyl.v_even, cyl.v_odd, cyl.scale
 
 
-@lru_cache(maxsize=64)
-def _spectrum_solver(shapes: tuple[tuple[int, int, int, int], ...], krylov_m: int, tol: float | None, symmetric: bool):
-    apply = _row_applier(shapes)
-
-    @jax.jit
-    def solve(W_even, W_odd, v0):
-        def matvec(v):
-            return apply(W_odd, apply(W_even, v))
-
-        # T_even = T_odd when real symmetric: one row per product, eigenvalues squared afterwards.
-        evals, vecs = extremal_eigenpairs(
-            (lambda v: apply(W_even, v)) if symmetric else matvec,
-            v0[None],
-            k=2,
-            which="LM" if symmetric else "LA",
-            tol=0.0,
-            rtol=tol,
-            max_steps=krylov_m,
-        ).value
-        evals = evals**2 if symmetric else evals
-        # A random start exhausts its Krylov space after one step only if T_2 is a multiple of the identity
-        evals = jnp.where(jnp.isnan(evals), evals[0], evals)
-        res = jax.lax.map(lambda ev: jnp.linalg.norm(matvec(ev[1]) - ev[0] * ev[1]), (evals, vecs))
-        return evals, vecs, jnp.max(res) / evals[0]
-
-    return solve
-
-
 def _leading_pairs(
-    t: Array | float, y: Array | complex, z: Array | complex, L1: int, krylov_m: int, tol: float | None, seed: int
+    t: Array | float, y: Array | complex, z: Array | complex, L1: int, krylov_m: int, tol: float, seed: int
 ):
-    """Two leading Ritz pairs `(evals, vecs, residual)` of the two-row operator from a seeded random start."""
-    L1, krylov_m, seed = int(L1), int(krylov_m), int(seed)
-    W_even, W_odd = _plain_rows(gauged_site_tensors(t, y, z), L1)
-    symmetric = not jnp.iscomplexobj(W_even[0])
-    rng = np.random.default_rng(seed)
+    """Two leading eigenpairs `(evals, vecs, residual)` of the two-row operator from a seeded random start."""
+    L1 = int(L1)
+    plain = _plain_rows(gauged_site_tensors(t, y, z), L1)
+    two_rows = _two_rows(plain)
+    rng = np.random.default_rng(int(seed))
     v0 = rng.normal(size=(6,) * L1)
-    if not symmetric:
-        v0 = v0 + 1.0j * rng.normal(size=v0.shape)
-    solve = _spectrum_solver(tuple(w.shape for w in W_even), krylov_m, tol, symmetric)
-    return solve(W_even, W_odd, jnp.asarray(v0))
+    if jnp.iscomplexobj(plain[0][0]):
+        _, vecs = eigsh(two_rows, v0 + 1.0j * rng.normal(size=v0.shape), k=2, which="LA", ncv=krylov_m, tol=tol).value
+    else:  # T_even = T_odd is symmetric: one row per product has the same eigenvectors
+        row = Partial(_row_applier(tuple(w.shape for w in plain[0])), plain[0])
+        _, vecs = eigsh(row, v0, k=2, which="LM", ncv=krylov_m, tol=tol).value
+    images = jnp.stack([two_rows(v) for v in vecs])
+    evals = jnp.stack([jnp.vdot(v, w).real for v, w in zip(vecs, images)])
+    residuals = jnp.stack([jnp.linalg.norm(w - e * v) for e, v, w in zip(evals, vecs, images)])
+    return evals, vecs, jnp.max(residuals) / evals[0]
 
 
 def gauged_transfer_spectrum(
@@ -766,7 +758,7 @@ def gauged_transfer_spectrum(
     L1: int,
     *,
     krylov_m: int = 40,
-    tol: float | None = 1e-10,
+    tol: float = 1e-10,
     seed: int = 42,
 ) -> GaugedTransferResult:
     r"""Two leading eigenvalues and the gap $\Delta = 1 - \lambda_2 / \lambda_1$ of $\mathcal{T}_2$ (`1507.08837` Fig. 8).
@@ -774,13 +766,11 @@ def gauged_transfer_spectrum(
     $\mathcal{T}_{\mathrm{odd}} = \mathcal{T}_{\mathrm{even}}^\dagger$ makes
     $\mathcal{T}_2 = \mathcal{T}_{\mathrm{odd}} \mathcal{T}_{\mathrm{even}}$ Hermitian and
     positive semidefinite, and
-    :func:`gaussianx.geometry.krylov.extremal_eigenpairs` finds both eigenvalues from one
-    random vector. It stops once the residuals are below `tol`, which away from the gapless
-    lines happens well before `krylov_m` operator products. The returned `residual` is the
-    true residual; near gapless lines it stays above `tol` and `krylov_m` must be raised.
-    `lam2` is the next distinct eigenvalue, or $\lambda_1$ itself when $\mathcal{T}_2$ is a
-    multiple of the identity. Any other degeneracy of $\lambda_1$ is detected by
-    :func:`gauged_leading_degeneracy`, not here.
+    :func:`gaussianx.geometry.krylov.eigsh` finds both eigenvalues from one random vector,
+    restarting until the residuals are below `tol`. The returned `residual` is that of the
+    returned vectors: if it exceeds `tol`, the iteration ended early and `krylov_m` must be raised.
+    If $\lambda_1$ is degenerate, `lam2` can be either $\lambda_1$ itself or the next distinct
+    eigenvalue; :func:`gauged_leading_degeneracy` detects this.
 
     Parameters
     ----------
@@ -789,10 +779,9 @@ def gauged_transfer_spectrum(
     L1 : int
         Cylinder circumference (even for $t > 0$).
     krylov_m : int, optional
-        Largest number of operator products (default `40`); the memory does not depend on it.
-    tol : float or None, optional
-        Relative residual at which the iteration stops early (default `1e-10`);
-        `None` continues to rounding error.
+        Number of stored boundary vectors (default `40`), at least this many operator products.
+    tol : float, optional
+        Relative residual at which the iteration stops (default `1e-10`).
     seed : int, optional
         Seed of the random starting vector (default `42`).
     """
@@ -807,16 +796,16 @@ def gauged_leading_degeneracy(
     L1: int,
     *,
     krylov_m: int = 40,
-    tol: float | None = 1e-10,
+    tol: float = 1e-10,
     seeds: tuple[int, int] = (42, 43),
 ) -> Array:
     r"""Deficit $1 - |\langle v | v' \rangle|$ of the leading Ritz vectors of $\mathcal{T}_2$ from two random starts.
 
     A Krylov space built from one vector contains a single vector of each eigenspace. When
-    $\lambda_1$ is degenerate, :func:`gauged_transfer_spectrum` therefore returns the gap to
-    the next distinct eigenvalue and not zero. Two independent starts then converge to
+    $\lambda_1$ is degenerate, :func:`gauged_transfer_spectrum` can therefore return the gap to
+    the next distinct eigenvalue instead of zero. Two independent starts then converge to
     different vectors of the leading eigenspace and the deficit is of order one. For a
-    nondegenerate $\lambda_1$ it vanishes to the accuracy of the Ritz vectors.
+    nondegenerate $\lambda_1$ it vanishes to the accuracy of the vectors.
 
     Parameters
     ----------

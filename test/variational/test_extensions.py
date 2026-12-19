@@ -7,7 +7,7 @@ import jax.numpy as jnp
 
 from gaussianx import fock
 from gaussianx.gaussian import boson_twist, bosons, fermions, wick
-from gaussianx.geometry.krylov import extremal_eigenpairs
+from gaussianx.geometry.krylov import eigsh
 from gaussianx.models.lgt import su2_two_charge_dense_check
 from gaussianx.observable import tangent
 from gaussianx.operator import BosePolaronRecoil, QuadraticFermion
@@ -413,16 +413,11 @@ def test_ngsed_exact_ket_moving_bond_phase_and_bose_polaron_vacuum():
 
     psi0_arr = rng.normal(size=(6, 6)) + 1j * rng.normal(size=(6, 6))
     ket0 = ExactKet(jnp.asarray(psi0_arr), space).retract()
-    @jax.jit
-    def _solve_lanczos_and_krylov(k0):
-        e_l, psi = extremal_eigenpairs(matvec, k0.psi, tol=1e-12).value
-        k_t = k0.krylov_step(matvec, 0.75, m=22)
-        return e_l, ExactKet(psi, space), k_t
-
-    e_lanc, ket_gs, ket_t = _solve_lanczos_and_krylov(ket0)
+    e_lanc, psi_gs = eigsh(matvec, ket0.psi, tol=1e-12).checked().value
+    ket_t = jax.jit(lambda k0: k0.krylov_step(matvec, 0.75, m=22))(ket0)
     evals_ed, evecs_ed = np.linalg.eigh(H_dense)
     np.testing.assert_allclose(e_lanc, evals_ed[0], rtol=1e-12, atol=1e-12)
-    overlap_gs = abs(np.vdot(evecs_ed[:, 0], np.asarray(ket_gs.psi).ravel()))
+    overlap_gs = abs(np.vdot(evecs_ed[:, 0], np.asarray(psi_gs).ravel()))
     np.testing.assert_allclose(overlap_gs, 1.0, atol=1e-11)
 
     dt = 0.75

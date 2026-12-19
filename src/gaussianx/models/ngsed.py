@@ -43,11 +43,12 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
+from jax.tree_util import Partial
 
 from .. import dynamics, fock
 from .._compat import replace
 from ..gaussian import bosons
-from ..geometry.krylov import extremal_eigenpairs, krylov_expm_multiply
+from ..geometry.krylov import eigsh, krylov_expm_multiply
 from ..lattice import PeriodicLattice
 from ..minimizers import lbfgs as _lbfgs
 from ..operator.terms import (
@@ -639,32 +640,35 @@ def _optimize_phonons_equilibrium(
 
 @lru_cache(maxsize=32)
 def _get_equilibrium_kernels(lattice: PeriodicLattice, n_dn: int, n_up: int, lanczos_m: int):
-    """Compiled matter eigensolver, phonon relaxation and first-excitation solver of one sector.
-
-    The matter solve stops after `6 * lanczos_m` operator products.
-    """
+    """Matter eigensolver, phonon relaxation and first-excitation solver (with `lanczos_m` basis vectors) of one sector."""
     ops = _get_sector_ops(lattice, n_dn, n_up)
     space = ops.space
-    m_eff = min(lanczos_m, space.dim)
     N = lattice.n_sites
     v_zero = jnp.zeros((N,), dtype=jnp.float64)
     dr_zero = jnp.zeros((2,), dtype=jnp.float64)
 
-    def _eq_matvec(lam_q, s_q, U, omega, g, t, A_vec):
+    @jax.jit
+    def matter_terms(lam_q, s_q, U, omega, g, t, A_vec):
         params = effective_hamiltonian_params(
             lattice, lam_q, v_zero, _diag_gamma_q(s_q), dr_zero, U=U, omega=omega, g=g, t=t
         )
-        return _build_fast_matvec(
-            lattice, ops, params["t_dirs"], params["V_nn"], params["h_n"], params["E_const"], U=U, A_vec=A_vec
-        )[0]
+        diag = _effective_diag(space, params["V_nn"], params["h_n"], params["E_const"], U)
+        return diag, _directed_hop_amps(lattice, params["t_dirs"], A_vec)
 
     @jax.jit
+    def matvec(terms, psi):
+        diag, dir_amps = terms
+        return _apply_nn_hopping(ops, psi, dir_amps, out=diag * psi)
+
+    @jax.jit
+    def moments(psi, A_vec):
+        N_q = lattice.symmetrize_q(lattice.real_to_momentum_corr(_density_and_spin_corrs(space, psi)[0]))
+        return _directed_bond_kinetic(lattice, ops, psi, A_vec=A_vec), N_q
+
     def lanczos_solve(lam_q, s_q, U, omega, g, t, A_vec, psi_in):
-        mv = _eq_matvec(lam_q, s_q, U, omega, g, t, A_vec)
-        e_ray, psi_out = extremal_eigenpairs(mv, psi_in, tol=1e-12, max_steps=6 * m_eff).value
-        K_dirs = _directed_bond_kinetic(lattice, ops, psi_out, A_vec=A_vec)
-        N_q = lattice.symmetrize_q(lattice.real_to_momentum_corr(_density_and_spin_corrs(space, psi_out)[0]))
-        return e_ray, psi_out, K_dirs, N_q
+        mv = Partial(matvec, matter_terms(lam_q, s_q, U, omega, g, t, A_vec))
+        e_ray, psi_out = eigsh(mv, psi_in, tol=1e-12).checked().value
+        return e_ray, psi_out, *moments(psi_out, A_vec)
 
     @jax.jit
     def phonon_opt(K_dirs, N_q, lam_q, s_q, omega, g, t):
@@ -673,20 +677,19 @@ def _get_equilibrium_kernels(lattice: PeriodicLattice, n_dn: int, n_up: int, lan
         )
 
     @jax.jit
+    def deflated_matvec(terms, psi0, shift, v):
+        overlap = jnp.vdot(psi0, v)
+        hv = matvec(terms, v - overlap * psi0)
+        return hv + (shift * overlap - jnp.vdot(psi0, hv)) * psi0
+
     def deflated_lanczos_solve(lam_q, s_q, U, omega, g, t, A_vec, psi0, shift, v_in):
-        mv = _eq_matvec(lam_q, s_q, U, omega, g, t, A_vec)
-
-        def mv_def(v_m):
-            proj = v_m - jnp.vdot(psi0, v_m) * psi0
-            hv = mv(proj)
-            return (hv - jnp.vdot(psi0, hv) * psi0) + shift * jnp.vdot(psi0, v_m) * psi0
-
+        terms = matter_terms(lam_q, s_q, U, omega, g, t, A_vec)
         v_orth = v_in - jnp.vdot(psi0, v_in) * psi0
-        found = extremal_eigenpairs(mv_def, v_orth, tol=1e-9)
+        found = eigsh(Partial(deflated_matvec, terms, psi0, shift), v_orth, ncv=lanczos_m, tol=1e-9)
         v_m = found.value[1]
         v_m = v_m - jnp.vdot(psi0, v_m) * psi0
         v_m = v_m / jnp.linalg.norm(v_m)
-        return replace(found, value=jnp.real(jnp.vdot(v_m, mv(v_m))))
+        return replace(found, value=jnp.real(jnp.vdot(v_m, matvec(terms, v_m))))
 
     return lanczos_solve, phonon_opt, deflated_lanczos_solve
 

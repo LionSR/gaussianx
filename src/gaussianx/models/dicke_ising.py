@@ -934,7 +934,7 @@ def solve_dicke_exact(
     r"""Solve the exact finite-$N$ Dicke ground state in the $(N + 1) \times (n_{\max} + 1)$ symmetric-$S$ Fock space.
 
     Uses `gaussianx.fock.ground_state` (dense `eigh` for $D \le \text{dense\_threshold}$
-    and the matrix-free `geometry.krylov.extremal_eigenpairs` above),
+    and the matrix-free `geometry.krylov.eigsh` above),
     reproducing converged spin–boson reference DMRG for $J = 0$ up to $N = 100$
     without requiring `quimb`.
     """
