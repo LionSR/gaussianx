@@ -357,7 +357,7 @@ def _contract_hfb_word_transition(tr: transition.HFBTransition, word: OperatorWo
             f"Twisted fermionic OperatorWord ({word.kind!r}) is not supported in transition matrix elements."
         )
     kind = word.kind
-    n = tr.U_a.shape[-1]
+    n = tr.W1.shape[-1] // 2
 
     if kind in ("fermion_hopping", "fermion_quadratic"):
         return jnp.sum(jnp.asarray(word.coeff) * tr.W1[..., n:, n:])
@@ -603,18 +603,21 @@ def hamiltonian_matrix(
     state: GaussianSum,
     *,
     chunk_size: int | None = None,
+    hermitian: bool = False,
 ) -> tuple[Array, Array]:
     r"""Compute the `(M, M)` overlap and operator matrices `(S_mat, H_mat)` for a `GaussianSum`.
 
-    Evaluates all $M \times M$ branch pairs in a single factorization pass via batched
-    dispatch (for `SlaterKet`/`SpinSlater`, avoiding `vmap` over `lax.cond`) or `jax.vmap`
-    (with optional `chunk_size` chunking).
+    Evaluates the branch pairs in a single factorization pass via batched dispatch (for
+    `SlaterKet`/`SpinSlater`, avoiding `vmap` over `lax.cond`) or `jax.vmap` (with optional
+    `chunk_size` chunking). For a Hermitian `operator`, `hermitian=True` evaluates only the
+    $M(M+1)/2$ pairs $a \le b$ and fills $H_{ba} = H_{ab}^*$.
     """
     mapper = _pairwise_batched if isinstance(state.branches, (SlaterKet, SpinSlater)) else _pairwise_map
     S_mat, H_mat = mapper(
         lambda a, b: _overlap_and_matrix_element(operator, a, b),
         state.branches,
         chunk_size=chunk_size,
+        hermitian=hermitian,
     )
     S_mat = 0.5 * (S_mat + S_mat.conj().mT)
     return S_mat, H_mat
@@ -912,7 +915,7 @@ def spin_spin_correlations(
                 f"spin_spin_correlations supports SpinSlater or 2N-mode SlaterKet branches, "
                 f"got {type(br).__name__}."
             )
-        S_mat, C_mat = _pairwise_batched(pair_fn, br, chunk_size=chunk_size)
+        S_mat, C_mat = _pairwise_batched(pair_fn, br, chunk_size=chunk_size, hermitian=True)
         c = state.coeffs
         den = jnp.real(jnp.vdot(c, S_mat @ c))
         num = jnp.einsum("a,abr,b->r", c.conj(), C_mat, c)
@@ -1691,6 +1694,7 @@ def hamiltonian_squared_matrix(
         lambda a, b: _overlap_h_h2_pair(operator, a, b),
         state.branches,
         chunk_size=chunk_size,
+        hermitian=True,
     )
     S_mat = 0.5 * (S_mat + S_mat.conj().mT)
     return S_mat, H_mat, H2_mat

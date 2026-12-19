@@ -34,7 +34,7 @@ import numpy as np
 import pandas as pd
 from matplotlib.figure import Figure
 
-from gaussianx import minimizers, plotting
+from gaussianx import fock, minimizers, plotting
 from gaussianx.gaussian import boson_twist, fermion_twist, fermions
 from gaussianx.group import su2
 from gaussianx.observable.linear_response import branch_derivative
@@ -45,60 +45,7 @@ from gaussianx.vqs import ClusterState, NonGaussian, SpinCoherent
 HERE = Path(__file__).parent
 
 I2 = np.eye(2, dtype=np.complex128)
-SX = np.array([[0.0, 1.0], [1.0, 0.0]], dtype=np.complex128)
-SY = np.array([[0.0, -1.0j], [1.0j, 0.0]], dtype=np.complex128)
-SZ = np.array([[1.0, 0.0], [0.0, -1.0]], dtype=np.complex128)
-PAULIS = (SX, SY, SZ)
 HADAMARD = np.array([[1.0, 1.0], [1.0, -1.0]], dtype=np.complex128) / math.sqrt(2.0)
-
-
-def _kron_all(mats) -> np.ndarray:
-    out = np.array([[1.0 + 0.0j]])
-    for m in mats:
-        out = np.kron(out, m)
-    return out
-
-
-def _dense_spin_H(H: SpinHamiltonian) -> np.ndarray:
-    """Reference 2^N × 2^N dense Pauli matrix for small-N independent verification."""
-    N = H.h.shape[0]
-    dim = 1 << N
-    mat = np.zeros((dim, dim), dtype=np.complex128)
-    for i in range(N):
-        for a in range(3):
-            c1 = float(H.h[i, a])
-            if c1 != 0.0:
-                mat -= c1 * _kron_all([PAULIS[a] if k == i else I2 for k in range(N)])
-        for j in range(i + 1, N):
-            for a in range(3):
-                for b in range(3):
-                    c2 = float(H.J[i, j, a, b])
-                    if c2 != 0.0:
-                        mat -= c2 * _kron_all(
-                            [PAULIS[a] if k == i else (PAULIS[b] if k == j else I2) for k in range(N)]
-                        )
-    return 0.5 * (mat + mat.conj().T)
-
-
-def _z_eigs(N: int) -> np.ndarray:
-    idx = np.arange(1 << N)
-    return np.stack([1.0 - 2.0 * ((idx >> (N - 1 - k)) & 1) for k in range(N)], axis=1)
-
-
-def _dense_cartan_spin_ket(q_in: np.ndarray, M: np.ndarray, q_out: np.ndarray | None) -> np.ndarray:
-    """Explicit 2^N statevector for NonGaussian(SpinCoherent(q_in), CartanPhase(M, outer))."""
-    N = q_in.shape[0]
-    u_in = [np.asarray(su2.quat_to_su2(jnp.asarray(q_in[k]))) for k in range(N)]
-    ket_dn = np.array([0.0, 1.0], dtype=np.complex128)
-    psi = _kron_all([u_in[k] @ ket_dn for k in range(N)]).ravel()
-    Z = _z_eigs(N)
-    # CartanPhase uses V(M) = exp(-i/2 S_z^T M S_z) = exp(-i/8 Z^T M Z):
-    M_sym = 0.5 * (M + M.T)
-    psi = np.exp(-0.125j * np.einsum("sp,pq,sq->s", Z, M_sym, Z)) * psi
-    if q_out is not None:
-        u_out = [np.asarray(su2.quat_to_su2(jnp.asarray(q_out[k]))) for k in range(N)]
-        psi = _kron_all(u_out) @ psi
-    return psi
 
 
 def run_part1_composition_matrix():
@@ -128,8 +75,9 @@ def run_part1_composition_matrix():
 
     rows = []
     for sys_name, H_op in (("Local TFIM (N=8)", H_local), ("Disordered QSK (N=8)", H_qsk)):
-        H_mat = _dense_spin_H(H_op)
-        E_ed = float(np.linalg.eigvalsh(H_mat)[0])
+        spins = fock.SpinFock(N)
+        H_mat = fock.compile_operator(H_op, spins)
+        E_ed = float(fock.ground_state(H_mat)[0])
 
         # 1. Product SpinCoherent (multi-start L-BFGS on H_op.energy directly):
         def loss_prod(q):
@@ -141,14 +89,14 @@ def run_part1_composition_matrix():
             q0 = jnp.asarray(rng.normal(size=(N, 4)))
             q0 = norm_quats(q0)
             res = opt_prod(q0)
-            if best_prod is None or float(res.value) < float(best_prod.value):
+            if best_prod is None or float(res.objective) < float(best_prod.objective):
                 best_prod = res
-        q_prod = np.asarray(norm_quats(best_prod.x))
+        q_prod = np.asarray(norm_quats(best_prod.value))
         st_prod = SpinCoherent(jnp.asarray(q_prod), spin=0.5)
         E_prod = float(H_op.energy(st_prod))
         # Exact 2^N statevector cross-check:
-        psi_prod_ed = _dense_cartan_spin_ket(q_prod, np.zeros((N, N)), None)
-        np.testing.assert_allclose(E_prod, np.vdot(psi_prod_ed, H_mat @ psi_prod_ed).real, atol=1e-12)
+        E_prod_ed = fock.expect(H_mat, fock.state_vector(st_prod, spins)).real
+        np.testing.assert_allclose(E_prod, E_prod_ed, atol=1e-12)
 
         # Verify exact family inclusion at M = 0, outer = I:
         q_id = np.tile(np.array([1.0, 0.0, 0.0, 0.0]), (N, 1))
@@ -186,19 +134,19 @@ def run_part1_composition_matrix():
                     jnp.asarray(0.2 * rng.normal(size=(n_pairs,))),
                 )
             res = opt_cartan(p0)
-            if best_cart is None or float(res.value) < float(best_cart.value):
+            if best_cart is None or float(res.objective) < float(best_cart.objective):
                 best_cart = res
 
-        q_in_opt = np.asarray(norm_quats(best_cart.x[0]))
-        q_out_opt = np.asarray(norm_quats(best_cart.x[1]))
-        M_opt = np.asarray(make_M(best_cart.x[2]))
+        q_in_opt = np.asarray(norm_quats(best_cart.value[0]))
+        q_out_opt = np.asarray(norm_quats(best_cart.value[1]))
+        M_opt = np.asarray(make_M(best_cart.value[2]))
         st_cart = NonGaussian(
             SpinCoherent(jnp.asarray(q_in_opt), spin=0.5),
             CartanPhase(jnp.asarray(M_opt), outer=LocalRotation(jnp.asarray(q_out_opt), group="su2")),
         )
         E_cart = float(H_op.energy(st_cart))
-        psi_cart_ed = _dense_cartan_spin_ket(q_in_opt, M_opt, q_out_opt)
-        np.testing.assert_allclose(E_cart, np.vdot(psi_cart_ed, H_mat @ psi_cart_ed).real, atol=1e-11)
+        E_cart_ed = fock.expect(H_mat, fock.state_vector(st_cart, spins)).real
+        np.testing.assert_allclose(E_cart, E_cart_ed, atol=1e-11)
 
         # Strict energy lowering by Cartan entanglement on BOTH local and disordered graphs:
         gain = E_prod - E_cart
@@ -217,8 +165,10 @@ def run_part1_composition_matrix():
                 "E_exact_ED": E_ed,
                 "cartan_gain": gain,
                 "corr_recovered_frac": corr_frac,
-                "prod_grad_inf": float(best_prod.gradient),
-                "cartan_grad_inf": float(best_cart.gradient),
+                "prod_grad_inf": float(best_prod.residual),
+                "cartan_grad_inf": float(best_cart.residual),
+                "prod_converged": bool(best_prod.converged),
+                "cartan_converged": bool(best_cart.converged),
                 "max_abs_M": float(np.max(np.abs(M_opt))),
             }
         )
@@ -378,15 +328,13 @@ def run_part2_cluster_exchange():
     st_gen = NonGaussian(ClusterState(jnp.asarray(psi_gen), charges), cart_gen)
 
     # Explicit 16-dim statevector:
-    Z4 = _z_eigs(4)
-    V_gen_diag = np.exp(-0.5j * np.einsum("sp,pq,sq->s", Z4, M_gen, Z4))
-    psi_16 = np.kron(U_out_gen[0], U_out_gen[1]) @ (V_gen_diag * np.kron(psi_gen[0], psi_gen[1]))
-
-    H0_16 = _dense_spin_H(H_0)
-    B_16 = _dense_spin_H(B_op)
+    pairs = fock.SpinFock(2, local_dim=4, sector="cluster", charges=charges)
+    psi_16 = fock.state_vector(st_gen, pairs)
+    H0_16 = fock.compile_operator(H_0, fock.SpinFock(4))
+    B_16 = fock.compile_operator(B_op, fock.SpinFock(4))
     sp_op = np.array([[0.0, 1.0], [0.0, 0.0]], dtype=np.complex128)  # |0⟩⟨1| = σ_+
     sm_op = sp_op.conj().T
-    S2p_S3m_16 = _kron_all([I2, sp_op, sm_op, I2])
+    S2p_S3m_16 = np.kron(np.kron(I2, sp_op), np.kron(sm_op, I2))
 
     E_gen = float(H_0.energy(st_gen))
     B_gen = float(B_op.energy(st_gen))
@@ -398,9 +346,9 @@ def run_part2_cluster_exchange():
             (jnp.asarray(np.kron(I2, sp_op)), jnp.asarray(np.kron(sm_op, I2))),
         )
     )
-    E_gen_ed = float(np.vdot(psi_16, H0_16 @ psi_16).real)
-    B_gen_ed = float(np.vdot(psi_16, B_16 @ psi_16).real)
-    amp_gen_ed = complex(np.vdot(psi_16, S2p_S3m_16 @ psi_16))
+    E_gen_ed = float(fock.expect(H0_16, psi_16).real)
+    B_gen_ed = float(fock.expect(B_16, psi_16).real)
+    amp_gen_ed = complex(fock.expect(S2p_S3m_16, psi_16))
 
     np.testing.assert_allclose(E_gen, E_gen_ed, atol=1e-13)
     np.testing.assert_allclose(B_gen, B_gen_ed, atol=1e-13)
@@ -410,20 +358,20 @@ def run_part2_cluster_exchange():
     dpsi0 = rng.normal(size=(4,)) + 1j * rng.normal(size=(4,))
     dpsi0 = dpsi0 - np.vdot(psi_gen[0], dpsi0) * psi_gen[0]  # tangent to unit sphere
 
-    def B_of_eps(eps):
+    def state_of_eps(eps):
         p0 = jnp.asarray(psi_gen[0]) + eps * jnp.asarray(dpsi0)
         p0 = p0 / jnp.linalg.norm(p0)
         p_all = jnp.stack([p0, jnp.asarray(psi_gen[1])], axis=0)
-        return B_op.energy(NonGaussian(ClusterState(p_all, charges), cart_gen))
+        return NonGaussian(ClusterState(p_all, charges), cart_gen)
+
+    def B_of_eps(eps):
+        return B_op.energy(state_of_eps(eps))
 
     _, dB_ad = jax.jvp(B_of_eps, (jnp.asarray(0.0),), (jnp.asarray(1.0),))
     eps_fd = 1e-6
 
     def B_ed_eps(eps):
-        p0 = psi_gen[0] + eps * dpsi0
-        p0 /= np.linalg.norm(p0)
-        v16 = np.kron(U_out_gen[0], U_out_gen[1]) @ (V_gen_diag * np.kron(p0, psi_gen[1]))
-        return float(np.vdot(v16, B_16 @ v16).real)
+        return float(fock.expect(B_16, fock.state_vector(state_of_eps(eps), pairs)).real)
 
     dB_fd_ed = (B_ed_eps(eps_fd) - B_ed_eps(-eps_fd)) / (2.0 * eps_fd)
     np.testing.assert_allclose(float(dB_ad), dB_fd_ed, rtol=1e-9, atol=1e-10)

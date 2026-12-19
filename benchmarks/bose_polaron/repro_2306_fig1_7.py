@@ -41,7 +41,7 @@ def _worker_row(args: tuple[str, float, int, float, np.ndarray, np.ndarray]) -> 
         last_ok_j = -1
         for j, ab_val in enumerate(ab_grid):
             hs = _hysteresis_sweep(
-                float(mass_r), n0, float(ab_val), 1.0, ia_scan, ws=ws, gs_max_iter=260, refine_steps=5, find_first_order=False
+                float(mass_r), n0, float(ab_val), 1.0, ia_scan, ws=ws, refine_steps=5, find_first_order=False
             )
             if hs["has_instability"]:
                 ac_row[j] = hs["inv_a_instab"]
@@ -52,7 +52,7 @@ def _worker_row(args: tuple[str, float, int, float, np.ndarray, np.ndarray]) -> 
                     for _ in range(4):
                         mid_ab = 0.5 * (lo_ab + hi_ab)
                         hs_m = _hysteresis_sweep(
-                            float(mass_r), n0, mid_ab, 1.0, ia_scan, ws=ws, gs_max_iter=260, refine_steps=4, find_first_order=False
+                            float(mass_r), n0, mid_ab, 1.0, ia_scan, ws=ws, refine_steps=4, find_first_order=False
                         )
                         if hs_m["has_instability"]:
                             lo_ab = mid_ab
@@ -81,7 +81,7 @@ def _worker_fig1a(_: int) -> dict[str, np.ndarray]:
         M_inst, aB_inst = 0.068, 0.50
         mu_inst = M_inst / (1.0 + M_inst)
         ws1a = _FastBBWorkspace(1.0, n_grid=28, l_max=3)
-        hs_1a = _hysteresis_sweep(M_inst, 1e-5, aB_inst, 1.0, inv_a_1a, ws=ws1a, gs_max_iter=420, refine_steps=9, find_first_order=True)
+        hs_1a = _hysteresis_sweep(M_inst, 1e-5, aB_inst, 1.0, inv_a_1a, ws=ws1a, refine_steps=9, find_first_order=True)
         ac_1a_lvdw = 0.5 * float(hs_1a["inv_a_instab"])
         E_pol_1a = hs_1a["E_fwd"] * (mu_inst / 4.0)
         E_pol_ac_1a = float(hs_1a["E_pol_ac"]) * (mu_inst / 4.0)
@@ -91,7 +91,7 @@ def _worker_fig1a(_: int) -> dict[str, np.ndarray]:
         clu_lvdw_list, clu_E_list = [], []
         seed_c = None
         for ia in bwd_a_1a:
-            gc = ws1a.solve_gs(M_inst, float(ia), 1e-5, aB_inst, init=seed_c, branch="cluster", max_iter=420, tol=1e-7)
+            gc = ws1a.solve_gs(M_inst, float(ia), 1e-5, aB_inst, init=seed_c, branch="cluster", tol=1e-7)
             seed_c = gc["state"]
             e_c_sc = float(gc["E"]) * (mu_inst / 4.0)
             e_p_sc = float(np.interp(0.5 * ia, lvdw_a_grid, E_pol_1a))

@@ -202,7 +202,10 @@ def _lift_coherent_ket(Delta_R: Array, phase: Array | float, space: BosonFock) -
 def _lift_boson_pure_ket(
     Delta_R: Array, Gamma_b: Array, phase: Array | float, space: BosonFock
 ) -> Array:
-    r"""Exact pure `BosonGaussian` / `BosonKet` Fock vector in `overlap.py` phase gauge."""
+    r"""Exact pure `BosonGaussian` / `BosonKet` Fock vector in `overlap.py` phase gauge.
+
+    Under `jit` or `vmap` the purity of `Gamma_b` is not checked.
+    """
     m = space.n_modes
     dr = jnp.asarray(Delta_R, dtype=jnp.float64)
     gb = jnp.asarray(Gamma_b, dtype=jnp.float64)
@@ -210,7 +213,8 @@ def _lift_boson_pure_ket(
         raise ValueError(
             f"BosonGaussian shapes ({dr.shape}, {gb.shape}) incompatible with BosonFock(n_modes={m})."
         )
-    if float(bosons.purity_defect(gb)) > 1e-4:
+    defect = bosons.purity_defect(gb)
+    if not isinstance(defect, jax.core.Tracer) and defect > 1e-4:
         raise ValueError(
             "BosonGaussian is mixed (purity defect > 1e-4); use density_matrix() or "
             "to_fock(..., return_density_matrix=True)."
@@ -407,7 +411,7 @@ def _lift_hfb_ket(state: HFBKet, space: FermionFock) -> Array:
     min_s = float(np.min(svals)) if n > 0 else 1.0
 
     # Non-singular Thouless chart: |U, V> = (det U)^* / |det U|^{1/2} exp(1/2 c† (V U^{-1})^* c†) |0>
-    if min_s > 1e-5:
+    if min_s > 1e-7:
         Z = jnp.conj(jnp.linalg.solve(U.T, V.T).T)  # (V U^{-1})^*
         ket = _apply_pair_exponential_to_vacuum(Z, n)
         det_u = jnp.linalg.det(U)

@@ -210,8 +210,8 @@ class PeriodicLattice:
 
     @classmethod
     def square(cls, lx: int, ly: int) -> "PeriodicLattice":
-        r"""2D rectangular periodic lattice $L_x \times L_y$ (BFS site ordering; use `PeriodicLattice.hypercube((lx, ly))` for row-major indexing)."""
-        return cls.from_supercell((lx, 0), (0, ly), name=f"square_{lx}x{ly}")
+        r"""Periodic $L_x \times L_y$ lattice with the row-major order of `hypercube` and `operator.Hubbard.square`."""
+        return cls.hypercube((lx, ly), name=f"square_{lx}x{ly}")
 
     @classmethod
     def hypercube(

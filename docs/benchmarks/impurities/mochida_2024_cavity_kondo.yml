@@ -36,13 +36,14 @@ citation: |-
 method: |-
   A single cavity mode couples the conduction electrons of a normal metal to vacuum fluctuations. A Bogoliubov squeeze and the asymptotically decoupling transformation $\hat{U}_{\mathrm{AD}}$ replace the linear light–matter coupling with $-\frac{g^2}{m\Omega^2}\hat{P}_{\mathrm{e}}^2$. The spin-parity unitary $\hat{U}_{\mathrm{K}}$ commutes with the electron momentum $\hat{P}_{\mathrm{e}}$ and separates the impurity into fixed $\sigma_{\mathrm{imp}}^x = \pm 1$ sectors.
 
-  We minimize the transformed energy over particle-number-conserving Slater determinants with `minimizers.grassmann_rcg`. The three numerical figures of Mochida and Ashida (2024) compare the Kondo temperature $T_{\mathrm{K}}$, screening length $\xi_{\mathrm{K}}$, virtual photon occupation $\delta N_{\mathrm{ph}}$, cavity–electron entanglement $S_{\mathrm{EE}}$ and poor person’s scaling.
+  We minimize the transformed energy over particle-number-conserving Slater determinants on the Grassmann manifold. The reported runs used conjugate gradients. The current solver uses Optax L-BFGS. The three numerical figures of Mochida and Ashida (2024) compare the Kondo temperature $T_{\mathrm{K}}$, screening length $\xi_{\mathrm{K}}$, virtual photon occupation $\delta N_{\mathrm{ph}}$, cavity–electron entanglement $S_{\mathrm{EE}}$ and poor person’s scaling.
 
 modules: |-
-  `gaussianx.models.cavity_kondo`, `gaussianx.transformations.parity` (`SpinParityDecoupling`), `gaussianx.minimizers.grassmann_rcg` · **Benchmark script:** [reproduce_2404_14148.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/cavity_kondo/reproduce_2404_14148.py)
+  `gaussianx.models.cavity_kondo`, `gaussianx.transformations.parity` (`SpinParityDecoupling`), `gaussianx.minimizers.LBFGS` · **Benchmark script:** [reproduce_2404_14148.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/cavity_kondo/reproduce_2404_14148.py)
 compute: Apple Silicon CPU (`arm64`, `OMP_NUM_THREADS=2`), `213.4 s` total (`3.4 s` for `--plot-only`).
 notes:
-  - note: Check the electron count in Fig. 4
+  - id: note-check-the-electron-count-in-fig-4
+    note: Check the electron count in Fig. 4
     tags: [s3, c4, inferred, parameters]
     refs: [fig4, eq29]
     body: |-
@@ -52,7 +53,8 @@ notes:
 
       Run `python benchmarks/methods/check_reproduction.py` to compare both counts. The script lists the sampled pixel coordinates.
 
-  - note: Check the units and parameter ranges in Fig. 2
+  - id: note-check-the-units-and-parameter-ranges-in-fig-2
+    note: Check the units and parameter ranges in Fig. 2
     parts:
       - key: units
         title: Units in Eqs. [(12)][eq12], [(13)][eq13] and [(A17)][eqa17]
@@ -67,7 +69,8 @@ notes:
         body: |-
           The Fig. 2(c) caption states $\eta \le 1$, whereas the 13 plotted markers (10 steps of $\Delta\eta = 0.1$ plus 2 steps of $\Delta\eta = 0.2$, identical to [Fig. 4][fig4]) extend to $\eta = 1.4$. The Fig. 2(d) caption states $\eta \le 0.7$, whereas the blue $j = 0.75$ curve descends to $\xi_{\mathrm{K}}/\xi_{\mathrm{K}0} = 0.950$, corresponding to $\eta = 1.4$ in Fig. 2(b). Also, the Fig. 2(b) caption swaps the spin symbols $\vec{s}_{\mathrm{imp}}\cdot\vec{S}(x)$ relative to [Eq. (21)][eq21]'s $\vec{S}_{\mathrm{imp}}\cdot\vec{s}(x)$.
 
-  - note: Specify the cutoff, filling and momentum dependence of the exchange
+  - id: note-specify-the-cutoff-filling-and-momentum-dependence-of-the-exchange
+    note: Specify the cutoff, filling and momentum dependence of the exchange
     parts:
       - key: cutoff
         title: Exact $L$-invariance and unspecified $(N_\Lambda, L)$
@@ -92,16 +95,17 @@ notes:
 
           The $O(\xi_g^2)$ momentum-dependent exchange $J_{kk'} = \big(1 - \frac{1}{2}\xi_g^2(k - k')^2\big) J_0$ of [Appendix A][appa] [Eq. (A18)][eqa18] gives `0.56, 0.50, 0.42` at $L = 90$. Its relative size $\xi_g^2(k - k')^2$ scales as $1/L^2$ at fixed $\eta$, so $L$ sets the depth of the dip, and $L = 90$ was chosen to produce it. The value `0.50` at $j = 0.7$ is therefore a one-parameter fit, not a prediction. Appendix A states that including this term "only leads to minuscule changes in the results and does not affect the conclusions of this paper". What produces the published dip remains open. Panel 2(a) plots Eq. (A18) at the fitted $L$ (solid + markers) and Eq. (13) (dashed).
 
-  - note: Independent checks against exact diagonalization and the zero-coupling limit
+  - id: note-independent-checks-against-exact-diagonalization-and-the-zero-coupling-limit
+    note: Independent checks against exact diagonalization and the zero-coupling limit
     tags: [method]
     body: |-
       The unit suite `test/variational/test_cavity_kondo.py` verifies `CavityKondoHamiltonian` against `ParityKondoHamiltonian` at $\eta = 0$ and against exact 128-dimensional dense Fock diagonalization (`gaussianx.fock`, $M = 3$, both $\sigma_{\mathrm{imp}}^x = \pm 1$, with and without $J_{kk'}$) across pure Slater, paired, singular $\langle P \rangle = 0$, and thermal states to `< 1e-12`, and certifies exact $L$-invariance to `< 1e-7`.
 
 content:
   - ledger:
-      guide: Figure guide
       rows:
-        - item: Fig. 1
+        - id: coverage-1-1
+          item: Fig. 1
           description: Schematic of a magnetic impurity and Kondo screening cloud inside a single-mode cavity
           tags: [schematic]
         - item: Fig. 2(a–d)
