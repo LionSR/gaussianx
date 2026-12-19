@@ -485,6 +485,22 @@ runs:
       boundary: fitted threshold 0.17 and fitted unit-cell volume
     observables: [phase boundary, free-energy minimum, effective phonon frequency]
     compare: Sum the fluctuation over all cavity branches up to the cutoff and compare the boundaries for all three interaction strengths.
+  mochida-one-length:
+    group: cavity
+    page: cavity-kondo
+    anchor: note-specify-the-cutoff-filling-and-momentum-dependence-of-the-exchange
+    refs: [fig2, fig3, fig4]
+    needs: compute
+    target:
+      ring_length_70_electrons: one, fixed by a single published feature
+      ring_length_122_electrons: one, fixed by a single published feature
+      held_out: every other L-dependent axis and peak at that length
+    baseline:
+      ring_length_70_electrons: [31, 90]
+      ring_length_122_electrons: [90, 115]
+      held_out: none, each length fitted to its own panel
+    observables: [Fig. 2(a) dip ratio, g/T_K0 range, entanglement-entropy peak]
+    compare: Fix one ring length per electron count and predict the other L-dependent features without retuning. Report the Eq. (A18) dip ratio over a range of L.
   shchadilova-sct:
     group: basis
     page: bose-polaron
