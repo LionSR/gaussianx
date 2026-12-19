@@ -44,6 +44,7 @@ if os.environ.get("JAX_PLATFORMS", "").lower() not in ("cuda", "rocm", "gpu", "t
         os.environ["XLA_FLAGS"] = f"{_xla} --xla_force_host_platform_device_count={_n_host}".strip()
 
 import argparse
+import dataclasses
 import math
 import sys
 import time
@@ -61,7 +62,7 @@ if str(_THIS_DIR) not in sys.path:
     sys.path.insert(0, str(_THIS_DIR))
 
 import entanglement_mc as emc  # noqa: E402
-from gaussianx import plotting  # noqa: E402
+from gaussianx import plotting, solvers  # noqa: E402
 from gaussianx.geometry import spin_cartan  # noqa: E402
 from gaussianx.models import qsk  # noqa: E402
 from gaussianx.operator import SpinHamiltonian  # noqa: E402
@@ -483,9 +484,13 @@ def run_gcs_and_cs_sweep(
 
 
 def solve_thermal_cs_single(
-    J_mat: np.ndarray, h_z: np.ndarray, g: float, T: float, r_init: np.ndarray | None = None
-) -> tuple[np.ndarray, float, float, float]:
-    """Exact damped Weiss mean-field (Thermal CS, M=0) solver returning `(r, F, S, chi_sg)`."""
+    J_mat: np.ndarray, h_z: np.ndarray, g: float, T: float, r_init: np.ndarray | None = None, *, max_steps: int = 400
+) -> solvers.SolveResult:
+    """Damped Weiss mean-field (Thermal CS, M=0) from one start.
+
+    `value` is the Bloch-vector field `r`, `objective` the free energy F and `aux` holds
+    `(S, chi_sg)`; `converged` is False when the iteration stops at `max_steps`.
+    """
     N = J_mat.shape[0]
     h_vec = np.zeros((N, 3), dtype=np.float64)
     h_vec[:, 0] = g
@@ -499,28 +504,47 @@ def solve_thermal_cs_single(
     else:
         r = r_init.copy()
 
-    for _ in range(400):
+    change, steps = np.inf, 0
+    while change >= 1e-12 and steps < max_steps:
         b = h_vec.copy()
         b[:, 2] += J_mat @ r[:, 2]
         bnorm = np.linalg.norm(b, axis=-1, keepdims=True)
         safe_bn = np.where(bnorm > 1e-14, bnorm, 1.0)
         r_target = np.where(bnorm > 1e-14, np.tanh(beta * safe_bn) * (b / safe_bn), 0.0)
         r_next = 0.6 * r + 0.4 * r_target
-        if float(np.max(np.abs(r_next - r))) < 1e-12:
-            r = r_next
-            break
-        r = r_next
+        change = float(np.max(np.abs(r_next - r)))
+        r, steps = r_next, steps + 1
 
     E = float(-np.sum(h_vec * r) - 0.5 * (r[:, 2] @ (J_mat @ r[:, 2])))
     rmag = np.clip(np.linalg.norm(r, axis=-1), 0.0, 1.0 - 1e-15)
     p_up = 0.5 * (1.0 + rmag)
     p_dn = 0.5 * (1.0 - rmag)
     S = float(-np.sum(p_up * np.log(p_up) + p_dn * np.log(p_dn)))
-    F = E - T * S
     C_zz = np.outer(r[:, 2], r[:, 2])
     np.fill_diagonal(C_zz, 1.0)
     chi_sg = float(np.sum(C_zz * C_zz) / N)
-    return r, F, S, chi_sg
+    return solvers.SolveResult(r, change, steps, change < 1e-12, E - T * S, (S, chi_sg))
+
+
+def solve_thermal_cs(
+    J_mat: np.ndarray, h_z: np.ndarray, g: float, T: float, r_prev: np.ndarray | None, seed: int | tuple[int, ...],
+    n_random: int = 4,
+) -> solvers.SolveResult:
+    """Thermal CS of lowest free energy over several starts; `aux` adds `(converged, steps)` of every start.
+
+    The starts are the previous temperature's solution with a finite random z component (a
+    paramagnet carried down from high T keeps z ~ 1e-12 and would not leave it), the default
+    start and `n_random` random Bloch vectors, all seeded by `seed`.
+    """
+    rng = np.random.default_rng(seed)
+    starts = [None, *(0.9 * rng.uniform(-1.0, 1.0, (n_random, J_mat.shape[0], 3)) / np.sqrt(3.0))]
+    if r_prev is not None:
+        kicked = r_prev.copy()
+        kicked[:, 2] += 0.3 * rng.standard_normal(J_mat.shape[0])
+        starts.append(kicked / np.maximum(1.0, np.linalg.norm(kicked, axis=-1, keepdims=True) / 0.99))
+    runs = [solve_thermal_cs_single(J_mat, h_z, g, T, r0) for r0 in starts]
+    best = solvers.lowest(runs)
+    return dataclasses.replace(best, aux=(*best.aux, [(bool(r.converged), int(r.steps)) for r in runs]))
 
 
 def make_thermal_chart_b_solver(N: int, max_steps: int = 200, tol: float = 1e-7):
@@ -869,6 +893,119 @@ def merge_finite_h_shards(N: int, shards: int, outdir: Path) -> None:
     df = pd.concat([df[df["panel"] != "fig5_finite_h"], pd.DataFrame(rows)], ignore_index=True)
     df.to_csv(path, index=False, lineterminator="\n")
     print(f"  Wrote {path} ({len(df)} rows; Fig. 5 at N={N}, {len(FINITE_H_FIELDS)} fields)")
+
+
+def run_thermal_benchmark(n_th: int, seed: int) -> list[dict]:
+    """Stage 6: Fixed-Ancilla Thermal Chart B vs Thermal CS vs exact thermal ED at N = 8; rows of `thermal_qsk.csv`."""
+    print("\n[6/6] Bonus Fixed-Ancilla Thermal Chart B vs Thermal CS vs Thermal ED (N = 8)...")
+    t0 = time.perf_counter()
+    N_th = 8
+    T_grid = np.array([0.15, 0.25, 0.4, 0.6, 0.8, 1.0, 1.4, 2.0, 3.0], dtype=np.float64)
+    T_desc = T_grid[::-1]
+    Z_th = _z_basis(N_th)
+    w_rot_th, _ = _w_rot_frame(N_th)
+    th_exec = make_thermal_chart_b_solver(N_th, max_steps=200, tol=1e-7)
+
+    # The stage has its own key so that it can run alone (--thermal-only).
+    key, k_s = jax.random.split(jax.random.fold_in(jax.random.PRNGKey(seed), 6))
+    J_th_b, h_th_b = jax.vmap(lambda k: qsk.sample_qsk_couplings(k, N_th, J=1.0, h=0.0))(
+        jax.random.split(k_s, n_th)
+    )
+    J_th_np = np.asarray(J_th_b, dtype=np.float64)
+    h_th_np = np.asarray(h_th_b, dtype=np.float64)
+
+    thermal_rows = []
+    for g_th in (0.5, 1.2):
+        # Exact thermal ED for all realizations and temperatures
+        ed_F = np.zeros((n_th, len(T_desc)))
+        ed_S = np.zeros((n_th, len(T_desc)))
+        ed_chi = np.zeros((n_th, len(T_desc)))
+        for i in range(n_th):
+            ed_F[i], ed_S[i], ed_chi[i] = exact_thermal_ed_qsk(
+                J_th_np[i], h_th_np[i], g_th, T_desc, Z_th
+            )
+
+        # Thermal CS (product M=0) cooling sweep, several starts at each temperature
+        tcs_F = np.zeros((n_th, len(T_desc)))
+        tcs_S = np.zeros((n_th, len(T_desc)))
+        tcs_chi = np.zeros((n_th, len(T_desc)))
+        tcs_unconverged = np.zeros((n_th, len(T_desc)), dtype=bool)
+        tcs_starts_capped = np.zeros((n_th, len(T_desc)), dtype=int)
+        r_prev = [None] * n_th
+        for ti, T_val in enumerate(T_desc):
+            for i in range(n_th):
+                res = solve_thermal_cs(
+                    J_th_np[i], h_th_np[i], g_th, float(T_val), r_prev[i], seed=(seed, ti, i)
+                )
+                r_prev[i] = res.value
+                tcs_F[i, ti] = res.objective
+                tcs_S[i, ti], tcs_chi[i, ti] = res.aux[:2]
+                tcs_unconverged[i, ti] = not res.converged
+                tcs_starts_capped[i, ti] = sum(not converged for converged, _ in res.aux[2])
+
+        # Thermal Chart B (Cartan entangled) cooling sweep from high T -> low T
+        u_cur = jnp.broadcast_to(
+            spin_cartan.exp_su2(jnp.array([0.2, math.pi / 2.0, 0.0])), (n_th, N_th, 2, 2)
+        )
+        w_cur = jnp.broadcast_to(w_rot_th, (n_th, N_th, 2, 2))
+        lam_cur = jnp.full((n_th, N_th), 2.0 * g_th / float(T_desc[0]))
+        M_cur = 0.25 * J_th_b / max(g_th, 0.8)
+
+        for ti, T_val in enumerate(T_desc):
+            g_arr = jnp.full((n_th,), g_th)
+            T_arr = jnp.full((n_th,), float(T_val))
+            # Add tiny symmetry-breaking rotation in u when cooling into low T
+            key, k_u = jax.random.split(key)
+            du_kick = 0.05 * jax.random.normal(k_u, (n_th, N_th, 3))
+            u_in = u_cur @ spin_cartan.exp_su2(du_kick)
+            u_cur, lam_cur, w_cur, M_cur, F_tb, S_tb, chi_tb, steps_tb = th_exec(
+                J_th_b, h_th_b, g_arr, T_arr, u_in, lam_cur, w_cur, M_cur
+            )
+            F_tb_np = np.asarray(F_tb, dtype=np.float64)
+            S_tb_np = np.asarray(S_tb, dtype=np.float64)
+            chi_tb_np = np.asarray(chi_tb, dtype=np.float64)
+
+            # Verify Gibbs-Bogoliubov variational bound F_var >= F_ED!
+            min_gap_tb = float(np.min(F_tb_np - ed_F[:, ti]))
+            min_gap_cs = float(np.min(tcs_F[:, ti] - ed_F[:, ti]))
+            assert min_gap_tb >= -1e-8, f"ThermalChartB below ED: {min_gap_tb:.3e}"
+            assert min_gap_cs >= -1e-8, f"ThermalCS below ED: {min_gap_cs:.3e}"
+
+            # Solves that stopped at their step cap (Thermal Chart B: 200 steps; Thermal CS: the chosen
+            # start, and among all starts)
+            capped = {
+                "ThermalED": (0, 0),
+                "ThermalChartB": (int(np.sum(np.asarray(steps_tb) >= 200)),) * 2,
+                "ThermalCS": (int(tcs_unconverged[:, ti].sum()), int(tcs_starts_capped[:, ti].sum())),
+            }
+            for mname, F_v, S_v, chi_v, min_gap in [
+                ("ThermalED", ed_F[:, ti], ed_S[:, ti], ed_chi[:, ti], 0.0),
+                ("ThermalChartB", F_tb_np, S_tb_np, chi_tb_np, min_gap_tb),
+                ("ThermalCS", tcs_F[:, ti], tcs_S[:, ti], tcs_chi[:, ti], min_gap_cs),
+            ]:
+                fm, fse = _mean_se(F_v / N_th)
+                sm, sse = _mean_se(S_v / N_th)
+                cm, cse = _mean_se(chi_v)
+                thermal_rows.append(
+                    dict(
+                        N=N_th,
+                        g=g_th,
+                        T=float(T_val),
+                        method=mname,
+                        F_per_spin=fm,
+                        F_per_spin_se=fse,
+                        S_per_spin=sm,
+                        S_per_spin_se=sse,
+                        chi_sg=cm,
+                        chi_sg_se=cse,
+                        F_minus_FED_min=min_gap / N_th,
+                        n_samples=n_th,
+                        n_at_step_cap=capped[mname][0],
+                        starts_at_step_cap=capped[mname][1],
+                    )
+                )
+    print(f"  Done Thermal Chart B in {time.perf_counter() - t0:.1f}s.")
+    return thermal_rows
 
 
 def run_all_benchmarks(args) -> dict[str, pd.DataFrame]:
@@ -1273,103 +1410,7 @@ def run_all_benchmarks(args) -> dict[str, pd.DataFrame]:
             )
     print(f"  Done finite-h sweeps in {time.perf_counter() - t0:.1f}s.")
 
-    # ------------------------------------------------------------------
-    # 6. Bonus: Fixed-Ancilla Thermal Chart B vs Thermal CS vs exact thermal ED (N = 8)
-    # ------------------------------------------------------------------
-    print("\n[6/6] Bonus Fixed-Ancilla Thermal Chart B vs Thermal CS vs Thermal ED (N = 8)...")
-    t0 = time.perf_counter()
-    N_th = 8
-    n_th = args.thermal_samples
-    T_grid = np.array([0.15, 0.25, 0.4, 0.6, 0.8, 1.0, 1.4, 2.0, 3.0], dtype=np.float64)
-    T_desc = T_grid[::-1]
-    Z_th = _z_basis(N_th)
-    w_rot_th, _ = _w_rot_frame(N_th)
-    th_exec = make_thermal_chart_b_solver(N_th, max_steps=200, tol=1e-7)
-
-    key, k_s = jax.random.split(key)
-    J_th_b, h_th_b = jax.vmap(lambda k: qsk.sample_qsk_couplings(k, N_th, J=1.0, h=0.0))(
-        jax.random.split(k_s, n_th)
-    )
-    J_th_np = np.asarray(J_th_b, dtype=np.float64)
-    h_th_np = np.asarray(h_th_b, dtype=np.float64)
-
-    thermal_rows = []
-    for g_th in (0.5, 1.2):
-        # Exact thermal ED for all realizations and temperatures
-        ed_F = np.zeros((n_th, len(T_desc)))
-        ed_S = np.zeros((n_th, len(T_desc)))
-        ed_chi = np.zeros((n_th, len(T_desc)))
-        for i in range(n_th):
-            ed_F[i], ed_S[i], ed_chi[i] = exact_thermal_ed_qsk(
-                J_th_np[i], h_th_np[i], g_th, T_desc, Z_th
-            )
-
-        # Thermal CS (product M=0) cooling sweep
-        tcs_F = np.zeros((n_th, len(T_desc)))
-        tcs_S = np.zeros((n_th, len(T_desc)))
-        tcs_chi = np.zeros((n_th, len(T_desc)))
-        r_prev = [None] * n_th
-        for ti, T_val in enumerate(T_desc):
-            for i in range(n_th):
-                r_i, f_i, s_i, c_i = solve_thermal_cs_single(
-                    J_th_np[i], h_th_np[i], g_th, float(T_val), r_prev[i]
-                )
-                r_prev[i] = r_i
-                tcs_F[i, ti], tcs_S[i, ti], tcs_chi[i, ti] = f_i, s_i, c_i
-
-        # Thermal Chart B (Cartan entangled) cooling sweep from high T -> low T
-        u_cur = jnp.broadcast_to(
-            spin_cartan.exp_su2(jnp.array([0.2, math.pi / 2.0, 0.0])), (n_th, N_th, 2, 2)
-        )
-        w_cur = jnp.broadcast_to(w_rot_th, (n_th, N_th, 2, 2))
-        lam_cur = jnp.full((n_th, N_th), 2.0 * g_th / float(T_desc[0]))
-        M_cur = 0.25 * J_th_b / max(g_th, 0.8)
-
-        for ti, T_val in enumerate(T_desc):
-            g_arr = jnp.full((n_th,), g_th)
-            T_arr = jnp.full((n_th,), float(T_val))
-            # Add tiny symmetry-breaking rotation in u when cooling into low T
-            key, k_u = jax.random.split(key)
-            du_kick = 0.05 * jax.random.normal(k_u, (n_th, N_th, 3))
-            u_in = u_cur @ spin_cartan.exp_su2(du_kick)
-            u_cur, lam_cur, w_cur, M_cur, F_tb, S_tb, chi_tb, _ = th_exec(
-                J_th_b, h_th_b, g_arr, T_arr, u_in, lam_cur, w_cur, M_cur
-            )
-            F_tb_np = np.asarray(F_tb, dtype=np.float64)
-            S_tb_np = np.asarray(S_tb, dtype=np.float64)
-            chi_tb_np = np.asarray(chi_tb, dtype=np.float64)
-
-            # Verify Gibbs-Bogoliubov variational bound F_var >= F_ED!
-            min_gap_tb = float(np.min(F_tb_np - ed_F[:, ti]))
-            min_gap_cs = float(np.min(tcs_F[:, ti] - ed_F[:, ti]))
-            assert min_gap_tb >= -1e-8, f"ThermalChartB below ED: {min_gap_tb:.3e}"
-            assert min_gap_cs >= -1e-8, f"ThermalCS below ED: {min_gap_cs:.3e}"
-
-            for mname, F_v, S_v, chi_v, min_gap in [
-                ("ThermalED", ed_F[:, ti], ed_S[:, ti], ed_chi[:, ti], 0.0),
-                ("ThermalChartB", F_tb_np, S_tb_np, chi_tb_np, min_gap_tb),
-                ("ThermalCS", tcs_F[:, ti], tcs_S[:, ti], tcs_chi[:, ti], min_gap_cs),
-            ]:
-                fm, fse = _mean_se(F_v / N_th)
-                sm, sse = _mean_se(S_v / N_th)
-                cm, cse = _mean_se(chi_v)
-                thermal_rows.append(
-                    dict(
-                        N=N_th,
-                        g=g_th,
-                        T=float(T_val),
-                        method=mname,
-                        F_per_spin=fm,
-                        F_per_spin_se=fse,
-                        S_per_spin=sm,
-                        S_per_spin_se=sse,
-                        chi_sg=cm,
-                        chi_sg_se=cse,
-                        F_minus_FED_min=min_gap / N_th,
-                        n_samples=n_th,
-                    )
-                )
-    print(f"  Done Thermal Chart B in {time.perf_counter() - t0:.1f}s.")
+    thermal_rows = run_thermal_benchmark(args.thermal_samples, args.seed)
 
     # Assemble & save all CSVs
     dfs = {
@@ -2054,6 +2095,11 @@ def parse_args() -> argparse.Namespace:
         help="Disorder realizations for N=8 Thermal Chart B comparison (default: 24).",
     )
     p.add_argument(
+        "--thermal-only",
+        action="store_true",
+        help="Recompute only thermal_qsk.csv (stage 6) and replot from the saved CSVs.",
+    )
+    p.add_argument(
         "--sizes",
         type=int,
         nargs="+",
@@ -2165,7 +2211,12 @@ def main() -> None:
             merge_exact_shards(args.exact_sizes, args.exact_shards, out)
         if args.finite_h_shards:
             merge_finite_h_shards(args.finite_h_size, args.finite_h_shards, out)
-        if args.plot_only or args.exact_shards or args.finite_h_shards:
+        if args.thermal_only:
+            path = out / "thermal_qsk.csv"
+            rows = run_thermal_benchmark(args.thermal_samples, args.seed)
+            pd.DataFrame(rows).sort_values(["g", "method", "T"]).to_csv(path, index=False, lineterminator="\n")
+            print(f"  wrote {path}", flush=True)
+        if args.plot_only or args.exact_shards or args.finite_h_shards or args.thermal_only:
             dfs = {
                 name: pd.read_csv(out / f"{name}.csv")
                 for name in (
