@@ -313,30 +313,40 @@ runs:
     page: rydberg
     anchor: 1905-fig4
     refs: [1905a-fig4]
-    needs: compute
+    needs: data
     target:
       bath_modes: 80
       grid_points: 1600
     baseline:
       bath_modes: { measurement: bath-modes, side: local }
-      grid_points: 1200
+      grid_points: 4800
     observables: [magnetization peaks]
-    compare: Compare peak frequencies across the density and magnetic-field scans.
+    compare: >-
+      The page shows the converged basis (160 modes, 4,800 grid points; 192 and 256 modes agree to
+      within 2 kHz). The paper used 80 modes, which put the peaks off by up to 21% against the
+      converged result. The peaks depend on the unreported penalty strength (the density law follows
+      its schedule), and in the field scan the peak rises slowly with the field instead of following
+      the paper's shift. Compare again once the penalty strength and the tabulated scattering potentials are
+      known (question rydberg-spin-traces).
 
   ashida-revivals:
     group: resolution
     page: rydberg
     anchor: 1905b-fig1
     refs: [1905b-fig1, 1905b-fig3]
-    needs: compute
+    needs: data
     target:
       bath_modes: 80
       grid_points: 1600
     baseline:
       bath_modes: { measurement: bath-modes, side: local }
-      grid_points: 1200
+      grid_points: 4800
     observables: [late Ramsey revivals, magnetization spectra]
-    compare: Repeat the scans and compare the late-time signal and peak positions at each density.
+    compare: >-
+      The page shows the converged basis (160 modes, 4,800 grid points); the paper used 80 modes,
+      which put the precession peaks off by up to 21% against it. The revivals decay far more slowly than in the
+      paper, also in the exact mean-field overlap. Compare again with the tabulated scattering
+      potentials (question rydberg-spin-traces).
 
   dolgirev-ramsey:
     group: resolution
