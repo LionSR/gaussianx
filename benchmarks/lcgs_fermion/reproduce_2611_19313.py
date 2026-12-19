@@ -5,8 +5,14 @@ real-time TDVP Krylov subspace |mu_Psi>, thermal Gaussian mean-field,
 vectorized iGasampling / rGasampling, and QuSpin momentum blocks for the exact 4x4 spectrum).
 The exact spectrum needs the optional extra: `uv pip install -e '.[quspin]'`.
 
-Run locally (M1 Ultra CPU, ~3-5 min total, cached under data_2611/):
+Run locally (M1 Ultra CPU, ~3-5 min total once the minimum-variance runs exist, cached under data_2611/):
     OMP_NUM_THREADS=4 PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_2611_19313.py
+
+The 210 minimum-variance runs of Figs. 1-2 (about 7 core-hours; stored under runs/minvar) go first, as task I of a
+job array of N, then `--minvar-collect` rebuilds their npz and replots; `--force` rebuilds it from the stored runs
+without rerunning them:
+    PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_2611_19313.py --minvar-shard I N
+    PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_2611_19313.py --minvar-collect
 
 Run cluster-scale sweep (GPU / multi-node HPC): first the sampling shards, as task I of a job array of N
 (one single-thread process each, stored under runs/igasampling), and the Krylov figures, then the rest, which

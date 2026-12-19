@@ -3,12 +3,16 @@ evidence: benchmarks/lcgs_fermion/data_2611/minvar_figs1_2.npz
 comparison: >-
   All 210 imaginary-time starts (126 at L = 4; 35, 28 and 21 at L = 6, 8, 10) were minimized with
   minimize_variance from the start and from a 1e-6 rotation of it, keeping the lower variance; all 420
-  minimizations reach the gradient tolerance 1e-6 within 4,410 steps (cap 20,000). The variance density
-  starts near 0.028 at E_G0 and has median 0.053 (L = 6) and 0.060-0.061 (L = 8, 10) for
-  0.2 < (E - E_G0)/N < 0.8, as the paper's plateaus near 0.05 and 0.06; the L = 4 curve has the paper's
-  peak 0.11 near 0.06 and minimum 0.021 near 0.68. The Fig. 2 M2 curve follows the paper, and the
-  inset IPRs are 2.3e-3 (Gaussian) and 2.6e-4 (eigenstate) against 3.2e-3 and 2.9e-4.
+  minimizations reach the gradient tolerance 1e-6 within 5,567 steps (cap 20,000). By eye, Fig. 1 and
+  Fig. 2(a) agree with the paper: the variance density starts near 0.028 at E_G0 and has median 0.053
+  (L = 6) and 0.060-0.061 (L = 8, 10) for 0.2 < (E - E_G0)/N < 0.8, as the paper's plateaus near 0.05
+  and 0.06; at L = 4 states reach 0.11 near 0.06 and the minimum is 0.021 near 0.68; M2 follows the
+  paper's curve. Computed at commit 8680e0ca with reproduce_2611_19313.py --minvar-shard I 210, then
+  --minvar-collect.
 limits: >-
-  Fewer states per size than the paper for L >= 6, so the minimum curves are coarser and L = 10 has no
-  state below (E - E_G0)/N = 0.06. Compared by eye with the published figures; no digitized curve is
-  stored. The variance has many local minima: at L = 8, 10 the two starts differ by up to 0.30.
+  Fig. 2(b) does not agree: our Gaussian S_A spans 1.06-2.32 and lacks the paper's low tail (0.4-1.25),
+  and the inset Gaussian IPR is 2.3e-3 against 3.2e-3 (eigenstate 2.6e-4 against 2.9e-4). Fewer states
+  per size than the paper for L >= 6, so the minimum curves are coarser (the early L = 6 peak is not
+  resolved, L = 10 has no state below (E - E_G0)/N = 0.06). The variance has many local minima: at
+  L = 8, 10 the two starts differ by up to 0.30, and at 14 of 126 L = 4 starts the earlier step-capped
+  flow had found a lower minimum. Compared by eye; no digitized curve is stored.
