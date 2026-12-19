@@ -46,7 +46,13 @@ from gaussianx.models.ngsed import (
     gaussian_peierls_pulse,
 )
 
-from clusters import dressed_pair_correlations, evolve_td_ngsed, ngsed_observables, run_ngsed_ground, solve_ngsed_ground
+from clusters import (
+    dressed_pair_correlations,
+    evolve_td_ngsed,
+    ngsed_observables,
+    run_ngsed_ground,
+    solve_ngsed_ground,
+)
 
 HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_2101"
@@ -228,7 +234,13 @@ def fig2_eq_row(lattice, n_up: int, n_dn: int, lam: float, us: np.ndarray) -> di
         "nd": np.array([float(o["n_d"]) for o in obs]),
         "e": np.array([float(o["E_per_site"]) for o in obs]),
     }
-    if g >= 1e-14:
+    if g < 1e-14:
+        # Free electrons (u = 0) in a partly filled shell: the ground level is degenerate inside a
+        # symmetry sector, and m_z^2 depends on the state the solver picks in it.
+        levels = np.linalg.eigvalsh(np.asarray(lattice.hopping_matrix()))
+        open_shell = max(n_up, n_dn) < lattice.n_sites and abs(levels[max(n_up, n_dn)] - levels[max(n_up, n_dn) - 1]) < 1e-10
+        row["open_shell"] = np.asarray(us == 0.0) & open_shell
+    else:
         cdw = [ngsed_observables(lattice, states[i]["cdw"], U=float(u), omega=EQ_OMEGA, g=g) for i, u in enumerate(us)]
         row |= {
             "mz2_cdw": np.array([float(o["m_z2"]) for o in cdw]),
@@ -278,6 +290,7 @@ def compute_fig2_eq(lattice: PeriodicLattice, n_up: int, n_dn: int, force: bool 
         "winner_map": np.stack([r["winner"] for r in rows]),
         "steps_map": np.stack([r["steps"] for r in rows]),
         "converged_map": np.stack([r["converged"] for r in rows]),
+        "open_shell_map": np.stack([r.get("open_shell", np.zeros(len(EQ_US_MAP), bool)) for r in rows]),
         "mz2_0": np.asarray(n_fill * (1.0 - 0.5 * n_fill)),
         "us_cut": EQ_US_CUT,
         "mz2_cut_gl": cut["mz2"],
@@ -679,14 +692,15 @@ def plot_fig2(eq_data: dict, sweep: dict, out_pdf: Path) -> None:
         us_m = eq_data["us_map"]
         lams_m = eq_data["lams_map"]
         mz2_0 = float(eq_data["mz2_0"])
-        diff_m = eq_data["mz2_map"] - mz2_0
+        # In an open free-electron shell the degenerate ground level does not fix m_z^2: left blank.
+        diff_m = np.ma.masked_array(eq_data["mz2_map"] - mz2_0, mask=eq_data["open_shell_map"])
         norm_a = TwoSlopeNorm(vmin=-0.5, vcenter=0.0, vmax=0.5)
         im = ax_a.imshow(
             diff_m,
             origin="lower",
             aspect="auto",
             extent=[us_m[0] - 0.5, us_m[-1] + 0.5, lams_m[0] - 0.25, lams_m[-1] + 0.25],
-            cmap="coolwarm",
+            cmap=plt.get_cmap("coolwarm").with_extremes(bad="0.55"),
             norm=norm_a,
         )
         ax_a.scatter([6.6], [4.0], s=32, facecolor="#7da69e", edgecolor="black", lw=0.8, zorder=5)
