@@ -8,17 +8,29 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
 
 ## To check
 
+- [ ] **[Ashida, Yokota, İmamoğlu & Demler (2022) · Fig. 3](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/ashida_2022_waveguide_qed/#fig-3-excitation-spectrum)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-spectrum-levels)<br>
+    **Partial** **Basis cutoff** Digitize the published closeups and compare the level positions with the saved spectrum.
+
 - [ ] **[Mochida & Ashida (2024) · Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/impurities/mochida_2024_cavity_kondo/#note-check-the-electron-count-in-fig-4)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-mochida-cutoff)<br>
     **Inferred** **Settings** Check the original plotting inputs for the electron count and the cutoff setting the horizontal scale.
 
 - [ ] **[Hackl, Bianchi, Modak & Rigol (2018) · Figs. 1–2, 4–6](https://sirui-lu.com/gaussianx/benchmarks/bosonic_geometry/hackl_2018_entanglement_production/#hackl-2018-fig-2)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-hackl-digitized-curves)<br>
      Report the largest difference from the saved trajectories. The present comparison is by eye.
 
+- [ ] **[Schmidt et al. (2018) · Figs. 3, 7–10, 12–16, 18–20](https://sirui-lu.com/gaussianx/benchmarks/polarons/schmidt_2018_fermi_fda/#figure-3-scattering-phase-shift-in-the-three-interaction-regimes)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-schmidt-fda-digitized-curves)<br>
+     Report the largest difference from the computed curves. The present comparison is by eye.
+
 - [ ] **[Knörzer et al. (2021) · Fig. 1(b)](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/knoerzer_2021_ions/#note-compare-squared-frequencies-and-check-the-stiffness-in-fig-1b)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-knoerzer-stiffness)<br>
     **Inferred** **Settings** **Convention** Identify the quantity and coefficient used by the original plotting code.
 
 - [ ] **[Wei, Shi et al. (2025) · Figs. 1–2](https://sirui-lu.com/gaussianx/benchmarks/impurities/wei_2025_sc_kondo/#fig-1d-e-1d-and-2d-ysr-singletdoublet-transitions-and-phase-boundaries)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wei-run-sizes)<br>
     **Partial** **System size** Tag each point as cached or new. Record both lead lengths for each transport run.
+
+- [ ] **[Bello, Platero, Cirac & González-Tudela (2019) · Fig. 5(B)](https://sirui-lu.com/gaussianx/benchmarks/waveguide_qed/bello_2019_topological_wqed/#bello-2019-fig-5)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-bello-subradiant-detuning)<br>
+     Check whether the plotted detuning is the subradiant root 1.6514 J or the rounded 1.65 J.
+
+- [ ] **[Bello, Platero, Cirac & González-Tudela (2019) · Fig. S5(a-c)](https://sirui-lu.com/gaussianx/benchmarks/waveguide_qed/bello_2019_topological_wqed/#bello-2019-fig-s5)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-bello-emitter-position)<br>
+     Identify the site meant by the middle of the bath and compare the oscillation period.
 
 
 ## To reproduce
@@ -32,13 +44,13 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
     **Partial** **System size** Check whether the longer chains follow the same scaling curve near the transition.
 
 - [ ] **[Wang et al. (2020) · Figs. 2–10](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/wang_2020_ngsed/#arxiv191001792-fig-5-structure-factors-phase-maps-and-excitation-gap-omega-5t)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wang-equilibrium)<br>
-    **Partial** **System size** Finish the missing scans and check the phase maps and gap per site against the paper.
+    **Partial** **System size** Finish the missing scans and check the phase maps and gap per site against the paper. NGSED on the half-filled 4 x 4 cluster is the paper's own method, so this stays open, but it does not fit the library yet: the first step of a single Fig. 2 point (D = 1.66e8) used more than 200 GB and about one core before it was killed. The sector matvec builds full-size temporaries (peak memory near 40 vectors, independent of the Krylov depth) and runs on one thread, so it needs a memory-lean, multithreaded sector matvec first. A symmetry-resolved matter solve (QuSpin with translations, inversion and spin flip; refactor/quspin-backend) fits the half-filled 4 x 4 problem in about 6 GB, so the run waits for that backend, a scan of every momentum sector and both spin-flip parities, and a memory estimate of the observable stage (moments and pair correlations).
 
 - [ ] **[Wang et al. (2021) · Figs. 2–4, 6–8](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/wang_2020_ngsed/#companion-benchmark-td-ngsed-pump-dynamics-arxiv210103495)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wang-pump)<br>
-    **Partial** **System size** Repeat the pump scans and compare both time traces relative to their initial values.
+    **Partial** **System size** Repeat the pump scans and compare both time traces relative to their initial values. The doped 4 x 4 sector (D = 1.31e8) has the same memory and single-thread limits as the equilibrium run (wang-equilibrium), and our 20-trajectory sweep takes 48,000 time steps of roughly 15 sector matvecs each, so this waits for the same library work.
 
 - [ ] **[Jiang & Shi (2026) · Figs. 2–6](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/jiang_2026_ngsmps/#arxiv260708176-fig-2-1d-macroscopic-phase-separation-and-luttinger-liquid-correlations)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-jiang-stripes)<br>
-    **Partial** **System size** Compare the density along the chain and the charge and spin patterns on the cylinder.
+    **Partial** **System size** **Method** Compare the density along the chain and the charge and spin patterns on the cylinder. The 120-site chains and 48 x 4 cylinders are the paper's own method (non-Gaussian phonon frame with MPS electrons), not reference data, so they stay open. They need a block-sparse DMRG with particle-number or SU(2) symmetry first: the dense quimb backend of gaussianx.tn takes minutes per solve already for a 16-site chain at bond dimension 32.
 
 
 ### Impurity screening and transport
@@ -57,6 +69,12 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
 
 - [ ] **[Boutin & Bauer (2021) · Figs. 1–7](https://sirui-lu.com/gaussianx/benchmarks/lcgs/boutin_bauer_2021_impurity/#figure-3-siam-spin-spin-correlations-and-integrated-screening-cloud)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-boutin-screening)<br>
     **Partial** **System size** Use `--cluster` to check the large-bath extrapolation and the collapse of the screening curves.
+
+- [ ] **[Bravyi & Gosset (2017) · Fig. 2](https://sirui-lu.com/gaussianx/benchmarks/lcgs/bravyi_gosset_2017_impurity/#bravyi-2017-fig-2)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-bravyi-lower-bound)<br>
+    **Partial** **Method** Compute the semidefinite lower bound and plot the separation for one and two Gaussian states. Check that the rank-2 separation stays below $2\times10^{-6}$.
+
+- [ ] **[Bello, Platero, Cirac & González-Tudela (2019) · Table S1](https://sirui-lu.com/gaussianx/benchmarks/waveguide_qed/bello_2019_topological_wqed/#bello-2019-table-s1)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-bello-bath-table)<br>
+    **Partial** Add the three other baths and check each Yes or No entry of the table for an emitter in the middle of the gap.
 
 
 ### Bath resolution and lattice size
@@ -84,6 +102,15 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
 
 - [ ] **[Wahl, Haßler, Tu, Cirac & Schuch (2014) · Fig. 10](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-10)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wahl-edge)<br>
     **Partial** **System size** Compare the long-distance slopes after normalizing each inverse Fourier transform.
+
+- [ ] **[González-Tudela & Cirac (2017), long paper · Figs. 13(a,c), 14(b)](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/gonzalez_tudela_2017_structured_bath/#pra-fig-13)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-gonzalez-tudela-lattice)<br>
+    **Partial** Repeat the lattice runs on a larger lattice. Compare the ripples of Fig. 13(a) and the rate ratio of Fig. 14(b) at the weakest coupling. [**Partial**](https://github.com/LionSR/gaussianx/pull/168)
+
+- [ ] **[Shi, Wu, González-Tudela & Cirac (2016) · Fig. 2](https://sirui-lu.com/gaussianx/benchmarks/waveguide_qed/shi_2016_boson_impurity/#shi-2016-fig-2)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-shi-2016-weak-coupling-energies)<br>
+    **Partial** **System size** **Method** Add reference energies at the missing weak couplings, whose sectors are too large for exact diagonalization, and compare them with the ansatz lines.
+
+- [ ] **[Shi, Wu, González-Tudela & Cirac (2016) · Fig. 3](https://sirui-lu.com/gaussianx/benchmarks/waveguide_qed/shi_2016_boson_impurity/#shi-2016-fig-3)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-shi-2016-weak-coupling-lengths)<br>
+    **Partial** **System size** **Method** Add reference lengths down to the weakest published coupling and check whether the ansatz stays about 1% short.
 
 
 ### Basis size, sampling and timing
@@ -113,7 +140,25 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
     **Partial** **Sampling** Compare the timing bars and record differences in hardware and software.
 
 - [ ] **[Shchadilova et al. (2016) · Fig. 4(b)](https://sirui-lu.com/gaussianx/benchmarks/polarons/christianen_bose_polaron/#shchadilova-2016-fig-4)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-shchadilova-sct)<br>
-    **Partial** **Method** Check that the first iteration gives the single-excitation spectrum of panel (a), then compare the converged map with panel (b).
+    **Method** Check that the first iteration gives the single-excitation spectrum of panel (a), then compare the converged map with panel (b).
+
+
+### Cavity and waveguide QED
+
+- [ ] **[Ashida, Yokota, İmamoğlu & Demler (2022) · Fig. 9](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/ashida_2022_waveguide_qed/#fig-9-circuit-phase-boundary)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-frg-boundary)<br>
+    **Partial** **Method** Implement the flow of the effective potential and compare the boundary with the digitized curve on both sides of the peak.
+
+- [ ] **[Ashida, Yokota, İmamoğlu & Demler (2022) · Figs. 3, 5, 6(d–f)](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/ashida_2022_waveguide_qed/#fig-6-quench-dynamics)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-photon-cutoff)<br>
+    **Partial** Repeat the spectrum and the three quenches with a larger photon cutoff and report the change in each curve. [**Partial**](https://github.com/LionSR/gaussianx/pull/149)
+
+
+### Cavity modes and light–matter coupling
+
+- [ ] **[Ashida et al. (2020) · Figs. 3(c), 8, 14](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/ashida_2020_cavity_ferroelectric/#ashida-2020-fig-8)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-eigenmode-sum)<br>
+    **Method** Sum the fluctuation over all cavity branches up to the cutoff and compare the boundaries for all three interaction strengths.
+
+- [ ] **[Mochida & Ashida (2024) · Figs. 2–4](https://sirui-lu.com/gaussianx/benchmarks/impurities/mochida_2024_cavity_kondo/#note-specify-the-cutoff-filling-and-momentum-dependence-of-the-exchange)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-mochida-one-length)<br>
+    **Inferred** Fix one ring length per electron count and predict the other L-dependent features without retuning. Report the Eq. (A18) dip ratio over a range of L.
 
 
 
@@ -124,11 +169,26 @@ Each open question links to the comparison and the evidence needed to resolve it
 - [ ] **[Bose polarons · Shift the scattering length to match the peaks in Figs. 2 and 3](https://sirui-lu.com/gaussianx/benchmarks/polarons/christianen_bose_polaron/#note-shift-the-scattering-length-to-match-the-peaks-in-figs-2-and-3)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-shchadilova-coupling-shift)<br>
     **S2** **C4** **Inferred** **Settings** Find the momentum grid and the evaluation of the sum in Eq. (2) used for Figs. 2 and 3.
 
+- [ ] **[Boson impurity bound states · Perturbative energy shift in Table I](https://sirui-lu.com/gaussianx/benchmarks/waveguide_qed/shi_2016_boson_impurity/#note-perturbative-energy-shift-in-table-i)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-shi-2016-table1-pg-shift)<br>
+    **S2** **C4** **Formula** Check the derivation of the PG entry of Table I or the published version of the table for the factor under the root.
+
 - [ ] **[Bosonic qubits · The central Wigner peak in Fig. 7 at amplitude four](https://sirui-lu.com/gaussianx/benchmarks/lcgs/bourassa_2021_bosonic/#note-the-central-wigner-peak-in-fig-7-at-amplitude-four)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-cat-state-cutoff)<br>
     **S2** **C3** **Basis cutoff** Compare the cutoff rule and retained trace after each optical operation at amplitude four.
 
+- [ ] **[Cavity ferroelectric · Check the inputs and the mode sum behind Figs. 3(c), 8 and 14](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/ashida_2020_cavity_ferroelectric/#note-check-the-inputs-and-the-mode-sum-behind-figs-3c-8-and-14)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-variational-inputs)<br>
+    **S4** **C4** **Missing input** **Method** Find the unit-cell volume, the weight and the criterion for the boundary in the original code, then repeat the calculation with the cavity eigenmode sum.
+
 - [ ] **[Chiral GfPEPS · Check the correlation slopes in Fig. 2](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#note-check-the-correlation-slopes-in-fig-2)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-chiral-correlation-decay)<br>
     **S3** **C4** **Missing input** **Convention** Compare the original correlation data or plotting convention with the normalized trace norm at several distances along each direction.
+
+- [ ] **[Dephasing wires · Check the evaluation time in Fig. 3(a)](https://sirui-lu.com/gaussianx/benchmarks/open_systems/dolgirev_2020_dephasing/#note-check-the-evaluation-time-in-fig-3a)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-dephasing-evaluation-time)<br>
+    **S4** **C4** **Inferred** **Settings** Ask which time, in units of $1/J$, the plotted points use, and compare the momentum distribution of the inset at that time.
+
+- [ ] **[Dephasing wires · Check the ring size behind Fig. 2(c)](https://sirui-lu.com/gaussianx/benchmarks/open_systems/dolgirev_2020_dephasing/#note-check-the-ring-size-behind-fig-2c)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-dephasing-relaxation-ring)<br>
+    **S2** **C3** **Inferred** **System size** Compare the ring size and Fermi-sea filling used for Fig. 2(c) with the calculation at $t$ between 150 and 190.
+
+- [ ] **[Dephasing wires · Check the matrix norm in Fig. S3(b)](https://sirui-lu.com/gaussianx/benchmarks/open_systems/dolgirev_2020_dephasing/#note-check-the-matrix-norm-in-fig-s3b)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-dephasing-polarization-norm)<br>
+    **S2** **C4** **Inferred** **Convention** Confirm the norm and the window of sites used for the published curve.
 
 - [ ] **[Electron–phonon · Peak heights and widths in Fig. 5](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/shi_2018_ngs/#note-peak-heights-and-widths-in-fig-5)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-polaron-linewidths)<br>
     **S3** **C4** **Sampling** **Settings** Recalculate all peaks with the original window, damping and normalization, keeping one setting across the spectrum.
@@ -145,14 +205,41 @@ Each open question links to the comparison and the evidence needed to resolve it
 - [ ] **[Electron–polariton bands · Lattice depth in Figs. 1 and 2](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/ashida_2021_cavity_qed/#note-lattice-depth-in-figs-1-and-2)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-lattice-depth)<br>
     **S4** **C4** **Inferred** **Settings** Ask the authors for the depth and units used in Figs. 1 and 2, or find them in the published code.
 
+- [ ] **[Emitter in a waveguide · Photon number at the emitter after the quench](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/ashida_2022_waveguide_qed/#note-photon-number-at-the-emitter-after-the-quench)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-waveguide-emitter-occupancy)<br>
+    **S4** **C4** **Convention** Ask for the operator and normalization used for the photon number at the emitter, or for the plotted data of one panel.
+
+- [ ] **[Emitter in a waveguide · Rotating-wave dots in Fig. 5(a) above unit coupling](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/ashida_2022_waveguide_qed/#note-rotating-wave-dots-in-fig-5a-above-unit-coupling)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-waveguide-rwa-dots)<br>
+    **S3** **C3** **Settings** Compare the couplings $\tilde g_n$ and the level splitting used for the published dots at one value of $g$ above 1.
+
+- [ ] **[Emitter in a waveguide · Excitation energies without photons in Fig. 10](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/ashida_2022_waveguide_qed/#note-excitation-energies-without-photons-in-fig-10)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-waveguide-zero-photon-levels)<br>
+    **S2** **C3** **Formula** Check which terms the published zero-photon points keep.
+
+- [ ] **[Emitter in a waveguide · Array length in Fig. 2(a, b)](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/ashida_2022_waveguide_qed/#note-array-length-in-fig-2a-b)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-waveguide-displacement-size)<br>
+    **S2** **C4** **Inferred** **Missing input** Confirm the array length and the plotted subset of modes. [**Inferred**](https://github.com/LionSR/gaussianx/blob/main/benchmarks/waveguide_qed/fig_xi_size_scan.csv)
+
 - [ ] **[Entanglement growth · Draw the random state of Figs. 3 and 7 from the original coefficients](https://sirui-lu.com/gaussianx/benchmarks/bosonic_geometry/hackl_2018_entanglement_production/#note-draw-the-random-state-of-figs-3-and-7-from-the-original-coefficients)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-hackl-random-coefficients)<br>
     **S2** **C5** **Missing input** Obtain the coefficients or the plotted data from the authors and rerun both figures.
 
 - [ ] **[Entanglement growth · Check why the two largest truncations overlap in Fig. 7(a)](https://sirui-lu.com/gaussianx/benchmarks/bosonic_geometry/hackl_2018_entanglement_production/#note-check-why-the-two-largest-truncations-overlap-in-fig-7a)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-hackl-fig7-truncation)<br>
     **S2** **C4** **Basis cutoff** Ask for the truncation convention and the coefficients, or digitize both marker sets in the published panel.
 
+- [ ] **[Gauged GfPEPS · Use the gap of two rows](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#note-use-the-gap-of-two-rows)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-zohar-gap-convention)<br>
+    **S3** **C4** **Missing input** **Convention** Confirm the definition of the transfer matrix in the authors' code or text.
+
+- [ ] **[Gauged GfPEPS · Find the settings behind Fig. 10](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#note-find-the-settings-behind-fig-10)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-zohar-loop-correlator)<br>
+    **S4** **C4** **Inferred** **Settings** Ask the authors which circumference and row offset produced the plotted points.
+
+- [ ] **[Gauged GfPEPS · Find the point behind the (0, 5) curve of Fig. 13](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#note-find-the-point-behind-the-0-5-curve-of-fig-13)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-zohar-gap-curve-point)<br>
+    **S3** **C3** **Inferred** **Plot labels** Ask the authors which point produced the curve labelled (0, 5).
+
+- [ ] **[Gauged GfPEPS · Use circumference 8 for Fig. 19](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#note-use-circumference-8-for-fig-19)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-zohar-wilson-cut-circumference)<br>
+    **S2** **C4** **Inferred** **Missing input** Confirm the circumference used for this figure.
+
 - [ ] **[Gaussian geometry · Individual phase trajectories in Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/bosonic_geometry/foundations_u3/#note-individual-phase-trajectories-in-fig-4)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-hamiltonian-phase-traces)<br>
     **Sampling** **Missing input** Replay the original Hamiltonians, or regenerate them from the seed and sampling rule, to compare the phases point by point.
+
+- [ ] **[Heavy impurities · Fixed scale of the bottom-of-band weights in Fig. 11(e, f)](https://sirui-lu.com/gaussianx/benchmarks/polarons/schmidt_2018_fermi_fda/#note-fixed-scale-of-the-bottom-of-band-weights-in-fig-11e-f)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-schmidt-fda-bottom-band-scale)<br>
+    **S3** **C4** **Inferred** **Missing input** **Convention** Compare only ratios or slopes of the weights in Fig. 11(e, f), or obtain the authors' rescaling of $\tilde C_\alpha$.
 
 - [ ] **[Hubbard spectra · The pairing entry in Table I](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/kraus_osborne_2012_dispersion/#note-the-pairing-entry-in-table-i)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-hubbard-pairing-average)<br>
     **S3** **C4** **Convention** Evaluate all three columns from the original pairing matrix and averaging code.
@@ -163,8 +250,26 @@ Each open question links to the comparison and the evidence needed to resolve it
 - [ ] **[Hubbard–Holstein · Fourier settings in Fig. 8](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/wang_2020_ngsed/#note-fourier-settings-in-fig-8)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-post-pump-spectra)<br>
     **Sampling** **Settings** Recompute the doped spectra with the original sampling interval, window and transform range.
 
+- [ ] **[Impurity Gaussian rank · Check the energy listed for n = 40 and U = 1](https://sirui-lu.com/gaussianx/benchmarks/lcgs/bravyi_gosset_2017_impurity/#note-check-the-energy-listed-for-n-40-and-u-1)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-majorana-chain-energy)<br>
+    **S3** **C5** **Precision** Compare the eighth digit of the listed energy and the lower bound at this size with the original output.
+
+- [ ] **[Impurity Gaussian rank · Check the elliptic parameter behind Fig. 1](https://sirui-lu.com/gaussianx/benchmarks/lcgs/bravyi_gosset_2017_impurity/#note-check-the-elliptic-parameter-behind-fig-1)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-zolotarev-elliptic-parameter)<br>
+    **S2** **C3** **Inferred** **Convention** Compare the plotted values with both conventions at one degree and one value of $\omega$.
+
 - [ ] **[Lossy cavities · Initial displacement in Fig. 7](https://sirui-lu.com/gaussianx/benchmarks/lcgs/tosca_2025_vmg/#note-initial-displacement-in-fig-7)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-initial-boson-occupation)<br>
     **S3** **C4** **Sampling** **Settings** Use the original displacement samples to predict the initial occupation without fitting its plotted value.
+
+- [ ] **[Photonic lattice bath · Compare the cut contributions at separation two in Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/gonzalez_tudela_2017_structured_bath/#note-compare-the-cut-contributions-at-separation-two-in-fig-4)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-structured-bath-cut-contributions)<br>
+    **S3** **C4** **Inferred** **Settings** Find the upper limit or the time used for the cut integrals in Fig. 4(d,e).
+
+- [ ] **[Photonic lattice bath · Check the weakest-coupling series in Fig. 14(b)](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/gonzalez_tudela_2017_structured_bath/#note-check-the-weakest-coupling-series-in-fig-14b)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-structured-bath-superradiant-rate)<br>
+    **S3** **C4** **Settings** Find the coupling, the method and the two crossing times used for the $g = 0.05J$ series.
+
+- [ ] **[Photonic lattice bath · Check the asymptotic lines in Fig. 12](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/gonzalez_tudela_2017_structured_bath/#note-check-the-asymptotic-lines-in-fig-12)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-structured-bath-asymptote)<br>
+    **S2** **C4** **Formula** Find the expression or the reference rate used for the solid lines.
+
+- [ ] **[Photonic lattice bath · Check the vertical scale of Fig. 1(b)](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/gonzalez_tudela_2017_structured_bath/#note-check-the-vertical-scale-of-fig-1b)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-structured-bath-self-energy-scale)<br>
+    **S2** **C4** **Convention** Find the coupling and normalization used for this panel.
 
 - [ ] **[Rydberg impurities · The original scattering potential and spin penalty](https://sirui-lu.com/gaussianx/benchmarks/polarons/ashida_2019_boson_kondo/#note-the-original-scattering-potential-and-spin-penalty)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-rydberg-spin-traces)<br>
     **Missing input** **Settings** Recompute the time traces with the tabulated scattering phase shifts and the density-dependent spin penalty.
@@ -174,6 +279,21 @@ Each open question links to the comparison and the evidence needed to resolve it
 
 - [ ] **[Superconductivity · The staggered gap in Fig. 3(a)](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/shi_2020_thermal/#note-the-staggered-gap-in-fig-3a)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-staggered-pairing-gap)<br>
     **S4** **C3** **Convergence** Repeat both cuts with the same initial states, continuation steps and stopping tolerances to identify the solution branch.
+
+- [ ] **[Topological waveguide · Amplitude scale of the bound states in Fig. 3A](https://sirui-lu.com/gaussianx/benchmarks/waveguide_qed/bello_2019_topological_wqed/#note-amplitude-scale-of-the-bound-states-in-fig-3a)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-bello-bound-state-scale)<br>
+    **S2** **C3** **Inferred** **Convention** Find the quantity and normalization used for the bars.
+
+- [ ] **[Topological waveguide · Definition of the localization length in Fig. 3B](https://sirui-lu.com/gaussianx/benchmarks/waveguide_qed/bello_2019_topological_wqed/#note-definition-of-the-localization-length-in-fig-3b)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-bello-localization-fit)<br>
+    **Inferred** **Missing input** Find the fit used for a disordered bound state, then recompute the means and deviations.
+
+- [ ] **[Topological waveguide · Chemical potentials in the right column of Fig. 4B](https://sirui-lu.com/gaussianx/benchmarks/waveguide_qed/bello_2019_topological_wqed/#note-chemical-potentials-in-the-right-column-of-fig-4b)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-bello-chemical-potentials)<br>
+    **Missing input** Find the chemical potentials of the plotted curves and the definition used at zero distance.
+
+- [ ] **[Topological waveguide · Prefactor of the long-time expansion in Sec. S2](https://sirui-lu.com/gaussianx/benchmarks/waveguide_qed/bello_2019_topological_wqed/#note-prefactor-of-the-long-time-expansion-in-sec-s2)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-bello-edge-decay-prefactor)<br>
+    **S1** **C5** **Formula** Compare with the supplement published in Science Advances.
+
+- [ ] **[Topological waveguide · Sign in the three-level frequency of Sec. S5](https://sirui-lu.com/gaussianx/benchmarks/waveguide_qed/bello_2019_topological_wqed/#note-sign-in-the-three-level-frequency-of-sec-s5)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-bello-three-level-frequency)<br>
+    **S1** **C5** **Formula** Compare with the supplement published in Science Advances.
 
 - [ ] **[Trapped ions · Energy offsets in Fig. S3](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/knoerzer_2021_ions/#note-energy-offsets-in-fig-s3)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ion-energy-offsets)<br>
     **S2** **C3** **Settings** **Convergence** Check the exchange calibration, particle-number constraint and convergence logs before comparing absolute energies.

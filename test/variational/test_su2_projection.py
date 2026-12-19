@@ -27,9 +27,9 @@ def _exact_2x2_hubbard_ed(U: float, n_electrons: int = 4) -> float:
     idx_map = {s: i for i, s in enumerate(spin_states)}
 
     # 2x2 periodic square lattice: each nearest-neighbor bond appears twice in sum_{x,y} (since +1 and -1 wrap to same site),
-    # matching HubbardFEDSpec.hopping_matrix_np() where h[i, j] = -2t!
+    # matching HubbardFEDSpec.hopping_matrix() where h[i, j] = -2t!
     spec = HubbardFEDSpec(Lx=2, Ly=2, n_electrons=n_electrons, t=1.0, U=U)
-    h1 = spec.hopping_matrix_np()
+    h1 = np.asarray(spec.hopping_matrix())
     H_sp = np.zeros((n_sp, n_sp), dtype=np.float64)
     for col, st in enumerate(spin_states):
         for i in range(N):

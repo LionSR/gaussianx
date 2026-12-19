@@ -18,7 +18,10 @@ from jax import Array
 from ... import dynamics
 from ..._state import VariationalState
 from ...gaussian import bosons, fermions
+from ...lattice import circulant_matrix
+from ...solvers import SolveResult
 from ...transformations import lang_firsov
+from . import _iteration
 from ._blocks import _function, _modes, _occupation, _symmetric, _variances
 from ._displacement import _displacement_step
 from .model import Model, _check_mu
@@ -53,9 +56,8 @@ class Reference(NamedTuple):
 
 
 def _lattice(hopping):
-    coords = jnp.indices(hopping.shape).reshape(hopping.ndim, -1)
-    t = hopping[tuple(coords[:, :, None] - coords[:, None, :])]
-    return t, 1 - 2 * (coords.sum(axis=0) % 2)
+    parity = 1 - 2 * (jnp.indices(hopping.shape).sum(axis=0).ravel() % 2)
+    return circulant_matrix(hopping), parity
 
 
 def initial_state(
@@ -211,11 +213,6 @@ def correction(
     return _update(state, model, T, mu)[:3]
 
 
-@jax.jit
-def _iterate(state, model, T, mu, mixing, tol, max_steps):
-    return dynamics.fixed_point(correction, state, mixing, tol, max_steps, model, T, mu)
-
-
 def solve(
     model: Model,
     T: float,
@@ -227,88 +224,66 @@ def solve(
     mixing: float = 0.6,
     tol: float | None = None,
     max_steps: int = 2000,
-) -> tuple[State, int, float]:
+) -> SolveResult:
     r"""Solve the stationary equations by damped fixed-point iteration.
 
     Compare free energies across branches to select the global minimum. Supply
-    scalar or per-site seeds, or a full `start` state for continuation. Returns
-    `(state, steps, residual)` where `residual` is the maximum field and
+    scalar or per-site seeds, or a full `start` state for continuation. The
+    result's `value` is the `State` and `residual` the maximum field and
     $\lambda$-gradient residual.
     """
-    if tol is None:
-        tol = 1e-10 if model.hopping.dtype == jnp.float64 else 1e-5
-    if not (T >= 0 and 0 < mixing <= 1 and tol > 0):
-        raise ValueError("Require T ≥ 0, mixing in (0,1] and tol > 0.")
     if start is None:
         start = initial_state(model, mu, pairing=pairing, staggered=staggered)
-    state, steps, residual, gap = _iterate(start, model, T, mu, mixing, tol, max_steps)
-    steps, residual, gap = jax.device_get((steps, residual, gap))
-    if not residual <= tol:
-        raise RuntimeError(
-            f"Fixed point failed after {steps} steps: residual={residual:.3g}"
-        )
-    if T == 0 and gap <= tol:
-        raise RuntimeError("Unresolved pure zero mode; seed a gapped branch.")
-    return state, int(steps), float(residual)
+    return _iteration.solve(
+        correction, start, model, T, mu, mixing=mixing, tol=tol, max_steps=max_steps
+    )
 
 
-@jax.jit
-def _iterate_at_filling(x, model, T, filling, mixing, gain, tol, filling_atol, steps):
-    def update(x):
-        state, mu = x
-        step, raw, _, achieved = _update(state, model, T, mu)
-        miss = filling - achieved
-        error = jnp.maximum(raw / tol, jnp.abs(miss) / filling_atol)
-        return (step, gain / mixing * miss), error, (raw, achieved)
-
-    return dynamics.fixed_point(update, x, mixing, 1.0, steps)
+def _correction_at_filling(x, model, T, filling, gain, mixing):
+    state, mu = x
+    step, raw, _, achieved = _update(state, model, T, mu)
+    # Undo the mixing: μ moves by gain times the filling error.
+    return (step, gain / mixing * (filling - achieved)), raw, (mu, achieved)
 
 
 def solve_at_filling(
     model: Model,
     T: float,
     filling: float,
-    start: State,
-    mu: float,
     *,
+    start: tuple[State, float | Array],
     mixing: float = 0.5,
     gain: float = 0.5,
     tol: float = 1e-10,
     filling_atol: float = 1e-11,
     max_steps: int = 20000,
-) -> tuple[State, float, int, float]:
+) -> SolveResult:
     r"""Solve the stationary equations at a prescribed mean filling per spin by damped fixed-point iteration.
 
     Each iteration also shifts the uniform chemical potential by `gain` times the
     filling error, allowing domain configurations to settle where a fixed-$\mu$
     iteration would convert the entire lattice to one phase. The chemical
     potential $\mu$ remains spatially uniform with no local source applied, and
-    `start` and `mu` serve as initial guesses. Returns `(state, mu, steps, residual)`
-    using the raw residual of `correction` at the converged $\mu$.
+    `start` is an initial guess `(state, mu)`. The result's `value` is again
+    `(state, mu)`, with the raw residual of `correction` at that $\mu$.
 
     Convergence requires `residual <= tol` and a filling error within
     `filling_atol`. Compare free energies across different initial seeds to
     select the lowest-free-energy branch.
     """
-    if not (T >= 0 and 0 < mixing <= 1 and gain > 0 and 0 < filling < 1):
-        raise ValueError("Require T ≥ 0, mixing in (0,1], gain > 0, 0 < filling < 1.")
-    (state, mu), steps, _, (residual, achieved) = _iterate_at_filling(
-        (start, jnp.asarray(mu, start.h.dtype)),
+    if not gain > 0:
+        raise ValueError("Require gain > 0.")
+    state, mu = start
+    return _iteration.solve_at_filling(
+        _correction_at_filling,
+        (state, jnp.asarray(mu, state.h.dtype)),
         model,
         T,
         filling,
-        mixing,
         gain,
-        tol,
-        filling_atol,
-        max_steps,
+        mixing,
+        mixing=mixing,
+        tol=tol,
+        filling_atol=filling_atol,
+        max_steps=max_steps,
     )
-    steps, residual, achieved, mu = (
-        v.item() for v in jax.device_get((steps, residual, achieved, mu))
-    )
-    if not (residual <= tol and abs(achieved - filling) <= filling_atol):
-        raise RuntimeError(
-            f"No fixed point after {steps} steps: residual={residual:.3g}, "
-            f"filling={achieved:.17g}, μ={mu:.17g}"
-        )
-    return state, mu, steps, residual

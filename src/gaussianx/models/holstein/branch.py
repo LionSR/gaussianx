@@ -13,7 +13,7 @@ from typing import Literal
 
 import jax
 
-from ... import dynamics, solvers
+from ... import solvers
 from . import two_sublattice as two
 from .model import Model
 
@@ -108,7 +108,9 @@ def warm_start(
     it also tests whether a small seeded order grows or decays. Pass the
     returned state to `root` to converge to a stationary point.
     """
-    return dynamics.fixed_point(two.correction, state, 0.6, 0.0, steps, model, T, mu)[0]
+    return solvers.damped_iteration(
+        two.correction, state, model, T, mu, mixing=0.6, tol=0.0, max_steps=steps
+    ).value
 
 
 def follow(

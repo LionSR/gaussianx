@@ -1,0 +1,229 @@
+title: Non-Gaussian correlations from local dephasing in a fermionic wire
+id: non-gaussian-correlations-under-local-dephasing-in-fermionic-wires-arxiv200407797
+illustration: dephasing
+label: Dephasing wires
+order: 285
+scope_note: The heating curve of Fig. 3(a) agrees at $t=N/v_m$ and not at the stated $t=N/2v_m$. The ring size of Fig. 2(c) and the matrix norm of Fig. S3(b) are inferred. Trajectory counts equal the published ones.
+
+papers:
+  - arxiv: 2004.07797v5
+    tags: [unconfirmed]
+    authors: Dolgirev, Marino, Sels & Demler (2020)
+    comparison: Figs. 2–3, 5, S3
+    coverage: "Relaxation, steady state and number statistics of a dephased site at the published trajectory counts ($10^4$, $10^3$ and $10^6$). Fig. 3(a) agrees at $t=N/v_m$ and not at the stated $t=N/2v_m$."
+    references:
+      eq3: S0.E3
+      eq7: S0.E7
+      eqs18: S3.E18
+      eqs19: page=9
+      eqs25: page=10
+      fig1: S0.F1
+      fig2: S0.F2
+      fig3: S0.F3
+      fig4: S0.F4
+      fig5: S0.F5
+      figs1: S1.F1
+      figs2: S1.F2
+      figs3: S5.F3
+method_label: Dolgirev, Marino, Sels & Demler (2020) · Method and code
+
+citation: |-
+  P. E. Dolgirev, J. Marino, D. Sels, and E. Demler, *Non-Gaussian correlations imprinted by local dephasing in fermionic wires*, Phys. Rev. B **102**, 100301(R) (2020), [arXiv:2004.07797](https://arxiv.org/abs/2004.07797).
+
+method: |-
+  Spinless fermions hop on a ring, $\hat H_0=\sum_k \xi_k \hat c_k^\dagger \hat c_k$ with $\xi_k=-2J\cos k$, and one site is dephased by the jump operator $\sqrt{\gamma}\,\hat n_0$. The two-point function $C_{ij}=\langle \hat c_i^\dagger \hat c_j\rangle$ obeys a closed linear equation, [Eq. (3)][eq3]. The connected four-point function obeys a linear equation driven by $C$, [Eq. (S25)][eqs25]. `gaussianx.models.dephasing_wire` integrates both. It also averages the stochastic Schrödinger equation, in which each noise realization stays a Slater determinant, so the averaged state is a mixture of Gaussian states.
+
+  `gaussianx.observable.non_gaussianity` returns the connected four-point function and the relative entropy $S(\rho\Vert\rho_G)$ to the Gaussian state with the same two-point function.
+
+modules: |-
+  `gaussianx.observable.non_gaussianity` (`wick_four_point_cumulant`, `fock_non_gaussianity_diagnostics`), `gaussianx.models.dephasing_wire` (`DephasingWireParams`, `solve_two_point_ness`, `evolve_four_point_cumulant`, `solve_four_point_cumulant_ness`, `evolve_local_dephasing_chain_two_point`, `evolve_local_dephasing_chain_four_point`, `evolve_local_dephasing_momentum_strang`, `evolve_local_dephasing_sse`, `local_dephasing_retarded_greens`, `local_dephasing_keldysh_greens`, `exact_dephasing_wire_fock_lindblad`), `gaussianx.fock.FermionFock` · **Benchmark script:** [reproduce_2004_07797.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/dephasing_wire/reproduce_2004_07797.py)
+
+compute: |-
+  One CPU job with 8 cores in JAX `float64` for Figs. 2, 3, 5 and S3 · 6,347 s of wall time (Fig. 2 812 s, Fig. 3 2,368 s, Fig. 5 2,538 s, Fig. S3 629 s) · About two cores busy on average · Peak memory 1.0 GB. The additional checks took 73 s in an earlier run on a 20-core Apple Silicon workstation.
+
+notes:
+  - note: Check the evaluation time in Fig. 3(a)
+    tags: [s4, c4, inferred, parameters]
+    refs: [fig3(a)]
+    question:
+      id: dephasing-evaluation-time
+      needs: source
+      target: {ring_sites: [250, 500, 1000], evaluation_time: N/2v_m, fermi_momentum: pi/4}
+      observables: [fraction removed from the Fermi pocket, momentum distribution]
+    body: |-
+      The text and the caption of [Fig. 3][fig3] give the evaluation time as $t=N/2v_m$ with $v_m=2J$, that is $t=N/4J$. The fronts emitted by the dephased site then meet on the far side of the ring. Once the steady state forms near the site, the fraction removed grows linearly in time, so the evaluation time sets the vertical scale.
+
+      **Inferred.** Integrating [Eq. (3)][eq3] to $t=N/4J$ gives a peak of $0.080$ on 500 sites. Integrating to $t=N/2J$ gives $0.155$. The published peak reads about $0.150$. For $\gamma=J$ on 250 sites the occupation just inside the Fermi edge is $0.88$ at $t=N/4J$ and $0.77$ at $t=N/2J$. The published inset reads about $0.78$, although its dephasing rate is not stated. The curves would agree if $v_m$ in the stated time were $J$. The paper does not give the time in units of $1/J$, so this reading is not established.
+
+      A difference remains at $t=N/2J$. The calculated peak is $3$ to $5\%$ above the published one. At $\gamma=42J$ it is $18\%$ above on 250 sites and $6\%$ above on 500 sites. The published values were read from the image. The time step $0.025/J$ changes the fraction at $\gamma=42J$ by about $1\%$.
+    next_check: Ask which time, in units of $1/J$, the plotted points use, and compare the momentum distribution of the inset at that time.
+
+  - note: Check the ring size behind Fig. 2(c)
+    tags: [s2, c3, inferred, size]
+    refs: [fig2(c)]
+    question:
+      id: dephasing-relaxation-ring
+      needs: source
+      target: {dephasing_rate: 15, final_time: 200, ring_sites: not stated}
+      observables: [late-time offset of the density at the dephased site, oscillation amplitude]
+    body: |-
+      The published curve in [Fig. 2(c)][fig2] oscillates around about $-3\times10^{-6}$ at late times. On a ring the density at the dephased site settles above the value of the infinite chain, [Eq. (S18)][eqs18], by $5.2\times10^{-5}$ on 200 sites, $1.4\times10^{-5}$ on 400 and $2.8\times10^{-6}$ on 1,000. The offset falls as $1/N^2$ and stays positive when the ring holds $N/4$ fermions. A ring of 400 sites also lets the front return at $t=200$.
+
+      **Inferred.** The calculation uses 1,000 sites, the largest size in the paper. A negative offset of the published size would need a different filling of the shell at $\pm k_F$ or a different reference density. Neither is stated.
+    next_check: Compare the ring size and Fermi-sea filling used for Fig. 2(c) with the calculation at $t$ between 150 and 190.
+
+  - note: Check the matrix norm in Fig. S3(b)
+    tags: [s2, c4, inferred, convention]
+    refs: [figs3(b)]
+    question:
+      id: dephasing-polarization-norm
+      needs: source
+      target: {ring_sites: 20, dephasing_rate: 1, window_sites: 11}
+      observables: [norm of the non-Gaussian part of the density correlations]
+    body: |-
+      The caption of [Fig. S3][figs3] writes $\lVert\langle\Pi_{ij}\rangle_\xi-\langle\Pi^{\mathrm{GS}}_{ij}\rangle_\xi\rVert$ without naming the norm. On the 11 sites around the origin, the spectral norm of the exact four-point solution peaks at $5.77\times10^{-2}$ and the Frobenius norm at $7.05\times10^{-2}$. The published curve peaks near $5.8\times10^{-2}$.
+
+      **Inferred.** The norm and the window of 11 sites, which is not stated either, were chosen to reproduce the published peak. The height of the peak is therefore not evidence of agreement. The value at $t=8$ matches as well.
+    next_check: Confirm the norm and the window of sites used for the published curve.
+
+content:
+  - ledger:
+      rows:
+        - refs: [fig1]
+          description: Wire, dephased site and the three regimes of dissipation
+          tags: [schematic]
+        - refs: [fig2]
+          description: Density front, steady-state profile and relaxation of the density at the dephased site on 300 and 1,000 sites. Ring size inferred in (c)
+          tags: [compared]
+        - refs: [fig3]
+          description: Fraction of fermions removed from the Fermi pocket on 250, 500 and 1,000 sites, steady-state density and local density of states. Panel (a) agrees only at twice the stated time
+          tags: [compared]
+        - refs: [fig4]
+          description: Dyson equations for the retarded and Keldysh Green's functions
+          tags: [schematic]
+        - refs: [fig5]
+          description: Single noise realizations and number statistics across the Zeno crossover at the published trajectory counts
+          tags: [compared]
+        - refs: [figs1]
+          description: Self-energy diagrams for the retarded Green's function
+          tags: [schematic]
+        - refs: [figs2]
+          description: Dyson series for the Keldysh Green's function
+          tags: [schematic]
+        - refs: [figs3]
+          description: Trajectory average against the master equation, and the non-Gaussian part of the density correlations on 20 sites. Matrix norm inferred in (b)
+          tags: [compared]
+        - item: Additional checks
+          description: Four-site comparison with the Fock-space master equation and the current through a boundary-driven wire up to 48 sites
+          tags: [compared]
+
+  - divider: true
+
+  - section: Fig. 2 · Density front and relaxation
+    aliases: [figure-2-ballistic-front-power-law-relaxation-and-zeno-trapping]
+
+  - figure:
+      paper:
+        source: arXiv:2004.07797 Fig. 2
+        ref: fig2
+        image: dolgirev_2020_dephasing/orig_2004_lindblad.webp
+        alt: Published density profiles and relaxation of the density at the dephased site
+        caption: |-
+          Numerical simulation of Eq. (3). (a) Density profile $n(x,t) \equiv \Gamma_{xx}(t)$ at different times as a function of $x$. Note a ballistic density front emitted due to the dissipative impurity located at the origin. Here we fix $\gamma = J$. The inset shows the analytical prediction for the algebraic decay of spatial correlations when the system reaches the steady-state. (b) and (c): Fermionic density at the origin relaxes as $t^{-2}$ towards the NESS. In the regime of strong dissipation (II), dynamics is exponentially damped at short times (inset of panel (c)), and has a superimposed oscillatory behaviour at late times.
+      calculation:
+        label: 300 and 1,000 sites
+        image: dolgirev_2020_dephasing/repro_2004_fig2_lindblad.webp
+        alt: Calculated density profiles at four times and relaxation of the density at the dephased site for weak and strong dephasing
+      result: |-
+        Panel (a) uses 300 sites and $\gamma=J$. The front moves at $v_m=2J$ and the inset follows [Eq. (S19)][eqs19]. Panels (b) and (c) use 1,000 sites, since the paper does not state the ring size. For $\gamma=J$ the fitted exponent between $t=20$ and $140$ is $-1.87$, approaching $-2$. For $\gamma=15J$ the first maximum is $3.5\times10^{-5}$ at $t=43$, against about $3.0\times10^{-5}$ in the paper, and the oscillation has the same period. The whole curve lies about $6\times10^{-6}$ above the published one. The decay rates in the inset are $0.316$, $0.210$ and $0.152$ for $\gamma/J=15$, $30$ and $45$.
+
+  - section: Fig. 3 · Heating across the Zeno crossover
+    aliases: [figure-3-anti-zeno-to-zeno-crossover-ness-density-and-local-dos]
+
+  - figure:
+      paper:
+        source: arXiv:2004.07797 Fig. 3
+        ref: fig3
+        image: dolgirev_2020_dephasing/orig_2004_ness.webp
+        alt: Published fraction of fermions removed from the Fermi pocket, steady-state density and local density of states
+        caption: |-
+          (a) Fraction of fermions left inside the Fermi pocket, $f$, evaluated at longest simulation times, as a function of the dissipation strength $\gamma$, demonstrating the Zeno crossover. Inset: momentum distribution of fermions $n_k \equiv \Gamma_{kk}$ at $t = 0$ and at $t = N/2v_m$, showing that the heater results in the redistribution of fermions towards high-momenta states; note that the Fermi edge (we fix $k_F = \pi/4$) is preserved. (b) A finite density of fermions at $x=0$ remains in the NESS even at strong dissipative rates; the numerical solution (diamonds) is on top of the analytical prediction (solid line). (c) Local DOS at site $x=0$ in the NESS as a function of frequency.
+      calculation:
+        label: 250, 500 and 1,000 sites
+        image: dolgirev_2020_dephasing/repro_2004_fig3_ness.webp
+        alt: Calculated fraction removed from the Fermi pocket at two evaluation times, steady-state density and local density of states
+      result: |-
+        The fraction removed from the Fermi pocket peaks at $\gamma=2J$ and falls at strong dephasing. At $t=N/v_m$ (large markers) the peak is $0.160$, $0.155$ and $0.154$ for 250, 500 and 1,000 sites. The published peaks read about $0.153$, $0.150$ and $0.148$. At $\gamma=42J$ the calculation gives $0.054$, $0.039$ and $0.036$. The published points read about $0.046$ and $0.037$ for 250 and 500 sites. At the stated time $t=N/2v_m$ (small markers) the peaks are $0.084$, $0.080$ and $0.078$, half to two thirds of the values at the later time.
+
+        In (b) the density at the dephased site on 500 sites stays within $4.3\times10^{-4}$ of [Eq. (S18)][eqs18] for all 23 rates. In (c) the local density of states at $\omega=0$ is $0.1273/J$ for $\gamma=J$.
+
+  - section: Fig. 5 · Noise realizations and number statistics
+    aliases: [figure-5-stochastic-unraveling-and-non-gaussian-fluctuation-correlators]
+
+  - figure:
+      paper:
+        source: arXiv:2004.07797 Fig. 5
+        ref: fig5
+        image: dolgirev_2020_dephasing/orig_2004_sse.webp
+        alt: Published single noise realizations, non-Gaussian correction and number statistics against the dephasing rate
+        caption: |-
+          Numerical simulations of the SSE. (a) Evolution of the density at the origin $n_{0,\xi}(t)$ for three different noise realizations ($N = 200$, $\gamma = J$, and $k_F = \pi/4$). We find that the typical instance of dynamics is far from the average, $n_{0}(t)$. (b) Deviation of the noise averaged correlator $\langle\Delta^\xi_{\mathrm{LR}}\rangle_\xi$, cf. Eq. (7), from its expectation value assuming a Gaussian state, demonstrating the development of non-Gaussian corrections. (c) and (d): Two fluctuation correlation functions, $\Delta_{\mathrm{LR}}$ and $\Delta$, exhibit the Zeno crossover in the NESS. Standard deviation in both observables is less than the 'symbol' size. Inset of (c): the dependence of $\Delta$ on temperature is monotonous in equilibrium, further indicating that the heating effect is suppressed at strong dissipation.
+      calculation:
+        label: 10,000 and 1,000 trajectories
+        image: dolgirev_2020_dephasing/repro_2004_fig5_sse.webp
+        alt: Calculated noise realizations, non-Gaussian correction and number statistics against the dephasing rate
+      result: |-
+        Panels (a) and (b) use 200 sites, $\gamma=J$ and 10,000 noise realizations. Single realizations depart from the average density by up to $0.49$. The relative non-Gaussian part of $\Delta_{\mathrm{LR}}$ peaks at $0.541$ and settles at $0.258$. The published curve reads about $0.54$ and $0.26$. Panels (c) and (d) use 160 sites and 1,000 realizations for each of 12 rates, averaged over $t$ from 25 to 60. The minimum of $\Delta_{\mathrm{LR}}$ is $-0.1442$ at $\gamma=J$ and the maximum of $\Delta$ is $1.255$ at $\gamma=0.75J$, against about $-0.146$ and $1.27$. The standard errors of the time averages are below $4\times10^{-4}$ and $2\times10^{-3}$. The equilibrium value at zero temperature is $0.843$, against about $0.85$.
+
+        The published values were read from the image. The paper gives the trajectory counts as about $10^4$ and $10^3$ and does not state the ring size of (c) and (d) or the averaging window.
+
+  - section: Fig. S3 · Four-point function near the dephased site
+    aliases: [figure-s3-deterministic-4-point-cumulant-buildup-and-spatial-non-gaussianity-map]
+
+  - figure:
+      paper:
+        source: arXiv:2004.07797 Fig. S3
+        ref: figs3
+        image: dolgirev_2020_dephasing/orig_2004_ngmap.webp
+        alt: Published trajectory error, growth of the non-Gaussian density correlations and their spatial map
+        caption: |-
+          (a) Evolution of the noise-averaged density at the origin, $\langle n_{0}(t) \rangle_\xi$, relative the one obtained from the QME, cf. Eq. (3). This plot shows that the two approaches, the SSE simulation and the Lindblad QME, start to match for sufficiently large noise statististics: for $N_\xi = 10^6$, the maximum error is about $2\times 10^{-4}$. (b) Evolution of $\lVert\langle\Pi_{ij}\rangle_\xi - \langle\Pi^{\mathrm{GS}}_{ij}\rangle_\xi\rVert$, where $\Pi_{ij}$ is the polarization operator (see the text) in the vicinity of the dissipative impurity, and $\Pi^{\mathrm{GS}}_{ij}$ represents the same observable obtained assuming the density matrix is Gaussian. The plot illustrates dynamical development of non-Gaussian correlations. (c) Spatial distribution of the non-Gaussian correlations, $\langle\Pi_{ij}\rangle_\xi - \langle\Pi^{\mathrm{GS}}_{ij}\rangle_\xi$, in the nearby of the origin at $t = 10J^{-1}$ (we fix $N_\xi = 10^6$). Parameters used: $N = 20$, $k_F = \pi/4$, $\gamma = 1$.
+      calculation:
+        label: 20 sites · up to 1,000,000 trajectories
+        image: dolgirev_2020_dephasing/repro_2004_figS3_ngmap.webp
+        alt: Calculated trajectory error at three trajectory counts, norm of the non-Gaussian density correlations and their spatial map
+      result: |-
+        In (a) the largest error of the trajectory average is $2.4\times10^{-3}$, $7.1\times10^{-4}$ and $2.7\times10^{-4}$ for $10^4$, $10^5$ and $10^6$ realizations. The paper quotes about $2\times10^{-4}$ at $10^6$. In (b) the solid curve integrates the four-point equation, [Eq. (S25)][eqs25], with no sampling noise. Its spectral norm on the 11 sites around the origin peaks at $5.77\times10^{-2}$ and is $4.15\times10^{-2}$ at $t=8$. Both agree with the published panel, with the norm and the window chosen to match its peak. The Frobenius norm of the $10^6$-trajectory average agrees with the Frobenius norm of the same solution to $9\times10^{-5}$. In (c) the minimum of the map at $t=10/J$ is $-1.50\times10^{-2}$, against about $-1.5\times10^{-2}$.
+
+  - section: Additional checks
+    aliases: [verification-and-extensions-exact-fock-lindblad-diffusive-scaling-and-keldysh-spectrum]
+
+  - figure:
+      calculation:
+        label: Exact four-site check and boundary-driven wire
+        image: dolgirev_2020_dephasing/repro_2004_exact_fock_and_diffusive.webp
+        alt: Four-site comparison with the full master equation, current through a boundary-driven wire, steady-state four-point norm and Keldysh function
+      result: |-
+        On four sites with $\gamma=1.5J$, the two-point and four-point equations agree with the full Fock-space master equation to $1.4\times10^{-15}$ and $4.1\times10^{-12}$. The relative entropy to the Gaussian state with the same two-point function reaches $0.999$. A wire driven at its two ends with uniform dephasing $\gamma=2J$ carries a current $0.0202$ at 48 sites, and the product of current and length changes by $1.5\%$ from 32 to 48 sites. These panels are not in the paper.
+
+comparison:
+  order: 195
+  heading: >-
+    Dolgirev, Marino, Sels & Demler, [local dephasing in a fermionic wire](https://arxiv.org/abs/2004.07797)
+  rows:
+    - target: "2–3, 5, S3"
+      calculation: >-
+        [Two-point and four-point equations and stochastic trajectories for a ring with one
+        dephased site](dephasing_wire/README.md)
+        ([Fig. 2](dephasing_wire/fig2_lindblad.pdf), [Fig. 3](dephasing_wire/fig3_ness.pdf),
+        [Fig. 5](dephasing_wire/fig5_sse.pdf), [Fig. S3](dephasing_wire/figS3_ngmap.pdf),
+        [additional checks](dephasing_wire/fig_exact_fock_and_diffusive.pdf)) via
+        `observable.non_gaussianity` and `models.dephasing_wire`
+      coverage: dephasing.fig3
+      limits: >-
+        [Fig. 3][dephasing.fig3](a) agrees only at twice the stated evaluation time. The peak
+        fraction on 500 sites is $0.155$ at $t=N/v_m$ and $0.080$ at the stated $t=N/2v_m$, against
+        about $0.150$ published. Fig. 5 uses the published $10^4$ and $10^3$ trajectories and gives
+        $-0.1442$ and $1.255$ for the extrema, against about $-0.146$ and $1.27$.
+        [Fig. S3][dephasing.figs3] uses $10^6$ trajectories. The ring size of Fig. 2(c) and the
+        matrix norm of Fig. S3(b) are inferred.

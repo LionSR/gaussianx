@@ -16,6 +16,7 @@ from gaussianx.models.kraus_dispersion import (
     verify_tdvp_rpa_equivalence,
 )
 from gaussianx.models.kraus_hubbard import (
+    exact_homogeneous_ghft_2d,
     kraus_hubbard_hamiltonian,
     solve_ghft_ground_state,
 )
@@ -25,15 +26,12 @@ from gaussianx.observable.fermion_rpa import (
     bcs_rpa_collective_mode,
     bcs_rpa_two_qp_edge,
     bcs_rpa_woodbury,
-    critical_beta,
     fermion_majorana_linearized_generator,
     fermion_majorana_tdvp_rhs,
-    hubbard_afm_gap_equation,
-    hubbard_bcs_gap_equation,
     solve_hubbard_afm,
     solve_hubbard_bcs,
-    thermal_gap,
 )
+from gaussianx.observable.mean_field import bcs_at_filling, bcs_at_potential, critical_beta, thermal_gap
 from gaussianx.observable.tangent import linearize
 
 jax.config.update("jax_enable_x64", True)
@@ -223,32 +221,35 @@ def test_rpa_path_starts_and_ends_at_goldstone_modes():
     assert p_afm.omega_collective[p_afm.q_indices.index((2, 2))] == 0.0
 
 
-def test_hubbard_gap_equations_zero_and_finite_temperature():
-    """Check the shared BCS and Néel gap solvers against their defining equations."""
+def test_bcs_at_potential_and_filling_solve_the_gap_and_density_equations():
+    """Both fixed-potential and fixed-filling BCS states satisfy the thermal gap and density equations."""
     eps = np.asarray(solve_hubbard_afm((6, 6), u=4.0).eps_k).ravel()
+    u, mu = -4.0, -1.0
+    gaps = []
+    for beta in (np.inf, 3.0):
+        gap, n, nu = map(float, bcs_at_potential(eps, u, mu, beta))
+        xi = eps - nu
+        E = np.sqrt(xi * xi + gap * gap)
+        th = np.tanh(0.5 * beta * E)
+        assert abs(nu - (mu - u * n)) < 1.0e-14
+        assert abs(0.5 * np.mean(1.0 - xi / E * th) - n) < 1.0e-13
+        assert abs(0.5 * abs(u) * np.mean(th / E) - 1.0) < 1.0e-13
+        np.testing.assert_allclose(bcs_at_filling(eps, u, n, beta), (gap, nu), rtol=1.0e-11)
+        gaps.append(gap)
+    assert 0.0 < gaps[1] < gaps[0]
+    # A closed shell pairs only above a critical coupling; an empty band has no pairs.
+    closed = np.array([-1.0, 1.0])
+    assert float(bcs_at_filling(closed, -1.9, 0.5)[0]) == 0.0
+    assert float(bcs_at_filling(closed, -2.1, 0.5)[0]) > 0.0
+    assert tuple(map(float, bcs_at_potential(eps, u, -20.0)))[:2] == (0.0, 0.0)
 
-    # Zero temperature reproduces the fixed points used by solve_hubbard_bcs / solve_hubbard_afm.
-    st = solve_hubbard_bcs((6, 6), u=-4.0, mu=1.0)
-    n_s, gap, ok = hubbard_bcs_gap_equation(eps, u=-4.0, mu=1.0, gap0=1.2)
-    assert ok and n_s == st.n_per_spin and gap == st.gap
-    gap_af, ok_af = hubbard_afm_gap_equation(eps, u=4.0, gap0=2.0)
-    assert ok_af and gap_af == solve_hubbard_afm((6, 6), u=4.0).gap
 
-    # Finite temperature: residuals of the thermal equations, and a smaller gap than at T = 0.
-    beta = 3.0
-    n_t, gap_t, ok_t = hubbard_bcs_gap_equation(eps, u=-4.0, mu=1.0, gap0=0.8, beta=beta)
-    xi = eps + 1.0 - 4.0 * n_t
-    E = np.sqrt(xi * xi + gap_t * gap_t)
-    th = np.tanh(0.5 * beta * E)
-    assert ok_t and 0.0 < gap_t < gap
-    assert abs(0.5 * np.mean(1.0 - xi / E * th) - n_t) < 1.0e-12
-    assert abs(2.0 * np.mean(th / E) - 1.0) < 1.0e-11
-    gap_at, ok_at = hubbard_afm_gap_equation(eps, u=4.0, gap0=2.0, beta=beta)
-    E_af = np.sqrt(eps * eps + gap_at * gap_at)
-    assert ok_at and 0.0 < gap_at < gap_af
-    assert abs(2.0 * np.mean(np.tanh(0.5 * beta * E_af) / E_af) - 1.0) < 1.0e-11
-
-    # A zero gap seed stays normal; an exhausted budget is reported as not converged.
-    assert hubbard_bcs_gap_equation(eps, u=-4.0, mu=1.0, gap0=0.0)[1] == 0.0
-    assert not hubbard_bcs_gap_equation(eps, u=-4.0, mu=1.0, gap0=1.2, max_iter=5)[2]
-    assert not hubbard_afm_gap_equation(eps, u=4.0, gap0=2.0, max_iter=5)[1]
+def test_exact_ghft_gap_follows_square_root_law_at_transition():
+    """The gHFT gap closes as sqrt(1 - T/T_c) arbitrarily close to T_c, for both signs of the coupling."""
+    shape = (6, 6)
+    eps = np.asarray(solve_hubbard_afm(shape, u=4.0).eps_k).ravel()
+    beta_c = float(critical_beta(eps, 2.0))
+    for u in (-4.0, 4.0):
+        gaps = [exact_homogeneous_ghft_2d(shape, u=u, beta=beta_c * (1.0 + x)).gap for x in (-1e-6, 1e-8, 1e-6, 1e-4)]
+        assert gaps[0] == 0.0
+        np.testing.assert_allclose(np.array(gaps[2:]) / gaps[1:-1], 10.0, rtol=1.0e-3)

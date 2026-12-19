@@ -19,7 +19,9 @@ from jax import Array
 from ... import dynamics
 from ..._state import VariationalState
 from ...gaussian import bosons, fermions
+from ...solvers import SolveResult
 from ...transformations import lang_firsov
+from . import _iteration
 from ._blocks import _function, _modes, _occupation, _symmetric, _variances
 from ._displacement import _displacement_step
 from .model import Model, _check_mu
@@ -396,11 +398,6 @@ def _update(state, model, T, mu):
     return replace(raw, lam=step), residual, ref.gap, n
 
 
-@jax.jit
-def _iterate(state, model, T, mu, mixing, tol, max_steps):
-    return dynamics.fixed_point(correction, state, mixing, tol, max_steps, model, T, mu)
-
-
 def solve(
     model: Model,
     T: float,
@@ -412,29 +409,19 @@ def solve(
     mixing: float = 0.6,
     tol: float | None = None,
     max_steps: int = 2000,
-) -> tuple[State, int, float]:
-    """Solve the stationary equations by damped fixed-point iteration.
+) -> SolveResult:
+    """Solve the stationary equations by damped fixed-point iteration; `value` is the `State`.
 
-    Compare free energies across branches to select the global minimum. Returns
-    `(state, steps, residual)`. Use `pairing=0` for the charge branch,
-    `staggered=0` for homogeneous SC, or supply `start` to continue an existing
-    Bloch state. Reaching a mixed saddle point may require a root search on
-    `correction` followed by `solve(start=..., max_steps=0)`.
+    Compare free energies across branches to select the global minimum. Use
+    `pairing=0` for the charge branch, `staggered=0` for homogeneous SC, or
+    supply `start` to continue an existing Bloch state. Reaching a mixed saddle
+    point may require a root search on `correction` followed by
+    `solve(start=..., max_steps=0)`.
     """
-    if tol is None:
-        tol = 1e-10 if model.hopping.dtype == jnp.float64 else 1e-5
-    if not (T >= 0 and 0 < mixing <= 1 and tol > 0 and max_steps >= 0):
-        raise ValueError("Require T ≥ 0, mixing in (0,1], tol > 0 and max_steps ≥ 0.")
     if start is None:
         start = initial_state(model, mu, pairing=pairing, staggered=staggered)
     elif any(jnp.iscomplexobj(x) for x in jax.tree.leaves(start)):
         raise ValueError("Require real singlet fields.")
-    state, steps, residual, gap = _iterate(start, model, T, mu, mixing, tol, max_steps)
-    steps, residual, gap = jax.device_get((steps, residual, gap))
-    if not residual <= tol:
-        raise RuntimeError(
-            f"Fixed point failed after {steps} steps: residual={residual:.3g}"
-        )
-    if T == 0 and gap <= tol:
-        raise RuntimeError("Unresolved pure zero mode; seed a gapped branch.")
-    return state, int(steps), float(residual)
+    return _iteration.solve(
+        correction, start, model, T, mu, mixing=mixing, tol=tol, max_steps=max_steps
+    )

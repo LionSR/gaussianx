@@ -78,6 +78,12 @@
 {{ tags(summary_tags(page)) }} {{ measurement_text(page.scope_note, page) }}
 
 {% endif %}
+{% if page.audit is defined %}
+[Audited](../protocol.md#independent-audit) on {{ page.audit.date }} by {{ page.audit.by|e }} · [{{ "passed" if page.audit.verdict == "passed" else "open findings" }}]({{ page.audit.report }}){% if page.audit.state == "changed" %} · changed since the audit{% endif %}{{ "\n" }}
+{% else %}
+[Not audited yet](../protocol.md#independent-audit)
+
+{% endif %}
 <details markdown="1">
 <summary>{{ page.method_label|e }}</summary>
 

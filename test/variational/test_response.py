@@ -59,8 +59,10 @@ def test_repeated_thermal_blocks():
 def test_stationary_response():
     model = holstein.nearest_neighbor((4, 4), 10.0, 5.0)
     T, nu, mu = 0.2, 0.60, -4.70102
-    sc = two.solve(model, T, mu, pairing=1.0, tol=1e-11)[0]
-    cdw = two.solve(model, T, mu, pairing=0.0, staggered=1.0, tol=1e-11)[0]
+    sc, cdw = (
+        two.solve(model, T, mu, **seed, tol=1e-11).checked().value
+        for seed in ({"pairing": 1.0}, {"pairing": 0.0, "staggered": 1.0})
+    )
     mixed = jax.tree.map(lambda a, b: 0.6 * a + 0.4 * b, cdw, sc)
     mixed = replace(mixed, Delta=0.55 * sc.Delta + jnp.diag(jnp.array([-0.48, 0.48])))
     _, unpack = ravel_pytree((sc, mu))

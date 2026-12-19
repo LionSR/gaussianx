@@ -953,8 +953,8 @@ def make_fig19_high_freq_tail() -> None:
         plotting.savefig(fig, OUT_DIR / "repro_1702_fig19_high_freq_tail.pdf", webp=ASSETS_DIR / "repro_1702_fig19_high_freq_tail.webp", close=True)
 
 
+@jax.enable_x64()
 def main() -> None:
-    jax.config.update("jax_enable_x64", True)
     skip = "--skip-existing" in sys.argv
     grid_rf = hfda.build_radial_box_grid(box_radius=240.0, k_dense=2.4, k_max=2000.0, n_uv=96)
     grid_rt = hfda.build_radial_box_grid(box_radius=300.0, k_dense=2.3, k_max=1500.0, n_uv=80)

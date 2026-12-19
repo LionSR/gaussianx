@@ -34,9 +34,9 @@ def test_tv_energy_variance_moments_match_ed_machine_precision():
     """Verify O(N^2) energy, variance, M2, m4, and 2x2 entropy against exact Fock ED on 4x2 sites."""
     with jax.enable_x64():
         spec = TVLatticeSpec(Lx=4, Ly=2, J=1.0, V=1.2)
-        adj = jnp.asarray(spec.adjacency_np(), dtype=jnp.float64)
-        edges = jnp.asarray(spec.edges_np(), dtype=jnp.int32)
-        eta = jnp.asarray(spec.staggered_eta_np(), dtype=jnp.float64)
+        adj = spec.adjacency
+        edges = jnp.asarray(spec.lattice.edges(), dtype=jnp.int32)
+        eta = jnp.asarray(spec.lattice.sublattice_signs(), dtype=jnp.float64)
 
         U = random_half_filled_slater(8, seed=3)
         P = U @ U.conj().T
@@ -63,7 +63,7 @@ def test_tv_energy_variance_moments_match_ed_machine_precision():
 
         # Check M2 and m4 via Levitov-Lesovik cumulants against exact Fock bits
         bits = ((ed["states"][:, None] >> np.arange(8)[None, :]) & 1).astype(np.float64)
-        m_vals = (bits @ spec.staggered_eta_np()) / 8.0
+        m_vals = (bits @ spec.lattice.sublattice_signs()) / 8.0
         probs = np.abs(psi) ** 2
         m2_ref = float(np.sum(probs * (m_vals**2)))
         m4_ref = float(np.sum(probs * (m_vals**4)))
@@ -80,8 +80,8 @@ def test_variance_flow_lowers_variance_at_fixed_energy():
     """The constrained flow keeps the energy and the purity while the variance drops."""
     with jax.enable_x64():
         spec = TVLatticeSpec(Lx=4, Ly=4, J=1.0, V=1.0)
-        adj = jnp.asarray(spec.adjacency_np(), dtype=jnp.float64)
-        edges = jnp.asarray(spec.edges_np(), dtype=jnp.int32)
+        adj = spec.adjacency
+        edges = jnp.asarray(spec.lattice.edges(), dtype=jnp.int32)
 
         U0 = random_half_filled_slater(16, seed=11)
         P0 = U0 @ U0.conj().T
@@ -100,10 +100,10 @@ def test_real_time_krylov_subspace_lowers_variance():
     """Real-time Slater orbitals conserve energy, and their superposition has a smaller variance than any one of them."""
     with jax.enable_x64():
         spec = TVLatticeSpec(Lx=4, Ly=2, J=1.0, V=1.0)
-        adj = jnp.asarray(spec.adjacency_np(), dtype=jnp.float64)
+        adj = spec.adjacency
         U0 = random_half_filled_slater(8, seed=11)
         E0, _ = tv_energy_and_mf(U0 @ U0.conj().T, adj, J=spec.J, V=spec.V)
-        var0 = float(tv_variance_pure(U0 @ U0.conj().T, adj, jnp.asarray(spec.edges_np()), J=spec.J, V=spec.V))
+        var0 = float(tv_variance_pure(U0 @ U0.conj().T, adj, jnp.asarray(spec.lattice.edges()), J=spec.J, V=spec.V))
 
         # Real-time TDVP preserves energy and Krylov subspace lowers variance below single Slater
         U_traj = tdvp_real_time_orbitals(U0, spec, dt=0.05, n_steps=40, sub_steps=4)
@@ -113,7 +113,7 @@ def test_real_time_krylov_subspace_lowers_variance():
         U_sel, _ = select_krylov_orbitals(U_traj, eta_tol=1e-10)
         res = solve_krylov_min_variance(U_sel, spec)
         assert res["variance"] < 0.6 * var0
-        m2_k = krylov_m2_expectation(U_sel, res["coeffs"], jnp.asarray(spec.staggered_eta_np()))
+        m2_k = krylov_m2_expectation(U_sel, res["coeffs"], jnp.asarray(spec.lattice.sublattice_signs()))
         assert 0.0 <= m2_k <= 1.0
 
 
@@ -128,7 +128,7 @@ def test_thermal_mf_and_igasampling_ordering():
 
         # Check imaginary-time log-norm in non-interacting V=0 limit equals exact Tr(e^{-beta H}) ratio
         spec0 = TVLatticeSpec(Lx=2, Ly=2, J=1.0, V=0.0)
-        adj0 = jnp.asarray(spec0.adjacency_np(), dtype=jnp.float64)
+        adj0 = spec0.adjacency
         P_cb = jnp.diag(jnp.array([1.0, 0.0, 0.0, 1.0]))
         _, lw_tdvp = tdvp_imag_time_1rdm(P_cb, adj0, tau_final=0.4, n_steps=32, J=1.0, V=0.0)
         # Exact <psi| e^{-2 tau H} |psi> for V=0: det(U^dag e^{-2 tau h} U)

@@ -20,6 +20,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
 
@@ -425,6 +426,54 @@ def cache_or_run(
     )
 
 
+def sweep(
+    configs: Iterable[T],
+    compute_fn: Callable[[T, Run], Any],
+    *,
+    shard: tuple[int, int] | None = None,
+    root: str | Path = ROOT,
+    force: bool = False,
+) -> list[Run]:
+    r"""Run every configuration of a parameter scan once via :func:`cache_or_run`.
+
+    Configurations with the same identity digest are computed once. With
+    ``shard=(i, n)`` only the points whose digest falls in residue class ``i``
+    modulo ``n`` are visited, so ``n`` concurrent tasks sharing ``root`` (for
+    instance a Slurm job array) cover the scan without overlap. The class
+    depends on the digest alone: extending or reordering ``configs`` never
+    moves an existing point to another shard.
+
+    Parameters
+    ----------
+    configs : Iterable[T]
+        Configurations of the scan.
+    compute_fn : Callable[[T, Run], Any]
+        Called as ``compute_fn(config, run)`` for each unfinished point, with
+        the return conventions of :func:`cache_or_run`.
+    shard : tuple[int, int] or None, optional
+        ``(index, count)`` with ``0 <= index < count``. Defaults to every point.
+    root : str or Path, optional
+        Root directory for runs. Defaults to ``Path("runs")``.
+    force : bool, optional
+        Recompute points that are already complete.
+
+    Returns
+    -------
+    list[Run]
+        Runs of this shard in first-occurrence order, all complete when
+        ``compute_fn`` returns metrics.
+    """
+    index, count = shard or (0, 1)
+    if not 0 <= index < count:
+        raise ValueError(f"shard must satisfy 0 <= index < count, got {shard}.")
+    points = {Run.of(config, root).id: config for config in configs}
+    return [
+        cache_or_run(config, partial(compute_fn, config), root=root, force=force)
+        for tag, config in points.items()
+        if int(tag, 16) % count == index
+    ]
+
+
 def runs(root: str | Path = ROOT) -> Iterator[Run]:
     r"""Yield every recorded :class:`Run` under ``root`` in sorted path order."""
     for config_file in sorted(Path(root).absolute().glob("*/config.json")):
@@ -499,5 +548,6 @@ __all__ = [
     "cache_or_run",
     "records",
     "runs",
+    "sweep",
     "table",
 ]
