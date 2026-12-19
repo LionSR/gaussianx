@@ -11,10 +11,9 @@ $$
 
 including:
 
-1. **Constrained Riemannian variance-minimization flow** $\dot{P} = [B(P), P]$ on the
-   Slater Grassmannian ($P^2 = P$, $\operatorname{Tr} P = N/2$) minimizing
-   $\operatorname{Var}_H(P)$ at fixed mean energy $E(P) = E(P_0)$ via unitary
-   exponential retraction.
+1. **Minimum variance at fixed energy:** minimization of $\operatorname{Var}_H(P)$ over the
+   Slater Grassmannian ($P^2 = P$, $\operatorname{Tr} P = N/2$) with $E(P) = E(P_0)$, by L-BFGS
+   in charts of the energy shell.
 2. **Real-time TDVP Krylov Gaussian subspace** $V_\Psi = \operatorname{span}\{|\Psi_G(k\Delta t)\rangle\}$
    with greedy orthogonal filtering ($\|(I - \Pi_\Psi)|\Psi_G^k\rangle\|^2 > \eta_{\mathrm{tol}}$)
    and exact variance-minimizing superposition $|\mu_\Psi\rangle$ from
@@ -33,7 +32,7 @@ including:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import lru_cache, partial
 import math
 from typing import Any
 
@@ -43,10 +42,12 @@ from jax import Array
 import numpy as np
 
 from .. import dynamics, solvers
+from .._compat import replace
 from ..gaussian import fermions, transition
 from ..gaussian.fermion_overlap import slater_overlap
-from ..geometry.manifolds import polar_retract
+from ..geometry.manifolds import GrassmannManifold, polar_retract, project_grassmann
 from ..lattice import PeriodicLattice, dispersion_cubic
+from ..minimizers import ManifoldProblem, SolveResult, minimize
 from ..operator.contraction import hamiltonian_squared_matrix
 from ..operator.terms import OperatorSum, fermion_density_density_word, fermion_quadratic_word
 from ..vqs.gaussian_sum import GaussianSum, SlaterKet
@@ -198,154 +199,76 @@ def tv_subsystem_entropy(P: Array, sub_sites: Array) -> Array:
 
 
 # ---------------------------------------------------------------------------
-# 1. Constrained Riemannian variance-minimization flow (Sec. III.A / App. A)
+# 1. Minimum variance at fixed energy (Sec. III.A / App. A)
 # ---------------------------------------------------------------------------
 
 
-def _variance_grad_hermitian(P: Array, adj: Array, edges: Array, J: float, V: float) -> Array:
-    r"""Return exact Hermitian gradient $F_{ij} = \partial \operatorname{Var}_H(P) / \partial P_{ji}$."""
-    # Wire real/imag split so jax.grad works cleanly for complex Hermitian P
-    def _var_re_im(Pr: Array, Pi: Array) -> Array:
-        Pc = Pr + 1j * Pi
-        Pc = 0.5 * (Pc + Pc.conj().T)
-        return tv_variance_pure(Pc, adj, edges, J=J, V=V)
+def _fixed_energy_problem(E0: Array, adj: Array, edges: Array, J: Array, V: Array) -> ManifoldProblem:
+    r"""Variance over Slater frames $U$ with $E(UU^\dagger) = E_0$, in charts that stay on this energy shell."""
+    manifold = GrassmannManifold()
 
-    g_re, g_im = jax.grad(_var_re_im, argnums=(0, 1))(P.real, P.imag)
-    # df = Re Tr(F dP) = sum_{ij} (Re F_{ij} dP_{ji,r} - Im F_{ij} dP_{ji,i})
-    #    = sum_{ab} (Re F_{ba} dP_{ab,r} - Im F_{ba} dP_{ab,i}) -> F = (g_re - i g_im)^T = g_re^T - i g_im^T
-    F = g_re.T - 1j * g_im.T
-    return 0.5 * (F + F.conj().T)
+    def energy_gradient(U: Array) -> Array:
+        """Half of the Riemannian gradient of the energy."""
+        return project_grassmann(U, tv_energy_and_mf(U @ U.conj().T, adj, J=J, V=V)[1] @ U)
 
+    def excess(step: Array, U: Array, xi: Array) -> Array:
+        X = manifold.retract_step(U, xi, step)
+        return tv_energy_and_mf(X @ X.conj().T, adj, J=J, V=V)[0] - E0
 
-def _constrained_flow_generator(P: Array, adj: Array, edges: Array, J: float, V: float) -> tuple[Array, Array, Array]:
-    r"""Compute skew-Hermitian energy-preserving descent generator $B$ for $\dot{P} = [B, P]$."""
-    E, h = tv_energy_and_mf(P, adj, J=J, V=V)
-    F = _variance_grad_hermitian(P, adj, edges, J, V)
-    # Tangent vectors in skew-Hermitian Lie algebra u(N):
-    # dVar/ds = Tr(F [B, P]) = Tr([P, F] B) = -Re Tr(([P, F])^dag B).
-    # For descent, xi_F = [P, F] (since xi_F^dag = [F, P] = -xi_F, Tr([P, F] [P, F]) = -||[P, F]||_F^2 <= 0).
-    xi_F = P @ F - F @ P
-    xi_E = P @ h - h @ P
-    # Real Frobenius inner product <X, Y> = Re Tr(X^dag Y)
-    norm_E2 = jnp.real(jnp.sum(xi_E.conj() * xi_E))
-    proj = jnp.where(
-        norm_E2 > 1e-28,
-        jnp.real(jnp.sum(xi_E.conj() * xi_F)) / jnp.where(norm_E2 > 1e-28, norm_E2, 1.0),
-        0.0,
-    )
-    B = xi_F - proj * xi_E
-    B = 0.5 * (B - B.conj().T)
-    return B, E, norm_E2
+    def chart(U: Array):
+        def point(K: Array) -> Array:
+            X = manifold.retract_step(U, manifold.project_tangent(U, K), 1.0)
+            # Return to the energy shell along the energy gradient.
+            xi = energy_gradient(X)
+            step, _, error = solvers.newton(excess, jnp.zeros_like(E0), X, xi, atol=1e-10, max_steps=20)
+            # Without a root the objective is not finite and the line search takes a shorter step.
+            step = jnp.where(error <= 1e-10, step, jnp.nan)
+            return manifold.retract_step(X, xi, step)
 
+        return point
 
-@lru_cache(maxsize=64)
-def _build_min_var_jit(
-    Lx: int,
-    Ly: int,
-    max_steps: int,
-    lr_init: float,
-    lr_min: float,
-    lr_max: float,
-    grad_tol: float,
-    energy_correct: bool,
-):
-    """Build and cache a compiled constrained variance-flow kernel for `(Lx, Ly)`."""
+    def residual(U: Array, grad: Array) -> Array:
+        g = manifold.riemannian_grad(U, grad)
+        xi = energy_gradient(U)
+        norm2 = jnp.sum(xi.real**2 + xi.imag**2)
+        along = jnp.real(jnp.vdot(xi, g)) / jnp.where(norm2 > 1e-24, norm2, 1.0)
+        # The norm of the generator B in the flow dP/dt = [B, P] of the paper.
+        return jnp.linalg.norm(g - along * xi) / math.sqrt(2.0)
 
-    @jax.jit
-    def _run(P_start: Array, adj: Array, edges: Array, J: Array, V: Array):
-        E_target, _ = tv_energy_and_mf(P_start, adj, J=J, V=V)
+    def variance(U: Array) -> Array:
+        return tv_variance_pure(U @ U.conj().T, adj, edges, J=J, V=V)
 
-        def _retract(P: Array, B: Array, eta: Array) -> Array:
-            U = jax.scipy.linalg.expm(eta * B)
-            P_new = U @ P @ U.conj().T
-            return 0.5 * (P_new + P_new.conj().T)
-
-        def _energy_project(P: Array) -> Array:
-            for _ in range(2):
-                E_cur, h = tv_energy_and_mf(P, adj, J=J, V=V)
-                dE = E_cur - E_target
-                xi_E = P @ h - h @ P
-                n2 = jnp.real(jnp.sum(xi_E.conj() * xi_E))
-                alpha = jnp.where(n2 > 1e-24, dE / jnp.where(n2 > 1e-24, n2, 1.0), 0.0)
-                alpha = jnp.clip(alpha, -0.5, 0.5)
-                P = _retract(P, xi_E, alpha)
-            return P
-
-        var0 = tv_variance_pure(P_start, adj, edges, J=J, V=V)
-
-        def cond(carry):
-            _, _, lr, gnorm, step = carry
-            return (step < max_steps) & (gnorm > grad_tol) & (lr > lr_min)
-
-        def body(carry):
-            P, var_cur, lr, _, step = carry
-            B, _, _ = _constrained_flow_generator(P, adj, edges, J, V)
-            gnorm = jnp.sqrt(jnp.real(jnp.sum(B.conj() * B)))
-            eta_try = jnp.minimum(lr, 0.35 / jnp.maximum(gnorm, 1e-12))
-
-            def ls_cond(ls_st):
-                _, ok, k, _ = ls_st
-                return (~ok) & (k < 12)
-
-            def ls_body(ls_st):
-                eta_c, _, k, _ = ls_st
-                P_cand = _retract(P, B, eta_c)
-                if energy_correct:
-                    P_cand = _energy_project(P_cand)
-                v_cand = tv_variance_pure(P_cand, adj, edges, J=J, V=V)
-                ok = v_cand <= var_cur - 1e-4 * eta_c * (gnorm**2)
-                return (
-                    jnp.where(ok, eta_c, 0.4 * eta_c),
-                    ok,
-                    k + 1,
-                    jnp.where(ok, P_cand, P),
-                )
-
-            eta_acc, ok, _, P_next = jax.lax.while_loop(ls_cond, ls_body, (eta_try, jnp.asarray(False), 0, P))
-            v_next = jnp.where(ok, tv_variance_pure(P_next, adj, edges, J=J, V=V), var_cur)
-            lr_next = jnp.where(ok, jnp.minimum(lr_max, eta_acc * 1.35), lr * 0.25)
-            return (P_next, v_next, lr_next, gnorm, step + 1)
-
-        P_fin, var_fin, _, _, steps = jax.lax.while_loop(
-            cond, body, (P_start, var0, jnp.asarray(lr_init), jnp.asarray(1.0), 0)
-        )
-        B, E_fin, _ = _constrained_flow_generator(P_fin, adj, edges, J, V)
-        residual = jnp.sqrt(jnp.real(jnp.sum(B.conj() * B)))
-        return solvers.SolveResult(P_fin, residual, steps, residual <= grad_tol, var_fin, {"energy": E_fin})
-
-    return _run
+    return ManifoldProblem(variance, chart, residual)
 
 
-def minimize_variance_flow(
+@partial(jax.jit, static_argnames="max_steps")
+def _minimize_variance(U0, adj, edges, J, V, grad_tol, max_steps) -> SolveResult:
+    E0, _ = tv_energy_and_mf(U0 @ U0.conj().T, adj, J=J, V=V)
+    problem = _fixed_energy_problem(E0, adj, edges, J, V)
+    result = minimize(problem, U0, tol=grad_tol, max_steps=max_steps)
+    P = result.value @ result.value.conj().T
+    return replace(result, value=P, aux={**result.aux, "energy": tv_energy_and_mf(P, adj, J=J, V=V)[0]})
+
+
+def minimize_variance(
     P0: Array,
     spec: TVLatticeSpec,
     *,
-    max_steps: int = 400,
-    lr_init: float = 0.25,
-    lr_min: float = 1e-6,
-    lr_max: float = 2.0,
+    max_steps: int = 2000,
     grad_tol: float = 1e-6,
-    energy_correct: bool = True,
-) -> solvers.SolveResult:
-    r"""Minimize $\operatorname{Var}_H(P)$ at fixed mean energy $E(P) = E(P_0)$ on the Slater Grassmannian.
+) -> SolveResult:
+    r"""Minimize $\operatorname{Var}_H(P)$ over Slater determinants with the mean energy of the projector $P_0$.
 
-    Uses unitary exponential retraction $P \mapsto e^{\eta B} P e^{-\eta B}$ with
-    Armijo backtracking line search inside `jax.lax.while_loop`, optionally
-    correcting tiny $O(\eta^2)$ curvature drift in $E(P)$ via tangent Newton
-    projection along $\xi_E = [P, h(P)]$. Compiled kernels are cached per lattice
-    size so repeated calls over many initial states incur zero recompilation.
+    Uses `minimizers.minimize` (L-BFGS) in charts of the Grassmannian that return to the energy
+    shell $E(P) = E(P_0)$. The variance has many local minima: compare several `P0`.
 
     Returns a `SolveResult` with the projector as `value`, the variance as `objective` and
     the mean energy as `aux["energy"]`. It has converged when `residual`, the norm of the
     gradient at fixed energy, is at most `grad_tol`.
     """
-    adj = spec.adjacency
+    U0 = orbitals_from_1rdm(jnp.asarray(P0, dtype=jnp.complex128), spec.n_occ)
     edges = jnp.asarray(spec.lattice.edges(), dtype=jnp.int32)
-    P_init = jnp.asarray(P0, dtype=jnp.complex128)
-    fn = _build_min_var_jit(
-        spec.Lx, spec.Ly, int(max_steps), float(lr_init), float(lr_min), float(lr_max), float(grad_tol), bool(energy_correct)
-    )
-    return fn(P_init, adj, edges, jnp.asarray(spec.J, dtype=jnp.float64), jnp.asarray(spec.V, dtype=jnp.float64))
+    return _minimize_variance(U0, spec.adjacency, edges, spec.J, spec.V, grad_tol, max_steps)
 
 
 # ---------------------------------------------------------------------------
@@ -1348,7 +1271,7 @@ __all__ = [
     "igasampling_tv",
     "krylov_m2_expectation",
     "krylov_m2_matrix",
-    "minimize_variance_flow",
+    "minimize_variance",
     "orbitals_from_1rdm",
     "random_half_filled_slater",
     "rgasampling_tv_exact_or_mcmc",

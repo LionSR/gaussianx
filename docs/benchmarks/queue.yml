@@ -388,9 +388,8 @@ runs:
       optimizer: gradient flow stopped at its step cap
     observables: [minimum energy variance, order parameter, subsystem entropy]
     compare: >-
-      Waits for the L-BFGS replacement of minimize_variance_flow. Recompute the minimum-variance states with an
-      optimizer that converges on the constrained manifold, store
-      the convergence flag, and compare the variance density and the M2, entropy and IPR panels with the paper.
+      Recompute the minimum-variance states with minimize_variance, which converges on the constrained
+      manifold, store the convergence flag, and compare the variance density and the M2, entropy and IPR panels with the paper.
 
   cruz-krylov:
     group: basis
