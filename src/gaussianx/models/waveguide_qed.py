@@ -467,11 +467,6 @@ def _collective_raising(bf: fock.BosonFock, coef: Array) -> Array:
     return out
 
 
-def _photon_totals(bf: fock.BosonFock) -> np.ndarray:
-    """Number of photons of every basis state."""
-    return np.array([len(t) for t in bf.basis_tuples])
-
-
 def _matter_photon_space(
     n_levels: int, bf: fock.BosonFock, parity_sector: str | None
 ) -> fock.ProductSpace | fock.SymmetrySector:
@@ -481,8 +476,7 @@ def _matter_photon_space(
         return space
     if parity_sector not in ("even", "odd"):
         raise ValueError(f"parity_sector must be None, 'even', or 'odd'; got {parity_sector!r}.")
-    parity = np.add.outer(np.arange(n_levels), _photon_totals(bf)).ravel() % 2
-    return fock.SymmetrySector.from_diagonal(space, parity, int(parity_sector == "odd"))
+    return fock.SymmetrySector.matter_boson_parity(space, int(parity_sector == "odd"))
 
 
 def _few_photon_ad_hamiltonian(
@@ -518,7 +512,7 @@ def _few_photon_ad_hamiltonian(
 
     # widths[j]: number of basis states with at most N_c - j photons. A state lowered j times,
     # or one that will still be raised j times, lives on the first widths[j] states.
-    totals = _photon_totals(bf)
+    totals = bf.total_occupation
     widths = [int((totals <= bf.cutoff - j).sum()) for j in range(5)]
 
     # One gather or scatter over all modes at once: a scan over modes launches
@@ -579,7 +573,7 @@ def _photon_occupations(
     dst, val = _lowering_tables(bf)
     n_low = dst.shape[1]
     # b_m maps the n_low2 states with at most N_c - 2 photons back into the first n_low.
-    n_low2 = int((_photon_totals(bf) <= bf.cutoff - 2).sum())
+    n_low2 = int((bf.total_occupation <= bf.cutoff - 2).sum())
     b_psi = val[None] * psi[:, dst]  # (alpha, M, n_low): b_m psi
     # conj(b_m^dagger psi) on the first n_low states. val is real, so conjugating psi first
     # avoids a second (alpha, M, n_low) temporary.
@@ -783,7 +777,7 @@ def solve_waveguide_coulomb_reference(
     H = OperatorSum(tuple(product_word(term, sector=space.sector) for term in terms))
     evals, evecs = fock.eigh(fock.to_dense(H, space))
     k = min(int(n_eig), int(evals.shape[0]))
-    n_bare = jnp.sum(evecs[:, 0].reshape(ac, bf.dim) ** 2 @ _photon_totals(bf))
+    n_bare = jnp.sum(evecs[:, 0].reshape(ac, bf.dim) ** 2 @ bf.total_occupation)
     return {
         "energies": evals[:k],
         "photon_number": n_bare,
