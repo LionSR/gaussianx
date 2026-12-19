@@ -37,6 +37,24 @@ def orbitals(H, N_e: int, seed: str, rng) -> np.ndarray:
     return frame + scale * rng.normal(size=(N, N_e))
 
 
+def initial_charts(H, N_e, seeds, fractions, rng, warm=None) -> dict:
+    """Charts of the named Slater starts keyed by (seed, fraction), drawn from `rng` in this
+    order, plus ("warm", nan) for the chart stored in the .npz `warm`."""
+    starts = {
+        (seed, fraction): {
+            "orbitals": jnp.asarray(orbitals(H, N_e, seed, rng)),
+            "lam": solve.polaron(H, fraction),
+            "root": solve.vacuum_root(H),
+        }
+        for seed in seeds
+        for fraction in fractions
+    }
+    if warm is not None:
+        with np.load(warm) as old:
+            starts["warm", np.nan] = {k: jnp.asarray(old[k]) for k in ("orbitals", "lam", "root")}
+    return starts
+
+
 def tag(N, N_e, xi, F_z, hopping, coefficient):
     return f"N{N}_Ne{N_e}_xi{xi:+.2f}_F{F_z:.3f}_t{hopping:g}_c{coefficient:g}"
 
@@ -88,20 +106,7 @@ def main(
     """
     H = solve.model(N, xi, F_z, hopping=hopping, coefficient=coefficient)
     rng = np.random.default_rng(random_seed)
-    starts = {
-        (seed, fraction): {
-            "orbitals": jnp.asarray(orbitals(H, N_e, seed, rng)),
-            "lam": solve.polaron(H, fraction),
-            "root": solve.vacuum_root(H),
-        }
-        for seed in seeds
-        for fraction in fractions
-    }
-    if warm is not None:
-        with np.load(warm) as old:
-            starts["warm", np.nan] = {
-                k: jnp.asarray(old[k]) for k in ("orbitals", "lam", "root")
-            }
+    starts = initial_charts(H, N_e, seeds, fractions, rng, warm)
 
     parameters = {
         "N": N,
