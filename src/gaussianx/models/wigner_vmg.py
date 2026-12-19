@@ -505,7 +505,7 @@ def _vmg_tdvp_rhs_packed(
     min_eig: float,
     spec: KerrLatticeSpec,
     *,
-    reg: float = 1e-10,
+    reg: float,
     relative_reg: bool = True,
     preserve_trace: bool = True,
     peak_normalized: bool = False,
@@ -532,7 +532,7 @@ def vmg_tdvp_rhs(
     state: WignerGaussianSum,
     spec: KerrLatticeSpec,
     *,
-    reg: float = 1e-10,
+    reg: float = 1e-7,
     relative_reg: bool = True,
     preserve_trace: bool = True,
     peak_normalized: bool = False,
@@ -572,7 +572,7 @@ def evolve_wigner_vmg(
     t_final: float,
     dt: float = 0.01,
     n_save: int = 100,
-    reg: float = 1e-10,
+    reg: float = 1e-7,
     relative_reg: bool = True,
     preserve_trace: bool = True,
     peak_normalized: bool = False,
@@ -598,6 +598,7 @@ def evolve_wigner_vmg(
         Number of saved time intervals (returns `n_save + 1` points from `0` to `t_final`).
     reg : float, optional
         Diagonal Tikhonov regularization $\lambda$ added to the quantum geometric tensor $T$.
+        Relative shifts below about $10^{-8}$ let rounding errors change a Kerr trajectory completely.
     relative_reg : bool, optional
         When `True` (default), scales `reg` relative to $\mathrm{Tr}(T) / \dim(T)$ so multi-mode
         $M \ge 4$ runs with `peak_normalized=True` stay scale-invariant and well-conditioned.
