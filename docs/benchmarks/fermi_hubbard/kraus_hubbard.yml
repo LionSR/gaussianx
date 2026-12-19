@@ -16,7 +16,7 @@ papers:
     authors: Kraus & Cirac (2010)
     comparison: Figs. 2–24, Table I
     coverage: |-
-      All figures on the published lattices. The long-range amplitudes in Figs. 10 and 11 depend on the unstated Néel axis.
+      All figures on the published lattices. The long-range amplitudes in Figs. 10 and 11 depend on the unstated Néel axis. Figs. 15 and 17 wait for a converged rerun.
     references:
       1005-eq27: S4.E27
       1005-eq30: S5.E30
@@ -211,7 +211,7 @@ content:
   - section: "Part I — Kraus & Cirac (arXiv:1005.5284): 2D Hubbard gHFT"
 
   - text: |-
-      **Coverage (`arXiv:1005.5284`):** **25** total items · **23 / 23** numerical figures (Figs. 2–24) + **1 / 1** numerical table (Table I) compared · **1** schematic figure excluded (Fig. 1: algorithm diagrams).
+      **Coverage (`arXiv:1005.5284`):** **25** total items · **21 / 23** numerical figures (Figs. 2–24) + **1 / 1** numerical table (Table I) compared; Figs. [15][1005-fig15] and [17][1005-fig17] wait for a converged rerun · **1** schematic figure excluded (Fig. 1: algorithm diagrams).
 
   - ledger:
       guide: Figures and tables · Kraus & Cirac (2010)
@@ -267,13 +267,15 @@ content:
           tags: [compared]
         - refs: [1005-fig15]
           description: Trap-center density maps $n_{\mathrm{center}}(u, \mu)$ for $V_t = 0, 0.05, 0.1, 0.25$
-          tags: [compared]
+          tags: [partial, convergence]
+          detail: Pending a converged rerun; the stored maps come from step-capped solves
         - refs: [1005-fig16]
           description: 3D trapped density profiles $n(h, v)$ at $u = -5$ for $V_t = 0.01, 0.05, 0.1, 0.25$
           tags: [compared]
         - refs: [1005-fig17]
           description: Trapped pairing-per-particle maps over $u \in [-10, 0]$, $\mu \in [0, 5]$ with $N$ contours
-          tags: [compared]
+          tags: [partial, convergence]
+          detail: Pending a converged rerun; the stored maps come from step-capped solves
         - refs: [1005-fig18]
           description: Trapped ground-state pairing per particle vs. $u \in [-10, 10]$ at center half-filling
           tags: [compared]
@@ -285,8 +287,8 @@ content:
           tags: [compared]
         - refs: [1005-fig21]
           description: BEC–BCS linear ramp energy $E(u)$ ($u = -7 \to +7$) with insets $u = -2 \leftrightarrow +2$
-          tags: [compared]
-          detail: Slow ramps are not reproducible past $u \approx 5$, where roundoff breaks the symmetry
+          tags: [partial]
+          detail: The late repulsive part of the slow ramps is pending; roundoff breaks the symmetry there
         - refs: [1005-fig22]
           description: Pairing survival during linear ramps $u = -2 \to +2$ and $u = +2 \to -2$ ($T_f = 100, 250$)
           tags: [compared]
@@ -639,7 +641,7 @@ content:
         image: kraus_hubbard/repro_1005_fig15.webp
         alt: gaussianx 1005.5284 Fig. 15
       result: |-
-        Full $21\times 21$ grids ($u \in [-10, 10]$, $\mu \in [-5, 5]$) cover $10\times 10$ PBC ($V_t = 0$) and OBC ($V_t = 0.05, 0.1, 0.25$). On the attractive side, $n_{\mathrm{center}}$ jumps sharply from `2` to `0` across $\mu = -u/2$. On the repulsive side, a broad $n_{\mathrm{center}} = 1$ Mott–AFM wedge opens. Increasing $V_t$ shifts the center density only slightly.
+        **Pending.** The panels show $21\times 21$ grids ($u \in [-10, 10]$, $\mu \in [-5, 5]$) on $10\times 10$ PBC ($V_t = 0$) and OBC ($V_t = 0.05, 0.1, 0.25$). These maps come from step-capped solves, and the repulsive cold starts begin from an exactly symmetric antiferromagnetic seed, which the optimizer cannot leave. Many of those points stopped at the cap, so we make no comparison with the paper. Queue run `kraus-trap-maps` recomputes the maps to convergence from displaced seeds.
 
   - divider: true
 
@@ -677,7 +679,7 @@ content:
         image: kraus_hubbard/repro_1005_fig17.webp
         alt: gaussianx 1005.5284 Fig. 17
       result: |-
-        Pairing per particle $P_{\mathrm{pp}} = \frac{1}{N_{\mathrm{tot}}}\sum_{kl}|\langle a^\dagger_k a^\dagger_l\rangle|^2$ is evaluated for the ground state of the Hamiltonian in Eqs. [(30)][1005-eq30] and [(31)][1005-eq31]. The bright dilute-pairing ridge approaches `1.0` near $N \to 0$, and the $N = 50, 100, 150$ contours shift down-left as $V_t$ grows. Published Fig. 17 inverts its $N$ contours relative to Fig. 6, whereas our panels match Figs. 6 and 15.
+        **Pending.** Pairing per particle $P_{\mathrm{pp}} = \frac{1}{N_{\mathrm{tot}}}\sum_{kl}|\langle a^\dagger_k a^\dagger_l\rangle|^2$ is evaluated for the ground state of the Hamiltonian in Eqs. [(30)][1005-eq30] and [(31)][1005-eq31]. These maps come from the same step-capped solves as [Fig. 15][1005-fig15], so we make no comparison with the paper. Queue run `kraus-trap-maps` recomputes them to convergence.
 
   - divider: true
 
@@ -753,7 +755,7 @@ content:
         image: kraus_hubbard/repro_1005_fig21.webp
         alt: gaussianx 1005.5284 Fig. 21
       result: |-
-        RK4 TDVP (`evolve_ghft_ramp`) runs the main $u = -7 \to +7$ ramps ($T_f = 1, 10, 100$) and both $u = -2 \leftrightarrow +2$ insets ($T_f = 100, 250$). At $T_f = 100$, the state tracks $E_0(u)$ adiabatically across $u < 0$. Past $u = 0$, the energy flattens near `E = -158` because unitary Gaussian flow cannot enter the AFM phase. The late repulsive part is not reproducible: past $u \approx 6.7$ ($T_f = 100$) and $u \approx 4.8$ ($T_f = 250$), roundoff seeds a symmetry-breaking instability, so two runs of the same code differ in $P$ per particle by up to about `0.01` and the energy drops below the plateau. The faster ramps ($T_f = 1, 10$) reproduce bit for bit.
+        RK4 TDVP (`evolve_ghft_ramp`) runs the main $u = -7 \to +7$ ramps ($T_f = 1, 10, 100$) and both $u = -2 \leftrightarrow +2$ insets ($T_f = 100, 250$). At $T_f = 100$, the state tracks $E_0(u)$ adiabatically across $u < 0$. Past $u = 0$, the energy flattens near `E = -158` because unitary Gaussian flow cannot enter the AFM phase. The late repulsive part of the slow ramps is not reproducible: roundoff seeds a symmetry-breaking instability, so two runs of the same code differ there. Its values are pending queue run `kraus-trap-maps`. The faster ramps ($T_f = 1, 10$) reproduce bit for bit.
 
   - divider: true
 
@@ -976,7 +978,8 @@ comparison:
       limits: >-
         **The long-range spin correlations in [Figs. 10](kraus_hubbard/figs_1005/repro_1005_fig10.pdf) and
         [11](kraus_hubbard/figs_1005/repro_1005_fig11.pdf) depend on the Néel axis, which the paper does not state.** The half-filled energies in Fig. 2 agree with the
-        exact gHFT solution to `2.35e-15`.
+        exact gHFT solution to `2.35e-15`. The trap maps in Figs. 15 and 17 and the late part of the
+        slow Fig. 21 ramps are pending queue run `kraus-trap-maps`.
     - target: "2D Hubbard dispersion (`1205.5113`, Figs. 2–3 and Tables I–IV)"
       calculation: >-
         [$31\times 31$ gHFT per-$\mathbf{k}$ $\mathfrak{so}(8)$ dispersion and exact $\mathcal{O}(N)$

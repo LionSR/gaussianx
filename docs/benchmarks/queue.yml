@@ -42,6 +42,22 @@ runs:
     observables: [equal-time spin correlations, magnetic structure factor]
     compare: The digitized curves and the cos²θ fit script arrive with the digitize-lib PR. Commit them, regenerate the note's table from the script and check that it matches.
 
+  kraus-trap-maps:
+    group: resolution
+    page: hubbard
+    anchor: fig-15-10055284-trap-center-density-phase-maps-n_mathrmcenteru-mu
+    refs: [1005-fig15, 1005-fig17, 1005-fig21]
+    needs: compute
+    target:
+      lattice: 10 × 10
+      grid: 21 × 21 in (u, μ) for V_t = 0, 0.05, 0.1, 0.25
+      convergence: gradient below tolerance, seeds displaced from the symmetric antiferromagnet
+    baseline:
+      lattice: 10 × 10
+      convergence: step-capped solves from an exactly symmetric seed
+    observables: [trap-center density, pairing per particle, ramp energy]
+    compare: Recompute the Fig. 15 and Fig. 17 maps to convergence, store the converged flag for every point, and keep the lowest of the symmetric and displaced starts. Rerun the slow Fig. 21 ramps and record where they stop being reproducible. Then compare the maps and the late ramp with the paper.
+
   kraus-fsbs4-converge:
     group: resolution
     page: hubbard
