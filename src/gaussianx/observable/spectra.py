@@ -228,15 +228,16 @@ def hann_amplitude(signal: Array, dt: float, *, n_fft: int | None = None) -> tup
     return 2 * jnp.pi * jnp.fft.rfftfreq(n_fft, d=dt), amplitude
 
 
-def first_downward_zero(x, y) -> float:
-    r"""Return the first zero of sampled $y(x)$ that passes from $y \ge 0$ to $y \le 0$.
+def first_downward_zero(x, y, level: float = 0.0) -> float:
+    r"""Return the first point where sampled $y(x)$ passes from $y \ge \ell$ to $y \le \ell$.
 
-    The zero is located by linear interpolation on the first interval with
-    $y_i \ge 0 \ge y_{i+1}$. Returns NaN when no interval qualifies. Runs on the
-    host with NumPy.
+    The point is located by linear interpolation on the first interval with
+    $y_i \ge \ell \ge y_{i+1}$, where $\ell$ is `level`. Returns NaN when no interval
+    qualifies. `x` may be decreasing; the first crossing in array order is returned.
+    Runs on the host with NumPy.
     """
     x = np.asarray(x, dtype=np.float64)
-    y = np.asarray(y, dtype=np.float64)
+    y = np.asarray(y, dtype=np.float64) - level
     hits = np.flatnonzero((y[:-1] >= 0.0) & (y[1:] <= 0.0))
     if hits.size == 0:
         return float("nan")
