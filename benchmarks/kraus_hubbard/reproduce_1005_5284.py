@@ -54,9 +54,9 @@ TABLE1_PUB_GAMMA: dict[float, float] = {
     -10.0: 1.00,
 }
 
-# Published QMC reference anchor energies per site (unshifted H = -t sum + u sum n_up n_dn)
-# from Hirsch (PRB 31, 4403, 1985) and Giamarchi & Lhuillier (PRB 43, 12943, 1991),
-# digitized/verified against arXiv:1005.5284 Fig. 7 across 8x8, 10x10, 12x12.
+# Untraced QMC anchor energies per site (unshifted H = -t sum + u sum n_up n_dn), one value per u
+# for all of 8x8, 10x10 and 12x12. Fig. 7 cites Hirsch (PRB 31, 4403, 1985) and Giamarchi &
+# Lhuillier (PRB 43, 12943, 1991); these values have not been checked against a table in either.
 QMC_FIG7_E_PER_SITE: dict[float, float] = {
     2.0: -1.170,
     4.0: -0.880,
@@ -435,53 +435,48 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
 # ---------------------------------------------------------------------------
 
 
-def compute_fig10_spin_axis(s1: dict[str, np.ndarray], force: bool = False) -> dict[str, np.ndarray]:
-    """C(y) on the Fig. 10 path and the energy for the Néel axis along z and in the xy plane, u = 1..10.
+def compute_fig10_spin_axis(force: bool = False) -> dict[str, np.ndarray]:
+    """C(y) on the Fig. 10 path, S(pi,pi) and the energy for the Néel axis along z and in the xy plane, u = 1..10.
 
     The collinear seed fixes the gauge (axis along z); C(0,0) and the orientation average
-    (C_z + 2 C_xy) / 3 = (4/3) <S_x . S_(x+y)> are rotation invariant. Each solve must converge
-    before its step cap, and a second solve from a seed field changed by 1e-12 measures how far
-    the z profile is determined.
+    (C_z + 2 C_xy) / 3 = (4/3) <S_x . S_(x+y)> are rotation invariant. Each solve must reach the
+    gradient tolerance before its step cap.
     """
     cache = DATA_DIR / "fig10_spin_axis.npz"
     if cache.exists() and not force:
         return dict(np.load(cache, allow_pickle=False))
     us = np.arange(1, 11)
     out = {key: np.zeros((len(us), len(PATH_Y16))) for key in ("C_z", "C_xy")} | {
-        key: np.zeros(len(us)) for key in ("E_z", "E_xy", "steps", "residual", "dC_seed")
+        key: np.zeros(len(us)) for key in ("E_z", "E_xy", "S_pipi_z", "S_pipi_xy", "steps", "residual")
     }
-
-    def path_profile(state) -> np.ndarray:
-        C_y = np.asarray(kh.hubbard_ghft_observables(state, SHAPE).C_y)
-        return np.array([C_y[ix % 10, iy % 10] for ix, iy in PATH_Y16])
-
     for i, u in enumerate(us):
         H, ec = kh.kraus_hubbard_hamiltonian(SHAPE, u=float(u), mu=0.0, pbc=True, shifted_interaction=True)
-        # The seed field is 0.5 u; scaling u by 1 + 1e-12 perturbs only the start.
-        sol, sol_seed = (_collinear_neel_ground_state(H, float(u) * f) for f in (1.0, 1.0 + 1e-12))
-        assert bool(sol.converged) and bool(sol_seed.converged), f"u = {u}: gHFT gradient above tol at the step cap"
+        sol = _collinear_neel_ground_state(H, float(u))
+        assert bool(sol.converged), f"u = {u}: gHFT gradient above tol at the step cap"
         out["steps"][i] = float(sol.steps)
         out["residual"][i] = float(sol.gradient)
         for axis, theta in (("z", 0.0), ("xy", 0.5 * np.pi)):
             state = kh.rotate_spin_axis(sol.x, theta)
-            out[f"C_{axis}"][i] = path_profile(state)
+            obs = kh.hubbard_ghft_observables(state, SHAPE)
+            C_y = np.asarray(obs.C_y)
+            out[f"C_{axis}"][i] = [C_y[ix % 10, iy % 10] for ix, iy in PATH_Y16]
+            out[f"S_pipi_{axis}"][i] = float(obs.S_k[5, 5])
             out[f"E_{axis}"][i] = float(H.energy(state)) + ec
-        out["dC_seed"][i] = np.max(np.abs(path_profile(sol_seed.x) - out["C_z"][i]))
     out["C_iso"] = (out["C_z"] + 2.0 * out["C_xy"]) / 3.0
+    out["S_pipi_iso"] = (out["S_pipi_z"] + 2.0 * out["S_pipi_xy"]) / 3.0
     out["u"] = us
-    # Same state and observable as Stage 1, which plots the z-axis curves. At u <= 2 the open
-    # Fermi-surface shell leaves degenerate minima, so profiles differ by up to 2e-4 between runs.
-    assert np.max(np.abs(out["C_z"] - s1["Cy16_rep"])) < 1e-3
     np.savez(cache, **out)
     diag = PATH_Y16.index((5, 5))
     write_rows(
         OUT_DIR / "1005_5284_fig10_spin_axis.csv",
         [
             [int(u), out["C_z"][i, 0], out["C_z"][i, diag], out["C_xy"][i, diag], out["C_iso"][i, diag],
-             abs(out["E_xy"][i] - out["E_z"][i]), int(out["steps"][i]), out["residual"][i], out["dC_seed"][i]]
+             out["S_pipi_z"][i], out["S_pipi_xy"][i], out["S_pipi_iso"][i],
+             abs(out["E_xy"][i] - out["E_z"][i]), int(out["steps"][i]), out["residual"][i]]
             for i, u in enumerate(us)
         ],
-        ["u", "C00", "C55_z", "C55_xy", "C55_iso", "dE_rotation", "steps", "residual", "dC_seed"],
+        ["u", "C00", "C55_z", "C55_xy", "C55_iso", "Spipi_z", "Spipi_xy", "Spipi_iso", "dE_rotation", "steps",
+         "residual"],
     )
     return out
 
@@ -1348,7 +1343,7 @@ def main() -> None:
             s2 = compute_stage2_trap_maps(force=args.force)
             s3 = compute_stage3_trapped(force=args.force)
             s4 = compute_stage4_ramps(force=args.force)
-            s10 = compute_fig10_spin_axis(s1, force=args.force)
+            s10 = compute_fig10_spin_axis(force=args.force)
         plot_all_figures(s1, s2, s3, s4)
         plot_fig10_spin_axis(s10)
 

@@ -82,8 +82,8 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
 - [ ] **[Dolgirev et al. (2021) · Fig. 3(c–f)](https://sirui-lu.com/gaussianx/benchmarks/polarons/dolgirev_qu_fermi_polaron/#2008-fig3)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-dolgirev-ramsey)<br>
     **Partial** **System size** Compare the time traces and peak positions at both momenta.
 
-- [ ] **[Kraus & Cirac (2010) · Fig. 10](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/kraus_hubbard/#fig-10-10055284-equal-time-spinspin-correlation-function-cmathbfy)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-kraus-spin-profile)<br>
-    **Convention** Compare the profile along the published path, returning along the diagonal. Digitize the published curves and take one Néel axis angle per u from the diagonal plateau and C(0,0), then check the axial points.
+- [ ] **[Kraus & Cirac (2010) · Figs. 10–11](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/kraus_hubbard/#fig-10-10055284-equal-time-spinspin-correlation-function-cmathbfy)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-kraus-spin-profile)<br>
+    **Convention** Compare the profile along the published path, returning along the diagonal. Digitize the published curves and take one Néel axis angle per u from the diagonal plateau and C(0,0), then check the axial points and the Fig. 11 peak S(π,π).
 
 - [ ] **[Wahl, Haßler, Tu, Cirac & Schuch (2014) · Fig. 2](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-2)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wahl-bulk)<br>
     **Partial** **System size** Compare the axial and diagonal slopes with the smaller grid at matching separations.

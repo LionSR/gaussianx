@@ -249,7 +249,7 @@ runs:
     group: resolution
     page: hubbard
     anchor: fig-10-10055284-equal-time-spinspin-correlation-function-cmathbfy
-    refs: [1005-fig10]
+    refs: [1005-fig10, 1005-fig11]
     needs: data
     target:
       lattice: 10 × 10
@@ -259,8 +259,8 @@ runs:
     baseline:
       lattice: 10 × 10
       neel_axis: along z, perpendicular to z and averaged over directions
-    observables: [equal-time spin correlations, local moment]
-    compare: Compare the profile along the published path, returning along the diagonal. Digitize the published curves and take one Néel axis angle per u from the diagonal plateau and C(0,0), then check the axial points.
+    observables: [equal-time spin correlations, local moment, magnetic structure factor]
+    compare: Compare the profile along the published path, returning along the diagonal. Digitize the published curves and take one Néel axis angle per u from the diagonal plateau and C(0,0), then check the axial points and the Fig. 11 peak S(π,π).
     tags: [convention]
 
   wahl-bulk:

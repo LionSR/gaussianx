@@ -10,7 +10,12 @@ comparison: >-
   z value (0.060 at u = 1, 0.597 at u = 5, 0.861 at u = 10) to at most 0.009. The orientation average
   is 0.026, 0.199 and 0.287. Read by eye, the published C(0,0) agrees with ours (0.535 at u = 1, 0.930
   at u = 10), while the published diagonal plateau is about 0.02 at u = 1 (close to the orientation
-  average) and about 0.80 at u = 10 (close to the z axis).
+  average) and about 0.80 at u = 10 (close to the z axis). Fig. 11 shows the same effect: S(pi, pi) is 7.7
+  (z), 1.0 (in plane) and 3.2 (average) at u = 1 and 86.2 along z at u = 10, against published peaks of
+  about 3 and 80. One cos^2(theta) per u, read from the Fig. 10 plateau (0.31, 0.54, 0.65, 0.67 for
+  u = 1-4 and 0.94 at u = 10), predicts the published C(1,0) to about 0.01 and the Fig. 11 peaks
+  (3.1, 9.9, 21.8, 32.6, 81). All published values are figure readings. Every gHFT solve reaches the
+  gradient tolerance 1e-11 in 10 to 40 of 800 steps.
 limits: >-
   The published values are read by eye; no digitizer exists for this figure. The paper does not state
   the Néel axis, and no single axis reproduces the published plateaus for all u. The next step is to
