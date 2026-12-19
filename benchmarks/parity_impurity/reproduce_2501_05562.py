@@ -1940,7 +1940,6 @@ def plot_fig9() -> None:
     tr = np.load(DATA_DIR / "fig9_a_traces.npz")
     dfb = pd.read_csv(DATA_DIR / "fig9_b_GV.csv")
     dfc = pd.read_csv(DATA_DIR / "fig9_c_GU.csv").sort_values("U")
-    L = int(tr["L_lead"])
     t = tr["t"]
 
     fig = Figure(figsize=(11.6, 3.85), layout="none")
@@ -1961,7 +1960,7 @@ def plot_fig9() -> None:
     ax_a2.set(xlim=(max(12.0, float(t[-1]) - 10.0), float(t[-1])), xlabel=r"$t$")
     ax_a2.tick_params(labelleft=False)
     ax_a2.legend(loc="upper right", fontsize=7.6)
-    fig.text(0.20, 0.93, rf"(a) Regime IV $I(t)$ ($J=2, N={2*L}$)", ha="center", fontsize=9.8)
+    fig.text(0.20, 0.93, r"(a) Regime IV $I(t)$ ($J=2$)", ha="center", fontsize=9.8)
 
     # (b) G(V) + log-log inset (2 - G) for U=0 (both J=2 and J=3)
     ax_b = fig.add_subplot(gs[0, 1])
@@ -1973,7 +1972,7 @@ def plot_fig9() -> None:
             ax_b.plot(s0["V"], s0["G"], ls=ls, marker=mk, color=plotting.BLUE, mfc=("white" if mk == "o" else plotting.BLUE), ms=ms, lw=lw, label=rf"$U=0, J={int(Jv)}$")
         if len(s2):
             ax_b.plot(s2["V"], s2["G"], ls=ls, marker=mk, color=plotting.RUST, mfc=("white" if mk == "o" else plotting.RUST), ms=ms, lw=lw, label=rf"$U=2, J={int(Jv)}$")
-    ax_b.set(xlim=(0.0, 2.05), ylim=(0.55, 2.55), xlabel=r"Bias $V$", ylabel=r"$G\;[e^2 / h]$", title=r"(b) Steady-state conductance $G(V)$")
+    ax_b.set(xlim=(0.0, 2.05), ylim=(0.25, 2.75), xlabel=r"Bias $V$", ylabel=r"$G\;[e^2 / h]$", title=r"(b) Steady-state conductance $G(V)$")
     ax_b.legend(loc="upper right", ncol=2, fontsize=6.6, columnspacing=0.6, handlelength=1.4)
 
     ins_b = ax_b.inset_axes([0.19, 0.14, 0.42, 0.39])

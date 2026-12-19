@@ -29,7 +29,7 @@ JAX_PLATFORMS=cpu .venv/bin/python -u benchmarks/parity_impurity/bench_fig3_sc_k
 # 4. Fig. 4 — Pure Anderson parity spin correlations and 3-peak Kondo spectral function
 JAX_PLATFORMS=cpu .venv/bin/python -u benchmarks/parity_impurity/bench_fig4_anderson_parity.py
 
-# arXiv:2501.05562 (all 13 figures; --figs selects, --cluster uses the published sizes)
+# arXiv:2501.05562 (all 13 figures; --figs selects; --cluster uses 401 chain sites and 41 x 41, and 100 sites per lead for the two-lead figures)
 JAX_PLATFORMS=cpu .venv/bin/python -u benchmarks/parity_impurity/reproduce_2501_05562.py --figs 1 2 11
 
 # arXiv:1904.00932 (Figs. 3-11)
