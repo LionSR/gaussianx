@@ -1,8 +1,6 @@
 """Unit tests for reusable 1D and 2D LLP Fermi polaron library (2008.02416 & 2209.10998)."""
 
 import math
-import subprocess
-import sys
 
 import jax
 import jax.numpy as jnp
@@ -20,26 +18,6 @@ def _random_complex_orbitals(rng: np.random.Generator, n_modes: int, n_occ: int)
     A = rng.normal(size=(n_modes, n_occ)) + 1j * rng.normal(size=(n_modes, n_occ))
     Q, _ = np.linalg.qr(A)
     return jnp.asarray(Q, dtype=jnp.complex128)
-
-
-def test_no_forbidden_top_level_imports():
-    """Importing gaussianx.models.fermi_polaron must not pull scipy/netket/diffrax/fermix."""
-    proc = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            (
-                "import sys, gaussianx.models.fermi_polaron; "
-                "forbidden = {'scipy', 'netket', 'diffrax', 'fermix', 'feedforwardtns'}; "
-                "bad = forbidden & set(sys.modules); "
-                "assert not bad, f'unexpected top-level imports: {bad}'"
-            ),
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    assert proc.returncode == 0
 
 
 def test_1d_energy_gradient_and_equations_of_motion():

@@ -197,7 +197,8 @@ def test_cavity_kondo_exact_fock_ed_crosscheck():
         H_v = ck.CavityKondoHamiltonian.from_ring(
             n_cutoff=1, n_electrons=6, j=0.8, eta=1.5, L=5.0, sigma_x_imp=-1.0
         )
-        res = ck.solve_cavity_kondo_ground(H_v, U_sing, gtol=1e-11)
+        # At the second tolerance the descent stalls next to the saddle point at +0.976.
+        energies = [ck.solve_cavity_kondo_ground(H_v, U_sing, gtol=gtol).energy for gtol in (1e-11, 1e-15)]
         # Build exact H_full for H_v and project to N_e = 3 sector
         eps_np = np.asarray(H_v.eps_k)
         k_np = np.asarray(H_v.k_vec)
@@ -216,8 +217,8 @@ def test_cavity_kondo_exact_fock_ed_crosscheck():
         N_diag = np.diag(np.kron(I2, N_tot)).real
         idx3 = np.where(np.isclose(N_diag, 3.0))[0]
         e_ed_gs = float(np.linalg.eigvalsh(H_full[np.ix_(idx3, idx3)])[0])
-        assert res.energy >= e_ed_gs - 1e-11
-        assert abs(res.energy - e_ed_gs) < 0.05
+        assert min(energies) >= e_ed_gs - 1e-11
+        assert max(energies) - e_ed_gs < 0.05
 
 
 @pytest.mark.slow

@@ -167,7 +167,7 @@ def solve_two_lead_equilibrium(
         tu0, td0 = H_e.spin_numbers(st_e)
         H_pen = H_e.with_number_penalty(st_e, op_pen, target_n_up=float(round(float(tu0))), target_n_dn=float(round(float(td0))))
         st_e = ah.solve_anderson_holstein_ground(
-            H_pen, st_e, tol=tol, max_steps=max_steps, real_equilibrium=True, raise_on_unconverged=True
+            H_pen, st_e, tol=tol, max_steps=max_steps, real_equilibrium=True, auto_static=False, raise_on_unconverged=True
         ).state
 
     st_2L, gam_2L = ah.unfold_even_to_two_leads(st_e, L_lead, gamma_even=gam_e)

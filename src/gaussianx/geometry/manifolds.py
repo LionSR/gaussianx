@@ -1,9 +1,9 @@
 r"""Layer-0 Riemannian manifold protocols and pure-JAX array retractions.
 
-Provides stateless manifold descriptors (`EuclideanManifold`, `GrassmannManifold`)
+Provides stateless manifold descriptors (`EuclideanManifold`, `GrassmannManifold`, `UnitaryGroupManifold`)
 and pure-JAX array retractions (`retract_orthonormal`, `retract_hfb_uv`,
 `retract_bloch`) shared by Layer-1 variational states and Layer-3 Riemannian
-minimizers. Depends only on JAX and `gaussianx.geometry.tangent`.
+minimizers.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from ..gaussian.fermions import cayley_unitary
 from .tangent import qr_orthonormalize, symmetric_function
 
 
@@ -148,11 +149,7 @@ def retract_bloch(
 
 @runtime_checkable
 class Manifold(Protocol):
-    """Structural protocol for stateless Layer-0 Riemannian manifold descriptors."""
-
-    def retract(self, x: Any) -> Any:
-        """Project `x` back onto the manifold."""
-        ...
+    """Operations needed for minimization on a manifold of matrices or frames."""
 
     def retract_step(self, x: Any, tangent: Any, step: float | Array) -> Any:
         """Advance `x` along `tangent` by `step` and retract onto the manifold."""
@@ -162,21 +159,10 @@ class Manifold(Protocol):
         r"""Map a JAX Wirtinger gradient `euc_grad` to the Riemannian gradient in $T_x \mathcal{M}$."""
         ...
 
-    def inner(self, x: Any, u: Any, v: Any) -> Array:
-        r"""Real Riemannian inner product $\langle u, v \rangle_x$ on $T_x \mathcal{M}$."""
-        ...
-
-    def transport(self, x: Any, to_x: Any, tangent: Any) -> Any:
-        r"""Vector transport of `tangent` from $T_x \mathcal{M}$ to $T_{\mathrm{to\_x}} \mathcal{M}$."""
-        ...
-
 
 @dataclass(frozen=True, slots=True)
 class EuclideanManifold:
     """Flat Euclidean PyTree manifold with standard real Frobenius metric."""
-
-    def retract(self, x: Any) -> Any:
-        return x
 
     def retract_step(self, x: Any, tangent: Any, step: float | Array) -> Any:
         return jax.tree.map(lambda a, da: (a + step * da).astype(a.dtype), x, tangent)
@@ -190,14 +176,6 @@ class EuclideanManifold:
 
     def riemannian_grad(self, x: Any, euc_grad: Any) -> Any:
         return jax.tree.map(_wirtinger_to_euc, x, euc_grad)
-
-    def inner(self, x: Any, u: Any, v: Any) -> Array:
-        del x
-        return _tree_frob_inner(u, v)
-
-    def transport(self, x: Any, to_x: Any, tangent: Any) -> Any:
-        del x
-        return self.project_tangent(to_x, tangent)
 
 
 @dataclass(frozen=True, slots=True)
@@ -247,9 +225,6 @@ class GrassmannManifold:
             )
         return [jnp.asarray(wl, dtype=rdtype) for wl in w_raw], u_treedef, rdtype
 
-    def retract(self, x: Any) -> Any:
-        return jax.tree.map(lambda u: self._retract_leaf(u).astype(u.dtype), x)
-
     def retract_step(self, x: Any, tangent: Any, step: float | Array) -> Any:
         return jax.tree.map(
             lambda u, du: self._retract_leaf(u + step * du).astype(u.dtype),
@@ -274,24 +249,34 @@ class GrassmannManifold:
         ]
         return jax.tree.unflatten(treedef, gr_leaves)
 
-    def inner(self, x: Any, u: Any, v: Any) -> Array:
-        w_leaves, _, rdtype = self._weight_leaves(x)
-        acc = jnp.asarray(0.0, dtype=rdtype)
-        for w_l, la, lb in zip(
-            w_leaves, jax.tree.leaves(u), jax.tree.leaves(v), strict=True
-        ):
-            acc = acc + w_l * jnp.asarray(jnp.real(jnp.sum(la.conj() * lb)), dtype=rdtype)
-        return acc
 
-    def transport(self, x: Any, to_x: Any, tangent: Any) -> Any:
-        del x
-        return self.project_tangent(to_x, tangent)
+@dataclass(frozen=True, slots=True)
+class UnitaryGroupManifold:
+    r"""Complex unitary Lie group $\mathrm{U}(d)$ (or parity-blocked $\mathrm{U}(2)\oplus\mathrm{U}(2)$) with Cayley retraction."""
+
+    parity_mask: Array | None = None
+
+    def project_algebra(self, A: Array) -> Array:
+        r"""Project onto the skew-Hermitian generators allowed by the parity mask."""
+        K = 0.5 * (A - A.conj().mT)
+        if self.parity_mask is not None:
+            K = K * self.parity_mask
+        return K
+
+    def riemannian_grad(self, U: Array, euc_grad: Array) -> Array:
+        A = U.conj().mT @ _wirtinger_to_euc(U, euc_grad)
+        return self.project_algebra(A).astype(U.dtype)
+
+    def retract_step(self, U: Array, K: Array, step: float | Array) -> Array:
+        K_u = self.project_algebra(K)
+        return U @ cayley_unitary(K_u, step)
 
 
 __all__ = [
     "EuclideanManifold",
     "GrassmannManifold",
     "Manifold",
+    "UnitaryGroupManifold",
     "polar_retract",
     "project_grassmann",
     "project_hfb_uv",
