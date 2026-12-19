@@ -14,7 +14,7 @@ from jax import Array
 from .. import dynamics
 from ..gaussian import fermions
 from ..geometry.tangent import real_chart
-from ..solvers import Minimum, SolveResult
+from ..solvers import SolveResult
 from ..vqs._base import fermion_field
 from ..vqs.gaussian import FermionGaussian
 from ._base import ManifoldProblem, _tree_all_finite
@@ -52,7 +52,7 @@ def riemannian_armijo(
     c1: float = 1.0e-4,
     max_backtracks: int = 6,
     adaptive: bool = True,
-) -> Minimum:
+) -> SolveResult:
     r"""Apply Optimistix backtracking to a prescribed physical descent.
 
     The model supplies $(v,\|v\|,f'(0))$ for the curve $f(t)=E(R_x(tv))$.
@@ -119,7 +119,7 @@ def riemannian_armijo(
     start = (x0, value, grad, initial, 1.0, state, 0, 0)
     x, value, grad, _, _, _, steps, _ = jax.lax.while_loop(running, trial, start)
     norm = grad_norm_fn(grad)
-    return Minimum(x, value, norm, steps, (norm <= tol) & jnp.isfinite(value))
+    return SolveResult(x, norm, steps, (norm <= tol) & jnp.isfinite(value), value)
 
 
 @jax.jit(static_argnames=("max_steps",))

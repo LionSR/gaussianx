@@ -197,7 +197,7 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
             sol_b, st_b = db.solve_dipolar_gst(
                 grid_hi, 700.0, g0, species164.c_dd, species164.g3, init=prev_st, compiled_solver=solver_hi
             )
-            if float(sol_b.value) < float(sol_a.value):
+            if float(sol_b.objective) < float(sol_a.objective):
                 sol, st = sol_b, st_b
         prev_st = st
         obs = db.dipolar_observables(grid_hi, st, species164, float(eps), r_profile=r_eval, z_profile=z_eval)
@@ -242,7 +242,7 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
                 grid_hi, 1000.0, g0, species164.c_dd, species164.g3,
                 fc_init=0.45, sigma_r=0.11, sigma_z=1.0, compiled_solver=solver_hi,
             )
-            if float(sol2.value) < float(sol.value):
+            if float(sol2.objective) < float(sol.objective):
                 sol, st = sol2, st2
         prev_st = st
         obs = db.dipolar_observables(grid_hi, st, species164, eps)
@@ -273,7 +273,7 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
                 grid_hi, Nv, g0_192, species164.c_dd, species164.g3,
                 fc_init=0.45, sigma_r=0.11, sigma_z=1.0, compiled_solver=solver_hi,
             )
-            if float(sol2.value) < float(sol.value):
+            if float(sol2.objective) < float(sol.objective):
                 sol, st = sol2, st2
         prev_st = st
         cut_N_fc[i] = float(st.coherent_fraction())
@@ -317,7 +317,7 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
                     grid_pd, Nv, g0, species164.c_dd, species164.g3,
                     fc_init=alt_fc, sigma_r=0.09, sigma_z=0.90, compiled_solver=solver_pd,
                 )
-                if float(sol2.value) < float(sol.value):
+                if float(sol2.objective) < float(sol.objective):
                     sol, st = sol2, st2
             prev_in_row = st
             top_row_states[iE] = st
@@ -423,7 +423,7 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
             mid = 0.5 * (lo_m + hi_m)
             sol = solve_egpe_jit(psi0_egpe * np.sqrt(mid), mid, g0, species162_egpe.c_dd, gamma_qf)
             dy162_egpe_converged[idx] &= bool(sol.converged)
-            p = sol.x * jnp.sqrt(mid / jnp.maximum(jnp.dot(sol.x, sol.x), 1e-30))
+            p = sol.value * jnp.sqrt(mid / jnp.maximum(jnp.dot(sol.value, sol.value), 1e-30))
             Et, mu = db.egpe_energy_and_mu(grid_162_egpe, p, g0, species162_egpe.c_dd, gamma_qf)
             n2d = (np.asarray(p) ** 2 / (2.0 * np.pi * W_egpe)).reshape(grid_162_egpe.Nr, grid_162_egpe.Nz_half)
             is_loc = (float(np.max(n2d[:, -2:])) < 0.05 * float(np.max(n2d))) and (float(mu) < 0.0)
@@ -438,7 +438,7 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
             mid = 0.5 * (lo_e + hi_e)
             sol = solve_egpe_jit(psi0_egpe * np.sqrt(mid), mid, g0, species162_egpe.c_dd, gamma_qf)
             dy162_egpe_converged[idx] &= bool(sol.converged)
-            if float(sol.value) < 0.0:
+            if float(sol.objective) < 0.0:
                 hi_e = mid
             else:
                 lo_e = mid

@@ -765,10 +765,10 @@ def make_dipolar_gst_solver(
     gtol: float = 1e-4,
     max_steps: int = 300,
     memory: int = 15,
-) -> Callable[..., tuple[minimizers.Minimum, DipolarGSTState]]:
+) -> Callable[..., tuple[minimizers.SolveResult, DipolarGSTState]]:
     r"""Compile a reusable `jax.jit` Sphere-$S$ L-BFGS ground-state solver bound to `grid`.
 
-    Returns a compiled callable `solve(x0, N_target, g0, c_dd, g3) -> (Minimum, DipolarGSTState)`
+    Returns a compiled callable `solve(x0, N_target, g0, c_dd, g3) -> (SolveResult, DipolarGSTState)`
     that can be invoked across parameter sweeps without recompilation.
     """
     D = grid.D
@@ -792,7 +792,7 @@ def make_dipolar_gst_solver(
             max_steps=max_steps,
             memory=memory,
         )
-        st = unpack_gst_state(sol.x, D, m_max, N_target)
+        st = unpack_gst_state(sol.value, D, m_max, N_target)
         return sol, st
 
     return _solve
@@ -813,10 +813,10 @@ def solve_dipolar_gst(
     max_steps: int = 300,
     memory: int = 15,
     compiled_solver=None,
-) -> tuple[minimizers.Minimum, DipolarGSTState]:
+) -> tuple[minimizers.SolveResult, DipolarGSTState]:
     r"""Minimize the full multimode dipolar GST energy at fixed atom number $N$.
 
-    Returns `(sol, state)` where `sol` is a `gaussianx.minimizers.Minimum` and
+    Returns `(sol, state)` where `sol` is a `gaussianx.minimizers.SolveResult` and
     `state` is the converged `DipolarGSTState`.
     """
     if init is None:
@@ -1170,7 +1170,7 @@ def solve_squeezed_coherent_gpe(
     sigma_z: float = 0.90,
     gtol: float = 1e-6,
     max_steps: int = 400,
-) -> tuple[minimizers.Minimum, Array, Array]:
+) -> tuple[minimizers.SolveResult, Array, Array]:
     r"""Minimize the two-wavefunction squeezed-coherent effective GPE energy (Eq. 8 / SM3).
 
     Restricts the squeezed sector to a single spatial mode $\phi_s(\rho, z)$ alongside
@@ -1222,7 +1222,7 @@ def solve_squeezed_coherent_gpe(
         return E_kin + E_2B + E_3B
 
     sol = jax.jit(lambda x: minimizers.lbfgs(_loss, x, gtol=gtol, max_steps=max_steps, memory=15))(y0)
-    phi_c, phi_s = _unpack(sol.x)
+    phi_c, phi_s = _unpack(sol.value)
     return sol, phi_c, phi_s
 
 
