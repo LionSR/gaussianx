@@ -7,7 +7,7 @@ the integration loop queries.
 from collections.abc import Callable
 from dataclasses import dataclass, field
 import inspect
-from typing import Any, ClassVar, NamedTuple
+from typing import Any, ClassVar
 
 import jax
 import jax.numpy as jnp
@@ -165,15 +165,6 @@ def relax_stationary(
         retract_every=retract_every,
         retract_fn=retract_fn,
     )
-
-
-# Remains only for `models.boson_kondo.solve_ground_state`.
-class StationaryPoint[S](NamedTuple):
-    """Stationary point of the projected flow (local stationarity only; does not certify a global minimum)."""
-
-    state: S
-    steps: int
-    residual: float
 
 
 @dataclass(frozen=True, slots=True)
