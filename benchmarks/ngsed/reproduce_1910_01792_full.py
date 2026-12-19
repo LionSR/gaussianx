@@ -5,7 +5,7 @@ Runs locally on the C4-symmetric 8-site tilted periodic cluster (N=8, D_e=4,900)
 with exact 4x4 calculations for adiabatic MFT (Fig. 12) and variational NGS+GS /
 finite-T FEFVM Holstein checks (Figs. 11, 15), plus 10-site closed-shell PBC
 (N=10, D_e=63,504) for the 2-hole doped cut (Fig. 10) and intermediate pairing check.
-`--fig2-4x4 U` runs the Fig. 2 iteration history on the published half-filled 4x4 cluster (D_e=1.66e8).
+The published half-filled 4x4 cluster (D_e=1.66e8) is not run: its first NGSED step exceeded 200 GB.
 """
 
 from __future__ import annotations
@@ -177,10 +177,7 @@ FIG2_LAMBDA, FIG2_OMEGA = 2.0, 5.0
 
 
 def fig2_history(lattice: PeriodicLattice, n_spin: int, u_val: float, iterations: int = 18):
-    """Fig. 2: observables after each alternating NGSED step from the bare Hubbard ground state (k = 0).
-
-    Yields one row per step, so a long run can be written as it goes.
-    """
+    """Fig. 2: one row of observables per alternating NGSED step, from the bare Hubbard ground state (k = 0)."""
     g = math.sqrt(FIG2_LAMBDA * FIG2_OMEGA)
     kw = dict(U=u_val, omega=FIG2_OMEGA, g=g)
 
@@ -191,20 +188,10 @@ def fig2_history(lattice: PeriodicLattice, n_spin: int, u_val: float, iterations
     st = solve_ngsed_ground(lattice, n_spin, n_spin, U=u_val, omega=FIG2_OMEGA, g=0.0, max_iter=2)
     yield row(0, st)
     st = solve_ngsed_ground(lattice, n_spin, n_spin, **kw, init_lam_frac=0.05, multi_start=False, max_iter=1, tol=0.0)
-    for k in range(1, iterations + 1):
-        if k > 1:
-            st = solve_ngsed_ground(lattice, n_spin, n_spin, **kw, init_state=st, max_iter=1, tol=0.0)
+    yield row(1, st)
+    for k in range(2, iterations + 1):
+        st = solve_ngsed_ground(lattice, n_spin, n_spin, **kw, init_state=st, max_iter=1, tol=0.0)
         yield row(k, st)
-
-
-def compute_fig2_4x4(u_val: float, iterations: int) -> None:
-    """Fig. 2 on the published half-filled 4 x 4 cluster, one coupling per run, written after every step."""
-    path = DATA_DIR / f"fig2_conv_4x4_u{u_val:g}.csv"
-    rows = []
-    for row in fig2_history(PeriodicLattice.square(4, 4), 8, u_val, iterations):
-        rows.append(row)
-        pd.DataFrame(rows).to_csv(path, index=False)
-        print(f"[1910 Fig 2, 4x4] {row}", flush=True)
 
 
 def compute_all(resume: bool = False) -> None:
@@ -1018,13 +1005,8 @@ def main() -> None:
     p = argparse.ArgumentParser(description="Reproduce arXiv:1910.01792 Figs. 2–17 (1-to-1).")
     p.add_argument("--plot-only", action="store_true")
     p.add_argument("--resume", action="store_true")
-    p.add_argument("--fig2-4x4", type=float, metavar="U", help="only run Fig. 2 on the 4 x 4 cluster at this u")
-    p.add_argument("--iterations", type=int, default=18)
     args = p.parse_args()
     with jax.enable_x64():
-        if args.fig2_4x4 is not None:
-            compute_fig2_4x4(args.fig2_4x4, args.iterations)
-            return
         if not args.plot_only:
             compute_all(resume=args.resume)
         plot_all()
