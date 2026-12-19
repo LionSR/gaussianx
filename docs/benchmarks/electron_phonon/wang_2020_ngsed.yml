@@ -61,6 +61,8 @@ citation: |-
 method: |-
   The papers used multi-node Arnoldi runs on $4 \times 4$ clusters. The electronic basis has $1.66 \times 10^8$ states at half filling and $1.31 \times 10^8$ at $12.5\%$ doping. Our NGSED and Kählerized TD-NGSED runs use a tilted, periodic eight-site cluster with $C_4$ symmetry and $4{,}900$ states at half filling or $3{,}136$ when doped. Selected cuts use a closed-shell ten-site cluster with $63{,}504$ states.
 
+  Each NGSED solve alternates a matter solve with a phonon step, at most 120 times by default. The excitation gaps stored for the 1910.01792 cuts do not depend on this cap at the points checked with `gap_steps.py`: on eight sites at $\omega = 5t$, $\lambda = 4$, $u = 10$ the solve converges after 14 steps and gives $\Delta E/N = 0.011981\,t$ with caps of 40, 120 and 400 (at $u = 8.1$: 18 steps, $0.003120\,t$ for all three), equal to the stored values.
+
   The $4 \times 4$ checks cover finite-temperature free energy ([Fig. A1][1910-figa1]), adiabatic mean field ([Fig. B1][1910-figb1]) and the pure Holstein limit ([Fig. D1][1910-figd1]).
 
 modules: |-

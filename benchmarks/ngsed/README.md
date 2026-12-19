@@ -19,6 +19,7 @@ PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/ngsed/reproduce_
 PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/ngsed/fig1_validation_holstein.py
 PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/ngsed/fig2_hh_phase_diagram.py
 PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/ngsed/fig3_td_ngsed_pump.py
+PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/ngsed/gap_steps.py tilted_8 4 --omega 5 --lam 4 --u 10  # energy and gap of one point at 40, 120 and 400 alternating steps
 ~~~
 
 The `fig*` scripts accept `--lattice tilted_8|tilted_10|square_2x2|square_4x4` and `--only-plot`. [`clusters.py`](clusters.py) selects the clusters by name and passes the QuSpin matter backend (`gaussianx.ed.QuSpinEDBackend` in the sectors of momentum and spin flip) to the `gaussianx.models.ngsed` functions.
