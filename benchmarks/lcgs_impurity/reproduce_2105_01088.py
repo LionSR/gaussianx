@@ -53,11 +53,13 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import equinox as eqx
 import jax
 
 jax.config.update("jax_enable_x64", True)
@@ -221,6 +223,69 @@ def get_siam_solver(L: int, R: int, *, with_var: bool = True, with_corr: bool = 
 
         _SIAM_SOLVER_CACHE[key] = _solve
     return _SIAM_SOLVER_CACHE[key]
+
+
+def siam_staged_seed(
+    tm: np.ndarray, U_j: jax.Array, R: int, rng: np.random.Generator, ladder: tuple[int, ...], final_steps: int
+) -> GaussianSum:
+    """Grow a SIAM state from the UHF seed through the ranks in `ladder` to R (70 steps per rank, `final_steps` at R)."""
+    st = lcgs_impurity.siam_seed(tm)
+    for r_st in [r for r in ladder if r < R] + [R]:
+        while st.n_branches < r_st:
+            st = siam_expand_by_one(st, rng, scale=0.35, win=16)
+        solver_r = get_siam_solver(tm.shape[0], r_st, with_var=False, with_corr=False)
+        st, E_st, *_ = solver_r(
+            jnp.asarray(tm), U_j, st, jnp.asarray(final_steps if r_st == R else 70, dtype=jnp.int32)
+        )
+        jax.block_until_ready(E_st)
+    return st
+
+
+def siam_shape_like(tm: np.ndarray, R: int) -> GaussianSum:
+    """An unoptimized R-branch SIAM state, only as the structure for loading checkpoints."""
+    st, rng = lcgs_impurity.siam_seed(tm), np.random.default_rng(0)
+    while st.n_branches < R:
+        st = siam_expand_by_one(st, rng, scale=0.35, win=16)
+    return st
+
+
+class SweepCheckpoint:
+    """Checkpoint of a continuation sweep, written after every coupling (a paper-size coupling takes hours).
+
+    Holds the sweep's start state, the last finished state and the per-coupling records (which include a
+    `done` mask). A restart resumes only for the same couplings and step budgets (`key`); the files are
+    removed once the finished data are saved.
+    """
+
+    def __init__(self, cache_path: Path, key: list[float], rec: dict[str, np.ndarray]):
+        self.states = cache_path.with_name(cache_path.stem + "_checkpoint.eqx")
+        self.arrays = cache_path.with_name(cache_path.stem + "_checkpoint.npz")
+        self.key = np.asarray(key, dtype=np.float64)
+        self.rec = rec
+
+    def load(self, like: GaussianSum) -> tuple[GaussianSum, GaussianSum] | None:
+        if not self.arrays.exists():
+            return None
+        saved = dict(np.load(self.arrays))
+        if not np.array_equal(saved.pop("key"), self.key):
+            return None
+        for name, value in saved.items():
+            self.rec[name][...] = value
+        print(f"  Resuming from {self.arrays.name}: {int(self.rec['done'].sum())} couplings done")
+        return eqx.tree_deserialise_leaves(self.states, (like, like))
+
+    def save(self, st_start: GaussianSum, st_last: GaussianSum) -> None:
+        self.arrays.parent.mkdir(parents=True, exist_ok=True)
+        tmp_states, tmp_arrays = self.states.with_suffix(".tmp.eqx"), self.arrays.with_suffix(".tmp.npz")
+        eqx.tree_serialise_leaves(tmp_states, (st_start, st_last))
+        with open(tmp_arrays, "wb") as fh:
+            np.savez(fh, key=self.key, **self.rec)
+        os.replace(tmp_states, self.states)
+        os.replace(tmp_arrays, self.arrays)
+
+    def clear(self) -> None:
+        self.states.unlink(missing_ok=True)
+        self.arrays.unlink(missing_ok=True)
 
 
 _TCK_SOLVER_CACHE: dict[tuple[int, int], Any] = {}
@@ -669,38 +734,46 @@ def compute_fig4(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
     ug_list = cfg.fig4_ug_list
     print(f"=== [Fig 4] SIAM L={L_uni}+L_W={L_w} (lam={lam}), R={R}, U/Gamma={ug_list} ===")
 
+    n_u = len(ug_list)
+    rec = {
+        "C_all": np.zeros((n_u, L_tot)),
+        "E_all": np.zeros(n_u),
+        "Sig_end": np.zeros(n_u),
+        "xi_01": np.zeros(n_u),
+        "steps_all": np.zeros(n_u, dtype=np.int32),
+        "residual_all": np.zeros(n_u),
+        "converged_all": np.zeros(n_u, dtype=bool),
+        "done": np.zeros(n_u, dtype=bool),
+    }
+    C_all, E_all, Sig_end, xi_01 = (rec[k] for k in ("C_all", "E_all", "Sig_end", "xi_01"))
+    steps_all, residual_all, converged_all, done = (
+        rec[k] for k in ("steps_all", "residual_all", "converged_all", "done")
+    )
+
     # Build clean R-branch state at U/Gamma = 5.0 via staged growth 1 -> 2 -> 4 -> ... -> R
-    t0 = time.perf_counter()
     tm5, U_vec, _ = lcgs_impurity.siam_chain(L_uni, 1.0, 5.0, t=1.0, L_wilson=L_w, lam=lam)
     U_j = jnp.asarray(U_vec)
-    rng = np.random.default_rng(42)
-    st = lcgs_impurity.siam_seed(tm5)
-    stages = [r for r in (1, 2, 4, 6, 8, 10, 12) if r < R] + [R]
-    for r_st in stages:
-        while st.n_branches < r_st:
-            st = siam_expand_by_one(st, rng, scale=0.35, win=16)
-        solver_r = get_siam_solver(L_tot, r_st, with_var=False, with_corr=False)
-        n_st = 140 if r_st == R else 70
-        st, E_st, *_ = solver_r(jnp.asarray(tm5), U_j, st, jnp.asarray(n_st, dtype=jnp.int32))
-        jax.block_until_ready(E_st)
-    st_mid = st
-    print(f"  Staged seed at U/G=5.0 R={R} done in {time.perf_counter()-t0:.1f}s (E={float(E_st):.6f})")
+    ckpt = SweepCheckpoint(cache_path, [*ug_list, cfg.fig4_steps], rec)
+    resumed = ckpt.load(siam_shape_like(tm5, R))
+    if resumed is None:
+        t0 = time.perf_counter()
+        st_mid = siam_staged_seed(tm5, U_j, R, np.random.default_rng(42), (1, 2, 4, 6, 8, 10, 12), 140)
+        print(f"  Staged seed at U/G=5.0 R={R} done in {time.perf_counter()-t0:.1f}s")
+        st_last = st_mid
+        ckpt.save(st_mid, st_last)
+    else:
+        st_mid, st_last = resumed
 
     solver_R = get_siam_solver(L_tot, R, with_var=False, with_corr=True)
-    C_all = np.zeros((len(ug_list), L_tot), dtype=np.float64)
-    E_all = np.zeros(len(ug_list), dtype=np.float64)
-    Sig_end = np.zeros(len(ug_list), dtype=np.float64)
-    xi_01 = np.zeros(len(ug_list), dtype=np.float64)
-    steps_all = np.zeros(len(ug_list), dtype=np.int32)
-    residual_all = np.zeros(len(ug_list), dtype=np.float64)
-    converged_all = np.zeros(len(ug_list), dtype=bool)
-
     # Sweep from anchor U/G=5 upward (5..10) and downward (4..1) using continuation
     idx_5 = ug_list.index(5.0)
     sweeps = [list(range(idx_5, len(ug_list))), list(range(idx_5 - 1, -1, -1))]
     for sweep in sweeps:
         st_cur = st_mid
         for k in sweep:
+            if done[k]:  # finished before a restart; continue from the last finished state
+                st_cur = st_last
+                continue
             ug = ug_list[k]
             tk = time.perf_counter()
             tm, _, _ = lcgs_impurity.siam_chain(L_uni, 1.0, ug, t=1.0, L_wilson=L_w, lam=lam)
@@ -733,6 +806,8 @@ def compute_fig4(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
                 f"xi_0.1={xi_01[k]:.2f}, Sig_end={Sig_end[k]:.2e}, residual={residual_all[k]:.1e} "
                 f"({time.perf_counter()-tk:.1f}s)"
             )
+            done[k], st_last = True, st_cur
+            ckpt.save(st_mid, st_last)
 
     # Scaling collapse of -C^o(r) on uniform sites r = 1, 3, ..., L_uni - 5
     # (trimming last 4 uniform sites adjacent to the Wilson-tail junction to avoid junction reflection)
@@ -768,6 +843,7 @@ def compute_fig4(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
     }
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     np.savez(cache_path, **out)
+    ckpt.clear()
     return out
 
 
@@ -797,40 +873,47 @@ def compute_fig5(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
     # All cuts l = 1..l_max in one compiled scan (one compilation per number of cuts)
     s2_profile = jax.jit(gaussian_sum_renyi2_profile)
 
-    # Build clean R-branch state at U/Gamma = 6.0 then sweep outward
-    t0 = time.perf_counter()
-    tm6, U_vec, _ = lcgs_impurity.siam_chain(L, 1.0, 6.0, t=1.0)
-    U_j = jnp.asarray(U_vec)
-    rng = np.random.default_rng(77)
-    st = lcgs_impurity.siam_seed(tm6)
-    stages = [r for r in (1, 2, 4, 6, 8) if r < R] + [R]
-    for r_st in stages:
-        while st.n_branches < r_st:
-            st = siam_expand_by_one(st, rng, scale=0.35, win=16)
-        solver_r = get_siam_solver(L, r_st, with_var=False, with_corr=False)
-        st, E_st, *_ = solver_r(
-            jnp.asarray(tm6), U_j, st, jnp.asarray(120 if r_st == R else 70, dtype=jnp.int32)
-        )
-        jax.block_until_ready(E_st)
-    st_mid = st
-    print(f"  Staged seed at U/G=6.0 R={R} done in {time.perf_counter()-t0:.1f}s")
-
-    solver_R = get_siam_solver(L, R, with_var=False, with_corr=False)
     # Need cuts up to collapse_lmax + 3 (for cubic interpolation) for all couplings,
     # and ALL cuts 1..L-1 for full_ugs (2, 4, 8, 12).
     l_short_max = min(L - 1, cfg.fig5_collapse_lmax + 4)
-    S2_raw = np.full((len(ug_list), L - 1), np.nan, dtype=np.float64)
-    S2_U = np.full((len(ug_list), L - 1), np.nan, dtype=np.float64)
-    S_imp_over_ln2 = np.full((len(ug_list), L - 1), np.nan, dtype=np.float64)
-    steps_all = np.zeros(len(ug_list), dtype=np.int32)
-    residual_all = np.zeros(len(ug_list), dtype=np.float64)
-    converged_all = np.zeros(len(ug_list), dtype=bool)
+    n_u = len(ug_list)
+    rec = {
+        "S2_raw": np.full((n_u, L - 1), np.nan),
+        "S2_U": np.full((n_u, L - 1), np.nan),
+        "S_imp_over_ln2": np.full((n_u, L - 1), np.nan),
+        "steps_all": np.zeros(n_u, dtype=np.int32),
+        "residual_all": np.zeros(n_u),
+        "converged_all": np.zeros(n_u, dtype=bool),
+        "done": np.zeros(n_u, dtype=bool),
+    }
+    S2_raw, S2_U, S_imp_over_ln2 = (rec[k] for k in ("S2_raw", "S2_U", "S_imp_over_ln2"))
+    steps_all, residual_all, converged_all, done = (
+        rec[k] for k in ("steps_all", "residual_all", "converged_all", "done")
+    )
 
+    # Build clean R-branch state at U/Gamma = 6.0 then sweep outward
+    tm6, U_vec, _ = lcgs_impurity.siam_chain(L, 1.0, 6.0, t=1.0)
+    U_j = jnp.asarray(U_vec)
+    ckpt = SweepCheckpoint(cache_path, [*ug_list, cfg.fig5_steps], rec)
+    resumed = ckpt.load(siam_shape_like(tm6, R))
+    if resumed is None:
+        t0 = time.perf_counter()
+        st_mid = siam_staged_seed(tm6, U_j, R, np.random.default_rng(77), (1, 2, 4, 6, 8), 120)
+        print(f"  Staged seed at U/G=6.0 R={R} done in {time.perf_counter()-t0:.1f}s")
+        st_last = st_mid
+        ckpt.save(st_mid, st_last)
+    else:
+        st_mid, st_last = resumed
+
+    solver_R = get_siam_solver(L, R, with_var=False, with_corr=False)
     idx_6 = ug_list.index(6.0)
     sweeps = [list(range(idx_6, len(ug_list))), list(range(idx_6 - 1, -1, -1))]
     for sweep in sweeps:
         st_cur = st_mid
         for k in sweep:
+            if done[k]:  # finished before a restart; continue from the last finished state
+                st_cur = st_last
+                continue
             ug = ug_list[k]
             tk = time.perf_counter()
             tm, _, _ = lcgs_impurity.siam_chain(L, 1.0, ug, t=1.0)
@@ -851,6 +934,8 @@ def compute_fig5(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
                 f"S_imp(l=3)/ln2={S_imp_over_ln2[k, 2]:.4f}, residual={residual_all[k]:.1e} "
                 f"(opt={t_opt:.1f}s, s2={time.perf_counter()-tk-t_opt:.1f}s)"
             )
+            done[k], st_last = True, st_cur
+            ckpt.save(st_mid, st_last)
 
     # Scaling collapse of S_imp(l)/ln(2) on l in [lmin, lmax]
     l_col = np.arange(cfg.fig5_collapse_lmin, cfg.fig5_collapse_lmax + 1, dtype=np.int32)
@@ -888,6 +973,7 @@ def compute_fig5(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
     }
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     np.savez(cache_path, **out)
+    ckpt.clear()
     return out
 
 
@@ -906,25 +992,29 @@ def compute_figs67(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
     print(f"=== [Figs 6-7] Symmetric 2CK 2L={2 * L_ch}, R={R}, g={g_list} ===")
 
     r_vals = np.arange(1, L_ch, dtype=np.int32)
-    K_all = np.zeros((len(g_list), len(r_vals)), dtype=np.float64)
-    K_U_all = np.zeros((len(g_list), len(r_vals)), dtype=np.float64)
-    K_2kf_all = np.zeros((len(g_list), len(r_vals)), dtype=np.float64)
-    E_all = np.zeros(len(g_list), dtype=np.float64)
-    n0_all = np.zeros(len(g_list), dtype=np.float64)
-    steps_all = np.zeros(len(g_list), dtype=np.int32)
-    residual_all = np.zeros(len(g_list), dtype=np.float64)
-    converged_all = np.zeros(len(g_list), dtype=bool)
+    n_g, n_r = len(g_list), len(r_vals)
+    rec = {
+        "K_all": np.zeros((n_g, n_r)),
+        "K_U_all": np.zeros((n_g, n_r)),
+        "K_2kf_all": np.zeros((n_g, n_r)),
+        "E_all": np.zeros(n_g),
+        "n0_all": np.zeros(n_g),
+        "steps_all": np.zeros(n_g, dtype=np.int32),
+        "residual_all": np.zeros(n_g),
+        "converged_all": np.zeros(n_g, dtype=bool),
+        "done": np.zeros(n_g, dtype=bool),
+    }
+    K_all, K_U_all, K_2kf_all, E_all, n0_all = (rec[k] for k in ("K_all", "K_U_all", "K_2kf_all", "E_all", "n0_all"))
+    steps_all, residual_all, converged_all, done = (
+        rec[k] for k in ("steps_all", "residual_all", "converged_all", "done")
+    )
 
     # Anchor at g = 0.50 (mid-coupling) and sweep downward (0.45..0.15) and upward (0.55..1.50)
     idx_mid = g_list.index(0.50)
     st_seed = lcgs_impurity.two_channel_kondo_seed(tm, R, seed=7)
-    t0 = time.perf_counter()
-    st_mid, E_mid, C_mid, n0_mid, *conv_mid = solver(
-        jnp.asarray(4.0 * t_hop * 0.50),
-        st_seed,
-        jnp.asarray(cfg.tck_init_steps, dtype=jnp.int32),
-    )
-    jax.block_until_ready(E_mid)
+
+    ckpt = SweepCheckpoint(cache_path, [*g_list, cfg.tck_init_steps, cfg.tck_cont_steps], rec)
+    st_mid, st_last = ckpt.load(st_seed) or (st_seed, st_seed)
 
     def _record(k: int, E_k, C_k, n0_k, dt: float, steps_k, res_k, conv_k) -> None:
         C_np = np.asarray(C_k, dtype=np.float64)
@@ -945,17 +1035,30 @@ def compute_figs67(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
         E_all[k] = float(E_k)
         n0_all[k] = float(n0_k)
         steps_all[k], residual_all[k], converged_all[k] = int(steps_k), float(res_k), bool(conv_k)
+        done[k] = True
         print(
             f"  g={g_list[k]:4.2f}: E={E_all[k]:.6f}, n0={n0_all[k]:.6f}, "
             f"K_U(r=5,7,10)={[round(float(K_U[i]), 5) for i in (4, 6, 9) if i < len(K_U)]}, "
             f"steps={steps_all[k]}, residual={residual_all[k]:.1e} ({dt:.1f}s)"
         )
 
-    _record(idx_mid, E_mid, C_mid, n0_mid, time.perf_counter() - t0, *conv_mid)
+    if not done[idx_mid]:
+        t0 = time.perf_counter()
+        st_mid, E_mid, C_mid, n0_mid, *conv_mid = solver(
+            jnp.asarray(4.0 * t_hop * 0.50),
+            st_seed,
+            jnp.asarray(cfg.tck_init_steps, dtype=jnp.int32),
+        )
+        jax.block_until_ready(E_mid)
+        _record(idx_mid, E_mid, C_mid, n0_mid, time.perf_counter() - t0, *conv_mid)
+        ckpt.save(st_mid, st_mid)
 
     for sweep in [list(range(idx_mid - 1, -1, -1)), list(range(idx_mid + 1, len(g_list)))]:
         st_cur = st_mid
         for k in sweep:
+            if done[k]:  # finished before a restart; continue from the last finished state
+                st_cur = st_last
+                continue
             gk = g_list[k]
             tk = time.perf_counter()
             st_cur, E_k, C_k, n0_k, *conv_k = solver(
@@ -965,6 +1068,8 @@ def compute_figs67(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
             )
             jax.block_until_ready(E_k)
             _record(k, E_k, C_k, n0_k, time.perf_counter() - tk, *conv_k)
+            st_last = st_cur
+            ckpt.save(st_mid, st_last)
 
     # Fig. 7: scaling collapse of K_{2k_F}(r) for weak-to-intermediate g in [0.15, 0.75], r <= L_ch // 2
     g_arr = np.asarray(g_list, dtype=np.float64)
@@ -1013,6 +1118,7 @@ def compute_figs67(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
     }
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     np.savez(cache_path, **out)
+    ckpt.clear()
     return out
 
 
