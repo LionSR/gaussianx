@@ -235,6 +235,9 @@ class DickeIsingNGSResult:
     delta_energy_history: tuple[float, ...]
     converged: bool
     spin_state: Any = None
+    # True if every spin solve reported convergence, False if any stopped at its sweep cap,
+    # None if the spin solver does not report convergence.
+    spin_solves_converged: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -669,6 +672,7 @@ def _run_single_ngs_loop(
 
     energy_history: list[float] = []
     delta_history: list[float] = []
+    spin_flags: list[bool | None] = []
     converged = False
     moments: SpinExpectations | None = None
     E_cur = float("inf")
@@ -678,6 +682,7 @@ def _run_single_ngs_loop(
         eff = effective_spin_parameters(model, lam, xi, sx_s, break_z2=break_z2)
         moments = spin_solver(eff, spin_state)
         spin_state = moments.spin_state
+        spin_flags.append(getattr(moments, "converged", None))
 
         new_sx = float(moments.Sx) if break_z2 else 0.0
         if damping > 0.0 and it > 0:
@@ -745,7 +750,16 @@ def _run_single_ngs_loop(
         delta_energy_history=tuple(delta_history),
         converged=converged,
         spin_state=spin_state,
+        spin_solves_converged=_all_converged(spin_flags),
     )
+
+
+def _all_converged(flags: list[bool | None]) -> bool | None:
+    if False in flags:
+        return False
+    if None in flags:
+        return None
+    return True
 
 
 def solve_dicke_ising_ngs(

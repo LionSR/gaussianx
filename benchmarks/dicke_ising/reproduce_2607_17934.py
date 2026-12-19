@@ -652,21 +652,38 @@ def run_stage3_multi_N(*, workers: int = 4, force: bool = False) -> dict[str, An
 # Published Fig. 5(c) protocol: N = 100, J = -0.8, three couplings, 500 random realizations per bar.
 FIG5_N, FIG5_J, FIG5_GS, FIG5_TRIALS = 100, -0.8, (0.7, 0.8, 0.9), 500
 FIG5_SHARD_DIR = DATA_DIR / "fig5_runtime_shards"
+# Footnote 1: at least ten DMRG sweeps; quimb counts one sweep per direction.
+FIG5_MIN_HALF_SWEEPS, FIG5_MAX_HALF_SWEEPS = 20, 60
+FIG5_DMRG = dict(cutoff=1e-8, tol=1e-8, max_sweeps=FIG5_MAX_HALF_SWEEPS)
+# Saved columns of a timing shard; flags are 1.0 (converged), 0.0 (stopped at a cap) or nan (not reported).
+FIG5_COLUMNS = (
+    "t_ngs", "e_ngs", "chi_ngs", "ngs_converged", "ngs_spin_converged", "ngs_iters",
+    "t_ref", "e_ref", "chi_ref", "ref_converged",
+)
+FIG5_REF_COLUMNS = ("t_ref", "e_ref", "chi_ref", "ref_converged")
+
+
+def _flag(value: bool | None) -> float:
+    return np.nan if value is None else float(value)
+
+
+def _fig5_seed(ig: int, tr: int) -> int:
+    return 700 + 10_000 * ig + tr
 
 
 def _fig5_runtime_trial(ig: int, tr: int, l0: float, sx0: float, n_sites: int = FIG5_N) -> tuple[float, ...]:
-    """One timed NGS-DMRG and one timed Reference DMRG run at N = 100 under the Footnote 1 protocol.
+    """One timed NGS-DMRG run and one timed seeded Reference DMRG run, in `FIG5_COLUMNS` order.
 
-    Random initial MPS (or phase-consistent random perturbations), cutoff = tol = 1e-8 and
-    min_sweeps = 5 ("RL" = 10 half-sweeps in ITensors convention) on the first DMRG solve;
-    Reference DMRG at the published N = 100 cutoff n_max = 350.
+    Footnote 1 protocol: random initial MPS, cutoff = tol = 1e-8 and at least
+    `FIG5_MIN_HALF_SWEEPS` half-sweeps on the first DMRG solve; warm-started later solves run at
+    least one full sweep so that each reports convergence. Reference DMRG uses the published
+    N = 100 cutoff n_max = 350.
     """
     N, g = n_sites, FIG5_GS[ig]
     m = di.DickeIsingModel(n_sites=N, g=g, J=FIG5_J, omega=1.0, eps=1.0, pbc=True)
-    seed_tr = 700 + 20 * ig + tr
-    opts = dict(max_bond=128, cutoff=1e-8, tol=1e-8, max_sweeps=15, seed=seed_tr)
-    first_solve = tn_di.make_dicke_ising_dmrg_spin_solver(N, min_sweeps=5, **opts)
-    warm_solve = tn_di.make_dicke_ising_dmrg_spin_solver(N, **opts)
+    opts = FIG5_DMRG | dict(max_bond=128, seed=_fig5_seed(ig, tr))
+    first_solve = tn_di.make_dicke_ising_dmrg_spin_solver(N, min_sweeps=FIG5_MIN_HALF_SWEEPS, **opts)
+    warm_solve = tn_di.make_dicke_ising_dmrg_spin_solver(N, min_sweeps=2, **opts)
 
     def _timed_spin_solver(eff: Any, prev_state: Any = None) -> tn_di.DickeIsingMPSMoments:
         return (first_solve if prev_state is None else warm_solve)(eff, prev_state)
@@ -676,13 +693,15 @@ def _fig5_runtime_trial(ig: int, tr: int, l0: float, sx0: float, n_sites: int = 
         m, _timed_spin_solver, mode="ngs", lam_init=l0, xi_init=0.0, Sx_init=sx0, tol=1e-8, max_iter=20
     )
     t_ngs = time.perf_counter() - t_ngs0
+    ngs = (
+        t_ngs, r_ngs.energy_per_spin, r_ngs.max_bond, _flag(r_ngs.converged),
+        _flag(r_ngs.spin_solves_converged), r_ngs.n_iters,
+    )
+    return ngs + _fig5_reference_trial(ig, tr, n_sites, seeded=True)
 
-    t_ref, e_ref, chi_ref = _fig5_reference_trial(ig, tr, n_sites, seeded=True)
-    return (t_ngs, t_ref, r_ngs.energy_per_spin, e_ref, r_ngs.max_bond, chi_ref)
 
-
-def _fig5_reference_trial(ig: int, tr: int, n_sites: int = FIG5_N, *, seeded: bool) -> tuple[float, float, int]:
-    """Timed Reference DMRG `(wall time, E/N, chi)` at n_max = 350.
+def _fig5_reference_trial(ig: int, tr: int, n_sites: int = FIG5_N, *, seeded: bool) -> tuple[float, ...]:
+    """Timed Reference DMRG at n_max = 350, in `FIG5_REF_COLUMNS` order.
 
     `seeded=False` starts from a random MPS as in the paper's Footnote 1; `seeded=True` starts
     the superradiant couplings (g >= 0.8) from a symmetry-broken coherent seed.
@@ -693,39 +712,41 @@ def _fig5_reference_trial(ig: int, tr: int, n_sites: int = FIG5_N, *, seeded: bo
         a_val = -math.sqrt((0.48 if g == 0.8 else 0.68) * N)
         p0_ref = tn_di.make_spin_boson_seed_mps(N, 350, kind="superradiant", alpha=a_val)
     r_ref = tn_di.solve_dicke_ising_reference_dmrg(
-        N, g=g, J=FIG5_J, n_max=350, pbc=True, max_bond=200, cutoff=1e-8, tol=1e-8,
-        max_sweeps=20, min_sweeps=5, p0=p0_ref, seed=700 + 20 * ig + tr,
+        N, g=g, J=FIG5_J, n_max=350, pbc=True, max_bond=200, min_sweeps=FIG5_MIN_HALF_SWEEPS,
+        p0=p0_ref, seed=_fig5_seed(ig, tr), **FIG5_DMRG,
     )
-    return r_ref.wall_time, r_ref.energy_per_spin, r_ref.max_bond
+    return r_ref.wall_time, r_ref.energy_per_spin, r_ref.max_bond, _flag(r_ref.converged)
 
 
-def _fig5_initial_guesses(ig: int, trials: int) -> np.ndarray:
-    """Random (lambda, S^x) starts per realization, the same stream for any sharding."""
-    u = np.random.default_rng(500 + ig).random((trials, 2))
-    lo, hi = (0.0, 0.15) if FIG5_GS[ig] == 0.7 else (0.30, 0.48)
-    return np.stack([0.15 + 0.4 * u[:, 0], FIG5_N * (lo + (hi - lo) * u[:, 1])], axis=1)
+def _fig5_initial_guesses(trials: int) -> np.ndarray:
+    """Random (lambda, S^x) starts, lambda in [0.15, 0.55] and S^x in [0, N/2] for every g.
+
+    The same stream for any sharding, and the same window on both sides of the transition.
+    """
+    u = np.random.default_rng(500).random((len(FIG5_GS), trials, 2))
+    return np.stack([0.15 + 0.4 * u[..., 0], 0.5 * FIG5_N * u[..., 1]], axis=-1).reshape(-1, 2)
 
 
 def _fig5_shard_path(shard: int, shards: int, trials: int, random_reference: bool) -> Path:
     prefix = "refrandom_" if random_reference else ""
-    return FIG5_SHARD_DIR / f"{prefix}trials{trials}_shard{shard:04d}of{shards}.npz"
+    return FIG5_SHARD_DIR / f"{prefix}hs{FIG5_MIN_HALF_SWEEPS}_trials{trials}_shard{shard:04d}of{shards}.npz"
 
 
 def run_fig5_runtime_shard(shard: int, shards: int, trials: int = FIG5_TRIALS, random_reference: bool = False) -> Path:
     """Time every `shards`-th (g, realization) pair of Fig. 5(c) and save them; skip if saved.
 
-    Rows are (t_ngs, t_ref, E_ngs, E_ref, chi_ngs, chi_ref) with the seeded reference, or
-    (t_ref, E_ref, chi_ref) for the randomly initialized reference when `random_reference`.
+    Rows follow `FIG5_COLUMNS`, or `FIG5_REF_COLUMNS` for the randomly initialized reference
+    when `random_reference`.
     """
     path = _fig5_shard_path(shard, shards, trials, random_reference)
     if path.exists():
         return path
     flat = np.arange(shard, len(FIG5_GS) * trials, shards)
-    starts = np.concatenate([_fig5_initial_guesses(ig, trials) for ig in range(len(FIG5_GS))])
+    starts = _fig5_initial_guesses(trials)
     with jax.enable_x64():
         # Warm up the JAX and quimb/numba compilation (N = 10) before the timed trials of each shard.
         for ig in range(len(FIG5_GS)):
-            _fig5_runtime_trial(ig, 0, *_fig5_initial_guesses(ig, 1)[0] / [1.0, FIG5_N / 10], n_sites=10)
+            _fig5_runtime_trial(ig, 0, 0.3, 2.0, n_sites=10)
         rows = np.array(
             [
                 _fig5_reference_trial(*divmod(int(k), trials), seeded=False)
@@ -770,7 +791,7 @@ def run_stage4_fig5_bench(*, force: bool = False, trials: int = FIG5_TRIALS, sha
     """
     out_path = DATA_DIR / "fig5_conv_runtime.npz"
     old = dict(np.load(out_path)) if out_path.exists() else {}
-    if not force and "ref_random_times" in old and old["ngs_times"].shape[1] == trials:
+    if not force and old.get("min_half_sweeps") == FIG5_MIN_HALF_SWEEPS and old["t_ngs"].shape[1] == trials:
         return {"wall_time": float(old["wall_time"]), "cached": True}
 
     t0 = time.perf_counter()
@@ -778,43 +799,29 @@ def run_stage4_fig5_bench(*, force: bool = False, trials: int = FIG5_TRIALS, sha
     traces = traces or _fig5_convergence_traces()
     trace_wall = time.perf_counter() - t0
 
-    def _table(random_reference: bool) -> np.ndarray:
+    def _table(random_reference: bool, columns: tuple[str, ...], prefix: str) -> dict[str, np.ndarray]:
         flat, rows = [], []
         for shard in range(shards):
             with np.load(run_fig5_runtime_shard(shard, shards, trials, random_reference)) as d:
                 flat.append(d["flat"])
                 rows.append(d["rows"])
-        table = np.empty((len(FIG5_GS) * trials, rows[0].shape[1]))
+        table = np.empty((len(FIG5_GS) * trials, len(columns)))
         table[np.concatenate(flat)] = np.concatenate(rows)
-        return table.reshape(len(FIG5_GS), trials, -1)
+        table = table.reshape(len(FIG5_GS), trials, -1)
+        return {prefix + name: table[..., i] for i, name in enumerate(columns)}
 
-    table, random_ref = _table(False), _table(True)
+    # Seeded runs keep the column names; random-start reference columns get the prefix "random_".
+    data = _table(False, FIG5_COLUMNS, "") | _table(True, FIG5_REF_COLUMNS, "random_")
     # Serial compute time of the stage: traces (if recomputed here) plus every timed trial.
-    wall = trace_wall + float(table[..., :2].sum() + random_ref[..., 0].sum())
+    wall = trace_wall + float(data["t_ngs"].sum() + data["t_ref"].sum() + data["random_t_ref"].sum())
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     np.savez(
-        out_path,
-        gs=np.array(FIG5_GS),
-        ngs_times=table[..., 0],
-        ref_times=table[..., 1],
-        ngs_energies=table[..., 2],
-        ref_energies=table[..., 3],
-        ngs_chis=table[..., 4].astype(np.int64),
-        ref_chis=table[..., 5].astype(np.int64),
-        ref_random_times=random_ref[..., 0],
-        ref_random_energies=random_ref[..., 1],
-        ref_random_chis=random_ref[..., 2].astype(np.int64),
-        wall_time=np.array(wall),
-        **traces,
+        out_path, gs=np.array(FIG5_GS), min_half_sweeps=np.array(FIG5_MIN_HALF_SWEEPS),
+        wall_time=np.array(wall), **data, **traces,
     )
-    ngs_mean, ref_mean = table[..., 0].mean(axis=1), table[..., 1].mean(axis=1)
-    ref_random_mean = random_ref[..., 0].mean(axis=1)
-    print(
-        f"[Stage 4: Fig. 5b/c Bench] {trials} trials | NGS mean t={ngs_mean.round(2)}s | "
-        f"seeded Ref mean t={ref_mean.round(2)}s | random Ref mean t={ref_random_mean.round(2)}s",
-        flush=True,
-    )
+    means = {k: data[k].mean(axis=1).round(2) for k in ("t_ngs", "t_ref", "random_t_ref")}
+    print(f"[Stage 4: Fig. 5b/c Bench] {trials} trials | mean times {means}", flush=True)
     return {"wall_time": wall, "cached": False}
 
 
@@ -1444,9 +1451,9 @@ def plot_all_figures() -> dict[str, Any]:
         w = 0.27
         bar_cols = ["#2980b9", "#e67e22", "#27ae60"]
         bars = (
-            ("ngs_times", dict(edgecolor="black"), "NGS-DMRG (quimb)"),
-            ("ref_random_times", dict(alpha=0.45, edgecolor="0.3", hatch="//"), "Ref DMRG, random start (quimb)"),
-            ("ref_times", dict(alpha=0.25, edgecolor="0.3", hatch=".."), "Ref DMRG, symmetry-broken seed (quimb)"),
+            ("t_ngs", dict(edgecolor="black"), "NGS-DMRG (quimb)"),
+            ("random_t_ref", dict(alpha=0.45, edgecolor="0.3", hatch="//"), "Ref DMRG, random start (quimb)"),
+            ("t_ref", dict(alpha=0.25, edgecolor="0.3", hatch=".."), "Ref DMRG, symmetry-broken seed (quimb)"),
         )
         for k, (field, style, _) in enumerate(bars):
             ax3.bar(x + (k - 1) * w, d5[field].mean(axis=1), width=w, color=bar_cols, lw=1.0,
@@ -1585,6 +1592,11 @@ def plot_all_figures() -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+def _mean_and_se(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Mean and standard error of the mean along axis 1."""
+    return x.mean(axis=1), x.std(axis=1, ddof=1) / np.sqrt(x.shape[1])
+
+
 def write_summary(stage_stats: dict[str, Any]) -> None:
     """Compute quantitative verification summary across all datasets and save JSON."""
     d2 = np.load(DATA_DIR / "fig2_dicke.npz")
@@ -1618,17 +1630,21 @@ def write_summary(stage_stats: dict[str, Any]) -> None:
         "multi_N_errors": {},
         "fig5_runtime": {
             "gs": d5["gs"].tolist(),
-            "ngs_mean_s": np.mean(d5["ngs_times"], axis=1).tolist(),
-            "ngs_std_s": np.std(d5["ngs_times"], axis=1).tolist(),
-            "ref_mean_s": np.mean(d5["ref_times"], axis=1).tolist(),
-            "ref_std_s": np.std(d5["ref_times"], axis=1).tolist(),
-            "ngs_mean_chi": np.mean(d5["ngs_chis"], axis=1).tolist(),
-            "ref_mean_chi": np.mean(d5["ref_chis"], axis=1).tolist(),
-            "ref_random_mean_s": np.mean(d5["ref_random_times"], axis=1).tolist(),
-            "ref_random_std_s": np.std(d5["ref_random_times"], axis=1).tolist(),
-            "ref_random_mean_chi": np.mean(d5["ref_random_chis"], axis=1).tolist(),
+            "min_half_sweeps": int(d5["min_half_sweeps"]),
+            "trials": int(d5["t_ngs"].shape[1]),
+            **{
+                f"{key}_{stat}": value.tolist()
+                for key in ("t_ngs", "t_ref", "random_t_ref", "chi_ngs", "chi_ref", "random_chi_ref")
+                for stat, value in zip(("mean", "se"), _mean_and_se(d5[key]))
+            },
+            # Fraction of runs that converged before their caps (NGS outer loop, every inner DMRG solve, references)
+            **{
+                f"{key}_fraction": np.mean(d5[key] == 1.0, axis=1).tolist()
+                for key in ("ngs_converged", "ngs_spin_converged", "ref_converged", "random_ref_converged")
+            },
+            "ngs_minus_ref_per_spin_max": np.max(d5["e_ngs"] - d5["e_ref"], axis=1).tolist(),
             # Energy per spin of the random-start reference above the seeded one (metastable branch if > 0)
-            "ref_random_excess_per_spin": np.max(d5["ref_random_energies"] - d5["ref_energies"], axis=1).tolist(),
+            "random_ref_excess_per_spin_max": np.max(d5["random_e_ref"] - d5["e_ref"], axis=1).tolist(),
         },
         "fig6_truncation": {
             "diff_40_60_g1p2": float(abs(d6["energies"][0, -1] - d6["energies"][1, -1])),

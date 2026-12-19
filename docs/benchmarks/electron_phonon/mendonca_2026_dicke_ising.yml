@@ -154,12 +154,12 @@ content:
         - item: Fig. 3 (`fig:DI_diagram`)
           description: Dicke–Ising Gaussian-limit phase diagram (with AFM-SP coexistence inset) and $N = 100$ cuts at $J = 0.4, 0.8, -0.8, -0.3$
           refs: [fig3]
-          tags: [matched]
+          tags: [compared]
         - item: Fig. 4 (`fig:accuracy`)
           description: |-
             NGS-DMRG accuracy at $J = -0.8$ ($N = 10\text{–}100$): per-spin energy error vs. $g$, algebraic $1/N$ decay, and $\langle n \rangle / N$
           refs: [fig4]
-          tags: [matched]
+          tags: [compared]
         - item: Fig. 5 (`fig:cost`)
           description: |-
             Computational cost at $J = -0.8$: max bond dimension $\chi$, exponential outer-loop convergence, and $N = 100$ runtime
@@ -170,15 +170,15 @@ content:
         - item: Fig. 6 (`fig:appx_dmrg`)
           description: Reference spin–boson DMRG Fock truncation convergence ($N = 40, J = 0.8$, $n_{\max} = 40\text{–}160$)
           refs: [fig6]
-          tags: [matched]
+          tags: [compared]
         - item: Fig. 7 (`fig:app_costacc_1`)
           description: Expanded max bond dimension $\chi$ vs. $g$ across $J = 0.4, 0.8, -0.3, -0.8$ ($N = 10\text{–}100$)
           refs: [fig7]
-          tags: [matched]
+          tags: [compared]
         - item: Fig. 8 (`fig:app_costacc_2`)
           description: Expanded per-spin energy error vs. $N$ across $J = 0.4, 0.8, -0.3, -0.8$
           refs: [fig8]
-          tags: [matched]
+          tags: [compared]
 
   - text: |-
       The Dicke model couples all spins to one light mode. Turning on $J$ adds a direct interaction between neighboring spins on a ring, giving the Dicke–Ising Hamiltonian
@@ -227,7 +227,7 @@ content:
         image: mendonca_2026_dicke_ising/repro_2607_fig3.webp
         alt: gaussianx Fig. 3 Dicke-Ising Phase Diagram
       result: |-
-        Reparametrizing the Gaussian limit via $h_x = g'\Delta_x/2$ reduces the 2D $(J, g)$ minimization to exact 1D optimization $\min_{h_x} [\frac{\omega}{4g^2} h_x^2 + e_{\mathrm{spin}}(h_x; J)]$ (`gaussian_effective_energy_curve` with even-symmetric $u = h_x^2$ spline over `solve_ising_mixed_field_dmrg`). Recovers the exact continuous FM boundary $g_c(J) = \sqrt{1/4 + J}$ up to the tricritical point $(J_{\mathrm{tri}}, g_{\mathrm{tri}}) = (0.5, \sqrt{3}/2 = 0.8660)$, the first-order FM boundary ($g_c(0.8) = 1.0213$, $g_c(1.0) = 1.1096$), the direct first-order AFM boundary ($g_c(-0.8) = 0.7910$, $g_c(-1.0) = 0.8957$), and the narrow 1D AFM-SP coexistence sliver in the inset ($J = -0.30$: $g \in [0.3028, 0.3278]$, pinching off near $J = -0.38, g = 0.462$). Panels (b)–(e) show full $N = 100$ GS, NGS-DMRG, and Reference DMRG cuts in close agreement across all four transitions.
+        Reparametrizing the Gaussian limit via $h_x = g'\Delta_x/2$ reduces the 2D $(J, g)$ minimization to exact 1D optimization $\min_{h_x} [\frac{\omega}{4g^2} h_x^2 + e_{\mathrm{spin}}(h_x; J)]$ (`gaussian_effective_energy_curve` with even-symmetric $u = h_x^2$ spline over `solve_ising_mixed_field_dmrg`). The continuous FM boundary $g_c(J) = \sqrt{1/4 + J}$, the tricritical point $(J_{\mathrm{tri}}, g_{\mathrm{tri}}) = (0.5, \sqrt{3}/2 = 0.8660)$ and the lower edge of the AFM-SP inset (`dicke_ising_afm_spinodal_g`) are drawn from analytic Gaussian-limit formulas, not extracted from the numerics. The 1D minimization locates the first-order FM boundary ($g_c(0.8) = 1.0213$, $g_c(1.0) = 1.1096$), the direct first-order AFM boundary ($g_c(-0.8) = 0.7910$, $g_c(-1.0) = 0.8957$), and the narrow 1D AFM-SP coexistence sliver in the inset ($J = -0.30$: $g \in [0.3028, 0.3278]$, pinching off near $J = -0.38, g = 0.462$). Panels (b)–(e) show the $N = 100$ GS, NGS-DMRG and Reference DMRG cuts across all four transitions; they are compared with the published panels by eye, since the paper gives no numbers.
 
   - divider: true
 
@@ -246,7 +246,7 @@ content:
         image: mendonca_2026_dicke_ising/repro_2607_fig4.webp
         alt: gaussianx Fig. 4 Accuracy
       result: |-
-        Matches every curve quantitatively across $N = 10\text{–}100$ (`max_tail = 1.02e-10`). Per-spin errors $\lvert E_0 - E_0^{\mathrm{ref}} \rvert / N$ peak just below the first-order transition ($g_c \approx 0.791$) and drop cleanly as $1/N$: from `8.63e-3` (max), `1.59e-3` ($g = 0.7$), and `4.27e-4` ($g = 0.9$) at $N = 10$ down to `2.72e-4` (max), `1.38e-4` ($g = 0.7$), and `2.01e-5` ($g = 0.9$) at $N = 100$. Panel (c) reproduces both the finite-size rounding for $N = 10, 20$ and the sharp $N = 100$ photon jump to $\langle n \rangle / N \approx 0.467$ across $g_c$.
+        Compared by eye with every published curve across $N = 10\text{–}100$ (`max_tail = 1.02e-10`); the paper gives no numbers. Per-spin errors $\lvert E_0 - E_0^{\mathrm{ref}} \rvert / N$ peak just below the first-order transition ($g_c \approx 0.791$) and drop cleanly as $1/N$: from `8.63e-3` (max), `1.59e-3` ($g = 0.7$), and `4.27e-4` ($g = 0.9$) at $N = 10$ down to `2.72e-4` (max), `1.38e-4` ($g = 0.7$), and `2.01e-5` ($g = 0.9$) at $N = 100$. Panel (c) reproduces both the finite-size rounding for $N = 10, 20$ and the sharp $N = 100$ photon jump to $\langle n \rangle / N \approx 0.467$ across $g_c$.
 
   - divider: true
 
@@ -283,7 +283,7 @@ content:
         image: mendonca_2026_dicke_ising/repro_2607_fig6.webp
         alt: gaussianx Fig. 6 Truncation
       result: |-
-        Evaluates `solve_dicke_ising_reference_dmrg` at $N = 40, J = 0.8$ (`cutoff = 1e-12`, `tol = 1e-11`) across $n_{\max} \in \{40, 60, 80, 100, 120, 160\}$ over $g \in [0.8, 1.2]$. Below $g_c \approx 1.02$, all cutoffs agree to the `1e-12` DMRG floor; in the superradiant phase at $g = 1.2$, $\lvert E_{40} - E_{60} \rvert = 1.609$, $\lvert E_{60} - E_{80} \rvert = 0.155$, $\lvert E_{80} - E_{100} \rvert = 4.34 \times 10^{-4}$, $\lvert E_{100} - E_{120} \rvert = 9.57 \times 10^{-9}$, and $\lvert E_{120} - E_{160} \rvert = 2.63 \times 10^{-13}$, matching every curve of published Fig. 6.
+        Evaluates `solve_dicke_ising_reference_dmrg` at $N = 40, J = 0.8$ (`cutoff = 1e-12`, `tol = 1e-11`) across $n_{\max} \in \{40, 60, 80, 100, 120, 160\}$ over $g \in [0.8, 1.2]$. Below $g_c \approx 1.02$, all cutoffs agree to the `1e-12` DMRG floor; in the superradiant phase at $g = 1.2$, $\lvert E_{40} - E_{60} \rvert = 1.609$, $\lvert E_{60} - E_{80} \rvert = 0.155$, $\lvert E_{80} - E_{100} \rvert = 4.34 \times 10^{-4}$, $\lvert E_{100} - E_{120} \rvert = 9.57 \times 10^{-9}$, and $\lvert E_{120} - E_{160} \rvert = 2.63 \times 10^{-13}$. The same ordering of curves appears in published Fig. 6 (compared by eye).
 
   - divider: true
 
@@ -302,7 +302,7 @@ content:
         image: mendonca_2026_dicke_ising/repro_2607_fig7.webp
         alt: gaussianx Fig. 7 Bond Dimensions
       result: |-
-        Confirms the systematic bond-dimension advantage of NGS-DMRG across all four regimes: peak $\chi_{\mathrm{NGS}}$ stays at `18` ($J = 0.4$), `19` ($J = 0.8$), `69` ($J = -0.3$), and `25` ($J = -0.8$), versus `38`, `43`, `192`, and `104` for Reference DMRG. As in published Fig. 7, the strongest entanglement cusp occurs in the narrow AFM-SP coexistence regime at $J = -0.3$.
+        Confirms the systematic bond-dimension advantage of NGS-DMRG across all four regimes: peak $\chi_{\mathrm{NGS}}$ stays at `18` ($J = 0.4$), `19` ($J = 0.8$), `69` ($J = -0.3$), and `25` ($J = -0.8$), versus `38`, `43`, `192`, and `104` for Reference DMRG. As in published Fig. 7, the strongest entanglement cusp occurs in the narrow AFM-SP coexistence regime at $J = -0.3$. There the reference reaches its bond-dimension cap $\chi = 192$ at $N = 40$ and $60$, so its true peak is higher. The reference also starts from a random MPS inside the transition window for $N \le 20$ and from a normal or superradiant seed for larger $N$, so the drop of its $\chi$ beyond $N = 60$ partly reflects the symmetry-broken start.
 
   - divider: true
 
@@ -321,7 +321,7 @@ content:
         image: mendonca_2026_dicke_ising/repro_2607_fig8.webp
         alt: gaussianx Fig. 8 Energy Errors
       result: |-
-        All 12 error-scaling curves (`max`, lower $g$, upper $g$ across all 4 values of $J$) match published Fig. 8 quantitatively across $N = 10\text{–}100$, decaying algebraically as $N^{-\alpha}$ ($\alpha \approx 1\text{–}2$) toward the exact thermodynamic limit.
+        All 12 error-scaling curves (`max`, lower $g$, upper $g$ across all 4 values of $J$) follow published Fig. 8 by eye across $N = 10\text{–}100$, decaying algebraically as $N^{-\alpha}$ ($\alpha \approx 1\text{–}2$) toward the exact thermodynamic limit.
 
   - section: Summary of Quantitative Accuracy and Bond Dimensions ($N = 10$ vs. $N = 100$)
     level: 3

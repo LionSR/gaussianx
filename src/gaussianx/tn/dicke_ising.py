@@ -29,7 +29,7 @@ All `quimb` imports are strictly deferred to call sites via `_require_quimb()`.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 import time
 from typing import Any
@@ -66,6 +66,7 @@ class DickeIsingMPSMoments:
     energy: float = 0.0
     max_bond: int = 1
     spin_state: Any = None
+    converged: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -83,6 +84,7 @@ class ReferenceSpinBosonDMRGResult:
     cutoff_tail: float
     wall_time: float
     mps: Any = None
+    converged: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -492,8 +494,14 @@ def _run_dmrg2_with_min_sweeps(
     local_eig_ncv: int,
     seed: int,
     verbosity: int,
-) -> tuple[float, Any, int]:
-    """Run `quimb.tensor.DMRG2`, optionally enforcing at least `min_sweeps` sweeps."""
+) -> tuple[float, Any, int, bool | None]:
+    """Run `quimb.tensor.DMRG2`, optionally enforcing at least `min_sweeps` sweeps.
+
+    Returns `(energy, mps, max_bond, converged)`. With `min_sweeps`, `converged` reports
+    whether the energy changed by less than `tol` before `max_sweeps` (quimb counts one
+    sweep per direction, so `min_sweeps = 2 n` is `n` full sweeps); without it the
+    convergence of `solve_dmrg2` is not reported and `converged` is `None`.
+    """
     if min_sweeps is None or int(min_sweeps) <= 0 or H_mpo.L <= 2:
         res = solve_dmrg2(
             H_mpo,
@@ -508,7 +516,7 @@ def _run_dmrg2_with_min_sweeps(
             seed=seed,
             verbosity=verbosity,
         )
-        return res.energy, res.mps, res.max_bond
+        return res.energy, res.mps, res.max_bond, None
 
     qtn = _require_quimb()
     N = H_mpo.L
@@ -547,8 +555,9 @@ def _run_dmrg2_with_min_sweeps(
         suppress_warnings=True,
     )
     rem = int(max_sweeps) - ms_min
+    converged = False
     if rem > 0:
-        dmrg.solve(
+        converged = dmrg.solve(
             tol=float(tol),
             max_sweeps=rem,
             sweep_sequence="RL",
@@ -561,7 +570,7 @@ def _run_dmrg2_with_min_sweeps(
     nrm = float(np.real(psi.norm()))
     if nrm > 0.0:
         psi[0].modify(data=psi[0].data / nrm)
-    return float(np.real(dmrg.energy)), psi, int(psi.max_bond())
+    return float(np.real(dmrg.energy)), psi, int(psi.max_bond()), bool(converged)
 
 
 # ---------------------------------------------------------------------------
@@ -676,7 +685,7 @@ def make_dicke_ising_dmrg_spin_solver(
         p0 = prev_state if (warm_start and prev_state is not None) else None
         call_seed = int(seed) + rng_counter[0]
         rng_counter[0] += 1
-        energy, psi, _ = _run_dmrg2_with_min_sweeps(
+        energy, psi, _, converged = _run_dmrg2_with_min_sweeps(
             H_mpo,
             max_bond=max_bond,
             bond_dims=bond_dims,
@@ -690,7 +699,7 @@ def make_dicke_ising_dmrg_spin_solver(
             seed=call_seed,
             verbosity=verbosity,
         )
-        return dicke_ising_mps_moments(psi, pbc=bool(pbc), energy=energy)
+        return replace(dicke_ising_mps_moments(psi, pbc=bool(pbc), energy=energy), converged=converged)
 
     return solver
 
@@ -729,7 +738,7 @@ def solve_dicke_ising_reference_dmrg(
         n_max=n_max,
         pbc=pbc,
     )
-    energy, psi, max_chi = _run_dmrg2_with_min_sweeps(
+    energy, psi, max_chi, converged = _run_dmrg2_with_min_sweeps(
         H_mpo,
         max_bond=max_bond,
         bond_dims=bond_dims,
@@ -757,6 +766,7 @@ def solve_dicke_ising_reference_dmrg(
         cutoff_tail=float(tail),
         wall_time=float(wall),
         mps=psi if return_mps else None,
+        converged=converged,
     )
 
 
