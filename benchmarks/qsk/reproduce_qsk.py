@@ -50,11 +50,14 @@ import sys
 import time
 from functools import partial
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import jax
 import jax.numpy as jnp
 import numpy as np
-import pandas as pd
+
+if TYPE_CHECKING:  # pandas (the `benchmarks` extra) is imported where CSVs are read or written
+    import pandas as pd
 
 # Allow running directly as a script from any working directory.
 _THIS_DIR = Path(__file__).resolve().parent
@@ -151,39 +154,32 @@ def _make_sharded_executor(single_fn):
 # ---------------------------------------------------------------------------
 
 
-def _z_basis(N: int) -> np.ndarray:
-    idx = np.arange(1 << N, dtype=np.int32)
-    return np.stack([1.0 - 2.0 * ((idx >> (N - 1 - k)) & 1) for k in range(N)], axis=1)
-
-
 def exact_thermal_ed_qsk(
-    J_mat: np.ndarray, h_z: np.ndarray, g: float, T_list: np.ndarray, Z: np.ndarray
+    J_mat: np.ndarray, h_z: np.ndarray, g: float, T_list: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Exact thermal ED `(F_ed, S_ed, chi_ed)` for all temperatures from one `eigh`."""
+    """Exact thermal `(F_ed, S_ed, chi_ed)` for all temperatures from the full QuSpin spectrum (small N)."""
+    from gaussianx.ed import to_quspin_hamiltonian
+
     N = J_mat.shape[0]
-    dim = 1 << N
-    diag = -0.5 * np.einsum("sp,pq,sq->s", Z, J_mat, Z) - Z @ h_z
-    H = np.diag(diag.astype(np.float64))
-    idx = np.arange(dim)
-    for n in range(N):
-        H[idx, idx ^ (1 << (N - 1 - n))] -= g
-    evals, evecs = np.linalg.eigh(H)
+    with jax.enable_x64():
+        H = to_quspin_hamiltonian(SpinHamiltonian.transverse_ising(J_mat, g, h_z))
+    evals, evecs = np.linalg.eigh(H.toarray())
     e0 = evals[0]
-    evecs_sq = evecs * evecs  # (dim, dim)
+    evecs_sq = np.abs(evecs) ** 2
+    # sigma^z of every basis state; chi_sg sums over all sites, so the bit order is immaterial.
+    sigma_z = 1.0 - 2.0 * ((H.basis.states[:, None] >> np.arange(N)) & 1)
 
     F_out = np.empty(len(T_list), dtype=np.float64)
     S_out = np.empty(len(T_list), dtype=np.float64)
     chi_out = np.empty(len(T_list), dtype=np.float64)
     for ti, T in enumerate(T_list):
-        beta = 1.0 / T
-        w_un = np.exp(-beta * (evals - e0))
+        w_un = np.exp(-(evals - e0) / T)
         Z_shift = float(np.sum(w_un))
         F_out[ti] = float(e0 - T * math.log(Z_shift))
         p = w_un / Z_shift
         mask = p > 1e-16
         S_out[ti] = float(-np.sum(p[mask] * np.log(p[mask])))
-        diag_rho = evecs_sq @ p
-        C_zz = (Z.T * diag_rho) @ Z
+        C_zz = (sigma_z.T * (evecs_sq @ p)) @ sigma_z
         chi_out[ti] = float(np.sum(C_zz * C_zz) / N)
     return F_out, S_out, chi_out
 
@@ -483,8 +479,14 @@ def run_gcs_and_cs_sweep(
     return results
 
 
+# At T <= 0.25 the damped Thermal CS iteration stalls at max |dr| ~ 1.5e-12, so its tolerance is
+# 1e-10. Thermal Chart B needs up to 5000-20000 steps for some samples near g = 0.5, T = 1.
+THERMAL_CS_TOL, THERMAL_CS_MAX_STEPS, THERMAL_TB_MAX_STEPS = 1e-10, 2000, 20000
+
+
 def solve_thermal_cs_single(
-    J_mat: np.ndarray, h_z: np.ndarray, g: float, T: float, r_init: np.ndarray | None = None, *, max_steps: int = 400
+    J_mat: np.ndarray, h_z: np.ndarray, g: float, T: float, r_init: np.ndarray | None = None, *,
+    max_steps: int = THERMAL_CS_MAX_STEPS,
 ) -> solvers.SolveResult:
     """Damped Weiss mean-field (Thermal CS, M=0) from one start.
 
@@ -505,7 +507,7 @@ def solve_thermal_cs_single(
         r = r_init.copy()
 
     change, steps = np.inf, 0
-    while change >= 1e-12 and steps < max_steps:
+    while change >= THERMAL_CS_TOL and steps < max_steps:
         b = h_vec.copy()
         b[:, 2] += J_mat @ r[:, 2]
         bnorm = np.linalg.norm(b, axis=-1, keepdims=True)
@@ -523,7 +525,7 @@ def solve_thermal_cs_single(
     C_zz = np.outer(r[:, 2], r[:, 2])
     np.fill_diagonal(C_zz, 1.0)
     chi_sg = float(np.sum(C_zz * C_zz) / N)
-    return solvers.SolveResult(r, change, steps, change < 1e-12, E - T * S, (S, chi_sg))
+    return solvers.SolveResult(r, change, steps, change < THERMAL_CS_TOL, E - T * S, (S, chi_sg))
 
 
 def solve_thermal_cs(
@@ -770,6 +772,8 @@ def load_exact_shards(
 
 def merge_exact_shards(sizes: list[int], shards: int, outdir: Path) -> None:
     """Replace the exact-comparison rows of `sizes` in the saved CSVs with the merged shards."""
+    import pandas as pd
+
     rows = ([], [], [])
     for N in sizes:
         arrays = load_exact_shards(N, shards, (*EXACT_FIELDS, "residual"))
@@ -791,6 +795,8 @@ def exact_cap_check(N: int, shards: int, caps: tuple[int, int], outdir: Path) ->
     Per g: the fraction of solves that reach each cap, and the changes of E/N, chi_sg and M_x
     from the lower to the higher cap.
     """
+    import pandas as pd
+
     arrays = [load_exact_shards(N, shards, ("E_gcs", "chi_gcs", "Mx_gcs", "steps_gcs"), cap) for cap in caps]
     lo, hi = arrays
     dE, dchi, dMx = ((hi[k] - lo[k]) for k in ("E_gcs", "chi_gcs", "Mx_gcs"))
@@ -860,6 +866,8 @@ def finite_h_shard(
 
 def merge_finite_h_shards(N: int, shards: int, outdir: Path) -> None:
     """Replace the Fig. 5 rows in `fig5_finite_h.csv` with the merged shards at size N."""
+    import pandas as pd
+
     Ls = finite_h_subsystems(N)
     rows = []
     for h_val in FINITE_H_FIELDS:
@@ -902,9 +910,8 @@ def run_thermal_benchmark(n_th: int, seed: int) -> list[dict]:
     N_th = 8
     T_grid = np.array([0.15, 0.25, 0.4, 0.6, 0.8, 1.0, 1.4, 2.0, 3.0], dtype=np.float64)
     T_desc = T_grid[::-1]
-    Z_th = _z_basis(N_th)
     w_rot_th, _ = _w_rot_frame(N_th)
-    th_exec = make_thermal_chart_b_solver(N_th, max_steps=200, tol=1e-7)
+    th_exec = make_thermal_chart_b_solver(N_th, max_steps=THERMAL_TB_MAX_STEPS, tol=1e-7)
 
     # The stage has its own key so that it can run alone (--thermal-only).
     key, k_s = jax.random.split(jax.random.fold_in(jax.random.PRNGKey(seed), 6))
@@ -922,7 +929,7 @@ def run_thermal_benchmark(n_th: int, seed: int) -> list[dict]:
         ed_chi = np.zeros((n_th, len(T_desc)))
         for i in range(n_th):
             ed_F[i], ed_S[i], ed_chi[i] = exact_thermal_ed_qsk(
-                J_th_np[i], h_th_np[i], g_th, T_desc, Z_th
+                J_th_np[i], h_th_np[i], g_th, T_desc
             )
 
         # Thermal CS (product M=0) cooling sweep, several starts at each temperature
@@ -971,11 +978,10 @@ def run_thermal_benchmark(n_th: int, seed: int) -> list[dict]:
             assert min_gap_tb >= -1e-8, f"ThermalChartB below ED: {min_gap_tb:.3e}"
             assert min_gap_cs >= -1e-8, f"ThermalCS below ED: {min_gap_cs:.3e}"
 
-            # Solves that stopped at their step cap (Thermal Chart B: 200 steps; Thermal CS: the chosen
-            # start, and among all starts)
+            # Solves that stopped at their step cap (Thermal CS: the chosen start, and among all starts)
             capped = {
                 "ThermalED": (0, 0),
-                "ThermalChartB": (int(np.sum(np.asarray(steps_tb) >= 200)),) * 2,
+                "ThermalChartB": (int(np.sum(np.asarray(steps_tb) >= THERMAL_TB_MAX_STEPS)),) * 2,
                 "ThermalCS": (int(tcs_unconverged[:, ti].sum()), int(tcs_starts_capped[:, ti].sum())),
             }
             for mname, F_v, S_v, chi_v, min_gap in [
@@ -1010,6 +1016,8 @@ def run_thermal_benchmark(n_th: int, seed: int) -> list[dict]:
 
 def run_all_benchmarks(args) -> dict[str, pd.DataFrame]:
     """Execute all QSK benchmarks and write CSV outputs."""
+    import pandas as pd
+
     out = Path(args.outdir)
     out.mkdir(parents=True, exist_ok=True)
     t_global = time.perf_counter()
@@ -2165,6 +2173,8 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
+    import pandas as pd
+
     args = parse_args()
     out = Path(args.outdir)
     print(
