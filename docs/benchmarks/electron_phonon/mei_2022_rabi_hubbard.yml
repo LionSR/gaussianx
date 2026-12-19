@@ -100,7 +100,7 @@ notes:
 
       Comparing $\chi=16$ and $\chi=24$, the root mean square differences in the edge and center magnetizations are 0.0032 and 0.0049 over the first 100 μs. They grow to 0.0251 and 0.0125 over the full 400 μs.
 
-      The bond-saturated trajectory is reproducible only to its truncation error. A rerun on a cluster CPU (2026-12-19) is identical at 2 and 8 BLAS threads. The $1\,\mathrm{kHz}$ run agrees with the saved one to $3\times10^{-7}$. At $6\,\mathrm{kHz}$ the rerun agrees to $3\times10^{-7}$ up to 100 μs and then departs by up to 0.015 in $\langle\sigma_z\rangle$ at the centre and 0.21 in the total phonon number, the same size as the χ = 16 to 24 differences above (those are root mean square values, these are maxima).
+      The bond-saturated trajectory is reproducible only to its truncation error. A rerun on a cluster CPU (2026-12-19) is identical at 2 and 8 BLAS threads. The $1\,\mathrm{kHz}$ run agrees with the saved one to $3\times10^{-7}$. At $6\,\mathrm{kHz}$ the rerun agrees to $3\times10^{-7}$ up to 100 μs and then departs by up to 0.015 in $\langle\sigma_z\rangle$ at the centre and 0.21 in the total phonon number, the same size as the χ = 16 to 24 differences above (those are root mean square values, these are maxima). The code of the saved run, rerun on the same cluster CPU, departs from the saved run after 246 μs (by up to 0.012 and 0.15) and from the current code after 182 μs (by up to 0.017 and 0.08). Neither the code changes since then nor the platform alone accounts for the difference; past about 100 μs the 6 kHz trajectory is fixed only to the truncation error.
 
 content:
   - ledger:
