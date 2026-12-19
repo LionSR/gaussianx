@@ -5,7 +5,7 @@ label: Hubbard pairs
 order: 120
 nav_title: Pair binding
 subtitle: Chains and squares
-scope_note: In Figs. 4–6 the Monte Carlo and experimental reference points come from published data.
+scope_note: In Figs. 5 and 6 the Monte Carlo and experimental reference points come from published data. Fig. 4 shows our energies only.
 
 intro: |-
   Check a single fermionic Gaussian state by comparing its energy and double occupancy with exact chain results and published Monte Carlo data for the square lattice.
@@ -52,10 +52,10 @@ notes:
           At $L = 60, \rho = 1/2$, the dotted MPS line in published Fig. 2(b) sits slightly high for $U/t \le -9$ (`-6.1951` vs. exact `-6.2252` at $U/t = -12$, implying `0.48%` error), whereas published Figs. 2(d) and 6(a) plot `-6.2227` (`0.92%` error vs. exact `0.96%`). Our Figs. 2–3 use exact finite-$L$ Bethe Ansatz throughout, giving smooth size collapse across all couplings.
       - title: Spin-imbalanced 1D FFLO improvement (Fig. 6a–b)
         body: |-
-          In [Sec. IV][seciv], the authors note that random-seed imaginary-time flow leaves larger errors in 1D imbalanced chains (`1.47%`, `3.16%`, `4.01%` at $U/t = -12$) and suggest finite-momentum FFLO pairing as the missing ingredient. Optimizing an unrestricted spin-mixed `FermionGaussian` in the particle–hole dual frame (`ansatz="fflo"`) followed by exact $\mathrm{SU}(2)$ alignment to $\tilde{S}_z = 0$ captures spatially modulated FFLO pairing directly and lowers those errors to `0.30%`, `1.43%`, and `2.88%` (while collinear `SpinSlater` reproduces the paper's zero-pairing curve at $\rho_\uparrow = 1/8$ to five digits).
-      - title: 2D QMC and experimental overlays (Figs. [4][fig4], [5][fig5], 6d)
+          In [Sec. IV][seciv], the authors note that random-seed imaginary-time flow leaves larger errors in 1D imbalanced chains (`1.47%`, `3.16%`, `4.01%` at $U/t = -12$) and suggest finite-momentum FFLO pairing as the missing ingredient. Optimizing an unrestricted spin-mixed `FermionGaussian` in the particle–hole dual frame (`ansatz="fflo"`) followed by exact $\mathrm{SU}(2)$ alignment to $\tilde{S}_z = 0$ captures spatially modulated FFLO pairing directly and lowers those errors to `0.30%`, `1.43%`, and `2.88%` (collinear `SpinSlater` is the paper's zero-pairing ansatz).
+      - title: 2D QMC and experimental overlays (Figs. [5][fig5], 6d)
         body: |-
-          Because 2D attractive Hubbard has no closed-form exact solution, Figs. 4 and 5(a–b) compare our fresh FGS results against the paper's published AFQMC reference anchors (`QMC (Ref.)`), and Figs. 5(c) and 6(d) overlay the cold-atom optical-lattice measurements of Hartke et al. (2022), Boll et al. (2016), and Cocchi–Köhl et al. (2016).
+          Because 2D attractive Hubbard has no closed-form exact solution, Fig. 5(a–b) compares our FGS double occupancy against the AFQMC markers digitized from the paper. No AFQMC energies are stored, so [Fig. 4][fig4] shows our energies without the QMC curve or the systematic error of panels (c–d). Figs. 5(c) and 6(d) overlay the cold-atom optical-lattice measurements of Hartke et al. (2022), Boll et al. (2016), and Cocchi–Köhl et al. (2016).
 
   - note: Lattice sizes and cached results for Figs. 2–6
     tags: [size]
@@ -76,13 +76,16 @@ content:
           detail: Bethe ansatz gives the independent reference
         - refs: [fig3]
           description: 1D double occupancy $d$ at $\rho = 1/4, 1/2$ ($L = 20, 40, 60$) vs. exact finite-$L$ BA and `quimb` DMRG2 checkpoints
-          tags: [matched]
+          tags: [compared, method]
+          detail: Bethe ansatz gives the independent reference; the published curves are compared by eye
         - refs: [fig4]
-          description: 2D ground-state energy per site $E/L^2$ ($L = 10$) and relative error ($L = 4, 6, 8, 10$) at $\rho = 1/4, 1/2$ vs. AFQMC anchors
-          tags: [matched]
+          description: 2D ground-state energy per site $E/L^2$ ($L = 4, 6, 8, 10$) at $\rho = 1/4, 1/2$
+          tags: [compared]
+          detail: No AFQMC energies are stored, so the QMC curve and the error panels (c–d) are not reproduced
         - refs: [fig5]
           description: 2D double occupancy $d$ at $\rho = 1/4, 1/2$ vs. AFQMC, plus $L = 10$ sweep ($\rho = 0.05\text{–}0.40$) vs. Hartke et al. (2022)
-          tags: [matched]
+          tags: [compared]
+          detail: Compared with the digitized AFQMC and Hartke points; the published FGS curves only by eye
         - refs: [fig6]
           description: Spin-imbalanced 1D ($L = 40, 60$) and 2D ($L = 10$) energies at $\rho_\downarrow = 1 - \rho_\uparrow$ plus 2D repulsive $\tilde{d}$ vs. Boll (2016) & Cocchi–Köhl (2016)
           tags: [compared, method]
@@ -140,7 +143,7 @@ content:
         image: shi_2023_hubbard_fgs/repro_2308_fig3.webp
         alt: gaussianx 2308.06700 Fig. 3
       result: |-
-        Double occupancy rises smoothly from exact free-fermion values $\rho^2 = 0.0625$ and $0.2500$ at $U = 0$ toward $\rho = 0.25$ and $0.50$ at strong attraction (`0.2400` and `0.4864` at $U/t = -12$, vs. exact BA `0.2380` and `0.4822`). At $\rho = 1/4, U/t = -1$, closed-shell chains ($L = 20, 60$) stay flat near `0.0625`, while open-shell $L = 40$ turns upward earlier (`0.0675`), matching the published dashed lines. Orange diamonds overlay independent folded-ring `quimb` DMRG2 ($\chi = 48$) checkpoints on $L = 20$.
+        Double occupancy rises smoothly from exact free-fermion values $\rho^2 = 0.0625$ and $0.2500$ at $U = 0$ toward $\rho = 0.25$ and $0.50$ at strong attraction (`0.2400` and `0.4864` at $U/t = -12$, vs. exact BA `0.2380` and `0.4822`). At $\rho = 1/4, U/t = -1$, closed-shell chains ($L = 20, 60$) stay flat near `0.0625`, while open-shell $L = 40$ turns upward earlier (`0.0675`), as do the published dashed lines read by eye. Orange diamonds overlay independent folded-ring `quimb` DMRG2 ($\chi = 48$) checkpoints on $L = 20$.
 
   - section: Independent 1D `quimb` DMRG2 ($\chi = 48$) vs. Exact Finite-$L$ Bethe Ansatz Checkpoints
     level: 3
@@ -215,7 +218,7 @@ content:
         image: shi_2023_hubbard_fgs/repro_2308_fig4.webp
         alt: gaussianx 2308.06700 Fig. 4
       result: |-
-        On $10\times 10$ PBC, FGS energies span `-1.30610` ($U = 0$) to `-3.24526` ($U = -12$) at $\rho = 1/4$, and `-1.59554` to `-6.32247` at $\rho = 1/2$, matching the published FGS curves to five digits. Against the published AFQMC reference anchors (`QMC (Ref.)`), the systematic error peaks at $U/t = -4$: `3.26%` on $10\times 10$ (`3.82%` on the closed-shell $6\times 6$ lattice with $N = 9$ per spin) at $\rho = 1/4$, and `2.31%` on $10\times 10$ at $\rho = 1/2$.
+        On $10\times 10$ PBC, FGS energies span `-1.30610` ($U = 0$) to `-3.24526` ($U = -12$) at $\rho = 1/4$, and `-1.59554` to `-6.32247` at $\rho = 1/2$, with the $L = 4, 6, 8$ curves alongside. The repository stores neither the published FGS nor the AFQMC energies, so the comparison with panels (a–b) is by eye and the systematic error of panels (c–d) is not computed. Digitizing the QMC curves of (a–b) would allow it.
 
   - divider: true
 
@@ -251,7 +254,7 @@ content:
         image: shi_2023_hubbard_fgs/repro_2308_fig6.webp
         alt: gaussianx 2308.06700 Fig. 6
       result: |-
-        `solve_imbalanced_ph_hubbard_fgs` solves the exact particle–hole dual repulsive model and maps back to exact $(\rho_\uparrow, 1 - \rho_\uparrow)$ via `align_spin_sz_zero` and `partial_particle_hole_state`. In (a–b), allowing unrestricted spin-mixed FFLO pairing (dots) cuts strong-coupling errors at $U/t = -12$ far below both collinear SDW (dashed) and published Fig. 6(b): `0.30%` vs. `1.47%` ($\rho_\uparrow = 1/8$), `1.43%` vs. `3.16%` ($\rho_\uparrow = 1/4$), and `2.88%` vs. `4.01%` ($\rho_\uparrow = 3/8$). In (c), 2D $10\times 10$ energies at $U/t = -12$ reach `-0.9417`, `-2.2327`, `-3.8290`, and `-6.3225` (matching published values to 4–5 digits). In (d), the half-filled repulsive double occupancy $\tilde{d} = \tfrac{1}{2} - d$ drops from `0.2500` ($\tilde{U} = 0$) to `0.0247` ($\tilde{U}/t = 12$), tracking both Boll et al. (2016) and Cocchi–Köhl et al. (2016) measurements.
+        `solve_imbalanced_ph_hubbard_fgs` solves the exact particle–hole dual repulsive model and maps back to exact $(\rho_\uparrow, 1 - \rho_\uparrow)$ via `align_spin_sz_zero` and `partial_particle_hole_state`. In (a–b), allowing unrestricted spin-mixed FFLO pairing (dots) cuts strong-coupling errors at $U/t = -12$ far below both collinear SDW (dashed) and published Fig. 6(b): `0.30%` vs. `1.47%` ($\rho_\uparrow = 1/8$), `1.43%` vs. `3.16%` ($\rho_\uparrow = 1/4$), and `2.88%` vs. `4.01%` ($\rho_\uparrow = 3/8$). In (c), 2D $10\times 10$ energies at $U/t = -12$ reach `-0.9417`, `-2.2327`, `-3.8290`, and `-6.3225`. In (d), the half-filled repulsive double occupancy $\tilde{d} = \tfrac{1}{2} - d$ drops from `0.2500` ($\tilde{U} = 0$) to `0.0247` ($\tilde{U}/t = 12$), tracking both Boll et al. (2016) and Cocchi–Köhl et al. (2016) measurements.
 
 comparison:
   order: 210
@@ -269,10 +272,10 @@ comparison:
         Runs at full published sizes on Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`, `330.4 s`, including
         `186.4 s` for 5 DMRG2 checkpoints). Matches the [Eq. (23)][binding.eq23] two-body $E_b/t$ (`6.77033` 1D,
         `3.65323` 2D at $U=-10$; Riemannian diff `1.52e-7`), 1D error peaks (`3.83%` $\rho=1/4$,
-        `4.34%` $\rho=1/2$ at $U=-3$; DMRG2 agrees with BA to `0.06%–0.26%` balanced), 2D error peaks
-        (`3.82%` $L=6$, `3.26%` $L=10$ $\rho=1/4$; `2.31%` $\rho=1/2$), Hartke (2022) &
-        Boll/Cocchi–Köhl (2016) optical-lattice data, and 2D $10\times 10$ imbalanced energies to 4–5
-        digits (`-0.9417, -2.2327, -3.8290, -6.3225`). Unrestricted FFLO FGS cuts 1D imbalanced errors
-        at $U=-12$ from `1.47% / 3.16% / 4.01%` down to `0.30% / 1.43% / 2.88%`. 2D QMC and
-        experimental overlays use the paper's reference anchors; flags published Fig. 2(b)'s
+        `4.34%` $\rho=1/2$ at $U=-3$; DMRG2 agrees with BA to `0.06%–0.26%` balanced), and the Hartke (2022) &
+        Boll/Cocchi–Köhl (2016) optical-lattice data. No published FGS data are stored: Figs. 3–5, the 2D balanced
+        energies and the 2D $10\times 10$ imbalanced energies (`-0.9417, -2.2327, -3.8290, -6.3225`) are
+        compared with the published curves by eye only, and no AFQMC energies are stored, so Fig. 4(c–d) is not reproduced. Unrestricted FFLO FGS cuts 1D imbalanced errors
+        at $U=-12$ from `1.47% / 3.16% / 4.01%` down to `0.30% / 1.43% / 2.88%`. 2D QMC double
+        occupancies and experimental overlays use the paper's reference points; flags published Fig. 2(b)'s
         under-converged $L=60$ MPS curve for $U \le -9$.

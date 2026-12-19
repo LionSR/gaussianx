@@ -23,7 +23,7 @@ python benchmarks/hubbard_fgs/reproduce_2308_06700.py --plot-only
 - `2308_06700_fig1_two_body.csv`: exact Eq. (16) and FGS two-body binding energies in 1D ($L = 20, 40, 60$) and 2D ($L = 4, 6, 8, 10$).
 - `2308_06700_fig2_3_1d.csv`: 1D balanced $E/L$, exact finite-$L$ Lieb–Wu BA energy, relative error, double occupancy $d$, and pairing correlation $C_p$.
 - `2308_06700_dmrg_crosscheck.csv`: 5 folded-ring `quimb` DMRG2 ($\chi = 48$) checkpoints on $L = 20$ vs. exact finite-$L$ Lieb–Wu BA.
-- `2308_06700_fig4_5_2d.csv`: 2D balanced $E/L^2$ and $d$ across $L = 4, 6, 8, 10$ vs. published AFQMC anchors.
+- `2308_06700_fig4_5_2d.csv`: 2D balanced $E/L^2$ and $d$ across $L = 4, 6, 8, 10$, with $d$ against published AFQMC anchors.
 - `2308_06700_fig6_imbalanced.csv`: 1D ($L = 40, 60$) and 2D ($L = 10$) spin-imbalanced attractive ($\rho_\downarrow = 1 - \rho_\uparrow$) and particle–hole-dual repulsive energies.
 
 ## Key numerical findings
