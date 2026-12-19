@@ -132,13 +132,14 @@ def _make_slater_solver(N: int, N_e: int):
             "E_2N": float(res.fun) / (2 * N),
             "grad": float(np.max(np.abs(res.jac))),
             "nit": int(res.nit),
+            "converged": bool(res.success),
             "dt": dt,
         }
 
     return run
 
 
-def compute_s4(maxiter: int = 350) -> None:
+def compute_s4(maxiter: int = 20000) -> None:
     """Compute the 4 quarter-filling states (N=48, N_e=12) for Fig. S4 / Fig. 3."""
     run = _make_slater_solver(48, 12)
     specs = [
@@ -155,7 +156,7 @@ def compute_s4(maxiter: int = 350) -> None:
             print(
                 f"S4({lbl}) ({Fz}, {xi}) [{seed}, f={frac}]: E/2N={res['E_2N']:.6f}, "
                 f"nc={float(res['obs']['n_coherent']):.4f}, ns={float(res['obs']['n_fluctuation'])+0.5:.4f}, "
-                f"|g|={res['grad']:.2e}, nit={res['nit']}, {res['dt']:.1f}s",
+                f"|g|={res['grad']:.2e}, nit={res['nit']}, converged={res['converged']}, {res['dt']:.1f}s",
                 flush=True,
             )
             if best is None or res["E_2N"] < best["E_2N"]:
@@ -167,11 +168,13 @@ def compute_s4(maxiter: int = 350) -> None:
         out[f"E_{lbl}"] = np.asarray(best["E_2N"])
         out[f"nc_{lbl}"] = np.asarray(float(best["obs"]["n_coherent"]))
         out[f"ns_{lbl}"] = np.asarray(float(best["obs"]["n_fluctuation"]) + 0.5)
+        out[f"converged_{lbl}"] = np.asarray(best["converged"])
+        out[f"grad_{lbl}"] = np.asarray(best["grad"])
     np.savez(HERE / "s4_textures.npz", **out)
     print(f"Saved {HERE / 's4_textures.npz'}", flush=True)
 
 
-def compute_s5_and_s6_n48(maxiter_s5: int = 350, maxiter_s6: int = 160) -> tuple[list[dict], dict]:
+def compute_s5_and_s6_n48(maxiter_s5: int = 20000, maxiter_s6: int = 20000) -> tuple[list[dict], dict]:
     """Compute S5(a) and Fig. S6 at N=48, N_e=24 using ONE compiled kernel."""
     run = _make_slater_solver(48, 24)
 
@@ -179,7 +182,8 @@ def compute_s5_and_s6_n48(maxiter_s5: int = 350, maxiter_s6: int = 160) -> tuple
     res_a = run(-2.4, 2.1, seed="cdw", fraction=0.5, maxiter=maxiter_s5, gtol=1e-6, ftol=1e-13)
     print(
         f"S5(a) (2.1, -2.4): E/2N={res_a['E_2N']:.6f}, cdw={float(res_a['obs']['cdw']):.4f}, "
-        f"nc={float(res_a['obs']['n_coherent']):.4f}, |g|={res_a['grad']:.2e}, nit={res_a['nit']}, {res_a['dt']:.1f}s",
+        f"nc={float(res_a['obs']['n_coherent']):.4f}, |g|={res_a['grad']:.2e}, nit={res_a['nit']}, "
+        f"converged={res_a['converged']}, {res_a['dt']:.1f}s",
         flush=True,
     )
     s4 = np.load(HERE / "s4_textures.npz")
@@ -188,6 +192,7 @@ def compute_s5_and_s6_n48(maxiter_s5: int = 350, maxiter_s6: int = 160) -> tuple
         q_a=np.asarray(res_a["obs"]["q"]),
         S_a=np.asarray(res_a["obs"]["structure"]),
         dens_a=np.asarray(res_a["obs"]["density"]),
+        converged_a=np.asarray(res_a["converged"]),
         q_b=s4["q_b"],
         S_b=s4["S_b"],
         q_c=s4["q_c"],
@@ -223,7 +228,7 @@ def compute_s5_and_s6_n48(maxiter_s5: int = 350, maxiter_s6: int = 160) -> tuple
         print(
             f"S6 N=48 F_z={Fz:4.2f}: E/2N={res['E_2N']:+.6f}, contrast={contrast:.3f}, "
             f"W_s46={wz_s46:.3f}, sqrt={wz_rms:.3f}, W_l1={wz_l1:.3f}, zc={zc:.2f}, "
-            f"|g|={res['grad']:.2e}, nit={res['nit']}, {res['dt']:.1f}s",
+            f"|g|={res['grad']:.2e}, nit={res['nit']}, converged={res['converged']}, {res['dt']:.1f}s",
             flush=True,
         )
         if contrast > 0.3:
@@ -247,9 +252,11 @@ def compute_s5_and_s6_n48(maxiter_s5: int = 350, maxiter_s6: int = 160) -> tuple
                     "F_z_profile": np.asarray(Fz),
                     "W_z_s46_profile": np.asarray(wz_s46),
                     "W_z_l1_profile": np.asarray(wz_l1),
+                    "converged_profile": np.asarray(res["converged"]),
                 }
     if profile_data:
         np.savez(HERE / "s6_profile.npz", **profile_data)
+        print(f"Saved {HERE / 's6_profile.npz'}", flush=True)
     return rows, profile_data
 
 
