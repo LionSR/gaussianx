@@ -510,7 +510,7 @@ runs:
       lattice: 4 × 4
       determinants: 1–160 by table row
     baseline:
-      determinants: 1, 4, 6 (collinear)
+      determinants: as published (GHF ≤40, UHF ≤160)
     observables: [projected ground-state energy]
     compare: Match each published basis. Compare energy per site in Table I and total energy in Table II after symmetry projection.
 

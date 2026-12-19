@@ -30,6 +30,7 @@ from .lcgs import (
     minimize_gaussian_sum,
     minimize_projected_gaussian_sum,
     perturb_sites,
+    rayleigh_ritz_energy,
     solve_generalized_eigen,
     spin_flip_pair,
 )
@@ -241,6 +242,7 @@ __all__ = [
     "minimize_projected_gaussian_sum",
     "perturb_sites",
     "retract_orthonormal",
+    "rayleigh_ritz_energy",
     "riemannian_armijo",
     "solve_generalized_eigen",
     "spin_flip_pair",
