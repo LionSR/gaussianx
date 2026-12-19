@@ -8,13 +8,13 @@ comparison: >-
   with a 20,000-step cap. All three fixed-N FSBS4 runs converge (1,776, 3,926 and 1,201 steps). At
   (3, -0.5), gHFT at N = 74 reproduces the published -152.4284 to all printed digits, which fixes the
   Hamiltonian convention, and FSBS4 at N = 74 reaches -155.0821, 0.067 below the published -155.0148.
-  At (6, -1.5), FSBS4 at the published N = 98 reaches -209.8747, 0.505 below the published -209.3691,
+  At (6, -1.5), FSBS4 at the published N = 98 reaches -209.8747, 0.506 below the published -209.3691,
   and our gHFT at N = 98 (-208.0502) also lies 1.25 below the published gHFT -206.8040; the
   Bogoliubov start at this point drifts to N = 100 (-210.7956), which is not a Table I point. At (5, -1),
   FSBS4 at N = 80 ends at -171.7170, 0.42 above the published -172.1345, an upper bound. The pairing
   witness exceeds 1 at all three points (1.198, 1.265, 1.222; published 1.2, 1.3, 1.1).
 limits: >-
-  Each point has one fixed-N FSBS4 start, so the (5, -1) run may sit in a higher local minimum than the
-  paper's. The matched-N gHFT at (5, -1) is not converged. At (6, -1.5) the N = 98 state has
+  At (5, -1) both FSBS4 starts end at N = 80 and -171.7170, 0.42 above the published value, so the
+  paper's state may lie in a basin these starts do not reach. The matched-N gHFT at (5, -1) is not converged. At (6, -1.5) the N = 98 state has
   S(pi, pi) = 48.1 against the published 8.0; the energies show it is a lower variational state, but
   which state the paper reports is not known.

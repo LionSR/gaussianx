@@ -191,7 +191,7 @@ notes:
           Under the unshifted Hamiltonian at $(5, -1)$ and $(6, -1.5)$, the global grand-canonical gHFT minimum is half-filled ($N = 100$). Its energies are `-168.1973` and `-209.2695`. [Table I][1305-tablei] reports the doped branches at $N = 80$ and $N = 98$.
       - title: Riemannian convergence and AFM amplitude
         body: |-
-          The `QuartetGaussian` (`dimer_tiling`) runs use Barzilai–Borwein descent over $\mathrm{O}(400)\times\mathbb{R}^{50}$ with a cap of 20,000 steps. All three fixed-$N$ runs converge, in 1,776, 3,926 and 1,201 steps. At $(3, -0.5)$ and $(6, -1.5)$ they end below the published $\mathrm{FSBS}_4$ energies by `0.067` and `0.505`, at the published $N = 74$ and $98$. The Hamiltonian convention is fixed by the 7-digit gHFT match at $(3, -0.5)$. These are lower variational energies, not a mismatch of the model. At $(6, -1.5)$ our matched-$N$ gHFT (`-208.0502`, $N = 98$) also lies `1.25` below the published gHFT `-206.8040`. At $(5, -1)$ the run ends `0.42` above the published energy, so it is an upper bound only. At $(6, -1.5)$ the Néel peak of the $N = 98$ state is $S(\pi, \pi) = 48.1$ against the published `8.0`. Panel (c) evaluates $A(\vec{y})$ from origin `(0, 0)` on the minority-$\uparrow$ sublattice.
+          The `QuartetGaussian` (`dimer_tiling`) runs use Barzilai–Borwein descent over $\mathrm{O}(400)\times\mathbb{R}^{50}$ with a cap of 20,000 steps. All three fixed-$N$ runs converge, in 1,776, 3,926 and 1,201 steps. At $(3, -0.5)$ and $(6, -1.5)$ they end below the published $\mathrm{FSBS}_4$ energies by `0.067` and `0.506`, at the published $N = 74$ and $98$. The Hamiltonian convention is fixed by the 7-digit gHFT match at $(3, -0.5)$. These are lower variational energies, not a mismatch of the model. At $(6, -1.5)$ our matched-$N$ gHFT (`-208.0502`, $N = 98$) also lies `1.25` below the published gHFT `-206.8040`. At $(5, -1)$ the run ends `0.42` above the published energy, so it is an upper bound only. At $(6, -1.5)$ the Néel peak of the $N = 98$ state is $S(\pi, \pi) = 48.1$ against the published `8.0`. Panel (c) evaluates $A(\vec{y})$ from origin `(0, 0)` on the minority-$\uparrow$ sublattice.
 
   - id: note-start-the-gaussian-curve-in-fig-2-from-the-maximally-mixed-state
     note: Start the Gaussian curve in Fig. 2 from the maximally mixed state
@@ -274,7 +274,7 @@ content:
         - refs: [1005-fig17]
           description: Trapped pairing-per-particle maps over $u \in [-10, 0]$, $\mu \in [0, 5]$ with $N$ contours
           tags: [partial]
-          detail: The published panels use a chemical-potential convention the paper does not state, so the maps are compared by feature only
+          detail: The published strong-attraction dilute edge maps to $\mu > 5$ under the reflected chemical potential, outside our grid, so the maps are compared by feature
         - refs: [1005-fig18]
           description: Trapped ground-state pairing per particle vs. $u \in [-10, 10]$ at center half-filling
           tags: [compared]
@@ -640,7 +640,7 @@ content:
         image: kraus_hubbard/repro_1005_fig15.webp
         alt: gaussianx 1005.5284 Fig. 15
       result: |-
-        The panels show $21\times 21$ grids ($u \in [-10, 10]$, $\mu \in [-5, 5]$) on $10\times 10$ PBC ($V_t = 0$) and OBC ($V_t = 0.05, 0.1, 0.25$). Each solved point keeps the lowest energy of its start (the staggered-spin seed for $u > 0$; for $u < 0$ the converged neighbour in $\mu$, warm-started outward from $\mu = -u/2$, and the cold seed), three copies of the start displaced by $10^{-6}$, and the empty state. The translation-invariant attractive and the non-interacting columns use the exact solutions. 1,763 of the 1,764 points converge (the exception is $V_t = 0$, $u = 7$, $\mu = 1.5$), and the empty state wins at two points. The maps reproduce the published structure: a filled trap centre ($n_{\mathrm{center}} = 2$) below the diagonal on the attractive side, the Mott plateau $n_{\mathrm{center}} = 1$ for $u \gtrsim 5$ at low $\mu$, an empty centre at large $\mu$, and a trap that narrows the plateau. Above the plateau on the repulsive side our centre density falls faster with $\mu$: at $V_t = 0$, $u = 10$ the plateau ends at $\mu = -0.5$ and $n_{\mathrm{center}}$ is $0.50$ at $\mu = 0$ and $0.18$ at $\mu = 2$, while by eye the published plateau ends near $\mu = -1.5$ and the published density is about $0.6$ and $0.4$ there.
+        The panels show $21\times 21$ grids ($u \in [-10, 10]$, $\mu \in [-5, 5]$) on $10\times 10$ PBC ($V_t = 0$) and OBC ($V_t = 0.05, 0.1, 0.25$). Each solved point keeps the lowest energy of its start (the staggered-spin seed for $u > 0$; for $u < 0$ the converged neighbour in $\mu$, warm-started outward from $\mu = -u/2$, and the cold seed), three copies of the start displaced by $10^{-6}$, and the empty state. The translation-invariant attractive and the non-interacting columns use the exact solutions. 1,763 of the 1,764 points converge (the exception is $V_t = 0$, $u = 7$, $\mu = 1.5$), and the empty state wins at two points. The published panels are drawn with `pcolor`, so each cell shows the value at its lower-left corner and the $u = 10$ column is not drawn. Read that way, the published cells agree with ours by eye almost everywhere: the filled attractive centre, the empty centre at large $\mu$, and the density above the plateau ($V_t = 0$, $u = 9$: about $0.50$ at $\mu = 0$ and $0.20$ at $\mu = 2$; ours $0.50$ and $0.18$). The one systematic difference is the upper edge of the Mott plateau for $u \ge 5$: the published centre leaves $n_{\mathrm{center}} = 1$ about $0.5$–$1$ earlier in $\mu$ ($V_t = 0$, $u = 9$: last plateau point $\mu = -2.0$, ours $-0.5$).
 
   - divider: true
 
@@ -678,7 +678,7 @@ content:
         image: kraus_hubbard/repro_1005_fig17.webp
         alt: gaussianx 1005.5284 Fig. 17
       result: |-
-        Pairing per particle $P_{\mathrm{pp}} = \frac{1}{N_{\mathrm{tot}}}\sum_{kl}|\langle a^\dagger_k a^\dagger_l\rangle|^2$ is evaluated for the converged ground states of [Fig. 15][1005-fig15] (Eqs. [(30)][1005-eq30] and [(31)][1005-eq31]). Our panels keep the chemical-potential convention of Fig. 15, in which particles leave as $\mu$ grows, so the white $N$ contours run from $0$ at large $\mu$ to $150$ towards strong attraction. The published contours grow the other way, towards larger $\mu$ and weaker attraction, so the published panels use a convention the paper does not state, and we compare features rather than cells. In both, $P_{\mathrm{pp}}$ is largest along the dilute edge of the cloud at strong attraction (our maxima, $0.83$–$0.97$, sit at $N \le 3$) and vanishes where the trap is filled.
+        Pairing per particle $P_{\mathrm{pp}} = \frac{1}{N_{\mathrm{tot}}}\sum_{kl}|\langle a^\dagger_k a^\dagger_l\rangle|^2$ is evaluated for the converged ground states of [Fig. 15][1005-fig15] (Eqs. [(30)][1005-eq30] and [(31)][1005-eq31]). Our panels keep the chemical potential of Eqs. (30)–(31), as in Fig. 15, while the published panels reflect $\mu$ across half-filling ($\mu \mapsto -u - \mu$; see the [note on Figs. 4, 14 and 17](#note-check-the-energy-offset-interaction-sign-and-contour-labels-in-figs-4-14-and-17)). Under that map our $N$ contours fall within about $0.5$ in $\mu$ of the published ones, but the published strong-attraction dilute edge lies at $\mu > 5$ in our convention, outside our grid, so Fig. 17 is compared on features. In both, $P_{\mathrm{pp}}$ is largest along the dilute edge of the cloud at strong attraction (our maxima, $0.83$–$0.97$, sit at $N \le 3$) and vanishes where the trap is filled.
 
   - divider: true
 
@@ -862,7 +862,7 @@ content:
         - Published $E_{\mathrm{gHFT}}$
         - '`gaussianx` $E_{\mathrm{gHFT}}$ (matched $N$ / GC)'
         - Published $E_{\mathrm{FSBS}_4}$
-        - '`gaussianx` $E_{\mathrm{FSBS}_4}$ (matched $N$ / Bogoliubov start, converged)'
+        - '`gaussianx` $E_{\mathrm{FSBS}_4}$ (matched $N$ / lower of the two starts, converged)'
         - Published $\mathcal{M}(\rho)$
         - '`gaussianx` $\mathcal{M}(\rho)$'
       align:
@@ -921,7 +921,7 @@ content:
         image: kraus_hubbard/repro_1305_fig2.webp
         alt: gaussianx 1305.4577 Fig. 2
       result: |-
-        We evaluate panels (a)–(c) on the converged $N = 98$ `QuartetGaussian` state ($E = -209.8747$, $\mathcal{M} = 1.222$). Panel (a) gives staggered spin–spin correlations with local moment $C(0,0) = 0.6956$. Panel (b) shows a sharp $(\pi, \pi)$ peak at $S(\pi, \pi) = 48.1$, against the published `8.0`. Panel (c) shows alternating antiferromagnetic order $A(\vec{y})$ along $(1,2)$–$(1,10)$. Our state lies `0.505` below the published energy at the same $N$, so its stronger Néel order belongs to a lower variational state, not to an unconverged one.
+        We evaluate panels (a)–(c) on the converged $N = 98$ `QuartetGaussian` state ($E = -209.8747$, $\mathcal{M} = 1.222$). Panel (a) gives staggered spin–spin correlations with local moment $C(0,0) = 0.6956$. Panel (b) shows a sharp $(\pi, \pi)$ peak at $S(\pi, \pi) = 48.1$, against the published `8.0`. Panel (c) shows alternating antiferromagnetic order $A(\vec{y})$ along $(1,2)$–$(1,10)$. Our state lies `0.506` below the published energy at the same $N$, so its stronger Néel order belongs to a lower variational state, not to an unconverged one.
 
   - divider: true
 
@@ -979,9 +979,9 @@ comparison:
         **The long-range spin correlations in [Figs. 10](kraus_hubbard/figs_1005/repro_1005_fig10.pdf) and
         [11](kraus_hubbard/figs_1005/repro_1005_fig11.pdf) depend on the Néel axis, which the paper does not state.** The half-filled energies in Fig. 2 agree with the
         exact gHFT solution to `2.35e-15`. The late part of the
-        slow Fig. 21 ramps is pending queue run `kraus-trap-maps`. Apart from the Fig. 10 axis data, the stored
+        slow Fig. 21 ramps is pending queue run `kraus-trap-maps`. Apart from the Fig. 10 axis data and the Fig. 15/17 maps, the stored
         stage data predate the convergence flags the script now records; the flags are stored when each stage is
-        regenerated (queue runs `kraus-trap-maps` and `kraus-table1-rerun`).
+        regenerated (queue run `kraus-trap-maps`).
     - target: "2D Hubbard dispersion (`1205.5113`, Figs. 2–3 and Tables I–IV)"
       calculation: >-
         [$31\times 31$ gHFT per-$\mathbf{k}$ $\mathfrak{so}(8)$ dispersion and exact $\mathcal{O}(N)$
@@ -1010,7 +1010,7 @@ comparison:
         $(3,-0.5)$ to all printed digits. At $(6,-1.5)$, our gHFT at the published $N = 98$ lies `1.25` below
         the published gHFT. At $(5,-1.0)$ the matched-$N$ gHFT has several local minima and the stored one is
         not converged. The converged $\mathrm{FSBS}_4$ energies at the published $N$ lie below the published
-        values by `0.067` at $(3,-0.5)$ and `0.505` at $(6,-1.5)$, which are lower variational energies of the
+        values by `0.067` at $(3,-0.5)$ and `0.506` at $(6,-1.5)$, which are lower variational energies of the
         same Hamiltonian, and above it by `0.42` at $(5,-1.0)$, an upper bound. $\mathcal{M}(\rho) > 1$ in all three
         cases (`1.20`–`1.27`). [Table I][hubbard.1305-tablei] agrees with the unshifted
         $U\sum n_\uparrow n_\downarrow + \mu\sum n$. [Eq. (84)][hubbard.1305-eq84] uses a shifted interaction.
