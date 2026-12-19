@@ -181,6 +181,7 @@ def table1_point(cfg: Table1Point, run) -> tuple[dict, dict]:
         "ref_E_FSBS4": ref_Eq,
         "ref_M": ref_M,
         "N_gHFT_gc": float(jnp.real(jnp.trace(sol_g_gc.value.density_matrix))),
+        "N_gHFT_matchedN": float(jnp.real(jnp.trace(sol_g_fixed.value.density_matrix))),
         "E_gHFT_matchedN": float(sol_g_fixed.objective),
         "E_gHFT_gc": float(sol_g_gc.objective),
         "N_FSBS4_doped": float(q_doped.n_particles()),
