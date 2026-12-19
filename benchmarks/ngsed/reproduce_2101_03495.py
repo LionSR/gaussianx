@@ -336,6 +336,8 @@ def _lowest_cut_states(lattice, n_up: int, n_dn: int) -> dict[float, object]:
 
 def _pump_start(lattice, n_up: int, n_dn: int, u: float, start: str):
     """The state a pump run starts from: the CDW-seeded branch, or the lowest state of Fig. 2(b)."""
+    if start not in ("cdw", "lowest"):
+        raise ValueError(f"start must be 'cdw' or 'lowest', not {start!r}")
     if start == "cdw":
         return _solve_cdw_branch(lattice, n_up, n_dn, U=u, omega=EQ_OMEGA, lam=EQ_CUT_LAM).checked().value
     return _lowest_cut_states(lattice, n_up, n_dn)[round(u, 6)]
@@ -859,6 +861,8 @@ def plot_pump_start(cdw: dict, lowest: dict, out_pdf: Path) -> None:
             axes[iu, 0].set_title(f"$u = {u:g}$, $\\lambda = 4$, lowest-state $E/N = {float(lowest['e0'][iu]):.5f}$", fontsize=8, loc="left")
         for ax in axes[-1]:
             ax.set_xlabel(r"time [$t_h^{-1}$]")
+        axes[0, 0].plot([], [], "k--", lw=1.0, label="CDW-seeded start")
+        axes[0, 0].plot([], [], "k-", lw=1.2, label="lowest state")
         axes[0, 0].legend(fontsize=7, frameon=False)
         fig.tight_layout()
         fig.savefig(out_pdf)

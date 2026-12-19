@@ -101,9 +101,9 @@ runs:
       equilibrium run (wang-equilibrium), and our 20-trajectory sweep takes 48,000 time steps of
       roughly 15 sector matvecs each, so this waits for the same library work.
       On 8 sites the lowest states at u = 6.6 (immobile bipolaron) and u = 7.0 (no (pi, pi)
-      charge order) are not in the paper's intermediate regime, so the 8-site pump starts from
-      CDW-seeded stationary states above them. On 4 x 4, start from the lowest state, as the
-      paper does, and check that it is in the intermediate regime.
+      charge order, opposite pump response) do not have the character of the paper's sets, so
+      the 8-site pump starts from CDW-seeded stationary states above them. On 4 x 4, start from
+      the lowest state, as the paper does, and check its charge and spin order first.
 
   jiang-stripes:
     group: electron-phonon
