@@ -17,6 +17,7 @@ limits: >-
   Hellmann-Feynman gradient, redrawn flat starts, tighter cut where the energy would rise). Ten steps
   still take zero iterations after the redraws and lower no energy. Each step's L-BFGS is capped at 200
   iterations; 44 of 798 steps hit the cap, 2 stopped early without SciPy's success flag, and 44
-  stopped below the cap before the flag was recorded. Seven replays with a cap of 1,000 change no energy by more than 1.4e-8 per site. 290
-  steps predate the iteration count. Greedy growth is the paper's procedure, but our seeds and
+  stopped below the cap before the flag was recorded. Seven replays with a cap of 1,000 change no energy
+  by more than 1.4e-8 per site; the replay of the regrown UHF 4/12 basis is pending. 290 steps predate
+  the iteration count. Greedy growth is the paper's procedure, but our seeds and
   optimization path differ.

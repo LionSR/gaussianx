@@ -82,7 +82,7 @@ notes:
           Each new determinant's L-BFGS stops after 200 iterations. Of the 798 grown steps, 408 converged after at least one iteration, 44 stopped at that cap, 2 stopped early without converging (UHF $U = 8t$, $N_e = 12$ step 54; $U = 8t$, $N_e = 14$ step 51), 10 took zero iterations (see the next note), and 44 stopped below the cap before the success flag was recorded (UHF $U = 4t$, $N_e = 12$ steps 12–52; GHF $U = 4t$, $N_e = 16$ steps 4, 7, 9); the other 290 were saved before the iteration count was recorded.
       - role: verification
         body: |-
-          Replaying the last step of seven bases with a cap of 1,000 changes no energy by more than $1.4\times10^{-8}$ per site; those steps converge after 76–335 iterations. Two further replays took zero iterations and test nothing. Regrowing GHF $U = 4t$, $N_e = 8$ with another seed and a cap of 1,000 ends $1.2\times10^{-6}$ per site lower at $n = 10$. The cap therefore costs far less than the printed precision.
+          Replaying the last step of seven bases with a cap of 1,000 changes no energy by more than $1.4\times10^{-8}$ per site; those steps converge after 76–335 iterations. One further replay (GHF $U = 4t$, $N_e = 12$) took zero iterations and tests nothing. The replay of the regrown UHF $U = 4t$, $N_e = 12$ basis is pending; the stored one predates the regrowth and was dropped. Regrowing GHF $U = 4t$, $N_e = 8$ with another seed and a cap of 1,000 ends $1.2\times10^{-6}$ per site lower at $n = 10$. The cap therefore costs far less than the printed precision.
   - id: note-which-greedy-steps-added-an-unoptimized-determinant
     note: Which greedy steps added an unoptimized determinant?
     tags: [convergence]
