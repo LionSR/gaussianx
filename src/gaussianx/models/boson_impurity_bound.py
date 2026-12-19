@@ -361,7 +361,7 @@ def variational_bound_state(
     else:
         n_starts = starts.shape[0]
     run = minimizers.lbfgs_screened(energy, starts, n_starts=n_starts, gtol=gtol, max_steps=max_steps)
-    params = run.x
+    params = run.value
     value, ((alpha, beta, gamma), C, X) = _ansatz(params, model, bath, N, scale)
 
     root_N = jnp.sqrt(N)
@@ -385,7 +385,7 @@ def variational_bound_state(
         xi_g=jnp.sqrt(jnp.sum(n_g * X) / jnp.trace(n_g)),
         xi_e=jnp.sqrt(jnp.where(N > 1, X[0, 0], 0.0)),
         correlation_eigenvalues=jnp.linalg.eigvalsh(correlation)[::-1],
-        gradient=run.gradient,
+        gradient=run.residual,
         converged=run.converged,
     )
 

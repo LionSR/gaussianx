@@ -304,7 +304,8 @@ def plan(
         i = relative.argmax()
         warnings.warn(
             f"Lost {n - len(translations)} of {n} translations. Translation by {lattice.coords[i].tolist()} "
-            f"gives the largest relative coupling change ({relative[i]:.3g}, rtol={rtol:g}).",
+            f"gives the largest relative coupling change ({relative[i]:.3g}, rtol={rtol:g}). "
+            "If the Hamiltonian should be uniform, check that its sites are numbered as in `lattice`.",
             stacklevel=2,
         )
     return tuple(

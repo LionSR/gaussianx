@@ -568,7 +568,7 @@ def _solve_vacuum_cluster_jit(
         max_backtracks=25,
         adaptive=True,
     )
-    xi_fin = sol.x
+    xi_fin = sol.value
     G, F, _, _ = SphericalBosePolaron.xi_to_GFX(xi_fin)
     comps = model.energy_components(phi0, G, F)
     return {
@@ -579,7 +579,7 @@ def _solve_vacuum_cluster_jit(
         "R": model.cluster_radius(phi0, G),
         "mu_N": obj_and_grad(xi_fin)[1][1],
         "N": model.excitation_number(phi0, G),
-        "gnorm": sol.gradient,
+        "gnorm": sol.residual,
         "iters": sol.steps,
         "converged": sol.converged,
         "xi": xi_fin,

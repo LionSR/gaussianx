@@ -13,7 +13,7 @@ import numpy as np
 from jax import Array
 
 from .._compat import replace
-from ..solvers import Minimum, SolveResult
+from ..solvers import SolveResult
 from ..vqs.gaussian_sum import GaussianMixture, GaussianSum, HFBKet, SlaterKet
 from ..vqs.slater import SpinSlater
 from ._base import AbstractMinimizer, ManifoldProblem
@@ -298,7 +298,7 @@ def _minimize_branches(energy, init, *, tol, max_steps, lr, chart_fn=None, weigh
 
     # Refresh the amplitude metric while the optimal coefficients change.
     solver = LBFGS(gtol=tol, max_steps=max_steps, radius=0.5 if weights is not None else 2.0)
-    return solver.minimize(replace(problem, chart_fn=chart), init).to_minimum()
+    return solver.minimize(replace(problem, chart_fn=chart), init)
 
 
 def _boutin_bauer_phase(
@@ -311,7 +311,7 @@ def _boutin_bauer_phase(
     lr: float,
     chart_fn,
     bb_eps: float,
-) -> Minimum:
+) -> SolveResult:
     r"""Use the Boutin–Bauer amplitude metric at each change of coordinates."""
     def weights(b):
         S, H = sh_matrix_fn(b)
@@ -344,7 +344,7 @@ def _minimize_lcgs_core(
     grow_every: int = 20,
     perturb_scale: float = 0.25,
     bb_eps: float = 1.0e-6,
-) -> Minimum:
+) -> SolveResult:
     r"""Shared LCGS optimization engine for unprojected and symmetry-projected `GaussianSum` states."""
     if strategy not in ("varpro", "greedy_fed", "boutin_bauer"):
         raise ValueError(
@@ -377,12 +377,12 @@ def _minimize_lcgs_core(
             _varpro_rayleigh_objective(sh_matrix_fn, rtol), branches0,
             tol=tol, max_steps=max_steps, lr=lr, chart_fn=chart_fn,
         )
-        S_fin, H_fin = sh_matrix_fn(sol.x)
+        S_fin, H_fin = sh_matrix_fn(sol.value)
         E_fin, c_fin = solve_generalized_eigen(H_fin, S_fin, rtol=rtol)
-        return Minimum(
-            x=GaussianSum(coeffs=c_fin, branches=sol.x),
-            value=E_fin,
-            gradient=sol.gradient,
+        return SolveResult(
+            value=GaussianSum(coeffs=c_fin, branches=sol.value),
+            objective=E_fin,
+            residual=sol.residual,
             steps=sol.steps,
             converged=sol.converged,
         )
@@ -405,12 +405,12 @@ def _minimize_lcgs_core(
                 chart_fn=chart_fn,
                 bb_eps=bb_eps,
             )
-            S_fin, H_fin = sh_matrix_fn(sol.x)
+            S_fin, H_fin = sh_matrix_fn(sol.value)
             E_fin, c_fin = solve_generalized_eigen(H_fin, S_fin, rtol=rtol)
-            return Minimum(
-                x=GaussianSum(coeffs=c_fin, branches=sol.x),
-                value=E_fin,
-                gradient=sol.gradient,
+            return SolveResult(
+                value=GaussianSum(coeffs=c_fin, branches=sol.value),
+                objective=E_fin,
+                residual=sol.residual,
                 steps=sol.steps,
                 converged=sol.converged,
             )
@@ -427,9 +427,9 @@ def _minimize_lcgs_core(
             chart_fn=chart_fn,
             bb_eps=bb_eps,
         )
-        cur_branches = sol_cur.x
+        cur_branches = sol_cur.value
         total_steps = sol_cur.steps
-        last_grad = sol_cur.gradient
+        last_grad = sol_cur.residual
         last_conv = sol_cur.converged
 
         for r in range(m_init, m_target):
@@ -456,17 +456,17 @@ def _minimize_lcgs_core(
                 chart_fn=chart_fn,
                 bb_eps=bb_eps,
             )
-            cur_branches = sol_r.x
+            cur_branches = sol_r.value
             total_steps = total_steps + sol_r.steps
-            last_grad = sol_r.gradient
+            last_grad = sol_r.residual
             last_conv = sol_r.converged
 
         S_fin, H_fin = sh_matrix_fn(cur_branches)
         E_fin, c_fin = solve_generalized_eigen(H_fin, S_fin, rtol=rtol)
-        return Minimum(
-            x=GaussianSum(coeffs=c_fin, branches=cur_branches),
-            value=E_fin,
-            gradient=last_grad,
+        return SolveResult(
+            value=GaussianSum(coeffs=c_fin, branches=cur_branches),
+            objective=E_fin,
+            residual=last_grad,
             steps=total_steps,
             converged=last_conv,
         )
@@ -495,12 +495,12 @@ def _minimize_lcgs_core(
         sol0 = _minimize_branches(
             _single_energy, b0_init, tol=tol, max_steps=max_steps, lr=lr, chart_fn=chart_fn,
         )
-        b0_opt = sol0.x
+        b0_opt = sol0.value
         S_cur, H_cur = sh_matrix_fn(jax.tree.map(lambda x: x[None, ...], b0_opt))
         acc_branches = [b0_opt]
         start_k = 1
         total_steps = sol0.steps
-        last_grad = sol0.gradient
+        last_grad = sol0.residual
         last_conv = sol0.converged
 
     for k in range(start_k, m_target):
@@ -521,18 +521,18 @@ def _minimize_lcgs_core(
             _varpro_rayleigh_objective(_aug_matrices, rtol), bk_init,
             tol=tol, max_steps=max_steps, lr=lr, chart_fn=chart_fn,
         )
-        acc_branches.append(sol_k.x)
-        S_cur, H_cur = _aug_matrices(sol_k.x)
+        acc_branches.append(sol_k.value)
+        S_cur, H_cur = _aug_matrices(sol_k.value)
         total_steps = total_steps + sol_k.steps
-        last_grad = sol_k.gradient
+        last_grad = sol_k.residual
         last_conv = sol_k.converged
 
     final_branches = jax.tree.map(lambda *xs: jnp.stack(xs, axis=0), *acc_branches)
     E_fin, c_fin = solve_generalized_eigen(H_cur, S_cur, rtol=rtol)
-    return Minimum(
-        x=GaussianSum(coeffs=c_fin, branches=final_branches),
-        value=E_fin,
-        gradient=last_grad,
+    return SolveResult(
+        value=GaussianSum(coeffs=c_fin, branches=final_branches),
+        objective=E_fin,
+        residual=last_grad,
         steps=total_steps,
         converged=last_conv,
     )
@@ -556,14 +556,14 @@ def minimize_gaussian_sum(
     perturb_scale: float = 0.25,
     bb_eps: float = 1.0e-6,
     chunk_size: int | None = None,
-) -> Minimum:
+) -> SolveResult:
     r"""Variationally minimize $\langle \Psi | H | \Psi \rangle / \langle \Psi | \Psi \rangle$ for a `GaussianSum`.
 
     Supports `"varpro"` (Golub–Pereyra variable projection), `"greedy_fed"` (incremental
     $O(M N^3)$ branch growth), and `"boutin_bauer"` (amplitude-preconditioned rank growth).
     For spin exchange with spin-independent hopping, the default chart preserves
     unit occupation on isolated sites initially singly occupied in every determinant.
-    Returns `Minimum(x=GaussianSum, value=E_min, gradient, steps, converged)`.
+    Returns `SolveResult(value=GaussianSum, objective=E_min, residual, steps, converged)`.
 
     `H` must be Hermitian: only the upper triangle of the branch-pair matrix is evaluated and
     the lower one is filled by conjugation, so a non-Hermitian operator gives a wrong matrix
@@ -634,7 +634,7 @@ def minimize_projected_gaussian_sum(
     perturb_scale: float = 0.25,
     bb_eps: float = 1.0e-6,
     chunk_size: int | None = None,
-) -> Minimum:
+) -> SolveResult:
     r"""Symmetry-projected variation-after-projection (VAP) minimizer for $\hat{P}_G \sum_{a=1}^M c_a |\phi_a\rangle$."""
     from ..operator.contraction import (
         projected_hamiltonian_matrix,
@@ -699,7 +699,7 @@ def minimize_gaussian_mixture(
     max_steps: int = 200,
     lr: float = 0.25,
     chunk_size: int | None = None,
-) -> Minimum:
+) -> SolveResult:
     r"""Variationally minimize canonical free energy $F(T) = E - T S(\rho)$ for a `GaussianMixture`."""
     if objective not in ("vn", "renyi2"):
         raise ValueError(f"Unsupported objective {objective!r}; expected 'vn' or 'renyi2'.")
@@ -762,7 +762,7 @@ class VarPro(AbstractMinimizer):
                 reorth_fn=self.reorth_fn,
                 chunk_size=self.chunk_size,
             )
-        return sol.to_result()
+        return sol
 
     def minimize(self, problem: ManifoldProblem, x0: Any) -> SolveResult:
         raise TypeError(
@@ -822,7 +822,7 @@ class GreedyFED(AbstractMinimizer):
                 seed=self.seed,
                 chunk_size=self.chunk_size,
             )
-        return sol.to_result()
+        return sol
 
     def minimize(self, problem: ManifoldProblem, x0: Any) -> SolveResult:
         raise TypeError(
@@ -888,7 +888,7 @@ class BoutinBauer(AbstractMinimizer):
                 bb_eps=self.bb_eps,
                 chunk_size=self.chunk_size,
             )
-        return sol.to_result()
+        return sol
 
     def minimize(self, problem: ManifoldProblem, x0: Any) -> SolveResult:
         raise TypeError(

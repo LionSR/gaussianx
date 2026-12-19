@@ -545,7 +545,7 @@ def _jit_solve_canonical_lbfgs(H, Vd0, Vu0, p0, T_arr):
     res = minimizers.lbfgs(
         lambda p: _build(p).free_energy(H, T_arr), p0, gtol=1e-10, max_steps=300
     )
-    return _build(res.x)
+    return _build(res.value)
 
 
 _GAUSSIAN_BASELINE_CACHE: dict[tuple[float, float], tuple[Any, dict[str, float]]] = {}
