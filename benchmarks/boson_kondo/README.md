@@ -7,7 +7,7 @@ on the [benchmark page](../../docs/benchmarks/polarons/ashida_2019_boson_kondo.y
 Code: [library module](../../src/gaussianx/models/boson_kondo.py) · [tests](../../test/variational/test_boson_kondo.py) ·
 [`reproduce_boson_kondo.py`](reproduce_boson_kondo.py) (bath, autocorrelation, density scaling, Fock-ED checks;
 writes the `fig*.csv` tables) · [`reproduce_figures.py`](reproduce_figures.py) (real-time trajectories and the
-published-layout figures) · [`plot_gallery_figures.py`](plot_gallery_figures.py)
+published-layout figures) · [`plot_gallery_figures.py`](plot_gallery_figures.py) (Fock ED validation figure)
 
 ## Commands
 
