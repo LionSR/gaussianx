@@ -42,7 +42,7 @@ which straddles the Bethe-ansatz transition at $V_c/t = 2$ between the Luttinger
 
 ### Ground-state `GaussianSum` (`greedy_fed` + `varpro`, [tv_ground_state.csv](tv_ground_state.csv))
 
-Each $(L, V/t, M)$ row keeps the lowest-energy start, with its convergence flag, the number of starts that converged and the energy spread across starts. Every converged point of the $t\text{--}V$, thermal and 2D Hubbard suites is polished again from `n_displaced = 2` copies displaced by $10^{-3}$ and keeps the lowest: a start grown from the converged rank-$M/2$ state can stop on a saddle.
+Each $(L, V/t, M)$ row keeps the lowest-energy start, with its convergence flag, the number of starts that converged and the energy spread across starts. Every point of the $t\text{--}V$, thermal and 2D Hubbard suites, converged or not, is polished again from `n_displaced = 2` copies displaced by $10^{-3}$ and keeps the lowest: a start grown from the converged rank-$M/2$ state can stop on a saddle.
 
 ### Canonical finite-temperature `GaussianMixture` ($L = 8, V/t = 1.5$, [tv_thermal.csv](tv_thermal.csv))
 
@@ -62,4 +62,4 @@ Comparing unprojected `SpinSlater` `GaussianSum` ($M = 1, 2, 4, 8$) against $\ma
 
 ### Greedy symmetry-projected FED on $4\times 4$ ([hubbard4x4_fed.csv](hubbard4x4_fed.csv))
 
-`--suite hubbard_fed` builds the half-filled $4\times 4$ ground state as a greedy sum of up to 16 UHF determinants, each projected onto zero momentum, the $A_1$ point-group irrep and spin zero (`models.hubbard_fed.greedy_fed_hubbard`, the method of `arXiv:1408.2567`). Each determinant's L-BFGS run stores whether it converged; the export keeps the lowest of the starts at every $M$.
+`--suite hubbard_fed` builds the half-filled $4\times 4$ ground state as a greedy sum of up to 16 UHF determinants, each projected onto zero momentum, the $A_1$ point-group irrep and spin zero (`models.hubbard_fed.greedy_fed_hubbard`, the method of `arXiv:1408.2567`). Each determinant's L-BFGS run stores whether it converged (the stored runs predate #282, so their flags are unreliable); the export keeps the lowest of the starts at every $M$.

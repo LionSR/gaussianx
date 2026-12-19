@@ -160,7 +160,7 @@ class RunSpec(Config):
     task: AnyTask
     max_steps: int = 240
     tol: float = 1.0e-8
-    n_displaced: int = 2  # displaced restarts of each converged point; the lowest is kept
+    n_displaced: int = 2  # displaced restarts of every point, converged or not; the lowest is kept
     resources: Resources = Resources()
 
     @property
@@ -187,8 +187,8 @@ class SuiteConfig(Config):
 
     suite: str = "all"  # "all", "tv_gs", "tv_thermal", "hubbard", "hubbard_fed", "ed4x4", or "plot"
     ed_U: float = 0.0  # with suite="ed4x4": the one U/t to solve; 0 solves U/t = 4 and 8
-    max_steps: int = 4000
-    starts: int = 2  # independent starts (seeds) per M-chain; the export keeps the lowest energy
+    max_steps: int = 20000
+    starts: int = 3  # independent starts (seeds) per M-chain; the export keeps the lowest energy
     chain: int = -1  # run only this (family, start) chain of the suite, one array task each; -1 runs all
     force: bool = False
     plot: bool = True
@@ -1319,7 +1319,7 @@ def run_suite(cfg: SuiteConfig) -> None:
         from gaussianx.ed import QuSpinEDBackend, plan
 
         path = BENCH_DIR / "hubbard4x4_ed.json"
-        found = json.loads(path.read_text()) if path.exists() else {}
+        found = {}
         for U in [cfg.ed_U] if cfg.ed_U else [4.0, 8.0]:
             with jax.enable_x64():
                 lattice = ng.lattice.PeriodicLattice.square(4, 4)
@@ -1329,9 +1329,10 @@ def run_suite(cfg: SuiteConfig) -> None:
             found[f"U{U:g}"] = {
                 "sector_energies": {e.sector.name: e.energy for e in state.energies},
                 "lowest_sector": state.sector.name, "E_per_site": state.energies[0].energy / 16,
-                "E_published_per_site": HUBBARD_4X4_PUBLISHED_ED_PER_SITE[U],
+                "E_published_per_site": HUBBARD_4X4_PUBLISHED_ED_PER_SITE.get(U),
             }
             print(f"  4x4 U={U:g}: {found[f'U{U:g}']}  [{time.perf_counter() - t_start:.0f}s]", flush=True)
+        found = (json.loads(path.read_text()) if path.exists() else {}) | found  # concurrent --ed_U jobs
         path.write_text(json.dumps(found, indent=2) + "\n")
         print(f"wrote {path}")
         return
