@@ -325,7 +325,7 @@ def _export_csvs(kerr_runs: list[tuple[SingleRunConfig, Run]], bh_runs: list[tup
             data[f"fid_{tag}"] = arr["fidelity"]
             data[f"dE_{tag}"] = arr["energy_err"]
         with path.open("w", newline="", encoding="utf-8") as fh:
-            writer = csv.writer(fh)
+            writer = csv.writer(fh, lineterminator="\n")
             writer.writerow(cols)
             for i in range(len(times)):
                 writer.writerow([f"{float(data[c][i]):.10g}" for c in cols])

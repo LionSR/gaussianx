@@ -503,12 +503,12 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
 
     # Export key summary CSVs for reproducibility audits
     with open(BENCH_DIR / "dy162_critical_number.csv", "w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
+        w = csv.writer(f, lineterminator="\n")
         w.writerow(["a_s_aB", "N_crit_GST_129aB", "converged"])
         for a_s, nc, converged in zip(dy162_as_gst, dy162_Nc_gst, dy162_gst_converged):
             w.writerow([f"{a_s:.2f}", f"{nc:.1f}", bool(converged)])
     with open(BENCH_DIR / "fig6_peak_densities.csv", "w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
+        w = csv.writer(f, lineterminator="\n")
         w.writerow(["eps_dd", "f_c", "NPSM", "nc_0_m3", "ns_0_m3", "max_ns_z_m3", "converged"])
         for idx, eps in enumerate(fig6_eps):
             w.writerow([
