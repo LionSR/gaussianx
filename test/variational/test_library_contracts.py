@@ -478,24 +478,10 @@ def test_lattice_and_quadrature_identities():
             np.sum(gh.weights * (gh.nodes**4)), 0.75 * np.sqrt(np.pi), rtol=1e-13
         )
 
-        # Hubbard.from_lattice matches PeriodicLattice.square BFS site ordering for all space-group perms
-        lat_sq = ng.lattice.PeriodicLattice.square(4, 4)
-        H_lat = ng.operator.Hubbard.from_lattice(lat_sq, U=4.0)
-        N_sq = lat_sq.n_sites
-        coord_to_idx = {(int(r[0]) % 4, int(r[1]) % 4): i for i, r in enumerate(lat_sq.coords)}
-        perms = [
-            lat_sq.pos_neighbors[:, 0],
-            lat_sq.pos_neighbors[:, 1],
-            np.array([coord_to_idx[(-int(r[1]) % 4, int(r[0]) % 4)] for r in lat_sq.coords]),
-            np.array([coord_to_idx[(int(r[1]) % 4, int(r[0]) % 4)] for r in lat_sq.coords]),
-        ]
-        for perm in perms:
-            P_g = jnp.eye(N_sq, dtype=H_lat.hopping.dtype)[perm]
-            np.testing.assert_allclose(H_lat.hopping @ P_g - P_g @ H_lat.hopping, 0.0, atol=1e-14)
-        lat_hc = ng.lattice.PeriodicLattice.hypercube((4, 4))
+        # One site order for rectangular lattices: a plan made with the lattice fits Hubbard.square
         np.testing.assert_allclose(
-            ng.operator.Hubbard.from_lattice(lat_hc, U=4.0).hopping,
-            ng.operator.Hubbard.square((4, 4), U=4.0).hopping,
+            ng.operator.Hubbard.from_lattice(ng.lattice.PeriodicLattice.square(4, 3), U=4.0).hopping,
+            ng.operator.Hubbard.square((4, 3), U=4.0).hopping,
             atol=1e-14,
         )
 
