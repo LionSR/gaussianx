@@ -69,6 +69,11 @@ from ..vqs.matter_backend import (
 )
 
 
+def peierls_test_field(lattice: PeriodicLattice) -> Array:
+    r"""Return $A_j = \sqrt{j+2}/7$ for $0 \le j < d$ to test hopping symmetries before a drive."""
+    return jnp.sqrt(jnp.arange(2.0, 2.0 + lattice.dim)) / 7.0
+
+
 def gaussian_peierls_pulse(
     A0: float,
     Omega: float,
@@ -549,11 +554,7 @@ def _dressed_hopping(
     """Return the hopping part of the effective Hamiltonian for the phonon parameters `(u_q, v_q, Gamma_q)`."""
     N = lattice.n_sites
     t_dirs = t * jnp.exp(-(lattice.one_minus_cos_qd @ _w_gamma_w(u_q, v_q, Gamma_q)) / N)
-    zero = jnp.asarray(0.0, dtype=jnp.float64)
-    return EffectiveHubbardHamiltonian(
-        t_mat=lattice.hopping_matrix(t_dirs, A_vec=A_vec),
-        U=zero, h_n=jnp.zeros((N,), dtype=jnp.float64), V_nn=jnp.zeros((N, N), dtype=jnp.float64), const_shift=zero,
-    )
+    return EffectiveHubbardHamiltonian.from_hopping(lattice.hopping_matrix(t_dirs, A_vec=A_vec))
 
 
 @lru_cache(maxsize=32)
@@ -813,10 +814,10 @@ def evolve_td_ngsed(
 
     With a backend that provides `sector_matrices`, such as `gaussianx.ed.QuSpinEDBackend`, the
     whole propagation is compiled, with `integrator="gl4"` or `"krylov"`, and `observe` is
-    traced. A state that is driven by `A_fn` must lie in a sector without inversion,
-    `lattice_sectors(lattice, n_dn, n_up, inversion=False)`. Any other `MatterBackend` is stepped
-    from Python with `backend.step_real_time`, with `integrator="strang"` or `"krylov"`
-    (`"gl4"` then means `"krylov"`).
+    traced. For a drive `A_fn`, choose the initial sector with `gaussianx.ed.plan` at
+    `A_vec=peierls_test_field(lattice)` so that it remains valid throughout the pulse.
+    Any other `MatterBackend` is stepped from Python with `backend.step_real_time`,
+    with `integrator="strang"` or `"krylov"` (`"gl4"` then means `"krylov"`).
     """
     if stride < 1:
         raise ValueError("stride must be >= 1.")
@@ -831,8 +832,7 @@ def evolve_td_ngsed(
     if integrator == "strang":
         raise ValueError("The compiled propagation offers integrator='gl4' or 'krylov'.")
 
-    # a field with incommensurate components stands for every field that A_fn can take
-    A_test = None if A_fn is None else jnp.sqrt(jnp.arange(2.0, 2.0 + lattice.dim)) / 7.0
+    A_test = None if A_fn is None else peierls_test_field(lattice)
     matrices = backend.sector_matrices(
         state0.matter_state, _dressed_hopping(lattice, state0.u_q, state0.v_q, state0.Gamma_q, t, A_test)
     )
@@ -1494,6 +1494,7 @@ __all__ = [
     "ngsed_excitation_gap",
     "ngsed_observables",
     "ngsmps_realspace_seeds",
+    "peierls_test_field",
     "solve_ngsed_ground",
     "solve_ngsmps_realspace_ground",
 ]
