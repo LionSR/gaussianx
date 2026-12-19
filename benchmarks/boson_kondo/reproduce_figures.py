@@ -189,7 +189,8 @@ def _summary(pts: dict[str, dict]) -> dict:
         s[name] = dict(om=_peak_mean_freq(p["t"], p["mz"], lo, hi, t_max), mz_min=float(p["mz"][p["t"] <= 0.505].min()), drift=float(p["drift"]))
         if "S" in p:
             tr, hr = _revivals(p["t"], p["S"])
-            s[name] |= dict(revival_t=[round(float(x), 4) for x in tr[:4]], revival_abs=[float(x) for x in hr[:4]])
+            s[name] |= dict(revival_t=[round(float(x), 4) for x in tr[:4]], revival_abs=[float(x) for x in hr[:4]],
+                            first_moment=float(-np.angle(p["S"][1]) / p["t"][1]))
     return s
 
 
@@ -232,9 +233,18 @@ def merge(points_dir: Path, *, n_modes: int, n_grid: int) -> None:
     data |= {f"{name}_om": np.asarray(v["om"]) for name, v in target.items()}
     # Eq. (55) of 1905.09615 is the expectation in the full initial wavefunction: keep the two inner states
     # dropped from the dynamics basis (App. B), otherwise the shift is 25% too small.
+    # The exact quadratic (mean-field) overlap has no penalty and no flip-flop term: its revivals isolate the bath input.
+    t_mf = np.linspace(0.0, 1.0, 2001)
+    mean_field = {}
     with jax.enable_x64():
-        full = bk.build_rydberg_bath(n_modes=n_modes, n_grid=n_grid, drop_inner=0)
-        data |= {f"xxz_{rho:.1e}_dmf": np.asarray(float(bk.mean_field_ramsey(full, rho, jnp.zeros(2))[1])) for rho in XXZ_RHOS}
+        for drop in (2, 0):
+            bath = bk.build_rydberg_bath(n_modes=n_modes, n_grid=n_grid, drop_inner=drop)
+            for rho in XXZ_RHOS:
+                S_mf, dmf = bk.mean_field_ramsey(bath, rho, jnp.asarray(t_mf))
+                mean_field[f"drop{drop}_{rho:.1e}"] = dict(dmf=float(dmf), revival_abs=[float(x) for x in _revivals(t_mf, np.asarray(S_mf))[1][:4]])
+            if drop == 2:
+                highest_mode_khz = float(bath.eps.max())
+    data |= {f"xxz_{rho:.1e}_dmf": np.asarray(mean_field[f"drop0_{rho:.1e}"]["dmf"]) for rho in XXZ_RHOS}
     np.savez_compressed(CACHE_PATH, **data, **_static_mc())
 
     columns = ["n_modes", "n_grid", "dt_scale", "lam_scale", "lam_fixed", "perturb", "point", "omega_khz", "mz_min"]
@@ -258,7 +268,7 @@ def merge(points_dir: Path, *, n_modes: int, n_grid: int) -> None:
         },
     )
     metrics = dict(
-        n_modes=n_modes, n_grid=n_grid,
+        n_modes=n_modes, n_grid=n_grid, highest_mode_khz=highest_mode_khz, mean_field=mean_field,
         configurations=[dict(zip(columns[:6], k), **_slopes(s)) for k, s in summary.items()],
         **{f"xxz_{rho:.1e}": target[f"xxz_{rho:.1e}"] for rho in XXZ_RHOS},
         iso_density_omega=[target[f"iso_wf_{i}"]["om"] for i in range(len(ISO_RHOS))],
