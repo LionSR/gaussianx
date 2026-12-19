@@ -635,6 +635,10 @@ def minimize_gaussian_sum(
     Supports `"varpro"` (Golub–Pereyra variable projection), `"greedy_fed"` (incremental
     $O(M N^3)$ branch growth), and `"boutin_bauer"` (amplitude-preconditioned rank growth).
     Returns `Minimum(x=GaussianSum, value=E_min, gradient, steps, converged)`.
+
+    `H` must be Hermitian: only the upper triangle of the branch-pair matrix is evaluated and
+    the lower one is filled by conjugation, so a non-Hermitian operator gives a wrong matrix
+    without an error.
     """
     from ..operator.contraction import (
         _overlap_and_matrix_element,
