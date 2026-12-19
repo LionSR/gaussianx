@@ -514,6 +514,21 @@ runs:
     observables: [projected ground-state energy]
     compare: Match each published basis. Compare energy per site in Table I and total energy in Table II after symmetry projection.
 
+  rodriguez-uncapped:
+    group: basis
+    page: symmetry
+    anchor: arxiv14082567-table-i-4times-4-ground-state-energies-per-site-en-in-t-units
+    refs: [tablei, fig2, fig6, fig7]
+    needs: compute
+    target:
+      starts: several per point
+      iteration_cap: none reached
+    baseline:
+      starts: 1
+      iteration_cap: 45 per determinant
+    observables: [projected ground-state energy, structure factors]
+    compare: Rerun the 4 × 4 tables and figures without the iteration cap, keep the lowest of the starts and store its convergence flag.
+
   cruz-sampling:
     group: basis
     page: fermions
