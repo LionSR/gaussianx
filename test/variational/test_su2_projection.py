@@ -76,12 +76,13 @@ def test_greedy_fed_resumes_from_fixed_determinants():
         spec = HubbardFEDSpec(Lx=2, Ly=2, n_electrons=4, t=1.0, U=4.0)
         kwargs = dict(n_det=2, ansatz="uhf", irrep="B1", max_opt_iter=20, seed=5)
         saved = []
-        full = greedy_fed_hubbard(spec, **kwargs, on_step=lambda U, E, its: saved.append((U, E, its)))
-        assert [len(E) for _, E, _ in saved] == [1, 2]
-        assert all(0 <= n < 20 for n in full["iterations"])  # below the cap: converged
+        full = greedy_fed_hubbard(spec, **kwargs, on_step=lambda U, E, its, ok: saved.append((U, E)))
+        assert [len(E) for _, E in saved] == [1, 2]
+        assert full["converged"].all() and (full["iterations"] < 20).all()
         resumed = greedy_fed_hubbard(spec, **kwargs, fixed=saved[0][0])
         np.testing.assert_allclose(resumed["energies"], full["energies"], rtol=0, atol=1e-12)
         assert resumed["iterations"][0] == -1 and resumed["iterations"][1] == full["iterations"][1]
+        assert not resumed["converged"][0] and resumed["converged"][1]
 
 
 @pytest.mark.slow

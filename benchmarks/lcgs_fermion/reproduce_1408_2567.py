@@ -277,7 +277,7 @@ def _basis_run(index: int, run: str = "grow") -> tuple[Path, int, int]:
 def compute_basis_row(index: int, run: str = "grow") -> None:
     """Grow one published basis of Tables I-II, checkpointing the determinants after every step.
 
-    Steps saved before iteration counts were recorded, and steps a replay keeps fixed, count `-1`."""
+    Steps saved before iteration counts were recorded, and steps a replay keeps fixed, count `-1` iterations."""
     ansatz, U, Ne, irrep, n, _, _ = BASIS_ROWS[index]
     path, seed, max_iter = _basis_run(index, run)
     saved = np.load(path) if path.exists() else {}
@@ -286,17 +286,20 @@ def compute_basis_row(index: int, run: str = "grow") -> None:
         grown = np.load(_basis_run(index)[0])
         n = len(grown["energies"])
         if fixed is None or len(fixed) < n:
-            fixed = grown["orbitals"][: n - 1]
+            saved, fixed = {}, grown["orbitals"][: n - 1]
     if fixed is not None and len(fixed) >= n:
         return
-    prior = saved.get("iterations", np.full(0 if fixed is None else len(fixed), -1))
+    k = 0 if fixed is None else len(fixed)
+    prior_its, prior_ok = saved.get("iterations", np.full(k, -1)), saved.get("converged", np.zeros(k, bool))
     path.parent.mkdir(parents=True, exist_ok=True)
 
-    def checkpoint(orbitals: np.ndarray, energies: np.ndarray, iterations: np.ndarray) -> None:
+    def checkpoint(orbitals: np.ndarray, energies: np.ndarray, iterations: np.ndarray, converged: np.ndarray) -> None:
         tmp = path.with_name(path.stem + ".tmp.npz")
-        np.savez(tmp, orbitals=orbitals, energies=energies, iterations=np.concatenate([prior, iterations[len(prior):]]))
+        np.savez(tmp, orbitals=orbitals, energies=energies, iterations=np.concatenate([prior_its, iterations[k:]]),
+                 converged=np.concatenate([prior_ok, converged[k:]]))
         tmp.replace(path)
-        print(f"  {path.relative_to(HERE)}: n={len(energies)} E/N={energies[-1] / 16:.6f} L-BFGS={iterations[-1]}", flush=True)
+        print(f"  {path.relative_to(HERE)}: n={len(energies)} E/N={energies[-1] / 16:.6f} "
+              f"L-BFGS={iterations[-1]} converged={converged[-1]}", flush=True)
 
     greedy_fed_hubbard(
         HubbardFEDSpec(4, 4, Ne, t=1.0, U=float(U)), n_det=n, ansatz=ansatz, irrep=irrep,
@@ -308,7 +311,8 @@ def compute_basis_row(index: int, run: str = "grow") -> None:
 def collect_basis_rows() -> None:
     """Write the energy and L-BFGS iteration count after every determinant each run of each basis optimized.
 
-    `iterations` equal to `max_iter` mark a step stopped at the cap (unconverged); `-1` is unknown."""
+    `converged` is SciPy's L-BFGS-B success flag, false for a step stopped at `max_iter`. It is empty for steps
+    saved before it was recorded, which also have `iterations` `-1` if saved before those were."""
     rows = []
     for index, (ansatz, U, Ne, irrep, n, e_pub, ed) in enumerate(BASIS_ROWS):
         for run in BASIS_RUNS:
@@ -317,11 +321,12 @@ def collect_basis_rows() -> None:
                 saved = np.load(path)
                 energies = saved["energies"] / 16.0
                 iterations = saved.get("iterations", np.full(len(energies), -1))
+                converged = saved.get("converged", np.full(len(energies), ""))
                 rows += [
                     {"ansatz": ansatz, "U": U, "Ne": Ne, "irrep": irrep, "run": run, "seed": seed,
                      "max_iter": max_iter, "n_published": n, "n": k + 1, "E_per_site": e, "iterations": it,
-                     "E_published": e_pub, "E_ED": ed}
-                    for k, (e, it) in enumerate(zip(energies, iterations, strict=True))
+                     "converged": "" if it < 0 or ok == "" else bool(ok), "E_published": e_pub, "E_ED": ed}
+                    for k, (e, it, ok) in enumerate(zip(energies, iterations, converged, strict=True))
                     if run != "replay" or k == len(energies) - 1
                 ]
     write_rows(DATA_DIR / "published_basis.csv", rows)
