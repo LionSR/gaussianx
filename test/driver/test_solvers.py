@@ -258,3 +258,20 @@ def test_solvers_newton_expand_bracket_fixed_point_and_least_squares():
         p_fit, steps_ls, res_ls = fit_exp(ys)
         assert_allclose(p_fit, true_p, atol=1e-9)
         assert int(steps_ls) > 0 and float(res_ls) < 1e-9
+
+
+def test_start_sensitivity_exposes_degenerate_minima():
+    """E = (m₀² − 1)² + m₁² has minima at m₀ = ±1: the start picks the sign, not the energy."""
+
+    def energy(m):
+        return (m[0] ** 2 - 1) ** 2 + m[1] ** 2
+
+    def descend(m):
+        m = jax.lax.fori_loop(0, 400, lambda _, m: m - 0.1 * jax.grad(energy)(m), m)
+        return {"energy": energy(m), "order": m[0]}
+
+    with jax.enable_x64():
+        start = jnp.array([1e-14, 0.5])  # on the ridge, to within the applied change
+        moves = [solvers.start_sensitivity(descend, start, seed=seed) for seed in range(8)]
+        assert max(move["order"] for move in moves) > 1.9
+        assert max(move["energy"] for move in moves) < 1e-20
