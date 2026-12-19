@@ -215,7 +215,8 @@ runs:
       grid_points: 1600
     observables: [magnetization peaks]
     compare: >-
-      Runs at the target settings are on the page. Eighty modes do not converge the peaks, and the
+      Runs at the target settings are on the page. Eighty modes do not converge the peaks, the peaks
+      depend on the unreported penalty strength (the density law follows its schedule), and the
       Zeeman slope differs from the paper. Compare again with a converged basis once the penalty
       strength and the tabulated scattering potentials are known (question rydberg-spin-traces).
 

@@ -74,7 +74,7 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
 ### Bath resolution and lattice size
 
 - [ ] **[Ashida et al. (2019 PRL) · Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/polarons/ashida_2019_boson_kondo/#1905-fig4)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-magnetization)<br>
-    **Basis cutoff** **Settings** Runs at the target settings are on the page. Eighty modes do not converge the peaks, and the Zeeman slope differs from the paper. Compare again with a converged basis once the penalty strength and the tabulated scattering potentials are known (question rydberg-spin-traces).
+    **Partial** **Basis cutoff** **Settings** Runs at the target settings are on the page. Eighty modes do not converge the peaks, the peaks depend on the unreported penalty strength (the density law follows its schedule), and the Zeeman slope differs from the paper. Compare again with a converged basis once the penalty strength and the tabulated scattering potentials are known (question rydberg-spin-traces).
 
 - [ ] **[Ashida et al. (2019 PRA) · Figs. 1, 3](https://sirui-lu.com/gaussianx/benchmarks/polarons/ashida_2019_boson_kondo/#1905b-fig1)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-revivals)<br>
     **Basis cutoff** Runs at the target settings are on the page. The revivals decay far more slowly than in the paper, also in the exact mean-field overlap. Compare again with the tabulated scattering potentials (question rydberg-spin-traces).

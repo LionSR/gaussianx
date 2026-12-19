@@ -83,7 +83,7 @@ notes:
       [Appendix C][1905b-appc] of `1905.09615` adds a spin-conservation penalty $\hat V = \lambda(\hat\sigma_e^z + 2\hat N_\Uparrow - 1)^2$ to stabilize the nonlinear TDVP flow. Neither paper reports the value of the penalty strength $\lambda$. On a pure bosonic Gaussian state with coherent spin-up amplitude $\alpha_\Uparrow$, its expectation value expands as $\langle\hat{\tilde V}\rangle = 8\lambda |\alpha_\Uparrow|^4 + O(|\alpha_\Uparrow|^6)$. This strictly positive quartic Duffing barrier never vanishes for any non-trivial Gaussian state with $0 < \langle \hat N_\Uparrow\rangle < 1$. Three consequences follow:
 
       - At $\lambda = 0$, the exact Gaussian TDVP flow drifts in total spin ($\max|\langle\hat\sigma_e^z + 2\hat N_\Uparrow\rangle - 1| \sim 0.9$).
-      - At fixed $\lambda$, the quartic barrier changes the density scaling to $\omega_{\mathrm{mag}} \propto \lambda^{1/3}\rho^{1/3}$. Choosing $\lambda = \lambda_0 (g^\perp/g^\parallel)\sqrt{\rho/\rho_0}$ ($\lambda_0 = 400\,\mathrm{kHz}$) holds conservation drift uniformly $\le 0.02$. It also recovers exact $\omega_{\mathrm{mag}} \propto (g^\perp/g^\parallel)\sqrt{\rho}$ with $a_{\mathrm{XXZ}}/a_{\mathrm{SU}(2)} = 1.414 = \sqrt{2}$.
+      - At fixed $\lambda$ the precession frequency grows like $\rho^{1/3}$, not $\sqrt{\rho}$. The gallery basis (`N_b = 80`, `N_grid = 1600`) at $\lambda = 400$ and $800\,\mathrm{kHz}$ gives SU(2) exponents $0.32$ for both and XXZ exponents $0.25$ for both. The XXZ/SU(2) ratios at $\rho = 0.6, 1.2, 3.0\times 10^{12}\,\mathrm{cm}^{-3}$ are $1.44, 1.20, 1.21$ ($\lambda = 400$) and $1.41, 1.15, 1.20$ ($\lambda = 800$). Doubling $\lambda$ raises every frequency by $7\text{–}18\%$, so the value depends on this unreported parameter. The older `fig3_scaling.csv` runs agree ($\omega = 222, 368, 401\,\mathrm{kHz}$ at $0.6, 1.8, 3.0\times 10^{12}$, end-point ratio $1.81$ against $\sqrt{5} = 2.24$). The gallery uses the schedule $\lambda = \lambda_0 (g^\perp/g^\parallel)\sqrt{\rho/\rho_0}$ ($\lambda_0 = 400\,\mathrm{kHz}$), which keeps the conservation drift at about $0.02$ (fixed $\lambda = 400\,\mathrm{kHz}$ reaches $0.08$). With $\omega \propto \lambda^{1/3}\rho^{1/3}$, the schedule builds the $\sqrt{\rho}$ law and the $\sqrt{2}$ ratio into the penalty. The scheduled results ($a_{\mathrm{XXZ}}/a_{\mathrm{SU}(2)} = 1.414$) therefore do not test these claims of the papers.
       - The quartic barrier dominates over the quadratic Zeeman energy $\frac{h_z}{2}\sigma_e^x\hat P_{\mathrm{env}}$. The amplitude modulation keeps the published trend (larger oscillation for $h_z > 0$). The frequency does not follow the line $\delta\omega = -h_z$ of `1905.08523` Figs. [4(b)][1905a-fig4], [5(b)][1905a-fig5] and `1905.09615` [Fig. 4(a)][1905b-fig4]. At $N_b = 80$ the fitted slopes $d\omega/dh_z$ are $-0.21$ (SU(2)), $+0.14$ (XXZ, $\lambda = 566\,\mathrm{kHz}$) and $-0.05$ (XXZ, $\lambda = 120\,\mathrm{kHz}$). At $N_b = 96$ the SU(2) slope is $+0.15$, so even its sign is not fixed.
 
   - note: Eighty radial modes do not converge the precession frequency
@@ -158,15 +158,15 @@ content:
           tags: [compared]
         - paper: "`1905.08523`"
           type: Numerical
-          result: 3D waterfalls $\tilde m_z(\omega)$ vs. density $\rho$ and Zeeman field $h_z$ (isotropic $\mathrm{SU}(2)$); peaks $224\text{–}636\,\mathrm{kHz}$ follow $\sqrt{\rho}$, but the Zeeman slope is $-0.21$ instead of $-1$ and the peaks shift by up to $55\,\mathrm{kHz}$ with $N_b$.
+          result: 3D waterfalls $\tilde m_z(\omega)$ vs. density $\rho$ and Zeeman field $h_z$ (isotropic $\mathrm{SU}(2)$); the $\sqrt{\rho}$ trend of the peaks comes from the density-dependent penalty (at fixed $\lambda$ the end-point ratio is $1.81$, not $2.24$), the Zeeman slope is $-0.21$ instead of $-1$, and the peaks shift by up to $55\,\mathrm{kHz}$ with $N_b$.
           refs: [1905a-fig4]
-          tags: [compared, parameters]
+          tags: [partial, parameters]
           limits: [bath-modes]
         - paper: "`1905.08523`"
           type: Numerical
-          result: Anisotropic XXZ $\omega_{\mathrm{mag}}(\rho)$ ($a_{\mathrm{XXZ}}/a_{\mathrm{SU}(2)} = 1.414$ vs. $\sqrt{2} = 1.414$) and Zeeman shift $\delta\omega(h_z)$ at $\lambda = 120, 566\,\mathrm{kHz}$ (slopes $-0.05$, $+0.14$ vs. $-1$).
+          result: Anisotropic XXZ $\omega_{\mathrm{mag}}(\rho)$ and Zeeman shift $\delta\omega(h_z)$; at fixed $\lambda = 400\,\mathrm{kHz}$ the XXZ/SU(2) ratios are $1.35, 1.18, 1.26$ instead of $\sqrt{2}$ (the scheduled $1.414$ is built into the penalty), and the Zeeman slopes are $-0.05$, $+0.14$ instead of $-1$.
           refs: [1905a-fig5]
-          tags: [compared]
+          tags: [partial, parameters]
         - paper: "`1905.09615`"
           type: Numerical
           result: 2×3 XXZ Ramsey $S(t)$ and $A(\omega)$ at $\rho \in \{0.6, 1.2, 3.0\}\times 10^{12}\,\mathrm{cm}^{-3}$; spectra centred near $\Delta_{\mathrm{MF}}$, but the revivals decay far more slowly than the published log insets.
@@ -262,7 +262,7 @@ content:
         image: ashida_2019_boson_kondo/repro_1905_08523_fig4_mz_spectrum.webp
         alt: gaussianx 1905.08523 Fig. 4
       result: |-
-        Real-time isotropic $\mathrm{SU}(2)$ runs use the papers' `N_b = 80` and `N_grid = 1600`. In panel (a), six densities $\rho \in \{0.6, 1.2, 1.8, 3.0, 4.5, 6.0\}\times 10^{12}\,\mathrm{cm}^{-3}$ give precession peaks at $\omega = 224, 353, 387, 466, 559, 636\,\mathrm{kHz}$ (fit $271\sqrt{\rho_{12}}\,\mathrm{kHz}$). The papers print no peak values, so the comparison with the circles is visual. These frequencies are not converged in the basis: at $N_b = 160$ the second and third peaks sit at $328$ and $411\,\mathrm{kHz}$ (see the note above). Panel (b) scans nine magnetic fields $h_z \in [-120, +120]\,\mathrm{kHz}$ at $\rho = 1.8\times 10^{12}\,\mathrm{cm}^{-3}$. The peak moves from $407$ to $352\,\mathrm{kHz}$, a slope of $-0.21$ against the published $\delta\omega = -h_z$.
+        Real-time isotropic $\mathrm{SU}(2)$ runs use the papers' `N_b = 80` and `N_grid = 1600` with the density-dependent penalty schedule. In panel (a), six densities $\rho \in \{0.6, 1.2, 1.8, 3.0, 4.5, 6.0\}\times 10^{12}\,\mathrm{cm}^{-3}$ give precession peaks at $\omega = 224, 353, 387, 466, 559, 636\,\mathrm{kHz}$ (power-law exponent $0.43$). The $\sqrt{\rho}$-like trend comes from the schedule. At a fixed penalty the same runs give $224, 317, 368, 400, 449, 487\,\mathrm{kHz}$ ($\lambda = 400\,\mathrm{kHz}$) and $265, 373, 395, 465, 522, 568\,\mathrm{kHz}$ ($\lambda = 800\,\mathrm{kHz}$), both close to $\rho^{1/3}$ (exponent $0.32$). The papers print no peak values, so the comparison with the circles is visual. The frequencies are also not converged in the basis: at $N_b = 160$ the second and third scheduled peaks sit at $328$ and $411\,\mathrm{kHz}$ (see the notes above). Panel (b) scans nine magnetic fields $h_z \in [-120, +120]\,\mathrm{kHz}$ at $\rho = 1.8\times 10^{12}\,\mathrm{cm}^{-3}$ with one penalty. The peak moves from $407$ to $352\,\mathrm{kHz}$, a slope of $-0.21$ against the published $\delta\omega = -h_z$.
 
   - section: Fig. 5 — Anisotropic XXZ Precession Frequency vs. Density and Zeeman Field
     id: 1905-fig5
@@ -280,7 +280,7 @@ content:
         image: ashida_2019_boson_kondo/repro_1905_08523_fig5_aniso_scaling.webp
         alt: gaussianx 1905.08523 Fig. 5
       result: |-
-        These runs use anisotropic XXZ coupling ($g^\perp = \sqrt{2}\,g^\parallel$). In panel (a) (`N_b = 80`), densities $\rho = 0.6, 1.2, 1.8, 2.4, 3.0\times 10^{12}\,\mathrm{cm}^{-3}$ give $\omega_{\mathrm{mag}} = 343, 438, 517, 587, 650\,\mathrm{kHz}$. This follows the $\sqrt{\rho}$ law ($a_{\mathrm{XXZ}} = 386\,\mathrm{kHz}$) and matches the exact anisotropy ratio $a_{\mathrm{XXZ}}/a_{\mathrm{SU}(2)} = 1.414$ (exact $\sqrt{2} = 1.414$). Panel (b) compares $\delta\omega(h_z)$ across $h_z \in \{-62, -41, -21, 0, +21, +41, +62\}\,\mathrm{kHz}$ at $\lambda = 566\,\mathrm{kHz}$ and $\lambda = 120\,\mathrm{kHz}$ (`N_b = 80`, `N_grid = 1600`) against the bare linear reference $\delta\omega = -h_z$. The fitted slopes are $+0.14$ and $-0.05$; neither penalty strength approaches $-1$.
+        These runs use anisotropic XXZ coupling ($g^\perp = \sqrt{2}\,g^\parallel$). Panel (a) (`N_b = 80`, from `fig3_scaling.csv`) uses the density-dependent penalty $\lambda \propto (g^\perp/g^\parallel)\sqrt{\rho}$. Densities $\rho = 0.6, 1.2, 1.8, 2.4, 3.0\times 10^{12}\,\mathrm{cm}^{-3}$ give $\omega_{\mathrm{mag}} = 343, 438, 517, 587, 650\,\mathrm{kHz}$ ($a_{\mathrm{XXZ}} = 386\,\mathrm{kHz}$, $a_{\mathrm{XXZ}}/a_{\mathrm{SU}(2)} = 1.414$). Both the $\sqrt{\rho}$ law and the $\sqrt{2}$ ratio follow from that schedule. At a fixed penalty the XXZ frequency grows like $\rho^{0.25}$, and the XXZ/SU(2) ratio is $1.15\text{–}1.44$: $1.35, 1.18, 1.26$ at $\lambda = 400\,\mathrm{kHz}$ in `fig3_scaling.csv`, and $1.44, 1.20, 1.21$ in the gallery runs at $0.6, 1.2, 3.0\times 10^{12}\,\mathrm{cm}^{-3}$. Panel (b) compares $\delta\omega(h_z)$ across $h_z \in \{-62, -41, -21, 0, +21, +41, +62\}\,\mathrm{kHz}$ at $\lambda = 566\,\mathrm{kHz}$ and $\lambda = 120\,\mathrm{kHz}$ (`N_b = 80`, `N_grid = 1600`) against the bare linear reference $\delta\omega = -h_z$. The fitted slopes are $+0.14$ and $-0.05$; neither penalty strength approaches $-1$.
 
   - divider: true
 
@@ -439,8 +439,8 @@ comparison:
         frequencies; the Zeeman slopes and Ramsey revival decay differ from the papers.** At
         `N_b = 80, N_grid = 1600`, bound states `(-21.41, -13.70, -3.76)` kHz match `(-21.5,
         -13.1, -3.8)` kHz; static $m\to\infty$ plateaus `0.130, 0.252, 0.521` match `0.11, 0.25,
-        0.52`; XXZ/SU(2) precession slope ratio `1.414` matches $\sqrt{2} = 1.414$ to 4 significant
-        digits; $N_b=2$ RT energy drift is `1.81e-9`. Constructs $a_{T,S}(k)$ analytically via the
+        0.52`; the XXZ/SU(2) ratio $\sqrt{2}$ and the $\sqrt{\rho}$ law follow from the density-dependent
+        penalty, not from the dynamics (fixed-penalty ratios `1.35, 1.18, 1.26`); $N_b=2$ RT energy drift is `1.81e-9`. Constructs $a_{T,S}(k)$ analytically via the
         O'Malley expansion (independent of external $e$-Rb phase-shift tables). For `1905.09615` the transverse exchange in
         [Eq. (25)][rydberg.1905b-eq25] is twice the value implied by [Eq. (6)][rydberg.1905b-eq6].
         The comparison also checks the spin penalty in [Appendix C][rydberg.1905b-appc].

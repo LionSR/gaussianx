@@ -84,22 +84,23 @@ def _revivals(t: np.ndarray, S: np.ndarray, t_min: float = 0.1, half_width: floa
     return t[i], a[i]
 
 
-def trajectory_points(dt_scale: float = 1.0, lam_scale: float = 1.0) -> list[dict]:
+def trajectory_points(dt_scale: float = 1.0, lam_scale: float = 1.0, lam_fixed: float = 0.0) -> list[dict]:
     """All real-time trajectories of the gallery, in a fixed order (one Slurm array task each).
 
     `dt_scale` divides every step (time-step check); `lam_scale` multiplies the unreported App. C
-    penalty strength (sensitivity check), with the step shortened to keep RK4 stable.
+    penalty strength (sensitivity check), with the step shortened to keep RK4 stable. A nonzero
+    `lam_fixed` (kHz) replaces the density-dependent schedule by one penalty for every trajectory.
     """
     xxz = math.sqrt(2.0)
 
     def point(name, rho, aniso, hz, lam, cap, n_steps, stride, ket):
         dt0 = _safe_dt(lam, cap=cap)
-        lam *= lam_scale
+        lam = (lam_fixed or lam) * lam_scale
         dt = _safe_dt(lam, cap=cap) / dt_scale
         if n_steps is None:  # integrate to T = 1.01 ms
             n_steps = int(math.ceil(1.01 / dt / stride)) * stride
         else:  # keep the time window of the unscaled run
-            n_steps = int(round(n_steps * dt0 / dt))
+            n_steps = int(round(n_steps * dt0 / dt / stride)) * stride
         return dict(name=name, rho=rho, anisotropy=aniso, hz=float(hz), lam=lam, dt=dt, n_steps=n_steps, stride=stride, ket=ket)
 
     pts = []
@@ -121,24 +122,25 @@ def trajectory_points(dt_scale: float = 1.0, lam_scale: float = 1.0) -> list[dic
     return pts
 
 
-CONFIG_RE = re.compile(r"nb(\d+)_grid(\d+)_dt([\d.]+)_lam([\d.]+)(?:_pert([\de.+-]+))?")
+CONFIG_RE = re.compile(r"nb(\d+)_grid(\d+)_dt([\d.]+)_lam([\d.]+)(?:_lamfixed([\d.]+))?(?:_pert([\de.+-]+))?")
 
 
-def _config_dir(points_dir: Path, n_modes: int, n_grid: int, dt_scale: float, lam_scale: float, perturb: float) -> Path:
+def _config_dir(points_dir: Path, n_modes: int, n_grid: int, dt_scale: float, lam_scale: float, lam_fixed: float, perturb: float) -> Path:
     name = f"nb{n_modes}_grid{n_grid}_dt{dt_scale:g}_lam{lam_scale:g}"
+    name += f"_lamfixed{lam_fixed:g}" if lam_fixed else ""
     return points_dir / (f"{name}_pert{perturb:g}" if perturb else name)
 
 
 def run_points(
-    points_dir: Path, *, n_modes: int, n_grid: int, dt_scale: float, lam_scale: float, perturb: float, shard: int, shards: int
+    points_dir: Path, *, n_modes: int, n_grid: int, dt_scale: float, lam_scale: float, lam_fixed: float, perturb: float, shard: int, shards: int
 ) -> None:
     """Integrate this shard's trajectories and save each one.
 
     `perturb` adds a fixed random displacement of that relative size to the initial state (sensitivity check).
     """
-    out = _config_dir(points_dir, n_modes, n_grid, dt_scale, lam_scale, perturb)
+    out = _config_dir(points_dir, n_modes, n_grid, dt_scale, lam_scale, lam_fixed, perturb)
     out.mkdir(parents=True, exist_ok=True)
-    todo = [p for i, p in enumerate(trajectory_points(dt_scale, lam_scale)) if i % shards == shard]
+    todo = [p for i, p in enumerate(trajectory_points(dt_scale, lam_scale, lam_fixed)) if i % shards == shard]
     with jax.enable_x64():
         bath = bk.build_rydberg_bath(n_modes=n_modes, n_grid=n_grid)
         for p in todo:
@@ -192,7 +194,7 @@ def _summary(pts: dict[str, dict]) -> dict:
 
 
 def _slopes(summary: dict) -> dict:
-    """Least-squares sqrt(rho) prefactors and field slopes d(omega)/d(h_z) of the complete scans."""
+    """Least-squares sqrt(rho) prefactors, power-law exponents of omega(rho) and field slopes d(omega)/d(h_z) of the complete scans."""
     def om(names):
         return np.array([summary[n]["om"] for n in names]) if all(n in summary for n in names) else None
 
@@ -202,6 +204,7 @@ def _slopes(summary: dict) -> dict:
         if (w := om(names)) is not None:
             rho = np.asarray(rhos) / 1e12
             out[key] = float(np.sum(np.sqrt(rho) * w) / np.sum(rho))
+            out[f"exponent_{key[2:]}"] = float(np.polyfit(np.log(rho), np.log(w), 1)[0])
     for key, family, hz in [("slope_iso", "iso_hz", ISO_HZ), ("slope_xxz", "xxz_hz", XXZ_HZ), ("slope_xxz_lo", "xxz_hz_lo", XXZ_HZ)]:
         if (w := om([f"{family}_{i}" for i in range(len(hz))])) is not None:
             out[key] = float(np.polyfit(hz, w, 1)[0])
@@ -211,12 +214,12 @@ def _slopes(summary: dict) -> dict:
 def merge(points_dir: Path, *, n_modes: int, n_grid: int) -> None:
     """Write the gallery cache from the target configuration, plus convergence and summary files."""
     names = [p["name"] for p in trajectory_points()]
-    configs = {}  # (n_modes, n_grid, dt_scale, lam_scale, perturb) -> trajectories saved so far
+    configs = {}  # (n_modes, n_grid, dt_scale, lam_scale, lam_fixed, perturb) -> trajectories saved so far
     for d in sorted(points_dir.glob("nb*")):
-        nb, grid, dt, lam, pert = CONFIG_RE.fullmatch(d.name).groups()
-        key = (int(nb), int(grid), float(dt), float(lam), float(pert or 0))
+        nb, grid, dt, lam, lam_fixed, pert = CONFIG_RE.fullmatch(d.name).groups()
+        key = (int(nb), int(grid), float(dt), float(lam), float(lam_fixed or 0), float(pert or 0))
         configs[key] = {n: dict(np.load(d / f"{n}.npz")) for n in names if (d / f"{n}.npz").exists()}
-    key = (n_modes, n_grid, 1.0, 1.0, 0.0)
+    key = (n_modes, n_grid, 1.0, 1.0, 0.0, 0.0)
     if len(configs.get(key, {})) < len(names):
         raise SystemExit(f"target configuration {key} is incomplete")
     summary = {k: _summary(p) for k, p in configs.items()}
@@ -234,7 +237,7 @@ def merge(points_dir: Path, *, n_modes: int, n_grid: int) -> None:
         data |= {f"xxz_{rho:.1e}_dmf": np.asarray(float(bk.mean_field_ramsey(full, rho, jnp.zeros(2))[1])) for rho in XXZ_RHOS}
     np.savez_compressed(CACHE_PATH, **data, **_static_mc())
 
-    columns = ["n_modes", "n_grid", "dt_scale", "lam_scale", "perturb", "point", "omega_khz", "mz_min"]
+    columns = ["n_modes", "n_grid", "dt_scale", "lam_scale", "lam_fixed", "perturb", "point", "omega_khz", "mz_min"]
     rows = []
     for k, s in summary.items():
         for name, v in s.items():
@@ -247,7 +250,7 @@ def merge(points_dir: Path, *, n_modes: int, n_grid: int) -> None:
         **{
             f"nb{k[0]}_{name}_{field}": configs[k][name][field]
             for k in sorted(configs)
-            if k[1:] == (max(g for nb, g, *_ in configs if nb == k[0]), 1.0, 1.0, 0.0)
+            if k[1:] == (max(g for nb, g, *_ in configs if nb == k[0]), 1.0, 1.0, 0.0, 0.0)
             for name in CONVERGENCE_POINTS
             if name in configs[k]
             for field in ("t", "mz", "S")
@@ -256,7 +259,7 @@ def merge(points_dir: Path, *, n_modes: int, n_grid: int) -> None:
     )
     metrics = dict(
         n_modes=n_modes, n_grid=n_grid,
-        configurations=[dict(zip(columns[:5], k), **_slopes(s)) for k, s in summary.items()],
+        configurations=[dict(zip(columns[:6], k), **_slopes(s)) for k, s in summary.items()],
         **{f"xxz_{rho:.1e}": target[f"xxz_{rho:.1e}"] for rho in XXZ_RHOS},
         iso_density_omega=[target[f"iso_wf_{i}"]["om"] for i in range(len(ISO_RHOS))],
         **_slopes(target),
@@ -950,13 +953,14 @@ def main():
     parser.add_argument("--n-grid", type=int, default=1600)
     parser.add_argument("--dt-scale", type=float, default=1.0)
     parser.add_argument("--lam-scale", type=float, default=1.0)
+    parser.add_argument("--lam-fixed", type=float, default=0.0, help="one App. C penalty (kHz) for every trajectory")
     parser.add_argument("--perturb", type=float, default=0.0)
     parser.add_argument("--shard", type=int, default=0)
     parser.add_argument("--shards", type=int, default=1)
     parser.add_argument("--points-dir", type=Path, default=OUT_DIR / "points")
     args = parser.parse_args()
     if args.stage == "points":
-        run_points(args.points_dir, n_modes=args.n_modes, n_grid=args.n_grid, dt_scale=args.dt_scale, lam_scale=args.lam_scale, perturb=args.perturb, shard=args.shard, shards=args.shards)
+        run_points(args.points_dir, n_modes=args.n_modes, n_grid=args.n_grid, dt_scale=args.dt_scale, lam_scale=args.lam_scale, lam_fixed=args.lam_fixed, perturb=args.perturb, shard=args.shard, shards=args.shards)
     elif args.stage == "merge":
         merge(args.points_dir, n_modes=args.n_modes, n_grid=args.n_grid)
     else:
