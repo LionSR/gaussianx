@@ -38,6 +38,19 @@ def test_csv_round_trip(tmp_path):
     assert experiment.read_rows(empty) == [{"panel": "a"}, {"panel": "b"}]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="resource is Unix-only")
+def test_peak_rss_mb_counts_mebibytes():
+    # A fresh process, so an earlier peak of the test runner cannot hide the growth.
+    code = (
+        "from gaussianx.experiment import peak_rss_mb;"
+        "before = peak_rss_mb();"
+        "block = b'1' * 64 * 2**20;"
+        "after = peak_rss_mb();"
+        "assert 1 < before < 2**10 and 48 < after - before < 96, (before, after)"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True)
+
+
 def test_plotting_import_is_lazy():
     code = (
         "import sys, gaussianx.plotting, gaussianx.experiment;"

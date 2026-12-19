@@ -21,7 +21,6 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
-import resource
 import sys
 import time
 from typing import Literal
@@ -47,6 +46,7 @@ from gaussianx.experiment import (  # noqa: E402
     Resources,
     Run,
     cache_or_run,
+    peak_rss_mb,
     read_rows,
     run_cli,
     write_rows,
@@ -1778,14 +1778,12 @@ def main(cfg: BenchmarkCLI) -> None:
             for study in ("four", "many")
         }
         t_plot = render_all_figures(s1, s2, s3, s4, s5, s6, dpi=cfg.dpi)
-        rss_raw = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-        peak_rss_mb = rss_raw / (1024.0 * 1024.0) if sys.platform == "darwin" else rss_raw / 1024.0
         stage_wall_s = {name: float(run.metrics.get("wall_s", 0.0)) for name, run in runs.items()}
         export_summary_tables(s1, s2, s3, s4, s5, s6, stage_wall_s)
         print(
             f"[Plot & Export] rendered 18 PDFs + 18 WebPs in {t_plot:.2f}s | "
             f"compute sum={sum(stage_wall_s.values()):.2f}s | "
-            f"session={time.perf_counter() - t_all:.2f}s | peak RSS={peak_rss_mb:.1f} MB"
+            f"session={time.perf_counter() - t_all:.2f}s | peak RSS={peak_rss_mb():.1f} MB"
         )
 
 

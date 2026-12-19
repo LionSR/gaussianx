@@ -6,7 +6,8 @@ in hash-addressed :class:`Run` directories with atomic writes and Equinox
 checkpoints, run a parameter scan (or one shard of it per Slurm array task)
 with :func:`sweep`, and aggregate it via :func:`records` or :func:`table`.
 Benchmark scripts share :func:`write_rows` and :func:`read_rows` for CSV
-tables, :func:`parse_floats` for list arguments, and :func:`timed` for timing.
+tables, :func:`parse_floats` for list arguments, :func:`timed` for timing, and
+:func:`peak_rss_mb` for peak memory.
 
 Inspect a ``runs/`` directory from the terminal with
 ``python -m gaussianx.experiment {list,show,table}``.
@@ -15,7 +16,7 @@ Inspect a ``runs/`` directory from the terminal with
 from .cli import run_cli, subcommand_cli
 from .config import Choice, Config, Resources, digest, dump, identity, load, replace
 from .store import ROOT, Run, cache_or_run, records, runs, sweep, table
-from .harness import parse_floats, read_rows, timed, write_rows
+from .harness import parse_floats, peak_rss_mb, read_rows, timed, write_rows
 
 __all__ = [
     "ROOT",
@@ -29,6 +30,7 @@ __all__ = [
     "identity",
     "load",
     "parse_floats",
+    "peak_rss_mb",
     "read_rows",
     "records",
     "replace",
