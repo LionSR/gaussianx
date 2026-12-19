@@ -79,6 +79,16 @@ notes:
 
       GCS solves stop at a 160-step cap before meeting their tolerance $10^{-6}$ in $42\%$ and $34\%$ of the realizations at $g = 0.1$ and $0.25J$, and in at most $5\%$ at other fields. `gcs_cap_check.csv` reruns the same 64 realizations at $N = 12$ with caps 160 and 640 (`--exact-cap-check 160 640`; the shards store the steps of every solve). With the higher cap $2\%$ and $6\%$ of the solves still stop there. The mean $E/N$ changes by at most $10^{-7}$ (largest single change $2.5 \times 10^{-6}$), $\chi_{\mathrm{sg}}$ by at most $0.0013$ on average ($0.039$ for one realization) and $M_x$ by at most $0.004$, all far below the differences discussed for Figs. 1, 2 and 6.
 
+  - id: note-thermal-cs-sweep-and-a-new-disorder-draw
+    note: Thermal CS sweep and a new disorder draw
+    tags: [convergence, sampling]
+    body: |-
+      The earlier thermal CS cooling sweep started each temperature only from the solution at the previous one. Above the transition the iteration relaxes the $z$ components to about $10^{-12}$, and below it they stayed there: the sweep stopped on the unstable paramagnet. On the present 64 realizations that sweep leaves up to 27 realizations on the paramagnet at $g = 0.5$ ($T = 1.4$) and 30 at $g = 1.2$ ($T = 0.8$ and $1.0$). Its mean $F/N$ is too high by up to $0.006$, and single realizations by up to $0.05$. Each temperature now takes the lowest free energy over the previous solution with a finite random $z$ kick, the default start and four seeded random starts (test `test_thermal_cs_cooling_sweep_leaves_the_paramagnet`).
+
+      The thermal stage now draws its couplings from its own key, so that it can run alone (`--thermal-only`). The 64 realizations are therefore a new draw: values differ from the earlier `thermal_qsk.csv` through sampling as well as through the solver.
+
+      Step caps: Thermal Chart B stops at a gradient tolerance $10^{-7}$ or at 80,000 steps, thermal CS at a change below $10^{-10}$ or at 20,000 steps. At $g = 0.5$, 9, 12, 13, 7, 6, 2, 1 and 1 of 64 Thermal Chart B solves stop at the cap for $T = 0.15$ to $2$. Raising the cap from 20,000 to 80,000 steps moved the mean $F/N$ by at most $4.5 \times 10^{-4}$ and the mean $\chi_{\mathrm{sg}}$ by at most $0.04$. All chosen thermal CS solves converge at $g = 0.5$. At $g = 1.2$, 1, 1 and 2 of 64 stop at their cap for $T = 0.15$, $0.25$ and $1$ (`n_at_step_cap` in `thermal_qsk.csv`).
+
 content:
   - ledger:
       columns:
@@ -145,7 +155,7 @@ content:
         image: schindler_2022_qsk/repro_fig1_energy.webp
         alt: gaussianx Fig. 1 Energy
       result: |-
-        We average over `1000` disorder realizations at $N = 8, 12, 16, 22$, as in the paper. The stored exact extremes come from a matrix-free restarted Lanczos solve (residual below $10^{-9}$); the script now computes them with QuSpin, which reproduces stored realizations to $10^{-10}$. Peak coherent-state (CS) errors are $0.02903 \pm 0.00021$, $0.02671 \pm 0.00016$, $0.02527 \pm 0.00011$ and $0.02430 \pm 0.00011$ at $g = 1.0, 1.15, 1.3, 1.3J$ for $N = 8, 12, 16, 22$. For $g > 0$, GCS peaks are $0.00466 \pm 0.00007$, $0.00407 \pm 0.00006$ (both at $g = 0.75J$), $0.00355 \pm 0.00004$ and $0.00337 \pm 0.00003$ (both at $g = J$). Both sets of peaks fall with $N$, as in published Fig. 1. The GCS peaks move to larger $g$ only within the resolution of our field grid, which has no point between $0.75J$ and $J$. At $g = 3J$ GCS cuts the CS error by a factor of 170 to 290. The inset scans $N \in \{8, 12, 16, 22, 32, 64, 100\}$ using `1000` realizations. At $g = 3J$, the energy gain $(E_{\mathrm{CS}} - E_{\mathrm{GCS}})/N$ grows from $0.03643$ ($N = 8$) to $0.04155$ ($N = 100$), within $0.7\%$ of the second-order asymptote $[(N - 1)/N]\,J^2/(8g) = 0.04125$. Every variational energy lies above the exact ground state to $10^{-8}$. At $g = 0$ our error is $2.7 \times 10^{-4}$ to $4.3 \times 10^{-3}$ (growing with $N$), where the paper shows zero: there CS and GCS reduce to a classical Ising minimization, and our 8-start search misses the classical ground state in $3\%$–$30\%$ of the realizations (the paper uses about 10,000 starts). At $g = 0.1J$, where GCS is warm-started from larger $g$, its error is below $4 \times 10^{-5}$, but the CS error ($4.2 \times 10^{-4}$ to $1.9 \times 10^{-3}$, growing with $N$) is above the published one.
+        We average over `1000` disorder realizations at $N = 8, 12, 16, 22$, as in the paper. The stored exact extremes come from a matrix-free restarted Lanczos solve (residual below $10^{-9}$); the script now computes them with QuSpin, which reproduces stored realizations at $N = 8$, $12$ and $22$ (at $N = 22$ realizations 0 and 256 at $g = 0.5, 1, 1.3J$) to $1.3 \times 10^{-10}$. Peak coherent-state (CS) errors are $0.02903 \pm 0.00021$, $0.02671 \pm 0.00016$, $0.02527 \pm 0.00011$ and $0.02430 \pm 0.00011$ at $g = 1.0, 1.15, 1.3, 1.3J$ for $N = 8, 12, 16, 22$. For $g > 0$, GCS peaks are $0.00466 \pm 0.00007$, $0.00407 \pm 0.00006$ (both at $g = 0.75J$), $0.00355 \pm 0.00004$ and $0.00337 \pm 0.00003$ (both at $g = J$). Both sets of peaks fall with $N$, as in published Fig. 1. The GCS peaks move to larger $g$ only within the resolution of our field grid, which has no point between $0.75J$ and $J$. At $g = 3J$ GCS cuts the CS error by a factor of 170 to 290. The inset scans $N \in \{8, 12, 16, 22, 32, 64, 100\}$ using `1000` realizations. At $g = 3J$, the energy gain $(E_{\mathrm{CS}} - E_{\mathrm{GCS}})/N$ grows from $0.03643$ ($N = 8$) to $0.04155$ ($N = 100$), within $0.7\%$ of the second-order asymptote $[(N - 1)/N]\,J^2/(8g) = 0.04125$. Every variational energy lies above the exact ground state to $10^{-8}$. At $g = 0$ our error is $2.7 \times 10^{-4}$ to $4.3 \times 10^{-3}$ (growing with $N$), where the paper shows zero: there CS and GCS reduce to a classical Ising minimization, and our 8-start search misses the classical ground state in $3\%$–$30\%$ of the realizations (the paper uses about 10,000 starts). At $g = 0.1J$, where GCS is warm-started from larger $g$, its error is below $4 \times 10^{-5}$, but the CS error ($4.2 \times 10^{-4}$ to $1.9 \times 10^{-3}$, growing with $N$) is above the published one.
 
   - section: Figure 2 — Spin-glass susceptibility and transition shift
 
@@ -209,7 +219,7 @@ content:
         image: schindler_2022_qsk/repro_fig5_finite_h.webp
         alt: gaussianx Fig. 5 Finite h
       result: |-
-        We plot the spin-glass susceptibility per site $\chi_{\mathrm{sg}}/N$ (solid, left axis) and entropy slope $C(N)$ (dashed, right axis) versus $g/J$. Longitudinal disorder spans $h/J \in \{0, 0.2, 0.5, 1.0\}$ at $N = 50$ (`1000` realizations; published Fig. 5 uses $N = 150$). Turning on $h > 0$ rounds the kink: near $g \approx 1.5J$, $\chi_{\mathrm{sg}}/N$ rises from $0.0233$ ($h = 0$) to $0.1149$ ($h = 1.0$). At the same time, the peak of $C(N)$ drops from $0.0949$ ($h = 0$) to $0.0325$ ($h = 1.0$).
+        We plot the spin-glass susceptibility per site $\chi_{\mathrm{sg}}/N$ (solid, left axis) and entropy slope $C(N)$ (dashed, right axis) versus $g/J$. Longitudinal disorder spans $h/J \in \{0, 0.2, 0.5, 1.0\}$ at $N = 50$ (`1000` realizations; published Fig. 5 uses $N = 150$, and our $N = 150$ run is pending). Turning on $h > 0$ rounds the kink: near $g \approx 1.5J$, $\chi_{\mathrm{sg}}/N$ rises from $0.0233$ ($h = 0$) to $0.1149$ ($h = 1.0$). At the same time, the peak of $C(N)$ drops from $0.0949$ ($h = 0$) to $0.0325$ ($h = 1.0$).
 
   - section: Fig. 6 · Total transverse magnetization $M_x$
     id: figure-s1-total-transverse-magnetization-m_x
@@ -236,7 +246,7 @@ content:
         image: schindler_2022_qsk/repro_fig_thermal_chart_b.webp
         alt: gaussianx Thermal Chart B Extension
       result: |-
-        **What is compared:** We compare `gaussianx`'s Fixed-Ancilla Thermal Chart B (TB) extension with thermal product CS and exact thermal ED at $N = 8$. The dataset spans `64` disorder realizations (`1152` solves) and has no published counterpart in arXiv:2204.02923. **Agreement & limits:** The variational free-energy inequality $F_{\mathrm{ED}} \le F_{\mathrm{TB}} \le F_{\mathrm{CS}}$ holds on all `1152` solves, with $\min(F - F_{\mathrm{ED}}) = 0.0$. At $g = 0.5$ and $T = 0.8$, TB halves the thermal CS free-energy error ($F/N = -0.9032$ ED, $-0.8489$ TB, $-0.7867$ CS). It also tracks the von Neumann entropy $S/N$ (in nats) and the thermal melting of $\chi_{\mathrm{sg}}(T, g)$.
+        **What is compared:** We compare `gaussianx`'s Fixed-Ancilla Thermal Chart B (TB) extension with thermal product CS and exact thermal ED at $N = 8$. The dataset spans `64` disorder realizations (`1152` solves per method) and has no published counterpart in arXiv:2204.02923. **Agreement & limits:** Every variational free energy lies above the exact one; the smallest gap is $2.5 \times 10^{-4}$ per spin (TB at $g = 1.2$, $T = 0.15$). TB lies at or below the chosen thermal CS solve on `1151` of `1152` solves; one TB solve at $g = 0.5$, $T = 0.4$ ends above it. At $g = 0.5$ and $T = 0.8$, TB halves the thermal CS free-energy error ($F/N = -0.9035$ ED, $-0.8496$ TB, $-0.7922$ CS). Thermal CS has a sharp spin-glass transition: at $g = 0.5$ its $\chi_{\mathrm{sg}}$ falls from $1.95$ at $T = 1$ to $1.15$ at $T = 1.4$ and to the paramagnetic value $1$ at $T = 2$, where ED still gives $1.22$. Below the transition CS overestimates $\chi_{\mathrm{sg}}$ ($4.33$ against $3.40$ ED and $3.57$ TB at $T = 0.15$). At $g = 1.2$ CS gives $1.35$ at low $T$ against $1.25$–$1.33$ ED and $1.20$ TB. TB also tracks the von Neumann entropy $S/N$ (in nats). Some TB solves stop at their step cap; see the note on the thermal CS sweep.
 
 comparison:
   order: 80
@@ -261,8 +271,8 @@ comparison:
         (within $0.7\%$ of PT2), shift of the $N=200$ $\chi_{\mathrm{sg}}/N$ kink from
         $g_c^{\mathrm{CS}}=2J$ to $g_c^{\mathrm{GCS}}\approx 1.45$–$1.5J$ (the plotted marker at $1.5J$ is placed by hand), $C(N)$ peak sharpening up to
         $N=200$ ($g=1.20\to 1.45J$), finite-$h$ crossover ($N=50$, `1000` samples), $M_x$, and bonus
-        Fixed-Ancilla Thermal Chart B ($F_{\mathrm{ED}}\le F_{\mathrm{TB}}\le F_{\mathrm{CS}}$ on all
-        `1,152` solves). [Eq. (21)][spins.2204-eq21] gives $\mathrm{Var}=1/N$ ($C=0.1691$).
+        Fixed-Ancilla Thermal Chart B ($F_{\mathrm{ED}}\le F_{\mathrm{TB}}$ on all `1,152` solves,
+        $F_{\mathrm{TB}}\le F_{\mathrm{CS}}$ on `1,151`). [Eq. (21)][spins.2204-eq21] gives $\mathrm{Var}=1/N$ ($C=0.1691$).
         The lower panel of [Fig. 3][spins.2204-fig3] is consistent across four sizes with an
         inferred variance $1/(2N)$ ($C=0.0874$ bits/spin). Both ensembles are shown. (`2012.12162` is purely
         analytical and contains closed-form results only.)

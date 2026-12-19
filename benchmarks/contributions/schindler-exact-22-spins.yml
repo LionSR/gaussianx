@@ -3,7 +3,8 @@ evidence: benchmarks/qsk/fig1_energy.csv
 comparison: >-
   Figs. 1, 2 (left) and 6 at the published N = 8, 12, 16, 22 with 1000 disorder realizations,
   exact extremes from a matrix-free restarted Lanczos solve (residual below 1e-9; the
-  script now uses QuSpin, which reproduces the stored values). The Fig. 1
+  script now uses QuSpin, which reproduces the stored values at N = 8, 12 and 22 to 1.3e-10).
+  The Fig. 1
   error peaks fall with N as in the paper: CS 0.02903, 0.02671, 0.02527, 0.02430 and, for g > 0,
   GCS 0.00466, 0.00407, 0.00355, 0.00337 (standard errors 0.00003-0.00021). GCS M_x is within
   0.15 of the exact value at g = J and 0.04 at g = 2J for every size (fig5_finite_h.csv, panel

@@ -480,8 +480,9 @@ def run_gcs_and_cs_sweep(
 
 
 # At T <= 0.25 the damped Thermal CS iteration stalls at max |dr| ~ 1.5e-12, so its tolerance is
-# 1e-10. Thermal Chart B needs up to 5000-20000 steps for some samples near g = 0.5, T = 1.
-THERMAL_CS_TOL, THERMAL_CS_MAX_STEPS, THERMAL_TB_MAX_STEPS = 1e-10, 2000, 20000
+# 1e-10. Of 64 realizations, some thermal CS starts need more than 2000 steps and up to a third of
+# the Thermal Chart B solves at g = 0.5 more than 20000; at 80000, up to 13 still stop at the cap.
+THERMAL_CS_TOL, THERMAL_CS_MAX_STEPS, THERMAL_TB_MAX_STEPS = 1e-10, 20000, 80000
 
 
 def solve_thermal_cs_single(
@@ -978,6 +979,12 @@ def run_thermal_benchmark(n_th: int, seed: int) -> list[dict]:
             assert min_gap_tb >= -1e-8, f"ThermalChartB below ED: {min_gap_tb:.3e}"
             assert min_gap_cs >= -1e-8, f"ThermalCS below ED: {min_gap_cs:.3e}"
 
+            # Thermal Chart B solves whose free energy lies above that of the chosen thermal CS solve
+            above_cs = {
+                "ThermalED": 0,
+                "ThermalChartB": int(np.sum(F_tb_np > tcs_F[:, ti] + 1e-10)),
+                "ThermalCS": 0,
+            }
             # Solves that stopped at their step cap (Thermal CS: the chosen start, and among all starts)
             capped = {
                 "ThermalED": (0, 0),
@@ -1008,6 +1015,7 @@ def run_thermal_benchmark(n_th: int, seed: int) -> list[dict]:
                         n_samples=n_th,
                         n_at_step_cap=capped[mname][0],
                         starts_at_step_cap=capped[mname][1],
+                        n_above_thermal_cs=above_cs[mname],
                     )
                 )
     print(f"  Done Thermal Chart B in {time.perf_counter() - t0:.1f}s.")
