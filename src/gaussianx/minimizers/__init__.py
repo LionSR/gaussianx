@@ -16,7 +16,7 @@ from ..gaussian.fermions import (
     paired_cayley_retract as fermion_paired_cayley_retract,
 )
 from ..geometry.manifolds import retract_orthonormal
-from ..solvers import Minimum, SolveResult
+from ..solvers import SolveResult
 from ..vqs.gaussian import FermionGaussian
 from ..vqs.gaussian_sum import GaussianSum
 from ._base import AbstractMinimizer, ManifoldProblem, _tree_all_finite
@@ -225,7 +225,6 @@ __all__ = [
     "GreedyFED",
     "LBFGS",
     "ManifoldProblem",
-    "Minimum",
     "SolveResult",
     "VarPro",
     "_border_hermitian",

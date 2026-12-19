@@ -1,7 +1,7 @@
 """Result containers shared by every compiled iterative solver (Layer 0)."""
 
 from dataclasses import dataclass
-from typing import Any, NamedTuple
+from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -60,39 +60,3 @@ class SolveResult:
                 + ", ".join(f"{k}={v}" for k, v in detail.items())
             )
         return replace(self, residual=residual, steps=steps, converged=converged)
-
-    def to_minimum(self) -> "Minimum":
-        """Convert to legacy `Minimum(x, value, gradient, steps, converged)` NamedTuple."""
-        return Minimum(
-            x=self.value,
-            value=self.objective,
-            gradient=self.residual,
-            steps=self.steps,
-            converged=self.converged,
-        )
-
-
-class Minimum(NamedTuple):
-    """Legacy optimization result container `(x, value, gradient, steps, converged)`."""
-
-    x: object  # PyTree of the end point
-    value: Array
-    gradient: Array  # largest absolute component at x
-    steps: Array  # accepted line searches
-    converged: Array  # gradient <= gtol
-
-    def checked(self) -> "Minimum":
-        """Return this result, or raise `RuntimeError` if it did not converge; see `SolveResult.checked`."""
-        self.to_result().checked()
-        return self
-
-    def to_result(self, aux: Any = None) -> SolveResult:
-        """Convert to unified `SolveResult`."""
-        return SolveResult(
-            value=self.x,
-            objective=self.value,
-            residual=self.gradient,
-            steps=self.steps,
-            converged=self.converged,
-            aux=aux,
-        )

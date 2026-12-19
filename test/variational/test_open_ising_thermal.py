@@ -275,7 +275,7 @@ def test_renyi2_state_minimizes_the_free_energy():
         betas = jnp.array([0.5, 1.0, 1.5, 2.0, 4.0])
         result = ising.renyi2_lbfgs_free_energy(chain, betas, gtol=1e-9, max_steps=5000)
         assert jnp.all(result.converged)
-        np.testing.assert_allclose(_renyi2(chain, betas)["free_energy"], result.value, atol=1e-10)
+        np.testing.assert_allclose(_renyi2(chain, betas)["free_energy"], result.objective, atol=1e-10)
 
 
 def test_renyi2_ground_state_threshold():
