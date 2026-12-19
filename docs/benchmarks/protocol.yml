@@ -22,8 +22,8 @@ report:
   fields:
     Claim: Include the task ID or study, paper revision and figure, table or panel.
     Evidence: Link the source line, saved data row or run output. For a new run, include the commit, command and settings.
-    Comparison: What did the paper report? What did you find? Include units and uncertainty where relevant.
-    Limits: What changed or remains unknown? Give the next check if the claim is still open.
+    Comparison: Compare your result with the paper. Include units and uncertainty where relevant.
+    Limits: Mention any settings you changed and what the evidence leaves open.
 
 example: |-
   In [Shi et al., Fig. 5(a)](electron_phonon/shi_2018_ngs.md#note-peak-heights-and-widths-in-fig-5), does the first Holstein peak agree?
@@ -55,11 +55,28 @@ when_different: |-
 review: |-
   A reviewer checks the cited evidence against the task’s target and records a finding and an evidence link. {tag:matched} closes a run. {tag:verified} closes a check or question. All other outcomes stay open. A single panel cannot establish agreement for an entire paper.
 
+audit:
+  intro: |-
+    Tests check the code. An audit checks the record against the paper and the saved data. The auditor, a person or a model, wrote neither the code nor the record, and starts only from the paper, the repository and the saved data. Audit a reproduction before it is merged, and again when its claims or data change.
+
+    Answer each question with yes or no from the files. Every no is a finding and needs a file and line. If the files cannot settle a question, say what is missing. The auditor edits nothing.
+  checklist:
+    - Is every reference value read from the paper or another cited source, and never computed from our own result or from the paper’s printed error?
+    - Is every number taken from the paper labelled as the paper’s in the figures, tables and text, and never as our estimate?
+    - Does the record name every parameter, gauge, threshold, scale factor, schedule or starting point that was chosen by looking at the target, wherever it claims agreement, and not count that agreement as evidence?
+    - Did every run meet a convergence criterion that is stored with the data, or does the record say which runs did not?
+    - Is each plotted state, seed or trajectory the only candidate, or does the record say how it was chosen and what the others give?
+    - Does every stated precision, and every match, rest on published values that are saved in the repository?
+    - Do all the saved data the record relies on support its text, including rows and panels that the text leaves out?
+    - Does one cheap point, rerun from scratch, give the saved number?
+  record: |-
+    The auditor returns the report with an `audit` block for the [record](https://github.com/LionSR/gaussianx/blob/main/docs/scripts/README.md#record-an-audit). Its digest covers the record and the data files it cites, so cite the files behind the reported numbers. A later change to either one marks the page as changed since the audit. A change to the code alone does not.
+
 scoring: |-
   **Severity** measures the impact on this result. **Confidence** describes the evidence for the difference, even when its cause is unknown. Choose each score independently. Leave either or both blank if unsure.
 
 scales: [severity, confidence]
-legend: [coverage, evidence, work, reason]
+legend: [coverage, evidence, work, reason, performance, support, audit]
 
 examples:
   - label: A caption swaps two colors

@@ -71,6 +71,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from .. import quadrature, solvers
+from ..gaussian import bosons
 
 
 # ---------------------------------------------------------------------------
@@ -625,26 +626,13 @@ def _solve_upper_tm_guided_scalar(q, d, r_eff, g, wp, c, c_s, eps_inf, parity: i
         # TM_2 sits in (max(wp, w_+(q)), w_metal], where ep > 0 and nu -> 0+ at w_metal.
         # The residual is finite at w_metal, and the root approaches it as q -> 0.
         w_lo = jnp.maximum(wp, w_up_q) * (1.0 + 1e-9)
-        w_hi = w_metal
-        # Scan a small dense grid to bracket cleanly across any cos/sin zeros
-        ws = jnp.linspace(w_lo, w_hi, 64)
-        fs = jax.vmap(res)(ws)
-        signs = fs[:-1] * fs[1:] < 0.0
-        idx = jnp.argmax(signs)
-        has_root = jnp.any(signs)
-        w_root, _, _ = solvers.bisect(res, ws[idx], ws[idx + 1], xtol=1e-13, max_steps=100)
-        return jnp.where(has_root, w_root, jnp.where(q < 1e-6, wp, jnp.nan))
+        roots = solvers.scan_roots(res, jnp.linspace(w_lo, w_metal, 64), max_roots=1, xtol=1e-13, max_steps=100)
+        return jnp.where(jnp.isnan(roots[0]) & (q < 1e-6), wp, roots[0])
 
     # TM_1 (parity=-1): lies in (max(w_+(q), w_L), w_metal)
     w_lo = jnp.maximum(w_up_q, jnp.sqrt(r_eff + (g * g) / eps_inf)) * (1.0 + 1e-8)
-    w_hi = w_metal * (1.0 - 1e-9)
-    ws = jnp.linspace(w_lo, w_hi, 64)
-    fs = jax.vmap(res)(ws)
-    signs = fs[:-1] * fs[1:] < 0.0
-    idx = jnp.argmax(signs)
-    has_root = jnp.any(signs)
-    w_root, _, _ = solvers.bisect(res, ws[idx], ws[idx + 1], xtol=1e-13, max_steps=100)
-    return jnp.where(has_root, w_root, jnp.nan)
+    ws = jnp.linspace(w_lo, w_metal * (1.0 - 1e-9), 64)
+    return solvers.scan_roots(res, ws, max_roots=1, xtol=1e-13, max_steps=100)[0]
 
 
 def cavity_polariton_dispersion(
@@ -973,12 +961,6 @@ def _boson_mode_free_energy(omega, beta, hbar):
     return 0.5 * hbar * omega + jnp.log(jnp.maximum(-jnp.expm1(-x), 1e-300)) / beta
 
 
-def _safe_coth_half(omega, beta, hbar):
-    """Evaluate ``coth(beta * hbar * omega / 2)`` smoothly without overflow or 0/0."""
-    x = jnp.maximum(0.5 * beta * hbar * omega, 1e-12)
-    return jnp.where(x > 20.0, 1.0 + 2.0 * jnp.exp(-2.0 * x), 1.0 / jnp.tanh(x))
-
-
 def _bulk_f0_and_sigma2(
     params: FerroelectricParams,
     r_eff: jax.Array,
@@ -1010,9 +992,9 @@ def _bulk_f0_and_sigma2(
     f0_integrand = 2.0 * (f0_lo + f0_up) + (f0_L if params.include_longitudinal else 0.0)
     f0 = jnp.sum(meas * f0_integrand)
 
-    c_lo = _safe_coth_half(w_lo, beta, params.hbar)
-    c_up = _safe_coth_half(w_up, beta, params.hbar)
-    c_L = _safe_coth_half(w_L, beta, params.hbar)
+    c_lo = bosons.thermal_variance(beta * params.hbar * w_lo)
+    c_up = bosons.thermal_variance(beta * params.hbar * w_up)
+    c_L = bosons.thermal_variance(beta * params.hbar * w_L)
 
     if params.weight_mode == "hf":
         # Exact 2 * d(w_s)/d(r_eff) = w_s * g2 / (g2 * om2 + (om2 - w_s^2)^2) for transverse,
@@ -1177,9 +1159,9 @@ def _cavity_sigma2_integrand(
     I2_up = jnp.where(is_guided_up, (0.5 * d) / (0.5 * d + wM_up * b2_up / nu_up), 1.0)
 
     # Compute exact fluctuation variance sigma^2(r_eff)
-    c_lo = _safe_coth_half(w_lo, beta, params.hbar)
-    c_up = _safe_coth_half(w_up, beta, params.hbar)
-    c_L = _safe_coth_half(w_L, beta, params.hbar)
+    c_lo = bosons.thermal_variance(beta * params.hbar * w_lo)
+    c_up = bosons.thermal_variance(beta * params.hbar * w_up)
+    c_L = bosons.thermal_variance(beta * params.hbar * w_L)
 
     if params.weight_mode == "hf":
         diff = wk2 - om2 - g2

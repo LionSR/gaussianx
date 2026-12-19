@@ -1,11 +1,11 @@
-"""Full 1-to-1 reproduction of all 16 numerical figures (Figs. 2–17) of Wang et al.,
+"""Comparison with the 16 numerical figures (Figs. 2–17) of Wang et al.,
 Phys. Rev. Research 2, 043258 (2020), arXiv:1910.01792.
 
 Runs locally on the C4-symmetric 8-site tilted periodic cluster (N=8, D_e=4,900)
 with exact 4x4 calculations for adiabatic MFT (Fig. 12) and variational NGS+GS /
 finite-T FEFVM Holstein checks (Figs. 11, 15), plus 10-site closed-shell PBC
 (N=10, D_e=63,504) for the 2-hole doped cut (Fig. 10) and intermediate pairing check.
-For full 4x4 NGSED (D_e=1.66e8, multi-node cluster scale), pass `--lattice square_4x4`.
+The published half-filled 4x4 cluster (D_e=1.66e8) is not run: its first NGSED step exceeded 200 GB.
 """
 
 from __future__ import annotations
@@ -26,14 +26,9 @@ import pandas as pd
 from gaussianx import plotting
 from gaussianx.models import holstein
 from gaussianx.observable.mean_field import thermal_gap
-from gaussianx.models.ngsed import (
-    PeriodicLattice,
-    bond_form_factor,
-    dressed_pair_correlations,
-    ngsed_excitation_gap,
-    ngsed_observables,
-    solve_ngsed_ground,
-)
+from gaussianx.models.ngsed import PeriodicLattice, bond_form_factor
+
+from clusters import dressed_pair_correlations, ngsed_excitation_gap, ngsed_observables, run_ngsed_ground, solve_ngsed_ground
 
 HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_1910"
@@ -70,7 +65,6 @@ def _solve_warmup(
     lam: float,
     *,
     alphas: tuple[float, ...] = (16.0, 8.0, 4.0, 2.0, 1.0),
-    lanczos_m: int = 36,
 ):
     """Appendix C warm-up protocol: ramp omega' = alpha*omega, g' = sqrt(alpha)*g at fixed lambda."""
     st = None
@@ -79,16 +73,16 @@ def _solve_warmup(
         g_a = math.sqrt(lam * om_a)
         if st is None:
             st = solve_ngsed_ground(
-                lattice, n_up, n_dn, U=U, omega=om_a, g=g_a, lanczos_m=lanczos_m, multi_start=True
+                lattice, n_up, n_dn, U=U, omega=om_a, g=g_a, multi_start=True
             )
         else:
             st = solve_ngsed_ground(
-                lattice, n_up, n_dn, U=U, omega=om_a, g=g_a, lanczos_m=lanczos_m, init_state=st, max_iter=150
+                lattice, n_up, n_dn, U=U, omega=om_a, g=g_a, init_state=st, max_iter=150
             )
     # Also compare directly against multi-start at alpha=1 to guarantee global variational minimum
     g1 = math.sqrt(lam * omega)
     st_ms = solve_ngsed_ground(
-        lattice, n_up, n_dn, U=U, omega=omega, g=g1, lanczos_m=lanczos_m, multi_start=True, max_iter=150
+        lattice, n_up, n_dn, U=U, omega=omega, g=g1, multi_start=True, max_iter=150
     )
     e_w = float(ngsed_observables(lattice, st, U=U, omega=omega, g=g1)["E"])
     e_m = float(ngsed_observables(lattice, st_ms, U=U, omega=omega, g=g1)["E"])
@@ -141,6 +135,29 @@ def _bz_voronoi_grid(q_grid: np.ndarray, vals: np.ndarray, n_grid: int = 121) ->
 # ---------------------------------------------------------------------------
 
 
+FIG2_U = (10.0, 5.0, 0.0)
+FIG2_LAMBDA, FIG2_OMEGA = 2.0, 5.0
+
+
+def fig2_history(lattice: PeriodicLattice, n_spin: int, u_val: float, iterations: int = 18):
+    """Fig. 2: one row of observables per alternating NGSED step, from the bare Hubbard ground state (k = 0)."""
+    g = math.sqrt(FIG2_LAMBDA * FIG2_OMEGA)
+    kw = dict(U=u_val, omega=FIG2_OMEGA, g=g)
+
+    def row(k, st):
+        obs = ngsed_observables(lattice, st, **kw)
+        return {"u": u_val, "iter": k, **{key: float(obs[key]) for key in ("E_per_site", "N_pi", "S_pi")}}
+
+    st = solve_ngsed_ground(lattice, n_spin, n_spin, U=u_val, omega=FIG2_OMEGA, g=0.0)
+    yield row(0, st)
+    one_step = dict(**kw, max_iter=1, tol=0.0)
+    st = run_ngsed_ground(lattice, n_spin, n_spin, **one_step, init_lam_frac=0.05, multi_start=False).value
+    yield row(1, st)
+    for k in range(2, iterations + 1):
+        st = run_ngsed_ground(lattice, n_spin, n_spin, **one_step, init_state=st).value
+        yield row(k, st)
+
+
 def compute_all(resume: bool = False) -> None:
     t_all = time.perf_counter()
     DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -152,34 +169,7 @@ def compute_all(resume: bool = False) -> None:
         print("[1910 Fig 2] cached", flush=True)
     else:
         t0 = time.perf_counter()
-        rows_f2 = []
-        lam2, om5 = 2.0, 5.0
-        g25 = math.sqrt(lam2 * om5)
-        for u_val in (10.0, 5.0, 0.0):
-            st_cur = None
-            for k in range(19):
-                if k == 0:
-                    st_cur = solve_ngsed_ground(lat8, 4, 4, U=u_val, omega=om5, g=0.0, max_iter=2)
-                    obs = ngsed_observables(lat8, st_cur, U=u_val, omega=om5, g=g25)
-                    rows_f2.append({
-                        "u": u_val, "iter": 0,
-                        "E_per_site": float(obs["E_per_site"]),
-                        "N_pi": float(obs["N_pi"]), "S_pi": float(obs["S_pi"]),
-                    })
-                    st_cur = solve_ngsed_ground(
-                        lat8, 4, 4, U=u_val, omega=om5, g=g25, init_lam_frac=0.05, multi_start=False, max_iter=1, tol=0.0
-                    )
-                else:
-                    if k > 1:
-                        st_cur = solve_ngsed_ground(
-                            lat8, 4, 4, U=u_val, omega=om5, g=g25, init_state=st_cur, max_iter=1, tol=0.0
-                        )
-                    obs = ngsed_observables(lat8, st_cur, U=u_val, omega=om5, g=g25)
-                    rows_f2.append({
-                        "u": u_val, "iter": k,
-                        "E_per_site": float(obs["E_per_site"]),
-                        "N_pi": float(obs["N_pi"]), "S_pi": float(obs["S_pi"]),
-                    })
+        rows_f2 = [row for u_val in FIG2_U for row in fig2_history(lat8, 4, u_val)]
         pd.DataFrame(rows_f2).to_csv(DATA_DIR / "fig2_conv.csv", index=False)
         print(f"[1910 Fig 2] done in {time.perf_counter()-t0:.1f}s", flush=True)
 
@@ -211,10 +201,6 @@ def compute_all(resume: bool = False) -> None:
                     "method": "ngsed_8", "omega": -1.0 if math.isinf(om) else om, "lambda": lf,
                     "E_per_site": e_site, "N_pi": float(obs["N_pi"]),
                 })
-        eps8 = -2.0 * (np.cos(lat8.q_grid[:, 0]) + np.cos(lat8.q_grid[:, 1]))
-        for lf in np.linspace(0.0, 5.0, 51):
-            d8, n8, e8 = _adiabatic_mft_solve(float(lf), eps8, beta=100.0)
-            rows_f3.append({"method": "mft_8", "omega": 0.0, "lambda": float(lf), "E_per_site": e8, "N_pi": n8})
         for om in (0.2, 0.5, 1.0, 5.0):
             for lf in lams_hol:
                 g_v = math.sqrt(float(lf) * om)
@@ -225,6 +211,10 @@ def compute_all(resume: bool = False) -> None:
                     "method": "ngs_gs_4x4", "omega": om, "lambda": float(lf),
                     "E_per_site": float(o_c["energy"]), "N_pi": float(o_c["N_pi"]),
                 })
+        eps8 = -2.0 * (np.cos(lat8.q_grid[:, 0]) + np.cos(lat8.q_grid[:, 1]))
+        for lf in np.linspace(0.0, 5.0, 51):
+            d8, n8, e8 = _adiabatic_mft_solve(float(lf), eps8, beta=100.0)
+            rows_f3.append({"method": "mft_8", "omega": 0.0, "lambda": float(lf), "E_per_site": e8, "N_pi": n8})
         pd.DataFrame(rows_f3).to_csv(DATA_DIR / "fig3_15_holstein.csv", index=False)
         print(f"[1910 Figs 3 & 15] done in {time.perf_counter()-t0:.1f}s", flush=True)
 
@@ -393,7 +383,7 @@ def compute_all(resume: bool = False) -> None:
         for lam_d in (2.0, 4.0):
             g_d = math.sqrt(lam_d * 5.0)
             for u_v in u_doped:
-                st = solve_ngsed_ground(lat10, 4, 4, U=u_v, omega=5.0, g=g_d, lanczos_m=32, multi_start=True)
+                st = solve_ngsed_ground(lat10, 4, 4, U=u_v, omega=5.0, g=g_d, multi_start=True)
                 obs = ngsed_observables(lat10, st, U=u_v, omega=5.0, g=g_d)
                 rows_f10.append({
                     "lambda": lam_d, "u": u_v, "N": 10, "doping": 0.20,
@@ -904,6 +894,14 @@ def plot_all() -> None:
 
     # --- Fig. 16 ---
     coords8 = snaps["coords"]
+    # Tilted_8 basis vectors T1=(2,2), T2=(2,-2): every integer (dx, dy) maps to one of the 8 sites.
+    T_inv = np.linalg.inv(np.array([[2.0, 2.0], [2.0, -2.0]]))
+
+    def key_of(r: np.ndarray) -> tuple[int, int]:
+        frac = (T_inv @ r) % 1.0
+        return int(round(frac[0] * 4)) % 4, int(round(frac[1] * 4)) % 4
+
+    site_map = {key_of(r_s): s_idx for s_idx, r_s in enumerate(coords8)}
     with plotting.style():
         fig = plt.figure(figsize=(8.6, 4.8))
         gs = GridSpec(2, 4, figure=fig, wspace=0.28, hspace=0.40)
@@ -923,22 +921,14 @@ def plot_all() -> None:
 
             # Real-space correlation <Delta^+_{i+dr} Delta_i> plotted on [-2, 2]^2 periodic shifts
             ax2 = fig.add_subplot(gs[1, j])
-            # Average pij[i, j] over equivalent separations dr = (r_i - r_j) on the tilted_8 superlattice
-            # Tilted_8 basis vectors T1=(2,2), T2=(2,-2) -> every integer (dx,dy) in [-2,2]^2 maps to a unique site index!
-            T_mat = np.array([[2.0, 2.0], [2.0, -2.0]])
-            T_inv = np.linalg.inv(T_mat)
-            site_map = {}
-            for s_idx, r_s in enumerate(coords8):
-                frac = (T_inv @ r_s) % 1.0
-                key = (int(round(frac[0] * 4)) % 4, int(round(frac[1] * 4)) % 4)
-                site_map[key] = s_idx
+            # Average pij[i + dr, i] over i (the inverse transform of P_q): the CDW ground manifold
+            # is quasi-degenerate, and its states differ in the site-resolved correlator only.
             dxs, dys, vals = [], [], []
             for dx in range(-2, 3):
                 for dy in range(-2, 3):
-                    frac = (T_inv @ np.array([dx, dy], dtype=float)) % 1.0
-                    key = (int(round(frac[0] * 4)) % 4, int(round(frac[1] * 4)) % 4)
-                    if key in site_map:
-                        dxs.append(dx); dys.append(dy); vals.append(pij[site_map[key], 0])
+                    shift = np.array([dx, dy], dtype=float)
+                    dxs.append(dx); dys.append(dy)
+                    vals.append(np.mean([pij[site_map[key_of(r_i + shift)], i] for i, r_i in enumerate(coords8)]))
             sc = ax2.scatter(dxs, dys, c=vals, cmap="RdBu_r", vmin=-0.5, vmax=0.5, s=48, edgecolors="none")
             ax2.set(xlim=(-2.5, 2.5), ylim=(-2.5, 2.5), xticks=[-2, 0, 2], yticks=[-2, 0, 2], aspect="equal")
             ax2.set_xlabel(r"$\Delta r_x$", fontsize=7.6)

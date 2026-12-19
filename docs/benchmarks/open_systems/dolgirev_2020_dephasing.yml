@@ -36,13 +36,14 @@ method: |-
   `gaussianx.observable.non_gaussianity` returns the connected four-point function and the relative entropy $S(\rho\Vert\rho_G)$ to the Gaussian state with the same two-point function.
 
 modules: |-
-  `gaussianx.observable.non_gaussianity` (`wick_four_point_cumulant`, `fock_non_gaussianity_diagnostics`), `gaussianx.models.dephasing_wire` (`DephasingWireParams`, `evolve_two_point_hierarchy`, `solve_two_point_ness`, `evolve_four_point_cumulant`, `solve_four_point_cumulant_ness`, `evolve_local_dephasing_chain_two_point`, `evolve_local_dephasing_chain_four_point`, `evolve_local_dephasing_momentum_strang`, `evolve_local_dephasing_sse`, `local_dephasing_retarded_greens`, `local_dephasing_keldysh_greens`, `exact_dephasing_wire_fock_lindblad`), `gaussianx.fock.FermionFock` · **Benchmark script:** [reproduce_2004_07797.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/dephasing_wire/reproduce_2004_07797.py)
+  `gaussianx.observable.non_gaussianity` (`wick_four_point_cumulant`, `fock_non_gaussianity_diagnostics`), `gaussianx.models.dephasing_wire` (`DephasingWireParams`, `solve_two_point_ness`, `evolve_four_point_cumulant`, `solve_four_point_cumulant_ness`, `evolve_local_dephasing_chain_two_point`, `evolve_local_dephasing_chain_four_point`, `evolve_local_dephasing_momentum_strang`, `evolve_local_dephasing_sse`, `local_dephasing_retarded_greens`, `local_dephasing_keldysh_greens`), `gaussianx.fock.FermionFock`, QuTiP for the exact master equation · **Benchmark script:** [reproduce_2004_07797.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/dephasing_wire/reproduce_2004_07797.py)
 
 compute: |-
   One CPU job with 8 cores in JAX `float64` for Figs. 2, 3, 5 and S3 · 6,347 s of wall time (Fig. 2 812 s, Fig. 3 2,368 s, Fig. 5 2,538 s, Fig. S3 629 s) · About two cores busy on average · Peak memory 1.0 GB. The additional checks took 73 s in an earlier run on a 20-core Apple Silicon workstation.
 
 notes:
-  - note: Check the evaluation time in Fig. 3(a)
+  - id: note-check-the-evaluation-time-in-fig-3a
+    note: Check the evaluation time in Fig. 3(a)
     tags: [s4, c4, inferred, parameters]
     refs: [fig3(a)]
     question:
@@ -58,7 +59,8 @@ notes:
       A difference remains at $t=N/2J$. The calculated peak is $3$ to $5\%$ above the published one. At $\gamma=42J$ it is $18\%$ above on 250 sites and $6\%$ above on 500 sites. The published values were read from the image. The time step $0.025/J$ changes the fraction at $\gamma=42J$ by about $1\%$.
     next_check: Ask which time, in units of $1/J$, the plotted points use, and compare the momentum distribution of the inset at that time.
 
-  - note: Check the ring size behind Fig. 2(c)
+  - id: note-check-the-ring-size-behind-fig-2c
+    note: Check the ring size behind Fig. 2(c)
     tags: [s2, c3, inferred, size]
     refs: [fig2(c)]
     question:
@@ -72,7 +74,8 @@ notes:
       **Inferred.** The calculation uses 1,000 sites, the largest size in the paper. A negative offset of the published size would need a different filling of the shell at $\pm k_F$ or a different reference density. Neither is stated.
     next_check: Compare the ring size and Fermi-sea filling used for Fig. 2(c) with the calculation at $t$ between 150 and 190.
 
-  - note: Check the matrix norm in Fig. S3(b)
+  - id: note-check-the-matrix-norm-in-fig-s3b
+    note: Check the matrix norm in Fig. S3(b)
     tags: [s2, c4, inferred, convention]
     refs: [figs3(b)]
     question:
@@ -83,7 +86,7 @@ notes:
     body: |-
       The caption of [Fig. S3][figs3] writes $\lVert\langle\Pi_{ij}\rangle_\xi-\langle\Pi^{\mathrm{GS}}_{ij}\rangle_\xi\rVert$ without naming the norm. On the 11 sites around the origin, the spectral norm of the exact four-point solution peaks at $5.77\times10^{-2}$ and the Frobenius norm at $7.05\times10^{-2}$. The published curve peaks near $5.8\times10^{-2}$.
 
-      **Inferred.** The spectral norm matches the published peak and the value at $t=8$. The window of sites is also not stated.
+      **Inferred.** The norm and the window of 11 sites, which is not stated either, were chosen to reproduce the published peak. The height of the peak is therefore not evidence of agreement. The value at $t=8$ matches as well.
     next_check: Confirm the norm and the window of sites used for the published curve.
 
 content:
@@ -113,7 +116,8 @@ content:
         - refs: [figs3]
           description: Trajectory average against the master equation, and the non-Gaussian part of the density correlations on 20 sites. Matrix norm inferred in (b)
           tags: [compared]
-        - item: Additional checks
+        - id: coverage-1-9
+          item: Additional checks
           description: Four-site comparison with the Fock-space master equation and the current through a boundary-driven wire up to 48 sites
           tags: [compared]
 
@@ -193,7 +197,7 @@ content:
         image: dolgirev_2020_dephasing/repro_2004_figS3_ngmap.webp
         alt: Calculated trajectory error at three trajectory counts, norm of the non-Gaussian density correlations and their spatial map
       result: |-
-        In (a) the largest error of the trajectory average is $2.4\times10^{-3}$, $7.1\times10^{-4}$ and $2.7\times10^{-4}$ for $10^4$, $10^5$ and $10^6$ realizations. The paper quotes about $2\times10^{-4}$ at $10^6$. In (b) the solid curve integrates the four-point equation, [Eq. (S25)][eqs25], with no sampling noise. Its spectral norm on the 11 sites around the origin peaks at $5.77\times10^{-2}$ and is $4.15\times10^{-2}$ at $t=8$, as in the published panel. The Frobenius norm of the $10^6$-trajectory average agrees with the Frobenius norm of the same solution to $9\times10^{-5}$. In (c) the minimum of the map at $t=10/J$ is $-1.50\times10^{-2}$, against about $-1.5\times10^{-2}$.
+        In (a) the largest error of the trajectory average is $2.4\times10^{-3}$, $7.1\times10^{-4}$ and $2.7\times10^{-4}$ for $10^4$, $10^5$ and $10^6$ realizations. The paper quotes about $2\times10^{-4}$ at $10^6$. In (b) the solid curve integrates the four-point equation, [Eq. (S25)][eqs25], with no sampling noise. Its spectral norm on the 11 sites around the origin peaks at $5.77\times10^{-2}$ and is $4.15\times10^{-2}$ at $t=8$. Both agree with the published panel, with the norm and the window chosen to match its peak. The Frobenius norm of the $10^6$-trajectory average agrees with the Frobenius norm of the same solution to $9\times10^{-5}$. In (c) the minimum of the map at $t=10/J$ is $-1.50\times10^{-2}$, against about $-1.5\times10^{-2}$.
 
   - section: Additional checks
     aliases: [verification-and-extensions-exact-fock-lindblad-diffusive-scaling-and-keldysh-spectrum]

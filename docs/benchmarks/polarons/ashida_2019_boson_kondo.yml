@@ -51,7 +51,8 @@ measurements:
   bath-modes: { metric: bath-modes, local: 32 }
 
 notes:
-  - note: Check the input potential and the effect of excluding inner bound states
+  - id: note-check-the-input-potential-and-the-effect-of-excluding-inner-bound-states
+    note: Check the input potential and the effect of excluding inner bound states
     tags: [parameters]
     refs: [1905a-fig2, 1905b-fig5, 1905b-fig1]
     body: |-
@@ -61,7 +62,8 @@ notes:
       - Exact $m \to \infty$ Monte Carlo samples uniformly on $[2200, 18000]\,a_0$. Because the analytical potential is deeper in the inner core, the spectral first moment shifts to $\langle\omega\rangle = -299\,\mathrm{kHz}$ at $\rho = 6\times 10^{12}\,\mathrm{cm}^{-3}$. Published `1905.08523` [Fig. 2(c)][1905a-fig2] and `1905.09615` [Fig. 5(a)][1905b-fig5] give $\approx -160\,\mathrm{kHz}$. That published value also differs from the papers' own mobile $\Delta_{\mathrm{MF}} \approx -275\,\mathrm{kHz}$ at the same density.
       - In `1905.09615` [Fig. 1][1905b-fig1], the extended $T = 1.0\,\mathrm{ms}$ trajectories use $N_b = 32$. For $t > 0.5\,\mathrm{ms}$, $|S(t)|$ shows larger finite-basis revival envelopes than the $N_b = 80$ continuum limit.
 
-  - note: The original scattering potential and spin penalty
+  - id: note-the-original-scattering-potential-and-spin-penalty
+    note: The original scattering potential and spin penalty
     tags: [missing, parameters]
     refs: [1905a-fig2(b), 1905b-fig3(a)]
     question:
@@ -76,7 +78,8 @@ notes:
     next_check: |-
       Recompute the time traces with the tabulated scattering phase shifts and the density-dependent spin penalty.
 
-  - note: Specify the penalty strength and monitor spin conservation
+  - id: note-specify-the-penalty-strength-and-monitor-spin-conservation
+    note: Specify the penalty strength and monitor spin conservation
     tags: [parameters]
     refs: [1905a-fig4, 1905a-fig5, 1905b-fig4]
     body: |-
@@ -86,7 +89,8 @@ notes:
       - At fixed $\lambda$, the quartic barrier changes the density scaling to $\omega_{\mathrm{mag}} \propto \lambda^{1/3}\rho^{1/3}$. Choosing $\lambda = \lambda_0 (g^\perp/g^\parallel)\sqrt{\rho/\rho_0}$ ($\lambda_0 = 400\,\mathrm{kHz}$) holds conservation drift uniformly $\le 0.02$. It also recovers exact $\omega_{\mathrm{mag}} \propto (g^\perp/g^\parallel)\sqrt{\rho}$ with $a_{\mathrm{XXZ}}/a_{\mathrm{SU}(2)} = 1.414 = \sqrt{2}$.
       - The quartic barrier dominates over the quadratic Zeeman energy $\frac{h_z}{2}\sigma_e^x\hat P_{\mathrm{env}}$. The Gaussian TDVP Zeeman shift keeps the right sign and amplitude modulation (enhanced oscillation for $h_z > 0$, suppressed for $h_z < 0$). However, the frequency slope stiffens to $|d\omega/dh_z| \approx 0.13\text{–}0.23 < 1$ relative to the bare line $\delta\omega = -h_z$ in `1905.08523` Figs. [4(b)][1905a-fig4], [5(b)][1905a-fig5] and `1905.09615` [Fig. 4(a)][1905b-fig4].
 
-  - note: Use the transverse exchange prefactor from Eq. (25) in Eq. (6)
+  - id: note-use-the-transverse-exchange-prefactor-from-eq-25-in-eq-6
+    note: Use the transverse exchange prefactor from Eq. (25) in Eq. (6)
     tags: [s3, c5, formula]
     refs: [1905b-eq6, 1905b-eq25]
     body: |-
@@ -96,6 +100,8 @@ content:
   - section: Coverage Summary
 
   - table:
+      id: values-figure-counts
+      guide: Figures by paper and comparison status
       columns:
         - Paper
         - Total Figures (Tables)
@@ -131,7 +137,8 @@ content:
         status: Status
         result: Reproduction Summary
       rows:
-        - paper: "`1905.08523`"
+        - id: coverage-1-1
+          paper: "`1905.08523`"
           item: Fig. 1
           type: Schematic
           result: Conceptual diagram of Rydberg electron spin-exchange collisions in a BEC.

@@ -7,6 +7,7 @@ Provides:
   inversion symmetry tables, bond lists, sublattice signs, adjacency matrices,
   Peierls-dressed hopping matrices, and tight-binding dispersions.
 - `dispersion_cubic`: $d$-dimensional hypercubic tight-binding dispersion.
+- `chain_branch_sqrt`: branch square root of the infinite-chain Green's function.
 - `open_chain_hopping`: 1D open-boundary tridiagonal hopping matrix.
 - `rectangular_hopping`: open, cylindrical, or periodic hopping on a rectangular grid.
 - `even_folded_chain_hopping`: even-parity folded $(L + 1)$-site impurity-bath hopping.
@@ -209,8 +210,8 @@ class PeriodicLattice:
 
     @classmethod
     def square(cls, lx: int, ly: int) -> "PeriodicLattice":
-        r"""2D rectangular periodic lattice $L_x \times L_y$ (BFS site ordering; use `PeriodicLattice.hypercube((lx, ly))` for row-major indexing)."""
-        return cls.from_supercell((lx, 0), (0, ly), name=f"square_{lx}x{ly}")
+        r"""Periodic $L_x \times L_y$ lattice with the row-major order of `hypercube` and `operator.Hubbard.square`."""
+        return cls.hypercube((lx, ly), name=f"square_{lx}x{ly}")
 
     @classmethod
     def hypercube(
@@ -525,6 +526,23 @@ def circulant_matrix(kernel: Array) -> Array:
     return kernel[tuple(coords[:, :, None] - coords[:, None, :])]
 
 
+def chain_branch_sqrt(z: Array | complex | float, J: float | Array = 1.0) -> Array:
+    r"""Branch square root $s(z) = \sqrt{z - 2J}\sqrt{z + 2J}$ of the infinite chain $\omega(k) = -2J\cos k$.
+
+    It gives the Green's function between sites a distance $r$ apart,
+
+    $$
+    G_r(z) = \int_{-\pi}^{\pi}\frac{dk}{2\pi}\frac{e^{ikr}}{z + 2J\cos k}
+    = \frac{1}{s(z)}\left(\frac{s(z) - z}{2J}\right)^{|r|},
+    $$
+
+    analytic off the cut $[-2J, 2J]$. A real `z` is evaluated at $z + i0^+$, the retarded
+    side. The continuation through the cut to the second Riemann sheet has $s \to -s$.
+    """
+    z = jnp.asarray(z) + 0j
+    return jnp.sqrt(z - 2.0 * J) * jnp.sqrt(z + 2.0 * J)
+
+
 def open_chain_hopping(N: int, t: float | Array = 1.0, *, dtype=jnp.float64) -> Array:
     r"""Build the `(N, N)` open-boundary tridiagonal nearest-neighbor hopping matrix with $-t$ on the $\pm 1$ diagonals."""
     if N < 1:
@@ -620,6 +638,7 @@ def two_lead_hopping(
 
 
 __all__ = [
+    "chain_branch_sqrt",
     "PeriodicLattice",
     "circulant_matrix",
     "dispersion_cubic",

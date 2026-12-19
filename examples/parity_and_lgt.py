@@ -1,4 +1,4 @@
-"""Parity-decoupled Kondo chain: pure-JAX Cayley-BB, symplectic GL4, Equinox checkpoint."""
+"""Parity-decoupled Kondo chain: pure-JAX L-BFGS, symplectic GL4, Equinox checkpoint."""
 
 import os
 import tempfile
@@ -19,9 +19,9 @@ def main():
         L=8, J_perp=1.2, J_par=1.2, sigma_x_imp=sigma_x
     )
 
-    # 2. Pure-JAX Riemannian Barzilai-Borwein solver via the unified GroundState driver
+    # 2. L-BFGS in Cayley coordinates through GroundState
     gs = ng.driver.GroundState(
-        H, seed, dt=0.25, solver="riemannian_bb"
+        H, seed, dt=0.25, solver="lbfgs"
     ).solve(tol=1e-9, max_steps=400)
     E0 = float(gs.state.expect(H))
     chi = H.spin_correlations(gs.state)

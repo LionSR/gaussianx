@@ -11,12 +11,10 @@ preservation `S(U rho_0 U^dag) = S(rho_0)`).
 Stages
 ------
 1. Exact reference & Gaussian baseline:
-   - Exact `T = 0` ground state via `gaussianx.fock` (`FermionFock(16, (4, 4))`,
-     `compile_operator(..., mode="matvec")`, `fock.ground_state`).
-   - Exact full 4900-state spectrum via Z2^3 (`R_x x R_y x Z_spin`) symmetry
-     block diagonalization of the same Hamiltonian (verified against Lanczos
-     `E0`, `Tr(H)`, and `Tr(H^2)`), giving exact `T = 0` and `T = 1` energies,
-     free energies, entropies, doublon densities, and spin/density correlations.
+   - All 4900 levels from `gaussianx.ed` (needs `gaussianx[quspin]`) in the eight
+     sectors of the two reflections and the spin flip, giving exact `T = 0` and
+     `T = 1` energies, free energies, entropies, doublon densities, and
+     spin/density correlations.
    - Gaussian `SpinSlater` (`T = 0`, via `driver.GroundState`) and
      `CanonicalSpinSlater` (`T = 1`, via `minimizers.lbfgs`) baselines.
 2. Paired frozen-snapshot agreement across all three exact-entropy estimators:
@@ -54,6 +52,7 @@ Usage
 from __future__ import annotations
 
 import functools
+import itertools
 import math
 from pathlib import Path
 import time
@@ -63,11 +62,12 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 import numpy as np
-import scipy.linalg
 from jax import Array
 from jax.scipy.linalg import expm
+from scipy.special import entr, softmax
 
-from gaussianx import driver, fock, minimizers, operator, vqs
+from gaussianx import driver, minimizers, operator, vqs
+from gaussianx.ed import build_quspin_basis, to_quspin_hamiltonian
 from gaussianx.experiment import Config, Resources, Run, cache_or_run, run_cli
 from gaussianx.geometry.tangent import real_chart
 from gaussianx.observable.fock_estimators import (
@@ -389,12 +389,8 @@ def _jit_val_eval(H, base_ref, params, val_samp):
 
 
 # ---------------------------------------------------------------------------
-# Stage 1: Exact Fock ED (`gaussianx.fock`) & Gaussian Slater Baselines
+# Stage 1: Exact diagonalization (`gaussianx.ed`) & Gaussian Slater Baselines
 # ---------------------------------------------------------------------------
-
-
-_EXACT_SYMMETRY_CACHE: dict[str, Any] = {}
-_EXACT_REF_CACHE: dict[tuple[float, float, bool], dict[str, Any]] = {}
 
 
 def _down_fock_samples(samp, weights: Array | None = None) -> FockSamples:
@@ -413,127 +409,6 @@ def _down_fock_samples(samp, weights: Array | None = None) -> FockSamples:
         weights=w,
         log_prob=None,
     )
-
-
-def _get_2x4_symmetry_data() -> dict[str, Any]:
-    """Precompute single-spin hopping matrix and exact Z2^3 (`R_x x R_y x Z_spin`) sector bases."""
-    if _EXACT_SYMMETRY_CACHE:
-        return _EXACT_SYMMETRY_CACHE
-
-    sp_full = fock.FermionFock(2 * N_SITES, (N_DN, N_UP))
-    h_site = np.asarray(open_2x4_hubbard(0.0).hopping, dtype=np.float64)
-    occ70 = np.asarray(sp_full.as_spin_sector().occ_dn, dtype=np.int32)  # (70, 8)
-    masks70 = (occ70 @ (1 << np.arange(N_SITES))).astype(int)
-    mask_to_idx = {int(m): i for i, m in enumerate(masks70)}
-
-    # Build 70x70 single-spin hopping matrix directly in exact JW convention (< 2 ms)
-    h70 = np.zeros((70, 70), dtype=np.float64)
-    edges = open_2x4_edges()
-    for col in range(70):
-        bits = occ70[col]
-        mask = int(masks70[col])
-        for i, j in edges:
-            t_ij = h_site[i, j]
-            for src, dst in ((i, j), (j, i)):
-                if bits[src] == 1 and bits[dst] == 0:
-                    lo, hi = (src, dst) if src < dst else (dst, src)
-                    sgn = -1.0 if (int(np.sum(bits[lo + 1 : hi])) % 2) else 1.0
-                    row = mask_to_idx[mask ^ (1 << src) ^ (1 << dst)]
-                    h70[row, col] += t_ij * sgn
-
-    def _perm_op_70(site_perm: list[int]) -> np.ndarray:
-        P = np.zeros((70, 70), dtype=np.float64)
-        for col in range(70):
-            occ_sites = [i for i in range(N_SITES) if occ70[col, i]]
-            mapped = [site_perm[i] for i in occ_sites]
-            inv = sum(
-                1
-                for a in range(len(mapped))
-                for b in range(a + 1, len(mapped))
-                if mapped[a] > mapped[b]
-            )
-            sgn = -1.0 if (inv % 2) else 1.0
-            new_mask = sum(1 << s for s in mapped)
-            P[mask_to_idx[new_mask], col] = sgn
-        return P
-
-    perm_x = [(1 - (s // 4)) * 4 + (s % 4) for s in range(N_SITES)]
-    perm_y = [(s // 4) * 4 + (3 - (s % 4)) for s in range(N_SITES)]
-    Px = _perm_op_70(perm_x)
-    Py = _perm_op_70(perm_y)
-    px_map = np.argmax(np.abs(Px), axis=0)
-    px_sgn = Px[px_map, np.arange(70)]
-    py_map = np.argmax(np.abs(Py), axis=0)
-    py_sgn = Py[py_map, np.arange(70)]
-
-    def _act_g(idx: int, gx: int, gy: int, gs: int) -> tuple[int, float]:
-        d, u = divmod(idx, 70)
-        sgn = 1.0
-        if gx:
-            sgn *= float(px_sgn[d] * px_sgn[u])
-            d, u = int(px_map[d]), int(px_map[u])
-        if gy:
-            sgn *= float(py_sgn[d] * py_sgn[u])
-            d, u = int(py_map[d]), int(py_map[u])
-        if gs:
-            d, u = u, d
-        return d * 70 + u, sgn
-
-    dim = 4900
-    visited = np.zeros(dim, dtype=bool)
-    sector_vecs: dict[tuple[int, int, int], list[list[tuple[int, float]]]] = {
-        (sx, sy, ss): [] for sx in (1, -1) for sy in (1, -1) for ss in (1, -1)
-    }
-    for idx in range(dim):
-        if visited[idx]:
-            continue
-        orbit: dict[tuple[int, int, int], tuple[int, float]] = {}
-        for gx in (0, 1):
-            for gy in (0, 1):
-                for gs in (0, 1):
-                    j, sgn = _act_g(idx, gx, gy, gs)
-                    visited[j] = True
-                    orbit[(gx, gy, gs)] = (j, sgn)
-        for sx in (1, -1):
-            for sy in (1, -1):
-                for ss in (1, -1):
-                    coeffs: dict[int, float] = {}
-                    for (gx, gy, gs), (j, sgn) in orbit.items():
-                        ch = (sx if gx else 1) * (sy if gy else 1) * (ss if gs else 1)
-                        coeffs[j] = coeffs.get(j, 0.0) + ch * sgn
-                    norm2 = sum(v * v for v in coeffs.values())
-                    if norm2 > 1e-12:
-                        inv_n = 1.0 / math.sqrt(norm2)
-                        sector_vecs[(sx, sy, ss)].append(
-                            [(j, v * inv_n) for j, v in coeffs.items() if abs(v) > 1e-12]
-                        )
-
-    B_blocks: list[np.ndarray] = []
-    for vecs in sector_vecs.values():
-        B = np.zeros((dim, len(vecs)), dtype=np.float64)
-        for col, entries in enumerate(vecs):
-            for row, val in entries:
-                B[row, col] = val
-        B_blocks.append(B)
-
-    occ_f = occ70.astype(np.float64)
-    doublons = (occ_f @ occ_f.T).ravel()
-    eye70 = np.eye(70, dtype=np.float64)
-    H_kin = np.kron(h70, eye70) + np.kron(eye70, h70)
-    occ_d_full = np.repeat(occ_f, 70, axis=0)
-    occ_u_full = np.tile(occ_f, (70, 1))
-
-    _EXACT_SYMMETRY_CACHE.update(
-        {
-            "space": sp_full,
-            "H_kin": H_kin,
-            "doublons": doublons,
-            "B_blocks": B_blocks,
-            "occ_d_full": occ_d_full,
-            "occ_u_full": occ_u_full,
-        }
-    )
-    return _EXACT_SYMMETRY_CACHE
 
 
 def _exact_diag_observables(
@@ -567,96 +442,38 @@ def _exact_diag_observables(
     }
 
 
-def exact_hubbard_2x4_reference(
-    U: float,
-    *,
-    T: float = 1.0,
-    include_full_spectrum: bool = True,
-) -> dict[str, Any]:
-    """Compute exact open 2x4 Hubbard references via `gaussianx.fock`."""
-    cache_key = (float(U), float(T), bool(include_full_spectrum))
-    if cache_key in _EXACT_REF_CACHE:
-        return _EXACT_REF_CACHE[cache_key]
-
+def exact_reference(U: float, T: float) -> dict[str, float]:
+    """Exact energy, free energy, entropy, and density correlations at temperature `T >= 0`."""
     H = open_2x4_hubbard(U)
-    edges = open_2x4_edges(H)
-    sym = _get_2x4_symmetry_data()
-    sp = sym["space"]
-
-    t0 = time.perf_counter()
-    op_matvec = fock.compile_operator(H, sp, mode="matvec")
-    e0_lanczos, psi0_lanczos = fock.ground_state(
-        op_matvec, m=45, max_restarts=6, tol=1e-11, seed=42
-    )
-    t_lanczos = time.perf_counter() - t0
-    p0_lanczos = np.asarray(jnp.abs(psi0_lanczos) ** 2, dtype=np.float64)
-    obs_t0 = _exact_diag_observables(p0_lanczos, sym["occ_d_full"], sym["occ_u_full"], edges)
-
-    out: dict[str, Any] = {
-        "U": float(U),
-        "dim": int(sp.dim),
-        "T0": {
-            "energy": float(e0_lanczos),
-            "free_energy": float(e0_lanczos),
-            "entropy": 0.0,
-            "lanczos_time_s": float(t_lanczos),
-            **obs_t0,
-        },
-    }
-
-    if not include_full_spectrum:
-        _EXACT_REF_CACHE[cache_key] = out
-        return out
-
-    t1 = time.perf_counter()
-    H_mat = sym["H_kin"] + np.diag(float(U) * sym["doublons"])
-    all_evals: list[np.ndarray] = []
-    block_data: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
-    for B in sym["B_blocks"]:
-        Hb = B.T @ (H_mat @ B)
-        ev, evec = scipy.linalg.eigh(Hb)
-        all_evals.append(ev)
-        block_data.append((B, ev, evec))
-
-    evals = np.sort(np.concatenate(all_evals))
-    e0_dense = float(evals[0])
-    lanczos_vs_dense_err = abs(float(e0_lanczos) - e0_dense)
-    tr_err = abs(float(np.sum(evals) - np.trace(H_mat)))
-    tr2_err = abs(float(np.sum(evals**2) - np.sum(H_mat * H_mat)))
-    if lanczos_vs_dense_err > 1e-10 or tr_err > 1e-9:
-        raise RuntimeError(
-            f"Exact spectrum consistency check failed: |E0_lanczos - E0_dense|={lanczos_vs_dense_err:.3e}, "
-            f"tr_err={tr_err:.3e}."
+    sites = np.arange(N_SITES).reshape(LATTICE_SHAPE)
+    maps = (sites[::-1].ravel(), sites[:, ::-1].ravel(), -(sites.ravel() + 1))  # reflections, spin flip
+    sectors = [
+        to_quspin_hamiltonian(
+            H, n_particles=(N_DN, N_UP), blocks=dict(zip("xyz", zip(maps, parities)))
         )
+        for parities in itertools.product((0, 1), repeat=3)
+    ]
+    levels, vectors = zip(*(h.eigh() for h in sectors))
+    energies = np.concatenate(levels)
+    ground = energies == energies.min()
+    weights = softmax(-energies / T) if T > 0.0 else ground / ground.sum()
+    energy, entropy = float(weights @ energies), float(entr(weights).sum())
 
-    beta = 1.0 / float(T)
-    boltz = np.exp(-beta * (evals - e0_dense))
-    Z = float(np.sum(boltz))
-    F_T = e0_dense - float(T) * math.log(Z)
-    E_T = float(np.sum(boltz * evals) / Z)
-    S_T = (E_T - F_T) / float(T)
-
-    p_T = np.zeros(int(sp.dim), dtype=np.float64)
-    for B, ev, evec in block_data:
-        w_b = np.exp(-beta * (ev - e0_dense)) / Z
-        Psi_b = B @ evec
-        p_T += (Psi_b**2) @ w_b
-    obs_T = _exact_diag_observables(p_T, sym["occ_d_full"], sym["occ_u_full"], edges)
-    t_dense = time.perf_counter() - t1
-
-    out["T0"]["dense_e0_diff"] = float(lanczos_vs_dense_err)
-    out["T_finite"] = {
-        "T": float(T),
-        "energy": E_T,
-        "free_energy": F_T,
-        "entropy": S_T,
-        "dense_time_s": float(t_dense),
-        "trace_err": float(tr_err),
-        "trace2_err": float(tr2_err),
-        **obs_T,
+    split = np.split(weights, np.cumsum([e.size for e in levels])[:-1])
+    probs = sum(
+        h.basis.project_from(v, sparse=False, pcon=True) ** 2 @ w
+        for h, v, w in zip(sectors, vectors, split)
+    )
+    # The bits of a QuSpin state are the up sites, then the down sites, first site highest.
+    # `states` is a view into `basis`, which must stay referenced.
+    basis = build_quspin_basis(H, n_particles=(N_DN, N_UP))
+    occ_u, occ_d = np.split((basis.states[:, None] >> np.arange(2 * N_SITES)[::-1]) & 1, 2, axis=1)
+    return {
+        "energy": energy,
+        "free_energy": energy - T * entropy,
+        "entropy": entropy,
+        **_exact_diag_observables(probs, occ_d, occ_u, open_2x4_edges(H)),
     }
-    _EXACT_REF_CACHE[cache_key] = out
-    return out
 
 
 def _gaussian_reference_observables(
@@ -728,7 +545,7 @@ def _jit_solve_canonical_lbfgs(H, Vd0, Vu0, p0, T_arr):
     res = minimizers.lbfgs(
         lambda p: _build(p).free_energy(H, T_arr), p0, gtol=1e-10, max_steps=300
     )
-    return _build(res.x)
+    return _build(res.value)
 
 
 _GAUSSIAN_BASELINE_CACHE: dict[tuple[float, float], tuple[Any, dict[str, float]]] = {}
@@ -755,7 +572,7 @@ def solve_gaussian_baseline(
             down=jnp.linalg.eigh(h_dn)[1][:, :N_DN],
             up=jnp.linalg.eigh(h_up)[1][:, :N_UP],
         )
-        sol = driver.GroundState(H, sl0, solver="riemannian_bb", dt=0.2).solve(
+        sol = driver.GroundState(H, sl0, solver="lbfgs", dt=0.2).solve(
             tol=1e-10, max_steps=600
         )
         out = (sol.state, _gaussian_reference_observables(sol.state, H, 0.0))
@@ -1511,10 +1328,7 @@ def execute_regime(cfg: RegimeConfig) -> tuple[dict[str, Any], dict[str, np.ndar
     """Run all benchmark stages for a single `(U, T)` regime with programmatic estimator gating."""
     H = open_2x4_hubbard(cfg.U)
 
-    exact_ref = exact_hubbard_2x4_reference(
-        cfg.U, T=1.0 if cfg.T == 0.0 else cfg.T, include_full_spectrum=(cfg.T > 0.0)
-    )
-    ref_entry = exact_ref["T0"] if cfg.T == 0.0 else exact_ref["T_finite"]
+    ref_entry = exact_reference(cfg.U, cfg.T)
     base_ref, gaussian_obs = solve_gaussian_baseline(H, cfg.T)
 
     _, make_params, probe_indices = build_ansatz(base_ref, cfg.T)

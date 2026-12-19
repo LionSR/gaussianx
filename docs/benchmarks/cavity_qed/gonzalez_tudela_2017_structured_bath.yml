@@ -90,13 +90,14 @@ comparison:
     - target: "González-Tudela & Cirac (2017), Letter · [Figs. 1–3][structured-bath.prl-fig2]"
       calculation: "[Decay, emission maps and collective states](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/gonzalez_tudela_2017_structured_bath/#prl) via `models.structured_bath`"
       limits: >-
-        The lattice size is not stated and is set to $512^2$. A sparse matrix exponential reproduces the four populations of Fig. 3(a) to $10^{-6}$. [Eq. (3)][structured-bath.prl-eq3] needs a sign restored.
+        The lattice size is not stated and is set to $512^2$. Our split-step populations for Fig. 3(a) agree with an independent sparse matrix exponential to $10^{-6}$; that is an internal check, and the comparison with the printed panel is by eye. [Eq. (3)][structured-bath.prl-eq3] needs a sign restored.
     - target: "González-Tudela & Cirac (2017), long paper · [Figs. 1–15][structured-bath.pra-fig7]"
       calculation: "[Contour parts, pole rates, lattice dynamics and bath loss](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/gonzalez_tudela_2017_structured_bath/#pra) ([notes](structured_bath/README.md))"
       limits: >-
         **Open.** The contour parts sum to one within $3\times10^{-9}$. The scale of Fig. 1(b), the cut contributions of [Fig. 4(d,e)][structured-bath.pra-fig4], the solid lines of [Fig. 12][structured-bath.pra-fig12] and the $g=0.05J$ series of [Fig. 14(b)][structured-bath.pra-fig14] differ from the paper.
 notes:
-  - note: Compare the cut contributions at separation two in Fig. 4
+  - id: note-compare-the-cut-contributions-at-separation-two-in-fig-4
+    note: Compare the cut contributions at separation two in Fig. 4
     tags: [s3, c4, inferred, parameters]
     refs: ['pra-fig4(d,e)']
     question:
@@ -118,7 +119,8 @@ notes:
       The calculation therefore shows the sum in panels (d) and (e). A cutoff of a few $J$ would give values of the published size. The same growth occurs for $\mathbf{n}_{12} = (1,1)$ in two dimensions, where [Fig. 9][pra-fig9] shows the sum.
     next_check: Find the upper limit or the time used for the cut integrals in Fig. 4(d,e).
 
-  - note: Check the weakest-coupling series in Fig. 14(b)
+  - id: note-check-the-weakest-coupling-series-in-fig-14b
+    note: Check the weakest-coupling series in Fig. 14(b)
     tags: [s3, c4, parameters]
     refs: ['pra-fig14(b)']
     question:
@@ -134,7 +136,8 @@ notes:
       The published markers lie between the series computed for $g = 0.04J$ and $0.035J$, which reach $4.99$ and $5.20$. Neither follows them within the reading error, so a different coupling alone is not established.
     next_check: Find the coupling, the method and the two crossing times used for the $g = 0.05J$ series.
 
-  - note: Check the asymptotic lines in Fig. 12
+  - id: note-check-the-asymptotic-lines-in-fig-12
+    note: Check the asymptotic lines in Fig. 12
     tags: [s2, c4, formula]
     refs: [pra-fig12]
     question:
@@ -148,7 +151,8 @@ notes:
       The solid lines differ. [Eq. (49)][pra-eq49] gives $0.1327$ and $0.3702$ at the same points and passes through the markers. The published lines lie near $0.155$ and $0.42$, about 15% higher. An independent quadrature of Eq. (48) agrees with the pole solver to seven digits.
     next_check: Find the expression or the reference rate used for the solid lines.
 
-  - note: Check the vertical scale of Fig. 1(b)
+  - id: note-check-the-vertical-scale-of-fig-1b
+    note: Check the vertical scale of Fig. 1(b)
     tags: [s2, c4, convention]
     refs: ['pra-fig1(b)']
     question:
@@ -162,17 +166,19 @@ notes:
       The axis label is $\delta\omega_e/(2J)$, which would give $0.125$. The calculation plots $\delta\omega_e/J$, which keeps the published ratio of the two curves.
     next_check: Find the coupling and normalization used for this panel.
 
-  - note: Restore the sign in two printed equations
+  - id: note-restore-the-sign-in-two-printed-equations
+    note: Restore the sign in two printed equations
     tags: [s2, c5, formula]
     refs: [prl-eq3, pra-eq35]
     body: |-
       - **[Eq. (3)][prl-eq3] of the Letter.** The retarded self-energy near the band centre is $\Sigma_e(E + i0^+) \approx \frac{g^2}{4J}\bigl[\operatorname{sgn}E + \frac{2i}{\pi}\log\frac{|E|}{16J}\bigr]$. The printed minus sign would give a negative decay rate. At $E = 10^{-3}J$ and $g = J$ the elliptic integral gives $0.2500 - 1.5407i$ and this form gives $0.2500 - 1.5407i$.
       - **[Eq. (35)][pra-eq35] of the long paper.** With $G_e(z) = 1/(z - \Delta - \Sigma_e(z))$ the bound-state energy solves $E_{\mathrm{BS}} = \Delta + \Sigma_e(E_{\mathrm{BS}})$. For $g = J$ and $\Delta = -6J$ this gives $E_{\mathrm{BS}} = -6.1843J$. The self-energy is negative below the band, so the bound state lies below the detuning.
 
-  - note: Independent checks of the dynamics, bound states and poles
+  - id: note-independent-checks-of-the-dynamics-bound-states-and-poles
+    note: Independent checks of the dynamics, bound states and poles
     tags: [method]
     body: |-
-      - **Lattice dynamics.** A sparse matrix exponential of the single-excitation Hamiltonian, with no Fourier transform or splitting, agrees with the split-step populations of [Letter Fig. 3(a)][prl-fig3] to $2.6\times10^{-5}$ at $dt = 0.25/J$ and $1.0\times10^{-6}$ at $dt = 0.05/J$.
+      - **Lattice dynamics.** A sparse matrix exponential of the single-excitation Hamiltonian, with no Fourier transform or splitting, agrees with our split-step populations for [Letter Fig. 3(a)][prl-fig3] to $2.6\times10^{-5}$ at $dt = 0.25/J$ and $1.0\times10^{-6}$ at $dt = 0.05/J$. This checks our own integrator, not the published curves.
       - **Contour against lattice.** For one emitter with $g = 0.1J$ on $400^2$ sites, the contour integral agrees with the lattice to $7.6\times10^{-5}$ at $\Delta = 0$ and $8.9\times10^{-10}$ at $\Delta = -3J$ up to $tJ = 150$.
       - **Bound states.** A separate root search with SciPy gives $E_{\mathrm{BS}}/J = -6.18431$, $-4.34813$ and $-4.00011$ with residues $0.96173$, $0.79932$ and $0.00140$ for $g = J$ and $\Delta/J = -6, -4, -3$, equal to the model to all digits. [Eq. (37)][pra-eq37] gives $-6.2126$, $-4.3576$ and $-4.00011$.
       - **Single-emitter rate.** The exact pole gives $\bar\Gamma_e = 2.2840\times10^{-2}J$ at $g = 0.1J$. [Eq. (39)][pra-eq39] gives $2.303\times10^{-2}J$.
@@ -180,7 +186,6 @@ notes:
 
 content:
   - ledger:
-      guide: Figure guide
       rows:
         - item: Letter Fig. 1
           refs: [prl-fig1]

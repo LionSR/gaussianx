@@ -396,6 +396,7 @@ def product_spin_moments(phi: Array) -> tuple[Array, Array]:
     return m_lab, C_lab
 
 
+@jax.jit
 def optimize_product_spin(
     H,
     phi0: Array,
@@ -404,7 +405,7 @@ def optimize_product_spin(
     tol: float = 1e-9,
     lr: float = 0.25,
 ) -> ProductSpinResult:
-    """Fast $O(N^2)$-per-step Riemannian natural-GD solver for product CS states on $(S^2)^N$.
+    r"""Minimize the product-state energy on $(S^2)^N$ in $O(N^2)$ work per trial.
 
     Uses exact geodesic retraction on the Bloch sphere via `minimizers.riemannian_armijo`
     with zero extra forward evaluations per step. Fully compatible with `jax.jit` and `jax.vmap`.
@@ -449,48 +450,15 @@ def optimize_product_spin(
         adaptive=True,
     )
     return ProductSpinResult(
-        phi=bloch_to_spinors(sol.x),
-        energy=sol.value,
-        grad_norm=sol.gradient,
+        phi=bloch_to_spinors(sol.value),
+        energy=sol.objective,
+        grad_norm=sol.residual,
         steps=sol.steps,
         converged=sol.converged,
     )
 
 
-def _natural_gradient_armijo(
-    st0,
-    eval_obj_fn,
-    obj_and_grad_fn,
-    step_dir_fn,
-    grad_norm_fn,
-    *,
-    max_steps: int,
-    tol: float,
-    dt: float,
-    adaptive: bool,
-):
-    r"""Shared JIT/vmap-compatible natural-gradient Armijo solver delegating to `minimizers.riemannian_armijo`."""
-    sol = minimizers.riemannian_armijo(
-        obj_and_grad_fn,
-        step_dir_fn,
-        lambda st, tangent, step: st.retract_step(tangent, step),
-        st0,
-        eval_obj_fn=eval_obj_fn,
-        grad_norm_fn=grad_norm_fn,
-        tol=tol,
-        max_steps=max_steps,
-        dt=dt,
-        dt_max=2.0,
-        dt_min=1e-11,
-        dt_grow=1.25,
-        dt_shrink=0.5,
-        c1=1e-4,
-        max_backtracks=6,
-        adaptive=adaptive,
-    )
-    return sol.x, sol.value, sol.gradient, sol.steps
-
-
+@jax.jit(static_argnames=("adaptive", "eps_v", "lam_local"))
 def optimize_chart_b(
     H,
     state0: ChartBState,
@@ -529,26 +497,26 @@ def optimize_chart_b(
         slope = jnp.sum(gu * du) + jnp.sum(gw * dw) + 0.5 * jnp.sum(gM * dM)
         return tangent, max_dir, slope
 
-    st_fin, E_fin, gn_fin, it_fin = _natural_gradient_armijo(
-        st0,
-        lambda st: st._spin_energy(H),
+    sol = minimizers.riemannian_armijo(
         obj_and_grad,
         step_dir,
-        dynamics.max_abs,
+        lambda st, tangent, step: st.retract_step(tangent, step),
+        st0,
         max_steps=max_steps,
         tol=tol,
         dt=dt,
         adaptive=adaptive,
     )
     return ChartBResult(
-        state=st_fin,
-        energy=E_fin,
-        grad_norm=gn_fin,
-        steps=it_fin,
-        converged=gn_fin <= tol,
+        state=sol.value,
+        energy=sol.objective,
+        grad_norm=sol.residual,
+        steps=sol.steps,
+        converged=sol.converged,
     )
 
 
+@jax.jit(static_argnames=("adaptive", "eps_v", "lam_local"))
 def optimize_thermal_chart_b(
     H,
     state0: ThermalChartBState,
@@ -568,9 +536,6 @@ def optimize_thermal_chart_b(
     """
     st0 = ThermalChartBState(state0.u, state0.lam, state0.w, state0.M, eps_v, lam_local)
     T_arr = jnp.asarray(T, dtype=st0.M.dtype)
-
-    def eval_F(st):
-        return st._spin_energy(H) - T_arr * st.entropy()
 
     def obj_and_grad(st):
         F, gl, gx, gy, gM = st.free_energy_and_grad(H, T_arr)
@@ -599,21 +564,20 @@ def optimize_thermal_chart_b(
         )
         return tangent, max_dir, slope
 
-    st_fin, F_fin, gn_fin, it_fin = _natural_gradient_armijo(
-        st0,
-        eval_F,
+    sol = minimizers.riemannian_armijo(
         obj_and_grad,
         step_dir,
-        dynamics.max_abs,
+        lambda st, tangent, step: st.retract_step(tangent, step),
+        st0,
         max_steps=max_steps,
         tol=tol,
         dt=dt,
         adaptive=adaptive,
     )
     return ThermalChartBResult(
-        state=st_fin,
-        free_energy=F_fin,
-        grad_norm=gn_fin,
-        steps=it_fin,
-        converged=gn_fin <= tol,
+        state=sol.value,
+        free_energy=sol.objective,
+        grad_norm=sol.residual,
+        steps=sol.steps,
+        converged=sol.converged,
     )

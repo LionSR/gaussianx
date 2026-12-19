@@ -46,15 +46,14 @@ Layer-4 pure-JAX/NumPy module (zero `tn`, `quimb`, or `scipy` imports):
   accepting any `spin_solver(eff_params, prev_state) -> SpinExpectations`
   callback (exact collective spin, exact $2^N$ spin ED, or optional
   `gaussianx.tn` DMRG2),
-- Built-in pure-JAX exact solvers for the symmetric $S = N/2$ Dicke subspace
-  ($D_{\mathrm{spin}} = N + 1$, exact up to $N = 100+$ in milliseconds) and
-  small-$N$ coupled spin–boson Fock ED via `gaussianx.fock`.
+- Exact solvers via `gaussianx.fock`, for the symmetric $S = N/2$ subspace of the
+  Dicke model ($N + 1$ spin states) and for small Dicke–Ising chains ($2^N$ spin states).
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 import math
 from typing import Any
@@ -64,8 +63,10 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
-from ..group.su2 import spin_matrices
+from .. import fock
 from ..minimizers import lbfgs as _lbfgs
+from ..operator import SpinHamiltonian
+from ..operator.terms import OperatorSum, boson_linear_word, boson_quadratic_word, product_word
 
 
 # ---------------------------------------------------------------------------
@@ -562,7 +563,7 @@ def _get_boson_lbfgs_kernel(break_z2: bool, max_steps: int, gtol: float):
             )
 
         sol = _lbfgs(loss, p_init, gtol=gtol, max_steps=max_steps)
-        p_opt = jnp.array([sol.x[0], jnp.clip(sol.x[1], -6.0, 6.0)], dtype=jnp.float64)
+        p_opt = jnp.array([sol.value[0], jnp.clip(sol.value[1], -6.0, 6.0)], dtype=jnp.float64)
         return p_opt, loss(p_opt)
 
     return kernel
@@ -861,26 +862,59 @@ def solve_dicke_ising_ngs(
 
 
 # ---------------------------------------------------------------------------
-# Pure-JAX exact collective-spin Dicke solvers (S = N/2, dim = N + 1)
+# Exact solvers: one spin N/2 for J = 0, N spins 1/2 otherwise
 # ---------------------------------------------------------------------------
 
 
+def _pauli_sum(
+    n_sites: int, axis: int, *, strength: Array | float = 0.0, pairs: np.ndarray | float = 0.0
+) -> SpinHamiltonian:
+    r"""$f \sum_i \sigma_i^a + \frac{1}{2}\sum_{i \ne j} w_{ij}\, \sigma_i^a \sigma_j^a$ for $a = x, y, z$ (`axis` 0, 1, 2), with $f$ = `strength` and $w$ = `pairs`."""
+    h = jnp.zeros((n_sites, 3)).at[:, axis].set(-strength)
+    J = jnp.zeros((n_sites, n_sites, 3, 3)).at[:, :, axis, axis].set(-pairs * (1.0 - np.eye(n_sites)))
+    return SpinHamiltonian(J, h)
+
+
+def _adjacency(model: DickeIsingModel) -> np.ndarray:
+    """Symmetric matrix with entry 1 for every bond."""
+    matrix = np.zeros((model.n_sites, model.n_sites))
+    for i, j in model.bonds:
+        matrix[i, j] = matrix[j, i] = 1.0
+    return matrix
+
+
+def _exact_spin_solver(moments: dict[str, fock.FockOperator], dense_threshold: int = 1024) -> SpinSolverCallback:
+    """Ground-state solver for the effective Hamiltonian, a linear combination of the `SpinExpectations` moments."""
+
+    def solver(eff: EffectiveSpinParameters, prev_state: Any = None) -> SpinExpectations:
+        coefficients = {
+            "Sz": 2.0 * eff.hz,
+            "Sx": 2.0 * eff.hx,
+            "Sx2": 2.0 * eff.cxx,
+            "nn_zz": -eff.Jzz,
+            "nn_yy": -eff.Jyy,
+        }
+        with jax.enable_x64():
+            H = sum(moments[name] * c for name, c in coefficients.items() if name in moments)
+            e0, psi = fock.ground_state(H, v0=prev_state, dense_threshold=dense_threshold)
+            values = {name: float(fock.expect(op, psi)) for name, op in moments.items()}
+        # sum_{i<j} sigma_x^i sigma_x^j = 2 (S^x)^2 - N/2
+        energy = float(e0) + eff.E_const - 0.5 * eff.n_sites * eff.cxx
+        return SpinExpectations(**values, energy=energy, spin_state=psi)
+
+    return solver
+
+
 def exact_dicke_spin_solver(n_sites: int) -> SpinSolverCallback:
-    r"""Return a pure-JAX exact spin solver in the symmetric Dicke subspace $S = N/2$ ($\dim = N + 1$).
+    r"""Return an exact spin solver in the symmetric subspace $S = N/2$ of dimension $N + 1$.
 
-    Uses `gaussianx.group.su2.spin_matrices(N / 2)` so solving $H_{\mathrm{eff}}$
-    up to $N = 100$ takes under a millisecond. Requires $J_{zz} = J_{yy} = 0$.
+    Requires $J_{zz} = J_{yy} = 0$.
     """
-    N = int(n_sites)
-    if N < 1:
-        raise ValueError(f"n_sites must be >= 1, got {n_sites}.")
-
     with jax.enable_x64():
-        sx_j, _, sz_j, _, _ = spin_matrices(0.5 * N)
-        Sx_mat = np.asarray(jnp.real(sx_j), dtype=np.float64)
-        Sz_mat = np.asarray(jnp.real(sz_j), dtype=np.float64)
-        Sx2_mat = Sx_mat @ Sx_mat
-        I_mat = np.eye(N + 1, dtype=np.float64)
+        spin = fock.SpinFock(1, spin=0.5 * n_sites)
+        Sx, _, Sz = spin.local_spin_ops(dtype=jnp.float64)
+        matrices = {"Sx": Sx, "Sz": Sz, "Sx2": Sx @ Sx}
+        solve = _exact_spin_solver({name: fock.compile_operator(op, spin) for name, op in matrices.items()})
 
     def solver(eff: EffectiveSpinParameters, prev_state: Any = None) -> SpinExpectations:
         if abs(eff.Jzz) > 1e-15 or abs(eff.Jyy) > 1e-15:
@@ -888,36 +922,84 @@ def exact_dicke_spin_solver(n_sites: int) -> SpinSolverCallback:
                 "exact_dicke_spin_solver only supports J = 0 (pure Dicke model); "
                 f"got Jzz={eff.Jzz}, Jyy={eff.Jyy}."
             )
-        # Convert Pauli-sum coefficients back to collective S^alpha = 0.5 sum sigma^alpha:
-        #   hz sum sigma^z = 2 hz S^z
-        #   hx sum sigma^x = 2 hx S^x
-        #   cxx sum_{i<j} sigma_i^x sigma_j^x = 2 cxx (S^x)^2 - 0.5 N cxx I
-        H_mat = (
-            (eff.E_const - 0.5 * N * eff.cxx) * I_mat
-            + (2.0 * eff.hz) * Sz_mat
-            + (2.0 * eff.hx) * Sx_mat
-            + (2.0 * eff.cxx) * Sx2_mat
-        )
-        H_mat = 0.5 * (H_mat + H_mat.T)
-        evals, evecs = np.linalg.eigh(H_mat)
-        psi = evecs[:, 0]
-        sx_val = float(psi @ (Sx_mat @ psi))
-        sz_val = float(psi @ (Sz_mat @ psi))
-        sx2_val = float(psi @ (Sx2_mat @ psi))
-        return SpinExpectations(
-            Sx=sx_val,
-            Sz=sz_val,
-            Sx2=sx2_val,
-            nn_zz=0.0,
-            nn_yy=0.0,
-            ms2_z=0.0,
-            ms2_y=0.0,
-            energy=float(evals[0]),
-            max_bond=1,
-            spin_state=psi,
-        )
+        return solve(eff, prev_state)
 
     return solver
+
+
+def exact_dicke_ising_spin_solver(
+    n_sites: int,
+    *,
+    pbc: bool = True,
+    dense_threshold: int = 1024,
+) -> SpinSolverCallback:
+    r"""Return an exact spin solver on all $2^N$ states of a Dicke–Ising chain with $N \le 14$."""
+    N = int(n_sites)
+    if N < 1 or N > 14:
+        raise ValueError(f"exact_dicke_ising_spin_solver supports 1 <= N <= 14, got {n_sites}.")
+    bonds = _adjacency(DickeIsingModel(N, pbc=pbc))
+    signs = (-1.0) ** np.arange(N)
+    staggered = 2.0 * np.outer(signs, signs) / N**2
+
+    def moment(axis: int, constant: float = 0.0, **weights: Any) -> fock.FockOperator:
+        op = _pauli_sum(N, axis, **weights)
+        return fock.compile_operator(op, fock.SpinFock(N), dense_threshold=dense_threshold) + constant
+
+    with jax.enable_x64():
+        moments = {
+            "Sx": moment(0, strength=0.5),
+            "Sz": moment(2, strength=0.5),
+            "Sx2": moment(0, 0.25 * N, pairs=0.5),
+            "nn_zz": moment(2, pairs=bonds),
+            "nn_yy": moment(1, pairs=bonds),
+            "ms2_z": moment(2, 1.0 / N, pairs=staggered),
+            "ms2_y": moment(1, 1.0 / N, pairs=staggered),
+        }
+    return _exact_spin_solver(moments, dense_threshold)
+
+
+def _solve_fock_exact(
+    model: DickeIsingModel,
+    spin: fock.SpinFock,
+    spin_energy: Any,
+    Sx: Any,
+    *,
+    n_max: int,
+    dense_threshold: int,
+    max_steps: int,
+    tol: float,
+) -> ExactDickeResult:
+    r"""Ground state of $H_s + \omega\, a^\dagger a + (2g/\sqrt{N})\, S^x (a + a^\dagger)$ with at most `n_max` photons."""
+    N = model.n_sites
+    space = fock.ProductSpace((spin, fock.BosonFock(1, int(n_max) + 1)))
+    photons = boson_quadratic_word(jnp.array([[model.omega]]))
+    coupling = 2.0 * model.g / math.sqrt(N)
+    H = OperatorSum(
+        (
+            product_word((spin_energy, None), sector=space.sector),
+            product_word((None, photons), sector=space.sector),
+            product_word((Sx, boson_linear_word(jnp.array([1.0, 0.0]))), coupling, sector=space.sector),
+        )
+    )
+    e0, psi = fock.ground_state(
+        fock.compile_operator(H, space, dense_threshold=dense_threshold),
+        max_steps=max_steps,
+        tol=tol,
+        dense_threshold=dense_threshold,
+    )
+    probability = (psi**2).reshape(space.factor_dims)
+    p_spin, p_photon = probability.sum(axis=1), probability.sum(axis=0)
+    sz = spin.cartan_diag()
+    energy, n_photons = float(e0), float(p_photon @ jnp.arange(p_photon.size))
+    return ExactDickeResult(
+        energy=energy,
+        energy_per_spin=energy / N,
+        n_photons=n_photons,
+        n_per_spin=n_photons / N,
+        mz=float(p_spin @ sz.sum(axis=1)) / N,
+        ms2=float(p_spin @ (2.0 * sz @ (-1.0) ** jnp.arange(spin.n_sites) / N) ** 2),
+        cutoff_tail=float(p_photon[-1]),
+    )
 
 
 def solve_dicke_exact(
@@ -928,220 +1010,27 @@ def solve_dicke_exact(
     eps: float = 1.0,
     n_max: int = 80,
     dense_threshold: int = 1024,
-    lanczos_m: int = 60,
-    max_restarts: int = 12,
+    max_steps: int = 2000,
     tol: float = 1e-11,
 ) -> ExactDickeResult:
-    r"""Solve the exact finite-$N$ Dicke ground state in the $(N + 1) \times (n_{\max} + 1)$ symmetric-$S$ Fock space.
+    r"""Exact ground state of the Dicke model with at most `n_max` photons, for the collective spin $S = N/2$.
 
-    Uses `gaussianx.fock.ground_state` (dense `eigh` for $D \le \text{dense\_threshold}$
-    and matrix-free restarted Lanczos `geometry.krylov.lanczos_ground_state` above),
-    reproducing converged spin–boson reference DMRG for $J = 0$ up to $N = 100$
-    without requiring `quimb`.
+    The collective spin does not resolve single sites, so `ms2` is returned as 0.
     """
-    from ..fock.compile import FockOperator
-    from ..fock.solve import ground_state as fock_ground_state
-    from ..fock.spaces import BosonFock, ProductSpace, SpinFock
-
-    N = int(n_sites)
-    d_s = N + 1
-    d_b = int(n_max) + 1
-    w = float(omega)
-    e = float(eps)
-    g_f = float(g)
-    g_sb = 2.0 * g_f / math.sqrt(N)
-
     with jax.enable_x64():
-        sx_j, _, sz_j, _, _ = spin_matrices(0.5 * N)
-        Sx_mat = jnp.real(sx_j)
-        sz_diag = jnp.real(jnp.diagonal(sz_j))
-        n_diag = jnp.arange(d_b, dtype=jnp.float64)
-        sub = jnp.sqrt(jnp.arange(1, d_b, dtype=jnp.float64))
-        diag_2d = e * sz_diag[:, None] + w * n_diag[None, :]
-
-        def matvec(psi: Array) -> Array:
-            p = psi.reshape(d_s, d_b)
-            out = diag_2d.astype(p.dtype) * p
-            if g_sb != 0.0:
-                sp = Sx_mat.astype(p.dtype) @ p
-                # Apply (a + a^\dag) along boson axis 1 in O(d_s * d_b)
-                z = jnp.zeros((d_s, 1), dtype=p.dtype)
-                ap = jnp.concatenate((sp[:, 1:] * sub[None, :], z), axis=1)
-                adp = jnp.concatenate((z, sp[:, :-1] * sub[None, :]), axis=1)
-                out = out + g_sb * (ap + adp)
-            return out.reshape(-1)
-
-        space = ProductSpace((SpinFock(1, spin=0.5 * N), BosonFock(1, d_b)))
-        H_op = FockOperator(space=space, matvec=matvec, dtype=jnp.float64)
-
-        # Deterministic parity-mixed initial vector for Lanczos
-        v0 = None
-        if d_s * d_b > dense_threshold:
-            rng = np.random.default_rng(42)
-            v0_np = rng.normal(size=(d_s, d_b)) * np.exp(-0.05 * np.arange(d_b)[None, :])
-            v0_np[-1, 0] += 2.0
-            v0_np /= np.linalg.norm(v0_np)
-            v0 = jnp.asarray(v0_np.reshape(-1), dtype=jnp.float64)
-
-        E0, psi0 = fock_ground_state(
-            H_op,
-            v0=v0,
-            m=lanczos_m,
-            max_restarts=max_restarts,
-            tol=tol,
+        spin = fock.SpinFock(1, spin=0.5 * n_sites)
+        Sx, _, Sz = spin.local_spin_ops(dtype=jnp.float64)
+        result = _solve_fock_exact(
+            DickeIsingModel(int(n_sites), g=g, omega=omega),
+            spin,
+            eps * Sz,
+            Sx,
+            n_max=n_max,
             dense_threshold=dense_threshold,
+            max_steps=max_steps,
+            tol=tol,
         )
-        p2 = jnp.abs(psi0.reshape(d_s, d_b)) ** 2
-        n_ph = float(jnp.sum(p2 * n_diag[None, :]))
-        mz = float(jnp.sum(p2 * sz_diag[:, None])) / float(N)
-        tail = float(jnp.sum(p2[:, -1]))
-        E_val = float(jnp.real(E0))
-
-    return ExactDickeResult(
-        energy=E_val,
-        energy_per_spin=E_val / float(N),
-        n_photons=n_ph,
-        n_per_spin=n_ph / float(N),
-        mz=mz,
-        ms2=0.0,
-        cutoff_tail=tail,
-    )
-
-
-# ---------------------------------------------------------------------------
-# Pure-JAX exact small-N Dicke–Ising spin & coupled spin–boson Fock solvers
-# ---------------------------------------------------------------------------
-
-
-def _apply_pauli_spin(psi: Array, site: int, n_sites: int, pauli: str) -> Array:
-    """Apply Pauli X, Y, or Z to spin `site` of a `(2**n_sites, ...)` array."""
-    tail = psi.shape[1:]
-    t = psi.reshape((1 << site, 2, 1 << (n_sites - 1 - site)) + tail)
-    if pauli == "Z":
-        out = jnp.stack((t[:, 0], -t[:, 1]), axis=1)
-    elif pauli == "X":
-        out = jnp.stack((t[:, 1], t[:, 0]), axis=1)
-    elif pauli == "Y":
-        out = jnp.stack((-1j * t[:, 1], 1j * t[:, 0]), axis=1)
-    else:
-        raise ValueError(f"Unknown Pauli {pauli!r}.")
-    return out.reshape(psi.shape)
-
-
-def exact_dicke_ising_spin_solver(
-    n_sites: int,
-    *,
-    pbc: bool = True,
-    dense_threshold: int = 1024,
-) -> SpinSolverCallback:
-    r"""Return a pure-JAX exact $2^N$ spin-sector solver for small-$N$ Dicke–Ising chains ($N \le 12$)."""
-    from ..fock.compile import FockOperator
-    from ..fock.solve import ground_state as fock_ground_state
-    from ..fock.spaces import SpinFock
-
-    N = int(n_sites)
-    if N < 1 or N > 14:
-        raise ValueError(f"exact_dicke_ising_spin_solver supports 1 <= N <= 14, got {n_sites}.")
-    dim = 1 << N
-    bonds = tuple((i, i + 1) for i in range(N - 1)) + (((N - 1, 0),) if (pbc and N >= 3) else ())
-
-    states = np.arange(dim, dtype=np.int64)
-    shifts = np.arange(N - 1, -1, -1, dtype=np.int64)
-    bits = (states[:, None] >> shifts[None, :]) & 1
-    sz_np = (1.0 - 2.0 * bits).astype(np.float64)  # (dim, N)
-    sz_sum_np = np.sum(sz_np, axis=1)  # (dim,)
-    stag_signs = np.where((np.arange(N) % 2) == 0, 1.0, -1.0)
-    stag_z_np = (sz_np @ stag_signs) / float(N)  # (dim,)
-    nn_zz_diag_np = (
-        np.sum(np.stack([sz_np[:, i] * sz_np[:, j] for i, j in bonds], axis=1), axis=1)
-        if bonds
-        else np.zeros((dim,), dtype=np.float64)
-    )
-
-    with jax.enable_x64():
-        sz_sum_j = jnp.asarray(sz_sum_np, dtype=jnp.float64)
-        nn_zz_diag_j = jnp.asarray(nn_zz_diag_np, dtype=jnp.float64)
-        stag_z_j = jnp.asarray(stag_z_np, dtype=jnp.float64)
-        space = SpinFock(N)
-
-    def _apply_Sx_total(v: Array) -> Array:
-        acc = jnp.zeros_like(v)
-        for i in range(N):
-            acc = acc + _apply_pauli_spin(v, i, N, "X")
-        return 0.5 * acc
-
-    def _apply_yy_bond(v: Array, i: int, j: int) -> Array:
-        # sigma_i^y sigma_j^y |s> = (-1)^{bit_i == bit_j} (-1) |s ^ e_i ^ e_j>
-        # Since sigma^y = -i * (i sigma^y), apply real (i sigma^y) on both and negate.
-        vi = _apply_pauli_spin(_apply_pauli_spin(v, i, N, "X"), i, N, "Z")
-        vij = _apply_pauli_spin(_apply_pauli_spin(vi, j, N, "X"), j, N, "Z")
-        return -vij
-
-    def solver(eff: EffectiveSpinParameters, prev_state: Any = None) -> SpinExpectations:
-        with jax.enable_x64():
-            # Diagonal part: E_const - 0.5*N*cxx + hz sum sz - Jzz sum nn_zz
-            diag = (
-                (eff.E_const - 0.5 * N * eff.cxx)
-                + eff.hz * sz_sum_j
-                - eff.Jzz * nn_zz_diag_j
-            )
-
-            def matvec(v: Array) -> Array:
-                out = diag.astype(v.dtype) * v
-                if abs(eff.hx) > 0.0 or abs(eff.cxx) > 0.0:
-                    sx_v = _apply_Sx_total(v)
-                    if abs(eff.hx) > 0.0:
-                        out = out + (2.0 * eff.hx) * sx_v
-                    if abs(eff.cxx) > 0.0:
-                        out = out + (2.0 * eff.cxx) * _apply_Sx_total(sx_v)
-                if abs(eff.Jyy) > 0.0 and bonds:
-                    acc_yy = jnp.zeros_like(v)
-                    for i, j in bonds:
-                        acc_yy = acc_yy + _apply_yy_bond(v, i, j)
-                    out = out - eff.Jyy * acc_yy
-                return out
-
-            H_op = FockOperator(space=space, matvec=matvec, dtype=jnp.float64)
-            E0, psi = fock_ground_state(
-                H_op,
-                v0=prev_state if (prev_state is not None and dim > dense_threshold) else None,
-                dense_threshold=dense_threshold,
-            )
-            psi_r = jnp.real(psi)
-            p2 = psi_r**2
-            sx_psi = _apply_Sx_total(psi_r)
-            Sx_val = float(jnp.dot(psi_r, sx_psi))
-            Sx2_val = float(jnp.dot(sx_psi, sx_psi))
-            Sz_val = 0.5 * float(jnp.dot(p2, sz_sum_j))
-            nn_zz_val = float(jnp.dot(p2, nn_zz_diag_j))
-            nn_yy_val = 0.0
-            for i, j in bonds:
-                nn_yy_val += float(jnp.dot(psi_r, _apply_yy_bond(psi_r, i, j)))
-            ms2_z_val = float(jnp.dot(p2, stag_z_j**2))
-
-            # Staggered y operator M_sy = (1/N) sum_i (-1)^i sigma_i^y => <M_sy^2> = || (i M_sy) psi ||^2
-            imy_psi = jnp.zeros_like(psi_r)
-            for i in range(N):
-                sgn = 1.0 if (i % 2 == 0) else -1.0
-                imy_psi = imy_psi + sgn * _apply_pauli_spin(
-                    _apply_pauli_spin(psi_r, i, N, "X"), i, N, "Z"
-                )
-            ms2_y_val = float(jnp.dot(imy_psi, imy_psi)) / float(N * N)
-
-        return SpinExpectations(
-            Sx=Sx_val,
-            Sz=Sz_val,
-            Sx2=Sx2_val,
-            nn_zz=nn_zz_val,
-            nn_yy=nn_yy_val,
-            ms2_z=ms2_z_val,
-            ms2_y=ms2_y_val,
-            energy=float(jnp.real(E0)),
-            max_bond=1,
-            spin_state=psi_r,
-        )
-
-    return solver
+    return replace(result, ms2=0.0)
 
 
 def solve_dicke_ising_fock_exact(
@@ -1149,87 +1038,24 @@ def solve_dicke_ising_fock_exact(
     *,
     n_max: int = 30,
     dense_threshold: int = 1024,
-    lanczos_m: int = 60,
-    max_restarts: int = 12,
+    max_steps: int = 2000,
     tol: float = 1e-11,
 ) -> ExactDickeResult:
-    r"""Exact coupled spin–boson ground state of `DickeIsingModel` via `gaussianx.fock` ($N \le 10$)."""
-    from ..fock.compile import FockOperator
-    from ..fock.solve import ground_state as fock_ground_state
-    from ..fock.spaces import BosonFock, ProductSpace, SpinFock
-
+    r"""Exact ground state of `DickeIsingModel` with at most `n_max` photons, for $N \le 10$."""
     N = model.n_sites
     if N > 10:
         raise ValueError(f"solve_dicke_ising_fock_exact supports N <= 10, got N={N}.")
-    d_s = 1 << N
-    d_b = int(n_max) + 1
-    w = float(model.omega)
-    e = float(model.eps)
-    g_f = float(model.g)
-    J_f = float(model.J)
-    g_pauli = g_f / math.sqrt(N)
-    bonds = model.bonds
-
-    states = np.arange(d_s, dtype=np.int64)
-    shifts = np.arange(N - 1, -1, -1, dtype=np.int64)
-    bits = (states[:, None] >> shifts[None, :]) & 1
-    sz_np = (1.0 - 2.0 * bits).astype(np.float64)
-    sz_sum_np = np.sum(sz_np, axis=1)
-    stag_signs = np.where((np.arange(N) % 2) == 0, 1.0, -1.0)
-    stag_z_np = (sz_np @ stag_signs) / float(N)
-    nn_zz_np = (
-        np.sum(np.stack([sz_np[:, i] * sz_np[:, j] for i, j in bonds], axis=1), axis=1)
-        if bonds
-        else np.zeros((d_s,), dtype=np.float64)
-    )
-
     with jax.enable_x64():
-        e_spin_diag = jnp.asarray(0.5 * e * sz_sum_np - J_f * nn_zz_np, dtype=jnp.float64)
-        n_diag = jnp.arange(d_b, dtype=jnp.float64)
-        sub = jnp.sqrt(jnp.arange(1, d_b, dtype=jnp.float64))
-        diag_2d = e_spin_diag[:, None] + w * n_diag[None, :]
-        sz_sum_j = jnp.asarray(sz_sum_np, dtype=jnp.float64)
-        stag_z_j = jnp.asarray(stag_z_np, dtype=jnp.float64)
-
-        def matvec(psi: Array) -> Array:
-            p = psi.reshape(d_s, d_b)
-            out = diag_2d.astype(p.dtype) * p
-            if g_pauli != 0.0:
-                sp = jnp.zeros_like(p)
-                for i in range(N):
-                    sp = sp + _apply_pauli_spin(p, i, N, "X")
-                z = jnp.zeros((d_s, 1), dtype=p.dtype)
-                ap = jnp.concatenate((sp[:, 1:] * sub[None, :], z), axis=1)
-                adp = jnp.concatenate((z, sp[:, :-1] * sub[None, :]), axis=1)
-                out = out + g_pauli * (ap + adp)
-            return out.reshape(-1)
-
-        space = ProductSpace((SpinFock(N), BosonFock(1, d_b)))
-        H_op = FockOperator(space=space, matvec=matvec, dtype=jnp.float64)
-        E0, psi0 = fock_ground_state(
-            H_op,
-            m=lanczos_m,
-            max_restarts=max_restarts,
-            tol=tol,
+        return _solve_fock_exact(
+            model,
+            fock.SpinFock(N),
+            _pauli_sum(N, 2, strength=0.5 * model.eps, pairs=-model.J * _adjacency(model)),
+            _pauli_sum(N, 0, strength=0.5),
+            n_max=n_max,
             dense_threshold=dense_threshold,
+            max_steps=max_steps,
+            tol=tol,
         )
-        p2 = jnp.abs(psi0.reshape(d_s, d_b)) ** 2
-        n_ph = float(jnp.sum(p2 * n_diag[None, :]))
-        p_spin = jnp.sum(p2, axis=1)
-        mz = 0.5 * float(jnp.dot(p_spin, sz_sum_j)) / float(N)
-        ms2 = float(jnp.dot(p_spin, stag_z_j**2))
-        tail = float(jnp.sum(p2[:, -1]))
-        E_val = float(jnp.real(E0))
-
-    return ExactDickeResult(
-        energy=E_val,
-        energy_per_spin=E_val / float(N),
-        n_photons=n_ph,
-        n_per_spin=n_ph / float(N),
-        mz=mz,
-        ms2=ms2,
-        cutoff_tail=tail,
-    )
 
 
 __all__ = [

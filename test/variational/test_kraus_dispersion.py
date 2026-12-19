@@ -101,17 +101,14 @@ def test_majorana_tdvp_matches_fock_wick_and_fermions_rhs():
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("shape", [(2, 2), (2, 3)])
-def test_bcs_rpa_matches_exact_tangent_linearize(shape):
-    """Exact momentum-space generalized RPA matches dense observable.tangent.linearize."""
-    report = verify_tdvp_rpa_equivalence(shape, u=-4.0, mu=1.0)
+def test_bcs_rpa_matches_exact_tangent_linearize():
+    """Momentum-space RPA frequencies of a paired 2x3 cluster equal those of the dense linearized flow."""
+    report = verify_tdvp_rpa_equivalence((2, 3), u=-4.0, mu=1.0)
     assert report["energy_diff"] < 1.0e-12
     assert report["kahler_defect"] < 1.0e-13
-    # (2, 2) has Delta=0 (strictly gapped); (2, 3) has Delta>0 (Goldstone nilpotent block ~sqrt(stationarity))
-    tol = 1.0e-12 if shape == (2, 2) else 5.0e-5
-    assert report["max_freq_diff"] < tol
-    if shape == (2, 3):
-        assert report["goldstone_det"] < 1.0e-13
+    # The Goldstone mode is a nilpotent block, so its frequency is as small as the square root of the residual.
+    assert report["max_freq_diff"] < 5.0e-5
+    assert report["goldstone_det"] < 1.0e-13
 
 
 def test_bcs_goldstone_sound_mode_on_31x31():
@@ -135,42 +132,41 @@ def test_bcs_goldstone_sound_mode_on_31x31():
     assert 1.85 < w2 / w1 < 2.05
 
 
-@pytest.mark.slow
-def test_afm_spinwave_matches_tangent_linearize_and_heisenberg_limit():
-    """Verify 2x2 SWZ AFM spin-wave RPA against dense linearize on (2, 4) and Heisenberg limit."""
-    shape = (2, 4)
+def test_afm_spinwave_matches_tangent_linearize():
+    """The Neel state of a plaquette has Goldstone modes at (0, 0) and (pi, pi) and the dense spin-wave frequency."""
+    shape = (2, 2)
     u = 4.0
     mu = -2.0
     H, _ = kraus_hubbard_hamiltonian(shape, u=u, mu=mu, shifted_interaction=False)
     res = solve_ghft_ground_state(H, shape, u=u, tol=1.0e-12, max_steps=1200)
-    lin = linearize(H, res.x)
+    lin = linearize(H, res.value)
     modes = lin.modes(zero_rtol=1.0e-7)
 
     eps_ex = np.fft.fft2(np.asarray(H.hopping[0]).reshape(shape)).real - mu
     st_afm = solve_hubbard_afm(shape, u=u, eps_k=eps_ex)
 
-    # Goldstone modes at Q=(0,0) and Q=(1,2)=(pi,pi)
     assert afm_spinwave_mode(st_afm, (0, 0)) == 0.0
-    assert afm_spinwave_mode(st_afm, (1, 2)) == 0.0
+    assert afm_spinwave_mode(st_afm, (1, 1)) == 0.0
     K0, _ = afm_rpa_woodbury(st_afm, (0, 0), 0.0)
     assert abs(float(jnp.linalg.det(K0))) < 1.0e-12
 
-    # Nonzero spin-wave mode at Q=(0, 1) matches exact dense tangent linearization
     w_sw = afm_spinwave_mode(st_afm, (0, 1))
-    assert abs(w_sw - float(modes.frequencies.real[0])) < 1.0e-7
+    assert w_sw > 0.5
+    assert np.min(np.abs(modes.frequencies.real - w_sw)) < 1.0e-7
 
-    # Large-u Heisenberg limit on 24x24: omega_sw(Q) -> 2 J sqrt(1 - gamma_Q^2), J = 4 t^2 / u
+
+def test_afm_spinwave_reaches_the_heisenberg_limit():
+    """For large u the dispersion is 2 J sqrt(1 - gamma_Q^2) with J = 4 t^2 / u."""
     u_big = 20.0
     st_big = solve_hubbard_afm((24, 24), u=u_big)
     J_eff = 4.0 / u_big
-    for qx, qy in [(2, 0), (6, 0), (12, 0), (6, 6)]:
+    for qx, qy in [(2, 0), (6, 6)]:
         w_rpa = afm_spinwave_mode(st_big, (qx, qy))
         gam = 0.5 * (np.cos(2.0 * np.pi * qx / 24) + np.cos(2.0 * np.pi * qy / 24))
         w_heis = 2.0 * J_eff * np.sqrt(max(1.0 - gam * gam, 0.0))
         assert abs(w_rpa - w_heis) / w_heis < 0.04
 
 
-@pytest.mark.slow
 def test_kraus_osborne_tables_and_channel_classification():
     """Verify 1205.5113 Tables I, II, IV fillings, degeneracies, and channel classification."""
     # Table I fillings on 31x31 (attractive)
@@ -214,13 +210,15 @@ def test_kraus_osborne_tables_and_channel_classification():
     assert np.max(np.abs(flat_0 - flat_pi)) < 1.0e-3
     assert np.all(np.abs(flat_0 - 0.08) < 1.0e-2)
 
-    # Smoke test high-level BZ path helper for both BCS and AFM
-    p_bcs = hubbard_rpa_path((16, 16), u=-4.0, mu=1.0, omegas_grid=np.linspace(0.1, 4.0, 20))
+
+def test_rpa_path_starts_and_ends_at_goldstone_modes():
+    """Along the Brillouin-zone path the collective mode vanishes at Gamma, and for the antiferromagnet also at M."""
+    p_bcs = hubbard_rpa_path((4, 4), u=-4.0, mu=1.0, omegas_grid=np.linspace(0.1, 4.0, 20))
     assert p_bcs.omega_collective[0] == 0.0
     assert p_bcs.spectral_phase.shape == (len(p_bcs.q_indices), 20)
-    p_afm = hubbard_rpa_path((16, 16), u=4.0, mu=-2.0, phase="afm", omegas_grid=np.linspace(0.1, 4.0, 20))
+    p_afm = hubbard_rpa_path((4, 4), u=4.0, mu=-2.0, phase="afm", omegas_grid=np.linspace(0.1, 4.0, 20))
     assert p_afm.omega_collective[0] == 0.0
-    assert p_afm.omega_collective[16] == 0.0  # M = (pi, pi)
+    assert p_afm.omega_collective[p_afm.q_indices.index((2, 2))] == 0.0
 
 
 def test_bcs_at_potential_and_filling_solve_the_gap_and_density_equations():

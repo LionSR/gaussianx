@@ -14,9 +14,11 @@ Pick one claim in the [queue](https://sirui-lu.com/gaussianx/benchmarks/queue/).
 
 ## What to report
 
-**With a coding assistant**, choose **Copy prompt** on a task. The prompt includes the paper, the settings and the comparison to make. Check the evidence and review the proposed changes before submitting.
+Choose **Report a finding on GitHub** on a task to share the evidence in your own words. The issue form already identifies the paper and the claim. If a discussion exists, add your finding there.
 
-**By hand**, choose **Submit a result** on the same task. Enter your evidence, comparison and limits. Credit collaborators who want to be named. Review the YAML, copy it into the new file on GitHub and open a pull request.
+To contribute a permanent record, choose **Prepare a pull request**. Describe the comparison and its limits, link the evidence and credit anyone who wants to be named. Review the contribution, copy the generated file into GitHub and open a pull request.
+
+The optional **Use a coding assistant** section includes the paper, settings and a prompt for the task. Check the evidence and review any proposed changes before submitting.
 
 [File format and example](https://github.com/LionSR/gaussianx/tree/main/benchmarks/contributions) · [Discuss a discrepancy](https://github.com/LionSR/gaussianx/issues/new?template=reproduction.yml)
 
@@ -26,9 +28,9 @@ Pick one claim in the [queue](https://sirui-lu.com/gaussianx/benchmarks/queue/).
 - **Share data** Link the original or saved data. Identify the row, column or trace and say how it was obtained.
 - **Run a calculation** Check saved runs first. For a new run, give the commit, command, settings and output link or run ID.
 
-**Comparison.** What did the paper report? What did you find? Include units and uncertainty where relevant.
+**Comparison.** Compare your result with the paper. Include units and uncertainty where relevant.
 
-**Limits.** What changed or remains unknown? Give the next check if the claim is still open.
+**Limits.** Mention any settings you changed and what the evidence leaves open.
 
 <details id="example" markdown="1">
 <summary>Example · Check a Holstein peak without running code</summary>
@@ -84,6 +86,72 @@ A reviewer checks the cited evidence against the task’s target and records a f
 | **Inferred** | An alternative setting explains the result, but the original choice is unconfirmed. |
 | **Open** | Evidence is missing, several choices fit or the difference persists. The note records the next check. |
 
+## Independent audit
+
+Tests check the code. An audit checks the record against the paper and the saved data. The auditor, a person or a model, wrote neither the code nor the record, and starts only from the paper, the repository and the saved data. Audit a reproduction before it is merged, and again when its claims or data change.
+
+Answer each question with yes or no from the files. Every no is a finding and needs a file and line. If the files cannot settle a question, say what is missing. The auditor edits nothing.
+
+1. Is every reference value read from the paper or another cited source, and never computed from our own result or from the paper’s printed error?
+2. Is every number taken from the paper labelled as the paper’s in the figures, tables and text, and never as our estimate?
+3. Does the record name every parameter, gauge, threshold, scale factor, schedule or starting point that was chosen by looking at the target, wherever it claims agreement, and not count that agreement as evidence?
+4. Did every run meet a convergence criterion that is stored with the data, or does the record say which runs did not?
+5. Is each plotted state, seed or trajectory the only candidate, or does the record say how it was chosen and what the others give?
+6. Does every stated precision, and every match, rest on published values that are saved in the repository?
+7. Do all the saved data the record relies on support its text, including rows and panels that the text leaves out?
+8. Does one cheap point, rerun from scratch, give the saved number?
+
+The auditor returns the report with an `audit` block for the [record](https://github.com/LionSR/gaussianx/blob/main/docs/scripts/README.md#record-an-audit). Its digest covers the record and the data files it cites, so cite the files behind the reported numbers. A later change to either one marks the page as changed since the audit. A change to the code alone does not.
+
+<details id="audit-prompt" markdown="1">
+<summary>Copy a prompt for an audit</summary>
+
+```text
+Audit one reproduction in https://github.com/LionSR/gaussianx.
+Ask me which record under docs/benchmarks/ to audit. If you wrote its code
+or its text, stop and tell me.
+
+Start only from the paper at the cited version, the repository and the saved
+data. Do not rely on the author's explanations or on an earlier audit. Read
+the record, the scripts and data behind it, and the figures it shows. Look
+for errors that tests cannot catch.
+
+Answer each question with yes, no or cannot tell.
+1. Is every reference value read from the paper or another cited source, and
+never computed from our own result or from the paper’s printed error?
+2. Is every number taken from the paper labelled as the paper’s in the
+figures, tables and text, and never as our estimate?
+3. Does the record name every parameter, gauge, threshold, scale factor,
+schedule or starting point that was chosen by looking at the target,
+wherever it claims agreement, and not count that agreement as evidence?
+4. Did every run meet a convergence criterion that is stored with the data,
+or does the record say which runs did not?
+5. Is each plotted state, seed or trajectory the only candidate, or does the
+record say how it was chosen and what the others give?
+6. Does every stated precision, and every match, rest on published values
+that are saved in the repository?
+7. Do all the saved data the record relies on support its text, including
+rows and panels that the text leaves out?
+8. Does one cheap point, rerun from scratch, give the saved number?
+
+For each no, give the file and line, the claim, what the code or data show,
+and the smallest correction. Open the cited lines again before you report
+them. For each cannot tell, name what is missing. Do not add findings to
+fill the list.
+
+Change nothing in the repository. Write test output to a temporary
+directory. Rerun a point that takes under a minute, and ask before a longer
+run.
+
+End with the commit you audited and the output of this command for the
+record.
+python docs/scripts/benchmark_pages.py --audit RECORD
+Fill in who audited. The verdict is passed if every answer is yes, otherwise
+findings.
+```
+
+</details>
+
 ## Scoring criteria
 
 **Severity** measures the impact on this result. **Confidence** describes the evidence for the difference, even when its cause is unknown. Choose each score independently. Leave either or both blank if unsure.
@@ -100,7 +168,7 @@ A reviewer checks the cited evidence against the task’s target and records a f
 - **S3** **C5** [A finite grid affects long-distance correlations](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#note-check-how-the-grid-changes-the-tail-in-fig-3b)
 - **S5** **C5** [A sign changes whether a state is pure](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#note-restore-purity-in-the-appendix-b-covariance-matrix)
 
-[Browse reproduction notes](https://sirui-lu.com/gaussianx/benchmarks/#reproduction-notes) · [Reproduction queue](https://sirui-lu.com/gaussianx/benchmarks/queue/) · [Filter results](https://sirui-lu.com/gaussianx/benchmarks/explore/)
+[Browse findings](https://sirui-lu.com/gaussianx/benchmarks/#findings) · [Reproduction queue](https://sirui-lu.com/gaussianx/benchmarks/queue/) · [Filter results](https://sirui-lu.com/gaussianx/benchmarks/explore/)
 
 ## Benchmark tags
 
@@ -158,6 +226,40 @@ These tags describe a known limit or a question worth checking. They do not assi
 | **Plot labels** | An axis, legend, caption or panel reference needs checking. |
 | **Precision** | Rounding or numerical resolution limits the comparison. |
 | **Method** | The algorithms or physical approximations differ. |
+
+</details>
+
+<details markdown="1">
+<summary>Performance</summary>
+
+| Tag | Meaning |
+|---|---|
+| **Problem size** | A recorded calculation establishes the size of one instance. |
+| **Matrix-free** | The method avoids forming a full dense matrix. |
+| **Memory** | Storage required for a specified calculation or algorithm. |
+| **Runtime** | Elapsed time for a stated workload and hardware. |
+
+</details>
+
+<details markdown="1">
+<summary>Performance evidence</summary>
+
+| Tag | Meaning |
+|---|---|
+| **Saved output** | The stated value comes from a saved calculation. |
+| **Algorithm** | The implementation establishes how the calculation works. |
+
+</details>
+
+<details markdown="1">
+<summary>Independent audit</summary>
+
+| Tag | Meaning |
+|---|---|
+| **Audited** | An independent audit found no errors. The record and its data have not changed since. |
+| **Audit findings** | An independent audit left open findings. Its report lists them. |
+| **Changed since audit** | The record or the data it cites changed after the audit. |
+| **Not audited** | No independent audit is recorded. |
 
 </details>
 

@@ -81,6 +81,14 @@ RELATED: dict[str, tuple[str, str]] = {
         "dicke",
         "A cavity can reshape a screening cloud, and a collection of spins can in turn change the light inside.",
     ),
+    "decoupling": (
+        "cavity",
+        "Photon numbers depend on the frame, and photon parity is one of the few cavity observables we can read out directly.",
+    ),
+    "bound-state": (
+        "bose-polaron",
+        "In a continuum Bose gas the impurity is mobile and attracts many bath atoms through a contact potential instead of exchanging excitations with them.",
+    ),
     "waveguide": (
         "open",
         "Without a band gap nothing holds the photon back, and the atom loses its excitation at a constant rate.",
