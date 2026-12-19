@@ -81,7 +81,8 @@ measurements:
   inset: { metric: lattice, local: 2 × 2 }
 
 notes:
-  - note: Which pump calculations use eight sites?
+  - id: note-which-pump-calculations-use-eight-sites
+    note: Which pump calculations use eight sites?
     tags: [size]
     refs:
       [
@@ -107,7 +108,8 @@ notes:
         body: |-
           Default local runs finish on `tilted_8` in about 11 min on CPU. The published doped $4 \times 4$ cluster ($N_\uparrow = N_\downarrow = 7$) does not fit yet (see the queue run).
 
-  - note: Test the missing pulse width against all four curves in Fig. 5
+  - id: note-test-the-missing-pulse-width-against-all-four-curves-in-fig-5
+    note: Test the missing pulse width against all four curves in Fig. 5
     tags: [s3, c4, missing, parameters]
     refs: [2101-fig5]
     question:
@@ -139,7 +141,8 @@ notes:
     followup: |-
       To repeat the check without changing the saved figures, run `python benchmarks/ngsed/reproduce_2101_03495.py --check-fig5-widths`.
 
-  - note: Fourier settings in Fig. 8
+  - id: note-fourier-settings-in-fig-8
+    note: Fourier settings in Fig. 8
     tags: [parameters, sampling]
     refs: [2101-fig8]
     question:
@@ -155,7 +158,8 @@ notes:
     next_check: |-
       Recompute the doped spectra with the original sampling interval, window and transform range.
 
-  - note: Compare the initial correlation length and normalization in Fig. 4(c)
+  - id: note-compare-the-initial-correlation-length-and-normalization-in-fig-4c
+    note: Compare the initial correlation length and normalization in Fig. 4(c)
     tags: [s2, c4, convention, parameters]
     refs: [2101-fig4]
     parts:
@@ -174,9 +178,10 @@ notes:
 
 content:
   - ledger:
-      guide: Figure guide · Wang et al. (2020)
+      guide: Figures · Wang et al. (2020)
       rows:
-        - item: Fig. 1
+        - id: coverage-1-1
+          item: Fig. 1
           description: Schematic illustration of alternating NGSED iterations
           tags: [schematic]
         - refs: [1910-fig2]
@@ -246,9 +251,10 @@ content:
           limits: [cluster]
 
   - ledger:
-      guide: Figure guide · Wang et al. (2021)
+      guide: Figures · Wang et al. (2021)
       rows:
-        - item: Fig. 1
+        - id: coverage-2-1
+          item: Fig. 1
           description: Experimental cuprate cartoon (a) and summary curves extracted from Figs. 2–3 (b)
           tags: [schematic]
         - refs: [2101-fig2]
@@ -569,7 +575,7 @@ content:
         image: wang_2020_ngsed/repro_2101_fig2.webp
         alt: gaussianx 2101.03495 Fig. 2
       result: |-
-        `gaussianx` runs Kählerized TD-NGSED on doped `tilted_8` ($N_\uparrow = N_\downarrow = 3$, $\omega_0 = t_h$, $\Omega = 4t_h$, $\sigma = 2.5\,t_h^{-1}$). Runs cover $t \in [-10, 50]\,t_h^{-1}$ across all 10 pump strengths $A_0 = 0.1, \dots, 1.0$. Panel (b) plots the global minimum (open symbols) and the anisotropic CDW-seeded branch (filled symbols, global minimum at $u = 7.0$) against $\langle m_z^2 \rangle_0 = 0.469$. At $A_0 = 0.8$, averaged over $10 \le t\,t_h \le 30$, pumping melts $N(\pi,\pi)$ from $3.160 \to 1.522$ ($u = 6.6$) and $3.144 \to 1.463$ ($u = 7.0$). Spin order $S(\pi,\pi)$ rises from $0.177 \to 0.355$ (peak $0.372$) and $0.184 \to 0.274$ (peak $0.340$). Dressed pairing $P^{(d)}$ grows $2.76\times$ ($0.0458 \to 0.1264$) and $2.91\times$ ($0.0412 \to 0.1199$); its time average is largest at $A_0 = 0.9$ ($u = 6.6$) and $A_0 = 0.8$ ($u = 7.0$).
+        `gaussianx` runs Kählerized TD-NGSED on doped `tilted_8` ($N_\uparrow = N_\downarrow = 3$, $\omega_0 = t_h$, $\Omega = 4t_h$, $\sigma = 2.5\,t_h^{-1}$). Runs cover $t \in [-10, 50]\,t_h^{-1}$ across all 10 pump strengths $A_0 = 0.1, \dots, 1.0$. Panel (b) plots the global minimum (open symbols) and the anisotropic CDW-seeded branch (filled symbols, global minimum at $u = 7.0$) against $\langle m_z^2 \rangle_0 = 0.469$. At $A_0 = 0.8$, averaged over $10 \le t\,t_h \le 30$, pumping melts $N(\pi,\pi)$ from $3.160 \to 1.522$ ($u = 6.6$) and $3.144 \to 1.463$ ($u = 7.0$). Spin order $S(\pi,\pi)$ rises from $0.177 \to 0.355$ (peak $0.372$) and $0.184 \to 0.274$ (peak $0.340$). Dressed pairing $P^{(d)}$ grows $2.76\times$ ($0.0458 \to 0.1264$) and $2.91\times$ ($0.0412 \to 0.1199$); its time average is largest at $A_0 = 0.9$ ($u = 6.6$) and $A_0 = 0.8$ ($u = 7.0$). **The stored equilibrium curve of panel (b) is on a higher branch at three points.** A symmetry-resolved QuSpin matter solve from the maintaining session finds lower states at $u = 6.8, 6.9$ and $7.0$ on the $\lambda = 4$ global-minimum cut, by $0.010$, $0.025$ and $0.025\,t_h$ per site. The stored curve in `data_2101/fig2_eq_tilted_8.npz` therefore switches branch too late in $u$. That comparison is only partial and has not yet been rerun independently: 14 of the 17 compared cut points agree to rounding, while the five points above $u = 7.4$ and the $(u, \lambda)$ map of panel (a) were not compared. The data and figure will be regenerated with that backend, with a multi-start lowest-energy selection at every point. If that holds, the $u = 7.0$ pump runs above start from a state that is not the lowest one.
 
   - section: arXiv:2101.03495 Fig. 3 — $d$-Wave Correlation Length and Real-Space Pairing Distribution
     level: 3

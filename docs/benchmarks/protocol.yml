@@ -22,8 +22,8 @@ report:
   fields:
     Claim: Include the task ID or study, paper revision and figure, table or panel.
     Evidence: Link the source line, saved data row or run output. For a new run, include the commit, command and settings.
-    Comparison: What did the paper report? What did you find? Include units and uncertainty where relevant.
-    Limits: What changed or remains unknown? Give the next check if the claim is still open.
+    Comparison: Compare your result with the paper. Include units and uncertainty where relevant.
+    Limits: Mention any settings you changed and what the evidence leaves open.
 
 example: |-
   In [Shi et al., Fig. 5(a)](electron_phonon/shi_2018_ngs.md#note-peak-heights-and-widths-in-fig-5), does the first Holstein peak agree?
@@ -76,7 +76,7 @@ scoring: |-
   **Severity** measures the impact on this result. **Confidence** describes the evidence for the difference, even when its cause is unknown. Choose each score independently. Leave either or both blank if unsure.
 
 scales: [severity, confidence]
-legend: [coverage, evidence, work, reason, audit]
+legend: [coverage, evidence, work, reason, performance, support, audit]
 
 examples:
   - label: A caption swaps two colors

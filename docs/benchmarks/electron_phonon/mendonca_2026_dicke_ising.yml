@@ -19,6 +19,8 @@ papers:
     authors: Mendonça, Wang & Jachymski (2026)
     comparison: Figs. 2–8
     coverage: Dicke and Dicke–Ising models up to 100 spins. Fig. 5(c) uses {measurement:runs}.
+    panels:
+      fig2: [a, b]
     references:
       appa: A1
       eq1: S2.E1
@@ -71,28 +73,37 @@ measurements:
     paper: 500
 
 notes:
-  - note: Double the photon density from Eq. (A2) to recover Fig. 2(b)
+  - id: note-photon-density
+    aliases: [note-double-the-photon-density-from-eq-a2-to-recover-fig-2b]
+    note: Factor of two in the photon density
     collapsed: true
     tags: [s3, c5, formula]
     refs: [fig2(b), eqa2]
     body: |-
-      - **[Appendix A][appa] [Eq. (A2)][eqa2] (`mft_n`) missing factor of 2:** Eq. (A2) prints the mean-field photon density in the superradiant phase as $\langle n \rangle / N = \frac{1}{2\omega^2}(g^2 - g_c^4/g^2)$, which gives `0.27117` at $g = 0.8, \omega = \varepsilon = 1$. Evaluating Eqs. [(19)][eq19]–[(20)][eq20] and [(C3)][eqc3] at $\lambda=\xi=0$ with $\Delta_x^* = -(g'/\omega)\langle S^x \rangle$ gives $\langle n \rangle / N = \frac{1}{\omega^2}(g^2 - g_c^4/g^2) = 0.54234375$ at $g = 0.8$ — matching both our self-consistent GS solver and the authors' own published [Fig. 2(b)][fig2] (`~0.542`). `gaussianx.models.dicke_ising.dicke_mft_observables` implements the exact prefactor $1/\omega^2$.
+      At $g=0.8$ and $\omega=\varepsilon=1$, the printed formula in [Appendix A][appa] gives `0.27117` photons per spin. The ground-state solver gives `0.54234375`, consistent with the plotted value of about $0.542$ in [Fig. 2(b)][fig2].
 
-  - note: Locate the energy and order parameters in Fig. 2
+      [Eq. (A2)][eqa2] uses the prefactor $1/(2\omega^2)$. Evaluating Eqs. [(19)][eq19], [(20)][eq20] and [(C3)][eqc3] at $\lambda=\xi=0$ with $\Delta_x^*=-(g'/\omega)\langle S^x\rangle$ gives $\langle n\rangle/N=(g^2-g_c^4/g^2)/\omega^2$. The function `gaussianx.models.dicke_ising.dicke_mft_observables` uses this expression.
+
+  - id: note-panel-labels
+    aliases: [note-locate-the-energy-and-order-parameters-in-fig-2]
+    note: Which observables are in each panel?
     collapsed: true
     tags: [s1, c5, labels]
     refs: [fig2]
     body: |-
       [Sec. IV.A.2][seciva2] refers to Figs. [2(b)][fig2] and 2(c). In the figure, panel (a) shows $E_0/N$. Panel (b) shows $\langle n\rangle/N$ and $\lvert\langle m_z\rangle\rvert$.
 
-  - note: Compare energies with the same zero point
+  - id: note-energy-origin
+    aliases: [note-compare-energies-with-the-same-zero-point]
+    note: The energy zero in the plotted results
     collapsed: true
     tags: [convention]
     refs: [fig2, eq2, eq1, eq20, eq23, eqa4]
     body: |-
       [Eq. (2)][eq2] writes $\omega(a^\dagger a + 1/2)$, whereas Eq. [(1)][eq1], Eqs. [(20)][eq20] and [(23)][eq23], [Eq. (A4)][eqa4], and all numerical plots drop the constant $+\omega / 2$ offset (giving $E_0 / N = -0.500$ at $g = 0.2$ for every $N = 10\text{–}100$, rather than $-0.5 + 0.5/N$).
 
-  - note: Use per-spin errors and check symmetry breaking and quadrature conventions
+  - id: note-use-per-spin-errors-and-check-symmetry-breaking-and-quadrature-conventions
+    note: Use per-spin errors and check symmetry breaking and quadrature conventions
     collapsed: true
     parts:
       - key: per-spin
@@ -120,7 +131,8 @@ notes:
         body: |-
           The paper uses unit-commutator quadratures $[x_{\mathrm{pap}}, p_{\mathrm{pap}}] = i$; `gaussianx` (`NOTATION.md`) uses $[x_{\mathrm{gx}}, p_{\mathrm{gx}}] = 2i$, so $x_{\mathrm{gx}} = \sqrt{2} x_{\mathrm{pap}}$, $p_{\mathrm{gx}} = \sqrt{2} p_{\mathrm{pap}}$, and $\Gamma_{\mathrm{gx}} = 2 \Gamma_{\mathrm{pap}} = \mathrm{diag}(e^{2\xi}, e^{-2\xi})$.
 
-  - note: Reference DMRG is not slower than NGS-DMRG in Fig. 5(c)
+  - id: note-reference-dmrg-is-not-slower-than-ngs-dmrg-in-fig-5c
+    note: Reference DMRG is not slower than NGS-DMRG in Fig. 5(c)
     collapsed: true
     tags: [method, parameters]
     refs: [fig5(c)]
@@ -140,43 +152,36 @@ notes:
 
 content:
   - ledger:
-      guide: Figure guide
       rows:
-        - item: Fig. 1 (`fig:method`, `method.jpg`)
+        - id: coverage-1-1
+          item: Fig. 1
           description: Schematic flowchart of the self-consistent variational optimization loop
           tags: [schematic]
-        - item: Fig. 2 (`fig:dicke`)
-          description: |-
+        - description: |-
             Pure Dicke model ($J = 0$, $N = 10\text{–}100$, $g \in [0.2, 0.8]$): $E_0 / N$, $\langle n \rangle / N$, and $\lvert\langle m_z \rangle\rvert$
           refs: [fig2]
           tags: [compared]
           detail: Eqs. (19)–(20) and (A2)
-        - item: Fig. 3 (`fig:DI_diagram`)
-          description: Dicke–Ising Gaussian-limit phase diagram (with AFM-SP coexistence inset) and $N = 100$ cuts at $J = 0.4, 0.8, -0.8, -0.3$
+        - description: Dicke–Ising Gaussian-limit phase diagram (with AFM-SP coexistence inset) and $N = 100$ cuts at $J = 0.4, 0.8, -0.8, -0.3$
           refs: [fig3]
           tags: [compared]
-        - item: Fig. 4 (`fig:accuracy`)
-          description: |-
+        - description: |-
             NGS-DMRG accuracy at $J = -0.8$ ($N = 10\text{–}100$): per-spin energy error vs. $g$, algebraic $1/N$ decay, and $\langle n \rangle / N$
           refs: [fig4]
           tags: [compared]
-        - item: Fig. 5 (`fig:cost`)
-          description: |-
+        - description: |-
             Computational cost at $J = -0.8$: max bond dimension $\chi$, exponential outer-loop convergence, and $N = 100$ runtime
           refs: [fig5]
           tags: [partial]
           limits: [runs]
           detail: Panel (c)
-        - item: Fig. 6 (`fig:appx_dmrg`)
-          description: Reference spin–boson DMRG Fock truncation convergence ($N = 40, J = 0.8$, $n_{\max} = 40\text{–}160$)
+        - description: Reference spin–boson DMRG Fock truncation convergence ($N = 40, J = 0.8$, $n_{\max} = 40\text{–}160$)
           refs: [fig6]
           tags: [compared]
-        - item: Fig. 7 (`fig:app_costacc_1`)
-          description: Expanded max bond dimension $\chi$ vs. $g$ across $J = 0.4, 0.8, -0.3, -0.8$ ($N = 10\text{–}100$)
+        - description: Expanded max bond dimension $\chi$ vs. $g$ across $J = 0.4, 0.8, -0.3, -0.8$ ($N = 10\text{–}100$)
           refs: [fig7]
           tags: [compared]
-        - item: Fig. 8 (`fig:app_costacc_2`)
-          description: Expanded per-spin energy error vs. $N$ across $J = 0.4, 0.8, -0.3, -0.8$
+        - description: Expanded per-spin energy error vs. $N$ across $J = 0.4, 0.8, -0.3, -0.8$
           refs: [fig8]
           tags: [compared]
 
@@ -327,6 +332,8 @@ content:
     level: 3
 
   - table:
+      id: values-energy-error-bonds
+      guide: Energy errors per spin and bond dimensions
       columns:
         - Regime
         - $g$ range

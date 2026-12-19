@@ -55,7 +55,8 @@ modules: |-
   `gaussianx.observable.entanglement`, `gaussianx.models.bosonic_instability`, `gaussianx.dynamics` (`pade_poles`, `tridiagonal_pade_evolve`), `gaussianx.fock` · **Benchmark script:** [reproduce_1710_04279.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bosonic_entanglement/reproduce_1710_04279.py)
 compute: One CPU core, `343 s` for the 92 trajectories of Figs. 1–7 (Apple `arm64`; the random-state runs at $\Delta = 1$ on a Xeon batch node) and `16 s` to redraw from the cache. The step-halving audit and the seed scan took 9 minutes on two cores.
 notes:
-  - note: Draw the random state of Figs. 3 and 7 from the original coefficients
+  - id: note-draw-the-random-state-of-figs-3-and-7-from-the-original-coefficients
+    note: Draw the random state of Figs. 3 and 7 from the original coefficients
     tags: [s2, c5, missing]
     refs: [fig3, fig7]
     question:
@@ -67,7 +68,8 @@ notes:
       [Eq. (82)][eq82] draws $c_n$ uniformly from $[0, 1]$ for $n \le 100$ and gives no seed or values. We use NumPy `default_rng(1710)`, which gives $\bar n = 48.29$ and $\langle \hat a_1 \hat a_2\rangle = 39.20$. The growth before saturation and the order of the plateaus agree with [Figs. 3][fig3] and [7][fig7]. The fluctuations after saturation belong to our draw and cannot be compared point by point.
     next_check: Obtain the coefficients or the plotted data from the authors and rerun both figures.
 
-  - note: Check why the two largest truncations overlap in Fig. 7(a)
+  - id: note-check-why-the-two-largest-truncations-overlap-in-fig-7a
+    note: Check why the two largest truncations overlap in Fig. 7(a)
     tags: [s2, c4, basis]
     refs: ['fig7(a)']
     question:
@@ -83,7 +85,8 @@ notes:
       **Open.** Seven other seeds give differences of 0.53 to 0.71 nats, so the draw does not remove the effect. Halving the time step changes our curves by less than $10^{-6}$ nats. The published curves may use another convention for the truncation or for the random state.
     next_check: Ask for the truncation convention and the coefficients, or digitize both marker sets in the published panel.
 
-  - note: Correct three printed formulas
+  - id: note-correct-three-printed-formulas
+    note: Correct three printed formulas
     tags: [s1, c5, formula]
     refs: [eq32, eq14, eq81]
     body: |-
@@ -93,7 +96,8 @@ notes:
       - **[Eq. (14)][eq14].** For $\hat H = \hat p^2/2$ in the basis $(\hat q, \hat p)$ of Eq. (7), $h = \mathrm{diag}(0, 1)$ and $K = \Omega h$ has its nonzero entry in the upper right corner. The printed $h = \mathrm{diag}(1, 0)$ describes $\hat q^2/2$.
       - **[Eq. (81)][eq81].** The printed matrix $h$ has $-\Delta$ in the $\hat q$ block and $+\Delta$ in the $\hat p$ block, opposite to the Hamiltonian written above it and to Eq. (7). The eigenvalues $\pm\sqrt{\Delta^2 - 1}$ are the same.
 
-  - note: Independent checks of the lines and symbols
+  - id: note-independent-checks-of-the-lines-and-symbols
+    note: Independent checks of the lines and symbols
     body: |-
       The tests in `test/variational/test_bosonic_entanglement_production.py` compare
 
@@ -107,7 +111,6 @@ notes:
 
 content:
   - ledger:
-      guide: Figure guide
       rows:
         - refs: [fig1]
           description: Quadratic Hamiltonian, $\lvert 0,0\rangle$ and $\lvert 1,1\rangle$, $T = 50{,}000$

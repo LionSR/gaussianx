@@ -26,6 +26,8 @@ PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/ngsed/fig3_td_ng
 - [Fig. 2 (`fig2_hh_phase_diagram.pdf`)](fig2_hh_phase_diagram.pdf) · [`fig2_hh_phase_diagram.csv`](fig2_hh_phase_diagram.csv)
 - [Fig. 3 (`fig3_td_ngsed_pump.pdf`)](fig3_td_ngsed_pump.pdf) · [`fig3_td_ngsed_pump.csv`](fig3_td_ngsed_pump.csv)
 
+The equilibrium cut of the 2101.03495 Fig. 2 reproduction (`data_2101/fig2_eq_tilted_8.npz`, from `reproduce_2101_03495.py`) is on a higher branch at three couplings just below the branch switch. A symmetry-resolved matter solve finds lower states there. The record lists the points and gaps; the file and its figure will be regenerated once that backend is on main.
+
 ---
 
 ## Cluster sizes relative to the published $4\times 4$ runs
