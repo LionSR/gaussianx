@@ -38,7 +38,7 @@ import numpy as np
 
 from ..gaussian import pfaffian, transition
 from ..lattice import PeriodicLattice, rectangular_hopping
-from ..minimizers.lcgs import solve_generalized_eigen
+from ..minimizers.lcgs import rayleigh_ritz_energy, solve_generalized_eigen
 from ..operator.terms import OperatorSum, fermion_density_density_word, fermion_quadratic_word
 from ..vqs.gaussian_sum import (
     SlaterKet,
@@ -375,8 +375,10 @@ def _ghf_param_to_orbitals(Z: Array, U0: Array) -> Array:
     return U.astype(jnp.complex128)
 
 
-# Relative overlap-eigenvalue cut of the projected generalized eigenproblem (`solve_generalized_eigen(rtol=)`).
+# Relative overlap-eigenvalue cut of the projected generalized eigenproblem (`solve_generalized_eigen(rtol=)`),
+# and the tighter cuts tried when a step raises the energy.
 _GEP_RTOL = 1.0e-9
+_GEP_RTOL_TIGHTER = (1.0e-11, 1.0e-13)
 
 
 @lru_cache(maxsize=64)
@@ -463,8 +465,7 @@ def _build_fed_step_vg(
             H_full = H_full.at[:m_prev, m_prev].set(h_row)
             H_full = H_full.at[m_prev, :m_prev].set(h_row.conj())
             H_full = H_full.at[m_prev, m_prev].set(h_nn)
-            e0, _ = solve_generalized_eigen(H_full, S_full, rtol=_GEP_RTOL)
-            return jnp.real(e0)
+            return rayleigh_ritz_energy(H_full, S_full, rtol=_GEP_RTOL)
 
         return jax.value_and_grad(_loss)(x)
 
@@ -489,6 +490,7 @@ def greedy_fed_hubbard(
     complex_orbitals: bool = False,
     chunk_size: int | None = 64,
     seed: int = 0,
+    max_redraws: int = 4,
     fixed: Array | None = None,
     on_step: Callable[[np.ndarray, np.ndarray, np.ndarray, np.ndarray], None] | None = None,
 ) -> dict[str, Any]:
@@ -501,6 +503,12 @@ def greedy_fed_hubbard(
 
     Quadrature sizes left as `None` take the exact values of :func:`exact_su2_grid`.
 
+    A start whose projected state lies within the span of the earlier determinants, below the
+    overlap cut of the projected eigenproblem, has zero gradient, and L-BFGS-B stops there at
+    once. Such a step is redrawn from a new random start up to `max_redraws` times. A step that
+    still takes no iteration reports `0` iterations: either the earlier determinants already span
+    the projected ground state, or every start fell within their span.
+
     `fixed` `(k, 2N, Ne)` resumes an earlier call with the same arguments: its determinants
     replace the first `k` optimizations and the random seeds stay in step. `on_step(orbitals,
     energies, iterations, converged)` receives the determinants, energies, L-BFGS iteration counts
@@ -512,6 +520,7 @@ def greedy_fed_hubbard(
     dict[str, Any]
         Dictionary with `orbitals` `(n_det, 2N, Ne)`, `coeffs` `(n_det,)`,
         `energies` `(n_det,)` history, `iterations` and `converged` `(n_det,)` of each L-BFGS step,
+        `overlap_cut` `(n_det,)`, the relative overlap cut each energy was solved with,
         projected matrices `S_proj`, `H_proj`, and projector `table`.
     """
     from scipy.optimize import minimize
@@ -544,7 +553,7 @@ def greedy_fed_hubbard(
     k_up = int(round(0.5 * (Ne + 2 * M)))
     k_dn = Ne - k_up
 
-    def _random_seed_orbitals(step_idx: int) -> tuple[np.ndarray, ...]:
+    def _random_seed_orbitals(step_idx: int, rng: np.random.Generator = rng) -> tuple[np.ndarray, ...]:
         if ansatz == "uhf":
             stag = spec.U * (0.42 if step_idx == 0 else rng.uniform(0.20, 0.55))
             noise_dn = rng.normal(0.0, 0.15 * (1.0 + 0.5 * (step_idx > 0)), size=(N, N))
@@ -576,6 +585,7 @@ def greedy_fed_hubbard(
     H_prev = np.zeros((0, 0), dtype=np.complex128)
     energies: list[float] = []
     iterations: list[int] = []
+    cuts: list[float] = []
     converged: list[bool] = []
     coeffs_cur = np.ones((1,), dtype=np.complex128)
     seed_dtype = jnp.complex128 if complex_orbitals else jnp.float64
@@ -591,14 +601,7 @@ def greedy_fed_hubbard(
         S_prev_j = jnp.asarray(S_prev, dtype=jnp.complex128)
         H_prev_j = jnp.asarray(H_prev, dtype=jnp.complex128)
 
-        if ansatz == "uhf":
-            U0_a = jnp.asarray(seeds[0], dtype=seed_dtype)
-            U0_b = jnp.asarray(seeds[1], dtype=seed_dtype)
-            n_vars = (2 if complex_orbitals else 1) * (N * k_dn + N * k_up)
-        else:
-            U0_a = jnp.asarray(seeds[0], dtype=seed_dtype)
-            U0_b = jnp.zeros((1, 1), dtype=seed_dtype)
-            n_vars = (2 if complex_orbitals else 1) * (2 * N * Ne)
+        n_vars = (2 if complex_orbitals else 1) * (N * Ne if ansatz == "uhf" else 2 * N * Ne)
 
         vg_jit, vec_to_U = _build_fed_step_vg(
             N, Ne, k_dn, k_up, m_prev, ansatz, bool(complex_orbitals), chunk_size
@@ -624,7 +627,8 @@ def greedy_fed_hubbard(
             v_f = float(v)
             g_np = np.asarray(g, dtype=np.float64)
             if not np.isfinite(v_f) or not np.all(np.isfinite(g_np)):
-                return 1e6, np.zeros_like(x_np)
+                # A zero gradient here would end L-BFGS-B at once and report it as converged.
+                raise FloatingPointError(f"Determinant {step + 1}: energy {v_f} or its gradient is not finite.")
             return v_f, g_np
 
         if step < len(fixed):
@@ -632,21 +636,28 @@ def greedy_fed_hubbard(
             iterations.append(-1)
             converged.append(False)
         else:
-            x0 = np.zeros(n_vars, dtype=np.float64)
-            # Kept on SciPy: `minimizers.lbfgs` reaches comparable energies, neither consistently lower, in 1.1-1.5x the
-            # wall time (4x4, Ne = 14 and 16, one determinant, four seeds each, CPU).
-            res = minimize(
-                _scipy_fg,
-                x0,
-                method="L-BFGS-B",
-                jac=True,
-                options={"maxiter": int(max_opt_iter), "ftol": 1e-11, "gtol": 1e-7},
-            )
+            for attempt in range(1 + max_redraws):
+                if attempt > 0:  # a separate stream, so that `fixed` keeps the main seeds in step
+                    seeds = _random_seed_orbitals(step, np.random.default_rng((seed, step, attempt)))
+                U0_a = jnp.asarray(seeds[0], dtype=seed_dtype)
+                U0_b = jnp.asarray(seeds[1], dtype=seed_dtype) if ansatz == "uhf" else jnp.zeros((1, 1), dtype=seed_dtype)
+                # Kept on SciPy: `minimizers.lbfgs` reaches comparable energies, neither consistently lower, in
+                # 1.1-1.5x the wall time (4x4, Ne = 14 and 16, one determinant, four seeds each, CPU).
+                res = minimize(
+                    _scipy_fg,
+                    np.zeros(n_vars, dtype=np.float64),
+                    method="L-BFGS-B",
+                    jac=True,
+                    options={"maxiter": int(max_opt_iter), "ftol": 1e-11, "gtol": 1e-7},
+                )
+                if res.nit > 0:
+                    break
             U_opt_j = vec_to_U(jnp.asarray(res.x, dtype=jnp.float64), U0_a, U0_b)
             iterations.append(int(res.nit))
             converged.append(bool(res.success))
         U_opt = np.asarray(U_opt_j, dtype=np.complex128)
         U_opt_imgs = apply_su2_space_table(U_opt_j, table)
+        cut = _GEP_RTOL
         if m_prev == 0:
             s_all, h_all = _projected_pairs_sh_many(
                 h1_j, U_val_j, U_opt_j[None, :, :], U_opt_imgs, weights, chunk_size=chunk_size
@@ -674,11 +685,17 @@ def greedy_fed_hubbard(
             H_new[m_prev, :m_prev] = h_row_np.conj()
             H_new[m_prev, m_prev] = complex(h_nn)
             S_prev, H_prev = S_new, H_new
-            e_j, c_j = solve_generalized_eigen(jnp.asarray(H_prev), jnp.asarray(S_prev), rtol=_GEP_RTOL)
+            # Adding a determinant cannot raise the energy of the span. If the cut raises it, by dropping a
+            # direction the previous span kept, solve again with a tighter cut.
+            for cut in (_GEP_RTOL, *_GEP_RTOL_TIGHTER):
+                e_j, c_j = solve_generalized_eigen(jnp.asarray(H_prev), jnp.asarray(S_prev), rtol=cut)
+                if float(e_j) <= energies[-1] + 1e-12 * abs(energies[-1]):
+                    break
             e_step = float(e_j)
             coeffs_cur = np.asarray(c_j, dtype=np.complex128)
 
         U_list.append(U_opt)
+        cuts.append(cut)
         energies.append(e_step)
         if on_step is not None:
             on_step(
@@ -691,6 +708,7 @@ def greedy_fed_hubbard(
         "coeffs": jnp.asarray(coeffs_cur, dtype=jnp.complex128),
         "energies": np.asarray(energies, dtype=np.float64),
         "iterations": np.asarray(iterations),
+        "overlap_cut": np.asarray(cuts),
         "converged": np.asarray(converged),
         "S_proj": S_prev,
         "H_proj": H_prev,
