@@ -309,7 +309,7 @@ def plot() -> None:
                         ax.errorbar(
                             np.sqrt(d2), [(-1) ** k * c[k][0] for k in d2], [c[k][1] for k in d2],
                             marker=marker, ms=3.5, lw=0.8, color=colors[method], mfc="none" if lattice == "4x4" else None,
-                            label=f"{labels[method]}, ${lattice.replace('x', r'\\times ')}$",
+                            label=labels[method] + ", $" + lattice.replace("x", r"\times ") + "$",
                         )
                 ax.set_yscale("symlog", linthresh=0.01)
                 ax.set_xlim(0.8, 4.4)

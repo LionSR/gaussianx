@@ -2,7 +2,7 @@
 
 - **Target:** Spin correlations of the square-lattice Hubbard model at $U/t = 6.5$, temperatures $T/t \approx 0.27$–$0.55$ and hole dopings up to 15%, measured in a ${}^6$Li quantum gas microscope by Chalopin et al. (`arXiv:2412.17801`, Fig. 2a).
 - **Method:** The thermal sampling of Cruz, Cirac & Wild (`arXiv:2611.19313`, Secs. IV and V), which that paper applies to spinless fermions, extended here to spinful fermions in `gaussianx.models.hubbard_beyond_mf`.
-- **Status:** Work in progress. The library kernels are tested against dense Fock space; the tables and figures of this folder are not yet committed, and the record under `docs/benchmarks/` and its independent audit are still to be written.
+- **Status:** Work in progress. The library kernels are tested against dense Fock space, and the tables and figures of both suites are committed (`exact_tilted8.csv`, `hubbard_thermal.csv`, `fig_exact_tilted8.pdf`, `fig_chalopin_2024_fig2a.pdf`). The record under `docs/benchmarks/` and its independent audit are still to be written.
 
 ## Method
 
