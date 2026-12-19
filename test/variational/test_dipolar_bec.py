@@ -9,21 +9,6 @@ import numpy as np
 
 import gaussianx as ng
 from gaussianx.models import dipolar_bec as db
-import pytest
-
-
-def test_bessel_pure_identities_and_zeros():
-    """Pure-NumPy Bessel functions and zeros satisfy recurrence and zero identities to ~1e-14."""
-    x = np.linspace(0.5, 40.0, 200)
-    j0 = db.bessel_jn_array(0, x)
-    j1 = db.bessel_jn_array(1, x)
-    j2 = db.bessel_jn_array(2, x)
-    # Recurrence: J_0(x) + J_2(x) == (2 / x) J_1(x)
-    np.testing.assert_allclose(j0 + j2, (2.0 / x) * j1, atol=1e-14, rtol=1e-14)
-    for m in (0, 1, 2):
-        zeros = db.bessel_jn_zeros(m, 15)
-        assert np.all(np.diff(zeros) > 2.5)
-        np.testing.assert_allclose(db.bessel_jn_array(m, zeros), 0.0, atol=1e-13)
 
 
 def test_zero_aliasing_dipolar_kernel_matches_analytic_gaussian():

@@ -66,9 +66,10 @@ def lowest_curvature(problem: ManifoldProblem, x: Any, *, steps: int = _LANCZOS_
 
 
 def minimize_past_saddles(solver: Any, problem: ManifoldProblem, x0: Any, checks: int) -> SolveResult:
-    """Minimize, and after each converged run leave a saddle point along its lowest curvature.
+    """Minimize, and after each run leave a saddle point along its lowest curvature.
 
-    At most `checks` endpoints are tested and left. If the last one is still a saddle point,
+    A run that stalls above the tolerance is tested like a converged one, but not a run that used up
+    its steps. At most `checks` endpoints are tested and left. If the last one is still a saddle point,
     `converged` is false. `aux` holds the last `curvature` and the number of `saddles` met.
     `steps` counts all runs.
     """
@@ -87,8 +88,8 @@ def minimize_past_saddles(solver: Any, problem: ManifoldProblem, x0: Any, checks
         x = jax.lax.cond(saddle, leave, lambda *_: x0, result, direction)
         new = solver.minimize(problem, x)
         curvature = lowest_curvature(problem, new.value)
+        saddle = curvature.saddle & (new.steps < solver.max_steps)
         new = replace(new, steps=new.steps + result.steps, aux={"curvature": curvature.lowest})
-        saddle = new.converged & curvature.saddle
         saddles = saddles + saddle
         return new, curvature.direction, saddle, saddles, saddle & (saddles <= checks)
 
