@@ -25,6 +25,7 @@ from gaussianx import plotting
 from gaussianx.experiment import read_rows
 from gaussianx.gaussian import fermions
 from gaussianx.models import fermi_polaron as fp
+from ramsey_1d import MAX_ITER, TOL  # one ground-state tolerance and iteration cap for all 2008 figures
 
 OUT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = OUT_DIR.parents[1]
@@ -34,8 +35,6 @@ RAMSEY_DIR = OUT_DIR / "data_2008"  # written by ramsey_1d.py
 # Gaussian width (E_F) of the RPA densities of states: 2D maps (Figs. 1b, 9, 10) and cuts (Figs. 1c-e, 9)
 DOS_WIDTH_MAP, DOS_WIDTH_CUT = 0.045, 0.032
 
-
-TOL, MAX_ITER = 1e-10, 4000  # ground-state tolerance and iteration cap, as in ramsey_1d.py
 Q_STAR_TOL = 1e-6  # bisection width for Q*, in k_F
 
 
@@ -43,7 +42,9 @@ def _ground(H: fp.FermiPolaron1D, X_init: jax.Array | None = None) -> fp.Polaron
     """Ground state at momentum `H.Q`; raises unless the solver reached TOL before its iteration cap."""
     sol = fp.solve_1d_polaron(H, X_init=X_init, tol=TOL, max_iter=MAX_ITER)
     if not (sol.residual <= TOL and sol.iters < MAX_ITER):
-        raise RuntimeError(f"unconverged polaron at Q = {H.Q / H.k_F:.6f} k_F: residual {sol.residual:.1e} after {sol.iters} iterations")
+        raise RuntimeError(
+            f"unconverged polaron at Q = {H.Q / H.k_F:.6f} k_F: residual {sol.residual:.1e} after {sol.iters} iterations"
+        )
     return sol
 
 
