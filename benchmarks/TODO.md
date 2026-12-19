@@ -44,7 +44,7 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
     **Partial** **System size** Repeat the pump scans and compare both time traces relative to their initial values.
 
 - [ ] **[Jiang & Shi (2026) · Figs. 2–6](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/jiang_2026_ngsmps/#arxiv260708176-fig-2-1d-macroscopic-phase-separation-and-luttinger-liquid-correlations)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-jiang-stripes)<br>
-    **Partial** **System size** Compare the density along the chain and the charge and spin patterns on the cylinder.
+    **Partial** **System size** **Method** Compare the density along the chain and the charge and spin patterns on the cylinder. The 120-site chains and 48 x 4 cylinders are the paper's own method (non-Gaussian phonon frame with MPS electrons), not reference data, so they stay open. They need a block-sparse DMRG with particle-number or SU(2) symmetry first: the dense quimb backend of gaussianx.tn takes minutes per solve already for a 16-site chain at bond dimension 32.
 
 
 ### Impurity screening and transport
