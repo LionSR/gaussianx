@@ -9,6 +9,7 @@ from urllib.parse import urlencode
 
 import yaml
 from benchmark_audit import audit_block
+from benchmark_costs import costs_for, reports
 from benchmark_contributions import finding_sources
 from benchmark_data import (
     DATA,
@@ -344,6 +345,7 @@ def paper_page(
     text = render(
         "paper",
         page=page,
+        resource_rows=costs_for(page),
         repo=repo_url.rstrip("/"),
         explore="../../explore/",
         **layout(page),
@@ -425,6 +427,7 @@ def protocol(*, site=True) -> str:
         "protocol",
         **settings,
         registry=groups,
+        cost_reports=reports(),
         score_rows=list(zip(*(s["tags"] for s in scales), strict=True)),
         scored=scored,
         explore="../explore/" if site else "",

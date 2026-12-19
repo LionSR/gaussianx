@@ -9,6 +9,29 @@
 - **{{ principle.title }}.** {{ principle.body }}
 {% endfor %}
 
+## Choosing a paper and its targets { #choosing-a-paper }
+
+{{ selection }}
+
+## Computational cost { #computational-cost }
+
+{{ resources }}
+{% for report in cost_reports %}
+
+### {{ report.title }}
+
+Through {{ report.as_of }}, {{ report.total.count }} allocations, {{ report.total.active }} still running at the observation time. The CPU total includes unsuccessful attempts. The separate Monte Carlo row includes shared runs.
+
+| Calculation | CPU core-hours | Of which unsuccessful | {{ report.device }} hours |
+| --- | ---: | ---: | ---: |
+{% for label, item in report.groups.items() -%}
+| {{ label }} | {{ "%.2f"|format(item.core / 3600) }} | {{ "%.2f"|format(item.failed / 3600) }} | {{ "%.3f"|format(item.gpu / 3600) }} |
+{% endfor -%}
+| **Total** | **{{ "%.2f"|format(report.total.core / 3600) }}** | **{{ "%.2f"|format(report.total.failed / 3600) }}** | **{{ "%.3f"|format(report.total.gpu / 3600) }}** |
+
+[Scope and timing method]({{ repo }}/tree/main/{{ report.folder }}) · [Paper and figure assignments]({{ repo }}/blob/main/{{ report.folder }}/record.yml) · [Individual allocations]({{ repo }}/blob/main/{{ report.folder }}/allocations.csv)
+{% endfor %}
+
 ## Classifying a reproduction { #classifying-a-reproduction }
 
 {{ classification }}
