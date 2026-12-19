@@ -42,7 +42,7 @@ modules: |-
   `gaussianx.models.hubbard_fed` (`optimize_hubbard_fed`, `fed_projected_observables`), `gaussianx.vqs.gaussian_sum` (`SlaterKet`, `GaussianSum`), `gaussianx.gaussian.pfaffian` (division-free $O(NN_e^2)$ SVD cofactors), `gaussianx.group` ($\mathrm{SU}(2)$ Wigner-$D$ Gauss–Legendre quadrature & $T_{\mathbf{r}} \times D_4$ space-group projectors) · **Benchmark script:** [reproduce_1408_2567.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/reproduce_1408_2567.py)
 
 compute: |-
-  Single CPU workstation (float64, 4 CPU threads) · local UHF-FED (1D $\beta$-quadrature) on $4 \times 4$ ($n \le 6$), $6 \times 6$ ($n = 4$), $8 \times 8$ ($n = 3$), and $16 \times 4$ ($N = 64, n = 3$) · companion GPU full-symmetry ($|G| = 256$) $4 \times 4$ VAP ($M \le 16$) in 1,122.5 s (18.7 min) · pass `--cluster` for $n = 10\text{–}40$ and GHF-FED.
+  Single CPU workstation (float64, 4 CPU threads) · local UHF-FED (1D $\beta$-quadrature) on $4 \times 4$ ($n \le 6$), $6 \times 6$ ($n = 4$), $8 \times 8$ ($n = 3$), and $16 \times 4$ ($N = 64, n = 3$) · pass `--cluster` for $n = 10\text{–}40$ and GHF-FED.
 
 measurements:
   tables: { metric: determinants, local: ≤6 }
@@ -68,6 +68,16 @@ notes:
       - role: resolution
         body: |-
           Pass `--cluster` to [reproduce_1408_2567.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/reproduce_1408_2567.py) to run $n = 10\text{–}40$ and GHF-FED on multi-core or GPU nodes.
+  - note: Do the stored $4\times 4$ numbers depend on the optimization path?
+    tags: [convergence]
+    refs: [tablei, fig2]
+    parts:
+      - role: observation
+        body: |-
+          Yes. The local runs stop each determinant's L-BFGS after 45 iterations, and on $4\times 4$ ($N_e = 14$, $U = 8t$) every determinant hits that cap, ending up to $0.06\,t$ per site above the value reached with 2000 iterations. Without the cap, seeds 814 and 815 still end in different minima, $0.07\,t$ apart in $E/N$ for the first determinant. A regeneration in December 2026 accordingly moved the stored [Fig. 2][fig2] FED errors by up to 1.7 percentage points and the $S(\mathbf{q})$ values by up to $0.006$, so the [Table I][tablei] and Fig. 2 numbers above are one optimization path, not converged values.
+      - role: resolution
+        body: |-
+          Queue run `rodriguez-uncapped` reruns this page without the iteration cap, from several starts per point, keeping the lowest energy and its convergence flag.
 
 content:
   - ledger:
