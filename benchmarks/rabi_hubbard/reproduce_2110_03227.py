@@ -267,18 +267,22 @@ class SuiteConfig(Config):
 # ---------------------------------------------------------------------------
 
 
-def _read_csv(path: Path, str_cols: set[str] | None = None) -> list[dict[str, Any]]:
-    str_cols = str_cols or set()
-    rows: list[dict[str, Any]] = []
+def _read_csv(path: Path) -> list[dict[str, Any]]:
+    """Rows of a saved CSV; a column is numeric when every non-empty entry parses (empty -> nan)."""
+
+    def number(v: str) -> float:
+        return float(v) if v != "" else float("nan")
+
     with path.open("r", newline="", encoding="utf-8") as fh:
-        for row in csv.DictReader(fh):
-            rows.append(
-                {
-                    k: (v if k in str_cols else (float(v) if v != "" else float("nan")))
-                    for k, v in row.items()
-                }
-            )
-    return rows
+        rows = list(csv.DictReader(fh))
+    numeric = set(rows[0]) if rows else set()
+    for row in rows:
+        for k in list(numeric):
+            try:
+                number(row[k])
+            except ValueError:
+                numeric.discard(k)
+    return [{k: number(v) if k in numeric else v for k, v in row.items()} for row in rows]
 
 
 # ---------------------------------------------------------------------------
@@ -835,15 +839,13 @@ def plot_all_figures() -> None:
     # Load saved CSV datasets
     n10_rows = _read_csv(BENCH_DIR / "qpt_exp_n10_pairs.csv")
     size_band_rows = _read_csv(BENCH_DIR / "qpt_exp_sizes_bands.csv")
-    unif_rows = _read_csv(BENCH_DIR / "qpt_uniform_scaling.csv", str_cols={"branch"})
+    unif_rows = _read_csv(BENCH_DIR / "qpt_uniform_scaling.csv")
     s2_rows = _read_csv(BENCH_DIR / "mode_calibration_s2.csv")
     s7_gs_rows = _read_csv(BENCH_DIR / "adiabatic_quench_s7.csv")
     s7_n2_rows = _read_csv(BENCH_DIR / "adiabatic_quench_n2_fock.csv")
-    ex2_rows = _read_csv(BENCH_DIR / "exact_dynamics_n2.csv", str_cols={"mode_basis"})
-    ex4_rows = _read_csv(BENCH_DIR / "exact_dynamics_n4.csv", str_cols={"mode_basis"})
-    ex4_cut_rows = _read_csv(
-        BENCH_DIR / "exact_dynamics_n4_cutoff_s8.csv", str_cols={"mode_basis", "cutoffs"}
-    )
+    ex2_rows = _read_csv(BENCH_DIR / "exact_dynamics_n2.csv")
+    ex4_rows = _read_csv(BENCH_DIR / "exact_dynamics_n4.csv")
+    ex4_cut_rows = _read_csv(BENCH_DIR / "exact_dynamics_n4_cutoff_s8.csv")
     td2_rows = _read_csv(BENCH_DIR / "td_ngsmps_n2.csv")
     td4_rows = _read_csv(BENCH_DIR / "td_ngsmps_n4.csv")
     td16_rows = _read_csv(BENCH_DIR / "td_ngsmps_n16.csv")
@@ -1533,7 +1535,7 @@ def _crossing(g: np.ndarray, small: np.ndarray, large: np.ndarray) -> float:
 def _uniform_scaling(cfg: SuiteConfig) -> None:
     """SM Fig. S5: complete the uniform chains, check the bond dimension, locate the crossings."""
     path = BENCH_DIR / "qpt_uniform_scaling.csv"
-    rows = _read_csv(path, str_cols={"branch"}) if path.exists() else []
+    rows = _read_csv(path) if path.exists() else []
     have = {(int(r["n_sites"]), round(float(r["g_over_gc"]), 6)) for r in rows}
     full_grid = UniformQPTChainTask().g_ratios
     for N in cfg.uniform_sizes:
