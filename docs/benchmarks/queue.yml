@@ -239,13 +239,15 @@ runs:
       grid_points: 1600
     baseline:
       bath_modes: { measurement: bath-modes, side: local }
-      grid_points: 1600
+      grid_points: 4800
     observables: [magnetization peaks]
     compare: >-
-      Runs at the target settings are on the page. Eighty modes do not converge the peaks, the peaks
-      depend on the unreported penalty strength (the density law follows its schedule), and the
-      Zeeman slope differs from the paper. Compare again with a converged basis once the penalty
-      strength and the tabulated scattering potentials are known (question rydberg-spin-traces).
+      The page shows the converged basis (160 modes, 4,800 grid points; 192 and 256 modes agree to
+      a few kHz). The paper used 80 modes, which leave the peaks up to 21% low against the
+      converged result. The peaks depend on the unreported penalty strength (the density law follows
+      its schedule), and in the field scan they sit on two lines that do not follow the paper's
+      shift. Compare again once the penalty strength and the tabulated scattering potentials are
+      known (question rydberg-spin-traces).
 
   ashida-revivals:
     group: resolution
@@ -258,10 +260,11 @@ runs:
       grid_points: 1600
     baseline:
       bath_modes: { measurement: bath-modes, side: local }
-      grid_points: 1600
+      grid_points: 4800
     observables: [late Ramsey revivals, magnetization spectra]
     compare: >-
-      Runs at the target settings are on the page. The revivals decay far more slowly than in the
+      The page shows the converged basis (160 modes, 4,800 grid points); the paper used 80 modes,
+      which leave the precession peaks up to 21% low against it. The revivals decay far more slowly than in the
       paper, also in the exact mean-field overlap. Compare again with the tabulated scattering
       potentials (question rydberg-spin-traces).
 

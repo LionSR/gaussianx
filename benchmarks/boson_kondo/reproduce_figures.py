@@ -6,7 +6,8 @@ Figs. 2, 3, 5(a) and 1905.09615 Fig. 2 and App. Fig. 1 read the `N_b = 80` CSV t
 
 - `points`: integrate one shard of `trajectory_points()` for a basis (`--n-modes`, `--n-grid`)
   and time-step scale; each trajectory is saved under `--points-dir`.
-- `merge`: write `boson_kondo_extra.npz` from the target basis (published `N_b = 80`), the
+- `merge`: write `boson_kondo_extra.npz` from the target basis (default `N_b = 160`, 4,800 grid points,
+  the converged basis; the papers used `N_b = 80`), the
   static m -> inf Monte Carlo, `convergence.csv` across all complete bases and `metrics.json`.
 - `plot`: render the 10 PDFs and WebPs from the saved files.
 """
@@ -959,8 +960,8 @@ def render_basis_convergence():
 def main():
     parser = argparse.ArgumentParser(description="1-to-1 figures for 1905.08523 & 1905.09615.")
     parser.add_argument("stage", choices=["points", "merge", "plot"])
-    parser.add_argument("--n-modes", type=int, default=80)
-    parser.add_argument("--n-grid", type=int, default=1600)
+    parser.add_argument("--n-modes", type=int, default=160)
+    parser.add_argument("--n-grid", type=int, default=4800)
     parser.add_argument("--dt-scale", type=float, default=1.0)
     parser.add_argument("--lam-scale", type=float, default=1.0)
     parser.add_argument("--lam-fixed", type=float, default=0.0, help="one App. C penalty (kHz) for every trajectory")

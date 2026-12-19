@@ -15,9 +15,10 @@ From the repository root (CPU, float64):
 
 ~~~sh
 # Real-time trajectories, one shard of trajectory_points() per process or Slurm array task.
-# Repeat for other bases (--n-modes, --n-grid) or a smaller step (--dt-scale 2) to check convergence,
+# The gallery uses the converged 160-mode basis. Repeat for other bases (--n-modes, --n-grid; the papers
+# used 80 and 1600) or a smaller step (--dt-scale 2) to check convergence,
 # with a scaled App. C penalty (--lam-scale) or a perturbed initial state (--perturb 1e-12) to check sensitivity.
-PYTHONPATH=src python benchmarks/boson_kondo/reproduce_figures.py points --n-modes 80 --n-grid 1600 --shards 8 --shard 0
+PYTHONPATH=src python benchmarks/boson_kondo/reproduce_figures.py points --n-modes 160 --n-grid 4800 --shards 32 --shard 0
 
 # Gallery cache (boson_kondo_extra.npz), convergence.csv/.npz and metrics.json from the saved trajectories
 PYTHONPATH=src python benchmarks/boson_kondo/reproduce_figures.py merge
