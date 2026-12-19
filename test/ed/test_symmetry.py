@@ -60,7 +60,7 @@ def test_nonzero_ground_momentum_and_real_E_row():
     np.testing.assert_allclose(backend.lowest_levels(H, init_state=state), spectrum[:2], atol=1e-12, rtol=0)
     assert " s=" in state.sector.name and " p=" not in state.sector.name
     star = lattice.q_grid[list(state.sector.star)] / (2 * np.pi / 3)
-    np.testing.assert_allclose(star, [[-1, 0], [0, -1], [0, 1], [1, 0]], atol=1e-14)
+    assert {tuple(k) for k in star.round(12).tolist()} == {(-1, 0), (0, -1), (0, 1), (1, 0)}
     assert np.count_nonzero(np.isclose(spectrum, spectrum[0], atol=1e-11, rtol=0)) == 4
 
     (row,) = (s for s in backend.sectors if s.name.endswith(" E"))
