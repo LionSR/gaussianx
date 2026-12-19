@@ -17,11 +17,11 @@ from gaussianx import cdw, holstein, sublattice
 
 with jax.enable_x64():
     m = holstein.nearest_neighbor((4, 4), omega_b=10.0, g=5.0)
-    s, steps, residual = sublattice.solve(m, T=0.2, mu=-5.0, pairing=1.0, staggered=0.1)
+    s = sublattice.solve(m, T=0.2, mu=-5.0, pairing=1.0, staggered=0.1).checked().value
     obs = sublattice.observables(s, m, T=0.2, mu=-5.0)
     Gamma_f = sublattice.nambu_covariance(sublattice.reference(s, m, T=0.2))
     m = holstein.nearest_neighbor((50, 50), omega_b=10.0, g=5.0)
-    s, steps, residual = cdw.solve(m, T=0.2)
+    s = cdw.solve(m, T=0.2).checked().value
     print(cdw.observables(s, m, T=0.2))
 ~~~
 

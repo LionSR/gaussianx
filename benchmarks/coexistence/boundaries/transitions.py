@@ -3,10 +3,11 @@
 from itertools import pairwise
 from pathlib import Path
 
+import jax
 import jax.numpy as jnp
 import tyro
 
-from benchmarks.coexistence.boundaries.criteria import NU, checkerboard, write, x64
+from benchmarks.coexistence.boundaries.criteria import NU, checkerboard, write
 from gaussianx import solvers
 from gaussianx.experiment import Config, sweep, table
 from gaussianx.models import holstein
@@ -87,6 +88,7 @@ def heat(point, _run):
     } | zeros
 
 
+@jax.enable_x64()
 def main(shard: tuple[int, int] | None = None, root: Path = HERE / "runs"):
     """Heat the uniform root at each coupling, each stored once under `root`.
 
@@ -95,7 +97,6 @@ def main(shard: tuple[int, int] | None = None, root: Path = HERE / "runs"):
             one task of a job array does. The table is written without it.
         root: Directory of the stored points.
     """
-    x64()
     runs = sweep(GRID, heat, shard=shard, root=root)
     if shard is None:
         write(HERE / "transitions.csv", table(runs).sort_values("g")[COLUMNS])

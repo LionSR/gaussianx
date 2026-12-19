@@ -46,8 +46,6 @@ from gaussianx.observable.fermion_rpa import (
 from gaussianx.observable.tangent import linearize
 from gaussianx.experiment import read_rows, write_rows
 
-jax.config.update("jax_enable_x64", True)
-
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 ASSETS = ROOT / "docs" / "assets" / "benchmarks" / "kraus_osborne_2012_dispersion"
@@ -654,6 +652,7 @@ def plot_all_figures() -> None:
     print("All 4 publication figures rendered to PDF and WebP cleanly.")
 
 
+@jax.enable_x64()
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--plot-only", action="store_true", help="Re-plot figures from saved CSV/NPZ data.")
