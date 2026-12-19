@@ -41,6 +41,7 @@ if str(REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from gaussianx import plotting  # noqa: E402
+from gaussianx.observable import spectra  # noqa: E402
 from gaussianx.experiment import (  # noqa: E402
     Choice,
     Config,
@@ -702,12 +703,9 @@ _GS_MANY = (0.035, 0.04, 0.05, 0.075, 0.1)
 
 def _crossing_time(t: np.ndarray, pops: np.ndarray) -> np.ndarray:
     """First time each population falls to 1/e, linearly interpolated. NaN if it never does."""
-    below = pops <= _INV_E
-    i = np.argmax(below, axis=-1)
-    p_hi = np.take_along_axis(pops, (i - 1)[..., None], axis=-1)[..., 0]
-    p_lo = np.take_along_axis(pops, i[..., None], axis=-1)[..., 0]
-    t_cross = t[i - 1] + (p_hi - _INV_E) / (p_hi - p_lo) * (t[i] - t[i - 1])
-    return np.where(below.any(axis=-1), t_cross, np.nan)
+    rows = np.reshape(pops, (-1, pops.shape[-1]))
+    times = [spectra.first_downward_zero(t, row, _INV_E) for row in rows]
+    return np.reshape(times, pops.shape[:-1])
 
 
 def _compute_stage6(cfg: LatticeSizeTask):
