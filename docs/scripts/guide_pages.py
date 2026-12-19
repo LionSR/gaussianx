@@ -67,7 +67,16 @@ def on_config(config, **kwargs):
         if isinstance(entry, dict) and "Benchmarks" in entry
     )
     at = section.index(PAPERS)
-    section[at : at + 1] = navigation(catalog())
+    [experiments] = (entry["Experiments"] for entry in config.nav if "Experiments" in entry)
+    [prefix] = experiments
+    topics = []
+    for group in navigation(catalog()):
+        [records] = group.values()
+        if next(iter(records[0].values())).startswith(prefix):
+            experiments[:] = records
+        else:
+            topics.append(group)
+    section[at : at + 1] = topics
     return config
 
 

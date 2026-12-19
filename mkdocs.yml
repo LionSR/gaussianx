@@ -132,4 +132,6 @@ nav:
       # listing the records it finds in docs/benchmarks/<topic>/.
       - benchmarks/*/
       - Full comparison table: benchmarks/table.md
+  - Experiments:
+      - benchmarks/experiments/
   - API reference: reference/
