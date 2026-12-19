@@ -15,6 +15,7 @@ from jax import Array
 
 from ... import driver
 from ..._state import VariationalState
+from ...results import SolveResult
 from ...dynamics import singlet_covariance, singlet_rhs
 from ...gaussian import bosons, fermions
 from .model import Model
@@ -192,8 +193,8 @@ def relax(
     dt: float = 0.02,
     tol: float | None = None,
     max_steps: int = 50_000,
-) -> tuple[State, int, float]:
-    """Relax to a stationary point, returning `(state, steps, speed)`.
+) -> SolveResult:
+    """Relax to a stationary point, returning an unchecked `SolveResult` with the state as `value`.
 
     Uses a default tolerance of $10^{-9}$ in `float64` and $10^{-4}$ in
     `float32`. Reduce `dt` for stiff phonons or low temperatures, and check
@@ -208,6 +209,6 @@ def relax(
         else driver.FreeEnergy(model, state, dt, T)
     )
     point = flow.solve(tol=tol, max_steps=max_steps)
-    if T > 0 and not point.state.is_mixed_interior():
+    if T > 0 and point.converged and not point.value.is_mixed_interior():
         raise RuntimeError("Invalid boson spectrum; reduce the integration step.")
     return point

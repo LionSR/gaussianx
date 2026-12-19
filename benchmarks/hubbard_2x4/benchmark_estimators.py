@@ -575,8 +575,8 @@ def solve_gaussian_baseline(
         )
         sol = driver.GroundState(H, sl0, solver="lbfgs", dt=0.2).solve(
             tol=1e-10, max_steps=600
-        )
-        out = (sol.state, _gaussian_reference_observables(sol.state, H, 0.0))
+        ).checked()
+        out = (sol.value, _gaussian_reference_observables(sol.value, H, 0.0))
         _GAUSSIAN_BASELINE_CACHE[cache_key] = out
         return out
 

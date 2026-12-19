@@ -71,6 +71,7 @@ from .._compat import replace
 from .. import driver, dynamics, fock, lattice, minimizers
 from ..gaussian import bosons, fermion_twist, fermions
 from ..observable import spectra
+from ..results import SolveResult
 from ..operator.terms import (
     OperatorSum,
     OperatorWord,
@@ -1326,8 +1327,7 @@ def solve_anderson_holstein_ground(
     retract_every: int = 50,
     real_equilibrium: bool | None = None,
     auto_static: bool = True,
-    raise_on_unconverged: bool = False,
-) -> driver.StationaryPoint[AndersonHolsteinState]:
+) -> SolveResult:
     r"""Relax `init` to a variational ground state of `H` via coupled imaginary-time TDVP.
 
     The default `"lbfgs"` minimizes the effective energy in local Cayley and
@@ -1340,6 +1340,9 @@ def solve_anderson_holstein_ground(
     use the $O(m^3)$ real SVD fast path in `fermion_parity_2pt`. When `auto_static=True`
     and $g = 0, \boldsymbol{\lambda} = \mathbf{0}$, automatically uses `static_frame=True`
     to skip the redundant moving-frame connection pass.
+
+    Returns an unchecked `SolveResult` whose `value` is the relaxed state and whose
+    `converged` flag records `residual <= tol`; call `checked()` to raise otherwise.
     """
     if real_equilibrium is None:
         is_real = (
@@ -1383,12 +1386,7 @@ def solve_anderson_holstein_ground(
         raise ValueError(f"Unknown method {method!r}; expected 'lbfgs' or 'rk4'.")
 
     steps_i, res_val = jax.device_get((steps_f, res_f))
-    if raise_on_unconverged and float(res_val) > tol:
-        raise RuntimeError(
-            f"solve_anderson_holstein_ground({method}) did not reach tol={tol:.3g} "
-            f"in {int(steps_i)} steps (residual={float(res_val):.3g})."
-        )
-    return driver.StationaryPoint(st_f, int(steps_i), float(res_val))
+    return SolveResult(st_f, float(res_val), int(steps_i), bool(res_val <= tol))
 
 
 def solve_anderson_holstein_best_ground(
@@ -1401,13 +1399,14 @@ def solve_anderson_holstein_best_ground(
     max_steps: int = 600,
     method: str = "lbfgs",
     mix_eps: float = 0.04,
-    raise_on_unconverged: bool = False,
-) -> driver.StationaryPoint[AndersonHolsteinState]:
+) -> SolveResult:
     r"""Relax occupied (`'occ'`), empty (`'empty'`), or `'both'` charge branches and return the lowest-energy state.
 
     Across the first-order Anderson–Holstein polaron crossover ($n_d \approx 2 \leftrightarrow n_d \approx 0$),
     both branches coexist as local variational minima in the same parity sector;
-    `branch="both"` relaxes both seeds and selects the lower variational energy.
+    `branch="both"` relaxes both seeds and selects the lower variational energy,
+    which it records as `objective`; its `converged` flag then requires both branches
+    to converge. Returns an unchecked `SolveResult`.
     """
     if branch not in ("occ", "empty", "both"):
         raise ValueError(f"Unknown branch {branch!r}; expected 'occ', 'empty', or 'both'.")
@@ -1420,7 +1419,6 @@ def solve_anderson_holstein_best_ground(
             tol=tol,
             max_steps=max_steps,
             method=method,
-            raise_on_unconverged=raise_on_unconverged,
         )
     if branch == "empty":
         seed = anderson_holstein_empty_seed(H, lam_init=lam_init, mix_eps=mix_eps)
@@ -1431,7 +1429,6 @@ def solve_anderson_holstein_best_ground(
             tol=tol,
             max_steps=max_steps,
             method=method,
-            raise_on_unconverged=raise_on_unconverged,
         )
     res_occ = solve_anderson_holstein_ground(
         H,
@@ -1440,7 +1437,6 @@ def solve_anderson_holstein_best_ground(
         tol=tol,
         max_steps=max_steps,
         method=method,
-        raise_on_unconverged=raise_on_unconverged,
     )
     res_emp = solve_anderson_holstein_ground(
         H,
@@ -1449,9 +1445,10 @@ def solve_anderson_holstein_best_ground(
         tol=tol,
         max_steps=max_steps,
         method=method,
-        raise_on_unconverged=raise_on_unconverged,
     )
-    return res_emp if float(H.energy(res_emp.state)) < float(H.energy(res_occ.state)) else res_occ
+    E_occ, E_emp = H.energy(res_occ.value), H.energy(res_emp.value)
+    best, E = (res_emp, E_emp) if float(E_emp) < float(E_occ) else (res_occ, E_occ)
+    return replace(best, objective=E, converged=res_occ.converged and res_emp.converged)
 
 
 # ---------------------------------------------------------------------------

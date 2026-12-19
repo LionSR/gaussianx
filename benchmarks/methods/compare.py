@@ -119,7 +119,7 @@ def main():
             else driver.FreeEnergy(H, y, dt=0.02, T=T)
         )
         out = run.run(1200)
-        ref, _, _ = holstein.relax(H, T)
+        ref = holstein.relax(H, T).checked().value
         assert_allclose(
             out.expect(H) - T * out.entropy(),
             ref.expect(H) - T * ref.entropy(),

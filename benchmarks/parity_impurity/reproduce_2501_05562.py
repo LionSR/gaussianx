@@ -246,7 +246,7 @@ def d4_solve_ground(
     Raises if the solve does not reach `tol`: no figure uses an unconverged state.
     """
     H = kp.sc_kondo_square_2d_d4(geom.L, U, J, fixed_parity=parity_sign)
-    state = kp.solve_d4_ground(H, init, tol=tol, max_steps=max_steps, raise_on_unconverged=True).state
+    state = kp.solve_d4_ground(H, init, tol=tol, max_steps=max_steps).checked().value
     E, Delta_orb, chi_orb, sum_chi, mz = _d4_observables(H, state)
     Delta_orb = np.asarray(Delta_orb).real
     if Delta_orb[geom.n_orb // 2] < 0.0:
@@ -537,7 +537,7 @@ def _two_lead_sc_batch_worker(batch: list[tuple]) -> list[dict]:
                     C_full[N:, :N] = -0.5 * P_p
                     st_seed = FermionGaussian.from_density(jnp.asarray(C_full))
                     H_eq0 = kp.two_lead_kondo_chain(L_lead, J, J, V_bias=0.0, folded=False, sigma_x_imp=1.0)
-                    st0_u0 = kp.solve_parity_ground(H_eq0, st_seed, dt=0.05, tol=1e-7, max_steps=4000, raise_on_unconverged=True).state
+                    st0_u0 = kp.solve_parity_ground(H_eq0, st_seed, dt=0.05, tol=1e-7, max_steps=4000).checked().value
                     gs_cache[gs_key] = st0_u0.Gamma_f.astype(jnp.complex128)
                 Gf0_u0 = gs_cache[gs_key]
 
@@ -607,8 +607,8 @@ def _two_lead_sc_batch_worker(batch: list[tuple]) -> list[dict]:
                     split_index=L_lead,
                 )
                 seed = d_seed if parity_sign > 0 else s_seed
-                res_eq = kp.solve_parity_ground(H_eq, seed, dt=0.05, tol=1e-6, max_steps=4000, raise_on_unconverged=True)
-                st0 = res_eq.state
+                res_eq = kp.solve_parity_ground(H_eq, seed, dt=0.05, tol=1e-6, max_steps=4000).checked()
+                st0 = res_eq.value
                 d0_prof = np.asarray(U * jnp.diagonal(st0.Gamma_f[:N, 2 * N + N :])).real
                 if d0_prof[max(2, L_lead // 2)] < 0:
                     ph = jnp.concatenate([jnp.full(2 * N, 1j), jnp.full(2 * N, -1j)])
@@ -851,19 +851,19 @@ def chain_seeds(N: int, U: float):
 def chain_gap(N: int, U: float) -> float:
     """Bulk gap of the 1D chain: mean |Delta_j| around the quarter-chain sites of the decoupled (J = 0) doublet."""
     H0 = kp.sc_kondo_chain(N, U, 0.0)
-    rb = kp.solve_parity_ground(H0, chain_seeds(N, U)[0], tol=1e-6, max_steps=4000, raise_on_unconverged=True)
+    rb = kp.solve_parity_ground(H0, chain_seeds(N, U)[0], tol=1e-6, max_steps=4000).checked()
     c1 = N // 2
-    return float(np.mean(np.abs(np.asarray(H0.pairing_profile(rb.state))[c1 // 2 - 2 : c1 // 2 + 3])))
+    return float(np.mean(np.abs(np.asarray(H0.pairing_profile(rb.value))[c1 // 2 - 2 : c1 // 2 + 3])))
 
 
 def chain_point(N: int, U: float, J: float, seeds=None) -> dict:
     """Doublet and singlet ground states of the 1D chain at (U, J), each solved from its BCS parity seed."""
     ds, ss = seeds if seeds is not None else chain_seeds(N, U)
     H = kp.sc_kondo_chain(N, U, J)
-    rd = kp.solve_parity_ground(H, ds, tol=1e-6, max_steps=4000, raise_on_unconverged=True)
-    rs = kp.solve_parity_ground(H, ss, tol=1e-6, max_steps=4000, raise_on_unconverged=True)
-    Ed, Es = float(H.energy(rd.state)), float(H.energy(rs.state))
-    st_gs = rs.state if Es < Ed else rd.state
+    rd = kp.solve_parity_ground(H, ds, tol=1e-6, max_steps=4000).checked()
+    rs = kp.solve_parity_ground(H, ss, tol=1e-6, max_steps=4000).checked()
+    Ed, Es = float(H.energy(rd.value)), float(H.energy(rs.value))
+    st_gs = rs.value if Es < Ed else rd.value
     sc = H.spin_correlations(st_gs)
     w_abs = np.abs(np.asarray(sc.chi).real)
     c1 = N // 2
@@ -1624,10 +1624,10 @@ def _fig5_u_worker(batch: list[tuple[int, float]]) -> list[dict]:
             for J in J_grid:
                 Hd = FixedParityTwoLeadSCHamiltonian.create(L_lead, U, float(J), parity_sign=1)
                 Hs = FixedParityTwoLeadSCHamiltonian.create(L_lead, U, float(J), parity_sign=-1)
-                rd = kp.solve_parity_ground(Hd, cur_d, tol=1e-6, max_steps=4000, raise_on_unconverged=True)
-                rs = kp.solve_parity_ground(Hs, cur_s, tol=1e-6, max_steps=4000, raise_on_unconverged=True)
-                cur_d, cur_s = rd.state, rs.state
-                dE.append(float(Hs.energy(rs.state)) - float(Hd.energy(rd.state)))
+                rd = kp.solve_parity_ground(Hd, cur_d, tol=1e-6, max_steps=4000).checked()
+                rs = kp.solve_parity_ground(Hs, cur_s, tol=1e-6, max_steps=4000).checked()
+                cur_d, cur_s = rd.value, rs.value
+                dE.append(float(Hs.energy(rs.value)) - float(Hd.energy(rd.value)))
             jc = spectra.first_downward_zero(J_grid, np.array(dE))
             print(f"  [Fig 5a 2L J_c L={L_lead}] U={U:.1f}: J_c={jc:.4f}")
             rows.append({"L_lead": L_lead, "U": U, "J_c": jc})
@@ -1716,8 +1716,8 @@ def run_fig6(L_lead: int = 32, workers: int = 6) -> None:
     for U in [1.4, 1.8, 2.0, 2.4, 2.8]:
         H0 = kp.sc_kondo_chain(2 * L_lead + 1, U, 0.0)
         ds, _ = kp.bcs_parity_seeds(H0.h_bath, U, L_lead, pi_shift_even=False, pi_shift_odd=False)
-        rb = kp.solve_parity_ground(H0, ds, tol=1e-6, max_steps=4000, raise_on_unconverged=True)
-        dp = np.asarray(H0.pairing_profile(rb.state)).real
+        rb = kp.solve_parity_ground(H0, ds, tol=1e-6, max_steps=4000).checked()
+        dp = np.asarray(H0.pairing_profile(rb.value)).real
         two_delta[U] = 2.0 * float(np.mean(np.abs(dp[L_lead // 2 - 2 : L_lead // 2 + 3])))
     for U in U_scan_d:
         td = two_delta[U]
@@ -2124,13 +2124,13 @@ def fig11_kondo_temperatures() -> list[dict]:
         rows, prev = [], seed
         for JK in J_K_grid:
             H0, H1 = make_H(JK, 0.0), make_H(JK, dh)
-            r0 = kp.solve_parity_ground(H0, prev, tol=1e-8, max_steps=4000, raise_on_unconverged=True)
-            sum_chi = float(H0.spin_correlations(r0.state).sum_chi)
+            r0 = kp.solve_parity_ground(H0, prev, tol=1e-8, max_steps=4000).checked()
+            sum_chi = float(H0.spin_correlations(r0.value).sum_chi)
             if sum_chi > -0.5:
                 raise RuntimeError(f"{geom} J_K={JK}: hz = 0 state is not the singlet (sum_chi = {sum_chi:+.4f})")
-            r1 = kp.solve_parity_ground(H1, r0.state, tol=1e-8, max_steps=4000, raise_on_unconverged=True)
-            prev = r0.state
-            chi = abs(float(H1.impurity_sz(r1.state)) - float(H0.impurity_sz(r0.state))) / dh
+            r1 = kp.solve_parity_ground(H1, r0.value, tol=1e-8, max_steps=4000).checked()
+            prev = r0.value
+            chi = abs(float(H1.impurity_sz(r1.value)) - float(H0.impurity_sz(r0.value))) / dh
             rows.append({"geom": geom, "J_K": JK, "T_K": 1.0 / (4.0 * chi), "sum_chi": sum_chi})
         return rows
 
@@ -2168,7 +2168,7 @@ def fig11_gaps(N_1d: int, size_2d: int) -> list[dict]:
     d4 = kp.build_d4_square_geometry(size_2d)
     centre = d4.grid_oid[size_2d // 2, size_2d // 2]
     for U in np.linspace(0.8, 6.2, 16):
-        rows_gap.append({"geom": "2D", "U": float(U), "Delta": float(kp.d4_sc_bulk_gap(d4, float(U), n_iter=4000, raise_on_unconverged=True)[centre])})
+        rows_gap.append({"geom": "2D", "U": float(U), "Delta": float(kp.d4_sc_bulk_gap(d4, float(U), n_iter=4000).checked().value[centre])})
     return rows_gap
 
 

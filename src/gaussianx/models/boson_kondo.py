@@ -845,7 +845,8 @@ def solve_ground_state(
     before the residual reaches `tol`.
     """
     if ftol is None:
-        return GroundState(H, state0, dt=dt).solve(tol=tol, max_steps=max_steps)
+        res = GroundState(H, state0, dt=dt).solve(tol=tol, max_steps=max_steps).checked()
+        return StationaryPoint(res.value, res.steps, res.residual)
 
     dtype = state0.Delta_R.dtype
     st_f, steps, residual, converged = jax.device_get(
