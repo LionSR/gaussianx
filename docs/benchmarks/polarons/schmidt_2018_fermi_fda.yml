@@ -72,24 +72,26 @@ notes:
       ]
     body: |-
       1. **RF spectral sum rule (factor of 2):** Eqs. [(8)][eq8], [(9)][eq9], [(41)][eq41], and [(B2)][eqb2] print $A(\omega) = 2\mathrm{Re}\int_0^\infty dt\, e^{i\omega t} S(t)$ (area $2\pi$), whereas Braaten's OPE [Eq. (44)][eq44] and the plotted curves in Figs. [5][fig5], [18][fig18], and [19][fig19] use $A(\omega) = \mathrm{Re}\int_0^\infty dt\, e^{i\omega t} S(t)$ (area $\pi$, half of the printed equation).
-      2. **Fig. 5(b) (`InverseRFSingle2.pdf`) caption vs. plotted scattering length:** The caption specifies $1/(k_F a) = -0.1$ at $k_F r^* = 0.71$ (where exact Fumi thresholds are $-0.584\,\epsilon_F$ and $+0.416\,\epsilon_F$, as in [Fig. 7(b)][fig7]). However, printed Fig. 5(b) shows low-$T$ edges at $-0.72\,\epsilon_F$ and $+0.31\,\epsilon_F$ and a $T=0.16$ peak of $8.06$ at $+0.30\,\epsilon_F$ (plot readings), which agree with $1/(k_F a) = +0.10$ ($E_{\mathrm{mol}} = -0.695\,\epsilon_F$, $E_{\mathrm{rep}} = +0.314\,\epsilon_F$, peak $7.69$ at $+0.302\,\epsilon_F$). Both $-0.10$ and $+0.10$ are shown in our Fig. 5(b) panel.
-      3. **[Fig. 11(c)][fig11] (`BosonizationPowerLaw2.pdf`) caption vs. plotted scattering length:** The caption states `$1/(k_F a) = 2$, $k_F r^* = 0$` (which gives a slow, nearly single-frequency oscillation with $|S| \approx 0.85\text{–}0.90$), whereas the published panel (c) shows two-frequency beating with peak $|S| \approx 0.55$ at $t\epsilon_F \approx 14$, matching $k_F a = 2 \Leftrightarrow 1/(k_F a) = +0.5$.
+      2. **Fig. 5(b) (`InverseRFSingle2.pdf`) caption vs. plotted scattering length:** The caption specifies $1/(k_F a) = -0.1$ at $k_F r^* = 0.71$ (where exact Fumi thresholds are $-0.584\,\epsilon_F$ and $+0.416\,\epsilon_F$, as in [Fig. 7(b)][fig7]). However, printed Fig. 5(b) shows low-$T$ edges at $-0.72\,\epsilon_F$ and $+0.31\,\epsilon_F$ and a $T=0.16$ peak of $8.06$ at $+0.30\,\epsilon_F$ (plot readings), which agree by eye with $1/(k_F a) = +0.10$ (from an earlier run, not in the saved data: $E_{\mathrm{mol}} = -0.695\,\epsilon_F$, $E_{\mathrm{rep}} = +0.314\,\epsilon_F$, peak $7.69$ at $+0.302\,\epsilon_F$). Our Fig. 5(b) panel shows $-0.10$ at both temperatures and $+0.10$ at $T/T_F = 0.16$ only.
+      3. **[Fig. 11(c)][fig11] (`BosonizationPowerLaw2.pdf`) caption vs. plotted scattering length:** The caption states `$1/(k_F a) = 2$, $k_F r^* = 0$` (which gives a slow, nearly single-frequency oscillation with $|S| \approx 0.85\text{–}0.90$), whereas the published panel (c) shows two-frequency beating with peak $|S| \approx 0.55$ at $t\epsilon_F \approx 14$, which agrees by eye with $k_F a = 2 \Leftrightarrow 1/(k_F a) = +0.5$.
       4. **[Fig. 16][fig16] (`UniversalRelation.pdf`) y-axis dimension:** Prints $(\sqrt{\gamma_L} + \sqrt{\gamma_{SL}})/\epsilon_F$; since $\gamma \sim \epsilon_F$, the plotted quantity is $(\sqrt{\gamma_L} + \sqrt{\gamma_{SL}})/\sqrt{\epsilon_F} = \sqrt{\pi T/T_F}$ (reaching $1.253$ at $T/T_F = 0.5$).
       5. **Text and caption differences.** [Sec. V.A][secva] prints "$k_F r^* \ll 1$" for narrow resonances (should be $k_F r^* \gg 1$); [Sec. VI.B][secvib] prints "$k_F a_i = -0.5, k_F a_f = -4$" (missing `1/`, correctly given in Fig. 19's caption); [Fig. 17][fig17] caption labels both panels (b) and (c) as `(b)`.
 
   - note: Fixed scale of the bottom-of-band weights in Fig. 11(e, f)
-    tags: [s3, c4, inferred, convention]
+    tags: [s3, c4, inferred, missing, convention]
     refs: ['fig11(e,f)']
     question:
       id: schmidt-fda-bottom-band-scale
-      needs: compute
-      target: { bottom_band_factor: normalization of Eq. (15) }
-      observables: [bottom-of-band weight amplitudes]
+      needs: source
+      target: { weight_scale: the authors' rescaling of the fitted weights }
+      observables: [absolute scale of the bottom-of-band weights]
     body: |-
-      The branch fits for [Fig. 11][fig11] (`_fit_branches_ab` and `_fit_branches_c` in [reproduce_1702_08587.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/fermi_polaron/reproduce_1702_08587.py)) multiply the bottom-of-band factor $S_{-1}^{(\mathrm{FB})}(t)$ by a fixed $1/0.25 = 4$. The code chooses this factor to match the visual scale of the published panel (e).
+      The branch fits for [Fig. 11][fig11] (`_fit_branches_ab` and `_fit_branches_c` in [reproduce_1702_08587.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/fermi_polaron/reproduce_1702_08587.py)) multiply the bottom-of-band factor $S_{-1}^{(\mathrm{FB})}(t)$ by a fixed $1/0.25 = 4$. The code sets this factor by eye to match the scale of the published panel (e), and panel (f) reuses the same factor.
 
-      The fits are linear in the weights. The factor therefore divides the fitted $\lvert\tilde{C}_B\rvert$ in panel (e) and $\lvert\tilde{C}_{B2}\rvert$ in panel (f) by 4. It leaves the fitted traces in panels (a–c), the other weights and the power-law slopes unchanged. The absolute amplitudes of these two weights agree with the published panels by construction.
-    next_check: Normalize $S_{-1}^{(\mathrm{FB})}(t)$ as in Eq. (15), remove the factor and rerun Fig. 11(e, f).
+      The fits are linear in the weights, so the factor divides the fitted $\lvert\tilde{C}_B\rvert$ in panel (e) and $\lvert\tilde{C}_{B2}\rvert$ in panel (f) by 4 and leaves the fitted traces in panels (a–c) and the other weights unchanged. In panel (e) the absolute scale of $\lvert\tilde{C}_B\rvert$ therefore agrees with the published panel by construction. Panel (f) was not tuned: our $\lvert\tilde{C}_{B2}\rvert$ is about $0.05$ at $T/T_F = 0.006$ against about $0.03$ in the published panel, with a different shape.
+
+      In the pinned v2, printed Eq. (15) is $\gamma_{\max}=\frac{\pi}{4}T$, not the bottom-of-band factor (in v1, Eq. (15) is the Lehmann sum for $S(t)$), so the "Eq. 15" in the `bosonization_fb_integral` docstring is a mislabel. The factor is Eq. (22), $S_{-1}^{\rm (FB)}(t) \propto\int_0^\infty \frac{dE}{\sqrt{\epsilon_F E}} \sin^2\delta(E)\, e^{iEt}$, printed without a prefactor, and its normalized form is Eq. (D13), $S_{-1}^{\rm (FB)}(t)=\frac{1}{\pi}\int_0^\infty \frac{dE}{\sqrt{E\epsilon_F}} \sin^2 \delta(E)\, e^{i E t}$. Neither accounts for the script's factor $1/0.25 = 4$: at $T/T_F = 0.05$ in panel (e) the fitted $\lvert\tilde C_B\rvert$ is $0.086$, $0.345$ and $1.08$ with the script's factor, the bare Eq. (22) integral and Eq. (D13), against $\lvert\tilde C_A\rvert = 0.386$ in all three. The paper fits rescaled coefficients $\tilde C_\alpha$ that absorb any constant (and the Fermi-surface envelope convention differs by $(2\pi)^\alpha$), so no printed normalization fixes the published absolute scale of these weights.
+    next_check: Compare only ratios or slopes of the weights in Fig. 11(e, f), or obtain the authors' rescaling of $\tilde C_\alpha$.
 
 content:
   - ledger:
@@ -114,7 +116,7 @@ content:
           description: Reverse RF spectral cuts at $T/T_F \in \{0.01, 0.16\}$, $k_F r^* = 0.71$, $1/(k_F a) \in \{-0.91, -0.1, 1.0\}$
           refs: [fig5]
           tags: [partial, labels]
-          detail: Panel (b) adds $1/(k_F a) = +0.10$, which fits the printed curve, beside the caption's $-0.10$ [#147](https://github.com/LionSR/gaussianx/issues/147)
+          detail: Panel (b) adds $1/(k_F a) = +0.10$ at $T/T_F = 0.16$ only, which resembles the printed curve, beside the caption's $-0.10$ at both temperatures [#147](https://github.com/LionSR/gaussianx/issues/147)
         - item: Fig. 6 (`NewIllustration`)
           description: Conceptual single-particle level rearrangement diagram
           tags: [schematic]
@@ -142,7 +144,7 @@ content:
           description: Complex $S(t)$ bosonization fits across all 3 regimes and log-log thermal weight scaling $\lvert \tilde{C}_\alpha(T)\rvert \propto T^{(\delta_F/\pi - n)^2}$
           refs: [fig11]
           tags: [partial, labels, convention]
-          detail: Panel (c) runs at $1/(k_F a) = +0.5$, not the caption's $2$ [#147](https://github.com/LionSR/gaussianx/issues/147). A fixed factor sets the scale of $\lvert\tilde{C}_B\rvert$ in (e) and $\lvert\tilde{C}_{B2}\rvert$ in (f).
+          detail: Panel (c) runs at $1/(k_F a) = +0.5$, not the caption's $2$ [#147](https://github.com/LionSR/gaussianx/issues/147). A fixed factor, set by eye for (e) and reused in (f), sets the scale of $\lvert\tilde{C}_B\rvert$ in (e) and $\lvert\tilde{C}_{B2}\rvert$ in (f).
         - item: Fig. 12 (`SEvolutions`)
           description: Ramsey contrast $\lvert S(t)\rvert$ for $T/T_F \in \{0, 0.01, 0.05, 0.1, 0.2\}$ and thermal-weight extrapolation $\tilde{C}_A(T)$
           refs: [fig12]
@@ -206,7 +208,7 @@ content:
         image: schmidt_2018_fermi_fda/repro_1702_fig03_phaseshift.webp
         alt: gaussianx 1702.08587 Fig. 3
       result: |-
-        Exact `hfda.scattering_phase_shift` matching $\delta_F > \pi/2$ in the mixed regime ($-k_F r^* < 1/(k_F a) < 0$) and the $\pi$ jump onto $\delta_k < 0$ in the repulsive regime.
+        Exact `hfda.scattering_phase_shift` shows $\delta_F > \pi/2$ in the mixed regime ($-k_F r^* < 1/(k_F a) < 0$) and the $\pi$ jump onto $\delta_k < 0$ in the repulsive regime, as in the published panels. The comparison is visual.
 
   - section: Figure 4 — Finite-Temperature Reverse RF Absorption Map
 
@@ -222,7 +224,7 @@ content:
         image: schmidt_2018_fermi_fda/repro_1702_fig04_inv_spec_map.webp
         alt: gaussianx 1702.08587 Fig. 4
       result: |-
-        Exact two-channel FDA map over 89 values of $1/(k_F a) \in [-2.2, 2.2]$ on a composite radial box ($R = 240$), matching the attractive branch, broad mixed-regime crossover, sharp repulsive branch, and Fumi onset curves (experimental data not redistributed).
+        Exact two-channel FDA map over 89 values of $1/(k_F a) \in [-2.2, 2.2]$ on a composite radial box ($R = 240$) shows the attractive branch, the broad mixed-regime crossover, the sharp repulsive branch and the Fumi onset curves of the published theory panel; the comparison is visual (experimental data not redistributed).
 
   - section: Figure 5 — Reverse RF Spectral Cuts Across Interaction Regimes
 
@@ -238,7 +240,7 @@ content:
         image: schmidt_2018_fermi_fda/repro_1702_fig05_inverse_rf.webp
         alt: gaussianx 1702.08587 Fig. 5
       result: |-
-        Exact FDA curves with area $\pi$ (`area="pi"`). In panel (b), the solid red curve shows the caption's literal $1/(k_F a) = -0.10$ while the dotted gray curve overlays $1/(k_F a) = +0.10$ matching printed Fig. 5(b) (comparison [#147](https://github.com/LionSR/gaussianx/issues/147)).
+        Exact FDA curves with area $\pi$ (`area="pi"`). In panel (b), the solid red curve shows the caption's literal $1/(k_F a) = -0.10$ while the dotted gray curve overlays $1/(k_F a) = +0.10$ at $T/T_F = 0.16$, which resembles printed Fig. 5(b) by eye (comparison [#147](https://github.com/LionSR/gaussianx/issues/147)).
 
   - section: Figure 7 — Standard RF Spectral Cuts Across Interaction Regimes
 
@@ -255,7 +257,7 @@ content:
         image: schmidt_2018_fermi_fda/repro_1702_fig07_standard_rf.webp
         alt: gaussianx 1702.08587 Fig. 7
       result: |-
-        Zero-aliasing `heavy_polaron_standard_ramsey` ($k_{\max}=15$, $\Delta t = 0.01$) normalized to unit open-channel initial weight $z_{\mathrm{open}} = 1 - \langle m^\dagger m\rangle_{\mathrm{GS}}$ ($0.835, 0.636, 0.429$). Reproduces all three Fumi/molecular breakup thresholds ($+0.275, +0.584, +1.317\,\epsilon_F$) and high-frequency tails; in panel (c), the exact $\rho=0$ two-channel open-channel fraction puts $\sim 40\%$ of area $\pi$ inside $[1, 3]\,\epsilon_F$.
+        Zero-aliasing `heavy_polaron_standard_ramsey` ($k_{\max}=15$, $\Delta t = 0.01$) normalized to unit open-channel initial weight $z_{\mathrm{open}} = 1 - \langle m^\dagger m\rangle_{\mathrm{GS}}$ ($0.835, 0.636, 0.429$). Shows the three Fumi/molecular breakup thresholds ($+0.275, +0.584, +1.317\,\epsilon_F$) and the high-frequency tails of the published panels by eye; in panel (c), the exact $\rho=0$ two-channel open-channel fraction puts $\sim 40\%$ of area $\pi$ inside $[1, 3]\,\epsilon_F$.
 
   - section: Figure 8 — Real-Time Ramsey & Spin-Echo Quantum-to-Thermal Crossover
 
@@ -323,7 +325,7 @@ content:
         image: schmidt_2018_fermi_fda/repro_1702_fig11_bosonization.webp
         alt: gaussianx 1702.08587 Fig. 11
       result: |-
-        Complex linear least-squares extraction against exact `bosonization_fs_branch` and contour-rotated `bosonization_fb_integral` fits the three oscillating traces in panels (a–c) and gives the distinct OC power-law slopes in panels (d–f). The comparison is visual. In panels (e) and (f) a fixed factor of 4 on the bottom-of-band basis sets the absolute scale of $\lvert\tilde{C}_B\rvert$ and $\lvert\tilde{C}_{B2}\rvert$, so those amplitudes agree with the published panels by construction; only their slopes are tested. Panel (c) uses $k_F a = 2 \Leftrightarrow 1/(k_F a) = +0.5$ to match the published beating pattern (caption comparison [#147](https://github.com/LionSR/gaussianx/issues/147)).
+        Complex linear least-squares extraction against exact `bosonization_fs_branch` and contour-rotated `bosonization_fb_integral` fits the three oscillating traces in panels (a–c). The comparison with the published panels is visual. $\lvert\tilde{C}_A\rvert$ in (d) and (e) and $\lvert\tilde{C}_{A1}\rvert$, $\lvert\tilde{C}_{B1}\rvert$ in (f) follow their power-law lines. $\lvert\tilde{C}_{B2}\rvert$ in (f) does not: it falls from about $0.05$ to $0.025$ up to $T/T_F \approx 0.13$ and then rises. $\lvert\tilde{C}_B\rvert$ in (e) is flat or falling for $T/T_F \lesssim 0.013$, where the published points follow the line. A fixed factor of 4 on the bottom-of-band basis, set by eye to match panel (e) and reused in (f), sets the absolute scale of $\lvert\tilde{C}_B\rvert$ and $\lvert\tilde{C}_{B2}\rvert$ (see the note). Panel (c) uses $k_F a = 2 \Leftrightarrow 1/(k_F a) = +0.5$, which resembles the published beating pattern (caption comparison [#147](https://github.com/LionSR/gaussianx/issues/147)).
 
   - section: Figure 12 — Thermal Decay and Thermal Weight $\tilde{C}_A(T)$ Extrapolation
 
@@ -408,7 +410,7 @@ content:
         image: schmidt_2018_fermi_fda/repro_1702_fig16_universal_scaling.webp
         alt: gaussianx 1702.08587 Fig. 16
       result: |-
-        Exact collapse onto $\sqrt{\pi T/T_F}$ up to $T/T_F \approx 0.25$ and exact divergence ordering ($-1.5$ above, $+0.5$ slightly below, $-0.5$ lowest) up to $T/T_F = 0.5$. Corrects the printed y-axis dimension `/\epsilon_F` to `/\sqrt{\epsilon_F}` (comparison [#147](https://github.com/LionSR/gaussianx/issues/147)).
+        Our Toeplitz curves collapse onto $\sqrt{\pi T/T_F}$ up to $T/T_F \approx 0.25$ and then separate in the order of the published panel ($-1.5$ above, $+0.5$ slightly below, $-0.5$ lowest) up to $T/T_F = 0.5$. The comparison is visual. Corrects the printed y-axis dimension `/\epsilon_F` to `/\sqrt{\epsilon_F}` (comparison [#147](https://github.com/LionSR/gaussianx/issues/147)).
 
   - section: Figure 17 — Decoherence Rates & Spin-Echo Dynamics at Cetina et al. Parameters
 
@@ -424,7 +426,7 @@ content:
         image: schmidt_2018_fermi_fda/repro_1702_fig17_exp_comparison.webp
         alt: gaussianx 1702.08587 Fig. 17
       result: |-
-        Reproduces all theory curves including the identical Ramsey/spin-echo decay at $-2.1$ and the deep oscillatory spin-echo minima around $t\epsilon_F \approx 11$ and $22$ at $-0.15$ (experimental Cetina et al. points not redistributed).
+        The theory curves resemble the published panels by eye, including the identical Ramsey/spin-echo decay at $-2.1$ and the deep oscillatory spin-echo minima around $t\epsilon_F \approx 11$ and $22$ at $-0.15$ (experimental Cetina et al. points not redistributed).
 
   - section: Figure 18 — RF Spectra with Finite Initial and Final State Interactions
 

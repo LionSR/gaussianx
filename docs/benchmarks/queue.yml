@@ -569,10 +569,10 @@ checks:
   schmidt-fda-digitized-curves:
     page: ramsey
     anchor: figure-3-scattering-phase-shift-in-the-three-interaction-regimes
-    refs: [fig3, fig7, fig8, fig9, fig10, fig12, fig13, fig14, fig15, fig16, fig19, fig20]
+    refs: [fig3, fig7, fig8, fig9, fig10, fig12, fig13, fig14, fig15, fig16, fig18, fig19, fig20]
     needs: data
     target:
-      panels: Figs. 3, 7–10, 12–16, 19 and 20
+      panels: Figs. 3, 7–10, 12–16 and 18–20
       source: digitized published curves or the authors' data
     observables: [phase shifts, RF spectra, Ramsey contrast, decoherence rates]
     compare: Report the largest difference from the computed curves. The present comparison is by eye.
