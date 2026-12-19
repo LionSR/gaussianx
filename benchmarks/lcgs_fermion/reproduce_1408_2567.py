@@ -14,6 +14,8 @@ Tables I-II with the published determinant counts, one row per call (22 rows, ea
 from its checkpoint under runs/1408_basis/), then collect the energies and plot them:
     PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_1408_2567.py --basis-row 0
     PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_1408_2567.py --basis-row 0 --run replay
+    PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_1408_2567.py --basis-row 0 --from-step 10
+    PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_1408_2567.py --basis-row 0 --reevaluate
     PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_1408_2567.py --collect-basis
 """
 
@@ -26,12 +28,14 @@ from pathlib import Path
 import time
 
 import jax
+import jax.numpy as jnp
 import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d import Axes3D  # noqa: F401
 import numpy as np
 
 from gaussianx import plotting
 from gaussianx.experiment import read_rows, write_rows
+from gaussianx.minimizers import solve_generalized_eigen
 from gaussianx.models.hubbard_fed import (
     HubbardFEDSpec,
     fed_intrinsic_densities,
@@ -84,6 +88,8 @@ BASIS_ROWS = [("ghf", U, Ne, irrep, n, float(e_pub), ed) for U, Ne, irrep, _, _,
     ("uhf", U, Ne, irrep, n, e_pub / 16.0, ed / 16.0) for U, Ne, irrep, e_pub, n, _, _, ed in TABLE2_SPEC
 ]
 BASIS_MAX_ITER = 200
+# Relative overlap cuts at which `--reevaluate` solves every leading block of a grown basis
+REEVALUATE_CUTS = (1e-9, 1e-11, 1e-13)
 
 # Exact published Fig. 2 half-filled 4x4 ED energies per site (Dagotto/Fano/Neuscamman)
 FIG2_ED_PER_SITE = {2: -1.1684, 4: -0.85137, 8: -0.5293, 12: -0.3745, 16: -0.2877}
@@ -274,20 +280,24 @@ def _basis_run(index: int, run: str = "grow") -> tuple[Path, int, int]:
     return BASIS_DIR / f"{stem}.npz", 100 * U + Ne + offset, BASIS_MAX_ITER * multiple
 
 
-def compute_basis_row(index: int, run: str = "grow") -> None:
+def compute_basis_row(index: int, run: str = "grow", from_step: int | None = None) -> None:
     """Grow one published basis of Tables I-II, checkpointing the determinants after every step.
 
-    Steps saved before iteration counts were recorded, and steps a replay keeps fixed, count `-1` iterations."""
+    Steps saved before iteration counts were recorded, and steps a replay keeps fixed, count `-1` iterations.
+    `from_step` drops the saved determinants from that step (counted from 1) on and grows them again. The
+    overlap cut of every step's energy is saved once the basis is complete."""
     ansatz, U, Ne, irrep, n, _, _ = BASIS_ROWS[index]
     path, seed, max_iter = _basis_run(index, run)
-    saved = np.load(path) if path.exists() else {}
+    saved = dict(np.load(path)) if path.exists() else {}
+    if from_step is not None:
+        saved = {key: value[: from_step - 1] for key, value in saved.items() if key != "overlap_cut"}
     fixed = saved.get("orbitals")
     if run == "replay":  # the last grown step again, on top of the same earlier determinants
         grown = np.load(_basis_run(index)[0])
         n = len(grown["energies"])
         if fixed is None or len(fixed) < n:
             saved, fixed = {}, grown["orbitals"][: n - 1]
-    if fixed is not None and len(fixed) >= n:
+    if fixed is not None and len(fixed) >= n and (run == "replay" or "overlap_cut" in saved):
         return
     k = 0 if fixed is None else len(fixed)
     prior_its, prior_ok = saved.get("iterations", np.full(k, -1)), saved.get("converged", np.zeros(k, bool))
@@ -301,11 +311,31 @@ def compute_basis_row(index: int, run: str = "grow") -> None:
         print(f"  {path.relative_to(HERE)}: n={len(energies)} E/N={energies[-1] / 16:.6f} "
               f"L-BFGS={iterations[-1]} converged={converged[-1]}", flush=True)
 
-    greedy_fed_hubbard(
+    result = greedy_fed_hubbard(
         HubbardFEDSpec(4, 4, Ne, t=1.0, U=float(U)), n_det=n, ansatz=ansatz, irrep=irrep,
         complex_orbitals=ansatz == "ghf", max_opt_iter=max_iter, chunk_size=512,
         seed=seed, fixed=fixed, on_step=checkpoint,
     )
+    np.savez(path, **dict(np.load(path)), overlap_cut=result["overlap_cut"])
+
+
+def reevaluate_basis_row(index: int) -> None:
+    """Solve every leading block of a grown basis at each of `REEVALUATE_CUTS`, saved next to its checkpoint."""
+    ansatz, U, Ne, irrep, _, _, _ = BASIS_ROWS[index]
+    path, _, _ = _basis_run(index)
+    orbitals = np.load(path)["orbitals"]
+    result = greedy_fed_hubbard(
+        HubbardFEDSpec(4, 4, Ne, t=1.0, U=float(U)), n_det=len(orbitals), ansatz=ansatz, irrep=irrep,
+        complex_orbitals=ansatz == "ghf", chunk_size=512, fixed=orbitals,
+    )
+    S, H = jnp.asarray(result["S_proj"]), jnp.asarray(result["H_proj"])
+    energies = np.array([
+        [float(solve_generalized_eigen(H[:k, :k], S[:k, :k], rtol=cut)[0]) for k in range(1, len(orbitals) + 1)]
+        for cut in REEVALUATE_CUTS
+    ])
+    np.savez(path.with_name(path.stem + "_cuts.npz"), cuts=np.asarray(REEVALUATE_CUTS), energies=energies,
+             S_proj=result["S_proj"], H_proj=result["H_proj"])
+    print(f"  {path.stem}: n={len(orbitals)} E/N at cuts {REEVALUATE_CUTS}: {energies[:, -1] / 16}", flush=True)
 
 
 def collect_basis_rows() -> None:
@@ -564,12 +594,17 @@ def main():
     parser.add_argument("--plot-only", action="store_true")
     parser.add_argument("--basis-row", type=int, help="Grow one published Table I-II basis (0-21) from its checkpoint.")
     parser.add_argument("--run", choices=list(BASIS_RUNS), default="grow", help="With --basis-row: which run of the basis.")
+    parser.add_argument("--from-step", type=int, help="With --basis-row: grow it again from this step (from 1).")
+    parser.add_argument("--reevaluate", action="store_true", help="With --basis-row: solve it at REEVALUATE_CUTS.")
     parser.add_argument("--collect-basis", action="store_true", help="Collect the Table I-II energies and plot them.")
     args = parser.parse_args()
 
     with jax.enable_x64():
         if args.basis_row is not None:
-            compute_basis_row(args.basis_row, args.run)
+            if args.reevaluate:
+                reevaluate_basis_row(args.basis_row)
+            else:
+                compute_basis_row(args.basis_row, args.run, args.from_step)
             return
         if args.collect_basis:
             collect_basis_rows()
