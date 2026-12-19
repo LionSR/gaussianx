@@ -422,7 +422,7 @@ def _get_2x4_symmetry_data() -> dict[str, Any]:
 
     sp_full = fock.FermionFock(2 * N_SITES, (N_DN, N_UP))
     h_site = np.asarray(open_2x4_hubbard(0.0).hopping, dtype=np.float64)
-    occ70 = np.asarray(sp_full._spin_sector.occ_dn, dtype=np.int32)  # (70, 8)
+    occ70 = np.asarray(sp_full.as_spin_sector().occ_dn, dtype=np.int32)  # (70, 8)
     masks70 = (occ70 @ (1 << np.arange(N_SITES))).astype(int)
     mask_to_idx = {int(m): i for i, m in enumerate(masks70)}
 
@@ -1629,9 +1629,9 @@ def _print_summary(regime_runs: list[Run], node_run: Run) -> None:
         )
 
 
+@jax.enable_x64()
 def run_benchmark(cfg: BenchmarkConfig) -> tuple[list[Run], Run]:
     """Execute the complete Issue #20 benchmark suite with content-addressed `Run` caching."""
-    jax.config.update("jax_enable_x64", True)
     runs_root = Path(cfg.runs_dir)
 
     node_cfg = MovingNodeConfig(

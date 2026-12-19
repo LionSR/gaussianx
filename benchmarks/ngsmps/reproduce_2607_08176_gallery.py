@@ -1703,7 +1703,6 @@ def plot_fig11(data: dict, out_pdf: Path) -> None:
 
 
 def main() -> None:
-    jax.config.update("jax_enable_x64", True)
     parser = argparse.ArgumentParser(description="1-to-1 reproduction of arXiv:2607.08176 Figs. 1–11 & Tables I–II.")
     parser.add_argument("--cluster", action="store_true", help="Use QuimbMPSBackend at full published HPC sizes (48x4, L=120).")
     parser.add_argument("--figs", default="all", help="Comma-separated figure numbers (1..11) or 'all'.")

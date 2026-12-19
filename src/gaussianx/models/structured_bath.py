@@ -31,12 +31,10 @@ Architecture & Layer-4 reuse:
 - Uses `gaussianx.lattice` for periodic 1D/2D tight-binding dispersion grids,
   `gaussianx.quadrature.QuadratureGrid` for Gauss–Legendre branch-cut and
   continuum integrals, `gaussianx.solvers` (`bisect`, `newton`, `expand_bracket`)
-  for exact bound-state, unstable-pole, and Lambert-$W$ equations,
-  `gaussianx.dynamics` (`rk4_step`, `gl4_step`) and
+  for exact bound-state, unstable-pole, and Lambert-$W$ equations, and
   `gaussianx.geometry.krylov` (`krylov_expm_multiply`) for Schrödinger
-  propagation alongside exact $O(L_x L_y \log(L_x L_y))$ 2D-FFT spectral
-  split-step evolution, and `gaussianx.fock` (`ProductSpace`, `SpinFock`,
-  `BosonFock`) for exact many-body cross-checks on small lattices.
+  propagation alongside $O(L_x L_y \log(L_x L_y))$ 2D-FFT spectral
+  split-step evolution.
 - Pure-JAX complex complete elliptic integrals $K(m)$ and $E(m)$ via the
   arithmetic–geometric mean (AGM) enable `jax.jit`, `jax.vmap`, and smooth
   Riemann-sheet analytic continuation without external SciPy dependencies.
@@ -54,7 +52,8 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
-from .. import dynamics, fock, lattice, quadrature, solvers
+from .. import dynamics, lattice, quadrature, solvers
+from .._compat import replace
 from ..geometry import krylov
 
 
@@ -95,12 +94,6 @@ class StructuredBath2D:
     @property
     def n_sites(self) -> int:
         return int(self.Lx * self.Ly)
-
-    def k_grid(self) -> tuple[Array, Array]:
-        r"""Return FFT-ordered momentum arrays `(kx, ky)` of shapes `(Lx,)` and `(Ly,)`."""
-        kx = jnp.fft.fftfreq(self.Lx) * (2.0 * jnp.pi)
-        ky = jnp.fft.fftfreq(self.Ly) * (2.0 * jnp.pi)
-        return kx, ky
 
     def dispersion(self) -> Array:
         r"""Return 2D tight-binding dispersion $\omega(\mathbf{k}) = -2J(\cos k_x + \cos k_y)$ in FFT order."""
@@ -301,29 +294,62 @@ def complete_elliptic_ke(
     return K, E
 
 
-def _ke_sheet_2d(z: Array, J: Array, sheet: int) -> tuple[Array, Array]:
-    r"""Evaluate $(K^{(s)}(m), E^{(s)}(m))$ on Riemann sheet $s \in \{1, 2, 3\}$ for $m = (4J/z)^2$.
+def _ke_continued_2d(z: Array, J: Array, sheet_sgn: Array | float) -> tuple[Array, Array]:
+    r"""Evaluate $(K(m), E(m))$ for $m = (4J/z)^2$ on sheet II (`sheet_sgn=+1`) or III (`-1`).
 
-    Uses $b_0 = \mp 4J/z$ for $K(1 - m)$ and $E(1 - m)$ on sheets II and III so that
-    analytic continuation stays smooth right up to the negative imaginary axis
+    Uses $b_0 = \mp 4J/z$ for $K(1 - m)$ and $E(1 - m)$ so that analytic continuation
+    stays smooth right up to the negative imaginary axis
     $\mathrm{Re}(z) = 0^\mp, \mathrm{Im}(z) < 0$ (Eq. 34 and Sec. V B of `1705.06677v3`).
     """
-    z_c = jnp.asarray(z, dtype=jnp.complex128)
-    J_c = jnp.asarray(J, dtype=jnp.complex128)
-    u = (4.0 * J_c) / z_c
-    m = u * u
-    om = 1.0 - m
-    K_m, E_m = complete_elliptic_ke(m, one_minus_m=om)
+    u = (4.0 * J) / z
+    om = 1.0 - u * u
+    K_m, E_m = complete_elliptic_ke(u * u, one_minus_m=om)
+    K_1m, E_1m = complete_elliptic_ke(om, b0=-sheet_sgn * u)
+    return K_m + (sheet_sgn * 2.0j) * K_1m, E_m + (sheet_sgn * 2.0j) * (K_1m - E_1m)
+
+
+def _ke_sheet_2d(z: Array, J: Array, sheet: int) -> tuple[Array, Array]:
+    r"""Evaluate $(K^{(s)}(m), E^{(s)}(m))$ on Riemann sheet $s \in \{1, 2, 3\}$ for $m = (4J/z)^2$."""
     if sheet == 1:
-        return K_m, E_m
+        m = ((4.0 * J) / z) ** 2
+        return complete_elliptic_ke(m, one_minus_m=1.0 - m)
     if sheet not in (2, 3):
         raise ValueError(f"sheet must be 1, 2, or 3; got {sheet}.")
-    b0 = -u if sheet == 2 else u
-    K_1m, E_1m = complete_elliptic_ke(om, b0=b0)
-    sgn = 1.0 if sheet == 2 else -1.0
-    K_s = K_m + (sgn * 2.0j) * K_1m
-    E_s = E_m + (sgn * 2.0j) * (K_1m - E_1m)
-    return K_s, E_s
+    return _ke_continued_2d(z, J, 1.0 if sheet == 2 else -1.0)
+
+
+def _separation_class(r: Sequence[int]) -> tuple[str, int]:
+    """Closed form of the 2D self-energy at separation `r`: `(name, n)`, with `n` the diagonal distance."""
+    lo, hi = sorted((abs(int(r[0])), abs(int(r[1]))))
+    if hi == 0:
+        return "single", 0
+    if (lo, hi) == (0, 1):
+        return "nn", 0
+    return ("diag", hi) if lo == hi else ("general", 0)
+
+
+def _closed_form_sigma_2d(
+    z: Array, g2: Array, J: Array, K: Array, E: Array, kind: str, n: Array | int
+) -> Array:
+    r"""Self-energy at a separation of class `(kind, n)` from $K(m)$ and $E(m)$, $m = (4J/z)^2$.
+
+    Eqs. 32 and 43–46 of `1705.06677v3`; along the diagonal, the Morita–Horiguchi
+    three-term recursion from separations $(0, 0)$ and $(1, 1)$. `n` may be traced.
+    """
+    pref = (2.0 * g2) / (jnp.pi * z)
+    onsite = pref * K
+    if kind == "single":
+        return onsite
+    if kind == "nn":
+        return (g2 - z * onsite) / (4.0 * J)
+    m = (4.0 * J / z) ** 2
+    alpha = 2.0 / m - 1.0
+
+    def recursion(k, pair):
+        prev, cur = pair
+        return cur, (4.0 * k * alpha * cur - (2.0 * k - 1.0) * prev) / (2.0 * k + 1.0)
+
+    return jax.lax.fori_loop(1, n, recursion, (onsite, pref * (alpha * K - (2.0 / m) * E)))[1]
 
 
 def lambert_w0(x: Array | float) -> Array:
@@ -352,11 +378,6 @@ def lambert_w0(x: Array | float) -> Array:
 # ---------------------------------------------------------------------------
 
 
-def bath_dispersion_1d(k: Array | float, J: float | Array = 1.0) -> Array:
-    r"""1D tight-binding dispersion $\omega(k) = -2J\cos k \in [-2J, 2J]$."""
-    return -2.0 * jnp.asarray(J) * jnp.cos(jnp.asarray(k))
-
-
 def bath_dos_1d(E: Array | float, J: float | Array = 1.0) -> Array:
     r"""1D thermodynamic-limit density of states $D_{1\mathrm{D}}(E) = \frac{\Theta(2J - |E|)}{\pi\sqrt{4J^2 - E^2}}$."""
     E_a = jnp.asarray(E, dtype=jnp.float64)
@@ -371,14 +392,6 @@ def bath_dispersion_2d(
 ) -> Array:
     r"""2D square-lattice dispersion $\omega(\mathbf{k}) = -2J(\cos k_x + \cos k_y) \in [-4J, 4J]$."""
     return -2.0 * jnp.asarray(J) * (jnp.cos(jnp.asarray(kx)) + jnp.cos(jnp.asarray(ky)))
-
-
-def bath_group_velocity_2d(
-    kx: Array | float, ky: Array | float, J: float | Array = 1.0
-) -> tuple[Array, Array]:
-    r"""2D group velocity $\mathbf{v}_g(\mathbf{k}) = \nabla_{\mathbf{k}}\omega(\mathbf{k}) = 2J(\sin k_x, \sin k_y)$."""
-    J_a = jnp.asarray(J)
-    return 2.0 * J_a * jnp.sin(jnp.asarray(kx)), 2.0 * J_a * jnp.sin(jnp.asarray(ky))
 
 
 def bath_dos_2d(E: Array | float, J: float | Array = 1.0) -> Array:
@@ -432,7 +445,7 @@ def bath_self_energy_1d(
     z_c = jnp.asarray(z, dtype=jnp.complex128)
     g2 = jnp.asarray(g, dtype=jnp.complex128) ** 2
     J_c = jnp.asarray(J, dtype=jnp.complex128)
-    s = jnp.sqrt(z_c - 2.0 * J_c) * jnp.sqrt(z_c + 2.0 * J_c)
+    s = lattice.chain_branch_sqrt(z_c, J_c)
     if sheet == 2:
         s = -s
     elif sheet != 1:
@@ -456,7 +469,7 @@ def bath_dself_energy_1d(
     z_c = jnp.asarray(z, dtype=jnp.complex128)
     g2 = jnp.asarray(g, dtype=jnp.complex128) ** 2
     J_c = jnp.asarray(J, dtype=jnp.complex128)
-    s = jnp.sqrt(z_c - 2.0 * J_c) * jnp.sqrt(z_c + 2.0 * J_c)
+    s = lattice.chain_branch_sqrt(z_c, J_c)
     if sheet == 2:
         s = -s
     elif sheet != 1:
@@ -469,22 +482,6 @@ def bath_dself_energy_1d(
     if n_abs == 0:
         return base
     return base * (y_in**n_abs)
-
-
-def two_emitter_self_energy_1d(
-    z: Array | complex | float,
-    g: float | Array,
-    J: float | Array = 1.0,
-    *,
-    r: int = 1,
-    parity: int = 1,
-    sheet: int = 1,
-) -> Array:
-    r"""1D collective symmetric (`parity=+1`) or antisymmetric (`parity=-1`) self-energy $\Sigma_\pm = \Sigma_e \pm \Sigma_{12}$."""
-    sgn = 1.0 if parity >= 0 else -1.0
-    return bath_self_energy_1d(z, g, J, r=0, sheet=sheet) + sgn * bath_self_energy_1d(
-        z, g, J, r=r, sheet=sheet
-    )
 
 
 def bath_self_energy_2d(
@@ -519,39 +516,12 @@ def bath_self_energy_2d(
     For general off-diagonal $\mathbf{r}$ on sheet I, evaluates the exact 1D
     reduced Gauss–Legendre integral over the rotated Brillouin zone.
     """
-    rx, ry = abs(int(r[0])), abs(int(r[1]))
     z_c = jnp.asarray(z, dtype=jnp.complex128)
     g2 = jnp.asarray(g, dtype=jnp.complex128) ** 2
     J_c = jnp.asarray(J, dtype=jnp.complex128)
-    u = (4.0 * J_c) / z_c
-    m = u * u
-
-    if rx == 0 and ry == 0:
-        K_s, _ = _ke_sheet_2d(z_c, J_c, sheet)
-        return (2.0 * g2 / (jnp.pi * z_c)) * K_s
-
-    if (rx == 1 and ry == 0) or (rx == 0 and ry == 1):
-        K_s, _ = _ke_sheet_2d(z_c, J_c, sheet)
-        se = (2.0 * g2 / (jnp.pi * z_c)) * K_s
-        return (g2 - z_c * se) / (4.0 * J_c)
-
-    if rx == ry:
-        n = rx
-        K_s, E_s = _ke_sheet_2d(z_c, J_c, sheet)
-        pref = (2.0 * g2) / (jnp.pi * z_c)
-        s0 = pref * K_s
-        alpha = 2.0 / m - 1.0
-        s1 = pref * (alpha * K_s - (2.0 / m) * E_s)
-        if n == 1:
-            return s1
-        prev2, prev1 = s0, s1
-        for k in range(1, n):
-            nxt = (
-                (4.0 * k / (2.0 * k + 1.0)) * alpha * prev1
-                - ((2.0 * k - 1.0) / (2.0 * k + 1.0)) * prev2
-            )
-            prev2, prev1 = prev1, nxt
-        return prev1
+    kind, n = _separation_class(r)
+    if kind != "general":
+        return _closed_form_sigma_2d(z_c, g2, J_c, *_ke_sheet_2d(z_c, J_c, sheet), kind, n)
 
     if sheet != 1:
         raise NotImplementedError(
@@ -564,11 +534,8 @@ def bath_self_energy_2d(
     gl = quadrature.QuadratureGrid.composite_gauss_legendre(bps, max(16, n_quad // 2))
     kx = jnp.asarray(gl.nodes, dtype=jnp.float64)
     wx = jnp.asarray(gl.weights, dtype=jnp.float64)
-    z_eff = z_c[..., None] + 2.0 * J_c * jnp.cos(kx)
-    s_y = jnp.sqrt(z_eff - 2.0 * J_c) * jnp.sqrt(z_eff + 2.0 * J_c)
-    y_in = (-z_eff + s_y) / (2.0 * J_c)
-    inner = (g2 / s_y) * (y_in**ry)
-    return jnp.sum(inner * jnp.cos(kx * rx) * wx, axis=-1) / jnp.pi
+    inner = bath_self_energy_1d(z_c[..., None] + 2.0 * J_c * jnp.cos(kx), g, J, r=r[1])
+    return jnp.sum(inner * jnp.cos(kx * r[0]) * wx, axis=-1) / jnp.pi
 
 
 def bath_self_energy_2d_retarded(
@@ -667,22 +634,6 @@ def bath_dself_energy_2d(
     return (fp - fm) / (2.0 * h)
 
 
-def two_emitter_self_energy_2d(
-    z: Array | complex | float,
-    g: float | Array,
-    J: float | Array = 1.0,
-    *,
-    r: tuple[int, int] = (1, 1),
-    parity: int = 1,
-    sheet: int = 1,
-) -> Array:
-    r"""2D two-emitter symmetric (`parity=+1`) or antisymmetric (`parity=-1`) self-energy $\Sigma_\pm = \Sigma_e \pm \Sigma_{12}$."""
-    sgn = 1.0 if parity >= 0 else -1.0
-    return bath_self_energy_2d(z, g, J, r=(0, 0), sheet=sheet) + sgn * bath_self_energy_2d(
-        z, g, J, r=r, sheet=sheet
-    )
-
-
 def four_emitter_subradiant_self_energy_2d(
     z: Array | complex | float,
     g: float | Array,
@@ -728,7 +679,7 @@ def four_emitter_subradiant_self_energy_2d(
     #                = (4 g^2 / pi) * int_0^{pi/2} dqx sin^2(2 n qx) * (1 - y_in^{4n}) / s.
     a = 4.0 * J_c * jnp.cos(qx)
     z_b = z_c[..., None]
-    s = jnp.sqrt(z_b - a) * jnp.sqrt(z_b + a)
+    s = lattice.chain_branch_sqrt(z_b, 0.5 * a)
     y_in = (-z_b + s) / a
     # The qy integral is int_0^pi sin^2(2 n qy) / (z + a cos qy) dqy = (pi / 2) (1 - y_in^{4n}) / s.
     integrand = (jnp.sin(2.0 * n_int * qx) ** 2) * (1.0 - y_in ** (4 * n_int)) / s
@@ -861,29 +812,13 @@ def _sigma_2d_outside_gap(
     om = delta * (8.0 * J + delta) / (E_abs * E_abs)
     K_m, E_m = complete_elliptic_ke(m.astype(jnp.complex128), one_minus_m=om.astype(jnp.complex128))
     K_r, E_r = jnp.real(K_m), jnp.real(E_m)
-    pref = (2.0 * g * g) / (jnp.pi * E)
-    se = pref * K_r
+    se = _closed_form_sigma_2d(E, g * g, J, K_r, E_r, "single", 0)
     if r is None or r == (0, 0) or parity is None:
         return se
-    rx, ry = abs(int(r[0])), abs(int(r[1]))
-    sgn_p = 1.0 if parity >= 0 else -1.0
-    if (rx == 1 and ry == 0) or (rx == 0 and ry == 1):
-        s12 = (g * g - E * se) / (4.0 * J)
-        return se + sgn_p * s12
-    if rx == ry:
-        alpha = 2.0 / m - 1.0
-        s1 = pref * (alpha * K_r - (2.0 / m) * E_r)
-        if rx == 1:
-            return se + sgn_p * s1
-        prev2, prev1 = se, s1
-        for k in range(1, rx):
-            nxt = (
-                (4.0 * k / (2.0 * k + 1.0)) * alpha * prev1
-                - ((2.0 * k - 1.0) / (2.0 * k + 1.0)) * prev2
-            )
-            prev2, prev1 = prev1, nxt
-        return se + sgn_p * prev1
-    raise NotImplementedError(f"Outside-gap bound-state solver supports r=(0,0), (1,0)/(0,1), (n,n); got {r}.")
+    kind, n = _separation_class(r)
+    if kind == "general":
+        raise NotImplementedError(f"Outside-gap bound-state solver supports r=(0,0), (1,0)/(0,1), (n,n); got {r}.")
+    return se + (1.0 if parity >= 0 else -1.0) * _closed_form_sigma_2d(E, g * g, J, K_r, E_r, kind, n)
 
 
 def _dsigma_2d_outside_gap(
@@ -1072,11 +1007,11 @@ def find_bound_states_1d(
 # ---------------------------------------------------------------------------
 
 
-def _nearest_root(xys: Array, residuals: Array) -> Array:
+def _nearest_root(zs: Array, residuals: Array) -> Array:
     """Converged Newton root with the smallest residual, without the strip filter (NaN if none)."""
-    ok = (residuals < 1e-10) & jnp.all(jnp.isfinite(xys), axis=-1)
-    xy = xys[jnp.argmin(jnp.where(ok, residuals, jnp.inf))]
-    return jnp.where(jnp.any(ok), xy[0] + 1.0j * xy[1], jnp.nan + 0.0j)
+    ok = (residuals < 1e-10) & jnp.isfinite(zs)
+    z = zs[jnp.argmin(jnp.where(ok, residuals, jnp.inf))]
+    return jnp.where(jnp.any(ok), z, jnp.nan + 0.0j)
 
 
 _CUT_PANELS = np.array([-100.0, -30.0, -10.0, -3.0, -1.0, 0.0, 1.0, 3.0, 10.0, 30.0, 100.0])
@@ -1119,41 +1054,33 @@ def _cached_up_1d_solver(r_abs: int):
             ds = ds + parity_coeff * bath_dself_energy_1d(z_c, g_a, J_a, r=r_abs, sheet=2)
         return s, ds
 
-    def _F(xy, D_arg, g_arg, J_arg, p_arg):
-        z_c = xy[0] + 1.0j * xy[1]
+    def _F(z_c, D_arg, g_arg, J_arg, p_arg):
         s, _ = _sig_and_dsig(z_c, g_arg, J_arg, p_arg)
-        val = z_c - D_arg - s
-        return jnp.array([jnp.real(val), jnp.imag(val)])
+        return z_c - D_arg - s
 
     @jax.jit
     def _solve(Delta_a, g_a, J_a, parity_coeff):
         gamma_est = jnp.maximum(0.5 * g_a * g_a / J_a, 1e-4 * J_a)
         x_clip = jnp.clip(Delta_a, -1.85 * J_a, 1.85 * J_a)
-        seeds = jnp.stack(
-            [
-                jnp.array([x_clip, -gamma_est]),
-                jnp.array([x_clip, -0.25 * gamma_est]),
-                jnp.array([x_clip, -2.5 * gamma_est]),
-            ]
-        )
+        seeds = x_clip - 1.0j * gamma_est * jnp.array([1.0, 0.25, 2.5])
 
-        def _solve_seed(xy0):
-            xy, _, res = solvers.newton(
-                _F, xy0, Delta_a, g_a, J_a, parity_coeff, atol=1e-13, max_steps=60
+        def _solve_seed(z0):
+            z, _, res = solvers.newton(
+                _F, z0, Delta_a, g_a, J_a, parity_coeff, atol=1e-13, max_steps=60
             )
-            in_strip = (xy[0] > -2.0 * J_a) & (xy[0] < 2.0 * J_a) & (xy[1] <= 1e-11)
-            ok = (res < 1e-10) & in_strip & jnp.isfinite(xy[0]) & jnp.isfinite(xy[1])
+            in_strip = (z.real > -2.0 * J_a) & (z.real < 2.0 * J_a) & (z.imag <= 1e-11)
+            ok = (res < 1e-10) & in_strip & jnp.isfinite(z)
             score = jnp.where(ok, res, jnp.inf)
-            return xy, ok, score, res
+            return z, ok, score, res
 
-        xys, oks, scores, res_all = jax.vmap(_solve_seed)(seeds)
+        zs, oks, scores, res_all = jax.vmap(_solve_seed)(seeds)
         best = jnp.argmin(scores)
-        xy_best = xys[best]
         valid = oks[best]
-        z_sol = xy_best[0] + 1.0j * jnp.minimum(xy_best[1], 0.0)
+        z_best = zs[best]
+        z_sol = jax.lax.complex(z_best.real, jnp.minimum(z_best.imag, 0.0))
         _, ds = _sig_and_dsig(z_sol, g_a, J_a, parity_coeff)
         residue = jnp.where(valid, 1.0 / (1.0 - ds), 0.0 + 0.0j)
-        return jnp.where(valid, z_sol, jnp.nan + 0.0j), residue, valid, _nearest_root(xys, res_all)
+        return jnp.where(valid, z_sol, jnp.nan + 0.0j), residue, valid, _nearest_root(zs, res_all)
 
     return _solve
 
@@ -1191,48 +1118,18 @@ def _cached_up_2d_solver(r_mode: str):
     serve single-emitter, nearest-neighbor `(1, 0)`, and arbitrary diagonal `(n, n)`!
     """
 
-    def _ke_dyn(z_c, J_c, sheet_sgn):
-        u = (4.0 * J_c) / z_c
-        m = u * u
-        om = 1.0 - m
-        K_m, E_m = complete_elliptic_ke(m, one_minus_m=om)
-        b0 = -sheet_sgn * u
-        K_1m, E_1m = complete_elliptic_ke(om, b0=b0)
-        K_s = K_m + (sheet_sgn * 2.0j) * K_1m
-        E_s = E_m + (sheet_sgn * 2.0j) * (K_1m - E_1m)
-        return K_s, E_s
-
     def _sig_dyn(z_c, g_a, J_a, parity_coeff, sheet_sgn, n_diag):
         g2 = g_a * g_a
-        K_s, E_s = _ke_dyn(z_c, J_a, sheet_sgn)
-        pref = (2.0 * g2) / (jnp.pi * z_c)
-        se = pref * K_s
+        K_s, E_s = _ke_continued_2d(z_c, J_a, sheet_sgn)
+        se = _closed_form_sigma_2d(z_c, g2, J_a, K_s, E_s, "single", 0)
         if r_mode == "single":
             return se
-        if r_mode == "nn":
-            s12 = (g2 - z_c * se) / (4.0 * J_a)
-            return se + parity_coeff * s12
-        # Diagonal (n_diag, n_diag) via dynamic lax.fori_loop Morita-Horiguchi recursion
-        m = (4.0 * J_a / z_c) ** 2
-        alpha = 2.0 / m - 1.0
-        s1 = pref * (alpha * K_s - (2.0 / m) * E_s)
-
-        def _rec_body(k, carry):
-            p2, p1 = carry
-            kf = k.astype(jnp.float64)
-            nxt = (
-                (4.0 * kf / (2.0 * kf + 1.0)) * alpha * p1
-                - ((2.0 * kf - 1.0) / (2.0 * kf + 1.0)) * p2
-            )
-            return (p1, nxt)
-
-        _, sn = jax.lax.fori_loop(1, n_diag, _rec_body, (se, s1))
-        return se + parity_coeff * sn
+        return se + parity_coeff * _closed_form_sigma_2d(z_c, g2, J_a, K_s, E_s, r_mode, n_diag)
 
     def _dsig_dyn(z_c, g_a, J_a, parity_coeff, sheet_sgn, n_diag):
         if r_mode == "single":
             m = (4.0 * J_a / z_c) ** 2
-            _, E_s = _ke_dyn(z_c, J_a, sheet_sgn)
+            _, E_s = _ke_continued_2d(z_c, J_a, sheet_sgn)
             return -(2.0 * g_a * g_a / (jnp.pi * z_c * z_c)) * E_s / (1.0 - m)
         h = jnp.maximum(jnp.abs(z_c) * 1e-6, 1e-11) * 1.0j
         return (
@@ -1240,33 +1137,30 @@ def _cached_up_2d_solver(r_mode: str):
             - _sig_dyn(z_c - h, g_a, J_a, parity_coeff, sheet_sgn, n_diag)
         ) / (2.0 * h)
 
-    def _F(xy, D_arg, g_arg, J_arg, p_arg, sh_arg, n_arg):
-        z_c = xy[0] + 1.0j * xy[1]
-        val = z_c - D_arg - _sig_dyn(z_c, g_arg, J_arg, p_arg, sh_arg, n_arg)
-        return jnp.array([jnp.real(val), jnp.imag(val)])
+    def _F(z_c, D_arg, g_arg, J_arg, p_arg, sh_arg, n_arg):
+        return z_c - D_arg - _sig_dyn(z_c, g_arg, J_arg, p_arg, sh_arg, n_arg)
 
     @jax.jit
     def _solve(Delta_a, g_a, J_a, parity_coeff, sheet_sgn, n_diag, seeds):
         x_lo = jnp.where(sheet_sgn > 0.0, -4.0 * J_a, 0.0)
         x_hi = jnp.where(sheet_sgn > 0.0, 0.0, 4.0 * J_a)
 
-        def _solve_seed(xy0):
-            xy, _, res = solvers.newton(
-                _F, xy0, Delta_a, g_a, J_a, parity_coeff, sheet_sgn, n_diag, atol=1e-13, max_steps=60
+        def _solve_seed(z0):
+            z, _, res = solvers.newton(
+                _F, z0, Delta_a, g_a, J_a, parity_coeff, sheet_sgn, n_diag, atol=1e-13, max_steps=60
             )
-            in_strip = (xy[0] > x_lo) & (xy[0] < x_hi) & (xy[1] < -1e-14)
-            ok = (res < 1e-10) & in_strip & jnp.isfinite(xy[0]) & jnp.isfinite(xy[1])
+            in_strip = (z.real > x_lo) & (z.real < x_hi) & (z.imag < -1e-14)
+            ok = (res < 1e-10) & in_strip & jnp.isfinite(z)
             score = jnp.where(ok, res, jnp.inf)
-            return xy, ok, score, res
+            return z, ok, score, res
 
-        xys, oks, scores, res_all = jax.vmap(_solve_seed)(seeds)
+        zs, oks, scores, res_all = jax.vmap(_solve_seed)(seeds)
         best = jnp.argmin(scores)
-        xy_best = xys[best]
         valid = oks[best]
-        z_sol = xy_best[0] + 1.0j * xy_best[1]
+        z_sol = zs[best]
         ds = _dsig_dyn(z_sol, g_a, J_a, parity_coeff, sheet_sgn, n_diag)
         residue = jnp.where(valid, 1.0 / (1.0 - ds), 0.0 + 0.0j)
-        return jnp.where(valid, z_sol, jnp.nan + 0.0j), residue, valid, _nearest_root(xys, res_all)
+        return jnp.where(valid, z_sol, jnp.nan + 0.0j), residue, valid, _nearest_root(zs, res_all)
 
     return _solve
 
@@ -1311,23 +1205,12 @@ def _unstable_pole_2d(
     Delta_a = jnp.asarray(Delta, dtype=jnp.float64)
     g_a = jnp.asarray(g, dtype=jnp.float64)
     J_a = jnp.asarray(J, dtype=jnp.float64)
-    if r is None or r == (0, 0) or parity is None:
-        r_mode = "single"
-        n_diag = jnp.asarray(1, dtype=jnp.int32)
-        p_coeff = jnp.asarray(0.0, dtype=jnp.float64)
-    else:
-        rx, ry = abs(int(r[0])), abs(int(r[1]))
-        p_coeff = jnp.asarray(1.0 if parity >= 0 else -1.0, dtype=jnp.float64)
-        if (rx == 1 and ry == 0) or (rx == 0 and ry == 1):
-            r_mode = "nn"
-            n_diag = jnp.asarray(1, dtype=jnp.int32)
-        elif rx == ry and rx >= 1:
-            r_mode = "diag"
-            n_diag = jnp.asarray(rx, dtype=jnp.int32)
-        else:
-            raise NotImplementedError(
-                f"find_unstable_pole_2d supports (0,0), (1,0)/(0,1), and diagonal (n,n); got r={r}."
-            )
+    r_mode, n_diag = ("single", 0) if r is None or parity is None else _separation_class(r)
+    if r_mode == "general":
+        raise NotImplementedError(
+            f"find_unstable_pole_2d supports (0,0), (1,0)/(0,1), and diagonal (n,n); got r={r}."
+        )
+    p_coeff = 0.0 if r_mode == "single" else (1.0 if parity >= 0 else -1.0)
     sheet_sgn = jnp.asarray(1.0 if sheet == 2 else -1.0, dtype=jnp.float64)
 
     gamma_est = jnp.maximum(0.5 * non_markovian_rate_2d(g_a, J_a), 1e-12 * J_a)
@@ -1343,28 +1226,15 @@ def _unstable_pole_2d(
         x_edge = 3.2 * J_a
         x_very_edge = 3.85 * J_a
 
-    if z0 is not None:
-        z0_c = jnp.asarray(z0, dtype=jnp.complex128)
-        seeds = jnp.stack(
-            [
-                jnp.array([jnp.real(z0_c), jnp.imag(z0_c)]),
-                jnp.array([x_near, -gamma_est]),
-                jnp.array([x_mid, -0.5 * gamma_est]),
-                jnp.array([x_edge, -0.4 * g_a * g_a / J_a]),
-                jnp.array([x_very_edge, -0.35 * g_a * g_a / J_a]),
-            ]
-        )
+    edge = [x_edge - 0.4j * g_a * g_a / J_a, x_very_edge - 0.35j * g_a * g_a / J_a]
+    if z0 is None:
+        near = [x_near - 1.0j * gamma_est, x_near - 0.35j * gamma_est, x_mid - 1.0j * gamma_est]
     else:
-        seeds = jnp.stack(
-            [
-                jnp.array([x_near, -gamma_est]),
-                jnp.array([x_near, -0.35 * gamma_est]),
-                jnp.array([x_mid, -gamma_est]),
-                jnp.array([x_edge, -0.4 * g_a * g_a / J_a]),
-                jnp.array([x_very_edge, -0.35 * g_a * g_a / J_a]),
-            ]
-        )
-    return _cached_up_2d_solver(r_mode)(Delta_a, g_a, J_a, p_coeff, sheet_sgn, n_diag, seeds)
+        near = [jnp.asarray(z0, dtype=jnp.complex128), x_near - 1.0j * gamma_est, x_mid - 0.5j * gamma_est]
+    seeds = jnp.stack(near + edge)
+    return _cached_up_2d_solver(r_mode)(
+        Delta_a, g_a, J_a, jnp.asarray(p_coeff, jnp.float64), sheet_sgn, jnp.asarray(n_diag, jnp.int32), seeds
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1693,56 +1563,14 @@ def evolve_four_emitter_subradiant_exact(
 # ---------------------------------------------------------------------------
 
 
-def _normalize_positions_2d(
-    positions: Sequence[tuple[int, int]], Lx: int, Ly: int
-) -> tuple[Array, Array]:
-    xs = jnp.asarray([int(p[0]) % Lx for p in positions], dtype=jnp.int32)
-    ys = jnp.asarray([int(p[1]) % Ly for p in positions], dtype=jnp.int32)
-    return xs, ys
-
-
-def _build_single_exc_matvec_2d(
-    wk: Array,
-    pos_x: Array,
-    pos_y: Array,
-    detunings: Array,
-    couplings: Array,
-    bath_loss: Array,
-    emitter_loss: Array,
-):
-    r"""Matrix-free action $H_{\mathrm{eff}} |\Psi\rangle$ on `(c_e, psi_r)` in $O(L_x L_y \log(L_x L_y))$."""
-    wk_eff = wk - 0.5j * bath_loss
-    det_eff = detunings - 0.5j * emitter_loss
-    n_e = detunings.shape[0]
-    Lx, Ly = wk.shape
-
-    def apply_H(state):
-        c_e, psi_r = state
-        # Bath hopping in k-space
-        psi_k = jnp.fft.fft2(psi_r)
-        h_psi_r = jnp.fft.ifft2(wk_eff * psi_k)
-        # Local emitter-bath coupling (supports distinct sites; scatter_add handles coincident sites too)
-        h_c_e = det_eff * c_e + couplings * psi_r[pos_x, pos_y]
-        h_psi_r = h_psi_r.at[pos_x, pos_y].add(couplings * c_e)
-        return (h_c_e, h_psi_r)
-
-    def apply_H_flat(v: Array) -> Array:
-        c_e = v[:n_e]
-        psi_r = v[n_e:].reshape(Lx, Ly)
-        hc, hp = apply_H((c_e, psi_r))
-        return jnp.concatenate([hc, hp.ravel()])
-
-    return apply_H, apply_H_flat
-
-
 def _substeps(t_np: np.ndarray, dt: float) -> tuple[int, Array]:
-    """Steps per output interval and their sizes, so that no step exceeds `dt`."""
-    dts_out = np.diff(t_np)
-    n_sub = max(1, int(math.ceil(float(dts_out.max()) / dt)))
-    return n_sub, jnp.asarray(dts_out / n_sub, dtype=jnp.float64)
+    """Steps per output interval, equal for all intervals, and their sizes, so that no step exceeds `dt`."""
+    _, counts = dynamics.substeps(t_np, dt)
+    n_sub = max(1, int(counts.max(initial=1)))
+    return n_sub, jnp.asarray(np.diff(t_np) / n_sub, dtype=jnp.float64)
 
 
-@partial(jax.jit, static_argnames=("n_sub",))
+@partial(jax.jit, static_argnames=("n_sub", "record_bath"))
 def _strang_trajectory_2d(
     wk_eff: Array,
     pos_x: Array,
@@ -1753,39 +1581,73 @@ def _strang_trajectory_2d(
     hs: Array,
     *,
     n_sub: int,
-) -> tuple[Array, Array, Array]:
+    record_bath: bool = False,
+) -> tuple[Array, tuple[Array, Array, Array | None]]:
     r"""Strang split-step trajectory of emitters on a periodic lattice (`1705.06677v3` Eq. 4).
 
     Each output interval takes `n_sub` steps of size `hs[i]`: half a step of the bath and
     emitter phases, the exact $2\times 2$ rotation between each emitter and its site, and
-    the second half step. Returns the final bath in momentum space (unnormalized FFT),
-    the emitter amplitudes after every interval and the norm. An emitter with zero
-    coupling and amplitude is inert, which pads a batch to a common emitter number.
+    the second half step. Returns the final bath in momentum space (unnormalized FFT) and,
+    at every output time, the emitter amplitudes, the norm and, with `record_bath`, the
+    bath in real space. An emitter with zero coupling and amplitude is inert, which pads a
+    batch to a common emitter number.
     """
-    n_sites = wk_eff.size
 
-    def outer(carry, h):
+    def advance(state, h):
         phase_b_half = jnp.exp(-0.5j * wk_eff * h)
         phase_e_half = jnp.exp(-0.5j * det_eff * h)
         c_rot = jnp.cos(coup * h)
         s_rot = -1.0j * jnp.sin(coup * h)
 
-        def step(state, _):
+        def step(_, state):
             c_e, psi_k = state
             c_e = phase_e_half * c_e
             psi_r = jnp.fft.ifft2(phase_b_half * psi_k)
             a_loc = psi_r[pos_x, pos_y]
             psi_r = psi_r.at[pos_x, pos_y].set(s_rot * c_e + c_rot * a_loc)
             c_e = phase_e_half * (c_rot * c_e + s_rot * a_loc)
-            return (c_e, phase_b_half * jnp.fft.fft2(psi_r)), None
+            return c_e, phase_b_half * jnp.fft.fft2(psi_r)
 
-        (c_e, psi_k), _ = jax.lax.scan(step, carry, None, length=n_sub)
-        norm = jnp.sum(jnp.abs(c_e) ** 2) + jnp.sum(jnp.abs(psi_k) ** 2) / n_sites
-        return (c_e, psi_k), (c_e, norm)
+        return jax.lax.fori_loop(0, n_sub, step, state)
+
+    def observe(state):
+        c_e, psi_k = state
+        norm = jnp.sum(jnp.abs(c_e) ** 2) + jnp.sum(jnp.abs(psi_k) ** 2) / wk_eff.size
+        return c_e, norm, jnp.fft.ifft2(psi_k) if record_bath else None
 
     psi_k0 = jnp.zeros(wk_eff.shape, dtype=jnp.complex128)
-    (_, psi_k), (c_hist, norm_hist) = jax.lax.scan(outer, (c0, psi_k0), hs)
-    return psi_k, c_hist, norm_hist
+    (_, psi_k), samples = dynamics.record_path(advance, (c0, psi_k0), hs, observe)
+    return psi_k, samples
+
+
+@partial(jax.jit, static_argnames=("n_sub", "m"))
+def _krylov_trajectory_2d(
+    wk_eff: Array,
+    pos_x: Array,
+    pos_y: Array,
+    det_eff: Array,
+    coup: Array,
+    c0: Array,
+    hs: Array,
+    *,
+    n_sub: int,
+    m: int,
+) -> tuple[Array, tuple[Array, Array, None]]:
+    """The trajectory of `_strang_trajectory_2d` by Krylov steps of the matrix-free Hamiltonian; sites may coincide."""
+    n_e = c0.size
+
+    def apply_H(v: Array) -> Array:
+        c_e, psi_r = v[:n_e], v[n_e:].reshape(wk_eff.shape)
+        h_psi = jnp.fft.ifft2(wk_eff * jnp.fft.fft2(psi_r)).at[pos_x, pos_y].add(coup * c_e)
+        return jnp.concatenate([det_eff * c_e + coup * psi_r[pos_x, pos_y], h_psi.ravel()])
+
+    last, samples = dynamics.record_steps(
+        lambda v, h: krylov.krylov_expm_multiply(apply_H, v, h, m=m, imag=True),
+        jnp.concatenate([c0, jnp.zeros(wk_eff.size, dtype=c0.dtype)]),
+        jnp.repeat(hs[:, None], n_sub, axis=1),
+        lambda v: (v[:n_e], jnp.sum(jnp.abs(v) ** 2), None),
+    )
+    return jnp.fft.fft2(last[n_e:].reshape(wk_eff.shape)), samples
 
 
 def evolve_emitter_batch_2d(
@@ -1834,10 +1696,49 @@ def evolve_emitter_batch_2d(
 
     def one(args):
         pos_b, det_b, coup_b, c0_b = args
-        _, c_hist, _ = _strang_trajectory_2d(wk, pos_b[:, 0], pos_b[:, 1], det_b, coup_b, c0_b, hs, n_sub=n_sub)
-        return jnp.concatenate([c0_b[None], c_hist]) @ c0_b.conj()
+        _, (c_hist, _, _) = _strang_trajectory_2d(wk, pos_b[:, 0], pos_b[:, 1], det_b, coup_b, c0_b, hs, n_sub=n_sub)
+        return c_hist @ c0_b.conj()
 
     return jax.lax.map(one, (pos, det, coup, c0), batch_size=batch_size)
+
+
+def _evolve_emitters(
+    emitters: EmitterConfig, wk: Array, t_grid: Array, dt: float, *, krylov_dim: int | None, record_bath: bool = False
+) -> tuple[EmitterDynamicsResult, Array | None]:
+    """Evolve on the lattice of the `(Lx, Ly)` dispersion `wk`, by Strang splitting unless `krylov_dim` is given."""
+    t_np = np.asarray(t_grid, dtype=np.float64)
+    n_sub, hs = _substeps(t_np, dt)
+    if abs(t_np[0]) > 1e-14:
+        raise ValueError(f"t_grid must start at t=0, got t_grid[0]={t_np[0]}.")
+    sites = [(int(p[0]) % wk.shape[0], int(p[1]) % wk.shape[1]) for p in emitters.positions]
+    if krylov_dim is None and len(set(sites)) != len(sites):
+        raise ValueError("Split-step evolution requires distinct emitter lattice sites.")
+    c0 = jnp.asarray(emitters.initial_amplitudes, dtype=jnp.complex128)
+    args = (
+        wk - 0.5j * emitters.bath_loss,
+        *jnp.asarray(sites, dtype=jnp.int32).T,
+        emitters.detunings - 0.5j * emitters.emitter_loss,
+        jnp.asarray(emitters.couplings, dtype=jnp.float64),
+        c0,
+        hs,
+    )
+    if krylov_dim is None:
+        psi_k, (c_hist, norm, bath) = _strang_trajectory_2d(*args, n_sub=n_sub, record_bath=record_bath)
+    else:
+        psi_k, (c_hist, norm, bath) = _krylov_trajectory_2d(*args, n_sub=n_sub, m=krylov_dim)
+    collective = c_hist @ c0.conj()
+    result = EmitterDynamicsResult(
+        t_grid=jnp.asarray(t_np),
+        emitter_amplitudes=c_hist,
+        emitter_populations=jnp.abs(c_hist) ** 2,
+        collective_amplitude=collective,
+        collective_population=jnp.abs(collective) ** 2,
+        final_bath_real=jnp.fft.ifft2(psi_k),
+        # Orthonormal C_k = (1/sqrt(N)) sum_n e^{-i k.n} C_n from the unnormalized FFT.
+        final_bath_k=psi_k / math.sqrt(wk.size),
+        norm_history=norm,
+    )
+    return result, bath
 
 
 def evolve_emitters_2d_lattice(
@@ -1853,17 +1754,16 @@ def evolve_emitters_2d_lattice(
 ) -> EmitterDynamicsResult:
     r"""Real-time single-excitation Schrödinger evolution on an $L_x \times L_y$ periodic 2D bath.
 
-    Supports four propagators with zero hand-rolled ODE steppers:
+    Two propagators are available:
 
     - `"split_step"` (default): 2nd-order Strang 2D-FFT spectral split-step
       (`1705.06677v3` Sec. III A, Eq. 4) combining exact diagonal evolution in $\mathbf{k}$-space
       with exact local $2\times 2$ emitter–site rotations in real space
       ($O(L_x L_y \log(L_x L_y))$ per step, exact norm preservation for $\kappa = \Gamma^* = 0$).
       Requires distinct emitter sites.
-    - `"rk4"`: delegates directly to `gaussianx.dynamics.rk4_step`.
-    - `"gl4"`: delegates directly to symplectic `gaussianx.dynamics.gl4_step`.
-    - `"krylov"`: delegates directly to `gaussianx.geometry.krylov.krylov_expm_multiply`
-      (Hermitian case $\kappa = \Gamma^* = 0$).
+    - `"krylov"`: `gaussianx.geometry.krylov.krylov_expm_multiply` at each step, without
+      splitting error and also for coincident emitter sites (Hermitian case
+      $\kappa = \Gamma^* = 0$).
 
     Parameters
     ----------
@@ -1875,143 +1775,17 @@ def evolve_emitters_2d_lattice(
         Monotonic array of sample times starting at $t_0 = 0$.
     J : float or Array, optional
         Nearest-neighbor bath hopping amplitude (default `1.0`).
-    method : {'split_step', 'rk4', 'gl4', 'krylov'}, optional
+    method : {'split_step', 'krylov'}, optional
         Time-evolution propagator (default `'split_step'`).
     dt : float, optional
         Maximum internal time step size (default `0.2`).
     krylov_dim : int, optional
         Krylov subspace dimension when `method='krylov'` (default `20`).
     """
-    t_np = np.asarray(t_grid, dtype=np.float64)
-    if t_np.ndim != 1 or t_np.size < 1:
-        raise ValueError("t_grid must be a 1D non-empty array.")
-    if abs(t_np[0]) > 1e-14:
-        raise ValueError(f"t_grid must start at t=0, got t_grid[0]={t_np[0]}.")
-    if np.any(np.diff(t_np) < -1e-14):
-        raise ValueError("t_grid must be non-decreasing.")
-
-    bath = StructuredBath2D(Lx=int(Lx), Ly=int(Ly), J=jnp.asarray(J, dtype=jnp.float64))
-    wk = bath.dispersion().astype(jnp.float64)
-    pos_x, pos_y = _normalize_positions_2d(emitters.positions, bath.Lx, bath.Ly)
-    det = jnp.asarray(emitters.detunings, dtype=jnp.float64)
-    coup = jnp.asarray(emitters.couplings, dtype=jnp.float64)
-    c0 = jnp.asarray(emitters.initial_amplitudes, dtype=jnp.complex128)
-    kappa = jnp.asarray(emitters.bath_loss, dtype=jnp.float64)
-    gamma_star = jnp.asarray(emitters.emitter_loss, dtype=jnp.float64)
-
-    n_e = emitters.n_emitters
-    if method == "split_step":
-        # Verify distinct emitter positions for exact local 2x2 rotations
-        pos_set = {(int(p[0]) % bath.Lx, int(p[1]) % bath.Ly) for p in emitters.positions}
-        if len(pos_set) != n_e:
-            raise ValueError("method='split_step' requires distinct emitter lattice sites.")
-
-    # Compute uniform sub-step count per output interval for compiled lax.scan
-    dts_out = np.diff(t_np)
-    if dts_out.size == 0:
-        psi_r0 = jnp.zeros((bath.Lx, bath.Ly), dtype=jnp.complex128)
-        c_amps = c0[None, :]
-        pops = jnp.abs(c_amps) ** 2
-        coll = jnp.sum(c0.conj() * c0)[None]
-        return EmitterDynamicsResult(
-            t_grid=jnp.asarray(t_np),
-            emitter_amplitudes=c_amps,
-            emitter_populations=pops,
-            collective_amplitude=coll,
-            collective_population=jnp.abs(coll) ** 2,
-            final_bath_real=psi_r0,
-            final_bath_k=psi_r0,
-            norm_history=jnp.sum(pops, axis=-1),
-        )
-
-    if method == "split_step":
-        n_sub, hs = _substeps(t_np, dt)
-        psi_k_fin, c_hist, nrm_hist = _strang_trajectory_2d(
-            wk - 0.5j * kappa, pos_x, pos_y, det - 0.5j * gamma_star, coup, c0, hs, n_sub=n_sub
-        )
-        psi_r_fin = jnp.fft.ifft2(psi_k_fin)
-        # Convert FFT-unnormalized psi_k to orthonormal C_k = (1/N) sum_n e^{-i k.n} C_n = fft2(C_n) / N
-        psi_k_norm = psi_k_fin / math.sqrt(bath.Lx * bath.Ly)
-
-    elif method in ("rk4", "gl4", "krylov"):
-        apply_H, apply_H_flat = _build_single_exc_matvec_2d(
-            wk, pos_x, pos_y, det, coup, kappa, gamma_star
-        )
-        psi_r0 = jnp.zeros((bath.Lx, bath.Ly), dtype=jnp.complex128)
-        max_dt = float(np.max(dts_out))
-        n_sub = max(1, int(math.ceil(max_dt / dt)))
-        hs = jnp.asarray(dts_out / n_sub, dtype=jnp.float64)
-
-        if method in ("rk4", "gl4"):
-            stepper = dynamics.rk4_step if method == "rk4" else dynamics.gl4_step
-
-            def _rhs(state):
-                hc, hp = apply_H(state)
-                return (-1.0j * hc, -1.0j * hp)
-
-            @jax.jit
-            def _run_ode(c_init, pr_init, h_arr):
-                def outer(carry, h_step):
-                    def inner(st, _):
-                        return stepper(_rhs, st, h_step), None
-
-                    st_n, _ = jax.lax.scan(inner, carry, None, length=n_sub)
-                    c_cur, pr_cur = st_n
-                    nrm = jnp.sum(jnp.abs(c_cur) ** 2) + jnp.sum(jnp.abs(pr_cur) ** 2)
-                    return st_n, (c_cur, nrm)
-
-                (c_fin, pr_fin), (c_hist, nrm_hist) = jax.lax.scan(
-                    outer, (c_init, pr_init), h_arr
-                )
-                return c_fin, pr_fin, c_hist, nrm_hist
-
-            _, psi_r_fin, c_hist, nrm_hist = _run_ode(c0, psi_r0, hs)
-        else:
-            v0 = jnp.concatenate([c0, psi_r0.ravel()])
-
-            @jax.jit
-            def _run_krylov(v_init, h_arr):
-                def outer(v_cur, h_step):
-                    def inner(v_s, _):
-                        return (
-                            krylov.krylov_expm_multiply(
-                                apply_H_flat, v_s, h_step, m=krylov_dim, imag=True
-                            ),
-                            None,
-                        )
-
-                    v_n, _ = jax.lax.scan(inner, v_cur, None, length=n_sub)
-                    c_cur = v_n[:n_e]
-                    nrm = jnp.sum(jnp.abs(v_n) ** 2)
-                    return v_n, (c_cur, nrm)
-
-                v_fin, (c_hist, nrm_hist) = jax.lax.scan(outer, v_init, h_arr)
-                return v_fin, c_hist, nrm_hist
-
-            v_fin, c_hist, nrm_hist = _run_krylov(v0, hs)
-            psi_r_fin = v_fin[n_e:].reshape(bath.Lx, bath.Ly)
-
-        psi_k_norm = jnp.fft.fft2(psi_r_fin) / math.sqrt(bath.Lx * bath.Ly)
-    else:
-        raise ValueError(
-            f"Unknown method {method!r}; expected 'split_step', 'rk4', 'gl4', or 'krylov'."
-        )
-
-    c_all = jnp.concatenate([c0[None, :], c_hist], axis=0)
-    nrm0 = jnp.sum(jnp.abs(c0) ** 2)[None]
-    nrm_all = jnp.concatenate([nrm0, nrm_hist], axis=0)
-    pops = jnp.abs(c_all) ** 2
-    coll_amp = c_all @ c0.conj()
-    return EmitterDynamicsResult(
-        t_grid=jnp.asarray(t_np, dtype=jnp.float64),
-        emitter_amplitudes=c_all,
-        emitter_populations=pops,
-        collective_amplitude=coll_amp,
-        collective_population=jnp.abs(coll_amp) ** 2,
-        final_bath_real=psi_r_fin,
-        final_bath_k=psi_k_norm,
-        norm_history=nrm_all,
-    )
+    if method not in ("split_step", "krylov"):
+        raise ValueError(f"Unknown method {method!r}; expected 'split_step' or 'krylov'.")
+    wk = StructuredBath2D(Lx=int(Lx), Ly=int(Ly), J=jnp.asarray(J, dtype=jnp.float64)).dispersion()
+    return _evolve_emitters(emitters, wk, t_grid, dt, krylov_dim=krylov_dim if method == "krylov" else None)[0]
 
 
 def evolve_emitters_1d_lattice(
@@ -2028,82 +1802,12 @@ def evolve_emitters_1d_lattice(
     When `record_bath=True`, also returns the full space-time bath amplitude
     trajectory `bath_history` of shape `(n_times, L)` (used for `1705.06677` Fig. 5b).
     """
-    t_np = np.asarray(t_grid, dtype=np.float64)
-    L_int = int(L)
-    k = jnp.fft.fftfreq(L_int) * (2.0 * jnp.pi)
-    wk = bath_dispersion_1d(k, J=J)
-    pos = jnp.asarray([int(p[0]) % L_int for p in emitters.positions], dtype=jnp.int32)
-    det = jnp.asarray(emitters.detunings, dtype=jnp.float64)
-    coup = jnp.asarray(emitters.couplings, dtype=jnp.float64)
-    c0 = jnp.asarray(emitters.initial_amplitudes, dtype=jnp.complex128)
-    kappa = jnp.asarray(emitters.bath_loss, dtype=jnp.float64)
-    gamma_star = jnp.asarray(emitters.emitter_loss, dtype=jnp.float64)
-
-    dts_out = np.diff(t_np)
-    max_dt = float(np.max(dts_out)) if dts_out.size > 0 else dt
-    n_sub = max(1, int(math.ceil(max_dt / dt)))
-    hs = jnp.asarray(dts_out / n_sub, dtype=jnp.float64)
-
-    wk_eff = wk - 0.5j * kappa
-    det_eff = det - 0.5j * gamma_star
-    psi_k0 = jnp.zeros((L_int,), dtype=jnp.complex128)
-
-    @jax.jit
-    def _run(c_init, pk_init, h_arr):
-        def outer(carry, h_step):
-            phase_b_half = jnp.exp(-0.5j * wk_eff * h_step)
-            phase_e_half = jnp.exp(-0.5j * det_eff * h_step)
-            c_rot = jnp.cos(coup * h_step)
-            s_rot = -1.0j * jnp.sin(coup * h_step)
-
-            def inner(st, _):
-                c_e, pk = st
-                c_e = phase_e_half * c_e
-                pk = phase_b_half * pk
-                pr = jnp.fft.ifft(pk)
-                a_loc = pr[pos]
-                c_new = c_rot * c_e + s_rot * a_loc
-                a_new = s_rot * c_e + c_rot * a_loc
-                pr = pr.at[pos].set(a_new)
-                pk = phase_b_half * jnp.fft.fft(pr)
-                c_new = phase_e_half * c_new
-                return (c_new, pk), None
-
-            carry_n, _ = jax.lax.scan(inner, carry, None, length=n_sub)
-            c_cur, pk_cur = carry_n
-            nrm = jnp.sum(jnp.abs(c_cur) ** 2) + jnp.sum(jnp.abs(pk_cur) ** 2) / L_int
-            pr_rec = jnp.fft.ifft(pk_cur) if record_bath else jnp.zeros((0,), dtype=jnp.complex128)
-            return carry_n, (c_cur, nrm, pr_rec)
-
-        (c_fin, pk_fin), (c_hist, nrm_hist, pr_hist) = jax.lax.scan(
-            outer, (c_init, pk_init), h_arr
-        )
-        return c_fin, pk_fin, c_hist, nrm_hist, pr_hist
-
-    _, psi_k_fin, c_hist, nrm_hist, pr_hist = _run(c0, psi_k0, hs)
-    psi_r_fin = jnp.fft.ifft(psi_k_fin)
-    psi_k_norm = psi_k_fin / math.sqrt(L_int)
-
-    c_all = jnp.concatenate([c0[None, :], c_hist], axis=0)
-    nrm_all = jnp.concatenate([jnp.sum(jnp.abs(c0) ** 2)[None], nrm_hist], axis=0)
-    pops = jnp.abs(c_all) ** 2
-    coll_amp = c_all @ c0.conj()
-    res = EmitterDynamicsResult(
-        t_grid=jnp.asarray(t_np, dtype=jnp.float64),
-        emitter_amplitudes=c_all,
-        emitter_populations=pops,
-        collective_amplitude=coll_amp,
-        collective_population=jnp.abs(coll_amp) ** 2,
-        final_bath_real=psi_r_fin,
-        final_bath_k=psi_k_norm,
-        norm_history=nrm_all,
-    )
-    if record_bath:
-        bath_all = jnp.concatenate(
-            [jnp.zeros((1, L_int), dtype=jnp.complex128), pr_hist], axis=0
-        )
-        return res, bath_all
-    return res, None
+    # The chain is a lattice with one transverse site, whose constant energy -2J the dispersion leaves out.
+    wk = jnp.asarray(J, dtype=jnp.float64) * lattice.dispersion_cubic((int(L),))[:, None]
+    chain = replace(emitters, positions=tuple((p[0], 0) for p in emitters.positions))
+    res, bath = _evolve_emitters(chain, wk, t_grid, dt, krylov_dim=None, record_bath=record_bath)
+    res = replace(res, final_bath_real=res.final_bath_real[:, 0], final_bath_k=res.final_bath_k[:, 0])
+    return res, None if bath is None else bath[..., 0]
 
 
 def directional_emission_plaquette(
@@ -2171,107 +1875,6 @@ def diagonal_emission_fraction(
     return jnp.sum(jnp.where(in_cone, prob, 0.0)) / jnp.maximum(tot, 1e-30)
 
 
-# ---------------------------------------------------------------------------
-# Exact many-body Fock-space cross-check (`gaussianx.fock`)
-# ---------------------------------------------------------------------------
-
-
-def exact_fock_emitter_bath_check(
-    Lx: int,
-    Ly: int,
-    emitter_positions: Sequence[tuple[int, int]],
-    Delta: float,
-    g: float,
-    initial_emitter_amplitudes: Sequence[complex],
-    t_grid: Array,
-    *,
-    J: float = 1.0,
-    boson_cutoff: int = 2,
-) -> tuple[Array, Array]:
-    r"""Exact full many-body spin–boson evolution via `gaussianx.fock.ProductSpace`.
-
-    Constructs the exact many-body Hamiltonian
-    $H = \Delta\sum_j \sigma_{ee}^j - J\sum_{\langle \mathbf{n},\mathbf{m}\rangle}
-    (a_{\mathbf{m}}^\dagger a_{\mathbf{n}} + \mathrm{h.c.}) + g\sum_j (a_{\mathbf{n}_j}\sigma_{eg}^j + \mathrm{h.c.})$
-    on `ProductSpace((SpinFock(N_e), BosonFock(Lx*Ly, cutoff=boson_cutoff, total_cutoff=True)))`
-    and evolves via `gaussianx.fock.eigh` / `expm_herm`.
-
-    Returns `(emitter_populations, final_bath_occupations)` of shapes `(n_times, N_e)`
-    and `(Lx, Ly)` for direct machine-precision verification against
-    `evolve_emitters_2d_lattice`.
-    """
-    n_e = len(emitter_positions)
-    n_b = int(Lx) * int(Ly)
-    spin_sp = fock.SpinFock(n_e, spin=0.5)
-    boson_sp = fock.BosonFock(n_b, cutoff=int(boson_cutoff), total_cutoff=True)
-    prod = fock.ProductSpace((spin_sp, boson_sp))
-    dim_s, dim_b = spin_sp.dim, boson_sp.dim
-
-    # Spin operators: in SpinFock, |0> = |+1/2> = |e>, |1> = |-1/2> = |g>.
-    # sigma_ee = (I + sigma_z) / 2, sigma_eg = |e><g| = S_+ = (Sx + i Sy), sigma_ge = S_-.
-    sx_l, sy_l, sz_l = spin_sp.spin_ops(pauli=False, dtype=jnp.complex128)
-    eye_s = jnp.eye(dim_s, dtype=jnp.complex128)
-    eye_b = jnp.eye(dim_b, dtype=jnp.complex128)
-
-    sig_ee = [0.5 * eye_s + sz_l[j] for j in range(n_e)]
-    sig_eg = [sx_l[j] + 1.0j * sy_l[j] for j in range(n_e)]
-    sig_ge = [sx_l[j] - 1.0j * sy_l[j] for j in range(n_e)]
-
-    b_l, bd_l = boson_sp.boson_ops(dtype=jnp.complex128)
-
-    # Build periodic 2D hopping matrix matching dispersion -2J(cos kx + cos ky)
-    # Note: for L=2, periodic neighbor +1 and -1 are the SAME site, so the exact
-    # Fourier-mode Hamiltonian sum_k (-2J(cos kx + cos ky)) a_k^dag a_k has
-    # H_{mn} = -J * sum_{dir in (+x,-x,+y,-y)} delta_{m, n + dir} (2 bonds for L=2!).
-    H_bath_b = jnp.zeros((dim_b, dim_b), dtype=jnp.complex128)
-    for x in range(int(Lx)):
-        for y in range(int(Ly)):
-            src = x * int(Ly) + y
-            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                dst = ((x + dx) % int(Lx)) * int(Ly) + ((y + dy) % int(Ly))
-                H_bath_b = H_bath_b - float(J) * (bd_l[dst] @ b_l[src])
-
-    H_s = jnp.zeros((dim_s, dim_s), dtype=jnp.complex128)
-    for j in range(n_e):
-        H_s = H_s + float(Delta) * sig_ee[j]
-
-    H_full = jnp.kron(H_s, eye_b) + jnp.kron(eye_s, H_bath_b)
-    for j, (px, py) in enumerate(emitter_positions):
-        site_idx = (int(px) % int(Lx)) * int(Ly) + (int(py) % int(Ly))
-        H_full = H_full + float(g) * (
-            jnp.kron(sig_eg[j], b_l[site_idx]) + jnp.kron(sig_ge[j], bd_l[site_idx])
-        )
-
-    # Initial state: sum_j c_j |e_j, g_{-j}> x |vac_B>
-    # Ground state |g...g> is the last computational basis vector (index dim_s - 1).
-    g_all = jnp.zeros((dim_s,), dtype=jnp.complex128).at[dim_s - 1].set(1.0)
-    amps = jnp.asarray(initial_emitter_amplitudes, dtype=jnp.complex128)
-    amps = amps / jnp.linalg.norm(amps)
-    psi_s0 = sum(amps[j] * (sig_eg[j] @ g_all) for j in range(n_e))
-    psi_b0 = boson_sp.vacuum(dtype=jnp.complex128)
-    psi0 = jnp.kron(psi_s0, psi_b0)
-    assert psi0.shape == (prod.dim,)
-
-    evals, evecs = fock.eigh(H_full)
-    coeffs0 = evecs.conj().T @ psi0
-    t_arr = jnp.asarray(t_grid, dtype=jnp.float64)
-    # psi(t) = evecs @ (exp(-i evals t) * coeffs0)
-    phases = jnp.exp(-1.0j * t_arr[:, None] * evals[None, :]) * coeffs0[None, :]
-    psis = phases @ evecs.T  # (n_t, dim)
-
-    # Emitter excited populations <sigma_ee^j>
-    n_ops_s = jnp.stack([jnp.diag(jnp.real(op)) for op in sig_ee], axis=0)  # (N_e, dim_s)
-    psis_sb = psis.reshape(t_arr.shape[0], dim_s, dim_b)
-    prob_s = jnp.sum(jnp.abs(psis_sb) ** 2, axis=-1)  # (n_t, dim_s)
-    em_pops = prob_s @ n_ops_s.T  # (n_t, N_e)
-
-    # Final bath site occupations <a_m^dag a_m>
-    prob_b_fin = jnp.sum(jnp.abs(psis_sb[-1]) ** 2, axis=0)  # (dim_b,)
-    occ_b = boson_sp.occupations  # (dim_b, n_b)
-    bath_occ_fin = (prob_b_fin @ occ_b).reshape(int(Lx), int(Ly))
-    return em_pops, bath_occ_fin
-
-
 __all__ = [
     "BoundStateResult",
     "ContourDecomposition",
@@ -2279,13 +1882,11 @@ __all__ = [
     "EmitterConfig",
     "EmitterDynamicsResult",
     "StructuredBath2D",
-    "bath_dispersion_1d",
     "bath_dispersion_2d",
     "bath_dos_1d",
     "bath_dos_2d",
     "bath_dself_energy_1d",
     "bath_dself_energy_2d",
-    "bath_group_velocity_2d",
     "bath_self_energy_1d",
     "bath_self_energy_2d",
     "bath_self_energy_2d_retarded",
@@ -2299,7 +1900,6 @@ __all__ = [
     "evolve_emitters_2d_lattice",
     "evolve_four_emitter_subradiant_exact",
     "evolve_single_emitter_2d_exact",
-    "exact_fock_emitter_bath_check",
     "find_bound_states_1d",
     "find_bound_states_2d",
     "find_unstable_pole_1d",
@@ -2310,6 +1910,4 @@ __all__ = [
     "non_markovian_rate_2d",
     "subradiant_pole_2d_diagonal",
     "subradiant_rate_2d_asymptotic",
-    "two_emitter_self_energy_1d",
-    "two_emitter_self_energy_2d",
 ]

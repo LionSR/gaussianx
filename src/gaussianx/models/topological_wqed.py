@@ -21,10 +21,9 @@ numbers follow `arXiv:1811.04390v2`.
   real-time propagation and disorder analysis, and finite-bath extended Green-function
   edge-state poles.
 - **Effective topological dipolar spin chain ($N_e \le 20$):** Bipartite chiral XY
-  Hamiltonian $H_{\mathrm{spin}}$ mapped to `gaussianx.operator.SpinHamiltonian`,
-  `OperatorSum` (for exact `gaussianx.fock` validation), the $\xi \to 0^+$ free-fermion
-  `gaussianx.vqs.FermionGaussian` limit, and pure-JAX exact $U(1)$-sector Lanczos ED
-  via `gaussianx.geometry.krylov.lanczos_ground_state_restarted`.
+  Hamiltonian $H_{\mathrm{spin}}$ as a `gaussianx.operator.SpinHamiltonian`, the
+  $\xi \to 0^+$ free-fermion `gaussianx.vqs.FermionGaussian` limit, and exact
+  diagonalization in the fixed-magnetization sectors `gaussianx.fock.SpinFock(n, n_up)`.
 - **Single-photon scattering:** Exact closed-form unitary transmission and reflection
   amplitudes $(t, r)$ for one and two emitters ($|t|^2 + |r|^2 = 1$), super/subradiant
   detunings, and V-type EIT peak frequencies.
@@ -34,19 +33,19 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import partial
 import math
 
 import jax
 import jax.numpy as jnp
 from jax import Array
-import jax.scipy.linalg as jlinalg
 import numpy as np
 
-from ..geometry.krylov import krylov_expm_multiply, lanczos_ground_state_restarted
-from ..operator import OperatorSum, SpinHamiltonian, local_spin_word
+from .. import fock
+from ..geometry.krylov import lanczos_ground_state_restarted
+from ..operator import SpinHamiltonian, local_spin_word
 from ..quadrature import QuadratureGrid
-from ..solvers import bracketed, newton
+from ..solvers import bracketed, newton, scan_roots
 from ..vqs import FermionGaussian
 
 
@@ -522,6 +521,10 @@ def single_qe_bound_state_wavefunction(
     )
 
 
+def _single_qe_pole_residual(z: Array, Delta: Array, J: Array, delta: Array, g: Array) -> Array:
+    return z - Delta - self_energy_single(z, J=J, delta=delta, g=g, sheet=2)
+
+
 def single_qe_contour_decomposition(
     Delta: float,
     J: float = 1.0,
@@ -568,19 +571,10 @@ def single_qe_contour_decomposition(
             continue
         s2 = complex(self_energy_single(r, J=J_f, delta=delta, g=g_f, sheet=2))
         if abs(r - Delta - s2) < 1e-6:
-            # Polish complex root with gaussianx.solvers.newton in R^2
-            def pole_eq_r2(xy):
-                zc = xy[0] + 1j * xy[1]
-                val = zc - Delta - self_energy_single(zc, J=J_f, delta=delta, g=g_f, sheet=2)
-                return jnp.array([jnp.real(val), jnp.imag(val)])
-
-            xy_sol, _, res_norm = newton(
-                pole_eq_r2,
-                jnp.array([r.real, r.imag], dtype=jnp.float64),
-                atol=1e-13,
-                max_steps=30,
+            z_pol, _, res_norm = newton(
+                _single_qe_pole_residual, jnp.asarray(r), Delta, J_f, delta, g_f, atol=1e-13, max_steps=30
             )
-            r_pol = complex(float(xy_sol[0]), float(xy_sol[1])) if float(res_norm) < 1e-11 else complex(r)
+            r_pol = complex(z_pol) if float(res_norm) < 1e-11 else complex(r)
             if (-2.0 * J_f < r_pol.real < -2.0 * ad * J_f) or (2.0 * ad * J_f < r_pol.real < 2.0 * J_f):
                 up_list.append(r_pol)
 
@@ -813,34 +807,6 @@ def build_ssh_single_excitation_hamiltonian(
     return jnp.asarray(H)
 
 
-def evolve_single_excitation(H: Array, psi0: Array, times: Array | Sequence[float]) -> Array:
-    r"""Exact unitary time evolution $|\psi(t)\rangle = e^{-iHt}|\psi(0)\rangle$ across `times` via eigendecomposition."""
-    H_herm = 0.5 * (jnp.asarray(H) + jnp.asarray(H).conj().T)
-    evals, evecs = jnp.linalg.eigh(H_herm)
-    coeffs = evecs.conj().T @ jnp.asarray(psi0, dtype=jnp.complex128)
-    ts = jnp.asarray(times, dtype=jnp.float64)
-    phases = jnp.exp(-1j * ts[:, None] * evals[None, :])
-    return (phases * coeffs[None, :]) @ evecs.T
-
-
-def evolve_single_excitation_expm(
-    H: Array,
-    psi0: Array,
-    dt: float,
-    *,
-    method: str = "expm",
-    krylov_m: int = 25,
-) -> Array:
-    r"""Single-step unitary propagation $e^{-i H\,\mathrm{d}t}|\psi_0\rangle$ via `jax.scipy.linalg.expm` or `geometry.krylov`."""
-    H_arr = jnp.asarray(H, dtype=jnp.complex128)
-    v0 = jnp.asarray(psi0, dtype=jnp.complex128)
-    if method == "expm":
-        return jlinalg.expm(-1j * float(dt) * H_arr) @ v0
-    if method == "krylov":
-        return krylov_expm_multiply(lambda v: H_arr @ v, v0, dt, m=krylov_m, imag=True, reorth=True)
-    raise ValueError(f"Unknown method {method!r}; expected 'expm' or 'krylov'.")
-
-
 def disorder_bound_state_inv_length(
     H: Array,
     qe_cell: int,
@@ -1001,47 +967,6 @@ def build_topological_spin_hamiltonian(
     return SpinHamiltonian.xxz_exchange(J_xy, J_zz, h=h, pauli=True)
 
 
-def build_topological_spin_operator_sum(
-    n_cells: int,
-    xi: float,
-    mu: float = 0.0,
-    *,
-    J0: float = 1.0,
-    delta_sign: int = 1,
-) -> OperatorSum:
-    r"""Build Eq. (16) as a universal `OperatorSum` for exact `gaussianx.fock.compile_operator` cross-checks."""
-    J_mat = np.asarray(chiral_spin_couplings(n_cells, xi, J0=J0, delta_sign=delta_sign))
-    n_e = 2 * int(n_cells)
-    sx = jnp.array([[0.0, 1.0], [1.0, 0.0]], dtype=jnp.complex128)
-    sy = jnp.array([[0.0, -1j], [1j, 0.0]], dtype=jnp.complex128)
-    sz = jnp.array([[1.0, 0.0], [0.0, -1.0]], dtype=jnp.complex128)
-
-    # Local field term: -(mu/2) sum_i sigma_z^i
-    sites_1 = jnp.arange(n_e, dtype=jnp.int32)[:, None]
-    ops_1 = jnp.broadcast_to(sz, (n_e, 1, 2, 2))
-    coeffs_1 = jnp.full((n_e,), -0.5 * float(mu), dtype=jnp.float64)
-    H = local_spin_word(sites_1, ops_1, coeffs_1)
-
-    # Pairwise XY exchange: J_{ij} (sp_i sm_j + sm_i sp_j) = (J_{ij}/2)(sx_i sx_j + sy_i sy_j)
-    pairs = []
-    weights = []
-    for i in range(n_e):
-        for j in range(i + 1, n_e):
-            if abs(J_mat[i, j]) > 1e-15:
-                pairs.append([i, j])
-                weights.append(0.5 * J_mat[i, j])
-    if pairs:
-        sites_2 = jnp.asarray(pairs, dtype=jnp.int32)
-        w_2 = jnp.asarray(weights, dtype=jnp.float64)
-        n_p = len(pairs)
-        H = (
-            H
-            + local_spin_word(sites_2, jnp.broadcast_to(sx, (n_p, 2, 2, 2)), w_2)
-            + local_spin_word(sites_2, jnp.broadcast_to(sy, (n_p, 2, 2, 2)), w_2)
-        )
-    return H
-
-
 def nearest_neighbor_fermion_gaussian_limit(
     n_cells: int,
     mu: float = 0.0,
@@ -1072,53 +997,25 @@ def nearest_neighbor_fermion_gaussian_limit(
     return state, energy, avg_mz
 
 
-@lru_cache(maxsize=64)
-def _u1_sector_tables(n_emitters: int, n_up: int) -> tuple[np.ndarray, np.ndarray]:
-    """Cached bitmask basis `(masks, lookup)` for fixed magnetization sector `n_up` of `n_emitters` spins."""
-    n = int(n_emitters)
-    k = int(n_up)
-    if not (0 <= k <= n):
-        raise ValueError(f"n_up={k} out of range [0, {n}].")
-    all_states = np.arange(1 << n, dtype=np.int32)
-    pop = np.zeros(1 << n, dtype=np.int8)
-    x = all_states.copy()
-    for _ in range(n):
-        pop += (x & 1).astype(np.int8)
-        x >>= 1
-    masks = all_states[pop == k]
-    lookup = np.zeros(1 << n, dtype=np.int32)
-    lookup[masks] = np.arange(len(masks), dtype=np.int32)
-    return masks, lookup
-
-
-@lru_cache(maxsize=64)
-def _u1_exchange_solver(n_cells: int, n_up: int, delta_sign: int, dense: bool, m: int, max_restarts: int, tol: float):
-    """Compiled `(weights, v0) -> (E0, psi0, residual)` for the chiral XY exchange in one `n_up` sector."""
-    masks_np, lookup_np = _u1_sector_tables(2 * n_cells, n_up)
-    masks, lookup = jnp.asarray(masks_np), jnp.asarray(lookup_np)
+@partial(jax.jit, static_argnames=("n_cells", "n_up", "delta_sign", "dense", "m", "max_restarts", "tol"))
+def _sector_ground_state(
+    weights: Array, v0: Array, *, n_cells: int, n_up: int, delta_sign: int, dense: bool, m: int, max_restarts: int, tol: float
+) -> tuple[Array, Array, Array]:
+    """`(E0, psi0, residual)` of the chiral XY exchange on `SpinFock(2 * n_cells, n_up)`, compiled once for all `weights`."""
     a, b, _ = _chiral_bonds(n_cells, delta_sign)
-    flips = jnp.asarray((1 << a) | (1 << b), dtype=masks.dtype)
-    bit_a, bit_b = jnp.asarray(a), jnp.asarray(b)
-
-    def matvec(weights: Array, psi: Array) -> Array:
-        def add_bond(idx, acc):
-            antiparallel = ((masks >> bit_a[idx]) ^ (masks >> bit_b[idx])) & 1 == 1
-            dst = lookup[jnp.where(antiparallel, masks ^ flips[idx], masks)]
-            return acc + weights[idx] * jnp.where(antiparallel, psi[dst], 0.0)
-
-        return jax.lax.fori_loop(0, flips.size, add_bond, jnp.zeros_like(psi))
-
-    def solve(weights: Array, v0: Array) -> tuple[Array, Array, Array]:
-        if dense:
-            evals, evecs = jnp.linalg.eigh(jax.vmap(lambda v: matvec(weights, v))(jnp.eye(v0.size, dtype=v0.dtype)))
-            e0, psi = evals[0], evecs[:, 0]
-        else:
-            e0, psi = lanczos_ground_state_restarted(
-                lambda v: matvec(weights, v), v0, m=m, max_restarts=max_restarts, tol=tol, reorth=False
-            )
-        return e0, psi, jnp.linalg.norm(matvec(weights, psi) - e0 * psi)
-
-    return jax.jit(solve)
+    # A traced operator is projected onto the sector, where sigma_x sigma_x equals sigma_+ sigma_- + h.c.
+    flip = jnp.broadcast_to(jnp.array([[0.0, 1.0], [1.0, 0.0]]), (a.size, 2, 2, 2))
+    H = fock.compile_operator(
+        local_spin_word(np.stack([a, b], axis=1), flip, weights), fock.SpinFock(2 * n_cells, n_up), mode="matvec"
+    )
+    if dense:
+        evals, evecs = fock.eigh(H)
+        e0, psi = evals[0], evecs[:, 0]
+    else:
+        e0, psi = lanczos_ground_state_restarted(
+            H.matvec, v0, m=m, max_restarts=max_restarts, tol=tol, reorth=False
+        )
+    return e0, psi, jnp.linalg.norm(H.matvec(psi) - e0 * psi)
 
 
 def solve_spin_chain_u1_sector(
@@ -1143,21 +1040,45 @@ def solve_spin_chain_u1_sector(
     and to matrix-free restarted Lanczos (`gaussianx.geometry.krylov.lanczos_ground_state_restarted`,
     started from `v0` or a seeded random vector) for larger sectors, e.g.
     $N_e = 20$, $N_\uparrow = 10$ with $D = 184{,}756$. With `return_residual=True`
-    the eigen-residual $\|H\psi_0 - E_0\psi_0\|_2$ is appended.
+    the eigen-residual $\|H\psi_0 - E_0\psi_0\|_2$ is appended. `psi0` and `v0` are in the
+    basis of `gaussianx.fock.SpinFock(2 * n_cells, n_up)`.
     """
     n_cells, n_up = int(n_cells), int(n_up)
     delta_sign = 1 if delta_sign >= 0 else -1
     n_e = 2 * n_cells
     dim = math.comb(n_e, n_up)
-    solver = _u1_exchange_solver(
-        n_cells, n_up, delta_sign, dim <= int(dense_threshold), int(m), int(max_restarts), float(tol)
-    )
     if v0 is None:
         v0 = jax.random.normal(jax.random.PRNGKey(seed), (dim,), dtype=jnp.float64)
     weights = jnp.asarray(_chiral_bond_weights(_chiral_bonds(n_cells, delta_sign)[2], xi, J0))
-    e0, psi, residual = solver(weights, v0)
+    e0, psi, residual = _sector_ground_state(
+        weights,
+        v0,
+        n_cells=n_cells,
+        n_up=n_up,
+        delta_sign=delta_sign,
+        dense=dim <= int(dense_threshold),
+        m=int(m),
+        max_restarts=int(max_restarts),
+        tol=float(tol),
+    )
     energy = float(e0) - 0.5 * float(mu) * (2 * n_up - n_e)
     return (energy, psi, float(residual)) if return_residual else (energy, psi)
+
+
+@partial(jax.jit, static_argnames=("n_e", "n_up", "s0", "r_max"))
+def _sector_correlations(psi: Array, *, n_e: int, n_up: int, s0: int, r_max: int) -> tuple[Array, Array]:
+    space = fock.SpinFock(n_e, n_up)
+    sz = jnp.asarray(1.0 - 2.0 * space.digits[:, s0 : s0 + r_max + 1])
+    prob = psi.real**2 + psi.imag**2
+    mean = prob @ sz
+    # <sigma_x> = 0 in every fixed-Sz sector, and <sx_i sx_j> = <s+_i s-_j + s-_i s+_j>.
+    raise_, lower = jnp.array([[0.0, 1.0], [0.0, 0.0]]), jnp.array([[0.0, 0.0], [1.0, 0.0]])
+    exchange = jnp.array([[raise_, lower], [lower, raise_]])
+    cx = [jnp.ones(())]
+    for r in range(1, r_max + 1):
+        pair = local_spin_word(np.array([[s0, s0 + r]] * 2), exchange, jnp.ones(2))
+        cx.append(fock.expect(fock.compile_operator(pair, space, mode="matvec"), psi).real)
+    return (prob * sz[:, 0]) @ sz - mean[0] * mean, jnp.stack(cx)
 
 
 def spin_chain_correlations_u1(
@@ -1178,35 +1099,8 @@ def spin_chain_correlations_u1(
     n_e = 2 * int(n_cells)
     s0 = int(ref_site)
     r_lim = (n_e - 1 - s0) if max_r is None else min(int(max_r), n_e - 1 - s0)
-    masks_np, lookup_np = _u1_sector_tables(n_e, int(n_up))
-    masks_j = jnp.asarray(masks_np)
-    lookup_j = jnp.asarray(lookup_np)
-    psi_j = jnp.asarray(psi)
-    prob = jnp.abs(psi_j) ** 2
-
-    sz0 = jnp.where((masks_j >> s0) & 1, 1.0, -1.0)
-    m0z = float(jnp.sum(prob * sz0))
-
-    r_vals = np.arange(r_lim + 1, dtype=np.int64)
-    cz = np.zeros(r_lim + 1, dtype=np.float64)
-    cx = np.zeros(r_lim + 1, dtype=np.float64)
-    cz[0] = 1.0 - m0z**2
-    cx[0] = 1.0  # <sigma_x> = 0 in every fixed-Sz sector
-
-    for r in range(1, r_lim + 1):
-        sr = s0 + r
-        szr = jnp.where((masks_j >> sr) & 1, 1.0, -1.0)
-        mrz = float(jnp.sum(prob * szr))
-        cz[r] = float(jnp.sum(prob * sz0 * szr)) - m0z * mrz
-        v0b = (masks_j >> s0) & 1
-        vrb = (masks_j >> sr) & 1
-        valid = v0b != vrb
-        flipped = masks_j ^ ((1 << s0) | (1 << sr))
-        dst = lookup_j[jnp.where(valid, flipped, masks_j)]
-        # <sx_i sx_j> = <sp_i sm_j + sm_i sp_j>
-        cx[r] = float(jnp.sum(jnp.where(valid, jnp.conj(psi_j[dst]) * psi_j, 0.0)).real)
-
-    return r_vals, cz, cx
+    cz, cx = _sector_correlations(psi, n_e=n_e, n_up=int(n_up), s0=s0, r_max=r_lim)
+    return np.arange(r_lim + 1), np.asarray(cz), np.asarray(cx)
 
 
 def spin_chain_phase_diagram(
@@ -1358,21 +1252,14 @@ def find_subradiant_detunings(
     r"""Find all interior-band super/subradiant detunings $\Delta_s$ solving $\sin[k(\Delta_s) x_{12} - \phi(\Delta_s)] = 0$."""
     if band not in (1, -1):
         raise ValueError(f"band must be +1 or -1, got {band}.")
-    ks = np.linspace(1e-7, math.pi - 1e-7, int(n_scan))
 
-    def cond_fn(k_val):
-        phi = ssh_bloch_phase(k_val, J=J, delta=delta)
-        return jnp.sin(k_val * int(x12) - phi)
+    def condition(k):
+        return jnp.sin(k * int(x12) - ssh_bloch_phase(k, J=J, delta=delta))
 
-    vals = np.asarray(cond_fn(jnp.asarray(ks)))
-    roots_e: list[float] = []
-    for i in range(len(ks) - 1):
-        if vals[i] * vals[i + 1] <= 0.0:
-            k_star, _, _ = bracketed(cond_fn, float(ks[i]), float(ks[i + 1]), xtol=1e-13, max_steps=100)
-            if jnp.isfinite(k_star):
-                e_star = float(band) * float(ssh_dispersion(float(k_star), J=J, delta=delta))
-                roots_e.append(e_star)
-    return np.sort(np.asarray(roots_e, dtype=np.float64))
+    # k x12 - phi(k) has total variation at most (|x12| + 1) pi and at most one turning point.
+    ks = scan_roots(condition, jnp.linspace(1e-7, math.pi - 1e-7, int(n_scan)), max_roots=abs(int(x12)) + 3, xtol=1e-13)
+    energies = float(band) * np.asarray(ssh_dispersion(ks, J=J, delta=delta))
+    return np.sort(energies[np.isfinite(energies)])
 
 
 def two_qe_eit_frequency(
@@ -1398,12 +1285,9 @@ __all__ = [
     "build_ssh_bath_hamiltonian",
     "build_ssh_single_excitation_hamiltonian",
     "build_topological_spin_hamiltonian",
-    "build_topological_spin_operator_sum",
     "chiral_localization_length",
     "chiral_spin_couplings",
     "disorder_bound_state_inv_length",
-    "evolve_single_excitation",
-    "evolve_single_excitation_expm",
     "exact_dipolar_coupling_midgap",
     "extended_edge_green_poles_1qe",
     "extended_edge_green_poles_2qe",
