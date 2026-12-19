@@ -200,10 +200,30 @@ def fit_exp_decay(rs: np.ndarray, vals: np.ndarray) -> tuple[float, float]:
 def _solve_2d_multi(t_mat, U, g, omega, backend, *, tol: float = 1e-7):
     """Multi-start real-space NGSMPS solve (weak + strong polaron seeds + staggered CDW perturbation)."""
     if abs(g) < 1e-14:
-        return solve_ngsmps_realspace_ground(t_mat, U, 0.0, omega, backend, tol=tol, multi_start=False).checked().value
-    return solve_ngsmps_realspace_ground(
-        t_mat, U, g, omega, backend, tol=tol, squeezing="diagonal", multi_start=True
-    ).checked().value
+        return solve_ngsmps_realspace_ground(t_mat, U, 0.0, omega, backend, tol=tol, multi_start=False)
+    return solve_ngsmps_realspace_ground(t_mat, U, g, omega, backend, tol=tol, squeezing="diagonal", multi_start=True)
+
+
+class SolveLog:
+    """Converged flag, residual, step count and energy of each solve of a sweep, saved beside its observables."""
+
+    def __init__(self, prefix: str, shape: tuple[int, ...] = ()):
+        self.prefix = prefix
+        self.converged = np.zeros(shape, dtype=bool)
+        self.residual = np.full(shape, np.nan)
+        self.steps = np.zeros(shape, dtype=np.int64)
+        self.energy = np.full(shape, np.nan)
+
+    def __setitem__(self, idx, result) -> None:
+        self.converged[idx] = bool(result.converged)
+        self.residual[idx] = float(result.residual)
+        self.steps[idx] = int(result.steps)
+        self.energy[idx] = float(result.objective)
+
+    def arrays(self) -> dict[str, np.ndarray]:
+        if not self.converged.all():
+            print(f"  [{self.prefix}] {(~self.converged).sum()} of {self.converged.size} solves did not converge", flush=True)
+        return {f"{self.prefix}_{name}": getattr(self, name) for name in ("converged", "residual", "steps", "energy")}
 
 
 # ---------------------------------------------------------------------------
@@ -236,6 +256,7 @@ def compute_fig1(cluster: bool = False, force: bool = False) -> dict:
     V_obc = np.full((2, len(rgs), len(lams)), np.nan)
     nstd_pbc = np.zeros((2, len(rgs), len(lams)))
     nstd_obc = np.zeros((2, len(rgs), len(lams)))
+    log_pbc, log_obc = SolveLog("pbc", V_pbc.shape), SolveLog("obc", V_obc.shape)
 
     t_pbc = lattice.rectangular_hopping((L_pbc,), pbc=True)
     t_obc = lattice.rectangular_hopping((L_obc,), pbc=False)
@@ -250,10 +271,12 @@ def compute_fig1(cluster: bool = False, force: bool = False) -> dict:
                 g0 = math.sqrt(float(lam) * om)
                 # PBC (restricted/ring)
                 B_p = extended_1d_coupling(L_pbc, g0, int(rg), pbc=True)
-                res_p = solve_ngsmps_realspace_ground(
+                sol_p = solve_ngsmps_realspace_ground(
                     t_pbc, U, jnp.asarray(B_p), om, be_p,
                     tol=1e-6, init_W_x=jnp.asarray(0.05 * B_p / om), multi_start=False
-                ).checked().value
+                )
+                log_pbc[idop, ir, il] = sol_p
+                res_p = sol_p.value
                 Vp = localized_polaron_V(np.asarray(res_p.weyl.W_x), B_p, om, pbc_1d=True)
                 V_pbc[idop, ir, il] = abs(float(np.mean([Vp[i, (i + 1) % L_pbc] for i in range(L_pbc)])))
                 nstd_pbc[idop, ir, il] = float(np.std(np.asarray(res_p.moments.density)))
@@ -261,10 +284,12 @@ def compute_fig1(cluster: bool = False, force: bool = False) -> dict:
                 # OBC (unrestricted open chain; warm-started across lambda for fast convergence)
                 B_o = extended_1d_coupling(L_obc, g0, int(rg), pbc=False)
                 W_o_init = jnp.asarray(0.05 * B_o / om) if prev_Wo is None else prev_Wo
-                res_o = solve_ngsmps_realspace_ground(
+                sol_o = solve_ngsmps_realspace_ground(
                     t_obc, U, jnp.asarray(B_o), om, be_o,
                     tol=1e-5, init_W_x=W_o_init, init_matter=prev_mo, multi_start=False
-                ).checked().value
+                )
+                log_obc[idop, ir, il] = sol_o
+                res_o = sol_o.value
                 prev_Wo = res_o.weyl.W_x
                 prev_mo = res_o.matter_state
                 Vo = localized_polaron_V(np.asarray(res_o.weyl.W_x), B_o, om, pbc_1d=False)
@@ -283,6 +308,8 @@ def compute_fig1(cluster: bool = False, force: bool = False) -> dict:
         "V_obc": V_obc,
         "nstd_pbc": nstd_pbc,
         "nstd_obc": nstd_obc,
+        **log_pbc.arrays(),
+        **log_obc.arrays(),
     }
     np.savez(cache, **data)
     print(f"[2607] Saved {cache.name} in {time.perf_counter()-t0:.1f}s", flush=True)
@@ -390,11 +417,14 @@ def compute_fig3(cluster: bool = False, force: bool = False) -> dict:
     N_pi = np.zeros((len(lams), len(us)))
     S_pi = np.zeros((len(lams), len(us)))
     n_d = np.zeros((len(lams), len(us)))
+    log = SolveLog("solve", n_d.shape)
 
     for il, lam in enumerate(lams):
         g = math.sqrt(float(lam) * om)
         for iu, u in enumerate(us):
-            res = _solve_2d_multi(t_cyl, float(u), g, om, be, tol=1e-7)
+            sol = _solve_2d_multi(t_cyl, float(u), g, om, be, tol=1e-7)
+            log[il, iu] = sol
+            res = sol.value
             nn = np.asarray(res.moments.density_density)
             ss = np.asarray(res.moments.spin_spin)
             N_pi[il, iu] = float((sgn @ nn @ sgn) / N)
@@ -402,7 +432,10 @@ def compute_fig3(cluster: bool = False, force: bool = False) -> dict:
             n_d[il, iu] = float(res.moments.double_occ)
         print(f"  [fig3] row lam={lam:.1f} done ({time.perf_counter()-t0:.1f}s)", flush=True)
 
-    data = {"Lx": np.asarray(Lx), "Ly": np.asarray(Ly), "us": us, "lams": lams, "N_pi": N_pi, "S_pi": S_pi, "n_d": n_d}
+    data = {
+        "Lx": np.asarray(Lx), "Ly": np.asarray(Ly), "us": us, "lams": lams, "N_pi": N_pi, "S_pi": S_pi, "n_d": n_d,
+        **log.arrays(),
+    }
     np.savez(cache, **data)
     print(f"[2607] Saved {cache.name} in {time.perf_counter()-t0:.1f}s", flush=True)
     return data
@@ -510,7 +543,7 @@ def compute_fig4_and_tables(cluster: bool = False, force: bool = False) -> dict:
     be = make_backend(N, N // 2, N // 2, cluster=cluster)
 
     # Fig. 4 (a)-(d): u=0, lam=0.4
-    res_hol = _solve_2d_multi(t_cyl, 0.0, math.sqrt(0.4 * om), om, be, tol=1e-7)
+    res_hol = _solve_2d_multi(t_cyl, 0.0, math.sqrt(0.4 * om), om, be, tol=1e-7).checked().value
     corrs_hol = _cylinder_axial_corrs(Lx, Ly, res_hol, be)
 
     # Fig. 4 (e): lambda=1 cut across u in [1.6, 1.8, 2.0, 2.4, 2.8]
@@ -518,7 +551,7 @@ def compute_fig4_and_tables(cluster: bool = False, force: bool = False) -> dict:
     K_rho_e, K_sig_e, K_d_e = np.zeros(len(us_e)), np.zeros(len(us_e)), np.zeros(len(us_e))
     g1 = math.sqrt(1.0 * om)
     for i, u in enumerate(us_e):
-        r_u = _solve_2d_multi(t_cyl, float(u), g1, om, be, tol=1e-7)
+        r_u = _solve_2d_multi(t_cyl, float(u), g1, om, be, tol=1e-7).checked().value
         c_u = _cylinder_axial_corrs(Lx, Ly, r_u, be)
         K_rho_e[i], _ = fit_power_law(c_u["rs"], c_u["Frho"])
         K_sig_e[i], _ = fit_power_law(c_u["rs"], c_u["Fsig"])
@@ -528,7 +561,7 @@ def compute_fig4_and_tables(cluster: bool = False, force: bool = False) -> dict:
     t1_pts = [(4.0, 2.0), (4.4, 2.0), (4.8, 2.0), (8.0, 4.0), (8.3, 4.0)]
     t1_Kr, t1_Ks, t1_Kd = [], [], []
     for (u_p, lam_p) in t1_pts:
-        r_p = _solve_2d_multi(t_cyl, u_p, math.sqrt(lam_p * om), om, be, tol=1e-7)
+        r_p = _solve_2d_multi(t_cyl, u_p, math.sqrt(lam_p * om), om, be, tol=1e-7).checked().value
         c_p = _cylinder_axial_corrs(Lx, Ly, r_p, be)
         t1_Kr.append(fit_power_law(c_p["rs"], c_p["Frho"])[0])
         t1_Ks.append(fit_power_law(c_p["rs"], c_p["Fsig"])[0])
@@ -544,7 +577,7 @@ def compute_fig4_and_tables(cluster: bool = False, force: bool = False) -> dict:
     y_nb = xc * Ly + 1
     for (u_p, lam_p) in t2_pts:
         g_p = math.sqrt(lam_p * om)
-        r_p = _solve_2d_multi(t_cyl, u_p, g_p, om, be, tol=1e-7)
+        r_p = _solve_2d_multi(t_cyl, u_p, g_p, om, be, tol=1e-7).checked().value
         dr = np.real(np.asarray(r_p.weyl.hopping_dressing(r_p.bosons.Delta_R, r_p.bosons.Gamma_b)))
         t2_tx.append(float(dr[c_site, x_nb]))
         t2_ty.append(float(dr[c_site, y_nb]))
@@ -877,18 +910,20 @@ def compute_fig9(cluster: bool = False, force: bool = False) -> dict:
     # Panel (c): doped, omega=1, lambda=4, u in [2.0, 4.0, 6.0, 6.6, 7.0, 8.0, 10.0]
     us_c = np.array([2.0, 4.0, 6.0, 6.6, 7.0, 8.0, 10.0])
 
-    def _run_half(us, lam):
+    def _run_half(us, lam, log: SolveLog):
         om = 5.0
         g = math.sqrt(lam * om)
         Srho_ed, Ssig_ed, P0_ed = [], [], []
         Srho_mps, Ssig_mps, P0_mps = [], [], []
-        for u in us:
+        for iu, u in enumerate(us):
             o_ed = momentum_space_reference(lat, n_half, U=float(u), omega=om, g=g)
             Srho_ed.append(float(o_ed["N_pi"]))
             Ssig_ed.append(float(o_ed["S_pi"]))
             P0_ed.append(float(o_ed["P_s"]))
 
-            res_m = _solve_2d_multi(t_torus, float(u), g, om, be_half, tol=1e-9)
+            sol = _solve_2d_multi(t_torus, float(u), g, om, be_half, tol=1e-9)
+            log[iu] = sol
+            res_m = sol.value
             nn = np.asarray(res_m.moments.density_density)
             ss = np.asarray(res_m.moments.spin_spin)
             Srho_mps.append(float((sgn @ nn @ sgn) / N))
@@ -900,18 +935,40 @@ def compute_fig9(cluster: bool = False, force: bool = False) -> dict:
             P0_mps.append(float(np.sum(Ps_dr) / N))
         return tuple(map(np.asarray, (Srho_ed, Ssig_ed, P0_ed, Srho_mps, Ssig_mps, P0_mps)))
 
-    a_res = _run_half(us_a, 2.0)
-    b_res = _run_half(us_b, 4.0)
+    log_a, log_b = SolveLog("a", us_a.shape), SolveLog("b", us_b.shape)
+    a_res = _run_half(us_a, 2.0, log_a)
+    b_res = _run_half(us_b, 4.0, log_b)
 
-    mz2_ed, mz2_mps = [], []
+    # Panel (c) runs the seeds of the multi-start one by one and keeps every result. NGSED is translation
+    # invariant, so the main panel compares it with the lowest real-space solution of uniform density; the
+    # staggered-density seed can reach a lower, translation-breaking bipolaron crystal, stored beside it.
     om_c, g_c = 1.0, 2.0
-    for u in us_c:
+    n_bar = 2 * n_dop / N
+    amp = min(0.45 * n_bar, 0.45 * (2.0 - n_bar), 0.35)
+    W_lf = (g_c / om_c) * np.eye(N)
+    seeds_c = {"weak": (0.05 * W_lf, None), "strong": (0.95 * W_lf, None), "cdw": (0.5 * W_lf, n_bar + amp * sgn)}
+    log_c = SolveLog("c", (len(us_c), len(seeds_c)))
+    mz2_c, nstd_c = np.zeros((2, len(us_c), len(seeds_c)))
+    E_c_ed, mz2_ed = np.zeros((2, len(us_c)))
+    for iu, u in enumerate(us_c):
         o_ed = momentum_space_reference(lat, n_dop, U=float(u), omega=om_c, g=g_c)
-        mz2_ed.append(float(o_ed["m_z2"]))
-        res_m = _solve_2d_multi(t_torus, float(u), g_c, om_c, be_dop, tol=1e-9)
-        n_v = np.asarray(res_m.moments.density)
-        nd_v = float(res_m.moments.double_occ)
-        mz2_mps.append(float(np.mean(n_v) - 2.0 * nd_v))
+        E_c_ed[iu], mz2_ed[iu] = float(o_ed["E"]), float(o_ed["m_z2"])
+        for js, (W0, n0) in enumerate(seeds_c.values()):
+            sol = solve_ngsmps_realspace_ground(
+                t_torus, float(u), g_c, om_c, be_dop, tol=1e-9, squeezing="diagonal",
+                init_W_x=jnp.asarray(W0), init_density=None if n0 is None else jnp.asarray(n0), multi_start=False,
+            )
+            log_c[iu, js] = sol
+            n_v = np.asarray(sol.value.moments.density)
+            mz2_c[iu, js] = float(np.mean(n_v) - 2.0 * float(sol.value.moments.double_occ))
+            nstd_c[iu, js] = float(np.std(n_v))
+        print(f"  [fig9] (c) u={u:.1f}: E_ed={E_c_ed[iu]:.4f}, E_seeds={log_c.energy[iu]}", flush=True)
+
+    E_seeds = log_c.energy
+    E_uniform = np.where(nstd_c < 1e-3, E_seeds, np.inf)
+    rows = np.arange(len(us_c))
+    i_uni, i_low = E_uniform.argmin(axis=1), E_seeds.argmin(axis=1)
+    has_uniform = np.isfinite(E_uniform[rows, i_uni])
 
     data = {
         "N": np.asarray(N),
@@ -919,7 +976,12 @@ def compute_fig9(cluster: bool = False, force: bool = False) -> dict:
         "Srho_a_mps": a_res[3], "Ssig_a_mps": a_res[4], "P0_a_mps": a_res[5],
         "us_b": us_b, "Srho_b_ed": b_res[0], "Ssig_b_ed": b_res[1], "P0_b_ed": b_res[2],
         "Srho_b_mps": b_res[3], "Ssig_b_mps": b_res[4], "P0_b_mps": b_res[5],
-        "us_c": us_c, "mz2_c_ed": np.asarray(mz2_ed), "mz2_c_mps": np.asarray(mz2_mps),
+        "us_c": us_c, "E_c_ed": E_c_ed, "mz2_c_ed": mz2_ed,
+        "E_c_mps": np.where(has_uniform, E_seeds[rows, i_uni], np.nan),
+        "mz2_c_mps": np.where(has_uniform, mz2_c[rows, i_uni], np.nan),
+        "E_c_low": E_seeds[rows, i_low], "mz2_c_low": mz2_c[rows, i_low], "nstd_c_low": nstd_c[rows, i_low],
+        "seeds_c": np.asarray(list(seeds_c)), "mz2_c_seeds": mz2_c, "nstd_c_seeds": nstd_c,
+        **log_a.arrays(), **log_b.arrays(), **log_c.arrays(),
     }
     np.savez(cache, **data)
     print(f"[2607] Saved {cache.name} in {time.perf_counter()-t0:.1f}s", flush=True)
@@ -940,7 +1002,7 @@ def compute_fig10(cluster: bool = False, force: bool = False) -> dict:
 
     # (a) Cylinder at (lam=4, u=8, om=5)
     t_cyl, _ = cylinder_hopping(Lx, Ly, pbc_y=True)
-    res_a = _solve_2d_multi(t_cyl, 8.0, math.sqrt(4.0 * om), om, be, tol=1e-7)
+    res_a = _solve_2d_multi(t_cyl, 8.0, math.sqrt(4.0 * om), om, be, tol=1e-7).checked().value
     corrs_a = _cylinder_axial_corrs(Lx, Ly, res_a, be)
 
     # (b) Open ladder (OBC in both x and y) at (u=0, lam=0.4, om=5) with tiny corner pinning h_0=-0.02t
@@ -990,12 +1052,13 @@ def compute_fig11(cluster: bool = False, force: bool = False) -> dict:
 
     nd_3 = np.zeros(len(lams_scan))
     nd_4 = np.zeros(len(lams_scan))
+    log_3, log_4 = SolveLog("scan3", lams_scan.shape), SolveLog("scan4", lams_scan.shape)
     for i, lam in enumerate(lams_scan):
         g = math.sqrt(float(lam) * om)
-        r3 = _solve_2d_multi(t_3x3, U, g, om, be_3x3, tol=1e-7)
-        r4 = _solve_2d_multi(t_4x2, U, g, om, be_4x2, tol=1e-7)
-        nd_3[i] = float(r3.moments.double_occ)
-        nd_4[i] = float(r4.moments.double_occ)
+        log_3[i] = s3 = _solve_2d_multi(t_3x3, U, g, om, be_3x3, tol=1e-7)
+        log_4[i] = s4 = _solve_2d_multi(t_4x2, U, g, om, be_4x2, tol=1e-7)
+        nd_3[i] = float(s3.value.moments.double_occ)
+        nd_4[i] = float(s4.value.moments.double_occ)
     print(f"  [fig11] width-3 vs even-width lambda scan done ({time.perf_counter()-t0:.1f}s)", flush=True)
 
     # (b)-(f) Representative frustrated point: (lam=4, u=10, om=5) on 4x3 cylinder (N=12, 6+6 spin-singlet, PBC in y=3!)
@@ -1004,10 +1067,12 @@ def compute_fig11(cluster: bool = False, force: bool = False) -> dict:
     t_cyl3, coords3 = cylinder_hopping(Lx3, Ly3, pbc_y=True)
     be3 = make_backend(N3, N3 // 2, N3 // 2, cluster=cluster)
     g4 = math.sqrt(4.0 * om)
-    res3 = solve_ngsmps_realspace_ground(
+    log_cyl = SolveLog("cyl3")
+    log_cyl[()] = sol3 = solve_ngsmps_realspace_ground(
         t_cyl3, U, g4, om, be3, tol=1e-6,
         init_W_x=jnp.asarray(0.45 * (g4 / om) * np.eye(N3)), multi_start=False
-    ).checked().value
+    )
+    res3 = sol3.value
     print(f"  [fig11] {Lx3}x{Ly3} frustrated cylinder solve done ({time.perf_counter()-t0:.1f}s)", flush=True)
 
     ss3 = 0.75 * np.asarray(res3.moments.spin_spin)
@@ -1037,6 +1102,7 @@ def compute_fig11(cluster: bool = False, force: bool = False) -> dict:
         "Fxx": corrs3["Fxx"],
         "Fsig": corrs3["Fsig"],
         "Frho": corrs3["Frho"],
+        **log_3.arrays(), **log_4.arrays(), **log_cyl.arrays(),
     }
     np.savez(cache, **data)
     print(f"[2607] Saved {cache.name} in {time.perf_counter()-t0:.1f}s", flush=True)
@@ -1532,6 +1598,11 @@ def plot_fig9(data: dict, out_pdf: Path) -> None:
         us_c = data["us_c"]
         ax_c.plot(us_c, data["mz2_c_ed"], "s--", color="black", mfc="white", ms=5.2, lw=1.3)
         ax_c.plot(us_c, data["mz2_c_mps"], "o-", color="#374151", ms=4.0, lw=1.3)
+        if "mz2_c_low" in data:
+            crystal = ~(data["E_c_mps"] <= data["E_c_low"] + 1e-6)  # also where no uniform branch exists
+            ax_c.plot(us_c[crystal], data["mz2_c_low"][crystal], "^", color="#9333ea", mfc="none", ms=5.0,
+                      label="NGSMPS crystal (lower energy)")
+            ax_c.legend(loc="center right", fontsize=7.0, frameon=False)
         ax_c.set_ylabel(r"$\langle m_z^2\rangle$")
         ax_c.set_xlabel(r"$u$")
         ax_c.set_xlim(1.8, 10.2)
