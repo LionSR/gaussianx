@@ -1304,37 +1304,34 @@ def suite_chains(cfg: SuiteConfig) -> list[tuple]:
     return [(fn, (*args, start)) for fn, args in families for start in range(cfg.starts)]
 
 
-def hubbard_4x4_ed_check(U: float) -> dict[str, float | int]:
-    """Half-filled periodic 4x4 Hubbard ground state with `gaussianx.ed` (QuSpin), in the zero-momentum sectors.
-
-    The published per-site energies stay the reference; this is our check of them. Both spin-inversion
-    sectors are solved and the lower energy is kept.
-    """
-    from gaussianx.ed import quspin_ground_state
-
-    site = np.arange(16).reshape(4, 4)
-    shifts = {"tx": np.roll(site, -1, axis=0).ravel(), "ty": np.roll(site, -1, axis=1).ravel()}
-    energies = {}
-    with jax.enable_x64():
-        H = Hubbard.square((4, 4), U=float(U), t=1.0, pbc=True)
-        for z in (0, 1):
-            blocks = {name: (perm, 0) for name, perm in shifts.items()} | {"z": (-(np.arange(16) + 1), z)}
-            E0, _ = quspin_ground_state(H, spinful=True, n_sites=16, n_particles=(8, 8), blocks=blocks, tol=1e-12)
-            energies[z] = float(E0)
-    E0 = min(energies.values())
-    return {"U": float(U), "E_total": E0, "E_per_site": E0 / 16, "E_published_per_site": HUBBARD_4X4_PUBLISHED_ED_PER_SITE[float(U)]}
-
-
 def run_suite(cfg: SuiteConfig) -> None:
     """Run the requested M-chains (all, or one array task's chain), export the CSVs and render the figure."""
     runs_root = Path(cfg.runs_dir)
     runs_root.mkdir(parents=True, exist_ok=True)
     t_start = time.perf_counter()
     if cfg.suite == "ed4x4":
+        # Half-filled periodic 4x4 Hubbard ground state with gaussianx.ed (QuSpin) in the momentum sectors
+        # (0, 0) and (pi, pi), both spin-inversion sectors each; the published energies stay the reference.
+        from gaussianx.ed import quspin_ground_state
+
         path = BENCH_DIR / "hubbard4x4_ed.json"
         found = json.loads(path.read_text()) if path.exists() else {}
+        site = np.arange(16).reshape(4, 4)
+        tx, ty = np.roll(site, -1, axis=0).ravel(), np.roll(site, -1, axis=1).ravel()
         for U in [cfg.ed_U] if cfg.ed_U else [4.0, 8.0]:
-            found[f"U{U:g}"] = hubbard_4x4_ed_check(U)
+            with jax.enable_x64():
+                H = Hubbard.square((4, 4), U=float(U), t=1.0, pbc=True)
+                sectors = {
+                    f"{name}_z{z}": float(quspin_ground_state(
+                        H, spinful=True, n_sites=16, n_particles=(8, 8), tol=1e-12,
+                        blocks={"tx": (tx, k), "ty": (ty, k), "z": (-(np.arange(16) + 1), z)},
+                    )[0])
+                    for name, k in (("k=(0,0)", 0), ("k=(pi,pi)", 2)) for z in (0, 1)
+                }
+            found[f"U{U:g}"] = {
+                "sector_energies": sectors, "E_per_site": min(sectors.values()) / 16,
+                "lowest_sector": min(sectors, key=sectors.get), "E_published_per_site": HUBBARD_4X4_PUBLISHED_ED_PER_SITE[U],
+            }
             print(f"  4x4 U={U:g}: {found[f'U{U:g}']}  [{time.perf_counter() - t_start:.0f}s]", flush=True)
         path.write_text(json.dumps(found, indent=2) + "\n")
         print(f"wrote {path}")
