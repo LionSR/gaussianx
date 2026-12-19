@@ -135,5 +135,5 @@ From $L = 10$ to $L = 50$ at $g = 4$, $\Delta$ shifts by up to $0.045$ on $-5 \l
 - **Variational family:** All solves use real, inversion-even, spin-balanced two-sublattice fields, excluding incommensurate orders, spatial domains, and interface energies (see [domains](../../domains/README.md) for finite-temperature domain states).
 - **Branch search:** `lowest` compares the two symmetric branches; states outside those sectors were probed only with the `"both"` seed, the two kicks, and the saddle search.
 - **Finite-lattice $T = 0$ shells:** Unpaired states occupy closed shells, so open-shell normal states have no solution in this scheme (relevant only to the unpaired branch outside the checkerboard window).
-- **Size-control grid:** The $L = 20, 50$ control evaluates the published $\mu$ samples below the symmetric point; the upper half follows by the particle–hole symmetry verified on $10\times 10$.
+- **Size-control grid:** The $L = 20, 50$ control evaluates the inferred $\mu$ samples below the symmetric point; the upper half follows by the particle–hole symmetry verified on $10\times 10$.
 - **Paper metadata:** The authors' initial state, convergence threshold, and Fig. 13 contour spacings are unspecified in the paper.
