@@ -137,7 +137,7 @@ def exact(T, lam, dim):
 
 @jax.jit
 @partial(jax.vmap, in_axes=(0, None, None, None, None))
-def minimize(free, fixed, T, lam, rule):
+def minimize(free, fixed, T, lam, rule) -> minimizers.Minimum:
     return minimizers.lbfgs(
         free_energy, free, fixed, T, lam, rule, gtol=1e-10, max_steps=200
     )
