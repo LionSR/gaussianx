@@ -4,7 +4,6 @@ illustration: fermi-polaron
 label: Fermi polarons
 order: 140
 nav_order: 30
-scope_note: In the 1D Ramsey calculation (Fig. 3), the bath has {measurement:fermions.local} fermions here and {measurement:fermions.paper} in the paper.
 
 papers:
   - arxiv: 2008.02416v5
@@ -13,7 +12,7 @@ papers:
     authors: Dolgirev et al. (2021)
     comparison: Figs. 1–10
     coverage: |-
-      {measurement:fermions} in the 1D Ramsey calculation
+      Published sizes and cutoffs. Figs. 5–7 reuse the literature Bethe-ansatz curves, and the Fig. 3 peak heights depend on a spectral window the paper does not state.
     references:
       2008-fig1: S2.F1
       2008-fig2: S3.F2
@@ -52,9 +51,6 @@ modules: |-
 compute: |-
   Single CPU workstation (float64) & 1× NVIDIA V100 GPU (float64) · 1D benchmarks (`2008.02416`, $N \le 201$): 218.9 s (104.8 s + 114.1 s) on CPU · 2D benchmarks (`2209.10998`): 175.4 s on CPU ($\delta_p = k_F/20$) and 7 m 52 s on 1× V100 GPU at full resolution (radial $\delta_p = k_F/40$, Cartesian $k_\Lambda = 8 k_F, \delta_p = k_F/10$).
 
-measurements:
-  fermions: { metric: fermions, local: 151, paper: 251 }
-
 notes:
   - note: Check the collective frequency and finite-size momentum shift in 1D
     tags: [s3, c3, size, convention]
@@ -68,7 +64,19 @@ notes:
           On a finite odd-$N$ ring ($N = 51$), the magnon maximum $Q^*$ where $P_f(Q^*) = Q^*$ shifts by $O(1/N)$ to $Q^* \approx 1.03\text{–}1.06\,k_F$. At literal $Q = k_F$, the difference $Q - P_f$ has the opposite sign. We evaluate the RPA cuts and the Fig. 2 soft quench ($\gamma = 6 \to 5$) at $Q^*$. This reproduces the sharp RPA peak and the exact dipole sign and amplitude of Fig. 2.
       - title: External comparison curves & finite-$N$ spectroscopy
         body: |-
-          In `2008.02416`, external Bethe-ansatz curves for $G_2(x)$ ([Fig. 5][2008-fig5]), $n_k(Q)$ ([Fig. 6][2008-fig6]), and quantum flutter ([Fig. 7][2008-fig7]) are literature reference overlays, not NGS outputs. The same holds for external DMC and Chevy-ansatz curves in `2209.10998` Fig. 2(a). Exact McGuire BA curves and points are still computed analytically in Figs. 1a, [4][2008-fig4], 5, and [8][2008-fig8]. In Fig. 3(c–f), we use $N = 151$ instead of published $N = 251$. Both share the same $T = 140\,t_F$ window, well below the finite-size revival time $\pi N / 2 \approx 237\,t_F$.
+          In `2008.02416`, external Bethe-ansatz curves for $G_2(x)$ ([Fig. 5][2008-fig5]), $n_k(Q)$ ([Fig. 6][2008-fig6]), and quantum flutter ([Fig. 7][2008-fig7]) are literature reference overlays, not NGS outputs. The same holds for external DMC and Chevy-ansatz curves in `2209.10998` Fig. 2(a). Exact McGuire BA curves and points are still computed analytically in Figs. 1a, [4][2008-fig4], 5, and [8][2008-fig8]. Fig. 3(c–f) uses the published $N = 251$ and $T = 140\,t_F$, well below the finite-size revival time $\pi N / 2 \approx 394\,t_F$.
+
+  - note: Spectral window and peak heights in Fig. 3(e, f)
+    refs: [2008-fig3]
+    tags: [s2, c3, missing]
+    body: |-
+      The paper defines $\mathcal{A}_\omega = \frac{1}{\pi}\mathrm{Re}\int_0^\infty \mathrm{d}t\, e^{i\omega t}\mathcal{S}(t)$ but integrates only to $T = 140\,t_F$ and does not state a damping or window. Peak positions do not depend on it; heights do. With Lorentzian damping $\eta$ at $N = 251$, the $Q = 0$ peak is $27.3$, $21.2$, $16.9$ for $\eta = 0$, $0.004$, $0.008\,E_F$ (published panel (e): about $24$), and the $Q = k_F$ threshold peak is $1.71$, $1.46$, $1.29$ (published panel (f): about $1.2$, with the collective peak about $1.13$ against our $1.17$–$1.21$). No single $\eta$ gives both published heights, so the paper probably used a different window.
+    question:
+      id: dolgirev-ramsey-window
+      needs: source
+      target: { window: original, damping: original }
+      observables: [peak height]
+    next_check: Find the window or damping used for Fig. 3(e, f) and recompute both spectra from the saved traces.
 
   - note: Use a negative sign for recoil exchange in the 2D model
     tags: [formula]
@@ -135,10 +143,9 @@ content:
           tags: [compared]
         - paper: "`2008.02416`"
           type: Mixed (a–b schematic, c–f numerical)
-          result: Ramsey $\mathcal{S}(t)$ and RF $\mathcal{A}_\omega$ at $N=151$, $T=140\,t_F$ for $Q=0$ ($R_0 = 0.6336$) and $Q=k_F$ ($R_{k_F} = 7.81\times 10^{-3}$), resolving the double-peak cusp + collective peak at $\omega_{\mathrm{pm}}$.
+          result: Ramsey $\mathcal{S}(t)$ and RF $\mathcal{A}_\omega$ at the published $N=251$, $T=140\,t_F$. Residues $R_0 = 0.600$ and $R_{k_F} = 4.12\times 10^{-3}$ (paper $\simeq 0.6$ and $4\times 10^{-3}$); threshold and collective peaks at $\omega t_F = 0.188$ and $0.548$.
           refs: [2008-fig3]
-          tags: [partial]
-          limits: [fermions]
+          tags: [compared]
         - paper: "`2008.02416`"
           type: Numerical
           result: Attractive $\gamma = -5$ dispersion ($N=51,101$, $\Lambda=10k_F$) vs. exact McGuire BA cusp ($0.8420$ vs. $0.8339$ at $Q=k_F$).
@@ -276,7 +283,9 @@ content:
         image: dolgirev_qu_fermi_polaron/repro_2008_fig3_ramsey.webp
         alt: gaussianx 2008.02416 Fig. 3(c-f)
       result: |-
-        `evolve_1d_ramsey` integrates to $T = 140\,t_F$ ($N = 151$, $\Delta t = 0.05\,t_F$, 2800 Woodbury steps). It conserves unitarity to $\le 8.5\times 10^{-13}$ and energy to $\le 4.3\times 10^{-4}$. At $Q = 0$, the residue is $R_0 = 0.6336$ and the spectrum $\mathcal{A}_\omega$ shows one sharp quasiparticle resonance at $\omega = 0$. At $Q = k_F$, $|\mathcal{S}(t)|$ drops rapidly over $t \lesssim 10 t_F$ onto a slowly decaying tail ($R_{k_F} = 7.81\times 10^{-3}$). Here $\mathcal{A}_\omega$ resolves both published peaks. A sharp lower threshold cusp sits near $\omega t_F \approx 0.18$ (height $1.01$). The broad collective resonance peaks at $\omega_{\mathrm{pm}} t_F = 0.59$ (height $1.13$).
+        `benchmarks/fermi_polaron/ramsey_1d.py` evolves the Fermi sea under $H_Q$ with `evolve_1d_ramsey` at the published $N = 251$, $\Lambda = 5 k_F$ and $T = 140\,t_F$ ($\Delta t = 0.05\,t_F$, 2800 implicit-midpoint Woodbury steps), conserving unitarity to $8.3\times 10^{-13}$ and energy to $4.2\times 10^{-4}$. The ground-state overlaps are $R_0 = 0.600$ and $R_{k_F} = 4.12\times 10^{-3}$; the text gives $R_0 \simeq 0.6$ and $R_{k_F} = 4\times 10^{-3}$. At $Q = 0$, $|\mathcal{S}(t)|$ decays monotonically to $0.560$ at $t = 140\,t_F$ and $\mathcal{A}_\omega$ has one quasiparticle peak at the ground-state frequency. At $Q = k_F$, $|\mathcal{S}(t)|$ falls within about $10\,t_F$ onto a slow tail, and $\mathcal{A}_\omega$ has the threshold peak at $\omega t_F = 0.188$ and the broad collective peak at $0.548$, below the plasmon–magnon gap $\omega_{\mathrm{pm}} t_F = 0.596$ (dashed line), as in the published panel (f). Both spectra use a Lorentzian damping $\eta = 0.008\,E_F$; the peak heights ($16.9$ at $Q = 0$, $1.29$ and $1.17$ at $Q = k_F$) depend on this window, which the paper does not state (see the note on the spectral window).
+
+        Convergence: from $N = 151$ to $201$ to $251$ the residues fall as $R_0 = 0.634, 0.615, 0.600$ and $R_{k_F} = 6.99, 5.19, 4.12 \times 10^{-3}$ (orthogonality catastrophe), while the peak positions move by at most $0.008\,E_F$ (twice the frequency grid step). The ripple in $|\mathcal{S}(t)|$ at $Q = k_F$ after $t \approx 100\,t_F$ on the $N = 151$ ring is absent at $N = 251$. The checks at $\Delta t = 0.025\,t_F$ and $\Lambda = 10 k_F$ are still running.
 
   - section: Fig. 4 — Attractive Polaron Dispersion ($\gamma = -5$)
     id: 2008-fig4

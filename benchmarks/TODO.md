@@ -80,7 +80,7 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
     **Partial** **Basis cutoff** Repeat the scans and compare the late-time signal and peak positions at each density.
 
 - [ ] **[Dolgirev et al. (2021) · Fig. 3(c–f)](https://sirui-lu.com/gaussianx/benchmarks/polarons/dolgirev_qu_fermi_polaron/#2008-fig3)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-dolgirev-ramsey)<br>
-    **Partial** **System size** Compare the time traces and peak positions at both momenta.
+     Compare the time traces and peak positions at both momenta.
 
 - [ ] **[Kraus & Cirac (2010) · Fig. 10](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/kraus_hubbard/#fig-10-10055284-equal-time-spinspin-correlation-function-cmathbfy)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-kraus-spin-profile)<br>
     **Partial** **System size** Compare the profile along the published path, returning along the diagonal.
@@ -183,6 +183,9 @@ Each open question links to the comparison and the evidence needed to resolve it
 
 - [ ] **[Entanglement growth · Check why the two largest truncations overlap in Fig. 7(a)](https://sirui-lu.com/gaussianx/benchmarks/bosonic_geometry/hackl_2018_entanglement_production/#note-check-why-the-two-largest-truncations-overlap-in-fig-7a)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-hackl-fig7-truncation)<br>
     **S2** **C4** **Basis cutoff** Ask for the truncation convention and the coefficients, or digitize both marker sets in the published panel.
+
+- [ ] **[Fermi polarons · Spectral window and peak heights in Fig. 3(e, f)](https://sirui-lu.com/gaussianx/benchmarks/polarons/dolgirev_qu_fermi_polaron/#note-spectral-window-and-peak-heights-in-fig-3e-f)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-dolgirev-ramsey-window)<br>
+    **S2** **C3** **Missing input** Find the window or damping used for Fig. 3(e, f) and recompute both spectra from the saved traces.
 
 - [ ] **[Gauged GfPEPS · Use the gap of two rows](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#note-use-the-gap-of-two-rows)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-zohar-gap-convention)<br>
     **S3** **C4** **Missing input** **Convention** Confirm the definition of the transfer matrix in the authors' code or text.
