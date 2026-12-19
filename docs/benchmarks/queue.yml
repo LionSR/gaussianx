@@ -358,8 +358,8 @@ runs:
       final_jt_l4: { measurement: duration, side: paper }
     baseline:
       basis_cap_l4: { measurement: krylov, side: local }
-      basis_cap_l6: 40
-      basis_cap_l8: 32
+      basis_cap_l6: 80
+      basis_cap_l8: 64
       final_jt_l4: { measurement: duration, side: local }
     observables: [energy variance, Krylov subspace dimension]
     compare: Compare both curves at L = 4, 6 and 8. Extend the L = 4 trace to the published final time Jt.

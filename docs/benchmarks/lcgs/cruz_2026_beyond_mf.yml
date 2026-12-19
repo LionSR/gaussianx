@@ -5,7 +5,7 @@ label: Interacting fermions
 order: 240
 nav_title: Beyond mean field
 nav_order: 20
-scope_note: The thermal mean-field scan reaches L = 18. The sampling runs stop at L = 10 and the Krylov calculations use smaller bases.
+scope_note: The thermal mean-field scan reaches L = 18. The sampling runs stop at L = 10 and do not pass an equilibration check near T_c; the Krylov runs reach Jt = 320 with capped bases.
 
 intro: |-
   For spinless fermions on a half-filled square lattice, GaussianX reduces the energy variance while holding the mean energy fixed. Fig. 7 checks thermal predictions against exact diagonalization on $4\times 4$ sites.
@@ -16,7 +16,7 @@ papers:
     authors: Cruz, Cirac & Wild (2026)
     comparison: Figs. 1–14
     coverage: |-
-      L ≤ 10 for sampling and L ≤ 18 for mean field. Smaller Krylov bases
+      L ≤ 10 for sampling and L ≤ 18 for mean field. Krylov bases capped at {measurement:blocks.local} states
     references:
       eq13: S4.E13
       fig1: S3.F1
@@ -47,16 +47,17 @@ modules: |-
   `gaussianx.models.tv_beyond_mf` (`TVLatticeSpec`, `minimize_variance_flow`, `tdvp_real_time_orbitals`, `tdvp_imag_time_1rdm`, `select_krylov_orbitals`, `krylov_subspace_dimension`, `build_krylov_gram_matrices`, `solve_krylov_from_matrices`, `thermal_mf_tv`, `igasampling_tv`, `rgasampling_tv_exact_or_mcmc`, `exact_tv_ed`), `gaussianx.operator.contraction` (`hamiltonian_squared_matrix`, `slater_tv_variance`), `gaussianx.vqs.gaussian_sum` (`SlaterKet`, `GaussianSum`) · **Benchmark script:** [reproduce_2611_19313.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/reproduce_2611_19313.py)
 
 compute: |-
-  Single CPU workstation (float64, 4 CPU threads) · ~3–5 min total for all 14 numerical figures (full $L = 4\text{–}18$ thermal MF in seconds; $L \le 10$ `iGasampling` at $12 \times 320\text{–}420$ samples; $4 \times 4$ `rGasampling` and Krylov `max_dim` $\le 64$) · pass `--cluster` on GPU/HPC for $L \le 18$, $32 \times 2000$ samples, and $Jt_{\max} \le 320$.
+  Single CPU workstation (float64, 4 CPU threads) · ~3–5 min for Figs. 1, 2, 5–7 and 11–14 (full $L = 4\text{–}18$ thermal MF in seconds; $L \le 10$ `iGasampling` at $12 \times 320\text{–}420$ samples; $4 \times 4$ `rGasampling`) · Krylov Figs. 3, 4, 8–10 with `--krylov-only --cluster` (basis caps 160, 80, 64; $Jt_{\max} = 320$): 43 min on 4 CPU cores · cluster `iGasampling` shards with `--iga-shard I N`, checked with `--iga-summary`.
 
 measurements:
   seeds: { metric: seeds, local: fewer }
-  krylov: { metric: krylov, local: 64 }
-  blocks: { metric: krylov, local: "64, 40, 32" }
+  krylov: { metric: krylov, local: { file: lcgs_fermion/data_2611/krylov_settings.json, field: cap_L4 } }
+  blocks: { metric: krylov, local: { file: lcgs_fermion/data_2611/krylov_settings.json, field: caps } }
   side: { metric: side, local: ≤10, paper: ≤18 }
   sampling: { metric: window, local: 16 }
-  duration: { metric: window, local: 80, paper: 320 }
-  extended: { metric: krylov, local: "40, 32" }
+  duration: { metric: window, local: { file: lcgs_fermion/data_2611/krylov_settings.json, field: t_max_L4 }, paper: 320 }
+  extended: { metric: krylov, local: { file: lcgs_fermion/data_2611/krylov_settings.json, field: caps_L6_L8 } }
+  mixing: { metric: r-hat, local: { file: lcgs_fermion/data_2611/igasampling_equilibration.json, field: V1_L12_T0.360/R_hat } }
 
 notes:
   - note: Which lattice sizes and sample counts are included in the local runs?
@@ -65,16 +66,38 @@ notes:
     parts:
       - role: item
         body: |-
-          arXiv:2611.19313 Figs. [4][fig4], [5(b)][fig5], [6][fig6], [8][fig8]–[10][fig10], [12(b)][fig12], and [14][fig14]. The published HPC sweeps ran `iGasampling` up to $L = 18$ with tens of thousands of MCMC samples, and Krylov subspaces up to $\dim V_\Psi \sim 4500$ at $Jt_{\max} = 320$.
+          arXiv:2611.19313 Figs. [4][fig4], [5(b)][fig5], [6][fig6], [8][fig8]–[10][fig10], [12(b)][fig12], and [14][fig14]. The published runs used `iGasampling` up to $L = 18$ with about $10^6$ samples per temperature, and Krylov subspaces up to $\dim V_\Psi \sim 4500$ at $Jt_{\max} = 320$.
       - role: observation
         body: |-
-          Thermal mean-field runs locally at the **full published sizes $L = 4\text{–}18$** in seconds (Figs. 5a, [11][fig11], 12a, [13][fig13]). However, $L = 12\text{–}18$ `iGasampling` and $\dim V_\Psi \gtrsim 10^3$ $H^2$ Gram matrices exceed a single-node CPU budget. Local defaults use $L = 4, 6, 8, 10$ with $12 \times 320\text{–}420$ MCMC samples per temperature for `iGasampling` (Figs. 5b, 6, 12b, 14). For Krylov subspaces, we cap the basis at `max_dim = 64` ($L = 4$), `40` ($L = 6$), and `32` ($L = 8$). We still compute the exact unclipped Gram rank $\dim V_\Psi$ (Figs. [3][fig3], 4, 8–10). On $4\times 4$, `rGasampling` uses exact diagonal-energy-shell Horvitz–Thompson stratification up to $Jt_{\max} = 16$ ([Fig. 7][fig7]).
+          Thermal mean-field runs locally at the **full published sizes $L = 4\text{–}18$** in seconds (Figs. 5a, [11][fig11], 12a, [13][fig13]). However, $L = 12\text{–}18$ `iGasampling` and $\dim V_\Psi \gtrsim 10^3$ $H^2$ Gram matrices exceed a single-node CPU budget. Local defaults use $L = 4, 6, 8, 10$ with $12 \times 320\text{–}420$ MCMC samples per temperature for `iGasampling` (Figs. 5b, 6, 12b, 14). The Krylov data come from a cluster run with the basis capped at {measurement:blocks.local} states for $L = 4, 6, 8$ and the $L = 4$ trace run to $Jt_{\max} = 320$. The exact unclipped Gram rank $\dim V_\Psi$ is still computed (Figs. [3][fig3], 4, 8–10). On $4\times 4$, `rGasampling` uses exact diagonal-energy-shell Horvitz–Thompson stratification up to $Jt_{\max} = 16$ ([Fig. 7][fig7]).
       - role: verification
         body: |-
-          Variance flow cuts $4\times 4$ $\operatorname{Var}(H)$ from `21.2` to `0.38`–`1.6` ($\operatorname{Var}/N \approx 0.05\text{–}0.08$) and preserves $M_2$. It also reveals sub-thermal $S_A$ and localized IPR (`1.3e-3` vs. ED `2.8e-4`). Krylov subspaces raise $S_A$ toward eigenstate values (`2.63`), collapse $\operatorname{Var}(H)/N$ into $[0.075, 0.13]$, and show linear subspace growth: $\dim V_\Psi = 3 \to 601$ ($L = 4, Jt_{\max} = 80$), $3 \to 224$ ($L = 6$), and $3 \to 241$ ($L = 8$). Thermal MF reproduces exact $T_c/J = 0.67$ ($V/J = 1$) and $1.76$ ($V/J = 2$) with exact mean-field collapse. `iGasampling` shifts the ordering crossover down to the published $T_c/J \approx 0.36$ ($V/J = 1$) and $\approx 0.96$ ($V/J = 2$), with larger error bars at $L = 10$ from the smaller sample count. Stratified `rGasampling` tracks exact $4\times 4$ ED across all temperatures, starting from $M_2 = 0.1198$ (ED `0.1199`) at $T/J = 0.2$.
+          Variance flow cuts $4\times 4$ $\operatorname{Var}(H)$ from `21.2` to `0.38`–`1.6` ($\operatorname{Var}/N \approx 0.05\text{–}0.08$) and preserves $M_2$. It also reveals sub-thermal $S_A$ and localized IPR (`1.3e-3` vs. ED `2.8e-4`). Krylov subspaces raise $S_A$ toward eigenstate values, collapse $\operatorname{Var}(H)/N$ into $[0.08, 0.13]$, and show linear subspace growth: $\dim V_\Psi = 3 \to 2321$ ($L = 4, Jt_{\max} = 320$), $3 \to 224$ ($L = 6$), and $3 \to 241$ ($L = 8$). Thermal MF reproduces exact $T_c/J = 0.67$ ($V/J = 1$) and $1.76$ ($V/J = 2$) with exact mean-field collapse. `iGasampling` moves the ordering crossover below the mean-field value, but the chains are not equilibrated near $T_c$ (see the next note). Stratified `rGasampling` tracks exact $4\times 4$ ED across all temperatures, starting from $M_2 = 0.1198$ (ED `0.1199`) at $T/J = 0.2$.
       - role: resolution
         body: |-
-          Pass `--cluster` to [reproduce_2611_19313.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/reproduce_2611_19313.py) on GPU or multi-node hardware to run $L \le 18$, $32 \times 2000$ MCMC samples, and $Jt_{\max} \le 320$.
+          The cluster `iGasampling` grid is in [reproduce_2611_19313.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/reproduce_2611_19313.py) (`--iga-shard I N`); pooling refuses points whose split $\hat R$ exceeds 1.05.
+  - note: Are the `iGasampling` chains equilibrated near the transition?
+    tags: [sampling]
+    refs: [fig5, fig6, fig12, fig14]
+    limits: [mixing]
+    parts:
+      - role: observation
+        body: |-
+          The Metropolis move relocates one fermion. Half of the chains start from a checkerboard and half from random configurations. At $V/J = 1$, $T/J = 0.36$ the two halves still disagree after the runs below. Each entry gives the mean $M_2$ over the second half of the chains.
+
+          | $L$ | chains | sweeps | $M_2$ (checkerboard start) | $M_2$ (random start) | split $\hat R$ |
+          | --- | --- | --- | --- | --- | --- |
+          | 6 | 16 | 42 | 0.0946 ± 0.0037 | 0.0924 ± 0.0018 | 1.15 |
+          | 8 | 16 | 23 | 0.0835 ± 0.0058 | 0.0766 ± 0.0072 | 1.28 |
+          | 12 | 32 | 10 | 0.0981 ± 0.0008 | 0.0447 ± 0.0065 | 1.40 |
+
+          At $V/J = 2$, $T/J = 0.96$ and $L = 12$ the two halves give 0.1731 ± 0.0018 and 0.0560 ± 0.0104 ($\hat R = 1.40$). Saved in [igasampling_equilibration.json](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/data_2611/igasampling_equilibration.json).
+      - role: verification
+        body: |-
+          The local figures use 120 burn-in steps (about 1–3 sweeps at $L = 6\text{–}10$). At $L = 8$ their $M_2 = 0.079 \pm 0.008$ at $T/J = 0.36$ agrees with the longer chains within its error, but no size passes $\hat R < 1.05$. The crossings drawn in Figs. 6 and 14 are therefore not converged results: between $L = 8$ and $10$ the $U_4$ curves cross at $T/J = 0.34 \pm 0.03$ ($V/J = 1$) and $0.98 \pm 0.03$ ($V/J = 2$).
+      - role: resolution
+        body: |-
+          Closing the gap needs chains of order $10^4$ steps or more per point at $L \ge 12$, which is practical on a GPU (about 5 ms per chain step at $L = 18$ with 32 batched chains, against 0.54 s on one CPU core), or a move set that mixes faster such as parallel tempering across the temperature grid.
 
 content:
   - ledger:
@@ -103,12 +126,12 @@ content:
           description: |-
             Canonical staggered order parameter $M_2(T)$ at $V/J = 1$: thermal mean-field ($L = 4\text{–}18$) vs. `iGasampling`
           tags: [partial]
-          limits: [side]
+          limits: [side, mixing]
           detail: Sampling in (b)
         - refs: [fig6]
           description: Finite-size scaling crossings and 2D Ising collapse ($\nu = 1, \beta_M = 1/8$) of $L^{1/4} M_2$ and $U_4$ for `iGasampling` at $V/J = 1$
           tags: [partial]
-          limits: [side]
+          limits: [side, mixing]
           detail: Sampling
         - refs: [fig7]
           description: |-
@@ -125,7 +148,7 @@ content:
           description: Long-time $L = 4$ Krylov variance $\operatorname{Var}(H)$ and exact Gram subspace dimension $\dim V_\Psi$ vs. $Jt_{\max}$
           tags: [partial]
           limits: [krylov, duration]
-          detail: The basis cap applies to (a)
+          detail: The basis cap fills by Jt ≈ 30 in (a)
         - refs: [fig10]
           description: Larger-lattice ($L = 6, 8$) Krylov variance $\operatorname{Var}(H)$ and exact Gram subspace dimension $\dim V_\Psi$ vs. $Jt_{\max}$
           tags: [partial]
@@ -138,7 +161,7 @@ content:
           description: |-
             Canonical $M_2(T)$ at stronger interaction $V/J = 2$: thermal mean-field ($L = 4\text{–}18$) vs. `iGasampling`
           tags: [partial]
-          limits: [side]
+          limits: [side, mixing]
           detail: Sampling in (b)
         - refs: [fig13]
           description: Mean-field finite-size crossings and collapse ($\nu = \beta_M = 1/2$) of $L^2 M_2$ and $U_4$ at $V/J = 2$ ($L = 8\text{–}18$)
@@ -146,7 +169,7 @@ content:
         - refs: [fig14]
           description: "`iGasampling` finite-size crossings and 2D Ising collapse of $L^{1/4} M_2$ and $U_4$ at $V/J = 2$"
           tags: [partial]
-          limits: [side]
+          limits: [side, mixing]
           detail: Sampling
         - item: Fig. 15 (App. D)
           description: Wick pairing diagram and corresponding tensor network with self-loops
@@ -213,7 +236,7 @@ content:
         image: cruz_2026_beyond_mf/repro_2611_fig3_ldos.webp
         alt: gaussianx 2611.19313 Fig. 3
       result: |-
-        We build real-time TDVP Krylov subspaces with `tdvp_real_time_orbitals` ($J\Delta t = 0.05$), `select_krylov_orbitals`, and exact `hamiltonian_squared_matrix`. We project them onto all $12{,}870$ exact $4\times 4$ eigenstates with $\delta = 0.4J$ Gaussian broadening at four target energy fractions $q_E \in \{0.80, 0.60, 0.25, 0.06\}$. Increasing $Jt_{\max} = 0.8 \to 2 \to 4 \to 20$ narrows each spectral peak and drives rapid variance decay in all four insets.
+        We build real-time TDVP Krylov subspaces with `tdvp_real_time_orbitals` ($J\Delta t = 0.05$), `select_krylov_orbitals`, and exact `hamiltonian_squared_matrix`. We project them onto all $12{,}870$ exact $4\times 4$ eigenstates with $\delta = 0.4J$ Gaussian broadening at four target energy fractions $q_E \in \{0.80, 0.60, 0.25, 0.06\}$. Increasing $Jt_{\max} = 0.8 \to 2 \to 4 \to 40$ narrows each spectral peak. The inset variances fall from `17.4`, `11.7`, `3.53` and `2.07` to `1.24`, `1.26`, `1.42` and `0.75` at $Jt_{\max} = 10$. Our initial states have larger variance than the paper's (inset starts near `6`), so the starting states are not the same.
 
   - divider: true
 
@@ -231,7 +254,7 @@ content:
         image: cruz_2026_beyond_mf/repro_2611_fig4_krylov.webp
         alt: gaussianx 2611.19313 Fig. 4
       result: |-
-        All four panels match the paper. In (a), $\operatorname{Var}(H)/N$ plateaus at `0.075–0.088` ($L = 4$) and `0.11–0.13` ($L = 6, 8$). In (b, c), $M_2(E)$ tightens onto the exact ED eigenstate band from $Jt_{\max} = 0.1$ to $20$. In (d), the $2\times 2$ subsystem entropy $S_A$ rises with $Jt_{\max} = 0.1 \to 20$ up to `2.63`, approaching the thermal eigenstate arch.
+        All four panels follow the paper. In (a), $\operatorname{Var}(H)/N$ plateaus at `0.05–0.09` ($L = 4$, basis cap 160) and `0.11–0.13` ($L = 6, 8$, caps 80 and 64), slightly above the paper's `0.10–0.12`. In (b, c), $M_2(E)$ tightens onto the exact ED eigenstate band from $Jt_{\max} = 0.1$ to $20$. In (d), the $2\times 2$ subsystem entropy $S_A$ rises with $Jt_{\max} = 0.1 \to 20$ up to `2.63`, approaching the thermal eigenstate arch.
 
   - divider: true
 
@@ -249,7 +272,7 @@ content:
         image: cruz_2026_beyond_mf/repro_2611_fig5_igasampling_v1.webp
         alt: gaussianx 2611.19313 Fig. 5
       result: |-
-        Panel (a) runs exact bipartite Bloch `thermal_mf_tv` up to full $L = 18$, reproducing every $L$-curve and the sharp mean-field transition at $T_c/J = 0.67$. Panel (b) runs vectorized `igasampling_tv` locally up to $L = 10$ (`--cluster` extends to $L = 18$). It reproduces the shift of $T_c$ from `0.67` down to the QMC neighborhood ($T_c/J \approx 0.36$) and the exact $L$-ordering of the finite-temperature tails.
+        Panel (a) runs exact bipartite Bloch `thermal_mf_tv` up to full $L = 18$, reproducing every $L$-curve and the sharp mean-field transition at $T_c/J = 0.67$. Panel (b) runs vectorized `igasampling_tv` locally up to $L = 10$. It shows the ordering moving from the mean-field `0.67` toward the published $T_c/J \approx 0.36$, but near $T_c$ the chains are not equilibrated (split $\hat R$ = `1.15–1.40` for $L = 6\text{–}12$), so the curves are qualitative there.
 
   - divider: true
 
@@ -267,7 +290,7 @@ content:
         image: cruz_2026_beyond_mf/repro_2611_fig6_collapse_v1.webp
         alt: gaussianx 2611.19313 Fig. 6
       result: |-
-        Local `igasampling_tv` across $L = 4, 6, 8, 10$ ($12 \times 420$ samples per temperature) reproduces the $U_4$ crossing near $T_c/J \approx 0.36$ ($U_4 \approx 0.56$) and the downward fan of $L^{1/4} M_2$ above $T_c$. Larger error bars at $L = 10$ come from the smaller local CPU MCMC sample budget compared to published $L = 8\text{–}18$ cluster runs.
+        Local `igasampling_tv` across $L = 4, 6, 8, 10$ ($12 \times 420$ samples per temperature) shows the downward fan of $L^{1/4} M_2$ above $T_c$. The $L = 8$ and $10$ curves of $U_4$ cross at $T/J = 0.34 \pm 0.03$ and those of $L^{1/4} M_2$ do not cross on the grid. The paper's $T_c/J = 0.36 \pm 0.02$ comes from $L = 16, 18$. The chains are not equilibrated near $T_c$ (split $\hat R = 1.28$ at $L = 8$), so this is not a converged crossing.
 
   - divider: true
 
@@ -303,7 +326,7 @@ content:
         image: cruz_2026_beyond_mf/repro_2611_fig8_shorttime.webp
         alt: gaussianx 2611.19313 Fig. 8
       result: |-
-        We evaluate all four energy fractions $q_E \in \{0.8, 0.6, 0.2, 0\}$ for $L = 4, 6, 8$. In panels (a–c), $\operatorname{Var}(H)/N$ collapses rapidly onto a size-consistent plateau of $\approx 0.09\text{–}0.13$ by $Jt_{\max} \approx 2\text{–}3$. Panel (d) reproduces the stationary ground-state variance plateau: $\operatorname{Var}(H)/N = 0.0294, 0.0296, 0.0318$ for $L = 4, 6, 8$, matching published `0.0295–0.0318` to 3–4 digits.
+        We evaluate all four energy fractions $q_E \in \{0.8, 0.6, 0.2, 0\}$ for $L = 4, 6, 8$. In panels (a–c), $\operatorname{Var}(H)/N$ falls to `0.082–0.089` ($L = 4$), `0.108–0.112` ($L = 6$) and `0.110–0.117` ($L = 8$) by $Jt_{\max} = 5$. Panel (d) reproduces the stationary ground-state variance plateau: $\operatorname{Var}(H)/N = 0.0294, 0.0296, 0.0318$ for $L = 4, 6, 8$, matching published `0.0295–0.0318` to 3–4 digits.
 
   - divider: true
 
@@ -321,7 +344,7 @@ content:
         image: cruz_2026_beyond_mf/repro_2611_fig9_l4_vardim.webp
         alt: gaussianx 2611.19313 Fig. 9
       result: |-
-        Panel (b) evaluates the exact linear-independence rank $\dim V_\Psi$ of the full Slater Gram matrix (`krylov_subspace_dimension`, `tol = 1e-10`). Up to $Jt_{\max} = 80$, it reproduces the power-law growth $\dim V_\Psi = 3 \to 599$ ($q_E = 0.8$), $3 \to 601$ ($q_E = 0.6$), and $3 \to 490$ ($q_E = 0.2$). Panel (a) tracks $\operatorname{Var}(H)$ with the local 64-state Krylov cap (`17.4 -> 1.24`), which plateaus once the 64-state cap fills. Passing `--cluster` raises `max_dim` and $Jt_{\max} = 320$ to resolve the late-time drop below $10^{-1}$.
+        Panel (b) evaluates the exact rank $\dim V_\Psi$ of the full Slater Gram matrix (`krylov_subspace_dimension`, `tol = 1e-10`) up to $Jt_{\max} = 320$. It grows as a power law to `2321` ($q_E = 0.8$), `2301` ($q_E = 0.6$) and `1862` ($q_E = 0.2$), about half of the paper's `~4500` and `~3300`; the ratio grows from about 1.4 at $Jt_{\max} = 1$ to 1.9 at 80. Panel (a) uses the 160-state cap: $\operatorname{Var}(H)$ falls from `17.4`, `11.7` and `3.53` to `1.19`, `1.19` and `1.20` and stays there from $Jt_{\max} \approx 40$, because the greedy selection ($\eta = 2\times 10^{-2}$) fills the cap with states from $Jt \lesssim 30$. The paper uses no cap and reaches `0.27`, `0.17` and `0.065` at $Jt_{\max} = 320$. Both panels differ in a way more compute does not settle: the initial variances (paper `6.5`, `6.5`, `1.9`) and the dimensions show that our initial states $|\Psi\rangle$ differ from the paper's.
 
   - divider: true
 
@@ -339,7 +362,7 @@ content:
         image: cruz_2026_beyond_mf/repro_2611_fig10_l6l8_vardim.webp
         alt: gaussianx 2611.19313 Fig. 10
       result: |-
-        The variance plateaus match the paper closely: $\operatorname{Var}(H) \to 3.7\text{–}4.1$ for $L = 6$ (published: `3.5–3.6`) and $7.5\text{–}8.6$ for $L = 8$ (published: `6.8–7.2`). The exact Gram rank $\dim V_\Psi$ also grows linearly: $3 \to 224$ on $L = 6$ at $Jt_{\max} = 20$ and $3 \to 241$ on $L = 8$ at $Jt_{\max} = 15$, with $q_E = 0.2$ strictly below $q_E = 0.6, 0.8$.
+        With basis caps 80 ($L = 6$) and 64 ($L = 8$), the variance plateaus are close to the paper: $\operatorname{Var}(H) \to 3.57\text{–}3.80$ for $L = 6$ (published: `3.5–3.6`) and $6.88\text{–}7.49$ for $L = 8$ (published: `6.8–7.2`). The exact Gram rank $\dim V_\Psi$ also grows linearly: $3 \to 224$ on $L = 6$ at $Jt_{\max} = 20$ and $3 \to 241$ on $L = 8$ at $Jt_{\max} = 15$, with $q_E = 0.2$ strictly below $q_E = 0.6, 0.8$.
 
   - divider: true
 
@@ -375,7 +398,7 @@ content:
         image: cruz_2026_beyond_mf/repro_2611_fig12_igasampling_v2.webp
         alt: gaussianx 2611.19313 Fig. 12
       result: |-
-        Panel (a) matches published $L = 4\text{–}18$ thermal mean-field verbatim, with $M_2 \to 0.188 \dots 0.178$ at $T/J = 0.5$ and a sharp transition at $T_c/J = 1.76$. Panel (b) runs local `igasampling_tv` up to $L = 10$ and reproduces the downward shift toward the published `iGasampling` transition $T_c/J \approx 0.96$ and the QMC band `[1.05, 1.11]`.
+        Panel (a) matches published $L = 4\text{–}18$ thermal mean-field verbatim, with $M_2 \to 0.188 \dots 0.178$ at $T/J = 0.5$ and a sharp transition at $T_c/J = 1.76$. Panel (b) runs local `igasampling_tv` up to $L = 10$ and shows the downward shift toward the published `iGasampling` transition $T_c/J \approx 0.96$, below the QMC band `[1.05, 1.11]`. At $L = 12$ the chains are not equilibrated near $T_c$ (split $\hat R = 1.40$).
 
   - divider: true
 
@@ -411,4 +434,4 @@ content:
         image: cruz_2026_beyond_mf/repro_2611_fig14_collapse_v2.webp
         alt: gaussianx 2611.19313 Fig. 14
       result: |-
-        Local `igasampling_tv` across $L = 4, 6, 8, 10$ reproduces the $L^{1/4} M_2$ scale (`0.25–0.28` below $T_c$, dropping through `0.22` near $T_c/J \approx 0.96$) and the drop in $U_4$ from `0.62–0.64` across $T_c/J \approx 0.96$. Monte Carlo noise at $L = 10$ reflects the local CPU chain length; `--cluster` runs $L = 8\text{–}18$ with $32 \times 2000$ samples.
+        Local `igasampling_tv` across $L = 4, 6, 8, 10$ shows the $L^{1/4} M_2$ scale (`0.25–0.28` below $T_c$) and the drop in $U_4$ from `0.62–0.64`. The $L = 8$ and $10$ curves cross at $T/J = 0.97 \pm 0.04$ ($L^{1/4} M_2$) and $0.98 \pm 0.03$ ($U_4$), against the paper's `0.958` and `0.952` from $L = 16, 18$. The chains are not equilibrated near $T_c$, so these crossings are not converged.

@@ -1,0 +1,17 @@
+task: cruz-sampling
+evidence: benchmarks/lcgs_fermion/data_2611/igasampling_equilibration.json
+comparison: >-
+  Before production at L up to 18, chains started from the checkerboard and from random configurations
+  were compared at V/J = 1, T/J = 0.36 and V/J = 2, T/J = 0.96. Over the second half of each chain the
+  two starts give M2 = 0.0946 ± 0.0037 vs 0.0924 ± 0.0018 at L = 6 (42 sweeps, split R-hat 1.15),
+  0.0835 ± 0.0058 vs 0.0766 ± 0.0072 at L = 8 (23 sweeps, 1.28), and 0.0981 ± 0.0008 vs
+  0.0447 ± 0.0065 at L = 12 (10 sweeps, 1.40); at V/J = 2, L = 12 they give 0.1731 ± 0.0018 vs
+  0.0560 ± 0.0104 (1.40). No point passes R-hat < 1.05, so no T_c from sampling is claimed. The page's
+  L <= 10 crossings (U4 at T/J = 0.34 ± 0.03 for V/J = 1 and 0.98 ± 0.03 for V/J = 2, from L = 8, 10)
+  are not converged; the paper gives 0.36 ± 0.02 and 0.952-0.958 from L = 16, 18.
+limits: >-
+  Not run at L = 14-18. Single-fermion moves need of order 10^4 or more steps per chain at L >= 12.
+  On one CPU core a chain step costs 64 ms at L = 12 and 0.54 s at L = 18; on one V100 with 32 batched
+  chains it costs 0.87 ms and 5.4 ms, so the production grid (--iga-shard) is a GPU job. The L = 12
+  shards came from the kernel before it was split into 200-step calls (same seeds, different random
+  stream from the current code).
