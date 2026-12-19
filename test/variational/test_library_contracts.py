@@ -652,10 +652,6 @@ PRIVATE_USE_ALLOWED = {
     "benchmarks/gfpeps/reproduce_gfpeps.py": {
         "gaussianx.models.gfpeps._quaternion_gfpeps_from_chart": "directory owned by an open paper pull request",
     },
-    "benchmarks/parity_impurity/reproduce_2501_05562.py": {
-        "gaussianx.gaussian.fermion_twist._twist_kernel": "script frozen during a cluster rerun",
-        "gaussianx.models.kondo_parity.seeds._self_consistent_bcs_gap": "script frozen during a cluster rerun",
-    },
 }
 
 

@@ -30,6 +30,7 @@ from jax import Array
 import numpy as np
 
 from ... import driver, lattice, minimizers, solvers
+from ..._compat import replace
 from ...gaussian import fermion_twist, fermions
 from ...observable.mean_field import bdg_gap_step
 from ...vqs import FermionGaussian
@@ -737,19 +738,24 @@ def _d4_bulk_gap_loop(h_blocks, oid_blocks, multiplicities, w_orb, U, d0, n_iter
 
     tol = 1e-10
     sol = solvers.fixed_point(step, d0, mixing=0.5, tol=tol, max_steps=n_iter)
-    return jnp.where((sol.residual < tol) & (sol.steps < n_iter), step(sol.value), sol.value)
+    return replace(
+        sol, value=jnp.where((sol.residual < tol) & (sol.steps < n_iter), step(sol.value), sol.value)
+    )
 
 
 def d4_sc_bulk_gap(
-    geom: D4SquareGeometry, U: float, *, n_iter: int = 40
+    geom: D4SquareGeometry, U: float, *, n_iter: int = 200, raise_on_unconverged: bool = False
 ) -> np.ndarray:
-    r"""Fast self-consistent bulk SC gap profile per $D_4$ orbit."""
+    r"""Fast self-consistent bulk SC gap profile per $D_4$ orbit.
+
+    The gap iteration stops at `n_iter` steps or a change below $10^{-10}$. Seeds accept an
+    unconverged profile; pass `raise_on_unconverged=True` where the gap itself is the result.
+    """
     d0 = jnp.full((geom.n_orb,), max(0.25 * float(U), 0.05), dtype=jnp.float64)
-    return np.array(
-        _d4_bulk_gap_loop(
-            geom.h_blocks, geom.oid_blocks, geom.multiplicities, geom.w_orb, float(U), d0, n_iter
-        )
+    sol = _d4_bulk_gap_loop(
+        geom.h_blocks, geom.oid_blocks, geom.multiplicities, geom.w_orb, float(U), d0, n_iter
     )
+    return np.array((sol.checked() if raise_on_unconverged else sol).value)
 
 
 def d4_bcs_parity_seeds(

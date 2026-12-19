@@ -263,7 +263,7 @@ runs:
       quench_lattice: 41 × 41
       sites_per_lead: 100
     baseline:
-      chain_sites: { measurement: chain, side: local }
+      chain_sites: { measurement: profile, side: local }
       quench_lattice: { measurement: quench, side: local }
       sites_per_lead: 24–64
     observables: [singlet–doublet transition, quench dynamics, current traces]
@@ -847,7 +847,7 @@ checks:
     target:
       chain_sites: 401
     baseline:
-      chain_sites: { measurement: chain, side: local }
+      chain_sites: { measurement: profile, side: local }
     observables: [transition points, order parameter profiles]
     compare: Tag each point as cached or new. Record both lead lengths for each transport run.
     tags: [size]
