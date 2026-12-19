@@ -48,7 +48,7 @@ from jax import Array
 
 from .. import minimizers
 from ..geometry.tangent import symmetric_function
-from ..quadrature import QuadratureGrid
+from ..quadrature import QuadratureGrid, parity_bases
 
 
 # ---------------------------------------------------------------------------
@@ -165,75 +165,20 @@ class DipolarSpecies:
 
 
 # ---------------------------------------------------------------------------
-# Pure-NumPy machine-precision Bessel J_m(x) and zeros (zero SciPy dependency)
-# ---------------------------------------------------------------------------
-
-
-def bessel_jn_array(m: int, x: np.ndarray | float) -> np.ndarray:
-    r"""Evaluate integer-order Bessel function $J_m(x)$ to machine precision without SciPy.
-
-    Uses the periodic trapezoidal rule on Hansen's integral representation
-
-    $$
-    J_m(x) = \frac{1}{2\pi} \int_0^{2\pi} \cos(x\sin\theta - m\theta)\,d\theta,
-    $$
-
-    which converges exponentially to $\sim 10^{-15}$ once the number of angular
-    samples satisfies $M \ge 2.2 \max|x| + 48$.
-    """
-    m_int = int(m)
-    if m_int < 0:
-        sign = -1.0 if (m_int % 2 == 1) else 1.0
-        return sign * bessel_jn_array(-m_int, x)
-    x_arr = np.asarray(x, dtype=np.float64)
-    if x_arr.size == 0:
-        return np.empty_like(x_arr)
-    xmax = float(np.max(np.abs(x_arr)))
-    n_ang = max(64, int(math.ceil(2.2 * xmax + 2.0 * m_int)) + 48)
-    if n_ang % 2 == 1:
-        n_ang += 1
-    theta = (2.0 * math.pi / n_ang) * np.arange(n_ang, dtype=np.float64)
-    sin_t = np.sin(theta)
-    flat = x_arr.ravel()
-    out = np.empty_like(flat)
-    chunk = 512
-    for start in range(0, flat.size, chunk):
-        xc = flat[start : start + chunk, None]
-        out[start : start + chunk] = np.mean(
-            np.cos(xc * sin_t[None, :] - m_int * theta[None, :]), axis=1
-        )
-    return out.reshape(x_arr.shape)
-
-
-def bessel_jn_zeros(m: int, n: int) -> np.ndarray:
-    r"""First $n$ positive zeros $\alpha_{m,1} < \dots < \alpha_{m,n}$ of $J_m(x)$ to $\sim 10^{-14}$.
-
-    Initializes from McMahon's asymptotic expansion and refines with 7 Newton steps
-    using $J_m'(x) = \frac{m}{x} J_m(x) - J_{m+1}(x)$.
-    """
-    m_int = int(m)
-    n_int = int(n)
-    if m_int < 0 or n_int < 1:
-        raise ValueError(f"Require m >= 0 and n >= 1, got m={m}, n={n}.")
-    k = np.arange(1, n_int + 1, dtype=np.float64)
-    beta = (k + 0.5 * m_int - 0.25) * math.pi
-    mu = 4.0 * m_int * m_int
-    x = (
-        beta
-        - (mu - 1.0) / (8.0 * beta)
-        - 4.0 * (mu - 1.0) * (7.0 * mu - 31.0) / (3.0 * ((8.0 * beta) ** 3))
-    )
-    for _ in range(7):
-        jm = bessel_jn_array(m_int, x)
-        jmp1 = bessel_jn_array(m_int + 1, x)
-        djm = (m_int / x) * jm - jmp1
-        x = x - jm / djm
-    return x
-
-
-# ---------------------------------------------------------------------------
 # Cylindrical QDHT + z-parity DVR grid with exact continuum-k dipolar kernel
 # ---------------------------------------------------------------------------
+
+
+def _radial_modes(m: int, n: int, R_max: float, rho: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    r"""Wave numbers $k_j$ and values at `rho` of the $n$ lowest modes $\propto J_m(k_j \rho)$ that vanish at `R_max`.
+
+    Each mode is normalized to $\int_0^{R_{\max}} f_j^2\, \rho\, d\rho = 1$.
+    """
+    from scipy.special import jn_zeros, jv
+
+    zeros = jn_zeros(m, n)
+    k = zeros / R_max
+    return k, math.sqrt(2.0) / (R_max * np.abs(jv(m + 1, zeros))) * jv(m, np.outer(rho, k))
 
 
 @jax.tree_util.register_dataclass
@@ -258,8 +203,6 @@ class CylindricalDipolarGrid:
     U_c: Array  # (D, D) contact interaction matrix (unit g_0)
     c3_base: Array  # (D,) three-body weight factor 1 / ((2 pi)^2 W^2)
     T0: Array  # (Nr, Nr) orthogonal m=0 Hankel matrix
-    alpha0: Array  # (Nr,) first Nr zeros of J_0
-    J1_alpha0: Array  # (Nr,) J_1(alpha0)
     eval_r0: Array  # (Nr,) spectral evaluator mapping radial DVR to f(rho=0)
     eval_z0_e: Array  # (Nz_half,) spectral evaluator mapping even-z DVR to f(z=0)
     Nr: int = field(metadata={"static": True})
@@ -298,6 +241,8 @@ class CylindricalDipolarGrid:
         m_max : int, optional
             Maximum azimuthal angular-momentum channel $|m| \le m_{\max}$ (default `0`).
         """
+        from scipy.special import jn_zeros, jv
+
         nr = int(Nr)
         nzh = int(Nz_half)
         mm = int(m_max)
@@ -306,15 +251,15 @@ class CylindricalDipolarGrid:
         if nr < 4 or nzh < 4 or mm < 0 or rmax <= 0.0 or zmax <= 0.0:
             raise ValueError("Invalid cylindrical grid dimensions or extents.")
 
-        zeros0 = bessel_jn_zeros(0, nr + 1)
+        zeros0 = jn_zeros(0, nr + 1)
         alpha0, S0 = zeros0[:nr], float(zeros0[nr])
         rho = rmax * alpha0 / S0
-        J1_0 = bessel_jn_array(1, alpha0)
+        J1_0 = jv(1, alpha0)
         w_r = 2.0 * (rmax ** 2) / ((S0 ** 2) * (J1_0 ** 2))
 
         T0_raw = (
             2.0
-            * bessel_jn_array(0, np.outer(alpha0, alpha0) / S0)
+            * jv(0, np.outer(alpha0, alpha0) / S0)
             / (S0 * np.outer(np.abs(J1_0), np.abs(J1_0)))
         )
         u_s, _, vt_s = np.linalg.svd(0.5 * (T0_raw + T0_raw.T))
@@ -327,12 +272,7 @@ class CylindricalDipolarGrid:
                 kr_m = alpha0 / rmax
                 B_orth = T0
             else:
-                zeros_m = bessel_jn_zeros(m, nr)
-                kr_m = zeros_m / rmax
-                Jm1 = bessel_jn_array(m + 1, zeros_m)
-                phi_mat = (math.sqrt(2.0) / (rmax * np.abs(Jm1)))[None, :] * bessel_jn_array(
-                    m, np.outer(rho, kr_m)
-                )
+                kr_m, phi_mat = _radial_modes(m, nr, rmax, rho)
                 B = np.sqrt(w_r)[:, None] * phi_mat
                 um, _, vtm = np.linalg.svd(B)
                 B_orth = um @ vtm
@@ -348,15 +288,7 @@ class CylindricalDipolarGrid:
         K_z_full = (Fz.conj().T @ np.diag(0.5 * (kz_d ** 2)) @ Fz).real
         K_z_full = 0.5 * (K_z_full + K_z_full.T)
 
-        P_even = np.zeros((nz, nzh), dtype=np.float64)
-        P_odd = np.zeros((nz, nzh), dtype=np.float64)
-        inv_rt2 = 1.0 / math.sqrt(2.0)
-        for l_idx in range(nzh):
-            P_even[nzh + l_idx, l_idx] = inv_rt2
-            P_even[nzh - 1 - l_idx, l_idx] = inv_rt2
-            P_odd[nzh + l_idx, l_idx] = inv_rt2
-            P_odd[nzh - 1 - l_idx, l_idx] = -inv_rt2
-
+        P_even, P_odd = parity_bases(nz)
         eval_z0_e = (np.sum(Fz, axis=0).real / math.sqrt(nz * dz)) @ P_even
         K_z_e = 0.5 * (P_even.T @ K_z_full @ P_even + (P_even.T @ K_z_full @ P_even).T)
         K_z_o = 0.5 * (P_odd.T @ K_z_full @ P_odd + (P_odd.T @ K_z_full @ P_odd).T)
@@ -382,7 +314,7 @@ class CylindricalDipolarGrid:
         U_dd_e_list = []
         U_dd_o_list = []
         for l_ang in range(2 * mm + 1):
-            Jl = bessel_jn_array(l_ang, np.outer(rho, kr_q))
+            Jl = jv(l_ang, np.outer(rho, kr_q))
             Ue = np.einsum("a,ia,ja,alk->iljk", wr_k, Jl, Jl, Z_e).reshape(D, D)
             Uo = np.einsum("a,ia,ja,alk->iljk", wr_k, Jl, Jl, Z_o).reshape(D, D)
             U_dd_e_list.append(0.5 * (Ue + Ue.T))
@@ -409,8 +341,6 @@ class CylindricalDipolarGrid:
             U_c=jnp.asarray(U_c, dtype=jnp.float64),
             c3_base=jnp.asarray(c3_base, dtype=jnp.float64),
             T0=jnp.asarray(T0, dtype=jnp.float64),
-            alpha0=jnp.asarray(alpha0, dtype=jnp.float64),
-            J1_alpha0=jnp.asarray(J1_0, dtype=jnp.float64),
             eval_r0=jnp.asarray(eval_r0, dtype=jnp.float64),
             eval_z0_e=jnp.asarray(eval_z0_e, dtype=jnp.float64),
             Nr=nr,
@@ -424,14 +354,8 @@ class CylindricalDipolarGrid:
     def radial_eval_matrix(self, r_eval: np.ndarray) -> np.ndarray:
         r"""Spectral Bessel evaluation matrix mapping $m=0$ radial DVR vector `(Nr,)` to $f(r)$."""
         r_arr = np.asarray(r_eval, dtype=np.float64)
-        alpha0 = np.asarray(self.alpha0, dtype=np.float64)
-        J1 = np.asarray(self.J1_alpha0, dtype=np.float64)
-        T0 = np.asarray(self.T0, dtype=np.float64)
-        kr = alpha0 / self.R_max
-        phi_modes = (math.sqrt(2.0) / (self.R_max * np.abs(J1)))[None, :] * bessel_jn_array(
-            0, np.outer(r_arr, kr)
-        )
-        return phi_modes @ T0.T
+        _, phi_modes = _radial_modes(0, self.Nr, self.R_max, r_arr)
+        return phi_modes @ np.asarray(self.T0, dtype=np.float64).T
 
     def axial_eval_matrices(self, z_eval: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         r"""Spectral Fourier evaluation matrices `(E_even, E_odd)` mapping parity DVR `(Nz_half,)` to $f(z)$."""
@@ -442,14 +366,7 @@ class CylindricalDipolarGrid:
         Fz = np.exp(-1j * np.outer(kz, z_full)) / math.sqrt(nz)
         # Continuous reconstruction: f(z) = (1 / sqrt(nz * dz)) sum_k exp(i kz z) (Fz @ f_dvr)[k]
         rec = (np.exp(1j * np.outer(z_arr, kz)) @ Fz).real / math.sqrt(nz * self.dz)
-        P_even = np.zeros((nz, self.Nz_half), dtype=np.float64)
-        P_odd = np.zeros((nz, self.Nz_half), dtype=np.float64)
-        inv_rt2 = 1.0 / math.sqrt(2.0)
-        for l_idx in range(self.Nz_half):
-            P_even[self.Nz_half + l_idx, l_idx] = inv_rt2
-            P_even[self.Nz_half - 1 - l_idx, l_idx] = inv_rt2
-            P_odd[self.Nz_half + l_idx, l_idx] = inv_rt2
-            P_odd[self.Nz_half - 1 - l_idx, l_idx] = -inv_rt2
+        P_even, P_odd = parity_bases(nz)
         return rec @ P_even, rec @ P_odd
 
 
@@ -1013,17 +930,10 @@ def dipolar_observables(
         w_r_np = np.asarray(grid.w_r, dtype=np.float64)
         rho_np = np.asarray(grid.rho, dtype=np.float64)
         for m in range(1, grid.m_max + 1):
-            zeros_m = bessel_jn_zeros(m, grid.Nr)
-            kr_m = zeros_m / grid.R_max
-            Jm1 = bessel_jn_array(m + 1, zeros_m)
-            phi_grid = (math.sqrt(2.0) / (grid.R_max * np.abs(Jm1)))[None, :] * bessel_jn_array(
-                m, np.outer(rho_np, kr_m)
-            )
+            _, phi_grid = _radial_modes(m, grid.Nr, grid.R_max, rho_np)
             um, _, vtm = np.linalg.svd(np.sqrt(w_r_np)[:, None] * phi_grid)
             B_orth = um @ vtm
-            phi_eval = (math.sqrt(2.0) / (grid.R_max * np.abs(Jm1)))[None, :] * bessel_jn_array(
-                m, np.outer(r_dense, kr_m)
-            )
+            _, phi_eval = _radial_modes(m, grid.Nr, grid.R_max, r_dense)
             Erm = phi_eval @ B_orth.T
             Gem_4d = Ge_np[m].reshape(grid.Nr, grid.Nz_half, grid.Nr, grid.Nz_half)
             Gem_z0 = np.einsum("l,iljk,k->ij", eval_z0_e, Gem_4d, eval_z0_e)
@@ -1327,8 +1237,6 @@ __all__ = [
     "CylindricalDipolarGrid",
     "DipolarGSTState",
     "DipolarSpecies",
-    "bessel_jn_array",
-    "bessel_jn_zeros",
     "boson_covariance_block",
     "dipolar_lhy_q5",
     "dipolar_observables",
