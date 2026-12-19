@@ -105,13 +105,13 @@ def test_oscillator_scalar_phase():
 def test_stationary_driver():
     H = operator.Harmonic(jnp.diag(jnp.array([2.0, 1.0])))
     initial = vqs.BosonGaussian.vacuum(1)
-    point = driver.GroundState(H, initial, 0.02).solve(tol=1.0e-9, max_steps=1000)
+    point = driver.GroundState(H, initial, 0.02).solve(tol=1.0e-9, max_steps=1000).checked()
     assert point.residual <= 1.0e-9
-    assert_allclose(point.state.expect(H), np.sqrt(2) / 2, atol=1.0e-9, rtol=0.0)
+    assert_allclose(point.value.expect(H), np.sqrt(2) / 2, atol=1.0e-9, rtol=0.0)
     mixed = vqs.BosonGaussian(jnp.zeros(2), 2 * jnp.eye(2))
-    point = driver.FreeEnergy(H, mixed, 0.02, 0.8).solve(tol=1.0e-9, max_steps=1000)
+    point = driver.FreeEnergy(H, mixed, 0.02, 0.8).solve(tol=1.0e-9, max_steps=1000).checked()
     assert_allclose(
-        point.state.expect(H),
+        point.value.expect(H),
         np.sqrt(2) / 2 / np.tanh(np.sqrt(2) / 1.6),
         atol=1.0e-9,
         rtol=0.0,

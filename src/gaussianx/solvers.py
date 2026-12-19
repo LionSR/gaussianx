@@ -1,6 +1,7 @@
 """Root-finding, fixed-point and one-dimensional minimization solvers for JAX functions."""
 
 import math
+from collections.abc import Callable, Mapping
 
 import equinox as eqx
 import jax
@@ -11,8 +12,9 @@ import optimistix as optx
 from jax import Array
 
 from . import dynamics
+from ._compat import replace
 from .geometry.tangent import real_chart
-from .results import SolveResult
+from .results import NotConverged, SolveResult
 
 
 class _SearchedNewton(optx.AbstractRootFinder):
@@ -576,6 +578,25 @@ def alternate(step, x0, state0=None, *, tol: float, x_tol: float, max_steps: int
 def lowest(results) -> SolveResult:
     """Return the result of lowest objective; one that is not a number never wins over a number."""
     return min(results, key=lambda r: math.inf if math.isnan(r.objective) else r.objective)
+
+
+def lowest_start(starts: Mapping[str, Callable[[], SolveResult]]) -> SolveResult:
+    """Run the solve of every start and return the result of lowest objective.
+
+    A start whose solve raises `NotConverged` is dropped, so it cannot abort the others.
+    `aux["failed_starts"]` of the result maps the name of each dropped start to its
+    message; `aux` must be a dictionary or `None`. Raises `NotConverged` if every start fails.
+    """
+    results, failed = [], {}
+    for name, solve in starts.items():
+        try:
+            results.append(solve())
+        except NotConverged as error:
+            failed[name] = str(error)
+    if not results:
+        raise NotConverged(f"Every start failed: {failed}")
+    best = lowest(results)
+    return replace(best, aux={**(best.aux or {}), "failed_starts": failed})
 
 
 def start_sensitivity(solve, start, *, rtol: float = 1e-12, seed: int = 0):

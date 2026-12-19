@@ -51,7 +51,7 @@ def check_symmetric(model, T, sc, charge):
     """Compare both symmetry subspaces to independent momentum solutions."""
     for dense, module in [(sc, holstein), (charge, cdw)]:
         if module is holstein:
-            state, _, _ = holstein.relax(model, T)
+            state = holstein.relax(model, T).checked().value
         else:
             state = cdw.solve(model, T).checked().value
         real = measure(dense, model, T, -5.0)
