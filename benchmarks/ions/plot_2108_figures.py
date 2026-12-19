@@ -546,6 +546,7 @@ def plot_figS6(csv_path: Path, profile_npz: Path) -> None:
 def plot_fig2(csv_path: Path) -> None:
     """1-to-1 match to arXiv:2108.13730v2 Fig. 2 (phase diagram at nu = 1/2 and 1/4)."""
     df = pd.read_csv(csv_path)
+    (n_sites,) = df["N"].unique()
     with plotting.style():
         fig, axes = plt.subplots(1, 2, figsize=(10.2, 4.4), sharey=True)
         for ax, nu, title in zip(axes, (0.5, 0.25), (r"$\nu = 1/2$", r"$\nu = 1/4$")):
@@ -570,7 +571,7 @@ def plot_fig2(csv_path: Path) -> None:
                     color=plotting.BLUE,
                     ms=4.5,
                     lw=1.35,
-                    label=r"NGS Slater ($N=32$)",
+                    label=rf"NGS Slater ($N={n_sites}$)",
                     zorder=4,
                 )
             pcdw = sub[(sub["boundary"] == "pCDW") & sub["F_z_c"].notna()].sort_values("xi")
@@ -587,36 +588,17 @@ def plot_fig2(csv_path: Path) -> None:
                     color=plotting.GOLD,
                     ms=4.2,
                     lw=1.35,
-                    label=r"CDW–pCDW ($N=32$)",
+                    label=rf"CDW–pCDW ($N={n_sites}$)",
                     zorder=4,
                 )
 
-            # Overlay exact N = 48 anchor crossings from families.csv / sizes.csv
             if nu == 0.25:
-                ax.plot(
-                    [2.85],
-                    [-3.0],
-                    "*",
-                    color=plotting.RUST,
-                    ms=9.0,
-                    label=r"$N=48$ crossing ($\xi=-3$)",
-                    zorder=5,
-                )
                 ax.text(1.15, 2.3, "SC", fontsize=11, fontweight="bold")
                 ax.text(2.25, 0.25, "PS", fontsize=11, fontweight="bold")
                 ax.text(0.95, -2.75, "CDW", fontsize=10, fontweight="bold")
                 ax.text(1.52, -2.75, "pCDW", fontsize=10, fontweight="bold")
                 ax.axhline(-1.0, xmin=0.0, xmax=0.14, color=plotting.GRAY, ls="--", lw=0.9)
             else:
-                ax.plot(
-                    [3.95],
-                    [2.85],
-                    ">",
-                    color=plotting.RUST,
-                    ms=6.5,
-                    label=r"$N=48$ ($\xi=3 \to F_z=4.62$)",
-                    zorder=5,
-                )
                 ax.text(1.25, 2.3, "SC", fontsize=11, fontweight="bold")
                 ax.text(2.65, 0.2, "PS", fontsize=11, fontweight="bold")
                 ax.text(1.15, -2.5, "CDW", fontsize=11, fontweight="bold")

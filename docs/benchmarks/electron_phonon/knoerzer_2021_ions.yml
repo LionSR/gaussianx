@@ -71,7 +71,7 @@ notes:
     tags: [convention]
     refs: [fig3, figs4]
     body: |-
-      Published [Fig. 3][fig3] uses DMRG, which we do not recompute (see [Fig. S4][figs4] for the paper's own NGS panels). Three of the four states match the printed DMRG phonon numbers to the quoted digits. At $(F_z, \xi) = (1.2, -2.1)$, our lowest Slater NGS state ($E/(2N) = -0.5489$) over-localizes compared to DMRG ($n_c = 1.119$ vs. $0.65$; $n_s = 0.529$ vs. $0.75$). It keeps a pair-sharing defect at sites 16–17 with peak $|\Pi| = 0.65$. Panel (c) clamps the color bar to $\pm 0.10$ (`extend="both"`) so the period-4 diagonal diamonds stay visible. In panel (a), `gaussianx` puts phonon index $j$ vertical and spin index $i$ horizontal ($\Pi_{ji} = -2(\lambda D)_{ji}$), so Friedel stripes run vertically. Published Figs. 3(a) and S4(a) put spin index $i$ vertical ($\Pi_{ij} = \langle \sigma_i^z r_j \rangle_c$), so stripes run horizontally.
+      Published [Fig. 3][fig3] uses DMRG, which we do not recompute (see [Fig. S4][figs4] for the paper's own NGS panels). Three of the four states match the printed DMRG phonon numbers to the quoted digits. The mass $2m = 1$ and the phonon-number convention (vacuum $1/2$ in $n_s$) were chosen with these printed numbers, so this agreement is partly by construction. At $(F_z, \xi) = (1.2, -2.1)$, our lowest Slater NGS state ($E/(2N) = -0.5489$) over-localizes compared to DMRG ($n_c = 1.119$ vs. $0.65$; $n_s = 0.529$ vs. $0.75$). It keeps a pair-sharing defect at sites 16–17 with peak $|\Pi| = 0.65$. Panel (c) clamps the color bar to $\pm 0.10$ (`extend="both"`) so the period-4 diagonal diamonds stay visible. In panel (a), `gaussianx` puts phonon index $j$ vertical and spin index $i$ horizontal ($\Pi_{ji} = -2(\lambda D)_{ji}$), so Friedel stripes run vertically. Published Figs. 3(a) and S4(a) put spin index $i$ vertical ($\Pi_{ij} = \langle \sigma_i^z r_j \rangle_c$), so stripes run horizontally.
 
   - note: Compare both stiffness coefficients for Fig. S1
     tags: [s3, c3, parameters]
@@ -173,7 +173,7 @@ content:
           section: "[Figure S3](#figure-s3-ground-state-energies-in-stiff-and-soft-limits)"
           refs: [figs3]
           tags: [compared]
-          detail: NGS with digitized references
+          detail: Consistent with the calibration, which was read off these panels
         - item: Fig. S4(a–h)
           type: Numerical (NGS $\Pi_{ij}$ and $\langle c_i^\dagger c_i \rangle$, $\nu = 1/4$)
           section: "[Figure S4](#figure-s4-ngs-spinphonon-correlators-and-site-densities)"
@@ -296,7 +296,7 @@ content:
         image: knoerzer_2021_ions/repro_2108_figS3.webp
         alt: gaussianx 2108.13730 Fig. S3
       result: |-
-        We compute $N = 48, \nu = 1/4$ Slater and fixed-mean-number paired NGS energies $E/(2N)$ across $F_z \in [1.9, 3.5]$ (`benchmarks/ions/energies.csv`), including phonon zero-point energy. The plots overlay digitized NGS and DMRG markers (`s3.csv`; DMRG is not recomputed). In the stiff chain ($\xi = -3$) for $F_z \ge 2.9$, the phase-separated Slater state matches published NGS within $0.001$ (one digitization pixel).
+        We compute $N = 48, \nu = 1/4$ Slater and fixed-mean-number paired NGS energies $E/(2N)$ across $F_z \in [1.9, 3.5]$ (`benchmarks/ions/energies.csv`), including phonon zero-point energy. The plots overlay digitized NGS and DMRG markers (`s3.csv`; DMRG is not recomputed). In the stiff chain ($\xi = -3$) for $F_z \ge 2.9$, the phase-separated Slater state lies within $0.001$ of published NGS (one digitization pixel). This is not an independent check: four model choices the source leaves open were fixed by matching these S3 panels (exchange $2/r^3$ on each directed pair, stiffness $K = I + \beta L$, mass $2m = 1$, and filling $\nu = 1/4$ for S3; see the calibration table in the [calculation notes](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/README.md#calibration-from-the-source)), so agreement here only shows consistency with that calibration.
 
   - section: Figure S4 — NGS spin–phonon correlators and site densities
 
@@ -377,8 +377,9 @@ comparison:
       calculation: >-
         [Textures, phonon numbers and structure factors of the optimized states](ions/ground.pdf)
       limits: >-
-        Three of four printed DMRG phonon numbers match; $(F_z,\xi)=(1.2,-2.1)$ and S5(a) differ. DMRG
-        reference values are quoted directly from the paper.
+        Three of four printed DMRG phonon numbers match, but the mass and phonon-number convention
+        were chosen with them; $(F_z,\xi)=(1.2,-2.1)$ and S5(a) differ. DMRG reference values are
+        quoted directly from the paper.
     - target: "S6"
       calculation: >-
         [Domain-wall widths and scaling ($N = 32, 48, 64, 96$, $\xi = 3, \nu =

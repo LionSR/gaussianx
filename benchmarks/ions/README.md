@@ -79,7 +79,7 @@ One 48-site point with ten starts took one to seven hours on eight cores, so the
 
 | Check | Stored (SciPy) | Compiled L-BFGS |
 |---|---|---|
-| Lowest of 15 Slater starts, all 18 rows of [exact.csv](exact.csv) | | energies within $2.5\times10^{-13}$; same number of distinct minima in every row |
+| Lowest of 15 Slater starts, all 18 rows of [exact.csv](exact.csv) | | energies within $2.5\times10^{-13}$. The number of distinct minima and the highest start depend on the machine (which start lands in which local minimum); a later cluster run of the same code differs in both |
 | Largest gradient of the lowest state, same rows | $5\times10^{-9}$ to $1.7\times10^{-6}$ | $1.4\times10^{-9}$ to $2.7\times10^{-8}$ |
 | Starts of those rows reaching $10^{-8}$ | | 267 of 270; the other three stop on rounding at $2.7$ to $7.3\times10^{-8}$ |
 | [limits.csv](limits.csv), three rows | | within $1.3\times10^{-14}$ |

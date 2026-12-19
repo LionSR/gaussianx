@@ -58,6 +58,7 @@ def main(
     gtol: float = 1e-7,
     maxiter: int = 20000,
     random_seed: int = 0,
+    states: bool = True,
 ):
     """Run every seed and keep each stationary point.
 
@@ -80,6 +81,7 @@ def main(
         gtol: largest gradient component at which L-BFGS stops.
         maxiter: L-BFGS iterations per start.
         random_seed: seed of the symmetry-breaking noise.
+        states: write the .npz of the lowest states; the .csv is always written.
     """
     H = solve.model(N, xi, F_z, hopping=hopping, coefficient=coefficient)
     rng = np.random.default_rng(random_seed)
@@ -111,6 +113,7 @@ def main(
 
     def record(seed, fraction, solution, start, **extra):
         seen = solve.observables(H, solution.state)
+        n = np.asarray(seen["density"])
         rows.append(
             parameters
             | {
@@ -123,6 +126,10 @@ def main(
                 "iterations": solution.iterations,
                 "converged": solution.converged,
                 "cdw": float(seen["cdw"]),
+                # Phase descriptors: occupied neighbors per fermion (1 in a
+                # phase-separated block) and the density imbalance of the halves.
+                "adjacency": float(n[:-1] @ n[1:] / n.sum()),
+                "contrast": float(abs(n[: N // 2].mean() - n[N // 2 :].mean())),
                 "n_coherent": float(seen["n_coherent"]),
                 "n_fluctuation": float(seen["n_fluctuation"]),
                 "number_variance": solve.number_variance(solution.state),
@@ -132,9 +139,12 @@ def main(
             | extra
         )
         print(rows[-1], flush=True)
+        pd.DataFrame(rows).to_csv(output / f"{name}.csv", index=False, lineterminator="\n")
         return seen
 
     def save(suffix, solution, seen):
+        if not states:
+            return
         reference = solution.state.reference
         np.savez(
             output / f"{name}{suffix}.npz",
@@ -166,7 +176,6 @@ def main(
         )
         seen = record("paired", np.nan, solution, start, B=B, number_excess=excess)
         save("_paired", solution, seen)
-    pd.DataFrame(rows).to_csv(output / f"{name}.csv", index=False, lineterminator="\n")
 
 
 if __name__ == "__main__":
