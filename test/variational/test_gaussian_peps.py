@@ -259,7 +259,7 @@ def test_variational_gfpeps_optimization_qwz_and_p_wave():
         assert float(res_ci.state.purity_error()) < 1e-12
         assert abs(float(res_ci.state.chern_number(20, particle_conserving=True)) - (-1.0)) < 1e-6
 
-        # 2. Spinless 2D chiral p+ip superconductor via RiemannianBB on GaussianFPEPS directly
+        # 2. Spinless 2D chiral p+ip superconductor via L-BFGS on GaussianFPEPS directly
         init_sc = gfpeps.wahl_chiral_superconductor_gfpeps(0.35)
         kx_s, ky_s, _ = init_sc.bloch_grid(8, 8, bc_x="APBC", bc_y="APBC")
         _, h_pwave = gfpeps.chiral_p_wave_hamiltonian_k(kx_s, ky_s, t=1.0, mu=2.0, delta=1.0)
@@ -272,7 +272,7 @@ def test_variational_gfpeps_optimization_qwz_and_p_wave():
             T=0.0,
             pure=True,
             symmetry="none",
-            method="riemannian_bb",
+            chart="cayley",
             max_steps=80,
         )
         assert res_sc.energy_per_site < E_sc_init

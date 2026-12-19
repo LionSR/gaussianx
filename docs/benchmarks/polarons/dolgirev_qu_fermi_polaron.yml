@@ -218,7 +218,7 @@ content:
       A mobile impurity of mass $M$ (or $m_{\mathrm{imp}}$) interacts through contact attraction or repulsion with a spin-polarized Fermi sea. At fixed total momentum $\mathbf{Q}$ (or $\mathbf{K}_0$), the Lee–Low–Pines canonical transformation maps this system to an effective fermionic Hamiltonian with quartic momentum-recoil interactions. In the impurity rest frame, fermionic Slater-determinant Gaussian states already represent non-Gaussian correlated wavefunctions in the laboratory frame.
 
   - text: |-
-      gaussianx supports 1D rings (`FermiPolaron1D`), 2D radial angular-momentum channels (`FermiPolaron2DRadial`), and 2D Cartesian disks at finite momentum (`FermiPolaron2DCartesian`). It finds ground states by Riemannian conjugate gradient descent on the Grassmannian manifold. Excitations use exact linearized RPA (verified to $< 10^{-12}$ against `tangent.linearize`), and real-time dynamics use implicit-midpoint Woodbury propagators.
+      gaussianx supports 1D rings (`FermiPolaron1D`), 2D radial angular-momentum channels (`FermiPolaron2DRadial`), and 2D Cartesian disks at finite momentum (`FermiPolaron2DCartesian`). The reported ground states used Riemannian conjugate gradients on the Grassmann manifold. The current solver uses Optax L-BFGS with the same orbital preconditioner expressed in local coordinates. Excitations use exact linearized RPA (verified to $< 10^{-12}$ against `tangent.linearize`), and real-time dynamics use implicit-midpoint Woodbury propagators.
 
   - divider: true
 

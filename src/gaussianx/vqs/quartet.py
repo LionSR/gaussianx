@@ -11,8 +11,7 @@ continuously to pure fermionic Gaussian states.
 
 Implements the Layer-1 `VariationalState` Riemannian manifold protocol on
 $\mathrm{O}(2M) \times \mathbb{R}^m$ with exact Cayley retractions, so every
-Layer-3 solver (`minimizers.minimize` with `RiemannianBB`, `RiemannianCG`,
-`RiemannianArmijo`, or `LBFGS`) operates directly on `QuartetGaussian`.
+Layer-3 solver (`minimizers.minimize` with `LBFGS`) operates directly on `QuartetGaussian`.
 """
 
 from __future__ import annotations

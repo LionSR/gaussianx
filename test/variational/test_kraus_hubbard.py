@@ -211,7 +211,7 @@ def test_1305_4577_quartet_beats_ghft_and_breaks_unpaired_bound_on_2x2():
         assert abs(float(H22.energy(q_emb)) - float(sol_g.value)) < 1e-12
 
         q0 = QuartetGaussian.dimer_tiling((2, 2), n_occ_dimers=2, beta=-0.35, bog_scale=0.15)
-        res_q = minimize(H22, q0, solver="riemannian_bb", tol=1e-9, max_steps=300)
+        res_q = minimize(H22, q0, solver="lbfgs", tol=1e-9, max_steps=300)
         assert float(res_q.objective) < float(sol_g.value) - 0.1
         assert float(jnp.max(jnp.abs(res_q.value.O.T @ res_q.value.O - jnp.eye(16)))) < 1e-12
 

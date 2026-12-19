@@ -366,19 +366,19 @@ def test_anderson_parity_spin_symmetric_singlet_projection():
 
 
 @pytest.mark.slow
-def test_cayley_bb_matches_rk4_and_no_forbidden_src_imports():
-    """Verify Cayley-BB matches RK4 GroundState to <1e-10 and zero forbidden imports in src/."""
+def test_lbfgs_matches_rk4_and_no_forbidden_src_imports():
+    """Verify L-BFGS matches RK4 GroundState to <1e-10 and zero forbidden imports in src/."""
     import ast
     from pathlib import Path
 
-    # 1. Verify Cayley-BB vs RK4 on folded Kondo L=4:
+    # 1. Verify L-BFGS vs RK4 on folded Kondo L=4:
     H = kp.folded_kondo_chain(4, 2.0, 2.0)
     seed, sx = kp.kondo_singlet_seed(H.h_bath, theta=0.2 * math.pi)
     H = kp.folded_kondo_chain(4, 2.0, 2.0, sigma_x_imp=sx)
-    r_bb = kp.solve_parity_ground(H, seed, dt=0.05, tol=1e-9, max_steps=400, method="cayley_bb")
+    r_opt = kp.solve_parity_ground(H, seed, dt=0.05, tol=1e-9, max_steps=400, method="lbfgs")
     r_rk = kp.solve_parity_ground(H, seed, dt=0.05, tol=1e-9, max_steps=1200, method="rk4")
-    np.testing.assert_allclose(H.energy(r_bb.state), H.energy(r_rk.state), atol=1e-10)
-    np.testing.assert_allclose(H.impurity_mz(r_bb.state), H.impurity_mz(r_rk.state), atol=1e-8)
+    np.testing.assert_allclose(H.energy(r_opt.state), H.energy(r_rk.state), atol=1e-10)
+    np.testing.assert_allclose(H.impurity_mz(r_opt.state), H.impurity_mz(r_rk.state), atol=1e-8)
 
     # 2. Verify zero forbidden top-level imports in touched src/ files:
     forbidden = {"scipy", "netket", "feedforwardtns", "diffrax", "fermix"}

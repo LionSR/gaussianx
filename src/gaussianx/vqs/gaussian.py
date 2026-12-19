@@ -10,6 +10,7 @@ from .._state import VariationalState
 from ..gaussian import boson_twist, bosons, fermion_twist, fermions, overlap
 from ..gaussian.position import PositionKernel
 from ..geometry import TangentGeometry
+from ..geometry.tangent import symmetric_function
 from ._base import _EnergyState, _gradient, boson_fields, fermion_field
 
 
@@ -390,6 +391,35 @@ class BosonGaussian(_EnergyState):
         )
         return BosonGaussian(self.Delta_R, G_new.astype(self.Gamma_b.dtype))
 
+    def tangent_chart(self):
+        r"""Pure Gaussian geodesics in the frame $S=\Gamma_b^{1/2}$.
+
+        For symmetric $K$ with $K\sigma + \sigma K = 0$, the covariance
+        $S \exp(K) S$ is positive and symplectic. Using $\exp(K)-I$ gives
+        the original covariance exactly at the origin. The factor $\sqrt 2$
+        equalizes the displacement and squeezing curvatures of an isotropic
+        oscillator at the vacuum.
+        """
+        _, root = symmetric_function(jnp.sqrt, self.Gamma_b)
+
+        def point(v):
+            A = 0.5 * (v.Gamma_b + v.Gamma_b.mT)
+            K = (A - bosons._apply_sigma(bosons._apply_sigma(A), axis=-1)) / jnp.sqrt(2.0)
+            _, change = symmetric_function(jnp.expm1, K)
+            G = self.Gamma_b + root @ change @ root
+            dR = jnp.einsum("...ij,...j->...i", root, v.Delta_R)
+            return BosonGaussian(self.Delta_R + dR, 0.5 * (G + G.mT))
+
+        return point
+
+    def thermal_chart(self):
+        r"""Vary the symmetric covariance without imposing a purity constraint."""
+        def point(v):
+            G = self.Gamma_b + v.Gamma_b
+            return BosonGaussian(self.Delta_R + v.Delta_R, 0.5 * (G + G.mT))
+
+        return point
+
     def retract_step(self, tangent, step):
         """Pure-only symplectic geodesic step + linear displacement (preserves thermal states)."""
         dR_new = (self.Delta_R + step * tangent.Delta_R).astype(self.Delta_R.dtype)
@@ -560,6 +590,22 @@ class FermionGaussian(_EnergyState):
             G,
         )
         return FermionGaussian(G_new.astype(G.dtype))
+
+    def tangent_chart(self):
+        r"""Rotate the Nambu projector by a particle–hole even Bogoliubov generator.
+
+        Conjugation preserves the spectrum, so the line search needs no
+        purification of its trial points.
+        """
+        def point(v):
+            G = fermions.apply_paired_cayley_generator(self.Gamma_f, v.Gamma_f, 1.0, polish=False)
+            return FermionGaussian(G)
+
+        return point
+
+    def thermal_chart(self):
+        r"""Allow changes in occupation even for a state arbitrarily close to a projector."""
+        return lambda v: FermionGaussian(self._sym_ph(self.Gamma_f + v.Gamma_f))
 
     def retract_step(self, tangent, step):
         """Connected SO(2N) Cayley retraction for pure states; linear PH-symmetric step for thermal."""

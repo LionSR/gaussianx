@@ -157,7 +157,7 @@ notes:
           Under the unshifted Hamiltonian at $(5, -1)$ and $(6, -1.5)$, the global grand-canonical gHFT minimum is half-filled ($N = 100$). Its energies are `-168.1973` and `-209.2695`. [Table I][1305-tablei] reports the doped branches at $N = 80$ and $N = 98$.
       - title: Riemannian convergence and AFM amplitude
         body: |-
-          `QuartetGaussian` (`dimer_tiling`) uses Layer-3 `riemannian_bb` over $\mathrm{O}(400)\times\mathbb{R}^{50}$ for `2200` steps (vs. `~50,000` first-order steps in the paper). At $(6, -1.5)$ with $N = 98$, it lowers the energy to `-209.6849` (below published `-209.3691`). This deeper minimum raises the Néel peak to $S(\pi, \pi) = 60.0$ (vs. `8.0`). Panel (c) evaluates $A(\vec{y})$ from origin `(0, 0)` on the minority-$\uparrow$ sublattice.
+          The recorded `QuartetGaussian` (`dimer_tiling`) run used Barzilai–Borwein descent over $\mathrm{O}(400)\times\mathbb{R}^{50}$ for `2200` steps (vs. `~50,000` first-order steps in the paper). At $(6, -1.5)$ with $N = 98$, it lowers the energy to `-209.6849` (below published `-209.3691`). This deeper minimum raises the Néel peak to $S(\pi, \pi) = 60.0$ (vs. `8.0`). Panel (c) evaluates $A(\vec{y})$ from origin `(0, 0)` on the minority-$\uparrow$ sublattice.
 
   - note: Start the Gaussian curve in Fig. 2 from the maximally mixed state
     tags: [s4, c4, parameters]

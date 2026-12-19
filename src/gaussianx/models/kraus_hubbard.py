@@ -31,11 +31,7 @@ from jax.scipy.linalg import expm
 from .. import dynamics, fock
 from ..gaussian import fermions, lindblad
 from ..lattice import PeriodicLattice, dispersion_cubic
-from ..minimizers import (
-    fermion_cayley_bb_jit,
-    fermion_gibbs_fixed_point,
-    minimize,
-)
+from ..minimizers import fermion_gibbs_fixed_point, minimize
 from ..observable.mean_field import bcs_at_potential, thermal_gap
 from ..observable.pairing import (
     PairingWitnessResult,
@@ -165,7 +161,7 @@ def make_hubbard_ghft_seed(
     """Build a physically motivated pure `FermionGaussian` initial state for 2D Hubbard gHFT."""
     lx, ly = shape
     n_sites = lx * ly
-    h_mat = H.hopping.astype(jnp.float64)
+    h_mat = H.hopping
     if kind == "auto":
         kind = "bcs" if u < 0.0 else "afm"
 
@@ -179,12 +175,15 @@ def make_hubbard_ghft_seed(
             jnp.block([[h1.T, -D_pair], [-D_pair.T, -h1]])
         )
 
-    if kind == "afm":
+    if kind in ("afm", "normal"):
         stag = jnp.asarray(PeriodicLattice.hypercube(shape).sublattice_signs())
         bias = max(abs(u) * afm_seed, 0.2)
+        potential = bias * jnp.diag(stag)
         h1 = jax.scipy.linalg.block_diag(
-            h_mat + bias * jnp.diag(stag), h_mat - bias * jnp.diag(stag)
+            h_mat + potential, h_mat + (potential if kind == "normal" and u < 0 else -potential)
         )
+        if kind == "normal":
+            return FermionGaussian.fermi_sea(h1, n_occ=n_sites)
         eye = jnp.eye(n_sites, dtype=jnp.float64)
         zero = jnp.zeros((n_sites, n_sites), dtype=jnp.float64)
         D_pair = 0.02 * jnp.block([[zero, eye], [-eye, zero]])
@@ -214,12 +213,17 @@ def solve_ghft_ground_state(
     tol: float = 1.0e-9,
     max_steps: int = 800,
 ):
-    """Find the gHFT ground state of `H` via compiled Riemannian Cayley Barzilai–Borwein."""
+    r"""Find the gHFT ground state of `H` by L-BFGS in Cayley coordinates.
+
+    With `normal_only=True` the initial Slater determinant fixes the particle
+    number. The default determinant is half filled, with staggered spin for
+    repulsion and staggered charge for attraction.
+    """
     if init is None:
-        init = make_hubbard_ghft_seed(H, shape, u=u, kind="auto")
-    return fermion_cayley_bb_jit(
+        init = make_hubbard_ghft_seed(H, shape, u=u, kind="normal" if normal_only else "auto")
+    return minimize(
         H, init, normal_only=normal_only, tol=tol, max_steps=max_steps
-    )
+    ).to_minimum()
 
 
 class ThermalGHFTResult(NamedTuple):
@@ -234,37 +238,6 @@ class ThermalGHFTResult(NamedTuple):
     converged: Array
 
 
-@partial(jax.jit, static_argnames=("max_steps",))
-def _solve_ghft_thermal_jit(
-    hopping: Array,
-    u: Array,
-    beta: Array,
-    G0: Array,
-    e_const: Array,
-    mixing: Array,
-    tol: Array,
-    max_steps: int,
-) -> ThermalGHFTResult:
-    res = fermion_gibbs_fixed_point(
-        Hubbard(hopping, u),
-        beta,
-        FermionGaussian(G0),
-        e_const=e_const,
-        mixing=mixing,
-        tol=tol,
-        max_steps=max_steps,
-    )
-    return ThermalGHFTResult(
-        state=res.value,
-        free_energy=res.objective,
-        energy=res.aux["energy"],
-        entropy=res.aux["entropy"],
-        residual=res.residual,
-        steps=res.steps,
-        converged=res.converged,
-    )
-
-
 def solve_ghft_thermal(
     H: Hubbard,
     beta: float,
@@ -275,16 +248,18 @@ def solve_ghft_thermal(
     tol: float = 1.0e-10,
     max_steps: int = 400,
 ) -> ThermalGHFTResult:
-    """Compiled wrapper around Layer-3 `minimizers.fermion_gibbs_fixed_point` for `Hubbard`."""
-    return _solve_ghft_thermal_jit(
-        jnp.asarray(H.hopping, dtype=jnp.float64),
-        jnp.asarray(H.U, dtype=jnp.float64),
-        jnp.asarray(beta, dtype=jnp.float64),
-        jnp.asarray(init.Gamma_f, dtype=jnp.float64),
-        jnp.asarray(e_const, dtype=jnp.float64),
-        jnp.asarray(mixing, dtype=jnp.float64),
-        jnp.asarray(tol, dtype=jnp.float64),
-        max_steps,
+    r"""Solve the thermal Hubbard equation, preserving complex hopping phases."""
+    res = fermion_gibbs_fixed_point(
+        H, beta, init, e_const=e_const, mixing=mixing, tol=tol, max_steps=max_steps
+    )
+    return ThermalGHFTResult(
+        state=res.value,
+        free_energy=res.objective,
+        energy=res.aux["energy"],
+        entropy=res.aux["entropy"],
+        residual=res.residual,
+        steps=res.steps,
+        converged=res.converged,
     )
 
 
@@ -438,7 +413,7 @@ def optimize_quartet_hubbard(
     H: Hubbard,
     init: QuartetGaussian,
     *,
-    solver: str = "riemannian_bb",
+    solver: str = "lbfgs",
     tol: float = 1.0e-7,
     max_steps: int = 800,
     **solver_kwargs,

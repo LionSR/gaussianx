@@ -21,7 +21,7 @@ Reproduces and generalizes the three foundational Cirac-circle GfPEPS studies:
    :func:`boundary_hopping_amplitudes`).
 
 All variational optimizations reuse :mod:`gaussianx.minimizers` (`lbfgs`,
-`RiemannianBB`), large-torus disorder gaps reuse
+`LBFGS`), large-torus disorder gaps reuse
 :func:`gaussianx.geometry.krylov.lanczos_ground_state_restarted` with $O(N^2 \log N)$
 2D-FFT matrix-vector products, and small-cluster Hilbert-space verifications reuse
 :class:`gaussianx.fock.FermionFock`.
@@ -40,7 +40,7 @@ from jax import Array
 import numpy as np
 
 from ..geometry.krylov import lanczos_ground_state_restarted
-from ..minimizers import ManifoldProblem, RiemannianBB, lbfgs
+from ..minimizers import LBFGS, lbfgs
 from ..vqs.gaussian import FermionGaussian
 from ..vqs.gaussian_peps import (
     GaussianFPEPS,
@@ -1052,7 +1052,7 @@ def optimize_gfpeps_ground(
     T: float = 0.0,
     pure: bool | None = None,
     symmetry: Literal["none", "quaternion"] = "none",
-    method: Literal["lbfgs", "riemannian_bb"] = "lbfgs",
+    chart: Literal["exponential", "cayley"] = "exponential",
     interaction_energy_fn: Callable[[Array], Array] | None = None,
     gtol: float = 1e-7,
     max_steps: int = 400,
@@ -1081,8 +1081,9 @@ def optimize_gfpeps_ground(
         - `"none"` (default): general $\mathrm{SO}(2 n_{\mathrm{tot}})$ fiducial parametrization.
         - `"quaternion"`: exact particle-number-conserving traceless $\mathrm{Sp}(1 + d\chi/2)$
           parametrization (`1308.0316` SM Sec. VI) for $f = 2$ and even $\chi$.
-    method : {"lbfgs", "riemannian_bb"}, optional
-        Optimizer from :mod:`gaussianx.minimizers` (default `"lbfgs"`).
+    chart : {"exponential", "cayley"}, optional
+        Coordinates for Optax L-BFGS with `symmetry="none"`. The Cayley
+        chart is recentered during the solve.
     interaction_energy_fn : callable or None, optional
         Optional Hartree–Fock / Bogoliubov Wick interaction energy functional `G_k -> E_int_per_site`.
     gtol : float, optional
@@ -1119,7 +1120,11 @@ def optimize_gfpeps_ground(
         S_site = GaussianFPEPS.entropy_from_bloch(G_k, units="nats")
         return E_site - jnp.asarray(T, dtype=jnp.float64) * S_site
 
-    if method == "riemannian_bb" and symmetry == "none":
+    if chart not in ("exponential", "cayley"):
+        raise ValueError(f"Unknown GfPEPS chart {chart!r}.")
+    if chart == "cayley" and symmetry != "none":
+        raise ValueError("The Cayley chart requires symmetry='none'.")
+    if chart == "cayley":
         st0 = GaussianFPEPS(
             M=init_state.M.astype(jnp.float64),
             n_phys=init_state.n_phys,
@@ -1128,9 +1133,8 @@ def optimize_gfpeps_ground(
             pure=is_pure,
             reg=reg,
         )
-        prob = ManifoldProblem.from_state(_state_objective, st0)
-        solver = RiemannianBB(tol=gtol, max_steps=max_steps)
-        res = solver.minimize(prob, st0)
+        solver = LBFGS(gtol=gtol, max_steps=max_steps, memory=memory)
+        res = solver.minimize(_state_objective, st0)
         opt_state = res.value
         obj = float(res.objective)
         residual = float(res.residual)

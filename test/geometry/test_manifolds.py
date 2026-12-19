@@ -201,7 +201,7 @@ def test_universal_manifold_protocol_pure_and_thermal_safety():
 
 
 def test_spin_slater_manifold_protocol_and_hubbard_ground_state():
-    """SpinSlater Manifold protocol preserves orthonormal frames and converges on Hubbard with BB/RCG/LBFGS/GroundState."""
+    """SpinSlater Manifold protocol preserves orthonormal frames and converges on Hubbard with L-BFGS and GroundState."""
     with jax.enable_x64():
         rng = np.random.default_rng(101)
         N = 4
@@ -252,7 +252,7 @@ def test_spin_slater_manifold_protocol_and_hubbard_ground_state():
         assert empty_p.up.shape == (N, 0)
         assert_allclose(empty_p.down.T @ empty_p.down, jnp.eye(2), atol=1e-13)
 
-        # Convergence on a 4-site Hubbard model via BB, RCG, LBFGS, and driver.GroundState.
+        # The 4-site Hubbard minimum is independent of chart radius and history length.
         H_hub = operator.Hubbard(h_real, 2.5)
         _, U_r = jnp.linalg.eigh(h_real)
         sl0 = vqs.SpinSlater(down=U_r[:, :2], up=U_r[:, :2]).perturb(
@@ -260,30 +260,30 @@ def test_spin_slater_manifold_protocol_and_hubbard_ground_state():
         )
         E_init = float(sl0.expect(H_hub))
 
-        res_bb = minimizers.minimize(
-            H_hub, sl0, solver=minimizers.RiemannianBB(tol=1e-9, max_steps=400)
+        res_local = minimizers.minimize(
+            H_hub, sl0, solver=minimizers.LBFGS(radius=1.0, gtol=1e-9, max_steps=400)
         )
-        res_rcg = minimizers.minimize(
-            H_hub, sl0, solver=minimizers.RiemannianCG(gtol=1e-9, max_steps=400)
+        res_short = minimizers.minimize(
+            H_hub, sl0, solver=minimizers.LBFGS(memory=5, gtol=1e-9, max_steps=400)
         )
         res_lbfgs = minimizers.minimize(
             H_hub, sl0, solver=minimizers.LBFGS(gtol=1e-9, max_steps=400)
         )
-        gs_bb = driver.GroundState(
-            H_hub, sl0, solver=minimizers.RiemannianBB(tol=1e-9, max_steps=400)
+        gs = driver.GroundState(
+            H_hub, sl0, solver=minimizers.LBFGS(radius=1.0, gtol=1e-9, max_steps=400)
         ).solve(tol=1e-9, max_steps=400)
 
-        for res in (res_bb, res_rcg, res_lbfgs):
+        for res in (res_local, res_short, res_lbfgs):
             assert bool(res.converged), f"SpinSlater solver failed: res={res.residual}"
             assert float(res.objective) < E_init - 0.1
-            assert_allclose(res.objective, res_bb.objective, atol=1e-8)
+            assert_allclose(res.objective, res_local.objective, atol=1e-8)
             assert_allclose(res.value.down.T @ res.value.down, jnp.eye(2), atol=1e-12)
             assert_allclose(res.value.up.T @ res.value.up, jnp.eye(2), atol=1e-12)
 
-        assert_allclose(gs_bb.state.expect(H_hub), res_bb.objective, atol=1e-10)
-        assert_allclose(gs_bb.state.down.T @ gs_bb.state.down, jnp.eye(2), atol=1e-12)
-        assert_allclose(gs_bb.state.up.T @ gs_bb.state.up, jnp.eye(2), atol=1e-12)
-        assert float(H_hub.variance_components(gs_bb.state).singles) < 1e-14
+        assert_allclose(gs.state.expect(H_hub), res_local.objective, atol=1e-10)
+        assert_allclose(gs.state.down.T @ gs.state.down, jnp.eye(2), atol=1e-12)
+        assert_allclose(gs.state.up.T @ gs.state.up, jnp.eye(2), atol=1e-12)
+        assert float(H_hub.variance_components(gs.state).singles) < 1e-14
 
 
 def test_canonical_spin_slater_manifold_protocol_and_hubbard_free_energy():
@@ -343,7 +343,7 @@ def test_canonical_spin_slater_manifold_protocol_and_hubbard_free_energy():
             assert abs(float(jnp.mean(g_tr.x_dn))) < 1e-14
             assert abs(float(jnp.mean(g_tr.x_up))) < 1e-14
 
-        # 2. Exact non-interacting canonical free-energy benchmark (U = 0) across BB, RCG, LBFGS, and driver.FreeEnergy.
+        # 2. Exact non-interacting canonical free-energy benchmark (U = 0) with L-BFGS and driver.FreeEnergy.
         H0 = operator.Hubbard(h_real, 0.0)
         eps = jnp.linalg.eigvalsh(h_real)
         F_exact = float(
@@ -359,8 +359,8 @@ def test_canonical_spin_slater_manifold_protocol_and_hubbard_free_energy():
         assert float(cs0.free_energy(H0, T)) > F_exact + 0.1
 
         for solver in (
-            minimizers.RiemannianBB(tol=1e-8, max_steps=600),
-            minimizers.RiemannianCG(gtol=1e-8, max_steps=600),
+            minimizers.LBFGS(radius=1.0, gtol=1e-8, max_steps=600),
+            minimizers.LBFGS(memory=5, gtol=1e-8, max_steps=600),
             minimizers.LBFGS(gtol=1e-8, max_steps=600),
         ):
             res = minimizers.minimize(H0, cs0, solver=solver, T=T)
@@ -372,34 +372,34 @@ def test_canonical_spin_slater_manifold_protocol_and_hubbard_free_energy():
             assert abs(float(jnp.mean(res.value.x_up))) < 1e-13
 
         fe0 = driver.FreeEnergy(
-            H0, cs0, T=T, solver=minimizers.RiemannianBB(tol=1e-8, max_steps=600)
+            H0, cs0, T=T, solver=minimizers.LBFGS(radius=1.0, gtol=1e-8, max_steps=600)
         ).solve(tol=1e-8, max_steps=600)
         assert_allclose(fe0.state.free_energy(H0, T), F_exact, atol=1e-9)
         assert_allclose(fe0.state.V_dn.T @ fe0.state.V_dn, jnp.eye(N), atol=1e-12)
         assert_allclose(fe0.state.V_up.T @ fe0.state.V_up, jnp.eye(N), atol=1e-12)
 
-        # 3. Interacting finite-T Hubbard free energy (U = 2.5, complex hopping) via driver.FreeEnergy & RCG.
+        # 3. Interacting finite-T Hubbard free energy (U = 2.5, complex hopping) from the driver and a direct solve.
         H_int = operator.Hubbard(h_cplx, 2.5)
         cs_c0 = vqs.CanonicalSpinSlater.thermal_fermi_sea(
             h_cplx, n_dn=2, n_up=1, beta=0.3
         ).perturb(jax.random.PRNGKey(42), scale=0.5, unitary=True)
         F_init = float(cs_c0.free_energy(H_int, T))
 
-        fe_bb = driver.FreeEnergy(
-            H_int, cs_c0, T=T, solver=minimizers.RiemannianBB(tol=1e-8, max_steps=600)
+        fe = driver.FreeEnergy(
+            H_int, cs_c0, T=T, solver=minimizers.LBFGS(radius=1.0, gtol=1e-8, max_steps=600)
         ).solve(tol=1e-8, max_steps=600)
-        res_rcg = minimizers.minimize(
-            H_int, cs_c0, solver=minimizers.RiemannianCG(gtol=1e-8, max_steps=600), T=T
+        res_short = minimizers.minimize(
+            H_int, cs_c0, solver=minimizers.LBFGS(memory=5, gtol=1e-8, max_steps=600), T=T
         )
-        assert bool(res_rcg.converged)
-        F_bb = float(fe_bb.state.free_energy(H_int, T))
-        assert F_bb < F_init - 0.1
-        assert_allclose(F_bb, res_rcg.objective, atol=1e-8)
-        assert_allclose(fe_bb.state.V_dn.conj().T @ fe_bb.state.V_dn, jnp.eye(N), atol=1e-12)
-        assert_allclose(fe_bb.state.V_up.conj().T @ fe_bb.state.V_up, jnp.eye(N), atol=1e-12)
+        assert bool(res_short.converged)
+        F_driver = float(fe.state.free_energy(H_int, T))
+        assert F_driver < F_init - 0.1
+        assert_allclose(F_driver, res_short.objective, atol=1e-8)
+        assert_allclose(fe.state.V_dn.conj().T @ fe.state.V_dn, jnp.eye(N), atol=1e-12)
+        assert_allclose(fe.state.V_up.conj().T @ fe.state.V_up, jnp.eye(N), atol=1e-12)
 
         # Incompatible bosonic Hamiltonian still raises TypeError.
         with pytest.raises(TypeError):
             driver.FreeEnergy(
-                operator.Harmonic(jnp.eye(2)), cs0, T=T, solver="riemannian_bb"
+                operator.Harmonic(jnp.eye(2)), cs0, T=T, solver="lbfgs"
             )

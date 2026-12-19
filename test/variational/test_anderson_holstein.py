@@ -240,11 +240,11 @@ def test_ground_state_conservation_and_pulse_vs_fock_ed_L1():
             L_lead=1, eps_d=eps_d, U=U, V_L=V, omega_b=omega_b, g=g_val, n_0=2.0, gamma=1.0
         )
         seed = ah.anderson_holstein_seed(H, f_occ=1.0)
-        res_bb = ah.solve_anderson_holstein_ground(H, seed, tol=1e-9, max_steps=600, method="riemannian_bb")
-        assert res_bb.residual <= 1e-8
-        assert bool(res_bb.state.is_pure())
+        res_opt = ah.solve_anderson_holstein_ground(H, seed, tol=1e-9, max_steps=600, method="lbfgs")
+        assert res_opt.residual <= 1e-8
+        assert bool(res_opt.state.is_pure())
 
-        # Pure Gaussian (lam=0) baseline (via fast direct RK4 steps without extra BB compile):
+        # Pure Gaussian (lam=0) baseline (via fast direct RK4 steps without compiling a second minimizer):
         H_gauss = H.with_static_frame(True).with_real_equilibrium(True)
         st_g = ah.anderson_holstein_seed(H_gauss, f_occ=1.0, lam_init=(0.0, 0.0))
         E_g_init = float(H_gauss.energy(st_g))
@@ -256,18 +256,18 @@ def test_ground_state_conservation_and_pulse_vs_fock_ed_L1():
 
         # 1. Constant-bias energy conservation (moving frame & static frame, reuses L_lead=1 scan!):
         H_const = H.with_bias(0.0, 0.35)
-        tr_mov = ah.evolve_anderson_holstein(H_const, res_bb.state, dt=0.02, n_steps=50, stride=5)
+        tr_mov = ah.evolve_anderson_holstein(H_const, res_opt.state, dt=0.02, n_steps=50, stride=5)
         assert float(jnp.max(jnp.abs(tr_mov.energy - tr_mov.energy[0]))) < 1e-10
         assert float(jnp.max(jnp.abs(tr_mov.lam_x))) > 1e-3, "Moving frame must evolve lam_x!"
 
         H_stat = H_const.with_static_frame(True)
-        tr_stat = ah.evolve_anderson_holstein(H_stat, res_bb.state, dt=0.02, n_steps=50, stride=5)
+        tr_stat = ah.evolve_anderson_holstein(H_stat, res_opt.state, dt=0.02, n_steps=50, stride=5)
         assert float(jnp.max(jnp.abs(tr_stat.energy - tr_stat.energy[0]))) < 1e-10
-        np.testing.assert_allclose(tr_stat.lam_x, float(res_bb.state.lam[0]), atol=1e-15)
-        np.testing.assert_allclose(tr_stat.lam_p, float(res_bb.state.lam[1]), atol=1e-15)
+        np.testing.assert_allclose(tr_stat.lam_x, float(res_opt.state.lam[0]), atol=1e-15)
+        np.testing.assert_allclose(tr_stat.lam_p, float(res_opt.state.lam[1]), atol=1e-15)
 
         # Direct gaussianx driver.RealTime contract check (no extra scan compilation):
-        rt_driver = driver.RealTime(H_const, res_bb.state, dt=0.02, integrator="rk4")
+        rt_driver = driver.RealTime(H_const, res_opt.state, dt=0.02, integrator="rk4")
         assert rt_driver.hamiltonian is H_const
 
         # 2. Exact Fock ED ground state & voltage-pulse dynamics (n_ph_max = 10):
@@ -287,15 +287,15 @@ def test_ground_state_conservation_and_pulse_vs_fock_ed_L1():
             stride=4,
         )
         E_ed0 = float(ed.energy[0])
-        E_ngs0 = float(H.energy(res_bb.state))
+        E_ngs0 = float(H.energy(res_opt.state))
         assert E_ngs0 >= E_ed0 - 1e-10
         assert (E_ngs0 - E_ed0) < 1e-3
-        np.testing.assert_allclose(H.impurity_occupancy(res_bb.state), ed.n_d[0], atol=2e-3)
-        np.testing.assert_allclose(H.phonon_displacement(res_bb.state), ed.x[0], atol=2e-3)
-        np.testing.assert_allclose(H.phonon_number(res_bb.state), ed.n_b[0], atol=2e-3)
+        np.testing.assert_allclose(H.impurity_occupancy(res_opt.state), ed.n_d[0], atol=2e-3)
+        np.testing.assert_allclose(H.phonon_displacement(res_opt.state), ed.x[0], atol=2e-3)
+        np.testing.assert_allclose(H.phonon_number(res_opt.state), ed.n_b[0], atol=2e-3)
 
         tr = ah.evolve_anderson_holstein(
-            H, res_bb.state, dt=0.04, n_steps=120, V_bias_fn=pulse, stride=4
+            H, res_opt.state, dt=0.04, n_steps=120, V_bias_fn=pulse, stride=4
         )
         assert float(jnp.max(jnp.abs(tr.n_d - ed.n_d))) < 0.05
         assert float(jnp.max(jnp.abs(tr.x - ed.x))) < 0.06

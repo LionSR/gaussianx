@@ -14,7 +14,8 @@ import jax.numpy as jnp
 from jax import Array
 
 from ..gaussian import fermions
-from ..minimizers.riemannian import riemannian_bb
+from ..geometry.manifolds import UnitaryGroupManifold
+from ..minimizers import ManifoldProblem, minimize
 from ..vqs.gaussian import FermionGaussian
 from ..vqs.quartet import QuartetGaussian
 
@@ -58,13 +59,13 @@ class PairingWitnessResult(NamedTuple):
     steps: Array
 
 
+@jax.jit
 def pairing_witness(
     state: QuartetGaussian | FermionGaussian,
     *,
     init_U: Array | None = None,
     tol: float = 1.0e-7,
     max_steps: int = 300,
-    alpha0: float = 0.5,
     key: Array | None = None,
 ) -> PairingWitnessResult:
     r"""Optimize the pairing witness $\mathcal{M}(\rho) = \frac{1}{N_{\mathrm{pairs}}} \max_{U_p \in \mathrm{U}(M)} \langle U_p^\dagger \hat{\Delta}^\dagger \hat{\Delta} U_p \rangle$ (`0810.4772`, `1305.4577` Eq. 17 & App. D).
@@ -94,35 +95,9 @@ def pairing_witness(
     def _neg_condensate(U: Array) -> Array:
         return -q_state.expect_pair_condensate(U)
 
-    grad_fn = jax.grad(_neg_condensate)
-
-    def _tangent_and_slope(U: Array):
-        g_eucl = grad_fn(U).conj()
-        G_prod = g_eucl @ U.conj().T
-        K = 0.5 * (G_prod - G_prod.conj().T)
-        V = -K
-        slope = -jnp.real(jnp.sum(K.conj() * K))
-        return V, slope
-
-    def _retract_fn(U: Array, V: Array, step: Array) -> Array:
-        return fermions.cayley_unitary(V, step) @ U
-
-    def _inner_fn(a: Array, b: Array) -> Array:
-        return jnp.real(jnp.sum(a.conj() * b))
-
-    sol = riemannian_bb(
-        _neg_condensate,
-        _tangent_and_slope,
-        _retract_fn,
-        U0,
-        tol=tol,
-        max_steps=max_steps,
-        alpha0=alpha0,
-        history=8,
-        alpha_max=8.0,
-        inner_fn=_inner_fn,
-    )
-    U_fin = sol.x
+    problem = ManifoldProblem.from_manifold(UnitaryGroupManifold(), _neg_condensate)
+    sol = minimize(problem, U0, tol=tol, max_steps=max_steps)
+    U_fin = sol.value
     cond = q_state.expect_pair_condensate(U_fin)
     return PairingWitnessResult(
         M_value=cond / jnp.maximum(n_pairs, 1.0e-12),

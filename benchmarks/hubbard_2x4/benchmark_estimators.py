@@ -755,7 +755,7 @@ def solve_gaussian_baseline(
             down=jnp.linalg.eigh(h_dn)[1][:, :N_DN],
             up=jnp.linalg.eigh(h_up)[1][:, :N_UP],
         )
-        sol = driver.GroundState(H, sl0, solver="riemannian_bb", dt=0.2).solve(
+        sol = driver.GroundState(H, sl0, solver="lbfgs", dt=0.2).solve(
             tol=1e-10, max_steps=600
         )
         out = (sol.state, _gaussian_reference_observables(sol.state, H, 0.0))

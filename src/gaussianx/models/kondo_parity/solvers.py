@@ -39,18 +39,14 @@ def solve_parity_ground(
     tol: float = 1e-8,
     max_steps: int = 4000,
     retract_every: int = 200,
-    method: str = "cayley_bb",
+    method: str = "lbfgs",
     raise_on_unconverged: bool = False,
 ) -> driver.StationaryPoint:
     r"""Relax `init` to a variational ground state of `H` via gaussianx imaginary-time TDVP.
 
-    **Methods:**
-
-    - `"cayley_bb"` (default): Barzilai–Borwein adaptive imaginary-time descent along
-      exact connected Cayley geodesics (preserves purity and fermion parity identically
-      with $10\times$–$100\times$ fewer RHS evaluations than fixed-step RK4).
-    - `"rk4"`: fixed-step RK4 via `driver.relax_stationary` with optional periodic
-      spectral re-projection (`retract_every`).
+    By default `"lbfgs"` uses connected Cayley rotations, preserving purity
+    and fermion parity. For `"rk4"` the step `dt` and the re-projection period
+    `retract_every` control the imaginary-time flow.
 
     When both `H` and `init` are purely real, uses a real-frame proxy (`float64`) so
     every step stays strictly block-off-diagonal in Majorana coordinates, unlocking
@@ -60,7 +56,6 @@ def solve_parity_ground(
         return solve_d4_ground(
             H,
             init,
-            dt=dt,
             tol=tol,
             max_steps=max_steps,
             raise_on_unconverged=raise_on_unconverged,
@@ -72,27 +67,18 @@ def solve_parity_ground(
     H_run = _RealFrameProxy(H) if is_real_problem else H
     state = init if is_real_problem else init.evolution_state(H, real_time=False)
 
-    if method == "cayley_bb":
-        res = minimizers.fermion_cayley_bb_jit(
-            H_run,
-            state,
-            normal_only=False,
-            tol=tol,
-            max_steps=max_steps,
-            alpha0=max(dt, 0.2),
-            history=8,
-            alpha_max=15.0,
-        )
-        sp = driver.StationaryPoint(res.x, int(res.steps), float(res.gradient))
+    if method == "lbfgs":
+        res = minimizers.minimize(H_run, state, tol=tol, max_steps=max_steps)
+        sp = driver.StationaryPoint(res.value, int(res.steps), float(res.residual))
         if raise_on_unconverged and sp.residual > tol:
             raise RuntimeError(
-                f"solve_parity_ground(cayley_bb) did not reach tol={tol:.3g} in {sp.steps} steps "
+                f"solve_parity_ground(lbfgs) did not reach tol={tol:.3g} in {sp.steps} steps "
                 f"(residual={sp.residual:.3g})."
             )
         return sp
 
     if method != "rk4":
-        raise ValueError(f"Unknown method {method!r}; expected 'cayley_bb' or 'rk4'.")
+        raise ValueError(f"Unknown method {method!r}; expected 'lbfgs' or 'rk4'.")
 
     rhs = type(state).imaginary_time_rhs
     ret_period = retract_every if (0 < retract_every < max_steps) else 0

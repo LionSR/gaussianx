@@ -213,23 +213,18 @@ def virtual_bond_covariance_k(
     return jnp.concatenate([r0, r1, r2, r3], axis=-2)
 
 
-def _antihermitian_regularized_solve(Z: Array, rhs: Array, reg: float) -> Array:
-    r"""Solve $Z X = \mathrm{rhs}$ for anti-Hermitian $Z = -Z^\dagger$ smoothly even at singular points.
+def _regularized_schur(A: Array, B: Array, Z: Array, reg: float) -> Array:
+    r"""Evaluate the regularized Schur complement for $Z^\dagger=-Z$.
 
-    Uses $(Z^\dagger Z + \epsilon^2 I)^{-1} Z^\dagger \mathrm{rhs}$ when `reg > 0`, which
-    preserves exact anti-Hermiticity of $B (Z^\dagger Z + \epsilon^2 I)^{-1} Z^\dagger B^{\mathsf{T}}$,
-    recovers the exact Moore–Penrose limit on removable singularities (such as chiral
-    band-touching points where $B^{\mathsf{T}} \perp \ker Z$), and avoids singular-matrix
-    `NaN` gradients under `jax.grad`.
+    The anti-Hermitian part of $(Z+\epsilon I)^{-1}$ is precisely
+    $(Z^\dagger Z+\epsilon^2 I)^{-1}Z^\dagger$. Taking this part after
+    contraction with $B$ and $B^\dagger$ avoids squaring the condition
+    number when a virtual bond is close to a pole.
     """
-    if reg == 0.0:
-        return jnp.linalg.solve(Z, rhs)
-    n = Z.shape[-1]
-    eye = jnp.eye(n, dtype=Z.dtype)
-    eps_sq = jnp.asarray(reg * reg, dtype=Z.real.dtype)
-    Zh = Z.conj().mT
-    gram = Zh @ Z + eps_sq * eye
-    return jnp.linalg.solve(gram, Zh @ rhs)
+    shifted = Z + reg * jnp.eye(Z.shape[-1], dtype=Z.dtype)
+    rhs = jnp.broadcast_to(B.conj().mT, Z.shape[:-1] + (B.shape[-2],))
+    out = A + B @ jnp.linalg.solve(shifted, rhs)
+    return 0.5 * (out - out.conj().mT)
 
 
 def dirac_to_majorana_hamiltonian_k(h_k: Array) -> Array:
@@ -339,11 +334,7 @@ def boundary_column_cm(D: Array, ky: Array | float, *, reg: float = 1e-12) -> Ar
         ],
         axis=-2,
     )
-    Z = V + w_inv
-    rhs = jnp.broadcast_to(K.T, batch_shape + (2 * chi, 2 * chi))
-    X = _antihermitian_regularized_solve(Z, rhs, reg=reg)
-    out = H + jnp.einsum("ij,...jk->...ik", K, X)
-    return 0.5 * (out - out.conj().mT)
+    return _regularized_schur(H, K, V + w_inv, reg)
 
 
 def concat_boundary_columns(D_a: Array, D_b: Array, *, reg: float = 1e-12) -> Array:
@@ -374,13 +365,6 @@ def concat_boundary_columns(D_a: Array, D_b: Array, *, reg: float = 1e-12) -> Ar
         ],
         axis=-2,
     )
-    right = jnp.concatenate(
-        [
-            jnp.concatenate([-Sa.conj().mT, Z0], axis=-1),
-            jnp.concatenate([Z0, Sb], axis=-1),
-        ],
-        axis=-2,
-    )
     base = jnp.concatenate(
         [
             jnp.concatenate([Ra, Z0], axis=-1),
@@ -388,9 +372,7 @@ def concat_boundary_columns(D_a: Array, D_b: Array, *, reg: float = 1e-12) -> Ar
         ],
         axis=-2,
     )
-    X = _antihermitian_regularized_solve(M_mid, right, reg=reg)
-    out = base + left @ X
-    return 0.5 * (out - out.conj().mT)
+    return _regularized_schur(base, left, M_mid, reg)
 
 
 def symmetrized_boundary_cm(D_N: Array, *, reg: float = 1e-12) -> Array:
@@ -461,10 +443,9 @@ def _ball_retract_mixed_cm(M: Array) -> Array:
     S = 0.5 * (M - M.mT)
     P = -S @ S
     P = 0.5 * (P + P.mT)
-    evals, evecs = jnp.linalg.eigh(P)
-    # Scale singular values s = sqrt(evals) > 1 back to 1; leave s <= 1 untouched.
-    scale = jnp.where(evals > 1.0, jax.lax.rsqrt(jnp.maximum(evals, 1.0)), 1.0)
-    proj = (evecs * scale[..., None, :]) @ evecs.mT
+    # The squared singular values of a real skew matrix occur in pairs.
+    # Differentiate the spectral function without differentiating eigenvectors.
+    proj = symmetric_function(lambda x: jax.lax.rsqrt(jnp.maximum(x, 1.0)), P)[1]
     M_mix = S @ proj
     return 0.5 * (M_mix - M_mix.mT)
 
@@ -492,7 +473,7 @@ class GaussianFPEPS(VariationalState):
     $\mathrm{SO}(2n_{\mathrm{tot}}) / \mathrm{U}(n_{\mathrm{tot}})$ manifold structure:
     `retract()` applies degeneracy-safe polar projection and `retract_step()` follows
     exact $\mathrm{SO}(2n_{\mathrm{tot}})$ Cayley geodesics so `minimizers.LBFGS`
-    and `minimizers.RiemannianBB` keep $M^2 = -I$ identically.
+    preserves $M^2 = -I$.
 
     Parameters
     ----------
@@ -738,12 +719,47 @@ class GaussianFPEPS(VariationalState):
         M_ret = _polar_retract_pure_cm(self.M) if self.pure else _ball_retract_mixed_cm(self.M)
         return copy.replace(self, M=M_ret.astype(self.M.dtype))
 
+    def tangent_chart(self):
+        r"""Cayley coordinates for a pure or mixed fiducial covariance.
+
+        For a mixed $M$ put $W=(I+M^2)^{1/2}$. Since $M$ commutes with $W$,
+        the skew matrix $J=\left(\begin{smallmatrix}M&W\\-W&-M\end{smallmatrix}\right)$
+        satisfies $J^2=-I$. Rotating $J$ and retaining its first block lets
+        the singular values of $M$ vary while keeping them at most one.
+        """
+        if self.pure:
+            return lambda v: self.retract_step(v, 1.0)
+
+        M = self.M
+        n = M.shape[-1]
+        tiny = jnp.finfo(M.dtype).tiny
+        _, W = symmetric_function(
+            lambda t: jnp.sqrt(jnp.maximum(t, tiny)), jnp.eye(n, dtype=M.dtype) + M @ M
+        )
+        J = jnp.block([[M, W], [-W, -M]])
+
+        def point(v):
+            # The diagonal block rotates the original modes. The other
+            # block mixes them with the ancillary modes, even at M = 0.
+            B = 0.5 * v.M
+            A = 0.25 * (B - B.mT)
+            omega = jnp.block([[A, B], [-B.mT, jnp.zeros_like(M)]])
+            Q = cayley_unitary(omega)[..., :n, :]
+            G = Q @ J @ Q.mT
+            return copy.replace(self, M=0.5 * (G - G.mT))
+
+        return point
+
     def riemannian_grad(self, euc_grad: GaussianFPEPS) -> GaussianFPEPS:
         r"""Project a Euclidean gradient onto the tangent space $T_M \mathcal{M}$.
 
         For pure fiducial states ($M^{\mathsf{T}} = -M, M^2 = -I$), the tangent space is
         $\{\delta M = -\delta M^{\mathsf{T}} : \{\delta M, M\} = 0\}$ with orthogonal
         projection $\Pi_M(G) = \frac{1}{2}(G_{\mathrm{skew}} + M G_{\mathrm{skew}} M)$.
+
+        On the mixed covariance ball use the projected gradient mapping
+        $M-P_{\mathrm{ball}}(M-G)$. Its zeros are precisely the constrained
+        stationary points, including those on the boundary.
         """
         G = jnp.real(euc_grad.M).astype(self.M.dtype)
         G_skew = 0.5 * (G - G.mT)
@@ -751,7 +767,7 @@ class GaussianFPEPS(VariationalState):
             G_tan = 0.5 * (G_skew + self.M @ G_skew @ self.M)
             G_tan = 0.5 * (G_tan - G_tan.mT)
         else:
-            G_tan = G_skew
+            G_tan = self.M - _ball_retract_mixed_cm(self.M - G_skew)
         return copy.replace(self, M=G_tan)
 
     def retract_step(self, tangent: GaussianFPEPS, step: float | Array) -> GaussianFPEPS:
@@ -759,13 +775,10 @@ class GaussianFPEPS(VariationalState):
         if not self.pure:
             M_new = _ball_retract_mixed_cm(self.M + step * tangent.M)
             return copy.replace(self, M=M_new.astype(self.M.dtype))
-        # On M^2 = -I, dM = [Omega, M] has minimal skew generator Omega = -0.5 * [dM, M].
-        # Wait: check [Omega, M] = -0.5 * (dM M^2 - 2 M dM M + M^2 dM) = -0.5 * (-dM - 2 dM - dM)?
-        # Since {dM, M} = 0 -> M dM M = -M^2 dM = +dM!
-        # Let's verify: Omega = 0.5 * M @ dM is skew-symmetric because (M dM)^T = dM^T M^T = dM M = -M dM!
-        # And [Omega, M] = 0.5*(M dM M - M^2 dM) = 0.5*(dM + dM) = dM!
+        # For a tangent dM one has {M,dM} = 0. Thus the skew generator
+        # Omega = [M,dM]/4 satisfies [Omega,M] = dM.
         dM = 0.5 * (tangent.M - tangent.M.mT)
-        Omega = 0.5 * (self.M @ dM - dM @ self.M) * 0.5  # = 0.25*[M, dM] = 0.5*M@dM on tangent
+        Omega = 0.25 * (self.M @ dM - dM @ self.M)
         Omega = 0.5 * (Omega - Omega.mT)
         O = cayley_unitary(Omega, step)
         M_new = O @ self.M @ O.mT
@@ -802,14 +815,7 @@ class GaussianFPEPS(VariationalState):
         D = self.D.astype(cdtype)
         G_in = G_in.astype(cdtype)
 
-        # Broadcast D - G_in cleanly across momentum shape and optional batch axes on M.
-        # If M has shape (2n, 2n) and G_in has shape (*kshape, 2d*chi, 2d*chi):
-        Z = D - G_in
-        rhs_shape = Z.shape[:-1] + (self.n_phys_majoranas,)
-        rhs = jnp.broadcast_to(B.mT, rhs_shape)
-        X = _antihermitian_regularized_solve(Z, rhs, reg=eps)
-        G_out = A + B @ X
-        return 0.5 * (G_out - G_out.conj().mT)
+        return _regularized_schur(A, B, D - G_in, eps)
 
     def bloch_grid(
         self,

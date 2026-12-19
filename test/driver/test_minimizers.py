@@ -41,7 +41,10 @@ def test_lbfgs_pytree_budget_and_batch():
     assert_allclose(batch.x["a"], jnp.broadcast_to(scale, (2, 2)), atol=1e-9)
 
 
-@pytest.mark.parametrize("solver", ["riemannian_bb", "riemannian_armijo", "rcg", "lbfgs"])
+@pytest.mark.parametrize(
+    "solver",
+    [None, "lbfgs", minimizers.LBFGS(memory=4, max_steps=600), minimizers.LBFGS(radius=0.5, max_steps=600)],
+)
 def test_unified_minimize_solvers_and_solve_result(solver):
     """minimizers.minimize(H, state0, solver=...) returns SolveResult and converges across states."""
     with jax.enable_x64():
@@ -57,15 +60,14 @@ def test_unified_minimize_solvers_and_solve_result(solver):
         assert_allclose(res_c.objective, E_exact_c, atol=1e-8)
 
         # 2. Pure squeezed BosonGaussian harmonic ground state for Riemannian manifold solvers.
-        if solver != "lbfgs":
-            bg0 = vqs.BosonGaussian.coherent(jnp.array([0.6 + 0.2j, -0.4 + 0.3j]))
-            omega, _, _ = bosons.harmonic_modes(h_b[:2, :2], h_b[2:, 2:])
-            E_exact_b = float(0.5 * jnp.sum(omega) - f_b @ jnp.linalg.solve(h_b, f_b))
-            res_b = minimizers.minimize(H_b, bg0, solver=solver, tol=1e-7, max_steps=600)
-            assert isinstance(res_b, minimizers.SolveResult)
-            assert bool(res_b.converged), f"{solver} failed on BosonGaussian: res={res_b.residual}"
-            assert_allclose(res_b.objective, E_exact_b, atol=1e-7)
-            assert float(bosons.purity_defect(res_b.value.Gamma_b)) < 1e-10
+        bg0 = vqs.BosonGaussian.coherent(jnp.array([0.6 + 0.2j, -0.4 + 0.3j]))
+        omega, _, _ = bosons.harmonic_modes(h_b[:2, :2], h_b[2:, 2:])
+        E_exact_b = float(0.5 * jnp.sum(omega) - f_b @ jnp.linalg.solve(h_b, f_b))
+        res_b = minimizers.minimize(H_b, bg0, solver=solver, tol=1e-7, max_steps=600)
+        assert isinstance(res_b, minimizers.SolveResult)
+        assert bool(res_b.converged), f"{solver} failed on BosonGaussian: res={res_b.residual}"
+        assert_allclose(res_b.objective, E_exact_b, atol=1e-7)
+        assert float(bosons.purity_defect(res_b.value.Gamma_b)) < 1e-10
 
         # 3. SpinCoherent in magnetic field H = -sum h_i · S_i (exact E0 = -S * sum |h_i|).
         J = jnp.zeros((2, 2))
@@ -101,7 +103,7 @@ def test_multistart_returns_lowest_finite_endpoint(vectorize):
 
 
 def test_minimizer_classes_fermion_lbfgs_precond_and_vmap():
-    """Verify RiemannianBB/Armijo/CG on FermionGaussian, preconditioned LBFGS, and jit(vmap) of SolveResult."""
+    """Check fermion purity for different chart radii, diagonal scaling and batched solves."""
     with jax.enable_x64():
         lat = ng.lattice.PeriodicLattice.chain(4)
         t_mat = lat.hopping_matrix(t=1.0)
@@ -112,9 +114,9 @@ def test_minimizer_classes_fermion_lbfgs_precond_and_vmap():
         E_exact = float(jnp.sum(evals[evals < 0]))
 
         for solver in (
-            minimizers.RiemannianBB(tol=1e-8, max_steps=400),
-            minimizers.RiemannianArmijo(tol=1e-7, max_steps=400),
-            minimizers.RiemannianCG(gtol=1e-8, max_steps=300),
+            minimizers.LBFGS(gtol=1e-8, max_steps=400),
+            minimizers.LBFGS(gtol=1e-7, max_steps=400, radius=0.25),
+            minimizers.LBFGS(gtol=1e-8, max_steps=300, memory=3),
         ):
             res = minimizers.minimize(H_f, fg0, solver=solver)
             assert bool(res.converged), f"{type(solver).__name__} residual={res.residual}"
@@ -136,13 +138,49 @@ def test_minimizer_classes_fermion_lbfgs_precond_and_vmap():
                 lambda s: minimizers.minimize(
                     operator.Harmonic(jnp.diag(jnp.array([2.0, 1.0])), jnp.array([s, 0.0])),
                     vqs.Coherent(jnp.zeros(2)),
-                    solver="riemannian_bb",
+                    solver="lbfgs",
                     tol=1e-10,
                 )
             )
         )(shifts)
         assert bool(jnp.all(batched.converged))
         assert_allclose(batched.value.Delta_R[:, 0], -shifts, atol=1e-9)
+
+
+def test_normal_cayley_charts_preserve_rank_and_complex_phases():
+    r"""Moving the chart origin preserves the Slater constraint and the lowest eigenspace."""
+    with jax.enable_x64():
+        init = vqs.FermionGaussian.from_density(jnp.diag(jnp.array([1.0, 0.0])))
+        solver = minimizers.LBFGS(gtol=1.0e-10, max_steps=100, radius=0.1)
+
+        def solve(phase):
+            h = jnp.array([[0.7, phase], [phase.conj(), -0.7]])
+            result = minimizers.minimize(
+                operator.fermion_quadratic_word(h), init, normal_only=True, solver=solver
+            )
+            e, U = jnp.linalg.eigh(h)
+            return result, e[0], jnp.outer(U[:, 0].conj(), U[:, 0])
+
+        results, energies, projectors = jax.jit(jax.vmap(solve))(jnp.exp(1j * jnp.array([0.3, 1.2])))
+        assert jnp.all(results.converged)
+        assert_allclose(results.objective, energies, atol=1e-12)
+        assert_allclose(results.value.density_matrix, projectors, atol=1e-10, rtol=0)
+        assert_allclose(results.value.pairing_matrix, 0, atol=1e-13)
+
+
+def test_gibbs_residual_is_undamped_at_returned_state():
+    r"""For a quadratic Hamiltonian the Gibbs map is constant, even after a single damped step."""
+    with jax.enable_x64():
+        eps = jnp.array([-0.5, 1.0])
+        H = operator.fermion_quadratic_word(jnp.diag(eps))
+        init = vqs.FermionGaussian(0.5 * jnp.eye(4))
+        beta = 1.2
+        target = jax.nn.sigmoid(-beta * eps)
+        result = minimizers.fermion_gibbs_fixed_point(H, beta, init, mixing=0.25, max_steps=1)
+        occupations = 0.75 * 0.5 + 0.25 * target
+        assert result.steps == 1 and not result.converged
+        assert_allclose(result.value.density_matrix, jnp.diag(occupations), atol=1e-14)
+        assert_allclose(result.residual, jnp.max(jnp.abs(target - occupations)), atol=1e-14)
 
 
 def test_lcgs_minimizer_classes_and_gaussian_mixture_unified():
@@ -171,6 +209,6 @@ def test_lcgs_minimizer_classes_and_gaussian_mixture_unified():
         gmix = vqs.GaussianMixture.from_weights(jnp.array([0.6, 0.4]), [sk0, sk1])
         T = 0.5
         F0 = float(gmix.expect(H) - T * gmix.entropy())
-        res_mix = minimizers.minimize(H, gmix, solver="riemannian_bb", T=T, tol=1e-6, max_steps=60)
+        res_mix = minimizers.minimize(H, gmix, solver="lbfgs", T=T, tol=1e-6, max_steps=60)
         assert isinstance(res_mix, minimizers.SolveResult)
         assert float(res_mix.objective) <= F0 + 1e-10

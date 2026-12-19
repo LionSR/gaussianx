@@ -1,9 +1,9 @@
 r"""Layer-0 Riemannian manifold protocols and pure-JAX array retractions.
 
-Provides stateless manifold descriptors (`EuclideanManifold`, `GrassmannManifold`)
+Provides stateless manifold descriptors (`EuclideanManifold`, `GrassmannManifold`, `UnitaryGroupManifold`)
 and pure-JAX array retractions (`retract_orthonormal`, `retract_hfb_uv`,
 `retract_bloch`) shared by Layer-1 variational states and Layer-3 Riemannian
-minimizers. Depends only on JAX and `gaussianx.geometry.tangent`.
+minimizers.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from ..gaussian.fermions import cayley_unitary
 from .tangent import qr_orthonormalize, symmetric_function
 
 
@@ -288,10 +289,45 @@ class GrassmannManifold:
         return self.project_tangent(to_x, tangent)
 
 
+@dataclass(frozen=True, slots=True)
+class UnitaryGroupManifold:
+    r"""Complex unitary Lie group $\mathrm{U}(d)$ (or parity-blocked $\mathrm{U}(2)\oplus\mathrm{U}(2)$) with Cayley retraction."""
+
+    parity_mask: Array | None = None
+
+    def _project_algebra(self, A: Array) -> Array:
+        K = 0.5 * (A - A.conj().mT)
+        if self.parity_mask is not None:
+            K = K * self.parity_mask
+        return K
+
+    def retract(self, U: Array) -> Array:
+        return polar_retract(U)
+
+    def riemannian_grad(self, U: Array, euc_grad: Array) -> Array:
+        # JAX Wirtinger gradient g satisfies df = Re sum(g * dU) = Re Tr(g^T dU) = Re Tr((g^*)^H dU).
+        G_euc = euc_grad.conj()
+        A = U.conj().mT @ G_euc
+        return self._project_algebra(A).astype(U.dtype)
+
+    def inner(self, U: Array, K1: Array, K2: Array) -> Array:
+        del U
+        return jnp.real(jnp.sum(K1.conj() * K2))
+
+    def transport(self, U: Array, to_U: Array, K: Array) -> Array:
+        del U, to_U
+        return self._project_algebra(K)
+
+    def retract_step(self, U: Array, K: Array, step: float | Array) -> Array:
+        K_u = self._project_algebra(K)
+        return U @ cayley_unitary(K_u, step)
+
+
 __all__ = [
     "EuclideanManifold",
     "GrassmannManifold",
     "Manifold",
+    "UnitaryGroupManifold",
     "polar_retract",
     "project_grassmann",
     "project_hfb_uv",

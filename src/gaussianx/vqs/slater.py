@@ -8,9 +8,10 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from .._compat import replace
 from .._state import VariationalState
 from ..gaussian import canonical, fermions
-from ..geometry.manifolds import _wirtinger_to_euc, project_grassmann
+from ..geometry.manifolds import _wirtinger_to_euc, project_grassmann, retract_orthonormal
 from ..geometry.tangent import qr_orthonormalize
 from ._base import _EnergyState
 
@@ -127,6 +128,23 @@ class SpinSlater(_EnergyState):
             self,
             tangent,
         )
+
+    def tangent_chart(self, fixed_sites: Array | None = None):
+        r"""Horizontal Grassmann coordinates, optionally fixing local occupations.
+
+        At a site of definite occupation, the projector $M$ onto that site
+        commutes with $X X^\dagger$. Restrict the displacement to
+        $(I-M) V (I-X^\dagger M X)$ before horizontal projection. This fixes
+        both the empty and occupied subspaces independently of the orbital gauge.
+        """
+        def move(X, v):
+            if fixed_sites is not None:
+                mask = fixed_sites[:, None]
+                occupied = X.conj().mT @ jnp.where(mask, X, 0)
+                v = jnp.where(mask, 0, v) @ (jnp.eye(X.shape[-1], dtype=X.dtype) - occupied)
+            return retract_orthonormal(X + project_grassmann(X, v))
+
+        return lambda v: jax.tree.map(move, self, v)
 
     def riemannian_grad(self, euc_grad: "SpinSlater") -> "SpinSlater":
         r"""Grassmann horizontal Riemannian gradient $G_\sigma - X_\sigma (X_\sigma^\dagger G_\sigma)$."""
@@ -335,6 +353,12 @@ class CanonicalSpinSlater(_EnergyState):
             n_dn=self.n_dn,
             n_up=self.n_up,
         )
+
+    def tangent_chart(self):
+        r"""Scale the cost coordinates by the inverse square root of the diagonal Fisher metric."""
+        dn = jax.lax.rsqrt(_canonical_cost_metric_weights(self.x_dn, self.n_dn))
+        up = jax.lax.rsqrt(_canonical_cost_metric_weights(self.x_up, self.n_up))
+        return lambda v: self.retract_step(replace(v, x_dn=dn * v.x_dn, x_up=up * v.x_up), 1.0)
 
     def retract_step(
         self, tangent: "CanonicalSpinSlater", step: float | Array
