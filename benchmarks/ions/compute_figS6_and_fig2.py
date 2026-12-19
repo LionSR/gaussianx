@@ -196,7 +196,7 @@ def run_fig2_block(block: int, blocks: int) -> None:
         if path.exists() and len(pd.read_csv(path)) == FIG2_STARTS:
             continue
         ground.main(
-            FIG2_N, N_e, xi, F_z, FIG2_RUNS, seeds=FIG2_SEEDS, fractions=FIG2_FRACTIONS, gtol=1e-6, maxiter=10000, states=False
+            FIG2_N, N_e, xi, F_z, FIG2_RUNS, seeds=FIG2_SEEDS, fractions=FIG2_FRACTIONS, gtol=1e-6, maxiter=10000, states=False, resume=True
         )
         print(f"wrote {path}", flush=True)
 

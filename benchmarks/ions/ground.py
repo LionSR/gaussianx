@@ -59,6 +59,7 @@ def main(
     maxiter: int = 20000,
     random_seed: int = 0,
     states: bool = True,
+    resume: bool = False,
 ):
     """Run every seed and keep each stationary point.
 
@@ -82,6 +83,8 @@ def main(
         maxiter: L-BFGS iterations per start.
         random_seed: seed of the symmetry-breaking noise.
         states: write the .npz of the lowest states; the .csv is always written.
+        resume: keep the starts already in <tag>.csv and run only the others
+            (the starts are drawn in the same order, so the result is the same).
     """
     H = solve.model(N, xi, F_z, hopping=hopping, coefficient=coefficient)
     rng = np.random.default_rng(random_seed)
@@ -108,8 +111,15 @@ def main(
         "hopping": hopping,
         "coefficient": coefficient,
     }
-    rows, best = [], None
     name = tag(N, N_e, xi, F_z, hopping, coefficient)
+    path = output / f"{name}.csv"
+    rows = pd.read_csv(path).to_dict("records") if resume and path.exists() else []
+    if rows and paired:
+        raise ValueError("resume does not restore the lowest state that the paired run continues")
+    finished = {(r["seed"], r["fraction"]) for r in rows}
+    starts = {key: init for key, init in starts.items() if key not in finished}
+    lowest = min((r["energy"] for r in rows), default=np.inf)
+    best = None
 
     def record(seed, fraction, solution, start, **extra):
         seen = solve.observables(H, solution.state)
@@ -139,7 +149,7 @@ def main(
             | extra
         )
         print(rows[-1], flush=True)
-        pd.DataFrame(rows).to_csv(output / f"{name}.csv", index=False, lineterminator="\n")
+        pd.DataFrame(rows).to_csv(path, index=False, lineterminator="\n")
         return seen
 
     def save(suffix, solution, seen):
@@ -164,8 +174,8 @@ def main(
     for (seed, fraction), solution in zip(starts, solutions):
         seen = record(seed, fraction, solution, start)
         start = start if batch else perf_counter()
-        if best is None or solution.energy < best[0].energy:
-            best = solution, seen
+        if solution.energy < lowest:
+            lowest, best = solution.energy, (solution, seen)
             save("", *best)
     if paired:
         start = perf_counter()
