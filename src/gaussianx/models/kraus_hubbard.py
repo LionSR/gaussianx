@@ -32,6 +32,7 @@ from .. import dynamics, fock
 from ..gaussian import fermions, lindblad
 from ..lattice import PeriodicLattice, dispersion_cubic
 from ..minimizers import (
+    Minimum,
     fermion_cayley_bb_jit,
     fermion_gibbs_fixed_point,
     minimize,
@@ -213,7 +214,7 @@ def solve_ghft_ground_state(
     normal_only: bool = False,
     tol: float = 1.0e-9,
     max_steps: int = 800,
-):
+) -> Minimum:
     """Find the gHFT ground state of `H` via compiled Riemannian Cayley Barzilai–Borwein."""
     if init is None:
         init = make_hubbard_ghft_seed(H, shape, u=u, kind="auto")
@@ -442,7 +443,7 @@ def optimize_quartet_hubbard(
     tol: float = 1.0e-7,
     max_steps: int = 800,
     **solver_kwargs,
-):
+) -> Minimum:
     r"""Minimize `H.energy(QuartetGaussian)` using the unified Layer-3 `minimizers.minimize` interface.
 
     Returns a `Minimum(x, value, gradient, steps, converged)` whose `x` is the

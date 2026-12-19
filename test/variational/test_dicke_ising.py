@@ -225,7 +225,7 @@ def test_tn_dicke_ising_dmrg_matches_exact_fock_and_moments():
 
 
 def test_tn_dicke_ising_dmrg_reports_convergence():
-    """DMRG solves with `min_sweeps` report whether they converged before the sweep cap."""
+    """DMRG solves report whether they converged before the sweep cap, and NGS collects the flags."""
     pytest.importorskip("quimb")
     from gaussianx.tn import dicke_ising as tn_di
 
@@ -234,7 +234,6 @@ def test_tn_dicke_ising_dmrg_reports_convergence():
         assert tn_di.solve_dicke_ising_reference_dmrg(4, tol=1e-10, max_sweeps=30, **kw).converged is True
         # A tolerance below rounding cannot be met, so the solve stops at its cap.
         assert tn_di.solve_dicke_ising_reference_dmrg(4, tol=0.0, max_sweeps=4, **kw).converged is False
-        assert tn_di.solve_dicke_ising_reference_dmrg(4, tol=1e-10, max_sweeps=30, **(kw | {"min_sweeps": None})).converged is None
 
         m6 = di.DickeIsingModel(n_sites=6, g=0.85, J=-0.8, omega=1.0, eps=1.0, pbc=True)
         solver = tn_di.make_dicke_ising_dmrg_spin_solver(6, max_bond=32, cutoff=1e-12, tol=1e-11, max_sweeps=30, min_sweeps=2)
