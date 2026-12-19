@@ -93,6 +93,8 @@ class Friedel(Config):
     L: int
     j: float
     x: tuple[float, ...] = FRIEDEL_X
+    tol: float = 1e-8
+    max_steps: int = 4000
 
 
 type Point = Ground | Quench | Lead | Friedel
@@ -262,10 +264,13 @@ def lead(run: Run, p: Lead):
 def friedel(_run: Run, p: Friedel):
     seed, sx = kp.kondo_singlet_seed(chain(p.L, 0.0, 0.0).h_bath, theta=0.25 * math.pi)
 
+    solves = []
+
     def magnetization(hz, state):
         H = chain(p.L, p.j, p.j, hz, sx)
-        state = kp.solve_parity_ground(H, state, tol=1e-8, max_steps=4000, raise_on_unconverged=True).state
-        return abs(float(H.impurity_sz(state))), state
+        res = kp.solve_parity_ground(H, state, tol=p.tol, max_steps=p.max_steps, raise_on_unconverged=True)
+        solves.append(res)
+        return abs(float(H.impurity_sz(res.state))), res.state
 
     m0, state = magnetization(0.0, seed)
     m1, _ = magnetization(1e-3, state)
@@ -275,7 +280,8 @@ def friedel(_run: Run, p: Friedel):
         mx, state = magnetization(x * T_K, state)
         m.append(mx)
     m = np.asarray(m)
-    return {"T_K": T_K}, {"x": np.asarray(p.x), "m": m, "G": 2.0 * np.cos(np.pi * m) ** 2}
+    worst = {"residual": max(r.residual for r in solves), "steps": max(r.steps for r in solves)}
+    return {"T_K": T_K} | worst, {"x": np.asarray(p.x), "m": m, "G": 2.0 * np.cos(np.pi * m) ** 2}
 
 
 COMPUTE = {Ground: ground, Quench: quench, Lead: lead, Friedel: friedel}
@@ -357,7 +363,7 @@ def reseed_check(p: Ground, cfg: Repro) -> dict:
 
 
 def assemble(cfg: Repro) -> None:
-    grounds = [load(p, cfg) for p in points(cfg) if isinstance(p, Ground)]
+    grounds = [load(p, cfg) for p in points(cfg) if isinstance(p, Ground | Friedel)]
     if bad := [r.path.name for r in grounds if not converged(r)]:
         raise RuntimeError(f"unconverged ground states: {bad}")
     DATA.mkdir(exist_ok=True)
@@ -418,7 +424,7 @@ def assemble(cfg: Repro) -> None:
             rows.append({"panel": "b_j", "L": L_lead, "x": j, "G": G, "G_err": err, "T_K": math.nan})
     for vp, vm in bias_grid(T_c):
         G, err = conductance(cfg, cfg.L_lead, 0.40, vp, vm)
-        rows.append({"panel": "c_V", "L": cfg.L_lead, "x": 0.5 * (vp + vm) / (2 * T_c), "G": G, "G_err": err, "T_K": 2 * T_c})
+        rows.append({"panel": "c_V", "L": cfg.L_lead, "x": 0.5 * (vp + vm) / (2 * T_c), "G": G, "G_err": err, "T_K": T_c})
     write_rows(DATA / "fig4_transport.csv", rows)
     summary["fig4"] |= {"T_K_j035": T_a, "T_K_j040": T_c}
     if cfg.checks:
@@ -585,7 +591,7 @@ def plot_fig4() -> None:
 
     for ax, panel, xlim, xlabel, title in (
         (ax_b, "b_j", (0.32, 0.88), r"Kondo coupling $j$", r"(b) $V = 0.8\,t_{\mathrm{h}}$, $h_z = 0$"),
-        (ax_c, "c_V", (-0.05, 1.65), r"Bias $V / T_K$", r"(c) $j = 0.4$, $h_z = 0$"),
+        (ax_c, "c_V", (-0.05, 1.65), r"Bias $V / 2T_K$ (two-lead scale, inferred)", r"(c) $j = 0.4$, $h_z = 0$"),
     ):
         sel = pick(panel)
         ax.errorbar([r["x"] for r in sel], [r["G"] for r in sel], yerr=[r["G_err"] for r in sel], fmt="o", color=plotting.INK, mfc="white", ms=4.2, capsize=2.0, elinewidth=0.8, label=f"$L = {L}$")
