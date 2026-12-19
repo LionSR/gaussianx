@@ -1313,16 +1313,18 @@ def _hfb_polar_gauge(U: Array, V: Array) -> tuple[Array, Array, Array]:
     D, u, Ch = jnp.linalg.svd(U)
     X = D.mT @ V @ Ch.conj().mT
     X = 0.5 * (X - X.mT)
-    # Singular values below one come in equal pairs, counted from the smallest.
+    # Singular values below one come in equal pairs, counted from the smallest: `partner` maps each
+    # to the other one of its pair, and J is +1 or -1 on the pairs (the standard skew matrix).
     order = np.arange(n)
     partner = np.maximum(n - 1 - ((n - 1 - order) ^ 1), 0)
     empty = jnp.minimum(u, u[..., partner]) < 32.0 * jnp.finfo(u.dtype).eps
     J = (partner[:, None] == order) * np.sign(order - order[:, None])
     X = jnp.where(empty[..., :, None] | empty[..., None, :], empty[..., :, None] * J, X)
     target = jnp.eye(n, dtype=X.dtype) * (1.0 - u * u)[..., None, :]
-    for _ in range(3):
+    for _ in range(3):  # Newton-Schulz steps toward X X^dagger = 1 - u^2; the error squares each time
         defect = target - X @ X.conj().mT
         X = X + 0.25 * (defect @ X + X @ defect.mT)
+    # An unpaired singular value (odd parity) leaves a defect of order one.
     defect = jnp.max(jnp.abs(target - X @ X.conj().mT), axis=(-2, -1))
     det_q = jnp.linalg.det(D) * jnp.linalg.det(Ch)
     det_q = jnp.where(defect < 0.1, det_q / jnp.abs(det_q), jnp.nan)
@@ -1365,6 +1367,7 @@ def _hfb_pair_insertion(U: Array, V: Array, dU: Array, dV: Array) -> tuple[Array
         return A, jnp.zeros(U.shape[:-2], dtype=U.dtype)
     inv = lax.stop_gradient(jnp.linalg.inv(U))
     inv = jnp.where(jnp.all(jnp.isfinite(inv), axis=(-2, -1), keepdims=True), inv, 0.0)
+    # Same value, but with the derivative of U^{-1}, so that second derivatives are right.
     _, inv = pfaffian._det_inv_from_precomp(U, jnp.ones(U.shape[:-2], dtype=U.dtype), inv)
     g = jnp.einsum("...ij,...jk,...ki->...", inv, V.conj(), Y)
     return A, -jnp.linalg.trace(X).imag - 0.5 * g.imag
