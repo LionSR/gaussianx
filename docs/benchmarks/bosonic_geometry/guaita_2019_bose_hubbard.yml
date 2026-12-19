@@ -272,7 +272,7 @@ content:
         image: guaita_2019_bose_hubbard/repro_fig8_beliaev_time.webp
         alt: gaussianx Fig. 8 Beliaev Time
       result: |-
-        We use the $h$-skew Krylov propagator for $0\le t\le500$. [All six saved trajectories](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig8_beliaev_survival.csv#L252) give $W_k(500)=0.93759,0.88348,0.19658,0.01037,0.01817,0.01647$ for $k=50,60,69,75,88,125$, respectively. The [local plot](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/plot_gallery_figures.py#L547-L556) shows five of these curves and omits the additional $k=75$ trace. The archive has no dense time series for an independent precision check.
+        We use the $h$-skew Krylov propagator for $0\le t\le500$. [All six saved trajectories](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig8_beliaev_survival.csv#L252) give $W_k(500)=0.93759,0.88348,0.19658,0.01037,0.01817,0.01647$ for $k=50,60,69,75,88,125$, respectively. The [local plot](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/plot_gallery_figures.py#L550-L559) shows all six curves. A unit test (`test_survival_probability_matches_the_dense_propagator`) compares the Krylov propagator with a dense matrix exponential at $N=41$ and $N=101$ to $10^{-10}$; the generator is shared by both routes, and the $N=501$ archive has no dense time series.
 
   - section: Figure 9 (Appendix A) — Bogoliubov 1-, 2-, and $n$-particle excitation spectrum
 

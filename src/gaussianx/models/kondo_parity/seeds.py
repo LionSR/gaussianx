@@ -249,6 +249,48 @@ def _self_consistent_bcs_gap(
     return jnp.maximum(delta, 1e-3)
 
 
+def bcs_gap_profile(
+    h_bath: Array | np.ndarray, U: float, *, tol: float = 1e-10, max_steps: int = 1000
+) -> Array:
+    r"""Self-consistent site-resolved BCS gap $\Delta_j$ of an attractive-Hubbard bath without impurity.
+
+    Iterates the $2N \times 2N$ spin-decoupled BdG gap equation
+    $\Delta_j = U \sum_{E_k > 0} u_{jk} v_{jk}$ with Hartree-shifted hopping
+    $h_{\mathrm{eff}} = h_{\mathrm{bath}} - \tfrac{U}{2} I$ until the largest change is below
+    `tol`, starting from the (possibly unconverged) BCS seed gap.
+
+    Parameters
+    ----------
+    h_bath : Array
+        $N \times N$ bath hopping including $-\mu I$ ($-\mu = U/2$ at half filling).
+    U : float
+        Attractive Hubbard interaction strength.
+    tol : float, optional
+        Convergence tolerance on $\max_j |\Delta_j^{(n+1)} - \Delta_j^{(n)}|$.
+    max_steps : int, optional
+        Maximum number of gap-equation iterations.
+
+    Returns
+    -------
+    Array
+        Gap profile of shape `(N,)`.
+
+    Raises
+    ------
+    RuntimeError
+        If the iteration does not reach `tol` within `max_steps`.
+    """
+    h_j = jnp.asarray(h_bath, dtype=jnp.float64)
+    h_eff = h_j - 0.5 * U * jnp.eye(h_j.shape[0], dtype=h_j.dtype)
+    h_eff = 0.5 * (h_eff + h_eff.T)
+    U_arr = jnp.asarray(U, dtype=h_j.dtype)
+    return solvers.fixed_point(
+        lambda d, he, u: bdg_gap_step(he, d, u),
+        _self_consistent_bcs_gap(h_j, U),
+        h_eff, U_arr, mixing=0.5, tol=tol, max_steps=max_steps,
+    ).checked().value
+
+
 def _bcs_even_and_singlet_states(
     h_eff: Array | np.ndarray, delta_profile: Array | np.ndarray
 ) -> tuple[Array, Array]:

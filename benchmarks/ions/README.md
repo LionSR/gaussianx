@@ -111,7 +111,7 @@ The source fixes neither the mass nor the plotted units. The following choices w
 | Phonon numbers | $n_c=\sum_n\lvert\langle b_n\rangle\rvert^2/N$ with vacuum offset $1/2$ in $n_s$ | Panel $(0.6,-2.1)$ below | |
 | Structure factor | S44 divided by four, using $n_i-1/2$ | Vertical scale of S5(b) | |
 
-The calibration is a reading of the figures, not of the original code. Two residuals remain and were **not** tuned away; see the energy comparison.
+The calibration is a reading of the figures, not of the original code: mass, filling, exchange coefficient, stiffness and zero point were each chosen by comparing with the same S3 panels that the energy comparison below then uses. Agreement with those panels is therefore not an independent test of the choices fitted to them. Two residuals remain and were **not** tuned away; see the energy comparison.
 
 ### Limits and short chains
 
@@ -121,7 +121,7 @@ The calibration is a reading of the figures, not of the original code. Two resid
 |---|---:|---:|---:|---:|
 | $F_z=0$ | 1 | 1.6093810 | 1.6093810 | $-2\times10^{-15}$ |
 | $F_z=0$ | 3 | $-1.7478772$ | $-1.7392417$ | $8.6\times10^{-3}$ |
-| No exchange, $F_z=0.8$ | 3 | $-11.2680398$ | $-11.2680398$ | $-2\times10^{-14}$ |
+| No exchange, $F_z=1.3$ | 3 | $-11.2680398$ | $-11.2680398$ | $-2\times10^{-14}$ |
 
 One particle and the atomic limit are exact. Three uncoupled particles are not: a Slater determinant of Jordan–Wigner fermions is not an eigenstate of the long-range $XY$ chain, whose strings make the fermions interact. That $0.5\%$ gap is the error of the fermionic Gaussian alone.
 
@@ -196,7 +196,7 @@ The [published points](s3.csv) were digitized from the Fig. S3 images. One pixel
 
 All 17 stiff and 17 soft couplings are in [energies.csv](energies.csv). Three statements, in decreasing strength:
 
-1. **Stiff, $F_z\ge2.9$: agreement within the digitization.** The phase-separated Slater state reproduces the published NGS energy to $\le0.001$, less than one pixel, at seven couplings. This fixes $2m=1$, $\nu=1/4$ and the zero point.
+1. **Stiff, $F_z\ge2.9$: agreement within the digitization, after calibration on these points.** The phase-separated Slater state reproduces the published NGS energy to $\le0.001$, less than one pixel, at seven couplings. These seven points are the ones used to fix $2m=1$, $\nu=1/4$ and the zero point (see the calibration table), so the agreement shows that one consistent set of conventions exists, not that the energies are reproduced without adjustment.
 2. **Stiff, $F_z\le2.8$: our energy is lower than both published curves.** The lowest state found is the polarized staggered texture (staggered order $-0.245$ to $-0.249$) and lies 0.008 to 0.018 below the published NGS, three to seven pixels, and 0.005 to 0.008 below the published DMRG, two to three pixels. The phase-separated start gives $-1.7494$ at $F_z=2.0$, **above** the published NGS ($-1.7620$), so the published state is neither of the two. A variational energy below a DMRG energy of the same Hamiltonian is possible only if that DMRG is not converged; a calibration difference of this size (0.4% of the energy; the exchange coefficient or its range) explains it as well. We cannot decide between these from the figure and did not adjust anything.
 3. **Soft: an offset remains.** The Slater energy is 0.041 to 0.087 above the published NGS, growing with $F_z$. The paired state at fixed mean number is 0.027 to 0.038 above at all 17 couplings, with a slope that matches the published one, and its gain is again the number variance ($\operatorname{Var}N$ from 3 to 9.5 for 12 particles). The remaining 0.03 is 40 pixels and is **not explained**. It is 0.3% of an energy dominated by the zero point, $\operatorname{tr}\sqrt K/2N$, so a small difference in the mode spectrum (range or form of the Coulomb coupling) would produce it. The published DMRG lies 0.004 to 0.006 below the published NGS.
 

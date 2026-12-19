@@ -14,7 +14,7 @@ def main():
     H = operator.Harmonic(h_b)
     initial = vqs.BosonGaussian.vacuum(1)
     ground = driver.GroundState(H, initial, dt=0.02)
-    state = ground.solve(tol=1e-10, max_steps=1000).state
+    state = ground.solve(tol=1e-10, max_steps=1000).checked().value
 
     x2 = (state.Gamma_b[0, 0] + state.Delta_R[0] ** 2) / 2
     exact = 1 / (2 * mass * omega)

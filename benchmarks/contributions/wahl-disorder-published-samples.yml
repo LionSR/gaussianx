@@ -1,0 +1,16 @@
+task: wahl-disorder
+evidence: benchmarks/gfpeps/wahl_1405_disorder_gap.csv
+comparison: >-
+  225 samples per size for N_v = 10, 20, ..., 100, as in the paper. The unweighted
+  least-squares fit of a exp(-b N_v) + c to all samples (the paper's method) gives
+  c = 1.207 ± 0.002 against the paper's 1.204 ± 0.003 (95% intervals;
+  wahl_1405_fits.json), so the saturated gap agrees. The fitted a = 0.112 ± 0.005 and
+  b = 0.040 ± 0.004 lie outside the paper's 0.101 ± 0.005 and 0.033 ± 0.004.
+limits: >-
+  a and b are set mostly by the smallest tori, and our disorder realizations differ
+  from the paper's; the per-size means lie within 2.1 standard errors of the paper's
+  fitted curve for N_v >= 20 and 3.1 at N_v = 10. An inverse-variance weighted fit
+  (stored for comparison, not the paper's method) gives a = 0.106, b = 0.036,
+  c = 1.205. Gaps above 15 x 15 come from SciPy eigsh with every sample checked
+  against the residual tolerance 1e-9; at N_v = 20 they match dense diagonalization
+  to 3e-15.
