@@ -156,8 +156,8 @@ def run_points(
             data = dict(t=np.asarray(tr.t), mz=np.asarray(tr.mz), drift=np.max(np.abs(np.asarray(tr.S_tot_z) - 1.0)))
             if p["ket"]:
                 data.update(S=np.asarray(tr.S), dmf=np.asarray(float(bk.mean_field_ramsey(bath, p["rho"], tr.t[:2])[1])))
-            np.savez_compressed(out / f"{p['name']}.npz", **data)
-            print(f"{p['name']}: T={data['t'][-1]:.3f} ms, drift={float(data['drift']):.3g}, {time.perf_counter() - t0:.1f}s", flush=True)
+            np.savez_compressed(path := out / f"{p['name']}.npz", **data)
+            print(f"{path}: T={data['t'][-1]:.3f} ms, drift={float(data['drift']):.3g}, {time.perf_counter() - t0:.1f}s", flush=True)
 
 
 def _static_mc() -> dict:

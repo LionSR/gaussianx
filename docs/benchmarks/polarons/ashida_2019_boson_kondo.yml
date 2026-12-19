@@ -95,6 +95,7 @@ notes:
       - The isotropic peak at $\rho = 1.2\times 10^{12}\,\mathrm{cm}^{-3}$ moves through $296, 353, 335, 328, 327\,\mathrm{kHz}$ for $N_b = 64, 80, 96, 160, 192$. At $1.8\times 10^{12}\,\mathrm{cm}^{-3}$ it moves through $355, 387, 442, 411\,\mathrm{kHz}$ for $N_b = 64, 80, 96, 160$. The lowest density changes by less than $6\,\mathrm{kHz}$ from $N_b = 80$ on.
       - From $N_b = 96$ on, the $m_z(t)$ oscillation decays after a few periods instead of keeping its full amplitude (see the basis check below).
       - The Ramsey revival heights change by less than $0.05$ between 64 and 96 modes.
+      - A random relative perturbation of $10^{-12}$ in the initial state changes $m_z(t)$ and $S(t)$ by less than $2\times 10^{-10}$ over the whole window (three trajectories, `--perturb 1e-12`), so the trajectories are determined by the inputs.
 
   - note: Use the transverse exchange prefactor from Eq. (25) in Eq. (6)
     tags: [s3, c5, formula]
