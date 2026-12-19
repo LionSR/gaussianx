@@ -8,6 +8,7 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 import optax
+from optax._src.linesearch import zoom_linesearch
 
 from .. import dynamics
 from ..geometry.tangent import real_chart
@@ -45,15 +46,25 @@ def _lbfgs_impl(
     memory: int = 10,
     zoom_steps: int = 53,
 ) -> Minimum:
+    directions = optax.lbfgs(memory_size=memory, linesearch=None)
     # A search may halve a unit step down to its rounding: Optax's default of
     # 20 trials gives up where a chart needs steps near 1e-6.
-    search = optax.scale_by_zoom_linesearch(zoom_steps, initial_guess_strategy="one")
-    optimizer = optax.lbfgs(memory_size=memory, linesearch=search)
+    start_search, advance_search, searching = zoom_linesearch(zoom_steps)
+    evaluate = jax.value_and_grad(lambda x: fun(x, *args))
 
-    def loss(x):
-        return fun(x, *args)
-
-    evaluate = optax.value_and_grad_from_state(loss)
+    def trial(search):
+        # Optax traces the objective in both phases of the search, bracketing and
+        # zooming, which differ only in the trial point. Advancing once with a
+        # value that always ends the search locates that point, so the program
+        # holds one evaluation, and a batch runs one per trial.
+        ended = jnp.full_like(search.value, -jnp.inf), optax.tree.zeros_like(search.grad)
+        located = advance_search(
+            search, value_and_grad_fn=lambda _: ended, fn_kwargs={}
+        )
+        found = evaluate(
+            optax.tree.add_scale(search.params, located.stepsize, search.updates)
+        )
+        return advance_search(search, value_and_grad_fn=lambda _: found, fn_kwargs={})
 
     def running(carry):
         steps, _, _, _, grad, searched = carry
@@ -61,19 +72,25 @@ def _lbfgs_impl(
 
     def step(carry):
         steps, x, state, value, grad, _ = carry
-        updates, moved = optimizer.update(
-            grad, state, x, value=value, grad=grad, value_fn=loss
+        updates, moved = directions.update(grad, state, x)
+        search = jax.lax.while_loop(
+            searching, trial, start_search(updates, x, value=value, grad=grad)
         )
-        searched = optax.tree.get(moved, "info").decrease_error == 0
-        trial = optax.apply_updates(x, updates)
-        accepted = steps + 1, trial, moved, *evaluate(trial, state=moved), searched
+        searched = search.decrease_error == 0
+        accepted = (
+            steps + 1,
+            optax.tree.add_scale(x, search.stepsize, updates),
+            moved,
+            search.value,
+            search.grad,
+            searched,
+        )
         return optax.tree.where(
             searched, accepted, (steps, x, state, value, grad, searched)
         )
 
-    start = optimizer.init(x0)
     steps, x, _, value, grad, _ = jax.lax.while_loop(
-        running, step, (0, x0, start, *evaluate(x0, state=start), True)
+        running, step, (0, x0, directions.init(x0), *evaluate(x0), True)
     )
     gradient = dynamics.max_abs(grad)
     return Minimum(x, value, gradient, steps, gradient <= gtol)
