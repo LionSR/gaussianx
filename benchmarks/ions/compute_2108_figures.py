@@ -253,12 +253,12 @@ def compute_s5_and_s6_n48(maxiter_s5: int = 350, maxiter_s6: int = 160) -> tuple
     return rows, profile_data
 
 
+@jax.enable_x64()
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--s4", action="store_true")
     parser.add_argument("--s5s6", action="store_true")
     args = parser.parse_args()
-    jax.config.update("jax_enable_x64", True)
 
     if args.s4:
         compute_s4()

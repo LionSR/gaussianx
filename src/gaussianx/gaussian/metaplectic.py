@@ -823,6 +823,7 @@ def spin_compose(g1: SpinGroupElement, g2: SpinGroupElement) -> SpinGroupElement
     return SpinGroupElement(M=M12, phase=phase12, T_ref=T_common)
 
 
+@jax.jit
 def spin_vacuum_amplitude(g: SpinGroupElement, *, zero_tol: float = 1.0e-12) -> Array:
     r"""Exact complex vacuum matrix element $\langle 0 | U(g) | 0 \rangle$ including double-cover sign/phase."""
     _, abs_det_C = fermion_circle_function(g.M)
@@ -846,11 +847,13 @@ def spin_vacuum_amplitude(g: SpinGroupElement, *, zero_tol: float = 1.0e-12) -> 
     )
 
 
+@jax.jit
 def spin_overlap(g1: SpinGroupElement, g2: SpinGroupElement) -> Array:
     r"""Exact complex fermionic transition/interference amplitude $\langle 0 | g_1^\dagger g_2 | 0 \rangle$."""
     return spin_vacuum_amplitude(spin_compose(spin_inverse(g1), g2))
 
 
+@jax.jit
 def spin_from_generator(
     H_bdg: Array,
     t: float | Array = 1.0,

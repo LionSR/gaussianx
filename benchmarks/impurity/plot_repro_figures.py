@@ -93,7 +93,7 @@ def _plot_fig9() -> None:
 
     @jax.jit
     def solve_sx(model, seed):
-        state, _ = sb.stationary(*model, seed)
+        state = sb.stationary(*model, seed).value
         E, _, _, sx = sb.observables(state, *model)
         return E, sx
 
@@ -147,8 +147,8 @@ def _plot_fig9() -> None:
     plt.close(fig)
 
 
+@jax.enable_x64()
 def main() -> None:
-    jax.config.update("jax_enable_x64", True)
     eq = pd.read_csv(ROOT / "equilibrium.csv")
     kondo = pd.read_csv(ROOT / "kondo.csv")
     traces = pd.read_csv(ROOT / "quench" / "traces.csv")

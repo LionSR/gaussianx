@@ -247,6 +247,7 @@ def merge_fig2() -> None:
     print(f"wrote {HERE / 'fig2_branches.csv'} and {HERE / 'fig2_boundaries.csv'}", flush=True)
 
 
+@jax.enable_x64()
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--s6-point", type=int, metavar="INDEX", help=f"0..{len(S6_POINTS) - 1}")
@@ -254,7 +255,6 @@ def main() -> None:
     parser.add_argument("--fig2-block", type=int, nargs=2, metavar=("BLOCK", "BLOCKS"))
     parser.add_argument("--fig2-merge", action="store_true")
     args = parser.parse_args()
-    jax.config.update("jax_enable_x64", True)
     if args.s6_point is not None:
         run_s6_point(args.s6_point)
     if args.s6_merge:
