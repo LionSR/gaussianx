@@ -963,7 +963,7 @@ content:
         image: kraus_hubbard/repro_1206_fig2.webp
         alt: gaussianx 1206.3102 Fig. 2
       result: |-
-        Theorem 1 ($\alpha$-metric independence for $\alpha \in \{0.0, 0.25, 0.5\}$) holds on $L = 2$ to `2.11e-15`, `5.55e-16`, and `4.44e-16`. On the $L = 4$ chain ($J = 1, u = 4, \mu = -2, \kappa = 1$), exact $2^8$-dimensional Lindblad flow relaxes AF order `[0.0718, 0.3705, 0.1871, 0.3705]` to `[1, 1, 1, 1]`. `evolve_dissipative_fgs` reaches the same pure steady state (`dGamma: 2.300 -> 0.020`, `drho: 0.998 -> 0.021`, `p_FGS: 0.004 -> 0.961`, `N_up(400) = 3.990`). Wick factorization produces the algebraic $1/(2 + \kappa t)$ relaxation tail.
+        Theorem 1 ($\alpha$-metric independence for $\alpha \in \{0.0, 0.25, 0.5\}$) holds on $L = 2$ to `1.55e-15`, `1.33e-15`, and `6.66e-16`. On the $L = 4$ chain ($J = 1, u = 4, \mu = -2, \kappa = 1$), the exact $2^8$-dimensional Lindblad flow (QuTiP `mesolve` with the library `Hubbard` operator) relaxes AF order `[0.0718, 0.3705, 0.1871, 0.3705]` to `[1, 1, 1, 1]`. `evolve_dissipative_fgs` reaches the same pure steady state (`dGamma: 2.300 -> 0.020`, `drho: 0.998 -> 0.021`, `p_FGS: 0.004 -> 0.961`, `N_up(400) = 3.990`). Wick factorization produces the algebraic $1/(2 + \kappa t)$ relaxation tail.
 
 comparison:
   order: 200
