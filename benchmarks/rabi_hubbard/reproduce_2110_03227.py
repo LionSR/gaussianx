@@ -67,6 +67,7 @@ from calibrated_chains import rabi_hubbard_dynamics_experiment, rabi_hubbard_qpt
 from gaussianx import fock, plotting
 from gaussianx.experiment import Choice, Config, Resources, cache_or_run, run_cli, write_rows
 from gaussianx.models import rabi_hubbard as rh
+from gaussianx.observable.spectra import first_downward_zero
 from gaussianx.tn import (
     evolve_spin_boson_td_ngsmps,
     solve_spin_boson_ngsmps_ground,
@@ -1542,16 +1543,6 @@ def _run_cached(task: RabiHubbardTask, cfg: SuiteConfig) -> dict[str, Any]:
     return run.metrics
 
 
-def _crossing(g: np.ndarray, small: np.ndarray, large: np.ndarray) -> float:
-    """First coupling where the larger chain's scaled correlation overtakes the smaller one's."""
-    d = np.log(large) - np.log(small)
-    k = np.flatnonzero((d[:-1] < 0.0) & (d[1:] >= 0.0))
-    if not k.size:
-        return float("nan")
-    k = k[0]
-    return float(g[k] - d[k] * (g[k + 1] - g[k]) / (d[k + 1] - d[k]))
-
-
 def _lowest(rows: list[dict[str, Any]], *keys: str) -> list[dict[str, Any]]:
     """The lowest-energy row per (n_sites, g_over_gc, *keys) over the Z2-symmetric and projected branches."""
     best: dict[tuple, dict[str, Any]] = {}
@@ -1613,10 +1604,10 @@ def _uniform_scaling(cfg: SuiteConfig) -> None:
     have = {(int(r["n_sites"]), round(float(r["g_over_gc"]), 6), r["branch"]) for r in rows}
     full_grid = UniformQPTChainTask().g_ratios
     for N in cfg.uniform_sizes:
-        missing = tuple(g for g in full_grid if {(N, round(g, 6), b) for b in ("z2_sym", "proj")} - have)
-        if missing:
-            rows = [r for r in rows if (int(r["n_sites"]), round(float(r["g_over_gc"]), 6)) not in {(N, round(g, 6)) for g in missing}]
-            rows.extend(_uniform_branches(cfg, n_sites=N, g_ratios=missing, max_bond=24))
+        # An incomplete chain is redone over the whole grid: the Z2-symmetric frame is warm-started along g.
+        if any({(N, round(g, 6), b) for b in ("z2_sym", "proj")} - have for g in full_grid):
+            rows = [r for r in rows if int(r["n_sites"]) != N]
+            rows.extend(_uniform_branches(cfg, n_sites=N, g_ratios=full_grid, max_bond=24))
     rows = _rerun_capped(cfg, rows)
     rows.sort(key=lambda r: (int(r["n_sites"]), float(r["g_over_gc"]), r["branch"]))
     write_rows(path, rows)
@@ -1662,7 +1653,8 @@ def _uniform_scaling(cfg: SuiteConfig) -> None:
             g, y_small = series(small, key)
             g_large, y_large = series(large, key)
             assert np.allclose(g, g_large), (small, large)
-            row[key.removesuffix("_scaled")] = _crossing(g, y_small, y_large)
+            # first coupling where the larger chain's scaled correlation overtakes the smaller one's
+            row[key.removesuffix("_scaled")] = first_downward_zero(g, np.log(y_small) - np.log(y_large))
         cross_rows.append(row)
     write_rows(BENCH_DIR / "qpt_uniform_crossings.csv", cross_rows)
 
