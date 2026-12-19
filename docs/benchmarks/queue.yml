@@ -501,6 +501,10 @@ runs:
       method: self-consistent T-matrix on a momentum and frequency grid
       boson_scattering_length: 0
       momentum_cutoff: 20
+    baseline:
+      method: first self-consistent iteration at real frequency (Rath & Schmidt Sec. IV)
+      boson_scattering_length: 0
+      momentum_cutoff: 20
     observables: [absorption spectrum]
     compare: Check that the first iteration gives the single-excitation spectrum of panel (a), then compare the converged map with panel (b).
 
