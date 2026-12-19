@@ -531,7 +531,7 @@ content:
         image: wang_2020_ngsed/repro_1910_fig16.webp
         alt: gaussianx 1910.01792 Fig. E1
       result: |-
-        On the 8-site tilted periodic cluster ($\omega = 5t$), `gaussianx` evaluates phonon-dressed momentum pairing $P_{\mathbf{q}}^{(s)}$ (Eq. E2) and real-space correlations $\langle\Delta^{(s)\dagger}_{\mathbf{i}+\Delta\mathbf{r}}\Delta^{(s)}_{\mathbf{i}}\rangle$. Runs sit at the crossover points $u = 1.9, 3.8, 5.8, 7.8$ for $\lambda = 1, 2, 3, 4$. Zero-momentum pairing $P_{(0,0)}^{(s)}$ drops monotonically ($0.468 \to 0.448 \to 0.435 \to 0.428$) as $\lambda$ grows. Spatial correlations stay concentrated on the local site and its periodic images.
+        On the 8-site tilted periodic cluster ($\omega = 5t$), `gaussianx` evaluates phonon-dressed momentum pairing $P_{\mathbf{q}}^{(s)}$ (Eq. E2) and real-space correlations $\langle\Delta^{(s)\dagger}_{\mathbf{i}+\Delta\mathbf{r}}\Delta^{(s)}_{\mathbf{i}}\rangle$. Runs sit at the crossover points $u = 1.9, 3.8, 5.8, 7.8$ for $\lambda = 1, 2, 3, 4$. Zero-momentum pairing $P_{(0,0)}^{(s)}$ drops monotonically ($0.468 \to 0.448 \to 0.435 \to 0.428$) as $\lambda$ grows. Spatial correlations stay concentrated on the local site and its periodic images. Panel (b) plots the average over $\mathbf{i}$, which is the inverse Fourier transform of panel (a): the CDW ground manifold at $\lambda = 1, 2$ is quasi-degenerate, and its states differ in the site-resolved correlator (the on-site value at one site moves by up to 0.05 between runs) but agree in this average to $10^{-6}$.
 
   - section: Fig. E2 · $d$-wave and extended-$s$-wave pairing correlations
     id: arxiv191001792-fig-17-appendix-e2-d-wave-and-extended-s-wave-pairing-correlations
