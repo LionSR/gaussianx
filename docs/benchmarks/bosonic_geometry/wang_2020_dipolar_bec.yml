@@ -285,7 +285,7 @@ content:
         image: wang_2020_dipolar_bec/repro_2002_fig6.webp
         alt: gaussianx Fig. 6
       result: |-
-        Computed on the $N_\rho = 16, N_{z,\mathrm{half}} = 22$ grid and reconstructed continuously via spectral Bessel–Fourier evaluation. At $\varepsilon_{\mathrm{dd}} = 1.33$, the ground state is a pure single-mode squeezed vacuum ($f_c = 0.0003$, $n_s(0,0) = 3.05 \times 10^{21}\,\mathrm{m}^{-3}$). Increasing $\varepsilon_{\mathrm{dd}}$ through $1.67$ and $1.92$ builds the monotonic coherent core while pushing squeezed atoms outward; at $\varepsilon_{\mathrm{dd}} = 2.08$ (inside SBL, $f_c = 0.8369$, $\mathrm{NPSM} = 6$), strong central three-body repulsion depletes $n_s(0, 0)$ down to $6.43 \times 10^{20}\,\mathrm{m}^{-3}$ and forms the non-monotonic gas shell peaking at $\rho = 0.062\,\mu\mathrm{m}$ ($1.55 \times 10^{21}\,\mathrm{m}^{-3}$) and $z = 0.89\,\mu\mathrm{m}$ ($3.91 \times 10^{21}\,\mathrm{m}^{-3}$) around the $n_c(0,0) = 3.52 \times 10^{22}\,\mathrm{m}^{-3}$ liquid core.
+        Computed on the $N_\rho = 16, N_{z,\mathrm{half}} = 22$ grid and reconstructed continuously via spectral Bessel–Fourier evaluation. At $\varepsilon_{\mathrm{dd}} = 1.33$, the ground state is a pure single-mode squeezed vacuum ($f_c = 0$, $n_s(0,0) = 3.05 \times 10^{21}\,\mathrm{m}^{-3}$). The solve needs 468 L-BFGS steps there, because the coherent amplitude is soft near the squeezed-vacuum boundary; at the solver tolerance (gradient $10^{-4}$) $f_c = 3 \times 10^{-6}$, and a tighter tolerance ($10^{-7}$) drives it to $2 \times 10^{-10}$. An earlier run stopped at 300 steps and reported $f_c = 0.0003$. Increasing $\varepsilon_{\mathrm{dd}}$ through $1.67$ and $1.92$ builds the monotonic coherent core while pushing squeezed atoms outward; at $\varepsilon_{\mathrm{dd}} = 2.08$ (inside SBL, $f_c = 0.8369$, $\mathrm{NPSM} = 6$), strong central three-body repulsion depletes $n_s(0, 0)$ down to $6.43 \times 10^{20}\,\mathrm{m}^{-3}$ and forms the non-monotonic gas shell peaking at $\rho = 0.062\,\mu\mathrm{m}$ ($1.55 \times 10^{21}\,\mathrm{m}^{-3}$) and $z = 0.89\,\mu\mathrm{m}$ ($3.91 \times 10^{21}\,\mathrm{m}^{-3}$) around the $n_c(0,0) = 3.52 \times 10^{22}\,\mathrm{m}^{-3}$ liquid core.
 
   - section: Density Profile Summary at N = 700 (`fig6_peak_densities.csv`)
     level: 3
@@ -315,9 +315,9 @@ content:
       rows:
         - - "`1.33`"
           - SBG (sq. vac.)
-          - "`0.0003`"
+          - "`0.0000`"
           - "`1`"
-          - "`9.76e+17`"
+          - "`8.89e+15`"
           - "`3.05e+21`"
           - '`3.05e+21` ($\rho = 0$)'
           - '`3.05e+21` ($z = 0.03\,\mu\mathrm{m}$)'
