@@ -1317,9 +1317,9 @@ def run_suite(cfg: SuiteConfig) -> None:
 
         path = BENCH_DIR / "hubbard4x4_ed.json"
         found = json.loads(path.read_text()) if path.exists() else {}
-        lattice = ng.lattice.PeriodicLattice.square(4, 4)
         for U in [cfg.ed_U] if cfg.ed_U else [4.0, 8.0]:
             with jax.enable_x64():
+                lattice = ng.lattice.PeriodicLattice.square(4, 4)
                 H = EffectiveHubbardHamiltonian.from_hopping(lattice.hopping_matrix(), U=float(U))
                 sectors = plan(H, lattice=lattice, n_particles=(8, 8))
                 state, _ = QuSpinEDBackend(16, 8, 8, sectors=sectors).solve_ground(H)
