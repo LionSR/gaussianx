@@ -20,8 +20,8 @@
 {% endfor -%}
 {%- endmacro %}
 
-{% macro refs(keys) -%}
+{% macro refs(keys, separator=true) -%}
 {% if keys -%}
-<span class='bench-targets'>{% for key in keys %}<a href='{{ links[key].url|e }}'>{{ links[key].label|e }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</span>
+<span class='bench-targets'>{% for key in keys %}<a href='{{ links[key].url|e }}'>{{ links[key].label|e }}</a>{% if separator and not loop.last %} · {% endif %}{% endfor %}</span>
 {%- endif %}
 {%- endmacro %}

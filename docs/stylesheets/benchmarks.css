@@ -29,6 +29,98 @@
   margin-bottom: 0;
 }
 
+/* Numeric values should never wrap between digits. */
+.md-typeset .table-data {
+  overflow-x: auto;
+  font-variant-numeric: tabular-nums;
+}
+.md-typeset .table-data :is(td, th, code) {
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.md-typeset .table-data :is(td, th) code {
+  white-space: nowrap;
+}
+.table-reader {
+  display: none;
+}
+
+@media screen and (max-width: 44em) {
+  .table-reader {
+    display: block;
+    padding-block: 0.6rem;
+  }
+  .table-reader :is([hidden]),
+  .table-reader:not(.show-all) + .table-data {
+    display: none;
+  }
+  .table-reader label {
+    font-weight: 550;
+  }
+  .table-reader select {
+    margin-top: 0.35rem;
+    padding: 0.4rem;
+    max-width: 100%;
+    width: 100%;
+    border: var(--guide-rule);
+    border-radius: 0.2rem;
+    background: var(--paper);
+    color: inherit;
+    font: inherit;
+    font-size: max(1em, 16px);
+  }
+  .md-typeset .table-reader dl:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) fit-content(55%);
+    margin-block: 0.4rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .md-typeset .table-reader :is(dt, dd) {
+    margin: 0;
+    padding-block: 0.4rem;
+    border-block-end: var(--guide-rule);
+    font-weight: normal;
+    overflow-wrap: anywhere;
+  }
+  .md-typeset .table-reader dd {
+    padding-inline-start: 0.5rem;
+    text-align: end;
+  }
+  .table-reader button {
+    color: var(--blue);
+    font-weight: 550;
+    min-height: 2rem;
+    cursor: pointer;
+  }
+  .md-typeset .coverage-table :is(table, tbody, tr, td) {
+    display: block;
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+  }
+  .md-typeset .coverage-table table:not([class]) {
+    border: 0;
+  }
+  .coverage-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .md-typeset .coverage-table table:not([class]) td {
+    padding: 0.15rem 0;
+    border: 0;
+  }
+  .md-typeset .coverage-table tr {
+    padding-block: 0.5rem;
+    border-top: var(--guide-rule);
+  }
+  .md-typeset .coverage-table td:first-child {
+    font-weight: 600;
+  }
+}
+
 /* The gap draws the divider in either reading order. */
 .fig-pair {
   margin: 0.8rem 0 1.6rem;

@@ -57,14 +57,14 @@
     row.scrollIntoView({ block: "start" });
   }
 
-  // No form data leaves this tab. The only parameter sent to GitHub is a filename.
+  // The issue link carries public task context. Never put draft fields in a URL.
   async function copy(text, feedback, message) {
     try {
       await navigator.clipboard.writeText(text.value.trim());
       feedback.textContent = message;
       return true;
     } catch {
-      text.hidden = false;
+      text.closest("details").open = true;
       text.focus();
       text.select();
       feedback.textContent = "Copy the selected text.";
@@ -119,9 +119,11 @@
   // JSON-quoted strings are valid YAML scalars, including quotes and line breaks.
   function contribution(form, key) {
     const lines = ["task: " + JSON.stringify(key)];
+    const values = {};
     for (const name of ["evidence", "comparison", "limits"]) {
       const field = form.elements[name];
       const value = field.value.trim();
+      values[name] = value;
       if (!value) field.setCustomValidity("Enter a value.");
       else if (name === "evidence" && !validEvidence(value))
         field.setCustomValidity(
@@ -131,6 +133,7 @@
       lines.push(name + ": " + JSON.stringify(value));
     }
     const people = form.querySelectorAll("fieldset");
+    const names = [];
     if (people.length) lines.push("contributors:");
     const seen = new Set();
     for (const person of people) {
@@ -158,6 +161,11 @@
           "Check the ORCID iD and its final check digit.",
         );
       const credit = { name, github, orcid, affiliation };
+      names.push(
+        [name, affiliation, github && "@" + github, orcid]
+          .filter(Boolean)
+          .join(" · "),
+      );
       const ids = [JSON.stringify(credit)];
       if (github) ids.push("github:" + github.toLowerCase());
       if (orcid) ids.push("orcid:" + orcid);
@@ -170,7 +178,8 @@
           lines.push("    " + field + ": " + JSON.stringify(credit[field]));
       }
     }
-    return lines.join("\n") + "\n";
+    values.contributors = names.join("\n");
+    return { text: lines.join("\n") + "\n", values };
   }
 
   function mountForm(panel, key) {
@@ -196,6 +205,9 @@
         field.setCustomValidity("");
       feedback.textContent = "";
       review.hidden = true;
+      review.querySelector("details").open = false;
+      for (const field of review.querySelectorAll("[data-value]"))
+        field.textContent = "";
       draft.value = "";
       link.removeAttribute("href");
     }
@@ -216,57 +228,42 @@
     });
     form.addEventListener("submit", (event) => {
       event.preventDefault();
-      const text = contribution(form, key);
+      const { text, values } = contribution(form, key);
       if (!form.reportValidity()) return;
+      for (const field of review.querySelectorAll("[data-value]")) {
+        const value = values[field.dataset.value];
+        field.textContent = value;
+        field.previousElementSibling.hidden = field.hidden = !value;
+      }
       draft.value = text;
       link.href =
         "data:application/yaml;charset=utf-8," + encodeURIComponent(text);
       review.hidden = false;
-      draft.setSelectionRange(0, 0);
-      draft.focus();
-      draft.scrollTop = 0;
+      review.focus();
     });
     review
       .querySelector("[data-copy-yaml]")
-      .addEventListener("click", () => copy(draft, feedback, "YAML copied."));
+      .addEventListener("click", () => copy(draft, feedback, "File copied."));
   }
 
   for (const box of document.querySelectorAll(".queue-contribute")) {
-    const actions = box.querySelector(".queue-actions");
     const prompt = box.querySelector(".queue-prompt");
     const feedback = box.querySelector('[role="status"]');
-    const preview = box.querySelector("[data-preview]");
+    const copyPrompt = box.querySelector("[data-copy-prompt]");
     const submit = box.querySelector("[data-submit]");
     const panel = document.getElementById(submit.getAttribute("aria-controls"));
-    function toggle(button, element, open) {
-      button.setAttribute("aria-expanded", String(open));
-      element.hidden = !open;
-    }
-    prompt.hidden = true;
-    actions.hidden = false;
-    preview.addEventListener("click", () => {
-      feedback.textContent = "";
-      toggle(preview, prompt, prompt.hidden);
-    });
-    actions
-      .querySelector("[data-copy-prompt]")
-      .addEventListener("click", async () => {
-        if (
-          !(await copy(
-            prompt,
-            feedback,
-            "Copied. Paste into your coding assistant.",
-          ))
-        )
-          toggle(preview, prompt, true);
-      });
+    submit.hidden = copyPrompt.hidden = false;
+    copyPrompt.addEventListener("click", () =>
+      copy(prompt, feedback, "Prompt copied."),
+    );
     submit.addEventListener("click", () => {
       feedback.textContent = "";
-      toggle(submit, panel, panel.hidden);
+      panel.hidden = !panel.hidden;
+      submit.setAttribute("aria-expanded", String(!panel.hidden));
       if (!panel.hidden) {
         if (!panel.querySelector("form")) mountForm(panel, box.dataset.key);
-        toggle(preview, prompt, false);
-        panel.querySelector("input").focus();
+        prompt.closest("details").open = false;
+        panel.querySelector('[name="comparison"]').focus();
       }
     });
   }

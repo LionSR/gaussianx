@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 import msgspec
 import yaml
-from benchmark_data import ROOT, read
+from benchmark_data import ROOT, notes, observations, overlaps, read, targets
 
 Text = Annotated[str, msgspec.Meta(pattern=r"\S")]
 Handle = Annotated[
@@ -89,12 +89,19 @@ def _check_evidence(value: str) -> None:
             raise ValueError("expected one HTTPS URL without credentials")
         return
 
+    _check_file(value)
+
+
+def _check_file(value: str, *, historical=False) -> None:
     filename, _, fragment = value.partition("#")
     lines = re.fullmatch(r"L([1-9][0-9]*)(?:-L([1-9][0-9]*))?", fragment)
     if "#" in value and (not lines or lines[2] and int(lines[2]) < int(lines[1])):
         raise ValueError("expected a line reference such as #L3 or #L3-L5")
     if not all(re.fullmatch(r"[\w-][\w.+-]*", part) for part in filename.split("/")):
         raise ValueError("expected an HTTPS URL or a repository-relative path")
+    if historical:
+        # A shallow checkout need not contain the file at that revision.
+        return
     path = ROOT / filename
     if not path.resolve().is_relative_to(ROOT.resolve()) or not path.is_file():
         raise ValueError(f"expected an existing file in the repository: {filename}")
@@ -114,6 +121,7 @@ def load_contributions(
     """Group submissions by task in filename order without changing review status."""
     grouped = {}
     seen = set()
+    ids = set()
     if not directory.exists():
         return grouped
     if directory.is_symlink() or not directory.is_dir():
@@ -129,6 +137,9 @@ def load_contributions(
                 )
             if path.is_symlink() or not path.is_file():
                 raise ValueError("expected a regular contribution file")
+            if path.stem in ids:
+                raise ValueError(f"duplicate submission id {path.stem}")
+            ids.add(path.stem)
             entry = msgspec.convert(read(path), type=Contribution)
             if entry.task not in tasks:
                 raise ValueError(f"unknown task {entry.task}")
@@ -142,3 +153,69 @@ def load_contributions(
         except (ValueError, yaml.YAMLError, OSError) as exc:
             raise ValueError(f"{path.name}: {exc}") from exc
     return grouped
+
+
+def _source(source: dict, entry: dict, submissions: dict, page: dict) -> dict:
+    """Resolve an explicit citation. A commit or task is never a byline."""
+    if not isinstance(source, dict):
+        raise ValueError("expected a source mapping")
+    if set(source) == {"measurement"}:
+        measurement = page["measurements"][source["measurement"]]
+        return dict(source, file="benchmarks/" + measurement["source"]["file"])
+    if set(source) == {"submission"}:
+        key = source["submission"]
+        if not isinstance(key, str) or key not in submissions:
+            raise ValueError(f"unknown submission for this system: {key}")
+        task, submission = submissions[key]
+        if not any(overlaps(a, b) for a in targets(entry) for b in task["sources"]) or (
+            "question" in entry and entry["question"]["id"] != submission["task"]
+        ):
+            raise ValueError(f"submission {key} concerns a different target or task")
+        return dict(
+            source,
+            **{
+                k: submission[k]
+                for k in ("task", "file", "contributors")
+                if k in submission
+            },
+        )
+    if set(source) not in ({"file"}, {"commit", "file"}) or not isinstance(
+        source["file"], str
+    ):
+        raise ValueError("expected a file with optional commit, or a submission id")
+    if "commit" in source and (
+        not isinstance(source["commit"], str)
+        or not re.fullmatch(r"[a-f0-9]{40}", source["commit"])
+    ):
+        raise ValueError("expected the full commit hash")
+    _check_file(source["file"], historical="commit" in source)
+    return source
+
+
+def finding_sources(page: dict, work: dict) -> dict[str, list[dict]]:
+    """Join only the cited submissions, leaving the task's review state intact."""
+    submissions = {
+        Path(entry["file"]).stem: (task, entry)
+        for task in work.values()
+        if task["page"] == page["illustration"]
+        for entry in task.get("contributions", [])
+    }
+    links = {}
+    for note in notes(page):
+        for entry in observations(note):
+            if "sources" not in entry:
+                continue
+            try:
+                sources = entry["sources"]
+                if not isinstance(sources, list) or not sources:
+                    raise ValueError("expected one or more sources")
+                resolved = []
+                for source in sources:
+                    item = _source(source, entry, submissions, page)
+                    if item in resolved:
+                        raise ValueError(f"duplicate source {source}")
+                    resolved.append(item)
+                links[entry["id"]] = resolved
+            except ValueError as exc:
+                raise ValueError(f"{page['path']}#{entry['id']}: {exc}") from exc
+    return links
