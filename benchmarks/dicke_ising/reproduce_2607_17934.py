@@ -782,11 +782,14 @@ def _fig5_convergence_traces() -> dict[str, np.ndarray]:
     return traces
 
 
-def run_stage4_fig5_bench(*, force: bool = False, trials: int = FIG5_TRIALS, shards: int = 1) -> dict[str, Any]:
+def run_stage4_fig5_bench(
+    *, force: bool = False, trials: int = FIG5_TRIALS, shards: int = 1, random_shards: int | None = None
+) -> dict[str, Any]:
     """Compute Stage 4: Fig. 5(b) outer-loop convergence & Fig. 5(c) matched runtime at N=100, J=-0.8.
 
     The timing trials are split into `shards` checkpoint files (a Slurm array runs
-    `--fig5-shard i --fig5-shards n`); missing shards are computed here. The convergence
+    `--fig5-shard i --fig5-shards n`; the random-start reference may use its own
+    `random_shards`, default `shards`); missing shards are computed here. The convergence
     traces of an existing file are kept unless `force`.
     """
     out_path = DATA_DIR / "fig5_conv_runtime.npz"
@@ -801,8 +804,9 @@ def run_stage4_fig5_bench(*, force: bool = False, trials: int = FIG5_TRIALS, sha
 
     def _table(random_reference: bool, columns: tuple[str, ...], prefix: str) -> dict[str, np.ndarray]:
         flat, rows = [], []
-        for shard in range(shards):
-            with np.load(run_fig5_runtime_shard(shard, shards, trials, random_reference)) as d:
+        n = (random_shards or shards) if random_reference else shards
+        for shard in range(n):
+            with np.load(run_fig5_runtime_shard(shard, n, trials, random_reference)) as d:
                 flat.append(d["flat"])
                 rows.append(d["rows"])
         table = np.empty((len(FIG5_GS) * trials, len(columns)))
@@ -1694,6 +1698,9 @@ def main() -> None:
     parser.add_argument("--force", action="store_true", help="Recompute even if cached .npz exists.")
     parser.add_argument("--fig5-trials", type=int, default=FIG5_TRIALS, help="Timed realizations per Fig. 5(c) bar.")
     parser.add_argument("--fig5-shards", type=int, default=1, help="Checkpoint files the Fig. 5(c) trials are split into.")
+    parser.add_argument(
+        "--fig5-random-shards", type=int, help="Checkpoint files of the random-start reference (default: --fig5-shards)."
+    )
     parser.add_argument("--fig5-shard", type=int, help="Only time this Fig. 5(c) shard (for a job array), then exit.")
     parser.add_argument(
         "--fig5-random-reference",
@@ -1719,7 +1726,8 @@ def main() -> None:
             stage_stats["stage3_multi_N"] = run_stage3_multi_N(workers=args.workers, force=args.force)
         if 4 in chosen:
             stage_stats["stage4_fig5"] = run_stage4_fig5_bench(
-                force=args.force, trials=args.fig5_trials, shards=args.fig5_shards
+                force=args.force, trials=args.fig5_trials, shards=args.fig5_shards,
+                random_shards=args.fig5_random_shards,
             )
         if 5 in chosen:
             stage_stats["stage5_fig6"] = run_stage5_fig6_truncation(workers=args.workers, force=args.force)
