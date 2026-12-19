@@ -708,7 +708,6 @@ def test_benchmarks_and_examples_use_only_public_names():
 # Scripts that use a minimizer without looking at its convergence flag, as {file: reason}. Only remove entries.
 UNCHECKED_RESULTS_ALLOWED = {
     "benchmarks/bravyi_gosset/reproduce_1609_00735.py": "edited by an open pull request",
-    "benchmarks/parity_impurity/bench_fig7_anderson_holstein.py": "reports observables of parity solves that were not checked before they returned SolveResult; audit pending",
 }
 RESULT_TYPES = re.compile(r"\bSolveResult\b")
 

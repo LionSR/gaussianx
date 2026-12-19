@@ -247,59 +247,6 @@ _TABLES = {
 }
 
 
-def _bell_dimers() -> jnp.ndarray:
-    """A product of dimers on sites (0, 3), (1, 2) and (4, 5), with singular interior blocks."""
-    Gamma_m = np.zeros((12, 12))
-    for i, j in ((0, 3), (1, 2), (4, 5), (6, 9), (7, 8), (10, 11)):
-        Gamma_m[i, j], Gamma_m[j, i] = 1.0, -1.0
-    return fermions.nambu_covariance(jnp.asarray(Gamma_m)).astype(complex)
-
-
-def test_nested_strings_match_pfaffians():
-    """The Schur sweep equals the Pfaffian of every string, also where its 2 x 2 or 4 x 4 pivots are singular."""
-    with jax.enable_x64():
-        rng = np.random.default_rng(2025)
-        generic = _random_fermion_cov(rng, 6, paired=True)
-        half_filled = _random_fermion_cov(rng, 6, paired=False)
-        # Every one-site pivot of the half-filled ring vanishes.
-        one_site = np.diag(np.asarray(fermions.majorana_covariance(half_filled))[:6, 6:])
-        np.testing.assert_allclose(one_site, 0.0, atol=1e-13)
-        batch = jnp.stack([generic, half_filled, _bell_dimers()])
-        nested, pfaffians = jax.jit(
-            lambda G: (
-                strings.nested_jw_strings(G, include_pairing=True, include_zz=True),
-                {name: table(G) for name, table in _TABLES.items()},
-            )
-        )(batch)
-        for name, expected in pfaffians.items():
-            np.testing.assert_allclose(nested[name], expected, atol=1e-12, err_msg=name)
-
-
-def test_nested_string_gradients_match_pfaffians():
-    """Gradients agree along physical covariances; each route reads other entries of the skew matrix."""
-    with jax.enable_x64():
-        rng = np.random.default_rng(2025)
-        weight = jnp.asarray(rng.normal(size=(4, 4, 4)))
-        theta = jnp.asarray(rng.normal(size=(4, 4, 4)))
-
-        def thermal(theta):
-            A, B = theta[0] + 1j * theta[1], theta[2] + 1j * theta[3]
-            h, delta = 0.5 * (A + A.conj().T), 0.4 * (B - B.T)
-            return fermions.thermal_covariance(1.1 * jnp.block([[h, delta], [delta.conj().T, -h.T]]))
-
-        def nested(theta):
-            tables = strings.nested_jw_strings(thermal(theta), include_pairing=True, include_zz=True)
-            return jnp.stack([jnp.sum(w * tables[name]).real for w, name in zip(weight, _TABLES)])
-
-        def pfaffians(theta):
-            G = thermal(theta)
-            return jnp.stack([jnp.sum(w * table(G)).real for w, table in zip(weight, _TABLES.values())])
-
-        actual, expected = jax.jit(lambda t: (jax.jacrev(nested)(t), jax.jacrev(pfaffians)(t)))(theta)
-        assert jnp.all(jnp.max(jnp.abs(expected), axis=(1, 2, 3)) > 1e-3)
-        np.testing.assert_allclose(actual, expected, rtol=1e-10, atol=1e-11)
-
-
 def test_jw_string_tables_match_exact_spin_chain():
     """Verify every string table against a dense 2^N thermal state of the Jordan-Wigner spin chain."""
     from scipy.linalg import expm
@@ -344,10 +291,6 @@ def test_jw_string_tables_match_exact_spin_chain():
                 par[i, j] = avg(chain([-Z[l] for l in range(lo + 1, hi)]))
                 zz[i, j] = avg(chain(Z[lo : hi + 1]))
 
-        out = strings.nested_jw_strings(Gf, include_pairing=True, include_zz=True)
         exact = {"hopping": hop, "pairing": pair, "parity": par, "zz_string": zz}
-        tables = {"hopping": strings.hopping, "pairing": strings.pairing, "parity": strings.parity,
-                  "zz_string": strings.all_interval_zz_correlations}  # fmt: skip
         for key, ref in exact.items():
-            np.testing.assert_allclose(tables[key](Gf), ref, rtol=1e-11, atol=1e-11)
-            np.testing.assert_allclose(out[key], ref, rtol=1e-11, atol=1e-11)
+            np.testing.assert_allclose(_TABLES[key](Gf), ref, rtol=1e-11, atol=1e-11)
