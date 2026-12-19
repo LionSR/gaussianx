@@ -26,6 +26,7 @@ from gaussianx.operator import (
     fermion_density_density_word,
     fermion_quadratic_word,
 )
+from gaussianx.vqs.gaussian_sum import _pairwise_map
 from gaussianx.vqs import (
     BosonGaussian,
     BosonKet,
@@ -647,6 +648,53 @@ def test_chunked_hamiltonian_matrix_gradient_memory():
         temp_full = full.memory_analysis().temp_size_in_bytes
         temp_chunk = chunked.memory_analysis().temp_size_in_bytes
         assert temp_chunk < 0.2 * temp_full, (temp_chunk, temp_full)
+
+
+@pytest.mark.slow
+def test_hermitian_pair_matrices_match_full_evaluation():
+    """Upper-triangle evaluation of Hermitian pair matrices equals the full one, with gradients."""
+    with jax.enable_x64():
+        N, K, M = 8, 4, 5
+        t_mat = jnp.asarray(ng.lattice.PeriodicLattice.chain(N).hopping_matrix(t=1.0))
+        H_op = Hubbard(t_mat, 2.0)
+        rng = np.random.default_rng(11)
+        branches = jax.tree.map(
+            lambda *xs: jnp.stack(xs),
+            *[
+                SpinSlater(
+                    down=jnp.asarray(_random_unitary(rng, N)[:, :K]),
+                    up=jnp.asarray(_random_unitary(rng, N)[:, :K]),
+                )
+                for _ in range(M)
+            ],
+        )
+        st = GaussianSum(coeffs=jnp.asarray(rng.normal(size=M) + 1j * rng.normal(size=M)), branches=branches)
+
+        for chunk in (None, 4):
+            S_full, H_full = contraction.hamiltonian_matrix(H_op, st, chunk_size=chunk)
+            S_herm, H_herm = contraction.hamiltonian_matrix(H_op, st, chunk_size=chunk, hermitian=True)
+            assert_allclose(S_herm, S_full, atol=1e-14)
+            assert_allclose(H_herm, H_full, atol=1e-13)
+
+        def energy(b, hermitian):
+            S_m, H_m = contraction.hamiltonian_matrix(
+                H_op, GaussianSum(coeffs=st.coeffs, branches=b), chunk_size=4, hermitian=hermitian
+            )
+            c = st.coeffs
+            return jnp.real(jnp.vdot(c, H_m @ c) / jnp.vdot(c, S_m @ c))
+
+        g_full = jax.grad(energy)(branches, False)
+        g_herm = jax.grad(energy)(branches, True)
+        for a, b in zip(jax.tree.leaves(g_herm), jax.tree.leaves(g_full), strict=True):
+            assert_allclose(a, b, atol=1e-12)
+
+        for chunk in (None, 4):
+            S2, H1, H2 = contraction.hamiltonian_squared_matrix(H_op, st, chunk_size=chunk)
+            ref = _pairwise_map(
+                lambda a, b: contraction._overlap_h_h2_pair(H_op, a, b), branches, chunk_size=chunk
+            )
+            for x, y in zip((S2, H1, H2), ref, strict=True):
+                assert_allclose(x, y, atol=1e-12)
 
 
 def test_greedy_fed_growth_and_boson_varpro():

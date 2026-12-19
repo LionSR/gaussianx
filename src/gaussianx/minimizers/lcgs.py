@@ -648,7 +648,10 @@ def minimize_gaussian_sum(
     def _sh_matrix_fn(b):
         m = int(jax.tree.leaves(b)[0].shape[0])
         return hamiltonian_matrix(
-            H, GaussianSum(coeffs=jnp.ones((m,), dtype=c_dtype), branches=b), chunk_size=chunk_size
+            H,
+            GaussianSum(coeffs=jnp.ones((m,), dtype=c_dtype), branches=b),
+            chunk_size=chunk_size,
+            hermitian=True,
         )
 
     def _row_sh_fn(prev_b, new_b):
