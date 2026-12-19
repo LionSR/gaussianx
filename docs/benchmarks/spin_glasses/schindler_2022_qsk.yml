@@ -53,7 +53,8 @@ measurements:
   slope_sizes: { metric: spins, local: '30, 50, 100, 200', paper: '30, 50, 100, 150, 200' }
 
 notes:
-  - note: Compare both coupling variances for the lower panel of Fig. 3
+  - id: note-compare-both-coupling-variances-for-the-lower-panel-of-fig-3
+    note: Compare both coupling variances for the lower panel of Fig. 3
     tags: [s3, c4, inferred, parameters]
     refs: [2204-fig3, 2204-eq21]
     parts:
@@ -67,7 +68,8 @@ notes:
         body: |-
           The `gaussianx` panel plots both ensembles. Treat $1/(2N)$ as inferred from the four sizes.
 
-  - note: Exact comparisons on a coarser field grid
+  - id: note-exact-comparisons-on-a-coarser-field-grid
+    note: Exact comparisons on a coarser field grid
     tags: [sampling, parameters, convergence]
     refs: [2204-fig1, 2204-fig2, 2204-fig6]
     body: |-
@@ -79,7 +81,6 @@ notes:
 
 content:
   - ledger:
-      guide: Figure guide
       columns:
         item: Item
         paper: Paper
@@ -117,7 +118,8 @@ content:
           paper: "`2204.02923`"
           description: Transverse magnetization
           tags: [compared, sampling]
-        - item: All
+        - id: coverage-1-7
+          item: All
           paper: "`2012.12162`"
           description: Purely analytical group-theoretic GCS framework (0 numerical figures/tables)
           tags: [compared]

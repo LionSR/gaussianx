@@ -26,8 +26,7 @@
 
 {% endif %}
 **Source**{% for ref, source in item.sources.items() %} {% if loop.changed(source.arxiv) %}{{ source.authors }} {% endif %}[{{ source.panel }}]({{ source.url }}){% if not loop.last %},{% endif %}{% endfor %}{{ "\n" }}
-{% set fields = report_fields(key,item,protocol) %}
-[Current comparison]({{ link(item) }}) {{ tags(visible_tags(item, "queue")) }} · [`{{ key }}`](#task-{{ key }}){% if item.issue is defined %} · [Discussion #{{ item.issue }}]({{ issues }}/{{ item.issue }}){% elif item.status == "open" %} · [Discuss]({{ report_link(key,item,fields.Claim) }}){% endif %}{{ "\n" }}
+[Current comparison]({{ link(item) }}) {{ tags(visible_tags(item, "queue")) }} · [`{{ key }}`](#task-{{ key }}){% if item.issue is defined and item.status != "open" %} · [Discussion #{{ item.issue }}]({{ issues }}/{{ item.issue }}){% endif %}{{ "\n" }}
 
 </div>
 
@@ -92,7 +91,7 @@
 </div>
 </div>
 {% else %}
-[Browse tasks and copy prompts]({{ public }}benchmarks/queue/) · [Submit a result](contributions/README.md) · [Propose a task]({{ protocol_path }}#propose-a-task)
+[Browse tasks]({{ public }}benchmarks/queue/) · [Contribute evidence](contributions/README.md) · [Propose a task]({{ protocol_path }}#propose-a-task)
 
 {% endif %}
 {% call section(vocabulary()["check"].label) %}{{ rows("check") }}{% endcall %}

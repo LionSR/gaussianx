@@ -25,15 +25,22 @@
 
 {% macro actions(key,item,protocol) %}
 <div class="queue-contribute" data-key="{{ key }}" markdown="0">
-<div class="queue-actions" data-search-exclude="true" hidden>
-<button type="button" class="queue-primary" data-copy-prompt>Copy prompt</button>
-<button type="button" aria-expanded="false" aria-controls="prompt-{{ key }}" data-preview>Preview</button>
-<button type="button" aria-expanded="false" aria-controls="submit-{{ key }}" data-submit>Submit a result</button>
+<div class="queue-actions" data-search-exclude="true">
+{% if item.issue is defined %}
+<a class="queue-primary" href="{{ issues }}/{{ item.issue }}">Join discussion #{{ item.issue }}</a>
+{% else %}
+<a class="queue-primary" href="{{ report_link(key,item,report_fields(key,item,protocol).Claim)|e }}">Report a finding on GitHub</a>
+{% endif %}
+<button type="button" aria-expanded="false" aria-controls="submit-{{ key }}" data-submit hidden>Prepare a pull request</button>
+<noscript><a href="{{ repo }}/tree/main/benchmarks/contributions">Contribute a file</a></noscript>
 </div>
+<div id="submit-{{ key }}" hidden></div>
+<details class="queue-assistant" data-search-exclude="true">
+<summary>Use a coding assistant</summary>
+<button type="button" data-copy-prompt hidden>Copy prompt</button>
 <span role="status" class="queue-feedback"></span>
 <textarea readonly data-search-exclude="true" class="queue-prompt" id="prompt-{{ key }}" aria-label="Prompt for {{ key }}" rows="12" spellcheck="false">{{ contribution_prompt(key,item,protocol)|e }}</textarea>
-<div id="submit-{{ key }}" hidden></div>
-<noscript data-search-exclude="true"><a href="{{ repo }}/tree/main/benchmarks/contributions">Submit a result by pull request</a></noscript>
+</details>
 </div>
 {% endmacro %}
 
@@ -41,33 +48,46 @@
 <div markdown="0">
 <template id="queue-form" data-search-exclude="true">
 <form class="queue-form" autocomplete="off" data-new-file="{{ repo }}/new/main">
-<p>Prepare one file for a pull request. Your draft stays in this tab until you share it. <a href="../protocol/#example" target="_blank" rel="noopener noreferrer">See an example</a></p>
-<label>Evidence
+<p>Describe one comparison. You can review it here before sharing it on GitHub. <a href="../protocol/#example" target="_blank" rel="noopener noreferrer">See an example</a></p>
+<label>What did you find?
+<span class="queue-hint">{{ protocol.fields.Comparison|e }}</span>
+<textarea name="comparison" required rows="3"></textarea></label>
+<label>Where can someone check it?
+<span class="queue-hint">Link to the paper, a saved measurement or a run log.</span>
 <input name="evidence" required placeholder="https://… or benchmarks/…#L3" autocapitalize="off" spellcheck="false"></label>
-{% for field in ("Comparison","Limits") %}
-<label>{{ field }}
-<span class="queue-hint">{{ protocol.fields[field]|e }}</span>
-<textarea name="{{ field|lower }}" required rows="{{ 3 if field == 'Comparison' else 2 }}"></textarea></label>
-{% endfor %}
+<label>What still needs checking?
+<span class="queue-hint">{{ protocol.fields.Limits|e }}</span>
+<textarea name="limits" required rows="2"></textarea></label>
 <div class="queue-people"></div>
-<button type="button" data-add>+ Add contributor credit</button>
-<div><button type="submit" class="queue-primary">Review YAML</button></div>
-<div class="queue-review" hidden>
-<label>File for review <code class="queue-filename"></code>
-<textarea rows="9" readonly spellcheck="false" name="draft"></textarea></label>
-<p>Copy the YAML and paste it into the new file on GitHub. Commit on a branch and open a pull request.</p>
 <div class="queue-actions">
-<button type="button" class="queue-primary" data-copy-yaml>Copy YAML</button>
-<a data-download download>Download</a>
-<a data-new-file target="_blank" rel="noopener noreferrer">Open GitHub ↗</a>
+<button type="submit" class="queue-primary">Review contribution</button>
+<button type="button" data-add>Credit a contributor (optional)</button>
+</div>
+<div class="queue-review" hidden tabindex="-1" role="region" aria-label="Contribution preview">
+<dl>
+<dt>Finding</dt><dd data-value="comparison"></dd>
+<dt>Evidence</dt><dd data-value="evidence"></dd>
+<dt>Limits</dt><dd data-value="limits"></dd>
+<dt hidden>Contributors</dt><dd data-value="contributors" hidden></dd>
+</dl>
+<p>Copy the file, paste it into the GitHub editor and open a pull request from your branch.</p>
+<div class="queue-actions">
+<button type="button" class="queue-primary" data-copy-yaml>Copy file</button>
+<a data-new-file target="_blank" rel="noopener noreferrer">Create file on GitHub</a>
+<a data-download download>Download file</a>
 </div>
 <span class="queue-feedback" role="status"></span>
+<details class="queue-file">
+<summary>View YAML</summary>
+<label><code class="queue-filename"></code>
+<textarea rows="9" readonly spellcheck="false" name="draft"></textarea></label>
+</details>
 </div>
 </form>
 </template>
 <template id="queue-person" data-search-exclude="true">
 <fieldset>
-<legend>Contributor credit</legend>
+<legend>Public credit</legend>
 <span class="queue-hint">Only add details this contributor wants published. A display name is enough.</span>
 <div class="queue-person-fields">
 <label>Display name<input name="name" required></label>

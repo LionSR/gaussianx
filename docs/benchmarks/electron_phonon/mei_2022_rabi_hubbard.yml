@@ -59,7 +59,8 @@ measurements:
   ions: { metric: ions, local: ≤24, paper: 30 }
 
 notes:
-  - note: Reading the panel references in Fig. S10 and the scaling in Sec. VI.B
+  - id: note-reading-the-panel-references-in-fig-s10-and-the-scaling-in-sec-vib
+    note: Reading the panel references in Fig. S10 and the scaling in Sec. VI.B
     collapsed: true
     tags: [s1, c4, labels]
     refs: [figs10, fig3, fig2]
@@ -71,7 +72,8 @@ notes:
         body: |-
           We count the unnumbered supplement headings in order. The second subsection under “Dynamical evolution” (PDF pp. 16–17) writes that collective mode occupations do not follow $(g\delta_k)^2$ (missing division slash; means $(g/\delta_k)^2$) before introducing $\bar{n}_k \sim (\sqrt{N}g/\delta_k)^2$.
 
-  - note: Match the phonon cutoffs and trap calibration
+  - id: note-match-the-phonon-cutoffs-and-trap-calibration
+    note: Match the phonon cutoffs and trap calibration
     collapsed: true
     tags: [basis, parameters]
     refs: [fig2, fig3, figs6, figs8, figs9, figs7]
@@ -89,7 +91,8 @@ notes:
         body: |-
           Published Fig. 3(h, i) and SM [Fig. S7][figs7] plot experimental ion-trap data without theory curves. `gaussianx` supplies zero-cutoff TD-NGSMPS trajectories for $N = 16$ in Fig. 3(h, i), and symmetric instantaneous ground-state baselines ($\pm 300\,\mathrm{Hz}$ bands) plus the exact unitary $N = 2$ Fock ramp in SM Fig. S7. Experimental data additionally include SPAM errors (~2–3%), motional dephasing (hundreds of $\mu\mathrm{s}$), and non-negative cosine-fit offsets at low $g$.
 
-  - note: Check the chain length and convergence of the 16-ion prediction
+  - id: note-check-the-chain-length-and-convergence-of-the-16-ion-prediction
+    note: Check the chain length and convergence of the 16-ion prediction
     collapsed: true
     tags: [size, convergence]
     refs: [fig3, figs5]
@@ -102,9 +105,9 @@ notes:
 
 content:
   - ledger:
-      guide: Figure guide
       rows:
-        - item: Fig. 1
+        - id: coverage-1-1
+          item: Fig. 1
           description: Experimental setup schematic and $^{171}\mathrm{Yb}^+$ 355 nm Raman frequency-comb level diagram
           tags: [schematic]
         - refs: [fig2]
@@ -115,7 +118,8 @@ content:
           description: |-
             Real-time spin–phonon dynamics from $\vert \uparrow, 0\rangle^{\otimes N}$: (a–c) $N = 2$; (d–g) $N = 4$ (including $S(t)$); (h–i) $N = 16$ predictions
           tags: [compared]
-        - item: SM Fig. S1
+        - id: coverage-1-4
+          item: SM Fig. S1
           description: Experimental red-sideband cooling spectroscopy for 16 ions (before vs. after cooling)
           tags: [reference]
           detail: Experimental calibration
@@ -123,11 +127,13 @@ content:
           description: Collective $x$-mode spectrum for $N = 6$ from fitted ion spacings $\Delta z$ (Eq. S3) and lowest/highest mode zooms
           refs: [figs2]
           tags: [compared]
-        - item: SM Fig. S3
+        - id: coverage-1-6
+          item: SM Fig. S3
           description: Experimental 16-ion carrier Raman Rabi oscillations and Gaussian beam profile
           tags: [reference]
           detail: Experimental calibration
-        - item: SM Fig. S4
+        - id: coverage-1-7
+          item: SM Fig. S4
           description: Experimental microwave carrier AC Stark shift spectrum (270 Hz)
           tags: [reference]
           detail: Experimental calibration

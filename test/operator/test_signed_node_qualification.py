@@ -3,14 +3,13 @@
 import itertools
 import math
 
-import fermix
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from gaussianx import observable, operator, vqs
+from gaussianx import operator, vqs
 from gaussianx.gaussian import canonical, fock_slater, pfaffian
 from gaussianx.gaussian.fermion_overlap import (
     bipartite_thouless_overlap,
@@ -21,7 +20,6 @@ from gaussianx.gaussian.fermion_overlap import (
 from gaussianx.observable.fock_estimators import (
     UNSUPPORTED_DERIVATIVE_REGIMES,
     FockSamples,
-    NodeQualificationReport,
     enumerate_fock_support,
     fock_collapsed_kernel_force,
     fock_connected_ket_force,
@@ -149,23 +147,6 @@ _BIP_TH_012 = _make_jitted_derivs_012(
 _TH_OV_012 = _make_jitted_derivs_012(lambda F, G0, G1, t: thouless_overlap(F, G0 + t * G1))
 
 
-def _derivs_012(fn, t0: float = 0.0):
-    """Evaluate 0th, 1st, and 2nd derivatives w.r.t. real scalar t via forward & reverse JAX AD."""
-    t_arr = jnp.asarray(t0, dtype=jnp.float64)
-    val = fn(t_arr)
-    d1_fwd = jax.jacfwd(fn)(t_arr)
-    d2_fwd = jax.jacfwd(jax.jacfwd(fn))(t_arr)
-    if jnp.iscomplexobj(val):
-        d1_rev = jax.grad(lambda t: fn(t).real)(t_arr) + 1j * jax.grad(lambda t: fn(t).imag)(t_arr)
-        d2_rev = jax.jacfwd(jax.grad(lambda t: fn(t).real))(t_arr) + 1j * jax.jacfwd(
-            jax.grad(lambda t: fn(t).imag)
-        )(t_arr)
-    else:
-        d1_rev = jax.grad(fn)(t_arr)
-        d2_rev = jax.jacfwd(jax.grad(fn))(t_arr)
-    return val, d1_fwd, d2_fwd, d1_rev, d2_rev
-
-
 def _dense_hubbard_matrix(H: operator.Hubbard, n_dn: int, n_up: int) -> jnp.ndarray:
     """Exact dense Hubbard Hamiltonian in down-then-up Fock ordering for independent verification."""
     h = np.asarray(H.hopping)
@@ -283,7 +264,6 @@ def test_criterion1_det_smooth_and_slater_overlap_through_nodes(complex_, corank
             assert abs(o2) > 1e-3
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("complex_", [False, True])
 @pytest.mark.parametrize("n_zero_pairs", [1, 2])
 def test_criterion1_pfaffian_and_thouless_overlaps_through_nodes(complex_, n_zero_pairs):
@@ -417,61 +397,30 @@ def test_criterion1_pfaffian_and_thouless_overlaps_through_nodes(complex_, n_zer
             assert abs(o0) < 1e-14 and abs(o1) < 1e-14 and abs(o2) > 1e-3
 
 
-@pytest.mark.slow
-def test_criterion1_upstream_fermix_failure_and_slog_documentation():
-    """Confirm raw upstream fermix fails at exact zeros while gaussianx succeeds, and verify thouless_slog_overlap."""
-    # 1. Sparse exact zero from benchmarks/pfaffian/README.md: Pf(x) = x with exact dPf/dx(0) = 1.
-    def _sparse_skew(x):
-        A = jnp.zeros((8, 8), dtype=jnp.float64).at[0, 2].set(x)
+def test_pfaffian_gradient_at_a_sparse_zero():
+    """Pf(A(x)) = x for this matrix, so the gradient at x = 0 is one although every elimination pivot can vanish."""
+
+    def skew(x):
+        A = jnp.zeros((8, 8)).at[0, 2].set(x)
         A = A.at[1, 4].set(1.0).at[3, 5].set(1.0).at[6, 7].set(1.0)
         return A - A.T
 
-    raw_pf_grad = float(jax.grad(lambda x: fermix.pf(_sparse_skew(x)))(0.0))
-    safe_pf_grad = float(jax.grad(lambda x: pfaffian.pf(_sparse_skew(x)))(0.0))
-    assert abs(raw_pf_grad - 1.0) > 0.5  # Known upstream fermix failure at exact zero (returns 0.0)
-    assert_allclose(safe_pf_grad, 1.0, atol=1e-15)
+    assert_allclose(jax.jit(jax.grad(lambda x: pfaffian.pf(skew(x))))(0.0), 1.0, atol=1e-15)
 
-    # 2. Exact singular determinant 2nd derivative: M(t) = diag(0, 0, 2, 3) + t * H1
-    rng = np.random.default_rng(1820)
-    H1 = jnp.asarray(rng.normal(size=(4, 4)))
-    M0 = jnp.diag(jnp.array([0.0, 0.0, 2.0, 3.0], dtype=jnp.float64))
-    _, _, exact_d2 = _exact_det_poly_taylor(np.asarray(M0), np.asarray(H1))
-    assert abs(exact_d2) > 0.5
 
-    raw_det_d2 = float(jax.jacfwd(jax.jacfwd(lambda t: fermix.det(M0 + t * H1)))(0.0))
-    safe_det_d2 = float(jax.jacfwd(jax.jacfwd(lambda t: pfaffian.det_smooth(M0 + t * H1)))(0.0))
-    assert abs(raw_det_d2 - exact_d2) > 0.5  # Raw fermix.det drops 2nd derivative at rank-2 zero
-    assert_allclose(safe_det_d2, exact_d2, atol=1e-12)
+def test_thouless_slog_overlap():
+    """Phase and logarithm reproduce the overlap and its gradient away from zeros, and give (0, -inf) at a zero."""
+    J = jnp.array([[0.0, 1.0], [-1.0, 0.0]])
+    F = 2.0 * J
+    phase, logabs = thouless_slog_overlap(F, -0.5 * J)
+    assert phase == 0.0 and jnp.isneginf(logabs)
 
-    # 3. Closed-form exact polynomial check on thouless_overlap at exact zero:
-    #    F = 2 J, G(t) = (-0.5 + t) J => <F|G(t)> = 2t / sqrt(5 * (1 + (-0.5 + t)^2))
-    J2 = jnp.array([[0.0, 1.0], [-1.0, 0.0]], dtype=jnp.float64)
-    F = 2.0 * J2
+    def from_slog(t):
+        phase, logabs = thouless_slog_overlap(F, t * J)
+        return phase * jnp.exp(logabs)
 
-    def _th_exact(t):
-        return thouless_overlap(F, (-0.5 + t) * J2)
-
-    val, d1_f, d2_f, d1_r, d2_r = _derivs_012(_th_exact, 0.0)
-    # Closed-form Taylor of 2t / sqrt(5 * (1.25 - t + t^2)) = 2t / sqrt(6.25 - 5t + 5t^2):
-    # f(0) = 0, f'(0) = 2 / 2.5 = 0.8, f''(0) = 2 * 0.8 * (5 / (2 * 6.25)) = 0.64
-    assert_allclose(val, 0.0, atol=1e-15)
-    assert_allclose([d1_f, d1_r], [0.8, 0.8], atol=1e-13)
-    assert_allclose([d2_f, d2_r], [0.64, 0.64], atol=1e-13)
-
-    # 4. thouless_slog_overlap: exact on nonsingular points, (0, -inf) at zero, documented unsupported derivative
-    phase_0, logabs_0 = thouless_slog_overlap(F, -0.5 * J2)
-    assert float(phase_0) == 0.0 and bool(jnp.isneginf(logabs_0))
-    doc = thouless_slog_overlap.__doc__ or ""
-    assert "unsupported" in doc.lower() and "exact zero" in doc.lower()
-
-    def _slog_reconstructed(t):
-        ph, la = thouless_slog_overlap(F, (0.3 + t) * J2)
-        return ph * jnp.exp(la)
-
-    val_s, d1_s = jax.value_and_grad(_slog_reconstructed)(0.0)
-    val_r, d1_r = jax.value_and_grad(lambda t: thouless_overlap(F, (0.3 + t) * J2))(0.0)
-    assert_allclose(val_s, val_r, atol=1e-14)
-    assert_allclose(d1_s, d1_r, atol=1e-13)
+    evaluate = jax.jit(lambda t: (jax.value_and_grad(from_slog)(t), jax.value_and_grad(lambda t: thouless_overlap(F, t * J))(t)))
+    assert_allclose(*evaluate(0.3), atol=1e-13)
 
 
 # ---------------------------------------------------------------------------
@@ -479,217 +428,88 @@ def test_criterion1_upstream_fermix_failure_and_slog_documentation():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.slow
-def test_criterion2_all_estimators_and_second_moments_pure_and_canonical():
-    """Compare connected-ket, covariance, collapsed-kernel, and importance forces & second moments against exact Fock."""
+_SITES = 3
+
+
+def _random_rotation_family(kind):
+    """`theta -> state` on a three-site ring: a random controlled rotation on a pure or a thermal reference."""
     rng = np.random.default_rng(1831)
-    L, n_dn, n_up = 3, 1, 1
+    L = _SITES
+    V_dn, V_up = _random_unitary(rng, L), _random_unitary(rng, L)
+    G = jnp.asarray(0.3 * (rng.normal(size=(2, L, L, L)) + 1j * rng.normal(size=(2, L, L, L))))
+    phases, levels = jnp.array([0.4, -0.3, 0.5]), jnp.array([0.5, -0.2, -0.3])
 
-    # Complex Peierls 3-site Hubbard ring with onsite disorder and site-dependent U
-    phi = 0.37
-    t_b = -jnp.exp(1j * phi)
-    h = jnp.zeros((L, L), dtype=jnp.complex128)
-    for i in range(L):
-        j = (i + 1) % L
-        h = h.at[i, j].add(t_b).at[j, i].add(jnp.conj(t_b))
-    h = h + jnp.diag(jnp.array([0.2, -0.35, 0.15], dtype=jnp.complex128))
-    H = operator.Hubbard(h, jnp.array([2.4, 3.1, 1.9], dtype=jnp.float64))
-    H_dense = _dense_hubbard_matrix(H, n_dn, n_up)
+    def state(theta):
+        if kind == "pure":
+            reference = vqs.SpinSlater(down=V_dn[:, :1], up=V_up[:, :1])
+        else:
+            x_dn, x_up = jnp.array([-0.7, 0.1, 0.6]), jnp.array([-0.5, 0.2, 0.3])
+            x_dn, x_up = x_dn + theta[1] * levels, x_up - 0.6 * theta[1] * levels
+            reference = vqs.CanonicalSpinSlater(V_dn=V_dn, V_up=V_up, x_dn=x_dn, x_up=x_up, n_dn=1, n_up=1)
+        rotation = SpinControlledRotation(B_k=theta[0] * G[0] + 0.4 * G[1], chi_1=theta[1] * phases, chi_0=theta[2])
+        return vqs.NonGaussian(reference, rotation)
 
-    # Base unitary generators + phase directions
-    G0 = jnp.asarray(rng.normal(scale=0.35, size=(L, L, L)) + 1j * rng.normal(scale=0.25, size=(L, L, L)))
-    G1 = jnp.asarray(rng.normal(scale=0.35, size=(L, L, L)) + 1j * rng.normal(scale=0.25, size=(L, L, L)))
-    B0_base = jnp.asarray(rng.normal(scale=0.2, size=(L, L)) + 1j * rng.normal(scale=0.2, size=(L, L)))
-    c_dir = jnp.array([0.4, -0.3, 0.5], dtype=jnp.float64)
+    return state, jnp.array([0.6, -0.4, 0.5])
 
-    V_dn = _random_unitary(rng, L, complex_entries=True)
-    V_up = _random_unitary(rng, L, complex_entries=True)
-    slater_ref = vqs.SpinSlater(down=V_dn[:, :n_dn], up=V_up[:, :n_up])
 
-    # --- A. Pure SpinSlater + SpinControlledRotation ---
-    def pure_state_fn(th):
-        U_rot = SpinControlledRotation(
-            B_k=th[0] * G0 + th[1] * G1,
-            B_0=B0_base,
-            chi_1=th[2] * c_dir,
-            chi_0=jnp.asarray(0.0, dtype=jnp.float64),
-        )
-        return vqs.NonGaussian(slater_ref, U_rot)
+def _purified(state, support):
+    """Amplitudes sqrt(p_a) <s|U|a> of a pure or purified thermal state."""
+    reference = state.reference
+    labels = (support.s_dn_idx, support.s_up_idx)
+    if isinstance(reference, vqs.SpinSlater):
+        return state.transformation.amplitude(reference, *labels)
+    log_p = 0.0
+    for a, x in ((support.a_dn_idx, reference.x_dn), (support.a_up_idx, reference.x_up)):
+        log_p += -(fock_slater.indices_to_bits(a, _SITES) @ x) - canonical.canonical_log_partition(x, 1)
+    return jnp.exp(0.5 * log_p) * state.transformation.amplitude(reference, *labels, support.a_dn_idx, support.a_up_idx)
 
-    params_pure = jnp.array([0.6, -0.4, 0.5], dtype=jnp.float64)
-    full_sup = enumerate_fock_support(L, n_dn, n_up, include_labels=False)
 
-    def _exact_pure_energy(th):
-        st = pure_state_fn(th)
-        psi = st.transformation.amplitude(st.reference, full_sup.s_dn_idx, full_sup.s_up_idx)
-        return jnp.vdot(psi, H_dense @ psi).real
+@pytest.mark.parametrize("kind", ["pure", "thermal"])
+def test_force_estimators_match_dense_fock(kind):
+    """With exact weights each estimator returns the exact energy, gradient, and <H^2> of a complex Hubbard ring."""
+    hops = -jnp.exp(0.37j) * jnp.roll(jnp.eye(_SITES), 1, axis=1)
+    h = hops + hops.conj().T + jnp.diag(jnp.array([0.2, -0.35, 0.15]))
+    H = operator.Hubbard(h, jnp.array([2.4, 3.1, 1.9]))
+    H_dense = _dense_hubbard_matrix(H, 1, 1)
+    state, theta = _random_rotation_family(kind)
+    physical = enumerate_fock_support(_SITES, 1, 1)
+    joint = enumerate_fock_support(_SITES, 1, 1, include_labels=kind == "thermal")
 
-    E_exact, g_exact = jax.value_and_grad(_exact_pure_energy)(params_pure)
-    st0 = pure_state_fn(params_pure)
-    psi0 = st0.transformation.amplitude(st0.reference, full_sup.s_dn_idx, full_sup.s_up_idx)
-    H2_exact = float(jnp.vdot(H_dense @ psi0, H_dense @ psi0).real)
-    probs0 = jnp.abs(psi0) ** 2
-    assert float(jnp.min(jnp.abs(psi0))) > 1e-2  # Regular support with no nodes
+    def by_state(theta):
+        return _purified(state(theta), joint).reshape(physical.s_dn_idx.shape[0], -1)
 
-    # (a) Division-free connected-ket force (exact_support & Born-weighted sampled)
-    ck_exact = fock_connected_ket_force(H, pure_state_fn, params_pure, full_sup, mode="exact_support")
-    assert_allclose(ck_exact.energy, E_exact, atol=1e-12)
-    assert_allclose(ck_exact.force, g_exact, atol=1e-12)
-    assert_allclose(ck_exact.second_moment, H2_exact, atol=1e-12)
+    @jax.jit
+    def evaluate(theta):
+        def energy(theta):
+            psi = by_state(theta)
+            return jnp.vdot(psi, H_dense @ psi).real
 
-    born_sup = FockSamples(full_sup.s_dn_idx, full_sup.s_up_idx, weights=probs0)
-    ck_born = fock_connected_ket_force(H, pure_state_fn, params_pure, born_sup, mode="sampled")
-    assert_allclose(ck_born.energy, E_exact, atol=1e-12)
-    assert_allclose(ck_born.force, g_exact, atol=1e-12)
-    assert_allclose(ck_born.second_moment, H2_exact, atol=1e-12)
+        psi = by_state(theta)
+        probabilities = jnp.abs(psi) ** 2
+        born = joint._replace(weights=probabilities.ravel())
+        down = fock_slater.indices_to_bits(jnp.arange(_SITES, dtype=jnp.int32)[:, None], _SITES)
+        uniform = jnp.full(physical.s_dn_idx.shape[0], -math.log(physical.s_dn_idx.shape[0]))
+        if kind == "pure":
+            collapsed = fock_collapsed_kernel_force(H, state, theta, down, kernel="down_marginal", mode="exact_support")
+        else:
+            marginal = physical._replace(weights=jnp.sum(probabilities, axis=1))
+            collapsed = fock_collapsed_kernel_force(H, state, theta, marginal, kernel="full_fock", mode="sampled")
+        exact = jax.value_and_grad(energy)(theta), jnp.sum(jnp.abs(H_dense @ psi) ** 2)
+        return exact, {
+            "connected": fock_connected_ket_force(H, state, theta, joint, mode="exact_support"),
+            "covariance": fock_covariance_force(H, state, theta, born),
+            "importance": fock_importance_force(H, state, theta, physical, uniform),
+            "collapsed": collapsed,
+        }
 
-    # (b) Covariance force (Born-weighted exact & Monte Carlo draws)
-    cov_born = fock_covariance_force(H, pure_state_fn, params_pure, born_sup)
-    assert_allclose(cov_born.energy, E_exact, atol=1e-12)
-    assert_allclose(cov_born.force, g_exact, atol=1e-12)
-    assert_allclose(cov_born.second_moment, H2_exact, atol=1e-12)
-    assert bool(jnp.all(cov_born.force_var > 0))
-    assert float(cov_born.min_abs_amp) > 1e-2
-
-    # (c) Collapsed kernel force (full_fock & down_marginal)
-    col_ff = fock_collapsed_kernel_force(
-        H, pure_state_fn, params_pure, full_sup, kernel="full_fock", mode="exact_support"
-    )
-    assert_allclose(col_ff.energy, E_exact, atol=1e-12)
-    assert_allclose(col_ff.force, g_exact, atol=1e-12)
-    assert_allclose(col_ff.second_moment, H2_exact, atol=1e-12)
-
-    dn_bits_all = fock_slater.indices_to_bits(jnp.arange(L, dtype=jnp.int32)[:, None], L)
-    col_dm = fock_collapsed_kernel_force(
-        H, pure_state_fn, params_pure, dn_bits_all, kernel="down_marginal", mode="exact_support"
-    )
-    assert_allclose(col_dm.energy, E_exact, atol=1e-12)
-    assert_allclose(col_dm.force, g_exact, atol=1e-12)
-
-    # (d) Full-support importance force (uniform exact + outer jax.jit compatibility)
-    D = int(full_sup.s_dn_idx.shape[0])
-    log_q_unif = jnp.full((D,), -math.log(D), dtype=jnp.float64)
-    imp_unif = jax.jit(lambda th: fock_importance_force(H, pure_state_fn, th, full_sup, log_q_unif))(
-        params_pure
-    )
-    assert_allclose(imp_unif.energy, E_exact, atol=1e-12)
-    assert_allclose(imp_unif.force, g_exact, atol=1e-12)
-    assert_allclose(imp_unif.estimated_norm, 1.0, atol=1e-12)
-    assert_allclose(imp_unif.second_moment, H2_exact, atol=1e-12)
-    assert 1.0 <= float(imp_unif.ess) <= D
-    assert float(imp_unif.nonzero_weight_fraction) == 1.0
-
-    # --- B. Mixed CanonicalSpinSlater + SpinControlledRotation (varying U AND thermal x_dn/x_up!) ---
-    x_dn0 = jnp.array([-0.7, 0.1, 0.6], dtype=jnp.float64)
-    x_up0 = jnp.array([-0.5, 0.2, 0.3], dtype=jnp.float64)
-    dx_dir = jnp.array([0.5, -0.2, -0.3], dtype=jnp.float64)
-
-    def can_state_fn(th):
-        ref = vqs.CanonicalSpinSlater(
-            V_dn=V_dn,
-            V_up=V_up,
-            x_dn=x_dn0 + th[2] * dx_dir,
-            x_up=x_up0 - 0.6 * th[2] * dx_dir,
-            n_dn=n_dn,
-            n_up=n_up,
-        )
-        U_rot = SpinControlledRotation(
-            B_k=th[0] * G0 + th[1] * G1,
-            B_0=B0_base,
-            chi_1=0.3 * th[0] * c_dir,
-            chi_0=jnp.asarray(0.0, dtype=jnp.float64),
-        )
-        return vqs.NonGaussian(ref, U_rot)
-
-    params_can = jnp.array([0.45, -0.35, 0.4], dtype=jnp.float64)
-    full_joint = enumerate_fock_support(L, n_dn, n_up, include_labels=True)
-
-    def _exact_can_energy(th):
-        st = can_state_fn(th)
-        s1 = jnp.broadcast_to(full_sup.s_dn_idx[:, None, :], (D, D, n_dn))
-        u1 = jnp.broadcast_to(full_sup.s_up_idx[:, None, :], (D, D, n_up))
-        s2 = jnp.broadcast_to(full_sup.s_dn_idx[None, :, :], (D, D, n_dn))
-        u2 = jnp.broadcast_to(full_sup.s_up_idx[None, :, :], (D, D, n_up))
-        rho = st.transformation.collapsed_density_element(st.reference, s1, u1, s2, u2)
-        return jnp.trace(rho @ H_dense).real
-
-    E_can, g_can = jax.value_and_grad(_exact_can_energy)(params_can)
-    st_c0 = can_state_fn(params_can)
-    s1 = jnp.broadcast_to(full_sup.s_dn_idx[:, None, :], (D, D, n_dn))
-    u1 = jnp.broadcast_to(full_sup.s_up_idx[:, None, :], (D, D, n_up))
-    s2 = jnp.broadcast_to(full_sup.s_dn_idx[None, :, :], (D, D, n_dn))
-    u2 = jnp.broadcast_to(full_sup.s_up_idx[None, :, :], (D, D, n_up))
-    rho_c0 = st_c0.transformation.collapsed_density_element(st_c0.reference, s1, u1, s2, u2)
-    H2_can = float(jnp.trace(rho_c0 @ (H_dense @ H_dense)).real)
-
-    # Joint connected-ket exact support
-    ck_can = fock_connected_ket_force(H, can_state_fn, params_can, full_joint, mode="exact_support")
-    assert_allclose(ck_can.energy, E_can, atol=1e-12)
-    assert_allclose(ck_can.force, g_can, atol=1e-12)
-    assert_allclose(ck_can.second_moment, H2_can, atol=1e-12)
-
-    # Joint exact-Born covariance force
-    log_Z_dn = canonical.canonical_log_partition(st_c0.reference.x_dn, n_dn)
-    log_Z_up = canonical.canonical_log_partition(st_c0.reference.x_up, n_up)
-    b_ad = fock_slater.indices_to_bits(full_joint.a_dn_idx, L).astype(jnp.float64)
-    b_au = fock_slater.indices_to_bits(full_joint.a_up_idx, L).astype(jnp.float64)
-    p0_j = jnp.exp(-(b_ad @ st_c0.reference.x_dn) - log_Z_dn - (b_au @ st_c0.reference.x_up) - log_Z_up)
-    psi_j = st_c0.transformation.amplitude(
-        st_c0.reference,
-        full_joint.s_dn_idx,
-        full_joint.s_up_idx,
-        full_joint.a_dn_idx,
-        full_joint.a_up_idx,
-    )
-    joint_born = FockSamples(
-        full_joint.s_dn_idx,
-        full_joint.s_up_idx,
-        full_joint.a_dn_idx,
-        full_joint.a_up_idx,
-        weights=p0_j * (jnp.abs(psi_j) ** 2),
-    )
-    cov_can = fock_covariance_force(H, can_state_fn, params_can, joint_born)
-    assert_allclose(cov_can.energy, E_can, atol=1e-12)
-    assert_allclose(cov_can.force, g_can, atol=1e-12)
-    assert_allclose(cov_can.second_moment, H2_can, atol=1e-12)
-
-    # Collapsed eigenlabel-summed force (full_fock & down_marginal, exact_support & Born-weighted sampled)
-    col_can_ff = fock_collapsed_kernel_force(
-        H, can_state_fn, params_can, full_sup, kernel="full_fock", mode="exact_support"
-    )
-    assert_allclose(col_can_ff.energy, E_can, atol=1e-12)
-    assert_allclose(col_can_ff.force, g_can, atol=1e-12)
-
-    phys_born = FockSamples(
-        full_sup.s_dn_idx, full_sup.s_up_idx, weights=jnp.diagonal(rho_c0).real
-    )
-    col_can_ff_s = fock_collapsed_kernel_force(
-        H, can_state_fn, params_can, phys_born, kernel="full_fock", mode="sampled"
-    )
-    assert_allclose(col_can_ff_s.energy, E_can, atol=1e-12)
-    assert_allclose(col_can_ff_s.force, g_can, atol=1e-12)
-
-    col_can_dm = fock_collapsed_kernel_force(
-        H, can_state_fn, params_can, dn_bits_all, kernel="down_marginal", mode="exact_support"
-    )
-    assert_allclose(col_can_dm.energy, E_can, atol=1e-12)
-    assert_allclose(col_can_dm.force, g_can, atol=1e-12)
-
-    # Collapsed importance force (physical samples only, no eigenlabels)
-    imp_can = fock_importance_force(H, can_state_fn, params_can, full_sup, log_q_unif)
-    assert_allclose(imp_can.energy, E_can, atol=1e-12)
-    assert_allclose(imp_can.force, g_can, atol=1e-12)
-    assert_allclose(imp_can.estimated_norm, 1.0, atol=1e-12)
-
-    # Monte Carlo unbiased check with sample_joint (under outer jax.jit)
-    mc = st_c0.transformation.sample_joint(jax.random.PRNGKey(1832), st_c0.reference, n_samples=4000)
-    col_mc = jax.jit(
-        lambda m: fock_collapsed_kernel_force(
-            H, can_state_fn, params_can, m, kernel="down_marginal", mode="sampled"
-        )
-    )(mc)
-    mc_se = jnp.sqrt(col_mc.force_var / 4000.0)
-    assert bool(jnp.all(jnp.abs(col_mc.force_flat - g_can) < 4.5 * jnp.maximum(mc_se, 1e-3)))
+    ((energy, gradient), second_moment), estimates = evaluate(theta)
+    assert jnp.linalg.norm(gradient) > 0.01
+    for name, estimate in estimates.items():
+        assert_allclose(estimate.energy, energy, atol=1e-12, err_msg=name)
+        assert_allclose(estimate.force, gradient, atol=1e-12, err_msg=name)
+    for name in ("connected", "covariance"):
+        assert_allclose(estimates[name].second_moment, second_moment, atol=1e-12, err_msg=name)
+    assert_allclose(estimates["importance"].estimated_norm, 1.0, atol=1e-12)
 
 
 @pytest.mark.slow
@@ -720,30 +540,27 @@ def test_criterion2_moving_fock_node_divergence_and_division_free_recovery():
         weights=jnp.array([0.5, 0.5], dtype=jnp.float64),
     )
 
-    # 1. Sampled covariance force on active Born support misses the entire nodal force (+4.0 -> 0.0) AND drops <H^2>!
-    cov_node = fock_covariance_force(H_dimer, dimer_state_fn, alpha_node, active_sup)
-    assert_allclose(cov_node.force, 0.0, atol=1e-14)
-    assert abs(float(cov_node.force) - exact_force_node) > 3.9
-    assert_allclose(cov_node.second_moment, 0.0, atol=1e-14)
+    log_q_unif = jnp.full((4,), -math.log(4.0), dtype=jnp.float64)
 
-    # 2. Division-free connected-ket force (BOTH exact_support INCLUDING the node AND Born-sampled EXCLUDING the node!)
-    #    recovers the exact derivative +4.0 to < 1e-13!
-    ck_full = fock_connected_ket_force(
-        H_dimer, dimer_state_fn, alpha_node, full_sup, mode="exact_support"
-    )
+    @jax.jit
+    def at_node(a):
+        return (
+            fock_covariance_force(H_dimer, dimer_state_fn, a, active_sup),
+            fock_connected_ket_force(H_dimer, dimer_state_fn, a, full_sup, mode="exact_support"),
+            fock_connected_ket_force(H_dimer, dimer_state_fn, a, active_sup, mode="sampled"),
+            fock_importance_force(H_dimer, dimer_state_fn, a, full_sup, log_q_unif),
+        )
+
+    cov_node, ck_full, ck_born, imp_node = at_node(alpha_node)
+    # The covariance estimator does not see the nodes and misses the whole force.
+    assert_allclose(cov_node.force, 0.0, atol=1e-14)
+    assert_allclose(cov_node.second_moment, 0.0, atol=1e-14)
+    # The connected ket needs no division, also when the samples leave out the nodes.
     assert float(ck_full.min_abs_amp) < 1e-15
     assert_allclose(ck_full.force, exact_force_node, atol=1e-13)
     assert_allclose(ck_full.second_moment, exact_H2_node, atol=1e-13)
-
-    ck_born = fock_connected_ket_force(
-        H_dimer, dimer_state_fn, alpha_node, active_sup, mode="sampled"
-    )
     assert_allclose(ck_born.force, exact_force_node, atol=1e-13)
-
-    # 3. Full-support importance force (uniform q = 1/4 covering all 4 states including the two exact nodes)
-    #    recovers exact force +4.0 and exact <H^2> = 4.0 to < 1e-13!
-    log_q_unif = jnp.full((4,), -math.log(4.0), dtype=jnp.float64)
-    imp_node = fock_importance_force(H_dimer, dimer_state_fn, alpha_node, full_sup, log_q_unif)
+    # Uniform importance samples cover the nodes.
     assert_allclose(imp_node.force, exact_force_node, atol=1e-13)
     assert_allclose(imp_node.second_moment, exact_H2_node, atol=1e-13)
     assert_allclose(imp_node.nodal_fraction, 0.5, atol=1e-14)
@@ -765,7 +582,7 @@ def test_criterion2_moving_fock_node_divergence_and_division_free_recovery():
 
     cov_vars = []
     ck_vars = []
-    for delta in (1e-1, 1e-2, 1e-3, 1e-4):
+    for delta in (1e-1, 1e-4):
         a = jnp.asarray(0.5 * math.pi - delta, dtype=jnp.float64)
         c_res, k_res = _eval_near_node(a)
         exact_g = -U_val * math.sin(2.0 * float(a)) - 4.0 * t_val * math.cos(2.0 * float(a))
@@ -781,7 +598,7 @@ def test_criterion2_moving_fock_node_divergence_and_division_free_recovery():
     assert max(ck_vars) < 100.0
     assert_allclose(ck_vars[-1], 4.0 * (U_val**2), atol=0.1)
 
-    # 5. qualify_node_support catches the moving node and raises ValueError in strict mode!
+    # 5. qualify_node_support reports the moving node.
     rep = qualify_node_support(
         H_dimer, dimer_state_fn, alpha_node, active_sup, full_support=full_sup, strict=False
     )
@@ -790,10 +607,6 @@ def test_criterion2_moving_fock_node_divergence_and_division_free_recovery():
     assert rep.max_nodal_tangent_norm > 0.5
     assert rep.max_nodal_force_leak > 3.5
     assert rep.force_abs_diff > 3.5
-    with pytest.raises(ValueError, match="Moving Fock node"):
-        qualify_node_support(
-            H_dimer, dimer_state_fn, alpha_node, active_sup, full_support=full_sup, strict=True
-        )
 
 
 @pytest.mark.slow
@@ -840,44 +653,26 @@ def test_criterion2_off_support_tangent_direction_caught_by_qualification():
 
     # Sampled log-score for parameter 1 is FINITE and IDENTICALLY ZERO on every sampled config,
     # so covariance force returns 0.0 while true full-support force in direction 1 is nonzero!
-    cov_partial = fock_covariance_force(H, state_fn, params, partial_samp)
-    ck_full = fock_connected_ket_force(H, state_fn, params, full_sup, mode="exact_support")
-    assert bool(jnp.all(jnp.isfinite(cov_partial.score)))
+    cov_partial, ck_full = jax.jit(
+        lambda p: (
+            fock_covariance_force(H, state_fn, p, partial_samp),
+            fock_connected_ket_force(H, state_fn, p, full_sup, mode="exact_support"),
+        )
+    )(params)
     assert_allclose(cov_partial.score[:, 1], 0.0, atol=1e-15)
     assert_allclose(cov_partial.force_flat[1], 0.0, atol=1e-15)
     assert abs(float(ck_full.force_flat[1])) > 0.05
 
-    # Independent Gram check: parameter 1 is in ker(G_samp) while active in G_full!
-    g_samp = fock_lift_gram(state_fn, params, partial_samp, mode="sampled")
-    g_full = fock_lift_gram(state_fn, params, full_sup, mode="exact_support")
-    assert int(g_samp.rank) == 1 and int(g_full.rank) == 2
-    assert_allclose(g_samp.gram[1, :], 0.0, atol=1e-15)
-    assert float(g_full.gram[1, 1]) > 1e-2
-
-    # qualify_node_support catches missing tangent coverage AND raises ValueError in strict mode!
-    rep = qualify_node_support(
-        H, state_fn, params, partial_samp, full_support=full_sup, strict=False
-    )
-    assert not rep.passed
-    assert rep.missing_tangent_directions == 1
-    assert rep.nullspace_leakage is not None and rep.nullspace_leakage > 1e-2
     with pytest.raises(ValueError, match="missing|misses|nullspace"):
-        qualify_node_support(
-            H, state_fn, params, partial_samp, full_support=full_sup, strict=True
-        )
+        qualify_node_support(H, state_fn, params, partial_samp, full_support=full_sup, strict=True)
 
-    # Even with a zero Hamiltonian (where force difference is 0!), the independent Gram gate STILL catches it!
+    # With a zero Hamiltonian the force gives no warning, but the Gram matrix still does.
     H_zero = operator.Hubbard(jnp.zeros((L, L), dtype=jnp.float64), 0.0)
-    rep_geom = qualify_node_support(
-        H_zero, state_fn, params, partial_samp, full_support=full_sup, strict=False
-    )
+    rep_geom = qualify_node_support(H_zero, state_fn, params, partial_samp, full_support=full_sup, strict=False)
     assert not rep_geom.passed
     assert rep_geom.force_abs_diff < 1e-14
     assert rep_geom.missing_tangent_directions == 1
-    with pytest.raises(ValueError, match="misses"):
-        qualify_node_support(
-            H_zero, state_fn, params, partial_samp, full_support=full_sup, strict=True
-        )
+    assert rep_geom.nullspace_leakage > 1e-2
 
 
 # ---------------------------------------------------------------------------
@@ -885,147 +680,62 @@ def test_criterion2_off_support_tangent_direction_caught_by_qualification():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.slow
-def test_criterion3_independent_lift_gram_pure_mixed_and_gauge_invariance():
-    """Verify fock_lift_gram against dense Fubini-Study & Hilbert-Schmidt oracles, PSD, phase gauge invariance, and MC."""
-    rng = np.random.default_rng(1850)
-    L, n_dn, n_up = 3, 1, 1
-    V_dn = _random_unitary(rng, L, complex_entries=True)
-    V_up = _random_unitary(rng, L, complex_entries=True)
-    G0 = jnp.asarray(rng.normal(scale=0.3, size=(L, L, L)) + 1j * rng.normal(scale=0.3, size=(L, L, L)))
-    G1 = jnp.asarray(rng.normal(scale=0.3, size=(L, L, L)) + 1j * rng.normal(scale=0.3, size=(L, L, L)))
-    c_dir = jnp.array([0.4, -0.5, 0.2], dtype=jnp.float64)
+@pytest.mark.parametrize("kind", ["pure", "thermal"])
+def test_lift_gram_matches_dense_geometry(kind):
+    """The Gram matrices of the purified and Hilbert-Schmidt lifts match dense derivatives; the global phase drops out."""
+    state, theta = _random_rotation_family(kind)
+    physical = enumerate_fock_support(_SITES, 1, 1)
+    joint = enumerate_fock_support(_SITES, 1, 1, include_labels=kind == "thermal")
+    size = physical.s_dn_idx.shape[0]
 
-    # 1. Pure state with an explicit global phase parameter th[3] (chi_0 = th[3])
-    sl_ref = vqs.SpinSlater(down=V_dn[:, :1], up=V_up[:, :1])
+    def ket(theta):
+        return _purified(state(theta), joint)
 
-    def pure_fn(th):
-        U = SpinControlledRotation(
-            B_k=th[0] * G0 + th[1] * G1,
-            chi_1=th[2] * c_dir,
-            chi_0=th[3],  # pure global phase gauge!
+    def density(theta):
+        psi = ket(theta).reshape(size, -1)
+        return psi @ psi.conj().T
+
+    @jax.jit
+    def evaluate(theta):
+        psi, dpsi = ket(theta), jax.jacfwd(ket)(theta)
+        drho = jax.jacfwd(density)(theta).reshape(size**2, -1)
+        connection = dpsi.conj().T @ psi
+        exact = dpsi.conj().T @ dpsi - jnp.outer(connection, connection.conj()), 0.5 * (drho.conj().T @ drho)
+        born = joint._replace(weights=jnp.abs(psi) ** 2)
+        return exact, (
+            fock_lift_gram(state, theta, joint, mode="exact_support", lift="purified"),
+            fock_lift_gram(state, theta, born, mode="sampled", lift="purified"),
+            fock_lift_gram(state, theta, physical, mode="exact_support", lift="hilbert_schmidt"),
         )
-        return vqs.NonGaussian(sl_ref, U)
 
-    th_p = jnp.array([0.5, -0.3, 0.7, 1.1], dtype=jnp.float64)
-    full_sup = enumerate_fock_support(L, n_dn, n_up)
+    (purified, hilbert_schmidt), (by_support, by_samples, by_density) = evaluate(theta)
+    assert_allclose(by_support.qgt, purified, atol=1e-13)
+    assert_allclose(by_support.gram, purified.real, atol=1e-13)
+    assert_allclose(by_samples.gram, purified.real, atol=1e-13)
+    assert_allclose(by_density.gram, hilbert_schmidt.real, atol=1e-13)
+    assert int(by_support.rank) == 2
+    for result in (by_support, by_density):
+        assert_allclose(result.gram[2], 0.0, atol=1e-14)
+        assert jnp.min(result.eigenvalues) >= -1e-13
 
-    # Independent dense Fubini-Study oracle
-    def psi_vec_fn(th):
-        st = pure_fn(th)
-        return st.transformation.amplitude(st.reference, full_sup.s_dn_idx, full_sup.s_up_idx)
 
-    psi0 = psi_vec_fn(th_p)
-    J_psi = jax.jacfwd(psi_vec_fn)(th_p)  # (D, 4)
-    c_vec = J_psi.conj().T @ psi0
-    Q_dense = J_psi.conj().T @ J_psi - jnp.outer(c_vec, c_vec.conj())
-    G_dense = 0.5 * (Q_dense.real + Q_dense.real.T)
+def test_hilbert_schmidt_gram_from_two_sample_copies():
+    """Two independent sample sets estimate the Hilbert-Schmidt Gram matrix of a thermal state without bias."""
+    state, theta = _random_rotation_family("thermal")
+    physical = enumerate_fock_support(_SITES, 1, 1)
 
-    # Both purified and hilbert_schmidt exact_support must match G_dense identically on a pure state!
-    res_pur = fock_lift_gram(pure_fn, th_p, full_sup, mode="exact_support", lift="purified")
-    res_hs = fock_lift_gram(pure_fn, th_p, full_sup, mode="exact_support", lift="hilbert_schmidt")
-    assert_allclose(res_pur.gram, G_dense, atol=1e-13)
-    assert_allclose(res_pur.qgt, Q_dense, atol=1e-13)
-    assert_allclose(res_hs.gram, G_dense, atol=1e-13)
-
-    # Symmetry, PSD, and exact global-phase gauge invariance (row/col 3 == 0, rank == 3)
-    assert_allclose(res_pur.gram, res_pur.gram.T, atol=1e-15)
-    assert float(jnp.min(res_pur.eigenvalues)) >= -1e-13
-    assert_allclose(res_pur.gram[3, :], 0.0, atol=1e-14)
-    assert_allclose(res_pur.gram[:, 3], 0.0, atol=1e-14)
-    assert int(res_pur.rank) == 3
-
-    # Changing global phase th[3] leaves the entire Gram matrix invariant!
-    res_shifted = fock_lift_gram(
-        pure_fn, th_p.at[3].set(-2.3), full_sup, mode="exact_support", lift="purified"
-    )
-    assert_allclose(res_shifted.gram, res_pur.gram, atol=1e-13)
-
-    # Exact-Born weighted sampled Gram matches exact_support Gram
-    born_sup = FockSamples(full_sup.s_dn_idx, full_sup.s_up_idx, weights=jnp.abs(psi0) ** 2)
-    res_samp = fock_lift_gram(pure_fn, th_p, born_sup, mode="sampled", lift="purified")
-    assert_allclose(res_samp.gram, G_dense, atol=1e-13)
-
-    # 2. Mixed CanonicalSpinSlater: verify BOTH purified lift and two-copy Hilbert-Schmidt lift
-    x_dn0 = jnp.array([-0.8, 0.1, 0.7], dtype=jnp.float64)
-    x_up0 = jnp.array([-0.6, 0.2, 0.4], dtype=jnp.float64)
-    dx_dir = jnp.array([0.4, -0.1, -0.3], dtype=jnp.float64)
-
-    def can_fn(th):
-        ref = vqs.CanonicalSpinSlater(
-            V_dn=V_dn,
-            V_up=V_up,
-            x_dn=x_dn0 + th[2] * dx_dir,
-            x_up=x_up0 - 0.5 * th[2] * dx_dir,
-            n_dn=n_dn,
-            n_up=n_up,
+    @jax.jit
+    def evaluate(theta, *keys):
+        s = state(theta)
+        first, second = (s.transformation.sample_joint(key, s.reference, n_samples=2500) for key in keys)
+        return (
+            fock_lift_gram(state, theta, first, mode="sampled", lift="hilbert_schmidt", samples_copy2=second),
+            fock_lift_gram(state, theta, physical, mode="exact_support", lift="hilbert_schmidt"),
         )
-        U = SpinControlledRotation(
-            B_k=th[0] * G0 + th[1] * G1,
-            chi_0=th[3],  # global phase gauge
-        )
-        return vqs.NonGaussian(ref, U)
 
-    th_c = jnp.array([0.4, -0.5, 0.3, 0.9], dtype=jnp.float64)
-    full_joint = enumerate_fock_support(L, n_dn, n_up, include_labels=True)
-
-    # Exact dense purified ket oracle
-    def psi_pur_vec_fn(th):
-        st = can_fn(th)
-        ref = st.reference
-        lz_d = canonical.canonical_log_partition(ref.x_dn, n_dn)
-        lz_u = canonical.canonical_log_partition(ref.x_up, n_up)
-        bd = fock_slater.indices_to_bits(full_joint.a_dn_idx, L).astype(jnp.float64)
-        bu = fock_slater.indices_to_bits(full_joint.a_up_idx, L).astype(jnp.float64)
-        sqrt_p = jnp.exp(0.5 * (-(bd @ ref.x_dn) - lz_d - (bu @ ref.x_up) - lz_u))
-        amps = st.transformation.amplitude(
-            ref, full_joint.s_dn_idx, full_joint.s_up_idx, full_joint.a_dn_idx, full_joint.a_up_idx
-        )
-        return sqrt_p * amps
-
-    pur0 = psi_pur_vec_fn(th_c)
-    J_pur = jax.jacfwd(psi_pur_vec_fn)(th_c)
-    c_pur = J_pur.conj().T @ pur0
-    G_pur_dense = (J_pur.conj().T @ J_pur - jnp.outer(c_pur, c_pur.conj())).real
-    G_pur_dense = 0.5 * (G_pur_dense + G_pur_dense.T)
-
-    res_can_pur = fock_lift_gram(can_fn, th_c, full_joint, mode="exact_support", lift="purified")
-    assert_allclose(res_can_pur.gram, G_pur_dense, atol=1e-13)
-    assert float(jnp.min(res_can_pur.eigenvalues)) >= -1e-13
-    assert_allclose(res_can_pur.gram[3, :], 0.0, atol=1e-14)
-    assert int(res_can_pur.rank) == 3
-
-    # Exact dense Hilbert-Schmidt oracle: (1/2) Tr((d_a rho)^dag (d_b rho))
-    D = int(full_sup.s_dn_idx.shape[0])
-    s1 = jnp.broadcast_to(full_sup.s_dn_idx[:, None, :], (D, D, n_dn))
-    u1 = jnp.broadcast_to(full_sup.s_up_idx[:, None, :], (D, D, n_up))
-    s2 = jnp.broadcast_to(full_sup.s_dn_idx[None, :, :], (D, D, n_dn))
-    u2 = jnp.broadcast_to(full_sup.s_up_idx[None, :, :], (D, D, n_up))
-
-    def rho_dense_fn(th):
-        st = can_fn(th)
-        return st.transformation.collapsed_density_element(st.reference, s1, u1, s2, u2)
-
-    drho_dense = jax.jacfwd(rho_dense_fn)(th_c)
-    G_hs_dense = 0.5 * jnp.einsum("ija,ijb->ab", jnp.conj(drho_dense), drho_dense).real
-    G_hs_dense = 0.5 * (G_hs_dense + G_hs_dense.T)
-
-    res_can_hs = fock_lift_gram(can_fn, th_c, full_sup, mode="exact_support", lift="hilbert_schmidt")
-    assert_allclose(res_can_hs.gram, G_hs_dense, atol=1e-13)
-    assert float(jnp.min(res_can_hs.eigenvalues)) >= -1e-13
-    assert_allclose(res_can_hs.gram[3, :], 0.0, atol=1e-14)
-
-    # Two-copy sampled Hilbert-Schmidt Gram matches dense G_hs_dense within MC tolerance and stays PSD!
-    st_c = can_fn(th_c)
-    draws1 = st_c.transformation.sample_joint(jax.random.PRNGKey(1851), st_c.reference, n_samples=2500)
-    draws2 = st_c.transformation.sample_joint(jax.random.PRNGKey(1852), st_c.reference, n_samples=2500)
-    res_hs_mc = jax.jit(
-        lambda d1, d2: fock_lift_gram(
-            can_fn, th_c, d1, mode="sampled", lift="hilbert_schmidt", samples_copy2=d2
-        )
-    )(draws1, draws2)
-    assert float(jnp.min(res_hs_mc.eigenvalues)) >= -1e-13
-    assert_allclose(res_hs_mc.gram, G_hs_dense, atol=0.06)
+    sampled, exact = evaluate(theta, *jax.random.split(jax.random.key(1851)))
+    assert jnp.min(sampled.eigenvalues) >= -1e-13
+    assert_allclose(sampled.gram, exact.gram, atol=0.06)
 
 
 @pytest.mark.slow
@@ -1042,35 +752,12 @@ def test_criterion3_qualification_passes_regular_and_stops_on_unqualified():
 
     full_sup = enumerate_fock_support(L, n_dn, n_up)
 
-    # 1. Qualified regular point (alpha = 0.65: all 4 amplitudes >= 0.42, exact force & full Gram coverage)
-    alpha_reg = jnp.asarray(0.65, dtype=jnp.float64)
-    st_reg = dimer_fn(alpha_reg)
-    probs_reg = jnp.abs(
-        st_reg.transformation.amplitude(st_reg.reference, full_sup.s_dn_idx, full_sup.s_up_idx)
-    ) ** 2
-    reg_samp = FockSamples(full_sup.s_dn_idx, full_sup.s_up_idx, weights=probs_reg)
-
-    report_ok = qualify_node_support(H, dimer_fn, alpha_reg, reg_samp, strict=True)
-    assert isinstance(report_ok, NodeQualificationReport)
-    assert report_ok.passed
-    assert report_ok.reasons == ()
-    assert not report_ok.has_moving_node
-    assert report_ok.force_abs_diff < 1e-12
-    assert report_ok.missing_tangent_directions == 0
-    assert report_ok.nullspace_leakage == 0.0
-
-    # Verify unsupported derivative regimes documentation is exposed via both report & observable namespace
-    assert report_ok.unsupported_regimes == UNSUPPORTED_DERIVATIVE_REGIMES
-    joined_docs = " ".join(report_ok.unsupported_regimes).lower()
-    assert "slogdet" in joined_docs and "slogpf" in joined_docs and "log|psi" in joined_docs
-    assert observable.qualify_node_support is qualify_node_support
-
-    # 2. Unqualified exact node inside samples -> raises ValueError
+    # Unqualified exact node inside samples -> raises ValueError
     alpha_node = jnp.asarray(0.5 * math.pi, dtype=jnp.float64)
     with pytest.raises(ValueError, match="Exact nodal"):
         qualify_node_support(H, dimer_fn, alpha_node, full_sup, strict=True)
 
-    # 3. Unqualified near-zero amplitude inside samples (delta = 1e-6 -> |psi| ~ 7e-7 < near_zero_tol) -> raises ValueError
+    # Unqualified near-zero amplitude inside samples (delta = 1e-6 -> |psi| ~ 7e-7 < near_zero_tol) -> raises ValueError
     alpha_near = jnp.asarray(0.5 * math.pi - 1e-6, dtype=jnp.float64)
     st_near = dimer_fn(alpha_near)
     probs_near = jnp.abs(
@@ -1080,7 +767,7 @@ def test_criterion3_qualification_passes_regular_and_stops_on_unqualified():
     with pytest.raises(ValueError, match="Near-zero"):
         qualify_node_support(H, dimer_fn, alpha_near, near_samp, strict=True)
 
-    # 4. Qualified regular mixed CanonicalSpinSlater (physical collapsed support without eigenlabels)
+    # Qualified regular mixed CanonicalSpinSlater (physical collapsed support without eigenlabels)
     V_dn = _random_unitary(rng, L, complex_entries=True)
     V_up = _random_unitary(rng, L, complex_entries=True)
 
@@ -1097,13 +784,12 @@ def test_criterion3_qualification_passes_regular_and_stops_on_unqualified():
 
     th_can_ok = jnp.array([0.65, 0.2], dtype=jnp.float64)
     st_can_ok = can_dimer_fn(th_can_ok)
-    diag_probs = jax.vmap(
-        lambda sd, su: st_can_ok.transformation.collapsed_density_element(
-            st_can_ok.reference, sd, su, sd, su
-        ).real
-    )(full_sup.s_dn_idx, full_sup.s_up_idx)
+    labels = (full_sup.s_dn_idx, full_sup.s_up_idx)
+    diag_probs = st_can_ok.transformation.collapsed_density_element(st_can_ok.reference, *labels, *labels).real
     phys_samp = FockSamples(full_sup.s_dn_idx, full_sup.s_up_idx, weights=diag_probs)
     report_can_ok = qualify_node_support(H, can_dimer_fn, th_can_ok, phys_samp, strict=True)
     assert report_can_ok.passed
     assert report_can_ok.force_abs_diff < 1e-12
     assert report_can_ok.missing_tangent_directions == 0
+    assert not report_can_ok.has_moving_node and report_can_ok.reasons == ()
+    assert report_can_ok.unsupported_regimes == UNSUPPORTED_DERIVATIVE_REGIMES

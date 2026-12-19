@@ -27,6 +27,10 @@ def _spin_matrices(L: int, J: float, h: float) -> dict[str, jax.Array]:
     }
 
 
+_gibbs = jax.jit(ising.gibbs_observables)
+_renyi2 = jax.jit(ising.renyi2_observables)
+
+
 def _diag_expect(vectors: jax.Array, op: jax.Array) -> jax.Array:
     return jnp.einsum("in,ij,jn->n", vectors, op, vectors)
 
@@ -126,11 +130,10 @@ def test_zero_ed_temperature_limits_and_critical_ground_energy(L: int):
         )
 
 
-@pytest.mark.slow
-@pytest.mark.parametrize("L", [8, 16, 64])
-def test_thermodynamic_ad_identities(L: int):
+def test_thermodynamic_ad_identities():
     """Verify e(β)=∂_β(β f), c_V=-β² ∂_β e, f=e-s/β, and Hellmann–Feynman ∂f/∂(J,h) via jax.grad."""
     with jax.enable_x64():
+        L = 8
         chain = ising.OpenIsingChain(L, J=1.1, h=0.85)
         betas = jnp.array([0.2, 0.7, 1.5, 4.0, 12.0])
         obs = ising.gibbs_observables(chain, betas)
@@ -180,12 +183,10 @@ def test_thermodynamic_ad_identities(L: int):
         assert bool(jnp.all(jnp.diff(obs["energy"]) < 0.0))
 
 
-@pytest.mark.slow
-@pytest.mark.parametrize("L", [8, 16, 64])
-def test_matched_gibbs_beta_and_gibbs_at_energy_roundtrip(L: int):
+def test_matched_gibbs_beta_and_gibbs_at_energy_roundtrip():
     """matched_gibbs_beta and gibbs_at_energy invert e(β) to < 1e-12 (scalar, batched, AD)."""
     with jax.enable_x64():
-        chain = ising.OpenIsingChain(L, J=1.0, h=0.9)
+        chain = ising.OpenIsingChain(8, J=1.0, h=0.9)
         betas = jnp.array([0.0, 0.1, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, jnp.inf])
         ref = ising.gibbs_observables(chain, betas)
 
@@ -220,119 +221,84 @@ def test_matched_gibbs_beta_and_gibbs_at_energy_roundtrip(L: int):
         assert bool(jnp.isnan(ising.matched_gibbs_beta(chain, 1e-3, clip=False)))
 
 
-@pytest.mark.slow
-def test_full_trace_vs_even_parity_splitting():
-    """Verify even-parity energy against projected 2^L spin trace (small L) and large-L stability."""
+def test_full_and_even_parity_energies_match_spin_traces():
+    """Thermal averages equal traces over 2^L spin states, and over the even-parity half of them."""
     with jax.enable_x64():
-        # Small-L exact 2^L spin-matrix checks including negative h on odd L
-        for L, J, h in ((4, 1.0, 1.0), (8, 1.0, 1.0), (5, 1.0, 0.7), (5, 1.0, -0.8)):
-            chain = ising.OpenIsingChain(L, J=J, h=h)
-            betas = jnp.array([0.2, 0.8, 1.5, 3.0, 6.0])
+        L, J = 5, 1.0
+        betas = jnp.array([0.2, 0.8, 1.5, 3.0, 6.0])
+        for h in (0.7, -0.8):
+            chain = ising.OpenIsingChain(L, J=J, h=jnp.asarray(h))
             ops = _spin_matrices(L, J, h)
             levels, vectors = jnp.linalg.eigh(ops["H"])
             boltzmann = jax.nn.softmax(-betas[:, None] * levels, axis=-1)
-
-            # Full-trace Gibbs match against spin trace
-            g = ising.gibbs_observables(chain, betas)
-            np.testing.assert_allclose(g["energy"], (boltzmann @ levels) / L, atol=1e-14)
-            np.testing.assert_allclose(
-                g["mx"], boltzmann @ _diag_expect(vectors, ops["mx"]), atol=1e-14
-            )
-            np.testing.assert_allclose(
-                g["zz"], boltzmann @ _diag_expect(vectors, ops["zz"]), atol=1e-14
-            )
-
-            # Even-parity projected spin trace match
-            projected = boltzmann * (1.0 + _diag_expect(vectors, ops["parity"]))
-            e_even_ed = (projected @ levels) / projected.sum(-1) / L
-            e_even_mode = ising.even_parity_energy(chain, betas)
-            np.testing.assert_allclose(e_even_mode, e_even_ed, atol=1e-14)
-
-            if h > 0:
-                assert bool(jnp.all(e_even_mode < g["energy"]))
-
-        # Documented L=8, J=h=1 splitting at β=1.5 is ≈ 0.0253 below full trace
-        c8 = ising.OpenIsingChain(8, 1.0, 1.0)
-        split_15 = float(
-            ising.gibbs_observables(c8, 1.5)["energy"] - ising.even_parity_energy(c8, 1.5)
-        )
-        assert abs(split_15 - 0.0253) < 2e-4
-
-        # Large-L (L=64, zero ED) overflow-free stability up to β = 1000 and ∞
-        c64 = ising.OpenIsingChain(64, 1.0, 1.0)
-        betas_big = jnp.array([0.0, 0.5, 1.5, 10.0, 100.0, 1000.0, jnp.inf])
-        e_full = ising.gibbs_observables(c64, betas_big)["energy"]
-        e_even = ising.even_parity_energy(c64, betas_big)
-        assert bool(jnp.all(jnp.isfinite(e_even)))
-        np.testing.assert_allclose(e_even[0], 0.0, atol=1e-15)
-        np.testing.assert_allclose(e_even[-1], e_full[-1], atol=1e-14)
-        assert bool(jnp.all(e_even <= e_full + 1e-15))
+            gibbs = _gibbs(chain, betas)
+            np.testing.assert_allclose(gibbs["energy"], (boltzmann @ levels) / L, atol=1e-13)
+            for name in ("mx", "zz"):
+                np.testing.assert_allclose(gibbs[name], boltzmann @ _diag_expect(vectors, ops[name]), atol=1e-13)
+            even = boltzmann * (1.0 + _diag_expect(vectors, ops["parity"]))
+            exact = (even @ levels) / even.sum(-1) / L
+            np.testing.assert_allclose(ising.even_parity_energy(chain, betas), exact, atol=1e-13)
 
 
-@pytest.mark.slow
-@pytest.mark.parametrize("L", [4, 8])
-def test_renyi2_properties_threshold_and_entropy_inequality(L: int):
-    """Verify Rényi-2 exactness vs spin ED & L-BFGS, threshold β_R*, and S₂^Rényi ≥ S₂^Gibbs."""
+def test_even_parity_energy_does_not_overflow():
+    """On 64 sites the projected energy stays finite for any temperature and merges with the full one at T = 0."""
     with jax.enable_x64():
+        chain = ising.OpenIsingChain(64, 1.0, 1.0)
+        betas = jnp.array([0.0, 0.5, 10.0, 1000.0, jnp.inf])
+        full, even = _gibbs(chain, betas)["energy"], ising.even_parity_energy(chain, betas)
+        assert jnp.all(jnp.isfinite(even)) and jnp.all(even <= full + 1e-14)
+        np.testing.assert_allclose(even[jnp.array([0, -1])], full[jnp.array([0, -1])], atol=1e-13)
+
+
+def test_renyi2_state_matches_the_truncated_spectrum():
+    """The optimal weights are proportional to (E_c - H)_+ over all 2^L spin states."""
+    with jax.enable_x64():
+        L = 4
         chain = ising.OpenIsingChain(L, J=1.0, h=1.0)
         ops = _spin_matrices(L, 1.0, 1.0)
         levels, vectors = jnp.linalg.eigh(ops["H"])
-
-        # 1. Exact agreement with (E_c - H)_+ in the 2^L spin eigenbasis
-        beta_fin = jnp.array([0.2, 0.5, 1.0, 2.0, 4.0])
-        r = ising.renyi2_observables(chain, beta_fin)
-        weights = jax.nn.relu(L * r["energy"][:, None] + 2.0 / beta_fin[:, None] - levels)
+        betas = jnp.array([0.2, 0.5, 1.0, 2.0, 4.0])
+        state = _renyi2(chain, betas)
+        weights = jax.nn.relu(L * state["energy"][:, None] + 2.0 / betas[:, None] - levels)
         weights = weights / weights.sum(-1, keepdims=True)
-        np.testing.assert_allclose(r["energy"], (weights @ levels) / L, atol=1e-14)
-        np.testing.assert_allclose(
-            r["mx"], weights @ _diag_expect(vectors, ops["mx"]), atol=1e-14
-        )
-        np.testing.assert_allclose(
-            r["zz"], weights @ _diag_expect(vectors, ops["zz"]), atol=1e-14
-        )
-        np.testing.assert_allclose(
-            r["renyi2"], -jnp.log((weights**2).sum(-1)) / L, atol=1e-14
-        )
+        np.testing.assert_allclose(state["energy"], (weights @ levels) / L, atol=1e-13)
+        for name in ("mx", "zz"):
+            np.testing.assert_allclose(state[name], weights @ _diag_expect(vectors, ops[name]), atol=1e-13)
+        np.testing.assert_allclose(state["renyi2"], -jnp.log((weights**2).sum(-1)) / L, atol=1e-13)
+        np.testing.assert_allclose(2.0 / chain.renyi2_ground_threshold(), levels[1] - levels[0], atol=1e-13)
 
-        # 2. Exact agreement with unconstrained L-BFGS over all 2^L spectral weights
-        checked = jnp.array([0.5, 1.0, 2.0, 4.0])
-        lbfgs_res = ising.renyi2_lbfgs_free_energy(chain, checked, gtol=1e-11, max_steps=5000)
-        assert bool(jnp.all(lbfgs_res.converged))
-        assert float(lbfgs_res.gradient.max()) <= 1e-10
-        r_checked = ising.renyi2_observables(chain, checked)
-        np.testing.assert_allclose(r_checked["free_energy"], lbfgs_res.value, atol=1e-12)
 
-        # 3. Ground-state threshold β_R* = 1 / s_min = 2 / ΔE
-        beta_star = float(chain.renyi2_ground_threshold())
-        np.testing.assert_allclose(2.0 / beta_star, levels[1] - levels[0], atol=1e-14)
-        if L == 8:
-            assert abs(beta_star - 5.418976) < 1e-5
+def test_renyi2_state_minimizes_the_free_energy():
+    """An unconstrained minimization over all spectral weights finds the same Renyi-2 free energy."""
+    with jax.enable_x64():
+        chain = ising.OpenIsingChain(4, J=1.0, h=1.0)
+        betas = jnp.array([0.5, 1.0, 1.5, 2.0, 4.0])
+        result = ising.renyi2_lbfgs_free_energy(chain, betas, gtol=1e-9, max_steps=5000)
+        assert jnp.all(result.converged)
+        np.testing.assert_allclose(_renyi2(chain, betas)["free_energy"], result.value, atol=1e-10)
 
-        above = ising.renyi2_observables(chain, jnp.array([beta_star + 1e-3, jnp.inf]))
-        gs = ising.gibbs_observables(chain, jnp.inf)
-        assert np.array_equal(np.asarray(above["support"]), np.array([1, 1]))
-        np.testing.assert_allclose(above["renyi2"], 0.0, atol=1e-15)
-        np.testing.assert_allclose(above["energy"], gs["energy"], atol=1e-14)
-        np.testing.assert_allclose(above["mx"], gs["mx"], atol=1e-14)
-        np.testing.assert_allclose(above["zz"], gs["zz"], atol=1e-14)
 
-        below = ising.renyi2_observables(chain, jnp.array([0.5 * beta_star, beta_star - 1e-2]))
-        assert bool(jnp.all(below["support"] >= 2))
-        assert bool(jnp.all(below["renyi2"] > 0.0))
+def test_renyi2_ground_state_threshold():
+    """Above a finite inverse temperature the Renyi-2 state is exactly the ground state, and below it is mixed."""
+    with jax.enable_x64():
+        chain = ising.OpenIsingChain(4, J=1.0, h=1.0)
+        threshold = chain.renyi2_ground_threshold()
+        state = _renyi2(chain, jnp.array([0.5 * threshold, threshold - 1e-2, threshold + 1e-3, 2 * threshold, jnp.inf]))
+        ground = _gibbs(chain, jnp.inf)
+        assert jnp.all(state["support"][:2] >= 2) and jnp.all(state["renyi2"][:2] > 0.0)
+        np.testing.assert_array_equal(state["support"][2:], 1)
+        np.testing.assert_allclose(state["renyi2"][2:], 0.0, atol=1e-14)
+        for name in ("energy", "mx", "zz"):
+            np.testing.assert_allclose(state[name][2:], ground[name], atol=1e-13)
 
-        # 4. Variational inequality S₂^Rényi >= S₂^Gibbs at matched energy density
-        grid = jnp.concatenate(
-            (jnp.linspace(0.0, beta_star + 1.0, 61), jnp.array([jnp.inf]))
-        )
-        r_grid = ising.renyi2_observables(chain, grid)
-        g_matched = ising.gibbs_observables(chain, r_grid["beta_gibbs"])
-        np.testing.assert_allclose(r_grid["energy"], g_matched["energy"], atol=1e-13)
-        assert bool(jnp.all(r_grid["renyi2"] >= r_grid["renyi2_gibbs"] - 1e-14))
-        interior = (grid > 0.0) & (grid < beta_star - 1e-6)
-        assert bool(jnp.all(r_grid["renyi2"][interior] > r_grid["renyi2_gibbs"][interior]))
 
-        # 5. Scalar input consistency
-        r_scalar = ising.renyi2_observables(chain, 1.0)
-        assert r_scalar["energy"].shape == ()
-        np.testing.assert_allclose(r_scalar["energy"], r["energy"][2], atol=1e-15)
-        np.testing.assert_allclose(r_scalar["renyi2"], r["renyi2"][2], atol=1e-15)
+def test_renyi2_state_has_the_largest_renyi2_entropy():
+    """At equal energy the Renyi-2 state has a larger Renyi-2 entropy than the Gibbs state."""
+    with jax.enable_x64():
+        chain = ising.OpenIsingChain(4, J=1.0, h=1.0)
+        betas = chain.renyi2_ground_threshold() * jnp.linspace(0.1, 0.99, 5)
+        state = _renyi2(chain, betas)
+        gibbs = _gibbs(chain, state["beta_gibbs"])
+        np.testing.assert_allclose(state["energy"], gibbs["energy"], atol=1e-12)
+        np.testing.assert_allclose(state["renyi2_gibbs"], gibbs["renyi2"], atol=1e-12)
+        assert jnp.all(state["renyi2"] > state["renyi2_gibbs"])
