@@ -8,6 +8,7 @@ at occupations $0$ and $1$.
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array, nn
 from jax.scipy.special import xlogy
 
@@ -37,6 +38,26 @@ def majorana_covariance(Gamma_f: Array) -> Array:
     left = jnp.concatenate((c + cd, 1j * (cd - c)), axis=-2)
     x, y = jnp.split(left, 2, axis=-1)
     return jnp.concatenate((-(x + y).imag, (y - x).real), axis=-1)
+
+
+def majorana_blocked_to_interleaved(Gamma_m: Array) -> Array:
+    r"""Reorder blocked $\Gamma_m$ over $(a_1, a_2)$ to site-interleaved Majoranas $c_{2j-1} = a_{1,j}$, $c_{2j} = -a_{2,j}$.
+
+    With $a_1 = c + c^\dagger$ and $a_2 = i(c^\dagger - c)$ the interleaved pair on mode $j$ is
+    $c_{2j-1} = c_j^\dagger + c_j$, $c_{2j} = -i(c_j^\dagger - c_j)$. Acts on the two trailing axes.
+    """
+    n = Gamma_m.shape[-1] // 2
+    perm = np.arange(2 * n).reshape(2, n).T.reshape(-1)
+    sign = np.tile(np.array([1, -1]), n)
+    return (sign[:, None] * sign) * Gamma_m[..., perm[:, None], perm]
+
+
+def majorana_interleaved_to_blocked(G: Array) -> Array:
+    r"""Inverse of :func:`majorana_blocked_to_interleaved`: $a_{1,j} = c_{2j-1}$, $a_{2,j} = -c_{2j}$."""
+    n = G.shape[-1] // 2
+    perm = np.arange(2 * n).reshape(n, 2).T.reshape(-1)
+    sign = np.repeat(np.array([1, -1]), n)
+    return (sign[:, None] * sign) * G[..., perm[:, None], perm]
 
 
 def thermal_covariance(Omega_f: Array) -> Array:
@@ -273,7 +294,9 @@ __all__ = [
     "entropy",
     "imaginary_time_rhs",
     "log_purity",
+    "majorana_blocked_to_interleaved",
     "majorana_covariance",
+    "majorana_interleaved_to_blocked",
     "mode_entropy",
     "nambu_covariance",
     "normal_cayley_step",

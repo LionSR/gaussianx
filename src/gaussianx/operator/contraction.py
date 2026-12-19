@@ -15,7 +15,7 @@ import jax
 from jax import Array, lax
 import jax.numpy as jnp
 
-from ..gaussian import pfaffian, transition
+from ..gaussian import low_rank, pfaffian, transition
 from ..vqs.gaussian import BosonGaussian, BosonKet, Coherent, FermionGaussian
 from ..vqs.gaussian_sum import (
     GaussianMixture,
@@ -970,20 +970,6 @@ def spin_spin_correlations(
 # Exact fermionic energy variance <H^2> - <H>^2 (division-free, zero Fock basis)
 # ---------------------------------------------------------------------------
 
-def _perm_parity(perm: tuple[int, ...]) -> float:
-    inv = 0
-    for i in range(len(perm)):
-        for j in range(i + 1, len(perm)):
-            if perm[i] > perm[j]:
-                inv += 1
-    return -1.0 if (inv % 2) else 1.0
-
-
-_SIGNED_PERMS4: tuple[tuple[float, tuple[int, int, int, int]], ...] = tuple(
-    (_perm_parity(p), p) for p in pfaffian._PERMS4
-)
-
-
 def _extract_slater_canonical(
     operator: Any, n_modes: int, dtype: jnp.dtype
 ) -> tuple[Array, Array, Array]:
@@ -1527,7 +1513,9 @@ def _hfb_single_h_h2(operator: Any, branch: HFBKet) -> tuple[Array, Array, Array
         WA = jnp.einsum("ij,jbc->ibc", W_mat, A)  # (N, N_b, N_c)
         K = 0.5 * jnp.einsum("iad,ibc->abcd", A, WA)  # (N, N, N, N)
         H40 = jnp.zeros_like(K)
-        for sgn, perm in _SIGNED_PERMS4:
+        with jax.ensure_compile_time_eval():
+            signs = low_rank.permutation_parity(jnp.asarray(pfaffian._PERMS4)).tolist()
+        for sgn, perm in zip(signs, pfaffian._PERMS4):
             H40 = H40 + sgn * K.transpose(perm)
         var_4qp = (1.0 / 24.0) * jnp.sum(H40.real * H40.real + H40.imag * H40.imag)
 

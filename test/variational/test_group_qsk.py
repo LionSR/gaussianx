@@ -203,6 +203,16 @@ def test_spin_precession_is_independent_of_the_spin(S):
     np.testing.assert_allclose(dn_dt, -jnp.cross(h[0], n), atol=1e-13)
 
 
+def test_spin_lift_entries_are_wigner_small_d():
+    beta = jnp.linspace(0.0, math.pi, 7)
+    u = su2.euler_to_su2(beta, 0.0)
+    # d^1_{00} = cos β, d^1_{10} = -sin β / √2, d^{3/2}_{3/2,-3/2} = -sin³(β/2).
+    np.testing.assert_allclose(su2.su2_to_spin_S_element(u, 1.0, 1, 1), jnp.cos(beta), atol=1e-14)
+    np.testing.assert_allclose(su2.su2_to_spin_S_element(u, 1.0, 0, 1), -jnp.sin(beta) / math.sqrt(2), atol=1e-14)
+    np.testing.assert_allclose(su2.su2_to_spin_S_element(u, 1.5, 0, 3), -jnp.sin(beta / 2) ** 3, atol=1e-14)
+    np.testing.assert_allclose(su2.su2_to_spin_S(u, 1.5)[:, 0, 3], -jnp.sin(beta / 2) ** 3, atol=1e-14)
+
+
 def test_su3_cartan_phase_expectations():
     """Two thermal SU(3) sites after a Cartan phase: a two-site moment and the entropy match dense matrices."""
     rng = np.random.default_rng(7)
