@@ -26,14 +26,9 @@ import pandas as pd
 from gaussianx import plotting
 from gaussianx.models import holstein
 from gaussianx.observable.mean_field import thermal_gap
-from gaussianx.models.ngsed import (
-    PeriodicLattice,
-    bond_form_factor,
-    dressed_pair_correlations,
-    ngsed_excitation_gap,
-    ngsed_observables,
-    solve_ngsed_ground,
-)
+from gaussianx.models.ngsed import PeriodicLattice, bond_form_factor
+
+from clusters import dressed_pair_correlations, ngsed_excitation_gap, ngsed_observables, run_ngsed_ground, solve_ngsed_ground
 
 HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_1910"
@@ -70,7 +65,6 @@ def _solve_warmup(
     lam: float,
     *,
     alphas: tuple[float, ...] = (16.0, 8.0, 4.0, 2.0, 1.0),
-    lanczos_m: int = 36,
 ):
     """Appendix C warm-up protocol: ramp omega' = alpha*omega, g' = sqrt(alpha)*g at fixed lambda."""
     st = None
@@ -79,16 +73,16 @@ def _solve_warmup(
         g_a = math.sqrt(lam * om_a)
         if st is None:
             st = solve_ngsed_ground(
-                lattice, n_up, n_dn, U=U, omega=om_a, g=g_a, lanczos_m=lanczos_m, multi_start=True
+                lattice, n_up, n_dn, U=U, omega=om_a, g=g_a, multi_start=True
             )
         else:
             st = solve_ngsed_ground(
-                lattice, n_up, n_dn, U=U, omega=om_a, g=g_a, lanczos_m=lanczos_m, init_state=st, max_iter=150
+                lattice, n_up, n_dn, U=U, omega=om_a, g=g_a, init_state=st, max_iter=150
             )
     # Also compare directly against multi-start at alpha=1 to guarantee global variational minimum
     g1 = math.sqrt(lam * omega)
     st_ms = solve_ngsed_ground(
-        lattice, n_up, n_dn, U=U, omega=omega, g=g1, lanczos_m=lanczos_m, multi_start=True, max_iter=150
+        lattice, n_up, n_dn, U=U, omega=omega, g=g1, multi_start=True, max_iter=150
     )
     e_w = float(ngsed_observables(lattice, st, U=U, omega=omega, g=g1)["E"])
     e_m = float(ngsed_observables(lattice, st_ms, U=U, omega=omega, g=g1)["E"])
@@ -154,12 +148,13 @@ def fig2_history(lattice: PeriodicLattice, n_spin: int, u_val: float, iterations
         obs = ngsed_observables(lattice, st, **kw)
         return {"u": u_val, "iter": k, **{key: float(obs[key]) for key in ("E_per_site", "N_pi", "S_pi")}}
 
-    st = solve_ngsed_ground(lattice, n_spin, n_spin, U=u_val, omega=FIG2_OMEGA, g=0.0, max_iter=2)
+    st = solve_ngsed_ground(lattice, n_spin, n_spin, U=u_val, omega=FIG2_OMEGA, g=0.0)
     yield row(0, st)
-    st = solve_ngsed_ground(lattice, n_spin, n_spin, **kw, init_lam_frac=0.05, multi_start=False, max_iter=1, tol=0.0)
+    one_step = dict(**kw, max_iter=1, tol=0.0)
+    st = run_ngsed_ground(lattice, n_spin, n_spin, **one_step, init_lam_frac=0.05, multi_start=False).value
     yield row(1, st)
     for k in range(2, iterations + 1):
-        st = solve_ngsed_ground(lattice, n_spin, n_spin, **kw, init_state=st, max_iter=1, tol=0.0)
+        st = run_ngsed_ground(lattice, n_spin, n_spin, **one_step, init_state=st).value
         yield row(k, st)
 
 
@@ -388,7 +383,7 @@ def compute_all(resume: bool = False) -> None:
         for lam_d in (2.0, 4.0):
             g_d = math.sqrt(lam_d * 5.0)
             for u_v in u_doped:
-                st = solve_ngsed_ground(lat10, 4, 4, U=u_v, omega=5.0, g=g_d, lanczos_m=32, multi_start=True)
+                st = solve_ngsed_ground(lat10, 4, 4, U=u_v, omega=5.0, g=g_d, multi_start=True)
                 obs = ngsed_observables(lat10, st, U=u_v, omega=5.0, g=g_d)
                 rows_f10.append({
                     "lambda": lam_d, "u": u_v, "N": 10, "doping": 0.20,

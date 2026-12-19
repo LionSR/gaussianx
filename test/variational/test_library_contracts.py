@@ -32,7 +32,7 @@ FORBIDDEN_TOP_LEVEL = {
     "quspin",
     "lrux",
 }
-LAYER0_PACKAGES = {"dynamics", "geometry", "group", "lattice", "quadrature", "gaussian"}
+LAYER0_PACKAGES = {"dynamics", "results", "geometry", "group", "lattice", "quadrature", "gaussian"}
 LAYER0_FORBIDDEN = {"vqs", "operator", "driver", "fock", "models", "observable", "tn", "ed"}
 LAYER1_PACKAGES = {"vqs", "transformations"}
 LAYER1_TOP_FORBIDDEN = {"operator", "driver", "fock", "observable", "models", "tn", "ed"}
@@ -245,8 +245,8 @@ def test_state_pytree_jit_vmap_and_equinox_roundtrip(name, state):
             )
 
 
-def test_pure_jax_vmap_minimizers_and_groundstate_cayley_bb():
-    """fermion_cayley_bb and grassmann_rcg run under jit(vmap) and match GroundState(method='cayley_bb')."""
+def test_batched_minima_on_normal_fermions_and_grassmann_frames():
+    """Batched normal and Grassmann minima agree with the driver and exact eigenvalue sums."""
     with jax.enable_x64():
         lat = ng.lattice.PeriodicLattice.chain(6)
         t_mat = lat.hopping_matrix(t=1.0)
@@ -258,42 +258,41 @@ def test_pure_jax_vmap_minimizers_and_groundstate_cayley_bb():
                 V * adj
             )
             init = ng.vqs.FermionGaussian.fermi_sea(t_mat, n_occ=3)
-            return ng.minimizers.fermion_cayley_bb(
+            return ng.minimizers.minimize(
                 H, init, normal_only=True, tol=1e-9, max_steps=300
             )
 
         batched = jax.jit(jax.vmap(solve_one_fermion))(Vs)
         assert bool(jnp.all(batched.converged))
-        assert bool(jnp.all(batched.gradient <= 1e-9))
+        assert bool(jnp.all(batched.residual <= 1e-9))
 
-        # GroundState(method='cayley_bb') agrees with direct fermion_cayley_bb
+        # The driver and the direct solve both enforce number conservation.
         H_mid = ng.operator.fermion_quadratic_word(t_mat) + ng.operator.fermion_density_density_word(
             1.0 * adj
         )
         init_mid = ng.vqs.FermionGaussian.fermi_sea(t_mat, n_occ=3)
         gs = ng.driver.GroundState(
-            H_mid, init_mid, dt=0.25, method="cayley_bb", normal_only=True
+            H_mid, init_mid, dt=0.25, solver="lbfgs", normal_only=True
         ).solve(tol=1e-9, max_steps=300)
-        np.testing.assert_allclose(gs.state.expect(H_mid), batched.value[1], atol=1e-11)
+        np.testing.assert_allclose(gs.state.expect(H_mid), batched.objective[1], atol=1e-11)
 
-        # Grassmann RCG under jit(vmap) matches exact sum of lowest k eigenvalues
+        # Grassmann L-BFGS under jit(vmap) matches exact sum of lowest k eigenvalues
         key = jax.random.PRNGKey(11)
         A = jax.random.normal(key, (3, 6, 6))
         Hs = 0.5 * (A + jnp.swapaxes(A, -1, -2))
         U0 = jnp.broadcast_to(jnp.eye(6, 2), (3, 6, 2))
 
         def solve_grassmann(H_mat, U_init):
-            return ng.minimizers.grassmann_rcg(
+            problem = ng.minimizers.ManifoldProblem.from_manifold(
+                ng.geometry.GrassmannManifold(),
                 lambda U: jnp.real(jnp.sum(U.conj() * (H_mat @ U))),
-                U_init,
-                gtol=1e-11,
-                max_steps=200,
             )
+            return ng.minimizers.minimize(problem, U_init, tol=1e-11, max_steps=200)
 
         gsol = jax.jit(jax.vmap(solve_grassmann))(Hs, U0)
         exact = jnp.sum(jnp.linalg.eigvalsh(Hs)[:, :2], axis=-1)
         assert bool(jnp.all(gsol.converged))
-        np.testing.assert_allclose(gsol.value, exact, atol=1e-11)
+        np.testing.assert_allclose(gsol.objective, exact, atol=1e-11)
 
 
 def test_symplectic_gl4_and_midpoint_conservation_and_vmap():
@@ -733,9 +732,7 @@ UNCHECKED_RESULTS_ALLOWED = {
     "benchmarks/impurity/plot_repro_figures.py": "edited by an open pull request",
     "benchmarks/impurity/run.py": "edited by an open pull request",
     "benchmarks/kraus_dispersion/reproduce_1205_5113.py": "edited by an open pull request",
-    "benchmarks/lcgs_impurity/reproduce_2105_01088.py": "script frozen during a cluster rerun",
     "benchmarks/lcgs_impurity/run_boutin_bauer.py": "edited by an open pull request",
-    "benchmarks/parity_impurity/reproduce_1904_00932.py": "script frozen during a cluster rerun",
 }
 RESULT_TYPES = re.compile(r"\b(SolveResult|Minimum)\b")
 

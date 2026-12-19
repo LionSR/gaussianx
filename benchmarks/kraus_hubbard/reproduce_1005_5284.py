@@ -87,12 +87,20 @@ MARKERS10 = ["s"] * 5 + ["d"] * 5
 
 
 def _collinear_neel_ground_state(H: Hubbard, u: float, *, tol: float = 1e-11, max_steps: int = 800) -> Minimum:
-    """Half-filled repulsive gHFT ground state from a collinear S^z Néel seed, so the spin axis stays along z."""
+    """Half-filled repulsive gHFT ground state from a collinear S^z Néel seed, so the spin axis stays along z.
+
+    The seed is exactly symmetric, so a second start displaced by 1e-6 guards against a symmetric saddle.
+    The collinear state is kept unless the displaced start ends lower.
+    """
     stag = jnp.asarray(lattice.PeriodicLattice.hypercube(SHAPE).sublattice_signs())
     half = SHAPE[0] * SHAPE[1] // 2
     occ = [jnp.linalg.eigh(H.hopping + sign * 0.5 * u * jnp.diag(stag))[1][:, :half] for sign in (1.0, -1.0)]
     init = kh.FermionGaussian.from_density(jax.scipy.linalg.block_diag(*(v @ v.T for v in occ)))
-    return kh.solve_ghft_ground_state(H, SHAPE, u=u, init=init, normal_only=True, tol=tol, max_steps=max_steps)
+    collinear, displaced = (
+        kh.solve_ghft_ground_state(H, SHAPE, u=u, init=seed, normal_only=True, tol=tol, max_steps=max_steps)
+        for seed in (init, init.perturb(jax.random.PRNGKey(0), 1e-6))
+    )
+    return displaced if float(displaced.value) < float(collinear.value) - 1e-9 else collinear
 
 
 def _kraus_pairing_per_particle(obs: kh.HubbardGHFTObservables) -> float:

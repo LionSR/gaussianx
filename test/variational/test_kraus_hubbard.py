@@ -208,7 +208,7 @@ def _doped_plaquette():
     H, _ = kh.kraus_hubbard_hamiltonian((2, 2), u=6.0, mu=-1.5, pbc=True, shifted_interaction=False)
     gaussian = kh.solve_ghft_ground_state(H, (2, 2), u=6.0, tol=1e-11, max_steps=600)
     seed = QuartetGaussian.dimer_tiling((2, 2), n_occ_dimers=2, beta=-0.35, bog_scale=0.15)
-    return H, gaussian, minimize(H, seed, solver="riemannian_bb", tol=1e-9, max_steps=300)
+    return H, gaussian, minimize(H, seed, solver="lbfgs", tol=1e-9, max_steps=300)
 
 
 def test_quartets_improve_on_hartree_fock():
