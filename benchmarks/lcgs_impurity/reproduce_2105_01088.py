@@ -202,16 +202,16 @@ def get_siam_solver(
                 chunk_size=chunk,
             )
             var = (
-                contraction.energy_variance(H, sol.x, chunk_size=chunk)
+                contraction.energy_variance(H, sol.value, chunk_size=chunk)
                 if with_var
                 else jnp.asarray(0.0, dtype=jnp.float64)
             )
             C_r = (
-                contraction.spin_spin_correlations(sol.x, source_site=0, chunk_size=chunk)
+                contraction.spin_spin_correlations(sol.value, source_site=0, chunk_size=chunk)
                 if with_corr
                 else jnp.zeros((L,), dtype=jnp.float64)
             )
-            return sol.x, sol.value, var, C_r, sol.steps, sol.gradient, sol.converged
+            return sol.value, sol.objective, var, C_r, sol.steps, sol.residual, sol.converged
 
         _SIAM_SOLVER_CACHE[key] = _solve
     return _SIAM_SOLVER_CACHE[key]
@@ -303,9 +303,9 @@ def get_tck_solver(L_ch: int, R: int, t: float = 0.5):
                 lr=0.25,
                 chunk_size=chunk,
             )
-            C_r = contraction.spin_spin_correlations(sol.x, source_site=0, chunk_size=chunk)
-            n0_v = sol.x.expect(n0_op)
-            return sol.x, sol.value, C_r, n0_v, sol.steps, sol.gradient, sol.converged
+            C_r = contraction.spin_spin_correlations(sol.value, source_site=0, chunk_size=chunk)
+            n0_v = sol.value.expect(n0_op)
+            return sol.value, sol.objective, C_r, n0_v, sol.steps, sol.residual, sol.converged
 
         _TCK_SOLVER_CACHE[key] = _solve
     return _TCK_SOLVER_CACHE[key]

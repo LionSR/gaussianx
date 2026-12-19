@@ -62,7 +62,7 @@ def _random_squeezed_gamma_q(
 def test_stepped_and_compiled_ngsed_agree():
     """The Python-stepped loop (`ExactMatterBackend`) matches the compiled loop (`QuSpinEDBackend`) to < 1e-11 on 2x2."""
     pytest.importorskip("quspin")
-    from gaussianx.ed import QuSpinEDBackend, lattice_sectors
+    from gaussianx.ed import QuSpinEDBackend, plan
 
     with jax.enable_x64():
         lat = PeriodicLattice.square(2, 2)
@@ -70,7 +70,8 @@ def test_stepped_and_compiled_ngsed_agree():
         A_vec = jnp.array([0.21, -0.17], dtype=jnp.float64)
 
         backend = ExactMatterBackend.from_sector(lat.n_sites, 2, 2, krylov_m=16)
-        sectors = QuSpinEDBackend(lat.n_sites, 2, 2, sectors=lattice_sectors(lat, 2, 2, inversion=False))
+        H = EffectiveHubbardHamiltonian.from_hopping(lat.hopping_matrix(A_vec=A_vec), U=U_val)
+        sectors = QuSpinEDBackend(lat.n_sites, 2, 2, sectors=plan(H, lattice=lat, n_particles=(2, 2)))
         assert isinstance(backend, MatterBackend) and isinstance(sectors, MatterBackend)
 
         # 1. Ground state
