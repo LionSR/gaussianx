@@ -6,7 +6,7 @@ Comparison with P. E. Dolgirev, J. Marino, D. Sels, and E. Demler, *Non-Gaussian
 
 - `gaussianx.observable.non_gaussianity`: `wick_four_point_cumulant` and `fock_non_gaussianity_diagnostics`, which returns the relative entropy $S(\rho\Vert\rho_G)=S(\rho_G)-S(\rho)$ to the Gaussian state with the same two-point function.
 - `gaussianx.models.dephasing_wire`:
-  - two-point and connected four-point equations for general hopping and dephasing (`evolve_two_point_hierarchy`, `evolve_four_point_cumulant`, `solve_two_point_ness`, `solve_four_point_cumulant_ness`);
+  - two-point and connected four-point equations for general hopping and dephasing (`evolve_four_point_cumulant`, `solve_two_point_ness`, `solve_four_point_cumulant_ness`);
   - ring propagators (`evolve_local_dephasing_chain_two_point`, `evolve_local_dephasing_chain_four_point`, `evolve_local_dephasing_momentum_strang`);
   - Green's functions and steady-state densities of the infinite chain (`local_dephasing_retarded_greens`, `local_dephasing_keldysh_greens`, `local_dephasing_local_dos`, `local_dephasing_ness_density_origin`, `local_dephasing_ness_density_profile`);
   - the stochastic Schrödinger equation (`evolve_local_dephasing_sse`), batched over trajectories and compiled once for a sweep over the dephasing rate;

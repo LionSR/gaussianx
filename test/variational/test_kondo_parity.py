@@ -473,7 +473,7 @@ def test_d4_2d_sc_kondo_matches_unreduced_square_2d():
 def test_d4_sc_bulk_gap_solves_unreduced_bdg_gap_equation():
     """The orbit-resolved bulk gap is a fixed point of the BdG gap equation on the full lattice."""
     from gaussianx import lattice
-    from gaussianx.models.kondo_parity._common import _bdg_gap_step
+    from gaussianx.observable.mean_field import bdg_gap_step
 
     with jax.enable_x64():
         L, U = 3, 2.0
@@ -484,7 +484,7 @@ def test_d4_sc_bulk_gap_solves_unreduced_bdg_gap_equation():
         eye = jnp.eye(L)
         h_full = jnp.kron(h1, eye) + jnp.kron(eye, h1)
         d_site = jnp.asarray(geom.orbit_to_grid(jnp.asarray(d_orb))).reshape(-1)
-        np.testing.assert_allclose(_bdg_gap_step(h_full, d_site, jnp.asarray(U)), d_site, atol=1e-9)
+        np.testing.assert_allclose(bdg_gap_step(h_full, d_site, jnp.asarray(U)), d_site, atol=1e-9)
 
 
 @pytest.mark.parametrize("L", [5, 17])

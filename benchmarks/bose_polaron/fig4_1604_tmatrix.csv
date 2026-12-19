@@ -1,0 +1,9 @@
+quantity,inv_a_ib,single,bare_tmatrix,sct_first_iteration,coherent
+attractive_peak,-2.0,-3.534,-3.373,-3.995,-4.490
+weight_between_branch_plus_1.5_and_zero,-2.0,0.0389,0.0257,0.1418,0.2536
+attractive_peak,0.0,-6.024,-5.697,-7.057,-4.495
+weight_between_branch_plus_1.5_and_zero,0.0,0.0459,0.0303,0.2368,0.1810
+attractive_peak,2.0,-12.485,-11.808,-14.691,-1.215
+weight_between_branch_plus_1.5_and_zero,2.0,0.0469,0.0315,0.2619,0.0000
+branch_leaves_frame,,3.10,3.20,2.75,
+repulsive_peak_height,5.0,0.2746,0.3211,0.2961,0.5877

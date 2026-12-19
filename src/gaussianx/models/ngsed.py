@@ -556,18 +556,28 @@ def _dN_q_dt(lattice: PeriodicLattice, ops: _SectorOps, psi: Array, T_psi: Array
 
 
 @lru_cache(maxsize=16)
-def _d_wave_incidence(lattice: PeriodicLattice) -> np.ndarray:
-    r"""Build `(N, 2*N)` incidence matrix $W_d$ mapping undirected $(+x, +y)$ bonds to site-centered $\Delta_i^{(d)}$."""
+def bond_form_factor(lattice: PeriodicLattice, symmetry: str = "d") -> np.ndarray:
+    r"""Incidence matrix `(N, 2*N)` from undirected $(+x, +y)$ bond pairs to site-centered pairs $\Delta_i$ in two dimensions.
+
+    Each of the four bonds at site $i$ enters with weight $\pm\tfrac{1}{2}$: the $y$ bonds
+    carry the sign $-1$ for `symmetry="d"` ($d_{x^2-y^2}$) and $+1$ for
+    `symmetry="extended_s"`. Contract it on both sides with the bond correlator of
+    `dressed_pair_correlations`.
+    """
+    if symmetry not in ("d", "extended_s"):
+        raise ValueError(f"symmetry must be 'd' or 'extended_s', got {symmetry!r}.")
+    y_weight = -0.5 if symmetry == "d" else 0.5
     N = lattice.n_sites
     idx = np.arange(N, dtype=np.int32)
     neg_x = np.asarray(lattice.neg_neighbors[:, 0], dtype=np.int32)
     neg_y = np.asarray(lattice.neg_neighbors[:, 1], dtype=np.int32)
-    W_d = np.zeros((N, 2 * N), dtype=np.float64)
-    np.add.at(W_d, (idx, idx), 0.5)
-    np.add.at(W_d, (idx, neg_x), 0.5)
-    np.add.at(W_d, (idx, N + idx), -0.5)
-    np.add.at(W_d, (idx, N + neg_y), -0.5)
-    return W_d
+    W = np.zeros((N, 2 * N), dtype=np.float64)
+    np.add.at(W, (idx, idx), 0.5)
+    np.add.at(W, (idx, neg_x), 0.5)
+    np.add.at(W, (idx, N + idx), y_weight)
+    np.add.at(W, (idx, N + neg_y), y_weight)
+    W.flags.writeable = False  # the cached array is shared between callers
+    return W
 
 
 def _positive_bonds(lattice: PeriodicLattice) -> list[tuple[int, int]]:
@@ -1306,7 +1316,7 @@ def evolve_td_ngsed(
                 full_rhs, carry, t0 + step_idx * dt, dt, fixed_iters=n_gl4_inner
             )
             u_n, v_n, G_n, R_n = _retract_boson_tuple(lattice, (u_n, v_n, G_n, R_n))
-            return (psi_n / jnp.linalg.norm(psi_n), u_n, v_n, G_n, R_n), None
+            return psi_n / jnp.linalg.norm(psi_n), u_n, v_n, G_n, R_n
     else:
         def _expm_normalized(mv, psi_in, step_dt):
             v_out = krylov_expm_multiply(lambda v: mv(v.reshape(shape)).ravel(), psi_in.ravel(), step_dt, m=m_eff, imag=True)
@@ -1343,40 +1353,27 @@ def evolve_td_ngsed(
                 lattice, psi, tuple(bos), t0 + step_idx * dt, dt,
                 eval_rhs=_eval_stage_rhs, step_single=_step_single, step_pair=_step_pair,
             )
-            return (psi_n, *bos_n), None
+            return psi_n, *bos_n
 
     n_blocks, rem = divmod(n_steps, stride)
     init_carry = (state0.psi_e.psi.astype(jnp.complex128), state0.u_q, state0.v_q, state0.Gamma_q, state0.Delta_R0)
     pack_state = lambda c: HubbardHolsteinNGSED.from_cartesian(ExactKet(c[0], space), c[1], c[2], c[3], c[4])  # noqa: E731
 
+    def step(timed, step_idx):
+        return single_step(timed[0], step_idx), t0 + (step_idx + 1) * dt
+
+    def sample(timed):
+        return None if observe is None else observe(timed[1], pack_state(timed[0]))
+
     @jax.jit
-    def run_blocks(carry0):
-        def block_body(carry, blk_idx):
-            carry_end, _ = jax.lax.scan(single_step, carry, blk_idx * stride + jnp.arange(stride, dtype=jnp.int64))
-            obs_val = observe(t0 + (blk_idx + 1) * stride * dt, pack_state(carry_end)) if observe is not None else None
-            return carry_end, obs_val
+    def run(carry):
+        indices = jnp.arange(n_blocks * stride, dtype=jnp.int64).reshape(n_blocks, stride)
+        (carry, _), samples = dynamics.record_steps(step, (carry, jnp.asarray(t0, dtype=jnp.float64)), indices, sample)
+        carry = jax.lax.fori_loop(0, rem, lambda i, c: single_step(c, n_blocks * stride + i), carry)
+        return carry, samples
 
-        carry_mid, obs_blocks = jax.lax.scan(block_body, carry0, jnp.arange(n_blocks, dtype=jnp.int64))
-        carry_final = (
-            jax.lax.scan(single_step, carry_mid, n_blocks * stride + jnp.arange(rem, dtype=jnp.int64))[0]
-            if rem > 0
-            else carry_mid
-        )
-        return carry_final, obs_blocks
-
-    obs0 = observe(jnp.asarray(t0, dtype=jnp.float64), state0) if observe is not None else None
-    carry_final, obs_blocks = run_blocks(init_carry)
-    times = t0 + dt * stride * jnp.arange(n_blocks + 1, dtype=jnp.float64)
-    obs_traj = (
-        jax.tree_util.tree_map(
-            lambda a, b: jnp.concatenate([jnp.expand_dims(a, axis=0), b], axis=0),
-            obs0,
-            obs_blocks,
-        )
-        if observe is not None
-        else None
-    )
-    return pack_state(carry_final), times, obs_traj
+    carry_final, obs_traj = run(init_carry)
+    return pack_state(carry_final), t0 + dt * stride * jnp.arange(n_blocks + 1, dtype=jnp.float64), obs_traj
 
 
 # ---------------------------------------------------------------------------
@@ -1404,6 +1401,42 @@ def _bond_phonon_dressing(lattice: PeriodicLattice, u_q: Array, v_q: Array, Gamm
     return jnp.exp(-0.5 * jnp.maximum(norm2[:, None] + norm2[None, :] - 2.0 * cross, 0.0))
 
 
+def _matter_backend(
+    lattice: PeriodicLattice,
+    state: HubbardHolsteinNGSED | HubbardHolsteinNGSState,
+    backend: MatterBackend | None,
+) -> tuple[MatterBackend, Any]:
+    """Return the backend evaluating the matter factor of `state` (the cached exact one by default) and that factor."""
+    m_state = state.matter_state if isinstance(state, HubbardHolsteinNGSState) else state.psi_e
+    if backend is not None:
+        return backend, m_state
+    if not isinstance(m_state, ExactKet):
+        raise ValueError("A HubbardHolsteinNGSState without an ExactKet matter factor requires `backend`.")
+    backend = _get_exact_backend(lattice.n_sites, m_state.space.n_dn, m_state.space.n_up)
+    return backend, ExactKet(m_state.psi, backend.space)
+
+
+def dressed_pair_correlations(
+    lattice: PeriodicLattice,
+    state: HubbardHolsteinNGSED | HubbardHolsteinNGSState,
+    *,
+    backend: MatterBackend | None = None,
+) -> tuple[Array, Array]:
+    r"""Physical pair correlators with the exact phonon dressing of the polaron transformation.
+
+    Returns the onsite singlet correlator `(N, N)` and the correlator between undirected
+    positive-direction bonds `(n_bonds, n_bonds)`, with bonds ordered by direction and then
+    by site. `bond_form_factor` projects the bond correlator onto a pairing symmetry.
+    """
+    backend, m_state = _matter_backend(lattice, state, backend)
+    pairs = backend.pair_correlations(m_state, bonds=_positive_bonds(lattice))
+    phonons = state.u_q, state.v_q, state.Gamma_q
+    return (
+        _s_wave_phonon_dressing(lattice, *phonons) * pairs.P_s_ij,
+        _bond_phonon_dressing(lattice, *phonons) * pairs.P_bond,
+    )
+
+
 def ngsed_observables(
     lattice: PeriodicLattice,
     state: HubbardHolsteinNGSED | HubbardHolsteinNGSState,
@@ -1421,17 +1454,9 @@ def ngsed_observables(
     params = effective_hamiltonian_params(lattice, u_q, v_q, Gamma_q, Delta_R0, U=U, omega=omega, g=g, t=t)
     t_dirs = params["t_dirs"]
 
-    if isinstance(state, HubbardHolsteinNGSState):
-        m_state, n_dn, n_up = state.matter_state, state.n_dn, state.n_up
-    else:
-        m_state, n_dn, n_up = state.psi_e, state.psi_e.space.n_dn, state.psi_e.space.n_up
-
-    if backend is None:
-        if isinstance(m_state, ExactKet):
-            backend = _get_exact_backend(N, n_dn, n_up)
-            m_state = ExactKet(m_state.psi, backend.space)
-        else:
-            raise ValueError("ngsed_observables requires `backend` for non-ExactKet HubbardHolsteinNGSState.")
+    sector = state if isinstance(state, HubbardHolsteinNGSState) else state.psi_e.space
+    n_dn, n_up = sector.n_dn, sector.n_up
+    backend, m_state = _matter_backend(lattice, state, backend)
 
     mom = backend.moments(m_state)
     K_dirs = _directed_bond_kinetic_from_rdm(lattice, mom.one_rdm, A_vec=A_vec)
@@ -1465,7 +1490,7 @@ def ngsed_observables(
     P_s, P_s_bare = P_s_q[q0], lattice.real_to_momentum_corr(P_s_ij_bare)[q0]
 
     if lattice.dim == 2:
-        W_d = jnp.asarray(_d_wave_incidence(lattice))
+        W_d = jnp.asarray(bond_form_factor(lattice))
         P_bond_dressed = _bond_phonon_dressing(lattice, u_q, v_q, Gamma_q) * P_bond_bare
         P_d_k = lattice.real_to_momentum_corr(W_d @ P_bond_dressed @ W_d.T)
         P_d = P_d_k[q0]
@@ -1588,12 +1613,12 @@ def exact_hubbard_holstein_ed(
         dense_threshold=0,
     )
 
-    def measure_ed(v_flat: Array) -> dict[str, float]:
+    def measure_ed(v_flat: Array) -> dict[str, Array]:
         psi_3 = v_flat.reshape(D_dn, D_up, D_b)
         p_3 = psi_3.real**2 + psi_3.imag**2
         nn_ij, ss_ij, nn_du = _weighted_density_corrs(space, jnp.sum(p_3, axis=2))
         N_q, S_q = lattice.real_to_momentum_corr(nn_ij), lattice.real_to_momentum_corr(ss_ij)
-        n_d = float(jnp.mean(jnp.diag(nn_du)))
+        n_d = jnp.mean(jnp.diag(nn_du))
 
         idx_dn, sgn_dn_g, idx_up, sgn_up_g = ops.gather_idx_dn, ops.gather_sgn_dn, ops.gather_idx_up, ops.gather_sgn_up
 
@@ -1603,9 +1628,9 @@ def exact_hubbard_holstein_ed(
 
         sites = jnp.arange(N, dtype=jnp.int32)
         V_s = jax.vmap(pair_vec_eb)(sites, sites)
-        P_s = float(lattice.real_to_momentum_corr(V_s.conj() @ V_s.T)[q0])
+        P_s = lattice.real_to_momentum_corr(V_s.conj() @ V_s.T)[q0]
 
-        P_d = 0.0
+        P_d = jnp.zeros(())
         if lattice.dim == 2:
             b_vecs = [
                 (jax.vmap(pair_vec_eb)(sites, nb) + jax.vmap(pair_vec_eb)(nb, sites)) / math.sqrt(2.0)
@@ -1613,13 +1638,13 @@ def exact_hubbard_holstein_ed(
                 for nb in (jnp.asarray(lattice.pos_neighbors[:, alpha], dtype=jnp.int32),)
             ]
             V_b = jnp.concatenate(b_vecs, axis=0)
-            W_d = _d_wave_incidence(lattice)
-            P_d = float(lattice.real_to_momentum_corr(W_d @ (V_b.conj() @ V_b.T) @ W_d.T)[q0])
+            W_d = bond_form_factor(lattice)
+            P_d = lattice.real_to_momentum_corr(W_d @ (V_b.conj() @ V_b.T) @ W_d.T)[q0]
 
-        n_ph_nz = float(jnp.sum(jnp.sum(p_3, axis=(0, 1)) * b_tot_occ))
+        n_ph_nz = jnp.sum(jnp.sum(p_3, axis=(0, 1)) * b_tot_occ)
         return {
-            "N_pi": float(N_q[lattice.q_idx_pi]) if lattice.q_idx_pi is not None else 0.0,
-            "S_pi": float(S_q[lattice.q_idx_pi]) if lattice.q_idx_pi is not None else 0.0,
+            "N_pi": N_q[lattice.q_idx_pi] if lattice.q_idx_pi is not None else jnp.zeros(()),
+            "S_pi": S_q[lattice.q_idx_pi] if lattice.q_idx_pi is not None else jnp.zeros(()),
             "n_d": n_d,
             "m_z2": (N_e / N) - 2.0 * n_d,
             "P_s": P_s,
@@ -1627,16 +1652,15 @@ def exact_hubbard_holstein_ed(
             "n_ph": (n_ph_nz + (g_q0 / omega) ** 2 * (N_e**2 / N)) / N,
         }
 
-    gs_obs = measure_ed(v_gs)
+    gs_obs = jax.tree.map(float, measure_ed(v_gs))
     result: dict[str, object] = {"E": float(e0), "E_per_site": float(e0) / N, "psi_gs": v_gs, "dim": D_e * D_b, **gs_obs}
 
     if n_steps > 0:
         m_rt = min(18, D_e * D_b)
         gl4 = dynamics.GL4_COEFFS
-        zero_A = jnp.zeros((lattice.dim,), dtype=jnp.float64)
 
-        @jax.jit
-        def _step_ed(v_in: Array, A1: Array, A2: Array) -> Array:
+        def step_ed(v_in: Array, step_idx: Array) -> Array:
+            A1, A2 = (None if A_fn is None else A_fn((step_idx + c) * dt) for c in (gl4.c1, gl4.c2))
             t1 = lattice.hopping_matrix(t_dirs_bare, A_vec=A1)
             t2 = lattice.hopping_matrix(t_dirs_bare, A_vec=A2)
             v_next = _cf4_matter_propagate(
@@ -1655,18 +1679,12 @@ def exact_hubbard_holstein_ed(
             )
             return v_next / jnp.linalg.norm(v_next)
 
-        v_cur = v_gs.astype(jnp.complex128)
-        times_l, traj_l = [0.0], [gs_obs]
-        for step_i in range(n_steps):
-            t_n = step_i * dt
-            A1 = zero_A if A_fn is None else A_fn(t_n + gl4.c1 * dt)
-            A2 = zero_A if A_fn is None else A_fn(t_n + gl4.c2 * dt)
-            v_cur = _step_ed(v_cur, A1, A2)
-            if (step_i + 1) % stride == 0:
-                times_l.append((step_i + 1) * dt)
-                traj_l.append(measure_ed(v_cur))
-        result["times"] = np.asarray(times_l, dtype=np.float64)
-        result["traj"] = traj_l
+        n_out = n_steps // stride
+        indices = jnp.arange(n_out * stride).reshape(n_out, stride)
+        run = jax.jit(lambda v: dynamics.record_steps(step_ed, v, indices, measure_ed)[1])
+        samples = jax.device_get(run(v_gs.astype(jnp.complex128)))
+        result["times"] = dt * stride * np.arange(n_out + 1, dtype=np.float64)
+        result["traj"] = [{key: float(values[i]) for key, values in samples.items()} for i in range(n_out + 1)]
 
     return result
 
@@ -1963,7 +1981,9 @@ __all__ = [
     "HubbardHolsteinNGSState",
     "PeriodicLattice",
     "RealSpaceNGSState",
+    "bond_form_factor",
     "build_weyl_effective_matvec",
+    "dressed_pair_correlations",
     "effective_hamiltonian_params",
     "effective_interaction",
     "evolve_td_ngsed",

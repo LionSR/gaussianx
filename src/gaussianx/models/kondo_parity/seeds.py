@@ -9,8 +9,9 @@ from jax import Array
 
 from ... import lattice, solvers
 from ...gaussian import fermions
+from ...observable.mean_field import bdg_gap_step, thermal_gap
 from ...vqs import FermionGaussian
-from ._common import _bdg_gap_step, _symmetrize_anderson_spin
+from ._common import _symmetrize_anderson_spin
 from .kondo import ParityKondoHamiltonian
 
 
@@ -233,22 +234,15 @@ def _self_consistent_bcs_gap(
     h_eff = 0.5 * (h_eff + h_eff.T)
     U_arr = jnp.asarray(U, dtype=h_j.dtype)
 
-    # Analytical uniform BCS bulk gap initialization via solvers.fixed_point:
-    eps_k = jnp.linalg.eigvalsh(h_eff)
-    d0, _, _ = solvers.fixed_point(
-        lambda d, ek, u: jnp.maximum(
-            0.5 * u * jnp.mean(d / jnp.sqrt(ek * ek + d * d)), jnp.asarray(1e-5, dtype=d.dtype)
-        ),
-        jnp.asarray(max(0.25 * U, 0.05), dtype=h_j.dtype),
-        eps_k, U_arr, mixing=1.0, tol=1e-12, max_steps=40,
-    )
+    # Start from the uniform gap of the same spectrum.
+    d0 = thermal_gap(jnp.linalg.eigvalsh(h_eff), 0.5 * U_arr)
 
     max_it = min(n_iter, 20 if N > 256 else n_iter)
     tol = 1e-6 if N > 256 else 1e-10
     delta0 = jnp.full((N,), jnp.maximum(d0, jnp.asarray(1e-3, dtype=h_j.dtype)), dtype=h_j.dtype)
-    delta, _, _ = solvers.fixed_point(
-        lambda d, he, u: _bdg_gap_step(he, d, u), delta0, h_eff, U_arr, mixing=0.5, tol=tol, max_steps=max_it
-    )
+    delta = solvers.fixed_point(
+        lambda d, he, u: bdg_gap_step(he, d, u), delta0, h_eff, U_arr, mixing=0.5, tol=tol, max_steps=max_it
+    ).value
     return jnp.maximum(delta, 1e-3)
 
 

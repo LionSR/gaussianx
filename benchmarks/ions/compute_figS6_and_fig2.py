@@ -292,13 +292,13 @@ def run_fig2_boundaries(N: int = 32) -> None:
         write_rows(out_csv, rows, ["N", "nu", "boundary", "xi", "F_z_c"])
 
 
+@jax.enable_x64()
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--s6", action="store_true")
     parser.add_argument("--fig2", action="store_true")
     parser.add_argument("--fig2-N", type=int, default=32)
     args = parser.parse_args()
-    jax.config.update("jax_enable_x64", True)
     if args.s6:
         run_s6_all()
     if args.fig2:

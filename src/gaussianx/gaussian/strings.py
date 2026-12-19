@@ -89,6 +89,7 @@ def hopping(Gamma_f: Array) -> Array:
     return (upper + upper.conj().mT).at[..., i, i].set(n)
 
 
+@jax.jit(static_argnames="fixed_number")
 def pairing(Gamma_f: Array, *, fixed_number: bool = False) -> Array:
     r"""Return $\langle \sigma^-_i \sigma^-_j \rangle$, symmetric with zero diagonal.
 
