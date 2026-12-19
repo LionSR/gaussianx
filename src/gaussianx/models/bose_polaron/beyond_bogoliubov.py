@@ -23,7 +23,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
-from ... import minimizers
+from ... import minimizers, solvers
 from ...geometry.tangent import symmetric_function, whitened_decompose
 from ...quadrature import QuadratureGrid, pchip_interpolate
 from ._numerov import gaussian_scattering_length
@@ -431,6 +431,17 @@ def _solve_gaussian_jit(
     }
 
 
+def _check_gradient(raw: dict[str, Array], rtol: float) -> None:
+    r"""Raise `RuntimeError` unless the solver met its tolerance or its gradient is below $\mathrm{rtol}\,\max(1, |E|)$.
+
+    Rounding of $E$ can end the line search before the tolerance. The energy error is quadratic in the
+    gradient, but $Z$ and $\Delta N$ are linear in it along soft low-momentum modes, so a gradient of
+    $10^{-5}$ can already shift them by a percent.
+    """
+    rounded = raw["gnorm"] < rtol * jnp.maximum(1.0, jnp.abs(raw["E"]))
+    solvers.SolveResult(None, raw["gnorm"], raw["iters"], raw["converged"] | rounded, raw["E"]).checked()
+
+
 class BeyondBogoliubovBosePolaron:
     r"""Continuum spherical-wave beyond-Bogoliubov LLP Bose polaron with finite-range $V_{IB}$ & $V_{BB}$ (`2306.09075`).
 
@@ -824,6 +835,7 @@ class BeyondBogoliubovBosePolaron:
             jnp.asarray(int(max_iter), dtype=jnp.int32),
         )
         phi, E_cur, gnorm = np.asarray(raw["phi"], dtype=np.float64), float(raw["E"]), float(raw["gnorm"])
+        _check_gradient(raw, 1e-8)
         dens = self.radial_density_coherent(phi)
         N_ex = float(dens["N_ex"])
         return {
@@ -834,7 +846,6 @@ class BeyondBogoliubovBosePolaron:
             "phi": phi,
             "rho_r": dens["rho_r"],
             "dN_dR": dens["dN_dR"],
-            "converged": bool(raw["converged"]) or (gnorm < 1e-8 * max(1.0, abs(E_cur))),
             "iters": int(raw["iters"]),
             "gnorm": gnorm,
             "mode": mode,
@@ -849,7 +860,7 @@ class BeyondBogoliubovBosePolaron:
         branch: str = "polaron",
         gs_mode: str = "GS",
         fix_phi_zero: bool = False,
-        max_iter: int = 500,
+        max_iter: int = 3000,
         tol: float = 1e-7,
     ) -> dict[str, float | bool | int | str | np.ndarray | tuple[np.ndarray, np.ndarray]]:
         r"""Solve the correlated Gaussian-state ansatz via diagonally-preconditioned `minimizers.lbfgs`.
@@ -870,7 +881,13 @@ class BeyondBogoliubovBosePolaron:
         max_iter : int, optional
             Maximum L-BFGS steps.
         tol : float, optional
-            Gradient norm tolerance.
+            Gradient norm tolerance. At $n_0 = 0$ extra bosons at $k \to 0$ cost no energy, so $N_\mathrm{ex}$
+            is not determined and the gradient cannot reach the default; $10^{-4}$ is enough for $E$.
+
+        Raises
+        ------
+        RuntimeError
+            If the gradient is still above tolerance after `max_iter` steps.
         """
         if gs_mode not in ("GS", "GSU"):
             raise ValueError(f"gs_mode must be 'GS' or 'GSU', got {gs_mode!r}.")
@@ -902,6 +919,7 @@ class BeyondBogoliubovBosePolaron:
         phi, xi = np.asarray(raw["phi"], dtype=np.float64), np.asarray(raw["xi"], dtype=np.float64)
         G, F = np.asarray(raw["G"], dtype=np.float64), np.asarray(raw["F"], dtype=np.float64)
         E_cur, gnorm = float(raw["E"]), float(raw["gnorm"])
+        _check_gradient(raw, 1e-7)
         dens = self.radial_density_gaussian(phi, G)
         return {
             "E": E_cur,
@@ -915,7 +933,6 @@ class BeyondBogoliubovBosePolaron:
             "state": (phi, xi),
             "rho_r": dens["rho_r"],
             "dN_dR": dens["dN_dR"],
-            "converged": bool(raw["converged"]) or (gnorm < 1e-4 * max(1.0, abs(E_cur))),
             "iters": int(raw["iters"]),
             "gnorm": gnorm,
             "branch": branch,
@@ -1122,17 +1139,16 @@ class BeyondBogoliubovBosePolaron:
         gs_cluster_init: tuple[np.ndarray, np.ndarray] | None = None,
         include_cluster_branch: bool = False,
         de_init: np.ndarray | None = None,
-        gs_max_iter: int = 500,
         de_max_iter: int = 120,
     ) -> dict[str, dict]:
         """Solve Coherent, Correlated Gaussian, and 0/1/2-excitation DE side-by-side on the same basis & Hamiltonian."""
         out = {
             "CS": self.solve_coherent(mode=cs_mode),
-            "GS": self.solve_gaussian(init=gs_init, branch="polaron", max_iter=gs_max_iter),
+            "GS": self.solve_gaussian(init=gs_init, branch="polaron"),
             "DE": self.solve_double_excitation(init_vec=de_init, max_iter=de_max_iter),
         }
         if include_cluster_branch:
-            out["GS_cluster"] = self.solve_gaussian(init=gs_cluster_init, branch="cluster", max_iter=gs_max_iter)
+            out["GS_cluster"] = self.solve_gaussian(init=gs_cluster_init, branch="cluster")
         return out
 
 
