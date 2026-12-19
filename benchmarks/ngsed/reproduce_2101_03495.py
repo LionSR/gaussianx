@@ -39,6 +39,7 @@ from matplotlib.patches import Polygon
 import numpy as np
 
 from gaussianx import plotting
+from gaussianx.observable import spectra
 from gaussianx.models.ngsed import (
     HubbardHolsteinNGSState,
     PeriodicLattice,
@@ -1259,25 +1260,19 @@ def plot_fig8(sweep: dict, out_pdf: Path) -> None:
         gs = GridSpec(1, 5, width_ratios=[1.0, 1.0, 0.36, 1.0, 1.0], wspace=0.12, figure=fig)
 
         ts = sweep["times"]
-        A0s = sweep["A0_list"]
         qpi = int(sweep["q_idx_pi"])
         m = ts >= 5.0
         dt_out = float(ts[1] - ts[0])
-        t_seg = ts[m]
-        win = np.hanning(len(t_seg))
-        freqs = 2.0 * np.pi * np.fft.rfftfreq(len(t_seg), d=dt_out)
+        n_seg = int(np.sum(m))
+        win_sum = float(np.sum(np.hanning(n_seg)))
+        freqs = 2.0 * np.pi * np.fft.rfftfreq(n_seg, d=dt_out)
         fmask = freqs <= 10.0
         w_vals = freqs[fmask]
 
         def _spec(arr_2d: np.ndarray) -> np.ndarray:
-            # arr_2d: (n_A0, n_t) -> (n_w, n_A0) normalized FFT amplitude
-            spec = np.zeros((len(w_vals), len(A0s)))
-            for ia in range(len(A0s)):
-                y = arr_2d[ia, m]
-                y = (y - np.mean(y)) * win
-                ft = np.abs(np.fft.rfft(y)) / np.sum(win) * 2.0
-                spec[:, ia] = ft[fmask]
-            return spec
+            # arr_2d: (n_A0, n_t) -> (n_w, n_A0) Hann amplitude, normalized by the window sum
+            _, amp = spectra.hann_amplitude(jnp.asarray(arr_2d[:, m]), dt_out)
+            return (2.0 / win_sum) * np.asarray(amp)[:, fmask].T
 
         specs = [
             (_spec(sweep["N_q"][0, :, :, qpi]), "charge", r"$u=6.6$", 0),

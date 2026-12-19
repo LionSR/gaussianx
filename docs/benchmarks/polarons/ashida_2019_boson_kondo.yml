@@ -80,7 +80,7 @@ notes:
 
   - id: note-specify-the-penalty-strength-and-monitor-spin-conservation
     note: Specify the penalty strength and monitor spin conservation
-    tags: [parameters]
+    tags: [inferred, parameters]
     refs: [1905a-fig4, 1905a-fig5, 1905b-fig4]
     body: |-
       [Appendix C][1905b-appc] of `1905.09615` adds a spin-conservation penalty $\hat V = \lambda(\hat\sigma_e^z + 2\hat N_\Uparrow - 1)^2$ to stabilize the nonlinear TDVP flow. Neither paper reports the value of the penalty strength $\lambda$. On a pure bosonic Gaussian state with coherent spin-up amplitude $\alpha_\Uparrow$, its expectation value expands as $\langle\hat{\tilde V}\rangle = 8\lambda |\alpha_\Uparrow|^4 + O(|\alpha_\Uparrow|^6)$. This strictly positive quartic Duffing barrier never vanishes for any non-trivial Gaussian state with $0 < \langle \hat N_\Uparrow\rangle < 1$. Three consequences follow:

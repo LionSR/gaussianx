@@ -587,12 +587,22 @@ def plot_fig4() -> None:
     ax_a.plot(xh, 2.0 * (math.pi**2 / 16.0) / np.log(xh) ** 2, "--", color=plotting.BLUE, lw=1.4, label=r"$\frac{\pi^2}{16}\frac{G_0}{\ln^2(h_z/T_K)}$")
     ax_a.set(xlim=(-0.15, 10.15), ylim=(0.0, 2.12), xlabel=r"Magnetic field $h_z / T_K$", ylabel=r"Conductance $G\;[e^2/h]$", title=rf"(a) Zero-bias magnetoconductance ($j = 0.35$, $L = {L}$)")
     ax_a.legend(loc="lower left", fontsize=7.8)
+    # The open circles are not transport data: they evaluate the Friedel sum rule G = G0 cos^2(pi m) on the
+    # equilibrium magnetization m(h_z), with T_K = 1/(4 chi_0) taken from the same m(h_z). In linear response
+    # m = h_z/(4 T_K), so (G0 - G)/(c_B G0) = sin^2(pi m)/(pi^2/16) -> (h_z/T_K)^2 identically; the slope-1 line
+    # only checks that m(h_z) is linear. The real-time two-lead points inside the inset range are overlaid.
+    c_B = math.pi**2 / 16.0
     fr = pick("a_friedel")
     x2 = np.array([r["x"] for r in fr]) ** 2
-    y = (2.0 - np.array([r["G"] for r in fr])) / (2.0 * math.pi**2 / 16.0)
+    y = (2.0 - np.array([r["G"] for r in fr])) / (2.0 * c_B)
     ins = inset(ax_a, [0.44, 0.42, 0.50, 0.50])
-    ins.plot(x2[x2 <= 0.105], y[x2 <= 0.105], "o", color=plotting.INK, mfc="white", ms=3.8)
+    ins.plot(x2[x2 <= 0.105], y[x2 <= 0.105], "o", color=plotting.INK, mfc="white", ms=3.8, label=r"Friedel rule on $m(h_z)$")
     ins.plot([0.0, 0.11], [0.0, 0.11], "--", color=plotting.BLUE, lw=1.2)
+    x_rt, g_rt, e_rt = (np.array([r[k] for r in a]) for k in ("x", "G", "G_err"))
+    i0 = int(np.argmin(np.abs(x_rt)))
+    m_rt = (x_rt > 0.0) & (x_rt**2 <= 0.105)
+    ins.errorbar(x_rt[m_rt] ** 2, (g_rt[i0] - g_rt[m_rt]) / (c_B * g_rt[i0]), yerr=np.hypot(e_rt[m_rt], e_rt[i0]) / (c_B * g_rt[i0]), fmt="s", color=plotting.RUST, ms=3.8, capsize=2.0, elinewidth=0.8, label="two-lead quench")
+    ins.legend(loc="upper left", fontsize=6.0, handletextpad=0.3, borderpad=0.2)
     ins.set(xlim=(0.0, 0.105), ylim=(0.0, 0.105), xlabel=r"$(h_z/T_K)^2$", ylabel=r"$(G_0-G)/(c_B G_0)$", xticks=[0, 0.05, 0.1], yticks=[0, 0.05, 0.1])
 
     for ax, panel, xlim, xlabel, title in (
