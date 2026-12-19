@@ -712,14 +712,6 @@ def test_benchmarks_and_examples_use_only_public_names():
 # Scripts that use a minimizer without looking at its convergence flag, as {file: reason}. Only remove entries.
 UNCHECKED_RESULTS_ALLOWED = {
     "benchmarks/bravyi_gosset/reproduce_1609_00735.py": "edited by an open pull request",
-    "benchmarks/hubbard_2x4/benchmark_estimators.py": "edited by an open pull request",
-    "benchmarks/impurity/flow.py": "edited by an open pull request",
-    "benchmarks/impurity/plot_repro_figures.py": "edited by an open pull request",
-    "benchmarks/impurity/run.py": "edited by an open pull request",
-    "benchmarks/kraus_dispersion/reproduce_1205_5113.py": "edited by an open pull request",
-    "benchmarks/kraus_hubbard/reproduce_1005_5284.py": "edited by an open pull request",
-    "benchmarks/kraus_hubbard/reproduce_1305_4577.py": "edited by an open pull request",
-    "benchmarks/lcgs_impurity/run_boutin_bauer.py": "edited by an open pull request",
 }
 RESULT_TYPES = re.compile(r"\bSolveResult\b")
 
