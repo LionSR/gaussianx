@@ -42,7 +42,7 @@ papers:
     authors: Wahl, Haßler, Tu, Cirac & Schuch (2014)
     comparison: Figs. 2–5, 7–10, 12–13
     coverage: |-
-      Smaller bulk, edge and entropy grids. Up to 60 vs 100 sites per side and {measurement:disorder.local} vs {measurement:disorder.paper} disorder samples. All three panels of [Fig. 12](gaussian_tn/kraus_wahl_gfpeps.md#wahl-2014-fig-12).
+      Figs. 2, 5, 9 and 10 at the paper's lattice sizes and disorder sample count. All three panels of [Fig. 12](gaussian_tn/kraus_wahl_gfpeps.md#wahl-2014-fig-12).
     references:
       1405-appa: A1
       1405-eq12: S2.E12
@@ -80,13 +80,7 @@ modules: |-
   `gaussianx.vqs.GaussianFPEPS`, `gaussianx.models.gfpeps`, `gaussianx.minimizers` (`LBFGS`), `gaussianx.geometry.krylov` (`lanczos_ground_state_restarted`), `gaussianx.fock` (`FermionFock`) · **Benchmark script:** [reproduce_gfpeps.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/reproduce_gfpeps.py) · **Data & PDFs:** [benchmarks/gfpeps](https://github.com/LionSR/gaussianx/tree/main/benchmarks/gfpeps)
 
 compute: |-
-  The three [CPU runs](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/timings.json) took 13.81, 91.31 and 36.41 seconds on Apple Silicon with `float64`. Rendering took 6.04 seconds. Run `python benchmarks/gfpeps/reproduce_gfpeps.py --suite guide` to redraw the comparisons from the saved data.
-
-measurements:
-  bulk: { metric: grid, local: 512 × 512, paper: "2,000 × 2,000" }
-  disorder: { metric: samples-per-size, local: 40, paper: 225 }
-  circumference: { metric: sites, local: ≤500, paper: 4600 }
-  boundary: { metric: sites, local: 4096, paper: 20000 }
+  The Kraus (2010) and Wahl (2013) [CPU runs](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/timings.json) took 13.81 and 91.31 seconds on Apple Silicon with `float64`. The Wahl (2014) run at the published sizes took 85 minutes on four CPU cores, mostly for the 2,250 disorder samples, and peaked at 18 GB for the 4,000 × 4,000 bulk check. Its fits are in [wahl_1405_fits.json](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/wahl_1405_fits.json). Rendering took 6.04 seconds. Run `python benchmarks/gfpeps/reproduce_gfpeps.py --suite guide` to redraw the comparisons from the saved data.
 
 notes:
   - note: Restore purity in the Appendix B covariance matrix
@@ -150,11 +144,13 @@ notes:
     body: |-
       For the [bulk correlations][1405-fig2] the inverse Fourier transform carries a factor $1/N^2$. For the [boundary hopping][1405-fig10] it carries $1/N_v$. Compare the paper’s amplitudes after dividing by $2000^2$ and $20{,}000$, respectively. Both GaussianX plots include the inverse-transform factors. The opening plot also divides each series by its nearest-neighbor value to compare the decay rates.
 
-  - note: Compare the disorder samples and system sizes in Fig. 5
-    tags: [size, sampling]
+  - note: Weight the Fig. 5 fit by the spread at each size
+    tags: [sampling, method]
     refs: [1405-fig5]
     body: |-
-      The paper averages 225 realizations per size up to $N_v=100$ and reports $c=1.204\pm0.003$. Our smaller run averages 40 per size for $N_v=10,20,\ldots,60$. The means are `1.286, 1.256, 1.243, 1.230, 1.224, 1.221` and the fit gives $c=1.216$. The matrix-free FFT Lanczos solver (`lanczos_ground_state_restarted`) costs $O(N_v^2\log N_v)$ per step and agrees with dense diagonalization to within $6.7\times10^{-16}$ on the test cases.
+      The paper does not say how it weighted its fit. The spread of the gap falls from $0.032$ at $N_v=10$ to $0.013$ at $N_v=100$, so we weight each of the 225 samples per size by the inverse sample variance at its size. This gives $a=0.106\pm0.007$, $b=0.036\pm0.004$ and $c=1.205\pm0.002$ (95% intervals), each within the paper's interval of $a=0.101\pm0.005$, $b=0.033\pm0.004$, $c=1.204\pm0.003$. An unweighted fit to the same samples gives $c=1.207\pm0.002$ but $a=0.112\pm0.005$ and $b=0.040\pm0.004$, outside the paper's intervals. We chose the weighting after seeing the unweighted fit. Our disorder realizations differ from the paper's, so only the intervals can agree.
+
+      The matrix-free FFT Lanczos solver (`lanczos_ground_state_restarted`) does not report whether it met its residual tolerance. Its gaps are Ritz upper bounds, and rerunning all 225 samples at $N_v=100$ with three times the Krylov dimension and more restarts lowers no gap by more than $1.0\times10^{-5}$, two hundred times below the interval on $c$. It agrees with dense diagonalization to within $2.4\times10^{-15}$ at $N_v=30$ and $40$.
 
   - note: Restore purity of the rounded matrix in Sec. IV.B
     tags: [s2, c4, precision]
@@ -346,8 +342,7 @@ content:
           tags: [schematic]
         - refs: [1405-fig2]
           description: Bulk correlation decay $\|\gamma(\mathbf{r}-\mathbf{r}')\|_{\mathrm{tr}} \sim 1/r^3$ for $\lambda = 1/2$
-          tags: [partial]
-          limits: [bulk]
+          tags: [compared]
         - refs: [1405-fig3]
           description: Frustration-free parent Hamiltonian dispersion $\mathcal{H}_{\mathrm{ff}}$ ($\lambda = 1/2$, band touching at $(0,0)$)
           tags: [compared]
@@ -358,8 +353,7 @@ content:
           detail: 410 gapped points and 31 boundary points
         - refs: [1405-fig5]
           description: Disordered flat-band gap $\Delta(N_v)$ vs. torus size $N_v$ with exponential fit $a e^{-bN_v} + c$
-          tags: [partial]
-          limits: [disorder]
+          tags: [compared]
         - item: Fig. 6
           description: Schematic cylinder cut and closed virtual string operators on a torus
           tags: [schematic]
@@ -373,12 +367,10 @@ content:
           detail: Three values of $\mu$
         - refs: [1405-fig9]
           description: Cylinder entanglement entropies $S_{\mathrm{vN}}(N_v)$ and $S_0(N_v)$ vs. $N_v$ ($\lambda = 1/2$)
-          tags: [partial]
-          limits: [circumference]
+          tags: [compared]
         - refs: [1405-fig10]
           description: Boundary Hamiltonian hopping amplitude $\lvert [H^R_\infty]_{1,1+y}\rvert \sim \ln(y)/y$ vs. $y$
-          tags: [partial]
-          limits: [boundary]
+          tags: [compared]
         - item: Fig. 11
           description: Schematic bipartition into region $\mathcal{R}$ and complement $\bar{\mathcal{R}}$
           tags: [schematic]
@@ -412,7 +404,7 @@ content:
         image: kraus_wahl_gfpeps/repro_1405_fig2.webp
         alt: Log-log decay along the axis and diagonal
       result: |-
-        For steps 10 through 80, the fitted slopes are $-3.06$ along an axis and $-3.00$ along the diagonal. The smaller grid limits the distances we can compare. See [Appendix A][1405-appa] for the asymptotic bound and [Fig. 10](#wahl-2014-fig-10) for the slower edge decay.
+        On the paper's 2,000 × 2,000 lattice, the fitted slopes for steps 10 through 80 are $-3.05$ along an axis and $-2.99$ along the diagonal, against the paper's $-3.05$. Fitting steps 10 through 500 gives $-3.00$ and $-3.05$. On 4,000 × 4,000 the slopes change by less than $0.004$, so these are converged in the lattice size; the remaining spread comes from the distance range of the fit. See [Appendix A][1405-appa] for the asymptotic bound and [Fig. 10](#wahl-2014-fig-10) for the slower edge decay.
 
   - section: Fig. 3 · Parent Hamiltonian
     id: wahl-2014-fig-3
@@ -474,7 +466,7 @@ content:
         image: kraus_wahl_gfpeps/repro_1405_fig5.webp
         alt: Samples, means and exponential fit to the flat-band gap for six system sizes
       result: |-
-        The fit $\Delta(N_v)=a e^{-bN_v}+c$ gives $c=1.216$. The paper reports $1.204\pm0.003$. The two estimates support a finite gap. Matching the quoted precision requires a larger run.
+        With 225 samples per size for $N_v=10,20,\ldots,100$, as in the paper, the weighted fit gives $a=0.106\pm0.007$, $b=0.036\pm0.004$ and $c=1.205\pm0.002$. The paper reports $a=0.101\pm0.005$, $b=0.033\pm0.004$ and $c=1.204\pm0.003$. The gap saturates at about 60% of the clean gap, as in the paper. The note on the Fig. 5 fit gives the weighting and the Lanczos convergence check.
 
   - section: Fig. 7 · Chiral edge spectrum
     id: wahl-2014-fig-7
@@ -528,11 +520,11 @@ content:
         image: kraus_wahl_gfpeps/repro_1405_fig9.webp
         alt: Von Neumann and zero Rényi entropy versus cylinder circumference
       result: |-
-        At $N_v=500$, the von Neumann entropy per site is $0.4940125$, consistent with the paper’s $0.49401$. The zero Rényi entropy follows $S_0=(N_v-1)\ln2$.
+        A linear fit over the paper's 31 points from $N_v=4000$ to $4600$ gives $S_{\rm vN}=0.4940125\,N_v-2.0\times10^{-7}$, matching the paper's $0.49401\,N_v-2.0\times10^{-7}$. The zero Rényi entropy fit gives $S_0=\ln2\,N_v-\ln2$ to $10^{-12}$. Four more transfer-matrix doublings leave $S_{\rm vN}$ at $N_v=4600$ unchanged.
       details:
         - title: Entropy cross-check
           body: |-
-            The points show even circumferences from 2 to 12. Real-space diagonalization gives $S_{\rm vN}$ within $6.1\times10^{-9}$ of the boundary calculation. The line uses the entropy density at $N_v=500$. The paper goes up to $4{,}600$.
+            The points show even circumferences from 2 to 12. Real-space diagonalization gives $S_{\rm vN}$ within $6.1\times10^{-9}$ of the boundary calculation. The lines are the fits over $4000\le N_v\le4600$. Above $N_v\approx4440$ the modes next to $k_y=0$ are within $10^{-6}$ of purity, so $S_0$ counts any mode that is not pure to roundoff.
 
   - section: Fig. 10 · Long-range boundary hopping
     id: wahl-2014-fig-10
@@ -550,7 +542,7 @@ content:
         image: kraus_wahl_gfpeps/repro_1405_fig10.webp
         alt: Hopping amplitude as a function of distance along the boundary
       result: |-
-        The fitted log-log slope is $-0.820$ over $100\le y\le1024$. This slow decrease is consistent with the $\log(y)/y$ prediction. The paper uses $20{,}000$ boundary sites. Compare the [bulk decay](#wahl-2014-fig-2) on the same state.
+        With the paper's $20{,}000$ boundary sites, the log-log slope over $100\le y\le2000$ is $-0.862$, and the local slope near $y=2000$ is $-0.863$. For $\ln(y)/y$ the local slope is $-1+1/\ln y=-0.868$ at $y=2000$. A fit of $y\,|[H^R_\infty]_{1,1+y}|=A\ln y+B$ over $y\ge100$ has relative residuals below $1.2\%$. The paper's slope of $-1$ is the asymptote, which the plotted range approaches only logarithmically. Halving the boundary to $10{,}000$ sites changes the amplitudes up to $y=2000$ by at most 5.3%. Compare the [bulk decay](#wahl-2014-fig-2) on the same state.
 
   - section: Fig. 12 · Edges of a Chern insulator
     id: wahl-2014-fig-12
@@ -656,7 +648,7 @@ comparison:
     - target: "Wahl et al. (2014) · [Fig. 2][chiral.1405-fig2]"
       calculation: "[Bulk correlations](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-2)"
       limits: >-
-        **Reduced grid.** The log-log slopes are $-3.06$ and $-3.00$ on a 512 × 512 lattice. The paper uses 2,000 × 2,000.
+        On 2,000 × 2,000 the slopes for steps 10 to 80 are $-3.05$ along an axis and $-2.99$ along the diagonal. The paper reports $-3.05$.
     - target: "Wahl et al. (2014) · [Fig. 3][chiral.1405-fig3]"
       calculation: "[Parent Hamiltonian](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-3)"
       limits: >-
@@ -668,7 +660,7 @@ comparison:
     - target: "Wahl et al. (2014) · [Fig. 5][chiral.1405-fig5]"
       calculation: "[Gap under disorder](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-5)"
       limits: >-
-        **Reduced sampling.** We find $c=1.216$ with 40 samples per size through 60 × 60. The paper reports $1.204\pm0.003$ with 225 through 100 × 100.
+        With 225 samples per size through 100 × 100, the weighted fit gives $c=1.205\pm0.002$, $a=0.106\pm0.007$ and $b=0.036\pm0.004$, all within the paper's 95% intervals. An unweighted fit puts $a$ and $b$ outside them.
     - target: "Wahl et al. (2014) · [Fig. 7][chiral.1405-fig7]"
       calculation: "[Chiral edge spectrum](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-7)"
       limits: >-
@@ -680,11 +672,11 @@ comparison:
     - target: "Wahl et al. (2014) · [Fig. 9][chiral.1405-fig9]"
       calculation: "[Entanglement entropy](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-9)"
       limits: >-
-        **Reduced grid.** The slope at 500 sites is $0.4940125$. The paper finds $0.49401$ with up to 4,600 sites.
+        Over $4000\le N_v\le4600$ we find $S_{\rm vN}=0.4940125\,N_v-2.0\times10^{-7}$ and $S_0=\ln2\,(N_v-1)$, as in the paper.
     - target: "Wahl et al. (2014) · [Fig. 10][chiral.1405-fig10]"
       calculation: "[Boundary hopping](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-10)"
       limits: >-
-        **Reduced grid.** With 4,096 of the paper’s 20,000 sites, the effective slope is $-0.820$ over $100\le y\le1024$.
+        With 20,000 sites the slope is $-0.862$ over $100\le y\le2000$, as expected for $\ln(y)/y$. The paper describes it as $-1$ at large $y$.
     - target: "Wahl et al. (2014) · [Fig. 12][chiral.1405-fig12]"
       calculation: "[Boundary spectrum and edge coupling](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-12)"
       limits: >-

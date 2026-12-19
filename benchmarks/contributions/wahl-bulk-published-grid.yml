@@ -1,0 +1,10 @@
+task: wahl-bulk
+evidence: benchmarks/gfpeps/wahl_1405_fits.json
+comparison: >-
+  On the paper's 2,000 × 2,000 lattice, fits over steps 10 to 80 give slopes of
+  -3.047 along an axis and -2.990 along the diagonal. The paper reports a decay of
+  1/r^3.05. Fits over steps 10 to 500 give -2.998 and -3.046. Between the
+  2,000 × 2,000 and 4,000 × 4,000 lattices the slopes change by less than 0.004.
+limits: >-
+  The paper does not state its fit range. Across the ranges we tried, the slope
+  moves between -2.99 and -3.05.

@@ -1,0 +1,12 @@
+task: wahl-edge
+evidence: benchmarks/gfpeps/wahl_1405_boundary_hopping.csv
+comparison: >-
+  With N_v = 20,000 boundary sites, as in the paper, the log-log slope of the
+  hopping amplitude over 100 <= y <= 2000 is -0.862. The local slope near
+  y = 2000 is -0.863. For ln(y)/y it is -1 + 1/ln y = -0.868. Fitting
+  y |h(y)| = A ln y + B for y >= 100 leaves relative residuals below 1.2%. The
+  paper describes the large-y inclination as -1.
+limits: >-
+  The paper's -1 is the asymptotic slope. Over the plotted range the logarithmic
+  correction still contributes 0.13. Halving the boundary to 10,000 sites changes
+  the amplitudes up to y = 2000 by at most 5.3%.

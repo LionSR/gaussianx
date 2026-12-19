@@ -1,0 +1,10 @@
+task: wahl-entropy
+evidence: benchmarks/gfpeps/wahl_1405_entropy.csv
+comparison: >-
+  Linear fits over the paper's 31 points from N_v = 4000 to 4600 give
+  S_vN = 0.4940125 N_v - 1.96e-7 and S_0 = ln2 N_v - ln2 (wahl_1405_fits.json).
+  The paper reports 0.49401 N_v - 2.0e-7 and ln2 N_v - ln2.
+limits: >-
+  S_0 needed a library fix (PR #221). The modes next to k_y = 0 come within 1e-6
+  of purity above N_v ≈ 4440, and the old rank threshold dropped them, which
+  gave (N_v - 3) ln 2.

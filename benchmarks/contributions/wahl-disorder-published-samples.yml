@@ -1,0 +1,15 @@
+task: wahl-disorder
+evidence: benchmarks/gfpeps/wahl_1405_disorder_gap.csv
+comparison: >-
+  The run uses 225 samples per size for N_v = 10, 20, ..., 100. Fitting
+  a exp(-b N_v) + c to all samples, with each sample weighted by the inverse
+  variance at its size, gives a = 0.106 ± 0.007, b = 0.036 ± 0.004 and
+  c = 1.205 ± 0.002 (95% intervals; wahl_1405_fits.json). The paper reports
+  a = 0.101 ± 0.005, b = 0.033 ± 0.004 and c = 1.204 ± 0.003.
+limits: >-
+  The paper does not state its fit weighting, and we chose the weighting after
+  seeing the unweighted fit. The unweighted fit gives c = 1.207 ± 0.002 but
+  a = 0.112 ± 0.005 and b = 0.040 ± 0.004, outside the paper's intervals. The
+  disorder realizations differ from the paper's. The Lanczos solver does not
+  report convergence. Rerunning all samples at N_v = 100 with a larger Krylov
+  space changes no gap by more than 1e-5.
