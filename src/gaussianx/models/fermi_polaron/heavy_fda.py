@@ -11,6 +11,7 @@ $m = \mu_{\mathrm{red}} = 1/2$, $\epsilon_k = k^2$, and $T_F = \epsilon_F = 1$).
 
 from __future__ import annotations
 
+import cmath
 import math
 from typing import NamedTuple
 
@@ -22,12 +23,12 @@ from jax import Array
 from ... import solvers
 from ...observable.fermion_fda import (
     chemical_potential_free_fermi,
-    diagonalize_fda_pair,
     fda_ramsey_overlap,
     fda_rf_spectrum,
     fda_spin_echo_overlap,
     fermi_dirac,
 )
+from ...quadrature import QuadratureGrid
 
 
 class HeavyFermiPolaronGrid(NamedTuple):
@@ -131,13 +132,9 @@ def fumi_energy(
     When ``include_bound_state=True`` and ``inv_a > 0``, returns the molecular
     ground-state onset $E_{\\mathrm{mol}} = \\Delta E_{\\mathrm{rep}} + \\epsilon_B - \\epsilon_F$.
     """
-    xi, wi = np.polynomial.legendre.leggauss(256)
-    kf = math.sqrt(ef)
-    # Substitute E = k^2, dE = 2 k dk
-    k = 0.5 * kf * (xi + 1.0)
-    dk = 0.5 * kf * wi
-    delta = scattering_phase_shift(k, inv_a, r_star=r_star, rho=rho)
-    shift = -float(np.sum((2.0 * k * dk / math.pi) * delta))
+    grid = QuadratureGrid.gauss_legendre(256, 0.0, math.sqrt(ef))
+    delta = scattering_phase_shift(grid.nodes, inv_a, r_star=r_star, rho=rho)
+    shift = -float(np.sum(2.0 * grid.nodes * grid.weights * delta)) / math.pi  # E = k^2
     if include_bound_state and inv_a > 0.0:
         eb = bound_state_energy(inv_a, r_star=r_star, rho=rho)
         assert eb is not None
@@ -201,7 +198,7 @@ def toeplitz_symbol(
 ) -> np.ndarray:
     """Toeplitz symbol $\\sigma(E) = 1 - n_F(E) + n_F(E) e^{2i\\delta(E)}$ (Eq. 28)."""
     e_arr = np.asarray(energies, dtype=np.float64)
-    mu_val = chemical_potential_free_fermi(temperature, dim=3, ef=1.0) if mu is None else float(mu)
+    mu_val = chemical_potential_free_fermi(temperature) if mu is None else mu
     n_f = np.asarray(fermi_dirac(e_arr, mu_val, temperature), dtype=np.float64)
     delta = scattering_phase_shift(np.sqrt(np.maximum(e_arr, 0.0)), inv_a, r_star=r_star, rho=rho)
     return 1.0 - n_f + n_f * np.exp(2j * delta)
@@ -263,7 +260,7 @@ def toeplitz_rates(
     unwrapping and locates the logarithmic branch point $\\sigma(E_r) = 0$
     in the complex energy plane for Eq. (30). The subleading rates are NaN if no root is found.
     """
-    mu_val = chemical_potential_free_fermi(temperature, dim=3, ef=1.0) if mu is None else float(mu)
+    mu_val = chemical_potential_free_fermi(temperature) if mu is None else mu
     e_max = max(mu_val + 40.0 * temperature, 15.0)
     # Dense composite grid in u = sqrt(E) for smooth phase unwrapping and quadrature
     u_dense = np.linspace(0.0, math.sqrt(max(mu_val + 18.0 * temperature, 4.0)), 4000)
@@ -332,21 +329,12 @@ def build_radial_box_grid(
     """
     dk = math.pi / box_radius
     n_low = int(math.ceil(k_dense / dk))
-    k_low = (np.arange(n_low, dtype=np.float64) + 0.5) * dk
-    w_low = np.full(n_low, dk, dtype=np.float64)
     k_start = n_low * dk
+    box = QuadratureGrid.uniform_midpoint(n_low, 0.0, k_start)
+    k, w = box.nodes, box.weights
     if n_uv > 0 and k_max > k_start:
-        xi, wi = np.polynomial.legendre.leggauss(n_uv)
-        u0, u1 = math.log(k_start), math.log(k_max)
-        u = 0.5 * (u1 - u0) * xi + 0.5 * (u1 + u0)
-        du = 0.5 * (u1 - u0) * wi
-        k_uv = np.exp(u)
-        w_uv = k_uv * du
-        k = np.concatenate([k_low, k_uv])
-        w = np.concatenate([w_low, w_uv])
-    else:
-        k = k_low
-        w = w_low
+        tail = QuadratureGrid.log_gauss_legendre(n_uv, k_start, k_max)
+        k, w = np.concatenate([k, tail.nodes]), np.concatenate([w, tail.weights])
     return HeavyFermiPolaronGrid(
         k=k,
         w=w,
@@ -396,6 +384,28 @@ def build_anderson_fano_hamiltonian(
     return h, False
 
 
+def _eigenmodes(grid: HeavyFermiPolaronGrid, inv_a: float, r_star: float, rho: float) -> tuple[Array, Array]:
+    h, _ = build_anderson_fano_hamiltonian(grid, inv_a, r_star, rho=rho)
+    return jnp.linalg.eigh(jnp.asarray(h, dtype=jnp.float64))
+
+
+def _quench(grid, inv_a, r_star, temperature, inv_a_init, r_star_init, rho, mu) -> tuple[Array, Array, Array, Array]:
+    """`(e_init, e_final, overlap_u, occ_init)` of the sudden change of the impurity interaction."""
+    e_f, v_f = _eigenmodes(grid, inv_a, r_star, rho)
+    if inv_a_init is None:
+        # The free Fermi sea leaves the molecule empty, so only the open-channel rows are needed. In the
+        # spin echo, the middle evolution then also stays in the open channel: the RF pulse flips the
+        # atomic spin but not the molecule.
+        e_i, overlap = jnp.asarray(grid.k**2, dtype=jnp.float64), v_f[-grid.k.size :]
+    else:
+        e_i, v_i = _eigenmodes(grid, inv_a_init, r_star if r_star_init is None else r_star_init, rho)
+        if v_i.shape != v_f.shape:
+            raise ValueError("Initial and final interactions need the same channels (both r_star > 0 or both r_star = 0).")
+        overlap = v_i.T @ v_f
+    mu_val = chemical_potential_free_fermi(temperature) if mu is None else mu
+    return e_i, e_f, overlap, fermi_dirac(e_i, mu_val, temperature)
+
+
 def heavy_polaron_ramsey(
     grid: HeavyFermiPolaronGrid,
     inv_a: float,
@@ -409,37 +419,15 @@ def heavy_polaron_ramsey(
     mu: float | None = None,
     active_tol: float = 1e-14,
 ) -> jax.Array:
-    """Compute exact FDA Ramsey overlap $S(t) = \\langle e^{i\\hat{H}_i t} e^{-i\\hat{H}_f t}\\rangle_i$.
+    r"""Compute exact FDA Ramsey overlap $S(t) = \langle e^{i\hat{H}_i t} e^{-i\hat{H}_f t}\rangle_i$.
 
-    When ``inv_a_init is None``, computes the reverse-RF / Ramsey overlap from
+    When `inv_a_init is None`, computes the reverse-RF / Ramsey overlap from
     the non-interacting Fermi sea ($H_i = H_0$) to the interacting state
-    $(a, r^*)$. When ``inv_a_init`` is provided, computes the mixed initial-
+    $(a, r^*)$. When `inv_a_init` is provided, computes the mixed initial-
     and final-state interacting overlap Eq. (32).
     """
-    mu_val = chemical_potential_free_fermi(temperature, dim=3, ef=1.0) if mu is None else float(mu)
-    h_f, has_mol_f = build_anderson_fano_hamiltonian(grid, inv_a, r_star, rho=rho)
-
-    if inv_a_init is None:
-        if has_mol_f:
-            e_init = jnp.asarray(np.concatenate([[0.0], grid.k**2]), dtype=jnp.float64)
-            occ_bath = fermi_dirac(jnp.asarray(grid.k**2, dtype=jnp.float64), mu_val, temperature)
-            occ_init = jnp.concatenate([jnp.zeros((1,), dtype=jnp.float64), occ_bath])
-            e_final, v_final = jnp.linalg.eigh(jnp.asarray(h_f, dtype=jnp.float64))
-            overlap_u = v_final
-        else:
-            e_init = jnp.asarray(grid.k**2, dtype=jnp.float64)
-            occ_init = fermi_dirac(e_init, mu_val, temperature)
-            e_final, v_final = jnp.linalg.eigh(jnp.asarray(h_f, dtype=jnp.float64))
-            overlap_u = v_final
-        return fda_ramsey_overlap(e_init, e_final, overlap_u, occ_init, jnp.asarray(times), active_tol=active_tol)
-
-    r_init = r_star if r_star_init is None else r_star_init
-    h_i, has_mol_i = build_anderson_fano_hamiltonian(grid, inv_a_init, r_init, rho=rho)
-    if has_mol_i != has_mol_f:
-        raise ValueError("Mixed-interaction FDA requires matching channel dimensionality (both r*>0 or both r*=0).")
-    sys = diagonalize_fda_pair(jnp.asarray(h_i, dtype=jnp.float64), jnp.asarray(h_f, dtype=jnp.float64))
-    occ_init = fermi_dirac(sys.e_init, mu_val, temperature)
-    return fda_ramsey_overlap(sys.e_init, sys.e_final, sys.overlap_u, occ_init, jnp.asarray(times), active_tol=active_tol)
+    quench = _quench(grid, inv_a, r_star, temperature, inv_a_init, r_star_init, rho, mu)
+    return fda_ramsey_overlap(*quench, times, active_tol=active_tol)
 
 
 def heavy_polaron_standard_ramsey(
@@ -453,47 +441,18 @@ def heavy_polaron_standard_ramsey(
     mu: float | None = None,
     active_tol: float = 1e-14,
 ) -> tuple[jax.Array, float]:
-    """Compute the standard-RF time overlap $\\langle e^{i\\hat{H}t} \\hat{P}_{\\mathrm{open}} e^{-i\\hat{H}_0 t}\\rangle_{\\mathrm{GS}}$ (Eq. 8).
+    r"""Compute the standard-RF time overlap $\langle e^{i\hat{H}t} \hat{P}_{\mathrm{open}} e^{-i\hat{H}_0 t}\rangle_{\mathrm{GS}}$ (Eq. 8).
 
-    Projects out the far-off-resonant closed-channel bare state $|m\\rangle$ in
-    $H_0$ (preventing UV $\\epsilon_m$ aliasing) and returns ``(S_std(t), z_open)``,
-    where $z_{\\mathrm{open}} = 1 - \\langle \\hat{m}^\\dagger \\hat{m} \\rangle_{\\mathrm{GS}} = S_{\\mathrm{std}}(0)$.
+    Projects out the far-off-resonant closed-channel bare state $|m\rangle$ in
+    $H_0$ (preventing UV $\epsilon_m$ aliasing) and returns `(S_std(t), z_open)`,
+    where $z_{\mathrm{open}} = 1 - \langle \hat{m}^\dagger \hat{m} \rangle_{\mathrm{GS}} = S_{\mathrm{std}}(0)$.
     """
-    mu_val = chemical_potential_free_fermi(temperature, dim=3, ef=1.0) if mu is None else float(mu)
-    h_i, has_mol = build_anderson_fano_hamiltonian(grid, inv_a, r_star, rho=rho)
-    e_i, v_i = jnp.linalg.eigh(jnp.asarray(h_i, dtype=jnp.float64))
+    mu_val = chemical_potential_free_fermi(temperature) if mu is None else mu
+    e_i, v_i = _eigenmodes(grid, inv_a, r_star, rho)
     occ_i = fermi_dirac(e_i, mu_val, temperature)
-
-    if not has_mol:
-        e_0 = jnp.asarray(grid.k**2, dtype=jnp.float64)
-        s_t = fda_ramsey_overlap(e_i, e_0, v_i.T, occ_i, jnp.asarray(times), active_tol=active_tol)
-        return s_t, 1.0
-
-    z_open = float(1.0 - jnp.sum(occ_i * (v_i[0, :] ** 2)))
-    occ_np = np.asarray(occ_i)
-    act_idx = np.where(occ_np > active_tol)[0]
-    act = jnp.asarray(act_idx, dtype=jnp.int32)
-    e_act = e_i[act]
-    n_act = occ_i[act]
-    # Open-channel rows of V_i^T: U_open_{alpha, j} = <psi_alpha | k_j> = V_i[j+1, alpha]
-    u_open_act = v_i[1:, act].T.astype(jnp.complex128)  # (K, N)
-    u_open_act_h = jnp.conj(u_open_act).T  # (N, K)
-    e_0 = jnp.asarray(grid.k**2, dtype=jnp.float64)
-    diag_base = jnp.diag(1.0 - n_act).astype(jnp.complex128)
-    t_arr = jnp.asarray(times, dtype=jnp.float64)
-
-    @jax.jit
-    def _eval_batch(t_batch: jax.Array) -> jax.Array:
-        def _one(t: jax.Array) -> jax.Array:
-            kern = (u_open_act * jnp.exp(-1j * e_0 * t)[None, :]) @ u_open_act_h
-            mat = diag_base + (n_act * jnp.exp(1j * e_act * t))[:, None] * kern
-            sign, logabs = jnp.linalg.slogdet(mat)
-            return sign * jnp.exp(logabs)
-
-        return jax.vmap(_one)(t_batch)
-
-    pieces = [_eval_batch(t_arr[i : i + 64]) for i in range(0, int(t_arr.shape[0]), 64)]
-    return jnp.concatenate(pieces, axis=0), z_open
+    open_channel, molecule = v_i[-grid.k.size :], v_i[: -grid.k.size]
+    z_open = float(1.0 - occ_i @ jnp.sum(molecule**2, axis=0))
+    return fda_ramsey_overlap(e_i, grid.k**2, open_channel.T, occ_i, times, active_tol=active_tol), z_open
 
 
 def heavy_polaron_spin_echo(
@@ -509,57 +468,9 @@ def heavy_polaron_spin_echo(
     mu: float | None = None,
     active_tol: float = 1e-14,
 ) -> jax.Array:
-    """Compute exact FDA spin-echo overlap $S_{\\mathrm{SE}}(t)$ (Eq. 11)."""
-    mu_val = chemical_potential_free_fermi(temperature, dim=3, ef=1.0) if mu is None else float(mu)
-    h_f, has_mol_f = build_anderson_fano_hamiltonian(grid, inv_a, r_star, rho=rho)
-
-    if inv_a_init is None:
-        if has_mol_f:
-            # Physically, the RF pi-pulse flips only the atomic spin |up> <-> |down>
-            # (never the closed-channel Feshbach molecule |m>), so the intermediate
-            # non-interacting evolution acts strictly inside the open-channel subspace.
-            e_0 = jnp.asarray(grid.k**2, dtype=jnp.float64)
-            occ_0 = fermi_dirac(e_0, mu_val, temperature)
-            e_f, v_f = jnp.linalg.eigh(jnp.asarray(h_f, dtype=jnp.float64))
-            act_idx = np.where(np.asarray(occ_0) > active_tol)[0]
-            act = jnp.asarray(act_idx, dtype=jnp.int32)
-            e_act = e_0[act]
-            n_act = occ_0[act]
-            u_open = v_f[1:, :].astype(jnp.complex128)  # (N, N+1)
-            u_open_h = jnp.conj(u_open).T  # (N+1, N)
-            u_act = u_open[act, :]  # (K, N+1)
-            u_act_h = jnp.conj(u_act).T  # (N+1, K)
-            diag_base = jnp.diag(1.0 - n_act).astype(jnp.complex128)
-            t_arr = jnp.asarray(times, dtype=jnp.float64)
-
-            @jax.jit
-            def _eval_batch(t_batch: jax.Array) -> jax.Array:
-                def _one(t: jax.Array) -> jax.Array:
-                    ht = 0.5 * t
-                    b_mat = (u_open * jnp.exp(-1j * e_f * ht)[None, :]) @ u_act_h
-                    c_mat = jnp.exp(-1j * e_0 * ht)[:, None] * b_mat
-                    d_mat = (u_act * jnp.exp(1j * e_f * ht)[None, :]) @ (u_open_h @ c_mat)
-                    mat = diag_base + (n_act * jnp.exp(1j * e_act * ht))[:, None] * d_mat
-                    sign, logabs = jnp.linalg.slogdet(mat)
-                    return sign * jnp.exp(logabs)
-
-                return jax.vmap(_one)(t_batch)
-
-            pieces = [_eval_batch(t_arr[i : i + 64]) for i in range(0, int(t_arr.shape[0]), 64)]
-            return jnp.concatenate(pieces, axis=0)
-        e_init = jnp.asarray(grid.k**2, dtype=jnp.float64)
-        occ_init = fermi_dirac(e_init, mu_val, temperature)
-        e_final, v_final = jnp.linalg.eigh(jnp.asarray(h_f, dtype=jnp.float64))
-        overlap_u = v_final
-        return fda_spin_echo_overlap(e_init, e_final, overlap_u, occ_init, jnp.asarray(times), active_tol=active_tol)
-
-    r_init = r_star if r_star_init is None else r_star_init
-    h_i, has_mol_i = build_anderson_fano_hamiltonian(grid, inv_a_init, r_init, rho=rho)
-    if has_mol_i != has_mol_f:
-        raise ValueError("Spin-echo with initial interaction requires matching channel dimensionality.")
-    sys = diagonalize_fda_pair(jnp.asarray(h_i, dtype=jnp.float64), jnp.asarray(h_f, dtype=jnp.float64))
-    occ_init = fermi_dirac(sys.e_init, mu_val, temperature)
-    return fda_spin_echo_overlap(sys.e_init, sys.e_final, sys.overlap_u, occ_init, jnp.asarray(times), active_tol=active_tol)
+    r"""Compute exact FDA spin-echo overlap $S_{\mathrm{SE}}(t)$ (Eq. 11)."""
+    quench = _quench(grid, inv_a, r_star, temperature, inv_a_init, r_star_init, rho, mu)
+    return fda_spin_echo_overlap(*quench, times, active_tol=active_tol)
 
 
 def heavy_polaron_rf_spectrum(
@@ -644,21 +555,14 @@ def bosonization_fb_integral(
         if pos_ang:
             theta = min(theta, 0.45 * min(pos_ang))
     u_max = math.sqrt(38.0 / math.sin(theta))
-    xi, wi = np.polynomial.legendre.leggauss(n_quad)
-    u = 0.5 * u_max * (xi + 1.0)
-    du = 0.5 * u_max * wi
-    eit = complex(math.cos(theta), math.sin(theta))
-    pref = 2.0 * complex(math.cos(0.5 * theta), math.sin(0.5 * theta))
-    decay = np.exp(complex(-math.sin(theta), math.cos(theta)) * (u * u))
-    out = np.zeros(t.shape, dtype=np.complex128)
-    for idx, tv in np.ndenumerate(t):
-        if tv <= 0.0:
-            out[idx] = 0.0j
-            continue
-        e_val = ((u * u) / tv) * eit
-        sin2 = e_val / (e_val + (inv_a + r_star * e_val) ** 2)
-        out[idx] = (pref / math.sqrt(tv)) * np.sum(du * sin2 * decay)
-    return out
+    grid = QuadratureGrid.gauss_legendre(n_quad, 0.0, u_max)
+    u2 = grid.nodes**2
+    rotation = cmath.exp(1j * theta)
+    safe_t = np.where(t > 0.0, t, 1.0)
+    e_val = (u2 / safe_t[..., None]) * rotation
+    sin2 = e_val / (e_val + (inv_a + r_star * e_val) ** 2)
+    integral = np.sum(grid.weights * sin2 * np.exp(1j * rotation * u2), axis=-1)
+    return np.where(t > 0.0, 2.0 * cmath.exp(0.5j * theta) / np.sqrt(safe_t) * integral, 0.0)
 
 
 __all__ = [
