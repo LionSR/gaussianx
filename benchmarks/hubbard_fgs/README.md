@@ -1,22 +1,38 @@
-# Shi, He, Liu & Zhang — 1D and 2D Fermi–Hubbard FGS (`arXiv:2308.06700`)
+# Gaussian states of Hubbard fermions on rings and squares
 
-Script and saved data for the six numerical figures of Y.-R. Shi, Y.-Y. He, R. Liu, and W. Zhang, *Gaussian variational method to Fermi–Hubbard model in one and two dimensions*, New J. Phys. **25**, 093049 (2023), [arXiv:2308.06700](https://arxiv.org/abs/2308.06700). Fig. 4(c–d) is not reproduced, because no AFQMC energies are stored. The comparison with the paper is recorded on the [benchmark page](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/shi_2023_hubbard_fgs/).
+[Shi, He, Liu and Zhang (2023)](https://arxiv.org/abs/2308.06700v1)
+compare Gaussian ground states with matrix product states, Monte Carlo results
+and measurements. The [benchmark page](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/shi_2023_hubbard_fgs/)
+gives the comparison for each of the six figures. All energies in the many-body
+tables are per site, in units of the hopping $t$. The density $\rho$ counts
+particles of one spin per site in the balanced case.
 
-## Running
+## Repeating the comparisons
 
-From the repository root:
+From the repository root, use `gaussianx[benchmarks,tn]` for the simulations.
+The four saved archives in `data_2308/` suffice to reproduce the plots and
+numerical comparisons. The optional `digitize` extra is needed only to read
+the paths again from the [v1 PDF](https://arxiv.org/pdf/2308.06700v1).
 
 ```sh
-python benchmarks/hubbard_fgs/reproduce_2308_06700.py            # run missing stages + plot all
-python benchmarks/hubbard_fgs/reproduce_2308_06700.py --force    # recompute all stages
+python benchmarks/hubbard_fgs/digitize_2308_06700.py /path/to/2308.06700v1.pdf
+python benchmarks/hubbard_fgs/compare_2308_06700.py
 python benchmarks/hubbard_fgs/reproduce_2308_06700.py --plot-only
 ```
 
-## Saved data
+Omit `--plot-only` to compute missing stages. Use `--force` to recompute
+all four stages in a batch job.
 
-- `data_2308/stage{1..4}_*.npz` and `data_2308/timing_summary.json`
-- `2308_06700_fig1_two_body.csv`: exact Eq. (16) and FGS two-body binding energies in 1D ($L = 20, 40, 60$) and 2D ($L = 4, 6, 8, 10$).
-- `2308_06700_fig2_3_1d.csv`: 1D balanced $E/L$, exact finite-$L$ Lieb–Wu BA energy, relative error, double occupancy $d$, and pairing correlation $C_p$.
-- `2308_06700_dmrg_crosscheck.csv`: 5 folded-ring `quimb` DMRG2 ($\chi = 48$) checkpoints on $L = 20$ vs. exact finite-$L$ Lieb–Wu BA.
-- `2308_06700_fig4_5_2d.csv`: 2D balanced $E/L^2$ and $d$ across $L = 4, 6, 8, 10$, with $d$ against published AFQMC anchors.
-- `2308_06700_fig6_imbalanced.csv`: 1D ($L = 40, 60$) and 2D ($L = 10$) spin-imbalanced attractive ($\rho_\downarrow = 1 - \rho_\uparrow$) and particle–hole-dual repulsive energies.
+## Interpreting the tables
+
+- [Binding](2308_06700_fig1_two_body.csv) compares one pair at finite volume with the thermodynamic limit in Eq. (23).
+- [Rings](2308_06700_fig2_3_1d.csv) compares the Gaussian energy and double occupancy with the finite-size Lieb–Wu equations. The [five matrix product states](2308_06700_dmrg_crosscheck.csv) use bond dimension 48.
+- [Squares](2308_06700_fig4_5_2d.csv) gives the Gaussian values and the published Monte Carlo double occupancies.
+- [Spin imbalance](2308_06700_fig6_imbalanced.csv) uses the particle–hole transformation on one spin. The errors in this table are percentages.
+- [Published paths](published_2308_06700.csv) contains 958 points from 19 panels, read independently of the local results. The [comparison table](2308_06700_comparison.csv) gives the indicated calculation minus the published ordinate. Relative errors are fractions in these two files. The reading allowances bound coordinate rounding under the stated digitization model, without a statistical error estimate.
+
+In Fig. 4 only panels (a,b) supply Monte Carlo energies, both for $L=10$.
+The error $|1-e/q|$ uses a calculated Gaussian energy $e$ and the directly
+read energy $q$. The published errors in panels (c,d) enter only after this
+calculation. For $L=4,6,8$ the dashed curves in the lower panels are the
+published ratios.

@@ -14,9 +14,6 @@ Choose a task to see what the paper reports and what still needs checking. You c
 - [ ] **[Mochida & Ashida (2024) · Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/impurities/mochida_2024_cavity_kondo/#note-check-the-electron-count-in-fig-4)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-mochida-cutoff)<br>
     **Inferred** **Settings** Check the original plotting inputs for the electron count and the cutoff setting the horizontal scale.
 
-- [ ] **[Shi, He, Liu & Zhang (2023) · Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/shi_2023_hubbard_fgs/#fig-4-2d-ground-state-energy-per-site)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-shi-2d-qmc-energies)<br>
-    **Partial** **Missing input** Compute the FGS error against the digitized AFQMC energies and compare with panels (c, d).
-
 - [ ] **[Hackl, Bianchi, Modak & Rigol (2018) · Figs. 1–2, 4–6](https://sirui-lu.com/gaussianx/benchmarks/bosonic_geometry/hackl_2018_entanglement_production/#hackl-2018-fig-2)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-hackl-digitized-curves)<br>
      Report the largest difference from the saved trajectories. The present comparison is by eye.
 
@@ -104,7 +101,7 @@ Choose a task to see what the paper reports and what still needs checking. You c
      Compare the time traces and peak positions at both momenta.
 
 - [ ] **[Dolgirev et al. (2021) · Figs. 1(b–e), 10](https://sirui-lu.com/gaussianx/benchmarks/polarons/dolgirev_qu_fermi_polaron/#2008-fig1)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-dolgirev-collective-mode)<br>
-     Rerun the Q* bisection and the DOS ground states to convergence, refuse capped solves, and check whether the equal-mass collective peak settles at 0.690 or 0.720 against the paper's 0.71.
+    **Partial** **Basis cutoff** Rerun the Q* bisection and the DOS ground states to convergence, refuse capped solves, and check whether the equal-mass collective peak settles at 0.690 or 0.720 against the paper's 0.71.
 
 - [ ] **[Kraus & Cirac (2010) · Figs. 10–11](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/kraus_hubbard/#fig-10-10055284-equal-time-spinspin-correlation-function-cmathbfy)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-kraus-spin-profile)<br>
     **Convention** Compare the profile along the published path, returning along the diagonal. The per-u Néel axis fit to the digitized Figs. 10 and 11 is tracked by kraus-axis-digitized; once its data and script are committed, check the axial points and the Fig. 11 peak S(π,π) against them.
@@ -321,3 +318,10 @@ Each open question links to the comparison and the evidence needed to resolve it
 
 - [ ] **[Trapped ions · Bragg peaks in Fig. S5(a,c)](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/knoerzer_2021_ions/#note-bragg-peaks-in-fig-s5ac)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ion-bragg-peaks)<br>
     **S4** **C3** **Convergence** Compare the initial density profiles and final energies in both panels to identify competing states.
+
+
+
+## Reviewed results
+
+- [x] **[Shi, He, Liu & Zhang (2023) · Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/shi_2023_hubbard_fgs/#fig-4-2d-ground-state-energy-per-site)** · [Evidence](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-shi-2d-qmc-energies)<br>
+    **Verified** **Missing input** Compute the FGS error against the digitized AFQMC energies and compare with panels (c, d). [**Verified**](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_comparison.csv)

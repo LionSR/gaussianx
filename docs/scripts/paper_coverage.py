@@ -3,7 +3,13 @@
 from collections import Counter
 from dataclasses import dataclass
 
-from benchmark_data import catalog, summary_tags, tag_config, visible_tags, vocabulary
+from benchmark_data import (
+    calculation_tags,
+    catalog,
+    tag_config,
+    visible_tags,
+    vocabulary,
+)
 
 
 @dataclass(frozen=True)
@@ -36,10 +42,16 @@ def coverage_counts(pages=None) -> CoverageCounts:
             if key in labels:
                 raise ValueError(f"Duplicate paper {key}")
             [label] = visible_tags(paper, "papers")
-            if label == "full" and "partial" in summary_tags(page, paper):
-                raise ValueError(
-                    f"Full match conflicts with partial coverage for {key}"
-                )
+            computations = calculation_tags(page, paper)
+            if label in {"full", "calculated"}:
+                if not computations or "partial" in computations:
+                    raise ValueError(
+                        f"{vocabulary()[label]['label']} conflicts with missing or partial coverage for {key}"
+                    )
+                if label == "full" and computations != {"matched"}:
+                    raise ValueError(
+                        f"Full match requires every calculation to be matched for {key}"
+                    )
             labels[key] = label
     counts = Counter(labels.values())
     return CoverageCounts({key: counts[key] for key in tag_config()["views"]["papers"]})

@@ -84,13 +84,18 @@
 {% endif %}
 <div class="bench-meta" markdown="1">
 {% if page.scope_note is defined %}
-{{ tags(summary_tags(page)) }} {{ measurement_text(page.scope_note, page) }}
+{{ measurement_text(page.scope_note, page) }}
 
 {% endif %}
+{% for paper in page.papers %}
+{{ tags(visible_tags(paper, "papers"),link=false) }} [{{ paper.authors|e }}](https://arxiv.org/abs/{{ paper.arxiv }}) · {{ paper.comparison }}{{ "  " }}
+{% endfor %}
+
+[Classification criteria](../protocol.md#classifying-a-reproduction) ·
 {% if page.audit is defined %}
 [Audited](../protocol.md#independent-audit) on {{ page.audit.date }} by {{ page.audit.by|e }} · [{{ "passed" if page.audit.verdict == "passed" else "open findings" }}]({{ page.audit.report }}){% if page.audit.state == "changed" %} · changed since the audit{% endif %}{{ "\n" }}
 {% else %}
-[Not audited yet](../protocol.md#independent-audit)
+[Independent audit pending](../protocol.md#independent-audit)
 
 {% endif %}
 <details markdown="1">

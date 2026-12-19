@@ -12,6 +12,19 @@ Pick one claim in the [queue](https://sirui-lu.com/gaussianx/benchmarks/queue/).
 - **Give the result a fair test.** Keep the published settings as a baseline. If the context suggests a physically plausible convention or parameter, explain why, try it and check an independent prediction without retuning where possible. Record both outcomes.
 - **Separate impact from certainty.** Score the effect on this claim and the evidence for the difference independently. Either score can be left blank. If the evidence runs out, record what agreed, what remains open and the next useful check.
 
+## Classifying a reproduction { #classifying-a-reproduction }
+
+First identify the theoretical claims in the cited revision, figure by figure and table by table. For each panel, specify the Hamiltonian, state or ensemble, observable, system size and other settings that define the calculation. State which curves are the authors’ predictions and which provide a comparison. Make this distinction before examining the numerical agreement.
+
+1. **What was calculated?** Use **Compared** for an independent calculation and comparison. Use **Partial** when a target is missing, stops before the required time or accuracy, or uses a smaller lattice, basis or sample in place of the stated one. Identify the affected quantity and give both settings. An alternative calculation can be useful evidence even if it leaves the original target open.
+2. **Where did the comparison data come from?** Mark an accompanying curve or measurement **Published reference** and cite its source. Give the panel and reading uncertainty for digitized values. A measurement, calibration or external solution shown only for context is **Reference only**. Neither case reduces the scope of the theoretical calculation. If a paper presents the Monte Carlo or tensor network calculation itself as a target, copying that curve leaves the target outstanding.
+3. **Did the values agree?** Use **Matched** only when the calculation at the stated settings passes the convergence checks and agrees within justified numerical and reading uncertainties. Record the differences, including negative results. A parameter inferred from the same ordinate cannot establish agreement there. Check another observable without retuning. A discrepancy in one panel does not change the calculation performed in another.
+4. **What was checked independently?** Report the [audit](#independent-audit) separately. It concerns the accuracy of the record. An audit can pass when a calculation disagrees with a paper.
+
+**Example.** Suppose a paper plots a variational energy $E$ against a published Monte Carlo energy $E_{\mathrm{MC}}$. Compute $E$ independently. If the paper also plots $|E-E_{\mathrm{MC}}|/|E_{\mathrm{MC}}|$, read the reference energy directly and propagate its reading uncertainty into this ratio. Compare with the separately read error. When only the error is published, show it as reference data and identify the unavailable check. Never solve for a reference energy using the error and the local result.
+
+**Paper classification.** Review each paper separately, including papers that share a page. Use **Theory** when there are no numerical targets. Identify missing or reduced calculations with **Partial**. Use **Unconfirmed** when the main unresolved question is a discrepancy, an inferred setting or convergence. Use **Calculated** for complete theoretical coverage without a claim of quantitative agreement throughout, and **Full match** only if every target is also matched. A reference overlay, an omitted experimental trace or a pending audit alone cannot justify a lower classification.
+
 ## What to report
 
 Choose **Report a finding on GitHub** on a task to share the evidence in your own words. The issue form already identifies the paper and the claim. If a discussion exists, add your finding there.
@@ -82,7 +95,7 @@ A reviewer checks the cited evidence against the task’s target and records a f
 |---|---|
 | **Matched** | The run covers the whole task at the stated settings, within numerical uncertainty and the precision of the published data. |
 | **Verified** | A source or independent check answers the specific question, even if it confirms a discrepancy. |
-| **Partial** | A different size, basis, sample or input, a subset of results or reused reference data limits the comparison. |
+| **Partial** | Some of the target calculations are missing, stopped early or use a reduced system, basis or sample. The comparison identifies which ones. |
 | **Inferred** | An alternative setting explains the result, but the original choice is unconfirmed. |
 | **Open** | Evidence is missing, several choices fit or the difference persists. The note records the next check. |
 
@@ -92,14 +105,15 @@ Tests check the code. An audit checks the record against the paper and the saved
 
 Answer each question with yes or no from the files. Every no is a finding and needs a file and line. If the files cannot settle a question, say what is missing. The auditor edits nothing.
 
-1. Is every reference value read from the paper or another cited source, and never computed from our own result or from the paper’s printed error?
-2. Is every number taken from the paper labelled as the paper’s in the figures, tables and text, and never as our estimate?
-3. Does the record name every parameter, gauge, threshold, scale factor, schedule or starting point that was chosen by looking at the target, wherever it claims agreement, and not count that agreement as evidence?
-4. Did every run meet a convergence criterion that is stored with the data, or does the record say which runs did not?
-5. Is each plotted state, seed or trajectory the only candidate, or does the record say how it was chosen and what the others give?
-6. Does every stated precision, and every match, rest on published values that are saved in the repository?
-7. Do all the saved data the record relies on support its text, including rows and panels that the text leaves out?
-8. Does one cheap point, rerun from scratch, give the saved number?
+1. Does the classification identify the independent theoretical targets, distinguish external reference curves and state any missing calculation?
+2. Is every reference value read from the paper or another cited source, and never computed from our own result or from the paper’s printed error?
+3. Is every number taken from the paper labelled as the paper’s in the figures, tables and text, and never as our estimate?
+4. Does the record name every parameter, gauge, threshold, scale factor, schedule or starting point that was chosen by looking at the target, wherever it claims agreement, and not count that agreement as evidence?
+5. Did every run meet a convergence criterion that is stored with the data, or does the record say which runs did not?
+6. Is each plotted state, seed or trajectory the only candidate, or does the record say how it was chosen and what the others give?
+7. Does every stated precision, and every match, rest on published values that are saved in the repository?
+8. Do all the saved data the record relies on support its text, including rows and panels that the text leaves out?
+9. Does one cheap point, rerun from scratch, give the saved number?
 
 The auditor returns the report with an `audit` block for the [record](https://github.com/LionSR/gaussianx/blob/main/docs/scripts/README.md#record-an-audit). Its digest covers the record and the data files it cites, so cite the files behind the reported numbers. A later change to either one marks the page as changed since the audit. A change to the code alone does not.
 
@@ -117,22 +131,24 @@ the record, the scripts and data behind it, and the figures it shows. Look
 for errors that tests cannot catch.
 
 Answer each question with yes, no or cannot tell.
-1. Is every reference value read from the paper or another cited source, and
+1. Does the classification identify the independent theoretical targets,
+distinguish external reference curves and state any missing calculation?
+2. Is every reference value read from the paper or another cited source, and
 never computed from our own result or from the paper’s printed error?
-2. Is every number taken from the paper labelled as the paper’s in the
+3. Is every number taken from the paper labelled as the paper’s in the
 figures, tables and text, and never as our estimate?
-3. Does the record name every parameter, gauge, threshold, scale factor,
+4. Does the record name every parameter, gauge, threshold, scale factor,
 schedule or starting point that was chosen by looking at the target,
 wherever it claims agreement, and not count that agreement as evidence?
-4. Did every run meet a convergence criterion that is stored with the data,
+5. Did every run meet a convergence criterion that is stored with the data,
 or does the record say which runs did not?
-5. Is each plotted state, seed or trajectory the only candidate, or does the
+6. Is each plotted state, seed or trajectory the only candidate, or does the
 record say how it was chosen and what the others give?
-6. Does every stated precision, and every match, rest on published values
+7. Does every stated precision, and every match, rest on published values
 that are saved in the repository?
-7. Do all the saved data the record relies on support its text, including
+8. Do all the saved data the record relies on support its text, including
 rows and panels that the text leaves out?
-8. Does one cheap point, rerun from scratch, give the saved number?
+9. Does one cheap point, rerun from scratch, give the saved number?
 
 For each no, give the file and line, the claim, what the code or data show,
 and the smallest correction. Open the cited lines again before you report
@@ -173,16 +189,37 @@ findings.
 ## Benchmark tags
 
 <details markdown="1">
+<summary>Paper coverage</summary>
+
+| Tag | Meaning |
+|---|---|
+| **Full match** | All target calculations agree at the reported settings, within the numerical uncertainty and the precision of the published data. |
+| **Calculated** | All target theoretical results were computed at the stated sizes and settings. This describes coverage. See individual comparisons for agreement and differences. |
+| **Unconfirmed** | A discrepancy, an inferred setting or an unresolved convergence question prevents a verdict. |
+| **Theory** | The paper has no numerical figure or table to reproduce. |
+
+</details>
+
+<details markdown="1">
 <summary>Coverage</summary>
 
 | Tag | Meaning |
 |---|---|
 | **Compared** | The results were compared. See the calculation for agreement and differences. |
 | **Matched** | The run covers the whole task at the stated settings, within numerical uncertainty and the precision of the published data. |
-| **Partial** | A different size, basis, sample or input, a subset of results or reused reference data limits the comparison. |
-| **Theory only** | The calculation covers the theoretical curves. Measurements come from the paper. |
+| **Partial** | Some of the target calculations are missing, stopped early or use a reduced system, basis or sample. The comparison identifies which ones. |
+| **Theory calculated** | The calculation covers the theoretical curves. Measurements come from the paper. |
 | **Schematic** | The diagram illustrates the setup or method. |
 | **Reference only** | The table, calibration or measurement provides context for the calculation. |
+
+</details>
+
+<details markdown="1">
+<summary>Reference data</summary>
+
+| Tag | Meaning |
+|---|---|
+| **Published reference** | A separate reference curve or set of measurements comes from a cited source. The target calculation is independent of those values. |
 
 </details>
 

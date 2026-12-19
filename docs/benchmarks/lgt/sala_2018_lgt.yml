@@ -15,7 +15,7 @@ papers:
     anchor: figure-1-mathrmu1-schwinger-static-potential-and-partial-string-breaking
     authors: Sala et al. (2018 PRD)
     comparison: Figs. 1–6, Table I
-    coverage: Static potentials and string breaking. MPS reference from the paper
+    coverage: Static potentials and string breaking. Fig. 4 minimizes over one or two of the four parity sectors.
     references:
       1805-fig1: S4.F1
       1805-fig2: S4.F2
@@ -29,7 +29,7 @@ papers:
     anchor: arxiv181104899-figure-1-mathrmu1-static-potential-partial-breaking-and-flux-dynamics
     authors: Sala et al. (2018 PoS)
     comparison: Figs. 1–2
-    coverage: Gauge fields in 1D. MPS reference from the paper
+    coverage: Flux dynamics and string breaking. The baseline at $g=0.1$ in Fig. 1(c–d) is missing.
     panels:
       1811-fig1: [a, b, c, d]
       1811-fig2: [a, c, d]
@@ -81,14 +81,14 @@ notes:
   - id: note-static-convergence
     note: Convergence of the selected static states
     tags: [convergence]
-    refs: [1805-fig1, 1805-fig4]
+    refs: [1805-fig1, 1805-fig4, 1805-fig5]
     sources:
       - file: benchmarks/lgt/fig1_u1_potential.csv
       - file: benchmarks/lgt/fig4_su2_static.csv
       - file: benchmarks/lgt/reproduce_u1.py#L72-L84
       - file: benchmarks/lgt/reproduce_su2_static.py#L144-L216
     body: |-
-      In Fig. 1, three of 77 residuals in (a) exceed $10^{-9}$. One of 222 in (b) and one of 78 in (c) exceed $10^{-8}$. In Fig. 4, 37 of 72 residuals exceed $10^{-8}$. These thresholds come from the drivers. When several starts compete, the drivers select the lowest energy found. The files omit the other starts’ energies and residuals. The vacuum solves also lack per-run diagnostics, so convergence across all runs remains unknown.
+      In Fig. 1, three of 77 residuals in (a) exceed $10^{-9}$. One of 222 in (b) and one of 78 in (c) exceed $10^{-8}$. In Fig. 4, 37 of 72 residuals exceed $10^{-8}$. One of these states also enters Fig. 5(b), at $L/a=23$. These thresholds come from the drivers. When several starts compete, the drivers select the lowest energy found. The files omit the other starts’ energies and residuals. The vacuum solves also lack per-run diagnostics, so convergence across all runs remains unknown.
 
 content:
   - section: What was checked
@@ -107,13 +107,14 @@ content:
         - refs: [1805-tablei]
           type: Numerical ($\mathrm{SU}(2)$ vacuum energies)
           section: "[Table I](#table-i-mathrmsu2-interacting-vacuum-energies-n-40-varepsilon-1)"
-          tags: [compared]
+          tags: [compared, published]
           detail: Two of six energies agree to four decimal places.
         - item: Fig. 1(a–c)
           type: Numerical ($\mathrm{U}(1)$ static potential & partial breaking)
           section: "[Figure 1](#figure-1-mathrmu1-schwinger-static-potential-and-partial-string-breaking)"
           refs: [1805-fig1]
-          tags: [compared]
+          tags: [partial, published, parameters]
+          detail: Panel (c) uses $x=100$ from the text. The caption gives $x=400$.
         - item: Fig. 2(a–c)
           type: Numerical ($\mathrm{U}(1)$ static-string dynamics)
           section: "[Figure 2](#figure-2-mathrmu1-real-time-evolution-of-a-static-electric-flux-string)"
@@ -128,7 +129,8 @@ content:
           type: Numerical ($\mathrm{SU}(2)$ static potential, flux, $C_2$)
           section: "[Figure 4](#figure-4-mathrmsu2-static-potential-color-flux-and-charge-correlations)"
           refs: [1805-fig4]
-          tags: [compared]
+          tags: [partial, published, basis]
+          detail: The minimization uses one or two of the four parity sectors.
         - item: Fig. 5(a, b)
           type: Numerical ($\mathrm{SU}(2)$ static–dynamical correlations)
           section: "[Figure 5](#figure-5-mathrmsu2-staticdynamical-screening-correlations)"
@@ -155,14 +157,14 @@ content:
           section: |-
             [arXiv:1811.04899 Figure 1](#arxiv181104899-figure-1-mathrmu1-static-potential-partial-breaking-and-flux-dynamics)
           refs: [1811-fig1]
-          tags: [compared]
-          detail: Gauge coupling in (c–d)
+          tags: [partial, published, parameters]
+          detail: Panels (c–d) use the inferred $g=1$. The caption gives $g=0.1$.
         - item: Fig. 2(a, c, d)
           type: Numerical ($\mathrm{SU}(2)$ static potential & real-time breaking)
           section: |-
             [arXiv:1811.04899 Figure 2](#arxiv181104899-figure-2-mathrmsu2-static-potential-and-real-time-string-breaking)
           refs: [1811-fig2]
-          tags: [compared]
+          tags: [compared, published]
           detail: Mass in (a)
 
   - section: Table I — $\mathrm{SU}(2)$ Interacting Vacuum Energies ($N = 40$, $\varepsilon = 1$)
@@ -250,7 +252,7 @@ content:
         image: sala_2018_lgt/repro_fig1_u1_potential.webp
         alt: gaussianx Fig. 1
       result: |-
-        The saved Gaussian potentials use $N=320$ ($x=100$) and $N=640$ ($x=400$) in (a). The dips occur at $Lg=5.10$ and $6.35$, with plateau differences $\Delta=0.0442$ and $0.0196$. In (b), at $N=220$–$300$ and $x=100$, the six local plateaus are $1.1649,1.3968,1.8450,2.3181,2.7902,4.7014$ in order of increasing $m/g$. In (c), $N=200$ and $Q/g=1.75,2.5,3.25$ give one, two and three screening kinks and local endpoints $V(10.3)/g=5.9039,8.8365,13.3970$. We used $x=100$ from Sec. IV.A and [the companion paper’s Fig. 1(b)][1811-fig1]. The caption here gives $x=400$. The positive charge is on an even site and the negative charge on an odd site, counting from one. The comparison with published curves is visual. We did not recompute the MPS curves.
+        The saved Gaussian potentials use $N=320$ ($x=100$) and $N=640$ ($x=400$) in (a). The dips occur at $Lg=5.10$ and $6.35$, with plateau differences $\Delta=0.0442$ and $0.0196$ averaged over $Lg\geq10$. In (b), at $N=220$–$300$ and $x=100$, the six local plateaus are $1.1649,1.3968,1.8450,2.3181,2.7902,4.7014$ in order of increasing $m/g$. In (c), $N=200$ and $Q/g=1.75,2.5,3.25$ give one, two and three screening kinks and local endpoints $V(10.3)/g=5.9039,8.8365,13.3970$. We used $x=100$ from Sec. IV.A and [the companion paper’s Fig. 1(b)][1811-fig1]. The caption here gives $x=400$. The positive charge is on an even site and the negative charge on an odd site, counting from one. The comparison with published curves is visual. We did not recompute the MPS curves.
 
   - section: Figure 2 — $\mathrm{U}(1)$ Real-Time Evolution of a Static Electric-Flux String
 
@@ -299,7 +301,7 @@ content:
         image: sala_2018_lgt/repro_fig4_su2_static.webp
         alt: gaussianx Fig. 4
       result: |-
-        At $N=40$, $\varepsilon=1$, $n_1=8$, the selected states give plateaus near $2.76$, $1.86$ and $2.46$ in the three columns. We keep the diagonal static self-energy $\frac{3g^2}{8}(K_{n_1 n_1}+K_{n_2 n_2})$. The [“Global GS” label](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/reproduce_su2_static.py#L314) in (a) refers only to the lowest energy among the sectors searched. The energies among the searched sectors show a sharp break at $L/a=8$ in column 1, a smooth crossover in column 2 and a break at $L/a=4$ in column 3. In (l), at $L/a=3$, [our value](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/fig4_su2_static.csv#L52-L53) is $C_2=-0.440702$ while the published Gaussian point reads about $-0.24$ by eye. The [local flux maxima](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/fig4_su2_flux.csv) for the string and broken profiles are $0.806/0.202$, $0.631/0.291$ and $0.587/0.165$. We did not rerun MPS.
+        At $N=40$, $\varepsilon=1$, $n_1=8$, the selected states give plateaus near $2.76$, $1.86$ and $2.46$ in the three columns. We keep the diagonal static self-energy $\frac{3g^2}{8}(K_{n_1 n_1}+K_{n_2 n_2})$. The [“Global GS” label](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/reproduce_su2_static.py#L314) in (a) refers only to the lowest energy among the sectors searched. The paper compares all four parity sectors. The [calculation](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/reproduce_su2_static.py#L129-L193) considers one at odd separations and two at even separations. The energies among the searched sectors show a sharp break at $L/a=8$ in column 1, a smooth crossover in column 2 and a break at $L/a=4$ in column 3. In (l), at $L/a=2,3$, the [calculated values](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/fig4_su2_static.csv#L51-L52) are $C_2=-0.651913,-0.440702$. The published Gaussian stars lie near $-0.56,-0.24$, with an uncertainty of about $0.02$ from the marker radius. Both calculated states meet the residual tolerance. The [local flux maxima](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/fig4_su2_flux.csv) for the string and broken profiles are $0.806/0.202$, $0.631/0.291$ and $0.587/0.165$. We did not rerun MPS.
 
   - section: Figure 5 — $\mathrm{SU}(2)$ Static–Dynamical Screening Correlations
 
@@ -315,7 +317,7 @@ content:
         image: sala_2018_lgt/repro_fig5_su2_correlations.webp
         alt: gaussianx Fig. 5
       result: |-
-        At $N=40$, $m=g=1$ and $n_1=8$, the largest spread among the three [saved spin components](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/fig5_su2_correlations.csv) is $9.136\times10^{-5}$. At $L/a=5$, the $x$ component has peaks of $-0.008257$ at site 8 and $+0.005205$ at site 13. At $L/a=23$, the $x$ component peaks at $-0.172108$ and the sum over sites and components is $-0.74999968$, close to the singlet value $-3/4$. The comparison with the published profiles is visual.
+        At $N=40$, $m=g=1$ and $n_1=8$, the largest spread among the three [saved spin components](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/fig5_su2_correlations.csv) is $9.136\times10^{-5}$. At $L/a=5$, the $x$ component has peaks of $-0.008257$ at site 8 and $+0.005205$ at site 13. At $L/a=23$, the $x$ component peaks at $-0.172108$ and the sum over sites and components is $-0.74999968$, close to the singlet value $-3/4$. The [state used in (b)](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/fig4_su2_static.csv#L24) has residual $1.06\times10^{-6}$ against $10^{-8}$. The comparison with the published profiles is visual.
 
   - section: Figure 6 — $\mathrm{SU}(2)$ Real-Time Color-Flux String Breaking
 
@@ -391,5 +393,5 @@ audit:
   date: 2026-12-19
   by: OpenAI Codex (GPT-6)
   verdict: findings
-  report: https://github.com/LionSR/gaussianx/pull/237
-  digest: sha256:e79e44996b0c9ec0
+  report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/sala_2018_lgt.md
+  digest: sha256:2394cd67dfdd57a4

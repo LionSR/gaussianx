@@ -117,7 +117,7 @@ Start with the item as printed in the paper. A row in `content[].ledger.rows` re
 
 Declare the available panels on the paper with `panels: { fig5: [a, b, c] }`. For a split figure use `panels: [a, b]` on its `figure.paper`. Quote a reference such as `'fig5(a,b)'` in a YAML list. Whole figures include their panels. Two disjoint panel selections stay separate.
 
-A paper-wide classification is a separate review of all its results. Give `papers[].tags` one of `full`, `partial`, `unconfirmed` or `theory-paper`. A full match conflicts with a partial row.
+Follow the [classification protocol](../benchmarks/protocol.md#classifying-a-reproduction) separately for each paper. Give `papers[].tags` one of `full`, `calculated`, `partial`, `unconfirmed` or `theory-paper`. A partial calculation conflicts with both `full` and `calculated` for that paper. Mark a published comparator on a mixed row with `published` alongside its coverage tag. Cite the source and identify the independent calculation. Reserve `reference` for rows that provide context alone. Audit status comes from the independent report.
 
 ```yaml
 measurements:

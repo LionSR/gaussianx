@@ -13,7 +13,7 @@ papers:
     tags: [partial]
     authors: Guaita et al. (2019)
     comparison: Figs. 1–9, 11
-    coverage: Bose–Hubbard excitations in 1D–3D. The DMRG curve of Fig. 1 is neither recomputed nor redrawn
+    coverage: Bose–Hubbard excitations in one to three dimensions. In Fig. 5 only the spectra at $U=0.1$ are saved.
     references:
       appe: A5
       eq15: S3.E15
@@ -88,7 +88,7 @@ notes:
     tags: [s3, c5, convention]
     refs: [fig4, eq15]
     body: |-
-      In [Fig. 4][fig4] the 1D $N=101$ curve appears to approach $0.78$. Our [normalized calculation](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig4_higgs.csv#L45) gives $\omega_1(0)/U=0.669319$ at $1/U=5000$. One possible explanation is how [Appendix E][appe] treats the self-paired tangent vector $(\delta B_0^\dagger)^2|\psi_g\rangle/\sqrt{2}$. A comparison changing only that normalization is needed to establish the cause.
+      In [Fig. 4][fig4] the 1D $N=101$ curve appears to approach $0.78\pm0.02$ by the trace width. Our [normalized calculation](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig4_higgs.csv#L45) gives $\omega_1(0)/U=0.669319$ at $1/U=5000$. One possible explanation is how [Appendix E][appe] treats the self-paired tangent vector $(\delta B_0^\dagger)^2|\psi_g\rangle/\sqrt{2}$. A comparison changing only that normalization is needed to establish the cause.
 
   - id: note-use-nonzero-momentum-for-the-density-response-in-fig-6
     note: Density response at zero momentum
@@ -101,9 +101,9 @@ content:
   - ledger:
       rows:
         - refs: [fig1]
-          description: Ground-state energy without the DMRG curve
-          tags: [partial]
-          detail: DMRG curve not drawn
+          description: Gaussian ground-state energy
+          tags: [compared, published]
+          detail: Only the original figure shows the DMRG reference. The Gaussian calculation uses the reported size. The Bogoliubov comparison uses 501 modes in place of the thermodynamic limit.
         - refs: [fig2]
           description: Collective and continuum spectra in 1D, 2D and 3D
           tags: [compared]
@@ -256,7 +256,7 @@ content:
         image: guaita_2019_bose_hubbard/repro_fig7_continuum_merge.webp
         alt: gaussianx Fig. 7 Continuum Merge
       result: |-
-        We compute the [density spectral weight](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig7_merge_spectra.csv) in 1D at $N = 501$, $\mu = 0$, $U = 0.01$, and broadening $\eta = 0.0018$ for momenta $k = 2, 30, 60, 90$. Sharp Goldstone spikes appear for $k = 2, 30, 60$. At $k = 90$ ($0.36\pi$), the peak widens into a Beliaev resonance. Upper doublon spikes remain near $\omega \approx 10.6\text{–}11.3$.
+        We compute the [density spectral weight](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig7_merge_spectra.csv) in 1D at $N = 501$, $\mu = 0$, $U = 0.01$, and broadening $\eta = 0.0018$ for momenta $k = 2, 30, 60, 90$. Sharp Goldstone spikes appear for $k = 2, 30, 60$. At $k = 90$ ($0.36\pi$), the peak widens into a Beliaev resonance. At $k=2$ the predicted upper pole is only $0.000065$ above the edge. The broadening exceeds this separation and the stored samples do not resolve a second peak there.
 
   - section: Figure 8 — Real-time 1-particle survival weight and Beliaev damping
 
@@ -272,7 +272,7 @@ content:
         image: guaita_2019_bose_hubbard/repro_fig8_beliaev_time.webp
         alt: gaussianx Fig. 8 Beliaev Time
       result: |-
-        We use the $h$-skew Krylov propagator for $0\le t\le500$. [All six saved trajectories](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig8_beliaev_survival.csv#L252) give $W_k(500)=0.93759,0.88348,0.19658,0.01037,0.01817,0.01647$ for $k=50,60,69,75,88,125$, respectively. The [local plot](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/plot_gallery_figures.py#L547-L556) shows five of these curves and omits the additional $k=75$ trace. The archive has no dense time series for an independent precision check.
+        We use the $h$-skew Krylov propagator for $0\le t\le500$. [All six saved trajectories](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig8_beliaev_survival.csv#L252) give $W_k(500)=0.93759,0.88348,0.19658,0.01037,0.01817,0.01647$ for $k=50,60,69,75,88,125$, respectively. The [local plot](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/plot_gallery_figures.py#L547-L556) shows five of these curves and omits $k=75$. The inset suggests momenta near $0.20,0.30,0.35,0.50$ in units of $\pi$, to about $0.01$ by line width. At $N=501$ the nearest modes are $50,75,88,125$. With that identification the paper gives approximately $0.86$ and $0.23$ at the two middle momenta, with reading uncertainty about $0.01$. The corresponding calculated endpoints are $0.01037$ and $0.01817$. The archive has no dense time series for an independent precision check.
 
   - section: Figure 9 (Appendix A) — Bogoliubov 1-, 2-, and $n$-particle excitation spectrum
 
@@ -350,5 +350,5 @@ audit:
   date: 2026-12-19
   by: OpenAI Codex (GPT-6)
   verdict: findings
-  report: https://github.com/LionSR/gaussianx/pull/237
-  digest: sha256:edcad3060687797b
+  report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/guaita_2019_bose_hubbard.md
+  digest: sha256:af6b16df1afe5553
