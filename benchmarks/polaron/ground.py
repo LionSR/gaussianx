@@ -21,7 +21,7 @@ COLUMNS = ["E", "Z", "n_squeezed", "rhs_max", "purity_error", "hessian_min"]
 
 
 @jax.jit
-def minimize(seed, *sector):
+def minimize(seed, *sector) -> minimizers.Minimum:
     """Compiled L-BFGS from one chart point; sector is (k, g, ssh[, ω, t₀])."""
     return minimizers.lbfgs(
         llp.stationary_energy, seed, *sector, gtol=GTOL, max_steps=MAXITER
