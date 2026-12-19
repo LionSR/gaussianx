@@ -274,8 +274,10 @@ class SuiteConfig(Config):
 def _read_csv(path: Path) -> list[dict[str, Any]]:
     """Rows of a saved CSV; a column is numeric when every non-empty entry parses (empty -> nan)."""
 
-    def number(v: str) -> float:
-        return float(v) if v != "" else float("nan")
+    def number(v: str) -> float | int:
+        if v == "":
+            return float("nan")
+        return int(v) if v.lstrip("-").isdigit() else float(v)
 
     with path.open("r", newline="", encoding="utf-8") as fh:
         rows = list(csv.DictReader(fh))
@@ -1181,13 +1183,14 @@ def plot_all_figures() -> None:
             30: "#A0522D",
         }
         summary = json.loads((BENCH_DIR / "qpt_uniform_summary.json").read_text())
-        gc_ratio = summary["crossing_center"]
+        gc_half, gc_center = summary["crossing_half"], summary["crossing_center"]
+        unif_rows = _lowest(unif_rows)
         handles_s5 = []
         labels_s5 = []
         for N_u in sizes_u:
             col = palette_s5.get(N_u, plotting.BLUE)
             sub = sorted(
-                [r for r in unif_rows if r["branch"] == "z2_sym" and int(r["n_sites"]) == N_u],
+                [r for r in unif_rows if int(r["n_sites"]) == N_u],
                 key=lambda r: r["g_over_gc"],
             )
             xs = [r["g_over_gc"] for r in sub]
@@ -1203,7 +1206,7 @@ def plot_all_figures() -> None:
             ax_b.semilogy([r["g_over_gc"] for r in sub_z], [max(r["C_half_scaled"], 1e-6) for r in sub_z], "o-", color=col, ms=2.8, lw=1.2)
             ax_e.semilogy([r["g_over_gc"] for r in sub_z], [max(r["C_center_scaled"], 1e-6) for r in sub_z], "o-", color=col, ms=2.8, lw=1.2)
 
-            x_col = [N_u * (r["g_over_gc"] - gc_ratio) for r in sub]
+            x_col = [N_u * (r["g_over_gc"] - gc_half) for r in sub]
             ax_c.semilogy(x_col, [max(r["C_half_scaled"], 1e-7) for r in sub], "o-", color=col, ms=2.5, lw=1.1)
 
         ax_a.set_xlim(0.18, 1.62)
@@ -1212,12 +1215,12 @@ def plot_all_figures() -> None:
         ax_a.set_ylabel(r"$|C_{N/4,\,3N/4}|\,N^{2\beta/\nu}$")
         ax_a.set_title(r"(a) Half-chain correlation", fontsize=8.6)
 
-        ax_b.axvline(gc_ratio, color=plotting.INK, ls="--", lw=0.85, alpha=0.75)
+        ax_b.axvline(gc_half, color=plotting.INK, ls="--", lw=0.85, alpha=0.75)
         ax_b.set_xlim(0.998, 1.062)
         ax_b.set_ylim(0.005, 0.28)
         ax_b.set_xlabel(r"$g / g_c^{\mathrm{mf}}$")
         ax_b.set_ylabel(r"$|C_{N/4,\,3N/4}|\,N^{2\beta/\nu}$")
-        ax_b.set_title(rf"(b) Semi-log crossing ($g_c \approx {gc_ratio:.3f}\,g_c^{{\mathrm{{mf}}}}$)", fontsize=8.6)
+        ax_b.set_title(rf"(b) Semi-log crossing ($g_c \approx {gc_half:.3f}\,g_c^{{\mathrm{{mf}}}}$)", fontsize=8.6)
 
         ax_c.axvline(0.0, color=plotting.INK, ls="--", lw=0.8, alpha=0.7)
         ax_c.set_xlim(-26.0, 18.0)
@@ -1232,7 +1235,7 @@ def plot_all_figures() -> None:
         ax_d.set_ylabel(r"$|C_{\mathrm{center}}|\,N^{2\beta/\nu}$")
         ax_d.set_title(r"(d) Central NN correlation", fontsize=8.6)
 
-        ax_e.axvline(gc_ratio, color=plotting.INK, ls="--", lw=0.85, alpha=0.75)
+        ax_e.axvline(gc_center, color=plotting.INK, ls="--", lw=0.85, alpha=0.75)
         ax_e.set_xlim(0.998, 1.062)
         ax_e.set_ylim(0.04, 0.55)
         ax_e.set_xlabel(r"$g / g_c^{\mathrm{mf}}$")
@@ -1541,49 +1544,79 @@ def _crossing(g: np.ndarray, small: np.ndarray, large: np.ndarray) -> float:
     return float(g[k] - d[k] * (g[k + 1] - g[k]) / (d[k + 1] - d[k]))
 
 
+def _lowest(rows: list[dict[str, Any]], *keys: str) -> list[dict[str, Any]]:
+    """The lowest-energy row per (n_sites, g_over_gc, *keys) over the Z2-symmetric and projected branches."""
+    best: dict[tuple, dict[str, Any]] = {}
+    for r in rows:
+        k = (int(r["n_sites"]), round(float(r["g_over_gc"]), 6), *(r[key] for key in keys))
+        if k not in best or float(r["energy"]) < float(best[k]["energy"]):
+            best[k] = r
+    return sorted(best.values(), key=lambda r: (int(r["n_sites"]), float(r["g_over_gc"])))
+
+
+def _projected_lower_from(rows: list[dict[str, Any]]) -> dict[str, float]:
+    """Per chain length, the smallest coupling where the projected branch is lower by more than 1e-9 relative."""
+    energy = {(int(r["n_sites"]), round(float(r["g_over_gc"]), 6), r["branch"]): float(r["energy"]) for r in rows}
+    onset: dict[str, float] = {}
+    for (N, g, branch), e in sorted(energy.items()):
+        z2 = energy.get((N, g, "z2_sym"))
+        if branch == "proj" and z2 is not None and e < z2 - 1e-9 * abs(z2):
+            onset.setdefault(str(N), g)
+    return onset
+
+
+def _uniform_branches(cfg: SuiteConfig, **task: Any) -> list[dict[str, Any]]:
+    """Rows of both NGSMPS branches: the Z2-symmetric frame (warm-started along g) and the
+    symmetry-broken multi-start frame projected onto the Z2-even sector."""
+    rows = []
+    for z2 in (True, False):
+        t = UniformQPTChainTask(z2_symmetric=z2, **task)
+        rows.extend({**r, "seed": t.seed} for r in _run_cached(t, cfg)["rows"])
+        print(f"  {t.slug} done", flush=True)
+    return rows
+
+
 def _uniform_scaling(cfg: SuiteConfig) -> None:
     """SM Fig. S5: complete the uniform chains, check the bond dimension, locate the crossings."""
     path = BENCH_DIR / "qpt_uniform_scaling.csv"
     rows = _read_csv(path) if path.exists() else []
-    have = {(int(r["n_sites"]), round(float(r["g_over_gc"]), 6)) for r in rows}
+    have = {(int(r["n_sites"]), round(float(r["g_over_gc"]), 6), r["branch"]) for r in rows}
     full_grid = UniformQPTChainTask().g_ratios
     for N in cfg.uniform_sizes:
-        missing = tuple(g for g in full_grid if (N, round(g, 6)) not in have)
+        missing = tuple(g for g in full_grid if {(N, round(g, 6), b) for b in ("z2_sym", "proj")} - have)
         if missing:
-            task = UniformQPTChainTask(n_sites=N, g_ratios=missing, z2_symmetric=True, max_bond=24)
-            res = _run_cached(task, cfg)
-            rows.extend(res["rows"])
-            print(f"  {task.slug} done ({res['wall_s']:.2f}s)", flush=True)
-    rows.sort(key=lambda r: (int(r["n_sites"]), float(r["g_over_gc"])))
+            rows = [r for r in rows if (int(r["n_sites"]), round(float(r["g_over_gc"]), 6)) not in {(N, round(g, 6)) for g in missing}]
+            rows.extend(_uniform_branches(cfg, n_sites=N, g_ratios=missing, max_bond=24))
+    rows.sort(key=lambda r: (int(r["n_sites"]), float(r["g_over_gc"]), r["branch"]))
     write_rows(path, rows)
+    lowest = _lowest(rows)
 
-    # The largest chain again at larger bond dimensions, warm-started below the window.
+    # The largest chain again at larger bond dimensions and from another random start.
     N_max = max(cfg.uniform_sizes)
     window = {round(g, 6) for g in UNIFORM_WINDOW}
-    bond_rows = [
+    check_rows = [
         {**r, "max_bond": 24}
         for r in rows
         if int(r["n_sites"]) == N_max and round(float(r["g_over_gc"]), 6) in window
     ]
     for chi in cfg.bond_check:
-        task = UniformQPTChainTask(n_sites=N_max, g_ratios=UNIFORM_WINDOW, z2_symmetric=True, max_bond=chi)
-        res = _run_cached(task, cfg)
-        bond_rows.extend({**r, "max_bond": chi} for r in res["rows"])
-        print(f"  {task.slug} done ({res['wall_s']:.2f}s)", flush=True)
-    write_rows(BENCH_DIR / "qpt_uniform_bond_check.csv", bond_rows)
-
-    # Sensitivity: the largest chain again from another random start.
-    task = UniformQPTChainTask(n_sites=N_max, g_ratios=UNIFORM_WINDOW, seed=UNIFORM_SEED_CHECK)
-    seeded = {round(float(r["g_over_gc"]), 6): float(r["C_center_scaled"]) for r in _run_cached(task, cfg)["rows"]}
-    print(f"  {task.slug} done", flush=True)
+        check_rows.extend(
+            {**r, "max_bond": chi} for r in _uniform_branches(cfg, n_sites=N_max, g_ratios=UNIFORM_WINDOW, max_bond=chi)
+        )
+    check_rows.extend(
+        {**r, "max_bond": 24}
+        for r in _uniform_branches(cfg, n_sites=N_max, g_ratios=UNIFORM_WINDOW, seed=UNIFORM_SEED_CHECK)
+    )
+    write_rows(BENCH_DIR / "qpt_uniform_bond_check.csv", check_rows)
+    checks = _lowest(check_rows, "max_bond", "seed")
 
     # Crossings of consecutive sizes from N = 6 on, inside the window of panels (b, e).
     def series(N: int, key: str) -> tuple[np.ndarray, np.ndarray]:
-        sub = sorted((float(r["g_over_gc"]), float(r[key])) for r in rows if int(r["n_sites"]) == N)
+        sub = sorted((float(r["g_over_gc"]), float(r[key])) for r in lowest if int(r["n_sites"]) == N)
         g, y = np.array([p for p in sub if 0.995 <= p[0] <= 1.065]).T
         return g, y
 
-    sizes = sorted({int(r["n_sites"]) for r in rows if int(r["n_sites"]) >= 6})
+    sizes = sorted({int(r["n_sites"]) for r in lowest if int(r["n_sites"]) >= 6})
     cross_rows = []
     for small, large in zip(sizes, sizes[1:]):
         row = {"n_small": small, "n_large": large}
@@ -1595,11 +1628,15 @@ def _uniform_scaling(cfg: SuiteConfig) -> None:
         cross_rows.append(row)
     write_rows(BENCH_DIR / "qpt_uniform_crossings.csv", cross_rows)
 
-    chi_max = max(int(r["max_bond"]) for r in bond_rows)
+    chi_max = max(int(r["max_bond"]) for r in checks)
     center = {
-        (int(r["max_bond"]), round(float(r["g_over_gc"]), 6)): float(r["C_center_scaled"]) for r in bond_rows
+        (int(r["max_bond"]), int(r["seed"]), round(float(r["g_over_gc"]), 6)): float(r["C_center_scaled"])
+        for r in checks
     }
-    rel = [abs(c / center[24, g] - 1.0) for (chi, g), c in center.items() if chi == chi_max]
+    base = UniformQPTChainTask().seed
+    rel = [abs(c / center[24, base, g] - 1.0) for (chi, seed, g), c in center.items() if chi == chi_max]
+    rel_seed = [abs(c / center[24, base, g] - 1.0) for (chi, seed, g), c in center.items() if seed == UNIFORM_SEED_CHECK]
+    cap = UniformQPTChainTask().max_iter
     last = cross_rows[-1]
     summary = {
         "largest_ions": N_max,
@@ -1610,9 +1647,10 @@ def _uniform_scaling(cfg: SuiteConfig) -> None:
         ),
         "bond_check_max_bond": chi_max,
         "bond_check_center_rel": float(f"{max(rel):.2g}"),
-        "seed_check_center_rel": float(f"{max(abs(c / center[24, g] - 1.0) for g, c in seeded.items()):.2g}"),
-        "max_iterations": max(int(r["iterations"]) for r in [*rows, *bond_rows]),
-        "unconverged_points": sum(int(r["iterations"]) >= UniformQPTChainTask().max_iter for r in [*rows, *bond_rows]),
+        "seed_check_center_rel": float(f"{max(rel_seed):.2g}"),
+        "projected_lower_from": _projected_lower_from(rows),
+        "max_iterations": max(int(r["iterations"]) for r in [*rows, *check_rows]),
+        "unconverged_points": sum(int(r["iterations"]) >= cap for r in [*rows, *check_rows]),
     }
     (BENCH_DIR / "qpt_uniform_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(f"  S5 summary: {summary}", flush=True)
