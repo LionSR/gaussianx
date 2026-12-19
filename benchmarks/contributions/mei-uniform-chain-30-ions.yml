@@ -1,0 +1,36 @@
+task: mei-uniform-chain
+evidence: benchmarks/rabi_hubbard/qpt_uniform_crossings.csv#L8
+comparison: >-
+  The uniform inverse-cube chains of SM Fig. S5 include every published size up to 30 ions
+  (qpt_uniform_scaling.csv, NGSMPS at bond dimension 24, command
+  python benchmarks/rabi_hubbard/reproduce_2110_03227.py --suite uniform). Every point is solved in
+  the Z2-symmetric frame and in the symmetry-broken multi-start frame projected onto the Z2-even
+  sector, and the lower energy is kept; the projected frame is lower from g/g_c^mf = 1.20 (N = 2)
+  down to 1.04 (N = 20, 24, 30), resolved to the grid. Crossings are interpolated between grid
+  couplings. The scaled central correlations of consecutive sizes cross at 1.0425 g_c^mf for
+  N = 6, 8 and 1.0364 for N = 12, 16. From N = 16, 20 on, every central and half-chain crossing
+  lies between 1.03, where both chains are in the symmetric frame, and 1.04, where the larger chain
+  is in the projected frame; the frame step pins the interpolated values just above 1.03
+  (1.0302-1.0304 central, 1.0310-1.0324 half-chain), so the grid resolves only
+  1.03 < g_c/g_c^mf < 1.04, consistent with g_c of about 1.03 g_c^mf in the paper. The half-chain
+  pairs (8, 10) and (12, 16) cross at 1.0261 and 1.0407; (6, 8) and (10, 12) cross at 1.0531 and
+  1.0414 only because of the frame step. With the interpolated g_c = 1.0324 g_c^mf and beta = 1/8,
+  nu = 1, the 30-ion
+  half-chain curve collapses onto the shorter chains near the transition and fans out below it, as
+  in panel (c). Bond dimensions 32 and 48 on the 30-ion chain change the scaled central correlation
+  by at most 9e-9 relative, and a second random start by at most 1.1e-5 (1.3e-4 for the half-chain correlation;
+  qpt_uniform_bond_check.csv).
+  Every point met the 1e-7 stopping tolerance; the two projected points that stopped at the
+  default cap of 200 outer iterations (N = 20, 24 at g/g_c^mf = 1.04) were solved again with a cap
+  of 1000 and converged after 290 and 208 iterations (qpt_uniform_summary.json).
+limits: >-
+  The crossings are not resolved beyond the grid: with the symmetric frame alone the interpolated
+  central crossings for N = 16, 20 to 24, 30 are 1.0343, 1.0327 and 1.0311, still falling by about
+  0.0016 per size step, so they have not saturated with N, and the projected frame may already be
+  lower inside (1.03, 1.04). Couplings inside that interval are needed to locate the crossings. Above the transition the scaled correlations exceed the published
+  ones (about 1.9 and 2.0 against 1.45 for 30 ions at g/g_c^mf = 1.6), and in panel (e) each curve
+  steps up where the projected frame takes over. The published DMRG truncates each local phonon
+  at n_cut = 10 while NGSMPS keeps the phonons untruncated; that was checked on two ions before
+  and is not separated here from the difference in variational states. NGSMPS is not exact: on
+  4 ions its central correlation is 4 % below exact Fock at g_c^mf. No digitized published data
+  were used.

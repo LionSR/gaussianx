@@ -95,7 +95,9 @@ Every convention in [NOTATION.md](NOTATION.md) is part of the scientific API. Ch
 ### Experiments and HPC sweeps (`gaussianx.experiment`)
 
 - Write new simulation drivers and HPC parameter sweeps with `gaussianx.experiment`: declare typed parameters as `Config` / `Choice` structs (excluding hardware settings via `Resources` and continuation counters via an `identity` property), store outputs in content-addressed `Run` directories via `cache_or_run`, run a grid of configs with `sweep`, and expose entry points through `run_cli` / `subcommand_cli` (`tyro`) for typed parameter validation and deterministic directory naming.
-- Keep `tyro` and `pandas` optional (`[benchmarks]` extra) via lazy imports in library code; inspect sweeps from the terminal with `python -m gaussianx.experiment {list,show,table}`.
+- Save results in two formats. A table or curve is a CSV file (UTF-8, LF, one header row) written with `write_rows`. A multi-dimensional array is a NetCDF4 file (`.nc`) written with `write_arrays` from an `xarray.Dataset` with named dimensions, coordinate values, and units in `attrs`; complex variables are stored as `name_re` and `name_im`. Write no new `.npz` files, and convert an existing one only when its benchmark is rerun. Keep each committed data file under 10 MB; archive larger data externally and record the DOI and checksum.
+- Commit a figure only when its result changes, since every regenerated PDF or WebP is stored in full in the history.
+- Keep `tyro`, `pandas` and `xarray` optional (`[benchmarks]` extra) via lazy imports in library code; inspect sweeps from the terminal with `python -m gaussianx.experiment {list,show,table}`.
 
 ### Running benchmarks (profile first, then scale)
 
