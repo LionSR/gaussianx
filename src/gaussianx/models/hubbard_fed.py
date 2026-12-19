@@ -546,6 +546,7 @@ def greedy_fed_hubbard(
     S_prev = np.zeros((0, 0), dtype=np.complex128)
     H_prev = np.zeros((0, 0), dtype=np.complex128)
     energies: list[float] = []
+    converged: list[bool] = []
     coeffs_cur = np.ones((1,), dtype=np.complex128)
     seed_dtype = jnp.complex128 if complex_orbitals else jnp.float64
 
@@ -642,11 +643,13 @@ def greedy_fed_hubbard(
 
         U_list.append(U_opt)
         energies.append(e_step)
+        converged.append(bool(res.success))
 
     return {
         "orbitals": jnp.asarray(np.stack(U_list, axis=0), dtype=jnp.complex128),
         "coeffs": jnp.asarray(coeffs_cur, dtype=jnp.complex128),
         "energies": np.asarray(energies, dtype=np.float64),
+        "converged": np.asarray(converged),
         "S_proj": S_prev,
         "H_proj": H_prev,
         "table": table,

@@ -17,6 +17,9 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
 - [ ] **[Hackl, Bianchi, Modak & Rigol (2018) · Figs. 1–2, 4–6](https://sirui-lu.com/gaussianx/benchmarks/bosonic_geometry/hackl_2018_entanglement_production/#hackl-2018-fig-2)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-hackl-digitized-curves)<br>
      Report the largest difference from the saved trajectories. The present comparison is by eye.
 
+- [ ] **[Schmidt et al. (2018) · Figs. 3, 7–10, 12–16, 18–20](https://sirui-lu.com/gaussianx/benchmarks/polarons/schmidt_2018_fermi_fda/#figure-3-scattering-phase-shift-in-the-three-interaction-regimes)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-schmidt-fda-digitized-curves)<br>
+     Report the largest difference from the computed curves. The present comparison is by eye.
+
 - [ ] **[Knörzer et al. (2021) · Fig. 1(b)](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/knoerzer_2021_ions/#note-compare-squared-frequencies-and-check-the-stiffness-in-fig-1b)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-knoerzer-stiffness)<br>
     **Inferred** **Settings** **Convention** Identify the quantity and coefficient used by the original plotting code.
 
@@ -41,10 +44,10 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
     **Partial** **System size** Check whether the longer chains follow the same scaling curve near the transition.
 
 - [ ] **[Wang et al. (2020) · Figs. 2–10](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/wang_2020_ngsed/#arxiv191001792-fig-5-structure-factors-phase-maps-and-excitation-gap-omega-5t)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wang-equilibrium)<br>
-    **Partial** **System size** Finish the missing scans and check the phase maps and gap per site against the paper.
+    **Partial** **System size** Finish the missing scans and check the phase maps and gap per site against the paper. NGSED on the half-filled 4 x 4 cluster is the paper's own method, so this stays open, but it does not fit the library yet: the first step of a single Fig. 2 point (D = 1.66e8) used more than 200 GB and about one core before it was killed. The sector matvec builds full-size temporaries (peak memory near 40 vectors, independent of the Krylov depth) and runs on one thread, so it needs a memory-lean, multithreaded sector matvec first. A symmetry-resolved matter solve (QuSpin with translations, inversion and spin flip; refactor/quspin-backend) fits the half-filled 4 x 4 problem in about 6 GB, so the run waits for that backend, a scan of every momentum sector and both spin-flip parities, and a memory estimate of the observable stage (moments and pair correlations).
 
 - [ ] **[Wang et al. (2021) · Figs. 2–4, 6–8](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/wang_2020_ngsed/#companion-benchmark-td-ngsed-pump-dynamics-arxiv210103495)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wang-pump)<br>
-    **Partial** **System size** Repeat the pump scans and compare both time traces relative to their initial values.
+    **Partial** **System size** Repeat the pump scans and compare both time traces relative to their initial values. The doped 4 x 4 sector (D = 1.31e8) has the same memory and single-thread limits as the equilibrium run (wang-equilibrium), and our 20-trajectory sweep takes 48,000 time steps of roughly 15 sector matvecs each, so this waits for the same library work.
 
 - [ ] **[Jiang & Shi (2026) · Figs. 2–6](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/jiang_2026_ngsmps/#arxiv260708176-fig-2-1d-macroscopic-phase-separation-and-luttinger-liquid-correlations)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-jiang-stripes)<br>
     **Partial** **System size** **Method** Compare the density along the chain and the charge and spin patterns on the cylinder. The 120-site chains and 48 x 4 cylinders are the paper's own method (non-Gaussian phonon frame with MPS electrons), not reference data, so they stay open. They need a block-sparse DMRG with particle-number or SU(2) symmetry first: the dense quimb backend of gaussianx.tn takes minutes per solve already for a 16-site chain at bond dimension 32.
@@ -154,6 +157,9 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
 - [ ] **[Ashida et al. (2020) · Figs. 3(c), 8, 14](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/ashida_2020_cavity_ferroelectric/#ashida-2020-fig-8)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-eigenmode-sum)<br>
     **Method** Sum the fluctuation over all cavity branches up to the cutoff and compare the boundaries for all three interaction strengths.
 
+- [ ] **[Mochida & Ashida (2024) · Figs. 2–4](https://sirui-lu.com/gaussianx/benchmarks/impurities/mochida_2024_cavity_kondo/#note-specify-the-cutoff-filling-and-momentum-dependence-of-the-exchange)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-mochida-one-length)<br>
+    **Inferred** Fix one ring length per electron count and predict the other L-dependent features without retuning. Report the Eq. (A18) dip ratio over a range of L.
+
 
 
 ## Open questions
@@ -231,6 +237,9 @@ Each open question links to the comparison and the evidence needed to resolve it
 
 - [ ] **[Gaussian geometry · Individual phase trajectories in Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/bosonic_geometry/foundations_u3/#note-individual-phase-trajectories-in-fig-4)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-hamiltonian-phase-traces)<br>
     **Sampling** **Missing input** Replay the original Hamiltonians, or regenerate them from the seed and sampling rule, to compare the phases point by point.
+
+- [ ] **[Heavy impurities · Fixed scale of the bottom-of-band weights in Fig. 11(e, f)](https://sirui-lu.com/gaussianx/benchmarks/polarons/schmidt_2018_fermi_fda/#note-fixed-scale-of-the-bottom-of-band-weights-in-fig-11e-f)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-schmidt-fda-bottom-band-scale)<br>
+    **S3** **C4** **Inferred** **Missing input** **Convention** Compare only ratios or slopes of the weights in Fig. 11(e, f), or obtain the authors' rescaling of $\tilde C_\alpha$.
 
 - [ ] **[Hubbard spectra · The pairing entry in Table I](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/kraus_osborne_2012_dispersion/#note-the-pairing-entry-in-table-i)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-hubbard-pairing-average)<br>
     **S3** **C4** **Convention** Evaluate all three columns from the original pairing matrix and averaging code.
