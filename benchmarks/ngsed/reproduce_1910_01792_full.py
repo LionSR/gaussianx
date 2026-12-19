@@ -206,10 +206,6 @@ def compute_all(resume: bool = False) -> None:
                     "method": "ngsed_8", "omega": -1.0 if math.isinf(om) else om, "lambda": lf,
                     "E_per_site": e_site, "N_pi": float(obs["N_pi"]),
                 })
-        eps8 = -2.0 * (np.cos(lat8.q_grid[:, 0]) + np.cos(lat8.q_grid[:, 1]))
-        for lf in np.linspace(0.0, 5.0, 51):
-            d8, n8, e8 = _adiabatic_mft_solve(float(lf), eps8, beta=100.0)
-            rows_f3.append({"method": "mft_8", "omega": 0.0, "lambda": float(lf), "E_per_site": e8, "N_pi": n8})
         for om in (0.2, 0.5, 1.0, 5.0):
             for lf in lams_hol:
                 g_v = math.sqrt(float(lf) * om)
@@ -220,6 +216,10 @@ def compute_all(resume: bool = False) -> None:
                     "method": "ngs_gs_4x4", "omega": om, "lambda": float(lf),
                     "E_per_site": float(o_c["energy"]), "N_pi": float(o_c["N_pi"]),
                 })
+        eps8 = -2.0 * (np.cos(lat8.q_grid[:, 0]) + np.cos(lat8.q_grid[:, 1]))
+        for lf in np.linspace(0.0, 5.0, 51):
+            d8, n8, e8 = _adiabatic_mft_solve(float(lf), eps8, beta=100.0)
+            rows_f3.append({"method": "mft_8", "omega": 0.0, "lambda": float(lf), "E_per_site": e8, "N_pi": n8})
         pd.DataFrame(rows_f3).to_csv(DATA_DIR / "fig3_15_holstein.csv", index=False)
         print(f"[1910 Figs 3 & 15] done in {time.perf_counter()-t0:.1f}s", flush=True)
 
@@ -918,22 +918,23 @@ def plot_all() -> None:
 
             # Real-space correlation <Delta^+_{i+dr} Delta_i> plotted on [-2, 2]^2 periodic shifts
             ax2 = fig.add_subplot(gs[1, j])
-            # Average pij[i, j] over equivalent separations dr = (r_i - r_j) on the tilted_8 superlattice
+            # Average pij[i + dr, i] over i: the CDW ground manifold is quasi-degenerate, and its
+            # states differ in the site-resolved correlator but not in this translation average.
             # Tilted_8 basis vectors T1=(2,2), T2=(2,-2) -> every integer (dx,dy) in [-2,2]^2 maps to a unique site index!
-            T_mat = np.array([[2.0, 2.0], [2.0, -2.0]])
-            T_inv = np.linalg.inv(T_mat)
-            site_map = {}
-            for s_idx, r_s in enumerate(coords8):
-                frac = (T_inv @ r_s) % 1.0
-                key = (int(round(frac[0] * 4)) % 4, int(round(frac[1] * 4)) % 4)
-                site_map[key] = s_idx
+            T_inv = np.linalg.inv(np.array([[2.0, 2.0], [2.0, -2.0]]))
+
+            def key_of(r: np.ndarray) -> tuple[int, int]:
+                frac = (T_inv @ r) % 1.0
+                return int(round(frac[0] * 4)) % 4, int(round(frac[1] * 4)) % 4
+
+            site_map = {key_of(r_s): s_idx for s_idx, r_s in enumerate(coords8)}
             dxs, dys, vals = [], [], []
             for dx in range(-2, 3):
                 for dy in range(-2, 3):
-                    frac = (T_inv @ np.array([dx, dy], dtype=float)) % 1.0
-                    key = (int(round(frac[0] * 4)) % 4, int(round(frac[1] * 4)) % 4)
-                    if key in site_map:
-                        dxs.append(dx); dys.append(dy); vals.append(pij[site_map[key], 0])
+                    shift = np.array([dx, dy], dtype=float)
+                    if key_of(shift) in site_map:
+                        dxs.append(dx); dys.append(dy)
+                        vals.append(np.mean([pij[site_map[key_of(r_i + shift)], i] for i, r_i in enumerate(coords8)]))
             sc = ax2.scatter(dxs, dys, c=vals, cmap="RdBu_r", vmin=-0.5, vmax=0.5, s=48, edgecolors="none")
             ax2.set(xlim=(-2.5, 2.5), ylim=(-2.5, 2.5), xticks=[-2, 0, 2], yticks=[-2, 0, 2], aspect="equal")
             ax2.set_xlabel(r"$\Delta r_x$", fontsize=7.6)
