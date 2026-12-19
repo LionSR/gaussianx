@@ -1,6 +1,6 @@
 # Contribute evidence
 
-Open a [reproduction task](https://sirui-lu.com/gaussianx/benchmarks/queue/) and choose **Copy prompt** for a coding assistant or **Submit a result** to prepare a file yourself. Both routes lead to a pull request. You can [discuss a discrepancy](https://github.com/LionSR/gaussianx/issues/new?template=reproduction.yml) separately.
+Open a [reproduction task](https://sirui-lu.com/gaussianx/benchmarks/queue/) to share evidence in a GitHub issue or join an existing discussion. To add a file, choose **Prepare a pull request**. The form generates the file from your answers. Each task also has an optional prompt for a coding assistant.
 
 ## Check one claim
 
@@ -27,11 +27,13 @@ contributors:
   - name: Your public name
 ```
 
-GitHub also records who opened the pull request. The paper’s authors come from the original citation.
+If a finding on the paper page cites this file, it uses the same credit. GitHub records who opened the pull request separately. The paper’s authors come from the original citation.
 
 ## Submit one file
 
 Save the YAML in this directory as `<task-id>-<short-description>.yml`. Choose a new lowercase filename using letters, digits and hyphens. Link the evidence and state what remains uncertain even when the comparison agrees.
+
+The filename without its extension identifies your submission. Keep it stable so a [finding](../../docs/scripts/README.md#attach-an-observation) can cite your evidence. A task may have several submissions.
 
 From the repository root with the docs dependencies installed, you can get the same prompt and validate your file.
 
