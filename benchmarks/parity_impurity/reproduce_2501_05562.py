@@ -1177,6 +1177,22 @@ def run_fig3_and_12(size_2d: int = 25, workers: int = 4) -> None:
     print(f"--> 2501 Figs 3 & 12 done in {time.perf_counter()-t0:.1f}s")
 
 
+# Upper fit limits t_hi(U) for the PSP wavefront decay rate gamma(U) in Fig. 3(c) inset and Fig. 12(a).
+# The paper does not state a fit window. These limits were set by hand per U to cover only the initial decay
+# before the wavefront amplitude flattens; gamma depends strongly on them. With the common window t <= 5.0 the
+# same saved trajectories give gamma = 0.438, 0.585, 0.814, 0.249, 0.156 (non-monotonic) instead of
+# 0.438, 0.585, 0.814, 1.426, 2.125, and the U = 3.2 and 4.0 fits use only 6 and 4 samples. Both series are
+# plotted in the Fig. 3(c) inset.
+PSP_FIT_T_HI: dict[str, tuple[float, float]] = {
+    "U16_J4": (1.6, 5.0),
+    "U2_J4": (2.0, 4.6),
+    "U24_J4": (2.4, 4.2),
+    "U32_J4": (3.2, 2.6),
+    "U40_J4": (4.0, 2.0),
+}
+PSP_FIT_T_HI_COMMON = 5.0
+
+
 def _extract_psp_wavefront(t: np.ndarray, m_diag_pos: np.ndarray, t_lo: float = 0.8, t_hi: float = 5.0):
     """Extract diagonal PSP wavefront peak amplitude max_{d>=1} m_{(d,d)}(t) and fit exp(-gamma t)."""
     # m_diag_pos shape (T, c+1) for d = 0..c; exclude only impurity core d = 0
@@ -1246,18 +1262,23 @@ def plot_fig3() -> None:
     cb_c = fig.colorbar(im_c, ax=ax_c, fraction=0.048, pad=0.04)
     cb_c.ax.tick_params(labelsize=6.8)
 
-    # Inset: gamma(U) vs U in {1.6, 2.0, 2.4, 3.2, 4.0}
-    u_specs = [("U16_J4", 1.6, 5.0), ("U2_J4", 2.0, 4.6), ("U24_J4", 2.4, 4.2), ("U32_J4", 3.2, 2.6), ("U40_J4", 4.0, 2.0)]
-    us_fit, gammas = [], []
-    for key, uv, thi in u_specs:
+    # Inset: gamma(U) vs U in {1.6, 2.0, 2.4, 3.2, 4.0}, for the hand-set per-U windows (PSP_FIT_T_HI)
+    # and for one common window; the two differ by up to a factor of 14 at U = 4.0.
+    us_fit, gammas, gammas_common = [], [], []
+    for key, (uv, thi) in PSP_FIT_T_HI.items():
         tk = d[f"{key}_t"]
         md = d[f"{key}_m_orb"][:, diag_oids]
         _, _, gam, _ = _extract_psp_wavefront(tk, md, t_lo=0.8, t_hi=thi)
+        _, _, gam_c, _ = _extract_psp_wavefront(tk, md, t_lo=0.8, t_hi=PSP_FIT_T_HI_COMMON)
         us_fit.append(uv)
         gammas.append(gam)
+        gammas_common.append(gam_c)
+    print("[Fig 3c inset] gamma(U), per-U windows:", np.round(gammas, 3), "| common t <= 5:", np.round(gammas_common, 3))
     ins_c = ax_c.inset_axes([0.16, 0.64, 0.38, 0.32])
     ins_c.set_facecolor("white")
-    ins_c.plot(us_fit, gammas, "--o", color=plotting.BLUE, ms=3.0, lw=1.0)
+    ins_c.plot(us_fit, gammas, "--o", color=plotting.BLUE, ms=3.0, lw=1.0, label=r"per-$U$ $t_{\mathrm{hi}}$")
+    ins_c.plot(us_fit, gammas_common, ":s", color=plotting.RUST, ms=2.8, lw=1.0, mfc="white", label=r"$t \leq 5$")
+    ins_c.legend(loc="upper left", fontsize=5.4, handlelength=1.6, handletextpad=0.3, borderpad=0.2, labelspacing=0.2)
     ins_c.set(xlabel=r"$U$", ylabel=r"$\gamma$", xlim=(1.4, 4.2), ylim=(0.0, 2.35), yticks=[0, 1, 2])
     ins_c.tick_params(labelsize=6.2)
     for sp in ("top", "right"):
@@ -1278,7 +1299,8 @@ def plot_fig12() -> None:
 
     # (a) Semilogy wavefront |m_j(t)| for U = 1.6, 2.4, 3.2 with exponential fits
     ax_a = fig.add_subplot(gs[0, 0])
-    for key, uv, col, thi in [("U16_J4", 1.6, "#88BDE6", 5.0), ("U24_J4", 2.4, "#2B7BBA", 4.2), ("U32_J4", 3.2, "#08306B", 2.6)]:
+    for key, col in [("U16_J4", "#88BDE6"), ("U24_J4", "#2B7BBA"), ("U32_J4", "#08306B")]:
+        uv, thi = PSP_FIT_T_HI[key]
         tk = d[f"{key}_t"]
         md = d[f"{key}_m_orb"][:, diag_oids]
         tf, af, gam, coef = _extract_psp_wavefront(tk, md, t_lo=0.8, t_hi=thi)
@@ -1393,7 +1415,12 @@ def plot_fig4() -> None:
     ax.plot(t[m_iv], I4[m_iv], "-", color="#7E2F8E", lw=1.25, label=r"$J = 1.5$ (IV)")
     if not np.all(m_iv == m_main):
         I4_plat = float(np.mean(I4[(t >= 18.0) & (t <= 42.0)]))
-        ax.plot([42.0, 88.0], [I4_plat, I4_plat], "--", color="#7E2F8E", lw=1.0, alpha=0.65)
+        # Not simulation data for t > 42: the L_IV = 36 run is reflected by the lead ends there and its saved
+        # current oscillates between about -0.22 and +0.17. The dashed line only extends the pre-reflection mean.
+        ax.plot(
+            [42.0, 88.0], [I4_plat, I4_plat], "--", color="#7E2F8E", lw=1.0, alpha=0.65,
+            label=r"(IV) mean over $18 \leq t \leq 42$, extended",
+        )
     # Locate transient peak t_peak in Regime II (after initial oscillations t > 30, before reflection)
     I2 = d["I_regII"]
     mask_pk = (t >= 35.0) & (t <= min(88.0, 1.45 * L))
@@ -1758,7 +1785,9 @@ def run_fig6(L_lead: int = 32, workers: int = 6) -> None:
         c_rows.append({"J": J, "J2": J * J, "I_AC": iac, "I_DC": idc})
     pd.DataFrame(c_rows).to_csv(DATA_DIR / "fig6_c_J2scan.csv", index=False)
 
-    # Assemble (d): threshold V_th where I_DC crosses 15% of post-threshold step
+    # Assemble (d): threshold V_th where I_DC crosses 20% of the largest I_DC in the scan.
+    # For U != 2 the six-point V scan is centred on the BCS gap, V in [2*Delta - 0.18, 2*Delta + 0.22], and
+    # np.interp clamps to the scan range, so V_th cannot land outside that window. Only U = 2 uses the wide scan.
     d_rows = []
     for U in [1.4, 1.8, 2.0, 2.4, 2.8]:
         if U == 2.0:
@@ -1768,9 +1797,10 @@ def run_fig6(L_lead: int = 32, workers: int = 6) -> None:
             rs = [by_tag[f"d_U{U:.1f}_{k}"] for k in range(6)]
             vs = np.array([r["V"] for r in rs])
             idcs = np.array([analyze_trace(r)[0] for r in rs])
-        # Threshold: sharpest rise or crossing of 0.15 * max(I_DC)
+        # Threshold: crossing of 0.20 * max(I_DC). No current above the noise floor means no threshold was
+        # found; report NaN and never substitute the expected 2*Delta.
         thr = 0.20 * float(np.max(idcs))
-        v_th = float(np.interp(thr, idcs, vs)) if float(np.max(idcs)) > 1e-6 else two_delta[U]
+        v_th = float(np.interp(thr, idcs, vs)) if float(np.max(idcs)) > 1e-6 else math.nan
         d_rows.append({"U": U, "V_th": v_th, "two_Delta": two_delta[U]})
         print(f"  [Fig 6d] U={U:.1f}: V_th={v_th:.3f}, 2*Delta={two_delta[U]:.3f}")
     pd.DataFrame(d_rows).to_csv(DATA_DIR / "fig6_d_Vth.csv", index=False)

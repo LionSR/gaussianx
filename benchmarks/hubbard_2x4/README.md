@@ -39,7 +39,7 @@ Here $\overline{D} = \frac{1}{L}\sum_i \langle n_{i\downarrow} n_{i\uparrow}\ran
 
 ## 2. Paired Frozen-Snapshot Agreement Across All Three Estimators
 
-On one frozen active snapshot per $(U, T)$ in the same pre-layer frame evaluating the same transformed $H$ (`b0_scale = bk_scale = 0.08`, `a_scale = 0.04` around the Gaussian baseline), we draw $N_{\text{paired}} = 512$ exact uncorrelated Born samples via `SpinControlledRotation.sample_joint` (**`rejected_moves = 0`** across all runs) and evaluate:
+On one frozen active snapshot per $(U, T)$ in the same pre-layer frame evaluating the same transformed $H$ (`b0_scale = bk_scale = 0.08`, `a_scale = 0.04` around the Gaussian baseline), we draw $N_{\text{paired}} = 512$ exact uncorrelated Born samples via `SpinControlledRotation.sample_joint` (the sampler is exact and has no accept/reject step; `rejected_moves = 0` is a constant written by the script, not a measured rate) and evaluate:
 
 1. **Joint physical/eigenlabel samples:** score-function covariance `fock_covariance_force` (`joint_cov`) and division-free `fock_connected_ket_force(..., mode="sampled")` (`joint_conn_ket`).
 2. **Physical rows with eigenlabels summed:** `fock_collapsed_kernel_force(..., kernel="full_fock", mode="sampled")` (`collapsed_full_fock`).
