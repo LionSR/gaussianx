@@ -20,6 +20,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import csv
 import time
 from pathlib import Path
 
@@ -512,18 +513,20 @@ def fit_fig10_axis(s10: dict[str, np.ndarray]) -> None:
     (published_1005_5284_fig10_11.csv, from digitize_1005_5284.py); c S_z + (1 - c) S_xy is then compared with the
     digitized S(pi, pi), with no further fitting. The published u = 10 peak lies above the plot and was not read.
     """
-    published: dict[tuple[str, int, int, int], float] = {}
-    with open(OUT_DIR / "published_1005_5284_fig10_11.csv") as f:
-        next(f)
-        for line in f:
-            fig, _, u, x, y, value = line.strip().split(",")
-            published[fig, int(u), int(x), int(y)] = float(value)
+    curves: dict[tuple[str, int], list[float]] = {}  # path order, as the digitizer writes it
+    peaks: dict[int, float] = {}
+    with open(OUT_DIR / "published_1005_5284_fig10_11.csv", newline="") as f:
+        for row in csv.DictReader(f):
+            curves.setdefault((row["figure"], int(row["u"])), []).append(float(row["value"]))
+            if row["figure"] == "11" and (int(row["x"]), int(row["y"])) == (5, 5):
+                peaks[int(row["u"])] = float(row["value"])
     rows = []
     for i, u in enumerate(s10["u"]):
-        C = np.array([published["10", int(u), x, y] for x, y in PATH_Y16])
+        C = np.array(curves["10", int(u)])
+        assert len(C) == len(PATH_Y16), f"u = {u}: {len(C)} digitized Fig. 10 points"
         z, xy = s10["C_z"][i], s10["C_xy"][i]
         c = float(np.dot(C - xy, z - xy) / np.dot(z - xy, z - xy))
-        S = published.get(("11", int(u), 5, 5), np.nan)
+        S = peaks.get(int(u), np.nan)
         rows.append([int(u), c, float(np.max(np.abs(c * z + (1 - c) * xy - C))), S,
                      c * s10["S_pipi_z"][i] + (1 - c) * s10["S_pipi_xy"][i], abs(C[0] - z[0])])
     write_rows(OUT_DIR / "1005_5284_fig10_axis_fit.csv", rows,

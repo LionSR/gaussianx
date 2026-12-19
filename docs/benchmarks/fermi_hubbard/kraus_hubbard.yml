@@ -141,7 +141,7 @@ notes:
 
       [Fig. 11][1005-fig11] is the Fourier transform of the same $C(\mathbf{y})$, so its peak $S(\pi,\pi)$ inherits the axis dependence. With the axis along $\hat z$, the peak is `7.7` at $u = 1$ and `83.5` at $u = 9$; in the plane it is `1.0`.
 
-      Figs. 10 and 11 are digitized from the arXiv vector PDFs ([published_1005_5284_fig10_11.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/published_1005_5284_fig10_11.csv), read by [digitize_1005_5284.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/digitize_1005_5284.py)). `fit_fig10_axis` in the reproduction script fits $C = c\, C_{\hat z} + (1 - c)\, C_{\perp}$ to the 16 points of each published Fig. 10 curve, with one free $c = \cos^2\theta$ per $u$ and our saved $C_{\hat z}$ and $C_{\perp}$. With no further fitting, the same $c$ predicts the published Fig. 11 peak:
+      Figs. 10 and 11 are digitized from the arXiv vector PDFs ([published_1005_5284_fig10_11.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/published_1005_5284_fig10_11.csv), read by [digitize_1005_5284.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/digitize_1005_5284.py)). `fit_fig10_axis` in the reproduction script fits $C = c\, C_{\hat z} + (1 - c)\, C_{\perp}$ to the 16 points of each published Fig. 10 curve, with one free $c = \cos^2\theta$ per $u$ and our saved $C_{\hat z}$ and $C_{\perp}$. With no further fitting, the same $c$ also reproduces the published Fig. 11 peak (a consistency check, since Fig. 11 transforms the same $C$):
 
       | $u$ | $\cos^2\theta$ | max Fig. 10 residual | published $S(\pi,\pi)$ | predicted $S(\pi,\pi)$ |
       |---|---|---|---|---|
@@ -562,7 +562,7 @@ content:
         image: kraus_hubbard/repro_1005_fig11.webp
         alt: gaussianx 1005.5284 Fig. 11
       result: |-
-        The Fourier transform of $C(\mathbf{y})$ produces a sharp Bragg peak at $(\pi, \pi)$. Across $u = 1, \dots, 10$, the peak height grows monotonically: `7.72`, `17.46`, `33.01`, `48.19`, `60.03`, `68.75`, `75.15`, `79.89`, `83.47`, `86.21`. These peaks keep the Néel axis along $\hat z$. Read from the figure, the published peaks are lower, about 3 at $u = 1$ and 77 at $u = 9$ (the $u = 10$ peak is cut off at the plot's upper limit of 80); per the [note on the Néel axis](#note-choose-the-neel-axis-before-comparing-the-correlations-in-fig-10), a per-$u$ fit to digitized curves (not yet committed) is consistent with both Figs. 10 and 11; this is inferred.
+        The Fourier transform of $C(\mathbf{y})$ produces a sharp Bragg peak at $(\pi, \pi)$. Across $u = 1, \dots, 10$, the peak height grows monotonically: `7.72`, `17.46`, `33.01`, `48.19`, `60.03`, `68.75`, `75.15`, `79.89`, `83.47`, `86.21`. These peaks keep the Néel axis along $\hat z$. Digitized, the published peaks are lower, $3.11$ at $u = 1$ and $77.28$ at $u = 9$ (the $u = 10$ peak is cut off at the plot's upper limit of 80); per the [note on the Néel axis](#note-choose-the-neel-axis-before-comparing-the-correlations-in-fig-10), the per-$u$ axis fit to the digitized Fig. 10 ([1005_5284_fig10_axis_fit.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig10_axis_fit.csv)) also reproduces the published peaks for $u = 1$–$9$ within $0.035$, a consistency check since Fig. 11 transforms the same $C$; the axis is fitted, so this is inferred.
 
   - divider: true
 
