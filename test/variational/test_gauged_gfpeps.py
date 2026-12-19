@@ -326,7 +326,7 @@ def test_loop_correlator_matches_dense_transfer_matrices():
 def test_degenerate_leading_eigenvalue_is_detected_by_two_starts():
     """At (y, z) = (1, 0) the leading eigenvalue is degenerate: one start can miss it, two starts expose it."""
     with jax.enable_x64():
-        L1, m = 2, 20
+        L1 = 2
         basis = jnp.eye(6**L1, dtype=jnp.complex128).reshape((-1,) + (6,) * L1)
         for t, y, z, degenerate in [(1.0, 1.0, 0.0, True), (0.0, 1.0, 0.0, True), (1.0, 1.0, 0.05, False)]:
             T_even, T_odd = (
