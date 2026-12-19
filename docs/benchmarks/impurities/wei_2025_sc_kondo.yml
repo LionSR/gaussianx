@@ -59,7 +59,6 @@ measurements:
     local: { file: parity_impurity/data_2501/fig1_1d_jc.csv, field: N }
     paper: 401
   profile: { metric: sites, local: 151, paper: 401 }
-  lattice: { metric: lattice, local: 21 × 21 and 41 × 41 }
   quench: { metric: lattice, local: 25 × 25 }
   short: { metric: sites-per-lead, local: 36–64 }
   bias: { metric: sites-per-lead, local: 32 }
@@ -132,13 +131,12 @@ content:
           section: "[Fig. 1(d, e)](#fig-1d-e-1d-and-2d-ysr-singletdoublet-transitions-and-phase-boundaries)"
           refs: [fig1]
           tags: [partial]
-          limits: [lattice]
         - item: Fig. 2(a–d)
           type: Numerical (1D/2D spatial $\Delta_{\mathbf{j}}, \chi_{\mathbf{j}}$ maps; 2D $\Sigma_\chi, \xi, \Delta_{\mathbf{0}}$ vs $J, U$)
           section: "[Fig. 2](#fig-2-ground-state-superconducting-and-kondo-order-parameters-in-1d-and-2d)"
           refs: [fig2]
           tags: [partial]
-          limits: [profile, lattice]
+          limits: [profile]
         - item: Fig. 3(a–c)
           type: Numerical (2D quench $\Sigma_\chi(t)$, $m_{\mathbf{j}}$ snapshot, diagonal PSP & $\gamma(U)$ inset)
           section: "[Fig. 3](#fig-3-2d-quench-screening-dynamics-and-directional-psp-emission)"
@@ -225,7 +223,7 @@ content:
         image: wei_2025_sc_kondo/repro_2501_fig1_ysr.webp
         alt: gaussianx 2501.05562 Fig. 1(d,e)
       result: |-
-        Panels (a–c) are schematics. Panel (d) reproduces the 1D YSR crossings at the published $N = {measurement:chain.local}$ for $U = 1.6, 2.4, 3.2$. Over $U \in [1.6, 4.0]$, the inset finds $J_c = 1.704, 1.911, 2.129, 2.340, 2.551, 2.766, 2.988$ (published: $\approx 1.70$ to $3.00$); at $U = 1.6, 2.0, 2.4, 3.2$ these agree to $10^{-3}$ with the 151-site values. At $U = 1.2$ the chain length matters: $J_c = 1.354$ on 61 sites, $1.615$ on 151 and $1.603$ on 401 (an upper estimate, see below). The published $\approx 1.35$ matches only the 61-site chain. Here $\Delta_{\mathrm{bulk}} = 0.043$, so the coherence length is about 45 sites, and on 61 sites the level spacing at the Fermi energy ($\approx 0.10$) exceeds $\Delta_{\mathrm{bulk}}$. A separate check (not stored in the repository) solved both sectors from the $0$- and $\pi$-junction seeds for $J = 1.10$ to $1.90$ in steps of $0.05$. On 61 sites both seeds give the same states and one crossing at $1.354$. On 151 sites the doublet agrees between seeds, while the singlet has several local minima; the lower of the two stays at least $0.0166$ above the doublet at $J = 1.35$ and crosses it at $1.615$. The 401-site singlet was solved from the $\pi$-junction seed only. A lower singlet from another seed would move the crossing to smaller $J$, so $J_c = 1.603$ on 401 sites is an upper estimate of the crossing. It agrees with the 151-site value ($1.615$), where the second seed found no lower singlet near the crossing. Panel (e) uses the published $41\times 41$ lattice at $U = 2.0$ ($\Delta_{\mathrm{bulk}} = 0.3762$, $J_c = 1.931$ versus printed $\approx 1.97$). For $U = 4.0$ ($\Delta_{\mathrm{bulk}} = 1.3814$, $J_c = 3.214$) and $U = 6.0$ ($\Delta_{\mathrm{bulk}} = 2.4822$, $J_c = 4.393$), it uses exact $D_4$-reduced $21\times 21$ lattices. The inset adds $U = 3.0, 5.0, 7.0$ with $J_c = 2.609, 3.800, 4.998$. The published $41\times 41$ runs of these $U \ne 2$ points are pending.
+        Panels (a–c) are schematics. Panel (d) reproduces the 1D YSR crossings at the published $N = {measurement:chain.local}$ for $U = 1.6, 2.4, 3.2$. Over $U \in [1.6, 4.0]$, the inset finds $J_c = 1.704, 1.911, 2.129, 2.340, 2.551, 2.766, 2.988$ (published: $\approx 1.70$ to $3.00$); at $U = 1.6, 2.0, 2.4, 3.2$ these agree to $10^{-3}$ with the 151-site values. At $U = 1.2$ the chain length matters: $J_c = 1.354$ on 61 sites, $1.615$ on 151 and $1.603$ on 401 (an upper estimate, see below). The published $\approx 1.35$ matches only the 61-site chain. Here $\Delta_{\mathrm{bulk}} = 0.043$, so the coherence length is about 45 sites, and on 61 sites the level spacing at the Fermi energy ($\approx 0.10$) exceeds $\Delta_{\mathrm{bulk}}$. A separate check (not stored in the repository) solved both sectors from the $0$- and $\pi$-junction seeds for $J = 1.10$ to $1.90$ in steps of $0.05$. On 61 sites both seeds give the same states and one crossing at $1.354$. On 151 sites the doublet agrees between seeds, while the singlet has several local minima; the lower of the two stays at least $0.0166$ above the doublet at $J = 1.35$ and crosses it at $1.615$. The 401-site singlet was solved from the $\pi$-junction seed only. A lower singlet from another seed would move the crossing to smaller $J$, so $J_c = 1.603$ on 401 sites is an upper estimate of the crossing. It agrees with the 151-site value ($1.615$), where the second seed found no lower singlet near the crossing. Panel (e) uses the published $41\times 41$ lattice at $U = 2.0$ ($\Delta_{\mathrm{bulk}} = 0.3762$, $J_c = 1.931$ versus printed $\approx 1.97$). The curves for $U = 4.0$ ($\Delta_{\mathrm{bulk}} = 1.3813$, $J_c = 3.214$) and $U = 6.0$ ($\Delta_{\mathrm{bulk}} = 2.4822$, $J_c = 4.393$) also use $41\times 41$, with exact $D_4$ reduction. The inset adds $U = 3.0, 5.0, 7.0$ with $J_c = 2.609, 3.800, 4.998$. At these $U$ the $21\times 21$ lattice gives the same $J_c$ to $10^{-6}$ and the same $(E_s - E_d)/\Delta$ to $5\times 10^{-5}$.
 
   - section: Fig. 2 — Ground-State Superconducting and Kondo Order Parameters in 1D and 2D
 
@@ -241,7 +239,7 @@ content:
         image: wei_2025_sc_kondo/repro_2501_fig2_order.webp
         alt: gaussianx 2501.05562 Fig. 2
       result: |-
-        Panel (a) ($N = 151$, $U = 2.0$) reproduces the 1D singlet $\pi$-kink ($\Delta_0 = 0.0000$, $\Delta_{\pm 1} = \mp 0.409$, $\Delta_{\pm 5} = \mp 0.350$). The screening sum is $\Sigma_\chi = -0.7499$ in the singlet versus $-0.0475$ in the doublet. Panels (b, c) use the published $41\times 41$ lattice ($4N = 6724$). Across the transition at $J_c = 1.931$, the on-site gap $\Delta_{\mathbf{0}}$ flips from $+0.3279$ ($J = 1.6$) to $-0.0588$ ($J = 3.2$, printed $\approx -0.05$). Meanwhile, $\Sigma_\chi$ snaps to $-0.7499$, and the screening length $\xi$ shrinks from $2.51$ ($J = 2.0$) to $1.12$ ($J = 5.0$). Panel (d) ($21\times 21$, exact $D_4$, $J = 3.0$) reproduces the $U$-driven transition at $U_c \approx 3.65$. There $\Sigma_\chi$ jumps from $-0.7498$ ($U = 3.5$) to $-0.0381$ ($U = 3.8$), while $\xi$ shrinks from $2.15$ ($U = 1.6$) to $0.854$ ($U = 6.2$). The published $41\times 41$ run of this panel is pending. Across the same transition, $\Delta_{\mathbf{0}}$ jumps from $-0.219$ to $+1.130$ and reaches $+2.533$.
+        Panel (a) ($N = 151$, $U = 2.0$) reproduces the 1D singlet $\pi$-kink ($\Delta_0 = 0.0000$, $\Delta_{\pm 1} = \mp 0.409$, $\Delta_{\pm 5} = \mp 0.350$). The screening sum is $\Sigma_\chi = -0.7499$ in the singlet versus $-0.0475$ in the doublet. Panels (b, c) use the published $41\times 41$ lattice ($4N = 6724$). Across the transition at $J_c = 1.931$, the on-site gap $\Delta_{\mathbf{0}}$ flips from $+0.3279$ ($J = 1.6$) to $-0.0588$ ($J = 3.2$, printed $\approx -0.05$). Meanwhile, $\Sigma_\chi$ snaps to $-0.7499$, and the screening length $\xi$ shrinks from $2.51$ ($J = 2.0$) to $1.12$ ($J = 5.0$). Panel (d) ($41\times 41$, exact $D_4$, $J = 3.0$) reproduces the $U$-driven transition at $U_c \approx 3.65$. There $\Sigma_\chi$ jumps from $-0.7498$ ($U = 3.5$) to $-0.0381$ ($U = 3.8$), while $\xi$ shrinks from $2.24$ ($U = 1.6$) to $0.854$ ($U = 6.2$). Against $21\times 21$, only $\xi$ at weak attraction moves noticeably ($2.15 \to 2.24$ at $U = 1.6$); $\Sigma_\chi$ and $\Delta_{\mathbf{0}}$ change by less than $10^{-3}$. Across the same transition, $\Delta_{\mathbf{0}}$ jumps from $-0.219$ to $+1.130$ and reaches $+2.533$.
 
   - section: Fig. 3 — 2D Quench Screening Dynamics and Directional PSP Emission
 
