@@ -543,3 +543,26 @@ def test_entropy_velocity_descends_to_the_gibbs_state():
     lam_cur, f_vals = _run_entropy_velocity_descent(jnp.array([2.5, -0.3]))
     assert bool(np.all(np.diff(np.asarray(f_vals)) <= 1e-14))
     np.testing.assert_allclose(lam_cur, -h_g / T_g, rtol=1e-12, atol=1e-13)
+
+
+def test_thermal_cs_cooling_sweep_leaves_the_paramagnet():
+    """Cooling from the previous solution alone keeps an N = 8 sample on the paramagnet; the restarts find the lower F."""
+    import importlib.util
+    from pathlib import Path
+
+    script = Path(__file__).parents[2] / "benchmarks" / "qsk" / "reproduce_qsk.py"
+    if not script.exists():
+        pytest.skip("benchmarks/ is not checked out")
+    spec = importlib.util.spec_from_file_location("reproduce_qsk", script)
+    rq = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rq)
+
+    with jax.enable_x64():
+        J, h = (np.asarray(a) for a in qsk.sample_qsk_couplings(jax.random.PRNGKey(11), 8, J=1.0, h=0.0))
+    old = new = None
+    for ti, T in enumerate((3.0, 2.0, 1.4, 1.0, 0.8, 0.6, 0.4)):
+        old = rq.solve_thermal_cs_single(J, h, 0.5, T, None if old is None else old.value)
+        new = rq.solve_thermal_cs(J, h, 0.5, T, None if new is None else new.value, seed=(2204, ti, 11))
+    assert old.converged and new.converged
+    assert np.max(np.abs(old.value[:, 2])) < 1e-6 < np.max(np.abs(new.value[:, 2]))
+    assert new.objective < old.objective - 0.3
