@@ -1,6 +1,6 @@
 # Parity-Decoupled Quantum Impurity Models — Kondo, SC-Kondo & Anderson
 
-Parity-decoupled non-Gaussian variational benchmarks reproducing four quantum impurity papers using gaussianx's reusable [`kondo_parity`](../../src/gaussianx/models/kondo_parity.py) library and root-free [`SpinParityDecoupling` / `AndersonParity`](../../src/gaussianx/transformations/parity.py) kernels:
+Parity-decoupled non-Gaussian variational benchmarks reproducing four quantum impurity papers using gaussianx's reusable [`kondo_parity`](../../src/gaussianx/models/kondo_parity/) library and root-free [`SpinParityDecoupling` / `AndersonParity`](../../src/gaussianx/transformations/parity.py) kernels:
 
 - **Ashida, Shi, Bañuls, Cirac & Demler**, *Solving quantum impurity problems in and out of equilibrium with variational approach* ([`arXiv:1801.05825`](https://arxiv.org/abs/1801.05825), PRL 121, 026805)
 - **Ashida, Shi, Bañuls, Cirac & Demler**, *Variational principle for quantum impurity systems in and out of equilibrium: application to Kondo problems* ([`arXiv:1802.03861`](https://arxiv.org/abs/1802.03861), PRB 98, 024103)
@@ -39,7 +39,7 @@ JAX_PLATFORMS=cpu .venv/bin/python benchmarks/parity_impurity/bench_fig3_sc_kond
 JAX_PLATFORMS=cpu .venv/bin/python benchmarks/parity_impurity/bench_fig4_anderson_parity.py --plot-only
 ~~~
 
-Tested on an Apple Silicon CPU with JAX 0.12.1 (`jax.enable_x64()`), NumPy 2, and Matplotlib 3.11. All reusable physics, operators, seeds, and solvers reside in [`src/gaussianx/models/kondo_parity.py`](../../src/gaussianx/models/kondo_parity.py), [`src/gaussianx/transformations/parity.py`](../../src/gaussianx/transformations/parity.py), and [`src/gaussianx/gaussian/fermion_twist.py`](../../src/gaussianx/gaussian/fermion_twist.py) with no SciPy, Diffrax, or Fermix dependencies.
+Tested on an Apple Silicon CPU with JAX 0.12.1 (`jax.enable_x64()`), NumPy 2, and Matplotlib 3.11. All reusable physics, operators, seeds, and solvers reside in [`src/gaussianx/models/kondo_parity/`](../../src/gaussianx/models/kondo_parity/), [`src/gaussianx/transformations/parity.py`](../../src/gaussianx/transformations/parity.py), and [`src/gaussianx/gaussian/fermion_twist.py`](../../src/gaussianx/gaussian/fermion_twist.py) with no SciPy, Diffrax, or Fermix dependencies.
 
 ## Outputs
 

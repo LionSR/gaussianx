@@ -11,7 +11,7 @@ from gaussianx.models import hubbard_fgs as hf
 
 def _fock_hubbard_ground_state(shape: tuple[int, ...], n_up: int, n_dn: int, U: float):
     """Exact small-cluster ground-state energy and double occupancy via `ExactMatterBackend`."""
-    h0 = hf.hubbard_hopping_matrix(shape, t=1.0, pbc=True)
+    h0 = ng.lattice.rectangular_hopping(shape, pbc=True)
     n_sites = int(h0.shape[0])
     H_eff = ng.vqs.matter_backend.EffectiveHubbardHamiltonian(
         t_mat=h0,
@@ -99,6 +99,10 @@ def test_balanced_fgs_variational_bound_filling_and_double_occupancy_limits():
         assert abs(float(res_free.observables.double_occupancy) - rho * rho) < 1.0e-12
         assert abs(float(res_strong.observables.double_occupancy) - rho) < 2.0e-3
         assert float(res_strong.observables.double_occupancy) <= rho + 1.0e-10
+        # A fractional particle number fills the open shell evenly
+        frac = hf.solve_balanced_hubbard_fgs((6,), rho=0.4, U=0.0)
+        assert abs(float(frac.observables.rho_up) - 0.4) < 1.0e-12
+        assert abs(float(frac.observables.energy_total) - 2.0 * (-2.0 - 1.4)) < 1.0e-12
         # Open-shell half-filling U = 0 regression guard in 1D and 2D
         for open_shape in ((40,), (4, 4), (6, 6), (8, 8), (10, 10)):
             r0 = hf.solve_balanced_hubbard_fgs(open_shape, rho=0.5, U=0.0)
@@ -175,7 +179,7 @@ def test_pairing_correlation_and_spin_imbalanced_operator_match_fock():
     """Wick pairing correlation C_p and SpinImbalancedHubbard.energy match exact Fock expectation values."""
     with jax.enable_x64():
         shape = (2,)
-        h0 = hf.hubbard_hopping_matrix(shape, t=1.0, pbc=True)
+        h0 = ng.lattice.rectangular_hopping(shape, pbc=True)
         res = hf.solve_balanced_hubbard_fgs(shape, rho=0.5, U=-4.0)
         st = res.state
         obs = hf.hubbard_fgs_observables(st, h0, -4.0)

@@ -4,21 +4,23 @@ For CUDA use JAX_PLATFORMS=cuda; do not silently substitute a CPU backend.
 Sizes are compiler estimates in bytes, not measured hardware peak memory.
 """
 
+from functools import partial
+
 import jax
 import jax.numpy as jnp
 import numpy as np
 
-from gaussianx import operator, vqs
-from gaussianx.driver import _loops
+from gaussianx import driver, operator, vqs
 
 
 def measure(state, H):
     rhs = type(state).imaginary_time_rhs
-    # Stage inputs once. Both paths use the same compiled loop as driver.run.
+    # Stage inputs once. Both paths compile the loop behind driver.run.
     args = jax.device_put((state, H, 0.001, 4))
     results = []
-    for kernel in (_loops._run, _loops._run_donating):
-        compiled = kernel.lower(args[0], rhs, *args[1:]).compile()
+    for donate in (False, True):
+        kernel = jax.jit(partial(driver.evolve, rhs), donate_argnums=0 if donate else ())
+        compiled = kernel.lower(*args).compile()
         stats = compiled.memory_analysis()
         with jax.transfer_guard("disallow_explicit"):
             out = compiled(*args)
@@ -26,7 +28,7 @@ def measure(state, H):
         results.append(out)
         print(
             type(H).__name__,
-            kernel is _loops._run_donating,
+            donate,
             stats.argument_size_in_bytes,
             stats.output_size_in_bytes,
             stats.alias_size_in_bytes,

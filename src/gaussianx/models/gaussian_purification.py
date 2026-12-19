@@ -36,7 +36,7 @@ import numpy as np
 from .. import fock
 from ..gaussian import fermions, metaplectic
 from ..geometry.manifolds import polar_retract
-from ..minimizers import ManifoldProblem, RiemannianCG
+from ..minimizers import ManifoldProblem, RiemannianCG, minimize_multistart
 from ..observable import purification as pur
 from ..vqs import FermionGaussian
 
@@ -485,16 +485,15 @@ def exact_fermion_nongaussian_eop(
 
     problem = ManifoldProblem.from_manifold(manifold, obj_fn)
     solver = RiemannianCG(gtol=tol, max_steps=max_steps, alpha0=1.0, alpha_max=8.0, restart_every=20)
-    res = jax.jit(jax.vmap(lambda U0: solver.minimize(problem, U0)))(U_starts)
-    best_i = jnp.argmin(res.objective)
+    res = minimize_multistart(problem, U_starts, solver)
     return pur.PurificationResult(
-        value=res.objective[best_i],
-        M_opt=res.value[best_i],
+        value=res.objective,
+        M_opt=res.value,
         Gamma_pure=Gm_pure,
-        residual=res.residual[best_i],
-        steps=res.steps[best_i],
-        converged=res.converged[best_i],
-        all_values=res.objective,
+        residual=res.residual,
+        steps=res.steps,
+        converged=res.converged,
+        all_values=res.aux,
     )
 
 

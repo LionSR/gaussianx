@@ -1,0 +1,20 @@
+{
+  "fig2": {
+    "cavities": 85,
+    "cavities_c": 19
+  },
+  "fig4": {
+    "cavities": 29
+  },
+  "fig5": {
+    "cavities": 19
+  },
+  "fig6": {
+    "cavities_ab": 41,
+    "cavities_c": 21,
+    "cavities_cutoff_scan": 21
+  },
+  "fig10": {
+    "cavities": 19
+  }
+}

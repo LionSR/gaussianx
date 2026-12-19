@@ -9,6 +9,8 @@ from . import (
     fock_estimators,
     linear_response,
     low_rank,
+    mean_field,
+    non_gaussianity,
     pairing,
     purification,
     response,
@@ -44,6 +46,15 @@ from .fock_estimators import (
     qualify_node_support,
 )
 from .low_rank import MomentumSector
+from .non_gaussianity import (
+    BathNaturalOrbitals,
+    FockNonGaussianityDiagnostics,
+    FourPointCumulantResult,
+    bath_natural_orbitals,
+    fock_non_gaussianity_diagnostics,
+    majorana_bath_excitation_spectrum,
+    wick_four_point_cumulant,
+)
 from .pairing import (
     PairingWitnessResult,
     gaussian_pairing,
@@ -78,11 +89,14 @@ from .response import (
 )
 
 __all__ = [
+    "BathNaturalOrbitals",
     "BosonEntanglementTrajectory",
     "CollapsedKernelForceResult",
     "ConnectedKetForceResult",
     "CovarianceForceResult",
+    "FockNonGaussianityDiagnostics",
     "FockSamples",
+    "FourPointCumulantResult",
     "ImportanceForceResult",
     "JordanBlock",
     "LiftGramResult",
@@ -96,6 +110,7 @@ __all__ = [
     "SymplecticGroupManifold",
     "SymplecticLyapunovSpectrum",
     "UNSUPPORTED_DERIVATIVE_REGIMES",
+    "bath_natural_orbitals",
     "boson_canonical_purification",
     "boson_gaussian_complexity",
     "boson_gaussian_entanglement_trajectory",
@@ -120,6 +135,7 @@ __all__ = [
     "fock_estimators",
     "fock_importance_force",
     "fock_lift_gram",
+    "fock_non_gaussianity_diagnostics",
     "gaussian_cop_boson",
     "gaussian_cop_fermion",
     "gaussian_eop_boson",
@@ -130,6 +146,8 @@ __all__ = [
     "linear_response",
     "linearize",
     "low_rank",
+    "majorana_bath_excitation_spectrum",
+    "non_gaussianity",
     "pair_wavefunction_momentum",
     "pairing",
     "pairing_witness",
@@ -142,4 +160,5 @@ __all__ = [
     "symplectic_lyapunov_spectrum",
     "tangent",
     "trace_purification_descent",
+    "wick_four_point_cumulant",
 ]

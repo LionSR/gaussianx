@@ -391,6 +391,7 @@ def _pf_jvp(primals, tangents):
     return value, jnp.sum(G.mT * dA, axis=(-2, -1)) / 2
 
 
+@jax.jit
 def pf_and_adjugate(A: Array) -> tuple[Array, Array]:
     r"""Return $(\mathrm{Pf}(A), G(A))$ for skew matrix $A$ (upper triangle read), exact to order 2.
 
@@ -408,6 +409,7 @@ def pf_and_adjugate(A: Array) -> tuple[Array, Array]:
     return _batched_parts(upper - upper.mT)
 
 
+@jax.jit
 def pf_and_adjugate_tracked(A: Array, pf_hint: Array) -> tuple[Array, Array]:
     r"""Return $(\mathrm{Pf}(A), G(A))$ from one LU factorization, with the sign taken from `pf_hint`.
 
@@ -549,6 +551,7 @@ def _det_and_adj_svd_one(M: Array) -> tuple[Array, Array]:
     return phase * det_hat, phase * (V @ adj_hat @ U.conj().T)
 
 
+@jax.jit
 def det_and_adjugate(M: Array) -> tuple[Array, Array]:
     r"""Return $(\det M, \mathrm{adj}\, M)$ via `fermix.det` with division-free SVD fallback (exact through order 2).
 
