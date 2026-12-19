@@ -1,15 +1,15 @@
 task: wahl-disorder
 evidence: benchmarks/gfpeps/wahl_1405_disorder_gap.csv
 comparison: >-
-  The run uses 225 samples per size for N_v = 10, 20, ..., 100. Fitting
-  a exp(-b N_v) + c to all samples, with each sample weighted by the inverse
-  variance at its size, gives a = 0.106 ± 0.007, b = 0.036 ± 0.004 and
-  c = 1.205 ± 0.002 (95% intervals; wahl_1405_fits.json). The paper reports
-  a = 0.101 ± 0.005, b = 0.033 ± 0.004 and c = 1.204 ± 0.003.
+  225 samples per size for N_v = 10, 20, ..., 100, as in the paper. The unweighted
+  least-squares fit of a exp(-b N_v) + c to all samples (the paper's method) gives
+  c = 1.207 ± 0.002 against the paper's 1.204 ± 0.003 (95% intervals;
+  wahl_1405_fits.json), so the saturated gap agrees. The fitted a = 0.112 ± 0.005 and
+  b = 0.040 ± 0.004 lie outside the paper's 0.101 ± 0.005 and 0.033 ± 0.004.
 limits: >-
-  The paper does not state its fit weighting, and we chose the weighting after
-  seeing the unweighted fit. The unweighted fit gives c = 1.207 ± 0.002 but
-  a = 0.112 ± 0.005 and b = 0.040 ± 0.004, outside the paper's intervals. The
-  disorder realizations differ from the paper's. The Lanczos solver does not
-  report convergence. Rerunning all samples at N_v = 100 with a larger Krylov
-  space changes no gap by more than 1e-5.
+  a and b are set mostly by the smallest tori, and our disorder realizations differ
+  from the paper's; the per-size means lie within 2.1 standard errors of the paper's
+  fitted curve for N_v >= 20 and 3.1 at N_v = 10. An inverse-variance weighted fit
+  (stored for comparison, not the paper's method) gives a = 0.106, b = 0.036,
+  c = 1.205. The Lanczos kernel does not report convergence; tripling the Krylov
+  dimension changes no gap at N_v = 100 by more than 1e-5.

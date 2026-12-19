@@ -818,16 +818,29 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
             }
 
             # 5. Boundary hopping |[H_inf^R]_{1, 1+y}| (Fig. 10) and bulk trace norms (Fig. 2)
-            def hopping(n_sites):
+            # Periodic around the cylinder, as for the entropies of Fig. 9; antiperiodic and
+            # four times the circumference show how much of the slope is finite size.
+            def hopping(n_sites, bc_y="PBC"):
                 return np.asarray(
                     gfpeps.boundary_hopping_amplitudes(
-                        st_sc_half, n_sites, n_doublings=task.boundary_doublings, bc_y="APBC"
+                        st_sc_half, n_sites, n_doublings=task.boundary_doublings, bc_y=bc_y
                     )
                 )[1 : task.hop_y_max + 1]
 
-            hops = hopping(task.n_hop)
             ys = np.arange(1, task.hop_y_max + 1)
             tail = ys >= 100
+
+            def hop_slopes(h):
+                return {
+                    "loglog_slope_100_ymax": float(np.polyfit(np.log(ys[tail]), np.log(h[tail]), 1)[0]),
+                    "local_slope_ymax": float(
+                        np.log(h[-1] / h[task.hop_y_max // 2 - 1]) / np.log(2.0)
+                    ),
+                }
+
+            hops = hopping(task.n_hop)
+            hops_apbc = hopping(task.n_hop, "APBC")
+            hops_large = hopping(4 * task.n_hop)
             # Appendix C: |[H]_{1,1+y}| = (A ln y + B) / y + o(1/y), linear in A and B.
             (A, B), *_ = np.linalg.lstsq(
                 np.column_stack([np.log(ys[tail]), np.ones(tail.sum())]),
@@ -836,21 +849,18 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
             )
             hop_fit = {
                 "sites": task.n_hop,
+                "bc_y": "PBC",
                 "y_max": task.hop_y_max,
-                "loglog_slope_100_ymax": float(
-                    np.polyfit(np.log(ys[tail]), np.log(hops[tail]), 1)[0]
-                ),
-                "local_slope_ymax": float(
-                    np.log(hops[-1] / hops[task.hop_y_max // 2 - 1]) / np.log(2.0)
-                ),
+                **hop_slopes(hops),
                 "lny_over_y_A": float(A),
                 "lny_over_y_B": float(B),
                 "lny_over_y_max_rel_residual": float(
                     np.max(np.abs((A * np.log(ys[tail]) + B) / ys[tail] / hops[tail] - 1))
                 ),
-                "half_size_max_rel_change": float(
-                    np.max(np.abs(hopping(task.n_hop // 2) / hops - 1))
-                ),
+                "apbc": hop_slopes(hops_apbc),
+                "apbc_max_rel_change": float(np.max(np.abs(hops_apbc / hops - 1))),
+                "four_times_sites": hop_slopes(hops_large),
+                "four_times_sites_max_rel_change": float(np.max(np.abs(hops_large / hops - 1))),
             }
 
             def loglog_slope(values, steps, stop):
@@ -880,14 +890,15 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
                 {
                     "y": int(y),
                     "hop_amp": float(h),
+                    "hop_amp_apbc": float(h_apbc),
                     "bulk_axis": float(bulk_axis[y - 1]) if y <= n_bulk else np.nan,
                     "bulk_diag": float(bulk_diag[y - 1]) if y <= n_bulk else np.nan,
                 }
-                for y, h in zip(ys, hops, strict=True)
+                for y, h, h_apbc in zip(ys, hops, hops_apbc, strict=True)
             ]
             _write_csv(
                 BENCH_DIR / "wahl_1405_boundary_hopping.csv",
-                ["y", "hop_amp", "bulk_axis", "bulk_diag"],
+                ["y", "hop_amp", "hop_amp_apbc", "bulk_axis", "bulk_diag"],
                 hop_rows,
             )
 
@@ -936,9 +947,10 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
         elapsed = time.perf_counter() - t0
         dis_nv = np.array([r["Nv"] for r in dis_rows], dtype=float)
         dis_gap = np.array([r["gap"] for r in dis_rows])
-        disorder_fit = _fit_disorder_gap(dis_nv, dis_gap, weighted=True)
+        # Unweighted, as the paper's printed fit; the weighted fit is kept for comparison.
+        disorder_fit = _fit_disorder_gap(dis_nv, dis_gap, weighted=False)
         disorder_fit |= {
-            "unweighted": _fit_disorder_gap(dis_nv, dis_gap, weighted=False),
+            "weighted": _fit_disorder_gap(dis_nv, dis_gap, weighted=True),
             "samples_per_size": task.disorder_samples,
             "largest_size": largest,
             "krylov_check_max_change": krylov_change,

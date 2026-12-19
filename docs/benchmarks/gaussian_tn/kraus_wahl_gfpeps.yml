@@ -144,11 +144,11 @@ notes:
     body: |-
       For the [bulk correlations][1405-fig2] the inverse Fourier transform carries a factor $1/N^2$. For the [boundary hopping][1405-fig10] it carries $1/N_v$. Compare the paper’s amplitudes after dividing by $2000^2$ and $20{,}000$, respectively. Both GaussianX plots include the inverse-transform factors. The opening plot also divides each series by its nearest-neighbor value to compare the decay rates.
 
-  - note: Weight the Fig. 5 fit by the spread at each size
+  - note: Fit the Fig. 5 gaps as the paper does
     tags: [sampling, method]
     refs: [1405-fig5]
     body: |-
-      The paper does not say how it weighted its fit. The spread of the gap falls from $0.032$ at $N_v=10$ to $0.013$ at $N_v=100$, so we weight each of the 225 samples per size by the inverse sample variance at its size. This gives $a=0.106\pm0.007$, $b=0.036\pm0.004$ and $c=1.205\pm0.002$ (95% intervals), each within the paper's interval of $a=0.101\pm0.005$, $b=0.033\pm0.004$, $c=1.204\pm0.003$. An unweighted fit to the same samples gives $c=1.207\pm0.002$ but $a=0.112\pm0.005$ and $b=0.040\pm0.004$, outside the paper's intervals. We chose the weighting after seeing the unweighted fit. Our disorder realizations differ from the paper's, so only the intervals can agree.
+      The paper does not state a weighting. An unweighted fit to the points of its source figure in the arXiv e-print reproduces its printed parameters, so we fit unweighted too. The same fit of $a e^{-bN_v}+c$ to our 2,250 samples gives $c=1.207\pm0.002$ against the paper's $1.204\pm0.003$ (95% intervals), but $a=0.112\pm0.005$ and $b=0.040\pm0.004$ against $0.101\pm0.005$ and $0.033\pm0.004$. Our per-size means lie within 2.1 standard errors of the paper's fitted curve for $N_v\ge20$ and 3.1 at $N_v=10$; $a$ and $b$ are set mostly by the few smallest tori and our disorder realizations differ from the paper's, so only $c$ is compared closely. Weighting each sample by the inverse variance at its size gives $a=0.106\pm0.007$, $b=0.036\pm0.004$, $c=1.205\pm0.002$; this is not the paper's method and is kept only as a check.
 
       The matrix-free FFT Lanczos solver (`lanczos_ground_state_restarted`) does not report whether it met its residual tolerance. Its gaps are Ritz upper bounds, and rerunning all 225 samples at $N_v=100$ with three times the Krylov dimension and more restarts lowers no gap by more than $1.0\times10^{-5}$, two hundred times below the interval on $c$. It agrees with dense diagonalization to within $2.4\times10^{-15}$ at $N_v=30$ and $40$.
 
@@ -404,7 +404,7 @@ content:
         image: kraus_wahl_gfpeps/repro_1405_fig2.webp
         alt: Log-log decay along the axis and diagonal
       result: |-
-        On the paper's 2,000 × 2,000 lattice, the fitted slopes for steps 10 through 80 are $-3.05$ along an axis and $-2.99$ along the diagonal, against the paper's $-3.05$. Fitting steps 10 through 500 gives $-3.00$ and $-3.05$. On 4,000 × 4,000 the slopes change by less than $0.004$, so these are converged in the lattice size; the remaining spread comes from the distance range of the fit. See [Appendix A][1405-appa] for the asymptotic bound and [Fig. 10](#wahl-2014-fig-10) for the slower edge decay.
+        On the paper's 2,000 × 2,000 lattice, the fitted slopes for steps 10 through 80 are $-3.05$ along an axis and $-2.99$ along the diagonal, against the paper's $-3.05$. These depend on the distance range rather than the lattice: on 4,000 × 4,000 they change by less than $0.004$. Fits from step 10 to a quarter of the grid move toward $3$ as the lattice grows, from $-3.01$ and $-3.07$ on 500 × 500 to $-2.99$ and $-3.04$ on 4,000 × 4,000, as the paper states.
 
   - section: Fig. 3 · Parent Hamiltonian
     id: wahl-2014-fig-3
@@ -466,7 +466,7 @@ content:
         image: kraus_wahl_gfpeps/repro_1405_fig5.webp
         alt: Samples, means and exponential fit to the flat-band gap for six system sizes
       result: |-
-        With 225 samples per size for $N_v=10,20,\ldots,100$, as in the paper, the weighted fit gives $a=0.106\pm0.007$, $b=0.036\pm0.004$ and $c=1.205\pm0.002$. The paper reports $a=0.101\pm0.005$, $b=0.033\pm0.004$ and $c=1.204\pm0.003$. The gap saturates at about 60% of the clean gap, as in the paper. The note on the Fig. 5 fit gives the weighting and the Lanczos convergence check.
+        With 225 samples per size for $N_v=10,20,\ldots,100$, as in the paper, the unweighted fit gives $c=1.207\pm0.002$, against the paper's $1.204\pm0.003$; the gap saturates at about 60% of the clean gap, as in the paper. The fitted $a=0.112\pm0.005$ and $b=0.040\pm0.004$ lie outside the paper's $0.101\pm0.005$ and $0.033\pm0.004$. The note on the Fig. 5 fit gives the reasons and the Lanczos convergence check.
 
   - section: Fig. 7 · Chiral edge spectrum
     id: wahl-2014-fig-7
@@ -542,7 +542,7 @@ content:
         image: kraus_wahl_gfpeps/repro_1405_fig10.webp
         alt: Hopping amplitude as a function of distance along the boundary
       result: |-
-        With the paper's $20{,}000$ boundary sites, the log-log slope over $100\le y\le2000$ is $-0.862$, and the local slope near $y=2000$ is $-0.863$. For $\ln(y)/y$ the local slope is $-1+1/\ln y=-0.868$ at $y=2000$. A fit of $y\,|[H^R_\infty]_{1,1+y}|=A\ln y+B$ over $y\ge100$ has relative residuals below $1.2\%$. The paper's slope of $-1$ is the asymptote, which the plotted range approaches only logarithmically. Halving the boundary to $10{,}000$ sites changes the amplitudes up to $y=2000$ by at most 5.3%. Compare the [bulk decay](#wahl-2014-fig-2) on the same state.
+        With the paper's $20{,}000$ boundary sites, periodic around the cylinder as for Fig. 9, the log-log slope over $100\le y\le2000$ is $-0.883$ and the local slope near $y=2000$ is $-0.926$. Antiperiodic boundaries change the amplitudes by up to 6.1% and give $-0.862$ and $-0.863$; on $80{,}000$ periodic sites the slopes are $-0.870$ and $-0.886$. So at $y\lesssim2000$ the curve on $20{,}000$ sites still carries finite-size effects of a few percent, in the paper as here. The form $(A\ln y+B)/y$ of Appendix C fits the $20{,}000$-site curve for $y\ge100$ to 2.5%. The paper's slope of $-1$ is the asymptote, which the plotted range approaches only logarithmically.
 
   - section: Fig. 12 · Edges of a Chern insulator
     id: wahl-2014-fig-12
@@ -660,7 +660,7 @@ comparison:
     - target: "Wahl et al. (2014) · [Fig. 5][chiral.1405-fig5]"
       calculation: "[Gap under disorder](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-5)"
       limits: >-
-        With 225 samples per size through 100 × 100, the weighted fit gives $c=1.205\pm0.002$, $a=0.106\pm0.007$ and $b=0.036\pm0.004$, all within the paper's 95% intervals. An unweighted fit puts $a$ and $b$ outside them.
+        With 225 samples per size through 100 × 100, the unweighted fit gives $c=1.207\pm0.002$, overlapping the paper's $1.204\pm0.003$. The fitted $a$ and $b$ lie outside the paper's intervals.
     - target: "Wahl et al. (2014) · [Fig. 7][chiral.1405-fig7]"
       calculation: "[Chiral edge spectrum](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-7)"
       limits: >-
@@ -676,7 +676,7 @@ comparison:
     - target: "Wahl et al. (2014) · [Fig. 10][chiral.1405-fig10]"
       calculation: "[Boundary hopping](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-10)"
       limits: >-
-        With 20,000 sites the slope is $-0.862$ over $100\le y\le2000$, as expected for $\ln(y)/y$. The paper describes it as $-1$ at large $y$.
+        With 20,000 periodic sites the slope is $-0.883$ over $100\le y\le2000$ and $-0.926$ near $y=2000$, approaching the paper's asymptotic $-1$ as $\ln(y)/y$ does. Antiperiodic boundaries give $-0.862$.
     - target: "Wahl et al. (2014) · [Fig. 12][chiral.1405-fig12]"
       calculation: "[Boundary spectrum and edge coupling](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-12)"
       limits: >-
