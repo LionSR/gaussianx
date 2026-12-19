@@ -163,3 +163,4 @@ cython_debug/
 runs/
 benchmarks/*/runs/
 
+benchmarks/lcgs_impurity/data_2105/figs123_L*/
