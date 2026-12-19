@@ -44,7 +44,7 @@ citation: |-
 method: |-
   In 1+1 dimensions, the interactions act on the densities or color charges of staggered Kogut–Susskind fermions. We use fermionic Gaussian states for the $\mathrm{U}(1)$ Schwinger model. For $\mathrm{SU}(2)$ with static external charges, the variational ansatz allows four parity sectors. The static driver searches $(s_1,s_2)=(-1,-1)$ at all lengths and $(+1,-1)$ at even lengths. Real-time evolution uses $(-1,-1)$.
 
-  Ground-state optimization uses Riemannian Barzilai–Borwein descent with unitary Cayley retractions. The Gauss-law kernels (`obc` and reflection-symmetric `neutral_sym`) are positive semidefinite. For real-time string breaking, we use fourth-order Runge–Kutta integration and a division-free hybrid LU and SVD calculation of the parities.
+  The current solver uses Optax L-BFGS with unitary Cayley retractions. The reported data used Barzilai–Borwein descent on the same manifold. The Gauss-law kernels (`obc` and reflection-symmetric `neutral_sym`) are positive semidefinite. For real-time string breaking, we use fourth-order Runge–Kutta integration and a division-free hybrid LU and SVD calculation of the parities.
 
 modules: |-
   `gaussianx.operator.schwinger` (`Schwinger1D`, `SU2Gauge1D`), `gaussianx.transformations.gauge_1d`, `gaussianx.models.lgt` · **Benchmark scripts:** [benchmarks/lgt](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lgt)

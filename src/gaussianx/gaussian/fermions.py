@@ -189,9 +189,9 @@ def cayley_woodbury(
 
 
 def apply_paired_cayley_generator(
-    G: Array, Omega: Array, step: float | Array
+    G: Array, Omega: Array, step: float | Array, *, polish: bool = True
 ) -> Array:
-    r"""Apply a particle–hole even anti-Hermitian Bogoliubov generator `Omega` via Cayley geodesic with McWeeny polish."""
+    r"""Apply a particle–hole even anti-Hermitian Bogoliubov generator `Omega` by the Cayley transform, optionally followed by McWeeny purification."""
     n2 = G.shape[-1]
     n = n2 // 2
     eye = jnp.eye(n2, dtype=G.dtype)
@@ -200,6 +200,8 @@ def apply_paired_cayley_generator(
     U = cayley_unitary(Omega_sym, step)
     G_new = U @ G @ U.conj().mT
     G_new = 0.5 * (G_new + G_new.conj().mT)
+    if not polish:
+        return G_new
     G_new = 0.5 * (G_new + (eye - jnp.roll(G_new.conj(), (n, n), axis=(-2, -1))))
     G2 = G_new @ G_new
     G_new = 3.0 * G2 - 2.0 * (G2 @ G_new)

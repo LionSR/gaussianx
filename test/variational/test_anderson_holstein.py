@@ -227,7 +227,7 @@ _ED_PARAMS = dict(L_lead=1, eps_d=-0.5, U=0.05, V_L=0.25, omega_b=1.0, g=0.4, n_
 def _ground_state():
     H = ah.anderson_holstein_two_leads(**_ED_PARAMS, gamma=1.0)
     return H, ah.solve_anderson_holstein_ground(
-        H, ah.anderson_holstein_seed(H, f_occ=1.0), tol=1e-8, max_steps=600, method="riemannian_bb"
+        H, ah.anderson_holstein_seed(H, f_occ=1.0), tol=1e-8, max_steps=600, method="lbfgs"
     )
 
 
