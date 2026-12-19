@@ -41,6 +41,7 @@ def tag(N, N_e, xi, F_z, hopping, coefficient):
     return f"N{N}_Ne{N_e}_xi{xi:+.2f}_F{F_z:.3f}_t{hopping:g}_c{coefficient:g}"
 
 
+@jax.enable_x64()
 def main(
     N: int,
     N_e: int,
@@ -80,7 +81,6 @@ def main(
         maxiter: L-BFGS iterations per start.
         random_seed: seed of the symmetry-breaking noise.
     """
-    jax.config.update("jax_enable_x64", True)
     H = solve.model(N, xi, F_z, hopping=hopping, coefficient=coefficient)
     rng = np.random.default_rng(random_seed)
     starts = {

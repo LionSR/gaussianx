@@ -669,6 +669,32 @@ def systems() -> Iterator[Illustration]:
         explanation="As the spin aligns, the curve flattens and another increase in field has less effect.",
         note="The zero-temperature calculation uses exchange 0.35 and chain parameter L = 200. The magnetization reaches about 0.35, below the fully polarized value of ½.",
     )
+    source = "structured_bath/data/van_hove_decay_2d.csv"
+    t, weak, strong = columns(source, "tJ pop_g0.1 pop_g0.2")
+    early = (t >= 10) & (t <= 400)
+    yield Illustration(
+        "structured-bath",
+        "Emitter in a photonic lattice",
+        "Does an emitter always decay exponentially?",
+        "The decay then dips, revives and leaves a slow tail.",
+        "One emitter · square lattice",
+        source,
+        Plot(
+            np.array([t[early], weak[early], strong[early]]),
+            "Time (inverse hopping rate)",
+            "Excited-state population",
+            (10, 100, 200, 300, 400),
+            (1e-6, 1e-4, 1e-2, 1),
+            ("coupling 0.1", "coupling 0.2"),
+            log_y=True,
+        ),
+        (("Emitter", 84, 40), ("Lattice of modes", 30, 86)),
+        "1705.06673",
+        result=Result("Fig. 2a inset", "prl-fig-2"),
+        motivation="At the centre of the band the density of lattice modes diverges.",
+        explanation="A straight line on this logarithmic scale would be exponential decay. The dip is an interference between two decaying poles.",
+        note="The emitter is resonant with the centre of the band of a square lattice in the thermodynamic limit. Couplings are in units of the hopping rate. The curves come from a contour integral of the resolvent.",
+    )
     source = "cavity_kondo/data/fig2bd_kondo_length.csv"
     eta, ratio = columns(source, "eta xi_over_xi0", j=0.75)
     yield Illustration(
@@ -696,6 +722,83 @@ def systems() -> Iterator[Illustration]:
         motivation="The cavity changes how far electrons spread out to screen a magnetic impurity.",
         explanation="GaussianX integrates spin correlations outward from the impurity to estimate the size of the cloud.",
         note="With 122 electrons and exchange 0.75, the cloud contracts by 2.7% relative to the uncoupled case at the strongest coupling. The published discrete grid gives a larger change than the continuous integral used here.",
+    )
+    source = "waveguide_qed/fig_xi_photons.csv"
+    g, dressed, bare = columns(source, "g n_ad_gs n_coul_gs")
+    window = (g >= 0.1) & (g <= 5)
+    yield Illustration(
+        "decoupling",
+        "Emitter in a waveguide",
+        "Does a strongly coupled emitter carry photons?",
+        "Bare photons multiply while dressed photons vanish.",
+        "19 cavities · up to two photons",
+        source,
+        Plot(
+            np.array([g[window], dressed[window], bare[window]]),
+            "Light–matter coupling / cavity frequency",
+            "Ground-state photon number",
+            (0, 1, 2, 3, 4, 5),
+            (1e-4, 1e-3, 1e-2, 1e-1, 1, 10),
+            ("Decoupled frame", "Coulomb gauge"),
+            log_y=True,
+        ),
+        (("Bound photons", 72, 10), ("Emitter", 72, 82)),
+        "2105.08833",
+        result=Result(
+            "Fig. 2c",
+            "fig-2-renormalized-frequencies-displacements-and-photon-numbers",
+        ),
+        motivation="Strong coupling binds photons to an emitter even in its ground state.",
+        explanation="A unitary change of frame moves those photons into the emitter’s effective mass and potential, leaving few excitations to truncate.",
+        note="The emitter moves in a double well with barrier 0.5 and minima at ±1.2, coupled to 19 cavities with hopping 0.2. The photon cutoff is two in the decoupled frame.",
+    )
+    source = "boson_impurity_bound/data/variational.csv"
+    coupling, five = columns(source, "Omega xi_g", N=5, Delta=0)
+    two = columns(source, "Omega xi_g", N=2, Delta=0)[1]
+    yield Illustration(
+        "bound-state",
+        "Bound bosons",
+        "How far do bound bosons spread?",
+        "The bound cloud widens as the coupling weakens.",
+        "Infinite chain · resonant impurity",
+        source,
+        Plot(
+            np.array([coupling, five, two]),
+            "Coupling Ω (hopping units)",
+            "Cloud size (sites)",
+            (0, 0.25, 0.5, 0.75, 1, 1.25),
+            (1, 10, 100),
+            ("5 excitations", "2 excitations"),
+            log_y=True,
+        ),
+        (("Impurity", 100, 17), ("Bound bosons", 36, 44)),
+        "1512.07238",
+        result=Result("Fig. 3a", "shi-2016-fig-3"),
+        motivation="An impurity can trap several lattice bosons in a cloud around itself.",
+        explanation="The cloud size is the root-mean-square distance of the bosons from the impurity when it is in its lower state.",
+        note="The curves use the two-mode ansatz of the paper on an infinite chain with the impurity resonant with the band edge. Both follow Ω to the power −2/3. Exact diagonalization on finite chains gives sizes 1% to 2% larger.",
+    )
+    source = "cavity_ferroelectric/fig6_cavity_bands.csv"
+    yield Illustration(
+        "ferroelectric",
+        "Cavity ferroelectric",
+        "Can mirrors soften a phonon?",
+        "The lowest mixed mode lies below the phonon frequency at every momentum.",
+        "Slab between metal mirrors",
+        source,
+        Plot(
+            columns(source, "q rtm0"),
+            "In-plane momentum (Ω/c)",
+            "Mode frequency / phonon frequency",
+            (0, 1.75, 3.5, 5.25, 7),
+            (0.5, 0.6, 0.7, 0.8),
+        ),
+        (("Metal mirror", 72, 5), ("Polarized slab", 72, 68)),
+        "2003.13695",
+        result=Result("Fig. 6d", "ashida-2020-fig-6"),
+        motivation="Light between two mirrors mixes with the vibration behind ferroelectricity.",
+        explanation="The curve starts near half the phonon frequency and levels off at three quarters, where the mode is bound to the two surfaces.",
+        note="The slab is one phonon wavelength thick (d = c/Ω) with coupling g = 3.5 Ω and plasma frequency 5 Ω. Phonon interactions, which decide whether the mode reaches zero, are not included in this curve.",
     )
     source = "lcgs_impurity/data_2105/fig4_L60_W20_R10.npz"
     yield Illustration(
@@ -1105,6 +1208,57 @@ def systems() -> Iterator[Illustration]:
         motivation="Cutting a two-dimensional state reveals how distant sites interact along the boundary.",
         explanation="Each curve starts at one because we divide by its own nearest-neighbor value.",
         note="We compare hopping along the edge with correlations along an axis in the bulk. The bulk grid is 512 × 512 versus 2,000 × 2,000 in the paper. The edge has 4,096 sites versus 20,000.",
+    )
+
+    source = "topological_wqed/data/fig2.npz"
+    with np.load(BENCH / source, allow_pickle=False) as data:
+        decay = np.vstack([data["t"], data["pop"][[1, 4]]])[:, ::5]
+    yield Illustration(
+        "waveguide",
+        "Topological waveguide",
+        "Can a band gap keep an atom excited?",
+        "The atom keeps about 86% of its excitation with a wide gap and 31% with a narrow one.",
+        "One emitter · dimerized chain",
+        source,
+        Plot(
+            decay,
+            "Time (inverse hopping)",
+            "Excited-state probability",
+            (0, 25, 50, 75, 100),
+            (0, 0.25, 0.5, 0.75, 1),
+            ("Gap 2 J", "Gap 0.2 J"),
+        ),
+        (("Emitter", 48, 22), ("Trapped photon", 88, 54)),
+        "1811.04390",
+        result=Result("Fig. 2", "bello-2019-fig-2"),
+        motivation="A photon that cannot propagate stays bound to the atom.",
+        explanation="Each curve levels off at the share of the excitation that stays with the atom. The rest is the trapped photon.",
+        note="The emitter sits in the middle of the gap of a chain with alternating hopping J(1 ± δ) and couples to one site with strength 0.4 J. The curves are for δ = 0.5 and δ = 0.05 on a ring of 512 unit cells. The long-time probability is (1 + g²/(4J²δ))⁻².",
+    )
+
+    source = "gauged_gfpeps/data/matter_gauge.npz"
+    yield Illustration(
+        "confinement",
+        "Gauged tensor networks",
+        "Can matter screen a static charge?",
+        "The order parameter levels off in one phase and falls in another.",
+        "Cylinder of circumference 8",
+        source,
+        Plot(
+            columns(source, "l rho_C rho_B"),
+            "Length of the string (sites)",
+            "Horseshoe order parameter",
+            (1, 6, 11, 16, 21),
+            (1e-4, 1e-3, 1e-2, 1e-1, 1),
+            ("Phase C", "Phase B"),
+            log_y=True,
+        ),
+        (("Wilson loop", 72, 28), ("Matter", 72, 84)),
+        "1507.08837",
+        result=Result("Fig. 17", "zohar-2015-fig-17"),
+        motivation="Dynamical charges can bind to a static charge and screen it.",
+        explanation="A constant value means an open string ending on matter costs as much as half a closed loop.",
+        note="The order parameter divides the expectation value of a half loop ending on two matter fermions by the square root of the full Wilson loop. Phases B and C are the points (1.32, 1.77) and (0.1, 0.1) of the paper at matter coupling t = 1.",
     )
 
 

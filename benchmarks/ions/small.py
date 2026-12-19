@@ -194,9 +194,9 @@ def pairing(points):
     return pd.DataFrame(rows)
 
 
+@jax.enable_x64()
 def main():
     """Write limits.csv, exact.csv and pairing.csv next to this file."""
-    jax.config.update("jax_enable_x64", True)
     couplings = (0.4, 0.8, 1.2, 1.6)
     points = [(4, 2, xi, F, (16, 24)) for xi in (-2.0, 0.0, 2.0) for F in couplings]
     points += [(6, N_e, xi, 0.8, (10, 14)) for xi in (-2.0, 0.0, 2.0) for N_e in (2, 3)]

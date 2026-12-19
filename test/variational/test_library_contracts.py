@@ -428,6 +428,28 @@ def test_universal_operator_sum_equivalence_and_drivers():
         np.testing.assert_allclose(pg.expect(H_dp_sum), pg.expect(H_dp), atol=1e-12)
 
 
+def test_lattice_bond_count_conventions_on_short_axes():
+    """Dispersion and hopping spectra agree for either count of a length-two axis; edges and signs match the bonds."""
+    with jax.enable_x64():
+        for shape in ((2,), (2, 4), (3, 2), (2, 2, 3)):
+            lat = ng.lattice.PeriodicLattice.hypercube(shape)
+            for double in (True, False):
+                h = ng.lattice.rectangular_hopping(shape, 0.7, pbc=True, double_bonds=double)
+                eps = ng.lattice.dispersion_cubic(shape, J=0.7, double_bonds=double)
+                np.testing.assert_allclose(jnp.linalg.eigvalsh(h), jnp.sort(eps), atol=1e-12)
+                np.testing.assert_allclose(h, -0.7 * lat.adjacency_matrix(double_bonds=double), atol=1e-15)
+            assert lat.is_bipartite == all(L % 2 == 0 for L in shape)
+            assert len(lat.edges()) == int(jnp.sum(lat.adjacency_matrix(double_bonds=False))) // 2
+        # A length-one axis carries no bond.
+        np.testing.assert_allclose(
+            ng.lattice.dispersion_cubic((1, 6), double_bonds=False), ng.lattice.dispersion_cubic((6,)), atol=1e-15
+        )
+        tilted = ng.lattice.PeriodicLattice.tilted_10()
+        signs, (i, j) = tilted.sublattice_signs(), tilted.edges().T
+        assert tilted.is_bipartite and len(i) == 20 and np.all(signs[i] == -signs[j])
+
+
+
 def test_lattice_and_quadrature_identities():
     """Layer-0 lattice and quadrature primitives satisfy exact spectral and polynomial identities."""
     with jax.enable_x64():
@@ -630,3 +652,63 @@ def test_no_function_body_is_copied_between_modules():
     assert not copies, "Copied function bodies:\n" + "\n".join(
         "  " + " == ".join(places) for places in copies
     )
+
+
+# Private names still used outside the library, as {file: {name: reason}}.
+PRIVATE_USE_ALLOWED = {
+    "benchmarks/gfpeps/reproduce_gfpeps.py": {
+        "gaussianx.models.gfpeps._quaternion_gfpeps_from_chart": "directory owned by an open paper pull request",
+    },
+    "benchmarks/parity_impurity/reproduce_2501_05562.py": {
+        "gaussianx.gaussian.fermion_twist._twist_kernel": "script frozen during a cluster rerun",
+        "gaussianx.models.kondo_parity.seeds._self_consistent_bcs_gap": "script frozen during a cluster rerun",
+    },
+}
+
+
+def _private_gaussianx_names(tree: ast.AST) -> set[str]:
+    """Dotted `gaussianx` names with a single-underscore component that `tree` imports or reads from a module."""
+    bound: dict[str, str] = {}
+    used: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name.split(".")[0] == "gaussianx":
+                    bound[alias.asname or "gaussianx"] = alias.name if alias.asname else "gaussianx"
+                    used.add(alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            if node.module.split(".")[0] == "gaussianx":
+                for alias in node.names:
+                    name = f"{node.module}.{alias.name}"
+                    bound[alias.asname or alias.name] = name
+                    used.add(name)
+    for node in ast.walk(tree):
+        parts: list[str] = []
+        while isinstance(node, ast.Attribute):
+            parts.append(node.attr)
+            node = node.value
+        if parts and isinstance(node, ast.Name) and node.id in bound:
+            used.add(".".join([bound[node.id], *reversed(parts)]))
+    return {
+        name
+        for name in used
+        if any(part.startswith("_") and not part.startswith("__") for part in name.split("."))
+    }
+
+
+def test_benchmarks_and_examples_use_only_public_names():
+    """Code outside the library calls public functions; a kernel it needs is made public, not reached into."""
+    repo_root = SRC_ROOT.parents[1]
+    if not (repo_root / "benchmarks").is_dir():
+        pytest.skip("benchmarks/ is not checked out")
+    found: set[tuple[str, str]] = set()
+    for root in ("benchmarks", "examples"):
+        for path in sorted((repo_root / root).rglob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            relative = path.relative_to(repo_root).as_posix()
+            found |= {(relative, name) for name in _private_gaussianx_names(tree)}
+    allowed = {(path, name) for path, names in PRIVATE_USE_ALLOWED.items() for name in names}
+    assert not found - allowed, "Private names used outside the library:\n" + "\n".join(
+        f"  {path}: {name}" for path, name in sorted(found - allowed)
+    )
+    assert not allowed - found, f"Remove unused allowlist entries: {sorted(allowed - found)}"

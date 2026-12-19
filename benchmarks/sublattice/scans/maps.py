@@ -70,9 +70,9 @@ def solve(size):
         )
 
     for phase, (mu, seed) in PHASES.items():
-        state, _, residual = two.solve(model, T, mu, tol=1e-12, max_steps=20000, **seed)
+        found = two.solve(model, T, mu, tol=1e-12, max_steps=20000, **seed).checked()
+        state = found.value
         obs = two.observables(state, model, T, mu)
-        gap = two.correction(state, model, T, mu)[2]
         X, _ = two.phonon_variances(state, model, T)
         k = momenta(size)
         record(f"X_q {phase}", mu, k, *unfolded(X))
@@ -84,12 +84,12 @@ def solve(size):
                 {
                     "L": size,
                     "mu": mu,
-                    "residual": residual,
+                    "residual": found.residual,
                     "filling": nu,
                     # Candidates for the plotted Δ: V_ii F_ii, which is the zone
                     # average of Δ_k; min E_k; the bare F_ii; ⟨c_j↓ c_j↑⟩.
                     "onsite_gap": float(obs["Delta_0"]),
-                    "quasiparticle_gap": float(gap),
+                    "quasiparticle_gap": float(found.aux["gap"]),
                     "anomalous_density": float(abs(obs["anomalous"][0])),
                     "pair_amplitude": float(abs(obs["pair"][0])),
                 }
@@ -101,13 +101,13 @@ def solve(size):
     return pd.concat(maps), pd.DataFrame(ranges), pd.DataFrame(scalars)
 
 
+@jax.enable_x64()
 def main(sizes: tuple[int, ...] = (10, 20, 50)):
     """Write maps.csv for the first size, and ranges.csv and gaps.csv for all.
 
     Args:
         sizes: Even lattice lengths; the first is the published one.
     """
-    jax.config.update("jax_enable_x64", True)
     maps, ranges, scalars = zip(*map(solve, sizes), strict=True)
     for name, table in (
         ("maps.csv", maps[0]),

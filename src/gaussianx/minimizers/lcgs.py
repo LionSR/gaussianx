@@ -15,13 +15,12 @@ from .._compat import replace
 from .._state import VariationalState
 from ..gaussian import fermions
 from ..geometry.tangent import qr_orthonormalize
+from ..solvers import Minimum, SolveResult
 from ..vqs.gaussian_sum import GaussianMixture, GaussianSum, SlaterKet
 from ..vqs.slater import SpinSlater
 from ._base import (
     AbstractMinimizer,
     ManifoldProblem,
-    Minimum,
-    SolveResult,
     _state_riemannian_grad,
     _wirtinger_slope,
 )
