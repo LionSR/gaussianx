@@ -174,3 +174,26 @@ def test_lcgs_minimizer_classes_and_gaussian_mixture_unified():
         res_mix = minimizers.minimize(H, gmix, solver="riemannian_bb", T=T, tol=1e-6, max_steps=60)
         assert isinstance(res_mix, minimizers.SolveResult)
         assert float(res_mix.objective) <= F0 + 1e-10
+
+
+def test_lbfgs_screened_finds_the_lowest_basin_and_batches():
+    def wells(x, tilt):
+        return jnp.sum((x**2 - 1) ** 2) + tilt * jnp.sum(x)
+
+    axis = jnp.linspace(-2.0, 2.0, 9)
+    candidates = jnp.stack([a.ravel() for a in jnp.meshgrid(axis, axis, indexing="ij")], axis=-1)
+
+    @jax.jit
+    def solve(tilt):
+        return minimizers.lbfgs_screened(wells, candidates, tilt, n_starts=3, gtol=1e-10, max_steps=100)
+
+    found = solve(0.3)
+    every = jax.vmap(lambda x0: minimizers.lbfgs(wells, x0, 0.3, gtol=1e-10, max_steps=100))(candidates)
+    assert found.converged and found.x.shape == (2,)
+    assert_allclose(found.value, every.value.min(), atol=1e-12)
+    assert (found.x < -1).all()
+
+    batch = jax.vmap(solve)(jnp.array([0.3, -0.3]))
+    assert batch.converged.all()
+    assert_allclose(batch.x[1], -batch.x[0], atol=1e-8)
+    assert_allclose(batch.value[1], batch.value[0], atol=1e-12)
