@@ -747,7 +747,7 @@ def _get_trs_lbfgs_kernel(
             return (E_b + E_lin + E_quad + E_sz) / e_scale
 
         sol = _lbfgs(loss, (lam_x_init, dx_init, g_init), gtol=gtol, max_steps=max_steps)
-        lx_opt, dx_opt, g_opt = sol.x
+        lx_opt, dx_opt, g_opt = sol.value
         G_pp_opt, G_xx_opt = _unpack_gamma(g_opt)
         if z2_symmetric:
             dx_opt = jnp.zeros((N_b,), dtype=jnp.float64)

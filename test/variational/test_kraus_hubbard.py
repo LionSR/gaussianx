@@ -174,12 +174,12 @@ def test_1005_5284_homogeneous_gs_thermal_and_ramp():
         H_att, ec_att = kh.kraus_hubbard_hamiltonian(shape, u=-6.0, mu=0.5, pbc=True, shifted_interaction=True)
         sol_gs = kh.solve_ghft_ground_state(H_att, shape, u=-6.0, tol=1e-11, max_steps=600)
         ex_gs = kh.exact_homogeneous_ghft_2d(shape, u=-6.0, mu=0.5, beta=None)
-        assert abs((float(sol_gs.value) + ec_att) - ex_gs.energy) < 1e-10
-        assert abs(float(gaussian_pairing(sol_gs.x)) - ex_gs.pairing) < 1e-9
-        assert float(gaussian_pairing_per_particle(sol_gs.x)) > 0.0
-        assert pair_wavefunction_momentum(sol_gs.x, shape).shape == (4, 4, 4, 4)
+        assert abs((float(sol_gs.objective) + ec_att) - ex_gs.energy) < 1e-10
+        assert abs(float(gaussian_pairing(sol_gs.value)) - ex_gs.pairing) < 1e-9
+        assert float(gaussian_pairing_per_particle(sol_gs.value)) > 0.0
+        assert pair_wavefunction_momentum(sol_gs.value, shape).shape == (4, 4, 4, 4)
 
-        res_th = fermion_gibbs_fixed_point(H_att, 1.2, sol_gs.x, e_const=ec_att, tol=1e-11, max_steps=400)
+        res_th = fermion_gibbs_fixed_point(H_att, 1.2, sol_gs.value, e_const=ec_att, tol=1e-11, max_steps=400)
         ex_th = kh.exact_homogeneous_ghft_2d(shape, u=-6.0, mu=0.5, beta=1.2)
         assert bool(res_th.converged)
         assert abs(float(res_th.objective) - ex_th.free_energy) < 1e-10
@@ -188,11 +188,11 @@ def test_1005_5284_homogeneous_gs_thermal_and_ramp():
         H_rep, ec_rep = kh.kraus_hubbard_hamiltonian(shape, u=6.0, mu=0.0, pbc=True, shifted_interaction=True)
         sol_af = kh.solve_ghft_ground_state(H_rep, shape, u=6.0, tol=1e-11, max_steps=600)
         ex_af = kh.exact_homogeneous_ghft_2d(shape, u=6.0, mu=0.0, beta=None)
-        assert abs((float(sol_af.value) + ec_rep) - ex_af.energy) < 1e-10
+        assert abs((float(sol_af.objective) + ec_rep) - ex_af.energy) < 1e-10
 
         # Constant-H real-time evolution conserves energy and purity
         traj = kh.evolve_ghft_ramp(
-            sol_gs.x,
+            sol_gs.value,
             lambda _t: (H_att, jnp.asarray(ec_att, dtype=jnp.float64)),
             t_final=1.0,
             n_steps=20,
@@ -214,9 +214,9 @@ def _doped_plaquette():
 def test_quartets_improve_on_hartree_fock():
     with jax.enable_x64():
         H, gaussian, quartet = _doped_plaquette()
-        embedded = QuartetGaussian.from_gaussian(gaussian.x)
-        assert abs(float(H.energy(embedded)) - float(gaussian.value)) < 1e-11
-        assert float(quartet.objective) < float(gaussian.value) - 0.1
+        embedded = QuartetGaussian.from_gaussian(gaussian.value)
+        assert abs(float(H.energy(embedded)) - float(gaussian.objective)) < 1e-11
+        assert float(quartet.objective) < float(gaussian.objective) - 0.1
         np.testing.assert_allclose(quartet.value.O.T @ quartet.value.O, np.eye(16), atol=1e-12)
 
 

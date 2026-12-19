@@ -6,9 +6,9 @@ $H = i\sum_{j=1}^{2n} c_j c_{j+1} + U a_1^\dagger a_1 a_2^\dagger a_2$ to such s
 
 1. a self-consistent mean-field (Hartree–Fock–Bogoliubov) covariance fixes the quasiparticle vacuum;
 2. the four impurity Majoranas and a block-Krylov chain of the mean-field Hamiltonian span $M$ active modes;
-3. sparse exact diagonalization gives the lowest energy with all other quasiparticle modes empty.
+3. QuSpin gives the lowest energy of each parity with all other quasiparticle modes empty.
 
-Each energy is a variational upper bound on the ground energy. The calculation uses NumPy and SciPy only, so
+Each energy is a variational upper bound on the ground energy. The calculation uses NumPy and QuSpin only, so
 it shares no code with `GaussianSum` or `minimize_gaussian_sum`. With $M = n$ it is exact diagonalization.
 
 ```sh
@@ -18,11 +18,13 @@ python benchmarks/bravyi_gosset/check_compressed_bath.py
 
 from __future__ import annotations
 
+from collections import defaultdict
+from itertools import combinations
 from pathlib import Path
 
 import numpy as np
-import scipy.sparse as sp
-from scipy.sparse.linalg import eigsh
+from quspin.basis import spinless_fermion_basis_general
+from quspin.operators import hamiltonian
 
 from gaussianx.experiment import Config, run_cli, write_rows
 
@@ -69,16 +71,16 @@ def ground_covariance(A: np.ndarray) -> np.ndarray:
     return ((V * np.sign(evals)) @ V.conj().T * -1j).real
 
 
-def mean_field_covariance(A0: np.ndarray, U: float, tol: float = 1e-12, max_iter: int = 500) -> np.ndarray:
-    """Damped mean-field iteration. Any pure covariance gives a valid bound, so a slow tail is harmless."""
-    G = ground_covariance(A0 + impurity_mean_field(np.zeros_like(A0), U))
+def mean_field_covariance(A0: np.ndarray, U: float, tol: float = 1e-12, max_iter: int = 5000) -> np.ndarray:
+    """Self-consistent covariance. At U = 64 the iteration oscillates unless the damping is strong."""
+    G = ground_covariance(A0)
     for _ in range(max_iter):
         G_new = ground_covariance(A0 + impurity_mean_field(G, U))
-        if np.max(np.abs(G_new - G)) < tol:
-            break
-        mixed = 0.7 * G + 0.3 * G_new
-        G = ground_covariance(A0 + impurity_mean_field(mixed, U))
-    return G
+        # the mean field depends on the impurity block only
+        if np.max(np.abs(G_new - G)[:4, :4]) < tol:
+            return G_new
+        G = 0.9 * G + 0.1 * G_new
+    raise RuntimeError(f"mean field not converged in {max_iter} iterations")
 
 
 def active_frame(G: np.ndarray, A_mf: np.ndarray, n_active: int) -> np.ndarray:
@@ -86,6 +88,7 @@ def active_frame(G: np.ndarray, A_mf: np.ndarray, n_active: int) -> np.ndarray:
 
     The quasiparticles $b_j = (d_{2j-1} + i d_{2j})/2$ annihilate the state with covariance $G$. The first
     `n_active` of them span the four impurity Majoranas and a block-Krylov chain of the mean-field Hamiltonian.
+    Each step keeps only the directions that are new; if none is left, the lowest remaining modes follow.
     """
     n = G.shape[0] // 2
     evals, V = np.linalg.eigh(1j * G)
@@ -96,32 +99,30 @@ def active_frame(G: np.ndarray, A_mf: np.ndarray, n_active: int) -> np.ndarray:
     Ad = R @ A_mf @ R.T
     A11, A12, A22 = Ad[0::2, 0::2], Ad[0::2, 1::2], Ad[1::2, 1::2]
     h = 1j * (A11 + A22) + A12 + A12.T  # normal part: sum_jk h_jk b_j^dag b_k
-    blocks = [R[0::2, :4] + 1j * R[1::2, :4]]  # conj(v_p) with c_p = sum_j (v_pj b_j + h.c.)
-    while 4 * len(blocks) < n_active:
-        blocks.append(h @ blocks[-1])
-    krylov = np.concatenate(blocks, axis=1)[:, :n_active]
-    Q, _ = np.linalg.qr(np.concatenate([krylov, np.eye(n)], axis=1))
-    Qc = Q[:, :n].conj()
+    block = R[0::2, :4] + 1j * R[1::2, :4]  # conj(v_p) with c_p = sum_j (v_pj b_j + h.c.)
+    Q = np.empty((n, 0))
+    while Q.shape[1] < n_active and block.size:
+        for _ in range(2):
+            block = block - Q @ (Q.conj().T @ block)
+        directions, weights, _ = np.linalg.svd(block, full_matrices=False)
+        new = directions[:, weights > 1e-8]
+        Q = np.concatenate([Q, new], axis=1)
+        block = h @ new
+    rest = np.linalg.svd(Q)[0][:, Q.shape[1] :]
+    Q = np.concatenate([Q, rest @ np.linalg.eigh(rest.conj().T @ h @ rest)[1]], axis=1)
+    Qc = Q.conj()
     rotated = np.empty_like(R)
     rotated[0::2] = Qc.real.T @ R[0::2] - Qc.imag.T @ R[1::2]
     rotated[1::2] = Qc.imag.T @ R[0::2] + Qc.real.T @ R[1::2]
     return rotated
 
 
-def majoranas(n_modes: int) -> list[sp.csr_matrix]:
-    """Jordan–Wigner Majorana operators with mode vacuum at qubit state 0."""
-    X = sp.csr_matrix([[0.0, 1.0], [1.0, 0.0]], dtype=complex)
-    Y = sp.csr_matrix([[0.0, -1j], [1j, 0.0]])
-    Z = sp.csr_matrix([[1.0, 0.0], [0.0, -1.0]], dtype=complex)
-    ops = []
-    for m in range(n_modes):
-        for local in (X, Y):
-            factors = [Z] * m + [local] + [sp.identity(2, dtype=complex, format="csr")] * (n_modes - m - 1)
-            op = factors[0]
-            for factor in factors[1:]:
-                op = sp.kron(op, factor, format="csr")
-            ops.append(op)
-    return ops
+def quspin_terms(coefficients: dict[tuple[int, ...], complex]) -> list:
+    """QuSpin list of Majorana products; its operators `x` and `y` are the two Majoranas of a mode."""
+    terms = defaultdict(list)
+    for majoranas, value in coefficients.items():
+        terms["".join("xy"[q % 2] for q in majoranas)].append([value, *(q // 2 for q in majoranas)])
+    return [[name, list(couplings)] for name, couplings in terms.items()]
 
 
 def compressed_energies(n: int, U: float, n_active: int) -> tuple[float, float, float]:
@@ -136,33 +137,32 @@ def compressed_energies(n: int, U: float, n_active: int) -> tuple[float, float, 
         raise RuntimeError("active rotation changed the vacuum")
     leak = float(np.sum(R[2 * m :, :4] ** 2))
 
-    A = R @ A0 @ R.T
-    d = majoranas(m)
-    dim = 2**m
-    H = sp.csr_matrix((dim, dim), dtype=complex)
-    for p in range(2 * m):
-        row = sp.csr_matrix((dim, dim), dtype=complex)
-        for q in range(p + 1, 2 * m):
-            row = row + A[p, q] * d[q]
-        H = H + 1j * (d[p] @ row)
     # The first four quasiparticles span the impurity, so its Majoranas act on eight active Majoranas only.
     support = min(8, 2 * m)
     if np.max(np.abs(R[support:, :4])) > 1e-9:
         raise RuntimeError("impurity Majoranas leave the first four active modes")
-    c = [sum(R[q, p] * d[q] for q in range(support)) for p in range(4)]
-    H = H + 0.25 * U * (-(c[0] @ c[1] @ c[2] @ c[3]) + 1j * (c[0] @ c[1]) + 1j * (c[2] @ c[3]))
+    # U n_1 n_2 = (U/4)(1 + i c_1 c_2 + i c_3 c_4 - c_1 c_2 c_3 c_4). The rows of R are orthonormal,
+    # so the quartic product has minors of R as coefficients and no contractions.
+    quadratic = A0.copy()
+    quadratic[[0, 2], [1, 3]] += 0.25 * U
+    quadratic[[1, 3], [0, 2]] -= 0.25 * U
+    A = R @ quadratic @ R.T
+    terms = quspin_terms(
+        {(p, q): 1j * A[p, q] for p, q in combinations(range(2 * m), 2)}
+        | {qs: -0.25 * U * np.linalg.det(R[list(qs), :4]) for qs in combinations(range(support), 4)}
+    )
     shift = 0.25 * U - float(np.sum(A[np.arange(2 * m, 2 * n, 2), np.arange(2 * m + 1, 2 * n, 2)]))
 
-    occupation = np.array([bin(i).count("1") % 2 for i in range(dim)])
     lowest = []
     for parity in (0, 1):
-        keep = np.flatnonzero(occupation == parity)
-        block = H[keep][:, keep]
-        block = 0.5 * (block + block.getH())
-        if block.shape[0] <= 512:
-            value = np.linalg.eigvalsh(block.toarray())[0]
+        basis = spinless_fermion_basis_general(m, Nf=list(range(parity, m + 1, 2)))
+        # QuSpin's check of Hermiticity does not reorder Majoranas. The terms conserve parity, not the particle number.
+        no_checks = dict(check_herm=False, check_pcon=False, check_symm=False)
+        H = hamiltonian(terms, [], basis=basis, dtype=np.complex128, **no_checks)
+        if basis.Ns <= 512:
+            value = H.eigvalsh()[0]
         else:
-            value = eigsh(block, k=1, which="SA", tol=1e-12)[0][0]
+            value = H.eigsh(k=1, which="SA", tol=1e-12, return_eigenvectors=False)[0]
         lowest.append(float(value) + shift)
     if np.linalg.det(R) < 0:
         lowest.reverse()
