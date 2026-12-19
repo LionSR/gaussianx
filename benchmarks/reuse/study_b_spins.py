@@ -219,6 +219,8 @@ def run_part1_composition_matrix():
                 "corr_recovered_frac": corr_frac,
                 "prod_grad_inf": float(best_prod.gradient),
                 "cartan_grad_inf": float(best_cart.gradient),
+                "prod_converged": bool(best_prod.converged),
+                "cartan_converged": bool(best_cart.converged),
                 "max_abs_M": float(np.max(np.abs(M_opt))),
             }
         )

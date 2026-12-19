@@ -143,7 +143,7 @@ Half-filled open $2\times 4$ ($N = 8$, `QuimbMPSBackend` $\chi = 96$ vs `ExactMa
 
 ## Reproducing
 
-Install optional tensor-network dependencies (`uv pip install -e '.[tn]'`) and run:
+Install optional tensor-network dependencies (`uv pip install -e '.[tn,quspin]'`) and run:
 
 ```sh
 python benchmarks/ngsmps/reproduce_2607_08176.py --suite all

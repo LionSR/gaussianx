@@ -2,9 +2,10 @@ r"""Full 1-to-1 reproduction of all 11 numerical figures (Figs. 1–11) and 2 ta
 (Tables I–II) of S. Jiang and T. Shi, arXiv:2607.08176 (2026) — Scalable Simulation
 of Strongly Correlated Electron–Phonon Systems via Non-Gaussian Matrix Product States.
 
-Runs locally on CPU using `gaussianx.models.ngsed.solve_ngsmps_realspace_ground` and
-`solve_ngsed_ground` with `ExactMatterBackend` (exact D -> infinity correlated matter
-solver) at locally tractable sizes:
+On a local CPU, `solve_ngsmps_realspace_ground` uses `ExactMatterBackend`. The
+momentum-space reference `solve_ngsed_ground` uses `QuSpinEDBackend` with the
+symmetries of the zero-field hopping. The local systems are
+
   - 1D chains: L=8–12 (PBC and OBC)
   - 2D cylinders & ladders: 4x2 (N=8), 5x2 (N=10), 2x4 (N=8, Ly=4 periodic),
     3x3 (N=9, Ly=3 frustrated) & 4x3 (N=12, Ly=3 frustrated spin-singlet)
@@ -23,10 +24,10 @@ from __future__ import annotations
 
 import argparse
 import csv
+from functools import lru_cache
 import math
 from pathlib import Path
 import time
-from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -43,7 +44,8 @@ from gaussianx.models.ngsed import (
     solve_ngsed_ground,
     solve_ngsmps_realspace_ground,
 )
-from gaussianx.vqs import ExactMatterBackend
+from gaussianx.ed import QuSpinEDBackend, plan
+from gaussianx.vqs import EffectiveHubbardHamiltonian, ExactMatterBackend
 
 HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_2607"
@@ -64,7 +66,6 @@ def make_backend(
     cluster: bool = False,
     site_order: tuple[int, ...] | None = None,
     max_bond: int = 1024,
-    lanczos_m: int = 32,
 ):
     """Return `QuimbMPSBackend` in `--cluster` mode or `ExactMatterBackend` locally."""
     if cluster:
@@ -90,7 +91,23 @@ def make_backend(
                 site_order=site_order,
             ),
         )
-    return ExactMatterBackend.from_sector(n_sites, n_dn, n_up, lanczos_m=lanczos_m)
+    return ExactMatterBackend.from_sector(n_sites, n_dn, n_up)
+
+
+@lru_cache
+def _momentum_backend(lat: PeriodicLattice, n: int) -> QuSpinEDBackend:
+    """QuSpin backend that keeps its sector bases for all parameters of one lattice."""
+    with jax.enable_x64():
+        H = EffectiveHubbardHamiltonian.from_hopping(lat.hopping_matrix())
+        sectors = plan(H, lattice=lat, n_particles=(n, n))
+    return QuSpinEDBackend(lat.n_sites, n, n, sectors=sectors)
+
+
+def momentum_space_reference(lat: PeriodicLattice, n: int, *, U: float, omega: float, g: float) -> dict:
+    """Observables of the momentum-space NGSED ground state with `n` electrons of each spin."""
+    backend = _momentum_backend(lat, n)
+    state = solve_ngsed_ground(lat, n, n, U=U, omega=omega, g=g, backend=backend)
+    return ngsed_observables(lat, state, U=U, omega=omega, g=g, backend=backend)
 
 
 # ---------------------------------------------------------------------------
@@ -228,8 +245,8 @@ def compute_fig1(cluster: bool = False, force: bool = False) -> dict:
     t_obc = lattice.rectangular_hopping((L_obc,), pbc=False)
 
     for idop, ((up_p, dn_p), (up_o, dn_o)) in enumerate(sectors):
-        be_p = make_backend(L_pbc, dn_p, up_p, cluster=cluster, lanczos_m=30)
-        be_o = make_backend(L_obc, dn_o, up_o, cluster=cluster, lanczos_m=26)
+        be_p = make_backend(L_pbc, dn_p, up_p, cluster=cluster)
+        be_o = make_backend(L_obc, dn_o, up_o, cluster=cluster)
         for ir, rg in enumerate(rgs):
             prev_Wo = None
             prev_mo = None
@@ -301,7 +318,7 @@ def compute_fig2(cluster: bool = False, force: bool = False) -> dict:
             B[i, i + 1] = B[i + 1, i] = 0.15
 
     # (a) Phase-separated / inhomogeneous density profile: seed with domain-wall W_x to test PS stability
-    be_ps = make_backend(L, n_ps[1], n_ps[0], cluster=cluster, lanczos_m=32)
+    be_ps = make_backend(L, n_ps[1], n_ps[0], cluster=cluster)
     W_seed = 0.12 * (B / om)
     # Mild left-right initial asymmetry (purely in initial W_x guess; Hamiltonian itself is strictly symmetric!)
     asym = np.linspace(1.15, 0.85, L)[:, None]
@@ -312,7 +329,7 @@ def compute_fig2(cluster: bool = False, force: bool = False) -> dict:
     E_ps = float(res_ps.energy) / L
 
     # (b)-(e) Homogeneous doped chain correlations
-    be_h = make_backend(L, n_hom[1], n_hom[0], cluster=cluster, lanczos_m=32)
+    be_h = make_backend(L, n_hom[1], n_hom[0], cluster=cluster)
     res_h = solve_ngsmps_realspace_ground(
         t_obc, U, jnp.asarray(B), om, be_h, max_iter=25, tol=1e-7, init_W_x=jnp.asarray(0.10 * B / om), multi_start=False
     )
@@ -370,7 +387,7 @@ def compute_fig3(cluster: bool = False, force: bool = False) -> dict:
     N = Lx * Ly
     t_cyl, coords = cylinder_hopping(Lx, Ly, pbc_y=True)
     sgn = np.where((coords[:, 0] + coords[:, 1]) % 2 == 0, 1.0, -1.0)
-    be = make_backend(N, N // 2, N // 2, cluster=cluster, lanczos_m=36)
+    be = make_backend(N, N // 2, N // 2, cluster=cluster)
 
     us = np.linspace(0.0, 9.0, 19)
     lams = np.array([0.0, 0.4, 0.6, 1.0, 1.5, 2.0, 3.0, 4.0])
@@ -494,7 +511,7 @@ def compute_fig4_and_tables(cluster: bool = False, force: bool = False) -> dict:
     Lx, Ly = (48, 4) if cluster else (5, 2)
     N = Lx * Ly
     t_cyl, _ = cylinder_hopping(Lx, Ly, pbc_y=True)
-    be = make_backend(N, N // 2, N // 2, cluster=cluster, lanczos_m=32)
+    be = make_backend(N, N // 2, N // 2, cluster=cluster)
 
     # Fig. 4 (a)-(d): u=0, lam=0.4
     res_hol = _solve_2d_multi(t_cyl, 0.0, math.sqrt(0.4 * om), om, be, max_iter=20, tol=1e-7)
@@ -535,8 +552,7 @@ def compute_fig4_and_tables(cluster: bool = False, force: bool = False) -> dict:
         dr = np.real(np.asarray(r_p.weyl.hopping_dressing(r_p.bosons.Delta_R, r_p.bosons.Gamma_b)))
         t2_tx.append(float(dr[c_site, x_nb]))
         t2_ty.append(float(dr[c_site, y_nb]))
-        st_t = solve_ngsed_ground(lat8, 4, 4, U=u_p, omega=om, g=g_p, multi_start=True)
-        t2_torus.append(float(ngsed_observables(lat8, st_t, U=u_p, omega=om, g=g_p)["t_dirs"][0]))
+        t2_torus.append(float(momentum_space_reference(lat8, 4, U=u_p, omega=om, g=g_p)["t_dirs"][0]))
 
     # Write Table I and Table II CSVs
     with (DATA_DIR / "table1_luttinger.csv").open("w", newline="") as f:
@@ -595,7 +611,7 @@ def compute_fig5_and_7(cluster: bool = False, force: bool = False) -> dict:
 
     N = Lx * Ly
     t_cyl, coords = cylinder_hopping(Lx, Ly, pbc_y=True)
-    be = make_backend(N, n_dn, n_up, cluster=cluster, lanczos_m=32)
+    be = make_backend(N, n_dn, n_up, cluster=cluster)
 
     # 3 parameter sets: (lam=0, om=1), (lam=1, om=0.2), (lam=1, om=1.0)
     cases = [(0.0, 1.0), (1.0, 0.2), (1.0, 1.0)]
@@ -715,7 +731,7 @@ def compute_fig6(cluster: bool = False, force: bool = False) -> dict:
 
     N = Lx * Ly
     t_cyl, coords = cylinder_hopping(Lx, Ly, pbc_y=True)
-    be = make_backend(N, n_dn, n_up, cluster=cluster, lanczos_m=32)
+    be = make_backend(N, n_dn, n_up, cluster=cluster)
 
     # Seed with mild checkerboard polaron pattern (purely in initial W_x; Hamiltonian is symmetric)
     sgn = np.where((coords[:, 0] + coords[:, 1]) % 2 == 0, 1.0, -1.0)
@@ -785,7 +801,7 @@ def compute_fig8(cluster: bool = False, force: bool = False) -> dict:
             n_e = L - nh
             n_up = n_e // 2
             n_dn = n_e - n_up
-            be = make_backend(L, n_dn, n_up, cluster=cluster, lanczos_m=30)
+            be = make_backend(L, n_dn, n_up, cluster=cluster)
 
             res_e = solve_ngsmps_realspace_ground(
                 t_pbc, U, jnp.asarray(B_ext), om, be,
@@ -816,13 +832,13 @@ def compute_fig8(cluster: bool = False, force: bool = False) -> dict:
         B_e10[i, i] = 0.30
         B_e10[i, (i + 1) % 10] = 0.15
         B_e10[i, (i - 1) % 10] = 0.15
-    be10_0 = make_backend(10, 5, 5, cluster=cluster, lanczos_m=30)
+    be10_0 = make_backend(10, 5, 5, cluster=cluster)
     E0_10 = solve_ngsmps_realspace_ground(
         t_p10, U, jnp.asarray(B_e10), om, be10_0, max_iter=15, tol=1e-7, init_W_x=jnp.asarray(0.10 * B_e10 / om), multi_start=False
     ).energy
     for nh in [1, 3]:
         n_e = 10 - nh
-        be = make_backend(10, n_e // 2, n_e - n_e // 2, cluster=cluster, lanczos_m=30)
+        be = make_backend(10, n_e // 2, n_e - n_e // 2, cluster=cluster)
         re = solve_ngsmps_realspace_ground(
             t_p10, U, jnp.asarray(B_e10), om, be, max_iter=15, tol=1e-7, init_W_x=jnp.asarray(0.10 * B_e10 / om), multi_start=False
         )
@@ -855,8 +871,8 @@ def compute_fig9(cluster: bool = False, force: bool = False) -> dict:
     t_torus = lat.hopping_matrix(1.0)
     sgn = np.where((lat.coords[:, 0] + lat.coords[:, 1]) % 2 == 0, 1.0, -1.0)
 
-    be_half = make_backend(N, n_half, n_half, cluster=cluster, lanczos_m=38)
-    be_dop = make_backend(N, n_dop, n_dop, cluster=cluster, lanczos_m=38)
+    be_half = make_backend(N, n_half, n_half, cluster=cluster)
+    be_dop = make_backend(N, n_dop, n_dop, cluster=cluster)
 
     # Panel (a): half-filled, omega=5, lambda=2, u in [2, 3.2, 3.6, 4.0, 6.0, 8.0]
     us_a = np.array([2.0, 3.2, 3.6, 4.0, 6.0, 8.0])
@@ -871,8 +887,7 @@ def compute_fig9(cluster: bool = False, force: bool = False) -> dict:
         Srho_ed, Ssig_ed, P0_ed = [], [], []
         Srho_mps, Ssig_mps, P0_mps = [], [], []
         for u in us:
-            st_ed = solve_ngsed_ground(lat, n_half, n_half, U=float(u), omega=om, g=g, multi_start=True)
-            o_ed = ngsed_observables(lat, st_ed, U=float(u), omega=om, g=g)
+            o_ed = momentum_space_reference(lat, n_half, U=float(u), omega=om, g=g)
             Srho_ed.append(float(o_ed["N_pi"]))
             Ssig_ed.append(float(o_ed["S_pi"]))
             P0_ed.append(float(o_ed["P_s"]))
@@ -895,8 +910,7 @@ def compute_fig9(cluster: bool = False, force: bool = False) -> dict:
     mz2_ed, mz2_mps = [], []
     om_c, g_c = 1.0, 2.0
     for u in us_c:
-        st_ed = solve_ngsed_ground(lat, n_dop, n_dop, U=float(u), omega=om_c, g=g_c, multi_start=True)
-        o_ed = ngsed_observables(lat, st_ed, U=float(u), omega=om_c, g=g_c)
+        o_ed = momentum_space_reference(lat, n_dop, U=float(u), omega=om_c, g=g_c)
         mz2_ed.append(float(o_ed["m_z2"]))
         res_m = _solve_2d_multi(t_torus, float(u), g_c, om_c, be_dop, max_iter=35, tol=1e-9)
         n_v = np.asarray(res_m.moments.density)
@@ -926,7 +940,7 @@ def compute_fig10(cluster: bool = False, force: bool = False) -> dict:
     om = 5.0
     Lx, Ly = (48, 4) if cluster else (5, 2)
     N = Lx * Ly
-    be = make_backend(N, N // 2, N // 2, cluster=cluster, lanczos_m=32)
+    be = make_backend(N, N // 2, N // 2, cluster=cluster)
 
     # (a) Cylinder at (lam=4, u=8, om=5)
     t_cyl, _ = cylinder_hopping(Lx, Ly, pbc_y=True)
@@ -974,9 +988,9 @@ def compute_fig11(cluster: bool = False, force: bool = False) -> dict:
     # (a) Phase scan across lambda in [1..7] comparing frustrated 3-leg (3x3, Ly=3 PBC) vs unfrustrated (4x2)
     lams_scan = np.linspace(1.0, 7.0, 13)
     t_3x3, coords_3x3 = cylinder_hopping(3, 3, pbc_y=True)
-    be_3x3 = make_backend(9, 4, 5, cluster=cluster, lanczos_m=32)
+    be_3x3 = make_backend(9, 4, 5, cluster=cluster)
     t_4x2, coords_4x2 = cylinder_hopping(4, 2, pbc_y=True)
-    be_4x2 = make_backend(8, 4, 4, cluster=cluster, lanczos_m=32)
+    be_4x2 = make_backend(8, 4, 4, cluster=cluster)
 
     nd_3 = np.zeros(len(lams_scan))
     nd_4 = np.zeros(len(lams_scan))
@@ -992,7 +1006,7 @@ def compute_fig11(cluster: bool = False, force: bool = False) -> dict:
     Lx3, Ly3 = (48, 3) if cluster else (4, 3)
     N3 = Lx3 * Ly3
     t_cyl3, coords3 = cylinder_hopping(Lx3, Ly3, pbc_y=True)
-    be3 = make_backend(N3, N3 // 2, N3 // 2, cluster=cluster, lanczos_m=28)
+    be3 = make_backend(N3, N3 // 2, N3 // 2, cluster=cluster)
     g4 = math.sqrt(4.0 * om)
     res3 = solve_ngsmps_realspace_ground(
         t_cyl3, U, g4, om, be3, max_iter=10, tol=1e-6,

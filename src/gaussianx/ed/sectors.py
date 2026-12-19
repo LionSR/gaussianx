@@ -1,10 +1,8 @@
 r"""Symmetry sectors of lattice electrons as site maps with one-dimensional characters.
 
-A `SymmetrySector` is the only description of a symmetry that the exact-diagonalization
-backends read: a list of QuSpin site maps, each with the integer $q$ of its character
-$e^{-2\pi i q / m}$, where $m$ is the order of the map. `lattice_sectors` lists the sectors
-of the translations, the site inversion and the spin flip of a `PeriodicLattice`. A larger
-group is used by passing other sectors; the solver does not change.
+Each generator of order $m$ acts on the sector by $e^{-2\pi i q / m}$.
+`symmetry.plan` determines the generators, characters and multiplicities from the
+couplings of the effective Hubbard Hamiltonian.
 """
 
 from __future__ import annotations
@@ -13,8 +11,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from ..lattice import PeriodicLattice
-from ..vqs.gaussian_sum import translation_perms
+from ..vqs.matter_backend import EffectiveHubbardHamiltonian, hubbard_couplings
+from ._common import _has_nonzero_peierls
 
 
 @dataclass(frozen=True)
@@ -158,8 +156,8 @@ def _generators(group: np.ndarray, n_translations: int) -> tuple[tuple[int, int]
     return gens
 
 
-def _spin_sectors(lattice, n_dn, n_up, star, blocks, label="", rows=1):
-    """Attach the momentum label, star size and, when possible, the two spin parities."""
+def _spin_sectors(lattice, n_dn, n_up, star, blocks, label, rows):
+    r"""At zero spin projection the spin exchange has eigenvalue $(-1)^{N_\uparrow-S}$."""
     if star:
         q = lattice.q_grid[star[0]]
         label = "k=(" + ",".join(f"{x / np.pi:.4g}" for x in q) + ")pi" + label
@@ -175,38 +173,50 @@ def _spin_sectors(lattice, n_dn, n_up, star, blocks, label="", rows=1):
         )
 
 
-def lattice_sectors(
-    lattice: PeriodicLattice, n_dn: int, n_up: int, *, inversion: bool = True
-) -> tuple[SymmetrySector, ...]:
-    r"""List the sectors of translations, site inversion and spin flip; together they cover the whole space.
-
-    Momenta $\mathbf{k}$ and $-\mathbf{k}$ are related by inversion, so one of them is listed with
-    multiplicity 2. Inversion maps a momentum to itself only when $2\mathbf{k} = 0$, and only
-    there does it split the sector further. The spin flip is used when `n_dn == n_up`. Its
-    eigenvalue on a state of total spin $S$ is $(-1)^{N_\uparrow - S}$, which tells even from odd $S$.
-
-    Set `inversion=False` for couplings without inversion symmetry, such as a uniform Peierls field.
-    """
-    N = lattice.n_sites
-    shifts = np.asarray(translation_perms(lattice), dtype=np.int64)
-    parity = shifts[:, 0]  # row a sends r_a to 0, hence 0 to -r_a
-    gens = _generators(shifts, N)
-    use_parity = inversion and bool(np.any(parity != np.arange(N)))
-
-    sectors = []
-    for k, (q, q_neg) in enumerate(zip(lattice.q_grid, lattice.q_neg_idx, strict=True)):
-        if inversion and q_neg < k:
-            continue
-        blocks = tuple(
-            (tuple(shifts[a].tolist()), round(order * float(q @ lattice.coords[a]) / (2 * np.pi)) % order)
-            for a, order in gens
+def _sector_couplings(H_eff: EffectiveHubbardHamiltonian, n_sites: int) -> np.ndarray:
+    """Canonical coefficients used both to select symmetries and to build the QuSpin matrices."""
+    if _has_nonzero_peierls(H_eff):
+        raise NotImplementedError(
+            "QuSpinEDBackend does not support nonzero density-dependent peierls_omega; "
+            "use ExactMatterBackend or gaussianx.tn.QuimbMPSBackend."
         )
-        star = (k, int(q_neg)) if inversion and q_neg != k else (k,)
-        for p in (0, 1) if use_parity and q_neg == k else (None,):
-            extra = () if p is None else ((tuple(parity.tolist()), p),)
-            label = "" if p is None else f" p={'+-'[p]}"
-            sectors.extend(_spin_sectors(lattice, n_dn, n_up, star, blocks + extra, label))
-    return tuple(sectors)
+    if H_eff.n_sites != n_sites:
+        raise ValueError(f"H_eff has {H_eff.n_sites} sites, expected {n_sites}.")
+    return np.array(hubbard_couplings(H_eff))
 
 
-__all__ = ["SymmetrySector", "lattice_sectors"]
+def _ground_state_is_singlet(H_eff: EffectiveHubbardHamiltonian, n_dn: int, n_up: int) -> bool:
+    r"""Whether Lieb's theorem makes the ground state of `H_eff` a unique singlet.
+
+    A particle-hole transformation of the down spins on one sublattice turns the couplings
+    between opposite spins, $W_{ij} = U_i \delta_{ij} + V_{ij}$, into an attraction. When $W$ is
+    positive definite, spin-space reflection positivity (E. H. Lieb, Phys. Rev. Lett. 62, 1201
+    (1989)) gives a unique ground state at half filling. Such $W$ form a convex set that contains
+    the Hubbard model, so the total spin is that of the Hubbard model: zero for equal sublattices.
+    The argument needs real hopping on a connected bipartite graph and particle-hole symmetric
+    on-site energies.
+    """
+    from scipy.sparse.csgraph import connected_components
+
+    N = H_eff.n_sites
+    t = np.asarray(H_eff.t_mat)
+    hop = t - np.diag(np.diag(t))
+    if not 2 * n_dn == 2 * n_up == N or np.any(np.imag(t) != 0) or not np.array_equal(t, t.T):
+        return False
+    # Two disconnected nonbipartite components also give a double cover with
+    # two components. Check connectivity before using the bipartiteness test.
+    edges = hop != 0
+    if connected_components(edges, return_labels=False) != 1:
+        return False
+    count, label = connected_components(np.kron([[0, 1], [1, 0]], edges))
+    if count != 2 or 2 * np.count_nonzero(label[:N] == label[0]) != N:
+        return False
+    V = np.asarray(H_eff.V_nn, dtype=np.float64)
+    V = 0.5 * (V + V.T)
+    W = np.diag(np.asarray(H_eff.U_vec)) + V
+    # difference of the on-site energies of up and transformed down electrons
+    field = 2 * (np.asarray(H_eff.h_n) + np.real(np.diag(t)) + V.sum(axis=1)) + np.asarray(H_eff.U_vec)
+    return bool(np.linalg.eigvalsh(W)[0] > 1e-9 and np.ptp(field) < 1e-9 * max(1.0, np.max(np.abs(field))))
+
+
+__all__ = ["SymmetrySector"]

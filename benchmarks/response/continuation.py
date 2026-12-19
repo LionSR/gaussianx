@@ -17,7 +17,8 @@ def equations(x, model, T, nu):
 
 @jax.jit
 def newton(x, model, T, nu):
-    y, steps, _ = solvers.newton(equations, x, model, T, nu, atol=1e-11, max_steps=35)
+    # Leaving the end of the mixed branch for uniform SC at ν=.605 takes 44 steps.
+    y, steps, _ = solvers.newton(equations, x, model, T, nu, atol=1e-11, max_steps=100)
     return y, steps
 
 

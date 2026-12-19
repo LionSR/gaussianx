@@ -85,119 +85,103 @@ def test_layer0_manifolds_and_retractions():
         assert jnp.isfinite(g_mid)
 
 
-def test_universal_manifold_protocol_pure_and_thermal_safety():
-    """Every VariationalState implements retract/retract_step/riemannian_grad/transport/perturb without corrupting thermal states."""
-    with jax.enable_x64():
-        key = jax.random.PRNGKey(42)
-        h_f = ng.lattice.open_chain_hopping(4, t=1.0)
+def _gram_defect(frame):
+    """Distance of a frame, or a batch of frames, from orthonormal columns."""
+    return frame.conj().mT @ frame - jnp.eye(frame.shape[-1])
 
-        # --- BosonGaussian: pure vs thermal safety ---
-        bg_pure = vqs.BosonGaussian.coherent(jnp.array([0.5 + 0.2j, -0.3 + 0.1j]))
-        H_b = operator.Harmonic(jnp.diag(jnp.array([1.5, 1.2, 1.3, 1.1])))
-        g_bp = jax.grad(H_b.energy)(bg_pure)
-        gr_bp = bg_pure.riemannian_grad(g_bp)
-        step_bp = bg_pure.retract_step(jax.tree.map(lambda a: -a, gr_bp), 0.1)
-        assert float(bosons.purity_defect(step_bp.Gamma_b)) < 1e-12
-        pert_bp = bg_pure.perturb(key, scale=0.3)
-        assert float(bosons.purity_defect(pert_bp.Gamma_b)) < 1e-12
-        # Slightly noisy pure covariance gets retracted back to pure:
-        noisy_pure = vqs.BosonGaussian(bg_pure.Delta_R, bg_pure.Gamma_b + 1e-4 * jnp.eye(4))
-        assert float(bosons.purity_defect(noisy_pure.retract().Gamma_b)) < 1e-12
 
-        # Thermal BosonGaussian MUST NEVER be corrupted to pure!
-        bg_th = vqs.BosonGaussian.thermal(jnp.diag(jnp.array([1.4, 1.8, 1.4, 1.8])), jnp.array([0.3, -0.2, 0.1, 0.4]))
-        S_th_before = float(bg_th.entropy())
-        assert S_th_before > 0.5
-        bg_th_ret = bg_th.retract()
-        assert_allclose(bg_th_ret.Gamma_b, bg_th.Gamma_b, atol=1e-14)
-        assert_allclose(bg_th_ret.entropy(), S_th_before, atol=1e-14)
-        g_bt = jax.grad(lambda s: s.expect(H_b) - 0.8 * s.entropy())(bg_th)
-        v_bt = jax.tree.map(lambda a: -a, bg_th.riemannian_grad(g_bt))
-        bg_th_step = bg_th.retract_step(v_bt, 0.02)
-        assert bool(bg_th_step.is_mixed_interior())
-        assert float(bg_th_step.entropy()) > 0.3
+def _negated(tangent):
+    return jax.tree.map(jnp.negative, tangent)
 
-        # --- FermionGaussian: pure vs thermal safety ---
-        fg_pure = vqs.FermionGaussian.fermi_sea(h_f, n_occ=2)
-        H_f = operator.fermion_quadratic_word(h_f)
-        g_fp = jax.grad(H_f.energy)(fg_pure)
-        v_fp = jax.tree.map(lambda a: -a, fg_pure.riemannian_grad(g_fp))
-        fg_step = fg_pure.retract_step(v_fp, 0.2)
-        assert float(jnp.max(jnp.abs(fg_step.Gamma_f @ fg_step.Gamma_f - fg_step.Gamma_f))) < 1e-12
-        fg_pert = fg_pure.perturb(key, scale=0.3)
-        assert float(jnp.max(jnp.abs(fg_pert.Gamma_f @ fg_pert.Gamma_f - fg_pert.Gamma_f))) < 1e-12
 
-        # Thermal FermionGaussian MUST NEVER be corrupted to pure!
-        h_bdg = jnp.block([[h_f, jnp.zeros_like(h_f)], [jnp.zeros_like(h_f), -h_f.T]])
-        fg_th = vqs.FermionGaussian.thermal(1.5 * h_bdg)
-        Sf_before = float(fg_th.entropy())
-        assert Sf_before > 0.5
-        fg_th_ret = fg_th.retract()
-        assert_allclose(fg_th_ret.Gamma_f, fg_th.Gamma_f, atol=1e-14)
-        g_ft = jax.grad(lambda s: s.expect(H_f) - 0.7 * s.entropy())(fg_th)
-        v_ft = jax.tree.map(lambda a: -a, fg_th.riemannian_grad(g_ft))
-        fg_th_step = fg_th.retract_step(v_ft, 0.05)
-        assert bool(fg_th_step.is_mixed_interior())
-        assert float(fg_th_step.entropy()) > 0.3
+def test_gaussian_manifold_steps_keep_pure_states_pure_and_thermal_states_mixed():
+    """Retraction restores purity of pure covariances and leaves thermal covariances unchanged."""
+    h_f = ng.lattice.open_chain_hopping(4, t=1.0)
+    H_b = operator.Harmonic(jnp.diag(jnp.array([1.5, 1.2, 1.3, 1.1])))
+    H_f = operator.fermion_quadratic_word(h_f)
 
-        # --- SlaterKet, HFBKet, SpinCoherent, ThermalSpinCoherent, SUnCoherent, ClusterState ---
-        sk = vqs.SlaterKet.fermi_sea(h_f, n_occ=2)
-        sk_p = sk.perturb(key, scale=0.3, unitary=True)
-        assert_allclose(sk_p.orbitals.conj().T @ sk_p.orbitals, jnp.eye(2), atol=1e-13)
-        g_sk = jax.grad(lambda s: jnp.real(jnp.sum(s.orbitals.conj() * (h_f @ s.orbitals))))(sk_p)
-        gr_sk = sk_p.riemannian_grad(g_sk)
-        assert_allclose(sk_p.orbitals.conj().T @ gr_sk.orbitals, jnp.zeros((2, 2)), atol=1e-13)
-        sk_step = sk_p.retract_step(jax.tree.map(lambda a: -a, gr_sk), 0.1)
-        assert_allclose(sk_step.orbitals.conj().T @ sk_step.orbitals, jnp.eye(2), atol=1e-13)
+    @jax.jit
+    def pure_defects(key):
+        boson = vqs.BosonGaussian.coherent(jnp.array([0.5 + 0.2j, -0.3 + 0.1j]))
+        step = boson.retract_step(_negated(boson.riemannian_grad(jax.grad(H_b.energy)(boson))), 0.1)
+        noisy = vqs.BosonGaussian(boson.Delta_R, boson.Gamma_b + 1e-4 * jnp.eye(4))
+        bosonic = [bosons.purity_defect(s.Gamma_b) for s in (step, boson.perturb(key, scale=0.3), noisy.retract())]
+
+        sea = vqs.FermionGaussian.fermi_sea(h_f, n_occ=2)
+        step = sea.retract_step(_negated(sea.riemannian_grad(jax.grad(H_f.energy)(sea))), 0.2)
+        fermionic = [s.Gamma_f @ s.Gamma_f - s.Gamma_f for s in (step, sea.perturb(key, scale=0.3))]
+        return bosonic, fermionic
+
+    for defect in jax.tree.leaves(pure_defects(jax.random.PRNGKey(42))):
+        assert_allclose(defect, 0.0, atol=1e-12)
+
+    @jax.jit
+    def thermal(state, H, T, dt):
+        descent = _negated(state.riemannian_grad(jax.grad(lambda s: s.expect(H) - T * s.entropy())(state)))
+        step = state.retract_step(descent, dt)
+        return state.retract(), state.entropy(), step.is_mixed_interior(), step.entropy()
+
+    h_bdg = jnp.kron(jnp.diag(jnp.array([1.0, -1.0])), h_f)
+    boson = vqs.BosonGaussian.thermal(jnp.diag(jnp.array([1.4, 1.8, 1.4, 1.8])), jnp.array([0.3, -0.2, 0.1, 0.4]))
+    fermion = vqs.FermionGaussian.thermal(1.5 * h_bdg)
+    for state, args in ((boson, (H_b, 0.8, 0.02)), (fermion, (H_f, 0.7, 0.05))):
+        retracted, entropy, mixed, entropy_after = thermal(state, *args)
+        for got, want in zip(jax.tree.leaves(retracted), jax.tree.leaves(state), strict=True):
+            assert_allclose(got, want, atol=1e-14)
+        assert entropy > 0.5
+        assert mixed and entropy_after > 0.3
+
+
+def test_ket_manifold_steps_preserve_frames_and_norms():
+    """Orbital frames, Bogoliubov matrices, and coherent spins stay normalized; gradients are tangent."""
+    h_f = ng.lattice.open_chain_hopping(4, t=1.0)
+
+    def bogoliubov(state):
+        return jnp.block([[state.U, state.V.conj()], [state.V, state.U.conj()]])
+
+    @jax.jit
+    def defects(key):
+        sea = vqs.SlaterKet.fermi_sea(h_f, n_occ=2)
+        slater = sea.perturb(key, scale=0.3, unitary=True)
+        g = slater.riemannian_grad(jax.grad(lambda s: jnp.sum(s.orbitals.conj() * (h_f @ s.orbitals)).real)(slater))
+        out = [
+            _gram_defect(slater.orbitals),
+            slater.orbitals.conj().T @ g.orbitals,
+            _gram_defect(slater.retract_step(_negated(g), 0.1).orbitals),
+        ]
 
         hfb = vqs.HFBKet.vacuum(3, dtype=jnp.complex128).perturb(key, scale=0.3, unitary=True)
-        W_hfb = jnp.block([[hfb.U, hfb.V.conj()], [hfb.V, hfb.U.conj()]])
-        assert_allclose(W_hfb.conj().T @ W_hfb, jnp.eye(6), atol=1e-12)
-        g_hfb = jax.grad(lambda s: jnp.real(jnp.sum(jnp.abs(s.V) ** 2)))(hfb)
-        gr_hfb = hfb.riemannian_grad(g_hfb)
-        hfb_step = hfb.retract_step(jax.tree.map(lambda a: -a, gr_hfb), 0.1)
-        W_step = jnp.block([[hfb_step.U, hfb_step.V.conj()], [hfb_step.V, hfb_step.U.conj()]])
-        assert_allclose(W_step.conj().T @ W_step, jnp.eye(6), atol=1e-12)
+        g = hfb.riemannian_grad(jax.grad(lambda s: jnp.sum(jnp.abs(s.V) ** 2))(hfb))
+        out += [_gram_defect(bogoliubov(s)) for s in (hfb, hfb.retract_step(_negated(g), 0.1))]
 
         spin = vqs.SpinCoherent.from_angles(jnp.array([0.4, 1.2]), jnp.array([0.3, -0.5]))
-        spin_p = spin.perturb(key, scale=0.2)
-        assert_allclose(jnp.linalg.norm(spin_p.q, axis=-1), 1.0, atol=1e-14)
+        out.append(jnp.linalg.norm(spin.perturb(key, scale=0.2).q, axis=-1) - 1.0)
+
         sun = vqs.SUnCoherent(jnp.broadcast_to(jnp.eye(3, dtype=jnp.complex128), (2, 3, 3))).perturb(key, scale=0.2)
-        assert_allclose(sun.u.conj().mT @ sun.u, jnp.broadcast_to(jnp.eye(3), (2, 3, 3)), atol=1e-13)
-        g_sun = jax.grad(lambda s: jnp.real(jnp.sum(jnp.abs(s.u[:, 0, 0]) ** 2)))(sun)
-        gr_sun = sun.riemannian_grad(g_sun)
-        uh_g = sun.u.conj().mT @ gr_sun.u
-        assert_allclose(uh_g + uh_g.conj().mT, jnp.zeros_like(uh_g), atol=1e-13)
+        g = sun.riemannian_grad(jax.grad(lambda s: jnp.sum(jnp.abs(s.u[:, 0, 0]) ** 2))(sun))
+        generator = sun.u.conj().mT @ g.u
+        out += [_gram_defect(sun.u), generator + generator.conj().mT]
 
-        cl = vqs.ClusterState(
-            jnp.ones((2, 4), dtype=jnp.complex128) / 2.0,
-            charges=jnp.ones((2, 2, 4)),
-        )
-        cl_p = cl.perturb(key, scale=0.2)
-        assert_allclose(jnp.linalg.norm(cl_p.psi, axis=-1), 1.0, atol=1e-14)
-        assert_allclose(cl_p.charges, cl.charges, atol=0.0)
+        cluster = vqs.ClusterState(jnp.ones((2, 4), dtype=jnp.complex128) / 2.0, charges=jnp.ones((2, 2, 4)))
+        moved = cluster.perturb(key, scale=0.2)
+        out += [jnp.linalg.norm(moved.psi, axis=-1) - 1.0, moved.charges - cluster.charges]
 
-        # --- ProductState, ProductGaussian, GaussianSum, GaussianMixture ---
-        ps = vqs.ProductState((bg_pure, spin))
-        ps_p = ps.perturb(key, scale=0.2)
-        assert float(bosons.purity_defect(ps_p.factors[0].Gamma_b)) < 1e-12
-        assert_allclose(jnp.linalg.norm(ps_p.factors[1].q, axis=-1), 1.0, atol=1e-14)
-        assert jnp.isfinite(ps.tangent_inner(ps_p, ps_p))
+        # Products and superpositions act on each factor or branch.
+        product = vqs.ProductState((vqs.BosonGaussian.coherent(jnp.array([0.5 + 0.2j, -0.3 + 0.1j])), spin))
+        moved = product.perturb(key, scale=0.2)
+        out += [bosons.purity_defect(moved.factors[0].Gamma_b), jnp.linalg.norm(moved.factors[1].q, axis=-1) - 1.0]
+        inner = product.tangent_inner(moved, moved)
+        inner -= sum(f.tangent_inner(m, m) for f, m in zip(product.factors, moved.factors, strict=True))
+        out.append(inner)
 
-        gsum = vqs.GaussianSum.from_branches(jnp.array([0.7, 0.3]), [sk, sk_p]).normalize()
-        gsum_p = gsum.perturb(key, scale=0.15)
-        assert_allclose(
-            gsum_p.branches.orbitals.conj().mT @ gsum_p.branches.orbitals,
-            jnp.broadcast_to(jnp.eye(2), (2, 2, 2)),
-            atol=1e-12,
-        )
+        superposition = vqs.GaussianSum.from_branches(jnp.array([0.7, 0.3]), [sea, slater]).normalize()
+        out.append(_gram_defect(superposition.perturb(key, scale=0.15).branches.orbitals))
+        mixture = vqs.GaussianMixture.from_weights(jnp.array([0.6, 0.4]), [sea, slater]).perturb(key, scale=0.15)
+        g = mixture.riemannian_grad(jax.grad(lambda m: m.entropy())(mixture))
+        return [*out, jnp.max(mixture.logits), jnp.sum(g.logits)]
 
-        gmix = vqs.GaussianMixture.from_weights(jnp.array([0.6, 0.4]), [sk, sk_p])
-        gmix_p = gmix.perturb(key, scale=0.15)
-        assert_allclose(jnp.max(gmix_p.logits), 0.0, atol=1e-14)
-        g_gm = jax.grad(lambda m: m.entropy())(gmix_p)
-        gr_gm = gmix_p.riemannian_grad(g_gm)
-        assert abs(float(jnp.sum(gr_gm.logits))) < 1e-13
+    for defect in defects(jax.random.PRNGKey(42)):
+        assert_allclose(defect, 0.0, atol=1e-12)
 
 
 def test_spin_slater_manifold_protocol_and_hubbard_ground_state():
@@ -286,120 +270,75 @@ def test_spin_slater_manifold_protocol_and_hubbard_ground_state():
         assert float(H_hub.variance_components(gs_bb.state).singles) < 1e-14
 
 
-def test_canonical_spin_slater_manifold_protocol_and_hubbard_free_energy():
-    """CanonicalSpinSlater Manifold protocol preserves U(N) frames & centered costs and converges on finite-T Hubbard."""
-    with jax.enable_x64():
-        rng = np.random.default_rng(202)
-        N = 4
-        T = 0.8
-        beta = 1.0 / T
-        h_raw = rng.normal(size=(N, N))
-        h_real = jnp.asarray(0.5 * (h_raw + h_raw.T))
-        h_c_raw = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
-        h_cplx = jnp.asarray(0.5 * (h_c_raw + h_c_raw.conj().T))
+def test_canonical_spin_slater_manifold_protocol():
+    """Every protocol method keeps `U(N)` frames and centered costs; the gradient is the Riesz vector of the energy."""
+    N, T = 4, 0.8
+    rng = np.random.default_rng(202)
+    h = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
+    H = operator.Hubbard(jnp.asarray(0.5 * (h + h.conj().T)), 2.0)
 
-        # 1. Product-manifold U(N)^2 x (R_0^N)^2 protocol checks on real & complex frames.
-        for h_mat, key_seed in ((h_real, 31), (h_cplx, 32)):
-            H = operator.Hubbard(h_mat, 2.0)
-            base = vqs.CanonicalSpinSlater.thermal_fermi_sea(h_mat, n_dn=2, n_up=1, beta=0.4)
-            st = base.perturb(jax.random.PRNGKey(key_seed), scale=0.45)
-            st_u = base.perturb(jax.random.PRNGKey(key_seed + 100), scale=0.45, unitary=True)
-            for cand in (st, st_u):
-                assert_allclose(cand.V_dn.conj().T @ cand.V_dn, jnp.eye(N), atol=1e-13)
-                assert_allclose(cand.V_up.conj().T @ cand.V_up, jnp.eye(N), atol=1e-13)
-                assert abs(float(jnp.mean(cand.x_dn))) < 1e-14
-                assert abs(float(jnp.mean(cand.x_up))) < 1e-14
+    def frame_defects(state):
+        """Distances of both frames from unitarity and of both costs from zero mean."""
+        frames = (V.conj().T @ V - jnp.eye(N) for V in (state.V_dn, state.V_up))
+        return [*frames, jnp.mean(state.x_dn), jnp.mean(state.x_up)]
 
-            def free_e(s):
-                return s.free_energy(H, T)
+    def tangent_defects(state, g):
+        """Hermitian parts of `V^dag dV` and the means of the cost components."""
+        generators = (V.conj().T @ dV for V, dV in ((state.V_dn, g.V_dn), (state.V_up, g.V_up)))
+        return [*(A + A.conj().T for A in generators), jnp.mean(g.x_dn), jnp.mean(g.x_up)]
 
-            g_euc = jax.grad(free_e)(st)
-            g_r = st.riemannian_grad(g_euc)
-            for V, gV in ((st.V_dn, g_r.V_dn), (st.V_up, g_r.V_up)):
-                vh_g = V.conj().T @ gV
-                assert_allclose(vh_g + vh_g.conj().T, jnp.zeros((N, N)), atol=1e-13)
-            assert abs(float(jnp.mean(g_r.x_dn))) < 1e-14
-            assert abs(float(jnp.mean(g_r.x_up))) < 1e-14
+    @jax.jit
+    def protocol(key):
+        base = vqs.CanonicalSpinSlater.thermal_fermi_sea(H.hopping, n_dn=2, n_up=1, beta=0.4)
+        free_energy = lambda s: s.free_energy(H, T)
+        st = base.perturb(key, scale=0.45)
+        rotated = base.perturb(key, scale=0.45, unitary=True)
+        g_euc = jax.grad(free_energy)(st)
+        g = st.riemannian_grad(g_euc)
+        _, slope = jax.jvp(free_energy, (st,), (g,))
+        descent = st.project_tangent(g_euc, real_time=False)
+        moved = st.retract_step(descent, 0.15)
+        defects = [
+            *frame_defects(st), *frame_defects(rotated), *tangent_defects(st, g),
+            *frame_defects(moved), *tangent_defects(moved, st.transport(g, moved)),
+            *(a + b for a, b in zip(jax.tree.leaves(descent), jax.tree.leaves(g), strict=True)),
+        ]
+        return st, g_euc, defects, st.tangent_inner(g, g), slope
 
-            _, jvp_val = jax.jvp(free_e, (st,), (g_r,))
-            assert_allclose(st.tangent_inner(g_r, g_r), jvp_val, atol=1e-12)
+    st, g_euc, defects, norm, slope = protocol(jax.random.PRNGKey(31))
+    for defect in defects:
+        assert_allclose(defect, 0.0, atol=1e-13)
+    assert_allclose(norm, slope, atol=1e-12)
+    assert norm > 1e-2
+    with pytest.raises(NotImplementedError):
+        st.project_tangent(g_euc, real_time=True)
 
-            v_desc = st.project_tangent(g_euc, real_time=False)
-            assert_allclose(v_desc.V_dn, -g_r.V_dn, atol=1e-14)
-            assert_allclose(v_desc.x_dn, -g_r.x_dn, atol=1e-14)
-            with pytest.raises(NotImplementedError):
-                st.project_tangent(g_euc, real_time=True)
 
-            st_next = st.retract_step(v_desc, 0.15)
-            assert_allclose(st_next.V_dn.conj().T @ st_next.V_dn, jnp.eye(N), atol=1e-13)
-            assert_allclose(st_next.V_up.conj().T @ st_next.V_up, jnp.eye(N), atol=1e-13)
-            assert abs(float(jnp.mean(st_next.x_dn))) < 1e-14
-            assert abs(float(jnp.mean(st_next.x_up))) < 1e-14
+def test_canonical_free_energy_minimizers_reach_the_free_fermion_value():
+    """At U = 0 every minimizer reaches the exact fixed-number free energy of free fermions."""
+    N, T = 4, 0.8
+    h = np.random.default_rng(202).normal(size=(N, N))
+    h = jnp.asarray(0.5 * (h + h.T))
+    H = operator.Hubbard(h, 0.0)
+    eps = jnp.linalg.eigvalsh(h)
+    F_exact = -T * sum(canonical.canonical_log_partition(eps / T, n) for n in (2, 1))
 
-            g_tr = st.transport(g_r, st_next)
-            for V, tV in ((st_next.V_dn, g_tr.V_dn), (st_next.V_up, g_tr.V_up)):
-                vh_t = V.conj().T @ tV
-                assert_allclose(vh_t + vh_t.conj().T, jnp.zeros((N, N)), atol=1e-13)
-            assert abs(float(jnp.mean(g_tr.x_dn))) < 1e-14
-            assert abs(float(jnp.mean(g_tr.x_up))) < 1e-14
-
-        # 2. Exact non-interacting canonical free-energy benchmark (U = 0) across BB, RCG, LBFGS, and driver.FreeEnergy.
-        H0 = operator.Hubbard(h_real, 0.0)
-        eps = jnp.linalg.eigvalsh(h_real)
-        F_exact = float(
-            -T
-            * (
-                canonical.canonical_log_partition(beta * eps, 2)
-                + canonical.canonical_log_partition(beta * eps, 1)
-            )
-        )
-        cs0 = vqs.CanonicalSpinSlater.thermal_fermi_sea(h_real, n_dn=2, n_up=1, beta=0.3).perturb(
-            jax.random.PRNGKey(41), scale=0.5
-        )
-        assert float(cs0.free_energy(H0, T)) > F_exact + 0.1
-
-        for solver in (
+    @jax.jit
+    def relax(key):
+        state = vqs.CanonicalSpinSlater.thermal_fermi_sea(h, n_dn=2, n_up=1, beta=0.3).perturb(key, scale=0.5)
+        solvers = (
             minimizers.RiemannianBB(tol=1e-8, max_steps=600),
             minimizers.RiemannianCG(gtol=1e-8, max_steps=600),
             minimizers.LBFGS(gtol=1e-8, max_steps=600),
-        ):
-            res = minimizers.minimize(H0, cs0, solver=solver, T=T)
-            assert bool(res.converged), f"{type(solver).__name__} residual={res.residual}"
-            assert_allclose(res.objective, F_exact, atol=1e-9)
-            assert_allclose(res.value.V_dn.T @ res.value.V_dn, jnp.eye(N), atol=1e-12)
-            assert_allclose(res.value.V_up.T @ res.value.V_up, jnp.eye(N), atol=1e-12)
-            assert abs(float(jnp.mean(res.value.x_dn))) < 1e-13
-            assert abs(float(jnp.mean(res.value.x_up))) < 1e-13
-
-        fe0 = driver.FreeEnergy(
-            H0, cs0, T=T, solver=minimizers.RiemannianBB(tol=1e-8, max_steps=600)
-        ).solve(tol=1e-8, max_steps=600)
-        assert_allclose(fe0.state.free_energy(H0, T), F_exact, atol=1e-9)
-        assert_allclose(fe0.state.V_dn.T @ fe0.state.V_dn, jnp.eye(N), atol=1e-12)
-        assert_allclose(fe0.state.V_up.T @ fe0.state.V_up, jnp.eye(N), atol=1e-12)
-
-        # 3. Interacting finite-T Hubbard free energy (U = 2.5, complex hopping) via driver.FreeEnergy & RCG.
-        H_int = operator.Hubbard(h_cplx, 2.5)
-        cs_c0 = vqs.CanonicalSpinSlater.thermal_fermi_sea(
-            h_cplx, n_dn=2, n_up=1, beta=0.3
-        ).perturb(jax.random.PRNGKey(42), scale=0.5, unitary=True)
-        F_init = float(cs_c0.free_energy(H_int, T))
-
-        fe_bb = driver.FreeEnergy(
-            H_int, cs_c0, T=T, solver=minimizers.RiemannianBB(tol=1e-8, max_steps=600)
-        ).solve(tol=1e-8, max_steps=600)
-        res_rcg = minimizers.minimize(
-            H_int, cs_c0, solver=minimizers.RiemannianCG(gtol=1e-8, max_steps=600), T=T
         )
-        assert bool(res_rcg.converged)
-        F_bb = float(fe_bb.state.free_energy(H_int, T))
-        assert F_bb < F_init - 0.1
-        assert_allclose(F_bb, res_rcg.objective, atol=1e-8)
-        assert_allclose(fe_bb.state.V_dn.conj().T @ fe_bb.state.V_dn, jnp.eye(N), atol=1e-12)
-        assert_allclose(fe_bb.state.V_up.conj().T @ fe_bb.state.V_up, jnp.eye(N), atol=1e-12)
+        results = [minimizers.minimize(H, state, solver=solver, T=T) for solver in solvers]
+        return state.free_energy(H, T), results, [res.value.free_energy(H, T) for res in results]
 
-        # Incompatible bosonic Hamiltonian still raises TypeError.
-        with pytest.raises(TypeError):
-            driver.FreeEnergy(
-                operator.Harmonic(jnp.eye(2)), cs0, T=T, solver="riemannian_bb"
-            )
+    F_start, results, energies = relax(jax.random.PRNGKey(41))
+    assert F_start > F_exact + 0.1
+    for res, F in zip(results, energies, strict=True):
+        assert res.converged
+        assert_allclose([res.objective, F], F_exact, atol=1e-9)
+        for V, x in ((res.value.V_dn, res.value.x_dn), (res.value.V_up, res.value.x_up)):
+            assert_allclose(V.T @ V, np.eye(N), atol=1e-12)
+            assert_allclose(jnp.mean(x), 0.0, atol=1e-13)

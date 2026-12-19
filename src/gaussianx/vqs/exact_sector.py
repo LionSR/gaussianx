@@ -2,8 +2,8 @@ r"""Spin-factorized exact matter sector (`ExactKet`) for NGSED.
 
 Implements `ExactKet`: spin-factorized `(D_dn, D_up)` exact fermionic sector with
 matrix-free Hubbard–Holstein Hamiltonian action (including Cartesian `WeylLangFirsov`
-density-dependent Peierls phases), two-pass $\mathcal{O}(D)$-memory Lanczos ground
-states and Krylov `expm` real-time steps via `geometry.krylov`, and exact moving-frame
+density-dependent Peierls phases), two-pass $\mathcal{O}(D)$-memory Krylov `expm`
+real-time steps via `geometry.krylov`, and exact moving-frame
 gauge-connection dynamics (1910.01792, 2101.03495, and the moving-phonon closed-orbit
 bond phase).
 """
@@ -17,7 +17,7 @@ import numpy as np
 from jax import Array
 
 from .._state import VariationalState
-from ..geometry.krylov import krylov_expm_multiply, lanczos_ground_state
+from ..geometry.krylov import krylov_expm_multiply
 from ..transformations.displacement import WeylLangFirsov
 
 
@@ -243,16 +243,6 @@ class ExactKet(VariationalState):
         r"""For 1-down 1-up sectors of shape `(n_sites, n_sites)`, return the down-spin RDM $C C^\dagger$."""
         psi_n = self.psi / jnp.linalg.norm(self.psi)
         return psi_n @ psi_n.conj().T
-
-    def ground_state(self, matvec, *, m: int = 30) -> tuple[Array, "ExactKet"]:
-        r"""Two-pass $\mathcal{O}(D)$-memory Lanczos ground state using `geometry.krylov.lanczos_ground_state`."""
-        shape = self.psi.shape
-
-        def mv_flat(v: Array) -> Array:
-            return matvec(v.reshape(shape)).ravel()
-
-        e0, v0 = lanczos_ground_state(mv_flat, self.psi.ravel(), m=m)
-        return e0, ExactKet(v0.reshape(shape), self.space)
 
     def krylov_step(self, matvec, dt: float | Array, *, m: int = 20) -> "ExactKet":
         r"""Two-pass $\mathcal{O}(D)$-memory Krylov time step $\exp(-i\, dt\, H)|\psi\rangle$ via `geometry.krylov`."""

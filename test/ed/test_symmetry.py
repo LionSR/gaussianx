@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from gaussianx import fock
-from gaussianx.ed import QuSpinEDBackend, SymmetrySector, has_netket, has_quspin, lattice_sectors, plan
+from gaussianx.ed import QuSpinEDBackend, SymmetrySector, has_netket, has_quspin, plan
 from gaussianx.lattice import PeriodicLattice
 from gaussianx.vqs import translation_perms
 from gaussianx.vqs.matter_backend import EffectiveHubbardHamiltonian
@@ -19,14 +19,7 @@ pytestmark = pytest.mark.skipif(
 
 
 def _hubbard(lattice):
-    n = lattice.n_sites
-    return EffectiveHubbardHamiltonian(
-        t_mat=lattice.hopping_matrix(),
-        U=jnp.asarray(4.0),
-        h_n=jnp.zeros(n),
-        V_nn=jnp.zeros((n, n)),
-        const_shift=jnp.asarray(0.0),
-    )
+    return EffectiveHubbardHamiltonian.from_hopping(lattice.hopping_matrix(), U=4.0)
 
 
 def _spectrum(backend, sector, H):
@@ -64,6 +57,7 @@ def test_nonzero_ground_momentum_and_real_E_row():
     state, moments = backend.solve_ground(H)
     np.testing.assert_allclose(moments.energy, -8.40724437390322, atol=1e-12, rtol=0)
     assert state.degenerate and state.sector.multiplicity == 4
+    np.testing.assert_allclose(backend.lowest_levels(H, init_state=state), spectrum[:2], atol=1e-12, rtol=0)
     assert " s=" in state.sector.name and " p=" not in state.sector.name
     star = lattice.q_grid[list(state.sector.star)] / (2 * np.pi / 3)
     np.testing.assert_allclose(star, [[-1, 0], [0, -1], [0, 1], [1, 0]], atol=1e-14)
@@ -78,6 +72,25 @@ def test_nonzero_ground_momentum_and_real_E_row():
     np.testing.assert_allclose(_spectrum(backend, row, H), _spectrum(backend, other, H), atol=1e-12)
 
 
+def test_lowest_levels_include_the_triplet_above_a_singlet():
+    """The singlet criterion applies to the ground state alone."""
+    lattice = PeriodicLattice.chain(4)
+    H = _hubbard(lattice)
+    counts = (2, 2)
+    sectors = plan(H, lattice=lattice, n_particles=counts)
+    backend = QuSpinEDBackend(lattice.n_sites, *counts, sectors=sectors)
+    state, _ = backend.solve_ground(H)
+    assert all(e.sector.spin_parity == 0 for e in state.energies)
+    full = QuSpinEDBackend(lattice.n_sites, *counts)
+    levels = backend.lowest_levels(H, init_state=state)
+    np.testing.assert_allclose(levels, full.lowest_levels(H), atol=1e-12, rtol=0)
+    # With four electrons the only odd total spin is S = 1.
+    triplet = min(_spectrum(backend, s, H)[0] for s in sectors if s.spin_parity == 1)
+    assert levels[0] < levels[1]
+    np.testing.assert_allclose(levels[1], triplet, atol=1e-12, rtol=0)
+
+
+@pytest.mark.slow
 def test_six_stars_on_four_by_four_at_low_filling():
     lattice = PeriodicLattice.square(4, 4)
     H = _hubbard(lattice)
@@ -167,7 +180,7 @@ def test_canonical_couplings_and_partial_translations():
     H = replace(H, t_mat=H.t_mat + jnp.diag(a), V_nn=jnp.diag(a), h_n=-1.5 * a, U=4.0 - a)
     counts = (1, 2)
     homogeneous, spectrum = _scan(lattice, H, counts)
-    assert tuple(replace(s, dimension=None) for s in homogeneous.sectors) == lattice_sectors(lattice, *counts)
+    assert homogeneous.sectors == plan(_hubbard(lattice), lattice=lattice, n_particles=counts)
     np.testing.assert_allclose(spectrum, _exact(H, counts), atol=1e-11, rtol=0)
 
     staggered = replace(H, h_n=H.h_n + a % 2, const_shift=jnp.asarray(0.7))

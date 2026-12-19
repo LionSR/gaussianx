@@ -1,33 +1,39 @@
 r"""Optional external exact-diagonalization bridges (`gaussianx[ed]` / `gaussianx[quspin]`).
 
-Choosing between `gaussianx.fock` and `gaussianx.ed`:
+`gaussianx.fock` provides Fock-space verification, time evolution, partial
+traces and entanglement entropies. It uses dense JAX diagonalization for small
+spaces and `geometry.krylov.eigsh` (SciPy or CuPy) for larger ground-state problems.
 
-- **`gaussianx.fock`** (core, pure JAX + NumPy, zero optional dependencies): use for
-  small-$N$ exact Fock-space verification, dense or matrix-free JAX Krylov ground states
-  and time evolution, exact lifting of every `VariationalState` and `Transformation`,
-  fermionic partial traces, and entanglement entropies.
-- **`gaussianx.ed`** (optional leaf adapter, explicit import only): use when large
-  Hilbert spaces or spatial/spin symmetry sectors (`kblock`, `pblock`, `zblock`) require
-  external sparse Lanczos / ED engines:
-  - **NetKet** (`uv pip install -e '.[ed]'`): `operator_sum_to_netket_terms`,
-    `to_netket_operator`, `netket_lanczos_ground_state`, and `NetKetEDBackend`
-    (`MatterBackend` protocol).
-  - **QuSpin** (`uv pip install -e '.[quspin]'`): `operator_sum_to_quspin_static`,
-    `to_quspin_hamiltonian`, `quspin_ground_state`, and `QuSpinEDBackend`
-    (`MatterBackend` protocol), which solves the symmetry sectors listed by
-    `lattice_sectors` or the coupling-dependent `plan`, which also requires NetKet.
+Import `gaussianx.ed` explicitly to use external solvers and resolve spatial and
+spin symmetries. The availability probes `has_netket` and `has_quspin` work
+without importing either external package.
 
-    ```python
-    sectors = lattice_sectors(lattice, n_dn, n_up)
-    backend = QuSpinEDBackend(lattice.n_sites, n_dn, n_up, sectors=sectors)
+- Install `gaussianx[ed]` for `to_netket_operator`, `netket_lanczos_ground_state`
+  and `NetKetEDBackend`.
+- Install `gaussianx[quspin]` for `to_quspin_hamiltonian`, `quspin_ground_state`
+  and `QuSpinEDBackend`. This extra includes NetKet, which `plan` uses to
+  decompose the effective Hubbard Hamiltonian into symmetry sectors.
+
+On the half-filled four-site ring the equilibrium phonon dressing preserves
+translations, inversion and spin exchange. The same sectors apply at each
+step of the minimization.
+
+```python
+import jax
+from gaussianx.ed import QuSpinEDBackend, plan
+from gaussianx.lattice import PeriodicLattice
+from gaussianx.models.ngsed import solve_ngsed_ground
+from gaussianx.vqs import EffectiveHubbardHamiltonian
+
+with jax.enable_x64():
+    lattice = PeriodicLattice.chain(4)
+    H = EffectiveHubbardHamiltonian.from_hopping(lattice.hopping_matrix(), U=4.0)
+    sectors = plan(H, lattice=lattice, n_particles=(2, 2))
+    backend = QuSpinEDBackend(lattice.n_sites, 2, 2, sectors=sectors)
     state, history = solve_ngsed_ground(
-        lattice, n_up, n_dn, U, omega, g, backend=backend, return_history=True
+        lattice, 2, 2, U=4.0, omega=2.0, g=1.0, backend=backend, return_history=True
     )
-    ```
-
-Not imported by core `import gaussianx`; all `netket` and `quspin` imports are strictly
-deferred to call sites, so the pure-Python IR builders and availability probes
-(`has_netket`, `has_quspin`) work with zero optional dependencies installed.
+```
 """
 
 from __future__ import annotations
@@ -55,7 +61,7 @@ from .quspin_bridge import (
     quspin_ground_state,
     to_quspin_hamiltonian,
 )
-from .sectors import SymmetrySector, lattice_sectors
+from .sectors import SymmetrySector
 from .symmetry import plan
 
 
@@ -83,7 +89,6 @@ __all__ = [
     "build_quspin_basis",
     "has_netket",
     "has_quspin",
-    "lattice_sectors",
     "netket_lanczos_ground_state",
     "operator_sum_to_netket_terms",
     "operator_sum_to_quspin_spec",

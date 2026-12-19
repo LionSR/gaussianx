@@ -185,6 +185,7 @@ class CavityKondoGroundResult(NamedTuple):
     energy: float
     steps: int
     residual: float
+    converged: bool
     mz: float
     P2_expect: float
 
@@ -197,6 +198,8 @@ class CavityKondoSusceptibility(NamedTuple):
     mz_0: float
     mz_h: float
     hz: float
+    residual: float  # gradient of the solve at finite field
+    converged: bool
 
 
 @jax.tree_util.register_dataclass
@@ -755,6 +758,7 @@ def solve_cavity_kondo_ground(
         energy=float(res.value * scale),
         steps=int(res.steps),
         residual=float(res.gradient * scale),
+        converged=bool(res.converged),
         mz=mz,
         P2_expect=P2,
     )
@@ -789,7 +793,7 @@ def extract_kondo_temperature(
     else:
         hz_val = float(hz)
     H_h = copy.replace(H, hz=jnp.asarray(hz_val, dtype=H.hz.dtype))
-    res_h, _ = _solve_orbitals_jit(H_h, U_gs, gtol=gtol, max_steps=max_steps, alpha0=alpha0)
+    res_h, scale = _solve_orbitals_jit(H_h, U_gs, gtol=gtol, max_steps=max_steps, alpha0=alpha0)
     mz_h = float(H_h.impurity_mz_orbitals(res_h.x))
     chi_h = 0.5 * (mz_h - mz_0) / hz_val
     T_K = 1.0 / (4.0 * chi_h) if abs(chi_h) > 1.0e-15 else float("inf")
@@ -799,6 +803,8 @@ def extract_kondo_temperature(
         mz_0=mz_0,
         mz_h=mz_h,
         hz=hz_val,
+        residual=float(res_h.gradient * scale),
+        converged=bool(res_h.converged),
     )
 
 

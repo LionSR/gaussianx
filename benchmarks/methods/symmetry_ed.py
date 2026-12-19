@@ -24,7 +24,6 @@ from math import isclose
 from time import perf_counter
 
 import jax
-import jax.numpy as jnp
 
 from gaussianx.ed import QuSpinEDBackend, SymmetrySector, plan
 from gaussianx.experiment import Config, cache_or_run, run_cli
@@ -80,13 +79,7 @@ def measure(cfg: SymmetryED, full_group: bool) -> dict:
     with jax.enable_x64():
         lattice = PeriodicLattice.square(cfg.length, cfg.length)
         n = lattice.n_sites
-        H = EffectiveHubbardHamiltonian(
-            t_mat=lattice.hopping_matrix(),
-            U=jnp.asarray(4.0),
-            h_n=jnp.zeros(n),
-            V_nn=jnp.zeros((n, n)),
-            const_shift=jnp.asarray(0.0),
-        )
+        H = EffectiveHubbardHamiltonian.from_hopping(lattice.hopping_matrix(), U=4.0)
         jax.block_until_ready(H)
         start = perf_counter()
         sectors = plan(

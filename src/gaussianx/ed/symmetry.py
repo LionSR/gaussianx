@@ -25,10 +25,15 @@ import numpy as np
 from ..lattice import PeriodicLattice
 from ..vqs.gaussian_sum import space_group_perms, translation_perms
 from ..vqs.matter_backend import EffectiveHubbardHamiltonian
-from ._common import canonicalize_fermion
 from .netket_bridge import _require_netket, build_netket_hilbert
-from .quspin_bridge import _ground_state_is_singlet
-from .sectors import SymmetrySector, _generators, _mode_map, _signed_order, _spin_sectors
+from .sectors import (
+    SymmetrySector,
+    _generators,
+    _ground_state_is_singlet,
+    _sector_couplings,
+    _signed_order,
+    _spin_sectors,
+)
 
 
 def _lattice_maps(lattice: PeriodicLattice, full_group: bool) -> np.ndarray:
@@ -43,59 +48,43 @@ def _lattice_maps(lattice: PeriodicLattice, full_group: bool) -> np.ndarray:
             warnings.simplefilter("ignore", nk.errors.InitializePeriodicLatticeOnSmallLatticeWarning)
             grid = nk.graph.Grid(extent[active])
         ids = grid.id_from_position(lattice.coords[:, active])
-        space = grid.space_group()
-        shifts = np.argsort(ids)[space.translation_group().to_array()[:, ids]]
-        if full_group:
-            maps = np.argsort(ids)[space.to_array()[:, ids]]
+        shifts = np.argsort(ids)[grid.translation_group().to_array()[:, ids]]
     else:
         # Lattice.extent describes independent periods along the primitive axes.
         # Tilted cells instead have relations between the two primitive shifts.
+        grid = None
         shifts = np.asarray(translation_perms(lattice))
-        if full_group:
-            # On very small quotients a bond permutation need not act linearly on
-            # translations. A spatial isometry takes each primitive step to a step.
-            steps = {tuple(p) for p in lattice.neighbors.T}
-            maps = [
-                p
-                for p in np.asarray(space_group_perms(lattice))
-                if all(tuple(p[step][np.argsort(p)]) in steps for step in lattice.pos_neighbors.T)
-            ]
     # The row for translation by a sends site a to the origin.
     shifts = shifts[np.argsort(np.argmin(shifts, axis=1))]
-    # Prefer inversion and one mirror to two mirrors at a C2v point.
     inversion = shifts[:, 0]
-    if full_group:
-        candidates = np.concatenate((shifts, inversion[None, :], maps))
+    if not full_group:
+        maps = inversion[shifts]
+    elif grid is not None:
+        maps = np.argsort(ids)[grid.space_group().to_array()[:, ids]]
     else:
-        candidates = np.concatenate((shifts, inversion[shifts]))
+        # On very small quotients a bond permutation need not act linearly on
+        # translations. A spatial isometry takes each primitive step to a step.
+        steps = {tuple(p) for p in lattice.neighbors.T}
+        maps = [
+            p
+            for p in np.asarray(space_group_perms(lattice))
+            if all(tuple(p[step][np.argsort(p)]) in steps for step in lattice.pos_neighbors.T)
+        ]
+    # Prefer inversion and one mirror to two mirrors at a C2v point.
+    candidates = np.concatenate((shifts, inversion[None, :], maps))
     return _group(candidates).remove_duplicates().to_array()
 
 
-def _invariant_maps(H, lattice, n_particles, full_group, atol):
+def _invariant_maps(H, maps, atol):
     """Test the canonical coefficients, including both orientations of complex hopping."""
-    n = lattice.n_sites
-    canon = canonicalize_fermion(H, n_sites=n, spinful=True, tol=0.0)
-    couplings = np.zeros((2, 2 * n, 2 * n), complex)
-    hopping, density = couplings
-    for i, j, v in canon.one_body:
-        hopping[i, j] = v
-    for i, j, v in canon.density_density:
-        density[i, j] = density[j, i] = v
-
-    def change(site_map):
-        p = _mode_map(site_map, n)
-        return np.max(np.abs(couplings[:, p[:, None], p] - couplings))
-
+    n = maps.shape[1]
+    # All five layers are spin independent. Recombine the two hopping layers
+    # so that atol bounds the modulus of the change in each complex coefficient.
+    real, imag, V, U, h = _sector_couplings(H, n)
+    couplings = np.stack((real + 1j * imag, V, U, h))
     if not np.isfinite(couplings).all():
         raise ValueError("Nonfinite coupling in the effective Hamiltonian.")
-    maps = _lattice_maps(lattice, full_group)
-    changes = np.array([change(p) for p in maps])
-    if n_particles[0] == n_particles[1]:
-        # A global spin exchange commutes with every spatial permutation.
-        flip_change = change(-1 - np.arange(n))
-        if flip_change > atol:
-            raise ValueError("The effective Hubbard Hamiltonian must be invariant under spin exchange.")
-        changes = np.maximum(changes, flip_change)
+    changes = np.array([np.max(np.abs(couplings[:, p[:, None], p] - couplings)) for p in maps])
     keep = changes <= atol
     defect = float(changes[keep].max())
     logging.getLogger(__name__).info(
@@ -248,8 +237,8 @@ def plan(
         inversion and spin exchange only.
     unique_ground : bool
         A unique ground state spans a one-dimensional representation. Keep only
-        even-spin blocks of multiplicity one. Raises unless the backend can prove
-        uniqueness at half filling by its singlet criterion.
+        even-spin blocks of multiplicity one. This requires the unique-singlet
+        criterion at half filling. Leave this option off for `lowest_levels`.
     atol : float
         Maximum absolute change of a canonical coefficient under an accepted map.
 
@@ -258,6 +247,28 @@ def plan(
     tuple[SymmetrySector, ...]
         Pass as `sectors` to `QuSpinEDBackend`. Recompute when the couplings change.
         Each sector carries the maximum coupling change over all retained symmetries.
+
+    Notes
+    -----
+    For a Peierls drive, plan at the same incommensurate field as
+    `evolve_td_ngsed`, even if the pulse starts at zero. For uniform hopping
+    and on-site interactions one can use
+
+    ```python
+    import jax
+    from gaussianx.ed import plan
+    from gaussianx.models.ngsed import peierls_test_field
+    from gaussianx.vqs import EffectiveHubbardHamiltonian
+
+    with jax.enable_x64():
+        hopping = lattice.hopping_matrix(A_vec=peierls_test_field(lattice))
+        H = EffectiveHubbardHamiltonian.from_hopping(hopping, U=U)
+        sectors = plan(H, lattice=lattice, n_particles=(n_dn, n_up))
+    ```
+
+    For dressed couplings, pass the same `A_vec` to
+    `EffectiveHubbardHamiltonian.from_ngsed_params`. Use the resulting sectors
+    for both the initial ground state and the subsequent evolution.
     """
     n = lattice.n_sites
     if lattice.dim not in (1, 2):
@@ -272,7 +283,7 @@ def plan(
         raise ValueError(f"Invalid spin populations {n_particles} for {n} sites.")
     if not np.isfinite(atol) or atol < 0:
         raise ValueError("atol must be finite and nonnegative.")
-    maps, translations, defect = _invariant_maps(H_eff, lattice, n_particles, full_group, atol)
+    maps, translations, defect = _invariant_maps(H_eff, _lattice_maps(lattice, full_group), atol)
     if unique_ground and not _ground_state_is_singlet(H_eff, *n_particles):
         raise ValueError("The sufficient conditions for a unique singlet ground state are not satisfied.")
     sectors = (
