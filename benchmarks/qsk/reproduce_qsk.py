@@ -576,6 +576,41 @@ def exact_shard_path(N: int, shard: int, shards: int, gcs_max_steps: int | None 
     return EXACT_SHARD_DIR / f"N{N}{cap}_shard{shard:04d}of{shards}.npz"
 
 
+def transverse_ising_extremes(J_mat: np.ndarray, h_z: np.ndarray, g: float, tol: float = 1e-10) -> dict[str, float]:
+    r"""Exact ground and top energies, $\chi_{\mathrm{sg}}$ and $M_x$ of the ground state from QuSpin.
+
+    Needs the optional `quspin` extra. At $h = 0$ both solves run in the sectors of the spin
+    flip $\prod_n \sigma_n^x$; the ground state lies in the even one for $g > 0$, and the top
+    energy is the larger of the two sectors. Otherwise the full basis is used. ARPACK raises
+    if it does not converge.
+    """
+    from gaussianx.ed import quspin_ground_state, to_quspin_hamiltonian
+
+    N = J_mat.shape[0]
+    with jax.enable_x64():  # the bridge returns JAX arrays, which would otherwise be float32
+        op = SpinHamiltonian.transverse_ising(J_mat, g, h_z)
+        if g == 0.0:
+            # Classical Ising limit: <sigma_n^z sigma_m^z> = +-1, so chi_sg = N and M_x = 0.
+            diag = to_quspin_hamiltonian(op).diagonal()
+            return dict(E_min=diag.min(), E_max=diag.max(), chi=float(N), M_x=0.0, residual=0.0)
+        flip_symmetric = not np.any(np.asarray(h_z))
+        hams = [to_quspin_hamiltonian(op, zblock=z) for z in ((0, -1) if flip_symmetric else (None,))]
+        E_min, psi = quspin_ground_state(hams[0], tol=tol)
+    E_min, psi = float(E_min), np.array(psi.real)  # writable: QuSpin's projection needs it
+    E_max = max(float(H.eigsh(k=1, which="LA", tol=tol, return_eigenvectors=False)[0]) for H in hams)
+    residual = float(np.linalg.norm(hams[0].dot(psi) - E_min * psi))
+    if flip_symmetric:
+        psi = np.asarray(hams[0].basis.project_from(psi, sparse=False)).real
+    # Amplitudes on the (2,) * N grid of sigma^z values; the sign convention of the axes drops
+    # out of <z_n z_m> and <sigma^x_n>.
+    psi = psi.reshape((2,) * N)
+    p = psi * psi
+    z = [np.array([1.0, -1.0]).reshape((1,) * n + (2,) + (1,) * (N - 1 - n)) for n in range(N)]
+    C_zz = np.array([[np.sum(p * z[n] * z[m]) for m in range(N)] for n in range(N)])
+    M_x = sum(float(np.sum(psi * np.flip(psi, axis=n))) for n in range(N))
+    return dict(E_min=E_min, E_max=E_max, chi=float(np.sum(C_zz**2) / N), M_x=M_x, residual=residual)
+
+
 def exact_comparison_shard(
     N: int, samples: int, shard: int, shards: int, seed: int, gcs_max_steps: int = EXACT_GCS_MAX_STEPS
 ) -> dict[str, np.ndarray]:
@@ -604,16 +639,10 @@ def exact_comparison_shard(
     out["steps_gcs"] = np.stack([sweep[float(g)]["steps_gcs"] for g in EXACT_G_GRID])
     for gi, g_val in enumerate(EXACT_G_GRID):
         for i in range(len(picked)):
-            if g_val == 0.0:
-                # Classical Ising limit: <sigma_n^z sigma_m^z> = +-1 => chi_sg = N, M_x = 0.
-                diag = np.asarray(qsk.transverse_ising_diagonal(J_b[i], h_b[i]))
-                ed = (diag.min(), diag.max(), float(N), 0.0)
-            else:
-                r = qsk.transverse_ising_exact(J_b[i], h_b[i], float(g_val))
-                ed = (r.E_min, r.E_max, r.chi_sg, r.M_x)
-                out["residual"][gi, i] = float(r.residual)
-            for k, v in zip(EXACT_FIELDS[:4], ed):
+            ed = transverse_ising_extremes(np.asarray(J_b[i]), np.asarray(h_b[i]), float(g_val))
+            for k, v in zip(EXACT_FIELDS[:4], (ed["E_min"], ed["E_max"], ed["chi"], ed["M_x"])):
                 out[k][gi, i] = float(v)
+            out["residual"][gi, i] = ed["residual"]
         sw = sweep[float(g_val)]
         for k in EXACT_FIELDS[4:]:
             out[k][gi] = sw[k]

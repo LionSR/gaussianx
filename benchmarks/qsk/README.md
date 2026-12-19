@@ -8,7 +8,7 @@
 - **Main results:** At full scale ($N \le 200$, `1000` disorder realizations), Chart B generalized coherent states (GCS) reduce peak energy error by $6.3\times$–$6.6\times$ relative to product coherent states (CS), shift the spin-glass transition from $g_c^{\mathrm{CS}} = 2.0J$ down to $g_c^{\mathrm{GCS}} \approx 1.5J$, match the exact large-$g$ PT2 energy gain $(E_{\mathrm{CS}} - E_{\mathrm{GCS}})/N \to J^2/(8g)$ within $0.7\%$, and halve the thermal CS free-energy error at $N = 8$.
 - **Discrepancies documented:** Random weighted graph state (WGS) peaks in Fig. 3 bottom follow GOE off-diagonal variance $\sigma^2 = 1/(2N)$ ($C = 0.0874$ bits/spin) while [Eq. (21)](https://arxiv.org/html/2204.02923v2#S0.E21) quotes $\sigma^2 = 1/N$ ($C = 0.1691$ bits/spin); Supplemental Material pair sums differ by a factor of $2$ between unrestricted and ordered pair indexing.
 
-From the repository root with `.[benchmarks]` installed:
+From the repository root with `.[benchmarks]` installed (the exact comparisons of Figs. 1, 2 and 6 also need the `quspin` extra):
 
 ~~~sh
 # 1. Validate spin-1 Monte Carlo purity against exact partial trace (N = 10, 12; |Δq|, |ΔS2| < 1e-3)
