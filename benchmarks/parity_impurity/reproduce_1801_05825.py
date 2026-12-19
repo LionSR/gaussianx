@@ -366,6 +366,9 @@ def assemble(cfg: Repro) -> None:
     grounds = [load(p, cfg) for p in points(cfg) if isinstance(p, Ground | Friedel)]
     if bad := [r.path.name for r in grounds if not converged(r)]:
         raise RuntimeError(f"unconverged ground states: {bad}")
+    reseed = [reseed_check(p, cfg) for p in points(cfg) if isinstance(p, Ground) and p.thetas == RESEED] if cfg.checks else []
+    if split := [r for r in reseed if r["dE"] > 1e-6]:  # e.g. the symmetric seed stops at the triplet when L = 2 mod 4
+        raise RuntimeError(f"ground states depend on the seed: {split}")
     DATA.mkdir(exist_ok=True)
     summary: dict = {"fig1": {"L": cfg.L}, "fig2": {"L": cfg.L}, "fig3": {"L": cfg.L}, "fig4": {"L_lead": cfg.L_lead}}
 
@@ -429,8 +432,7 @@ def assemble(cfg: Repro) -> None:
     summary["fig4"] |= {"T_K_j035": T_a, "T_K_j040": T_c}
     if cfg.checks:
         summary["fig4"]["dt_halving_G_j060"] = {f"dt{dt:g}": conductance(cfg, cfg.L_lead // 2, 0.60, *B_PAIR, dt=dt)[0] for dt in (0.08, 0.04)}
-        summary["reseed"] = [reseed_check(p, cfg) for p in points(cfg) if isinstance(p, Ground) and p.thetas == RESEED]
-    summary["max_ground_steps"] = max(r.metrics["steps"] for r in grounds)
+    summary |= {"max_ground_steps": max(r.metrics["steps"] for r in grounds), "reseed": reseed}
     (DATA / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(summary, indent=2))
 
