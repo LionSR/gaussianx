@@ -158,6 +158,20 @@ runs:
       panel shows the translation-invariant branch of both the real-space and the momentum-space
       solver, and the lower energy of the translation-breaking bipolaron crystal (1.2-2.0 t below
       NGSED on the doped tilted_8 torus) is reported beside it, not hidden.
+    result:
+      outcome: partial
+      evidence: https://github.com/LionSR/gaussianx/pull/246
+      finding: >-
+        Regenerated on tqo with the iteration caps removed and the converged flag, residual and steps
+        stored per solve: Fig. 1 120 of 120, Fig. 3 152 of 152, Fig. 9 33 of 33 (three starts per doped
+        point), Fig. 11 27 of 27 converged, every energy at or below the run that made the earlier files.
+        Fig. 9(c) now plots the uniform real-space branch, which matches NGSED to 2e-4 t for u <= 6.6,
+        beside the lower bipolaron crystal (1.2-2.6 t below NGSED).
+      limits: >-
+        Fig. 9(c) has no uniform real-space branch at u = 8 and 10, and at u = 7 the uniform branch stays
+        non-magnetic while NGSED is magnetic and lower. The Fig. 1 rings follow one weak-coupling start;
+        stronger starts reach a phase-separated ring up to 5.7 t lower, and the real-space solver does not
+        impose the translation-invariant NGS-MPS* restriction of panels (a, c).
 
   ashida-screening:
     group: impurities
