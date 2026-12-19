@@ -11,8 +11,7 @@ continuously to pure fermionic Gaussian states.
 
 Implements the Layer-1 `VariationalState` Riemannian manifold protocol on
 $\mathrm{O}(2M) \times \mathbb{R}^m$ with exact Cayley retractions, so every
-Layer-3 solver (`minimizers.minimize` with `RiemannianBB`, `RiemannianCG`,
-`RiemannianArmijo`, or `LBFGS`) operates directly on `QuartetGaussian`.
+Layer-3 solver (`minimizers.minimize` with `LBFGS`) operates directly on `QuartetGaussian`.
 """
 
 from __future__ import annotations
@@ -209,13 +208,6 @@ class QuartetGaussian(VariationalState):
         A = 0.5 * (A - A.T)
         Q = fermions.cayley_unitary(A, step)
         return QuartetGaussian(O=Q @ self.O, beta=self.beta + step * tangent.beta)
-
-    def transport(
-        self, tangent: "QuartetGaussian", to_state: "QuartetGaussian"
-    ) -> "QuartetGaussian":
-        """Orthogonal projection of tangent vector onto $T_{\\mathrm{to\\_state}} (\\mathrm{O}(2M) \\times \\mathbb{R}^m)$."""
-        A = 0.5 * (tangent.O @ to_state.O.T - to_state.O @ tangent.O.T)
-        return QuartetGaussian(O=A @ to_state.O, beta=tangent.beta)
 
     # --- Constructors ---
 

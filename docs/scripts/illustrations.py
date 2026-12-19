@@ -1386,7 +1386,7 @@ def problems() -> Iterator[Illustration]:
         ),
         (("Excited atom", 56, 23), ("Photon", 117, 51)),
         result=Result(
-            "Photon loss", "gaussianx.models.wigner_vmg.kerr_fock_lindblad_rhs"
+            "Photon loss", "gaussianx.models.wigner_vmg.KerrLatticeSpec"
         ),
         motivation="An undriven atom emits only once, and the waiting time varies from run to run.",
         explanation="Where the curves cross, half the atoms have already emitted and half are still excited.",

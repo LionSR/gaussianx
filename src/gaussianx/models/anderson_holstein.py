@@ -1270,37 +1270,47 @@ def unfold_even_to_two_leads(
 
 
 # ---------------------------------------------------------------------------
-# Ground-State Optimization (Riemannian Cayley-BB & RK4 Imaginary-Time TDVP)
+# Ground-State Optimization (Optax L-BFGS and RK4 imaginary-time TDVP)
 # ---------------------------------------------------------------------------
 
 
 @jax.jit
-def _run_riemannian_bb(
-    H: AndersonHolsteinHamiltonian,
-    state0: AndersonHolsteinState,
-    tol: float,
-    max_steps: int,
-    alpha0: float,
-) -> minimizers.Minimum:
-    """Compiled non-monotone Riemannian BB descent delegating to `minimizers.riemannian_bb`."""
+def _minimize_equilibrium(H, state0, tol, max_steps):
+    r"""Use the coupled imaginary-time velocity as the physical stationarity test.
 
-    def _tangent_and_slope(st: AndersonHolsteinState) -> tuple[AndersonHolsteinState, Array]:
-        v = st.imaginary_time_rhs(H)
-        return v, -st.tangent_inner(v, v)
+    The conditional Weyl displacement is $2\sigma\,d\lambda$. In the real
+    equilibrium subspace its horizontal lift changes the phonon mean by
+    $2(n_0-\langle n_d\rangle)\sigma\,d\lambda$ and leaves the fermions fixed.
+    """
+    def chart(state):
+        boson = state.bosons.tangent_chart()
+        fermion = state.fermions.tangent_chart()
+        if H.real_equilibrium and not H.static_frame:
+            charge = H.n_0 - H.impurity_occupancy(state)
 
-    sol = minimizers.riemannian_bb(
-        H._effective_energy,
-        _tangent_and_slope,
-        AndersonHolsteinState.retract_step,
-        state0,
-        tol=tol,
-        max_steps=max_steps,
-        alpha0=alpha0,
-        alpha_min=1.0e-3,
-        alpha_max=12.0,
-        history=8,
+        def point(v):
+            if H.static_frame:
+                v = replace(v, lam=jnp.zeros_like(v.lam))
+            if H.real_equilibrium:
+                v = replace(
+                    v,
+                    Delta_R=v.Delta_R.at[1].set(0.0),
+                    Gamma_b=jnp.diag(jnp.diag(v.Gamma_b)),
+                    lam=v.lam.at[0].set(0.0),
+                )
+            dl = 0.5 * v.lam
+            b = boson(v.bosons)
+            if H.real_equilibrium and not H.static_frame:
+                shift = 2.0 * charge * bosons._apply_sigma(dl, axis=0)
+                b = replace(b, Delta_R=b.Delta_R + shift)
+            return AndersonHolsteinState.from_gaussian(b, fermion(v.fermions), state.lam + dl)
+
+        return point
+
+    problem = minimizers.ManifoldProblem(
+        H._effective_energy, chart, lambda st, grad: dynamics.max_abs(st.imaginary_time_rhs(H))
     )
-    return sol._replace(x=sol.x.retract())
+    return minimizers.minimize(problem, state0, tol=tol, max_steps=max_steps)
 
 
 def solve_anderson_holstein_ground(
@@ -1310,7 +1320,7 @@ def solve_anderson_holstein_ground(
     dt: float = 0.05,
     tol: float = 1e-8,
     max_steps: int = 1200,
-    method: str = "riemannian_bb",
+    method: str = "lbfgs",
     retract_every: int = 50,
     real_equilibrium: bool | None = None,
     auto_static: bool = True,
@@ -1318,12 +1328,10 @@ def solve_anderson_holstein_ground(
 ) -> driver.StationaryPoint[AndersonHolsteinState]:
     r"""Relax `init` to a variational ground state of `H` via coupled imaginary-time TDVP.
 
-    **Methods:**
-
-    - `"riemannian_bb"` (default): Barzilai–Borwein adaptive descent along exact
-      manifold retractions (Cayley on $\Gamma_f$, symplectic on $\Gamma_b$) using the
-      exact coupled `imaginary_time_rhs` vector field.
-    - `"rk4"`: fixed-step RK4 imaginary-time TDVP flow with periodic retraction.
+    The default `"lbfgs"` minimizes the effective energy in local Cayley and
+    symplectic coordinates, with the frame held fixed if `H.static_frame`.
+    The alternative `"rk4"` integrates the coupled imaginary-time equations
+    with step `dt` and periodic retraction.
 
     When `H` and `init` are real time-reversal symmetric ($\Delta_p = 0$, $\lambda_x = 0$,
     $(\Gamma_b)_{xp} = 0$, real $\Gamma_f$), automatically sets `real_equilibrium=True` to
@@ -1354,9 +1362,9 @@ def solve_anderson_holstein_ground(
         H_run = H_run.with_static_frame(True)
     state0 = init.evolution_state(H_run, real_time=False)
 
-    if method == "riemannian_bb":
-        sol_bb = _run_riemannian_bb(H_run, state0, tol, max_steps, max(dt, 0.25))
-        st_f, steps_f, res_f = sol_bb.x, sol_bb.steps, sol_bb.gradient
+    if method == "lbfgs":
+        sol = _minimize_equilibrium(H_run, state0, tol, max_steps)
+        st_f, steps_f, res_f = sol.value, sol.steps, sol.residual
     elif method == "rk4":
         st_f, steps_f, res_f = driver.relax_stationary(
             AndersonHolsteinState.imaginary_time_rhs,
@@ -1370,7 +1378,7 @@ def solve_anderson_holstein_ground(
         if retract_every <= 0:
             st_f = st_f.retract()
     else:
-        raise ValueError(f"Unknown method {method!r}; expected 'riemannian_bb' or 'rk4'.")
+        raise ValueError(f"Unknown method {method!r}; expected 'lbfgs' or 'rk4'.")
 
     steps_i, res_val = jax.device_get((steps_f, res_f))
     if raise_on_unconverged and float(res_val) > tol:
@@ -1389,7 +1397,7 @@ def solve_anderson_holstein_best_ground(
     dt: float = 0.05,
     tol: float = 1e-8,
     max_steps: int = 600,
-    method: str = "riemannian_bb",
+    method: str = "lbfgs",
     mix_eps: float = 0.04,
     raise_on_unconverged: bool = False,
 ) -> driver.StationaryPoint[AndersonHolsteinState]:
