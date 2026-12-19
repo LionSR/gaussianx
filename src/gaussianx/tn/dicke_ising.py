@@ -497,10 +497,11 @@ def _run_dmrg2_with_min_sweeps(
 ) -> tuple[float, Any, int, bool | None]:
     """Run `quimb.tensor.DMRG2`, optionally enforcing at least `min_sweeps` sweeps.
 
-    Returns `(energy, mps, max_bond, converged)`. With `min_sweeps`, `converged` reports
-    whether the energy changed by less than `tol` before `max_sweeps` (quimb counts one
-    sweep per direction, so `min_sweeps = 2 n` is `n` full sweeps); without it the
-    convergence of `solve_dmrg2` is not reported and `converged` is `None`.
+    Returns `(energy, mps, max_bond, converged)`. Sweeps count half-sweeps (one per
+    direction), so `min_sweeps = 2 n` is `n` full sweeps. With `min_sweeps`, the solve then
+    continues in full sweeps until the energy changes by less than `tol` over one full sweep
+    (`converged`) or `max_sweeps` is reached; without it the convergence of `solve_dmrg2` is
+    not reported and `converged` is `None`.
     """
     if min_sweeps is None or int(min_sweeps) <= 0 or H_mpo.L <= 2:
         res = solve_dmrg2(
@@ -545,25 +546,17 @@ def _run_dmrg2_with_min_sweeps(
     dmrg.opts["local_eig_ncv"] = int(local_eig_ncv)
     dmrg.opts["default_sweep_sequence"] = "RL"
 
-    # First execute at least min_sweeps sweeps (disabling early stop via tol=0.0)
-    ms_min = min(int(min_sweeps), int(max_sweeps))
-    dmrg.solve(
-        tol=0.0,
-        max_sweeps=ms_min,
-        sweep_sequence="RL",
-        verbosity=int(verbosity),
-        suppress_warnings=True,
-    )
-    rem = int(max_sweeps) - ms_min
+    def sweep(n: int) -> None:
+        dmrg.solve(tol=0.0, max_sweeps=n, sweep_sequence="RL", verbosity=int(verbosity), suppress_warnings=True)
+
+    # quimb's own stopping test compares consecutive half-sweeps, whose energies are taken at
+    # opposite ends of the chain and differ by the truncation (~1e-7 at N = 100, cutoff 1e-8);
+    # compare full sweeps instead, as ITensors does.
+    sweep(min(int(min_sweeps), int(max_sweeps)))
     converged = False
-    if rem > 0:
-        converged = dmrg.solve(
-            tol=float(tol),
-            max_sweeps=rem,
-            sweep_sequence="RL",
-            verbosity=int(verbosity),
-            suppress_warnings=True,
-        )
+    while not converged and len(dmrg.energies) + 2 <= int(max_sweeps):
+        sweep(2)
+        converged = abs(dmrg.energies[-1] - dmrg.energies[-3]) < float(tol)
 
     psi = dmrg.state.copy()
     psi.canonicalize(0, inplace=True)
