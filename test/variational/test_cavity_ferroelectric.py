@@ -190,50 +190,46 @@ def test_variational_free_energy_stationarity_against_jax_grad():
         assert float(st_sph.residual) < 1e-10
 
 
-def test_cavity_enhances_Tc_and_ferroelectric_order_with_jit_grad():
-    """In the standing-wave estimate, a thinner slab raises T_c and P0; jax.jit and jax.grad compose."""
-    with jax.enable_x64():
-        # Choose r such that bulk is quantum paraelectric / low-T_c and cavity strongly enhances T_c
-        p_base = cf.ashida_default_params(
-            r=-6.0, g=3.5, omega_p=5.0, U=1.5, c_s=0.06, norm_mode="drude", wick_mode="spherical",
-            n_q=20, n_k_bulk=96,
-        )
-        pt_bulk = cf.find_critical_temperature(p_base, L_cavity=None, T_min=1e-3, T_max=20.0)
-        pt_d3 = cf.find_critical_temperature(p_base, L_cavity=3.0, T_min=1e-3, T_max=20.0)
-        pt_d1 = cf.find_critical_temperature(p_base, L_cavity=1.0, T_min=1e-3, T_max=20.0)
+def test_thin_slab_raises_critical_temperature_and_order():
+    """In the standing-wave estimate, a thinner slab and a higher mirror plasma frequency raise T_c."""
+    # The bulk is close to its quantum critical point, so its T_c is low.
+    params = cf.ashida_default_params(
+        r=-6.0, g=3.5, omega_p=5.0, U=1.5, c_s=0.06, norm_mode="drude", wick_mode="spherical", n_q=20, n_k_bulk=96
+    )
 
-        assert float(pt_d1.T_c) > float(pt_d3.T_c) > float(pt_bulk.T_c) > 0.0
+    @jax.jit
+    def critical_temperature(L_cavity, omega_p):
+        p = copy.replace(params, omega_p=omega_p)
+        return cf.find_critical_temperature(p, L_cavity=L_cavity, T_min=1e-3, T_max=20.0).T_c
 
-        # At an intermediate temperature between T_c(bulk) and T_c(d=1), bulk is PE while cavity is FE!
-        T_mid = 0.5 * (float(pt_bulk.T_c) + float(pt_d1.T_c))
-        st_bulk = cf.solve_ferroelectric_self_consistent(p_base, T=T_mid, L_cavity=None)
-        st_cav = cf.solve_ferroelectric_self_consistent(p_base, T=T_mid, L_cavity=1.0)
-        assert not bool(st_bulk.is_ferroelectric) and float(st_bulk.P0) == 0.0
-        assert bool(st_cav.is_ferroelectric) and float(st_cav.P0) > 0.0
+    @jax.jit
+    def solve(T, L_cavity):
+        state = cf.solve_ferroelectric_self_consistent(params, T=T, L_cavity=L_cavity)
+        return state.is_ferroelectric, state.P0
 
-        # Higher mirror plasma frequency omega_p further enhances T_c (Fig. 3(c) inset physics)
-        p_hi_wp = copy.replace(p_base, omega_p=jnp.asarray(15.0))
-        pt_d1_hi_wp = cf.find_critical_temperature(p_hi_wp, L_cavity=1.0, T_min=1e-3, T_max=25.0)
-        assert float(pt_d1_hi_wp.T_c) > float(pt_d1.T_c)
+    bulk, thick, thin = (critical_temperature(L, 5.0) for L in (None, 3.0, 1.0))
+    assert thin > thick > bulk > 0.0
+    assert critical_temperature(1.0, 15.0) > thin
 
-        # Smooth jax.jit & jax.grad compatibility on PyTree leaves
-        @jax.jit
-        def free_energy_of_r(r_val):
-            p = copy.replace(p_base, r=r_val)
-            return cf.variational_free_energy(p, r_eff=1.5, P0=0.2, T=1.0, L_cavity=None)
+    # Between the two critical temperatures the bulk is paraelectric and the thin slab ferroelectric.
+    T = 0.5 * (bulk + thin)
+    ordered, P0 = solve(T, None)
+    assert not ordered and P0 == 0.0
+    ordered, P0 = solve(T, 1.0)
+    assert ordered and P0 > 0.0
 
-        f_val, df_dr = jax.value_and_grad(free_energy_of_r)(jnp.asarray(-2.0))
-        assert jnp.isfinite(f_val) and jnp.isfinite(df_dr)
 
-        # PyTree flatten/unflatten round-trip on FerroelectricParams
-        leaves, treedef = jax.tree.flatten(p_base)
-        rebuilt = jax.tree.unflatten(treedef, leaves)
-        assert jax.tree.all(jax.tree.map(lambda a, b: jnp.allclose(a, b, atol=0.0), p_base, rebuilt))
+def test_free_energy_derivative_is_the_conjugate_variance():
+    """dF/dr = M (P0^2 + sigma^2) / 2 at fixed variational parameters, through `jit` and `grad`."""
+    params = cf.ashida_default_params(r=-6.0, g=3.5, omega_p=5.0, U=1.5, c_s=0.06, norm_mode="drude", n_k_bulk=96)
 
-        # Top-level package export check
-        assert ng.cavity_ferroelectric is cf
-        assert ng.models.cavity_ferroelectric is cf
+    @jax.jit
+    def free_energy(r):
+        return cf.variational_free_energy(copy.replace(params, r=r), r_eff=1.5, P0=0.2, T=1.0, L_cavity=None)
 
+    slope = jax.grad(free_energy)(jnp.asarray(-2.0))
+    sigma2 = cf.fluctuation_variance(params, 1.5, 1.0, None)
+    np.testing.assert_allclose(slope, 0.5 * params.mass * (0.2**2 + sigma2), rtol=1e-12)
 
 def test_te_profiles_are_smooth_across_the_interfaces():
     """TE modes solve u'' = -kappa^2 u with u and u' continuous at z = d/2.

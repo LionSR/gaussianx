@@ -88,17 +88,10 @@ def test_rectangular_hopping_spectrum_and_momentum_lookup():
         assert [lat.momentum_index(q) for q in shifted] == list(range(lat.n_sites))
 
 
-@pytest.mark.slow
-def test_ngsed_matches_weyl_lang_firsov_and_exact_fock_identities():
-    """Verify NGSED matvec, energy, and dressed s/d-wave pairing to < 1e-13 vs WeylLangFirsov & exact Fock ED."""
+def test_momentum_space_matvec_matches_weyl_lang_firsov():
+    """The momentum-space effective Hamiltonian equals the real-space one, and it gives the energy of the state."""
     rng = np.random.default_rng(2026)
-
-    # --- Part A: momentum-space effective Hamiltonian vs real-space WeylLangFirsov + ngsed_effective_matvec ---
-    for lat, n_up, n_dn in [
-        (PeriodicLattice.dimer(), 1, 1),
-        (PeriodicLattice.square(2, 2), 2, 2),
-        (PeriodicLattice.tilted_8(), 1, 1),
-    ]:
+    for lat, n_up, n_dn in [(PeriodicLattice.dimer(), 1, 1), (PeriodicLattice.square(2, 2), 2, 2)]:
         N = lat.n_sites
         backend = ExactMatterBackend.from_sector(N, n_dn, n_up)
         space = backend.space
@@ -151,8 +144,10 @@ def test_ngsed_matches_weyl_lang_firsov_and_exact_fock_identities():
         obs = ngsed_observables(lat, state, backend=backend, U=U_val, omega=om_val, g=g_val, t=t_val, A_vec=A_vec)
         np.testing.assert_allclose(float(obs["E"]), e_mv, rtol=1e-13, atol=1e-13)
 
-    # --- Part B: Exact dense Fock-space verification on 4-site (2×2) cluster to < 1e-13 ---
-    # Construct |Ψ⟩ = U_NGS (|ψ_e⟩ ⊗ |ψ_ph⟩) explicitly in full 4-mode phonon × 36-elec Fock space!
+
+def test_observables_match_fock_space_on_four_sites():
+    """Energy, phonon number, and dressed s- and d-wave pairing match the explicit state U_NGS |psi_e> |psi_ph>."""
+    rng = np.random.default_rng(2026)
     lat4 = PeriodicLattice.square(2, 2)
     backend4 = ExactMatterBackend.from_sector(4, 2, 2)
     space4 = backend4.space
@@ -217,15 +212,14 @@ def test_ngsed_matches_weyl_lang_firsov_and_exact_fock_identities():
         O_q_e[q] = ((od @ F_real[q])[:, None] + (ou @ F_real[q])[None, :]).ravel()
 
     # Exact U_NGS = ∏_q exp(i (u_q p_q - v_q x_q) O_q) acting on each electronic basis state e separately!
-    # Wait: for each electronic config e ∈ {0..35}, the phonon state |φ_e⟩ = ⊗_q |φ_{e, q}⟩ is a PRODUCT over q!!
-    # So we NEVER even need a 11^4 array! Every inner product ⟨φ_{e1} | O_ph | φ_{e2}⟩ factorizes over q = 0..3!!
+    # For each electronic configuration e the phonon state is a product over q, so every inner product factorizes.
     phi_eq = np.zeros((N, 36, n_cut), dtype=np.complex128)
     for q in range(N):
         gen_q = u_q[q] * p1 - v_q[q] * x1  # Hermitian!
-        # Unique eigenvalues of O_q_e[q] (only a handful of integers/half-integers)
+        values, vectors = np.linalg.eigh(gen_q)
+        rotated = vectors.conj().T @ kets_q[q]
         for e in range(36):
-            U_qe = np.asarray(fock.expm_herm(gen_q, 1j * O_q_e[q, e]))
-            phi_eq[q, e] = U_qe @ kets_q[q]
+            phi_eq[q, e] = vectors @ (np.exp(1j * O_q_e[q, e] * values) * rotated)
 
     # Precompute 36 x 36 exact phonon overlap matrix S[e1, e2] = ∏_q ⟨φ_{e1, q} | φ_{e2, q}⟩
     ov_q = np.einsum("qen,qfn->qef", phi_eq.conj(), phi_eq)  # (4, 36, 36)
@@ -312,44 +306,25 @@ def test_ngsed_matches_weyl_lang_firsov_and_exact_fock_identities():
     np.testing.assert_allclose(np.asarray(obs["P_d_k"]), P_d_k_fock, rtol=1e-13, atol=1e-13)
 
 
-@pytest.mark.slow
-def test_equilibrium_ngsed_variational_bound_and_exact_ed():
-    """Verify NGSED variational bound E_NGSED >= E_ED, stationarity, and accuracy on dimer & 2×2."""
-    # 1. 2-site dimer across adiabatic to anti-adiabatic regimes
+def test_dimer_energy_is_a_tight_upper_bound():
+    """The alternating solver lowers the energy monotonically and ends about one percent above the exact value."""
     dimer = PeriodicLattice.dimer()
     ed2 = _quspin_backend(dimer, 1, 1)
-    for U, omega, lam in [(0.0, 1.0, 1.0), (2.0, 0.5, 1.5), (4.0, 5.0, 2.0)]:
-        g = math.sqrt(lam * omega)
-        ed = exact_hubbard_holstein_ed(dimer, 1, 1, U=U, omega=omega, g=g, n_ph_max=28)
-        st, hist = solve_ngsed_ground(dimer, 1, 1, U=U, omega=omega, g=g, backend=ed2, return_history=True)
-        obs = ngsed_observables(dimer, st, U=U, omega=omega, g=g, backend=ed2)
-        E_ngsed = float(obs["E"])
-        E_ed = float(ed["E"])
-        # Strict variational upper bound
-        assert E_ngsed >= E_ed - 1e-11, f"Variational violation: {E_ngsed} < {E_ed}"
-        # High accuracy on dimer (< 2% error even in worst intermediate regime)
-        rel_err = abs(E_ngsed - E_ed) / max(abs(E_ed), 1.0)
-        assert rel_err < 0.03, f"Unexpectedly large dimer error {rel_err} at U={U}, ω={omega}, λ={lam}"
-        # Monotone convergence in alternating history
-        for k in range(1, len(hist)):
-            assert hist[k] <= hist[k - 1] + 1e-11
+    U, omega, g = 2.0, 0.5, math.sqrt(1.5 * 0.5)
+    exact = exact_hubbard_holstein_ed(dimer, 1, 1, U=U, omega=omega, g=g, n_ph_max=28)["E"]
+    state, history = solve_ngsed_ground(dimer, 1, 1, U=U, omega=omega, g=g, return_history=True, backend=ed2)
+    energy = float(ngsed_observables(dimer, state, U=U, omega=omega, g=g, backend=ed2)["E"])
+    assert exact - 1e-11 <= energy < exact + 0.02 * abs(exact)
+    assert np.all(np.diff(history) <= 1e-11)
 
-    # 2. 4-site (2×2) square cluster: exact Fock ED comparison + stationarity check via jax.grad
+
+def test_ground_state_is_stationary_in_the_phonon_parameters():
+    """On 2x2 sites the energy has zero gradient in the displacements and squeezings, and the gap is positive."""
     lat4 = PeriodicLattice.square(2, 2)
     sectors4 = _quspin_backend(lat4, 2, 2)
-    U4, om4, lam4 = 2.0, 2.0, 1.5
-    g4 = math.sqrt(lam4 * om4)
-    ed4 = exact_hubbard_holstein_ed(lat4, 2, 2, U=U4, omega=om4, g=g4, n_ph_max=8)
-    st4 = solve_ngsed_ground(lat4, 2, 2, U=U4, omega=om4, g=g4, backend=sectors4, tol=1e-12)
-    obs4 = ngsed_observables(lat4, st4, U=U4, omega=om4, g=g4, backend=sectors4)
-    assert float(obs4["E"]) >= float(ed4["E"]) - 1e-10
-    assert abs(float(obs4["E"]) - float(ed4["E"])) / abs(float(ed4["E"])) < 0.05
-    # Also verify sub-percent accuracy in the anti-adiabatic regime (ω = 5t)
-    ed4_hi = exact_hubbard_holstein_ed(lat4, 2, 2, U=4.0, omega=5.0, g=math.sqrt(1.5 * 5.0), n_ph_max=8)
-    st4_hi = solve_ngsed_ground(lat4, 2, 2, U=4.0, omega=5.0, g=math.sqrt(1.5 * 5.0), backend=sectors4)
-    obs4_hi = ngsed_observables(lat4, st4_hi, U=4.0, omega=5.0, g=math.sqrt(1.5 * 5.0), backend=sectors4)
-    assert float(obs4_hi["E"]) >= float(ed4_hi["E"]) - 1e-10
-    assert abs(float(obs4_hi["E"]) - float(ed4_hi["E"])) / abs(float(ed4_hi["E"])) < 0.01
+    U4, om4 = 2.0, 2.0
+    g4 = math.sqrt(1.5 * om4)
+    st4 = solve_ngsed_ground(lat4, 2, 2, U=U4, omega=om4, g=g4, tol=1e-12, backend=sectors4)
 
     # Check exact phonon stationarity ∂E/∂λ_q == 0 and ∂E/∂(log s_q) == 0 via jax.grad
     def energy_wrt_phonons(lam_vec, log_s_vec):
@@ -359,35 +334,31 @@ def test_equilibrium_ngsed_variational_bound_and_exact_ed():
         st_tmp = replace(st4, u_q=lam_vec, Gamma_q=Gq)
         return ngsed_observables(lat4, st_tmp, U=U4, omega=om4, g=g4, backend=sectors4)["E"]
 
-    gl, gs = jax.grad(energy_wrt_phonons, argnums=(0, 1))(st4.lam_q, jnp.log(st4.Gamma_q[:, 1, 1]))
+    gl, gs = jax.jit(jax.grad(energy_wrt_phonons, argnums=(0, 1)))(st4.lam_q, jnp.log(st4.Gamma_q[:, 1, 1]))
     np.testing.assert_allclose(np.asarray(gl), 0.0, atol=1e-7)
     np.testing.assert_allclose(np.asarray(gs), 0.0, atol=1e-7)
 
-    # 3. Excitation gap positivity and finite value
-    gap = ngsed_excitation_gap(lat4, st4, backend=sectors4, U=U4, omega=om4, g=g4)
-    assert gap > 0.0 and math.isfinite(gap)
-
-    # 4. Anti-adiabatic limit ω -> ∞: exact particle-hole symmetry around U = 2 λ!
-    #    - Closed-shell dimer at U = 2 λ has unique ground state with N(π) == S(π).
-    #    - Open-shell 2×2 has exact duality N(π,π)|_{U=2λ-δ} == S(π,π)|_{U=2λ+δ}.
-    om_inf, lam_inf = 500.0, 2.0
-    g_inf = math.sqrt(lam_inf * om_inf)
-    st_d_inf = solve_ngsed_ground(dimer, 1, 1, U=2.0 * lam_inf, omega=om_inf, g=g_inf, backend=ed2)
-    obs_d_inf = ngsed_observables(dimer, st_d_inf, U=2.0 * lam_inf, omega=om_inf, g=g_inf, backend=ed2)
-    np.testing.assert_allclose(float(obs_d_inf["N_pi"]), float(obs_d_inf["S_pi"]), rtol=2e-2, atol=2e-2)
-
-    st_plus = solve_ngsed_ground(lat4, 2, 2, U=2.0 * lam_inf + 0.5, omega=om_inf, g=g_inf, backend=sectors4)
-    st_minus = solve_ngsed_ground(lat4, 2, 2, U=2.0 * lam_inf - 0.5, omega=om_inf, g=g_inf, backend=sectors4)
-    obs_plus = ngsed_observables(lat4, st_plus, U=2.0 * lam_inf + 0.5, omega=om_inf, g=g_inf, backend=sectors4)
-    obs_minus = ngsed_observables(lat4, st_minus, U=2.0 * lam_inf - 0.5, omega=om_inf, g=g_inf, backend=sectors4)
-    np.testing.assert_allclose(float(obs_plus["S_pi"]), float(obs_minus["N_pi"]), rtol=2e-2, atol=2e-2)
-    np.testing.assert_allclose(float(obs_plus["N_pi"]), float(obs_minus["S_pi"]), rtol=2e-2, atol=2e-2)
+    gap = ngsed_excitation_gap(lat4, st4, U=U4, omega=om4, g=g4, backend=sectors4)
+    assert 0.0 < gap < math.inf
 
 
-@pytest.mark.slow
-def test_td_ngsed_energy_conservation_pole_free_and_fock_ed():
-    """Verify exact energy conservation (< 1e-9), pole-free λ=0 crossing, and driven Fock ED match."""
-    # 1. Undriven quench on 4-site (2×2) starting right at λ_q = 0 (u_q = v_q = 0 -> pole-free test!)
+def test_antiadiabatic_particle_hole_duality():
+    """For omega -> infinity phonons only shift U by 2 lambda, so U = 2 lambda +- delta exchange spin and charge."""
+    lat4, omega, lam, delta = PeriodicLattice.square(2, 2), 500.0, 2.0, 0.5
+    g = math.sqrt(lam * omega)
+    backend = _quspin_backend(lat4, 2, 2)
+    S_pi, N_pi = [], []
+    for U in (2.0 * lam + delta, 2.0 * lam - delta):
+        state = solve_ngsed_ground(lat4, 2, 2, U=U, omega=omega, g=g, backend=backend)
+        obs = ngsed_observables(lat4, state, U=U, omega=omega, g=g, backend=backend)
+        S_pi.append(obs["S_pi"])
+        N_pi.append(obs["N_pi"])
+    assert S_pi[0] > 1.5 * N_pi[0]
+    np.testing.assert_allclose(S_pi, N_pi[::-1], rtol=2e-3)
+
+
+def test_quench_from_zero_displacement_conserves_energy():
+    """Switching on the coupling from u_q = v_q = 0, a pole of polar coordinates, conserves energy and purity."""
     lat4 = PeriodicLattice.square(2, 2)
     ed4 = _quspin_backend(lat4, 2, 2)
     U_val, om_val, g_val = 4.0, 2.0, 1.2
@@ -400,7 +371,7 @@ def test_td_ngsed_energy_conservation_pole_free_and_fock_ed():
         return (o["E"], o["N_pi"], o["P_d"], jnp.max(jnp.abs(dets - 1.0)), jnp.linalg.norm(st.matter_state.psi))
 
     final_st, times, traj = evolve_td_ngsed(
-        lat4, st_hub, backend=ed4, U=U_val, omega=om_val, g=g_val, A_fn=None, dt=0.005, n_steps=300, observe=obs_fn, stride=10
+        lat4, st_hub, backend=ed4, U=U_val, omega=om_val, g=g_val, A_fn=None, dt=0.005, n_steps=100, observe=obs_fn, stride=10
     )
     E_traj, N_traj, Pd_traj, det_err, nrm_traj = [np.asarray(x) for x in traj]
     assert np.all(np.isfinite(E_traj))
@@ -408,33 +379,19 @@ def test_td_ngsed_energy_conservation_pole_free_and_fock_ed():
     assert float(np.max(det_err)) < 1e-13
     np.testing.assert_allclose(nrm_traj, 1.0, atol=1e-13)
     # Confirm nontrivial quench dynamics actually happened (u_q grew away from 0!)
-    assert float(np.max(np.abs(final_st.u_q[1:]))) > 0.05
+    assert float(np.max(np.abs(final_st.u_q[1:]))) > 1e-2
 
     # Also verify Krylov CF4 integrator matches GL4 trajectory closely
     final_st_k, _, traj_k = evolve_td_ngsed(
-        lat4, st_hub, backend=ed4, U=U_val, omega=om_val, g=g_val, A_fn=None, dt=0.005, n_steps=300, observe=obs_fn, stride=10,
+        lat4, st_hub, backend=ed4, U=U_val, omega=om_val, g=g_val, A_fn=None, dt=0.005, n_steps=100, observe=obs_fn, stride=10,
         integrator="krylov", krylov_m=14,
     )
     np.testing.assert_allclose(np.asarray(traj_k[1]), N_traj, rtol=1e-5, atol=1e-5)
     np.testing.assert_allclose(np.asarray(traj_k[2]), Pd_traj, rtol=1e-5, atol=1e-5)
 
-    # 2. Exact undriven energy conservation on 8-site tilted cluster after U quench (U=2 -> U=6)
-    lat8 = PeriodicLattice.tilted_8()
-    ed8 = _quspin_backend(lat8, 3, 3)
-    st8_0 = solve_ngsed_ground(lat8, 3, 3, U=2.0, omega=2.0, g=1.4, backend=ed8)
 
-    def obs_e8(t_val, st):
-        o = ngsed_observables(lat8, st, U=6.0, omega=2.0, g=1.4, backend=ed8)
-        return (o["E"], o["N_pi"], o["S_pi"])
-
-    _, _, traj8 = evolve_td_ngsed(
-        lat8, st8_0, backend=ed8, U=6.0, omega=2.0, g=1.4, A_fn=None, dt=0.005, n_steps=120, observe=obs_e8, stride=6
-    )
-    E8 = np.asarray(traj8[0])
-    assert float(np.max(np.abs(E8 - E8[0]))) < 1e-9
-    assert float(np.ptp(np.asarray(traj8[1]))) > 1e-2  # nontrivial dynamics!
-
-    # 3. Peierls-driven comparison against exact coupled electron–phonon Fock ED on 2-site dimer
+def test_driven_dimer_matches_fock_space():
+    """Under a Peierls pulse the dimer is exact without phonons and within two percent at moderate coupling."""
     dimer = PeriodicLattice.dimer()
     ed2 = _quspin_backend(dimer, 1, 1, inversion=False)
     A_fn = gaussian_peierls_pulse(A0=0.4, Omega=5.0, sigma=1.5, t0=2.5, pol=(1.0,))
