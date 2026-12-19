@@ -25,6 +25,7 @@ Outputs (all cached under `benchmarks/ngsed/data_2101/`):
 from __future__ import annotations
 
 import argparse
+from functools import lru_cache
 import math
 from pathlib import Path
 import time
@@ -321,20 +322,28 @@ def compute_fig2_eq(lattice: PeriodicLattice, n_up: int, n_dn: int, force: bool 
     return data
 
 
-def _lowest_cut_state(lattice, n_up: int, n_dn: int, u: float):
-    """Lowest converged state at `u` on the lambda = 4 cut, from the same search as Fig. 2(b)."""
+@lru_cache
+def _lowest_cut_states(lattice, n_up: int, n_dn: int) -> dict[float, object]:
+    """Lowest converged state at every u of the lambda = 4 cut, from the same search as Fig. 2(b)."""
     energy, _, converged, states = _eq_sweep(lattice, n_up, n_dn, EQ_CUT_LAM, EQ_US_CUT)
-    i = int(np.flatnonzero(np.isclose(EQ_US_CUT, u))[0])
-    k = int(np.nanargmin(energy[i]))
-    if not converged[i, k]:
-        raise RuntimeError(f"the lowest start at u = {u} did not converge")
-    print(f"  [pump] lowest state at u={u}: start {EQ_STARTS[k]}, E/N={energy[i, k]:+.6f}", flush=True)
-    return states[i][EQ_STARTS[k]]
+    lowest = {}
+    for i, u in enumerate(EQ_US_CUT):
+        k = int(np.nanargmin(energy[i]))
+        if converged[i, k]:
+            lowest[round(float(u), 6)] = states[i][EQ_STARTS[k]]
+    return lowest
+
+
+def _pump_start(lattice, n_up: int, n_dn: int, u: float, start: str):
+    """The state a pump run starts from: the CDW-seeded branch, or the lowest state of Fig. 2(b)."""
+    if start == "cdw":
+        return _solve_cdw_branch(lattice, n_up, n_dn, U=u, omega=EQ_OMEGA, lam=EQ_CUT_LAM).checked().value
+    return _lowest_cut_states(lattice, n_up, n_dn)[round(u, 6)]
 
 
 def compute_pump_sweep(lattice: PeriodicLattice, n_up: int, n_dn: int, force: bool = False, start: str = "cdw") -> dict:
-    """Pump trajectories for A0 = 0.1..1.0. With start="cdw" (Figs. 2, 3, 6, 7, 8): Set 1 (u=6.6) and
-    Set 2 (u=7.0) from the CDW-seeded branch; with start="lowest": u=7.0 from the lowest state of Fig. 2(b)."""
+    """Pump trajectories of Set 1 (u=6.6) and Set 2 (u=7.0) for A0 = 0.1..1.0 (Figs. 2, 3, 6, 7, 8), from
+    the CDW-seeded branch (start="cdw") or from the lowest state of Fig. 2(b) (start="lowest")."""
     cache = DATA_DIR / (f"pump_sweep_{lattice.name}.npz" if start == "cdw" else f"pump_lowest_{lattice.name}.npz")
     if cache.exists() and not force:
         return dict(np.load(cache))
@@ -343,7 +352,7 @@ def compute_pump_sweep(lattice: PeriodicLattice, n_up: int, n_dn: int, force: bo
     om = 1.0
     lam = 4.0
     g = math.sqrt(lam * om)
-    u_sets = np.array([6.6, 7.0]) if start == "cdw" else np.array([7.0])
+    u_sets = np.array([6.6, 7.0])
     A0_list = np.round(np.linspace(0.1, 1.0, 10), 2)
     Omega = 4.0
     sigma = 2.5
@@ -368,10 +377,7 @@ def compute_pump_sweep(lattice: PeriodicLattice, n_up: int, n_dn: int, force: bo
 
     e0 = np.zeros(n_u)
     for iu, u_val in enumerate(u_sets):
-        if start == "cdw":
-            st0 = _solve_cdw_branch(lattice, n_up, n_dn, U=float(u_val), omega=om, lam=lam).checked().value
-        else:
-            st0 = _lowest_cut_state(lattice, n_up, n_dn, float(u_val))
+        st0 = _pump_start(lattice, n_up, n_dn, float(u_val), start)
         o0 = ngsed_observables(lattice, st0, U=float(u_val), omega=om, g=g)
         print(
             f"  [pump] Set {iu+1} u={u_val}: eq E/N={float(o0['E_per_site']):+.5f}, "
@@ -452,9 +458,9 @@ def compute_pump_sweep(lattice: PeriodicLattice, n_up: int, n_dn: int, force: bo
     return data
 
 
-def compute_fig4_freq(lattice: PeriodicLattice, n_up: int, n_dn: int, force: bool = False) -> dict:
+def compute_fig4_freq(lattice: PeriodicLattice, n_up: int, n_dn: int, force: bool = False, start: str = "cdw") -> dict:
     """Compute Fig. 4 frequency sweep: Omega = 1..10 t_h at u=7.0, lambda=4, omega_0=1, A0=0.8."""
-    cache = DATA_DIR / f"fig4_freq_{lattice.name}.npz"
+    cache = DATA_DIR / (f"fig4_freq_{lattice.name}.npz" if start == "cdw" else f"fig4_freq_lowest_{lattice.name}.npz")
     if cache.exists() and not force:
         return dict(np.load(cache))
 
@@ -468,7 +474,7 @@ def compute_fig4_freq(lattice: PeriodicLattice, n_up: int, n_dn: int, force: boo
     stride = 8
     n_out = n_steps // stride + 1
 
-    st0 = _solve_cdw_branch(lattice, n_up, n_dn, U=u_val, omega=om, lam=lam).checked().value
+    st0 = _pump_start(lattice, n_up, n_dn, u_val, start)
     Npi_all = np.zeros((len(Omegas), n_out))
     Pd_all = np.zeros((len(Omegas), n_out))
     xid_all = np.zeros((len(Omegas), n_out))
@@ -832,8 +838,7 @@ def plot_fig2(eq_data: dict, sweep: dict, out_pdf: Path) -> None:
 
 
 def plot_pump_start(cdw: dict, lowest: dict, out_pdf: Path) -> None:
-    """Set 2 (u = 7.0) from the CDW-seeded branch (dashed) and from the lowest state of Fig. 2(b) (solid)."""
-    iu = int(np.flatnonzero(np.isclose(cdw["u_sets"], 7.0))[0])
+    """Both pump sets from the CDW-seeded branch (dashed) and from the lowest state of Fig. 2(b) (solid)."""
     qpi = int(cdw["q_idx_pi"])
     panels = (
         (r"$N(\pi,\pi)$", lambda d, i, a: d["N_q"][i, a, :, qpi]),
@@ -843,19 +848,18 @@ def plot_pump_start(cdw: dict, lowest: dict, out_pdf: Path) -> None:
     shown = (0.5, 0.8, 1.0)
     colors = ("#93c5fd", "#3b82f6", "#1e3a8a")
     with plotting.style():
-        fig, axes = plt.subplots(1, 3, figsize=(10.0, 3.0), sharex=True)
-        for ax, (label, get) in zip(axes, panels, strict=True):
-            for A0, color in zip(shown, colors, strict=True):
-                a = int(np.flatnonzero(np.isclose(cdw["A0_list"], A0))[0])
-                ax.plot(cdw["times"], get(cdw, iu, a), "--", color=color, lw=1.0)
-                ax.plot(lowest["times"], get(lowest, 0, a), "-", color=color, lw=1.2, label=f"$A_0 = {A0:g}$")
-            ax.set_ylabel(label)
+        fig, axes = plt.subplots(len(cdw["u_sets"]), 3, figsize=(10.0, 5.6), sharex=True)
+        for iu, u in enumerate(cdw["u_sets"]):
+            for ax, (label, get) in zip(axes[iu], panels, strict=True):
+                for A0, color in zip(shown, colors, strict=True):
+                    a = int(np.flatnonzero(np.isclose(cdw["A0_list"], A0))[0])
+                    ax.plot(cdw["times"], get(cdw, iu, a), "--", color=color, lw=1.0)
+                    ax.plot(lowest["times"], get(lowest, iu, a), "-", color=color, lw=1.2, label=f"$A_0 = {A0:g}$")
+                ax.set_ylabel(label)
+            axes[iu, 0].set_title(f"$u = {u:g}$, $\\lambda = 4$, lowest-state $E/N = {float(lowest['e0'][iu]):.5f}$", fontsize=8, loc="left")
+        for ax in axes[-1]:
             ax.set_xlabel(r"time [$t_h^{-1}$]")
-        axes[0].legend(fontsize=7, frameon=False)
-        axes[1].set_title(
-            f"$u = 7$, $\\lambda = 4$: CDW-seeded start (dashed), lowest state, $E/N = {float(lowest['e0'][0]):.5f}$ (solid)",
-            fontsize=7.5,
-        )
+        axes[0, 0].legend(fontsize=7, frameon=False)
         fig.tight_layout()
         fig.savefig(out_pdf)
         plt.close(fig)
@@ -1364,9 +1368,10 @@ def main() -> None:
         help="Compute one line of fixed lambda of the Fig. 2 equilibrium data (0-10 map rows, 11 the cut) and stop.",
     )
     parser.add_argument(
-        "--pump-lowest",
-        action="store_true",
-        help="Run Set 2 (u = 7.0) from the lowest state of Fig. 2(b), compare it with the CDW-seeded start, and stop.",
+        "--pump-start",
+        choices=("cdw", "lowest"),
+        default="cdw",
+        help="Start the pump runs (Figs. 2-4, 6-8) from the CDW-seeded branch or from the lowest state of Fig. 2(b).",
     )
     parser.add_argument(
         "--check-fig5-widths",
@@ -1381,13 +1386,6 @@ def main() -> None:
     if args.fig2_eq_line is not None:
         with jax.enable_x64():
             compute_fig2_eq_line(PeriodicLattice.tilted_8(), 3, 3, args.fig2_eq_line)
-        return
-
-    if args.pump_lowest:
-        with jax.enable_x64():
-            lattice = PeriodicLattice.tilted_8()
-            lowest = compute_pump_sweep(lattice, 3, 3, start="lowest")
-            plot_pump_start(compute_pump_sweep(lattice, 3, 3), lowest, HERE / "pump_start_u7_2101.pdf")
         return
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -1422,9 +1420,11 @@ def main() -> None:
         if 2 in figs:
             eq_data = compute_fig2_eq(lattice, n_up, n_dn, force=args.force and not args.only_plot)
         if figs & {2, 3, 6, 7, 8}:
-            sweep_data = compute_pump_sweep(lattice, n_up, n_dn, force=args.force and not args.only_plot)
+            sweep_data = compute_pump_sweep(lattice, n_up, n_dn, force=args.force and not args.only_plot, start=args.pump_start)
+            if args.pump_start == "lowest":
+                plot_pump_start(compute_pump_sweep(lattice, n_up, n_dn), sweep_data, HERE / "pump_start_2101.pdf")
         if 4 in figs:
-            freq_data = compute_fig4_freq(lattice, n_up, n_dn, force=args.force and not args.only_plot)
+            freq_data = compute_fig4_freq(lattice, n_up, n_dn, force=args.force and not args.only_plot, start=args.pump_start)
         if 5 in figs:
             ed_data = compute_fig5_ed_benchmark(force=args.force and not args.only_plot)
 
