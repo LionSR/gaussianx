@@ -84,6 +84,7 @@ from .observables import (
     mps_spin_correlations,
 )
 from .quimb_backend import DMRGResult, QuimbMPSBackend, QuimbMPSConfig, solve_dmrg2
+from .site_dicke import SiteDicke, SiteDickeObservables, SiteDickeState
 from .sites import (
     BosonSite,
     LocalSite,
@@ -121,6 +122,9 @@ __all__ = [
     "QuimbMPSBackend",
     "QuimbMPSConfig",
     "ReferenceSpinBosonDMRGResult",
+    "SiteDicke",
+    "SiteDickeObservables",
+    "SiteDickeState",
     "SpinBosonNGSMPSState",
     "SpinBosonObservables",
     "SpinBosonTDResult",
