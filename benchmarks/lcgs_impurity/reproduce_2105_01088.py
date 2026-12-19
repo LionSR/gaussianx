@@ -26,6 +26,9 @@ Usage::
     python benchmarks/lcgs_impurity/reproduce_2105_01088.py --cluster --stage dmrg
     python benchmarks/lcgs_impurity/reproduce_2105_01088.py --cluster --figs 1 2 3
     python benchmarks/lcgs_impurity/reproduce_2105_01088.py --cluster --figs 4 5 6 7
+
+    # Seed check of Figs. 1-3: shard k on the rotation seed of shard k + 3 (files *_seed3*).
+    python benchmarks/lcgs_impurity/reproduce_2105_01088.py --cluster --stage sgs --shard 0 --seed-shift 3
 """
 
 from __future__ import annotations
@@ -36,7 +39,7 @@ import math
 import os
 import pickle
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -85,6 +88,7 @@ class ReproConfig:
     dmrg_tol: float = 1.0e-10  # absolute energy change between half-sweeps
     siam_chunk: int = 16  # branch pairs per batch; bounds memory (about 0.5 GB per pair at L = 500)
     fit_threshold: float = 4.0e-5  # E(delta_H^2) fit window; the paper uses 2e-5
+    siam_seed_shift: int = 0  # shard k takes the rotation seed of shard k + shift (seed-sensitivity rerun)
     # Fig 4: SIAM + Wilson tail scaling collapse
     fig4_L_uni: int = 60
     fig4_L_wilson: int = 20
@@ -575,6 +579,11 @@ def _figs123_dir(cfg: ReproConfig) -> Path:
     return DATA_DIR / f"figs123_L{cfg.siam_L}"
 
 
+def _seed_tag(cfg: ReproConfig) -> str:
+    """File-name suffix of a seed-shifted rank growth; the DMRG scan and rank-1 states are shared."""
+    return f"_seed{cfg.siam_seed_shift}" if cfg.siam_seed_shift else ""
+
+
 def _sgs_plot_ranks(cfg: ReproConfig) -> tuple[int, ...]:
     return tuple(r for r in dict.fromkeys((1, 4, 8, cfg.siam_R_max)) if r <= cfg.siam_R_max)
 
@@ -623,7 +632,7 @@ def sgs_sequence(cfg: ReproConfig, ni: int, force: bool = False) -> dict[str, An
     Checkpointed after every rank, so a resubmitted job resumes at the next rank.
     """
     L, R_max, n_it = cfg.siam_L, cfg.siam_R_max, cfg.siam_n_list[ni]
-    out_path = _figs123_dir(cfg) / f"sgs_n{n_it}.npz"
+    out_path = _figs123_dir(cfg) / f"sgs_n{n_it}{_seed_tag(cfg)}.npz"
     ckpt_path = out_path.with_suffix(".ckpt")
     if out_path.exists() and not force:
         return dict(np.load(out_path))
@@ -637,7 +646,7 @@ def sgs_sequence(cfg: ReproConfig, ni: int, force: bool = False) -> dict[str, An
         rng.bit_generator.state = state.pop("rng")
         print(f"  n={n_it}: resuming after R={state['R']}")
     else:
-        rng = np.random.default_rng(100 + 37 * ni)
+        rng = np.random.default_rng(100 + 37 * ((ni + cfg.siam_seed_shift) % len(cfg.siam_n_list)))
         E, var = np.zeros(R_max), np.zeros(R_max)
         # The published R = 1 point is the paramagnetic RHF saddle; growth starts from UHF.
         E[0], var[0] = ref["E_rhf"], max(ref["var_rhf"], 1.0e-15)
@@ -739,7 +748,7 @@ def compute_figs123(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
     Missing shards (`siam_reference`, one `sgs_sequence` per n, `dmrg_scan`) are computed in-process;
     on a cluster run them as separate jobs with `--stage sgs --shard k` and `--stage dmrg` first.
     """
-    cache_path = DATA_DIR / f"figs123_L{cfg.siam_L}.npz"
+    cache_path = DATA_DIR / f"figs123_L{cfg.siam_L}{_seed_tag(cfg)}.npz"
     if cache_path.exists() and not force:
         print(f"[Figs 1-3] Loading cached {cache_path}")
         return dict(np.load(cache_path, allow_pickle=True))
@@ -2009,9 +2018,15 @@ def main() -> None:
         "(--shard indexes the n list), 'dmrg' runs the DMRG scan; 'all' computes what is missing and plots.",
     )
     parser.add_argument("--shard", type=int, default=0, help="Index into the n list for --stage sgs.")
+    parser.add_argument(
+        "--seed-shift",
+        type=int,
+        default=0,
+        help="Figs. 1-3 seed check: shard k uses the rotation seed of shard k + shift; results get a _seed<shift> suffix.",
+    )
     args = parser.parse_args()
     with jax.enable_x64(True):
-        cfg = make_config(args.cluster)
+        cfg = replace(make_config(args.cluster), siam_seed_shift=args.seed_shift)
         if args.stage == "sgs":
             sgs_sequence(cfg, args.shard, force=args.force)
         elif args.stage == "dmrg":
