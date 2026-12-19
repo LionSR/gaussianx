@@ -44,7 +44,7 @@ method: |-
   `thermal_mf_tv` solves the $2\times2$ bipartite Bloch mean-field problem directly ($L=18$, 41 temperatures in `1.67 s`). `igasampling_tv` uses vectorized imaginary-time TDVP with Metropolis–Hastings sampling. `rgasampling_tv_exact_or_mcmc` uses stratified real-time Krylov Boltzmann sampling. Exact diagonalization in momentum blocks covers $4\times4$ sites ($D=12{,}870$).
 
 modules: |-
-  `gaussianx.models.tv_beyond_mf` (`TVLatticeSpec`, `minimize_variance_flow`, `tdvp_real_time_orbitals`, `tdvp_imag_time_1rdm`, `select_krylov_orbitals`, `krylov_subspace_dimension`, `build_krylov_gram_matrices`, `solve_krylov_from_matrices`, `thermal_mf_tv`, `igasampling_tv`, `rgasampling_tv_exact_or_mcmc`, `exact_tv_ed`), `gaussianx.operator.contraction` (`hamiltonian_squared_matrix`, `slater_tv_variance`), `gaussianx.vqs.gaussian_sum` (`SlaterKet`, `GaussianSum`) · **Benchmark script:** [reproduce_2611_19313.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/reproduce_2611_19313.py)
+  `gaussianx.models.tv_beyond_mf` (`TVLatticeSpec`, `minimize_variance`, `tdvp_real_time_orbitals`, `tdvp_imag_time_1rdm`, `select_krylov_orbitals`, `krylov_subspace_dimension`, `build_krylov_gram_matrices`, `solve_krylov_from_matrices`, `thermal_mf_tv`, `igasampling_tv`, `rgasampling_tv_exact_or_mcmc`, `exact_tv_ed`), `gaussianx.operator.contraction` (`hamiltonian_squared_matrix`, `slater_tv_variance`), `gaussianx.vqs.gaussian_sum` (`SlaterKet`, `GaussianSum`) · **Benchmark script:** [reproduce_2611_19313.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/reproduce_2611_19313.py)
 
 compute: |-
   Single CPU workstation (float64, 4 CPU threads) · ~3–5 min total for all 14 numerical figures (full $L = 4\text{–}18$ thermal MF in seconds; $L \le 10$ `iGasampling` at $12 \times 320\text{–}420$ samples; $4 \times 4$ `rGasampling` and Krylov `max_dim` $\le 64$) · pass `--cluster` on GPU/HPC for $L \le 18$, $32 \times 2000$ samples, and $Jt_{\max} \le 320$.
@@ -81,7 +81,7 @@ content:
   - ledger:
       rows:
         - refs: [fig1]
-          description: Constrained Riemannian variance-minimization flow ($L = 4$) and system-size scaling ($L = 4, 6, 8, 10$, $V/J = 1$)
+          description: Minimum variance at fixed energy ($L = 4$) and system-size scaling ($L = 4, 6, 8, 10$, $V/J = 1$)
           tags: [partial]
           limits: [seeds]
           detail: Panel (b) at L = 6, 8, 10
@@ -162,7 +162,7 @@ content:
           tags: [schematic]
 
   - text: |-
-      This page compares all 14 numerical figures of Cruz, Cirac, and Wild ([arXiv:2611.19313](https://arxiv.org/abs/2611.19313)) for the half-filled 2D spinless $t\text{--}V$ model on periodic square lattices using `gaussianx.models.tv_beyond_mf`. The module evaluates exact $O(N^2)$ energy variance and Levitov–Lesovik staggered cumulants $(M_2, U_4)$, and runs constrained Riemannian variance-minimization flow on the Slater Grassmannian. It builds real-time TDVP Krylov subspaces $V_\Psi$ with stabilized Hermitian Gram projection and exact Layer-2 `hamiltonian_squared_matrix`. For finite temperature, it provides exact $2\times 2$ bipartite Bloch mean-field (`thermal_mf_tv`, running $L = 18$ across 41 temperatures in `1.67 s`). It also includes vectorized imaginary-time TDVP Metropolis–Hastings sampling (`igasampling_tv`) and stratified real-time Krylov Boltzmann sampling (`rgasampling_tv_exact_or_mcmc`). A momentum-blocked exact diagonalization solver handles $4\times 4$ ($D = 12{,}870$).
+      This page compares all 14 numerical figures of Cruz, Cirac, and Wild ([arXiv:2611.19313](https://arxiv.org/abs/2611.19313)) for the half-filled 2D spinless $t\text{--}V$ model on periodic square lattices using `gaussianx.models.tv_beyond_mf`. The module evaluates exact $O(N^2)$ energy variance and Levitov–Lesovik staggered cumulants $(M_2, U_4)$, and runs variance minimization at fixed energy on the Slater Grassmannian. It builds real-time TDVP Krylov subspaces $V_\Psi$ with stabilized Hermitian Gram projection and exact Layer-2 `hamiltonian_squared_matrix`. For finite temperature, it provides exact $2\times 2$ bipartite Bloch mean-field (`thermal_mf_tv`, running $L = 18$ across 41 temperatures in `1.67 s`). It also includes vectorized imaginary-time TDVP Metropolis–Hastings sampling (`igasampling_tv`) and stratified real-time Krylov Boltzmann sampling (`rgasampling_tv_exact_or_mcmc`). A momentum-blocked exact diagonalization solver handles $4\times 4$ ($D = 12{,}870$).
 
   - divider: true
 
@@ -180,7 +180,7 @@ content:
         image: cruz_2026_beyond_mf/repro_2611_fig1_minvar.webp
         alt: gaussianx 2611.19313 Fig. 1
       result: |-
-        The flow `minimize_variance_flow` conserves mean energy to $< 10^{-9}$ and purity to $\|P^2 - P\|_\infty < 10^{-12}$. On $4\times 4$, it lowers the energy variance from up to `21.19` down to `0.38–1.8` ($E_{G0} = -15.160$, median $\operatorname{Var}(H)/N = 0.072$). Across $L = 4, 6, 8, 10$, it tracks the $O(1)$ variance-density plateau. Using fewer local random seeds per energy bin on $L = 6\text{–}10$ leaves a slightly higher upper envelope than dense cluster sampling.
+        The data shown come from a gradient flow stopped after 60 to 160 steps, before convergence, so these variances are upper bounds. They have not yet been recomputed with `minimize_variance`, which now runs to convergence. The flow conserves mean energy to $< 10^{-9}$ and purity to $\|P^2 - P\|_\infty < 10^{-12}$. On $4\times 4$, it lowers the energy variance from up to `21.19` down to `0.38–1.8` ($E_{G0} = -15.160$, median $\operatorname{Var}(H)/N = 0.072$). Across $L = 4, 6, 8, 10$, it tracks the $O(1)$ variance-density plateau. Using fewer local random seeds per energy bin on $L = 6\text{–}10$ leaves a slightly higher upper envelope than dense cluster sampling.
 
   - divider: true
 

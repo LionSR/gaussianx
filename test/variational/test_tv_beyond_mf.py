@@ -12,7 +12,7 @@ from gaussianx.models.tv_beyond_mf import (
     exact_tv_ed,
     igasampling_tv,
     krylov_m2_expectation,
-    minimize_variance_flow,
+    minimize_variance,
     random_half_filled_slater,
     select_krylov_orbitals,
     slater_fock_amplitudes,
@@ -76,8 +76,8 @@ def test_tv_energy_variance_moments_match_ed_machine_precision():
         assert abs(ent_fast - proj["sub_entropy"]) < 1e-12
 
 
-def test_variance_flow_lowers_variance_at_fixed_energy():
-    """The constrained flow keeps the energy and the purity while the variance drops."""
+def test_minimum_variance_at_fixed_energy():
+    """The constrained minimization converges and keeps the energy and the purity while the variance drops."""
     with jax.enable_x64():
         spec = TVLatticeSpec(Lx=4, Ly=4, J=1.0, V=1.0)
         adj = spec.adjacency
@@ -88,7 +88,8 @@ def test_variance_flow_lowers_variance_at_fixed_energy():
         E0, _ = tv_energy_and_mf(P0, adj, J=spec.J, V=spec.V)
         var0 = float(tv_variance_pure(P0, adj, edges, J=spec.J, V=spec.V))
 
-        opt = minimize_variance_flow(P0, spec, max_steps=150)
+        opt = minimize_variance(P0, spec)
+        assert opt.converged
         P_opt, var_opt, E_opt = opt.value, opt.objective, opt.aux["energy"]
         assert abs(float(E_opt) - float(E0)) < 1e-9
         assert float(var_opt) < 0.7 * var0

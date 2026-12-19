@@ -1,6 +1,6 @@
 """Reproduce all 14 numerical figures of Cruz, Cirac & Wild (arXiv:2611.19313).
 
-Uses `gaussianx.models.tv_beyond_mf` (constrained Riemannian variance flow,
+Uses `gaussianx.models.tv_beyond_mf` (minimum variance at fixed energy,
 real-time TDVP Krylov subspace |mu_Psi>, thermal Gaussian mean-field,
 vectorized iGasampling / rGasampling, and momentum-blocked 4x4 Fock ED).
 
@@ -32,7 +32,7 @@ from gaussianx.models.tv_beyond_mf import (
     krylov_m2_expectation,
     krylov_m2_matrix,
     krylov_subspace_dimension,
-    minimize_variance_flow,
+    minimize_variance,
     orbitals_from_1rdm,
     random_half_filled_slater,
     rgasampling_tv_exact_or_mcmc,
@@ -90,7 +90,7 @@ def _sample_it_states(spec: TVLatticeSpec, n_seeds: int, taus: np.ndarray, seed0
 
 
 def compute_ed_and_minvar(force: bool = False):
-    """Compute exact 4x4 ED and constrained variance-flow data for Figs. 1 & 2."""
+    """Compute exact 4x4 ED and minimum-variance data for Figs. 1 & 2."""
     ed_path = DATA_DIR / "ed_4x4_V1.npz"
     spec4 = TVLatticeSpec(4, 4, J=1.0, V=1.0)
     ed = exact_tv_ed(spec4, compute_sub_entropy=True)
@@ -106,7 +106,7 @@ def compute_ed_and_minvar(force: bool = False):
     if not force and mv_path.exists():
         return ed, dict(np.load(mv_path, allow_pickle=True))
 
-    print("[2611] Computing Figs. 1-2: constrained Riemannian variance flow (L=4,6,8,10)...")
+    print("[2611] Computing Figs. 1-2: minimum variance at fixed energy (L=4,6,8,10)...")
     t0 = time.perf_counter()
     # L=4 dense sweep for Fig. 1(a) & Fig. 2
     taus4 = np.array([0.0, 0.05, 0.12, 0.25, 0.45, 0.75, 1.2, 2.0, 3.5])
@@ -118,7 +118,7 @@ def compute_ed_and_minvar(force: bool = False):
     P4_opt_mid = None
     best_mid_dist = 1e9
     for idx in range(len(P4_init)):
-        opt = minimize_variance_flow(jnp.asarray(P4_init[idx]), spec4, max_steps=160, grad_tol=1e-5)
+        opt = minimize_variance(jnp.asarray(P4_init[idx]), spec4)
         P_o, v_o, e_o = opt.value, opt.objective, opt.aux["energy"]
         converged4.append(bool(opt.converged))
         E4_opt.append(float(e_o))
@@ -163,13 +163,13 @@ def compute_ed_and_minvar(force: bool = False):
         "ed_fock_probs": ed_probs,
         "ed_ipr": ed_ipr,
     }
-    for L, n_s, m_it in [(6, 5, 100), (8, 4, 80), (10, 3, 60)]:
+    for L, n_s in [(6, 5), (8, 4), (10, 3)]:
         sp = TVLatticeSpec(L, L, J=1.0, V=1.0)
         taus_l = np.array([0.0, 0.08, 0.2, 0.45, 0.9, 1.8, 3.2])
         Pi, Ei, Vi, eg0, _ = _sample_it_states(sp, n_seeds=n_s, taus=taus_l, seed0=100 * L)
         eo_l, vo_l, converged = [], [], []
         for idx in range(len(Pi)):
-            opt = minimize_variance_flow(jnp.asarray(Pi[idx]), sp, max_steps=m_it, grad_tol=2e-5)
+            opt = minimize_variance(jnp.asarray(Pi[idx]), sp)
             eo_l.append(float(opt.aux["energy"]))
             vo_l.append(float(opt.objective))
             converged.append(bool(opt.converged))
@@ -514,7 +514,7 @@ def plot_all_figures(ed: dict, mv: dict, kr: dict, cn: dict):
     style()
     cmap_mag = plt.cm.magma_r
 
-    # --- Fig. 1: Variance flow before/after (a) and system-size collapse (b) ---
+    # --- Fig. 1: Variance before/after minimization (a) and system-size collapse (b) ---
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.6, 3.6))
     E_ed0, E_ed1 = float(ed["evals"][0]), float(ed["evals"][1])
     ax1.axvspan(E_ed0, E_ed1, color="0.90", zorder=0)
