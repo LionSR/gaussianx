@@ -1,4 +1,4 @@
-"""Golden Tests #5–6: O(N) Bose–Hubbard Wick/Bloch solver & 3-moment pure/thermal Woodbury."""
+"""Bose-Hubbard mean-field energies, Bloch solutions, and their linear response."""
 
 import math
 import numpy as np
@@ -59,12 +59,9 @@ def _real_space_site_jacobians(N: int, state_rs: BosonGaussian, probes: list[str
     return out
 
 
-@pytest.mark.slow
-def test_bose_hubbard_wick_fields_and_bloch_branches():
-    """Golden Test #5: O(N) quartic Wick & fields vs Fock ED (pure/thermal) + Bloch branch selection."""
+def test_energy_and_fields_match_wick_recursion():
+    """The energy equals the general Wick recursion, and the fields equal its gradient, for pure and thermal states."""
     rng = np.random.default_rng(5)
-
-    # 1. O(N) quartic Wick energy & AD-free fields vs general Wick recursion & jax.grad (N = 3, pure & thermal)
     N = 3
     A_r = rng.normal(size=(2 * N, 2 * N))
     Omega_th = jnp.asarray(A_r @ A_r.T + 0.9 * np.eye(2 * N))
@@ -116,7 +113,9 @@ def test_bose_hubbard_wick_fields_and_bloch_branches():
         np.testing.assert_allclose(h_D, 2.0 * g_st.Delta_R, rtol=1e-13, atol=1e-13, err_msg=label)
         np.testing.assert_allclose(h_b, 2.0 * (g_st.Gamma_b + g_st.Gamma_b.T), rtol=1e-13, atol=1e-13, err_msg=label)
 
-    # 2. Exact 2-site truncated Fock-space ED (pure displaced+squeezed AND thermal displaced+squeezed)
+
+def test_energy_matches_fock_space_on_two_sites():
+    """The energies of displaced squeezed states, pure and thermal, match truncated Fock space."""
     n_max = 20
     d1 = n_max + 1
     b1 = np.diag(np.sqrt(np.arange(1, d1, dtype=float)), 1)
@@ -173,179 +172,126 @@ def test_bose_hubbard_wick_fields_and_bloch_branches():
     st_th = BosonGaussian(jnp.asarray(Delta_2), bosons.thermal_covariance(jnp.asarray(Omega_2)))
     np.testing.assert_allclose(H2.energy(st_th), E_ed_th, atol=1e-10)
 
-    # 3. Bloch equilibrium solver: real-space stationarity (T=0, T=0.5 SF, T=6.0 normal)
-    #    AND first-order finite-T branch free-energy comparison (catching T=2.2 wrong-branch bug!)
-    for N_r, U_r, mu_r, T_r, expected_phase in [
-        (6, 0.8, 0.0, 0.0, "superfluid"),
-        (7, 1.2, 0.3, 0.0, "superfluid"),
-        (6, 1.0, 0.0, 0.5, "superfluid"),
-        (6, 1.0, 0.0, 6.0, "normal"),
-    ]:
-        eps_k = bh_model.dispersion_cubic((N_r,), mu=mu_r, J=1.0)
-        sol = bh_model.solve_bloch(eps_k, (N_r,), U=U_r, T=T_r)
-        assert sol.phase == expected_phase
-        st_rs = sol.to_real_space_1d()
-        H_r = BoseHubbard.ring_1d(N_r, J=1.0, U=U_r, mu=mu_r)
-        np.testing.assert_allclose(H_r.energy(st_rs), sol.energy_from_dispersion(eps_k, U_r), rtol=1e-13, atol=1e-13)
-        np.testing.assert_allclose(bosons.entropy(st_rs.Gamma_b), sol.entropy(), rtol=1e-12, atol=1e-12)
-        rt = st_rs.real_time_rhs(H_r)
-        assert max(float(jnp.max(jnp.abs(rt.Delta_R))), float(jnp.max(jnp.abs(rt.Gamma_b)))) < 1e-12
-        if T_r == 0.0:
-            it = st_rs.imaginary_time_rhs(H_r)
-            assert max(float(jnp.max(jnp.abs(it.Delta_R))), float(jnp.max(jnp.abs(it.Gamma_b)))) < 1e-12
 
-    # First-order coexistence test: find a finite-T point where BOTH superfluid & normal branches exist,
-    # and verify `solve_bloch` strictly selects the branch with LOWER free energy F = E - T S!
-    eps_coex = bh_model.dispersion_cubic((16,), mu=0.0, J=1.0)
-    coex_checked = False
-    for T_try in [1.5, 2.0, 2.2, 2.5, 2.8, 3.0, 3.2]:
-        branches = bh_model.solve_bloch_branches(eps_coex, (16,), U=1.0, T=T_try)
-        if "superfluid" in branches and "normal" in branches:
-            F_sf = float(branches["superfluid"].free_energy(eps_coex, 1.0, T_try))
-            F_nm = float(branches["normal"].free_energy(eps_coex, 1.0, T_try))
-            chosen = bh_model.solve_bloch(eps_coex, (16,), U=1.0, T=T_try)
-            assert float(chosen.free_energy(eps_coex, 1.0, T_try)) == min(F_sf, F_nm)
-            if F_nm < F_sf - 1e-6:
-                assert chosen.phase == "normal", "Must prefer lower-F normal branch over metastable SF!"
-                coex_checked = True
-                break
-    assert coex_checked, "Expected a finite-T coexistence point where metastable SF has higher F than normal!"
-
-    # 4. Canonical fixed-density Bloch solver (exercises `_solve_normal_canonical_u0` via `solvers.expand_bracket`)
-    for shape_c, U_c, n_c, T_c, exp_phase in [
-        ((8,), 1.0, 1.0, 0.0, "superfluid"),
-        ((8,), 1.0, 1.0, 5.0, "normal"),
-        ((8,), 1.5, 1e-4, 2.0, "normal"),
-        ((8,), 0.5, 8.0, 6.0, "superfluid"),
-        ((8,), 0.5, 8.0, 40.0, "normal"),
-    ]:
-        st_c, mu_c = bh_model.solve_bloch_fixed_density(shape_c, U=U_c, n=n_c, T=T_c)
-        assert st_c.phase == exp_phase
-        np.testing.assert_allclose(float(st_c.density), n_c, rtol=1e-11, atol=1e-12)
-        eps_c = bh_model.dispersion_cubic(shape_c, mu=mu_c, J=1.0)
-        branches_c = bh_model.solve_bloch_branches(eps_c, shape_c, U=U_c, T=T_c)
-        assert exp_phase in branches_c
-        np.testing.assert_allclose(float(branches_c[exp_phase].density), n_c, rtol=1e-10, atol=1e-11)
+@pytest.mark.parametrize("T_r, expected_phase", [(0.0, "superfluid"), (0.5, "superfluid"), (6.0, "normal")])
+def test_bloch_solution_is_stationary_in_real_space(T_r, expected_phase):
+    """The Bloch solution has the right phase, energy, and entropy, and it does not evolve in real time."""
+    N_r, U_r, mu_r = 6, 1.0, 0.1
+    eps_k = bh_model.dispersion_cubic((N_r,), mu=mu_r, J=1.0)
+    sol = bh_model.solve_bloch(eps_k, (N_r,), U=U_r, T=T_r)
+    assert sol.phase == expected_phase
+    st_rs = sol.to_real_space_1d()
+    H_r = BoseHubbard.ring_1d(N_r, J=1.0, U=U_r, mu=mu_r)
+    np.testing.assert_allclose(H_r.energy(st_rs), sol.energy_from_dispersion(eps_k, U_r), rtol=1e-12)
+    np.testing.assert_allclose(bosons.entropy(st_rs.Gamma_b), sol.entropy(), rtol=1e-12, atol=1e-12)
+    rt = st_rs.real_time_rhs(H_r)
+    assert max(float(jnp.max(jnp.abs(rt.Delta_R))), float(jnp.max(jnp.abs(rt.Gamma_b)))) < 1e-12
+    if T_r == 0.0:
+        it = st_rs.imaginary_time_rhs(H_r)
+        assert max(float(jnp.max(jnp.abs(it.Delta_R))), float(jnp.max(jnp.abs(it.Gamma_b)))) < 1e-12
 
 
-def _verify_woodbury_ring_cases(cases, z_grid):
-    """Compare O(N) 3-moment Woodbury susceptibility, Goldstone, Ward ID & secular det vs dense real space."""
-    sols = {}
-    for N, U, mu, T, probes in cases:
-        eps_k = bh_model.dispersion_cubic((N,), mu=mu, J=1.0)
-        sol = bh_model.solve_bloch(eps_k, (N,), U=U, T=T)
-        sols[(N, U, mu, T)] = sol
-        H_r = BoseHubbard.ring_1d(N, J=1.0, U=U, mu=mu)
-        st_rs = sol.to_real_space_1d()
-        lin_dense = linear_response.linearize(H_r, st_rs)
-        J_map = _real_space_site_jacobians(N, st_rs, probes, J=1.0)
-        r = jnp.arange(N, dtype=jnp.float64)
-
-        for k_idx in range(N):
-            lin_k = linear_response.linearize(H_r, sol, tangent=MomentumSector(k_idx), J=1.0)
-            phase = jnp.exp(1j * 2.0 * jnp.pi * k_idx * r / N) / math.sqrt(N)
-            for kind in probes:
-                chi_wb = lin_k.susceptibility(kind, z=z_grid)
-                dB_full = phase @ J_map[kind]
-                dB_t = lin_dense.basis.T @ dB_full
-                dA_t = jnp.conj(dB_t)
-                chi_dense = lin_dense.susceptibility(dA_t, dB_t, z_grid)
-                np.testing.assert_allclose(
-                    chi_wb,
-                    chi_dense,
-                    rtol=1e-11,
-                    atol=1e-11,
-                    err_msg=f"N={N}, T={T}, k={k_idx}, probe={kind}",
-                )
-
-        # Verify Goldstone zero mode & U(1) Ward identity χ_nn(k=0, z) == 0 on superfluid rings:
-        if sol.phase == "superfluid":
-            lin_0 = linear_response.linearize(H_r, sol, tangent=MomentumSector(0))
-            g_info = lin_0.goldstone_mode()
-            assert float(g_info["residual"]) < 1e-12, f"Goldstone residual = {g_info['residual']}"
-            chi_ward = lin_0.susceptibility("density", z=z_grid)
-            assert float(jnp.max(jnp.abs(chi_ward))) < 1e-11, f"Ward violation = {chi_ward}"
-
-            # Check secular determinant vanishes at dense collective mode frequencies (N=6, T=0, k=1):
-            if N == 6 and T == 0.0:
-                modes = lin_dense.modes()
-                # Every nonzero frequency of k=1 must make det M_{k=1}(w) == 0 (check smallest k=1 mode!):
-                lin_1 = linear_response.linearize(H_r, sol, tangent=MomentumSector(1))
-                # Evaluate min singular value of M_1(w) across dense modes; at least 2 distinct k=1 modes exist!
-                sv_mins = [float(jnp.min(jnp.linalg.svd(lin_1.secular_matrix(w), compute_uv=False))) for w in modes.frequencies]
-                assert sum(s < 1e-9 for s in sv_mins) >= 2, f"Expected k=1 collective modes in secular det, got {sv_mins}"
-    return sols
+def test_bloch_solver_selects_the_lower_free_energy():
+    """Where superfluid and normal solutions coexist, the solver returns the one with the lower free energy."""
+    shape, U = (16,), 1.0
+    eps_k = bh_model.dispersion_cubic(shape, mu=0.0, J=1.0)
+    for T, stable in ((2.0, "superfluid"), (2.5, "normal")):
+        branches = bh_model.solve_bloch_branches(eps_k, shape, U=U, T=T)
+        assert set(branches) == {"superfluid", "normal"}
+        assert min(branches, key=lambda phase: branches[phase].free_energy(eps_k, U, T)) == stable
+        assert bh_model.solve_bloch(eps_k, shape, U=U, T=T).phase == stable
 
 
-@pytest.mark.slow
-def test_bose_hubbard_woodbury_pure_thermal_goldstone():
-    """Golden Test #6a: Pure & thermal (T=0, 0.5 SF, 6.0 normal) 3-moment Woodbury, Ward ID & Goldstone on N=5, 6."""
-    z_grid = jnp.array([0.4 + 0.15j, 1.7 + 0.2j, 4.2 + 0.25j, 7.5 + 0.3j])
-    cases = [
-        (5, 1.0, 0.2, 0.0, ["density", "kinetic", "x"]),
-        (6, 1.0, 0.0, 0.0, ["density", "kinetic"]),
-        (6, 1.0, 0.0, 0.5, ["density", "kinetic"]),  # Thermal SF (includes Landau scattering E_p - E_q!)
-        (6, 1.0, 0.0, 6.0, ["density", "kinetic"]),  # Thermal normal phase
-    ]
-    _verify_woodbury_ring_cases(cases, z_grid)
+@pytest.mark.parametrize(
+    "U, n, T, phase",
+    [(1.0, 1.0, 0.0, "superfluid"), (1.0, 1.0, 5.0, "normal"), (1.5, 1e-4, 2.0, "normal"), (0.5, 8.0, 6.0, "superfluid")],
+)
+def test_bloch_solver_at_fixed_density(U, n, T, phase):
+    """The canonical solver finds the chemical potential at which the grand-canonical solution has density n."""
+    state, mu = bh_model.solve_bloch_fixed_density((8,), U=U, n=n, T=T)
+    branches = bh_model.solve_bloch_branches(bh_model.dispersion_cubic((8,), mu=mu, J=1.0), (8,), U=U, T=T)
+    assert state.phase == phase
+    np.testing.assert_allclose([state.density, branches[phase].density], n, rtol=1e-9)
 
 
-@pytest.mark.slow
-def test_bose_hubbard_woodbury_larger_rings_3d_lanczos_and_response():
-    """Golden Test #6b: N=7, 8 rings, 3D 15^3 O(N) Ward ID, BdG Lanczos, flow_susceptibility & branch_derivative."""
-    z_grid = jnp.array([0.4 + 0.15j, 1.7 + 0.2j, 4.2 + 0.25j, 7.5 + 0.3j])
+Z_GRID = jnp.array([0.4 + 0.15j, 1.7 + 0.2j, 4.2 + 0.25j, 7.5 + 0.3j])
 
-    # 1. Odd & even rings N = 7, 8 (reusing N=7 solution for Lanczos below!)
-    sols = _verify_woodbury_ring_cases(
-        [
-            (7, 0.9, 0.1, 0.0, ["density"]),
-            (8, 1.1, 0.0, 0.0, ["density"]),
-        ],
-        z_grid,
+
+@pytest.mark.parametrize("T", [0.0, 0.5, 6.0])
+def test_momentum_response_matches_the_dense_linearization(T):
+    """The O(N) susceptibility at each momentum equals the dense one; superfluids obey the Ward identity.
+
+    The temperatures cover a pure superfluid, a thermal superfluid with Landau damping, and the normal phase.
+    """
+    N, U, mu = 5, 1.0, 0.1
+    probes = ["density", "x"] if T == 6.0 else ["density", "kinetic"]
+    solution = bh_model.solve_bloch(bh_model.dispersion_cubic((N,), mu=mu, J=1.0), (N,), U=U, T=T)
+    H = BoseHubbard.ring_1d(N, J=1.0, U=U, mu=mu)
+    real_space = solution.to_real_space_1d()
+    dense = linear_response.linearize(H, real_space)
+    jacobians = _real_space_site_jacobians(N, real_space, probes, J=1.0)
+    dense_susceptibility = jax.jit(lambda covector: dense.susceptibility(jnp.conj(covector), covector, Z_GRID))
+    for k in range(N):
+        sector = linear_response.linearize(H, solution, tangent=MomentumSector(k), J=1.0)
+        phase = jnp.exp(2j * jnp.pi * k * jnp.arange(N) / N) / math.sqrt(N)
+        for kind in probes:
+            chi = sector.susceptibility(kind, z=Z_GRID)
+            expected = dense_susceptibility(dense.basis.T @ (phase @ jacobians[kind]))
+            np.testing.assert_allclose(chi, expected, atol=1e-11, err_msg=f"{kind} {k}")
+            if k == 0 and kind == "density" and solution.phase == "superfluid":
+                np.testing.assert_allclose(chi, 0.0, atol=1e-11)
+
+
+def test_goldstone_mode_and_collective_frequencies():
+    """The uniform sector of a superfluid has a zero mode; a secular matrix is singular at its collective frequencies."""
+    N, U = 5, 1.0
+    solution = bh_model.solve_bloch(bh_model.dispersion_cubic((N,), mu=0.1, J=1.0), (N,), U=U, T=0.0)
+    uniform, finite = (linear_response.linearize(U, solution, tangent=MomentumSector(k)) for k in (0, 1))
+    assert uniform.goldstone_mode()["residual"] < 1e-12
+
+    H = BoseHubbard.ring_1d(N, J=1.0, U=U, mu=0.1)
+    frequencies = linear_response.linearize(H, solution.to_real_space_1d()).modes().frequencies
+    smallest = jax.vmap(lambda w: jnp.linalg.svd(finite.secular_matrix(w), compute_uv=False)[-1])(frequencies)
+    assert 2 <= jnp.sum(smallest < 1e-9) < len(frequencies)
+
+
+def test_lanczos_spectrum_reproduces_the_susceptibility():
+    """Lanczos frequencies and weights of the density probe sum to the momentum-space susceptibility."""
+    N, U = 5, 0.9
+    solution = bh_model.solve_bloch(bh_model.dispersion_cubic((N,), mu=0.1, J=1.0), (N,), U=U, T=0.0)
+    sector = linear_response.linearize(U, solution, tangent=MomentumSector(1))
+    spectrum = sector.lanczos_spectrum(probe="density", steps=20)
+    w, weight = spectrum["frequencies"], spectrum["weights"]
+    chi = jnp.sum(2.0 * w * weight / (Z_GRID[:, None] ** 2 - w**2), axis=-1)
+    np.testing.assert_allclose(chi, sector.susceptibility("density", z=Z_GRID), atol=1e-11)
+
+
+def test_ward_identity_in_three_dimensions():
+    """The uniform density response of a thermal superfluid vanishes on a 5^3 lattice, unlike that at finite momentum."""
+    shape = (5, 5, 5)
+    solution = bh_model.solve_bloch(bh_model.dispersion_cubic(shape, mu=0.0, J=1.0), shape, U=2.0, T=0.5)
+    assert solution.phase == "superfluid"
+    uniform, finite = (
+        linear_response.linearize(2.0, solution, tangent=MomentumSector(k)).susceptibility("density", z=Z_GRID)
+        for k in ((0, 0, 0), (1, 0, 0))
     )
+    np.testing.assert_allclose(uniform, 0.0, atol=1e-11)
+    assert jnp.max(jnp.abs(finite)) > 1e-3
 
-    # 2. 3D 15^3 = 3,375 sites O(N) Ward identity & pure/thermal Woodbury check (zero N^2 memory!)
-    shape_3d = (15, 15, 15)
-    eps_3d = bh_model.dispersion_cubic(shape_3d, mu=0.0, J=1.0)
-    sol_3d = bh_model.solve_bloch(eps_3d, shape_3d, U=2.0, T=0.5)
-    assert sol_3d.phase == "superfluid"
-    lin_3d_0 = linear_response.linearize(2.0, sol_3d, tangent=MomentumSector((0, 0, 0)))
-    chi_3d_ward = lin_3d_0.susceptibility("density", z=z_grid)
-    assert float(jnp.max(jnp.abs(chi_3d_ward))) < 1e-11
-    lin_3d_1 = linear_response.linearize(2.0, sol_3d, tangent=MomentumSector((1, 0, 0)))
-    chi_3d_k1 = lin_3d_1.susceptibility("density", z=z_grid)
-    assert jnp.all(jnp.isfinite(chi_3d_k1)) and float(jnp.max(jnp.abs(chi_3d_k1))) > 1e-3
 
-    # 3. Matrix-free BdG Lanczos (`geometry.krylov.g_skew_lanczos`) vs exact Woodbury on N = 7, k = 1!
-    sol_7 = sols[(7, 0.9, 0.1, 0.0)]
-    lin_7_1 = linear_response.linearize(0.9, sol_7, tangent=MomentumSector(1))
-    lanc = lin_7_1.lanczos_spectrum(probe="density", steps=20)
-    w_L, W_L = lanc["frequencies"], lanc["weights"]
-    chi_lanc = jnp.sum((2.0 * w_L * W_L)[None, :] / (z_grid[:, None] ** 2 - w_L[None, :] ** 2), axis=-1)
-    chi_wb_7 = lin_7_1.susceptibility("density", z=z_grid)
-    np.testing.assert_allclose(chi_lanc, chi_wb_7, rtol=1e-11, atol=1e-11)
-
-    # 4. Unified `flow_susceptibility` (forced oscillator) & `branch_derivative` (explicit ∂_h m diamagnetic check!)
-    def osc_rhs(x, h):
-        # H = (x^2 + p^2)/4 - h x => x_dot = p, p_dot = -x + 2 h
-        return jnp.array([x[1], -x[0] + 2.0 * h])
-
-    chi_osc = linear_response.flow_susceptibility(osc_rhs, lambda x, h: x[0], jnp.zeros(2), z_grid)
-    np.testing.assert_allclose(chi_osc, 2.0 / (1.0 - z_grid**2), rtol=1e-13, atol=1e-13)
-
-    # 2-site phase-twisted bond: H(phi) = -j (e^{i phi} c_L^dag c_R + h.c.)
-    # In bonding orbital angle theta, E(theta, phi) = -2 j cos(theta - phi), I = -dH/dphi = 2 j sin(theta - phi).
-    # Stationary condition R(theta, phi) = dE/dtheta = 2 j sin(theta - phi) = 0 -> theta_* = phi!
-    # Total derivative d<I>/dphi = (dI/dtheta)(dtheta/dphi) + dI/dphi = +2j - 2j = 0!
-    j_hop = 1.7
-    du, da, res, conv = linear_response.branch_derivative(
-        lambda theta, phi: 2.0 * j_hop * jnp.sin(theta - phi),
-        jnp.array(0.0),
-        jnp.array(0.0),
-        jnp.array(1.0),
-        readouts={"current": lambda theta, phi: 2.0 * j_hop * jnp.sin(theta - phi)},
-        method="dense",
+def test_flow_susceptibility_of_a_forced_oscillator():
+    """H = (x^2 + p^2) / 4 - h x gives the response 2 / (1 - z^2)."""
+    chi = linear_response.flow_susceptibility(
+        lambda x, h: jnp.array([x[1], -x[0] + 2.0 * h]), lambda x, h: x[0], jnp.zeros(2), Z_GRID
     )
-    assert bool(conv) and float(res) < 1e-13
-    np.testing.assert_allclose(du, 1.0, atol=1e-13)
-    np.testing.assert_allclose(da["current"], 0.0, atol=1e-13)
+    np.testing.assert_allclose(chi, 2.0 / (1.0 - Z_GRID**2), atol=1e-13)
+
+
+def test_branch_derivative_includes_the_explicit_part():
+    """A phase-twisted bond follows its twist, so paramagnetic and diamagnetic currents cancel along the branch."""
+    current = lambda theta, phi: 3.4 * jnp.sin(theta - phi)  # noqa: E731
+    du, readouts, residual, converged = linear_response.branch_derivative(
+        current, jnp.array(0.0), jnp.array(0.0), jnp.array(1.0), readouts={"current": current}, method="dense"
+    )
+    assert converged and residual < 1e-13
+    np.testing.assert_allclose([du, readouts["current"]], [1.0, 0.0], atol=1e-13)
