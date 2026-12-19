@@ -1,4 +1,7 @@
-"""Root-finding and one-dimensional minimization solvers for real-valued JAX functions."""
+"""Root-finding, fixed-point and one-dimensional minimization solvers for JAX functions."""
+
+from dataclasses import dataclass
+from typing import Any, NamedTuple
 
 import equinox as eqx
 import jax
@@ -6,8 +9,93 @@ import jax.numpy as jnp
 import lineax as lx
 import numpy as np
 import optimistix as optx
+from jax import Array
 
 from . import dynamics
+from ._compat import replace
+from .geometry.tangent import real_chart
+
+
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True, slots=True, eq=False)
+class SolveResult:
+    """Result of a compiled iterative solver: fixed points and minimizers alike.
+
+    No compiled solver raises. Read `converged`, or call `checked` on the host.
+
+    Attributes
+    ----------
+    value : PyTree
+        Final iterate, e.g. a variational state.
+    residual : Array
+        Final stationarity residual (e.g. `max |grad_R|` or `max |fn(x) - x|`).
+    steps : Array
+        Number of accepted iterations.
+    converged : Array
+        Boolean convergence flag.
+    objective : Array, optional
+        Scalar objective (energy or free energy) at `value`; `None` for a fixed point.
+    aux : Any, optional
+        Solver diagnostics.
+    """
+
+    value: Any
+    residual: Array
+    steps: Array
+    converged: Array
+    objective: Array | None = None
+    aux: Any = None
+
+    def checked(self) -> "SolveResult":
+        """Return this result with Python `residual` and `steps`, or raise `RuntimeError` if it did not converge.
+
+        The message quotes the residual and every scalar entry of a dictionary `aux`.
+        A batched result raises unless every entry converged.
+        """
+        residual, steps, converged = (
+            v.tolist()
+            for v in jax.device_get((self.residual, self.steps, self.converged))
+        )
+        if not np.all(converged):
+            aux = self.aux if isinstance(self.aux, dict) else {}
+            scalars = {k: v for k, v in aux.items() if jnp.ndim(v) == 0}
+            detail = {"residual": residual, **jax.device_get(scalars)}
+            raise RuntimeError(
+                f"Not converged after {steps} steps: "
+                + ", ".join(f"{k}={v}" for k, v in detail.items())
+            )
+        return replace(self, residual=residual, steps=steps, converged=converged)
+
+    def to_minimum(self) -> "Minimum":
+        """Convert to legacy `Minimum(x, value, gradient, steps, converged)` NamedTuple."""
+        return Minimum(
+            x=self.value,
+            value=self.objective,
+            gradient=self.residual,
+            steps=self.steps,
+            converged=self.converged,
+        )
+
+
+class Minimum(NamedTuple):
+    """Legacy optimization result container `(x, value, gradient, steps, converged)`."""
+
+    x: object  # PyTree of the end point
+    value: Array
+    gradient: Array  # largest absolute component at x
+    steps: Array  # accepted line searches
+    converged: Array  # gradient <= gtol
+
+    def to_result(self, aux: Any = None) -> SolveResult:
+        """Convert to unified `SolveResult`."""
+        return SolveResult(
+            value=self.x,
+            objective=self.value,
+            residual=self.gradient,
+            steps=self.steps,
+            converged=self.converged,
+            aux=aux,
+        )
 
 
 class _SearchedNewton(optx.AbstractRootFinder):
@@ -48,13 +136,15 @@ class _SearchedNewton(optx.AbstractRootFinder):
 
 @jax.jit(static_argnums=0, static_argnames=("max_steps", "restart"))
 def newton(fun, x0, *args, atol: float, max_steps: int, restart: int = 30):
-    r"""Solve `fun(x, *args) = 0` on a real floating-point PyTree using compiled Newton–GMRES.
+    r"""Solve `fun(x, *args) = 0` on a real or complex PyTree using compiled Newton–GMRES.
 
-    Returns `(x, steps, max |fun(x)|)`. The Jacobian acts through exact forward
-    derivatives of `fun` (which must map the PyTree of `x` to the same
-    structure) without forming an explicit matrix. Each step backtracks until
-    $\|\mathrm{fun}\|^2$ decreases, and iteration stops when
-    $\max|\mathrm{fun}| \le \mathrm{atol}$.
+    Returns `(x, steps, residual)`, where `residual` is the largest real or
+    imaginary component of `fun(x)` in absolute value. Complex leaves are solved
+    in their real and imaginary parts, so `fun` need not be holomorphic.
+    The Jacobian acts through exact forward derivatives of `fun` (which must map
+    the PyTree of `x` to the same structure) without forming an explicit matrix.
+    Each step backtracks until $\|\mathrm{fun}\|^2$ decreases, and iteration stops when
+    `residual <= atol`.
 
     Directly JIT-compiled and composable with outer `jax.jit`, `jax.vmap`, and
     `jax.grad` (including traced `atol`, with the implicit adjoint reusing the
@@ -66,19 +156,24 @@ def newton(fun, x0, *args, atol: float, max_steps: int, restart: int = 30):
     """
     # At most ten restart cycles: an inexact step is still searched and corrected.
     gmres = lx.GMRES(rtol=1e-9, atol=atol / 10, restart=restart, max_steps=10)
+    y0, restore = real_chart(x0)
+
+    def residual(y, args):
+        return real_chart(fun(restore(y), *args))[0]
+
     found = optx.root_find(
-        lambda x, args: fun(x, *args),
+        residual,
         _SearchedNewton(atol, gmres),
-        x0,
+        y0,
         args,
         max_steps=max_steps,
         adjoint=optx.ImplicitAdjoint(linear_solver=gmres),
         throw=False,
     )
     return (
-        found.value,
+        restore(found.value),
         found.stats["num_steps"],
-        dynamics.max_abs(fun(found.value, *args)),
+        dynamics.max_abs(residual(found.value, args)),
     )
 
 
@@ -452,6 +547,60 @@ def bisect(
     return x, n, val
 
 
+def scan_roots(fun, grid, *args, max_roots: int, xtol: float = 0.0, max_steps: int | None = None) -> Array:
+    """Roots of a scalar `fun(x, *args)` at the sign changes between neighboring points of the 1D `grid`.
+
+    Returns the first `max_roots` roots in grid order, each refined by `bisect`, with `NaN`
+    in unused entries. Two roots between neighboring points are missed, and a pole with a
+    sign change is returned like a root. Pure JAX; `max_roots` is static.
+    """
+    values = jax.vmap(lambda x: fun(x, *args))(grid)
+    sign = jnp.sign(values)
+    change = (sign[:-1] == 0) | (sign[:-1] * sign[1:] < 0)
+    change = change.at[-1].set(change[-1] | (sign[-1] == 0))
+    left = jnp.nonzero(change, size=max_roots, fill_value=0)[0]
+
+    def refine(i):
+        return bisect(
+            fun, grid[i], grid[i + 1], *args,
+            xtol=xtol, max_steps=max_steps, f_lower=values[i], f_upper=values[i + 1],
+        )[0]
+
+    return jnp.where(jnp.arange(max_roots) < jnp.sum(change), jax.vmap(refine)(left), jnp.nan)
+
+
+def damped_iteration(
+    correction, x0, *args, mixing: float, tol: float, max_steps: int
+) -> SolveResult:
+    r"""Iterate $x \leftarrow x + \alpha\,\mathrm{step}(x)$ on a PyTree until the residual falls to `tol`.
+
+    `correction(x, *args)` returns `(step, residual, aux)`. The scalar `residual`
+    decides convergence and may differ from the size of the step, as it must
+    when the step is preconditioned or constraints have their own tolerances.
+    `aux` holds diagnostics of the current iterate. For a plain self-consistent
+    map use `fixed_point`.
+
+    `mixing` is the factor $\alpha$. The returned `residual` and `aux` belong to
+    the returned `value`, whose correction is always evaluated: with
+    `max_steps=0` this checks `x0`. A NaN residual ends the iteration
+    unconverged. Pure JAX; `mixing`, `tol` and `max_steps` may be traced.
+    """
+
+    def running(carry):
+        _, i, _, residual, _ = carry
+        return (i < max_steps) & (residual > tol)
+
+    def advance(carry):
+        x, i, step, _, _ = carry
+        x = jax.tree.map(lambda a, b: a + mixing * b, x, step)
+        return x, i + 1, *correction(x, *args)
+
+    x, steps, _, residual, aux = jax.lax.while_loop(
+        running, advance, (x0, 0, *correction(x0, *args))
+    )
+    return SolveResult(x, residual, steps, residual <= tol, aux=aux)
+
+
 def fixed_point(
     fn,
     x0,
@@ -459,66 +608,21 @@ def fixed_point(
     mixing: float = 1.0,
     tol: float = 1e-10,
     max_steps: int = 200,
-    method: str = "damped",
-):
-    r"""Solve the fixed-point equation $x = \mathrm{fn}(x, *\mathrm{args})$ on a JAX PyTree.
+) -> SolveResult:
+    r"""Solve $x = \mathrm{fn}(x, *\mathrm{args})$ on a PyTree by damped iteration.
 
-    Pure JAX, composable with `jax.jit` and `jax.vmap` (and implicitly differentiable
-    via `optx.ImplicitAdjoint` when `method="optimistix"`).
-
-    Parameters
-    ----------
-    fn : callable
-        Fixed-point map `fn(x, *args) -> x_next` returning a PyTree matching `x0`.
-    x0 : PyTree
-        Initial iterate.
-    *args
-        Extra positional arguments forwarded to `fn`.
-    mixing : float, optional
-        Damping / relaxation factor $\alpha \in (0, 1]$ ($x_{k+1} = (1 - \alpha) x_k + \alpha\,\mathrm{fn}(x_k)$).
-    tol : float, optional
-        Convergence tolerance on $\max|\mathrm{fn}(x) - x|$.
-    max_steps : int, optional
-        Maximum iteration budget.
-    method : {'damped', 'optimistix'}, optional
-        `'damped'` (default) delegates to `dynamics.fixed_point`; `'optimistix'`
-        delegates to `optimistix.fixed_point` with `optx.FixedPointIteration`.
-
-    Returns
-    -------
-    tuple[PyTree, Array, Array]
-        `(x, steps, max |fn(x) - x|)`.
+    Iterates $x \leftarrow (1 - \alpha) x + \alpha\,\mathrm{fn}(x)$ with
+    $\alpha$ = `mixing` until $\max|\mathrm{fn}(x) - x| \le \mathrm{tol}$, as
+    `damped_iteration` with that step and residual. To differentiate the
+    solution, apply `observable.response.implicit_jvp` to $\mathrm{fn}(x) - x$.
     """
-    if method == "damped":
 
-        def correction(y, *a):
-            y_next = fn(y, *a)
-            dx = jax.tree.map(lambda n, o: n - o, y_next, y)
-            return dx, dynamics.max_abs(dx), None
+    def correction(x, *args):
+        step = jax.tree.map(jnp.subtract, fn(x, *args), x)
+        return step, dynamics.max_abs(step), None
 
-        x_sol, steps, residual, _ = dynamics.fixed_point(
-            correction, x0, mixing, tol, max_steps, *args
-        )
-        return x_sol, steps, residual
-
-    if method == "optimistix":
-        solver = optx.FixedPointIteration(
-            rtol=0.0, atol=tol, norm=optx.max_norm, damp=1.0 - mixing
-        )
-        found = optx.fixed_point(
-            lambda y, a: fn(y, *a),
-            solver,
-            x0,
-            args,
-            max_steps=max_steps,
-            throw=False,
-        )
-        y_fin = found.value
-        res = dynamics.max_abs(jax.tree.map(lambda n, o: n - o, fn(y_fin, *args), y_fin))
-        return y_fin, found.stats["num_steps"], res
-
-    raise ValueError(
-        f"Unknown fixed_point method {method!r}; expected 'damped' or 'optimistix'."
+    return damped_iteration(
+        correction, x0, *args, mixing=mixing, tol=tol, max_steps=max_steps
     )
 
 

@@ -40,8 +40,9 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
-from jax.scipy.linalg import expm
 
+from .. import fock
+from ..operator.terms import OperatorSum, product_word
 from ..vqs.gaussian import BosonGaussian
 
 
@@ -150,8 +151,8 @@ def multimode_ad_params(
 
 
 def _ladder(n_c: int) -> Array:
-    r"""Annihilation operator $\hat{b}$ on the Fock states $|0\rangle, \dots, |n_c\rangle$."""
-    return jnp.diag(jnp.sqrt(jnp.arange(1.0, n_c + 1)), k=1)
+    r"""Real annihilation operator $\hat{b}$ on the Fock states $|0\rangle, \dots, |n_c\rangle$."""
+    return fock.BosonFock(1, n_c + 1).single_mode_ops(dtype=float)[0]
 
 
 def photon_displacement(alpha: Array | float, n_c: int) -> Array:
@@ -161,8 +162,8 @@ def photon_displacement(alpha: Array | float, n_c: int) -> Array:
     $\cos(\alpha\hat{\pi}) = (R + R^{T})/2$ and
     $\sin(\alpha\hat{\pi}) = i(R - R^{T})/2$.
     """
-    b = _ladder(n_c)
-    return expm(alpha * (b.T - b))
+    p = fock.BosonFock(1, n_c + 1).single_mode_ops()[3]
+    return fock.expm_herm(p, -1j * alpha).real
 
 
 # ---------------------------------------------------------------------------
@@ -510,13 +511,11 @@ def double_well_cavity_spectrum(
         raise ValueError(f"Unknown frame {frame!r}; expected 'ad', 'pzw', or 'coulomb'.")
     terms = [(jnp.diag(energies), eye_p), (eye_m, photon_energy * number), *coupling]
 
-    matter_index, photon_index = np.divmod(np.arange(n_m * (n_c + 1)), n_c + 1)
-    evals = []
-    for parity in (0, 1):
-        keep = (matter_index + photon_index) % 2 == parity
-        i, n = matter_index[keep], photon_index[keep]
-        block = sum(m[i[:, None], i[None, :]] * p[n[:, None], n[None, :]] for m, p in terms)
-        evals.append(jnp.linalg.eigvalsh(block))
+    space = fock.ProductSpace((fock.SpinFock(1, local_dim=n_m, sector="cluster"), fock.BosonFock(1, n_c + 1)))
+    H = OperatorSum(tuple(product_word(term, sector=space.sector) for term in terms))
+    parity = np.add.outer(np.arange(n_m), np.arange(n_c + 1)).ravel() % 2
+    blocks = [fock.to_dense(H, fock.SymmetrySector.from_diagonal(space, parity, value)) for value in (0, 1)]
+    evals = [jnp.linalg.eigvalsh(block) for block in blocks]
     return jnp.sort(jnp.concatenate(evals))[:n_states]
 
 

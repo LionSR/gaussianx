@@ -78,6 +78,44 @@ def test_unified_minimize_solvers_and_solve_result(solver):
         assert_allclose(jnp.linalg.norm(res_s.value.q, axis=-1), 1.0, atol=1e-12)
 
 
+@pytest.mark.parametrize(
+    "solver, copies",
+    [("lbfgs", 2), ("riemannian_bb", 3), ("riemannian_armijo", 3), ("rcg", 4)],
+)
+def test_program_holds_few_copies_of_the_objective(solver, copies):
+    """Every traced call is compiled separately, so their number sets the cost of compiling a search."""
+    calls = []
+
+    def objective(x):
+        calls.append(None)
+        return jnp.sum((x**2 - 1) ** 2)
+
+    jax.make_jaxpr(lambda x: minimizers.minimize(objective, x, solver))(jnp.ones(3))
+    assert len(calls) <= copies
+
+
+@pytest.mark.parametrize("vectorize", [True, False])
+def test_multistart_returns_lowest_finite_endpoint(vectorize):
+    """On a tilted double well each start finds its own basin; a non-finite start never wins."""
+
+    def well(x):
+        return jnp.sum((x**2 - 1) ** 2 + 0.2 * x)
+
+    def solve(starts):
+        return minimizers.minimize_multistart(
+            well, starts, "lbfgs", tol=1e-9, vectorize=vectorize
+        )
+
+    with jax.enable_x64():
+        best = solve(jnp.array([[jnp.nan], [1.2], [-0.8]]))
+        assert best.converged
+        assert_allclose(jax.grad(well)(best.value), 0, atol=1e-9)
+        assert best.value[0] < 0
+        assert jnp.isnan(best.aux[0]) and best.aux[2] == best.objective < best.aux[1]
+
+        assert not solve(jnp.array([[jnp.nan], [jnp.inf]])).converged
+
+
 def test_minimizer_classes_fermion_lbfgs_precond_and_vmap():
     """Verify RiemannianBB/Armijo/CG on FermionGaussian, preconditioned LBFGS, and jit(vmap) of SolveResult."""
     with jax.enable_x64():

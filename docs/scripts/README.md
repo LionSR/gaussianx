@@ -154,6 +154,25 @@ The [protocol](../benchmarks/protocol.md) explains the two optional scores. A `q
 
 A note can use `parts` in place of `body`. Each part has a `title` or a shared `role` and its own `body`. When the parts concern different claims, give each a stable `key`, put the `refs` on the parts, and add specific `tags` where useful. See [Tables IV–VI](../benchmarks/bosonic_geometry/windt_2021_gaussian_opt.yml). The scores belong to the observation. They do not grade the whole paper.
 
+### Record an audit
+
+The [audit](../benchmarks/protocol.md#independent-audit) belongs to someone who wrote neither the code nor the record. The auditor prints this block for the state that was checked and returns it with the report.
+
+```sh
+.venv/bin/python docs/scripts/benchmark_pages.py --audit docs/benchmarks/impurities/mochida_2024_cavity_kondo.yml
+```
+
+```yaml
+audit:
+  date: 2026-12-19
+  by: Name of the person or model
+  verdict: findings   # or passed
+  report: https://github.com/LionSR/gaussianx/pull/1
+  digest: sha256:0123456789abcdef
+```
+
+Paste the block in the record as returned. The [digest](benchmark_audit.py) covers the YAML values outside `audit` and every CSV, JSON, NPY and NPZ file under `benchmarks/` that they name by path. It leaves out scripts, library code and images. The command lists the files it covers, so a missing one is easy to notice. After a correction the page says that the record changed since the audit. Only a new audit should change the digest. A missing or outdated audit never fails `--check`.
+
 ### Link to the paper
 
 Pin the arXiv revision under `papers`. Follow the equation, figure or section in that revision and check the formula or caption. The HTML conversion can use different numbers or place a multiline equation’s number on the last line.

@@ -54,10 +54,12 @@ def converge(size, filling, kind, *, rng_seed=0):
     model = holstein.nearest_neighbor((size, size), OMEGA, G)
     start = seed(model, kind, filling, np.random.default_rng(rng_seed))
     clock = time.perf_counter()
-    state, mu, steps, residual = sub.solve_at_filling(
-        model, T, filling, start, MU, max_steps=40_000
-    )
-    return model, state, mu, steps, residual, time.perf_counter() - clock
+    found = sub.solve_at_filling(
+        model, T, filling, start=(start, MU), max_steps=40_000
+    ).checked()
+    seconds = time.perf_counter() - clock
+    state, mu = found.value
+    return model, state, float(mu), found.steps, found.residual, seconds
 
 
 def solve(size, filling, kind, *, rng_seed=0):

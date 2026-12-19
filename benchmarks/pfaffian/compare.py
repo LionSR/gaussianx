@@ -144,13 +144,13 @@ def check_sparse(*, oracle) -> None:
         assert_allclose(node, 1, atol=1e-12, rtol=0)
 
 
+@jax.enable_x64()
 def main(native: bool = False) -> None:
     """Run the x64 comparison.
 
     Args:
         native: Also time pfapack.ctypes, which requires PFAPACK's shared library.
     """
-    jax.config.update("jax_enable_x64", True)
     from pfapack.pfaffian import pfaffian
 
     library = None
