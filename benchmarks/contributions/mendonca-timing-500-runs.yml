@@ -1,0 +1,14 @@
+task: mendonca-timing
+evidence: benchmarks/dicke_ising/data/summary.json
+comparison: >-
+  Fig. 5(c) at N = 100, J = -0.8 with 500 realizations per bar, quimb DMRG2 on two threads of an
+  Intel Xeon Platinum 8268. Mean runtimes at g = 0.7, 0.8, 0.9: NGS-DMRG 11.6, 39.4 and 26.3 s;
+  Reference DMRG from a random start (the paper's protocol) 10.5, 27.3 and 34.2 s; from a
+  symmetry-broken seed 9.3, 16.7 and 29.6 s (summary.json, fig5_runtime). The published bars show
+  NGS-DMRG several times faster at every g; here it is faster only at g = 0.9, by a factor 1.3.
+  At g = 0.8 all 500 random-start reference runs stay in the metastable normal branch,
+  8.9e-3 per spin above the ground state (ref_random_excess_per_spin).
+limits: >-
+  Different hardware (2 threads instead of 24 cores) and software (quimb with an exact five-bond
+  real MPO instead of ITensors.jl). The published timings are read only from the bars, so the
+  comparison is of ordering and ratios, not seconds.
