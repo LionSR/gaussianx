@@ -735,7 +735,6 @@ UNCHECKED_RESULTS_ALLOWED = {
     "benchmarks/kraus_dispersion/reproduce_1205_5113.py": "edited by an open pull request",
     "benchmarks/kraus_hubbard/reproduce_1005_5284.py": "edited by an open pull request",
     "benchmarks/kraus_hubbard/reproduce_1305_4577.py": "edited by an open pull request",
-    "benchmarks/lcgs_impurity/reproduce_2105_01088.py": "script frozen during a cluster rerun",
     "benchmarks/lcgs_impurity/run_boutin_bauer.py": "edited by an open pull request",
     "benchmarks/parity_impurity/reproduce_1904_00932.py": "script frozen during a cluster rerun",
 }
