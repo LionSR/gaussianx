@@ -99,7 +99,7 @@ notes:
           arXiv:2101.03495 Figs. [2][2101-fig2], [3][2101-fig3], [4][2101-fig4], [6][2101-fig6], [7][2101-fig7], [8][2101-fig8] (doped $4 \times 4$ cluster, $N_\uparrow = N_\downarrow = 7$, $D_e = 1.31 \times 10^8$). Also [Fig. 5][2101-fig5] (8-site coupled Fock ED, $M = 10$ across 7 modes, $D_{\mathrm{tot}} \sim 9.5 \times 10^7$).
       - role: observation
         body: |-
-          The paper ran doped $4 \times 4$ pump dynamics ($12.5\%$ doping) with multi-node Krylov propagation on TACC Frontera. Local runs use the $C_4$-symmetric 8-site tilted periodic cluster ($N = 8$, $N_\uparrow = N_\downarrow = 3$, $25\%$ doping, $D_e = 3{,}136$). At $\lambda = 4, \omega_0 = t_h$, the retarded CDW branch with spin fluctuations is the strict ground state near $u = 7.0$. Its energy is $E/N = -3.39133\,t_h$, versus $-3.38412\,t_h$ from uniform seeds. At $u = 6.6$, uniform strong-coupling seeds collapse to an immobile bipolaron ($E/N = -3.52621\,t_h, S(\pi,\pi) = 0.004$). Seeding the anisotropic CDW branch ($\lambda_{(\pi,\pi)} \approx 0.95 g/\omega_0$, $\lambda_{\mathbf{q}\neq 0,(\pi,\pi)} \approx 0.15 g/\omega_0$) gives $E/N = -3.47887\,t_h$. Also, `tilted_8` has momenta $(\pm\pi/2, \pm\pi/2), (\pi, 0), (0, \pi), (\pi, \pi)$ instead of $(\pi/2, 0)$ and $(\pi, \pi/2)$.
+          The paper ran doped $4 \times 4$ pump dynamics ($12.5\%$ doping) with multi-node Krylov propagation on TACC Frontera. Local runs use the $C_4$-symmetric 8-site tilted periodic cluster ($N = 8$, $N_\uparrow = N_\downarrow = 3$, $25\%$ doping, $D_e = 3{,}136$). At $\lambda = 4, \omega_0 = t_h$, the retarded CDW branch with spin fluctuations is the strict ground state near $u = 7.0$. Its energy is $E/N = -3.39133\,t_h$, versus $-3.38412\,t_h$ from uniform seeds. At $u = 6.6$, uniform strong-coupling seeds collapse to an immobile bipolaron ($E/N = -3.52621\,t_h, S(\pi,\pi) = 0.004$). Seeding the anisotropic CDW branch ($\lambda_{(\pi,\pi)} \approx 0.95 g/\omega_0$, $\lambda_{\mathbf{q}\neq 0,(\pi,\pi)} \approx 0.15 g/\omega_0$) gives $E/N = -3.47887\,t_h$, so the $u = 6.6$ pump runs start from a metastable stationary state $0.047\,t_h$ per site above the lowest state we find. The paper does not say which state its dynamics start from. Also, `tilted_8` has momenta $(\pm\pi/2, \pm\pi/2), (\pi, 0), (0, \pi), (\pi, \pi)$ instead of $(\pi/2, 0)$ and $(\pi, \pi/2)$.
       - role: verification
         body: |-
           Evolving those anisotropic CDW states at the paper's parameters ($u = 6.6, 7.0$, $\lambda = 4$, $\omega_0 = t_h$) compares all main trends in Figs. 2–4 and 6–8. These include CDW melting, spin growth, $+176\%$ to $+191\%$ $d$-wave pairing gain, and a $-37\%$ to $-40\%$ drop in correlation length. They also include the 800 nm vs. 400 nm frequency trend and the $\omega_0 = t_h$ phonon Fourier peak. For Fig. 5, half-filled `tilted_8` matches the published cluster size. The pulse width remains uncertain. The separate Fock ED check uses a shorter pulse on four sites.
@@ -350,7 +350,7 @@ content:
         image: wang_2020_ngsed/repro_1910_fig5.webp
         alt: gaussianx 1910.01792 Fig. 5
       result: |-
-        We scan the 8-site tilted periodic cluster on a $10 \times 11$ grid, with dense cuts at $\lambda = 2, 4$ and deflated-Lanczos gaps $\Delta E/N$. The AFM–CDW boundary shifts below $u = 2\lambda$, to $u_c \approx 3.85$ ($\lambda = 2$) and $7.85$ ($\lambda = 4$). The CDW phase has exact two-fold checkerboard degeneracy ($\Delta E / N = 0$). In the AFM phase, a non-degenerate singlet gap opens, reaching $\Delta E / N = 0.0187\,t$ ($\lambda = 2$) and $0.0120\,t$ ($\lambda = 4$) at $u = 10$. On 8 sites, the narrow $4 \times 4$ intermediate windows A/B collapse to a sharp first-order crossing (see closed-shell 10-site cuts in Fig. 8).
+        We scan the 8-site tilted periodic cluster on a $10 \times 11$ grid, with dense cuts at $\lambda = 2, 4$ and deflated-Lanczos gaps $\Delta E/N$. The AFM–CDW boundary shifts below $u = 2\lambda$, to $u_c \approx 3.85$ ($\lambda = 2$) and $7.85$ ($\lambda = 4$). The CDW phase is two-fold degenerate (the two checkerboards): on the saved cuts the deflated-Lanczos gap there is at most $2.4 \times 10^{-6}\,t$ per site, zero to within the solver's convergence rather than exactly. In the AFM phase, a non-degenerate singlet gap opens, reaching $\Delta E / N = 0.0187\,t$ ($\lambda = 2$) and $0.0120\,t$ ($\lambda = 4$) at $u = 10$. On 8 sites, the narrow $4 \times 4$ intermediate windows A/B collapse to a sharp first-order crossing (see closed-shell 10-site cuts in Fig. 8).
 
   - section: arXiv:1910.01792 Fig. 6 — Momentum-Resolved $\lambda_{\mathbf{q}}$ and $U_{\mathbf{q}}^{(\mathrm{eff})}$ ($\lambda = 4, \omega = 5t$)
 
@@ -711,7 +711,8 @@ comparison:
       limits: >-
         **Doped pump runs use 8–10 sites vs 16.** For [Fig. 5][charge-order.2101-fig5], an
         [eight-site check](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/wang_2020_ngsed/#note-test-the-missing-pulse-width-against-all-four-curves-in-fig-5)
-        tests three pulse widths. Late-time pairing remains open. The ten-site control gives
-        $S_0=3.86$. The doped run shows light-driven CDW melting ($N(\pi,\pi): 4.134 \to 1.530$)
-        and resonant enhancement of dressed $d$-wave pairing ($P^{(d)}: 0.112 \to 0.253$) with
-        reduced coherence length ($\xi_d: 0.370 \to 0.319$).
+        tests three pulse widths. Late-time pairing remains open. The doped eight-site run at the
+        paper's $u = 6.6$, $\lambda = 4$, $\omega_0 = t_h$, $\Omega = 4t_h$, $A_0 = 0.8$ melts
+        $N(\pi,\pi)$ from $3.160$ to $1.522$ and raises dressed $d$-wave pairing $P^{(d)}$ from
+        $0.0458$ to $0.1264$; it starts from a metastable CDW state (see the note on which
+        pump calculations use eight sites).
