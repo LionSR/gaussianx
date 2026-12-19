@@ -60,57 +60,49 @@ def _random_squeezed_gamma_q(
 # ---------------------------------------------------------------------------
 
 
-def test_exact_matter_backend_matches_ngsed_ground_and_realtime():
-    """ExactMatterBackend matches pure-JAX solve_ngsed_ground & evolve_td_ngsed to < 1e-12 on 2x2."""
+def test_stepped_and_compiled_ngsed_agree():
+    """The Python-stepped loop (`ExactMatterBackend`) matches the compiled loop (`QuSpinEDBackend`) to < 1e-11 on 2x2."""
+    pytest.importorskip("quspin")
+    from gaussianx.ed import QuSpinEDBackend, lattice_sectors
+
     with jax.enable_x64():
         lat = PeriodicLattice.square(2, 2)
         U_val, om_val, g_val = 3.0, 2.0, 1.3
         A_vec = jnp.array([0.21, -0.17], dtype=jnp.float64)
 
         backend = ExactMatterBackend.from_sector(lat.n_sites, 2, 2, lanczos_m=36, krylov_m=16)
-        assert isinstance(backend, MatterBackend)
+        sectors = QuSpinEDBackend(lat.n_sites, 2, 2, sectors=lattice_sectors(lat, 2, 2, inversion=False))
+        assert isinstance(backend, MatterBackend) and isinstance(sectors, MatterBackend)
 
-        # 1. Ground state parity (< 1e-12)
-        st_ed = solve_ngsed_ground(lat, 2, 2, U=U_val, omega=om_val, g=g_val, A_vec=A_vec, tol=1e-12)
-        st_be = solve_ngsed_ground(
-            lat, 2, 2, U=U_val, omega=om_val, g=g_val, A_vec=A_vec, tol=1e-12, backend=backend
-        )
+        # 1. Ground state
+        kw = dict(U=U_val, omega=om_val, g=g_val, A_vec=A_vec)
+        st_ed = solve_ngsed_ground(lat, 2, 2, **kw, tol=1e-12, backend=sectors)
+        st_be = solve_ngsed_ground(lat, 2, 2, **kw, tol=1e-12, backend=backend)
         assert isinstance(st_be, HubbardHolsteinNGSState)
 
-        obs_ed = ngsed_observables(lat, st_ed, U=U_val, omega=om_val, g=g_val, A_vec=A_vec)
-        obs_be = ngsed_observables(
-            lat, st_be, U=U_val, omega=om_val, g=g_val, A_vec=A_vec, backend=backend
-        )
+        obs_ed = ngsed_observables(lat, st_ed, **kw, backend=sectors)
+        obs_be = ngsed_observables(lat, st_be, **kw, backend=backend)
         np.testing.assert_allclose(float(obs_be["E"]), float(obs_ed["E"]), atol=1e-12)
         np.testing.assert_allclose(np.asarray(st_be.u_q), np.asarray(st_ed.u_q), atol=1e-11)
         np.testing.assert_allclose(np.asarray(st_be.Gamma_q), np.asarray(st_ed.Gamma_q), atol=1e-11)
         for key in ("N_pi", "S_pi", "n_d", "m_z2", "n_ph", "P_s", "P_d", "E_kin", "E_U"):
             np.testing.assert_allclose(float(obs_be[key]), float(obs_ed[key]), atol=1e-11, err_msg=key)
 
-        # 2. Real-time parity: CF4-Krylov via MatterBackend matches backend=None krylov to < 1e-12!
-        st_hub_ed = solve_ngsed_ground(lat, 2, 2, U=4.0, omega=2.0, g=0.0, tol=1e-12)
-        st_hub_be = HubbardHolsteinNGSState(
-            matter_state=st_hub_ed.psi_e,
-            u_q=st_hub_ed.u_q,
-            v_q=st_hub_ed.v_q,
-            Gamma_q=st_hub_ed.Gamma_q,
-            Delta_R0=st_hub_ed.Delta_R0,
-            lattice=lat,
-            n_dn=2,
-            n_up=2,
-        )
+        # 2. Real time with the CF4-Krylov integrator
+        st_hub_ed = solve_ngsed_ground(lat, 2, 2, U=4.0, omega=2.0, g=0.0, tol=1e-12, backend=sectors)
+        st_hub_be = solve_ngsed_ground(lat, 2, 2, U=4.0, omega=2.0, g=0.0, tol=1e-12, backend=backend)
 
-        def obs_ed_fn(t_val, st):
-            o = ngsed_observables(lat, st, U=4.0, omega=2.0, g=1.2)
-            return (o["E"], o["N_pi"], o["S_pi"], o["P_d"])
+        def observe(be):
+            def obs_fn(t_val, st):
+                o = ngsed_observables(lat, st, U=4.0, omega=2.0, g=1.2, backend=be)
+                return (o["E"], o["N_pi"], o["S_pi"], o["P_d"])
 
-        def obs_be_fn(t_val, st):
-            o = ngsed_observables(lat, st, U=4.0, omega=2.0, g=1.2, backend=backend)
-            return (o["E"], o["N_pi"], o["S_pi"], o["P_d"])
+            return obs_fn
 
+        obs_ed_fn, obs_be_fn = observe(sectors), observe(backend)
         fin_ed, t_ed, traj_ed = evolve_td_ngsed(
             lat, st_hub_ed, U=4.0, omega=2.0, g=1.2, dt=0.005, n_steps=40, stride=4,
-            observe=obs_ed_fn, integrator="krylov", krylov_m=16,
+            observe=obs_ed_fn, integrator="krylov", krylov_m=16, backend=sectors,
         )
         fin_be, t_be, traj_be = evolve_td_ngsed(
             lat, st_hub_be, U=4.0, omega=2.0, g=1.2, dt=0.005, n_steps=40, stride=4,
@@ -118,14 +110,14 @@ def test_exact_matter_backend_matches_ngsed_ground_and_realtime():
         )
         np.testing.assert_allclose(np.asarray(t_be), np.asarray(t_ed), atol=1e-14)
         for arr_be, arr_ed in zip(traj_be, traj_ed, strict=True):
-            np.testing.assert_allclose(np.asarray(arr_be), np.asarray(arr_ed), atol=1e-12)
-        np.testing.assert_allclose(np.asarray(fin_be.u_q), np.asarray(fin_ed.u_q), atol=1e-12)
-        np.testing.assert_allclose(np.asarray(fin_be.v_q), np.asarray(fin_ed.v_q), atol=1e-12)
+            np.testing.assert_allclose(np.asarray(arr_be), np.asarray(arr_ed), atol=1e-11)
+        np.testing.assert_allclose(np.asarray(fin_be.u_q), np.asarray(fin_ed.u_q), atol=1e-11)
+        np.testing.assert_allclose(np.asarray(fin_be.v_q), np.asarray(fin_ed.v_q), atol=1e-11)
 
         # Also check Strang splitting via ExactMatterBackend: bounded O(dt^2) drift < 1e-6, match GL4 < 1e-6
         _, _, traj_gl4 = evolve_td_ngsed(
             lat, st_hub_ed, U=4.0, omega=2.0, g=1.2, dt=0.0025, n_steps=40, stride=4,
-            observe=obs_ed_fn, integrator="gl4",
+            observe=obs_ed_fn, integrator="gl4", backend=sectors,
         )
         fin_str, _, traj_str = evolve_td_ngsed(
             lat, st_hub_be, U=4.0, omega=2.0, g=1.2, dt=0.0025, n_steps=40, stride=4,

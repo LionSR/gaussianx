@@ -915,7 +915,7 @@ def test_symmetry_sectors_reproduce_the_full_space():
         ):
             np.testing.assert_allclose(a, b, atol=1e-10)
 
-        with pytest.raises(ValueError, match="symmetry that the coupling t lacks"):
+        with pytest.raises(ValueError, match="symmetry that the hopping lacks"):
             by_sector.solve_ground(copy.replace(H, t_mat=lat.hopping_matrix(1.0, A_vec=jnp.array([0.2]))))
 
 

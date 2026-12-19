@@ -89,6 +89,7 @@ def lattice_sectors(
     eigenvalue on a state of total spin $S$ is $(-1)^{N_\uparrow - S}$, which tells even from odd $S$.
 
     Set `inversion=False` for couplings without inversion symmetry, such as a uniform Peierls field.
+    The translation of the open dimer is also its inversion and is then left out too.
     """
     N = lattice.n_sites
     shifts = np.asarray(translation_perms(lattice), dtype=np.int64)
@@ -104,16 +105,19 @@ def lattice_sectors(
             )
         )
     use_parity = inversion and bool(np.any(parity != np.arange(N)))
+    translations = inversion or not lattice.is_dimer
+    if not translations:
+        gens = []
 
     sectors = []
     for k, (q, q_neg) in enumerate(zip(lattice.q_grid, lattice.q_neg_idx, strict=True)):
-        if inversion and q_neg < k:
+        if (inversion and q_neg < k) or (not translations and k > 0):
             continue
         blocks = [
             (tuple(shifts[a].tolist()), round(orders[a] * float(q @ lattice.coords[a]) / (2 * np.pi)) % orders[a])
             for a in gens
         ]
-        name = "k=(" + ",".join(f"{x / np.pi:.4g}" for x in q) + ")pi"
+        name = "k=(" + ",".join(f"{x / np.pi:.4g}" for x in q) + ")pi" if translations else "dimer"
         for p in (0, 1) if use_parity and q_neg == k else (None,):
             for s in (0, 1) if n_dn == n_up and n_up > 0 else (None,):
                 sectors.append(

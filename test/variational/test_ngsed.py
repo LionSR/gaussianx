@@ -11,6 +11,8 @@ import jax.numpy as jnp
 import numpy as np
 
 from gaussianx import fock, lattice
+from gaussianx._compat import replace
+from gaussianx.ed import QuSpinEDBackend, lattice_sectors
 from gaussianx.models import ngsed
 from gaussianx.models.ngsed import (
     HubbardHolsteinNGSED,
@@ -31,6 +33,14 @@ from gaussianx.vqs.exact_sector import ExactKet, SpinSectorSpace
 import pytest
 
 jax.config.update("jax_enable_x64", True)
+
+
+def _quspin_backend(lat: PeriodicLattice, n_up: int, n_dn: int, *, inversion: bool = True) -> QuSpinEDBackend:
+    """Exact matter solver in the symmetry sectors of `lat`; a Peierls field needs `inversion=False`."""
+    pytest.importorskip("quspin")
+    return QuSpinEDBackend(
+        lat.n_sites, n_dn, n_up, sectors=lattice_sectors(lat, n_dn, n_up, inversion=inversion)
+    )
 
 
 def test_periodic_lattice_geometries():
@@ -312,11 +322,12 @@ def test_equilibrium_ngsed_variational_bound_and_exact_ed():
     """Verify NGSED variational bound E_NGSED >= E_ED, stationarity, and accuracy on dimer & 2×2."""
     # 1. 2-site dimer across adiabatic to anti-adiabatic regimes
     dimer = PeriodicLattice.dimer()
+    ed2 = _quspin_backend(dimer, 1, 1)
     for U, omega, lam in [(0.0, 1.0, 1.0), (2.0, 0.5, 1.5), (4.0, 5.0, 2.0)]:
         g = math.sqrt(lam * omega)
         ed = exact_hubbard_holstein_ed(dimer, 1, 1, U=U, omega=omega, g=g, n_ph_max=28)
-        st, hist = solve_ngsed_ground(dimer, 1, 1, U=U, omega=omega, g=g, return_history=True)
-        obs = ngsed_observables(dimer, st, U=U, omega=omega, g=g)
+        st, hist = solve_ngsed_ground(dimer, 1, 1, U=U, omega=omega, g=g, backend=ed2, return_history=True)
+        obs = ngsed_observables(dimer, st, U=U, omega=omega, g=g, backend=ed2)
         E_ngsed = float(obs["E"])
         E_ed = float(ed["E"])
         # Strict variational upper bound
@@ -330,17 +341,18 @@ def test_equilibrium_ngsed_variational_bound_and_exact_ed():
 
     # 2. 4-site (2×2) square cluster: exact Fock ED comparison + stationarity check via jax.grad
     lat4 = PeriodicLattice.square(2, 2)
+    sectors4 = _quspin_backend(lat4, 2, 2)
     U4, om4, lam4 = 2.0, 2.0, 1.5
     g4 = math.sqrt(lam4 * om4)
     ed4 = exact_hubbard_holstein_ed(lat4, 2, 2, U=U4, omega=om4, g=g4, n_ph_max=8)
-    st4 = solve_ngsed_ground(lat4, 2, 2, U=U4, omega=om4, g=g4, tol=1e-12)
-    obs4 = ngsed_observables(lat4, st4, U=U4, omega=om4, g=g4)
+    st4 = solve_ngsed_ground(lat4, 2, 2, U=U4, omega=om4, g=g4, backend=sectors4, tol=1e-12)
+    obs4 = ngsed_observables(lat4, st4, U=U4, omega=om4, g=g4, backend=sectors4)
     assert float(obs4["E"]) >= float(ed4["E"]) - 1e-10
     assert abs(float(obs4["E"]) - float(ed4["E"])) / abs(float(ed4["E"])) < 0.05
     # Also verify sub-percent accuracy in the anti-adiabatic regime (ω = 5t)
     ed4_hi = exact_hubbard_holstein_ed(lat4, 2, 2, U=4.0, omega=5.0, g=math.sqrt(1.5 * 5.0), n_ph_max=8)
-    st4_hi = solve_ngsed_ground(lat4, 2, 2, U=4.0, omega=5.0, g=math.sqrt(1.5 * 5.0))
-    obs4_hi = ngsed_observables(lat4, st4_hi, U=4.0, omega=5.0, g=math.sqrt(1.5 * 5.0))
+    st4_hi = solve_ngsed_ground(lat4, 2, 2, U=4.0, omega=5.0, g=math.sqrt(1.5 * 5.0), backend=sectors4)
+    obs4_hi = ngsed_observables(lat4, st4_hi, U=4.0, omega=5.0, g=math.sqrt(1.5 * 5.0), backend=sectors4)
     assert float(obs4_hi["E"]) >= float(ed4_hi["E"]) - 1e-10
     assert abs(float(obs4_hi["E"]) - float(ed4_hi["E"])) / abs(float(ed4_hi["E"])) < 0.01
 
@@ -349,21 +361,17 @@ def test_equilibrium_ngsed_variational_bound_and_exact_ed():
         s_vec = jnp.exp(log_s_vec)
         Gq = jnp.zeros((4, 2, 2), dtype=jnp.float64)
         Gq = Gq.at[:, 0, 0].set(1.0 / s_vec).at[:, 1, 1].set(s_vec)
-        st_tmp = HubbardHolsteinNGSED(
-            psi_e=st4.psi_e,
-            lam_q=lam_vec,
-            phi_q=jnp.zeros((4,)),
-            Gamma_q=Gq,
-            Delta_R0=jnp.zeros((2,)),
-        )
-        return ngsed_observables(lat4, st_tmp, U=U4, omega=om4, g=g4)["E"]
+        st_tmp = replace(st4, u_q=lam_vec, Gamma_q=Gq)
+        return ngsed_observables(lat4, st_tmp, U=U4, omega=om4, g=g4, backend=sectors4)["E"]
 
     gl, gs = jax.grad(energy_wrt_phonons, argnums=(0, 1))(st4.lam_q, jnp.log(st4.Gamma_q[:, 1, 1]))
     np.testing.assert_allclose(np.asarray(gl), 0.0, atol=1e-7)
     np.testing.assert_allclose(np.asarray(gs), 0.0, atol=1e-7)
 
     # 3. Excitation gap positivity and finite value
-    gap = ngsed_excitation_gap(lat4, st4, U=U4, omega=om4, g=g4)
+    exact = ExactMatterBackend.from_sector(4, 2, 2)
+    st4_full = solve_ngsed_ground(lat4, 2, 2, U=U4, omega=om4, g=g4, backend=exact, init_state=replace(st4, matter_state=None))
+    gap = ngsed_excitation_gap(lat4, st4_full.to_ngsed(), U=U4, omega=om4, g=g4)
     assert gap > 0.0 and math.isfinite(gap)
 
     # 4. Anti-adiabatic limit ω -> ∞: exact particle-hole symmetry around U = 2 λ!
@@ -371,14 +379,14 @@ def test_equilibrium_ngsed_variational_bound_and_exact_ed():
     #    - Open-shell 2×2 has exact duality N(π,π)|_{U=2λ-δ} == S(π,π)|_{U=2λ+δ}.
     om_inf, lam_inf = 500.0, 2.0
     g_inf = math.sqrt(lam_inf * om_inf)
-    st_d_inf = solve_ngsed_ground(dimer, 1, 1, U=2.0 * lam_inf, omega=om_inf, g=g_inf)
-    obs_d_inf = ngsed_observables(dimer, st_d_inf, U=2.0 * lam_inf, omega=om_inf, g=g_inf)
+    st_d_inf = solve_ngsed_ground(dimer, 1, 1, U=2.0 * lam_inf, omega=om_inf, g=g_inf, backend=ed2)
+    obs_d_inf = ngsed_observables(dimer, st_d_inf, U=2.0 * lam_inf, omega=om_inf, g=g_inf, backend=ed2)
     np.testing.assert_allclose(float(obs_d_inf["N_pi"]), float(obs_d_inf["S_pi"]), rtol=2e-2, atol=2e-2)
 
-    st_plus = solve_ngsed_ground(lat4, 2, 2, U=2.0 * lam_inf + 0.5, omega=om_inf, g=g_inf)
-    st_minus = solve_ngsed_ground(lat4, 2, 2, U=2.0 * lam_inf - 0.5, omega=om_inf, g=g_inf)
-    obs_plus = ngsed_observables(lat4, st_plus, U=2.0 * lam_inf + 0.5, omega=om_inf, g=g_inf)
-    obs_minus = ngsed_observables(lat4, st_minus, U=2.0 * lam_inf - 0.5, omega=om_inf, g=g_inf)
+    st_plus = solve_ngsed_ground(lat4, 2, 2, U=2.0 * lam_inf + 0.5, omega=om_inf, g=g_inf, backend=sectors4)
+    st_minus = solve_ngsed_ground(lat4, 2, 2, U=2.0 * lam_inf - 0.5, omega=om_inf, g=g_inf, backend=sectors4)
+    obs_plus = ngsed_observables(lat4, st_plus, U=2.0 * lam_inf + 0.5, omega=om_inf, g=g_inf, backend=sectors4)
+    obs_minus = ngsed_observables(lat4, st_minus, U=2.0 * lam_inf - 0.5, omega=om_inf, g=g_inf, backend=sectors4)
     np.testing.assert_allclose(float(obs_plus["S_pi"]), float(obs_minus["N_pi"]), rtol=2e-2, atol=2e-2)
     np.testing.assert_allclose(float(obs_plus["N_pi"]), float(obs_minus["S_pi"]), rtol=2e-2, atol=2e-2)
 
@@ -388,17 +396,18 @@ def test_td_ngsed_energy_conservation_pole_free_and_fock_ed():
     """Verify exact energy conservation (< 1e-9), pole-free λ=0 crossing, and driven Fock ED match."""
     # 1. Undriven quench on 4-site (2×2) starting right at λ_q = 0 (u_q = v_q = 0 -> pole-free test!)
     lat4 = PeriodicLattice.square(2, 2)
+    ed4 = _quspin_backend(lat4, 2, 2)
     U_val, om_val, g_val = 4.0, 2.0, 1.2
     # Start from pure Hubbard ground state (u_q = 0, v_q = 0 for q ≠ 0!) and quench ON g = 1.2!
-    st_hub = solve_ngsed_ground(lat4, 2, 2, U=U_val, omega=om_val, g=0.0)
+    st_hub = solve_ngsed_ground(lat4, 2, 2, U=U_val, omega=om_val, g=0.0, backend=ed4)
 
     def obs_fn(t_val, st):
-        o = ngsed_observables(lat4, st, U=U_val, omega=om_val, g=g_val)
+        o = ngsed_observables(lat4, st, U=U_val, omega=om_val, g=g_val, backend=ed4)
         dets = st.Gamma_q[:, 0, 0] * st.Gamma_q[:, 1, 1] - st.Gamma_q[:, 0, 1] ** 2
-        return (o["E"], o["N_pi"], o["P_d"], jnp.max(jnp.abs(dets - 1.0)), jnp.linalg.norm(st.psi_e.psi))
+        return (o["E"], o["N_pi"], o["P_d"], jnp.max(jnp.abs(dets - 1.0)), jnp.linalg.norm(st.matter_state.psi))
 
     final_st, times, traj = evolve_td_ngsed(
-        lat4, st_hub, U=U_val, omega=om_val, g=g_val, A_fn=None, dt=0.005, n_steps=300, observe=obs_fn, stride=10
+        lat4, st_hub, backend=ed4, U=U_val, omega=om_val, g=g_val, A_fn=None, dt=0.005, n_steps=300, observe=obs_fn, stride=10
     )
     E_traj, N_traj, Pd_traj, det_err, nrm_traj = [np.asarray(x) for x in traj]
     assert np.all(np.isfinite(E_traj))
@@ -410,7 +419,7 @@ def test_td_ngsed_energy_conservation_pole_free_and_fock_ed():
 
     # Also verify Krylov CF4 integrator matches GL4 trajectory closely
     final_st_k, _, traj_k = evolve_td_ngsed(
-        lat4, st_hub, U=U_val, omega=om_val, g=g_val, A_fn=None, dt=0.005, n_steps=300, observe=obs_fn, stride=10,
+        lat4, st_hub, backend=ed4, U=U_val, omega=om_val, g=g_val, A_fn=None, dt=0.005, n_steps=300, observe=obs_fn, stride=10,
         integrator="krylov", krylov_m=14,
     )
     np.testing.assert_allclose(np.asarray(traj_k[1]), N_traj, rtol=1e-5, atol=1e-5)
@@ -418,14 +427,15 @@ def test_td_ngsed_energy_conservation_pole_free_and_fock_ed():
 
     # 2. Exact undriven energy conservation on 8-site tilted cluster after U quench (U=2 -> U=6)
     lat8 = PeriodicLattice.tilted_8()
-    st8_0 = solve_ngsed_ground(lat8, 3, 3, U=2.0, omega=2.0, g=1.4)
+    ed8 = _quspin_backend(lat8, 3, 3)
+    st8_0 = solve_ngsed_ground(lat8, 3, 3, U=2.0, omega=2.0, g=1.4, backend=ed8)
 
     def obs_e8(t_val, st):
-        o = ngsed_observables(lat8, st, U=6.0, omega=2.0, g=1.4)
+        o = ngsed_observables(lat8, st, U=6.0, omega=2.0, g=1.4, backend=ed8)
         return (o["E"], o["N_pi"], o["S_pi"])
 
     _, _, traj8 = evolve_td_ngsed(
-        lat8, st8_0, U=6.0, omega=2.0, g=1.4, A_fn=None, dt=0.005, n_steps=120, observe=obs_e8, stride=6
+        lat8, st8_0, backend=ed8, U=6.0, omega=2.0, g=1.4, A_fn=None, dt=0.005, n_steps=120, observe=obs_e8, stride=6
     )
     E8 = np.asarray(traj8[0])
     assert float(np.max(np.abs(E8 - E8[0]))) < 1e-9
@@ -433,15 +443,16 @@ def test_td_ngsed_energy_conservation_pole_free_and_fock_ed():
 
     # 3. Peierls-driven comparison against exact coupled electron–phonon Fock ED on 2-site dimer
     dimer = PeriodicLattice.dimer()
+    ed2 = _quspin_backend(dimer, 1, 1, inversion=False)
     A_fn = gaussian_peierls_pulse(A0=0.4, Omega=5.0, sigma=1.5, t0=2.5, pol=(1.0,))
 
     # (a) Pure Hubbard limit (g=0): TD-NGSED matches exact Fock ED to < 1e-8 across the laser pulse!
-    st_g0 = solve_ngsed_ground(dimer, 1, 1, U=4.0, omega=5.0, g=0.0)
+    st_g0 = solve_ngsed_ground(dimer, 1, 1, U=4.0, omega=5.0, g=0.0, backend=ed2)
     _, _, traj_g0 = evolve_td_ngsed(
-        dimer, st_g0, U=4.0, omega=5.0, g=0.0, A_fn=A_fn, t0=0.0, dt=0.01, n_steps=400, stride=20,
+        dimer, st_g0, backend=ed2, U=4.0, omega=5.0, g=0.0, A_fn=A_fn, t0=0.0, dt=0.01, n_steps=400, stride=20,
         observe=lambda t_val, st: (
-            ngsed_observables(dimer, st, U=4.0, omega=5.0, g=0.0, A_vec=A_fn(t_val))["S_pi"],
-            ngsed_observables(dimer, st, U=4.0, omega=5.0, g=0.0, A_vec=A_fn(t_val))["P_s"],
+            ngsed_observables(dimer, st, U=4.0, omega=5.0, g=0.0, A_vec=A_fn(t_val), backend=ed2)["S_pi"],
+            ngsed_observables(dimer, st, U=4.0, omega=5.0, g=0.0, A_vec=A_fn(t_val), backend=ed2)["P_s"],
         ),
     )
     ed_g0 = exact_hubbard_holstein_ed(
@@ -452,14 +463,14 @@ def test_td_ngsed_energy_conservation_pole_free_and_fock_ed():
 
     # (b) 2101.03495 Fig. 5 parameters (U=8, ω_0=5, g=1, A_0=0.4, Ω=5): sub-percent agreement with exact Fock ED!
     U_d, om_d, g_d = 8.0, 5.0, 1.0
-    st_d0 = solve_ngsed_ground(dimer, 1, 1, U=U_d, omega=om_d, g=g_d)
+    st_d0 = solve_ngsed_ground(dimer, 1, 1, U=U_d, omega=om_d, g=g_d, backend=ed2)
 
     def obs_d(t_val, st):
-        o = ngsed_observables(dimer, st, U=U_d, omega=om_d, g=g_d, A_vec=A_fn(t_val))
+        o = ngsed_observables(dimer, st, U=U_d, omega=om_d, g=g_d, A_vec=A_fn(t_val), backend=ed2)
         return (o["S_pi"], o["N_pi"], o["P_s"])
 
     _, t_ng, traj_ng = evolve_td_ngsed(
-        dimer, st_d0, U=U_d, omega=om_d, g=g_d, A_fn=A_fn, t0=0.0, dt=0.01, n_steps=400, observe=obs_d, stride=20
+        dimer, st_d0, backend=ed2, U=U_d, omega=om_d, g=g_d, A_fn=A_fn, t0=0.0, dt=0.01, n_steps=400, observe=obs_d, stride=20
     )
     ed_d = exact_hubbard_holstein_ed(
         dimer, 1, 1, U=U_d, omega=om_d, g=g_d, n_ph_max=16, A_fn=A_fn, dt=0.01, n_steps=400, stride=20
@@ -551,15 +562,16 @@ def test_ngsed_momentum_dependent_gq():
         # 2x2 periodic lattice (all q are self-conjugate so exact_hubbard_holstein_ed applies!)
         lat = ngsed.PeriodicLattice.square(2, 2)
         N = lat.n_sites
+        backend = _quspin_backend(lat, 2, 2)
         U, omega, t = 2.0, 1.5, 1.0
 
         # Uniform vector g_q == scalar g identically
         g_scalar = 0.75
         g_unif = jnp.full((N,), g_scalar, dtype=jnp.float64)
-        st_s = ngsed.solve_ngsed_ground(lat, n_up=2, n_dn=2, U=U, omega=omega, g=g_scalar, t=t, max_iter=40, tol=1e-10)
-        st_v = ngsed.solve_ngsed_ground(lat, n_up=2, n_dn=2, U=U, omega=omega, g=g_unif, t=t, max_iter=40, tol=1e-10)
-        obs_s = ngsed.ngsed_observables(lat, st_s, U=U, omega=omega, g=g_scalar, t=t)
-        obs_v = ngsed.ngsed_observables(lat, st_v, U=U, omega=omega, g=g_unif, t=t)
+        st_s = ngsed.solve_ngsed_ground(lat, n_up=2, n_dn=2, U=U, omega=omega, g=g_scalar, t=t, max_iter=40, tol=1e-10, backend=backend)
+        st_v = ngsed.solve_ngsed_ground(lat, n_up=2, n_dn=2, U=U, omega=omega, g=g_unif, t=t, max_iter=40, tol=1e-10, backend=backend)
+        obs_s = ngsed.ngsed_observables(lat, st_s, U=U, omega=omega, g=g_scalar, t=t, backend=backend)
+        obs_v = ngsed.ngsed_observables(lat, st_v, U=U, omega=omega, g=g_unif, t=t, backend=backend)
         np.testing.assert_allclose(obs_v["E"], obs_s["E"], rtol=1e-11, atol=1e-11)
 
         # Non-uniform inversion-even g_q: stronger coupling at q=(pi,pi) than q=0
@@ -568,8 +580,8 @@ def test_ngsed_momentum_dependent_gq():
         g_q[lat.q_idx_pi] = 1.05
         g_q_j = jnp.asarray(g_q, dtype=jnp.float64)
 
-        st_gq = ngsed.solve_ngsed_ground(lat, n_up=2, n_dn=2, U=U, omega=omega, g=g_q_j, t=t, max_iter=50, tol=1e-10)
-        obs_gq = ngsed.ngsed_observables(lat, st_gq, U=U, omega=omega, g=g_q_j, t=t)
+        st_gq = ngsed.solve_ngsed_ground(lat, n_up=2, n_dn=2, U=U, omega=omega, g=g_q_j, t=t, max_iter=50, tol=1e-10, backend=backend)
+        obs_gq = ngsed.ngsed_observables(lat, st_gq, U=U, omega=omega, g=g_q_j, t=t, backend=backend)
         ed_gq = ngsed.exact_hubbard_holstein_ed(lat, n_up=2, n_dn=2, U=U, omega=omega, g=g_q_j, t=t, n_ph_max=6)
 
         # Variational principle: E_NGSED >= E_ED, and accurate on 2x2
@@ -577,9 +589,9 @@ def test_ngsed_momentum_dependent_gq():
         assert abs(float(obs_gq["E"]) - float(ed_gq["E"])) < 0.25
 
         # Real-time TD-NGSED with momentum-dependent g_q conserves energy (gl4 & krylov)
-        obs_fn = lambda _t, st: ngsed.ngsed_observables(lat, st, U=U, omega=omega, g=g_q_j, t=t)["E"]
+        obs_fn = lambda _t, st: ngsed.ngsed_observables(lat, st, U=U, omega=omega, g=g_q_j, t=t, backend=backend)["E"]
         for integ in ("gl4", "krylov"):
             _, _, e_traj = ngsed.evolve_td_ngsed(
-                lat, st_gq, U=U, omega=omega, g=g_q_j, t=t, dt=0.02, n_steps=10, observe=obs_fn, integrator=integ
+                lat, st_gq, backend=backend, U=U, omega=omega, g=g_q_j, t=t, dt=0.02, n_steps=10, observe=obs_fn, integrator=integ
             )
             np.testing.assert_allclose(e_traj, e_traj[0], rtol=1e-7, atol=1e-7)
