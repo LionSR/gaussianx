@@ -273,7 +273,7 @@ content:
         image: dolgirev_qu_fermi_polaron/repro_2008_fig2_soft_quench.webp
         alt: gaussianx 2008.02416 Fig. 2
       result: |-
-        We start from the converged $\gamma = 6$ ground state and evolve under $H_{\gamma=5}$ at $Q = 1.06 k_F \approx Q^*$. Unitary Woodbury midpoint steps ($\Delta t = 0.05\,t_F$, 500 steps) reproduce the parity-odd dipole wave in space and time ($\delta G_2 \in [-6.61, +6.62]\times 10^{-3}$). Panel (b) matches the $x_0 k_F = -1.5$ trace lobe for lobe ($\delta G_2 \times 10^2 \in [-0.647, +0.545]$). Its Fourier peak sits directly at $\omega_{k_F} / 2\pi$. The inset Fourier transform uses an exponential window $e^{-0.08\,t/t_F}$ (not stated in the paper) and is normalized to unit height, so only its peak position is compared.
+        We start from the converged $\gamma = 6$ ground state and evolve under $H_{\gamma=5}$ at $Q = 1.06 k_F \approx Q^*$. Unitary Woodbury midpoint steps ($\Delta t = 0.05\,t_F$, 500 steps) reproduce the parity-odd dipole wave in space and time ($\delta G_2 \in [-6.61, +6.62]\times 10^{-3}$). Panel (b), the $x_0 k_F = -1.5$ trace ($\delta G_2 \times 10^2 \in [-0.647, +0.545]$), is visually consistent with the published trace; no digitized published values are stored. Its Fourier peak sits directly at $\omega_{k_F} / 2\pi$. The inset Fourier transform uses an exponential window $e^{-0.08\,t/t_F}$ (not stated in the paper) and is normalized to unit height, so only its peak position is compared.
 
   - section: Fig. 3(c–f) — Ramsey Interferometry $\mathcal{S}(t)$ and RF Absorption Spectra $\mathcal{A}_\omega$
     id: 2008-fig3
@@ -401,7 +401,7 @@ content:
         image: dolgirev_qu_fermi_polaron/repro_2008_fig9_dos_masses.webp
         alt: gaussianx 2008.02416 Fig. 9
       result: |-
-        Linearized RPA DOS maps (`rpa_collective_modes_1d`) match all six panels of published Fig. 9. For the light impurity ($M = 0.5m$), they capture the bright low-frequency arch at $\omega_{k_F} t_F = 0.535$ and the secondary shoulder near $0.75$. For the heavy impurity ($M = 2m$), they capture the sharper, higher-frequency collective resonance at $\omega_{k_F} t_F = 0.835$. Neither paper states a broadening. The RPA modes are broadened by Gaussians of width $0.045\,E_F$ in the maps (a, d) and $0.032\,E_F$ in the cuts (b, c, e, f); the maps are normalized to their maximum and the cuts are in arbitrary units, so only peak positions are compared.
+        Linearized RPA DOS maps (`rpa_collective_modes_1d`) are visually consistent with all six panels of published Fig. 9; no digitized published values are stored. For the light impurity ($M = 0.5m$), they capture the bright low-frequency arch at $\omega_{k_F} t_F = 0.535$ and the secondary shoulder near $0.75$. For the heavy impurity ($M = 2m$), they capture the sharper, higher-frequency collective resonance at $\omega_{k_F} t_F = 0.835$. Neither paper states a broadening. The RPA modes are broadened by Gaussians of width $0.045\,E_F$ in the maps (a, d) and $0.032\,E_F$ in the cuts (b, c, e, f); the maps are normalized to their maximum and the cuts are in arbitrary units, so only peak positions are compared.
 
   - section: Fig. 10 — Collective-Mode DOS vs. Impurity Mass Ratio $M/m$
     id: 2008-fig10
