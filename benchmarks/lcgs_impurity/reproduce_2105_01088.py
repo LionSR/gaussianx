@@ -731,8 +731,6 @@ def compute_figs123(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
         "dmrg_converged": dm["converged"],
         "E_dmrg_ref": np.asarray(E_dmrg_ref),
         "dmrg_ref_bond": dm["bonds"][-1],
-        # Fig. 2 plots E_0 - E_ref on a log axis: E* unless the best DMRG energy lies below it
-        "E_ref": np.asarray(min(E_star, E_dmrg_ref - 1.0e-9)),
         "sgs_plot_ranks": np.asarray(sgs_plot_ranks, dtype=np.int32),
         "dmrg_plot_bonds": np.asarray(cfg.dmrg_plot_bonds, dtype=np.int32),
         "C_sgs_R1": ref["C_rhf"],
@@ -1227,15 +1225,19 @@ def plot_fig2(d123: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
         E_grid = d123["E_grid"]
         dmrg_bonds = d123["dmrg_bonds"]
         dmrg_E = d123["dmrg_E"]
-        E_ref = float(d123["E_ref"])
+        E_star = float(d123["E_star"])
+        # Energies at or below E* (within the fit error) have no place on the log axis; they are
+        # left out and counted in the summary rather than clamped.
+        dE_dmrg = dmrg_E - E_star
+        dE_grid = E_grid - E_star
 
         fig, (ax_a, ax_b) = plt.subplots(
             1, 2, figsize=(5.8, 3.6), sharey=True, gridspec_kw={"wspace": 0.14}
         )
 
         # Panel (a): DMRG
-        dE_dmrg = np.maximum(dmrg_E - E_ref, 1.0e-8)
-        ax_a.semilogy(dmrg_bonds, dE_dmrg, "o", color=colors[0], ms=5.5)
+        above = dE_dmrg > 0
+        ax_a.semilogy(dmrg_bonds[above], dE_dmrg[above], "o", color=colors[0], ms=5.5)
         ax_a.set_xlabel("$m$")
         ax_a.set_ylabel(r"$E_0 - E^*$")
         ax_a.text(0.28, 0.85, "(a) DMRG", transform=ax_a.transAxes, fontsize=10.5)
@@ -1243,16 +1245,16 @@ def plot_fig2(d123: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
 
         # Panel (b): SGS
         for i, n_it in enumerate(n_list):
-            dE_sgs = np.maximum(E_grid[i] - E_ref, 1.0e-8)
-            ax_b.semilogy(R_vals, dE_sgs, "o", color=colors[i % 10], ms=3.8, label=rf"$n={int(n_it)}$")
-        best_dmrg_dE = float(np.min(dE_dmrg))
+            row = dE_grid[i] > 0
+            ax_b.semilogy(R_vals[row], dE_grid[i][row], "o", color=colors[i % 10], ms=3.8, label=rf"$n={int(n_it)}$")
+        best_dmrg_dE = float(dE_dmrg[-1])
         ax_b.axhline(best_dmrg_dE, color="k", ls="--", lw=1.1)
         ax_b.set_xlabel("$R$")
         ax_b.set_xticks([4, 8, 12, 16])
         ax_b.text(0.45, 0.85, "(b) SGS", transform=ax_b.transAxes, fontsize=10.5)
         ax_b.legend(loc="upper right", bbox_to_anchor=(0.99, 0.80), frameon=False, fontsize=7.0, handletextpad=0.3)
 
-        y_min = min(float(np.min(np.maximum(E_grid - E_ref, 1.0e-7))), best_dmrg_dE) * 0.4
+        y_min = min(float(np.min(dE_grid[dE_grid > 0])), best_dmrg_dE) * 0.4
         ax_a.set_ylim(max(y_min, 5.0e-7), 0.12)
 
         ng.plotting.savepdf(fig, out_pdf)
@@ -1260,8 +1262,9 @@ def plot_fig2(d123: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
     return {
         "best_dmrg_bond": int(dmrg_bonds[-1]),
         "best_dmrg_dE": best_dmrg_dE,
-        "best_sgs_dE": float(np.min(E_grid - E_ref)),
-        "E_ref_used": E_ref,
+        "best_sgs_dE": float(np.min(dE_grid)),
+        "n_sgs_at_or_below_E_star": int(np.sum(dE_grid <= 0)),
+        "n_dmrg_at_or_below_E_star": int(np.sum(dE_dmrg <= 0)),
     }
 
 
