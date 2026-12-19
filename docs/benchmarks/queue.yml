@@ -427,7 +427,7 @@ runs:
       susceptibility_samples: 1000
     baseline:
       spins: [8, 12, 16, 22]
-      susceptibility_samples: { measurement: samples, side: local }
+      susceptibility_samples: 1000
     observables: [energy, transverse magnetization, susceptibility]
     compare: Check energy and magnetization against exact diagonalization. Average susceptibility over disorder.
 
@@ -632,6 +632,18 @@ checks:
       levels: 42
     observables: [level crossing in closeup (a), anticrossing gaps in closeup (b)]
     compare: Digitize the published closeups and compare the level positions with the saved spectrum.
+
+  schindler-exact-chi:
+    page: spins
+    anchor: figure-2-spin-glass-susceptibility-and-transition-shift
+    refs: [2204-fig2]
+    needs: source
+    target:
+      spins: [12, 16, 22]
+      fields: 0.1J to J
+    observables: [spin-glass susceptibility]
+    compare: Find why the published exact susceptibility lies 0.4–0.7 above ours at N ≥ 12 and g ≈ 0.25–0.75J while our exact values agree with dense diagonalization. Check the coupling ensemble, the susceptibility estimator and how the near-degenerate ground states were treated, from the authors' data or code.
+    tags: [convention]
 
   mochida-cutoff:
     page: cavity-kondo

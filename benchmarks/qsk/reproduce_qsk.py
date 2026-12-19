@@ -567,13 +567,24 @@ EXACT_G_GRID = np.array(
 )
 EXACT_FIELDS = ("E_min", "E_max", "chi_ed", "Mx_ed", "E_cs", "chi_cs", "Mx_cs", "E_gcs", "chi_gcs", "Mx_gcs")
 EXACT_SHARD_DIR = _THIS_DIR / "exact_shards"
+EXACT_GCS_MAX_STEPS = 160
 
 
-def exact_comparison_shard(N: int, samples: int, shard: int, shards: int, seed: int) -> dict[str, np.ndarray]:
+def exact_shard_path(N: int, shard: int, shards: int, gcs_max_steps: int | None = None) -> Path:
+    """Checkpoint of one exact-comparison shard; a non-default GCS step cap is part of the name."""
+    cap = "" if gcs_max_steps is None else f"_cap{gcs_max_steps}"
+    return EXACT_SHARD_DIR / f"N{N}{cap}_shard{shard:04d}of{shards}.npz"
+
+
+def exact_comparison_shard(
+    N: int, samples: int, shard: int, shards: int, seed: int, gcs_max_steps: int = EXACT_GCS_MAX_STEPS
+) -> dict[str, np.ndarray]:
     """CS, GCS and exact extremes for realizations `shard, shard + shards, ...` of `samples`.
 
     Couplings depend only on `(seed, N, realization)`, so any sharding samples the same
-    disorder. Returns `(n_g, B)` arrays keyed by `EXACT_FIELDS` plus the realization indices.
+    disorder. Returns `(n_g, B)` arrays keyed by `EXACT_FIELDS`, the GCS steps taken
+    (`steps_gcs`; a solve that reaches `gcs_max_steps` did not meet its tolerance) and the
+    realization indices.
     """
     picked = np.arange(shard, samples, shards)
     keys = jax.random.split(jax.random.fold_in(jax.random.PRNGKey(seed), N), samples)[picked]
@@ -584,12 +595,13 @@ def exact_comparison_shard(N: int, samples: int, shard: int, shards: int, seed: 
         EXACT_G_GRID,
         jax.random.fold_in(jax.random.PRNGKey(seed + 1), N * 100_003 + shard),
         cs_restarts=8,
-        gcs_max_steps=160,
+        gcs_max_steps=gcs_max_steps,
         gcs_tol=1e-6,
         dual_init_below=1.55,
     )
     out = {k: np.empty((len(EXACT_G_GRID), len(picked))) for k in EXACT_FIELDS}
     out["residual"] = np.zeros((len(EXACT_G_GRID), len(picked)))
+    out["steps_gcs"] = np.stack([sweep[float(g)]["steps_gcs"] for g in EXACT_G_GRID])
     for gi, g_val in enumerate(EXACT_G_GRID):
         for i in range(len(picked)):
             if g_val == 0.0:
@@ -692,16 +704,23 @@ def exact_rows(N: int, arrays: dict[str, np.ndarray]) -> tuple[list[dict], list[
     return fig1_rows, fig2_rows, fig6_rows
 
 
+def load_exact_shards(
+    N: int, shards: int, fields: tuple[str, ...], gcs_max_steps: int | None = None
+) -> dict[str, np.ndarray]:
+    """Concatenate the `shards` checkpoints of size N into `(n_g, samples)` arrays ordered by realization."""
+    parts = [np.load(exact_shard_path(N, i, shards, gcs_max_steps)) for i in range(shards)]
+    realization = np.concatenate([p["realization"] for p in parts])
+    if not np.array_equal(np.sort(realization), np.arange(realization.size)):
+        raise ValueError(f"N={N}: shards do not hold realizations 0..{realization.size - 1} exactly once")
+    order = np.argsort(realization)
+    return {k: np.concatenate([p[k] for p in parts], axis=1)[:, order] for k in fields}
+
+
 def merge_exact_shards(sizes: list[int], shards: int, outdir: Path) -> None:
     """Replace the exact-comparison rows of `sizes` in the saved CSVs with the merged shards."""
     rows = ([], [], [])
     for N in sizes:
-        parts = [np.load(EXACT_SHARD_DIR / f"N{N}_shard{i:04d}of{shards}.npz") for i in range(shards)]
-        realization = np.concatenate([p["realization"] for p in parts])
-        if not np.array_equal(np.sort(realization), np.arange(realization.size)):
-            raise ValueError(f"N={N}: shards do not hold realizations 0..{realization.size - 1} exactly once")
-        order = np.argsort(realization)
-        arrays = {k: np.concatenate([p[k] for p in parts], axis=1)[:, order] for k in (*EXACT_FIELDS, "residual")}
+        arrays = load_exact_shards(N, shards, (*EXACT_FIELDS, "residual"))
         print(f"  N={N}: {arrays['E_min'].shape[1]} realizations, max ED residual {arrays['residual'].max():.2e}")
         for acc, new in zip(rows, exact_rows(N, arrays)):
             acc.extend(new)
@@ -712,6 +731,30 @@ def merge_exact_shards(sizes: list[int], shards: int, outdir: Path) -> None:
         df = pd.concat([df, pd.DataFrame(new)], ignore_index=True).sort_values(["panel", "N", "g"], kind="stable")
         df.to_csv(outdir / f"{name}.csv", index=False, lineterminator="\n")
         print(f"  Wrote {outdir / name}.csv ({len(df)} rows)")
+
+
+def exact_cap_check(N: int, shards: int, caps: tuple[int, int], outdir: Path) -> None:
+    """Write `gcs_cap_check.csv`: GCS results at two step caps on the same realizations.
+
+    Per g: the fraction of solves that reach each cap, and the changes of E/N, chi_sg and M_x
+    from the lower to the higher cap.
+    """
+    arrays = [load_exact_shards(N, shards, ("E_gcs", "chi_gcs", "Mx_gcs", "steps_gcs"), cap) for cap in caps]
+    lo, hi = arrays
+    dE, dchi, dMx = ((hi[k] - lo[k]) for k in ("E_gcs", "chi_gcs", "Mx_gcs"))
+    rows = [
+        dict(
+            N=N, g=float(g), n_samples=lo["E_gcs"].shape[1],
+            **{f"at_cap{cap}": float(np.mean(a["steps_gcs"][gi] >= cap)) for cap, a in zip(caps, arrays)},
+            dE_per_spin_mean=float(np.mean(dE[gi]) / N), dE_per_spin_min=float(np.min(dE[gi]) / N),
+            dchi_mean=float(np.mean(dchi[gi])), dchi_absmax=float(np.max(np.abs(dchi[gi]))),
+            dMx_mean=float(np.mean(dMx[gi])), dMx_absmax=float(np.max(np.abs(dMx[gi]))),
+        )
+        for gi, g in enumerate(EXACT_G_GRID)
+    ]
+    path = outdir / "gcs_cap_check.csv"
+    pd.DataFrame(rows).to_csv(path, index=False, lineterminator="\n")
+    print(f"  Wrote {path}", flush=True)
 
 
 # Published Fig. 5 grid: N = 150, h/J = 0, 0.1, ..., 1 and g/J = 0, 0.1, ..., 3.
@@ -1960,6 +2003,18 @@ def parse_args() -> argparse.Namespace:
         "alone, merge them into the CSVs and replot.",
     )
     p.add_argument(
+        "--exact-gcs-max-steps",
+        type=int,
+        help="GCS step cap of the --exact-shard runs; the shard name records it (default: 160, unnamed).",
+    )
+    p.add_argument(
+        "--exact-cap-check",
+        type=int,
+        nargs=2,
+        metavar=("LOW", "HIGH"),
+        help="Compare --exact-shards shards run with --exact-gcs-max-steps LOW and HIGH; write gcs_cap_check.csv.",
+    )
+    p.add_argument(
         "--exact-shard",
         type=int,
         help="Compute only this shard of the exact comparison for each --exact-sizes (job arrays).",
@@ -2049,15 +2104,21 @@ def main() -> None:
             raise SystemExit("--exact-shard / --finite-h-shard need the matching --*-shards count > 0")
         if args.exact_shard is not None:
             EXACT_SHARD_DIR.mkdir(exist_ok=True)
+            cap = args.exact_gcs_max_steps
             for N in args.exact_sizes:
-                path = EXACT_SHARD_DIR / f"N{N}_shard{args.exact_shard:04d}of{args.exact_shards}.npz"
+                path = exact_shard_path(N, args.exact_shard, args.exact_shards, cap)
                 if not path.exists():
                     t0 = time.perf_counter()
                     arrays = exact_comparison_shard(
-                        N, args.exact_samples, args.exact_shard, args.exact_shards, args.seed
+                        N, args.exact_samples, args.exact_shard, args.exact_shards, args.seed,
+                        gcs_max_steps=cap or EXACT_GCS_MAX_STEPS,
                     )
                     np.savez(path, **arrays)
-                    print(f"  {path.name}: {time.perf_counter() - t0:.1f}s", flush=True)
+                    print(f"  wrote {path}: {time.perf_counter() - t0:.1f}s", flush=True)
+            return
+        if args.exact_cap_check:
+            for N in args.exact_sizes:
+                exact_cap_check(N, args.exact_shards, tuple(args.exact_cap_check), out)
             return
         if args.finite_h_shard is not None:
             FINITE_H_SHARD_DIR.mkdir(exist_ok=True)

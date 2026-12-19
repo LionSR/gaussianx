@@ -4,7 +4,7 @@ illustration: spins
 label: Spin glasses
 order: 230
 nav_title: Quantum spin glass
-scope_note: The largest runs reach 200 spins. Exact comparisons in Figs. 1, 2 and 6 use {measurement:exact.local} spins as in the paper, on 19 of its 31 field values. Figure 5 uses {measurement:disorder.local} spins here and {measurement:disorder.paper} in the paper.
+scope_note: The largest runs reach 200 spins. Exact comparisons in Figs. 1, 2 and 6 use the published 8–22 spins and 1000 realizations, on 19 field values of which 15 lie on the published grid. Figure 5 uses {measurement:disorder.local} spins here and {measurement:disorder.paper} in the paper.
 
 intro: |-
   A product state lets each spin point in its own direction. Figure 1 shows how much the energy falls when pairwise Ising phases entangle the spins.
@@ -48,8 +48,6 @@ compute: |-
   1× AMD MI300A GPU (float64) · 6,426.9 s (1 h 47 m) for full-scale production ($N \le 200$, 1,000 disorder realizations, 16,384 spin-1 MC samples, `batch=256`, $O(N^2)$ memory; 4,637.0 s for $N = 200$) · exact comparisons at $N = 8$–$22$ (`1000` realizations, matrix-free Lanczos and the CS/GCS sweeps) about 350 core-hours on Intel Xeon CPUs, one core per shard · local reduced-scale suite finishes in ~5.8 min on an 8-core CPU workstation (float64).
 
 measurements:
-  exact: { metric: spins, local: 8–22, paper: 8–22 }
-  samples: { metric: samples, local: 1000, paper: 1000 }
   disorder: { metric: spins, local: 50, paper: 150 }
   entropy_sizes: { metric: spins, local: '30, 50, 100, 200', paper: '50, 100, 150, 200' }
   slope_sizes: { metric: spins, local: '30, 50, 100, 200', paper: '30, 50, 100, 150, 200' }
@@ -70,11 +68,14 @@ notes:
           The `gaussianx` panel plots both ensembles. Treat $1/(2N)$ as inferred from the four sizes.
 
   - note: Exact comparisons on a coarser field grid
-    tags: [parameters, method]
+    tags: [sampling, parameters, convergence]
     refs: [2204-fig1, 2204-fig2, 2204-fig6]
-    limits: [exact, samples]
     body: |-
-      Figures 1, 2 (left) and 6 use the published sizes $N = {measurement:exact.local}$ and {measurement:samples.local} disorder realizations, but 19 of the 31 published field values ($g/J = 0, 0.1, 0.25, 0.5, \ldots, 3$). At $g = 0$ CS and GCS reduce to a classical Ising minimization, and our 8-start search misses its minimum in a fraction of realizations, so $\varepsilon(0)$ grows to $4.3 \times 10^{-3}$ at $N = 22$ where the paper shows zero. GCS solves stop at a 160-step cap in up to half of the realizations at $g = 0.1$–$0.25J$; raising the cap to 640 on 200 ($N = 12$) and 100 ($N = 16$) realizations changes $E/N$ by less than $10^{-6}$ on average and $\chi_{\mathrm{sg}}$ by less than $0.02$.
+      Figures 1, 2 (left) and 6 use the published sizes $N = 8, 12, 16, 22$ and `1000` disorder realizations each. We use 19 field values, $g/J = 0, 0.1, 0.25, 0.5, 0.75, 1, 1.15, 1.3, 1.4, 1.5, 1.6, 1.75, 1.9, 2, 2.2, \ldots, 3$. Fifteen of them lie on the published grid $g/J = 0, 0.1, \ldots, 3$; $0.25, 0.75, 1.15$ and $1.75$ do not. We have no field values between $0.5J$ and $J$ other than $0.75J$, where the published GCS peaks sit (near $0.7$–$1.0J$), so our GCS peak positions are resolved only to $0.75J$ or $J$.
+
+      At $g = 0$ CS and GCS reduce to a classical Ising minimization. The paper keeps the best of about 10,000 random initial coherent states; we keep the best of 8. Our search misses the classical ground state in $3\%$, $6\%$, $11\%$ and $30\%$ of the realizations for $N = 8, 12, 16, 22$, so $\varepsilon(0)$ grows to $4.3 \times 10^{-3}$ at $N = 22$ where the paper shows zero. This is our choice of starts, not a limit of the method. CS is also above the published error at $g = 0.1J$ ($1.9 \times 10^{-3}$ at $N = 22$).
+
+      GCS solves stop at a 160-step cap before meeting their tolerance $10^{-6}$ in $42\%$ and $34\%$ of the realizations at $g = 0.1$ and $0.25J$, and in at most $5\%$ at other fields. `gcs_cap_check.csv` reruns the same 64 realizations at $N = 12$ with caps 160 and 640 (`--exact-cap-check 160 640`; the shards store the steps of every solve). With the higher cap $2\%$ and $6\%$ of the solves still stop there. The mean $E/N$ changes by at most $10^{-7}$ (largest single change $2.5 \times 10^{-6}$), $\chi_{\mathrm{sg}}$ by at most $0.0013$ on average ($0.039$ for one realization) and $M_x$ by at most $0.004$, all far below the differences discussed for Figs. 1, 2 and 6.
 
 content:
   - ledger:
@@ -88,14 +89,12 @@ content:
         - refs: [2204-fig1]
           paper: "`2204.02923`"
           description: Energy error and variational gain
-          tags: [compared]
-          limits: [exact]
+          tags: [compared, sampling, parameters]
           detail: Exact checks
         - refs: [2204-fig2]
           paper: "`2204.02923`"
           description: Spin-glass susceptibility
-          tags: [compared]
-          limits: [samples]
+          tags: [compared, sampling, convention]
           detail: Exact checks
         - refs: [2204-fig3]
           paper: "`2204.02923`"
@@ -117,8 +116,7 @@ content:
         - refs: [2204-fig6]
           paper: "`2204.02923`"
           description: Transverse magnetization
-          tags: [compared]
-          limits: [exact, samples]
+          tags: [compared, sampling]
         - item: All
           paper: "`2012.12162`"
           description: Purely analytical group-theoretic GCS framework (0 numerical figures/tables)
@@ -145,7 +143,7 @@ content:
         image: schindler_2022_qsk/repro_fig1_energy.webp
         alt: gaussianx Fig. 1 Energy
       result: |-
-        We average over `1000` disorder realizations at $N = 8, 12, 16, 22$, as in the paper. Exact extremes come from a matrix-free restarted Lanczos solve (`gaussianx.models.qsk.transverse_ising_exact`, residual below $10^{-9}$). Peak coherent-state (CS) errors are $0.02903 \pm 0.00021$, $0.02671 \pm 0.00016$, $0.02527 \pm 0.00011$ and $0.02430 \pm 0.00011$ at $g = 1.0, 1.15, 1.3, 1.3J$ for $N = 8, 12, 16, 22$. GCS peaks are $0.00466 \pm 0.00007$, $0.00407 \pm 0.00006$ (both at $g = 0.75J$), $0.00355 \pm 0.00004$ and $0.00337 \pm 0.00003$ (both at $g = J$). Both sets of peaks fall with $N$ and move to larger $g$, as in published Fig. 1. At $g = 3J$ GCS cuts the CS error by a factor of 170 to 290. The inset scans $N \in \{8, 12, 16, 32, 64, 100\}$ using `1000` realizations. At $g = 3J$, the energy gain $(E_{\mathrm{CS}} - E_{\mathrm{GCS}})/N$ grows from $0.03682$ ($N = 8$) to $0.04155$ ($N = 100$), within $0.7\%$ of the second-order asymptote $[(N - 1)/N]\,J^2/(8g) = 0.04125$. Every variational energy lies above the exact ground state to $10^{-8}$. At $g = 0$ our error is $2.7 \times 10^{-4}$ to $4.3 \times 10^{-3}$ (growing with $N$), where the paper shows zero: there CS and GCS reduce to a classical Ising minimization, and our 8-start search misses the classical ground state in a fraction of realizations. At $g = 0.1J$, where GCS is warm-started from larger $g$, the error is below $4 \times 10^{-5}$.
+        We average over `1000` disorder realizations at $N = 8, 12, 16, 22$, as in the paper. Exact extremes come from a matrix-free restarted Lanczos solve (`gaussianx.models.qsk.transverse_ising_exact`, residual below $10^{-9}$). Peak coherent-state (CS) errors are $0.02903 \pm 0.00021$, $0.02671 \pm 0.00016$, $0.02527 \pm 0.00011$ and $0.02430 \pm 0.00011$ at $g = 1.0, 1.15, 1.3, 1.3J$ for $N = 8, 12, 16, 22$. For $g > 0$, GCS peaks are $0.00466 \pm 0.00007$, $0.00407 \pm 0.00006$ (both at $g = 0.75J$), $0.00355 \pm 0.00004$ and $0.00337 \pm 0.00003$ (both at $g = J$). Both sets of peaks fall with $N$, as in published Fig. 1. The GCS peaks move to larger $g$ only within the resolution of our field grid, which has no point between $0.75J$ and $J$. At $g = 3J$ GCS cuts the CS error by a factor of 170 to 290. The inset scans $N \in \{8, 12, 16, 22, 32, 64, 100\}$ using `1000` realizations. At $g = 3J$, the energy gain $(E_{\mathrm{CS}} - E_{\mathrm{GCS}})/N$ grows from $0.03643$ ($N = 8$) to $0.04155$ ($N = 100$), within $0.7\%$ of the second-order asymptote $[(N - 1)/N]\,J^2/(8g) = 0.04125$. Every variational energy lies above the exact ground state to $10^{-8}$. At $g = 0$ our error is $2.7 \times 10^{-4}$ to $4.3 \times 10^{-3}$ (growing with $N$), where the paper shows zero: there CS and GCS reduce to a classical Ising minimization, and our 8-start search misses the classical ground state in $3\%$–$30\%$ of the realizations (the paper uses about 10,000 starts). At $g = 0.1J$, where GCS is warm-started from larger $g$, its error is below $4 \times 10^{-5}$, but the CS error ($4.2 \times 10^{-4}$ to $1.9 \times 10^{-3}$, growing with $N$) is above the published one.
 
   - section: Figure 2 — Spin-glass susceptibility and transition shift
 
@@ -161,7 +159,7 @@ content:
         image: schindler_2022_qsk/repro_fig2_chi_sg.webp
         alt: gaussianx Fig. 2 Susceptibility
       result: |-
-        We compute the spin-glass susceptibility $\chi_{\mathrm{sg}} = N^{-1}\sum_{n,m} \overline{\langle \sigma_n^z \sigma_m^z \rangle^2}$ (including diagonal $n = m$). The left panel covers $N = 8, 12, 16, 22$ with `1000` realizations, as in the paper. At $g = J$, GCS gives $1.339 \pm 0.011$ against the exact $1.426 \pm 0.010$ at $N = 8$ and $2.519 \pm 0.036$ against $2.235 \pm 0.027$ at $N = 22$, while CS gives $1.817$ and $4.915$. Below $g = J$ our GCS susceptibility lies above the exact one, and the gap grows with $N$: at $g = 0.75J$ GCS exceeds the exact value by $0.01$, $0.26$, $0.54$ and $0.88$ for $N = 8, 12, 16, 22$ (standard errors $0.03$–$0.05$), that is by up to $18\%$ ($5.79 \pm 0.05$ against $4.91$ at $N = 22$). In published Fig. 2 the GCS squares lie on the exact curves by eye at every size. The right panels plot $\chi_{\mathrm{sg}}/N$ over $g/J \in [1.0, 2.3]$ for $N = 20, 50, 100, 200$ (`1000` realizations each). At $N = 200$ (`1000` realizations), glassy order shifts from the Wigner semicircle mean-field edge $g_c^{\mathrm{CS}} = 2.0J$ down to $g_c^{\mathrm{GCS}} \approx 1.5J$. The dotted line at $1.5J$ in the plot is placed by hand, not fitted; the data put the upturn between $1.45J$ and $1.5J$. Down to $1.5J$, GCS stays near the paramagnetic baseline $1/N = 0.005$ ($0.00538$ at $2.0J$, $0.00567$ at $1.6J$, $0.00612$ at $1.5J$). It then turns up at $1.45J$ ($0.00739$) and $1.35J$ ($0.01631$). In contrast, CS rises right below $2.0J$ ($0.00501$ at $2.0J$, $0.01208$ at $1.75J$, $0.02915$ at $1.6J$, $0.04781$ at $1.5J$).
+        We compute the spin-glass susceptibility $\chi_{\mathrm{sg}} = N^{-1}\sum_{n,m} \overline{\langle \sigma_n^z \sigma_m^z \rangle^2}$ (including diagonal $n = m$). The left panel covers $N = 8, 12, 16, 22$ with `1000` realizations, as in the paper. At $g = J$, GCS gives $1.339 \pm 0.011$ against the exact $1.426 \pm 0.010$ at $N = 8$ and $2.519 \pm 0.036$ against $2.235 \pm 0.027$ at $N = 22$, while CS gives $1.817$ and $4.915$. Below $g = J$ our GCS susceptibility lies above the exact one, and the gap grows with $N$: at $g = 0.75J$ GCS exceeds the exact value by $0.01$, $0.26$, $0.54$ and $0.88$ for $N = 8, 12, 16, 22$ (standard errors $0.03$–$0.05$), that is by up to $18\%$ ($5.79 \pm 0.05$ against $4.91$ at $N = 22$). The published panel differs in two ways. Its GCS squares lie slightly below its exact circles for $g \approx 0.3$–$0.8J$ at $N \ge 12$, and its exact curve is not ours: read from the published panel at $g = 0.5J$, the exact $\chi_{\mathrm{sg}}$ is about $10.7$, $7.5$ and $5.5$ for $N = 22, 16, 12$, against our $10.06 \pm 0.07$, $7.04 \pm 0.06$ and $5.11 \pm 0.05$. Our exact values agree with dense diagonalization to $10^{-9}$ on checked realizations, and the Fig. 1 errors, which use the same couplings, follow the paper. Near $g = J$ the published exact curve falls below ours ($\approx 2.0$ against $2.23$ at $N = 22$). The ratio of the two curves is not constant, so neither a normalization of $\chi_{\mathrm{sg}}$ nor a rescaling of $g$ explains the difference. The cause is open (coupling ensemble, estimator or treatment of the near-degenerate ground states); the queue holds the check. The right panels plot $\chi_{\mathrm{sg}}/N$ over $g/J \in [1.0, 2.3]$ for $N = 20, 50, 100, 200$ (`1000` realizations each). At $N = 200$ (`1000` realizations), glassy order shifts from the Wigner semicircle mean-field edge $g_c^{\mathrm{CS}} = 2.0J$ down to $g_c^{\mathrm{GCS}} \approx 1.5J$. The dotted line at $1.5J$ in the plot is placed by hand, not fitted; the data put the upturn between $1.45J$ and $1.5J$. Down to $1.5J$, GCS stays near the paramagnetic baseline $1/N = 0.005$ ($0.00538$ at $2.0J$, $0.00567$ at $1.6J$, $0.00612$ at $1.5J$). It then turns up at $1.45J$ ($0.00739$) and $1.35J$ ($0.01631$). In contrast, CS rises right below $2.0J$ ($0.00501$ at $2.0J$, $0.01208$ at $1.75J$, $0.02915$ at $1.6J$, $0.04781$ at $1.5J$).
 
   - section: Figure 3 — Subsystem Rényi-2 entanglement entropy and random WGS variance audit
 
