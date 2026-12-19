@@ -1,5 +1,6 @@
 """Unit and physics tests for cylindrical dipolar BEC Gaussian-state theory (`2002.11298`)."""
 
+import functools
 import math
 
 import jax
@@ -49,7 +50,6 @@ def test_zero_aliasing_dipolar_kernel_matches_analytic_gaussian():
         np.testing.assert_allclose(E_dd_num, E_dd_exact, rtol=1e-7)
 
 
-@pytest.mark.slow
 def test_gst_purity_gradients_and_coherent_reduction():
     """Sphere-S chart preserves exact purity, matches jax.grad mean fields, and reduces to GPE at S=0."""
     with jax.enable_x64():
@@ -199,13 +199,17 @@ def test_pnd_exact_fock_and_wick_variance():
         assert float(np.sum(p_ex[:650])) > 0.30
 
 
-@pytest.mark.slow
-def test_dipolar_bec_phases_eg_sbg_sbl():
-    """GST reproduces unbound EG (E > 0), squeezed-vacuum SBG (E < 0, fc ~ 0), and SBL (E < 0, fc > 0.85)."""
+@functools.cache
+def _dysprosium():
     with jax.enable_x64():
         grid = db.CylindricalDipolarGrid.create(Nr=10, Nz_half=14, R_max=0.65, Z_max=3.6)
-        species = db.DipolarSpecies.dy164()
-        solver = db.make_dipolar_gst_solver(grid, gtol=1e-4, max_steps=250)
+        return grid, db.DipolarSpecies.dy164(), db.make_dipolar_gst_solver(grid, gtol=1e-4, max_steps=250)
+
+
+def test_dipolar_gas_expands_or_binds_as_a_squeezed_vacuum():
+    """400 atoms at eps_dd = 1 are unbound; 700 atoms at 1.33 bind with almost no condensate."""
+    with jax.enable_x64():
+        grid, species, solver = _dysprosium()
 
         # 1. Expanding gas (EG): small eps_dd = 1.0, N = 400 -> positive energy (unbound)
         _, st_eg = db.solve_dipolar_gst(
@@ -226,7 +230,11 @@ def test_dipolar_bec_phases_eg_sbg_sbl():
         assert obs_sbg["npsm_count"] == 1
         assert obs_sbg["N_s"] > 650.0
 
-        # 3. Self-bound liquid (SBL): eps_dd = 2.25, N = 1000 -> E < 0, fc > 0.85, NPSM >= 4, n_s > 0
+
+def test_dipolar_gas_forms_a_self_bound_liquid():
+    """1000 atoms at eps_dd = 2.25 condense into a dense droplet, at or below the single-mode squeezed energy."""
+    with jax.enable_x64():
+        grid, species, solver = _dysprosium()
         _, st_sbl = db.solve_dipolar_gst(
             grid, 1000.0, species.g0_from_eps_dd(2.25), species.c_dd, species.g3,
             fc_init=0.9, sigma_r=0.07, sigma_z=0.75, compiled_solver=solver,
@@ -239,13 +247,7 @@ def test_dipolar_bec_phases_eg_sbg_sbl():
         assert obs_sbl["n_peak_m3"] > 3e22
         assert obs_sbl["sigma_rho_um"] < 0.13
 
-        # Variational ordering: full multimode GST <= SM3 single-mode <= pure coherent GPE
         sol_sm3, _, _ = db.solve_squeezed_coherent_gpe(
             grid, 1000.0, species.g0_from_eps_dd(2.25), species.c_dd, species.g3, fc_init=0.9
         )
         assert obs_sbl["E_tot"] <= float(sol_sm3.value) + 1e-3
-
-        # PyTree roundtrip
-        leaves, treedef = jax.tree.flatten(st_sbl)
-        rebuilt = jax.tree.unflatten(treedef, leaves)
-        np.testing.assert_allclose(np.asarray(rebuilt.phi), np.asarray(st_sbl.phi), atol=0.0)

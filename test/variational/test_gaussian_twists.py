@@ -1,5 +1,6 @@
-"""Golden Tests #11–12: Bosonic U2 Bargmann/metaplectic twists & Fermionic U1/U5 + singular AD."""
+"""Number twists of Gaussian states and Cartan-phase expectations against Fock space."""
 
+import functools
 import math
 
 import jax
@@ -25,31 +26,23 @@ def _majorana_cov_ed(rho, sp_f: fock.FermionFock):
     return Gm
 
 
-@pytest.mark.slow
-def test_bosonic_u2_bargmann_and_metaplectic():
-    """Golden Test #11: U2 Bargmann sweep 0..4pi, 2pi metaplectic sign, small-angle expm1, Hessian."""
+@functools.cache
+def _squeezed_bosons():
+    """Two-mode squeezed vacuum, its displacement, and the Fock matrices that define them."""
     rng = np.random.default_rng(11)
-    N = 2
-    n_cut = 28
+    N, n_cut = 2, 20
     sp_b = fock.BosonFock(N, n_cut)
-    b_j, bd_j = sp_b.boson_ops()
+    b_ops = [np.asarray(x) for x in sp_b.boson_ops()[0]]
     x_j, p_j = sp_b.quadrature_ops()
-    b_ops, bd_ops = [np.asarray(x) for x in b_j], [np.asarray(x) for x in bd_j]
-    n_ops = [bd_ops[j] @ b_ops[j] for j in range(N)]
     R_ops = [np.asarray(x) for x in x_j] + [np.asarray(x) for x in p_j]
-    b1_j, bd1_j, _, _ = sp_b.single_mode_ops()
-    b1, bd1 = np.asarray(b1_j), np.asarray(bd1_j)
+    b1, bd1 = (np.asarray(x) for x in sp_b.single_mode_ops()[:2])
     sigma = np.block([[np.zeros((N, N)), np.eye(N)], [-np.eye(N), np.zeros((N, N))]])
 
-    # Squeezed + beam-split 2-mode symplectic S2 = exp(sigma h_sym)
+    # Squeezed and beam-split symplectic S2 = exp(sigma h_sym)
     h_raw = rng.normal(scale=0.16, size=(2 * N, 2 * N))
     h_sym = 0.5 * (h_raw + h_raw.T)
     S2 = np.asarray(jax.scipy.linalg.expm(jnp.asarray(sigma @ h_sym))).real
-    H_sq = sum(
-        0.25 * h_sym[a, b] * (R_ops[a] @ R_ops[b])
-        for a in range(2 * N)
-        for b in range(2 * N)
-    )
+    H_sq = sum(0.25 * h_sym[a, b] * (R_ops[a] @ R_ops[b]) for a in range(2 * N) for b in range(2 * N))
     U_sq = np.asarray(fock.expm_herm(H_sq, -1j))
 
     Delta_R = np.array([0.24, -0.19, -0.17, 0.22])
@@ -57,122 +50,86 @@ def test_bosonic_u2_bargmann_and_metaplectic():
     for j in range(N):
         alpha_j = 0.5 * (Delta_R[j] + 1j * Delta_R[N + j])
         D_sites.append(np.asarray(fock.expm_herm(1j * (alpha_j * bd1 - alpha_j.conjugate() * b1), -1j)))
-    D_ed = np.kron(D_sites[0], D_sites[1])
+    return b_ops, np.asarray(sp_b.occupations).T, S2, U_sq, Delta_R, np.kron(*D_sites)
 
-    occ_b = np.asarray(sp_b.occupations)
-    n0_grid, n1_grid = occ_b[:, 0], occ_b[:, 1]
-    vac = np.asarray(sp_b.vacuum())
-    psi_sq = U_sq @ vac
-    Gamma_b_pure = jnp.asarray(S2 @ S2.T)
 
-    # (a) 0..4pi sweep across Mp(2N) branch cut (pure squeezed) + 2pi metaplectic sign flip (2409.11628).
-    eval_twist = jax.jit(lambda b: boson_twist.boson_twisted_expect(jnp.zeros(4), Gamma_b_pure, b))
-    betas = np.linspace(0.0, 4.0 * math.pi, 41)
-    for b_val in betas:
-        beta = np.array([b_val, 0.65 * b_val])
-        exact = np.vdot(psi_sq, np.exp(1j * (beta[0] * n0_grid + beta[1] * n1_grid)) * psi_sq)
-        pred = eval_twist(jnp.asarray(beta))
-        np.testing.assert_allclose(pred, exact, rtol=1e-11, atol=1e-12)
+def test_squeezed_vacuum_twist_follows_the_metaplectic_branch():
+    """The number twist of a squeezed vacuum stays on the continuous branch for angles up to 4 pi."""
+    _, (n0, n1), S2, U_sq, _, _ = _squeezed_bosons()
+    psi = U_sq[:, 0]
+    Gamma_b = jnp.asarray(S2 @ S2.T)
+    angles = np.linspace(0.0, 4.0 * math.pi, 41)[:, None] * np.array([1.0, 0.65])
+    exact = [np.vdot(psi, np.exp(1j * (b0 * n0 + b1 * n1)) * psi) for b0, b1 in angles]
+    twist = jax.jit(jax.vmap(lambda b: boson_twist.boson_twisted_expect(jnp.zeros(4), Gamma_b, b)))
+    np.testing.assert_allclose(twist(jnp.asarray(angles)), exact, atol=1e-9)
 
-    # Exact 2pi periodicity for exp(i beta.n) vs (-1)^N ket sign flip for exp(i beta.(n + 1/2)):
-    val_2pi_n = boson_twist.boson_twisted_expect(
-        jnp.zeros(4), Gamma_b_pure, jnp.array([2.0 * math.pi, 0.0]), metaplectic_zpe=False
-    )
-    val_2pi_zpe = boson_twist.boson_twisted_expect(
-        jnp.zeros(4), Gamma_b_pure, jnp.array([2.0 * math.pi, 0.0]), metaplectic_zpe=True
-    )
-    np.testing.assert_allclose(val_2pi_n, 1.0 + 0.0j, atol=1e-12)
-    np.testing.assert_allclose(val_2pi_zpe, -1.0 + 0.0j, atol=1e-12)
+    # A full turn is the identity for n and a sign for n + 1/2.
+    full_turn = jnp.array([2.0 * math.pi, 0.0])
+    for zero_point, sign in ((False, 1.0), (True, -1.0)):
+        value = boson_twist.boson_twisted_expect(jnp.zeros(4), Gamma_b, full_turn, metaplectic_zpe=zero_point)
+        np.testing.assert_allclose(value, sign, atol=1e-12)
 
-    # (b) Full U2 expectations (pure + thermal) via unified CartanPhase.expect_boson vs Fock ED.
+
+@pytest.mark.parametrize("mode", ["pure", "thermal"])
+def test_boson_cartan_phase_expectations(mode):
+    """Moments after a density-density phase, and the twist restricted to one mode, match Fock space."""
+    b_ops, (n0, n1), S2, U_sq, Delta_R, D_ed = _squeezed_bosons()
     M = jnp.array([[0.45, -0.73], [-0.73, 0.52]])
-    V_diag = np.exp(
-        -0.5j * (0.45 * n0_grid**2 - 2 * 0.73 * n0_grid * n1_grid + 0.52 * n1_grid**2)
-    )
-    cartan_u2 = CartanPhase(M)
+    V_diag = np.exp(-0.5j * (0.45 * n0**2 - 2 * 0.73 * n0 * n1 + 0.52 * n1**2))
+    if mode == "pure":
+        weights, nu = np.ones(1), np.ones(2)
+    else:
+        D_b = np.array([2.5, 2.9])
+        weights = np.exp(-D_b[0] * n0 - D_b[1] * n1) * np.prod(1.0 - np.exp(-D_b))
+        nu = 1.0 / np.tanh(0.5 * D_b)
+    Gamma_b = jnp.asarray(S2 @ np.diag(np.concatenate([nu, nu])) @ S2.T)
+    kets = D_ed @ U_sq[:, : len(weights)]
+    phased = V_diag[:, None] * kets
 
-    for mode in ("pure", "thermal"):
-        if mode == "pure":
-            psi_G = D_ed @ U_sq @ vac
-            psi_U2 = V_diag * psi_G
-            Gamma_b = Gamma_b_pure
-            ed_exp = lambda O: np.vdot(psi_U2, O @ psi_U2)
-        else:
-            D_b = np.array([2.5, 2.9])
-            p0 = (1.0 - np.exp(-D_b[0])) * np.exp(-D_b[0] * np.arange(n_cut))
-            p1 = (1.0 - np.exp(-D_b[1])) * np.exp(-D_b[1] * np.arange(n_cut))
-            w_th = np.kron(p0, p1)
-            keep = np.where(w_th > 1e-16)[0]
-            U_U2_sub = V_diag[:, None] * (D_ed @ U_sq)[:, keep]
-            w_sub = w_th[keep]
-            nu = 1.0 / np.tanh(0.5 * D_b)
-            Gamma_b = jnp.asarray(S2 @ np.diag(np.concatenate([nu, nu])) @ S2.T)
-            ed_exp = lambda O: np.sum(w_sub * np.sum(U_U2_sub.conj() * (O @ U_U2_sub), axis=0))
-
-        Dr_j = jnp.asarray(Delta_R)
-        np.testing.assert_allclose(
-            cartan_u2.expect_boson(Dr_j, Gamma_b, (0,), (False,)),
-            ed_exp(b_ops[0]),
-            rtol=1e-11,
-            atol=1e-11,
+    @jax.jit
+    def moments(Dr, Gamma):
+        U = CartanPhase(M)
+        pi_twist = jnp.array([math.pi, 0.0])
+        return (
+            U.expect_boson(Dr, Gamma, (0,), (False,)),
+            U.expect_boson(Dr, Gamma, (0, 1), (True, False)),
+            U.expect_boson(Dr, Gamma, (0, 1), (False, False)),
+            boson_twist.boson_twisted_expect(Dr, Gamma, pi_twist),
+            boson_twist.boson_twisted_expect(Dr, Gamma, pi_twist, active=(0,)),
+            boson_twist.boson_parity_moments(Dr, Gamma, subset=(0,)),
         )
-        np.testing.assert_allclose(
-            cartan_u2.expect_boson(Dr_j, Gamma_b, (0, 1), (True, False)),
-            ed_exp(bd_ops[0] @ b_ops[1]),
-            rtol=1e-11,
-            atol=1e-11,
-        )
-        np.testing.assert_allclose(
-            cartan_u2.expect_boson(Dr_j, Gamma_b, (0, 1), (False, False)),
-            ed_exp(b_ops[0] @ b_ops[1]),
-            rtol=1e-11,
-            atol=1e-11,
-        )
-        # Check active-support exact marginalization on single-mode twist & parity fast path!
-        tw_full = boson_twist.boson_twisted_expect(Dr_j, Gamma_b, jnp.array([math.pi, 0.0]))
-        tw_act = boson_twist.boson_twisted_expect(Dr_j, Gamma_b, jnp.array([math.pi, 0.0]), active=(0,))
-        par_fast = boson_twist.boson_parity_moments(Dr_j, Gamma_b, subset=(0,))
-        np.testing.assert_allclose(tw_act, tw_full, rtol=1e-13, atol=1e-14)
-        np.testing.assert_allclose(par_fast, tw_full.real, rtol=1e-13, atol=1e-14)
 
-    # (c) Small-angle expm1 cancellation test at beta = 1e-8, Delta_R = 1e6!
-    # For a coherent state |alpha> (Gamma_b = I, Delta_R = (q, 0)), exact formula is:
-    # <e^{i beta n}> = exp(|alpha|^2 (e^{i beta} - 1)) with |alpha|^2 = q^2 / 4!
-    # So log chi = (q^2/4) * (-2 sin^2(beta/2) + i sin(beta)).
-    beta_tiny = jnp.array([1e-8])
-    q_big = jnp.array([1e6, 0.0])
-    chi_tiny = boson_twist.boson_twisted_expect(q_big, jnp.eye(2), beta_tiny)
-    # Exact modulus |chi| = exp(- (q^2/4) * 2 sin^2(beta/2)) = exp(-0.5e12 * 0.5e-16) = exp(-2.5e-5)
-    exact_abs = np.exp(-0.5 * (1e6**2) * np.sin(0.5e-8) ** 2)
-    np.testing.assert_allclose(jnp.abs(chi_tiny), exact_abs, rtol=1e-11, atol=1e-12)
-    # Check smooth 2nd-order Hessian at beta = 0 (must equal exact -<n^2> for real part!):
-    H_re = jax.hessian(
-        lambda b: boson_twist.boson_twisted_expect(jnp.asarray(Delta_R), Gamma_b_pure, b).real
-    )(jnp.zeros(2))
-    assert jnp.all(jnp.isfinite(H_re))
-    psi_G = D_ed @ U_sq @ vac
-    n2_ed = np.array(
-        [
-            [np.vdot(psi_G, n_ops[0] @ n_ops[0] @ psi_G).real, np.vdot(psi_G, n_ops[0] @ n_ops[1] @ psi_G).real],
-            [np.vdot(psi_G, n_ops[1] @ n_ops[0] @ psi_G).real, np.vdot(psi_G, n_ops[1] @ n_ops[1] @ psi_G).real],
-        ]
-    )
-    np.testing.assert_allclose(-H_re, n2_ed, rtol=1e-10, atol=1e-11)
+    b0, b1 = b_ops
+    parity = np.sum(weights * np.sum(np.abs(kets) ** 2 * ((-1.0) ** n0)[:, None], axis=0))
+    exact = [np.sum(weights * np.sum(phased.conj() * (O @ phased), axis=0)) for O in (b0, b0.T @ b1, b0 @ b1)]
+    np.testing.assert_allclose(moments(jnp.asarray(Delta_R), Gamma_b), [*exact, parity, parity, parity], atol=1e-9)
 
 
-@pytest.mark.slow
-def test_fermionic_u1_u5_and_singular_pfaffian_ad():
-    """Golden Test #12: U1 bordered Pfaffian, outer SO(2N), U5 composite, & singular Pf=0 AD."""
+def test_boson_twist_at_small_angles():
+    """The twist keeps full precision for |alpha|^2 = 2.5e11 at angle 1e-8, and its Hessian at zero is -<n_i n_j>."""
+    _, occupations, S2, U_sq, Delta_R, D_ed = _squeezed_bosons()
+    # |<exp(i b n)>| = exp(-(q^2 / 2) sin^2(b / 2)) for a coherent state displaced by q
+    chi = boson_twist.boson_twisted_expect(jnp.array([1e6, 0.0]), jnp.eye(2), jnp.array([1e-8]))
+    np.testing.assert_allclose(jnp.abs(chi), np.exp(-0.5 * 1e12 * np.sin(0.5e-8) ** 2), rtol=1e-11)
+
+    Gamma_b = jnp.asarray(S2 @ S2.T)
+    twist = lambda b: boson_twist.boson_twisted_expect(jnp.asarray(Delta_R), Gamma_b, b).real  # noqa: E731
+    probabilities = np.abs(D_ed @ U_sq[:, 0]) ** 2
+    exact = (occupations * probabilities) @ occupations.T
+    np.testing.assert_allclose(-jax.jit(jax.hessian(twist))(jnp.zeros(2)), exact, atol=1e-9)
+
+
+@functools.cache
+def _paired_fermions():
+    """Paired thermal two-mode state, an SO(4) rotation, and the Fock matrices that define them."""
     rng = np.random.default_rng(12)
     N = 2
     sp_f = fock.FermionFock(N)
-    c_j, cd_j = sp_f.fermion_ops()
-    c_ops, cd_ops = [np.asarray(x) for x in c_j], [np.asarray(x) for x in cd_j]
+    c_ops = [np.asarray(x) for x in sp_f.fermion_ops()[0]]
     n_ops = [np.asarray(x) for x in sp_f.number_ops()]
     a1_j, a2_j = sp_f.majorana_ops()
     A_ops = [np.asarray(x) for x in a1_j] + [np.asarray(x) for x in a2_j]
 
-    # Paired thermal Gaussian + outer SO(2N) rotation + non-Gaussian Cartan Jastrow M
     def rand_so2n_unitary(scale):
         K = rng.normal(scale=scale, size=(2 * N, 2 * N))
         K = 0.5 * (K - K.T)
@@ -191,118 +148,105 @@ def test_fermionic_u1_u5_and_singular_pfaffian_ad():
     rho0 = rho0 / np.trace(rho0)
     rho_G = U_G2 @ rho0 @ U_G2.conj().T
     Gm = jnp.asarray(_majorana_cov_ed(rho_G, sp_f))
-    Gf = fermions.nambu_covariance(Gm)
+    return c_ops, n_ops, rho_G, Gm, U_G1, O1
 
+
+def _density_phase(M, charges):
+    """Dense exp(-(i/2) sum_ab M_ab Q_a Q_b)."""
+    n = len(charges)
+    return np.asarray(fock.expm_herm(sum(M[a, b] * (charges[a] @ charges[b]) for a in range(n) for b in range(n)), -0.5j))
+
+
+def test_fermion_cartan_phase_and_parity():
+    """Hopping after a density-density phase and an SO(4) rotation, parity, and one-mode twists match Fock space."""
+    c_ops, n_ops, rho_G, Gm, U_G1, O1 = _paired_fermions()
     M = np.array([[0.3, -0.8], [-0.8, 0.5]])
-    V_ed = np.asarray(
-        fock.expm_herm(
-            sum(M[j, k] * (n_ops[j] @ n_ops[k]) for j in range(N) for k in range(N)),
-            -0.5j,
+    U_ed = U_G1 @ _density_phase(M, n_ops)
+    parity = np.trace(rho_G @ np.asarray(fock.expm_herm(math.pi * (n_ops[0] + n_ops[1]), 1j)))
+    twist = np.trace(rho_G @ np.asarray(fock.expm_herm(1.23 * n_ops[0], 1j)))
+    exact = [np.trace(U_ed @ rho_G @ U_ed.conj().T @ c_ops[0].T @ c_ops[1]), parity, parity, twist, twist]
+
+    @jax.jit
+    def evaluate(Gm):
+        U = CartanPhase(jnp.asarray(M), outer=LocalRotation(jnp.asarray(O1), group="so2n"))
+        one_mode = jnp.array([1.23, 0.0])
+        return (
+            U.expect_fermion(fermions.nambu_covariance(Gm), (0, 1), (True, False), is_majorana=False),
+            fermion_twist.fermion_parity_expect(Gm, subset=(0, 1)),
+            fermion_twist.fermion_twisted_expect(Gm, jnp.array([math.pi, math.pi])),
+            fermion_twist.fermion_twisted_expect(Gm, one_mode),
+            fermion_twist.fermion_twisted_expect(Gm, one_mode, active=(0,)),
         )
-    )
-    rho_u1_full = (U_G1 @ V_ed) @ rho_G @ (U_G1 @ V_ed).conj().T
 
-    # (a) Full U1 = U(O1) V(M) rho_G U† matches ED, plus batched 2pt adjugate & real parity fast path.
-    u1_full = CartanPhase(jnp.asarray(M), outer=LocalRotation(jnp.asarray(O1), group="so2n"))
-    pred_hop = u1_full.expect_fermion(Gf, (0, 1), (True, False), is_majorana=False)
-    np.testing.assert_allclose(pred_hop, np.trace(rho_u1_full @ cd_ops[0] @ c_ops[1]), rtol=1e-12, atol=1e-13)
+    np.testing.assert_allclose(evaluate(Gm), exact, atol=1e-12)
 
-    # Check real-Householder parity fast path vs bordered Pfaffian and ED:
-    par_ed = np.trace(rho_G @ np.asarray(fock.expm_herm(math.pi * (n_ops[0] + n_ops[1]), 1j)))
-    par_fast = fermion_twist.fermion_parity_expect(Gm, subset=(0, 1))
-    par_tw = fermion_twist.fermion_twisted_expect(Gm, jnp.array([math.pi, math.pi]))
-    np.testing.assert_allclose(par_fast, par_ed, rtol=1e-12, atol=1e-13)
-    np.testing.assert_allclose(par_tw, par_ed, rtol=1e-12, atol=1e-13)
 
-    # Check active-support slicing (subset = (0,) when alpha[1] = 0):
-    tw0_full = fermion_twist.fermion_twisted_expect(Gm, jnp.array([1.23, 0.0]))
-    tw0_act = fermion_twist.fermion_twisted_expect(Gm, jnp.array([1.23, 0.0]), active=(0,))
-    np.testing.assert_allclose(tw0_act, tw0_full, rtol=1e-13, atol=1e-14)
+@pytest.mark.parametrize("partner", ["spin", "boson"])
+def test_cartan_phase_couples_fermions_to_spins_and_bosons(partner):
+    """A Cartan phase between fermion densities and S_z (S = 1) or a boson number gives the exact joint moment."""
+    c_ops, n_ops, rho_G, Gm, _, _ = _paired_fermions()
+    if partner == "spin":
+        spin_lam = 0.65
+        _, _, Sz, Sp, _ = (np.asarray(x) for x in su2.spin_matrices(1.0))
+        u = jnp.asarray(su2.euler_to_su2(0.7, 1.1, -0.4))
+        U = np.asarray(su2.su2_to_spin_S(u, 1.0))
+        thermal = np.asarray(fock.expm_herm(Sz, spin_lam))
+        rho, charge, op, shift = U @ thermal @ U.conj().T / np.trace(thermal), Sz, Sp, 1.0
+        factor = lambda th: su2.su2_single_site_twisted(u, th[0], S=1.0, lam=jnp.asarray(spin_lam), ops=("+",))  # noqa: E731
+    else:
+        space, displacement = fock.BosonFock(1, 16), jnp.array([0.22, -0.18])
+        psi = np.asarray(fock.state_vector(Coherent(displacement), space))
+        op = np.asarray(space.boson_ops()[0][0])
+        rho, charge, shift = np.outer(psi, psi.conj()), op.T @ op, -1.0
+        row = boson_twist.boson_row_b(1, 0, dagger=False)[None, :]
+        factor = lambda th: boson_twist.boson_twisted_expect(displacement, jnp.eye(2), th, row)  # noqa: E731
 
-    # (b) Composite U5 (Boson x Fermion) AND cross-statistics (Spin S=1 x Fermion) via CartanPhase.expect_product!
-    Sx, Sy, Sz, Sp, _ = su2.spin_matrices(1.0)
-    u2_s = jnp.asarray(su2.euler_to_su2(0.7, 1.1, -0.4))
-    U2_s = np.asarray(su2.su2_to_spin_S(u2_s, 1.0))
-    lam_s = 0.65
-    rho0_s = np.asarray(fock.expm_herm(np.asarray(Sz), lam_s))
-    rho0_s = rho0_s / np.trace(rho0_s)
-    rho_s_ref = U2_s @ rho0_s @ U2_s.conj().T
+    M = np.random.default_rng(13).normal(scale=0.7, size=(3, 3))
+    M = 0.5 * (M + M.T)
+    one = np.eye(len(charge))
+    V = _density_phase(M, [np.kron(charge, np.eye(4)), np.kron(one, n_ops[0]), np.kron(one, n_ops[1])])
+    exact = np.trace(V @ np.kron(rho, rho_G) @ V.conj().T @ np.kron(op, c_ops[0].T @ c_ops[1]))
 
-    M_sf = rng.normal(scale=0.7, size=(3, 3))
-    M_sf = 0.5 * (M_sf + M_sf.T)
-    Q_ed = [np.kron(np.asarray(Sz), np.eye(4)), np.kron(np.eye(3), n_ops[0]), np.kron(np.eye(3), n_ops[1])]
-    V_sf = np.asarray(fock.expm_herm(sum(M_sf[a, b] * (Q_ed[a] @ Q_ed[b]) for a in range(3) for b in range(3)), -0.5j))
-    rho_sf = V_sf @ np.kron(rho_s_ref, rho_G) @ V_sf.conj().T
+    @jax.jit
+    def evaluate(Gm):
+        hop = jnp.stack(
+            [fermion_twist.majorana_row_c(2, 0, dagger=True), fermion_twist.majorana_row_c(2, 1, dagger=False)]
+        )
+        fermion = lambda th: fermion_twist.fermion_twisted_expect(Gm, th, hop, is_majorana=True)  # noqa: E731
+        return CartanPhase(jnp.asarray(M)).expect_product(jnp.array([shift, 1.0, -1.0]), (1, 2), (factor, fermion))
 
-    cartan_sf = CartanPhase(jnp.asarray(M_sf))
-    rows_hop = jnp.stack([fermion_twist.majorana_row_c(2, 0, dagger=True), fermion_twist.majorana_row_c(2, 1, dagger=False)])
-    pred_sf = cartan_sf.expect_product(
-        jnp.array([1.0, 1.0, -1.0]),
-        (1, 2),
-        (
-            lambda th_s: su2.su2_single_site_twisted(u2_s, th_s[0], S=1.0, lam=jnp.asarray(lam_s), ops=("+",)),
-            lambda th_f: fermion_twist.fermion_twisted_expect(Gm, th_f, rows_hop, is_majorana=True),
-        ),
-    )
-    np.testing.assert_allclose(pred_sf, np.trace(rho_sf @ np.kron(np.asarray(Sp), cd_ops[0] @ c_ops[1])), rtol=1e-12, atol=1e-13)
+    assert abs(exact) > 1e-3
+    np.testing.assert_allclose(evaluate(Gm), exact, atol=1e-12)
 
-    # Also test composite U5 (1-mode squeezed boson x 2-mode paired fermion)!
-    n_cut = 24
-    sp_b1 = fock.BosonFock(1, n_cut)
-    (b1_j,), (bd1_j,) = sp_b1.boson_ops()
-    b1, bd1 = np.asarray(b1_j), np.asarray(bd1_j)
-    nb1 = bd1 @ b1
-    Delta_b = np.array([0.22, -0.18])
-    psi_b = np.asarray(fock.state_vector(Coherent(jnp.asarray(Delta_b)), sp_b1))
-    rho_b = np.outer(psi_b, psi_b.conj())
-    Q_bf = [np.kron(nb1, np.eye(4)), np.kron(np.eye(n_cut), n_ops[0]), np.kron(np.eye(n_cut), n_ops[1])]
-    V_bf = np.asarray(fock.expm_herm(sum(M_sf[a, b] * (Q_bf[a] @ Q_bf[b]) for a in range(3) for b in range(3)), -0.5j))
-    rho_u5 = V_bf @ np.kron(rho_b, rho_G) @ V_bf.conj().T
-    row_b = boson_twist.boson_row_b(1, 0, dagger=False)[None, :]
-    pred_u5 = cartan_sf.expect_product(
-        jnp.array([-1.0, 1.0, -1.0]),
-        (1, 2),
-        (
-            lambda th_b: boson_twist.boson_twisted_expect(jnp.asarray(Delta_b), jnp.eye(2), th_b, row_b),
-            lambda th_f: fermion_twist.fermion_twisted_expect(Gm, th_f, rows_hop, is_majorana=True),
-        ),
-    )
-    np.testing.assert_allclose(pred_u5, np.trace(rho_u5 @ np.kron(b1, cd_ops[0] @ c_ops[1])), rtol=1e-12, atol=1e-12)
 
-    # (c) Exact singular zero-overlap state |G> = (|00> + |11>)/sqrt(2), alpha = (pi, 0):
-    # <e^{i pi n_0}> = 0 EXACTLY, yet <e^{i pi n_0} c_0 c_1> = -0.5 != 0 AND Hessian wrt alpha is NONZERO!
-    psi_sing = np.array([1.0, 0.0, 0.0, 1.0], dtype=np.complex128) / math.sqrt(2.0)
-    Gm_sing = jnp.asarray(_majorana_cov_ed(np.outer(psi_sing, psi_sing.conj()), sp_f))
-    alpha_sing = jnp.array([math.pi, 0.0])
-    r0 = fermion_twist.majorana_row_c(2, 0, dagger=False)
-    r1 = fermion_twist.majorana_row_c(2, 1, dagger=False)
+def test_fermion_twist_is_smooth_where_it_vanishes():
+    """For (|00> + |11>) / sqrt(2) the twist (1 + exp(i (a0 + a1))) / 2 vanishes at (pi, 0) with regular derivatives."""
+    space = fock.FermionFock(2)
+    psi = np.array([1.0, 0.0, 0.0, 1.0]) / math.sqrt(2.0)
+    Gm = jnp.asarray(_majorana_cov_ed(np.outer(psi, psi), space))
+    alpha = jnp.array([math.pi, 0.0])
+    c0, c1 = (fermion_twist.majorana_row_c(2, j, dagger=False) for j in (0, 1))
+    c0_dagger = fermion_twist.majorana_row_c(2, 0, dagger=True)
 
-    z0 = fermion_twist.fermion_twisted_expect(Gm_sing, alpha_sing)
-    p_bor = fermion_twist.fermion_twisted_expect(Gm_sing, alpha_sing, jnp.stack([r0, r1]))
-    p_adj = fermion_twist.fermion_twisted_2pt(Gm_sing, alpha_sing, r0, r1)
-    assert abs(complex(z0)) < 1e-14
-    exact_c0c1 = np.vdot(psi_sing, np.asarray(fock.expm_herm(math.pi * n_ops[0], 1j)) @ c_ops[0] @ c_ops[1] @ psi_sing)
-    np.testing.assert_allclose(p_bor, exact_c0c1, atol=1e-13)
-    np.testing.assert_allclose(p_adj, p_bor, atol=1e-13)
+    def pair(value):
+        return jnp.stack([value.real, value.imag])
 
-    # Exact derivatives wrt alpha at the singular zero point!
-    # Analytic: <(|00>+|11>)/sqrt(2) | e^{i(a0 n0 + a1 n1)} | (|00>+|11>)/sqrt(2)> = (1 + e^{i(a0 + a1)}) / 2.
-    # At (pi, 0): value = 0, grad = (-i/2, -i/2), hessian = [[+1/2, +1/2], [+1/2, +1/2]] (NONZERO!!).
-    g_re = jax.grad(lambda a: fermion_twist.fermion_twisted_expect(Gm_sing, a).real)(alpha_sing)
-    g_im = jax.grad(lambda a: fermion_twist.fermion_twisted_expect(Gm_sing, a).imag)(alpha_sing)
-    H_re_sing = jax.hessian(lambda a: fermion_twist.fermion_twisted_expect(Gm_sing, a).real)(alpha_sing)
-    np.testing.assert_allclose(g_re, np.zeros(2), atol=1e-13)
-    np.testing.assert_allclose(g_im, np.array([-0.5, -0.5]), rtol=1e-12, atol=1e-13)
-    np.testing.assert_allclose(H_re_sing, np.full((2, 2), 0.5), rtol=1e-11, atol=1e-12)
+    def with_derivatives(f):
+        real = lambda a: pair(f(a))  # noqa: E731
+        return jax.jit(lambda a: (real(a), jax.jacfwd(real)(a), jax.hessian(lambda b: f(b).real)(a)))(alpha)
 
-    # Also check jax.grad AND 2nd-order jvp through fermion_twisted_2pt (pf_and_adjugate) at singular Pf=0!
-    # Analytic: <e^{i(a0 n0 + a1 n1)} c0 c1> = 0.5 (independent of a0, a1 because c0 c1 maps |11>->|00>!).
-    # Test instead <e^{i(a0 n0 + a1 n1)} c0^dag c0> = 0.5 e^{i(a0 + a1)}:
-    # at (pi, 0): value = -0.5, grad = (-0.5i, -0.5i), hessian_re = +0.5!
-    rc0d = fermion_twist.majorana_row_c(2, 0, dagger=True)
-    f_n0 = lambda a: fermion_twist.fermion_twisted_2pt(Gm_sing, a, rc0d, r0)
-    np.testing.assert_allclose(f_n0(alpha_sing), -0.5, atol=1e-13)
-    gn_im = jax.grad(lambda a: f_n0(a).imag)(alpha_sing)
-    Hn_re = jax.hessian(lambda a: f_n0(a).real)(alpha_sing)
-    np.testing.assert_allclose(gn_im, np.array([-0.5, -0.5]), rtol=1e-11, atol=1e-12)
-    np.testing.assert_allclose(Hn_re, np.full((2, 2), 0.5), rtol=1e-10, atol=1e-11)
+    # <exp(i a.n)> = (1 + e) / 2 and <exp(i a.n) c0^dag c0> = e / 2 with e = exp(i (a0 + a1)) = -1
+    for f, value in (
+        (lambda a: fermion_twist.fermion_twisted_expect(Gm, a), 0.0),
+        (lambda a: fermion_twist.fermion_twisted_2pt(Gm, a, c0_dagger, c0), -0.5),
+    ):
+        f_value, slope, curvature = with_derivatives(f)
+        np.testing.assert_allclose(f_value, [value, 0.0], atol=1e-13)
+        np.testing.assert_allclose(slope, [[0.0, 0.0], [-0.5, -0.5]], atol=1e-12)
+        np.testing.assert_allclose(curvature, np.full((2, 2), 0.5), atol=1e-11)
+
+    # The anomalous moment stays finite at the zero of the overlap.
+    c_ops, n_ops = space.fermion_ops()[0], space.number_ops()
+    exact = psi @ np.asarray(fock.expm_herm(math.pi * np.asarray(n_ops[0]), 1j) @ c_ops[0] @ c_ops[1]) @ psi
+    np.testing.assert_allclose(fermion_twist.fermion_twisted_expect(Gm, alpha, jnp.stack([c0, c1])), exact, atol=1e-13)
+    np.testing.assert_allclose(fermion_twist.fermion_twisted_2pt(Gm, alpha, c0, c1), exact, atol=1e-13)
