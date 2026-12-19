@@ -581,6 +581,7 @@ def test_chunked_hamiltonian_matrix_gradient_memory():
         assert temp[1] < 0.2 * temp[0], temp
 
 
+@pytest.mark.slow
 def test_hermitian_pair_matrices_match_full_evaluation():
     """Upper-triangle evaluation of Hermitian pair matrices equals the full one, with gradients."""
     with jax.enable_x64():
