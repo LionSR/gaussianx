@@ -52,7 +52,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from scipy.integrate import cumulative_trapezoid
 
-from gaussianx import driver, minimizers, plotting
+from gaussianx import driver, plotting
 from gaussianx.models import anderson_holstein as ah
 from gaussianx.models import kondo_parity as kp
 
@@ -78,43 +78,6 @@ PULSE_STYLES = [
 # ============================================================================
 # Shared drivers (penalized equilibrium, two-lead unfolding, pulse batches)
 # ============================================================================
-
-
-def _relax_even_with_op_pen(
-    H_e: ah.AndersonHolsteinHamiltonian,
-    init_st: ah.AndersonHolsteinState,
-    op_pen: float,
-    tol: float = 1e-8,
-    max_steps: int = 500,
-) -> ah.AndersonHolsteinState:
-    """Relax the folded even-channel state under H_e + H_Lambda so t=0 is strictly stationary."""
-    H_run = H_e.with_real_equilibrium(True)
-    tu0, td0 = H_run.spin_numbers(init_st)
-    H_run = H_run.with_number_penalty(
-        init_st, op_pen, target_n_up=float(round(float(tu0))), target_n_dn=float(round(float(td0)))
-    )
-
-    @jax.jit
-    def _opt(st0):
-        def _ts(s):
-            v = s.imaginary_time_rhs(H_run)
-            return v, -sum(jnp.real(jnp.sum(x.conj() * x)) for x in jax.tree.leaves(v))
-
-        sol = minimizers.riemannian_bb(
-            H_run._effective_energy,
-            _ts,
-            ah.AndersonHolsteinState.retract_step,
-            st0,
-            tol=tol,
-            max_steps=max_steps,
-            alpha0=0.2,
-            alpha_min=1e-4,
-            alpha_max=8.0,
-            history=8,
-        )
-        return sol._replace(x=sol.x.retract())
-
-    return _opt(init_st).x
 
 
 def solve_two_lead_equilibrium(
@@ -169,7 +132,7 @@ def solve_two_lead_equilibrium(
                 Gamma_f=Gf0,
                 lam=jnp.array([0.0, lp0], dtype=jnp.float64),
             )
-            cur = ah.solve_anderson_holstein_ground(H_hi, sd, tol=tol, max_steps=max_steps).state
+            cur = ah.solve_anderson_holstein_ground(H_hi, sd, tol=tol, max_steps=max_steps, raise_on_unconverged=True).state
             for g_mid in (0.10, 0.065):
                 H_m = ah.anderson_holstein_chain(
                     L_lead,
@@ -183,8 +146,8 @@ def solve_two_lead_equilibrium(
                     two_leads_folded=True,
                     static_frame=static_frame,
                 )
-                cur = ah.solve_anderson_holstein_ground(H_m, cur, tol=tol, max_steps=max_steps).state
-            res_e = ah.solve_anderson_holstein_ground(H_e, cur, tol=tol, max_steps=max_steps)
+                cur = ah.solve_anderson_holstein_ground(H_m, cur, tol=tol, max_steps=max_steps, raise_on_unconverged=True).state
+            res_e = ah.solve_anderson_holstein_ground(H_e, cur, tol=tol, max_steps=max_steps, raise_on_unconverged=True)
         else:
             Gf0 = ah.even_channel_kondo_seed(L_lead, gamma=gam_e, mix_eps=0.04)
             lp0 = 0.0 if static_frame else 0.5 * g / omega_b
@@ -194,13 +157,18 @@ def solve_two_lead_equilibrium(
                 Gamma_f=Gf0,
                 lam=jnp.array([0.0, lp0], dtype=jnp.float64),
             )
-            res_e = ah.solve_anderson_holstein_ground(H_e, sd, tol=tol, max_steps=max_steps)
+            res_e = ah.solve_anderson_holstein_ground(H_e, sd, tol=tol, max_steps=max_steps, raise_on_unconverged=True)
     else:
-        res_e = ah.solve_anderson_holstein_best_ground(H_e, branch="occ", tol=tol, max_steps=max_steps)
+        res_e = ah.solve_anderson_holstein_best_ground(H_e, branch="occ", tol=tol, max_steps=max_steps, raise_on_unconverged=True)
 
     st_e = res_e.state
     if op_pen > 0.0:
-        st_e = _relax_even_with_op_pen(H_e, st_e, op_pen, tol=tol, max_steps=max_steps)
+        # Relax under H_e + H_Lambda with exact integer spin targets, so t = 0 is stationary under the penalised flow.
+        tu0, td0 = H_e.spin_numbers(st_e)
+        H_pen = H_e.with_number_penalty(st_e, op_pen, target_n_up=float(round(float(tu0))), target_n_dn=float(round(float(td0))))
+        st_e = ah.solve_anderson_holstein_ground(
+            H_pen, st_e, tol=tol, max_steps=max_steps, real_equilibrium=True, raise_on_unconverged=True
+        ).state
 
     st_2L, gam_2L = ah.unfold_even_to_two_leads(st_e, L_lead, gamma_even=gam_e)
     H_2L = ah.anderson_holstein_two_leads(
@@ -421,7 +389,7 @@ def compute_fig5(data_dir: Path) -> dict:
             N_k, eps_d=eps_d, U=1.0, V=V_k, omega_b=omega_b, g=float(gv), n_0=2.0, gamma=gam_k, two_leads_folded=True
         )
         sd = ah.anderson_holstein_seed(H, f_occ=0.0) if cur_st is None else cur_st
-        res = ah.solve_anderson_holstein_ground(H, sd, tol=1e-8, max_steps=600)
+        res = ah.solve_anderson_holstein_ground(H, sd, tol=1e-8, max_steps=600, raise_on_unconverged=True)
         cur_st = res.state
         obs = H.observables(cur_st)
         nd_k[i] = float(obs.n_d)
@@ -434,7 +402,7 @@ def compute_fig5(data_dir: Path) -> dict:
             N_k, eps_d=eps_d, U=1.0, V=V_k, omega_b=omega_b, g=gv, n_0=2.0, gamma=gam_k, two_leads_folded=True
         )
         sd = ah.anderson_holstein_empty_seed(H) if gv > 0.7 else ah.anderson_holstein_seed(H, f_occ=0.0)
-        res = ah.solve_anderson_holstein_ground(H, sd, tol=1e-8, max_steps=600)
+        res = ah.solve_anderson_holstein_ground(H, sd, tol=1e-8, max_steps=600, raise_on_unconverged=True)
         sc = H_kp_k.spin_correlations(res.state.fermions)
         cx = 0.5 * np.asarray(sc.chi_x)[:100]
         corr_k[gv] = cx
@@ -453,11 +421,11 @@ def compute_fig5(data_dir: Path) -> dict:
             N_d, eps_d=eps_d, U=0.05, V=V_d, omega_b=omega_b, g=float(gv), n_0=2.0, gamma=gam_d, two_leads_folded=True
         )
         if 0.46 <= gv <= 0.56:
-            res = ah.solve_anderson_holstein_best_ground(H, branch="both", tol=1e-8, max_steps=600)
+            res = ah.solve_anderson_holstein_best_ground(H, branch="both", tol=1e-8, max_steps=600, raise_on_unconverged=True)
         elif cur_st is not None:
-            res = ah.solve_anderson_holstein_ground(H, cur_st, tol=1e-8, max_steps=600)
+            res = ah.solve_anderson_holstein_ground(H, cur_st, tol=1e-8, max_steps=600, raise_on_unconverged=True)
         else:
-            res = ah.solve_anderson_holstein_best_ground(H, branch="occ", tol=1e-8, max_steps=600)
+            res = ah.solve_anderson_holstein_best_ground(H, branch="occ", tol=1e-8, max_steps=600, raise_on_unconverged=True)
         cur_st = res.state
         obs = H.observables(cur_st)
         nd_d[i] = float(obs.n_d)
@@ -470,7 +438,7 @@ def compute_fig5(data_dir: Path) -> dict:
             N_d, eps_d=eps_d, U=0.05, V=V_d, omega_b=omega_b, g=gv, n_0=2.0, gamma=gam_d, two_leads_folded=True
         )
         branch = "both" if 0.45 <= gv <= 0.56 else ("empty" if gv > 0.56 else "occ")
-        res = ah.solve_anderson_holstein_best_ground(H, branch=branch, tol=1e-8, max_steps=600)
+        res = ah.solve_anderson_holstein_best_ground(H, branch=branch, tol=1e-8, max_steps=600, raise_on_unconverged=True)
         sc = H_kp_d.spin_correlations(res.state.fermions)
         cx = 0.5 * np.asarray(sc.chi_x)[:100]
         corr_d[gv] = cx
@@ -582,21 +550,21 @@ def compute_fig6(data_dir: Path, *, N_bath: int = 101) -> dict:
             N_bath, eps_d=eps_d, U=U, V=V, omega_b=omega_b, g=g_val, n_0=2.0, gamma=gamma, two_leads_folded=True
         )
         if g_val > 0.6:
-            res = ah.solve_anderson_holstein_ground(H, ah.anderson_holstein_empty_seed(H), tol=1e-8, max_steps=600)
+            res = ah.solve_anderson_holstein_ground(H, ah.anderson_holstein_empty_seed(H), tol=1e-8, max_steps=600, raise_on_unconverged=True)
         elif U > 0.5:
             # Adiabatic continuation from Gamma=0.16 to 0.04 to guarantee pure Kondo singlet
             H_hi = ah.anderson_holstein_chain(
                 N_bath, eps_d=eps_d, U=U, V=math.sqrt(0.16), omega_b=omega_b, g=g_val, n_0=2.0, gamma=gamma, two_leads_folded=True
             )
-            cur = ah.solve_anderson_holstein_ground(H_hi, ah.anderson_holstein_seed(H_hi, f_occ=0.0), tol=1e-8, max_steps=600).state
+            cur = ah.solve_anderson_holstein_ground(H_hi, ah.anderson_holstein_seed(H_hi, f_occ=0.0), tol=1e-8, max_steps=600, raise_on_unconverged=True).state
             for gm in (0.10, 0.065):
                 H_m = ah.anderson_holstein_chain(
                     N_bath, eps_d=eps_d, U=U, V=math.sqrt(gm), omega_b=omega_b, g=g_val, n_0=2.0, gamma=gamma, two_leads_folded=True
                 )
-                cur = ah.solve_anderson_holstein_ground(H_m, cur, tol=1e-8, max_steps=600).state
-            res = ah.solve_anderson_holstein_ground(H, cur, tol=1e-8, max_steps=600)
+                cur = ah.solve_anderson_holstein_ground(H_m, cur, tol=1e-8, max_steps=600, raise_on_unconverged=True).state
+            res = ah.solve_anderson_holstein_ground(H, cur, tol=1e-8, max_steps=600, raise_on_unconverged=True)
         else:
-            res = ah.solve_anderson_holstein_best_ground(H, branch="occ", tol=1e-8, max_steps=600)
+            res = ah.solve_anderson_holstein_best_ground(H, branch="occ", tol=1e-8, max_steps=600, raise_on_unconverged=True)
         obs = H.observables(res.state)
         Aw, w_re, alpha = H.spectral_function(
             res.state, w_grid, delta=0.01, t_max=300.0, n_t=3000, return_phonon_params=True
@@ -764,11 +732,25 @@ def plot_fig7(d7: dict, pdf_path: Path, webp_path: Path | None = None) -> None:
 # ============================================================================
 
 
+# Eq. (60) penalty strength for the Kondo rows of Figs. 8-11. The paper gives no value ("much larger than all the
+# energy scales", "unimportant for all results"); one value serves every figure, and the record reports the
+# change of the Fig. 10 Kondo row between Lambda = 3.0 and 3.5.
+KONDO_PENALTY = 3.5
+
+
 def _pulse_scan(H_2L, st_2L, *, dt: float, stride: int, op_pen: float, t_max: float, t_ntr: float):
     """Run every amplitude of `PULSE_V0_SCAN` in one batch; return times, series and the trace rows."""
     t, ser = run_pulse_batch(H_2L, st_2L, list(PULSE_V0_SCAN), dt=dt, t_max=t_max, stride=stride, op_pen=op_pen)
     pre = t <= t_ntr + 1e-6
     return t, ser, ser[TRACE_ROWS], pre
+
+
+def _cached_lead(path: Path) -> int | None:
+    """Lead length of a cached pulse file, so --kondo-only never pairs rows of different L_lead."""
+    if not path.exists():
+        return None
+    with np.load(path) as d:
+        return int(d["L_lead"])
 
 
 def compute_fig8_and_fig9(
@@ -782,7 +764,7 @@ def compute_fig8_and_fig9(
     def _ntr(t, ser, pre):
         return np.concatenate([[0.0], np.trapezoid(ser[:, pre, 3], t[pre], axis=1)])
 
-    if kondo_only and (data_dir / "fig8.npz").exists() and (data_dir / "fig9.npz").exists():
+    if kondo_only and _cached_lead(data_dir / "fig8.npz") == L_lead and (data_dir / "fig9.npz").exists():
         d8_old = dict(np.load(data_dir / "fig8.npz"))
         d9_old = dict(np.load(data_dir / "fig9.npz"))
         t_do, I_do_arr, nd_do_arr, Ntr_do = d8_old["t_do"], d8_old["I_do"], d8_old["nd_do"], d9_old["Ntr_do"]
@@ -802,12 +784,12 @@ def compute_fig8_and_fig9(
         print(f"  [Fig8ab/9a DO] ({time.perf_counter()-t1:.1f}s) max|Ip|={np.max(np.abs(tr_do[:,:,3])):.5f}")
         print(f"  [Fig9a N_tran DO]: {np.round(Ntr_do * 1e3, 3)} x10^-3")
 
-    # Row 2: Kondo (U=1.0, g=0, static_frame=True, equilibrium & dynamics BOTH under H + H_Lambda(3.5)!)
+    # Row 2: Kondo (U=1.0, g=0, static_frame=True, equilibrium and dynamics under H + H_Lambda)
     H_k, st_k = solve_two_lead_equilibrium(
-        L_lead, eps_d=-0.5, U=1.0, Gamma=0.04, g=0.0, is_kondo=True, static_frame=True, op_pen=3.5
+        L_lead, eps_d=-0.5, U=1.0, Gamma=0.04, g=0.0, is_kondo=True, static_frame=True, op_pen=KONDO_PENALTY
     )
     t3 = time.perf_counter()
-    t_k, ser_k, tr_k, pre_k = _pulse_scan(H_k, st_k, dt=0.06, stride=4, op_pen=3.5, t_max=t_max, t_ntr=t_max_ntr)
+    t_k, ser_k, tr_k, pre_k = _pulse_scan(H_k, st_k, dt=0.06, stride=4, op_pen=KONDO_PENALTY, t_max=t_max, t_ntr=t_max_ntr)
     dN_k = float(np.max(np.abs(tr_k[:, :, 5] - tr_k[:, 0:1, 5])))
     pre_I_k = float(np.max(np.abs(tr_k[:, t_k < 3.0, 3])))
     print(f"  [Fig8cd/9b Kondo] ({time.perf_counter()-t3:.1f}s) max|Ip|={np.max(np.abs(tr_k[:,:,3])):.5f}, pre_I={pre_I_k:.2e}, dN={dN_k:.2e}")
@@ -936,7 +918,7 @@ def compute_fig10_and_fig11(
     def _charge(t, ser):
         return cumulative_trapezoid(ser[:, :, 3], dx=float(t[1] - t[0]), initial=0.0, axis=1)
 
-    if kondo_only and (data_dir / "fig10.npz").exists() and (data_dir / "fig11.npz").exists():
+    if kondo_only and _cached_lead(data_dir / "fig10.npz") == L_lead and (data_dir / "fig11.npz").exists():
         d10_old = dict(np.load(data_dir / "fig10.npz"))
         d11_old = dict(np.load(data_dir / "fig11.npz"))
         t_do = d10_old["t_do"]
@@ -960,12 +942,12 @@ def compute_fig10_and_fig11(
         )
         print(f"  [Fig11b avg N_tran DO]: {np.round(Ntr_do_avg * 1e3, 3)} x10^-3")
 
-    # Row 2: Kondo (U=1.0, g=0.2, moving polaron, BOTH equilibrium & dynamics under H + H_Lambda(3.0)!)
+    # Row 2: Kondo (U=1.0, g=0.2, moving polaron, equilibrium and dynamics under H + H_Lambda)
     H_k, st_k = solve_two_lead_equilibrium(
-        L_lead, eps_d=-0.5, U=1.0, Gamma=0.04, g=0.2, omega_b=1.0, is_kondo=True, static_frame=False, op_pen=3.0
+        L_lead, eps_d=-0.5, U=1.0, Gamma=0.04, g=0.2, omega_b=1.0, is_kondo=True, static_frame=False, op_pen=KONDO_PENALTY
     )
     t3 = time.perf_counter()
-    t_k, ser_k, tr_k, _ = _pulse_scan(H_k, st_k, dt=0.06, stride=4, op_pen=3.0, t_max=t_max, t_ntr=t_max_ntr)
+    t_k, ser_k, tr_k, _ = _pulse_scan(H_k, st_k, dt=0.06, stride=4, op_pen=KONDO_PENALTY, t_max=t_max, t_ntr=t_max_ntr)
     Q_k_all = _charge(t_k, ser_k)
     Q_k_t = Q_k_all[TRACE_ROWS]
     Ntr_k_avg = np.concatenate([[0.0], _avg_over_osc(t_k, Q_k_all)])
