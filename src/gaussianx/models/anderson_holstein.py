@@ -1100,7 +1100,7 @@ def anderson_holstein_seed(
       doubly occupied ($n_d \approx 2$), empty ($n_d \approx 0$), and Kondo singlet ($n_d \approx 1$)
       branches share the odd reduced fermion parity ($n_f + N_{\mathrm{bath}}$ odd) and $\gamma = +1$.
     - For an odd-length single chain with `f_occ < 0.5`, populates the zero-energy
-      Fermi-level bath mode in the exact spin singlet $(c^\dagger_{k_F\downarrow} - c^\dagger_{k_F\uparrow}) / \sqrt{2}$.
+      Fermi-level bath mode in the exact spin singlet $(c^\dagger_{k_F\downarrow} - \gamma c^\dagger_{k_F\uparrow}) / \sqrt{2}$.
     - Phonon starts in vacuum $\Gamma_b = I_2$ with $\Delta_R = \mathbf{0}$ and polaron parameter
       `lam_init` (defaults to $(0, \frac{g}{2\omega_b})$ when the moving frame is active, or
       $(0, 0)$ when `H.static_frame=True`).
@@ -1196,12 +1196,14 @@ def even_channel_kondo_seed(
     Works for both odd `L_lead` (occupying the exact zero mode in a spin singlet) and
     even `L_lead` (occupying the $L_{\mathrm{lead}} / 2$ negative levels in pairs plus one
     spin-singlet electron in the lowest positive level, matching `1904.00932`'s Kondo ground state).
+    The state is a singlet with the impurity for $\gamma = (-1)^{\lfloor L_{\mathrm{lead}} / 2 \rfloor}$
+    and a triplet for the opposite `gamma`.
     """
     h = np.asarray(lattice.open_chain_hopping(L_lead, t=t_0, dtype=jnp.float64))
     _, U = np.linalg.eigh(0.5 * (h + h.T))
     n_pair = L_lead // 2
     C_pair = U[:, :n_pair] @ U[:, :n_pair].T
-    C_bath = _paired_sea_spinor_density(C_pair, U[:, n_pair], 0.5, 0.5, 0.5)
+    C_bath = _paired_sea_spinor_density(C_pair, U[:, n_pair], gamma)
     return _tilted_anderson_slater(C_bath, 0.0, 0, gamma, mix_eps)
 
 
