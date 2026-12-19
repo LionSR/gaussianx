@@ -211,7 +211,7 @@ content:
   - section: "Part I — Kraus & Cirac (arXiv:1005.5284): 2D Hubbard gHFT"
 
   - text: |-
-      **Coverage (`arXiv:1005.5284`):** **25** total items · **21 / 23** numerical figures (Figs. 2–24) + **1 / 1** numerical table (Table I) compared; Figs. [15][1005-fig15] and [17][1005-fig17] wait for a converged rerun · **1** schematic figure excluded (Fig. 1: algorithm diagrams).
+      **Coverage (`arXiv:1005.5284`):** **25** total items · **23 / 23** numerical figures (Figs. 2–24) + **1 / 1** numerical table (Table I) compared · **1** schematic figure excluded (Fig. 1: algorithm diagrams).
 
   - ledger:
       guide: Figures and tables · Kraus & Cirac (2010)
@@ -267,15 +267,14 @@ content:
           tags: [compared]
         - refs: [1005-fig15]
           description: Trap-center density maps $n_{\mathrm{center}}(u, \mu)$ for $V_t = 0, 0.05, 0.1, 0.25$
-          tags: [partial, convergence]
-          detail: Pending a converged rerun; the stored maps come from step-capped solves
+          tags: [compared]
         - refs: [1005-fig16]
           description: 3D trapped density profiles $n(h, v)$ at $u = -5$ for $V_t = 0.01, 0.05, 0.1, 0.25$
           tags: [compared]
         - refs: [1005-fig17]
           description: Trapped pairing-per-particle maps over $u \in [-10, 0]$, $\mu \in [0, 5]$ with $N$ contours
-          tags: [partial, convergence]
-          detail: Pending a converged rerun; the stored maps come from step-capped solves
+          tags: [partial]
+          detail: The published panels use a chemical-potential convention the paper does not state, so the maps are compared by feature only
         - refs: [1005-fig18]
           description: Trapped ground-state pairing per particle vs. $u \in [-10, 10]$ at center half-filling
           tags: [compared]
@@ -638,11 +637,10 @@ content:
         caption: |-
           Density at the center of the trap for the ground state as a function of the chemical potential $\mu$ and the interaction strength $u$ for three different trapping potentials $V_t = 0.05, 0.1, 0.25$ (b)–(d), as well as for the translationally invariant case (a).
       calculation:
-        label: unconverged (step-capped)
         image: kraus_hubbard/repro_1005_fig15.webp
         alt: gaussianx 1005.5284 Fig. 15
       result: |-
-        **Pending.** The panels show $21\times 21$ grids ($u \in [-10, 10]$, $\mu \in [-5, 5]$) on $10\times 10$ PBC ($V_t = 0$) and OBC ($V_t = 0.05, 0.1, 0.25$). These maps come from step-capped solves, and the repulsive cold starts begin from an exactly symmetric antiferromagnetic seed, which the optimizer cannot leave. Many of those points stopped at the cap, so we make no comparison with the paper. Queue run `kraus-trap-maps` recomputes the maps to convergence from displaced seeds.
+        The panels show $21\times 21$ grids ($u \in [-10, 10]$, $\mu \in [-5, 5]$) on $10\times 10$ PBC ($V_t = 0$) and OBC ($V_t = 0.05, 0.1, 0.25$). Each solved point keeps the lowest energy of its start (the staggered-spin seed for $u > 0$; for $u < 0$ the converged neighbour in $\mu$, warm-started outward from $\mu = -u/2$, and the cold seed), three copies of the start displaced by $10^{-6}$, and the empty state. The translation-invariant attractive and the non-interacting columns use the exact solutions. 1,763 of the 1,764 points converge (the exception is $V_t = 0$, $u = 7$, $\mu = 1.5$), and the empty state wins at two points. The maps reproduce the published structure: a filled trap centre ($n_{\mathrm{center}} = 2$) below the diagonal on the attractive side, the Mott plateau $n_{\mathrm{center}} = 1$ for $u \gtrsim 5$ at low $\mu$, an empty centre at large $\mu$, and a trap that narrows the plateau. Above the plateau on the repulsive side our centre density falls faster with $\mu$: at $V_t = 0$, $u = 10$ the plateau ends at $\mu = -0.5$ and $n_{\mathrm{center}}$ is $0.50$ at $\mu = 0$ and $0.18$ at $\mu = 2$, while by eye the published plateau ends near $\mu = -1.5$ and the published density is about $0.6$ and $0.4$ there.
 
   - divider: true
 
@@ -677,11 +675,10 @@ content:
         caption: |-
           Pairing of the ground state ($T = 0$) of the attractive Hubbard model with an external confinement $V_t = 0.05, 0.1, 0.25$, as well as for the translationally invariant case ($V_t = 0$), for an interaction range of $u \in [-10, 0]$ and for a chemical potential $\mu \in [0, 5]$.
       calculation:
-        label: unconverged (step-capped)
         image: kraus_hubbard/repro_1005_fig17.webp
         alt: gaussianx 1005.5284 Fig. 17
       result: |-
-        **Pending.** Pairing per particle $P_{\mathrm{pp}} = \frac{1}{N_{\mathrm{tot}}}\sum_{kl}|\langle a^\dagger_k a^\dagger_l\rangle|^2$ is evaluated for the ground state of the Hamiltonian in Eqs. [(30)][1005-eq30] and [(31)][1005-eq31]. These maps come from the same step-capped solves as [Fig. 15][1005-fig15], so we make no comparison with the paper. Queue run `kraus-trap-maps` recomputes them to convergence.
+        Pairing per particle $P_{\mathrm{pp}} = \frac{1}{N_{\mathrm{tot}}}\sum_{kl}|\langle a^\dagger_k a^\dagger_l\rangle|^2$ is evaluated for the converged ground states of [Fig. 15][1005-fig15] (Eqs. [(30)][1005-eq30] and [(31)][1005-eq31]). Our panels keep the chemical-potential convention of Fig. 15, in which particles leave as $\mu$ grows, so the white $N$ contours run from $0$ at large $\mu$ to $150$ towards strong attraction. The published contours grow the other way, towards larger $\mu$ and weaker attraction, so the published panels use a convention the paper does not state, and we compare features rather than cells. In both, $P_{\mathrm{pp}}$ is largest along the dilute edge of the cloud at strong attraction (our maxima, $0.83$–$0.97$, sit at $N \le 3$) and vanishes where the trap is filled.
 
   - divider: true
 
@@ -981,8 +978,8 @@ comparison:
       limits: >-
         **The long-range spin correlations in [Figs. 10](kraus_hubbard/figs_1005/repro_1005_fig10.pdf) and
         [11](kraus_hubbard/figs_1005/repro_1005_fig11.pdf) depend on the Néel axis, which the paper does not state.** The half-filled energies in Fig. 2 agree with the
-        exact gHFT solution to `2.35e-15`. The trap maps in Figs. 15 and 17 and the late part of the
-        slow Fig. 21 ramps are pending queue run `kraus-trap-maps`. Apart from the Fig. 10 axis data, the stored
+        exact gHFT solution to `2.35e-15`. The late part of the
+        slow Fig. 21 ramps is pending queue run `kraus-trap-maps`. Apart from the Fig. 10 axis data, the stored
         stage data predate the convergence flags the script now records; the flags are stored when each stage is
         regenerated (queue runs `kraus-trap-maps` and `kraus-table1-rerun`).
     - target: "2D Hubbard dispersion (`1205.5113`, Figs. 2–3 and Tables I–IV)"

@@ -86,7 +86,7 @@ Choose a task to see what the paper reports and what still needs checking. You c
     **Convention** The digitized curves arrive with PR
 
 - [ ] **[Kraus & Cirac (2010) · Figs. 15, 17, 21](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/kraus_hubbard/#fig-15-10055284-trap-center-density-phase-maps-n_mathrmcenteru-mu)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-kraus-trap-maps)<br>
-    **Partial** Recompute the Fig. 15 and Fig. 17 maps to convergence, store the converged flag for every point, and keep the lowest of the symmetric and displaced starts. Rerun the slow Fig. 21 ramps and record where they stop being reproducible. Then compare the maps and the late ramp with the paper.
+     The Fig. 15 and Fig. 17 maps are converged (1,763 of 1,764 points). Rerun the slow Fig. 21 ramps, record where they stop being reproducible, and compare the late ramp with the paper.
 
 - [ ] **[Kraus, Lewenstein & Cirac (2013) · Table I, Fig. 2](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/kraus_hubbard/#table-i-13054577-10times-10-repulsive-hubbard-energies-and-pairing-witness-mathcalmrho)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-kraus-table1-rerun)<br>
     **Partial** The converged FSBS₄ lies below the published energy at (3, −0.5) and (6, −1.5) and 0.42 above it at (5, −1). Try more fixed-N starts at (5, −1), and compare S(π,π) at (6, −1.5), 48.1 here against the published 8.0.

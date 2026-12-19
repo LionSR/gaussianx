@@ -51,12 +51,13 @@ runs:
     target:
       lattice: 10 × 10
       grid: 21 × 21 in (u, μ) for V_t = 0, 0.05, 0.1, 0.25
-      convergence: gradient below tolerance, seeds displaced from the symmetric antiferromagnet
+      convergence: gradient below tolerance, lowest of seeded, displaced, empty and cold starts
+      ramps: slow Fig. 21 ramps rerun past u = 0
     baseline:
       lattice: 10 × 10
       convergence: step-capped solves from an exactly symmetric seed
     observables: [trap-center density, pairing per particle, ramp energy]
-    compare: Recompute the Fig. 15 and Fig. 17 maps to convergence, store the converged flag for every point, and keep the lowest of the symmetric and displaced starts. Rerun the slow Fig. 21 ramps and record where they stop being reproducible. Then compare the maps and the late ramp with the paper.
+    compare: The Fig. 15 and Fig. 17 maps are converged (1,763 of 1,764 points). Rerun the slow Fig. 21 ramps, record where they stop being reproducible, and compare the late ramp with the paper.
 
   kraus-table1-rerun:
     group: resolution
