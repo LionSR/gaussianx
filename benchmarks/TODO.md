@@ -11,6 +11,9 @@ Choose a task to see what the paper reports and what still needs checking. You c
 - [ ] **[Ashida, Yokota, İmamoğlu & Demler (2022) · Fig. 3](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/ashida_2022_waveguide_qed/#fig-3-excitation-spectrum)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-spectrum-levels)<br>
     **Partial** **Basis cutoff** Digitize the published closeups and compare the level positions with the saved spectrum.
 
+- [ ] **[Schindler et al. (2022) · Fig. 2](https://sirui-lu.com/gaussianx/benchmarks/spin_glasses/schindler_2022_qsk/#figure-2-spin-glass-susceptibility-and-transition-shift)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-schindler-exact-chi)<br>
+    **Sampling** **Convention** Find why the published susceptibility differs from ours for both ED and GCS at N ≥ 12 and g ≈ 0.25–1J, with the order of the two methods reversed at g = 0.5J. Our ED is exact for our Hamiltonian, so first match conventions with the paper's text and, where possible, its data or code: the χ_sg definition (diagonal terms, 1/N or 1/(N−1)), the J_ij variance convention and the transverse-field convention (σ or S). Commit the digitized published panel together with its digitizer once the digitize-lib PR is merged.
+
 - [ ] **[Mochida & Ashida (2024) · Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/impurities/mochida_2024_cavity_kondo/#note-check-the-electron-count-in-fig-4)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-mochida-cutoff)<br>
     **Inferred** **Settings** Check the original plotting inputs for the electron count and the cutoff setting the horizontal scale.
 
@@ -110,16 +113,16 @@ Choose a task to see what the paper reports and what still needs checking. You c
     **Convention** Compare the profile along the published path, returning along the diagonal. The per-u Néel axis fit to the digitized Figs. 10 and 11 is tracked by kraus-axis-digitized; once its data and script are committed, check the axial points and the Fig. 11 peak S(π,π) against them.
 
 - [ ] **[Wahl, Haßler, Tu, Cirac & Schuch (2014) · Fig. 2](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-2)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wahl-bulk)<br>
-    **Partial** **System size** Compare the axial and diagonal slopes with the smaller grid at matching separations.
+     Compare the axial and diagonal slopes with the paper's exponent and check them against the other grid sizes.
 
 - [ ] **[Wahl, Haßler, Tu, Cirac & Schuch (2014) · Fig. 5](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-5)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wahl-disorder)<br>
-    **Partial** **Sampling** Fit an exponential plus a constant and compare the extrapolated value with the paper.
+     Fit an exponential plus a constant and compare the extrapolated value with the paper.
 
 - [ ] **[Wahl, Haßler, Tu, Cirac & Schuch (2014) · Fig. 9](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-9)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wahl-entropy)<br>
-    **Partial** **System size** Fit the area-law coefficient at evenly spaced circumferences.
+     Fit the area-law coefficient at evenly spaced circumferences.
 
 - [ ] **[Wahl, Haßler, Tu, Cirac & Schuch (2014) · Fig. 10](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-10)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wahl-edge)<br>
-    **Partial** **System size** Compare the long-distance slopes after normalizing each inverse Fourier transform.
+     Compare the long-distance slopes after normalizing each inverse Fourier transform.
 
 - [ ] **[González-Tudela & Cirac (2017), long paper · Figs. 13(a,c), 14(b)](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/gonzalez_tudela_2017_structured_bath/#pra-fig-13)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-gonzalez-tudela-lattice)<br>
     **Partial** Repeat the lattice runs on a larger lattice. Compare the ripples of Fig. 13(a) and the rate ratio of Fig. 14(b) at the weakest coupling. [**Partial**](https://github.com/LionSR/gaussianx/pull/168)
@@ -152,7 +155,7 @@ Choose a task to see what the paper reports and what still needs checking. You c
     **Partial** **System size** Check the finite-size scaling of both quantities and the relaxation trace at the largest size.
 
 - [ ] **[Schindler et al. (2022) · Figs. 1–2, 6](https://sirui-lu.com/gaussianx/benchmarks/spin_glasses/schindler_2022_qsk/#figure-1-ground-state-energy-accuracy-and-extensive-gcs-energy-gain)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-schindler-exact)<br>
-    **Partial** Check energy and magnetization against exact diagonalization. Average susceptibility over disorder.
+    **Sampling** Check energy and magnetization against exact diagonalization. Average susceptibility over disorder.
 
 - [ ] **[Schindler et al. (2022) · Fig. 5](https://sirui-lu.com/gaussianx/benchmarks/spin_glasses/schindler_2022_qsk/#figure-5-finite-longitudinal-disorder-crossover)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-schindler-disorder)<br>
     **Partial** **System size** Compare the crossover with the shorter scan at matching longitudinal fields.

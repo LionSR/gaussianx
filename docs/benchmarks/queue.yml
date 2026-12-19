@@ -263,7 +263,7 @@ runs:
       quench_lattice: 41 × 41
       sites_per_lead: 100
     baseline:
-      chain_sites: { measurement: chain, side: local }
+      chain_sites: { measurement: profile, side: local }
       quench_lattice: { measurement: quench, side: local }
       sites_per_lead: 24–64
     observables: [singlet–doublet transition, quench dynamics, current traces]
@@ -408,11 +408,11 @@ runs:
     refs: [1405-fig2]
     needs: compute
     target:
-      lattice: { measurement: bulk, side: paper }
+      lattice: 2,000 × 2,000
     baseline:
-      lattice: { measurement: bulk, side: local }
+      lattice: 2,000 × 2,000, with 500, 1,000 and 4,000 as convergence checks
     observables: [bulk correlation decay]
-    compare: Compare the axial and diagonal slopes with the smaller grid at matching separations.
+    compare: Compare the axial and diagonal slopes with the paper's exponent and check them against the other grid sizes.
 
   wahl-disorder:
     group: resolution
@@ -422,10 +422,10 @@ runs:
     needs: compute
     target:
       largest_lattice: 100 × 100
-      disorder_samples_per_size: { measurement: disorder, side: paper }
+      disorder_samples_per_size: 225
     baseline:
-      largest_lattice: 60 × 60
-      disorder_samples_per_size: { measurement: disorder, side: local }
+      largest_lattice: 100 × 100
+      disorder_samples_per_size: 225
     observables: [flat-band gap]
     compare: Fit an exponential plus a constant and compare the extrapolated value with the paper.
 
@@ -436,11 +436,13 @@ runs:
     refs: [1405-fig9]
     needs: compute
     target:
-      max_circumference_sites: { measurement: circumference, side: paper }
+      max_circumference_sites: 4600
       fit_start_sites: 4000
       fit_points: 31
     baseline:
-      max_circumference_sites: 500
+      max_circumference_sites: 4600
+      fit_start_sites: 4000
+      fit_points: 31
     observables: [von Neumann entropy, Rényi-0 entropy]
     compare: Fit the area-law coefficient at evenly spaced circumferences.
 
@@ -451,9 +453,9 @@ runs:
     refs: [1405-fig10]
     needs: compute
     target:
-      boundary_sites: { measurement: boundary, side: paper }
+      boundary_sites: "20,000"
     baseline:
-      boundary_sites: { measurement: boundary, side: local }
+      boundary_sites: "20,000"
     observables: [boundary hopping]
     compare: Compare the long-distance slopes after normalizing each inverse Fourier transform.
 
@@ -565,8 +567,8 @@ runs:
       spins: [16, 22]
       susceptibility_samples: 1000
     baseline:
-      spins: [8, 12]
-      susceptibility_samples: { measurement: samples, side: local }
+      spins: [8, 12, 16, 22]
+      susceptibility_samples: 1000
     observables: [energy, transverse magnetization, susceptibility]
     compare: Check energy and magnetization against exact diagonalization. Average susceptibility over disorder.
 
@@ -596,7 +598,7 @@ runs:
       runs_per_bar: { measurement: runs, side: paper }
     baseline:
       runs_per_bar: { measurement: runs, side: local }
-    observables: [mean runtime]
+    observables: [median runtime with interquartile range]
     compare: Compare the timing bars and record differences in hardware and software.
 
   ashida-frg-boundary:
@@ -772,6 +774,24 @@ checks:
     observables: [level crossing in closeup (a), anticrossing gaps in closeup (b)]
     compare: Digitize the published closeups and compare the level positions with the saved spectrum.
 
+  schindler-exact-chi:
+    page: spins
+    anchor: figure-2-spin-glass-susceptibility-and-transition-shift
+    refs: [2204-fig2]
+    needs: source
+    target:
+      spins: [12, 16, 22]
+      fields: 0.1J to J
+    observables: [spin-glass susceptibility]
+    compare: >-
+      Find why the published susceptibility differs from ours for both ED and GCS at N ≥ 12 and
+      g ≈ 0.25–1J, with the order of the two methods reversed at g = 0.5J. Our ED is exact for our
+      Hamiltonian, so first match conventions with the paper's text and, where possible, its data or
+      code: the χ_sg definition (diagonal terms, 1/N or 1/(N−1)), the J_ij variance convention and
+      the transverse-field convention (σ or S). Commit the digitized published panel together with
+      its digitizer once the digitize-lib PR is merged.
+    tags: [convention]
+
   mochida-cutoff:
     page: cavity-kondo
     anchor: note-check-the-electron-count-in-fig-4
@@ -837,7 +857,7 @@ checks:
     target:
       chain_sites: 401
     baseline:
-      chain_sites: { measurement: chain, side: local }
+      chain_sites: { measurement: profile, side: local }
     observables: [transition points, order parameter profiles]
     compare: Tag each point as cached or new. Record both lead lengths for each transport run.
     tags: [size]
