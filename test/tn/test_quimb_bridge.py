@@ -260,7 +260,10 @@ def test_solve_dmrg2_multi_statistics_matches_fock():
                 seed=7,
             )
             assert abs(res.energy - float(e_ed)) < 1e-10
+            assert res.converged
             assert mps_entanglement_entropy(res.mps, L_b // 2 - 1) > 0.0
+        capped = solve_dmrg2(H_bh, [BosonSite(cutoff=3)] * L_b, max_bond=32, tol=1e-11, max_sweeps=1, seed=7)
+        assert not capped.converged
 
         # 2. 1D spinless t-V (L=6, N=3) via penalty
         L_f = 6

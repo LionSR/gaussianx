@@ -96,7 +96,7 @@ def run_variational() -> None:
             f"{time.perf_counter() - start:.1f} s",
             flush=True,
         )
-    write_rows(DATA / "variational.csv", rows, VARIATIONAL_FIELDS, lineterminator="\n")
+    write_rows(DATA / "variational.csv", rows, VARIATIONAL_FIELDS)
 
 
 def exact_points(max_dimension: float) -> list[dict]:
@@ -165,7 +165,7 @@ def run_exact(point: dict, max_dimension: float) -> None:
         "binding_energy": repr(float(binding_energy(energy, Delta))),
         "seconds": f"{time.perf_counter() - start:.1f}",
     }
-    write_rows(point_file(point), [row], EXACT_FIELDS, lineterminator="\n")
+    write_rows(point_file(point), [row], EXACT_FIELDS)
     print(
         f"exact N={N} Delta={Delta:+.1f} Omega={Omega}: {row['method']}, M={row['half_width']}, "
         f"dim={row.get('dimension', 'n/a')}, E={energy:.10f}, residual={row.get('residual', 'n/a')}, {row['seconds']} s",
@@ -176,7 +176,7 @@ def run_exact(point: dict, max_dimension: float) -> None:
 def run_collect() -> None:
     rows = stored_rows()
     ordered = [rows[key] for key in sorted(rows, key=lambda key: (key[0], -key[1], -key[2]))]
-    write_rows(DATA / "exact.csv", ordered, EXACT_FIELDS, lineterminator="\n")
+    write_rows(DATA / "exact.csv", ordered, EXACT_FIELDS)
     for path in POINTS.glob("*.csv"):
         path.unlink()
     print(f"collected {len(ordered)} points into {DATA / 'exact.csv'}")
