@@ -329,17 +329,6 @@ class QuartetGaussian(VariationalState):
 
     # --- Covariances & expectations ---
 
-    def unrotated_majorana_covariance(self) -> Array:
-        """Return the unrotated block-diagonal Majorana covariance $G^{(0)}(\\vec\\beta)$."""
-        m = self.n_quartets
-        n_modes = 4 * m
-        diag_blocks = jnp.repeat(jnp.cos(2.0 * self.beta), 4)
-        idx = jnp.arange(n_modes)
-        G0 = jnp.zeros((2 * n_modes, 2 * n_modes), dtype=self.O.dtype)
-        G0 = G0.at[2 * idx, 2 * idx + 1].set(diag_blocks)
-        G0 = G0.at[2 * idx + 1, 2 * idx].set(-diag_blocks)
-        return G0
-
     def majorana_covariance(self) -> Array:
         """Return the rotated real skew-symmetric Majorana covariance $G = O G^{(0)} O^\\top$."""
         w = jnp.repeat(jnp.cos(2.0 * self.beta), 4)
@@ -351,10 +340,6 @@ class QuartetGaussian(VariationalState):
     def nambu_covariance(self) -> Array:
         """Return the exact 1-body Nambu covariance $\\Gamma_f = \\langle C C^\\dagger \\rangle$."""
         return interleaved_majorana_to_nambu(self.majorana_covariance())
-
-    def to_gaussian(self) -> FermionGaussian:
-        """Return the Gaussian marginal sharing the exact 1-body covariance $\\Gamma_f$."""
-        return FermionGaussian(self.nambu_covariance())
 
     def n_particles(self) -> Array:
         """Total particle number $\\sum_r \\langle a^\\dagger_r a_r \\rangle$."""

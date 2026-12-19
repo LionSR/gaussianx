@@ -109,7 +109,7 @@ def test_slater_tv_variance_n4_k2_vs_fock_ed():
         )
         assert_allclose(var1_ng, var1_ed, atol=1e-12)
         assert_allclose(var1_fn, var1_ed, atol=1e-12)
-        assert_allclose(contraction.variance(H_op, branches[3]), var1_ed, atol=1e-12)
+        assert_allclose(contraction.energy_variance(H_op, branches[3]), var1_ed, atol=1e-12)
 
         # GaussianSum including exact rank-1 and rank-2 zero-overlap pairs, with and without chunking
         gsum = GaussianSum.from_branches(jnp.array([0.7, -0.5 + 0.3j, 0.45j, -0.6 - 0.25j]), branches)
@@ -278,11 +278,6 @@ def test_hubbard_spin_slater_variance_vs_fock_ed():
         psi0 = kets_ed[3]
         var1_ed = float(fock.variance(H_ed, psi0))
         assert_allclose(_JIT_ENERGY_VARIANCE(H_hub, branches[3]), var1_ed, atol=1e-12)
-        assert_allclose(
-            contraction.hubbard_variance(jnp.asarray(t_mat), jnp.asarray(U_vec), branches[3]),
-            var1_ed,
-            atol=1e-12,
-        )
         assert_allclose(_JIT_ENERGY_VARIANCE(H_hub_sum, branches[3]), var1_ed, atol=1e-12)
         assert_allclose(H_hub.slater_variance(branches[3]), var1_ed, atol=1e-12)
 

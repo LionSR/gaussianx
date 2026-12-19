@@ -51,24 +51,6 @@ from .slater import SpinSlater
 # Internal PyTree & retraction utilities
 # ---------------------------------------------------------------------------
 
-_retract_hfb_uv = retract_hfb_uv
-
-
-def _branch_riemannian_grad(branches: Any, grad: Any) -> Any:
-    """Delegate Riemannian gradient to `branches.riemannian_grad`, with SpinSlater Grassmann fallback."""
-    if (
-        isinstance(branches, SpinSlater)
-        and type(branches).riemannian_grad is VariationalState.riemannian_grad
-    ):
-        g_dn = _wirtinger_to_euc(branches.down, grad.down)
-        g_up = _wirtinger_to_euc(branches.up, grad.up)
-        return SpinSlater(
-            down=project_grassmann(branches.down, g_dn).astype(branches.down.dtype),
-            up=project_grassmann(branches.up, g_up).astype(branches.up.dtype),
-        )
-    return branches.riemannian_grad(grad)
-
-
 def _normalize_boson_ket(ket: BosonKet) -> BosonKet:
     r"""Ensure `BosonKet.phase` is a JAX array matching `Delta_R.dtype` for PyTree/vmap safety."""
     rdtype = ket.state.Delta_R.dtype
@@ -217,7 +199,6 @@ def _extract_pure_boson_lk(Gamma_b: Array) -> tuple[Array, Array, Array, Array]:
 
 
 _pure_boson_cov_from_xk = bosons.pure_covariance_from_xk
-_retract_pure_boson_cov = bosons.retract_pure_siegel
 
 
 def _fast_squeezed_overlap(
@@ -967,7 +948,7 @@ class GaussianSum(_EnergyState):
             else jnp.real(euc_grad.coeffs)
         ).astype(self.coeffs.dtype)
         return GaussianSum(
-            coeffs=c_g, branches=_branch_riemannian_grad(self.branches, euc_grad.branches)
+            coeffs=c_g, branches=self.branches.riemannian_grad(euc_grad.branches)
         )
 
     def perturb(self, key: Array, scale: float = 0.25) -> GaussianSum:
@@ -1136,7 +1117,7 @@ class GaussianMixture(_EnergyState):
         g_l = jnp.real(euc_grad.logits).astype(self.logits.dtype)
         g_l = g_l - jnp.mean(g_l)
         return GaussianMixture(
-            logits=g_l, branches=_branch_riemannian_grad(self.branches, euc_grad.branches)
+            logits=g_l, branches=self.branches.riemannian_grad(euc_grad.branches)
         )
 
     def perturb(self, key: Array, scale: float = 0.25) -> GaussianMixture:
