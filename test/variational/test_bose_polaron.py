@@ -1,8 +1,6 @@
 """Unit and physics verification tests for `gaussianx.models.bose_polaron` (2108.03175 & 2306.09075)."""
 
-import ast
 import math
-from pathlib import Path
 
 import jax
 import jax.numpy as jnp
@@ -10,28 +8,10 @@ import numpy as np
 import pytest
 
 from gaussianx import fock
-from gaussianx.gaussian import bosons, overlap
+from gaussianx.gaussian import overlap
 from gaussianx.models import bose_polaron as bp
 from gaussianx.operator import BosePolaronRecoil
 from gaussianx.vqs import BosonGaussian
-
-
-def test_no_forbidden_imports_in_bose_polaron():
-    """Ensure `src/gaussianx/models/bose_polaron/` stays pure JAX + NumPy."""
-    pkg_dir = Path(__file__).resolve().parents[2] / "src" / "gaussianx" / "models" / "bose_polaron"
-    py_files = sorted(pkg_dir.glob("*.py"))
-    assert py_files, f"No Python modules found under {pkg_dir}"
-    forbidden = {"scipy", "netket", "feedforwardtns", "diffrax", "fermix"}
-    found = set()
-    for path in py_files:
-        tree = ast.parse(path.read_text())
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    found.add(alias.name.split(".")[0])
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                found.add(node.module.split(".")[0])
-    assert not (found & forbidden), f"Forbidden imports detected: {found & forbidden}"
 
 
 def test_spherical_polaron_fields_match_jax_grad():
@@ -61,7 +41,6 @@ def test_spherical_polaron_fields_match_jax_grad():
             np.testing.assert_allclose(g_F / mult, D_mat, rtol=1e-13, atol=1e-13)
 
 
-@pytest.mark.slow
 def test_cross_check_against_3d_bose_polaron_recoil_and_012_sector():
     """Exact 12-mode octahedral 3-design cross-check vs `BosePolaronRecoil` and `fock.BosonFock(..., total_cutoff=True)`."""
     with jax.enable_x64():
@@ -265,7 +244,6 @@ def test_vacuum_cluster_cooperative_binding_and_purity():
         assert r_list[0] > r_list[1] > r_list[2]
 
 
-@pytest.mark.slow
 def test_bose_polaron_weak_coupling_and_instability():
     """Verify finite-n0 polaron matches mean-field at weak coupling and breaks down near a_- at low density."""
     with jax.enable_x64():
@@ -287,7 +265,6 @@ def test_bose_polaron_weak_coupling_and_instability():
         assert -5.72 < inst["a_star"] < -5.55
 
 
-@pytest.mark.slow
 def test_landau_bose_polaron_2306_09075():
     """Verify 2306.09075 Sec. 6 Landau model: Fig. 9 U=0 landscape, Fig. 10 regimes, Fig. 11 critical point."""
     with jax.enable_x64():

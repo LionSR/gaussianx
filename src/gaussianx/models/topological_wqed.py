@@ -39,10 +39,10 @@ import math
 import jax
 import jax.numpy as jnp
 from jax import Array
+from jax.tree_util import Partial
 import numpy as np
 
 from .. import fock
-from ..geometry.krylov import lanczos_ground_state_restarted
 from ..operator import SpinHamiltonian, local_spin_word
 from ..quadrature import QuadratureGrid
 from ..solvers import bracketed, newton, scan_roots
@@ -997,25 +997,16 @@ def nearest_neighbor_fermion_gaussian_limit(
     return state, energy, avg_mz
 
 
-@partial(jax.jit, static_argnames=("n_cells", "n_up", "delta_sign", "dense", "m", "max_restarts", "tol"))
-def _sector_ground_state(
-    weights: Array, v0: Array, *, n_cells: int, n_up: int, delta_sign: int, dense: bool, m: int, max_restarts: int, tol: float
-) -> tuple[Array, Array, Array]:
-    """`(E0, psi0, residual)` of the chiral XY exchange on `SpinFock(2 * n_cells, n_up)`, compiled once for all `weights`."""
+@partial(jax.jit, static_argnames=("n_cells", "n_up", "delta_sign"))
+def _apply_chiral_exchange(weights: Array, psi: Array, *, n_cells: int, n_up: int, delta_sign: int) -> Array:
+    """Chiral XY exchange on `SpinFock(2 * n_cells, n_up)`, compiled once for all `weights`."""
     a, b, _ = _chiral_bonds(n_cells, delta_sign)
     # A traced operator is projected onto the sector, where sigma_x sigma_x equals sigma_+ sigma_- + h.c.
     flip = jnp.broadcast_to(jnp.array([[0.0, 1.0], [1.0, 0.0]]), (a.size, 2, 2, 2))
     H = fock.compile_operator(
         local_spin_word(np.stack([a, b], axis=1), flip, weights), fock.SpinFock(2 * n_cells, n_up), mode="matvec"
     )
-    if dense:
-        evals, evecs = fock.eigh(H)
-        e0, psi = evals[0], evecs[:, 0]
-    else:
-        e0, psi = lanczos_ground_state_restarted(
-            H.matvec, v0, m=m, max_restarts=max_restarts, tol=tol, reorth=False
-        )
-    return e0, psi, jnp.linalg.norm(H.matvec(psi) - e0 * psi)
+    return H.matvec(psi)
 
 
 def solve_spin_chain_u1_sector(
@@ -1027,8 +1018,7 @@ def solve_spin_chain_u1_sector(
     J0: float = 1.0,
     delta_sign: int = 1,
     dense_threshold: int = 512,
-    m: int = 40,
-    max_restarts: int = 6,
+    max_steps: int = 2000,
     tol: float = 1e-10,
     seed: int = 42,
     v0: Array | None = None,
@@ -1037,10 +1027,11 @@ def solve_spin_chain_u1_sector(
     r"""Exact ground state `(E0, psi0)` of Eq. (16) in the fixed-$N_\uparrow$ sector.
 
     Dispatches to dense `jnp.linalg.eigh` for sector dimension $D \le$ `dense_threshold`
-    and to matrix-free restarted Lanczos (`gaussianx.geometry.krylov.lanczos_ground_state_restarted`,
+    and to the matrix-free `gaussianx.geometry.krylov.eigsh` (about `max_steps` products at most,
     started from `v0` or a seeded random vector) for larger sectors, e.g.
     $N_e = 20$, $N_\uparrow = 10$ with $D = 184{,}756$. With `return_residual=True`
-    the eigen-residual $\|H\psi_0 - E_0\psi_0\|_2$ is appended. `psi0` and `v0` are in the
+    the eigen-residual $\|H\psi_0 - E_0\psi_0\|_2$ is appended. Raises `RuntimeError` if the
+    products do not suffice for a residual of `tol * max(1, |E0|)`. `psi0` and `v0` are in the
     basis of `gaussianx.fock.SpinFock(2 * n_cells, n_up)`.
     """
     n_cells, n_up = int(n_cells), int(n_up)
@@ -1050,19 +1041,13 @@ def solve_spin_chain_u1_sector(
     if v0 is None:
         v0 = jax.random.normal(jax.random.PRNGKey(seed), (dim,), dtype=jnp.float64)
     weights = jnp.asarray(_chiral_bond_weights(_chiral_bonds(n_cells, delta_sign)[2], xi, J0))
-    e0, psi, residual = _sector_ground_state(
-        weights,
-        v0,
-        n_cells=n_cells,
-        n_up=n_up,
-        delta_sign=delta_sign,
-        dense=dim <= int(dense_threshold),
-        m=int(m),
-        max_restarts=int(max_restarts),
-        tol=float(tol),
-    )
+    apply = Partial(partial(_apply_chiral_exchange, n_cells=n_cells, n_up=n_up, delta_sign=delta_sign), weights)
+    H = fock.FockOperator(fock.SpinFock(n_e, n_up), apply, dtype=weights.dtype)
+    e0, psi = fock.ground_state(H, v0=v0, max_steps=max_steps, tol=tol, dense_threshold=dense_threshold)
     energy = float(e0) - 0.5 * float(mu) * (2 * n_up - n_e)
-    return (energy, psi, float(residual)) if return_residual else (energy, psi)
+    if return_residual:
+        return energy, psi, float(jnp.linalg.norm(apply(psi) - e0 * psi))
+    return energy, psi
 
 
 @partial(jax.jit, static_argnames=("n_e", "n_up", "s0", "r_max"))
@@ -1110,8 +1095,7 @@ def spin_chain_phase_diagram(
     *,
     J0: float = 1.0,
     delta_sign: int = 1,
-    m: int = 40,
-    max_restarts: int = 6,
+    max_steps: int = 2000,
     tol: float = 1e-9,
 ) -> SpinChainPhaseDiagram:
     r"""Compute the exact $(\xi, \mu)$ ground-state magnetization phase diagram for Eq. (16).
@@ -1131,7 +1115,7 @@ def spin_chain_phase_diagram(
         psi = None
         for i_xi, xi_val in enumerate(xis):
             sec_e[i_xi, j_k], psi, residuals[i_xi, j_k] = solve_spin_chain_u1_sector(
-                N, k, xi_val, J0=J0, delta_sign=delta_sign, m=m, max_restarts=max_restarts, tol=tol,
+                N, k, xi_val, J0=J0, delta_sign=delta_sign, max_steps=max_steps, tol=tol,
                 seed=42 + int(k), v0=psi, return_residual=True,
             )
 

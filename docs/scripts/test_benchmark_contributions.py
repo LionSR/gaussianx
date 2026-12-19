@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import msgspec
 import yaml
-from benchmark_contributions import Credits, load_contributions
+from benchmark_contributions import Credits, finding_sources, load_contributions
 
 
 class CreditTest(unittest.TestCase):
@@ -189,6 +189,71 @@ class SubmissionTest(unittest.TestCase):
         self.write("new.yml")
         with self.assertRaisesRegex(ValueError, "duplicate contribution"):
             self.load()
+
+    def test_submission_id_does_not_depend_on_yaml_extension(self):
+        self.write()
+        self.write("gap.yaml", limits="A different limit")
+        with self.assertRaisesRegex(ValueError, "duplicate submission id"):
+            self.load()
+
+    def test_only_the_selected_submission_supplies_public_credit(self):
+        person = [{"name": "A & B", "github": "ab"}]
+        self.write("anon.yml")
+        self.write("named.yaml", comparison="A different result", contributors=person)
+        task = self.tasks["check-gap"]
+        task.update(
+            page="chain",
+            sources={"fig2(a)": {}},
+            contributions=self.load()["check-gap"],
+        )
+        entry = {
+            "id": "note-gap",
+            "refs": ["fig2(a,b)"],
+            "sources": [{"submission": "named"}],
+        }
+        page = {"illustration": "chain", "path": "chain.md", "notes": [entry]}
+
+        def linked():
+            return finding_sources(page, self.tasks)["note-gap"][0]
+
+        self.assertEqual(linked()["contributors"], person)
+        self.assertEqual(linked()["file"], "benchmarks/contributions/named.yaml")
+        self.assertEqual(task["status"], "open")
+        entry["sources"] = [{"submission": "anon"}]
+        self.assertNotIn("contributors", linked())
+        entry["refs"] = ["fig2(b)"]
+        with self.assertRaisesRegex(ValueError, "different target"):
+            linked()
+        entry.update(refs=["fig2"], question={"id": "another-task"})
+        with self.assertRaisesRegex(ValueError, "different target or task"):
+            linked()
+        page["illustration"] = "other"
+        with self.assertRaisesRegex(ValueError, "unknown submission"):
+            linked()
+
+    def test_original_commit_is_a_citation_even_for_a_retired_file(self):
+        commit = {"commit": "a" * 40, "file": "old/report.md#L7-L9"}
+        note = {"id": "note-example", "sources": [commit]}
+        page = {"path": "chain.md", "illustration": "chain", "notes": [note]}
+        self.assertEqual(finding_sources(page, {}), {"note-example": [commit]})
+        for sources in (
+            [dict(commit, commit="a" * 7)],
+            [dict(commit, file="../x")],
+            [dict(commit, file="old/report.md#L5-L2")],
+            [dict(commit, name="User")],
+            [dict(commit, submission="gap")],
+            [commit, commit],
+            [{"file": "old/report.md"}],
+            [{"submission": "unknown"}],
+            [],
+            ["old.md"],
+        ):
+            with (
+                self.subTest(sources=sources),
+                self.assertRaisesRegex(ValueError, "chain.md#note-example"),
+            ):
+                note["sources"] = sources
+                finding_sources(page, {})
 
 
 if __name__ == "__main__":

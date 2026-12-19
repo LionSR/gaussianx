@@ -51,7 +51,7 @@ method: |-
   The gallery option `--cluster` selects `gaussianx.tn.QuimbMPSBackend` for the published $L = 80\text{–}120$ chains, $48 \times 4$ and $48 \times 3$ cylinders, and $4 \times 4$ torus.
 
 modules: |-
-  `gaussianx.models.ngsed` (`solve_ngsmps_realspace_ground`, `solve_ngsed_ground`), `gaussianx.vqs.ExactMatterBackend`, `gaussianx.tn.QuimbMPSBackend`, `gaussianx.transformations.WeylLangFirsov`, `gaussianx.vqs.BosonGaussian` · **Benchmark scripts:** [reproduce_2607_08176_gallery.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176_gallery.py) (11 figures & 2 tables) and [reproduce_2607_08176.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176.py) (`quimb` DMRG2/TDVP driver) · **Companion NGSED benchmark:** [Wang et al. (2020/2021) — arXiv:1910.01792 & 2101.03495](wang_2020_ngsed.md)
+  `gaussianx.models.ngsed` (`solve_ngsmps_realspace_ground`, `solve_ngsed_ground`), `gaussianx.vqs.ExactMatterBackend`, `gaussianx.ed.QuSpinEDBackend`, `gaussianx.tn.QuimbMPSBackend`, `gaussianx.transformations.WeylLangFirsov`, `gaussianx.vqs.BosonGaussian` · **Benchmark scripts:** [reproduce_2607_08176_gallery.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176_gallery.py) (11 figures & 2 tables) and [reproduce_2607_08176.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176.py) (`quimb` DMRG2/TDVP driver) · **Companion NGSED benchmark:** [Wang et al. (2020/2021) — arXiv:1910.01792 & 2101.03495](wang_2020_ngsed.md)
 
 compute: |-
   Single CPU workstation (float64) · ~14 min for all 11 gallery figures and 2 tables (`ExactMatterBackend`, $N \le 12$) · ~31 min (`reproduce_2607_08176.py`) and ~41 min (`run_ngsmps.py`) for `QuimbMPSBackend` DMRG2 suites ($L \le 16$, $2 \times 6$, $\chi \le 192$) · pass `--cluster` for HPC-scale cylinders.
@@ -69,7 +69,8 @@ measurements:
   rectangles: { metric: cylinder, local: 3 × 3 and 4 × 3 }
 
 notes:
-  - note: Which chains and cylinders fit the local calculation?
+  - id: note-which-chains-and-cylinders-fit-the-local-calculation
+    note: Which chains and cylinders fit the local calculation?
     tags: [size]
     refs:
       [
@@ -101,7 +102,8 @@ notes:
         body: |-
           Local CPU runs finish all 11 figures and 2 tables in ~14 minutes. `--cluster` selects `QuimbMPSBackend` at the full published sizes; with the dense backend those runs are not practical (see above).
 
-  - note: Use the extended coupling from Fig. 2 for the Maxwell construction in Fig. 8
+  - id: note-use-the-extended-coupling-from-fig-2-for-the-maxwell-construction-in-fig-8
+    note: Use the extended coupling from Fig. 2 for the Maxwell construction in Fig. 8
     tags: [s5, c4, inferred, parameters]
     refs: [fig8]
     parts:
@@ -118,7 +120,8 @@ notes:
         body: |-
           Our reconstruction of Fig. 8 uses Fig. 2's extended coupling $g_{lj}/t = 0.3\delta_{lj} + 0.15\delta_{l,j\pm 1}$ in the main panel. An inset shows the literal pure-onsite $\lambda = 1$ curve for comparison.
 
-  - note: Match the polaron gauge and spin normalization in Figs. 1, 6 and 9
+  - id: note-match-the-polaron-gauge-and-spin-normalization-in-figs-1-6-and-9
+    note: Match the polaron gauge and spin normalization in Figs. 1, 6 and 9
     tags: [convention]
     refs: [fig1, fig6, fig9, eqb1b]
     parts:
@@ -136,7 +139,8 @@ notes:
         body: |-
           Figs. 1, 6(b) and 7 compute $V_{ij}$ in this ad hoc gauge. Fig. 9 uses the `1910.01792` spin-$z$ normalization to match the reference curves.
 
-  - note: The gauge for $V_{ij}$ is chosen by agreement with the paper
+  - id: note-the-gauge-for-v_ij-is-chosen-by-agreement-with-the-paper
+    note: The gauge for $V_{ij}$ is chosen by agreement with the paper
     tags: [inferred, parameters]
     refs: [fig1, fig6, fig7]
     body: |-
@@ -296,6 +300,10 @@ content:
         Luttinger exponents $K_\rho$, $K_\sigma$, and $K_{\mathrm{d},\square}$ at the representative points along the $\lambda = 2$ and $\lambda = 4$ cuts of Fig. 3 ($\omega = 5t$).
 
   - table:
+      id: values-luttinger-exponents
+      row_headers: 2
+      guide: Luttinger exponents by channel
+      refs: [tablei]
       columns:
         - Point $(u, \lambda)$
         - Channel
@@ -397,6 +405,10 @@ content:
         Renormalized polaronic hopping amplitudes $\tilde{t}_{c,c+\hat{\alpha}}$ for a central bulk site $c$ in the axial ($\hat{\alpha} = \hat{x}$) and circumferential ($\hat{\alpha} = \hat{y}$) directions along the $u = 2\lambda$ line ($\omega = 5t$).
 
   - table:
+      id: values-polaron-hopping
+      row_headers: 2
+      guide: Polaron hopping by direction
+      refs: [tableii]
       columns:
         - Point $(u, \lambda)$
         - Direction $\hat{\alpha}$

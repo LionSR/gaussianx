@@ -55,7 +55,7 @@ method: |-
   We diagonalize $\hat H_U$ on a sinc grid for the emitter and a Fock space with at most $N_c$ dressed photons ([Eq. (31)][eq31], [Appendix B][appb]). The two parity sectors are solved separately. The emitter moves in the double well $V(Q)=v(Q^2-d^2)^2/d^4$ of [Eq. (46)][eq46] and the waveguide is an array of $L$ cavities with frequency $\omega_c=1$ and hopping $J$. Photon numbers in the Coulomb gauge follow from the inverse transformation of the mode operators.
 
 modules: |-
-  `gaussianx.models.waveguide_qed`, `gaussianx.fock`, `gaussianx.quadrature`, `gaussianx.dynamics`, `gaussianx.solvers.bracketed`, `gaussianx.minimizers.lbfgs` · **Benchmark script:** [reproduce_2105_08833.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/waveguide_qed/reproduce_2105_08833.py)
+  `gaussianx.models.waveguide_qed`, `gaussianx.fock`, `gaussianx.quadrature`, `gaussianx.solvers.bracketed`, `gaussianx.minimizers.lbfgs` · **Benchmark script:** [reproduce_2105_08833.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/waveguide_qed/reproduce_2105_08833.py)
 compute: Four cores of an x86-64 CPU node in double precision. The stages take `13 s` (static), `178 s` (spectrum) and `47 s` (quench), with a peak memory of `5.5 GB`. The photon-cutoff runs of Fig. 6 use one V100 GPU. At $N_c=6$ they take `28 min` (a, $t\le21$), `66 min` (b, $t\le50$) and `13 min` (c, $t\le200$) with `1.3 GB` of host memory. On the shorter array of the cutoff scan, $N_c=8$ and $10$ of (d) take `13 min` and `69 min` on a P100 GPU, and $N_c=8$ of (e) `27 min`. Plotting from the saved arrays takes `13 s`. On one V100 GPU the spectrum kernel runs 10 times faster than on four CPU cores (`14 ms` against `135 ms` per coupling, batched).
 measurements:
   fig2-length: { metric: length, local: { file: waveguide_qed/settings.json, field: fig2/cavities } }
@@ -68,7 +68,8 @@ measurements:
   fig10-length: { metric: length, local: { file: waveguide_qed/settings.json, field: fig10/cavities } }
 
 notes:
-  - note: Photon number at the emitter after the quench
+  - id: note-photon-number-at-the-emitter-after-the-quench
+    note: Photon number at the emitter after the quench
     tags: [s4, c4, convention]
     refs: ['fig6(d–f)']
     question:
@@ -84,7 +85,8 @@ notes:
       Our value at $t=0$ agrees with an independent Coulomb-gauge diagonalization for a single mode ($0.1468$ against $0.1457$ at $g=1.2$, $1.3350$ against $1.3342$ at $g=5$). For two modes the sum over cavities agrees to $3\times10^{-5}$. The post-quench weights $|c_i|$ and the bound-state energies agree with panels (g–i). The last step in the photon cutoff changes the traces by at most $0.003$, $0.002$ and $7\times10^{-5}$, far less than the offsets of $0.31$, $0.33$ and $0.20$ at $t=0$. This points to the definition of the observable rather than to the evolution or the truncation.
     next_check: Ask for the operator and normalization used for the photon number at the emitter, or for the plotted data of one panel.
 
-  - note: Rotating-wave dots in Fig. 5(a) above unit coupling
+  - id: note-rotating-wave-dots-in-fig-5a-above-unit-coupling
+    note: Rotating-wave dots in Fig. 5(a) above unit coupling
     tags: [s3, c3, parameters]
     refs: ['fig5(a)']
     question:
@@ -100,7 +102,8 @@ notes:
       The coupling here uses the derivative of the vacuum-dressed potential. With the bare potential the dots sit at $0.90$ near $g=0.5$, where the paper shows $0.77$.
     next_check: Compare the couplings $\tilde g_n$ and the level splitting used for the published dots at one value of $g$ above 1.
 
-  - note: Excitation energies without photons in Fig. 10
+  - id: note-excitation-energies-without-photons-in-fig-10
+    note: Excitation energies without photons in Fig. 10
     tags: [s2, c3, formula]
     refs: [fig10]
     question:
@@ -114,7 +117,8 @@ notes:
       At $N_c=0$ the Hamiltonian reduces to the dressed emitter, and its gap is the dashed curve of [Fig. 3][fig3]. We find $1.023$, $1.020$ and $0.698$ for $g=0.1$, $0.5$ and $1$ with $J=0.2$. [Fig. 10][fig10] shows about $0.995$, $0.69$ and $0.335$. From $N_c=2$ on the two calculations agree.
     next_check: Check which terms the published zero-photon points keep.
 
-  - note: Array length in Fig. 2(a, b)
+  - id: note-array-length-in-fig-2a-b
+    note: Array length in Fig. 2(a, b)
     tags: [s2, c4, inferred, missing]
     refs: ['fig2(a,b)']
     question:
@@ -135,9 +139,9 @@ notes:
 
 content:
   - ledger:
-      guide: Figure guide
       rows:
-        - item: Fig. 1
+        - id: coverage-1-1
+          item: Fig. 1
           description: Schematic of the frame transformation and the coupling regimes
           tags: [schematic]
         - refs: [fig2]
@@ -170,7 +174,8 @@ content:
           description: Two-emitter coupling and effective mass
           tags: [compared, missing]
           detail: Compared by eye, coupling values inferred
-        - item: Fig. 8
+        - id: coverage-1-8
+          item: Fig. 8
           description: Schematic phase diagram of the resistively shunted junction
           tags: [schematic]
         - refs: [fig9]

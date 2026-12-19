@@ -133,7 +133,7 @@ def test_equilibrium_ngsmps_ground_variational_bound_and_accuracy_n2_n4():
             )
             st = solve_spin_boson_ngsmps_ground(
                 sys, max_bond=16, z2_symmetric=False, multi_start=True, tol=1e-7
-            )
+            ).checked().value
             obs_ev, _ = z2_projected_observables(st, sys)
             # Variational bound (accounting for negligible Fock tail when converged)
             assert obs_ev.energy >= ex.energy - 1e-4
@@ -150,7 +150,7 @@ def test_equilibrium_ngsmps_ground_variational_bound_and_accuracy_n2_n4():
             ex = rh.exact_rabi_hubbard_fock_ground(sys, mode_basis="collective", mode_cutoffs=cuts)
             st = solve_spin_boson_ngsmps_ground(
                 sys, max_bond=16, z2_symmetric=False, multi_start=True, tol=1e-7
-            )
+            ).checked().value
             obs_ev, _ = z2_projected_observables(st, sys)
             assert obs_ev.energy >= ex.energy - 1e-3
             rel_err = abs(obs_ev.energy - ex.energy) / abs(ex.energy)
