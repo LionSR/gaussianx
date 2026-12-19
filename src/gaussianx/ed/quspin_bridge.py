@@ -1038,22 +1038,48 @@ class _SectorOperators:
         op_list = [[opstr, sites, coeff] for opstr, rows in static for coeff, *sites in rows]
         return complex(np.vdot(psi, self.basis.inplace_Op(psi, op_list, psi.dtype)))
 
-    def ground(self, H_eff: EffectiveHubbardHamiltonian, *, tol: float, v0: Any, config: QuSpinEDConfig):
-        """Return the lowest energy without the constant, and its state; raise if ARPACK does not converge."""
-        from scipy.sparse.linalg import eigsh
+    def ground(
+        self,
+        H_eff: EffectiveHubbardHamiltonian,
+        *,
+        tol: float,
+        v0: Any,
+        config: QuSpinEDConfig,
+        below: np.ndarray | None = None,
+    ) -> tuple[float, np.ndarray]:
+        """Return the lowest energy without the constant, and its state; raise if ARPACK does not converge.
+
+        With the ground state in `below`, return the second level instead.
+        """
+        from scipy.sparse.linalg import LinearOperator, eigsh
 
         operator, pars = self.hamiltonian(H_eff)
         if self.dimension <= config.dense_threshold:
             evals, evecs = np.linalg.eigh(np.asarray(operator.toarray(pars)))
-            return float(evals[0]), evecs[:, 0]
+            level = 0 if below is None else 1
+            return float(evals[level]), evecs[:, level]
         if v0 is None:
-            v0 = np.random.default_rng(config.seed).normal(size=self.dimension)
+            v0 = np.random.default_rng(config.seed + (below is not None)).normal(size=self.dimension)
+        v0 = np.asarray(v0, dtype=operator.dtype)
         # one matrix is faster than a threaded product per term, but takes as much memory as all terms
         merge = self.dimension <= config.merge_threshold
-        evals, evecs = eigsh(
-            operator.tocsr(pars) if merge else operator.aslinearoperator(pars), k=1, which="SA", tol=tol, maxiter=config.maxiter,
-            v0=np.asarray(v0, dtype=operator.dtype),
-        )
+        H = operator.tocsr(pars) if merge else operator.aslinearoperator(pars)
+        if below is not None:
+            # Move the ground state to the energy of a trial state orthogonal to it, which bounds
+            # the second level from above. Unlike k = 2 from one start vector, this finds a
+            # second state of the same energy.
+            def project(x: np.ndarray) -> np.ndarray:
+                return x - below * np.vdot(below, x)
+
+            H_full, v0 = H, project(v0)
+            v0 = v0 / np.linalg.norm(v0)
+            shift = float(np.real(np.vdot(v0, H_full @ v0)))
+            H = LinearOperator(
+                H_full.shape,
+                dtype=operator.dtype,
+                matvec=lambda x: project(H_full @ project(x)) + shift * below * np.vdot(below, x),
+            )
+        evals, evecs = eigsh(H, k=1, which="SA", tol=tol, maxiter=config.maxiter, v0=v0)
         return float(evals[0]), evecs[:, 0]
 
     def moments(self, psi: np.ndarray, H_eff: EffectiveHubbardHamiltonian) -> MatterMoments:
@@ -1229,22 +1255,8 @@ class QuSpinEDBackend:
         """
         del max_sweeps  # only tensor-network solvers sweep
         singlet = _ground_state_is_singlet(H_eff, self.n_dn, self.n_up)
-        found: list[SectorEnergy] = []
-        states: list[np.ndarray] = []
-        for sector in self.sectors:
-            if singlet and sector.spin_parity == 1:
-                continue
-            ops = self.sector_operators(sector)
-            if ops.dimension == 0:
-                continue
-            warm = init_state is not None and init_state.sector == sector
-            energy, psi = ops.ground(
-                H_eff, tol=min(tol, self.config.tol), v0=init_state.psi if warm else None, config=self.config
-            )
-            found.append(SectorEnergy(sector, ops.dimension, energy + float(H_eff.const_shift)))
-            states.append(psi)
-        if not found:
-            raise ValueError(f"No sector to solve for (n_dn={self.n_dn}, n_up={self.n_up}) among {self.sectors}.")
+        sectors = [s for s in self.sectors if not (singlet and s.spin_parity == 1)]
+        found, states = self._lowest_of(sectors, H_eff, tol=min(tol, self.config.tol), init_state=init_state)
         lowest = min(e.energy for e in found)
         ties = [i for i, e in enumerate(found) if e.energy - lowest < 1e-9 * max(1.0, abs(lowest))]
         kept = [i for i in ties if init_state is not None and found[i].sector == init_state.sector]
@@ -1256,6 +1268,48 @@ class QuSpinEDBackend:
             degenerate=len(ties) > 1 or found[best].sector.multiplicity > 1,
         )
         return state, self.moments(state, H_eff)
+
+    def _lowest_of(
+        self, sectors: Sequence[SymmetrySector], H_eff: EffectiveHubbardHamiltonian, *, tol: float, init_state: Any
+    ) -> tuple[list[SectorEnergy], list[np.ndarray]]:
+        """Return the lowest energy and state of each of `sectors` that is not empty."""
+        found: list[SectorEnergy] = []
+        states: list[np.ndarray] = []
+        for sector in sectors:
+            ops = self.sector_operators(sector)
+            if ops.dimension == 0:
+                continue
+            warm = init_state is not None and init_state.sector == sector
+            energy, psi = ops.ground(H_eff, tol=tol, v0=init_state.psi if warm else None, config=self.config)
+            found.append(SectorEnergy(sector, ops.dimension, energy + float(H_eff.const_shift)))
+            states.append(psi)
+        if not found:
+            raise ValueError(f"No sector to solve for (n_dn={self.n_dn}, n_up={self.n_up}) among {self.sectors}.")
+        return found, states
+
+    def lowest_levels(
+        self, H_eff: EffectiveHubbardHamiltonian, *, init_state: SectorState | None = None
+    ) -> tuple[float, float]:
+        """Return the two lowest energies of `H_eff` in all sectors of the backend, equal when degenerate.
+
+        Sectors related by inversion count twice, and sectors of odd total spin are always
+        included. The second level is computed only in the sector of the ground state, because
+        the lowest levels of the other sectors are known. `init_state` starts the solve of its sector.
+        """
+        found, states = self._lowest_of(self.sectors, H_eff, tol=self.config.tol, init_state=init_state)
+        best = min(range(len(found)), key=lambda i: found[i].energy)
+        sector, dimension, lowest = found[best]
+        levels = [e.energy for i, e in enumerate(found) if i != best]
+        if sector.multiplicity > 1:
+            levels.append(lowest)
+        elif dimension > 1:
+            second, _ = self.sector_operators(sector).ground(
+                H_eff, tol=self.config.tol, v0=None, config=self.config, below=states[best]
+            )
+            levels.append(second + float(H_eff.const_shift))
+        if not levels:
+            raise ValueError("The sectors of this backend contain a single state.")
+        return lowest, min(levels)
 
     def _lift(self, state: SectorState) -> tuple[_SectorOperators, np.ndarray]:
         """Return the state in the full space of fixed `(n_dn, n_up)`, where single operators can be applied."""

@@ -898,6 +898,11 @@ def test_symmetry_sectors_reproduce_the_full_space():
 
         union = np.sort(np.concatenate([spectrum(by_sector, s) for s in sectors]))
         np.testing.assert_allclose(union, spectrum(full, full.sectors[0]), atol=1e-11)
+        np.testing.assert_allclose(by_sector.lowest_levels(H), union[:2] + float(H.const_shift), atol=1e-10)
+        # two electrons of one spin and one of the other: the ground states at k and -k are degenerate
+        for sectors_3 in (None, lattice_sectors(lat, 1, 2)):
+            e0, e1 = QuSpinEDBackend(N, 1, 2, sectors=sectors_3).lowest_levels(H)
+            np.testing.assert_allclose(e0, e1, atol=1e-10)
 
         state, mom = by_sector.solve_ground(H)
         state_full, mom_full = full.solve_ground(H)

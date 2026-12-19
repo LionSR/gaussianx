@@ -13,7 +13,6 @@ import pytest
 
 from gaussianx.lattice import PeriodicLattice
 from gaussianx.models.ngsed import (
-    HubbardHolsteinNGSED,
     HubbardHolsteinNGSState,
     effective_hamiltonian_params,
     evolve_td_ngsed,

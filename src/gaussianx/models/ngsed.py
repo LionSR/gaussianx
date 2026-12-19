@@ -43,12 +43,11 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
-from jax.tree_util import Partial
 
 from .. import dynamics, fock
 from .._compat import replace
 from ..gaussian import bosons
-from ..geometry.krylov import eigsh, krylov_expm_multiply
+from ..geometry.krylov import krylov_expm_multiply
 from ..lattice import PeriodicLattice
 from ..minimizers import lbfgs as _lbfgs
 from ..operator.terms import (
@@ -59,11 +58,10 @@ from ..operator.terms import (
     fermion_quadratic_word,
 )
 from ..transformations.displacement import WeylLangFirsov
-from ..vqs.exact_sector import ExactKet, SpinSectorSpace, _spin_sector_basis, ngsed_effective_matvec
+from ..vqs.exact_sector import SpinSectorSpace
 from ..vqs.gaussian import BosonGaussian
 from ..vqs.matter_backend import (
     EffectiveHubbardHamiltonian,
-    ExactMatterBackend,
     MatterBackend,
     MatterMoments,
     _annihilation_tables,
@@ -88,113 +86,6 @@ def gaussian_peierls_pulse(
         return (A0 * jnp.exp(-0.5 * (dt / sigma) ** 2) * jnp.cos(Omega * dt)) * pol_unit
 
     return A_fn
-
-
-# ---------------------------------------------------------------------------
-# Cached sparse nearest-neighbor hopping & pair-annihilation tables
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True, eq=False)
-class _SectorOps:
-    """Cached exact sparse nearest-neighbor hopping and annihilation operators for a sector."""
-
-    space: SpinSectorSpace
-    nn_dn: tuple[Array, Array, Array, Array]  # src, dst, sgn, dir_idx
-    nn_up: tuple[Array, Array, Array, Array]
-    has_pairs: bool
-    gather_idx_dn: Array  # (N, D_dn_m1)
-    gather_sgn_dn: Array  # (N, D_dn_m1)
-    gather_idx_up: Array  # (N, D_up_m1)
-    gather_sgn_up: Array  # (N, D_up_m1)
-
-
-def _single_spin_bond_hops(
-    masks: np.ndarray,
-    idx_map: dict[int, int],
-    edges: list[tuple[int, int]],
-) -> tuple[Array, Array, Array]:
-    r"""Precompute exact Jordan–Wigner transitions for $\sum_{(i, j)} c_j^\dagger c_i$."""
-    src_l, dst_l, sgn_l = [], [], []
-    for s_idx, m in enumerate(masks):
-        m_int = int(m)
-        for j, i in edges:
-            if not (m_int & (1 << j)) or (m_int & (1 << i)):
-                continue
-            lo, hi = (i, j) if i < j else (j, i)
-            between = m_int & (((1 << hi) - 1) ^ ((1 << (lo + 1)) - 1))
-            src_l.append(s_idx)
-            dst_l.append(idx_map[(m_int ^ (1 << j)) | (1 << i)])
-            sgn_l.append(-1.0 if (bin(between).count("1") % 2) else 1.0)
-    if not src_l:
-        z_i = jnp.zeros((0,), dtype=jnp.int32)
-        return z_i, z_i, jnp.zeros((0,), dtype=jnp.float64)
-    return (
-        jnp.asarray(src_l, dtype=jnp.int32),
-        jnp.asarray(dst_l, dtype=jnp.int32),
-        jnp.asarray(sgn_l, dtype=jnp.float64),
-    )
-
-
-@lru_cache(maxsize=32)
-def _get_exact_backend(n_sites: int, n_dn: int, n_up: int) -> ExactMatterBackend:
-    """Return cached `ExactMatterBackend` (and its `SpinSectorSpace`) per sector."""
-    with jax.ensure_compile_time_eval():
-        backend = ExactMatterBackend.from_sector(n_sites, n_dn, n_up)
-        if n_dn >= 1 and n_up >= 1:
-            backend._get_pair_tables()
-        return backend
-
-
-@lru_cache(maxsize=32)
-def _get_sector_ops(lattice: PeriodicLattice, n_dn: int, n_up: int) -> _SectorOps:
-    with jax.ensure_compile_time_eval():
-        N = lattice.n_sites
-        space = _get_exact_backend(N, n_dn, n_up).space
-        masks_dn, _, map_dn = _spin_sector_basis(N, n_dn)
-        masks_up, _, map_up = _spin_sector_basis(N, n_up)
-
-        if lattice.is_dimer:
-            edge_sets = [[(0, 1)], [(1, 0)]]
-        else:
-            edge_sets = [
-                [(j, int(lattice.neighbors[j, d_idx])) for j in range(N)]
-                for d_idx in range(lattice.bond_dirs.shape[0])
-            ]
-
-        hops_dn = [_single_spin_bond_hops(masks_dn, map_dn, edges) for edges in edge_sets]
-        hops_up = [_single_spin_bond_hops(masks_up, map_up, edges) for edges in edge_sets]
-
-        def _pack_nn(hops):
-            if not hops:
-                zi = jnp.zeros((0,), dtype=jnp.int32)
-                return zi, zi, jnp.zeros((0,), dtype=jnp.float64), zi
-            return (
-                jnp.concatenate([h[0] for h in hops]),
-                jnp.concatenate([h[1] for h in hops]),
-                jnp.concatenate([h[2] for h in hops]),
-                jnp.concatenate([jnp.full(h[0].shape, slot, dtype=jnp.int32) for slot, h in enumerate(hops)]),
-            )
-
-        has_pairs = (n_dn >= 1) and (n_up >= 1)
-        if has_pairs:
-            g_idx_dn, g_sgn_dn = _annihilation_tables(N, n_dn)
-            g_idx_up, g_sgn_up = _annihilation_tables(N, n_up)
-        else:
-            z_i = jnp.zeros((N, 0), dtype=jnp.int32)
-            z_f = jnp.zeros((N, 0), dtype=jnp.float64)
-            g_idx_dn, g_sgn_dn, g_idx_up, g_sgn_up = z_i, z_f, z_i, z_f
-
-        return _SectorOps(
-            space=space,
-            nn_dn=_pack_nn(hops_dn),
-            nn_up=_pack_nn(hops_up),
-            has_pairs=has_pairs,
-            gather_idx_dn=g_idx_dn,
-            gather_sgn_dn=g_sgn_dn,
-            gather_idx_up=g_idx_up,
-            gather_sgn_up=g_sgn_up,
-        )
 
 
 # ---------------------------------------------------------------------------
@@ -233,64 +124,11 @@ def _to_real_space_weyl_and_boson(
     return WeylLangFirsov(W_x, W_p), Delta_R, Gamma_b
 
 
-@jax.tree_util.register_dataclass
-@dataclass(frozen=True, slots=True, eq=False)
-class HubbardHolsteinNGSED:
-    r"""Momentum-space NGSED variational state (`1910.01792` & `2101.03495`).
-
-    Fields: `psi_e` (`ExactKet`), `lam_q` `(N,)`, `phi_q` `(N,)`, `Gamma_q` `(N, 2, 2)`
-    ($\det \Gamma_{\mathbf{q}} = 1$), and uniform $\mathbf{q} = 0$ shift `Delta_R0` `(2,)`.
-    """
-
-    psi_e: ExactKet
-    lam_q: Array
-    phi_q: Array
-    Gamma_q: Array
-    Delta_R0: Array
-
-    @property
-    def u_q(self) -> Array:
-        r"""Cartesian position-shift coupling $u_{\mathbf{q}} = \lambda_{\mathbf{q}} \cos \varphi_{\mathbf{q}}$."""
-        return self.lam_q * jnp.cos(self.phi_q)
-
-    @property
-    def v_q(self) -> Array:
-        r"""Cartesian momentum-shift coupling $v_{\mathbf{q}} = \lambda_{\mathbf{q}} \sin \varphi_{\mathbf{q}}$."""
-        return self.lam_q * jnp.sin(self.phi_q)
-
-    @classmethod
-    def from_cartesian(
-        cls,
-        psi_e: ExactKet,
-        u_q: Array,
-        v_q: Array,
-        Gamma_q: Array,
-        Delta_R0: Array | None = None,
-    ) -> "HubbardHolsteinNGSED":
-        r"""Construct state from pole-free Cartesian polaron parameters $(u_{\mathbf{q}}, v_{\mathbf{q}})$."""
-        lam_q, phi_q = _cartesian_to_polar_q(u_q, v_q)
-        dr0 = jnp.zeros((2,), dtype=jnp.float64) if Delta_R0 is None else jnp.asarray(Delta_R0, dtype=jnp.float64)
-        return cls(
-            psi_e=psi_e,
-            lam_q=lam_q,
-            phi_q=phi_q,
-            Gamma_q=jnp.asarray(Gamma_q, dtype=jnp.float64),
-            Delta_R0=dr0,
-        )
-
-    def to_real_space_weyl_and_boson(
-        self, lattice: PeriodicLattice
-    ) -> tuple[WeylLangFirsov, Array, Array]:
-        """Convert momentum-space parameters into real-space `(WeylLangFirsov, Delta_R, Gamma_b)`."""
-        return _to_real_space_weyl_and_boson(lattice, self.u_q, self.v_q, self.Gamma_q, self.Delta_R0)
-
-
 @dataclass(frozen=True, slots=True, eq=False)
 class HubbardHolsteinNGSState:
     r"""Backend-agnostic momentum-space Hubbard–Holstein non-Gaussian state.
 
-    Sibling container to `HubbardHolsteinNGSED` holding an arbitrary `MatterBackend`
-    state (`ExactKet`, `quimb` MPS, etc.) together with `(u_q, v_q, Gamma_q, Delta_R0)`.
+    Holds an arbitrary `MatterBackend` state (`ExactKet`, `quimb` MPS, etc.) together with `(u_q, v_q, Gamma_q, Delta_R0)`.
     """
 
     matter_state: Any
@@ -315,17 +153,6 @@ class HubbardHolsteinNGSState:
     def to_real_space_weyl_and_boson(self) -> tuple[WeylLangFirsov, Array, Array]:
         """Convert momentum-space parameters into real-space `(WeylLangFirsov, Delta_R, Gamma_b)`."""
         return _to_real_space_weyl_and_boson(self.lattice, self.u_q, self.v_q, self.Gamma_q, self.Delta_R0)
-
-    def to_ngsed(self) -> HubbardHolsteinNGSED:
-        """Convert to a pure-JAX `HubbardHolsteinNGSED` when `matter_state` is an `ExactKet`."""
-        if not isinstance(self.matter_state, ExactKet):
-            raise TypeError(
-                f"to_ngsed requires matter_state to be ExactKet, got {type(self.matter_state).__name__}."
-            )
-        return HubbardHolsteinNGSED.from_cartesian(
-            self.matter_state, self.u_q, self.v_q, self.Gamma_q, self.Delta_R0
-        )
-
 
 @dataclass(frozen=True, slots=True, eq=False)
 class RealSpaceNGSState:
@@ -406,95 +233,6 @@ def effective_hamiltonian_params(
         "h_n": h_n,
         "E_const": E_const,
     }
-
-
-# ---------------------------------------------------------------------------
-# Shared sparse NN hopping, diagonal energies, and density-correlator helpers
-# ---------------------------------------------------------------------------
-
-
-def _effective_diag(
-    space: SpinSectorSpace, V_nn: Array, h_n: Array, const_shift: Array, U: float | Array
-) -> Array:
-    """Compute diagonal effective Hubbard–Holstein energy `(D_dn, D_up)` in $O(D_\\downarrow D_\\uparrow)$."""
-    od, ou = space.occ_dn, space.occ_up
-    V_sym = 0.5 * (V_nn + V_nn.T)
-    e_dn = od @ h_n + 0.5 * jnp.sum((od @ V_sym) * od, axis=1)
-    e_up = ou @ h_n + 0.5 * jnp.sum((ou @ V_sym) * ou, axis=1)
-    cross = V_sym + U * jnp.eye(space.n_sites, dtype=V_sym.dtype)
-    return e_dn[:, None] + e_up[None, :] + (od @ cross @ ou.T) + const_shift
-
-
-def _directed_hop_amps(lattice: PeriodicLattice, t_dirs: Array, A_vec: Array | None = None) -> Array:
-    """Return complex directed nearest-neighbor hopping amplitudes including Peierls phases."""
-    pf = lattice.peierls_factors(A_vec)
-    if lattice.is_dimer:
-        c0 = -t_dirs[0] * pf[0]
-        return jnp.array([c0, jnp.conj(c0)], dtype=jnp.complex128)
-    return (-t_dirs * pf).astype(jnp.complex128)
-
-
-def _apply_nn_hopping(
-    ops: _SectorOps, psi: Array, dir_amps: Array, out: Array | None = None
-) -> Array:
-    """Apply sparse nearest-neighbor hopping to `(D_dn, D_up)` or `(D_dn, D_up, D_b)`."""
-    res = jnp.zeros_like(psi, dtype=jnp.complex128) if out is None else out
-    src_dn, dst_dn, sgn_dn, didx_dn = ops.nn_dn
-    src_up, dst_up, sgn_up, didx_up = ops.nn_up
-    if src_dn.shape[0] > 0:
-        amp_dn = (sgn_dn * dir_amps[didx_dn])[(slice(None),) + (None,) * (psi.ndim - 1)]
-        res = res.at[dst_dn, ...].add(psi[src_dn, ...] * amp_dn)
-    if src_up.shape[0] > 0:
-        amp_up = (sgn_up * dir_amps[didx_up])[(None, slice(None)) + (None,) * (psi.ndim - 2)]
-        res = res.at[:, dst_up, ...].add(psi[:, src_up, ...] * amp_up)
-    return res
-
-
-def _build_fast_matvec(
-    lattice: PeriodicLattice,
-    ops: _SectorOps,
-    t_dirs: Array,
-    V_nn: Array,
-    h_n: Array,
-    const_shift: Array,
-    U: float | Array,
-    A_vec: Array | None = None,
-):
-    """Build exact matrix-free `(D_dn, D_up)` matvec using sparse nearest-neighbor hops."""
-    diag = _effective_diag(ops.space, V_nn, h_n, const_shift, U)
-    dir_amps = _directed_hop_amps(lattice, t_dirs, A_vec)
-    return (
-        lambda psi: _apply_nn_hopping(ops, psi, dir_amps, out=diag * psi),
-        lambda psi: _apply_nn_hopping(ops, psi, dir_amps),
-    )
-
-
-def build_weyl_effective_matvec(
-    lattice: PeriodicLattice,
-    state: HubbardHolsteinNGSED,
-    *,
-    U: float | Array,
-    omega: float | Array,
-    g: float | Array,
-    t: float | Array = 1.0,
-    A_vec: Array | None = None,
-    dW_x: Array | None = None,
-    dW_p: Array | None = None,
-):
-    r"""Build exact effective matvec via `WeylLangFirsov` + `vqs.exact_sector.ngsed_effective_matvec`."""
-    N = lattice.n_sites
-    g_q = _normalize_gq(lattice, g)
-    B_x = lattice.momentum_to_real_matrix(g_q)
-    B_x = 0.5 * (B_x + B_x.T)
-    weyl, Delta_R, Gamma_b = state.to_real_space_weyl_and_boson(lattice)
-    t_bare = lattice.hopping_matrix(jnp.full((lattice.bond_dirs.shape[0],), t), A_vec=A_vec)
-    K = omega * jnp.eye(N, dtype=jnp.float64)
-    raw_mv = ngsed_effective_matvec(
-        state.psi_e.space, Delta_R, Gamma_b, weyl, t_bare, K, K, B_x,
-        U=U, dW_x=dW_x, dW_p=dW_p,
-    )
-    zpe = 0.5 * N * omega
-    return lambda psi: raw_mv(psi) - zpe * psi
 
 
 def _directed_bond_kinetic(
@@ -615,46 +353,6 @@ def _get_phonon_step(lattice: PeriodicLattice):
         )
 
     return phonon_step
-
-
-@lru_cache(maxsize=32)
-def _get_gap_kernel(lattice: PeriodicLattice, n_dn: int, n_up: int, lanczos_m: int):
-    """Compile the deflated Lanczos solve of `ngsed_excitation_gap` once per sector."""
-    ops = _get_sector_ops(lattice, n_dn, n_up)
-    space = ops.space
-    N = lattice.n_sites
-    v_zero = jnp.zeros((N,), dtype=jnp.float64)
-    dr_zero = jnp.zeros((2,), dtype=jnp.float64)
-
-    @jax.jit
-    def matter_terms(lam_q, s_q, U, omega, g, t, A_vec):
-        params = effective_hamiltonian_params(
-            lattice, lam_q, v_zero, _diag_gamma_q(s_q), dr_zero, U=U, omega=omega, g=g, t=t
-        )
-        diag = _effective_diag(space, params["V_nn"], params["h_n"], params["E_const"], U)
-        return diag, _directed_hop_amps(lattice, params["t_dirs"], A_vec)
-
-    @jax.jit
-    def matvec(terms, psi):
-        diag, dir_amps = terms
-        return _apply_nn_hopping(ops, psi, dir_amps, out=diag * psi)
-
-    @jax.jit
-    def deflated_matvec(terms, psi0, shift, v):
-        overlap = jnp.vdot(psi0, v)
-        hv = matvec(terms, v - overlap * psi0)
-        return hv + (shift * overlap - jnp.vdot(psi0, hv)) * psi0
-
-    def deflated_lanczos_solve(lam_q, s_q, U, omega, g, t, A_vec, psi0, shift, v_in):
-        terms = matter_terms(lam_q, s_q, U, omega, g, t, A_vec)
-        v_orth = v_in - jnp.vdot(psi0, v_in) * psi0
-        found = eigsh(Partial(deflated_matvec, terms, psi0, shift), v_orth, ncv=lanczos_m, tol=1e-9)
-        v_m = found.value[1]
-        v_m = v_m - jnp.vdot(psi0, v_m) * psi0
-        v_m = v_m / jnp.linalg.norm(v_m)
-        return replace(found, value=jnp.real(jnp.vdot(v_m, matvec(terms, v_m))))
-
-    return deflated_lanczos_solve
 
 
 def _solve_ngsed_alternating(
@@ -793,36 +491,30 @@ def solve_ngsed_ground(
 
 def ngsed_excitation_gap(
     lattice: PeriodicLattice,
-    state: HubbardHolsteinNGSED,
+    state: HubbardHolsteinNGSState,
     *,
+    backend: MatterBackend,
     U: float,
     omega: float,
     g: float | Array,
     t: float = 1.0,
     A_vec: Array | None = None,
-    lanczos_m: int = 40,
-    seed: int = 123,
 ) -> float:
-    r"""Compute exact first electronic excitation gap $\Delta E = E_1 - E_0$ of $H_{\mathrm{eff}}$ with the ground state projected out.
+    r"""First electronic excitation energy $E_1 - E_0$ of $H_{\mathrm{eff}}$ at the phonon parameters of the ground state.
 
-    Raises `RuntimeError` if the excited state does not converge or lies below `state`.
+    `backend` must provide `lowest_levels`, as `gaussianx.ed.QuSpinEDBackend` does, and covers
+    the excitations inside its sectors. The gap of a degenerate ground state is zero. Raises
+    `RuntimeError` if a level does not converge, or if the second one lies below `state`.
     """
-    space = state.psi_e.space
-    deflated_solve = _get_gap_kernel(lattice, space.n_dn, space.n_up, lanczos_m)
-    s_q = jnp.clip(state.Gamma_q[:, 1, 1], 1e-4, 1.0)
-    g_q = _normalize_gq(lattice, g)
-    e0 = float(ngsed_observables(lattice, state, U=U, omega=omega, g=g_q, t=t, A_vec=A_vec)["E"])
-    shift = jnp.asarray(
-        e0 + 200.0 + 10.0 * abs(e0) + 10.0 * abs(U) + 10.0 * lattice.n_sites, dtype=jnp.float64
+    params = effective_hamiltonian_params(
+        lattice, state.u_q, state.v_q, state.Gamma_q, state.Delta_R0, U=U, omega=omega, g=g, t=t
     )
-    v = jnp.asarray(np.random.default_rng(seed).normal(size=space.shape), dtype=jnp.complex128)
-    U_j, om_j, t_j = (jnp.asarray(x, dtype=jnp.float64) for x in (U, omega, t))
-    A_j = jnp.zeros((lattice.dim,), dtype=jnp.float64) if A_vec is None else jnp.asarray(A_vec, dtype=jnp.float64)
-    found = deflated_solve(state.u_q, s_q, U_j, om_j, g_q, t_j, A_j, state.psi_e.psi, shift, v).checked()
-    gap = float(found.value) - e0
-    if gap < -1e-8:
-        raise RuntimeError(f"`state` is not the ground state: a state lies {-gap:.3e} below it.")
-    return max(0.0, gap)
+    H_eff = EffectiveHubbardHamiltonian.from_ngsed_params(lattice, params, U=U, A_vec=A_vec)
+    e0, e1 = backend.lowest_levels(H_eff, init_state=state.matter_state)
+    below = float(backend.expect_operator(state.matter_state, H_eff)) - e1
+    if below > 1e-8:
+        raise RuntimeError(f"`state` is not the ground state: the second level lies {below:.3e} below it.")
+    return max(0.0, e1 - e0)
 
 
 # ---------------------------------------------------------------------------
@@ -1015,7 +707,7 @@ def _cf4_gl4_coupled_step(
 
 def _evolve_td_ngsed_backend(
     lattice: PeriodicLattice,
-    state0: HubbardHolsteinNGSState | HubbardHolsteinNGSED,
+    state0: HubbardHolsteinNGSState,
     backend: MatterBackend,
     *,
     U: float,
@@ -1034,10 +726,7 @@ def _evolve_td_ngsed_backend(
     r"""Backend-agnostic real-time TD-NGSED / TD-NGSMPS propagator (`strang` or `krylov` CF4-GL4)."""
     t0, dt = float(t0), float(dt)
     N = lattice.n_sites
-    if isinstance(state0, HubbardHolsteinNGSState):
-        m_cur, n_dn, n_up = state0.matter_state, state0.n_dn, state0.n_up
-    else:
-        m_cur, n_dn, n_up = state0.psi_e, state0.psi_e.space.n_dn, state0.psi_e.space.n_up
+    m_cur, n_dn, n_up = state0.matter_state, state0.n_dn, state0.n_up
 
     bos_cur = tuple(jnp.asarray(x, dtype=jnp.float64) for x in (state0.u_q, state0.v_q, state0.Gamma_q, state0.Delta_R0))
     A_eval = (lambda _t: jnp.zeros((lattice.dim,), dtype=jnp.float64)) if A_fn is None else A_fn
@@ -1263,26 +952,11 @@ def _bond_phonon_dressing(lattice: PeriodicLattice, u_q: Array, v_q: Array, Gamm
     return jnp.exp(-0.5 * jnp.maximum(norm2[:, None] + norm2[None, :] - 2.0 * cross, 0.0))
 
 
-def _matter_backend(
-    lattice: PeriodicLattice,
-    state: HubbardHolsteinNGSED | HubbardHolsteinNGSState,
-    backend: MatterBackend | None,
-) -> tuple[MatterBackend, Any]:
-    """Return the backend evaluating the matter factor of `state` (the cached exact one by default) and that factor."""
-    m_state = state.matter_state if isinstance(state, HubbardHolsteinNGSState) else state.psi_e
-    if backend is not None:
-        return backend, m_state
-    if not isinstance(m_state, ExactKet):
-        raise ValueError("A HubbardHolsteinNGSState without an ExactKet matter factor requires `backend`.")
-    backend = _get_exact_backend(lattice.n_sites, m_state.space.n_dn, m_state.space.n_up)
-    return backend, ExactKet(m_state.psi, backend.space)
-
-
 def dressed_pair_correlations(
     lattice: PeriodicLattice,
-    state: HubbardHolsteinNGSED | HubbardHolsteinNGSState,
+    state: HubbardHolsteinNGSState,
     *,
-    backend: MatterBackend | None = None,
+    backend: MatterBackend,
 ) -> tuple[Array, Array]:
     r"""Physical pair correlators with the exact phonon dressing of the polaron transformation.
 
@@ -1290,8 +964,7 @@ def dressed_pair_correlations(
     positive-direction bonds `(n_bonds, n_bonds)`, with bonds ordered by direction and then
     by site. `bond_form_factor` projects the bond correlator onto a pairing symmetry.
     """
-    backend, m_state = _matter_backend(lattice, state, backend)
-    pairs = backend.pair_correlations(m_state, bonds=_positive_bonds(lattice))
+    pairs = backend.pair_correlations(state.matter_state, bonds=_positive_bonds(lattice))
     phonons = state.u_q, state.v_q, state.Gamma_q
     return (
         _s_wave_phonon_dressing(lattice, *phonons) * pairs.P_s_ij,
@@ -1301,14 +974,14 @@ def dressed_pair_correlations(
 
 def ngsed_observables(
     lattice: PeriodicLattice,
-    state: HubbardHolsteinNGSED | HubbardHolsteinNGSState,
+    state: HubbardHolsteinNGSState,
     *,
+    backend: MatterBackend,
     U: float = 0.0,
     omega: float = 1.0,
     g: float | Array = 0.0,
     t: float = 1.0,
     A_vec: Array | None = None,
-    backend: MatterBackend | None = None,
 ) -> dict[str, Array]:
     r"""Compute exact physical NGSED / NGSMPS observables (`1910.01792` Eqs. 24–26 & `2101.03495` Eqs. A26–A28)."""
     N, q0 = lattice.n_sites, lattice.q_idx_zero
@@ -1316,9 +989,7 @@ def ngsed_observables(
     params = effective_hamiltonian_params(lattice, u_q, v_q, Gamma_q, Delta_R0, U=U, omega=omega, g=g, t=t)
     t_dirs = params["t_dirs"]
 
-    sector = state if isinstance(state, HubbardHolsteinNGSState) else state.psi_e.space
-    n_dn, n_up = sector.n_dn, sector.n_up
-    backend, m_state = _matter_backend(lattice, state, backend)
+    n_dn, n_up, m_state = state.n_dn, state.n_up, state.matter_state
 
     mom = backend.moments(m_state)
     K_dirs = _directed_bond_kinetic(lattice, mom.one_rdm, A_vec=A_vec)
@@ -1422,8 +1093,7 @@ def exact_hubbard_holstein_ed(
 
     g_q_np = np.asarray(_normalize_gq(lattice, g), dtype=np.float64)
     g_q0 = float(g_q_np[q0])
-    ops = _get_sector_ops(lattice, n_dn, n_up)
-    space = ops.space
+    space = SpinSectorSpace.create(N, n_dn, n_up)
     D_dn, D_up = space.shape
     D_e, N_e = D_dn * D_up, n_dn + n_up
     E_q0 = -(g_q0 * g_q0) * (N_e * N_e) / (N * omega)
@@ -1474,14 +1144,14 @@ def exact_hubbard_holstein_ed(
         dense_threshold=0,
     )
 
+    (idx_dn, sgn_dn_g), (idx_up, sgn_up_g) = _annihilation_tables(N, n_dn), _annihilation_tables(N, n_up)
+
     def measure_ed(v_flat: Array) -> dict[str, Array]:
         psi_3 = v_flat.reshape(D_dn, D_up, D_b)
         p_3 = psi_3.real**2 + psi_3.imag**2
         nn_ij, ss_ij, nn_du = _weighted_density_corrs(space, jnp.sum(p_3, axis=2))
         N_q, S_q = lattice.real_to_momentum_corr(nn_ij), lattice.real_to_momentum_corr(ss_ij)
         n_d = jnp.mean(jnp.diag(nn_du))
-
-        idx_dn, sgn_dn_g, idx_up, sgn_up_g = ops.gather_idx_dn, ops.gather_sgn_dn, ops.gather_idx_up, ops.gather_sgn_up
 
         def pair_vec_eb(d_site: Array, u_site: Array) -> Array:
             sub = psi_3[idx_dn[d_site][:, None], idx_up[u_site][None, :], :]
@@ -1838,12 +1508,10 @@ def solve_ngsmps_realspace_ground(
 
 
 __all__ = [
-    "HubbardHolsteinNGSED",
     "HubbardHolsteinNGSState",
     "PeriodicLattice",
     "RealSpaceNGSState",
     "bond_form_factor",
-    "build_weyl_effective_matvec",
     "dressed_pair_correlations",
     "effective_hamiltonian_params",
     "effective_interaction",
