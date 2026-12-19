@@ -19,6 +19,6 @@ comparison: >-
   c does not vary smoothly with u, so the outcome stays inferred. Every gHFT solve reaches the
   gradient tolerance 1e-11 in 10 to 40 of 800 steps.
 limits: >-
-  The published values are read by eye; no digitizer exists for this figure. The paper does not state
-  the Néel axis, and no single axis reproduces the published plateaus for all u. The next step is to
-  digitize the curves, take one axis angle per u from the plateau and C(0,0), and check the axial points.
+  Our own comparison reads the published values by eye. The digitized curves and the cos^2(theta) fit
+  come from the data-extraction session and are not committed yet (queue item kraus-axis-digitized). The
+  paper does not state the Néel axis, and no single axis reproduces the published plateaus for all u.

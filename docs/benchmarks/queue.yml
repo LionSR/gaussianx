@@ -40,7 +40,7 @@ runs:
     baseline:
       source: fit table in the record, without committed data or script
     observables: [equal-time spin correlations, magnetic structure factor]
-    compare: The digitized curves and the cos²θ fit script arrive with the digitize-lib PR. Commit them, regenerate the note's table from the script and check that it matches.
+    compare: The digitized curves arrive with PR #275 (digitize_1005_5284.py and published_1005_5284_fig10_11.csv). Once it is on main, cite its CSV in the note, regenerate the cos²θ table from it and check that it matches.
 
   kraus-trap-maps:
     group: resolution
@@ -57,6 +57,23 @@ runs:
       convergence: step-capped solves from an exactly symmetric seed
     observables: [trap-center density, pairing per particle, ramp energy]
     compare: Recompute the Fig. 15 and Fig. 17 maps to convergence, store the converged flag for every point, and keep the lowest of the symmetric and displaced starts. Rerun the slow Fig. 21 ramps and record where they stop being reproducible. Then compare the maps and the late ramp with the paper.
+
+  kraus-table1-rerun:
+    group: resolution
+    page: hubbard
+    anchor: table-i-13054577-10times-10-repulsive-hubbard-energies-and-pairing-witness-mathcalmrho
+    refs: [1305-tablei, 1305-fig2]
+    needs: compute
+    target:
+      lattice: 10 × 10
+      ghft: lowest of the symmetric and three displaced seeds, converged flag stored
+      fsbs4: optimized to the gradient tolerance
+    baseline:
+      lattice: 10 × 10
+      ghft: symmetric seed only, no stored flag
+      fsbs4: stopped at the 2200-step cap
+    observables: [gHFT energy, FSBS₄ energy, pairing witness, spin correlations]
+    compare: Rerun Table I and the Fig. 2 state with the committed script, store the converged flags, and compare the matched-N gHFT and FSBS₄ energies, the pairing witness and S(π,π) with the paper.
 
   kraus-fsbs4-converge:
     group: resolution
@@ -332,7 +349,7 @@ runs:
       lattice: 10 × 10
       neel_axis: along z, perpendicular to z and averaged over directions
     observables: [equal-time spin correlations, local moment, magnetic structure factor]
-    compare: Compare the profile along the published path, returning along the diagonal. Digitize the published curves and take one Néel axis angle per u from the diagonal plateau and C(0,0), then check the axial points and the Fig. 11 peak S(π,π). The arXiv source ships Figs. 10 and 11 as vector PDFs, so the curves can be extracted exactly.
+    compare: Compare the profile along the published path, returning along the diagonal. The per-u Néel axis fit to the digitized Figs. 10 and 11 is tracked by kraus-axis-digitized; once its data and script are committed, check the axial points and the Fig. 11 peak S(π,π) against them.
     tags: [convention]
 
   wahl-bulk:

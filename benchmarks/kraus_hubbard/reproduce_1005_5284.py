@@ -90,7 +90,8 @@ def _collinear_neel_ground_state(H: Hubbard, u: float, *, tol: float = 1e-11, ma
     """Half-filled repulsive gHFT ground state from a collinear S^z Néel seed, so the spin axis stays along z.
 
     The seed is exactly symmetric, so a second start displaced by 1e-6 guards against a symmetric saddle.
-    The collinear state is kept unless the displaced start ends lower.
+    The collinear state is kept unless the displaced start ends lower by more than 1e-9; this fixes the gauge
+    (the spin axis). At u = 4 the displaced start ends 2.4e-13 higher.
     """
     stag = jnp.asarray(lattice.PeriodicLattice.hypercube(SHAPE).sublattice_signs())
     half = SHAPE[0] * SHAPE[1] // 2
