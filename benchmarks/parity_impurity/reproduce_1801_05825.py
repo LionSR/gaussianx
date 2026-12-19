@@ -218,11 +218,11 @@ def ground(_run: Run, p: Ground):
     for theta in p.thetas:
         seed, sx = kp.kondo_singlet_seed(h_bath, theta=theta * math.pi)
         Hp = chain(p.L, p.j_par, p.j_perp, p.hz, sx)
-        res = kp.solve_parity_ground(Hp, seed, tol=p.tol, max_steps=p.max_steps, raise_on_unconverged=True)
-        if (E := float(Hp.energy(res.state))) < best_E:
+        res = kp.solve_parity_ground(Hp, seed, tol=p.tol, max_steps=p.max_steps).checked()
+        if (E := float(Hp.energy(res.value))) < best_E:
             best, best_E, H = res, E, Hp
-    sc = H.spin_correlations(best.state)
-    metrics = {"E": best_E, "m": float(H.impurity_sz(best.state)), "sum_chi": float(sc.sum_chi), "residual": best.residual, "steps": best.steps}
+    sc = H.spin_correlations(best.value)
+    metrics = {"E": best_E, "m": float(H.impurity_sz(best.value)), "sum_chi": float(sc.sum_chi), "residual": best.residual, "steps": best.steps}
     return metrics, {"chi": np.asarray(sc.chi), "chi_z": np.asarray(sc.chi_z)}
 
 
@@ -267,9 +267,9 @@ def friedel(_run: Run, p: Friedel):
 
     def magnetization(hz, state):
         H = chain(p.L, p.j, p.j, hz, sx)
-        res = kp.solve_parity_ground(H, state, tol=p.tol, max_steps=p.max_steps, raise_on_unconverged=True)
+        res = kp.solve_parity_ground(H, state, tol=p.tol, max_steps=p.max_steps).checked()
         solves.append(res)
-        return abs(float(H.impurity_sz(res.state))), res.state
+        return abs(float(H.impurity_sz(res.value))), res.value
 
     m0, state = magnetization(0.0, seed)
     m1, _ = magnetization(1e-3, state)
