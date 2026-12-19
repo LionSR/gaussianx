@@ -105,10 +105,11 @@ runs:
     observables: [phase separation, stripe profiles]
     tags: [method]
     compare: >-
-      Compare the density along the chain and the charge and spin patterns on the cylinder. This
-      needs a block-sparse DMRG with particle-number or SU(2) symmetry first: the dense quimb
-      backend of gaussianx.tn takes minutes per solve already for a 16-site chain at bond
-      dimension 32.
+      Compare the density along the chain and the charge and spin patterns on the cylinder. The
+      120-site chains and 48 x 4 cylinders are the paper's own method (non-Gaussian phonon frame
+      with MPS electrons), not reference data, so they stay open. They need a block-sparse DMRG
+      with particle-number or SU(2) symmetry first: the dense quimb backend of gaussianx.tn takes
+      minutes per solve already for a 16-site chain at bond dimension 32.
 
   ashida-screening:
     group: impurities
