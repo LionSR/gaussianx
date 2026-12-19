@@ -209,7 +209,7 @@ def run_calculations(
         best_res, best_E, best_tag = None, math.inf, ""
         energies_junc = {}
         for jtag, sd in cands:
-            res = kp.solve_parity_ground(H, sd, dt=0.04, tol=1e-6, max_steps=300)
+            res = kp.solve_parity_ground(H, sd, dt=0.04, tol=1e-8, max_steps=4000, raise_on_unconverged=True)
             ev = float(H.energy(res.state))
             energies_junc[jtag] = ev
             if ev < best_E:
@@ -220,6 +220,12 @@ def run_calculations(
         Delta_j = np.asarray(H.pairing_profile(best_res.state)).real
         if Delta_j[L_lead - 5] < 0.0:
             Delta_j = -Delta_j
+        # At half filling the attractive bath has an eta-pseudospin symmetry: pairing rotates into a staggered
+        # charge density at no energy cost, so in the singlet the 0- and pi-junction seeds converge to the same
+        # energy with different Delta_j. The amplitude sqrt(Delta_j^2 + (U/2)^2 (n_j - 1)^2) is invariant.
+        n_dn, n_up = H.local_densities(best_res.state)
+        n_j = np.asarray(n_dn + n_up)
+        amp_j = np.sqrt(np.abs(np.asarray(H.pairing_profile(best_res.state))) ** 2 + (0.5 * U_2l * (n_j - 1.0)) ** 2)
         sc = H.spin_correlations(best_res.state)
         chi_j = np.asarray(sc.chi).real
         s2_val = float(H.total_spin_squared(best_res.state))
@@ -249,6 +255,7 @@ def run_calculations(
                     "dE_over_Delta": energies_junc["pi-junc"] - energies_junc["0-junc"],
                     "J_c": math.nan,
                     "Delta_j": float(Delta_j[idx]),
+                    "Delta_amp": float(amp_j[idx]),
                     "chi_j": float(chi_j[idx]),
                     "sum_chi": float(sc.sum_chi),
                     "S2": s2_val,
@@ -274,6 +281,7 @@ FIELDNAMES = [
     "dE_over_Delta",
     "J_c",
     "Delta_j",
+    "Delta_amp",
     "chi_j",
     "sum_chi",
     "S2",
@@ -373,13 +381,13 @@ def plot_figure(rows: list[dict[str, object]]) -> None:
         ax = axes[2]
         ax.axvline(0, color=plotting.GRAY, ls="--", lw=0.8)
         ax.axhline(0.0, color=plotting.GRAY, ls=":", lw=0.6)
-        for sec, col, mk, lbl in [
-            ("doublet", plotting.BLUE, "o", r"Doublet ($J=0.6$, $\pi$-junc)"),
-            ("singlet", plotting.RUST, "x", r"Singlet ($J=1.2$, $0$-junc)"),
+        for sec, col, mk, lbl, key in [
+            ("doublet", plotting.BLUE, "o", r"Doublet ($J=0.6$, $\pi$-junc), $\Delta_j$", "Delta_j"),
+            ("singlet", plotting.RUST, "x", r"Singlet ($J=1.2$), $\sqrt{\Delta_j^2 + (U/2)^2 (n_j-1)^2}$", "Delta_amp"),
         ]:
             sub = sorted([r for r in twol if r["sector"] == sec], key=lambda r: int(float(r["site"])))
             sites = np.array([int(float(r["site"])) for r in sub])
-            dj = np.array([float(r["Delta_j"]) for r in sub])
+            dj = np.array([float(r[key]) for r in sub])
             ax.plot(
                 sites,
                 dj,
