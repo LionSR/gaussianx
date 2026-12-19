@@ -31,12 +31,22 @@ def wrap(sentence: str, limit: int) -> list[str]:
     return [sentence[:split], sentence[split + 1 :]]
 
 
+def arrays(path: Path) -> dict[str, np.ndarray]:
+    """Read every array of a NetCDF file of a local benchmark."""
+    from gaussianx.experiment import read_arrays  # imports JAX: only when a figure needs it
+
+    return read_arrays(path, as_dict=True)
+
+
 def columns(source: str, names: str, **where: str | float) -> np.ndarray:
     """Read just the selected columns of a local benchmark. Return one row per variable."""
     path = BENCH / source
     if path.suffix == ".npz":
         with np.load(path, allow_pickle=False) as data:
             return np.stack([data[key] for key in names.split()])
+    if path.suffix == ".nc":
+        data = arrays(path)
+        return np.stack([data[key] for key in names.split()])
     with path.open(newline="") as stream:
         return np.array(
             [
@@ -418,12 +428,12 @@ def systems() -> Iterator[Illustration]:
         explanation="If every ion coupled identically to the shared vibration, the normalized total spin would stay at one.",
         note="The model groups the ions into two clusters with different couplings. We divide ⟨S²⟩ by its maximum, 30 × 31. Values below one show that part of the state has left the fully symmetric spin sector. This curve shows the model prediction for one of the two initial states in Fig. 1g.",
     )
-    source = "dicke_ising/data/fig2_dicke.npz"
-    with np.load(BENCH / source, allow_pickle=False) as data:
-        sizes = data["sizes"].tolist()
-        photons = np.vstack(
-            [data["g_grid"], data["n_ref"][[sizes.index(100), sizes.index(10)]]]
-        )
+    source = "dicke_ising/data/fig2_dicke.nc"
+    data = arrays(BENCH / source)
+    sizes = data["sizes"].tolist()
+    photons = np.vstack(
+        [data["g_grid"], data["n_ref"][[sizes.index(100), sizes.index(10)]]]
+    )
     yield Illustration(
         "dicke",
         "Dicke model",
