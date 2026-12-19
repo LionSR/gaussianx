@@ -71,20 +71,23 @@ measurements:
   bias: { metric: sites-per-lead, local: 32, paper: 100 }
 
 notes:
-  - note: Restore the exponent in the high-field integral in Eq. (57)
+  - id: note-restore-the-exponent-in-the-high-field-integral-in-eq-57
+    note: Restore the exponent in the high-field integral in Eq. (57)
     tags: [s4, c5, formula]
     refs: [1802-fig5, 1802-eq57]
     body: |-
       In the high-field Bethe ansatz integral ($h_z / T_{\mathrm{K}} > \sqrt{8/(\pi e)}$), [Eq. (57)][1802-eq57] of arXiv:1802.03861 omits the exponent $t$ on the bracket $\big[\frac{8}{\pi e}(T_{\mathrm{K}}/h_z)^2\big]^t$. Restoring the exact Andrei–Lowenstein exponent in `gaussianx.models.kondo_parity.bethe_ansatz_magnetization` gives 14-digit continuity across $x_c = \sqrt{8/(\pi e)}$ and matches the published dashed curve.
 
-  - note: Match the Zeeman field scale in Figs. 8–10
+  - id: note-match-the-zeeman-field-scale-in-figs-810
+    note: Match the Zeeman field scale in Figs. 8–10
     tags: [s3, c4, convention]
     refs: [1802-fig8, 1802-fig9, 1802-fig10, 1802-eq5, 1802-eq58]
     body: |-
       Equations [(5)][1802-eq5] and [(58)][1802-eq58] of arXiv:1802.03861 write the Zeeman coupling as $H_Z = -h_z \hat{s}_{\mathrm{imp}}^z = -\frac{h_z}{2}\hat{\sigma}_{\mathrm{imp}}^z$. Evaluating this Hamiltonian directly gives $T_{\mathrm{K}} = 1/(4\chi_0) = 0.2087\,t_{\mathrm{h}}$ at $j = 0.35$ for $L = 100$, and $0.1993\,t_{\mathrm{h}}$ for $L = 200$. Real-time evolution of this same Hamiltonian agrees with dense exact diagonalization to $4.95\times 10^{-10}$. In contrast, the [Fig. 10][1802-fig10] caption quotes $T_{\mathrm{K}} = 0.4414\,t_{\mathrm{h}} \approx 2 \times 0.21\,t_{\mathrm{h}}$, and the time axis of [Fig. 8][1802-fig8] uses $2 T_{\mathrm{K}}(j = 0.4) \approx 0.70\,t_{\mathrm{h}}$. All curves in Figs. [9(a, b)][1802-fig9] and 10 agree within $\sim 1\text{–}3\%$ only when we halve the field to $h_z^{\mathrm{eff}} = h_z / 2$. That corresponds to $H_Z^{\mathrm{plotted}} = -\frac{h_z}{4}\hat{\sigma}_{\mathrm{imp}}^z = -\frac{h_z}{2}\hat{s}_{\mathrm{imp}}^z$, as if the spin-$1/2$ factor were counted twice in the two-lead Zeeman term. In [Fig. 5][1802-fig5] and arXiv:1801.05825 [Fig. 4(a)][1802-fig4], plotting against the ratio $h_z / T_{\mathrm{K}}$ cancels this factor identically. Figures 9 and 10 here use $h_z^{\mathrm{eff}} = h_z / 2$ to match the published axes.
 
 content:
-  - section: Coverage Ledger
+  - section: What was checked
+    id: coverage-ledger
 
   - section: arXiv:1801.05825 (Phys. Rev. Lett. 121, 026805) — 4/4 numerical figures, 0 tables
     level: 3
@@ -135,7 +138,8 @@ content:
         status: Status
         section: Benchmark section
       rows:
-        - item: Fig. 1
+        - id: coverage-2-1
+          item: Fig. 1
           type: Schematic (canonical parity decoupling)
           section: —
           tags: [schematic]
@@ -160,7 +164,8 @@ content:
           type: Numerical (zero-$T$ magnetization vs Bethe ansatz)
           section: "[arXiv:1802.03861 Fig. 5](#arxiv180203861-fig-5-zero-temperature-magnetization-vs-bethe-ansatz)"
           tags: [compared]
-        - item: Fig. 6
+        - id: coverage-2-6
+          item: Fig. 6
           type: Schematic (two-lead Kondo model)
           section: —
           tags: [schematic]
