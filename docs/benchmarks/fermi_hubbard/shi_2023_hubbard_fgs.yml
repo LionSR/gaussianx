@@ -236,7 +236,7 @@ content:
         image: shi_2023_hubbard_fgs/repro_2308_fig5.webp
         alt: gaussianx 2308.06700 Fig. 5
       result: |-
-        In (a–b), 2D FGS double occupancy tracks the published AFQMC markers across $L = 4, 6, 8, 10$, reproducing both the $L = 6$ closed-shell flat plateau for $|U|/t \le 2$ at $\rho = 1/4$ and the exact $U = 0$ limits (`0.0625` and `0.2500`). In (c), our $10\times 10$ sweep across all eight densities $\rho = 0.05, 0.10, \dots, 0.40$ matches the Hartke et al. (2022) optical-lattice crosses closely throughout $|U|/t \ge 4$ (`0.376` vs. `0.375` at $\rho = 0.40, U/t = -12$), linking smoothly to the $U = -\infty$ ($d = \rho$) squares and $U = 0$ ($d = \rho^2$) circles.
+        In (a–b), 2D FGS double occupancy agrees with the digitized AFQMC markers to `0.006` for $U/t \le -5$ across $L = 4, 6, 8, 10$. For $-4 \le U/t \le -1$ it lies `0.006`–`0.029` below them, up to about 30% at $\rho = 1/4$, $L = 6$, $U/t = -2$. The paper finds the same tendency in 2D as in 1D, where it attributes the weak-coupling deviation to the shell effect. The FGS curves reproduce both the $L = 6$ closed-shell flat plateau for $|U|/t \le 2$ at $\rho = 1/4$ and the exact $U = 0$ limits (`0.0625` and `0.2500`). In (c), our $10\times 10$ sweep across all eight densities $\rho = 0.05, 0.10, \dots, 0.40$ matches the Hartke et al. (2022) optical-lattice crosses closely throughout $|U|/t \ge 4$ (`0.376` vs. `0.375` at $\rho = 0.40, U/t = -12$), linking smoothly to the $U = -\infty$ ($d = \rho$) squares and $U = 0$ ($d = \rho^2$) circles.
 
   - divider: true
 
@@ -271,9 +271,10 @@ comparison:
       limits: >-
         Runs at full published sizes on Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`; the 1D stage
         includes `186.4 s` for 5 DMRG2 checkpoints). Matches the [Eq. (23)][binding.eq23] two-body $E_b/t$ (`6.77033` 1D,
-        `3.65323` 2D at $U=-10$; Riemannian diff `1.52e-7`), 1D error peaks on $L = 60$ (`3.83%` $\rho=1/4$,
-        `4.34%` $\rho=1/2$ at $U=-3$; DMRG2 agrees with BA to `0.06%–0.26%` balanced), and the Hartke (2022) &
-        Boll/Cocchi–Köhl (2016) optical-lattice data. No published FGS data are stored: Figs. 3–5, the 2D balanced
+        `3.65323` 2D at $U=-10$; Riemannian diff `1.52e-7`) and the Hartke (2022) &
+        Boll/Cocchi–Köhl (2016) optical-lattice data. The 1D error peaks against exact BA on $L = 60$ (`3.83%`
+        $\rho=1/4$, `4.34%` $\rho=1/2$ at $U=-3$; DMRG2 agrees with BA to `0.06%–0.26%` balanced) are consistent
+        with the paper's ∼4%. No published FGS data are stored: Figs. 2–5, the 2D balanced
         energies and the 2D $10\times 10$ imbalanced energies (`-0.9417, -2.2327, -3.8290, -6.3225`) are
         compared with the published curves by eye only, and no AFQMC energies are stored, so Fig. 4(c–d) is not reproduced. Unrestricted FFLO FGS cuts 1D imbalanced errors
         at $U=-12$ from about 1.5% / 3.2% / 4.0% (read by eye from Fig. 6(b)) down to `0.30% / 1.43% / 2.88%`. 2D QMC double

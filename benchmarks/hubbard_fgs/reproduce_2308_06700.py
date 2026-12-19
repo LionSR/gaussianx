@@ -57,7 +57,7 @@ WEB_DIR = OUT_DIR.parents[1] / "docs" / "assets" / "benchmarks" / "shi_2023_hubb
 U_INT_GRID = np.arange(-12, 1, dtype=np.float64)
 
 # ---------------------------------------------------------------------------
-# Literature reference anchors (2D AFQMC from Shi et al. Figs. 4-5;
+# Literature reference anchors (2D AFQMC double occupancy from Shi et al. Fig. 5;
 # optical-lattice experiments from Hartke 2022, Boll 2016, Cocchi-Kohl 2016)
 # ---------------------------------------------------------------------------
 
@@ -519,7 +519,7 @@ def compute_stage4_imbalanced(force: bool = False) -> dict[str, np.ndarray]:
 
 
 # ---------------------------------------------------------------------------
-# Plotting: strict 1-to-1 matched layouts for Figs. 1–6
+# Plotting: Figs. 1–6
 # ---------------------------------------------------------------------------
 
 
