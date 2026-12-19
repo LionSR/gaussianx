@@ -309,19 +309,22 @@ def compute_all_2d() -> dict:
             flush=True,
         )
 
-        # Spectra: eta = 0.14 E_F is our choice (the paper does not state its broadening)
-        eta_2d = 0.14
+        # Lorentzian damping per panel (E_F): our choice, since the paper does not state its broadening
+        eta_5 = (0.20, 0.14)  # Fig. 5(b) x = 1, Fig. 5(e) x = 4
+        eta_2d = 0.14  # Fig. 6(b, e)
         w_p1 = np.linspace(-10.0, 40.0, 1501)
         w_p4 = np.linspace(-40.0, 10.0, 1501)
         w_b1 = np.linspace(-10.0, 20.0, 1201)
         w_b4 = np.linspace(-40.0, -10.0, 1201)
-        _, Ap1 = fp.ramsey_spectrum(ram_p1.S, dt1_EF, eta=eta_2d, omega_grid=jnp.asarray(w_p1))
-        _, Ap4 = fp.ramsey_spectrum(ram_p4.S, dt4_EF, eta=eta_2d, omega_grid=jnp.asarray(w_p4))
+        _, Ap1 = fp.ramsey_spectrum(ram_p1.S, dt1_EF, eta=eta_5[0], omega_grid=jnp.asarray(w_p1))
+        _, Ap4 = fp.ramsey_spectrum(ram_p4.S, dt4_EF, eta=eta_5[1], omega_grid=jnp.asarray(w_p4))
         _, Ab1 = fp.ramsey_spectrum(ram_b1.S, dt1_EF, eta=eta_2d, omega_grid=jnp.asarray(w_b1))
         _, Ab4 = fp.ramsey_spectrum(ram_b4.S, dt4_EF, eta=eta_2d, omega_grid=jnp.asarray(w_b4))
 
         t1_EF = ram_p1.t * EF
         t4_EF = ram_p4.t * EF
+        data["fig5_eta"] = np.asarray(eta_5)
+        data["fig6_eta"] = np.asarray(eta_2d)
         data["fig5_t1"] = t1_EF
         data["fig5_S1"] = ram_p1.S
         data["fig5_w1"] = w_p1
@@ -378,9 +381,9 @@ def compute_all_2d() -> dict:
         w_cm_4 = rpa_2d_radial_L0(H7_4, s7_4.X0, s7_4.Xr, max_empty=45) / H7_1.E_F
         w_cm_grid = np.linspace(0.0, 40.0, 801)
         data["fig7_w"] = w_cm_grid
-        data["fig7_dos_g0"] = np.asarray(fp.broadened_dos(w_cm_0, w_cm_grid, width=0.28, kind="gaussian"))
-        data["fig7_dos_x1"] = np.asarray(fp.broadened_dos(w_cm_1, w_cm_grid, width=0.22, kind="gaussian"))
-        data["fig7_dos_x4"] = np.asarray(fp.broadened_dos(w_cm_4, w_cm_grid, width=0.22, kind="gaussian"))
+        data["fig7_width"] = np.asarray([0.28, 0.22, 0.22])  # Gaussian width (E_F) for g = 0, x = 1, x = 4
+        for key, w_cm, width in zip(("g0", "x1", "x4"), (w_cm_0, w_cm_1, w_cm_4), data["fig7_width"]):
+            data[f"fig7_dos_{key}"] = np.asarray(fp.broadened_dos(w_cm, w_cm_grid, width=float(width), kind="gaussian"))
         print(
             f"      Fig. 7 CM DOS complete in {time.perf_counter()-t0:.1f}s: "
             f"peaks at w/EF = ({w_cm_grid[np.argmax(data['fig7_dos_g0'])]:.2f}, "
@@ -587,16 +590,9 @@ def render_all_2d():
         ax.set_title(r"Molecular G.S.: $(k_F a_{\mathrm{2D}})^{-1} = 4$", fontsize=9.8, loc="center", pad=8)
         ax.text(-0.10, 1.08, "(d)", transform=ax.transAxes, fontsize=10.5, fontweight="bold", va="top")
 
-        # (b) x=1 A(w). Plotting choice: eta = 0.20 E_F at x = 1 (the cache uses 0.14 E_F) and 0.14 E_F at x = 4,
-        # picked by eye against the published panels. The paper does not state its broadening. The attractive-
-        # polaron peak height at x = 1 is 0.88 at eta = 0.20 and 1.21 at eta = 0.14; both exceed the plotted range.
-        dt1_c = float(d["fig5_t1"][1] - d["fig5_t1"][0])
-        dt4_c = float(d["fig5_t4"][1] - d["fig5_t4"][0])
-        _, Ap1_p = fp.ramsey_spectrum(d["fig5_S1"], dt1_c, eta=0.20, omega_grid=jnp.asarray(d["fig5_w1"]))
-        _, Ap4_p = fp.ramsey_spectrum(d["fig5_S4"], dt4_c, eta=0.14, omega_grid=jnp.asarray(d["fig5_w4"]))
+        # (b) x=1 A(w), damping d["fig5_eta"]
         ax = axes[1, 0]
-        ax.plot(d["fig5_w1"], np.asarray(Ap1_p), "-", color="#D62728", lw=1.35)
-        ax.text(0.97, 0.95, r"$\eta = 0.20\,E_F$ (our choice)", transform=ax.transAxes, fontsize=8.5, ha="right", va="top")
+        ax.plot(d["fig5_w1"], d["fig5_A1"], "-", color="#D62728", lw=1.35)
         ax.set_xlim(-10.0, 40.0)
         ax.set_ylim(0.0, 0.40)
         ax.set_yticks([0.0, 0.1, 0.2, 0.3, 0.4])
@@ -606,8 +602,7 @@ def render_all_2d():
 
         # (e) x=4 A(w)
         ax = axes[1, 1]
-        ax.plot(d["fig5_w4"], np.asarray(Ap4_p), "-", color="#D62728", lw=1.35)
-        ax.text(0.45, 0.95, r"$\eta = 0.14\,E_F$ (our choice)", transform=ax.transAxes, fontsize=8.5, ha="center", va="top")
+        ax.plot(d["fig5_w4"], d["fig5_A4"], "-", color="#D62728", lw=1.35)
         ax.set_xlim(-40.0, 10.0)
         ax.set_ylim(0.0, 0.40)
         ax.set_yticks([0.0, 0.1, 0.2, 0.3, 0.4])

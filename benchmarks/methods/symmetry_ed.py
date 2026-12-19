@@ -1,14 +1,13 @@
-r"""Compare two symmetry decompositions of the half-filled periodic Hubbard square.
+r"""Time the symmetry decomposition of the half-filled periodic Hubbard square.
 
 Run `python benchmarks/methods/symmetry_ed.py` in a batch allocation for the
-$4\times4$ lattice at $U/t=4$. Each plan runs in a fresh process with one block
-resident at a time. Setup includes planning, basis construction and the QuSpin
+$4\times4$ lattice at $U/t=4$, with one block resident at a time. Setup includes planning, basis construction and the QuSpin
 matrices. For a sparse block the cold solve starts from a seeded random vector.
 The warm solve uses the same matrices and the converged vector at identical couplings.
 All energies are total energies in units of $t$.
 
 By default the unique-singlet criterion excludes odd spin and multiplicity
-greater than one in both plans. Use `--complete` to time every nonempty block.
+greater than one. Use `--complete` to time every nonempty block.
 Use `--length 2` for a small check and change `--trial` for a fresh measurement.
 """
 
@@ -16,10 +15,8 @@ from __future__ import annotations
 
 import gc
 import json
-import multiprocessing
 import resource
 import sys
-from concurrent.futures import ProcessPoolExecutor
 from math import isclose
 from time import perf_counter
 
@@ -34,7 +31,7 @@ ENERGY_TOL = 1e-8
 
 
 class SymmetryED(Config):
-    """Measure the inversion and full little-group plans on an even periodic square."""
+    """Measure the plan of all surviving lattice symmetries on an even periodic square."""
 
     length: int = 4
     complete: bool = False
@@ -74,8 +71,8 @@ def measure_block(H: EffectiveHubbardHamiltonian, sector: SymmetrySector) -> dic
     )
 
 
-def measure(cfg: SymmetryED, full_group: bool) -> dict:
-    """Measure a plan in its own process so peak RSS is specific to that plan."""
+def measure(cfg: SymmetryED) -> dict:
+    """Plan, build and solve every block, recording times and peak RSS."""
     with jax.enable_x64():
         lattice = PeriodicLattice.square(cfg.length, cfg.length)
         n = lattice.n_sites
@@ -86,7 +83,6 @@ def measure(cfg: SymmetryED, full_group: bool) -> dict:
             H,
             lattice=lattice,
             n_particles=(n // 2, n // 2),
-            full_group=full_group,
             unique_ground=not cfg.complete,
         )
         planning = perf_counter() - start
@@ -115,23 +111,10 @@ def measure(cfg: SymmetryED, full_group: bool) -> dict:
     )
 
 
-def compare(cfg: SymmetryED) -> dict:
-    """Check that the two scans give the same unique minimum."""
-    results = {}
-    for label, full in (("inversion", False), ("little_groups", True)):
-        print(label, file=sys.stderr, flush=True)
-        with ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn")) as worker:
-            results[label] = worker.submit(measure, cfg, full).result()
-    small, large = results["inversion"], results["little_groups"]
-    if not isclose(small["ground_energy"], large["ground_energy"], abs_tol=ENERGY_TOL, rel_tol=0):
-        raise RuntimeError(f"Ground energies differ ({small['ground_energy']} and {large['ground_energy']}).")
-    if small["ground_multiplicity"] != 1 or large["ground_multiplicity"] != 1:
-        raise RuntimeError("The plans did not both recover the unique ground state.")
-    return results
-
-
 def main(cfg: SymmetryED) -> None:
-    run = cache_or_run(cfg, lambda _: compare(cfg))
+    run = cache_or_run(cfg, lambda _: measure(cfg))
+    if run.metrics["ground_multiplicity"] != 1:
+        raise RuntimeError("The plan did not recover the unique ground state.")
     print(json.dumps({"config": run.raw_config, **run.metrics}, indent=2))
 
 

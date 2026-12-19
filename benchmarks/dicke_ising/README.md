@@ -1,6 +1,6 @@
 # Dicke and Dicke–Ising Models (`arXiv:2607.17934`)
 
-1-to-1 reproduction of all 7 numerical figures (Figs. 2–8; Fig. 1 is a schematic) in:
+Reproduction of the 7 numerical figures (Figs. 2–8; Fig. 1 is a schematic) in:
 
 > J. P. Mendonça, Y. Wang, and K. Jachymski, *Variational non-gaussian approach to interacting spin-boson models*, [arXiv:2607.17934](https://arxiv.org/abs/2607.17934) (2026).
 

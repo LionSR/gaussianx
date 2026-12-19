@@ -255,8 +255,8 @@ def dimer_ground_state(g: float, *, hop: float = HOP, omega: float = OMEGA_B) ->
     Z = jnp.zeros_like(rho)
     Gamma_f = jnp.block([[jnp.eye(2, dtype=jnp.float64) - rho, Z], [Z, rho]])
     st0 = vqs.ProductGaussian(vqs.BosonGaussian(Delta_R, jnp.eye(2)), vqs.FermionGaussian(Gamma_f))
-    sol = driver.GroundState(H, st0, dt=0.04).solve(tol=1e-12, max_steps=100_000)
-    return sol.state
+    sol = driver.GroundState(H, st0, dt=0.04).solve(tol=1e-12, max_steps=100_000).checked()
+    return sol.value
 
 
 def scan_dimer_spectra(couplings: np.ndarray, *, cutoff: int = 40) -> pd.DataFrame:

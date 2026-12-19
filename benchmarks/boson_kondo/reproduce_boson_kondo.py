@@ -461,11 +461,11 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
                         dt=0.06,
                         tol=1e-5,
                         max_steps=12000,
-                    )
-                    E_c = float(H_bk_gs.energy(res.state))
+                    ).checked()
+                    E_c = float(H_bk_gs.energy(res.value))
                     if E_c < best_E:
                         best_E = E_c
-                        best_mz = float(H_bk_gs.magnetization(res.state))
+                        best_mz = float(H_bk_gs.magnetization(res.value))
                 assert best_E >= E_ed_gs - 1e-8, f"Variational bound violated: {best_E} < {E_ed_gs}"
                 gs_records.append(
                     {

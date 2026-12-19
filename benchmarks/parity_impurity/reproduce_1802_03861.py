@@ -198,10 +198,10 @@ def run_fig2(L: int = 100) -> None:
         best_res, best_E = None, math.inf
         for cand in (seed_fm, seed_afm):
             res = kp.solve_parity_ground(H, cand, dt=0.05, tol=1e-8, max_steps=1500)
-            ev = float(H.energy(res.state))
+            ev = float(H.energy(res.value))
             if ev < best_E:
                 best_E, best_res = ev, res
-        sc = H.spin_correlations(best_res.state)
+        sc = H.spin_correlations(best_res.value)
         chiz_fold = np.asarray(sc.chi_z, dtype=np.float64)
         chiz_phys = np.asarray(kp.unfold_spin_correlations(sc.chi_z), dtype=np.float64)
         chiz_yos, ey = yosida_spin_correlation_z(h_np, J_perp, J_par)
@@ -209,11 +209,11 @@ def run_fig2(L: int = 100) -> None:
         out[f"{tag}_chiz_phys"] = chiz_phys
         out[f"{tag}_chiz_yos"] = chiz_yos
         out[f"{tag}_sum_chi"] = np.array(float(sc.sum_chi))
-        out[f"{tag}_m"] = np.array(abs(float(H.impurity_sz(best_res.state))))
+        out[f"{tag}_m"] = np.array(abs(float(H.impurity_sz(best_res.value))))
         print(
             f"[1802 Fig 2 ({tag}) ({j_par:+.1f},{j_perp:.1f})] "
             f"chi_fold[0..2]={np.round(chiz_fold[:3], 4)}, chi_phys[0..2]={np.round(chiz_phys[:3], 4)}, "
-            f"yos[0]={chiz_yos[0]:+.4f}, sum_chi={float(sc.sum_chi):+.4f}, m={abs(float(H.impurity_sz(best_res.state))):.4f}"
+            f"yos[0]={chiz_yos[0]:+.4f}, sum_chi={float(sc.sum_chi):+.4f}, m={abs(float(H.impurity_sz(best_res.value))):.4f}"
         )
     np.savez_compressed(DATA_DIR / "fig2_corr.npz", **out)
     print(f"--> 1802 Fig 2 computed in {time.perf_counter() - t0:.1f}s")
@@ -335,11 +335,11 @@ def run_fig3(L: int = 200) -> None:
             best_res, best_E = None, math.inf
             for cand in cands:
                 res = kp.solve_parity_ground(H, cand, dt=0.04, tol=1e-7, max_steps=1000)
-                ev = float(H.energy(res.state))
+                ev = float(H.energy(res.value))
                 if ev < best_E:
                     best_E, best_res = ev, res
-            prev_st = best_res.state
-            m_val = abs(float(H.impurity_sz(best_res.state)))
+            prev_st = best_res.value
+            m_val = abs(float(H.impurity_sz(best_res.value)))
             ey, my = kp.yosida_anisotropic_energy_and_m(h_np, J_perp, J_par)
             existing[round(j_par, 4)] = {
                 "j_par": j_par,
@@ -517,20 +517,20 @@ def run_fig5(L: int = 200) -> None:
             res0 = kp.solve_parity_ground(H0, seed_ba, dt=0.05, tol=1e-8, max_steps=1200)
             dh = 0.005
             H_dh = kp.folded_kondo_chain(L_run, J_val, J_val, hz=dh, sigma_x_imp=sx_ba)
-            res_dh = kp.solve_parity_ground(H_dh, res0.state, dt=0.05, tol=1e-8, max_steps=800)
-            m0 = float(H0.impurity_sz(res0.state))
-            chi0 = (float(H_dh.impurity_sz(res_dh.state)) - m0) / dh
+            res_dh = kp.solve_parity_ground(H_dh, res0.value, dt=0.05, tol=1e-8, max_steps=800)
+            m0 = float(H0.impurity_sz(res0.value))
+            chi0 = (float(H_dh.impurity_sz(res_dh.value)) - m0) / dh
             T_K = 1.0 / (4.0 * chi0)
             print(f"  [Bethe j={j_val:.2f} L={L_run}] T_K={T_K:.5f}")
-            prev = res0.state
+            prev = res0.value
             for x in x_grid:
                 if x == 0.0:
                     m_h = m0
                 else:
                     Hh = kp.folded_kondo_chain(L_run, J_val, J_val, hz=float(x * T_K), sigma_x_imp=sx_ba)
                     rh = kp.solve_parity_ground(Hh, prev, dt=0.05, tol=1e-8, max_steps=800)
-                    prev = rh.state
-                    m_h = float(Hh.impurity_sz(rh.state))
+                    prev = rh.value
+                    m_h = float(Hh.impurity_sz(rh.value))
                 rows.append(
                     {
                         "L": L_run,

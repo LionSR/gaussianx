@@ -1,12 +1,13 @@
 """Strict 1-to-1 figure reproductions of ALL 10 numerical figures in arXiv:2008.02416
 (Dolgirev et al., PRX 11, 041015, 2021) using `gaussianx.models.fermi_polaron`.
 
-Computes and caches all datasets to `benchmarks/fermi_polaron/fermi_polaron_1d_cache.npz`,
-and renders 10 standalone 1-to-1 PDFs in `benchmarks/fermi_polaron/` and 10 WebPs
+Computes and caches all datasets to `benchmarks/fermi_polaron/fermi_polaron_1d_cache.npz`
+(Fig. 3(c-f) reads `data_2008/`, written by `ramsey_1d.py`), and renders 10 standalone 1-to-1 PDFs in `benchmarks/fermi_polaron/` and 10 WebPs
 (`max_width=1650`) in `docs/assets/benchmarks/dolgirev_qu_fermi_polaron/`.
 """
 
 import argparse
+import json
 import math
 import time
 from pathlib import Path
@@ -21,6 +22,7 @@ import matplotlib.pyplot as plt
 from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 
 from gaussianx import plotting
+from gaussianx.experiment import read_rows
 from gaussianx.gaussian import fermions
 from gaussianx.models import fermi_polaron as fp
 
@@ -28,6 +30,9 @@ OUT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = OUT_DIR.parents[1]
 ASSET_DIR = REPO_ROOT / "docs/assets/benchmarks/dolgirev_qu_fermi_polaron"
 CACHE_PATH = OUT_DIR / "fermi_polaron_1d_cache.npz"
+RAMSEY_DIR = OUT_DIR / "data_2008"  # written by ramsey_1d.py
+# Gaussian width (E_F) of the RPA densities of states: 2D maps (Figs. 1b, 9, 10) and cuts (Figs. 1c-e, 9)
+DOS_WIDTH_MAP, DOS_WIDTH_CUT = 0.045, 0.032
 
 
 def _find_q_star(H_base: fp.FermiPolaron1D, X_seed: jax.Array, *, pre_sweep: bool = True) -> tuple[float, fp.Polaron1DSolution]:
@@ -70,7 +75,7 @@ def _extract_rpa_peak(
     return best_w, grid, dos
 
 
-def _compute_2d_dos_map(M_val: float, q_grid_over_kF: np.ndarray, w_grid: np.ndarray, *, N: int = 51, gamma: float = 5.0, lam_mult: float = 5.0, sigma: float = 0.045, max_empty: int = 46):
+def _compute_2d_dos_map(M_val: float, q_grid_over_kF: np.ndarray, w_grid: np.ndarray, *, N: int = 51, gamma: float = 5.0, lam_mult: float = 5.0, sigma: float = DOS_WIDTH_MAP, max_empty: int = 46):
     """Compute 2D RPA DOS map nu(omega, Q) for Q in [0, 2 k_F] (symmetric around Q*)."""
     H0 = fp.FermiPolaron1D.ring(N=N, gamma=gamma, M=M_val, lam_mult=lam_mult, Q=0.0)
     kF, EF = H0.k_F, H0.E_F
@@ -87,8 +92,8 @@ def _compute_2d_dos_map(M_val: float, q_grid_over_kF: np.ndarray, w_grid: np.nda
     q_star, sol_star = _find_q_star(H0, sol0.X)
     w_q0 = fp.rpa_collective_modes_1d(H0, sol0.Gamma, max_empty=max_empty) / EF
     w_qs = fp.rpa_collective_modes_1d(H0.with_Q(q_star), sol_star.Gamma, max_empty=max_empty) / EF
-    w_pk, w_cut_grid, dos_qs = _extract_rpa_peak(w_qs, w_lo=0.35, w_hi=1.15, sigma=0.032)
-    dos_q0 = np.asarray(fp.broadened_dos(w_q0, w_cut_grid, width=0.032, kind="gaussian"))
+    w_pk, w_cut_grid, dos_qs = _extract_rpa_peak(w_qs, w_lo=0.35, w_hi=1.15, sigma=DOS_WIDTH_CUT)
+    dos_q0 = np.asarray(fp.broadened_dos(w_q0, w_cut_grid, width=DOS_WIDTH_CUT, kind="gaussian"))
     return dos_map, w_cut_grid, dos_q0, dos_qs, w_pk, q_star / kF
 
 
@@ -206,6 +211,7 @@ def compute_all_1d() -> dict:
         q_dos = np.linspace(0.0, 2.0, 31)
         w_dos_2d = np.linspace(0.0, 2.5, 251)
         data["q_dos"] = q_dos
+        data["dos_width"] = np.asarray([DOS_WIDTH_MAP, DOS_WIDTH_CUT])
         data["w_dos_2d"] = w_dos_2d
         for M_val, mtag in [(1.0, "m1"), (0.5, "m05"), (2.0, "m2")]:
             t0 = time.perf_counter()
@@ -233,7 +239,7 @@ def compute_all_1d() -> dict:
             s0 = fp.solve_1d_polaron(Hm, tol=1e-7, max_iter=160)
             q_st, sst = _find_q_star(Hm, s0.X)
             wr = fp.rpa_collective_modes_1d(Hm.with_Q(q_st), sst.Gamma, max_empty=46) / Hm.E_F
-            wpk, _, _ = _extract_rpa_peak(wr, w_lo=0.40, w_hi=1.05, sigma=0.032)
+            wpk, _, _ = _extract_rpa_peak(wr, w_lo=0.40, w_hi=1.05, sigma=DOS_WIDTH_CUT)
             wpk_1e.append(wpk)
             wpm_1e.append(1.0 - (sst.energy - s0.energy) / Hm.E_F)
         data["wpk_fig1e"] = np.asarray(wpk_1e)
@@ -245,7 +251,7 @@ def compute_all_1d() -> dict:
             s0 = fp.solve_1d_polaron(Hm, tol=1e-7, max_iter=160)
             q_st, sst = _find_q_star(Hm, s0.X)
             wr = fp.rpa_collective_modes_1d(Hm.with_Q(q_st), sst.Gamma, max_empty=46) / Hm.E_F
-            dos_fig10[:, j] = np.asarray(fp.broadened_dos(wr, w_fig10, width=0.045, kind="gaussian"))
+            dos_fig10[:, j] = np.asarray(fp.broadened_dos(wr, w_fig10, width=DOS_WIDTH_MAP, kind="gaussian"))
         data["dos_fig10"] = dos_fig10
         print(f"      Mass-ratio scan + Fig. 10 map complete in {time.perf_counter()-t0:.1f}s", flush=True)
 
@@ -268,48 +274,6 @@ def compute_all_1d() -> dict:
         data["fig2_xkF"] = xkF_f2
         data["fig2_dG2"] = dG2_f2
         print(f"      Fig. 2 soft quench ({time.perf_counter()-t0:.1f}s): dG2 range=({dG2_f2.min():.3e}, {dG2_f2.max():.3e})", flush=True)
-
-        # =====================================================================
-        # 4. Fig. 3(c-f): Ramsey S(t) & RF spectrum A_w at N = 151 out to T = 140 t_F!
-        # =====================================================================
-        print("[5/8] Computing Fig. 3(c-f) Ramsey & RF spectroscopy (N=151, T=140 t_F)...", flush=True)
-        t0 = time.perf_counter()
-        N_ram = 151
-        H_ram0 = fp.FermiPolaron1D.ring(N=N_ram, gamma=5.0, M=1.0, lam_mult=5.0, Q=0.0)
-        H_ramk = H_ram0.with_Q(H_ram0.k_F)
-        EF_r, tF_r = H_ram0.E_F, H_ram0.t_F
-        sol_r0 = fp.solve_1d_polaron(H_ram0, tol=1e-8, max_iter=350)
-        sol_rk = fp.solve_1d_polaron(H_ramk, X_init=sol_r0.X, tol=1e-8, max_iter=350)
-        X_fs_r = H_ram0.fermi_sea_orbitals()
-        dt_tF_r = 0.05
-        n_steps_r = 2800  # T = 140.0 t_F (well below revival pi*151/2 = 237 t_F!)
-        ram0 = fp.evolve_1d_ramsey(H_ram0, X_fs_r, dt_tF_r * tF_r, n_steps_r, order=2, n_fp=6)
-        ramk = fp.evolve_1d_ramsey(H_ramk, X_fs_r, dt_tF_r * tF_r, n_steps_r, order=2, n_fp=6)
-        E_ref0 = float(H_ram0.with_g(0.0).energy_orbitals(X_fs_r))
-        E_refk = float(H_ramk.with_g(0.0).energy_orbitals(X_fs_r))
-        w_gs0 = (sol_r0.energy - E_ref0) / EF_r
-        w_gsk = (sol_rk.energy - E_refk) / EF_r
-        w_pm_r = 1.0 - (sol_rk.energy - sol_r0.energy) / EF_r
-        w_f3 = np.linspace(-0.5, 4.0, 1126)
-        _, A0_f3 = fp.ramsey_spectrum(ram0.S, dt_tF_r, eta=0.015, omega_grid=jnp.asarray(w_f3 + w_gs0))
-        _, Ak_f3 = fp.ramsey_spectrum(ramk.S, dt_tF_r, eta=0.020, omega_grid=jnp.asarray(w_f3 + w_gsk))
-        data["fig3_t"] = ram0.t / tF_r
-        data["fig3_S0"] = ram0.S
-        data["fig3_Sk"] = ramk.S
-        data["fig3_w"] = w_f3
-        data["fig3_A0"] = np.asarray(A0_f3)
-        data["fig3_Ak"] = np.asarray(Ak_f3)
-        data["fig3_wpm"] = np.asarray(w_pm_r)
-        data["fig3_R0"] = np.asarray(sol_r0.residue)
-        data["fig3_Rk"] = np.asarray(sol_rk.residue)
-        data["fig3_dE"] = np.asarray([ram0.energy_drift, ramk.energy_drift])
-        data["fig3_unit"] = np.asarray([ram0.unitarity_error, ramk.unitarity_error])
-        print(
-            f"      Fig. 3 Ramsey N={N_ram}, T=140 t_F ({time.perf_counter()-t0:.1f}s): "
-            f"R0={sol_r0.residue:.4f}, RkF={sol_rk.residue:.4e}, dE=({ram0.energy_drift:.2e},{ramk.energy_drift:.2e}), "
-            f"max A0={float(jnp.max(A0_f3)):.2f}, max Ak={float(jnp.max(Ak_f3)):.2f}",
-            flush=True,
-        )
 
         # =====================================================================
         # 5. Figs. 5 & 6: G_2(x) and n_k(Q) for BOTH gamma = +10 and -10 (N=51, Lambda=15kF)
@@ -595,10 +559,17 @@ def render_all_1d():
         # =====================================================================
         print("Rendering 2008.02416 Fig. 3(c-f)...", flush=True)
         fig, axes = plt.subplots(2, 2, figsize=(8.8, 5.2), layout="none", gridspec_kw={"wspace": 0.14, "hspace": 0.10})
-        t3 = d["fig3_t"]
-        S0, Sk = d["fig3_S0"], d["fig3_Sk"]
-        w3, _A0, Ak = d["fig3_w"], d["fig3_A0"], d["fig3_Ak"]
-        wpm3 = float(d["fig3_wpm"])
+        # Data from ramsey_1d.py: N = 251 traces and spectra relative to the ground-state frequency
+        tr = read_rows(RAMSEY_DIR / "fig3_ramsey_traces.csv", default=float)
+        sp = read_rows(RAMSEY_DIR / "fig3_ramsey_spectra.csv", default=float)
+        ramsey = json.loads((RAMSEY_DIR / "fig3_ramsey.json").read_text())
+        t3 = np.array([r["t_tF"] for r in tr])
+        S0 = np.array([r["re_S_Q0"] + 1j * r["im_S_Q0"] for r in tr])
+        Sk = np.array([r["re_S_QkF"] + 1j * r["im_S_QkF"] for r in tr])
+        w3 = np.array([r["omega_tF"] for r in sp])
+        A0_p = np.array([r["A_Q0"] for r in sp])
+        Ak = np.array([r["A_QkF"] for r in sp])
+        wpm3 = ramsey["points"][ramsey["target"]["QkF"]]["w_pm"]
 
         # (c) Q = 0 S(t)
         ax = axes[0, 0]
@@ -621,17 +592,7 @@ def render_all_1d():
         ax.text(0.60, 0.92, r"$Q = k_F$", transform=ax.transAxes, fontsize=10.5, ha="center", va="top")
         ax.legend(loc="center right", fontsize=8.5, frameon=False)
 
-        # (e) Q = 0 A_w. Plotting choice: eta = 0.008 instead of the cached eta = 0.015, picked so the peak height
-        # is closer to the published [0, 25] axis. The height scales as R_0 / (pi eta): 17.0 at eta = 0.008 and
-        # 12.1 at eta = 0.015 on the T = 140 t_F window. The paper does not state its broadening.
-        dt3_c = float(t3[1] - t3[0])
-        # Reconstruct exact aligned frequency grid using cached A0 peak alignment:
-        # Cached A0 was computed at w3 + w_gs0, so recompute directly from S0 after locating its raw peak
-        w_raw = np.linspace(-2.0, 4.0, 2401)
-        _, A_raw0 = fp.ramsey_spectrum(S0, dt3_c, eta=0.008, omega_grid=jnp.asarray(w_raw))
-        w_gs0_raw = float(w_raw[int(np.argmax(np.asarray(A_raw0)))])
-        _, A0_sharp = fp.ramsey_spectrum(S0, dt3_c, eta=0.008, omega_grid=jnp.asarray(w3 + w_gs0_raw))
-        A0_p = np.asarray(A0_sharp)
+        # (e) Q = 0 A_w
         ax = axes[0, 1]
         ax.plot(w3, A0_p, "-", color="#E31A1C", lw=1.3)
         ax.fill_between(w3, 0.0, np.maximum(A0_p, 0.0), color="#B88655", alpha=0.65)

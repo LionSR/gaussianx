@@ -162,4 +162,5 @@ cython_debug/
 # Content-addressed local experiment store caches (gaussianx.experiment)
 runs/
 benchmarks/*/runs/
+benchmarks/boson_kondo/points/
 

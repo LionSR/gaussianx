@@ -234,9 +234,9 @@ def test_ground_state_vs_fock_ed():
     with jax.enable_x64():
         H, res = _ground_state()
         assert res.residual <= 1e-8
-        assert bool(res.state.is_pure())
+        assert bool(res.value.is_pure())
         ed = ah.exact_anderson_holstein_fock_ed(**_ED_PARAMS, n_ph_max=10, sector_N_up=1, sector_N_dn=1)
-        obs = jax.jit(H.observables)(res.state)
+        obs = jax.jit(H.observables)(res.value)
         assert -1e-8 < float(obs.energy - ed.energy) < 1e-3
         for name in ("n_d", "x", "n_b"):
             np.testing.assert_allclose(getattr(obs, name), getattr(ed, name), atol=2e-3)
@@ -251,13 +251,13 @@ def test_voltage_pulse_vs_fock_ed():
         times = dict(dt=0.04, n_steps=120, stride=20)
         # The odd combination of the two lead sites has zero energy and decouples, so four electron numbers
         # share the ground-state energy. Their response to the pulse differs; compare at equal numbers.
-        np.testing.assert_allclose(H.spin_numbers(res.state), 1.0, atol=1e-10)
+        np.testing.assert_allclose(H.spin_numbers(res.value), 1.0, atol=1e-10)
         ed = ah.exact_anderson_holstein_fock_ed(
             **_ED_PARAMS, n_ph_max=10, sector_N_up=1, sector_N_dn=1, V_bias_fn=lambda t: float(pulse(t)), **times
         )
         tr = ah.evolve_anderson_holstein(
             H,
-            res.state,
+            res.value,
             V_bias_fn=lambda t, p: ah.thz_voltage_pulse(t, **p),
             bias_params=jax.tree.map(jnp.asarray, params),
             integrator="midpoint",

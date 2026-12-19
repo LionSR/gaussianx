@@ -31,8 +31,8 @@ def _bond(hop, g, a=1.0):
 
 
 def _minimum(H, state):
-    found = driver.GroundState(H, state, dt=0.02).solve(tol=1e-11, max_steps=200_000)
-    return tangent.linearize(H, found.state)
+    found = driver.GroundState(H, state, dt=0.02).solve(tol=1e-11, max_steps=200_000).checked()
+    return tangent.linearize(H, found.value)
 
 
 def test_oscillator_separates_flow_from_projection():
