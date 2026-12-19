@@ -139,7 +139,7 @@ def test_afm_spinwave_matches_tangent_linearize():
     mu = -2.0
     H, _ = kraus_hubbard_hamiltonian(shape, u=u, mu=mu, shifted_interaction=False)
     res = solve_ghft_ground_state(H, shape, u=u, tol=1.0e-12, max_steps=1200)
-    lin = linearize(H, res.x)
+    lin = linearize(H, res.value)
     modes = lin.modes(zero_rtol=1.0e-7)
 
     eps_ex = np.fft.fft2(np.asarray(H.hopping[0]).reshape(shape)).real - mu

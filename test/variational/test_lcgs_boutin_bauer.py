@@ -328,10 +328,10 @@ def test_boutin_bauer_siam_l4_vs_ed():
             )
         )(init1)
         # One determinant alone stays 0.12 above the exact energy.
-        assert -1e-12 < float(sol.value) - E_ed < 1e-3
+        assert -1e-12 < float(sol.objective) - E_ed < 1e-3
 
         # Screening cloud sum rule Sigma(L-1) -> 0 and C(r) matching ED
-        C_ng = np.asarray(_jit_spin_corr(sol.x, source_site=0))
+        C_ng = np.asarray(_jit_spin_corr(sol.value, source_site=0))
         assert_allclose(C_ng, C_ed, atol=2e-2)
         sigma_end = 1.0 + float(np.sum(C_ng[1:]) / C_ng[0])
         assert abs(sigma_end) < 2e-3
@@ -390,7 +390,7 @@ def test_boutin_bauer_2ck_l3_6sites_vs_ed():
                 lr=0.3,
             )
         )(init8)
-        E8 = float(sol8.value)
+        E8 = float(sol8.objective)
         assert -1e-12 < E8 - E_ed < 1e-3
 
         # Exact impurity occupation <n_0> = 1 and Var(n_0) < 1e-10
@@ -401,7 +401,7 @@ def test_boutin_bauer_2ck_l3_6sites_vs_ed():
         n0_sq_op = n0_op + fermion_density_density_word(V_2n)
         n0_val, n0_sq_val, C_ng_j = jax.jit(
             lambda st: (st.expect(n0_op), st.expect(n0_sq_op), contraction.spin_spin_correlations(st, source_site=0))
-        )(sol8.x)
+        )(sol8.value)
         n0_val = float(n0_val)
         var_n0 = max(float(n0_sq_val) - n0_val * n0_val, 0.0)
         assert_allclose(n0_val, 1.0, atol=1e-9)
@@ -431,9 +431,9 @@ def test_boutin_bauer_uniform_slater():
                 H_tv, st, strategy="boutin_bauer", target_branches=2, grow_every=15, max_steps=100, lr=0.2, seed=3
             )
         )(init_sl)
-        assert sol_sl.x.n_branches == 2
+        assert sol_sl.value.n_branches == 2
         E_ed, _ = fock.ground_state(fock.compile_operator(H_tv, fock.FermionFock(4, 2)))
-        assert_allclose(sol_sl.value, E_ed, rtol=0, atol=1e-8)
+        assert_allclose(sol_sl.objective, E_ed, rtol=0, atol=1e-8)
 
 
 @pytest.mark.slow
@@ -456,13 +456,13 @@ def test_boutin_bauer_uniform_hfb():
                 H_hfb, st, strategy="boutin_bauer", target_branches=2, grow_every=15, max_steps=100, lr=0.15, seed=5
             )
         )(init_hfb)
-        assert sol_hfb.x.n_branches == 2
+        assert sol_hfb.value.n_branches == 2
         space = fock.FermionFock(4)
         H_ed = np.asarray(fock.to_dense(H_hfb, space))
         even = np.array([n.bit_count() % 2 == 0 for n in range(16)])
         assert np.all(H_ed[np.ix_(even, ~even)] == 0.0)
         # One paired ket alone stays 7e-4 above the exact energy.
-        assert_allclose(sol_hfb.value, np.linalg.eigvalsh(H_ed[np.ix_(even, even)])[0], rtol=0, atol=1e-6)
+        assert_allclose(sol_hfb.objective, np.linalg.eigvalsh(H_ed[np.ix_(even, even)])[0], rtol=0, atol=1e-6)
 
 
 def test_boutin_bauer_uniform_boson():
@@ -477,8 +477,8 @@ def test_boutin_bauer_uniform_boson():
                 H_harm, st, strategy="boutin_bauer", target_branches=2, grow_every=10, max_steps=60, lr=0.2, seed=7
             )
         )(init_b)
-        assert sol_b.x.n_branches == 2
-        assert float(sol_b.value) < e0_b
+        assert sol_b.value.n_branches == 2
+        assert float(sol_b.objective) < e0_b
 
 
 # ---------------------------------------------------------------------------
@@ -589,13 +589,13 @@ def test_symmetry_projected_minimization_reaches_the_hubbard_2x2_ground_state():
             )
         )(g1)
         # Exact ground state in k=0, B_1 (d-wave), spin-singlet sector (machine precision!)
-        assert_allclose(sol_bb_b1.value, E_ed, rtol=0, atol=1e-9)
+        assert_allclose(sol_bb_b1.objective, E_ed, rtol=0, atol=1e-9)
         var_b1 = float(
             jax.jit(
                 lambda st: contraction.projected_energy_variance(
                     H_hub, st, perms_sg, weights=w_b1, spin_flip=True
                 )
-            )(sol_bb_b1.x)
+            )(sol_bb_b1.value)
         )
         assert var_b1 < 1e-10
 
@@ -803,11 +803,11 @@ def test_spin_flip_pair_lowers_the_siam_energy_below_uhf():
         sol_pair = jax.jit(BoutinBauer(max_steps=150, tol=1e-9, lr=0.25).minimize_state)(H_siam, gs_pair)
         sol_uhf = minimize(GaussianSum.from_branches(jnp.array([1.0]), [uhf_branch]))
         # RHF converges to a spin-symmetric stationary point; UHF lowers it; the pair lowers both
-        b_rhf = sol_rhf.x.branch(0)
-        assert float(sol_rhf.gradient) < 1e-6
+        b_rhf = sol_rhf.value.branch(0)
+        assert float(sol_rhf.residual) < 1e-6
         np.testing.assert_allclose(b_rhf.down @ b_rhf.down.T, b_rhf.up @ b_rhf.up.T, atol=1e-10)
-        assert float(sol_uhf.value) < float(sol_rhf.value) - 0.02
-        assert float(sol_pair.objective) < float(sol_uhf.value) - 0.05
+        assert float(sol_uhf.objective) < float(sol_rhf.objective) - 0.02
+        assert float(sol_pair.objective) < float(sol_uhf.objective) - 0.05
 
 
 def test_two_channel_kondo_seed_has_unit_impurity_occupation():
