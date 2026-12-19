@@ -44,7 +44,6 @@ refreshing the affected inverse via :func:`init_slater_cache` /
 
 from __future__ import annotations
 
-import importlib.util
 from typing import Any, NamedTuple
 
 import jax.numpy as jnp
@@ -56,11 +55,6 @@ from .pfaffian import _fermix_det, _fermix_pf
 # ---------------------------------------------------------------------------
 # Deferred optional dependency loader (never imported at module import time)
 # ---------------------------------------------------------------------------
-
-
-def has_lrux() -> bool:
-    """Return True if the optional `lrux` package (`gaussianx[vmc]`) is importable."""
-    return importlib.util.find_spec("lrux") is not None
 
 
 def _require_lrux() -> Any:
@@ -408,7 +402,6 @@ def pfaffian_inverse_residual(pairing: Array, cache: PfaffianCache) -> Array:
 __all__ = [
     "PfaffianCache",
     "SlaterCache",
-    "has_lrux",
     "init_pfaffian_cache",
     "init_slater_cache",
     "init_slater_delayed_carrier",

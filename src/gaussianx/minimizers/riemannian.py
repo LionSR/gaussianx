@@ -9,16 +9,16 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from .. import dynamics
+from .. import dynamics, solvers
+from .._compat import replace
 from ..gaussian import fermions
 from ..geometry.manifolds import GrassmannManifold
+from ..solvers import Minimum, SolveResult
 from ..vqs._base import fermion_field
 from ..vqs.gaussian import FermionGaussian
 from ._base import (
     AbstractMinimizer,
     ManifoldProblem,
-    Minimum,
-    SolveResult,
     _armijo_backtrack,
     _frob_inner,
     _tree_all_finite,
@@ -476,17 +476,13 @@ def riemannian_armijo(
             dt_cap = jnp.where(max_dir > 1.0e-12, 1.0 / max_dir, cur_dt)
             dt_start = jnp.minimum(cur_dt, dt_cap)
 
-            tr0 = retract_fn(x, tangent, dt_start)
-            obj_tr0 = obj_only(tr0)
-            ok0 = accept_test(obj, obj_tr0, dt_start, slope)
-
-            dt_acc, tr_fin, _, ok_fin, bt_cnt = _armijo_backtrack(
-                (dt_start, tr0, obj_tr0, ok0, zero_i),
+            dt_acc, tr_fin, _, ok_fin, tries = _armijo_backtrack(
+                (dt_start, x, obj, jnp.asarray(False), zero_i),
                 lambda dt_next: retract_fn(x, tangent, dt_next),
                 obj_only,
                 lambda dt_next, obj_tr, _: accept_test(obj, obj_tr, dt_next, slope),
-                lambda dt_try, _: shrink_arr * dt_try,
-                max_backtracks,
+                lambda dt_try, tries: jnp.where(tries == 0, dt_start, shrink_arr * dt_try),
+                max_backtracks + 1,
             )
 
             x_cand = _tree_where(ok_fin, tr_fin, x)
@@ -496,7 +492,7 @@ def riemannian_armijo(
             if adaptive:
                 uncapped = dt_start >= cur_dt - 1.0e-15
                 dt_grown = jnp.where(
-                    (bt_cnt == 0) & uncapped,
+                    (tries == 1) & uncapped,
                     jnp.minimum(cur_dt * grow_arr, dt_max_arr),
                     dt_acc,
                 )
@@ -862,50 +858,44 @@ def fermion_gibbs_fixed_point(
     r"""Solve the finite-temperature fermionic gHFT Gibbs fixed-point equation (Kraus & Cirac `1005.5284`, Eq. 16).
 
     Iterates the damped self-consistent map
-    $\Gamma_f^{\mathrm{new}} = (I + e^{-\beta h_f(\Gamma_f)})^{-1}$ via a pure
-    `jax.lax.while_loop` (`jit` and `vmap` safe), returning a `SolveResult` whose
+    $\Gamma_f^{\mathrm{new}} = (I + e^{-\beta h_f(\Gamma_f)})^{-1}$ with
+    `solvers.fixed_point` (`jit` and `vmap` safe), returning a `SolveResult` whose
     `value` is the thermal `FermionGaussian`, `objective` is the free energy
-    $F = E - \beta^{-1} S$, and `aux` holds `{"energy": E, "entropy": S}`.
+    $F = E - \beta^{-1} S$, and `aux` holds `{"energy": E, "entropy": S}`. The state
+    is one damped step past the iterate whose `residual` met `tol`.
     """
     G0 = init.Gamma_f
     rdtype = G0.real.dtype
     beta_arr = jnp.asarray(beta, dtype=rdtype)
     mix_arr = jnp.asarray(mixing, dtype=rdtype)
-    tol_arr = jnp.asarray(tol, dtype=rdtype)
     e_const_arr = jnp.asarray(e_const, dtype=rdtype)
 
     grad_E = jax.grad(lambda G: jnp.real(H.energy(FermionGaussian(G))))
 
-    def _gibbs_target(G: Array) -> Array:
+    def gibbs(G: Array) -> Array:
         h_f = fermion_field(FermionGaussian(grad_E(G)))
-        return fermions.thermal_covariance(beta_arr * h_f)
+        target = fermions.thermal_covariance(beta_arr * h_f)
+        return 0.5 * (target + target.conj().mT)
 
-    def cond(carry):
-        _, res, step = carry
-        return (step < max_steps) & (res > tol_arr) & jnp.isfinite(res)
-
-    def body(carry):
-        G, _, step = carry
-        G_tgt = _gibbs_target(G)
-        G_next = (1.0 - mix_arr) * G + mix_arr * G_tgt
-        G_next = 0.5 * (G_next + G_next.conj().mT)
-        res = jnp.max(jnp.abs(G_tgt - G))
-        return G_next, res, step + 1
-
-    res0 = jnp.max(jnp.abs(_gibbs_target(G0) - G0))
-    G_fin, res_fin, steps = jax.lax.while_loop(
-        cond, body, (G0, res0, jnp.asarray(0, dtype=jnp.int32))
+    found = solvers.fixed_point(
+        gibbs,
+        G0,
+        mixing=mix_arr,
+        tol=jnp.asarray(tol, dtype=rdtype),
+        max_steps=max_steps,
     )
-    st = FermionGaussian(G_fin)
+    last = found.converged & (found.steps > 0)
+    G = jax.lax.cond(
+        last, lambda G: G + mix_arr * (gibbs(G) - G), lambda G: G, found.value
+    )
+    st = FermionGaussian(G)
     E = jnp.real(H.energy(st)) + e_const_arr
     S = st.entropy()
-    F = E - S / beta_arr
-    return SolveResult(
+    return replace(
+        found,
         value=st,
-        objective=F,
-        residual=res_fin,
-        steps=steps,
-        converged=res_fin <= tol_arr,
+        steps=found.steps + last,
+        objective=E - S / beta_arr,
         aux={"energy": E, "entropy": S},
     )
 

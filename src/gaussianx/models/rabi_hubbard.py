@@ -15,10 +15,8 @@ milliseconds: $400\,\mu\mathrm{s} = 0.4\,\mathrm{ms}$).
 
 Layer-4 pure-JAX/NumPy physics module (zero `tn` or `quimb` imports):
 
-- Calibrated $^{171}\mathrm{Yb}^+$ Coulomb chain Hamiltonian builders (`SM Eqs. (S4)–(S9)`),
+- Calibrated $^{171}\mathrm{Yb}^+$ Coulomb chain Hamiltonian builders (`calibrated_ion_chain_phonon_matrix`, `rabi_hubbard_ion_chain`, `SM Eqs. (S4)–(S9)`),
 - Built-in uniform DMRG chain (`rabi_hubbard_uniform_chain`, `SM Sec. V.B`, `Fig. S5`),
-- Calibrated QPT presets for $N \in \{2, 6, 10, 14, 16\}$ (`rabi_hubbard_qpt_experiment`, `SM Sec. V.C`, `Fig. 2`),
-- Calibrated dynamics presets for $N \in \{2, 4, 16\}$ with mixed-sign collective modes $\delta_k \lessgtr 0$ (`rabi_hubbard_dynamics_experiment`, `SM Sec. VI.A`, `Fig. 3`),
 - Exact $4N \times 4N$ Holstein–Primakoff linear dynamics and parametric stability diagnostics (`holstein_primakoff_dynamics`, `SM Sec. VI.C`, `Fig. S10`),
 - Exact small-$N$ `gaussianx.fock` ground-state and Schrödinger-dynamics solvers (`exact_rabi_hubbard_fock_ground`, `exact_rabi_hubbard_fock_dynamics`).
 """
@@ -54,88 +52,6 @@ YB171_MASS_KG: float = YB171_MASS_U * _ATOMIC_MASS_UNIT_KG
 YB171_COULOMB_PREFACTOR: float = _E_CHARGE_C**2 / (
     4.0 * math.pi * _EPSILON_0_F_PER_M * YB171_MASS_KG
 )
-
-
-# ---------------------------------------------------------------------------
-# Calibrated experimental presets from arXiv:2110.03227 SM Secs. V.C & VI.A
-# ---------------------------------------------------------------------------
-
-# Each entry: (spacings_um, measured_modes_mhz, delta_b_khz, delta_r_khz)
-_QPT_EXPERIMENTS: dict[
-    int, tuple[tuple[float, ...], tuple[float, ...], float, float]
-] = {
-    2: (
-        (5.262,),
-        (2.3995, 2.4577),
-        88.0,
-        -32.5,
-    ),
-    6: (
-        (5.847, 5.164, 4.990, 5.164, 5.847),
-        (2.3527, 2.386, 2.415, 2.439, 2.459, 2.4732),
-        171.49,
-        -73.54,
-    ),
-    10: (
-        (7.188, 6.071, 5.596, 5.427, 5.250, 5.427, 5.596, 6.071, 7.188),
-        (2.3590, 2.378, 2.393, 2.409, 2.423, 2.435, 2.446, 2.455, 2.462, 2.4675),
-        152.96,
-        -67.94,
-    ),
-    14: (
-        (
-            7.585, 6.385, 5.807, 5.477, 5.267, 5.168, 5.119,
-            5.168, 5.267, 5.477, 5.807, 6.385, 7.585,
-        ),
-        (
-            2.3582, 2.373, 2.387, 2.400, 2.412, 2.424, 2.434,
-            2.444, 2.453, 2.461, 2.468, 2.473, 2.478, 2.4821,
-        ),
-        179.36,
-        -72.40,
-    ),
-    16: (
-        (
-            7.764, 6.737, 6.018, 5.644, 5.437, 5.283, 5.195, 5.183,
-            5.195, 5.283, 5.437, 5.644, 6.018, 6.737, 7.764,
-        ),
-        (
-            2.3524, 2.365, 2.377, 2.388, 2.399, 2.410, 2.419, 2.428,
-            2.437, 2.444, 2.451, 2.457, 2.463, 2.468, 2.471, 2.4744,
-        ),
-        175.22,
-        -72.90,
-    ),
-}
-
-_DYNAMICS_EXPERIMENTS: dict[
-    int, tuple[tuple[float, ...], tuple[float, ...], float, float]
-] = {
-    2: (
-        (5.266,),
-        (2.3837, 2.4422),
-        31.25,
-        -27.25,
-    ),
-    4: (
-        (6.536, 6.113, 6.536),
-        (2.4021, 2.4264, 2.4460, 2.4607),
-        31.28,
-        -27.28,
-    ),
-    16: (
-        (
-            7.772, 6.608, 5.993, 5.615, 5.378, 5.251, 5.116, 5.176,
-            5.116, 5.251, 5.378, 5.615, 5.993, 6.608, 7.772,
-        ),
-        (
-            2.3442, 2.357, 2.370, 2.381, 2.393, 2.403, 2.413, 2.422,
-            2.431, 2.439, 2.446, 2.452, 2.458, 2.463, 2.467, 2.4700,
-        ),
-        65.0,
-        -61.0,
-    ),
-}
 
 
 # ---------------------------------------------------------------------------
@@ -374,6 +290,51 @@ def calibrated_ion_chain_phonon_matrix(
     return omega_0_rad_ms, jnp.asarray(Omega_rad_ms, dtype=jnp.float64), lab_modes_mhz
 
 
+def rabi_hubbard_ion_chain(
+    spacings_um: Sequence[float],
+    omega_x_mhz: float,
+    delta_b_khz: float,
+    delta_r_khz: float,
+    g: float | Array,
+    *,
+    trap_shift_khz: float = 0.0,
+    measured_modes_mhz: tuple[float, ...] | None = None,
+    label: str = "",
+) -> RabiHubbardSystem:
+    r"""Build a $^{171}\mathrm{Yb}^+$ chain from its ion spacings, trap frequency and sideband detunings.
+
+    Parameters
+    ----------
+    spacings_um, omega_x_mhz, delta_b_khz, delta_r_khz, trap_shift_khz
+        Arguments of `calibrated_ion_chain_phonon_matrix`.
+    g : float or Array
+        Spin–phonon coupling angular frequency in $\mathrm{rad}/\mathrm{ms}$ ($2\pi\times\mathrm{kHz}$).
+    measured_modes_mhz : tuple[float, ...] or None, optional
+        Measured collective mode frequencies, stored for comparison with the computed ones.
+    label : str, optional
+        Human-readable identifier.
+    """
+    w0, Omega, lab_modes = calibrated_ion_chain_phonon_matrix(
+        spacings_um,
+        omega_x_mhz,
+        delta_b_khz,
+        delta_r_khz,
+        trap_shift_khz=trap_shift_khz,
+    )
+    return RabiHubbardSystem(
+        omega_0=w0,
+        Omega=Omega,
+        g=g,
+        spacings_um=tuple(spacings_um),
+        omega_x_mhz=omega_x_mhz,
+        delta_b_khz=delta_b_khz,
+        delta_r_khz=delta_r_khz,
+        lab_modes_mhz=lab_modes,
+        measured_modes_mhz=measured_modes_mhz,
+        label=label,
+    )
+
+
 def rabi_hubbard_uniform_chain(
     n_sites: int,
     g: float | Array,
@@ -429,101 +390,6 @@ def rabi_hubbard_uniform_chain(
         omega_x_mhz=float(omega_x_mhz),
         lab_modes_mhz=lab_modes,
         label=f"uniform_N{N}",
-    )
-
-
-def rabi_hubbard_qpt_experiment(
-    n_sites: int,
-    g: float | Array,
-    *,
-    trap_shift_khz: float = 0.0,
-) -> RabiHubbardSystem:
-    r"""Build a calibrated QPT experimental chain ($N \in \{2, 6, 10, 14, 16\}$, `SM Sec. V.C`, `Fig. 2`).
-
-    Parameters
-    ----------
-    n_sites : int
-        Number of $^{171}\mathrm{Yb}^+$ ions (`2`, `6`, `10`, `14`, or `16`).
-    g : float or Array
-        Spin–phonon coupling angular frequency in $\mathrm{rad}/\mathrm{ms}$ ($2\pi\times\mathrm{kHz}$).
-    trap_shift_khz : float, optional
-        Optional uniform trap-frequency drift in kHz (e.g. `±0.3` for the $\pm 300\,\mathrm{Hz}$ band in Fig. 2).
-    """
-    N = int(n_sites)
-    if N not in _QPT_EXPERIMENTS:
-        raise ValueError(
-            f"Unsupported QPT experiment size N={n_sites}; expected one of {sorted(_QPT_EXPERIMENTS)}."
-        )
-    spacings_um, meas_mhz, db_khz, dr_khz = _QPT_EXPERIMENTS[N]
-    wx_mhz = max(meas_mhz)
-    w0, Omega, lab_mhz = calibrated_ion_chain_phonon_matrix(
-        spacings_um,
-        wx_mhz,
-        db_khz,
-        dr_khz,
-        trap_shift_khz=trap_shift_khz,
-        second_order_rwa=True,
-    )
-    return RabiHubbardSystem(
-        omega_0=jnp.full((N,), w0, dtype=jnp.float64),
-        Omega=Omega,
-        g=jnp.asarray(g, dtype=jnp.float64),
-        spacings_um=spacings_um,
-        omega_x_mhz=wx_mhz,
-        delta_b_khz=db_khz,
-        delta_r_khz=dr_khz,
-        lab_modes_mhz=lab_mhz,
-        measured_modes_mhz=meas_mhz,
-        label=f"qpt_exp_N{N}",
-    )
-
-
-def rabi_hubbard_dynamics_experiment(
-    n_sites: int,
-    g: float | Array,
-    *,
-    trap_shift_khz: float = 0.0,
-) -> RabiHubbardSystem:
-    r"""Build a calibrated dynamics experimental chain ($N \in \{2, 4, 16\}$, `SM Sec. VI.A`, `Fig. 3`).
-
-    Features mixed-sign collective phonon modes $\delta_k \lessgtr 0$ and $\omega_0 = 2\pi\times 2\,\mathrm{kHz}$.
-
-    Parameters
-    ----------
-    n_sites : int
-        Number of $^{171}\mathrm{Yb}^+$ ions (`2`, `4`, or `16`).
-    g : float or Array
-        Spin–phonon coupling angular frequency in $\mathrm{rad}/\mathrm{ms}$ ($2\pi\times\mathrm{kHz}$).
-    trap_shift_khz : float, optional
-        Optional uniform trap-frequency drift in kHz.
-    """
-    N = int(n_sites)
-    if N not in _DYNAMICS_EXPERIMENTS:
-        raise ValueError(
-            f"Unsupported dynamics experiment size N={n_sites}; "
-            f"expected one of {sorted(_DYNAMICS_EXPERIMENTS)}."
-        )
-    spacings_um, meas_mhz, db_khz, dr_khz = _DYNAMICS_EXPERIMENTS[N]
-    wx_mhz = max(meas_mhz)
-    w0, Omega, lab_mhz = calibrated_ion_chain_phonon_matrix(
-        spacings_um,
-        wx_mhz,
-        db_khz,
-        dr_khz,
-        trap_shift_khz=trap_shift_khz,
-        second_order_rwa=True,
-    )
-    return RabiHubbardSystem(
-        omega_0=jnp.full((N,), w0, dtype=jnp.float64),
-        Omega=Omega,
-        g=jnp.asarray(g, dtype=jnp.float64),
-        spacings_um=spacings_um,
-        omega_x_mhz=wx_mhz,
-        delta_b_khz=db_khz,
-        delta_r_khz=dr_khz,
-        lab_modes_mhz=lab_mhz,
-        measured_modes_mhz=meas_mhz,
-        label=f"dyn_exp_N{N}",
     )
 
 
@@ -668,7 +534,6 @@ class ExactRabiHubbardDynamicsResult:
     entanglement_bits: Array | None
     energy: Array
     cutoff_tail: Array
-    psi_final: Array
     space: ProductSpace
     mode_basis: str
 
@@ -700,27 +565,16 @@ def _apply_boson_mode_op(
     kind: str,
 ) -> Array:
     """Apply `b`, `bd`, or `x` on bosonic `mode` of `(D_spin, prod(cutoffs))` array in $O(D)$."""
-    d_spin = psi_sb.shape[0]
-    d_left = math.prod(cutoffs[:mode]) if mode > 0 else 1
-    d_m = cutoffs[mode]
-    d_right = math.prod(cutoffs[mode + 1 :]) if mode + 1 < len(cutoffs) else 1
-    t = psi_sb.reshape((d_spin * d_left, d_m, d_right))
-    sq = jnp.sqrt(jnp.arange(1, d_m, dtype=jnp.float64)).astype(psi_sb.dtype)
-    z = jnp.zeros((d_spin * d_left, 1, d_right), dtype=psi_sb.dtype)
-    if kind == "b":
-        y = jnp.concatenate((t[:, 1:, :] * sq[None, :, None], z), axis=1)
-    elif kind == "bd":
-        y = jnp.concatenate((z, t[:, :-1, :] * sq[None, :, None]), axis=1)
-    elif kind == "x":
-        b_t = jnp.concatenate((t[:, 1:, :] * sq[None, :, None], z), axis=1)
-        bd_t = jnp.concatenate((z, t[:, :-1, :] * sq[None, :, None]), axis=1)
-        y = b_t + bd_t
-    else:
-        raise ValueError(f"Unknown boson op kind {kind!r}.")
-    return y.reshape(psi_sb.shape)
+    from ..fock.spaces import BosonFock
+
+    boson = BosonFock(1, cutoffs[mode])
+    terms = {"b": (boson.apply_b,), "bd": (boson.apply_bd,), "x": (boson.apply_b, boson.apply_bd)}[kind]
+    t = psi_sb.reshape(-1, cutoffs[mode], math.prod(cutoffs[mode + 1 :]))
+    out = jax.vmap(lambda column: sum(apply(column) for apply in terms), in_axes=-1, out_axes=-1)(t)
+    return out.reshape(psi_sb.shape)
 
 
-def _build_rabi_hubbard_fock_operator(
+def rabi_hubbard_fock_operator(
     system: RabiHubbardSystem,
     *,
     cutoff: int = 8,
@@ -732,6 +586,8 @@ def _build_rabi_hubbard_fock_operator(
     Supports `mode_basis="local"` (uniform per-mode `BosonFock(N, cutoff)`) and
     `mode_basis="collective"` (either uniform `BosonFock(N, cutoff)` or heterogeneous
     per-mode `mode_cutoffs` in the collective eigenbasis $b_k$).
+    Returns `(space, H_op, cuts, V_modes)`: the per-mode cutoffs and the orthogonal matrix
+    of collective modes are the arguments `rabi_hubbard_fock_observables` needs.
     """
     from ..fock.compile import FockOperator
     from ..fock.spaces import BosonFock, ProductSpace, SpinFock
@@ -830,7 +686,7 @@ def _build_rabi_hubbard_fock_operator(
     return space, H_op, cuts, V_modes
 
 
-def _fock_observables(
+def rabi_hubbard_fock_observables(
     psi: Array,
     n_sites: int,
     cuts: tuple[int, ...],
@@ -839,8 +695,16 @@ def _fock_observables(
     *,
     compute_corr: bool = False,
     compute_entanglement: bool = False,
-) -> tuple[Array, Array, Array | None, Array, Array, float, float | None]:
-    """Compute exact spin & phonon observables (and optional bipartite entropy in bits) from a Fock ket."""
+) -> tuple[Array, Array, Array | None, Array, Array, Array, Array | None]:
+    r"""Spin and phonon observables of a Fock ket from `rabi_hubbard_fock_operator`, after normalizing it.
+
+    Returns `(sigma_z, sigma_x, corr_xx, n_local, n_collective, tail, entropy)`. `corr_xx`
+    is the connected $\langle\sigma_x^i \sigma_x^j\rangle$ matrix, or `None` without
+    `compute_corr`. `tail` is the largest probability of finding a mode in its highest
+    retained Fock state. `entropy` is the half-chain entanglement entropy in bits, or `None`
+    unless `compute_entanglement` is set in the local basis with even `n_sites`. The
+    function is traceable, so it serves as an observer of `fock.evolve`.
+    """
     N = n_sites
     d_spin = 1 << N
     d_bos = math.prod(cuts)
@@ -857,29 +721,16 @@ def _fock_observables(
     sigma_z = prob_s @ sz_mat
 
     sx_ps = [_apply_spin_pauli_on_product(p, i, N, "X") for i in range(N)]
-    sigma_x = jnp.array([jnp.real(jnp.vdot(p, sx_ps[i])) for i in range(N)], dtype=jnp.float64)
+    sigma_x = jnp.stack([jnp.real(jnp.vdot(p, sx_p)) for sx_p in sx_ps])
 
     corr_xx: Array | None = None
     if compute_corr:
-        sxx = np.zeros((N, N), dtype=np.float64)
-        for i in range(N):
-            sxx[i, i] = 1.0
-            for j in range(i + 1, N):
-                val = float(jnp.real(jnp.vdot(sx_ps[i], sx_ps[j])))
-                sxx[i, j] = sxx[j, i] = val
-        sx_np = np.asarray(sigma_x)
-        corr_xx = jnp.asarray(sxx - np.outer(sx_np, sx_np), dtype=jnp.float64)
+        sxx = jnp.stack([jnp.stack([jnp.real(jnp.vdot(a, b)) for b in sx_ps]) for a in sx_ps])
+        corr_xx = sxx - jnp.outer(sigma_x, sigma_x)
 
     # Boson 1-RDM P_mode[m, n] = <c_m^dag c_n> in active mode basis
-    b_ps = [_apply_boson_mode_op(p, m, cuts, "b") for m in range(N)]
-    P_mode = np.zeros((N, N), dtype=np.complex128)
-    for m in range(N):
-        P_mode[m, m] = float(jnp.real(jnp.vdot(b_ps[m], b_ps[m])))
-        for n in range(m + 1, N):
-            val = complex(jnp.vdot(b_ps[m], b_ps[n]))
-            P_mode[m, n] = val
-            P_mode[n, m] = np.conj(val)
-    P_mode_j = jnp.asarray(P_mode)
+    b_ps = jnp.stack([_apply_boson_mode_op(p, m, cuts, "b").reshape(-1) for m in range(N)])
+    P_mode_j = b_ps.conj() @ b_ps.T
 
     if mode_basis == "local":
         n_local = jnp.real(jnp.diagonal(P_mode_j))
@@ -891,13 +742,9 @@ def _fock_observables(
 
     # Cutoff boundary probability: max over modes of P(n_m == cut_m - 1)
     prob_b = jnp.sum(jnp.abs(p) ** 2, axis=0).reshape(cuts)
-    tail = 0.0
-    for m in range(N):
-        sl = [slice(None)] * N
-        sl[m] = cuts[m] - 1
-        tail = max(tail, float(jnp.sum(prob_b[tuple(sl)])))
+    tail = jnp.max(jnp.stack([jnp.sum(jnp.take(prob_b, cuts[m] - 1, axis=m)) for m in range(N)]))
 
-    ent_bits: float | None = None
+    ent_bits: Array | None = None
     if compute_entanglement and mode_basis == "local" and N % 2 == 0:
         half = N // 2
         # Left block: spins 0..half-1 and local bosons 0..half-1
@@ -910,7 +757,7 @@ def _fock_observables(
         p_eig = svals**2
         mask = p_eig > 1e-15
         safe = jnp.where(mask, p_eig, 1.0)
-        ent_bits = float(-jnp.sum(jnp.where(mask, p_eig * jnp.log2(safe), 0.0)))
+        ent_bits = -jnp.sum(jnp.where(mask, p_eig * jnp.log2(safe), 0.0))
 
     return sigma_z, sigma_x, corr_xx, n_local, n_collective, tail, ent_bits
 
@@ -929,7 +776,7 @@ def exact_rabi_hubbard_fock_ground(
     r"""Solve exact Rabi–Hubbard ground state via `gaussianx.fock.ground_state`."""
     from .. import fock
 
-    space, H_op, cuts, V_modes = _build_rabi_hubbard_fock_operator(
+    space, H_op, cuts, V_modes = rabi_hubbard_fock_operator(
         system, cutoff=cutoff, mode_basis=mode_basis, mode_cutoffs=mode_cutoffs
     )
     # Initialize Lanczos near |down, ..., down> x |0, ..., 0> (lowest energy at g=0)
@@ -950,7 +797,7 @@ def exact_rabi_hubbard_fock_ground(
         tol=tol,
         dense_threshold=dense_threshold,
     )
-    sz, sx, cxx, n_loc, n_col, tail, _ = _fock_observables(
+    sz, sx, cxx, n_loc, n_col, tail, _ = rabi_hubbard_fock_observables(
         psi0, system.n_sites, cuts, V_modes, mode_basis, compute_corr=True
     )
     assert cxx is not None
@@ -964,7 +811,7 @@ def exact_rabi_hubbard_fock_ground(
         corr_xx=cxx,
         n_local=n_loc,
         n_collective=n_col,
-        cutoff_tail=tail,
+        cutoff_tail=float(tail),
     )
 
 
@@ -981,7 +828,7 @@ def exact_rabi_hubbard_fock_dynamics(
     dense_threshold: int = 1024,
     compute_entanglement: bool = False,
 ) -> ExactRabiHubbardDynamicsResult:
-    r"""Propagate exact Rabi–Hubbard Schrödinger dynamics via `gaussianx.fock.expm_step`.
+    r"""Propagate exact Rabi–Hubbard Schrödinger dynamics via `gaussianx.fock.evolve`.
 
     Starts from $|\uparrow, 0\rangle^{\otimes N}$ (`initial_spin="up"`) or
     $|\downarrow, 0\rangle^{\otimes N}$ (`initial_spin="down"`) and returns
@@ -992,7 +839,7 @@ def exact_rabi_hubbard_fock_dynamics(
     from .. import fock
 
     N = system.n_sites
-    space, H_op, cuts, V_modes = _build_rabi_hubbard_fock_operator(
+    space, H_op, cuts, V_modes = rabi_hubbard_fock_operator(
         system, cutoff=cutoff, mode_basis=mode_basis, mode_cutoffs=mode_cutoffs
     )
     d_spin = 1 << N
@@ -1001,70 +848,25 @@ def exact_rabi_hubbard_fock_dynamics(
     spin_idx = 0 if initial_spin == "up" else (d_spin - 1)
     psi0 = psi0.at[spin_idx, 0].set(1.0).reshape(-1)
 
-    dt = float(t_max) / int(n_steps)
     times = jnp.linspace(0.0, float(t_max), int(n_steps) + 1, dtype=jnp.float64)
 
-    sz_list: list[Array] = []
-    nloc_list: list[Array] = []
-    ncol_list: list[Array] = []
-    ent_list: list[float] = []
-    e_list: list[float] = []
-    tail_list: list[float] = []
-
-    def _record(psi_cur: Array) -> None:
-        sz, _, _, n_loc, n_col, tail, ent = _fock_observables(
-            psi_cur,
-            N,
-            cuts,
-            V_modes,
-            mode_basis,
-            compute_corr=False,
-            compute_entanglement=compute_entanglement,
+    def observe(psi: Array):
+        sz, _, _, n_loc, n_col, tail, ent = rabi_hubbard_fock_observables(
+            psi, N, cuts, V_modes, mode_basis, compute_entanglement=compute_entanglement
         )
-        sz_list.append(sz)
-        nloc_list.append(n_loc)
-        ncol_list.append(n_col)
-        tail_list.append(tail)
-        e_list.append(float(jnp.real(fock.expect(H_op, psi_cur))))
-        if compute_entanglement and ent is not None:
-            ent_list.append(ent)
+        return sz, n_loc, n_col, ent, jnp.real(fock.expect(H_op, psi)), tail
 
-    if space.dim <= int(dense_threshold):
-        evals, evecs = fock.eigh(H_op)
-        c0 = evecs.conj().T @ psi0
-        psi_cur = psi0
-        for step in range(int(n_steps) + 1):
-            t_val = times[step]
-            psi_cur = evecs @ (jnp.exp(-1j * evals * t_val) * c0)
-            _record(psi_cur)
-    else:
-        psi_cur = psi0
-        _record(psi_cur)
-        step_fn = jax.jit(
-            lambda p: fock.expm_step(
-                H_op, p, dt, imag=True, m=int(krylov_m), dense_threshold=0
-            )
-        )
-        for _ in range(int(n_steps)):
-            psi_cur = step_fn(psi_cur)
-            nrm = jnp.linalg.norm(psi_cur)
-            psi_cur = psi_cur / jnp.where(nrm > 0.0, nrm, 1.0)
-            _record(psi_cur)
-
-    ent_arr = (
-        jnp.asarray(ent_list, dtype=jnp.float64)
-        if compute_entanglement and len(ent_list) == int(n_steps) + 1
-        else None
+    sigma_z, n_local, n_collective, entropy, energy, tail = fock.evolve(
+        H_op, psi0, times, observe, m=int(krylov_m), dense_threshold=dense_threshold
     )
     return ExactRabiHubbardDynamicsResult(
         times=times,
-        sigma_z=jnp.stack(sz_list, axis=0),
-        n_local=jnp.stack(nloc_list, axis=0),
-        n_collective=jnp.stack(ncol_list, axis=0),
-        entanglement_bits=ent_arr,
-        energy=jnp.asarray(e_list, dtype=jnp.float64),
-        cutoff_tail=jnp.asarray(tail_list, dtype=jnp.float64),
-        psi_final=psi_cur,
+        sigma_z=sigma_z,
+        n_local=n_local,
+        n_collective=n_collective,
+        entanglement_bits=entropy,
+        energy=energy,
+        cutoff_tail=tail,
         space=space,
         mode_basis=mode_basis,
     )
@@ -1084,7 +886,8 @@ __all__ = [
     "exact_rabi_hubbard_fock_ground",
     "holstein_primakoff_dynamics",
     "holstein_primakoff_matrix",
-    "rabi_hubbard_dynamics_experiment",
-    "rabi_hubbard_qpt_experiment",
+    "rabi_hubbard_fock_observables",
+    "rabi_hubbard_fock_operator",
+    "rabi_hubbard_ion_chain",
     "rabi_hubbard_uniform_chain",
 ]

@@ -1,80 +1,20 @@
-"""Core optimization result containers, manifold problem descriptors, and shared search helpers."""
+"""Manifold problem descriptors and shared search helpers."""
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, NamedTuple
+from typing import Any
 
 import jax
 import jax.numpy as jnp
 from jax import Array
 
 from .. import dynamics
-from .._state import VariationalState
 from ..geometry.manifolds import _tree_frob_inner as _frob_inner
-from ..geometry.manifolds import project_grassmann
-
-
-@jax.tree_util.register_dataclass
-@dataclass(frozen=True, slots=True, eq=False)
-class SolveResult:
-    """Unified JAX PyTree result returned by `AbstractMinimizer.minimize` and `minimizers.minimize`.
-
-    Attributes
-    ----------
-    value : PyTree
-        Final optimized point / variational state on the manifold.
-    objective : Array
-        Scalar objective value (energy or free energy) at `value`.
-    residual : Array
-        Final optimality residual (e.g. `max |grad_R|` or `max |v|`).
-    steps : Array
-        Number of accepted optimization iterations.
-    converged : Array
-        Boolean convergence flag (`residual <= tol`).
-    aux : Any, optional
-        Optional auxiliary solver diagnostics (default `None`).
-    """
-
-    value: Any
-    objective: Array
-    residual: Array
-    steps: Array
-    converged: Array
-    aux: Any = None
-
-    def to_minimum(self) -> Minimum:
-        """Convert to legacy `Minimum(x, value, gradient, steps, converged)` NamedTuple."""
-        return Minimum(
-            x=self.value,
-            value=self.objective,
-            gradient=self.residual,
-            steps=self.steps,
-            converged=self.converged,
-        )
-
-
-class Minimum(NamedTuple):
-    """Legacy optimization result container `(x, value, gradient, steps, converged)`."""
-
-    x: object  # PyTree of the end point
-    value: Array
-    gradient: Array  # largest absolute component at x
-    steps: Array  # accepted line searches
-    converged: Array  # gradient <= gtol
-
-    def to_result(self, aux: Any = None) -> SolveResult:
-        """Convert to unified `SolveResult`."""
-        return SolveResult(
-            value=self.x,
-            objective=self.value,
-            residual=self.gradient,
-            steps=self.steps,
-            converged=self.converged,
-            aux=aux,
-        )
+from ..geometry.manifolds import _wirtinger_to_euc
+from ..solvers import SolveResult
 
 
 def _tree_all_finite(tree: Any) -> Array:
@@ -100,49 +40,15 @@ def _wirtinger_slope(euc_grad: Any, tangent: Any) -> Array:
 
 
 def _state_riemannian_grad(state: Any, euc_grad: Any) -> Any:
-    """Compute Riemannian gradient on any `VariationalState`, with Grassmann fallback for `SpinSlater`."""
+    """Riemannian gradient of a `VariationalState`, or the Euclidean gradient of any other PyTree."""
     if hasattr(state, "riemannian_grad"):
-        if (
-            type(state).riemannian_grad is VariationalState.riemannian_grad
-            and hasattr(state, "down")
-            and hasattr(state, "up")
-            and getattr(state, "sector", None) == "fermion"
-        ):
-            g_dn = (
-                euc_grad.down.conj()
-                if jnp.iscomplexobj(state.down)
-                else jnp.real(euc_grad.down)
-            )
-            g_up = (
-                euc_grad.up.conj()
-                if jnp.iscomplexobj(state.up)
-                else jnp.real(euc_grad.up)
-            )
-            return type(state)(
-                down=project_grassmann(state.down, g_dn).astype(state.down.dtype),
-                up=project_grassmann(state.up, g_up).astype(state.up.dtype),
-            )
         return state.riemannian_grad(euc_grad)
-    return jax.tree.map(
-        lambda x, g: (g.conj() if jnp.iscomplexobj(x) else jnp.real(g)).astype(x.dtype),
-        state,
-        euc_grad,
-    )
+    return jax.tree.map(_wirtinger_to_euc, state, euc_grad)
 
 
 def _state_transport(state: Any, to_state: Any, tangent: Any) -> Any:
-    """Vector transport of `tangent` from `state` to `to_state`, with `SpinSlater` Grassmann fallback."""
+    """Vector transport of `tangent` from `state` to `to_state`; the identity for a plain PyTree."""
     if hasattr(state, "transport"):
-        if (
-            type(state).transport is VariationalState.transport
-            and hasattr(to_state, "down")
-            and hasattr(to_state, "up")
-            and getattr(to_state, "sector", None) == "fermion"
-        ):
-            return type(to_state)(
-                down=project_grassmann(to_state.down, tangent.down).astype(to_state.down.dtype),
-                up=project_grassmann(to_state.up, tangent.up).astype(to_state.up.dtype),
-            )
         return state.transport(tangent, to_state)
     return tangent
 

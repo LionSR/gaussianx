@@ -63,13 +63,7 @@ class VariationalState:
     def transport(self, tangent, to_state):
         """Vector transport of `tangent` from $T_{\\mathrm{self}} M$ to $T_{\\mathrm{to\\_state}} M$."""
         # Convert tangent to JAX Wirtinger convention before projecting via to_state.riemannian_grad.
-        wirt = jax.tree.map(
-            lambda x, t: (t.conj() if jnp.iscomplexobj(x) else jnp.real(t)).astype(
-                x.dtype
-            ),
-            to_state,
-            tangent,
-        )
+        wirt = jax.tree.map(_wirtinger_to_euc, to_state, tangent)
         return to_state.riemannian_grad(wirt)
 
     def project_tangent(self, euc_grad, *, real_time: bool = False):
