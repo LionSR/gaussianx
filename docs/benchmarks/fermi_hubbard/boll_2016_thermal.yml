@@ -1,0 +1,98 @@
+title: Thermal spin correlations in Hubbard chains
+id: thermal-hubbard-chains-spin-controlled-states-arxiv160505661
+illustration: thermal-chain
+label: Thermal Hubbard chains
+nav_title: Thermal chains
+subtitle: Quantum gas microscope
+scope_note: The calculation uses a ring of {measurement:ring.local} sites. The measurements come from the paper.
+
+intro: |-
+  Compute finite-temperature spin correlations of the half-filled Hubbard chain with a non-Gaussian fermionic state and compare them with exact diagonalization and with quantum gas microscope measurements.
+
+papers:
+  - arxiv: 1605.05661v3
+    tags: [partial]
+    authors: Boll, Hilker, Salomon, Omran, Nespolo, Pollet, Bloch & Gross (2016)
+    comparison: Figs. 2–3
+    coverage: A ring of {measurement:ring.local} sites against measurements digitized from the paper
+    references:
+      fig2: page=3
+      fig3: page=3
+method_label: Boll et al. (2016) · Method and code
+
+citation: |-
+  M. Boll, T. A. Hilker, G. Salomon, A. Omran, J. Nespolo, L. Pollet, I. Bloch, and C. Gross, *Spin- and density-resolved microscopy of antiferromagnetic correlations in Fermi–Hubbard chains*, Science **353**, 1257 (2016), [arXiv:1605.05661](https://arxiv.org/abs/1605.05661).
+
+method: |-
+  The paper measures the connected spin correlator $C(d) = 4(\langle S^z_i S^z_{i+d}\rangle - \langle S^z_i\rangle\langle S^z_{i+d}\rangle)$ and the doublon and hole fractions in Hubbard chains of ${}^6$Li and compares with Monte Carlo for a homogeneous half-filled chain at fixed entropy per particle $s$. Here the state is a mixture over particle-number sectors $(N_\downarrow, N_\uparrow)$ of a half-filled ring at $\mu = U/2$. In each sector a thermal `CanonicalSpinSlater` reference is dressed by $K$ `SpinControlledRotation` layers in which the occupations of one spin species rotate the orbitals of the other, alternating the controlling species. The layers are unitary, so the entropy is the exact canonical entropy of the reference and the free energy of each sector is a variational upper bound. The sector weights are Boltzmann factors of the sector grand potentials, which makes the total grand potential an upper bound as well. Every sector is evaluated without sampling in its Fock space. $K = 0$ is the Gaussian reference alone.
+
+modules: |-
+  `gaussianx.vqs.CanonicalSpinSlater`, `gaussianx.transformations.SpinControlledRotation`, `gaussianx.fock.density_matrix`, `gaussianx.fock.apply_transformation`, `gaussianx.operator.down_marginal_expectation`, `gaussianx.minimizers.lbfgs` · **Benchmark script:** [compare_1605_05661.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_thermal/compare_1605_05661.py)
+
+compute: |-
+  4-core cloud container, CPU, float64 · `9085 s` for the variational solves (18 points, 16 symmetry-distinct sectors, $K = 0$–$3$, 4 worker processes) · exact diagonalization `10 s` for 6 sites and `20 s` for 8 sites at one $U$.
+
+measurements:
+  ring: { metric: sites, local: 6 }
+
+notes:
+  - note: The entropies in the paper come from the spin correlations
+    tags: [method]
+    refs: [fig2]
+    body: |-
+      The paper assigns $s = 0.51(5)$ and $s = 0.61(1)$ at $U/t = 12.6$ by matching the measured $C(d)$ to Monte Carlo. Agreement of $C(1)$ with theory at those entropies is therefore built in. The dependence on distance and on $U/t$ and the doublon and hole fractions are independent.
+
+  - note: Three layers recover the grand potential but not all of the nearest-neighbour correlation
+    tags: [convergence]
+    refs: [fig2, fig3]
+    body: |-
+      At $K = 3$ the grand potential is within $4 \times 10^{-5}$ to $5 \times 10^{-3}$ (relative) of exact diagonalization at all 18 points and the doublon fraction within $0.003$. For $U/t > 8$ the correlator $C(1)$ reaches between 50% and 93% of the exact value. It is not monotone in $K$, because only the grand potential is bounded. The optimization stops after 3000 L-BFGS steps per start with a largest remaining gradient component of $1.6 \times 10^{-2}$.
+
+  - note: Measured doublon and hole fractions exceed the half-filled homogeneous values
+    tags: [missing]
+    refs: [fig3]
+    body: |-
+      For $U/t > 8$ the paper reports doublon fractions of 3%–5% and hole fractions of 7%–12%. The half-filled ring has about 1% of each. For $U/t$ between $0.2$ and $7$ the measured $|C(1)|$ lies below the isentropic half-filled value; the paper reports this near $U/t \approx 5$ and attributes it to the trap. The calculation has no trap, density filter or detection model.
+
+content:
+  - ledger:
+      guide: Figure guide
+      rows:
+        - refs: [fig2]
+          description: $C(d)$ at $U/t = 12.6$ for the tight and loose density filters
+          tags: [partial]
+          limits: [ring]
+        - refs: [fig3]
+          description: $C(1)$ and doublon and hole fractions against $U/t$
+          tags: [partial]
+          limits: [ring]
+
+  - divider: true
+
+  - section: Figs. 2 and 3 — Spin correlations and doublon and hole fractions
+    id: boll-2016-fig-2-3
+
+  - figure:
+      calculation:
+        label: 6-site ring, $K = 0$–$3$ layers, exact diagonalization of 6 and 8 sites
+        image: boll_2016_thermal/repro_1605_fig2_fig3.webp
+        alt: Spin correlations against distance, entropy and interaction strength, and doublon and hole fractions, for the variational states, exact diagonalization and the measurements
+      result: |-
+        **Exact reference.** Exact diagonalization of 6- and 8-site rings agrees for $C(1)$ to $10^{-3}$ and gives `-0.345`, `+0.090` for $C(1)$, $C(2)$ at $s = 0.51$ and `-0.232`, `+0.043` at $s = 0.61$ (8 sites), against the measured `-0.342`, `+0.088` (tight filter) and `-0.220`, `+0.045` (loose filter). The temperature at $s = 0.51$ is $0.22\,t$, as inferred in the paper.
+
+        **Variational states.** The Gaussian state ($K = 0$) orders as a spin-density wave with less than half of the entropy. With three layers at $U/t = 12.6$ the total grand potential is `-39.4075` against the exact `-39.4565` at $T = 0.223\,t$, the entropy per particle `0.495` against `0.510`, and $C(1) =$ `-0.307` against `-0.346`. At $T = 0.346\,t$ the values are `-39.8539` against `-39.8763`, `0.614` against `0.610`, and `-0.159` against `-0.232`.
+
+        **Limits and differences.** The tight-filter $C(1)$ is reproduced at $K = 3$ within the measurement error; the loose-filter value is not. Panel (c) shows the same shortfall for $U/t > 8$.
+
+comparison:
+  heading: >-
+    Boll et al. — thermal Hubbard chains ([1605.05661](https://arxiv.org/abs/1605.05661))
+  rows:
+    - target: "2–3"
+      calculation: >-
+        [Sector mixture of spin-controlled non-Gaussian states on a 6-site ring against exact
+        diagonalization and digitized measurements](hubbard_thermal/README.md)
+        ([compare_1605_05661.py](hubbard_thermal/compare_1605_05661.py))
+      limits: >-
+        6-site ring. Grand potential within 0.5% of exact at three layers; $C(1)$ reaches 50%–93%
+        of the exact value for $U/t > 8$.

@@ -114,7 +114,7 @@ class BenchmarkConfig(Config):
     """
 
     L: int = 6
-    L_ed: tuple[int, ...] = (6, 8)
+    L_ed: tuple[int, ...] = (6, 8)  # larger rings enter only the finite-size check at U/t = 12.6
     temperatures: tuple[float, ...] = (1.0, 0.8, 0.6, 0.45, 0.3, 0.26, 0.18)
     s_scan: float = 0.625
     layers: tuple[int, ...] = (0, 1, 2, 3)
@@ -143,7 +143,12 @@ def ring_hopping(L: int) -> np.ndarray:
 def sector_tables(L: int, n_dn: int, n_up: int) -> dict[str, np.ndarray]:
     """Dense kinetic matrix and diagonal observables of one `(n_dn, n_up)` sector."""
     space = fock.FermionFock(2 * L, (n_dn, n_up))
-    kinetic = np.real(np.asarray(fock.to_dense(operator.Hubbard(jnp.asarray(ring_hopping(L)), 0.0), space)))
+    hop = operator.Hubbard(jnp.asarray(ring_hopping(L)), 0.0)
+    # Hopping conserves each species, and with all down modes ordered before all up
+    # modes it carries no cross-species sign: K = K_dn x 1 + 1 x K_up.
+    k_dn = np.real(np.asarray(fock.to_dense(hop, fock.FermionFock(2 * L, (n_dn, 0)))))
+    k_up = np.real(np.asarray(fock.to_dense(hop, fock.FermionFock(2 * L, (0, n_up)))))
+    kinetic = np.kron(k_dn, np.eye(k_up.shape[0])) + np.kron(np.eye(k_dn.shape[0]), k_up)
     sector = space.as_spin_sector()
     occ_d = np.asarray(sector.occ_dn, dtype=float)
     occ_u = np.asarray(sector.occ_up, dtype=float)
@@ -571,7 +576,7 @@ def variational_paths(cfg: BenchmarkConfig) -> list[VariationalConfig]:
     ]
 
 
-COLUMNS = ("family", "source", "U", "T", "omega", "s", "density", "doublon", "hole", "C1", "C2", "C3")
+COLUMNS = ("family", "source", "U", "T", "omega", "s", "density", "doublon", "hole", "C1", "C2", "C3", "C4")
 
 
 def collect_rows(cfg: BenchmarkConfig) -> list[dict[str, Any]]:
@@ -586,7 +591,7 @@ def collect_rows(cfg: BenchmarkConfig) -> list[dict[str, Any]]:
         t_grid = np.geomspace(0.12, 1.2, 40)
         for T in t_grid:
             rows.append({"family": "temperature", "source": f"ed-L{L}", "U": U_FIG2, **thermal_from_spectrum(arr, L, float(T))})
-        for U in U_FIG3:
+        for U in U_FIG3 if L == cfg.L else ():
             arr = ed_arrays(cfg, L, U)
             for s in (*S_BAND, cfg.s_scan):
                 T = isentropic_temperature(arr, L, s)
@@ -704,6 +709,7 @@ def plot(cfg: BenchmarkConfig, rows: list[dict[str, Any]], path: Path) -> None:
         ax.axhline(0.0, color=ng.plotting.GRAY, lw=0.5)
         ax.set_xlabel("$U/t$")
         ax.set_ylabel("$C(1)$")
+        ax.set_ylim(-0.32, 0.2)
         ax.set_title("(c) at the temperature where ED has $s=%g$" % cfg.s_scan, loc="left")
         ax.legend(fontsize=5.5, ncol=2)
 
@@ -735,7 +741,7 @@ def main(cfg: BenchmarkConfig) -> None:
     with jax.enable_x64():
         if cfg.stage in ("all", "ed"):
             for L in cfg.L_ed:
-                for U in (U_FIG2, *U_FIG3):
+                for U in (U_FIG2, *U_FIG3) if L == cfg.L else (U_FIG2,):
                     t0 = time.perf_counter()
                     ed_arrays(cfg, L, U)
                     print(f"ED L={L} U={U:g}: {time.perf_counter() - t0:.1f} s", flush=True)
@@ -754,7 +760,7 @@ def main(cfg: BenchmarkConfig) -> None:
                 print(f"path {index}: cached under {run.path}", flush=True)
         if cfg.stage in ("all", "plot"):
             rows = collect_rows(cfg)
-            write_rows(HERE / "results_1605_05661.csv", rows, COLUMNS, lineterminator="\n")
+            write_rows(HERE / "results_1605_05661.csv", [{"C4": "", **r} for r in rows], COLUMNS, lineterminator="\n")
             plot(cfg, rows, HERE / "compare_1605_05661.pdf")
             print(f"wrote {len(rows)} rows and the figure under {HERE}")
 
