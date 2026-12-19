@@ -14,7 +14,7 @@
 {% elif source.submission is defined %}
 <a href="{{ repo }}/blob/main/{{ source.file|e }}">Submission {{ source.submission|e }}</a>{% if source.contributors is defined %} by {{ people(source.contributors) }}{% endif %}
 {% else %}
-<a href="{{ repo }}/blob/main/{{ source.file|e }}">{{ source.file.rsplit("/", 1)[-1]|e }}</a>
+<a href="{{ repo }}/blob/main/{{ source.file|e }}">{{ source.label|e }}</a>
 {% endif %}
 {% endfor %}
 </span>

@@ -448,6 +448,7 @@ class CatalogueTest(unittest.TestCase):
             ),
             1,
         )
+        self.assertIn('profile.py#L28-L75">profile.py, lines 28–75</a>', text)
         finding = next(n for n in notes(page) if n["id"] == profile["id"])
         finding["sources"] = [{"measurement": "gradient-48"}]
         with self.assertRaisesRegex(ValueError, "saved measurement.*memory"):

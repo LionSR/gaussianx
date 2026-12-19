@@ -42,6 +42,8 @@ method: |-
 
   The variational Lang–Firsov transform $U_S = \exp(i\,p^T \lambda n)$ acts on Slater or paired Jordan–Wigner Gaussian states. A string expectation is one Pfaffian of contractions. The [Majorana implementation](https://github.com/LionSR/gaussianx/blob/main/src/gaussianx/gaussian/strings.py#L12-L22) combines four real Pfaffians, or two for real $\Gamma_f$, without dividing by $\langle P_{ij}\rangle$.
 
+  The texture and structure-factor files for Figs. S4–S5 omit convergence diagnostics. The phase and width scans for Figs. 2 and S6 omit termination flags.
+
 modules: |-
   `gaussianx.models.ions`, `gaussianx.gaussian.strings`, `gaussianx.gaussian.pfaffian`, `gaussianx.minimizers` · **Benchmark scripts:** [benchmarks/ions](https://github.com/LionSR/gaussianx/tree/main/benchmarks/ions)
 
@@ -113,7 +115,7 @@ notes:
     tags: [convention]
     refs: [fig3, figs4]
     body: |-
-      Published [Fig. 3][fig3] uses DMRG, which we do not recompute (see [Fig. S4][figs4] for the paper's own NGS panels). For three of the four states the phonon numbers are close to the printed DMRG values. For example, the coherent contribution in (d) is $2.0717$ here and $2.06$ in the paper. At $(F_z, \xi) = (1.2, -2.1)$, our lowest Slater NGS state ($E/(2N) = -0.5489$) over-localizes compared to DMRG ($n_c = 1.119$ vs. $0.65$; $n_s = 0.529$ vs. $0.75$). It keeps a pair-sharing defect at sites 16–17 with peak $|\Pi| = 0.65$. Panel (c) clamps the color bar to $\pm 0.10$ (`extend="both"`) so the period-4 diagonal diamonds stay visible. In (a), both the paper and our plot label the vertical axis as the phonon index $j$. Our stripes run vertically, while the published stripes run horizontally. The labels alone do not explain this difference.
+      We used the paper’s phonon numbers to [calibrate the mass](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/README.md#L106-L111) and panel (b) to decide whether $n_s$ includes the vacuum contribution $1/2$. These numbers describe the calibration. In (d) the coherent contribution is $2.0717$ here and $2.06$ in the paper. In (c), at $(F_z,\xi)=(1.2,-2.1)$, our Slater state is more localized. We obtain $n_c=1.119$, $n_s=0.529$ versus the published $0.65$ and $0.75$. The [saved texture](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/s4_textures.npz) has a defect at sites 16–17 with $\max|\Pi|=0.6363$. The display clips the color scale at $\pm0.10$. In (a), the vertical axis is the phonon index $j$ in both plots. Our stripes run vertically and the published stripes run horizontally. The labels alone cannot explain this difference.
 
   - id: note-compare-both-stiffness-coefficients-for-fig-s1
     note: Compare both stiffness coefficients for Fig. S1
@@ -142,7 +144,7 @@ notes:
         filling: 0.25
       observables: [ground-state energy, particle-number variance]
     body: |-
-      In the stiff chain ($\xi = -3, F_z \le 2.8$), our polarized staggered Slater branch sits $0.008\text{–}0.018$ below NGS and $0.005\text{–}0.008$ below DMRG. An exchange shift of $0.4\%$ is one possible explanation. In the soft chain ($\xi = 3$), fixed-mean-number paired states match the slope across all 17 couplings. However, they sit $0.027\text{–}0.038$ above published NGS, or $0.3\%$ of the zero-point-dominated energy near $10$. Grand-canonical number variance ($\operatorname{Var} N = 2.95 \to 9.54$) drives their energy drop below Slater.
+      For the stiff chain at $\xi=-3$, $F_z\le2.8$, the selected Slater energies lie about $0.008$–$0.018$ below the digitized NGS values and $0.005$–$0.008$ below DMRG. For the soft chain at $\xi=3$, paired states at fixed mean number lie $0.027$–$0.038$ above published NGS across the 17 couplings. Their energies lie below the Slater energies while their particle-number variances range from $2.95$ to $9.54$. The source of the offsets remains open.
     next_check: |-
       Check the exchange calibration, particle-number constraint and convergence logs before comparing absolute energies.
 
@@ -289,7 +291,7 @@ content:
         image: knoerzer_2021_ions/repro_2108_fig3.webp
         alt: gaussianx 2108.13730 Fig. 3
       result: |-
-        `benchmarks/ions/compute_2108_figures.py` computes $N = 48, \nu = 1/4$ NGS ground states. The table compares them against published DMRG panels and main-text phonon numbers $(n_c, n_s)$, where $n_s$ includes the vacuum $1/2$:
+        The plots use [48-ion Slater states](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/s4_textures.npz) at quarter filling. The [phonon values](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/panels.csv) helped set $2m=1$. Panel (b) also set the vacuum offset $1/2$ in $n_s$. We use these numbers for calibration. The DMRG values come from the paper. The paired value in (a) is from a separate run.
 
         | $(F_z, \xi)$ | Published DMRG $n_c$ | gaussianx NGS $n_c$ | Published DMRG $n_s$ | gaussianx NGS $n_s$ | Texture |
         |---|---:|---:|---:|---:|---|
@@ -418,16 +420,18 @@ comparison:
       coverage: trapped-ions.fig2
       limits: >-
         **Fig. 2 uses 32 ions with checks at 48.** The strong-coupling points in Fig. S3 used for calibration lie within
-        one pixel of the digitized NGS curve. At $\xi=-3$ and $F_z\le2.8$, our energy lies below both published curves. The soft chain lies
-        $0.03$ above the published NGS energy (cause unidentified). Phase boundaries are located via
-        single crossings at $N=24$, $48$, and $96$ (4.62 and 2.68 versus the quoted 4.5 and 2.6),
-        stopping at $N=96$ (a 400-site scan remains open).
+        one pixel of the digitized NGS curve. At $\xi=-3$ and $F_z\le2.8$, the selected Slater energies lie
+        below both published curves. The paired energies in the soft chain lie about $0.03$ above published NGS.
+        At $\xi=3$ and half filling, interpolating [the Slater energies](ions/sizes.csv) estimates a crossing at
+        $4.62$ for $N=48$ and $2.68$ for $N=96$. At $N=24$ the differences fluctuate around zero from
+        $F_z=10$ through $16$. This scan leaves the crossing unresolved.
     - target: "3, S4–S5"
       calculation: >-
         [Textures, phonon numbers and structure factors of the optimized states](ions/ground.pdf)
       limits: >-
-        Three of four phonon comparisons are close to the printed DMRG values. The largest difference is at
-        $(F_z,\xi)=(1.2,-2.1)$. Panel S5(b) sets the vertical scale. S5(a,c) differ from the paper.
+        The phonon numbers helped set the mass convention. Panel (b) set the vacuum offset.
+        The largest difference from DMRG is at $(F_z,\xi)=(1.2,-2.1)$. Panel S5(b) sets the vertical scale.
+        S5(a,c) differ from the paper.
     - target: "S6"
       calculation: >-
         [Domain-wall widths and scaling ($N = 32, 48, 64, 96$, $\xi = 3, \nu =

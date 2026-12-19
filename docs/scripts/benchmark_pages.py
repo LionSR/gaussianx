@@ -312,7 +312,11 @@ def citation_links(page: dict, work: dict) -> dict:
         distinct = {}
         for source in sources:
             dest = (source.get("commit"), source["file"], source.get("submission"))
-            distinct.setdefault(dest, source)
+            name, _, lines = source["file"].rsplit("/", 1)[-1].partition("#L")
+            if lines:
+                scope = "lines" if "-L" in lines else "line"
+                name += f", {scope} {lines.replace('-L', '–')}"
+            distinct.setdefault(dest, dict(source, label=name))
         links[key] = list(distinct.values())
     return links
 

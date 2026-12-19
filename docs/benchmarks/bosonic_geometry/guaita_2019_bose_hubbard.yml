@@ -95,7 +95,7 @@ notes:
     tags: [s5, c5, parameters]
     refs: [fig6]
     body: |-
-      The operator $\hat{n}_{k=0} = N^{-1/2}\hat{N}$ generates global $\mathrm{U}(1)$ phase symmetry and commutes with the Hamiltonian. Therefore, the retarded density susceptibility vanishes identically: $\chi_{nn}(k = 0, z) \equiv 0$. The [saved values](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig6_k0_ward.csv) confirm this bound to $6.66 \times 10^{-14}$ (1D), $4.25 \times 10^{-13}$ (2D), and $4.00 \times 10^{-13}$ (3D). Plotting the kinetic lattice-modulation channel $Z_0^{\mathrm{kinetic}}(\omega)$ and the lowest nonzero momentum $Z_{k_1}^{\mathrm{density}}(\omega)$ isolates the finite Higgs peak.
+      Since $\hat{n}_{k=0}=N^{-1/2}\hat{N}$ commutes with the Hamiltonian, the retarded density susceptibility $\chi_{nn}(0,z)$ vanishes. The maximum absolute [numerical residuals](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig6_k0_ward.csv) are $6.66\times10^{-14}$ in 1D, $4.25\times10^{-13}$ in 2D and $4.00\times10^{-13}$ in 3D.
 
 content:
   - ledger:
@@ -224,7 +224,7 @@ content:
         image: guaita_2019_bose_hubbard/repro_fig5_spectral_functions.webp
         alt: gaussianx Fig. 5 Spectral Functions
       result: |-
-        We compute the density and kinetic spectral weights on 1D ($N=501$), 2D ($101^2$) and 3D ($41^3$) lattices. The [saved slices](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig5_slices.csv) and [driver](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/dispersion_and_spectra.py#L296-L323) cover $U=0.1$. The $U=1$ panels in the local image are unverified. The archive lacks both the data and the generating code for them. We use frequency broadening in place of the paper’s binning. The map widths are $0.08,0.12,0.18$ in order of increasing dimension. We normalize $\hat{n}_k=N^{-1/2}\sum_r e^{ik\cdot r}\hat{b}_r^\dagger\hat{b}_r$. Omitting $N^{-1/2}$ as in Eqs. [(20)][eq20] and [(21)][eq21] multiplies the weight by $N$.
+        We compute the density and kinetic spectral weights on 1D ($N=501$), 2D ($101^2$) and 3D ($41^3$) lattices. The [saved slices](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig5_slices.csv) and [driver](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/dispersion_and_spectra.py#L296-L323) cover $U=0.1$. The $U=1$ panels in the local image are unverified. The archive lacks both the data and the generating code for them. We use frequency broadening in place of the paper’s binning. The map widths are $0.08,0.12,0.18$ in order of increasing dimension. We normalize $\hat{n}_k=N^{-1/2}\sum_r e^{ik\cdot r}\hat{b}_r^\dagger\hat{b}_r$. Removing the normalization $N^{-1/2}$ from the same probe multiplies its weight by $N$. The paper’s Eqs. [(20)][eq20] and [(21)][eq21] use cosines. Our [complex Fourier modes](https://github.com/LionSR/gaussianx/blob/main/src/gaussianx/observable/low_rank.py#L81-L89) also differ in this respect.
 
   - section: Figure 6 — Density variation versus lattice modulation at $k = 0$ and the Ward identity
 
@@ -240,7 +240,7 @@ content:
         image: guaita_2019_bose_hubbard/repro_fig6_density_vs_modulation.webp
         alt: gaussianx Fig. 6 Density vs Modulation
       result: |-
-        `gaussianx` plots the $k = 0$ kinetic weight $Z_0^{\mathrm{kinetic}}(\omega)$ next to the lowest nonzero momentum density weight $Z_{k_1}^{\mathrm{density}}(\omega)$ ($k_1 = 2\pi/L$). Each panel marks the exact $k = 0$ Ward bound across 1D, 2D, and 3D lattices.
+        We plot the kinetic response $Z_0^{\mathrm{kinetic}}(\omega)$ at zero momentum and the density response $Z_{k_1}^{\mathrm{density}}(\omega)$ at $k_1=2\pi/L$. These channels have different spectral weights. In 2D the kinetic response rises through the [continuum threshold](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig2_dispersion.csv#L104) near $1.522$. The [largest sampled kinetic weight](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig6_k0_ward.csv#L410) occurs at $\omega\approx14.043$. The samples do not establish an isolated Higgs peak at the threshold.
 
   - section: Figure 7 — Peak merging into continuum
 

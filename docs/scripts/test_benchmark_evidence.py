@@ -142,6 +142,18 @@ class SavedEvidenceTest(unittest.TestCase):
             norms = [float(r["grad"]) for r in data if int(r["N"]) == size]
             self.assertEqual((len(norms), sum(g > 1e-4 for g in norms)), (total, above))
 
+    def test_ion_24_site_branch_differences(self):
+        data = saved("ions/sizes.csv")
+        tail = [
+            float(r["ps_minus_free"])
+            for r in data
+            if r["N"] == "24" and float(r["F_z"]) >= 10
+        ]
+        self.assertEqual(len(tail), 4)
+        self.assertLess(max(map(abs, tail)), 1e-8)
+        self.assertLess(min(tail), 0)
+        self.assertGreater(max(tail), 0)
+
     def test_ion_peaks_on_the_displayed_momentum_grid(self):
         with np.load(
             ROOT / "benchmarks/ions/s5_structure.npz", allow_pickle=False
@@ -166,6 +178,22 @@ class SavedEvidenceTest(unittest.TestCase):
                 self.assertEqual(
                     float(row[f"ibog_2p_{bound}"]), float(row[f"tdvp_c{bound}"])
                 )
+
+    def test_bose_hubbard_kinetic_peak_and_continuum_edge(self):
+        dispersion = saved("bose_hubbard/fig2_dispersion.csv")
+        (edge,) = [
+            float(r["continuum_min"])
+            for r in dispersion
+            if (r["dim"], r["U"], r["kx"]) == ("2", "0.1", "0")
+        ]
+        response = saved("bose_hubbard/fig6_k0_ward.csv")
+        peak = max(
+            (r for r in response if r["dim"] == "2"),
+            key=lambda r: float(r["Z_kinetic_k0"]),
+        )
+        self.assertEqual(
+            (round(edge, 3), round(float(peak["omega"]), 3)), (1.522, 14.043)
+        )
 
     def test_bose_hubbard_continuum_and_trajectories(self):
         sample = next(

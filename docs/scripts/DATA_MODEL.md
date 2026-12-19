@@ -64,7 +64,7 @@ The [ion profile](../../benchmarks/ions/profile.csv) illustrates a measured resu
 
 ### Rendering at scale
 
-A strict build of the migrated catalogue linked all 288 row-to-finding relationships, including those for three new performance findings and the ion selection finding. The 468 comparisons, 173 observations and 39 standalone tasks provided 680 records. The explorer also indexed the 21 tables. No paper-wide review or task outcome changed.
+The first migration trial used the baseline catalogue above. A strict build linked all 288 row-to-finding relationships, including those for three new performance findings and the ion selection finding. The 468 comparisons, 173 observations and 39 standalone tasks provided 680 records. The explorer also indexed the 21 tables. No paper-wide review or task outcome changed in that trial.
 
 The explorer shows 50 matches per page with JavaScript. In a local Chromium 140 comparison both handlers received the same 701 entries. Median time from an input event through forced layout was 16.2 ms before and 1.2 ms after when filtering for “photon density”. Clearing that filter took 46.3 ms and 5.0 ms respectively. The check used seven repetitions after one warm-up at 1440 × 920. It excludes parsing, network time, initial rendering and painting. Treat it as a local interaction measurement.
 

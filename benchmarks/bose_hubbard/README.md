@@ -91,7 +91,7 @@ The 1D $N=101$ curve in Fig. 4 of the paper appears to approach $0.78$. One poss
 
 Data: [`fig5_slices.csv`](fig5_slices.csv), [`fig6_k0_ward.csv`](fig6_k0_ward.csv) · Figure: [`fig5_6_spectra.pdf`](fig5_6_spectra.pdf).
 
-All probes use `gaussianx`'s intensive normalization $\hat{n}_k = N^{-1/2}\sum_r e^{i k\cdot r}\hat{b}_r^\dagger\hat{b}_r$ and $\hat{T}_k = N^{-1/2}\sum_p \frac{1}{2}(\varepsilon_0(p)+\varepsilon_0(k-p))\hat{b}_{p-k}^\dagger\hat{b}_p$ (`1907.04837` Eqs. (20)–(21) omit $N^{-1/2}$, rescaling $Z_k$ by $N$). The saved Fig. 5 slices cover $U=0.1$ only. The maps use broadening $0.08$, $0.12$ and $0.18$ in one, two and three dimensions, respectively.
+All probes use `gaussianx`'s intensive normalization $\hat{n}_k = N^{-1/2}\sum_r e^{i k\cdot r}\hat{b}_r^\dagger\hat{b}_r$ and $\hat{T}_k = N^{-1/2}\sum_p \frac{1}{2}(\varepsilon_0(p)+\varepsilon_0(k-p))\hat{b}_{p-k}^\dagger\hat{b}_p$. Removing $N^{-1/2}$ from a fixed probe multiplies its spectral weight by $N$. The paper’s Eqs. (20)–(21) also use cosine probes where the calculation uses complex Fourier modes. The saved Fig. 5 slices cover $U=0.1$ only. The maps use broadening $0.08$, $0.12$ and $0.18$ in one, two and three dimensions, respectively.
 
 | Dimension | Lattice | $N$ | Ward ID $\max_\omega \vert \chi_{nn}(k=0, \omega+i\eta)\vert $ | $\max Z_0^{\mathrm{kinetic}}$ | $\max Z_{k_1}^{\mathrm{density}}$ ($k_1 = 2\pi/L$) | Wall time (heatmaps + slices + Fig. 6) |
 |:--|--:|--:|--:|--:|--:|--:|
@@ -101,7 +101,7 @@ All probes use `gaussianx`'s intensive normalization $\hat{n}_k = N^{-1/2}\sum_r
 
 **Fig. 6 $k = 0$ Ward identity:** Because $\hat{n}_{k=0} = N^{-1/2}\hat{N}$ generates the exact global $\mathrm{U}(1)$ symmetry commuting with $\hat{H}$, the retarded density susceptibility vanishes identically at $k = 0$: $\chi_{nn}(k=0, z) \equiv 0$ for all frequencies $z$. Our 3-moment Woodbury resolvent preserves this identity to $\le 4.3\times 10^{-13}$ even at 3D $41^3$.
 
-Our Fig. 6 shows the $k=0$ kinetic response $Z_0^{\mathrm{kinetic}}(\omega)$ and the lowest nonzero momentum density response $Z_{k_1}^{\mathrm{density}}(\omega)$, where $k_1=(2\pi/L,0,\dots)$. The origin of the paper’s small finite density response at nominal $k=0$ remains unresolved.
+Our Fig. 6 shows the $k=0$ kinetic response $Z_0^{\mathrm{kinetic}}(\omega)$ and the lowest nonzero momentum density response $Z_{k_1}^{\mathrm{density}}(\omega)$, where $k_1=(2\pi/L,0,\dots)$. The origin of the paper’s small finite density response at nominal $k=0$ remains unresolved. In 2D the largest sampled kinetic weight is at $\omega\approx14.043$, well above the continuum edge at $1.522$.
 
 ---
 

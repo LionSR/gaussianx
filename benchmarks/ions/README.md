@@ -105,10 +105,10 @@ The source fixes neither the mass nor the plotted units. The following choices w
 | Trap parameter | $\beta=10^{\xi}$, $\omega_z=1$ | Fig. 1(b) axis, see above | natural logarithm |
 | Mass | $2m=1$, so $\bar F_z=F_z$ | S3(a) slope; main-text phonon numbers | $m=1$ with half filling: $E/2N$ off by $-0.59$ to $-1.62$ at $\xi=3$ |
 | Stiffness | $K=I+\beta L$ | S3(b) level: zero point alone is $\operatorname{tr}\sqrt K/2N$ | S13 as printed, $I+2\beta L$: $E/2N$ off by $+4.65$ |
-| Exchange | $2/r^3$ on each directed pair, i.e. $H_s=\sum_{i<j}(\sigma^x_i\sigma^x_j+\sigma^y_i\sigma^y_j)/|i-j|^3$ | S3(a) at $F_z\le2.8$, S3(b) | $4/r^3$: off by $-0.12$ at $(\xi,F_z)=(-3,1.9)$ and by $-0.37$ at $\xi=3$ |
+| Exchange | $2/r^3$ on each directed pair, i.e. $H_s=\sum_{i<j}(\sigma^x_i\sigma^x_j+\sigma^y_i\sigma^y_j)/\lvert i-j\rvert^3$ | S3(a) at $F_z\le2.8$, S3(b) | $4/r^3$: off by $-0.12$ at $(\xi,F_z)=(-3,1.9)$ and by $-0.37$ at $\xi=3$ |
 | Filling of S3 | $\nu=1/4$, 12 fermions on 48 sites | S3(a) at $F_z\ge2.9$ within one pixel | $\nu=1/2$, as above |
 | Plotted energy | $E/2N$ **with** the zero point | S3(b) level near 10 | |
-| Phonon numbers | $n_c=\sum_n|\langle b_n\rangle|^2/N$; quoted $n_s$ contains the vacuum $1/2$ | panel $(0.6,-2.1)$ below | |
+| Phonon numbers | $n_c=\sum_n\lvert\langle b_n\rangle\rvert^2/N$ with vacuum offset $1/2$ in $n_s$ | Panel $(0.6,-2.1)$ below | |
 | Structure factor | S44 divided by four, using $n_i-1/2$ | Vertical scale of S5(b) | |
 
 The calibration is a reading of the figures, not of the original code. Two residuals remain and were **not** tuned away; see the energy comparison.
@@ -213,7 +213,7 @@ The reference numbers are the DMRG values printed in the main text for the four 
 | $(1.2, -2.1)$ | 0.65 | **1.119** | 0.75 | **0.529** | localized period-4 wave with one defect | no, nine energies |
 | $(1.5, -2.1)$ | 2.06 | 2.072 | 0.50 | 0.5007 | half the chain empty, the other half staggered | no, ten energies |
 
-- Three of four panels reproduce the printed phonon numbers to the digits given, including the polarized staggered state of Fig. 3(d)/S4(h), which is found only from the `half` and `cdw` starts at half of the polaron shift.
+- The phonon numbers helped [set the mass convention](#calibration-from-the-source) and panel (b) set the vacuum offset. Three of the four pairs lie close to the printed values. In panel (d), for example, $n_c=2.0717$ versus $2.06$ in the paper.
 - **$(1.2,-2.1)$ disagrees.** Our lowest Slater state ($E/2N=-0.5489$, from the `free` start at half of the polaron shift) localizes each particle on one site with density 0.91 and has almost twice the coherent phonon number and a third of the fluctuations of the DMRG state. The published state is evidently less localized. Either the Gaussian family overestimates localization at this intermediate coupling, as the short chains above suggest (largest excess there), or L-BFGS has not found the delocalized branch. The other nine Slater starts lie 0.0015 to 0.078 higher, and only two of the ten reach a gradient below $10^{-7}$. The paired search, started from that state, ends 0.0013 lower at $-0.5502$ with $\operatorname{Var}N=4\times10^{-13}$: it is a further Slater state, more localized still ($n_c=1.163$, $n_s=0.505$), and stopped at the iteration limit with gradient $2\times10^{-6}$. So the lowest energy found at this point is not converged in the starts, and every state found is on the localized side of the DMRG numbers.
 - **Fig. S5.** We calibrated the vertical scale with (b). In [the saved structure factors](s5_structure.npz), the two maxima in the displayed interval of (b) occur at $25\pi/48$ and $71\pi/48$ with height $0.298$. At $\pi/2$ and $3\pi/2$ the height is $0.274$. The largest peaks in (c) reach $0.698$ at $31\pi/48$ and $65\pi/48$. In (a) the staggered wave gives one main peak of height $11.68$ at $q=\pi$, whereas the paper shows three below $3$.
 - **S4(a–d)** $\Pi_{ji}$ and **S4(e–h)** densities are drawn in [ground.pdf](ground.pdf) for visual comparison; no published values were digitized from them. Pairing correlations (S38–S40) are available as `ions.pair_correlations` and `ions.pair_order` and saved in each `.npz`, but were not compared with a published panel.
@@ -225,7 +225,7 @@ The text quotes, at $\nu=1/2$ and $\xi=3$, a transition to phase separation near
 | $N$ | $F_z$ | $E/2N$, `free` | $E/2N$, `ps` | `ps` − `free` | $n_c$, `ps` |
 |---:|---:|---:|---:|---:|---:|
 | 24 | 8 | $-21.6884$ | $-21.6712$ | $+0.0172$ | 64.08 |
-| 24 | 10 | $-39.8962$ | $-39.8962$ | 0 (all starts separate) | 100.18 |
+| 24 | 10 | $-39.8962$ | $-39.8962$ | $-1.06\times10^{-9}$ | 100.18 |
 | 48 | 4.25 | 1.52339 | 1.52339 | 0 (`ps` start melts) | 18.06 |
 | 48 | 4.5 | 0.4291 | 0.4483 | $+0.0193$ | 20.40 |
 | 48 | 4.75 | $-0.7278$ | $-0.7482$ | $-0.0204$ | 22.76 |
@@ -238,7 +238,7 @@ The text quotes, at $\nu=1/2$ and $\xi=3$, a transition to phase separation near
 | 96 | 2.9 | 6.4681 | 6.3999 | $-0.0681$ | 8.82 |
 | 96 | 3.0 | 6.1729 | 6.0692 | $-0.1037$ | 9.45 |
 
-For 48 sites the two branches cross between $F_z=4.5$ and $4.75$ (linear interpolation: 4.62), next to the published 4.5. For 24 sites the crossing is between 8 and 10. A uniform state has $n_c=4F_z^2\nu^2$ exactly (16.00 at $F_z=4$); the excess marks separation. These are Slater energies; the paired family, which lowers the uniform branch in the soft chain, was not run at half filling beyond $F_z=3.5$, so the crossing of the paired family is not determined. For **96 sites** the branches cross between $F_z=2.6$ and $2.7$ (linear interpolation: 2.68), next to the published 2.6. That bracket rests on seven couplings with two starts each and 6000 iterations. From $F_z=2.6$ upward all ten states end at gradients of $2\times10^{-6}$ to $6\times10^{-6}$, and L-BFGS reported seven of them converged; below, the `ps` start melts into the uniform state and stops at the iteration limit. 400 sites is out of reach, see "Not done".
+At 48 sites the two branches cross between $F_z=4.5$ and $4.75$, giving a linear estimate of $4.62$. At 96 sites the interval is $2.6$ to $2.7$, giving $2.68$. The corresponding published values are $4.5$ and $2.6$. At 24 sites the difference is $0.0172$ at $F_z=8$. From $F_z=10$ through $16$ it fluctuates in sign with magnitude below $10^{-8}$. This scan leaves the crossing unresolved. These are Slater energies. We did not determine the paired-state crossing.
 
 ### Standalone 1-to-1 figures, Fig. 2 boundaries, and Fig. S6 domain-wall scaling
 
