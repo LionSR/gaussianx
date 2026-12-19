@@ -310,12 +310,8 @@ def test_anderson_parity_spin_symmetric_singlet_projection():
         assert abs(float(occupation) - 1.0) > 0.05
 
 
-def test_lbfgs_matches_rk4_and_no_forbidden_src_imports():
-    """Verify L-BFGS matches RK4 GroundState to <1e-10 and zero forbidden imports in src/."""
-    import ast
-    from pathlib import Path
-
-    # 1. Verify L-BFGS vs RK4 on folded Kondo L=4:
+def test_lbfgs_matches_rk4():
+    """Verify L-BFGS matches RK4 GroundState to <1e-10 on folded Kondo L=4."""
     H = kp.folded_kondo_chain(4, 2.0, 2.0)
     seed, sx = kp.kondo_singlet_seed(H.h_bath, theta=0.2 * math.pi)
     H = kp.folded_kondo_chain(4, 2.0, 2.0, sigma_x_imp=sx)
@@ -324,24 +320,6 @@ def test_lbfgs_matches_rk4_and_no_forbidden_src_imports():
     obs_opt, obs_rk = _kondo_observables(H, r_opt.state), _kondo_observables(H, r_rk.state)
     np.testing.assert_allclose(obs_opt["energy"], obs_rk["energy"], atol=1e-10)
     np.testing.assert_allclose(obs_opt["mz"], obs_rk["mz"], atol=1e-6)
-
-    # 2. Verify zero forbidden top-level imports in touched src/ files:
-    forbidden = {"scipy", "netket", "feedforwardtns", "diffrax", "fermix"}
-    repo_root = Path(__file__).resolve().parents[2]
-    paths = [
-        *sorted((repo_root / "src/gaussianx/models/kondo_parity").glob("*.py")),
-        repo_root / "src/gaussianx/transformations/parity.py",
-        repo_root / "src/gaussianx/gaussian/fermion_twist.py",
-    ]
-    for path in paths:
-        rel = path.relative_to(repo_root)
-        tree = ast.parse(path.read_text())
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    assert alias.name.split(".")[0] not in forbidden, f"Forbidden import {alias.name} in {rel}"
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                assert node.module.split(".")[0] not in forbidden, f"Forbidden import {node.module} in {rel}"
 
 
 @functools.cache

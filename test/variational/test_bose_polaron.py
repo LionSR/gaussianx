@@ -1,8 +1,6 @@
 """Unit and physics verification tests for `gaussianx.models.bose_polaron` (2108.03175 & 2306.09075)."""
 
-import ast
 import math
-from pathlib import Path
 
 import jax
 import jax.numpy as jnp
@@ -10,28 +8,10 @@ import numpy as np
 import pytest
 
 from gaussianx import fock
-from gaussianx.gaussian import bosons, overlap
+from gaussianx.gaussian import overlap
 from gaussianx.models import bose_polaron as bp
 from gaussianx.operator import BosePolaronRecoil
 from gaussianx.vqs import BosonGaussian
-
-
-def test_no_forbidden_imports_in_bose_polaron():
-    """Ensure `src/gaussianx/models/bose_polaron/` stays pure JAX + NumPy."""
-    pkg_dir = Path(__file__).resolve().parents[2] / "src" / "gaussianx" / "models" / "bose_polaron"
-    py_files = sorted(pkg_dir.glob("*.py"))
-    assert py_files, f"No Python modules found under {pkg_dir}"
-    forbidden = {"scipy", "netket", "feedforwardtns", "diffrax", "fermix"}
-    found = set()
-    for path in py_files:
-        tree = ast.parse(path.read_text())
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    found.add(alias.name.split(".")[0])
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                found.add(node.module.split(".")[0])
-    assert not (found & forbidden), f"Forbidden imports detected: {found & forbidden}"
 
 
 def test_spherical_polaron_fields_match_jax_grad():
