@@ -61,6 +61,27 @@ Name one figure or table, the target settings and what a contributor should comp
 | {{ tag(key) }} | {{ rule }} |
 {% endfor %}
 
+## Independent audit
+
+{{ audit.intro }}
+
+{% for question in audit.checklist %}
+{{ loop.index }}. {{ question }}
+{% endfor %}
+
+{{ audit.record }}
+
+<details id="audit-prompt" markdown="1">
+<summary>Copy a prompt for an audit</summary>
+
+```text
+{% filter wordwrap(76, break_long_words=false, break_on_hyphens=false) %}
+{% include "audit.txt.j2" %}
+{% endfilter +%}
+```
+
+</details>
+
 ## Scoring criteria
 
 {{ scoring }}
