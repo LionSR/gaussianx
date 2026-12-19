@@ -93,9 +93,9 @@ def _plot_fig9() -> None:
 
     @jax.jit
     def solve_sx(model, seed):
-        state = sb.stationary(*model, seed).value
-        E, _, _, sx = sb.observables(state, *model)
-        return E, sx
+        found = sb.stationary(*model, seed)
+        E, _, _, sx = sb.observables(found.value, *model)
+        return found, E, sx
 
     surfaces = []
     for delta in (0.01, 0.1):
@@ -103,8 +103,10 @@ def _plot_fig9() -> None:
         for alpha in alphas:
             k_arr, g_arr = sb.ohmic(N, float(alpha))
             model = (k_arr, g_arr, float(delta))
-            e0, sx0 = solve_sx(model, 0.0 * k_arr)
-            e1, sx1 = solve_sx(model, g_arr / k_arr)
+            found0, e0, sx0 = solve_sx(model, 0.0 * k_arr)
+            found1, e1, sx1 = solve_sx(model, g_arr / k_arr)
+            found0.checked()
+            found1.checked()
             sx = np.asarray(sx0 if float(e0) <= float(e1) else sx1)
             rows.append(sx[:20])
         surfaces.append(np.asarray(rows))  # shape (len(alphas), 20)
