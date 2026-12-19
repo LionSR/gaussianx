@@ -14,7 +14,7 @@ from ..._compat import replace
 from ...gaussian import fermions
 from ...geometry.manifolds import GrassmannManifold
 from ...vqs.gaussian import FermionGaussian
-from ._common import _as_orbitals_or_density, residue
+from ._common import _as_orbitals_or_density, _orbital_scaling, residue
 
 
 # 3. 2D LLP Fermi Polaron — Cartesian Finite-K_0 Solver (arXiv:2209.10998)
@@ -221,8 +221,8 @@ def _energy_2d_cart(U: Array, H: FermiPolaron2DCartesian) -> Array:
     return H.energy_orbitals(U)
 
 
-def _precond_2d_cart(U: Array, G_R: Array, H: FermiPolaron2DCartesian) -> Array:
-    """Canonical-basis eigenspace inverse-Hessian preconditioner for 2D Cartesian polaron."""
+def _precond_2d_cart(U: Array, H: FermiPolaron2DCartesian):
+    """Canonical orbital scaling for 2D Cartesian polaron."""
     k2 = H.k2
     inv_mr = 1.0 / H.m_b + H.inv_M
     d_eff = 0.5 * inv_mr * k2
@@ -239,11 +239,7 @@ def _precond_2d_cart(U: Array, G_R: Array, H: FermiPolaron2DCartesian) -> Array:
         + g_over_L2 * jnp.outer(sumU.conj(), sumU)
         - H.inv_M * (Mx @ Mx + My @ My)
     )
-    S = 0.5 * (S + S.conj().mT)
-    eps, V = jnp.linalg.eigh(S)
-    Gv = G_R @ V
-    PGv = Gv / (2.0 * jnp.maximum(d_eff[:, None] - eps[None, :], 0.15))
-    return PGv @ V.conj().mT
+    return _orbital_scaling(d_eff, S, 0.15)
 
 
 @jax.jit
@@ -253,14 +249,14 @@ def _solve_2d_cart_kernel(
     tol: float,
     max_iter: int,
 ) -> minimizers.SolveResult:
-    """Lowest canonical-preconditioned Grassmannian RCG endpoint over stacked orbitals `starts`."""
+    """Lowest preconditioned Grassmann L-BFGS endpoint over stacked orbitals `starts`."""
     problem = minimizers.ManifoldProblem.from_manifold(
-        GrassmannManifold(retraction="cholesky"), _energy_2d_cart, H
+        GrassmannManifold(), _energy_2d_cart, H
     )
-    solver = minimizers.RiemannianCG(
+    solver = minimizers.LBFGS(
         gtol=2.0 * tol,
         max_steps=max_iter,
-        preconditioner=lambda U, G_R: _precond_2d_cart(U, G_R, H),
+        preconditioner=lambda U: _precond_2d_cart(U, H),
     )
     return minimizers.minimize_multistart(problem, starts, solver)
 

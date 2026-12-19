@@ -556,6 +556,30 @@ def test_incremental_row_update_and_generalized_eigen():
         assert_allclose(row_ov, s_vec, atol=1e-14)
 
 
+def test_chunked_hamiltonian_matrix_gradient_memory():
+    """Chunked pair evaluation keeps the gradient and bounds reverse-mode memory by the chunk."""
+    with jax.enable_x64():
+        N, K, M = 40, 20, 8
+        H_op = Hubbard(jnp.asarray(ng.lattice.PeriodicLattice.chain(N).hopping_matrix(t=1.0)), 2.0)
+        rng = np.random.default_rng(5)
+        st = GaussianSum.from_branches(
+            jnp.ones((M,), dtype=jnp.complex128),
+            [SpinSlater(*(jnp.asarray(_random_unitary(rng, N)[:, :K]) for _ in range(2))) for _ in range(M)],
+        )
+
+        def compiled(chunk_size):
+            def f(s):
+                S_m, H_m = contraction.hamiltonian_matrix(H_op, s, chunk_size=chunk_size)
+                return jnp.sum(H_m.real) + jnp.sum(S_m.real)
+
+            return jax.jit(jax.grad(f)).lower(st).compile()
+
+        full, chunked = compiled(None), compiled(4)
+        jax.tree.map(functools.partial(assert_allclose, rtol=1e-11, atol=1e-11), chunked(st), full(st))
+        temp = [c.memory_analysis().temp_size_in_bytes for c in (full, chunked)]
+        assert temp[1] < 0.2 * temp[0], temp
+
+
 def test_boson_varpro_approaches_the_vacuum():
     """Two squeezed branches relax toward the vacuum of an anharmonic oscillator and stay pure."""
     with jax.enable_x64():
