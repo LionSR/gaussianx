@@ -3,7 +3,7 @@
 Reproduces the phase-coexistence construction of [Shi, Demler & Cirac](https://arxiv.org/abs/1912.11907) (ansatz (ii), Figs. 1 and 3) on a periodic $50\times50$ Holstein lattice ($t=1$, $g=5$, $\omega_b=10$, $T=0.2$).
 
 - **Common tangents:** Reoptimizing both CDW and SC branches yields two particle–hole reflected common tangents at $\mu = -4.701020601$ ($\nu \in [0.500004712, 0.686336015]$) and $\mu = -5.298979399$ ($\nu \in [0.313663985, 0.499995288]$), matching the tangent endpoints (`0.314` and `0.686`) reconstructed from digitized Fig. 3(c,d) while differing from the approximate `0.35–0.65` text interval.
-- **Mixed-order branch:** All 34 continued mixed-order solutions lie above the coexistence line with negative $d\mu/d\nu$, and match digitized Fig. 3 curves to $\le 0.00083$ in $\Delta_0$, $0.00051$ in $\Delta_\pi$, $0.00029$ in $\mu$, and $0.000040$ in $f_s$.
+- **Mixed-order branch:** All 34 continued mixed-order solutions lie above the coexistence line with negative $d\mu/d\nu$. At the ten matched fillings from 0.51 to 0.60, differences from the digitized Fig. 3 curves are bounded by $\le 0.00083$ in $\Delta_0$, $0.00051$ in $\Delta_\pi$, $0.00029$ in $\mu$, and $0.000040$ in $f_s$.
 
 [Checkerboard response and six common tangents](../response/CHARGE.md) · [Comparison figure](../response/charge.pdf) · [Solver](../../src/gaussianx/models/holstein/two_sublattice.py) · [Benchmark](tangent.py) · [Stationary data](stationary.csv) · [Dense checks](../../test/variational/test_two_sublattice.py)
 
@@ -32,7 +32,7 @@ The solver applies the [dense equations](../sublattice/README.md) to real, inver
 
 Operator products are block products and entrywise Wick contractions are evaluated in separation space, requiring $O(N\log N)$ time per update and $O(N)$ storage for $N$ sites (a four-mode reduced BdG problem and two phonon modes per retained momentum). The physical onsite pair includes displacement dressing, while the tabulated gaps report the reference quantity $V_{ii}F_{ii}$.
 
-- **Residuals and thermodynamic consistency:** The solver mixes generators with a preconditioned displacement step, checking convergence against the maximum **raw** Bloch field mismatch and unpreconditioned $\lambda$ gradient (including Krylov roots). All CSV residuals are below $10^{-11}$, both crossings close within $10^{-11}$ in grand potential, and secants on all three branches satisfy $d\Omega/d\mu=-2\nu$ and $df/d(2\nu)=\mu$ to $10^{-6}$.
+- **Residuals and thermodynamic consistency:** The solver mixes generators with a preconditioned displacement step, checking convergence against the maximum **raw** Bloch field mismatch and unpreconditioned $\lambda$ gradient (including Krylov roots). The residuals in `stationary.csv` and `profile.csv` are below $10^{-11}$. The uniform scan in `stationary_filling.csv` reaches $9.89\times10^{-10}$. Both crossings close within $10^{-11}$ in grand potential, and secants on all three branches satisfy $d\Omega/d\mu=-2\nu$ and $df/d(2\nu)=\mu$ to $10^{-6}$.
 - **Dense real-space verification:** At $4\times4$, $\mu=-4.70518289$, independently converged dense endpoint observables agreed to $2\times10^{-12}$ and expanded states passed the dense residual check with zero updates. A nonstationary $4\times6$ mixed step tests the full matrices, including asymmetric $\lambda$ and $K_p=\omega_b I+4\lambda L\lambda^T$, across both hopping directions and spins.
 - **Cross-solver $50\times50$ checks:** The fixed-density homogeneous solver at the upper SC filling returned the crossing $\mu$ within $2\times10^{-11}$, and the half-filled folded CDW and two-sublattice free energies agreed within $10^{-11}$ at $\mu=-5$.
 
@@ -53,3 +53,22 @@ The outer sign changes lie in $(0.31, 0.32)$ and $(0.68, 0.69)$, yielding linear
 
 - **Mixed-branch continuation:** Comparing the upper side, we continued the mixed root at 24 specified $\rho_s$ values and independently at ten fillings from 0.51 to 0.60 using a matrix-free CPU SciPy solve. The scalar continuation constraint selects the position along the branch at fixed Hamiltonian, and the original field residual is verified afterward. All 34 solutions have negative consecutive chemical-potential slopes and lie above the coexistence line; the final sample at $\rho_s=0.02$ ($\nu=0.604614$) is a finite-$\rho_s$ point above the exact instability boundary.
 - **Pointwise accuracy:** Across the ten matched fillings, maximum absolute differences from the digitized vector curves are 0.00083 for $\Delta_0$, 0.00051 for $\Delta_\pi$, 0.00029 for $\mu$, and 0.000040 for $f_s$ (comparing $-\Delta_\pi$ to the paper because the checkerboard sublattice origins are opposite). At $\nu=0.60$, the mixed solution gives $\Delta_0=1.656871$ and $\mu=-4.792552$, versus 1.657034 and −4.792562 digitized. This comparison covers selected constant-$T$ cuts within the two-sublattice family.
+
+## The full range of fillings
+
+[Figure](filling_curve.pdf) · [Published coordinates](published_filling.csv) · [Numerical values](stationary_filling.csv) · [Differences](filling_comparison.csv)
+
+The inset of Fig. 1(a) and the chemical potential in Fig. 3(d) describe the same relation at $P$, with the axes exchanged. Calibrating the two sets of ticks independently gives a maximum difference of $9.97\times10^{-5}t$ at the 101 reported fillings. The inset also has a segment at $\nu=1/2$ from $\mu/t=-5.1720$ to $-4.8279$. The isolated point at $\mu/t=-4.1125$ in both figures is distinct from this segment.
+
+We solve the uniform equations at each of the 99 interior fillings and the charge-ordered equations at half filling. We use the continued mixed state where one exists on the grid, $0.51\le\nu\le0.60$, together with its particle–hole reflection. The reflected state has the same $f_s=f+10\nu$ and $\Delta_0$. Under a sublattice exchange that keeps the sign of the density wave fixed, $\Delta_\pi$ changes sign, and $\mu$ becomes $-10-\mu$. As in the original comparison, we reverse the plotted checkerboard origin relative to the stored solution. The two gap components are formed from $V_{ii}F_{ii}$ of the Gaussian factor. The uniform alternatives remain in the table. These are homogeneous stationary branches. Phase separation lowers the free energy in the coexistence interval.
+
+At $\nu=0.01$ the uniform solution has $\Delta_0/t=0.19983$ and $\mu/t=-6.03932$, compared with $0.34313$ and $-6.07669$ in the paper. At exactly zero and full filling the fermionic sector is one-dimensional, so the pair amplitude vanishes. The displaced oscillator gives $f_s=T\log(1-e^{-\omega_b/T})$. The corresponding chemical potentials diverge for $T>0$. We leave those differences empty. At exactly half filling the chemical potential fixed by particle–hole symmetry is $-5t$. These facts make the endpoint gaps and the isolated half-filling vertex difficult to interpret as equilibrium values.
+
+To repeat the extraction, supply the directory with `fig0.pdf` and `fig2.pdf` from the [arXiv source](https://arxiv.org/src/1912.11907v1). The second command reads the checked-in `profile.csv` and recomputes the uniform and half-filled branches. It runs in double precision.
+
+```sh
+.venv/bin/python benchmarks/coexistence/digitize_filling.py /path/to/source
+.venv/bin/python benchmarks/coexistence/filling_curve.py --force
+```
+
+The extraction marks the vertices of the staggered gap explicitly. The source path draws the intervening zero values as straight segments. All abscissae are checked against the $0.01$ mesh. The tolerances include the tick residual and a $0.005$ PDF point rounding allowance. A three-filling CPU check at $\nu=0.01,0.60,0.99$ took $0.70$ s in separate calls and $0.65$ s in a single compiled map after compilation. The chemical potentials differed by less than $9\times10^{-16}t$.

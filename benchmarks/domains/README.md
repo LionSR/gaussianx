@@ -2,8 +2,12 @@
 
 Reproduces unrestricted site-resolved domain states at point P ($g=5$, $T=0.2$, $t=1$, $\omega_b=10$, fillings $\nu=0.56$ and $0.60$ **per spin**, energies per site in units of $t$) of [Shi, Demler & Cirac](https://arxiv.org/abs/1912.11907) Fig. 1(b) across periodic $L\times L$ lattices ($L=8\text{–}32$; published panels use $20\times20$).
 
-- **Domain formation & wall tension:** Every non-uniform seed converges to coexisting checkerboard and superconducting domains. On $20\times20$, the lowest found states lie $0.0223$ ($\nu=0.56$) and $0.0080$ ($\nu=0.60$) below the uniform superconductor and $0.0044$ and $0.0046$ above the bulk common tangent; this excess scales as $1/L$, giving a domain-wall tension of $\sigma \approx 0.046\,t$ per lattice spacing. Candidate domain shapes differ by $\le10^{-3}$ and swap ordering across lattice sizes.
-- **Pair-map identification:** The published pair map plots the bare Gaussian anomalous density $F_{ii}$ (without the polaron dressing factor). Contour levels of the $\nu=0.60$ panel imply a maximum of $0.4225\pm0.0011$, matching our $F_{ii}$ range ($0.416\text{–}0.428$ across shapes), whereas the dressed $\lvert\langle c_\downarrow c_\uparrow\rangle\rvert$ stays at or below $0.281$ (well beneath the top contour level $0.362$ exceeded by $38\%$ of the published panel).
+On $20\times20$, each nonuniform start yields checkerboard and superconducting regions. The lowest free energies per site came from random seed 0 at $\nu=0.56$ and the stripe at $\nu=0.60$. They lie $0.0223$ and $0.0080$ below the uniform superconductor, and $0.0044$ and $0.0046$ above the bulk common tangent, respectively. If the stripe excess comes entirely from two straight interfaces, this gives a wall tension $\sigma\approx0.046\,t$ per lattice spacing.
+
+The stripe and diamond solutions differ by $0.001242\,t$ per site at $L=20$, $\nu=0.60$. The full spread among nonuniform starts reaches $0.004851\,t$ per site at $L=24$, $\nu=0.56$. At $L=8$, $\nu=0.60$, three random starts give only a weak checkerboard modulation. The four $L=32$ runs all have $\nu=0.56$.
+
+The lower right panel of the paper is consistent with the bare Gaussian anomalous density $|F_{ii}|$ if its contour levels are equally spaced and the adjacent bar applies to that panel. The estimated maximum $0.4225\pm0.0011$ lies between the stripe and diamond maxima. The pair amplitude plotted in the calculated maps includes the phonon displacement factor and stays below $0.281$.
+
 - **Run command:** `PYTHONPATH=src JAX_PLATFORMS=cpu python -B -m benchmarks.domains.snapshots --sizes 20` (see [Reproduction](#reproduction) for figure, gap, and digitization commands).
 
 [Figure](domains.pdf) · [64 converged states](states.csv) · [site-resolved fields](sites.csv) · [lowest state of each case](lowest.csv) · [pair-map candidates](gaps.csv) · [estimates for stored states](estimates.csv) · [published color bars](fig1b_bars.csv)
@@ -12,7 +16,7 @@ Reproduces unrestricted site-resolved domain states at point P ($g=5$, $T=0.2$, 
 
 [`sublattice.solve_at_filling`](../../src/gaussianx/models/holstein/sublattice.py) iterates the real-space mean-field equations with an independent density, pair field, and displacement on every site. A single chemical potential shifts after each step by half the filling error, fixing the mean filling while leaving all site-resolved fields unconstrained. States are accepted once field residuals fall below $10^{-10}$ and filling error below $10^{-11}$ (largest stored residual: $1.0\times10^{-10}$).
 
-Each case starts from six initial seeds, with all site fields updated freely after the first step:
+For $L\le24$ every case uses the six initial states listed below. All site fields vary freely after the first step.
 
 | Seed | Start |
 |---|---|
@@ -50,7 +54,7 @@ The bulk reference is the wall-free $50\times50$ [common tangent](../coexistence
 - **Phase separation beyond two sublattices:** Domain states beat the uniform superconductor at every size, with a gain that increases with $L$.
 - **Domain-wall cost:** A stripe carries two straight walls of length $L$, giving excess free energy $2\sigma/L$ per site. At $\nu=0.60$, $L\,\Delta f$ spans $0.0918\text{–}0.0936$ across $L=8\text{–}24$ ($\sigma \approx 0.046$); $\nu=0.56$ stripes give $0.0921\text{–}0.0941$ across $L=16\text{–}32$.
 - **Droplet vs. stripe geometry:** At $\nu=0.56$ (superconducting fraction $0.32$), a droplet sits slightly below a stripe ($0.087$ vs. $0.094$ in the same units); at $\nu=0.60$ (fraction $0.54$), the stripe is lower.
-- **Seed spread:** Excluding the uniform seed, converged free energies per case span $2\times10^{-4}\text{–}1.5\times10^{-3}$ (one random seed at $L=24$, $\nu=0.56$ stops $0.0049$ above the rest). Each table row reports the lowest converged energy among the six seeds.
+- **Seed spread:** Excluding the uniform seed, converged free energies per case span $2\times10^{-4}\text{–}1.5\times10^{-3}$ (one random seed at $L=24$, $\nu=0.56$ stops $0.0049$ above the rest). Each row reports the lowest free energy among the converged seeds available for that case, six for $L\le24$ and four for $L=32$.
 
 ## Comparison with the published panels
 
@@ -103,7 +107,7 @@ Each step performs a dense $2L^2\times2L^2$ diagonalization; uniform seeds conve
 
 ## Limits
 
-- **Incomplete $L=32$ seeds:** Random seeds 1–2 at $L=32$, $\nu=0.56$ are pending completion; $L=32$, $\nu=0.60$ is omitted because only its diamond seed completed.
+- The $L=32$ archive includes four initial states at $\nu=0.56$. It omits random seeds 1 and 2 at that filling and all runs at $\nu=0.60$.
 - **Small lattices:** On $4\times4$ at $\nu=0.56$, a random seed failed to converge within 40000 steps and is reported and omitted by the script.
 - **Fixed-point scope:** Damped fixed-point iteration locates locally stable stationary states; exhaustive enumeration of stationary points and ranking shapes separated by less than the seed spread lie outside this method.
 - **Pair-map estimates:** $F_{ii}$ was computed directly for stripe and diamond seeds up to $20\times20$ and estimated from the stored gap ratio for random seeds (which give the lowest energy in four cases). The published contour-level rule is inferred from the density panel geometry.

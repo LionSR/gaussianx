@@ -43,11 +43,12 @@ def solve_at_filling(
     """Iterate `correction(x, model, T, filling, *args) -> (step, residual, (mu, achieved))`.
 
     Convergence requires `residual <= tol` and a filling error within
-    `filling_atol`, both measured on the returned iterate. The chemical
+    `filling_atol`, both measured on the returned iterate. A traced filling
+    outside $(0,1)$ is marked unconverged. The chemical
     potential and filling of that iterate are returned in `aux`.
     """
     _check(T, mixing, max_steps, tol, filling_atol)
-    if not 0 < filling < 1:
+    if not isinstance(filling, jax.core.Tracer) and not 0 < filling < 1:
         raise ValueError("Require 0 < filling < 1.")
     return _solve_at_filling(
         correction,
@@ -67,9 +68,14 @@ def solve_at_filling(
 def _solve_at_filling(
     correction, start, model, T, filling, *args, mixing, tol, filling_atol, max_steps
 ):
+    # A mapped call can contain invalid entries. Evaluate them at a safe
+    # interior point and discard their solutions after the iteration.
+    valid = (0 < filling) & (filling < 1)
+    target = jnp.where(valid, filling, 0.5)
+
     def update(x):
-        step, raw, (mu, achieved) = correction(x, model, T, filling, *args)
-        error = jnp.maximum(raw / tol, jnp.abs(achieved - filling) / filling_atol)
+        step, raw, (mu, achieved) = correction(x, model, T, target, *args)
+        error = jnp.maximum(raw / tol, jnp.abs(achieved - target) / filling_atol)
         # A zero step cannot improve the filling. Stop iterating, but still
         # require both physical checks below, including for the initial state.
         error = jnp.where(dynamics.max_abs(step) == 0, 0.0, error)
@@ -81,9 +87,9 @@ def _solve_at_filling(
     raw, mu, achieved = found.aux
     return replace(
         found,
-        residual=raw,
-        converged=(raw <= tol) & (jnp.abs(achieved - filling) <= filling_atol),
-        aux={"mu": mu, "filling": achieved},
+        residual=jnp.where(valid, raw, jnp.inf),
+        converged=valid & (raw <= tol) & (jnp.abs(achieved - target) <= filling_atol),
+        aux={"mu": jnp.where(valid, mu, jnp.nan), "filling": achieved},
     )
 
 

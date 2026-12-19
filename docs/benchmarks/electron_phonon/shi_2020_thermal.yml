@@ -15,7 +15,7 @@ papers:
     tags: [unconfirmed]
     authors: Shi, Demler & Cirac (2020)
     comparison: Figs. 1–3
-    coverage: Thermal phases and real-space domains. The converged solution lacks the small staggered gap in Fig. 3.
+    coverage: A finite flow time inferred from Fig. 2 accounts for its gap tail. The converged solution lacks the small staggered gap in Fig. 3.
     panels:
       fig1: [a, b]
       fig3: [a, b, c, d]
@@ -45,28 +45,30 @@ notes:
     tags: [s4, c4, convention]
     refs: [fig1(a)]
     body: |-
-      The printed blue curve tracks the raw finite-difference zero $\mu(0.60) - \mu(0.59) = 0$. At low temperature, the true CDW–SC common-tangent endpoint at $\nu = 0.60$ sits up to $0.53$ lower in $g/t$. At $T = 0$, it lies at $g/t = 3.8127$, compared to $4.3364$ for the increment zero. The two criteria merge only above $T/t \approx 0.66$. The printed red curve tracks the uniform pairing temperature from $g/t = 3$ to $6$. Across all 29 red vertices, it sits $0.008$–$0.023$ above the converged pairing onset.
+      The printed blue curve tracks the raw finite-difference zero $\mu(0.60) - \mu(0.59) = 0$. At low temperature, the true CDW–SC common-tangent endpoint at $\nu = 0.60$ sits up to $0.53$ lower in $g/t$. At $T = 0$, it lies at $g/t = 3.8127$, compared to $4.3364$ for the increment zero. On the sampled cuts above $T/t=0.66$ they differ by less than $0.001$ in $g/t$. The printed red curve tracks the uniform pairing temperature from $g/t = 3$ to $6$. Across all 29 red vertices, it sits $0.008$–$0.023$ above the converged pairing onset.
 
   - id: note-compare-the-bare-pair-amplitude-in-fig-1b
-    note: Compare the bare pair amplitude in Fig. 1(b)
+    note: Which pair amplitude is plotted in Fig. 1(b)?
     tags: [s3, c3, convention]
     refs: [fig1(b)]
     body: |-
-      Domain shapes are nearly degenerate: stripes and droplets differ by at most $10^{-3}$ in free energy. Contour calibration shows that the printed pair map plots the bare Gaussian anomalous density $|F_{ii}|$. Our computed maximum of $|F_{ii}|$ is $0.416$–$0.428$. That matches the printed contour level $0.4225 \pm 0.0011$. By contrast, the polaron-dressed pair amplitude $|\langle c_{i\downarrow} c_{i\uparrow} \rangle|$ plotted in `gaussianx` stays at or below $0.281$.
+      At $\nu=0.60$ on $20\times20$, the stripe and diamond solutions differ in free energy by $0.001242\,t$ per site. The maximum spread among nonuniform starts is $0.004851\,t$ on $24\times24$ at $\nu=0.56$.
+
+      If the contours have equal spacing and the colour bar applies to the right panel, they imply a maximum of $0.4225\pm0.0011$. This suggests the bare Gaussian anomalous density $|F_{ii}|$, with computed maxima between $0.416$ and $0.428$. The local pair amplitude including the phonon displacement factor stays below $0.281$. The caption leaves the normalization open.
 
   - id: note-check-convergence-near-the-critical-temperature-in-fig-2
-    note: Check convergence near the critical temperature in Fig. 2
+    note: A finite flow time accounts for the gap above the transition in Fig. 2
     tags: [s3, c3, convergence]
     refs: [fig2]
     body: |-
-      Near $T_c$ ($T/t = 0.205, 0.210, 0.215$), the printed markers retain a tail ($0.0540, 0.0138, 0.0024$) above our converged gaps ($0.03496, 0, 0$). Slow critical relaxation could contribute to this tail. reaching convergence at $T = 0.205$ requires flow time $\tau = 7910$.
+      At $T/t=0.205$ the stationary gap is $0.03496$, while the published circle is at $0.05395$. The covariance flow takes $\tau=7910.2$ to reach a speed of $10^{-12}$. Stopping at $\tau=200$ with a common initial $q=(0.2125,0)$ gives $0.05395$. We inferred both parameters from the gap curve near the transition. The paper does not specify either one.
 
   - id: note-use-a-finite-chemical-potential-increment-in-fig-3b
     note: Use a finite chemical-potential increment in Fig. 3(b)
     tags: [s3, c4, parameters]
     refs: [fig3(b)]
     body: |-
-      Panel (b) matches the finite increment $D = \mu(0.60) - \mu(0.59)$, not the local slope $0.01\,\partial_\nu\mu$. At $g = 5$ and $T = 0.2$, that slope is $-0.06932$, and 38 points have opposite sign from the printed curve.
+      Panel (b) follows the finite increment $D=\mu(0.60)-\mu(0.59)$. At $g/t=5$ and $T/t=0.2$, the scaled local derivative $0.01\,\partial_\nu\mu$ is $-0.06932$. Its sign disagrees with the plotted curve at 36, 1 and 1 temperatures for $g/t=4.3,4.7,5$, respectively.
 
   - id: note-the-staggered-gap-in-fig-3a
     note: The staggered gap in Fig. 3(a)
@@ -80,7 +82,7 @@ notes:
         filling_per_spin: 0.6
       observables: [uniform pairing gap, staggered pairing gap]
     body: |-
-      At $g/t = 4.3$, `gaussianx` gets zero staggered gap (printed: up to $0.0381$). There, the mixed-order branch merges into the uniform root at $\nu_* \approx 0.59945 < 0.60$. At $g/t = 4.7$ and $T/t = 0.2$, our converged gaps are $(1.6091, 0.1098)$ vs. $(1.5906, 0.1288)$ printed.
+      At $g/t = 4.3$, `gaussianx` gets zero staggered gap (printed: up to $0.0381$). At this coupling and $T/t=0.5$, the mixed-order branch merges into the uniform root at $\nu_* \approx 0.59945 < 0.60$. At $g/t = 4.7$ and $T/t = 0.2$, our converged gaps are $(1.6091, 0.1098)$ vs. $(1.5906, 0.1288)$ printed.
     next_check: |-
       Repeat both cuts with the same initial states, continuation steps and stopping tolerances to identify the solution branch.
 
@@ -94,7 +96,7 @@ content:
           description: Real-space coexistence domains
           tags: [compared]
         - refs: [fig2]
-          description: BCS free-energy flow
+          description: Stationary BCS gap and free energy, finite-time comparison and imaginary-time evolution
           tags: [compared]
         - item: Fig. 3(a–d)
           description: Gap, filling and common tangents
@@ -119,7 +121,9 @@ content:
         image: shi_2020_thermal/repro_fig1a_boundaries.webp
         alt: gaussianx Fig. 1(a)
       result: |-
-        **Agreement:** Across all 21 blue vertices, the finite-difference zero $\mu(0.60) - \mu(0.59) = 0$ matches the printed blue curve within $0.0047$ in $g/t$ (median $0.0009$). Lattice checks from $L = 20$ to $80$ shift every boundary by less than $10^{-7}$ for $L \ge 40$. Finite-size effects are negligible.
+        **Agreement:** Across all 21 blue vertices, the finite-difference zero $\mu(0.60) - \mu(0.59) = 0$ matches the printed blue curve within $0.0047$ in $g/t$ (median $0.0009$). At $T/t=0.2,0.5,0.8$, the results for $40\le L\le80$ differ from those at $L=50$ by less than $8.88\times10^{-8}$ in each of the three zeros.
+
+        Ordered continuation stalled 35 times on 23 of the 68 cuts. The solver then used the uniform root. No such step enters the brackets for the zero of the finite increment. The inset displays the chemical-potential curve in Fig. 3(d) with the axes exchanged. We read both figures independently at all 101 fillings.
       details:
         - title: Calculation setup
           body: |-
@@ -140,11 +144,11 @@ content:
         image: shi_2020_thermal/repro_fig1b_domains.webp
         alt: gaussianx Fig. 1(b)
       result: |-
-        **Agreement:** Every non-uniform seed forms coexisting checkerboard CDW (per-spin density $0.08$–$0.92$) and SC domains. On $20 \times 20$, their free energy per site lies $0.0223$ ($\nu = 0.56$) and $0.0080$ ($\nu = 0.60$) below the uniform superconductor. It sits $0.0044$ and $0.0046$ above the bulk common tangent. This excess scales as $1/L$ with domain-wall tension $\sigma \approx 0.046\,t$.
+        On $20\times20$, all nonuniform starts give checkerboard and superconducting domains. The maps show the lowest free energy per site at each filling. Random seed 0 at $\nu=0.56$ and the stripe at $\nu=0.60$ lie $0.0223\,t$ and $0.0080\,t$ below the uniform superconductor, and $0.0044\,t$ and $0.0046\,t$ above the bulk common tangent. Attributing the latter excess to two straight walls of length $L$ gives $\sigma\simeq0.046\,t$ per lattice spacing.
       details:
         - title: Calculation setup
           body: |-
-            `gaussianx` solves unrestricted real-space states at fixed filling for point $P$ ($g/t = 5$, $T/t = 0.2$, $\omega_b/t = 10$). It runs per-spin fillings $\nu = 0.56$ and $0.60$ on $L = 20$, with size scaling across $L = 8$–$32$. The panels show local per-spin density maps, pairing maps, and free-energy scaling against $1/L$.
+            `gaussianx` solves unrestricted real-space states at fixed filling for point $P$ ($g/t = 5$, $T/t = 0.2$, $\omega_b/t = 10$). The size checks run from $L=8$ to 24 for both fillings. At $L=8$ and $\nu=0.60$ three random starts give only a weak checkerboard modulation. At $L=32$ the archive contains four starts, all at $\nu=0.56$. The pairing maps of the calculation include the phonon factor.
 
   - section: Figure 2 — Lattice BCS free-energy flow vs imaginary-time evolution
 
@@ -160,11 +164,19 @@ content:
         image: shi_2020_thermal/repro_fig2_bcs.webp
         alt: gaussianx Fig. 2
       result: |-
-        **Agreement:** FEFVM matches exact $50 \times 50$ BCS to $1.9 \times 10^{-10}$ in gap and $3 \times 10^{-14}$ in free energy. It gives $T_c = 0.205588$, $|\Delta_s(0)| = 0.376089$, and shifted free energy $f(0) - U/4 = -1.638860$. Against marker centers extracted from the source PDF, shifted free energies agree to $1.6 \times 10^{-6}$ at all 60 markers, and gaps to $1.7 \times 10^{-5}$ through $T/t = 0.195$. Only the five zoom markers are stored (in `bcs.py`); the full extraction is not, so the 60-marker figures cannot be rechecked from the repository. Both ITVM inset curves agree with extracted vertices within $1.9 \times 10^{-5}$ in gap and $9 \times 10^{-7}$ in free energy; those vertices are not stored either, so the inset comparison cannot be rechecked.
+        The stationary free-energy flow agrees with the independent gap equation on $50\times50$ sites to $1.82\times10^{-10}$ in the gap and $2.63\times10^{-14}$ in the free energy per site. The pairing instability occurs at $T_c/t=0.205587588$. The gap vanishes above it, while Fig. 2(a) retains a small tail.
+
+        **Published gap.** The equilibrium calculation agrees with 53 of the 61 finite-lattice circles and 35 of the 42 bulk vertices. A finite flow time describes all 103 readings. We chose the initial value and stopping time by comparing eight circles near the transition. This explains how the tail can arise without establishing which procedure the authors used.
+
+        **Free energy and imaginary time.** All 114 main-panel free-energy readings and all 1,755 inset readings agree within the coordinate tolerances. The main panel plots $f-U/4$. The table also gives the physical free energy $f$.
       details:
-        - title: Calculation setup
+        - title: How the flow time was inferred
           body: |-
-            `gaussianx` runs both FEFVM and the imaginary-time variational method (ITVM) on the half-filled $50 \times 50$ attractive Hubbard lattice ($U/t = -2$, $T/t \in [0, 0.30]$). ITVM uses symmetry-breaking fields $\epsilon = 10^{-8}$ and $10^{-12}$.
+            The half-filled periodic square lattice has $U/t=-2$. In the spin-singlet block write $\Gamma_f=(I+r\cdot\boldsymbol{\sigma})/2$ with $r=q\tanh(|q|)/|q|$. The equilibrium runs start at $q=(0.1,0)$ and stop at $\max_k|\dot r_k|\le10^{-12}$.
+
+            We also evolved 21 initial amplitudes to 30 times, refining the grid near the best fit at $T/t=0.195,0.200,\ldots,0.230$. The largest gap discrepancy at these eight temperatures is smallest for $q(0)=(0.2125,0)$ and $\tau=200$. At that time the speed reaches $2.91\times10^{-4}$ near the transition. Halving the time step from $0.2$ changes the gap by less than $4.85\times10^{-7}$.
+
+            The imaginary-time runs use $\epsilon=10^{-8}$ and $10^{-12}$, starting from the maximally mixed state. We compare symbol centres and line vertices separately. A symbol and a vertex can represent the same value. We allow the tick residual plus $0.005$ PDF point for rounding, without adding the symbol radius or line thickness.
 
   - section: Figure 3(a,b) — Temperature cuts of gaps and filling response
 
@@ -203,9 +215,11 @@ content:
         image: shi_2020_thermal/repro_fig3cd_coexistence.webp
         alt: gaussianx Fig. 3(c,d)
       result: |-
-        **Agreement:** Across ten matched fillings ($\nu = 0.51$–$0.60$), maximum deviations from the vector curves are $8.3 \times 10^{-4}$ for $\Delta_0$ and $5.1 \times 10^{-4}$ for $\Delta_\pi$. Deviations are $2.9 \times 10^{-4}$ for $\mu$ and $4.0 \times 10^{-5}$ for $f_s$. At $\nu = 0.60$, we get $\mu = -4.792552$ vs. $-4.792562$ digitized.
+        The original overlay covers $\nu=0.51,\ldots,0.60$. On these ten fillings the largest differences are $8.3\times10^{-4}$ in $\Delta_0$, $5.1\times10^{-4}$ in $\Delta_\pi$, $2.9\times10^{-4}$ in $\mu$ and $4.0\times10^{-5}$ in $f_s$. The gap uses $V_{ii}F_{ii}$ of the Gaussian factor. Exchanging the checkerboard origins reverses the sign of $\Delta_\pi$. We use opposite origins to compare the two curves.
 
-        **Scope & limits:** The reoptimized two-phase common tangent joins $\nu_{\mathrm{CDW}} = 0.500005$ to $\nu_{\mathrm{SC}} = 0.686336$, with particle–hole partner $0.313664$ to $0.499995$. This matches the tangent from the printed vector curves ($0.314$ and $0.686 \pm 0.001$) and refines the text's rough $0.35$–$0.65$ range. Every mixed-order state has $d\mu/d\nu < 0$ and sits above the two-phase line, by $0.0151$ in grand potential at the crossing.
+        **All fillings.** The [full comparison](https://github.com/LionSR/gaussianx/blob/main/benchmarks/coexistence/filling_curve.pdf) covers 101 fillings. It shows larger differences near the endpoints. At $\nu=0.01$ the uniform gap is $0.19983\,t$, against $0.34313\,t$ in Fig. 3(c). At $\nu=0.50$ particle–hole symmetry fixes $\mu/t=-5$, inside the horizontal segment of the Fig. 1(a) inset. The isolated vertex at the same filling in Figs. 1(a) and 3(d) gives $\mu/t=-4.1125$. The saturated limits have no finite chemical potential at $T>0$.
+
+        **Scope & limits:** The reoptimized two-phase common tangent joins $\nu_{\mathrm{CDW}} = 0.500005$ to $\nu_{\mathrm{SC}} = 0.686336$, with particle–hole partner $0.313664$ to $0.499995$. This is consistent with the outer endpoints from the printed vector curves ($0.314$ and $0.686 \pm 0.001$) and refines the text's rough $0.35$–$0.65$ range. The 34 computed mixed-order solutions have $d\mu/d\nu<0$ and lie above the two-phase line. The mixed saddle at the crossing has an excess grand potential of $0.0151\,t$ per site.
       details:
         - title: Calculation setup
           body: |-
@@ -222,7 +236,7 @@ content:
         **gaussianx extension & limits:**
 
         - **Setup:** On the $50 \times 50$ lattice, `gaussianx.observable.response` runs matrix-free implicit-response checks. Left: local checkerboard stiffness $(\partial b/\partial r)_\nu$ at $g/t = 4.3, \nu = 0.60$. Middle: local slope $\partial_\nu\mu$ versus finite secant $[\mu(0.60) - \mu(0.59)]/0.01$. Right: six reoptimized CDW–SC common-tangent intervals at $g/t = 4.3, 4.7, 5$ and $T/t = 0.2, 0.5$.
-        - **Agreement:** Implicit GMRES derivatives match extrapolated centered finite differences to $1.6 \times 10^{-10}$ (mixed) and $8.6 \times 10^{-9}$ (uniform SC), with an order-of-magnitude lower runtime. Along $g/t = 4.3$ and $\nu = 0.60$, the uniform state keeps positive local stiffness across $T/t \in [0.20, 0.63]$. Its minimum is $8.585 \times 10^{-4}$ near $T/t = 0.5379$. Yet the common-tangent mixture lowers free energy by $2.42 \times 10^{-3}\,t$ at $T = 0.2$ and $1.05 \times 10^{-3}\,t$ at $T = 0.5$.
+        - **Agreement:** At $g/t=5$, $T/t=0.2$ and $\nu=0.60$, the relative differences between the full implicit derivatives and extrapolated centered differences are $1.6\times10^{-10}$ (mixed) and $8.6\times10^{-9}$ (uniform SC). The corresponding elapsed-time ratios of a single finite-difference pair to the implicit calculation are $11.2$ and $7.75$ ([timings](https://github.com/LionSR/gaussianx/blob/main/benchmarks/response/README.md)). Along $g/t = 4.3$ and $\nu = 0.60$, the uniform state keeps positive local stiffness across $T/t \in [0.20, 0.63]$. Its minimum is $8.585 \times 10^{-4}$ near $T/t = 0.5379$. Yet the common-tangent mixture lowers free energy by $2.42 \times 10^{-3}\,t$ at $T = 0.2$ and $1.05 \times 10^{-3}\,t$ at $T = 0.5$.
         - **Scope & limits:** This extension has no published counterpart. It separates local spinodal stability from global two-phase coexistence on the $50 \times 50$ lattice in arXiv:1912.11907.
 
 comparison:
@@ -232,31 +246,43 @@ comparison:
   rows:
     - target: "1"
       calculation: >-
-        [Six reoptimized CDW–SC intervals](response/CHARGE.md) and [local checkerboard
-        stiffness](response/charge.pdf) on $50\times50$
+        [Boundary criteria](coexistence/boundaries/criteria.csv), [transitions](coexistence/boundaries/transitions.csv)
+        and [sizes](coexistence/boundaries/sizes.csv) with [blue](coexistence/boundaries/fig1_blue.csv)
+        and [red](coexistence/boundaries/fig1_red.csv) source vertices and the
+        [blue](coexistence/boundaries/blue.csv) and [red](coexistence/boundaries/red.csv) differences.
+        [Common tangents](coexistence/cuts.csv), [charge response](response/charge.csv) and
+        [stiffness](response/softening.csv). [Real-space candidates](domains/states.csv),
+        [local fields](domains/sites.csv), [minima](domains/lowest.csv), [pairing](domains/gaps.csv),
+        [estimated amplitudes](domains/estimates.csv) and [colour bars](domains/fig1b_bars.csv).
       limits: >-
-        [Three boundary criteria on 68 temperature cuts](coexistence/boundaries/README.md) with
-        [overlay](coexistence/boundaries/fig1.pdf): the blue stroke tracks the sign change of
-        $\mu(0.60)-\mu(0.59)$ within $0.005$ in $g/t$, whereas the common-tangent endpoint lies up to
-        $0.53$ lower. The red stroke lies $0.008$–$0.023$ above the uniform pairing temperature.
-        [Unrestricted real-space states at fixed filling](domains/README.md) on $8\times8$ to
-        $32\times32$ with [maps](domains/domains.pdf): CDW and SC domains match Fig. 1(b), lying
-        $0.022$ and $0.008$ below the uniform state on $20\times20$; candidate domain shapes are
-        near-degenerate, and the dressed pair amplitude reaches $0.28$ against a published color bar
-        near $0.35$.
+        The blue curve follows a finite increment. The red curve is above the pairing onset
+        by $0.008$–$0.023$ in $T/t$. The $20\times20$ domain comparison is qualitative.
+        The pairing convention inferred from the bar in Fig. 1(b) remains uncertain.
     - target: "2"
       calculation: >-
-        [BCS, projected free-energy flow and ITVM](shi_bcs/README.md), [figure](shi_bcs/fig2.pdf) and
-        [data](shi_bcs/fig2.csv)
+        [BCS, free-energy flow and ITVM](shi_bcs/README.md), [figure](shi_bcs/fig2.pdf),
+        [computed values](shi_bcs/fig2.csv), [published readings](shi_bcs/published_fig2.csv),
+        [pointwise differences](shi_bcs/comparison.csv) and [time and initial value scan](shi_bcs/finite_time.csv)
       limits: >-
-        Compared to marker centers extracted from the PDF; only the five zoom markers are stored. The
-        gap tail near the transition differs from the converged branch even when free energies agree.
+        The stationary gap disagrees with 15 readings near the transition. The finite-time fit
+        uses parameters inferred from the plotted gap. They are absent from the paper.
     - target: "3"
       calculation: >-
-        [56 uniform points](filling/grid.csv), [34 mixed-order solutions and digitized
-        comparison](coexistence/profile.pdf) and [independent flow](holstein/README.md)
+        [Uniform solutions](filling/grid.csv), [continued branch](coexistence/profile.csv),
+        [stationary states](coexistence/stationary.csv), [original samples](coexistence/fig3_samples.csv),
+        [all published fillings](coexistence/published_filling.csv),
+        [computed branches](coexistence/stationary_filling.csv),
+        [all differences](coexistence/filling_comparison.csv) and [figure](coexistence/filling_curve.pdf).
+        [Temperature paths](temperature/cuts.csv), [published curves](temperature/fig3_samples.csv)
+        and [branch merger](temperature/merger.csv).
       limits: >-
         [363 temperature roots and control paths](temperature/README.md) with [778 published
         points](temperature/comparison.pdf) and [implicit response](response/README.md). The small
         staggered gap at $g/t=4.3$ is absent from our converged branch, and the plotted response fits
         a finite increment more closely than a derivative.
+audit:
+  date: 2026-12-19
+  by: OpenAI Codex (GPT-6)
+  verdict: passed
+  report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/shi_2020_thermal.md
+  digest: sha256:4ddc63b88bde7542
