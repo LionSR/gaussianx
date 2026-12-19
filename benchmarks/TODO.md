@@ -17,6 +17,9 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
 - [ ] **[Hackl, Bianchi, Modak & Rigol (2018) · Figs. 1–2, 4–6](https://sirui-lu.com/gaussianx/benchmarks/bosonic_geometry/hackl_2018_entanglement_production/#hackl-2018-fig-2)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-hackl-digitized-curves)<br>
      Report the largest difference from the saved trajectories. The present comparison is by eye.
 
+- [ ] **[Schmidt et al. (2018) · Figs. 3, 7–10, 12–16, 18–20](https://sirui-lu.com/gaussianx/benchmarks/polarons/schmidt_2018_fermi_fda/#figure-3-scattering-phase-shift-in-the-three-interaction-regimes)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-schmidt-fda-digitized-curves)<br>
+     Report the largest difference from the computed curves. The present comparison is by eye.
+
 - [ ] **[Knörzer et al. (2021) · Fig. 1(b)](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/knoerzer_2021_ions/#note-compare-squared-frequencies-and-check-the-stiffness-in-fig-1b)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-knoerzer-stiffness)<br>
     **Inferred** **Settings** **Convention** Identify the quantity and coefficient used by the original plotting code.
 
@@ -234,6 +237,9 @@ Each open question links to the comparison and the evidence needed to resolve it
 
 - [ ] **[Gaussian geometry · Individual phase trajectories in Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/bosonic_geometry/foundations_u3/#note-individual-phase-trajectories-in-fig-4)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-hamiltonian-phase-traces)<br>
     **Sampling** **Missing input** Replay the original Hamiltonians, or regenerate them from the seed and sampling rule, to compare the phases point by point.
+
+- [ ] **[Heavy impurities · Fixed scale of the bottom-of-band weights in Fig. 11(e, f)](https://sirui-lu.com/gaussianx/benchmarks/polarons/schmidt_2018_fermi_fda/#note-fixed-scale-of-the-bottom-of-band-weights-in-fig-11e-f)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-schmidt-fda-bottom-band-scale)<br>
+    **S3** **C4** **Inferred** **Missing input** **Convention** Compare only ratios or slopes of the weights in Fig. 11(e, f), or obtain the authors' rescaling of $\tilde C_\alpha$.
 
 - [ ] **[Hubbard spectra · The pairing entry in Table I](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/kraus_osborne_2012_dispersion/#note-the-pairing-entry-in-table-i)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-hubbard-pairing-average)<br>
     **S3** **C4** **Convention** Evaluate all three columns from the original pairing matrix and averaging code.
