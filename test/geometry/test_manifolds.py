@@ -1,4 +1,4 @@
-"""Manifold protocol: retractions, Riemannian gradients, across state families."""
+"""Manifold protocol: retractions and Riemannian gradients across state families."""
 
 import math
 
