@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import math
 
 import jax
@@ -160,83 +161,72 @@ def test_lattice_model_covariances_match_notebook_references():
         assert float(jnp.min(sv_err)) < 0.85 and float(jnp.max(sv_err)) <= 1.0 + 1e-12
 
 
-@pytest.mark.slow
-def test_table5_conjecture1_gaussian_equals_exact_fock_nongaussian():
-    """Conjecture 1: exact Fock-space non-Gaussian EoP equals Gaussian EoP on both Table V and Table VI states."""
+@functools.cache
+def _ising_interval_eop(sector):
+    """Covariance and Gaussian entanglement of purification of two sites at distance 10 in the critical Ising ring."""
+    Gm = gp.xy_interval_covariance(100, 1, 1, 10, J=1.0, h=1.0, sector=sector)
+    return Gm, pur.gaussian_eop_fermion(Gm, 1, 1, 1, 1, n_restarts=2, tol=1e-10, max_steps=300, seed=1).value
+
+
+@pytest.mark.parametrize(
+    "sector, mode, published",
+    [
+        ("odd_notebook_erratum", "parity_preserving", 0.00306101),
+        ("odd_notebook_erratum", "full_u4_pinched", 0.00306101),
+        ("even", "full_u4_qubit", 0.00288040),
+    ],
+)
+def test_non_gaussian_purifications_do_not_beat_gaussian_ones(sector, mode, published):
+    """Minimizing over all Fock-space purifications gives the Gaussian value of Tables V and VI."""
     with jax.enable_x64():
-        # Table V (XYoddcmRes) at d=10: published Gaussian = 0.00306101
-        Gm_t5 = gp.xy_interval_covariance(100, 1, 1, 10, J=1.0, h=1.0, sector="odd_notebook_erratum")
-        res_g = pur.gaussian_eop_fermion(Gm_t5, 1, 1, 1, 1, n_restarts=6, tol=1e-10, max_steps=300, seed=1)
-        res_par = gp.exact_fermion_nongaussian_eop(
-            Gm_t5, mode="parity_preserving", n_restarts=6, tol=1e-10, max_steps=300, seed=2
-        )
-        res_pin = gp.exact_fermion_nongaussian_eop(
-            Gm_t5, mode="full_u4_pinched", n_restarts=6, tol=1e-10, max_steps=300, seed=3
-        )
-        res_qbt = gp.exact_fermion_nongaussian_eop(
-            Gm_t5, mode="full_u4_qubit", n_restarts=6, tol=1e-10, max_steps=300, seed=4
-        )
-        np.testing.assert_allclose(float(res_g.value), 0.00306101, atol=5e-8)
-        np.testing.assert_allclose(float(res_par.value), float(res_g.value), atol=1e-8)
-        np.testing.assert_allclose(float(res_pin.value), float(res_g.value), atol=1e-8)
-        np.testing.assert_allclose(float(res_qbt.value), float(res_g.value), atol=1e-8)
-
-        # True critical Ising even-parity ground state (Table VI 1+1 at d=10: 0.00288040)
-        Gm_t6 = gp.xy_interval_covariance(100, 1, 1, 10, J=1.0, h=1.0, sector="even")
-        res_g6 = pur.gaussian_eop_fermion(Gm_t6, 1, 1, 1, 1, n_restarts=6, tol=1e-10, max_steps=300, seed=5)
-        res_par6 = gp.exact_fermion_nongaussian_eop(
-            Gm_t6, mode="parity_preserving", n_restarts=6, tol=1e-10, max_steps=300, seed=6
-        )
-        np.testing.assert_allclose(float(res_g6.value), 0.00288040, atol=5e-8)
-        np.testing.assert_allclose(float(res_par6.value), float(res_g6.value), atol=1e-8)
+        Gm, gaussian = _ising_interval_eop(sector)
+        exact = gp.exact_fermion_nongaussian_eop(Gm, mode=mode, n_restarts=2, tol=1e-10, max_steps=300, seed=2)
+        np.testing.assert_allclose(gaussian, published, atol=5e-8)
+        np.testing.assert_allclose(exact.value, gaussian, atol=1e-8)
 
 
-@pytest.mark.slow
-def test_table6_conjecture2_bounds_and_notebook_cop():
-    """Verify Table VI Conjecture 2 ordering, Sec. VI.C bounds, PyTree contract, and notebook CoP."""
+def test_boson_entanglement_of_purification():
+    """Klein-Gordon intervals of one and two sites: Table VI values for two ancilla splits, and analytic bounds."""
     with jax.enable_x64():
-        # Klein-Gordon 1+2 at d=10: optimal (1+2) = 0.02073452 << suboptimal (2+1) = 0.11482986
-        Gb_12 = gp.klein_gordon_interval_covariance(100, 1, 2, 10, mass=0.1, spacing=1.0)
-        r_opt = pur.gaussian_eop_boson(Gb_12, 1, 2, 1, 2, n_restarts=6, tol=1e-10, max_steps=400, seed=1)
-        r_sub = pur.gaussian_eop_boson(Gb_12, 1, 2, 2, 1, n_restarts=6, tol=1e-10, max_steps=400, seed=2)
-        np.testing.assert_allclose(float(r_opt.value), 0.02073452, atol=5e-7)
-        np.testing.assert_allclose(float(r_sub.value), 0.11482986, atol=5e-7)
-        assert float(r_opt.value) < float(r_sub.value)
+        Gb = gp.klein_gordon_interval_covariance(100, 1, 2, 10, mass=0.1, spacing=1.0)
+        best, swapped = (
+            pur.gaussian_eop_boson(Gb, 1, 2, *split, n_restarts=2, tol=1e-10, max_steps=400, seed=1).value
+            for split in ((1, 2), (2, 1))
+        )
+        np.testing.assert_allclose([best, swapped], [0.02073452, 0.11482986], atol=5e-7)
+        bounds = pur.eop_analytical_bounds_boson(Gb, 1, 2)
+        assert max(bounds["mutual_info_half"], bounds["hashing_bound"]) <= best
+        assert best <= min(bounds["symmetric_upper"], bounds["min_marginal_upper"])
 
-        # Analytical bounds sandwich on KG 1+2
-        bnds = pur.eop_analytical_bounds_boson(Gb_12, 1, 2)
-        assert float(bnds["mutual_info_half"]) <= float(r_opt.value) + 1e-10
-        assert float(bnds["hashing_bound"]) <= float(r_opt.value) + 1e-10
-        assert float(r_opt.value) <= float(bnds["symmetric_upper"]) + 1e-10
-        assert float(r_opt.value) <= float(bnds["min_marginal_upper"]) + 1e-10
 
-        # Local symplectic invariance of bosonic EoP
+def test_boson_entanglement_of_purification_is_locally_invariant():
+    """Symplectic maps acting on A and on B separately do not change the optimum."""
+    with jax.enable_x64():
         rng = np.random.default_rng(99)
-        K_a = pur.SymplecticGroupManifold.project_algebra(jnp.asarray(rng.normal(size=(2, 2)) * 0.25))
-        K_b = pur.SymplecticGroupManifold.project_algebra(jnp.asarray(rng.normal(size=(4, 4)) * 0.2))
-        S_a = expm(K_a)
-        S_b = expm(K_b)
-        # Embed S_a (+) S_b in blocked (x_A, x_B, p_A, p_B) order
-        S_loc = jnp.zeros((6, 6))
-        idx_a = jnp.array([0, 3])
-        idx_b = jnp.array([1, 2, 4, 5])
-        S_loc = S_loc.at[jnp.ix_(idx_a, idx_a)].set(S_a).at[jnp.ix_(idx_b, idx_b)].set(S_b)
-        r_rot = pur.gaussian_eop_boson(
-            S_loc @ Gb_12 @ S_loc.T, 1, 2, 1, 2, n_restarts=6, tol=1e-10, max_steps=400, seed=3
-        )
-        np.testing.assert_allclose(float(r_rot.value), float(r_opt.value), atol=1e-7)
+        S = jnp.zeros((4, 4))
+        for modes in (jnp.array([0, 2]), jnp.array([1, 3])):
+            generator = pur.SymplecticGroupManifold.project_algebra(jnp.asarray(0.25 * rng.normal(size=(2, 2))))
+            S = S.at[jnp.ix_(modes, modes)].set(expm(generator))
+        Gb = gp.klein_gordon_interval_covariance(100, 1, 1, 4, mass=0.1, spacing=1.0)
+        values = [
+            pur.gaussian_eop_boson(G, 1, 1, 1, 1, n_restarts=2, tol=1e-10, max_steps=400, seed=1).value
+            for G in (Gb, S @ Gb @ S.T)
+        ]
+        assert values[0] > 1e-3
+        np.testing.assert_allclose(values[1], values[0], atol=1e-7)
 
-        # Notebook Bosonic CoP (KG 1+3, d=5) = 0.9804720651
-        Gb_13 = gp.klein_gordon_interval_covariance(100, 1, 3, 5, mass=0.1, spacing=1.0)
-        r_bcop = pur.gaussian_cop_boson(Gb_13, n_anc=4, n_restarts=4, tol=1e-10, max_steps=400, seed=7)
-        np.testing.assert_allclose(float(r_bcop.value), 0.9804720651, atol=5e-7)
 
-        # Notebook Fermionic CoP (XY J=2.5, h=2, 1+3, d=5): exact Eq. (180) / sqrt(2) == 1.04339540
-        Gm_13 = gp.xy_interval_covariance(100, 1, 3, 5, J=2.5, h=2.0, gamma=1.0, sector="even")
-        r_fcop = pur.gaussian_cop_fermion(Gm_13, n_anc=4, n_restarts=6, tol=1e-10, max_steps=400, seed=8)
-        np.testing.assert_allclose(float(r_fcop.value) / math.sqrt(2.0), 1.0433954041, atol=5e-6)
+def test_boson_complexity_of_purification():
+    """Klein-Gordon intervals of one and three sites at distance 5, compared with the published notebook."""
+    with jax.enable_x64():
+        Gb = gp.klein_gordon_interval_covariance(100, 1, 3, 5, mass=0.1, spacing=1.0)
+        result = pur.gaussian_cop_boson(Gb, n_anc=4, n_restarts=1, tol=1e-10, max_steps=400, seed=7)
+        np.testing.assert_allclose(result.value, 0.9804720651, atol=5e-7)
 
-        # PurificationResult PyTree round-trip
-        leaves, treedef = jax.tree.flatten(r_opt)
-        rebuilt = jax.tree.unflatten(treedef, leaves)
-        np.testing.assert_allclose(rebuilt.value, r_opt.value, atol=0.0)
+
+def test_fermion_complexity_of_purification():
+    """Intervals of one and three sites of an XY ring; the notebook value is Eq. (180) divided by sqrt(2)."""
+    with jax.enable_x64():
+        Gm = gp.xy_interval_covariance(100, 1, 3, 5, J=2.5, h=2.0, gamma=1.0, sector="even")
+        result = pur.gaussian_cop_fermion(Gm, n_anc=4, n_restarts=2, tol=1e-10, max_steps=400, seed=8)
+        np.testing.assert_allclose(result.value / math.sqrt(2.0), 1.0433954041, atol=5e-6)

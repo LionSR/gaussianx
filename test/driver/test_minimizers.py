@@ -161,35 +161,45 @@ def test_minimizer_classes_fermion_lbfgs_precond_and_vmap():
         assert_allclose(batched.value.Delta_R[:, 0], -shifts, atol=1e-9)
 
 
-def test_lcgs_minimizer_classes_and_gaussian_mixture_unified():
-    """VarPro, GreedyFED, BoutinBauer, and GaussianMixture work cleanly via minimizers.minimize -> SolveResult."""
-    with jax.enable_x64():
-        lat = ng.lattice.PeriodicLattice.chain(4)
-        t_mat = lat.hopping_matrix(t=1.0)
-        adj = lat.adjacency_matrix()
-        H = operator.fermion_quadratic_word(t_mat) + operator.fermion_density_density_word(1.0 * adj)
+def test_superposition_and_mixture_minimizers_descend_through_minimize():
+    """Two determinants reach the exact ground state of two fermions on a ring, and a mixture lowers its free energy."""
+    lat = ng.lattice.PeriodicLattice.chain(4)
+    hopping = lat.hopping_matrix(t=1.0)
+    H = operator.fermion_quadratic_word(hopping) + operator.fermion_density_density_word(lat.adjacency_matrix())
+    T = 0.5
+    solvers = (
+        minimizers.VarPro(tol=1e-6, max_steps=40, lr=0.1),
+        minimizers.GreedyFED(tol=1e-6, max_steps=40, lr=0.1, target_branches=2),
+        minimizers.BoutinBauer(tol=1e-6, max_steps=40, lr=0.1, target_branches=2, grow_every=15),
+    )
 
-        sk0 = vqs.SlaterKet.fermi_sea(t_mat, n_occ=2)
-        sk1 = sk0.perturb(jax.random.PRNGKey(9), scale=0.35, unitary=True)
-        gsum = vqs.GaussianSum.from_branches(jnp.array([0.8, 0.2]), [sk0, sk1]).normalize()
-        E0 = float(gsum.expect(H))
+    @jax.jit
+    def solve(key):
+        sea = vqs.SlaterKet.fermi_sea(hopping, n_occ=2)
+        branches = [sea, sea.perturb(key, scale=0.35, unitary=True)]
+        ket = vqs.GaussianSum.from_branches(jnp.array([0.8, 0.2]), branches).normalize()
+        mixture = vqs.GaussianMixture.from_weights(jnp.array([0.6, 0.4]), branches)
+        results = [minimizers.minimize(H, ket, solver=solver) for solver in solvers]
+        relaxed = minimizers.minimize(H, mixture, solver="riemannian_bb", T=T, tol=1e-6, max_steps=60)
+        return (
+            results,
+            [res.value.expect(H) for res in results],
+            mixture.expect(H) - T * mixture.entropy(),
+            relaxed,
+            relaxed.value.expect(H),
+            relaxed.value.entropy(),
+        )
 
-        for solver in (
-            minimizers.VarPro(tol=1e-6, max_steps=40, lr=0.1),
-            minimizers.GreedyFED(tol=1e-6, max_steps=40, lr=0.1, target_branches=2),
-            minimizers.BoutinBauer(tol=1e-6, max_steps=40, lr=0.1, target_branches=2, grow_every=15),
-        ):
-            res = minimizers.minimize(H, gsum, solver=solver)
-            assert isinstance(res, minimizers.SolveResult)
-            assert float(res.objective) <= E0 + 1e-10
-            assert res.value.n_branches == 2
-
-        gmix = vqs.GaussianMixture.from_weights(jnp.array([0.6, 0.4]), [sk0, sk1])
-        T = 0.5
-        F0 = float(gmix.expect(H) - T * gmix.entropy())
-        res_mix = minimizers.minimize(H, gmix, solver="riemannian_bb", T=T, tol=1e-6, max_steps=60)
-        assert isinstance(res_mix, minimizers.SolveResult)
-        assert float(res_mix.objective) <= F0 + 1e-10
+    results, energies, F_start, relaxed, E, S = solve(jax.random.PRNGKey(9))
+    for res, energy in zip(results, energies, strict=True):
+        assert isinstance(res, minimizers.SolveResult)
+        # t = V = 1 on four sites: E = (1 - sqrt(17)) / 2.
+        assert_allclose([res.objective, energy], 0.5 * (1.0 - 17.0**0.5), atol=1e-8)
+        assert res.value.n_branches == 2
+    assert isinstance(relaxed, minimizers.SolveResult)
+    assert relaxed.objective < F_start - 1e-3
+    assert_allclose(relaxed.objective, E - T * S, atol=1e-12)
+    assert S > 0.5  # at T = 0.5 both determinants stay populated
 
 
 def test_lbfgs_screened_finds_the_lowest_basin_and_batches():

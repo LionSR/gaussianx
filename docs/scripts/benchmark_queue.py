@@ -5,19 +5,28 @@ import re
 from typing import Annotated, Literal, get_args
 
 import msgspec
-from benchmark_contributions import Credits, check_credits, load_contributions
+from benchmark_contributions import (
+    Credits,
+    check_credits,
+    finding_sources,
+    load_contributions,
+)
 from benchmark_data import (
     DATA,
     anchor,
+    check_refs,
     check_tags,
     item_tags,
     ledgers,
     matching_rows,
     notes,
+    observations,
     queue_tags,
     read,
     reference,
     resolved,
+    row_anchor,
+    rows,
     tag_config,
     target_label,
     targets,
@@ -160,7 +169,11 @@ def _setting(value, measurements: dict):
 
 def _anchors(page: dict) -> set[str]:
     ids = {anchor(note) for note in notes(page)}
+    ids.update(entry["id"] for note in notes(page) for entry in observations(note))
+    ids.update(row_anchor(row) for row in rows(page))
     for block in page["content"]:
+        if "table" in block:
+            ids.add(block["table"]["id"])
         if "section" in block:
             ids.add(block.get("id") or slugify(block["section"], "-"))
             ids.update(block.get("aliases", []))
@@ -255,6 +268,7 @@ def build_queue(pages: dict, data: dict, protocol: dict) -> dict:
         try:
             json.dumps(task, allow_nan=False)
             sources = _sources(page, task.pop("refs"))
+            check_refs(page, {"refs": list(sources)})
             affected = matching_rows(page, list(sources))
             if any(ledgers(page)):
                 for ref in sources:
@@ -263,9 +277,9 @@ def build_queue(pages: dict, data: dict, protocol: dict) -> dict:
             if kind != "question":
                 check_tags(task, "task", key)
             linked = {
-                name: measurement
-                for name, measurement in page.get("measurements", {}).items()
-                if any(measurement in row.get("limits", []) for row in affected)
+                measurement["id"]: measurement
+                for row in affected
+                for measurement in row.get("limits", [])
             }
             for group in ("baseline", "target"):
                 for name, value in task.get(group, {}).items():
@@ -325,6 +339,8 @@ def queue(pages: dict) -> dict:
     data = build_queue(pages, read(DATA / "queue.yml"), read(DATA / "protocol.yml"))
     for key, entries in load_contributions(data["tasks"]).items():
         data["tasks"][key]["contributions"] = entries
+    for page in pages.values():
+        finding_sources(page, data["tasks"])
     return data
 
 

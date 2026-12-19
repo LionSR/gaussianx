@@ -59,20 +59,23 @@ measurements:
   pulse: { metric: sites-per-lead, local: 60, paper: 100 }
 
 notes:
-  - note: Use the couplings shown in the four panels of Fig. 6
+  - id: note-use-the-couplings-shown-in-the-four-panels-of-fig-6
+    note: Use the couplings shown in the four panels of Fig. 6
     tags: [s3, c4, parameters]
     refs: [fig6, eq45]
     body: |-
       [Section III.D][seciiid] of [arXiv:1904.00932](https://arxiv.org/abs/1904.00932) describes two panels (6a and 6b) at couplings $g = 0.2$ and $g = 0.4$, quoting $\tilde{\varepsilon}_d \approx -0.40, -0.06$ and $\alpha \approx 0.02, 0.08$. The published figure `SFwithphonon.pdf` instead shows four panels (a)–(d) labeled $g = 0.3$ (a, b) and $g = 0.8$ (c, d). Evaluating [Eq. (45)][eq45] at $g = 0.3$ and $g = 0.8$ matches every peak height, asymmetric Hubbard sideband, and 1-phonon shake-off box in `SFwithphonon.pdf`. It also matches the lifted empty-dot resonance at $\omega \approx +1.80$, which comes from $\tilde{\varepsilon}_d - \Delta_R^{\mathsf{T}} G_\lambda$.
 
-  - note: Control spin fluctuations and check the lead length in Figs. 8–11
+  - id: note-control-spin-fluctuations-and-check-the-lead-length-in-figs-811
+    note: Control spin fluctuations and check the lead length in Figs. 8–11
     tags: [size]
     refs: [fig8, fig9, fig10, fig11]
     body: |-
       1. **Operator-variance penalty in the Kondo regime:** Under TDVP, the parity-reduced Gaussian manifold does not automatically conserve spin-resolved electron numbers $\hat N_\sigma$. Without a penalty, Kondo evolution ($U = 1$) accumulates drift $\Delta N_{\mathrm{tot}} \approx 6.5\times 10^{-3}$. That drift is comparable to $N_{\mathrm{tran}}$ itself and lowers peak currents by $\sim 20\%$. A mean-only penalty $\frac{\Lambda}{2}(\langle \hat N_\sigma\rangle - \bar N_\sigma)^2$ fails because it generates only conservative phase rotations. Instead, we apply the operator-variance penalty from Eq. [(60)][eq60] and Appendix D: $H_\Lambda = \Lambda\big[\langle(\hat N_\uparrow - \bar N_\uparrow)^2\rangle + \langle(\hat N_\downarrow - \bar N_\downarrow)^2\rangle\big]$. We also relax the equilibrium initial state under the same $H + H_\Lambda$. This suppresses spurious $t = 0$ ringing ($|I(t < 3)| \le 1.5\times 10^{-6}$), cuts number drift to $\Delta N_{\mathrm{tot}} \le 1.0\times 10^{-4}$, and reproduces the published peak currents and $Q_{\max}$.
       2. **Finite-size $1/L_{\mathrm{lead}}$ shift in Kondo $N_{\mathrm{tran}}$:** On even-length leads, the $m_z = 0$ spin-singlet sector has an $O(1/L_{\mathrm{lead}})$ chemical-potential offset ($n_d(0) = 1.029$ at $L_{\mathrm{lead}} = 60$ versus $1.013$ at $L_{\mathrm{lead}} = 100$ for $g = 0$). In the wide-band particle–hole-symmetric limit, $N_{\mathrm{tran}}$ vanishes in the Kondo regime. The finite-size offset therefore lifts the linear slopes of Figs. [9(b)][fig9] and [11(d)][fig11] from $3.8/3.55 \times 10^{-3}$ at $L_{\mathrm{lead}} = 100$ to $6.3/6.0 \times 10^{-3}$ at $L_{\mathrm{lead}} = 60$. Running `reproduce_1904_00932.py --profile full` simulates the full $L_{\mathrm{lead}} = 100$, $t_{\max} = 100$ geometry directly.
 
-  - note: Read the horizontal axis in Fig. 12(c–d) as bias voltage
+  - id: note-read-the-horizontal-axis-in-fig-12cd-as-bias-voltage
+    note: Read the horizontal axis in Fig. 12(c–d) as bias voltage
     tags: [s2, c3, labels]
     refs: [fig12]
     body: |-
@@ -95,7 +98,8 @@ content:
         status: Status
         result: Key Quantitative Match
       rows:
-        - item: "**Fig. 1–2**"
+        - id: coverage-1-1
+          item: "**Fig. 1–2**"
           description: Experimental & model schematics
           size: —
           result: Conceptual illustrations only
