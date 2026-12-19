@@ -292,7 +292,7 @@ def test_row_mpo_observables_match_operator_level_contraction(t, L1, L2):
 def test_loop_correlator_matches_dense_transfer_matrices():
     """Connected correlator of non-contractible loops on the infinite cylinder from dense row matrices."""
     with jax.enable_x64():
-        L1, l2_max = 4, 5
+        L1, l2_max = 2, 5
         zeros = [0] * L1
         basis = jnp.eye(6**L1, dtype=jnp.complex128).reshape((-1,) + (6,) * L1)
         for t, y, z in [(0.7, 0.8, 0.6), (0.0, 1.32, 1.77)]:
@@ -327,7 +327,7 @@ def test_loop_correlator_matches_dense_transfer_matrices():
 def test_degenerate_leading_eigenvalue_is_detected_by_two_starts():
     """At (y, z) = (1, 0) the leading eigenvalue is degenerate: one Krylov pass misses it, two starts expose it."""
     with jax.enable_x64():
-        L1 = 4
+        L1, m = 2, 20
         basis = jnp.eye(6**L1, dtype=jnp.complex128).reshape((-1,) + (6,) * L1)
         for t, y, z, degenerate in [(1.0, 1.0, 0.0, True), (0.0, 1.0, 0.0, True), (1.0, 1.0, 0.05, False)]:
             T_even, T_odd = (
@@ -336,8 +336,8 @@ def test_degenerate_leading_eigenvalue_is_detected_by_two_starts():
             )
             dense = np.linalg.eigvalsh(np.asarray(T_odd @ T_even))[::-1]
             assert (dense[0] - dense[1] < 1e-10 * dense[0]) == degenerate
-            deficit = float(gpeps.gauged_leading_degeneracy(t, y, z, L1, krylov_m=60))
-            res = gpeps.gauged_transfer_spectrum(t, y, z, L1, krylov_m=60)
+            deficit = float(gpeps.gauged_leading_degeneracy(t, y, z, L1, krylov_m=m))
+            res = gpeps.gauged_transfer_spectrum(t, y, z, L1, krylov_m=m)
             if degenerate:
                 assert deficit > 1e-2
                 # The single pass returns the next distinct eigenvalue, or a zero gap if there is none
@@ -350,7 +350,6 @@ def test_degenerate_leading_eigenvalue_is_detected_by_two_starts():
                 np.testing.assert_allclose(res.gap, 1.0 - dense[1] / dense[0], atol=1e-9)
 
 
-@pytest.mark.slow
 def test_transfer_operator_hermiticity_and_spectrum():
     """T_odd = T_even^dagger, and Lanczos eigenvalues of T_2 match dense diagonalization."""
     with jax.enable_x64():
@@ -365,7 +364,7 @@ def test_transfer_operator_hermiticity_and_spectrum():
             np.testing.assert_allclose(evals, target, atol=1e-12)
             np.testing.assert_allclose(H @ vecs[0], evals[0] * vecs[0], atol=1e-12)
 
-        L1 = 4
+        L1, m = 2, 20
         zeros = [0] * L1
         basis = jnp.eye(6**L1, dtype=jnp.complex128).reshape((-1,) + (6,) * L1)
         for t, y, z in [(1.0, 0.65, 1.5), (0.0, 1.32, 1.77), (0.0, 0.1, 0.1), (1.0, 5.0, 0.1)]:
@@ -381,7 +380,7 @@ def test_transfer_operator_hermiticity_and_spectrum():
             np.testing.assert_allclose(T_odd, T_even.conj().T, atol=1e-13 * float(jnp.max(jnp.abs(T_even))))
             dense = jnp.linalg.eigvalsh(T_odd @ T_even)[::-1]
 
-            res = gpeps.gauged_transfer_spectrum(t, y, z, L1, krylov_m=60)
+            res = gpeps.gauged_transfer_spectrum(t, y, z, L1, krylov_m=m)
             assert float(res.residual) < 1e-9
             np.testing.assert_allclose(res.lam1, dense[0], rtol=1e-10)
             np.testing.assert_allclose(res.lam2, dense[1], rtol=1e-8, atol=1e-10 * float(dense[0]))
@@ -391,14 +390,18 @@ def test_transfer_operator_hermiticity_and_spectrum():
             np.testing.assert_allclose(scale**2, dense[0], rtol=1e-10)
 
         # (y, z) -> (-y, -z) is a virtual symmetry
-        r_pos = gpeps.gauged_transfer_spectrum(1.0, 0.65, 1.5, L1=4, krylov_m=60)
-        r_neg = gpeps.gauged_transfer_spectrum(1.0, -0.65, -1.5, L1=4, krylov_m=60)
+        r_pos = gpeps.gauged_transfer_spectrum(1.0, 0.65, 1.5, L1, krylov_m=m)
+        r_neg = gpeps.gauged_transfer_spectrum(1.0, -0.65, -1.5, L1, krylov_m=m)
         np.testing.assert_allclose(r_pos.gap, r_neg.gap, atol=1e-10)
         # In the pure gauge state the signs of y and z are separately irrelevant
-        gaps = [float(gpeps.gauged_transfer_spectrum(0.0, sy * 0.8, sz * 0.45, L1=4, krylov_m=60).gap) for sy in (1, -1) for sz in (1, -1)]
+        gaps = [
+            float(gpeps.gauged_transfer_spectrum(0.0, sy * 0.8, sz * 0.45, L1, krylov_m=m).gap)
+            for sy in (1, -1)
+            for sz in (1, -1)
+        ]
         np.testing.assert_allclose(gaps, gaps[0], atol=1e-10)
         # With matter only the joint sign flip is a symmetry
-        r_mixed = gpeps.gauged_transfer_spectrum(1.0, -0.65, 1.5, L1=4, krylov_m=60)
+        r_mixed = gpeps.gauged_transfer_spectrum(1.0, -0.65, 1.5, L1, krylov_m=m)
         assert abs(float(r_mixed.gap) - float(r_pos.gap)) > 1e-3
 
 

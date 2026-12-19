@@ -1,7 +1,7 @@
 """Reproduce Shi, He, Liu & Zhang (arXiv:2308.06700, NJP 25, 093049, 2023).
 
-Strict 1-to-1 reproduction of ALL 6 numerical figures (Figs. 1–6) for the 1D
-and 2D attractive and particle–hole-dual repulsive Fermi–Hubbard models:
+Computes all 6 numerical figures (Figs. 1–6) for the 1D and 2D attractive and
+particle–hole-dual repulsive Fermi–Hubbard models; Fig. 4(c–d) is not reproduced:
 
 - Stage 1 (Fig. 1): Exact Eq. (16) two-body binding energy (1D & 2D TDL) vs.
   fixed-density FGS on 1D L = 20, 40, 60 and 2D L = 4, 6, 8, 10 (with zoom insets
@@ -10,10 +10,11 @@ and 2D attractive and particle–hole-dual repulsive Fermi–Hubbard models:
   error, and double occupancy for rho = 1/4, 1/2 across L = 20, 40, 60 vs. exact
   finite-L Lieb–Wu Bethe Ansatz AND independent `gaussianx.tn.QuimbMPSBackend`
   (quimb DMRG2) checkpoints on folded periodic rings.
-- Stage 3 (Figs. 4–5): 2D spin-balanced ground-state energy per site, systematic
-  error, and double occupancy for rho = 1/4, 1/2 across L = 4, 6, 8, 10 vs.
-  published AFQMC anchors, plus Fig. 5(c) L = 10 sweep over rho = 0.05..0.40
-  against Hartke et al. (2022) optical-lattice measurements.
+- Stage 3 (Figs. 4–5): 2D spin-balanced ground-state energy per site and double
+  occupancy for rho = 1/4, 1/2 across L = 4, 6, 8, 10, with the double occupancy
+  against published AFQMC anchors, plus Fig. 5(c) L = 10 sweep over rho = 0.05..0.40
+  against Hartke et al. (2022) optical-lattice measurements. No AFQMC energies are
+  stored, so Fig. 4 shows the FGS energies only.
 - Stage 4 (Fig. 6): Spin-imbalanced attractive Hubbard model (rho_dn = 1 - rho_up)
   in 1D (L = 40, 60) and 2D (L = 10) via partial particle–hole duality, comparing
   unrestricted FFLO FGS and collinear stripe FGS against exact 1D Bethe Ansatz,
@@ -56,27 +57,9 @@ WEB_DIR = OUT_DIR.parents[1] / "docs" / "assets" / "benchmarks" / "shi_2023_hubb
 U_INT_GRID = np.arange(-12, 1, dtype=np.float64)
 
 # ---------------------------------------------------------------------------
-# Literature reference anchors (2D AFQMC from Shi et al. Figs. 4-5;
+# Literature reference anchors (2D AFQMC double occupancy from Shi et al. Fig. 5;
 # optical-lattice experiments from Hartke 2022, Boll 2016, Cocchi-Kohl 2016)
 # ---------------------------------------------------------------------------
-
-# 2D AFQMC relative energy errors |(E_QMC - E_GS) / E_QMC| from Shi et al. Fig. 4(c, d)
-# for U/t = -12, -11, ..., 0 (used to reconstruct exact E_QMC = E_GS / (1 - err)
-# verified to < 1.5e-5 against published Fig. 4(a, b) QMC curves).
-QMC_2D_REL_ERR: dict[str, dict[int, list[float]]] = {
-    "0.25": {
-        4: [0.010507, 0.011970, 0.013509, 0.016096, 0.018925, 0.023062, 0.026264, 0.030969, 0.033009, 0.027756, 0.015348, 0.004316, 0.0],
-        6: [0.009345, 0.010500, 0.012494, 0.015887, 0.018449, 0.022235, 0.027148, 0.032786, 0.038197, 0.036031, 0.018596, 0.004657, 0.0],
-        8: [0.009379, 0.010088, 0.012711, 0.014309, 0.017074, 0.020745, 0.025270, 0.028937, 0.031387, 0.027164, 0.015871, 0.004396, 0.0],
-        10: [0.008709, 0.010232, 0.012471, 0.013808, 0.017791, 0.020562, 0.025215, 0.029637, 0.032571, 0.028341, 0.016615, 0.004924, 0.0],
-    },
-    "0.50": {
-        4: [0.005840, 0.009071, 0.012100, 0.012940, 0.014962, 0.017080, 0.020533, 0.022630, 0.023871, 0.020582, 0.014354, 0.004885, 0.0],
-        6: [0.003295, 0.011163, 0.008709, 0.011521, 0.012390, 0.013589, 0.017591, 0.018686, 0.022244, 0.019415, 0.013689, 0.004850, 0.0],
-        8: [0.004364, 0.007766, 0.009084, 0.009997, 0.013400, 0.015449, 0.016422, 0.021024, 0.022359, 0.021562, 0.015311, 0.005406, 0.0],
-        10: [0.005693, 0.007594, 0.009100, 0.008929, 0.013416, 0.014397, 0.017401, 0.020352, 0.023076, 0.021960, 0.015711, 0.005653, 0.0],
-    },
-}
 
 # 2D AFQMC double occupancy d from Shi et al. Fig. 5(a, b) for U/t = -12, ..., 0
 QMC_2D_DOUBLE_OCC: dict[str, dict[int, list[float]]] = {
@@ -385,20 +368,15 @@ def compute_stage3_2d(force: bool = False) -> dict[str, np.ndarray]:
                     res = hf.solve_balanced_hubbard_fgs((L, L), rho=rho, U=float(u), method="bcs")
                     e_gs[idx] = float(res.observables.energy_per_site)
                     d_gs[idx] = float(res.observables.double_occupancy)
-                rel_qmc = np.array(QMC_2D_REL_ERR[rkey][L], dtype=np.float64)
-                e_qmc = e_gs / (1.0 - rel_qmc)
                 d_qmc = np.array(QMC_2D_DOUBLE_OCC[rkey][L], dtype=np.float64)
 
                 out[f"e_gs_{rtag}_L{L}"] = e_gs
                 out[f"d_gs_{rtag}_L{L}"] = d_gs
-                out[f"e_qmc_{rtag}_L{L}"] = e_qmc
                 out[f"d_qmc_{rtag}_L{L}"] = d_qmc
-                out[f"err_{rtag}_L{L}"] = np.abs(e_qmc - e_gs) / np.abs(e_qmc)
                 for idx, u in enumerate(U_INT_GRID):
                     csv_rows.append([
                         rkey, L, f"{u:.1f}",
-                        f"{e_gs[idx]:.6f}", f"{e_qmc[idx]:.6f}", f"{100.0 * rel_qmc[idx]:.4f}",
-                        f"{d_gs[idx]:.6f}", f"{d_qmc[idx]:.6f}",
+                        f"{e_gs[idx]:.6f}", f"{d_gs[idx]:.6f}", f"{d_qmc[idx]:.6f}",
                     ])
 
         # Fig. 5(c): L=10, rho = 0.05..0.40, U = -12..-2
@@ -421,12 +399,10 @@ def compute_stage3_2d(force: bool = False) -> dict[str, np.ndarray]:
     write_rows(
         OUT_DIR / "2308_06700_fig4_5_2d.csv",
         csv_rows,
-        ["rho", "L", "U", "E_GS_per_site", "E_QMC_ref_per_site", "rel_err_pct", "d_GS", "d_QMC_ref"],
+        ["rho", "L", "U", "E_GS_per_site", "d_GS", "d_QMC_ref"],
     )
     print(
-        f"[Stage 3] 2D FGS + QMC/Hartke comparison done in {dt:.2f}s | "
-        f"max err rho=1/4 L=6: {100*out['err_qtr_L6'].max():.2f}%, L=10: {100*out['err_qtr_L10'].max():.2f}% | "
-        f"rho=1/2 L=10: {100*out['err_half_L10'].max():.2f}%",
+        f"[Stage 3] 2D FGS + QMC/Hartke comparison done in {dt:.2f}s",
         flush=True,
     )
     return out
@@ -543,7 +519,7 @@ def compute_stage4_imbalanced(force: bool = False) -> dict[str, np.ndarray]:
 
 
 # ---------------------------------------------------------------------------
-# Plotting: strict 1-to-1 matched layouts for Figs. 1–6
+# Plotting: Figs. 1–6
 # ---------------------------------------------------------------------------
 
 
@@ -719,48 +695,25 @@ def plot_fig3(s2: dict[str, np.ndarray]) -> None:
 
 
 def plot_fig4(s3: dict[str, np.ndarray]) -> None:
+    """FGS energy per site for L = 4..10; the paper's AFQMC energies and errors are not stored."""
     U = s3["U"]
+    styles = [(4, "#A2142F", "o"), (6, "#1E824C", "x"), (8, "#0072BD", "+"), (10, "#181818", "s")]
     with plotting.style():
-        fig, axes = plt.subplots(2, 2, figsize=(7.4, 5.5), sharex=True)
-
-        for col, (rtag, title, ylim, plbl) in enumerate([
+        fig, axes = plt.subplots(1, 2, figsize=(7.4, 2.9), sharex=True)
+        for ax, (rtag, title, ylim, plbl) in zip(axes, [
             ("qtr", r"$\rho = 1/4$", (-3.5, -0.5), "(a)"),
             ("half", r"$\rho = 1/2$", (-7.0, -1.0), "(b)"),
-        ]):
-            ax = axes[0, col]
-            ax.plot(U, s3[f"e_gs_{rtag}_L10"], color="#181818", ls="-", lw=1.4, label="GS")
-            ax.plot(U, s3[f"e_qmc_{rtag}_L10"], color="#181818", ls=":", lw=1.6, label="QMC (Ref.)")
+        ], strict=True):
+            for L, clr, mk in styles:
+                ax.plot(U, s3[f"e_gs_{rtag}_L{L}"], color=clr, ls="-", marker=mk, ms=4.0, mfc="none", mew=0.95,
+                        lw=1.1, label=f"$L={L}$")
             ax.set_title(title, loc="center", fontsize=10.5)
             ax.set_ylim(*ylim)
             ax.set_xlim(-12.0, 0.0)
-            ax.text(0.95, 0.07, f"$L=10$ {plbl}", transform=ax.transAxes, ha="right", fontsize=9.5)
-            if col == 0:
-                ax.set_ylabel(r"$E/L^2$")
-                ax.legend(loc="upper left", frameon=True, framealpha=0.9, edgecolor="#CCCCCC", fontsize=8.0)
-
-        styles = [
-            (4, "#A2142F", "o", r"$L=4$"),
-            (6, "#1E824C", "x", r"$L=6$"),
-            (8, "#0072BD", "+", r"$L=8$"),
-            (10, "#181818", "s", r"$L=10$"),
-        ]
-        for col, (rtag, plbl) in enumerate([("qtr", "(c)"), ("half", "(d)")]):
-            ax = axes[1, col]
-            for L, clr, mk, lbl in styles:
-                ax.plot(
-                    U, 100.0 * s3[f"err_{rtag}_L{L}"],
-                    color=clr, ls=":", marker=mk, ms=4.2, mfc="none", mew=1.0, lw=1.2, label=lbl,
-                )
-            ax.set_xlim(-12.0, 0.0)
-            ax.set_ylim(0.0, 5.0)
-            ax.set_yticks([0, 2, 4])
-            ax.set_yticklabels(["0", "2%", "4%"])
             ax.set_xlabel(r"$U/t$")
-            ax.text(0.94, 0.87, plbl, transform=ax.transAxes, ha="right", fontsize=9.5)
-            if col == 0:
-                ax.set_ylabel(r"$|\Delta E / E_{\mathrm{QMC}}|$")
-                ax.legend(loc="upper left", frameon=True, framealpha=0.9, edgecolor="#CCCCCC", fontsize=8.0)
-
+            ax.text(0.95, 0.07, f"FGS {plbl}", transform=ax.transAxes, ha="right", fontsize=9.5)
+        axes[0].set_ylabel(r"$E/L^2$")
+        axes[0].legend(loc="upper left", frameon=True, framealpha=0.9, edgecolor="#CCCCCC", fontsize=8.0)
         plotting.savefig(fig, PDF_DIR / "repro_2308_fig4.pdf", webp=WEB_DIR / "repro_2308_fig4.webp", close=True)
 
 
