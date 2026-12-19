@@ -36,6 +36,7 @@ RAMSEY_DIR = OUT_DIR / "data_2008"  # written by ramsey_1d.py
 DOS_WIDTH_MAP, DOS_WIDTH_CUT = 0.045, 0.032
 
 Q_STAR_TOL = 1e-6  # bisection width for Q*, in k_F
+SOLVES: list[tuple[float, int]] = []  # (residual, iterations) of every ground state, saved with the cache
 
 
 def _ground(H: fp.FermiPolaron1D, X_init: jax.Array | None = None) -> fp.Polaron1DSolution:
@@ -45,6 +46,7 @@ def _ground(H: fp.FermiPolaron1D, X_init: jax.Array | None = None) -> fp.Polaron
         raise RuntimeError(
             f"unconverged polaron at Q = {H.Q / H.k_F:.6f} k_F: residual {sol.residual:.1e} after {sol.iters} iterations"
         )
+    SOLVES.append((sol.residual, sol.iters))
     return sol
 
 
@@ -408,6 +410,8 @@ def compute_all_1d() -> dict:
             data[f"fig8_meff_{ltag}"] = meff_vm
         print(f"      Fig. 8 complete in {time.perf_counter()-t0:.1f}s", flush=True)
 
+    data["solve_residual"], data["solve_iters"] = (np.asarray(x) for x in zip(*SOLVES, strict=True))
+    print(f"{len(SOLVES)} ground states, max residual {data['solve_residual'].max():.1e}, max iterations {data['solve_iters'].max()}", flush=True)
     np.savez_compressed(CACHE_PATH, **data)
     print(f"ALL 1D DATA CACHED TO {CACHE_PATH} in {time.perf_counter()-t_start:.1f}s!", flush=True)
     return data
