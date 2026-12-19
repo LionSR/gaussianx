@@ -77,16 +77,16 @@ def run_calculations(N_bath: int = 61) -> list[dict[str, object]]:
                 )
                 cur_state = kp.solve_parity_ground(
                     H_mid, cur_state, dt=0.05, tol=1e-8, max_steps=600
-                ).state
+                ).value
             res = kp.solve_parity_ground(H, cur_state, dt=0.05, tol=1e-8, max_steps=600)
         else:
             seed = kp.anderson_seed(H.h_bath, f_occ=f_occ, gamma=gamma, mix_eps=0.03)
             res = kp.solve_parity_ground(H, seed, dt=0.05, tol=1e-8, max_steps=800)
             if key == "kondo_a":
-                singlet_state_a = res.state
-        nd = float(H.impurity_occupancy(res.state))
-        mz = float(H.impurity_mz(res.state))
-        sc = H.spin_correlations(res.state)
+                singlet_state_a = res.value
+        nd = float(H.impurity_occupancy(res.value))
+        mz = float(H.impurity_mz(res.value))
+        sc = H.spin_correlations(res.value)
         # Single-lead correlation C_alpha(j) = 0.5 * C_alpha^{even}(j)
         cx = 0.5 * np.asarray(sc.chi_x)
         cy = 0.5 * np.asarray(sc.chi_y)
@@ -123,7 +123,7 @@ def run_calculations(N_bath: int = 61) -> list[dict[str, object]]:
             # Use delta = 0.015 (matching 1904.00932 Fig. 4 delta = 0.01 while smoothing finite-size N=61 ripples!)
             Aw = np.asarray(
                 H.spectral_function(
-                    res.state, omega_grid, delta=0.015, t_max=300.0, n_t=3000
+                    res.value, omega_grid, delta=0.015, t_max=300.0, n_t=3000
                 )
             )
             norm = float(np.trapezoid(Aw, omega_grid))

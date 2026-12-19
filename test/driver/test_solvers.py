@@ -10,6 +10,8 @@ import pytest
 from numpy.testing import assert_allclose
 
 from gaussianx import driver, operator, solvers, vqs
+from gaussianx.gaussian import bosons
+from gaussianx.results import NotConverged, SolveResult
 
 
 def test_newton_pytree():
@@ -278,6 +280,48 @@ def test_alternate_minimizes_a_coupled_quadratic():
         assert solvers.alternate(lambda x, s: (x, s, 1.0), start, tol=0.0, x_tol=0.0, max_steps=9).steps == 1
         failed = solvers.alternate(lambda x, s: (x, s, math.nan), start, tol=0.0, x_tol=0.0, max_steps=9)
         assert not failed.converged and solvers.lowest([failed, result]) is result
+
+
+def test_lowest_start_drops_a_start_that_does_not_converge():
+    def solve(energy, converged):
+        return lambda: SolveResult(energy, 0.0, 1, converged, energy).checked()
+
+    best = solvers.lowest_start({"a": solve(2.0, True), "b": solve(1.0, False), "c": solve(3.0, True)})
+    assert best.objective == 2.0 and list(best.aux["failed_starts"]) == ["b"]
+    with pytest.raises(NotConverged):
+        solvers.lowest_start({"b": solve(1.0, False)})
+
+
+def test_polish_displaced_leaves_a_saddle_point():
+    """E = (m₀² − 1)² + (m₁ − 1)²: descent from m₀ = 0 stops at the saddle (0, 1); a displaced restart does not."""
+
+    def energy(m):
+        return (m[0] ** 2 - 1) ** 2 + (m[1] - 1) ** 2
+
+    def solve(m):
+        m = jax.lax.fori_loop(0, 400, lambda _, m: m - 0.1 * jax.grad(energy)(m), m)
+        gradient = float(jnp.max(jnp.abs(jax.grad(energy)(m))))
+        return SolveResult(m, gradient, 400, gradient < 1e-8, float(energy(m)))
+
+    start = jnp.array([0.0, 2.0])
+    assert solve(start).converged and solve(start).objective == 1.0
+    best = solvers.polish_displaced(solve, start)
+    assert best.converged and best.objective < 1e-12 and not best.aux["failed_starts"]
+
+
+def test_polish_displaced_keeps_states_on_their_manifold():
+    """A variational state is displaced by its own retracted `perturb`, so each restart is a pure Gaussian."""
+    starts = []
+
+    def solve(state):
+        starts.append(state)
+        return SolveResult(state, 0.0, 0, True, 0.0)
+
+    with jax.enable_x64():
+        solvers.polish_displaced(solve, vqs.BosonGaussian.vacuum(2), scale=0.3)
+        assert len(starts) == 3
+        assert all(float(bosons.purity_defect(s.Gamma_b)) < 1e-12 for s in starts)
+        assert float(jnp.max(jnp.abs(starts[1].Gamma_b - starts[0].Gamma_b))) > 1e-2
 
 
 def test_start_sensitivity_exposes_degenerate_minima():

@@ -47,9 +47,10 @@ from jax import Array
 from jax.scipy.linalg import eigh_tridiagonal, solve_triangular
 
 from .. import driver, dynamics, fock, solvers
-from ..driver import GroundState, RealTime, StationaryPoint
+from ..driver import GroundState, RealTime
 from ..observable import spectra
 from ..quadrature import pchip_interpolate
+from ..results import SolveResult
 from ..transformations.parity import BosonParityDecoupling
 from ..vqs import BosonGaussian, BosonKet, Coherent
 
@@ -252,7 +253,7 @@ def build_rydberg_bath(
         With `energy_dependent=True` (O'Malley effective-range expansion
         $a(k) = a(0) - \frac{\pi}{3}\alpha k + \frac{4}{3} a(0)\alpha k^2 \ln k$), default
         $(a_T = -14.8,\, a_S = 0.627,\, \alpha = 319.2)$ yields $V_{\mathrm{mean}}$ outermost depth $-61.2\,\mathrm{kHz}$
-        and bound states $(-21.41, -13.70, -3.77)\,\mathrm{kHz}$ matching `1905.09615` App. Fig. 1
+        and bound states $(-21.41, -13.70, -3.76)\,\mathrm{kHz}$ matching `1905.09615` App. Fig. 1
         $(-21.5, -13.1, -3.8)\,\mathrm{kHz}$.
     units : str
         `"kHz"` for linear $E/h$ ($\mathrm{kHz}$, matching `1905.08523` / `1905.09615` plotted frequency
@@ -836,11 +837,11 @@ def solve_ground_state(
     tol: float = 1e-7,
     ftol: float | None = None,
     max_steps: int = 5000,
-):
+) -> SolveResult:
     r"""Imaginary-time ground-state solver (`1905.09615` App. A) via `driver.GroundState`.
 
-    Pass a previously converged `StationaryPoint.state` as `state0` to warm-start a parameter
-    continuation. With `ftol`, relaxation also stops once
+    The result is unchecked: call `.checked()` or read `.converged`. Pass a converged `.value`
+    as `state0` to warm-start a parameter continuation. With `ftol`, relaxation also stops once
     $|E_{k+1} - E_k| \le \mathrm{ftol} \cdot \max(1, |E_{k+1}|)$ between consecutive RK4 steps,
     before the residual reaches `tol`.
     """
@@ -848,17 +849,10 @@ def solve_ground_state(
         return GroundState(H, state0, dt=dt).solve(tol=tol, max_steps=max_steps)
 
     dtype = state0.Delta_R.dtype
-    st_f, steps, residual, converged = jax.device_get(
-        _solve_ground_state_ftol_jit(
-            H, state0, *(jnp.asarray(v, dtype=dtype) for v in (dt, tol, ftol)), jnp.asarray(max_steps, dtype=jnp.int32)
-        )
+    st_f, steps, residual, converged = _solve_ground_state_ftol_jit(
+        H, state0, *(jnp.asarray(v, dtype=dtype) for v in (dt, tol, ftol)), jnp.asarray(max_steps, dtype=jnp.int32)
     )
-    if not converged:
-        raise RuntimeError(
-            f"BosonicKondo solve_ground_state failed after {int(steps)} steps: "
-            f"residual={float(residual):.3g} (tol={tol}, ftol={ftol})."
-        )
-    return StationaryPoint(st_f, int(steps), float(residual))
+    return SolveResult(st_f, residual, steps, converged)
 
 
 def mean_field_ramsey(

@@ -9,6 +9,7 @@ Pick one claim in the [queue](https://sirui-lu.com/gaussianx/benchmarks/queue/).
 - **Start with the published claim.** Follow the cited version’s figure, panel, table or equation numbers. Put the evidence beside the result it concerns, even when one local plot combines several figures.
 - **Record each fact once.** Link saved measurements, observations and tasks to the same comparison. The guide, coverage ledger, queue and downloads are views of those records. New results should fit the shared data format and rendering code.
 - **Use categories that work across papers.** In [the Hubbard–Holstein example](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/wang_2020_ngsed/#arxiv191001792-fig-2-ngsed-iteration-convergence), **Partial** describes coverage and **System size** explains what differs. The actual site counts belong beside the figure and remain searchable.
+- **Make sure the comparison can fail.** Take the reference from the paper’s printed or digitized values, an exact solution or a different method. A reference rebuilt from our own result, or a second evaluation of the same formula, agrees by construction. Label it a consistency check and keep it out of **Matched**.
 - **Give the result a fair test.** Keep the published settings as a baseline. If the context suggests a physically plausible convention or parameter, explain why, try it and check an independent prediction without retuning where possible. Record both outcomes.
 - **Separate impact from certainty.** Score the effect on this claim and the evidence for the difference independently. Either score can be left blank. If the evidence runs out, record what agreed, what remains open and the next useful check.
 
@@ -89,7 +90,7 @@ Show me the diff and draft PR. Wait for approval before publishing.
 
 ## Review a result
 
-A reviewer checks the cited evidence against the task’s target and records a finding and an evidence link. **Matched** closes a run. **Verified** closes a check or question. All other outcomes stay open. A single panel cannot establish agreement for an entire paper.
+A reviewer checks the cited evidence against the task’s target and records a finding and an evidence link. **Matched** closes a run. **Verified** closes a check or question. All other outcomes stay open. A single panel cannot establish agreement for an entire paper, and a comparison that could not have failed establishes none.
 
 | Outcome | Evidence |
 |---|---|
@@ -107,13 +108,15 @@ Answer each question with yes or no from the files. Every no is a finding and ne
 
 1. Does the classification identify the independent theoretical targets, distinguish external reference curves and state any missing calculation?
 2. Is every reference value read from the paper or another cited source, and never computed from our own result or from the paper’s printed error?
-3. Is every number taken from the paper labelled as the paper’s in the figures, tables and text, and never as our estimate?
-4. Does the record name every parameter, gauge, threshold, scale factor, schedule or starting point that was chosen by looking at the target, wherever it claims agreement, and not count that agreement as evidence?
-5. Did every run meet a convergence criterion that is stored with the data, or does the record say which runs did not?
-6. Is each plotted state, seed or trajectory the only candidate, or does the record say how it was chosen and what the others give?
-7. Does every stated precision, and every match, rest on published values that are saved in the repository?
-8. Do all the saved data the record relies on support its text, including rows and panels that the text leaves out?
-9. Does one cheap point, rerun from scratch, give the saved number?
+3. Do the two sides of every comparison come from different calculations, and is every identity, closed-form line or second call to one routine labelled as a consistency check?
+4. Is every number taken from the paper labelled as the paper’s in the figures, tables and text, and never as our estimate?
+5. Does every stated precision, and every match, rest on published values that are saved in the repository?
+6. Does the record name every parameter, gauge, threshold, scale factor, schedule or starting point that was chosen by looking at the target, wherever it claims agreement, and not count that agreement as evidence?
+7. Is each plotted state, seed or trajectory the only candidate, or does the record say how it was chosen and what the others give?
+8. Did every run meet a convergence criterion that is stored with the data, or does the record say which runs did not?
+9. Do all the saved data the record relies on support its text, including rows and panels that the text leaves out?
+10. Does every numerical check of a theorem or an identity include an input for which it must fail?
+11. Does one cheap point, rerun from scratch, give the saved number?
 
 The auditor returns the report with an `audit` block for the [record](https://github.com/LionSR/gaussianx/blob/main/docs/scripts/README.md#record-an-audit). Its digest covers the record and the data files it cites, so cite the files behind the reported numbers. A later change to either one marks the page as changed since the audit. A change to the code alone does not.
 
@@ -135,20 +138,25 @@ Answer each question with yes, no or cannot tell.
 distinguish external reference curves and state any missing calculation?
 2. Is every reference value read from the paper or another cited source, and
 never computed from our own result or from the paper’s printed error?
-3. Is every number taken from the paper labelled as the paper’s in the
+3. Do the two sides of every comparison come from different calculations,
+and is every identity, closed-form line or second call to one routine
+labelled as a consistency check?
+4. Is every number taken from the paper labelled as the paper’s in the
 figures, tables and text, and never as our estimate?
-4. Does the record name every parameter, gauge, threshold, scale factor,
+5. Does every stated precision, and every match, rest on published values
+that are saved in the repository?
+6. Does the record name every parameter, gauge, threshold, scale factor,
 schedule or starting point that was chosen by looking at the target,
 wherever it claims agreement, and not count that agreement as evidence?
-5. Did every run meet a convergence criterion that is stored with the data,
-or does the record say which runs did not?
-6. Is each plotted state, seed or trajectory the only candidate, or does the
+7. Is each plotted state, seed or trajectory the only candidate, or does the
 record say how it was chosen and what the others give?
-7. Does every stated precision, and every match, rest on published values
-that are saved in the repository?
-8. Do all the saved data the record relies on support its text, including
+8. Did every run meet a convergence criterion that is stored with the data,
+or does the record say which runs did not?
+9. Do all the saved data the record relies on support its text, including
 rows and panels that the text leaves out?
-9. Does one cheap point, rerun from scratch, give the saved number?
+10. Does every numerical check of a theorem or an identity include an input
+for which it must fail?
+11. Does one cheap point, rerun from scratch, give the saved number?
 
 For each no, give the file and line, the claim, what the code or data show,
 and the smallest correction. Open the cited lines again before you report

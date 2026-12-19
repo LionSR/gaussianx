@@ -16,7 +16,7 @@ from gaussianx import holstein
 
 with jax.enable_x64():
     model = holstein.nearest_neighbor((50, 50), omega_b=10.0, g=5.0)
-    state, steps, residual = holstein.relax(model, T=0.5)
+    state = holstein.relax(model, T=0.5).checked().value
     print(holstein.observables(state, model, T=0.5))
 ```
 

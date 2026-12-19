@@ -37,7 +37,8 @@ def main():
         model = holstein.nearest_neighbor(shape, omega_b, g)
         for T in (0.0, 0.5):
             for dt, seed in [(0.02, 0.1), (0.01, -0.4)]:
-                state, steps, residual = holstein.relax(model, T, dt=dt, pairing=seed)
+                point = holstein.relax(model, T, dt=dt, pairing=seed).checked()
+                state, steps, residual = point.value, point.steps, point.residual
                 data = jax.device_get(holstein.observables(state, model, T))
                 rows.append(
                     {

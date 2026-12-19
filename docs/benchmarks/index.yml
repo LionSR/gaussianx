@@ -23,6 +23,10 @@ coverage: |-
 # One entry per topic directory, in the order of the sidebar and the paper index.
 # The records in each directory choose their own position with `order`.
 groups:
+  experiments:
+    title: New results on experiments
+    intro: |-
+      GaussianX adds theory curves to experimental panels: the 16-ion dynamics and slow quenches of Mei et al. (Figs. 3(h–i), S7) and the 60-ion total spin of Guo et al. (Fig. 1(g)).
   electron_phonon:
     title: Electron–phonon and superconductivity
     nav_title: Electrons, spins and phonons
