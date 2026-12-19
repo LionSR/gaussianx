@@ -1261,7 +1261,7 @@ def plot_all_figures() -> None:
             fancybox=True,
             edgecolor=plotting.INK,
             facecolor="white",
-            title=r"Uniform chain size $N$" + "\n" + r"($\mathbb{Z}_2$-sym. NGSMPS, $\chi=24$)",
+            title=r"Uniform chain size $N$" + "\n" + r"(lower of $\mathbb{Z}_2$-sym. and projected NGSMPS, $\chi=24$)",
             title_fontsize=8.4,
             columnspacing=1.0,
             handlelength=1.8,

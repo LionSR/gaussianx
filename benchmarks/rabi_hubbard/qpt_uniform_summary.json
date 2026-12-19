@@ -18,6 +18,6 @@
     "24": 1.04,
     "30": 1.04
   },
-  "max_iterations": 200,
-  "unconverged_points": 2
+  "max_iterations": 290,
+  "unconverged_points": 0
 }

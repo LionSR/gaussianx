@@ -1,23 +1,29 @@
 task: mei-uniform-chain
 evidence: benchmarks/rabi_hubbard/qpt_uniform_crossings.csv#L8
 comparison: >-
-  The uniform inverse-cube chains of SM Fig. S5 now include every published size up to 30 ions
-  (qpt_uniform_scaling.csv, Z2-symmetric NGSMPS at bond dimension 24, command
-  python benchmarks/rabi_hubbard/reproduce_2110_03227.py --suite uniform). The scaled central
-  correlations of consecutive sizes cross at 1.0425 g_c^mf for N = 6, 8 and drift down to
-  1.0311 g_c^mf for N = 24, 30, against g_c of about 1.03 g_c^mf in the paper. The half-chain
-  crossings drift from 1.0441 (N = 12, 16) to 1.0375 (N = 24, 30); the (8, 10) pair crosses at
-  1.0261 and (6, 8), (10, 12) do not cross in the window. With g_c = 1.0311 g_c^mf
-  and beta = 1/8, nu = 1, the 30-ion half-chain curve collapses onto the shorter chains near
-  the transition and fans out below it, as in panel (c). Bond dimensions 32 and 48 on the
-  30-ion chain change the scaled central correlation by at most 8e-7 relative
-  (qpt_uniform_bond_check.csv), and so does a second random start. Every point met the 1e-7 stopping
-  tolerance in at most 108 of 300 outer DMRG/phonon iterations (qpt_uniform_summary.json).
+  The uniform inverse-cube chains of SM Fig. S5 include every published size up to 30 ions
+  (qpt_uniform_scaling.csv, NGSMPS at bond dimension 24, command
+  python benchmarks/rabi_hubbard/reproduce_2110_03227.py --suite uniform). Every point is solved in
+  the Z2-symmetric frame and in the symmetry-broken multi-start frame projected onto the Z2-even
+  sector, and the lower energy is kept; the projected frame is lower from g/g_c^mf = 1.20 (N = 2)
+  down to 1.04 (N = 20, 24, 30), above every crossing. The scaled central correlations of
+  consecutive sizes cross at 1.0425 g_c^mf for N = 6, 8, fall to 1.0303 for N = 16, 20 and stay
+  at 1.0302-1.0304 up to N = 24, 30, against g_c of about 1.03 g_c^mf in the paper. The half-chain
+  crossings are 1.0531, 1.0261, 1.0414 and 1.0407 for the pairs (6, 8) to (12, 16), then 1.0310,
+  1.0320 and 1.0324 (N = 24, 30). With g_c = 1.0324 g_c^mf and beta = 1/8, nu = 1, the 30-ion
+  half-chain curve collapses onto the shorter chains near the transition and fans out below it, as
+  in panel (c). Bond dimensions 32 and 48 on the 30-ion chain change the scaled central correlation
+  by at most 9e-9 relative, and a second random start by at most 1.1e-5 (qpt_uniform_bond_check.csv).
+  Every point met the 1e-7 stopping tolerance; the two projected points that stopped at the
+  default cap of 200 outer iterations (N = 20, 24 at g/g_c^mf = 1.04) were solved again with a cap
+  of 1000 and converged after 290 and 208 iterations (qpt_uniform_summary.json).
 limits: >-
-  Provisional: these chains use only the Z2-symmetric NGSMPS frame. The symmetry-broken frame
-  projected onto the Z2-even sector is lower from g/g_c^mf = 1.12 (N = 4), 1.08 (N = 6) and 1.06
-  (N = 8) on, so the scan is being recomputed with both frames, and the numbers above will change.
-  Above the transition the scaled correlations exceed the published ones, possibly because the published
-  DMRG truncates each local phonon at n_cut = 10 while NGSMPS keeps the phonons untruncated; this
-  was checked on two ions before and is not repeated here. The half-chain crossing of the two
-  longest chains is still 0.0075 above the published value. No digitized published data were used.
+  The Z2-symmetric frame alone gave last crossings of 1.0311 (central) and 1.0375 (half-chain);
+  the projected points at the grid coupling above the crossing lower the interpolated half-chain
+  crossings by up to 0.011. Above the transition the scaled correlations exceed the published
+  ones (about 1.9 and 2.0 against 1.45 for 30 ions at g/g_c^mf = 1.6), and in panel (e) each curve
+  steps up where the projected frame takes over. The published DMRG truncates each local phonon
+  at n_cut = 10 while NGSMPS keeps the phonons untruncated; that was checked on two ions before
+  and is not separated here from the difference in variational states. NGSMPS is not exact: on
+  4 ions its central correlation is 4 % below exact Fock at g_c^mf. No digitized published data
+  were used.
