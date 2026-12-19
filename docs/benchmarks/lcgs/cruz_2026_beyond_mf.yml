@@ -94,7 +94,7 @@ notes:
           At $V/J = 2$, $T/J = 0.96$ and $L = 12$ the two halves give 0.1731 ± 0.0018 and 0.0560 ± 0.0104 ($\hat R = 1.40$). Saved in [igasampling_equilibration.json](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/data_2611/igasampling_equilibration.json).
       - role: verification
         body: |-
-          The local figures use 120 burn-in steps (about 1–3 sweeps at $L = 6\text{–}10$). At $L = 8$ their $M_2 = 0.079 \pm 0.008$ at $T/J = 0.36$ agrees with the longer chains within its error, but no size passes $\hat R < 1.05$. The crossings drawn in Figs. 6 and 14 are therefore not converged results: between $L = 8$ and $10$ the $U_4$ curves cross at $T/J = 0.34 \pm 0.03$ ($V/J = 1$) and $0.98 \pm 0.03$ ($V/J = 2$).
+          The local figures use 120 burn-in steps (about 1–3 sweeps at $L = 6\text{–}10$). At $L = 8$ their $M_2 = 0.079 \pm 0.008$ at $T/J = 0.36$ agrees with the longer chains within its error, but no size passes $\hat R < 1.05$. Figs. 5(b), 6, 12(b) and 14 are therefore not converged. Our $L \le 10$ data resolve no crossing, so their vertical lines show the paper's $T_c$.
       - role: resolution
         body: |-
           Closing the gap needs chains of order $10^4$ steps or more per point at $L \ge 12$, which is practical on a GPU (about 5 ms per chain step at $L = 18$ with 32 batched chains, against 0.54 s on one CPU core), or a move set that mixes faster such as parallel tempering across the temperature grid.
@@ -272,7 +272,7 @@ content:
         image: cruz_2026_beyond_mf/repro_2611_fig5_igasampling_v1.webp
         alt: gaussianx 2611.19313 Fig. 5
       result: |-
-        Panel (a) runs exact bipartite Bloch `thermal_mf_tv` up to full $L = 18$, reproducing every $L$-curve and the sharp mean-field transition at $T_c/J = 0.67$. Panel (b) runs vectorized `igasampling_tv` locally up to $L = 10$. It shows the ordering moving from the mean-field `0.67` toward the published $T_c/J \approx 0.36$, but near $T_c$ the chains are not equilibrated (split $\hat R$ = `1.15–1.40` for $L = 6\text{–}12$), so the curves are qualitative there.
+        Panel (a) runs bipartite Bloch `thermal_mf_tv` up to $L = 18$; the curves look like the paper's, with the $L = 16, 18$ $U_4$ crossing at $T_c/J = 0.670$. Panel (b) runs vectorized `igasampling_tv` locally up to $L = 10$. The order drops well below the mean-field transition at `0.67`, but near the transition the chains are not equilibrated (split $\hat R$ = `1.15–1.40` for $L = 6\text{–}12$), so panel (b) is not converged there. The dotted line is the paper's $T_c/J = 0.36$, not our estimate.
 
   - divider: true
 
@@ -290,7 +290,7 @@ content:
         image: cruz_2026_beyond_mf/repro_2611_fig6_collapse_v1.webp
         alt: gaussianx 2611.19313 Fig. 6
       result: |-
-        Local `igasampling_tv` across $L = 4, 6, 8, 10$ ($12 \times 420$ samples per temperature) shows the downward fan of $L^{1/4} M_2$ above $T_c$. The $L = 8$ and $10$ curves of $U_4$ cross at $T/J = 0.34 \pm 0.03$ and those of $L^{1/4} M_2$ do not cross on the grid. The paper's $T_c/J = 0.36 \pm 0.02$ comes from $L = 16, 18$. The chains are not equilibrated near $T_c$ (split $\hat R = 1.28$ at $L = 8$), so this is not a converged crossing.
+        Local `igasampling_tv` across $L = 4, 6, 8, 10$ ($12 \times 420$ samples per temperature) does not resolve a crossing. The $L = 10$ curve of $L^{1/4} M_2$ lies below the $L = 8$ curve at every temperature. The $L = 8, 10$ $U_4$ curves intersect near $T/J = 0.34$, but the $L = 10$ errors are `0.03–0.09`, as large as the differences. The chains are not equilibrated near the transition (split $\hat R = 1.28$ at $L = 8$), so this figure is not converged. The vertical line and the collapse insets use the paper's $T_c/J = 0.36$ from $L = 16, 18$, not an estimate of ours.
 
   - divider: true
 
@@ -326,7 +326,7 @@ content:
         image: cruz_2026_beyond_mf/repro_2611_fig8_shorttime.webp
         alt: gaussianx 2611.19313 Fig. 8
       result: |-
-        We evaluate all four energy fractions $q_E \in \{0.8, 0.6, 0.2, 0\}$ for $L = 4, 6, 8$. In panels (a–c), $\operatorname{Var}(H)/N$ falls to `0.082–0.089` ($L = 4$), `0.108–0.112` ($L = 6$) and `0.110–0.117` ($L = 8$) by $Jt_{\max} = 5$. Panel (d) reproduces the stationary ground-state variance plateau: $\operatorname{Var}(H)/N = 0.0294, 0.0296, 0.0318$ for $L = 4, 6, 8$, matching published `0.0295–0.0318` to 3–4 digits.
+        We evaluate all four energy fractions $q_E \in \{0.8, 0.6, 0.2, 0\}$ for $L = 4, 6, 8$. In panels (a–c), $\operatorname{Var}(H)/N$ falls to `0.082–0.089` ($L = 4$), `0.108–0.112` ($L = 6$) and `0.110–0.117` ($L = 8$) by $Jt_{\max} = 5$. Panel (d) shows the stationary ground-state plateau $\operatorname{Var}(H)/N = 0.0294, 0.0296, 0.0318$ for $L = 4, 6, 8$; the paper's curves read `0.030–0.032` off the plot.
 
   - divider: true
 
@@ -362,7 +362,7 @@ content:
         image: cruz_2026_beyond_mf/repro_2611_fig10_l6l8_vardim.webp
         alt: gaussianx 2611.19313 Fig. 10
       result: |-
-        With basis caps 80 ($L = 6$) and 64 ($L = 8$), the variance plateaus are close to the paper: $\operatorname{Var}(H) \to 3.57\text{–}3.80$ for $L = 6$ (published: `3.5–3.6`) and $6.88\text{–}7.49$ for $L = 8$ (published: `6.8–7.2`). The exact Gram rank $\dim V_\Psi$ also grows linearly: $3 \to 224$ on $L = 6$ at $Jt_{\max} = 20$ and $3 \to 241$ on $L = 8$ at $Jt_{\max} = 15$, with $q_E = 0.2$ strictly below $q_E = 0.6, 0.8$.
+        With basis caps 80 ($L = 6$) and 64 ($L = 8$), the late-time variances are $3.57\text{–}3.80$ for $L = 6$ (paper, read from the plot: `3.5–3.6`) and $6.88\text{–}7.49$ for $L = 8$ (paper: `6.8–7.2`), up to about 6% and 10% higher. The exact Gram rank $\dim V_\Psi$ also grows linearly: $3 \to 224$ on $L = 6$ at $Jt_{\max} = 20$ and $3 \to 241$ on $L = 8$ at $Jt_{\max} = 15$, with $q_E = 0.2$ strictly below $q_E = 0.6, 0.8$.
 
   - divider: true
 
@@ -380,7 +380,7 @@ content:
         image: cruz_2026_beyond_mf/repro_2611_fig11_mf_collapse_v1.webp
         alt: gaussianx 2611.19313 Fig. 11
       result: |-
-        Full-size $L = 8, 10, 12, 14, 16, 18$ bipartite Bloch `thermal_mf_tv` runs reproduce both panels exactly. Both $L^2 M_2$ and $U_4$ cross sharply at $T_c/J = 0.67$ and collapse onto universal mean-field curves vs. $L^2 (T - T_c)/T_c$ in the insets.
+        Bipartite Bloch `thermal_mf_tv` at $L = 8\text{–}18$ gives the same picture as the paper: the $U_4$ curves of $L = 16, 18$ cross at $T_c/J = 0.670$, the $L^2 M_2$ curves merge there, and both collapse against $L^2 (T - T_c)/T_c$ in the insets.
 
   - divider: true
 
@@ -398,7 +398,7 @@ content:
         image: cruz_2026_beyond_mf/repro_2611_fig12_igasampling_v2.webp
         alt: gaussianx 2611.19313 Fig. 12
       result: |-
-        Panel (a) matches published $L = 4\text{–}18$ thermal mean-field verbatim, with $M_2 \to 0.188 \dots 0.178$ at $T/J = 0.5$ and a sharp transition at $T_c/J = 1.76$. Panel (b) runs local `igasampling_tv` up to $L = 10$ and shows the downward shift toward the published `iGasampling` transition $T_c/J \approx 0.96$, below the QMC band `[1.05, 1.11]`. At $L = 12$ the chains are not equilibrated near $T_c$ (split $\hat R = 1.40$).
+        Panel (a) runs thermal mean field at $L = 4\text{–}18$, with $M_2 = 0.178\text{–}0.188$ at $T/J = 0.5$ and the $L = 16, 18$ $U_4$ crossing at $T_c/J = 1.774$; the curves look like the paper's. Panel (b) runs local `igasampling_tv` up to $L = 10$: the order drops well below the mean-field transition, but the chains are not equilibrated near the transition (split $\hat R = 1.40$ at $L = 12$), so panel (b) is not converged. The dotted line is the paper's $T_c/J = 0.955$, not our estimate.
 
   - divider: true
 
@@ -416,7 +416,7 @@ content:
         image: cruz_2026_beyond_mf/repro_2611_fig13_mf_collapse_v2.webp
         alt: gaussianx 2611.19313 Fig. 13
       result: |-
-        Full-size $L = 8\text{–}18$ Bloch mean-field reproduces both panels directly. The scaled order parameter $L^2 M_2$ peaks at `39.0` ($L = 18, T/J = 1.25$), and both $L^2 M_2$ and $U_4$ collapse onto universal mean-field scaling curves around $T_c/J = 1.76$.
+        Bloch mean field at $L = 8\text{–}18$ gives the same picture as the paper. $L^2 M_2$ reaches `39.0` ($L = 18$, $T/J = 1.25$), the $L = 16, 18$ $U_4$ curves cross at $T_c/J = 1.774$, and both observables collapse against $L^2 (T - T_c)/T_c$.
 
   - divider: true
 
@@ -434,4 +434,4 @@ content:
         image: cruz_2026_beyond_mf/repro_2611_fig14_collapse_v2.webp
         alt: gaussianx 2611.19313 Fig. 14
       result: |-
-        Local `igasampling_tv` across $L = 4, 6, 8, 10$ shows the $L^{1/4} M_2$ scale (`0.25–0.28` below $T_c$) and the drop in $U_4$ from `0.62–0.64`. The $L = 8$ and $10$ curves cross at $T/J = 0.97 \pm 0.04$ ($L^{1/4} M_2$) and $0.98 \pm 0.03$ ($U_4$), against the paper's `0.958` and `0.952` from $L = 16, 18$. The chains are not equilibrated near $T_c$, so these crossings are not converged.
+        Local `igasampling_tv` across $L = 4, 6, 8, 10$ does not resolve a crossing. For $T/J \le 0.94$ the $L = 10$ curve of $U_4$ lies below those of $L = 6$ and $8$, and the $L = 8, 10$ errors are `0.03–0.12`, as large as the differences. The chains are not equilibrated near the transition, so this figure is not converged. The vertical line and the collapse insets use the paper's $T_c/J = 0.955$ (crossings `0.958` and `0.952` from $L = 16, 18$), not an estimate of ours.

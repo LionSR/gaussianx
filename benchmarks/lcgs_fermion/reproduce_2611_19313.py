@@ -110,6 +110,8 @@ T_MC = {
           np.array([0.65, 0.78, 0.88, 0.94, 0.97, 1.00, 1.08, 1.20, 1.35])),
 }
 IGA_RHAT_MAX = 1.05
+# The paper's iGasampling T_c/J from the L = 16, 18 crossings (Figs. 6 and 14), drawn when our data resolve none.
+PAPER_TC = {"V1": 0.36, "V2": 0.955}
 # Up to L = 12 a shard is 8 chains on one CPU core; from L = 14 it is 64 chains batched on one GPU.
 IGA_CHAINS = {L: 8 if L <= 12 else 64 for L in range(4, 20, 2)}
 IGA_SHARDS = {L: (8, 2) if L <= 12 else (1, 1) for L in range(4, 20, 2)}
@@ -653,8 +655,11 @@ def _crossing(T: np.ndarray, ya: np.ndarray, yb: np.ndarray, ea=None, eb=None, n
     return float(tc(d[i], d[i + 1])), float(0.5 * (hi - lo))
 
 
-def compute_crossings(cn: dict) -> dict:
-    """Crossings of L^{2 beta/nu} M2 and U4 between the two largest sides (Figs. 6, 11, 13, 14), saved as JSON."""
+def compute_crossings(cn: dict, converged: bool) -> dict:
+    """Crossings of L^{2 beta/nu} M2 and U4 between the two largest sides (Figs. 6, 11, 13, 14), saved as JSON.
+
+    `converged` records whether the sampling data passed the equilibration check (only the pooled cluster shards do).
+    """
     out = {}
     L_mc = [int(x) for x in cn["L_mc_list"]]
     for tag in ("V1", "V2"):
@@ -670,6 +675,7 @@ def compute_crossings(cn: dict) -> dict:
                 tc, err = _crossing(T, *y, *errs)
                 entry[obs] = None if np.isnan(tc) else {"Tc": round(tc, 4), "err": round(err, 4)}
             out[tag][mode] = entry
+        out[tag]["sampling"]["converged"] = converged
     (DATA_DIR / "crossings.json").write_text(json.dumps(out, indent=2) + "\n")
     return out
 
@@ -839,7 +845,7 @@ def plot_all_figures(ed: dict, mv: dict, kr: dict, cn: dict):
     L_mc_all = [int(x) for x in cn["L_mc_list"]]
     col_L = {L: cmap_mag(0.15 + 0.78 * (i / (len(L_mf_all) - 1))) for i, L in enumerate(L_mf_all)}
 
-    def _plot_mf_vs_mc(tag: str, tc_qmc: list[float], tc_mf: float, tc_mc: float, xlim: tuple, ylim: tuple, fname: str):
+    def _plot_mf_vs_mc(tag: str, tc_qmc: list[float], tc_mf: float, tc_mc: float, tc_label: str, xlim: tuple, ylim: tuple, fname: str):
         fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.6, 3.7), sharey=True)
         for L in L_mf_all:
             ax1.plot(cn[f"T_mf_wide_{tag}"], cn[f"mf_M2_wide_{tag}_L{L}"], "-s", ms=3, lw=1.2, color=col_L[L], label=rf"$L={L}$")
@@ -860,7 +866,7 @@ def plot_all_figures(ed: dict, mv: dict, kr: dict, cn: dict):
         ax2.axvline(tc_mc, ls=":", color="k", lw=1.2)
         ax2.set_xlabel(r"$T/J$")
         ax2.set_xlim(*xlim)
-        ax2.text(0.55, 0.84, f"iGasampling:\n$T_c/J \\approx {tc_mc:.2f}$", transform=ax2.transAxes, fontsize=8.5)
+        ax2.text(0.45, 0.84, f"iGasampling, line:\n{tc_label}", transform=ax2.transAxes, fontsize=8.5)
         ax2.text(-0.08, 1.03, "(b)", transform=ax2.transAxes, fontsize=11, fontweight="bold")
 
         handles, labels = ax1.get_legend_handles_labels()
@@ -871,16 +877,26 @@ def plot_all_figures(ed: dict, mv: dict, kr: dict, cn: dict):
 
     crossings = json.loads((DATA_DIR / "crossings.json").read_text())
 
-    def tc(tag: str, mode: str) -> float:
-        """Mean of the scaled-M2 and U4 crossings of the two largest sides (those that cross)."""
-        return float(np.mean([c["Tc"] for c in crossings[tag][mode].values() if isinstance(c, dict)]))
+    def tc_mf(tag: str) -> float:
+        """Mean-field crossing of the two largest sides (U4; L^2 M2 curves merge there instead of crossing)."""
+        return float(np.mean([c["Tc"] for c in crossings[tag]["mean_field"].values() if isinstance(c, dict)]))
 
-    _plot_mf_vs_mc("V1", [0.42], tc("V1", "mean_field"), tc("V1", "sampling"), (0.18, 1.28), (-0.004, 0.128), "fig_2611_5_igasampling_v1.pdf")
-    _plot_mf_vs_mc("V2", [1.05, 1.11], tc("V2", "mean_field"), tc("V2", "sampling"), (0.48, 2.06), (-0.005, 0.20), "fig_2611_12_igasampling_v2.pdf")
+    def tc_sampling(tag: str) -> tuple[float, str]:
+        """Our sampling T_c when converged data resolve one crossing, otherwise the paper's L = 16, 18 value."""
+        c = crossings[tag]["sampling"]
+        est = [c[k] for k in ("scaled_M2", "U4") if c[k]]
+        if c["converged"] and len(est) == 2 and abs(est[0]["Tc"] - est[1]["Tc"]) < 2 * np.hypot(est[0]["err"], est[1]["err"]):
+            t = 0.5 * (est[0]["Tc"] + est[1]["Tc"])
+            return t, rf"ours ($L={c['L'][0]},{c['L'][1]}$): $T_c/J={t:.3f}$"
+        return PAPER_TC[tag], rf"paper ($L=16,18$): $T_c/J={PAPER_TC[tag]:.3f}$"
+
+    _plot_mf_vs_mc("V1", [0.42], tc_mf("V1"), *tc_sampling("V1"), (0.18, 1.28), (-0.004, 0.128), "fig_2611_5_igasampling_v1.pdf")
+    _plot_mf_vs_mc("V2", [1.05, 1.11], tc_mf("V2"), *tc_sampling("V2"), (0.48, 2.06), (-0.005, 0.20), "fig_2611_12_igasampling_v2.pdf")
 
     # --- Helper for Figs. 6, 11, 13, 14 (Crossings & scaling collapse) ---
     def _plot_crossing(
-        tag: str, mode: str, L_list: list[int], tc_est: float, beta_over_nu: float, inv_nu: float, y1_label: str, fname: str
+        tag: str, mode: str, L_list: list[int], tc_est: float, tc_label: str, beta_over_nu: float, inv_nu: float, y1_label: str,
+        fname: str,
     ):
         fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.8, 3.8))
         T_arr = cn[f"T_{mode}_crit_{tag}"]
@@ -903,6 +919,7 @@ def plot_all_figures(ed: dict, mv: dict, kr: dict, cn: dict):
             ins2.plot(x_col, u4, "o", ms=2.2, color=col_L[L])
         ax1.axvline(tc_est, ls=":", color="0.4", lw=1.0)
         ax2.axvline(tc_est, ls=":", color="0.4", lw=1.0)
+        ax2.text(0.98, 0.97, f"line and insets: {tc_label}", transform=ax2.transAxes, ha="right", va="top", fontsize=7.5)
         ax1.set_xlabel(r"$T/J$"); ax1.set_ylabel(y1_label)
         ax2.set_xlabel(r"$T/J$"); ax2.set_ylabel(r"$U_4$")
         x_ins_lbl = r"$L^2(T-T_c)/T_c$" if inv_nu == 2.0 else r"$L(T-T_c)/T_c$"
@@ -917,10 +934,11 @@ def plot_all_figures(ed: dict, mv: dict, kr: dict, cn: dict):
         plt.close(fig)
 
     L_mc_cross = [L for L in L_mc_all if L >= 4]
-    _plot_crossing("V1", "mc", L_mc_cross, tc("V1", "sampling"), 0.125, 1.0, r"$L^{1/4} M_2$", "fig_2611_6_collapse_v1.pdf")
-    _plot_crossing("V1", "mf", [8, 10, 12, 14, 16, 18], tc("V1", "mean_field"), 1.0, 2.0, r"$L^2 M_2$", "fig_2611_11_mf_collapse_v1.pdf")
-    _plot_crossing("V2", "mf", [8, 10, 12, 14, 16, 18], tc("V2", "mean_field"), 1.0, 2.0, r"$L^2 M_2$", "fig_2611_13_mf_collapse_v2.pdf")
-    _plot_crossing("V2", "mc", L_mc_cross, tc("V2", "sampling"), 0.125, 1.0, r"$L^{1/4} M_2$", "fig_2611_14_collapse_v2.pdf")
+    mf_label = lambda tag: rf"mean field ($L=16,18$): $T_c/J={tc_mf(tag):.3f}$"
+    _plot_crossing("V1", "mc", L_mc_cross, *tc_sampling("V1"), 0.125, 1.0, r"$L^{1/4} M_2$", "fig_2611_6_collapse_v1.pdf")
+    _plot_crossing("V1", "mf", [8, 10, 12, 14, 16, 18], tc_mf("V1"), mf_label("V1"), 1.0, 2.0, r"$L^2 M_2$", "fig_2611_11_mf_collapse_v1.pdf")
+    _plot_crossing("V2", "mf", [8, 10, 12, 14, 16, 18], tc_mf("V2"), mf_label("V2"), 1.0, 2.0, r"$L^2 M_2$", "fig_2611_13_mf_collapse_v2.pdf")
+    _plot_crossing("V2", "mc", L_mc_cross, *tc_sampling("V2"), 0.125, 1.0, r"$L^{1/4} M_2$", "fig_2611_14_collapse_v2.pdf")
 
     # --- Fig. 7: 4x4 4-method comparison vs ED ---
     fig, ax = plt.subplots(figsize=(6.4, 4.4))
@@ -1044,7 +1062,7 @@ def main():
             ed, mv = compute_ed_and_minvar(force=args.force)
             kr = compute_krylov_figs(ed, force=args.force, cluster=args.cluster)
             cn = compute_canonical_figs(ed, force=args.force, cluster=args.cluster)
-            compute_crossings(cn)
+            compute_crossings(cn, converged=args.cluster)
         plot_all_figures(ed, mv, kr, cn)
 
 
