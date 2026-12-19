@@ -12,7 +12,7 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
     **Partial** **Basis cutoff** Digitize the published closeups and compare the level positions with the saved spectrum.
 
 - [ ] **[Schindler et al. (2022) · Fig. 2](https://sirui-lu.com/gaussianx/benchmarks/spin_glasses/schindler_2022_qsk/#figure-2-spin-glass-susceptibility-and-transition-shift)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-schindler-exact-chi)<br>
-    **Sampling** **Convention** Find why the published exact susceptibility lies 0.4–0.7 above ours at N ≥ 12 and g ≈ 0.25–0.75J while our exact values agree with dense diagonalization. Check the coupling ensemble, the susceptibility estimator and how the near-degenerate ground states were treated, from the authors' data or code.
+    **Sampling** **Convention** Find why the published susceptibility differs from ours for both ED and GCS at N ≥ 12 and g ≈ 0.25–1J, with the order of the two methods reversed at g = 0.5J. Our ED is exact for our Hamiltonian, so first match conventions with the paper's text and, where possible, its data or code: the χ_sg definition (diagonal terms, 1/N or 1/(N−1)), the J_ij variance convention and the transverse-field convention (σ or S). Commit the digitized published panel together with its digitizer once the digitize-lib PR is merged.
 
 - [ ] **[Mochida & Ashida (2024) · Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/impurities/mochida_2024_cavity_kondo/#note-check-the-electron-count-in-fig-4)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-mochida-cutoff)<br>
     **Inferred** **Settings** Check the original plotting inputs for the electron count and the cutoff setting the horizontal scale.

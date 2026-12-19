@@ -647,7 +647,13 @@ checks:
       spins: [12, 16, 22]
       fields: 0.1J to J
     observables: [spin-glass susceptibility]
-    compare: Find why the published exact susceptibility lies 0.4–0.7 above ours at N ≥ 12 and g ≈ 0.25–0.75J while our exact values agree with dense diagonalization. Check the coupling ensemble, the susceptibility estimator and how the near-degenerate ground states were treated, from the authors' data or code.
+    compare: >-
+      Find why the published susceptibility differs from ours for both ED and GCS at N ≥ 12 and
+      g ≈ 0.25–1J, with the order of the two methods reversed at g = 0.5J. Our ED is exact for our
+      Hamiltonian, so first match conventions with the paper's text and, where possible, its data or
+      code: the χ_sg definition (diagonal terms, 1/N or 1/(N−1)), the J_ij variance convention and
+      the transverse-field convention (σ or S). Commit the digitized published panel together with
+      its digitizer once the digitize-lib PR is merged.
     tags: [convention]
 
   mochida-cutoff:
