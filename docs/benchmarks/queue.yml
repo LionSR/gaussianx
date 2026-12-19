@@ -29,19 +29,6 @@ runs:
     observables: [phase boundaries, RMS domain-wall width]
     compare: Compare both phase diagrams and extend the wall fit using the square root of the second moment.
 
-  kraus-axis-digitized:
-    group: resolution
-    page: hubbard
-    anchor: note-choose-the-neel-axis-before-comparing-the-correlations-in-fig-10
-    refs: [1005-fig10, 1005-fig11]
-    needs: data
-    target:
-      source: Figs. 10 and 11 digitized from the arXiv vector PDFs
-    baseline:
-      source: fit table in the record, without committed data or script
-    observables: [equal-time spin correlations, magnetic structure factor]
-    compare: The digitized curves arrive with PR #275 (digitize_1005_5284.py and published_1005_5284_fig10_11.csv). Once it is on main, cite its CSV in the note, regenerate the cos²θ table from it and check that it matches.
-
   kraus-trap-maps:
     group: resolution
     page: hubbard
@@ -437,7 +424,7 @@ runs:
       lattice: 10 × 10
       neel_axis: along z, perpendicular to z and averaged over directions
     observables: [equal-time spin correlations, local moment, magnetic structure factor]
-    compare: Compare the profile along the published path, returning along the diagonal. The per-u Néel axis fit to the digitized Figs. 10 and 11 is tracked by kraus-axis-digitized; once its data and script are committed, check the axial points and the Fig. 11 peak S(π,π) against them.
+    compare: Compare the profile along the published path, returning along the diagonal. The per-u Néel axis fit to the digitized Figs. 10 and 11 is stored in 1005_5284_fig10_axis_fit.csv; the paper's own axis choice remains unknown.
     tags: [convention]
 
   wahl-bulk:
