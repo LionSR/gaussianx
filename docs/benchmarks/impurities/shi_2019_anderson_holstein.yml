@@ -5,7 +5,7 @@ label: Molecular junctions
 order: 200
 nav_title: Vibrating junctions
 nav_order: 20
-scope_note: Figures 3, 4, 5a–b and 6 use {measurement:equilibrium.local} bath sites, compared with {measurement:equilibrium.paper} in the paper. Figures 7–11 use {measurement:transient.local} or {measurement:pulse.local} sites per lead. Figure 12 uses the published length of 100.
+scope_note: Figures 3, 4, 5a–b and 6 use {measurement:equilibrium.local} bath sites, compared with {measurement:equilibrium.paper} in the paper. Figures 7–9 use the published {measurement:pulse.paper} sites per lead; Figures 10–11 still use {measurement:polaron.local}, and their {measurement:polaron.paper}-site runs are pending. Figure 12 uses the published length of 100.
 
 intro: |-
   A brief voltage pulse changes the charge on the molecule. In Fig. 10, follow the current and see how the molecule keeps vibrating after the pulse ends.
@@ -16,7 +16,7 @@ papers:
     authors: Shi, Cirac & Demler (2019)
     comparison: Figs. 3–12
     coverage: |-
-      {measurement:equilibrium} in Figs. 3, 4, 5a–b and 6. {measurement:transient.local} or {measurement:pulse.local} vs {measurement:pulse.paper} sites per lead in Figs. 7–11.
+      {measurement:equilibrium} in Figs. 3, 4, 5a–b and 6. {measurement:transient.local} sites per lead in Fig. 7 and {measurement:pulse.local} in Figs. 8–9, as published. {measurement:polaron.local} vs {measurement:polaron.paper} sites per lead in Figs. 10–11 (the published size is pending).
     references:
       appe: A5
       eq45: S3.E53
@@ -55,8 +55,18 @@ measurements:
     metric: bath-chain
     local: { file: parity_impurity/data_1904/fig3.npz, field: sites, axis: 0 }
     paper: 100
-  transient: { metric: sites-per-lead, local: 48, paper: 100 }
-  pulse: { metric: sites-per-lead, local: 60, paper: 100 }
+  transient:
+    metric: sites-per-lead
+    local: { file: parity_impurity/data_1904/fig7.npz, field: L_lead }
+    paper: 100
+  pulse:
+    metric: sites-per-lead
+    local: { file: parity_impurity/data_1904/fig8.npz, field: L_lead }
+    paper: 100
+  polaron:
+    metric: sites-per-lead
+    local: { file: parity_impurity/data_1904/fig10.npz, field: L_lead }
+    paper: 100
 
 notes:
   - id: note-use-the-couplings-shown-in-the-four-panels-of-fig-6
@@ -70,9 +80,12 @@ notes:
     note: Control spin fluctuations and check the lead length in Figs. 8–11
     tags: [size]
     refs: [fig8, fig9, fig10, fig11]
+    sources:
+      - measurement: transient
+      - measurement: pulse
     body: |-
       1. **Operator-variance penalty in the Kondo regime:** Under TDVP, the parity-reduced Gaussian manifold does not automatically conserve spin-resolved electron numbers $\hat N_\sigma$. Without a penalty, Kondo evolution ($U = 1$) accumulates drift $\Delta N_{\mathrm{tot}} \approx 6.5\times 10^{-3}$. That drift is comparable to $N_{\mathrm{tran}}$ itself and lowers peak currents by $\sim 20\%$. A mean-only penalty $\frac{\Lambda}{2}(\langle \hat N_\sigma\rangle - \bar N_\sigma)^2$ fails because it generates only conservative phase rotations. Instead, we apply the operator-variance penalty from Eq. [(60)][eq60] and Appendix D: $H_\Lambda = \Lambda\big[\langle(\hat N_\uparrow - \bar N_\uparrow)^2\rangle + \langle(\hat N_\downarrow - \bar N_\downarrow)^2\rangle\big]$. We also relax the equilibrium initial state under the same $H + H_\Lambda$. This suppresses spurious $t = 0$ ringing ($|I(t < 3)| \le 1.5\times 10^{-6}$), cuts number drift to $\Delta N_{\mathrm{tot}} \le 1.0\times 10^{-4}$, and reproduces the published peak currents and $Q_{\max}$.
-      2. **Finite-size $1/L_{\mathrm{lead}}$ shift in Kondo $N_{\mathrm{tran}}$:** On even-length leads, the $m_z = 0$ spin-singlet sector has an $O(1/L_{\mathrm{lead}})$ chemical-potential offset ($n_d(0) = 1.029$ at $L_{\mathrm{lead}} = 60$ versus $1.013$ at $L_{\mathrm{lead}} = 100$ for $g = 0$). In the wide-band particle–hole-symmetric limit, $N_{\mathrm{tran}}$ vanishes in the Kondo regime. The finite-size offset therefore lifts the linear slopes of Figs. [9(b)][fig9] and [11(d)][fig11] from $3.8/3.55 \times 10^{-3}$ at $L_{\mathrm{lead}} = 100$ to $6.3/6.0 \times 10^{-3}$ at $L_{\mathrm{lead}} = 60$. Running `reproduce_1904_00932.py --profile full` simulates the full $L_{\mathrm{lead}} = 100$, $t_{\max} = 100$ geometry directly.
+      2. **Finite-size $1/L_{\mathrm{lead}}$ shift in Kondo $N_{\mathrm{tran}}$:** On even-length leads, the $m_z = 0$ spin-singlet sector has an $O(1/L_{\mathrm{lead}})$ chemical-potential offset: $n_d(0) = 1.029$ at $L_{\mathrm{lead}} = 60$ and $1.017$ at the published $L_{\mathrm{lead}} = 100$ for $g = 0$ (published $\approx 1.016$). In the wide-band particle–hole-symmetric limit, $N_{\mathrm{tran}}$ vanishes in the Kondo regime, so the offset lifts the linear Kondo slope. In Fig. [9(b)][fig9], $N_{\mathrm{tran}}(2)$ falls from $6.31\times 10^{-3}$ at $L_{\mathrm{lead}} = 60$ to $4.39\times 10^{-3}$ at $L_{\mathrm{lead}} = 100$, still above the published $\approx 3.8\times 10^{-3}$. `reproduce_1904_00932.py --profile full` runs the published $L_{\mathrm{lead}} = 100$, $t_{\max} = 100$ geometry.
 
   - id: note-read-the-horizontal-axis-in-fig-12cd-as-bias-voltage
     note: Read the horizontal axis in Fig. 12(c–d) as bias voltage
@@ -135,39 +148,36 @@ content:
           limits: [equilibrium]
         - item: "**Fig. 7**"
           description: Pure Anderson ($g = 0$) DC conductance $\sigma_c$ & $n_d(V_e)$
-          size: $L_{\mathrm{lead}} = 100 \to 48$
-          result: Kondo $\sigma_c(0) = 1.995\,e^2/h$; DO peak $\sigma_c = 1.90$ at $V_e = 0.46$
+          size: $L_{\mathrm{lead}} = 100$
+          result: Kondo $\sigma_c = 1.94\text{–}2.02\,e^2/h$ for $|V_e| \le 0.07$, but negative at $|V_e| = 0.45$ (pub. $\approx 1.0$); DO peak $\sigma_c = 1.96$ at $V_e = 0.46$ (pub. $\approx 1.8$)
           refs: [fig7]
           tags: [partial]
-          limits: [transient]
         - item: "**Fig. 8**"
           description: Pure Anderson ($g = 0$) THz-pulse $I(t)$ & $n_d(t)$
-          size: $L_{\mathrm{lead}} = 100 \to 60$
-          result: DO $I_{\min} = -4.49\times 10^{-3}$; Kondo $I = [-0.0210, +0.0114]$
+          size: $L_{\mathrm{lead}} = 100$
+          result: DO $I_{\min} = -4.55\times 10^{-3}$ (pub. $-4.5\times 10^{-3}$); Kondo $I = [-0.0205, +0.0116]$ (pub. $[-0.0206, +0.0120]$), $n_d(0) = 1.017$
           refs: [fig8]
-          tags: [partial]
-          limits: [pulse]
+          tags: [matched]
         - item: "**Fig. 9**"
           description: Pure Anderson ($g = 0$) net charge $N_{\mathrm{tran}}(V_{e,0})$
-          size: $L_{\mathrm{lead}} = 100 \to 60$
-          result: DO $16.97\times 10^{-3}$ (pub. $17.2\times 10^{-3}$); linear Kondo scaling
+          size: $L_{\mathrm{lead}} = 100$
+          result: DO $17.10\times 10^{-3}$ (pub. $17.2\times 10^{-3}$); Kondo linear, $4.39\times 10^{-3}$ at $V_{e,0} = 2$ (pub. $\approx 3.8\times 10^{-3}$)
           refs: [fig9]
           tags: [partial]
-          limits: [pulse]
         - item: "**Fig. 10**"
           description: Anderson–Holstein ($g = 0.2$) THz-pulse $n_d, x_0, p_0, I(t)$
           size: $L_{\mathrm{lead}} = 100 \to 60$
           result: DO $x_0 \in [-0.083, -0.001]$; Kondo $I = [-0.0206, +0.0098]$, coherent $\omega_b = 1$ beats
           refs: [fig10]
           tags: [partial]
-          limits: [pulse]
+          limits: [polaron]
         - item: "**Fig. 11**"
           description: Anderson–Holstein ($g = 0.2$) $N_{\mathrm{tran}}(t)$ & avg vs $V_{e,0}$
           size: $L_{\mathrm{lead}} = 100 \to 60$
           result: DO avg $16.1\times 10^{-3}$; Kondo peak $Q_{\max} = 0.0526$ (pub. $0.0525$), linear avg
           refs: [fig11]
           tags: [partial]
-          limits: [pulse]
+          limits: [polaron]
         - item: "**Fig. 12**"
           description: Appendix E tight-binding RLM pulse $I(t)$ & $N_{\mathrm{tran}}(V_0)$
           size: $L_{\mathrm{lead}} = 100 \to 100$
@@ -257,7 +267,7 @@ content:
         image: shi_2019_anderson_holstein/repro_1904_fig7_dc_g0.webp
         alt: gaussianx 1904.00932 Fig. 7
       result: |-
-        We run two-lead bias quenches with `AndersonHolsteinHamiltonian` at $g = 0$ on $L_{\mathrm{lead}} = 48$ per lead ($96$ bath sites, time step $\Delta t = 0.08$). Steady-state currents are averaged over $t \in [20, 40]$, before boundary reflections arrive. Differential conductance $\sigma_c = 2\pi\,\Delta\bar I/\Delta V_e$ (in units of $e^2/h$) comes from midpoint finite differences across 13 bias points. In (a), the zero-bias conductance reaches $\sigma_c(0) = 1.995\,e^2/h$, within $0.25\%$ of the exact Friedel sum rule $2e^2/h$. It decays symmetrically at finite bias, while $n_d$ falls monotonically from $1.162$ ($V_e = -0.5$) to $0.874$ ($V_e = +0.5$). In (b), moving the right-lead Fermi edge $-V_e$ past $\varepsilon_d + U = -0.45$ opens resonant transport. That creates a sharp conductance peak of $\sigma_c = 1.90\,e^2/h$ at $V_e = 0.46$ (published $\approx 1.80$ near $0.45$). Across the same step, $n_d$ drops from $1.930$ to $1.026$.
+        We run two-lead bias quenches with `AndersonHolsteinHamiltonian` at $g = 0$ on the published $L_{\mathrm{lead}} = 100$ per lead ($200$ bath sites, time step $\Delta t = 0.08$, $t_{\max} = 85$). Steady-state currents are averaged over $t \in [42, 82]$, before boundary reflections arrive. The differential conductance $\sigma_c = 2\pi\,\Delta\bar I/\Delta V_e$ (in units of $e^2/h$) comes from midpoint finite differences across 13 bias points. In (a), $\sigma_c = 1.94\text{–}2.02\,e^2/h$ for $|V_e| \le 0.07$, at the Friedel sum-rule value $2e^2/h$, and $n_d$ falls from $1.143$ ($V_e = -0.4$) to $0.877$ ($V_e = +0.4$). The tails differ from the paper: our current peaks at $|V_e| = 0.4$ ($|\bar I| = 0.106$) and is lower at $|V_e| = 0.5$, so $\sigma_c$ turns negative at $|V_e| = 0.45$ and $n_d$ turns back up at the ends, whereas the published $\sigma_c$ returns smoothly to $\approx 1.0$ at $|V_e| = 0.5$. The Kondo row runs without a number penalty, and its total number drifts by $1.3\times 10^{-4}$; we have not found the cause of the high-bias difference. In (b), moving the right-lead Fermi edge $-V_e$ past $\varepsilon_d + U = -0.45$ opens resonant transport. That creates a conductance peak of $\sigma_c = 1.96\,e^2/h$ at $V_e = 0.46$ on our $0.04$ bias grid (published $\approx 1.80$ near $0.40$). Across the same step, $n_d$ drops from $1.930$ to $1.005$.
 
   - section: Figure 8 — Pure Anderson THz-Pulse Transient Current and Occupation ($g = 0$)
 
@@ -273,7 +283,7 @@ content:
         image: shi_2019_anderson_holstein/repro_1904_fig8_pulse_g0.webp
         alt: gaussianx 1904.00932 Fig. 8
       result: |-
-        We apply the single-cycle THz bias $V_e(t) = -V_{e,0} e^{-\alpha^2 (t - t_c)^2}\sin[\omega_d(t - t_c)]$ to the right lead for $V_{e,0} \in \{0.5, 1, 1.5, 2\}$. Each lead has $L_{\mathrm{lead}} = 60$ sites ($120$ bath sites), plotted over the pre-reflection window $t \in [0, 50]$ (`--profile full` runs $L_{\mathrm{lead}} = 100$ to $t = 100$). The current follows [Eq. (53)][eq53], $I = \partial_t\langle N_L\rangle = -I_L$. In the double-occupation regime (a–b) at $V_{e,0} = 2$, $I(t)$ spans $[-4.49, +0.73]\times 10^{-3}$, while $n_d(t)$ dips from $1.9147$ to $1.8569$ and rebounds to $1.9227$. These values match the published $-4.5\times 10^{-3}$, $1.856$, and $1.924$ to 3 digits. For the Kondo regime (c–d), we prepare a stationary ground state of $H + H_\Lambda$ ($\Lambda = 3.5$, $\Delta t = 0.06$). That holds the pre-pulse current to $|I(t < 3)| \le 1.43\times 10^{-6}$ and total number drift to $\Delta N_{\mathrm{tot}} \le 7.29\times 10^{-5}$. Under the pulse, $I(t)$ spans $[-0.0210, +0.0114]$ (published $[-0.0206, +0.0120]$), and $n_d(t)$ spans $[0.9501, 1.0767]$ around $n_d(0) = 1.0286$. The offset above $1.00$ is an $O(1/L_{\mathrm{lead}})$ singlet shift on even-length leads. It shrinks from $1.029$ at $L_{\mathrm{lead}} = 60$ to $1.013$ at $L_{\mathrm{lead}} = 100$, which matches the published $n_d(0) \approx 1.016$.
+        We apply the single-cycle THz bias $V_e(t) = -V_{e,0} e^{-\alpha^2 (t - t_c)^2}\sin[\omega_d(t - t_c)]$ to the right lead for $V_{e,0} \in \{0.5, 1, 1.5, 2\}$ on the published $L_{\mathrm{lead}} = 100$ ($200$ bath sites), to $t = 100$. The current follows [Eq. (53)][eq53], $I = \partial_t\langle N_L\rangle = -I_L$. In the double-occupation regime (a–b) at $V_{e,0} = 2$, $I(t)$ spans $[-4.55, +0.67]\times 10^{-3}$, while $n_d(t)$ dips from $1.9140$ to $1.8558$ and rebounds to $1.9218$ (published $-4.5\times 10^{-3}$, $1.856$ and $1.924$). For the Kondo regime (c–d), we prepare a stationary ground state of $H + H_\Lambda$ ($\Lambda = 3.5$, $\Delta t = 0.06$). That holds the pre-pulse current to $|I(t < 3)| \le 1.37\times 10^{-6}$ and the total number drift to $\Delta N_{\mathrm{tot}} \le 7.5\times 10^{-5}$. Under the pulse, $I(t)$ spans $[-0.0205, +0.0116]$ (published $[-0.0206, +0.0120]$), and $n_d(t)$ spans $[0.941, 1.065]$ around $n_d(0) = 1.0170$ (published $\approx 1.016$). At $L_{\mathrm{lead}} = 60$ the same preparation gave $n_d(0) = 1.029$: the offset above $1$ is an $O(1/L_{\mathrm{lead}})$ singlet shift on even-length leads. Changing $\Lambda$ from $3.0$ to $5.0$ at $V_{e,0} = 2$ moves the Kondo current by at most $0.9\%$ of its peak, so the penalised Kondo traces are good to about two digits.
 
   - section: Figure 9 — Pure Anderson Net Transported Charge vs. Pulse Amplitude ($g = 0$)
 
@@ -289,7 +299,7 @@ content:
         image: shi_2019_anderson_holstein/repro_1904_fig9_ntr_g0.webp
         alt: gaussianx 1904.00932 Fig. 9
       result: |-
-        We integrate the net charge $N_{\mathrm{tran}} = -\int_0^{t_{\max}} I(t)\,dt$ over $t_{\max} = 42$ (before reflection) on $L_{\mathrm{lead}} = 60$ across nine amplitudes $V_{e,0} \in [0, 2]$. Panel (a) matches the convex threshold curve of the doubly occupied orbital within $1.3\%$, with $N_{\mathrm{tran}}(2) = 16.97\times 10^{-3}$ (published $\approx 17.2\times 10^{-3}$). Panel (b) reproduces the linear scaling with $V_{e,0} \in [0, 2]$ in the Kondo regime. Here $N_{\mathrm{tran}}(2) = 6.31\times 10^{-3}$ at $L_{\mathrm{lead}} = 60$, compared with $3.8\times 10^{-3}$ at $L_{\mathrm{lead}} = 100$. The larger slope at $L_{\mathrm{lead}} = 60$ comes from the $O(1/L_{\mathrm{lead}})$ particle–hole asymmetry of even-length leads. At $L_{\mathrm{lead}} = 60$, $n_d(0) - 1 = +0.029$, versus $+0.013$ at $L_{\mathrm{lead}} = 100$.
+        We integrate the net charge $N_{\mathrm{tran}} = -\int_0^{t_{\max}} I(t)\,dt$ over $t_{\max} = 42$ (before reflection) on the published $L_{\mathrm{lead}} = 100$ across nine amplitudes $V_{e,0} \in [0, 2]$. Panel (a) follows the convex threshold curve of the doubly occupied orbital, with $N_{\mathrm{tran}}(2) = 17.10\times 10^{-3}$ (published $\approx 17.2\times 10^{-3}$). Panel (b) reproduces the linear growth with $V_{e,0}$ in the Kondo regime, but $N_{\mathrm{tran}}(2) = 4.39\times 10^{-3}$ lies about $15\%$ above the published $\approx 3.8\times 10^{-3}$. The earlier $L_{\mathrm{lead}} = 60$ data (on main before this rerun) gave $6.31\times 10^{-3}$; the size dependence comes from the $O(1/L_{\mathrm{lead}})$ particle–hole asymmetry of even-length leads ($n_d(0) - 1 = +0.029$ at $60$, $+0.017$ at $100$).
 
   - section: Figure 10 — Anderson–Holstein THz-Pulse Occupation, Phonon Quadratures, and Current ($g = 0.2$)
 
@@ -305,7 +315,7 @@ content:
         image: shi_2019_anderson_holstein/repro_1904_fig10_pulse_phonon.webp
         alt: gaussianx 1904.00932 Fig. 10
       result: |-
-        We evolve the moving-polaron state (`AndersonHolsteinState`, $\dot{\boldsymbol{\lambda}} \ne 0$) at $g = 0.2$, $\omega_b = 1$, and $\Gamma = 0.04$ for $V_{e,0} \in \{0.5, 1, 1.5, 2\}$. Each lead has $L_{\mathrm{lead}} = 60$ sites, shown over the pre-reflection window $t \in [0, 50]$. In the double-occupation regime (a–c), $n_d(t)$ dips from $n_d(0) = 1.9072$ to $1.8469$ (published $1.847$). The phonon coordinate $x_0(t)$ oscillates at $\omega \approx \omega_b = 1$ within $[-0.0828, -0.0014]$ around $x_0(0) = -0.0371$, while $p_0(t) \in [-0.0399, +0.0383]$. The transient current spans $[-4.64, +1.37]\times 10^{-3}$ and then shows slow phonon-modulated beating, as in published Fig. 10(c). For the Kondo regime (d–f), stationary $H + H_\Lambda$ preparation ($\Lambda = 3.0$) holds pre-pulse $|I(t < 3)| \le 1.47\times 10^{-6}$ and $\Delta N_{\mathrm{tot}} \le 1.03\times 10^{-4}$. Under the pulse, $n_d(t) \in [0.8997, 1.0306]$ around $n_d(0) = 0.9807$, $x_0(t) \in [-0.4726, -0.3251]$ around $x_0(0) = -0.4077$, and $p_0(t) \in [-0.0700, +0.0632]$. The current spans $[-0.0206, +0.0098]$ (published $[-0.0205, +0.0098]$), followed by long-lived coherent phonon oscillations after the pulse ends.
+        We evolve the moving-polaron state (`AndersonHolsteinState`, $\dot{\boldsymbol{\lambda}} \ne 0$) at $g = 0.2$, $\omega_b = 1$, and $\Gamma = 0.04$ for $V_{e,0} \in \{0.5, 1, 1.5, 2\}$. Each lead has $L_{\mathrm{lead}} = 60$ sites, shown over the pre-reflection window $t \in [0, 50]$; the run at the published $L_{\mathrm{lead}} = 100$ is pending and will replace these traces. In the double-occupation regime (a–c), $n_d(t)$ dips from $n_d(0) = 1.9072$ to $1.8469$ (published $1.847$). The phonon coordinate $x_0(t)$ oscillates at $\omega \approx \omega_b = 1$ within $[-0.0828, -0.0014]$ around $x_0(0) = -0.0371$, while $p_0(t) \in [-0.0399, +0.0383]$. The transient current spans $[-4.64, +1.37]\times 10^{-3}$ and then shows slow phonon-modulated beating, as in published Fig. 10(c). For the Kondo regime (d–f), stationary $H + H_\Lambda$ preparation ($\Lambda = 3.0$) holds pre-pulse $|I(t < 3)| \le 1.47\times 10^{-6}$ and $\Delta N_{\mathrm{tot}} \le 1.03\times 10^{-4}$. Under the pulse, $n_d(t) \in [0.8997, 1.0306]$ around $n_d(0) = 0.9807$, $x_0(t) \in [-0.4726, -0.3251]$ around $x_0(0) = -0.4077$, and $p_0(t) \in [-0.0700, +0.0632]$. The current spans $[-0.0206, +0.0098]$ (published $[-0.0205, +0.0098]$), followed by long-lived coherent phonon oscillations after the pulse ends.
 
   - section: Figure 11 — Anderson–Holstein Time-Dependent and Average Net Transported Charge ($g = 0.2$)
 
@@ -321,7 +331,7 @@ content:
         image: shi_2019_anderson_holstein/repro_1904_fig11_ntr_phonon.webp
         alt: gaussianx 1904.00932 Fig. 11
       result: |-
-        Panels (a, c) plot the time-resolved charge $N_{\mathrm{tran}}(t) = -\int_0^t I(s)\,ds$ on $L_{\mathrm{lead}} = 60$. Panels (b, d) plot the 3-period post-pulse average $\overline{N}_{\mathrm{tran}}(V_{e,0})$ over $t \in [25.15, 44.0]$ across nine amplitudes $V_{e,0} \in [0, 2]$. In the double-occupation regime (a–b), $N_{\mathrm{tran}}(t)$ settles onto phonon-modulated plateaus like those in published Fig. 11(a), with $\overline{N}_{\mathrm{tran}}(2) = 16.09\times 10^{-3}$ (published $\approx 16.8\times 10^{-3}$). In the Kondo regime (c–d), $N_{\mathrm{tran}}(t)$ peaks at $Q_{\max}(2) = 0.0526$ (published $0.0525$). It then forms a second hump near $t \approx 20$ and oscillates at $\omega_b = 1$. The average scales linearly with $V_{e,0}$ and reaches $\overline{N}_{\mathrm{tran}}(2) = 6.04\times 10^{-3}$ at $L_{\mathrm{lead}} = 60$. Compared with $g = 0$ in Fig. 9(b), this shows the same Franck–Condon suppression ($6.31 \to 6.04\times 10^{-3}$, versus published $3.8 \to 3.55\times 10^{-3}$ at $L_{\mathrm{lead}} = 100$).
+        Panels (a, c) plot the time-resolved charge $N_{\mathrm{tran}}(t) = -\int_0^t I(s)\,ds$ on $L_{\mathrm{lead}} = 60$. Panels (b, d) plot the 3-period post-pulse average $\overline{N}_{\mathrm{tran}}(V_{e,0})$ over $t \in [25.15, 44.0]$ across nine amplitudes $V_{e,0} \in [0, 2]$. In the double-occupation regime (a–b), $N_{\mathrm{tran}}(t)$ settles onto phonon-modulated plateaus like those in published Fig. 11(a), with $\overline{N}_{\mathrm{tran}}(2) = 16.09\times 10^{-3}$ (published $\approx 16.8\times 10^{-3}$). In the Kondo regime (c–d), $N_{\mathrm{tran}}(t)$ peaks at $Q_{\max}(2) = 0.0526$ (published $0.0525$; with the $\Lambda$ penalty this holds to about two digits). It then forms a second hump near $t \approx 20$ and oscillates at $\omega_b = 1$. The average scales linearly with $V_{e,0}$ and reaches $\overline{N}_{\mathrm{tran}}(2) = 6.04\times 10^{-3}$ at $L_{\mathrm{lead}} = 60$, against the published $\approx 3.55\times 10^{-3}$ at $L_{\mathrm{lead}} = 100$. As in Fig. 9(b), part of this excess is the $O(1/L_{\mathrm{lead}})$ offset of even-length leads; the run at $L_{\mathrm{lead}} = 100$ is pending.
 
   - section: Figure 12 — Appendix E Tight-Binding Resonant Level Model Under a THz Pulse
 
@@ -362,7 +372,7 @@ comparison:
         `AndersonParity` and `models.anderson_holstein` ([notes](parity_impurity/README.md))
       coverage: junction.fig7
       limits: >-
-        **The gallery uses 48–60 vs 100 sites per lead in Figs. 7–11.** A separate run uses
+        **Figs. 7–9 use the published 100 sites per lead; Figs. 10–11 still use 60 (100 pending).** A separate run uses
         $L_{\mathrm{lead}}=80$ on a CPU node (`822.7s`): sharp polaron transition, $10^3\times$ lower
         energy error than pure Gaussian vs Fock ED, moving vs static $+47.7\%$ error, and pure
         Gaussian $16\times$ phonon underestimate.

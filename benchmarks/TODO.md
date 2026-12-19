@@ -65,7 +65,7 @@ Choose a task to see what the paper reports and what still needs checking. You c
     **Partial** **System size** Recover the reported GPU traces, fill missing biases and compare both curves with the paper.
 
 - [ ] **[Shi, Cirac & Demler (2019) · Figs. 7–11](https://sirui-lu.com/gaussianx/benchmarks/impurities/shi_2019_anderson_holstein/#figure-7-pure-anderson-nonlinear-dc-differential-conductance-g-0)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-shi-pulses)<br>
-    **Partial** **System size** Repeat the bias and pulse scans. Compare the traces at the published phonon couplings.
+    **Partial** Repeat the bias and pulse scans. Compare the traces at the published phonon couplings. [**Partial**](https://github.com/LionSR/gaussianx/pull/219)
 
 - [ ] **[Wei, Shi et al. (2025) · Figs. 1–10](https://sirui-lu.com/gaussianx/benchmarks/impurities/wei_2025_sc_kondo/#fig-1d-e-1d-and-2d-ysr-singletdoublet-transitions-and-phase-boundaries)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wei-transitions)<br>
     **Partial** **System size** Run the chain scan and compare the reported GPU traces before filling any gaps.
