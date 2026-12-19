@@ -9,6 +9,7 @@ import pytest
 
 from gaussianx.models.tv_beyond_mf import (
     TVLatticeSpec,
+    binder_chain_statistics,
     exact_tv_ed,
     igasampling_tv,
     krylov_m2_expectation,
@@ -142,3 +143,18 @@ def test_thermal_mf_and_igasampling_ordering():
         mc = igasampling_tv(spec, beta=4.0, n_chains=8, n_burnin=40, n_samples=80, n_it_steps=12, seed=0)
         assert mc["M2"] > 0.05
         assert 0.05 < mc["accept_rate"] < 0.99
+
+
+def test_binder_chain_statistics_jackknife_and_pooling():
+    """U4 is the plug-in Binder cumulant, its error the leave-one-chain-out jackknife, and pooling is concatenation."""
+    rng = np.random.default_rng(5)
+    m2 = 0.01 + 0.002 * rng.random(12)
+    m4 = 3.0 * m2**2 * (0.6 + 0.1 * rng.random(12))
+    stats = binder_chain_statistics(m2, m4)
+    assert stats["U4"] == pytest.approx(1.0 - m4.mean() / (3.0 * m2.mean() ** 2), rel=1e-14)
+    assert stats["M2_err"] == pytest.approx(m2.std(ddof=1) / np.sqrt(12), rel=1e-14)
+    jk = np.array([1.0 - np.delete(m4, c).mean() / (3.0 * np.delete(m2, c).mean() ** 2) for c in range(12)])
+    assert stats["U4_err"] == pytest.approx(np.sqrt(11 / 12 * np.sum((jk - jk.mean()) ** 2)), rel=1e-10)
+    halves = [binder_chain_statistics(m2[s], m4[s]) for s in (slice(0, 6), slice(6, 12))]
+    pooled = binder_chain_statistics(*(np.concatenate([h[k] for h in halves]) for k in ("M2_chain", "m4_chain")))
+    assert pooled["U4"] == stats["U4"] and pooled["U4_err"] == stats["U4_err"]
