@@ -14,7 +14,7 @@ Tables I-II with the published determinant counts, one row per call (22 rows, ea
 from its checkpoint under runs/1408_basis/), then collect the energies and plot them:
     PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_1408_2567.py --basis-row 0
     PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_1408_2567.py --basis-row 0 --run replay
-    PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_1408_2567.py --basis-row 0 --from-step 10
+    PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_1408_2567.py --basis-row 0 --from-step 10  # resume without it
     PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_1408_2567.py --basis-row 0 --reevaluate
     PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_1408_2567.py --collect-basis
 """
@@ -283,9 +283,11 @@ def _basis_run(index: int, run: str = "grow") -> tuple[Path, int, int]:
 def compute_basis_row(index: int, run: str = "grow", from_step: int | None = None) -> None:
     """Grow one published basis of Tables I-II, checkpointing the determinants after every step.
 
-    Steps saved before iteration counts were recorded, and steps a replay keeps fixed, count `-1` iterations.
-    `from_step` drops the saved determinants from that step (counted from 1) on and grows them again. The
-    overlap cut of every step's energy is saved once the basis is complete."""
+    Steps saved before iteration counts were recorded, and steps a replay keeps fixed, count `-1` iterations;
+    `converged` is `1` or `0`, or `-1` where the flag was not recorded. `from_step` drops the saved determinants
+    from that step (counted from 1) on and grows them again; resume an interrupted regrowth without it. The overlap
+    cut of every step's energy is saved once the basis is complete. A replay restarts when its fixed determinants
+    no longer match the grown basis."""
     ansatz, U, Ne, irrep, n, _, _ = BASIS_ROWS[index]
     path, seed, max_iter = _basis_run(index, run)
     saved = dict(np.load(path)) if path.exists() else {}
@@ -295,18 +297,19 @@ def compute_basis_row(index: int, run: str = "grow", from_step: int | None = Non
     if run == "replay":  # the last grown step again, on top of the same earlier determinants
         grown = np.load(_basis_run(index)[0])
         n = len(grown["energies"])
-        if fixed is None or len(fixed) < n:
+        if fixed is None or len(fixed) < n or not np.array_equal(fixed[: n - 1], grown["orbitals"][: n - 1]):
             saved, fixed = {}, grown["orbitals"][: n - 1]
     if fixed is not None and len(fixed) >= n and (run == "replay" or "overlap_cut" in saved):
         return
     k = 0 if fixed is None else len(fixed)
-    prior_its, prior_ok = saved.get("iterations", np.full(k, -1)), saved.get("converged", np.zeros(k, bool))
+    prior_its = saved.get("iterations", np.full(k, -1))
+    prior_ok = saved.get("converged", np.full(k, -1)).astype(np.int8)
     path.parent.mkdir(parents=True, exist_ok=True)
 
     def checkpoint(orbitals: np.ndarray, energies: np.ndarray, iterations: np.ndarray, converged: np.ndarray) -> None:
         tmp = path.with_name(path.stem + ".tmp.npz")
         np.savez(tmp, orbitals=orbitals, energies=energies, iterations=np.concatenate([prior_its, iterations[k:]]),
-                 converged=np.concatenate([prior_ok, converged[k:]]))
+                 converged=np.concatenate([prior_ok, converged[k:].astype(np.int8)]))
         tmp.replace(path)
         print(f"  {path.relative_to(HERE)}: n={len(energies)} E/N={energies[-1] / 16:.6f} "
               f"L-BFGS={iterations[-1]} converged={converged[-1]}", flush=True)
@@ -343,7 +346,8 @@ def collect_basis_rows() -> None:
 
     `converged` is SciPy's L-BFGS-B success flag, false for a step stopped at `max_iter`. It is empty for steps
     saved before it was recorded, which also have `iterations` `-1` if saved before those were. `overlap_cut` is the
-    relative cut each energy was solved with. The final energy of every re-evaluated basis at each of
+    relative cut each energy was solved with, empty for bases grown before cuts were saved, which all used 1e-9.
+    The final energy of every re-evaluated basis at each of
     `REEVALUATE_CUTS` goes to `published_basis_cuts.csv`."""
     rows, cut_rows = [], []
     for index, (ansatz, U, Ne, irrep, n, e_pub, ed) in enumerate(BASIS_ROWS):
@@ -353,12 +357,12 @@ def collect_basis_rows() -> None:
                 saved = np.load(path)
                 energies = saved["energies"] / 16.0
                 iterations = saved.get("iterations", np.full(len(energies), -1))
-                converged = saved.get("converged", np.full(len(energies), ""))
+                converged = saved.get("converged", np.full(len(energies), -1)).astype(np.int8)
                 cuts = saved.get("overlap_cut", np.full(len(energies), ""))
                 rows += [
                     {"ansatz": ansatz, "U": U, "Ne": Ne, "irrep": irrep, "run": run, "seed": seed,
                      "max_iter": max_iter, "n_published": n, "n": k + 1, "E_per_site": e, "iterations": it,
-                     "converged": "" if it < 0 or ok == "" else bool(ok), "overlap_cut": cut,
+                     "converged": "" if it < 0 or ok < 0 else bool(ok), "overlap_cut": cut,
                      "E_published": e_pub, "E_ED": ed}
                     for k, (e, it, ok, cut) in enumerate(zip(energies, iterations, converged, cuts, strict=True))
                     if run != "replay" or k == len(energies) - 1
