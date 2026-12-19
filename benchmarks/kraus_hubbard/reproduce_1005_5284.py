@@ -438,23 +438,35 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
 def compute_fig10_spin_axis(s1: dict[str, np.ndarray], force: bool = False) -> dict[str, np.ndarray]:
     """C(y) on the Fig. 10 path and the energy for the Néel axis along z and in the xy plane, u = 1..10.
 
-    The orientation average (C_z + 2 C_xy) / 3 equals the rotation-invariant (4/3) <S_x . S_(x+y)>.
+    The collinear seed fixes the gauge (axis along z); C(0,0) and the orientation average
+    (C_z + 2 C_xy) / 3 = (4/3) <S_x . S_(x+y)> are rotation invariant. Each solve must converge
+    before its step cap, and a second solve from a seed field changed by 1e-12 measures how far
+    the z profile is determined.
     """
     cache = DATA_DIR / "fig10_spin_axis.npz"
     if cache.exists() and not force:
         return dict(np.load(cache, allow_pickle=False))
     us = np.arange(1, 11)
     out = {key: np.zeros((len(us), len(PATH_Y16))) for key in ("C_z", "C_xy")} | {
-        key: np.zeros(len(us)) for key in ("E_z", "E_xy")
+        key: np.zeros(len(us)) for key in ("E_z", "E_xy", "steps", "residual", "dC_seed")
     }
+
+    def path_profile(state) -> np.ndarray:
+        C_y = np.asarray(kh.hubbard_ghft_observables(state, SHAPE).C_y)
+        return np.array([C_y[ix % 10, iy % 10] for ix, iy in PATH_Y16])
+
     for i, u in enumerate(us):
         H, ec = kh.kraus_hubbard_hamiltonian(SHAPE, u=float(u), mu=0.0, pbc=True, shifted_interaction=True)
-        neel = _collinear_neel_ground_state(H, float(u)).x
+        # The seed field is 0.5 u; scaling u by 1 + 1e-12 perturbs only the start.
+        sol, sol_seed = (_collinear_neel_ground_state(H, float(u) * f) for f in (1.0, 1.0 + 1e-12))
+        assert bool(sol.converged) and bool(sol_seed.converged), f"u = {u}: gHFT gradient above tol at the step cap"
+        out["steps"][i] = float(sol.steps)
+        out["residual"][i] = float(sol.gradient)
         for axis, theta in (("z", 0.0), ("xy", 0.5 * np.pi)):
-            state = kh.rotate_spin_axis(neel, theta)
-            C_y = np.asarray(kh.hubbard_ghft_observables(state, SHAPE).C_y)
-            out[f"C_{axis}"][i] = [C_y[ix % 10, iy % 10] for ix, iy in PATH_Y16]
+            state = kh.rotate_spin_axis(sol.x, theta)
+            out[f"C_{axis}"][i] = path_profile(state)
             out[f"E_{axis}"][i] = float(H.energy(state)) + ec
+        out["dC_seed"][i] = np.max(np.abs(path_profile(sol_seed.x) - out["C_z"][i]))
     out["C_iso"] = (out["C_z"] + 2.0 * out["C_xy"]) / 3.0
     out["u"] = us
     # Same state and observable as Stage 1, which plots the z-axis curves. At u <= 2 the open
@@ -466,10 +478,10 @@ def compute_fig10_spin_axis(s1: dict[str, np.ndarray], force: bool = False) -> d
         OUT_DIR / "1005_5284_fig10_spin_axis.csv",
         [
             [int(u), out["C_z"][i, 0], out["C_z"][i, diag], out["C_xy"][i, diag], out["C_iso"][i, diag],
-             abs(out["E_xy"][i] - out["E_z"][i])]
+             abs(out["E_xy"][i] - out["E_z"][i]), int(out["steps"][i]), out["residual"][i], out["dC_seed"][i]]
             for i, u in enumerate(us)
         ],
-        ["u", "C00", "C55_z", "C55_xy", "C55_iso", "dE_rotation"],
+        ["u", "C00", "C55_z", "C55_xy", "C55_iso", "dE_rotation", "steps", "residual", "dC_seed"],
     )
     return out
 
