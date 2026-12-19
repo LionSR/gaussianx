@@ -77,7 +77,8 @@ notes:
       - role: resolution
         body: |-
           The cluster `iGasampling` grid is in [reproduce_2611_19313.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/reproduce_2611_19313.py) (`--iga-shard I N`); pooling refuses points whose split $\hat R$ exceeds 1.05.
-  - note: Are the `iGasampling` chains equilibrated near the transition?
+  - id: note-are-the-igasampling-chains-equilibrated-near-the-transition
+    note: Are the `iGasampling` chains equilibrated near the transition?
     tags: [sampling]
     refs: [fig5, fig6, fig12, fig14]
     limits: [mixing]
