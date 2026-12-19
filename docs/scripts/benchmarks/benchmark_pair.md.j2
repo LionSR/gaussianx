@@ -41,9 +41,9 @@ GaussianX{% if panel.label is defined %} · {{ panel.label|e }}{% endif %}
 </details>
 {% endmacro %}
 
-{% macro comparison(figure) %}
+{% macro comparison(figure, id="") %}
 {% set row = results.get(figure.paper.ref, results.get(panel_refs(figure.paper)[0])) if figure.paper is defined else none %}
-<div class="fig-pair" markdown="1">
+<div class="fig-pair"{% if id %} id="{{ id|e }}"{% endif %} markdown="1">
 <div class="fig-pair-grid{% if figure.paper is not defined or figure.calculation is not defined %} single{% endif %}" markdown="1">
 {% if figure.paper is defined %}
 {{ pane(figure.paper) -}}
