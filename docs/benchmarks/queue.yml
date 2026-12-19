@@ -238,7 +238,7 @@ runs:
       outcome: partial
       evidence: https://github.com/LionSR/gaussianx/pull/246
       finding: >-
-        Regenerated on tqo with the iteration caps removed and the converged flag, residual and steps
+        Regenerated on a cluster with the iteration caps removed and the converged flag, residual and steps
         stored per solve: Fig. 1 120 of 120, Fig. 3 152 of 152, Fig. 9 33 of 33 (three starts per doped
         point), Fig. 11 27 of 27 converged. Against a rerun of the code that made the earlier files (not
         stored), no energy rises.

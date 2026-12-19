@@ -111,7 +111,7 @@
   "solve_s": 144.37665257044137,
   "peak_rss_bytes": 1403592704,
   "cores": 8,
-  "library_rev": "not recorded (job 7996453, submitted outside the lane helper)",
-  "source": "tqo job 7996453, benchmarks/methods/symmetry_ed.py at U=4, little-group plan",
+  "library_rev": "not recorded",
+  "source": "benchmarks/methods/symmetry_ed.py at U=4, plan(..., unique_ground=True), QuSpin",
   "date": "2026-12-19"
 }

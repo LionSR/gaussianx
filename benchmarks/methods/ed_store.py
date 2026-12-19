@@ -5,9 +5,9 @@ Set `GAUSSIANX_DATA` to the shared data directory and run
 Points already stored are skipped. All energies are total energies in units of $t$.
 
 - Import the ground state of the half-filled periodic $4\times4$ Hubbard square at
-  $U/t = 4$, computed by tqo job 7996453 with `symmetry_ed.py` over the eight blocks of
-  `plan(..., unique_ground=True)`. The file in `ed_reference/` is a byte-identical copy of
-  `edlib/hubbard/` on tqo; its SHA-256 is recorded in the run.
+  $U/t = 4$, computed with `symmetry_ed.py` over the eight blocks of
+  `plan(..., unique_ground=True)` and stored in `ed_reference/`; its SHA-256 is recorded in
+  the run.
 - Compute all 4900 levels of the open $2\times4$ Hubbard lattice at half filling for
   $U/t = 4, 8$, with the canonical energy, free energy and entropy at $T/t = 1$: the
   exact references of `benchmarks/hubbard_2x4` (about 20 s each).
@@ -59,7 +59,7 @@ def main() -> None:
         square,
         SQUARE_4X4,
         parse_symmetry_ed,
-        source="tqo job 7996453, benchmarks/methods/symmetry_ed.py; copy of edlib/hubbard/ on tqo",
+        source="benchmarks/methods/symmetry_ed.py at U=4, plan(..., unique_ground=True), QuSpin",
         root=root,
     )
     open_2x4 = [

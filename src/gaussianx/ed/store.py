@@ -452,8 +452,8 @@ def import_result(
     """Store a result computed elsewhere as the run of `problem`.
 
     `parse` turns the bytes of the file into `(metrics, arrays)` in the layout `exact` stores,
-    with at least `energy` and `dimension`. The run records `source`, the absolute `path` and
-    the file's `sha256`. A stored result of the same problem is kept unless `force` is set.
+    with at least `energy` and `dimension`. The run records `source`, the file name and the
+    file's `sha256`, never a directory, so stored provenance names no machine. A stored result of the same problem is kept unless `force` is set.
     """
     root = data_root("ed") if root is None else Path(root)
     path = Path(path).absolute()
@@ -465,7 +465,7 @@ def import_result(
         return {
             **metrics,
             "source": source,
-            "path": str(path),
+            "file": path.name,
             "sha256": hashlib.sha256(raw).hexdigest(),
             "imported": _now(),
         }, arrays
