@@ -1323,7 +1323,7 @@ def _plot_all(static_run, spec_run, quench_run, scat_run, cutoff_runs) -> float:
     cutoff_rows, trace_rows = [], []
     if any(cutoff_runs.values()):
         with plotting.style():
-            fig, axes = plt.subplots(1, 3, figsize=(10.6, 3.0))
+            fig, axes = plt.subplots(1, 3, figsize=(10.6, 3.6))
             colors = {2: plotting.GRAY, 4: plotting.TEAL, 6: plotting.RUST, 8: plotting.BLUE, 10: plotting.PLUM}
             for ax, (key, by_size) in zip(axes, cutoff_runs.items()):
                 pr = QUENCH_PROTOCOLS[key]
@@ -1339,6 +1339,8 @@ def _plot_all(static_run, spec_run, quench_run, scat_run, cutoff_runs) -> float:
                     ]
                 for (cavities, nc), (t, n0) in traces.items():
                     short = cavities != published
+                    if short and (published, nc) in traces:
+                        continue  # identical to the published length, see fig_quench_cutoff.csv
                     ax.plot(
                         t,
                         n0,
@@ -1371,7 +1373,7 @@ def _plot_all(static_run, spec_run, quench_run, scat_run, cutoff_runs) -> float:
                 ax.set_xlabel(r"$t$")
                 ax.set_ylabel(r"$n_{x=0}$")
                 ax.set_title(f"({panel}) $g = {pr['g']:g}$", fontsize=8.8)
-                ax.legend(fontsize=7.4)
+                ax.legend(fontsize=7.4, ncol=2, loc="upper center", bbox_to_anchor=(0.5, -0.2), frameon=False)
             _save_fig_and_webp(fig, "repro_2105_quench_cutoff")
             plt.close(fig)
         write_rows(

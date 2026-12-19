@@ -472,14 +472,15 @@ runs:
       outcome: partial
       evidence: https://github.com/LionSR/gaussianx/pull/149
       finding: >-
-        The three quenches were repeated with photon cutoffs 2, 4 and 6 on 41, 41 and 21 cavities. From cutoff 4 to
-        6 the photon number at the emitter changes by at most 0.018, 0.011 and 0.00007 on the published windows.
+        The three quenches were repeated with photon cutoffs 2, 4 and 6 on the published 41, 41 and 21 cavities,
+        and up to cutoff 10 in (d) and 8 in (e) on 21 cavities, which give the same traces on the published windows
+        (difference below 2e-8 at cutoffs 4 and 6). The last step changes the photon number at the emitter by at most
+        0.003, 0.002 and 0.00007 in (d), (e) and (f).
       limits: >-
-        The converged traces keep their offset from the published ones (0.147, 0.173 and 1.336 at the start against
-        about 0.46, 0.5 and 1.14), so the run does not match the paper. In (d) and (e) the last step is still above
-        0.01; cutoff 8 on 41 cavities (10^8 amplitudes per state) does not fit one 32 GB GPU with the present
-        propagator. The spectra of Figs. 3 and 5 were not redrawn at cutoff 4. For the seven lowest levels the
-        change from cutoff 2 to 4 is at most 1.5%.
+        The converged traces keep their offset from the published ones (0.146, 0.173 and 1.336 at the start against
+        about 0.46, 0.5 and 1.14), so the run does not match the paper; see waveguide-emitter-occupancy. The spectra
+        of Figs. 3 and 5 were not redrawn at cutoff 4. For the seven lowest levels the change from cutoff 2 to 4 is
+        at most 1.5% (Fig. 10).
 
   bello-bath-table:
     group: impurities

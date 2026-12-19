@@ -6,6 +6,7 @@ scattering,AD vs RWA scattering (M_e=15) & N_b=200 continuum L-BFGS,Apple Silico
 cutoff,"Fig. 6 protocol a, L=21, N_c=4, t <= 21, Krylov",GPU (float64),25.634,956.6
 cutoff,"Fig. 6 protocol a, L=21, N_c=6, t <= 21, Krylov",GPU (float64),105.247,974.2
 cutoff,"Fig. 6 protocol a, L=21, N_c=8, t <= 21, Krylov",GPU (float64),767.654,1086.4
+cutoff,"Fig. 6 protocol a, L=21, N_c=10, t <= 21, Krylov",GPU (float64),4114.989,1443.7
 cutoff,"Fig. 6 protocol a, L=41, N_c=2, t <= 200, Krylov",GPU (float64),42.717,1003.4
 cutoff,"Fig. 6 protocol a, L=41, N_c=4, t <= 200, Krylov",GPU (float64),394.518,944.7
 cutoff,"Fig. 6 protocol a, L=41, N_c=6, t <= 21, Krylov",GPU (float64),1674.439,1324.9
@@ -18,4 +19,4 @@ cutoff,"Fig. 6 protocol b, L=41, N_c=6, t <= 50, Krylov",GPU (float64),3938.512,
 cutoff,"Fig. 6 protocol c, L=21, N_c=2, t <= 200, Krylov",GPU (float64),43.111,1253.1
 cutoff,"Fig. 6 protocol c, L=21, N_c=4, t <= 200, Krylov",GPU (float64),75.740,940.2
 cutoff,"Fig. 6 protocol c, L=21, N_c=6, t <= 200, Krylov",GPU (float64),783.967,948.8
-plot,9 publication PDFs + 9 220-DPI gallery WebPs,Apple Silicon CPU (float64),13.083,839.5
+plot,9 publication PDFs + 9 220-DPI gallery WebPs,Apple Silicon CPU (float64),13.144,849.5
