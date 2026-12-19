@@ -583,19 +583,30 @@ def _chern_insulator_boundary(task: Wahl1405Task) -> None:
     _write_csv(BENCH_DIR / "wahl_1405_chern1_boundary.csv", list(columns), rows)
 
 
-def _fit_disorder_gap(nv: np.ndarray, gaps: np.ndarray) -> dict[str, float]:
-    """Least-squares fit of a exp(-b N_v) + c to all samples with 95% confidence half-widths."""
+def _fit_disorder_gap(nv: np.ndarray, gaps: np.ndarray, *, weighted: bool) -> dict[str, float]:
+    """Least-squares fit of a exp(-b N_v) + c to all samples with 95% confidence half-widths.
+
+    With ``weighted``, each sample is weighted by the inverse sample variance at its N_v,
+    since the spread of the gap shrinks with system size.
+    """
     def model(x, a, b, c):
         return a * np.exp(-b * x) + c
 
+    sizes, inverse = np.unique(nv, return_inverse=True)
+    sigma = (
+        np.array([gaps[nv == n].std(ddof=1) for n in sizes])[inverse]
+        if weighted
+        else np.ones_like(gaps)
+    )
+
     def profile(b):
         # For fixed b the model is linear in (a, c).
-        basis = np.column_stack([np.exp(-b * nv), np.ones_like(nv)])
-        (a, c), res, *_ = np.linalg.lstsq(basis, gaps, rcond=None)
+        basis = np.column_stack([np.exp(-b * nv), np.ones_like(nv)]) / sigma[:, None]
+        (a, c), res, *_ = np.linalg.lstsq(basis, gaps / sigma, rcond=None)
         return float(res.sum()), (a, b, c)
 
     _, start = min(map(profile, np.linspace(0.002, 0.3, 300)))
-    params, cov = curve_fit(model, nv, gaps, p0=start)
+    params, cov = curve_fit(model, nv, gaps, p0=start, sigma=sigma)
     half = student_t.ppf(0.975, len(gaps) - 3) * np.sqrt(np.diag(cov))
     return {
         **dict(zip("abc", map(float, params), strict=True)),
@@ -923,11 +934,11 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
             )
 
         elapsed = time.perf_counter() - t0
-        disorder_fit = _fit_disorder_gap(
-            np.array([r["Nv"] for r in dis_rows], dtype=float),
-            np.array([r["gap"] for r in dis_rows]),
-        )
+        dis_nv = np.array([r["Nv"] for r in dis_rows], dtype=float)
+        dis_gap = np.array([r["gap"] for r in dis_rows])
+        disorder_fit = _fit_disorder_gap(dis_nv, dis_gap, weighted=True)
         disorder_fit |= {
+            "unweighted": _fit_disorder_gap(dis_nv, dis_gap, weighted=False),
             "samples_per_size": task.disorder_samples,
             "largest_size": largest,
             "krylov_check_max_change": krylov_change,
