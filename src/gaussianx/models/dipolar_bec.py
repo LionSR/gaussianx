@@ -36,6 +36,7 @@ Use `with jax.enable_x64():` for continuum cylindrical calculations and optimiza
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import partial
 import math
@@ -847,7 +848,7 @@ def make_dipolar_gst_solver(
     gtol: float = 1e-4,
     max_steps: int = 300,
     memory: int = 15,
-):
+) -> Callable[..., tuple[minimizers.Minimum, DipolarGSTState]]:
     r"""Compile a reusable `jax.jit` Sphere-$S$ L-BFGS ground-state solver bound to `grid`.
 
     Returns a compiled callable `solve(x0, N_target, g0, c_dd, g3) -> (Minimum, DipolarGSTState)`
@@ -895,7 +896,7 @@ def solve_dipolar_gst(
     max_steps: int = 300,
     memory: int = 15,
     compiled_solver=None,
-):
+) -> tuple[minimizers.Minimum, DipolarGSTState]:
     r"""Minimize the full multimode dipolar GST energy at fixed atom number $N$.
 
     Returns `(sol, state)` where `sol` is a `gaussianx.minimizers.Minimum` and
@@ -1259,7 +1260,7 @@ def solve_squeezed_coherent_gpe(
     sigma_z: float = 0.90,
     gtol: float = 1e-6,
     max_steps: int = 400,
-):
+) -> tuple[minimizers.Minimum, Array, Array]:
     r"""Minimize the two-wavefunction squeezed-coherent effective GPE energy (Eq. 8 / SM3).
 
     Restricts the squeezed sector to a single spatial mode $\phi_s(\rho, z)$ alongside

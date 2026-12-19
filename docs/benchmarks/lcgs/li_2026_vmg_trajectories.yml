@@ -67,7 +67,8 @@ measurements:
   rescaled: { metric: gaussians, local: 2, paper: 4 }
 
 notes:
-  - note: Fewer staggered photons at three and four Gaussians than in Fig. A1
+  - id: note-fewer-staggered-photons-at-three-and-four-gaussians-than-in-fig-a1
+    note: Fewer staggered photons at three and four Gaussians than in Fig. A1
     tags: [s3, c3, convergence, sampling]
     refs: [figa1, fig3]
     question:
@@ -94,7 +95,8 @@ notes:
     next_check: |-
       Extend the runs with three and four Gaussians to $\gamma t = 120$ with 128 trajectories, average over the second half, and repeat one point with the metric shift at $10^{-8}$ and without the update limits.
 
-  - note: Sampling settings the paper does not give
+  - id: note-sampling-settings-the-paper-does-not-give
+    note: Sampling settings the paper does not give
     tags: [missing, sampling]
     refs: [fig2, fig3]
     question:
@@ -111,7 +113,8 @@ notes:
     next_check: |-
       Ask the authors for the trajectory counts, windows, time steps and the $N_c$ of each curve in Fig. 3(c)–(d).
 
-  - note: The ring result does not depend on the time step within its sampling error
+  - id: note-the-ring-result-does-not-depend-on-the-time-step-within-its-sampling-error
+    note: The ring result does not depend on the time step within its sampling error
     tags: [precision]
     refs: [fig3]
     body: |-
@@ -121,7 +124,8 @@ content:
   - ledger:
       guide: Figure guide
       rows:
-        - item: Fig. 1
+        - id: coverage-1-1
+          item: Fig. 1
           description: Schematic of the projected stochastic dynamics and of the multi-Gaussian state
           tags: [schematic]
         - refs: ['fig2(a,b,c,d)']
@@ -148,6 +152,8 @@ content:
     id: settings
 
   - table:
+      id: values-run-settings
+      guide: Integration and sampling settings of each stage
       columns:
         - Stage
         - State

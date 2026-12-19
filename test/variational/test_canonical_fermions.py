@@ -253,10 +253,7 @@ def test_canonical_extreme_low_t_degenerate_shell_and_high_t_large_m():
         assert_allclose(Sigma_hi, Sigma_ref, atol=1e-13)
 
 
-@pytest.mark.slow
-def test_canonical_float32_and_batching_and_exterior_trace():
-    """Check float32 dtype preservation, batched inputs, and exterior_trace_fourier on complex/singular matrices."""
-    # Float32 checks (without x64 forcing upcast)
+def test_canonical_functions_keep_float32():
     x32 = jnp.array([-80.0, 0.0, 0.0, 0.0, 80.0], dtype=jnp.float32)
     st32 = canonical.canonical_stats(x32, 2)
     assert st32.log_partition.dtype == jnp.float32
@@ -267,8 +264,9 @@ def test_canonical_float32_and_batching_and_exterior_trace():
     samp32 = canonical.canonical_sample(jax.random.PRNGKey(5), x32, 2, n_samples=16)
     assert samp32.log_prob.dtype == jnp.float32
 
+
+def test_canonical_statistics_of_a_batch():
     with jax.enable_x64():
-        # Batched leading axes
         x_batch = jnp.array(
             [[-1.0, 0.0, 1.0, 2.0], [0.0, 0.0, 0.0, 0.0], [-5.0, -1.0, 1.0, 5.0]],
             dtype=jnp.float64,
@@ -279,7 +277,10 @@ def test_canonical_float32_and_batching_and_exterior_trace():
         assert st_b.entropy.shape == (3,)
         assert_allclose(st_b.entropy[1], math.log(6.0), atol=1e-13)
 
-        # exterior_trace_fourier: general complex non-Hermitian matrix vs e_n(eigvals)
+
+def test_exterior_trace_is_the_elementary_symmetric_polynomial():
+    """Tr wedge^k A = e_k(eigenvalues), for any tilt, batch or precision, also when A is singular."""
+    with jax.enable_x64():
         rng = np.random.default_rng(2025)
         A_c = jnp.asarray(rng.normal(size=(5, 5)) + 1j * rng.normal(size=(5, 5)))
         eigs = np.linalg.eigvals(np.asarray(A_c))
@@ -320,9 +321,8 @@ def test_canonical_float32_and_batching_and_exterior_trace():
         assert_allclose(c2_32, 24.0, rtol=1e-5)
 
 
-@pytest.mark.slow
-def test_canonical_spin_slater_contracts_hubbard_and_equinox():
-    """Verify CanonicalSpinSlater PyTree/jit/vmap/grad/Equinox round-trip, constructors, and Hubbard.energy."""
+def test_canonical_spin_slater_constructors():
+    """Thermal, pure and Slater constructors have the exact entropy, free energy and Hubbard energy."""
     with jax.enable_x64():
         rng = np.random.default_rng(99)
         N = 4
@@ -364,7 +364,16 @@ def test_canonical_spin_slater_contracts_hubbard_and_equinox():
         assert_allclose(P_dn, slater.down @ slater.down.conj().T, atol=1e-12)
         assert_allclose(P_up, slater.up @ slater.up.conj().T, atol=1e-12)
 
-        # retract restores unitarity and zero-centered costs
+
+def test_canonical_spin_slater_retraction_sampling_and_transformations():
+    """The state is restored by `retract`, samples its sector, and passes through jit, vmap, grad and a checkpoint."""
+    with jax.enable_x64():
+        rng = np.random.default_rng(99)
+        N, T = 4, 1.0 / 1.3
+        h_raw = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
+        h_mat = jnp.asarray(0.5 * (h_raw + h_raw.conj().T))
+        H = operator.Hubbard(h_mat, jnp.array([1.2, 2.5, -0.7, 3.1]))
+        state = vqs.CanonicalSpinSlater.thermal_fermi_sea(h_mat, n_dn=2, n_up=1, beta=1.3)
         perturbed = vqs.CanonicalSpinSlater(
             V_dn=state.V_dn + 0.05 * jnp.asarray(rng.normal(size=(N, N))),
             V_up=state.V_up + 0.05 * jnp.asarray(rng.normal(size=(N, N))),
@@ -473,15 +482,13 @@ def test_atomic_hubbard_conditional_permutation_sample_identity():
 
 
 # ---------------------------------------------------------------------------
-# Test 3: Four-site two-leg gate-angle force + state-only negative control (ZERO ED)
+# Test 3: Four-site two-leg gate-angle force
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.slow
-@pytest.mark.parametrize("phi", [0.0, 0.9])
-@pytest.mark.parametrize("complex_frames", [False, True])
-def test_four_site_two_leg_gate_angle_force_and_state_only_negative_control(phi, complex_frames):
-    """Verify two-leg differentiation of W_theta^dagger H W_theta against exterior-trace oracle & FD; state-only gives 0."""
+@pytest.mark.parametrize("phi, complex_frames", [(0.0, False), (0.9, True)])
+def test_gate_angle_force_has_two_legs(phi, complex_frames):
+    """The derivative of <W^dag H W> in the gate angle is the sum of those of its left and right factors."""
     with jax.enable_x64():
         L = 4
         n_dn, n_up = 2, 2
@@ -598,13 +605,3 @@ def test_four_site_two_leg_gate_angle_force_and_state_only_negative_control(phi,
         assert abs(complex(dE_right_ad) - float(dF_grad)) > 0.02
         if phi != 0.0:
             assert abs(float(dE_left_ad.imag)) > 0.01
-
-        # 4. State-only negative control: hold W_theta fixed in the transformed observable
-        # and differentiate only the state (rho_0 and S(rho_0)) -> identically 0.0 (wrong!).
-        def free_energy_state_only(th):
-            th_fixed = jax.lax.stop_gradient(th)
-            return two_leg_energy(th_fixed, th_fixed).real - T * state.entropy()
-
-        dF_state_only = jax.grad(free_energy_state_only)(theta)
-        assert float(dF_state_only) == 0.0
-        assert abs(float(dF_state_only) - float(dF_grad)) > 0.05

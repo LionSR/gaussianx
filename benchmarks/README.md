@@ -10,7 +10,7 @@ The [reproduction protocol](../docs/benchmarks/protocol.md) explains how to comp
 
 **Partial** means that some part of the calculation differs from the paper. Check the system size, basis and sampling before comparing curves. A small residual tells you the solver found a nearly stationary state. It may still miss the ground state.
 
-[Browse the notes](https://sirui-lu.com/gaussianx/benchmarks/#reproduction-notes), see the [Reproduction queue](TODO.md) or run `python benchmarks/methods/check_reproduction.py` to try the examples.
+[Browse findings](https://sirui-lu.com/gaussianx/benchmarks/#findings), see the [reproduction queue](TODO.md) or run `python benchmarks/methods/check_reproduction.py` to try the examples.
 
 ## Run a benchmark
 
