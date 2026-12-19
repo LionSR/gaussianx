@@ -217,7 +217,7 @@ def _run_nonlocal_1d_l8(t: Nonlocal1DCheckL8) -> dict[str, Any]:
         sys_nl = ElectronPhononSystem.chain_1d(t.L, t=1.0, U=t.U, omega=t.omega, g0=g0, r_g=t.r_g)
         W_init = 0.05 * jnp.linalg.solve(sys_nl.omega, sys_nl.g_eph)
 
-        ed_be = ExactMatterBackend.from_sector(t.L, t.n_dn, t.n_up, lanczos_m=45)
+        ed_be = ExactMatterBackend.from_sector(t.L, t.n_dn, t.n_up)
         res_ed = solve_ngsmps_ground(
             sys_nl, ed_be, max_iter=30, tol=1e-9, squeezing="full", gauge="zero_far_field", init_W_x=W_init
         )
@@ -381,7 +381,7 @@ def _run_ladder_2d(t: Ladder2DScan) -> dict[str, Any]:
         }
 
         if t.check_exact and N <= 8:
-            ed_be = ExactMatterBackend.from_sector(N, n_half, n_half, lanczos_m=45)
+            ed_be = ExactMatterBackend.from_sector(N, n_half, n_half)
             res_ed = solve_ngsmps_ground(
                 sys_2d,
                 ed_be,
@@ -445,8 +445,6 @@ def _run_bose_hubbard(t: BoseHubbardBench) -> dict[str, Any]:
                 fock.compile_operator(H_bh, fock.BosonFock(t.L, cutoff=t.cutoff + 1), mode="matvec"),
                 dense_threshold=0,
                 tol=1e-11,
-                m=45,
-                max_restarts=4,
             )
             out["E_per_site_ed"] = float(e_ed) / t.L
             out["dE_total"] = abs(res.energy - float(e_ed))
@@ -546,8 +544,6 @@ def _run_spinless_holstein(t: SpinlessHolsteinBench) -> dict[str, Any]:
                 fock.compile_operator(H_dp, prod_sp, mode="matvec"),
                 dense_threshold=0,
                 tol=1e-10,
-                m=45,
-                max_restarts=4,
             )
             out["E_per_site_ed"] = float(e_ed) / t.L
             out["dE_per_site"] = (res.energy - float(e_ed)) / t.L

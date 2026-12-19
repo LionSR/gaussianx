@@ -122,12 +122,11 @@ class Wahl1405DisorderPoint(Config):
 
     nv: int
     samples: int
-    krylov_m: int = 40
-    max_restarts: int = 6
+    method: str = "auto"
 
     @property
     def slug(self) -> str:
-        return f"wahl1405-gap-N{self.nv}-s{self.samples}-m{self.krylov_m}r{self.max_restarts}"
+        return f"wahl1405-gap-N{self.nv}-s{self.samples}-{self.method}"
 
 
 class GfPEPSRunConfig(Config):
@@ -902,9 +901,9 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
                 hop_rows,
             )
 
-            # 6. Flat-band disorder gap Delta(N_v) via matrix-free 2D-FFT Lanczos (1405 Fig. 5)
-            def disorder_gaps(Nv, **krylov):
-                point = Wahl1405DisorderPoint(nv=Nv, samples=task.disorder_samples, **krylov)
+            # 6. Flat-band disorder gap Delta(N_v): SciPy eigsh on the FFT form of H^2 (1405 Fig. 5)
+            def disorder_gaps(Nv, method="auto"):
+                point = Wahl1405DisorderPoint(nv=Nv, samples=task.disorder_samples, method=method)
 
                 def _gaps(run):
                     gaps = gfpeps.flat_band_disorder_gap(
@@ -914,9 +913,7 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
                         n_samples=point.samples,
                         seed=1000 + Nv,
                         bc="APBC",
-                        method="auto",
-                        krylov_m=point.krylov_m,
-                        max_restarts=point.max_restarts,
+                        method=point.method,
                     )
                     return {"mean": float(jnp.mean(gaps))}, {"gap": np.asarray(gaps)}
 
@@ -935,13 +932,10 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
                 dis_rows,
             )
             largest = task.disorder_sizes[-1]
-            krylov_change = float(
-                np.max(
-                    np.abs(
-                        disorder_gaps(largest, krylov_m=120, max_restarts=10)
-                        - gap_by_size[largest]
-                    )
-                )
+            # Sizes above 15 x 15 use eigsh; check the smallest of them against dense eigvalsh.
+            nv_check = min(Nv for Nv in task.disorder_sizes if Nv > 15)
+            dense_change = float(
+                np.max(np.abs(disorder_gaps(nv_check, method="dense") - gap_by_size[nv_check]))
             )
 
         elapsed = time.perf_counter() - t0
@@ -953,7 +947,8 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
             "weighted": _fit_disorder_gap(dis_nv, dis_gap, weighted=True),
             "samples_per_size": task.disorder_samples,
             "largest_size": largest,
-            "krylov_check_max_change": krylov_change,
+            "dense_check_size": nv_check,
+            "dense_check_max_change": dense_change,
         }
         fits = {
             "bulk": bulk_fit,

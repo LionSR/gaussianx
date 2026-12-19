@@ -59,13 +59,14 @@ method: |-
   The tests build the gauged state from fermionic mode operators on $2\times2$, $2\times4$, $4\times2$ and $3\times2$ cylinders and compare norms, Wilson loops, 't Hooft loops, meson strings and the horseshoe ratio with the row contraction to $10^{-12}$. At $L_1=4$ they compare the gap and the loop correlator with dense $1296\times1296$ transfer matrices.
 
 modules: |-
-  `gaussianx.models.gauged_gfpeps`, `gaussianx.vqs.GaussianFPEPS`, `gaussianx.geometry.krylov` (`lanczos_extremal_eigs`) · **Benchmark script:** [reproduce_1507_08837.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gauged_gfpeps/reproduce_1507_08837.py) · **Data and PDFs:** [benchmarks/gauged_gfpeps](https://github.com/LionSR/gaussianx/tree/main/benchmarks/gauged_gfpeps)
+  `gaussianx.models.gauged_gfpeps`, `gaussianx.vqs.GaussianFPEPS`, `gaussianx.geometry.krylov` (`eigsh`) · **Benchmark script:** [reproduce_1507_08837.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gauged_gfpeps/reproduce_1507_08837.py) · **Data and PDFs:** [benchmarks/gauged_gfpeps](https://github.com/LionSR/gaussianx/tree/main/benchmarks/gauged_gfpeps)
 
 compute: |-
   Double precision. A cylinder of circumference 8 needs boundary vectors of $6^8\approx1.7\times10^6$ amplitudes. One application of the two-row transfer operator at $t=1$ takes 6.9 s on one CPU core and 0.16 s on a V100 GPU. The $t=1$ gap map at $L_1=8$ took 4.0 hours on one V100. On CPU, the $L_1=6$ gap maps took 3 core-hours at $t=0$ and 29 at $t=1$, the $t=0$ map at $L_1=8$ took 113, and the 230 points of Fig. 13 took 37. The Wilson loops, meson strings and cuts of Figs. 10, 12, 14 and 16–19 took about 4 core-hours. Figs. 4–6 take 4 seconds.
 
 notes:
-  - note: Use the gap of two rows
+  - id: note-use-the-gap-of-two-rows
+    note: Use the gap of two rows
     tags: [s3, c4, convention, missing]
     refs: [fig8, fig13, fig18]
     question:
@@ -79,14 +80,16 @@ notes:
       In [Fig. 18][fig18] this gives $0.941$ and $0.762$ at $y=0$ and $0.65$, where the plot shows $0.93$ and $0.75$. A gap per single row, $1-\sqrt{\lambda_2/\lambda_1}$, gives $0.757$ and $0.512$. The same definition matches three curves of [Fig. 13][fig13] at all $t$.
     next_check: Confirm the definition of the transfer matrix in the authors' code or text.
 
-  - note: Compare magnitudes of the meson string
+  - id: note-compare-magnitudes-of-the-meson-string
+    note: Compare magnitudes of the meson string
     tags: [convention]
     refs: [fig14, fig17]
     collapsed: true
     body: |-
       The sign of $\langle M^\dagger(l)\rangle$ of [Eq. (152)][eq152] depends on the order of the two fermion operators at the ends of the string. The paper plots magnitudes and so do we. An operator-level contraction on small cylinders fixes the sign that `meson_string_expectation` returns for its documented operator order.
 
-  - note: Check jumps of the gap map for a degenerate eigenvalue
+  - id: note-check-jumps-of-the-gap-map-for-a-degenerate-eigenvalue
+    note: Check jumps of the gap map for a degenerate eigenvalue
     tags: [s3, c5, verified, method]
     refs: [fig8]
     body: |-
@@ -94,7 +97,8 @@ notes:
 
       The script checks every point that differs by more than $0.3$ from all four neighbours. It runs Lanczos from two independent random vectors and compares the leading vectors. For a nondegenerate $\lambda_1$ they agree. At $(\pm1,0)$ the deficit $1-\lvert\langle v\vert v'\rangle\rvert$ is $0.998$, $0.999$ and $0.968$ in the three affected panels, so the gap there is zero. A dense diagonalization at $L_1=4$ confirms the degeneracy: at $t=0$ the two-row operator is a multiple of the identity, and at $t=1$ at least five eigenvalues coincide.
 
-  - note: Find the settings behind Fig. 10
+  - id: note-find-the-settings-behind-fig-10
+    note: Find the settings behind Fig. 10
     tags: [s4, c4, inferred, parameters]
     refs: [fig10]
     question:
@@ -117,7 +121,8 @@ notes:
       The circumference and the offset are inferred from this agreement alone. The connected correlator is tested against dense transfer matrices at $L_1=4$.
     next_check: Ask the authors which circumference and row offset produced the plotted points.
 
-  - note: Find the point behind the (0, 5) curve of Fig. 13
+  - id: note-find-the-point-behind-the-0-5-curve-of-fig-13
+    note: Find the point behind the (0, 5) curve of Fig. 13
     tags: [s3, c3, inferred, labels]
     refs: [fig13]
     question:
@@ -131,7 +136,8 @@ notes:
       We found $(0,3.5)$ by trying values of $z$ at $L_1=6$. The agreement suggests that the legend differs from the point used, but it does not prove it.
     next_check: Ask the authors which point produced the curve labelled (0, 5).
 
-  - note: Use circumference 8 for Fig. 19
+  - id: note-use-circumference-8-for-fig-19
+    note: Use circumference 8 for Fig. 19
     tags: [s2, c4, inferred, missing]
     refs: [fig19]
     question:
@@ -145,13 +151,13 @@ notes:
 
 content:
   - ledger:
-      guide: Figure guide
       columns:
         item: Paper
         description: Observable
         status: Comparison
       rows:
-        - item: Figs. 1–3, 7, 9, 11, 15
+        - id: coverage-1-1
+          item: Figs. 1–3, 7, 9, 11, 15
           description: Fiducial state, bond projection, gauged vertex, loop operators and schematic phase diagrams
           tags: [schematic]
         - refs: [fig4]

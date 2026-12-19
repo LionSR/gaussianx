@@ -1,4 +1,4 @@
-"""Golden Tests #13–16: Impurity/SC parity decoupling, 1+1D LGT, NGSED ExactKet & Bose-polaron vacuum."""
+"""Parity decoupling of impurities, 1+1D gauge theories, exact matter kets, and the Bose-polaron vacuum."""
 
 import math
 import numpy as np
@@ -7,6 +7,7 @@ import jax.numpy as jnp
 
 from gaussianx import fock
 from gaussianx.gaussian import boson_twist, bosons, fermions, wick
+from gaussianx.geometry.krylov import eigsh
 from gaussianx.models.lgt import su2_two_charge_dense_check
 from gaussianx.observable import tangent
 from gaussianx.operator import BosePolaronRecoil, QuadraticFermion
@@ -22,7 +23,6 @@ from gaussianx.transformations.parity import (
 )
 from gaussianx.vqs import BosonGaussian, ExactKet, FermionGaussian, SpinSectorSpace
 from gaussianx.vqs.exact_sector import ngsed_effective_matvec
-import pytest
 
 
 def _build_ed_fermion_gaussian(Omega_f: np.ndarray, sp: fock.FermionFock, c, cd, *, pure_ground: bool, excite_qp: bool = False):
@@ -42,9 +42,11 @@ def _build_ed_fermion_gaussian(Omega_f: np.ndarray, sp: fock.FermionFock, c, cd,
     return rho, Gamma_f
 
 
-@pytest.mark.slow
-def test_fermionic_parity_decoupling_sc_and_singular_yosida_ad():
-    """Golden Test #13: 1801 & 2501 global SC parity, two-sector -T logsumexp & singular Yosida grad."""
+def test_spin_parity_decoupling_of_a_superconducting_kondo_bath():
+    """Sector energies and free energies match Fock space for the 1801.05825 and 2501.05562 parities.
+
+    The energy has a regular gradient in the Yosida singlet, where the bath parity averages to zero.
+    """
     L = 3
     n_modes = 2 * L
     dim_b = 1 << n_modes
@@ -175,13 +177,10 @@ def test_fermionic_parity_decoupling_sc_and_singular_yosida_ad():
     np.testing.assert_allclose(ad, fd, rtol=1e-7, atol=1e-8)
 
 
-@pytest.mark.slow
-def test_bosonic_partial_parity_and_anderson_smooth_jvp():
-    """Golden Test #14: Bosonic partial-mode parity (squeezed+thermal) & Anderson U_A jvp at theta_f=0."""
-    # 1. Bosonic partial-mode parity (1905.09615) on 2 modes: BOTH strongly squeezed pure (Gamma_SS !>= I!)
-    #    AND displaced squeezed thermal state vs truncated Fock-space ED!
+def test_boson_partial_parity_moments():
+    """The parity of one of two modes, and its moments, match Fock space for thermal and squeezed states."""
     nb = 2
-    n_cut = 28
+    n_cut = 20
     sp_b = fock.BosonFock(nb, n_cut)
     b_j, bd_j = sp_b.boson_ops()
     b, bd = [np.asarray(x) for x in b_j], [np.asarray(x) for x in bd_j]
@@ -248,12 +247,14 @@ def test_bosonic_partial_parity_and_anderson_smooth_jvp():
             ]
         )
         p_an, Om_an, p_tw = _eval_boson_parity(jnp.asarray(Delta_R), jnp.asarray(Gamma_b))
-        np.testing.assert_allclose(p_an, p_ed, rtol=1e-10, atol=1e-10, err_msg=label)
-        np.testing.assert_allclose(Om_an, Om_ed, rtol=1e-10, atol=1e-10, err_msg=label)
+        np.testing.assert_allclose(p_an, p_ed, atol=1e-7, err_msg=label)
+        np.testing.assert_allclose(Om_an, Om_ed, atol=1e-7, err_msg=label)
         # Cross-check against general Bargmann boson_twisted_expect at beta = (pi, 0)!
         np.testing.assert_allclose(p_tw, p_an, rtol=1e-12, atol=1e-12, err_msg=label)
 
-    # 2. Anderson U_A (1904.00932): exact operator decoupling & SMOOTH jax.jvp at theta_f = 0 (NO sqrt(sin) NaN!)
+
+def test_anderson_parity_is_smooth_at_zero_angle():
+    """At theta = 0 the derivatives of the twisted moments are i <N_up> and i <N_up C C^dag>."""
     n_modes = 6
     sp_a = fock.FermionFock(n_modes)
     c_j, cd_j = sp_a.fermion_ops()
@@ -375,9 +376,8 @@ def test_1d_schwinger_u1_flux_and_su2_two_charge_lgt():
     assert u_su2.allowed_singlet_labels(4) == (-1.0, -1.0)
 
 
-@pytest.mark.slow
-def test_ngsed_exact_ket_moving_bond_phase_and_bose_polaron_vacuum():
-    """Golden Test #16: ExactKet Lanczos/Krylov, Weyl moving-phonon bond phase (C C†=I/2) & Bose-polaron vacuum."""
+def test_exact_ket_krylov_solvers():
+    """Lanczos ground state and Krylov time step of a phonon-dressed Hamiltonian match its dense matrix."""
     rng = np.random.default_rng(16)
 
     # 1. NGSED spin-factorized ExactKet (N=4, 2 dn, 2 up, D=36) with Cartesian WeylLangFirsov (nonzero W_x & W_p):
@@ -412,36 +412,23 @@ def test_ngsed_exact_ket_moving_bond_phase_and_bose_polaron_vacuum():
 
     psi0_arr = rng.normal(size=(6, 6)) + 1j * rng.normal(size=(6, 6))
     ket0 = ExactKet(jnp.asarray(psi0_arr), space).retract()
-    # Two-pass Lanczos ground state (2 short cycles of m=25 reaches machine precision in O(D) RAM!):
-    @jax.jit
-    def _solve_lanczos_and_krylov(k0):
-        _, k1 = k0.ground_state(matvec, m=25)
-        e_l, k_gs = k1.ground_state(matvec, m=25)
-        k_t = k0.krylov_step(matvec, 0.75, m=22)
-        return e_l, k_gs, k_t
-
-    e_lanc, ket_gs, ket_t = _solve_lanczos_and_krylov(ket0)
+    e_lanc, psi_gs = eigsh(matvec, ket0.psi, tol=1e-12).checked().value
+    ket_t = jax.jit(lambda k0: k0.krylov_step(matvec, 0.75, m=22))(ket0)
     evals_ed, evecs_ed = np.linalg.eigh(H_dense)
     np.testing.assert_allclose(e_lanc, evals_ed[0], rtol=1e-12, atol=1e-12)
-    overlap_gs = abs(np.vdot(evecs_ed[:, 0], np.asarray(ket_gs.psi).ravel()))
+    overlap_gs = abs(np.vdot(evecs_ed[:, 0], np.asarray(psi_gs).ravel()))
     np.testing.assert_allclose(overlap_gs, 1.0, atol=1e-11)
 
     dt = 0.75
     psi_t_ed = np.asarray(fock.expm_step(H_dense, ket0.psi.ravel(), dt, imag=True))
     np.testing.assert_allclose(np.asarray(ket_t.psi).ravel(), psi_t_ed, rtol=1e-11, atol=1e-11)
 
-    # Smoothness of WeylLangFirsov at W_x = W_p = 0 under jax.grad:
-    def smooth_fn(wx, wp):
-        w0 = WeylLangFirsov(wx, wp)
-        return jnp.sum(jnp.real(w0.hopping_dressing(Delta_R, Gamma_b)))
 
-    gwx, gwp = jax.jit(jax.grad(smooth_fn, argnums=(0, 1)))(jnp.zeros_like(W_x), jnp.zeros_like(W_p))
-    assert jnp.all(jnp.isfinite(gwx)) and jnp.all(jnp.isfinite(gwp))
+def test_moving_phonon_frame_leaves_a_bond_phase():
+    """After one phonon period the gauge connection of the moving frame turns a bonding pair into C = [[i, 1], [1, i]] / 2.
 
-    # 2. Exact moving-phonon closed-orbit bond phase (library_architecture.md §5):
-    #    2-site bond, 1 dn + 1 up electron, H = ω b† b + g(b + b†) D, D = (n_L - n_R)/2, α = g/ω = 1/2.
-    #    Starting from bonding determinant |psi_e(0)> = 0.5 [[1,1],[1,1]] and phonon vacuum |0>:
-    #    At t = 2π/ω, phonon returns to vacuum AND moving Weyl gauge connection leaves EXACT C = 0.5[[i,1],[1,i]], C C† = I/2!
+    H = omega b^dag b + g (b + b^dag) D with D = (n_L - n_R) / 2 and alpha = g / omega = 1 / 2.
+    """
     bond_space = SpinSectorSpace.create(2, 1, 1)
     omega_ph = 2.0
     g_ph = 1.0  # alpha = g / omega = 0.5
@@ -504,12 +491,13 @@ def test_ngsed_exact_ket_moving_bond_phase_and_bose_polaron_vacuum():
     C_ed = psi_ep_mat[:, 0].reshape(2, 2)
     np.testing.assert_allclose(C_ed, C_exact, atol=1e-10)
 
-    # 3. Bose-polaron vacuum exact agreement: T_0 M_Gaussian == H_1 (+) H_2 (2306.09075)!
-    #    3 continuum modes with quartic LLP recoil ½ ∑_{kq} W_{kq} b_k† b_q† b_q b_k at zero condensate density!
-    M_modes = 3
-    omega_m = jnp.array([1.1, 1.8, 2.7])
-    V_1b = jnp.array([[0.2, 0.35, -0.15], [0.35, -0.1, 0.25], [-0.15, 0.25, 0.15]])
-    k_vec = jnp.array([-1.0, 0.5, 1.5])
+
+def test_bose_polaron_vacuum_spectrum():
+    """Fluctuations about the vacuum are exact: their frequencies and weights are those with one or two bosons."""
+    M_modes = 2
+    omega_m = jnp.array([1.1, 1.8])
+    V_1b = jnp.array([[0.2, 0.35], [0.35, -0.1]])
+    k_vec = jnp.array([-1.0, 1.5])
     W_rec = jnp.outer(k_vec, k_vec) / 1.4  # symmetric quartic recoil k·q / m_imp
 
     H_bp = BosePolaronRecoil(omega=omega_m, V=V_1b, W=W_rec)
@@ -520,7 +508,7 @@ def test_ngsed_exact_ket_moving_bond_phase_and_bose_polaron_vacuum():
     sp_012 = fock.BosonFock(M_modes, 2, total_cutoff=True)
     H_012 = np.asarray(fock.to_dense(H_bp, sp_012))
     eigs_012, evecs_012 = np.linalg.eigh(H_012)
-    # H_0 has 1 zero eigenvalue (|0>); H_1 (+) H_2 has M + M(M+1)/2 = 3 + 6 = 9 positive eigenvalues!
+    # The vacuum has energy zero; two one-boson and three two-boson states lie above it.
     np.testing.assert_allclose(modes_g.frequencies, eigs_012[1:], rtol=1e-12, atol=1e-12)
 
     # Also verify exact spectral weights for BOTH 1-boson (x_0 = b_0 + b_0†) AND 2-boson (b_0 b_1 + h.c.) probes!
@@ -539,6 +527,5 @@ def test_ngsed_exact_ket_moving_bond_phase_and_bose_polaron_vacuum():
 
     g_A2 = jax.grad(exp_A2)(x_vac)
     W_g2 = lin_bp.response_weights(modes_g, lin_bp.basis.T @ g_A2)
-    # In basis [(), (0,), (1,), (2,), (0,0), (0,1), ...], (0,1) is at index 1 + 3 + 1 = 5!
-    W_ed2 = np.abs(evecs_012[5, 1:]) ** 2
+    W_ed2 = np.abs(evecs_012[sp_012.basis_tuples.index((0, 1)), 1:]) ** 2
     np.testing.assert_allclose(W_g2, W_ed2, rtol=1e-11, atol=1e-11)

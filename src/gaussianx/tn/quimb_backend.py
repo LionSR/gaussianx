@@ -55,7 +55,7 @@ class DMRGResult:
     energy: float
     mps: Any
     max_bond: int
-    converged: bool  # last sweep changed the energy by less than `tol`
+    converged: bool  # the last two sweeps together changed the energy by less than `tol`
 
 
 def solve_dmrg2(
@@ -68,6 +68,7 @@ def solve_dmrg2(
     mpo_cutoff: float = 1e-12,
     tol: float = 1e-10,
     max_sweeps: int = 12,
+    min_sweeps: int = 0,
     p0: Any = None,
     penalty_terms: Sequence[tuple[Any, ...]] | None = None,
     site_order: Sequence[int] | None = None,
@@ -98,9 +99,14 @@ def solve_dmrg2(
     mpo_cutoff : float, optional
         MPO SVD compression cutoff when compiling `op_or_mpo` (default `1e-12`).
     tol : float, optional
-        DMRG2 energy convergence tolerance (default `1e-10`).
+        Converged when the energy changes by less than this over two sweeps, one in each
+        direction (default `1e-10`). Energies of consecutive sweeps are taken at opposite ends
+        of the chain and differ by the truncation, so comparing them can fail forever.
     max_sweeps : int, optional
-        Maximum DMRG2 sweeps (default `12`).
+        Maximum number of sweeps, each in one direction (default `12`). At least three are
+        needed to test convergence.
+    min_sweeps : int, optional
+        Minimum number of sweeps (default: one per entry of `bond_dims`).
     p0 : quimb.tensor.MatrixProductState or None, optional
         Optional initial trial MPS.
     penalty_terms : Sequence[tuple], optional
@@ -187,13 +193,17 @@ def solve_dmrg2(
     dmrg.opts["local_eig_tol"] = loc_tol
     dmrg.opts["local_eig_ncv"] = int(local_eig_ncv)
     dmrg.opts["default_sweep_sequence"] = "RL"
-    converged = dmrg.solve(
-        tol=float(tol),
-        max_sweeps=int(max_sweeps),
-        sweep_sequence="RL",
-        verbosity=int(verbosity),
-        suppress_warnings=True,
-    )
+
+    def sweep(count):
+        order = "LR" if len(dmrg.energies) % 2 else "RL"  # quimb restarts the order at every call
+        dmrg.solve(tol=0.0, max_sweeps=count, sweep_sequence=order, verbosity=int(verbosity), suppress_warnings=True)
+
+    def settled():
+        return len(dmrg.energies) > 2 and abs(dmrg.energies[-1] - dmrg.energies[-3]) < float(tol)
+
+    sweep(min(max(int(min_sweeps), len(bond_dims_use)), int(max_sweeps)))
+    while not settled() and len(dmrg.energies) < int(max_sweeps):
+        sweep(1)
 
     psi = dmrg.state.copy()
     psi.canonicalize(0, inplace=True)
@@ -205,7 +215,7 @@ def solve_dmrg2(
         energy=float(np.real(dmrg.energy)),
         mps=psi,
         max_bond=int(psi.max_bond()),
-        converged=bool(converged),
+        converged=bool(settled()),
     )
 
 

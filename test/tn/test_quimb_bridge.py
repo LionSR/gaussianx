@@ -553,7 +553,7 @@ def test_two_stage_slater_ite_warmup_dmrg2_natural_gradient():
         L, n_dn, n_up = 4, 2, 2
         sys4 = ElectronPhononSystem.chain_1d(L, t=1.0, U=4.0, omega=1.0, g0=0.65, r_g=2)
 
-        ed_be = vqs.ExactMatterBackend.from_sector(L, n_dn, n_up, lanczos_m=40)
+        ed_be = vqs.ExactMatterBackend.from_sector(L, n_dn, n_up)
         res_ed = solve_ngsmps_ground(
             sys4, ed_be, max_iter=30, tol=1e-10, squeezing="full", phonon_solver="natural_gradient"
         )
