@@ -662,7 +662,7 @@ def basis_occupations(basis: Any) -> np.ndarray:
         raise ValueError(f"Expected two states per site, got {basis.sps}.")
     # `basis.N` counts bits, which is 2N for a spinful basis.
     bits = (np.asarray(basis.states)[:, None] >> np.arange(int(basis.N) - 1, -1, -1)) & 1
-    if type(basis).__name__ == "spinful_fermion_basis_general":
+    if type(basis).__name__.startswith("spinful_fermion_basis"):  # the general and 1d bases share the layout
         up, down = np.split(bits, 2, axis=1)
         bits = np.concatenate((down, up), axis=1)
     return bits
