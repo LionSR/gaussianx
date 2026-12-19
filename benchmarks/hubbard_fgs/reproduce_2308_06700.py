@@ -273,7 +273,7 @@ def compute_stage2_1d(force: bool = False) -> dict[str, np.ndarray]:
         dmrg_ba_d = []
         t_dmrg0 = time.perf_counter()
         for L_d, nu_d, nd_d, u_d in dmrg_specs:
-            t_mat = hf.hubbard_hopping_matrix((L_d,), t=1.0, pbc=True)
+            t_mat = ng.lattice.rectangular_hopping((L_d,), pbc=True)
             H_eff = EffectiveHubbardHamiltonian(
                 t_mat=t_mat,
                 U=jnp.asarray(u_d, dtype=jnp.float64),

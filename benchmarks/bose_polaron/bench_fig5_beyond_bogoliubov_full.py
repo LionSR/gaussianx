@@ -1,4 +1,4 @@
-"""Reproduce 2306.09075 Figs. 1–8 & verify zero-density H_1 (+) H_2 tangent equivalence (paper_coverage.md §5).
+"""Reproduce 2306.09075 Figs. 1–8 & verify zero-density H_1 (+) H_2 tangent equivalence.
 
 Side-by-side comparison on the EXACT same continuum spherical-wave momentum quadrature basis
 and finite-range V_IB / V_BB Hamiltonian (`gaussianx.models.bose_polaron.BeyondBogoliubovBosePolaron`):
@@ -213,7 +213,7 @@ def _eval_smooth_profiles(
     """Evaluate smooth radial bath densities `rho(r)` and `dN/dR` on arbitrary `r_eval` from solved states."""
     kr = np.outer(r_eval, mod.k)
     sinc_env = np.sinc(np.outer(r_eval, mod.w) / (2.0 * math.pi))
-    jl = bp._sph_bessel_j(mod.l_max, kr)
+    jl = bp.spherical_bessel_j(mod.l_max, kr)
     T_ev = jl * (np.sqrt(2.0 * mod.w / math.pi) * mod.k)[None, None, :] * sinc_env[None, :, :]
     T_phi = T_ev[0] / math.sqrt(4.0 * math.pi)
     sn0 = math.sqrt(mod.n0)
@@ -296,7 +296,7 @@ def _compute_radial_profiles(
 
 
 def _run_zero_density_tangent_check() -> tuple[dict, list[dict[str, float]]]:
-    """Run exact zero-density `T_0 M_Gaussian = H_1 (+) H_2` survival-amplitude verification (paper_coverage.md §5)."""
+    """Run exact zero-density `T_0 M_Gaussian = H_1 (+) H_2` survival-amplitude verification."""
     # 5-mode momentum basis with realistic light-impurity LLP recoil W_{kq} = (k · q) / M
     # and attractive s-wave scattering V_{kq} supporting both bound and scattering states:
     k_vec = np.array([-1.35, -0.55, 0.15, 0.85, 1.55], dtype=np.float64)
@@ -566,7 +566,7 @@ def _plot_figure(
         ax_c.legend(loc="upper right", fontsize=7.0, handlelength=1.5)
 
         # ------------------------------------------------------------------
-        # Panel (d): Exact zero-density H_1 (+) H_2 tangent-vs-ED equivalence (paper_coverage.md §5)
+        # Panel (d): Exact zero-density H_1 (+) H_2 tangent-vs-ED equivalence
         # ------------------------------------------------------------------
         gs_d = GridSpecFromSubplotSpec(2, 1, subplot_spec=gs[1, 1], height_ratios=[0.66, 0.34], hspace=0.14)
         ax_d1 = fig.add_subplot(gs_d[0, 0])

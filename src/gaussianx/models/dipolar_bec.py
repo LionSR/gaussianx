@@ -1247,42 +1247,6 @@ def egpe_energy_and_mu(
     return E_tot, mu
 
 
-def solve_dipolar_egpe(
-    grid: CylindricalDipolarGrid,
-    N_atoms: float,
-    g0: float,
-    c_dd: float,
-    gamma_qf: float,
-    *,
-    phi_init: Array | None = None,
-    sigma_r: float = 0.25,
-    sigma_z: float = 2.5,
-    gtol: float = 1e-6,
-    max_steps: int = 500,
-):
-    r"""Minimize the cylindrical dipolar extended Gross–Pitaevskii (eGPE) functional at fixed $N$."""
-    if phi_init is None:
-        init_st = initial_gst_state(grid, N_atoms, fc_init=1.0, sigma_r=sigma_r, sigma_z=sigma_z)
-        phi_init = init_st.phi
-
-    N_j = jnp.asarray(float(N_atoms), dtype=jnp.float64)
-    g0_j = jnp.asarray(float(g0), dtype=jnp.float64)
-    cdd_j = jnp.asarray(float(c_dd), dtype=jnp.float64)
-    gqf_j = jnp.asarray(float(gamma_qf), dtype=jnp.float64)
-
-    def _loss(p_raw: Array) -> Array:
-        p = p_raw * jnp.sqrt(N_j / jnp.maximum(jnp.dot(p_raw, p_raw), 1e-30))
-        E, _ = egpe_energy_and_mu(grid, p, g0_j, cdd_j, gqf_j)
-        return E
-
-    sol = jax.jit(lambda p0: minimizers.lbfgs(_loss, p0, gtol=gtol, max_steps=max_steps, memory=15))(
-        jnp.asarray(phi_init, dtype=jnp.float64)
-    )
-    phi = sol.x * jnp.sqrt(N_j / jnp.maximum(jnp.dot(sol.x, sol.x), 1e-30))
-    E_tot, mu = egpe_energy_and_mu(grid, phi, g0_j, cdd_j, gqf_j)
-    return sol, phi, float(E_tot), float(mu)
-
-
 def solve_squeezed_coherent_gpe(
     grid: CylindricalDipolarGrid,
     N_atoms: float,
@@ -1376,7 +1340,6 @@ __all__ = [
     "make_dipolar_gst_solver",
     "pack_gst_state",
     "particle_number_distribution",
-    "solve_dipolar_egpe",
     "solve_dipolar_gst",
     "solve_squeezed_coherent_gpe",
     "unpack_gst_state",

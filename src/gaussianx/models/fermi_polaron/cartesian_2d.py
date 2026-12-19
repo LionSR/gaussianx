@@ -12,6 +12,7 @@ import numpy as np
 from ... import minimizers
 from ..._compat import replace
 from ...gaussian import fermions
+from ...geometry.manifolds import GrassmannManifold
 from ...vqs.gaussian import FermionGaussian
 from ._common import _as_orbitals_or_density, residue
 
@@ -248,21 +249,20 @@ def _precond_2d_cart(U: Array, G_R: Array, H: FermiPolaron2DCartesian) -> Array:
 @jax.jit
 def _solve_2d_cart_kernel(
     H: FermiPolaron2DCartesian,
-    X0: Array,
+    starts: Array,
     tol: float,
     max_iter: int,
-) -> minimizers.Minimum:
-    """Compiled canonical-preconditioned Grassmannian RCG delegating to `minimizers.grassmann_rcg`."""
-    return minimizers.grassmann_rcg(
-        _energy_2d_cart,
-        X0,
-        H,
+) -> minimizers.SolveResult:
+    """Lowest canonical-preconditioned Grassmannian RCG endpoint over stacked orbitals `starts`."""
+    problem = minimizers.ManifoldProblem.from_manifold(
+        GrassmannManifold(retraction="cholesky"), _energy_2d_cart, H
+    )
+    solver = minimizers.RiemannianCG(
         gtol=2.0 * tol,
         max_steps=max_iter,
-        preconditioner=_precond_2d_cart,
-        alpha0=1.0,
-        alpha_max=10.0,
+        preconditioner=lambda U, G_R: _precond_2d_cart(U, G_R, H),
     )
+    return minimizers.minimize_multistart(problem, starts, solver)
 
 
 def solve_2d_cartesian(
@@ -302,24 +302,18 @@ def solve_2d_cartesian(
         X_mol[out_idx, hole_pos] = psi_b
         seeds.append(jnp.asarray(X_mol, dtype=jnp.float64))
 
-    best = None
-    for seed in seeds:
-        sol_m = _solve_2d_cart_kernel(H, seed, float(tol), int(max_iter))
-        E_val = float(sol_m.value)
-        if best is None or E_val < best[2]:
-            best = (sol_m.x, 0.5 * float(sol_m.gradient), E_val, int(sol_m.steps))
-
-    Xs, res, E_val, its = best
+    sol = _solve_2d_cart_kernel(H, jnp.stack(seeds), float(tol), int(max_iter))
+    Xs = sol.value
     n = jnp.sum(Xs * Xs, axis=1)
     Px = float(jnp.dot(H.kx, n))
     Py = float(jnp.dot(H.ky, n))
     Z = float(residue(Xs, X_fs))
     return Polaron2DCartesianSolution(
         X=Xs,
-        energy=E_val,
+        energy=float(sol.objective),
         P_b=(Px, Py),
         residue=Z,
-        residual=res,
-        iters=its,
+        residual=0.5 * float(sol.residual),
+        iters=int(sol.steps),
     )
 

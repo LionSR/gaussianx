@@ -488,6 +488,7 @@ def _slater_transition_impl(
     return lax.cond(all_ok, _fast_fermix_lu, _singular_svd, (Ua_b, Ub_b, M, S0, Minv0))
 
 
+@jax.jit
 def slater_transition(U_a: Array, U_b: Array) -> SlaterTransition:
     r"""Compute division-free Slater transition data for orthonormal frames `U_a, U_b` of shape `(..., N, N_occ)`.
 
@@ -661,6 +662,7 @@ def _slater_2body_density_on_support(
     )
 
 
+@jax.jit
 def slater_2body_density(
     tr: SlaterTransition, V: Array, *, active_modes: Array | None = None
 ) -> Array:
@@ -784,6 +786,7 @@ def _slater_2body_general_one(tr: SlaterTransition, V_arr: Array) -> Array:
     )
 
 
+@jax.jit
 def slater_2body_general(tr: SlaterTransition, V_ijkl: Array) -> Array:
     r"""Exact division-free general 2-body Slater transition $\frac{1}{2}\sum_{ijkl} V_{ijkl} \langle a | c_i^\dagger c_j^\dagger c_l c_k | b \rangle$.
 
@@ -979,6 +982,7 @@ def _slater_spin_exchange_ff_one_sub(
     )
 
 
+@jax.jit
 def slater_spin_exchange(
     tr: SlaterTransition, J: Array, *, active_sites: Array | None = None
 ) -> Array:
@@ -1099,6 +1103,7 @@ def _slater_density_row_one(tr: SlaterTransition, s_idx: int) -> Array:
     )
 
 
+@jax.jit(static_argnames="site")
 def slater_density_row(tr: SlaterTransition, site: int) -> Array:
     r"""Exact division-free vector $\langle a | n_{\mathrm{site}} n_r | b \rangle$ for all $r = 0, \dots, N-1$ in one pass."""
     n_modes, n_occ = tr.U_a_bio.shape[-2:]
@@ -1165,6 +1170,7 @@ def _slater_spin_exchange_row_ff_one(tr: SlaterTransition, s_idx: int) -> Array:
     )
 
 
+@jax.jit(static_argnames="source_site")
 def slater_spin_exchange_row(tr: SlaterTransition, source_site: int) -> Array:
     r"""Exact division-free vector $\langle a | \mathbf{S}_{\mathrm{source}} \cdot \mathbf{S}_r | b \rangle$ for $r = 0, \dots, N-1$ on $2N$-mode `SlaterTransition`."""
     n_modes, n_occ = tr.U_a_bio.shape[-2:]

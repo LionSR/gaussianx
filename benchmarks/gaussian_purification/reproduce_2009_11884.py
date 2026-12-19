@@ -291,11 +291,12 @@ def run_notebook_and_diagnostics() -> dict[str, np.ndarray]:
     # 6. Convergence traces: Windt Cayley GD vs RCG from identical starting points
     # (a) Bosonic EoP on KG (1,3, d=5)
     Gb_pure0, _, _ = pur.boson_canonical_purification(Gb_eop, n_anc=4)
-    idx_aa = pur._subblock_aa_indices(1, 3, 1, 3)
 
     def obj_b_eop(M):
-        G_f = pur._apply_ancilla_congruence(Gb_pure0, M, 4, 4)
-        return pur.boson_gaussian_entropy(G_f[idx_aa, :][:, idx_aa])
+        # Modes (A, B, A', B') = (1, 3, 1, 3): A and A' are modes 0 and 4.
+        G_f = pur.transform_ancilla(Gb_pure0, M, 4, 4)
+        _, G_aa = ng.gaussian.metaplectic.restrict_boson_covariance(jnp.zeros(16), G_f, (0, 4))
+        return pur.boson_gaussian_entropy(G_aa)
 
     M0_b = jnp.eye(8, dtype=jnp.float64)
     man_sp = pur.SymplecticGroupManifold()
@@ -304,14 +305,16 @@ def run_notebook_and_diagnostics() -> dict[str, np.ndarray]:
 
     # (b) Fermionic CoP on XY (1,3, d=5)
     Gm_pure0, _, _ = pur.fermion_canonical_purification(Gm_cop, n_anc=4)
-    Gm_R = -ng.gaussian.metaplectic._sigma(8, jnp.float64)
+    zero8, eye8 = jnp.zeros((8, 8)), jnp.eye(8)
+    Gm_R = jnp.block([[zero8, -eye8], [eye8, zero8]])  # product vacuum
 
     def obj_f_cop_sq(M):
-        G_t = pur._apply_ancilla_congruence(Gm_pure0, M, 4, 4)
+        G_t = pur.transform_ancilla(Gm_pure0, M, 4, 4)
         return pur.fermion_gaussian_complexity_sq(G_t, Gm_R)
 
-    M0_f = pur._sample_o_starts(jax.random.PRNGKey(9), 4, 2, 0.8, jnp.float64, include_reflections=False)[1]
     man_o = pur.OrthogonalGroupManifold()
+    K0_f = man_o.project_algebra(jax.random.normal(jax.random.PRNGKey(9), (2, 8, 8), dtype=jnp.float64)[1])
+    M0_f = jax.scipy.linalg.expm(0.8 * K0_f / jnp.linalg.norm(K0_f))
     tr_f_gd_v, tr_f_gd_g = pur.trace_purification_descent(man_o, obj_f_cop_sq, M0_f, method="windt_gd", max_steps=150, tol=1e-11)
     tr_f_rcg_v, tr_f_rcg_g = pur.trace_purification_descent(man_o, obj_f_cop_sq, M0_f, method="rcg", max_steps=150, tol=1e-11)
 
