@@ -1,7 +1,6 @@
 """Root-finding, fixed-point and one-dimensional minimization solvers for JAX functions."""
 
-from dataclasses import dataclass
-from typing import Any, NamedTuple
+import math
 
 import equinox as eqx
 import jax
@@ -12,90 +11,8 @@ import optimistix as optx
 from jax import Array
 
 from . import dynamics
-from ._compat import replace
 from .geometry.tangent import real_chart
-
-
-@jax.tree_util.register_dataclass
-@dataclass(frozen=True, slots=True, eq=False)
-class SolveResult:
-    """Result of a compiled iterative solver: fixed points and minimizers alike.
-
-    No compiled solver raises. Read `converged`, or call `checked` on the host.
-
-    Attributes
-    ----------
-    value : PyTree
-        Final iterate, e.g. a variational state.
-    residual : Array
-        Final stationarity residual (e.g. `max |grad_R|` or `max |fn(x) - x|`).
-    steps : Array
-        Number of accepted iterations.
-    converged : Array
-        Boolean convergence flag.
-    objective : Array, optional
-        Scalar objective (energy or free energy) at `value`; `None` for a fixed point.
-    aux : Any, optional
-        Solver diagnostics.
-    """
-
-    value: Any
-    residual: Array
-    steps: Array
-    converged: Array
-    objective: Array | None = None
-    aux: Any = None
-
-    def checked(self) -> "SolveResult":
-        """Return this result with Python `residual` and `steps`, or raise `RuntimeError` if it did not converge.
-
-        The message quotes the residual and every scalar entry of a dictionary `aux`.
-        A batched result raises unless every entry converged.
-        """
-        residual, steps, converged = (
-            v.tolist()
-            for v in jax.device_get((self.residual, self.steps, self.converged))
-        )
-        if not np.all(converged):
-            aux = self.aux if isinstance(self.aux, dict) else {}
-            scalars = {k: v for k, v in aux.items() if jnp.ndim(v) == 0}
-            detail = {"residual": residual, **jax.device_get(scalars)}
-            raise RuntimeError(
-                f"Not converged after {steps} steps: "
-                + ", ".join(f"{k}={v}" for k, v in detail.items())
-            )
-        return replace(self, residual=residual, steps=steps, converged=converged)
-
-    def to_minimum(self) -> "Minimum":
-        """Convert to legacy `Minimum(x, value, gradient, steps, converged)` NamedTuple."""
-        return Minimum(
-            x=self.value,
-            value=self.objective,
-            gradient=self.residual,
-            steps=self.steps,
-            converged=self.converged,
-        )
-
-
-class Minimum(NamedTuple):
-    """Legacy optimization result container `(x, value, gradient, steps, converged)`."""
-
-    x: object  # PyTree of the end point
-    value: Array
-    gradient: Array  # largest absolute component at x
-    steps: Array  # accepted line searches
-    converged: Array  # gradient <= gtol
-
-    def to_result(self, aux: Any = None) -> SolveResult:
-        """Convert to unified `SolveResult`."""
-        return SolveResult(
-            value=self.x,
-            objective=self.value,
-            residual=self.gradient,
-            steps=self.steps,
-            converged=self.converged,
-            aux=aux,
-        )
+from .results import Minimum, SolveResult
 
 
 class _SearchedNewton(optx.AbstractRootFinder):
@@ -624,6 +541,73 @@ def fixed_point(
     return damped_iteration(
         correction, x0, *args, mixing=mixing, tol=tol, max_steps=max_steps
     )
+
+
+def alternate(step, x0, state0=None, *, tol: float, x_tol: float, max_steps: int) -> SolveResult:
+    """Minimize an energy over a state and over parameters in turn, on the host.
+
+    `step(x, state)` returns `(x, state, energy)`. It finds the best state at the parameters
+    `x`, starting from the given one, for example with an eigensolver or DMRG. Then it optimizes
+    the parameters at that state. `energy` belongs to the new state at the old parameters. `x`
+    is a PyTree of arrays and the state any Python object.
+
+    The iteration has converged when a step changes the energy by at most `tol` times
+    `max(1, |energy|)` and every parameter by at most `x_tol`, or when it leaves the
+    parameters exactly as they were. `value` is `(x, state)`, `objective` the last energy and
+    `residual` its last change. `aux` holds the last `x_change` and the energies of all steps
+    as `history`.
+    """
+    x, state, history, converged = x0, state0, [], False
+    x_change = energy_change = math.inf
+    while len(history) < max_steps and not converged:
+        x_new, state, energy = step(x, state)
+        x_change = float(dynamics.max_abs(jax.tree.map(jnp.subtract, x_new, x)))
+        energy_change = abs(energy - history[-1]) if history else math.inf
+        if x_change == 0.0:
+            energy_change = 0.0
+        small = energy_change <= tol * max(1.0, abs(energy)) and x_change <= x_tol
+        converged = small and math.isfinite(energy)
+        x = x_new
+        history.append(energy)
+    aux = {"x_change": x_change, "history": tuple(history)}
+    return SolveResult((x, state), energy_change, len(history), converged, history[-1], aux)
+
+
+def lowest(results) -> SolveResult:
+    """Return the result of lowest objective; one that is not a number never wins over a number."""
+    return min(results, key=lambda r: math.inf if math.isnan(r.objective) else r.objective)
+
+
+def start_sensitivity(solve, start, *, rtol: float = 1e-12, seed: int = 0):
+    """Rerun `solve(start)` from a slightly moved start and return how far each output moves.
+
+    Every real or complex leaf of the PyTree `start` gets Gaussian noise of size
+    `rtol` times its largest entry (`rtol` itself for a zero leaf), but at least
+    four units of rounding; integer leaves stay as they are. The result has the
+    structure of the output of `solve`, with the largest absolute change of each
+    array leaf. `solve` is any Python callable, called twice on the host.
+
+    A converged, unique solution moves by about the solver tolerance. A large
+    change marks an unconverged run or a choice between degenerate solutions, so
+    compare the energy and the order parameter separately.
+    """
+    leaves, treedef = jax.tree.flatten(start)
+    keys = jax.random.split(jax.random.key(seed), max(len(leaves), 1))
+
+    def move(leaf, key):
+        leaf = jnp.asarray(leaf)
+        if not jnp.issubdtype(leaf.dtype, jnp.inexact):
+            return leaf
+        size = jnp.max(jnp.abs(leaf), initial=0)
+        step = max(rtol, 4 * float(jnp.finfo(leaf.dtype).eps)) * jnp.where(size > 0, size, 1)
+        return leaf + step * jax.random.normal(key, leaf.shape, leaf.dtype)
+
+    moved = jax.tree.unflatten(treedef, map(move, leaves, keys))
+
+    def change(a, b):
+        return float(np.max(np.abs(1.0 * np.asarray(a) - 1.0 * np.asarray(b)), initial=0))
+
+    return jax.tree.map(change, solve(start), solve(moved))
 
 
 def least_squares(

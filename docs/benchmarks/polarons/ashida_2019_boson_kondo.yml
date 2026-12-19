@@ -51,7 +51,8 @@ measurements:
   bath-modes: { metric: bath-modes, local: { file: boson_kondo/metrics.json, field: n_modes } }
 
 notes:
-  - note: Check the input potential and the effect of excluding inner bound states
+  - id: note-check-the-input-potential-and-the-effect-of-excluding-inner-bound-states
+    note: Check the input potential and the effect of excluding inner bound states
     tags: [parameters]
     refs: [1905a-fig2, 1905b-fig5, 1905b-fig1]
     body: |-
@@ -61,7 +62,8 @@ notes:
       - Exact $m \to \infty$ Monte Carlo samples uniformly on $[2200, 18000]\,a_0$. Because the analytical potential is deeper in the inner core, the spectral first moment shifts to $\langle\omega\rangle = -299\,\mathrm{kHz}$ at $\rho = 6\times 10^{12}\,\mathrm{cm}^{-3}$. Published `1905.08523` [Fig. 2(c)][1905a-fig2] and `1905.09615` [Fig. 5(a)][1905b-fig5] give $\approx -160\,\mathrm{kHz}$. That published value also differs from the papers' own mobile $\Delta_{\mathrm{MF}} \approx -275\,\mathrm{kHz}$ at the same density.
       - The Ramsey revivals in `1905.09615` [Fig. 1][1905b-fig1] decay much faster in the paper. At $\rho = 6\times 10^{11}\,\mathrm{cm}^{-3}$ the published inset falls to about $10^{-2}$ within $1\,\mathrm{ms}$. Our full TDVP revivals stay at $|S| = 0.69, 0.67, 0.63, 0.58$ ($N_b = 80$). At $N_b = 160$ they are $0.67, 0.67, 0.60, 0.57$. At $N_b = 160$, penalties from a quarter of the schedule to a fixed $800\,\mathrm{kHz}$ give $0.62\text{–}0.69$ for the first revival. The exact mean-field overlap for $\hat H_\parallel$ ($N_b = 80$), which has no penalty and no flip-flop term, gives $0.79, 0.62, 0.50$. Keeping the two inner states lowers it to $0.74, 0.47, 0.27$. With this bath input, neither part of the Hamiltonian produces the published decay.
 
-  - note: The original scattering potential and spin penalty
+  - id: note-the-original-scattering-potential-and-spin-penalty
+    note: The original scattering potential and spin penalty
     tags: [missing, parameters]
     refs: [1905a-fig2(b), 1905b-fig3(a)]
     question:
@@ -76,7 +78,8 @@ notes:
     next_check: |-
       Recompute the time traces with the tabulated scattering phase shifts and the density-dependent spin penalty.
 
-  - note: Specify the penalty strength and monitor spin conservation
+  - id: note-specify-the-penalty-strength-and-monitor-spin-conservation
+    note: Specify the penalty strength and monitor spin conservation
     tags: [parameters]
     refs: [1905a-fig4, 1905a-fig5, 1905b-fig4]
     body: |-
@@ -98,7 +101,8 @@ notes:
       - The Ramsey revival heights change by less than $0.05$ between 64 and 96 modes.
       - A random relative perturbation of $10^{-12}$ in the initial state changes $m_z(t)$ and $S(t)$ by less than $2\times 10^{-10}$ over the whole window (three trajectories, `--perturb 1e-12`), so the trajectories are determined by the inputs.
 
-  - note: Use the transverse exchange prefactor from Eq. (25) in Eq. (6)
+  - id: note-use-the-transverse-exchange-prefactor-from-eq-25-in-eq-6
+    note: Use the transverse exchange prefactor from Eq. (25) in Eq. (6)
     tags: [s3, c5, formula]
     refs: [1905b-eq6, 1905b-eq25]
     body: |-
@@ -108,6 +112,8 @@ content:
   - section: Coverage Summary
 
   - table:
+      id: values-figure-counts
+      guide: Figures by paper and comparison status
       columns:
         - Paper
         - Total Figures (Tables)
@@ -143,7 +149,8 @@ content:
         status: Status
         result: Reproduction Summary
       rows:
-        - paper: "`1905.08523`"
+        - id: coverage-1-1
+          paper: "`1905.08523`"
           item: Fig. 1
           type: Schematic
           result: Conceptual diagram of Rydberg electron spin-exchange collisions in a BEC.

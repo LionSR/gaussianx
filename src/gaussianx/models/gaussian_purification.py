@@ -19,12 +19,11 @@ Hackl, *Local optimization on pure Gaussian state manifolds*, SciPost Phys. **10
    $S(\rho_{AA'})$ over physical parity-preserving unitaries
    $U_{A'B'} \in \mathrm{U}(2)_{\mathrm{even}} \oplus \mathrm{U}(2)_{\mathrm{odd}}$
    (which include the non-Gaussian quartic parity interaction $e^{i\phi P_{A'B'}}$) or
-   over all $U_{A'B'} \in \mathrm{U}(4)$ using compiled Layer-3 `RiemannianCG`.
+   over all $U_{A'B'} \in \mathrm{U}(4)$ using Optax L-BFGS in Cayley coordinates.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Literal
 
 import jax
@@ -35,8 +34,8 @@ import numpy as np
 
 from .. import fock
 from ..gaussian import fermions, metaplectic
-from ..geometry.manifolds import polar_retract
-from ..minimizers import ManifoldProblem, RiemannianCG, minimize_multistart
+from ..geometry.manifolds import UnitaryGroupManifold
+from ..minimizers import ManifoldProblem, minimize_multistart
 from ..observable import purification as pur
 from ..vqs import FermionGaussian
 
@@ -279,40 +278,6 @@ def xy_interval_covariance(
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
-class _UnitaryGroupManifold:
-    r"""Complex unitary Lie group $\mathrm{U}(d)$ (or parity-blocked $\mathrm{U}(2)\oplus\mathrm{U}(2)$) with Cayley retraction."""
-
-    parity_mask: Array | None = None
-
-    def _project_algebra(self, A: Array) -> Array:
-        K = 0.5 * (A - A.conj().mT)
-        if self.parity_mask is not None:
-            K = K * self.parity_mask
-        return K
-
-    def retract(self, U: Array) -> Array:
-        return polar_retract(U)
-
-    def riemannian_grad(self, U: Array, euc_grad: Array) -> Array:
-        # JAX Wirtinger gradient g satisfies df = Re sum(g * dU) = Re Tr(g^T dU) = Re Tr((g^*)^H dU).
-        G_euc = euc_grad.conj()
-        A = U.conj().mT @ G_euc
-        return self._project_algebra(A).astype(U.dtype)
-
-    def inner(self, U: Array, K1: Array, K2: Array) -> Array:
-        del U
-        return jnp.real(jnp.sum(K1.conj() * K2))
-
-    def transport(self, U: Array, to_U: Array, K: Array) -> Array:
-        del U, to_U
-        return self._project_algebra(K)
-
-    def retract_step(self, U: Array, K: Array, step: float | Array) -> Array:
-        K_u = self._project_algebra(K)
-        return U @ fermions.cayley_unitary(K_u, step)
-
-
 @jax.custom_vjp
 def _fock_rho_entropy(rho: Array) -> Array:
     r"""Degeneracy-free von Neumann entropy $-\mathrm{tr}(\rho \ln \rho)$ of a Hermitian density matrix."""
@@ -394,7 +359,7 @@ def exact_fermion_nongaussian_eop(
     Lifts the minimal canonical 4-mode fermionic Gaussian purification of $\Gamma_{m,AB}$ into
     `gaussianx.fock.FermionFock(4)` ($\dim = 16$) via `fock.state_vector` and minimizes the
     exact von Neumann entropy $S(\rho_{AA'})$ over general non-Gaussian purifying unitaries
-    $U_{A'B'}$ using compiled multi-start `RiemannianCG`:
+    $U_{A'B'}$ using Optax L-BFGS from several starting points.
 
     - ``mode='parity_preserving'`` (default): optimizes over all physical parity-preserving
       fermionic unitaries $U_{A'B'} \in \mathrm{U}(2)_{\mathrm{even}} \oplus \mathrm{U}(2)_{\mathrm{odd}}$
@@ -434,7 +399,7 @@ def exact_fermion_nongaussian_eop(
 
     if mode == "parity_preserving":
         sw = _fermionic_swap_ba_prime(cdtype)
-        manifold = _UnitaryGroupManifold(parity_mask=par_mask)
+        manifold = UnitaryGroupManifold(parity_mask=par_mask)
 
         def obj_fn(U: Array) -> Array:
             psi_u = (psi_mat @ U.T).reshape((16,))
@@ -444,7 +409,7 @@ def exact_fermion_nongaussian_eop(
 
     elif mode == "full_u4_pinched":
         sw = _fermionic_swap_ba_prime(cdtype)
-        manifold = _UnitaryGroupManifold(parity_mask=None)
+        manifold = UnitaryGroupManifold(parity_mask=None)
 
         def obj_fn(U: Array) -> Array:
             psi_u = (psi_mat @ U.T).reshape((16,))
@@ -454,7 +419,7 @@ def exact_fermion_nongaussian_eop(
 
     elif mode == "full_u4_qubit":
         sw = _qubit_swap_ba_prime(cdtype)
-        manifold = _UnitaryGroupManifold(parity_mask=None)
+        manifold = UnitaryGroupManifold(parity_mask=None)
 
         def obj_fn(U: Array) -> Array:
             psi_u = (psi_mat @ U.T).reshape((16,))
@@ -477,15 +442,14 @@ def exact_fermion_nongaussian_eop(
         raw = jax.random.normal(kr, (n_restarts - 1, 4, 4), dtype=rdtype) + 1j * jax.random.normal(
             ki, (n_restarts - 1, 4, 4), dtype=rdtype
         )
-        K = jax.vmap(manifold._project_algebra)(raw)
+        K = jax.vmap(manifold.project_algebra)(raw)
         norms = jnp.linalg.norm(K, axis=(-2, -1), keepdims=True)
         K = K * (jnp.asarray(init_scale, dtype=rdtype) / jnp.maximum(norms, 1.0e-12))
         Us = jax.vmap(expm)(K)
         U_starts = jnp.concatenate((eye4[None, :, :], Us), axis=0)
 
     problem = ManifoldProblem.from_manifold(manifold, obj_fn)
-    solver = RiemannianCG(gtol=tol, max_steps=max_steps, alpha0=1.0, alpha_max=8.0, restart_every=20)
-    res = minimize_multistart(problem, U_starts, solver)
+    res = minimize_multistart(problem, U_starts, tol=tol, max_steps=max_steps)
     return pur.PurificationResult(
         value=res.objective,
         M_opt=res.value,
