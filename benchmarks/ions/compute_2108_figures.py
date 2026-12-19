@@ -6,17 +6,14 @@ Generates cached `.npz` / `.csv` files consumed by ``benchmarks/ions/plot_2108_f
   Fig. S4 / Fig. 3 (Pi_{ji}, site density, and S(q) for panels S5(b,c)).
 - ``--s5`` -> ``s5_structure.npz``: combines S5(b, c) from ``s4_textures.npz`` with
   S5(a) (nu=1/2, N=48, xi=-2.4, F_z=2.1).
-- ``--s6`` -> ``s6_domain_wall.csv`` & ``s6_profile.npz``: Fig. S6 phase-separated
-  domain-wall density profile (N=48) and domain-wall width W_z(F_z) across N in {48, 64, 96}
-  at nu=1/2, xi=3.0 (warm-started downward from large F_z).
-- ``--fig2`` -> ``fig2_phase_diagram.csv``: variational Slater phase diagram scan for
-  nu=1/2 and nu=1/4 across xi in [-3, 3] and F_z in [1.0, 4.0].
+- ``--s5s6`` -> ``s6_profile.npz``: Fig. S6(a) phase-separated domain-wall density profile
+  (N=48, nu=1/2, xi=3.0). The widths W_z(F_z) of Fig. S6(b) come from
+  ``compute_figS6_and_fig2.py --s6-point INDEX`` and ``--s6-merge``.
 """
 
 from __future__ import annotations
 
 import argparse
-import csv
 import time
 from pathlib import Path
 
@@ -28,7 +25,6 @@ from scipy.optimize import minimize
 
 from gaussianx.gaussian import fermions
 from gaussianx.models import ions
-from gaussianx.experiment import write_rows
 
 from . import ground, solve
 
@@ -60,7 +56,6 @@ def _fast_observables(H, state) -> dict[str, np.ndarray]:
 
 def _make_slater_solver(N: int, N_e: int):
     """Compile ONE JAX value_and_grad kernel reusable across all (xi, F_z) at fixed (N, N_e)."""
-    H_dummy = solve.model(N, 0.0, jnp.asarray(1.0, dtype=jnp.float64))
     chart_dummy = {
         "orbitals": jnp.zeros((N, N_e), dtype=jnp.float64),
         "lam": jnp.zeros((N, N), dtype=jnp.float64),
@@ -258,164 +253,17 @@ def compute_s5_and_s6_n48(maxiter_s5: int = 350, maxiter_s6: int = 160) -> tuple
     return rows, profile_data
 
 
-def compute_s6_size(N: int, Fz_list: list[float], maxiter: int = 120) -> list[dict]:
-    """Compute Fig. S6 domain-wall width sweep at system size N (nu=1/2, xi=3.0)."""
-    run = _make_slater_solver(N, N // 2)
-    rows: list[dict] = []
-    x_warm = None
-    pos = np.arange(1.0, N + 1.0)
-    for Fz in Fz_list:
-        res = run(
-            3.0,
-            Fz,
-            seed="ps",
-            fraction=1.0,
-            x_init=x_warm,
-            maxiter=maxiter,
-            gtol=1e-4,
-            ftol=1e-11,
-        )
-        n = np.asarray(res["obs"]["density"])
-        contrast = abs(float(n[: N // 2].mean() - n[N // 2 :].mean()))
-        w = 1.0 - np.abs(2.0 * n - 1.0)
-        zc = float(np.sum(pos * w) / max(np.sum(w), 1e-12))
-        wz_s46 = float(ions.domain_wall(jnp.asarray(n), jnp.asarray(pos), zc))
-        wz_rms = float(np.sqrt(max(wz_s46, 0.0)))
-        wz_l1 = float(np.sum(w))
-        print(
-            f"S6 N={N} F_z={Fz:4.2f}: E/2N={res['E_2N']:+.6f}, contrast={contrast:.3f}, "
-            f"W_s46={wz_s46:.3f}, sqrt={wz_rms:.3f}, W_l1={wz_l1:.3f}, zc={zc:.2f}, "
-            f"|g|={res['grad']:.2e}, nit={res['nit']}, {res['dt']:.1f}s",
-            flush=True,
-        )
-        if contrast > 0.3:
-            x_warm = res["x"]
-            rows.append(
-                {
-                    "N": N,
-                    "F_z": Fz,
-                    "E_2N": res["E_2N"],
-                    "contrast": contrast,
-                    "W_z_s46": wz_s46,
-                    "W_z_rms": wz_rms,
-                    "W_z_l1": wz_l1,
-                    "z_c": zc,
-                    "grad": res["grad"],
-                }
-            )
-    return rows
-
-
-def compute_fig2_phase_diagram(N: int = 32, maxiter: int = 120) -> None:
-    """Compute variational Slater phase diagram across (F_z, xi) for nu=1/2 and nu=1/4.
-
-    At N=32, value_and_grad is ~4x faster than N=48 while reproducing all four phases
-    (SC, CDW, pCDW, PS) and the re-entrant phase-separation boundary; existing N=48
-    exact boundary points from sizes.csv / families.csv are overlaid in plot_1to1.py.
-    """
-    xis = [-3.0, -2.4, -1.8, -1.2, -0.6, 0.0, 0.6, 1.2, 1.8, 2.4]
-    Fzs = [1.0, 1.3, 1.6, 2.0, 2.5, 3.0, 3.6]
-    rows: list[dict] = []
-
-    for nu, N_e, seed_set in [
-        (0.5, N // 2, [("free", 1.0), ("cdw", 0.5), ("ps", 1.0)]),
-        (0.25, N // 4, [("free", 1.0), ("cdw", 0.5), ("half", 0.5), ("ps", 1.0)]),
-    ]:
-        run = _make_slater_solver(N, N_e)
-        for xi in xis:
-            # Track branch energies across Fz to locate crossings
-            for Fz in Fzs:
-                branch_E = {}
-                best = None
-                best_seed = ""
-                for seed, frac in seed_set:
-                    res = run(xi, Fz, seed=seed, fraction=frac, maxiter=maxiter, gtol=1e-4, ftol=1e-10)
-                    branch_E[seed] = res["E_2N"]
-                    if best is None or res["E_2N"] < best["E_2N"]:
-                        best = res
-                        best_seed = seed
-                n = np.asarray(best["obs"]["density"])
-                cdw_amp = abs(float(best["obs"]["cdw"]))
-                # Classify phase from density profile:
-                # PS: contiguous block of 1s (contrast between halves > 0.35 and low stagger inside)
-                half_contrast = abs(float(n[: N // 2].mean() - n[N // 2 :].mean()))
-                max_dens = float(np.max(n))
-                min_dens = float(np.min(n))
-                q = np.asarray(best["obs"]["q"])
-                S = np.asarray(best["obs"]["structure"]) / 4.0
-                S_pi = float(S[np.argmin(np.abs(q - np.pi))])
-                S_pi2 = float(S[np.argmin(np.abs(q - 0.5 * np.pi))])
-                if half_contrast > 0.20:
-                    # Distinguish PS (uniform block, low stagger) vs pCDW (polarized staggered, high stagger)
-                    if nu == 0.25 and cdw_amp > 0.10:
-                        phase = "pCDW"
-                    else:
-                        phase = "PS"
-                elif (nu == 0.5 and cdw_amp > 0.15) or (nu == 0.25 and S_pi2 > 0.6 and xi < -0.5):
-                    phase = "CDW"
-                else:
-                    phase = "SC" if xi > -1.0 else "CDW"
-                print(
-                    f"Fig2 nu={nu} xi={xi:+.1f} Fz={Fz:.1f}: phase={phase:4s} (seed={best_seed:4s}, "
-                    f"E/2N={best['E_2N']:+.4f}, contrast={half_contrast:.2f}, cdw={cdw_amp:.2f}, Spi2={S_pi2:.2f})",
-                    flush=True,
-                )
-                rows.append(
-                    {
-                        "N": N,
-                        "nu": nu,
-                        "xi": xi,
-                        "F_z": Fz,
-                        "phase": phase,
-                        "seed": best_seed,
-                        "E_2N": best["E_2N"],
-                        "contrast": half_contrast,
-                        "cdw": cdw_amp,
-                        "S_pi": S_pi,
-                        "S_pi2": S_pi2,
-                        "boundary_ps_Fz": np.nan,
-                        "boundary_pcdw_Fz": np.nan,
-                    }
-                )
-
-    write_rows(HERE / "fig2_phase_diagram.csv", rows)
-    print(f"Saved {HERE / 'fig2_phase_diagram.csv'}", flush=True)
-
-
-def _save_s6_csv(rows: list[dict]) -> None:
-    if not rows:
-        return
-    write_rows(HERE / "s6_domain_wall.csv", rows)
-    print(f"Saved {HERE / 's6_domain_wall.csv'} ({len(rows)} rows)", flush=True)
-
-
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--s4", action="store_true")
     parser.add_argument("--s5s6", action="store_true")
-    parser.add_argument("--s6-large", action="store_true")
-    parser.add_argument("--fig2", action="store_true")
-    parser.add_argument("--fig2-N", type=int, default=32)
     args = parser.parse_args()
     jax.config.update("jax_enable_x64", True)
 
     if args.s4:
         compute_s4()
     if args.s5s6:
-        rows_48, _ = compute_s5_and_s6_n48()
-        _save_s6_csv(rows_48)
-    if args.s6_large:
-        existing = []
-        csv_p = HERE / "s6_domain_wall.csv"
-        if csv_p.exists():
-            with csv_p.open(newline="") as f:
-                existing = [r for r in csv.DictReader(f) if int(r["N"]) == 48]
-        rows_64 = compute_s6_size(64, [10.0, 8.0, 7.0, 6.0, 5.0, 4.5, 4.0], maxiter=100)
-        _save_s6_csv(existing + rows_64)
-        rows_96 = compute_s6_size(96, [10.0, 8.0, 6.0, 5.0, 4.0, 3.5], maxiter=80)
-        _save_s6_csv(existing + rows_64 + rows_96)
-    if args.fig2:
-        compute_fig2_phase_diagram(N=args.fig2_N)
+        compute_s5_and_s6_n48()
 
 
 if __name__ == "__main__":

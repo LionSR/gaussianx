@@ -4,7 +4,8 @@ Fig. 2 scans (filling, xi, F_z) at N = 48 with every Slater seed of `ground` (ar
 `--fig2-block BLOCK BLOCKS`), then `--fig2-merge` keeps the lowest energy of each branch
 (phase separated, polarized CDW, uniform) and interpolates where the branches cross.
 
-Fig. S6 uses a fast two-stage preconditioned solver.
+Fig. S6 runs one (N, F_z) point per array task (`--s6-point INDEX`) from the phase-separated
+seed, without warm starts, and `--s6-merge` keeps the converged phase-separated points.
 
 At xi = 3.0 (soft limit, K = I + 1000 L), non-uniform phonon modes have Omega_n ~ 10-65
 so fixing lam = polaron(H, 1.0) and root = vacuum_root(H) reproduces full-chart
@@ -108,75 +109,64 @@ def _make_orb_solver(N: int, N_e: int):
             "E_2N": float(r1.fun) / (2 * N),
             "grad": float(np.max(np.abs(r1.jac))),
             "nit": int(r1.nit),
+            "converged": bool(r1.success),
             "dt": time.perf_counter() - t_s,
         }
 
     return run
 
 
-def run_s6_all() -> None:
-    """Compute Fig. S6 domain-wall width across N in {48, 64, 96} at xi=3.0, nu=1/2."""
-    out_csv = HERE / "s6_domain_wall_all.csv"
-    rows: list[dict] = []
+S6_XI = 3.0
+S6_POINTS = tuple(
+    (N, F_z)
+    for N, couplings in (
+        (32, (10.0, 9.0, 8.0, 7.0, 6.5)),
+        (48, (10.0, 9.5, 9.0, 8.5, 8.0, 7.5, 7.0, 6.5, 6.0, 5.5, 5.0, 4.75, 4.5)),
+        (64, (10.0, 9.0, 8.0, 7.0, 6.0, 5.5, 5.0, 4.5, 4.0)),
+        (96, (10.0, 8.0, 6.5, 6.0, 5.0, 4.0, 3.5)),
+    )
+    for F_z in couplings
+)
+S6_RUNS = HERE / "runs" / "s6"
 
-    configs = [
-        (48, [10.0, 9.5, 9.0, 8.5, 8.0, 7.5, 7.0, 6.5, 6.0, 5.5, 5.0, 4.75, 4.5], 45),
-        (64, [10.0, 9.0, 8.0, 7.0, 6.0, 5.5, 5.0, 4.5, 4.0], 35),
-        (96, [10.0, 8.0, 6.5, 5.0, 4.0, 3.5], 25),
-    ]
-    for N, Fz_list, maxit in configs:
-        run = _make_orb_solver(N, N // 2)
-        pos = np.arange(1.0, N + 1.0)
-        orb_warm = None
-        for Fz in Fz_list:
-            res = run(
-                3.0,
-                Fz,
-                seed="ps",
-                fraction=1.0,
-                orb_init=orb_warm,
-                maxiter=maxit,
-                gtol=1e-4,
-            )
-            n = res["obs"]["density"]
-            contrast = abs(float(n[: N // 2].mean() - n[N // 2 :].mean()))
-            w = 1.0 - np.abs(2.0 * n - 1.0)
-            zc = float(np.sum(pos * w) / max(np.sum(w), 1e-12))
-            wz_s46 = float(ions.domain_wall(jnp.asarray(n), jnp.asarray(pos), zc))
-            wz_rms = float(np.sqrt(max(wz_s46, 0.0)))
-            wz_l1 = float(np.sum(w))
-            print(
-                f"S6 N={N:2d} F_z={Fz:5.2f}: E/2N={res['E_2N']:+.6f}, contrast={contrast:.3f}, "
-                f"W_s46={wz_s46:7.3f}, sqrt={wz_rms:.3f}, W_l1={wz_l1:.3f}, zc={zc:.2f}, "
-                f"|g|={res['grad']:.1e}, nit={res['nit']}, {res['dt']:.1f}s",
-                flush=True,
-            )
-            if contrast > 0.25:
-                orb_warm = np.asarray(res["chart"]["orbitals"])
-                rows.append(
-                    {
-                        "N": N,
-                        "F_z": Fz,
-                        "E_2N": res["E_2N"],
-                        "contrast": contrast,
-                        "W_z_s46": wz_s46,
-                        "W_z_rms": wz_rms,
-                        "W_z_l1": wz_l1,
-                        "z_c": zc,
-                        "grad": res["grad"],
-                    }
-                )
-                write_rows(out_csv, rows)
-                if N == 48 and abs(Fz - 5.0) < 1e-9:
-                    np.savez(
-                        HERE / "s6_profile_all.npz",
-                        density_profile=n,
-                        F_z_profile=np.asarray(Fz),
-                        W_z_s46_profile=np.asarray(wz_s46),
-                        W_z_rms_profile=np.asarray(wz_rms),
-                        W_z_l1_profile=np.asarray(wz_l1),
-                    )
-                    print(f"Saved {HERE / 's6_profile.npz'}", flush=True)
+
+def run_s6_point(index: int, maxiter: int = 20000, gtol: float = 1e-5) -> None:
+    """One Fig. S6 point from the phase-separated seed; a run that hits `maxiter` is kept with converged = False."""
+    N, Fz = S6_POINTS[index]
+    path = S6_RUNS / f"N{N}_F{Fz:g}.csv"
+    if path.exists():
+        return
+    res = _make_orb_solver(N, N // 2)(S6_XI, Fz, seed="ps", fraction=1.0, maxiter=maxiter, gtol=gtol)
+    n = res["obs"]["density"]
+    pos = np.arange(1.0, N + 1.0)
+    w = 1.0 - np.abs(2.0 * n - 1.0)
+    zc = float(np.sum(pos * w) / max(np.sum(w), 1e-12))
+    wz_s46 = float(ions.domain_wall(jnp.asarray(n), jnp.asarray(pos), zc))
+    row = {
+        "N": N,
+        "F_z": Fz,
+        "E_2N": res["E_2N"],
+        "contrast": abs(float(n[: N // 2].mean() - n[N // 2 :].mean())),
+        "W_z_s46": wz_s46,
+        "W_z_rms": float(np.sqrt(max(wz_s46, 0.0))),
+        "W_z_l1": float(np.sum(w)),
+        "z_c": zc,
+        "grad": res["grad"],
+        "iterations": res["nit"],
+        "converged": res["converged"],
+        "seconds": res["dt"],
+    }
+    print(row, flush=True)
+    S6_RUNS.mkdir(parents=True, exist_ok=True)
+    write_rows(path, [row])
+
+
+def merge_s6() -> None:
+    """Converged phase-separated points of every size -> s6_domain_wall.csv (the plotted table)."""
+    rows = pd.concat([pd.read_csv(path) for path in sorted(S6_RUNS.glob("*.csv"))])
+    print(f"s6: {int((~rows['converged']).sum())} of {len(rows)} points unconverged, dropped", flush=True)
+    keep = rows[rows["converged"] & (rows["contrast"] > 0.25)].sort_values(["N", "F_z"])
+    write_rows(HERE / "s6_domain_wall.csv", keep.to_dict("records"))
 
 
 FIG2_N = 48
@@ -252,13 +242,16 @@ def merge_fig2() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--s6", action="store_true")
+    parser.add_argument("--s6-point", type=int, metavar="INDEX", help=f"0..{len(S6_POINTS) - 1}")
+    parser.add_argument("--s6-merge", action="store_true")
     parser.add_argument("--fig2-block", type=int, nargs=2, metavar=("BLOCK", "BLOCKS"))
     parser.add_argument("--fig2-merge", action="store_true")
     args = parser.parse_args()
     jax.config.update("jax_enable_x64", True)
-    if args.s6:
-        run_s6_all()
+    if args.s6_point is not None:
+        run_s6_point(args.s6_point)
+    if args.s6_merge:
+        merge_s6()
     if args.fig2_block:
         run_fig2_block(*args.fig2_block)
     if args.fig2_merge:
