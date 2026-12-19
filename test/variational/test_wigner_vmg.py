@@ -179,7 +179,7 @@ def test_vmg_1mode_kerr_matches_fock_ed():
             t_final=1.0,
             dt=0.01,
             n_save=5,
-            reg=1e-7,
+            reg=1e-7,  # a smaller one amplifies roundoff of the initial state to errors of a few percent
             peak_normalized=True,
             relative_reg=True,
             integrator="rk4",
@@ -187,8 +187,8 @@ def test_vmg_1mode_kerr_matches_fock_ed():
         )
         tr_t, n_t, par_t = obs
         assert float(jnp.max(jnp.abs(tr_t - 1.0))) < 1e-13
-        assert float(jnp.max(jnp.abs(n_t - n_exact))) < 5e-3
-        assert float(jnp.max(jnp.abs(par_t - parity_exact))) < 5e-3
+        assert float(jnp.max(jnp.abs(n_t - n_exact))) < 2e-3
+        assert float(jnp.max(jnp.abs(par_t - parity_exact))) < 2e-3
 
         # Also check Wigner evaluation matches exact Fock Wigner function
         qs = np.linspace(-2.5, 2.5, 11)
@@ -196,7 +196,7 @@ def test_vmg_1mode_kerr_matches_fock_ed():
         Q, P = np.meshgrid(qs, qs)
         xi = jnp.asarray(np.stack([Q, P], axis=-1))
         W_vmg = np.asarray(st_fin.eval(xi))
-        assert float(np.max(np.abs(W_vmg - W_ed))) < 5e-3
+        assert float(np.max(np.abs(W_vmg - W_ed))) < 2e-3
 
 
 def test_relative_regularization_scales_with_the_metric():

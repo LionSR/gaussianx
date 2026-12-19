@@ -108,7 +108,7 @@ with jax.enable_x64():
 
     init = ng.vqs.FermionGaussian.fermi_sea(t_mat, n_occ=4)
     gs = ng.driver.GroundState(
-        H, init, dt=0.25, solver="riemannian_bb", normal_only=True
+        H, init, dt=0.25, solver="lbfgs", normal_only=True
     ).solve(tol=1e-10, max_steps=400)
     modes = ng.observable.tangent.linearize(H, gs.state).modes()
     print(f"Ground-state energy {gs.state.expect(H):.8f}")

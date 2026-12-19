@@ -244,6 +244,24 @@ def test_flat_band_disorder_gap():
         np.testing.assert_allclose(g_dense, g_lanc, atol=1e-11)
         assert 0.5 < float(jnp.min(g_dense)) < 2.0
 
+def test_thermal_gfpeps_leaves_the_pure_atomic_ground_state():
+    """For levels ±1 the thermal minimum has F = -log(2 cosh(1)) at T = 1."""
+    with jax.enable_x64():
+        vacuum = GaussianFPEPS.product_vacuum(1, 1)
+
+        def h(kx, ky):
+            return jnp.broadcast_to(-0.5j * vacuum.M[:2, :2], kx.shape + (2, 2))
+
+        def solve(steps):
+            return gfpeps.optimize_gfpeps_ground(
+                h, vacuum, nkx=4, bc="APBC", T=1.0, chart="cayley", max_steps=steps
+            )
+
+        assert not solve(0).converged
+        result = solve(50)
+        assert result.converged and result.steps > 0
+        assert abs(result.objective + math.log(2 * math.cosh(1))) < 1e-12
+
 
 def test_optimized_gfpeps_of_a_chern_insulator():
     """Optimization over quaternion-symmetric states stays above the exact energy and keeps the Chern number -1."""
@@ -287,7 +305,7 @@ def test_optimized_gfpeps_of_a_chiral_superconductor():
             T=0.0,
             pure=True,
             symmetry="none",
-            method="riemannian_bb",
+            chart="cayley",
             max_steps=80,
         )
         assert res_sc.energy_per_site < E_sc_init

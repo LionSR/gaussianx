@@ -28,7 +28,7 @@ Independent exact references are computed in `gaussianx.fock` on `FermionFock(16
 
 - $T = 0$ ground state via matrix-free restarted Lanczos (`fock.compile_operator(..., mode="matvec")` + `fock.ground_state`).
 - Exact full 4900-state spectrum via $\mathbb{Z}_2^3$ ($R_x \times R_y \times Z_{\mathrm{spin}}$) symmetry block diagonalization (eight blocks of dimensions $661, 591, 608, \dots, 608$), cross-checked against Lanczos $E_0$ ($|E_0^{\text{Lanczos}} - E_0^{\text{dense}}| < 10^{-11}$), $\operatorname{Tr}(H)$ (error $\le 1.5 \times 10^{-11}$), and $\operatorname{Tr}(H^2)$ (error $\le 4.7 \times 10^{-10}$).
-- Gaussian baselines: unrestricted `SpinSlater` via `driver.GroundState(..., solver="riemannian_bb")` at $T = 0$, and `CanonicalSpinSlater` via `minimizers.lbfgs` at $T = 1$.
+- Gaussian baselines: unrestricted `SpinSlater` via `driver.GroundState(..., solver="lbfgs")` at $T = 0$, and `CanonicalSpinSlater` via `minimizers.lbfgs` at $T = 1$.
 
 | $(U/t, T/t)$ | Exact $E$ | Exact $F$ | Exact $S$ | Exact $\overline{D}$ | Exact $\overline{C}_{zz}^{\mathrm{NN}}$ | Gaussian $E$ | Gaussian $F$ | Gaussian $S$ |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
