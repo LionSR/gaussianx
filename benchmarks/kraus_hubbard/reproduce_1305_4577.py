@@ -97,6 +97,8 @@ def verify_2x2_exact() -> dict[str, float]:
         "E_fsbs4": float(sol_q.value),
         "M_ghft": M_g,
         "M_fsbs4": M_q,
+        "converged_ghft": bool(sol_g.converged),
+        "converged_fsbs4": bool(sol_q.converged),
     }
 
 
@@ -132,6 +134,7 @@ def compute_corr6_only() -> dict[str, np.ndarray]:
         "A_y": np.asarray(A_y),
         "S_k": np.asarray(S_k),
         "E_FSBS4_doped": np.asarray(float(sol_q_fixed.value)),
+        "converged": np.asarray(bool(sol_q_fixed.converged)),
     }
     np.savez_compressed(CORR_CACHE, **corr_6)
     print(
@@ -219,6 +222,10 @@ def run_table1_10x10() -> tuple[list[dict[str, float]], dict[str, np.ndarray]]:
             "C00": C00,
             "S_pipi": S_pipi,
             "steps": float(sol_q_fixed.steps),
+            "converged_gHFT_matchedN": bool(sol_g_fixed.converged),
+            "converged_gHFT_gc": bool(sol_g_gc.converged),
+            "converged_FSBS4_doped": bool(sol_q_fixed.converged),
+            "converged_FSBS4_best": bool(best_sol.converged),
         }
         results.append(row)
         print(
