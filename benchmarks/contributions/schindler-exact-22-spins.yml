@@ -1,0 +1,14 @@
+task: schindler-exact
+evidence: benchmarks/qsk/fig1_energy.csv
+comparison: >-
+  Figs. 1, 2 (left) and 6 at the published N = 8, 12, 16, 22 with 1000 disorder realizations,
+  exact extremes from a matrix-free restarted Lanczos solve (residual below 1e-9). The Fig. 1
+  error peaks fall with N as in the paper: CS 0.02903, 0.02671, 0.02527, 0.02430 and GCS 0.00466,
+  0.00407, 0.00355, 0.00337 (standard errors 0.00003-0.00021). M_x agrees with the exact value to
+  0.1 at g = J and 0.04 at g = 2J for every size (fig5_finite_h.csv, panel figS1_Mx). Below g = J
+  the GCS spin-glass susceptibility lies above the exact one by up to 18% at N = 22 (5.79 against
+  4.91 at g = 0.75J, fig2_chi_sg.csv), while the published GCS squares lie on the exact curves by eye.
+limits: >-
+  19 of the 31 published field values. At g = 0 the 8-start classical minimization misses the
+  ground state in some realizations, so the error there grows to 4.3e-3 at N = 22 where the paper
+  shows zero. The published figure gives no numbers, so the comparison is by eye.

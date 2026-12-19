@@ -131,7 +131,7 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
     **Partial** **System size** Check the finite-size scaling of both quantities and the relaxation trace at the largest size.
 
 - [ ] **[Schindler et al. (2022) · Figs. 1–2, 6](https://sirui-lu.com/gaussianx/benchmarks/spin_glasses/schindler_2022_qsk/#figure-1-ground-state-energy-accuracy-and-extensive-gcs-energy-gain)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-schindler-exact)<br>
-    **Partial** Check energy and magnetization against exact diagonalization. Average susceptibility over disorder.
+     Check energy and magnetization against exact diagonalization. Average susceptibility over disorder.
 
 - [ ] **[Schindler et al. (2022) · Fig. 5](https://sirui-lu.com/gaussianx/benchmarks/spin_glasses/schindler_2022_qsk/#figure-5-finite-longitudinal-disorder-crossover)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-schindler-disorder)<br>
     **Partial** **System size** Compare the crossover with the shorter scan at matching longitudinal fields.

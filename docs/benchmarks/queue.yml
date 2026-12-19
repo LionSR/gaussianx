@@ -426,7 +426,7 @@ runs:
       spins: [16, 22]
       susceptibility_samples: 1000
     baseline:
-      spins: [8, 12]
+      spins: [8, 12, 16, 22]
       susceptibility_samples: { measurement: samples, side: local }
     observables: [energy, transverse magnetization, susceptibility]
     compare: Check energy and magnetization against exact diagonalization. Average susceptibility over disorder.
