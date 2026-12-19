@@ -13,6 +13,7 @@ Run full cluster-scale n (GPU / HPC):
 Tables I-II with the published determinant counts, one row per call (22 rows, each resumable
 from its checkpoint under runs/1408_basis/), then collect the energies and plot them:
     PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_1408_2567.py --basis-row 0
+    PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_1408_2567.py --basis-row 0 --run replay
     PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_1408_2567.py --collect-basis
 """
 
@@ -259,21 +260,33 @@ def compute_16x4_figs4_5_8_9(force: bool = False, cluster: bool = False):
     return out
 
 
-def _basis_run(index: int, check: bool = False) -> tuple[Path, int, int]:
-    """Checkpoint path, seed and L-BFGS cap of a basis run or of its check run."""
+# Runs of each basis: (seed offset, L-BFGS cap multiple). `check` regrows it with another seed and a higher cap;
+# `replay` repeats the last grown step with the same seed and a higher cap, so its iteration count shows whether
+# that step stopped at the cap and its energy what the cap cost.
+BASIS_RUNS = {"grow": (0, 1), "check": (1, 5), "replay": (0, 5)}
+
+
+def _basis_run(index: int, run: str = "grow") -> tuple[Path, int, int]:
+    """Checkpoint path, seed and L-BFGS cap of one run of a basis."""
     ansatz, U, Ne, irrep, n, _, _ = BASIS_ROWS[index]
-    stem = f"{ansatz}_U{U}_Ne{Ne}_{irrep}_n{n}" + ("_check" if check else "")
-    return BASIS_DIR / f"{stem}.npz", 100 * U + Ne + check, BASIS_MAX_ITER * (5 if check else 1)
+    stem = f"{ansatz}_U{U}_Ne{Ne}_{irrep}_n{n}" + ("" if run == "grow" else f"_{run}")
+    offset, multiple = BASIS_RUNS[run]
+    return BASIS_DIR / f"{stem}.npz", 100 * U + Ne + offset, BASIS_MAX_ITER * multiple
 
 
-def compute_basis_row(index: int, check: bool = False) -> None:
+def compute_basis_row(index: int, run: str = "grow") -> None:
     """Grow one published basis of Tables I-II, checkpointing the determinants after every step.
 
-    Steps saved before iteration counts were recorded count `-1` (unknown)."""
+    Steps saved before iteration counts were recorded, and steps a replay keeps fixed, count `-1`."""
     ansatz, U, Ne, irrep, n, _, _ = BASIS_ROWS[index]
-    path, seed, max_iter = _basis_run(index, check)
+    path, seed, max_iter = _basis_run(index, run)
     saved = np.load(path) if path.exists() else {}
     fixed = saved.get("orbitals")
+    if run == "replay":  # the last grown step again, on top of the same earlier determinants
+        grown = np.load(_basis_run(index)[0])
+        n = len(grown["energies"])
+        if fixed is None or len(fixed) < n:
+            fixed = grown["orbitals"][: n - 1]
     if fixed is not None and len(fixed) >= n:
         return
     prior = saved.get("iterations", np.full(0 if fixed is None else len(fixed), -1))
@@ -293,25 +306,26 @@ def compute_basis_row(index: int, check: bool = False) -> None:
 
 
 def collect_basis_rows() -> None:
-    """Write the energy and L-BFGS iteration count after every added determinant of each basis.
+    """Write the energy and L-BFGS iteration count after every determinant each run of each basis optimized.
 
     `iterations` equal to `max_iter` mark a step stopped at the cap (unconverged); `-1` is unknown."""
     rows = []
     for index, (ansatz, U, Ne, irrep, n, e_pub, ed) in enumerate(BASIS_ROWS):
-        for check in (False, True):
-            path, seed, max_iter = _basis_run(index, check)
+        for run in BASIS_RUNS:
+            path, seed, max_iter = _basis_run(index, run)
             if path.exists():
                 saved = np.load(path)
                 energies = saved["energies"] / 16.0
                 iterations = saved.get("iterations", np.full(len(energies), -1))
                 rows += [
-                    {"ansatz": ansatz, "U": U, "Ne": Ne, "irrep": irrep, "seed": seed, "max_iter": max_iter,
-                     "n_published": n, "n": k + 1, "E_per_site": e, "iterations": it,
+                    {"ansatz": ansatz, "U": U, "Ne": Ne, "irrep": irrep, "run": run, "seed": seed,
+                     "max_iter": max_iter, "n_published": n, "n": k + 1, "E_per_site": e, "iterations": it,
                      "E_published": e_pub, "E_ED": ed}
                     for k, (e, it) in enumerate(zip(energies, iterations, strict=True))
+                    if run != "replay" or k == len(energies) - 1
                 ]
     write_rows(DATA_DIR / "published_basis.csv", rows)
-    grown = [r for r in rows if r["max_iter"] == BASIS_MAX_ITER]
+    grown = [r for r in rows if r["run"] == "grow"]
     reached = {a: max((r["n"] for r in grown if r["ansatz"] == a), default=0) for a in ("ghf", "uhf")}
     summary = {"determinants": f"GHF ≤{reached['ghf']}, UHF ≤{reached['uhf']}"}
     (DATA_DIR / "published_basis.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
@@ -321,7 +335,7 @@ def plot_basis_rows() -> None:
     """Tables I-II: each grown basis against the published FED energies, which are rounded as printed."""
     types = {"U": int, "Ne": int, "seed": int, "max_iter": int, "n_published": int, "n": int, "E_per_site": float,
              "iterations": int, "E_published": float, "E_ED": float}
-    rows = [r for r in read_rows(DATA_DIR / "published_basis.csv", types=types) if r["max_iter"] == BASIS_MAX_ITER]
+    rows = [r for r in read_rows(DATA_DIR / "published_basis.csv", types=types) if r["run"] == "grow"]
     style()
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.4, 4.2), gridspec_kw={"width_ratios": [1.5, 1.0]})
     ghf = [r for r in rows if r["ansatz"] == "ghf" and r["n"] == r["n_published"]]
@@ -543,13 +557,13 @@ def main():
     parser.add_argument("--cluster", action="store_true")
     parser.add_argument("--plot-only", action="store_true")
     parser.add_argument("--basis-row", type=int, help="Grow one published Table I-II basis (0-21) from its checkpoint.")
-    parser.add_argument("--check", action="store_true", help="With --basis-row: the check run (other seed, 5x cap).")
+    parser.add_argument("--run", choices=list(BASIS_RUNS), default="grow", help="With --basis-row: which run of the basis.")
     parser.add_argument("--collect-basis", action="store_true", help="Collect the Table I-II energies and plot them.")
     args = parser.parse_args()
 
     with jax.enable_x64():
         if args.basis_row is not None:
-            compute_basis_row(args.basis_row, check=args.check)
+            compute_basis_row(args.basis_row, args.run)
             return
         if args.collect_basis:
             collect_basis_rows()
