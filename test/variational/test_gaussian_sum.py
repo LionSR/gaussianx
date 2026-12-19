@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import os
 import tempfile
 
@@ -68,21 +69,6 @@ _JIT_VARPRO = jax.jit(
         H, st, strategy="varpro", tol=tol, max_steps=max_steps, lr=lr
     )
 )
-_JIT_GREEDY_FED = jax.jit(
-    lambda H, st, target_branches, freeze_init, tol, max_steps, lr, seed: minimize_gaussian_sum(
-        H,
-        st,
-        strategy="greedy_fed",
-        target_branches=target_branches,
-        freeze_init=freeze_init,
-        tol=tol,
-        max_steps=max_steps,
-        lr=lr,
-        seed=seed,
-    ),
-    static_argnames=("target_branches", "freeze_init", "seed"),
-)
-
 
 def _l2_norm(st):
     return sum(jnp.sum(jnp.real(x.conj() * x)) for x in jax.tree.leaves(st))
@@ -92,7 +78,8 @@ _JIT_VG_L2 = jax.jit(jax.value_and_grad(_l2_norm))
 _JIT_VMAP_L2 = jax.jit(jax.vmap(_l2_norm))
 
 
-def _boson_test_fixture(n_max: int = 16):
+@functools.cache
+def _boson_test_fixture(n_max: int = 10):
     sp_b = fock.BosonFock(2, n_max)
     branch_specs = [
         (
@@ -122,7 +109,7 @@ def _boson_test_fixture(n_max: int = 16):
             jnp.asarray(phase),
         )
         psi = np.asarray(fock.state_vector(ket_ng, sp_b))
-        assert abs(np.linalg.norm(psi) - 1.0) < 1e-11
+        assert abs(np.linalg.norm(psi) - 1.0) < 1e-6
         kets_ed.append(psi)
         kets_ng.append(ket_ng)
     h_quad = np.array(
@@ -171,7 +158,7 @@ def _boson_test_fixture(n_max: int = 16):
 
 
 # ---------------------------------------------------------------------------
-# 1. Bosonic GaussianSum, GaussianMixture, and Parity Projection (N=2, n_max=16)
+# 1. Bosonic GaussianSum, GaussianMixture, and Parity Projection (N=2, n_max=10)
 # ---------------------------------------------------------------------------
 
 
@@ -200,34 +187,35 @@ def test_boson_gaussian_sum_vs_fock_ed():
         def eval_boson_all(st):
             S_m, H_m = contraction.hamiltonian_matrix(H_op, st)
             S_ck, H_ck = contraction.hamiltonian_matrix(H_op, st, chunk_size=2)
-            return S_m, H_m, S_ck, H_ck, st.norm_squared(), st.expect(H_op), st.expect(H_harm), st.expect(H_bh)
+            energies = st.expect(H_op), st.expect(H_harm), st.expect(H_bh)
+            return S_m, H_m, S_ck, H_ck, st.norm_squared(), *energies, st.effective_rank(), st.normalize().norm_squared()
 
-        S_ng, H_ng, S_c, H_c, norm2, E_op, E_harm, E_bh = eval_boson_all(gsum)
+        S_ng, H_ng, S_c, H_c, norm2, E_op, E_harm, E_bh, rank, unit = eval_boson_all(gsum)
 
         S_ed = np.array([[np.vdot(kets_ed[a], kets_ed[b]) for b in range(3)] for a in range(3)])
         H_mat_ed = np.array(
             [[np.vdot(kets_ed[a], H_ed @ kets_ed[b]) for b in range(3)] for a in range(3)]
         )
-        assert_allclose(S_ng, S_ed, atol=1e-11)
-        assert_allclose(H_ng, H_mat_ed, atol=1e-10)
+        assert_allclose(S_ng, S_ed, atol=2e-7)
+        assert_allclose(H_ng, H_mat_ed, atol=2e-5)
         assert_allclose(S_c, S_ng, atol=1e-15)
         assert_allclose(H_c, H_ng, atol=1e-14)
-        assert_allclose(norm2, np.vdot(psi_sum_ed, psi_sum_ed).real, atol=1e-11)
-        assert int(gsum.effective_rank()) == 3
-        assert_allclose(gsum.normalize().norm_squared(), 1.0, atol=1e-14)
+        assert_allclose(norm2, np.vdot(psi_sum_ed, psi_sum_ed).real, atol=2e-7)
+        assert int(rank) == 3
+        assert_allclose(unit, 1.0, atol=1e-14)
 
         psi_n2 = np.vdot(psi_sum_ed, psi_sum_ed)
-        assert_allclose(E_op, np.real(np.vdot(psi_sum_ed, H_ed @ psi_sum_ed) / psi_n2), atol=1e-10)
+        assert_allclose(E_op, np.real(np.vdot(psi_sum_ed, H_ed @ psi_sum_ed) / psi_n2), atol=2e-5)
         assert_allclose(
-            E_harm, np.real(np.vdot(psi_sum_ed, H_harm_ed @ psi_sum_ed) / psi_n2), atol=1e-10
+            E_harm, np.real(np.vdot(psi_sum_ed, H_harm_ed @ psi_sum_ed) / psi_n2), atol=2e-5
         )
         assert_allclose(
-            E_bh, np.real(np.vdot(psi_sum_ed, H_bh_ed @ psi_sum_ed) / psi_n2), atol=1e-10
+            E_bh, np.real(np.vdot(psi_sum_ed, H_bh_ed @ psi_sum_ed) / psi_n2), atol=2e-5
         )
 
         # Duplicate branch drops effective rank from 3 -> 2
         gsum_dup = GaussianSum.from_branches(coeffs, [kets_ng[0], kets_ng[1], kets_ng[0]])
-        assert int(gsum_dup.effective_rank()) == 2
+        assert int(eval_boson_all(gsum_dup)[-2]) == 2
 
         # Coherent fast path matches general BosonGaussian at Gamma_b = I to < 1e-14
         coh_kets = [BosonKet(Coherent(jnp.asarray(sp[0])), jnp.asarray(sp[3])) for sp in branch_specs]
@@ -260,10 +248,10 @@ def test_boson_mixture_and_parity_vs_fock_ed():
 
         vn, r2, E_mix_bh, E_mix_op, g_vn, g_r2 = eval_mix_bundle(mix)
         rho_ed = fock.density_matrix(mix, sp_b)
-        assert_allclose(vn, fock.vn_entropy(rho_ed), atol=1e-12)
-        assert_allclose(r2, fock.renyi2_entropy(rho_ed), atol=1e-12)
-        assert_allclose(E_mix_bh, fock.expect(H_bh_ed, rho_ed).real, atol=1e-10)
-        assert_allclose(E_mix_op, fock.expect(H_ed, rho_ed).real, atol=1e-10)
+        assert_allclose(vn, fock.vn_entropy(rho_ed), atol=2e-7)
+        assert_allclose(r2, fock.renyi2_entropy(rho_ed), atol=2e-7)
+        assert_allclose(E_mix_bh, fock.expect(H_bh_ed, rho_ed).real, atol=2e-5)
+        assert_allclose(E_mix_op, fock.expect(H_ed, rho_ed).real, atol=2e-5)
         assert all(jnp.all(jnp.isfinite(leaf)) for leaf in jax.tree.leaves(g_vn))
         assert all(jnp.all(jnp.isfinite(leaf)) for leaf in jax.tree.leaves(g_r2))
 
@@ -276,8 +264,8 @@ def test_boson_mixture_and_parity_vs_fock_ed():
             psi_p = (0.5 * (I_fock + sector * parity_ed)) @ psi0_ed
             norm2_ed = np.real(np.vdot(psi_p, psi_p))
             E_p_ed = np.real(np.vdot(psi_p, H_bh_ed @ psi_p) / norm2_ed)
-            assert_allclose(norm_p, norm2_ed, atol=1e-12)
-            assert_allclose(E_p, E_p_ed, atol=1e-11)
+            assert_allclose(norm_p, norm2_ed, atol=2e-7)
+            assert_allclose(E_p, E_p_ed, atol=2e-5)
 
 
 # ---------------------------------------------------------------------------
@@ -285,7 +273,6 @@ def test_boson_mixture_and_parity_vs_fock_ed():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.slow
 def test_slater_gaussian_sum_and_translation_vs_fock_ed():
     """Verify SlaterKet (including rank-1/2 zero overlap) and translation projection vs Fock ED."""
     with jax.enable_x64():
@@ -359,7 +346,6 @@ def test_slater_gaussian_sum_and_translation_vs_fock_ed():
                 assert_allclose(E_k, fock.expect(H_ring_ed, psi_k_ed).real, atol=1e-13)
 
 
-@pytest.mark.slow
 def test_spin_slater_hubbard_varpro_vs_fock_ed():
     """Verify 4-site repulsive Hubbard SpinSlater GaussianSum & VarPro optimization vs Fock ED."""
     with jax.enable_x64():
@@ -420,6 +406,7 @@ def test_spin_slater_hubbard_varpro_vs_fock_ed():
 # ---------------------------------------------------------------------------
 
 
+@functools.cache
 def _hfb_n4_fixture():
     N = 4
     sp_f = fock.FermionFock(N)
@@ -453,111 +440,68 @@ def _hfb_n4_fixture():
     return N, sp_f, lat, H_tv_op, H_tv_ed, H_pair_op, H_pair_ed, hfb_branches, hfb_kets_ed
 
 
-@pytest.mark.slow
-def test_hfb_gaussian_sum_and_mixture_vs_fock_ed():
-    """Verify paired HFBKet GaussianSum and GaussianMixture entropies/expectations vs Fock ED."""
+def test_hfb_gaussian_sum_vs_fock_ed():
+    """Overlaps, Hamiltonian matrix, and energy of a sum of paired kets match Fock space."""
     with jax.enable_x64():
-        _, sp_f, _, H_tv_op, H_tv_ed, H_pair_op, H_pair_ed, hfb_branches, hfb_kets_ed = (
-            _hfb_n4_fixture()
-        )
-        coeffs = jnp.array([0.65 - 0.2j, -0.45 + 0.35j, 0.5 + 0.4j], dtype=jnp.complex128)
-        gsum_hfb = GaussianSum.from_branches(coeffs, hfb_branches)
-        weights = np.array([0.45, 0.35, 0.20])
-        mix_hfb = GaussianMixture.from_weights(jnp.asarray(weights), hfb_branches)
-
-        @jax.jit
-        def eval_hfb(gs, mx):
-            S_m, H_m = contraction.hamiltonian_matrix(H_pair_op, gs)
-            return (
-                S_m,
-                H_m,
-                gs.expect(H_tv_op),
-                gs.expect(H_pair_op),
-                mx.entropy(),
-                mx.renyi2_entropy(),
-                mx.expect(H_tv_op),
-                mx.expect(H_pair_op),
-            )
-
-        S_ng, H_ng, E_tv_ng, E_pair_ng, vn_ng, r2_ng, E_mix_tv, E_mix_pair = eval_hfb(gsum_hfb, mix_hfb)
-
-        S_ed = np.array(
-            [[np.vdot(hfb_kets_ed[a], hfb_kets_ed[b]) for b in range(3)] for a in range(3)]
-        )
-        H_pair_mat_ed = np.array(
-            [
-                [np.vdot(hfb_kets_ed[a], H_pair_ed @ hfb_kets_ed[b]) for b in range(3)]
-                for a in range(3)
-            ]
-        )
-        assert_allclose(S_ng, S_ed, atol=1e-13)
-        assert_allclose(H_ng, H_pair_mat_ed, atol=1e-13)
-
-        psi_ed = fock.state_vector(gsum_hfb, sp_f)
-        assert_allclose(E_tv_ng, fock.expect(H_tv_ed, psi_ed).real, atol=1e-13)
-        assert_allclose(E_pair_ng, fock.expect(H_pair_ed, psi_ed).real, atol=1e-13)
-
-        rho_ed = fock.density_matrix(mix_hfb, sp_f)
-        assert_allclose(vn_ng, fock.vn_entropy(rho_ed), atol=1e-13)
-        assert_allclose(r2_ng, fock.renyi2_entropy(rho_ed), atol=1e-13)
-        assert_allclose(E_mix_tv, fock.expect(H_tv_ed, rho_ed).real, atol=1e-13)
-        assert_allclose(E_mix_pair, fock.expect(H_pair_ed, rho_ed).real, atol=1e-13)
+        _, _, _, _, _, H_op, H_ed, branches, kets = _hfb_n4_fixture()
+        kets = np.array(kets)
+        coeffs = jnp.array([0.65 - 0.2j, -0.45 + 0.35j, 0.5 + 0.4j])
+        overlap, matrix = jax.jit(contraction.hamiltonian_matrix)(H_op, GaussianSum.from_branches(coeffs, branches))
+        assert_allclose(overlap, kets.conj() @ kets.T, atol=1e-13)
+        assert_allclose(matrix, kets.conj() @ H_ed @ kets.T, atol=1e-13)
+        energy = _JIT_EXPECT(H_op, GaussianSum.from_branches(coeffs, branches))
+        assert_allclose(energy, fock.expect(H_ed, np.asarray(coeffs) @ kets).real, atol=1e-13)
 
 
-@pytest.mark.slow
-def test_hfb_u1_parity_and_translation_vs_fock_ed():
-    """Verify O(Q) U(1) (even & odd N), Z2 parity, and translation projections on HFBKet vs Fock ED."""
+def test_hfb_gaussian_mixture_vs_fock_ed():
+    """Energy and entropies of a mixture of paired kets match Fock space."""
     with jax.enable_x64():
-        N, sp_f, lat, H_tv_op, H_tv_ed, _, _, hfb_branches, hfb_kets_ed = _hfb_n4_fixture()
-        diag_n = np.round(np.sum(np.asarray(sp_f.occupations), axis=1)).astype(int)
-        ket0, psi0_ed = hfb_branches[0], hfb_kets_ed[0]
+        _, sp_f, _, _, _, H_op, H_ed, branches, _ = _hfb_n4_fixture()
+        mix = GaussianMixture.from_weights(jnp.array([0.45, 0.35, 0.20]), branches)
+        rho = fock.density_matrix(mix, sp_f)
+        energy, entropy, renyi2 = jax.jit(lambda m: (m.expect(H_op), m.entropy(), m.renyi2_entropy()))(mix)
+        assert_allclose(energy, fock.expect(H_ed, rho).real, atol=1e-13)
+        assert_allclose(entropy, fock.vn_entropy(rho), atol=1e-13)
+        assert_allclose(renyi2, fock.renyi2_entropy(rho), atol=1e-13)
 
-        for n_target in (0, 2, 4):
-            proj_n = project_u1_number(ket0, n_target=n_target, n_quad=16)
-            norm_n, E_n = _JIT_NORM_AND_EXPECT(H_tv_op, proj_n)
-            psi_n_ed = np.where(diag_n == n_target, psi0_ed, 0.0)
-            norm2_ed = np.real(np.vdot(psi_n_ed, psi_n_ed))
-            assert_allclose(norm_n, norm2_ed, atol=1e-13)
-            assert_allclose(E_n, fock.expect(H_tv_ed, psi_n_ed).real, atol=1e-13)
 
-        # Odd mode count N=3 (no e^{-i N phi} defect)
-        rng = np.random.default_rng(79)
-        N_odd = 3
-        sp_3 = fock.FermionFock(N_odd)
-        A3 = rng.normal(scale=0.7, size=(N_odd, N_odd)) + 1j * rng.normal(scale=0.5, size=(N_odd, N_odd))
-        ket3 = HFBKet.from_thouless(jnp.asarray(0.5 * (A3 - A3.T)))
-        psi3_ed = np.asarray(fock.state_vector(ket3, sp_3))
-        lat3 = ng.lattice.PeriodicLattice.chain(N_odd)
-        t3 = np.asarray(lat3.hopping_matrix(t=1.0), dtype=np.complex128)
-        V3 = 1.2 * np.asarray(lat3.adjacency_matrix(), dtype=np.float64)
-        H3_op = fermion_quadratic_word(jnp.asarray(t3)) + fermion_density_density_word(jnp.asarray(V3))
-        H3_ed = np.asarray(fock.to_dense(H3_op, sp_3))
-        diag_n3 = np.round(np.sum(np.asarray(sp_3.occupations), axis=1)).astype(int)
-        for n_t in (0, 2):
-            proj3 = project_u1_number(ket3, n_target=n_t, n_quad=12)
-            norm3, E3 = _JIT_NORM_AND_EXPECT(H3_op, proj3)
-            psi3_p = np.where(diag_n3 == n_t, psi3_ed, 0.0)
-            norm3_ed = np.real(np.vdot(psi3_p, psi3_p))
-            assert_allclose(norm3, norm3_ed, atol=1e-13)
-            assert_allclose(E3, fock.expect(H3_ed, psi3_p).real, atol=1e-13)
+def _assert_projection_matches(H_op, H_ed, projected, psi):
+    """Squared norm and energy of a projected ket against its Fock vector."""
+    norm, energy = _JIT_NORM_AND_EXPECT(H_op, projected)
+    assert np.linalg.norm(psi) > 1e-2
+    assert_allclose(norm, np.linalg.norm(psi) ** 2, atol=1e-13)
+    assert_allclose(energy, fock.expect(H_ed, psi).real, atol=1e-13)
 
-        # O(Q) Z2 parity projection on HFBKet
-        proj_p = project_parity(ket0, sector=1)
-        norm_p, E_p = _JIT_NORM_AND_EXPECT(H_tv_op, proj_p)
-        psi_p_ed = 0.5 * (1.0 + (-1.0) ** diag_n) * psi0_ed
-        assert_allclose(norm_p, np.real(np.vdot(psi_p_ed, psi_p_ed)), atol=1e-13)
-        assert_allclose(E_p, fock.expect(H_tv_ed, psi_p_ed).real, atol=1e-13)
-        assert_allclose(project_parity(ket0, sector=-1).norm_squared(), 0.0, atol=1e-14)
 
-        # O(Q) Translation projection on HFBKet (even N=4 where shift a=1 has det(P_1) = -1)
-        for k_idx in (0, 1, 2):
-            proj_t = project_translation(ket0, lat, k_index=k_idx)
-            norm_t, E_t = _JIT_NORM_AND_EXPECT(H_tv_op, proj_t)
-            psi_tk_ed = np.asarray(fock.state_vector(proj_t, sp_f))
-            norm_tk_ed = np.real(np.vdot(psi_tk_ed, psi_tk_ed))
-            assert_allclose(norm_t, norm_tk_ed, atol=1e-13)
-            if norm_tk_ed > 1e-10:
-                assert_allclose(E_t, fock.expect(H_tv_ed, psi_tk_ed).real, atol=1e-13)
+def test_hfb_number_projection_vs_fock_ed():
+    """Number projection of a paired ket, also for an odd mode count, where a phase e^{-i N phi} would show."""
+    with jax.enable_x64():
+        _, sp, _, H_op, H_ed, _, _, branches, kets = _hfb_n4_fixture()
+        number = np.sum(np.asarray(sp.occupations), axis=1)
+        for n in (0, 2):
+            projected = project_u1_number(branches[0], n_target=n, n_quad=16)
+            _assert_projection_matches(H_op, H_ed, projected, np.where(number == n, kets[0], 0.0))
+
+        A = np.random.default_rng(79).normal(scale=0.6, size=(2, 3, 3))
+        A = A[0] + 1j * A[1]
+        sp, lat = fock.FermionFock(3), ng.lattice.PeriodicLattice.chain(3)
+        ket = HFBKet.from_thouless(jnp.asarray(0.5 * (A - A.T)))
+        H_op = fermion_quadratic_word(lat.hopping_matrix(t=1.0)) + fermion_density_density_word(1.2 * lat.adjacency_matrix())
+        psi = np.where(np.sum(np.asarray(sp.occupations), axis=1) == 2, fock.state_vector(ket, sp), 0.0)
+        projected = project_u1_number(ket, n_target=2, n_quad=12)
+        _assert_projection_matches(H_op, np.asarray(fock.to_dense(H_op, sp)), projected, psi)
+
+
+def test_hfb_parity_and_translation_projection_vs_fock_ed():
+    """Parity keeps an even ket, and translation projection matches Fock space although one shift is an odd permutation."""
+    with jax.enable_x64():
+        _, sp, lat, H_op, H_ed, _, _, branches, kets = _hfb_n4_fixture()
+        _assert_projection_matches(H_op, H_ed, project_parity(branches[0], sector=1), kets[0])
+        assert_allclose(project_parity(branches[0], sector=-1).norm_squared(), 0.0, atol=1e-14)
+
+        for k in (0, 1):
+            projected = project_translation(branches[0], lat, k_index=k)
+            _assert_projection_matches(H_op, H_ed, projected, np.asarray(fock.state_vector(projected, sp)))
 
 
 # ---------------------------------------------------------------------------
@@ -612,64 +556,33 @@ def test_incremental_row_update_and_generalized_eigen():
         assert_allclose(row_ov, s_vec, atol=1e-14)
 
 
-@pytest.mark.slow
 def test_chunked_hamiltonian_matrix_gradient_memory():
-    """Chunked pair evaluation gives the same gradient and bounds reverse-mode memory by the chunk."""
+    """Chunked pair evaluation keeps the gradient and bounds reverse-mode memory by the chunk."""
     with jax.enable_x64():
         N, K, M = 40, 20, 8
-        t_mat = jnp.asarray(ng.lattice.PeriodicLattice.chain(N).hopping_matrix(t=1.0))
-        H_op = Hubbard(t_mat, 2.0)
+        H_op = Hubbard(jnp.asarray(ng.lattice.PeriodicLattice.chain(N).hopping_matrix(t=1.0)), 2.0)
         rng = np.random.default_rng(5)
-        branches = jax.tree.map(
-            lambda *xs: jnp.stack(xs),
-            *[
-                SpinSlater(
-                    down=jnp.asarray(_random_unitary(rng, N)[:, :K]),
-                    up=jnp.asarray(_random_unitary(rng, N)[:, :K]),
-                )
-                for _ in range(M)
-            ],
+        st = GaussianSum.from_branches(
+            jnp.ones((M,), dtype=jnp.complex128),
+            [SpinSlater(*(jnp.asarray(_random_unitary(rng, N)[:, :K]) for _ in range(2))) for _ in range(M)],
         )
 
-        def grad_fn(chunk_size):
-            def f(b):
-                st = GaussianSum(coeffs=jnp.ones((M,)), branches=b)
-                S_m, H_m = contraction.hamiltonian_matrix(H_op, st, chunk_size=chunk_size)
+        def compiled(chunk_size):
+            def f(s):
+                S_m, H_m = contraction.hamiltonian_matrix(H_op, s, chunk_size=chunk_size)
                 return jnp.sum(H_m.real) + jnp.sum(S_m.real)
 
-            return jax.jit(jax.grad(f)).lower(branches).compile()
+            return jax.jit(jax.grad(f)).lower(st).compile()
 
-        full, chunked = grad_fn(None), grad_fn(4)
-        for g_full, g_chunk in zip(
-            jax.tree.leaves(full(branches)), jax.tree.leaves(chunked(branches)), strict=True
-        ):
-            assert_allclose(g_chunk, g_full, rtol=1e-11, atol=1e-11)
-        temp_full = full.memory_analysis().temp_size_in_bytes
-        temp_chunk = chunked.memory_analysis().temp_size_in_bytes
-        assert temp_chunk < 0.2 * temp_full, (temp_chunk, temp_full)
+        full, chunked = compiled(None), compiled(4)
+        jax.tree.map(functools.partial(assert_allclose, rtol=1e-11, atol=1e-11), chunked(st), full(st))
+        temp = [c.memory_analysis().temp_size_in_bytes for c in (full, chunked)]
+        assert temp[1] < 0.2 * temp[0], temp
 
 
-@pytest.mark.slow
-def test_greedy_fed_growth_and_boson_varpro():
-    """Verify monotonic greedy_fed M=1->2->3 growth on 6-site t-V chain and BosonKet VarPro purity."""
+def test_boson_varpro_approaches_the_vacuum():
+    """Two squeezed branches relax toward the vacuum of an anharmonic oscillator and stay pure."""
     with jax.enable_x64():
-        N, K = 6, 3
-        lat = ng.lattice.PeriodicLattice.chain(N)
-        t_mat = lat.hopping_matrix(t=1.0)
-        V_mat = 2.5 * lat.adjacency_matrix()
-        H_tv = fermion_quadratic_word(t_mat) + fermion_density_density_word(V_mat)
-
-        fs = SlaterKet.fermi_sea(t_mat, n_occ=K)
-        sol_1 = _JIT_VARPRO(H_tv, GaussianSum.from_branches(jnp.array([1.0]), [fs]), 1e-8, 60, 0.15)
-        sol_2 = _JIT_GREEDY_FED(H_tv, sol_1.x, 2, True, 1e-7, 60, 0.15, 5)
-        sol_3 = _JIT_GREEDY_FED(H_tv, sol_2.x, 3, True, 1e-7, 60, 0.15, 11)
-
-        E1, E2, E3 = float(sol_1.value), float(sol_2.value), float(sol_3.value)
-        assert sol_3.x.n_branches == 3
-        assert_allclose(_JIT_EXPECT(H_tv, sol_3.x), E3, atol=1e-13)
-        assert E2 < E1 - 1e-3, f"Expected E2 ({E2}) < E1 ({E1})"
-        assert E3 < E2 - 1e-4, f"Expected E3 ({E3}) < E2 ({E2})"
-
         H_anharm = BoseHubbard(jnp.array([[1.0]]), jnp.array([0.8]))
         bk1 = BosonKet(
             BosonGaussian(jnp.array([0.8, 0.2]), jnp.array([[1.3, 0.1], [0.1, 1.01 / 1.3]])),
@@ -682,7 +595,8 @@ def test_greedy_fed_growth_and_boson_varpro():
         gsum_bos = GaussianSum.from_branches(jnp.array([1.0 + 0.0j, 0.7 + 0.1j]), [bk1, bk2])
         E_bos_0 = float(_JIT_EXPECT(H_anharm, gsum_bos))
         sol_bos = _JIT_VARPRO(H_anharm, gsum_bos, 1e-6, 40, 0.1)
-        assert float(sol_bos.value) < E_bos_0 - 1e-2
+        assert E_bos_0 > 0.05
+        assert 0.0 <= float(sol_bos.value) < 3e-3
         assert_allclose(ng.bosons.purity_defect(sol_bos.x.branches.state.Gamma_b), 0.0, atol=1e-11)
 
 

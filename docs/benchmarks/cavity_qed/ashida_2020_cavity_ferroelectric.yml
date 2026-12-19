@@ -4,7 +4,6 @@ illustration: ferroelectric
 label: Cavity ferroelectric
 order: 185
 subtitle: A phonon softened by confined light
-scope: Phase boundaries differ
 scope_note: The polariton spectra, mode profiles and loss curves follow the paper. The phase boundaries, free energies and softened mode come from a simpler estimate of the slab fluctuations and differ from the published values.
 
 intro: |-
@@ -57,7 +56,8 @@ modules: |-
   `gaussianx.models.cavity_ferroelectric`, `gaussianx.solvers`, `gaussianx.quadrature` · **Benchmark script:** [reproduce_2003_13695.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/cavity_ferroelectric/reproduce_2003_13695.py)
 compute: Two cores of an Intel Xeon (Ice Lake) node, `61.3 s` for all stages including compilation, 1.5 GB peak memory.
 notes:
-  - note: Check the inputs and the mode sum behind Figs. 3(c), 8 and 14
+  - id: note-check-the-inputs-and-the-mode-sum-behind-figs-3c-8-and-14
+    note: Check the inputs and the mode sum behind Figs. 3(c), 8 and 14
     tags: [s4, c4, missing, method]
     refs: [fig3(c), fig8, fig14]
     question:
@@ -75,7 +75,8 @@ notes:
       **Open.** With these choices our boundary is proportional to $U$. The published bulk boundaries, read from [Fig. 8(b)][fig8], lie near $-163$, $-322$ and $-458$ for $U=1,2,3$, which is not proportional. The published free-energy minima lie near $-r^2/(4U)$; ours lie near $-r^2/(16U)$.
     next_check: Find the unit-cell volume, the weight and the criterion for the boundary in the original code, then repeat the calculation with the cavity eigenmode sum.
 
-  - note: Corrections to printed equations
+  - id: note-corrections-to-printed-equations
+    note: Corrections to printed equations
     tags: [s2, c5, formula]
     body: |-
       We checked each item by deriving the condition and testing it numerically.
@@ -86,7 +87,8 @@ notes:
       - **Partition function.** [Eq. (G2)][eqg2] prints $Z_0=\prod[1-e^{-\beta\omega}]$. The harmonic partition function is the inverse of this product, up to the zero-point factor.
       - **Caption of Fig. 10.** The caption calls the TE mode functions $f^{\parallel}_\eta$. They are the transverse functions $u^\perp_\eta$.
 
-  - note: Independent checks of the quadratic theory
+  - id: note-independent-checks-of-the-quadratic-theory
+    note: Independent checks of the quadratic theory
     tags: [method]
     body: |-
       The unit tests in `test/variational/test_cavity_ferroelectric.py` check the solver without reference to the published curves.
@@ -99,9 +101,9 @@ notes:
 
 content:
   - ledger:
-      guide: Figure guide
       rows:
-        - item: Figs. 1, 2, 5, 13
+        - id: coverage-1-1
+          item: Figs. 1, 2, 5, 13
           description: Schematics of the phase diagram, the heterostructure and applications
           tags: [schematic]
         - refs: [fig3]
@@ -121,7 +123,8 @@ content:
           description: Variational free energy and phase diagrams for $U=1,2,3$
           tags: [compared, method]
           detail: Differs in value
-        - item: Figs. 9–11
+        - id: coverage-fig9
+          item: Figs. 9–11
           refs: [fig9, fig10, fig11]
           description: Mode profiles and field lines
           tags: [compared]
@@ -132,7 +135,8 @@ content:
           description: Softest mode at the self-consistent phonon frequency
           tags: [compared, method]
           detail: Differs in value
-        - item: Tables I, II
+        - id: coverage-tablei
+          item: Tables I, II
           refs: [tablei, tableii]
           description: Mode properties and mode functions
           tags: [reference]
