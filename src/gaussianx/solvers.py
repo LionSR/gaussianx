@@ -547,6 +547,28 @@ def bisect(
     return x, n, val
 
 
+def scan_roots(fun, grid, *args, max_roots: int, xtol: float = 0.0, max_steps: int | None = None) -> Array:
+    """Roots of a scalar `fun(x, *args)` at the sign changes between neighboring points of the 1D `grid`.
+
+    Returns the first `max_roots` roots in grid order, each refined by `bisect`, with `NaN`
+    in unused entries. Two roots between neighboring points are missed, and a pole with a
+    sign change is returned like a root. Pure JAX; `max_roots` is static.
+    """
+    values = jax.vmap(lambda x: fun(x, *args))(grid)
+    sign = jnp.sign(values)
+    change = (sign[:-1] == 0) | (sign[:-1] * sign[1:] < 0)
+    change = change.at[-1].set(change[-1] | (sign[-1] == 0))
+    left = jnp.nonzero(change, size=max_roots, fill_value=0)[0]
+
+    def refine(i):
+        return bisect(
+            fun, grid[i], grid[i + 1], *args,
+            xtol=xtol, max_steps=max_steps, f_lower=values[i], f_upper=values[i + 1],
+        )[0]
+
+    return jnp.where(jnp.arange(max_roots) < jnp.sum(change), jax.vmap(refine)(left), jnp.nan)
+
+
 def damped_iteration(
     correction, x0, *args, mixing: float, tol: float, max_steps: int
 ) -> SolveResult:

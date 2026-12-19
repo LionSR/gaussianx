@@ -1,0 +1,57 @@
+{
+  "curves": {
+    "N2_Delta+0.0": {
+      "chain_sites": 1001,
+      "markers": 27,
+      "weakest_coupling": 0.02
+    },
+    "N3_Delta+0.0": {
+      "chain_sites": 611,
+      "largest_sector": "4.87 × 10⁶",
+      "markers": 27,
+      "weakest_coupling": 0.02
+    },
+    "N3_Delta+0.2": {
+      "chain_sites": 2269,
+      "largest_sector": "3.59 × 10⁴",
+      "markers": 24,
+      "weakest_coupling": 0.05
+    },
+    "N3_Delta-0.2": {
+      "chain_sites": 1883,
+      "largest_sector": "1.4 × 10⁸",
+      "markers": 24,
+      "weakest_coupling": 0.05
+    },
+    "N4_Delta+0.0": {
+      "chain_sites": 443,
+      "largest_sector": "1.06 × 10⁸",
+      "markers": 25,
+      "weakest_coupling": 0.04
+    },
+    "N4_Delta+0.2": {
+      "chain_sites": 291,
+      "largest_sector": "2.02 × 10⁷",
+      "markers": 18,
+      "weakest_coupling": 0.15
+    },
+    "N4_Delta-0.2": {
+      "chain_sites": 289,
+      "largest_sector": "1.97 × 10⁷",
+      "markers": 18,
+      "weakest_coupling": 0.15
+    },
+    "N5_Delta+0.0": {
+      "chain_sites": 203,
+      "largest_sector": "1.06 × 10⁸",
+      "markers": 18,
+      "weakest_coupling": 0.15
+    }
+  },
+  "largest_sector": "1.4 × 10⁸",
+  "missing": {
+    "points": 23,
+    "sectors": "2.26 × 10⁸ to 7.61 × 10¹⁰"
+  },
+  "points": 181
+}

@@ -58,6 +58,17 @@ def test_bracketed_root():
     assert (x, value, float(aux["twice"])) == (0.25, 0.0, 0.5)
 
 
+def test_scan_roots_orders_truncates_and_pads():
+    with jax.enable_x64():
+        grid = jnp.linspace(0.0, 10.0, 41)  # the root at 0 lies on a grid point
+        roots = solvers.scan_roots(lambda x, w: jnp.sin(w * x), grid, 1.0, max_roots=6, xtol=1e-13)
+        np.testing.assert_allclose(roots[:4], np.pi * np.arange(4), atol=1e-12)
+        assert np.isnan(roots[4:]).all()
+        np.testing.assert_allclose(
+            solvers.scan_roots(lambda x: x - 10.0, grid, max_roots=1), [10.0], atol=1e-12
+        )
+
+
 def test_bracketed_failures():
     def unresolved(fun, **options):
         x, n, _ = solvers.bracketed(fun, 0.0, 1.0, xtol=1e-12, **options)
