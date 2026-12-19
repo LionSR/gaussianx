@@ -416,14 +416,13 @@ runs:
     refs: [2008-fig1(b–e), 2008-fig10]
     needs: compute
     target:
-      ground_states: converged to the solver's default tolerance, residual and iterations stored
+      ground_states: converged (residual at most 1e-10, the tolerance of ramsey_1d.py), residual and iterations stored
     baseline:
-      ground_states: converged to residual 1e-10 below a 4000-iteration cap, capped solves raise; Q* bisected to 1e-6 k_F
+      ground_states: residual at most 1e-10 below a 4000-iteration cap, capped solves raise, residual and iterations stored; Q* bisected to 1e-6 k_F
     observables: [Q* of the sharp collective mode, collective-mode peak positions]
     compare: >-
       Rerun the Q* bisection and the DOS ground states to convergence, refuse capped solves, and check whether
-      the equal-mass collective peak settles at 0.690 or 0.720 against the paper's 0.71. The converged rerun gives
-      0.690 at Q* = 1.03616 k_F.
+      the equal-mass collective peak settles at 0.690 or 0.720 against the paper's 0.71.
 
   kraus-spin-profile:
     group: resolution
