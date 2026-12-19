@@ -106,7 +106,7 @@ content:
           detail: Hardware scaling
         - refs: [tablei]
           description: Ground-state energies per site ($E/N$) on $4\times 4$ for $N_e = 4, 8, 10, 12, 14, 16$ at $U = 4, 8, 12t$
-          tags: [compared]
+          tags: [compared, convergence]
           limits: [tables]
         - refs: [tableii]
           description: Total ground-state energies ($E/t$) on $4\times 4$ for $N_e = 12, 14$ at $U = 4, 8t$ (UHF vs. GHF FED)
