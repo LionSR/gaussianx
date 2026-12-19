@@ -13,14 +13,27 @@ from gaussianx.gaussian import wigner
 from gaussianx.models.wigner_vmg import (
     KerrLatticeSpec,
     evolve_wigner_vmg,
-    exact_kerr_1mode_ed,
-    exact_kerr_multimode_ed,
-    fock_wigner_1mode,
-    kerr_fock_lindblad_rhs,
     vmg_metric_and_force,
     vmg_tdvp_rhs,
 )
 from gaussianx.vqs import WignerGaussianSum
+
+
+def _exact_kerr(spec: KerrLatticeSpec, cutoff: int, times: np.ndarray):
+    """Occupation, parity and final density matrix of one mode that starts in the vacuum."""
+    qutip = pytest.importorskip("qutip")
+    a = qutip.destroy(cutoff)
+    H, jumps = spec.lindblad_operators([a])
+    observables = [a.dag() * a, qutip.qdiags((-1.0) ** np.arange(cutoff))]
+    options = {"atol": 1e-12, "rtol": 1e-10, "store_final_state": True}
+    result = qutip.mesolve(H, qutip.fock_dm(cutoff, 0), times, jumps, e_ops=observables, options=options)
+    return *result.expect, result.final_state
+
+
+def _wigner_function(rho, q_grid: np.ndarray, p_grid: np.ndarray) -> np.ndarray:
+    """Wigner function `W[p, q]` of a density matrix in the Fock basis, for hbar = 1."""
+    qutip = pytest.importorskip("qutip")
+    return qutip.wigner(qutip.Qobj(rho), q_grid, p_grid, g=math.sqrt(2.0))
 
 
 def _squeezed_coherent_fock(n_cut: int, alpha_c: complex, r: float, phi: float) -> np.ndarray:
@@ -156,7 +169,7 @@ def test_vmg_1mode_kerr_matches_fock_ed():
     """Four Gaussians follow the driven, damped Kerr mode: occupation, parity, and final Wigner function match Fock space."""
     with jax.enable_x64():
         spec = KerrLatticeSpec(n_modes=1, U=0.2, Delta=0.1, G=0.3 + 0.3j, gamma=1.0, eta=0.0)
-        ed = exact_kerr_1mode_ed(spec, n_cutoff=20, t_final=1.0, n_save=5, dt=0.01)
+        n_exact, parity_exact, rho_exact = _exact_kerr(spec, 20, np.linspace(0.0, 1.0, 6))
         st0 = WignerGaussianSum.from_vacuum_spectators(
             1, 4, cov_kind="squeezed_cartesian", even_parity=True, spectator_weight=1e-3, seed=7
         )
@@ -174,82 +187,16 @@ def test_vmg_1mode_kerr_matches_fock_ed():
         )
         tr_t, n_t, par_t = obs
         assert float(jnp.max(jnp.abs(tr_t - 1.0))) < 1e-13
-        assert float(jnp.max(jnp.abs(n_t - ed["n_t"]))) < 5e-3
-        assert float(jnp.max(jnp.abs(par_t - ed["parity_t"]))) < 5e-3
+        assert float(jnp.max(jnp.abs(n_t - n_exact))) < 5e-3
+        assert float(jnp.max(jnp.abs(par_t - parity_exact))) < 5e-3
 
         # Also check Wigner evaluation matches exact Fock Wigner function
         qs = np.linspace(-2.5, 2.5, 11)
-        W_ed = fock_wigner_1mode(ed["rho_final"], qs, qs)
+        W_ed = _wigner_function(rho_exact, qs, qs)
         Q, P = np.meshgrid(qs, qs)
         xi = jnp.asarray(np.stack([Q, P], axis=-1))
         W_vmg = np.asarray(st_fin.eval(xi))
         assert float(np.max(np.abs(W_vmg - W_ed))) < 5e-3
-
-
-def test_kerr_lindbladian_matches_dense_matrices():
-    """The tensor-shift Lindbladian of two coupled Kerr modes equals the dense one; both exact solvers then agree."""
-    with jax.enable_x64():
-        rng = np.random.default_rng(250714)
-
-        def _kron_ops(n_modes: int, n_cut: int):
-            a1 = np.diag(np.sqrt(np.arange(1, n_cut, dtype=np.float64)), k=1).astype(np.complex128)
-            I1 = np.eye(n_cut, dtype=np.complex128)
-            ops = []
-            for m in range(n_modes):
-                mat = np.array([[1.0 + 0.0j]])
-                for k in range(n_modes):
-                    mat = np.kron(mat, a1 if k == m else I1)
-                ops.append(mat)
-            return ops
-
-        def _dense_lindblad_rhs(rho: np.ndarray, spec: KerrLatticeSpec, n_cut: int) -> np.ndarray:
-            a_list = _kron_ops(spec.n_modes, n_cut)
-            ad_list = [a.conj().T for a in a_list]
-            D = n_cut**spec.n_modes
-            H = np.zeros((D, D), dtype=np.complex128)
-            out = np.zeros((D, D), dtype=np.complex128)
-            for m in range(spec.n_modes):
-                a, ad = a_list[m], ad_list[m]
-                n_op = ad @ a
-                a2, ad2 = a @ a, ad @ ad
-                H += (
-                    0.5 * spec.U * (ad2 @ a2)
-                    - spec.Delta * n_op
-                    + 0.5 * spec.G * ad2
-                    + 0.5 * np.conj(spec.G) * a2
-                )
-                if spec.gamma != 0.0:
-                    out += spec.gamma * (a @ rho @ ad - 0.5 * (n_op @ rho + rho @ n_op))
-                if spec.eta != 0.0:
-                    ad2a2 = ad2 @ a2
-                    out += spec.eta * (a2 @ rho @ ad2 - 0.5 * (ad2a2 @ rho + rho @ ad2a2))
-            for i, j in spec.hop_edges:
-                H += -spec.J_hop * (ad_list[i] @ a_list[j] + ad_list[j] @ a_list[i])
-            for i, j in spec.nonlocal_edges:
-                L = math.sqrt(spec.kappa) * (a_list[i] + a_list[j])
-                LdL = L.conj().T @ L
-                out += L @ rho @ L.conj().T - 0.5 * (LdL @ rho + rho @ LdL)
-            return out - 1j * (H @ rho - rho @ H)
-
-        edge = ((0, 1),)
-        spec, n_cut = KerrLatticeSpec(
-            n_modes=2, U=0.6, Delta=-0.2, G=0.3 + 0.25j, gamma=0.8, eta=0.25,
-            hop_edges=edge, J_hop=0.55, nonlocal_edges=edge, kappa=0.4,
-        ), 5  # fmt: skip
-        D = n_cut**spec.n_modes
-        A_r = rng.normal(size=(D, D)) + 1j * rng.normal(size=(D, D))
-        rho = A_r @ A_r.conj().T
-        rho /= np.trace(rho)
-        rhs_ref = _dense_lindblad_rhs(rho, spec, n_cut)
-        rhs_ts = np.asarray(jax.jit(kerr_fock_lindblad_rhs, static_argnames=("spec",))(jnp.asarray(rho), spec))
-        np.testing.assert_allclose(rhs_ts, rhs_ref, atol=1e-13)
-
-        spec1 = KerrLatticeSpec(n_modes=1, U=0.2, Delta=0.1, G=0.3 + 0.3j, gamma=1.0, eta=0.1)
-        ed1_ref = exact_kerr_1mode_ed(spec1, n_cutoff=14, t_final=0.4, n_save=5, dt=0.01)
-        ed1_mm = exact_kerr_multimode_ed(spec1, n_cutoff=14, t_final=0.4, n_save=5, dt=0.01)
-        np.testing.assert_allclose(ed1_mm["n_t"], ed1_ref["n_t"], atol=1e-13)
-        np.testing.assert_allclose(ed1_mm["parity_t"], ed1_ref["parity_t"], atol=1e-13)
-        np.testing.assert_allclose(ed1_mm["rho_final"], ed1_ref["rho_final"], atol=1e-13)
 
 
 def test_relative_regularization_scales_with_the_metric():
@@ -500,7 +447,7 @@ def test_wigner_builders_cat_fock_gkp_and_readout():
             ket = D_p @ vac + parity * (D_m @ vac)
             ket = ket / np.linalg.norm(ket)
             rho_cat = ket @ ket.conj().T
-            W_ed = fock_wigner_1mode(rho_cat, q_g, p_g)
+            W_ed = _wigner_function(rho_cat, q_g, p_g)
             for ep in (False, True):
                 st_cat = WignerGaussianSum.from_cat(alpha_c, parity=parity, even_parity=ep)
                 W_lcg = np.asarray(st_cat.eval(xi_grid)).reshape(Q.shape)
@@ -512,7 +459,7 @@ def test_wigner_builders_cat_fock_gkp_and_readout():
         def fock_error(n, r=None):
             rho_n = np.zeros((n_cut, n_cut), dtype=np.complex128)
             rho_n[n, n] = 1.0
-            W_ed = fock_wigner_1mode(rho_n, q_g, p_g).T
+            W_ed = _wigner_function(rho_n, q_g, p_g).T
             st_fock = WignerGaussianSum.from_fock(n, r=r)
             W_lcg = np.asarray(st_fock.eval(xi_grid)).reshape(Q.shape)
             return st_fock, float(np.max(np.abs(W_lcg - W_ed)))
@@ -563,7 +510,7 @@ def test_vmg_integrators_solve_gaussian_dynamics(integrator):
     """One squeezed Gaussian is exact for a lossless squeezing drive, so every integrator reproduces Fock space."""
     with jax.enable_x64():
         spec = KerrLatticeSpec(n_modes=1, U=0.0, Delta=0.1, G=0.3 + 0.3j, gamma=0.0, eta=0.0)
-        exact = exact_kerr_1mode_ed(spec, n_cutoff=20, t_final=0.2, n_save=2, dt=0.01)
+        n_exact, _, _ = _exact_kerr(spec, 20, np.linspace(0.0, 0.2, 3))
         _, _, (trace, occupation) = evolve_wigner_vmg(
             WignerGaussianSum.from_vacuum_spectators(1, 1, cov_kind="squeezed_cartesian", even_parity=False, seed=7),
             spec,
@@ -578,7 +525,7 @@ def test_vmg_integrators_solve_gaussian_dynamics(integrator):
         )
         assert occupation[-1] > 5e-3
         np.testing.assert_allclose(trace, 1.0, atol=1e-13)
-        np.testing.assert_allclose(occupation, exact["n_t"], atol=1e-7)
+        np.testing.assert_allclose(occupation, n_exact, atol=1e-7)
 
 
 def test_vmg_rejects_unknown_integrators():

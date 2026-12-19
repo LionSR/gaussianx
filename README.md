@@ -194,7 +194,7 @@ For the tensor-network notebook, run `uv pip install -e '.[tn]'`.
 | `tn`                    | Matrix product states with quimb                |
 | `ed` or `quspin`        | Exact diagonalization with NetKet or QuSpin     |
 | `vmc`                   | Variational Monte Carlo updates with lrux       |
-| `reference`             | Independent Pfaffian checks with PFAPACK        |
+| `reference`             | Independent checks with QuTiP and PFAPACK       |
 | `figures` or `digitize` | Plotting or extracting data from figures        |
 | `benchmarks`            | [Compare with the papers](benchmarks/README.md) |
 
