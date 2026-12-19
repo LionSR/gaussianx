@@ -105,7 +105,7 @@ def test_field_errors_propagate():
         driver.ImaginaryTime(Broken(), vqs.BosonGaussian.vacuum(1), dt=0.01).run(1)
 
 
-@pytest.mark.parametrize("solver", ["flow", "riemannian_bb", "riemannian_armijo", "rcg"])
+@pytest.mark.parametrize("solver", ["flow", "lbfgs", ng.minimizers.LBFGS(memory=4), ng.minimizers.LBFGS(radius=0.5)])
 def test_driver_ground_state_pluggable_solvers(solver):
     """driver.GroundState supports pluggable Riemannian/flow solvers across manifolds."""
     with jax.enable_x64():
@@ -122,7 +122,7 @@ def test_driver_ground_state_pluggable_solvers(solver):
         assert_allclose(gs.state.expect(H_b), E_ref, atol=1e-7)
         assert float(bosons.purity_defect(gs.state.Gamma_b)) < 1e-10
 
-    # SUnCoherent does not implement imaginary_time_rhs, yet works via GroundState(solver="riemannian_bb")!
+    # SUnCoherent supplies its geometry directly to L-BFGS.
     with jax.enable_x64():
         H_sun = operator.local_spin_word(
             jnp.array([[0], [1]]),
@@ -133,11 +133,11 @@ def test_driver_ground_state_pluggable_solvers(solver):
         sun0 = vqs.SUnCoherent(
             jnp.broadcast_to(jnp.eye(3, dtype=jnp.complex128), (2, 3, 3))
         ).perturb(jax.random.PRNGKey(5), scale=0.4)
-        gs_sun = driver.GroundState(H_sun, sun0, solver="riemannian_bb").solve(tol=1e-8, max_steps=300)
+        gs_sun = driver.GroundState(H_sun, sun0, solver="lbfgs").solve(tol=1e-8, max_steps=300)
         assert_allclose(gs_sun.state.expect(H_sun), -2.0, atol=1e-8)
 
 
-@pytest.mark.parametrize("solver", ["flow", "riemannian_bb", "riemannian_armijo"])
+@pytest.mark.parametrize("solver", ["flow", "lbfgs", ng.minimizers.LBFGS(memory=4)])
 def test_driver_free_energy_pluggable_solvers(solver):
     """driver.FreeEnergy supports pluggable solvers on thermal bosons and fermions and matches exact F(T)."""
     with jax.enable_x64():

@@ -73,13 +73,31 @@ def _space_local_dims(space: FockSpace | SpinSectorSpace) -> tuple[int, ...]:
     return space.local_dims
 
 
+def _cyclic_offsets(mat: np.ndarray) -> np.ndarray:
+    """Offsets `(column - row) % d` of the cyclic diagonals of `mat` that are not zero."""
+    rows, cols = np.nonzero(mat)
+    return np.unique((cols - rows) % len(mat))
+
+
 def _apply_local_matrix_on_axis(
     psi_tensor: Array,
-    mat: Array,
+    mat: Array | np.ndarray,
     axis: int,
 ) -> Array:
-    r"""Apply local `(d, d)` matrix `mat` along `axis` of tensor `psi_tensor` in $O(d D)$."""
+    r"""Apply local `(d, d)` matrix `mat` along `axis` of tensor `psi_tensor` in $O(d D)$.
+
+    A NumPy matrix with at most two nonzero cyclic diagonals, such as a spin component or a
+    ladder operator, costs only $O(D)$.
+    """
     x = jnp.moveaxis(psi_tensor, axis, -1)
+    if isinstance(mat, np.ndarray):
+        offsets = _cyclic_offsets(mat)
+        if offsets.size <= 2:
+            row = np.arange(len(mat))
+            y = jnp.zeros(x.shape, jnp.result_type(x, mat))
+            for col in (row + offsets[:, None]) % len(mat):
+                y = y + jnp.asarray(mat[row, col]) * x[..., col]
+            return jnp.moveaxis(y, -1, axis)
     y = jnp.einsum("ij,...j->...i", mat, x)
     return jnp.moveaxis(y, -1, axis)
 

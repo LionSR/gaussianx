@@ -25,12 +25,11 @@ from jax import Array
 import matplotlib.colors as mcolors
 import matplotlib.pyplot as plt
 import numpy as np
+import qutip
 
 from gaussianx.models.wigner_vmg import (
     KerrLatticeSpec,
     evolve_wigner_vmg,
-    exact_kerr_1mode_ed,
-    fock_wigner_1mode,
 )
 from gaussianx.plotting import savepdf, style
 from gaussianx.vqs import WignerGaussianSum
@@ -40,89 +39,36 @@ DATA_DIR = HERE / "data_2507"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 
-def _exact_3mode_nonlocal_curve(
-    U: float, G_grid: np.ndarray, gamma: float, eta: float, kappa: float, *, Nmax: int = 11, n_site: int = 8
-) -> tuple[np.ndarray, np.ndarray]:
-    """Exact warm-started 3-mode Fock Lindblad steady state (N, g1_12) on nonlocal Kerr ring via Hermitian-sparse CSR RK4."""
-    import scipy.sparse as sp
-
-    basis = [
-        (i, j, k)
-        for i in range(n_site)
-        for j in range(n_site)
-        for k in range(n_site)
-        if i + j + k <= Nmax
-    ]
-    D = len(basis)
-    b_idx = {s: idx for idx, s in enumerate(basis)}
-
-    def _build_a(m: int):
-        rows, cols, vals = [], [], []
-        for idx, st in enumerate(basis):
-            if st[m] > 0:
-                nst = list(st)
-                nst[m] -= 1
-                rows.append(b_idx[tuple(nst)])
-                cols.append(idx)
-                vals.append(math.sqrt(st[m]))
-        return sp.csr_matrix((vals, (rows, cols)), shape=(D, D), dtype=np.complex128)
-
-    a = [_build_a(m) for m in range(3)]
-    ad = [x.T.tocsr() for x in a]
-    a2 = [(x @ x).tocsr() for x in a]
-    ad2 = [x.T.tocsr() for x in a2]
-    n_ops = [(ad[m] @ a[m]).tocsr() for m in range(3)]
-    n2_ops = [(ad2[m] @ a2[m]).tocsr() for m in range(3)]
-    nl = [(a[0] + a[1]).tocsr(), (a[1] + a[2]).tocsr(), (a[2] + a[0]).tocsr()]
-    nld = [x.T.tocsr() for x in nl]
-    H_U = (0.5 * U) * sum(n2_ops)
-    H_G_unit = 0.5 * sum(ad2[m] + a2[m] for m in range(3))
-    diss_eff = (
-        -0.5 * gamma * sum(n_ops)
-        - 0.5 * eta * sum(n2_ops)
-        - 0.5 * kappa * sum((nld[m] @ nl[m]).tocsr() for m in range(3))
+def _exact_kerr_1mode(spec: KerrLatticeSpec, cutoff: int, times: np.ndarray):
+    """Occupation, parity and final density matrix of the master equation in Fock space, from the vacuum."""
+    a = qutip.destroy(cutoff)
+    H, jumps = spec.lindblad_operators([a])
+    result = qutip.mesolve(
+        H,
+        qutip.fock_dm(cutoff, 0),
+        times,
+        jumps,
+        e_ops=[a.dag() * a, qutip.qdiags((-1.0) ** np.arange(cutoff))],
+        options={"method": "bdf", "atol": 1e-11, "rtol": 1e-9, "nsteps": 100000, "store_final_state": True},
     )
-    c01_op = (ad[0] @ a[1]).tocsr()
+    return *result.expect, result.final_state
 
-    # Warm-start from vacuum at lowest G, then continue along G_grid staying inside the frustrated manifold
-    r = np.zeros((D, D), dtype=np.complex128)
-    r[0, 0] = 1.0
+
+def _exact_3mode_nonlocal_curve(
+    kappa: float, G_grid: np.ndarray, *, n_total: int = 11, n_site: int = 8
+) -> tuple[np.ndarray, np.ndarray]:
+    """Occupation and coherence of the three-mode ring, following its frustrated state from small to large drive."""
+    a = qutip.enr_destroy([n_site] * 3, excitations=n_total)
+    rho = qutip.enr_fock([n_site] * 3, n_total, [0, 0, 0]).proj()
     n_out, g1_out = [], []
-    for G_v in G_grid:
-        Heff = (-1j) * (H_U + float(G_v) * H_G_unit) + diss_eff
-
-        def _rhs(rho):
-            hr = Heff @ rho
-            dr = hr + hr.conj().T
-            for m in range(3):
-                ar = a[m] @ rho
-                dr += gamma * (a[m] @ ar.conj().T).conj().T
-                a2r = a2[m] @ rho
-                dr += eta * (a2[m] @ a2r.conj().T).conj().T
-                nlr = nl[m] @ rho
-                dr += kappa * (nl[m] @ nlr.conj().T).conj().T
-            return dr
-
-        lam_max = (
-            0.5 * U * Nmax * (Nmax - 1)
-            + (gamma + 4.0 * kappa) * Nmax
-            + eta * Nmax * (Nmax - 1)
-            + 2.0 * float(G_v) * Nmax
-        )
-        dt = min(0.002, 2.0 / max(lam_max, 1.0))
-        t_dur = 2.0 if G_v <= 4.0 else (3.5 if G_v <= 12.0 else 4.0)
-        n_steps = int(round(t_dur / dt))
-        for _ in range(n_steps):
-            k1 = _rhs(r)
-            k2 = _rhs(r + 0.5 * dt * k1)
-            k3 = _rhs(r + 0.5 * dt * k2)
-            k4 = _rhs(r + dt * k3)
-            r = r + (dt / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
-        r = 0.5 * (r + r.conj().T)
-        n_avg = float(np.real(np.trace(n_ops[0] @ r)))
-        c01 = float(np.real(np.trace(c01_op @ r)))
-        n_out.append(n_avg)
-        g1_out.append(c01 / max(n_avg, 1e-12))
+    for G in G_grid:
+        spec = KerrLatticeSpec.nonlocal_ring(3, U=10.0, G=float(G), gamma=1.0, eta=1.0, kappa=kappa)
+        H, jumps = spec.lindblad_operators(a)
+        duration = 2.0 if G <= 4.0 else (3.5 if G <= 12.0 else 4.0)
+        options = {"method": "bdf", "atol": 1e-9, "rtol": 1e-7, "nsteps": 100000}
+        rho = qutip.mesolve(H, rho, [0.0, duration], jumps, options=options).states[-1]
+        n_out.append(qutip.expect(a[0].dag() * a[0], rho))
+        g1_out.append(np.real(qutip.expect(a[0].dag() * a[1], rho)) / max(n_out[-1], 1e-12))
     return np.asarray(n_out), np.asarray(g1_out)
 
 
@@ -159,9 +105,9 @@ def compute_fig2_and_fig3(force: bool = False):
     print("[2507] Computing Fig. 2 (1-mode Kerr cat Wigner map, N_G=32 vs Fock ED)...")
     t0 = time.perf_counter()
     spec2 = KerrLatticeSpec(n_modes=1, U=1.0, Delta=0.0, G=3.0 + 3.0j, gamma=0.0, eta=1.0)
-    ed2 = exact_kerr_1mode_ed(spec2, n_cutoff=60, t_final=5.0, n_save=50, dt=0.00025)
+    n_exact2, _, rho_exact2 = _exact_kerr_1mode(spec2, 60, np.linspace(0.0, 5.0, 51))
     qs = np.linspace(-4.0, 4.0, 121)
-    W_ed = fock_wigner_1mode(ed2["rho_final"], qs, qs)
+    W_ed = qutip.wigner(rho_exact2, qs, qs, g=math.sqrt(2.0))
     Q, P = np.meshgrid(qs, qs)
     xi = jnp.asarray(np.stack([Q, P], axis=-1))
 
@@ -177,12 +123,13 @@ def compute_fig2_and_fig3(force: bool = False):
     )
     W_vmg = np.asarray(st_f2.eval(xi))
     max_dw = float(np.max(np.abs(W_ed - W_vmg)))
-    print(f"  Fig. 2 ({time.perf_counter()-t0:.1f}s): n={float(obs2[1][-1]):.5f} (ED {float(ed2['n_t'][-1]):.5f}), "
+    print(f"  Fig. 2 ({time.perf_counter()-t0:.1f}s): n={float(obs2[1][-1]):.5f} (ED {n_exact2[-1]:.5f}), "
           f"P={float(obs2[2][-1]):.5f} (ED 1.00000), tr={float(obs2[0][-1]):.7f}, max|dW|={max_dw:.3e}")
 
     print("[2507] Computing Fig. 3 (1-mode observables & exponential parity error, N_G=6,12,24)...")
     spec3 = KerrLatticeSpec(n_modes=1, U=0.2, Delta=0.1, G=0.3 + 0.3j, gamma=1.0, eta=0.0)
-    ed3 = exact_kerr_1mode_ed(spec3, n_cutoff=45, t_final=50.0, n_save=50, dt=0.005)
+    times3 = np.linspace(0.0, 50.0, 51)
+    n_exact3, parity_exact3, _ = _exact_kerr_1mode(spec3, 45, times3)
     res3 = {}
     for n_pairs in (3, 6, 12):
         st0 = WignerGaussianSum.from_vacuum_spectators(
@@ -195,12 +142,12 @@ def compute_fig2_and_fig3(force: bool = False):
             observe=lambda s: (s.observables()["n_mean"], s.observables()["parity"]),
         )
         n_v, p_v = np.asarray(obs3[0]), np.asarray(obs3[1])
-        rel_err = np.abs(p_v - np.asarray(ed3["parity_t"])) / np.maximum(np.abs(np.asarray(ed3["parity_t"])), 1e-12)
+        rel_err = np.abs(p_v - parity_exact3) / np.maximum(np.abs(parity_exact3), 1e-12)
         res3[f"n_NG{2*n_pairs}"] = n_v
         res3[f"P_NG{2*n_pairs}"] = p_v
         res3[f"err_NG{2*n_pairs}"] = rel_err
-        print(f"  Fig. 3 N_G={2*n_pairs:2d}: n_ss={n_v[-1]:.5f} (ED {float(ed3['n_t'][-1]):.5f}), "
-              f"P_ss={p_v[-1]:.6f} (ED {float(ed3['parity_t'][-1]):.6f}), med_rel_err={np.median(rel_err[5:]):.2e}")
+        print(f"  Fig. 3 N_G={2*n_pairs:2d}: n_ss={n_v[-1]:.5f} (ED {n_exact3[-1]:.5f}), "
+              f"P_ss={p_v[-1]:.6f} (ED {parity_exact3[-1]:.6f}), med_rel_err={np.median(rel_err[5:]):.2e}")
 
     out = {
         "qs": qs,
@@ -208,10 +155,10 @@ def compute_fig2_and_fig3(force: bool = False):
         "W_vmg": W_vmg,
         "f2_n_vmg": np.asarray(obs2[1]),
         "f2_P_vmg": np.asarray(obs2[2]),
-        "f2_n_ed": np.asarray(ed2["n_t"]),
-        "ts3": np.asarray(ed3["ts"]),
-        "ed3_n": np.asarray(ed3["n_t"]),
-        "ed3_P": np.asarray(ed3["parity_t"]),
+        "f2_n_ed": n_exact2,
+        "ts3": times3,
+        "ed3_n": n_exact3,
+        "ed3_P": parity_exact3,
         **res3,
     }
     np.savez(p_path, **out)
@@ -235,7 +182,7 @@ def compute_fig4_nonlocal(force: bool = False, cluster: bool = False):
     st0 = _frustrated_ring_seed(n_pairs, seed=7)
     for kap in kappas:
         n_ed_arr, g1_ed_arr = _exact_3mode_nonlocal_curve(
-            10.0, G_grid, 1.0, 1.0, kap, Nmax=15 if cluster else 11, n_site=10 if cluster else 8
+            kap, G_grid, n_total=15 if cluster else 11, n_site=10 if cluster else 8
         )
         n_vmg_l, g1_vmg_l = [], []
         for gi, G_v in enumerate(G_grid):
