@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 def scalar(source: dict, root: Path) -> int | float | str:
-    """Read one JSON field, constant CSV column, selected row or NPZ dimension."""
+    """Read a JSON field, CSV column or row, or an NPZ scalar or dimension."""
     if not all(
         isinstance(source.get(k), str) and source[k].strip() for k in ("file", "field")
     ):
@@ -17,7 +17,7 @@ def scalar(source: dict, root: Path) -> int | float | str:
         raise ValueError(f"Missing file under benchmarks/: {source['file']}")
     field = source["field"]
     keys = {"file", "field"}
-    if path.suffix == ".npz":
+    if path.suffix == ".npz" and "axis" in source:
         keys.add("axis")
     if path.suffix == ".csv" and "where" in source:
         keys.add("where")
@@ -67,15 +67,22 @@ def scalar(source: dict, root: Path) -> int | float | str:
     elif path.suffix == ".npz":
         import numpy as np
 
-        axis = source["axis"]
+        axis = source.get("axis")
         with np.load(path, allow_pickle=False) as arrays:
-            if (
-                field not in arrays
-                or type(axis) is not int
-                or not 0 <= axis < arrays[field].ndim
-            ):
+            if field not in arrays:
+                raise ValueError(f"{path.name}: missing array {field}")
+            array = arrays[field]
+            if axis is None:
+                # A zero-dimensional array stores a setting such as a lead length
+                if array.ndim:
+                    raise ValueError(
+                        f"{path.name}: {field} is not a scalar; give an axis"
+                    )
+                value = array.item()
+            elif type(axis) is not int or not 0 <= axis < array.ndim:
                 raise ValueError(f"{path.name}: invalid dimension {field}[{axis}]")
-            value = arrays[field].shape[axis]
+            else:
+                value = array.shape[axis]
     else:
         raise ValueError(f"Unsupported benchmark file {path.name}")
     if (
