@@ -112,6 +112,10 @@ def _total_number_fock_ops(n_modes: int, n_max: int):
     return b_ops, bd_ops
 
 
+# The papers give no penalty strength. This schedule is our choice. It scales lambda with g_perp * sqrt(rho), the
+# variable against which omega_mag is tested, and omega_mag depends on lambda (fixed lambda = 400 rows in
+# fig3_scaling.csv). The sqrt(rho) law and the XXZ/SU(2) ratio measured with it are therefore not independent of
+# the schedule: at fixed lambda = 400 the saved ratios are 1.36, 1.18, 1.26 at rho = 0.6, 1.8, 3.0e12.
 def _penalty_schedule(rho_cm3: float, anisotropy: float, *, lam0: float = 400.0, rho0: float = 6.0e11) -> float:
     """Tolerance-matched App. C penalty keeping |<sigma_e^z + 2 N_up> - 1| <= 0.02 across (rho, g_perp)."""
     return float(lam0 * anisotropy * math.sqrt(rho_cm3 / rho0))
@@ -932,18 +936,27 @@ def render_figures():
         ax.plot(rho_line, a_iso * np.sqrt(rho_line), color=RUST, ls="--", lw=1.0, alpha=0.8)
         ax.plot(rho_x, om_x, "o", color=BLUE, ms=4.5, label=rf"XXZ ($g^\perp=\sqrt{{2}}g^\parallel$): ${a_xxz:.0f}\sqrt{{\rho_{{12}}}}$")
         ax.plot(rho_i, om_i, "s", color=RUST, ms=4.2, label=rf"SU(2) ($g^\perp=g^\parallel$): ${a_iso:.0f}\sqrt{{\rho_{{12}}}}$")
+        # The two one-parameter fits use different density grids, and lambda follows g_perp * sqrt(rho)
+        # (_penalty_schedule), so the fit ratio is not an independent test of sqrt(2). Show the pointwise
+        # ratios at the densities common to both series next to it.
+        common = [float(r) for r in rho_x if np.any(np.isclose(rho_i, r))]
+        pt_ratio = [float(om_x[np.isclose(rho_x, r)][0] / om_i[np.isclose(rho_i, r)][0]) for r in common]
         ax.text(
-            3.35,
-            155.0,
-            rf"Slope ratio: ${a_xxz / a_iso:.3f}$" + "\n" + rf"($\sqrt{{2}} = {math.sqrt(2):.3f}$)",
-            fontsize=7.5,
+            2.75,
+            70.0,
+            rf"Fit ratio: ${a_xxz / a_iso:.3f}$ ($\sqrt{{2}} = {math.sqrt(2):.3f}$)"
+            + "\n"
+            + rf"Pointwise: ${min(pt_ratio):.2f}$–${max(pt_ratio):.2f}$"
+            + "\n"
+            + r"$\lambda \propto g^\perp\sqrt{\rho}$ (our schedule)",
+            fontsize=6.8,
             color=INK,
         )
         ax.set_xlim(0.0, 6.3)
         ax.set_ylim(0.0, 740.0)
         ax.set_xlabel(r"Density $\rho\;[10^{12}\,\mathrm{cm}^{-3}]$")
         ax.set_ylabel(r"$\omega_{\mathrm{mag}}\;[\mathrm{kHz}]$")
-        ax.set_title(r"(b) $\sqrt{\rho}$ scaling & $\sqrt{2}$ anisotropy ratio")
+        ax.set_title(r"(b) $a\sqrt{\rho}$ fits with $\lambda \propto g^\perp\sqrt{\rho}$")
         ax.legend(loc="upper left", fontsize=7.0)
 
         # (c) Zeeman field control of m_z(t) amplitude & frequency shift delta omega(h_z)

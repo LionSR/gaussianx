@@ -44,7 +44,9 @@ def compute_fig2a() -> tuple[dict[str, np.ndarray], float]:
     """Compute Fig. 2(a) for both main-text Eq. (13) and Appendix A Eq. (A18) J_{kk'}."""
     t0 = time.perf_counter()
     n_cut, n_shell, N_e = 35, 17, 70
-    L_ring = 90.0  # E_F = 0.746 (matches Fig. 2a J_{kk'} curvature at eta = 1 and eta = 3)
+    # The paper prints no ring length L. Each L below is our choice, made per panel to reproduce the published
+    # axis range or peak values; see compute_fig3 for the two panels that no single L reproduces.
+    L_ring = 90.0  # E_F = 0.746 (chosen to reproduce the published Fig. 2a values at eta = 1 and eta = 3)
     j_vals = np.array([0.6, 0.7, 0.8], dtype=np.float64)
     etas = np.array(
         [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8, 3.0],
@@ -117,7 +119,9 @@ def compute_fig2c_fig4() -> tuple[dict[str, np.ndarray], float]:
     """Compute Fig. 2(c) and Fig. 4 variational curves at N_e = 70, N_lam = 35."""
     t0 = time.perf_counter()
     n_cut, n_shell, N_e = 35, 17, 70
-    L_ring = 31.0  # E_F = 6.29 (matches published g / T_K0 range [0, 0.022] up to eta = 1.4)
+    # Chosen so the g / T_K0 axis spans the published range [0, 0.022] up to eta = 1.4; Fig. 2(a) uses L = 90
+    # at the same N_e.
+    L_ring = 31.0  # E_F = 6.29
     j_vals = np.array([0.85, 0.90, 0.95, 1.00], dtype=np.float64)
     etas = np.array(
         [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.2, 1.4],
@@ -176,7 +180,7 @@ def compute_fig2bd() -> tuple[dict[str, np.ndarray], float]:
     """Compute Fig. 2(b) and Fig. 2(d) screening lengths xi_K at N_e = 122, N_lam = 61."""
     t0 = time.perf_counter()
     n_cut, n_shell, N_e = 61, 30, 122
-    L_ring = 90.0  # E_F = 2.27 (matches Fig. 2d and Fig. 3a g / T_K0 scale)
+    L_ring = 90.0  # E_F = 2.27 (chosen to reproduce the Fig. 2d and Fig. 3a g / T_K0 axis range)
     j_vals = np.array([0.75, 0.85, 0.90], dtype=np.float64)
     etas = np.array(
         [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8],
@@ -240,8 +244,12 @@ def compute_fig3() -> tuple[dict[str, np.ndarray], float]:
     """Compute Fig. 3(a) Kondo-induced photon energy and Fig. 3(b) entanglement entropy at N_e = 122."""
     t0 = time.perf_counter()
     n_cut, n_shell, N_e = 61, 30, 122
-    L_3a = 90.0   # E_F = 2.27 (matches published g / T_K0 range [0, 0.045] for eta <= 1.0)
-    L_3b = 115.0  # E_F = 1.39 (matches published S_EE peak 0.068–0.073)
+    # The two panels use different L at the same N_e, each chosen to reproduce that panel's published scale.
+    # No single L does both: rescaling the saved data by (2 pi / L)^2, L = 90 gives S_EE peaks 0.103–0.109
+    # (published 0.068–0.073), and L = 115 gives Fig. 3(a) end points g / T_K0 = 0.066, 0.059, 0.054
+    # (published 0.040, 0.036, 0.033).
+    L_3a = 90.0   # E_F = 2.27 (chosen to reproduce the published g / T_K0 range [0, 0.045] for eta <= 1.0)
+    L_3b = 115.0  # E_F = 1.39 (chosen to reproduce the published S_EE peaks 0.068–0.073)
     U0, sx = ck.singlet_orbital_seed(n_cut, n_shell, fill_mode="open_above")
 
     # Fig. 3(a): j = 0.75, 0.80, 0.85 over eta in [0.05, 1.00]

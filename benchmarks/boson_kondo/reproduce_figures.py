@@ -57,6 +57,9 @@ XXZ_HZ = (-62.0, -41.0, -21.0, 0.0, 21.0, 41.0, 62.0)
 CONVERGENCE_POINTS = ("xxz_6.0e+11", "xxz_1.2e+12", "iso_wf_2")  # trajectories kept for every basis
 
 
+# The papers give no penalty strength. This schedule is our choice. It scales lambda with g_perp * sqrt(rho), the
+# variable against which omega_mag is tested, and omega_mag grows with lambda, so the sqrt(rho) law and the
+# XXZ/SU(2) ratio measured with it are not independent of the schedule (compare the `lam_fixed` runs).
 def _penalty_schedule(rho_cm3: float, anisotropy: float, *, lam0: float = 400.0, rho0: float = 6.0e11) -> float:
     return float(lam0 * anisotropy * math.sqrt(rho_cm3 / rho0))
 
