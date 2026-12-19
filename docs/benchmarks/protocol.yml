@@ -12,6 +12,8 @@ philosophy:
       body: Link saved measurements, observations and tasks to the same comparison. The guide, coverage ledger, queue and downloads are views of those records. New results should fit the shared data format and rendering code.
     - title: Use categories that work across papers
       body: In [the Hubbard–Holstein example](electron_phonon/wang_2020_ngsed.md#arxiv191001792-fig-2-ngsed-iteration-convergence), {tag:partial} describes coverage and {tag:size} explains what differs. The actual site counts belong beside the figure and remain searchable.
+    - title: Make sure the comparison can fail
+      body: Take the reference from the paper’s printed or digitized values, an exact solution or a different method. A reference rebuilt from our own result, or a second evaluation of the same formula, agrees by construction. Label it a consistency check and keep it out of {tag:matched}.
     - title: Give the result a fair test
       body: Keep the published settings as a baseline. If the context suggests a physically plausible convention or parameter, explain why, try it and check an independent prediction without retuning where possible. Record both outcomes.
     - title: Separate impact from certainty
@@ -53,7 +55,7 @@ when_different: |-
   {tag:open} If several explanations fit or a required input is missing, say what evidence would distinguish them. A discrepancy alone does not establish an error in the paper.
 
 review: |-
-  A reviewer checks the cited evidence against the task’s target and records a finding and an evidence link. {tag:matched} closes a run. {tag:verified} closes a check or question. All other outcomes stay open. A single panel cannot establish agreement for an entire paper.
+  A reviewer checks the cited evidence against the task’s target and records a finding and an evidence link. {tag:matched} closes a run. {tag:verified} closes a check or question. All other outcomes stay open. A single panel cannot establish agreement for an entire paper, and a comparison that could not have failed establishes none.
 
 audit:
   intro: |-
@@ -62,12 +64,14 @@ audit:
     Answer each question with yes or no from the files. Every no is a finding and needs a file and line. If the files cannot settle a question, say what is missing. The auditor edits nothing.
   checklist:
     - Is every reference value read from the paper or another cited source, and never computed from our own result or from the paper’s printed error?
+    - Do the two sides of every comparison come from different calculations, and is every identity, closed-form line or second call to one routine labelled as a consistency check?
     - Is every number taken from the paper labelled as the paper’s in the figures, tables and text, and never as our estimate?
-    - Does the record name every parameter, gauge, threshold, scale factor, schedule or starting point that was chosen by looking at the target, wherever it claims agreement, and not count that agreement as evidence?
-    - Did every run meet a convergence criterion that is stored with the data, or does the record say which runs did not?
-    - Is each plotted state, seed or trajectory the only candidate, or does the record say how it was chosen and what the others give?
     - Does every stated precision, and every match, rest on published values that are saved in the repository?
+    - Does the record name every parameter, gauge, threshold, scale factor, schedule or starting point that was chosen by looking at the target, wherever it claims agreement, and not count that agreement as evidence?
+    - Is each plotted state, seed or trajectory the only candidate, or does the record say how it was chosen and what the others give?
+    - Did every run meet a convergence criterion that is stored with the data, or does the record say which runs did not?
     - Do all the saved data the record relies on support its text, including rows and panels that the text leaves out?
+    - Does every numerical check of a theorem or an identity include an input for which it must fail?
     - Does one cheap point, rerun from scratch, give the saved number?
   record: |-
     The auditor returns the report with an `audit` block for the [record](https://github.com/LionSR/gaussianx/blob/main/docs/scripts/README.md#record-an-audit). Its digest covers the record and the data files it cites, so cite the files behind the reported numbers. A later change to either one marks the page as changed since the audit. A change to the code alone does not.

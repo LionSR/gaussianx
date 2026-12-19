@@ -19,6 +19,7 @@ All `quimb` imports are strictly deferred to call sites so `import gaussianx`
 and `import gaussianx.tn` never load `quimb` or `cotengra`.
 """
 
+from .clustered_dicke import ClusteredDicke, ClusteredDickeObservables, ClusteredDickeState
 from .dicke_ising import (
     DickeIsingMPSMoments,
     MixedFieldIsingDMRGResult,
@@ -105,6 +106,9 @@ from .tdvp import tdvp2_step
 
 __all__ = [
     "BosonSite",
+    "ClusteredDicke",
+    "ClusteredDickeObservables",
+    "ClusteredDickeState",
     "DMRGResult",
     "DickeIsingMPSMoments",
     "ElectronPhononSystem",

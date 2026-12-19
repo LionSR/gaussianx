@@ -14,7 +14,7 @@ Generates all CSV datasets and PDF figures in `benchmarks/qsk/`:
       Left top (Fig. 3 top): QSK GCS S_2(L; N) (bits) at g = 1 J, h = 0 for N = 30, 50, 100
       with Eq. (6) empirical fits.
       Left bottom (Fig. 3 bottom): Random WGS V(M)|+...+> at N = 50, 100, 150, 200 comparing
-      GOE off-diagonal variance 1/(2N) (matching plotted Fig. 3 peaks 1.07, 2.15, 3.23, 4.30;
+      GOE off-diagonal variance 1/(2N) (1.6-2.5% above the plotted Fig. 3 peaks 1.07, 2.15, 3.23, 4.30;
       analytic slope C = 0.0874 bits/spin) and Eq. (21) variance 1/N (C = 0.1691 bits/spin).
       Right (Fig. 4): Volume-law slope C(N) = A(N) B(N) / N (bits/spin) vs g/J in [0, 3]
       for N = 30, 50, 100 showing peak sharpening toward g_c ~ 1.5 J.
@@ -158,7 +158,7 @@ def exact_thermal_ed_qsk(
     J_mat: np.ndarray, h_z: np.ndarray, g: float, T_list: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Exact thermal `(F_ed, S_ed, chi_ed)` for all temperatures from the full QuSpin spectrum (small N)."""
-    from gaussianx.ed import to_quspin_hamiltonian
+    from gaussianx.ed import basis_occupations, to_quspin_hamiltonian
 
     N = J_mat.shape[0]
     with jax.enable_x64():
@@ -166,8 +166,8 @@ def exact_thermal_ed_qsk(
     evals, evecs = np.linalg.eigh(H.toarray())
     e0 = evals[0]
     evecs_sq = np.abs(evecs) ** 2
-    # sigma^z of every basis state; chi_sg sums over all sites, so the bit order is immaterial.
-    sigma_z = 1.0 - 2.0 * ((H.basis.states[:, None] >> np.arange(N)) & 1)
+    # sigma^z of every basis state; chi_sg sums over all sites, so the sign convention is immaterial.
+    sigma_z = 1.0 - 2.0 * basis_occupations(H.basis)
 
     F_out = np.empty(len(T_list), dtype=np.float64)
     S_out = np.empty(len(T_list), dtype=np.float64)
@@ -611,7 +611,7 @@ def transverse_ising_extremes(J_mat: np.ndarray, h_z: np.ndarray, g: float, tol:
     energy is the larger of the two sectors. Otherwise the full basis is used. ARPACK raises
     if it does not converge.
     """
-    from gaussianx.ed import quspin_ground_state, to_quspin_hamiltonian
+    from gaussianx.ed import basis_occupations, quspin_ground_state, to_quspin_hamiltonian
 
     N = J_mat.shape[0]
     with jax.enable_x64():  # the bridge returns JAX arrays, which would otherwise be float32
@@ -629,7 +629,7 @@ def transverse_ising_extremes(J_mat: np.ndarray, h_z: np.ndarray, g: float, tol:
         # sigma^z_n sigma^z_m and sigma^x_n commute with the spin flip, so both are evaluated in
         # the basis of the solve; chi_sg and M_x sum over all sites, so the bit order is immaterial.
         basis = hams[0].basis
-        sigma_z = 1.0 - 2.0 * ((basis.states[:, None] >> np.arange(N)) & 1)  # (states, N)
+        sigma_z = 1.0 - 2.0 * basis_occupations(basis)  # (states, N)
         C_zz = (sigma_z.T * np.abs(psi) ** 2) @ sigma_z
         sum_x = to_quspin_hamiltonian(SpinHamiltonian.transverse_ising(np.zeros((N, N)), -1.0), basis=basis)
         chi = float(qsk.spin_glass_susceptibility(C_zz))

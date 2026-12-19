@@ -521,6 +521,11 @@ def plot_figS6(csv_path: Path, profile_npz: Path) -> None:
                 lw=1.3,
                 label=rf"$N = {int(N_val)}$ ($\sqrt{{W_{{z,\mathrm{{S46}}}}}}$)",
             )
+            # Rows whose saved gradient norm exceeds 1e-2 are not converged: draw them hollow.
+            bad = grp[grp["grad"] > 1e-2]
+            if len(bad) > 0:
+                ax_b.plot(bad["F_z"], bad["W_z_rms"], mk, color=col, mfc="white", ms=5.2, mew=1.2, ls="none", zorder=5)
+        ax_b.plot([], [], "o", color=plotting.INK, mfc="white", ms=5.2, mew=1.2, ls="none", label=r"hollow: gradient norm $>10^{-2}$")
         # Overlay unweighted transition count W_l1 at N = 48 for reference
         g48 = df[df["N"] == 48].sort_values("F_z")
         if len(g48) > 0:
@@ -591,7 +596,11 @@ def plot_fig2(csv_path: Path) -> None:
                     zorder=4,
                 )
 
-            # Overlay exact N = 48 anchor crossings from families.csv / sizes.csv
+            # Hand-placed N = 48 markers, not read from a file. 2.85 is the midpoint of the grid interval
+            # F_z in (2.8, 2.9) in which the two branches of energies.csv exchange order at xi = -3;
+            # 4.62 is the linear interpolation between F_z = 4.5 and 4.75 at xi = 3 (off this axis, so the
+            # marker sits at the frame edge). The phase labels SC / PS / CDW / pCDW and the dashed tick
+            # at xi = -1 are fixed annotations copied from the published layout, not computed.
             if nu == 0.25:
                 ax.plot(
                     [2.85],
@@ -599,7 +608,7 @@ def plot_fig2(csv_path: Path) -> None:
                     "*",
                     color=plotting.RUST,
                     ms=9.0,
-                    label=r"$N=48$ crossing ($\xi=-3$)",
+                    label=r"$N=48$: $2.8<F_z^c<2.9$ ($\xi=-3$)",
                     zorder=5,
                 )
                 ax.text(1.15, 2.3, "SC", fontsize=11, fontweight="bold")
