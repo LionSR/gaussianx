@@ -1,0 +1,55 @@
+{
+  "V1": {
+    "mean_field": {
+      "L": [
+        16,
+        18
+      ],
+      "scaled_M2": null,
+      "U4": {
+        "Tc": 0.6698,
+        "err": 0.0
+      }
+    },
+    "sampling": {
+      "L": [
+        8,
+        10
+      ],
+      "scaled_M2": null,
+      "U4": {
+        "Tc": 0.3359,
+        "err": 0.0252
+      },
+      "converged": false
+    }
+  },
+  "V2": {
+    "mean_field": {
+      "L": [
+        16,
+        18
+      ],
+      "scaled_M2": null,
+      "U4": {
+        "Tc": 1.7741,
+        "err": 0.0
+      }
+    },
+    "sampling": {
+      "L": [
+        8,
+        10
+      ],
+      "scaled_M2": {
+        "Tc": 0.969,
+        "err": 0.0424
+      },
+      "U4": {
+        "Tc": 0.9795,
+        "err": 0.0305
+      },
+      "converged": false
+    }
+  }
+}
