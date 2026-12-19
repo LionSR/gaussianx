@@ -369,7 +369,27 @@ runs:
     baseline:
       maximum_side: 10
     observables: [Binder crossings, scaling collapse]
-    compare: Extend the sampling runs and compare both interactions with the published Ising scaling.
+    compare: >-
+      Blocked on method. Single-fermion Metropolis chains do not equilibrate near T_c at L ≥ 8 (split R-hat
+      1.06–1.38 after up to 312 sweeps; 3 GPU-hours leave L = 18 far from equilibrium), so the published grid
+      would need of order 10^3 GPU-hours. Add parallel tempering or cluster moves, then extend the sampling runs
+      and compare both interactions with the published Ising scaling.
+
+  cruz-minvar:
+    group: basis
+    page: fermions
+    anchor: figure-1-constrained-variance-minimization-flow-vj-1
+    refs: [fig1, fig2]
+    needs: compute
+    target:
+      optimizer: converged to tolerance
+    baseline:
+      optimizer: gradient flow stopped at its step cap
+    observables: [minimum energy variance, order parameter, subsystem entropy]
+    compare: >-
+      Waits for the L-BFGS replacement of minimize_variance_flow. Recompute the minimum-variance states with an
+      optimizer that converges on the constrained manifold, store
+      the convergence flag, and compare the variance density and the M2, entropy and IPR panels with the paper.
 
   cruz-krylov:
     group: basis
@@ -384,8 +404,8 @@ runs:
       final_jt_l4: { measurement: duration, side: paper }
     baseline:
       basis_cap_l4: { measurement: krylov, side: local }
-      basis_cap_l6: 40
-      basis_cap_l8: 32
+      basis_cap_l6: 80
+      basis_cap_l8: 64
       final_jt_l4: { measurement: duration, side: local }
     observables: [energy variance, Krylov subspace dimension]
     compare: Compare both curves at L = 4, 6 and 8. Extend the L = 4 trace to the published final time Jt.
