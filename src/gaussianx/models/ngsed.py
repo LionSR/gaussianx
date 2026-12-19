@@ -637,6 +637,19 @@ def _optimize_phonons_equilibrium(
 
 
 @lru_cache(maxsize=32)
+def _get_phonon_step(lattice: PeriodicLattice):
+    """Compile the equilibrium phonon optimization once per lattice, for every matter solver."""
+
+    @jax.jit
+    def phonon_step(K_dirs, N_q, lam_q, s_q, omega, g, t):
+        return _optimize_phonons_equilibrium(
+            lattice, K_dirs, N_q, lam_q, s_q, omega=omega, g=g, t=t, max_inner=100, tol=1e-14
+        )
+
+    return phonon_step
+
+
+@lru_cache(maxsize=32)
 def _get_equilibrium_kernels(lattice: PeriodicLattice, n_dn: int, n_up: int, lanczos_m: int):
     """Compile and cache JIT equilibrium restarted-Lanczos + phonon relaxation kernels per sector."""
     ops = _get_sector_ops(lattice, n_dn, n_up)
@@ -665,12 +678,6 @@ def _get_equilibrium_kernels(lattice: PeriodicLattice, n_dn: int, n_up: int, lan
         return e_ray, psi_out, K_dirs, N_q
 
     @jax.jit
-    def phonon_opt(K_dirs, N_q, lam_q, s_q, omega, g, t):
-        return _optimize_phonons_equilibrium(
-            lattice, K_dirs, N_q, lam_q, s_q, omega=omega, g=g, t=t, max_inner=100, tol=1e-14
-        )
-
-    @jax.jit
     def deflated_lanczos_solve(lam_q, s_q, U, omega, g, t, A_vec, psi0, shift, v_in):
         mv = _eq_matvec(lam_q, s_q, U, omega, g, t, A_vec)
 
@@ -687,7 +694,7 @@ def _get_equilibrium_kernels(lattice: PeriodicLattice, n_dn: int, n_up: int, lan
         v_m = v_m / jnp.linalg.norm(v_m)
         return jnp.real(jnp.vdot(v_m, mv(v_m)))
 
-    return lanczos_solve, phonon_opt, deflated_lanczos_solve
+    return lanczos_solve, _get_phonon_step(lattice), deflated_lanczos_solve
 
 
 def _solve_ngsed_alternating(
@@ -724,7 +731,7 @@ def _solve_ngsed_alternating(
 
     if backend is None:
         ops = _get_sector_ops(lattice, n_dn, n_up)
-        lanczos_solve, phonon_opt_fn, _ = _get_equilibrium_kernels(lattice, n_dn, n_up, lanczos_m)
+        lanczos_solve, *_ = _get_equilibrium_kernels(lattice, n_dn, n_up, lanczos_m)
         m_state = matter_init / jnp.linalg.norm(matter_init)
         param_tol = 1e-10
 
@@ -732,7 +739,6 @@ def _solve_ngsed_alternating(
             e0, cur_m, K_d, N_q_c = lanczos_solve(lam_c, s_c, U_j, om_j, g_q, t_j, A_j, cur_m)
             return float(e0), cur_m, K_d, N_q_c
 
-        opt_phonons = lambda K_d, N_q_c, lam_c, s_c: phonon_opt_fn(K_d, N_q_c, lam_c, s_c, om_j, g_q, t_j)  # noqa: E731
     else:
         m_state = matter_init
         matter_tol = min(tol, 1e-10)
@@ -748,10 +754,7 @@ def _solve_ngsed_alternating(
             N_q_c = lattice.symmetrize_q(lattice.real_to_momentum_corr(mom.density_density))
             return float(mom.energy), next_m, K_d, N_q_c
 
-        opt_phonons = lambda K_d, N_q_c, lam_c, s_c: _optimize_phonons_equilibrium(  # noqa: E731
-            lattice, K_d, N_q_c, lam_c, s_c, omega=omega, g=g_q, t=t, max_inner=100, tol=1e-14
-        )
-
+    phonon_step = _get_phonon_step(lattice)
     history: list[float] = []
     prev_e = float("inf")
     for it in range(max_iter):
@@ -759,7 +762,7 @@ def _solve_ngsed_alternating(
         history.append(e_val)
         if g_is_zero:
             break
-        lam_new, s_new, Gamma_new = opt_phonons(K_dirs, N_q, lam_q, s_q)
+        lam_new, s_new, Gamma_new = phonon_step(K_dirs, N_q, lam_q, s_q, om_j, g_q, t_j)
         d_lam = float(jnp.max(jnp.abs(lam_new - lam_q)))
         d_s = float(jnp.max(jnp.abs(s_new - s_q)))
         d_e = abs(e_val - prev_e)
@@ -767,7 +770,7 @@ def _solve_ngsed_alternating(
 
         if it >= 1 and d_e < tol and d_lam < param_tol and d_s < param_tol:
             e_fin, m_state, K_f, N_f = solve_matter(lam_q, s_q, m_state)
-            lam_q, s_q, Gamma_q = opt_phonons(K_f, N_f, lam_q, s_q)
+            lam_q, s_q, Gamma_q = phonon_step(K_f, N_f, lam_q, s_q, om_j, g_q, t_j)
             history[-1] = e_fin
             break
 
