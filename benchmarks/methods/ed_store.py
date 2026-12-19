@@ -73,7 +73,7 @@ def main() -> None:
     ]
     runs = [imported.run, *sweep(open_2x4, solve_problem, root=root)]
     for row in records(runs):
-        print(f"{row['run']}  U={row['model.U']:g}  {row['lattice.shape']}  E0={row['energy']:.12f}  {row['source']}")
+        print(f"{row['run']}  U={row['model.U']:g}  {row['lattice.shape']}  E0={row['energy']:.12f}  {row.get('source', 'computed')}")
 
 
 if __name__ == "__main__":

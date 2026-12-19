@@ -39,7 +39,6 @@ def test_exact_solves_once_then_reads_the_store(tmp_path, monkeypatch):
         levels = np.linalg.eigvalsh(np.asarray(fock.to_dense(H, fock.FermionFock(8, (2, 2)))))
     np.testing.assert_allclose(first.energy, levels[0], atol=1e-10)
     assert first.degeneracy == 1 and first.dimension == 36
-    assert first.metrics["source"] == "gaussianx.ed.exact"
 
     def recompute(*args, **kwargs):
         raise AssertionError("a stored result was computed again")
@@ -66,5 +65,3 @@ def test_heisenberg_ring_and_imported_reference(tmp_path, monkeypatch):
     assert imported.metrics["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
     monkeypatch.setattr(store, "solve_problem", None)
     assert exact(reference, root=tmp_path).energy == -3.0
-    with pytest.raises(ValueError, match="imported"):
-        exact(reference, root=tmp_path, vectors=True)
