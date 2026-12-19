@@ -2,9 +2,10 @@ r"""Full 1-to-1 reproduction of all 11 numerical figures (Figs. 1–11) and 2 ta
 (Tables I–II) of S. Jiang and T. Shi, arXiv:2607.08176 (2026) — Scalable Simulation
 of Strongly Correlated Electron–Phonon Systems via Non-Gaussian Matrix Product States.
 
-Runs locally on CPU using `gaussianx.models.ngsed.solve_ngsmps_realspace_ground` and
-`solve_ngsed_ground` with `ExactMatterBackend` (exact D -> infinity correlated matter
-solver) at locally tractable sizes:
+On a local CPU, `solve_ngsmps_realspace_ground` uses `ExactMatterBackend`. The
+momentum-space reference `solve_ngsed_ground` uses `QuSpinEDBackend` with the
+symmetries of the zero-field hopping. The local systems are
+
   - 1D chains: L=8–12 (PBC and OBC)
   - 2D cylinders & ladders: 4x2 (N=8), 5x2 (N=10), 2x4 (N=8, Ly=4 periodic),
     3x3 (N=9, Ly=3 frustrated) & 4x3 (N=12, Ly=3 frustrated spin-singlet)
@@ -44,9 +45,9 @@ from gaussianx.models.ngsed import (
     solve_ngsed_ground,
     solve_ngsmps_realspace_ground,
 )
-from gaussianx.ed import QuSpinEDBackend, lattice_sectors
+from gaussianx.ed import QuSpinEDBackend, plan
 from gaussianx.results import SolveResult
-from gaussianx.vqs import ExactMatterBackend
+from gaussianx.vqs import EffectiveHubbardHamiltonian, ExactMatterBackend
 
 HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_2607"
@@ -98,7 +99,10 @@ def make_backend(
 @lru_cache
 def _momentum_backend(lat: PeriodicLattice, n: int) -> QuSpinEDBackend:
     """QuSpin backend that keeps its sector bases for all parameters of one lattice."""
-    return QuSpinEDBackend(lat.n_sites, n, n, sectors=lattice_sectors(lat, n, n))
+    with jax.enable_x64():
+        H = EffectiveHubbardHamiltonian.from_hopping(lat.hopping_matrix())
+        sectors = plan(H, lattice=lat, n_particles=(n, n))
+    return QuSpinEDBackend(lat.n_sites, n, n, sectors=sectors)
 
 
 def momentum_space_reference(lat: PeriodicLattice, n: int, *, U: float, omega: float, g: float) -> dict:

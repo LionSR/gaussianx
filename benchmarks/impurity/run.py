@@ -35,16 +35,17 @@ def equilibrium(model, seed):
         jnp.stack([E, mx, r, defect, bosons.purity_defect(state[1]), found.steps]),
         sx,
         state[0],
+        found.converged,
     )
 
 
 def solve(model):
     k, g, _ = model
     branches = [equilibrium(model, x) for x in (0 * k, g / k)]
-    for result, _, _ in branches:
-        if not (result[-1] < 3000 and result[3:5].max() < 1e-9):
+    for result, _, _, converged in branches:
+        if not (converged and result[3:5].max() < 1e-9):
             raise RuntimeError(f"not converged: {result}")
-    return min(branches, key=lambda branch: float(branch[0][0]))
+    return min(branches, key=lambda branch: float(branch[0][0]))[:3]
 
 
 @jax.enable_x64()

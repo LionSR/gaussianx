@@ -235,4 +235,4 @@ def test_dipolar_gas_forms_a_self_bound_liquid():
         sol_sm3, _, _ = db.solve_squeezed_coherent_gpe(
             grid, 1000.0, species.g0_from_eps_dd(2.25), species.c_dd, species.g3, fc_init=0.9
         )
-        assert obs_sbl["E_tot"] <= float(sol_sm3.value) + 1e-3
+        assert obs_sbl["E_tot"] <= float(sol_sm3.objective) + 1e-3

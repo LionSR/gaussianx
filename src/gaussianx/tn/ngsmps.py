@@ -563,7 +563,7 @@ def _opt_W_full_jit(
         gtol=lbfgs_gtol,
         max_steps=lbfgs_steps,
     )
-    return sol.x
+    return sol.value
 
 
 def _loss_W_toeplitz(
@@ -605,7 +605,7 @@ def _opt_W_toeplitz_jit(
         gtol=lbfgs_gtol,
         max_steps=lbfgs_steps,
     )
-    return sol.x
+    return sol.value
 
 
 def _optimize_polaron_frame(

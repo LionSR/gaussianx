@@ -29,9 +29,10 @@ from jax import Array
 from jax.scipy.linalg import expm
 
 from .. import dynamics, fock
+from .._compat import replace
 from ..gaussian import fermions, lindblad
 from ..lattice import PeriodicLattice, dispersion_cubic
-from ..minimizers import Minimum, fermion_gibbs_fixed_point, minimize
+from ..minimizers import SolveResult, fermion_gibbs_fixed_point, minimize
 from ..observable.mean_field import bcs_at_potential, thermal_gap
 from ..observable.pairing import (
     PairingWitnessResult,
@@ -212,7 +213,7 @@ def solve_ghft_ground_state(
     normal_only: bool = False,
     tol: float = 1.0e-9,
     max_steps: int = 800,
-) -> Minimum:
+) -> SolveResult:
     r"""Find the gHFT ground state of `H` by L-BFGS in Cayley coordinates.
 
     With `normal_only=True` the initial Slater determinant fixes the particle
@@ -221,9 +222,7 @@ def solve_ghft_ground_state(
     """
     if init is None:
         init = make_hubbard_ghft_seed(H, shape, u=u, kind="normal" if normal_only else "auto")
-    return minimize(
-        H, init, normal_only=normal_only, tol=tol, max_steps=max_steps
-    ).to_minimum()
+    return minimize(H, init, normal_only=normal_only, tol=tol, max_steps=max_steps)
 
 
 class ThermalGHFTResult(NamedTuple):
@@ -417,15 +416,15 @@ def optimize_quartet_hubbard(
     tol: float = 1.0e-7,
     max_steps: int = 800,
     **solver_kwargs,
-) -> Minimum:
+) -> SolveResult:
     r"""Minimize `H.energy(QuartetGaussian)` using the unified Layer-3 `minimizers.minimize` interface.
 
-    Returns a `Minimum(x, value, gradient, steps, converged)` whose `x` is the
+    Returns a `SolveResult` whose `value` is the
     polar-retracted optimal `QuartetGaussian` state.
     """
     res = minimize(H, init, solver=solver, tol=tol, max_steps=max_steps, **solver_kwargs)
     st_fin = res.value.retract()
-    return res.to_minimum()._replace(x=st_fin, value=H.energy(st_fin))
+    return replace(res, value=st_fin, objective=H.energy(st_fin))
 
 
 # ---------------------------------------------------------------------------
