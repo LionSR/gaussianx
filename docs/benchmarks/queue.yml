@@ -9,6 +9,7 @@ groups:
   impurities: Impurity screening and transport
   resolution: Bath resolution and lattice size
   basis: Basis size, sampling and timing
+  waveguide-qed: Cavity and waveguide QED
   cavity: Cavity modes and light–matter coupling
 
 runs:
@@ -445,6 +446,48 @@ runs:
     observables: [mean runtime]
     compare: Compare the timing bars and record differences in hardware and software.
 
+  ashida-frg-boundary:
+    group: waveguide-qed
+    page: decoupling
+    anchor: fig-9-circuit-phase-boundary
+    refs: [fig9]
+    needs: compute
+    target:
+      method: functional renormalization group in the local potential approximation
+      uv_cutoff: 1
+      bath_cutoff: 30
+    baseline:
+      method: self-consistent Gaussian ansatz
+    observables: [localization boundary]
+    compare: Implement the flow of the effective potential and compare the boundary with the digitized curve on both sides of the peak.
+
+  ashida-photon-cutoff:
+    group: waveguide-qed
+    page: decoupling
+    anchor: fig-6-quench-dynamics
+    refs: [fig3, fig5, 'fig6(d–f)']
+    needs: compute
+    target:
+      photon_cutoff: 4
+      cavities: [19, 41, 21]
+    baseline:
+      photon_cutoff: 2
+    observables: [excitation energies near unit coupling, photon number at the emitter]
+    compare: Repeat the spectrum and the three quenches with a larger photon cutoff and report the change in each curve.
+    result:
+      outcome: partial
+      evidence: https://github.com/LionSR/gaussianx/pull/149
+      finding: >-
+        The three quenches were repeated with photon cutoffs 2, 4 and 6 on the published 41, 41 and 21 cavities,
+        and up to cutoff 10 in (d) and 8 in (e) on 21 cavities, which give the same traces on the published windows
+        (difference below 2e-8 at cutoffs 4 and 6). The last step changes the photon number at the emitter by at most
+        0.003, 0.002 and 0.00007 in (d), (e) and (f).
+      limits: >-
+        The converged traces keep their offset from the published ones (0.146, 0.173 and 1.336 at the start against
+        about 0.46, 0.5 and 1.14), so the run does not match the paper; see waveguide-emitter-occupancy. The spectra
+        of Figs. 3 and 5 were not redrawn at cutoff 4. For the seven lowest levels the change from cutoff 2 to 4 is
+        at most 1.5% (Fig. 10).
+
   bello-bath-table:
     group: impurities
     page: waveguide
@@ -549,6 +592,17 @@ runs:
     compare: Add reference lengths down to the weakest published coupling and check whether the ansatz stays about 1% short.
 
 checks:
+  ashida-spectrum-levels:
+    page: decoupling
+    anchor: fig-3-excitation-spectrum
+    refs: [fig3]
+    needs: data
+    target:
+      cavities: 19
+      levels: 42
+    observables: [level crossing in closeup (a), anticrossing gaps in closeup (b)]
+    compare: Digitize the published closeups and compare the level positions with the saved spectrum.
+
   mochida-cutoff:
     page: cavity-kondo
     anchor: note-check-the-electron-count-in-fig-4
