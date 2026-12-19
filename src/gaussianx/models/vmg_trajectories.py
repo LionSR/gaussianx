@@ -920,20 +920,15 @@ def apply_annihilation_projected(
 
     z0 = jnp.zeros((nc, p_comp), dtype=jnp.complex128)
     rhs = jax.grad(_total_a_m, holomorphic=True)(z0).reshape((p_tot,))
-    # Solve for tangent shift relative to current state: H dz = <w | (a_m - 1) | psi>
-    # Actually <w | a_m | psi> projects directly onto C_new via dc = z_new - C when tangent is at state.
-    # For pure coherent states, only C shifts; subtract <w | psi> so we get delta from state!
-    # Wait: <w | a_m | psi> = H @ dz_from_zero for linear C_k only; compute delta = a_m|psi> - |psi>
-    # and apply step, OR optimize C directly for coherent states:
+    # Tangent shift relative to the current state: H dz = <w | (a_m - 1) | psi>. Coherent states only shift C,
+    # so they take the exact update instead.
     is_coherent = jnp.allclose(A, 0.5 * jnp.eye(n)[None, :, :], atol=1e-12)
 
     def _coherent_branch(_):
         return apply_coherent_annihilation(state, mode)[0]
 
     def _general_branch(_):
-        # Project (a_m |psi> - <psi|a_m|psi> |psi>) onto tangent space; set C_base = <psi|a_m|psi> * C
-        # Wait: exact optimal linear update on C alone gives |phi> = sum_k c'_k |G_k> solving O c' = <G_l|a_m|psi>.
-        # Combine with one tangent refinement step for squeezed states!
+        # Project (a_m |psi> - <psi|a_m|psi> |psi>) onto the tangent space at the current state.
         chol = jnp.linalg.cholesky(H_reg)
         # Note <w_{k,0} | psi> = sum_r ov_unit[k, r] C_r; subtract current state from rhs:
         # <w | (a_m - 1) | psi> = rhs - H @ z_identity where z_identity has dc = C, rest = 0!

@@ -22,6 +22,7 @@ from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
 import dataclasses
 import functools
+import hashlib
 import json
 import math
 import multiprocessing
@@ -678,9 +679,11 @@ def compute_lattice_unit(
         npi = _parallel(run, F_flat, keys, workers=workers)
     else:
         # One trajectory at a time, saved after each (temporary file, then os.replace), so that a job stopped at
-        # its time limit loses at most one trajectory and a resubmission continues where it stopped.
+        # its time limit loses at most one trajectory and a resubmission continues where it stopped. The file name
+        # carries a digest of the settings, so a run with other settings never resumes from it.
         shard_dir.mkdir(exist_ok=True)
-        partial = shard_dir / f"{name}.shard{shard[0]:03d}of{shard[1]:03d}.partial.npy"
+        digest = hashlib.sha256(repr(sorted(cfg.items())).encode()).hexdigest()[:12]
+        partial = shard_dir / f"{name}.shard{shard[0]:03d}of{shard[1]:03d}.{digest}.partial.npy"
         done = list(np.load(partial)) if partial.exists() else []
         for F_v, key in zip(F_flat[len(done) :], keys[len(done) :]):
             done.append(run(F_v[None], key[None])[0])
@@ -977,7 +980,10 @@ def plot_figA1_checks(lattice: dict[str, dict]) -> None:
         ref = {nc: lattice["figA1"][f"{tag}_nc{nc}"] for nc in FIGA1_VARIANT_RUNS}
         variants = {(nc, v): lattice["a1var"][f"{tag}_nc{nc}_{v}"] for nc, vs in FIGA1_VARIANT_RUNS.items() for v in vs}
         for nc, unit in ref.items():
-            shifted = [unit, *(variants[nc, v] for v in FIGA1_VARIANT_RUNS[nc] if set(FIGA1_VARIANTS[v]) == {"reg"})]
+            # The variants rerun the first trajectories of the Fig. A1 run, so its point uses the same ones.
+            n_var = variants[nc, FIGA1_VARIANT_RUNS[nc][0]]["per_traj"].shape[-1]
+            first = unit | {"per_traj": unit["per_traj"][..., :n_var]}
+            shifted = [first, *(variants[nc, v] for v in FIGA1_VARIANT_RUNS[nc] if set(FIGA1_VARIANTS[v]) == {"reg"})]
             shifted.sort(key=lambda u: float(u["reg"]))
             stats = np.array([_mean_se(u["per_traj"]) for u in shifted])[..., 0]
             ax_s.errorbar(
