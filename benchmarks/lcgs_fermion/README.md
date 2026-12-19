@@ -56,7 +56,7 @@ $$
 H = -t \sum_{\langle i, j\rangle, \sigma} \left(c_{i\sigma}^\dagger c_{j\sigma} + c_{j\sigma}^\dagger c_{i\sigma}\right) + U \sum_{i=0}^{N-1} n_{i\downarrow} n_{i\uparrow}.
 $$
 
-The $2\times 4$ references come from exact diagonalization with `gaussianx.fock` in the $(4_\downarrow, 4_\uparrow)$ sector. The $4\times 4$ references are the published exact energies (Parola et al., PRB 42, 6877 (1990); Dagotto et al., PRB 45, 10741 (1992); Rodríguez-Guzmán, Jiménez-Hoyos & Scuseria, PRB 90, 195110 (2014), `arXiv:1408.2567`); `--suite ed4x4` checks them with `gaussianx.ed` (QuSpin) and writes [hubbard4x4_ed.json](hubbard4x4_ed.json).
+The $2\times 4$ references come from exact diagonalization with `gaussianx.fock` in the $(4_\downarrow, 4_\uparrow)$ sector. The $4\times 4$ references are the published exact energies (Parola et al., PRB 42, 6877 (1990); Dagotto et al., PRB 45, 10741 (1992); Rodríguez-Guzmán, Jiménez-Hoyos & Scuseria, PRB 90, 195110 (2014), `arXiv:1408.2567`).
 
 Comparing unprojected `SpinSlater` `GaussianSum` ($M = 1, 2, 4, 8$) against $\mathbf{k} = 0$ momentum projection (`project_translation` VAP), correlation-energy recovery $(E_{\mathrm{UHF}} - E_M)/(E_{\mathrm{UHF}} - E_{\mathrm{ED}}) \times 100\%$ is exported to [hubbard_2d.csv](hubbard_2d.csv), lowest-energy start per point.
 
