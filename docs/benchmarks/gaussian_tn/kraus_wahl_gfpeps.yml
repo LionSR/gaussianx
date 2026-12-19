@@ -144,7 +144,8 @@ notes:
     body: |-
       For the [bulk correlations][1405-fig2] the inverse Fourier transform carries a factor $1/N^2$. For the [boundary hopping][1405-fig10] it carries $1/N_v$. Compare the paper’s amplitudes after dividing by $2000^2$ and $20{,}000$, respectively. Both GaussianX plots include the inverse-transform factors. The opening plot also divides each series by its nearest-neighbor value to compare the decay rates.
 
-  - note: Fit the Fig. 5 gaps as the paper does
+  - id: note-fit-the-fig-5-gaps-as-the-paper-does
+    note: Fit the Fig. 5 gaps as the paper does
     tags: [sampling, method]
     refs: [1405-fig5]
     body: |-
