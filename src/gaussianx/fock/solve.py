@@ -96,19 +96,23 @@ def ground_state(
         return evals[:k_int], evecs[:, :k_int]
 
     # Matrix-free restarted Lanczos path (O(D) memory)
-    cdtype = jnp.result_type(op_dtype, jnp.complex128)
+    # Real vectors when the operator and any supplied v0 are real.
+    dtype = jnp.result_type(op_dtype, jnp.float64)
+    if v0 is not None:
+        dtype = jnp.result_type(dtype, v0)
     m_eff = min(int(m), dim)
     rng = np.random.default_rng(seed)
 
     def _init_vec(provided: Array | None, extra_idx: int = 0) -> Array:
         if provided is not None and extra_idx == 0:
-            v = jnp.asarray(provided, dtype=cdtype).reshape(-1)
+            v = jnp.asarray(provided, dtype=dtype).reshape(-1)
             if v.shape != (dim,):
                 raise ValueError(f"v0 must have {dim} entries, got shape {provided.shape}.")
         else:
-            re = rng.normal(size=(dim,))
-            im = rng.normal(size=(dim,))
-            v = jnp.asarray(re + 1j * im, dtype=cdtype)
+            v = rng.normal(size=(dim,))
+            if jnp.issubdtype(dtype, jnp.complexfloating):
+                v = v + 1j * rng.normal(size=(dim,))
+            v = jnp.asarray(v, dtype=dtype)
         nrm = jnp.linalg.norm(v)
         return v / jnp.where(nrm > 0.0, nrm, 1.0)
 
