@@ -260,7 +260,7 @@ runs:
       lattice: 10 × 10
       neel_axis: along z, perpendicular to z and averaged over directions
     observables: [equal-time spin correlations, local moment, magnetic structure factor]
-    compare: Compare the profile along the published path, returning along the diagonal. Digitize the published curves and take one Néel axis angle per u from the diagonal plateau and C(0,0), then check the axial points and the Fig. 11 peak S(π,π).
+    compare: Compare the profile along the published path, returning along the diagonal. Digitize the published curves and take one Néel axis angle per u from the diagonal plateau and C(0,0), then check the axial points and the Fig. 11 peak S(π,π). The arXiv source ships Figs. 10 and 11 as vector PDFs, so the curves can be extracted exactly.
     tags: [convention]
 
   wahl-bulk:
