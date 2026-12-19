@@ -68,7 +68,17 @@ runs:
       cluster_sites: [8, 10]
       doping_in_fig_10: { measurement: holes, side: local }
     observables: [phase boundaries, excitation gap]
-    compare: Finish the missing scans and check the phase maps and gap per site against the paper.
+    compare: >-
+      Finish the missing scans and check the phase maps and gap per site against the paper. NGSED
+      on the half-filled 4 x 4 cluster is the paper's own method, so this stays open, but it does
+      not fit the library yet: the first step of a single Fig. 2 point (D = 1.66e8) used more than
+      200 GB and about one core before it was killed. The sector matvec builds full-size
+      temporaries (peak memory near 40 vectors, independent of the Krylov depth) and runs on one
+      thread, so it needs a memory-lean, multithreaded sector matvec first. A symmetry-resolved
+      matter solve (QuSpin with translations, inversion and spin flip; refactor/quspin-backend)
+      fits the half-filled 4 x 4 problem in about 6 GB, so the run waits for that backend, a scan
+      of every momentum sector and both spin-flip parities, and a memory estimate of the
+      observable stage (moments and pair correlations).
 
   wang-pump:
     group: electron-phonon
@@ -85,7 +95,11 @@ runs:
       cluster_sites: { measurement: cluster, side: local }
       hole_doping: 25%
     observables: [pairing correlation length, charge correlation length]
-    compare: Repeat the pump scans and compare both time traces relative to their initial values.
+    compare: >-
+      Repeat the pump scans and compare both time traces relative to their initial values. The
+      doped 4 x 4 sector (D = 1.31e8) has the same memory and single-thread limits as the
+      equilibrium run (wang-equilibrium), and our 20-trajectory sweep takes 48,000 time steps of
+      roughly 15 sector matvecs each, so this waits for the same library work.
 
   jiang-stripes:
     group: electron-phonon
@@ -534,6 +548,22 @@ runs:
       boundary: fitted threshold 0.17 and fitted unit-cell volume
     observables: [phase boundary, free-energy minimum, effective phonon frequency]
     compare: Sum the fluctuation over all cavity branches up to the cutoff and compare the boundaries for all three interaction strengths.
+  mochida-one-length:
+    group: cavity
+    page: cavity-kondo
+    anchor: note-specify-the-cutoff-filling-and-momentum-dependence-of-the-exchange
+    refs: [fig2, fig3, fig4]
+    needs: compute
+    target:
+      ring_length_70_electrons: one, fixed by a single published feature
+      ring_length_122_electrons: one, fixed by a single published feature
+      held_out: every other L-dependent axis and peak at that length
+    baseline:
+      ring_length_70_electrons: [31, 90]
+      ring_length_122_electrons: [90, 115]
+      held_out: none, each length fitted to its own panel
+    observables: [Fig. 2(a) dip ratio, g/T_K0 range, entanglement-entropy peak]
+    compare: Fix one ring length per electron count and predict the other L-dependent features without retuning. Report the Eq. (A18) dip ratio over a range of L.
   shchadilova-sct:
     group: basis
     page: bose-polaron
@@ -625,6 +655,17 @@ checks:
       source: digitized published markers or the authors' data
     observables: [entanglement entropy]
     compare: Report the largest difference from the saved trajectories. The present comparison is by eye.
+
+  schmidt-fda-digitized-curves:
+    page: ramsey
+    anchor: figure-3-scattering-phase-shift-in-the-three-interaction-regimes
+    refs: [fig3, fig7, fig8, fig9, fig10, fig12, fig13, fig14, fig15, fig16, fig18, fig19, fig20]
+    needs: data
+    target:
+      panels: Figs. 3, 7–10, 12–16 and 18–20
+      source: digitized published curves or the authors' data
+    observables: [phase shifts, RF spectra, Ramsey contrast, decoherence rates]
+    compare: Report the largest difference from the computed curves. The present comparison is by eye.
 
   knoerzer-stiffness:
     page: trapped-ions

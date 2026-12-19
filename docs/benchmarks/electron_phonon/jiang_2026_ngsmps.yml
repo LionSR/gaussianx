@@ -96,7 +96,7 @@ notes:
           The published chains and cylinders need block-sparse DMRG with particle-number (or $\mathrm{SU}(2)$) symmetry. The `quimb` backend in `gaussianx.tn` stores dense tensors, imposes the particle number by a penalty in the MPO and solves each two-site update with ARPACK; on the cluster a single DMRG solve of a 16-site chain at bond dimension 32 already takes minutes, so the 120-site chains and $48 \times 4$ cylinders are out of reach until that method exists. Local runs use `ExactMatterBackend` (exact $D \to \infty$ electrons) on smaller lattices. 1D runs use $L = 8, 10, 12$ chains (Figs. 1, [2][fig2], [8][fig8]). Cylinders and ladders are $4 \times 2$ ($N = 8$, [Fig. 3][fig3]) and $5 \times 2$ ($N = 10$, Figs. [4][fig4]–[7][fig7], [10][fig10], Tables I–II). Frustrated 3-leg cylinders are $3 \times 3$ ($N = 9$) and $4 \times 3$ ($N = 12$, exact spin-singlet) in Fig. 11. [Fig. 9][fig9] uses the $C_4$-symmetric `tilted_8` torus ($N = 8$). Three finite-size limits follow. (i) On periodic $L_y = 2$ cylinders, $y$-periodicity makes the plaquette $d$-wave operator $P_{\mathrm{d},\square}$ of [Eq. (17b)][eq17b] ($b_{y,y+1} - b_{y+1,y+2}$) vanish identically. Fig. 4(d–e) and Table I use rung-singlet pairing instead. (ii) Short lengths ($r_x \le 4$) limit exponent accuracy in Table [I][tablei] and Fig. 4(e) and restrict stripe wavevectors in Figs. [5][fig5]–[6][fig6]. (iii) On the $5 \times 2$ open ladder, exact diagonalization preserves $\mathbb{Z}_2$ sublattice symmetry ($\langle n_{\mathbf{i}} \rangle \equiv 1$ even with $N(\pi,\pi) = 1.52$). Fig. 10(b) adds a tiny corner field $h_0 = -0.02t$ at site $(0, 0)$ to pick one checkerboard CDW domain.
       - role: verification
         body: |-
-          Even on these smaller lattices, microscopic values closely match published $48 \times 4$ and $4 \times 4$ results. [Table II][tableii] polaronic hoppings agree within $0.9\text{–}3.4\%$ across all $(u, \lambda)$. Fig. 7 $t$-$J$ couplings ($\tilde{t}/\Delta E$ and $\tilde{t}^2/\Delta E$) agree within $1\%$. Fig. 1 reproduces the $r_g$-dependent $|V_{\mathrm{nn}}/t|$ threshold and open-chain phase separation. Fig. 9 matches the CDW–AFM transition and NGS-MPS vs. NGS-ED collapse. Fig. 11 reproduces the frustrated $Q_y = 2\pi/3, 4\pi/3$ spin peaks and opposite-sign $d$-wave pairing ($F_{xx} > 0, F_{xy} < 0$).
+          Even on these smaller lattices, microscopic values closely match published $48 \times 4$ and $4 \times 4$ results. [Table II][tableii] polaronic hoppings agree within $0.9\text{–}3.4\%$ across all $(u, \lambda)$. Fig. 7 $t$-$J$ couplings ($\tilde{t}/\Delta E$ and $\tilde{t}^2/\Delta E$) agree within $1\%$ with values read from the published plot; the readings are not stored, and $\Delta E$ depends on the gauge for $V_{ij}$. Fig. 1 reproduces the $r_g$-dependent $|V_{\mathrm{nn}}/t|$ threshold and open-chain phase separation. The $V_{ij}$ in Figs. 1, 6(b) and 7 use an ad hoc gauge chosen by this agreement (see the note on the gauge for $V_{ij}$). Fig. 9 matches the CDW–AFM transition and NGS-MPS vs. NGS-ED collapse. Fig. 11 reproduces the frustrated $Q_y = 2\pi/3, 4\pi/3$ spin peaks and opposite-sign $d$-wave pairing ($F_{xx} > 0, F_{xy} < 0$).
       - role: resolution
         body: |-
           Local CPU runs finish all 11 figures and 2 tables in ~14 minutes. `--cluster` selects `QuimbMPSBackend` at the full published sizes; with the dense backend those runs are not practical (see above).
@@ -131,10 +131,23 @@ notes:
               2. Eq. (B1b) defines $S_\sigma(\mathbf{q}) = N^{-1}\sum_{ij}\langle \mathbf{S}_i \cdot \mathbf{S}_j \rangle e^{i\mathbf{q}\cdot(\mathbf{i}-\mathbf{j})}$. However, published Fig. 9(a–b) reproduces `arXiv:1910.01792` [Fig. 5](https://arxiv.org/html/1910.01792v3#S3.F5) ($S_\sigma(\pi,\pi) \approx 4.3$ at $u = 8, \lambda = 2$). That paper uses $\rho_i^s = n_{i\uparrow} - n_{i\downarrow}$, which gives $4\langle S_i^z S_j^z \rangle = \frac{4}{3}\langle \mathbf{S}_i \cdot \mathbf{S}_j \rangle$. By contrast, Figs. [2(d)][fig2], [4(c)][fig4], 5(b–c), [7(b)][fig7], [11(b)][fig11], and 11(e) use true $\langle \mathbf{S}_i \cdot \mathbf{S}_j \rangle$.
       - role: verification
         body: |-
-          Using the localized-polaron gauge ($W_{li} \to 0$ at maximum distance $|i - l|$) removes the background shift without changing energy. This gives close agreement with published $|V_{\mathrm{nn}}/t|$ across $r_g = 0\text{–}4$ in Fig. 1 and the sign-oscillating $V_{\mathbf{i}_c, \mathbf{i}}$ in Fig. 6(b). In Fig. 9, the `1910.01792` $4\langle S_i^z S_j^z \rangle$ normalization matches the printed $S_\sigma(\pi,\pi)$ scale ($3.43$ on `tilted_8` vs. $\sim 4.3$ on $4 \times 4$).
+          We fix the row shifts with an ad hoc gauge that removes the background shift without changing energy; see the note on the gauge for $V_{ij}$ below. The gauge was kept because it brings $|V_{\mathrm{nn}}/t|$ in Fig. 1 and $V_{\mathbf{i}_c, \mathbf{i}}$ in Fig. 6(b) close to the published values, so that agreement is not independent of the choice. In Fig. 9, the `1910.01792` $4\langle S_i^z S_j^z \rangle$ normalization matches the printed $S_\sigma(\pi,\pi)$ scale ($3.43$ on `tilted_8` vs. $\sim 4.3$ on $4 \times 4$).
       - role: resolution
         body: |-
-          Figs. 1 and 6(b) compute $V_{ij}$ in the localized-polaron gauge. Fig. 9 uses the `1910.01792` spin-$z$ normalization to match the reference curves.
+          Figs. 1, 6(b) and 7 compute $V_{ij}$ in this ad hoc gauge. Fig. 9 uses the `1910.01792` spin-$z$ normalization to match the reference curves.
+
+  - note: The gauge for $V_{ij}$ is chosen by agreement with the paper
+    tags: [inferred, parameters]
+    refs: [fig1, fig6, fig7]
+    body: |-
+      A constant shift $c_l$ of row $l$ of $W_x$ leaves the energy and all electronic observables unchanged at fixed particle number, but shifts every $V_{ij}$ by $O(1/N)$. The paper does not say which gauge its $V_{ij}$ uses. In the [gallery script](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176_gallery.py) (`localized_polaron_V`), `gaussianx` picks $c_l$ as follows:
+
+      - **Open chains and cylinders:** subtract the 15th percentile of each row of $W_x$. The code comment describes this as the median of the bottom 25% of the row, which is not what the code does.
+      - **Periodic chains:** set the $q = 0$ Fourier component of each row to the value implied by the $q = 1$ ratio $W_q/(B_q/\omega)$ of row 0.
+
+      Neither rule follows from the paper. The only justification is that both bring $|V_{\mathrm{nn}}/t|$ in [Fig. 1][fig1] and $V_{\mathbf{i}_c,\mathbf{i}}$ in [Fig. 6(b)][fig6] close to the published values. Those comparisons, and the $\tilde{t}/\Delta E$ and $\tilde{t}^2/\Delta E$ of [Fig. 7][fig7] (whose $\Delta E$ contains $V_{ij}$), therefore depend on the gauge. On these 8–10-site lattices an $O(1/N)$ shift is not small. The stored data (`fig1_local.npz`, `fig6_local.npz`) keep only the gauge-fixed $V$, not $W_x$, so the size of the shift cannot be read back.
+    next_check: |-
+      Store $W_x$ and plot $V_{ij}$ in a canonical gauge (for example zero row mean of $W_x - W_{\mathrm{LF}}$) beside the spread over gauges, or show that the compared quantities do not depend on $c_l$.
 
 content:
   - ledger:
@@ -142,7 +155,7 @@ content:
       rows:
         - refs: [fig1]
           description: 1D generalized Hubbard–Holstein nearest-neighbor attraction $\lvert V_{\mathrm{nn}}/t\rvert$ vs. $\lambda$ ($r_g = 0\text{–}4$, $12.5\%$ & $25\%$ doping)
-          tags: [partial]
+          tags: [partial, parameters]
           limits: [chains]
         - refs: [fig2]
           description: 1D macroscopic phase-separation density profile and homogeneous $15\%$-doped Luttinger-liquid correlations
@@ -172,10 +185,12 @@ content:
           description: Bipolaronic stripe charge map $\langle n_{i_x,i_y} \rangle$ and long-range effective interaction $V_{\mathbf{i}_c, \mathbf{i}}$ ($\lambda = 2, u = 2, \omega = t$)
           tags: [partial]
           limits: [compact, holes]
+          detail: $V_{ij}$ in an ad hoc gauge
         - refs: [fig7]
           description: Microscopic second-order $t$-$J$ decomposition of double occupancy ($\langle n_\uparrow n_\downarrow\rangle_{\mathrm{Est.}}$, $\langle \mathcal{P}^S \rangle$, $\tilde{t}/\Delta E$, $\tilde{t}^2/\Delta E$)
           tags: [partial]
           limits: [compact, holes]
+          detail: $\Delta E$ uses $V_{ij}$ in an ad hoc gauge
         - item: Fig. 8 (App. B.1)
           description: |-
             1D Maxwell construction: energy per hole $\mathcal{E}(\delta)$ vs. doping $\delta$
@@ -494,7 +509,7 @@ content:
         image: jiang_2026_ngsmps/repro_2607_fig7.webp
         alt: gaussianx 2607.08176 Fig. 7
       result: |-
-        We evaluate Eqs. [(A23)][eqa23]–[(A25)][eqa25] directly on the converged $5 \times 2$ stripe states of Fig. 5 ($u = 8$). Microscopic couplings match published $48 \times 4$ values within $1\%$. For $\lambda = 0$, both $\tilde{t}/\Delta E$ and $\tilde{t}^2/\Delta E$ equal $0.1250$ (exact $1/u$). For $\lambda = 1, \omega = 0.2t$, bond averages give $\tilde{t}/\Delta E = 0.1272$ (published $\approx 0.1268$) and $\tilde{t}^2/\Delta E = 0.1253$ (published $\approx 0.1258$). For $\lambda = 1, \omega = t$, we get $\tilde{t}/\Delta E = 0.1334$ (published $\approx 0.1325$) and $\tilde{t}^2/\Delta E = 0.1277$ (published $\approx 0.1288$). The second-order estimate $\overline{n}_{d,\mathrm{Est.}} = 0.0274, 0.0289, 0.0319$ closely tracks exact double occupancy $\overline{n}_d = 0.0268, 0.0266, 0.0288$. Singlet modulation also strengthens: $\max \langle \mathcal{P}^S \rangle = 0.378$ at $\omega = 0.2t$ versus $0.363$ at $\lambda = 0$.
+        We evaluate Eqs. [(A23)][eqa23]–[(A25)][eqa25] directly on the converged $5 \times 2$ stripe states of Fig. 5 ($u = 8$). Microscopic couplings agree within $1\%$ with $48 \times 4$ values read from the published plot (readings not stored). $\Delta E$ contains $V_{ij}$, so this agreement depends on the ad hoc gauge (see the note on the gauge for $V_{ij}$). For $\lambda = 0$, both $\tilde{t}/\Delta E$ and $\tilde{t}^2/\Delta E$ equal $0.1250$ (exact $1/u$). For $\lambda = 1, \omega = 0.2t$, bond averages give $\tilde{t}/\Delta E = 0.1272$ (published $\approx 0.1268$) and $\tilde{t}^2/\Delta E = 0.1253$ (published $\approx 0.1258$). For $\lambda = 1, \omega = t$, we get $\tilde{t}/\Delta E = 0.1334$ (published $\approx 0.1325$) and $\tilde{t}^2/\Delta E = 0.1277$ (published $\approx 0.1288$). The second-order estimate $\overline{n}_{d,\mathrm{Est.}} = 0.0274, 0.0289, 0.0319$ closely tracks exact double occupancy $\overline{n}_d = 0.0268, 0.0266, 0.0288$. Singlet modulation also strengthens: $\max \langle \mathcal{P}^S \rangle = 0.378$ at $\omega = 0.2t$ versus $0.363$ at $\lambda = 0$.
 
   - section: arXiv:2607.08176 Fig. 8 (Appendix B.1) — 1D Maxwell Construction $\mathcal{E}(\delta)$
 

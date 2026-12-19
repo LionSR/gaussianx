@@ -407,7 +407,7 @@ def _lift_hfb_ket(state: HFBKet, space: FermionFock) -> Array:
     min_s = float(np.min(svals)) if n > 0 else 1.0
 
     # Non-singular Thouless chart: |U, V> = (det U)^* / |det U|^{1/2} exp(1/2 c† (V U^{-1})^* c†) |0>
-    if min_s > 1e-5:
+    if min_s > 1e-7:
         Z = jnp.conj(jnp.linalg.solve(U.T, V.T).T)  # (V U^{-1})^*
         ket = _apply_pair_exponential_to_vacuum(Z, n)
         det_u = jnp.linalg.det(U)
