@@ -273,8 +273,8 @@ def test_batched_minima_on_normal_fermions_and_grassmann_frames():
         init_mid = ng.vqs.FermionGaussian.fermi_sea(t_mat, n_occ=3)
         gs = ng.driver.GroundState(
             H_mid, init_mid, dt=0.25, solver="lbfgs", normal_only=True
-        ).solve(tol=1e-9, max_steps=300)
-        np.testing.assert_allclose(gs.state.expect(H_mid), batched.objective[1], atol=1e-11)
+        ).solve(tol=1e-9, max_steps=300).checked()
+        np.testing.assert_allclose(gs.value.expect(H_mid), batched.objective[1], atol=1e-11)
 
         # Grassmann L-BFGS under jit(vmap) matches exact sum of lowest k eigenvalues
         key = jax.random.PRNGKey(11)
@@ -372,8 +372,8 @@ def test_operator_sum_reproduces_the_bose_hubbard_flow():
 
         for of_sum, of_ring in zip(jax.tree.leaves(evaluate(H_bh_sum)), jax.tree.leaves(evaluate(H_bh))):
             np.testing.assert_allclose(of_sum, of_ring, atol=1e-12)
-        ground = ng.driver.GroundState(H_bh_sum, bg, dt=0.02).solve(tol=1e-8, max_steps=2000)
-        assert ground.state.expect(H_bh) < bg.expect(H_bh) - 1e-3
+        ground = ng.driver.GroundState(H_bh_sum, bg, dt=0.02).solve(tol=1e-8, max_steps=2000).checked()
+        assert ground.value.expect(H_bh) < bg.expect(H_bh) - 1e-3
         assert ground.residual < 1e-8
 
 
@@ -651,10 +651,6 @@ def test_no_function_body_is_copied_between_modules():
 PRIVATE_USE_ALLOWED = {
     "benchmarks/gfpeps/reproduce_gfpeps.py": {
         "gaussianx.models.gfpeps._quaternion_gfpeps_from_chart": "directory owned by an open paper pull request",
-    },
-    "benchmarks/parity_impurity/reproduce_2501_05562.py": {
-        "gaussianx.gaussian.fermion_twist._twist_kernel": "script frozen during a cluster rerun",
-        "gaussianx.models.kondo_parity.seeds._self_consistent_bcs_gap": "script frozen during a cluster rerun",
     },
 }
 

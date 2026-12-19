@@ -146,10 +146,13 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
     # ------------------------------------------------------------------
     t0 = time.perf_counter()
     grid_hi = db.CylindricalDipolarGrid.create(Nr=16, Nz_half=22, R_max=0.65, Z_max=3.6, m_max=0)
-    solver_hi = db.make_dipolar_gst_solver(grid_hi, gtol=1e-4, max_steps=300, memory=15)
+    # Near the squeezed-vacuum boundary and the SBG/droplet transition the coherent amplitude is soft and L-BFGS
+    # crawls (Fig. 6 at eps_dd = 1.33 needs 468 steps), so every GST solver gets a 1000-step cap.
+    solver_hi = db.make_dipolar_gst_solver(grid_hi, gtol=1e-4, max_steps=1000, memory=15)
     print(f"[1/5] Built high-res grid (D={grid_hi.D}) in {time.perf_counter() - t0:.2f}s")
 
-    # Fig. 1: N* = 790, eps_dd = 2.08 (and also 1.98 for reference)
+    # Fig. 1: N* = 790. The paper's caption gives B = 6.624 G and no eps_dd; eps_dd = 2.10 is set by hand
+    # here and no other value is computed or saved.
     t1 = time.perf_counter()
     eps_fig1 = 2.10
     sol_fig1, st_fig1 = db.solve_dipolar_gst(
@@ -285,7 +288,7 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
     # ------------------------------------------------------------------
     t_pd = time.perf_counter()
     grid_pd = db.CylindricalDipolarGrid.create(Nr=14, Nz_half=18, R_max=0.68, Z_max=3.8, m_max=0)
-    solver_pd = db.make_dipolar_gst_solver(grid_pd, gtol=2e-4, max_steps=200, memory=15)
+    solver_pd = db.make_dipolar_gst_solver(grid_pd, gtol=2e-4, max_steps=1000, memory=15)
     pd_eps = np.linspace(1.20, 2.40, 21)
     pd_N = np.linspace(400.0, 1400.0, 15)
     nE, nN = len(pd_eps), len(pd_N)
@@ -336,7 +339,7 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
     t4 = time.perf_counter()
     # GST 162Dy on larger box covering droplets up to N ~ 12000
     grid_162_gst = db.CylindricalDipolarGrid.create(Nr=12, Nz_half=18, R_max=0.95, Z_max=7.2, m_max=0)
-    solver_162_gst = db.make_dipolar_gst_solver(grid_162_gst, gtol=2e-4, max_steps=200, memory=15)
+    solver_162_gst = db.make_dipolar_gst_solver(grid_162_gst, gtol=2e-4, max_steps=1000, memory=15)
     dy162_as_gst = np.array([80.0, 82.5, 85.0, 87.5, 90.0, 92.5, 95.0, 97.5, 100.0, 102.5, 105.0, 106.0])
     dy162_Nc_gst = np.zeros_like(dy162_as_gst)
     dy162_gst_converged = np.ones(dy162_as_gst.shape, dtype=bool)  # all solves of a bisection
@@ -501,12 +504,12 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
 
     # Export key summary CSVs for reproducibility audits
     with open(BENCH_DIR / "dy162_critical_number.csv", "w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
+        w = csv.writer(f, lineterminator="\n")
         w.writerow(["a_s_aB", "N_crit_GST_129aB", "converged"])
         for a_s, nc, converged in zip(dy162_as_gst, dy162_Nc_gst, dy162_gst_converged):
             w.writerow([f"{a_s:.2f}", f"{nc:.1f}", bool(converged)])
     with open(BENCH_DIR / "fig6_peak_densities.csv", "w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
+        w = csv.writer(f, lineterminator="\n")
         w.writerow(["eps_dd", "f_c", "NPSM", "nc_0_m3", "ns_0_m3", "max_ns_z_m3", "converged"])
         for idx, eps in enumerate(fig6_eps):
             w.writerow([

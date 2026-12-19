@@ -242,15 +242,15 @@ def test_spin_slater_manifold_protocol_and_hubbard_ground_state():
 
         solver = minimizers.LBFGS(gtol=1e-9, max_steps=400)
         res = minimizers.minimize(H_hub, sl0, solver=solver)
-        gs = driver.GroundState(H_hub, sl0, solver=solver).solve(tol=1e-9, max_steps=400)
+        gs = driver.GroundState(H_hub, sl0, solver=solver).solve(tol=1e-9, max_steps=400).checked()
 
         assert res.converged
         assert float(res.objective) < E_init - 0.1
-        assert_allclose(gs.state.expect(H_hub), res.objective, atol=1e-10)
-        for state in (res.value, gs.state):
+        assert_allclose(gs.value.expect(H_hub), res.objective, atol=1e-10)
+        for state in (res.value, gs.value):
             assert_allclose(state.down.T @ state.down, jnp.eye(2), atol=1e-12)
             assert_allclose(state.up.T @ state.up, jnp.eye(2), atol=1e-12)
-        assert float(H_hub.variance_components(gs.state).singles) < 1e-14
+        assert float(H_hub.variance_components(gs.value).singles) < 1e-14
 
 
 def test_canonical_spin_slater_manifold_protocol():

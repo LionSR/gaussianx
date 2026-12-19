@@ -51,7 +51,7 @@ papers:
     anchor: part-ii-kraus-lewenstein-cirac-arxiv13054577-beyond-gaussian-mathrmfsbs_4
     authors: Kraus, Lewenstein & Cirac (2013)
     comparison: Fig. 2, Table I
-    coverage: Beyond-Gaussian states on a 10 × 10 lattice. The FSBS₄ runs stopped at the step cap, so Table I and Fig. 2 come from unconverged states.
+    coverage: Beyond-Gaussian states on a 10 × 10 lattice. The FSBS₄ runs converge. At (3, −0.5) and (6, −1.5) they lie below the published energies at the same particle number and Hamiltonian; at (5, −1) they lie above.
     references:
       1305-eq84: S4.E84
       1305-fig2: S4.F2
@@ -191,7 +191,7 @@ notes:
           Under the unshifted Hamiltonian at $(5, -1)$ and $(6, -1.5)$, the global grand-canonical gHFT minimum is half-filled ($N = 100$). Its energies are `-168.1973` and `-209.2695`. [Table I][1305-tablei] reports the doped branches at $N = 80$ and $N = 98$.
       - title: Riemannian convergence and AFM amplitude
         body: |-
-          The recorded `QuartetGaussian` (`dimer_tiling`) run used Barzilai–Borwein descent over $\mathrm{O}(400)\times\mathbb{R}^{50}$ for `2200` steps (vs. `~50,000` first-order steps in the paper). Every run stopped at this cap, so the stored energies are upper bounds. At $(6, -1.5)$ with $N = 98$, the capped upper bound `-209.6849` already lies below published `-209.3691`. Its Néel peak is $S(\pi, \pi) = 60.0$ against the published `8.0`; because the state is not converged, we do not attribute that difference to physics. Panel (c) evaluates $A(\vec{y})$ from origin `(0, 0)` on the minority-$\uparrow$ sublattice.
+          The `QuartetGaussian` (`dimer_tiling`) runs use Barzilai–Borwein descent over $\mathrm{O}(400)\times\mathbb{R}^{50}$ with a cap of 20,000 steps. All three fixed-$N$ runs converge, in 1,776, 3,926 and 1,201 steps. At $(3, -0.5)$ and $(6, -1.5)$ they end below the published $\mathrm{FSBS}_4$ energies by `0.067` and `0.506`, at the published $N = 74$ and $98$. The Hamiltonian convention is fixed by the 7-digit gHFT match at $(3, -0.5)$. These are lower variational energies, not a mismatch of the model. At $(6, -1.5)$ our matched-$N$ gHFT (`-208.0502`, $N = 98$) also lies `1.25` below the published gHFT `-206.8040`. At $(5, -1)$ the run ends `0.42` above the published energy, so it is an upper bound only. At $(6, -1.5)$ the Néel peak of the $N = 98$ state is $S(\pi, \pi) = 48.1$ against the published `8.0`. Panel (c) evaluates $A(\vec{y})$ from origin `(0, 0)` on the minority-$\uparrow$ sublattice.
 
   - id: note-start-the-gaussian-curve-in-fig-2-from-the-maximally-mixed-state
     note: Start the Gaussian curve in Fig. 2 from the maximally mixed state
@@ -211,7 +211,7 @@ content:
   - section: "Part I — Kraus & Cirac (arXiv:1005.5284): 2D Hubbard gHFT"
 
   - text: |-
-      **Coverage (`arXiv:1005.5284`):** **25** total items · **21 / 23** numerical figures (Figs. 2–24) + **1 / 1** numerical table (Table I) compared; Figs. [15][1005-fig15] and [17][1005-fig17] wait for a converged rerun · **1** schematic figure excluded (Fig. 1: algorithm diagrams).
+      **Coverage (`arXiv:1005.5284`):** **25** total items · **23 / 23** numerical figures (Figs. 2–24) + **1 / 1** numerical table (Table I) compared · **1** schematic figure excluded (Fig. 1: algorithm diagrams).
 
   - ledger:
       guide: Figures and tables · Kraus & Cirac (2010)
@@ -267,15 +267,14 @@ content:
           tags: [compared]
         - refs: [1005-fig15]
           description: Trap-center density maps $n_{\mathrm{center}}(u, \mu)$ for $V_t = 0, 0.05, 0.1, 0.25$
-          tags: [partial, convergence]
-          detail: Pending a converged rerun; the stored maps come from step-capped solves
+          tags: [compared]
         - refs: [1005-fig16]
           description: 3D trapped density profiles $n(h, v)$ at $u = -5$ for $V_t = 0.01, 0.05, 0.1, 0.25$
           tags: [compared]
         - refs: [1005-fig17]
           description: Trapped pairing-per-particle maps over $u \in [-10, 0]$, $\mu \in [0, 5]$ with $N$ contours
-          tags: [partial, convergence]
-          detail: Pending a converged rerun; the stored maps come from step-capped solves
+          tags: [partial]
+          detail: The published strong-attraction dilute edge maps to $\mu > 5$ under the reflected chemical potential, outside our grid, so the maps are compared by feature
         - refs: [1005-fig18]
           description: Trapped ground-state pairing per particle vs. $u \in [-10, 10]$ at center half-filling
           tags: [compared]
@@ -638,11 +637,10 @@ content:
         caption: |-
           Density at the center of the trap for the ground state as a function of the chemical potential $\mu$ and the interaction strength $u$ for three different trapping potentials $V_t = 0.05, 0.1, 0.25$ (b)–(d), as well as for the translationally invariant case (a).
       calculation:
-        label: unconverged (step-capped)
         image: kraus_hubbard/repro_1005_fig15.webp
         alt: gaussianx 1005.5284 Fig. 15
       result: |-
-        **Pending.** The panels show $21\times 21$ grids ($u \in [-10, 10]$, $\mu \in [-5, 5]$) on $10\times 10$ PBC ($V_t = 0$) and OBC ($V_t = 0.05, 0.1, 0.25$). These maps come from step-capped solves, and the repulsive cold starts begin from an exactly symmetric antiferromagnetic seed, which the optimizer cannot leave. Many of those points stopped at the cap, so we make no comparison with the paper. Queue run `kraus-trap-maps` recomputes the maps to convergence from displaced seeds.
+        The panels show $21\times 21$ grids ($u \in [-10, 10]$, $\mu \in [-5, 5]$) on $10\times 10$ PBC ($V_t = 0$) and OBC ($V_t = 0.05, 0.1, 0.25$). Each solved point keeps the lowest energy of its start (the staggered-spin seed for $u > 0$; for $u < 0$ the converged neighbour in $\mu$, warm-started outward from $\mu = -u/2$, and the cold seed), three copies of the start displaced by $10^{-6}$, and the empty state. The translation-invariant attractive and the non-interacting columns use the exact solutions. 1,763 of the 1,764 points converge (the exception is $V_t = 0$, $u = 7$, $\mu = 1.5$), and the empty state wins at two points. The published panels are drawn with `pcolor`, so each cell shows the value at its lower-left corner and the $u = 10$ column is not drawn. Read that way, the published cells agree with ours by eye almost everywhere: the filled attractive centre, the empty centre at large $\mu$, and the density above the plateau ($V_t = 0$, $u = 9$: about $0.50$ at $\mu = 0$ and $0.20$ at $\mu = 2$; ours $0.50$ and $0.18$). The one systematic difference is the upper edge of the Mott plateau for $u \ge 5$: the published centre leaves $n_{\mathrm{center}} = 1$ about $0.5$–$1$ earlier in $\mu$ ($V_t = 0$, $u = 9$: last plateau point $\mu = -2.0$, ours $-0.5$).
 
   - divider: true
 
@@ -677,11 +675,10 @@ content:
         caption: |-
           Pairing of the ground state ($T = 0$) of the attractive Hubbard model with an external confinement $V_t = 0.05, 0.1, 0.25$, as well as for the translationally invariant case ($V_t = 0$), for an interaction range of $u \in [-10, 0]$ and for a chemical potential $\mu \in [0, 5]$.
       calculation:
-        label: unconverged (step-capped)
         image: kraus_hubbard/repro_1005_fig17.webp
         alt: gaussianx 1005.5284 Fig. 17
       result: |-
-        **Pending.** Pairing per particle $P_{\mathrm{pp}} = \frac{1}{N_{\mathrm{tot}}}\sum_{kl}|\langle a^\dagger_k a^\dagger_l\rangle|^2$ is evaluated for the ground state of the Hamiltonian in Eqs. [(30)][1005-eq30] and [(31)][1005-eq31]. These maps come from the same step-capped solves as [Fig. 15][1005-fig15], so we make no comparison with the paper. Queue run `kraus-trap-maps` recomputes them to convergence.
+        Pairing per particle $P_{\mathrm{pp}} = \frac{1}{N_{\mathrm{tot}}}\sum_{kl}|\langle a^\dagger_k a^\dagger_l\rangle|^2$ is evaluated for the converged ground states of [Fig. 15][1005-fig15] (Eqs. [(30)][1005-eq30] and [(31)][1005-eq31]). Our panels keep the chemical potential of Eqs. (30)–(31), as in Fig. 15, while the published panels reflect $\mu$ across half-filling ($\mu \mapsto -u - \mu$; see the [note on Figs. 4, 14 and 17](#note-check-the-energy-offset-interaction-sign-and-contour-labels-in-figs-4-14-and-17)). Under that map our $N$ contours fall within about $0.5$ in $\mu$ of the published ones, but the published strong-attraction dilute edge lies at $\mu > 5$ in our convention, outside our grid, so Fig. 17 is compared on features. In both, $P_{\mathrm{pp}}$ is largest along the dilute edge of the cloud at strong attraction (our maxima, $0.83$–$0.97$, sit at $N \le 3$) and vanishes where the trap is filled.
 
   - divider: true
 
@@ -824,7 +821,7 @@ content:
       Part II — Kraus, Lewenstein & Cirac (arXiv:1305.4577): Beyond-Gaussian $\mathrm{FSBS}_4$
 
   - text: |-
-      **Coverage (`arXiv:1305.4577`):** **4** total items · **1** numerical figure (Fig. 2) and **1** numerical table (Table I) compared in part, from step-capped $\mathrm{FSBS}_4$ runs · **2** schematic figures excluded (Fig. 1: operator diagram $\bar{A}_{\vec{\mu}}^{(k)}$; Fig. 3: mean-energy derivation sketch for $H_d$).
+      **Coverage (`arXiv:1305.4577`):** **4** total items · **1** numerical figure (Fig. 2) and **1** numerical table (Table I) compared in part, from converged $\mathrm{FSBS}_4$ runs · **2** schematic figures excluded (Fig. 1: operator diagram $\bar{A}_{\vec{\mu}}^{(k)}$; Fig. 3: mean-energy derivation sketch for $H_d$).
 
   - ledger:
       guide: Figures and tables · Kraus, Lewenstein & Cirac (2013)
@@ -836,11 +833,11 @@ content:
         - refs: [1305-tablei]
           description: Variational energies ($E_{\mathrm{gHFT}}$, $E_{\mathrm{FSBS}_4}$) and pairing witness $\mathcal{M}(\rho)$ on $10\times 10$ PBC
           tags: [partial]
-          detail: $\mathrm{FSBS}_4$ energies are upper bounds; the runs stopped at the step cap
+          detail: Converged $\mathrm{FSBS}_4$ below the published energy at $(3,-0.5)$ and $(6,-1.5)$, above it at $(5,-1)$
         - refs: [1305-fig2]
           description: Correlation functions $C(\vec{y})$, $S(\vec{k})$, and $A(\vec{y})$ at $(U, \mu) = (6, -1.5)$
-          tags: [partial, convergence]
-          detail: Evaluated on the step-capped $\mathrm{FSBS}_4$ state, an upper bound
+          tags: [partial]
+          detail: Converged $N = 98$ state; $S(\pi,\pi) = 48.1$ against the published 8.0
         - id: coverage-2-4
           item: Fig. 3
           description: Sketch illustrating minimal mean energy of symmetric Hamiltonian $H_d$
@@ -865,7 +862,7 @@ content:
         - Published $E_{\mathrm{gHFT}}$
         - '`gaussianx` $E_{\mathrm{gHFT}}$ (matched $N$ / GC)'
         - Published $E_{\mathrm{FSBS}_4}$
-        - '`gaussianx` $E_{\mathrm{FSBS}_4}$ (matched $N$ / best GC; upper bounds, step-capped)'
+        - '`gaussianx` $E_{\mathrm{FSBS}_4}$ (matched $N$ / lower of the two starts, converged)'
         - Published $\mathcal{M}(\rho)$
         - '`gaussianx` $\mathcal{M}(\rho)$'
       align:
@@ -883,25 +880,25 @@ content:
           - "`-152.4284`"
           - "`-152.4284` / `-152.4284`"
           - "`-155.0148`"
-          - "`-154.9428` / **`-155.0204`**"
+          - "`-155.0821` / `-155.0821`"
           - "`1.2`"
-          - "**`1.197`**"
+          - "`1.198`"
         - - $(5, -1.0)$
           - "`80`"
           - "`-166.9931`"
-          - "`-166.8463` / `-168.1973` ($N=100$)"
+          - "`-166.9940` (not converged) / `-168.1973` ($N=100$)"
           - "`-172.1345`"
-          - "**`-171.5219`** / **`-171.5219`**"
+          - "`-171.7170` / `-171.7170` (upper bounds)"
           - "`1.3`"
-          - "**`1.253`**"
+          - "`1.265`"
         - - $(6, -1.5)$
           - "`98`"
           - "`-206.8040`"
-          - "`-208.0756` / `-209.2695` ($N=100$)"
+          - "`-208.0502` / `-209.2695` ($N=100$)"
           - "`-209.3691`"
-          - "**`-209.6849`** / **`-210.7706`** ($N=100$)"
+          - "`-209.8747` / `-210.7956` ($N=100$, not a Table I point)"
           - "`1.1`"
-          - "**`1.206`**"
+          - "`1.222`"
 
   - text: |-
       Control checks also pass. The exact $H_4$ limit (Eq. (76)) matches to `0.00e+00` ($t = 0$) and `3.55e-15` ($U = 0$). On $2\times 2$ PBC at $(6, -1.5)$, exact ED yields $E_{\mathrm{ED}} = -7.6346 \le E_{\mathrm{FSBS}_4} = -7.4154 < E_{\mathrm{gHFT}} = -7.2601$. Pairing witnesses give $\mathcal{M}(\rho_{\mathrm{gHFT}}) = 1.0000$ and $\mathcal{M}(\rho_{\mathrm{FSBS}_4}) = 1.4854$.
@@ -920,11 +917,11 @@ content:
         caption: |-
           Numerical results of various correlation functions for $(U, \mu) = (6, -1.5)$. a) Equal-time spin-spin correlation function $C(\vec{y}) = \langle (n_{(\vec{x}+\vec{y})\uparrow} - n_{(\vec{x}+\vec{y})\downarrow})(n_{\vec{x}\uparrow} - n_{\vec{x}\downarrow})\rangle$. b) Magnetic structure factor $S(\vec{k}) = \sum_{\vec{x}} e^{i\vec{k}\cdot\vec{x}} C(\vec{x})$. The sharp peak at $(\pi, \pi)$ is an indicator for the anti-ferromagnetic order inherent in the system. c) Order parameter for anti-ferromagnetic order, $A(\vec{y}) = \langle n_{\vec{x}\uparrow} n_{(\vec{x}+\vec{y})\downarrow}\rangle$.
       calculation:
-        label: unconverged (step-capped)
+        label: converged
         image: kraus_hubbard/repro_1305_fig2.webp
         alt: gaussianx 1305.4577 Fig. 2
       result: |-
-        We evaluate panels (a)–(c) on the $N = 98$ `QuartetGaussian` state, which stopped at the 2200-step cap (capped upper bound $E = -209.6849$, $\mathcal{M} = 1.206$). Panel (a) gives staggered spin–spin correlations with local moment $C(0,0) = 0.8415$. Panel (b) shows a sharp $(\pi, \pi)$ peak at $S(\pi, \pi) = 60.01$. Panel (c) shows alternating antiferromagnetic order $A(\vec{y})$ along $(1,2)$–$(1,10)$. The published peak is `8.0`; since our state is not converged, the panels are not a converged comparison.
+        We evaluate panels (a)–(c) on the converged $N = 98$ `QuartetGaussian` state ($E = -209.8747$, $\mathcal{M} = 1.222$). Panel (a) gives staggered spin–spin correlations with local moment $C(0,0) = 0.6956$. Panel (b) shows a sharp $(\pi, \pi)$ peak at $S(\pi, \pi) = 48.1$, against the published `8.0`. Panel (c) shows alternating antiferromagnetic order $A(\vec{y})$ along $(1,2)$–$(1,10)$. Our state lies `0.506` below the published energy at the same $N$, so its stronger Néel order belongs to a lower variational state, not to an unconverged one.
 
   - divider: true
 
@@ -981,10 +978,10 @@ comparison:
       limits: >-
         **The long-range spin correlations in [Figs. 10](kraus_hubbard/figs_1005/repro_1005_fig10.pdf) and
         [11](kraus_hubbard/figs_1005/repro_1005_fig11.pdf) depend on the Néel axis, which the paper does not state.** The half-filled energies in Fig. 2 agree with the
-        exact gHFT solution to `2.35e-15`. The trap maps in Figs. 15 and 17 and the late part of the
-        slow Fig. 21 ramps are pending queue run `kraus-trap-maps`. Apart from the Fig. 10 axis data, the stored
+        exact gHFT solution to `2.35e-15`. The late part of the
+        slow Fig. 21 ramps is pending queue run `kraus-trap-maps`. Apart from the Fig. 10 axis data and the Fig. 15/17 maps, the stored
         stage data predate the convergence flags the script now records; the flags are stored when each stage is
-        regenerated (queue runs `kraus-trap-maps` and `kraus-table1-rerun`).
+        regenerated (queue run `kraus-trap-maps`).
     - target: "2D Hubbard dispersion (`1205.5113`, Figs. 2–3 and Tables I–IV)"
       calculation: >-
         [$31\times 31$ gHFT per-$\mathbf{k}$ $\mathfrak{so}(8)$ dispersion and exact $\mathcal{O}(N)$
@@ -1010,15 +1007,12 @@ comparison:
         `minimizers.minimize`, and `observable.pairing_witness`
       limits: >-
         Exact $H_4$ limits (`< 3.6e-15`). On $10\times 10$, our gHFT matches published Table I at
-        $(3,-0.5)$ to all printed digits, but the doped gHFT branches differ at $(5,-1.0)$ and $(6,-1.5)$.
-        At $(5,-1.0)$ the matched-$N$ gHFT has several local minima. The script now keeps the lowest of the
-        symmetric seed and three seeds displaced by `1e-6`, but the stored Table I predates that change and the
-        stored convergence flags; its rerun is pending queue run `kraus-table1-rerun`.
-        Our $\mathrm{FSBS}_4$ energies are upper bounds; the runs stopped at the 2200-step cap. At matched
-        $N$, these upper bounds lie above the published energy by `0.072` at $(3,-0.5)$ and `0.61` at
-        $(5,-1.0)$, and below it by `0.32` at $(6,-1.5)$ ($N=98$), so the first two gaps may close on
-        convergence. $\mathcal{M}(\rho) > 1$ in all three
-        cases (`1.19`–`1.25`). [Table I][hubbard.1305-tablei] agrees with the unshifted
+        $(3,-0.5)$ to all printed digits. At $(6,-1.5)$, our gHFT at the published $N = 98$ lies `1.25` below
+        the published gHFT. At $(5,-1.0)$ the matched-$N$ gHFT has several local minima and the stored one is
+        not converged. The converged $\mathrm{FSBS}_4$ energies at the published $N$ lie below the published
+        values by `0.067` at $(3,-0.5)$ and `0.506` at $(6,-1.5)$, which are lower variational energies of the
+        same Hamiltonian, and above it by `0.42` at $(5,-1.0)$, an upper bound. $\mathcal{M}(\rho) > 1$ in all three
+        cases (`1.20`–`1.27`). [Table I][hubbard.1305-tablei] agrees with the unshifted
         $U\sum n_\uparrow n_\downarrow + \mu\sum n$. [Eq. (84)][hubbard.1305-eq84] uses a shifted interaction.
     - target: "Dissipative FGS TDVP (`1206.3102`, Fig. 2)"
       calculation: >-

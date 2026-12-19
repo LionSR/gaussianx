@@ -197,11 +197,11 @@ def run_fig2(L: int = 100) -> None:
         H = kp.folded_kondo_chain(L, J_perp, J_par, sigma_x_imp=sx)
         best_res, best_E = None, math.inf
         for cand in (seed_fm, seed_afm):
-            res = kp.solve_parity_ground(H, cand, dt=0.05, tol=1e-8, max_steps=1500)
-            ev = float(H.energy(res.state))
+            res = kp.solve_parity_ground(H, cand, dt=0.05, tol=1e-8, max_steps=1500).checked()
+            ev = float(H.energy(res.value))
             if ev < best_E:
                 best_E, best_res = ev, res
-        sc = H.spin_correlations(best_res.state)
+        sc = H.spin_correlations(best_res.value)
         chiz_fold = np.asarray(sc.chi_z, dtype=np.float64)
         chiz_phys = np.asarray(kp.unfold_spin_correlations(sc.chi_z), dtype=np.float64)
         chiz_yos, ey = yosida_spin_correlation_z(h_np, J_perp, J_par)
@@ -209,11 +209,11 @@ def run_fig2(L: int = 100) -> None:
         out[f"{tag}_chiz_phys"] = chiz_phys
         out[f"{tag}_chiz_yos"] = chiz_yos
         out[f"{tag}_sum_chi"] = np.array(float(sc.sum_chi))
-        out[f"{tag}_m"] = np.array(abs(float(H.impurity_sz(best_res.state))))
+        out[f"{tag}_m"] = np.array(abs(float(H.impurity_sz(best_res.value))))
         print(
             f"[1802 Fig 2 ({tag}) ({j_par:+.1f},{j_perp:.1f})] "
             f"chi_fold[0..2]={np.round(chiz_fold[:3], 4)}, chi_phys[0..2]={np.round(chiz_phys[:3], 4)}, "
-            f"yos[0]={chiz_yos[0]:+.4f}, sum_chi={float(sc.sum_chi):+.4f}, m={abs(float(H.impurity_sz(best_res.state))):.4f}"
+            f"yos[0]={chiz_yos[0]:+.4f}, sum_chi={float(sc.sum_chi):+.4f}, m={abs(float(H.impurity_sz(best_res.value))):.4f}"
         )
     np.savez_compressed(DATA_DIR / "fig2_corr.npz", **out)
     print(f"--> 1802 Fig 2 computed in {time.perf_counter() - t0:.1f}s")
@@ -334,12 +334,12 @@ def run_fig3(L: int = 200) -> None:
                 cands.append(seed_afm)
             best_res, best_E = None, math.inf
             for cand in cands:
-                res = kp.solve_parity_ground(H, cand, dt=0.04, tol=1e-7, max_steps=1000)
-                ev = float(H.energy(res.state))
+                res = kp.solve_parity_ground(H, cand, dt=0.04, tol=1e-7, max_steps=1000).checked()
+                ev = float(H.energy(res.value))
                 if ev < best_E:
                     best_E, best_res = ev, res
-            prev_st = best_res.state
-            m_val = abs(float(H.impurity_sz(best_res.state)))
+            prev_st = best_res.value
+            m_val = abs(float(H.impurity_sz(best_res.value)))
             ey, my = kp.yosida_anisotropic_energy_and_m(h_np, J_perp, J_par)
             existing[round(j_par, 4)] = {
                 "j_par": j_par,
@@ -476,7 +476,7 @@ def plot_fig4() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Fig. 5: Zero-T magnetization m(h_z/T_K) vs Bethe Ansatz (4 couplings, L=200)
+# Fig. 5: Zero-T magnetization m(h_z/T_K) vs Bethe Ansatz (j = 0.35, 0.45 at L=200; j = 0.40, 0.50 at L=100)
 # ---------------------------------------------------------------------------
 
 
@@ -503,7 +503,9 @@ def run_fig5(L: int = 200) -> None:
             )
 
     need_j = [j for j in [0.35, 0.40, 0.45, 0.50] if j not in done_j]
-    L_run = min(L, 100)  # For j>=0.40, xi_K <= 8 << 100, so L=100 agrees with L=200 to <1e-4 at 8x speed!
+    # Couplings not cached in fig1_kondo_qpt.csv (j = 0.40, 0.50) are computed at L = 100, not L = 200. The
+    # committed data hold no L = 200 run at these couplings, so the finite-size shift is not measured here.
+    L_run = min(L, 100)
     print(f"[1802 Fig 5] L_cached={L}: cached j={sorted(done_j)}, computing j={need_j} at L={L_run}")
     if need_j:
         H_b0 = kp.folded_kondo_chain(L_run, 1.0, 1.0)
@@ -512,23 +514,23 @@ def run_fig5(L: int = 200) -> None:
         for j_val in need_j:
             J_val = 2.0 * math.pi * j_val
             H0 = kp.folded_kondo_chain(L_run, J_val, J_val, hz=0.0, sigma_x_imp=sx_ba)
-            res0 = kp.solve_parity_ground(H0, seed_ba, dt=0.05, tol=1e-8, max_steps=1200)
+            res0 = kp.solve_parity_ground(H0, seed_ba, dt=0.05, tol=1e-8, max_steps=1200).checked()
             dh = 0.005
             H_dh = kp.folded_kondo_chain(L_run, J_val, J_val, hz=dh, sigma_x_imp=sx_ba)
-            res_dh = kp.solve_parity_ground(H_dh, res0.state, dt=0.05, tol=1e-8, max_steps=800)
-            m0 = float(H0.impurity_sz(res0.state))
-            chi0 = (float(H_dh.impurity_sz(res_dh.state)) - m0) / dh
+            res_dh = kp.solve_parity_ground(H_dh, res0.value, dt=0.05, tol=1e-8, max_steps=800).checked()
+            m0 = float(H0.impurity_sz(res0.value))
+            chi0 = (float(H_dh.impurity_sz(res_dh.value)) - m0) / dh
             T_K = 1.0 / (4.0 * chi0)
             print(f"  [Bethe j={j_val:.2f} L={L_run}] T_K={T_K:.5f}")
-            prev = res0.state
+            prev = res0.value
             for x in x_grid:
                 if x == 0.0:
                     m_h = m0
                 else:
                     Hh = kp.folded_kondo_chain(L_run, J_val, J_val, hz=float(x * T_K), sigma_x_imp=sx_ba)
-                    rh = kp.solve_parity_ground(Hh, prev, dt=0.05, tol=1e-8, max_steps=800)
-                    prev = rh.state
-                    m_h = float(Hh.impurity_sz(rh.state))
+                    rh = kp.solve_parity_ground(Hh, prev, dt=0.05, tol=1e-8, max_steps=800).checked()
+                    prev = rh.value
+                    m_h = float(Hh.impurity_sz(rh.value))
                 rows.append(
                     {
                         "L": L_run,
@@ -559,6 +561,7 @@ def plot_fig5() -> None:
     for jv, col, mk in styles:
         sub = df[np.isclose(df["j"], jv)].sort_values("h_over_tk")
         tk = float(sub["T_K"].iloc[0])
+        L_j = int(sub["L"].iloc[0])
         ax.plot(
             sub["h_over_tk"],
             sub["m"],
@@ -567,14 +570,14 @@ def plot_fig5() -> None:
             mfc="white" if mk != "*" else col,
             ms=4.8 if mk != "*" else 5.8,
             lw=1.2,
-            label=rf"$j={jv:g}$ ($T_K={tk:.2f}$)",
+            label=rf"$j={jv:g}$ ($L={L_j}$, $T_K={tk:.2f}$)",
         )
     ax.set(
         xlim=(0.0, 3.0),
         ylim=(0.0, 0.50),
         xlabel=r"$h_z / T_K$",
         ylabel=r"Magnetization $m = \langle \hat{\sigma}_{\mathrm{imp}}^z \rangle / 2$",
-        title=r"Zero-$T$ magnetization vs Bethe ansatz ($L = 200$)",
+        title=r"Zero-$T$ magnetization vs Bethe ansatz",
     )
     ax.legend(loc="upper left", fontsize=8.0)
     plotting.savepdf(fig, HERE / "fig_1802_5_bethe.pdf")
@@ -727,8 +730,10 @@ def run_fig8(L_lead: int = 44, dt: float = 0.08, workers: int = 6) -> None:
     t0 = time.perf_counter()
     j_val = 0.40
     J_val = math.pi * j_val
-    # Equilibrium T_K at j=0.40 (two-lead paper Zeeman convention: T_K_paper = 2 * T_K_single ~ 0.702)
-    T_K_paper = 0.702
+    # Time-axis scale only. 0.702 = 2 * 0.3508, twice our own single-channel T_K = 1/(4 chi_0) at j = 0.40,
+    # L = 100 (data_1802/fig5_bethe.csv). It is not a value quoted in the paper; the factor 2 follows the
+    # inferred two-lead Zeeman convention (see the note before run_fig9).
+    T_K_axis = 0.702
     t_max = 0.94 * L_lead
     stride = 2
     n_steps = (int(round(t_max / dt)) // stride) * stride
@@ -749,7 +754,7 @@ def run_fig8(L_lead: int = 44, dt: float = 0.08, workers: int = 6) -> None:
     np.savez_compressed(
         DATA_DIR / "fig8_plateaus.npz",
         L_lead=np.array(L_lead, dtype=np.int32),
-        T_K=np.array(T_K_paper),
+        T_K=np.array(T_K_axis),
         t=t_arr,
         V=V_arr,
         I_eth=I_mat,
@@ -793,7 +798,10 @@ def run_fig9(L_lead: int = 32, dt: float = 0.08, workers: int = 6) -> None:
     t0 = time.perf_counter()
     j_val = 0.35
     J_val = math.pi * j_val
-    T_K_paper = 0.4414
+    # Time-axis scale only: the value quoted in the Fig. 10 caption of arXiv:1802.03861. Our own susceptibility
+    # gives 2 * 0.1993 = 0.3986 at j = 0.35, L = 200 (data_1802/fig5_bethe.csv), about 10% smaller, so Fig. 9(b)
+    # uses the paper's scale while Fig. 8 uses ours.
+    T_K_caption = 0.4414
     t_max = 0.86 * L_lead
     stride = 2
     n_steps = (int(round(t_max / dt)) // stride) * stride
@@ -803,8 +811,9 @@ def run_fig9(L_lead: int = 32, dt: float = 0.08, workers: int = 6) -> None:
     hz_grid = [0.0, 0.2, 0.4, 0.5, 0.6, 0.7, 0.8, 1.0, 1.25, 1.5, 2.0]
     trace_hz = {0.0, 0.5, 1.0, 1.5}
     jobs = []
-    # Note: 1802.03861 two-lead Figs. 9 & 10 use H_Z = -(h_z/4) sigma^z_imp (half of Eq. 554;
-    # confirmed by T_K=0.4414, G(V=0,hz=2)=0.54, peak at hz=V, and mz plateaus — documented as Source Erratum).
+    # Inferred setting: Figs. 9 & 10 here use H_Z = -(h_z/4) sigma^z_imp, half of the Zeeman term the paper
+    # writes. The halving was chosen because it reproduces the caption value T_K = 0.4414 ~ 2 * T_K_single and
+    # the published G(h_z) and m_z plateaus; the paper does not state it.
     for hz_p in hz_grid:
         hz_eff = 0.5 * hz_p
         jobs.append((f"V0_hz{hz_p:.2f}", J_val, hz_eff, dV, win_lo, win_hi, False))
@@ -833,7 +842,7 @@ def run_fig9(L_lead: int = 32, dt: float = 0.08, workers: int = 6) -> None:
     pd.DataFrame(rows).to_csv(DATA_DIR / "fig9_G_hz.csv", index=False)
     tr_npz = {
         "L_lead": np.array(L_lead, dtype=np.int32),
-        "T_K": np.array(T_K_paper),
+        "T_K": np.array(T_K_caption),
         "t": by_tag["tr_hz0.00"]["t"],
     }
     for hz_p in sorted(trace_hz):

@@ -1447,7 +1447,10 @@ def _plot_tgate_pauli(x_vals, data, xlabel, xlim, out_pdf, *, xticks=None):
         ax.errorbar(x_vals, data["Ym_mean"], yerr=data["Ym_std"], fmt="^", color="#ffd700", ms=7.2, lw=1.6, label=r"$Y(q-p)$")
 
         ax.set_xlabel(xlabel, fontsize=11)
-        ax.set_ylabel("Mean probability of reading out\na qubit 0 outcome", fontsize=11)
+        # The two Y curves are the complementary parity 1 - P(Y=+1) of the Table I / Fig. 13 rule
+        # (see the pym/pyp lines in run_fig16/run_fig17), chosen so that they approach sin^2(pi/8)
+        # as in the published panels; the X and Z curves are the qubit-0 probabilities.
+        ax.set_ylabel("Mean probability of reading out a qubit 0\noutcome ($Y$: complementary parity)", fontsize=10.5)
         ax.set_xlim(*xlim)
         ax.set_ylim(0.085, 0.91)
         if xticks is not None:

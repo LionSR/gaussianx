@@ -85,8 +85,8 @@ def point(hop, g, omega, start, cutoff):
     H, initial = problem(hop, g, omega)
     found = driver.GroundState(H, start or initial, dt=0.02).solve(
         tol=1e-11, max_steps=400_000
-    )
-    lin = tangent.linearize(H, found.state)
+    ).checked()
+    lin = tangent.linearize(H, found.value)
     moving, projected = lin.modes(), lin.projected_modes()
     assert moving.definite and projected.definite
     gate, reference = lin.state.transformation, lin.state.reference
@@ -138,7 +138,7 @@ def point(hop, g, omega, start, cutoff):
         ("quasiparticle", quasiparticle),
     ):
         row |= {f"{name}_{k + 1}": value for k, value in enumerate(values)}
-    return {key: float(value) for key, value in row.items()}, found.state
+    return {key: float(value) for key, value in row.items()}, found.value
 
 
 def scan(hop, omega, couplings, cutoff):

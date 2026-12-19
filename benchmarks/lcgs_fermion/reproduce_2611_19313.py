@@ -5,8 +5,14 @@ real-time TDVP Krylov subspace |mu_Psi>, thermal Gaussian mean-field,
 vectorized iGasampling / rGasampling, and QuSpin momentum blocks for the exact 4x4 spectrum).
 The exact spectrum needs the optional extra: `uv pip install -e '.[quspin]'`.
 
-Run locally (M1 Ultra CPU, ~3-5 min total, cached under data_2611/):
+Run locally (M1 Ultra CPU, ~3-5 min total once the minimum-variance runs exist, cached under data_2611/):
     OMP_NUM_THREADS=4 PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_2611_19313.py
+
+The 210 minimum-variance runs of Figs. 1-2 (about 7 core-hours; stored under runs/minvar) go first, as task I of a
+job array of N, then `--minvar-collect` rebuilds their npz and replots; `--force` rebuilds it from the stored runs
+without rerunning them:
+    PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_2611_19313.py --minvar-shard I N
+    PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_2611_19313.py --minvar-collect
 
 Run cluster-scale sweep (GPU / multi-node HPC): first the sampling shards, as task I of a job array of N
 (one single-thread process each, stored under runs/igasampling), and the Krylov figures, then the rest, which
@@ -19,10 +25,9 @@ pools the stored shards:
 from __future__ import annotations
 
 import argparse
-from functools import partial
+from functools import lru_cache, partial
 import json
 import math
-import os
 import time
 import zlib
 from collections import defaultdict
@@ -43,7 +48,6 @@ from gaussianx.models.tv_beyond_mf import (
     binder_chain_statistics,
     build_krylov_gram_matrices,
     igasampling_tv,
-    krylov_m2_expectation,
     krylov_m2_matrix,
     krylov_subspace_dimension,
     minimize_variance,
@@ -69,6 +73,20 @@ HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_2611"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 ASSETS_DIR = HERE.parents[1] / "docs" / "assets" / "benchmarks" / "cruz_2026_beyond_mf"
+
+
+def _minimize_variance_starts(P0: np.ndarray, spec: TVLatticeSpec, seed: int, max_steps: int = 2000):
+    """Minimize the variance from `P0` and from `P0` rotated by a seeded ~1e-6 unitary; keep the lower variance.
+
+    The displaced start breaks any symmetry of `P0`, so the optimizer cannot stay on a symmetric saddle.
+    Returns the kept result and, per start, its variance, step count and convergence flag.
+    """
+    noise = np.random.default_rng(seed).normal(size=P0.shape) * 1e-6
+    rotation = jax.scipy.linalg.expm(1j * jnp.asarray(noise + noise.T))
+    starts = (jnp.asarray(P0), rotation @ jnp.asarray(P0) @ rotation.conj().T)
+    results = [minimize_variance(P, spec, max_steps=max_steps) for P in starts]
+    per_start = np.array([[float(r.objective), int(r.steps), bool(r.converged)] for r in results])
+    return min(results, key=lambda r: float(r.objective)), per_start
 
 
 def _sample_it_states(spec: TVLatticeSpec, n_seeds: int, taus: np.ndarray, seed0: int = 0):
@@ -101,6 +119,53 @@ def _sample_it_states(spec: TVLatticeSpec, n_seeds: int, taus: np.ndarray, seed0
             E_list.append(float(E_c))
             V_list.append(float(v_c))
     return np.asarray(P_list), np.asarray(E_list), np.asarray(V_list), float(E_G0), np.asarray(P_gs)
+
+
+# Minimum-variance states of Figs. 1-2, one run per imaginary-time start: (seeds, taus, seed0) per side L.
+# L = 4 is the dense sweep of Fig. 1(a) and Fig. 2; L = 6-10 give the variance density of Fig. 1(b).
+MINVAR_DIR = HERE / "runs" / "minvar"
+_TAUS_L = (0.0, 0.08, 0.2, 0.45, 0.9, 1.8, 3.2)
+MINVAR_STARTS = {
+    4: (14, (0.0, 0.05, 0.12, 0.25, 0.45, 0.75, 1.2, 2.0, 3.5), 10),
+    6: (5, _TAUS_L, 600),
+    8: (4, _TAUS_L, 800),
+    10: (3, _TAUS_L, 1000),
+}
+
+
+class MinvarPoint(Config):
+    """The minimum-variance state from start `index` of side `L` (see `MINVAR_STARTS`)."""
+
+    L: int
+    index: int
+    max_steps: int = 20000
+
+
+@lru_cache(maxsize=None)
+def _minvar_starts(L: int):
+    seeds, taus, seed0 = MINVAR_STARTS[L]
+    return _sample_it_states(TVLatticeSpec(L, L, J=1.0, V=1.0), n_seeds=seeds, taus=np.array(taus), seed0=seed0)
+
+
+def minvar_point(cfg: MinvarPoint, run) -> tuple[dict, dict]:
+    """Minimize the variance from one start; store the kept projector and every start's variance, steps and flag."""
+    t0 = time.perf_counter()
+    P_init, E_init, V_init, eg0, _ = _minvar_starts(cfg.L)
+    spec = TVLatticeSpec(cfg.L, cfg.L, J=1.0, V=1.0)
+    opt, per_start = _minimize_variance_starts(
+        P_init[cfg.index], spec, seed=1000 * cfg.L + cfg.index, max_steps=cfg.max_steps
+    )
+    metrics = {
+        "E_init": float(E_init[cfg.index]), "V_init": float(V_init[cfg.index]), "EG0": eg0,
+        "E_opt": float(opt.aux["energy"]), "V_opt": float(opt.objective), "converged": bool(opt.converged),
+        "steps": int(opt.steps), "wall_s": time.perf_counter() - t0,
+    }
+    print(f"[2611 minvar] L={cfg.L} start={cfg.index}: {metrics}", flush=True)
+    return metrics, {"P": np.asarray(opt.value), "starts": per_start}
+
+
+def minvar_grid() -> list[MinvarPoint]:
+    return [MinvarPoint(L=L, index=i) for L, (seeds, taus, _) in MINVAR_STARTS.items() for i in range(seeds * len(taus))]
 
 
 class Sector(NamedTuple):
@@ -312,29 +377,21 @@ def compute_ed_and_minvar(force: bool = False):
     if not force and mv_path.exists():
         return ed, dict(np.load(mv_path, allow_pickle=True))
 
-    print("[2611] Computing Figs. 1-2: minimum variance at fixed energy (L=4,6,8,10)...")
+    print("[2611] Figs. 1-2: minimum variance at fixed energy (L=4,6,8,10)...")
     t0 = time.perf_counter()
-    # L=4 dense sweep for Fig. 1(a) & Fig. 2
-    taus4 = np.array([0.0, 0.05, 0.12, 0.25, 0.45, 0.75, 1.2, 2.0, 3.5])
-    P4_init, E4_init, V4_init, EG0_4, P4_gs = _sample_it_states(spec4, n_seeds=14, taus=taus4, seed0=10)
+    points = defaultdict(list)
+    for run in sweep(minvar_grid(), minvar_point, root=MINVAR_DIR):
+        cfg = run.load_config(MinvarPoint)
+        points[cfg.L].append((cfg.index, run.metrics, run.load_arrays()))
+    points = {L: [(m, a) for _, m, a in sorted(rows, key=lambda r: r[0])] for L, rows in points.items()}
+    col = lambda L, key: np.array([m[key] for m, _ in points[L]])
     eta4 = jnp.asarray(spec4.lattice.sublattice_signs(), dtype=jnp.float64)
     sub4 = jnp.asarray(_plaquette(spec4), dtype=jnp.int32)
-
-    E4_opt, V4_opt, M2_4, SA_4, converged4 = [], [], [], [], []
-    P4_opt_mid = None
-    best_mid_dist = 1e9
-    for idx in range(len(P4_init)):
-        opt = minimize_variance(jnp.asarray(P4_init[idx]), spec4)
-        P_o, v_o, e_o = opt.value, opt.objective, opt.aux["energy"]
-        converged4.append(bool(opt.converged))
-        E4_opt.append(float(e_o))
-        V4_opt.append(float(v_o))
-        m2_o, _ = tv_staggered_moments(P_o, eta4)
-        M2_4.append(float(m2_o))
-        SA_4.append(float(tv_subsystem_entropy(P_o, sub4)))
-        if abs(float(e_o) - (-0.5)) < best_mid_dist:
-            best_mid_dist = abs(float(e_o) - (-0.5))
-            P4_opt_mid = np.asarray(P_o)
+    P4_opt = [jnp.asarray(a["P"]) for _, a in points[4]]
+    E4_opt = col(4, "E_opt")
+    M2_4 = [float(tv_staggered_moments(P, eta4)[0]) for P in P4_opt]
+    SA_4 = [float(tv_subsystem_entropy(P, sub4)) for P in P4_opt]
+    P4_opt_mid = np.asarray(P4_opt[int(np.argmin(np.abs(E4_opt + 0.5)))])
 
     # Compute real-space Fock overlaps + IPR for Fig. 2(b) insets
     U_mid = orbitals_from_1rdm(jnp.asarray(P4_opt_mid), 8)
@@ -347,16 +404,16 @@ def compute_ed_and_minvar(force: bool = False):
     ed_probs = np.abs(psi_ed_mid) ** 2
     ed_ipr = float(np.sum(ed_probs**2))
 
-    # System sizes L = 6, 8, 10 for Fig. 1(b)
     out = {
-        "E4_init": E4_init,
-        "V4_init": V4_init,
-        "E4_opt": np.asarray(E4_opt),
-        "V4_opt": np.asarray(V4_opt),
-        "converged4": np.asarray(converged4),
+        "E4_init": col(4, "E_init"),
+        "V4_init": col(4, "V_init"),
+        "E4_opt": E4_opt,
+        "V4_opt": col(4, "V_opt"),
+        "converged4": col(4, "converged"),
+        "starts4": np.array([a["starts"] for _, a in points[4]]),  # (state, start, [variance, steps, converged])
         "M2_4": np.asarray(M2_4),
         "SA_4": np.asarray(SA_4),
-        "EG0_4": EG0_4,
+        "EG0_4": points[4][0][0]["EG0"],
         "E_mid": e_mid_target,
         "SA_mid_g": float(tv_subsystem_entropy(jnp.asarray(P4_opt_mid), sub4)),
         "g_fock_probs": g_probs,
@@ -364,20 +421,14 @@ def compute_ed_and_minvar(force: bool = False):
         "ed_fock_probs": ed_probs,
         "ed_ipr": ed_ipr,
     }
-    for L, n_s in [(6, 5), (8, 4), (10, 3)]:
-        sp = TVLatticeSpec(L, L, J=1.0, V=1.0)
-        taus_l = np.array([0.0, 0.08, 0.2, 0.45, 0.9, 1.8, 3.2])
-        Pi, Ei, Vi, eg0, _ = _sample_it_states(sp, n_seeds=n_s, taus=taus_l, seed0=100 * L)
-        eo_l, vo_l, converged = [], [], []
-        for idx in range(len(Pi)):
-            opt = minimize_variance(jnp.asarray(Pi[idx]), sp)
-            eo_l.append(float(opt.aux["energy"]))
-            vo_l.append(float(opt.objective))
-            converged.append(bool(opt.converged))
-        out[f"E{L}_opt"] = np.asarray(eo_l)
-        out[f"V{L}_opt"] = np.asarray(vo_l)
-        out[f"converged{L}"] = np.asarray(converged)
-        out[f"EG0_{L}"] = eg0
+    for L in (6, 8, 10):  # Fig. 1(b)
+        out |= {
+            f"E{L}_opt": col(L, "E_opt"),
+            f"V{L}_opt": col(L, "V_opt"),
+            f"converged{L}": col(L, "converged"),
+            f"starts{L}": np.array([a["starts"] for _, a in points[L]]),
+            f"EG0_{L}": points[L][0][0]["EG0"],
+        }
 
     np.savez(mv_path, **out)
     print(f"[2611] Figs. 1-2 finished in {time.perf_counter() - t0:.1f}s")
@@ -1096,6 +1147,8 @@ def main():
     parser.add_argument("--force", action="store_true", help="Recompute cached NPZ datasets.")
     parser.add_argument("--cluster", action="store_true", help="Run full cluster-scale sizes (L up to 18, 64k samples).")
     parser.add_argument("--plot-only", action="store_true", help="Plot from cached NPZ files only.")
+    parser.add_argument("--minvar-shard", nargs=2, type=int, metavar=("I", "N"), help="Run shard I of N of the Figs. 1-2 minimum-variance points (one task of a job array).")
+    parser.add_argument("--minvar-collect", action="store_true", help="Rebuild the Figs. 1-2 data from the stored minimum-variance runs and replot from the other caches.")
     parser.add_argument("--iga-shard", nargs=2, type=int, metavar=("I", "N"), help="Run every N-th shard of the cluster iGasampling grid from shard I on (one task of a job array).")
     parser.add_argument("--iga-point", nargs=3, type=float, action="append", metavar=("V", "L", "T"), help="Restrict --iga-shard to these points (repeatable).")
     parser.add_argument("--iga-summary", action="store_true", help="Save the equilibration check of the stored iGasampling shards.")
@@ -1104,6 +1157,9 @@ def main():
     args = parser.parse_args()
 
     with jax.enable_x64():
+        if args.minvar_shard:
+            sweep(minvar_grid(), minvar_point, shard=tuple(args.minvar_shard), root=MINVAR_DIR)
+            return
         if args.iga_shard:
             points = {(V, int(L), T) for V, L, T in args.iga_point or []}
             grid = [c for c in iga_grid() if not points or (c.V, c.L, c.T) in points]
@@ -1116,7 +1172,12 @@ def main():
         if args.krylov_only:
             compute_krylov_figs(exact_spectrum(TVLatticeSpec(4, 4, J=1.0, V=1.0)), force=True, cluster=args.cluster)
             return
-        if args.plot_only:
+        if args.minvar_collect:
+            (DATA_DIR / "minvar_figs1_2.npz").unlink(missing_ok=True)
+            ed, mv = compute_ed_and_minvar()
+            kr = dict(np.load(DATA_DIR / "krylov_figs3_4_8_9_10.npz", allow_pickle=True))
+            cn = dict(np.load(DATA_DIR / "canonical_figs5_6_7_11_12_13_14.npz", allow_pickle=True))
+        elif args.plot_only:
             ed = Spectrum(sectors=[], **np.load(DATA_DIR / "ed_4x4_V1.npz"))
             mv = dict(np.load(DATA_DIR / "minvar_figs1_2.npz", allow_pickle=True))
             kr = dict(np.load(DATA_DIR / "krylov_figs3_4_8_9_10.npz", allow_pickle=True))

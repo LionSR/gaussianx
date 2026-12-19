@@ -33,8 +33,8 @@ def problem(T, *, rescaled=False):
 def run(T, dt, rescaled):
     H, y = problem(T, rescaled=rescaled)
     flow = driver.GroundState(H, y, dt) if T == 0 else driver.FreeEnergy(H, y, dt, T)
-    point = flow.solve(tol=1.0e-8, max_steps=5000)
-    state = point.state
+    point = flow.solve(tol=1.0e-8, max_steps=5000).checked()
+    state = point.value
     E = state.expect(H)
     S = state.entropy()
     assert E - T * S < y.expect(H) - T * y.entropy()

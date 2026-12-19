@@ -258,7 +258,8 @@ def make_fig08_decoherence_rt(grid: hfda.HeavyFermiPolaronGrid) -> None:
     alpha = (d_f / math.pi) ** 2
     gamma_l = hfda.toeplitz_rates(inv_a, r_star, temp).gamma_leading
 
-    # Anchor power laws in [15, 60] and exponentials in [130, 240]
+    # Guide lines: the slopes (alpha, 3 alpha, gamma_l) come from theory; the amplitudes are anchored to our own
+    # curves at t = 30, 50 and 180, so only the slopes are compared with the data.
     t_pl_r = np.linspace(2.0, 85.0, 200)
     t_pl_se = np.linspace(3.0, 150.0, 200)
     c_pl_r = float(np.interp(30.0, times, s_ram)) * (30.0**alpha)
@@ -418,7 +419,9 @@ def _fit_branches_ab(
     a1 = (d_f / math.pi - 1.0) ** 2
     b_a = np.exp(-a0 * (safe_x + np.log1p(-np.exp(-2.0 * safe_x)))) * np.exp(-1j * de * times)
     fb = hfda.bosonization_fb_integral(times, inv_a, r_star)
-    # Normalize fb by a fixed constant matching the visual scale of Fig. 11(e)
+    # The constant 0.25 was chosen by eye against the vertical scale of published Fig. 11(e). The least-squares
+    # coefficient of this basis function absorbs it, so the fitted S(t) does not depend on it; the plotted
+    # n = 1 thermal weight does, and only its temperature dependence (slope) is a comparison.
     b_b = np.exp(-a1 * (safe_x + np.log1p(-np.exp(-2.0 * safe_x)))) * np.exp(-1j * (de + 1.0) * times) * (fb / 0.25)
     mask = times >= t_fit_min
     design = np.column_stack([b_a[mask], b_b[mask]])
@@ -446,6 +449,7 @@ def _fit_branches_c(
     am1 = (d_f / math.pi + 1.0) ** 2
     e0_env = np.exp(-a0 * (safe_x + np.log1p(-np.exp(-2.0 * safe_x))))
     em1_env = np.exp(-am1 * (safe_x + np.log1p(-np.exp(-2.0 * safe_x))))
+    # Same hand-chosen constant 0.25 as in _fit_branches_ab (sets the plotted scale of the bound-state weight).
     fb = hfda.bosonization_fb_integral(times, inv_a, r_star) / 0.25
 
     b_a1 = em1_env * np.exp(-1j * (de - 1.0 + eb) * times)
@@ -511,6 +515,11 @@ def make_fig11_bosonization(grid: hfda.HeavyFermiPolaronGrid) -> None:
         ca1_f.append(abs(cf_a1))
         cb1_f.append(abs(cf_b1))
         cb2_f.append(abs(cf_b2))
+
+    columns = ["T", "CA_d_contact", "CA_d_contact_envelope", "CA_d_two_channel", "CA_d_two_channel_envelope",
+               "CA_e", "CB_e", "CA1_f", "CB1_f", "CB2_f"]
+    series = (t_sweep, ca_d_cont, ca_d_cont_abs, ca_d_2ch, ca_d_2ch_abs, ca_e, cb_e, ca1_f, cb1_f, cb2_f)
+    write_rows(OUT_DIR / "fig11_thermal_weights.csv", [dict(zip(columns, map(float, row))) for row in zip(*series)], columns)
 
     ca_d_cont = np.asarray(ca_d_cont)
     ca_d_cont_abs = np.asarray(ca_d_cont_abs)
@@ -625,8 +634,17 @@ def make_fig12_thermal_weights(grid: hfda.HeavyFermiPolaronGrid) -> None:
                     gam, amp = _fit_exp_rate(times, s_t, t_lo, t_hi)
                 ax.semilogy(times, amp * np.exp(-gam * times), color="#222222", ls="--", lw=1.1)
                 ax.plot([0.0], [amp], "o", color="#2e7d32", mec="#666666", ms=6.2, clip_on=False, zorder=6)
+        # Schematic guide: the level 0.16 is copied from the published figure and is not computed here.
         ax.axhline(0.16, color="#888888", ls="-.", lw=1.2)
-        ax.text(49.0, 0.172, r"$m_{\mathrm{imp}} < \infty$ (finite $Z$)", ha="right", fontsize=8.4, color="#555555")
+        ax.text(
+            29.5,
+            0.153,
+            r"$m_{\mathrm{imp}} < \infty$ (finite $Z$)" + "\nlevel copied from the paper",
+            ha="left",
+            va="top",
+            fontsize=7.8,
+            color="#555555",
+        )
         ax.set_xlim(0.0, 50.0)
         ax.set_ylim(0.08, 1.05)
         ax.set_yticks([0.1, 0.2, 0.5, 1.0])
@@ -906,8 +924,9 @@ def make_fig19_high_freq_tail() -> None:
     s_t = np.asarray(hfda.heavy_polaron_ramsey(grid_hf, inv_a=-4.0, r_star=0.0, temperature=0.01, times=times, inv_a_init=-0.5))
 
     w_log = np.geomspace(0.5, 190.0, 260)
-    # Adaptive Gaussian broadening sigma(w) = max(0.14, 0.03 * w) averages over discrete UV box modes
-    # while leaving smooth power-law tails invariant to < 0.2%.
+    # Adaptive Gaussian broadening sigma(w) = max(0.14, 0.03 * w) averages over discrete UV box modes.
+    # The saved fig19_high_freq_tail.csv gives FDA-OPE differences of 0.2%-24% for omega >= 0.79 and a
+    # factor of 3 at omega = 0.5, where the OPE tail does not apply.
     a_fda = np.empty_like(w_log)
     for i, wv in enumerate(w_log):
         sig = max(0.14, 0.03 * float(wv))

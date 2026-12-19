@@ -2,7 +2,7 @@
 
 How does a trapped ion’s spin respond when it can set the whole chain in motion? We compare nine figures from Q.-X. Mei et al., *Experimental Realization of the Rabi–Hubbard Model with Trapped Ions*, Phys. Rev. Lett. **128**, 160504 (2022) ([arXiv:2110.03227](https://arxiv.org/abs/2110.03227)).
 
-**◐ Shorter chains.** In [Fig. S5](fig_s5_dmrg_scaling.pdf) the [stored calculation](qpt_uniform_scaling.csv) reaches 24 ions. The paper reaches 30. The 16-ion curves in [Fig. 3(h–i)](fig_main3_dynamics.pdf) and the baselines in [Fig. S7](fig_s7_adiabatic_quench.pdf) add theory to experimental panels.
+[Fig. S5](fig_s5_dmrg_scaling.pdf) reads the [stored uniform chains](qpt_uniform_scaling.csv), their [crossings](qpt_uniform_crossings.csv) and a [bond-dimension check](qpt_uniform_bond_check.csv); the comparison with the paper is in its [benchmark record](../../docs/benchmarks/electron_phonon/mei_2022_rabi_hubbard.yml). The 16-ion curves in [Fig. 3(h–i)](fig_main3_dynamics.pdf) and the baselines in [Fig. S7](fig_s7_adiabatic_quench.pdf) add theory to experimental panels.
 
 ## Physical model and library architecture
 
@@ -40,59 +40,15 @@ python benchmarks/rabi_hubbard/reproduce_2110_03227.py --suite plot
 
 All calculations are cached under `benchmarks/rabi_hubbard/runs/` via `gaussianx.experiment.cache_or_run` (untracked in git). The script emits CSV tables in this directory, 9 dedicated 1-to-1 publication PDFs (`fig_main2_qpt.pdf`, `fig_main3_dynamics.pdf`, `fig_s2_mode_calibration.pdf`, `fig_s5_dmrg_scaling.pdf`, `fig_s6_individual_sizes.pdf`, `fig_s7_adiabatic_quench.pdf`, `fig_s8_cutoff_convergence.pdf`, `fig_s9_collective_modes.pdf`, `fig_s10_holstein_primakoff.pdf`), and 240-DPI gallery WebPs under `docs/assets/benchmarks/mei_2022_rabi_hubbard/`.
 
-Measured runtime on Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`): `--suite supplement` finishes in `650.0 s` (`N=24` uniform NGSMPS `66.8 s`; `N=4` local $n_{\mathrm{cut}}=10$ Fock `54.0 s`; `N=4` local $n_{\mathrm{cut}}=8$ with exact $S(t)$ `37.5 s`; `N=2` exact Fock adiabatic ramp `0.9 s`); `N=16` zero-cutoff TD-NGSMPS takes `66.8 s` ($\chi=16, 1\,\mathrm{kHz}$) and `174.5 s` ($\chi=24, 6\,\mathrm{kHz}$); `--suite plot` renders all 9 PDFs and WebPs from cached CSVs in `14.7 s`.
-
 </details>
 
-## Quantitative summary
+## Results
 
-<a id="1-calibrated-171mathrmyb-chains-and-exact-gaussianxfock-validation"></a>
+The numbers, the comparison with each figure and the limits are in the [benchmark record](../../docs/benchmarks/electron_phonon/mei_2022_rabi_hubbard.yml), which is the single source for them. The data files in this directory are:
 
-### From ion spacings to normal modes
-
-For six ions, compare the vibrational frequencies inferred from the trap geometry with the [measured spectrum in Fig. S2](fig_s2_mode_calibration.pdf). On a shorter chain, an explicit phonon basis gives an independent check.
-
-<details>
-<summary>Calibration and the two- and four-ion checks</summary>
-
-- **Mode calibration (`SM Fig. S2`, `mode_calibration_s2.csv`):** For the SM Fig. S2 $N = 6$ chain ($\Delta z = (5.910, 5.142, 4.983, 5.142, 5.910)\,\mu\mathrm{m}$, $\omega_x/2\pi = 2.47244\,\mathrm{MHz}$), the second-order RWA transverse phonon matrix produces `2.35128, 2.38509, 2.41492, 2.43936, 2.45873, 2.47244 MHz` (counter-rotating RWA downshifts `-0.52 kHz` at $k = 0$ and `-0.64 kHz` at $k = 5$). Across all calibrated $N \in \{2, 4, 6, 10, 14, 16\}$ chains, local frequencies $\omega_i$ and collective detunings $\delta_k$ reproduce SM Sec. VI.A to $\le 0.144\,\mathrm{kHz}$ ($N = 16$ measured lab modes match to $< 0.49\,\mathrm{kHz}$).
-- **Equilibrium QPT vs. Fock ED (`exact_qpt_n2_n4.csv`):**
-  - On calibrated $N = 2$ ($g_c^{\mathrm{mf}}/2\pi = 3.789\,\mathrm{kHz}$, collective Fock cutoffs `(56, 8)`), $\mathbb{Z}_2$-projected NGSMPS matches exact Fock energies to relative error `1.46e-8` ($0.4\,g_c^{\mathrm{mf}}$) through `4.50e-6` ($2.0\,g_c^{\mathrm{mf}}$, where $\bar{n}_0 = 25.06$ and $|C_{01}| = 0.9346$ vs. exact `0.9346`). At $1.4\,g_c^{\mathrm{mf}}$, exact collective Fock and zero-cutoff NGSMPS give $|C_{01}| 2^{1/4} = 0.851$, whereas truncating local phonons at the paper's DMRG cutoff $n_{\mathrm{cut}} = 10$ gives `0.784` (matching published Fig. 2(f) & SM Fig. S6(a)).
-  - On uniform $N = 4$ at $1.4\,g_c^{\mathrm{mf}}$ ($\bar{n}_0 = 18.86$), zero-cutoff NGSMPS reaches `-541.84 rad/ms`, strictly below 24-phonon truncated Fock ED (`-538.15 rad/ms`).
-
-</details>
-
-<a id="2-equilibrium-quantum-phase-transition-fig-2-sm-figs-s5–s7"></a>
-
-### Where do the correlations cross?
-
-Compare [calibrated chains](fig_main2_qpt.pdf) with [uniform chains](fig_s5_dmrg_scaling.pdf). On uniform chains the scaled correlations cross near 1.038 times the mean-field coupling. The paper gives about 1.03.
-
-<details>
-<summary>Scaling, trap drift and the slow quench</summary>
-
-- **Uniform chain scaling (`SM Fig. S5`, `qpt_uniform_scaling.csv`):** On the $\mathbb{Z}_2$-symmetric branch (`z2_symmetric=True`, $\chi = 24$) for $N \in \{2, 4, 6, 8, 10, 12, 16, 20, 24\}$, $|C_{\mathrm{center}}|\,N^{1/4}$ crosses cleanly at $g_c/g_c^{\mathrm{mf}} \approx 1.038$ (`0.1083–0.1135` across $N = 8\text{–}24$ at `1.04`, vs. published `1.03`), and $|C_{N/4, 3N/4}|\,N^{1/4}$ collapses onto one master curve vs. $N^{1/\nu}(g - g_c)/g_c^{\mathrm{mf}}$ ($\beta = 1/8, \nu = 1$).
-- **Calibrated chains & trap-drift bands (`Fig. 2`, `SM Fig. S6`, `qpt_exp_n10_pairs.csv`, `qpt_exp_sizes_bands.csv`):** On $N = 10$ ($g_c^{\mathrm{mf}}/2\pi = 4.754\,\mathrm{kHz}$), all five pairs ($d = 1\text{–}5$) rise past $1.03\,g_c^{\mathrm{mf}}$ (`0.654, 0.513, 0.403, 0.190, 0.089` at $6.0\,\mathrm{kHz}$). Across $N \in \{2, 6, 10, 14, 16\}$, $\pm 300\,\mathrm{Hz}$ trap-frequency shift bands bracket the sharpening transition curve in every individual panel.
-- **Adiabaticity test (`SM Fig. S7`, `adiabatic_quench_s7.csv`, `adiabatic_quench_n2_fock.csv`):** Along the forward-and-reverse exponential ramp ($0\to 1\to 2\,\mathrm{ms}$, $g_{\mathrm{peak}}/2\pi = 5.40, 5.20, 5.18, 5.06\,\mathrm{kHz}$), instantaneous ground-state $\langle\overline{\sigma_z}\rangle$ returns symmetrically to `-1.000`. Exact unitary $N = 2$ Fock evolution (`cuts = (48, 8)`, tail `6.85e-11`) peaks at `-0.454` (`-0.525` at $1000\,\mu\mathrm{s}$) and returns cleanly to `-1.0000` at $2000\,\mu\mathrm{s}$, isolating motional dephasing as the source of the experimental reversal asymmetry.
-
-</details>
-
-<a id="3-real-time-dynamics-cutoff-convergence-collective-modes--hp-breakdown-fig-3-sm-figs-s8–s10"></a>
-
-### How long can we follow a spin flip?
-
-[Fig. 3](fig_main3_dynamics.pdf) follows the first 400 μs. In the 16-ion prediction at $g/2\pi=6$ kHz, the spin entropy reaches 4.32 bits, close to the 4.585 bits that a bond of size 24 can carry. The [trajectory](td_ngsmps_n16.csv) shows a maximum relative energy drift of 3.25%.
-
-<details>
-<summary>Compare energy drift and spin dynamics by size and coupling</summary>
-
-| System | $g / 2\pi$ [kHz] | Method | Runtime | $\max\lvert \Delta E\rvert$ [rad/ms] | Key observables |
-|---|---:|---|---:|---:|---|
-| $N = 2$ | $2.0$ | Exact Fock `(8,8)` vs. TD-NGSMPS ($\chi=8$) | `1.7 s` / `7.0 s` | `1.47e-4` | $\mathrm{RMS}\lvert \Delta\langle\sigma_z^1\rangle\rvert = 1.0 \times 10^{-4}$; $\max\langle a_1^\dagger a_1\rangle = 0.019$ |
-| $N = 2$ | $7.0$ | Exact Fock `(12,12)` vs. TD-NGSMPS ($\chi=8$) | `1.5 s` / `5.3 s` | `3.23e-2` | $\mathrm{RMS}\lvert \Delta\langle\sigma_z^1\rangle\rvert = 0.0437$; $\max S = 1.46\,\mathrm{bits} > N/2$; $\max\langle a_1^\dagger a_1\rangle = 0.229 / 0.231$ |
-| $N = 4$ | $1.0$ | Exact Fock `(4,8,5,4)` & local $n_{\mathrm{cut}}=6$ vs. TD-NGSMPS | `3.9 s` / `12.0 s` / `11.8 s` | `1.24e-4` | $\mathrm{RMS}\lvert \Delta\langle\sigma_z\rangle\rvert \le 2\times 10^{-4}$; $\max S = 0.366\,\mathrm{bits}$; HP stable ($\max\mathrm{Re}\,\lambda = 0$) |
-| $N = 4$ | $6.0$ | Local $n_{\mathrm{cut}}=6, 8, 10$ vs. collective `(5,28,7,5)` & TD-NGSMPS | `14.8–54.0 s` / `22.5 s` / `11.4 s` | `4.56e-2` | $S(400\,\mu\mathrm{s}) = 5.13\,\mathrm{bits}$ ($n_{\mathrm{cut}}=8$); $\max\bar{n}_1 = 8.03 / 8.27$; HP unstable ($\max\mathrm{Re}\,\lambda = 31.34\,\mathrm{ms}^{-1}$) |
-| $N = 16$ | $1.0$ | Zero-cutoff TD-NGSMPS ($\chi=16$) | `66.8 s` | `9.80e-3` | $\langle\sigma_z^1\rangle \in [0.997, 1.000]$, $\langle\sigma_z^8\rangle \in [0.951, 1.000]$, $\max\bar{n}_5 = 0.13$, HP stable |
-| $N = 16$ | $6.0$ | Zero-cutoff TD-NGSMPS ($\chi=24$) | `174.5 s` | `3.26` (`3.25%` of $E_0$) | $\langle\sigma_z^1\rangle: 1 \to 0.62\text{–}0.67$; $\langle\sigma_z^8\rangle: 1 \to 0.018$ by $60\,\mu\mathrm{s}$; $\max\bar{n}_5 = 11.18$, $\max\bar{n}_6 = 3.94$, $\max N_{\mathrm{ph}} = 15.64$; HP unstable ($\max\mathrm{Re}\,\lambda = 31.04\,\mathrm{ms}^{-1}$) |
-
-</details>
+- `mode_calibration_s2.csv`: normal modes of the calibrated chains (SM Fig. S2).
+- `exact_qpt_n2_n4.csv`: NGSMPS against exact Fock on two and four ions.
+- `qpt_uniform_scaling.csv`: the uniform chains of SM Fig. S5, with the energies of both NGSMPS frames (the $\mathbb{Z}_2$-symmetric one and the symmetry-broken one projected onto the even sector); the figure uses the lower one at each point. Also `qpt_uniform_crossings.csv`, `qpt_uniform_bond_check.csv` and `qpt_uniform_summary.json` (crossings, bond and seed checks, iteration counts, and the coupling from which the projected frame is lower, per chain length).
+- `qpt_exp_n10_pairs.csv`, `qpt_exp_sizes.csv` and `qpt_exp_sizes_bands.csv`: the calibrated chains of Fig. 2 and SM Fig. S6.
+- `adiabatic_quench_s7.csv` and `adiabatic_quench_n2_fock.csv`: SM Fig. S7.
+- `exact_dynamics_n2.csv`, `exact_dynamics_n4.csv`, `exact_dynamics_n4_cutoff_s8.csv`, `td_ngsmps_n2.csv`, `td_ngsmps_n4.csv`, `td_ngsmps_n16.csv`, `td_ngsmps_n16_collective.csv` and `hp_dynamics_n4_n16.csv`: Fig. 3 and SM Figs. S8–S10.

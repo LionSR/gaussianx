@@ -457,6 +457,11 @@ def random_mps(
     for k in range(N - 1, 0, -1):
         chis[k] = min(chis[k], chis[k + 1] * dims[k])
 
+    # Gaussian entries give E<psi|psi> = prod_k (1 + is_complex) d_k chi_{k+1}, which overflows past
+    # a few hundred sites. Power-of-two scales whose running sum tracks log2 of that product keep the
+    # norm O(1) and leave the normalized state bitwise unchanged.
+    log2_norm = np.cumsum(0.5 * np.log2((1 + is_complex) * np.asarray(dims) * np.asarray(chis[1:])))
+    shifts = np.diff(np.round(log2_norm), prepend=0.0)
     arrays: list[np.ndarray] = []
     for k in range(N):
         if k == 0:
@@ -470,7 +475,7 @@ def random_mps(
             if is_complex
             else rng.normal(size=shape)
         )
-        arrays.append(arr)
+        arrays.append(arr * 2.0 ** -shifts[k])
 
     mps = qtn.MatrixProductState(arrays, shape="lrp")
     mps.canonicalize(0, inplace=True)

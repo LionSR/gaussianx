@@ -351,8 +351,8 @@ def run_part2_inclusion_and_quench():
     model_plus = holstein.nearest_neighbor(shape, omega_b, g_plus)
 
     # 1. Solve the uniform paired equilibrium via `uniform.relax` (and confirm stationarity):
-    pt_u = uni.relax(model_minus, T, pairing=0.1, dt=0.02, tol=1e-10, max_steps=30_000)
-    state_u = pt_u.state
+    pt_u = uni.relax(model_minus, T, pairing=0.1, dt=0.02, tol=1e-10, max_steps=30_000).checked()
+    state_u = pt_u.value
     # Verify common-domain relation D_b == ω_b exp(s) / T at stationarity:
     db_domain = omega_b * jnp.exp(state_u.squeeze) / T
     domain_gap_eq = float(jnp.max(jnp.abs(state_u.D_b - db_domain)))
