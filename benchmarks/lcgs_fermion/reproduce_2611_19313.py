@@ -159,19 +159,21 @@ def iga_grid() -> list[IgaShard]:
 
 
 def load_igasampling_point(V: float, L: int, T: float) -> dict:
-    """Pool the stored shards of one point after discarding the first half of every chain as burn-in.
+    """Pool the stored shards of one point (those of the longest chains) after discarding the first half of every chain.
 
     `M2_err` is the autocorrelation-aware error of `netket.stats.statistics` on the binned chains; `U4` and its
     error use the chain means (leave-one-chain-out jackknife). `tau_bins` and `R_hat` diagnose the chains.
     """
     from netket.stats import statistics
 
-    shards = [
-        run.load_arrays() for run in runs(IGA_DIR)
+    found = [
+        (c.steps, run) for run in runs(IGA_DIR)
         if run.complete and (c := run.load_config(IgaShard)).V == V and c.L == L and abs(c.T - T) < 1e-9
     ]
-    if not shards:
+    if not found:
         raise FileNotFoundError(f"no iGasampling shards for V={V:g} L={L} T={T:.3f}; run --iga-shard first")
+    longest = max(steps for steps, _ in found)
+    shards = [run.load_arrays() for steps, run in found if steps == longest]
     m2 = np.concatenate([d["m2"][:, d["m2"].shape[1] // 2 :] for d in shards])
     m4 = np.concatenate([d["m4"][:, d["m4"].shape[1] // 2 :] for d in shards])
     st = statistics(m2)
@@ -196,14 +198,14 @@ def igasampling_equilibration() -> dict:
     for run in runs(IGA_DIR):
         if run.complete:
             cfg = run.load_config(IgaShard)
-            points[cfg.V, cfg.L, cfg.T].append((cfg, run.load_arrays()["m2"]))
+            points[cfg.V, cfg.L, cfg.T, cfg.steps].append((cfg, run.load_arrays()["m2"]))
     out = {}
-    for (V, L, T), shards in sorted(points.items()):
+    for (V, L, T, steps), shards in sorted(points.items()):
         tail = np.concatenate([m[:, m.shape[1] // 2 :] for _, m in shards])
         m2 = tail.mean(axis=1)
         ordered = np.concatenate([np.arange(c.chains) < c.chains // 2 for c, _ in shards])
         mean = lambda x: f"{x.mean():.4f} ± {x.std(ddof=1) / np.sqrt(x.size):.4f}"
-        out[f"V{V:g}_L{L}_T{T:.3f}"] = {
+        out[f"V{V:g}_L{L}_T{T:.3f}_steps{steps}"] = {
             "chains": int(tail.shape[0]),
             "sweeps": round(shards[0][0].steps / L**2, 1),
             "M2_ordered": mean(m2[ordered]),
