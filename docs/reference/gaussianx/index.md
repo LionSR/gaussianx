@@ -15,6 +15,8 @@ Follow the [Bose–Hubbard example](../../user_guide/new_model.ipynb#bose-hubbar
 <div class="api-index" markdown="1">
 
 - **Build a model** [models](models/index.md) [operator](operator/index.md) [lattice](lattice.md)
+- **Filter periodic fermions** [Ising momentum pairs and traces](models/ising_filter.md) [cosine filter](observable/spectra.md) [positive spectral estimates](observable/tilted_filter.md)
+- **Sample configurations** [Metropolis–Hastings](driver/mcmc.md) [diagnostics](observable/mcmc.md) [pair updates](models/filter_sampling.md)
 - **Choose a state** [vqs](vqs/index.md) [gaussian](gaussian/index.md) [transformations](transformations/index.md)
 - **Solve and evolve** [driver](driver/index.md) [minimizers](minimizers/index.md) [solvers](solvers.md) [results](results.md) [dynamics](dynamics.md)
 - **Measure and check** [observable](observable/index.md) [fock](fock/index.md) [ed](ed/index.md) [tn](tn/index.md)
