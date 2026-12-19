@@ -416,15 +416,15 @@ def solve_two_point_ness(
 ) -> Array:
     r"""Solve the exact two-point non-equilibrium steady state $\mathcal{L}_2(C) + \mathrm{diag}(\Gamma^+) = 0$.
 
-    Uses an exact dense Kronecker linear solve for $L \le 24$ and matrix-free
-    `lineax.GMRES` for $L > 24$. Requires at least one boundary reservoir with
+    Uses an exact dense Kronecker linear solve for $L \le 48$ and matrix-free
+    `lineax.GMRES` for $L > 48$. Requires at least one boundary reservoir with
     $\Gamma_j^+ + \Gamma_j^- > 0$ so the steady state is unique.
     """
     n = params.n_sites
     cdtype = jnp.result_type(params.h, params.gamma, jnp.complex128)
     rhs = -jnp.diag(params.gamma_plus.astype(cdtype))
 
-    if n <= 24:
+    if n <= 48:
         # Exact dense Kronecker representation of L_2 on C^{L x L}
         eye_n = jnp.eye(n, dtype=cdtype)
         g_tot = (params.gamma + params.gamma_plus + params.gamma_minus).astype(cdtype)
