@@ -764,7 +764,7 @@ def flat_band_disorder_gap(
     for `n_samples` uniform random on-site chemical potentials $\mu_j \in [-W, +W]$
     ($W = \text{disorder\_strength}$, unperturbed gap $\Delta_0 = 2.0$).
 
-    For small tori ($L_x L_y \le 256$) or `method="dense"`, uses exact dense `eigvalsh`;
+    For small tori ($L_x L_y \le 225$) or `method="dense"`, uses exact dense `eigvalsh`;
     for larger tori (up to $L_x = L_y = 100$ on CPU) or `method="fft_lanczos"`, uses
     $O(N^2 \log N)$ matrix-free 2D-FFT products with
     :func:`gaussianx.geometry.krylov.eigsh` on $H_{\mathrm{dis}}^2$.
@@ -854,8 +854,9 @@ def boundary_hopping_amplitudes(
     r"""Real-space boundary Hamiltonian hopping amplitudes $|[H_\infty^R]_{1, 1+y}|$ (`1405.0447` Fig. 10).
 
     Evaluates the right-edge boundary Hamiltonian matrix $\hat H_\infty^R(k_y) = 2\arctan(\hat\Sigma_\infty^R(k_y))$
-    on `Ny` momenta (using `"APBC"` by default to avoid exact divergence at $k_y = 0$)
-    and inverse-Fourier transforms to real space, exhibiting the analytical $\ln(y)/y$
+    on `Ny` momenta (`"APBC"` by default; with `"PBC"` the $k_y = 0$ term, the inter-edge
+    Majorana mode, is exactly zero, so both are well defined) and inverse-Fourier
+    transforms to real space, exhibiting the analytical $\ln(y)/y$
     algebraic tail of chiral GfPEPS (`1405.0447` App. C).
     """
     spec = state.cylinder_entanglement_spectrum(
