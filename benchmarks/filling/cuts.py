@@ -20,7 +20,8 @@ def model(g):
 @cache
 def sc(g, T, nu):
     m = model(g)
-    state, mu, steps, residual = filling.solve(m, T, nu, tol=1.0e-9)
+    found = filling.solve(m, T, nu, tol=1.0e-9).checked()
+    state, mu = found.value
     mu, data = jax.device_get((mu, filling.observables(state, m, T)))
     obs = {key: float(v) for key, v in data.items()}
     if abs(obs["filling"] - nu) > 1e-8:
@@ -31,8 +32,8 @@ def sc(g, T, nu):
         "nu": nu,
         "mu": float(mu),
         **obs,
-        "iterations": steps,
-        "residual": residual,
+        "iterations": found.steps,
+        "residual": found.residual,
     }
 
 
@@ -45,7 +46,7 @@ def cut(g, T, nu, delta=0.001):
 
 def coexistence(g=5.0, T=0.2):
     m = model(g)
-    state, _, _ = cdw.solve(m, T)
+    state = cdw.solve(m, T).checked().value
     f_cdw = float(cdw.observables(state, m, T)["free_energy"])
 
     def mismatch(nu):

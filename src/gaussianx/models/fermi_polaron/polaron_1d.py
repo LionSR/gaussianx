@@ -407,33 +407,12 @@ def solve_1d_polaron(
     X_init: Array | None = None,
     tol: float = 1e-11,
     max_iter: int = 1200,
-    multi_seed: bool = False,
 ) -> Polaron1DSolution:
     """Solve for the 1D LLP Fermi polaron ground state at momentum `H.Q`."""
     X_fs = H.fermi_sea_orbitals(dtype=jnp.float64)
-    if X_init is None:
-        seeds = [X_fs]
-        if multi_seed and abs(float(H.Q)) > 0.5 * H.k_F:
-            idx = H.fermi_sea_indices
-            shift = 1 if float(H.Q) > 0 else -1
-            shifted = np.clip(idx + shift, 0, H.n_modes - 1)
-            if len(np.unique(shifted)) == H.N:
-                seeds.append(
-                    jnp.zeros((H.n_modes, H.N), dtype=jnp.float64)
-                    .at[shifted, jnp.arange(H.N)]
-                    .set(1.0)
-                )
-    else:
-        seeds = [jnp.asarray(X_init, dtype=jnp.float64)]
-
-    best = None
-    for seed in seeds:
-        sol_m = _solve_1d_rcg_kernel(H, seed, float(tol), int(max_iter))
-        E_val = float(sol_m.value)
-        if best is None or E_val < best[3]:
-            best = (sol_m.x, 0.5 * float(sol_m.gradient), int(sol_m.steps), E_val)
-
-    Xs, res, its, E_val = best
+    X0 = X_fs if X_init is None else jnp.asarray(X_init, dtype=jnp.float64)
+    sol = _solve_1d_rcg_kernel(H, X0, float(tol), int(max_iter))
+    Xs, E_val = sol.x, float(sol.value)
     Gamma = Xs @ Xs.T
     P_f = float(jnp.dot(H.k, jnp.sum(Xs * Xs, axis=1)))
     R = float(residue(Xs, X_fs))
@@ -445,8 +424,8 @@ def solve_1d_polaron(
         E_rel=E_val - H.E_FS,
         P_f=P_f,
         residue=R,
-        residual=res,
-        iters=its,
+        residual=0.5 * float(sol.gradient),
+        iters=int(sol.steps),
     )
 
 

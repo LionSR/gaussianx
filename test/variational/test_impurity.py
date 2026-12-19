@@ -25,7 +25,7 @@ def vacuum():
 def test_decoupled_limits():
     k, g, _ = model()
     for coupling, gap in [(0 * g, 0.4), (g, 0.0)]:
-        state, _ = sb.stationary(k, coupling, gap, 0 * k)
+        state = sb.stationary(k, coupling, gap, 0 * k).value
         E, mx, N_perp, squeezing = sb.observables(state, k, coupling, gap)
         assert_allclose(E, -gap / 2 - jnp.sum(coupling**2 / k) / 4)
         assert_allclose(mx, jnp.exp(-jnp.sum((coupling / k) ** 2) / 2))
@@ -71,7 +71,7 @@ def test_fock_space_energy_and_tangent_residual():
 
 def test_imaginary_time_flow_reaches_the_fixed_point():
     k, g, Delta = model()
-    target, _ = sb.stationary(k, g, Delta, 0 * k)
+    target = sb.stationary(k, g, Delta, 0 * k).value
     final, history = sb.relax(vacuum(), k, g, Delta, 0.25, samples=40, stride=40)
     assert jnp.all(jnp.diff(history[:, 0]) < 1e-15)
     assert history[-1, 3] < 1e-12
@@ -83,7 +83,7 @@ def test_imaginary_time_flow_reaches_the_fixed_point():
 def test_rotating_step_tangent_matches_dense_real_time():
     """Nonstationary, squeezed, nonzero momentum; undo the rotation of both axes."""
     k, g, Delta = model()
-    (d, G), _ = sb.stationary(k, g, Delta, 0 * k)
+    d, G = sb.stationary(k, g, Delta, 0 * k).value
     assert G[0, 1] > 0
     state = d + 0.12, G
     eye = jnp.eye(N)

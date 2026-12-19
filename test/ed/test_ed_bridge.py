@@ -1028,8 +1028,10 @@ def test_live_quspin_hubbard_and_spin_match_fock():
         e_ref, _ = fock.ground_state(
             fock.compile_operator(H_hub, fock.FermionFock(8, (2, 2)))
         )
-        e_qs, _ = quspin_ground_state(H_hub, n_particles=(2, 2), kblock=0)
-        np.testing.assert_allclose(e_qs, e_ref, atol=1e-10)
+        # The half-filled four-site ring is an open shell: its ground state has momentum pi (kblock=2).
+        sectors = [quspin_ground_state(H_hub, n_particles=(2, 2), kblock=k)[0] for k in range(4)]
+        assert int(np.argmin(sectors)) == 2
+        np.testing.assert_allclose(sectors[2], e_ref, atol=1e-10)
 
         H_tfim = SpinHamiltonian.tfim_chain(4, J=1.0, g=0.9)
         e_s_ref, _ = fock.ground_state(fock.compile_operator(H_tfim, fock.SpinFock(4)))

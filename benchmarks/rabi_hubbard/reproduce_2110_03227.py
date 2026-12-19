@@ -62,6 +62,7 @@ REPO_ROOT = BENCH_DIR.parents[1]
 ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "mei_2022_rabi_hubbard"
 RUNS_ROOT = BENCH_DIR / "runs"
 
+from calibrated_chains import rabi_hubbard_dynamics_experiment, rabi_hubbard_qpt_experiment
 
 from gaussianx import fock, plotting
 from gaussianx.experiment import Choice, Config, Resources, cache_or_run, run_cli, write_rows
@@ -297,7 +298,7 @@ def _run_exact_qpt(task: ExactQPTCheckTask) -> dict[str, Any]:
     t0 = time.perf_counter()
     N = task.n_sites
     base = (
-        rh.rabi_hubbard_qpt_experiment(2, 0.0)
+        rabi_hubbard_qpt_experiment(2, 0.0)
         if N == 2
         else rh.rabi_hubbard_uniform_chain(N, 0.0)
     )
@@ -344,7 +345,7 @@ def _run_exact_qpt(task: ExactQPTCheckTask) -> dict[str, Any]:
 
 def _run_exact_dynamics(task: ExactDynamicsTask) -> dict[str, Any]:
     t0 = time.perf_counter()
-    sys_rh = rh.rabi_hubbard_dynamics_experiment(task.n_sites, TWO_PI * task.g_khz)
+    sys_rh = rabi_hubbard_dynamics_experiment(task.n_sites, TWO_PI * task.g_khz)
     res = rh.exact_rabi_hubbard_fock_dynamics(
         sys_rh,
         t_max=task.t_max,
@@ -400,7 +401,7 @@ def _run_exact_dynamics(task: ExactDynamicsTask) -> dict[str, Any]:
 
 def _run_hp(task: HolsteinPrimakoffTask) -> dict[str, Any]:
     t0 = time.perf_counter()
-    sys_rh = rh.rabi_hubbard_dynamics_experiment(task.n_sites, TWO_PI * task.g_khz)
+    sys_rh = rabi_hubbard_dynamics_experiment(task.n_sites, TWO_PI * task.g_khz)
     times = np.linspace(0.0, task.t_max, task.n_steps + 1)
     res = rh.holstein_primakoff_dynamics(sys_rh, times)
     sz = np.asarray(res.sigma_z)
@@ -503,7 +504,7 @@ def _run_uniform_qpt(task: UniformQPTChainTask) -> dict[str, Any]:
 
 def _run_qpt_exp_n10(task: CalibratedQPTN10Task) -> dict[str, Any]:
     t0 = time.perf_counter()
-    base = rh.rabi_hubbard_qpt_experiment(10, 0.0, trap_shift_khz=task.trap_shift_khz)
+    base = rabi_hubbard_qpt_experiment(10, 0.0, trap_shift_khz=task.trap_shift_khz)
     gc = base.g_c_mf
     # Exact Fig. 2(a-e) 0-based ion pairs for N=10
     pairs = ((4, 5), (3, 5), (3, 6), (2, 6), (2, 7))
@@ -536,9 +537,9 @@ def _run_qpt_exp_n10(task: CalibratedQPTN10Task) -> dict[str, Any]:
 def _run_qpt_exp_size(task: CalibratedQPTSizeTask) -> dict[str, Any]:
     t0 = time.perf_counter()
     N = task.n_sites
-    base_nom = rh.rabi_hubbard_qpt_experiment(N, 0.0, trap_shift_khz=0.0)
+    base_nom = rabi_hubbard_qpt_experiment(N, 0.0, trap_shift_khz=0.0)
     gc_nom = base_nom.g_c_mf
-    base = rh.rabi_hubbard_qpt_experiment(N, 0.0, trap_shift_khz=task.trap_shift_khz)
+    base = rabi_hubbard_qpt_experiment(N, 0.0, trap_shift_khz=task.trap_shift_khz)
     scale = float(N) ** (2.0 * BETA_OVER_NU)
     mid_l, mid_r = N // 2 - 1, N // 2
     rows: list[dict[str, Any]] = []
@@ -575,7 +576,7 @@ def _run_qpt_exp_size(task: CalibratedQPTSizeTask) -> dict[str, Any]:
 def _run_adiabatic_gs(task: AdiabaticQuenchGSTask) -> dict[str, Any]:
     t0 = time.perf_counter()
     N = task.n_sites
-    base = rh.rabi_hubbard_qpt_experiment(N, 0.0, trap_shift_khz=task.trap_shift_khz)
+    base = rabi_hubbard_qpt_experiment(N, 0.0, trap_shift_khz=task.trap_shift_khz)
     tau = 1.0
     norm_e = 1.0 - np.exp(-1.0)
     # Sample dense times near the critical region and peak (0..1000 us)
@@ -618,12 +619,12 @@ def _run_adiabatic_gs(task: AdiabaticQuenchGSTask) -> dict[str, Any]:
 
 def _run_adiabatic_n2_fock(task: AdiabaticQuenchN2FockTask) -> dict[str, Any]:
     t0 = time.perf_counter()
-    s2_base = rh.rabi_hubbard_qpt_experiment(2, 0.0, trap_shift_khz=task.trap_shift_khz)
+    s2_base = rabi_hubbard_qpt_experiment(2, 0.0, trap_shift_khz=task.trap_shift_khz)
     cuts = tuple(int(c) for c in task.mode_cutoffs)
-    space, H0_op, _, V_modes = rh._build_rabi_hubbard_fock_operator(
+    space, H0_op, _, V_modes = rh.rabi_hubbard_fock_operator(
         s2_base.with_g(0.0), mode_basis="collective", mode_cutoffs=cuts
     )
-    _, H1_op, _, _ = rh._build_rabi_hubbard_fock_operator(
+    _, H1_op, _, _ = rh.rabi_hubbard_fock_operator(
         s2_base.with_g(1.0), mode_basis="collective", mode_cutoffs=cuts
     )
     d_spin, d_bos = 4, cuts[0] * cuts[1]
@@ -655,7 +656,7 @@ def _run_adiabatic_n2_fock(task: AdiabaticQuenchN2FockTask) -> dict[str, Any]:
     max_tail = 0.0
     for k in range(int(task.n_steps) + 1):
         t_ms = k * dt_step
-        sz, _, _, _, ncol, tail, _ = rh._fock_observables(psi, 2, cuts, V_modes, "collective")
+        sz, _, _, _, ncol, tail, _ = rh.rabi_hubbard_fock_observables(psi, 2, cuts, V_modes, "collective")
         max_tail = max(max_tail, float(tail))
         rows.append(
             {
@@ -676,7 +677,7 @@ def _run_adiabatic_n2_fock(task: AdiabaticQuenchN2FockTask) -> dict[str, Any]:
 
 def _run_td_ngsmps(task: TDNGSMPSDynamicsTask) -> dict[str, Any]:
     t0 = time.perf_counter()
-    sys_rh = rh.rabi_hubbard_dynamics_experiment(task.n_sites, TWO_PI * task.g_khz)
+    sys_rh = rabi_hubbard_dynamics_experiment(task.n_sites, TWO_PI * task.g_khz)
     res = evolve_spin_boson_td_ngsmps(
         sys_rh,
         t_max=task.t_max,
@@ -779,7 +780,7 @@ def _build_mode_calibration_s2() -> list[dict[str, Any]]:
         dz_s2, wx_s2, 0.0, 0.0, second_order_rwa=False
     )
     _, V_modes = np.linalg.eigh(np.asarray(Om_2nd))
-    s6_qpt = rh.rabi_hubbard_qpt_experiment(6, 0.0)
+    s6_qpt = rabi_hubbard_qpt_experiment(6, 0.0)
     rows: list[dict[str, Any]] = []
     for k in range(6):
         rows.append(
@@ -1451,7 +1452,7 @@ def plot_all_figures() -> None:
         fig, ax = plt.subplots(1, 1, figsize=(6.4, 4.4))
         ex4_full = [r for r in ex4_rows if abs(r["g_khz"] - 6.0) < 0.05 and r["mode_basis"] == "collective"]
         td4_full = [r for r in td4_rows if abs(r["g_khz"] - 6.0) < 0.05]
-        s4_ref = rh.rabi_hubbard_dynamics_experiment(4, TWO_PI * 6.0)
+        s4_ref = rabi_hubbard_dynamics_experiment(4, TWO_PI * 6.0)
         dk4 = np.asarray(s4_ref.delta_k_khz)
         # Exact published FigS_collective color order: blue, orange, green, red (ascending frequency)
         cols_s9 = ["#1F77B4", "#FF7F0E", "#2CA02C", "#D62728"]
