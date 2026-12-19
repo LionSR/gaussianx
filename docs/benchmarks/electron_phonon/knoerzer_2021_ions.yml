@@ -442,3 +442,10 @@ comparison:
         **The domain-wall scan stops at 96 ions.** Reports both literal $W_{z,\mathrm{S46}}$ and
         $\sqrt{W_{z,\mathrm{S46}}}$ up to $N = 96$ ($\sqrt{W_z} = 2.99 \to 0.72$ at $F_z = 8$).
         Eighteen of 33 saved gradient norms exceed the current tolerance, including all three at $N=96$.
+
+audit:
+  date: 2026-12-19
+  by: OpenAI Codex (GPT-6)
+  verdict: findings
+  report: https://github.com/LionSR/gaussianx/pull/237
+  digest: sha256:61be1d5075232cee

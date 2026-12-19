@@ -176,11 +176,11 @@ Each point starts from Slater frames `free` (lowest levels of the exchange matri
 
 ### Energies against Supplementary Fig. 3
 
-The published points were read off the vector figure of the arXiv source ([s3.csv](s3.csv)). One pixel at the rendering used is 0.0025 in panel (a) and 0.00075 in panel (b); the centre of a marker is uncertain by about one pixel, and the DMRG crosses lie inside the NGS discs. **The DMRG column is the published DMRG, digitized. No DMRG was run here, and no row of our tables is DMRG.**
+The [published points](s3.csv) were digitized from the Fig. S3 images. One pixel is $0.00249$ in panel (a) and $0.00075$ in panel (b). Marker centers have an uncertainty of about one pixel. In some cases the NGS discs cover the DMRG crosses. The DMRG values below come from the paper. We did not run DMRG.
 
 | $\xi$ | $F_z$ | Published NGS | Published DMRG | Slater | Slater − NGS | Paired, fixed $\langle N\rangle$ | Paired − NGS | $\operatorname{Var}N$ |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| $-3$ | 1.9 | $-1.5677$ | $-1.5786$ | $-1.5862$ | $-0.0185$ | $-1.5862$ | $-0.0185$ | $10^{-7}$ |
+| $-3$ | 1.9 | $-1.5677$ | $-1.5786$ | $-1.5862$ | $-0.0185$ | $-1.5862$ | $-0.0185$ | $2.05\times10^{-6}$ |
 | $-3$ | 2.2 | $-2.1778$ | $-2.1838$ | $-2.1909$ | $-0.0131$ | | | |
 | $-3$ | 2.5 | $-2.8775$ | $-2.8811$ | $-2.8884$ | $-0.0109$ | | | |
 | $-3$ | 2.8 | $-3.6693$ | $-3.6730$ | $-3.6776$ | $-0.0083$ | | | |
@@ -214,7 +214,7 @@ The reference numbers are the DMRG values printed in the main text for the four 
 | $(1.5, -2.1)$ | 2.06 | 2.072 | 0.50 | 0.5007 | half the chain empty, the other half staggered | no, ten energies |
 
 - The phonon numbers helped [set the mass convention](#calibration-from-the-source) and panel (b) set the vacuum offset. Three of the four pairs lie close to the printed values. In panel (d), for example, $n_c=2.0717$ versus $2.06$ in the paper.
-- **$(1.2,-2.1)$ disagrees.** Our lowest Slater state ($E/2N=-0.5489$, from the `free` start at half of the polaron shift) localizes each particle on one site with density 0.91 and has almost twice the coherent phonon number and a third of the fluctuations of the DMRG state. The published state is evidently less localized. Either the Gaussian family overestimates localization at this intermediate coupling, as the short chains above suggest (largest excess there), or L-BFGS has not found the delocalized branch. The other nine Slater starts lie 0.0015 to 0.078 higher, and only two of the ten reach a gradient below $10^{-7}$. The paired search, started from that state, ends 0.0013 lower at $-0.5502$ with $\operatorname{Var}N=4\times10^{-13}$: it is a further Slater state, more localized still ($n_c=1.163$, $n_s=0.505$), and stopped at the iteration limit with gradient $2\times10^{-6}$. So the lowest energy found at this point is not converged in the starts, and every state found is on the localized side of the DMRG numbers.
+- **Panel (c), $F_z=1.2$, $\xi=-2.1$.** The selected Slater state has $E/(2N)=-0.5489$, $n_c=1.119$ and $n_s=0.529$. The [paired search](starts.csv#L104) from this state ended at $E/(2N)=-0.5502$ with $\operatorname{Var}N=2.40\times10^{-14}$, $n_c=1.163$ and $n_s=0.505$. It records 2,854 iterations, a gradient of $2.55\times10^{-7}$ and `converged=False`. The archive gives no termination reason. Both solutions are more localized than the published DMRG state.
 - **Fig. S5.** We calibrated the vertical scale with (b). In [the saved structure factors](s5_structure.npz), the two maxima in the displayed interval of (b) occur at $25\pi/48$ and $71\pi/48$ with height $0.298$. At $\pi/2$ and $3\pi/2$ the height is $0.274$. The largest peaks in (c) reach $0.698$ at $31\pi/48$ and $65\pi/48$. In (a) the staggered wave gives one main peak of height $11.68$ at $q=\pi$, whereas the paper shows three below $3$.
 - **S4(a–d)** $\Pi_{ji}$ and **S4(e–h)** densities are drawn in [ground.pdf](ground.pdf) for visual comparison; no published values were digitized from them. Pairing correlations (S38–S40) are available as `ions.pair_correlations` and `ions.pair_order` and saved in each `.npz`, but were not compared with a published panel.
 
@@ -246,8 +246,8 @@ At 48 sites the two branches cross between $F_z=4.5$ and $4.75$, giving a linear
 
 - **Bug fix in `solve.vacuum_root(H)`:** `vacuum_root` previously returned `(M * sqrt(sqrt(omega))) @ M.T`, which produced $\Gamma_{pp} = M \sqrt{\Omega} M^T$ instead of $M \Omega M^T$ (adding $+29.75$ per site initial error at $\xi = 3$). Fixing it to `(M * sqrt(omega)) @ M.T` cuts initial error by $>150\times$ in the soft limit.
 - **Standalone 1-to-1 PDFs:** `fig1_2108_modes.pdf`, `fig2_2108_phase_diagram.pdf`, `fig3_2108_textures.pdf`, `figS1_2108_exchange.pdf`, `figS2_2108_couplings.pdf`, `figS3_2108_energies.pdf`, `figS4_2108_textures.pdf`, `figS5_2108_structure.pdf`, and `figS6_2108_domain_wall.pdf` match the published layouts of all nine figures of arXiv:2108.13730v2.
-- **Fig. S6 domain-wall widths.** [The scan](s6_domain_wall.csv) records both $W_{z,\mathrm{S46}}$ and its square root, an inferred width convention. At $F_z=8$ the widths are $2.99,1.58,1.10,0.72$ for $N=32,48,64,96$. See the [48-ion profile](s6_profile.npz) at $F_z=5$. The saved gradients exceed the current $10^{-4}$ tolerance in 18 of 33 rows. The archive omits termination flags.
-- **Fig. 2 phase boundaries:** `fig2_boundaries.csv` maps the re-entrant SC/CDW–PS boundaries for $\nu = 1/2$ and $\nu = 1/4$ plus the stiff-limit CDW–pCDW wedge at $N = 32$ ($\xi \in [-3.0, +2.5]$). At $N=48$ the figure shows an estimated midpoint at $\xi=-3$ and an interpolated crossing at $\xi=3$.
+- **Fig. S6 domain-wall widths.** At $N=48$, $F_z=5$, the [arrow in (a)](plot_2108_figures.py#L485-L497) spans the 18-site interval from the first to the last site with $0.03<n_i<0.97$. This schematic threshold interval differs from the width in (b), $\sqrt{W_{z,\mathrm{S46}}}=9.51$ sites for the same [profile](s6_profile.npz). Taking the square root is an inferred convention. At $F_z=8$ the [saved widths](s6_domain_wall.csv) are $2.99,1.58,1.10,0.72$ for $N=32,48,64,96$. The gradients exceed the current $10^{-4}$ tolerance in 18 of 33 rows. The archive omits termination flags.
+- **Fig. 2 phase boundaries:** `fig2_boundaries.csv` maps the re-entrant SC/CDW–PS boundaries for $\nu = 1/2$ and $\nu = 1/4$ plus the stiff-limit CDW–pCDW wedge at $N = 32$ ($\xi \in [-3.0, +2.5]$). At $N=48$ the figure shows an estimated midpoint at $\xi=-3$ and an interpolated crossing at $\xi=3$. The [current grid](compute_figS6_and_fig2.py#L225) ends at $\xi=2.2$. The archive does not give the command that produced the two [additional rows at $\xi=2.5$](fig2_boundaries.csv#L26-L27).
 
 ### Still out of scope
 
