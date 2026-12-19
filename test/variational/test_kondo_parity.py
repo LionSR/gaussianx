@@ -1,5 +1,6 @@
 """Exact ED and mathematical-contract tests for `gaussianx.models.kondo_parity`."""
 
+import functools
 import math
 
 import jax
@@ -343,6 +344,7 @@ def test_cayley_bb_matches_rk4_and_no_forbidden_src_imports():
                 assert node.module.split(".")[0] not in forbidden, f"Forbidden import {node.module} in {rel}"
 
 
+@functools.cache
 def _d4_and_full_lattice():
     params = dict(U=2.0, J=3.0, hz=0.4)
     return kp.sc_kondo_square_2d_d4(5, **params), kp.sc_kondo_square_2d(5, 5, **params)

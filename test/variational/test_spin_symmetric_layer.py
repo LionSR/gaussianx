@@ -480,14 +480,14 @@ def test_energy_gradient_matches_finite_differences():
         reference = _references(1, 2)["thermal"]
 
         @jax.jit
+        @jax.value_and_grad
         def energy(x):
             U = copy.replace(layer, B_k=x[1] * layer.B_k, chi_1=x[1] * layer.chi_1)
             return fock_hubbard.prelayer_hubbard_expectation(_peierls_hubbard(x[0]), vqs.NonGaussian(reference, U))
 
         x, step = jnp.array([0.58, 0.7]), 1e-5
-        gradient = jax.jit(jax.grad(energy))(x)
-        differences = [(energy(x + d) - energy(x - d)) / (2.0 * step) for d in step * jnp.eye(2)]
-        assert_allclose(gradient, differences, atol=1e-7)
+        differences = [(energy(x + d)[0] - energy(x - d)[0]) / (2.0 * step) for d in step * jnp.eye(2)]
+        assert_allclose(energy(x)[1], differences, atol=1e-7)
 
 
 @pytest.mark.slow
