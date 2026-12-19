@@ -76,8 +76,8 @@ def test_stepped_and_compiled_ngsed_agree():
 
         # 1. Ground state
         kw = dict(U=U_val, omega=om_val, g=g_val, A_vec=A_vec)
-        st_ed = solve_ngsed_ground(lat, 2, 2, **kw, tol=1e-12, backend=sectors)
-        st_be = solve_ngsed_ground(lat, 2, 2, **kw, tol=1e-12, backend=backend)
+        st_ed = solve_ngsed_ground(lat, 2, 2, **kw, tol=1e-12, backend=sectors).checked().value
+        st_be = solve_ngsed_ground(lat, 2, 2, **kw, tol=1e-12, backend=backend).checked().value
         assert isinstance(st_be, HubbardHolsteinNGSState)
 
         obs_ed = ngsed_observables(lat, st_ed, **kw, backend=sectors)
@@ -89,8 +89,8 @@ def test_stepped_and_compiled_ngsed_agree():
             np.testing.assert_allclose(float(obs_be[key]), float(obs_ed[key]), atol=1e-11, err_msg=key)
 
         # 2. Real time with the CF4-Krylov integrator
-        st_hub_ed = solve_ngsed_ground(lat, 2, 2, U=4.0, omega=2.0, g=0.0, tol=1e-12, backend=sectors)
-        st_hub_be = solve_ngsed_ground(lat, 2, 2, U=4.0, omega=2.0, g=0.0, tol=1e-12, backend=backend)
+        st_hub_ed = solve_ngsed_ground(lat, 2, 2, U=4.0, omega=2.0, g=0.0, tol=1e-12, backend=sectors).checked().value
+        st_hub_be = solve_ngsed_ground(lat, 2, 2, U=4.0, omega=2.0, g=0.0, tol=1e-12, backend=backend).checked().value
 
         def observe(be):
             def obs_fn(t_val, st):

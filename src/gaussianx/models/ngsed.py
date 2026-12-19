@@ -44,7 +44,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
-from .. import dynamics, fock
+from .. import dynamics, fock, solvers
 from .._compat import replace
 from ..gaussian import bosons
 from ..geometry.krylov import krylov_expm_multiply
@@ -57,6 +57,7 @@ from ..operator.terms import (
     factor_word,
     fermion_quadratic_word,
 )
+from ..results import SolveResult
 from ..transformations.displacement import WeylLangFirsov
 from ..vqs.exact_sector import SpinSectorSpace
 from ..vqs.gaussian import BosonGaussian
@@ -169,7 +170,6 @@ class RealSpaceNGSState:
     bosons: BosonGaussian
     moments: MatterMoments
     energy: float
-    history: tuple[float, ...]
 
 
 def _retract_gamma_q(lattice: PeriodicLattice, Gamma_q: Array) -> Array:
@@ -377,7 +377,7 @@ def _solve_ngsed_alternating(
     max_iter: int,
     tol: float,
     backend: MatterBackend,
-) -> tuple[HubbardHolsteinNGSState, list[float]]:
+) -> SolveResult:
     """Alternate between the matter ground state of `backend` and the optimal phonon parameters."""
     N, q0 = lattice.n_sites, lattice.q_idx_zero
     g_q = _normalize_gq(lattice, g)
@@ -385,54 +385,39 @@ def _solve_ngsed_alternating(
     lam_lf_q = (g_q / omega) if omega > 0 else jnp.zeros((N,), dtype=jnp.float64)
     lam_q = lattice.symmetrize_q(lam_init.at[q0].set(lam_lf_q[q0]))
     s_q = lattice.symmetrize_q(s_init.at[q0].set(1.0))
-    Gamma_q = _diag_gamma_q(s_q)
     Delta_R0 = jnp.zeros((2,), dtype=jnp.float64)
     v_zero = jnp.zeros((N,), dtype=jnp.float64)
 
     om_j, t_j = jnp.asarray(omega, dtype=jnp.float64), jnp.asarray(t, dtype=jnp.float64)
-    m_state, matter_tol, param_tol = matter_init, min(tol, 1e-10), 1e-9
+    phonon_step = _get_phonon_step(lattice)
 
-    def solve_matter(lam_c, s_c, cur_m):
+    def step(x, m_state):
+        lam_c, s_c = x
         params = effective_hamiltonian_params(
             lattice, lam_c, v_zero, _diag_gamma_q(s_c), Delta_R0, U=U, omega=omega, g=g_q, t=t
         )
         H_eff = EffectiveHubbardHamiltonian.from_ngsed_params(lattice, params, U=U, A_vec=A_vec)
-        next_m, mom = backend.solve_ground(H_eff, tol=matter_tol, init_state=cur_m)
+        m_state, mom = backend.solve_ground(H_eff, tol=min(tol, 1e-10), init_state=m_state)
+        if g_is_zero:
+            return x, m_state, float(mom.energy)
         K_d = _directed_bond_kinetic(lattice, mom.one_rdm, A_vec=A_vec)
         N_q_c = lattice.symmetrize_q(lattice.real_to_momentum_corr(mom.density_density))
-        return float(mom.energy), next_m, K_d, N_q_c
+        lam_c, s_c, _ = phonon_step(K_d, N_q_c, lam_c, s_c, om_j, g_q, t_j)
+        return (lam_c, s_c), m_state, float(mom.energy)
 
-    phonon_step = _get_phonon_step(lattice)
-    history: list[float] = []
-    prev_e = float("inf")
-    for it in range(max_iter):
-        e_val, m_state, K_dirs, N_q = solve_matter(lam_q, s_q, m_state)
-        history.append(e_val)
-        if g_is_zero:
-            break
-        lam_new, s_new, Gamma_new = phonon_step(K_dirs, N_q, lam_q, s_q, om_j, g_q, t_j)
-        d_lam = float(jnp.max(jnp.abs(lam_new - lam_q)))
-        d_s = float(jnp.max(jnp.abs(s_new - s_q)))
-        d_e = abs(e_val - prev_e)
-        lam_q, s_q, Gamma_q, prev_e = lam_new, s_new, Gamma_new, e_val
-
-        if it >= 1 and d_e < tol and d_lam < param_tol and d_s < param_tol:
-            e_fin, m_state, K_f, N_f = solve_matter(lam_q, s_q, m_state)
-            lam_q, s_q, Gamma_q = phonon_step(K_f, N_f, lam_q, s_q, om_j, g_q, t_j)
-            history[-1] = e_fin
-            break
-
+    result = solvers.alternate(step, (lam_q, s_q), matter_init, tol=tol, x_tol=1e-9, max_steps=max_iter)
+    (lam_q, s_q), m_state = result.value
     state = HubbardHolsteinNGSState(
         matter_state=m_state,
         u_q=lam_q,
         v_q=v_zero,
-        Gamma_q=Gamma_q,
+        Gamma_q=_diag_gamma_q(s_q),
         Delta_R0=Delta_R0,
         lattice=lattice,
         n_dn=n_dn,
         n_up=n_up,
     )
-    return state, history
+    return replace(result, value=state)
 
 
 def solve_ngsed_ground(
@@ -446,13 +431,12 @@ def solve_ngsed_ground(
     backend: MatterBackend,
     t: float = 1.0,
     A_vec: Array | None = None,
-    max_iter: int = 120,
+    max_iter: int = 200,
     tol: float = 1e-11,
     init_state: HubbardHolsteinNGSState | None = None,
     init_lam_frac: float | None = None,
     multi_start: bool = True,
-    return_history: bool = False,
-):
+) -> SolveResult:
     r"""Solve equilibrium Hubbard–Holstein NGSED / NGSMPS ground state (`1910.01792` Eqs. 11–22).
 
     Accepts either scalar Holstein coupling `g` or an inversion-even momentum-dependent
@@ -461,38 +445,31 @@ def solve_ngsed_ground(
     diagonalization in symmetry sectors, or `gaussianx.tn.QuimbMPSBackend` for matrix product
     states. The phonon parameters start from `init_state`, whose `matter_state` may be `None`,
     or else from fractions of the Lang–Firsov values.
-    Returns a `HubbardHolsteinNGSState`, paired with `history` if `return_history=True`.
+
+    Returns the `SolveResult` of `solvers.alternate` with a `HubbardHolsteinNGSState` as `value`.
+    With `multi_start`, it is the one of lowest energy among two starts.
     """
     N = lattice.n_sites
     g_q = _normalize_gq(lattice, g)
     lam_lf_q = (g_q / omega) if omega > 0 else jnp.zeros((N,), dtype=jnp.float64)
     matter_init = None if init_state is None else init_state.matter_state
 
-    def _run(lam_i: Array, s_i: Array, m_i: Any, *, g_val: float | Array = g_q, iters: int = max_iter):
+    def _run(lam_i: Array, s_i: Array, m_i: Any, *, g_val: float | Array = g_q) -> SolveResult:
         return _solve_ngsed_alternating(
             lattice, n_dn=n_dn, n_up=n_up, U=U, omega=omega, g=g_val, t=t, A_vec=A_vec,
-            lam_init=lam_i, s_init=s_i, matter_init=m_i, max_iter=iters, tol=tol,
+            lam_init=lam_i, s_init=s_i, matter_init=m_i, max_iter=max_iter, tol=tol,
             backend=backend,
         )
 
     ones_N = jnp.ones((N,), dtype=jnp.float64)
     if float(jnp.max(jnp.abs(g_q))) < 1e-15:
-        st, hist = _run(jnp.zeros((N,), dtype=jnp.float64), ones_N, matter_init, g_val=0.0, iters=2)
-        return (st, hist) if return_history else st
+        return _run(jnp.zeros((N,), dtype=jnp.float64), ones_N, matter_init, g_val=0.0)
 
     if init_state is not None:
-        st, hist = _run(init_state.u_q, jnp.clip(init_state.Gamma_q[:, 1, 1], 1e-4, 1.0), matter_init)
-        return (st, hist) if return_history else st
+        return _run(init_state.u_q, jnp.clip(init_state.Gamma_q[:, 1, 1], 1e-4, 1.0), matter_init)
 
     fracs = (0.5 if init_lam_frac is None else float(init_lam_frac),) if (init_lam_frac is not None or not multi_start) else (0.05, 0.95)
-    best_st, best_hist, best_e = None, [], float("inf")
-    for frac in fracs:
-        st_b, hist_b = _run(frac * lam_lf_q, ones_N, None)
-        if hist_b[-1] < best_e:
-            best_e, best_st, best_hist = hist_b[-1], st_b, hist_b
-
-    assert best_st is not None
-    return (best_st, best_hist) if return_history else best_st
+    return solvers.lowest(_run(frac * lam_lf_q, ones_N, None) for frac in fracs)
 
 
 def ngsed_excitation_gap(
@@ -1369,7 +1346,7 @@ def solve_ngsmps_realspace_ground(
     omega_0: float | Array,
     backend: MatterBackend,
     *,
-    max_iter: int = 40,
+    max_iter: int = 200,
     tol: float = 1e-9,
     lbfgs_steps: int = 80,
     lbfgs_gtol: float = 1e-11,
@@ -1378,13 +1355,14 @@ def solve_ngsmps_realspace_ground(
     init_matter: Any = None,
     init_density: Array | None = None,
     multi_start: bool = True,
-) -> RealSpaceNGSState:
+) -> SolveResult:
     r"""Solve inhomogeneous real-space NGSMPS ground state (`arXiv:2607.08176`) on open chains or 2D cylinders.
 
     When `multi_start=True` (default, and `init_W_x is None`), compares weak-polaron
     (`0.05 * W_lf`), strong-polaron (`0.95 * W_lf`), and staggered CDW density-seeded
     (`0.50 * W_lf` with bipartite checkerboard density modulation) branches and returns
-    the global variational minimum.
+    the one of lowest energy. The result is the `SolveResult` of `solvers.alternate` with a
+    `RealSpaceNGSState` as `value`.
     """
     if squeezing not in ("diagonal", "full", "none"):
         raise ValueError(f"Unknown squeezing {squeezing!r}; expected 'diagonal', 'full', or 'none'.")
@@ -1443,44 +1421,33 @@ def solve_ngsmps_realspace_ground(
 
     sq_shape = (1,) if squeezing == "none" else ((N_b,) if squeezing == "diagonal" else (N_b, N_b))
 
-    if float(jnp.max(jnp.abs(B_x))) < 1e-15:
-        weyl0, bos0, H0 = _build_frame(jnp.zeros((N_b, N), dtype=jnp.float64), jnp.zeros(sq_shape, dtype=jnp.float64), jnp.zeros((N,), dtype=jnp.float64))
-        m_st, mom = backend.solve_ground(H0, tol=min(tol, 1e-10), init_state=init_matter)
-        return RealSpaceNGSState(m_st, weyl0, bos0, mom, float(mom.energy), (float(mom.energy),))
-
     n_bar = (backend.n_dn + backend.n_up) / float(N)
     n_uniform = jnp.full((N,), n_bar, dtype=jnp.float64)
 
-    def _run_branch(W_start: Array, m_start: Any, n_start: Array | None = None) -> RealSpaceNGSState:
-        W_x, sq, m_st = jnp.asarray(W_start, dtype=jnp.float64), jnp.zeros(sq_shape, dtype=jnp.float64), m_start
-        n_est = n_uniform if n_start is None else jnp.asarray(n_start, dtype=jnp.float64)
-        history: list[float] = []
-        prev_e, param_tol = float("inf"), max(1e-7, 10.0 * tol)
-        mom: MatterMoments | None = None
+    no_coupling = float(jnp.max(jnp.abs(B_x))) < 1e-15
 
-        for it in range(max_iter):
-            _, _, H_eff = _build_frame(W_x, sq, n_est)
+    def _run_branch(W_start: Array, m_start: Any, n_start: Array | None = None) -> SolveResult:
+        x0 = jnp.asarray(W_start, dtype=jnp.float64), jnp.zeros(sq_shape, dtype=jnp.float64)
+        n0 = n_uniform if n_start is None else jnp.asarray(n_start, dtype=jnp.float64)
+
+        def step(x, state):
+            m_st, density, _ = state
+            _, _, H_eff = _build_frame(*x, density)
             m_st, mom = backend.solve_ground(H_eff, tol=tol, init_state=m_st)
-            e_val = float(mom.energy)
-            history.append(e_val)
-            n_est = mom.density
+            if not no_coupling:
+                x = _opt_phonons(*x, mom)[:2]
+            return x, (m_st, mom.density, mom), float(mom.energy)
 
-            W_new, sq_new, _ = _opt_phonons(W_x, sq, mom)
-            d_w, d_sq, d_e = float(jnp.max(jnp.abs(W_new - W_x))), float(jnp.max(jnp.abs(sq_new - sq))), abs(e_val - prev_e)
-            W_x, sq, prev_e = W_new, sq_new, e_val
+        result = solvers.alternate(
+            step, x0, (m_start, n0, None), tol=tol, x_tol=max(1e-7, 10.0 * tol), max_steps=max_iter
+        )
+        x, (m_st, density, mom) = result.value
+        weyl, bos, H_f = _build_frame(*x, density)
+        energy = float(H_f.expect_from_moments(mom))
+        return replace(result, value=RealSpaceNGSState(m_st, weyl, bos, mom, energy), objective=energy)
 
-            if it >= 1 and d_e < tol and d_w < param_tol and d_sq < param_tol:
-                _, _, H_f = _build_frame(W_x, sq, n_est)
-                m_st, mom = backend.solve_ground(H_f, tol=tol, init_state=m_st)
-                W_x, sq, _ = _opt_phonons(W_x, sq, mom)
-                break
-
-        assert mom is not None
-        weyl_cur, bos_cur, H_f = _build_frame(W_x, sq, mom.density)
-        e_fin = float(H_f.expect_from_moments(mom))
-        history[-1] = e_fin
-        return RealSpaceNGSState(m_st, weyl_cur, bos_cur, mom, e_fin, tuple(history))
-
+    if no_coupling:
+        return _run_branch(jnp.zeros((N_b, N)), init_matter, init_density)
     if init_W_x is not None:
         return _run_branch(init_W_x, init_matter, init_density)
     if not multi_start:
@@ -1499,13 +1466,7 @@ def solve_ngsmps_realspace_ground(
     if amp > 1e-6 and float(np.max(np.abs(stagger_centered))) > 0.0:
         seeds.append((0.50 * W_lf, n_cdw))
 
-    best: RealSpaceNGSState | None = None
-    for W_s, n_s in seeds:
-        cand = _run_branch(W_s, init_matter, n_s)
-        if best is None or cand.energy < best.energy:
-            best = cand
-    assert best is not None
-    return best
+    return solvers.lowest(_run_branch(W_s, init_matter, n_s) for W_s, n_s in seeds)
 
 
 __all__ = [

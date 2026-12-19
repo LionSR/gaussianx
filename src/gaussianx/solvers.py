@@ -1,5 +1,7 @@
 """Root-finding, fixed-point and one-dimensional minimization solvers for JAX functions."""
 
+import math
+
 import equinox as eqx
 import jax
 import jax.numpy as jnp
@@ -539,6 +541,41 @@ def fixed_point(
     return damped_iteration(
         correction, x0, *args, mixing=mixing, tol=tol, max_steps=max_steps
     )
+
+
+def alternate(step, x0, state0=None, *, tol: float, x_tol: float, max_steps: int) -> SolveResult:
+    """Minimize an energy over a state and over parameters in turn, on the host.
+
+    `step(x, state)` returns `(x, state, energy)`. It finds the best state at the parameters
+    `x`, starting from the given one, for example with an eigensolver or DMRG. Then it optimizes
+    the parameters at that state. `energy` belongs to the new state at the old parameters. `x`
+    is a PyTree of arrays and the state any Python object.
+
+    The iteration has converged when a step changes the energy by at most `tol` times
+    `max(1, |energy|)` and every parameter by at most `x_tol`, or when it leaves the
+    parameters exactly as they were. `value` is `(x, state)`, `objective` the last energy and
+    `residual` its last change. `aux` holds the last `x_change` and the energies of all steps
+    as `history`.
+    """
+    x, state, history, converged = x0, state0, [], False
+    x_change = energy_change = math.inf
+    while len(history) < max_steps and not converged:
+        x_new, state, energy = step(x, state)
+        x_change = float(dynamics.max_abs(jax.tree.map(jnp.subtract, x_new, x)))
+        energy_change = abs(energy - history[-1]) if history else math.inf
+        if x_change == 0.0:
+            energy_change = 0.0
+        small = energy_change <= tol * max(1.0, abs(energy)) and x_change <= x_tol
+        converged = small and math.isfinite(energy)
+        x = x_new
+        history.append(energy)
+    aux = {"x_change": x_change, "history": tuple(history)}
+    return SolveResult((x, state), energy_change, len(history), converged, history[-1], aux)
+
+
+def lowest(results) -> SolveResult:
+    """Return the result of lowest objective; one that is not a number never wins over a number."""
+    return min(results, key=lambda r: math.inf if math.isnan(r.objective) else r.objective)
 
 
 def start_sensitivity(solve, start, *, rtol: float = 1e-12, seed: int = 0):

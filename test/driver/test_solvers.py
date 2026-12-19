@@ -260,6 +260,26 @@ def test_solvers_newton_expand_bracket_fixed_point_and_least_squares():
         assert int(steps_ls) > 0 and float(res_ls) < 1e-9
 
 
+def test_alternate_minimizes_a_coupled_quadratic():
+    """For (x - y)^2 + (y - 1)^2 + x^2 / 2 each step contracts the error by 1/3, and a cap leaves it unconverged."""
+
+    def step(x, y):
+        y = float((x + 1.0) / 2.0)
+        return jnp.asarray(2.0 * y / 3.0), y, float((x - y) ** 2 + (y - 1.0) ** 2 + x**2 / 2)
+
+    with jax.enable_x64():
+        start = jnp.asarray(5.0)
+        result = solvers.alternate(step, start, tol=1e-14, x_tol=1e-10, max_steps=100).checked()
+        x, y = result.value
+        assert_allclose([x, y, result.objective], [0.5, 0.75, 0.25], atol=1e-9)
+        assert np.all(np.diff(result.aux["history"]) <= 1e-15)
+        assert not solvers.alternate(step, start, tol=1e-14, x_tol=1e-10, max_steps=5).converged
+        # parameters that no step changes are final
+        assert solvers.alternate(lambda x, s: (x, s, 1.0), start, tol=0.0, x_tol=0.0, max_steps=9).steps == 1
+        failed = solvers.alternate(lambda x, s: (x, s, math.nan), start, tol=0.0, x_tol=0.0, max_steps=9)
+        assert not failed.converged and solvers.lowest([failed, result]) is result
+
+
 def test_start_sensitivity_exposes_degenerate_minima():
     """E = (m₀² − 1)² + m₁² has minima at m₀ = ±1: the start picks the sign, not the energy."""
 

@@ -30,9 +30,9 @@ with jax.enable_x64():
     H = EffectiveHubbardHamiltonian.from_hopping(lattice.hopping_matrix(), U=4.0)
     sectors = plan(H, lattice=lattice, n_particles=(2, 2))
     backend = QuSpinEDBackend(lattice.n_sites, 2, 2, sectors=sectors)
-    state, history = solve_ngsed_ground(
-        lattice, 2, 2, U=4.0, omega=2.0, g=1.0, backend=backend, return_history=True
-    )
+    state = solve_ngsed_ground(
+        lattice, 2, 2, U=4.0, omega=2.0, g=1.0, backend=backend
+    ).checked().value
 ```
 """
 

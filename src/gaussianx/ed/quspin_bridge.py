@@ -736,12 +736,13 @@ def quspin_ground_state(
     v0: Any = None,
     dense_threshold: int = 64,
     dtype: Any = None,
-) -> tuple[Array, Array]:
+) -> tuple[np.ndarray, np.ndarray]:
     r"""Compute the lowest `k` eigenpairs of a QuSpin `hamiltonian` or gaussianx operator.
 
     Uses dense `H.eigh()` when `H.Ns <= dense_threshold` (or `H.Ns <= k + 1`) and
     sparse ARPACK `H.eigsh(k=k, which='SA', ...)` otherwise. Returns `(E0, psi0)` when
-    `k == 1`, or `(evals, evecs)` of shapes `(k,)` and `(D, k)` when `k > 1`.
+    `k == 1`, or `(evals, evecs)` of shapes `(k,)` and `(D, k)` when `k > 1`, as NumPy
+    arrays, which keep double precision also when `jax_enable_x64` is off.
     """
     _, _, qs_operators = _require_quspin()
     k_int = int(k)
@@ -791,8 +792,8 @@ def quspin_ground_state(
         evecs = evecs[:, order]
 
     if k_int == 1:
-        return jnp.asarray(np.real(evals[0]), dtype=jnp.float64), jnp.asarray(evecs[:, 0])
-    return jnp.asarray(np.real(evals), dtype=jnp.float64), jnp.asarray(evecs)
+        return np.real(evals[0]), evecs[:, 0]
+    return np.real(evals), evecs
 
 
 @dataclass(frozen=True)
