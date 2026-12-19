@@ -43,7 +43,7 @@ from jax import Array
 import jax.numpy as jnp
 import numpy as np
 
-from ..dynamics import max_abs
+from ..dynamics import max_abs, record_steps
 from ..gaussian.overlap import continuous_logdet
 from ..lattice import PeriodicLattice
 
@@ -1516,6 +1516,15 @@ def sample_heterodyne_noise(key: Array, n_steps: int, n_modes: int, dt: float | 
     return w[:, :, 0] - 1j * w[:, :, 1]
 
 
+def _record_blocks(step: Callable, state: Any, dZ_blocks: Array, observe: Callable | None) -> tuple[Any, Any]:
+    """Apply `step(state, dZ)` over noise blocks `(n_blocks, stride, ...)` and observe after every block.
+
+    Unlike `record_steps`, the initial state is not observed. With `observe=None` no output is stored.
+    """
+    last, samples = record_steps(step, state, dZ_blocks, observe or (lambda _: None))
+    return last, jax.tree.map(lambda a: a[1:], samples)
+
+
 def evolve_trajectory(
     state0: MultiGaussianWavefunction,
     spec: DrivenBoseHubbardSpec,
@@ -1529,7 +1538,7 @@ def evolve_trajectory(
     renormalize: bool = True,
     observe: Callable[[MultiGaussianWavefunction], Any] | None = None,
 ) -> tuple[MultiGaussianWavefunction, Any]:
-    r"""Evolve a single sVMG quantum trajectory under Stratonovich Euler–Heun via `jax.lax.scan`.
+    r"""Evolve a single sVMG quantum trajectory under Stratonovich Euler–Heun, recorded with `dynamics.record_steps`.
 
     Pure-JAX loop supporting outer `jax.jit` and `jax.vmap` over `key`, `dZ_conj`,
     or `state0`. Either `key` or explicit `dZ_conj` of shape `(n_steps, N)` must
@@ -1594,15 +1603,9 @@ def evolve_trajectory(
             reg=reg_j,
             renormalize=renormalize,
         )
-        return st_n, None
+        return st_n
 
-    def _block_step(st, dZ_blk):
-        st_end, _ = jax.lax.scan(_inner_step, st, dZ_blk)
-        out = observe(st_end) if observe is not None else None
-        return st_end, out
-
-    st_final, obs = jax.lax.scan(_block_step, state0, dZ_blocks)
-    return st_final, obs
+    return _record_blocks(_inner_step, state0, dZ_blocks, observe)
 
 
 def evolve_ensemble(
@@ -1703,14 +1706,9 @@ def evolve_parameter_batch(
                     max_width_step=max_width_step,
                     max_phase_step=max_phase_step,
                 )
-                return st_n, None
+                return st_n
 
-            def _block(st, dZ_blk):
-                st_end, _ = jax.lax.scan(_inner, st, dZ_blk)
-                out = observe(st_end) if observe is not None else None
-                return st_end, out
-
-            return jax.lax.scan(_block, st_i, dZ_blocks)
+            return _record_blocks(_inner, st_i, dZ_blocks, observe)
 
         in_ax = (0, 0, 0, 0) if batched_state0 else (None, 0, 0, 0)
         return jax.vmap(_one, in_axes=in_ax)(st0, Fs, Us, ks)
@@ -1879,18 +1877,15 @@ def exact_fock_dimer_sse(
         k1 = _inc(psi, dZc)
         k2 = _inc(psi + k1, dZc)
         psi_n = half_phase * (psi + 0.5 * (k1 + k2))
-        psi_n = psi_n / jnp.linalg.norm(psi_n)
-        return psi_n, None
+        return psi_n / jnp.linalg.norm(psi_n)
 
-    def _block(psi, dZ_blk):
-        psi_end, _ = jax.lax.scan(_inner, psi, dZ_blk)
-        api_p = _INV_SQRT2 * (_dimer_a1(psi_end, sq) - _dimer_a2(psi_end, sq))
-        n_pi_val = jnp.sum(api_p.real**2 + api_p.imag**2)
-        rho1 = psi_end @ psi_end.conj().T
+    def _observe(psi):
+        api_p = _INV_SQRT2 * (_dimer_a1(psi, sq) - _dimer_a2(psi, sq))
+        rho1 = psi @ psi.conj().T
         s2_val = -jnp.log(jnp.clip(jnp.real(jnp.sum(rho1 * rho1.T)), 1e-15, 1.0))
-        return psi_end, (n_pi_val, s2_val)
+        return jnp.sum(api_p.real**2 + api_p.imag**2), s2_val
 
-    psi_final, (n_pis, s2s) = jax.lax.scan(_block, psi_init, dZ_blocks)
+    psi_final, (n_pis, s2s) = _record_blocks(_inner, psi_init, dZ_blocks, _observe)
     return psi_final.ravel(), n_pis, s2s
 
 
