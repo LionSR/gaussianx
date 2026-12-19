@@ -143,6 +143,7 @@ class UniformQPTChainTask(RabiHubbardTask):
     z2_symmetric: bool = True
     max_bond: int = 24
     seed: int = 42  # random MPS that starts the first coupling
+    max_iter: int = 300  # alternating DMRG/phonon steps; a point that uses all of them is unconverged
 
     @property
     def slug(self) -> str:
@@ -239,7 +240,6 @@ class TDNGSMPSDynamicsTask(RabiHubbardTask):
 
 
 UNIFORM_SIZES = (2, 4, 6, 8, 10, 12, 16, 20, 24, 30)
-UNIFORM_MAX_ITER = 30  # alternating DMRG/phonon steps; a point that uses all of them is unconverged
 UNIFORM_SEED_CHECK = 7  # second random start for the sensitivity check of the largest chain
 UNIFORM_WINDOW = (0.9, 0.96, 1.00, 1.01, 1.02, 1.03, 1.04, 1.05, 1.06, 1.08, 1.12)
 
@@ -461,7 +461,7 @@ def _run_uniform_qpt(task: UniformQPTChainTask) -> dict[str, Any]:
                 z2_symmetric=True,
                 init_state=prev_sym,
                 tol=1e-7,
-                max_iter=UNIFORM_MAX_ITER,
+                max_iter=task.max_iter,
                 seed=task.seed,
             )
             prev_sym = st
@@ -474,7 +474,7 @@ def _run_uniform_qpt(task: UniformQPTChainTask) -> dict[str, Any]:
                 z2_symmetric=False,
                 multi_start=True,
                 tol=1e-7,
-                max_iter=UNIFORM_MAX_ITER,
+                max_iter=task.max_iter,
                 seed=task.seed,
             )
             obs, ov = z2_projected_observables(st, sys_rh)
@@ -1611,7 +1611,7 @@ def _uniform_scaling(cfg: SuiteConfig) -> None:
         "bond_check_center_rel": float(f"{max(rel):.2g}"),
         "seed_check_center_rel": float(f"{max(abs(c / center[24, g] - 1.0) for g, c in seeded.items()):.2g}"),
         "max_iterations": max(int(r["iterations"]) for r in [*rows, *bond_rows]),
-        "unconverged_points": sum(int(r["iterations"]) >= UNIFORM_MAX_ITER for r in [*rows, *bond_rows]),
+        "unconverged_points": sum(int(r["iterations"]) >= UniformQPTChainTask().max_iter for r in [*rows, *bond_rows]),
     }
     (BENCH_DIR / "qpt_uniform_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(f"  S5 summary: {summary}", flush=True)
