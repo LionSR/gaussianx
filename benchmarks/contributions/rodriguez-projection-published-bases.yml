@@ -3,15 +3,16 @@ evidence: benchmarks/lcgs_fermion/data_1408/published_basis.csv
 comparison: >-
   Each printed basis of Tables I-II was grown greedily on the 4 x 4 lattice with the printed n, symmetry
   and determinant type (GHF-FED for the 18 rows of Table I, UHF-FED for the four UHF rows of Table II),
-  one determinant at a time with the earlier ones fixed. All 18 Table I energies agree with the printed
-  GHF-FED values within their rounding (largest excess 4.1e-5 t per site, eight rows below). Three of the
-  four UHF bases end within 2.5e-5 per site of the printed energies.
+  one determinant at a time with the earlier ones fixed. 17 of the 18 Table I energies agree with the
+  printed GHF-FED values within their rounding (largest excess 4.1e-5 t per site, eight rows below);
+  U = 4t, N_e = 10 ends 7.9e-6 above the printed -1.22380 (rounding 5e-6). Three of the four UHF bases
+  end within 2.6e-5 per site of the printed energies.
 limits: >-
   UHF U = 8t, N_e = 14 is reported at n = 100 (-0.741608 per site, 4.8e-5 above the printed n = 130
   value): adding determinant 101 raises the projected energy by 7.2e-5 per site and later determinants
   do not lower it. In six bases (GHF U/Ne = 12/16, 4/10, 8/16; UHF 4/12, 8/12, 8/14), 67 steps took
-  zero L-BFGS iterations because the gradient through degenerate overlap directions was NaN, so they
-  added an unoptimized determinant; those six energies are upper bounds until regrown with the fixed
-  gradient. Each step's L-BFGS is capped at 200 iterations; 38 of 798 steps hit the cap, and seven
-  replays with a cap of 1,000 change no energy by more than 1e-8 per site. 290 steps predate the
+  zero L-BFGS iterations, either because the gradient through degenerate overlap directions was NaN or
+  because the new start fell under the overlap cut, so they added an unoptimized determinant; those six energies are upper bounds until regrown with the fixed
+  gradient. Each step's L-BFGS is capped at 200 iterations; 43 of 798 steps hit the cap, and seven
+  replays with a cap of 1,000 change no energy by more than 1.4e-8 per site. 290 steps predate the
   iteration count. Greedy growth is the paper's procedure, but our seeds and optimization path differ.
