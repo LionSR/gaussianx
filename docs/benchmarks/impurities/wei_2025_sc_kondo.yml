@@ -65,6 +65,10 @@ measurements:
   spin: { metric: length, local: 80 }
   field: { metric: lattice, local: 19 × 19 }
   junction: { metric: sites-per-lead, local: 61 }
+  scan:
+    metric: sites
+    local: { file: parity_impurity/data_2501/fig11_c_1dJ.csv, field: N }
+    paper: 401
 
 notes:
   - note: Compare both pairing branches in Fig. 1(d)
@@ -177,8 +181,8 @@ content:
           section: "[Fig. A1](#fig-a1-kondo-and-pairing-scales-and-1d-order-parameter-scans)"
           refs: [figa1]
           tags: [partial]
-          limits: [spin, field, junction]
-          detail: Panel (a). Panels (c–d) use 71 sites.
+          limits: [spin, field, junction, scan]
+          detail: Panel (a) for the first three; panels (c–d) for the chain.
         - item: Fig. A2(a–c)
           type: |-
             Numerical (Appendix: 2D quench PSP exponential decay $\lvert m_{\mathbf{j}}(t)\rvert$ and diagonal $\Delta_{\mathbf{j}}(t)$)
@@ -368,7 +372,7 @@ content:
         image: wei_2025_sc_kondo/repro_2501_fig11_app_scales.webp
         alt: gaussianx 2501.05562 Fig. A1
       result: |-
-        Panel (a) computes $T_K(J_K)$ at $U = 0$ from linear susceptibility in 1D ($L = 80$), 2D ($19\times 19$ exact $A_1$ block), and two leads ($L_{\mathrm{lead}} = 61$). All three curves match the published results to 3 digits: $T_K^{\mathrm{1D}}(4) = 0.591$, $T_K^{\mathrm{2D}}(8) = 1.684$, and $T_K^{\mathrm{2leads}}(8) = 1.888$. Panel (b) matches the bulk self-consistent BCS gap $\Delta(U)$ in 1D and 2D over $U \in [0.8, 6.2]$. Panels (c, d) ($N = 71$) reproduce the 1D transitions at $J_c \approx 2.13$ ($U = 2.4$) and $U_c \approx 2.52$ ($J = 2.2$). They also reproduce the spike in screening length $\xi \to 1.80$ at $J_c$ and the exact zero $\Delta_0 = 0$ in the 1D $\pi$-kink singlet phase.
+        Panel (a) computes $T_K(J_K)$ at $U = 0$ from linear susceptibility in 1D ($L = 80$), 2D ($19\times 19$ exact $A_1$ block), and two leads ($L_{\mathrm{lead}} = 61$). All three curves match the published results to 3 digits: $T_K^{\mathrm{1D}}(4) = 0.591$, $T_K^{\mathrm{2D}}(8) = 1.684$, and $T_K^{\mathrm{2leads}}(8) = 1.888$. Panel (b) matches the bulk self-consistent BCS gap $\Delta(U)$ in 1D and 2D over $U \in [0.8, 6.2]$. Panels (c, d) ($N = {measurement:scan.local}$, published $N = {measurement:scan.paper}$) reproduce the 1D transitions at $J_c \approx 2.13$ ($U = 2.4$) and $U_c \approx 2.52$ ($J = 2.2$). They also reproduce the spike in screening length $\xi \to 1.80$ at $J_c$ and the exact zero $\Delta_0 = 0$ in the 1D $\pi$-kink singlet phase. On the doublet side of panel (c), $\xi$ stays near $1.70$ here, whereas the published curve falls to about $1.6$ before $J_c$; the shorter chain is the likely cause, not yet checked at 401 sites.
 
   - section: Fig. A2 — 2D Quench PSP Exponential Decay and Diagonal Gap Suppression
 
