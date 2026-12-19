@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import argparse
 import itertools
-from functools import lru_cache
 import math
 from pathlib import Path
 import time
