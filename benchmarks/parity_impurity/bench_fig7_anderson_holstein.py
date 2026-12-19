@@ -53,6 +53,14 @@ from gaussianx.experiment import read_rows, write_rows
 DEFAULT_OUT_DIR = Path(__file__).resolve().parent
 
 
+# Stationarity tolerance of the 24-site-lead solves. With |E| near 60 float64 resolves energy
+# changes of about 1e-14, and a step at residual r changes the energy by about r**2, so no line
+# search reaches r = 1e-8 reliably: whether it does depends on the rounding of the machine
+# (g/w = 0.72 and 0.85 failed on one cluster node and converged on another, with energies equal
+# to 1e-14). 1e-7 sits just above that floor. The L = 1 ED comparisons keep 1e-8.
+LEAD_TOL = 1e-7
+
+
 def run_calculations(
     *, L_lead: int = 24, t_max: float = 20.0, dt: float = 0.05
 ) -> list[dict[str, object]]:
@@ -76,7 +84,7 @@ def run_calculations(
         )
         branch = "occ" if g_val < 0.48 else ("both" if g_val <= 0.56 else "empty")
         res_eq = solve_anderson_holstein_best_ground(
-            H_eq, branch=branch, tol=1e-8, max_steps=600
+            H_eq, branch=branch, tol=LEAD_TOL, max_steps=600
         ).checked()
         obs = H_eq.observables(res_eq.value)
         print(
@@ -221,7 +229,7 @@ def run_calculations(
         H0 = ah.anderson_holstein_two_leads(
             L_lead, eps_d=eps_g, U=U_g, V_L=V_hyb, omega_b=omega_b, g=g_val, n_0=n_0
         )
-        gs = solve_anderson_holstein_best_ground(H0, branch="occ", tol=1e-8, max_steps=600).checked()
+        gs = solve_anderson_holstein_best_ground(H0, branch="occ", tol=LEAD_TOL, max_steps=600).checked()
         tr = ah.evolve_anderson_holstein(
             H0, gs.value, dt=dt, n_steps=n_steps, V_bias_fn=pulse, bias_mode="right", stride=stride
         )
@@ -259,7 +267,7 @@ def run_calculations(
 
     t0 = time.perf_counter()
     gs_gauss = solve_anderson_holstein_best_ground(
-        H_stat, lam_init=(0.0, 0.0), branch="occ", tol=1e-8, max_steps=600
+        H_stat, lam_init=(0.0, 0.0), branch="occ", tol=LEAD_TOL, max_steps=600
     ).checked()
     tr_gauss = ah.evolve_anderson_holstein(
         H_stat, gs_gauss.value, dt=dt, n_steps=n_steps, V_bias_fn=pulse, bias_mode="right", stride=stride
