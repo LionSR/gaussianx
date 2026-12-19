@@ -83,6 +83,7 @@ Every convention in [NOTATION.md](NOTATION.md) is part of the scientific API. Ch
 - Keep zero Python `SyntaxWarning`s: `python3 -W error -m py_compile` must pass on every source file.
 - Update `docs/` when adding public modules. A completed benchmark adds its own record under `docs/benchmarks/<topic>/` and edits no shared list ([Add a paper](docs/scripts/README.md#add-a-paper)).
 - Follow the [reproduction philosophy](docs/benchmarks/protocol.md#reproduction-philosophy) and [benchmark authoring guide](docs/scripts/README.md#benchmark-pages). Record each claim against the paper’s own references. Reuse the shared data, tags and templates for the ledger, queue and website.
+- Before a reproduction is merged, and again when its claims or data change, have it [audited](docs/benchmarks/protocol.md#independent-audit) by a person or agent that wrote neither the code nor the record. The auditor edits nothing; paste the returned `audit` block in the record and never refresh its digest without a new audit.
 
 ### Figures (`gaussianx.plotting`)
 
