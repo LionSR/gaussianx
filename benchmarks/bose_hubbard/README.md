@@ -1,10 +1,10 @@
 # Gaussian TDVP for the Bose–Hubbard Model & Thermal Landau Extension
 
-Reproduces Figs. 1–8 of **Guaita, Hackl, Shi, Hubig, Demler & Cirac**, *Gaussian time-dependent variational principle for the Bose–Hubbard model*, [arXiv:1907.04837](https://arxiv.org/abs/1907.04837), plus a **finite-temperature thermal Landau-scattering extension**, using `gaussianx`'s matrix-free $O(N)$ Bloch solver, $5 \times 5$ augmented secular matrix, 3-moment pure + thermal Woodbury resolvent, and $h$-skew Krylov propagator.
+Compares Figs. 1–8 of **Guaita, Hackl, Shi, Hubig, Demler & Cirac**, *Gaussian time-dependent variational principle for the Bose–Hubbard model*, [arXiv:1907.04837](https://arxiv.org/abs/1907.04837), plus a finite-temperature extension, using `gaussianx`'s matrix-free $O(N)$ Bloch solver, $5 \times 5$ augmented secular matrix, 3-moment pure + thermal Woodbury resolvent, and $h$-skew Krylov propagator.
 
-- **Ground state & spectra (Figs. 1–3, 5, 7–8):** Matches Fig. 1 variational ordering ($E_{\mathrm{coh}} > E_g > E_{\mathrm{Bog}}$) to all reported digits, reproduces 1D/2D/3D dispersions up to $41^3 = 68{,}921$ sites, and captures the $U=0.01$ Goldstone–continuum merge ($2\pi k/N \in [0.271\pi, 0.711\pi]$) and real-time Beliaev survival ($2.0\times 10^{-13}$ vs. exact $504\times 504$ BdG).
-- **Higgs gap & Ward identity (Figs. 4, 6):** Enforces the exact $k=0$ $\mathrm{U}(1)$ Ward identity to $\le 4.3\times 10^{-13}$ at $41^3$, and documents the Appendix E $1/\sqrt{2}$ self-paired $q=0$ normalization discrepancy in Fig. 4 (`0.669319` exact vs. `0.7807` printed at 1D $N=101, 1/U=5000$).
-- **Thermal extension:** Resolves a first-order superfluid–normal transition at $T_c = 2.2243$ (spinodal $T_{\mathrm{spin}} = 2.5600$) and the temperature-activated Landau scattering continuum below the pair continuum.
+- **Ground state and spectra (Figs. 1–3, 5, 7–8).** The calculated energies satisfy $E_{\mathrm{coh}} > E_g > E_{\mathrm{Bog}}$. Saved dispersions include a $41^3=68{,}921$-site lattice. The 1D data compare the continuum edge with the bare Bogoliubov dispersion and follow six real-time trajectories.
+- **Higgs gap and density response (Figs. 4, 6).** At $N=101$ and $1/U=5000$ the calculated gap is $0.669319\,U$. The published curve appears to approach $0.78\,U$. The zero-momentum density response is below $4.3\times10^{-13}$ in the saved results.
+- **Thermal extension.** The sampled free energies cross near $T=2.2243$. The superfluid branch has its last finite sample at $T=2.56$. The scan leaves the spinodal unresolved.
 
 [Ground & Higgs gap script](ground_and_gap.py) · [Dispersion, spectra & thermal script](dispersion_and_spectra.py) · [Bloch solver](../../src/gaussianx/models/bose_hubbard.py) · [O(N) Woodbury & Krylov](../../src/gaussianx/observable/low_rank.py)
 
@@ -24,10 +24,10 @@ PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B -m pytest test/variational/
 
 All benchmark calculations call reusable $O(N)$ primitives in `gaussianx`:
 
-- `gaussianx.models.bose_hubbard.solve_bloch_fixed_density(shape, U, n=1.0, T=0.0, J=1.0, tol=1e-13)` — solves the canonical fixed-density equations directly in $(a, b)$ with zero $\varepsilon_0$-cancellation down to $U = 2\times 10^{-4}$ (evaluating both superfluid and normal branches at $T > 0$ and selecting the lower Helmholtz free energy $F_H = E(\mu=0) - T S$), returning `(state, mu)` with $|\mathrm{density} - n| < 10^{-13}$.
+- `gaussianx.models.bose_hubbard.solve_bloch_fixed_density(shape, U, n=1.0, T=0.0, J=1.0, tol=1e-13)` — solves the canonical fixed-density equations directly in $(a, b)$ (evaluating both superfluid and normal branches at $T > 0$ and selecting the lower Helmholtz free energy $F_H = E(\mu=0) - T S$), returning `(state, mu)`. The archive lacks per-point residuals.
 - `gaussianx.models.bose_hubbard.bogoliubov_ground_state(eps_k, U)` — coherent variational energy $E_{\mathrm{coh}}/N = -\varepsilon_0^2/(2U)$, gapless Bogoliubov dispersion $E_k^c = \sqrt{(\varepsilon_k - 2\varepsilon_0)^2 - \varepsilon_0^2}$, and non-variational Bogoliubov energy $E_{\mathrm{Bog}}/N = E_{\mathrm{coh}}/N - \frac{1}{2}\langle (\varepsilon_k - 2\varepsilon_0) - E_k^c \rangle_k$.
-- `gaussianx.observable.low_rank.bh_isolated_modes(state, U, k, *, is_pure=True)` — bracketed root finder on the exact $5\times 5$ augmented secular matrix `bh_secular_matrix` ($\det M_k(\omega) = 0$, free of bare condensate poles at $\pm E_k$) returning `omega_G`, `omega_D`, `continuum_min`, `continuum_max`, and `omega_lowest_positive` in milliseconds even at 3D $41^3 = 68{,}921$ sites.
-- `gaussianx.observable.low_rank.bh_beliaev_survival(state, U, k, t_grid, *, steps=160)` — matrix-free $O(N)$ real-time 1-quasiparticle survival probability $W_k(t) = |\langle \psi_k(0) | e^{K_k t} | \psi_k(0) \rangle_h / \langle \psi_k(0) | \psi_k(0) \rangle_h|^2$ for $|\psi_k(0)\rangle = \delta B_k^{g\dagger}|\psi_g\rangle$ ($u_{1\mathrm{p}} = (s_k, -i/s_k)$, $V_p = 0$) in the $K_k$-invariant Hessian metric $h = -\omega K_k$ via `geometry.krylov.g_skew_tridiagonal`, using automatic Krylov substepping for long times ($t \in [0, 500]$). Verified against dense real-space `expm(t K)` on $N = 8$ to $1.94\times 10^{-14}$ (single-shot) and $1.03\times 10^{-14}$ (substepped), and to $2.0\times 10^{-13}$ against exact $504\times 504$ BdG diagonalization on $N = 501, t \in [0, 500]$.
+- `gaussianx.observable.low_rank.bh_isolated_modes(state, U, k, *, is_pure=True)` — bracketed root finder on the exact $5\times 5$ augmented secular matrix `bh_secular_matrix` ($\det M_k(\omega) = 0$, free of bare condensate poles at $\pm E_k$) returning `omega_G`, `omega_D`, `continuum_min`, `continuum_max`, and `omega_lowest_positive`. A nonfinite root can trigger a bracket-midpoint fallback. The output files omit the fallback status.
+- `gaussianx.observable.low_rank.bh_beliaev_survival(state, U, k, t_grid, *, steps=160)` — matrix-free $O(N)$ real-time 1-quasiparticle survival probability $W_k(t) = |\langle \psi_k(0) | e^{K_k t} | \psi_k(0) \rangle_h / \langle \psi_k(0) | \psi_k(0) \rangle_h|^2$ for $|\psi_k(0)\rangle = \delta B_k^{g\dagger}|\psi_g\rangle$ ($u_{1\mathrm{p}} = (s_k, -i/s_k)$, $V_p = 0$) in the $K_k$-invariant Hessian metric $h = -\omega K_k$ via `geometry.krylov.g_skew_tridiagonal`, using automatic Krylov substepping for long times ($t \in [0, 500]$). The archive has no dense time series for a pointwise precision check.
 
 ---
 
@@ -39,11 +39,11 @@ Data: [`fig1_ground.csv`](fig1_ground.csv) · Figure: [`fig1_ground_energy.pdf`]
 
 | Parameter | $E_{\mathrm{coh}}/N$ | $E_g/N$ (Gaussian TDVP) | $E_{\mathrm{Bog}}/N$ (non-variational) | Ordering |
 |:--|--:|--:|--:|:--|
-| $U = 1,\ \mu = 4$ (inset anchor) | `-18.000000` | `-19.262946` | `-19.564016` | $E_{\mathrm{coh}} > E_g > E_{\mathrm{Bog}}$ |
+| $U = 1,\ \mu = 4$ (local sample) | `-18.000000` | `-19.262946` | `-19.564016` | $E_{\mathrm{coh}} > E_g > E_{\mathrm{Bog}}$ |
 | $U = 1,\ \mu = 10$ | `-72.000000` | `-74.568036` | `-74.881965` | $E_{\mathrm{coh}} > E_g > E_{\mathrm{Bog}}$ |
 | $U = 20,\ \mu = 4$ (Mott regime) | `-0.900000` | `-1.503402` | `-2.464016` | $E_{\mathrm{coh}} > E_g > E_{\mathrm{Bog}}$ |
 
-Matches the variational hierarchy and inset anchor of `1907.04837` Fig. 1 to all reported digits.
+These are local results. Fig. 1 shows the same ordering, but the paper does not tabulate these energies at $\mu=4$.
 
 ---
 
@@ -60,17 +60,17 @@ Data: [`fig2_dispersion.csv`](fig2_dispersion.csv), [`fig3_merge_zoom.csv`](fig3
 | 3D ($41^3$) | `68,921` | `0.1` | `1.7701` | `34.0119` | `34.0119` | `0.86 s` (21 $k$-pts) |
 | 3D ($41^3$) | `68,921` | `1.0` | `5.3589` | `34.8998` | `34.9000` | `0.68 s` (21 $k$-pts) |
 
-At 1D $N = 501, \mu = 0, U = 0.01$ (Fig. 3), we obtain $2 E_0 = 0.4462$ and $2 E_\pi = 11.3294$. The bare 2-particle continuum drops below the Bogoliubov dispersion $E_k^c$ on $2\pi k / N \in [0.271\pi, 0.711\pi]$ with $c_{\min}(\pi/2) - E_{\pi/2}^c = -0.1521$, matching `1907.04837` Fig. 3 to $10^{-3}$.
+At $N=501$, $\mu=0$ and $U=0.01$ (Fig. 3), the sampled two-particle continuum at $k=0$ spans $0.4462$ to $11.3294$. At the sampled momenta from about $0.271\pi$ to $0.711\pi$ its lower edge is below the bare Bogoliubov dispersion $E_k^c$. This criterion alone cannot locate a TDVP mode merging into the continuum.
 
 ---
 
-### Fig. 4 — Fixed-density $k = 0$ Higgs / continuum gap & Appendix E $\sqrt{2}$ discrepancy
+### Fig. 4 — Fixed-density $k = 0$ Higgs / continuum gap & Appendix E normalization
 
 Data: [`fig4_higgs.csv`](fig4_higgs.csv) · Figure: [`fig4_higgs_gap.pdf`](fig4_higgs_gap.pdf).
 
 Evaluated at fixed filling $n = 1$ across $1/U \in [1.2, 5000]$ (all 8 system sizes completed in `5.5 s` total):
 
-| Lattice | $N$ | $2E_0/U$ at $1/U=5000$ | Exact $\omega_1(0)/U$ at $1/U=5000$ | Eq. (15) asymptote $2\sqrt[3]{2}\,N^{-1/3}$ |
+| Lattice | $N$ | $2E_0/U$ at $1/U=5000$ | Calculated $\omega_1(0)/U$ at $1/U=5000$ | Eq. (15) asymptote $2\sqrt[3]{2}\,N^{-1/3}$ |
 |:--|--:|--:|--:|--:|
 | 1D $N=101$ | `101` | `0.540627` | `0.669319` | `0.541086` |
 | 1D $N=201$ | `201` | `0.444017` | `0.538841` | `0.430171` |
@@ -81,9 +81,9 @@ Evaluated at fixed filling $n = 1$ across $1/U \in [1.2, 5000]$ (all 8 system si
 | 2D $N=51^2$ | `2,601` | `0.184817` | `0.225635` | `0.183229` |
 | 2D $N=101^2$ | `10,201` | `0.119647` | `0.144526` | `0.116187` |
 
-**Appendix E $\sqrt{2}$ self-paired $q = 0$ discrepancy:** At 1D $N = 101, 1/U = 5000$, the exact normalized real-space Gaussian TDVP lowest positive $k=0$ eigenvalue is **`0.669319`** (verified against both dense `tangent.linearize(H, state_rs)` and our exact $5\times 5$ secular root $\det M_0(\omega) = 0$). It sits above the bare pair-continuum edge **`2E_0/U = 0.540627`**, which converges to Eq. (15)'s analytical asymptote $2\sqrt[3]{2}\,N^{-1/3} = 0.5411$ as $U\to 0$.
+At $N=101$ in 1D and $1/U=5000$, the normalized calculation gives $\omega_1(0)/U=0.669319$. The bare pair-continuum edge is $2E_0/U=0.540627$. Eq. (15) gives the asymptote $2\sqrt[3]{2}\,N^{-1/3}\approx0.5411$.
 
-In `1907.04837` Fig. 4, the printed 1D $N = 101$ curve plateaus near `0.7807` because Appendix E omits the $1/\sqrt{2}$ bosonic normalization factor on the self-paired $q = 0$ tangent state $\frac{1}{\sqrt{2}}(\delta B_0^\dagger)^2|\psi_g\rangle$ relative to distinct pairs $\{q, -q\}$ ($q \neq 0$). Dropping $1/\sqrt{2}$ boosts the $q=0$ coupling weight by $\sqrt{2}$ (doubling its interaction diagonal) and shifts $\omega_1(0)/U$ from `0.6693` up to `0.7804`–`0.7807`. Fig. 4 plots both the exact normalized TDVP mode $\omega_1(0)/U$ (solid) and the exact bare continuum edge $2E_0/U$ (dashed) alongside Eq. (15).
+The 1D $N=101$ curve in Fig. 4 of the paper appears to approach $0.78$. One possible explanation is the treatment of the self-paired tangent vector $(\delta B_0^\dagger)^2|\psi_g\rangle/\sqrt{2}$ in Appendix E. Testing this hypothesis requires a comparison in which only that normalization changes. Our plot shows the normalized mode (solid) and bare continuum edge (dashed) alongside Eq. (15).
 
 ---
 
@@ -91,7 +91,7 @@ In `1907.04837` Fig. 4, the printed 1D $N = 101$ curve plateaus near `0.7807` be
 
 Data: [`fig5_slices.csv`](fig5_slices.csv), [`fig6_k0_ward.csv`](fig6_k0_ward.csv) · Figure: [`fig5_6_spectra.pdf`](fig5_6_spectra.pdf).
 
-All probes use `gaussianx`'s intensive normalization $\hat{n}_k = N^{-1/2}\sum_r e^{i k\cdot r}\hat{b}_r^\dagger\hat{b}_r$ and $\hat{T}_k = N^{-1/2}\sum_p \frac{1}{2}(\varepsilon_0(p)+\varepsilon_0(k-p))\hat{b}_{p-k}^\dagger\hat{b}_p$ (`1907.04837` Eqs. (18)–(19) omit $N^{-1/2}$, rescaling $Z_k$ by $N$).
+All probes use `gaussianx`'s intensive normalization $\hat{n}_k = N^{-1/2}\sum_r e^{i k\cdot r}\hat{b}_r^\dagger\hat{b}_r$ and $\hat{T}_k = N^{-1/2}\sum_p \frac{1}{2}(\varepsilon_0(p)+\varepsilon_0(k-p))\hat{b}_{p-k}^\dagger\hat{b}_p$ (`1907.04837` Eqs. (20)–(21) omit $N^{-1/2}$, rescaling $Z_k$ by $N$). The saved Fig. 5 slices cover $U=0.1$ only. The maps use broadening $0.08$, $0.12$ and $0.18$ in one, two and three dimensions, respectively.
 
 | Dimension | Lattice | $N$ | Ward ID $\max_\omega \vert \chi_{nn}(k=0, \omega+i\eta)\vert $ | $\max Z_0^{\mathrm{kinetic}}$ | $\max Z_{k_1}^{\mathrm{density}}$ ($k_1 = 2\pi/L$) | Wall time (heatmaps + slices + Fig. 6) |
 |:--|--:|--:|--:|--:|--:|--:|
@@ -101,7 +101,7 @@ All probes use `gaussianx`'s intensive normalization $\hat{n}_k = N^{-1/2}\sum_r
 
 **Fig. 6 $k = 0$ Ward identity:** Because $\hat{n}_{k=0} = N^{-1/2}\hat{N}$ generates the exact global $\mathrm{U}(1)$ symmetry commuting with $\hat{H}$, the retarded density susceptibility vanishes identically at $k = 0$: $\chi_{nn}(k=0, z) \equiv 0$ for all frequencies $z$. Our 3-moment Woodbury resolvent preserves this identity to $\le 4.3\times 10^{-13}$ even at 3D $41^3$.
 
-In Fig. 6 we therefore display the $k = 0$ lattice-modulation continuum response $Z_0^{\mathrm{kinetic}}(\omega)$ alongside the smallest nonzero momentum $k_1 = (2\pi/L, 0, \dots)$ density response $Z_{k_1}^{\mathrm{density}}(\omega)$ and annotate the exact $k=0$ Ward bound. The $10^{-5}, 10^{-7}, 10^{-9}$ density curves printed in `1907.04837` Fig. 6 originate from finite-$k$ or numerical leakage (exact $k=0$ density coupling vanishes identically).
+Our Fig. 6 shows the $k=0$ kinetic response $Z_0^{\mathrm{kinetic}}(\omega)$ and the lowest nonzero momentum density response $Z_{k_1}^{\mathrm{density}}(\omega)$, where $k_1=(2\pi/L,0,\dots)$. The origin of the paper’s small finite density response at nominal $k=0$ remains unresolved.
 
 ---
 
@@ -117,18 +117,18 @@ At 1D $N = 501, \mu = 0, U = 0.01$:
   - $k = 60\ (0.240\pi)$: sharp Goldstone peak at $\omega = 1.5644$ just below continuum $[1.5878, 11.0324]$, doublon at $\omega_D = 11.0325$.
   - $k = 90\ (0.359\pi)$: Goldstone merged into continuum $[2.3576, 10.6697]$, broadening into a finite-width Beliaev resonance at $\omega \approx 2.431$, plus isolated doublon at $\omega_D = 10.6698$.
 - **Fig. 8 (real-time 1-particle survival $W_k(t)$, $t \in [0, 500]$ via $O(N)$ `bh_beliaev_survival`):**
-  Consistent with Figs. 3 and 7, the exact Goldstone–continuum merge at $N = 501, \mu = 0, U = 0.01$ occurs at $2\pi k/N = 0.271\pi$ ($k = 68$). All four Beliaev dynamical regimes appear across this threshold (exact values saved in `fig8_beliaev_survival.csv`):
+  At $k=68$ the TDVP mode is still below the continuum edge ($1.78448$ versus $1.78880$), even though the bare dispersion has crossed it. The table gives the six trajectories in [the saved data](fig8_beliaev_survival.csv).
 
-| $k$ | $2\pi k/N$ | Regime (exact $U=0.01, \mu=0$) | $\min_t W_k(t)$ | $W_k(t = 500)$ |
+| $k$ | $2\pi k/N$ | Behavior ($U=0.01, \mu=0$) | $\min_t W_k(t)$ | $W_k(t = 500)$ |
 |--:|--:|:--|--:|--:|
 | `50` | `0.200π` | Isolated Goldstone mode | `0.9230` ($t=44$) | `0.9376` |
 | `60` | `0.240π` | Pre-merge (strong continuum dressing) | `0.8148` ($t=88$) | `0.8835` |
-| `69` | `0.275π` | Right at merge edge | `0.1068` ($t=244$) | `0.1966` |
+| `69` | `0.275π` | Near the sampled crossing | `0.1068` ($t=244$) | `0.1966` |
 | `75` | `0.299π` | Merged inside continuum (Beliaev decay) | `0.0023` ($t=388$) | `0.0104` |
 | `88` | `0.351π` | Merged inside continuum (Beliaev decay) | `0.0182` ($t=500$) | `0.0182` |
-| `125` | `0.499π` | Deep in continuum (full Beliaev decay) | `0.0163` ($t=498$) | `0.0165` |
+| `125` | `0.499π` | Strong decay | `0.0163` ($t=498$) | `0.0165` |
 
-At short times ($t \in [0, 10]$), $W_k(t)$ at $k = 50, 75, 88, 125$ matches `1907.04837` Fig. 8 to $\sim 5\times 10^{-4}$. At long times, exact Gaussian TDVP merges at $0.271\pi$ across Figs. 3, 7, and 8, producing persistent or near-merge plateaus at $0.20\pi, 0.24\pi, 0.275\pi$ and full Beliaev decay toward zero at $0.30\pi, 0.35\pi, 0.50\pi$.
+At $t=500$ the survival probability is below $0.02$ for $k=75,88,125$. The gallery shows five trajectories, omitting $k=75$. No digitized time series from the paper is available here for a precision estimate.
 
 ---
 
@@ -136,7 +136,7 @@ At short times ($t \in [0, 10]$), $W_k(t)$ at $k = 50, 75, 88, 125$ matches `190
 
 Data: [`fig_thermal_branches.csv`](fig_thermal_branches.csv), [`fig_thermal_landau.csv`](fig_thermal_landau.csv) · Figure: [`fig_thermal_extension.pdf`](fig_thermal_extension.pdf).
 
-1. **First-order superfluid–normal transition (panel a, 1D $N = 101, U = 1, \mu = 0$):** Evaluating both stationary branches via `solve_bloch_branches` locates a first-order free-energy crossing at **$T_c = 2.2243$**, while the superfluid stationary branch persists as a **metastable** local solution up to the spinodal **$T_{\mathrm{spin}} = 2.5600$** ($F_{\mathrm{SF}} > F_{\mathrm{normal}}$ on $(T_c, T_{\mathrm{spin}}]$). `solve_bloch` selects the lower-free-energy branch, jumping discontinuously from $n_0(T_c^-) \approx 1.43$ to $n_0(T_c^+) = 0$.
+1. **Free-energy crossing (panel a, 1D $N=101$, $U=1$, $\mu=0$).** Interpolating the two stationary branches from `solve_bloch_branches` gives a crossing near $T=2.2243$. At $T=2.56$ the superfluid branch has higher free energy than the normal branch. Its next sample, at $T=2.58$, is missing. Locating the spinodal would require a finer scan with convergence and stability checks.
 2. **Thermal Landau scattering continuum (panels b–c, 1D $N = 201, k = 30$ and 2D $51^2, \mathbf{k} = (8, 0)$ at $U = 1, \mu = 0$):** At $T > 0$, the Woodbury covariance kernel activates thermal scattering poles $\pm(E_p - E_{k-p})$ weighted by $\nu_{k-p} - \nu_p$ (vanishing identically at $T = 0$), opening a broad **Landau continuum** $[0, \max_p |E_p - E_{k-p}|]$ below the 2-particle pair-creation continuum $[\min_p(E_p + E_{k-p}), \max_p(E_p + E_{k-p})]$:
    - In 1D ($k = 30$), the Landau band $[0, 2.0]$ overlaps and Landau-damps the Goldstone peak as $T$ increases ($T = 0.5, 1.5$), and persists as the sole low-frequency spectral feature in the normal phase at $T = 4.0$.
    - In 2D ($\mathbf{k} = (8, 0)$), the Goldstone mode ($\omega_G \approx 2.9$) remains separated between the Landau band $[0, 2.4]$ and the pair continuum $[5.3, 23.1]$, and the temperature-activated Landau hump grows by $\sim 30\times$ between $T = 0$ and $T = 4.0$.
@@ -146,4 +146,4 @@ Data: [`fig_thermal_branches.csv`](fig_thermal_branches.csv), [`fig_thermal_land
 ## Performance summary (Apple Silicon CPU, JAX x64)
 
 - `ground_and_gap.py` (Fig. 1 + all 8 lattice sizes of Fig. 4 up to 2D $101^2$): **`5.5 s`**
-- `dispersion_and_spectra.py` (Figs. 2–3 including 3D $41^3$, Figs. 5–6 including 3D $41^3$ heatmaps/slices/Ward ID, Fig. 7, Fig. 8 with 6 exact $t \in [0, 500]$ Krylov trajectories, and 1D/2D thermal extension): **`172.5 s`** total, using $O(N)$ memory throughout (zero $N \times N$ matrices formed).
+- `dispersion_and_spectra.py` (Figs. 2–3 including 3D $41^3$, Figs. 5–6 including 3D $41^3$ heatmaps/slices/Ward ID, Fig. 7, Fig. 8 with 6 $t \in [0, 500]$ Krylov trajectories, and 1D/2D thermal extension): **`172.5 s`** total. With fixed batch and Krylov sizes the algorithm uses $O(N)$ working memory. Peak allocation was not measured.

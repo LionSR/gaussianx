@@ -162,8 +162,13 @@ def tag_config() -> dict:
                 raise ValueError(f"tags.yml: repeated selector in {name}")
             config[section][name] = ids
     for key, metric in config.get("metrics", {}).items():
-        if not metric.get("label") or metric["reason"] not in groups["reason"]["tags"]:
-            raise ValueError(f"tags.yml: invalid comparison metric {key}")
+        kinds = metric.keys() & {"reason", "performance"}
+        if (
+            not metric.get("label")
+            or not kinds
+            or any(metric[kind] not in groups[kind]["tags"] for kind in kinds)
+        ):
+            raise ValueError(f"tags.yml: invalid metric {key}")
     return dict(config, tags=tags)
 
 
@@ -215,7 +220,7 @@ def check_tags(item: dict, owner: str, path: str) -> None:
     for limit in item.get("limits", []):
         if (
             not isinstance(limit, dict)
-            or limit.get("metric") not in config.get("metrics", {})
+            or "reason" not in config["metrics"].get(limit.get("metric"), {})
             or not ({"local", "paper"} & limit.keys())
             or set(limit) - {"id", "metric", "local", "paper", "source"}
             or any(
@@ -478,12 +483,19 @@ def check_page(page: dict) -> None:
                     raise ValueError(
                         f"{page['path']}: performance figures for time and size require saved output"
                     )
-                if "saved-output" in basis and not any(
-                    "measurement" in s for s in entry["sources"]
-                ):
-                    raise ValueError(
-                        f"{page['path']}: cite a saved measurement for a measured performance result"
-                    )
+                if "saved-output" in basis:
+                    metrics = tag_config()["metrics"]
+                    measured = {
+                        metrics[page["measurements"][s["measurement"]]["metric"]].get(
+                            "performance"
+                        )
+                        for s in entry["sources"]
+                        if "measurement" in s
+                    }
+                    if missing := set(topics) - measured:
+                        raise ValueError(
+                            f"{page['path']}: cite a saved measurement for {sorted(missing)}"
+                        )
 
     for block in page["content"]:
         if "caption" in block:

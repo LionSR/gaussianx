@@ -52,12 +52,15 @@ The two [gauge findings](../benchmarks/lgt/sala_2018_lgt.yml) cite the [original
 
 ### Checking the numbers
 
-The [saved evidence tests](test_benchmark_evidence.py) read the archived data directly. They exercise two failure modes in the path from solver to publication.
+The [saved evidence tests](test_benchmark_evidence.py) read the archived data directly. They check rounding, convergence, energy drift, selection and sampling.
 
 - **Rounding.** In [SU(2) Table I](../../benchmarks/lgt/table1_su2_vacuum.csv), two of six total energies round to the printed Gaussian values at four decimal places. The saved energies are lower by 0.000036 to 0.000150. Five recorded residuals exceed the requested 10⁻¹⁰, with a maximum of 1.81 × 10⁻⁶. The comparison is marked “Compared”. A stopping residual alone gives no error bar on the energy.
-- **Selection.** All 73 selected Slater energies in [the ion summary](../../benchmarks/ions/families.csv) trace to unique [starts](../../benchmarks/ions/starts.csv) by the six family settings, seed and fraction. Of these, 25 have a false convergence flag, including 10 of the 46 selections underlying Fig. S3. Keep the published selection visible with that limitation. Substituting a different candidate would change the experiment.
+- **Selection.** All 73 selected Slater energies in [the ion summary](../../benchmarks/ions/families.csv) trace to unique [starts](../../benchmarks/ions/starts.csv) by the six family settings, seed and fraction. Of these, 25 have a false convergence flag. The [comparison file](../../benchmarks/ions/energies.csv) contains 10 flagged points among 46. The [Fig. S3 plot](../../benchmarks/ions/plot_2108_figures.py#L177-L181) selects 34 of those points, including eight flagged points. Keep the published selection visible with that limitation. Substituting a different candidate would change the experiment.
+- **Sampling.** In [the thermal scan](../../benchmarks/bose_hubbard/fig_thermal_branches.csv), the last finite superfluid free energy occurs at `T = 2.56`. A missing value at `T = 2.58` gives no evidence that the branch ends there. Preserve the sampling grid and the reason for each missing value.
 
 For [Bose–Hubbard](../benchmarks/bosonic_geometry/guaita_2019_bose_hubbard.yml), one selected dispersion row documents a 41³ lattice (68,921 sites). That establishes one problem size. The secular matrix and memory arguments have separate code references and tags. A complexity argument at fixed batch and Krylov sizes supplies neither a measured peak nor a timing curve.
+
+The [ion profile](../../benchmarks/ions/profile.csv) illustrates a measured result. The driver reports elapsed seconds for the fastest of three calls after compilation and the process’s peak resident memory in GiB. Memory includes earlier chain sizes. The finding links each value to a column and chain length. Only metrics declared for the corresponding topic can support a claim about runtime or memory.
 
 ### Rendering at scale
 

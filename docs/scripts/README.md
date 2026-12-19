@@ -196,6 +196,8 @@ Pair a topic (`problem-size`, `matrix-free`, `memory` or `runtime`) with one bas
 
 The [Bose–Hubbard example](../benchmarks/bosonic_geometry/guaita_2019_bose_hubbard.yml) uses `where: { dim: 3, U: 0.1, kx: 0 }` to read one lattice size. A separate finding describes memory use at fixed batch and Krylov sizes.
 
+The [ion profile](../benchmarks/electron_phonon/knoerzer_2021_ions.yml) reads elapsed seconds and peak resident memory from separate fields of one CSV. Cite one measurement per reported topic. In `tags.yml` a metric’s `performance` identifies the topic it can support. Add `reason` only for metrics that can also describe a comparison limit. A lattice size can document problem size and a size difference. A time measurement alone cannot support a memory claim.
+
 ### Record an audit
 
 The [audit](../benchmarks/protocol.md#independent-audit) belongs to someone who wrote neither the code nor the record. The auditor prints this block for the state that was checked and returns it with the report.

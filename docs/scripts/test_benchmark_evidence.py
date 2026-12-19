@@ -4,6 +4,7 @@ import csv
 import math
 import unittest
 from decimal import Decimal
+from itertools import groupby
 from operator import itemgetter
 
 from benchmark_data import ROOT, catalog, coverage
@@ -15,6 +16,34 @@ def saved(path):
 
 
 class SavedEvidenceTest(unittest.TestCase):
+    def test_static_potential_residuals(self):
+        charges = saved("lgt/fig1_u1_potential.csv")
+        for panel, threshold, rows, above in (
+            ("a", 1e-9, 77, 3),
+            ("b", 1e-8, 222, 1),
+            ("c", 1e-8, 78, 1),
+        ):
+            residuals = [float(r["residual"]) for r in charges if r["panel"] == panel]
+            self.assertEqual(
+                (len(residuals), sum(r > threshold for r in residuals)), (rows, above)
+            )
+        su2 = saved("lgt/fig4_su2_static.csv")
+        self.assertEqual(
+            (len(su2), sum(float(r["residual"]) > 1e-8 for r in su2)), (72, 37)
+        )
+
+    def test_su2_energy_drift(self):
+        data = saved("lgt/fig6_su2_dynamics.csv")
+        drift = {}
+        for key, group in groupby(data, itemgetter("config")):
+            rows = list(group)
+            self.assertEqual((float(rows[0]["t"]), float(rows[-1]["t"])), (0, 30))
+            drift[key] = round(float(rows[-1]["E"]) - float(rows[0]["E"]), 4)
+        self.assertEqual(
+            drift,
+            {"m0.5_g1_L25": 0.5551, "m0.75_g1.5_L25": 1.7893, "m0.75_g1.5_L15": 1.3838},
+        )
+
     def test_su2_table_i(self):
         data = saved("lgt/table1_su2_vacuum.csv")
         page = catalog()["gauge"]
@@ -76,10 +105,47 @@ class SavedEvidenceTest(unittest.TestCase):
         eligible = [r for r in selected if r["N"] == "48" and abs(float(r["xi"])) == 3]
         indexed = {point(r): r for r in eligible}
         self.assertEqual(len(indexed), len(eligible))
-        figure = saved("ions/energies.csv")
-        failed = 0
-        for row in figure:
+        comparisons = saved("ions/energies.csv")
+
+        def unconverged(row):
             record = indexed[point(row, plotted=True)]
             self.assertEqual(record["slater"], row["slater"])
-            failed += not flags[attempt(record)]
-        self.assertEqual((len(figure), failed), (46, 10))
+            return not flags[attempt(record)]
+
+        self.assertEqual(
+            (len(comparisons), sum(map(unconverged, comparisons))), (46, 10)
+        )
+        # plot_figS3 uses only the default quarter-filled series.
+        settings = itemgetter("N", "N_e", "hopping", "coefficient")
+        plotted = [r for r in comparisons if settings(r) == ("48", "12", "2", "1")]
+        self.assertEqual((len(plotted), sum(map(unconverged, plotted))), (34, 8))
+        strong = [r for r in plotted if r["xi"] == "-3" and float(r["F_z"]) >= 2.9]
+        self.assertEqual(len(strong), 7)
+        for row in strong:
+            self.assertEqual(float(row["per_pixel"]), 0.00249)
+            self.assertLess(abs(float(row["slater_minus_NGS"])), 0.001)
+
+    def test_bose_hubbard_continuum_and_trajectories(self):
+        sample = next(
+            r for r in saved("bose_hubbard/fig3_merge_zoom.csv") if r["kx"] == "68"
+        )
+        edge = float(sample["continuum_min"])
+        self.assertLess(float(sample["omega_G"]), edge)
+        self.assertLess(edge, float(sample["E_c_k"]))
+        end = saved("bose_hubbard/fig8_beliaev_survival.csv")[-1]
+        self.assertEqual(float(end["t"]), 500)
+        self.assertEqual(
+            [round(float(end[f"W_k{k}"]), 5) for k in (50, 60, 69, 75, 88, 125)],
+            [0.93759, 0.88348, 0.19658, 0.01037, 0.01817, 0.01647],
+        )
+
+    def test_bose_hubbard_last_finite_sample(self):
+        scan = saved("bose_hubbard/fig_thermal_branches.csv")
+        finite = [r for r in scan if math.isfinite(float(r["F_sf_per_site"]))]
+        self.assertEqual(float(finite[-1]["T"]), 2.56)
+        self.assertGreater(
+            float(finite[-1]["F_sf_per_site"]), float(finite[-1]["F_normal_per_site"])
+        )
+        following = scan[scan.index(finite[-1]) + 1]
+        self.assertEqual(float(following["T"]), 2.58)
+        self.assertTrue(math.isnan(float(following["F_sf_per_site"])))

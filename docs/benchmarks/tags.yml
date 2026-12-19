@@ -301,7 +301,17 @@ groups:
         meaning: Check saved runs first. For a new run, give the commit, command, settings and output link or run ID.
 
 metrics:
-  sites: { label: Sites, reason: size, format: "{value} sites" }
+  sites:
+    {
+      label: Sites,
+      reason: size,
+      performance: problem-size,
+      format: "{value} sites",
+    }
+  elapsed-seconds:
+    { label: Elapsed time, performance: runtime, format: "{value} s" }
+  peak-rss-gib:
+    { label: Peak resident memory, performance: memory, format: "{value} GiB" }
   sites-per-lead:
     { label: Sites per lead, reason: size, format: "{value} sites per lead" }
   bath-sites:
@@ -317,7 +327,13 @@ metrics:
   lattice: { label: Lattice, reason: size }
   cylinder: { label: Cylinder, reason: size }
   grid: { label: Grid, reason: size }
-  ions: { label: Ions, reason: size, format: "{value} ions" }
+  ions:
+    {
+      label: Ions,
+      reason: size,
+      performance: problem-size,
+      format: "{value} ions",
+    }
   spins: { label: Spins, reason: size, format: "{value} spins" }
   fermions: { label: Fermions, reason: size, format: "{value} fermions" }
   determinants:

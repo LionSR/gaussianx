@@ -305,6 +305,18 @@ def link_sources(text: str, urls: dict[str, str], source: str) -> str:
     return text.rstrip() + "\n"
 
 
+def citation_links(page: dict, work: dict) -> dict:
+    """Keep distinct measurements in the index but link each data file once."""
+    links = {}
+    for key, sources in finding_sources(page, work).items():
+        distinct = {}
+        for source in sources:
+            dest = (source.get("commit"), source["file"], source.get("submission"))
+            distinct.setdefault(dest, source)
+        links[key] = list(distinct.values())
+    return links
+
+
 def paper_page(
     page: dict, site_url: str, repo_url: str, work: dict | None = None
 ) -> str:
@@ -328,11 +340,12 @@ def paper_page(
     text = render(
         "paper",
         page=page,
+        repo=repo_url.rstrip("/"),
         explore="../../explore/",
         **layout(page),
         findings=[e for e in entries if not visible_tags(e, "performance")],
         performance=[e for e in entries if visible_tags(e, "performance")],
-        citations=finding_sources(page, work),
+        citations=citation_links(page, work),
         columns=DEFAULT_COLUMNS,
         results=coverage(page),
         related={

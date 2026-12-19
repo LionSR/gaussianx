@@ -431,6 +431,32 @@ class CatalogueTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "saved measurement"):
             check_page(page)
 
+    def test_timing_and_memory_share_a_file_but_require_distinct_metrics(self):
+        page = deepcopy(self.pages["trapped-ions"])
+        profile = next(
+            r for r in self.data["records"] if r["id"] == "note-dipolar-profile"
+        )
+        for value in ("0.04517 s", "0.9621 s", "1.366 GiB", "5.72 GiB"):
+            self.assertIn(value, profile["evidence"])
+        self.assertEqual(sum("measurement" in s for s in profile["sources"]), 4)
+        text = paper_page(
+            page, "https://example.org/", "https://example.org/repo", self.tasks
+        )
+        self.assertEqual(
+            text.count(
+                'href="https://example.org/repo/blob/main/benchmarks/ions/profile.csv"'
+            ),
+            1,
+        )
+        finding = next(n for n in notes(page) if n["id"] == profile["id"])
+        finding["sources"] = [{"measurement": "gradient-48"}]
+        with self.assertRaisesRegex(ValueError, "saved measurement.*memory"):
+            check_page(page)
+        finding["tags"] = ["runtime", "saved-output"]
+        finding["limits"] = [page["measurements"]["gradient-48"]]
+        with self.assertRaisesRegex(ValueError, "invalid comparison limit"):
+            check_page(page)
+
     def test_measurement_selector_must_identify_exactly_one_row(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
