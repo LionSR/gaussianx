@@ -216,8 +216,27 @@
           ? entry.querySelector("summary")
           : entry.closest("td") || entry);
       if (!destination.matches("summary")) destination.tabIndex = -1;
-      destination.focus({ preventScroll: true });
-      destination.scrollIntoView({ block: "start" });
+      const focus = () => {
+        destination.focus({ preventScroll: true });
+        destination.scrollIntoView({ block: "start" });
+      };
+      // Native fragment navigation can clear focus after DOMContentLoaded.
+      // Keep the focus if the reader has already selected another control.
+      if (document.readyState === "complete") focus();
+      else {
+        const hash = location.hash;
+        window.addEventListener(
+          "load",
+          () => {
+            if (
+              hash === location.hash &&
+              document.activeElement === document.body
+            )
+              focus();
+          },
+          { once: true },
+        );
+      }
       return;
     }
     const heading = target.closest("h2,h3,h4");

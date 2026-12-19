@@ -118,10 +118,14 @@ def check_explorer(page, site):
 
 
 def check_destinations(page, site):
+    # Let the browser process the fragment during initial document load.
+    page.route(
+        "**/javascripts/gallery.js",
+        lambda route: route.fulfill(path=site / "javascripts/gallery.js"),
+    )
     page.goto(
         "https://guide.test/benchmarks/electron_phonon/mendonca_2026_dicke_ising/#note-double-the-photon-density-from-eq-a2-to-recover-fig-2b"
     )
-    page.add_script_tag(path=site / "javascripts/gallery.js")
     note = page.locator("details.reproduction:has(#note-photon-density)")
     assert note.evaluate(
         "el => el.open && el.querySelector('summary') === document.activeElement"
@@ -129,8 +133,8 @@ def check_destinations(page, site):
     page.goto("https://guide.test/benchmarks/lgt/sala_2018_lgt/#comparison-1805-tablei")
     page.add_style_tag(path=site / "stylesheets/benchmarks.css")
     page.add_script_tag(path=site / "javascripts/benchmarks.js")
-    page.add_script_tag(path=site / "javascripts/gallery.js")
     table = page.locator("#values-vacuum-energy")
+    assert table.locator("summary").evaluate("el => el === document.activeElement")
     picker = table.locator("select")
     picker.select_option(index=1)
     actual = table.locator("dd").all_text_contents()
