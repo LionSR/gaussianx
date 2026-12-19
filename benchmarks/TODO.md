@@ -223,9 +223,6 @@ Each open question links to the comparison and the evidence needed to resolve it
 - [ ] **[Entanglement growth · Check why the two largest truncations overlap in Fig. 7(a)](https://sirui-lu.com/gaussianx/benchmarks/bosonic_geometry/hackl_2018_entanglement_production/#note-check-why-the-two-largest-truncations-overlap-in-fig-7a)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-hackl-fig7-truncation)<br>
     **S2** **C4** **Basis cutoff** Ask for the truncation convention and the coefficients, or digitize both marker sets in the published panel.
 
-- [ ] **[Fermi polarons · Spectral window and peak heights in Fig. 3(e, f)](https://sirui-lu.com/gaussianx/benchmarks/polarons/dolgirev_qu_fermi_polaron/#note-spectral-window-and-peak-heights-in-fig-3e-f)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-dolgirev-ramsey-window)<br>
-    **S2** **C3** **Missing input** Find the window or damping used for Fig. 3(e, f) and recompute both spectra from the saved traces.
-
 - [ ] **[Gauged GfPEPS · Use the gap of two rows](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#note-use-the-gap-of-two-rows)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-zohar-gap-convention)<br>
     **S3** **C4** **Missing input** **Convention** Confirm the definition of the transfer matrix in the authors' code or text.
 

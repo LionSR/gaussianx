@@ -70,13 +70,7 @@ notes:
     refs: [2008-fig3]
     tags: [s2, c3, missing]
     body: |-
-      The paper defines $\mathcal{A}_\omega = \frac{1}{\pi}\mathrm{Re}\int_0^\infty \mathrm{d}t\, e^{i\omega t}\mathcal{S}(t)$ but integrates only to $T = 140\,t_F$ and does not state a damping or window. Peak positions do not depend on it; heights do. With Lorentzian damping $\eta$ at $N = 251$, the $Q = 0$ peak is $27.3$, $21.2$, $16.9$ for $\eta = 0$, $0.004$, $0.008\,E_F$ (published panel (e): about $24$), and the $Q = k_F$ threshold peak is $1.71$, $1.46$, $1.29$ (published panel (f): about $1.2$, with the collective peak about $1.13$ against our $1.17$–$1.21$). No single $\eta$ gives both published heights, so the paper probably used a different window.
-    question:
-      id: dolgirev-ramsey-window
-      needs: source
-      target: { window: original, damping: original }
-      observables: [peak height]
-    next_check: Find the window or damping used for Fig. 3(e, f) and recompute both spectra from the saved traces.
+      The paper defines $\mathcal{A}_\omega = \frac{1}{\pi}\mathrm{Re}\int_0^\infty \mathrm{d}t\, e^{i\omega t}\mathcal{S}(t)$ but integrates only to $T = 140\,t_F$ and does not state a damping or window. Peak positions do not depend on it; heights do. With Lorentzian damping $\eta$ at $N = 251$, the $Q = 0$ peak is $27.3$, $21.2$, $16.9$ for $\eta = 0$, $0.004$, $0.008\,E_F$ (published panel (e): about $24$), and the $Q = k_F$ threshold peak is $1.71$, $1.46$, $1.29$ (published panel (f): about $1.2$, with the collective peak about $1.13$ against our $1.17$–$1.21$). No single $\eta$ gives both published heights, so the paper probably used a different window. Our Fig. 3(e, f) uses $\eta = 0.008\,E_F$ in both panels, so the peak heights differ from the published ones and only the peak positions are compared.
 
   - note: Use a negative sign for recoil exchange in the 2D model
     tags: [formula]
