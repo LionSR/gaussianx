@@ -442,7 +442,7 @@ def run_notebook_and_diagnostics() -> dict[str, np.ndarray]:
 def save_csvs(t5: dict[str, np.ndarray], t6: dict[str, np.ndarray], nb: dict[str, np.ndarray]) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     with (DATA_DIR / "table5_conjecture1.csv").open("w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
+        w = csv.writer(f, lineterminator="\n")
         w.writerow([
             "d",
             "pub_ng", "pub_g",
@@ -467,7 +467,7 @@ def save_csvs(t5: dict[str, np.ndarray], t6: dict[str, np.ndarray], nb: dict[str
             ])
 
     with (DATA_DIR / "table6_conjecture2.csv").open("w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
+        w = csv.writer(f, lineterminator="\n")
         w.writerow(["model", "d", "n_A", "n_B", "n_Ap", "n_Bp", "published", "gaussianx", "diff", "residual"])
         for model_name, pub_mat, gx_mat, res_mat in (
             ("klein_gordon", PUBLISHED_TABLE6_KG, t6["kg_vals"], t6["kg_res"]),
@@ -483,7 +483,7 @@ def save_csvs(t5: dict[str, np.ndarray], t6: dict[str, np.ndarray], nb: dict[str
                     ])
 
     with (DATA_DIR / "notebook_cop_eop.csv").open("w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
+        w = csv.writer(f, lineterminator="\n")
         w.writerow(["benchmark", "published_notebook", "gaussianx_exact", "gaussianx_erratum_equiv", "diff"])
         rows = [
             ("Bosonic EoP (KG 1+3, d=5)", PUBLISHED_NOTEBOOK["boson_eop"], float(nb["nb_boson_eop"]), float(nb["nb_boson_eop"])),

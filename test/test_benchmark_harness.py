@@ -19,6 +19,7 @@ def test_csv_round_trip(tmp_path):
     path = tmp_path / "new" / "dir" / "table.csv"
     columns = ["note", "E", "N", "panel"]
     assert experiment.write_rows(path, ROWS, columns) == path
+    assert b"\r" not in path.read_bytes()
     rows = experiment.read_rows(path)
     assert list(rows[0]) == columns
     assert rows[0] == {"note": "x,y", "E": "-1.25", "N": "4", "panel": "a"}

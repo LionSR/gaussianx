@@ -28,7 +28,7 @@ def write_rows(
     columns: Sequence[str] | None = None,
     *,
     extras: str = "raise",
-    lineterminator: str = "\r\n",
+    lineterminator: str = "\n",
 ) -> Path | None:
     r"""Write a CSV table atomically, creating parent directories.
 
@@ -46,7 +46,8 @@ def write_rows(
         Whether a mapping key outside ``columns`` raises ``ValueError`` or is
         dropped.
     lineterminator : str, optional
-        Row terminator; the ``csv`` default is ``"\r\n"``.
+        Row terminator. Tables in the repository use ``"\n"``; pass
+        ``"\r\n"`` for the ``csv`` module's own default.
 
     Returns
     -------
