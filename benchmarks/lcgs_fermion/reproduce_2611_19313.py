@@ -332,7 +332,7 @@ def compute_krylov_figs(ed: dict, force: bool = False, cluster: bool = False):
     EG0_4 = float(tv_energy_and_mf(P_gs4, adj4, J=1.0, V=1.0)[0])
     E_max4 = float(tv_energy_and_mf(P_cur, adj4, J=1.0, V=1.0)[0])
 
-    # Evolve along imaginary time to pick target q_E = [0.8, 0.6, 0.2, 0.05]
+    # Evolve along imaginary time to pick target q_E = [0.8, 0.6, 0.25, 0.06]
     tau_grid = np.linspace(0.0, 3.0, 61)
     P_hist = [P_cur]
     E_hist = [E_max4]
@@ -981,7 +981,7 @@ def plot_all_figures(ed: dict, mv: dict, kr: dict, cn: dict):
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.4, 3.5))
     q_cols = ["#f69c25", "#b63679", "#110a7a"]
     q_mk = ["o", "s", "^"]
-    q_names = [r"$q_E = 0.8$", r"$q_E = 0.6$", r"$q_E = 0.2$"]
+    q_names = [r"$q_E = 0.8$", r"$q_E = 0.6$", r"$q_E = 0.25$"]
     for i in range(3):
         ax1.loglog(kr["t_max_fig9"], kr["fig9_var"][i], f"-{q_mk[i]}", ms=3.2, lw=1.3, color=q_cols[i], label=q_names[i])
         ax2.loglog(kr["t_max_fig9"], kr["fig9_dim"][i], f"-{q_mk[i]}", ms=3.2, lw=1.3, color=q_cols[i])

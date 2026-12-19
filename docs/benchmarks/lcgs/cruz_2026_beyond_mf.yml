@@ -72,7 +72,7 @@ notes:
           Thermal mean-field runs locally at the **full published sizes $L = 4\text{–}18$** in seconds (Figs. 5a, [11][fig11], 12a, [13][fig13]). However, $L = 12\text{–}18$ `iGasampling` and $\dim V_\Psi \gtrsim 10^3$ $H^2$ Gram matrices exceed a single-node CPU budget. Local defaults use $L = 4, 6, 8, 10$ with $12 \times 320\text{–}420$ MCMC samples per temperature for `iGasampling` (Figs. 5b, 6, 12b, 14). The Krylov data come from a cluster run with the basis capped at {measurement:blocks.local} states for $L = 4, 6, 8$ and the $L = 4$ trace run to $Jt_{\max} = 320$. The exact unclipped Gram rank $\dim V_\Psi$ is still computed (Figs. [3][fig3], 4, 8–10). On $4\times 4$, `rGasampling` uses exact diagonal-energy-shell Horvitz–Thompson stratification up to $Jt_{\max} = 16$ ([Fig. 7][fig7]).
       - role: verification
         body: |-
-          The minimum-variance states of Figs. [1][fig1]–[2][fig2] are not converged: every flow stopped at its step cap, so their variances are upper bounds (see the Fig. 1 result) and no agreement is claimed for those figures. Krylov subspaces raise $S_A$ toward eigenstate values, collapse $\operatorname{Var}(H)/N$ into $[0.08, 0.13]$, and show linear subspace growth: $\dim V_\Psi = 3 \to 2321$ ($L = 4, Jt_{\max} = 320$), $3 \to 224$ ($L = 6$), and $3 \to 241$ ($L = 8$). Thermal MF reproduces exact $T_c/J = 0.67$ ($V/J = 1$) and $1.76$ ($V/J = 2$) with exact mean-field collapse. `iGasampling` moves the ordering crossover below the mean-field value, but the chains are not equilibrated near $T_c$ (see the next note). Stratified `rGasampling` tracks exact $4\times 4$ ED across all temperatures, starting from $M_2 = 0.1198$ (ED `0.1199`) at $T/J = 0.2$.
+          The minimum-variance states of Figs. [1][fig1]–[2][fig2] are not converged: every flow stopped at its step cap, so their variances are upper bounds (see the Fig. 1 result) and no agreement is claimed for those figures. Krylov subspaces raise $S_A$ toward eigenstate values, collapse $\operatorname{Var}(H)/N$ into $[0.08, 0.13]$, and show linear subspace growth: $\dim V_\Psi = 3 \to 2321$ ($L = 4, Jt_{\max} = 320$), $3 \to 224$ ($L = 6$), and $3 \to 241$ ($L = 8$). Thermal MF reproduces exact $T_c/J = 0.67$ ($V/J = 1$) and $1.76$ ($V/J = 2$) with exact mean-field collapse. `iGasampling` moves the ordering crossover below the mean-field value, but the chains are not equilibrated near $T_c$ (see the next note). Stratified `rGasampling` matches exact $4\times 4$ ED at low temperature ($M_2 = 0.1198$ vs. ED `0.1199` at $T/J = 0.2$) but at $Jt_{\max} = 16$ stays 10–18% below ED for $T/J \ge 0.6$ (e.g. `0.0430` vs. `0.0527` at $T/J = 1.0$).
       - role: resolution
         body: |-
           The cluster `iGasampling` grid is in [reproduce_2611_19313.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/reproduce_2611_19313.py) (`--iga-shard I N`); pooling refuses points whose split $\hat R$ exceeds 1.05.
@@ -260,7 +260,7 @@ content:
         image: cruz_2026_beyond_mf/repro_2611_fig4_krylov.webp
         alt: gaussianx 2611.19313 Fig. 4
       result: |-
-        All four panels follow the paper. In (a), $\operatorname{Var}(H)/N$ plateaus at `0.05–0.09` ($L = 4$, basis cap 160) and `0.11–0.13` ($L = 6, 8$, caps 80 and 64), slightly above the paper's `0.10–0.12`. In (b, c), $M_2(E)$ tightens onto the exact ED eigenstate band from $Jt_{\max} = 0.1$ to $20$. In (d), the $2\times 2$ subsystem entropy $S_A$ rises with $Jt_{\max} = 0.1 \to 20$ up to `2.63`, approaching the thermal eigenstate arch.
+        All four panels show the paper's trends. Panel (a) mixes two time windows: the $L = 4$ curve is at $Jt_{\max} = 20$ (basis cap 160) and plateaus at `0.05–0.09`, while the $L = 6, 8$ curves are at $Jt_{\max} = 4$ with a 32-state cap and give `0.11–0.13`. The paper's panel is at $Jt_{\max} = 20$ for every size, so the $L = 6, 8$ values are not comparable with its `0.10–0.12`. In (b, c), $M_2(E)$ tightens onto the exact ED eigenstate band from $Jt_{\max} = 0.1$ to $20$. In (d), the $2\times 2$ subsystem entropy $S_A$ rises with $Jt_{\max} = 0.1 \to 20$ up to `2.63`, approaching the thermal eigenstate arch.
 
   - divider: true
 
@@ -278,7 +278,7 @@ content:
         image: cruz_2026_beyond_mf/repro_2611_fig5_igasampling_v1.webp
         alt: gaussianx 2611.19313 Fig. 5
       result: |-
-        Panel (a) runs bipartite Bloch `thermal_mf_tv` up to $L = 18$; the curves look like the paper's, with the $L = 16, 18$ $U_4$ crossing at $T_c/J = 0.670$. Panel (b) runs vectorized `igasampling_tv` locally up to $L = 10$. The order drops well below the mean-field transition at `0.67`, but near the transition the chains are not equilibrated (split $\hat R$ = `1.15–1.40` for $L = 6\text{–}12$), so panel (b) is not converged there. The dotted line is the paper's $T_c/J = 0.36$, not our estimate.
+        Panel (a) runs bipartite Bloch `thermal_mf_tv` up to $L = 18$; the curves look like the paper's, with the $L = 16, 18$ $U_4$ crossing at $T_c/J = 0.670$. Panel (b) runs vectorized `igasampling_tv` locally up to $L = 10$. The order drops well below the mean-field transition at `0.67`, but near the transition the chains are not equilibrated (split $\hat R$ = `1.06–1.33` at $V/J = 1$ for $L = 8\text{–}18$ in the equilibration note), so panel (b) is not converged there. The dotted line is the paper's $T_c/J = 0.36$, not our estimate.
 
   - divider: true
 
@@ -296,7 +296,7 @@ content:
         image: cruz_2026_beyond_mf/repro_2611_fig6_collapse_v1.webp
         alt: gaussianx 2611.19313 Fig. 6
       result: |-
-        Local `igasampling_tv` across $L = 4, 6, 8, 10$ ($12 \times 420$ samples per temperature) does not resolve a crossing. The $L = 10$ curve of $L^{1/4} M_2$ lies below the $L = 8$ curve at every temperature. The $L = 8, 10$ $U_4$ curves intersect near $T/J = 0.34$, but the $L = 10$ errors are `0.03–0.09`, as large as the differences. The chains are not equilibrated near the transition (split $\hat R = 1.28$ at $L = 8$), so this figure is not converged. The vertical line and the collapse insets use the paper's $T_c/J = 0.36$ from $L = 16, 18$, not an estimate of ours.
+        Local `igasampling_tv` across $L = 4, 6, 8, 10$ ($12 \times 420$ samples per temperature) does not resolve a crossing. The $L = 10$ curve of $L^{1/4} M_2$ lies below the $L = 8$ curve at every temperature. The $L = 8, 10$ $U_4$ curves intersect near $T/J = 0.34$, but the $L = 10$ errors are `0.03–0.09`, as large as the differences. The chains are not equilibrated near the transition (split $\hat R = 1.06$ at $L = 8$ after 312 sweeps and $1.08$ at $L = 10$, see the equilibration note), so this figure is not converged. The vertical line and the collapse insets use the paper's $T_c/J = 0.36$ from $L = 16, 18$, not an estimate of ours.
 
   - divider: true
 
@@ -350,7 +350,7 @@ content:
         image: cruz_2026_beyond_mf/repro_2611_fig9_l4_vardim.webp
         alt: gaussianx 2611.19313 Fig. 9
       result: |-
-        Panel (b) evaluates the exact rank $\dim V_\Psi$ of the full Slater Gram matrix (`krylov_subspace_dimension`, `tol = 1e-10`) up to $Jt_{\max} = 320$. It grows as a power law to `2321` ($q_E = 0.8$), `2301` ($q_E = 0.6$) and `1862` ($q_E = 0.2$), about half of the paper's `~4500` and `~3300`; the ratio grows from about 1.4 at $Jt_{\max} = 1$ to 1.9 at 80. Panel (a) uses the 160-state cap: $\operatorname{Var}(H)$ falls from `17.4`, `11.7` and `3.53` to `1.19`, `1.19` and `1.20` and stays there from $Jt_{\max} \approx 40$, because the greedy selection ($\eta = 2\times 10^{-2}$) fills the cap with states from $Jt \lesssim 30$. The paper uses no cap and reaches `0.27`, `0.17` and `0.065` at $Jt_{\max} = 320$. Both panels differ in a way more compute does not settle: the initial variances (paper `6.5`, `6.5`, `1.9`) and the dimensions show that our initial states $|\Psi\rangle$ differ from the paper's.
+        Panel (b) evaluates the exact rank $\dim V_\Psi$ of the full Slater Gram matrix (`krylov_subspace_dimension`, `tol = 1e-10`) up to $Jt_{\max} = 320$. It grows as a power law to `2321` ($q_E = 0.8$), `2301` ($q_E = 0.6$) and `1862` ($q_E \approx 0.25$; the paper uses 0.2), about half of the paper's `~4500` and `~3300`; the ratio grows from about 1.4 at $Jt_{\max} = 1$ to 1.9 at 80. Panel (a) uses the 160-state cap: $\operatorname{Var}(H)$ falls from `17.4`, `11.7` and `3.53` to `1.19`, `1.19` and `1.20` and stays there from $Jt_{\max} \approx 40$, because the greedy selection fills the cap with states from $Jt \lesssim 30$. The selection threshold is $\eta = 2\times 10^{-2}$, against the paper's $\eta_{\mathrm{tol}} = 10^{-10}$, so even an uncapped run at our threshold would not be the paper's basis. The paper uses no cap and reaches `0.27`, `0.17` and `0.065` at $Jt_{\max} = 320$. Both panels differ in a way more compute does not settle: the initial variances (paper `6.5`, `6.5`, `1.9`) and the dimensions show that our initial states $|\Psi\rangle$ differ from the paper's.
 
   - divider: true
 
@@ -368,7 +368,7 @@ content:
         image: cruz_2026_beyond_mf/repro_2611_fig10_l6l8_vardim.webp
         alt: gaussianx 2611.19313 Fig. 10
       result: |-
-        With basis caps 80 ($L = 6$) and 64 ($L = 8$), the late-time variances are $3.57\text{–}3.80$ for $L = 6$ (paper, read from the plot: `3.5–3.6`) and $6.88\text{–}7.49$ for $L = 8$ (paper: `6.8–7.2`), up to about 6% and 10% higher. The exact Gram rank $\dim V_\Psi$ also grows linearly: $3 \to 224$ on $L = 6$ at $Jt_{\max} = 20$ and $3 \to 241$ on $L = 8$ at $Jt_{\max} = 15$, with $q_E = 0.2$ strictly below $q_E = 0.6, 0.8$.
+        **Cap-limited upper values.** With basis caps 80 ($L = 6$) and 64 ($L = 8$), $J\Delta t = 0.04$ (paper `0.02` and `0.0125`) and $\eta = 2\times 10^{-2}$ (paper $10^{-10}$), the late-time variances are $3.57\text{–}3.80$ for $L = 6$ and $6.88\text{–}7.49$ for $L = 8$. The caps bind: at $q_E = 0.8, 0.6$ the variance is the same at $Jt_{\max} = 10$ and $20$ ($L = 6$) and at $8$ and $15$ ($L = 8$). Our window also ends at $Jt_{\max} = 20$ and $15$, against the paper's $60$ and $40$, and our initial variances (`39` and `72`) are far above the paper's (`~16` and `~22`). These values are therefore upper values set by the caps; their nearness to the paper's late-time `3.5–3.6` and `6.8–7.2` is not an agreement. The exact Gram rank $\dim V_\Psi$ also grows linearly: $3 \to 224$ on $L = 6$ at $Jt_{\max} = 20$ and $3 \to 241$ on $L = 8$ at $Jt_{\max} = 15$, with $q_E = 0.2$ strictly below $q_E = 0.6, 0.8$.
 
   - divider: true
 

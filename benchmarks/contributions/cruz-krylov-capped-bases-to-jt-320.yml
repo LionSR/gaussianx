@@ -3,14 +3,19 @@ evidence: benchmarks/lcgs_fermion/data_2611/krylov_figs3_4_8_9_10.npz
 comparison: >-
   Run at the queue target: basis caps 160, 80 and 64 at L = 4, 6 and 8 (krylov_settings.json) and the
   L = 4 trace to Jt = 320. The exact Gram rank dim V_Psi at Jt = 320 is 2321, 2301 and 1862 for
-  q_E = 0.8, 0.6 and 0.2 (fig9_dim), about half of the paper's ~4500 and ~3300 in Fig. 9(b).
+  q_E = 0.8, 0.6 and 0.25 (fig9_dim), about half of the paper's ~4500 and ~3300 in Fig. 9(b).
   Var(H) at L = 4 falls from 17.4, 11.7 and 3.53 to 1.19, 1.19 and 1.20 (fig9_var) and is flat from
   Jt = 40 because the 160-state cap fills with states from Jt below about 30; the paper reaches 0.27,
   0.17 and 0.065 at Jt = 320 without a cap. At L = 6 and 8 the late-time variances 3.57-3.80 and
-  6.88-7.49 (var10_L6, var10_L8) are close to the paper's 3.5-3.6 and 6.8-7.2. The ground-state
+  6.88-7.49 (var10_L6, var10_L8) are cap-limited upper values: at q_E = 0.8 and 0.6 they do not change
+  between Jt = 10 and 20 (L = 6) or 8 and 15 (L = 8), the window ends at Jt = 20 and 15 against the
+  paper's 60 and 40, and the initial variances are 39 and 72 against the paper's ~16 and ~22. The ground-state
   plateaus in Fig. 8(d), 0.0294, 0.0296 and 0.0319, match the paper's 0.0295-0.0318.
 limits: >-
   The initial states differ from the paper's: our Jt = 0.1 variances are 17.4, 11.7 and 3.53 against
   the paper's 6.5, 6.5 and 1.9, and the subspace dimensions are about half. The paper's construction
   of |Psi> at a given q_E has to be matched before an uncapped basis (dim ~2000, eta = 2e-2 keeps
-  1637 states by Jt = 320) is worth computing. One trajectory per q_E; no seed variation.
+  1637 states by Jt = 320) is worth computing. The settings also differ: J dt = 0.04 at L = 6 and 8 (paper 0.02 and 0.0125) and
+  selection threshold eta = 2e-2 (paper eta_tol = 1e-10), so an uncapped run at eta = 2e-2 would still not
+  be the paper's basis. The third Fig. 9 curve targets q_E = 0.25 (paper 0.2). In Fig. 4(a) the L = 6, 8
+  curves are at Jt = 4 with a 32-state cap, not Jt = 20. One trajectory per q_E; no seed variation.
