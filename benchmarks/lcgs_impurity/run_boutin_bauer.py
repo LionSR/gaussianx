@@ -605,6 +605,7 @@ def _run_ed_verification_task(
             "abs_err": abs_err,
             "rel_err": abs_err / abs(E_ed),
             "max_C_err": max_c_err,
+            "residual": float(sol.residual),
             "steps": int(sol.steps),
             "wall_s": wall,
         }
