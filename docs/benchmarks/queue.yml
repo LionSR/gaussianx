@@ -29,6 +29,68 @@ runs:
     observables: [phase boundaries, RMS domain-wall width]
     compare: Compare both phase diagrams and extend the wall fit using the square root of the second moment.
 
+  kraus-axis-digitized:
+    group: resolution
+    page: hubbard
+    anchor: note-choose-the-neel-axis-before-comparing-the-correlations-in-fig-10
+    refs: [1005-fig10, 1005-fig11]
+    needs: data
+    target:
+      source: Figs. 10 and 11 digitized from the arXiv vector PDFs
+    baseline:
+      source: fit table in the record, without committed data or script
+    observables: [equal-time spin correlations, magnetic structure factor]
+    compare: The digitized curves arrive with PR #275 (digitize_1005_5284.py and published_1005_5284_fig10_11.csv). Once it is on main, cite its CSV in the note, regenerate the cos²θ table from it and check that it matches.
+
+  kraus-trap-maps:
+    group: resolution
+    page: hubbard
+    anchor: fig-15-10055284-trap-center-density-phase-maps-n_mathrmcenteru-mu
+    refs: [1005-fig15, 1005-fig17, 1005-fig21]
+    needs: compute
+    target:
+      lattice: 10 × 10
+      grid: 21 × 21 in (u, μ) for V_t = 0, 0.05, 0.1, 0.25
+      convergence: gradient below tolerance, seeds displaced from the symmetric antiferromagnet
+    baseline:
+      lattice: 10 × 10
+      convergence: step-capped solves from an exactly symmetric seed
+    observables: [trap-center density, pairing per particle, ramp energy]
+    compare: Recompute the Fig. 15 and Fig. 17 maps to convergence, store the converged flag for every point, and keep the lowest of the symmetric and displaced starts. Rerun the slow Fig. 21 ramps and record where they stop being reproducible. Then compare the maps and the late ramp with the paper.
+
+  kraus-table1-rerun:
+    group: resolution
+    page: hubbard
+    anchor: table-i-13054577-10times-10-repulsive-hubbard-energies-and-pairing-witness-mathcalmrho
+    refs: [1305-tablei, 1305-fig2]
+    needs: compute
+    target:
+      lattice: 10 × 10
+      ghft: lowest of the symmetric and three displaced seeds, converged flag stored
+      fsbs4: optimized to the gradient tolerance
+    baseline:
+      lattice: 10 × 10
+      ghft: symmetric seed only, no stored flag
+      fsbs4: stopped at the 2200-step cap
+    observables: [gHFT energy, FSBS₄ energy, pairing witness, spin correlations]
+    compare: Rerun Table I and the Fig. 2 state with the committed script, store the converged flags, and compare the matched-N gHFT and FSBS₄ energies, the pairing witness and S(π,π) with the paper.
+
+  kraus-fsbs4-converge:
+    group: resolution
+    page: hubbard
+    anchor: table-i-13054577-10times-10-repulsive-hubbard-energies-and-pairing-witness-mathcalmrho
+    refs: [1305-tablei, 1305-fig2]
+    needs: compute
+    target:
+      lattice: 10 × 10
+      points: (3, −0.5), (5, −1), (6, −1.5)
+      convergence: gradient below tolerance before the step cap
+    baseline:
+      lattice: 10 × 10
+      convergence: stopped at the 2200-step cap (upper bounds)
+    observables: [FSBS4 energy, pairing witness, structure factor]
+    compare: Run after PRs 217 and 235 have landed. Rerun the three Table I points with a larger step cap, store the converged flag, and start each run from its stored state if one was saved. Then compare the converged energies with Table I.
+
   mei-uniform-chain:
     group: electron-phonon
     page: rabi
@@ -276,16 +338,19 @@ runs:
     group: resolution
     page: hubbard
     anchor: fig-10-10055284-equal-time-spinspin-correlation-function-cmathbfy
-    refs: [1005-fig10]
-    needs: compute
+    refs: [1005-fig10, 1005-fig11]
+    needs: data
     target:
-      lattice: { measurement: lattice, side: paper }
+      lattice: 10 × 10
       filling: half
       interaction: u = 1–10
+      neel_axis: as in the paper, not stated
     baseline:
-      lattice: { measurement: lattice, side: local }
-    observables: [equal-time spin correlations]
-    compare: Compare the profile along the published path, returning along the diagonal.
+      lattice: 10 × 10
+      neel_axis: along z, perpendicular to z and averaged over directions
+    observables: [equal-time spin correlations, local moment, magnetic structure factor]
+    compare: Compare the profile along the published path, returning along the diagonal. The per-u Néel axis fit to the digitized Figs. 10 and 11 is tracked by kraus-axis-digitized; once its data and script are committed, check the axial points and the Fig. 11 peak S(π,π) against them.
+    tags: [convention]
 
   wahl-bulk:
     group: resolution
