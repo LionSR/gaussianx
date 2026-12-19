@@ -12,11 +12,10 @@ from gaussianx import dynamics, plotting
 from gaussianx.gaussian import bosons
 from gaussianx.models import impurity as sb
 
-jax.config.update("jax_enable_x64", True)
 OUT = Path(__file__).parent
 N = 200
 SLICES = (0.01, 0.1)
-RADIUS = jnp.linspace(0, 100, 201)
+RADIUS = np.linspace(0, 100, 201)
 KONDO = [(0.1, 0.2), (0.1, -0.2), (1.0, -0.2)]
 
 
@@ -28,11 +27,12 @@ def save(name, header, rows):
 
 @jax.jit
 def equilibrium(model, seed):
-    state, steps = sb.stationary(*model, seed)
+    found = sb.stationary(*model, seed)
+    state = found.value
     E, mx, r, sx = sb.observables(state, *model)
     defect = dynamics.max_abs(sb.imaginary_time_rhs(state, *model))
     return (
-        jnp.stack([E, mx, r, defect, bosons.purity_defect(state[1]), steps]),
+        jnp.stack([E, mx, r, defect, bosons.purity_defect(state[1]), found.steps]),
         sx,
         state[0],
     )
@@ -47,6 +47,7 @@ def solve(model):
     return min(branches, key=lambda branch: float(branch[0][0]))
 
 
+@jax.enable_x64()
 def scan():
     """Write equilibrium.csv, kondo.csv and equilibrium.pdf for Figs. 8-10."""
     alphas = np.linspace(0, 1.2, 25)

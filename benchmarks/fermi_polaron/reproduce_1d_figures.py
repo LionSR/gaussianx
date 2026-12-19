@@ -23,6 +23,7 @@ from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 
 from gaussianx import plotting
 from gaussianx.experiment import read_rows
+from gaussianx.gaussian import fermions
 from gaussianx.models import fermi_polaron as fp
 
 OUT_DIR = Path(__file__).resolve().parent
@@ -120,7 +121,7 @@ def _evolve_1d_trajectory(H: fp.FermiPolaron1D, X0: jax.Array, dt_tF: float, n_s
                 Pf = 0.5 * (Pf_a + jnp.dot(k_j, nb))
                 d = diag_stat + H.inv_M * Pf * k_j
                 W = jnp.concatenate([ones_j, kX_a, k_j[:, None] * Xb], axis=1)
-                return fp._cayley_woodbury(d, W, weights, h, X)
+                return fermions.cayley_woodbury(d, W, weights, h, X)
 
             Xn = jax.lax.fori_loop(0, 7, fp_body, X)
             nn = jnp.sum(jnp.abs(Xn) ** 2, axis=1)

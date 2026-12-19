@@ -220,6 +220,7 @@ def zero(criterion, bracket):
     return solvers.zero(solvers.host(criterion), *bracket, xtol=1e-9)[0]
 
 
+@jax.enable_x64()
 def tooth(size, T, roots):
     """Locate the three criteria in g on the cut from g = 5 down to 3.6."""
     cut = Cut(size, T, roots)
@@ -298,13 +299,9 @@ def tooth(size, T, roots):
     }
 
 
-def x64():
-    jax.config.update("jax_enable_x64", True)
-
-
 def run(size, temperatures, jobs):
     """Continue the g = 5 roots in T and solve each cut in a worker process."""
-    with ProcessPoolExecutor(jobs, get_context("spawn"), initializer=x64) as pool:
+    with ProcessPoolExecutor(jobs, get_context("spawn")) as pool:
         futures = [
             pool.submit(tooth, size, T, roots) for T, roots in spine(size, temperatures)
         ]
@@ -319,6 +316,7 @@ def write(path, rows):
     pd.DataFrame(rows).to_csv(path, index=False, lineterminator="\n")
 
 
+@jax.enable_x64()
 def main(jobs: int = 1, sizes: tuple[int, ...] = ()):
     """Scan the three criteria.
 
@@ -327,7 +325,6 @@ def main(jobs: int = 1, sizes: tuple[int, ...] = ()):
         sizes: Even lattice lengths for a size control at three temperatures,
             in place of the 50 × 50 scan.
     """
-    x64()
     if sizes:
         rows = [row for size in sizes for row in run(size, (0.2, 0.5, 0.8), jobs)]
         write(HERE / "sizes.csv", rows)

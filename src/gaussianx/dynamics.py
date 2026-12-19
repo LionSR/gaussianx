@@ -1,7 +1,11 @@
-"""Small JAX operations and retraction-aware PyTree steppers (Layer 0).
+"""Small JAX operations, retraction-aware PyTree steppers and trajectory recorders (Layer 0).
+
+`record_steps` turns any one-step map into a sampled trajectory, so a model supplies a step
+and an observable and never writes its own time loop. Variational states evolving under a
+Hamiltonian use `gaussianx.driver`, which is built on the same recorder.
 
 For adaptive or stiff Euclidean ODEs that do not require per-step manifold
-retractions, use `gaussianx.driver._Driver.diffeqsolve` (backed by Diffrax).
+retractions, use `gaussianx.driver.RealTime.diffeqsolve` (backed by Diffrax).
 """
 
 import math
@@ -71,6 +75,25 @@ def rk4_step(rhs, state, dt, *args, k1=None):
     return rk4_step_t(lambda y, _t, *a: rhs(y, *a), state, 0.0, dt, *args, k1=k1)
 
 
+def _solve_stages(update, k, tol, max_iter):
+    """Solve the stage equations `k = update(k)` by fixed-point iteration.
+
+    Stops once `k` moves by at most `tol` or after `max_iter` passes, then makes one more.
+    That last pass drives the truncation below float64 rounding, so long-time symplectic
+    energy conservation holds to ~1e-15 without secular drift. Every pass runs in one
+    loop body: `update` is compiled once.
+    """
+
+    def body(carry):
+        k, i, err, _ = carry
+        last = ~((i < max_iter) & (err > tol))
+        k_new = update(k)
+        return k_new, i + 1, max_abs(jax.tree.map(jnp.subtract, k_new, k)), last
+
+    start = k, 0, jnp.full_like(max_abs(k), jnp.inf), False
+    return jax.lax.while_loop(lambda carry: ~carry[3], body, start)[0]
+
+
 def midpoint_step_t(
     rhs,
     y,
@@ -91,35 +114,16 @@ def midpoint_step_t(
     """
     half_dt = 0.5 * dt
     t_mid = t + half_dt
-    k0 = rhs(y, t, *args) if k1 is None else k1
-    k_first = rhs(_advance_from(y, k0, half_dt), t_mid, *args)
 
+    def update(k):
+        return rhs(_advance_from(y, k, half_dt), t_mid, *args)
+
+    k = rhs(y, t, *args) if k1 is None else k1
     if fixed_iters is not None:
-        k_sol = jax.lax.fori_loop(
-            0,
-            fixed_iters,
-            lambda _, k: rhs(_advance_from(y, k, half_dt), t_mid, *args),
-            k_first,
-        )
+        k = jax.lax.fori_loop(0, fixed_iters + 1, lambda _, k: update(k), k)
     else:
-        err0 = max_abs(jax.tree.map(lambda a, b: a - b, k_first, k0))
-
-        def cond(carry):
-            _, i, err = carry
-            return (i < max_iter) & (err > tol)
-
-        def body(carry):
-            k, i, _ = carry
-            k_new = rhs(_advance_from(y, k, half_dt), t_mid, *args)
-            err = max_abs(jax.tree.map(lambda a, b: a - b, k_new, k))
-            return k_new, i + 1, err
-
-        k_sol, _, _ = jax.lax.while_loop(cond, body, (k_first, 1, err0))
-        # One final fixed-point polish drives iteration truncation below float64 rounding
-        # so long-time symplectic energy conservation holds to ~1e-15 without secular drift.
-        k_sol = rhs(_advance_from(y, k_sol, half_dt), t_mid, *args)
-
-    return _advance_from(y, k_sol, dt)
+        k = _solve_stages(update, k, tol, max_iter)
+    return _advance_from(y, k, dt)
 
 
 def midpoint_step(rhs, state, dt, *args, k1=None, tol=1e-12, max_iter=12):
@@ -196,7 +200,8 @@ def gl4_step_t(
     K1_0 = rhs(_advance_from(state, k0, _GL4_C1 * dt), t1, *args)
     K2_0 = rhs(_advance_from(state, k0, _GL4_C2 * dt), t2, *args)
 
-    def eval_stages(K1, K2):
+    def update(stages):
+        K1, K2 = stages
         d1 = jax.tree.map(lambda u, v: _GL4_A11 * u + _GL4_A12 * v, K1, K2)
         d2 = jax.tree.map(lambda u, v: _GL4_A21 * u + _GL4_A22 * v, K1, K2)
         return (
@@ -205,35 +210,13 @@ def gl4_step_t(
         )
 
     if fixed_iters is not None:
-        K1_sol, K2_sol = jax.lax.fori_loop(
-            0, fixed_iters, lambda _, pair: eval_stages(pair[0], pair[1]), (K1_0, K2_0)
-        )
+        K1, K2 = jax.lax.fori_loop(0, fixed_iters, lambda _, pair: update(pair), (K1_0, K2_0))
     else:
-        K1_1, K2_1 = eval_stages(K1_0, K2_0)
-        err0 = jnp.maximum(
-            max_abs(jax.tree.map(lambda a, b: a - b, K1_1, K1_0)),
-            max_abs(jax.tree.map(lambda a, b: a - b, K2_1, K2_0)),
-        )
-
-        def cond(carry):
-            _, _, i, err = carry
-            return (i < max_iter) & (err > tol)
-
-        def body(carry):
-            K1, K2, i, _ = carry
-            K1_new, K2_new = eval_stages(K1, K2)
-            err = jnp.maximum(
-                max_abs(jax.tree.map(lambda a, b: a - b, K1_new, K1)),
-                max_abs(jax.tree.map(lambda a, b: a - b, K2_new, K2)),
-            )
-            return K1_new, K2_new, i + 1, err
-
-        K1_sol, K2_sol, _, _ = jax.lax.while_loop(cond, body, (K1_1, K2_1, 1, err0))
-        K1_sol, K2_sol = eval_stages(K1_sol, K2_sol)
+        K1, K2 = _solve_stages(update, (K1_0, K2_0), tol, max_iter)
 
     return _advance_from(
         state,
-        jax.tree.map(lambda u, v: 0.5 * (u + v), K1_sol, K2_sol),
+        jax.tree.map(lambda u, v: 0.5 * (u + v), K1, K2),
         dt,
     )
 
@@ -252,34 +235,86 @@ def gl4_step(rhs, state, dt, *args, k1=None, tol=1e-12, max_iter=12):
     )
 
 
+def record_path(advance, state, xs, observe, *, length=None):
+    """Scan `state = advance(state, x)` over output intervals and record `observe(state)`.
+
+    `xs` has one entry per output interval along its leading axis, or is `None` with
+    `length` intervals. Returns `(last, samples)`, where every leaf of `samples` has the
+    initial sample first and `n_out + 1` entries. Only the observations are stored. An
+    observable that needs the time keeps it in the state, as in `(y, t)`.
+
+    JAX caches compiled code by function identity: call this inside a jitted function that
+    receives the arrays as arguments, so that repeated calls reuse one executable.
+    """
+
+    def interval(y, x):
+        y = advance(y, x)
+        return y, observe(y)
+
+    first = observe(state)
+    last, rest = jax.lax.scan(interval, state, xs, length=length)
+    samples = jax.tree.map(
+        lambda a, b: jnp.concatenate((jnp.asarray(a)[None], b)), first, rest
+    )
+    return last, samples
+
+
+def record_steps(step, state, xs, observe, *, counts=None):
+    """Record a trajectory of the one-step map `step(state, x)`, sampled between groups of steps.
+
+    Leaves of `xs` have shape `(n_out, n_sub, ...)` and hold the input of each elementary
+    step: its time, step size, noise increment or drive value. With `counts` of shape
+    `(n_out,)`, interval `i` applies only its first `counts[i]` steps, which allows
+    non-uniform output times; this form is not reverse-differentiable. Returns
+    `(last, samples)` as in `record_path`.
+
+    For a scheme `step(y, t, dt)` sampled at arbitrary increasing `times`:
+
+        xs, counts = substeps(times, max_dt)
+        last, samples = record_steps(
+            lambda y, x: step(y, *x), y0, xs, observe, counts=counts
+        )
+    """
+
+    def scan_all(y, sub):
+        return jax.lax.scan(lambda z, x: (step(z, x), None), y, sub)[0]
+
+    def scan_counted(y, interval):
+        sub, count = interval
+        return jax.lax.fori_loop(
+            0, count, lambda j, z: step(z, jax.tree.map(lambda a: a[j], sub)), y
+        )
+
+    if counts is None:
+        return record_path(scan_all, state, xs, observe)
+    xs = jax.tree.map(jnp.asarray, xs)
+    return record_path(scan_counted, state, (xs, jnp.asarray(counts)), observe)
+
+
+def substeps(times, max_dt: float):
+    """Split the intervals between `times` into equal steps no longer than `max_dt`.
+
+    `times` is concrete and non-decreasing, and starts with the time of the initial state.
+    Returns `((t, dt), counts)` in NumPy for `record_steps`: step start times and sizes of
+    shape `(n_out, max(counts))`, and the number of steps in each interval.
+    """
+    times = np.asarray(times, dtype=np.float64)
+    spans = np.diff(times)
+    if times.ndim != 1 or times.size == 0 or not np.all(spans >= 0.0):
+        raise ValueError("times must be a non-empty, non-decreasing 1D array.")
+    if not max_dt > 0.0:
+        raise ValueError(f"max_dt must be positive, got {max_dt}.")
+    counts = np.maximum(np.ceil(spans / max_dt), spans > 0.0).astype(np.int32)
+    n_sub = max(1, counts.max(initial=1))
+    dt = np.repeat((spans / np.maximum(counts, 1))[:, None], n_sub, axis=1)
+    return (times[:-1, None] + dt * np.arange(n_sub), dt), counts
+
+
 def max_abs(tree) -> Array:
     """Infinity norm by leaf; an empty spin sector contributes zero."""
     return jax.tree.reduce(
         jnp.maximum, jax.tree.map(lambda x: jnp.max(jnp.abs(x), initial=0), tree)
     )
-
-
-def fixed_point(correction, state, mixing, tol, max_steps, *args):
-    """Run damped fixed-point iteration on a PyTree (intended to be JIT-compiled with its caller).
-
-    `correction(state, *args)` returns `(step, residual, aux)`, where `residual`
-    is a scalar convergence criterion (which may differ from the step norm) and
-    `aux` is a diagnostic payload. The intermediate `step` buffer is discarded
-    when the loop terminates and is omitted from the returned tuple.
-    """
-
-    def running(carry):
-        _, i, _, residual, _ = carry
-        return (i < max_steps) & (residual > tol)
-
-    def advance(carry):
-        y, i, step, _, _ = carry
-        y = jax.tree.map(lambda a, b: a + mixing * b, y, step)
-        return y, i + 1, *correction(y, *args)
-
-    initial = (state, 0, *correction(state, *args))
-    state, steps, _, residual, aux = jax.lax.while_loop(running, advance, initial)
-    return state, steps, residual, aux
 
 
 def pade_poles(order: int) -> Array:

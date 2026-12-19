@@ -77,12 +77,12 @@ def solve(model, mu, start):
     Damped updates first. Where they stall, typically at the onset of an
     order, continue with the checked Newton–Krylov search of branch.root.
     """
-    try:
-        state, steps, _ = two.solve(model, T, mu, start=start, max_steps=STEPS)
-        row = {"method": "fixed point", "steps": steps}
-    except RuntimeError:
+    found = two.solve(model, T, mu, start=start, max_steps=STEPS)
+    if found.converged:
+        state, row = found.value, {"method": "fixed point", "steps": int(found.steps)}
+    else:
         try:
-            x = branch.warm_start(start, model, T, mu, STEPS), mu
+            x = found.value, mu
             (state, _), found = branch.root(x, model, T, mu, coordinate="mu")
         except RuntimeError as error:
             return None, {"order": "failed", "note": str(error)}
@@ -164,13 +164,13 @@ def edges(model, table):
     return pd.DataFrame(found)
 
 
+@jax.enable_x64()
 def panel(size, g, control):
     """Scan one coupling on a size × size lattice.
 
     The size control visits only the published samples up to the symmetric
     point, with the two symmetric seeds.
     """
-    jax.config.update("jax_enable_x64", True)
     model = holstein.nearest_neighbor((size, size), OMEGA, g)
     grid = published(g)[published(g) <= centre(g)] if control else fine(g)
     table = pd.concat(point(model, float(mu), not control) for mu in grid)

@@ -712,37 +712,13 @@ def run_stage4_fig5_bench(*, force: bool = False) -> dict[str, Any]:
                 sx0 = float(rng.uniform(0.0, 0.15) * N) if g == 0.7 else float(rng.uniform(0.30, 0.48) * N)
 
                 # NGS-DMRG timed run (min_sweeps=5 on first solve, warm-started thereafter)
-                call_idx = [0]
                 seed_tr = 700 + 20 * ig + tr
+                opts = dict(max_bond=128, cutoff=1e-8, tol=1e-8, max_sweeps=15, seed=seed_tr)
+                first_solve = tn_di.make_dicke_ising_dmrg_spin_solver(N, min_sweeps=5, **opts)
+                warm_solve = tn_di.make_dicke_ising_dmrg_spin_solver(N, **opts)
 
                 def _timed_spin_solver(eff: Any, prev_state: Any = None) -> tn_di.DickeIsingMPSMoments:
-                    H_mpo = tn_di.build_dicke_ising_effective_mpo(
-                        N,
-                        hz=float(eff.hz),
-                        hx=float(eff.hx),
-                        cxx=float(eff.cxx),
-                        Jzz=float(eff.Jzz),
-                        Jyy=float(eff.Jyy),
-                        E_const=float(eff.E_const),
-                        pbc=True,
-                    )
-                    ms_min = 5 if call_idx[0] == 0 else None
-                    call_idx[0] += 1
-                    e_s, psi_s, _ = tn_di._run_dmrg2_with_min_sweeps(
-                        H_mpo,
-                        max_bond=128,
-                        bond_dims=None,
-                        cutoff=1e-8,
-                        tol=1e-8,
-                        max_sweeps=15,
-                        min_sweeps=ms_min,
-                        p0=prev_state,
-                        local_eig_tol=None,
-                        local_eig_ncv=16,
-                        seed=seed_tr,
-                        verbosity=0,
-                    )
-                    return tn_di.dicke_ising_mps_moments(psi_s, pbc=True, energy=e_s)
+                    return (first_solve if prev_state is None else warm_solve)(eff, prev_state)
 
                 t_ngs0 = time.perf_counter()
                 r_ngs = di.solve_dicke_ising_ngs(
