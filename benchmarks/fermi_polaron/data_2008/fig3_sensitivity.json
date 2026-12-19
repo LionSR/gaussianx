@@ -1,0 +1,20 @@
+{
+ "warm": {
+  "residue": 0.004123262448319978,
+  "energy_over_EF": 84.6732721350388,
+  "residual": 7.750123763575396e-11,
+  "iters": 1173
+ },
+ "warm_perturbed": {
+  "residue": 0.004123262657727126,
+  "energy_over_EF": 84.67327213503877,
+  "residual": 4.8851689105630994e-11,
+  "iters": 1130
+ },
+ "fermi_sea": {
+  "residue": 0.004123262603002667,
+  "energy_over_EF": 84.67327213503877,
+  "residual": 8.114329216548808e-11,
+  "iters": 1137
+ }
+}

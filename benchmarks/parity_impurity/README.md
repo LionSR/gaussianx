@@ -32,6 +32,13 @@ JAX_PLATFORMS=cpu .venv/bin/python -u benchmarks/parity_impurity/bench_fig3_sc_k
 # 4. Fig. 4 — Pure Anderson parity spin correlations and 3-peak Kondo spectral function (~19 s)
 JAX_PLATFORMS=cpu .venv/bin/python -u benchmarks/parity_impurity/bench_fig4_anderson_parity.py
 
+# arXiv:1801.05825 Figs. 1-4 at the published sizes (L = 400 chains, L = 200 leads): one cached
+# run per parameter point, about 1,000 core-hours in single-thread processes on a cluster
+python benchmarks/parity_impurity/reproduce_1801_05825.py --stage list
+python benchmarks/parity_impurity/reproduce_1801_05825.py --stage run --points 0 1 2 3
+python benchmarks/parity_impurity/reproduce_1801_05825.py --stage assemble   # runs -> data_1801/
+python benchmarks/parity_impurity/reproduce_1801_05825.py --stage plot       # data_1801/ -> figures
+
 # Re-render any figure from saved CSVs (~1 s each)
 JAX_PLATFORMS=cpu .venv/bin/python benchmarks/parity_impurity/bench_fig1_kondo_qpt.py --plot-only
 JAX_PLATFORMS=cpu .venv/bin/python benchmarks/parity_impurity/bench_fig2_kondo_quench.py --plot-only
@@ -83,11 +90,9 @@ Tested on an Apple Silicon CPU with JAX 0.12.1 (`jax.enable_x64()`), NumPy 2, an
 |---|---|---|---|
 | `1802` Fig. 3(a) $E_{\mathrm{var}}-E_f$ at $j_\parallel = -1, -0.4, 0, +1$ ($j_\perp=0.5$) | $\approx -0.55,\,-0.22,\,-0.42,\,-1.66$ | $-0.5443,\,-0.2168,\,-0.4511,\,-1.6693$ | $L=80$ (161 unfolded sites), beats Yosida across full scan |
 | `1802` Fig. 3(b) $m=\langle s^z_{\mathrm{imp}}\rangle$ at $j_\parallel=-1, -0.25, +1$ | $\approx 0.495,\,0.25,\,0$ | $0.4950,\,0.2498,\,0.0000$ | Captures NGS residual magnetization drop near $j_\parallel \approx -0.2$ |
-| `1801` Fig. 2 sum rule $\Sigma_\chi$ ($j=0.30..0.50$, $L=100$) | $-3/4$ (error $<0.5\%$) | $-0.7483$ to $-0.7494$ ($0.08\%$–$0.23\%$) | Universal collapse $l^{-1}\to l^{-2}$ and $\xi_K \propto e^{1.03/j}$ |
 | `1802` Fig. 5 $m(h_z/T_K=3.0)$: BA / $j=0.35$ / $j=0.45$ | $\approx 0.318$ / $0.353$ / $0.384$ | $0.3173$ / $0.3583$ / $0.3862$ | $T_K = 0.2132\,(j=0.35)$, $0.5144\,(j=0.45)$ from $\chi_0 = 1/(4T_K)$ |
 | `1802` Fig. 4(a) AFM $j=+0.35$ $\langle\sigma^z_{\mathrm{imp}}(t)\rangle$ at $t=2,5,10,20$ | $\approx 0.34,\,0.16,\,0.05,\,\to 0$ | $0.3376,\,0.1482,\,0.0461,\,0.0009$ | $\max\vert \Delta E\vert = 5.2\times 10^{-7}$ ($L=63$, $dt=0.05$) |
 | `1802` Fig. 4(a) FM $j=-0.35$ plateau | $\approx 0.88$ | $0.870$–$0.880$ | Bandwidth oscillation period $2\pi/(4t_h)=\pi/2$ |
-| `1801` Fig. 1(b) Regime III $(-1.85, 2.0)$ dip & crossover | Dip to $-0.20$ at $t\approx 1.5$ | $\min\langle\sigma^z\rangle = -0.2054$ at $t = 1.50$ | Panel (c) shows FM$\to$AFM flip at $l=0$ around $t\approx 18$ |
 | `2501` Fig. 1(d) $J_c(U)$ for $U = 1.6, 2.0, 2.4, 3.2$ | $\approx 1.80,\,1.90,\,2.15,\,2.73$ | $1.701,\,1.911,\,2.129,\,2.551^*$ | $N=61$; $^*$reflection-even branch gives $J_c(3.2)=2.726$, $\pi$-kink lowers energy |
 | `2501` Fig. 2(a) $U=2.0$ 1D doublet ($J=1.6$) vs. singlet ($J=3.2$) | $\Sigma_\chi\approx -0.045$ vs. $-3/4$; $\pi$-shift $\Delta_0=0$ | $\Sigma_\chi = -0.0475$ vs. $-0.7499$; $\Delta_{\mp 5}=\pm 0.350$, $\Delta_0 = 0.0000$ | $N=71$, parity $P=\pm 1.000$ and half-filling $\langle N\rangle = 71.000$ |
 | `2501` Fig. 5(b) two-lead $U=2.0$ doublet ($J=0.6$) vs. singlet ($J=1.2$) | Dual $\pi$-junc ($\Delta_{\pm 1}\approx\mp 0.48$) vs. $0$-junc ($\Delta_{\pm 1}\approx +0.15$) | $\pi$-junc wins ($\Delta E=-0.029$, $\Delta_{\pm 1}=\mp 0.481$) vs. $0$-junc ($\Delta_{\pm 1}=+0.147$) | $L_{\mathrm{lead}}=30$ ($N=60$) |
