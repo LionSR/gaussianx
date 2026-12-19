@@ -19,7 +19,6 @@ from __future__ import annotations
 import argparse
 import csv
 import time
-from functools import lru_cache
 from pathlib import Path
 
 import jax
@@ -28,34 +27,18 @@ import matplotlib.colors as mcolors
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.cm import ScalarMappable
-from scipy.linalg import expm as scipy_expm
 
-from gaussianx import fock, plotting
+from gaussianx import fock, operator, plotting
 from gaussianx.gaussian import metaplectic
 
 OUT_DIR = Path(__file__).resolve().parent
 
 
-@lru_cache
-def _fermion_fock_ops(n_modes: int) -> tuple[list[np.ndarray], list[np.ndarray]]:
-    """Exact 2^N x 2^N Jordan-Wigner annihilation/creation matrices (mode m on bit m)."""
-    cs, cds = fock.FermionFock(n_modes).fermion_ops(bit_order="lsb")
-    return [np.asarray(c) for c in cs], [np.asarray(c) for c in cds]
-
-
-def _bdg_to_fock(H_bdg: np.ndarray) -> np.ndarray:
-    """Construct exact 2^N x 2^N Fock Hamiltonian H = 1/2 C^dag H_bdg C."""
-    n = H_bdg.shape[0] // 2
-    cs, cds = _fermion_fock_ops(n)
-    C = cs + cds
-    Cd = cds + cs
-    dim = 1 << n
-    H = np.zeros((dim, dim), dtype=np.complex128)
-    for a in range(2 * n):
-        for b in range(2 * n):
-            if abs(H_bdg[a, b]) > 0.0:
-                H += 0.5 * H_bdg[a, b] * (Cd[a] @ C[b])
-    return H
+def _vacuum_amplitude_ed(H_bdg: np.ndarray, times) -> np.ndarray:
+    """Exact vacuum amplitude of exp(-i t H) with H = 1/2 C^dag H_bdg C at every time."""
+    space = fock.FermionFock(H_bdg.shape[0] // 2)
+    H = fock.compile_operator(operator.QuadraticFermion(jnp.asarray(H_bdg)), space)
+    return np.asarray(fock.evolve(H, space.vacuum(), times))[:, 0]
 
 
 def _wrap_pi(x: np.ndarray) -> np.ndarray:
@@ -114,13 +97,11 @@ def compute_fig4(n_times: int = 501) -> dict[str, np.ndarray | float]:
     H_bdg = 0.5 * (H_bdg + H_bdg.T.conj())
     H_bdg_j = jnp.asarray(H_bdg, dtype=jnp.float64)
 
-    H_fock = _bdg_to_fock(H_bdg)
     amp_f = np.zeros(n_times, dtype=np.complex128)
-    amp_f_ed = np.zeros(n_times, dtype=np.complex128)
+    amp_f_ed = _vacuum_amplitude_ed(H_bdg, ts)
     for k, t_val in enumerate(ts):
         g = metaplectic.spin_from_generator(H_bdg_j, t=float(t_val))
         amp_f[k] = complex(metaplectic.spin_vacuum_amplitude(g))
-        amp_f_ed[k] = scipy_expm(-1j * float(t_val) * H_fock)[0, 0]
 
     max_f_ed_err = float(np.max(np.abs(amp_f - amp_f_ed)))
     phase_f_exact = np.angle(amp_f)
@@ -301,7 +282,7 @@ def compute_fig8(grid_n: int = 91) -> dict[str, np.ndarray | float]:
                     [0.5 * n1, 0.0, 0.0, 0.5 * n3],
                 ]
             )
-            ed_val = scipy_expm(-1j * _bdg_to_fock(H_bdg))[0, 0]
+            ed_val = _vacuum_amplitude_ed(H_bdg, [1.0])[0]
             max_ed_err = max(max_ed_err, abs(amp_spin[i, j] - ed_val))
 
     with (OUT_DIR / "fig8_2409_fermion_summary.csv").open("w", newline="") as f:

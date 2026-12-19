@@ -38,7 +38,7 @@ import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 
-from gaussianx import fock, minimizers, plotting
+from gaussianx import fock, minimizers, operator, plotting
 from gaussianx.gaussian import boson_twist, metaplectic as mp
 from gaussianx.models.kondo_parity import TwoImpurityKondoHamiltonian, two_impurity_kondo_seed
 from gaussianx.transformations import ParityFilter, TwoSpinParityDecoupling
@@ -49,37 +49,17 @@ DEFAULT_OUTDIR = Path(__file__).resolve().parent
 
 
 # ---------------------------------------------------------------------------
-# Dense Fock-space ED helpers (for Fig. 1 exact verification)
+# Exact evolution in Fock space (for Fig. 1)
 # ---------------------------------------------------------------------------
 
 
-def _dense_boson_1mode(dim: int):
-    return tuple(np.asarray(m) for m in fock.BosonFock(1, cutoff=dim).single_mode_ops())
+def _harmonic(h_q: np.ndarray, d_l: np.ndarray) -> operator.Harmonic:
+    return operator.Harmonic(jnp.asarray(h_q), jnp.asarray(d_l))
 
 
-def _dense_boson_U(R_ops: list[np.ndarray], h_q: np.ndarray, d_l: np.ndarray, t: float) -> np.ndarray:
-    dim = R_ops[0].shape[0]
-    H = np.zeros((dim, dim), dtype=np.complex128)
-    for i in range(len(R_ops)):
-        for j in range(len(R_ops)):
-            if h_q[i, j] != 0.0:
-                H += 0.25 * h_q[i, j] * (R_ops[i] @ R_ops[j])
-        if d_l[i] != 0.0:
-            H += d_l[i] * R_ops[i]
-    w, V = np.linalg.eigh(H)
-    return (V * np.exp(-1j * t * w)) @ V.conj().T
-
-
-def _dense_fermion_U(H_bdg: np.ndarray, t: float, c_ops, cd_ops) -> np.ndarray:
-    C_vec = c_ops + cd_ops
-    dim = c_ops[0].shape[0]
-    H = np.zeros((dim, dim), dtype=np.complex128)
-    for i in range(len(C_vec)):
-        for j in range(len(C_vec)):
-            if H_bdg[i, j] != 0.0:
-                H += 0.5 * H_bdg[i, j] * (C_vec[i].conj().T @ C_vec[j])
-    w, V = np.linalg.eigh(H)
-    return (V * np.exp(-1j * t * w)) @ V.conj().T
+def _evolve(H, space, psi: np.ndarray, times) -> np.ndarray:
+    """Exact kets exp(-i t H) psi at every time."""
+    return np.asarray(fock.evolve(fock.compile_operator(H, space), psi, times))
 
 
 # ---------------------------------------------------------------------------
@@ -191,42 +171,41 @@ def compute_fig1_kahler() -> tuple[list[dict[str, object]], dict[str, float]]:
 def compute_fig1_metaplectic() -> tuple[list[dict[str, object]], list[dict[str, object]], dict[str, float]]:
     """Panel (b): Continuous 0..4pi Mp(2)/Spin(4) double-cover rotation + two-path interference vs ED."""
     # 1. Bosonic 1-mode squeezed+displaced initial state rotated by H = n + 1/2
-    dim_b = 70
-    _, _, x_op, p_op = _dense_boson_1mode(dim_b)
-    vac_b = np.zeros(dim_b, dtype=np.complex128)
-    vac_b[0] = 1.0
+    space_b = fock.BosonFock(1, 70)
+    vac_b = space_b.vacuum()
 
     h_sq = np.array([[0.0, 0.55], [0.55, 0.0]])
     d_prep = np.array([0.55, -0.30])
     g0_b = mp.metaplectic_from_generator(jnp.asarray(h_sq), jnp.asarray(d_prep), t=0.65)
-    U0_b = _dense_boson_U([x_op, p_op], h_sq, d_prep, 0.65)
-    psi0_b = U0_b @ vac_b
+    psi0_b = _evolve(_harmonic(h_sq, d_prep), space_b, vac_b, [0.65])[0]
     d0_b, G0_b = g0_b.ket_moments()
 
     # 2. Fermionic 2-mode paired BdG initial state rotated by H = n_0 - 1/2
-    c_ops, cd_ops = (
-        [np.asarray(x) for x in lst]
-        for lst in fock.FermionFock(2).fermion_ops(bit_order="msb")
-    )
-    vac_f = np.zeros(4, dtype=np.complex128)
-    vac_f[0] = 1.0
+    space_f = fock.FermionFock(2)
     H_pair = np.array(
         [[0.2, 0.0, 0.0, 0.7], [0.0, -0.1, -0.7, 0.0], [0.0, -0.7, -0.2, 0.0], [0.7, 0.0, 0.0, 0.1]],
         dtype=np.complex128,
     )
     g0_f = mp.spin_from_generator(jnp.asarray(H_pair), t=0.85)
-    U0_f = _dense_fermion_U(H_pair, 0.85, c_ops, cd_ops)
-    psi0_f = U0_f @ vac_f
+    psi0_f = _evolve(
+        operator.QuadraticFermion(jnp.asarray(H_pair)), space_f, space_f.vacuum(), [0.85]
+    )[0]
     Gm0_f = g0_f.majorana_covariance()
 
     H_rot_f = np.diag([1.0, 0.0, -1.0, 0.0]).astype(np.complex128)
 
     thetas = np.linspace(0.0, 4.0 * np.pi, 81)
+    H_rot_b = _harmonic(np.eye(2), np.zeros(2))
+    amps_b_ed = _evolve(H_rot_b, space_b, psi0_b, thetas) @ psi0_b.conj()
+    amps_f_ed = (
+        _evolve(operator.QuadraticFermion(jnp.asarray(H_rot_f)), space_f, psi0_f, thetas)
+        @ psi0_f.conj()
+    )
     rot_rows: list[dict[str, object]] = []
     max_err_b = 0.0
     max_err_f = 0.0
 
-    for th in thetas:
+    for th, amp_b_ed, amp_f_ed in zip(thetas, amps_b_ed, amps_f_ed):
         # Boson rotation by H = n + 1/2
         g_rot_b = mp.metaplectic_from_generator(jnp.eye(2), t=float(th))
         g_tot_b = mp.metaplectic_compose(g_rot_b, g0_b)
@@ -234,8 +213,6 @@ def compute_fig1_metaplectic() -> tuple[list[dict[str, object]], list[dict[str, 
         d_th, G_th = g_tot_b.ket_moments()
         cov_dist_b = float(jnp.linalg.norm(G_th - G0_b) + jnp.linalg.norm(d_th - d0_b))
 
-        U_rot_b = _dense_boson_U([x_op, p_op], np.eye(2), np.zeros(2), float(th))
-        amp_b_ed = complex(np.vdot(psi0_b, U_rot_b @ psi0_b))
         err_b = abs(amp_b - amp_b_ed)
         max_err_b = max(max_err_b, err_b)
 
@@ -246,8 +223,6 @@ def compute_fig1_metaplectic() -> tuple[list[dict[str, object]], list[dict[str, 
         Gm_th = g_tot_f.majorana_covariance()
         cov_dist_f = float(jnp.linalg.norm(Gm_th - Gm0_f))
 
-        U_rot_f = _dense_fermion_U(H_rot_f, float(th), c_ops, cd_ops)
-        amp_f_ed = complex(np.vdot(psi0_f, U_rot_f @ psi0_f))
         err_f = abs(amp_f - amp_f_ed)
         max_err_f = max(max_err_f, err_f)
 
@@ -272,21 +247,19 @@ def compute_fig1_metaplectic() -> tuple[list[dict[str, object]], list[dict[str, 
     #    Path 2a (same canonical map, 2pi metaplectic sheet flip!): U_2a = U(2pi) U_1
     #    Path 2b (distinct preparation with non-trivial cocycle): U_2b = U_rot(0.7) U_sq(h_2, 0.5)
     g_2pi = mp.metaplectic_from_generator(jnp.eye(2), t=2.0 * np.pi)
-    U_2pi = _dense_boson_U([x_op, p_op], np.eye(2), np.zeros(2), 2.0 * np.pi)
     g_p1 = g0_b
-    U_p1 = U0_b
     g_p2_same = mp.metaplectic_compose(g_2pi, g_p1)
-    U_p2_same = U_2pi @ U_p1
+    psi_p2_same = _evolve(H_rot_b, space_b, psi0_b, [2.0 * np.pi])[0]
 
     h_p2 = np.array([[1.25, -0.35], [-0.35, 0.95]])
     d_p2 = np.array([0.25, 0.30])
     g_p2_diff = mp.metaplectic_from_generator(jnp.asarray(h_p2), jnp.asarray(d_p2), t=0.8)
-    U_p2_diff = _dense_boson_U([x_op, p_op], h_p2, d_p2, 0.8)
+    psi_p2_diff = _evolve(_harmonic(h_p2, d_p2), space_b, vac_b, [0.8])[0]
 
     ov_same = complex(mp.metaplectic_overlap(g_p1, g_p2_same))
-    ov_same_ed = complex(np.vdot(U_p1 @ vac_b, U_p2_same @ vac_b))
+    ov_same_ed = complex(np.vdot(psi0_b, psi_p2_same))
     ov_diff = complex(mp.metaplectic_overlap(g_p1, g_p2_diff))
-    ov_diff_ed = complex(np.vdot(U_p1 @ vac_b, U_p2_diff @ vac_b))
+    ov_diff_ed = complex(np.vdot(psi0_b, psi_p2_diff))
 
     phis = np.linspace(0.0, 2.0 * np.pi, 65)
     fringe_rows: list[dict[str, object]] = []
@@ -321,20 +294,18 @@ def compute_fig1_metaplectic() -> tuple[list[dict[str, object]], list[dict[str, 
 def compute_fig1_u3() -> tuple[list[dict[str, object]], dict[str, float]]:
     """Panel (c): 1707.05902 U_3 = cosh(alpha) + sinh(alpha) P superposition interference vs Fock ED."""
     dim = 70
-    a_op, ad_op, x_op, p_op = _dense_boson_1mode(dim)
+    space = fock.BosonFock(1, dim)
+    a_op, ad_op, x_op, _ = (np.asarray(m) for m in space.single_mode_ops())
     n_op = ad_op @ a_op
     x2_op = x_op @ x_op
     P_op = np.diag([(-1.0) ** k for k in range(dim)]).astype(np.complex128)
-    vac = np.zeros(dim, dtype=np.complex128)
-    vac[0] = 1.0
 
     # Prepare a displaced, squeezed bosonic Gaussian state (gives strong <P> ~ 0.35 interference)
     h_q = np.array([[1.35, 0.32], [0.32, 0.85]])
     d_l = np.array([0.48, -0.22])
     t_prep = 0.95
     g_plus = mp.metaplectic_from_generator(jnp.asarray(h_q), jnp.asarray(d_l), t=t_prep)
-    U_prep = _dense_boson_U([x_op, p_op], h_q, d_l, t_prep)
-    psi_G = U_prep @ vac
+    psi_G = _evolve(_harmonic(h_q, d_l), space, space.vacuum(), [t_prep])[0]
 
     Delta_R, Gamma_b = g_plus.ket_moments()
     g_minus = mp.MetaplecticElement(M=g_plus.M, d=-g_plus.d, phase=g_plus.phase)
