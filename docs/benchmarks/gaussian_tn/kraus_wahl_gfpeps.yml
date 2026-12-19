@@ -314,7 +314,7 @@ content:
         image: kraus_wahl_gfpeps/repro_1308_fig3.webp
         alt: Covariance fits at four bond parameters, thermal Hall response, free energy and topological transition
       result: |-
-        As $\chi$ increases from 2 to 8, the complex covariance error falls from $0.8214$ to $0.002521$. From $\chi=4$ to $6$, the Hall error rises from $0.00083$ to $0.00113$ here and falls in the paper’s Fig. 3(a). The temperature scan gives a peak free-energy error of $0.0439$. The zero-temperature scan brackets the transition between $e_S=-0.04$ and $+0.04$.
+        As $\chi$ increases from 2 to 8, the complex covariance error falls from $0.8214$ to $0.002521$. From $\chi=4$ to $6$, the Hall error rises from $0.00083$ to $0.00113$ here and falls in the paper’s Fig. 3(a). The temperature scan gives a peak free-energy error of $0.0439$. The zero-temperature scan brackets the transition between $e_S=-0.04$ and $+0.04$. These scan points are nonconvex variational fits. Regenerating them on another machine changed the Chern number at some $e_S$ and moved the energies by up to 4%, so the stored scan is one set of local optima and the bracket is not uniquely determined.
       details:
         - title: Fits and error ranges
           body: |-
