@@ -38,6 +38,7 @@ from .riemannian import (
     fermion_gibbs_fixed_point,
     riemannian_armijo,
 )
+from .stability import lowest_curvature, minimize_past_saddles
 
 _LCGS_SOLVERS = (VarPro, GreedyFED, BoutinBauer)
 
@@ -85,6 +86,7 @@ def minimize(
     normal_only: bool = False,
     tol: float = 1.0e-8,
     max_steps: int = 600,
+    saddle_checks: int = 0,
     **solver_kwargs,
 ) -> SolveResult:
     r"""Unified variational minimization entry point returning `SolveResult`.
@@ -115,6 +117,12 @@ def minimize(
         Optimality tolerance when constructing a solver from its string name.
     max_steps : int, optional
         Maximum iteration budget when constructing a solver from its string name.
+    saddle_checks : int, optional
+        A descent keeps the symmetries of `x0` and can converge to a saddle point. With a
+        positive number, test the curvature at the endpoint with :func:`lowest_curvature` and, at
+        a saddle point, continue along the negative direction, at most this many times. A
+        remaining saddle point is reported as not converged. `aux` holds the last `curvature` and
+        the number of `saddles` met. Each test takes about 60 gradients.
     **solver_kwargs
         Additional keyword arguments forwarded to the solver constructor when `solver`
         is given as a string or `None`.
@@ -143,13 +151,16 @@ def minimize(
         if isinstance(x0, FermionGaussian) and hasattr(problem_or_H, "energy"):
             x0 = x0.evolution_state(problem_or_H, real_time=False)
         problem = ManifoldProblem.from_state(problem_or_H, x0, T=T)
+    solve = (
+        partial(minimize_past_saddles, solver_obj, checks=saddle_checks) if saddle_checks else solver_obj.minimize
+    )
     if normal_only:
         if problem.prepare_fn is not None:
             x0 = problem.prepare_fn(x0)
         problem = _normal_fermion_problem(problem.energy_fn)
-        result = solver_obj.minimize(problem, x0.density_matrix)
+        result = solve(problem, x0.density_matrix)
         return replace(result, value=FermionGaussian.from_density(result.value))
-    return solver_obj.minimize(problem, x0)
+    return solve(problem, x0)
 
 
 @eqx.filter_jit
@@ -223,6 +234,7 @@ __all__ = [
     "fermion_paired_cayley_retract",
     "lbfgs",
     "lbfgs_screened",
+    "lowest_curvature",
     "minimize",
     "minimize_gaussian_mixture",
     "minimize_gaussian_sum",

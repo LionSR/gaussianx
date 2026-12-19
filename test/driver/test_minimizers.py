@@ -3,11 +3,12 @@
 import jax
 import jax.numpy as jnp
 import pytest
-from numpy.testing import assert_allclose
+from numpy.testing import assert_allclose, assert_array_equal
 
 import gaussianx as ng
 from gaussianx import minimizers, operator, vqs
 from gaussianx.gaussian import bosons, fermions
+from gaussianx.geometry import GrassmannManifold
 
 
 def _valley(x, scale):
@@ -202,6 +203,26 @@ def test_normal_cayley_charts_preserve_rank_and_complex_phases():
         assert_allclose(results.objective, energies, atol=1e-12)
         assert_allclose(results.value.density_matrix, projectors, atol=1e-10, rtol=0)
         assert_allclose(results.value.pairing_matrix, 0, atol=1e-13)
+
+
+def test_saddle_checks_leave_excited_eigenspaces():
+    """Every coordinate plane is stationary for a diagonal one-body energy, and only the lowest one is a minimum."""
+    with jax.enable_x64():
+        levels = jnp.array([0.0, 0.3, 1.0, 2.0])
+        problem = minimizers.ManifoldProblem.from_manifold(
+            GrassmannManifold(), lambda U: jnp.sum(levels[:, None] * U**2)
+        )
+        planes = jnp.stack([jnp.eye(4)[:, 2:], jnp.eye(4)[:, :2]])
+
+        def solve(checks):
+            return jax.vmap(lambda U: minimizers.minimize(problem, U, tol=1e-10, saddle_checks=checks))(planes)
+
+        unchecked, one, enough = solve(0), solve(1), solve(4)
+        assert_allclose(unchecked.objective, [3.0, 0.3])
+        assert jnp.all(unchecked.converged)
+        assert_array_equal(one.converged, [False, True])
+        assert_allclose(enough.objective, 0.3, atol=1e-12)
+        assert jnp.all(enough.converged)
 
 
 def test_gibbs_residual_is_undamped_at_returned_state():

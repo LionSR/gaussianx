@@ -29,6 +29,7 @@ entropy is in nats.
 from __future__ import annotations
 
 import copy
+from functools import partial
 import math
 from dataclasses import dataclass, field
 from typing import NamedTuple
@@ -43,7 +44,7 @@ from ..gaussian import fermion_twist, fermions
 from ..gaussian.pfaffian import det_and_adjugate
 from ..geometry.manifolds import GrassmannManifold
 from ..transformations.parity import SpinParityDecoupling
-from ..vqs import FermionGaussian, SlaterKet
+from ..vqs import FermionGaussian
 from .kondo_parity import ParityKondoHamiltonian
 
 
@@ -707,19 +708,22 @@ def singlet_orbital_seed(
     return jnp.asarray(np.column_stack(cols), dtype=dtype), sigma_x
 
 
-@jax.jit
+@partial(jax.jit, static_argnames="saddle_checks")
 def _solve_orbitals(
     H: CavityKondoHamiltonian,
     U0: Array,
     *,
     gtol: float = 1.0e-10,
     max_steps: int = 600,
+    saddle_checks: int = 0,
 ):
     scale = jnp.maximum(jnp.max(jnp.abs(H.eps_k)), jnp.asarray(1.0e-12, dtype=H.eps_k.dtype))
     problem = minimizers.ManifoldProblem.from_manifold(
         GrassmannManifold(), lambda U: H.energy_orbitals(U) / scale
     )
-    return minimizers.minimize(problem, U0, tol=gtol, max_steps=max_steps), scale
+    return minimizers.minimize(
+        problem, U0, tol=gtol, max_steps=max_steps, saddle_checks=saddle_checks
+    ), scale
 
 
 def solve_cavity_kondo_ground(
@@ -735,12 +739,11 @@ def solve_cavity_kondo_ground(
     normalizing the objective by $\max_k |\varepsilon_k|$ so convergence tolerances are
     scale-invariant with respect to ring circumference $L$.
 
-    The orbitals are first displaced by about $10^{-6}$. The gradient keeps the spin and
-    reflection symmetries of `U_init`, and the stationary point within that symmetry, reached
-    from :func:`singlet_orbital_seed`, can be a saddle point far above the ground state.
+    The gradient keeps the spin and reflection symmetries of `U_init`. From
+    :func:`singlet_orbital_seed` it can lead to a saddle point far above the ground state,
+    so the endpoint is tested and left along a direction of negative curvature.
     """
-    start = SlaterKet(U_init).perturb(jax.random.PRNGKey(0), scale=1.0e-6)
-    res, scale = _solve_orbitals(H, start.orbitals, gtol=gtol, max_steps=max_steps)
+    res, scale = _solve_orbitals(H, U_init, gtol=gtol, max_steps=max_steps, saddle_checks=2)
     U_opt = res.value
     rho = U_opt @ U_opt.T
     state = FermionGaussian.from_density(rho)
