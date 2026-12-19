@@ -42,7 +42,7 @@ runs:
       lattice: 10 × 10
       convergence: stopped at the 2200-step cap (upper bounds)
     observables: [FSBS4 energy, pairing witness, structure factor]
-    compare: Run after #217 and #235 have landed. Rerun the three Table I points with a larger step cap, store the converged flag, and start each run from its stored state if one was saved. Then compare the converged energies with Table I.
+    compare: Run after PRs 217 and 235 have landed. Rerun the three Table I points with a larger step cap, store the converged flag, and start each run from its stored state if one was saved. Then compare the converged energies with Table I.
 
   mei-uniform-chain:
     group: electron-phonon
