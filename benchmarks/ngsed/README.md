@@ -51,13 +51,13 @@ Applying time-reversal-symmetric anti-periodic boundary conditions $\mathbf{A}_{
 
 ## Reusable library routines (`src/gaussianx/models/ngsed.py`)
 
-Implemented in pure JAX and NumPy on top of gaussianx primitives (`vqs.ExactKet`, `vqs.SpinSectorSpace`, `transformations.WeylLangFirsov`, `vqs.exact_sector.ngsed_effective_matvec`, `geometry.krylov`):
+The phonons and the polaron transformation are evaluated in closed form. The electronic problem, an extended Hubbard model, goes to the `MatterBackend` that the caller passes. The scripts here use `gaussianx.ed.QuSpinEDBackend` in the sectors of momentum and spin flip (see [`clusters.py`](clusters.py)), which needs the extra `gaussianx[quspin]`:
 
 - `PeriodicLattice`: arbitrary 1D/2D rectangular or Betts-tilted periodic Bravais lattice with exact integer supercell arithmetic, unitary DFT matrix, inversion-symmetry map $\mathbf{q} \mapsto -\mathbf{q}$, and Peierls phase factors.
-- `HubbardHolsteinNGSED`: PyTree state `(psi_e: ExactKet, lam_q, phi_q, Gamma_q, Delta_R0)` with pole-free Cartesian accessors `(u_q, v_q)` and `to_real_space_weyl_and_boson()` bridging to `WeylLangFirsov`.
-- `effective_hamiltonian_params(...)` & `build_weyl_effective_matvec(...)`: renormalized directional hoppings $t_{\mathbf{d}}$, momentum-space interaction $V_{\mathbf{q}} = 4 g u_{\mathbf{q}} - 2\omega_0(u_{\mathbf{q}}^2 + v_{\mathbf{q}}^2)$, exact moving-frame gauge connection $+2(u_{\mathbf{q}}\dot{v}_{\mathbf{q}} - v_{\mathbf{q}}\dot{u}_{\mathbf{q}})$, and zero-point-subtracted phonon energy.
-- `solve_ngsed_ground(...)` & `ngsed_excitation_gap(...)`: cached JIT two-pass $O(D)$-memory Lanczos with monotone momentum-space phonon relaxation, weak/strong-polaron multi-start basin protection, optional static twist `A_vec`, and deflated Lanczos excitation gaps.
-- `evolve_td_ngsed(...)`: Kählerized real-time TD-NGSED propagator in pole-free Cartesian $(u_{\mathbf{q}}, v_{\mathbf{q}})$ coordinates, supporting a 2-stage 4th-order symplectic Gauss–Legendre integrator (`integrator="gl4"`, preserving $\|\psi_e\|=1$ and $\det\Gamma_{\mathbf{q}}=1$ to $10^{-14}$ with $O(dt^4)$ energy conservation) and an unconditionally unitary CF4-Krylov propagator (`integrator="krylov"`).
+- `HubbardHolsteinNGSState`: electronic state of the backend together with `(u_q, v_q, Gamma_q, Delta_R0)`; `to_real_space_weyl_and_boson()` bridges to `WeylLangFirsov`.
+- `effective_hamiltonian_params(...)`: renormalized directional hoppings $t_{\mathbf{d}}$, momentum-space interaction $V_{\mathbf{q}} = 4 g u_{\mathbf{q}} - 2\omega_0(u_{\mathbf{q}}^2 + v_{\mathbf{q}}^2)$, exact moving-frame gauge connection $+2(u_{\mathbf{q}}\dot{v}_{\mathbf{q}} - v_{\mathbf{q}}\dot{u}_{\mathbf{q}})$, and zero-point-subtracted phonon energy.
+- `solve_ngsed_ground(...)` & `ngsed_excitation_gap(...)`: alternating electronic ground-state solves of the backend and monotone momentum-space phonon relaxation, weak/strong-polaron multi-start basin protection, optional static twist `A_vec`, and excitation gaps from the two lowest levels over all sectors.
+- `evolve_td_ngsed(...)`: Kählerized real-time TD-NGSED propagator, compiled on the sparse matrices that QuSpin builds, in pole-free Cartesian $(u_{\mathbf{q}}, v_{\mathbf{q}})$ coordinates, supporting a 2-stage 4th-order symplectic Gauss–Legendre integrator (`integrator="gl4"`, preserving $\|\psi_e\|=1$ and $\det\Gamma_{\mathbf{q}}=1$ to $10^{-14}$ with $O(dt^4)$ energy conservation) and an unconditionally unitary CF4-Krylov propagator (`integrator="krylov"`).
 - `ngsed_observables(...)`: energy decomposition, $N(\mathbf{q})$, $S(\mathbf{q})$, $\langle n_d \rangle$, $\langle m_z^2 \rangle$, physical phonon number $\langle n_{\mathrm{ph}}\rangle$, phonon-dressed $s$-wave $P^{(s)}_{\mathbf{q}}$ and $d$-wave $P^{(d)}_{\mathbf{k}}$ (using the exact 4-point form factor of `2101.03495` Eqs. (387)–(388)), and Ornstein–Zernike correlation length $\xi_d$.
 - `exact_hubbard_holstein_ed(...)`: small-cluster coupled electron–phonon Fock-space ED (exact $\mathbf{q}=0$ decoupling, total-phonon cutoff on remaining modes, and 4th-order CF4-Krylov real-time propagation) for variational and dynamical benchmarking.
 
@@ -67,7 +67,7 @@ Implemented in pure JAX and NumPy on top of gaussianx primitives (`vqs.ExactKet`
 
 ### Exact operator & TDVP unit tests (`test/variational/test_ngsed.py`)
 
-- **Momentum- vs. real-space matvec:** Fast momentum-space matvec matches real-space `WeylLangFirsov` + `ngsed_effective_matvec` (with nonzero `u_q, v_q, du_q, dv_q, Gamma_01, Delta_R0, A_vec`) to max diff **`< 1e-13`**.
+- **Momentum- vs. real-space matvec:** The momentum-space effective Hamiltonian matches real-space `WeylLangFirsov` + `ngsed_effective_matvec` (with nonzero `u_q, v_q, du_q, dv_q, Gamma_01, Delta_R0, A_vec`) to max diff **`< 1e-13`**.
 - **Exact 4-mode Fock space ($2\times 2$, `n_cut = 18` per mode):** Total energy $E$, kinetic energy $E_{\mathrm{kin}}$, phonon number $\langle n_{\mathrm{ph}}\rangle$, dressed $s$-wave $P^{(s)}_{\mathbf{q}}$ (all $\mathbf{q}$), and dressed $d$-wave $P^{(d)}_{\mathbf{k}}$ (all $\mathbf{k}$, verifying the exact 4-point $\zeta_{x/y}$ factor) all agree to **`< 1e-13`**.
 - **TD-NGSED energy conservation:** Instantaneous Kählerized energy drift $|dE/dt|$ for general non-equilibrium states is **`2.22e-15`**; finite-step undriven quench conservation on $2\times 2$ (initialized at $\lambda_{\mathbf{q}} = 0$ to test pole-free Cartesian evolution) and 8-site tilted ($U = 2 \to 6$) stays **`< 1e-9`**.
 - **Dependencies:** Top-level imports exclude `scipy`, `netket`, `feedforwardtns`, `diffrax`, and `fermix`.
@@ -136,5 +136,5 @@ Resonant driving at $\Omega = 4t$ melts over 40% of the competing CDW order and 
 ## Performance summary (Apple Silicon CPU, JAX x64)
 
 - `fig1_validation_holstein.py` (2-site & $2\times 2$ exact Fock ED, 8-site convergence, 8-site pure Holstein crossover, and 10-site $D = 63{,}504$ control): **`~120 s`** (`149.7 s` before warm-start optimization).
-- `fig2_hh_phase_diagram.py` (221-pt 2D phase diagram, 84 cut points with deflated-Lanczos gaps, and momentum snapshots on 8-site APBC): **`161.8 s`**.
+- `fig2_hh_phase_diagram.py` (221-pt 2D phase diagram, 84 cut points with excitation gaps, and momentum snapshots on 8-site APBC): **`161.8 s`**.
 - `fig3_td_ngsed_pump.py` (Fig. 5 1250-step trajectory, undriven conservation check, $2\times 2$ driven Fock ED, and five 1000-step doped pump trajectories): **`58.4 s`**.

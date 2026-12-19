@@ -7,17 +7,16 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from gaussianx import fock
 from gaussianx.models.tv_beyond_mf import (
     TVLatticeSpec,
-    exact_tv_ed,
+    binder_chain_statistics,
     igasampling_tv,
     krylov_m2_expectation,
-    minimize_variance_flow,
+    minimize_variance,
     random_half_filled_slater,
     select_krylov_orbitals,
-    slater_fock_amplitudes,
     solve_krylov_min_variance,
-    state_ldos_and_sub_entropy_ed,
     tdvp_imag_time_1rdm,
     tdvp_real_time_orbitals,
     thermal_mf_tv,
@@ -48,23 +47,15 @@ def test_tv_energy_variance_moments_match_ed_machine_precision():
         )
         assert abs(float(var_fast) - float(var_op)) < 1e-11
 
-        # Exact momentum-blocked ED verification
-        ed = exact_tv_ed(spec, compute_sub_entropy=False)
-        psi = slater_fock_amplitudes(U, ed["states"])
-        assert abs(float(np.linalg.norm(psi)) - 1.0) < 1e-12
+        space = fock.FermionFock(8, 4)
+        H = fock.compile_operator(spec.as_operator_sum(), space)
+        psi = fock.state_vector(SlaterKet(orbitals=U), space)
+        assert abs(float(E_fast) - float(fock.expect(H, psi).real)) < 1e-11
+        assert abs(float(var_fast) - float(fock.variance(H, psi))) < 1e-10
 
-        # Check E and Var via exact ED eigenbasis projection
-        proj = state_ldos_and_sub_entropy_ed(psi, ed, e_grid=np.linspace(-20.0, 20.0, 21))
-        E_ed = float(np.sum(proj["weights"] * proj["evals"]))
-        E2_ed = float(np.sum(proj["weights"] * (proj["evals"] ** 2)))
-        var_ed = E2_ed - E_ed**2
-        assert abs(float(E_fast) - E_ed) < 1e-11
-        assert abs(float(var_fast) - var_ed) < 1e-10
-
-        # Check M2 and m4 via Levitov-Lesovik cumulants against exact Fock bits
-        bits = ((ed["states"][:, None] >> np.arange(8)[None, :]) & 1).astype(np.float64)
-        m_vals = (bits @ spec.lattice.sublattice_signs()) / 8.0
-        probs = np.abs(psi) ** 2
+        # Check M2 and m4 via Levitov-Lesovik cumulants against the exact distribution
+        m_vals = np.asarray(space.occupations) @ spec.lattice.sublattice_signs() / 8.0
+        probs = np.abs(np.asarray(psi)) ** 2
         m2_ref = float(np.sum(probs * (m_vals**2)))
         m4_ref = float(np.sum(probs * (m_vals**4)))
         m2_fast, m4_fast = tv_staggered_moments(P, eta)
@@ -72,12 +63,13 @@ def test_tv_energy_variance_moments_match_ed_machine_precision():
         assert abs(float(m4_fast) - m4_ref) < 1e-12
 
         # Check 2x2 subsystem entropy vs exact Fock RDM
-        ent_fast = float(tv_subsystem_entropy(P, jnp.asarray(ed["sub_sites"])))
-        assert abs(ent_fast - proj["sub_entropy"]) < 1e-12
+        plaquette = (0, 1, 2, 3)
+        exact = fock.vn_entropy(fock.partial_trace(psi, space, plaquette))
+        assert abs(float(tv_subsystem_entropy(P, jnp.asarray(plaquette)) - exact)) < 1e-12
 
 
-def test_variance_flow_lowers_variance_at_fixed_energy():
-    """The constrained flow keeps the energy and the purity while the variance drops."""
+def test_minimum_variance_at_fixed_energy():
+    """The constrained minimization converges and keeps the energy and the purity while the variance drops."""
     with jax.enable_x64():
         spec = TVLatticeSpec(Lx=4, Ly=4, J=1.0, V=1.0)
         adj = spec.adjacency
@@ -88,7 +80,8 @@ def test_variance_flow_lowers_variance_at_fixed_energy():
         E0, _ = tv_energy_and_mf(P0, adj, J=spec.J, V=spec.V)
         var0 = float(tv_variance_pure(P0, adj, edges, J=spec.J, V=spec.V))
 
-        opt = minimize_variance_flow(P0, spec, max_steps=150)
+        opt = minimize_variance(P0, spec)
+        assert opt.converged
         P_opt, var_opt, E_opt = opt.value, opt.objective, opt.aux["energy"]
         assert abs(float(E_opt) - float(E0)) < 1e-9
         assert float(var_opt) < 0.7 * var0
@@ -142,3 +135,18 @@ def test_thermal_mf_and_igasampling_ordering():
         mc = igasampling_tv(spec, beta=4.0, n_chains=8, n_burnin=40, n_samples=80, n_it_steps=12, seed=0)
         assert mc["M2"] > 0.05
         assert 0.05 < mc["accept_rate"] < 0.99
+
+
+def test_binder_chain_statistics_jackknife_and_pooling():
+    """U4 is the plug-in Binder cumulant, its error the leave-one-chain-out jackknife, and pooling is concatenation."""
+    rng = np.random.default_rng(5)
+    m2 = 0.01 + 0.002 * rng.random(12)
+    m4 = 3.0 * m2**2 * (0.6 + 0.1 * rng.random(12))
+    stats = binder_chain_statistics(m2, m4)
+    assert stats["U4"] == pytest.approx(1.0 - m4.mean() / (3.0 * m2.mean() ** 2), rel=1e-14)
+    assert stats["M2_err"] == pytest.approx(m2.std(ddof=1) / np.sqrt(12), rel=1e-14)
+    jk = np.array([1.0 - np.delete(m4, c).mean() / (3.0 * np.delete(m2, c).mean() ** 2) for c in range(12)])
+    assert stats["U4_err"] == pytest.approx(np.sqrt(11 / 12 * np.sum((jk - jk.mean()) ** 2)), rel=1e-10)
+    halves = [binder_chain_statistics(m2[s], m4[s]) for s in (slice(0, 6), slice(6, 12))]
+    pooled = binder_chain_statistics(*(np.concatenate([h[k] for h in halves]) for k in ("M2_chain", "m4_chain")))
+    assert pooled["U4"] == stats["U4"] and pooled["U4_err"] == stats["U4_err"]

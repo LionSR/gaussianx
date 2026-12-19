@@ -17,7 +17,9 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 import numpy as np
+from jax import Array
 
+from ... import solvers
 from ...observable.fermion_fda import (
     chemical_potential_free_fermi,
     diagonalize_fda_pair,
@@ -87,7 +89,10 @@ def bound_state_energy(
     r_star: float = 0.0,
     rho: float = 0.0,
 ) -> float | None:
-    """Exact single-particle molecular bound-state energy $\\epsilon_B = -\\kappa^2 < 0$ for $a > 0$."""
+    """Exact single-particle molecular bound-state energy $\\epsilon_B = -\\kappa^2 < 0$ for $a > 0$.
+
+    Returns `None` for $a \\le 0$. Raises `ValueError` if $\\rho > 0$ leaves no pole with $\\kappa < 1/\\rho$.
+    """
     if inv_a <= 0.0:
         return None
     if rho <= 0.0:
@@ -96,6 +101,8 @@ def bound_state_energy(
         else:
             kappa = (-1.0 + math.sqrt(1.0 + 4.0 * r_star * inv_a)) / (2.0 * r_star)
         return -(kappa * kappa)
+
+    from scipy.optimize import brentq
 
     # Exact pole of Eq. (A.4) at k = i * kappa:
     # (1 - kappa^2 rho^2)^2 (-inv_a + r* kappa^2) - 1.5 rho kappa^2 + 0.5 rho^3 kappa^4 + kappa = 0
@@ -107,13 +114,7 @@ def bound_state_energy(
     hi = max(inv_a, 1.0)
     while pole_eq(hi) < 0.0 and hi < 0.99 / rho:
         hi = min(2.0 * hi, 0.99 / rho)
-    for _ in range(80):
-        mid = 0.5 * (lo + hi)
-        if pole_eq(mid) < 0.0:
-            lo = mid
-        else:
-            hi = mid
-    kappa = 0.5 * (lo + hi)
+    kappa = brentq(pole_eq, lo, hi, xtol=1e-15)
     return -(kappa * kappa)
 
 
@@ -227,12 +228,25 @@ def toeplitz_log_symbol_unwrapped(
     return re_part + 1j * im_part
 
 
-def _s_matrix_complex(e_z: complex, inv_a: float, r_star: float) -> complex:
+def _s_matrix_complex(e_z: Array, inv_a: float, r_star: float) -> Array:
     """Analytic continuation of $e^{2i\\delta(E)} = (-1/a - r^* E + i\\sqrt{E})/(-1/a - r^* E - i\\sqrt{E})$."""
-    k_z = np.sqrt(e_z)  # principal branch Re(k_z) >= 0
+    k_z = jnp.sqrt(e_z)  # principal branch Re(k_z) >= 0
     num = -inv_a - r_star * e_z + 1j * k_z
     den = -inv_a - r_star * e_z - 1j * k_z
-    return complex(num / den)
+    return num / den
+
+
+@jax.jit
+def _symbol_roots(
+    starts: Array, mu: Array, temperature: Array, inv_a: Array, r_star: Array
+) -> tuple[Array, Array]:
+    r"""Complex roots of $e^{(E - \mu)/T} + S(E)$ reached from `starts`, with their residuals."""
+
+    def symbol(z):
+        return jnp.exp((z - mu) / temperature) + _s_matrix_complex(z, inv_a, r_star)
+
+    roots, _, residuals = jax.vmap(lambda z: solvers.newton(symbol, z, atol=1e-12, max_steps=80))(starts)
+    return roots, residuals
 
 
 def toeplitz_rates(
@@ -247,7 +261,7 @@ def toeplitz_rates(
 
     Evaluates Eq. (27) along the real axis with analytic-continuation phase
     unwrapping and locates the logarithmic branch point $\\sigma(E_r) = 0$
-    in the complex energy plane for Eq. (30).
+    in the complex energy plane for Eq. (30). The subleading rates are NaN if no root is found.
     """
     mu_val = chemical_potential_free_fermi(temperature, dim=3, ef=1.0) if mu is None else float(mu)
     e_max = max(mu_val + 40.0 * temperature, 15.0)
@@ -264,47 +278,26 @@ def toeplitz_rates(
     omega_l = float(np.imag(integral))
 
     # Locate the complex root E_r of sigma(E_r) = 0 <=> exp((E_r - mu)/T) + S(E_r) = 0
-    # Use log form f(E) = (E - mu)/T - log(-S(E)) = 0 (much smoother for Newton!)
     e_ref = max(mu_val, 0.15)
     d_ref = float(scattering_phase_shift(math.sqrt(e_ref), inv_a, r_star=r_star, rho=0.0))
     # Target sheet: attractive/mixed use 2*d - pi; repulsive uses 2*d + pi
     sheet_shift = -math.pi if inv_a <= 0.0 else +math.pi
     z0 = complex(e_ref, temperature * (2.0 * d_ref + sheet_shift))
 
-    def _newton_root(z_init: complex) -> complex:
-        z = z_init
-        # Track target branch continuously: g(z) = exp((z - mu)/T) + S(z)
-        for _ in range(80):
-            # Evaluate in log space around current branch to avoid overflow
-            s_val = _s_matrix_complex(z, inv_a, r_star)
-            # f(z) = exp((z - mu)/T) + s_val
-            exp_z = np.exp((z - mu_val) / temperature)
-            f_val = exp_z + s_val
-            if abs(f_val) < 1e-13:
-                break
-            # Complex finite-difference derivative
-            h = 1e-7 * max(1.0, abs(z))
-            df = ((np.exp((z + h - mu_val) / temperature) + _s_matrix_complex(z + h, inv_a, r_star)) - f_val) / h
-            step = f_val / df
-            # Damp large jumps
-            max_step = max(0.5 * temperature, 0.25)
-            if abs(step) > max_step:
-                step = step * (max_step / abs(step))
-            z = z - step
-        return z
-
-    # Try two initial guesses (main branch and slight perturbation) and pick root with smallest |Im(E_r)| > 0
-    candidates = [_newton_root(z0), _newton_root(complex(max(mu_val, 0.5), -z0.imag))]
-    valid = []
-    for c in candidates:
-        res = abs(np.exp((c - mu_val) / temperature) + _s_matrix_complex(c, inv_a, r_star))
-        if res < 1e-9 and abs(c.imag) > 1e-10 and c.real > -10.0:
-            valid.append(c)
-    if valid:
-        # Select root closest to real axis (smallest |Im E_r|, matching closest branch point)
-        e_r = min(valid, key=lambda z: abs(z.imag))
-    else:
-        e_r = z0
+    # Newton's method from several starts, from which the root closest to the real axis is taken.
+    width = math.pi * temperature
+    starts = [z0, complex(max(mu_val, 0.5), -z0.imag)]
+    starts += [complex(e_ref, y) for y in (width, -width, width / 3.0, -width / 3.0)]
+    with jax.enable_x64():
+        roots, residuals = _symbol_roots(jnp.asarray(starts), mu_val, temperature, inv_a, r_star)
+        candidates = zip(roots.tolist(), residuals.tolist())
+    # Other real roots are no branch points, but at unitarity with r* = 0 the start itself is the root.
+    valid = [
+        c
+        for c, res in candidates
+        if res < 1e-9 and c.real > -10.0 and (abs(c.imag) > 1e-8 or abs(c - z0) < 1e-12)
+    ]
+    e_r = min(valid, key=lambda z: abs(z.imag), default=complex(math.nan, math.nan))
 
     gamma_sl = gamma_l + abs(e_r.imag)
     omega_sl = omega_l - math.copysign(1.0, e_r.imag) * e_r.real
