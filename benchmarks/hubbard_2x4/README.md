@@ -24,10 +24,8 @@ The variational state is $\rho(\theta) = U(\theta)\,\rho_0(\theta)\,U(\theta)^\d
 - **Finite temperature ($T/t = 1$):** `vqs.CanonicalSpinSlater` with $V_\sigma = V_{\sigma,0}\exp(A_\sigma) \in SO(8)$, zero-centered mode costs $x_\sigma \in \mathbb{R}^8$, exact canonical entropy $S(\rho) = S(\rho_0)$ preserved identically by unitarity of $U$, $324$ real parameters.
 - **Unitary layer:** $R_\uparrow(d) = \exp\!\bigl(B_0 + \sum_{k=0}^{7} d_k B_k\bigr) \in SO(8)$ with real skew-symmetric $B_0, B_k \in \mathfrak{so}(8)$.
 
-Independent exact references are computed in `gaussianx.fock` on `FermionFock(16, (4, 4))`:
+The exact references diagonalize all $4900$ states with `gaussianx.ed` (QuSpin, `gaussianx[quspin]`) in the eight sectors of the two reflections and the spin flip ($R_x$, $R_y$, $Z_{\mathrm{spin}}$), of dimensions $661$, $591$ and six times $608$. The same levels and eigenvectors give the $T = 0$ and $T = 1$ rows. The ground-state energies agree with matrix-free Lanczos (`fock.ground_state`) to $10^{-14}$.
 
-- $T = 0$ ground state via matrix-free restarted Lanczos (`fock.compile_operator(..., mode="matvec")` + `fock.ground_state`).
-- Exact full 4900-state spectrum via $\mathbb{Z}_2^3$ ($R_x \times R_y \times Z_{\mathrm{spin}}$) symmetry block diagonalization (eight blocks of dimensions $661, 591, 608, \dots, 608$), cross-checked against Lanczos $E_0$ ($|E_0^{\text{Lanczos}} - E_0^{\text{dense}}| < 10^{-11}$), $\operatorname{Tr}(H)$ (error $\le 1.5 \times 10^{-11}$), and $\operatorname{Tr}(H^2)$ (error $\le 4.7 \times 10^{-10}$).
 - Gaussian baselines: unrestricted `SpinSlater` via `driver.GroundState(..., solver="lbfgs")` at $T = 0$, and `CanonicalSpinSlater` via `minimizers.lbfgs` at $T = 1$.
 
 | $(U/t, T/t)$ | Exact $E$ | Exact $F$ | Exact $S$ | Exact $\overline{D}$ | Exact $\overline{C}_{zz}^{\mathrm{NN}}$ | Gaussian $E$ | Gaussian $F$ | Gaussian $S$ |

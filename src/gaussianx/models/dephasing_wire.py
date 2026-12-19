@@ -22,9 +22,11 @@ with uniform bulk dephasing.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import partial
 import math
+from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -32,8 +34,7 @@ from jax import Array
 import lineax as lx
 import numpy as np
 
-from .. import driver, dynamics, fock, lattice, operator, quadrature
-from ..observable import non_gaussianity as ng_obs
+from .. import driver, dynamics, lattice, quadrature
 
 
 @jax.tree_util.register_dataclass
@@ -65,6 +66,20 @@ class DephasingWireParams:
     @property
     def n_sites(self) -> int:
         return int(self.h.shape[0])
+
+    def lindblad_operators(self, c: Sequence[Any]) -> tuple[Any, list[Any]]:
+        r"""Return $\hat{H}_0$ and all jump operators as polynomials in the operators `c`.
+
+        `c` holds one annihilation operator per site, for example
+        `[qutip.fdestroy(L, j) for j in range(L)]`, whose basis order is that of `fock.FermionFock(L)`.
+        """
+        L, h = range(self.n_sites), np.asarray(self.h)
+        H = sum(complex(h[i, j]) * c[i].dag() * c[j] for i in L for j in L if h[i, j] != 0)
+        jumps = []
+        for x, dephasing, gain, loss in zip(c, self.gamma, self.gamma_plus, self.gamma_minus, strict=True):
+            channels = (dephasing, x.dag() * x), (gain, x.dag()), (loss, x)
+            jumps += [math.sqrt(rate) * op for rate, op in channels if rate > 0]
+        return H, jumps
 
     @classmethod
     def local_dephasing_chain(
@@ -1004,111 +1019,15 @@ def evolve_local_dephasing_sse(
     )
 
 
-# ---------------------------------------------------------------------------
-# Exact full Fock-space Lindblad density-matrix validation (small L)
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class ExactFockLindbladResult:
-    r"""Exact small-$L$ Fock-space Lindblad evolution and non-Gaussianity diagnostics."""
-
-    times: Array
-    rhos: Array
-    C_traj: Array
-    G_traj: Array
-    relative_entropy_traj: Array
-    cumulant_norm_traj: Array
-
-
-def _lindblad_rhs(rho: Array, H_eff: Array, jumps: Array) -> Array:
-    r"""$H_{\mathrm{eff}}\rho + \rho H_{\mathrm{eff}}^\dagger + \sum_a L_a\rho L_a^\dagger$ with $H_{\mathrm{eff}} = -iH - \frac{1}{2}\sum_a L_a^\dagger L_a$."""
-    out = H_eff @ rho + rho @ H_eff.conj().T + jnp.einsum("jab,bc,jdc->ad", jumps, rho, jumps.conj())
-    return 0.5 * (out + out.conj().T)
-
-
-def exact_dephasing_wire_fock_lindblad(
-    params: DephasingWireParams,
-    rho0: Array,
-    dt: float,
-    n_steps: int,
-    *,
-    stride: int = 1,
-    integrator: str = "rk4",
-    compute_diagnostics: bool = True,
-) -> ExactFockLindbladResult:
-    r"""Evolve the exact $2^L \times 2^L$ Lindblad density matrix via `gaussianx.fock.FermionFock`.
-
-    Integrates $\dot{\rho} = -i[H_0, \rho] + \sum_j \gamma_j \mathcal{D}[n_j](\rho)
-    + \sum_j \Gamma_j^+ \mathcal{D}[c_j^\dagger](\rho) + \sum_j \Gamma_j^- \mathcal{D}[c_j](\rho)$,
-    and optionally evaluates exact $C_{ij}(t)$, connected four-point cumulant
-    $\mathcal{G}_{ijkl}(t)$, and Gaussian relative entropy $S(\rho(t) \| \rho_G(t))$
-    via `gaussianx.observable.non_gaussianity.fock_non_gaussianity_diagnostics`.
-    """
-    space = fock.FermionFock(params.n_sites)
-    cdtype = jnp.result_type(rho0, params.h, jnp.complex128)
-    rdtype = jnp.finfo(cdtype).dtype
-    c, cd = (jnp.stack(ops) for ops in space.fermion_ops(dtype=cdtype))
-    rates = jnp.sqrt(jnp.concatenate([params.gamma, params.gamma_plus, params.gamma_minus]))
-    jumps = rates[:, None, None] * jnp.concatenate([cd @ c, cd, c])
-    H = fock.to_dense(operator.fermion_quadratic_word(params.h), space)
-    H_eff = -1j * H - 0.5 * jnp.einsum("jba,jbc->ac", jumps.conj(), jumps)
-    rho_init = jnp.asarray(rho0, dtype=cdtype)
-    times, rhos, _ = _evolve(
-        _lindblad_rhs,
-        0.5 * (rho_init + rho_init.conj().T),
-        H_eff,
-        dt,
-        n_steps,
-        _observe_state,
-        jumps,
-        integrator=integrator,
-        stride=stride,
-    )
-
-    if not compute_diagnostics:
-        empty = jnp.zeros((0,), dtype=rdtype)
-        return ExactFockLindbladResult(
-            times=times,
-            rhos=rhos,
-            C_traj=empty,
-            G_traj=empty,
-            relative_entropy_traj=empty,
-            cumulant_norm_traj=empty,
-        )
-
-    Cs, Gs, rel_ents, g_norms = [], [], [], []
-    for k in range(int(rhos.shape[0])):
-        diag = ng_obs.fock_non_gaussianity_diagnostics(
-            rhos[k], space, normal_only=True, compute_four_point=True
-        )
-        Cs.append(diag.two_pt)
-        assert diag.cumulant is not None
-        Gs.append(diag.cumulant.cumulant)
-        rel_ents.append(diag.relative_entropy)
-        g_norms.append(diag.cumulant.frobenius_norm)
-
-    return ExactFockLindbladResult(
-        times=times,
-        rhos=rhos,
-        C_traj=jnp.stack(Cs, axis=0),
-        G_traj=jnp.stack(Gs, axis=0),
-        relative_entropy_traj=jnp.stack(rel_ents, axis=0),
-        cumulant_norm_traj=jnp.stack(g_norms, axis=0),
-    )
-
-
 __all__ = [
     "DephasingSSEResult",
     "DephasingWireParams",
-    "ExactFockLindbladResult",
     "bond_current",
     "evolve_four_point_cumulant",
     "evolve_local_dephasing_chain_four_point",
     "evolve_local_dephasing_chain_two_point",
     "evolve_local_dephasing_momentum_strang",
     "evolve_local_dephasing_sse",
-    "exact_dephasing_wire_fock_lindblad",
     "fermi_sea_initial_C",
     "four_point_cumulant_linear_action",
     "four_point_cumulant_rhs",

@@ -44,7 +44,7 @@ method: |-
   `thermal_mf_tv` solves the $2\times2$ bipartite Bloch mean-field problem directly ($L=18$, 41 temperatures in `1.67 s`). `igasampling_tv` uses vectorized imaginary-time TDVP with Metropolis–Hastings sampling. `rgasampling_tv_exact_or_mcmc` uses stratified real-time Krylov Boltzmann sampling. Exact diagonalization in momentum blocks covers $4\times4$ sites ($D=12{,}870$).
 
 modules: |-
-  `gaussianx.models.tv_beyond_mf` (`TVLatticeSpec`, `minimize_variance_flow`, `tdvp_real_time_orbitals`, `tdvp_imag_time_1rdm`, `select_krylov_orbitals`, `krylov_subspace_dimension`, `build_krylov_gram_matrices`, `solve_krylov_from_matrices`, `thermal_mf_tv`, `igasampling_tv`, `rgasampling_tv_exact_or_mcmc`, `exact_tv_ed`), `gaussianx.operator.contraction` (`hamiltonian_squared_matrix`, `slater_tv_variance`), `gaussianx.vqs.gaussian_sum` (`SlaterKet`, `GaussianSum`) · **Benchmark script:** [reproduce_2611_19313.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/reproduce_2611_19313.py)
+  `gaussianx.models.tv_beyond_mf` (`TVLatticeSpec`, `minimize_variance`, `tdvp_real_time_orbitals`, `tdvp_imag_time_1rdm`, `select_krylov_orbitals`, `krylov_subspace_dimension`, `build_krylov_gram_matrices`, `solve_krylov_from_matrices`, `thermal_mf_tv`, `igasampling_tv`, `rgasampling_tv_exact_or_mcmc`), `gaussianx.ed` (`to_quspin_hamiltonian`, exact 4 × 4 spectrum), `gaussianx.operator.contraction` (`hamiltonian_squared_matrix`, `slater_tv_variance`), `gaussianx.vqs.gaussian_sum` (`SlaterKet`, `GaussianSum`) · **Benchmark script:** [reproduce_2611_19313.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/reproduce_2611_19313.py)
 
 compute: |-
   Single CPU workstation (float64, 4 CPU threads) · ~3–5 min for Figs. 1, 2, 5–7 and 11–14 (full $L = 4\text{–}18$ thermal MF in seconds; $L \le 10$ `iGasampling` at $12 \times 320\text{–}420$ samples; $4 \times 4$ `rGasampling`) · Krylov Figs. 3, 4, 8–10 with `--krylov-only --cluster` (basis caps 160, 80, 64; $Jt_{\max} = 320$): 43 min on 4 CPU cores · cluster `iGasampling` shards with `--iga-shard I N`, checked with `--iga-summary`.
@@ -111,7 +111,7 @@ content:
   - ledger:
       rows:
         - refs: [fig1]
-          description: Constrained Riemannian variance-minimization flow ($L = 4$) and system-size scaling ($L = 4, 6, 8, 10$, $V/J = 1$)
+          description: Minimum variance at fixed energy ($L = 4$) and system-size scaling ($L = 4, 6, 8, 10$, $V/J = 1$)
           tags: [partial]
           limits: [seeds]
           detail: Panel (b) at L = 6, 8, 10
@@ -192,7 +192,7 @@ content:
           tags: [schematic]
 
   - text: |-
-      This page compares all 14 numerical figures of Cruz, Cirac, and Wild ([arXiv:2611.19313](https://arxiv.org/abs/2611.19313)) for the half-filled 2D spinless $t\text{--}V$ model on periodic square lattices using `gaussianx.models.tv_beyond_mf`. The module evaluates exact $O(N^2)$ energy variance and Levitov–Lesovik staggered cumulants $(M_2, U_4)$, and runs constrained Riemannian variance-minimization flow on the Slater Grassmannian. It builds real-time TDVP Krylov subspaces $V_\Psi$ with stabilized Hermitian Gram projection and exact Layer-2 `hamiltonian_squared_matrix`. For finite temperature, it provides exact $2\times 2$ bipartite Bloch mean-field (`thermal_mf_tv`, running $L = 18$ across 41 temperatures in `1.67 s`). It also includes vectorized imaginary-time TDVP Metropolis–Hastings sampling (`igasampling_tv`) and stratified real-time Krylov Boltzmann sampling (`rgasampling_tv_exact_or_mcmc`). A momentum-blocked exact diagonalization solver handles $4\times 4$ ($D = 12{,}870$).
+      This page compares all 14 numerical figures of Cruz, Cirac, and Wild ([arXiv:2611.19313](https://arxiv.org/abs/2611.19313)) for the half-filled 2D spinless $t\text{--}V$ model on periodic square lattices using `gaussianx.models.tv_beyond_mf`. The module evaluates exact $O(N^2)$ energy variance and Levitov–Lesovik staggered cumulants $(M_2, U_4)$, and runs variance minimization at fixed energy on the Slater Grassmannian. It builds real-time TDVP Krylov subspaces $V_\Psi$ with stabilized Hermitian Gram projection and exact Layer-2 `hamiltonian_squared_matrix`. For finite temperature, it provides exact $2\times 2$ bipartite Bloch mean-field (`thermal_mf_tv`, running $L = 18$ across 41 temperatures in `1.67 s`). It also includes vectorized imaginary-time TDVP Metropolis–Hastings sampling (`igasampling_tv`) and stratified real-time Krylov Boltzmann sampling (`rgasampling_tv_exact_or_mcmc`). A momentum-blocked exact diagonalization solver handles $4\times 4$ ($D = 12{,}870$).
 
   - divider: true
 
@@ -210,7 +210,7 @@ content:
         image: cruz_2026_beyond_mf/repro_2611_fig1_minvar.webp
         alt: gaussianx 2611.19313 Fig. 1
       result: |-
-        **Upper bounds, pending a recompute.** The flow `minimize_variance_flow` conserves mean energy to $< 10^{-9}$ and purity to $\|P^2 - P\|_\infty < 10^{-12}$, but it is plain gradient descent and every stored state stopped at its step cap (160 steps for $L = 4$, 100 or fewer for $L \ge 6$). Continuing to 3000 steps lowers the variance further, e.g. $1.081 \to 0.879$ and $0.882 \to 0.765$ for $L = 4$, and $3.19 \to 2.01$ and $4.01 \to 2.22$ for $L = 6$, and still does not reach the tolerance. The plotted variances are therefore 6–45% too high in the cases checked, and we withdraw any comparison of their values or of the variance-density plateau with the paper. Queue run `cruz-minvar` recomputes them once the flow is replaced by a converging optimizer.
+        **Upper bounds, pending a recompute.** The stored states come from a gradient flow that conserves mean energy to $< 10^{-9}$ and purity to $\|P^2 - P\|_\infty < 10^{-12}$, but every one stopped at its step cap (160 steps for $L = 4$, 100 or fewer for $L \ge 6$). Continuing to 3000 steps lowers the variance further, e.g. $1.081 \to 0.879$ and $0.882 \to 0.765$ for $L = 4$, and $3.19 \to 2.01$ and $4.01 \to 2.22$ for $L = 6$, and still does not reach the tolerance. The plotted variances are therefore 6–45% too high in the cases checked, and we withdraw any comparison of their values or of the variance-density plateau with the paper. Queue run `cruz-minvar` recomputes them with `minimize_variance`, which runs to convergence.
 
   - divider: true
 

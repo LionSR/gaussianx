@@ -26,7 +26,8 @@ $\sum_i \dot{c}_i = 0$.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from collections.abc import Sequence
+from dataclasses import dataclass
 from functools import lru_cache
 import math
 from typing import Any, Callable
@@ -36,7 +37,6 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
-from .. import dynamics
 from ..gaussian import wigner
 from ..vqs.wigner_sum import WignerGaussianSum
 
@@ -154,6 +154,33 @@ class KerrLatticeSpec:
             nonlocal_edges=nl_edges,
             kappa=kappa,
         )
+
+    def lindblad_operators(self, a: Sequence[Any]) -> tuple[Any, list[Any]]:
+        r"""Return the Hamiltonian and the jump operators as polynomials in the operators `a`.
+
+        `a` holds one annihilation operator per mode, usually from QuTiP, which then solves the
+        master equation in a truncated Fock space:
+
+        ```python
+        a = qutip.enr_destroy([cutoff] * spec.n_modes, excitations=cutoff - 1)
+        H, jumps = spec.lindblad_operators(a)
+        result = qutip.mesolve(H, rho0, times, jumps, e_ops=[a[0].dag() * a[0]])
+        ```
+        """
+        ad = [x.dag() for x in a]
+        drive = [0.5 * self.G * y * y for y in ad]
+        H = sum(
+            0.5 * self.U * y * y * x * x - self.Delta * y * x + g + g.dag()
+            for x, y, g in zip(a, ad, drive, strict=True)
+        )
+        for j, k in self.hop_edges:
+            H = H - self.J_hop * (ad[j] * a[k] + ad[k] * a[j])
+        jumps = [
+            *(math.sqrt(self.gamma) * x for x in a if self.gamma),
+            *(math.sqrt(self.eta) * x * x for x in a if self.eta),
+            *(math.sqrt(self.kappa) * (a[j] + a[k]) for j, k in self.nonlocal_edges if self.kappa),
+        ]
+        return H, jumps
 
 
 def _unpack_one(theta_i: Array, M: int, cov_kind: str, min_eig: float) -> tuple[Array, Array, Array]:
@@ -722,359 +749,9 @@ def evolve_wigner_vmg(
     return st_final, ts, obs_traj
 
 
-# ---------------------------------------------------------------------------
-# Exact Fock-space Lindblad ED reference (1-mode & small multi-mode verification)
-# ---------------------------------------------------------------------------
-
-
-def exact_kerr_1mode_ed(
-    spec: KerrLatticeSpec,
-    *,
-    n_cutoff: int = 50,
-    t_final: float = 5.0,
-    n_save: int = 100,
-    dt: float = 0.005,
-    rho0: Array | None = None,
-) -> dict[str, Any]:
-    r"""Exact Fock-space Lindblad evolution for a single-mode Kerr parametric oscillator.
-
-    Returns final density matrix `rho_final`, saved times `ts`, `n_t`, `parity_t`,
-    and exact Wigner grid evaluator helper via Laguerre polynomials.
-    """
-    if spec.n_modes != 1:
-        raise ValueError("exact_kerr_1mode_ed requires spec.n_modes == 1.")
-    N = n_cutoff
-    a = jnp.diag(jnp.sqrt(jnp.arange(1, N, dtype=jnp.float64)), k=1).astype(jnp.complex128)
-    ad = a.conj().T
-    n_op = ad @ a
-    a2 = a @ a
-    ad2 = ad @ ad
-    H = (
-        0.5 * spec.U * (ad2 @ a2)
-        + 0.5 * complex(spec.G) * ad2
-        + 0.5 * np.conj(complex(spec.G)) * a2
-        - spec.Delta * n_op
-    )
-    jumps = []
-    if spec.gamma > 0.0:
-        jumps.append(math.sqrt(spec.gamma) * a)
-    if spec.eta > 0.0:
-        jumps.append(math.sqrt(spec.eta) * a2)
-    j_dags = [L.conj().T for L in jumps]
-    j_dag_j = [Ld @ L for Ld, L in zip(j_dags, jumps, strict=True)]
-
-    parity_diag = jnp.where((jnp.arange(N) % 2) == 0, 1.0, -1.0)
-    n_diag = jnp.arange(N, dtype=jnp.float64)
-
-    def liouv(rho: Array) -> Array:
-        dr = -1j * (H @ rho - rho @ H)
-        for L, Ld, LdL in zip(jumps, j_dags, j_dag_j, strict=True):
-            dr = dr + L @ rho @ Ld - 0.5 * (LdL @ rho + rho @ LdL)
-        return dr
-
-    if rho0 is None:
-        rho_init = jnp.zeros((N, N), dtype=jnp.complex128).at[0, 0].set(1.0)
-    else:
-        rho_init = jnp.asarray(rho0, dtype=jnp.complex128)
-
-    dt_save = float(t_final) / n_save
-    # Estimate spectral radius of Lindbladian from top Fock level (U/2 + eta) N^2 + (|Delta| + gamma) N
-    lam_est = max(1.0, (abs(spec.U) + spec.eta) * (N * N) + (abs(spec.Delta) + spec.gamma + abs(spec.G)) * N)
-    dt_eff = min(float(dt), 1.5 / lam_est)
-    sub_steps = max(1, int(math.ceil(dt_save / dt_eff)))
-    h = dt_save / sub_steps
-
-    def step(r: Array, _: None):
-        r_n = dynamics.rk4_step(liouv, r, h)
-        return 0.5 * (r_n + r_n.conj().T), None
-
-    def obs(r: Array):
-        d = jnp.real(jnp.diag(r))
-        return jnp.sum(n_diag * d), jnp.sum(parity_diag * d)
-
-    @jax.jit
-    def run(r0: Array):
-        def block(r: Array, _: None):
-            r_end, _ = jax.lax.scan(step, r, None, length=sub_steps)
-            return r_end, obs(r_end)
-
-        return jax.lax.scan(block, r0, None, length=n_save)
-
-    rho_fin, (n_blks, p_blks) = run(rho_init)
-    n0, p0 = obs(rho_init)
-    ts = jnp.linspace(0.0, float(t_final), n_save + 1, dtype=jnp.float64)
-    return {
-        "rho_final": rho_fin,
-        "ts": ts,
-        "n_t": jnp.concatenate([n0[None], n_blks]),
-        "parity_t": jnp.concatenate([p0[None], p_blks]),
-    }
-
-
-def fock_wigner_1mode(rho: Array, q_grid: np.ndarray, p_grid: np.ndarray) -> np.ndarray:
-    r"""Evaluate exact 1-mode Wigner function $W(q, p)$ from a Fock density matrix `rho`.
-
-    Uses exact displaced-parity expectation $W(q, p) = \frac{1}{\pi}\operatorname{Tr}[\hat{\rho}\,\hat{D}(\alpha)\hat{\Pi}\hat{D}^\dagger(\alpha)]$
-    via the closed-form Laguerre matrix elements of $\hat{D}(2\alpha)\hat{\Pi}$ in $\hbar = 1$ convention.
-    """
-    from scipy.special import eval_genlaguerre, gammaln
-
-    rho_np = np.asarray(rho, dtype=np.complex128)
-    N = rho_np.shape[0]
-    Q, P = np.meshgrid(q_grid, p_grid)
-    alpha = (Q + 1j * P) / math.sqrt(2.0)  # (ny, nx)
-    r2 = 4.0 * (alpha.real**2 + alpha.imag**2)  # |2 alpha|^2 = 2(q^2 + p^2)
-    exp_fac = np.exp(-0.5 * r2) / math.pi
-
-    # W(q, p) = (1/pi) sum_{m,n} rho_{m,n} <n| D(alpha) Pi D^dag(alpha) |m>
-    # Using <n| D(2 alpha) Pi |m> = (-1)^m <n| D(2 alpha) |m>
-    # For n >= m: <n| D(beta) |m> = sqrt(m!/n!) e^{-|beta|^2/2} beta^{n-m} L_m^{(n-m)}(|beta|^2)
-    W = np.zeros_like(Q, dtype=np.float64)
-    beta = 2.0 * alpha
-    for m in range(N):
-        # Diagonal term n = m
-        L_mm = eval_genlaguerre(m, 0, r2)
-        W += np.real(rho_np[m, m]) * ((-1.0) ** m) * L_mm
-        # Off-diagonal terms n > m (combine (m,n) and (n,m) via Hermiticity)
-        for n in range(m + 1, N):
-            val_mn = rho_np[m, n]
-            if abs(val_mn) < 1e-16:
-                continue
-            d = n - m
-            pref = math.exp(0.5 * (gammaln(m + 1) - gammaln(n + 1))) * ((-1.0) ** m)
-            L_mn = eval_genlaguerre(m, d, r2)
-            # Note: <n| D(2 alpha) Pi |m> = (-1)^m <n| D(2 alpha) |m>
-            W += 2.0 * np.real(val_mn * pref * (beta**d) * L_mn)
-    return W * exp_fac
-
-
-def _shift_axis_down(x: Array, axis: int, step: int, weights: Array) -> Array:
-    r"""Apply a downward Fock shift ($k \mapsto k + \mathrm{step}$, multiplied by `weights`) along `axis` in $O(n_c^{2M})$."""
-    nc = x.shape[axis]
-    if step >= nc:
-        return jnp.zeros_like(x)
-    sl = [slice(None)] * x.ndim
-    sl[axis] = slice(step, nc)
-    w_shape = [1] * x.ndim
-    w_shape[axis] = nc - step
-    shifted = x[tuple(sl)] * weights.reshape(w_shape)
-    pad = [(0, 0)] * x.ndim
-    pad[axis] = (0, step)
-    return jnp.pad(shifted, pad)
-
-
-def _shift_axis_up(x: Array, axis: int, step: int, weights: Array) -> Array:
-    r"""Apply an upward Fock shift ($k \mapsto k - \mathrm{step}$, multiplied by `weights`) along `axis` in $O(n_c^{2M})$."""
-    nc = x.shape[axis]
-    if step >= nc:
-        return jnp.zeros_like(x)
-    sl = [slice(None)] * x.ndim
-    sl[axis] = slice(0, nc - step)
-    w_shape = [1] * x.ndim
-    w_shape[axis] = nc - step
-    shifted = x[tuple(sl)] * weights.reshape(w_shape)
-    pad = [(0, 0)] * x.ndim
-    pad[axis] = (step, 0)
-    return jnp.pad(shifted, pad)
-
-
-def kerr_fock_lindblad_rhs(rho: Array, spec: KerrLatticeSpec) -> Array:
-    r"""Matrix-free $O(M n_c^{2M})$ tensor-shift multi-mode bosonic Fock Lindblad RHS $\mathcal{L}(\hat{\rho})$.
-
-    Evaluates the exact Lindblad master equation for any `KerrLatticeSpec` (onsite Kerr $U$,
-    detuning $-\Delta$, two-boson coherent drive $G$, single- and two-boson losses $\gamma, \eta$,
-    hopping $-J_{\mathrm{hop}}$, and non-local bond losses $\sqrt{\kappa}(\hat{a}_j + \hat{a}_k)$)
-    directly on the $2M$-index density tensor of shape `(n_c, ..., n_c)` (or equivalently a
-    flat `(n_c**M, n_c**M)` density matrix, automatically reshaped and returned in the same shape)
-    without constructing $O(n_c^{3M})$ Kronecker operators. Pure JAX and `jax.jit`-compatible.
-    """
-    M = spec.n_modes
-    rho_arr = jnp.asarray(rho)
-    cdtype = jnp.result_type(rho_arr, 1j)
-    rdtype = jnp.finfo(cdtype).dtype
-    rho_c = rho_arr.astype(cdtype)
-
-    was_matrix = rho_c.ndim == 2 and M > 1
-    if was_matrix:
-        D = rho_c.shape[0]
-        if rho_c.shape != (D, D):
-            raise ValueError(f"Expected square density matrix, got shape {rho_c.shape}.")
-        nc = int(round(D ** (1.0 / M)))
-        if nc**M != D:
-            raise ValueError(
-                f"Density matrix dimension {D} is not an exact {M}-th power n_c**M."
-            )
-        rho_t = rho_c.reshape((nc,) * (2 * M))
-    else:
-        if rho_c.ndim != 2 * M or len(set(rho_c.shape)) != 1:
-            raise ValueError(
-                f"Expected tensor of shape (n_c,)*{2 * M} or matrix (n_c**{M}, n_c**{M}), got {rho_c.shape}."
-            )
-        nc = rho_c.shape[0]
-        rho_t = rho_c
-
-    n_1d = jnp.arange(nc, dtype=rdtype)
-    n2_1d = n_1d * (n_1d - 1.0)
-    w1 = jnp.sqrt(jnp.arange(1, nc, dtype=rdtype))
-    w2 = jnp.sqrt(jnp.arange(1, max(nc - 1, 1), dtype=rdtype) * jnp.arange(2, max(nc, 2), dtype=rdtype)) if nc >= 3 else jnp.zeros((0,), dtype=rdtype)
-
-    # Accumulate diagonal Hamiltonian & local anticommutator rates per mode in O(M * n_c^{2M})
-    nl_deg = [0] * M
-    if spec.kappa != 0.0:
-        for j, k in spec.nonlocal_edges:
-            nl_deg[j] += 1
-            nl_deg[k] += 1
-
-    # Fused diagonal factor: sum_m [(-i h_m(ket) + i h_m(bra)) - 0.5 (d_m(ket) + d_m(bra))]
-    h_loc = -float(spec.Delta) * n_1d + 0.5 * float(spec.U) * n2_1d
-    diag_acc = jnp.zeros_like(rho_t)
-    for m in range(M):
-        gamma_eff = float(spec.gamma) + float(spec.kappa) * nl_deg[m]
-        d_loc = gamma_eff * n_1d + float(spec.eta) * n2_1d
-        ket_shape = [1] * (2 * M)
-        bra_shape = [1] * (2 * M)
-        ket_shape[m] = nc
-        bra_shape[M + m] = nc
-        coeff_ket = (-1j * h_loc - 0.5 * d_loc).astype(cdtype).reshape(ket_shape)
-        coeff_bra = (1j * h_loc - 0.5 * d_loc).astype(cdtype).reshape(bra_shape)
-        diag_acc = diag_acc + (coeff_ket + coeff_bra) * rho_t
-
-    drho = diag_acc
-
-    # Two-boson coherent drive (G/2 a†^2 + G*/2 a^2) and local 1-/2-boson jumps
-    G_c = complex(spec.G)
-    G_conj = np.conj(G_c)
-    for m in range(M):
-        if G_c != 0.0 and nc >= 3:
-            # -i [ (G/2) (ad2 rho - rho ad2) + (G*/2) (a2 rho - rho a2) ]
-            ad2_r = _shift_axis_up(rho_t, m, 2, w2)
-            r_ad2 = _shift_axis_down(rho_t, M + m, 2, w2)
-            a2_r = _shift_axis_down(rho_t, m, 2, w2)
-            r_a2 = _shift_axis_up(rho_t, M + m, 2, w2)
-            drho = drho + (-0.5j * G_c) * (ad2_r - r_ad2) + (-0.5j * G_conj) * (a2_r - r_a2)
-
-        gamma_eff = float(spec.gamma) + float(spec.kappa) * nl_deg[m]
-        if gamma_eff != 0.0 and nc >= 2:
-            # gamma_eff * (a_m rho a_m†)
-            drho = drho + gamma_eff * _shift_axis_down(_shift_axis_down(rho_t, m, 1, w1), M + m, 1, w1)
-
-        if spec.eta != 0.0 and nc >= 3:
-            # eta * (a_m^2 rho a_m†^2)
-            drho = drho + float(spec.eta) * _shift_axis_down(
-                _shift_axis_down(rho_t, m, 2, w2), M + m, 2, w2
-            )
-
-    # Hopping -J_hop (a_j† a_k + a_k† a_j)
-    if spec.J_hop != 0.0 and nc >= 2:
-        c_hop = 1j * float(spec.J_hop)  # -i * (-J_hop) = +i J_hop
-        for j, k in spec.hop_edges:
-            if j == k:
-                continue
-            # (ad_j a_k + ad_k a_j) rho - rho (ad_j a_k + ad_k a_j)
-            hop_l = _shift_axis_up(_shift_axis_down(rho_t, k, 1, w1), j, 1, w1) + _shift_axis_up(
-                _shift_axis_down(rho_t, j, 1, w1), k, 1, w1
-            )
-            hop_r = _shift_axis_up(_shift_axis_down(rho_t, M + j, 1, w1), M + k, 1, w1) + _shift_axis_up(
-                _shift_axis_down(rho_t, M + k, 1, w1), M + j, 1, w1
-            )
-            drho = drho + c_hop * (hop_l - hop_r)
-
-    # Non-local bond losses sqrt(kappa) (a_j + a_k) cross terms
-    if spec.kappa != 0.0 and nc >= 2:
-        kap = float(spec.kappa)
-        for j, k in spec.nonlocal_edges:
-            if j == k:
-                continue
-            # Cross jumps: kappa * (a_j rho a_k† + a_k rho a_j†)
-            j_cross = _shift_axis_down(_shift_axis_down(rho_t, j, 1, w1), M + k, 1, w1) + _shift_axis_down(
-                _shift_axis_down(rho_t, k, 1, w1), M + j, 1, w1
-            )
-            # Cross anticommutator: -0.5 * kappa * {(a_j† a_k + a_k† a_j), rho}
-            ac_l = _shift_axis_up(_shift_axis_down(rho_t, k, 1, w1), j, 1, w1) + _shift_axis_up(
-                _shift_axis_down(rho_t, j, 1, w1), k, 1, w1
-            )
-            ac_r = _shift_axis_up(_shift_axis_down(rho_t, M + j, 1, w1), M + k, 1, w1) + _shift_axis_up(
-                _shift_axis_down(rho_t, M + k, 1, w1), M + j, 1, w1
-            )
-            drho = drho + kap * j_cross - 0.5 * kap * (ac_l + ac_r)
-
-    return drho.reshape(rho_c.shape) if was_matrix else drho
-
-
-def exact_kerr_multimode_ed(
-    spec: KerrLatticeSpec,
-    *,
-    n_cutoff: int = 8,
-    t_final: float = 2.0,
-    n_save: int = 40,
-    dt: float = 0.005,
-    rho0: Array | None = None,
-) -> dict[str, Any]:
-    r"""Matrix-free $O(M n_c^{2M})$ Fock-space Lindblad RK4 evolution for multi-mode `KerrLatticeSpec`."""
-    M = spec.n_modes
-    nc = int(n_cutoff)
-    if rho0 is None:
-        rho_init = jnp.zeros((nc,) * (2 * M), dtype=jnp.complex128).at[(0,) * (2 * M)].set(1.0)
-    else:
-        rho_init = jnp.asarray(rho0, dtype=jnp.complex128).reshape((nc,) * (2 * M))
-
-    dt_save = float(t_final) / n_save
-    lam_est = max(
-        1.0,
-        M * ((abs(spec.U) + spec.eta) * (nc * nc) + (abs(spec.Delta) + spec.gamma + abs(spec.G) + 4.0 * spec.kappa + 4.0 * abs(spec.J_hop)) * nc),
-    )
-    dt_eff = min(float(dt), 1.5 / lam_est)
-    sub_steps = max(1, int(math.ceil(dt_save / dt_eff)))
-    h = dt_save / sub_steps
-
-    # Precompute diagonal occupations & total parity over the n_c^M basis
-    n_1d = jnp.arange(nc, dtype=jnp.float64)
-    p_1d = jnp.where((jnp.arange(nc) % 2) == 0, 1.0, -1.0)
-    n_tot_diag = jnp.zeros((nc,) * M, dtype=jnp.float64)
-    p_tot_diag = jnp.ones((nc,) * M, dtype=jnp.float64)
-    for m in range(M):
-        sh = [1] * M
-        sh[m] = nc
-        n_tot_diag = n_tot_diag + n_1d.reshape(sh)
-        p_tot_diag = p_tot_diag * p_1d.reshape(sh)
-    n_tot_flat = n_tot_diag.ravel() / float(M)
-    p_tot_flat = p_tot_diag.ravel()
-    D = nc**M
-
-    def _obs(r_t: Array) -> tuple[Array, Array]:
-        d = jnp.real(jnp.diagonal(r_t.reshape((D, D))))
-        return jnp.sum(n_tot_flat * d), jnp.sum(p_tot_flat * d)
-
-    def _step(r_t: Array, _: None):
-        rm = dynamics.rk4_step(kerr_fock_lindblad_rhs, r_t, h, spec).reshape((D, D))
-        return (0.5 * (rm + rm.conj().T)).reshape((nc,) * (2 * M)), None
-
-    @jax.jit
-    def _run(r0: Array):
-        def _block(r_cur: Array, _: None):
-            r_end, _ = jax.lax.scan(_step, r_cur, None, length=sub_steps)
-            return r_end, _obs(r_end)
-
-        return jax.lax.scan(_block, r0, None, length=n_save)
-
-    rho_fin, (n_blks, p_blks) = _run(rho_init)
-    n0, p0 = _obs(rho_init)
-    ts = jnp.linspace(0.0, float(t_final), n_save + 1, dtype=jnp.float64)
-    return {
-        "rho_final": rho_fin,
-        "ts": ts,
-        "n_t": jnp.concatenate([n0[None], n_blks]),
-        "parity_t": jnp.concatenate([p0[None], p_blks]),
-    }
-
-
 __all__ = [
     "KerrLatticeSpec",
     "evolve_wigner_vmg",
-    "exact_kerr_1mode_ed",
-    "exact_kerr_multimode_ed",
-    "fock_wigner_1mode",
-    "kerr_fock_lindblad_rhs",
     "vmg_metric_and_force",
     "vmg_tdvp_rhs",
 ]
