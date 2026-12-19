@@ -7,7 +7,7 @@ nav_title: Kondo and Anderson
 nav_order: 10
 
 scope_note: |-
-  The first study uses chains of length 63–200 in place of 400. The transport runs use shorter leads. The MPS reference curves come from the paper.
+  The first study uses chains of length 63–200 in place of 400. The transport runs use shorter leads. The MPS reference curves come from the paper. The figures and numbers for arXiv:1801.05825 come from these reduced runs (data files `benchmarks/parity_impurity/fig_1801_*`, written by the earlier version of `reproduce_1801_05825.py` in the repository history). The current script computes the published sizes (L = 400 chains, 200 sites per lead) point by point. Its runs are not yet assembled, so no published-size result is reported here.
 
 intro: |-
   Each impurity spin flip switches the number of spin-up electrons in the leads between even and odd. This symmetry lets `gaussianx` solve for the electrons alone.

@@ -144,7 +144,11 @@ runs:
       chain_length: [63, 80, 200]
       sites_per_lead: { measurement: current, side: local }
     observables: [screening length, relaxation times, conductance]
-    compare: Check the quench and cloud curves first, then repeat the conductance scan.
+    compare: >-
+      Check the quench and cloud curves first, then repeat the conductance scan. `reproduce_1801_05825.py`
+      lists, runs and assembles the 124 points at the published sizes, including half-length, half-step and
+      second-seed checks. The runs are still in progress and have not been assembled or compared, so the page
+      still shows the reduced sizes.
 
   ashida-transport:
     group: impurities

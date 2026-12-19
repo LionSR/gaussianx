@@ -33,7 +33,7 @@ JAX_PLATFORMS=cpu .venv/bin/python -u benchmarks/parity_impurity/bench_fig3_sc_k
 JAX_PLATFORMS=cpu .venv/bin/python -u benchmarks/parity_impurity/bench_fig4_anderson_parity.py
 
 # arXiv:1801.05825 Figs. 1-4 at the published sizes (L = 400 chains, L = 200 leads): one cached
-# run per parameter point, about 650 core-hours in single-thread processes on a cluster
+# run per parameter point, about 1,000 core-hours in single-thread processes on a cluster
 python benchmarks/parity_impurity/reproduce_1801_05825.py --stage list
 python benchmarks/parity_impurity/reproduce_1801_05825.py --stage run --points 0 1 2 3
 python benchmarks/parity_impurity/reproduce_1801_05825.py --stage assemble   # runs -> data_1801/
