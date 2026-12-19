@@ -47,6 +47,15 @@ from ..dynamics import max_abs, record_steps
 from ..gaussian.overlap import continuous_logdet
 from ..lattice import PeriodicLattice
 
+# Diagonal shift of the metric in every projected solve. With smaller shifts the trajectories depend on roundoff.
+# One trajectory of the driven dimer (N_c = 4, gamma*dt = 1e-4, against the exact trajectory with the same noise):
+#   shift   change of <n_pi> after a 1e-13 relative change of the initial state   median relative error
+#   1e-9    1.2e-2                                                                 6.2e-3 (3.2e-3 on another CPU)
+#   1e-8    1.4e-5                                                                 1.4e-3
+#   1e-7    6.7e-7                                                                 1.1e-3
+# At gamma*dt = 1e-3 the change is 2.4e-2 at 1e-10 and 4.3e-2 at 1e-11, and 2.3e-3 at 1e-6 with a larger error.
+DEFAULT_REG = 1e-7
+
 _INV_SQRT2 = 1.0 / math.sqrt(2.0)
 
 
@@ -847,7 +856,7 @@ def apply_annihilation_projected(
     state: MultiGaussianWavefunction,
     mode: int,
     *,
-    reg: float = 1e-10,
+    reg: float = DEFAULT_REG,
 ) -> tuple[MultiGaussianWavefunction, Array]:
     r"""Apply photon annihilation $\hat{a}_m |\psi\rangle$ with exact variational projection onto the local Gaussian basis.
 
@@ -1347,7 +1356,7 @@ def _stdvp_increment_dyn(
     edges_arr: Array | None,
     dt: float | Array,
     dZ_conj: Array,
-    reg: float | Array = 1e-9,
+    reg: float | Array = DEFAULT_REG,
 ) -> tuple[Array, Array, Array, Array, Array, Array]:
     """Compute one Stratonovich sTDVP increment `(dC_amp, dphi, dq, dp, dlam, doff)` accepting dynamic couplings."""
     A, ld, ov_unit, m_l, m_r, Sigma, B_inv = _all_pair_intermediates(state)
@@ -1447,7 +1456,7 @@ def euler_heun_step(
     dt: float | Array,
     dZ_conj: Array,
     *,
-    reg: float | Array = 1e-9,
+    reg: float | Array = DEFAULT_REG,
     renormalize: bool = True,
     min_re_eig: float = 0.02,
 ) -> MultiGaussianWavefunction:
@@ -1488,7 +1497,7 @@ def _euler_heun_step_dyn(
     edges_arr: Array | None,
     dt: float | Array,
     dZ_conj: Array,
-    reg: float | Array = 1e-9,
+    reg: float | Array = DEFAULT_REG,
     renormalize: bool = True,
     min_re_eig: float = 0.02,
     max_width_step: float = _MAX_WIDTH_STEP,
@@ -1533,7 +1542,7 @@ def evolve_trajectory(
     n_steps: int,
     key: Array | None = None,
     dZ_conj: Array | None = None,
-    reg: float = 1e-9,
+    reg: float = DEFAULT_REG,
     stride: int = 1,
     renormalize: bool = True,
     observe: Callable[[MultiGaussianWavefunction], Any] | None = None,
@@ -1560,7 +1569,9 @@ def evolve_trajectory(
     dZ_conj : Array, optional
         Explicit complex noise increments $\Delta Z^*$ of shape `(n_steps, N)`.
     reg : float, optional
-        Diagonal Tikhonov shift $\epsilon$ added to $H_{\mathrm{hol}}$.
+        Diagonal Tikhonov shift $\epsilon$ added to $H_{\mathrm{hol}}$. The default `DEFAULT_REG = 1e-7` gave the
+        smallest error and roundoff sensitivity on the dimer (see the table at `DEFAULT_REG`); at $10^{-9}$ and
+        below, a $10^{-13}$ change of the initial state moves $\langle \hat{n}_\pi \rangle$ by up to $10^{-2}$.
     stride : int, optional
         Number of inner integration steps per recorded `observe` evaluation.
     renormalize : bool, optional
@@ -1615,7 +1626,7 @@ def evolve_ensemble(
     dt: float,
     n_steps: int,
     keys: Array,
-    reg: float = 1e-9,
+    reg: float = DEFAULT_REG,
     stride: int = 1,
     renormalize: bool = True,
     observe: Callable[[MultiGaussianWavefunction], Any] | None = None,
@@ -1649,7 +1660,7 @@ def evolve_parameter_batch(
     keys: Array,
     dt: float,
     n_steps: int,
-    reg: float = 1e-9,
+    reg: float = DEFAULT_REG,
     stride: int = 1,
     renormalize: bool = True,
     observe: Callable[[MultiGaussianWavefunction], Any] | None = None,
@@ -2167,6 +2178,7 @@ def mean_field_dimer_steady(
 
 
 __all__ = [
+    "DEFAULT_REG",
     "DrivenBoseHubbardSpec",
     "MultiGaussianWavefunction",
     "apply_annihilation_projected",

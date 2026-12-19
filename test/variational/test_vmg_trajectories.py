@@ -490,3 +490,25 @@ def test_lindblad_check_reports_how_stationary_its_final_state_is():
         early, late = (vt.exact_fock_dimer_lindblad_steady(spec, n_cut=6, t_final=t, dt=0.01)["residual"] for t in (4.0, 16.0))
         assert float(late) < 1e-3 < float(early)
 
+
+def test_default_metric_shift_keeps_a_dimer_trajectory_independent_of_roundoff():
+    """A 1e-13 relative change of the initial state leaves the trajectory unchanged at the default shift.
+
+    With a shift of 1e-9 the same change moves <n_pi> by about 1e-4 within this time, and by 1e-2 by gamma*t = 10.
+    """
+    with jax.enable_x64():
+        spec = vt.DrivenBoseHubbardSpec.dimer(U=2.0, J=-2.5, Delta=-1.4, F=3.0, gamma=1.0)
+        dt, n_steps = 1e-3, 5000
+        dZ = vt.sample_heterodyne_noise(jax.random.PRNGKey(7), n_steps, 2, dt)
+        st0 = vt.MultiGaussianWavefunction.vacuum(2, n_components=4, rank=None, seed=104)
+        leaves, tree = jax.tree.flatten(st0)
+        keys = jax.random.split(jax.random.PRNGKey(0), len(leaves))
+        nudged = jax.tree.unflatten(
+            tree, [x * (1 + 1e-13 * jax.random.normal(k, x.shape)) if jnp.issubdtype(x.dtype, jnp.inexact) else x
+                   for x, k in zip(leaves, keys)]
+        )
+        run = jax.jit(lambda s0: vt.evolve_trajectory(
+            s0, spec, dt=dt, n_steps=n_steps, dZ_conj=dZ, stride=50,
+            observe=lambda st: vt.pi_mode_occupation(st, spec.sublattice_signs),
+        )[1])
+        assert float(jnp.max(jnp.abs(run(nudged) - run(st0)))) < 1e-5
