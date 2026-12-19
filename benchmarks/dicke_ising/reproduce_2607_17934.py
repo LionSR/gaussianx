@@ -674,7 +674,7 @@ class Fig5Runs:
 
 # "uniform": NGS-DMRG from one start window at every g, paired with the seeded reference;
 # "random": the reference from a random MPS (the paper's Footnote 1);
-# "phase": NGS-DMRG from the paper's start window, which depends on the phase at each g.
+# "phase": NGS-DMRG from a start window informed by the phase at each g (the paper gives none).
 FIG5_RUNS = {
     "uniform": Fig5Runs("", FIG5_NGS_COLUMNS + FIG5_REF_COLUMNS, FIG5_TRIALS, 150),
     "random": Fig5Runs("random_", FIG5_REF_COLUMNS, FIG5_TRIALS, 50),

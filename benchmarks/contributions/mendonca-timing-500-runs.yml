@@ -2,18 +2,21 @@ task: mendonca-timing
 evidence: benchmarks/dicke_ising/data/summary.json
 comparison: >-
   Fig. 5(c) at N = 100, J = -0.8 with 500 realizations per bar, quimb DMRG2 on two threads of an
-  Intel Xeon Platinum 8268, one stopping rule for both methods (total-energy change below 1e-8).
+  Intel Xeon Platinum 8268, the same energy tolerance for both methods (total-energy change below
+  1e-8; NGS also requires S^x and lambda to move by less than 1e-3, and its warm-started inner
+  solves need only 2 half-sweeps against 20 for the reference).
   Median runtimes at g = 0.7, 0.8, 0.9 (summary.json, fig5_runtime): NGS-DMRG from a uniform start
-  window 30.6, 66.9 and 78.7 s; from the paper's phase-dependent window (100 starts per g) 20.3,
+  window 30.6, 66.9 and 78.7 s; from a phase-informed window of ours (100 starts per g; the paper gives no starting values) 20.3,
   58.4 and 60.1 s; Reference DMRG from a symmetry-broken seed 10.4, 52.3 and 32.2 s; from a random
   start 11.0, 42.1 and 37.3 s. The published bars show NGS-DMRG several times faster at every g;
-  here it is not faster at any g, from either window. At g = 0.8, 238 of 500 uniform-window NGS
-  runs stop at the 20-iteration cap on the normal side, the random-start reference stays in the
+  here it is not faster at any g, from either window. At g = 0.8, of 500 uniform-window NGS runs
+  248 converge to the superradiant ground state, 12 reach its energy at the 20-iteration cap, 14
+  converge to the metastable normal state and 226 stop at the cap on the normal side; the random-start reference stays in the
   metastable normal branch (8.9e-3 per spin above the ground state), and the seeded reference
   never meets the tolerance within 60 half-sweeps (still descending at 120), so its energy is an
   upper bound and its time is the time to the cap.
 limits: >-
   Different hardware (2 threads instead of 24 cores) and software (quimb with an exact five-bond
   real MPO instead of ITensors.jl). The published timings are read only from the bars, so the
-  comparison is of ordering and ratios, not seconds. The paper's start window uses knowledge of
-  the phase at each g.
+  comparison is of ordering and ratios, not seconds. The phase-informed start window and the
+  seeded reference's photon amplitude use knowledge of the phase at each g.
