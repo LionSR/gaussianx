@@ -51,6 +51,7 @@ Usage
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import itertools
 import math
@@ -531,7 +532,7 @@ def _gaussian_reference_observables(
 
 
 @jax.jit
-def _jit_solve_canonical_lbfgs(H, Vd0, Vu0, p0, T_arr):
+def _jit_solve_canonical_lbfgs(H, Vd0, Vu0, p0, T_arr) -> minimizers.SolveResult:
     def _build(p):
         return vqs.CanonicalSpinSlater(
             V_dn=Vd0 @ expm(skew_matrix_from_vec(p["a_dn"])),
@@ -543,9 +544,9 @@ def _jit_solve_canonical_lbfgs(H, Vd0, Vu0, p0, T_arr):
         )
 
     res = minimizers.lbfgs(
-        lambda p: _build(p).free_energy(H, T_arr), p0, gtol=1e-10, max_steps=300
+        lambda p: _build(p).free_energy(H, T_arr), p0, gtol=1e-8, max_steps=20_000
     )
-    return _build(res.x)
+    return dataclasses.replace(res, value=_build(res.value))
 
 
 _GAUSSIAN_BASELINE_CACHE: dict[tuple[float, float], tuple[Any, dict[str, float]]] = {}
@@ -589,7 +590,8 @@ def solve_gaussian_baseline(
         "x_dn": (e_dn - jnp.mean(e_dn)) / float(T),
         "x_up": (e_up - jnp.mean(e_up)) / float(T),
     }
-    st = _jit_solve_canonical_lbfgs(H, Vd0, Vu0, p0, jnp.asarray(float(T), dtype=jnp.float64))
+    res = _jit_solve_canonical_lbfgs(H, Vd0, Vu0, p0, jnp.asarray(float(T), dtype=jnp.float64))
+    st = res.checked().value
     out = (st, _gaussian_reference_observables(st, H, float(T)))
     _GAUSSIAN_BASELINE_CACHE[cache_key] = out
     return out

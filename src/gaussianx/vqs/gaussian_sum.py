@@ -85,31 +85,47 @@ def _stack_branches(branches: Sequence[Any]) -> Any:
     return jax.tree.map(lambda *xs: jnp.stack(xs, axis=0), *normed)
 
 
-def _pairwise_batched(fn, branches: Any, *, chunk_size: int | None = None):
-    r"""Evaluate batch-capable `fn(a_batch, b_batch)` over all $M \times M$ pairs without wrapping `lax.cond` in `vmap`."""
+def _pair_indices(branches: Any, hermitian: bool) -> tuple[int, np.ndarray, np.ndarray]:
+    r"""Branch count $M$ and the pairs to evaluate: all $M^2$, or the $M(M+1)/2$ with $a \le b$."""
     leaves = jax.tree.leaves(branches)
     if not leaves:
         raise ValueError("branches PyTree has no array leaves.")
     m = int(leaves[0].shape[0])
-    idx_a, idx_b = jnp.meshgrid(jnp.arange(m), jnp.arange(m), indexing="ij")
-    ia, ib = idx_a.ravel(), idx_b.ravel()
-    total = m * m
+    ia, ib = np.triu_indices(m) if hermitian else np.indices((m, m)).reshape(2, -1)
+    return m, ia, ib
+
+
+def _pair_matrices(flat: Any, m: int, ia: np.ndarray, ib: np.ndarray, hermitian: bool) -> Any:
+    r"""Arrange per-pair results `(P, ...)` as `(M, M, ...)`, filling a Hermitian lower triangle by conjugation."""
+
+    def place(arr):
+        if not hermitian:
+            return arr.reshape((m, m, *arr.shape[1:]))
+        full = jnp.zeros((m, m, *arr.shape[1:]), dtype=arr.dtype)
+        return full.at[ib, ia].set(arr.conj()).at[ia, ib].set(arr)
+
+    return jax.tree.map(place, flat)
+
+
+def _pairwise_batched(fn, branches: Any, *, chunk_size: int | None = None, hermitian: bool = False):
+    r"""Evaluate batch-capable `fn(a_batch, b_batch)` over branch pairs without wrapping `lax.cond` in `vmap`.
+
+    With `hermitian=True` every output satisfies $X_{ba} = X_{ab}^*$, so only the pairs
+    $a \le b$ are evaluated.
+    """
+    m, ia, ib = _pair_indices(branches, hermitian)
+    total = ia.shape[0]
     if chunk_size is None or int(chunk_size) >= total:
         a_all = jax.tree.map(lambda x: x[ia], branches)
         b_all = jax.tree.map(lambda x: x[ib], branches)
-        out = fn(a_all, b_all)
-        return jax.tree.map(lambda arr: arr.reshape((m, m, *arr.shape[1:])), out)
+        return _pair_matrices(fn(a_all, b_all), m, ia, ib, hermitian)
     cs = int(chunk_size)
     if cs < 1:
         raise ValueError(f"chunk_size must be >= 1, got {chunk_size}.")
-    n_chunks = (total + cs - 1) // cs
+    n_chunks = -(-total // cs)
     pad = n_chunks * cs - total
-    if pad:
-        z = jnp.zeros((pad,), dtype=ia.dtype)
-        ia = jnp.concatenate((ia, z))
-        ib = jnp.concatenate((ib, z))
-    ia_c = ia.reshape((n_chunks, cs))
-    ib_c = ib.reshape((n_chunks, cs))
+    ia_c = np.pad(ia, (0, pad)).reshape((n_chunks, cs))
+    ib_c = np.pad(ib, (0, pad)).reshape((n_chunks, cs))
 
     @jax.checkpoint  # reverse mode keeps one chunk's residuals, not all of them
     def _step(_, pair_idx):
@@ -118,35 +134,31 @@ def _pairwise_batched(fn, branches: Any, *, chunk_size: int | None = None):
         return None, fn(a_c, b_c)
 
     _, chunks = jax.lax.scan(_step, None, (ia_c, ib_c))
-    return jax.tree.map(
-        lambda arr: arr.reshape((n_chunks * cs, *arr.shape[2:]))[:total].reshape((m, m, *arr.shape[2:])),
-        chunks,
-    )
+    flat = jax.tree.map(lambda arr: arr.reshape((n_chunks * cs, *arr.shape[2:]))[:total], chunks)
+    return _pair_matrices(flat, m, ia, ib, hermitian)
 
 
-def _pairwise_map(fn, branches: Any, *, chunk_size: int | None = None):
-    r"""Evaluate `fn(branch_a, branch_b)` over all $M \times M$ pairs via `vmap` or chunked `lax.map`."""
-    if chunk_size is None:
-        return jax.vmap(lambda a: jax.vmap(lambda b: fn(a, b))(branches))(branches)
-    cs = int(chunk_size)
-    if cs < 1:
+def _pairwise_map(fn, branches: Any, *, chunk_size: int | None = None, hermitian: bool = False):
+    r"""Evaluate `fn(branch_a, branch_b)` over branch pairs via `vmap` or chunked `lax.map`.
+
+    With `hermitian=True` every output satisfies $X_{ba} = X_{ab}^*$, so only the pairs
+    $a \le b$ are evaluated.
+    """
+    if chunk_size is not None and int(chunk_size) < 1:
         raise ValueError(f"chunk_size must be >= 1, got {chunk_size}.")
-    leaves = jax.tree.leaves(branches)
-    if not leaves:
-        raise ValueError("branches PyTree has no array leaves.")
-    m = int(leaves[0].shape[0])
-    idx_a, idx_b = jnp.meshgrid(jnp.arange(m), jnp.arange(m), indexing="ij")
-    pairs = (idx_a.ravel(), idx_b.ravel())
+    m, ia, ib = _pair_indices(branches, hermitian)
 
-    @jax.checkpoint  # reverse mode keeps one batch's residuals, not all of them
     def _eval_pair(pair):
-        ia, ib = pair
-        a = jax.tree.map(lambda x: x[ia], branches)
-        b = jax.tree.map(lambda x: x[ib], branches)
+        a = jax.tree.map(lambda x: x[pair[0]], branches)
+        b = jax.tree.map(lambda x: x[pair[1]], branches)
         return fn(a, b)
 
-    out = jax.lax.map(_eval_pair, pairs, batch_size=cs)
-    return jax.tree.map(lambda arr: arr.reshape((m, m, *arr.shape[1:])), out)
+    pairs = (jnp.asarray(ia), jnp.asarray(ib))
+    if chunk_size is None:
+        flat = jax.vmap(_eval_pair)(pairs)
+    else:  # remat: reverse mode keeps one batch's residuals, not all of them
+        flat = jax.lax.map(jax.checkpoint(_eval_pair), pairs, batch_size=int(chunk_size))
+    return _pair_matrices(flat, m, ia, ib, hermitian)
 
 
 def _extract_boson_moments(ket: BosonKet | Coherent | BosonGaussian):
@@ -852,7 +864,7 @@ class GaussianSum(_EnergyState):
 
     def gram_matrix(self, chunk_size: int | None = None) -> Array:
         r"""Return the `(M, M)` Hermitian overlap Gram matrix $S_{ab} = \langle a | b \rangle$."""
-        S = _pairwise_batched(branch_overlap, self.branches, chunk_size=chunk_size)
+        S = _pairwise_batched(branch_overlap, self.branches, chunk_size=chunk_size, hermitian=True)
         return 0.5 * (S + S.conj().mT)
 
     def row_overlap(self, new_branch: Any) -> Array:
@@ -1072,7 +1084,7 @@ class GaussianMixture(_EnergyState):
 
     def gram_matrix(self, chunk_size: int | None = None) -> Array:
         r"""Return the `(M, M)` Hermitian overlap Gram matrix $S_{ab} = \langle a | b \rangle$."""
-        S = _pairwise_batched(branch_overlap, self.branches, chunk_size=chunk_size)
+        S = _pairwise_batched(branch_overlap, self.branches, chunk_size=chunk_size, hermitian=True)
         return 0.5 * (S + S.conj().mT)
 
     def entropy(self, chunk_size: int | None = None) -> Array:
