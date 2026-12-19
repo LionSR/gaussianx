@@ -1193,8 +1193,11 @@ class QuSpinEDBackend:
     Notes
     -----
     QuSpin builds the matrices of a sector once, one for each symmetry orbit of hopping
-    bonds and of density products, and a new Hamiltonian changes only their coefficients. The
-    backend checks the couplings before each solve. For instance, a Peierls field that
+    bonds and of density products, and a new Hamiltonian changes only their coefficients.
+    The backend keeps the matrices of every sector it has solved, so its memory is the sum over
+    `sectors`. For the ground state alone, plan with `unique_ground=True`: on the half-filled
+    4 x 4 Hubbard square that keeps 8 small blocks, while the complete plan, whose blocks span
+    the whole space, exceeded 24 GB. The backend checks the couplings before each solve. For instance, a Peierls field that
     breaks inversion is incompatible with a sector of fixed inversion parity. At half
     filling, `solve_ground` skips odd total spin when the singlet criterion holds.
 

@@ -148,7 +148,7 @@ comparison:
         [Boutin–Bauer LCGS optimization, exact two-copy Rényi-2 entropy, and symmetric 2CK fixed
         point](lcgs_impurity/README.md) ([Impurity checks](lcgs_impurity/fig1_boutin_bauer_impurity.pdf)) via
         `minimizers.minimize_gaussian_sum(..., strategy="boutin_bauer")`,
-        `operator.fermion_spin_exchange_word`, and `observable.gaussian_sum_renyi2_entropy`
+        `operator.fermion_spin_exchange_word`, and `observable.entanglement.gaussian_sum_renyi2_entropy`
       coverage: screening.fig1
       limits: >-
         **The impurity gallery uses 40 vs 500 sites in Figs. 1–3.** On $L=16$ SIAM ($U/\Gamma=5,

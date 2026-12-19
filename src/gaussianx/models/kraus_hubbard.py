@@ -586,12 +586,12 @@ def verify_alpha_metric_independence(
     rho_G = np.asarray(rho_of(theta0))
     tangents = np.moveaxis(np.asarray(jax.jacfwd(rho_of)(theta0)), -1, 0)
 
-    H_fock = np.zeros((dim, dim), dtype=np.complex128)
+    # Ring with unit hopping, u = 4 and mu = -2; for L = 2 both bonds join the same two sites.
+    hopping = -2.0 * np.eye(L)
     for x in range(L):
-        y = (x + 1) % L
-        for spin_off in (0, L):
-            H_fock += ad_ops[spin_off + x] @ a_ops[spin_off + y] + ad_ops[spin_off + y] @ a_ops[spin_off + x]
-        H_fock += 4.0 * (n_ops[L + x] @ n_ops[x]) - 2.0 * (n_ops[x] + n_ops[L + x])
+        hopping[x, (x + 1) % L] += 1.0
+        hopping[(x + 1) % L, x] += 1.0
+    H_fock = np.asarray(fock.to_dense(Hubbard(jnp.asarray(hopping), jnp.asarray(4.0)), fock.FermionFock(m_modes)))
     drho = -1j * (H_fock @ rho_G - rho_G @ H_fock)
     for x in range(L):
         j = ad_ops[L + x] @ a_ops[x]

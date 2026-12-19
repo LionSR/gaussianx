@@ -1543,7 +1543,7 @@ def methods() -> Iterator[Illustration]:
             "Gaussian terms in phase space",
             "Relative parity error vs exact",
             (6, 12, 18, 24),
-            (1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2),
+            (1e-5, 1e-4, 1e-3, 1e-2, 1e-1),
             kind="points",
             log_y=True,
         ),
