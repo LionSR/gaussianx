@@ -14,7 +14,7 @@ from numpy.testing import assert_allclose
 
 import gaussianx as ng
 from gaussianx import fock
-from gaussianx.minimizers import _border_hermitian, minimize_gaussian_sum, solve_generalized_eigen
+from gaussianx.minimizers import _border_hermitian, minimize_gaussian_sum, rayleigh_ritz_energy, solve_generalized_eigen
 from gaussianx.operator import (
     BoseHubbard,
     Harmonic,
@@ -508,6 +508,23 @@ def test_hfb_parity_and_translation_projection_vs_fock_ed():
 # ---------------------------------------------------------------------------
 # 4. Incremental row_matrix_elements, greedy_fed, solve_generalized_eigen, & Contracts
 # ---------------------------------------------------------------------------
+
+
+def test_rayleigh_ritz_energy_has_finite_derivatives_on_a_rank_deficient_overlap():
+    """Three of six vectors are dependent; the derivative matches finite differences of the energy."""
+    with jax.enable_x64():
+        rng = np.random.default_rng(0)
+        A, H = rng.normal(size=(6, 3)), rng.normal(size=(6, 6))
+        V = jnp.asarray(np.concatenate([A, A[:, :2], A[:, :1] + A[:, 2:]], axis=1))
+
+        def matrices(x):
+            W = V.at[:, -1].add(x)
+            return W.T @ (H + H.T) @ W, W.T @ W
+
+        grad = jax.grad(lambda x: rayleigh_ritz_energy(*matrices(x), rtol=1e-9))(jnp.zeros(6))
+        energy = lambda x: solve_generalized_eigen(*matrices(x), rtol=1e-9)[0]
+        fd = [(energy(1e-6 * e) - energy(-1e-6 * e)) / 2e-6 for e in jnp.eye(6)]
+        assert_allclose(grad, fd, atol=1e-8)
 
 
 def test_incremental_row_update_and_generalized_eigen():

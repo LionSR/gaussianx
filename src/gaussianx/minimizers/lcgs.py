@@ -76,6 +76,19 @@ def solve_generalized_eigen(
     return E_min, c_opt
 
 
+def rayleigh_ritz_energy(H_mat: Array, S_mat: Array, *, rtol: float = 1.0e-10) -> Array:
+    r"""Lowest eigenvalue of $H c = E S c$, differentiated at the fixed optimal coefficients $c$.
+
+    The first variation in $c$ vanishes at a generalized eigenvector, so the derivative is
+    $c^\dagger(\mathrm{d}H - E\,\mathrm{d}S)\,c$. Keeping $c$ fixed also avoids differentiating
+    the overlap directions that `solve_generalized_eigen` discards: once two of them are
+    degenerate, reverse mode through their eigenvectors returns infinite or NaN derivatives.
+    """
+    _, c = solve_generalized_eigen(H_mat, S_mat, rtol=rtol)
+    c = jax.lax.stop_gradient(c)
+    return jnp.vdot(c, H_mat @ c).real / jnp.vdot(c, S_mat @ c).real
+
+
 def _border_hermitian(M_prev: Array, col: Array, diag: Array) -> Array:
     r"""Extend `(k, k)` Hermitian matrix `M_prev` by column `col` (`<a|O|new>`) and diagonal `diag`."""
     dtype = jnp.result_type(M_prev, col, diag)
@@ -272,9 +285,7 @@ def _varpro_rayleigh_objective(sh_fn, rtol: float):
     """
     def energy(b):
         S, H = sh_fn(b)
-        _, c = solve_generalized_eigen(H, S, rtol=rtol)
-        c = jax.lax.stop_gradient(c)
-        return jnp.vdot(c, H @ c).real / jnp.vdot(c, S @ c).real
+        return rayleigh_ritz_energy(H, S, rtol=rtol)
 
     return energy
 
@@ -906,6 +917,7 @@ __all__ = [
     "minimize_gaussian_sum",
     "minimize_projected_gaussian_sum",
     "perturb_sites",
+    "rayleigh_ritz_energy",
     "solve_generalized_eigen",
     "spin_flip_pair",
 ]
