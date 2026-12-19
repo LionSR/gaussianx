@@ -47,9 +47,10 @@ from jax import Array
 from jax.scipy.linalg import eigh_tridiagonal, solve_triangular
 
 from .. import driver, dynamics, fock, solvers
-from ..driver import GroundState, RealTime, StationaryPoint
+from ..driver import GroundState, RealTime
 from ..observable import spectra
 from ..quadrature import pchip_interpolate
+from ..results import SolveResult
 from ..transformations.parity import BosonParityDecoupling
 from ..vqs import BosonGaussian, BosonKet, Coherent
 
@@ -836,30 +837,22 @@ def solve_ground_state(
     tol: float = 1e-7,
     ftol: float | None = None,
     max_steps: int = 5000,
-):
+) -> SolveResult:
     r"""Imaginary-time ground-state solver (`1905.09615` App. A) via `driver.GroundState`.
 
-    Pass a previously converged `StationaryPoint.state` as `state0` to warm-start a parameter
-    continuation. With `ftol`, relaxation also stops once
+    The result is unchecked: call `.checked()` or read `.converged`. Pass a converged `.value`
+    as `state0` to warm-start a parameter continuation. With `ftol`, relaxation also stops once
     $|E_{k+1} - E_k| \le \mathrm{ftol} \cdot \max(1, |E_{k+1}|)$ between consecutive RK4 steps,
     before the residual reaches `tol`.
     """
     if ftol is None:
-        res = GroundState(H, state0, dt=dt).solve(tol=tol, max_steps=max_steps).checked()
-        return StationaryPoint(res.value, res.steps, res.residual)
+        return GroundState(H, state0, dt=dt).solve(tol=tol, max_steps=max_steps)
 
     dtype = state0.Delta_R.dtype
-    st_f, steps, residual, converged = jax.device_get(
-        _solve_ground_state_ftol_jit(
-            H, state0, *(jnp.asarray(v, dtype=dtype) for v in (dt, tol, ftol)), jnp.asarray(max_steps, dtype=jnp.int32)
-        )
+    st_f, steps, residual, converged = _solve_ground_state_ftol_jit(
+        H, state0, *(jnp.asarray(v, dtype=dtype) for v in (dt, tol, ftol)), jnp.asarray(max_steps, dtype=jnp.int32)
     )
-    if not converged:
-        raise RuntimeError(
-            f"BosonicKondo solve_ground_state failed after {int(steps)} steps: "
-            f"residual={float(residual):.3g} (tol={tol}, ftol={ftol})."
-        )
-    return StationaryPoint(st_f, int(steps), float(residual))
+    return SolveResult(st_f, residual, steps, converged)
 
 
 def mean_field_ramsey(

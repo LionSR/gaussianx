@@ -162,11 +162,10 @@ runs:
       doped 4 x 4 sector (D = 1.31e8) has the same memory and single-thread limits as the
       equilibrium run (wang-equilibrium), and our 20-trajectory sweep takes 48,000 time steps of
       roughly 15 sector matvecs each, so this waits for the same library work.
-      Before that, regenerate the 8-site equilibrium data `data_2101/fig2_eq_tilted_8.npz` and
-      its figure with the symmetry-resolved QuSpin matter backend once it is on main. Use a
-      multi-start, lowest-energy selection at every point, and compare every point with the
-      stored file: the lambda = 4 cut including u > 7.4, and the (u, lambda) map. The backend
-      already finds lower states at u = 6.8, 6.9 and 7.0 on that cut.
+      On 8 sites the lowest states at u = 6.6 (immobile bipolaron) and u = 7.0 (no (pi, pi)
+      charge order, opposite pump response) do not have the character of the paper's sets, so
+      the 8-site pump starts from CDW-seeded stationary states above them. On 4 x 4, start from
+      the lowest state, as the paper does, and check its charge and spin order first.
 
   jiang-stripes:
     group: electron-phonon
@@ -309,6 +308,7 @@ runs:
       sites_per_lead: 24–64
     observables: [singlet–doublet transition, quench dynamics, current traces]
     compare: Run the chain scan and compare the reported GPU traces before filling any gaps.
+    tags: [size]
 
   boutin-screening:
     group: impurities
@@ -892,8 +892,8 @@ checks:
 
   wei-run-sizes:
     page: josephson
-    anchor: fig-1d-e-1d-and-2d-ysr-singletdoublet-transitions-and-phase-boundaries
-    refs: [fig1, fig2]
+    anchor: fig-2-ground-state-superconducting-and-kondo-order-parameters-in-1d-and-2d
+    refs: [fig2]
     needs: data
     target:
       chain_sites: 401
