@@ -28,6 +28,7 @@ with $\tilde{E} = E - U N_\uparrow$ and $\tilde{d} = \rho_\uparrow - d$.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 from typing import NamedTuple
 
 import jax
@@ -281,12 +282,14 @@ def exact_1d_repulsive_bethe_ansatz(
     r"""Exact finite-$L$ 1D periodic repulsive Hubbard ground state via real Lieb–Wu equations.
 
     Solves the coupled charge- and spin-rapidity equations (Essler et al., Eqs. 3.13–3.14)
-    by damped Newton–Raphson with exact analytic Jacobian and extracts exact double
+    with `scipy.optimize.root`, following the solution from strong coupling, and extracts exact double
     occupancy $\tilde{d} = \frac{1}{L}\frac{\partial \tilde{E}}{\partial \tilde{U}}$
     via implicit differentiation (Hellmann–Feynman theorem). Valid to machine precision
     for all closed-shell sectors ($N_{\downarrow}$ odd with $N_{\uparrow} = N_{\downarrow}$,
     and all half-filled $N_{\mathrm{tot}} = L$ sectors for arbitrary magnetization).
     """
+    from scipy.optimize import root
+
     L_i, N_i, M_i = int(L), int(n_total), int(n_down)
     if M_i > N_i - M_i:
         M_i = N_i - M_i
@@ -306,65 +309,45 @@ def exact_1d_repulsive_bethe_ansatz(
     I_q = _make_lieb_wu_quantum_numbers(N_i, need_half_int=(M_i % 2 == 1))
     J_q = _make_lieb_wu_quantum_numbers(M_i, need_half_int=((N_i - M_i) % 2 == 0))
 
-    k = 2.0 * np.pi * I_q / L_i
-    Lam = np.sin(2.0 * np.pi * J_q / L_i)
+    def scaled(x: np.ndarray, u: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        k, spin = x[:N_i], x[N_i:]
+        return k, (np.sin(k)[:, None] - spin) / u, (spin[:, None] - spin) / (2.0 * u)
 
-    def _newton_at(u_val: float, k0: np.ndarray, L0: np.ndarray):
-        x = np.concatenate([k0, L0])
-        Jmat = np.eye(N_i + M_i, dtype=np.float64)
-        max_r = np.inf
-        for _ in range(80):
-            kv, Lv = x[:N_i], x[N_i:]
-            sk, ck = np.sin(kv), np.cos(kv)
-            d_kL = (sk[:, None] - Lv[None, :]) / u_val
-            d_LL = (Lv[:, None] - Lv[None, :]) / (2.0 * u_val)
-            F = L_i * kv + 2.0 * np.sum(np.arctan(d_kL), axis=1) - 2.0 * np.pi * I_q
-            G = (
-                2.0 * np.sum(np.arctan(-d_kL), axis=0)
-                - 2.0 * np.sum(np.arctan(d_LL), axis=1)
-                - 2.0 * np.pi * J_q
-            )
-            res = np.concatenate([F, G])
-            max_r = float(np.max(np.abs(res)))
-            K_kL = (2.0 / u_val) / (1.0 + d_kL * d_kL)
-            K_LL = (1.0 / u_val) / (1.0 + d_LL * d_LL)
-            Jmat = np.zeros((N_i + M_i, N_i + M_i), dtype=np.float64)
-            np.fill_diagonal(Jmat[:N_i, :N_i], L_i + ck * np.sum(K_kL, axis=1))
-            Jmat[:N_i, N_i:] = -K_kL
-            Jmat[N_i:, :N_i] = -(ck[:, None] * K_kL).T
-            J_LL = K_LL.copy()
-            np.fill_diagonal(
-                J_LL, np.sum(K_kL, axis=0) - (np.sum(K_LL, axis=1) - np.diag(K_LL))
-            )
-            Jmat[N_i:, N_i:] = J_LL
-            if max_r < 1.0e-13:
-                break
-            dx = np.linalg.solve(Jmat, -res)
-            nrm = float(np.max(np.abs(dx)))
-            step = min(1.0, 0.5 / nrm) if nrm > 0.0 else 1.0
-            x = x + step * dx
-        return x[:N_i], x[N_i:], Jmat, max_r
+    def equations(x: np.ndarray, u: float) -> np.ndarray:
+        k, charge, spin = scaled(x, u)
+        theta = 2.0 * np.arctan(charge)
+        return np.concatenate([
+            L_i * k + theta.sum(axis=1) - 2.0 * np.pi * I_q,
+            -theta.sum(axis=0) - 2.0 * np.arctan(spin).sum(axis=1) - 2.0 * np.pi * J_q,
+        ])
 
-    u_sched = (
-        np.geomspace(max(u_target, 10.0), u_target, 8)
-        if u_target < 10.0
-        else np.array([u_target])
-    )
-    max_r = np.inf
-    Jmat = np.eye(N_i + M_i, dtype=np.float64)
-    for uv in u_sched:
-        k, Lam, Jmat, max_r = _newton_at(float(uv), k, Lam)
+    def jacobian(x: np.ndarray, u: float) -> np.ndarray:
+        k, charge, spin = scaled(x, u)
+        a = (2.0 / u) / (1.0 + charge**2)
+        b = (1.0 / u) / (1.0 + spin**2)
+        mixed = np.cos(k)[:, None] * a
+        return np.block([
+            [np.diag(L_i + mixed.sum(axis=1)), -a],
+            [-mixed.T, b + np.diag(a.sum(axis=0) - b.sum(axis=1))],
+        ])
 
-    sk = np.sin(k)
+    # Follow the roots from strong coupling: at weak coupling they are hard to reach directly.
+    x = np.concatenate([2.0 * np.pi * I_q / L_i, np.sin(2.0 * np.pi * J_q / L_i)])
+    u_start = max(u_target, 10.0)
+    n_couplings = 1 + math.ceil(math.log(u_start / u_target) / math.log(1.5))
+    for u in np.geomspace(u_start, u_target, n_couplings):
+        x = root(equations, x, args=(u,), jac=jacobian, options={"xtol": 1e-14}).x
+    max_r = float(np.max(np.abs(equations(x, u_target))))
+    if not max_r < 1e-9:
+        raise RuntimeError(f"Lieb-Wu equations not solved at U={U_rep}: residual {max_r:.1e}")
+
+    k, charge, spin = scaled(x, u_target)
     e_rep = float(-2.0 * np.sum(np.cos(k))) * t_val
-    d_kL = (sk[:, None] - Lam[None, :]) / u_target
-    d_LL = (Lam[:, None] - Lam[None, :]) / (2.0 * u_target)
-    dF_du = -np.sum((2.0 / u_target) * d_kL / (1.0 + d_kL * d_kL), axis=1)
-    dG_du = np.sum((2.0 / u_target) * d_kL / (1.0 + d_kL * d_kL), axis=0) + np.sum(
-        (2.0 / u_target) * d_LL / (1.0 + d_LL * d_LL), axis=1
-    )
-    dx_du = np.linalg.solve(Jmat, -np.concatenate([dF_du, dG_du]))
-    d_rep_tot = float(0.25 * np.sum(2.0 * sk * dx_du[:N_i]))
+    charge_du = (2.0 / u_target) * charge / (1.0 + charge**2)
+    spin_du = (2.0 / u_target) * spin / (1.0 + spin**2)
+    equations_du = np.concatenate([-charge_du.sum(axis=1), charge_du.sum(axis=0) + spin_du.sum(axis=1)])
+    dx_du = np.linalg.solve(jacobian(x, u_target), -equations_du)
+    d_rep_tot = float(0.25 * np.sum(2.0 * np.sin(k) * dx_du[:N_i]))
     return Exact1DBetheAnsatzResult(e_rep / L_i, d_rep_tot / L_i, max_r)
 
 
