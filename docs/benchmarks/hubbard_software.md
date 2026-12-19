@@ -22,7 +22,7 @@ The exchange term matters when the spin axis varies from site to site. The follo
 
 In the third row the anomalous density contributes to the energy. The displayed formula applies only to the first two rows. A symmetry of the initial state can keep an iteration on a smaller manifold. To test a possible instability, vary the initial orbitals or test the curvature.
 
-For the attractive bipartite Hubbard model the transformation $c_{i\uparrow}\mapsto\eta_i c_{i\uparrow}^\dagger$ with $\eta_i=\pm1$ on the two sublattices takes a transverse spin expectation into an on-site pair amplitude. Thus even a *number-conserving* calculation on the repulsive side can test pairing on the attractive side. The two sides have different conserved charges. For example, $N_\downarrow-N_\uparrow$ on a lattice of $V$ sites becomes $N_\downarrow+N_\uparrow-V$.
+On a bipartite lattice `gaussianx.models.hubbard_fgs.partial_particle_hole_state` uses $c_{i\downarrow}\mapsto\eta_i c_{i\downarrow}^\dagger$ with $\eta_i=\pm1$ on the two sublattices. This maps a transverse spin expectation into an on-site pair amplitude. Thus even a *number-conserving* calculation on the repulsive side can test pairing on the attractive side. The two sides have different conserved charges. For example, $N_\uparrow-N_\downarrow$ on a lattice of $V$ sites becomes $N_\downarrow+N_\uparrow-V$.
 
 An independent Hartree–Fock solver tests the value of the functional and the search for stationary points. Auxiliary-field Monte Carlo, exact diagonalization and density matrix renormalization group calculations can instead probe the correlation energy outside this variational space. None is needed to run Hartree–Fock in gaussianx.
 
@@ -92,8 +92,7 @@ with jax.enable_x64():
 
     eta = (-1.0) ** np.indices((4, 4)).sum(axis=0).ravel()
     frames = [jnp.linalg.eigh(h + s * jnp.diag(eta))[1][:, :8] for s in (-2, 2)]
-    result = minimize(H, SpinSlater(*frames), tol=1e-9, max_steps=5000)
-    assert result.converged
+    result = minimize(H, SpinSlater(*frames), tol=1e-9, max_steps=5000).checked()
     print(trial["Es"], E, result.objective)
 ```
 
@@ -109,6 +108,8 @@ For a timing comparison both solvers start at the **same determinant**. On a per
 | 10 | $-79.7009439536$ | 3.16 | 29.94 |
 
 Each time is the median of the first solver call for seeds 43–46. Each seed used a fresh process on one Intel Cascade Lake CPU core, JAX 0.12.1 in double precision and a disabled persistent compilation cache. The timer includes compilation in the solver call and synchronization of the final energy. It excludes setting up the problem and checking the output. The programs alternated which solver ran first. Across all three calls per seed, the energy spread at fixed size was below $3\times10^{-14}t$, and the largest entry of the projected derivative was below $1.5\times10^{-10}t$.
+
+A [second run](https://github.com/LionSR/gaussianx/blob/main/benchmarks/methods/hubbard_hf_checked.csv) also required the gaussianx solver to report convergence before returning a state. Every energy and projected derivative agreed with the first run to the saved precision. The median first calls took $2.69$ and $2.82$ seconds in gaussianx for $L=4$ and $10$, respectively, and $26.36$ and $26.57$ seconds in AutoHF.
 
 The [script](https://github.com/LionSR/gaussianx/blob/main/benchmarks/methods/hubbard_hf.py) and [individual timings](https://github.com/LionSR/gaussianx/blob/main/benchmarks/methods/hubbard_hf_cpu.csv) include two more calls on each input. A repeated call can reuse compiled functions. These timings concern complete solves from one start at a time. They say little about the cost per iteration or about batched searches on an accelerator.
 

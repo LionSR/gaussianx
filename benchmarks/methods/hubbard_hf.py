@@ -12,7 +12,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from gaussianx.experiment import Config, Run, cache_or_run, run_cli, write_rows
+from gaussianx.experiment import Config, Run, records, run_cli, sweep, write_rows
 from gaussianx.lattice import rectangular_hopping
 from gaussianx.minimizers import minimize
 from gaussianx.operator import Hubbard
@@ -28,13 +28,14 @@ class Square(Config):
 
 
 class Options(Config):
+    """Time one pair of solvers or collect all eight completed comparisons."""
+
     root: Path = Path("runs/hubbard_hf")
     point: int | None = None
-    force: bool = False
     output: Path = Path("hubbard_hf_cpu.csv")
 
 
-def measure(c: Square):
+def measure(c: Square, run: Run):
     """Compare two solver calls, then test both results in the same coordinates."""
     import autohf
 
@@ -69,7 +70,7 @@ def measure(c: Square):
     )
 
     def gaussianx():
-        result = minimize(H, start, tol=c.tol, max_steps=c.steps)
+        result = minimize(H, start, tol=c.tol, max_steps=c.steps).checked()
         jax.block_until_ready(result.objective)
         return result.value, float(result.objective)
 
@@ -96,6 +97,10 @@ def measure(c: Square):
                 float(abs(r).max())
                 for r in jax.tree.leaves(state.imaginary_time_rhs(H))
             )
+            if not np.isfinite(residual) or residual > c.tol:
+                raise ArithmeticError(
+                    f"{run.id} {name} has a projected derivative of {residual}."
+                )
             np.testing.assert_allclose(
                 float(state.expect(H)), energy, atol=1e-9, rtol=0.0
             )
@@ -119,16 +124,14 @@ def main(opts: Options):
     if opts.point is not None:
         if not 0 <= opts.point < len(cases):
             raise ValueError("Choose a point from 0 to 7.")
-        c = cases[opts.point]
         with jax.enable_x64():
-            cache_or_run(c, lambda _: measure(c), root=opts.root, force=opts.force)
+            sweep([cases[opts.point]], measure, root=opts.root)
         return
-    rows = []
-    for c in cases:
-        run = Run.of(c, root=opts.root)
+    finished = [Run.of(c, root=opts.root) for c in cases]
+    for run in finished:
         if not run.complete:
             raise FileNotFoundError(run.path)
-        rows.extend(run.metrics["rows"])
+    rows = [row for item in records(finished) for row in item["rows"]]
     write_rows(
         opts.output,
         rows,
