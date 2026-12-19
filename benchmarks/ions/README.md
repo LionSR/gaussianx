@@ -68,7 +68,7 @@ The trial state is $U_S|\mathrm{GS}\rangle$ with $U_S=\exp(i\,p^T\lambda\,n)$ an
 JAX_PLATFORMS=cpu .venv/bin/python -B -m benchmarks.ions.small                       # limits.csv, exact.csv, pairing.csv; 36 minutes on 16 cores with the earlier SciPy routines
 JAX_PLATFORMS=cpu .venv/bin/python -B -m benchmarks.ions.ground --N 48 --N-e 12 --xi -2.1 --F-z 0.6 --paired --maxiter 10000 --output RESULTS/runs
 MPLBACKEND=Agg .venv/bin/python -B -m benchmarks.ions.compare --results RESULTS      # starts.csv, families.csv, energies.csv, sizes.csv, panels.csv, ground.pdf
-.venv/bin/python -B -m benchmarks.ions.digitize --figure SM_Figure3.pdf              # s3.csv; needs pymupdf and the arXiv source
+.venv/bin/python -B -m benchmarks.ions.digitize --figure SM_Figure3.pdf              # s3.csv; needs the digitize extra and the arXiv source
 ~~~
 
 One 48-site point with ten starts took one to seven hours on eight cores, so the points of the tables below ran as one Slurm array task each; `compare` reads every `RESULTS/*/*.csv` and the matching `.npz`.
