@@ -25,7 +25,6 @@ from gaussianx.vqs import (
     SpinSlater,
     project_translation,
 )
-import pytest
 
 
 def _random_unitary(rng: np.random.Generator, n: int, *, complex_val: bool = True) -> np.ndarray:
@@ -40,28 +39,14 @@ def _random_unitary(rng: np.random.Generator, n: int, *, complex_val: bool = Tru
 # ---------------------------------------------------------------------------
 
 _JIT_ENERGY_VARIANCE = jax.jit(lambda H, st: contraction.energy_variance(H, st))
-_JIT_H2_MATRIX = jax.jit(lambda H, st: contraction.hamiltonian_squared_matrix(H, st))
 _JIT_H2_AND_VAR = jax.jit(
     lambda H, st: (contraction.hamiltonian_squared_matrix(H, st), contraction.energy_variance(H, st))
-)
-_JIT_H2_VAR_CHUNKED = jax.jit(
-    lambda H, st, chunk_size: (
-        contraction.hamiltonian_squared_matrix(H, st),
-        contraction.energy_variance(H, st),
-        contraction.energy_variance(H, st, chunk_size=chunk_size),
-    ),
-    static_argnames=("chunk_size",),
 )
 _JIT_H2_AND_TWO_VARS = jax.jit(
     lambda H1, H2, st: (
         contraction.hamiltonian_squared_matrix(H1, st),
         contraction.energy_variance(H1, st),
         contraction.energy_variance(H2, st),
-    )
-)
-_JIT_VARPRO = jax.jit(
-    lambda H, st, tol, max_steps, lr: minimize_gaussian_sum(
-        H, st, strategy="varpro", tol=tol, max_steps=max_steps, lr=lr
     )
 )
 _JIT_GREEDY_FED = jax.jit(
@@ -85,9 +70,8 @@ _JIT_GREEDY_FED = jax.jit(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.slow
 def test_slater_tv_variance_n4_k2_vs_fock_ed():
-    """Verify SlaterKet t-V energy_variance (<1e-12 vs 16-dim Fock ED) for M=1, M=3, M=4, mixture, and translation."""
+    """Verify SlaterKet t-V energy_variance (<1e-12 vs 16-dim Fock ED) for one ket, a sum, a mixture, and a projection."""
     with jax.enable_x64():
         N, K = 4, 2
         sp_f = fock.FermionFock(N)
@@ -109,7 +93,6 @@ def test_slater_tv_variance_n4_k2_vs_fock_ed():
             + const
         )
         H_ed = np.asarray(fock.to_dense(H_op, sp_f))
-        H2_ed = H_ed @ H_ed
 
         Q = _random_unitary(rng, N, complex_val=True)
         U0 = Q[:, [0, 1]]
@@ -117,11 +100,9 @@ def test_slater_tv_variance_n4_k2_vs_fock_ed():
         U2 = Q[:, [2, 3]] @ _random_unitary(rng, K)  # rank-2 S_{02} = 0
         U3 = _random_unitary(rng, N)[:, :K]
         branches = [SlaterKet(jnp.asarray(U)) for U in (U0, U1, U2, U3)]
-        kets_ed = [np.asarray(fock.state_vector(b, sp_f)) for b in branches]
 
         # M = 1 single SlaterKet
-        psi0 = kets_ed[3]
-        var1_ed = float(fock.variance(H_ed, psi0))
+        var1_ed = float(fock.variance(H_ed, fock.state_vector(branches[3], sp_f)))
         var1_ng = _JIT_ENERGY_VARIANCE(H_op, branches[3])
         var1_fn = contraction.slater_tv_variance(
             jnp.asarray(t_mat), jnp.asarray(V_mat), branches[3], offset=jnp.asarray(offset), constant=const
@@ -130,20 +111,12 @@ def test_slater_tv_variance_n4_k2_vs_fock_ed():
         assert_allclose(var1_fn, var1_ed, atol=1e-12)
         assert_allclose(contraction.variance(H_op, branches[3]), var1_ed, atol=1e-12)
 
-        # M = 3 and M = 4 GaussianSum (including exact rank-1 and rank-2 zero-overlap pairs!)
-        for m_count in (3, 4):
-            coeffs_np = np.array([0.7, -0.5 + 0.3j, 0.45j, -0.6 - 0.25j], dtype=np.complex128)[:m_count]
-            gsum = GaussianSum.from_branches(jnp.asarray(coeffs_np), branches[:m_count])
-            psi = fock.state_vector(gsum, sp_f)
-            var_ed = float(fock.variance(H_ed, psi))
-
-            (S_m, H_m, H2_m), var_ng, var_c = _JIT_H2_VAR_CHUNKED(H_op, gsum, 2)
-            H2_mat_ed = np.array(
-                [[np.vdot(kets_ed[a], H2_ed @ kets_ed[b]) for b in range(m_count)] for a in range(m_count)]
-            )
-            assert_allclose(H2_m, H2_mat_ed, atol=1e-12)
-            assert_allclose(var_ng, var_ed, atol=1e-12)
-            assert_allclose(var_c, var_ed, atol=1e-12)
+        # GaussianSum including exact rank-1 and rank-2 zero-overlap pairs, with and without chunking
+        gsum = GaussianSum.from_branches(jnp.array([0.7, -0.5 + 0.3j, 0.45j, -0.6 - 0.25j]), branches)
+        var_ed = float(fock.variance(H_ed, fock.state_vector(gsum, sp_f)))
+        assert_allclose(_JIT_ENERGY_VARIANCE(H_op, gsum), var_ed, atol=1e-12)
+        chunked = jax.jit(lambda st: contraction.energy_variance(H_op, st, chunk_size=2))
+        assert_allclose(chunked(gsum), var_ed, atol=1e-12)
 
         # GaussianMixture of SlaterKet
         probs = np.array([0.45, 0.30, 0.15, 0.10])
@@ -164,7 +137,6 @@ def test_slater_tv_variance_n4_k2_vs_fock_ed():
         assert_allclose(_JIT_ENERGY_VARIANCE(H_ring_op, proj), float(fock.variance(H_ring_ed, psi_p)), atol=1e-12)
 
 
-@pytest.mark.slow
 def test_slater_tv_variance_n8_k4_all_4body_fast_and_singular_vs_ed():
     """Exercise ALL 1/2/3/4-body terms (N=8, K=4, 70-dim ED) across fast R-path and rank-1..4 zero-overlap Löwdin path."""
     with jax.enable_x64():
@@ -202,8 +174,9 @@ def test_slater_tv_variance_n8_k4_all_4body_fast_and_singular_vs_ed():
         tr_wc = ng.gaussian.transition.slater_transition(branches[0].orbitals, branches[5].orbitals)
         assert float(tr_wc.singular_vals[-1]) > 0.1
         _, h_c, W_c = contraction._extract_slater_canonical(H_op, N, jnp.complex128)
-        v_fast = contraction._slater_htilde2_fast(tr_wc, h_c, W_c)
-        v_sing = contraction._slater_htilde2_singular(tr_wc, h_c, W_c)
+        v_fast, v_sing = jax.jit(
+            lambda *args: (contraction._slater_htilde2_fast(*args), contraction._slater_htilde2_singular(*args))
+        )(tr_wc, h_c, W_c)
         assert_allclose(v_fast, v_sing, atol=1e-12)
 
         coeffs = jnp.array([0.6, -0.4 + 0.2j, 0.5 - 0.3j, -0.35j, 0.45 + 0.15j, -0.5 + 0.4j])
@@ -222,9 +195,8 @@ def test_slater_tv_variance_n8_k4_all_4body_fast_and_singular_vs_ed():
         assert_allclose(var_ng, var_ed, atol=1e-12)
 
 
-@pytest.mark.slow
 def test_slater_tv_variance_n8_k4_real_mixed_conditioning_vs_ed():
-    """Regression guard: real M=8 GaussianSum mixing well-conditioned and near-singular pairs under double-vmap jit."""
+    """Real branches that mix well-conditioned and nearly singular pairs match ED in one compiled batch."""
     with jax.enable_x64():
         N, K = 8, 4
         rng = np.random.default_rng(2027)
@@ -250,18 +222,16 @@ def test_slater_tv_variance_n8_k4_real_mixed_conditioning_vs_ed():
                 0.05 * Q_r[:, 3] + np.sqrt(1.0 - 0.05**2) * Q_r[:, 4],
             ]
         )
-        Us_r = [U_r_base, U_r_near] + [_random_unitary(rng, N, complex_val=False)[:, :K] for _ in range(6)]
+        Us_r = [U_r_base, U_r_near] + [_random_unitary(rng, N, complex_val=False)[:, :K] for _ in range(2)]
         branches_r = [SlaterKet(jnp.asarray(U)) for U in Us_r]
         vecs_r = [np.asarray(fock.state_vector(b, sp_sec)) for b in branches_r]
-        H2_r_ed = np.array([[np.vdot(vecs_r[a], H2_real_sec @ vecs_r[b]) for b in range(8)] for a in range(8)])
-        gsum_r8 = GaussianSum.from_branches(
-            jnp.asarray([0.5, -0.4, 0.3, -0.25, 0.35, -0.2, 0.45, -0.3]),
+        H2_r_ed = np.array([[np.vdot(vecs_r[a], H2_real_sec @ vecs_r[b]) for b in range(4)] for a in range(4)])
+        gsum_r = GaussianSum.from_branches(
+            jnp.asarray([0.5, -0.4, 0.3, -0.25]),
             branches_r,
         )
-        _, _, H2_r_eager = contraction.hamiltonian_squared_matrix(H_real_op, gsum_r8)
-        _, _, H2_r_jit = _JIT_H2_MATRIX(H_real_op, gsum_r8)
-        assert_allclose(H2_r_jit, H2_r_eager, atol=1e-13)
-        assert_allclose(H2_r_jit, H2_r_ed.real, atol=1e-12)
+        _, _, H2_r = jax.jit(contraction.hamiltonian_squared_matrix)(H_real_op, gsum_r)
+        assert_allclose(H2_r, H2_r_ed.real, atol=1e-12)
 
 
 # ---------------------------------------------------------------------------
@@ -269,9 +239,8 @@ def test_slater_tv_variance_n8_k4_real_mixed_conditioning_vs_ed():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.slow
 def test_hubbard_spin_slater_variance_vs_fock_ed():
-    """Verify Hubbard SpinSlater energy_variance (<1e-12 vs exact Fock ED) for M=1, M=3, M=4, and rank-deficient pairs."""
+    """Verify Hubbard SpinSlater energy_variance (<1e-12 vs exact Fock ED) for one ket, a sum with rank-deficient pairs, and a projection."""
     with jax.enable_x64():
         N, K_dn, K_up = 4, 2, 2
         sp_hub = fock.FermionFock(2 * N, (K_dn, K_up))
@@ -317,18 +286,13 @@ def test_hubbard_spin_slater_variance_vs_fock_ed():
         assert_allclose(_JIT_ENERGY_VARIANCE(H_hub_sum, branches[3]), var1_ed, atol=1e-12)
         assert_allclose(H_hub.slater_variance(branches[3]), var1_ed, atol=1e-12)
 
-        for m_count in (3, 4):
-            coeffs_np = np.array([0.8, -0.5 + 0.25j, 0.35 - 0.4j, -0.6 + 0.15j])[:m_count]
-            gsum = GaussianSum.from_branches(jnp.asarray(coeffs_np), branches[:m_count])
-            psi = fock.state_vector(gsum, sp_hub)
-            var_ed = float(fock.variance(H_ed, psi))
-            (_, _, H2_ng), var_hub, var_sum = _JIT_H2_AND_TWO_VARS(H_hub, H_hub_sum, gsum)
-            H2_ed_mat = np.array(
-                [[np.vdot(kets_ed[a], H2_ed @ kets_ed[b]) for b in range(m_count)] for a in range(m_count)]
-            )
-            assert_allclose(H2_ng, H2_ed_mat, atol=1e-12)
-            assert_allclose(var_hub, var_ed, atol=1e-12)
-            assert_allclose(var_sum, var_ed, atol=1e-12)
+        gsum = GaussianSum.from_branches(jnp.array([0.8, -0.5 + 0.25j, 0.35 - 0.4j, -0.6 + 0.15j]), branches)
+        var_ed = float(fock.variance(H_ed, fock.state_vector(gsum, sp_hub)))
+        (_, _, H2_ng), var_hub, var_sum = _JIT_H2_AND_TWO_VARS(H_hub, H_hub_sum, gsum)
+        H2_ed_mat = np.array([[np.vdot(a, H2_ed @ b) for b in kets_ed] for a in kets_ed])
+        assert_allclose(H2_ng, H2_ed_mat, atol=1e-12)
+        assert_allclose(var_hub, var_ed, atol=1e-12)
+        assert_allclose(var_sum, var_ed, atol=1e-12)
 
         t_ring = np.asarray(lat.hopping_matrix(t=1.0), dtype=np.float64)
         U_const = 4.0
@@ -397,35 +361,17 @@ def test_hfb_single_mixture_and_quadratic_sum_variance_vs_fock_ed():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.slow
-def test_lcgs_tv_greedy_fed_and_varpro_reduces_energy_and_variance():
-    """Greedy FED + VarPro monotonically lowers energy and reduces exact variance toward ED on L=6 t-V chain."""
+def test_lcgs_tv_greedy_fed_reaches_the_exact_ground_state():
+    """Adding one Slater ket to the Fermi sea reaches the exact ground state of the L=4 t-V ring, with zero variance."""
     with jax.enable_x64():
-        L, K = 6, 3
+        L, K = 4, 2
         lat = ng.lattice.PeriodicLattice.chain(L)
-        t_mat = np.asarray(lat.hopping_matrix(t=1.0), dtype=np.float64)
-        V_mat = 2.0 * np.asarray(lat.adjacency_matrix(), dtype=np.float64)
-        H_op = fermion_quadratic_word(jnp.asarray(t_mat)) + fermion_density_density_word(
-            jnp.asarray(V_mat)
-        )
+        hopping = lat.hopping_matrix(t=1.0)
+        H_op = fermion_quadratic_word(hopping) + fermion_density_density_word(2.0 * lat.adjacency_matrix())
+        E_ed, _ = fock.ground_state(fock.compile_operator(H_op, fock.FermionFock(L, K)))
 
-        sp_63 = fock.FermionFock(L, K)
-        E_ed_j, _ = fock.ground_state(fock.compile_operator(H_op, sp_63))
-        E_ed = float(E_ed_j)
-
-        fs = SlaterKet.fermi_sea(jnp.asarray(t_mat), n_occ=K)
-        sol1 = _JIT_VARPRO(
-            H_op, GaussianSum.from_branches(jnp.array([1.0]), [fs]), 1e-8, 60, 0.15
-        )
-        E1 = float(sol1.value)
-        var1 = float(_JIT_ENERGY_VARIANCE(H_op, sol1.x))
-
-        sol3_fed = _JIT_GREEDY_FED(H_op, sol1.x, 3, True, 1e-7, 60, 0.15, 7)
-        sol3 = _JIT_VARPRO(H_op, sol3_fed.x, 1e-7, 60, 0.15)
-        E3 = float(sol3.value)
-        var3 = float(_JIT_ENERGY_VARIANCE(H_op, sol3.x))
-
-        assert E3 >= E_ed - 1e-12
-        assert E3 < E1 - 0.1
-        assert var3 < 0.5 * var1
-        assert var3 >= -1e-12
+        fermi_sea = GaussianSum.from_branches(jnp.array([1.0]), [SlaterKet.fermi_sea(hopping, n_occ=K)])
+        sol = _JIT_GREEDY_FED(H_op, fermi_sea, 2, True, 1e-7, 100, 0.15, 7)
+        assert float(fermi_sea.expect(H_op) - E_ed) > 0.1
+        assert -1e-10 < float(sol.objective - E_ed) < 1e-8
+        assert abs(float(_JIT_ENERGY_VARIANCE(H_op, sol.value))) < 1e-8

@@ -59,9 +59,7 @@ def seeds(model):
     )
     x = jax.tree.map(lambda a, b: 0.6 * a + 0.4 * b, cdw, sc), mu
     for i in range(56, 60):
-        # From the averaged generators the default 35 Newton steps suffice
-        # at 50 × 50 but not on every other lattice.
-        x, _ = branch.root(x, model, T0, i / 100, max_steps=100)
+        x, _ = branch.root(x, model, T0, i / 100)
     return x, (sc, mu)
 
 

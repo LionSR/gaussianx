@@ -21,7 +21,7 @@ COLUMNS = ["E", "Z", "n_squeezed", "rhs_max", "purity_error", "hessian_min"]
 
 
 @jax.jit
-def minimize(seed, *sector):
+def minimize(seed, *sector) -> minimizers.SolveResult:
     """Compiled L-BFGS from one chart point; sector is (k, g, ssh[, ω, t₀])."""
     return minimizers.lbfgs(
         llp.stationary_energy, seed, *sector, gtol=GTOL, max_steps=MAXITER
@@ -85,9 +85,9 @@ def solve(H, seeds, *, newton=True):
     candidates = []
     for name, seed in seeds.items():
         r = minimize(jnp.asarray(seed), *sector)
-        x, curvature, shift = r.x, np.nan, 0.0
+        x, curvature, shift = r.value, np.nan, 0.0
         if newton:
-            x, curvature, shift, _ = polish(r.x, *sector)
+            x, curvature, shift, _ = polish(r.value, *sector)
         value, gradient = llp.stationary_value_and_grad(x, *sector)
         d = jax.device_get(llp.stationary_diagnostics(x, H))
         grad = abs(gradient).max()
@@ -102,7 +102,7 @@ def solve(H, seeds, *, newton=True):
             f"{status(stopped, valid)} E={d.energy:.14g} Z={d.Z:.10g} "
             f"grad={grad:.3g} rhs={d.rhs_max:.3g} purity={d.purity_error:.3g} "
             f"hessian={curvature:.4g} shift={shift:.3g} "
-            f"dE={value - r.value:.3g} nit={r.steps} lbfgs_grad={r.gradient:.3g}",
+            f"dE={value - r.objective:.3g} nit={r.steps} lbfgs_grad={r.residual:.3g}",
             flush=True,
         )
         if not (stopped and valid):

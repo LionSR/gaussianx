@@ -18,7 +18,7 @@ mode and the impurity spin:
    with $\hat{P}_{\mathrm{bath}} = \exp(i\pi\sum_k \hat{n}_{k\uparrow})$ commutes with
    $\hat{P}_{\mathrm{e}}$ and disentangles the impurity spin into fixed sectors
    $\sigma^x_{\mathrm{imp}} \in \{+1, -1\}$, leaving a particle-number-conserving
-   fermionic Gaussian variational problem solved via `minimizers.grassmann_rcg` or
+   fermionic Gaussian variational problem solved via L-BFGS on the Grassmann manifold or
    `driver.GroundState`.
 
 Conventions follow `NOTATION.md`: $\hbar = k_{\mathrm{B}} = 1$, spin-down modes
@@ -29,6 +29,7 @@ entropy is in nats.
 from __future__ import annotations
 
 import copy
+from functools import partial
 import math
 from dataclasses import dataclass, field
 from typing import NamedTuple
@@ -41,6 +42,7 @@ from jax import Array
 from .. import minimizers
 from ..gaussian import fermion_twist, fermions
 from ..gaussian.pfaffian import det_and_adjugate
+from ..geometry.manifolds import GrassmannManifold
 from ..transformations.parity import SpinParityDecoupling
 from ..vqs import FermionGaussian
 from .kondo_parity import ParityKondoHamiltonian
@@ -185,6 +187,7 @@ class CavityKondoGroundResult(NamedTuple):
     energy: float
     steps: int
     residual: float
+    converged: bool
     mz: float
     P2_expect: float
 
@@ -197,6 +200,8 @@ class CavityKondoSusceptibility(NamedTuple):
     mz_0: float
     mz_h: float
     hz: float
+    residual: float  # gradient of the solve at finite field
+    converged: bool
 
 
 @jax.tree_util.register_dataclass
@@ -648,7 +653,7 @@ def singlet_orbital_seed(
 
     - `fill_mode="open_above"` (default): fills the closed Fermi sea $|n| \le n_{\mathrm{F}}$
       ($4 n_{\mathrm{F}} + 2$ paired electrons) plus one spin-singlet electron
-      $\frac{1}{\sqrt{2}}(|\downarrow\rangle - |\uparrow\rangle)$ in the lowest unfilled
+      $\frac{1}{\sqrt{2}}(|\downarrow\rangle - \sigma^x_{\mathrm{imp}} |\uparrow\rangle)$ in the lowest unfilled
       symmetric mode $\cos(k_{n_{\mathrm{F}} + 1} x)$. Gives $N_{\mathrm{fill}} = 4 n_{\mathrm{F}} + 3$
       (half-filling $M = 2 N_\Lambda + 1$ when $N_\Lambda = 2 n_{\mathrm{F}} + 1$) and
       $\sigma^x_{\mathrm{imp}} = (-1)^{2 n_{\mathrm{F}} + 1} = -1$.
@@ -695,38 +700,29 @@ def singlet_orbital_seed(
         v = sin_vecs[i]
         cols.append(np.concatenate([v, zeros_M]))
         cols.append(np.concatenate([zeros_M, v]))
-    v_s = cos_vecs[singlet_idx]
-    cols.append(np.concatenate([v_s, -v_s]) * inv_s2)
-
     n_pairs = n_cos_pairs + n_sin_pairs
     sigma_x = 1.0 if (n_pairs % 2 == 0) else -1.0
+    v_s = cos_vecs[singlet_idx]
+    cols.append(np.concatenate([v_s, -sigma_x * v_s]) * inv_s2)
     return jnp.asarray(np.column_stack(cols), dtype=dtype), sigma_x
 
 
-def _solve_orbitals_core(
+@partial(jax.jit, static_argnames="saddle_checks")
+def _solve_orbitals(
     H: CavityKondoHamiltonian,
     U0: Array,
     *,
     gtol: float = 1.0e-10,
     max_steps: int = 600,
-    alpha0: float = 1.0,
+    saddle_checks: int = 0,
 ):
     scale = jnp.maximum(jnp.max(jnp.abs(H.eps_k)), jnp.asarray(1.0e-12, dtype=H.eps_k.dtype))
-    res = minimizers.grassmann_rcg(
-        lambda U, ham, s: ham.energy_orbitals(U) / s,
-        U0,
-        H,
-        scale,
-        gtol=gtol,
-        max_steps=max_steps,
-        alpha0=alpha0,
+    problem = minimizers.ManifoldProblem.from_manifold(
+        GrassmannManifold(), lambda U: H.energy_orbitals(U) / scale
     )
-    return res, scale
-
-
-_solve_orbitals_jit = jax.jit(
-    _solve_orbitals_core, static_argnames=("gtol", "max_steps", "alpha0")
-)
+    return minimizers.minimize(
+        problem, U0, tol=gtol, max_steps=max_steps, saddle_checks=saddle_checks
+    ), scale
 
 
 def solve_cavity_kondo_ground(
@@ -735,16 +731,18 @@ def solve_cavity_kondo_ground(
     *,
     gtol: float = 1.0e-10,
     max_steps: int = 600,
-    alpha0: float = 1.0,
 ) -> CavityKondoGroundResult:
-    r"""Relax real Slater orbitals `U_init` to the cavity-Kondo variational ground state via `minimizers.grassmann_rcg`.
+    r"""Relax real Slater orbitals `U_init` to the cavity-Kondo variational ground state via L-BFGS on the Grassmann manifold.
 
     Works on the particle-number-conserving Grassmann manifold $\mathrm{Gr}(N_{\mathrm{fill}}, 2M)$,
     normalizing the objective by $\max_k |\varepsilon_k|$ so convergence tolerances are
     scale-invariant with respect to ring circumference $L$.
+
+    The gradient keeps the spin and reflection symmetries of `U_init`, so a symmetric start can
+    lead to a saddle point. The endpoint is tested and left along a direction of negative curvature.
     """
-    res, scale = _solve_orbitals_jit(H, U_init, gtol=gtol, max_steps=max_steps, alpha0=alpha0)
-    U_opt = res.x
+    res, scale = _solve_orbitals(H, U_init, gtol=gtol, max_steps=max_steps, saddle_checks=2)
+    U_opt = res.value
     rho = U_opt @ U_opt.T
     state = FermionGaussian.from_density(rho)
     mz = float(H.impurity_mz_orbitals(U_opt))
@@ -752,9 +750,10 @@ def solve_cavity_kondo_ground(
     return CavityKondoGroundResult(
         state=state,
         orbitals=U_opt,
-        energy=float(res.value * scale),
+        energy=float(res.objective * scale),
         steps=int(res.steps),
-        residual=float(res.gradient * scale),
+        residual=float(res.residual * scale),
+        converged=bool(res.converged),
         mz=mz,
         P2_expect=P2,
     )
@@ -767,7 +766,6 @@ def extract_kondo_temperature(
     hz: float | None = None,
     gtol: float = 1.0e-11,
     max_steps: int = 400,
-    alpha0: float = 1.0,
 ) -> CavityKondoSusceptibility:
     r"""Extract impurity susceptibility $\chi_h = \partial\langle \hat{S}^z_{\mathrm{imp}} \rangle / \partial h|_{h=0}$ and $T_{\mathrm{K}} = 1 / (4\chi_h)$.
 
@@ -789,8 +787,8 @@ def extract_kondo_temperature(
     else:
         hz_val = float(hz)
     H_h = copy.replace(H, hz=jnp.asarray(hz_val, dtype=H.hz.dtype))
-    res_h, _ = _solve_orbitals_jit(H_h, U_gs, gtol=gtol, max_steps=max_steps, alpha0=alpha0)
-    mz_h = float(H_h.impurity_mz_orbitals(res_h.x))
+    res_h, scale_h = _solve_orbitals(H_h, U_gs, gtol=gtol, max_steps=max_steps)
+    mz_h = float(H_h.impurity_mz_orbitals(res_h.value))
     chi_h = 0.5 * (mz_h - mz_0) / hz_val
     T_K = 1.0 / (4.0 * chi_h) if abs(chi_h) > 1.0e-15 else float("inf")
     return CavityKondoSusceptibility(
@@ -799,6 +797,8 @@ def extract_kondo_temperature(
         mz_0=mz_0,
         mz_h=mz_h,
         hz=hz_val,
+        residual=float(res_h.residual * scale_h),
+        converged=bool(res_h.converged),
     )
 
 

@@ -9,6 +9,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from gaussianx import fock
 from gaussianx.models import waveguide_qed as wq
 
 
@@ -224,54 +225,32 @@ def test_two_level_models_quench_multi_emitter_and_circuit_qed():
         assert abs(float(tl["E_rabi_ad"]) - e_ex_ed) / e_ex_ed < 0.12
         assert float(tl["E_jc_coulomb"]) < 0.0
 
-        # Real-time quench: GL4 matches exact eigendecomposition to < 1e-8
+        # Quench: matrix-free Krylov steps match the eigenbasis of the same Hamiltonian.
         p_i = wq.waveguide_qed_bath(5, g=1.2, bandwidth=0.1, v=0.5, d=0.6)
         p_f = wq.waveguide_qed_bath(5, g=1.2, bandwidth=0.1, v=0.5, d=0.87)
         times = jnp.linspace(0.0, 2.0, 21)
-        q_exact = wq.evolve_waveguide_quench(
-            p_i, p_f, times, n_photon_cutoff=1, alpha_cutoff=6, n_grid=81, integrator="exact"
+        q = wq.waveguide_quench(p_i, p_f, n_photon_cutoff=3, alpha_cutoff=8, n_grid=81)
+        n_dense, n_krylov = (
+            fock.evolve(q.hamiltonian, q.psi0, times, q.occupations, m=20, dense_threshold=threshold)
+            for threshold in (1024, 0)
         )
-        q_gl4 = wq.evolve_waveguide_quench(
-            p_i, p_f, times, n_photon_cutoff=1, alpha_cutoff=6, n_grid=81, integrator="gl4", substeps=8
-        )
-        assert float(jnp.max(jnp.abs(q_gl4["n_x_t"] - q_exact["n_x_t"]))) < 1e-8
-        assert float(q_gl4["energy_drift"]) < 1e-11
-        assert float(q_gl4["norm_drift"]) < 1e-11
-        assert float(jnp.sum(q_exact["weights"] ** 2)) == pytest.approx(1.0, abs=1e-12)
-
-        # The matrix-free Krylov path applies the same Hamiltonian without forming it.
-        kw2 = dict(n_photon_cutoff=3, alpha_cutoff=8, n_grid=81)
-        q_dense = wq.evolve_waveguide_quench(p_i, p_f, times, integrator="exact", **kw2)
-        q_krylov = wq.evolve_waveguide_quench(
-            p_i, p_f, times, integrator="krylov", krylov_dim=20, **kw2
-        )
-        assert float(q_krylov["ground_residual"]) < 1e-8
-        assert float(q_krylov["initial_norm"]) == pytest.approx(
-            float(q_dense["initial_norm"]), abs=1e-9
-        )
-        assert float(jnp.max(jnp.abs(q_krylov["n_x_t"] - q_dense["n_x_t"]))) < 1e-8
-        assert float(q_krylov["energy_drift"]) < 1e-9
+        np.testing.assert_allclose(n_krylov, n_dense, atol=1e-8)
 
         # Without a quench the Coulomb-gauge occupancies are stationary, and their sum over
         # the three cavities equals the photon number of an independent Coulomb-gauge ED.
         p2 = wq.waveguide_qed_bath(2, g=0.9, bandwidth=0.2, v=0.5, d=1.0)
         kw = dict(alpha_cutoff=18, n_grid=81, x_max=4.0)
         ref = wq.solve_waveguide_coulomb_reference(p2, n_photon_cutoff=10, frame="coulomb", **kw)
-        q_still = wq.evolve_waveguide_quench(
-            p2, p2, jnp.array([0.0, 3.0, 11.0]), n_photon_cutoff=8, integrator="exact", **kw
-        )
-        assert q_still["n_x_t"].shape == (3, 3)
-        assert float(q_still["initial_norm"]) == pytest.approx(1.0, abs=1e-12)
-        assert float(jnp.max(jnp.abs(q_still["n_x_t"] - q_still["n_x_t"][0]))) < 1e-10
-        assert float(jnp.sum(q_still["n_x_t"][0])) == pytest.approx(
-            float(ref["photon_number"]), abs=3e-5
-        )
+        still = wq.waveguide_quench(p2, p2, n_photon_cutoff=8, **kw)
+        n_still = fock.evolve(still.hamiltonian, still.psi0, jnp.array([0.0, 3.0, 11.0]), still.occupations)
+        assert n_still.shape == (3, 3)
+        assert float(still.initial_norm) == pytest.approx(1.0, abs=1e-12)
+        assert float(jnp.max(jnp.abs(n_still - n_still[0]))) < 1e-10
+        assert float(jnp.sum(n_still[0])) == pytest.approx(float(ref["photon_number"]), abs=3e-5)
         # Too few emitter levels lose part of the initial state, which the norm reports.
         p_far = wq.waveguide_qed_bath(2, g=0.9, bandwidth=0.2, v=1.0, d=2.7)
-        q_lossy = wq.evolve_waveguide_quench(
-            p2, p_far, jnp.array([0.0]), n_photon_cutoff=1, alpha_cutoff=4, n_grid=81, x_max=5.5
-        )
-        assert float(q_lossy["initial_norm"]) < 0.999
+        lossy = wq.waveguide_quench(p2, p_far, n_photon_cutoff=1, alpha_cutoff=4, n_grid=81, x_max=5.5)
+        assert float(lossy.initial_norm) < 0.999
 
         # Two-emitter & multi-emitter consistency
         rs = jnp.array([0.0, 1.0, 2.0, 5.0])

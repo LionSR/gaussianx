@@ -64,7 +64,7 @@ method: |-
   The $4 \times 4$ checks cover finite-temperature free energy ([Fig. A1][1910-figa1]), adiabatic mean field ([Fig. B1][1910-figb1]) and the pure Holstein limit ([Fig. D1][1910-figd1]).
 
 modules: |-
-  `gaussianx.models.ngsed`, `gaussianx.models.holstein.cdw`, `gaussianx.vqs.ExactKet`, `gaussianx.vqs.MatterBackend`, `gaussianx.transformations.WeylLangFirsov`, `gaussianx.geometry.krylov` · **Benchmark scripts:** [reproduce_1910_01792_full.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsed/reproduce_1910_01792_full.py), [reproduce_2101_03495.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsed/reproduce_2101_03495.py) · **Companion NGSMPS benchmark:** [Jiang & Shi (2026) — arXiv:2607.08176](jiang_2026_ngsmps.md)
+  `gaussianx.models.ngsed`, `gaussianx.models.holstein.cdw`, `gaussianx.ed.QuSpinEDBackend`, `gaussianx.transformations.WeylLangFirsov`, `gaussianx.geometry.krylov` · **Benchmark scripts:** [reproduce_1910_01792_full.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsed/reproduce_1910_01792_full.py), [reproduce_2101_03495.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsed/reproduce_2101_03495.py) · **Companion NGSMPS benchmark:** [Jiang & Shi (2026) — arXiv:2607.08176](jiang_2026_ngsmps.md)
 
 compute: |-
   Single CPU workstation (float64) & 1× NVIDIA V100 GPU (float64) · local `tilted_8` ($D_e \le 4{,}900$) suites: ~120 s / 161.8 s / 58.4 s (`fig1–fig3`) and ~11 min for the full `2101.03495` gallery · closed-shell 10-site PBC ($D_e = 63{,}504$) on 1× V100 GPU · the published $4 \times 4$ clusters do not fit yet (see the queue runs).
@@ -81,7 +81,8 @@ measurements:
   inset: { metric: lattice, local: 2 × 2 }
 
 notes:
-  - note: Which pump calculations use eight sites?
+  - id: note-which-pump-calculations-use-eight-sites
+    note: Which pump calculations use eight sites?
     tags: [size]
     refs:
       [
@@ -99,7 +100,7 @@ notes:
           arXiv:2101.03495 Figs. [2][2101-fig2], [3][2101-fig3], [4][2101-fig4], [6][2101-fig6], [7][2101-fig7], [8][2101-fig8] (doped $4 \times 4$ cluster, $N_\uparrow = N_\downarrow = 7$, $D_e = 1.31 \times 10^8$). Also [Fig. 5][2101-fig5] (8-site coupled Fock ED, $M = 10$ across 7 modes, $D_{\mathrm{tot}} \sim 9.5 \times 10^7$).
       - role: observation
         body: |-
-          The paper ran doped $4 \times 4$ pump dynamics ($12.5\%$ doping) with multi-node Krylov propagation on TACC Frontera. Local runs use the $C_4$-symmetric 8-site tilted periodic cluster ($N = 8$, $N_\uparrow = N_\downarrow = 3$, $25\%$ doping, $D_e = 3{,}136$). At $\lambda = 4, \omega_0 = t_h$, the retarded CDW branch with spin fluctuations is the lowest state we find at $u = 7.0$–$7.1$ (from $u = 7.2$ it lies above it). Its energy is $E/N = -3.39133\,t_h$, versus $-3.38412\,t_h$ from uniform seeds. At $u = 6.6$, uniform strong-coupling seeds collapse to an immobile bipolaron ($E/N = -3.52621\,t_h, S(\pi,\pi) = 0.004$). Seeding the anisotropic CDW branch ($\lambda_{(\pi,\pi)} \approx 0.95 g/\omega_0$, $\lambda_{\mathbf{q}\neq 0,(\pi,\pi)} \approx 0.15 g/\omega_0$) gives $E/N = -3.47887\,t_h$, so the $u = 6.6$ pump runs start from a metastable stationary state $0.047\,t_h$ per site above the lowest state we find. The paper starts from its equilibrium state in the intermediate regime; on 8 sites at $25\%$ doping our lowest state there is the bipolaron, so we seed the CDW branch to stand in for that regime. Also, `tilted_8` has momenta $(\pm\pi/2, \pm\pi/2), (\pi, 0), (0, \pi), (\pi, \pi)$ instead of $(\pi/2, 0)$ and $(\pi, \pi/2)$.
+          The paper ran doped $4 \times 4$ pump dynamics ($12.5\%$ doping) with multi-node Krylov propagation on TACC Frontera. Local runs use the $C_4$-symmetric 8-site tilted periodic cluster ($N = 8$, $N_\uparrow = N_\downarrow = 3$, $25\%$ doping, $D_e = 3{,}136$). At $\lambda = 4, \omega_0 = t_h$, the retarded CDW branch with spin fluctuations is the lowest state we find at $u = 7.0$–$7.1$ (from $u = 7.2$ it lies above it). Its energy is $E/N = -3.39133\,t_h$, versus $-3.38412\,t_h$ from uniform seeds. At $u = 6.6$, uniform strong-coupling seeds collapse to an immobile bipolaron ($E/N = -3.52621\,t_h, S(\pi,\pi) = 0.004$). Seeding the anisotropic CDW branch ($\lambda_{(\pi,\pi)} \approx 0.95 g/\omega_0$, $\lambda_{\mathbf{q}\neq 0,(\pi,\pi)} \approx 0.15 g/\omega_0$) gives $E/N = -3.47887\,t_h$, so the $u = 6.6$ pump runs start from a metastable stationary state $0.047\,t_h$ per site above the lowest state we find. The paper starts from its equilibrium state in the intermediate regime; on 8 sites at $25\%$ doping our lowest state there is the bipolaron, so we seed the CDW branch to stand in for that regime. On this cluster the doped CDW branch has three degenerate solutions, each with large $\lambda_{\mathbf{q}}$ at one pair of momenta besides $(\pi,\pi)$, whose $P^{(d)}$ differ by up to a factor of four; we start from the pair $(\pi, 0), (0, \pi)$, which keeps the $C_4$ symmetry, by raising its seed to $0.3 g/\omega_0$. Also, `tilted_8` has momenta $(\pm\pi/2, \pm\pi/2), (\pi, 0), (0, \pi), (\pi, \pi)$ instead of $(\pi/2, 0)$ and $(\pi, \pi/2)$.
       - role: verification
         body: |-
           Evolving those anisotropic CDW states at the paper's parameters ($u = 6.6, 7.0$, $\lambda = 4$, $\omega_0 = t_h$) compares all main trends in Figs. 2–4 and 6–8. These include CDW melting, spin growth, $+176\%$ to $+191\%$ $d$-wave pairing gain, and a $-37\%$ to $-40\%$ drop in correlation length. They also include the 800 nm vs. 400 nm frequency trend and the $\omega_0 = t_h$ phonon Fourier peak. For Fig. 5, half-filled `tilted_8` matches the published cluster size. The pulse width remains uncertain. The separate Fock ED check uses a shorter pulse on four sites.
@@ -107,7 +108,8 @@ notes:
         body: |-
           Default local runs finish on `tilted_8` in about 11 min on CPU. The published doped $4 \times 4$ cluster ($N_\uparrow = N_\downarrow = 7$) does not fit yet (see the queue run).
 
-  - note: Test the missing pulse width against all four curves in Fig. 5
+  - id: note-test-the-missing-pulse-width-against-all-four-curves-in-fig-5
+    note: Test the missing pulse width against all four curves in Fig. 5
     tags: [s3, c4, missing, parameters]
     refs: [2101-fig5]
     question:
@@ -139,7 +141,8 @@ notes:
     followup: |-
       To repeat the check without changing the saved figures, run `python benchmarks/ngsed/reproduce_2101_03495.py --check-fig5-widths`.
 
-  - note: Fourier settings in Fig. 8
+  - id: note-fourier-settings-in-fig-8
+    note: Fourier settings in Fig. 8
     tags: [parameters, sampling]
     refs: [2101-fig8]
     question:
@@ -155,7 +158,8 @@ notes:
     next_check: |-
       Recompute the doped spectra with the original sampling interval, window and transform range.
 
-  - note: Compare the initial correlation length and normalization in Fig. 4(c)
+  - id: note-compare-the-initial-correlation-length-and-normalization-in-fig-4c
+    note: Compare the initial correlation length and normalization in Fig. 4(c)
     tags: [s2, c4, convention, parameters]
     refs: [2101-fig4]
     parts:
@@ -174,9 +178,10 @@ notes:
 
 content:
   - ledger:
-      guide: Figure guide · Wang et al. (2020)
+      guide: Figures · Wang et al. (2020)
       rows:
-        - item: Fig. 1
+        - id: coverage-1-1
+          item: Fig. 1
           description: Schematic illustration of alternating NGSED iterations
           tags: [schematic]
         - refs: [1910-fig2]
@@ -246,9 +251,10 @@ content:
           limits: [cluster]
 
   - ledger:
-      guide: Figure guide · Wang et al. (2021)
+      guide: Figures · Wang et al. (2021)
       rows:
-        - item: Fig. 1
+        - id: coverage-2-1
+          item: Fig. 1
           description: Experimental cuprate cartoon (a) and summary curves extracted from Figs. 2–3 (b)
           tags: [schematic]
         - refs: [2101-fig2]
@@ -302,7 +308,7 @@ content:
         image: wang_2020_ngsed/repro_1910_fig2.webp
         alt: gaussianx 1910.01792 Fig. 2
       result: |-
-        `gaussianx` runs alternating Lanczos and phonon updates on the 8-site tilted periodic cluster ($\lambda = 2, \omega = 5t$), starting from the bare Hubbard state ($k = 0$). Energy per site converges monotonically within 5 outer steps to $E/N = -2.448\,t$ ($u = 10$), $-2.720\,t$ ($u = 5$), and $-4.461\,t$ ($u = 0$). Published $4 \times 4$ values, read off the published plot, are $\approx -2.52, -3.00, -4.55\,t$, so our 8-site energies lie higher by $0.07$, $0.28$ and $0.09\,t$, and the published plateaus $N(\pi,\pi) \approx 10$ ($u = 0$) and $S(\pi,\pi) \approx 5$ ($u = 10$) are larger than ours; the clusters differ. At $u = 10$, spin order dominates: $S(\pi,\pi) = 3.57$ vs. $N(\pi,\pi) = 0.13$. At $u = 0$, charge order reaches $N(\pi,\pi) = 6.38$ vs. $S(\pi,\pi) = 0.17$. A second random electronic start (seed 7 instead of 42) reproduces all three final states to $10^{-15}$ in $E/N$ and $2 \times 10^{-8}$ in the structure factors. The early steps are not independent of the start: at $u = 0$ the bare Hubbard state ($k = 0$) is degenerate, so $N(\pi,\pi)$ at $k = 0$ and $1$ changes with the seed, and only the converged state is fixed. The published $4 \times 4$ cluster is not run here (see the queue run).
+        `gaussianx` alternates exact diagonalization of the electrons with phonon updates on the 8-site tilted periodic cluster ($\lambda = 2, \omega = 5t$), starting from the bare Hubbard state ($k = 0$). Energy per site converges monotonically within 5 outer steps to $E/N = -2.448\,t$ ($u = 10$), $-2.720\,t$ ($u = 5$), and $-4.461\,t$ ($u = 0$). Published $4 \times 4$ values, read off the published plot, are $\approx -2.52, -3.00, -4.55\,t$, so our 8-site energies lie higher by $0.07$, $0.28$ and $0.09\,t$, and the published plateaus $N(\pi,\pi) \approx 10$ ($u = 0$) and $S(\pi,\pi) \approx 5$ ($u = 10$) are larger than ours; the clusters differ. At $u = 10$, spin order dominates: $S(\pi,\pi) = 3.57$ vs. $N(\pi,\pi) = 0.13$. At $u = 0$, charge order reaches $N(\pi,\pi) = 6.38$ vs. $S(\pi,\pi) = 0.17$. A second random electronic start (seed 7 instead of 42) reproduces all three final states to $10^{-15}$ in $E/N$ and $2 \times 10^{-8}$ in the structure factors. The early steps are not independent of the start: at $u = 0$ the bare Hubbard state ($k = 0$) is degenerate, so $N(\pi,\pi)$ at $k = 0$ and $1$ changes with the seed, and only the converged state is fixed. The published $4 \times 4$ cluster is not run here (see the queue run).
 
   - section: arXiv:1910.01792 Fig. 3 — Pure Holstein ($u = 0$) Structure Factor and Energy vs. $\lambda$
 
@@ -350,7 +356,7 @@ content:
         image: wang_2020_ngsed/repro_1910_fig5.webp
         alt: gaussianx 1910.01792 Fig. 5
       result: |-
-        We scan the 8-site tilted periodic cluster on a $10 \times 11$ grid, with dense cuts at $\lambda = 2, 4$ and deflated-Lanczos gaps $\Delta E/N$. The AFM–CDW boundary shifts below $u = 2\lambda$, to $u_c \approx 3.85$ ($\lambda = 2$) and $7.85$ ($\lambda = 4$). The CDW phase is quasi-degenerate (the two checkerboards): on the saved cuts the deflated-Lanczos gap there is a converged finite-cluster splitting of at most $2.4 \times 10^{-6}\,t$ per site ($\lambda = 1, u = 0$; $1.3 \times 10^{-6}$ at $\lambda = 2$), consistent with the paper's twofold degeneracy within numerical accuracy. In the AFM phase, a non-degenerate singlet gap opens, reaching $\Delta E / N = 0.0187\,t$ ($\lambda = 2$) and $0.0120\,t$ ($\lambda = 4$) at $u = 10$. On 8 sites, the narrow $4 \times 4$ intermediate windows A/B collapse to a sharp first-order crossing (see closed-shell 10-site cuts in Fig. 8).
+        We scan the 8-site tilted periodic cluster on a $10 \times 11$ grid, with dense cuts at $\lambda = 2, 4$ and excitation gaps $\Delta E/N$. The AFM–CDW boundary shifts below $u = 2\lambda$, to $u_c \approx 3.85$ ($\lambda = 2$) and $7.85$ ($\lambda = 4$). The CDW phase is quasi-degenerate (the two checkerboards): on the saved cuts the excitation gap there is a converged finite-cluster splitting of at most $2.4 \times 10^{-6}\,t$ per site ($\lambda = 1, u = 0$; $1.3 \times 10^{-6}$ at $\lambda = 2$), consistent with the paper's twofold degeneracy within numerical accuracy. In the AFM phase, a non-degenerate singlet gap opens, reaching $\Delta E / N = 0.0187\,t$ ($\lambda = 2$) and $0.0120\,t$ ($\lambda = 4$) at $u = 10$. On 8 sites, the narrow $4 \times 4$ intermediate windows A/B collapse to a sharp first-order crossing (see closed-shell 10-site cuts in Fig. 8).
 
   - section: arXiv:1910.01792 Fig. 6 — Momentum-Resolved $\lambda_{\mathbf{q}}$ and $U_{\mathbf{q}}^{(\mathrm{eff})}$ ($\lambda = 4, \omega = 5t$)
 
@@ -531,7 +537,7 @@ content:
         image: wang_2020_ngsed/repro_1910_fig16.webp
         alt: gaussianx 1910.01792 Fig. E1
       result: |-
-        On the 8-site tilted periodic cluster ($\omega = 5t$), `gaussianx` evaluates phonon-dressed momentum pairing $P_{\mathbf{q}}^{(s)}$ (Eq. E2) and real-space correlations $\langle\Delta^{(s)\dagger}_{\mathbf{i}+\Delta\mathbf{r}}\Delta^{(s)}_{\mathbf{i}}\rangle$. Runs sit at the crossover points $u = 1.9, 3.8, 5.8, 7.8$ for $\lambda = 1, 2, 3, 4$. Zero-momentum pairing $P_{(0,0)}^{(s)}$ drops monotonically ($0.468 \to 0.448 \to 0.435 \to 0.428$) as $\lambda$ grows. Spatial correlations stay concentrated on the local site and its periodic images.
+        On the 8-site tilted periodic cluster ($\omega = 5t$), `gaussianx` evaluates phonon-dressed momentum pairing $P_{\mathbf{q}}^{(s)}$ (Eq. E2) and real-space correlations $\langle\Delta^{(s)\dagger}_{\mathbf{i}+\Delta\mathbf{r}}\Delta^{(s)}_{\mathbf{i}}\rangle$. Runs sit at the crossover points $u = 1.9, 3.8, 5.8, 7.8$ for $\lambda = 1, 2, 3, 4$. Zero-momentum pairing $P_{(0,0)}^{(s)}$ drops monotonically ($0.468 \to 0.448 \to 0.435 \to 0.428$) as $\lambda$ grows. Spatial correlations stay concentrated on the local site and its periodic images. Panel (b) plots the average over $\mathbf{i}$, which is the inverse Fourier transform of panel (a): the CDW ground manifold at $\lambda = 1, 2$ is quasi-degenerate, and its states differ in the site-resolved correlator (the on-site value at one site moves by up to 0.05 between runs) but agree in this average to $10^{-6}$.
 
   - section: Fig. E2 · $d$-wave and extended-$s$-wave pairing correlations
     id: arxiv191001792-fig-17-appendix-e2-d-wave-and-extended-s-wave-pairing-correlations
@@ -569,7 +575,7 @@ content:
         image: wang_2020_ngsed/repro_2101_fig2.webp
         alt: gaussianx 2101.03495 Fig. 2
       result: |-
-        `gaussianx` runs Kählerized TD-NGSED on doped `tilted_8` ($N_\uparrow = N_\downarrow = 3$, $\omega_0 = t_h$, $\Omega = 4t_h$, $\sigma = 2.5\,t_h^{-1}$). Runs cover $t \in [-10, 50]\,t_h^{-1}$ across all 10 pump strengths $A_0 = 0.1, \dots, 1.0$. Panel (b) plots the global minimum (open symbols) and the anisotropic CDW-seeded branch (filled symbols, global minimum at $u = 7.0$) against $\langle m_z^2 \rangle_0 = 0.469$. At $A_0 = 0.8$, averaged over $10 \le t\,t_h \le 30$, pumping melts $N(\pi,\pi)$ from $3.160 \to 1.522$ ($u = 6.6$) and $3.144 \to 1.463$ ($u = 7.0$). Spin order $S(\pi,\pi)$ rises from $0.177 \to 0.355$ (peak $0.372$) and $0.184 \to 0.274$ (peak $0.340$). Dressed pairing $P^{(d)}$ grows $2.76\times$ ($0.0458 \to 0.1264$) and $2.91\times$ ($0.0412 \to 0.1199$); its time average is largest at $A_0 = 0.9$ ($u = 6.6$) and $A_0 = 0.8$ ($u = 7.0$).
+        `gaussianx` runs Kählerized TD-NGSED on doped `tilted_8` ($N_\uparrow = N_\downarrow = 3$, $\omega_0 = t_h$, $\Omega = 4t_h$, $\sigma = 2.5\,t_h^{-1}$). Runs cover $t \in [-10, 50]\,t_h^{-1}$ across all 10 pump strengths $A_0 = 0.1, \dots, 1.0$. Panel (b) plots the global minimum (open symbols) and the anisotropic CDW-seeded branch (filled symbols, global minimum at $u = 7.0$) against $\langle m_z^2 \rangle_0 = 0.469$. At $A_0 = 0.8$, averaged over $10 \le t\,t_h \le 30$, pumping melts $N(\pi,\pi)$ from $3.160 \to 1.522$ ($u = 6.6$) and $3.144 \to 1.463$ ($u = 7.0$). Spin order $S(\pi,\pi)$ rises from $0.177 \to 0.355$ (peak $0.372$) and $0.184 \to 0.274$ (peak $0.340$). Dressed pairing $P^{(d)}$ grows $2.76\times$ ($0.0458 \to 0.1264$) and $2.91\times$ ($0.0412 \to 0.1199$); its time average is largest at $A_0 = 0.9$ ($u = 6.6$) and $A_0 = 0.8$ ($u = 7.0$). **The stored equilibrium curve of panel (b) is on a higher branch at three points.** A symmetry-resolved QuSpin matter solve from the maintaining session finds lower states at $u = 6.8, 6.9$ and $7.0$ on the $\lambda = 4$ global-minimum cut, by $0.010$, $0.025$ and $0.025\,t_h$ per site. The stored curve in `data_2101/fig2_eq_tilted_8.npz` therefore switches branch too late in $u$. That comparison is only partial and has not yet been rerun independently: 14 of the 17 compared cut points agree to rounding, while the five points above $u = 7.4$ and the $(u, \lambda)$ map of panel (a) were not compared. The data and figure will be regenerated with that backend, with a multi-start lowest-energy selection at every point. If that holds, the $u = 7.0$ pump runs above start from a state that is not the lowest one.
 
   - section: arXiv:2101.03495 Fig. 3 — $d$-Wave Correlation Length and Real-Space Pairing Distribution
     level: 3
@@ -692,7 +698,7 @@ comparison:
         [C1][charge-order.1910-figc1]–[C2][charge-order.1910-figc2], [D1][charge-order.1910-figd1],
         [E1][charge-order.1910-fige1]–[E2][charge-order.1910-fige2]
       calculation: >-
-        [Alternating Lanczos–phonon NGSED](ngsed/README.md) with `ExactKet`, `WeylLangFirsov` and
+        [Alternating electron–phonon NGSED](ngsed/README.md) with `QuSpinEDBackend`, `WeylLangFirsov` and
         `models.ngsed`. [Fock ED and Holstein checks](ngsed/fig1_validation_and_holstein.pdf),
         [phase diagram](ngsed/fig2_hh_phase_diagram.pdf) and
         [appendix comparisons](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/wang_2020_ngsed/#arxiv191001792-fig-11-appendix-a1-finite-temperature-convergence-vs-beta-1t).
@@ -705,7 +711,7 @@ comparison:
         ($D>10^8$) exceeds the available memory for exact-sector Lanczos.
     - target: "2021 · Figs. 2–8"
       calculation: >-
-        [Kählerized TD-NGSED](ngsed/README.md) with `geometry.krylov` and `models.ngsed`.
+        [Kählerized TD-NGSED](ngsed/README.md) with `ed.QuSpinEDBackend` and `models.ngsed`.
         [Pump dynamics and the Fig. 5 check](ngsed/fig3_td_ngsed_pump.pdf).
       coverage: charge-order.2101-fig2
       limits: >-

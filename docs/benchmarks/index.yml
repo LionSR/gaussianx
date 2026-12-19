@@ -1,7 +1,7 @@
 title: Benchmarks
 
 intro: |-
-  [Explore comparisons and notes](explore.md), choose a system from the [gallery](../illustrations.md), [check the evidence by paper](#paper-coverage) or [help reproduce a figure](queue.md).
+  [Explore comparisons and findings](explore.md), choose a system from the [gallery](../illustrations.md), [check the evidence by paper](#paper-coverage) or [help reproduce a figure](queue.md).
 
 notes: |-
   The [reproduction protocol and scoring criteria](protocol.md) apply to individual results. **S** is severity and **C** is confidence in the observed difference. Both run from 1 (low) to 5 (high). {tag:open} questions can have any score or none. See the [reproduction queue](queue.md) for what to run or check next.

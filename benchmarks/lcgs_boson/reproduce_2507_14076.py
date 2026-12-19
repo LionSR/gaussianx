@@ -7,7 +7,7 @@ Lindblad AD-TDVP with exact trace-retracted RK4 and cached parameter sweeps).
 Run locally (M1 Ultra CPU, cached under data_2507/):
     OMP_NUM_THREADS=4 PYTHONPATH=src python benchmarks/lcgs_boson/reproduce_2507_14076.py
 
-The Fig. 4 points (`--fig4-ed INDEX`, `--fig4-vmg INDEX`) and the Figs. 6-8 lattice runs
+The Fig. 4 exact curves (`--fig4-exact INDEX`), VMG points (`--fig4-vmg INDEX`) and the Figs. 6-8 lattice runs
 (`--lattice-point INDEX`) are saved one per file under data_2507/ so a job array can compute
 them. A plain run then computes any missing Fig. 4 point serially and assembles the lattice
 sizes whose runs are all saved.
@@ -28,14 +28,11 @@ from jax import Array
 import matplotlib.colors as mcolors
 import matplotlib.pyplot as plt
 import numpy as np
+import qutip
 
-from gaussianx.driver import sample_path
 from gaussianx.models.wigner_vmg import (
     KerrLatticeSpec,
     evolve_wigner_vmg,
-    exact_kerr_1mode_ed,
-    fock_wigner_1mode,
-    kerr_fock_lindblad_rhs,
 )
 from gaussianx.plotting import savepdf, style
 from gaussianx.vqs import WignerGaussianSum
@@ -45,73 +42,37 @@ DATA_DIR = HERE / "data_2507"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 
-def _ring_fock_observables(rho: Array) -> tuple[Array, Array]:
-    """Occupation N of mode 0 (equal on every mode of the ring) and the bond-averaged coherence g1_12.
-
-    `rho` is a 3-mode density tensor with the ket axes first.
-    """
-    nc = rho.shape[0]
-    p = jnp.einsum("abcabc->abc", rho).real
-    n = jnp.arange(nc, dtype=p.dtype)
-    N = jnp.einsum("abc,a->", p, n)
-    w = jnp.sqrt(jnp.arange(1, nc, dtype=p.dtype))
-    # <a_j^dag a_{j+1}> on each bond: cyclic relabeling of the three modes reuses the (0, 1) contraction.
-    hop = 0.0
-    for shift in range(3):
-        r = jnp.transpose(rho, [(k + shift) % 3 for k in range(3)] + [3 + (k + shift) % 3 for k in range(3)])
-        hop = hop + jnp.einsum("abcabc,a,b->", r[:-1, 1:, :, 1:, :-1, :], w, w).real
-    return N, hop / (3.0 * N)
+def _exact_kerr_1mode(spec: KerrLatticeSpec, cutoff: int, times: np.ndarray):
+    """Occupation, parity and final density matrix of the master equation in Fock space, from the vacuum."""
+    a = qutip.destroy(cutoff)
+    H, jumps = spec.lindblad_operators([a])
+    result = qutip.mesolve(
+        H,
+        qutip.fock_dm(cutoff, 0),
+        times,
+        jumps,
+        e_ops=[a.dag() * a, qutip.qdiags((-1.0) ** np.arange(cutoff))],
+        options={"method": "bdf", "atol": 1e-11, "rtol": 1e-9, "nsteps": 100000, "store_final_state": True},
+    )
+    return *result.expect, result.final_state
 
 
-def ring_fock_steady_state(
-    kappa: float,
-    G_v: float,
-    *,
-    n_c: int,
-    tol: float = 1e-6,
-    t_min: float = 2.0,
-    t_max: float = 30.0,
-) -> dict[str, np.ndarray]:
-    """Exact Fock steady state of the Fig. 4 ring at one (kappa, G), relaxed from the vacuum.
-
-    Product basis of `n_c` states per mode (`n_c**3` Fock states), matrix-free
-    `kerr_fock_lindblad_rhs` and RK4 (`driver.sample_path`), integrated in unit-time chunks
-    until N and g1_12 change by less than `tol` over a chunk (at least `t_min`, at most
-    `t_max`; `converged` records which). The step is 2 / (spectral radius), estimated by
-    power iteration.
-    """
-    spec = KerrLatticeSpec.nonlocal_ring(3, U=10.0, G=float(G_v), gamma=1.0, eta=1.0, kappa=kappa)
-
-    def rhs(rho: Array, _) -> Array:
-        return kerr_fock_lindblad_rhs(rho, spec)
-
-    def observe(rho: Array, *_) -> tuple[Array, Array, Array]:
-        return (*_ring_fock_observables(rho), jnp.linalg.norm(rhs(rho, None)))
-
-    rho = jnp.zeros((n_c,) * 6, dtype=jnp.complex128).at[(0,) * 6].set(1.0)
-    jitted = jax.jit(rhs)
-    v = jax.random.normal(jax.random.PRNGKey(0), rho.shape, dtype=jnp.complex128)
-    for _ in range(40):
-        w = jitted(v, None)
-        radius = float(jnp.linalg.norm(w) / jnp.linalg.norm(v))
-        v = w / jnp.linalg.norm(w)
-    n_save = 4
-    stride = math.ceil(1.0 / n_save / (2.0 / radius))
-    dt = 1.0 / n_save / stride
-    t, last = 0.0, None
-    while True:
-        rho, (N_t, g1_t, res_t) = sample_path(rhs, rho, None, dt, n_save * stride, observe, stride=stride)
-        t += 1.0
-        now = np.array([float(N_t[-1]), float(g1_t[-1])])
-        change = np.inf if last is None else float(np.max(np.abs(now - last)))
-        last = now
-        if (t >= t_min and change < tol) or t >= t_max:
-            break
-    print(f"  ED n_c={n_c} kappa={kappa:g} G={G_v:g}: N={now[0]:.6f} g1={now[1]:.6f} t={t:g} change={change:.1e}", flush=True)
-    return {
-        "N": now[0], "g1": now[1], "residual": float(res_t[-1]), "t_relax": t, "change": change,
-        "converged": change < tol, "dt": dt, "n_c": n_c,
-    }
+def _exact_3mode_nonlocal_curve(
+    kappa: float, G_grid: np.ndarray, *, n_total: int = 11, n_site: int = 8
+) -> tuple[np.ndarray, np.ndarray]:
+    """Occupation and coherence of the three-mode ring, following its frustrated state from small to large drive."""
+    a = qutip.enr_destroy([n_site] * 3, excitations=n_total)
+    rho = qutip.enr_fock([n_site] * 3, n_total, [0, 0, 0]).proj()
+    n_out, g1_out = [], []
+    for G in G_grid:
+        spec = KerrLatticeSpec.nonlocal_ring(3, U=10.0, G=float(G), gamma=1.0, eta=1.0, kappa=kappa)
+        H, jumps = spec.lindblad_operators(a)
+        duration = 2.0 if G <= 4.0 else (3.5 if G <= 12.0 else 4.0)
+        options = {"method": "bdf", "atol": 1e-9, "rtol": 1e-7, "nsteps": 100000}
+        rho = qutip.mesolve(H, rho, [0.0, duration], jumps, options=options).states[-1]
+        n_out.append(qutip.expect(a[0].dag() * a[0], rho))
+        g1_out.append(np.real(qutip.expect(a[0].dag() * a[1], rho)) / max(n_out[-1], 1e-12))
+    return np.asarray(n_out), np.asarray(g1_out)
 
 
 def _frustrated_ring_seed(n_pairs: int, seed: int = 7) -> WignerGaussianSum:
@@ -147,9 +108,9 @@ def compute_fig2_and_fig3(force: bool = False):
     print("[2507] Computing Fig. 2 (1-mode Kerr cat Wigner map, N_G=32 vs Fock ED)...")
     t0 = time.perf_counter()
     spec2 = KerrLatticeSpec(n_modes=1, U=1.0, Delta=0.0, G=3.0 + 3.0j, gamma=0.0, eta=1.0)
-    ed2 = exact_kerr_1mode_ed(spec2, n_cutoff=60, t_final=5.0, n_save=50, dt=0.00025)
+    n_exact2, _, rho_exact2 = _exact_kerr_1mode(spec2, 60, np.linspace(0.0, 5.0, 51))
     qs = np.linspace(-4.0, 4.0, 121)
-    W_ed = fock_wigner_1mode(ed2["rho_final"], qs, qs)
+    W_ed = qutip.wigner(rho_exact2, qs, qs, g=math.sqrt(2.0))
     Q, P = np.meshgrid(qs, qs)
     xi = jnp.asarray(np.stack([Q, P], axis=-1))
 
@@ -165,12 +126,13 @@ def compute_fig2_and_fig3(force: bool = False):
     )
     W_vmg = np.asarray(st_f2.eval(xi))
     max_dw = float(np.max(np.abs(W_ed - W_vmg)))
-    print(f"  Fig. 2 ({time.perf_counter()-t0:.1f}s): n={float(obs2[1][-1]):.5f} (ED {float(ed2['n_t'][-1]):.5f}), "
+    print(f"  Fig. 2 ({time.perf_counter()-t0:.1f}s): n={float(obs2[1][-1]):.5f} (ED {n_exact2[-1]:.5f}), "
           f"P={float(obs2[2][-1]):.5f} (ED 1.00000), tr={float(obs2[0][-1]):.7f}, max|dW|={max_dw:.3e}")
 
     print("[2507] Computing Fig. 3 (1-mode observables & exponential parity error, N_G=6,12,24)...")
     spec3 = KerrLatticeSpec(n_modes=1, U=0.2, Delta=0.1, G=0.3 + 0.3j, gamma=1.0, eta=0.0)
-    ed3 = exact_kerr_1mode_ed(spec3, n_cutoff=45, t_final=50.0, n_save=50, dt=0.005)
+    times3 = np.linspace(0.0, 50.0, 51)
+    n_exact3, parity_exact3, _ = _exact_kerr_1mode(spec3, 45, times3)
     res3 = {}
     for n_pairs in (3, 6, 12):
         st0 = WignerGaussianSum.from_vacuum_spectators(
@@ -183,12 +145,12 @@ def compute_fig2_and_fig3(force: bool = False):
             observe=lambda s: (s.observables()["n_mean"], s.observables()["parity"]),
         )
         n_v, p_v = np.asarray(obs3[0]), np.asarray(obs3[1])
-        rel_err = np.abs(p_v - np.asarray(ed3["parity_t"])) / np.maximum(np.abs(np.asarray(ed3["parity_t"])), 1e-12)
+        rel_err = np.abs(p_v - parity_exact3) / np.maximum(np.abs(parity_exact3), 1e-12)
         res3[f"n_NG{2*n_pairs}"] = n_v
         res3[f"P_NG{2*n_pairs}"] = p_v
         res3[f"err_NG{2*n_pairs}"] = rel_err
-        print(f"  Fig. 3 N_G={2*n_pairs:2d}: n_ss={n_v[-1]:.5f} (ED {float(ed3['n_t'][-1]):.5f}), "
-              f"P_ss={p_v[-1]:.6f} (ED {float(ed3['parity_t'][-1]):.6f}), med_rel_err={np.median(rel_err[5:]):.2e}")
+        print(f"  Fig. 3 N_G={2*n_pairs:2d}: n_ss={n_v[-1]:.5f} (ED {n_exact3[-1]:.5f}), "
+              f"P_ss={p_v[-1]:.6f} (ED {parity_exact3[-1]:.6f}), med_rel_err={np.median(rel_err[5:]):.2e}")
 
     out = {
         "qs": qs,
@@ -196,10 +158,10 @@ def compute_fig2_and_fig3(force: bool = False):
         "W_vmg": W_vmg,
         "f2_n_vmg": np.asarray(obs2[1]),
         "f2_P_vmg": np.asarray(obs2[2]),
-        "f2_n_ed": np.asarray(ed2["n_t"]),
-        "ts3": np.asarray(ed3["ts"]),
-        "ed3_n": np.asarray(ed3["n_t"]),
-        "ed3_P": np.asarray(ed3["parity_t"]),
+        "f2_n_ed": n_exact2,
+        "ts3": times3,
+        "ed3_n": n_exact3,
+        "ed3_P": parity_exact3,
         **res3,
     }
     np.savez(p_path, **out)
@@ -211,9 +173,8 @@ def compute_fig2_and_fig3(force: bool = False):
 FIG4_G = np.arange(1.0, 21.0)
 FIG4_KAPPAS = (2.0, 4.0, 8.0)
 FIG4_PAIRS = 64
-FIG4_NC = 10
-# The exact Fock reference (about an hour per point) is computed on a subset of the G grid.
-FIG4_G_ED = np.array([1.0, 4.0, 8.0, 12.0, 16.0, 20.0])
+# Exact reference: QuTiP master equation in the basis of at most 15 excitations, 10 states per mode.
+FIG4_EXACT = dict(n_total=15, n_site=10)
 FIG4_PARTS = DATA_DIR / "fig4_parts"
 
 
@@ -245,14 +206,14 @@ def fig4_vmg_point(kappa: float, G_v: float, n_pairs: int = FIG4_PAIRS) -> Path:
     return path
 
 
-def fig4_ed_point(kappa: float, G_v: float, n_c: int = FIG4_NC) -> Path:
-    """Exact Fock steady state at one (kappa, G); skip if saved."""
-    path = FIG4_PARTS / f"ed_k{kappa:g}_G{G_v:g}_nc{n_c}.npz"
+def fig4_exact_curve(kappa: float) -> Path:
+    """Exact N and g1_12 of the ring over `FIG4_G` at one kappa (`_exact_3mode_nonlocal_curve`); skip if saved."""
+    path = FIG4_PARTS / f"exact_k{kappa:g}_nt{FIG4_EXACT['n_total']}_ns{FIG4_EXACT['n_site']}.npz"
     if not path.exists():
         t0 = time.perf_counter()
-        out = ring_fock_steady_state(kappa, G_v, n_c=n_c)
+        n, g1 = _exact_3mode_nonlocal_curve(kappa, FIG4_G, **FIG4_EXACT)
         FIG4_PARTS.mkdir(exist_ok=True)
-        np.savez(path, **{k: np.asarray(v) for k, v in out.items()}, wall_time=np.array(time.perf_counter() - t0))
+        np.savez(path, G=FIG4_G, N=n, g1=g1, wall_time=np.array(time.perf_counter() - t0))
     return path
 
 
@@ -267,16 +228,15 @@ def compute_fig4_nonlocal(force: bool = False):
     p_path = DATA_DIR / "fig4_nonlocal_3mode.npz"
     if not force and p_path.exists():
         return dict(np.load(p_path, allow_pickle=True))
-    out = {"G_grid": FIG4_G, "G_ed": FIG4_G_ED, "kappas": np.asarray(FIG4_KAPPAS), "n_pairs": np.asarray(FIG4_PAIRS), "n_c": np.asarray(FIG4_NC)}
+    out = {"G_grid": FIG4_G, "kappas": np.asarray(FIG4_KAPPAS), "n_pairs": np.asarray(FIG4_PAIRS)}
+    out |= {k: np.asarray(v) for k, v in FIG4_EXACT.items()}
     for kap in FIG4_KAPPAS:
-        ed = [np.load(fig4_ed_point(kap, G_v)) for G_v in FIG4_G_ED]
+        ed = np.load(fig4_exact_curve(kap))
         vmg = [np.load(fig4_vmg_point(kap, G_v)) for G_v in FIG4_G]
         k = int(kap)
         out |= {
-            **{
-                f"{name}_k{k}": np.array([e[key] for e in ed])
-                for name, key in (("n_ed", "N"), ("g1_ed", "g1"), ("ed_change", "change"), ("ed_converged", "converged"))
-            },
+            f"n_ed_k{k}": ed["N"],
+            f"g1_ed_k{k}": ed["g1"],
             f"n_vmg_k{k}": np.array([v["N"][-1] for v in vmg]),
             f"g1_vmg_k{k}": np.array([v["g1"][-1] for v in vmg]),
             # Change over the last unit of time, as a convergence measure of the VMG relaxation
@@ -474,9 +434,9 @@ def plot_all_figures(d23: dict, d4: dict, d678: dict):
     k_cols = {2: "#2ca02c", 4: "#1f77b4", 8: "#d62728"}
     for kap in (2, 4, 8):
         c = k_cols[kap]
-        ax1.plot(d4["G_ed"], d4[f"n_ed_k{kap}"], "-o", color=c, ms=4.5, lw=1.2, label=rf"Exact Diag (${int(d4['n_c'])}$ states per mode) $\kappa/\gamma = {kap}$")
+        ax1.plot(G4, d4[f"n_ed_k{kap}"], "-o", color=c, ms=4.5, lw=1.2, label=rf"Exact ($\le {int(d4['n_total'])}$ excitations) $\kappa/\gamma = {kap}$")
         ax1.plot(G4, d4[f"n_vmg_k{kap}"], "--^", color=c, ms=5.5, lw=1.1, label=rf"VMG ($N_{{\mathrm{{G}}}}={2*int(d4['n_pairs'])}$) $\kappa/\gamma = {kap}$")
-        ax2.plot(d4["G_ed"], d4[f"g1_ed_k{kap}"], "-o", color=c, ms=4.5, lw=1.2)
+        ax2.plot(G4, d4[f"g1_ed_k{kap}"], "-o", color=c, ms=4.5, lw=1.2)
         ax2.plot(G4, d4[f"g1_vmg_k{kap}"], "--^", color=c, ms=5.5, lw=1.1)
     ax2.axhline(-1.0 / 3.0, ls=":", color="0.4", lw=0.9)
     ax1.set_ylabel(r"$N$")
@@ -612,7 +572,7 @@ def main():
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--plot-only", action="store_true")
     parser.add_argument("--refresh-fig4", action="store_true")
-    parser.add_argument("--fig4-ed", type=int, metavar="INDEX", help="Only compute exact Fig. 4 point INDEX of kappa x FIG4_G_ED.")
+    parser.add_argument("--fig4-exact", type=int, metavar="INDEX", help="Only compute the exact Fig. 4 curve of kappa INDEX.")
     parser.add_argument("--fig4-vmg", type=int, metavar="INDEX", help="Only compute Fig. 4 VMG point INDEX of kappa x G.")
     parser.add_argument("--lattice-point", type=int, metavar="INDEX", help="Only compute run INDEX of lattice_points().")
     args = parser.parse_args()
@@ -621,14 +581,13 @@ def main():
         with jax.enable_x64():
             print("wrote", lattice_relaxation(L, G_v, displaced=displaced), flush=True)
         return
-    if args.fig4_ed is not None or args.fig4_vmg is not None:
+    if args.fig4_exact is not None:
+        print("wrote", fig4_exact_curve(FIG4_KAPPAS[args.fig4_exact]), flush=True)
+        return
+    if args.fig4_vmg is not None:
         with jax.enable_x64():
-            if args.fig4_ed is not None:
-                kap, G_v = FIG4_KAPPAS[args.fig4_ed // len(FIG4_G_ED)], FIG4_G_ED[args.fig4_ed % len(FIG4_G_ED)]
-                print("wrote", fig4_ed_point(kap, G_v), flush=True)
-            else:
-                kap, G_v = FIG4_KAPPAS[args.fig4_vmg // len(FIG4_G)], FIG4_G[args.fig4_vmg % len(FIG4_G)]
-                print("wrote", fig4_vmg_point(kap, G_v), flush=True)
+            kap, G_v = FIG4_KAPPAS[args.fig4_vmg // len(FIG4_G)], FIG4_G[args.fig4_vmg % len(FIG4_G)]
+            print("wrote", fig4_vmg_point(kap, G_v), flush=True)
         return
 
     with jax.enable_x64():

@@ -16,21 +16,27 @@ from .kondo import ParityKondoHamiltonian
 
 
 def _paired_sea_spinor_density(
-    C_pair: np.ndarray, v: np.ndarray, w_dn: float, w_up: float, w_mix: float
+    C_pair: np.ndarray, v: np.ndarray, parity: float, theta: float = 0.25 * math.pi
 ) -> np.ndarray:
     r"""Density matrix of a spin-paired sea plus one electron in a spinor on spatial orbital `v`.
 
-    For the single-particle state $(\cos\theta\, c^\dagger_{v\downarrow} - \sin\theta\, c^\dagger_{v\uparrow})|0\rangle$
+    For the single-particle state
+    $(\cos\theta\, c^\dagger_{v\downarrow} - P \sin\theta\, c^\dagger_{v\uparrow})|0\rangle$
     on top of the paired sea `C_pair`, returns $C_{ab} = \langle c_a^\dagger c_b \rangle$ in
-    $(\downarrow, \uparrow)$ order,
+    $(\downarrow, \uparrow)$ order. In the parity-decoupled frame, $P = \pm 1$ (`parity`) is the
+    conserved impurity sign, equal to $(-1)^{n_{\mathrm{pair}}}$ in the sector of the singlet. At
+    $\theta = \pi / 4$ the state is then a spin singlet with the impurity. The opposite sign gives
+    the triplet, which a symmetry-preserving descent relaxes to a saddle point.
 
     $$
     C = C_{\mathrm{pair}} \otimes 1_{\mathrm{spin}} + v v^{\mathsf{T}} \otimes
     \begin{pmatrix} w_\downarrow & -w_{\mathrm{mix}} \\ -w_{\mathrm{mix}} & w_\uparrow \end{pmatrix},
     $$
 
-    with $(w_\downarrow, w_\uparrow, w_{\mathrm{mix}}) = (\cos^2\theta, \sin^2\theta, \cos\theta\sin\theta)$.
+    with $(w_\downarrow, w_\uparrow, w_{\mathrm{mix}}) = (\cos^2\theta, \sin^2\theta, P\cos\theta\sin\theta)$.
     """
+    c, s = math.cos(theta), math.sin(theta)
+    w_dn, w_up, w_mix = c * c, s * s, parity * c * s
     N = C_pair.shape[0]
     P = np.outer(v, v)
     C = np.zeros((2 * N, 2 * N), dtype=np.float64)
@@ -140,8 +146,7 @@ def two_lead_singlet_seed(
     C_R = UR[:, :n_lo] @ UR[:, :n_lo].T
     z = np.zeros((L_lead, L_lead), dtype=np.float64)
     C_pair = np.block([[C_L, z], [z, C_R]])
-    c_th, s_th = math.cos(theta), math.sin(theta)
-    C_full = _paired_sea_spinor_density(C_pair, v_plus, c_th * c_th, s_th * s_th, c_th * s_th)
+    C_full = _paired_sea_spinor_density(C_pair, v_plus, 1.0, theta)
     return FermionGaussian.from_density(jnp.asarray(C_full)), 1.0
 
 
@@ -159,7 +164,8 @@ def kondo_singlet_seed(
 
     For `h_bath` of odd size $N_s = L + 1$ (even $L$), occupies the lowest $n_{\mathrm{pair}} = L / 2$
     levels with both spins and puts one electron in the zero-energy Fermi-level mode $k_F = n_{\mathrm{pair}}$
-    in spin state $\cos\theta\,|\downarrow\rangle - \sin\theta\,|\uparrow\rangle$.
+    in spin state $\cos\theta\,|\downarrow\rangle - \sigma_{\mathrm{imp}}^x \sin\theta\,|\uparrow\rangle$,
+    which is the singlet at the default $\theta = \pi / 4$.
     Returns `(state, sigma_x_imp)` where $\sigma_{\mathrm{imp}}^x = (-1)^{n_{\mathrm{pair}}}$
     matches exact $\sigma_{\mathrm{tot}}^z = 0$.
     """
@@ -168,11 +174,8 @@ def kondo_singlet_seed(
     _, U = np.linalg.eigh(0.5 * (h_np + h_np.T))
     n_pair = N_s // 2
     C_pair = U[:, :n_pair] @ U[:, :n_pair].T
-    c_th, s_th = math.cos(theta), math.sin(theta)
-    C_full = _paired_sea_spinor_density(
-        C_pair, U[:, n_pair], c_th * c_th, s_th * s_th, c_th * s_th
-    )
     sigma_x = 1.0 if (n_pair % 2 == 0) else -1.0
+    C_full = _paired_sea_spinor_density(C_pair, U[:, n_pair], sigma_x, theta)
     return FermionGaussian.from_density(jnp.asarray(C_full)), sigma_x
 
 
@@ -378,8 +381,8 @@ def anderson_seed(
     - On a single-contact odd-length half-filled bath: constructs an exact
       odd-reduced-parity ($P_{\mathrm{tot}} = -1$) spin-singlet Slater seed — with
       $n_f = 0$ plus the zero-energy bath mode in the spin-singlet superposition
-      $(c^\dagger_{k_F\downarrow} - c^\dagger_{k_F\uparrow}) / \sqrt{2}$ for
-      `f_occ < 0.5` (Kondo regime, $n_d \approx 1$), or $n_f = 1$ with both
+      $(c^\dagger_{k_F\downarrow} - \gamma c^\dagger_{k_F\uparrow}) / \sqrt{2}$ for
+      `f_occ < 0.5` (Kondo regime, $n_d \approx 1$; a singlet for $\gamma = (-1)^{(L-1)/2}$), or $n_f = 1$ with both
       zero-energy bath modes empty for `f_occ >= 0.5` (double-occupancy regime,
       $n_d \approx 2$) — tilted by a small particle–hole-symmetric,
       $\tilde{W}$-invariant Bogoliubov rotation so $m_z = 0$ identically.
@@ -399,7 +402,7 @@ def anderson_seed(
         n_pair = L // 2
         C_pair = U[:, :n_pair] @ U[:, :n_pair].T
         if f_occ < 0.5:
-            C_bath = _paired_sea_spinor_density(C_pair, U[:, n_pair], 0.5, 0.5, 0.5)
+            C_bath = _paired_sea_spinor_density(C_pair, U[:, n_pair], gamma)
         else:
             C_bath = np.zeros((2 * L, 2 * L), dtype=np.float64)
             C_bath[:L, :L] = C_pair
