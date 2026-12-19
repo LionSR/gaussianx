@@ -34,6 +34,7 @@ import matplotlib.pyplot as plt
 from gaussianx import fock, plotting
 from gaussianx.models import kraus_hubbard as kh
 from gaussianx.observable import pairing_witness
+from gaussianx.solvers import SolveResult
 from gaussianx.vqs import FermionGaussian, QuartetGaussian
 from gaussianx.experiment import write_rows
 
@@ -97,6 +98,8 @@ def verify_2x2_exact() -> dict[str, float]:
         "E_fsbs4": float(sol_q.objective),
         "M_ghft": M_g,
         "M_fsbs4": M_q,
+        "converged_ghft": bool(sol_g.converged),
+        "converged_fsbs4": bool(sol_q.converged),
     }
 
 
@@ -111,6 +114,19 @@ def _best_pairing_witness(state: QuartetGaussian | FermionGaussian, seeds: tuple
         )
         best = max(best, float(res.M_value))
     return best
+
+
+def _lowest_ghft(H, U: float, seed: FermionGaussian, *, normal_only: bool, n_displaced: int = 3) -> SolveResult:
+    """Lowest gHFT minimum from `seed` and seeded 1e-6 displacements of it.
+
+    The seeds are exactly S^z symmetric, and the doped points have several local minima.
+    """
+    seeds = [seed, *(seed.perturb(jax.random.PRNGKey(k), 1e-6) for k in range(n_displaced))]
+    sols = [
+        kh.solve_ghft_ground_state(H, SHAPE, u=U, init=s, normal_only=normal_only, tol=1e-10, max_steps=600)
+        for s in seeds
+    ]
+    return min(sols, key=lambda sol: float(sol.objective))
 
 
 def compute_corr6_only() -> dict[str, np.ndarray]:
@@ -131,6 +147,7 @@ def compute_corr6_only() -> dict[str, np.ndarray]:
         "A_y": np.asarray(A_y),
         "S_k": np.asarray(S_k),
         "E_FSBS4_doped": np.asarray(float(sol_q_fixed.objective)),
+        "converged": np.asarray(bool(sol_q_fixed.converged)),
     }
     np.savez_compressed(CORR_CACHE, **corr_6)
     print(
@@ -162,11 +179,9 @@ def run_table1_10x10() -> tuple[list[dict[str, float]], dict[str, np.ndarray]]:
         _, u_up = jnp.linalg.eigh(h_up)
         C_dn = u_dn[:, :n_each] @ u_dn[:, :n_each].T
         C_up = u_up[:, :n_each] @ u_up[:, :n_each].T
-        sol_g_fixed = kh.solve_ghft_ground_state(
-            H, SHAPE, u=U, init=FermionGaussian.from_density(jax.scipy.linalg.block_diag(C_dn, C_up)),
-            normal_only=True, tol=1e-10, max_steps=600,
-        )
-        sol_g_gc = kh.solve_ghft_ground_state(H, SHAPE, u=U, init=None, normal_only=False, tol=1e-10, max_steps=600)
+        seed_fixed = FermionGaussian.from_density(jax.scipy.linalg.block_diag(C_dn, C_up))
+        sol_g_fixed = _lowest_ghft(H, U, seed_fixed, normal_only=True)
+        sol_g_gc = _lowest_ghft(H, U, kh.make_hubbard_ghft_seed(H, SHAPE, u=U), normal_only=False)
         E_ghft_matched = float(sol_g_fixed.objective)
         E_ghft_gc = float(sol_g_gc.objective)
         N_ghft_gc = float(jnp.real(jnp.trace(sol_g_gc.value.density_matrix)))
@@ -218,6 +233,10 @@ def run_table1_10x10() -> tuple[list[dict[str, float]], dict[str, np.ndarray]]:
             "C00": C00,
             "S_pipi": S_pipi,
             "steps": float(sol_q_fixed.steps),
+            "converged_gHFT_matchedN": bool(sol_g_fixed.converged),
+            "converged_gHFT_gc": bool(sol_g_gc.converged),
+            "converged_FSBS4_doped": bool(sol_q_fixed.converged),
+            "converged_FSBS4_best": bool(best_sol.converged),
         }
         results.append(row)
         print(
