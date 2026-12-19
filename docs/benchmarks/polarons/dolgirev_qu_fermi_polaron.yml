@@ -52,7 +52,8 @@ compute: |-
   Single CPU workstation (float64) & 1× NVIDIA V100 GPU (float64) · 1D benchmarks (`2008.02416`, $N \le 201$): 218.9 s (104.8 s + 114.1 s) on CPU · 2D benchmarks (`2209.10998`): 175.4 s on CPU ($\delta_p = k_F/20$) and 7 m 52 s on 1× V100 GPU at full resolution (radial $\delta_p = k_F/40$, Cartesian $k_\Lambda = 8 k_F, \delta_p = k_F/10$).
 
 notes:
-  - note: Check the collective frequency and finite-size momentum shift in 1D
+  - id: note-check-the-collective-frequency-and-finite-size-momentum-shift-in-1d
+    note: Check the collective frequency and finite-size momentum shift in 1D
     tags: [s3, c3, size, convention]
     refs: [2008-fig1, 2008-fig2, 2008-fig3, 2008-fig9, 2008-fig10]
     parts:
@@ -66,19 +67,22 @@ notes:
         body: |-
           In `2008.02416`, external Bethe-ansatz curves for $G_2(x)$ ([Fig. 5][2008-fig5]), $n_k(Q)$ ([Fig. 6][2008-fig6]), and quantum flutter ([Fig. 7][2008-fig7]) are literature reference overlays, not NGS outputs. The same holds for external DMC and Chevy-ansatz curves in `2209.10998` Fig. 2(a). Exact McGuire BA curves and points are still computed analytically in Figs. 1a, [4][2008-fig4], 5, and [8][2008-fig8]. Fig. 3(c–f) uses the published $N = 251$ and $T = 140\,t_F$, well below the finite-size revival time $\pi N / 2 \approx 394\,t_F$.
 
-  - note: Spectral window and peak heights in Fig. 3(e, f)
+  - id: note-spectral-window-and-peak-heights-in-fig-3-e-f
+    note: Spectral window and peak heights in Fig. 3(e, f)
     refs: [2008-fig3]
     tags: [s2, c3, missing]
     body: |-
       The paper defines $\mathcal{A}_\omega = \frac{1}{\pi}\mathrm{Re}\int_0^\infty \mathrm{d}t\, e^{i\omega t}\mathcal{S}(t)$ but integrates only to $T = 140\,t_F$ and does not state a damping or window. Peak positions do not depend on it; heights do. With Lorentzian damping $\eta$ at $N = 251$, the $Q = 0$ peak is $27.3$, $21.2$, $16.9$ for $\eta = 0$, $0.004$, $0.008\,E_F$ (published panel (e): about $24$), and the $Q = k_F$ threshold peak is $1.71$, $1.46$, $1.29$ (published panel (f): about $1.2$, with the collective peak about $1.13$ against our $1.17$–$1.21$). No single $\eta$ gives both published heights, so the paper probably used a different window. Our Fig. 3(e, f) uses $\eta = 0.008\,E_F$ in both panels, so the peak heights differ from the published ones and only the peak positions are compared.
 
-  - note: Use a negative sign for recoil exchange in the 2D model
+  - id: note-use-a-negative-sign-for-recoil-exchange-in-the-2d-model
+    note: Use a negative sign for recoil exchange in the 2D model
     tags: [formula]
     refs: [2209-eq13, 2209-eq21, 2209-eq24]
     body: |-
       The recoil exchange term in `arXiv:2209.10998` has a negative sign in both the Cartesian [Eq. (13)][2209-eq13] and the angular momentum form in [Eq. (21)][2209-eq21]. Differentiating the energy in [Eq. (24)][2209-eq24] with `jax.grad` gives the same prefactor $-\frac{1}{2 m_{\mathrm{imp}}}$ used in `gaussianx`.
 
-  - note: Match the discrete Fermi energy and momentum cutoff in the molecular branch
+  - id: note-match-the-discrete-fermi-energy-and-momentum-cutoff-in-the-molecular-branch
+    note: Match the discrete Fermi energy and momentum cutoff in the molecular branch
     tags: [convention, basis]
     refs: [2209-fig2, 2209-fig1]
     body: |-
@@ -88,6 +92,8 @@ content:
   - section: Coverage Summary
 
   - table:
+      id: values-figure-counts
+      guide: Figures by paper and comparison status
       columns:
         - Paper
         - Total Figures (Tables)
@@ -194,7 +200,8 @@ content:
           result: Residues $\mathcal{Z}$ (molecular & polaronic inset), $\mathcal{Z}_B$, and Yosida $\mathcal{Z}_M$ across all 3 grids $(k_\Lambda/k_F, k_F/\delta_p) \in \{(40,20),(20,40),(40,40)\}$ + continuum extrapolation.
           refs: [2209-fig3]
           tags: [compared]
-        - paper: "`2209.10998`"
+        - id: coverage-1-14
+          paper: "`2209.10998`"
           item: Fig. 4
           type: Schematic
           result: Conceptual diagram of the polaronic Ramsey and molecular RF experimental protocols.
@@ -219,7 +226,7 @@ content:
       A mobile impurity of mass $M$ (or $m_{\mathrm{imp}}$) interacts through contact attraction or repulsion with a spin-polarized Fermi sea. At fixed total momentum $\mathbf{Q}$ (or $\mathbf{K}_0$), the Lee–Low–Pines canonical transformation maps this system to an effective fermionic Hamiltonian with quartic momentum-recoil interactions. In the impurity rest frame, fermionic Slater-determinant Gaussian states already represent non-Gaussian correlated wavefunctions in the laboratory frame.
 
   - text: |-
-      gaussianx supports 1D rings (`FermiPolaron1D`), 2D radial angular-momentum channels (`FermiPolaron2DRadial`), and 2D Cartesian disks at finite momentum (`FermiPolaron2DCartesian`). It finds ground states by Riemannian conjugate gradient descent on the Grassmannian manifold. Excitations use exact linearized RPA (verified to $< 10^{-12}$ against `tangent.linearize`), and real-time dynamics use implicit-midpoint Woodbury propagators.
+      gaussianx supports 1D rings (`FermiPolaron1D`), 2D radial angular-momentum channels (`FermiPolaron2DRadial`), and 2D Cartesian disks at finite momentum (`FermiPolaron2DCartesian`). The reported ground states used Riemannian conjugate gradients on the Grassmann manifold. The current solver uses Optax L-BFGS with the same orbital preconditioner expressed in local coordinates. Excitations use exact linearized RPA (verified to $< 10^{-12}$ against `tangent.linearize`), and real-time dynamics use implicit-midpoint Woodbury propagators.
 
   - divider: true
 
@@ -279,7 +286,7 @@ content:
       result: |-
         `benchmarks/fermi_polaron/ramsey_1d.py` evolves the Fermi sea under $H_Q$ with `evolve_1d_ramsey` at the published $N = 251$, $\Lambda = 5 k_F$ and $T = 140\,t_F$ ($\Delta t = 0.05\,t_F$, 2800 implicit-midpoint Woodbury steps), conserving unitarity to $8.3\times 10^{-13}$ and energy to $4.2\times 10^{-4}$. The ground-state overlaps are $R_0 = 0.600$ and $R_{k_F} = 4.12\times 10^{-3}$; the text gives $R_0 \simeq 0.6$ and $R_{k_F} = 4\times 10^{-3}$. At $Q = 0$, $|\mathcal{S}(t)|$ decays monotonically to $0.560$ at $t = 140\,t_F$ and $\mathcal{A}_\omega$ has one quasiparticle peak at the ground-state frequency. At $Q = k_F$, $|\mathcal{S}(t)|$ falls within about $10\,t_F$ onto a slow tail, and $\mathcal{A}_\omega$ has the threshold peak at $\omega t_F = 0.188$ and the broad collective peak at $0.548$, below the plasmon–magnon gap $\omega_{\mathrm{pm}} t_F = 0.596$ (dashed line), as in the published panel (f). Both spectra use a Lorentzian damping $\eta = 0.008\,E_F$; the peak heights ($16.9$ at $Q = 0$, $1.29$ and $1.17$ at $Q = k_F$) depend on this window, which the paper does not state (see the note on the spectral window). The same $\eta$ is used for both panels and was not tuned to the published heights.
 
-        Convergence: from $N = 151$ to $201$ to $251$ the residues fall as $R_0 = 0.634, 0.615, 0.600$ and $R_{k_F} = 6.99, 5.19, 4.12 \times 10^{-3}$ (orthogonality catastrophe), while the peak positions move by at most $0.008\,E_F$ (twice the frequency grid step). The ripple in $|\mathcal{S}(t)|$ at $Q = k_F$ after $t \approx 100\,t_F$ on the $N = 151$ ring is absent at $N = 251$. Halving the step to $\Delta t = 0.025\,t_F$ changes $|\mathcal{S}(t)|$ by at most $6\times 10^{-4}$ and moves the peaks by at most one grid step ($0.004\,E_F$); the phase of $\mathcal{S}$ drifts by $0.28$ ($Q = 0$) and $0.49$ ($Q = k_F$) at $t = 140\,t_F$. Doubling the cutoff to $\Lambda = 10 k_F$ changes $|\mathcal{S}(t)|$ by up to $0.025$ ($Q = 0$) and $0.029$ ($Q = k_F$) and raises $R_0$ to $0.623$, so the residues carry a cutoff dependence of about $4\%$; the published $R_0 \simeq 0.6$ is for the published $\Lambda = 5 k_F$. The $Q = k_F$ ground state at $\Lambda = 10 k_F$ needs more than 1200 iterations and is being rerun. At $N = 251$ the $Q = k_F$ ground state does not depend on the start: warm, $10^{-12}$-perturbed and Fermi-sea starts converge to the same energy to 13 digits and the same residue to $5\times 10^{-8}$ (relative).
+        Convergence: from $N = 151$ to $201$ to $251$ the residues fall as $R_0 = 0.634, 0.615, 0.600$ and $R_{k_F} = 6.99, 5.19, 4.12 \times 10^{-3}$ (orthogonality catastrophe), while the peak positions move by at most $0.008\,E_F$ (twice the frequency grid step). The ripple in $|\mathcal{S}(t)|$ at $Q = k_F$ after $t \approx 100\,t_F$ on the $N = 151$ ring is absent at $N = 251$. Halving the step to $\Delta t = 0.025\,t_F$ changes $|\mathcal{S}(t)|$ by at most $6\times 10^{-4}$ and moves the peaks by at most one grid step ($0.004\,E_F$); the phase of $\mathcal{S}$ drifts by $0.28$ ($Q = 0$) and $0.49$ ($Q = k_F$) at $t = 140\,t_F$. Doubling the cutoff to $\Lambda = 10 k_F$ changes $|\mathcal{S}(t)|$ by up to $0.025$ ($Q = 0$) and $0.029$ ($Q = k_F$) and raises $R_0$ to $0.623$, so the residues carry a cutoff dependence of about $4\%$; the published $R_0 \simeq 0.6$ is for the published $\Lambda = 5 k_F$. The $Q = k_F$ ground state at $\Lambda = 10 k_F$ stopped at the 1200-iteration cap of the conjugate-gradient solver used for these runs and is being rerun. At $N = 251$ the $Q = k_F$ ground state does not depend on the start: warm, $10^{-12}$-perturbed and Fermi-sea starts converge to the same energy to 13 digits and the same residue to $5\times 10^{-8}$ (relative).
 
   - section: Fig. 4 — Attractive Polaron Dispersion ($\gamma = -5$)
     id: 2008-fig4

@@ -173,6 +173,18 @@ def test_filon_cosine_is_exact_for_linear_panels_and_stable_at_large_t():
     )
 
 
+@pytest.mark.parametrize("n", [40, 41])
+@pytest.mark.parametrize("grid", [quadrature.sinc_dvr, quadrature.sine_dvr])
+def test_parity_eigenstates_of_the_harmonic_oscillator(grid, n):
+    """Energies are i + 1/2, parities alternate, and <0|d/dx|1> = 1/sqrt(2)."""
+    with jax.enable_x64():
+        x, minus_d2, ddx = grid(n, 8.0)
+        energies, states = quadrature.parity_eigh(jnp.asarray(0.5 * minus_d2 + np.diag(0.5 * x**2)), 5)
+        np.testing.assert_allclose(energies, np.arange(5) + 0.5, atol=1e-9)
+        np.testing.assert_allclose(states[::-1], states * (-1.0) ** np.arange(5), atol=1e-12)
+        np.testing.assert_allclose(abs(states[:, 0] @ ddx @ states[:, 1]), np.sqrt(0.5), atol=1e-9)
+
+
 def test_four_emitter_bath_loss_matches_lattice_and_decays_monotonically():
     """Lossy subradiant amplitude: unit norm at t=0, lattice agreement, and no quadrature ripple."""
     with jax.enable_x64():

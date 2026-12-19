@@ -22,8 +22,10 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
+from jax.tree_util import Partial
 
-from ... import minimizers
+from ... import minimizers, solvers
+from ...geometry.krylov import eigsh
 from ...geometry.tangent import symmetric_function, whitened_decompose
 from ...quadrature import QuadratureGrid, pchip_interpolate
 from ._numerov import gaussian_scattering_length
@@ -60,119 +62,21 @@ def gaussian_attraction_mug(inv_a_over_Lg: float | np.ndarray) -> float | np.nda
 
 
 def _scaled_mod_sph_bessel(l_max: int, z: np.ndarray) -> np.ndarray:
-    r"""Compute overflow-free $e^{-z} i_\ell(z)$ for $\ell = 0, \dots, \ell_{\max}$ and $z \ge 0$."""
-    z_arr = np.asarray(z, dtype=np.float64)
-    shape = z_arr.shape
-    zf = z_arr.ravel()
-    out = np.zeros((l_max + 1, zf.size), dtype=np.float64)
+    r"""Scaled modified spherical Bessel functions $e^{-z} i_\ell(z)$ for $\ell = 0, \dots, \ell_{\max}$ and $z > 0$."""
+    from scipy.special import ive
 
-    small = zf < 1e-3
-    if np.any(small):
-        zs = zf[small]
-        ez = np.exp(-zs)
-        for l_idx in range(l_max + 1):
-            dfac = 1.0
-            for odd in range(1, 2 * l_idx + 2, 2):
-                dfac *= odd
-            t1 = zs * zs / (2.0 * (2 * l_idx + 3))
-            t2 = t1 * zs * zs / (4.0 * (2 * l_idx + 5))
-            out[l_idx, small] = ez * (zs**l_idx / dfac) * (1.0 + t1 + t2)
-
-    big = ~small
-    if np.any(big):
-        zb = zf[big]
-        idx_big = np.where(big)[0]
-        huge = zb > max(60.0, 8.0 * l_max)
-        mod = ~huge
-        if np.any(mod):
-            zm = zb[mod]
-            l_start = l_max + 45 + int(2.0 * math.sqrt(float(np.max(zm))))
-            ip1 = np.zeros_like(zm)
-            ic = np.full_like(zm, 1e-200)
-            buf = np.zeros((l_max + 1, zm.size), dtype=np.float64)
-            for l_idx in range(l_start, 0, -1):
-                im1 = ip1 + ((2 * l_idx + 1) / zm) * ic
-                if np.max(np.abs(im1)) > 1e100:
-                    sc = np.where(np.abs(im1) > 1e50, np.abs(im1), 1.0)
-                    im1 /= sc
-                    ic /= sc
-                    buf /= sc[None, :]
-                if l_idx - 1 <= l_max:
-                    buf[l_idx - 1] = im1
-                ip1, ic = ic, im1
-            if l_max == 0:
-                buf[0] = ic
-            ratio = (-np.expm1(-2.0 * zm) / (2.0 * zm)) / buf[0]
-            buf *= ratio[None, :]
-            out[:, idx_big[mod]] = buf
-        if np.any(huge):
-            zh = zb[huge]
-            e2z = np.exp(-2.0 * zh)
-            i0 = (1.0 - e2z) / (2.0 * zh)
-            out[0, idx_big[huge]] = i0
-            if l_max >= 1:
-                i1 = ((zh - 1.0) + (zh + 1.0) * e2z) / (2.0 * zh * zh)
-                out[1, idx_big[huge]] = i1
-                im1, ic = i0, i1
-                for l_idx in range(1, l_max):
-                    ip1 = im1 - ((2 * l_idx + 1) / zh) * ic
-                    out[l_idx + 1, idx_big[huge]] = ip1
-                    im1, ic = ic, ip1
-    return out.reshape((l_max + 1,) + shape)
+    return np.sqrt(0.5 * math.pi / z) * ive(_orders(l_max, z) + 0.5, z)
 
 
 def spherical_bessel_j(l_max: int, x: np.ndarray) -> np.ndarray:
-    r"""Spherical Bessel functions $j_\ell(x)$ for $\ell = 0, \dots, \ell_{\max}$ and $x \ge 0$, of shape `(l_max + 1, *x.shape)`.
+    r"""Spherical Bessel functions $j_\ell(x)$ for $\ell = 0, \dots, \ell_{\max}$, of shape `(l_max + 1, *x.shape)`."""
+    from scipy.special import spherical_jn
 
-    Uses downward recurrence at small arguments and upward recurrence elsewhere, where
-    each is stable.
-    """
-    x_arr = np.asarray(x, dtype=np.float64)
-    shape = x_arr.shape
-    xf = x_arr.ravel()
-    out = np.zeros((l_max + 1, xf.size), dtype=np.float64)
+    return spherical_jn(_orders(l_max, x), x)
 
-    small = xf < max(2.0, 1.5 * l_max)
-    if np.any(small):
-        xs = xf[small]
-        zero = xs < 1e-12
-        nz = ~zero
-        idx_s = np.where(small)[0]
-        out[0, idx_s[zero]] = 1.0
-        if np.any(nz):
-            xnz = xs[nz]
-            l_start = l_max + 30
-            jp1 = np.zeros_like(xnz)
-            jc = np.full_like(xnz, 1e-200)
-            buf = np.zeros((l_max + 1, xnz.size), dtype=np.float64)
-            for l_idx in range(l_start, 0, -1):
-                jm1 = ((2 * l_idx + 1) / xnz) * jc - jp1
-                if np.max(np.abs(jm1)) > 1e100:
-                    sc = np.where(np.abs(jm1) > 1e50, np.abs(jm1), 1.0)
-                    jm1 /= sc
-                    jc /= sc
-                    buf /= sc[None, :]
-                if l_idx - 1 <= l_max:
-                    buf[l_idx - 1] = jm1
-                jp1, jc = jc, jm1
-            j0_ex = np.sin(xnz) / xnz
-            buf *= (j0_ex / buf[0])[None, :]
-            out[:, idx_s[nz]] = buf
 
-    big = ~small
-    if np.any(big):
-        xb = xf[big]
-        j0 = np.sin(xb) / xb
-        out[0, big] = j0
-        if l_max >= 1:
-            j1 = (np.sin(xb) / xb - np.cos(xb)) / xb
-            out[1, big] = j1
-            jm1, jc = j0, j1
-            for l_idx in range(1, l_max):
-                jp1 = ((2 * l_idx + 1) / xb) * jc - jm1
-                out[l_idx + 1, big] = jp1
-                jm1, jc = jc, jp1
-    return out.reshape((l_max + 1,) + shape)
+def _orders(l_max: int, x: np.ndarray) -> np.ndarray:
+    return np.arange(l_max + 1).reshape((-1,) + (1,) * np.ndim(x))
 
 
 def _wigner3j_000_sq(l1: int, l2: int, L: int) -> float:
@@ -255,12 +159,14 @@ def spherical_bessel_transform_alias_free(
     ndarray
         Real-space transform $\psi_\ell(r)$ of shape `(Nr,)` (for 1D `vec`) or `(Nr, m)`.
     """
+    from scipy.special import spherical_jn
+
     k_np, w_np = np.asarray(k, dtype=np.float64), np.asarray(w, dtype=np.float64)
     r_np, v_np = np.asarray(r_eval, dtype=np.float64), np.asarray(vec, dtype=np.float64)
     lam = float(np.sum(w_np)) if cutoff is None else float(cutoff)
     k_dense, wk = _dense_hankel_grid(lam, n_ir, n_uv)
     V_dense = _pchip_amplitudes(k_np, w_np, v_np.reshape((k_np.size, -1)), lam, k_dense)
-    out = (spherical_bessel_j(int(l), np.outer(r_np, k_dense))[int(l)] * wk) @ V_dense
+    out = (spherical_jn(int(l), np.outer(r_np, k_dense)) * wk) @ V_dense
     return out.reshape(r_np.shape + v_np.shape[1:])
 
 
@@ -429,6 +335,83 @@ def _solve_gaussian_jit(
         "iters": sol.steps,
         "converged": sol.converged,
     }
+
+
+def _check_gradient(raw: dict[str, Array], rtol: float) -> None:
+    r"""Raise `RuntimeError` unless the solver met its tolerance or its gradient is below $\mathrm{rtol}\,\max(1, |E|)$.
+
+    Rounding of $E$ can end the line search before the tolerance. The energy error is quadratic in the
+    gradient, but $Z$ and $\Delta N$ are linear in it along soft low-momentum modes, so a gradient of
+    $10^{-5}$ can already shift them by a percent.
+    """
+    rounded = raw["gnorm"] < rtol * jnp.maximum(1.0, jnp.abs(raw["E"]))
+    solvers.SolveResult(None, raw["gnorm"], raw["iters"], raw["converged"] | rounded, raw["E"]).checked()
+
+
+def _de_unpack(v: Array, p: _BBParams, pair_only: bool) -> tuple[Array, Array, Array]:
+    r"""Amplitudes $(\beta_0, \beta_k, \alpha^{(\ell)}_{kq})$ of a flat vector, with symmetric $\alpha$."""
+    Nk = p.f_vec.size
+    a2 = v[1 + Nk :].reshape(p.l_max + 1, Nk, Nk)
+    head = jnp.zeros(1 + Nk) if pair_only else v[: 1 + Nk]
+    return head[0], head[1:], 0.5 * (a2 + a2.mT)
+
+
+def _de_pack(b0: Array, b1: Array, a2: Array) -> Array:
+    return jnp.concatenate([b0[None], b1, a2.ravel()])
+
+
+def _de_matvec(p: _BBParams, W_DE: Array, b0: Array, b1: Array, a2: Array) -> tuple[Array, Array, Array]:
+    r"""Exact symmetric matrix-free Hamiltonian action $H |\mathrm{DE}\rangle$ on $(\beta_0, \beta_k, \alpha^{(\ell)}_{kq})$ (`2306.09075` Eqs. 89–91)."""
+    eps_u = (2.0 if p.hybrid_born else 1.0) * p.n0 * p.Vk2
+    sqrt_m, root2 = jnp.sqrt(p.mult), math.sqrt(2.0)
+
+    out0 = p.E0 * b0 + p.f_vec @ b1
+    out1 = p.E0 * b1 + p.f_vec * b0 + p.h1[0] @ b1 + eps_u * b1 + root2 * (a2[0] @ p.f_vec)
+    ha = (p.h1 + jnp.diag(eps_u)) @ a2
+    out2 = p.E0 * a2 + ha + ha.mT
+    out2 = out2.at[0].add((0.5 * root2) * (jnp.outer(p.f_vec, b1) + jnp.outer(b1, p.f_vec)))
+
+    if not p.hybrid_born:
+        pair = (p.n0 / root2) * sqrt_m[:, None] * p.Vk2
+        idx_k = jnp.arange(b1.size)
+        out0 = out0 + jnp.sum(pair * jnp.diagonal(a2, axis1=1, axis2=2))
+        out2 = out2.at[:, idx_k, idx_k].add(b0 * pair)
+    if p.l_max >= 1:
+        ls = jnp.arange(p.l_max)
+        c_l = ((ls + 1.0) / jnp.sqrt((2 * ls + 1.0) * (2 * ls + 3.0)))[:, None, None] * p.kk_M
+        out2 = out2.at[:-1].add(-c_l * a2[1:]).at[1:].add(-c_l * a2[:-1])
+
+    a2_r = p.T @ a2 @ p.T.mT
+    cubic = 2.0 * math.pi * root2 * jnp.sqrt(p.n0) * p.U3 * sqrt_m[:, None, None] * p.K_unit[: p.l_max + 1]
+    b1_r = p.T_phi @ b1
+    out1 = out1 + p.T_phi.T @ jnp.sum(cubic * a2_r, axis=(0, 2))
+    g_a2r = 0.5 * cubic * (b1_r[:, None] + b1_r) + p.U4 * jnp.einsum("lmab,mab->lab", W_DE, a2_r)
+    out2 = out2 + p.T.mT @ g_a2r @ p.T
+    return out0, out1, 0.5 * (out2 + out2.mT)
+
+
+@partial(jax.jit, static_argnames="pair_only")
+def _de_apply(p: _BBParams, W_DE: Array, v: Array, *, pair_only: bool) -> Array:
+    """Hamiltonian on flat vectors, projected onto symmetric pairs (and no other component if `pair_only`)."""
+    out = _de_pack(*_de_matvec(p, W_DE, *_de_unpack(v, p, pair_only)))
+    return _de_pack(*_de_unpack(out, p, pair_only))
+
+
+@partial(jax.jit, static_argnames="pair_only")
+def _de_precondition(p: _BBParams, modes, energy: Array, v: Array, *, pair_only: bool) -> Array:
+    """Inverse of $H$ without any coupling between bosons, measured from just below its minimum and `energy`.
+
+    `modes` are the one-boson energies and eigenvectors of every partial wave.
+    """
+    w, U = modes
+    pairs = w[:, :, None] + w[:, None, :]
+    # Two unbound bosons have excitation energies down to 1e-5; the full ground state is better separated.
+    lowest, offset = (jnp.min(pairs), 1e-5) if pair_only else (jnp.minimum(0.0, jnp.min(pairs)), 1e-3)
+    bottom = jnp.minimum(energy - p.E0, lowest) - offset
+    b0, b1, a2 = _de_unpack(v, p, pair_only)
+    b1 = U[0] @ ((b1 @ U[0]) / (w[0] - bottom))
+    a2 = U @ ((U.mT @ a2 @ U) / (pairs - bottom)) @ U.mT
+    return _de_pack(-b0 / bottom, b1, 0.5 * (a2 + a2.mT))
 
 
 class BeyondBogoliubovBosePolaron:
@@ -824,6 +807,7 @@ class BeyondBogoliubovBosePolaron:
             jnp.asarray(int(max_iter), dtype=jnp.int32),
         )
         phi, E_cur, gnorm = np.asarray(raw["phi"], dtype=np.float64), float(raw["E"]), float(raw["gnorm"])
+        _check_gradient(raw, 1e-8)
         dens = self.radial_density_coherent(phi)
         N_ex = float(dens["N_ex"])
         return {
@@ -834,7 +818,6 @@ class BeyondBogoliubovBosePolaron:
             "phi": phi,
             "rho_r": dens["rho_r"],
             "dN_dR": dens["dN_dR"],
-            "converged": bool(raw["converged"]) or (gnorm < 1e-8 * max(1.0, abs(E_cur))),
             "iters": int(raw["iters"]),
             "gnorm": gnorm,
             "mode": mode,
@@ -849,7 +832,7 @@ class BeyondBogoliubovBosePolaron:
         branch: str = "polaron",
         gs_mode: str = "GS",
         fix_phi_zero: bool = False,
-        max_iter: int = 500,
+        max_iter: int = 3000,
         tol: float = 1e-7,
     ) -> dict[str, float | bool | int | str | np.ndarray | tuple[np.ndarray, np.ndarray]]:
         r"""Solve the correlated Gaussian-state ansatz via diagonally-preconditioned `minimizers.lbfgs`.
@@ -870,7 +853,13 @@ class BeyondBogoliubovBosePolaron:
         max_iter : int, optional
             Maximum L-BFGS steps.
         tol : float, optional
-            Gradient norm tolerance.
+            Gradient norm tolerance. At $n_0 = 0$ extra bosons at $k \to 0$ cost no energy, so $N_\mathrm{ex}$
+            is not determined and the gradient cannot reach the default; $10^{-4}$ is enough for $E$.
+
+        Raises
+        ------
+        RuntimeError
+            If the gradient is still above tolerance after `max_iter` steps.
         """
         if gs_mode not in ("GS", "GSU"):
             raise ValueError(f"gs_mode must be 'GS' or 'GSU', got {gs_mode!r}.")
@@ -902,6 +891,7 @@ class BeyondBogoliubovBosePolaron:
         phi, xi = np.asarray(raw["phi"], dtype=np.float64), np.asarray(raw["xi"], dtype=np.float64)
         G, F = np.asarray(raw["G"], dtype=np.float64), np.asarray(raw["F"], dtype=np.float64)
         E_cur, gnorm = float(raw["E"]), float(raw["gnorm"])
+        _check_gradient(raw, 1e-7)
         dens = self.radial_density_gaussian(phi, G)
         return {
             "E": E_cur,
@@ -915,7 +905,6 @@ class BeyondBogoliubovBosePolaron:
             "state": (phi, xi),
             "rho_r": dens["rho_r"],
             "dN_dR": dens["dN_dR"],
-            "converged": bool(raw["converged"]) or (gnorm < 1e-4 * max(1.0, abs(E_cur))),
             "iters": int(raw["iters"]),
             "gnorm": gnorm,
             "branch": branch,
@@ -923,43 +912,6 @@ class BeyondBogoliubovBosePolaron:
         }
 
     # --- Solver 3: Exact 0/1/2-excitation correlated superposition (DE / Chevy-2) ---
-
-    def de_matvec(self, b0: float, b1: np.ndarray, a2: np.ndarray) -> tuple[float, np.ndarray, np.ndarray]:
-        r"""Exact symmetric matrix-free Hamiltonian action $H |\mathrm{DE}\rangle$ on $(\beta_0, \beta_k, \alpha^{(\ell)}_{kq})$ (`2306.09075` Eqs. 89–91)."""
-        Vk2 = self.V_BB_k_UB if self.hybrid_born else self.V_BB_k_U
-        eps_u = (2.0 if self.hybrid_born else 1.0) * self.n0 * Vk2
-        sqrt_m = np.sqrt(self.mult)
-
-        out0 = self.E0 * float(b0) + float(np.dot(self.f_vec, b1))
-        out1 = self.E0 * b1 + self.f_vec * float(b0) + (self.h1[0] @ b1) + eps_u * b1 + math.sqrt(2.0) * (a2[0] @ self.f_vec)
-        ha = np.matmul(self.h1 + np.broadcast_to(np.diag(eps_u), (self.l_max + 1, self.Nk, self.Nk)), a2)
-        out2 = self.E0 * a2 + ha + np.swapaxes(ha, -1, -2)
-        out2[0] += (math.sqrt(2.0) * 0.5) * (np.outer(self.f_vec, b1) + np.outer(b1, self.f_vec))
-
-        if not self.hybrid_born:
-            out0 += (self.n0 / math.sqrt(2.0)) * float(np.sum(sqrt_m[:, None] * Vk2[None] * np.diagonal(a2, axis1=1, axis2=2)))
-            idx_k = np.arange(self.Nk)
-            out2[:, idx_k, idx_k] += (self.n0 / math.sqrt(2.0)) * float(b0) * sqrt_m[:, None] * Vk2[None]
-        if self.l_max >= 1:
-            ls = np.arange(self.l_max, dtype=np.float64)
-            c_l = ((ls + 1.0) / np.sqrt((2 * ls + 1.0) * (2 * ls + 3.0)))[:, None, None] * self.kk_M[None]
-            out2[:-1] -= c_l * a2[1:]
-            out2[1:] -= c_l * a2[:-1]
-
-        Tt = np.swapaxes(self.T, -1, -2)
-        a2_r = np.matmul(np.matmul(self.T, a2), Tt)
-        pref3 = 2.0 * math.pi * math.sqrt(2.0 * self.n0) * (self.U_B if self.hybrid_born else self.U)
-        if pref3 != 0.0:
-            Kl = self.K_unit[: self.l_max + 1]
-            b1_r = self.T_phi @ b1
-            out1 = out1 + self.T_phi.T @ (pref3 * np.sum(sqrt_m[:, None, None] * Kl * a2_r, axis=(0, 2)))
-            g_a2r = 0.5 * pref3 * sqrt_m[:, None, None] * Kl * (b1_r[None, :, None] + b1_r[None, None, :])
-        else:
-            g_a2r = np.zeros_like(a2_r)
-        if self.U != 0.0:
-            g_a2r = g_a2r + self.U * np.einsum("lmab,mab->lab", self.W_DE_unit, a2_r)
-        out2 = out2 + np.matmul(np.matmul(Tt, g_a2r), self.T)
-        return out0, out1, 0.5 * (out2 + np.swapaxes(out2, -1, -2))
 
     def _pack_de_result(
         self,
@@ -1000,17 +952,18 @@ class BeyondBogoliubovBosePolaron:
         max_iter: int = 120,
         tol: float = 1e-9,
     ) -> dict[str, float | bool | int | np.ndarray]:
-        r"""Solve the 0/1/2-excitation correlated superposition via diagonally preconditioned Davidson.
+        r"""Solve the 0/1/2-excitation correlated superposition by LOBPCG (`geometry.krylov.eigsh`).
 
-        Uses diagonal preconditioning because the continuum 2-boson kinetic diagonal
-        $k_i^2/(2\mu_r) + k_j^2/(2\mu_r)$ spans $\sim 7$ decades while the polaron
-        binding gap can be $O(10^{-4})$.
+        The continuum two-boson kinetic energies span about seven decades while the polaron
+        binding gap can be $O(10^{-4})$, so the iteration is preconditioned by the
+        inverse of the Hamiltonian without boson-boson coupling.
+        Stops at residual norm `tol` or after about `max_iter` operator products; check
+        `converged`. The returned `vec` continues an unfinished run as `init_vec`.
         """
         Nk, L1 = self.Nk, self.l_max + 1
         q_fac = 2.0 if self.hybrid_born else 1.0
         Vk2 = self.V_BB_k_UB if self.hybrid_born else self.V_BB_k_U
         eps_k = self.k**2 / (2.0 * self.mu_r) + q_fac * self.n0 * Vk2
-        diag_h = np.diagonal(self.h1, axis1=1, axis2=2) + q_fac * self.n0 * Vk2[None]
 
         if sector == "single":
             H1_mat = self.E0 * np.eye(Nk) + self.h1[0] + np.diag(q_fac * self.n0 * Vk2)
@@ -1019,77 +972,32 @@ class BeyondBogoliubovBosePolaron:
                 float(evals[0]), 0.0, evecs[:, 0], np.zeros((L1, Nk, Nk), dtype=np.float64), converged=True, iters=1, rnorm=0.0
             )
 
-        D_flat = np.concatenate(
-            [np.array([self.E0]), self.E0 + diag_h[0], (self.E0 + diag_h[:, :, None] + diag_h[:, None, :]).ravel()]
-        )
-        pack = lambda b0, b1, a2: np.concatenate([np.array([b0], dtype=np.float64), b1, a2.ravel()])  # noqa: E731
+        def pack(b0, b1, a2):
+            return np.concatenate([[b0], b1, a2.ravel()])
 
-        def unpack(v: np.ndarray) -> tuple[float, np.ndarray, np.ndarray]:
-            a2 = v[1 + Nk :].reshape((L1, Nk, Nk))
-            return float(v[0]), v[1 : 1 + Nk], 0.5 * (a2 + np.swapaxes(a2, -1, -2))
-
-        def mv_full(v: np.ndarray) -> np.ndarray:
-            b0, b1, a2 = unpack(v)
-            if sector == "pair":
-                _, _, o2 = self.de_matvec(0.0, np.zeros(Nk, dtype=np.float64), a2)
-                return pack(0.0, np.zeros(Nk, dtype=np.float64), o2)
-            return pack(*self.de_matvec(b0, b1, a2))
-
-        def run_davidson(seeds: list[np.ndarray], pair_only: bool = False):
-            V_cols: list[np.ndarray] = []
-            for u in seeds:
-                u_w = u.copy()
-                if pair_only:
-                    u_w[: 1 + Nk] = 0.0
-                if V_cols:
-                    Vm = np.column_stack(V_cols)
-                    u_w -= Vm @ (Vm.T @ u_w)
-                nrm = float(np.linalg.norm(u_w))
-                if nrm > 1e-12:
-                    V_cols.append(u_w / nrm)
-            V_mat = np.column_stack(V_cols)
-            HV_mat = np.column_stack([mv_full(q) for q in V_cols])
-            E_cur, psi, rnorm, converged, iters = 0.0, V_mat[:, 0], float("inf"), False, 0
-            for it in range(max_iter):
-                iters = it + 1
-                H_sub = V_mat.T @ HV_mat
-                evals, evecs = np.linalg.eigh(0.5 * (H_sub + H_sub.T))
-                E_cur, c0 = float(evals[0]), evecs[:, 0]
-                psi = V_mat @ c0
-                res = HV_mat @ c0 - E_cur * psi
-                rnorm = float(np.linalg.norm(res))
-                if rnorm < tol * max(1.0, abs(E_cur)):
-                    converged = True
-                    break
-                denom = D_flat - E_cur
-                scale = max(1e-5, 1e-3 * abs(E_cur))
-                t = res / np.where(np.abs(denom) < scale, np.where(denom >= 0.0, scale, -scale), denom)
-                if pair_only:
-                    t[: 1 + Nk] = 0.0
-                t = pack(*unpack(t))
-                if V_mat.shape[1] >= 30:
-                    n_k = min(4, V_mat.shape[1])
-                    V_mat, HV_mat = V_mat @ evecs[:, :n_k], HV_mat @ evecs[:, :n_k]
-                for _ in range(2):
-                    t -= V_mat @ (V_mat.T @ t)
-                nt = float(np.linalg.norm(t))
-                if nt < 1e-14:
-                    converged = True
-                    break
-                t /= nt
-                V_mat, HV_mat = np.column_stack([V_mat, t]), np.column_stack([HV_mat, mv_full(t)])
-            return E_cur, psi, converged, iters, rnorm
+        def solve(seeds: list[np.ndarray], pair_only: bool = False):
+            p, W_DE, start = self._params_jax(), jnp.asarray(self.W_DE_unit), jnp.asarray(sum(seeds))
+            H = Partial(partial(_de_apply, pair_only=pair_only), p, W_DE)
+            start = _de_pack(*_de_unpack(start, p, pair_only))
+            energy = jnp.vdot(start, H(start)) / jnp.vdot(start, start)
+            modes = jnp.linalg.eigh(p.h1 + jnp.diag((2.0 if p.hybrid_born else 1.0) * p.n0 * p.Vk2))
+            M = Partial(partial(_de_precondition, pair_only=pair_only), p, modes, energy)
+            return eigsh(H, start, tol=tol, max_steps=max_iter, precondition=M)
 
         p2 = np.exp(-0.5 * (self.k * self.L_g) ** 2)
         a2_s = np.zeros((L1, Nk, Nk), dtype=np.float64)
         a2_s[0] = np.outer(p2, p2)
         if L1 > 1:
             a2_s[1] = 0.35 * np.outer(self.k * p2, self.k * p2)
-        v2 = np.zeros_like(D_flat)
+        v2 = np.zeros(1 + Nk + a2_s.size)
         v2[1 + Nk :] = a2_s.ravel() / max(float(np.linalg.norm(a2_s)), 1e-30)
 
+        def seeds(*vectors):
+            """Every seed at full weight, or as a small admixture to `init_vec`."""
+            return list(vectors) if init_vec is None else [init_vec, *(0.01 * v for v in vectors)]
+
         if sector == "pair":
-            E_cur, psi, converged, iters, rnorm = run_davidson([v2] if init_vec is None else [init_vec, v2], pair_only=True)
+            found = solve(seeds(v2), pair_only=True)
         elif self.n0 == 0.0:
             res_1 = self.solve_double_excitation(sector="single")
             res_2 = self.solve_double_excitation(sector="pair", max_iter=max_iter, tol=tol)
@@ -1101,18 +1009,20 @@ class BeyondBogoliubovBosePolaron:
                 0.0, 1.0, np.zeros(Nk, dtype=np.float64), np.zeros((L1, Nk, Nk), dtype=np.float64), converged=True, iters=1, rnorm=0.0
             )
         else:
-            v0, v1 = np.zeros_like(D_flat), np.zeros_like(D_flat)
+            v0, v1 = np.zeros_like(v2), np.zeros_like(v2)
             v0[0] = 1.0
             b1_s = -self.f_vec / np.maximum(eps_k, 1e-4)
             n1 = float(np.linalg.norm(b1_s))
             v1[1 : 1 + Nk] = (b1_s / n1) if n1 > 1e-14 else (p2 / float(np.linalg.norm(p2)))
-            seeds = [v0, v1, v2] if init_vec is None else [init_vec, v0, v1, v2]
-            E_cur, psi, converged, iters, rnorm = run_davidson(seeds, pair_only=False)
+            found = solve(seeds(v0, v1, v2))
 
-        b0, b1, a2 = unpack(psi)
-        if b0 < 0.0:
-            b0, b1, a2 = -b0, -b1, -a2
-        return self._pack_de_result(E_cur, b0, b1, a2, converged=converged, iters=iters, rnorm=rnorm, vec=pack(b0, b1, a2))
+        (energy, psi), rnorm = jax.device_get((found.value, found.residual))
+        psi = -psi if psi[0] < 0.0 else psi
+        a2 = psi[1 + Nk :].reshape(L1, Nk, Nk)
+        return self._pack_de_result(
+            energy, psi[0], psi[1 : 1 + Nk], a2,
+            converged=found.converged, iters=found.steps, rnorm=rnorm, vec=psi,
+        )  # fmt: skip
 
     def solve_all_ansatze(
         self,
@@ -1122,17 +1032,16 @@ class BeyondBogoliubovBosePolaron:
         gs_cluster_init: tuple[np.ndarray, np.ndarray] | None = None,
         include_cluster_branch: bool = False,
         de_init: np.ndarray | None = None,
-        gs_max_iter: int = 500,
         de_max_iter: int = 120,
     ) -> dict[str, dict]:
         """Solve Coherent, Correlated Gaussian, and 0/1/2-excitation DE side-by-side on the same basis & Hamiltonian."""
         out = {
             "CS": self.solve_coherent(mode=cs_mode),
-            "GS": self.solve_gaussian(init=gs_init, branch="polaron", max_iter=gs_max_iter),
+            "GS": self.solve_gaussian(init=gs_init, branch="polaron"),
             "DE": self.solve_double_excitation(init_vec=de_init, max_iter=de_max_iter),
         }
         if include_cluster_branch:
-            out["GS_cluster"] = self.solve_gaussian(init=gs_cluster_init, branch="cluster", max_iter=gs_max_iter)
+            out["GS_cluster"] = self.solve_gaussian(init=gs_cluster_init, branch="cluster")
         return out
 
 
