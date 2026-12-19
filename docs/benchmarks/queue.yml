@@ -184,6 +184,23 @@ runs:
     observables: [extrapolated energy, screening profiles]
     compare: Use `--cluster` to check the large-bath extrapolation and the collapse of the screening curves.
 
+  bravyi-lower-bound:
+    group: impurities
+    page: impurity-rank
+    anchor: bravyi-2017-fig-2
+    refs: [fig2]
+    needs: compute
+    target:
+      fermi_modes: 8–40 in steps of 4
+      interaction: [1, 8, 64]
+      lower_bound: semidefinite program of Sec. 5.4 with k = 4
+      gaussian_states: [1, 2]
+    baseline:
+      lower_bound: none, distances are to the lowest variational energy
+      gaussian_states: [1, 2, 3]
+    observables: [separation of upper and lower bounds on the ground energy]
+    compare: Compute the semidefinite lower bound and plot the separation for one and two Gaussian states. Check that the rank-2 separation stays below $2\times10^{-6}$.
+
   ashida-magnetization:
     group: resolution
     page: rydberg
@@ -422,6 +439,18 @@ runs:
     observables: [mean runtime]
     compare: Compare the timing bars and record differences in hardware and software.
 
+  bello-bath-table:
+    group: impurities
+    page: waveguide
+    anchor: bello-2019-table-s1
+    refs: [tables1]
+    needs: compute
+    target:
+      baths: [staggered cavity array, SSH, SSH with staggered energies, SSH with next-nearest neighbours]
+    baseline:
+      baths: SSH
+    observables: [Zak phase, edge states, middle bound-state energy, sublattice weights, response to disorder]
+    compare: Add the three other baths and check each Yes or No entry of the table for an emitter in the middle of the gap.
   gonzalez-tudela-lattice:
     group: resolution
     page: structured-bath
@@ -468,6 +497,46 @@ runs:
       momentum_cutoff: 20
     observables: [absorption spectrum]
     compare: Check that the first iteration gives the single-excitation spectrum of panel (a), then compare the converged map with panel (b).
+
+  shi-2016-weak-coupling-energies:
+    group: resolution
+    page: bound-state
+    anchor: shi-2016-fig-2
+    refs: [fig2]
+    needs: compute
+    target:
+      reference: DMRG or another solver that does not store the N-excitation sector
+      bath_sites: 1000
+      weakest_coupling_n3_negative_detuning: { measurement: n3-below, side: paper }
+      weakest_coupling_n4_resonant: { measurement: n4-resonant, side: paper }
+      weakest_coupling_n4_positive_detuning: { measurement: n4-above, side: paper }
+      weakest_coupling_n4_negative_detuning: { measurement: n4-below, side: paper }
+    baseline:
+      reference: exact diagonalization on a chain of half-width 10 ξ_g, T-matrix for N = 3 at Δ/J = 0.2
+      weakest_coupling_n3_negative_detuning: { measurement: n3-below, side: local }
+      weakest_coupling_n4_resonant: { measurement: n4-resonant, side: local }
+      weakest_coupling_n4_positive_detuning: { measurement: n4-above, side: local }
+      weakest_coupling_n4_negative_detuning: { measurement: n4-below, side: local }
+    observables: [binding energy]
+    compare: Add reference energies at the missing weak couplings, whose sectors are too large for exact diagonalization, and compare them with the ansatz lines.
+
+  shi-2016-weak-coupling-lengths:
+    group: resolution
+    page: bound-state
+    anchor: shi-2016-fig-3
+    refs: [fig3]
+    needs: compute
+    target:
+      reference: DMRG or another solver that does not store the N-excitation sector
+      bath_sites: 1000
+      weakest_coupling_n4_resonant: { measurement: n4-resonant, side: paper }
+      weakest_coupling_n5_resonant: { measurement: n5-resonant, side: paper }
+    baseline:
+      reference: exact diagonalization on a chain of half-width 10 ξ_g
+      weakest_coupling_n4_resonant: { measurement: n4-resonant, side: local }
+      weakest_coupling_n5_resonant: { measurement: n5-resonant, side: local }
+    observables: [localization lengths of both impurity states]
+    compare: Add reference lengths down to the weakest published coupling and check whether the ansatz stays about 1% short.
 
 checks:
   mochida-cutoff:
@@ -517,5 +586,27 @@ checks:
     observables: [transition points, order parameter profiles]
     compare: Tag each point as cached or new. Record both lead lengths for each transport run.
     tags: [size]
+
+  bello-subradiant-detuning:
+    page: waveguide
+    anchor: bello-2019-fig-5
+    refs: [fig5(B)]
+    needs: source
+    target:
+      two_emitter_detuning: original value behind Δ ≃ 1.65 J
+      candidate: 1.6514 J
+    observables: [transmission dip width, transparency frequency]
+    compare: Check whether the plotted detuning is the subradiant root 1.6514 J or the rounded 1.65 J.
+
+  bello-emitter-position:
+    page: waveguide
+    anchor: bello-2019-fig-s5
+    refs: [figs5(a-c)]
+    needs: source
+    target:
+      emitter_site: original
+      candidate: B sublattice of cell 19 of 40
+    observables: [oscillation period, photon density map]
+    compare: Identify the site meant by the middle of the bath and compare the oscillation period.
 
 questions: Each open question links to the comparison and the evidence needed to resolve it.

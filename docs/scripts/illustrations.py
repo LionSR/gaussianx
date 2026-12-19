@@ -723,6 +723,32 @@ def systems() -> Iterator[Illustration]:
         explanation="GaussianX integrates spin correlations outward from the impurity to estimate the size of the cloud.",
         note="With 122 electrons and exchange 0.75, the cloud contracts by 2.7% relative to the uncoupled case at the strongest coupling. The published discrete grid gives a larger change than the continuous integral used here.",
     )
+    source = "boson_impurity_bound/data/variational.csv"
+    coupling, five = columns(source, "Omega xi_g", N=5, Delta=0)
+    two = columns(source, "Omega xi_g", N=2, Delta=0)[1]
+    yield Illustration(
+        "bound-state",
+        "Bound bosons",
+        "How far do bound bosons spread?",
+        "The bound cloud widens as the coupling weakens.",
+        "Infinite chain · resonant impurity",
+        source,
+        Plot(
+            np.array([coupling, five, two]),
+            "Coupling Ω (hopping units)",
+            "Cloud size (sites)",
+            (0, 0.25, 0.5, 0.75, 1, 1.25),
+            (1, 10, 100),
+            ("5 excitations", "2 excitations"),
+            log_y=True,
+        ),
+        (("Impurity", 100, 17), ("Bound bosons", 36, 44)),
+        "1512.07238",
+        result=Result("Fig. 3a", "shi-2016-fig-3"),
+        motivation="An impurity can trap several lattice bosons in a cloud around itself.",
+        explanation="The cloud size is the root-mean-square distance of the bosons from the impurity when it is in its lower state.",
+        note="The curves use the two-mode ansatz of the paper on an infinite chain with the impurity resonant with the band edge. Both follow Ω to the power −2/3. Exact diagonalization on finite chains gives sizes 1% to 2% larger.",
+    )
     source = "cavity_ferroelectric/fig6_cavity_bands.csv"
     yield Illustration(
         "ferroelectric",
@@ -1153,6 +1179,32 @@ def systems() -> Iterator[Illustration]:
         motivation="Cutting a two-dimensional state reveals how distant sites interact along the boundary.",
         explanation="Each curve starts at one because we divide by its own nearest-neighbor value.",
         note="We compare hopping along the edge with correlations along an axis in the bulk. The bulk grid is 512 × 512 versus 2,000 × 2,000 in the paper. The edge has 4,096 sites versus 20,000.",
+    )
+
+    source = "topological_wqed/data/fig2.npz"
+    with np.load(BENCH / source, allow_pickle=False) as data:
+        decay = np.vstack([data["t"], data["pop"][[1, 4]]])[:, ::5]
+    yield Illustration(
+        "waveguide",
+        "Topological waveguide",
+        "Can a band gap keep an atom excited?",
+        "The atom keeps about 86% of its excitation with a wide gap and 31% with a narrow one.",
+        "One emitter · dimerized chain",
+        source,
+        Plot(
+            decay,
+            "Time (inverse hopping)",
+            "Excited-state probability",
+            (0, 25, 50, 75, 100),
+            (0, 0.25, 0.5, 0.75, 1),
+            ("Gap 2 J", "Gap 0.2 J"),
+        ),
+        (("Emitter", 48, 22), ("Trapped photon", 88, 54)),
+        "1811.04390",
+        result=Result("Fig. 2", "bello-2019-fig-2"),
+        motivation="A photon that cannot propagate stays bound to the atom.",
+        explanation="Each curve levels off at the share of the excitation that stays with the atom. The rest is the trapped photon.",
+        note="The emitter sits in the middle of the gap of a chain with alternating hopping J(1 ± δ) and couples to one site with strength 0.4 J. The curves are for δ = 0.5 and δ = 0.05 on a ring of 512 unit cells. The long-time probability is (1 + g²/(4J²δ))⁻².",
     )
 
     source = "gauged_gfpeps/data/matter_gauge.npz"
