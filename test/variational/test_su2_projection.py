@@ -6,12 +6,14 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from gaussianx import fock
 from gaussianx.models.hubbard_fed import (
     HubbardFEDSpec,
     fed_projected_observables,
     greedy_fed_hubbard,
     slater_s2_expectation,
 )
+from gaussianx.operator import fermion_quadratic_word
 from gaussianx.vqs import SlaterKet, SpinSlater, project_su2_spin, space_group_irrep
 import pytest
 
@@ -71,6 +73,34 @@ def test_projected_determinants_have_exact_total_spin(reference):
         for S in (0.0, 1.0):
             projected = project_su2_spin(state, S=S, M=0.0, **quadrature)
             np.testing.assert_allclose(slater_s2_expectation(projected), S * (S + 1.0), atol=1e-12)
+
+
+def test_spin_projector_components_match_exact_diagonalization():
+    r"""$\hat P^S_{MK}$ takes the $S^z = K$ component of a spinor determinant to $S^z = M$, with its phase."""
+    with jax.enable_x64():
+        space = fock.FermionFock(4, 2)  # two sites, two electrons, down orbitals first
+        one = np.eye(2)
+
+        def dense(h_spin):
+            return np.asarray(fock.to_dense(fermion_quadratic_word(jnp.asarray(np.kron(h_spin, one))), space))
+
+        Sz = dense(np.diag([-0.5, 0.5]))
+        Sx = dense(np.array([[0.0, 0.5], [0.5, 0.0]]))
+        Sy = dense(np.array([[0.0, 0.5j], [-0.5j, 0.0]]))
+        lower = Sx - 1j * Sy
+        w, v = np.linalg.eigh(Sx @ Sx + Sy @ Sy + Sz @ Sz + 10.0 * Sz)
+        triplet_up = v[:, np.isclose(w, 12.0)]  # S = 1, S^z = 1
+        P_11 = triplet_up @ triplet_up.conj().T
+
+        rng = np.random.default_rng(3)
+        U, _ = np.linalg.qr(rng.normal(size=(4, 2)) + 1j * rng.normal(size=(4, 2)))
+        ket = SlaterKet(orbitals=jnp.asarray(U))
+        psi = np.asarray(fock.state_vector(ket, space))
+        for M, exact in ((1.0, P_11 @ psi), (0.0, lower @ P_11 @ psi / np.sqrt(2.0))):
+            proj = project_su2_spin(ket, S=1.0, M=M, K=1.0, n_beta=4)
+            image = fock.state_vector(proj, space, normalize=False)
+            assert np.linalg.norm(exact) > 0.1
+            np.testing.assert_allclose(image, exact, atol=1e-13)
 
 
 @pytest.mark.parametrize("ansatz", ["uhf", "ghf"])

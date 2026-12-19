@@ -86,6 +86,11 @@ class Minimum(NamedTuple):
     steps: Array  # accepted line searches
     converged: Array  # gradient <= gtol
 
+    def checked(self) -> "Minimum":
+        """Return this result, or raise `RuntimeError` if it did not converge; see `SolveResult.checked`."""
+        self.to_result().checked()
+        return self
+
     def to_result(self, aux: Any = None) -> SolveResult:
         """Convert to unified `SolveResult`."""
         return SolveResult(
@@ -624,6 +629,38 @@ def fixed_point(
     return damped_iteration(
         correction, x0, *args, mixing=mixing, tol=tol, max_steps=max_steps
     )
+
+
+def start_sensitivity(solve, start, *, rtol: float = 1e-12, seed: int = 0):
+    """Rerun `solve(start)` from a slightly moved start and return how far each output moves.
+
+    Every real or complex leaf of the PyTree `start` gets Gaussian noise of size
+    `rtol` times its largest entry (`rtol` itself for a zero leaf), but at least
+    four units of rounding; integer leaves stay as they are. The result has the
+    structure of the output of `solve`, with the largest absolute change of each
+    array leaf. `solve` is any Python callable, called twice on the host.
+
+    A converged, unique solution moves by about the solver tolerance. A large
+    change marks an unconverged run or a choice between degenerate solutions, so
+    compare the energy and the order parameter separately.
+    """
+    leaves, treedef = jax.tree.flatten(start)
+    keys = jax.random.split(jax.random.key(seed), max(len(leaves), 1))
+
+    def move(leaf, key):
+        leaf = jnp.asarray(leaf)
+        if not jnp.issubdtype(leaf.dtype, jnp.inexact):
+            return leaf
+        size = jnp.max(jnp.abs(leaf), initial=0)
+        step = max(rtol, 4 * float(jnp.finfo(leaf.dtype).eps)) * jnp.where(size > 0, size, 1)
+        return leaf + step * jax.random.normal(key, leaf.shape, leaf.dtype)
+
+    moved = jax.tree.unflatten(treedef, map(move, leaves, keys))
+
+    def change(a, b):
+        return float(np.max(np.abs(1.0 * np.asarray(a) - 1.0 * np.asarray(b)), initial=0))
+
+    return jax.tree.map(change, solve(start), solve(moved))
 
 
 def least_squares(

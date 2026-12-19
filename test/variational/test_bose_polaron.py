@@ -310,6 +310,27 @@ def test_landau_bose_polaron_2306_09075():
         assert -0.105 < cp["inv_a_crit"] < -0.095
 
 
+def test_critical_cluster_coupling_tends_to_the_trimer_threshold():
+    """As <N> -> 0 the squeezed cluster is one boson pair, so a_c tends to the exact three-body a_- linearly in <N>."""
+    with jax.enable_x64():
+        grid = bp.SphericalMomentumGrid.piecewise_gauss_legendre(
+            cutoff=1.0, breakpoints=(0.0, 1e-4, 1e-3, 1e-2, 0.05, 0.2, 0.5, 1.0), n_per_segment=5
+        )
+        trimer = bp.efimov_trimer_threshold(6.0 / 133.0, grid, l_max=6)["a_minus_Lambda"]
+        a1, xi = bp.vacuum_cluster_critical_a(6.0 / 133.0, 0.02, grid)
+        a2, _ = bp.vacuum_cluster_critical_a(6.0 / 133.0, 0.01, grid, init_xi=xi)
+        assert a1 > a2 > trimer
+        np.testing.assert_allclose(2.0 * a2 - a1, trimer, rtol=0, atol=1e-3)
+
+
+def test_unfinished_gaussian_polaron_raises():
+    """An iteration cap below convergence must not return a state: Z and Delta N are linear in the gradient."""
+    with jax.enable_x64():
+        model = bp.BeyondBogoliubovBosePolaron.create(6.0 / 133.0, -0.2, 1e-5, 1.5, n_grid=12, l_max=1)
+        with pytest.raises(RuntimeError, match="Not converged"):
+            model.solve_gaussian(max_iter=5)
+
+
 def test_unified_numerov_scattering_length_consistency():
     """Verify unified `_numerov.gaussian_scattering_length` matches Born limit and exact reciprocity."""
     # Weak-coupling Born limit for u'' = alpha exp(-x^2) u: a / L = (sqrt(pi) / 4) * alpha + O(alpha^2).

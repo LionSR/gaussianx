@@ -55,6 +55,7 @@ class DMRGResult:
     energy: float
     mps: Any
     max_bond: int
+    converged: bool  # last sweep changed the energy by less than `tol`
 
 
 def solve_dmrg2(
@@ -126,7 +127,7 @@ def solve_dmrg2(
         H_mat = 0.5 * (H_mat + H_mat.conj().T)
         evals, evecs = np.linalg.eigh(H_mat)
         psi1 = qtn.MatrixProductState([evecs[:, 0]], shape="lrp")
-        return DMRGResult(energy=float(np.real(evals[0])), mps=psi1, max_bond=1)
+        return DMRGResult(energy=float(np.real(evals[0])), mps=psi1, max_bond=1, converged=True)
     if N == 2:
         dims = [int(H_mpo.phys_dim(i)) for i in range(2)]
         H_mat = np.asarray(H_mpo.to_dense())
@@ -143,6 +144,7 @@ def solve_dmrg2(
             energy=float(np.real(evals[0])),
             mps=psi2,
             max_bond=int(psi2.max_bond()),
+            converged=True,
         )
 
     is_cplx = any(np.iscomplexobj(t.data) for t in H_mpo.tensors)
@@ -185,7 +187,7 @@ def solve_dmrg2(
     dmrg.opts["local_eig_tol"] = loc_tol
     dmrg.opts["local_eig_ncv"] = int(local_eig_ncv)
     dmrg.opts["default_sweep_sequence"] = "RL"
-    dmrg.solve(
+    converged = dmrg.solve(
         tol=float(tol),
         max_sweeps=int(max_sweeps),
         sweep_sequence="RL",
@@ -203,6 +205,7 @@ def solve_dmrg2(
         energy=float(np.real(dmrg.energy)),
         mps=psi,
         max_bond=int(psi.max_bond()),
+        converged=bool(converged),
     )
 
 

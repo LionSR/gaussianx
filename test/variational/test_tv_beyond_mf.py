@@ -88,7 +88,8 @@ def test_variance_flow_lowers_variance_at_fixed_energy():
         E0, _ = tv_energy_and_mf(P0, adj, J=spec.J, V=spec.V)
         var0 = float(tv_variance_pure(P0, adj, edges, J=spec.J, V=spec.V))
 
-        P_opt, var_opt, E_opt = minimize_variance_flow(P0, spec, max_steps=150)
+        opt = minimize_variance_flow(P0, spec, max_steps=150)
+        P_opt, var_opt, E_opt = opt.value, opt.objective, opt.aux["energy"]
         assert abs(float(E_opt) - float(E0)) < 1e-9
         assert float(var_opt) < 0.7 * var0
         # Purity preserved
