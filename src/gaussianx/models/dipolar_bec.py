@@ -48,7 +48,7 @@ from jax import Array
 
 from .. import minimizers
 from ..geometry.tangent import symmetric_function
-from ..quadrature import QuadratureGrid
+from ..quadrature import QuadratureGrid, parity_bases
 
 
 # ---------------------------------------------------------------------------
@@ -288,15 +288,7 @@ class CylindricalDipolarGrid:
         K_z_full = (Fz.conj().T @ np.diag(0.5 * (kz_d ** 2)) @ Fz).real
         K_z_full = 0.5 * (K_z_full + K_z_full.T)
 
-        P_even = np.zeros((nz, nzh), dtype=np.float64)
-        P_odd = np.zeros((nz, nzh), dtype=np.float64)
-        inv_rt2 = 1.0 / math.sqrt(2.0)
-        for l_idx in range(nzh):
-            P_even[nzh + l_idx, l_idx] = inv_rt2
-            P_even[nzh - 1 - l_idx, l_idx] = inv_rt2
-            P_odd[nzh + l_idx, l_idx] = inv_rt2
-            P_odd[nzh - 1 - l_idx, l_idx] = -inv_rt2
-
+        P_even, P_odd = parity_bases(nz)
         eval_z0_e = (np.sum(Fz, axis=0).real / math.sqrt(nz * dz)) @ P_even
         K_z_e = 0.5 * (P_even.T @ K_z_full @ P_even + (P_even.T @ K_z_full @ P_even).T)
         K_z_o = 0.5 * (P_odd.T @ K_z_full @ P_odd + (P_odd.T @ K_z_full @ P_odd).T)
@@ -374,14 +366,7 @@ class CylindricalDipolarGrid:
         Fz = np.exp(-1j * np.outer(kz, z_full)) / math.sqrt(nz)
         # Continuous reconstruction: f(z) = (1 / sqrt(nz * dz)) sum_k exp(i kz z) (Fz @ f_dvr)[k]
         rec = (np.exp(1j * np.outer(z_arr, kz)) @ Fz).real / math.sqrt(nz * self.dz)
-        P_even = np.zeros((nz, self.Nz_half), dtype=np.float64)
-        P_odd = np.zeros((nz, self.Nz_half), dtype=np.float64)
-        inv_rt2 = 1.0 / math.sqrt(2.0)
-        for l_idx in range(self.Nz_half):
-            P_even[self.Nz_half + l_idx, l_idx] = inv_rt2
-            P_even[self.Nz_half - 1 - l_idx, l_idx] = inv_rt2
-            P_odd[self.Nz_half + l_idx, l_idx] = inv_rt2
-            P_odd[self.Nz_half - 1 - l_idx, l_idx] = -inv_rt2
+        P_even, P_odd = parity_bases(nz)
         return rec @ P_even, rec @ P_odd
 
 

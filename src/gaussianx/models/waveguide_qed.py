@@ -146,113 +146,9 @@ class WaveguideQEDState:
 # ---------------------------------------------------------------------------
 
 
-def sinc_dvr_grid(n_grid: int, x_max: float | Array) -> tuple[Array, Array, Array]:
-    r"""Colbert–Miller sinc-DVR 1D coordinate grid, momentum $\hat{P}$, and $\hat{P}^2$.
-
-    Uses an equally spaced grid on $[-x_{\max}, x_{\max}]$ with spacing $\Delta x$.
-    Matrix elements in the sinc-DVR basis are exact:
-
-    $$
-    (\hat{P}^2)_{ij} = \begin{cases}
-      \frac{\pi^2}{3 \Delta x^2}, & i = j, \\
-      \frac{2 (-1)^{i - j}}{\Delta x^2 (i - j)^2}, & i \neq j,
-    \end{cases}
-    \qquad
-    (\hat{P})_{ij} = \begin{cases}
-      0, & i = j, \\
-      \frac{-i (-1)^{i - j}}{\Delta x (i - j)}, & i \neq j.
-    \end{cases}
-    $$
-    """
-    n_int = int(n_grid)
-    if n_int < 3:
-        raise ValueError(f"sinc_dvr_grid requires n_grid >= 3, got {n_grid}.")
-    xm = jnp.asarray(x_max)
-    xs = jnp.linspace(-xm, xm, n_int)
-    dx = xs[1] - xs[0]
-    idx = jnp.arange(n_int)
-    diff = idx[:, None] - idx[None, :]
-    sgn = jnp.where((diff % 2) == 0, 1.0, -1.0)
-    d_safe = jnp.where(diff == 0, 1.0, diff.astype(xs.dtype))
-    p2_op = jnp.where(
-        diff == 0,
-        (jnp.pi**2) / (3.0 * dx**2),
-        2.0 * sgn / (dx**2 * d_safe**2),
-    )
-    p_op = jnp.where(
-        diff == 0,
-        0.0j,
-        -1j * sgn / (dx * d_safe),
-    )
-    return xs, p_op, p2_op
-
-
-def _parity_projectors(n_grid: int) -> tuple[Array, Array]:
-    r"""Orthonormal even and odd reflection-parity subspaces on a symmetric grid."""
-    if n_grid % 2 == 1:
-        c = (n_grid - 1) // 2
-        p_even = np.zeros((n_grid, c + 1), dtype=np.float64)
-        p_even[c, 0] = 1.0
-        p_odd = np.zeros((n_grid, c), dtype=np.float64)
-        inv_s2 = 1.0 / math.sqrt(2.0)
-        for j in range(1, c + 1):
-            p_even[c + j, j] = inv_s2
-            p_even[c - j, j] = inv_s2
-            p_odd[c + j, j - 1] = inv_s2
-            p_odd[c - j, j - 1] = -inv_s2
-    else:
-        c = n_grid // 2
-        p_even = np.zeros((n_grid, c), dtype=np.float64)
-        p_odd = np.zeros((n_grid, c), dtype=np.float64)
-        inv_s2 = 1.0 / math.sqrt(2.0)
-        for j in range(c):
-            p_even[c + j, j] = inv_s2
-            p_even[c - 1 - j, j] = inv_s2
-            p_odd[c + j, j] = inv_s2
-            p_odd[c - 1 - j, j] = -inv_s2
-    return jnp.asarray(p_even), jnp.asarray(p_odd)
-
-
-def _solve_symmetric_matter_1d(
-    p2_op: Array,
-    V_diag: Array,
-    m_eff: Array,
-    n_states: int,
-) -> tuple[Array, Array, Array]:
-    r"""Diagonalize $\hat{P}^2 / (2 m_{\mathrm{eff}}) + V(Q)$ preserving exact $\mathbb{Z}_2$ parity.
-
-    By the 1D Sturm–Liouville oscillation theorem for symmetric confining
-    potentials, even and odd eigenvalues strictly interleave
-    ($E_0^+ < E_0^- < E_1^+ < E_1^- < \dots$). Explicit interleaving keeps
-    parity indices strictly deterministic even in the ESC limit where
-    tunneling splittings fall below `float64` machine precision.
-    """
-    n_grid = int(V_diag.shape[0])
-    H_full = 0.5 * p2_op / m_eff + jnp.diag(V_diag)
-    p_even, p_odd = _parity_projectors(n_grid)
-    H_e = p_even.T @ H_full @ p_even
-    H_o = p_odd.T @ H_full @ p_odd
-    ev_e, U_e = jnp.linalg.eigh(0.5 * (H_e + H_e.T))
-    ev_o, U_o = jnp.linalg.eigh(0.5 * (H_o + H_o.T))
-    states_e = p_even @ U_e
-    states_o = p_odd @ U_o
-
-    k = min(int(n_states), int(ev_e.shape[0] + ev_o.shape[0]))
-    n_e = min((k + 1) // 2, int(ev_e.shape[0]))
-    n_o = min(k - n_e, int(ev_o.shape[0]))
-
-    ev_out = jnp.zeros((n_e + n_o,), dtype=ev_e.dtype)
-    ev_out = ev_out.at[0 : 2 * n_e : 2].set(ev_e[:n_e])
-    ev_out = ev_out.at[1 : 2 * n_o : 2].set(ev_o[:n_o])
-
-    st_out = jnp.zeros((n_grid, n_e + n_o), dtype=states_e.dtype)
-    st_out = st_out.at[:, 0 : 2 * n_e : 2].set(states_e[:, :n_e])
-    st_out = st_out.at[:, 1 : 2 * n_o : 2].set(states_o[:, :n_o])
-
-    par_out = jnp.zeros((n_e + n_o,), dtype=jnp.int32)
-    par_out = par_out.at[0 : 2 * n_e : 2].set(1)
-    par_out = par_out.at[1 : 2 * n_o : 2].set(-1)
-    return ev_out, st_out, par_out
+def _matter_states(p2_op: Array, potential: Array, mass: Array, n_states: int) -> tuple[Array, Array]:
+    r"""Lowest eigenpairs of $\hat{P}^2 / (2m) + V(Q)$ for a symmetric potential, alternately even and odd."""
+    return quadrature.parity_eigh(0.5 * p2_op / mass + jnp.diag(potential), n_states)
 
 
 def waveguide_effective_potential(
@@ -757,7 +653,7 @@ def _coulomb_photon_observables_from_ad(
     O_mat: Array,
     xi_n: Array,
     U_m: Array,
-    p_op: Array,
+    ddx: Array,
     p2_op: Array,
     bf: fock.BosonFock | None,
 ) -> tuple[Array, Array, Array, Array]:
@@ -771,7 +667,7 @@ def _coulomb_photon_observables_from_ad(
     S_pn = O_mat * sh
     d_p = (C_pn - S_pn) @ xi_n
 
-    p_im_m = U_m.T @ (jnp.imag(p_op) @ U_m)
+    p_im_m = -U_m.T @ ddx @ U_m
     p2_m = U_m.T @ (p2_op @ U_m)
 
     if bf is None or psi_full_mat.shape[1] == 1:
@@ -850,7 +746,7 @@ def solve_waveguide_qed_ground(
     m_eff = ad["m_eff"]
     zp = ad["zero_point_shift"] if include_zp_shift else jnp.zeros_like(m_eff)
 
-    xs, p_op, p2_op = sinc_dvr_grid(int(n_grid), float(x_max))
+    xs, p2_op, ddx = quadrature.sinc_dvr(int(n_grid), float(x_max))
     c0, c2, c4 = _potential_coeffs(params)
 
     if optimize_polaron and int(n_photon_cutoff) == 0:
@@ -864,7 +760,7 @@ def solve_waveguide_qed_ground(
             v0_x, _, _, _, _ = _quartic_veff_derivatives(
                 xs, c0, c2, c4, jnp.sum(xi_vec * xi_vec)
             )
-            ev_x, _, _ = _solve_symmetric_matter_1d(p2_op, v0_x, m_var, 1)
+            ev_x, _ = _matter_states(p2_op, v0_x, m_var, 1)
             return ev_x[0] + zp
 
         sol = minimizers.lbfgs(_polaron_energy, xi_n, gtol=1e-11, max_steps=100)
@@ -885,8 +781,9 @@ def solve_waveguide_qed_ground(
     v0, v1_eff, _, _, _ = _quartic_veff_derivatives(xs, c0, c2, c4, xi_sq)
     v1_bare = 2.0 * c2 * xs + 4.0 * c4 * (xs**3)
 
-    e_m, U_m, par_m = _solve_symmetric_matter_1d(p2_op, v0, m_eff, int(alpha_cutoff))
+    e_m, U_m = _matter_states(p2_op, v0, m_eff, int(alpha_cutoff))
     ac = int(e_m.shape[0])
+    parities = 1 - 2 * (jnp.arange(ac, dtype=jnp.int32) % 2)  # state i has parity (-1)^i
     delta_g = e_m[1] - e_m[0] if ac >= 2 else jnp.zeros_like(e_m[0])
 
     if ac >= 2:
@@ -913,7 +810,7 @@ def solve_waveguide_qed_ground(
         k = min(int(n_eig), int(sel_m.shape[0]))
         psi0_mat = jnp.zeros((ac, 1), dtype=jnp.float64).at[state_idx, 0].set(1.0)
         n_ad, n_coul, occ_ad, occ_coul = _coulomb_photon_observables_from_ad(
-            psi0_mat, params, Om, O_mat, xi_n, U_m, p_op, p2_op, None
+            psi0_mat, params, Om, O_mat, xi_n, U_m, ddx, p2_op, None
         )
         return WaveguideQEDState(
             params=params,
@@ -927,7 +824,7 @@ def solve_waveguide_qed_ground(
             d_eff=d_eff,
             matter_energies=e_m,
             matter_states=U_m,
-            matter_parities=par_m,
+            matter_parities=parities,
             x_grid=xs,
             delta_g=delta_g,
             g_tilde_n=g_tilde_primary,
@@ -960,7 +857,7 @@ def solve_waveguide_qed_ground(
         psi0_full_mat = psi0_full.reshape(ac, n_ph)
 
     n_ad, n_coul, occ_ad, occ_coul = _coulomb_photon_observables_from_ad(
-        psi0_full_mat, params, Om, O_mat, xi_n, U_m, p_op, p2_op, bf
+        psi0_full_mat, params, Om, O_mat, xi_n, U_m, ddx, p2_op, bf
     )
 
     return WaveguideQEDState(
@@ -975,7 +872,7 @@ def solve_waveguide_qed_ground(
         d_eff=d_eff,
         matter_energies=e_m,
         matter_states=U_m,
-        matter_parities=par_m,
+        matter_parities=parities,
         x_grid=xs,
         delta_g=delta_g,
         g_tilde_n=g_tilde_primary,
@@ -1018,12 +915,12 @@ def solve_waveguide_coulomb_reference(
     if frame_key not in ("coulomb", "dipole"):
         raise ValueError(f"Unknown frame {frame!r}; expected 'coulomb', 'dipole', or 'pzw'.")
 
-    xs, p_op, p2_op = sinc_dvr_grid(int(n_grid), float(x_max))
+    xs, p2_op, ddx = quadrature.sinc_dvr(int(n_grid), float(x_max))
     c0, c2, c4 = _potential_coeffs(params)
     v_bare = c0 + c2 * (xs * xs) + c4 * (xs**4)
     g_tot_sq = jnp.sum(params.g_k * params.g_k)
     v_ref = v_bare + (params.mass * g_tot_sq * xs * xs if frame_key == "dipole" else 0.0)
-    e_m, U_m, _ = _solve_symmetric_matter_1d(p2_op, v_ref, params.mass, int(alpha_cutoff))
+    e_m, U_m = _matter_states(p2_op, v_ref, params.mass, int(alpha_cutoff))
     ac = int(e_m.shape[0])
 
     M = int(params.omega_k.shape[0])
@@ -1049,7 +946,7 @@ def solve_waveguide_coulomb_reference(
     if frame_key == "coulomb":
         # -q/m P A -> P_im (A_d - A_a) (real symmetric!)
         # q^2/(2m) A^2 = (m/2) (-(A_d - A_a)^2) -> normal-ordered: m/2 (-A_d^2 + 2 A_d A_a - A_a^2 + sum coeff_a^2)
-        p_im_m = U_m.T @ (jnp.imag(p_op) @ U_m)
+        p_im_m = -U_m.T @ ddx @ U_m
         sum_c2 = jnp.sum((params.g_k**2) / (params.mass * params.omega_k))
         A2_op = 0.5 * params.mass * (
             -(A_d @ A_d) + 2.0 * (A_d @ A_a) - (A_a @ A_a) + sum_c2 * I_p
@@ -1142,12 +1039,12 @@ def solve_waveguide_two_level_models(
 
     # 3. Bare Coulomb-gauge Jaynes-Cummings (Eqs. 57–59)
     xs = state.x_grid
-    _, p_op, p2_op = sinc_dvr_grid(int(xs.shape[0]), jnp.max(jnp.abs(xs)))
+    _, p2_op, ddx = quadrature.sinc_dvr(xs.shape[0], jnp.max(jnp.abs(xs)))
     c0, c2, c4 = _potential_coeffs(params)
     v_bare = c0 + c2 * (xs * xs) + c4 * (xs**4)
-    e_b, U_b, _ = _solve_symmetric_matter_1d(p2_op, v_bare, params.mass, 2)
+    e_b, U_b = _matter_states(p2_op, v_bare, params.mass, 2)
     Delta_0 = e_b[1] - e_b[0]
-    dq_12 = jnp.abs(jnp.vdot(U_b[:, 0], (1j * p_op) @ U_b[:, 1]))
+    dq_12 = jnp.abs(jnp.vdot(U_b[:, 0], ddx @ U_b[:, 1]))
     x_wc = 1.0 / jnp.sqrt(params.mass * params.omega_c)
     g_coul_k = params.g * x_wc * params.mode_weights * dq_12
     H_jc_c = jnp.zeros((M + 1, M + 1), dtype=Om.dtype)
@@ -1256,11 +1153,11 @@ def waveguide_single_photon_scattering(
     phase_ad = jnp.angle(t_ad)
 
     # Bare Coulomb-gauge RWA / Wigner-Weisskopf comparison
-    _, p_op, p2_op = sinc_dvr_grid(int(xs.shape[0]), jnp.max(jnp.abs(xs)))
+    _, p2_op, ddx = quadrature.sinc_dvr(xs.shape[0], jnp.max(jnp.abs(xs)))
     v_bare = c0 + c2 * (xs * xs) + c4 * (xs**4)
-    e_b, U_b, _ = _solve_symmetric_matter_1d(p2_op, v_bare, m, 2)
+    e_b, U_b = _matter_states(p2_op, v_bare, m, 2)
     Delta_0 = e_b[1] - e_b[0]
-    dq_12 = jnp.abs(jnp.vdot(U_b[:, 0], (1j * p_op) @ U_b[:, 1]))
+    dq_12 = jnp.abs(jnp.vdot(U_b[:, 0], ddx @ U_b[:, 1]))
     Gamma_ww = (2.0 * jnp.pi * (g**2) * (dq_12**2) * rho0) / (m * wc)
     S_rwa = ((w - Delta_0) - 0.5j * Gamma_ww) / ((w - Delta_0) + 0.5j * Gamma_ww)
     t_rwa = 0.5 * (1.0 + S_rwa)
@@ -1337,15 +1234,15 @@ def evolve_waveguide_quench(
     m_eff = ad["m_eff"]
     M_e = int(Om.shape[0])
 
-    xs, p_op, p2_op = sinc_dvr_grid(int(n_grid), float(x_max))
+    xs, p2_op, ddx = quadrature.sinc_dvr(int(n_grid), float(x_max))
 
     def _matter_basis(par: WaveguideQEDParams):
         c0, c2, c4 = _potential_coeffs(par)
         v0, _, _, _, _ = _quartic_veff_derivatives(xs, c0, c2, c4, xi_sq)
-        return _solve_symmetric_matter_1d(p2_op, v0, m_eff, int(alpha_cutoff))
+        return _matter_states(p2_op, v0, m_eff, int(alpha_cutoff))
 
-    e_i, U_i, _ = _matter_basis(params_initial)
-    e_f, U_f, _ = _matter_basis(params_final)
+    e_i, U_i = _matter_basis(params_initial)
+    e_f, U_f = _matter_basis(params_final)
     ac = int(e_f.shape[0])
     overlap_m = U_f.T @ U_i
     bf = fock.BosonFock(M_e, int(n_photon_cutoff), total_cutoff=True)
@@ -1361,7 +1258,7 @@ def evolve_waveguide_quench(
     d_x = (C_xn - S_xn) @ xi_n
     vac_x = jnp.sum(S_xn * S_xn, axis=1)
 
-    p_im_m = U_f.T @ (jnp.imag(p_op) @ U_f)
+    p_im_m = -U_f.T @ ddx @ U_f
     p2_m = U_f.T @ (p2_op @ U_f)
     dst, val = _lowering_tables(bf)
     n_low = int(dst.shape[1])
@@ -1729,7 +1626,6 @@ __all__ = [
     "double_well_effective_barrier",
     "evolve_waveguide_quench",
     "multi_emitter_waveguide_parameters",
-    "sinc_dvr_grid",
     "solve_waveguide_coulomb_reference",
     "solve_waveguide_qed_ground",
     "solve_waveguide_two_level_models",
