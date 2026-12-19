@@ -32,7 +32,7 @@ FORBIDDEN_TOP_LEVEL = {
     "quspin",
     "lrux",
 }
-LAYER0_PACKAGES = {"dynamics", "geometry", "group", "lattice", "quadrature", "gaussian"}
+LAYER0_PACKAGES = {"dynamics", "results", "geometry", "group", "lattice", "quadrature", "gaussian"}
 LAYER0_FORBIDDEN = {"vqs", "operator", "driver", "fock", "models", "observable", "tn", "ed"}
 LAYER1_PACKAGES = {"vqs", "transformations"}
 LAYER1_TOP_FORBIDDEN = {"operator", "driver", "fock", "observable", "models", "tn", "ed"}

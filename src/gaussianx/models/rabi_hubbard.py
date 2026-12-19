@@ -769,8 +769,7 @@ def exact_rabi_hubbard_fock_ground(
     mode_basis: str = "local",
     mode_cutoffs: Sequence[int] | None = None,
     dense_threshold: int = 1024,
-    m: int = 50,
-    max_restarts: int = 8,
+    max_steps: int = 2000,
     tol: float = 1e-11,
 ) -> ExactRabiHubbardGroundResult:
     r"""Solve exact Rabi–Hubbard ground state via `gaussianx.fock.ground_state`."""
@@ -792,8 +791,7 @@ def exact_rabi_hubbard_fock_ground(
     e0, psi0 = fock.ground_state(
         H_op,
         v0=v0_j,
-        m=m,
-        max_restarts=max_restarts,
+        max_steps=max_steps,
         tol=tol,
         dense_threshold=dense_threshold,
     )

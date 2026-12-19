@@ -50,7 +50,7 @@ from jax.scipy.linalg import solve_triangular
 import numpy as np
 
 from .. import fock, lattice, minimizers, solvers
-from ..geometry.krylov import lanczos_ground_state_restarted
+from ..geometry.krylov import eigsh
 
 
 @jax.tree_util.register_dataclass
@@ -401,7 +401,7 @@ class ExactBoundState(NamedTuple):
     `correlation_eigenvalues` are the eigenvalues, descending, of
     $\langle a_j^\dagger a_m \rangle$ over the hard-core impurity and all bath modes (Eq. 16).
     `residual` is the norm of $(H - E)|B_N\rangle$ in the $N$-excitation sector; check it
-    after a Lanczos solve, which stops after a fixed number of restarts.
+    after a sparse solve, which stops after a fixed number of products.
     """
 
     energy: Array
@@ -518,9 +518,8 @@ def exact_fock_bound_state(
     N: int,
     *,
     dense_threshold: int = 2000,
-    krylov_dim: int = 80,
-    max_restarts: int = 40,
     tol: float = 1e-10,
+    max_steps: int = 24000,
 ) -> ExactBoundState:
     r"""Exact $N$-excitation ground state on a finite bath by sparse diagonalization.
 
@@ -528,9 +527,9 @@ def exact_fock_bound_state(
     $\sum_{ab} (\mathcal{H}_0)_{ab} b_a^\dagger b_b$ acts on the states of $N$ bosons with
     at most one on the impurity (`gaussianx.fock.boson_sector_matvec`). A product with
     it costs $O(\mathrm{nnz}(\mathcal{H}_0) \binom{L + N - 1}{N - 1})$, about $3N$
-    operations per basis state on a chain. Sectors larger than `dense_threshold` use restarted Lanczos
-    started from the sign pattern of the ground state ($-\mathrm{sign}\,\Omega$ on the
-    excited-impurity states), stopped at residual norm `tol` or after `max_restarts`;
+    operations per basis state on a chain. Sectors larger than `dense_threshold` use
+    `geometry.krylov.eigsh` started from the sign pattern of the ground state ($-\mathrm{sign}\,\Omega$ on the
+    excited-impurity states), stopped at residual norm `tol` or after `max_steps` products;
     check `residual`. The basis tables are built on the host, so `N` and the bath size
     are static.
     """
@@ -552,14 +551,8 @@ def exact_fock_bound_state(
         residual = jnp.linalg.norm(dense @ psi - energy * psi)
     else:
         start = np.select([impurity == 0, impurity == 1], [1.0, -np.sign(float(model.Omega))], 0.0)
-        energy, psi = lanczos_ground_state_restarted(
-            matvec,
-            jnp.asarray(start / np.linalg.norm(start), H0.dtype),
-            m=krylov_dim,
-            max_restarts=max_restarts,
-            tol=tol,
-        )
-        residual = jnp.linalg.norm(matvec(psi) - energy * psi)
+        result = eigsh(matvec, jnp.asarray(start, H0.dtype), tol=tol, max_steps=max_steps)
+        (energy, psi), residual = result.value, result.residual
 
     # b_m |psi> on the states of N - 1 bosons, in slices of about 1 GB.
     correlation, density_e = 0.0, 0.0
