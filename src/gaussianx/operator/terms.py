@@ -255,13 +255,17 @@ def local_spin_word(
     - `sites`: integer array of shape `(B, k)`.
     - `ops`: real or complex local matrices of shape `(B, k, d, d)`.
     - `coeff`: scalar weights of shape `(B,)`.
+
+    NumPy `sites` and `ops` stay concrete inside `jax.jit`, so a compiler can use their values.
     """
+    with jax.ensure_compile_time_eval():
+        static_sites, static_ops = jnp.asarray(sites), jnp.asarray(ops)
     return OperatorWord(
         kind="local_product",
         sector=sector,
         coeff=jnp.asarray(coeff),
-        sites=jnp.asarray(sites),
-        ops=jnp.asarray(ops),
+        sites=static_sites,
+        ops=static_ops,
         twist=None if twist is None else jnp.asarray(twist),
         charge_change=None if charge_change is None else jnp.asarray(charge_change),
     )

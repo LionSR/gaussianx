@@ -6,12 +6,14 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from gaussianx import fock
 from gaussianx.models.hubbard_fed import (
     HubbardFEDSpec,
     fed_projected_observables,
     greedy_fed_hubbard,
     slater_s2_expectation,
 )
+from gaussianx.operator import fermion_quadratic_word
 from gaussianx.operator.contraction import evaluate
 from gaussianx.vqs import SlaterKet, SpinSlater, project_su2_spin, space_group_irrep
 import pytest
@@ -28,9 +30,9 @@ def _exact_2x2_hubbard_ed(U: float, n_electrons: int = 4) -> float:
     idx_map = {s: i for i, s in enumerate(spin_states)}
 
     # 2x2 periodic square lattice: each nearest-neighbor bond appears twice in sum_{x,y} (since +1 and -1 wrap to same site),
-    # matching HubbardFEDSpec.hopping_matrix_np() where h[i, j] = -2t!
+    # matching HubbardFEDSpec.hopping_matrix() where h[i, j] = -2t!
     spec = HubbardFEDSpec(Lx=2, Ly=2, n_electrons=n_electrons, t=1.0, U=U)
-    h1 = spec.hopping_matrix_np()
+    h1 = np.asarray(spec.hopping_matrix())
     H_sp = np.zeros((n_sp, n_sp), dtype=np.float64)
     for col, st in enumerate(spin_states):
         for i in range(N):
@@ -88,6 +90,34 @@ def test_su2_projection_exact_s2_on_uhf_and_ghf():
         spec = HubbardFEDSpec(Lx=2, Ly=2, n_electrons=4, t=1.0, U=4.0)
         e_val = float(jnp.real(evaluate(spec.as_spinorbital_operator(), proj_comb)))
         assert np.isfinite(e_val)
+
+
+def test_spin_projector_components_match_exact_diagonalization():
+    r"""$\hat P^S_{MK}$ takes the $S^z = K$ component of a spinor determinant to $S^z = M$, with its phase."""
+    with jax.enable_x64():
+        space = fock.FermionFock(4, 2)  # two sites, two electrons, down orbitals first
+        one = np.eye(2)
+
+        def dense(h_spin):
+            return np.asarray(fock.to_dense(fermion_quadratic_word(jnp.asarray(np.kron(h_spin, one))), space))
+
+        Sz = dense(np.diag([-0.5, 0.5]))
+        Sx = dense(np.array([[0.0, 0.5], [0.5, 0.0]]))
+        Sy = dense(np.array([[0.0, 0.5j], [-0.5j, 0.0]]))
+        lower = Sx - 1j * Sy
+        w, v = np.linalg.eigh(Sx @ Sx + Sy @ Sy + Sz @ Sz + 10.0 * Sz)
+        triplet_up = v[:, np.isclose(w, 12.0)]  # S = 1, S^z = 1
+        P_11 = triplet_up @ triplet_up.conj().T
+
+        rng = np.random.default_rng(3)
+        U, _ = np.linalg.qr(rng.normal(size=(4, 2)) + 1j * rng.normal(size=(4, 2)))
+        ket = SlaterKet(orbitals=jnp.asarray(U))
+        psi = np.asarray(fock.state_vector(ket, space))
+        for M, exact in ((1.0, P_11 @ psi), (0.0, lower @ P_11 @ psi / np.sqrt(2.0))):
+            proj = project_su2_spin(ket, S=1.0, M=M, K=1.0, n_beta=4)
+            image = fock.state_vector(proj, space, normalize=False)
+            assert np.linalg.norm(exact) > 0.1
+            np.testing.assert_allclose(image, exact, atol=1e-13)
 
 
 @pytest.mark.slow

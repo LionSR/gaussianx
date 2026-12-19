@@ -53,8 +53,10 @@ def response(solve, model, T, x, center, *, check_mu):
 def seeds(model):
     """A mixed root at ν = 0.59 and a uniform seed at g = 5, T = 0.2."""
     mu = -4.70102  # Approximate crossing, ../coexistence/tangent.py
-    cdw = two.solve(model, T0, mu, pairing=0.0, staggered=1.0, tol=1e-11)[0]
-    sc = two.solve(model, T0, mu, pairing=1.0, tol=1e-11)[0]
+    cdw, sc = (
+        two.solve(model, T0, mu, **seed, tol=1e-11).checked().value
+        for seed in ({"pairing": 0.0, "staggered": 1.0}, {"pairing": 1.0})
+    )
     x = jax.tree.map(lambda a, b: 0.6 * a + 0.4 * b, cdw, sc), mu
     for i in range(56, 60):
         # From the averaged generators the default 35 Newton steps suffice

@@ -9,7 +9,7 @@ End-to-end Metropolis--Hastings VMC chain benchmark (`chain_benchmark.py`) coord
 - **Control-preserving vs. control-changing Hubbard chain (`SpinControlledRotation`):** Alternating up-spin (rank-1 `lrux`) and down-spin (rank-1 `lrux` on $W_\downarrow$ + full $R_\uparrow(d')W_\uparrow$ refresh + phase) delivers `1.86x` (`2x4`) and `1.85x` (`4x4`) speedup (near the `2.0x` Amdahl ceiling for 50/50 moves) with ratio error $\le 1.68\times 10^{-13}$, while the `stale_control=True` negative control biases local energies by $|{\Delta E_{\mathrm{loc}}}| = 2.66\text{--}5.74$.
 - **Global-backflow negative control:** Configuration-dependent global backflow invalidates cached rank-1 `lrux` (relative ratio error `1.67`--`10.85`), and exact rank-$n$ `lrux` is `1.34x` slower than direct `fermix.det` at $n = 32$.
 - **Crossover rank fraction $(k / K)^*$:** For full ratio + inverse update on CPU, `det_lru` beats full `fermix.det` up to $k / K \approx 0.19\text{--}0.25$ (ratio-only up to $\sim 0.50$); `pf_lru` beats full `fermix.pf` up to $k / K \approx 0.25\text{--}0.38$.
-- **Hardware scope:** Results below are measured on CPU (`JAX_PLATFORMS=cpu`, `FermixFallbackWarning` suppressed inside `gaussianx.gaussian.pfaffian`). Run the identical script with `JAX_PLATFORMS=cuda` on a CUDA node to complete Criterion 3 of `#30`.
+- **Hardware scope:** Results below are measured on CPU (`JAX_PLATFORMS=cpu`, Fermix on its generic XLA fallback). Run the identical script with `JAX_PLATFORMS=cuda` on a CUDA node to complete Criterion 3 of `#30`.
 
 ## Replay
 

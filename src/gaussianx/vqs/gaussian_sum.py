@@ -34,7 +34,12 @@ import numpy as np
 from .._state import VariationalState
 from ..gaussian import bosons, fermions, overlap, transition
 from ..geometry import TangentGeometry, project_flow
-from ..geometry.manifolds import project_grassmann, project_hfb_uv, retract_hfb_uv
+from ..geometry.manifolds import (
+    _wirtinger_to_euc,
+    project_grassmann,
+    project_hfb_uv,
+    retract_hfb_uv,
+)
 from ..geometry.tangent import qr_orthonormalize as _qr_orthonormalize
 from ..lattice import PeriodicLattice
 from ..quadrature import QuadratureGrid
@@ -55,12 +60,8 @@ def _branch_riemannian_grad(branches: Any, grad: Any) -> Any:
         isinstance(branches, SpinSlater)
         and type(branches).riemannian_grad is VariationalState.riemannian_grad
     ):
-        g_dn = (
-            grad.down.conj() if jnp.iscomplexobj(branches.down) else jnp.real(grad.down)
-        )
-        g_up = (
-            grad.up.conj() if jnp.iscomplexobj(branches.up) else jnp.real(grad.up)
-        )
+        g_dn = _wirtinger_to_euc(branches.down, grad.down)
+        g_up = _wirtinger_to_euc(branches.up, grad.up)
         return SpinSlater(
             down=project_grassmann(branches.down, g_dn).astype(branches.down.dtype),
             up=project_grassmann(branches.up, g_up).astype(branches.up.dtype),
@@ -647,7 +648,7 @@ class SlaterKet(_EnergyState):
     def riemannian_grad(self, euc_grad: SlaterKet) -> SlaterKet:
         r"""Grassmann horizontal Riemannian gradient $G - U (U^\dagger G)$."""
         U = self.orbitals
-        g_euc = euc_grad.orbitals.conj() if jnp.iscomplexobj(U) else jnp.real(euc_grad.orbitals)
+        g_euc = _wirtinger_to_euc(U, euc_grad.orbitals)
         return SlaterKet(orbitals=project_grassmann(U, g_euc).astype(U.dtype))
 
     def transport(self, tangent: SlaterKet, to_state: SlaterKet) -> SlaterKet:
@@ -742,8 +743,8 @@ class HFBKet(_EnergyState):
 
     def riemannian_grad(self, euc_grad: HFBKet) -> HFBKet:
         r"""Riemannian gradient projected onto the unitary particle–hole symmetric tangent space."""
-        gU = euc_grad.U.conj() if jnp.iscomplexobj(self.U) else jnp.real(euc_grad.U)
-        gV = euc_grad.V.conj() if jnp.iscomplexobj(self.V) else jnp.real(euc_grad.V)
+        gU = _wirtinger_to_euc(self.U, euc_grad.U)
+        gV = _wirtinger_to_euc(self.V, euc_grad.V)
         pU, pV = project_hfb_uv(self.U, self.V, gU, gV)
         return HFBKet(U=pU.astype(self.U.dtype), V=pV.astype(self.V.dtype))
 
@@ -1759,6 +1760,55 @@ def space_group_irrep(
     return jnp.asarray(perms_arr, dtype=jnp.int32), weights_out
 
 
+def su2_spin_grid(
+    S: float, M: float, K: float, *, n_beta: int, n_alpha: int = 1, n_gamma: int = 1
+) -> tuple[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray], np.ndarray]:
+    r"""Euler-angle quadrature of the spin projector $\hat{P}^S_{MK}$ with its spin-$1/2$ rotation matrices.
+
+    Returns `((r_dd, r_du, r_ud, r_uu), weights)` over the flattened
+    $(\alpha, \beta, \gamma)$ grid, in $(\downarrow, \uparrow)$ order: Gauss–Legendre in
+    $\cos\beta$ and uniform midpoints in $\alpha$ and $\gamma$. A single node in
+    $\alpha$ or $\gamma$ sits at zero with unit weight, as suits an $\hat{S}_z$ eigenstate.
+    """
+    # Gauss-Legendre in x = cos(beta) in [-1, 1] -> int_0^pi sin(beta) d(beta) f(beta) = sum_b w_b f(arccos x_b)
+    gl = QuadratureGrid.gauss_legendre(int(n_beta), -1.0, 1.0)
+    betas = np.arccos(np.clip(gl.nodes, -1.0, 1.0))
+    d_mk = wigner_small_d(float(S), float(M), float(K), betas)
+    wb = 0.5 * (2.0 * float(S) + 1.0) * gl.weights * d_mk
+
+    if n_alpha == 1:
+        alphas = np.array([0.0], dtype=np.float64)
+        wa = np.array([1.0 + 0.0j], dtype=np.complex128)
+    else:
+        ga = QuadratureGrid.uniform_midpoint(int(n_alpha), 0.0, 2.0 * math.pi)
+        alphas = ga.nodes
+        wa = (ga.weights / (2.0 * math.pi)) * np.exp(1j * float(M) * alphas)
+
+    if n_gamma == 1:
+        gammas = np.array([0.0], dtype=np.float64)
+        wg = np.array([1.0 + 0.0j], dtype=np.complex128)
+    else:
+        gg = QuadratureGrid.uniform_midpoint(int(n_gamma), 0.0, 2.0 * math.pi)
+        gammas = gg.nodes
+        wg = (gg.weights / (2.0 * math.pi)) * np.exp(1j * float(K) * gammas)
+
+    # Build 2x2 SU(2) spin rotation matrices in (down, up) convention for all (alpha, beta, gamma) nodes
+    a_g, b_g, g_g = np.meshgrid(alphas, betas, gammas, indexing="ij")
+    wa_g, wb_g, wg_g = np.meshgrid(wa, wb, wg, indexing="ij")
+    a_flat, b_flat, g_flat = a_g.ravel(), b_g.ravel(), g_g.ravel()
+    w_spin = (wa_g * wb_g * wg_g).ravel()
+
+    cb = np.cos(0.5 * b_flat)
+    sb = np.sin(0.5 * b_flat)
+    r = (
+        np.exp(0.5j * (a_flat + g_flat)) * cb,
+        np.exp(0.5j * (a_flat - g_flat)) * sb,
+        -np.exp(-0.5j * (a_flat - g_flat)) * sb,
+        np.exp(-0.5j * (a_flat + g_flat)) * cb,
+    )
+    return r, w_spin
+
+
 def project_su2_spin(
     ket: SlaterKet | SpinSlater,
     *,
@@ -1826,41 +1876,7 @@ def project_su2_spin(
     else:
         raise TypeError(f"project_su2_spin expects SpinSlater or 2N-mode SlaterKet, got {type(ket).__name__}.")
 
-    # Gauss-Legendre in x = cos(beta) in [-1, 1] -> int_0^pi sin(beta) d(beta) f(beta) = sum_b w_b f(arccos x_b)
-    gl = QuadratureGrid.gauss_legendre(int(n_beta), -1.0, 1.0)
-    betas = np.arccos(np.clip(gl.nodes, -1.0, 1.0))
-    d_mk = wigner_small_d(float(S), float(M), float(K), betas)
-    wb = 0.5 * (2.0 * float(S) + 1.0) * gl.weights * d_mk
-
-    if na == 1:
-        alphas = np.array([0.0], dtype=np.float64)
-        wa = np.array([1.0 + 0.0j], dtype=np.complex128)
-    else:
-        ga = QuadratureGrid.uniform_midpoint(na, 0.0, 2.0 * math.pi)
-        alphas = ga.nodes
-        wa = (ga.weights / (2.0 * math.pi)) * np.exp(1j * float(M) * alphas)
-
-    if ng == 1:
-        gammas = np.array([0.0], dtype=np.float64)
-        wg = np.array([1.0 + 0.0j], dtype=np.complex128)
-    else:
-        gg = QuadratureGrid.uniform_midpoint(ng, 0.0, 2.0 * math.pi)
-        gammas = gg.nodes
-        wg = (gg.weights / (2.0 * math.pi)) * np.exp(1j * float(K) * gammas)
-
-    # Build 2x2 SU(2) spin rotation matrices in (down, up) convention for all (alpha, beta, gamma) nodes
-    a_g, b_g, g_g = np.meshgrid(alphas, betas, gammas, indexing="ij")
-    wa_g, wb_g, wg_g = np.meshgrid(wa, wb, wg, indexing="ij")
-    a_flat, b_flat, g_flat = a_g.ravel(), b_g.ravel(), g_g.ravel()
-    w_spin = (wa_g * wb_g * wg_g).ravel()
-
-    cb = np.cos(0.5 * b_flat)
-    sb = np.sin(0.5 * b_flat)
-    r_dd = np.exp(0.5j * (a_flat + g_flat)) * cb
-    r_du = np.exp(0.5j * (a_flat - g_flat)) * sb
-    r_ud = -np.exp(-0.5j * (a_flat - g_flat)) * sb
-    r_uu = np.exp(-0.5j * (a_flat + g_flat)) * cb
-
+    (r_dd, r_du, r_ud, r_uu), w_spin = su2_spin_grid(S, M, K, n_beta=n_beta, n_alpha=na, n_gamma=ng)
     r_dd_j = jnp.asarray(r_dd, dtype=cdtype)
     r_du_j = jnp.asarray(r_du, dtype=cdtype)
     r_ud_j = jnp.asarray(r_ud, dtype=cdtype)
@@ -1916,6 +1932,7 @@ __all__ = [
     "space_group_irrep",
     "space_group_perms",
     "square_d4_perms",
+    "su2_spin_grid",
     "translation_perms",
     "wigner_small_d",
 ]

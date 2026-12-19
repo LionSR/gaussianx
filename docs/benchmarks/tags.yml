@@ -217,6 +217,27 @@ groups:
         tone: neutral
         meaning: The paper has no numerical figure or table to reproduce.
 
+  audit:
+    title: Independent audit
+    exclusive: true
+    tags:
+      passed:
+        label: Audited
+        tone: teal
+        meaning: An independent audit found no errors. The record and its data have not changed since.
+      findings:
+        label: Audit findings
+        tone: amber
+        meaning: An independent audit left open findings. Its report lists them.
+      changed:
+        label: Changed since audit
+        tone: neutral
+        meaning: The record or the data it cites changed after the audit.
+      unaudited:
+        label: Not audited
+        tone: neutral
+        meaning: No independent audit is recorded.
+
   need:
     title: How to help
     exclusive: true
@@ -284,3 +305,6 @@ metrics:
   gtol: { label: Gradient tolerance (gtol), reason: convergence }
   etol: { label: Energy tolerance (Etol), reason: convergence }
   bath-chain: { label: Bath sites, reason: size, format: "{value} bath sites" }
+  marker-coupling:
+    { label: Weakest marker coupling, reason: size, format: "weakest Ω/J {value}" }
+  sector-states: { label: Sector states, reason: size, format: "{value} sector states" }
