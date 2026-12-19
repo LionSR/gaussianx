@@ -291,6 +291,23 @@ def test_lowest_start_drops_a_start_that_does_not_converge():
         solvers.lowest_start({"b": solve(1.0, False)})
 
 
+def test_polish_displaced_leaves_a_saddle_point():
+    """E = (m₀² − 1)² + (m₁ − 1)²: descent from m₀ = 0 stops at the saddle (0, 1); a displaced restart does not."""
+
+    def energy(m):
+        return (m[0] ** 2 - 1) ** 2 + (m[1] - 1) ** 2
+
+    def solve(m):
+        m = jax.lax.fori_loop(0, 400, lambda _, m: m - 0.1 * jax.grad(energy)(m), m)
+        gradient = float(jnp.max(jnp.abs(jax.grad(energy)(m))))
+        return SolveResult(m, gradient, 400, gradient < 1e-8, float(energy(m)))
+
+    start = jnp.array([0.0, 2.0])
+    assert solve(start).converged and solve(start).objective == 1.0
+    best = solvers.polish_displaced(solve, start)
+    assert best.converged and best.objective < 1e-12 and not best.aux["failed_starts"]
+
+
 def test_start_sensitivity_exposes_degenerate_minima():
     """E = (m₀² − 1)² + m₁² has minima at m₀ = ±1: the start picks the sign, not the energy."""
 
