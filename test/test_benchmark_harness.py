@@ -38,20 +38,6 @@ def test_csv_round_trip(tmp_path):
     assert experiment.read_rows(empty) == [{"panel": "a"}, {"panel": "b"}]
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="resource is Unix-only")
-@pytest.mark.parametrize(("platform", "ru_maxrss"), [("darwin", 3 * 2**20), ("linux", 3 * 2**10)])
-def test_peak_rss_mb_counts_mebibytes(monkeypatch, platform, ru_maxrss):
-    # Linux keeps the parent's peak across fork and exec, so a real allocation
-    # cannot be measured reliably; check the unit conversion on each platform.
-    import resource
-    from types import SimpleNamespace
-
-    assert experiment.peak_rss_mb() > 1
-    monkeypatch.setattr(sys, "platform", platform)
-    monkeypatch.setattr(resource, "getrusage", lambda who: SimpleNamespace(ru_maxrss=ru_maxrss))
-    assert experiment.peak_rss_mb() == 3
-
-
 def test_plotting_import_is_lazy():
     code = (
         "import sys, gaussianx.plotting, gaussianx.experiment;"

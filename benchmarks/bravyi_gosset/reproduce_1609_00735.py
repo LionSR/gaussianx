@@ -140,14 +140,18 @@ def compute_fig1_zolotarev() -> tuple[dict[str, np.ndarray], dict[str, float]]:
     return data, metrics
 
 
-def _fig2_point(n: int, U: float, i_n: int, i_u: int, cfg: BravyiGossetSuiteConfig) -> dict[str, float]:
-    """Rank-1, rank-2 and rank-3 energies of one chain; exact diagonalization for ``n <= 10``."""
+def _fig2_point(n: int, U: float, i_n: int, i_u: int, cfg: BravyiGossetSuiteConfig) -> dict[str, float | list[float]]:
+    """Rank-1, rank-2 and rank-3 energies of one chain; exact diagonalization for ``n <= 10``.
+
+    The step caps may end a descent before its tolerance; the energies are then still upper
+    bounds. ``residuals`` holds the largest gradient component after the last descent of each rank.
+    """
     t0 = time.perf_counter()
     H_op = ir.critical_majorana_impurity_hamiltonian(n, U)
     ket0 = ir.critical_majorana_free_hfb_ket(n)
     g0 = vqs.GaussianSum.from_branches(jnp.array([1.0], dtype=jnp.float64), [ket0])
     res1 = minimizers.minimize_gaussian_sum(H_op, g0, strategy="varpro", tol=1.0e-11, max_steps=cfg.max_steps_chi1)
-    energies = [float(res1.objective)]
+    energies, residuals = [float(res1.objective)], [float(res1.residual)]
     state = res1.value
     for rank, max_steps, polish_steps, seed in (
         (2, cfg.max_steps_chi2, cfg.polish_steps[0], 11),
@@ -169,6 +173,7 @@ def _fig2_point(n: int, U: float, i_n: int, i_u: int, cfg: BravyiGossetSuiteConf
         # Rank 3 contains rank 2, so a worse rank-3 optimum is replaced by the rank-2 energy.
         ceiling = energies[-1] if rank == 3 else np.inf
         energies.append(min(float(grown.objective), float(polished.objective), ceiling))
+        residuals.append(float(polished.residual))
         state = polished.value
     exact = np.nan
     if n <= 10:
@@ -178,6 +183,7 @@ def _fig2_point(n: int, U: float, i_n: int, i_u: int, cfg: BravyiGossetSuiteConf
         "E_chi2": energies[1],
         "E_chi3": energies[2],
         "E_exact": exact,
+        "residuals": residuals,
         "wall_s": time.perf_counter() - t0,
     }
 

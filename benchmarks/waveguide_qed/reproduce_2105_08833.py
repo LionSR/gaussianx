@@ -41,7 +41,6 @@ from itertools import pairwise
 import json
 from pathlib import Path
 import platform
-import resource
 import sys
 import time
 from typing import Any, Literal
@@ -66,6 +65,7 @@ from gaussianx.experiment import (
     Config,
     Resources,
     cache_or_run,
+    peak_rss_mb,
     read_rows,
     run_cli,
     runs,
@@ -87,13 +87,6 @@ def _hardware_label() -> str:
     if jax.default_backend() == "gpu":
         return "GPU (float64)"
     return f"CPU ({mach}, float64)"
-
-
-def _peak_rss_mb() -> float:
-    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    if platform.system().lower() == "darwin":
-        return float(rss) / (1024.0 * 1024.0)
-    return float(rss) / 1024.0
 
 
 def _sweep(fn, xs):
@@ -326,7 +319,7 @@ def _run_static(task: StaticParametersTask, run) -> dict[str, Any]:
         ec_eff_m = np.asarray(cq["ec_eff_finite_M"])
 
     wall_s = time.perf_counter() - t0
-    peak_mb = _peak_rss_mb()
+    peak_mb = peak_rss_mb()
 
     # Save arrays to run dir & summary CSVs to BENCH_DIR
     run.save_arrays(
@@ -527,7 +520,7 @@ def _run_spectrum(task: SpectrumTask, run) -> dict[str, Any]:
             nc_ex[:, j] = merged[:, 1 : 1 + n_lvls] - merged[:, :1]
 
     wall_s = time.perf_counter() - t0
-    peak_mb = _peak_rss_mb()
+    peak_mb = peak_rss_mb()
 
     run.save_arrays(
         {
@@ -672,7 +665,7 @@ def _run_quench(task: QuenchTask, run) -> dict[str, Any]:
     top = np.sort(arrays["e_post_c"][np.argsort(arrays["w_c"])[::-1][:2]])
     return {
         "wall_s": round(wall_s, 3),
-        "peak_rss_mb": round(_peak_rss_mb(), 1),
+        "peak_rss_mb": round(peak_rss_mb(), 1),
         "hardware": _hardware_label(),
         "n0_t0_abc": [float(arrays[f"n0_{k}"][0]) for k in "abc"],
         "n0_range_abc": [
@@ -729,7 +722,7 @@ def _run_quench_cutoff(task: QuenchCutoffTask, run) -> dict[str, Any]:
     run.save_arrays({"times": times, "x": np.asarray(q.x_sites), "n_xt": n_xt})
     return {
         "wall_s": round(wall_s, 3),
-        "peak_rss_mb": round(_peak_rss_mb(), 1),
+        "peak_rss_mb": round(peak_rss_mb(), 1),
         "hardware": _hardware_label(),
         "steps": len(times) - 1,
         "n0_t0": float(n_xt[0, m - 1]),
@@ -835,7 +828,7 @@ def _run_scattering(task: ScatteringContinuumTask, run) -> dict[str, Any]:
             }
 
     wall_s = time.perf_counter() - t0
-    peak_mb = _peak_rss_mb()
+    peak_mb = peak_rss_mb()
 
     run.save_arrays(
         {
@@ -1715,7 +1708,7 @@ def main(cfg: WaveguideConfig) -> None:
                 "scope": "9 publication PDFs + 9 220-DPI gallery WebPs",
                 "hardware": _hardware_label(),
                 "wall_s": f"{plot_s:.3f}",
-                "peak_rss_mb": f"{_peak_rss_mb():.1f}",
+                "peak_rss_mb": f"{peak_rss_mb():.1f}",
             }
         )
         write_rows(
