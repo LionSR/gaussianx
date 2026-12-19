@@ -48,10 +48,13 @@ modules: |-
   `gaussianx.models.anderson_holstein` (`AndersonHolsteinState`, `AndersonHolsteinHamiltonian`), `gaussianx.models.kondo_parity` (`AndersonParityHamiltonian`), `gaussianx.transformations.parity` (`AndersonParity`) · **Benchmark scripts:** [benchmarks/parity_impurity/reproduce_1904_00932.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/reproduce_1904_00932.py), [benchmarks/parity_impurity/bench_fig7_anderson_holstein.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/bench_fig7_anderson_holstein.py)
 
 compute: |-
-  Single CPU workstation & CPU node (float64) · 19.3 s for pure Anderson ($N_{\mathrm{bath}} = 61$) correlations and spectral function · 822.7 s (13.7 min) on a CPU node for the full $L_{\mathrm{lead}} = 80$ moving-polaron THz-STM benchmark · gallery (Figs. 3–12) runs $N_{\mathrm{bath}} = 100$ or $101$ at equilibrium and $L_{\mathrm{lead}} = 48\text{–}100$ real-time pulses across 4 CPU workers.
+  Single CPU workstation & CPU node (float64) · 19.3 s for the pure Anderson check in `bench_fig4_anderson_parity.py` ($N_{\mathrm{bath}} = 61$; the paper figures below use 101) · 822.7 s (13.7 min) on a CPU node for the full $L_{\mathrm{lead}} = 80$ moving-polaron THz-STM benchmark · gallery (Figs. 3–12) runs $N_{\mathrm{bath}} = 100$ or $101$ at equilibrium and $L_{\mathrm{lead}} = 48\text{–}100$ real-time pulses, each scan batched over its pulse amplitudes with `jax.vmap`.
 
 measurements:
-  equilibrium: { metric: bath-chain, local: 101, paper: 100 }
+  equilibrium:
+    metric: bath-chain
+    local: { file: parity_impurity/data_1904/fig3.npz, field: sites, axis: 0 }
+    paper: 100
   transient: { metric: sites-per-lead, local: 48, paper: 100 }
   pulse: { metric: sites-per-lead, local: 60, paper: 100 }
 
