@@ -490,6 +490,7 @@ class BalancedHubbardFGSResult(NamedTuple):
     mu: float
     gap: float
     method: str
+    converged: bool
 
 
 def _bcs_realspace_state(
@@ -616,7 +617,7 @@ def solve_balanced_hubbard_fgs(
             v2, uv, mu_eff = _normal_occupations(eps, n_target)
         state = _bcs_realspace_state(shape, v2, uv)
         obs = hubbard_fgs_observables(state, h0, u_val)
-        return BalancedHubbardFGSResult(state, obs, mu_eff + u_val * rho_val, gap, "bcs")
+        return BalancedHubbardFGSResult(state, obs, mu_eff + u_val * rho_val, gap, "bcs", True)
 
     if method == "riemannian":
         # Direct real-space Riemannian Cayley-BB + mu bisection
@@ -625,7 +626,7 @@ def solve_balanced_hubbard_fgs(
         delta_seed = max(0.25 * abs(u_val), 0.15)
         D_pair = delta_seed * jnp.block([[zero_v, eye_v], [-eye_v, zero_v]])
 
-        def _solve_at_mu(mu_scalar: float) -> tuple[FermionGaussian, float]:
+        def _solve_at_mu(mu_scalar: float) -> tuple[FermionGaussian, float, bool]:
             h_mu = h0 - mu_scalar * eye_v
             H = Hubbard(h_mu, jnp.asarray(u_val, dtype=jnp.float64))
             h1 = jax.scipy.linalg.block_diag(h_mu, h_mu)
@@ -637,7 +638,7 @@ def solve_balanced_hubbard_fgs(
             )
             st = sol.x
             rho_got = float(jnp.real(jnp.trace(st.density_matrix))) / (2.0 * V)
-            return st, rho_got
+            return st, rho_got, bool(sol.converged)
 
         # Bracket mu around band + U*rho
         bw = 2.0 * len(shape) * t_val
@@ -647,19 +648,19 @@ def solve_balanced_hubbard_fgs(
 
         def _rho_res_host(mu_x: float) -> float:
             nonlocal last_state
-            st, r_got = _solve_at_mu(mu_x)
+            st, r_got, _ = _solve_at_mu(mu_x)
             last_state = st
             return r_got - rho_val
 
         mu_star, _, _ = solvers.zero(
             solvers.host(_rho_res_host), mu_lo, mu_hi, xtol=1.0e-9, max_steps=60
         )
-        state, _ = _solve_at_mu(mu_star)
+        state, _, converged = _solve_at_mu(mu_star)
         obs = hubbard_fgs_observables(state, h0, u_val)
         gap_est = float(
             abs(u_val) * jnp.mean(jnp.abs(jnp.diag(state.Gamma_f[2 * V + V :, :V])))
         )
-        return BalancedHubbardFGSResult(state, obs, float(mu_star), gap_est, "riemannian")
+        return BalancedHubbardFGSResult(state, obs, float(mu_star), gap_est, "riemannian", converged)
 
     raise ValueError(f"Unknown method {method!r}; expected 'bcs' or 'riemannian'.")
 
