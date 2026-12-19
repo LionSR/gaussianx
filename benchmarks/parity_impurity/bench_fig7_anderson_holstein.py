@@ -75,7 +75,9 @@ def run_calculations(
             L_lead, eps_d=-0.5, U=0.05, V_L=0.2, omega_b=omega_b, g=float(g_val), n_0=n_0
         )
         branch = "occ" if g_val < 0.48 else ("both" if g_val <= 0.56 else "empty")
-        res_eq = solve_anderson_holstein_best_ground(H_eq, branch=branch, tol=1e-8, max_steps=600)
+        res_eq = solve_anderson_holstein_best_ground(
+            H_eq, branch=branch, tol=1e-8, max_steps=600
+        ).checked()
         obs = H_eq.observables(res_eq.value)
         print(
             f"  [Eq L={L_lead} g/w={g_val:.2f}] ({time.perf_counter()-t0:.2f}s, {res_eq.steps:3d} st) "
@@ -135,8 +137,8 @@ def run_calculations(
             H_ed_g = H_ed.with_static_frame(True)
             for f_occ in (1.0, 0.0):
                 r_n = ah.solve_anderson_holstein_ground(
-                    H_ed, ah.anderson_holstein_seed(H_ed, f_occ=f_occ), tol=1e-9, max_steps=600
-                )
+                    H_ed, ah.anderson_holstein_seed(H_ed, f_occ=f_occ), tol=1e-8, max_steps=600
+                ).checked()
                 o_n = H_ed.observables(r_n.value)
                 if best_ngs is None or float(o_n.energy) < float(best_ngs.energy):
                     best_ngs = o_n
@@ -144,9 +146,9 @@ def run_calculations(
                 r_g = ah.solve_anderson_holstein_ground(
                     H_ed_g,
                     ah.anderson_holstein_seed(H_ed_g, f_occ=f_occ, lam_init=(0.0, 0.0)),
-                    tol=1e-9,
+                    tol=1e-8,
                     max_steps=600,
-                )
+                ).checked()
                 o_g = H_ed_g.observables(r_g.value)
                 if best_gau is None or float(o_g.energy) < float(best_gau.energy):
                     best_gau = o_g
@@ -219,7 +221,7 @@ def run_calculations(
         H0 = ah.anderson_holstein_two_leads(
             L_lead, eps_d=eps_g, U=U_g, V_L=V_hyb, omega_b=omega_b, g=g_val, n_0=n_0
         )
-        gs = solve_anderson_holstein_best_ground(H0, branch="occ", tol=1e-8, max_steps=600)
+        gs = solve_anderson_holstein_best_ground(H0, branch="occ", tol=1e-8, max_steps=600).checked()
         tr = ah.evolve_anderson_holstein(
             H0, gs.value, dt=dt, n_steps=n_steps, V_bias_fn=pulse, bias_mode="right", stride=stride
         )
@@ -258,7 +260,7 @@ def run_calculations(
     t0 = time.perf_counter()
     gs_gauss = solve_anderson_holstein_best_ground(
         H_stat, lam_init=(0.0, 0.0), branch="occ", tol=1e-8, max_steps=600
-    )
+    ).checked()
     tr_gauss = ah.evolve_anderson_holstein(
         H_stat, gs_gauss.value, dt=dt, n_steps=n_steps, V_bias_fn=pulse, bias_mode="right", stride=stride
     )

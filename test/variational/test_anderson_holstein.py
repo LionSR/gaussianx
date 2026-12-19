@@ -229,6 +229,26 @@ def _ground_state():
     )
 
 
+def test_empty_seed_with_identical_leads_converges():
+    """Identical leads make the extra bath level of the empty seed degenerate.
+
+    Its seed must stay a particle–hole symmetric projector, and the minimizer
+    must refuse a start that is not one.
+    """
+    with jax.enable_x64():
+        H = ah.anderson_holstein_two_leads(2, eps_d=-0.5, U=0.05, V_L=0.2, omega_b=1.0, g=0.6, n_0=2.0)
+        seed = ah.anderson_holstein_empty_seed(H)
+        assert bool(seed.is_pure())
+        ah.solve_anderson_holstein_ground(H, seed, tol=1e-8, max_steps=600).checked()
+
+        # A projector of rank n + 1 that fills both the particle and the hole of f.
+        n = seed.n_modes
+        broken = jnp.diag(jnp.zeros(2 * n).at[: n + 1].set(1.0))
+        bad = ah.AndersonHolsteinState(seed.Delta_R, seed.Gamma_b, broken, seed.lam)
+        with pytest.raises(Exception, match="particle–hole"):
+            ah.solve_anderson_holstein_ground(H, bad, max_steps=5)
+
+
 def test_ground_state_vs_fock_ed():
     """The variational ground state lies above and close to the exact one."""
     with jax.enable_x64():
