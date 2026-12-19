@@ -19,7 +19,7 @@ from ..gaussian.fermions import (
 from ..geometry.manifolds import retract_orthonormal
 from ..vqs.gaussian_sum import GaussianSum
 from ._base import AbstractMinimizer, ManifoldProblem, Minimum, SolveResult
-from .lbfgs import LBFGS, lbfgs
+from .lbfgs import LBFGS, lbfgs, lbfgs_screened
 from .lcgs import (
     BoutinBauer,
     GreedyFED,
@@ -163,6 +163,7 @@ __all__ = [
     "fermion_paired_cayley_retract",
     "grassmann_rcg",
     "lbfgs",
+    "lbfgs_screened",
     "minimize",
     "minimize_gaussian_mixture",
     "minimize_gaussian_sum",
