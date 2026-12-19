@@ -108,7 +108,7 @@ with jax.enable_x64():
 
     init = ng.vqs.FermionGaussian.fermi_sea(t_mat, n_occ=4)
     gs = ng.driver.GroundState(
-        H, init, dt=0.25, solver="riemannian_bb", normal_only=True
+        H, init, dt=0.25, solver="lbfgs", normal_only=True
     ).solve(tol=1e-10, max_steps=400)
     modes = ng.observable.tangent.linearize(H, gs.state).modes()
     print(f"Ground-state energy {gs.state.expect(H):.8f}")
@@ -194,7 +194,7 @@ For the tensor-network notebook, run `uv pip install -e '.[tn]'`.
 | `tn`                    | Matrix product states with quimb                |
 | `ed` or `quspin`        | Exact diagonalization with NetKet or QuSpin     |
 | `vmc`                   | Variational Monte Carlo updates with lrux       |
-| `reference`             | Independent Pfaffian checks with PFAPACK        |
+| `reference`             | Independent checks with QuTiP and PFAPACK       |
 | `figures` or `digitize` | Plotting or extracting data from figures        |
 | `benchmarks`            | [Compare with the papers](benchmarks/README.md) |
 

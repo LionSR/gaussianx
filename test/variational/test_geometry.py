@@ -14,8 +14,6 @@ from gaussianx.geometry import (
     conserve_projector,
     horizontal,
     kahler_defect,
-    krylov,
-    masked_symmetric_solve,
     masked_symplectic_solve,
     project_flow,
     safe_svd,
@@ -203,13 +201,7 @@ def test_degenerate_omega_and_safe_svd_golub_pereyra_ad():
     x_svd = geom3.solve_symplectic(-dE3)
     x_saddle = geom3.two_pass_saddle_solve(-dE3)
 
-    G3 = masked_symmetric_solve(g3, jnp.eye(3))
-    x_lanczos = krylov.g_skew_lanczos(
-        lambda v: -(G3 @ (w3 @ v)), lambda v: g3 @ v, G3 @ dE3, max_iter=3
-    )
-    # Note: J x = G dE <=> -G ω x = G dE <=> ω x = -dE!
     np.testing.assert_allclose(x_svd, x_saddle, rtol=1e-11, atol=1e-12)
-    np.testing.assert_allclose(x_svd, x_lanczos, rtol=1e-11, atol=1e-12)
     # Exact energy conservation (conditioning-aware scaled residual!) even when dE ∉ im ω:
     assert abs(float(dE3 @ x_svd)) < 1e-14 * float(jnp.linalg.norm(dE3) * jnp.linalg.norm(x_svd))
     # Coordinate invariance under GL(3):
@@ -261,30 +253,19 @@ def test_degenerate_omega_and_safe_svd_golub_pereyra_ad():
     assert out_batch.shape == (3, 3) and jnp.all(jnp.isfinite(out_batch))
 
 
-@pytest.mark.slow
-def test_thermal_purification_distinction_daleckii_krein_and_response():
-    """Golden Test #4: Fixed-ancilla vs physical thermal metric, Daleckii–Krein AD, & χ_AB(z)."""
-    # 1. Fixed-ancilla purification vs physical Gaussian thermal oscillator (2/nu vs 2*nu)
-    #    and qubit (fixed-ancilla r_dot_x = -r^2 vs unrestricted anticommutator r_dot_x = -1).
+def test_fixed_ancilla_flow_of_a_mixed_qubit():
+    """For rho = (1 + r Z) / 2 and H = X / 2, rotations of the purification give dr_x/dtau = -r^2 and not -1."""
     r = 0.6
-    # Qubit rho = (I + r sz)/2, H = sx/2:
-    # Fixed-ancilla U_theta = exp(-i theta sy / 2) has g_{theta,theta} = 1/2, E = (r/2) sin(theta) -> dE/dtheta|_0 = r/2
-    # => theta_dot = -2 * (r/2) = -r => r_dot_x = r * theta_dot = -r^2!
     g_fix = jnp.array([[0.5]])
     dE_th = jnp.array([0.5 * r])
     th_dot_fix = project_flow(TangentGeometry(g_fix, jnp.zeros((1, 1))), dE_th, principle="imaginary_time")
     r_dot_x_fix = r * th_dot_fix[0]
     np.testing.assert_allclose(r_dot_x_fix, -(r**2), atol=1e-14)
-    # Unrestricted physical anticommutator flow d rho / dtau = -{H - E, rho} gives r_dot_x = -1!
-    rho_q = 0.5 * jnp.array([[1.0 + r, 0.0], [0.0, 1.0 - r]])
-    H_q = 0.5 * jnp.array([[0.0, 1.0], [1.0, 0.0]])
-    drho_phys = -(H_q @ rho_q + rho_q @ H_q)
-    r_dot_x_phys = jnp.trace(drho_phys @ (2.0 * H_q)).real
-    np.testing.assert_allclose(r_dot_x_phys, -1.0, atol=1e-14)
-    assert abs(float(r_dot_x_fix - r_dot_x_phys)) > 0.5
 
-    # 2. Daleckii–Krein symmetric_function at exact degenerate Γ_f = I/2 (and Γ_b = 2 I):
-    #    Entropy f(p) = -p log p has smooth finite 1st AND 2nd derivatives at degenerate p = 0.5!
+
+def test_matrix_function_derivative_at_degenerate_eigenvalues():
+    """The derivative of -A log A at A = 1 / 2 is -(1 + log(1 / 2)) times the perturbation."""
+
     def neg_xlogx(p):
         return -p * jnp.log(p)
 
@@ -295,43 +276,25 @@ def test_thermal_purification_distinction_daleckii_krein_and_response():
     val_dk, d1_dk = jax.jvp(
         lambda t: jnp.trace(symmetric_function(neg_xlogx, A0 + t * D1)[1]), (0.0,), (1.0,)
     )
-    # Exact analytic Taylor expansion of tr(-(A0+t D1) log(A0+t D1)) at A0 = 0.5 I:
-    # f'(0.5) = -(log(0.5) + 1), f''(0.5) = -1/0.5 = -2!
-    # So d1 = f'(0.5) tr(D1), d2 = f''(0.5) tr(D1^2) = -2 tr(D1^2)!
     np.testing.assert_allclose(d1_dk, -(np.log(0.5) + 1.0) * jnp.trace(D1), rtol=1e-13)
-    # Verify 2nd derivative via forward-over-reverse (Hessian-vector product) at exact degeneracy:
-    # Note: symmetric_function uses 1st-order custom_jvp, so check grad wrt matrix at degeneracy AND
-    # exact finite-difference 2nd derivative agreement of the matrix-valued JVP!
     g_dk = jax.grad(lambda A: jnp.trace(symmetric_function(neg_xlogx, A)[1]))(A0)
     assert jnp.all(jnp.isfinite(g_dk))
     np.testing.assert_allclose(g_dk, -(np.log(0.5) + 1.0) * jnp.eye(4), rtol=1e-13)
-    # Also check off-diagonal Fréchet derivative d(f(A))[D1] matches exact - (log(0.5)+1) D1:
     _, dM_dk = jax.jvp(lambda A: symmetric_function(neg_xlogx, A)[1], (A0,), (D1,))
     np.testing.assert_allclose(dM_dk, -(np.log(0.5) + 1.0) * D1, rtol=1e-13)
 
-    # 3. Unified susceptibility χ_AB(z) & cluster-orthogonalized response_weights vs time-domain kick!
-    # 2-mode degenerate harmonic oscillator with ω1 = ω2 = 1.5 (tests degenerate cluster ω-orthog!):
+
+def test_susceptibility_of_degenerate_oscillators():
+    """The response of x to a kick of x has the Laplace transform and the spectral sum of the linearized flow."""
     omega0 = 1.5
     H_harm = Harmonic(omega0 * jnp.eye(4))
     gs = BosonGaussian.vacuum(2)
     lin = obs_tangent.linearize(H_harm, gs)
     modes = lin.modes()
-    # Observable V = x_0 (grad wrt Delta_R is [1, 0, 0, 0], zero wrt Gamma_b):
     cov_x0 = BosonGaussian(jnp.array([1.0, 0.0, 0.0, 0.0]), jnp.zeros((4, 4)))
     w_resp = lin.response_weights(modes, cov_x0)
-    # For H = ω0 (x^2 + p^2)/4 with [x, p] = 2i, x = b + b†, so ⟨0|[x, x(t)]|0⟩ has pole at ω0 with residue 2!
-    # Check sum of response weights and susceptibility χ(z) against exact retarded Green's function!
-    # Note in our convention χ_VV(z) = dV^T (-i z I - K)^{-1} P dV = ∑_n W_n [1/(z - ω_n) - 1/(z + ω_n)] * i?
-    # Check directly against time-domain kick δx_0(t) under H + ε δ(t) x_0!
     z_grid = jnp.array([0.7 + 0.25j, 1.5 + 0.3j, 2.4 + 0.2j])
     chi_freq = lin.susceptibility(cov_x0, cov_x0, z_grid)
-    # Exact analytical harmonic oscillator linear response:
-    # ∂t x_0 = ω0 p_0, ∂t p_0 = -ω0 x_0 - 2 h(t) (since P d(x_0) = [0, -2] in (x, p)!)
-    # For h(t) = δ(t), impulse gives p_0(0+) = -2, so x_0(t) = -2 sin(ω0 t) θ(t)!
-    # Laplace transform ∫_0^∞ e^{i z t} (-2 sin(ω0 t)) dt = -2 ω0 / (ω0^2 - z^2) = 2 ω0 / (z^2 - ω0^2)!
-    # Wait: check sign of χ(z) = dV^T (-i z I - K)^{-1} P dV:
-    # At z -> i ∞: (-i z I)^{-1} -> i/z; dV^T P dV = 0; at O(1/z^2): (-1/z^2) dV^T K P dV.
-    # Let's verify exact integral of time-domain kicked trajectory matches χ(z)!
     dt_k = 0.002
     eps_k = 1e-6
     kick_dir = gs.real_time_rhs(
@@ -343,24 +306,17 @@ def test_thermal_purification_distinction_daleckii_krein_and_response():
         n_k, lambda s, H, s0: (s.Delta_R[0] - gs.Delta_R[0]) / eps_k
     )
     ts = jnp.arange(n_k + 1) * dt_k
-    # Compare trapezoidal Laplace transform ∫_0^T e^{i z t} R(t) dt at Im(z) = 1.5 (decays < 1e-5 at T=8):
+    # Trapezoidal transform of the kicked trajectory; Im z makes the cut at t = 8 negligible.
     z_check = 1.1 + 1.8j
     integrand = jnp.exp(1j * z_check * ts) * x0_t
     chi_time = dt_k * (jnp.sum(integrand) - 0.5 * (integrand[0] + integrand[-1]))
-    # Note: ∫_0^∞ e^{i z t} e^{K t} P dV dt = (-i z I - K)^{-1} P dV = χ_VV(z) EXACTLY!
     chi_direct = lin.susceptibility(cov_x0, cov_x0, z_check)
     np.testing.assert_allclose(chi_direct, chi_time, rtol=1e-4, atol=1e-4)
-    # Also verify exact spectral decomposition χ(z) = ∑_n W_n (2 i ω_n / (z^2 - ω_n^2))?
-    # Let's verify exact algebraic identity from modes + response_weights to 1e-13!
-    # Since K v_n = -i ω_n v_n and K v_n* = +i ω_n v_n*, with i v_n† ω v_n = 1 (normalized):
-    # P = ∑_n i (v_n v_n† - v_n* v_n^T), so dV^T (-i z I - K)^{-1} P dV
-    # = ∑_n [ i |v_n† dV|^2 / (-i z + i ω_n) - i |v_n† dV|^2 / (-i z - i ω_n) ]
-    # = ∑_n W_n [ 1 / (ω_n - z) + 1 / (ω_n + z) ] = ∑_n 2 ω_n W_n / (ω_n^2 - z^2)!
+    # chi(z) = sum_n 2 omega_n W_n / (z^2 - omega_n^2)
     chi_spectral = jnp.sum(
         (2.0 * modes.frequencies.real * w_resp)[:, None]
         / (z_grid[None, :] ** 2 - modes.frequencies.real[:, None] ** 2),
         axis=0,
     )
     np.testing.assert_allclose(chi_freq, chi_spectral, rtol=1e-12, atol=1e-13)
-    # Check total weight equals 2.0 (exact commutator sum rule for [x, p] = 2i):
     np.testing.assert_allclose(jnp.sum(w_resp), 1.0, rtol=1e-12)

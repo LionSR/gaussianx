@@ -26,22 +26,22 @@ import json
 import math
 import os
 from pathlib import Path
-import platform
-import resource
 import time
 
 import jax
 import jax.numpy as jnp
 import matplotlib
 import numpy as np
+import qutip
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 import gaussianx as ng
 from gaussianx import plotting
-from gaussianx.experiment import Config, Resources, Run, cache_or_run, run_cli, write_rows
+from gaussianx.experiment import Config, Resources, Run, cache_or_run, peak_rss_mb, run_cli, write_rows
 from gaussianx.models import dephasing_wire as dw
+from gaussianx.observable.non_gaussianity import fock_non_gaussianity_diagnostics
 
 HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_2004"
@@ -492,10 +492,18 @@ def compute_exact_fock_and_diffusive() -> tuple[dict[str, np.ndarray], dict[str,
     psi0_4 = ng.fock.state_vector(ng.vqs.SlaterKet(U4[:, evals4 > 0.5].conj()), space4)
     rho0_4 = jnp.outer(psi0_4, psi0_4.conj())
 
-    fock4 = dw.exact_dephasing_wire_fock_lindblad(p4, rho0_4, 0.005, 800, stride=20, integrator="gl4")
+    H4, jumps4 = p4.lindblad_operators([qutip.fdestroy(L4, j) for j in range(L4)])
+    exact4 = qutip.mesolve(
+        H4,
+        qutip.Qobj(np.asarray(rho0_4), dims=H4.dims),
+        0.1 * np.arange(41),
+        jumps4,
+        options={"method": "vern9", "atol": 1e-14, "rtol": 1e-13},
+    )
+    fock4 = [fock_non_gaussianity_diagnostics(jnp.asarray(r.full()), space4, normal_only=True) for r in exact4.states]
     ts4, C4_h, G4_h = dw.evolve_four_point_cumulant(p4, C0_4, None, 0.005, 800, stride=20, integrator="gl4")
-    err_C4 = np.max(np.abs(np.asarray(fock4.C_traj - C4_h)), axis=(-2, -1))
-    err_G4 = np.max(np.abs(np.asarray(fock4.G_traj - G4_h)), axis=(-4, -3, -2, -1))
+    err_C4 = np.max(np.abs(np.stack([d.two_pt for d in fock4]) - C4_h), axis=(-2, -1))
+    err_G4 = np.max(np.abs(np.stack([d.cumulant.cumulant for d in fock4]) - G4_h), axis=(-4, -3, -2, -1))
 
     # (b) Boundary-driven diffusive wire current scaling I(gamma, L) ~ 1 / (gamma L)
     Ls_diff = np.array([8, 12, 16, 24, 32, 48], dtype=np.int32)
@@ -538,8 +546,8 @@ def compute_exact_fock_and_diffusive() -> tuple[dict[str, np.ndarray], dict[str,
     wall = time.perf_counter() - t0
     data = {
         "ts4": np.asarray(ts4),
-        "S_rel4": np.asarray(fock4.relative_entropy_traj),
-        "G_norm4": np.asarray(fock4.cumulant_norm_traj),
+        "S_rel4": np.stack([d.relative_entropy for d in fock4]),
+        "G_norm4": np.stack([d.cumulant.frobenius_norm for d in fock4]),
         "err_C4": err_C4,
         "err_G4": err_G4,
         "Ls_diff": Ls_diff,
@@ -968,12 +976,6 @@ def _export_csv(d3: dict, d5: dict, dext: dict) -> None:
     write_rows(HERE / "diffusive_wire_ness.csv", rows, ["gamma", "L", "current_I", "I_times_L"])
 
 
-def _peak_rss_mb() -> float:
-    """Peak resident memory. `ru_maxrss` is in bytes on macOS and in kB on Linux."""
-    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return rss / (1024.0 * 1024.0) if platform.system() == "Darwin" else rss / 1024.0
-
-
 def _run_suite(cfg: DephasingSuiteConfig, run: Run) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     files = {
@@ -1009,7 +1011,7 @@ def _run_suite(cfg: DephasingSuiteConfig, run: Run) -> None:
             prefix = stage + "_"
             metrics = {k: v for k, v in metrics.items() if not k.startswith(prefix)} | stage_metrics
             metrics |= {
-                f"{stage}_peak_rss_mb": _peak_rss_mb(),
+                f"{stage}_peak_rss_mb": peak_rss_mb(),
                 f"{stage}_cpu_count": len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1,
                 "backend": jax.default_backend(),
                 "precision": "float64",

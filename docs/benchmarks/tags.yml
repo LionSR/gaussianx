@@ -6,14 +6,26 @@ views:
   ledger: [coverage, evidence, reason]
   action: [work]
   inherit: [evidence]
-  linked: [severity, confidence, open]
-  explore: [coverage, severity, confidence, work, evidence, reason, need]
+  explore:
+    [
+      coverage,
+      severity,
+      confidence,
+      work,
+      evidence,
+      reason,
+      need,
+      performance,
+      support,
+    ]
   queue_context: [partial, theory, evidence, reason]
   queue: [severity, confidence, partial, theory, evidence, reason, matched]
-  note: [severity, confidence, open, evidence, reason]
-  directory: [severity, confidence, open, evidence]
+  note: [severity, confidence, open, evidence, reason, performance, support]
+  performance: [performance]
+  support: [support]
+  directory: [evidence, open]
   overview: [s5, s4, s3, s2, s1, open]
-  accent: [severity, open]
+  accent: [severity, open, performance]
   scores: [severity, confidence]
   papers: [full, partial, unconfirmed, theory-paper]
   review: [matched, verified, partial, inferred, open]
@@ -23,7 +35,7 @@ allow:
   row: [coverage, reason]
   part: [evidence, reason]
   task: [reason]
-  note: [severity, confidence, evidence, reason]
+  note: [severity, confidence, evidence, reason, performance, support]
   paper: [full, partial, unconfirmed, theory-paper]
 
 roles:
@@ -149,6 +161,39 @@ groups:
         tone: neutral
         meaning: The algorithms or physical approximations differ.
 
+  performance:
+    title: Performance
+    tags:
+      problem-size:
+        label: Problem size
+        tone: teal
+        meaning: A recorded calculation establishes the size of one instance.
+      matrix-free:
+        label: Matrix-free
+        tone: teal
+        meaning: The method avoids forming a full dense matrix.
+      memory:
+        label: Memory
+        tone: teal
+        meaning: Storage required for a specified calculation or algorithm.
+      runtime:
+        label: Runtime
+        tone: teal
+        meaning: Elapsed time for a stated workload and hardware.
+
+  support:
+    title: Performance evidence
+    exclusive: true
+    tags:
+      saved-output:
+        label: Saved output
+        tone: neutral
+        meaning: The stated value comes from a saved calculation.
+      algorithm:
+        label: Algorithm
+        tone: neutral
+        meaning: The implementation establishes how the calculation works.
+
   severity:
     title: Severity
     exclusive: true
@@ -217,6 +262,27 @@ groups:
         tone: neutral
         meaning: The paper has no numerical figure or table to reproduce.
 
+  audit:
+    title: Independent audit
+    exclusive: true
+    tags:
+      passed:
+        label: Audited
+        tone: teal
+        meaning: An independent audit found no errors. The record and its data have not changed since.
+      findings:
+        label: Audit findings
+        tone: amber
+        meaning: An independent audit left open findings. Its report lists them.
+      changed:
+        label: Changed since audit
+        tone: neutral
+        meaning: The record or the data it cites changed after the audit.
+      unaudited:
+        label: Not audited
+        tone: neutral
+        meaning: No independent audit is recorded.
+
   need:
     title: How to help
     exclusive: true
@@ -235,7 +301,17 @@ groups:
         meaning: Check saved runs first. For a new run, give the commit, command, settings and output link or run ID.
 
 metrics:
-  sites: { label: Sites, reason: size, format: "{value} sites" }
+  sites:
+    {
+      label: Sites,
+      reason: size,
+      performance: problem-size,
+      format: "{value} sites",
+    }
+  elapsed-seconds:
+    { label: Elapsed time, performance: runtime, format: "{value} s" }
+  peak-rss-gib:
+    { label: Peak resident memory, performance: memory, format: "{value} GiB" }
   sites-per-lead:
     { label: Sites per lead, reason: size, format: "{value} sites per lead" }
   bath-sites:
@@ -251,7 +327,13 @@ metrics:
   lattice: { label: Lattice, reason: size }
   cylinder: { label: Cylinder, reason: size }
   grid: { label: Grid, reason: size }
-  ions: { label: Ions, reason: size, format: "{value} ions" }
+  ions:
+    {
+      label: Ions,
+      reason: size,
+      performance: problem-size,
+      format: "{value} ions",
+    }
   spins: { label: Spins, reason: size, format: "{value} spins" }
   fermions: { label: Fermions, reason: size, format: "{value} fermions" }
   determinants:
@@ -283,4 +365,8 @@ metrics:
   doping: { label: Doping, reason: parameters }
   gtol: { label: Gradient tolerance (gtol), reason: convergence }
   etol: { label: Energy tolerance (Etol), reason: convergence }
+  r-hat: { label: Split R-hat of Markov chains, reason: convergence }
   bath-chain: { label: Bath sites, reason: size, format: "{value} bath sites" }
+  marker-coupling:
+    { label: Weakest marker coupling, reason: size, format: "weakest Ω/J {value}" }
+  sector-states: { label: Sector states, reason: size, format: "{value} sector states" }

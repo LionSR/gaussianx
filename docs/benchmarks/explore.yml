@@ -1,5 +1,5 @@
 title: Explore benchmarks
-intro: Filter by the kind of difference or search for a particular value. Scores apply to individual observations.
+intro: Search by paper, quantity or value. Filter findings by the type of difference or by performance.
 search: Search
 placeholder: Paper, topic or value
 more: More filters
@@ -10,11 +10,14 @@ results: results
 all: All
 kinds:
   comparison: Comparison
-  note: Observation
+  table: Numerical table
+  note: Finding
   task: Task
 filters:
   coverage: Coverage
   reason: Difference type
+  performance: Performance
+  support: Performance evidence
   work: Next step
   system: System
   target: Paper reference
@@ -23,7 +26,7 @@ filters:
   evidence: Evidence
   need: Contribution
   kind: Record
-advanced: [system, target, severity, confidence, evidence, need, kind]
+advanced: [system, target, severity, confidence, evidence, need, kind, support]
 requires:
   target: system
 alphabetical: [system, target]

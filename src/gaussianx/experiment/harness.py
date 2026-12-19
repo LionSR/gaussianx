@@ -1,4 +1,4 @@
-r"""CSV tables, list arguments, and wall-clock timing shared by benchmark scripts.
+r"""CSV tables, list arguments, wall-clock timing and peak memory shared by benchmark scripts.
 
 :func:`write_rows` and :func:`read_rows` use the standard-library ``csv``
 module, so result tables need neither pandas nor NumPy.
@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 import io
 import os
+import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from time import perf_counter
@@ -167,3 +168,16 @@ def timed(repeats: int, f: Callable[..., Any], *args: Any) -> tuple[Any, float]:
         result = jax.block_until_ready(f(*args))
         samples.append(perf_counter() - start)
     return result, 1000 * np.median(samples)
+
+
+def peak_rss_mb() -> float:
+    r"""Return the peak resident memory of this process in MiB.
+
+    Reads ``ru_maxrss`` from ``resource.getrusage``, which counts bytes on macOS
+    and kibibytes on Linux. The ``resource`` module is Unix-only, so it is
+    imported on call.
+    """
+    import resource
+
+    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return rss / 2**20 if sys.platform == "darwin" else rss / 2**10

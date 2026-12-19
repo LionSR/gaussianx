@@ -75,6 +75,25 @@ def rk4_step(rhs, state, dt, *args, k1=None):
     return rk4_step_t(lambda y, _t, *a: rhs(y, *a), state, 0.0, dt, *args, k1=k1)
 
 
+def _solve_stages(update, k, tol, max_iter):
+    """Solve the stage equations `k = update(k)` by fixed-point iteration.
+
+    Stops once `k` moves by at most `tol` or after `max_iter` passes, then makes one more.
+    That last pass drives the truncation below float64 rounding, so long-time symplectic
+    energy conservation holds to ~1e-15 without secular drift. Every pass runs in one
+    loop body: `update` is compiled once.
+    """
+
+    def body(carry):
+        k, i, err, _ = carry
+        last = ~((i < max_iter) & (err > tol))
+        k_new = update(k)
+        return k_new, i + 1, max_abs(jax.tree.map(jnp.subtract, k_new, k)), last
+
+    start = k, 0, jnp.full_like(max_abs(k), jnp.inf), False
+    return jax.lax.while_loop(lambda carry: ~carry[3], body, start)[0]
+
+
 def midpoint_step_t(
     rhs,
     y,
@@ -95,35 +114,16 @@ def midpoint_step_t(
     """
     half_dt = 0.5 * dt
     t_mid = t + half_dt
-    k0 = rhs(y, t, *args) if k1 is None else k1
-    k_first = rhs(_advance_from(y, k0, half_dt), t_mid, *args)
 
+    def update(k):
+        return rhs(_advance_from(y, k, half_dt), t_mid, *args)
+
+    k = rhs(y, t, *args) if k1 is None else k1
     if fixed_iters is not None:
-        k_sol = jax.lax.fori_loop(
-            0,
-            fixed_iters,
-            lambda _, k: rhs(_advance_from(y, k, half_dt), t_mid, *args),
-            k_first,
-        )
+        k = jax.lax.fori_loop(0, fixed_iters + 1, lambda _, k: update(k), k)
     else:
-        err0 = max_abs(jax.tree.map(lambda a, b: a - b, k_first, k0))
-
-        def cond(carry):
-            _, i, err = carry
-            return (i < max_iter) & (err > tol)
-
-        def body(carry):
-            k, i, _ = carry
-            k_new = rhs(_advance_from(y, k, half_dt), t_mid, *args)
-            err = max_abs(jax.tree.map(lambda a, b: a - b, k_new, k))
-            return k_new, i + 1, err
-
-        k_sol, _, _ = jax.lax.while_loop(cond, body, (k_first, 1, err0))
-        # One final fixed-point polish drives iteration truncation below float64 rounding
-        # so long-time symplectic energy conservation holds to ~1e-15 without secular drift.
-        k_sol = rhs(_advance_from(y, k_sol, half_dt), t_mid, *args)
-
-    return _advance_from(y, k_sol, dt)
+        k = _solve_stages(update, k, tol, max_iter)
+    return _advance_from(y, k, dt)
 
 
 def midpoint_step(rhs, state, dt, *args, k1=None, tol=1e-12, max_iter=12):
@@ -200,7 +200,8 @@ def gl4_step_t(
     K1_0 = rhs(_advance_from(state, k0, _GL4_C1 * dt), t1, *args)
     K2_0 = rhs(_advance_from(state, k0, _GL4_C2 * dt), t2, *args)
 
-    def eval_stages(K1, K2):
+    def update(stages):
+        K1, K2 = stages
         d1 = jax.tree.map(lambda u, v: _GL4_A11 * u + _GL4_A12 * v, K1, K2)
         d2 = jax.tree.map(lambda u, v: _GL4_A21 * u + _GL4_A22 * v, K1, K2)
         return (
@@ -209,35 +210,13 @@ def gl4_step_t(
         )
 
     if fixed_iters is not None:
-        K1_sol, K2_sol = jax.lax.fori_loop(
-            0, fixed_iters, lambda _, pair: eval_stages(pair[0], pair[1]), (K1_0, K2_0)
-        )
+        K1, K2 = jax.lax.fori_loop(0, fixed_iters, lambda _, pair: update(pair), (K1_0, K2_0))
     else:
-        K1_1, K2_1 = eval_stages(K1_0, K2_0)
-        err0 = jnp.maximum(
-            max_abs(jax.tree.map(lambda a, b: a - b, K1_1, K1_0)),
-            max_abs(jax.tree.map(lambda a, b: a - b, K2_1, K2_0)),
-        )
-
-        def cond(carry):
-            _, _, i, err = carry
-            return (i < max_iter) & (err > tol)
-
-        def body(carry):
-            K1, K2, i, _ = carry
-            K1_new, K2_new = eval_stages(K1, K2)
-            err = jnp.maximum(
-                max_abs(jax.tree.map(lambda a, b: a - b, K1_new, K1)),
-                max_abs(jax.tree.map(lambda a, b: a - b, K2_new, K2)),
-            )
-            return K1_new, K2_new, i + 1, err
-
-        K1_sol, K2_sol, _, _ = jax.lax.while_loop(cond, body, (K1_1, K2_1, 1, err0))
-        K1_sol, K2_sol = eval_stages(K1_sol, K2_sol)
+        K1, K2 = _solve_stages(update, (K1_0, K2_0), tol, max_iter)
 
     return _advance_from(
         state,
-        jax.tree.map(lambda u, v: 0.5 * (u + v), K1_sol, K2_sol),
+        jax.tree.map(lambda u, v: 0.5 * (u + v), K1, K2),
         dt,
     )
 

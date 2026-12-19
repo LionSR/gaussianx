@@ -82,6 +82,7 @@ class ReferenceSpinBosonDMRGResult:
     n_max: int
     cutoff_tail: float
     wall_time: float
+    converged: bool
     mps: Any = None
 
 
@@ -95,6 +96,7 @@ class MixedFieldIsingDMRGResult:
     mz: float
     ms2: float
     max_bond: int
+    converged: bool
     mps: Any = None
 
 
@@ -474,97 +476,6 @@ def _spin_boson_mps_observables(mps: Any, n_sites: int) -> tuple[float, float, f
 
 
 # ---------------------------------------------------------------------------
-# Internal DMRG2 runner supporting optional min_sweeps (arXiv:2607.17934 fn. 1)
-# ---------------------------------------------------------------------------
-
-
-def _run_dmrg2_with_min_sweeps(
-    H_mpo: Any,
-    *,
-    max_bond: int,
-    bond_dims: Sequence[int] | None,
-    cutoff: float,
-    tol: float,
-    max_sweeps: int,
-    min_sweeps: int | None,
-    p0: Any,
-    local_eig_tol: float | None,
-    local_eig_ncv: int,
-    seed: int,
-    verbosity: int,
-) -> tuple[float, Any, int]:
-    """Run `quimb.tensor.DMRG2`, optionally enforcing at least `min_sweeps` sweeps."""
-    if min_sweeps is None or int(min_sweeps) <= 0 or H_mpo.L <= 2:
-        res = solve_dmrg2(
-            H_mpo,
-            bond_dims=bond_dims,
-            max_bond=max_bond,
-            cutoffs=cutoff,
-            tol=tol,
-            max_sweeps=max_sweeps,
-            p0=p0,
-            local_eig_tol=local_eig_tol,
-            local_eig_ncv=local_eig_ncv,
-            seed=seed,
-            verbosity=verbosity,
-        )
-        return res.energy, res.mps, res.max_bond
-
-    qtn = _require_quimb()
-    N = H_mpo.L
-    H_T = transpose_mpo_phys(H_mpo)
-    mb = int(max_bond)
-    if bond_dims is not None:
-        bds = [int(b) for b in bond_dims]
-    elif p0 is not None:
-        bds = [mb]
-    else:
-        bds = list(dict.fromkeys([min(16, mb), min(32, mb), mb]))
-
-    if p0 is not None:
-        p0_use = p0.copy()
-    else:
-        dims = [int(H_mpo.phys_dim(i)) for i in range(N)]
-        p0_use = random_mps(dims, bond_dim=min(8, bds[0]), is_complex=False, seed=seed)
-
-    dmrg = qtn.DMRG2(H_T, bond_dims=bds, cutoffs=float(cutoff), p0=p0_use)
-    loc_tol = (
-        float(local_eig_tol)
-        if local_eig_tol is not None
-        else min(max(float(tol) * 1e-1, 1e-10), 1e-7)
-    )
-    dmrg.opts["local_eig_tol"] = loc_tol
-    dmrg.opts["local_eig_ncv"] = int(local_eig_ncv)
-    dmrg.opts["default_sweep_sequence"] = "RL"
-
-    # First execute at least min_sweeps sweeps (disabling early stop via tol=0.0)
-    ms_min = min(int(min_sweeps), int(max_sweeps))
-    dmrg.solve(
-        tol=0.0,
-        max_sweeps=ms_min,
-        sweep_sequence="RL",
-        verbosity=int(verbosity),
-        suppress_warnings=True,
-    )
-    rem = int(max_sweeps) - ms_min
-    if rem > 0:
-        dmrg.solve(
-            tol=float(tol),
-            max_sweeps=rem,
-            sweep_sequence="RL",
-            verbosity=int(verbosity),
-            suppress_warnings=True,
-        )
-
-    psi = dmrg.state.copy()
-    psi.canonicalize(0, inplace=True)
-    nrm = float(np.real(psi.norm()))
-    if nrm > 0.0:
-        psi[0].modify(data=psi[0].data / nrm)
-    return float(np.real(dmrg.energy)), psi, int(psi.max_bond())
-
-
-# ---------------------------------------------------------------------------
 # Phase-aware initial MPS seeds (avoiding first-order metastable trapping)
 # ---------------------------------------------------------------------------
 
@@ -647,7 +558,7 @@ def make_dicke_ising_dmrg_spin_solver(
     cutoff: float = 1e-8,
     tol: float = 1e-8,
     max_sweeps: int = 20,
-    min_sweeps: int | None = None,
+    min_sweeps: int = 0,
     warm_start: bool = True,
     local_eig_tol: float | None = None,
     local_eig_ncv: int = 16,
@@ -676,11 +587,11 @@ def make_dicke_ising_dmrg_spin_solver(
         p0 = prev_state if (warm_start and prev_state is not None) else None
         call_seed = int(seed) + rng_counter[0]
         rng_counter[0] += 1
-        energy, psi, _ = _run_dmrg2_with_min_sweeps(
+        res = solve_dmrg2(
             H_mpo,
             max_bond=max_bond,
             bond_dims=bond_dims,
-            cutoff=cutoff,
+            cutoffs=cutoff,
             tol=tol,
             max_sweeps=max_sweeps,
             min_sweeps=min_sweeps,
@@ -690,7 +601,7 @@ def make_dicke_ising_dmrg_spin_solver(
             seed=call_seed,
             verbosity=verbosity,
         )
-        return dicke_ising_mps_moments(psi, pbc=bool(pbc), energy=energy)
+        return dicke_ising_mps_moments(res.mps, pbc=bool(pbc), energy=res.energy)
 
     return solver
 
@@ -709,7 +620,7 @@ def solve_dicke_ising_reference_dmrg(
     cutoff: float = 1e-8,
     tol: float = 1e-8,
     max_sweeps: int = 25,
-    min_sweeps: int | None = None,
+    min_sweeps: int = 0,
     p0: Any = None,
     local_eig_tol: float | None = None,
     local_eig_ncv: int = 16,
@@ -729,11 +640,11 @@ def solve_dicke_ising_reference_dmrg(
         n_max=n_max,
         pbc=pbc,
     )
-    energy, psi, max_chi = _run_dmrg2_with_min_sweeps(
+    res = solve_dmrg2(
         H_mpo,
         max_bond=max_bond,
         bond_dims=bond_dims,
-        cutoff=cutoff,
+        cutoffs=cutoff,
         tol=tol,
         max_sweeps=max_sweeps,
         min_sweeps=min_sweeps,
@@ -743,20 +654,21 @@ def solve_dicke_ising_reference_dmrg(
         seed=seed,
         verbosity=verbosity,
     )
-    n_ph, mz, ms2, tail = _spin_boson_mps_observables(psi, N)
+    n_ph, mz, ms2, tail = _spin_boson_mps_observables(res.mps, N)
     wall = time.perf_counter() - t0
     return ReferenceSpinBosonDMRGResult(
-        energy=float(energy),
-        energy_per_spin=float(energy) / float(N),
+        energy=res.energy,
+        energy_per_spin=res.energy / float(N),
         n_photons=float(n_ph),
         n_per_spin=float(n_ph) / float(N),
         mz=float(mz),
         ms2=float(ms2),
-        max_bond=int(max_chi),
+        max_bond=res.max_bond,
         n_max=int(n_max),
         cutoff_tail=float(tail),
         wall_time=float(wall),
-        mps=psi if return_mps else None,
+        converged=res.converged,
+        mps=res.mps if return_mps else None,
     )
 
 
@@ -804,6 +716,7 @@ def solve_ising_mixed_field_dmrg(
         mz=float(mom.Sz) / float(N),
         ms2=float(mom.ms2_z),
         max_bond=int(res.max_bond),
+        converged=res.converged,
         mps=res.mps if return_mps else None,
     )
 

@@ -9,8 +9,8 @@ Runs locally on the C4-symmetric 8-site tilted periodic cluster (`tilted_8`, N=8
     D_e=3,136, omega_0=t_h, lambda=4, u=6.6 & u=7.0 on the anisotropic CDW-seeded
     intermediate branch matching the paper's competing CDW/spin regime).
 
-Pass `--cluster` to target the full 4x4 (N=16, 12.5% doping, D_e=1.31e8) HPC cluster
-used in the paper.
+`--cluster` selects the paper's doped 4x4 cluster (N=16, 12.5% doping, D_e=1.31e8), which
+does not fit in memory yet (see the wang-pump queue run).
 
 Outputs (all cached under `benchmarks/ngsed/data_2101/`):
   - `fig2_2101_dynamics.pdf`
@@ -25,7 +25,6 @@ Outputs (all cached under `benchmarks/ngsed/data_2101/`):
 from __future__ import annotations
 
 import argparse
-from functools import lru_cache
 import math
 from pathlib import Path
 import time
@@ -40,17 +39,14 @@ import numpy as np
 
 from gaussianx import plotting
 from gaussianx.models.ngsed import (
-    HubbardHolsteinNGSED,
+    HubbardHolsteinNGSState,
     PeriodicLattice,
     bond_form_factor,
-    dressed_pair_correlations,
-    evolve_td_ngsed,
     exact_hubbard_holstein_ed,
     gaussian_peierls_pulse,
-    ngsed_observables,
-    solve_ngsed_ground,
 )
-from gaussianx.vqs import ExactKet, SpinSectorSpace
+
+from clusters import dressed_pair_correlations, evolve_td_ngsed, ngsed_observables, solve_ngsed_ground
 
 HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_2101"
@@ -63,9 +59,6 @@ ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "wang_2020_ngsed"
 # ---------------------------------------------------------------------------
 
 
-_spin_sector = lru_cache(SpinSectorSpace.create)  # built once per sector, not at every point of a map
-
-
 def _solve_cdw_branch(
     lattice: PeriodicLattice,
     n_up: int,
@@ -74,33 +67,35 @@ def _solve_cdw_branch(
     omega: float,
     lam: float,
     *,
-    lanczos_m: int = 38,
     max_iter: int = 160,
-    seed: int = 42,
 ):
     """Solve the retarded CDW-seeded NGSED stationary branch (large lam_(pi,pi), small lam_(q!=0,pi))."""
     N = lattice.n_sites
     q0, qpi = lattice.q_idx_zero, lattice.q_idx_pi
     g = math.sqrt(max(lam, 0.0) * omega)
     if g < 1e-14:
-        return solve_ngsed_ground(lattice, n_up, n_dn, U=U, omega=omega, g=0.0, lanczos_m=lanczos_m)
+        return solve_ngsed_ground(lattice, n_up, n_dn, U=U, omega=omega, g=0.0)
     lam_lf = g / omega
-    space = _spin_sector(N, n_dn, n_up)
-    psi_rand = jnp.asarray(np.random.default_rng(seed).normal(size=space.shape), dtype=jnp.complex128)
-    psi_rand = psi_rand / jnp.linalg.norm(psi_rand)
-
     lam_init = jnp.full((N,), 0.15 * lam_lf, dtype=jnp.float64).at[q0].set(lam_lf)
     if qpi is not None:
         lam_init = lam_init.at[qpi].set(0.95 * lam_lf)
-    init_state = HubbardHolsteinNGSED(
-        psi_e=ExactKet(psi_rand, space),
-        lam_q=lam_init,
-        phi_q=jnp.zeros((N,), dtype=jnp.float64),
+    if lattice.name == "tilted_8":
+        # Away from half filling this cluster has three degenerate solutions, in which one pair of
+        # momenta besides (pi, pi) is displaced. Start towards the pair that keeps the C4 symmetry.
+        for q in ((np.pi, 0.0), (0.0, np.pi)):
+            lam_init = lam_init.at[lattice.momentum_index(q)].set(0.3 * lam_lf)
+    init_state = HubbardHolsteinNGSState(
+        matter_state=None,
+        u_q=lam_init,
+        v_q=jnp.zeros((N,), dtype=jnp.float64),
         Gamma_q=jnp.broadcast_to(jnp.eye(2, dtype=jnp.float64), (N, 2, 2)),
         Delta_R0=jnp.zeros((2,), dtype=jnp.float64),
+        lattice=lattice,
+        n_dn=n_dn,
+        n_up=n_up,
     )
     return solve_ngsed_ground(
-        lattice, n_up, n_dn, U=U, omega=omega, g=g, init_state=init_state, seed=seed, lanczos_m=lanczos_m, max_iter=max_iter
+        lattice, n_up, n_dn, U=U, omega=omega, g=g, init_state=init_state, max_iter=max_iter
     )
 
 
@@ -112,19 +107,18 @@ def _solve_global_ground(
     omega: float,
     lam: float,
     *,
-    lanczos_m: int = 38,
     max_iter: int = 100,
     tol: float = 1e-9,
 ):
     """Find global minimum across uniform weak/strong AND anisotropic CDW seeds."""
     g = math.sqrt(max(lam, 0.0) * omega)
     st_u = solve_ngsed_ground(
-        lattice, n_up, n_dn, U=U, omega=omega, g=g, multi_start=True, lanczos_m=lanczos_m, max_iter=max_iter, tol=tol
+        lattice, n_up, n_dn, U=U, omega=omega, g=g, multi_start=True, max_iter=max_iter, tol=tol
     )
     if g < 1e-14:
         return st_u
     e_u = float(ngsed_observables(lattice, st_u, U=U, omega=omega, g=g)["E"])
-    st_c = _solve_cdw_branch(lattice, n_up, n_dn, U=U, omega=omega, lam=lam, lanczos_m=lanczos_m, max_iter=max_iter)
+    st_c = _solve_cdw_branch(lattice, n_up, n_dn, U=U, omega=omega, lam=lam, max_iter=max_iter)
     e_c = float(ngsed_observables(lattice, st_c, U=U, omega=omega, g=g)["E"])
     return st_c if e_c < e_u else st_u
 
@@ -1215,7 +1209,7 @@ def main() -> None:
     parser.add_argument(
         "--cluster",
         action="store_true",
-        help="Target full 4x4 (12.5%% doping, D_e=1.31e8) HPC cluster.",
+        help="Paper's doped 4x4 cluster (D_e=1.31e8); does not fit in memory yet.",
     )
     parser.add_argument(
         "--figs",

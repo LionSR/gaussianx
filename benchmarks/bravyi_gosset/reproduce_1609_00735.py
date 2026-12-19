@@ -23,8 +23,6 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-import platform
-import resource
 import time
 
 import jax
@@ -36,7 +34,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 from gaussianx import fock, minimizers, plotting, vqs
-from gaussianx.experiment import Config, Resources, Run, cache_or_run, read_rows, run_cli, write_rows
+from gaussianx.experiment import Config, Resources, Run, cache_or_run, peak_rss_mb, read_rows, run_cli, write_rows
 from gaussianx.models import impurity_rank as ir
 from gaussianx.observable import non_gaussianity as ng_obs
 
@@ -142,15 +140,19 @@ def compute_fig1_zolotarev() -> tuple[dict[str, np.ndarray], dict[str, float]]:
     return data, metrics
 
 
-def _fig2_point(n: int, U: float, i_n: int, i_u: int, cfg: BravyiGossetSuiteConfig) -> dict[str, float]:
-    """Rank-1, rank-2 and rank-3 energies of one chain; exact diagonalization for ``n <= 10``."""
+def _fig2_point(n: int, U: float, i_n: int, i_u: int, cfg: BravyiGossetSuiteConfig) -> dict[str, float | list[float]]:
+    """Rank-1, rank-2 and rank-3 energies of one chain; exact diagonalization for ``n <= 10``.
+
+    The step caps may end a descent before its tolerance; the energies are then still upper
+    bounds. ``residuals`` holds the largest gradient component after the last descent of each rank.
+    """
     t0 = time.perf_counter()
     H_op = ir.critical_majorana_impurity_hamiltonian(n, U)
     ket0 = ir.critical_majorana_free_hfb_ket(n)
     g0 = vqs.GaussianSum.from_branches(jnp.array([1.0], dtype=jnp.float64), [ket0])
     res1 = minimizers.minimize_gaussian_sum(H_op, g0, strategy="varpro", tol=1.0e-11, max_steps=cfg.max_steps_chi1)
-    energies = [float(res1.value)]
-    state = res1.x
+    energies, residuals = [float(res1.objective)], [float(res1.residual)]
+    state = res1.value
     for rank, max_steps, polish_steps, seed in (
         (2, cfg.max_steps_chi2, cfg.polish_steps[0], 11),
         (3, cfg.max_steps_chi3, cfg.polish_steps[1], 29),
@@ -166,12 +168,13 @@ def _fig2_point(n: int, U: float, i_n: int, i_u: int, cfg: BravyiGossetSuiteConf
             perturb_scale=0.12 if U <= 2.0 else 0.25,
         )
         polished = minimizers.minimize_gaussian_sum(
-            H_op, grown.x, strategy="varpro", tol=1.0e-11, max_steps=polish_steps
+            H_op, grown.value, strategy="varpro", tol=1.0e-11, max_steps=polish_steps
         )
         # Rank 3 contains rank 2, so a worse rank-3 optimum is replaced by the rank-2 energy.
         ceiling = energies[-1] if rank == 3 else np.inf
-        energies.append(min(float(grown.value), float(polished.value), ceiling))
-        state = polished.x
+        energies.append(min(float(grown.objective), float(polished.objective), ceiling))
+        residuals.append(float(polished.residual))
+        state = polished.value
     exact = np.nan
     if n <= 10:
         exact = float(fock.ground_state(fock.compile_operator(H_op, fock.FermionFock(n)))[0])
@@ -180,6 +183,7 @@ def _fig2_point(n: int, U: float, i_n: int, i_u: int, cfg: BravyiGossetSuiteConf
         "E_chi2": energies[1],
         "E_chi3": energies[2],
         "E_exact": exact,
+        "residuals": residuals,
         "wall_s": time.perf_counter() - t0,
     }
 
@@ -608,12 +612,6 @@ def _export_csvs(d1: dict, d2: dict, d3: dict) -> None:
     write_rows(HERE / "bath_compression_siam.csv", rows, ["U", "k_active", "energy_error", "corollary1_bound"])
 
 
-def _peak_rss_mb() -> float:
-    """Peak resident memory. `ru_maxrss` is in bytes on macOS and in kB on Linux."""
-    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return rss / (1024.0 * 1024.0) if platform.system() == "Darwin" else rss / 1024.0
-
-
 def _run_suite(cfg: BravyiGossetSuiteConfig, run: Run) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     files = {"fig1": "fig1_zolotarev", "fig2": "fig2_variational", "fig3": "fig3_bath_and_rank"}
@@ -648,7 +646,7 @@ def _run_suite(cfg: BravyiGossetSuiteConfig, run: Run) -> None:
             metrics |= {"backend": jax.default_backend(), "precision": "float64"}
             if stage != "fig2":  # its points may come from other processes; fig2_wall_s sums their wall times
                 metrics |= {
-                    f"{stage}_peak_rss_mb": _peak_rss_mb(),
+                    f"{stage}_peak_rss_mb": peak_rss_mb(),
                     f"{stage}_cpu_count": len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1,
                 }
             metrics_path.write_text(json.dumps(metrics, indent=2, sort_keys=True) + "\n", encoding="utf-8")
