@@ -17,16 +17,16 @@ $$
 
 Covers both the single-site local-dephasing impurity model of Dolgirev, Marino, Sels &
 Demler (`2004.07797`, PRB 102, 100301(R), 2020) and boundary-driven diffusive wires
-with uniform bulk dephasing. Reuses `gaussianx.dynamics` (`rk4_step`, `gl4_step`),
-`gaussianx.quadrature`, `gaussianx.fock.FermionFock`, `gaussianx.observable.non_gaussianity`,
-and `lineax` (`GMRES`) with zero hand-rolled integrators or linear solvers.
+with uniform bulk dephasing.
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import partial
 import math
+from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -34,8 +34,7 @@ from jax import Array
 import lineax as lx
 import numpy as np
 
-from .. import dynamics, fock, lattice, quadrature
-from ..observable import non_gaussianity as ng_obs
+from .. import driver, dynamics, lattice, quadrature
 
 
 @jax.tree_util.register_dataclass
@@ -67,6 +66,20 @@ class DephasingWireParams:
     @property
     def n_sites(self) -> int:
         return int(self.h.shape[0])
+
+    def lindblad_operators(self, c: Sequence[Any]) -> tuple[Any, list[Any]]:
+        r"""Return $\hat{H}_0$ and all jump operators as polynomials in the operators `c`.
+
+        `c` holds one annihilation operator per site, for example
+        `[qutip.fdestroy(L, j) for j in range(L)]`, whose basis order is that of `fock.FermionFock(L)`.
+        """
+        L, h = range(self.n_sites), np.asarray(self.h)
+        H = sum(complex(h[i, j]) * c[i].dag() * c[j] for i in L for j in L if h[i, j] != 0)
+        jumps = []
+        for x, dephasing, gain, loss in zip(c, self.gamma, self.gamma_plus, self.gamma_minus, strict=True):
+            channels = (dephasing, x.dag() * x), (gain, x.dag()), (loss, x)
+            jumps += [math.sqrt(rate) * op for rate, op in channels if rate > 0]
+        return H, jumps
 
     @classmethod
     def local_dephasing_chain(
@@ -197,57 +210,30 @@ def two_point_rhs(C: Array, params: DephasingWireParams) -> Array:
     return 0.5 * (dC + dC.conj().T)
 
 
-def _select_stepper(integrator: str):
-    if integrator == "rk4":
-        return dynamics.rk4_step
-    if integrator == "gl4":
-        return dynamics.gl4_step
-    raise ValueError(f"Unsupported integrator {integrator!r}; expected 'rk4' or 'gl4'.")
+def _evolve(rhs, state, H, dt, n_steps, observe, *args, integrator: str, stride: int):
+    """`driver.sample_path` with its sample times: `(times, samples, last)`, dropping an incomplete final stride."""
+    stride = max(1, int(stride))
+    n_out = int(n_steps) // stride
+    last, samples = driver.sample_path(
+        rhs, state, H, dt, n_out * stride, observe, *args, stride=stride, integrator=integrator
+    )
+    return jnp.arange(n_out + 1) * (jnp.asarray(dt, dtype=jnp.float64) * stride), samples, last
 
 
-def evolve_two_point_hierarchy(
-    params: DephasingWireParams,
-    C0: Array,
-    dt: float,
-    n_steps: int,
-    *,
-    integrator: str = "rk4",
-    stride: int = 1,
-) -> tuple[Array, Array]:
-    r"""Integrate the exact closed two-point correlation hierarchy via `gaussianx.dynamics`.
-
-    Uses `rk4_step` or `gl4_step` inside `jax.lax.scan` (zero Python loops).
-
-    Returns
-    -------
-    tuple[Array, Array]
-        `(times, C_traj)` with `times` of shape `(n_samples,)` and `C_traj` of
-        shape `(n_samples, L, L)` including the initial state at $t = 0$.
-    """
-    stepper = _select_stepper(integrator)
-    cdtype = jnp.result_type(C0, params.h, jnp.complex128)
-    rdtype = jnp.finfo(cdtype).dtype
-    C_init = jnp.asarray(C0, dtype=cdtype)
-    dt_j = jnp.asarray(dt, dtype=rdtype)
-    stride_i = max(1, int(stride))
-    n_blocks = int(n_steps) // stride_i
-
-    def _substep(C_cur, _):
-        C_nxt = stepper(two_point_rhs, C_cur, dt_j, params)
-        C_nxt = 0.5 * (C_nxt + C_nxt.conj().T)
-        return C_nxt, None
-
-    def _block(C_cur, _):
-        C_fin, _ = jax.lax.scan(_substep, C_cur, None, length=stride_i)
-        return C_fin, C_fin
-
-    _, C_hist = jax.lax.scan(_block, C_init, None, length=n_blocks)
-    C_traj = jnp.concatenate([C_init[None, ...], C_hist], axis=0)
-    times = jnp.arange(n_blocks + 1, dtype=rdtype) * (dt_j * stride_i)
-    return times, C_traj
+def _observe_state(state, _H, _initial):
+    return state
 
 
-def _chain_two_point_rhs(C: Array, J: float, gamma: float, impurity_site: int) -> Array:
+def _observe_density(C, _H, _initial):
+    return jnp.real(jnp.diagonal(C))
+
+
+def _observe_density_cumulant(pair, _H, _initial):
+    i = jnp.arange(pair[0].shape[0])
+    return jnp.real(pair[1][i[:, None], i, i, i[:, None]])
+
+
+def _chain_two_point_rhs(C: Array, J: Array, gamma: Array, impurity_site: Array) -> Array:
     r"""$O(L^2)$ periodic 1D chain two-point RHS for local dephasing at `impurity_site`."""
     # h_{i, i+-1} = -J => i(h^T C - C h^T) = -i J (roll_0(+1) + roll_0(-1) - roll_1(+1) - roll_1(-1))
     unitary = -1j * J * (
@@ -277,8 +263,8 @@ def evolve_local_dephasing_chain_two_point(
 ) -> tuple[Array, Array, Array]:
     r"""Fast $O(L^2)$ periodic-chain propagator for the closed two-point hierarchy (`2004.07797`, Eq. 3).
 
-    Identical to `evolve_two_point_hierarchy` for `DephasingWireParams.local_dephasing_chain`
-    with `periodic=True`, replacing $O(L^3)$ dense matrix products by $O(L^2)$ shift
+    Integrates `two_point_rhs` for `DephasingWireParams.local_dephasing_chain` with
+    `periodic=True`, replacing $O(L^3)$ dense matrix products by $O(L^2)$ shift
     operations so $L = 250\text{–}1000$ wires run in seconds on CPU.
 
     Returns
@@ -288,32 +274,34 @@ def evolve_local_dephasing_chain_two_point(
         $n_x(t) = \mathrm{Re}\,C_{xx}(t)$ of shape `(n_samples, L)` and `C_final` is
         the final $(L, L)$ correlation matrix.
     """
-    stepper = _select_stepper(integrator)
-    cdtype = jnp.result_type(C0, jnp.complex128)
-    rdtype = jnp.finfo(cdtype).dtype
-    C_init = jnp.asarray(C0, dtype=cdtype)
-    dt_j = jnp.asarray(dt, dtype=rdtype)
-    J_j = jnp.asarray(J, dtype=rdtype)
-    g_j = jnp.asarray(gamma, dtype=rdtype)
-    imp = int(impurity_site) % int(n_sites)
-    stride_i = max(1, int(stride))
-    n_blocks = int(n_steps) // stride_i
+    times, density, C_final = _evolve(
+        _chain_two_point_rhs,
+        jnp.asarray(C0, dtype=jnp.complex128),
+        J,
+        dt,
+        n_steps,
+        _observe_density,
+        gamma,
+        int(impurity_site) % int(n_sites),
+        integrator=integrator,
+        stride=stride,
+    )
+    return times, density, C_final
 
-    def _rhs(C_cur):
-        return _chain_two_point_rhs(C_cur, J_j, g_j, imp)
 
-    def _substep(C_cur, _):
-        C_nxt = stepper(_rhs, C_cur, dt_j)
-        return 0.5 * (C_nxt + C_nxt.conj().T), None
-
-    def _block(C_cur, _):
-        C_fin, _ = jax.lax.scan(_substep, C_cur, None, length=stride_i)
-        return C_fin, jnp.real(jnp.diag(C_fin))
-
-    C_final, diag_hist = jax.lax.scan(_block, C_init, None, length=n_blocks)
-    diag_traj = jnp.concatenate([jnp.real(jnp.diag(C_init))[None, :], diag_hist], axis=0)
-    times = jnp.arange(n_blocks + 1, dtype=rdtype) * (dt_j * stride_i)
-    return times, diag_traj, C_final
+def _chain_four_point_rhs(pair, J: Array, gamma: Array, imp: Array, damping: Array) -> tuple[Array, Array]:
+    r"""$O(L^4)$ periodic-chain RHS of $(C, \mathcal{G})$ for local dephasing at site `imp` (`2004.07797`, Eq. S25)."""
+    C, G = pair
+    hops = sum(
+        sign * (jnp.roll(G, 1, axis=axis) + jnp.roll(G, -1, axis=axis))
+        for axis, sign in enumerate((1.0, 1.0, -1.0, -1.0))
+    )
+    dG = -1j * J * hops - damping * G
+    # S_{ijkl} = gamma [(d_i d_k + d_j d_l) C_{il} C_{jk} - (d_i d_l + d_j d_k) C_{ik} C_{jl}], d_r = delta_{r, imp}
+    source = gamma * jnp.outer(C[:, imp], C[imp, :])
+    dG = dG.at[imp, :, imp, :].add(source).at[:, imp, :, imp].add(source)
+    dG = dG.at[imp, :, :, imp].add(-source).at[:, imp, imp, :].add(-source)
+    return _chain_two_point_rhs(C, J, gamma, imp), dG
 
 
 def evolve_local_dephasing_chain_four_point(
@@ -341,76 +329,25 @@ def evolve_local_dephasing_chain_four_point(
         cumulant $\Delta\Pi_{ij}(t) = \mathcal{G}_{ijji}(t)$ of shape `(n_samples, L, L)`
         and `G_final` is the final $(L, L, L, L)$ cumulant tensor.
     """
-    stepper = _select_stepper(integrator)
     n = int(n_sites)
     imp = int(impurity_site) % n
-    cdtype = jnp.result_type(C0, jnp.complex128)
-    rdtype = jnp.finfo(cdtype).dtype
-    C_init = jnp.asarray(C0, dtype=cdtype)
-    G_init = jnp.zeros((n, n, n, n), dtype=cdtype)
-    dt_j = jnp.asarray(dt, dtype=rdtype)
-    J_j = jnp.asarray(J, dtype=rdtype)
-    g_j = jnp.asarray(gamma, dtype=rdtype)
-    stride_i = max(1, int(stride))
-    n_blocks = int(n_steps) // stride_i
-
-    # Precompute exact local dephasing damping mask Lambda_{ijkl} for single site `imp`
-    d_imp = (jnp.arange(n) == imp).astype(rdtype)
-    diff_occ = (
-        d_imp[:, None, None, None]
-        + d_imp[None, :, None, None]
-        - d_imp[None, None, :, None]
-        - d_imp[None, None, None, :]
+    d = (jnp.arange(n) == imp).astype(jnp.float64)
+    occ = d[:, None, None, None] + d[None, :, None, None] - d[None, None, :, None] - d[None, None, None, :]
+    C_init = jnp.asarray(C0, dtype=jnp.complex128)
+    times, cumulant, (_, G_final) = _evolve(
+        _chain_four_point_rhs,
+        (C_init, jnp.zeros((n,) * 4, dtype=C_init.dtype)),
+        J,
+        dt,
+        n_steps,
+        _observe_density_cumulant,
+        gamma,
+        imp,
+        0.5 * jnp.asarray(gamma) * occ**2,
+        integrator=integrator,
+        stride=stride,
     )
-    lam_4 = 0.5 * g_j * (diff_occ * diff_occ)
-    idx_n = jnp.arange(n)
-
-    def _source_single_site(C_cur):
-        # S_{ijkl} = gamma * [(d_i d_k + d_j d_l) C_{il} C_{jk} - (d_i d_l + d_j d_k) C_{ik} C_{jl}]
-        # where d_r = delta_{r, imp}.
-        S = jnp.zeros((n, n, n, n), dtype=cdtype)
-        # i = imp, k = imp: +g C_{imp, l} C_{j, imp} -> shape (j, l)
-        c_row = C_cur[imp, :]  # C_{imp, a}
-        c_col = C_cur[:, imp]  # C_{a, imp}
-        outer_cr_cc = jnp.outer(c_col, c_row)  # [a, b] = C_{a, imp} C_{imp, b}
-        S = S.at[imp, :, imp, :].add(g_j * outer_cr_cc)
-        S = S.at[:, imp, :, imp].add(g_j * outer_cr_cc)
-        S = S.at[imp, :, :, imp].add(-g_j * outer_cr_cc)
-        S = S.at[:, imp, imp, :].add(-g_j * outer_cr_cc)
-        return S
-
-    def _rhs(pair):
-        C_cur, G_cur = pair
-        dC = _chain_two_point_rhs(C_cur, J_j, g_j, imp)
-        unit4 = -1j * J_j * (
-            jnp.roll(G_cur, 1, axis=0)
-            + jnp.roll(G_cur, -1, axis=0)
-            + jnp.roll(G_cur, 1, axis=1)
-            + jnp.roll(G_cur, -1, axis=1)
-            - jnp.roll(G_cur, 1, axis=2)
-            - jnp.roll(G_cur, -1, axis=2)
-            - jnp.roll(G_cur, 1, axis=3)
-            - jnp.roll(G_cur, -1, axis=3)
-        )
-        dG = unit4 - lam_4 * G_cur + _source_single_site(C_cur)
-        return dC, dG
-
-    def _substep(pair, _):
-        C_n, G_n = stepper(_rhs, pair, dt_j)
-        C_n = 0.5 * (C_n + C_n.conj().T)
-        return (C_n, G_n), None
-
-    def _block(pair, _):
-        pair_fin, _ = jax.lax.scan(_substep, pair, None, length=stride_i)
-        G_f = pair_fin[1]
-        pi_f = jnp.real(G_f[idx_n[:, None], idx_n[None, :], idx_n[None, :], idx_n[:, None]])
-        return pair_fin, pi_f
-
-    (_, G_final), pi_hist = jax.lax.scan(_block, (C_init, G_init), None, length=n_blocks)
-    pi0 = jnp.zeros((1, n, n), dtype=rdtype)
-    pi_traj = jnp.concatenate([pi0, pi_hist], axis=0)
-    times = jnp.arange(n_blocks + 1, dtype=rdtype) * (dt_j * stride_i)
-    return times, pi_traj, G_final
+    return times, cumulant, G_final
 
 
 def evolve_local_dephasing_momentum_strang(
@@ -467,21 +404,19 @@ def evolve_local_dephasing_momentum_strang(
         n0 = jnp.real(jnp.mean(r))
         return G - alpha_half * (r[None, :] + r.conj()[:, None] - 2.0 * n0)
 
-    def _substep(G, _):
+    def _step(_, G):
         G = _deph_half(G)
         G = phase[:, None] * G * phase.conj()[None, :]
         G = _deph_half(G)
-        return 0.5 * (G + G.conj().T), None
+        return 0.5 * (G + G.conj().T)
 
-    def _sample(G):
-        return jnp.real(jnp.mean(G)) * n, jnp.real(jnp.diagonal(G))
-
-    def _block(G, _):
-        G_fin, _ = jax.lax.scan(_substep, G, None, length=stride_i)
-        return G_fin, _sample(G_fin)
-
-    _, hist = jax.lax.scan(_block, G0, None, length=n_blocks)
-    n0_traj, nk_traj = jax.tree.map(lambda a, b: jnp.concatenate([a[None], b]), _sample(G0), hist)
+    _, (n0_traj, nk_traj) = dynamics.record_path(
+        lambda G, _: jax.lax.fori_loop(0, stride_i, _step, G),
+        G0,
+        None,
+        lambda G: (jnp.real(jnp.mean(G)) * n, jnp.real(jnp.diagonal(G))),
+        length=n_blocks,
+    )
     times = jnp.arange(n_blocks + 1, dtype=jnp.float64) * (dt_j * stride_i)
     return times, n0_traj, jnp.asarray(ks_s, dtype=jnp.float64), nk_traj
 
@@ -496,16 +431,15 @@ def solve_two_point_ness(
 ) -> Array:
     r"""Solve the exact two-point non-equilibrium steady state $\mathcal{L}_2(C) + \mathrm{diag}(\Gamma^+) = 0$.
 
-    Uses an exact dense Kronecker linear solve for $L \le 24$ and matrix-free
-    `lineax.GMRES` for $L > 24$. Requires at least one boundary reservoir with
+    Uses an exact dense Kronecker linear solve for $L \le 48$ and matrix-free
+    `lineax.GMRES` for $L > 48$. Requires at least one boundary reservoir with
     $\Gamma_j^+ + \Gamma_j^- > 0$ so the steady state is unique.
     """
     n = params.n_sites
     cdtype = jnp.result_type(params.h, params.gamma, jnp.complex128)
-    rdtype = jnp.finfo(cdtype).dtype
     rhs = -jnp.diag(params.gamma_plus.astype(cdtype))
 
-    if n <= 24:
+    if n <= 48:
         # Exact dense Kronecker representation of L_2 on C^{L x L}
         eye_n = jnp.eye(n, dtype=cdtype)
         g_tot = (params.gamma + params.gamma_plus + params.gamma_minus).astype(cdtype)
@@ -518,26 +452,11 @@ def solve_two_point_ness(
         C_ness = c_vec.reshape(n, n)
         return 0.5 * (C_ness + C_ness.conj().T)
 
-    # Matrix-free real-packed GMRES via lineax
-    def _mv(pair):
-        re, im = pair
-        z = re + 1j * im
-        out = two_point_linear_action(z, params)
-        return (out.real, out.imag)
-
-    struct = (
-        jax.ShapeDtypeStruct((n, n), rdtype),
-        jax.ShapeDtypeStruct((n, n), rdtype),
+    op = lx.FunctionLinearOperator(
+        lambda C: two_point_linear_action(C, params), jax.ShapeDtypeStruct((n, n), cdtype)
     )
-    op = lx.FunctionLinearOperator(_mv, struct)
-    solver = lx.GMRES(
-        rtol=rtol,
-        atol=atol,
-        restart=min(int(restart), 2 * n * n),
-        max_steps=int(max_steps),
-    )
-    sol = lx.linear_solve(op, (rhs.real, rhs.imag), solver=solver)
-    C_ness = sol.value[0] + 1j * sol.value[1]
+    solver = lx.GMRES(rtol=rtol, atol=atol, restart=min(int(restart), n * n), max_steps=int(max_steps))
+    C_ness = lx.linear_solve(op, rhs, solver=solver).value
     return 0.5 * (C_ness + C_ness.conj().T)
 
 
@@ -658,7 +577,6 @@ def evolve_four_point_cumulant(
 ) -> tuple[Array, Array, Array]:
     r"""Integrate the exact coupled 2-point and connected 4-point cumulant hierarchy $(C(t), \mathcal{G}(t))$.
 
-    Reuses `gaussianx.dynamics` (`rk4_step` or `gl4_step`) inside `jax.lax.scan`.
     When `G0 is None`, initializes $\mathcal{G}(0) = 0$ (Gaussian initial state).
 
     Returns
@@ -666,36 +584,20 @@ def evolve_four_point_cumulant(
     tuple[Array, Array, Array]
         `(times, C_traj, G_traj)` including $t = 0$.
     """
-    stepper = _select_stepper(integrator)
-    cdtype = jnp.result_type(C0, params.h, jnp.complex128)
-    rdtype = jnp.finfo(cdtype).dtype
     n = params.n_sites
-    C_init = jnp.asarray(C0, dtype=cdtype)
-    G_init = (
-        jnp.zeros((n, n, n, n), dtype=cdtype)
-        if G0 is None
-        else jnp.asarray(G0, dtype=cdtype)
+    cdtype = jnp.result_type(C0, params.h, jnp.complex128)
+    G_init = jnp.zeros((n,) * 4, dtype=cdtype) if G0 is None else jnp.asarray(G0, dtype=cdtype)
+    times, (C_traj, G_traj), _ = _evolve(
+        four_point_cumulant_rhs,
+        (jnp.asarray(C0, dtype=cdtype), G_init),
+        params,
+        dt,
+        n_steps,
+        _observe_state,
+        _four_point_damping_tensor(params),
+        integrator=integrator,
+        stride=stride,
     )
-    dt_j = jnp.asarray(dt, dtype=rdtype)
-    lam = _four_point_damping_tensor(params)
-    stride_i = max(1, int(stride))
-    n_blocks = int(n_steps) // stride_i
-
-    def _substep(pair, _):
-        C_n, G_n = stepper(four_point_cumulant_rhs, pair, dt_j, params, lam)
-        C_n = 0.5 * (C_n + C_n.conj().T)
-        return (C_n, G_n), None
-
-    def _block(pair, _):
-        pair_fin, _ = jax.lax.scan(_substep, pair, None, length=stride_i)
-        return pair_fin, pair_fin
-
-    _, (C_hist, G_hist) = jax.lax.scan(
-        _block, (C_init, G_init), None, length=n_blocks
-    )
-    C_traj = jnp.concatenate([C_init[None, ...], C_hist], axis=0)
-    G_traj = jnp.concatenate([G_init[None, ...], G_hist], axis=0)
-    times = jnp.arange(n_blocks + 1, dtype=rdtype) * (dt_j * stride_i)
     return times, C_traj, G_traj
 
 
@@ -710,35 +612,19 @@ def solve_four_point_cumulant_ness(
 ) -> Array:
     r"""Solve the exact connected four-point cumulant NESS $\mathcal{L}_4(\mathcal{G}) = -\mathcal{S}^{\mathrm{deph}}(C_{\mathrm{NESS}})$.
 
-    Uses matrix-free real-packed `lineax.GMRES` on the $L^4$ cumulant tensor (zero
-    hand-rolled Krylov loops). Requires boundary reservoirs $\Gamma^\pm > 0$ so
-    $\mathcal{L}_4$ is strictly invertible.
+    Uses matrix-free `lineax.GMRES` on the $L^4$ cumulant tensor. Requires boundary
+    reservoirs $\Gamma^\pm > 0$ so $\mathcal{L}_4$ is strictly invertible.
     """
     n = params.n_sites
     cdtype = jnp.result_type(C_ness, params.h, jnp.complex128)
-    rdtype = jnp.finfo(cdtype).dtype
     lam = _four_point_damping_tensor(params)
+    op = lx.FunctionLinearOperator(
+        lambda G: four_point_cumulant_linear_action(G, params, damping_tensor=lam),
+        jax.ShapeDtypeStruct((n,) * 4, cdtype),
+    )
+    solver = lx.GMRES(rtol=rtol, atol=atol, restart=min(int(restart), n**4), max_steps=int(max_steps))
     rhs = -four_point_cumulant_source(C_ness, params).astype(cdtype)
-
-    def _mv(pair):
-        re, im = pair
-        z = re + 1j * im
-        out = four_point_cumulant_linear_action(z, params, damping_tensor=lam)
-        return (out.real, out.imag)
-
-    struct = (
-        jax.ShapeDtypeStruct((n, n, n, n), rdtype),
-        jax.ShapeDtypeStruct((n, n, n, n), rdtype),
-    )
-    op = lx.FunctionLinearOperator(_mv, struct)
-    solver = lx.GMRES(
-        rtol=rtol,
-        atol=atol,
-        restart=min(int(restart), 2 * (n**4)),
-        max_steps=int(max_steps),
-    )
-    sol = lx.linear_solve(op, (rhs.real, rhs.imag), solver=solver)
-    G_ness = sol.value[0] + 1j * sol.value[1]
+    G_ness = lx.linear_solve(op, rhs, solver=solver).value
     # Enforce exact fermionic antisymmetry in (i, j) and (k, l)
     G_ness = 0.25 * (
         G_ness
@@ -752,14 +638,6 @@ def solve_four_point_cumulant_ness(
 # ---------------------------------------------------------------------------
 # Exact analytical NESS & Keldysh/Retarded Green's functions (2004.07797)
 # ---------------------------------------------------------------------------
-
-
-def _bare_retarded_greens(z: Array, J: float) -> Array:
-    r"""Bare $G^R_{0,\omega}(0, 0)$ of the infinite chain at $z = (\omega + \mu) / 2J$, with safe square roots."""
-    in_band = jnp.abs(z) < 1.0
-    safe_in = jnp.sqrt(jnp.where(in_band, jnp.maximum(1.0 - z * z, 1.0e-30), 1.0))
-    safe_out = jnp.sqrt(jnp.where(in_band, 1.0, jnp.maximum(z * z - 1.0, 1.0e-30)))
-    return jnp.where(in_band, -1j / (2.0 * J * safe_in), (jnp.sign(z) + 0.0j) / (2.0 * J * safe_out))
 
 
 def local_dephasing_retarded_greens(
@@ -776,8 +654,8 @@ def local_dephasing_retarded_greens(
     """
     w = jnp.asarray(omega, dtype=jnp.float64)
     g = jnp.asarray(gamma, dtype=jnp.float64)
-    G0 = _bare_retarded_greens((w + mu) / (2.0 * J), J)
-    return G0 / (1.0 + 0.5j * g * G0)
+    # The branch square root is 1 / G^R_0 and stays finite at the band edges.
+    return 1.0 / (lattice.chain_branch_sqrt(w + mu, J) + 0.5j * g)
 
 
 def local_dephasing_local_dos(
@@ -876,14 +754,10 @@ def local_dephasing_keldysh_greens(
     w = jnp.asarray(omega, dtype=jnp.float64)
     g = jnp.asarray(gamma, dtype=jnp.float64)
     mu = -2.0 * J * math.cos(k_F)
-    z = (w + mu) / (2.0 * J)
-    G0R = _bare_retarded_greens(z, J)
-    # G^K_0 = (G^R_0 - G^A_0)(1 - 2 f(omega)) with f = theta(-omega) at zero temperature.
-    G0K = jnp.where(jnp.abs(z) < 1.0, 2.0j * jnp.imag(G0R) * jnp.sign(w), 0.0j)
-    denom = 1.0 + 0.5j * g * G0R
-    n0_inf = local_dephasing_ness_density_origin(g, k_F=k_F, J=J)
-    K_const = 1j * (2.0 * n0_inf - 1.0)
-    return G0K / (jnp.abs(denom) ** 2) + g * K_const * (jnp.abs(G0R / denom) ** 2)
+    # With s = 1 / G^R_0: G^K_0 = (G^R_0 - G^A_0)(1 - 2 f(omega)) = -2i Im(s) sgn(omega) / |s|^2 at zero temperature.
+    s = lattice.chain_branch_sqrt(w + mu, J)
+    K_const = 1j * (2.0 * local_dephasing_ness_density_origin(g, k_F=k_F, J=J) - 1.0)
+    return (g * K_const - 2.0j * jnp.imag(s) * jnp.sign(w)) / jnp.abs(s + 0.5j * g) ** 2
 
 
 def local_dephasing_ness_density_profile(
@@ -1016,15 +890,10 @@ def _sse_trajectory(key, sigma_w, half_phase, U0, W_win, n_blocks: int, stride: 
         U = half_phase[:, None] * U
         # exp(-i dW n_0) = 1 + (exp(-i dW) - 1)|0><0| and <k|0><0|k'> = 1/N.
         U = U + jnp.expm1(-1j * dW) * jnp.mean(U, axis=0, keepdims=True)
-        return half_phase[:, None] * U, None
+        return half_phase[:, None] * U
 
-    def block(U, block_key):
-        dWs = sigma_w * jax.random.normal(block_key, (stride,), dtype=sigma_w.dtype)
-        U, _ = jax.lax.scan(step, U, dWs)
-        return U, window(U)
-
-    _, hist = jax.lax.scan(block, U0, jax.random.split(key, n_blocks))
-    return jax.tree.map(lambda a, b: jnp.concatenate([a[None], b]), window(U0), hist)
+    noise = jax.vmap(lambda k: jax.random.normal(k, (stride,), dtype=sigma_w.dtype))(jax.random.split(key, n_blocks))
+    return dynamics.record_steps(step, U0, sigma_w * noise, window)[1]
 
 
 @partial(jax.jit, static_argnames=("n_blocks", "stride"))
@@ -1150,145 +1019,15 @@ def evolve_local_dephasing_sse(
     )
 
 
-# ---------------------------------------------------------------------------
-# Exact full Fock-space Lindblad density-matrix validation (small L)
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class ExactFockLindbladResult:
-    r"""Exact small-$L$ Fock-space Lindblad evolution and non-Gaussianity diagnostics."""
-
-    times: Array
-    rhos: Array
-    C_traj: Array
-    G_traj: Array
-    relative_entropy_traj: Array
-    cumulant_norm_traj: Array
-
-
-def exact_dephasing_wire_fock_lindblad(
-    params: DephasingWireParams,
-    rho0: Array,
-    dt: float,
-    n_steps: int,
-    *,
-    stride: int = 1,
-    integrator: str = "rk4",
-    compute_diagnostics: bool = True,
-) -> ExactFockLindbladResult:
-    r"""Evolve the exact $2^L \times 2^L$ Lindblad density matrix via `gaussianx.fock.FermionFock`.
-
-    Uses `gaussianx.dynamics` (`rk4_step` or `gl4_step`) inside `jax.lax.scan` to
-    evolve $\dot{\rho} = -i[H_0, \rho] + \sum_j \gamma_j \mathcal{D}[n_j](\rho)
-    + \sum_j \Gamma_j^+ \mathcal{D}[c_j^\dagger](\rho) + \sum_j \Gamma_j^- \mathcal{D}[c_j](\rho)$,
-    and optionally evaluates exact $C_{ij}(t)$, connected four-point cumulant
-    $\mathcal{G}_{ijkl}(t)$, and Gaussian relative entropy $S(\rho(t) \| \rho_G(t))$
-    via `gaussianx.observable.non_gaussianity.fock_non_gaussianity_diagnostics`.
-    """
-    stepper = _select_stepper(integrator)
-    n = params.n_sites
-    space = fock.FermionFock(n)
-    cdtype = jnp.result_type(rho0, params.h, jnp.complex128)
-    rdtype = jnp.finfo(cdtype).dtype
-    c_list, cd_list = space.fermion_ops(dtype=cdtype)
-    n_list = [cd_list[i] @ c_list[i] for i in range(n)]
-
-    dim = space.dim
-    h_c = params.h.astype(cdtype)
-    H_mat = jnp.zeros((dim, dim), dtype=cdtype)
-    for i in range(n):
-        for j in range(n):
-            H_mat = H_mat + h_c[i, j] * (cd_list[i] @ c_list[j])
-
-    n_stack = jnp.stack(n_list, axis=0)
-    c_stack = jnp.stack(c_list, axis=0)
-    cd_stack = jnp.stack(cd_list, axis=0)
-
-    g_deph = params.gamma.astype(rdtype)
-    g_plus = params.gamma_plus.astype(rdtype)
-    g_minus = params.gamma_minus.astype(rdtype)
-
-    # Effective non-Hermitian Hamiltonian: -i H - 0.5 sum_a r_a L_a^dag L_a
-    # Note: n_j^2 = n_j, c_j^dag c_j = n_j, c_j c_j^dag = I - n_j
-    eye_d = jnp.eye(dim, dtype=cdtype)
-    diss_diag = (
-        jnp.einsum("j,jab->ab", g_deph + g_minus, n_stack)
-        + jnp.einsum("j,jab->ab", g_plus, eye_d[None, :, :] - n_stack)
-    )
-    H_eff = -1j * H_mat - 0.5 * diss_diag
-    H_eff_dag = H_eff.conj().T
-
-    def _lindblad_rhs(rho):
-        out = H_eff @ rho + rho @ H_eff_dag
-        out = out + jnp.einsum("j,jab,bc,jdc->ad", g_deph, n_stack, rho, n_stack.conj())
-        out = out + jnp.einsum("j,jab,bc,jdc->ad", g_plus, cd_stack, rho, cd_stack.conj())
-        out = out + jnp.einsum("j,jab,bc,jdc->ad", g_minus, c_stack, rho, c_stack.conj())
-        return 0.5 * (out + out.conj().T)
-
-    rho_init = jnp.asarray(rho0, dtype=cdtype)
-    rho_init = 0.5 * (rho_init + rho_init.conj().T)
-    dt_j = jnp.asarray(dt, dtype=rdtype)
-    stride_i = max(1, int(stride))
-    n_blocks = int(n_steps) // stride_i
-
-    def _substep(r, _):
-        r_nxt = stepper(_lindblad_rhs, r, dt_j)
-        r_nxt = 0.5 * (r_nxt + r_nxt.conj().T)
-        return r_nxt, None
-
-    def _block(r, _):
-        r_fin, _ = jax.lax.scan(_substep, r, None, length=stride_i)
-        return r_fin, r_fin
-
-    _, rhos_hist = jax.lax.scan(_block, rho_init, None, length=n_blocks)
-    rhos = jnp.concatenate([rho_init[None, ...], rhos_hist], axis=0)
-    times = jnp.arange(n_blocks + 1, dtype=rdtype) * (dt_j * stride_i)
-
-    if not compute_diagnostics:
-        empty = jnp.zeros((0,), dtype=rdtype)
-        return ExactFockLindbladResult(
-            times=times,
-            rhos=rhos,
-            C_traj=empty,
-            G_traj=empty,
-            relative_entropy_traj=empty,
-            cumulant_norm_traj=empty,
-        )
-
-    Cs, Gs, rel_ents, g_norms = [], [], [], []
-    for k in range(int(rhos.shape[0])):
-        diag = ng_obs.fock_non_gaussianity_diagnostics(
-            rhos[k], space, normal_only=True, compute_four_point=True
-        )
-        Cs.append(diag.two_pt)
-        assert diag.cumulant is not None
-        Gs.append(diag.cumulant.cumulant)
-        rel_ents.append(diag.relative_entropy)
-        g_norms.append(diag.cumulant.frobenius_norm)
-
-    return ExactFockLindbladResult(
-        times=times,
-        rhos=rhos,
-        C_traj=jnp.stack(Cs, axis=0),
-        G_traj=jnp.stack(Gs, axis=0),
-        relative_entropy_traj=jnp.stack(rel_ents, axis=0),
-        cumulant_norm_traj=jnp.stack(g_norms, axis=0),
-    )
-
-
 __all__ = [
     "DephasingSSEResult",
     "DephasingWireParams",
-    "ExactFockLindbladResult",
     "bond_current",
     "evolve_four_point_cumulant",
     "evolve_local_dephasing_chain_four_point",
     "evolve_local_dephasing_chain_two_point",
     "evolve_local_dephasing_momentum_strang",
     "evolve_local_dephasing_sse",
-    "evolve_two_point_hierarchy",
-    "exact_dephasing_wire_fock_lindblad",
     "fermi_sea_initial_C",
     "four_point_cumulant_linear_action",
     "four_point_cumulant_rhs",

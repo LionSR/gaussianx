@@ -55,10 +55,13 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
+from .. import solvers
+from .._compat import replace
 from ..gaussian import bosons as _bosons
 from ..minimizers import lbfgs as _lbfgs
 from ..operator.spin import SpinHamiltonian
 from ..operator.terms import OperatorSum
+from ..results import SolveResult
 from ..vqs.gaussian import BosonGaussian
 from .mpo_builder import _require_quimb, build_mpo, product_state_mps
 from .observables import (
@@ -155,7 +158,6 @@ class SpinBosonNGSMPSState:
     lam_x: Array
     lam_p: Array
     energy: float
-    history: tuple[float, ...] = ()
 
     @property
     def n_sites(self) -> int:
@@ -745,7 +747,7 @@ def _get_trs_lbfgs_kernel(
             return (E_b + E_lin + E_quad + E_sz) / e_scale
 
         sol = _lbfgs(loss, (lam_x_init, dx_init, g_init), gtol=gtol, max_steps=max_steps)
-        lx_opt, dx_opt, g_opt = sol.x
+        lx_opt, dx_opt, g_opt = sol.value
         G_pp_opt, G_xx_opt = _unpack_gamma(g_opt)
         if z2_symmetric:
             dx_opt = jnp.zeros((N_b,), dtype=jnp.float64)
@@ -988,7 +990,7 @@ def solve_spin_boson_ngsmps_ground(
     dmrg_sweeps: int = 12,
     dmrg_tol: float = 1e-10,
     mpo_cutoff: float = 1e-12,
-    max_iter: int = 30,
+    max_iter: int = 200,
     tol: float = 1e-7,
     z2_symmetric: bool = False,
     z2_penalty: float | None = None,
@@ -998,7 +1000,7 @@ def solve_spin_boson_ngsmps_ground(
     lbfgs_gtol: float = 1e-10,
     init_state: SpinBosonNGSMPSState | None = None,
     seed: int = 42,
-) -> SpinBosonNGSMPSState:
+) -> SolveResult:
     r"""Solve the equilibrium Spin–Boson ground state via alternating `quimb.tensor.DMRG2` + `minimizers.lbfgs`.
 
     Under time-reversal symmetry ($\lambda_p = 0, \Delta_p = 0, \Gamma_{xp} = 0, \Gamma_{xx} = \Gamma_{pp}^{-1}$),
@@ -1013,6 +1015,8 @@ def solve_spin_boson_ngsmps_ground(
       mean-field coherent displacement seed when `multi_start=True` and `init_state is None`).
       Pass the resulting state to `z2_projected_observables` for exact $\mathbb{Z}_2$-even
       cat-state energy and unbroken spin–spin correlations $C_{ij}^{\mathrm{even}}$.
+
+    Returns the `SolveResult` of `solvers.alternate` with a `SpinBosonNGSMPSState` as `value`.
     """
     if squeezing not in ("full", "diagonal", "none"):
         raise ValueError(f"squeezing must be 'full', 'diagonal', or 'none', got {squeezing!r}.")
@@ -1052,40 +1056,28 @@ def solve_spin_boson_ngsmps_ground(
         dx_start: Array,
         G_pp_start: Array,
         G_xx_start: Array,
-    ) -> SpinBosonNGSMPSState:
-        mps = mps_start.copy()
-        lx = lx_start
-        dx = zeros_b if z2_symmetric else dx_start
-        G_pp = G_pp_start
-        G_xx = G_xx_start
-        history: list[float] = []
-        prev_e = float("inf")
-        DR, Gb = _pack_boson(dx, G_xx, G_pp)
-
-        for it in range(int(max_iter)):
-            H_pen = pullback_spin_hamiltonian_mpo(
-                w0_j, DR, Gb, lx, zeros_lp, Omega=Om_j, g=G_j, mpo_cutoff=mpo_cutoff, z2_penalty=pen_val
+    ) -> SolveResult:
+        def mpo(x, G_xx: Array, penalty: float):
+            lx, dx, G_pp = x
+            DR, Gb = _pack_boson(dx, G_xx, G_pp)
+            return pullback_spin_hamiltonian_mpo(
+                w0_j, DR, Gb, lx, zeros_lp, Omega=Om_j, g=G_j, mpo_cutoff=mpo_cutoff, z2_penalty=penalty
             )
-            res_dmrg = solve_dmrg2(
-                H_pen,
+
+        def step(x, state):
+            mps, G_xx = state
+            H_penalized = mpo(x, G_xx, pen_val)
+            mps = solve_dmrg2(
+                H_penalized,
                 max_bond=int(max_bond),
                 cutoffs=1e-11,
                 tol=float(dmrg_tol),
                 max_sweeps=int(dmrg_sweeps),
                 p0=mps,
                 seed=seed,
-            )
-            mps = res_dmrg.mps
-
-            H_unpen = (
-                H_pen
-                if pen_val == 0.0
-                else pullback_spin_hamiltonian_mpo(
-                    w0_j, DR, Gb, lx, zeros_lp, Omega=Om_j, g=G_j, mpo_cutoff=mpo_cutoff, z2_penalty=0.0
-                )
-            )
-            e_cur = float(mps_expect_mpo(mps, H_unpen))
-            history.append(e_cur)
+            ).mps
+            H = mpo(x, G_xx, 0.0) if pen_val else H_penalized
+            energy = float(mps_expect_mpo(mps, H))
 
             mx = jnp.asarray(np.real(np.asarray(mps_expect_local(mps, _SX_REAL))), dtype=jnp.float64)
             mz = jnp.asarray(np.real(np.asarray(mps_expect_local(mps, _SZ_REAL))), dtype=jnp.float64)
@@ -1103,7 +1095,8 @@ def solve_spin_boson_ngsmps_ground(
             if z2_symmetric:
                 mx = jnp.zeros((N,), dtype=jnp.float64)
 
-            lx_new, dx_new, G_pp_new, G_xx_new = _optimize_trs_bosons_lbfgs(
+            lx, dx, G_pp = x
+            lx, dx, G_pp, G_xx = _optimize_trs_bosons_lbfgs(
                 w0_j,
                 Om_j,
                 G_j,
@@ -1118,51 +1111,25 @@ def solve_spin_boson_ngsmps_ground(
                 max_steps=lbfgs_steps,
                 gtol=lbfgs_gtol,
             )
+            return (lx, dx, G_pp), (mps, G_xx), energy
 
-            d_lam = float(jnp.max(jnp.abs(lx_new - lx)))
-            d_dx = float(jnp.max(jnp.abs(dx_new - dx)))
-            d_g = float(jnp.max(jnp.abs(G_pp_new - G_pp)))
-            d_e = abs(e_cur - prev_e)
-
-            lx, dx, G_pp, G_xx = lx_new, dx_new, G_pp_new, G_xx_new
-            DR, Gb = _pack_boson(dx, G_xx, G_pp)
-            prev_e = e_cur
-
-            rel_tol = float(tol) * max(1.0, abs(e_cur))
-            p_tol = max(1e-6, 10.0 * float(tol))
-            if it >= 1 and d_e < rel_tol and d_lam < p_tol and d_dx < p_tol and d_g < p_tol:
-                H_pen_f = pullback_spin_hamiltonian_mpo(
-                    w0_j, DR, Gb, lx, zeros_lp, Omega=Om_j, g=G_j, mpo_cutoff=mpo_cutoff, z2_penalty=pen_val
-                )
-                mps = solve_dmrg2(
-                    H_pen_f,
-                    max_bond=int(max_bond),
-                    cutoffs=1e-11,
-                    tol=float(dmrg_tol),
-                    max_sweeps=int(dmrg_sweeps),
-                    p0=mps,
-                    seed=seed,
-                ).mps
-                H_unpen_f = (
-                    H_pen_f
-                    if pen_val == 0.0
-                    else pullback_spin_hamiltonian_mpo(
-                        w0_j, DR, Gb, lx, zeros_lp, Omega=Om_j, g=G_j, mpo_cutoff=mpo_cutoff, z2_penalty=0.0
-                    )
-                )
-                e_cur = float(mps_expect_mpo(mps, H_unpen_f))
-                history[-1] = e_cur
-                break
-
-        return SpinBosonNGSMPSState(
-            spin_mps=mps,
-            Delta_R=DR,
-            Gamma_b=Gb,
-            lam_x=lx,
-            lam_p=zeros_lp,
-            energy=float(history[-1]),
-            history=tuple(history),
+        x0 = (lx_start, zeros_b if z2_symmetric else dx_start, G_pp_start)
+        result = solvers.alternate(
+            step,
+            x0,
+            (mps_start.copy(), G_xx_start),
+            tol=tol,
+            x_tol=max(1e-6, 10.0 * float(tol)),
+            max_steps=max_iter,
         )
+        x, (mps, G_xx) = result.value
+        lx, dx, G_pp = x
+        DR, Gb = _pack_boson(dx, G_xx, G_pp)
+        energy = float(mps_expect_mpo(mps, mpo(x, G_xx, 0.0)))
+        state = SpinBosonNGSMPSState(
+            spin_mps=mps, Delta_R=DR, Gamma_b=Gb, lam_x=lx, lam_p=zeros_lp, energy=energy
+        )
+        return replace(result, value=state, objective=energy)
 
     if init_state is not None:
         return _run_branch(
@@ -1184,7 +1151,7 @@ def solve_spin_boson_ngsmps_ground(
     # Also test mean-field coherent symmetry-broken seed when g is near/above critical coupling
     mps_mf, dx_mf, lx_mf = _mean_field_broken_seed(w0_j, Om_j, G_j)
     cand_sb = _run_branch(mps_mf, lx_mf, dx_mf, eye_b, eye_b)
-    return cand_sb if cand_sb.energy < cand_sym.energy else cand_sym
+    return solvers.lowest((cand_sym, cand_sb))
 
 
 # ---------------------------------------------------------------------------

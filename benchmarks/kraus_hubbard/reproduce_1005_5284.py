@@ -34,7 +34,7 @@ import matplotlib.pyplot as plt
 
 from gaussianx import lattice, plotting
 from gaussianx.models import kraus_hubbard as kh
-from gaussianx.observable.fermion_rpa import critical_beta, thermal_gap
+from gaussianx.observable.mean_field import critical_beta, thermal_gap
 from gaussianx.operator.hubbard import Hubbard
 from gaussianx.experiment import write_rows
 
@@ -159,9 +159,9 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
             sol = kh.solve_ghft_ground_state(H, SHAPE, u=float(u), init=init_col, normal_only=True, tol=1e-11, max_steps=800)
         else:
             sol = kh.solve_ghft_ground_state(H, SHAPE, u=float(u), tol=1e-10, max_steps=800)
-        E_num_gs[idx] = float(sol.value) + ec
+        E_num_gs[idx] = float(sol.objective) + ec
         E_ex_gs[idx] = ex.energy
-        obs = kh.hubbard_ghft_observables(sol.x, SHAPE)
+        obs = kh.hubbard_ghft_observables(sol.value, SHAPE)
         P_num_gs[idx] = float(obs.pairing)
         P_ex_gs[idx] = ex.pairing
         C0_gs[idx] = float(obs.local_moment)
@@ -171,10 +171,10 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
             C0_gs[idx], float(obs.S_k[5, 5]), float(obs.A_y[1, 0]),
         ])
         if u < 0:
-            att_states[int(u)] = sol.x
+            att_states[int(u)] = sol.value
         if u >= 1.0:
             iu = int(u) - 1
-            C_mat = np.asarray(sol.x.density_matrix)
+            C_mat = np.asarray(sol.value.density_matrix)
             C_avg = 0.5 * (C_mat[:100, :100] + C_mat[100:, 100:])
             nk31_rep[iu] = np.real(np.einsum("pa,ab,pb->p", V_k31.conj(), C_avg, V_k31))
             C_y = np.asarray(obs.C_y)
@@ -209,10 +209,10 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
             H, ec = kh.kraus_hubbard_hamiltonian(SHAPE, u=float(u), mu=mu_sh, pbc=True, shifted_interaction=True)
             sol = kh.solve_ghft_ground_state(H, SHAPE, u=float(u), tol=1e-10, max_steps=700)
             ex = kh.exact_homogeneous_ghft_2d(SHAPE, u=float(u), mu=mu_sh, shifted_interaction=True)
-            e_num = float(sol.value) + ec
+            e_num = float(sol.objective) + ec
             rel_err = abs(e_num - ex.energy) / max(abs(ex.energy), 1e-12)
             E_fig3_num[iu, jm] = e_num
-            doped_rows.append([float(u), float(mu), e_num, ex.energy, rel_err, float(kh.gaussian_pairing(sol.x))])
+            doped_rows.append([float(u), float(mu), e_num, ex.energy, rel_err, float(kh.gaussian_pairing(sol.value))])
     write_rows(
         OUT_DIR / "1005_5284_doped_attractive.csv",
         doped_rows,
@@ -341,16 +341,16 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
         H, ec = kh.kraus_hubbard_hamiltonian(SHAPE, u=6.0, mu=-float(mu), pbc=True, shifted_interaction=True)
         # Global AFM half-filled reference
         sol_afm = kh.solve_ghft_ground_state(H, SHAPE, u=6.0, tol=1e-10, max_steps=600)
-        E_fig12_afm[im] = float(sol_afm.value) + ec
+        E_fig12_afm[im] = float(sol_afm.objective) + ec
         # Grand-canonical random-seed flow (reproducing Kraus & Cirac ITE basin)
         best_e, best_n = 1e18, 1.0
         for s in (0, 1, 2):
             init = kh.make_hubbard_ghft_seed(H, SHAPE, u=6.0, kind="random", key=jax.random.PRNGKey(s))
             sol = kh.solve_ghft_ground_state(H, SHAPE, u=6.0, init=init, normal_only=False, tol=1e-9, max_steps=900)
-            e = float(sol.value) + ec
+            e = float(sol.objective) + ec
             if e < best_e:
                 best_e = e
-                best_n = float(jnp.real(jnp.trace(sol.x.density_matrix))) / 100.0
+                best_n = float(jnp.real(jnp.trace(sol.value.density_matrix))) / 100.0
         E_fig12_rand[im] = best_e
         n_fig12_rand[im] = best_n
     print(f"[Fig 12] Doped repulsive n(mu) done ({time.perf_counter()-t0:.1f}s): n={np.round(n_fig12_rand, 3)}")
@@ -360,9 +360,9 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
     A_fig13 = np.zeros((len(betas_fig13), 10))
     H10, ec10 = kh.kraus_hubbard_hamiltonian(SHAPE, u=10.0, mu=0.0, pbc=True, shifted_interaction=True)
     sol10 = kh.solve_ghft_ground_state(H10, SHAPE, u=10.0, tol=1e-10, max_steps=600)
-    cur = sol10.x
+    cur = sol10.value
     # Identify a site x0 on the spin-up majority sublattice
-    n_vec0, _ = kh.fermions.density_correlations(sol10.x.Gamma_f)
+    n_vec0, _ = kh.fermions.density_correlations(sol10.value.Gamma_f)
     n_up0 = np.asarray(n_vec0[100:])
     x0 = int(np.argmax(n_up0))
     x0_r, x0_c = x0 // 10, x0 % 10
@@ -396,7 +396,7 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
         Cu = uu[:, :50] @ uu[:, :50].T
         init_col = kh.FermionGaussian.from_density(jax.scipy.linalg.block_diag(Cd, Cu))
         sol_u = kh.solve_ghft_ground_state(Hu, SHAPE, u=float(u), init=init_col, normal_only=True, tol=1e-10, max_steps=600)
-        cur = sol_u.x
+        cur = sol_u.value
         for jb in range(len(betas_fig14) - 1, -1, -1):
             b = float(betas_fig14[jb])
             res = kh.solve_ghft_thermal(Hu, b, cur, e_const=ecu, mixing=0.45, tol=1e-9, max_steps=500)
@@ -482,13 +482,13 @@ def compute_stage2_trap_maps(force: bool = False) -> dict[str, np.ndarray]:
                 idx_mid = int(np.argmin(np.abs(mus - (-0.5 * float(u)))))
                 H_m, _ = kh.kraus_hubbard_hamiltonian(SHAPE, u=float(u), mu=float(mus[idx_mid]), V_trap=float(Vt), pbc=pbc, shifted_interaction=False)
                 sol_m = kh.solve_ghft_ground_state(H_m, SHAPE, u=float(u), tol=1e-5, max_steps=130)
-                obs_m = kh.hubbard_ghft_observables(sol_m.x, SHAPE)
+                obs_m = kh.hubbard_ghft_observables(sol_m.value, SHAPE)
                 n_center[iv, idx_mid, ju] = float(obs_m.density_map[4, 4])
                 N_tot_map[iv, idx_mid, ju] = float(obs_m.n_tot)
                 P_pp_map[iv, idx_mid, ju] = _kraus_pairing_per_particle(obs_m) if float(obs_m.n_tot) > 0.2 else 0.0
 
                 for idx_seq in (range(idx_mid + 1, len(mus)), range(idx_mid - 1, -1, -1)):
-                    cur = sol_m.x
+                    cur = sol_m.value
                     for im in idx_seq:
                         mu = float(mus[im])
                         # Fast exact shortcuts deep inside saturated empty / full regimes
@@ -504,8 +504,8 @@ def compute_stage2_trap_maps(force: bool = False) -> dict[str, np.ndarray]:
                             continue
                         H, _ = kh.kraus_hubbard_hamiltonian(SHAPE, u=float(u), mu=mu, V_trap=float(Vt), pbc=pbc, shifted_interaction=False)
                         sol = kh.solve_ghft_ground_state(H, SHAPE, u=float(u), init=cur, tol=1e-5, max_steps=100)
-                        cur = sol.x
-                        obs = kh.hubbard_ghft_observables(sol.x, SHAPE)
+                        cur = sol.value
+                        obs = kh.hubbard_ghft_observables(sol.value, SHAPE)
                         n_center[iv, im, ju] = float(obs.density_map[4, 4])
                         N_tot_map[iv, im, ju] = float(obs.n_tot)
                         P_pp_map[iv, im, ju] = _kraus_pairing_per_particle(obs) if float(obs.n_tot) > 0.2 else 0.0
@@ -519,7 +519,7 @@ def compute_stage2_trap_maps(force: bool = False) -> dict[str, np.ndarray]:
                         continue
                     H, _ = kh.kraus_hubbard_hamiltonian(SHAPE, u=float(u), mu=mu_f, V_trap=float(Vt), pbc=pbc, shifted_interaction=False)
                     sol = kh.solve_ghft_ground_state(H, SHAPE, u=float(u), init=None, tol=1e-4, max_steps=90)
-                    obs = kh.hubbard_ghft_observables(sol.x, SHAPE)
+                    obs = kh.hubbard_ghft_observables(sol.value, SHAPE)
                     n_center[iv, im, ju] = float(obs.density_map[4, 4])
                     N_tot_map[iv, im, ju] = float(obs.n_tot)
         print(f"[Figs 15/17] V_t={Vt:.2f} 21x21 grid done in {time.perf_counter()-vt_t0:.1f}s (total {time.perf_counter()-t0:.1f}s)")
@@ -549,7 +549,7 @@ def compute_stage3_trapped(force: bool = False) -> dict[str, np.ndarray]:
     for iv, Vt in enumerate(Vts_fig16):
         H, _ = kh.kraus_hubbard_hamiltonian(SHAPE, u=-5.0, mu=2.5, V_trap=float(Vt), pbc=False, shifted_interaction=False)
         sol = kh.solve_ghft_ground_state(H, SHAPE, u=-5.0, tol=1e-9, max_steps=800)
-        obs = kh.hubbard_ghft_observables(sol.x, SHAPE)
+        obs = kh.hubbard_ghft_observables(sol.value, SHAPE)
         profiles_fig16[iv] = np.asarray(obs.density_map)
     print(f"[Fig 16] 3D density profiles done ({time.perf_counter()-t0:.1f}s)")
 
@@ -572,13 +572,13 @@ def compute_stage3_trapped(force: bool = False) -> dict[str, np.ndarray]:
                 continue
             H, _ = kh.kraus_hubbard_hamiltonian(SHAPE, u=float(u), mu=-0.5 * float(u), V_trap=float(Vt), pbc=pbc, shifted_interaction=False)
             sol = kh.solve_ghft_ground_state(H, SHAPE, u=float(u), init=cur, tol=1e-9, max_steps=700)
-            cur = sol.x
-            obs = kh.hubbard_ghft_observables(sol.x, SHAPE)
+            cur = sol.value
+            obs = kh.hubbard_ghft_observables(sol.value, SHAPE)
             p_pp = _kraus_pairing_per_particle(obs)
             P_fig18[iv, ju] = p_pp
             trap_rows.append([float(Vt), float(u), float(obs.n_tot), float(obs.density_map[4, 4]), float(obs.pairing), p_pp])
             if float(u) in (-10.0, -6.0, -5.0):
-                trap_gs_cache[(float(Vt), float(u))] = sol.x
+                trap_gs_cache[(float(Vt), float(u))] = sol.value
     write_rows(
         OUT_DIR / "1005_5284_trap_pairing.csv",
         trap_rows,
@@ -655,7 +655,7 @@ def compute_stage4_ramps(force: bool = False) -> dict[str, np.ndarray]:
 
     # --- Fig. 21 main: u = -7 -> +7 for T_f = 1, 10, 100, 250 ---
     H_m7, _ = kh.kraus_hubbard_hamiltonian(SHAPE, u=-7.0, mu=0.0, pbc=True, shifted_interaction=True)
-    gs_m7 = kh.solve_ghft_ground_state(H_m7, SHAPE, u=-7.0, tol=1e-10, max_steps=600).x
+    gs_m7 = kh.solve_ghft_ground_state(H_m7, SHAPE, u=-7.0, tol=1e-10, max_steps=600).value
     ramp21_data: dict[str, np.ndarray] = {}
     ramp_rows: list[list[object]] = []
     for T_f, n_steps in [(1.0, 40), (10.0, 250), (100.0, 2000), (250.0, 5000)]:
@@ -682,9 +682,9 @@ def compute_stage4_ramps(force: bool = False) -> dict[str, np.ndarray]:
 
     # --- Fig. 21 insets (a, b) & Fig. 22: u = -2 -> +2 and u = +2 -> -2 at T_f = 100, 250 ---
     H_m2, _ = kh.kraus_hubbard_hamiltonian(SHAPE, u=-2.0, mu=0.0, pbc=True, shifted_interaction=True)
-    gs_m2 = kh.solve_ghft_ground_state(H_m2, SHAPE, u=-2.0, tol=1e-10, max_steps=600).x
+    gs_m2 = kh.solve_ghft_ground_state(H_m2, SHAPE, u=-2.0, tol=1e-10, max_steps=600).value
     H_p2, _ = kh.kraus_hubbard_hamiltonian(SHAPE, u=+2.0, mu=0.0, pbc=True, shifted_interaction=True)
-    gs_p2 = kh.solve_ghft_ground_state(H_p2, SHAPE, u=+2.0, tol=1e-10, max_steps=600).x
+    gs_p2 = kh.solve_ghft_ground_state(H_p2, SHAPE, u=+2.0, tol=1e-10, max_steps=600).value
     for T_f, n_steps in [(100.0, 2000), (250.0, 5000)]:
         tag = int(T_f)
         tr_fwd = kh.evolve_ghft_ramp(
@@ -706,7 +706,7 @@ def compute_stage4_ramps(force: bool = False) -> dict[str, np.ndarray]:
 
     # --- Figs. 23 & 24: Reversible trap squeeze V_t = 0.1 -> 0.25 -> 0.1 at u = -6, mu = 3 for T = 100, 200 ---
     H_t0, _ = kh.kraus_hubbard_hamiltonian(SHAPE, u=-6.0, mu=3.0, V_trap=0.1, pbc=False, shifted_interaction=False)
-    gs_t0 = kh.solve_ghft_ground_state(H_t0, SHAPE, u=-6.0, tol=1e-9, max_steps=800).x
+    gs_t0 = kh.solve_ghft_ground_state(H_t0, SHAPE, u=-6.0, tol=1e-9, max_steps=800).value
     obc_hop = Hubbard.square(SHAPE, U=0.0, t=1.0, pbc=False).hopping.astype(jnp.float64)
     hx = jnp.arange(1, 11, dtype=jnp.float64)[:, None]
     vy = jnp.arange(1, 11, dtype=jnp.float64)[None, :]

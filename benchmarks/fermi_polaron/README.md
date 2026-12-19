@@ -5,7 +5,7 @@ Reproduction of:
 2. **Qu, Dolgirev, Demler & Shi**, *Efficient variational approach to the Fermi polaron problem in two dimensions, both in and out of equilibrium*, [arXiv:2209.10998](https://arxiv.org/abs/2209.10998) — **ALL 6 numerical figures (Figs. 1, 2a, 3, 5, 6, 7)** reproduced 1-to-1 (Fig. 4 is a pure schematic).
 3. **Schmidt, Knap, Ivanov, You, Cetina & Demler**, *Universal many-body response of heavy impurities coupled to a Fermi sea*, Rep. Prog. Phys. **81**, 024401 (2018), [arXiv:1702.08587](https://arxiv.org/abs/1702.08587) — **ALL 17 numerical figures (Figs. 3–5, 7–20)** reproduced 1-to-1 via exact finite-$T$ Functional Determinant Approach (`observable.fermion_fda`) and two-channel Anderson–Fano + Toeplitz/Tan-OPE theory (`models.fermi_polaron.heavy_fda`).
 
-[1D 1-to-1 script](reproduce_1d_figures.py) · [2D 1-to-1 script](reproduce_2d_figures.py) · [Legacy 1D compact script](run_1d_benchmarks.py) · [Legacy 2D compact script](run_2d_benchmarks.py) · [Reusable library](../../src/gaussianx/models/fermi_polaron.py) · [Unit tests](../../test/variational/test_fermi_polaron.py)
+[1D 1-to-1 script](reproduce_1d_figures.py) · [2D 1-to-1 script](reproduce_2d_figures.py) · [Legacy 1D compact script](run_1d_benchmarks.py) · [Legacy 2D compact script](run_2d_benchmarks.py) · [Reusable library](../../src/gaussianx/models/fermi_polaron/) · [Unit tests](../../test/variational/test_fermi_polaron.py)
 
 Standalone 1-to-1 PDFs (`2008.02416`): `repro_2008_fig{1_main,2_soft_quench,3_ramsey,4_attr,5_g2,6_nk,7_dynamics,8_residue,9_dos_masses,10_dos_mass_map}.pdf` (cached in `fermi_polaron_1d_cache.npz`).
 
@@ -27,11 +27,11 @@ PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B -m pytest test/variational/
 
 ## Reusable library (`gaussianx.models.fermi_polaron`)
 
-All general-purpose models, solvers, RPA routines, and real-time propagators live in pure JAX + NumPy inside [`src/gaussianx/models/fermi_polaron.py`](../../src/gaussianx/models/fermi_polaron.py) (zero `scipy`, `netket`, `diffrax`, `fermix`, or `feedforwardtns` imports) and integrate directly with `FermionGaussian`, `gaussianx.gaussian.fermions`, `gaussianx.gaussian.fermion_overlap`, and `gaussianx.observable.spectra`:
+All general-purpose models, solvers, RPA routines, and real-time propagators live in pure JAX + NumPy inside [`src/gaussianx/models/fermi_polaron/`](../../src/gaussianx/models/fermi_polaron/) (zero `scipy`, `netket`, `diffrax`, `fermix`, or `feedforwardtns` imports) and integrate directly with `FermionGaussian`, `gaussianx.gaussian.fermions`, `gaussianx.gaussian.fermion_overlap`, and `gaussianx.observable.spectra`:
 
 - **1D LLP Fermi polaron (`FermiPolaron1D`):**
   - Exact Wick expectation `energy(state_or_Gamma)` (accepting `FermionGaussian` or dense $\Gamma_{kk'} = \langle c_k^\dagger c_{k'}\rangle$), $O(N_{\mathrm{sp}} N^2)$ orbital functional `energy_orbitals(X)`, mean-field Hamiltonian `hartree_fock(Gamma)`, and closed-form `imaginary_time_rhs` / `real_time_rhs`.
-  - `solve_1d_polaron(H, ...)` — canonical-preconditioned Grassmannian Riemannian Conjugate Gradient (RCG) using BLAS-3 Cholesky retraction (`jax.lax.linalg.triangular_solve`) and an asymptotic gradient-secant step that drives residuals below $10^{-13}$.
+  - `solve_1d_polaron(H, ...)` uses Optax L-BFGS on the Grassmann manifold with a Cholesky retraction. The orbital coordinates are scaled by the inverse square root of the approximate curvature in the occupied eigenbasis.
   - `rpa_collective_modes_1d(H, Gamma)` — exact linearized RPA spectrum (arXiv:2008.02416, Eq. 9), partitioning `h_Q` eigenstates strictly by $\mathrm{diag}(U^\dagger \Gamma_Q U) > 0.5$ to handle exchange-inverted local minima at $M > m$. Verified against `gaussianx.observable.tangent.linearize` to `< 1e-12`.
   - `evolve_1d_ramsey(H, X0, dt, n_steps, ...)` — module-level JIT-compiled average-density coupled Woodbury implicit midpoint (`order=2`) / Yoshida 4th-order (`order=4`) propagator conserving unitarity to $\sim 10^{-13}$ and total energy to $< 10^{-10}$ (tight step).
   - `pair_correlator_1d`, `momentum_distribution_1d` (exact $O(N^3)$ Sylvester determinant + shifted-grid FFT satisfying $\sum_k n_k = 1$ and $\sum_k k\,n_k = Q - P_f$ to $< 10^{-10}$), `residue`, `broadened_dos`, `ramsey_spectrum`, `plasmon_1d_dispersion`, and exact Bethe ansatz `mcguire_1d_ground_energy` / `mcguire_1d_dispersion`.

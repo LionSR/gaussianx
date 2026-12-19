@@ -8,16 +8,12 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from .._compat import replace
 from .._state import VariationalState
 from ..gaussian import canonical, fermions
-from ..geometry.manifolds import project_grassmann
+from ..geometry.manifolds import _wirtinger_to_euc, project_grassmann, retract_orthonormal
 from ..geometry.tangent import qr_orthonormalize
 from ._base import _EnergyState
-
-
-def _wirtinger_to_euc(x: Array, g: Array) -> Array:
-    """Convert a JAX Wirtinger gradient leaf `g` to the Euclidean gradient w.r.t. Re<a, b>."""
-    return (g.conj() if jnp.iscomplexobj(x) else jnp.real(g)).astype(x.dtype)
 
 
 def _project_unitary(V: Array, Z: Array) -> Array:
@@ -133,6 +129,23 @@ class SpinSlater(_EnergyState):
             tangent,
         )
 
+    def tangent_chart(self, fixed_sites: Array | None = None):
+        r"""Horizontal Grassmann coordinates, optionally fixing local occupations.
+
+        At a site of definite occupation, the projector $M$ onto that site
+        commutes with $X X^\dagger$. Restrict the displacement to
+        $(I-M) V (I-X^\dagger M X)$ before horizontal projection. This fixes
+        both the empty and occupied subspaces independently of the orbital gauge.
+        """
+        def move(X, v):
+            if fixed_sites is not None:
+                mask = fixed_sites[:, None]
+                occupied = X.conj().mT @ jnp.where(mask, X, 0)
+                v = jnp.where(mask, 0, v) @ (jnp.eye(X.shape[-1], dtype=X.dtype) - occupied)
+            return retract_orthonormal(X + project_grassmann(X, v))
+
+        return lambda v: jax.tree.map(move, self, v)
+
     def riemannian_grad(self, euc_grad: "SpinSlater") -> "SpinSlater":
         r"""Grassmann horizontal Riemannian gradient $G_\sigma - X_\sigma (X_\sigma^\dagger G_\sigma)$."""
         return jax.tree.map(
@@ -145,16 +158,6 @@ class SpinSlater(_EnergyState):
         r"""Real Frobenius Riemannian inner product $\mathrm{Re}\,\mathrm{tr}(u_\downarrow^\dagger v_\downarrow + u_\uparrow^\dagger v_\uparrow)$."""
         return jnp.real(jnp.sum(u.down.conj() * v.down)) + jnp.real(
             jnp.sum(u.up.conj() * v.up)
-        )
-
-    def transport(
-        self, tangent: "SpinSlater", to_state: "SpinSlater"
-    ) -> "SpinSlater":
-        r"""Horizontal projection vector transport onto $T_{\mathrm{to\_state}}(\mathrm{Gr} \times \mathrm{Gr})$."""
-        return jax.tree.map(
-            lambda X, dX: project_grassmann(X, dX.astype(X.dtype)).astype(X.dtype),
-            to_state,
-            tangent,
         )
 
     def _project(self, grad: "SpinSlater", *, real_time: bool) -> "SpinSlater":
@@ -341,6 +344,12 @@ class CanonicalSpinSlater(_EnergyState):
             n_up=self.n_up,
         )
 
+    def tangent_chart(self):
+        r"""Scale the cost coordinates by the inverse square root of the diagonal Fisher metric."""
+        dn = jax.lax.rsqrt(_canonical_cost_metric_weights(self.x_dn, self.n_dn))
+        up = jax.lax.rsqrt(_canonical_cost_metric_weights(self.x_up, self.n_up))
+        return lambda v: self.retract_step(replace(v, x_dn=dn * v.x_dn, x_up=up * v.x_up), 1.0)
+
     def retract_step(
         self, tangent: "CanonicalSpinSlater", step: float | Array
     ) -> "CanonicalSpinSlater":
@@ -390,19 +399,6 @@ class CanonicalSpinSlater(_EnergyState):
             + jnp.real(jnp.sum(u.V_up.conj() * v.V_up))
             + jnp.real(jnp.sum(w_dn * u.x_dn.conj() * v.x_dn))
             + jnp.real(jnp.sum(w_up * u.x_up.conj() * v.x_up))
-        )
-
-    def transport(
-        self, tangent: "CanonicalSpinSlater", to_state: "CanonicalSpinSlater"
-    ) -> "CanonicalSpinSlater":
-        r"""Projective vector transport onto $T_{\mathrm{to\_state}}(\mathrm{U}(N)^2 \times (\mathbb{R}_0^N)^2)$."""
-        return CanonicalSpinSlater(
-            V_dn=_project_unitary(to_state.V_dn, tangent.V_dn),
-            V_up=_project_unitary(to_state.V_up, tangent.V_up),
-            x_dn=_center_costs(jnp.real(tangent.x_dn).astype(to_state.x_dn.dtype)),
-            x_up=_center_costs(jnp.real(tangent.x_up).astype(to_state.x_up.dtype)),
-            n_dn=to_state.n_dn,
-            n_up=to_state.n_up,
         )
 
     def project_tangent(

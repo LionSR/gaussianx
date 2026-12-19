@@ -46,8 +46,6 @@ from gaussianx.observable.fermion_rpa import (
 from gaussianx.observable.tangent import linearize
 from gaussianx.experiment import read_rows, write_rows
 
-jax.config.update("jax_enable_x64", True)
-
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 ASSETS = ROOT / "docs" / "assets" / "benchmarks" / "kraus_osborne_2012_dispersion"
@@ -61,8 +59,8 @@ def compute_all_data() -> None:
     print("[1/4] Computing TDVP vs. O(N) RPA validation & Heisenberg scaling...")
     rep_23 = verify_tdvp_rpa_equivalence((2, 3), u=-4.0, mu=1.0)
     H23, _ = kraus_hubbard_hamiltonian((2, 3), u=-4.0, mu=1.0, shifted_interaction=False)
-    res23 = solve_ghft_ground_state(H23, (2, 3), u=-4.0, tol=1.0e-12, max_steps=1200)
-    lin23 = linearize(H23, res23.x)
+    res23 = solve_ghft_ground_state(H23, (2, 3), u=-4.0, tol=1.0e-12, max_steps=1200).checked()
+    lin23 = linearize(H23, res23.value)
     modes23 = lin23.modes(zero_rtol=1.0e-7)
     eps23 = np.fft.fft2(np.asarray(H23.hopping[0]).reshape((2, 3))).real - 1.0
     st23 = solve_hubbard_bcs((2, 3), u=-4.0, mu=1.0, eps_k=eps23)
@@ -92,8 +90,8 @@ def compute_all_data() -> None:
 
     # (2, 4) AFM dense check + 24x24 Heisenberg u-scaling
     H24, _ = kraus_hubbard_hamiltonian((2, 4), u=4.0, mu=-2.0, shifted_interaction=False)
-    res24 = solve_ghft_ground_state(H24, (2, 4), u=4.0, tol=1.0e-12, max_steps=1200)
-    lin24 = linearize(H24, res24.x)
+    res24 = solve_ghft_ground_state(H24, (2, 4), u=4.0, tol=1.0e-12, max_steps=1200).checked()
+    lin24 = linearize(H24, res24.value)
     modes24 = lin24.modes(zero_rtol=1.0e-7)
     eps24 = np.fft.fft2(np.asarray(H24.hopping[0]).reshape((2, 4))).real - (-2.0)
     st24 = solve_hubbard_afm((2, 4), u=4.0, eps_k=eps24)
@@ -654,6 +652,7 @@ def plot_all_figures() -> None:
     print("All 4 publication figures rendered to PDF and WebP cleanly.")
 
 
+@jax.enable_x64()
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--plot-only", action="store_true", help="Re-plot figures from saved CSV/NPZ data.")

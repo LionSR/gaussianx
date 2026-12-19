@@ -1,43 +1,48 @@
-"""Compiled L-BFGS minimizer backed by Optax zoom line search."""
+"""Optax L-BFGS in Euclidean coordinates and in local manifold charts."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 import optax
+from optax._src.linesearch import zoom_linesearch
 
 from .. import dynamics
 from ..geometry.tangent import real_chart
-from ._base import AbstractMinimizer, ManifoldProblem, Minimum, SolveResult
+from ..solvers import SolveResult
+from ._base import AbstractMinimizer, ManifoldProblem, _tree_all_finite
 
 
-def lbfgs(fun, x0, *args, gtol: float, max_steps: int, memory: int = 10) -> Minimum:
-    """L-BFGS with a zoom line search for fun(x, *args) on a real PyTree.
+# A unit trial may need halving all the way to machine precision.
+_ZOOM_STEPS = 53
 
-    One `lax.while_loop` of Optax updates; each search reuses the value and
-    gradient of its accepted point. The loop ends when the largest gradient
-    component is at most gtol, after max_steps searches, on a non-finite
-    gradient, or when a search fails. A search accepts a step on sufficient
-    decrease of the value or, where the values agree to a relative 1e-6, on
-    the Hager–Zhang slope test, which resolves a minimum below the rounding
-    of fun. It fails when both are lost in rounding; the trial step is then
-    discarded. Pure: usable under jit and vmap, where a batch runs until its
-    slowest member stops. It does not raise on non-convergence: check
-    `converged` and certify the endpoint separately. A small gradient certifies
-    local stationarity in this chart (global optimality must be verified
-    separately).
+
+@jax.jit(static_argnums=0, static_argnames=("memory",))
+def lbfgs(fun, x0, *args, gtol: float, max_steps: int, memory: int = 10) -> SolveResult:
+    r"""Minimize `fun(x, *args)` on a real PyTree by Optax L-BFGS.
+
+    The zoom line search supplies the value and gradient for the next update.
+    If the trials run out, the search keeps its best step of sufficient
+    decrease, or leaves the point unchanged if no such step exists. Inspect
+    `converged` to distinguish a stationary point from an exhausted budget
+    or a failed search. The residual is the largest absolute gradient component.
     """
+
+    def loss(x):
+        return fun(x, *args)
+
     return _lbfgs_impl(
-        fun, x0, *args, gtol=gtol, max_steps=max_steps, memory=memory, zoom_steps=53
+        loss, x0, jax.value_and_grad(loss)(x0), gtol, max_steps, memory, _ZOOM_STEPS
     )
 
 
 def lbfgs_screened(
     fun, candidates, *args, n_starts: int, gtol: float, max_steps: int, memory: int = 10
-) -> Minimum:
+) -> SolveResult:
     """Global search for a few parameters: screen `candidates`, then run `lbfgs` from the best.
 
     `fun` is evaluated on every row of `candidates` (shape `(n, d)`), `lbfgs` runs from
@@ -56,147 +61,197 @@ def lbfgs_screened(
     runs = jax.vmap(
         lambda x0: lbfgs(fun, x0, *args, gtol=gtol, max_steps=max_steps, memory=memory)
     )(starts)
-    best = jnp.argmin(jnp.where(jnp.isfinite(runs.value), runs.value, jnp.inf))
+    best = jnp.argmin(jnp.where(jnp.isfinite(runs.objective), runs.objective, jnp.inf))
     return jax.tree.map(lambda leaf: leaf[best], runs)
 
 
-def _lbfgs_impl(
-    fun,
-    x0,
-    *args,
-    gtol: float,
-    max_steps: int,
-    memory: int = 10,
-    zoom_steps: int = 53,
-) -> Minimum:
-    # A search may halve a unit step down to its rounding: Optax's default of
-    # 20 trials gives up where a chart needs steps near 1e-6.
-    search = optax.scale_by_zoom_linesearch(zoom_steps, initial_guess_strategy="one")
-    optimizer = optax.lbfgs(memory_size=memory, linesearch=search)
+def _lbfgs_impl(loss, x0, initial, gtol, max_steps, memory, zoom_steps, radius=None):
+    directions = optax.lbfgs(memory_size=memory, linesearch=None)
+    start_search, advance_search, searching = zoom_linesearch(zoom_steps)
+    evaluate = jax.value_and_grad(loss)
 
-    def loss(x):
-        return fun(x, *args)
-
-    evaluate = optax.value_and_grad_from_state(loss)
+    def trial(search):
+        # Optax traces the objective in both phases of the search, bracketing and
+        # zooming, which differ only in the trial point. Advancing once with a
+        # value that always ends the search locates that point, so the program
+        # holds one evaluation, and a batch runs one per trial.
+        ended = jnp.full_like(search.value, -jnp.inf), optax.tree.zeros_like(search.grad)
+        located = advance_search(
+            search, value_and_grad_fn=lambda _: ended, fn_kwargs={}
+        )
+        found = evaluate(
+            optax.tree.add_scale(search.params, located.stepsize, search.updates)
+        )
+        return advance_search(search, value_and_grad_fn=lambda _: found, fn_kwargs={})
 
     def running(carry):
-        steps, _, _, _, grad, searched = carry
-        return searched & (steps < max_steps) & (dynamics.max_abs(grad) > gtol)
+        steps, x, _, _, grad, _, active = carry
+        if radius is not None:
+            active &= jnp.vdot(x, x) < radius**2
+        return active & (steps < max_steps) & (dynamics.max_abs(grad) > gtol)
 
     def step(carry):
-        steps, x, state, value, grad, _ = carry
-        updates, moved = optimizer.update(
-            grad, state, x, value=value, grad=grad, value_fn=loss
+        steps, x, state, value, grad, evaluations, _ = carry
+        updates, moved = directions.update(grad, state, x)
+        search = jax.lax.while_loop(
+            searching, trial, start_search(updates, x, value=value, grad=grad)
         )
-        searched = optax.tree.get(moved, "info").decrease_error == 0
-        trial = optax.apply_updates(x, updates)
-        accepted = steps + 1, trial, moved, *evaluate(trial, state=moved), searched
-        return optax.tree.where(
-            searched, accepted, (steps, x, state, value, grad, searched)
+        # A search that runs out of trials returns its best step of sufficient
+        # decrease, while `decrease_error` still describes the last trial.
+        ok = (
+            ((search.decrease_error == 0) | (search.safe_stepsize > 0))
+            # With an uphill direction even Armijo can admit an increase.
+            & ((search.slope_init <= 0) | (search.value <= value))
+            & jnp.isfinite(search.value)
+            & _tree_all_finite(search.grad)
         )
+        accepted = (
+            optax.tree.add_scale(x, search.stepsize, updates),
+            moved,
+            search.value,
+            search.grad,
+        )
+        active = ok
+        if radius is not None:
+            # A singular chart can give identical values and derivatives
+            # even after a successful line search.
+            active &= (search.value != value) | jnp.any(search.grad != grad)
+        x, state, value, grad = optax.tree.where(ok, accepted, (x, state, value, grad))
+        return steps + ok, x, state, value, grad, evaluations + search.count, active
 
-    start = optimizer.init(x0)
-    steps, x, _, value, grad, _ = jax.lax.while_loop(
-        running, step, (0, x0, start, *evaluate(x0, state=start), True)
+    start = (0, x0, directions.init(x0), *initial, 0, jnp.isfinite(initial[0]))
+    steps, x, _, value, grad, evaluations, _ = jax.lax.while_loop(running, step, start)
+    residual = dynamics.max_abs(grad)
+    return SolveResult(
+        x,
+        residual,
+        steps,
+        (residual <= gtol) & jnp.isfinite(value),
+        value,
+        aux={"evaluations": evaluations},
     )
-    gradient = dynamics.max_abs(grad)
-    return Minimum(x, value, gradient, steps, gradient <= gtol)
 
 
-@dataclass(frozen=True, slots=True)
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True, slots=True, eq=False)
 class LBFGS(AbstractMinimizer):
-    """Compiled Optax L-BFGS with zoom line search and optional diagonal preconditioning.
+    r"""Optax L-BFGS on successive tangent spaces.
 
-    Works on unconstrained real or complex PyTrees (transparently charting complex
-    leaves through `geometry.tangent.real_chart`) as well as `ManifoldProblem` instances.
+    At a base point $x$, minimize $K \mapsto E(R_x(K))$ in real coordinates,
+    splitting complex leaves into real and imaginary parts. After a displacement
+    of norm at least `radius`, or when a local solve stops, move the origin to
+    the accepted point and discard the secant pairs in the old coordinates.
+    The budget counts accepted steps across all charts. Convergence is tested
+    with the original manifold gradient at the returned point.
 
     Parameters
     ----------
-    gtol : float, optional
-        Stopping tolerance on `max |grad|`.
-    max_steps : int, optional
-        Maximum accepted L-BFGS updates.
-    memory : int, optional
-        L-BFGS history size.
-    zoom_steps : int, optional
-        Maximum zoom line-search trials per update (default `53`).
-    preconditioner : PyTree, Array, callable, or None, optional
-        Optional positive diagonal scaling `d` (or callable `preconditioner(x0) -> d`)
-        so L-BFGS optimizes in scaled coordinates `z = d * x`.
+    gtol : float
+        Tolerance for the physical stationarity residual.
+    max_steps : int
+        Maximum number of accepted steps.
+    memory : int
+        Number of secant pairs retained by Optax.
+    zoom_steps : int
+        Maximum number of trials in one line search.
+    preconditioner : PyTree or callable, optional
+        A positive diagonal $d$ scales the displacement to $K/d$. A callable
+        evaluated once per base point may return such a diagonal or a linear
+        map $L$ on displacements. In the latter case the inverse Hessian
+        approximation at the origin is proportional to $L L^*$.
+    radius : float
+        Norm in the scaled coordinates at which to change charts.
     """
 
     gtol: float = 1.0e-8
     max_steps: int = 500
-    memory: int = 10
-    zoom_steps: int = 53
+    memory: int = field(default=10, metadata={"static": True})
+    zoom_steps: int = field(default=_ZOOM_STEPS, metadata={"static": True})
     preconditioner: Any = None
+    radius: float = 2.0
 
+    @eqx.filter_jit
     def minimize(self, problem: ManifoldProblem | Any, x0: Any, *args) -> SolveResult:
-        if isinstance(problem, ManifoldProblem):
-            base_loss = problem.energy_fn
-        else:
+        r"""Minimize the objective and certify the physical residual at the endpoint.
 
-            def base_loss(x):
-                return jnp.real(problem(x, *args))
+        `result.aux["evaluations"]` counts joint objective and gradient calls,
+        including the initial point and the end of each chart.
+        """
+        if not isinstance(problem, ManifoldProblem):
+            fun = problem
+            problem = ManifoldProblem.from_state(lambda x: fun(x, *args), x0)
 
-        has_complex = any(jnp.iscomplexobj(leaf) for leaf in jax.tree.leaves(x0))
-        needs_ret = bool(getattr(x0, "needs_retraction", False)) and hasattr(x0, "retract")
+        if problem.prepare_fn is not None:
+            x0 = problem.prepare_fn(x0)
+        zero, restore = real_chart(jax.tree.map(jnp.zeros_like, x0))
 
-        if has_complex:
-            z0, restore = real_chart(x0)
+        def evaluate(x):
+            value, grad = jax.value_and_grad(problem.energy_fn)(x)
+            return value, grad, problem.grad_norm_fn(x, grad)
 
-            def from_z(z):
-                st = restore(z)
-                return st.retract() if needs_ret else st
-
-        else:
-            z0 = x0
-
-            def from_z(z):
-                return z.retract() if needs_ret else z
-
-        precond = self.preconditioner
-        if precond is not None:
-            d = precond(x0) if callable(precond) else precond
-            if has_complex and not isinstance(d, jax.Array):
-                d, _ = real_chart(d)
-            z_scaled0 = jax.tree.map(lambda scale, z: scale * z, d, z0)
-
-            def loss_fn(z_s):
-                z_raw = jax.tree.map(lambda z, scale: z / scale, z_s, d)
-                return jnp.real(base_loss(from_z(z_raw)))
-
-            sol = _lbfgs_impl(
-                loss_fn,
-                z_scaled0,
-                gtol=self.gtol,
-                max_steps=self.max_steps,
-                memory=self.memory,
-                zoom_steps=self.zoom_steps,
+        def running(carry):
+            _, value, _, residual, steps, _, active = carry
+            return (
+                active
+                & (steps < self.max_steps)
+                & (residual > self.gtol)
+                & jnp.isfinite(value)
+                & jnp.isfinite(residual)
             )
-            z_opt = jax.tree.map(lambda z, scale: z / scale, sol.x, d)
-        else:
 
-            def loss_fn(z):
-                return jnp.real(base_loss(from_z(z)))
+        def solve_chart(carry):
+            base, value, grad, _, steps, evaluations, _ = carry
+            retract = problem.chart_fn(base)
+            scale = self.preconditioner
+            if callable(scale):
+                scale = scale(base)
 
+            def point(z):
+                v = restore(z)
+                if callable(scale):
+                    v = scale(v)
+                elif scale is not None:
+                    v = jax.tree.map(jnp.divide, v, scale)
+                return retract(v)
+
+            def loss(z):
+                return problem.energy_fn(point(z))
+
+            # Pull back the already evaluated ambient gradient to the new origin.
+            _, pullback = jax.vjp(point, zero)
+            (g0,) = pullback(grad)
+            # A small derivative in scaled coordinates need not imply stationarity.
+            # Require progress from the origin even if g0 is already below gtol.
+            inner_tol = 0.1 * jnp.minimum(self.gtol, dynamics.max_abs(g0))
             sol = _lbfgs_impl(
-                loss_fn,
-                z0,
-                gtol=self.gtol,
-                max_steps=self.max_steps,
-                memory=self.memory,
-                zoom_steps=self.zoom_steps,
+                loss,
+                zero,
+                (value, g0),
+                inner_tol,
+                self.max_steps - steps,
+                self.memory,
+                self.zoom_steps,
+                self.radius,
             )
-            z_opt = sol.x
+            moved = sol.steps > 0
+            x = optax.tree.where(moved, point(sol.value), base)
+            new_value, new_grad, residual = evaluate(x)
+            # Identical energies can still give a better residual at roundoff.
+            # Keep the accepted endpoint, but only restart after a decrease.
+            active = moved & (new_value < value)
+            return x, new_value, new_grad, residual, steps + sol.steps, evaluations + sol.aux["evaluations"] + 1, active
 
-        x_opt = from_z(z_opt)
+        start = (x0, *evaluate(x0), 0, 1, True)
+        x, value, _, residual, steps, evaluations, _ = jax.lax.while_loop(
+            running, solve_chart, start
+        )
         return SolveResult(
-            value=x_opt,
-            objective=sol.value,
-            residual=sol.gradient,
-            steps=sol.steps,
-            converged=sol.converged,
+            x,
+            residual,
+            steps,
+            (residual <= self.gtol) & jnp.isfinite(value),
+            value,
+            aux={"evaluations": evaluations},
         )
 
 

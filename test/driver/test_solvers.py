@@ -58,6 +58,17 @@ def test_bracketed_root():
     assert (x, value, float(aux["twice"])) == (0.25, 0.0, 0.5)
 
 
+def test_scan_roots_orders_truncates_and_pads():
+    with jax.enable_x64():
+        grid = jnp.linspace(0.0, 10.0, 41)  # the root at 0 lies on a grid point
+        roots = solvers.scan_roots(lambda x, w: jnp.sin(w * x), grid, 1.0, max_roots=6, xtol=1e-13)
+        np.testing.assert_allclose(roots[:4], np.pi * np.arange(4), atol=1e-12)
+        assert np.isnan(roots[4:]).all()
+        np.testing.assert_allclose(
+            solvers.scan_roots(lambda x: x - 10.0, grid, max_roots=1), [10.0], atol=1e-12
+        )
+
+
 def test_bracketed_failures():
     def unresolved(fun, **options):
         x, n, _ = solvers.bracketed(fun, 0.0, 1.0, xtol=1e-12, **options)
@@ -150,6 +161,14 @@ def test_solvers_newton_expand_bracket_fixed_point_and_least_squares():
         assert_allclose(x_n, 2.0, atol=1e-12)
         assert int(steps_n) > 0 and float(res_n) < 1e-11
 
+        # Complex unknown, including a map that is not holomorphic.
+        z, _, res_z = solvers.newton(
+            lambda z, s: {"z": z["z"] ** 2 + 0.1 * jnp.conj(z["z"]) - s},
+            {"z": jnp.asarray(1.0 + 1.0j)}, 2.0j, atol=1e-12, max_steps=30,
+        )
+        assert float(res_z) <= 1e-12
+        assert_allclose(z["z"] ** 2 + 0.1 * jnp.conj(z["z"]), 2.0j, atol=1e-11)
+
         # 2. expand_bracket: right expansion, left expansion, vmap + bracketed composition.
         @jax.jit
         def find_shifted_root(shift):
@@ -205,22 +224,20 @@ def test_solvers_newton_expand_bracket_fixed_point_and_least_squares():
         r_bad, _, _ = solvers.bisect(lambda x: x * x + 1.0, -1.0, 1.0, xtol=1e-6)
         assert bool(jnp.isnan(r_bad))
 
-        # 3. fixed_point: damped & optimistix methods, plus implicit differentiation!
-        for method in ("damped", "optimistix"):
-            fp, n_fp, r_fp = solvers.fixed_point(
-                lambda x, a: jnp.cos(a * x), jnp.asarray(0.5), jnp.asarray(1.0), mixing=0.7, tol=1e-12, method=method
+        # 3. fixed_point: damped map, vmap, and a budget too small to converge.
+        def cosine(a, max_steps=200):
+            return solvers.fixed_point(
+                lambda x, a: jnp.cos(a * x), 0.5, a, mixing=0.7, tol=1e-12, max_steps=max_steps
             )
-            assert_allclose(fp, 0.7390851332151607, atol=1e-11)
-            assert int(n_fp) > 0 and float(r_fp) < 1e-11
 
-        # Implicit derivative d(x*)/da for x* = cos(a x*) => dx*/da = -x* sin(a x*) / (1 + a sin(a x*)).
-        d_fp = jax.grad(
-            lambda a: solvers.fixed_point(
-                lambda x, aa: jnp.cos(aa * x), jnp.asarray(0.5), a, tol=1e-12, method="optimistix"
-            )[0]
-        )(jnp.asarray(1.0))
-        x_star = 0.7390851332151607
-        assert_allclose(d_fp, -x_star * math.sin(x_star) / (1.0 + math.sin(x_star)), rtol=1e-9)
+        found = jax.jit(jax.vmap(cosine))(jnp.array([1.0, 0.5]))
+        assert bool(found.converged.all()) and float(found.residual.max()) <= 1e-12
+        assert_allclose(found.value, jnp.cos(jnp.array([1.0, 0.5]) * found.value), atol=1e-12)
+        assert_allclose(cosine(1.0).checked().value, 0.7390851332151607, atol=1e-11)
+        short = cosine(1.0, max_steps=2)
+        assert not short.converged and short.steps == 2
+        with pytest.raises(RuntimeError, match="after 2 steps: residual="):
+            short.checked()
 
         # 4. least_squares: nonlinear exponential fit under jit and vmap.
         ts = jnp.linspace(0.0, 2.0, 25)
@@ -241,3 +258,40 @@ def test_solvers_newton_expand_bracket_fixed_point_and_least_squares():
         p_fit, steps_ls, res_ls = fit_exp(ys)
         assert_allclose(p_fit, true_p, atol=1e-9)
         assert int(steps_ls) > 0 and float(res_ls) < 1e-9
+
+
+def test_alternate_minimizes_a_coupled_quadratic():
+    """For (x - y)^2 + (y - 1)^2 + x^2 / 2 each step contracts the error by 1/3, and a cap leaves it unconverged."""
+
+    def step(x, y):
+        y = float((x + 1.0) / 2.0)
+        return jnp.asarray(2.0 * y / 3.0), y, float((x - y) ** 2 + (y - 1.0) ** 2 + x**2 / 2)
+
+    with jax.enable_x64():
+        start = jnp.asarray(5.0)
+        result = solvers.alternate(step, start, tol=1e-14, x_tol=1e-10, max_steps=100).checked()
+        x, y = result.value
+        assert_allclose([x, y, result.objective], [0.5, 0.75, 0.25], atol=1e-9)
+        assert np.all(np.diff(result.aux["history"]) <= 1e-15)
+        assert not solvers.alternate(step, start, tol=1e-14, x_tol=1e-10, max_steps=5).converged
+        # parameters that no step changes are final
+        assert solvers.alternate(lambda x, s: (x, s, 1.0), start, tol=0.0, x_tol=0.0, max_steps=9).steps == 1
+        failed = solvers.alternate(lambda x, s: (x, s, math.nan), start, tol=0.0, x_tol=0.0, max_steps=9)
+        assert not failed.converged and solvers.lowest([failed, result]) is result
+
+
+def test_start_sensitivity_exposes_degenerate_minima():
+    """E = (m₀² − 1)² + m₁² has minima at m₀ = ±1: the start picks the sign, not the energy."""
+
+    def energy(m):
+        return (m[0] ** 2 - 1) ** 2 + m[1] ** 2
+
+    def descend(m):
+        m = jax.lax.fori_loop(0, 400, lambda _, m: m - 0.1 * jax.grad(energy)(m), m)
+        return {"energy": energy(m), "order": m[0]}
+
+    with jax.enable_x64():
+        start = jnp.array([1e-14, 0.5])  # on the ridge, to within the applied change
+        moves = [solvers.start_sensitivity(descend, start, seed=seed) for seed in range(8)]
+        assert max(move["order"] for move in moves) > 1.9
+        assert max(move["energy"] for move in moves) < 1e-20

@@ -1,6 +1,6 @@
 # Parity-Decoupled Quantum Impurity Models — Kondo, SC-Kondo & Anderson
 
-Parity-decoupled non-Gaussian variational benchmarks reproducing four quantum impurity papers using gaussianx's reusable [`kondo_parity`](../../src/gaussianx/models/kondo_parity.py) library and root-free [`SpinParityDecoupling` / `AndersonParity`](../../src/gaussianx/transformations/parity.py) kernels:
+Parity-decoupled non-Gaussian variational benchmarks reproducing four quantum impurity papers using gaussianx's reusable [`kondo_parity`](../../src/gaussianx/models/kondo_parity/) library and root-free [`SpinParityDecoupling` / `AndersonParity`](../../src/gaussianx/transformations/parity.py) kernels:
 
 - **Ashida, Shi, Bañuls, Cirac & Demler**, *Solving quantum impurity problems in and out of equilibrium with variational approach* ([`arXiv:1801.05825`](https://arxiv.org/abs/1801.05825), PRL 121, 026805)
 - **Ashida, Shi, Bañuls, Cirac & Demler**, *Variational principle for quantum impurity systems in and out of equilibrium: application to Kondo problems* ([`arXiv:1802.03861`](https://arxiv.org/abs/1802.03861), PRB 98, 024103)
@@ -39,7 +39,7 @@ JAX_PLATFORMS=cpu .venv/bin/python benchmarks/parity_impurity/bench_fig3_sc_kond
 JAX_PLATFORMS=cpu .venv/bin/python benchmarks/parity_impurity/bench_fig4_anderson_parity.py --plot-only
 ~~~
 
-Tested on an Apple Silicon CPU with JAX 0.12.1 (`jax.enable_x64()`), NumPy 2, and Matplotlib 3.11. All reusable physics, operators, seeds, and solvers reside in [`src/gaussianx/models/kondo_parity.py`](../../src/gaussianx/models/kondo_parity.py), [`src/gaussianx/transformations/parity.py`](../../src/gaussianx/transformations/parity.py), and [`src/gaussianx/gaussian/fermion_twist.py`](../../src/gaussianx/gaussian/fermion_twist.py) with no SciPy, Diffrax, or Fermix dependencies.
+Tested on an Apple Silicon CPU with JAX 0.12.1 (`jax.enable_x64()`), NumPy 2, and Matplotlib 3.11. All reusable physics, operators, seeds, and solvers reside in [`src/gaussianx/models/kondo_parity/`](../../src/gaussianx/models/kondo_parity/), [`src/gaussianx/transformations/parity.py`](../../src/gaussianx/transformations/parity.py), and [`src/gaussianx/gaussian/fermion_twist.py`](../../src/gaussianx/gaussian/fermion_twist.py) with no SciPy, Diffrax, or Fermix dependencies.
 
 ## Outputs
 
@@ -66,7 +66,7 @@ Tested on an Apple Silicon CPU with JAX 0.12.1 (`jax.enable_x64()`), NumPy 2, an
    - `fermion_parity_2pt` reduces `mode="spin_up"` and `AndersonParity` 2-point parity tables from $4L\times 4L$ complex skew Pfaffians to $2L\times 2L$ real skew matrices.
    - `fermion_twisted_2pt_pair` uses $B(-\alpha) = -D B(\alpha)^* D$ ($D=\mathrm{diag}(-I_n, I_n)$) to compute both $\pm\frac{\pi}{2}(N_\uparrow-N_\downarrow)$ twists of `mode="global_sc"` in one pass.
    - When the skew matrix is block-off-diagonal (all real ground states $\Gamma_f \in \mathbb{R}^{2n\times 2n}$), `_fast_pf_and_adjugate` uses a division-free $O(m^3)$ SVD congruence (smooth through corank 2 and exact at singular $\langle P\rangle = 0$), giving a $50\times$–$500\times$ speedup over $4L\times 4L$ pivoted elimination.
-   - `solve_parity_ground(..., method="cayley_bb")` runs non-monotone Barzilai–Borwein imaginary-time descent along connected Bogoliubov Cayley geodesics with PH-symmetrized Newton–Schulz purification, preserving $\Gamma_f^2 = \Gamma_f$ and fermion parity $(-1)^{\hat N}$ to float64 precision while converging $20\times$–$50\times$ faster than fixed-step RK4.
+   - `solve_parity_ground(..., method="lbfgs")` minimizes the energy in Cayley coordinates. The connected Bogoliubov rotations preserve $\Gamma_f^2 = \Gamma_f$ and fermion parity $(-1)^{\hat N}$.
 4. **Verified literature discrepancies & nuances:**
    - **`1802.03861` Eq. (48) Bethe Ansatz missing exponent:** The TeX of `1802` Eq. (48) omits the exponent $t$ on $\big[\frac{8}{\pi e}(T_K/h_z)^2\big]^t$ in the high-field integral branch. Restoring the exact Andrei–Lowenstein (1981) exponent `^t` with $t=u^4$ desingularization on $[0,1]$ and Euler acceleration on alternating unit panels gives 14-digit continuity across $x_c = \sqrt{8/(\pi e)}$ and reproduces `1802` Fig. 5 to three figures.
    - **`2501.05562` Fig. 1(d) strong-$U$ ($U = 3.2$) soliton vs. reflection-even singlet branch:**

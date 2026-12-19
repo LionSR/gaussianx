@@ -9,6 +9,7 @@ from . import (
     fock_estimators,
     linear_response,
     low_rank,
+    mean_field,
     non_gaussianity,
     pairing,
     purification,
@@ -77,7 +78,6 @@ from .purification import (
     gaussian_cop_fermion,
     gaussian_eop_boson,
     gaussian_eop_fermion,
-    trace_purification_descent,
 )
 from .response import (
     MomentumLinearization,
@@ -158,6 +158,5 @@ __all__ = [
     "subsystem_lyapunov_rate",
     "symplectic_lyapunov_spectrum",
     "tangent",
-    "trace_purification_descent",
     "wick_four_point_cumulant",
 ]

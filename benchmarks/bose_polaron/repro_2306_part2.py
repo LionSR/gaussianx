@@ -16,95 +16,30 @@ from pathlib import Path
 import time
 
 import jax
-import jax.numpy as jnp
 import matplotlib.pyplot as plt
 from matplotlib.colors import LogNorm
 from matplotlib.gridspec import GridSpec
 import numpy as np
 
-from gaussianx import minimizers, plotting
+from gaussianx import plotting
 from gaussianx.models import bose_polaron as bp
-from gaussianx.models.bose_polaron.beyond_bogoliubov import (
-    _BBParams,
-    _eta_to_xiGF,
-    _gs_energy_jax,
-    _solve_gaussian_jit,
-)
 from gaussianx.quadrature import QuadratureGrid
 
 
+OUT = Path(__file__).resolve().parent
+
+
 class _FastBBWorkspace:
-    """Zero-rebuild, zero-re-JIT workspace reusing invariant (T, K_unit, W_pair_unit, V_IB/g) across (M, n0, a_B, inv_a)."""
+    """One model whose radial kernels and compiled solver serve every (M, n0, a_B, inv_a) of a sweep."""
 
     def __init__(self, L_U: float, *, L_g: float = 1.0, n_grid: int = 20, l_max: int = 3) -> None:
-        self.L_g = float(L_g)
-        self.L_U = float(L_U)
-        self.l_max = int(l_max)
-        # Fixed-shape momentum & radial quadrature grids -> XLA compiles _solve_gaussian_jit ONCE!
-        k_grid = bp.SphericalMomentumGrid.log_mapped(int(n_grid), cutoff=9.0 / self.L_g, k_min=1e-3 / self.L_g)
-        r_bps = [0.0, 1.5 * self.L_U, 4.0 * self.L_U, 8.0 * self.L_U, 20.0 * self.L_U, 55.0 * self.L_U, 150.0 * self.L_g, 280.0 * self.L_g]
+        # Fixed momentum and radial grids keep array shapes constant, so the solver compiles once.
+        k_grid = bp.SphericalMomentumGrid.log_mapped(int(n_grid), cutoff=9.0 / L_g, k_min=1e-3 / L_g)
+        r_bps = [0.0, 1.5 * L_U, 4.0 * L_U, 8.0 * L_U, 20.0 * L_U, 55.0 * L_U, 150.0 * L_g, 280.0 * L_g]
         r_grid = QuadratureGrid.composite_gauss_legendre(r_bps, 8)
-        tpl = bp.BeyondBogoliubovBosePolaron.create(
-            1.0, 0.0, 1e-5, 1.0, L_g=self.L_g, L_U=self.L_U, l_max=self.l_max, grid=k_grid, r_grid=r_grid
+        self.template = bp.BeyondBogoliubovBosePolaron.create(
+            1.0, 0.0, 1e-5, 1.0, L_g=L_g, L_U=L_U, l_max=l_max, grid=k_grid, r_grid=r_grid
         )
-        self.k = tpl.k
-        self.w = tpl.w
-        self.Nk = tpl.Nk
-        self.mult = tpl.mult
-        self.k2 = self.k * self.k
-        self.kk = np.outer(self.k, self.k)
-        self.V_IB_unit = tpl.V_IB / tpl.g
-        self.f_unit = (math.sqrt(math.pi) * self.L_g / (2.0 * math.sqrt(2.0))) * np.sqrt(self.w) * self.k * np.exp(
-            -0.25 * (self.k * self.L_g) ** 2
-        )
-        self.exp_bb = 0.5 * (math.pi**1.5) * self.L_U * np.exp(-0.25 * (self.k * self.L_U) ** 2)
-        j = lambda x: jnp.asarray(x, dtype=jnp.float64)  # noqa: E731
-        self.mult_j = j(tpl.mult)
-        self.ls_j = j(tpl._ls)
-        self.T_j = j(tpl.T)
-        self.T_phi_j = j(tpl.T_phi)
-        self.K_unit_j = j(tpl.K_unit)
-        self.W_pair_unit_j = j(tpl.W_pair_unit)
-        # Precomputed cluster seed profile:
-        prof = np.exp(-0.5 * (self.k * self.L_g) ** 2)
-        prof /= max(float(np.linalg.norm(prof)), 1e-30)
-        self.clu_phi0 = jnp.asarray(2.5 * prof, dtype=jnp.float64)
-        self.clu_xi0 = jnp.asarray(
-            (0.55 ** (np.arange(self.l_max + 1, dtype=np.float64) + 1.0))[:, None, None] * np.outer(prof, prof)[None],
-            dtype=jnp.float64,
-        )
-        self.zero_xi = jnp.zeros((self.l_max + 1, self.Nk, self.Nk), dtype=jnp.float64)
-
-    def make_params(self, M_over_m: float, inv_a: float, n0: float, a_B: float) -> tuple[_BBParams, np.ndarray, np.ndarray, np.ndarray]:
-        mu_r = float(M_over_m) / (1.0 + float(M_over_m))
-        inv_M = 1.0 / float(M_over_m)
-        g = float(bp.gaussian_attraction_mug(float(inv_a) * self.L_g)) / mu_r
-        U = float(bp.gaussian_repulsion_mU(float(a_B) / self.L_U)) if a_B > 0.0 else 0.0
-        U_B = (8.0 * float(a_B)) / (math.sqrt(math.pi) * self.L_U) if a_B > 0.0 else 0.0
-        E0 = 0.5 * (math.pi**1.5) * g * self.L_g * float(n0)
-        f_vec = g * math.sqrt(float(n0)) * self.f_unit
-        h1 = np.broadcast_to(np.diag(self.k2 / (2.0 * mu_r)), (self.l_max + 1, self.Nk, self.Nk)).copy() + g * self.V_IB_unit
-        Vk2 = U_B * self.exp_bb
-        j = lambda x: jnp.asarray(x, dtype=jnp.float64)  # noqa: E731
-        params = _BBParams(
-            E0=j(E0),
-            n0=j(float(n0)),
-            U3=j(U_B),
-            U4=j(U),
-            f_vec=j(f_vec),
-            h1=j(h1),
-            Vk2=j(Vk2),
-            mult=self.mult_j,
-            ls=self.ls_j,
-            kk_M=j(self.kk * inv_M),
-            T=self.T_j,
-            T_phi=self.T_phi_j,
-            K_unit=self.K_unit_j,
-            W_pair_unit=self.W_pair_unit_j,
-            l_max=self.l_max,
-            hybrid_born=True,
-        )
-        return params, h1[0], f_vec, Vk2
 
     def solve_gs(
         self,
@@ -115,66 +50,21 @@ class _FastBBWorkspace:
         *,
         init: tuple[np.ndarray, np.ndarray] | None = None,
         branch: str = "polaron",
-        max_iter: int = 320,
         tol: float = 1e-7,
     ) -> dict[str, float | tuple[np.ndarray, np.ndarray]]:
-        p, h1_0, f_vec, Vk2 = self.make_params(M_over_m, inv_a, n0, a_B)
-        if init is not None:
-            phi0 = jnp.asarray(init[0], dtype=jnp.float64)
-            xi0 = jnp.asarray(init[1], dtype=jnp.float64)
-        elif branch == "cluster":
-            phi0, xi0 = self.clu_phi0, self.clu_xi0
-        else:
-            A0 = h1_0 + np.diag(2.0 * float(n0) * Vk2)
+        mod = self.template.with_params(M_over_m=M_over_m, inv_a_IB=inv_a, n0=n0, a_B=a_B)
+        if init is None and branch == "polaron":
+            # Linear-response displacement and no squeezing.
+            A0 = mod.h1[0] + np.diag(2.0 * mod.n0 * mod.V_BB_k_UB)
+            phi0 = np.zeros(mod.Nk, dtype=np.float64)
             if float(np.linalg.eigvalsh(A0)[0]) > 1e-6:
-                p0 = np.linalg.solve(A0, -f_vec)
-                nrm = float(np.linalg.norm(p0))
+                phi0 = np.linalg.solve(A0, -mod.f_vec)
+                nrm = float(np.linalg.norm(phi0))
                 if nrm > 20.0:
-                    p0 *= 2.0 / nrm
-            else:
-                p0 = np.zeros(self.Nk, dtype=np.float64)
-            phi0, xi0 = jnp.asarray(p0, dtype=jnp.float64), self.zero_xi
-        raw = _solve_gaussian_jit(phi0, xi0, p, jnp.asarray(float(tol)), jnp.asarray(int(max_iter), dtype=jnp.int32))
-        phi = np.asarray(raw["phi"], dtype=np.float64)
-        xi = np.asarray(raw["xi"], dtype=np.float64)
-        G = np.asarray(raw["G"], dtype=np.float64)
-        N_ex = float(np.sum(phi * phi) + np.sum(self.mult * np.trace(G, axis1=1, axis2=2)))
-        return {"E": float(raw["E"]), "N_ex": N_ex, "state": (phi, xi)}
-
-OUT = Path(__file__).resolve().parent
-
-
-def _solve_pure_gaussian_cluster(
-    mod: bp.BeyondBogoliubovBosePolaron,
-    init_eta: np.ndarray | None = None,
-    max_iter: int = 450,
-    tol: float = 1e-8,
-) -> tuple[float, np.ndarray, float]:
-    """Solve phi=0 pure-Gaussian vacuum cluster (`cluster 1` in 2306.09075 Fig. 5)."""
-    p = mod._params_jax()
-    L1, Nk = mod.l_max + 1, mod.Nk
-    d_E = jnp.diagonal(p.h1, axis1=1, axis2=2)
-    d_xi = jnp.sqrt(jnp.maximum(d_E[:, :, None] + d_E[:, None, :], 1e-2))
-    if init_eta is None:
-        prof = np.exp(-0.5 * (mod.k * mod.L_g) ** 2)
-        prof /= max(float(np.linalg.norm(prof)), 1e-30)
-        xi0 = (0.55 ** (np.arange(L1, dtype=np.float64) + 1.0))[:, None, None] * np.outer(prof, prof)[None]
-        eta0 = np.arctanh(np.clip(xi0, -0.99, 0.99))
-    else:
-        eta0 = init_eta
-    zero_phi = jnp.zeros(Nk, dtype=jnp.float64)
-    sol = minimizers.lbfgs(
-        lambda z: _gs_energy_jax(zero_phi, *_eta_to_xiGF(z / d_xi)[1:], p),
-        d_xi * jnp.asarray(eta0, dtype=jnp.float64),
-        gtol=tol,
-        max_steps=max_iter,
-        memory=15,
-    )
-    eta_opt = np.asarray(sol.x / d_xi, dtype=np.float64)
-    _, G, F = _eta_to_xiGF(sol.x / d_xi)
-    E_val = float(_gs_energy_jax(zero_phi, G, F, p))
-    N_ex = float(np.sum(mod.mult * np.trace(np.asarray(G), axis1=1, axis2=2)))
-    return E_val, eta_opt, N_ex
+                    phi0 *= 2.0 / nrm
+            init = (phi0, np.zeros((mod.l_max + 1, mod.Nk, mod.Nk), dtype=np.float64))
+        sol = mod.solve_gaussian(init=init, branch=branch, tol=tol)
+        return {"E": sol["E"], "N_ex": sol["N_ex"], "state": sol["state"]}
 
 
 def _hysteresis_sweep(
@@ -186,7 +76,6 @@ def _hysteresis_sweep(
     *,
     n_grid: int = 20,
     l_max: int = 3,
-    gs_max_iter: int = 320,
     refine_steps: int = 6,
     ws: _FastBBWorkspace | None = None,
     find_first_order: bool = True,
@@ -201,7 +90,7 @@ def _hysteresis_sweep(
     fwd_states = []
     prev = None
     for i, inv_a in enumerate(inv_a_grid):
-        g = ws.solve_gs(M_over_m, float(inv_a), n0, a_B, init=prev, branch="polaron", max_iter=gs_max_iter, tol=1e-7)
+        g = ws.solve_gs(M_over_m, float(inv_a), n0, a_B, init=prev, branch="polaron", tol=1e-7)
         prev = g["state"]
         E_fwd[i] = g["E"]
         N_fwd[i] = g["N_ex"]
@@ -210,7 +99,7 @@ def _hysteresis_sweep(
     # Backward cluster sweep from inv_a_grid[-1] downward with early exit once cluster returns to polaron:
     E_bwd = E_fwd.copy()
     N_bwd = N_fwd.copy()
-    g_end = ws.solve_gs(M_over_m, float(inv_a_grid[-1]), n0, a_B, branch="cluster", max_iter=gs_max_iter, tol=1e-7)
+    g_end = ws.solve_gs(M_over_m, float(inv_a_grid[-1]), n0, a_B, branch="cluster", tol=1e-7)
     if E_fwd[-1] < g_end["E"]:
         seed_bwd = fwd_states[-1]
         E_bwd[-1], N_bwd[-1] = E_fwd[-1], N_fwd[-1]
@@ -221,7 +110,7 @@ def _hysteresis_sweep(
     saw_cluster = N_bwd[-1] > 3.0
     saw_hyst = False
     for i in range(n_pts - 2, -1, -1):
-        g = ws.solve_gs(M_over_m, float(inv_a_grid[i]), n0, a_B, init=seed_bwd, branch="cluster", max_iter=gs_max_iter, tol=1e-7)
+        g = ws.solve_gs(M_over_m, float(inv_a_grid[i]), n0, a_B, init=seed_bwd, branch="cluster", tol=1e-7)
         seed_bwd = g["state"]
         E_bwd[i] = g["E"]
         N_bwd[i] = g["N_ex"]
@@ -241,8 +130,8 @@ def _hysteresis_sweep(
     has_hyst = bool(np.any(hyst))
     if not has_hyst and ratios[max_rat_idx] > 2.2 and (N_fwd[max_rat_idx + 1] - N_fwd[max_rat_idx]) > 2.5:
         mid_a = 0.5 * float(inv_a_grid[max_rat_idx] + inv_a_grid[max_rat_idx + 1])
-        g_pf = ws.solve_gs(M_over_m, mid_a, n0, a_B, init=fwd_states[max_rat_idx], branch="polaron", max_iter=gs_max_iter, tol=1e-7)
-        g_cb = ws.solve_gs(M_over_m, mid_a, n0, a_B, init=fwd_states[max_rat_idx + 1], branch="cluster", max_iter=gs_max_iter, tol=1e-7)
+        g_pf = ws.solve_gs(M_over_m, mid_a, n0, a_B, init=fwd_states[max_rat_idx], branch="polaron", tol=1e-7)
+        g_cb = ws.solve_gs(M_over_m, mid_a, n0, a_B, init=fwd_states[max_rat_idx + 1], branch="cluster", tol=1e-7)
         if g_cb["E"] < g_pf["E"] * 1.20 and (g_cb["N_ex"] - g_pf["N_ex"]) > 1.5:
             has_hyst = True
             hyst[max_rat_idx] = True
@@ -269,7 +158,7 @@ def _hysteresis_sweep(
             st_hi = fwd_states[last_h + 1]
             for _ in range(refine_steps):
                 mid = 0.5 * (lo_a + hi_a)
-                gm = ws.solve_gs(M_over_m, mid, n0, a_B, init=st_lo, branch="polaron", max_iter=gs_max_iter, tol=1e-7)
+                gm = ws.solve_gs(M_over_m, mid, n0, a_B, init=st_lo, branch="polaron", tol=1e-7)
                 d_pol = abs(math.log(max(abs(gm["E"]), 1e-30)) - math.log(max(abs(E_lo), 1e-30)))
                 d_clu = abs(math.log(max(abs(gm["E"]), 1e-30)) - math.log(max(abs(E_hi), 1e-30)))
                 if d_pol <= d_clu and (gm["N_ex"] - N_lo) < 0.5 * max(2.0, N_hi - N_lo):
@@ -280,7 +169,7 @@ def _hysteresis_sweep(
                     hi_a = mid
                     st_hi = gm["state"]
                     E_hi, N_hi = float(gm["E"]), float(gm["N_ex"])
-            gc_chk = ws.solve_gs(M_over_m, lo_a, n0, a_B, init=st_hi, branch="cluster", max_iter=gs_max_iter, tol=1e-7)
+            gc_chk = ws.solve_gs(M_over_m, lo_a, n0, a_B, init=st_hi, branch="cluster", tol=1e-7)
             if gc_chk["E"] < E_lo * 1.15 and (gc_chk["N_ex"] - N_lo) > 1.2:
                 inv_a_instab = 0.5 * (lo_a + hi_a)
                 E_pol_ac = E_lo
@@ -293,12 +182,12 @@ def _hysteresis_sweep(
             if first_h > 0:
                 lo_1, hi_1 = float(inv_a_grid[first_h - 1]), float(inv_a_grid[first_h])
                 inv_a_first = hi_1
-                gc_s = ws.solve_gs(M_over_m, hi_1, n0, a_B, branch="cluster", max_iter=gs_max_iter, tol=1e-7)
+                gc_s = ws.solve_gs(M_over_m, hi_1, n0, a_B, branch="cluster", tol=1e-7)
                 st_c = gc_s["state"]
                 sub_a = np.linspace(hi_1, lo_1, 7)
                 prev_a, prev_diff = hi_1, float(E_bwd[first_h] - E_fwd[first_h])
                 for sa in sub_a[1:]:
-                    gc_s = ws.solve_gs(M_over_m, float(sa), n0, a_B, init=st_c, branch="cluster", max_iter=gs_max_iter, tol=1e-7)
+                    gc_s = ws.solve_gs(M_over_m, float(sa), n0, a_B, init=st_c, branch="cluster", tol=1e-7)
                     st_c = gc_s["state"]
                     e_pol_s = float(np.interp(sa, inv_a_grid, E_fwd))
                     diff_s = float(gc_s["E"] - e_pol_s)
@@ -369,7 +258,7 @@ def compute_fig5() -> dict[str, np.ndarray]:
         E_c1 = np.full(inv_a_vac.size, np.nan)
         E_c2 = np.full(inv_a_vac.size, np.nan)
         prev_tri = None
-        prev_eta1 = None
+        prev_c1 = None
         prev_c2 = None
         for i in range(inv_a_vac.size - 1, -1, -1):
             ia = float(inv_a_vac[i])
@@ -378,13 +267,13 @@ def compute_fig5() -> dict[str, np.ndarray]:
             if res_t["E"] * M < -1e-5:
                 E_tri[i] = res_t["E"] * M
                 prev_tri = res_t["vec"]
-            e1, eta1, n1 = _solve_pure_gaussian_cluster(mod, init_eta=prev_eta1, max_iter=350, tol=1e-8)
-            if e1 * M < -1e-5 and n1 > 0.15:
-                E_c1[i] = e1 * M
-                prev_eta1 = eta1
+            g1 = mod.solve_gaussian(init=prev_c1, branch="cluster", fix_phi_zero=True, tol=1e-8)
+            if g1["E"] * M < -1e-5 and g1["N_ex"] > 0.15:
+                E_c1[i] = g1["E"] * M
+                prev_c1 = g1["state"]
             else:
-                prev_eta1 = None
-            g2 = mod.solve_gaussian(init=prev_c2, branch="cluster", max_iter=450, tol=1e-8)
+                prev_c1 = None
+            g2 = mod.solve_gaussian(init=prev_c2, branch="cluster", tol=1e-8)
             if g2["E"] * M < -1e-5 and g2["N_ex"] > 0.4:
                 E_c2[i] = g2["E"] * M
                 prev_c2 = g2["state"]
@@ -417,7 +306,7 @@ def compute_fig5() -> dict[str, np.ndarray]:
 
             # GS sweep (+ hysteresis instability refinement for a_B = 1.5)
             if find_instab:
-                hs = _hysteresis_sweep(M, float(n0), aB, L_U, ia_grid, n_grid=n_grid, l_max=l_max, gs_max_iter=420, refine_steps=7)
+                hs = _hysteresis_sweep(M, float(n0), aB, L_U, ia_grid, n_grid=n_grid, l_max=l_max, refine_steps=7)
                 E_gs_all[d_idx] = hs["E_fwd"] * M
                 if hs["has_instability"]:
                     ac_inv_arr[d_idx] = hs["inv_a_instab"]
@@ -433,7 +322,7 @@ def compute_fig5() -> dict[str, np.ndarray]:
                 prev_gs = None
                 for i, ia in enumerate(ia_grid):
                     mod = bp.BeyondBogoliubovBosePolaron.create(M, float(ia), float(n0), aB, L_g=1.0, L_U=L_U, l_max=l_max, grid=k_grid, r_grid=r_grid)
-                    g = mod.solve_gaussian(init=prev_gs, branch="polaron", max_iter=420, tol=1e-7)
+                    g = mod.solve_gaussian(init=prev_gs, branch="polaron", tol=1e-7)
                     prev_gs = g["state"]
                     E_gs_all[d_idx, i] = g["E"] * M
 
@@ -579,7 +468,7 @@ def compute_fig6() -> dict[str, np.ndarray]:
         last_ok = -1
         for j, n0 in enumerate(n0_grid_a):
             hs = _hysteresis_sweep(
-                M, float(n0), float(aB), L_U, ia_scan_a, ws=ws, gs_max_iter=300, refine_steps=5, find_first_order=False
+                M, float(n0), float(aB), L_U, ia_scan_a, ws=ws, refine_steps=5, find_first_order=False
             )
             if hs["has_instability"]:
                 ac_panel_a[k_idx, j] = hs["inv_a_instab"]
@@ -590,7 +479,7 @@ def compute_fig6() -> dict[str, np.ndarray]:
                 for _ in range(4):
                     mid_l = 0.5 * (lo_l + hi_l)
                     hs_m = _hysteresis_sweep(
-                        M, 10.0**mid_l, float(aB), L_U, ia_scan_a, ws=ws, gs_max_iter=300, refine_steps=4, find_first_order=False
+                        M, 10.0**mid_l, float(aB), L_U, ia_scan_a, ws=ws, refine_steps=4, find_first_order=False
                     )
                     if hs_m["has_instability"]:
                         lo_l = mid_l
@@ -612,7 +501,7 @@ def compute_fig6() -> dict[str, np.ndarray]:
     ac_b = np.full(n0_grid_b.size, np.nan)
     a1_b = np.full(n0_grid_b.size, np.nan)
     for j, n0 in enumerate(n0_grid_b):
-        hs = _hysteresis_sweep(M, float(n0), 1.2, L_U, ia_grid_bc, ws=ws, gs_max_iter=320, refine_steps=5, find_first_order=True)
+        hs = _hysteresis_sweep(M, float(n0), 1.2, L_U, ia_grid_bc, ws=ws, refine_steps=5, find_first_order=True)
         E_map_b[:, j] = np.abs(hs["E_fwd"]) * M
         if hs["has_instability"]:
             ac_b[j] = hs["inv_a_instab"]
@@ -626,7 +515,7 @@ def compute_fig6() -> dict[str, np.ndarray]:
     a1_c = np.full(aB_grid_c.size, np.nan)
     n0_c = 10.0 ** (-4.5)
     for j, aB in enumerate(aB_grid_c):
-        hs = _hysteresis_sweep(M, n0_c, float(aB), L_U, ia_grid_bc, ws=ws, gs_max_iter=320, refine_steps=5, find_first_order=True)
+        hs = _hysteresis_sweep(M, n0_c, float(aB), L_U, ia_grid_bc, ws=ws, refine_steps=5, find_first_order=True)
         E_map_c[:, j] = np.abs(hs["E_fwd"]) * M
         if hs["has_instability"]:
             ac_c[j] = hs["inv_a_instab"]
@@ -638,7 +527,7 @@ def compute_fig6() -> dict[str, np.ndarray]:
         lo_ab, hi_ab = float(aB_grid_c[ok_c[-1]]), float(aB_grid_c[ok_c[-1] + 1])
         for _ in range(4):
             mid_ab = 0.5 * (lo_ab + hi_ab)
-            hs_m = _hysteresis_sweep(M, n0_c, mid_ab, L_U, ia_grid_bc, ws=ws, gs_max_iter=300, refine_steps=4, find_first_order=False)
+            hs_m = _hysteresis_sweep(M, n0_c, mid_ab, L_U, ia_grid_bc, ws=ws, refine_steps=4, find_first_order=False)
             if hs_m["has_instability"]:
                 lo_ab = mid_ab
                 ac_end_c = float(hs_m["inv_a_instab"])
@@ -800,7 +689,7 @@ def compute_fig1_and_7() -> dict[str, np.ndarray]:
     inv_a_1a = 2.0 * lvdw_a_grid  # L_g / a = 2 L_vdW / a
     M_inst, aB_inst = 0.068, 0.50
     mu_inst = M_inst / (1.0 + M_inst)
-    hs_1a = _hysteresis_sweep(M_inst, 1e-5, aB_inst, 1.0, inv_a_1a, n_grid=30, l_max=3, gs_max_iter=450, refine_steps=9)
+    hs_1a = _hysteresis_sweep(M_inst, 1e-5, aB_inst, 1.0, inv_a_1a, n_grid=30, l_max=3, refine_steps=9)
     ac_1a_lvdw = 0.5 * float(hs_1a["inv_a_instab"])
     E_pol_1a = hs_1a["E_fwd"] * (mu_inst / 4.0)
     E_pol_ac_1a = float(hs_1a["E_pol_ac"]) * (mu_inst / 4.0)
@@ -813,7 +702,7 @@ def compute_fig1_and_7() -> dict[str, np.ndarray]:
     seed_c = None
     for ia in bwd_a_1a:
         mod = bp.BeyondBogoliubovBosePolaron.create(M_inst, float(ia), 1e-5, aB_inst, L_g=1.0, L_U=1.0, l_max=3, grid=ref_1a.grid, r_grid=ref_1a.r_grid)
-        gc = mod.solve_gaussian(init=seed_c, branch="cluster", max_iter=450, tol=1e-7)
+        gc = mod.solve_gaussian(init=seed_c, branch="cluster", tol=1e-7)
         seed_c = gc["state"]
         e_c_sc = float(gc["E"]) * (mu_inst / 4.0)
         e_p_sc = float(np.interp(0.5 * ia, lvdw_a_grid, E_pol_1a))
@@ -862,7 +751,7 @@ def compute_fig1_and_7() -> dict[str, np.ndarray]:
             last_ok_j = -1
             for j, ab_val in enumerate(ab_grid):
                 hs = _hysteresis_sweep(
-                    float(mass_r), n0, float(ab_val), 1.0, ia_scan, ws=ws_17, gs_max_iter=260, refine_steps=5, find_first_order=False
+                    float(mass_r), n0, float(ab_val), 1.0, ia_scan, ws=ws_17, refine_steps=5, find_first_order=False
                 )
                 if hs["has_instability"]:
                     ac_map[i, j] = hs["inv_a_instab"]
@@ -873,7 +762,7 @@ def compute_fig1_and_7() -> dict[str, np.ndarray]:
                         for _ in range(4):
                             mid_ab = 0.5 * (lo_ab + hi_ab)
                             hs_m = _hysteresis_sweep(
-                                float(mass_r), n0, mid_ab, 1.0, ia_scan, ws=ws_17, gs_max_iter=260, refine_steps=4, find_first_order=False
+                                float(mass_r), n0, mid_ab, 1.0, ia_scan, ws=ws_17, refine_steps=4, find_first_order=False
                             )
                             if hs_m["has_instability"]:
                                 lo_ab = mid_ab
@@ -1058,7 +947,7 @@ def compute_fig8() -> dict[str, np.ndarray]:
                 prev_de = de["vec"]
                 E_de[r_idx, i, j] = abs(de["E"]) * mu_r
 
-                gp = mod.solve_gaussian(init=prev_pol, branch="polaron", max_iter=350, tol=1e-7)
+                gp = mod.solve_gaussian(init=prev_pol, branch="polaron", tol=1e-7)
                 prev_pol = gp["state"]
                 e_pol_row[j] = gp["E"]
 
@@ -1070,7 +959,7 @@ def compute_fig8() -> dict[str, np.ndarray]:
                     mod = bp.BeyondBogoliubovBosePolaron.create(
                         float(mass_r), float(inv_a), n0, float(ab_val), L_g=1.0, L_U=1.0, n_grid=n_grid, l_max=l_max
                     )
-                    gc = mod.solve_gaussian(init=prev_clu, branch="cluster", max_iter=350, tol=1e-7)
+                    gc = mod.solve_gaussian(init=prev_clu, branch="cluster", tol=1e-7)
                     prev_clu = gc["state"]
                     e_clu_row[j] = gc["E"]
                     if gc["E"] >= e_pol_row[j] * 0.999 and gc["N_ex"] < 3.0:
@@ -1092,7 +981,6 @@ def compute_fig8() -> dict[str, np.ndarray]:
 
 def render_fig8(data: dict[str, np.ndarray]) -> None:
     """Render strict 1-to-1 3x3 PDF for arXiv:2306.09075 Fig. 8."""
-    inv_a_rows = data["inv_a_rows"]
     mass_grid = data["mass_grid"]
     ab_grid = data["ab_grid"]
     E_gs = data["E_gs"]

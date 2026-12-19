@@ -2,13 +2,14 @@
 title: Reproduction queue
 
 intro: |-
-  Open a task and copy its prompt into a coding assistant, or contribute a result yourself. A source line or a saved measurement can settle a question.
+  Choose a task to see what the paper reports and what still needs checking. You can share a finding on GitHub with a citation or a single row of data.
 
 groups:
   electron-phonon: Electron–phonon models
   impurities: Impurity screening and transport
   resolution: Bath resolution and lattice size
   basis: Basis size, sampling and timing
+  waveguide-qed: Cavity and waveguide QED
   cavity: Cavity modes and light–matter coupling
 
 runs:
@@ -67,7 +68,17 @@ runs:
       cluster_sites: [8, 10]
       doping_in_fig_10: { measurement: holes, side: local }
     observables: [phase boundaries, excitation gap]
-    compare: Finish the missing scans and check the phase maps and gap per site against the paper.
+    compare: >-
+      Finish the missing scans and check the phase maps and gap per site against the paper. NGSED
+      on the half-filled 4 x 4 cluster is the paper's own method, so this stays open, but it does
+      not fit the library yet: the first step of a single Fig. 2 point (D = 1.66e8) used more than
+      200 GB and about one core before it was killed. The sector matvec builds full-size
+      temporaries (peak memory near 40 vectors, independent of the Krylov depth) and runs on one
+      thread, so it needs a memory-lean, multithreaded sector matvec first. A symmetry-resolved
+      matter solve (QuSpin with translations, inversion and spin flip; refactor/quspin-backend)
+      fits the half-filled 4 x 4 problem in about 6 GB, so the run waits for that backend, a scan
+      of every momentum sector and both spin-flip parities, and a memory estimate of the
+      observable stage (moments and pair correlations).
 
   wang-pump:
     group: electron-phonon
@@ -84,7 +95,16 @@ runs:
       cluster_sites: { measurement: cluster, side: local }
       hole_doping: 25%
     observables: [pairing correlation length, charge correlation length]
-    compare: Repeat the pump scans and compare both time traces relative to their initial values.
+    compare: >-
+      Repeat the pump scans and compare both time traces relative to their initial values. The
+      doped 4 x 4 sector (D = 1.31e8) has the same memory and single-thread limits as the
+      equilibrium run (wang-equilibrium), and our 20-trajectory sweep takes 48,000 time steps of
+      roughly 15 sector matvecs each, so this waits for the same library work.
+      Before that, regenerate the 8-site equilibrium data `data_2101/fig2_eq_tilted_8.npz` and
+      its figure with the symmetry-resolved QuSpin matter backend once it is on main. Use a
+      multi-start, lowest-energy selection at every point, and compare every point with the
+      stored file: the lambda = 4 cut including u > 7.4, and the (u, lambda) map. The backend
+      already finds lower states at u = 6.8, 6.9 and 7.0 on that cut.
 
   jiang-stripes:
     group: electron-phonon
@@ -103,7 +123,13 @@ runs:
       electron_solver: exact diagonalization
       stripe_doping: { measurement: holes, side: local }
     observables: [phase separation, stripe profiles]
-    compare: Compare the density along the chain and the charge and spin patterns on the cylinder.
+    tags: [method]
+    compare: >-
+      Compare the density along the chain and the charge and spin patterns on the cylinder. The
+      120-site chains and 48 x 4 cylinders are the paper's own method (non-Gaussian phonon frame
+      with MPS electrons), not reference data, so they stay open. They need a block-sparse DMRG
+      with particle-number or SU(2) symmetry first: the dense quimb backend of gaussianx.tn takes
+      minutes per solve already for a 16-site chain at bond dimension 32.
 
   ashida-screening:
     group: impurities
@@ -182,7 +208,8 @@ runs:
       entropy_scan_sites: { measurement: entropy, side: local }
       two_channel_sites_total: { measurement: channels, side: local }
     observables: [extrapolated energy, screening profiles]
-    compare: Use `--cluster` to check the large-bath extrapolation and the collapse of the screening curves.
+    compare: |-
+      Use `--cluster` to check the large-bath extrapolation and the collapse of the screening curves. Compare the exponents and screening lengths of Figs. 4 and 7 with the captions. The `--cluster` 2CK runs use 2L = 200. The published 2L = 400 at R = 25 takes 101 s per optimizer step on 2 CPU cores with the upper-triangle pair evaluation of PR #213, about 3,430 steps in all; it is running, and will continue from its checkpoint after the cluster maintenance of 22–24 December 2026. All SGS points are fixed-budget runs: quote the paper-size values with the drift band the record's note measures at local size (energies below 1e-4 relative; xi_K and the 2CK sign-change coupling g* fall with budget, so the fixed-budget values are upper estimates), and the exponents with their spread over fit windows. The DMRG curves of Figs. 2(a) and 3 ($m = 600\text{–}3000$ at L = 500) are reference data, not reproduced by us: compare the SGS energies and correlations with the published DMRG values and $E^*$ of Boutin & Bauer (2021).
 
   bravyi-lower-bound:
     group: impurities
@@ -343,7 +370,26 @@ runs:
     baseline:
       maximum_side: 10
     observables: [Binder crossings, scaling collapse]
-    compare: Extend the sampling runs and compare both interactions with the published Ising scaling.
+    compare: >-
+      Blocked on method. Single-fermion Metropolis chains do not equilibrate near T_c at L ≥ 8 (split R-hat
+      1.06–1.38 after up to 312 sweeps; 3 GPU-hours leave L = 18 far from equilibrium), so the published grid
+      would need of order 10^3 GPU-hours. Add parallel tempering or cluster moves, then extend the sampling runs
+      and compare both interactions with the published Ising scaling.
+
+  cruz-minvar:
+    group: basis
+    page: fermions
+    anchor: figure-1-constrained-variance-minimization-flow-vj-1
+    refs: [fig1, fig2]
+    needs: compute
+    target:
+      optimizer: converged to tolerance
+    baseline:
+      optimizer: gradient flow stopped at its step cap
+    observables: [minimum energy variance, order parameter, subsystem entropy]
+    compare: >-
+      Recompute the minimum-variance states with minimize_variance, which converges on the constrained
+      manifold, store the convergence flag, and compare the variance density and the M2, entropy and IPR panels with the paper.
 
   cruz-krylov:
     group: basis
@@ -358,8 +404,8 @@ runs:
       final_jt_l4: { measurement: duration, side: paper }
     baseline:
       basis_cap_l4: { measurement: krylov, side: local }
-      basis_cap_l6: 40
-      basis_cap_l8: 32
+      basis_cap_l6: 80
+      basis_cap_l8: 64
       final_jt_l4: { measurement: duration, side: local }
     observables: [energy variance, Krylov subspace dimension]
     compare: Compare both curves at L = 4, 6 and 8. Extend the L = 4 trace to the published final time Jt.
@@ -439,6 +485,48 @@ runs:
     observables: [mean runtime]
     compare: Compare the timing bars and record differences in hardware and software.
 
+  ashida-frg-boundary:
+    group: waveguide-qed
+    page: decoupling
+    anchor: fig-9-circuit-phase-boundary
+    refs: [fig9]
+    needs: compute
+    target:
+      method: functional renormalization group in the local potential approximation
+      uv_cutoff: 1
+      bath_cutoff: 30
+    baseline:
+      method: self-consistent Gaussian ansatz
+    observables: [localization boundary]
+    compare: Implement the flow of the effective potential and compare the boundary with the digitized curve on both sides of the peak.
+
+  ashida-photon-cutoff:
+    group: waveguide-qed
+    page: decoupling
+    anchor: fig-6-quench-dynamics
+    refs: [fig3, fig5, 'fig6(d–f)']
+    needs: compute
+    target:
+      photon_cutoff: 4
+      cavities: [19, 41, 21]
+    baseline:
+      photon_cutoff: 2
+    observables: [excitation energies near unit coupling, photon number at the emitter]
+    compare: Repeat the spectrum and the three quenches with a larger photon cutoff and report the change in each curve.
+    result:
+      outcome: partial
+      evidence: https://github.com/LionSR/gaussianx/pull/149
+      finding: >-
+        The three quenches were repeated with photon cutoffs 2, 4 and 6 on the published 41, 41 and 21 cavities,
+        and up to cutoff 10 in (d) and 8 in (e) on 21 cavities, which give the same traces on the published windows
+        (difference below 2e-8 at cutoffs 4 and 6). The last step changes the photon number at the emitter by at most
+        0.003, 0.002 and 0.00007 in (d), (e) and (f).
+      limits: >-
+        The converged traces keep their offset from the published ones (0.146, 0.173 and 1.336 at the start against
+        about 0.46, 0.5 and 1.14), so the run does not match the paper; see waveguide-emitter-occupancy. The spectra
+        of Figs. 3 and 5 were not redrawn at cutoff 4. For the seven lowest levels the change from cutoff 2 to 4 is
+        at most 1.5% (Fig. 10).
+
   bello-bath-table:
     group: impurities
     page: waveguide
@@ -485,6 +573,22 @@ runs:
       boundary: fitted threshold 0.17 and fitted unit-cell volume
     observables: [phase boundary, free-energy minimum, effective phonon frequency]
     compare: Sum the fluctuation over all cavity branches up to the cutoff and compare the boundaries for all three interaction strengths.
+  mochida-one-length:
+    group: cavity
+    page: cavity-kondo
+    anchor: note-specify-the-cutoff-filling-and-momentum-dependence-of-the-exchange
+    refs: [fig2, fig3, fig4]
+    needs: compute
+    target:
+      ring_length_70_electrons: one, fixed by a single published feature
+      ring_length_122_electrons: one, fixed by a single published feature
+      held_out: every other L-dependent axis and peak at that length
+    baseline:
+      ring_length_70_electrons: [31, 90]
+      ring_length_122_electrons: [90, 115]
+      held_out: none, each length fitted to its own panel
+    observables: [Fig. 2(a) dip ratio, g/T_K0 range, entanglement-entropy peak]
+    compare: Fix one ring length per electron count and predict the other L-dependent features without retuning. Report the Eq. (A18) dip ratio over a range of L.
   shchadilova-sct:
     group: basis
     page: bose-polaron
@@ -493,6 +597,10 @@ runs:
     needs: compute
     target:
       method: self-consistent T-matrix on a momentum and frequency grid
+      boson_scattering_length: 0
+      momentum_cutoff: 20
+    baseline:
+      method: first self-consistent iteration at real frequency (Rath & Schmidt Sec. IV)
       boson_scattering_length: 0
       momentum_cutoff: 20
     observables: [absorption spectrum]
@@ -539,6 +647,17 @@ runs:
     compare: Add reference lengths down to the weakest published coupling and check whether the ansatz stays about 1% short.
 
 checks:
+  ashida-spectrum-levels:
+    page: decoupling
+    anchor: fig-3-excitation-spectrum
+    refs: [fig3]
+    needs: data
+    target:
+      cavities: 19
+      levels: 42
+    observables: [level crossing in closeup (a), anticrossing gaps in closeup (b)]
+    compare: Digitize the published closeups and compare the level positions with the saved spectrum.
+
   mochida-cutoff:
     page: cavity-kondo
     anchor: note-check-the-electron-count-in-fig-4
@@ -551,6 +670,17 @@ checks:
     compare: Check the original plotting inputs for the electron count and the cutoff setting the horizontal scale.
     tags: [parameters]
 
+  shi-2d-qmc-energies:
+    page: binding
+    anchor: fig-4-2d-ground-state-energy-per-site
+    refs: [fig4]
+    needs: data
+    target:
+      panels: Fig. 4(a–d)
+      source: AFQMC energies digitized from Fig. 4(a, b), or the authors' data
+    observables: [ground-state energy, systematic error]
+    compare: Compute the FGS error against the digitized AFQMC energies and compare with panels (c, d).
+
   hackl-digitized-curves:
     page: instability
     anchor: hackl-2018-fig-2
@@ -561,6 +691,17 @@ checks:
       source: digitized published markers or the authors' data
     observables: [entanglement entropy]
     compare: Report the largest difference from the saved trajectories. The present comparison is by eye.
+
+  schmidt-fda-digitized-curves:
+    page: ramsey
+    anchor: figure-3-scattering-phase-shift-in-the-three-interaction-regimes
+    refs: [fig3, fig7, fig8, fig9, fig10, fig12, fig13, fig14, fig15, fig16, fig18, fig19, fig20]
+    needs: data
+    target:
+      panels: Figs. 3, 7–10, 12–16 and 18–20
+      source: digitized published curves or the authors' data
+    observables: [phase shifts, RF spectra, Ramsey contrast, decoherence rates]
+    compare: Report the largest difference from the computed curves. The present comparison is by eye.
 
   knoerzer-stiffness:
     page: trapped-ions

@@ -12,8 +12,10 @@ import numpy as np
 from ... import minimizers, solvers
 from ..._compat import replace
 from ...gaussian import fermion_overlap, fermions
+from ...geometry.manifolds import GrassmannManifold
 from ...vqs.gaussian import FermionGaussian
 from ._common import (
+    _orbital_scaling,
     _YOSHIDA_W0,
     _YOSHIDA_W1,
     _as_orbitals_or_density,
@@ -357,8 +359,8 @@ def _energy_1d_polaron(U: Array, H: FermiPolaron1D) -> Array:
     return H.energy_orbitals(U)
 
 
-def _precond_1d_polaron(U: Array, G_R: Array, H: FermiPolaron1D) -> Array:
-    """Canonical-basis eigenspace inverse-Hessian preconditioner for 1D LLP polaron."""
+def _precond_1d_polaron(U: Array, H: FermiPolaron1D):
+    """Canonical orbital scaling for 1D LLP polaron."""
     k = H.k
     d_kin = k**2 / (2.0 * H.m) + 0.5 * H.inv_M * k**2
     kF_est = math.pi * U.shape[-1] / H.L
@@ -373,32 +375,24 @@ def _precond_1d_polaron(U: Array, G_R: Array, H: FermiPolaron1D) -> Array:
         + (H.g / H.L) * jnp.outer(sumU.conj(), sumU)
         - H.inv_M * (M_k @ M_k)
     )
-    S = 0.5 * (S + S.conj().mT)
-    eps, V = jnp.linalg.eigh(S)
-    Gv = G_R @ V
-    # G_R = 2 (h* U - U S), so the diagonal Riemannian Hessian is 2 (d_eff - eps)
-    PGv = Gv / (2.0 * jnp.maximum(d_eff[:, None] - eps[None, :], 0.25 * EF_est))
-    return PGv @ V.conj().mT
+    return _orbital_scaling(d_eff, S, 0.25 * EF_est)
 
 
 @jax.jit
-def _solve_1d_rcg_kernel(
+def _solve_1d_kernel(
     H: FermiPolaron1D,
     X0: Array,
     tol: float,
     max_iter: int,
-) -> minimizers.Minimum:
-    """Compiled canonical-preconditioned Grassmannian RCG delegating to `minimizers.grassmann_rcg`."""
-    return minimizers.grassmann_rcg(
-        _energy_1d_polaron,
-        X0,
-        H,
-        gtol=2.0 * tol,
-        max_steps=max_iter,
-        preconditioner=_precond_1d_polaron,
-        alpha0=1.0,
-        alpha_max=10.0,
+) -> minimizers.SolveResult:
+    """Minimize on the Grassmann manifold in scaled orbital coordinates."""
+    problem = minimizers.ManifoldProblem.from_manifold(
+        GrassmannManifold(), _energy_1d_polaron, H
     )
+    solver = minimizers.LBFGS(
+        gtol=2.0 * tol, max_steps=max_iter, preconditioner=lambda U: _precond_1d_polaron(U, H)
+    )
+    return solver.minimize(problem, X0)
 
 
 def solve_1d_polaron(
@@ -407,33 +401,12 @@ def solve_1d_polaron(
     X_init: Array | None = None,
     tol: float = 1e-11,
     max_iter: int = 1200,
-    multi_seed: bool = False,
 ) -> Polaron1DSolution:
     """Solve for the 1D LLP Fermi polaron ground state at momentum `H.Q`."""
     X_fs = H.fermi_sea_orbitals(dtype=jnp.float64)
-    if X_init is None:
-        seeds = [X_fs]
-        if multi_seed and abs(float(H.Q)) > 0.5 * H.k_F:
-            idx = H.fermi_sea_indices
-            shift = 1 if float(H.Q) > 0 else -1
-            shifted = np.clip(idx + shift, 0, H.n_modes - 1)
-            if len(np.unique(shifted)) == H.N:
-                seeds.append(
-                    jnp.zeros((H.n_modes, H.N), dtype=jnp.float64)
-                    .at[shifted, jnp.arange(H.N)]
-                    .set(1.0)
-                )
-    else:
-        seeds = [jnp.asarray(X_init, dtype=jnp.float64)]
-
-    best = None
-    for seed in seeds:
-        sol_m = _solve_1d_rcg_kernel(H, seed, float(tol), int(max_iter))
-        E_val = float(sol_m.value)
-        if best is None or E_val < best[3]:
-            best = (sol_m.x, 0.5 * float(sol_m.gradient), int(sol_m.steps), E_val)
-
-    Xs, res, its, E_val = best
+    X0 = X_fs if X_init is None else jnp.asarray(X_init, dtype=jnp.float64)
+    sol = _solve_1d_kernel(H, X0, float(tol), int(max_iter))
+    Xs, E_val = sol.value, float(sol.objective)
     Gamma = Xs @ Xs.T
     P_f = float(jnp.dot(H.k, jnp.sum(Xs * Xs, axis=1)))
     R = float(residue(Xs, X_fs))
@@ -445,8 +418,8 @@ def solve_1d_polaron(
         E_rel=E_val - H.E_FS,
         P_f=P_f,
         residue=R,
-        residual=res,
-        iters=its,
+        residual=0.5 * float(sol.residual),
+        iters=int(sol.steps),
     )
 
 

@@ -254,6 +254,102 @@ def run_table6() -> dict[str, np.ndarray]:
 # ---------------------------------------------------------------------------
 
 
+def _historical_descent_trace(
+    manifold: pur.SymplecticGroupManifold | pur.OrthogonalGroupManifold,
+    obj_fn,
+    M0: jax.Array,
+    *,
+    method: str = "windt_gd",
+    max_steps: int = 120,
+    tol: float = 1.0e-12,
+) -> tuple[np.ndarray, np.ndarray]:
+    r"""Reproduce the two historical descent curves in panels (c) and (d).
+
+    The quantity compared here is the sequence of iterates itself. These
+    runs are independent of the minimizations for Tables V and VI.
+
+    Compares the Windt et al. (2021) normalized-step Cayley gradient descent (Eq. 159,
+    initial step $s = \|\mathrm{grad}\|/2$ with halving backtracking, matching `GOOptimize`)
+    against Polak–Ribière+ Riemannian conjugate gradient (`rcg`) from the same starting point `M0`.
+    """
+    vg = jax.jit(jax.value_and_grad(obj_fn))
+    obj_jit = jax.jit(obj_fn)
+    M = M0
+    val, euc_g = vg(M)
+    G = manifold.riemannian_grad(M, euc_g)
+    gn = float(jnp.sqrt(jnp.maximum(manifold.inner(M, G, G), 0.0)))
+    vals = [float(val)]
+    gnorms = [gn]
+
+    if method == "windt_gd":
+        for _ in range(max_steps):
+            if gn <= tol:
+                break
+            K_unit = -G / max(gn, 1.0e-30)
+            s = min(0.5 * gn, 1.0)
+            accepted = False
+            for _ in range(30):
+                M_try = manifold.retract_step(M, K_unit, s)
+                val_try = float(obj_jit(M_try))
+                if np.isfinite(val_try) and val_try < vals[-1]:
+                    M = M_try
+                    accepted = True
+                    break
+                s *= 0.5
+            if not accepted:
+                break
+            val, euc_g = vg(M)
+            G = manifold.riemannian_grad(M, euc_g)
+            gn = float(jnp.sqrt(jnp.maximum(manifold.inner(M, G, G), 0.0)))
+            vals.append(float(val))
+            gnorms.append(gn)
+    elif method == "rcg":
+        D = -G
+        alpha = 1.0
+        G_prev = G
+        for step in range(max_steps):
+            if gn <= tol:
+                break
+            if step > 0 and (step % 20) != 0:
+                num = float(manifold.inner(M, G, G - G_prev))
+                den = max(float(manifold.inner(M, G_prev, G_prev)), 1.0e-30)
+                beta = max(0.0, num / den)
+                D = -G + beta * D
+                if float(manifold.inner(M, G, D)) >= 0.0:
+                    D = -G
+            else:
+                D = -G
+            g0 = float(manifold.inner(M, G, D))
+            a = alpha
+            accepted = False
+            for _ in range(25):
+                M_try = manifold.retract_step(M, D, a)
+                val_try = float(obj_jit(M_try))
+                if np.isfinite(val_try) and val_try <= vals[-1] + 1.0e-4 * a * g0:
+                    M = M_try
+                    accepted = True
+                    break
+                a *= 0.5
+            if not accepted:
+                break
+            G_prev = G
+            val, euc_g = vg(M)
+            G = manifold.riemannian_grad(M, euc_g)
+            gn = float(jnp.sqrt(jnp.maximum(manifold.inner(M, G, G), 0.0)))
+            g1 = float(manifold.inner(M, G, D))
+            dg = g1 - g0
+            if dg > 1.0e-30:
+                alpha = float(np.clip(a * (-g0 / dg), 0.25 * a, min(2.0 * a, 8.0)))
+            else:
+                alpha = min(1.5 * a, 8.0)
+            vals.append(float(val))
+            gnorms.append(gn)
+    else:
+        raise ValueError(f"Unknown method {method!r}; expected 'windt_gd' or 'rcg'.")
+
+    return np.asarray(vals, dtype=np.float64), np.asarray(gnorms, dtype=np.float64)
+
+
 def run_notebook_and_diagnostics() -> dict[str, np.ndarray]:
     # 1. Bosonic EoP: KG L=100, l=1, m=0.1, (1,3, d=5) -> (1,3)
     Gb_eop = gp.klein_gordon_interval_covariance(100, 1, 3, 5, mass=0.1, spacing=1.0)
@@ -291,29 +387,32 @@ def run_notebook_and_diagnostics() -> dict[str, np.ndarray]:
     # 6. Convergence traces: Windt Cayley GD vs RCG from identical starting points
     # (a) Bosonic EoP on KG (1,3, d=5)
     Gb_pure0, _, _ = pur.boson_canonical_purification(Gb_eop, n_anc=4)
-    idx_aa = pur._subblock_aa_indices(1, 3, 1, 3)
 
     def obj_b_eop(M):
-        G_f = pur._apply_ancilla_congruence(Gb_pure0, M, 4, 4)
-        return pur.boson_gaussian_entropy(G_f[idx_aa, :][:, idx_aa])
+        # Modes (A, B, A', B') = (1, 3, 1, 3): A and A' are modes 0 and 4.
+        G_f = pur.transform_ancilla(Gb_pure0, M, 4, 4)
+        _, G_aa = ng.gaussian.metaplectic.restrict_boson_covariance(jnp.zeros(16), G_f, (0, 4))
+        return pur.boson_gaussian_entropy(G_aa)
 
     M0_b = jnp.eye(8, dtype=jnp.float64)
     man_sp = pur.SymplecticGroupManifold()
-    tr_b_gd_v, tr_b_gd_g = pur.trace_purification_descent(man_sp, obj_b_eop, M0_b, method="windt_gd", max_steps=180, tol=1e-11)
-    tr_b_rcg_v, tr_b_rcg_g = pur.trace_purification_descent(man_sp, obj_b_eop, M0_b, method="rcg", max_steps=180, tol=1e-11)
+    tr_b_gd_v, tr_b_gd_g = _historical_descent_trace(man_sp, obj_b_eop, M0_b, method="windt_gd", max_steps=180, tol=1e-11)
+    tr_b_rcg_v, tr_b_rcg_g = _historical_descent_trace(man_sp, obj_b_eop, M0_b, method="rcg", max_steps=180, tol=1e-11)
 
     # (b) Fermionic CoP on XY (1,3, d=5)
     Gm_pure0, _, _ = pur.fermion_canonical_purification(Gm_cop, n_anc=4)
-    Gm_R = -ng.gaussian.metaplectic._sigma(8, jnp.float64)
+    zero8, eye8 = jnp.zeros((8, 8)), jnp.eye(8)
+    Gm_R = jnp.block([[zero8, -eye8], [eye8, zero8]])  # product vacuum
 
     def obj_f_cop_sq(M):
-        G_t = pur._apply_ancilla_congruence(Gm_pure0, M, 4, 4)
+        G_t = pur.transform_ancilla(Gm_pure0, M, 4, 4)
         return pur.fermion_gaussian_complexity_sq(G_t, Gm_R)
 
-    M0_f = pur._sample_o_starts(jax.random.PRNGKey(9), 4, 2, 0.8, jnp.float64, include_reflections=False)[1]
     man_o = pur.OrthogonalGroupManifold()
-    tr_f_gd_v, tr_f_gd_g = pur.trace_purification_descent(man_o, obj_f_cop_sq, M0_f, method="windt_gd", max_steps=150, tol=1e-11)
-    tr_f_rcg_v, tr_f_rcg_g = pur.trace_purification_descent(man_o, obj_f_cop_sq, M0_f, method="rcg", max_steps=150, tol=1e-11)
+    K0_f = man_o.project_algebra(jax.random.normal(jax.random.PRNGKey(9), (2, 8, 8), dtype=jnp.float64)[1])
+    M0_f = jax.scipy.linalg.expm(0.8 * K0_f / jnp.linalg.norm(K0_f))
+    tr_f_gd_v, tr_f_gd_g = _historical_descent_trace(man_o, obj_f_cop_sq, M0_f, method="windt_gd", max_steps=150, tol=1e-11)
+    tr_f_rcg_v, tr_f_rcg_g = _historical_descent_trace(man_o, obj_f_cop_sq, M0_f, method="rcg", max_steps=150, tol=1e-11)
 
     return {
         "nb_boson_eop": np.asarray(float(r_b_eop.value)),
@@ -540,7 +639,7 @@ def render_figures(t5: dict[str, np.ndarray], t6: dict[str, np.ndarray], nb: dic
 
         fig.text(
             0.5, -0.015,
-            "Curves: gaussianx RiemannianCG   |   Open circles: published arXiv:2009.11884 Table VI (all 90 entries)",
+            "Gaussian minima (curves) and published Table VI values (open circles, all 90 entries)",
             ha="center", va="top", fontsize=7.6, color=C.GRAY,
         )
         ng.plotting.savefig(fig, HERE / "repro_2009_table6_conjecture2.pdf", webp=ASSETS_DIR / "repro_2009_table6_conjecture2.webp")
@@ -589,7 +688,7 @@ def render_figures(t5: dict[str, np.ndarray], t6: dict[str, np.ndarray], nb: dic
         err_b_gd = np.maximum(nb["tr_b_gd_v"] - s_star_b, 1e-15)
         err_b_rcg = np.maximum(nb["tr_b_rcg_v"] - s_star_b, 1e-15)
         ax.semilogy(np.arange(len(err_b_gd)), err_b_gd, "--", color=C.RUST, lw=1.35, label="Windt Cayley GD (Eq. 159)")
-        ax.semilogy(np.arange(len(err_b_rcg)), err_b_rcg, "-", color=C.BLUE, lw=1.55, label="gaussianx RiemannianCG")
+        ax.semilogy(np.arange(len(err_b_rcg)), err_b_rcg, "-", color=C.BLUE, lw=1.55, label="Polak-Ribiere+ CG")
         ax.axhline(1e-8, color=C.GRAY, ls=":", lw=0.95, label=r"Notebook Etol ($10^{-8}$)")
         ax.set_title(r"(c) Bosonic EoP convergence (KG $1+3$, $d=5$)")
         ax.set_xlabel("Iteration")
@@ -603,7 +702,7 @@ def render_figures(t5: dict[str, np.ndarray], t6: dict[str, np.ndarray], nb: dic
         err_f_gd = np.maximum(nb["tr_f_gd_v"] - c_star_f, 1e-15)
         err_f_rcg = np.maximum(nb["tr_f_rcg_v"] - c_star_f, 1e-15)
         ax.semilogy(np.arange(len(err_f_gd)), err_f_gd, "--", color=C.RUST, lw=1.35, label="Windt Cayley GD (Eq. 159)")
-        ax.semilogy(np.arange(len(err_f_rcg)), err_f_rcg, "-", color=C.BLUE, lw=1.55, label="gaussianx RiemannianCG")
+        ax.semilogy(np.arange(len(err_f_rcg)), err_f_rcg, "-", color=C.BLUE, lw=1.55, label="Polak-Ribiere+ CG")
         ax.set_title(r"(d) Fermionic CoP convergence (XY $1+3$, $d=5$)")
         ax.set_xlabel("Iteration")
         ax.set_ylabel(r"Excess $C_P - C_P^*$")

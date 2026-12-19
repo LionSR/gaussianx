@@ -34,7 +34,12 @@ import numpy as np
 from .._state import VariationalState
 from ..gaussian import bosons, fermions, overlap, transition
 from ..geometry import TangentGeometry, project_flow
-from ..geometry.manifolds import project_grassmann, project_hfb_uv, retract_hfb_uv
+from ..geometry.manifolds import (
+    _wirtinger_to_euc,
+    project_grassmann,
+    project_hfb_uv,
+    retract_hfb_uv,
+)
 from ..geometry.tangent import qr_orthonormalize as _qr_orthonormalize
 from ..lattice import PeriodicLattice
 from ..quadrature import QuadratureGrid
@@ -55,30 +60,13 @@ def _branch_riemannian_grad(branches: Any, grad: Any) -> Any:
         isinstance(branches, SpinSlater)
         and type(branches).riemannian_grad is VariationalState.riemannian_grad
     ):
-        g_dn = (
-            grad.down.conj() if jnp.iscomplexobj(branches.down) else jnp.real(grad.down)
-        )
-        g_up = (
-            grad.up.conj() if jnp.iscomplexobj(branches.up) else jnp.real(grad.up)
-        )
+        g_dn = _wirtinger_to_euc(branches.down, grad.down)
+        g_up = _wirtinger_to_euc(branches.up, grad.up)
         return SpinSlater(
             down=project_grassmann(branches.down, g_dn).astype(branches.down.dtype),
             up=project_grassmann(branches.up, g_up).astype(branches.up.dtype),
         )
     return branches.riemannian_grad(grad)
-
-
-def _branch_transport(branches: Any, tangent: Any, to_branches: Any) -> Any:
-    """Delegate vector transport to `branches.transport`, with SpinSlater Grassmann fallback."""
-    if (
-        isinstance(branches, SpinSlater)
-        and type(branches).transport is VariationalState.transport
-    ):
-        return SpinSlater(
-            down=project_grassmann(to_branches.down, tangent.down).astype(to_branches.down.dtype),
-            up=project_grassmann(to_branches.up, tangent.up).astype(to_branches.up.dtype),
-        )
-    return branches.transport(tangent, to_branches)
 
 
 def _normalize_boson_ket(ket: BosonKet) -> BosonKet:
@@ -97,66 +85,80 @@ def _stack_branches(branches: Sequence[Any]) -> Any:
     return jax.tree.map(lambda *xs: jnp.stack(xs, axis=0), *normed)
 
 
-def _pairwise_batched(fn, branches: Any, *, chunk_size: int | None = None):
-    r"""Evaluate batch-capable `fn(a_batch, b_batch)` over all $M \times M$ pairs without wrapping `lax.cond` in `vmap`."""
+def _pair_indices(branches: Any, hermitian: bool) -> tuple[int, np.ndarray, np.ndarray]:
+    r"""Branch count $M$ and the pairs to evaluate: all $M^2$, or the $M(M+1)/2$ with $a \le b$."""
     leaves = jax.tree.leaves(branches)
     if not leaves:
         raise ValueError("branches PyTree has no array leaves.")
     m = int(leaves[0].shape[0])
-    idx_a, idx_b = jnp.meshgrid(jnp.arange(m), jnp.arange(m), indexing="ij")
-    ia, ib = idx_a.ravel(), idx_b.ravel()
-    total = m * m
+    ia, ib = np.triu_indices(m) if hermitian else np.indices((m, m)).reshape(2, -1)
+    return m, ia, ib
+
+
+def _pair_matrices(flat: Any, m: int, ia: np.ndarray, ib: np.ndarray, hermitian: bool) -> Any:
+    r"""Arrange per-pair results `(P, ...)` as `(M, M, ...)`, filling a Hermitian lower triangle by conjugation."""
+
+    def place(arr):
+        if not hermitian:
+            return arr.reshape((m, m, *arr.shape[1:]))
+        full = jnp.zeros((m, m, *arr.shape[1:]), dtype=arr.dtype)
+        return full.at[ib, ia].set(arr.conj()).at[ia, ib].set(arr)
+
+    return jax.tree.map(place, flat)
+
+
+def _pairwise_batched(fn, branches: Any, *, chunk_size: int | None = None, hermitian: bool = False):
+    r"""Evaluate batch-capable `fn(a_batch, b_batch)` over branch pairs without wrapping `lax.cond` in `vmap`.
+
+    With `hermitian=True` every output satisfies $X_{ba} = X_{ab}^*$, so only the pairs
+    $a \le b$ are evaluated.
+    """
+    m, ia, ib = _pair_indices(branches, hermitian)
+    total = ia.shape[0]
     if chunk_size is None or int(chunk_size) >= total:
         a_all = jax.tree.map(lambda x: x[ia], branches)
         b_all = jax.tree.map(lambda x: x[ib], branches)
-        out = fn(a_all, b_all)
-        return jax.tree.map(lambda arr: arr.reshape((m, m, *arr.shape[1:])), out)
+        return _pair_matrices(fn(a_all, b_all), m, ia, ib, hermitian)
     cs = int(chunk_size)
     if cs < 1:
         raise ValueError(f"chunk_size must be >= 1, got {chunk_size}.")
-    n_chunks = (total + cs - 1) // cs
+    n_chunks = -(-total // cs)
     pad = n_chunks * cs - total
-    if pad:
-        z = jnp.zeros((pad,), dtype=ia.dtype)
-        ia = jnp.concatenate((ia, z))
-        ib = jnp.concatenate((ib, z))
-    ia_c = ia.reshape((n_chunks, cs))
-    ib_c = ib.reshape((n_chunks, cs))
+    ia_c = np.pad(ia, (0, pad)).reshape((n_chunks, cs))
+    ib_c = np.pad(ib, (0, pad)).reshape((n_chunks, cs))
 
+    @jax.checkpoint  # reverse mode keeps one chunk's residuals, not all of them
     def _step(_, pair_idx):
         a_c = jax.tree.map(lambda x: x[pair_idx[0]], branches)
         b_c = jax.tree.map(lambda x: x[pair_idx[1]], branches)
         return None, fn(a_c, b_c)
 
     _, chunks = jax.lax.scan(_step, None, (ia_c, ib_c))
-    return jax.tree.map(
-        lambda arr: arr.reshape((n_chunks * cs, *arr.shape[2:]))[:total].reshape((m, m, *arr.shape[2:])),
-        chunks,
-    )
+    flat = jax.tree.map(lambda arr: arr.reshape((n_chunks * cs, *arr.shape[2:]))[:total], chunks)
+    return _pair_matrices(flat, m, ia, ib, hermitian)
 
 
-def _pairwise_map(fn, branches: Any, *, chunk_size: int | None = None):
-    r"""Evaluate `fn(branch_a, branch_b)` over all $M \times M$ pairs via `vmap` or chunked `lax.map`."""
-    if chunk_size is None:
-        return jax.vmap(lambda a: jax.vmap(lambda b: fn(a, b))(branches))(branches)
-    cs = int(chunk_size)
-    if cs < 1:
+def _pairwise_map(fn, branches: Any, *, chunk_size: int | None = None, hermitian: bool = False):
+    r"""Evaluate `fn(branch_a, branch_b)` over branch pairs via `vmap` or chunked `lax.map`.
+
+    With `hermitian=True` every output satisfies $X_{ba} = X_{ab}^*$, so only the pairs
+    $a \le b$ are evaluated.
+    """
+    if chunk_size is not None and int(chunk_size) < 1:
         raise ValueError(f"chunk_size must be >= 1, got {chunk_size}.")
-    leaves = jax.tree.leaves(branches)
-    if not leaves:
-        raise ValueError("branches PyTree has no array leaves.")
-    m = int(leaves[0].shape[0])
-    idx_a, idx_b = jnp.meshgrid(jnp.arange(m), jnp.arange(m), indexing="ij")
-    pairs = (idx_a.ravel(), idx_b.ravel())
+    m, ia, ib = _pair_indices(branches, hermitian)
 
     def _eval_pair(pair):
-        ia, ib = pair
-        a = jax.tree.map(lambda x: x[ia], branches)
-        b = jax.tree.map(lambda x: x[ib], branches)
+        a = jax.tree.map(lambda x: x[pair[0]], branches)
+        b = jax.tree.map(lambda x: x[pair[1]], branches)
         return fn(a, b)
 
-    out = jax.lax.map(_eval_pair, pairs, batch_size=cs)
-    return jax.tree.map(lambda arr: arr.reshape((m, m, *arr.shape[1:])), out)
+    pairs = (jnp.asarray(ia), jnp.asarray(ib))
+    if chunk_size is None:
+        flat = jax.vmap(_eval_pair)(pairs)
+    else:  # remat: reverse mode keeps one batch's residuals, not all of them
+        flat = jax.lax.map(jax.checkpoint(_eval_pair), pairs, batch_size=int(chunk_size))
+    return _pair_matrices(flat, m, ia, ib, hermitian)
 
 
 def _extract_boson_moments(ket: BosonKet | Coherent | BosonGaussian):
@@ -645,16 +647,8 @@ class SlaterKet(_EnergyState):
     def riemannian_grad(self, euc_grad: SlaterKet) -> SlaterKet:
         r"""Grassmann horizontal Riemannian gradient $G - U (U^\dagger G)$."""
         U = self.orbitals
-        g_euc = euc_grad.orbitals.conj() if jnp.iscomplexobj(U) else jnp.real(euc_grad.orbitals)
+        g_euc = _wirtinger_to_euc(U, euc_grad.orbitals)
         return SlaterKet(orbitals=project_grassmann(U, g_euc).astype(U.dtype))
-
-    def transport(self, tangent: SlaterKet, to_state: SlaterKet) -> SlaterKet:
-        r"""Horizontal projection transport onto $T_{\mathrm{to\_state}}\mathrm{Gr}$."""
-        return SlaterKet(
-            orbitals=project_grassmann(to_state.orbitals, tangent.orbitals).astype(
-                to_state.orbitals.dtype
-            )
-        )
 
     def perturb(self, key: Array, scale: float = 0.25, *, unitary: bool = False) -> SlaterKet:
         r"""Manifold-retracted Gaussian or small Cayley unitary orbital perturbation."""
@@ -740,15 +734,10 @@ class HFBKet(_EnergyState):
 
     def riemannian_grad(self, euc_grad: HFBKet) -> HFBKet:
         r"""Riemannian gradient projected onto the unitary particle–hole symmetric tangent space."""
-        gU = euc_grad.U.conj() if jnp.iscomplexobj(self.U) else jnp.real(euc_grad.U)
-        gV = euc_grad.V.conj() if jnp.iscomplexobj(self.V) else jnp.real(euc_grad.V)
+        gU = _wirtinger_to_euc(self.U, euc_grad.U)
+        gV = _wirtinger_to_euc(self.V, euc_grad.V)
         pU, pV = project_hfb_uv(self.U, self.V, gU, gV)
         return HFBKet(U=pU.astype(self.U.dtype), V=pV.astype(self.V.dtype))
-
-    def transport(self, tangent: HFBKet, to_state: HFBKet) -> HFBKet:
-        r"""Projective vector transport onto $T_{\mathrm{to\_state}} \mathcal{M}_{\mathrm{HFB}}$."""
-        pU, pV = project_hfb_uv(to_state.U, to_state.V, tangent.U, tangent.V)
-        return HFBKet(U=pU.astype(to_state.U.dtype), V=pV.astype(to_state.V.dtype))
 
     def perturb(self, key: Array, scale: float = 0.25, *, unitary: bool = False) -> HFBKet:
         r"""Manifold-retracted Gaussian or PH-even Bogoliubov Cayley rotation perturbation."""
@@ -875,7 +864,7 @@ class GaussianSum(_EnergyState):
 
     def gram_matrix(self, chunk_size: int | None = None) -> Array:
         r"""Return the `(M, M)` Hermitian overlap Gram matrix $S_{ab} = \langle a | b \rangle$."""
-        S = _pairwise_batched(branch_overlap, self.branches, chunk_size=chunk_size)
+        S = _pairwise_batched(branch_overlap, self.branches, chunk_size=chunk_size, hermitian=True)
         return 0.5 * (S + S.conj().mT)
 
     def row_overlap(self, new_branch: Any) -> Array:
@@ -979,18 +968,6 @@ class GaussianSum(_EnergyState):
         ).astype(self.coeffs.dtype)
         return GaussianSum(
             coeffs=c_g, branches=_branch_riemannian_grad(self.branches, euc_grad.branches)
-        )
-
-    def transport(self, tangent: GaussianSum, to_state: GaussianSum) -> GaussianSum:
-        r"""Vector transport on linear coefficients and Gaussian branches."""
-        c_t = (
-            tangent.coeffs
-            if jnp.iscomplexobj(to_state.coeffs)
-            else jnp.real(tangent.coeffs)
-        ).astype(to_state.coeffs.dtype)
-        return GaussianSum(
-            coeffs=c_t,
-            branches=_branch_transport(self.branches, tangent.branches, to_state.branches),
         )
 
     def perturb(self, key: Array, scale: float = 0.25) -> GaussianSum:
@@ -1107,7 +1084,7 @@ class GaussianMixture(_EnergyState):
 
     def gram_matrix(self, chunk_size: int | None = None) -> Array:
         r"""Return the `(M, M)` Hermitian overlap Gram matrix $S_{ab} = \langle a | b \rangle$."""
-        S = _pairwise_batched(branch_overlap, self.branches, chunk_size=chunk_size)
+        S = _pairwise_batched(branch_overlap, self.branches, chunk_size=chunk_size, hermitian=True)
         return 0.5 * (S + S.conj().mT)
 
     def entropy(self, chunk_size: int | None = None) -> Array:
@@ -1160,15 +1137,6 @@ class GaussianMixture(_EnergyState):
         g_l = g_l - jnp.mean(g_l)
         return GaussianMixture(
             logits=g_l, branches=_branch_riemannian_grad(self.branches, euc_grad.branches)
-        )
-
-    def transport(self, tangent: GaussianMixture, to_state: GaussianMixture) -> GaussianMixture:
-        r"""Vector transport on centered logits and Gaussian branches."""
-        t_l = jnp.real(tangent.logits).astype(to_state.logits.dtype)
-        t_l = t_l - jnp.mean(t_l)
-        return GaussianMixture(
-            logits=t_l,
-            branches=_branch_transport(self.branches, tangent.branches, to_state.branches),
         )
 
     def perturb(self, key: Array, scale: float = 0.25) -> GaussianMixture:
@@ -1757,6 +1725,55 @@ def space_group_irrep(
     return jnp.asarray(perms_arr, dtype=jnp.int32), weights_out
 
 
+def su2_spin_grid(
+    S: float, M: float, K: float, *, n_beta: int, n_alpha: int = 1, n_gamma: int = 1
+) -> tuple[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray], np.ndarray]:
+    r"""Euler-angle quadrature of the spin projector $\hat{P}^S_{MK}$ with its spin-$1/2$ rotation matrices.
+
+    Returns `((r_dd, r_du, r_ud, r_uu), weights)` over the flattened
+    $(\alpha, \beta, \gamma)$ grid, in $(\downarrow, \uparrow)$ order: Gauss–Legendre in
+    $\cos\beta$ and uniform midpoints in $\alpha$ and $\gamma$. A single node in
+    $\alpha$ or $\gamma$ sits at zero with unit weight, as suits an $\hat{S}_z$ eigenstate.
+    """
+    # Gauss-Legendre in x = cos(beta) in [-1, 1] -> int_0^pi sin(beta) d(beta) f(beta) = sum_b w_b f(arccos x_b)
+    gl = QuadratureGrid.gauss_legendre(int(n_beta), -1.0, 1.0)
+    betas = np.arccos(np.clip(gl.nodes, -1.0, 1.0))
+    d_mk = wigner_small_d(float(S), float(M), float(K), betas)
+    wb = 0.5 * (2.0 * float(S) + 1.0) * gl.weights * d_mk
+
+    if n_alpha == 1:
+        alphas = np.array([0.0], dtype=np.float64)
+        wa = np.array([1.0 + 0.0j], dtype=np.complex128)
+    else:
+        ga = QuadratureGrid.uniform_midpoint(int(n_alpha), 0.0, 2.0 * math.pi)
+        alphas = ga.nodes
+        wa = (ga.weights / (2.0 * math.pi)) * np.exp(1j * float(M) * alphas)
+
+    if n_gamma == 1:
+        gammas = np.array([0.0], dtype=np.float64)
+        wg = np.array([1.0 + 0.0j], dtype=np.complex128)
+    else:
+        gg = QuadratureGrid.uniform_midpoint(int(n_gamma), 0.0, 2.0 * math.pi)
+        gammas = gg.nodes
+        wg = (gg.weights / (2.0 * math.pi)) * np.exp(1j * float(K) * gammas)
+
+    # Build 2x2 SU(2) spin rotation matrices in (down, up) convention for all (alpha, beta, gamma) nodes
+    a_g, b_g, g_g = np.meshgrid(alphas, betas, gammas, indexing="ij")
+    wa_g, wb_g, wg_g = np.meshgrid(wa, wb, wg, indexing="ij")
+    a_flat, b_flat, g_flat = a_g.ravel(), b_g.ravel(), g_g.ravel()
+    w_spin = (wa_g * wb_g * wg_g).ravel()
+
+    cb = np.cos(0.5 * b_flat)
+    sb = np.sin(0.5 * b_flat)
+    r = (
+        np.exp(0.5j * (a_flat + g_flat)) * cb,
+        np.exp(0.5j * (a_flat - g_flat)) * sb,
+        -np.exp(-0.5j * (a_flat - g_flat)) * sb,
+        np.exp(-0.5j * (a_flat + g_flat)) * cb,
+    )
+    return r, w_spin
+
+
 def project_su2_spin(
     ket: SlaterKet | SpinSlater,
     *,
@@ -1824,41 +1841,7 @@ def project_su2_spin(
     else:
         raise TypeError(f"project_su2_spin expects SpinSlater or 2N-mode SlaterKet, got {type(ket).__name__}.")
 
-    # Gauss-Legendre in x = cos(beta) in [-1, 1] -> int_0^pi sin(beta) d(beta) f(beta) = sum_b w_b f(arccos x_b)
-    gl = QuadratureGrid.gauss_legendre(int(n_beta), -1.0, 1.0)
-    betas = np.arccos(np.clip(gl.nodes, -1.0, 1.0))
-    d_mk = wigner_small_d(float(S), float(M), float(K), betas)
-    wb = 0.5 * (2.0 * float(S) + 1.0) * gl.weights * d_mk
-
-    if na == 1:
-        alphas = np.array([0.0], dtype=np.float64)
-        wa = np.array([1.0 + 0.0j], dtype=np.complex128)
-    else:
-        ga = QuadratureGrid.uniform_midpoint(na, 0.0, 2.0 * math.pi)
-        alphas = ga.nodes
-        wa = (ga.weights / (2.0 * math.pi)) * np.exp(1j * float(M) * alphas)
-
-    if ng == 1:
-        gammas = np.array([0.0], dtype=np.float64)
-        wg = np.array([1.0 + 0.0j], dtype=np.complex128)
-    else:
-        gg = QuadratureGrid.uniform_midpoint(ng, 0.0, 2.0 * math.pi)
-        gammas = gg.nodes
-        wg = (gg.weights / (2.0 * math.pi)) * np.exp(1j * float(K) * gammas)
-
-    # Build 2x2 SU(2) spin rotation matrices in (down, up) convention for all (alpha, beta, gamma) nodes
-    a_g, b_g, g_g = np.meshgrid(alphas, betas, gammas, indexing="ij")
-    wa_g, wb_g, wg_g = np.meshgrid(wa, wb, wg, indexing="ij")
-    a_flat, b_flat, g_flat = a_g.ravel(), b_g.ravel(), g_g.ravel()
-    w_spin = (wa_g * wb_g * wg_g).ravel()
-
-    cb = np.cos(0.5 * b_flat)
-    sb = np.sin(0.5 * b_flat)
-    r_dd = np.exp(0.5j * (a_flat + g_flat)) * cb
-    r_du = np.exp(0.5j * (a_flat - g_flat)) * sb
-    r_ud = -np.exp(-0.5j * (a_flat - g_flat)) * sb
-    r_uu = np.exp(-0.5j * (a_flat + g_flat)) * cb
-
+    (r_dd, r_du, r_ud, r_uu), w_spin = su2_spin_grid(S, M, K, n_beta=n_beta, n_alpha=na, n_gamma=ng)
     r_dd_j = jnp.asarray(r_dd, dtype=cdtype)
     r_du_j = jnp.asarray(r_du, dtype=cdtype)
     r_ud_j = jnp.asarray(r_ud, dtype=cdtype)
@@ -1914,6 +1897,7 @@ __all__ = [
     "space_group_irrep",
     "space_group_perms",
     "square_d4_perms",
+    "su2_spin_grid",
     "translation_perms",
     "wigner_small_d",
 ]

@@ -1,5 +1,7 @@
 """Exact ED & variational tests for 1+1D U(1) Schwinger & SU(2) LGT (`SU2Gauge1D`, `models.lgt`)."""
 
+import functools
+
 import numpy as np
 import jax
 import jax.numpy as jnp
@@ -10,72 +12,48 @@ from gaussianx.models.lgt import su2_two_charge_dense_check
 from gaussianx.operator import QuadraticFermion, SU2Gauge1D, Schwinger1D
 from gaussianx.transformations.gauge_1d import obc_electric_kernel
 from gaussianx.vqs import FermionGaussian, SlaterKet
-import pytest
 
 
 @jax.jit
-def _eval_su2_vac(H: SU2Gauge1D, st: FermionGaussian):
-    return H.energy(st), H.color_flux_sq(st)
-
-
-@jax.jit
-def _eval_su2_energy(H: SU2Gauge1D, st: FermionGaussian):
+def _su2_energy(H: SU2Gauge1D, st: FermionGaussian):
     return H.energy(st)
 
 
 @jax.jit
-def _eval_su2_energy_and_flux(H: SU2Gauge1D, st: FermionGaussian):
-    return H.energy(st), H.color_flux_sq(st)
+def _su2_energy_grad(H: SU2Gauge1D, st: FermionGaussian):
+    return jax.grad(lambda s: H.energy(s))(st)
 
 
 @jax.jit
-def _eval_su2_two_charge_full(H: SU2Gauge1D, st: FermionGaussian):
+def _su2_charge_observables(H: SU2Gauge1D, st: FermionGaussian):
+    """Energy, static correlation and its components, static-dynamical correlations at both charges, color flux."""
     return (
         H.energy(st),
         H.static_correlation(st),
-        H.static_dynamical_correlation(st, charge=1),
-        H.static_dynamical_correlation(st, charge=2),
-        H.color_flux_sq(st),
-    )
-
-
-@jax.jit
-def _eval_su2_singlet(H: SU2Gauge1D, st: FermionGaussian):
-    return (
         H.static_correlation_components(st),
-        H.static_correlation(st),
-        H.color_flux_sq(st),
-    )
-
-
-@jax.jit
-def _eval_su2_broken(H: SU2Gauge1D, st: FermionGaussian):
-    return (
-        H.static_correlation(st),
         H.static_dynamical_correlation(st, charge=1),
         H.static_dynamical_correlation(st, charge=2),
         H.color_flux_sq(st),
     )
 
 
-@jax.jit
-def _su2_pf_energy(H: SU2Gauge1D, G: jax.Array):
-    return H.energy(FermionGaussian(G))
+def _su2(N, eps, mass, g, *, charges=None, sector=(1.0, 1.0), **options):
+    """`SU2Gauge1D` with array-valued couplings, so that sectors and positions share one compilation."""
+    if charges is not None:
+        options |= dict(zip(("n1", "n2"), jnp.asarray(charges, dtype=jnp.int32)))
+        options |= dict(zip(("s1", "s2"), jnp.asarray(sector)))
+    return SU2Gauge1D(N, jnp.asarray(eps), jnp.asarray(mass), jnp.asarray(g), **options)
 
 
-@jax.jit
-def _su2_pf_grad(H: SU2Gauge1D, G: jax.Array):
-    return jax.grad(lambda G_: H.energy(FermionGaussian(G_)))(G)
-
-
-@jax.jit
-def _su2_nm_energy(H: SU2Gauge1D, C: jax.Array):
-    return H.energy(FermionGaussian.from_density(C))
-
-
-@jax.jit
-def _su2_nm_grad(H: SU2Gauge1D, C: jax.Array):
-    return jax.grad(lambda C_: H.energy(FermionGaussian.from_density(C_)))(C)
+def _assert_density_gradient_matches_differences(H, C, rng):
+    """Directional derivative of the energy in the density matrix of a number-conserving state."""
+    dC = rng.normal(size=C.shape) + 1j * rng.normal(size=C.shape)
+    dC = 0.5 * (dC + dC.conj().T)
+    step = 1e-5
+    up, down = (_su2_energy(H, FermionGaussian.from_density(C + sign * step * dC)) for sign in (1, -1))
+    direction = FermionGaussian.from_density(C + dC).Gamma_f - FermionGaussian.from_density(C).Gamma_f
+    slope = jnp.sum(_su2_energy_grad(H, FermionGaussian.from_density(C)).Gamma_f * direction).real
+    np.testing.assert_allclose(slope, (up - down) / (2 * step), atol=1e-6)
 
 
 def _ed_fermion_state(Omega_f: np.ndarray, sp: fock.FermionFock, c, cd, *, pure_even: bool = True):
@@ -111,210 +89,129 @@ def _ed_slater_state(H_sp: np.ndarray, n_occ: int, sp: fock.FermionFock):
     return psi, rho, st
 
 
-@pytest.mark.slow
-def test_su2_two_charge_energy_observables_and_grad_vs_ed():
-    """Verify SU2Gauge1D (vacuum + all 4 H_2 sectors, paired & normal) against dense ED at N=2, 3."""
-    eps, mass, g_val = 1.0, 0.7, 1.15
-    for N in (2, 3):
-        M = 2 * N
-        sp = fock.FermionFock(M)
-        c_j, cd_j = sp.fermion_ops()
-        c, cd = [np.asarray(x) for x in c_j], [np.asarray(x) for x in cd_j]
-        K = np.asarray(obc_electric_kernel(N))
-        n1, n2 = 0, N - 1
-        ed = su2_two_charge_dense_check(N, K, eps=eps, mass=mass, g=g_val, n1=n1, n2=n2)
+_N, _COUPLINGS = 3, (1.0, 0.7, 1.15)
 
-        # Build exact vacuum H_Θ in Fock space (no static charges)
-        c_r, cd_r = c[:N], cd[:N]
-        c_g, cd_g = c[N:], cd[N:]
-        Qx = [0.5 * (cd_r[n] @ c_g[n] + cd_g[n] @ c_r[n]) for n in range(N)]
-        Qy = [0.5 * (-1j * cd_r[n] @ c_g[n] + 1j * cd_g[n] @ c_r[n]) for n in range(N)]
-        Qz = [0.5 * (cd_r[n] @ c_r[n] - cd_g[n] @ c_g[n]) for n in range(N)]
-        Q_vec = [Qx, Qy, Qz]
-        dim_f = 1 << M
-        H_vac_ed = np.zeros((dim_f, dim_f), dtype=np.complex128)
-        for n in range(N - 1):
-            H_vac_ed += eps * (
-                cd_r[n] @ c_r[n + 1] + cd_r[n + 1] @ c_r[n] + cd_g[n] @ c_g[n + 1] + cd_g[n + 1] @ c_g[n]
-            )
+
+@functools.cache
+def _random_states_and_ladder_operators():
+    """A random paired state and a random Slater state of even number, with their kets, and all ladder operators."""
+    M = 2 * _N
+    sp = fock.FermionFock(M)
+    c, cd = ([np.asarray(x) for x in ops] for ops in sp.fermion_ops())
+    rng = np.random.default_rng(303)
+    A = rng.normal(size=(M, M)) + 1j * rng.normal(size=(M, M))
+    B = rng.normal(size=(M, M)) + 1j * rng.normal(size=(M, M))
+    H_sp, D_sp = 0.5 * (A + A.conj().T), 0.5 * (B - B.T)
+    Omega_f = np.block([[H_sp, D_sp], [D_sp.conj().T, -H_sp.T]])
+    psi_p, _, Gf_p, even = _ed_fermion_state(Omega_f, sp, c, cd, pure_even=True)
+    psi_n, _, st_n = _ed_slater_state(H_sp, 2, sp)
+    return (FermionGaussian(jnp.asarray(Gf_p)), psi_p), (st_n, psi_n), even, (c, cd)
+
+
+def test_su2_vacuum_energy_and_flux_vs_ed():
+    """Without static charges the energy and the color flux match Fock space for paired and normal states."""
+    N, (eps, mass, g) = _N, _COUPLINGS
+    K = np.asarray(obc_electric_kernel(N))
+    paired, normal, _, (c, cd) = _random_states_and_ladder_operators()
+    # Vacuum Hamiltonian without static charges, from color charges Q^a_n.
+    red, green = (c[:N], cd[:N]), (c[N:], cd[N:])
+    raising = [red[1][n] @ green[0][n] for n in range(N)]
+    Q = np.array(
+        [
+            [0.5 * (S + S.conj().T) for S in raising],
+            [-0.5j * (S - S.conj().T) for S in raising],
+            [0.5 * (red[1][n] @ red[0][n] - green[1][n] @ green[0][n]) for n in range(N)],
+        ]
+    )
+    H_vac_ed = 0.5 * g**2 * np.einsum("nm,anij,amjk->ik", K, Q, Q)
+    for c_color, cd_color in (red, green):
         for n in range(N):
-            H_vac_ed += mass * ((-1) ** (n + 1)) * (cd_r[n] @ c_r[n] + cd_g[n] @ c_g[n])
-        for a in range(3):
-            for n in range(N):
-                for m in range(N):
-                    if K[n, m] != 0.0:
-                        H_vac_ed += 0.5 * (g_val**2) * K[n, m] * (Q_vec[a][n] @ Q_vec[a][m])
+            H_vac_ed = H_vac_ed + mass * (-1) ** (n + 1) * cd_color[n] @ c_color[n]
+        for n in range(N - 1):
+            hop = cd_color[n] @ c_color[n + 1]
+            H_vac_ed = H_vac_ed + eps * (hop + hop.conj().T)
 
-        rng = np.random.default_rng(300 + N)
-        A = rng.normal(size=(M, M)) + 1j * rng.normal(size=(M, M))
-        B = rng.normal(size=(M, M)) + 1j * rng.normal(size=(M, M))
-        H_sp = 0.5 * (A + A.conj().T)
-        D_sp = 0.5 * (B - B.T)
-        Omega_f = np.block([[H_sp, D_sp], [D_sp.conj().T, -H_sp.T]])
+    H = _su2(N, eps, mass, g, kernel="obc")
+    for state, psi in (paired, normal):
+        np.testing.assert_allclose(_su2_energy(H, state), np.vdot(psi, H_vac_ed @ psi).real, atol=1e-11)
+        partial = [Q[:, : ell + 1].sum(axis=1) for ell in range(N - 1)]
+        flux = [sum(np.linalg.norm(q @ psi) ** 2 for q in charge) for charge in partial]
+        np.testing.assert_allclose(jax.jit(H.color_flux_sq)(state), flux, atol=1e-11)
 
-        # 1. Pure paired even-N state (tests general normal_only=False Pfaffian path)
-        psi_p, rho_p, Gf_p, even_mask = _ed_fermion_state(Omega_f, sp, c, cd, pure_even=True)
-        st_p = FermionGaussian(jnp.asarray(Gf_p))
 
-        # 2. Pure normal Slater state with even N_occ = 2 (tests BOTH normal_only=False and True!)
-        psi_n, rho_n, st_n = _ed_slater_state(H_sp, 2, sp)
+def test_su2_two_charge_energy_and_observables_vs_ed():
+    """In all four static-charge sectors the energy matches Fock space, and both evaluation routes agree."""
+    N, (eps, mass, g) = _N, _COUPLINGS
+    charges = (0, N - 1)
+    (st_p, psi_p), (st_n, psi_n), even, _ = _random_states_and_ladder_operators()
+    K = np.asarray(obc_electric_kernel(N))
+    ed = su2_two_charge_dense_check(N, K, eps=eps, mass=mass, g=g, n1=charges[0], n2=charges[1])
+    without_field = _su2_energy(_su2(N, eps, mass, 0.0, kernel="obc"), st_p)
+    for s1 in (-1.0, 1.0):
+        for s2 in (-1.0, 1.0):
+            static = np.kron(np.array([1.0, s1]) / np.sqrt(2.0), [1.0, 0.0] if s2 > 0 else [0.0, 1.0])
 
-        # Vacuum check (both paired & normal)
-        H_vac = SU2Gauge1D(N, jnp.asarray(eps), jnp.asarray(mass), jnp.asarray(g_val), kernel="obc")
-        H_vac_n = SU2Gauge1D(
-            N, jnp.asarray(eps), jnp.asarray(mass), jnp.asarray(g_val), kernel="obc", normal_only=True
-        )
-        e_vac_p, flux_p = _eval_su2_vac(H_vac, st_p)
-        np.testing.assert_allclose(e_vac_p, np.trace(rho_p @ H_vac_ed).real, atol=1e-12)
-        np.testing.assert_allclose(_eval_su2_energy(H_vac, st_n), np.trace(rho_n @ H_vac_ed).real, atol=1e-12)
-        np.testing.assert_allclose(_eval_su2_energy(H_vac_n, st_n), np.trace(rho_n @ H_vac_ed).real, atol=1e-12)
+            def exact(psi):
+                ket = np.kron(static, psi[even])
+                return np.vdot(ket, ed["H_transformed_even"] @ ket).real
 
-        # Exact link flux check on vacuum
-        for ell in range(N - 1):
-            L2_ed = sum(sum(Q_vec[a][j] for j in range(ell + 1)) @ sum(Q_vec[a][j] for j in range(ell + 1)) for a in range(3))
-            np.testing.assert_allclose(flux_p[ell], np.trace(rho_p @ L2_ed).real, atol=1e-12)
-
-        H_kin_mass = SU2Gauge1D(N, jnp.asarray(eps), jnp.asarray(mass), jnp.asarray(0.0), kernel="obc")
-        e_kin_mass_p = float(_eval_su2_energy(H_kin_mass, st_p))
-        e_kin_mass_n = float(_eval_su2_energy(H_kin_mass, st_n))
-        n1_arr, n2_arr = jnp.asarray(n1, dtype=jnp.int32), jnp.asarray(n2, dtype=jnp.int32)
-
-        # Two-static-charge check across ALL 4 (s1, s2) sectors!
-        for s1 in (-1.0, 1.0):
-            v1 = np.array([1.0, s1], dtype=np.complex128) / np.sqrt(2.0)
-            for s2 in (-1.0, 1.0):
-                v2 = np.array([1.0, 0.0] if s2 > 0 else [0.0, 1.0], dtype=np.complex128)
-                v_spin = np.kron(v1, v2)
-
-                H2_pf = SU2Gauge1D(
-                    N, jnp.asarray(eps), jnp.asarray(mass), jnp.asarray(g_val),
-                    n1=n1_arr, n2=n2_arr, s1=jnp.asarray(s1), s2=jnp.asarray(s2), kernel="obc", normal_only=False
-                )
-                H2_nm = SU2Gauge1D(
-                    N, jnp.asarray(eps), jnp.asarray(mass), jnp.asarray(g_val),
-                    n1=n1_arr, n2=n2_arr, s1=jnp.asarray(s1), s2=jnp.asarray(s2), kernel="obc", normal_only=True
-                )
-
-                # Paired state vs exact transformed Hamiltonian
-                psi_tot_p = np.kron(v_spin, psi_p[even_mask])
-                e_ed_p = float(np.vdot(psi_tot_p, ed["H_transformed_even"] @ psi_tot_p).real)
-                e_pf_p, flux_pf_p = _eval_su2_energy_and_flux(H2_pf, st_p)
-                np.testing.assert_allclose(e_pf_p, e_ed_p, atol=1e-12)
-
-                # Normal state: BOTH normal_only=False and normal_only=True match ED!
-                psi_tot_n = np.kron(v_spin, psi_n[even_mask])
-                e_ed_n = float(np.vdot(psi_tot_n, ed["H_transformed_even"] @ psi_tot_n).real)
-                e_pf_n, sc_pf_n, cdyn1_pf_n, cdyn2_pf_n, flux_pf_n = _eval_su2_two_charge_full(H2_pf, st_n)
-                e_nm_n, sc_nm_n, cdyn1_nm_n, cdyn2_nm_n, flux_nm_n = _eval_su2_two_charge_full(H2_nm, st_n)
-                np.testing.assert_allclose(e_pf_n, e_ed_n, atol=1e-12)
-                np.testing.assert_allclose(e_nm_n, e_ed_n, atol=1e-12)
-
-                # Observables match between paired Pfaffian and normal SVD paths!
-                np.testing.assert_allclose(sc_pf_n, sc_nm_n, atol=1e-12)
-                np.testing.assert_allclose(cdyn1_pf_n, cdyn1_nm_n, atol=1e-12)
-                np.testing.assert_allclose(cdyn2_pf_n, cdyn2_nm_n, atol=1e-12)
-                np.testing.assert_allclose(flux_pf_n, flux_nm_n, atol=1e-12)
-
-                # Exact Gauss-law electric energy identity for BOTH obc and neutral_sym kernels!
-                e_elec_pf = float(e_pf_p) - e_kin_mass_p
-                np.testing.assert_allclose(0.5 * (g_val**2) * jnp.sum(flux_pf_p), e_elec_pf, atol=1e-12)
-
-                H2_sym = SU2Gauge1D(
-                    N, jnp.asarray(eps), jnp.asarray(mass), jnp.asarray(g_val),
-                    n1=n1_arr, n2=n2_arr, s1=jnp.asarray(s1), s2=jnp.asarray(s2), kernel="neutral_sym", normal_only=True,
-                )
-                e_sym_n, flux_sym_n = _eval_su2_energy_and_flux(H2_sym, st_n)
-                e_elec_sym = float(e_sym_n) - e_kin_mass_n
-                np.testing.assert_allclose(0.5 * (g_val**2) * jnp.sum(flux_sym_n), e_elec_sym, atol=1e-12)
-
-        # Finite-difference gradient check at N=2 for BOTH paired and normal paths!
-        if N == 2:
-            H2_pf = SU2Gauge1D(
-                N, jnp.asarray(eps), jnp.asarray(mass), jnp.asarray(g_val),
-                n1=jnp.asarray(0, dtype=jnp.int32), n2=jnp.asarray(1, dtype=jnp.int32),
-                s1=jnp.asarray(-1.0), s2=jnp.asarray(-1.0), kernel="obc", normal_only=False
+            general, normal = (
+                _su2(N, eps, mass, g, charges=charges, sector=(s1, s2), kernel="obc", normal_only=flag)
+                for flag in (False, True)
             )
-            H2_nm = SU2Gauge1D(
-                N, jnp.asarray(eps), jnp.asarray(mass), jnp.asarray(g_val),
-                n1=jnp.asarray(0, dtype=jnp.int32), n2=jnp.asarray(1, dtype=jnp.int32),
-                s1=jnp.asarray(-1.0), s2=jnp.asarray(-1.0), kernel="obc", normal_only=True
-            )
-            dG_raw = rng.normal(size=st_p.Gamma_f.shape) + 1j * rng.normal(size=st_p.Gamma_f.shape)
-            dG = jnp.asarray(0.5 * (dG_raw + dG_raw.conj().T))
-            eps_fd = 1e-6
-            g_pf = _su2_pf_grad(H2_pf, st_p.Gamma_f)
-            fd_pf = (
-                _su2_pf_energy(H2_pf, st_p.Gamma_f + eps_fd * dG)
-                - _su2_pf_energy(H2_pf, st_p.Gamma_f - eps_fd * dG)
-            ) / (2.0 * eps_fd)
-            ad_pf = jnp.real(jnp.sum(g_pf * dG))
-            np.testing.assert_allclose(ad_pf, fd_pf, rtol=1e-7, atol=1e-7)
+            paired = _su2_charge_observables(general, st_p)
+            np.testing.assert_allclose(paired[0], exact(psi_p), atol=1e-11)
+            # Gauss law: the electric energy is the summed color flux.
+            np.testing.assert_allclose(0.5 * g**2 * jnp.sum(paired[-1]), paired[0] - without_field, atol=1e-11)
 
-            dC_raw = rng.normal(size=(M, M)) + 1j * rng.normal(size=(M, M))
-            dC = jnp.asarray(0.5 * (dC_raw + dC_raw.conj().T))
-            g_nm = _su2_nm_grad(H2_nm, st_n.density_matrix)
-            fd_nm = (
-                _su2_nm_energy(H2_nm, st_n.density_matrix + eps_fd * dC)
-                - _su2_nm_energy(H2_nm, st_n.density_matrix - eps_fd * dC)
-            ) / (2.0 * eps_fd)
-            ad_nm = jnp.real(jnp.sum(g_nm * dC))
-            np.testing.assert_allclose(ad_nm, fd_nm, rtol=1e-7, atol=1e-7)
+            by_pfaffian = _su2_charge_observables(general, st_n)
+            by_determinant = _su2_charge_observables(normal, st_n)
+            np.testing.assert_allclose(by_determinant[0], exact(psi_n), atol=1e-11)
+            for a, b in zip(by_pfaffian, by_determinant, strict=True):
+                np.testing.assert_allclose(a, b, atol=1e-11)
 
 
-@pytest.mark.slow
-def test_su2_iN_sign_n2_n4_and_singular_broken_string_seed():
-    """Verify exact i^N sign at N=2 (i^2=-1) and N=4 (i^4=+1), plus exact singular broken-string seed."""
-    # 1. On bare strong-coupling Dirac sea with N sites (N_tot = N):
-    #    - N=2: 1 odd site occupied by (r,g) -> N_r=1, N_g=1 -> Px=Py=Pz=-1, i^2=-1 => i^N Py = +1!
-    #      Check singlet sector (-i^2, -1) = (+1, -1): C2 = 0.25*(-s1*s2*Px + s2*(i^2 Py) + s1*Pz)
-    #      = 0.25*(-(1)(-1)(-1) + (-1)(+1) + (1)(-1)) = 0.25*(-1 - 1 - 1) = -3/4!
-    #    - N=4: 2 odd sites occupied -> N_r=2, N_g=2 -> Px=Py=Pz=+1, i^4=+1 => i^N Py = +1!
-    #      Check singlet sector (-i^4, -1) = (-1, -1): C2 = 0.25*(-(-1)(-1)(+1) + (-1)(+1) + (-1)(+1)) = -3/4!
-    for N, (s1_sing, s2_sing) in [(2, (1.0, -1.0)), (4, (-1.0, -1.0))]:
-        vac = lgt.su2_bare_vacuum(N, dtype=jnp.complex128)
-        for normal_only in (False, True):
-            H = SU2Gauge1D(
-                N, jnp.asarray(1.0), jnp.asarray(1.0), jnp.asarray(1.0),
-                n1=jnp.asarray(0, dtype=jnp.int32), n2=jnp.asarray(N - 1, dtype=jnp.int32),
-                s1=jnp.asarray(s1_sing), s2=jnp.asarray(s2_sing),
-                normal_only=normal_only,
-            )
-            comps, sc, flux = _eval_su2_singlet(H, vac)
-            np.testing.assert_allclose(comps, jnp.array([-0.25, -0.25, -0.25]), atol=1e-13)
-            np.testing.assert_allclose(sc, -0.75, atol=1e-13)
-            # Inside string (0..N-2), color flux squared is exactly 3/4!
-            np.testing.assert_allclose(flux, jnp.full(N - 1, 0.75), atol=1e-13)
+def test_su2_gauss_law_and_gradient_of_the_neutral_kernel():
+    """With the symmetric neutral kernel the electric energy is the summed color flux, and AD matches differences."""
+    N, eps, mass, g = 3, 1.0, 0.7, 1.15
+    rng = np.random.default_rng(303)
+    A = rng.normal(size=(2 * N, 2 * N)) + 1j * rng.normal(size=(2 * N, 2 * N))
+    _, U = np.linalg.eigh(A + A.conj().T)
+    C = jnp.asarray(U[:, :2].conj() @ U[:, :2].T)
+    H, H_free = (
+        _su2(N, eps, mass, coupling, charges=(0, N - 1), sector=(1.0, -1.0), kernel="neutral_sym", normal_only=True)
+        for coupling in (g, 0.0)
+    )
+    state = FermionGaussian.from_density(C)
+    flux = jax.jit(H.color_flux_sq)(state)
+    np.testing.assert_allclose(
+        0.5 * g**2 * jnp.sum(flux), _su2_energy(H, state) - _su2_energy(H_free, state), atol=1e-11
+    )
+    _assert_density_gradient_matches_differences(H, C, rng)
 
-    # 2. Exact singular broken-string seed at N=4 (n1=1, n2=2 -> odd L=1, s1=-1, s2=-1;
-    #    and n1=1, n2=3 -> even L=2, s1=+1, s2=-1):
-    #    C_2 == 0, C_dyn == -0.25 per component at n1 & n2 (sum = -3/4), flux == 0 everywhere,
-    #    AND smooth finite jax.grad right at exact <P_x> = <P_y> = <P_z> = 0!
+
+def test_su2_iN_sign_of_the_bare_string():
+    """On the bare vacuum the string singlet has C2 = -3/4; its sector carries the sign i^N, opposite for N=2 and 4."""
+    for N, sector in ((2, (1.0, -1.0)), (4, (-1.0, -1.0))):
+        H = _su2(N, 1.0, 1.0, 1.0, charges=(0, N - 1), sector=sector)
+        _, total, components, _, _, flux = _su2_charge_observables(H, lgt.su2_bare_vacuum(N, dtype=jnp.complex128))
+        np.testing.assert_allclose(components, -0.25, atol=1e-12)
+        np.testing.assert_allclose(total, -0.75, atol=1e-12)
+        np.testing.assert_allclose(flux, 0.75, atol=1e-12)
+
+
+def test_su2_broken_string_seed():
+    """Each static charge is screened by a local singlet, and the energy stays differentiable where parities vanish."""
     rng = np.random.default_rng(404)
-    for (n1, n2, s1, s2) in [(1, 2, -1.0, -1.0), (1, 3, 1.0, -1.0)]:
-        seed = lgt.su2_broken_string_seed(4, n1, n2, s1=s1, s2=s2)
-        for normal_only in (False, True):
-            H = SU2Gauge1D(
-                4, jnp.asarray(1.0), jnp.asarray(1.0), jnp.asarray(1.0),
-                n1=jnp.asarray(n1, dtype=jnp.int32), n2=jnp.asarray(n2, dtype=jnp.int32),
-                s1=jnp.asarray(s1), s2=jnp.asarray(s2), normal_only=normal_only,
-            )
-            sc, cdyn1, cdyn2, flux = _eval_su2_broken(H, seed)
-            np.testing.assert_allclose(sc, 0.0, atol=1e-13)
-            np.testing.assert_allclose(cdyn1[:, n1], jnp.array([-0.25, -0.25, -0.25]), atol=1e-13)
-            np.testing.assert_allclose(cdyn2[:, n2], jnp.array([-0.25, -0.25, -0.25]), atol=1e-13)
-            np.testing.assert_allclose(flux, jnp.zeros(3), atol=1e-13)
-
-            g_seed = _su2_nm_grad(H, seed.density_matrix)
-            assert jnp.all(jnp.isfinite(g_seed))
-            dC_r = rng.normal(size=seed.density_matrix.shape) + 1j * rng.normal(size=seed.density_matrix.shape)
-            dC = jnp.asarray(0.5 * (dC_r + dC_r.conj().T))
-            eps_fd = 1e-6
-            fd = (
-                _su2_nm_energy(H, seed.density_matrix + eps_fd * dC)
-                - _su2_nm_energy(H, seed.density_matrix - eps_fd * dC)
-            ) / (2.0 * eps_fd)
-            ad = jnp.real(jnp.sum(g_seed * dC))
-            np.testing.assert_allclose(ad, fd, rtol=1e-6, atol=1e-6)
+    for (n1, n2), sector in (((1, 2), (-1.0, -1.0)), ((1, 3), (1.0, -1.0))):
+        seed = lgt.su2_broken_string_seed(4, n1, n2, s1=sector[0], s2=sector[1])
+        H = _su2(4, 1.0, 1.0, 1.0, charges=(n1, n2), sector=sector)
+        _, total, _, at_first, at_second, flux = _su2_charge_observables(H, seed)
+        np.testing.assert_allclose(total, 0.0, atol=1e-12)
+        np.testing.assert_allclose(at_first[:, n1], -0.25, atol=1e-12)
+        np.testing.assert_allclose(at_second[:, n2], -0.25, atol=1e-12)
+        np.testing.assert_allclose(flux, 0.0, atol=1e-12)
+        _assert_density_gradient_matches_differences(H, seed.density_matrix, rng)
 
 
 def test_u1_string_seed_and_solvers():

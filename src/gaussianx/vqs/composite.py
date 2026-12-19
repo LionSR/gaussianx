@@ -370,12 +370,6 @@ class ProductGaussian(_EnergyState):
             u.fermions, v.fermions
         )
 
-    def transport(self, tangent, to_state):
-        return ProductGaussian(
-            self.bosons.transport(tangent.bosons, to_state.bosons),
-            self.fermions.transport(tangent.fermions, to_state.fermions),
-        )
-
     def project_tangent(self, euc_grad, *, real_time: bool = False):
         return self._project(euc_grad, real_time=real_time)
 
@@ -486,13 +480,7 @@ class ProductState(_EnergyState):
             tuple(
                 f.riemannian_grad(g)
                 if hasattr(f, "riemannian_grad")
-                else jax.tree.map(
-                    lambda x, gx: (gx.conj() if jnp.iscomplexobj(x) else jnp.real(gx)).astype(
-                        x.dtype
-                    ),
-                    f,
-                    g,
-                )
+                else jax.tree.map(_wirtinger_to_euc, f, g)
                 for f, g in zip(self.factors, euc_grad.factors, strict=True)
             )
         )
@@ -501,16 +489,6 @@ class ProductState(_EnergyState):
         return sum(
             f.tangent_inner(uf, vf)
             for f, uf, vf in zip(self.factors, u.factors, v.factors, strict=True)
-        )
-
-    def transport(self, tangent, to_state):
-        return ProductState(
-            tuple(
-                f.transport(tf, to_f)
-                for f, tf, to_f in zip(
-                    self.factors, tangent.factors, to_state.factors, strict=True
-                )
-            )
         )
 
     def project_tangent(self, euc_grad, *, real_time: bool = False):
@@ -687,19 +665,6 @@ class TransformedState[R, U: Transformation](_EnergyState):
         else:
             u_ip = jnp.asarray(0.0, dtype=ref_ip.dtype)
         return ref_ip + u_ip
-
-    def transport(self, tangent, to_state):
-        ref_t = (
-            self.reference.transport(tangent.reference, to_state.reference)
-            if hasattr(self.reference, "transport")
-            else tangent.reference
-        )
-        u_t = (
-            self.transformation.transport(tangent.transformation, to_state.transformation)
-            if hasattr(self.transformation, "transport")
-            else tangent.transformation
-        )
-        return type(self)(ref_t, u_t)
 
     def project_tangent(self, euc_grad, *, real_time: bool = False):
         U = self.transformation

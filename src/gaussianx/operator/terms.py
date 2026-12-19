@@ -5,6 +5,7 @@ coupling matrices directly through transformation pullbacks, avoiding expansion
 into Python-level scalar ASTs.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -254,13 +255,17 @@ def local_spin_word(
     - `sites`: integer array of shape `(B, k)`.
     - `ops`: real or complex local matrices of shape `(B, k, d, d)`.
     - `coeff`: scalar weights of shape `(B,)`.
+
+    NumPy `sites` and `ops` stay concrete inside `jax.jit`, so a compiler can use their values.
     """
+    with jax.ensure_compile_time_eval():
+        static_sites, static_ops = jnp.asarray(sites), jnp.asarray(ops)
     return OperatorWord(
         kind="local_product",
         sector=sector,
         coeff=jnp.asarray(coeff),
-        sites=jnp.asarray(sites),
-        ops=jnp.asarray(ops),
+        sites=static_sites,
+        ops=static_ops,
         twist=None if twist is None else jnp.asarray(twist),
         charge_change=None if charge_change is None else jnp.asarray(charge_change),
     )
@@ -315,6 +320,7 @@ def fermion_density_density_word(
 def fermion_spin_exchange_word(
     J: Array,
     *,
+    sites: Sequence[int] | None = None,
     sector: str = "fermion",
 ) -> OperatorWord:
     r"""Structured fermionic Heisenberg / Kondo spin-exchange interaction.
@@ -332,18 +338,26 @@ def fermion_spin_exchange_word(
     $J_k\, \mathbf{S}_0 \cdot \mathbf{S}_1$, set `J[0, 1] = J[1, 0] = J_k` with
     zero diagonal). Uses gaussianx blocked spin-orbital ordering
     $(\downarrow_0, \dots, \downarrow_{N-1}, \uparrow_0, \dots, \uparrow_{N-1})$.
+
+    Contractions restrict to the sites where `J` is nonzero. The support is read from a concrete
+    `J`; a `sites` that misses part of it raises `ValueError`. When `J` is traced (a coupling
+    scanned inside `jax.jit`), its support cannot be read: pass the static `sites`, or every
+    contraction runs over all $N$ sites. For a traced `J`, couplings outside `sites` are ignored.
     """
     J_arr = jnp.asarray(J)
     if J_arr.ndim != 2 or J_arr.shape[0] != J_arr.shape[1]:
         raise ValueError(
             f"fermion_spin_exchange_word expects a square (N, N) matrix J, got shape {J_arr.shape}."
         )
-    active_sites = None
-    if not isinstance(J_arr, jax.core.Tracer):
+    if isinstance(J_arr, jax.core.Tracer):
+        active_sites = None if sites is None else jnp.asarray(sites, dtype=jnp.int32)
+    else:
         J_np = jax.device_get(J_arr)
         nz = (J_np != 0).any(axis=1) | (J_np != 0).any(axis=0)
-        if not bool(nz.all()):
-            active_sites = jnp.asarray(nz.nonzero()[0], dtype=jnp.int32)
+        support = nz.nonzero()[0].tolist()
+        if sites is not None and (outside := sorted(set(support) - {int(i) for i in sites})):
+            raise ValueError(f"J couples sites {outside}, which are not in `sites`.")
+        active_sites = None if bool(nz.all()) else jnp.asarray(support, dtype=jnp.int32)
     return OperatorWord(
         kind="fermion_spin_exchange",
         sector=sector,

@@ -1100,7 +1100,7 @@ def anderson_holstein_seed(
       doubly occupied ($n_d \approx 2$), empty ($n_d \approx 0$), and Kondo singlet ($n_d \approx 1$)
       branches share the odd reduced fermion parity ($n_f + N_{\mathrm{bath}}$ odd) and $\gamma = +1$.
     - For an odd-length single chain with `f_occ < 0.5`, populates the zero-energy
-      Fermi-level bath mode in the exact spin singlet $(c^\dagger_{k_F\downarrow} - c^\dagger_{k_F\uparrow}) / \sqrt{2}$.
+      Fermi-level bath mode in the exact spin singlet $(c^\dagger_{k_F\downarrow} - \gamma c^\dagger_{k_F\uparrow}) / \sqrt{2}$.
     - Phonon starts in vacuum $\Gamma_b = I_2$ with $\Delta_R = \mathbf{0}$ and polaron parameter
       `lam_init` (defaults to $(0, \frac{g}{2\omega_b})$ when the moving frame is active, or
       $(0, 0)$ when `H.static_frame=True`).
@@ -1196,12 +1196,14 @@ def even_channel_kondo_seed(
     Works for both odd `L_lead` (occupying the exact zero mode in a spin singlet) and
     even `L_lead` (occupying the $L_{\mathrm{lead}} / 2$ negative levels in pairs plus one
     spin-singlet electron in the lowest positive level, matching `1904.00932`'s Kondo ground state).
+    The state is a singlet with the impurity for $\gamma = (-1)^{\lfloor L_{\mathrm{lead}} / 2 \rfloor}$
+    and a triplet for the opposite `gamma`.
     """
     h = np.asarray(lattice.open_chain_hopping(L_lead, t=t_0, dtype=jnp.float64))
     _, U = np.linalg.eigh(0.5 * (h + h.T))
     n_pair = L_lead // 2
     C_pair = U[:, :n_pair] @ U[:, :n_pair].T
-    C_bath = _paired_sea_spinor_density(C_pair, U[:, n_pair], 0.5, 0.5, 0.5)
+    C_bath = _paired_sea_spinor_density(C_pair, U[:, n_pair], gamma)
     return _tilted_anderson_slater(C_bath, 0.0, 0, gamma, mix_eps)
 
 
@@ -1270,37 +1272,47 @@ def unfold_even_to_two_leads(
 
 
 # ---------------------------------------------------------------------------
-# Ground-State Optimization (Riemannian Cayley-BB & RK4 Imaginary-Time TDVP)
+# Ground-State Optimization (Optax L-BFGS and RK4 imaginary-time TDVP)
 # ---------------------------------------------------------------------------
 
 
 @jax.jit
-def _run_riemannian_bb(
-    H: AndersonHolsteinHamiltonian,
-    state0: AndersonHolsteinState,
-    tol: float,
-    max_steps: int,
-    alpha0: float,
-) -> minimizers.Minimum:
-    """Compiled non-monotone Riemannian BB descent delegating to `minimizers.riemannian_bb`."""
+def _minimize_equilibrium(H, state0, tol, max_steps):
+    r"""Use the coupled imaginary-time velocity as the physical stationarity test.
 
-    def _tangent_and_slope(st: AndersonHolsteinState) -> tuple[AndersonHolsteinState, Array]:
-        v = st.imaginary_time_rhs(H)
-        return v, -st.tangent_inner(v, v)
+    The conditional Weyl displacement is $2\sigma\,d\lambda$. In the real
+    equilibrium subspace its horizontal lift changes the phonon mean by
+    $2(n_0-\langle n_d\rangle)\sigma\,d\lambda$ and leaves the fermions fixed.
+    """
+    def chart(state):
+        boson = state.bosons.tangent_chart()
+        fermion = state.fermions.tangent_chart()
+        if H.real_equilibrium and not H.static_frame:
+            charge = H.n_0 - H.impurity_occupancy(state)
 
-    sol = minimizers.riemannian_bb(
-        H._effective_energy,
-        _tangent_and_slope,
-        AndersonHolsteinState.retract_step,
-        state0,
-        tol=tol,
-        max_steps=max_steps,
-        alpha0=alpha0,
-        alpha_min=1.0e-3,
-        alpha_max=12.0,
-        history=8,
+        def point(v):
+            if H.static_frame:
+                v = replace(v, lam=jnp.zeros_like(v.lam))
+            if H.real_equilibrium:
+                v = replace(
+                    v,
+                    Delta_R=v.Delta_R.at[1].set(0.0),
+                    Gamma_b=jnp.diag(jnp.diag(v.Gamma_b)),
+                    lam=v.lam.at[0].set(0.0),
+                )
+            dl = 0.5 * v.lam
+            b = boson(v.bosons)
+            if H.real_equilibrium and not H.static_frame:
+                shift = 2.0 * charge * bosons._apply_sigma(dl, axis=0)
+                b = replace(b, Delta_R=b.Delta_R + shift)
+            return AndersonHolsteinState.from_gaussian(b, fermion(v.fermions), state.lam + dl)
+
+        return point
+
+    problem = minimizers.ManifoldProblem(
+        H._effective_energy, chart, lambda st, grad: dynamics.max_abs(st.imaginary_time_rhs(H))
     )
-    return sol._replace(x=sol.x.retract())
+    return minimizers.minimize(problem, state0, tol=tol, max_steps=max_steps)
 
 
 def solve_anderson_holstein_ground(
@@ -1310,7 +1322,7 @@ def solve_anderson_holstein_ground(
     dt: float = 0.05,
     tol: float = 1e-8,
     max_steps: int = 1200,
-    method: str = "riemannian_bb",
+    method: str = "lbfgs",
     retract_every: int = 50,
     real_equilibrium: bool | None = None,
     auto_static: bool = True,
@@ -1318,12 +1330,10 @@ def solve_anderson_holstein_ground(
 ) -> driver.StationaryPoint[AndersonHolsteinState]:
     r"""Relax `init` to a variational ground state of `H` via coupled imaginary-time TDVP.
 
-    **Methods:**
-
-    - `"riemannian_bb"` (default): Barzilai–Borwein adaptive descent along exact
-      manifold retractions (Cayley on $\Gamma_f$, symplectic on $\Gamma_b$) using the
-      exact coupled `imaginary_time_rhs` vector field.
-    - `"rk4"`: fixed-step RK4 imaginary-time TDVP flow with periodic retraction.
+    The default `"lbfgs"` minimizes the effective energy in local Cayley and
+    symplectic coordinates, with the frame held fixed if `H.static_frame`.
+    The alternative `"rk4"` integrates the coupled imaginary-time equations
+    with step `dt` and periodic retraction.
 
     When `H` and `init` are real time-reversal symmetric ($\Delta_p = 0$, $\lambda_x = 0$,
     $(\Gamma_b)_{xp} = 0$, real $\Gamma_f$), automatically sets `real_equilibrium=True` to
@@ -1354,9 +1364,9 @@ def solve_anderson_holstein_ground(
         H_run = H_run.with_static_frame(True)
     state0 = init.evolution_state(H_run, real_time=False)
 
-    if method == "riemannian_bb":
-        sol_bb = _run_riemannian_bb(H_run, state0, tol, max_steps, max(dt, 0.25))
-        st_f, steps_f, res_f = sol_bb.x, sol_bb.steps, sol_bb.gradient
+    if method == "lbfgs":
+        sol = _minimize_equilibrium(H_run, state0, tol, max_steps)
+        st_f, steps_f, res_f = sol.value, sol.steps, sol.residual
     elif method == "rk4":
         st_f, steps_f, res_f = driver.relax_stationary(
             AndersonHolsteinState.imaginary_time_rhs,
@@ -1370,7 +1380,7 @@ def solve_anderson_holstein_ground(
         if retract_every <= 0:
             st_f = st_f.retract()
     else:
-        raise ValueError(f"Unknown method {method!r}; expected 'riemannian_bb' or 'rk4'.")
+        raise ValueError(f"Unknown method {method!r}; expected 'lbfgs' or 'rk4'.")
 
     steps_i, res_val = jax.device_get((steps_f, res_f))
     if raise_on_unconverged and float(res_val) > tol:
@@ -1389,7 +1399,7 @@ def solve_anderson_holstein_best_ground(
     dt: float = 0.05,
     tol: float = 1e-8,
     max_steps: int = 600,
-    method: str = "riemannian_bb",
+    method: str = "lbfgs",
     mix_eps: float = 0.04,
     raise_on_unconverged: bool = False,
 ) -> driver.StationaryPoint[AndersonHolsteinState]:
@@ -1785,15 +1795,13 @@ def exact_anderson_holstein_fock_ed(
         if V_bias_fn is None
         else jnp.asarray([float(V_bias_fn(0.5 * k * dt)) for k in range(2 * n_eff + 1)], dtype=jnp.float64)
     )
-    idx_steps = jnp.arange(n_eff, dtype=jnp.int32)
-    vb_triples = jnp.stack(
-        (vb_half[2 * idx_steps], vb_half[2 * idx_steps + 1], vb_half[2 * idx_steps + 2]), axis=-1
-    ).reshape(n_samples, stride, 3)
-    vb_samples = vb_half[0 :: 2 * stride]
+    i = 2 * jnp.arange(n_eff).reshape(n_samples, stride)
+    vb_stages = jnp.stack((vb_half[i], vb_half[i + 1], vb_half[i + 2]), axis=-1)
 
     @jax.jit
-    def _evolve(ket0: Array, triples: Array, vbs: Array) -> tuple[Array, ...]:
-        def _measure(ket: Array, vb: Array) -> tuple[Array, ...]:
+    def _evolve(ket0: Array, stages: Array) -> tuple[Array, ...]:
+        def _measure(carry: tuple[Array, Array]) -> tuple[Array, ...]:
+            ket, vb = carry
             p_f = jnp.sum(jnp.abs(ket.reshape(dim_f, n_ph_max)) ** 2, axis=1)
             p_f = p_f / jnp.sum(p_f)
             nd, docc, mz, NL, NR = diag_f_table @ p_f
@@ -1812,21 +1820,14 @@ def exact_anderson_holstein_fock_ed(
             slot = jnp.rint(2.0 * tau / dt).astype(jnp.int32)
             return -1j * (H0_op(ket) + vb3[slot] * (bias_diag * ket))
 
-        def _rk4_one(ket: Array, vb3: Array) -> tuple[Array, None]:
-            nxt = dynamics.rk4_step_t(_rhs, ket, jnp.asarray(0.0, dtype=jnp.float64), dt, vb3)
-            return nxt / jnp.linalg.norm(nxt), None
+        def _step(carry: tuple[Array, Array], vb3: Array) -> tuple[Array, Array]:
+            nxt = dynamics.rk4_step_t(_rhs, carry[0], jnp.asarray(0.0, dtype=jnp.float64), dt, vb3)
+            return nxt / jnp.linalg.norm(nxt), vb3[2]
 
-        def _block(ket: Array, pair: tuple[Array, Array]) -> tuple[Array, tuple[Array, ...]]:
-            blk_triples, vb_end = pair
-            ket_next, _ = jax.lax.scan(_rk4_one, ket, blk_triples)
-            return ket_next, _measure(ket_next, vb_end)
-
-        obs0 = _measure(ket0, vbs[0])
-        _, obs_rest = jax.lax.scan(_block, ket0, (triples, vbs[1:]))
-        return jax.tree.map(lambda a, b: jnp.concatenate((a[None], b), axis=0), obs0, obs_rest)
+        return dynamics.record_steps(_step, (ket0, vb_half[0]), stages, _measure)[1]
 
     E_arr, nd_arr, docc_arr, mz_arr, x_arr, p_arr, nb_arr, IL_arr, IR_arr, NL_arr, NR_arr = _evolve(
-        psi0, vb_triples, vb_samples
+        psi0, vb_stages
     )
     dt_s = stride * dt
     return FockEDResult(

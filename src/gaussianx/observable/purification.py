@@ -14,30 +14,23 @@ Implements the geometric Lie-group optimization framework of Windt, Jahn, Eisert
 
 All spectral objectives (`boson_gaussian_entropy`, `fermion_gaussian_entropy`,
 `boson_gaussian_complexity`, `fermion_gaussian_complexity`) carry degeneracy-free analytical
-gradients via `@jax.custom_vjp`, and all solvers delegate directly to compiled Layer-3
-`gaussianx.minimizers` (`RiemannianCG`, `RiemannianBB`, `RiemannianArmijo`) with exact
+gradients via `@jax.custom_vjp`. The minima are computed by Optax L-BFGS with
 Cayley retractions on $\mathrm{Sp}(2m, \mathbb{R})$ and $\mathrm{O}(2m)$.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Literal
+from dataclasses import dataclass
 
 import jax
 import jax.numpy as jnp
 from jax import Array
 from jax.scipy.linalg import expm, solve_triangular
-import numpy as np
 
+from .._compat import replace
 from ..gaussian import bosons, fermions, metaplectic
 from ..geometry.manifolds import polar_retract
-from ..minimizers import (
-    ManifoldProblem,
-    RiemannianArmijo,
-    RiemannianBB,
-    RiemannianCG,
-)
+from ..minimizers import LBFGS, ManifoldProblem, minimize_multistart
 
 
 # ---------------------------------------------------------------------------
@@ -86,10 +79,17 @@ def _embed_subsystem_blocked(
     return out
 
 
-def _apply_ancilla_congruence(
+def transform_ancilla(
     Gamma_pure: Array, M_anc: Array, n_phys: int, n_anc: int
 ) -> Array:
-    r"""Apply $(I_{AB} \oplus M_{A'B'}) \Gamma_{\mathrm{pure}} (I_{AB} \oplus M_{A'B'})^{\mathsf{T}}$ in blocked order."""
+    r"""Covariance $(I_{AB} \oplus M_{A'B'}) \Gamma_{\mathrm{pure}} (I_{AB} \oplus M_{A'B'})^{\mathsf{T}}$ after a transformation of the ancilla modes.
+
+    With $\Gamma_{\mathrm{pure}}$ from `boson_canonical_purification` or
+    `fermion_canonical_purification`, all Gaussian purifications of the same state follow
+    from symplectic or orthogonal $M_{A'B'}$. The first `n_phys` modes stay fixed.
+    The rows and columns are in
+    blocked order $(x_{AB}, x_{A'B'}, p_{AB}, p_{A'B'})$.
+    """
     M_full = _embed_subsystem_blocked(M_anc, n_phys, n_anc)
     return M_full @ Gamma_pure @ M_full.T
 
@@ -159,25 +159,18 @@ class SymplecticGroupManifold:
         del M
         return jnp.real(jnp.sum(K1 * K2))
 
-    def transport(self, M: Array, to_M: Array, K: Array) -> Array:
-        del M, to_M
-        return self.project_algebra(K)
-
     def retract_step(self, M: Array, K: Array, step: float | Array) -> Array:
         r"""Advance $M \mapsto M\,\mathrm{cayley}(\alpha K)$ (or $M\exp(\alpha K)$) inside $\mathrm{Sp}(2m, \mathbb{R})$."""
         dtype = M.dtype
         K_sp = self.project_algebra(K)
         alpha = jnp.asarray(step, dtype=dtype)
         scaled = alpha * K_sp
+        # Bound the Cayley denominator away from zero. The squared norm
+        # keeps the derivative at the origin finite.
+        cap = self.max_step_norm if self.use_expm else min(self.max_step_norm, 1.5)
+        scaled *= cap * jax.lax.rsqrt(jnp.maximum(jnp.sum(scaled**2), cap**2))
         if self.use_expm:
-            nrm = jnp.linalg.norm(scaled)
-            cap = jnp.asarray(self.max_step_norm, dtype=dtype)
-            scaled = jnp.where(nrm > cap, scaled * (cap / jnp.maximum(nrm, 1.0e-30)), scaled)
             return M @ expm(scaled)
-        # Keep spectral radius of (scaled / 2) safely below 1 so Cayley is always nonsingular.
-        nrm = jnp.linalg.norm(scaled)
-        cap = jnp.asarray(min(self.max_step_norm, 1.5), dtype=dtype)
-        scaled = jnp.where(nrm > cap, scaled * (cap / jnp.maximum(nrm, 1.0e-30)), scaled)
         eye = jnp.eye(M.shape[-1], dtype=dtype)
         half = 0.5 * scaled
         C = jnp.linalg.solve(eye - half, eye + half)
@@ -218,10 +211,6 @@ class OrthogonalGroupManifold:
     def inner(self, M: Array, K1: Array, K2: Array) -> Array:
         del M
         return jnp.real(jnp.sum(K1 * K2))
-
-    def transport(self, M: Array, to_M: Array, K: Array) -> Array:
-        del M, to_M
-        return self.project_algebra(K)
 
     def retract_step(self, M: Array, K: Array, step: float | Array) -> Array:
         r"""Advance $M \mapsto M\,\mathrm{cayley}(\alpha K)$ inside the connected component of $\mathrm{O}(2m)$."""
@@ -672,7 +661,8 @@ class PurificationResult:
     converged : Array
         Boolean convergence flag of the winning restart.
     all_values : Array
-        Array of final objective values across all restarts (shape `(n_restarts,)`).
+        Array of final objective values across all restarts (shape `(n_restarts,)`), NaN for a
+        restart that ended at a non-finite point.
     """
 
     value: Array
@@ -735,37 +725,32 @@ def _sample_o_starts(
     return Ms
 
 
-def _build_minimizer(
-    method: Literal["rcg", "rbb", "armijo"],
-    tol: float,
-    max_steps: int,
-):
-    if method == "rcg":
-        return RiemannianCG(gtol=tol, max_steps=max_steps, alpha0=1.0, alpha_max=8.0, restart_every=20)
-    if method == "rbb":
-        return RiemannianBB(tol=tol, max_steps=max_steps, alpha0=0.5, alpha_max=6.0, history=6)
-    if method == "armijo":
-        return RiemannianArmijo(tol=tol, max_steps=max_steps, dt=0.5, dt_max=4.0, max_backtracks=12)
-    raise ValueError(f"Unknown method {method!r}; expected 'rcg', 'rbb', or 'armijo'.")
-
-
-def _run_multistart(
-    manifold,
-    obj_fn,
+def _minimize_over_ancilla(
+    problem: ManifoldProblem,
+    solver: LBFGS,
     M_starts: Array,
+    G_pure0: Array,
+    n_phys: int,
     *,
-    method: Literal["rcg", "rbb", "armijo"],
-    tol: float,
-    max_steps: int,
-):
-    r"""Compile and `vmap` a Layer-3 Riemannian minimizer across `M_starts`."""
-    problem = ManifoldProblem.from_manifold(manifold, obj_fn)
-    solver = _build_minimizer(method, tol=tol, max_steps=max_steps)
+    transpose_sign: float,
+) -> PurificationResult:
+    r"""Minimize over ancillary transformations $M$ and rebuild the purified covariance.
 
-    def _solve_one(M0: Array):
-        return solver.minimize(problem, M0)
-
-    return jax.jit(jax.vmap(_solve_one))(M_starts)
+    `transpose_sign` is $+1$ for symmetric $\Gamma_b$ and $-1$ for antisymmetric $\Gamma_m$.
+    In the noncompact symplectic group we recenter at unit norm, before
+    reaching the cap on the Cayley step.
+    """
+    res = minimize_multistart(problem, M_starts, solver)
+    G_opt = transform_ancilla(G_pure0, res.value, n_phys, res.value.shape[-1] // 2)
+    return PurificationResult(
+        value=res.objective,
+        M_opt=res.value,
+        Gamma_pure=0.5 * (G_opt + transpose_sign * G_opt.T),
+        residual=res.residual,
+        steps=res.steps,
+        converged=res.converged,
+        all_values=res.aux,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -782,7 +767,6 @@ def gaussian_eop_boson(
     *,
     n_restarts: int = 8,
     init_scale: float = 0.6,
-    method: Literal["rcg", "rbb", "armijo"] = "rcg",
     tol: float = 1.0e-10,
     max_steps: int = 400,
     seed: int = 0,
@@ -793,7 +777,7 @@ def gaussian_eop_boson(
     Minimizes $S(\Gamma_{b,AA'})$ over pure Gaussian purifications
     $\Gamma_{b,\mathrm{pure}}(M) = (I_{AB} \oplus M) \Gamma_{b,0} (I_{AB} \oplus M)^{\mathsf{T}}$
     with $M \in \mathrm{Sp}(2(N_{A'} + N_{B'}), \mathbb{R})$ using compiled multi-start
-    Riemannian optimization (`RiemannianCG`, `RiemannianBB`, or `RiemannianArmijo`).
+    Optax L-BFGS in local coordinates.
 
     Parameters
     ----------
@@ -805,11 +789,9 @@ def gaussian_eop_boson(
         Mode counts in purifying subsystems $A'$ and $B'$. Default to `n_A` and `n_B`
         (minimal purification of Conjecture 2).
     n_restarts : int, default=8
-        Number of parallel `vmap` restarts (first restart starts at the canonical purification).
+        Number of restarts (the first starts at the canonical purification).
     init_scale : float, default=0.6
         Frobenius scale of random $\mathfrak{sp}(2N_{\mathrm{anc}}, \mathbb{R})$ perturbations.
-    method : {'rcg', 'rbb', 'armijo'}, default='rcg'
-        Compiled Layer-3 Riemannian solver.
     tol : float, default=1e-10
         Gradient-norm stopping tolerance.
     max_steps : int, default=400
@@ -840,7 +822,7 @@ def gaussian_eop_boson(
     idx_aa = _subblock_aa_indices(n_A, n_B, n_ap, n_bp)
 
     def obj_fn(M_anc: Array) -> Array:
-        G_full = _apply_ancilla_congruence(G_pure0, M_anc, n_phys, n_anc)
+        G_full = transform_ancilla(G_pure0, M_anc, n_phys, n_anc)
         G_aa = G_full[idx_aa, :][:, idx_aa]
         return boson_gaussian_entropy(G_aa)
 
@@ -848,19 +830,13 @@ def gaussian_eop_boson(
     M_starts = _sample_sp_starts(
         jax.random.PRNGKey(seed), n_anc, n_restarts, init_scale, G_pure0.dtype
     )
-    res = _run_multistart(manifold, obj_fn, M_starts, method=method, tol=tol, max_steps=max_steps)
-    best_i = jnp.argmin(res.objective)
-    M_opt = res.value[best_i]
-    G_opt = _apply_ancilla_congruence(G_pure0, M_opt, n_phys, n_anc)
-    G_opt = 0.5 * (G_opt + G_opt.T)
-    return PurificationResult(
-        value=res.objective[best_i],
-        M_opt=M_opt,
-        Gamma_pure=G_opt,
-        residual=res.residual[best_i],
-        steps=res.steps[best_i],
-        converged=res.converged[best_i],
-        all_values=res.objective,
+    return _minimize_over_ancilla(
+        ManifoldProblem.from_manifold(manifold, obj_fn),
+        LBFGS(gtol=tol, max_steps=max_steps, radius=1.0, memory=20),
+        M_starts,
+        G_pure0,
+        n_phys,
+        transpose_sign=1.0,
     )
 
 
@@ -873,7 +849,6 @@ def gaussian_eop_fermion(
     *,
     n_restarts: int = 8,
     init_scale: float = 1.0,
-    method: Literal["rcg", "rbb", "armijo"] = "rcg",
     tol: float = 1.0e-10,
     max_steps: int = 400,
     seed: int = 0,
@@ -903,7 +878,7 @@ def gaussian_eop_fermion(
     idx_aa = _subblock_aa_indices(n_A, n_B, n_ap, n_bp)
 
     def obj_fn(M_anc: Array) -> Array:
-        G_full = _apply_ancilla_congruence(G_pure0, M_anc, n_phys, n_anc)
+        G_full = transform_ancilla(G_pure0, M_anc, n_phys, n_anc)
         G_aa = G_full[idx_aa, :][:, idx_aa]
         return fermion_gaussian_entropy(G_aa)
 
@@ -916,19 +891,13 @@ def gaussian_eop_fermion(
         G_pure0.dtype,
         include_reflections=include_reflections,
     )
-    res = _run_multistart(manifold, obj_fn, M_starts, method=method, tol=tol, max_steps=max_steps)
-    best_i = jnp.argmin(res.objective)
-    M_opt = res.value[best_i]
-    G_opt = _apply_ancilla_congruence(G_pure0, M_opt, n_phys, n_anc)
-    G_opt = 0.5 * (G_opt - G_opt.T)
-    return PurificationResult(
-        value=res.objective[best_i],
-        M_opt=M_opt,
-        Gamma_pure=G_opt,
-        residual=res.residual[best_i],
-        steps=res.steps[best_i],
-        converged=res.converged[best_i],
-        all_values=res.objective,
+    return _minimize_over_ancilla(
+        ManifoldProblem.from_manifold(manifold, obj_fn),
+        LBFGS(gtol=tol, max_steps=max_steps),
+        M_starts,
+        G_pure0,
+        n_phys,
+        transpose_sign=-1.0,
     )
 
 
@@ -939,7 +908,6 @@ def gaussian_cop_boson(
     *,
     n_restarts: int = 8,
     init_scale: float = 0.5,
-    method: Literal["rcg", "rbb", "armijo"] = "rcg",
     tol: float = 1.0e-10,
     max_steps: int = 400,
     seed: int = 0,
@@ -959,27 +927,25 @@ def gaussian_cop_boson(
     G_R = jnp.eye(2 * n_tot, dtype=G_pure0.dtype) if Gamma_b_R is None else Gamma_b_R
 
     def obj_fn(M_anc: Array) -> Array:
-        G_T = _apply_ancilla_congruence(G_pure0, M_anc, n_phys, n_a)
+        G_T = transform_ancilla(G_pure0, M_anc, n_phys, n_a)
         return boson_gaussian_complexity_sq(G_T, G_R)
 
     manifold = SymplecticGroupManifold(use_expm=use_expm)
     M_starts = _sample_sp_starts(
         jax.random.PRNGKey(seed), n_a, n_restarts, init_scale, G_pure0.dtype
     )
-    res = _run_multistart(manifold, obj_fn, M_starts, method=method, tol=tol, max_steps=max_steps)
-    best_i = jnp.argmin(res.objective)
-    M_opt = res.value[best_i]
-    G_opt = _apply_ancilla_congruence(G_pure0, M_opt, n_phys, n_a)
-    G_opt = 0.5 * (G_opt + G_opt.T)
-    all_c = jnp.sqrt(jnp.maximum(res.objective, 0.0))
-    return PurificationResult(
-        value=all_c[best_i],
-        M_opt=M_opt,
-        Gamma_pure=G_opt,
-        residual=res.residual[best_i],
-        steps=res.steps[best_i],
-        converged=res.converged[best_i],
-        all_values=all_c,
+    res = _minimize_over_ancilla(
+        ManifoldProblem.from_manifold(manifold, obj_fn),
+        LBFGS(gtol=tol, max_steps=max_steps, radius=1.0, memory=20),
+        M_starts,
+        G_pure0,
+        n_phys,
+        transpose_sign=1.0,
+    )
+    return replace(
+        res,
+        value=jnp.sqrt(jnp.maximum(res.value, 0.0)),
+        all_values=jnp.sqrt(jnp.maximum(res.all_values, 0.0)),
     )
 
 
@@ -990,7 +956,6 @@ def gaussian_cop_fermion(
     *,
     n_restarts: int = 8,
     init_scale: float = 1.0,
-    method: Literal["rcg", "rbb", "armijo"] = "rcg",
     tol: float = 1.0e-10,
     max_steps: int = 400,
     seed: int = 0,
@@ -1019,7 +984,7 @@ def gaussian_cop_fermion(
     )
 
     def obj_fn(M_anc: Array) -> Array:
-        G_T = _apply_ancilla_congruence(G_pure0, M_anc, n_phys, n_a)
+        G_T = transform_ancilla(G_pure0, M_anc, n_phys, n_a)
         return fermion_gaussian_complexity_sq(G_T, G_R)
 
     manifold = OrthogonalGroupManifold(use_expm=use_expm)
@@ -1031,20 +996,18 @@ def gaussian_cop_fermion(
         G_pure0.dtype,
         include_reflections=include_reflections,
     )
-    res = _run_multistart(manifold, obj_fn, M_starts, method=method, tol=tol, max_steps=max_steps)
-    best_i = jnp.argmin(res.objective)
-    M_opt = res.value[best_i]
-    G_opt = _apply_ancilla_congruence(G_pure0, M_opt, n_phys, n_a)
-    G_opt = 0.5 * (G_opt - G_opt.T)
-    all_c = jnp.sqrt(jnp.maximum(res.objective, 0.0))
-    return PurificationResult(
-        value=all_c[best_i],
-        M_opt=M_opt,
-        Gamma_pure=G_opt,
-        residual=res.residual[best_i],
-        steps=res.steps[best_i],
-        converged=res.converged[best_i],
-        all_values=all_c,
+    res = _minimize_over_ancilla(
+        ManifoldProblem.from_manifold(manifold, obj_fn),
+        LBFGS(gtol=tol, max_steps=max_steps),
+        M_starts,
+        G_pure0,
+        n_phys,
+        transpose_sign=-1.0,
+    )
+    return replace(
+        res,
+        value=jnp.sqrt(jnp.maximum(res.value, 0.0)),
+        all_values=jnp.sqrt(jnp.maximum(res.all_values, 0.0)),
     )
 
 
@@ -1084,7 +1047,7 @@ def eop_analytical_bounds_boson(
     can_upper = boson_gaussian_entropy(G_can[idx_aa, :][:, idx_aa])
 
     # Eq. (192): T = T_AB (+) T_AB applies the same symplectic mixing S_ab on A'B' as on AB.
-    G_sym = _apply_ancilla_congruence(G_can, S_ab, n_phys, n_phys)
+    G_sym = transform_ancilla(G_can, S_ab, n_phys, n_phys)
     sym_upper = boson_gaussian_entropy(G_sym[idx_aa, :][:, idx_aa])
 
     zero = jnp.asarray(0.0, dtype=Gamma_b_AB.dtype)
@@ -1117,7 +1080,7 @@ def eop_analytical_bounds_fermion(
     idx_aa = _subblock_aa_indices(n_A, n_B, n_A, n_B)
     can_upper = fermion_gaussian_entropy(G_can[idx_aa, :][:, idx_aa])
 
-    G_sym = _apply_ancilla_congruence(G_can, O_ab, n_phys, n_phys)
+    G_sym = transform_ancilla(G_can, O_ab, n_phys, n_phys)
     sym_upper = fermion_gaussian_entropy(G_sym[idx_aa, :][:, idx_aa])
 
     zero = jnp.asarray(0.0, dtype=Gamma_m_AB.dtype)
@@ -1131,104 +1094,6 @@ def eop_analytical_bounds_fermion(
         "symmetric_upper": sym_upper,
         "min_marginal_upper": jnp.minimum(S_A, S_B),
     }
-
-
-# ---------------------------------------------------------------------------
-# Trace utility comparing Windt et al. Cayley GD vs Riemannian CG / BB
-# ---------------------------------------------------------------------------
-
-
-def trace_purification_descent(
-    manifold: SymplecticGroupManifold | OrthogonalGroupManifold,
-    obj_fn,
-    M0: Array,
-    *,
-    method: Literal["windt_gd", "rcg"] = "windt_gd",
-    max_steps: int = 120,
-    tol: float = 1.0e-12,
-) -> tuple[np.ndarray, np.ndarray]:
-    r"""Record per-iteration `(values, grad_norms)` for convergence diagnostics.
-
-    Compares the Windt et al. (2021) normalized-step Cayley gradient descent (Eq. 159,
-    initial step $s = \|\mathrm{grad}\|/2$ with halving backtracking, matching `GOOptimize`)
-    against Polak–Ribière+ Riemannian conjugate gradient (`rcg`) from the same starting point `M0`.
-    """
-    vg = jax.jit(jax.value_and_grad(obj_fn))
-    obj_jit = jax.jit(obj_fn)
-    M = M0
-    val, euc_g = vg(M)
-    G = manifold.riemannian_grad(M, euc_g)
-    gn = float(jnp.sqrt(jnp.maximum(manifold.inner(M, G, G), 0.0)))
-    vals = [float(val)]
-    gnorms = [gn]
-
-    if method == "windt_gd":
-        for _ in range(max_steps):
-            if gn <= tol:
-                break
-            K_unit = -G / max(gn, 1.0e-30)
-            s = min(0.5 * gn, 1.0)
-            accepted = False
-            for _ in range(30):
-                M_try = manifold.retract_step(M, K_unit, s)
-                val_try = float(obj_jit(M_try))
-                if np.isfinite(val_try) and val_try < vals[-1]:
-                    M = M_try
-                    accepted = True
-                    break
-                s *= 0.5
-            if not accepted:
-                break
-            val, euc_g = vg(M)
-            G = manifold.riemannian_grad(M, euc_g)
-            gn = float(jnp.sqrt(jnp.maximum(manifold.inner(M, G, G), 0.0)))
-            vals.append(float(val))
-            gnorms.append(gn)
-    elif method == "rcg":
-        D = -G
-        alpha = 1.0
-        G_prev = G
-        for step in range(max_steps):
-            if gn <= tol:
-                break
-            if step > 0 and (step % 20) != 0:
-                num = float(manifold.inner(M, G, G - G_prev))
-                den = max(float(manifold.inner(M, G_prev, G_prev)), 1.0e-30)
-                beta = max(0.0, num / den)
-                D = -G + beta * D
-                if float(manifold.inner(M, G, D)) >= 0.0:
-                    D = -G
-            else:
-                D = -G
-            g0 = float(manifold.inner(M, G, D))
-            a = alpha
-            accepted = False
-            for _ in range(25):
-                M_try = manifold.retract_step(M, D, a)
-                val_try = float(obj_jit(M_try))
-                if np.isfinite(val_try) and val_try <= vals[-1] + 1.0e-4 * a * g0:
-                    M = M_try
-                    accepted = True
-                    break
-                a *= 0.5
-            if not accepted:
-                break
-            G_prev = G
-            val, euc_g = vg(M)
-            G = manifold.riemannian_grad(M, euc_g)
-            gn = float(jnp.sqrt(jnp.maximum(manifold.inner(M, G, G), 0.0)))
-            g1 = float(manifold.inner(M, G, D))
-            dg = g1 - g0
-            if dg > 1.0e-30:
-                alpha = float(np.clip(a * (-g0 / dg), 0.25 * a, min(2.0 * a, 8.0)))
-            else:
-                alpha = min(1.5 * a, 8.0)
-            vals.append(float(val))
-            gnorms.append(gn)
-    else:
-        raise ValueError(f"Unknown method {method!r}; expected 'windt_gd' or 'rcg'.")
-
-    return np.asarray(vals, dtype=np.float64), np.asarray(gnorms, dtype=np.float64)
 
 
 __all__ = [
@@ -1249,5 +1114,5 @@ __all__ = [
     "gaussian_cop_fermion",
     "gaussian_eop_boson",
     "gaussian_eop_fermion",
-    "trace_purification_descent",
+    "transform_ancilla",
 ]

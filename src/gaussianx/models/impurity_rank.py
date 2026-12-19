@@ -434,6 +434,7 @@ class ImpurityRankBenchmarkResult:
     U: float
     ranks: tuple[int, ...]
     variational_energies: Array
+    converged: tuple[bool, ...]
     exact_energy: float | None
     excitation_spectrum: Array | None
     final_state: vqs.GaussianSum
@@ -511,6 +512,7 @@ def bravyi_gosset_impurity_benchmark(
         raise ValueError(f"Unknown model {model!r}; expected 'majorana' or 'siam'.")
 
     energies: list[float] = []
+    converged: list[bool] = []
     cur_state = state
     for idx, r in enumerate(rank_tuple):
         if r == 1:
@@ -521,7 +523,7 @@ def bravyi_gosset_impurity_benchmark(
                 tol=tol,
                 max_steps=max_steps,
             )
-            cur_state = res.x
+            cur_state = res.value
         else:
             res_grow = minimizers.minimize_gaussian_sum(
                 H_op,
@@ -535,13 +537,14 @@ def bravyi_gosset_impurity_benchmark(
             )
             res = minimizers.minimize_gaussian_sum(
                 H_op,
-                res_grow.x,
+                res_grow.value,
                 strategy="varpro",
                 tol=tol,
                 max_steps=max(max_steps // 2, 40),
             )
-            cur_state = res.x
-        energies.append(float(res.value))
+            cur_state = res.value
+        energies.append(float(res.objective))
+        converged.append(bool(res.converged))
 
     return ImpurityRankBenchmarkResult(
         model=model,
@@ -549,6 +552,7 @@ def bravyi_gosset_impurity_benchmark(
         U=float(U),
         ranks=rank_tuple,
         variational_energies=jnp.asarray(energies, dtype=jnp.float64),
+        converged=tuple(converged),
         exact_energy=exact_E,
         excitation_spectrum=exc_spec,
         final_state=cur_state,

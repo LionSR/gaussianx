@@ -117,7 +117,7 @@ def test_off_diagonal_disorder_chiral_protection():
 
 
 def test_finite_chain_vs_contour_dynamics_and_propagators():
-    """Contour decomposition matches exact finite-chain dynamics (<1e-12), sum rule, and expm/Krylov."""
+    """Contour decomposition matches exact finite-chain dynamics (<1e-12) and the sum rule."""
     with jax.enable_x64():
         J, delta, g = 1.0, 0.5, 0.4
         # 1. Exact sum rule C_e(0) == 1 across band-gap and in-band detunings
@@ -132,23 +132,12 @@ def test_finite_chain_vs_contour_dynamics_and_propagators():
         )
         psi0 = jnp.zeros((2 * N + 1,), dtype=jnp.complex128).at[0].set(1.0)
         ts = np.array([0.0, 2.0, 8.0, 20.0])
-        traj = np.asarray(twq.evolve_single_excitation(H, psi0, ts))
+        traj = np.asarray(ng.fock.evolve(H, psi0, ts))
         for k_t, t_val in enumerate(ts):
             dec = twq.single_qe_contour_decomposition(1.5, J=J, delta=delta, g=g, t=float(t_val))
             assert abs(traj[k_t, 0] - dec.C_e) < 1e-12
 
-        # 3. Single-step expm & Krylov propagators agree with eigendecomposition (<1e-13)
-        H_small = twq.build_ssh_single_excitation_hamiltonian(
-            20, J=J, delta=0.3, emitters=[(10, 0, 0.0, g)], periodic=False
-        )
-        v0 = jnp.zeros((41,), dtype=jnp.complex128).at[0].set(1.0)
-        psi_eig = twq.evolve_single_excitation(H_small, v0, [0.5])[0]
-        psi_expm = twq.evolve_single_excitation_expm(H_small, v0, 0.5, method="expm")
-        psi_kry = twq.evolve_single_excitation_expm(H_small, v0, 0.5, method="krylov", krylov_m=30)
-        np.testing.assert_allclose(psi_expm, psi_eig, atol=1e-13)
-        np.testing.assert_allclose(psi_kry, psi_eig, atol=1e-13)
-
-        # 4. Extended OBC edge-state pole Eq. (S22) matches N=40 full diagonalization
+        # 3. Extended OBC edge-state pole Eq. (S22) matches N=40 full diagonalization
         _, _, w0_s22 = twq.extended_edge_green_poles_1qe(40, J=1.0, delta=-0.3, g=0.2, qe_cell=19, qe_sub=1)
         H_40 = twq.build_ssh_single_excitation_hamiltonian(
             40, J=1.0, delta=-0.3, emitters=[(19, 1, 0.0, 0.2)], periodic=False
@@ -339,21 +328,25 @@ def test_batched_disorder_and_localization_length():
 
 
 def test_topological_spin_chain_matches_fock_ed_and_fermion_gaussian():
-    """Cross-check U(1)-sector ED, SpinHamiltonian, OperatorSum/SpinFock ED, and xi->0 FermionGaussian."""
+    """Cross-check U(1)-sector ED, SpinHamiltonian, SpinFock ED, and xi->0 FermionGaussian."""
     with jax.enable_x64():
         n_cells = 4  # N_e = 8 spins -> dim = 256 in SpinFock
         n_e = 2 * n_cells
         space = ng.fock.SpinFock(n_e, spin=0.5)
-        sx_ops, _, sz_ops = space.spin_ops(pauli=True)
+        sx_ops, sy_ops, sz_ops = space.spin_ops(pauli=True)
 
         for delta_sign in (+1, -1):
             xi, mu = 1.5, 0.35
-            H_sum = twq.build_topological_spin_operator_sum(n_cells, xi, mu, delta_sign=delta_sign)
-            H_fock = ng.fock.compile_operator(H_sum, space)
+            H_spin = twq.build_topological_spin_hamiltonian(n_cells, xi, mu, delta_sign=delta_sign)
+            H_fock = ng.fock.compile_operator(H_spin, space)
+            # Eq. (16): sum_{i<j} J_ij (s+_i s-_j + h.c.) - (mu / 2) sum_i sz_i
+            sx, sy, sz = (jnp.stack(ops) for ops in (sx_ops, sy_ops, sz_ops))
+            J_ij = twq.chiral_spin_couplings(n_cells, xi, delta_sign=delta_sign)
+            exchange = sum(jnp.einsum("ij,iab,jbc->ac", J_ij, s, s) for s in (sx, sy))
+            np.testing.assert_allclose(H_fock.to_dense(), 0.25 * exchange - 0.5 * mu * sz.sum(axis=0), atol=1e-14)
             e0_fock, psi_fock = ng.fock.ground_state(H_fock)
 
             # Verify SpinHamiltonian expectation on a generic SpinCoherent state matches Fock (<1e-13)
-            H_spin = twq.build_topological_spin_hamiltonian(n_cells, xi, mu, delta_sign=delta_sign)
             sc = ng.vqs.SpinCoherent.from_angles(
                 jnp.linspace(0.3, 1.4, n_e), jnp.linspace(-0.5, 0.7, n_e)
             )
@@ -400,8 +393,8 @@ def test_topological_spin_chain_matches_fock_ed_and_fermion_gaussian():
                 n_cells, mu=mu, delta_sign=delta_sign
             )
             assert isinstance(fg, ng.vqs.FermionGaussian)
-            H_sum_0 = twq.build_topological_spin_operator_sum(n_cells, xi=0.0, mu=mu, delta_sign=delta_sign)
-            e0_ed, _ = ng.fock.ground_state(ng.fock.compile_operator(H_sum_0, space))
+            H_spin_0 = twq.build_topological_spin_hamiltonian(n_cells, xi=0.0, mu=mu, delta_sign=delta_sign)
+            e0_ed, _ = ng.fock.ground_state(ng.fock.compile_operator(H_spin_0, space))
             assert abs(e_fg - float(e0_ed)) < 1e-13
             if delta_sign > 0 and mu < 1.0:
                 assert mz_fg == pytest.approx(0.0, abs=1e-14)

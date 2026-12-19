@@ -1,316 +1,129 @@
-"""Core optimization result containers, manifold problem descriptors, and shared search helpers."""
+"""Variational objectives, local coordinates and stationarity tests."""
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, NamedTuple
+from typing import Any
 
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 from jax import Array
 
 from .. import dynamics
-from .._state import VariationalState
-from ..geometry.manifolds import _tree_frob_inner as _frob_inner
-from ..geometry.manifolds import project_grassmann
-
-
-@jax.tree_util.register_dataclass
-@dataclass(frozen=True, slots=True, eq=False)
-class SolveResult:
-    """Unified JAX PyTree result returned by `AbstractMinimizer.minimize` and `minimizers.minimize`.
-
-    Attributes
-    ----------
-    value : PyTree
-        Final optimized point / variational state on the manifold.
-    objective : Array
-        Scalar objective value (energy or free energy) at `value`.
-    residual : Array
-        Final optimality residual (e.g. `max |grad_R|` or `max |v|`).
-    steps : Array
-        Number of accepted optimization iterations.
-    converged : Array
-        Boolean convergence flag (`residual <= tol`).
-    aux : Any, optional
-        Optional auxiliary solver diagnostics (default `None`).
-    """
-
-    value: Any
-    objective: Array
-    residual: Array
-    steps: Array
-    converged: Array
-    aux: Any = None
-
-    def to_minimum(self) -> Minimum:
-        """Convert to legacy `Minimum(x, value, gradient, steps, converged)` NamedTuple."""
-        return Minimum(
-            x=self.value,
-            value=self.objective,
-            gradient=self.residual,
-            steps=self.steps,
-            converged=self.converged,
-        )
-
-
-class Minimum(NamedTuple):
-    """Legacy optimization result container `(x, value, gradient, steps, converged)`."""
-
-    x: object  # PyTree of the end point
-    value: Array
-    gradient: Array  # largest absolute component at x
-    steps: Array  # accepted line searches
-    converged: Array  # gradient <= gtol
-
-    def to_result(self, aux: Any = None) -> SolveResult:
-        """Convert to unified `SolveResult`."""
-        return SolveResult(
-            value=self.x,
-            objective=self.value,
-            residual=self.gradient,
-            steps=self.steps,
-            converged=self.converged,
-            aux=aux,
-        )
+from ..geometry.manifolds import EuclideanManifold
+from ..solvers import SolveResult
 
 
 def _tree_all_finite(tree: Any) -> Array:
-    acc = jnp.asarray(True)
-    for leaf in jax.tree.leaves(tree):
-        acc = acc & jnp.all(jnp.isfinite(leaf))
-    return acc
-
-
-def _tree_where(cond: Array, a: Any, b: Any) -> Any:
-    return jax.tree.map(lambda x, y: jnp.where(cond, x, y), a, b)
-
-
-def _wirtinger_slope(euc_grad: Any, tangent: Any) -> Array:
-    """Exact real directional derivative Re sum(g_jax * v) along `tangent`."""
-    leaves_g = jax.tree.leaves(euc_grad)
-    leaves_v = jax.tree.leaves(tangent)
-    if not leaves_g:
-        return jnp.asarray(0.0)
-    return sum(
-        jnp.real(jnp.sum(g * v)) for g, v in zip(leaves_g, leaves_v, strict=True)
+    return jax.tree.reduce(
+        jnp.logical_and,
+        jax.tree.map(lambda x: jnp.all(jnp.isfinite(x)), tree),
+        initializer=jnp.asarray(True),
     )
 
 
-def _state_riemannian_grad(state: Any, euc_grad: Any) -> Any:
-    """Compute Riemannian gradient on any `VariationalState`, with Grassmann fallback for `SpinSlater`."""
+def _state_gradient(state, grad):
     if hasattr(state, "riemannian_grad"):
-        if (
-            type(state).riemannian_grad is VariationalState.riemannian_grad
-            and hasattr(state, "down")
-            and hasattr(state, "up")
-            and getattr(state, "sector", None) == "fermion"
-        ):
-            g_dn = (
-                euc_grad.down.conj()
-                if jnp.iscomplexobj(state.down)
-                else jnp.real(euc_grad.down)
-            )
-            g_up = (
-                euc_grad.up.conj()
-                if jnp.iscomplexobj(state.up)
-                else jnp.real(euc_grad.up)
-            )
-            return type(state)(
-                down=project_grassmann(state.down, g_dn).astype(state.down.dtype),
-                up=project_grassmann(state.up, g_up).astype(state.up.dtype),
-            )
-        return state.riemannian_grad(euc_grad)
-    return jax.tree.map(
-        lambda x, g: (g.conj() if jnp.iscomplexobj(x) else jnp.real(g)).astype(x.dtype),
-        state,
-        euc_grad,
-    )
-
-
-def _state_transport(state: Any, to_state: Any, tangent: Any) -> Any:
-    """Vector transport of `tangent` from `state` to `to_state`, with `SpinSlater` Grassmann fallback."""
-    if hasattr(state, "transport"):
-        if (
-            type(state).transport is VariationalState.transport
-            and hasattr(to_state, "down")
-            and hasattr(to_state, "up")
-            and getattr(to_state, "sector", None) == "fermion"
-        ):
-            return type(to_state)(
-                down=project_grassmann(to_state.down, tangent.down).astype(to_state.down.dtype),
-                up=project_grassmann(to_state.up, tangent.up).astype(to_state.up.dtype),
-            )
-        return state.transport(tangent, to_state)
-    return tangent
-
-
-def _armijo_backtrack(
-    init_carry,
-    retract_step,
-    eval_obj,
-    accept_fn,
-    next_step_fn,
-    max_tries: int,
-    *,
-    skip=False,
-):
-    """Shared `jax.lax.while_loop` Armijo backtracking search returning `(step, x, val, ok, tries)`."""
-    one_i = jnp.asarray(1, dtype=jnp.int32)
-    skip_flag = jnp.asarray(skip)
-
-    def cond(carry):
-        _, _, _, ok, tries = carry
-        return (~ok) & (~skip_flag) & (tries < max_tries)
-
-    def body(carry):
-        step_cur, _, _, _, tries = carry
-        step_eval = next_step_fn(step_cur, tries)
-        x_try = retract_step(step_eval)
-        val_try = eval_obj(x_try)
-        ok_try = accept_fn(step_eval, val_try, tries)
-        return (step_eval, x_try, val_try, ok_try, tries + one_i)
-
-    return jax.lax.while_loop(cond, body, init_carry)
+        return state.riemannian_grad(grad)
+    return EuclideanManifold().riemannian_grad(state, grad)
 
 
 @dataclass(frozen=True, slots=True)
 class ManifoldProblem:
-    """Functional specification of a smooth optimization problem on a Riemannian manifold.
+    r"""A real objective in local coordinates on a manifold.
 
     Parameters
     ----------
     energy_fn : callable
-        Real-valued scalar objective `energy_fn(x) -> Array`.
-    value_and_descent_fn : callable
-        Returns `(val, descent_tangent, slope)` at `x`, where `descent_tangent` lies in
-        $T_x M$ with directional derivative `slope <= 0`.
-    retract_step_fn : callable
-        Manifold step retraction `retract_step_fn(x, tangent, step) -> x_new`.
-    inner_fn : callable or None, optional
-        Real Riemannian inner product `inner_fn(x, u, v) -> Array` (defaults to real Frobenius).
-    transport_fn : callable or None, optional
-        Vector transport `transport_fn(x, to_x, tangent) -> tangent_at_to_x` (defaults to identity).
-    grad_norm_fn : callable, optional
-        Scalar optimality residual norm on tangent PyTrees (default `dynamics.max_abs`).
+        Scalar function $E(x)$.
+    chart_fn : callable
+        At each base point $x$, `chart_fn(x)` maps an unconstrained PyTree $K$
+        of the same shape to a point $R_x(K)$ with $R_x(0) = x$. The chart
+        includes any projection onto the tangent space.
+    grad_norm_fn : callable
+        Given $x$ and the JAX gradient of $E$ at $x$, return the physical
+        stationarity residual. This test is independent of the chart used to
+        reach $x$.
+    prepare_fn : callable, optional
+        Validate or move the initial state before the first evaluation.
     """
 
     energy_fn: Callable[[Any], Array]
-    value_and_descent_fn: Callable[[Any], tuple[Array, Any, Array]]
-    retract_step_fn: Callable[[Any, Any, Array], Any]
-    inner_fn: Callable[[Any, Any, Any], Array] | None = None
-    transport_fn: Callable[[Any, Any, Any], Any] | None = None
-    grad_norm_fn: Callable[[Any], Array] = dynamics.max_abs
+    chart_fn: Callable[[Any], Callable[[Any], Any]]
+    grad_norm_fn: Callable[[Any, Any], Array]
+    prepare_fn: Callable[[Any], Any] | None = None
 
     @classmethod
     def from_state(
-        cls,
-        H: Any,
-        state0: Any,
-        T: float | Array | None = None,
-        *,
-        energy_fn: Callable[[Any], Array] | None = None,
-        grad_norm_fn: Callable[[Any], Array] | None = None,
+        cls, H: Any, state0: Any, T: float | Array | None = None
     ) -> ManifoldProblem:
-        """Build a `ManifoldProblem` from a Hamiltonian (or scalar callable) and a `VariationalState`."""
-        del state0  # Reserved for future state-specialized problem hooks; kept for clean API.
-        if energy_fn is not None:
-            raw_obj = energy_fn
-        elif callable(H) and not hasattr(H, "energy"):
-            raw_obj = H
+        r"""Use the state's retraction and metric for $E$ or $E-TS$."""
+        if callable(H) and not hasattr(H, "energy"):
+            objective = H
+        elif hasattr(state0, "expect"):
+
+            def objective(x):
+                return x.expect(H)
         else:
+            objective = H.energy
 
-            def raw_obj(st):
-                return st.expect(H) if hasattr(st, "expect") else H.energy(st)
+        def energy(x):
+            value = objective(x)
+            return jnp.real(value if T is None else value - T * x.entropy())
 
-        if T is None:
+        def chart(x):
+            if T is not None and hasattr(state0, "thermal_chart"):
+                return x.thermal_chart()
+            if hasattr(state0, "tangent_chart"):
+                return x.tangent_chart()
+            if hasattr(state0, "retract_step"):
+                return lambda v: x.retract_step(v, 1.0)
+            return lambda v: jax.tree.map(jnp.add, x, v)
 
-            def obj_fn(st):
-                return jnp.real(raw_obj(st))
+        def norm(x, grad):
+            if T is not None and hasattr(x, "thermal_residual"):
+                # Recover the energy derivative from dF without evaluating H twice.
+                dS = jax.grad(type(x).entropy)(x)
+                dE = jax.tree.map(lambda g, ds: g + T * ds, grad, dS)
+                return dynamics.max_abs(x.thermal_residual(dE, T))
+            return dynamics.max_abs(_state_gradient(x, grad))
 
-        else:
+        def prepare(x):
+            if T is None and hasattr(x, "thermal_chart"):
+                return eqx.error_if(
+                    x, ~x.is_pure(),
+                    "A Gaussian energy minimum requires a pure start. "
+                    "For a mixed state supply T > 0 to minimize the free energy.",
+                )
+            if T is not None:
+                x = eqx.error_if(x, ~(jnp.asarray(T) > 0), "Use T > 0 or T=None for a pure minimum.")
+            return x.interior_start()
 
-            def obj_fn(st):
-                return jnp.real(raw_obj(st) - T * st.entropy())
-
-        vg = jax.value_and_grad(obj_fn)
-
-        def value_and_descent_fn(st):
-            val, euc_grad = vg(st)
-            g_r = _state_riemannian_grad(st, euc_grad)
-            v = jax.tree.map(lambda a: -a, g_r)
-            slope = _wirtinger_slope(euc_grad, v)
-            return val, v, slope
-
-        def retract_step_fn(st, v, step):
-            if hasattr(st, "retract_step"):
-                return st.retract_step(v, step)
-            moved = jax.tree.map(lambda y, dy: (y + step * dy).astype(y.dtype), st, v)
-            return moved.retract() if hasattr(moved, "retract") else moved
-
-        def inner_fn(st, u, v):
-            if hasattr(st, "tangent_inner"):
-                return st.tangent_inner(u, v)
-            return _frob_inner(u, v)
-
-        def transport_fn(st, to_st, v):
-            return _state_transport(st, to_st, v)
-
-        return cls(
-            energy_fn=obj_fn,
-            value_and_descent_fn=value_and_descent_fn,
-            retract_step_fn=retract_step_fn,
-            inner_fn=inner_fn,
-            transport_fn=transport_fn,
-            grad_norm_fn=dynamics.max_abs if grad_norm_fn is None else grad_norm_fn,
-        )
+        return cls(energy, chart, norm, prepare if hasattr(state0, "interior_start") else None)
 
     @classmethod
-    def from_manifold(
-        cls,
-        manifold: Any,
-        fun: Callable[..., Array] | None,
-        *args,
-        value_and_grad_fn: Callable[..., tuple[Array, Any]] | None = None,
-        grad_norm_fn: Callable[[Any], Array] | None = None,
-    ) -> ManifoldProblem:
-        """Build a `ManifoldProblem` from a Layer-0 `Manifold` descriptor and scalar objective."""
-        if fun is None and value_and_grad_fn is None:
-            raise ValueError("Provide at least one of `fun` or `value_and_grad_fn`.")
+    def from_manifold(cls, manifold, fun: Callable, *args) -> ManifoldProblem:
+        r"""Use the retraction and metric of a manifold of matrices or frames."""
 
-        def energy_fn(x):
-            if fun is not None:
-                return jnp.real(fun(x, *args))
-            return jnp.real(value_and_grad_fn(x, *args)[0])
+        def chart(x):
+            def point(v):
+                if hasattr(manifold, "project_tangent"):
+                    v = manifold.project_tangent(x, v)
+                return manifold.retract_step(x, v, 1.0)
 
-        if value_and_grad_fn is None:
-            vg = jax.value_and_grad(energy_fn)
-        else:
+            return point
 
-            def vg(x):
-                return value_and_grad_fn(x, *args)
+        def norm(x, grad):
+            return dynamics.max_abs(manifold.riemannian_grad(x, grad))
 
-        def value_and_descent_fn(x):
-            val, euc_grad = vg(x)
-            g_r = manifold.riemannian_grad(x, euc_grad)
-            v = jax.tree.map(lambda a: -a, g_r)
-            slope = -manifold.inner(x, g_r, g_r)
-            return jnp.real(val), v, slope
-
-        return cls(
-            energy_fn=energy_fn,
-            value_and_descent_fn=value_and_descent_fn,
-            retract_step_fn=manifold.retract_step,
-            inner_fn=manifold.inner,
-            transport_fn=manifold.transport,
-            grad_norm_fn=dynamics.max_abs if grad_norm_fn is None else grad_norm_fn,
-        )
+        return cls(lambda x: jnp.real(fun(x, *args)), chart, norm)
 
 
 class AbstractMinimizer(ABC):
-    """Base interface for compiled Riemannian and quasi-Newton minimizers."""
+    """Base interface for compiled variational minimizers."""
 
     @abstractmethod
     def minimize(self, problem: ManifoldProblem, x0: Any) -> SolveResult:

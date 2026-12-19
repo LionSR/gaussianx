@@ -14,7 +14,9 @@
 
 </div>
 
-## Reproduction notes
+<a id="reproduction-notes"></a>
+
+## Findings
 
 {{ index.notes }}
 
@@ -63,7 +65,7 @@
 |---|---|
 {% for page in pages.values() if page.path.startswith(topic ~ "/") %}
 {% for paper in page.papers %}
-| [{{ paper.authors }}](https://arxiv.org/abs/{{ paper.arxiv }})<br>{{ tags(visible_tags(paper, "papers"),link=false) }} · [{{ paper.comparison }}]({{ page.path }}{% if paper.anchor is defined %}#{{ paper.anchor }}{% endif %}) | {{ measurement_text(paper.coverage, page) }} |
+| [{{ paper.authors }}](https://arxiv.org/abs/{{ paper.arxiv }})<br>{{ tags(visible_tags(paper, "papers") + [audit_state(page)],link=false) }} · [{{ paper.comparison }}]({{ page.path }}{% if paper.anchor is defined %}#{{ paper.anchor }}{% endif %}) | {{ measurement_text(paper.coverage, page) }} |
 {% endfor %}
 {% endfor %}
 

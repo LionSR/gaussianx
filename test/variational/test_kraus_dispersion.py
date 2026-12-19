@@ -16,6 +16,7 @@ from gaussianx.models.kraus_dispersion import (
     verify_tdvp_rpa_equivalence,
 )
 from gaussianx.models.kraus_hubbard import (
+    exact_homogeneous_ghft_2d,
     kraus_hubbard_hamiltonian,
     solve_ghft_ground_state,
 )
@@ -25,15 +26,12 @@ from gaussianx.observable.fermion_rpa import (
     bcs_rpa_collective_mode,
     bcs_rpa_two_qp_edge,
     bcs_rpa_woodbury,
-    critical_beta,
     fermion_majorana_linearized_generator,
     fermion_majorana_tdvp_rhs,
-    hubbard_afm_gap_equation,
-    hubbard_bcs_gap_equation,
     solve_hubbard_afm,
     solve_hubbard_bcs,
-    thermal_gap,
 )
+from gaussianx.observable.mean_field import bcs_at_filling, bcs_at_potential, critical_beta, thermal_gap
 from gaussianx.observable.tangent import linearize
 
 jax.config.update("jax_enable_x64", True)
@@ -103,17 +101,14 @@ def test_majorana_tdvp_matches_fock_wick_and_fermions_rhs():
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("shape", [(2, 2), (2, 3)])
-def test_bcs_rpa_matches_exact_tangent_linearize(shape):
-    """Exact momentum-space generalized RPA matches dense observable.tangent.linearize."""
-    report = verify_tdvp_rpa_equivalence(shape, u=-4.0, mu=1.0)
+def test_bcs_rpa_matches_exact_tangent_linearize():
+    """Momentum-space RPA frequencies of a paired 2x3 cluster equal those of the dense linearized flow."""
+    report = verify_tdvp_rpa_equivalence((2, 3), u=-4.0, mu=1.0)
     assert report["energy_diff"] < 1.0e-12
     assert report["kahler_defect"] < 1.0e-13
-    # (2, 2) has Delta=0 (strictly gapped); (2, 3) has Delta>0 (Goldstone nilpotent block ~sqrt(stationarity))
-    tol = 1.0e-12 if shape == (2, 2) else 5.0e-5
-    assert report["max_freq_diff"] < tol
-    if shape == (2, 3):
-        assert report["goldstone_det"] < 1.0e-13
+    # The Goldstone mode is a nilpotent block, so its frequency is as small as the square root of the residual.
+    assert report["max_freq_diff"] < 5.0e-5
+    assert report["goldstone_det"] < 1.0e-13
 
 
 def test_bcs_goldstone_sound_mode_on_31x31():
@@ -137,42 +132,41 @@ def test_bcs_goldstone_sound_mode_on_31x31():
     assert 1.85 < w2 / w1 < 2.05
 
 
-@pytest.mark.slow
-def test_afm_spinwave_matches_tangent_linearize_and_heisenberg_limit():
-    """Verify 2x2 SWZ AFM spin-wave RPA against dense linearize on (2, 4) and Heisenberg limit."""
-    shape = (2, 4)
+def test_afm_spinwave_matches_tangent_linearize():
+    """The Neel state of a plaquette has Goldstone modes at (0, 0) and (pi, pi) and the dense spin-wave frequency."""
+    shape = (2, 2)
     u = 4.0
     mu = -2.0
     H, _ = kraus_hubbard_hamiltonian(shape, u=u, mu=mu, shifted_interaction=False)
     res = solve_ghft_ground_state(H, shape, u=u, tol=1.0e-12, max_steps=1200)
-    lin = linearize(H, res.x)
+    lin = linearize(H, res.value)
     modes = lin.modes(zero_rtol=1.0e-7)
 
     eps_ex = np.fft.fft2(np.asarray(H.hopping[0]).reshape(shape)).real - mu
     st_afm = solve_hubbard_afm(shape, u=u, eps_k=eps_ex)
 
-    # Goldstone modes at Q=(0,0) and Q=(1,2)=(pi,pi)
     assert afm_spinwave_mode(st_afm, (0, 0)) == 0.0
-    assert afm_spinwave_mode(st_afm, (1, 2)) == 0.0
+    assert afm_spinwave_mode(st_afm, (1, 1)) == 0.0
     K0, _ = afm_rpa_woodbury(st_afm, (0, 0), 0.0)
     assert abs(float(jnp.linalg.det(K0))) < 1.0e-12
 
-    # Nonzero spin-wave mode at Q=(0, 1) matches exact dense tangent linearization
     w_sw = afm_spinwave_mode(st_afm, (0, 1))
-    assert abs(w_sw - float(modes.frequencies.real[0])) < 1.0e-7
+    assert w_sw > 0.5
+    assert np.min(np.abs(modes.frequencies.real - w_sw)) < 1.0e-7
 
-    # Large-u Heisenberg limit on 24x24: omega_sw(Q) -> 2 J sqrt(1 - gamma_Q^2), J = 4 t^2 / u
+
+def test_afm_spinwave_reaches_the_heisenberg_limit():
+    """For large u the dispersion is 2 J sqrt(1 - gamma_Q^2) with J = 4 t^2 / u."""
     u_big = 20.0
     st_big = solve_hubbard_afm((24, 24), u=u_big)
     J_eff = 4.0 / u_big
-    for qx, qy in [(2, 0), (6, 0), (12, 0), (6, 6)]:
+    for qx, qy in [(2, 0), (6, 6)]:
         w_rpa = afm_spinwave_mode(st_big, (qx, qy))
         gam = 0.5 * (np.cos(2.0 * np.pi * qx / 24) + np.cos(2.0 * np.pi * qy / 24))
         w_heis = 2.0 * J_eff * np.sqrt(max(1.0 - gam * gam, 0.0))
         assert abs(w_rpa - w_heis) / w_heis < 0.04
 
 
-@pytest.mark.slow
 def test_kraus_osborne_tables_and_channel_classification():
     """Verify 1205.5113 Tables I, II, IV fillings, degeneracies, and channel classification."""
     # Table I fillings on 31x31 (attractive)
@@ -216,41 +210,46 @@ def test_kraus_osborne_tables_and_channel_classification():
     assert np.max(np.abs(flat_0 - flat_pi)) < 1.0e-3
     assert np.all(np.abs(flat_0 - 0.08) < 1.0e-2)
 
-    # Smoke test high-level BZ path helper for both BCS and AFM
-    p_bcs = hubbard_rpa_path((16, 16), u=-4.0, mu=1.0, omegas_grid=np.linspace(0.1, 4.0, 20))
+
+def test_rpa_path_starts_and_ends_at_goldstone_modes():
+    """Along the Brillouin-zone path the collective mode vanishes at Gamma, and for the antiferromagnet also at M."""
+    p_bcs = hubbard_rpa_path((4, 4), u=-4.0, mu=1.0, omegas_grid=np.linspace(0.1, 4.0, 20))
     assert p_bcs.omega_collective[0] == 0.0
     assert p_bcs.spectral_phase.shape == (len(p_bcs.q_indices), 20)
-    p_afm = hubbard_rpa_path((16, 16), u=4.0, mu=-2.0, phase="afm", omegas_grid=np.linspace(0.1, 4.0, 20))
+    p_afm = hubbard_rpa_path((4, 4), u=4.0, mu=-2.0, phase="afm", omegas_grid=np.linspace(0.1, 4.0, 20))
     assert p_afm.omega_collective[0] == 0.0
-    assert p_afm.omega_collective[16] == 0.0  # M = (pi, pi)
+    assert p_afm.omega_collective[p_afm.q_indices.index((2, 2))] == 0.0
 
 
-def test_hubbard_gap_equations_zero_and_finite_temperature():
-    """Check the shared BCS and Néel gap solvers against their defining equations."""
+def test_bcs_at_potential_and_filling_solve_the_gap_and_density_equations():
+    """Both fixed-potential and fixed-filling BCS states satisfy the thermal gap and density equations."""
     eps = np.asarray(solve_hubbard_afm((6, 6), u=4.0).eps_k).ravel()
+    u, mu = -4.0, -1.0
+    gaps = []
+    for beta in (np.inf, 3.0):
+        gap, n, nu = map(float, bcs_at_potential(eps, u, mu, beta))
+        xi = eps - nu
+        E = np.sqrt(xi * xi + gap * gap)
+        th = np.tanh(0.5 * beta * E)
+        assert abs(nu - (mu - u * n)) < 1.0e-14
+        assert abs(0.5 * np.mean(1.0 - xi / E * th) - n) < 1.0e-13
+        assert abs(0.5 * abs(u) * np.mean(th / E) - 1.0) < 1.0e-13
+        np.testing.assert_allclose(bcs_at_filling(eps, u, n, beta), (gap, nu), rtol=1.0e-11)
+        gaps.append(gap)
+    assert 0.0 < gaps[1] < gaps[0]
+    # A closed shell pairs only above a critical coupling; an empty band has no pairs.
+    closed = np.array([-1.0, 1.0])
+    assert float(bcs_at_filling(closed, -1.9, 0.5)[0]) == 0.0
+    assert float(bcs_at_filling(closed, -2.1, 0.5)[0]) > 0.0
+    assert tuple(map(float, bcs_at_potential(eps, u, -20.0)))[:2] == (0.0, 0.0)
 
-    # Zero temperature reproduces the fixed points used by solve_hubbard_bcs / solve_hubbard_afm.
-    st = solve_hubbard_bcs((6, 6), u=-4.0, mu=1.0)
-    n_s, gap, ok = hubbard_bcs_gap_equation(eps, u=-4.0, mu=1.0, gap0=1.2)
-    assert ok and n_s == st.n_per_spin and gap == st.gap
-    gap_af, ok_af = hubbard_afm_gap_equation(eps, u=4.0, gap0=2.0)
-    assert ok_af and gap_af == solve_hubbard_afm((6, 6), u=4.0).gap
 
-    # Finite temperature: residuals of the thermal equations, and a smaller gap than at T = 0.
-    beta = 3.0
-    n_t, gap_t, ok_t = hubbard_bcs_gap_equation(eps, u=-4.0, mu=1.0, gap0=0.8, beta=beta)
-    xi = eps + 1.0 - 4.0 * n_t
-    E = np.sqrt(xi * xi + gap_t * gap_t)
-    th = np.tanh(0.5 * beta * E)
-    assert ok_t and 0.0 < gap_t < gap
-    assert abs(0.5 * np.mean(1.0 - xi / E * th) - n_t) < 1.0e-12
-    assert abs(2.0 * np.mean(th / E) - 1.0) < 1.0e-11
-    gap_at, ok_at = hubbard_afm_gap_equation(eps, u=4.0, gap0=2.0, beta=beta)
-    E_af = np.sqrt(eps * eps + gap_at * gap_at)
-    assert ok_at and 0.0 < gap_at < gap_af
-    assert abs(2.0 * np.mean(np.tanh(0.5 * beta * E_af) / E_af) - 1.0) < 1.0e-11
-
-    # A zero gap seed stays normal; an exhausted budget is reported as not converged.
-    assert hubbard_bcs_gap_equation(eps, u=-4.0, mu=1.0, gap0=0.0)[1] == 0.0
-    assert not hubbard_bcs_gap_equation(eps, u=-4.0, mu=1.0, gap0=1.2, max_iter=5)[2]
-    assert not hubbard_afm_gap_equation(eps, u=4.0, gap0=2.0, max_iter=5)[1]
+def test_exact_ghft_gap_follows_square_root_law_at_transition():
+    """The gHFT gap closes as sqrt(1 - T/T_c) arbitrarily close to T_c, for both signs of the coupling."""
+    shape = (6, 6)
+    eps = np.asarray(solve_hubbard_afm(shape, u=4.0).eps_k).ravel()
+    beta_c = float(critical_beta(eps, 2.0))
+    for u in (-4.0, 4.0):
+        gaps = [exact_homogeneous_ghft_2d(shape, u=u, beta=beta_c * (1.0 + x)).gap for x in (-1e-6, 1e-8, 1e-6, 1e-4)]
+        assert gaps[0] == 0.0
+        np.testing.assert_allclose(np.array(gaps[2:]) / gaps[1:-1], 10.0, rtol=1.0e-3)

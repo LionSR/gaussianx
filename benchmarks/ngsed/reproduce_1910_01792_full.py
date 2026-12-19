@@ -1,11 +1,11 @@
-"""Full 1-to-1 reproduction of all 16 numerical figures (Figs. 2–17) of Wang et al.,
+"""Comparison with the 16 numerical figures (Figs. 2–17) of Wang et al.,
 Phys. Rev. Research 2, 043258 (2020), arXiv:1910.01792.
 
 Runs locally on the C4-symmetric 8-site tilted periodic cluster (N=8, D_e=4,900)
 with exact 4x4 calculations for adiabatic MFT (Fig. 12) and variational NGS+GS /
 finite-T FEFVM Holstein checks (Figs. 11, 15), plus 10-site closed-shell PBC
 (N=10, D_e=63,504) for the 2-hole doped cut (Fig. 10) and intermediate pairing check.
-For full 4x4 NGSED (D_e=1.66e8, multi-node cluster scale), pass `--lattice square_4x4`.
+The published half-filled 4x4 cluster (D_e=1.66e8) is not run: its first NGSED step exceeded 200 GB.
 """
 
 from __future__ import annotations
@@ -25,17 +25,10 @@ import pandas as pd
 
 from gaussianx import plotting
 from gaussianx.models import holstein
-from gaussianx.observable.fermion_rpa import thermal_gap
-from gaussianx.models.ngsed import (
-    PeriodicLattice,
-    _bond_phonon_dressing,
-    _get_exact_backend,
-    _positive_bonds,
-    _s_wave_phonon_dressing,
-    ngsed_excitation_gap,
-    ngsed_observables,
-    solve_ngsed_ground,
-)
+from gaussianx.observable.mean_field import thermal_gap
+from gaussianx.models.ngsed import PeriodicLattice, bond_form_factor
+
+from clusters import dressed_pair_correlations, ngsed_excitation_gap, ngsed_observables, run_ngsed_ground, solve_ngsed_ground
 
 HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_1910"
@@ -46,38 +39,19 @@ DATA_DIR = HERE / "data_1910"
 # ---------------------------------------------------------------------------
 
 
-def _extended_s_incidence(lattice: PeriodicLattice) -> jnp.ndarray:
-    """Build (N, 2*N) incidence matrix for extended s-wave (+x, -x, +y, -y all +0.5)."""
-    N = lattice.n_sites
-    idx = np.arange(N, dtype=np.int32)
-    neg_x = np.asarray(lattice.neg_neighbors[:, 0], dtype=np.int32)
-    neg_y = np.asarray(lattice.neg_neighbors[:, 1], dtype=np.int32)
-    W = np.zeros((N, 2 * N), dtype=np.float64)
-    np.add.at(W, (idx, idx), 0.5)
-    np.add.at(W, (idx, neg_x), 0.5)
-    np.add.at(W, (idx, N + idx), 0.5)
-    np.add.at(W, (idx, N + neg_y), 0.5)
-    return jnp.asarray(W, dtype=jnp.float64)
-
-
 def _pair_observables_1910(
-    lattice: PeriodicLattice, state, obs: dict, W_sstar: jnp.ndarray
+    lattice: PeriodicLattice, state, obs: dict
 ) -> tuple[float, float, np.ndarray, np.ndarray]:
     """Return Eq. (E5) (P_d, P_sstar) and real-space + momentum s-wave pairing."""
-    N = lattice.n_sites
-    sp = state.psi_e.space
-    be = _get_exact_backend(N, sp.n_dn, sp.n_up)
-    pairs = be.pair_correlations(state.psi_e, bonds=_positive_bonds(lattice))
+    W_sstar = bond_form_factor(lattice, "extended_s")
+    p_s_dr, p_bond_dr = dressed_pair_correlations(lattice, state)
     # Eq. (E5) uses c_{i dn} c_{i+delta up} with f=+/-1/4 -> 1/2 of spin-singlet bond P_d
     p_d = 0.5 * float(obs["P_d"])
-    p_bond_dr = _bond_phonon_dressing(lattice, state.u_q, state.v_q, state.Gamma_q) * pairs.P_bond
     p_sstar = 0.5 * float(
         jnp.real(lattice.real_to_momentum_corr(W_sstar @ p_bond_dr @ W_sstar.T)[lattice.q_idx_zero])
     )
     # Real-space dressed s-wave pair correlator <Delta^+_{i+dr} Delta_i>
-    p_s_ij_dr = np.real(
-        np.asarray(_s_wave_phonon_dressing(lattice, state.u_q, state.v_q, state.Gamma_q) * pairs.P_s_ij)
-    )
+    p_s_ij_dr = np.real(np.asarray(p_s_dr))
     p_s_q = np.real(np.asarray(obs["P_s_q"]))
     return p_d, p_sstar, p_s_q, p_s_ij_dr
 
@@ -91,7 +65,6 @@ def _solve_warmup(
     lam: float,
     *,
     alphas: tuple[float, ...] = (16.0, 8.0, 4.0, 2.0, 1.0),
-    lanczos_m: int = 36,
 ):
     """Appendix C warm-up protocol: ramp omega' = alpha*omega, g' = sqrt(alpha)*g at fixed lambda."""
     st = None
@@ -100,16 +73,16 @@ def _solve_warmup(
         g_a = math.sqrt(lam * om_a)
         if st is None:
             st = solve_ngsed_ground(
-                lattice, n_up, n_dn, U=U, omega=om_a, g=g_a, lanczos_m=lanczos_m, multi_start=True
+                lattice, n_up, n_dn, U=U, omega=om_a, g=g_a, multi_start=True
             )
         else:
             st = solve_ngsed_ground(
-                lattice, n_up, n_dn, U=U, omega=om_a, g=g_a, lanczos_m=lanczos_m, init_state=st, max_iter=150
+                lattice, n_up, n_dn, U=U, omega=om_a, g=g_a, init_state=st, max_iter=150
             )
     # Also compare directly against multi-start at alpha=1 to guarantee global variational minimum
     g1 = math.sqrt(lam * omega)
     st_ms = solve_ngsed_ground(
-        lattice, n_up, n_dn, U=U, omega=omega, g=g1, lanczos_m=lanczos_m, multi_start=True, max_iter=150
+        lattice, n_up, n_dn, U=U, omega=omega, g=g1, multi_start=True, max_iter=150
     )
     e_w = float(ngsed_observables(lattice, st, U=U, omega=omega, g=g1)["E"])
     e_m = float(ngsed_observables(lattice, st_ms, U=U, omega=omega, g=g1)["E"])
@@ -144,16 +117,6 @@ def _adiabatic_mft_solve(lam: float, eps_k: np.ndarray, beta: float = 100.0) -> 
     return delta, N_pi, e_site
 
 
-def _holstein_cdw_npi(state: holstein.cdw.State, model: holstein.Model, T: float) -> float:
-    """Exact static charge structure factor N(pi, pi) from holstein.cdw Gaussian state."""
-    z, y, _, _, _, _, _, _, _ = holstein.cdw._reference(state, model, T)
-    N = int(z.size)
-    rho_s = float(-y.ravel()[0] / 2.0)
-    # Disconnected: 4 N rho_s^2; connected Wick: 0.5 + 0.5 * sum_r (z_r^2 - y_r^2)
-    conn = 0.5 + 0.5 * float(jnp.sum(z**2 - y**2))
-    return 4.0 * N * (rho_s**2) + conn
-
-
 def _bz_voronoi_grid(q_grid: np.ndarray, vals: np.ndarray, n_grid: int = 121) -> tuple[np.ndarray, np.ndarray]:
     """Map discrete cluster BZ values onto a periodic [-pi, pi]^2 Voronoi grid for clean heatmaps."""
     qs_wrap = ((q_grid + np.pi) % (2.0 * np.pi)) - np.pi
@@ -172,46 +135,41 @@ def _bz_voronoi_grid(q_grid: np.ndarray, vals: np.ndarray, n_grid: int = 121) ->
 # ---------------------------------------------------------------------------
 
 
+FIG2_U = (10.0, 5.0, 0.0)
+FIG2_LAMBDA, FIG2_OMEGA = 2.0, 5.0
+
+
+def fig2_history(lattice: PeriodicLattice, n_spin: int, u_val: float, iterations: int = 18):
+    """Fig. 2: one row of observables per alternating NGSED step, from the bare Hubbard ground state (k = 0)."""
+    g = math.sqrt(FIG2_LAMBDA * FIG2_OMEGA)
+    kw = dict(U=u_val, omega=FIG2_OMEGA, g=g)
+
+    def row(k, st):
+        obs = ngsed_observables(lattice, st, **kw)
+        return {"u": u_val, "iter": k, **{key: float(obs[key]) for key in ("E_per_site", "N_pi", "S_pi")}}
+
+    st = solve_ngsed_ground(lattice, n_spin, n_spin, U=u_val, omega=FIG2_OMEGA, g=0.0)
+    yield row(0, st)
+    one_step = dict(**kw, max_iter=1, tol=0.0)
+    st = run_ngsed_ground(lattice, n_spin, n_spin, **one_step, init_lam_frac=0.05, multi_start=False).value
+    yield row(1, st)
+    for k in range(2, iterations + 1):
+        st = run_ngsed_ground(lattice, n_spin, n_spin, **one_step, init_state=st).value
+        yield row(k, st)
+
+
 def compute_all(resume: bool = False) -> None:
     t_all = time.perf_counter()
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     lat8 = PeriodicLattice.tilted_8()
     N8 = lat8.n_sites
-    W_sstar8 = _extended_s_incidence(lat8)
 
     # --- Fig. 2: NGSED iteration history (u=10, 5, 0; lam=2, om=5) ---
     if resume and (DATA_DIR / "fig2_conv.csv").exists():
         print("[1910 Fig 2] cached", flush=True)
     else:
         t0 = time.perf_counter()
-        rows_f2 = []
-        lam2, om5 = 2.0, 5.0
-        g25 = math.sqrt(lam2 * om5)
-        for u_val in (10.0, 5.0, 0.0):
-            st_cur = None
-            for k in range(19):
-                if k == 0:
-                    st_cur = solve_ngsed_ground(lat8, 4, 4, U=u_val, omega=om5, g=0.0, max_iter=2)
-                    obs = ngsed_observables(lat8, st_cur, U=u_val, omega=om5, g=g25)
-                    rows_f2.append({
-                        "u": u_val, "iter": 0,
-                        "E_per_site": float(obs["E_per_site"]),
-                        "N_pi": float(obs["N_pi"]), "S_pi": float(obs["S_pi"]),
-                    })
-                    st_cur = solve_ngsed_ground(
-                        lat8, 4, 4, U=u_val, omega=om5, g=g25, init_lam_frac=0.05, multi_start=False, max_iter=1, tol=0.0
-                    )
-                else:
-                    if k > 1:
-                        st_cur = solve_ngsed_ground(
-                            lat8, 4, 4, U=u_val, omega=om5, g=g25, init_state=st_cur, max_iter=1, tol=0.0
-                        )
-                    obs = ngsed_observables(lat8, st_cur, U=u_val, omega=om5, g=g25)
-                    rows_f2.append({
-                        "u": u_val, "iter": k,
-                        "E_per_site": float(obs["E_per_site"]),
-                        "N_pi": float(obs["N_pi"]), "S_pi": float(obs["S_pi"]),
-                    })
+        rows_f2 = [row for u_val in FIG2_U for row in fig2_history(lat8, 4, u_val)]
         pd.DataFrame(rows_f2).to_csv(DATA_DIR / "fig2_conv.csv", index=False)
         print(f"[1910 Fig 2] done in {time.perf_counter()-t0:.1f}s", flush=True)
 
@@ -243,20 +201,20 @@ def compute_all(resume: bool = False) -> None:
                     "method": "ngsed_8", "omega": -1.0 if math.isinf(om) else om, "lambda": lf,
                     "E_per_site": e_site, "N_pi": float(obs["N_pi"]),
                 })
-        eps8 = -2.0 * (np.cos(lat8.q_grid[:, 0]) + np.cos(lat8.q_grid[:, 1]))
-        for lf in np.linspace(0.0, 5.0, 51):
-            d8, n8, e8 = _adiabatic_mft_solve(float(lf), eps8, beta=100.0)
-            rows_f3.append({"method": "mft_8", "omega": 0.0, "lambda": float(lf), "E_per_site": e8, "N_pi": n8})
         for om in (0.2, 0.5, 1.0, 5.0):
             for lf in lams_hol:
                 g_v = math.sqrt(float(lf) * om)
                 m4 = holstein.nearest_neighbor((4, 4), omega_b=om, g=g_v, t=1.0)
-                st_c, _, _ = holstein.cdw.solve(m4, T=0.0, max_steps=3000)
+                st_c = holstein.cdw.solve(m4, T=0.0, max_steps=3000).checked().value
                 o_c = holstein.cdw.observables(st_c, m4, T=0.0)
                 rows_f3.append({
                     "method": "ngs_gs_4x4", "omega": om, "lambda": float(lf),
-                    "E_per_site": float(o_c["energy"]), "N_pi": _holstein_cdw_npi(st_c, m4, T=0.0),
+                    "E_per_site": float(o_c["energy"]), "N_pi": float(o_c["N_pi"]),
                 })
+        eps8 = -2.0 * (np.cos(lat8.q_grid[:, 0]) + np.cos(lat8.q_grid[:, 1]))
+        for lf in np.linspace(0.0, 5.0, 51):
+            d8, n8, e8 = _adiabatic_mft_solve(float(lf), eps8, beta=100.0)
+            rows_f3.append({"method": "mft_8", "omega": 0.0, "lambda": float(lf), "E_per_site": e8, "N_pi": n8})
         pd.DataFrame(rows_f3).to_csv(DATA_DIR / "fig3_15_holstein.csv", index=False)
         print(f"[1910 Figs 3 & 15] done in {time.perf_counter()-t0:.1f}s", flush=True)
 
@@ -300,7 +258,7 @@ def compute_all(resume: bool = False) -> None:
                 st = solve_ngsed_ground(lat8, 4, 4, U=float(u_v), omega=5.0, g=g_c, multi_start=True)
                 obs = ngsed_observables(lat8, st, U=float(u_v), omega=5.0, g=g_c)
                 gap = ngsed_excitation_gap(lat8, st, U=float(u_v), omega=5.0, g=g_c)
-                p_d, p_sstar, p_s_q, p_s_ij = _pair_observables_1910(lat8, st, obs, W_sstar8)
+                p_d, p_sstar, p_s_q, p_s_ij = _pair_observables_1910(lat8, st, obs)
                 lam_q = np.real(np.asarray(obs["lam_q"]))
                 ueff_q = np.real(np.asarray(obs["U_eff_q"]))
                 row = {
@@ -329,7 +287,7 @@ def compute_all(resume: bool = False) -> None:
             g_c = math.sqrt(lam_c * 5.0)
             st = solve_ngsed_ground(lat8, 4, 4, U=u_mid, omega=5.0, g=g_c, multi_start=True)
             obs = ngsed_observables(lat8, st, U=u_mid, omega=5.0, g=g_c)
-            _, _, p_s_q, p_s_ij = _pair_observables_1910(lat8, st, obs, W_sstar8)
+            _, _, p_s_q, p_s_ij = _pair_observables_1910(lat8, st, obs)
             fflo_snaps[f"u_lam{int(lam_c)}"] = np.array(u_mid)
             fflo_snaps[f"Pq_lam{int(lam_c)}"] = p_s_q
             fflo_snaps[f"Pij_lam{int(lam_c)}"] = p_s_ij
@@ -425,7 +383,7 @@ def compute_all(resume: bool = False) -> None:
         for lam_d in (2.0, 4.0):
             g_d = math.sqrt(lam_d * 5.0)
             for u_v in u_doped:
-                st = solve_ngsed_ground(lat10, 4, 4, U=u_v, omega=5.0, g=g_d, lanczos_m=32, multi_start=True)
+                st = solve_ngsed_ground(lat10, 4, 4, U=u_v, omega=5.0, g=g_d, multi_start=True)
                 obs = ngsed_observables(lat10, st, U=u_v, omega=5.0, g=g_d)
                 rows_f10.append({
                     "lambda": lam_d, "u": u_v, "N": 10, "doping": 0.20,
@@ -445,21 +403,20 @@ def compute_all(resume: bool = False) -> None:
         o_ng = ngsed_observables(lat8, st_ng, U=0.0, omega=om, g=g_v)
         for beta in betas:
             # Compare weak- and strong-staggered seeds and take global free-energy minimum (avoids metastable CDW overshoot near T_c)
-            best_st, best_o, best_f = None, None, float("inf")
+            best_o, best_f = None, float("inf")
             for stag_seed in (0.05, 0.5, 1.0):
-                try:
-                    st_t, _, _ = holstein.cdw.solve(m4, T=1.0 / beta, staggered=stag_seed, tol=1e-5, max_steps=12000, mixing=0.5)
-                    o_t = holstein.cdw.observables(st_t, m4, T=1.0 / beta)
-                    f_t = float(o_t["free_energy"])
-                    if f_t < best_f:
-                        best_st, best_o, best_f = st_t, o_t, f_t
-                except RuntimeError:
+                found = holstein.cdw.solve(m4, T=1.0 / beta, staggered=stag_seed, tol=1e-5, max_steps=12000, mixing=0.5)
+                if not found.converged:
                     continue
-            assert best_st is not None and best_o is not None
+                o_t = holstein.cdw.observables(found.value, m4, T=1.0 / beta)
+                f_t = float(o_t["free_energy"])
+                if f_t < best_f:
+                    best_o, best_f = o_t, f_t
+            assert best_o is not None
             rows_f11.append({
                 "omega": om, "beta": beta,
                 "E_per_site": float(best_o["energy"]),
-                "N_pi": _holstein_cdw_npi(best_st, m4, T=1.0 / beta),
+                "N_pi": float(best_o["N_pi"]),
                 "E_ngsed_8": float(o_ng["E_per_site"]),
                 "N_pi_ngsed_8_scaled": 2.0 * float(o_ng["N_pi"]),
             })
@@ -937,6 +894,14 @@ def plot_all() -> None:
 
     # --- Fig. 16 ---
     coords8 = snaps["coords"]
+    # Tilted_8 basis vectors T1=(2,2), T2=(2,-2): every integer (dx, dy) maps to one of the 8 sites.
+    T_inv = np.linalg.inv(np.array([[2.0, 2.0], [2.0, -2.0]]))
+
+    def key_of(r: np.ndarray) -> tuple[int, int]:
+        frac = (T_inv @ r) % 1.0
+        return int(round(frac[0] * 4)) % 4, int(round(frac[1] * 4)) % 4
+
+    site_map = {key_of(r_s): s_idx for s_idx, r_s in enumerate(coords8)}
     with plotting.style():
         fig = plt.figure(figsize=(8.6, 4.8))
         gs = GridSpec(2, 4, figure=fig, wspace=0.28, hspace=0.40)
@@ -956,22 +921,14 @@ def plot_all() -> None:
 
             # Real-space correlation <Delta^+_{i+dr} Delta_i> plotted on [-2, 2]^2 periodic shifts
             ax2 = fig.add_subplot(gs[1, j])
-            # Average pij[i, j] over equivalent separations dr = (r_i - r_j) on the tilted_8 superlattice
-            # Tilted_8 basis vectors T1=(2,2), T2=(2,-2) -> every integer (dx,dy) in [-2,2]^2 maps to a unique site index!
-            T_mat = np.array([[2.0, 2.0], [2.0, -2.0]])
-            T_inv = np.linalg.inv(T_mat)
-            site_map = {}
-            for s_idx, r_s in enumerate(coords8):
-                frac = (T_inv @ r_s) % 1.0
-                key = (int(round(frac[0] * 4)) % 4, int(round(frac[1] * 4)) % 4)
-                site_map[key] = s_idx
+            # Average pij[i + dr, i] over i (the inverse transform of P_q): the CDW ground manifold
+            # is quasi-degenerate, and its states differ in the site-resolved correlator only.
             dxs, dys, vals = [], [], []
             for dx in range(-2, 3):
                 for dy in range(-2, 3):
-                    frac = (T_inv @ np.array([dx, dy], dtype=float)) % 1.0
-                    key = (int(round(frac[0] * 4)) % 4, int(round(frac[1] * 4)) % 4)
-                    if key in site_map:
-                        dxs.append(dx); dys.append(dy); vals.append(pij[site_map[key], 0])
+                    shift = np.array([dx, dy], dtype=float)
+                    dxs.append(dx); dys.append(dy)
+                    vals.append(np.mean([pij[site_map[key_of(r_i + shift)], i] for i, r_i in enumerate(coords8)]))
             sc = ax2.scatter(dxs, dys, c=vals, cmap="RdBu_r", vmin=-0.5, vmax=0.5, s=48, edgecolors="none")
             ax2.set(xlim=(-2.5, 2.5), ylim=(-2.5, 2.5), xticks=[-2, 0, 2], yticks=[-2, 0, 2], aspect="equal")
             ax2.set_xlabel(r"$\Delta r_x$", fontsize=7.6)

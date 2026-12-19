@@ -143,8 +143,7 @@ def kerr_contours(fraction: float) -> list[tuple[str, str]]:
     """
     import contourpy
     import numpy as np
-
-    from gaussianx.models.wigner_vmg import fock_wigner_1mode
+    import qutip
 
     n = np.arange(30)
     state = np.array([1.2**i / sqrt(factorial(i)) for i in range(len(n))])
@@ -154,7 +153,7 @@ def kerr_contours(fraction: float) -> list[tuple[str, str]]:
         * np.exp(-4j * pi * fraction * (n + n * (n - 1) / 4))
     )
     grid = np.linspace(-3.75, 3.75, 101)
-    wigner = fock_wigner_1mode(np.outer(state, state.conj()), grid, grid)
+    wigner = qutip.wigner(qutip.Qobj(state), grid, grid, g=sqrt(2))
     # All panels use identical scales and levels, in units of vacuum peak density.
     contours = contourpy.contour_generator(
         grid * 24, grid * 24, np.round(pi * wigner, 10)

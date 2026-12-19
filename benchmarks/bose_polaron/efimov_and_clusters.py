@@ -76,12 +76,6 @@ def main() -> None:
             for r in table_rows:
                 writer.writerow({k: r[k] for k in writer.fieldnames})
 
-        # Smooth curve a_-(M/m) for visual guide in Panel (a):
-        ratios_curve = np.geomspace(0.03, 0.90, 35)
-        a_minus_curve = np.array(
-            [bp.efimov_trimer_threshold(float(r), grid_stm, l_max=None)["a_minus_Lambda"] for r in ratios_curve]
-        )
-
         # ------------------------------------------------------------------
         # 2. Figs. 2 & 3: Vacuum fixed-<N> clusters for Li-Cs (M/m = 6/133)
         # ------------------------------------------------------------------
@@ -109,7 +103,7 @@ def main() -> None:
         xi_m7_list: list[np.ndarray | None] = [None] * N_grid.size
         for j in range(N_grid.size - 1, -1, -1):
             res = bp.solve_vacuum_cluster(
-                M_over_m, -7.0, float(N_grid[j]), grid_cl, l_max=6, max_iter=220, tol=1e-6, init_xi=seed_at_m7
+                M_over_m, -7.0, float(N_grid[j]), grid_cl, l_max=6, tol=1e-6, init_xi=seed_at_m7
             )
             seed_at_m7 = res["xi"]
             xi_m7_list[j] = res["xi"]
@@ -121,7 +115,7 @@ def main() -> None:
             last_bound_xi = xi_cur
             for i, a_val in enumerate(a_grid):
                 res = bp.solve_vacuum_cluster(
-                    M_over_m, float(a_val), float(N_val), grid_cl, l_max=6, max_iter=160, tol=1e-6, init_xi=xi_cur
+                    M_over_m, float(a_val), float(N_val), grid_cl, l_max=6, tol=1e-6, init_xi=xi_cur
                 )
                 if res["bound"]:
                     E_per_N_map[i, j] = res["E_per_N_in_invM"]
@@ -146,17 +140,13 @@ def main() -> None:
                         "bound": True,
                     }
                 )
-            # Refine a_c(N) cleanly between last_bound_a and next grid point (only ~7 bisection steps!)
-            a_lo = float(a_grid[last_bound_idx])
-            a_hi = float(a_grid[last_bound_idx + 1]) if (last_bound_idx + 1 < a_grid.size) else -0.15
+            # Refine a_c(N) from the last bound grid point.
             a_c_j, _ = bp.vacuum_cluster_critical_a(
                 M_over_m,
                 float(N_val),
                 grid_cl,
                 l_max=6,
-                a_lo=a_lo,
-                a_hi=a_hi,
-                tol=8e-3,
+                a_lo=float(a_grid[last_bound_idx]),
                 init_xi=last_bound_xi,
             )
             a_c_vals[j] = a_c_j
@@ -184,14 +174,14 @@ def main() -> None:
         xi_seed_8 = None
         for N_val in reversed(N_fig4):
             res0 = bp.solve_vacuum_cluster(
-                M_over_m, -8.0, N_val, grid_cl, l_max=6, max_iter=200, tol=1e-6, init_xi=xi_seed_8
+                M_over_m, -8.0, N_val, grid_cl, l_max=6, tol=1e-6, init_xi=xi_seed_8
             )
             xi_seed_8 = res0["xi"]
             a_ok, r_bos, r_imp = [], [], []
             xi_cur = res0["xi"]
             for a_val in a_fig4:
                 res = bp.solve_vacuum_cluster(
-                    M_over_m, float(a_val), N_val, grid_cl, l_max=6, max_iter=150, tol=1e-6, init_xi=xi_cur
+                    M_over_m, float(a_val), N_val, grid_cl, l_max=6, tol=1e-6, init_xi=xi_cur
                 )
                 if not res["bound"]:
                     break

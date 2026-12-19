@@ -38,10 +38,11 @@ modules: |-
   `gaussianx.observable.non_gaussianity` (`bath_natural_orbitals`, `majorana_bath_excitation_spectrum`, `fock_non_gaussianity_diagnostics`), `gaussianx.models.impurity_rank`, `gaussianx.vqs.GaussianSum`, `gaussianx.minimizers.minimize_gaussian_sum`, `gaussianx.fock` · **Benchmark scripts:** [reproduce_1609_00735.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bravyi_gosset/reproduce_1609_00735.py), [check_compressed_bath.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bravyi_gosset/check_compressed_bath.py)
 
 compute: |-
-  Fig. 2 ran as a job array with one task of 4 CPU cores for each of the 27 chains, in JAX `float64` · 7,388 s of wall time summed over the tasks, between 129 s and 686 s each · Peak memory below 2 GB per task. The compressed-bath energies took under four minutes on 2 cores with NumPy and SciPy. Fig. 1 (2 s) and the additional checks (458 s) are unchanged from an earlier run on a 20-core Apple Silicon workstation.
+  Fig. 2 ran as a job array with one task of 4 CPU cores for each of the 27 chains, in JAX `float64` · 7,388 s of wall time summed over the tasks, between 129 s and 686 s each · Peak memory below 2 GB per task. The compressed-bath energies took 26 s in two processes of 3 cores with NumPy and QuSpin. Fig. 1 (2 s) and the additional checks (458 s) are unchanged from an earlier run on a 20-core Apple Silicon workstation.
 
 notes:
-  - note: Check the energy listed for n = 40 and U = 1
+  - id: note-check-the-energy-listed-for-n-40-and-u-1
+    note: Check the energy listed for n = 40 and U = 1
     tags: [s3, c5, precision]
     refs: [fig2]
     question:
@@ -56,10 +57,11 @@ notes:
 
       The published rank-1 point at $n=40$ and $U=1$ in [Fig. 2][fig2] sits near $2.5\times10^{-5}$, ten times below its neighbours. The rank-1 energy here is $-50.848520$, which is $2.5\times10^{-5}$ above the listed value. The figure and the list therefore share the same number. A lower bound at that value would exceed the variational energies above.
 
-      Run `python benchmarks/bravyi_gosset/check_compressed_bath.py` to recompute the bounds. They use NumPy and SciPy only and share no code with the `GaussianSum` optimizer.
+      Run `python benchmarks/bravyi_gosset/check_compressed_bath.py` to recompute the bounds. They use NumPy and QuSpin only and share no code with the `GaussianSum` optimizer.
     next_check: Compare the eighth digit of the listed energy and the lower bound at this size with the original output.
 
-  - note: Check the elliptic parameter behind Fig. 1
+  - id: note-check-the-elliptic-parameter-behind-fig-1
+    note: Check the elliptic parameter behind Fig. 1
     tags: [s2, c3, inferred, convention]
     refs: [fig1]
     question:
@@ -87,7 +89,8 @@ content:
         - refs: [eq175]
           description: 15 ground energies to eight digits. 14 agree within $3\times10^{-6}$
           tags: [compared]
-        - item: Additional checks
+        - id: coverage-1-4
+          item: Additional checks
           description: Covariance decay of Theorem 2, bath compression of Corollary 1, energy against the number of Gaussian states and relative entropy to the Gaussian state
           tags: [compared]
 
@@ -130,7 +133,7 @@ content:
       result: |-
         The paper plots the separation $e_g^+-e_g^-$ between a variational upper bound and a semidefinite lower bound. The lower bound is not computed here, so the panel shows the distance of each energy to the lowest upper bound found, which is the smallest of the rank-1 to rank-3 energies, exact diagonalization at $n=8$ and the compressed-bath energies. A point on the lower axis is itself the lowest bound.
 
-        The rank-1 distance is $2.8$ to $3.1\times10^{-4}$ for $U=1$, $1.1$ to $1.2\times10^{-2}$ for $U=8$ and $7.7$ to $8.9\times10^{-2}$ for $U=64$, nearly independent of size as in the published panel. The rank-2 distance stays below $1.6\times10^{-6}$ for all 27 chains, and rank 3 lowers the rank-2 energy by at most $1.7\times10^{-8}$. The crosses show the distance of the 15 energies of [Eq. (175)][eq175]. 14 lie within $2.6\times10^{-6}$ of the lowest bound. The energy for $n=40$ and $U=1$ lies $2.56\times10^{-4}$ above it.
+        The rank-1 distance is $2.8$ to $3.1\times10^{-4}$ for $U=1$, $1.1$ to $1.2\times10^{-2}$ for $U=8$ and $7.7$ to $8.9\times10^{-2}$ for $U=64$, nearly independent of size as in the published panel. The rank-2 distance stays below $2.4\times10^{-6}$ for all 27 chains, and rank 3 lowers the rank-2 energy by at most $1.7\times10^{-8}$. The crosses show the distance of the 15 energies of [Eq. (175)][eq175]. 14 lie within $1.4\times10^{-6}$ of the lowest bound. The energy for $n=40$ and $U=1$ lies $2.56\times10^{-4}$ above it.
 
   - section: Eq. (175) · Ground energies
     aliases: [table-eq-175-ground-state-energies-of-the-critical-majorana-chain-impurity, table-eq-72-ground-state-energies-of-the-critical-majorana-chain-impurity]
@@ -139,6 +142,9 @@ content:
       The 15 energies of [Eq. (175)][eq175] next to the rank-1 to rank-3 energies, exact diagonalization at $n=8$ and the compressed-bath energies. The last column is the lowest calculated energy minus the listed one. All 27 points are in [table_energies_1609_00735.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bravyi_gosset/table_energies_1609_00735.csv).
 
   - table:
+      id: values-impurity-energy
+      row_headers: 2
+      guide: Ground-state energy by impurity rank and interaction
       refs: [eq175]
       columns:
         - $n$
@@ -158,15 +164,15 @@ content:
         - ["16", "1", "`-20.25487(5)`", "`-20.2545710`", "`-20.2548749`", "`-20.2548749`", "—", "`-20.2548749`", "`+6.00e-08`"]
         - ["16", "8", "`-20.11633(4)`", "`-20.1042062`", "`-20.1163344`", "`-20.1163344`", "—", "`-20.1163349`", "`-9.13e-07`"]
         - ["16", "64", "`-20.02426(8)`", "`-19.9387251`", "`-20.0242668`", "`-20.0242668`", "—", "`-20.0242684`", "`-4.17e-07`"]
-        - ["24", "1", "`-30.46084(8)`", "`-30.4605542`", "`-30.4608476`", "`-30.4608476`", "—", "`-30.4608477`", "`+3.26e-07`"]
-        - ["24", "8", "`-30.31627(5)`", "`-30.3043534`", "`-30.3162740`", "`-30.3162740`", "—", "`-30.3162748`", "`+1.64e-07`"]
-        - ["24", "64", "`-30.21953(6)`", "`-30.1382571`", "`-30.2195359`", "`-30.2195359`", "—", "`-30.2194468`", "`+7.88e-08`"]
+        - ["24", "1", "`-30.46084(8)`", "`-30.4605542`", "`-30.4608476`", "`-30.4608476`", "—", "`-30.4608477`", "`+3.25e-07`"]
+        - ["24", "8", "`-30.31627(5)`", "`-30.3043534`", "`-30.3162740`", "`-30.3162740`", "—", "`-30.3162750`", "`-2.90e-08`"]
+        - ["24", "64", "`-30.21953(6)`", "`-30.1382571`", "`-30.2195359`", "`-30.2195359`", "—", "`-30.2195374`", "`-1.36e-06`"]
         - ["32", "1", "`-40.65683(1)`", "`-40.6565452`", "`-40.6568313`", "`-40.6568313`", "—", "`-40.6568313`", "`-3.46e-07`"]
-        - ["32", "8", "`-40.50931(8)`", "`-40.4975798`", "`-40.5093167`", "`-40.5093167`", "—", "`-40.5093174`", "`+5.85e-07`"]
-        - ["32", "64", "`-40.41024(6)`", "`-40.3314910`", "`-40.4102435`", "`-40.4102435`", "—", "`-40.4098230`", "`+2.51e-06`"]
+        - ["32", "8", "`-40.50931(8)`", "`-40.4975798`", "`-40.5093167`", "`-40.5093167`", "—", "`-40.5093179`", "`+1.30e-07`"]
+        - ["32", "64", "`-40.41024(6)`", "`-40.3314910`", "`-40.4102435`", "`-40.4102435`", "—", "`-40.4102457`", "`+2.63e-07`"]
         - ["40", "1", "`-50.84854(5)`", "`-50.8485202`", "`-50.8488012`", "`-50.8488012`", "—", "`-50.8488013`", "`-2.56e-04`"]
-        - ["40", "8", "`-50.69954(7)`", "`-50.6879443`", "`-50.6995460`", "`-50.6995460`", "—", "`-50.6995464`", "`+5.67e-07`"]
-        - ["40", "64", "`-50.59907(2)`", "`-50.5219411`", "`-50.5990713`", "`-50.5990714`", "—", "`-50.5982721`", "`+6.43e-07`"]
+        - ["40", "8", "`-50.69954(7)`", "`-50.6879443`", "`-50.6995460`", "`-50.6995460`", "—", "`-50.6995472`", "`-2.19e-07`"]
+        - ["40", "64", "`-50.59907(2)`", "`-50.5219411`", "`-50.5990713`", "`-50.5990714`", "—", "`-50.5990727`", "`-6.77e-07`"]
 
   - divider: true
 

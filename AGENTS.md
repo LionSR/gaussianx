@@ -10,7 +10,7 @@ Packages form a five-layer directed acyclic graph verified by AST inspection in 
 
 | Layer | Packages | Permitted internal imports |
 |---|---|---|
-| Layer 0 (math engines) | `dynamics`, `geometry` (including `manifolds`), `group`, `lattice`, `quadrature`, `gaussian` (including `canonical`, `fock_slater`) | Standard library, JAX, NumPy, `fermix`, and Layer 0 siblings only. Zero imports from `vqs`, `transformations`, `operator`, `driver`, `fock`, `observable`, `models`, `tn`, or `ed`. |
+| Layer 0 (math engines) | `dynamics`, `results`, `geometry` (including `manifolds`), `group`, `lattice`, `quadrature`, `gaussian` (including `canonical`, `fock_slater`) | Standard library, JAX, NumPy, `fermix`, and Layer 0 siblings only. Zero imports from `vqs`, `transformations`, `operator`, `driver`, `fock`, `observable`, `models`, `tn`, or `ed`. |
 | Layer 1 (variational states and pullbacks) | `_state`, `transformations` (including `fock_unitary`), `vqs` (including `CanonicalSpinSlater`, `matter_backend`) | Layer 0 and Layer 1 (`vqs` may import `transformations`; zero top-level imports of `operator`, `driver`, `fock`, `observable`, `models`, `tn`, or `ed`). |
 | Layer 2 (operators and contractions) | `operator` (`terms`, `contraction`, analytic Hamiltonians, `fock_hubbard`) | Layers 0–2. |
 | Layer 3 (solvers, drivers, exact Fock, observables) | `solvers`, `minimizers/` (`lbfgs`, `riemannian`, `lcgs`), `driver/`, `fock/` (`spaces`, `compile`, `lift`, `solve`), `observable/`, `plotting` | Layers 0–3. `driver` must never import `fock`, `observable`, `models`, `tn`, or `ed`; `fock` must never import `driver`, `observable`, `models`, `tn`, or `ed`; `observable` must never import `models`, `tn`, or `ed`. |
@@ -46,6 +46,7 @@ Every convention in [NOTATION.md](NOTATION.md) is part of the scientific API. Ch
    - Check theorem statements, parameter regimes, counts, paper titles, arXiv identifiers, and numerical results directly against source files or freshly executed runs.
    - Distinguish analytical identities from numerical or variational approximations. A thermal Gibbs state and a Rényi-2 optimum at the same inverse temperature are generally distinct states.
    - For benchmark differences, use the [reproduction protocol](docs/benchmarks/protocol.md). Keep the stated settings as a baseline, try alternatives supported by the paper where useful, and distinguish inferred settings from open questions.
+   - In benchmark code, call `.checked()` on every `SolveResult` or `Minimum`, or, when a run is capped on purpose, store its `converged` flag or residual in the same row as the number.
 
 ## 3. JAX, PyTree, and numerical rules
 
@@ -61,12 +62,14 @@ Every convention in [NOTATION.md](NOTATION.md) is part of the scientific API. Ch
 
 - Never call `jax.config.update("jax_enable_x64", True)` or select a device at module import time. Scope 64-bit precision at call sites with `with jax.enable_x64():`.
 - Support CPU, CUDA, and ROCm backends: check `jax.default_backend() == "gpu"` so the same code runs across CUDA and ROCm, and accept `JAX_PLATFORMS` in `("cuda", "rocm", "gpu", "cpu")`.
-- Reuse JAX stdlib (`jax.scipy.linalg`, `jax.scipy.special`, `jax.lax`) and core or optional dependencies (`fermix>=0.2.0`, `optax`, `optimistix`, `lineax`, `diffrax`, `equinox`, `msgspec`, `quimb`, `lrux`) before implementing any new numerical kernel. Reuse Layer 0–3 primitives (`lattice`, `quadrature`, `geometry`, `minimizers`, `operator.contraction`, `observable.entanglement`, `observable.response`, `gaussian.metaplectic`).
+- Reuse JAX stdlib (`jax.scipy.linalg`, `jax.scipy.special`, `jax.lax`) and the core and optional dependencies declared in [pyproject.toml](pyproject.toml) (among them `fermix`, `optax`, `optimistix`, `lineax`, `diffrax`, `quimb` and `lrux`) before implementing any new numerical kernel, root finder, linear solver, optimizer, ODE stepper or PyTree helper. Reuse Layer 0–3 primitives (`lattice`, `quadrature`, `geometry`, `minimizers`, `operator.contraction`, `observable.entanglement`, `observable.response`, `gaussian.metaplectic`).
 - Tensor-network workflows (`gaussianx.tn`, `[tn]` extra) bridge directly to `quimb.tensor` (`MatrixProductState`, `MatrixProductOperator`, `DMRG2`, `compress`, `gate_split`); never reimplement generic MPS/MPO containers or DMRG solvers inside `gaussianx`. Only keep `gaussianx`-specific bridge layers (`sites`, `OperatorSum -> quimb MPO`, long-range `tdvp2_step`, Fishman–White Gaussian-to-MPS initialization, and non-Gaussian pullback/NGSMPS engines).
 
 ### Smooth differentiation, compiled loops, and memory
 
 - Avoid $1/(s_i - s_j)$ and $\sqrt{0}$ gradient singularities by using `geometry.tangent.safe_svd`, Daleckii–Krein `symmetric_function`, Golub–Pereyra masked solves, polynomial `z.real**2 + z.imag**2`, and $O(n^2)$-memory reverse-AD `gaussian.pfaffian.pf_and_adjugate`.
+- Do not write a time-evolution loop in a model or benchmark. Use `driver` for variational states, `fock.evolve` for a constant Hamiltonian in Fock space, and `dynamics.record_steps` for a custom step, non-uniform output times or noise.
+- A public function whose `lax.cond`, `scan` or `while_loop` bodies are closures recompiles on every call outside `jit`. Decorate it with `jax.jit`.
 - Write core minimizers and evolution loops (`minimizers.LBFGS`, `minimizers.RiemannianBB`, `minimizers.RiemannianArmijo`, `minimizers.RiemannianCG`, `minimizers.fermion_cayley_bb`, `minimizers.grassmann_rcg`, `models.qsk.optimize_chart_b`, `driver._loops`) with `jax.lax.while_loop` or `jax.lax.scan` and zero Python host-sync loops so callers can compose `jax.jit` and `jax.vmap`.
 - Manifold updates must preserve physical symmetries (particle–hole symmetry $\tau_x \Omega^* \tau_x = +\Omega$ and $G + \tau_x G^* \tau_x = I$ for paired fermions; symplectic purity $\Gamma_b \sigma \Gamma_b = \sigma$ via closed-form geodesic retractions for bosons) and guard Armijo steps with `isfinite` checks so GPU floating-point rounding cannot violate variational bounds.
 - `solver.run(..., donate=True)` is opt-in for exclusively owned states. Never donate leaves shared with another live state or Hamiltonian. Real imaginary-time trajectories should remain real for real inputs and couplings; complex dynamics may promote. Use `benchmarks/methods/memory.py` to audit staging and transfers, keeping in mind that XLA compiler byte counts report static buffer estimates and differ from runtime allocator peaks or vendor-library traces.
@@ -81,6 +84,7 @@ Every convention in [NOTATION.md](NOTATION.md) is part of the scientific API. Ch
 - Keep zero Python `SyntaxWarning`s: `python3 -W error -m py_compile` must pass on every source file.
 - Update `docs/` when adding public modules. A completed benchmark adds its own record under `docs/benchmarks/<topic>/` and edits no shared list ([Add a paper](docs/scripts/README.md#add-a-paper)).
 - Follow the [reproduction philosophy](docs/benchmarks/protocol.md#reproduction-philosophy) and [benchmark authoring guide](docs/scripts/README.md#benchmark-pages). Record each claim against the paper’s own references. Reuse the shared data, tags and templates for the ledger, queue and website.
+- Before a reproduction is merged, and again when its claims or data change, have it [audited](docs/benchmarks/protocol.md#independent-audit) by a person or agent that wrote neither the code nor the record. The auditor edits nothing; paste the returned `audit` block in the record and never refresh its digest without a new audit.
 
 ### Figures (`gaussianx.plotting`)
 
@@ -95,6 +99,7 @@ Every convention in [NOTATION.md](NOTATION.md) is part of the scientific API. Ch
 ### Running benchmarks (profile first, then scale)
 
 - **Time a small instance before scaling a stage.** Check that the kernel compiles once, is batched with `jax.vmap` / `jax.lax.scan` over trajectories, parameter points, and random starts, and neither loops in Python nor recompiles per parameter point. Fix the code before requesting more cores.
+- **Share compiled programs between processes.** When many processes run the same program, set `JAX_COMPILATION_CACHE_DIR` to a common directory: each process still traces, but only the first one compiles.
 - **Put general speedups in the library.** A faster kernel, a better algorithm, or a compile-once batched evaluation belongs in `src/gaussianx/` at the lowest layer where it is reusable, extends an existing primitive instead of duplicating it, and comes with a test. Only per-figure choices (job splitting, grids, sample counts) stay in the benchmark script; do not add a fast path that serves a single figure.
 - **Declare a scan once.** A benchmark states its `Config` and its grid of configs once, and `gaussianx.experiment.sweep(grid, compute)` is its only scan loop: every point is stored under its identity digest and never computed twice, so the script needs no stage cache, per-point checkpoint file, worker pool, or `--force` logic of its own. `shard=(i, n)` selects the points whose digest is `i` modulo `n`, so task `i` of a Slurm job array runs `script.py --shard $SLURM_ARRAY_TASK_ID n` into a shared run root, and the same script runs unchanged on a laptop or a GPU. Cost-only knobs (batch size, workers, checkpoint cadence) go in `Resources`; tables come from `table(runs)` / `records(runs)`, not from hand-written merge code.
 - **Match the job layout to the kernel.** `benchmarks/methods/cores.py` times generic kernels as threads, as separate processes, and as `jax.shard_map` devices. Measured on 48- and 72-core x86 nodes and V100/P100 GPUs with JAX 0.12 (December 2026): threads speed up large dense matmul (up to 25×) and matrix-free contractions (5–7×), dense `eigh` by at most 3.5×, and batched small kernels, scans, and Lanczos not at all; a node full of independent single-thread processes runs batched small kernels at 65–99% efficiency but memory-bound kernels at 16–45%; `shard_map` scales over GPUs (1.76× on two) and gives nothing over CPU devices. A sweep of small problems therefore takes one single-thread process per shard, and large dense kernels take a few threaded workers or a GPU.
@@ -110,19 +115,26 @@ Run these checks before committing or updating a pull request:
 # 1. Zero invalid escape sequences or SyntaxWarnings
 .venv/bin/python -W error -m py_compile $(find src/gaussianx -name '*.py')
 
-# 2. Lint (syntax, undefined names, unused variables; package re-exports allowed)
-uvx ruff check --target-version py312 --select E9,F --ignore F401 src/gaussianx test examples
+# 2. Lint (rules in pyproject.toml)
+uvx ruff check src test examples benchmarks
 
 # 3. Fast test tier, as run on pull requests (includes DAG, PyTree, and smooth-AD contracts).
 #    Mark a test `@pytest.mark.slow` when it takes more than about ten seconds; main and the
 #    nightly run execute the full suite (`pytest -q`).
 .venv/bin/python -m pytest -q -m "not slow"
 
-# 4. Documentation site build (mkdocstrings + mkdocs-jupyter + gen_ref_pages + MathJax)
-uv run --no-project --python 3.14 --with-editable '.[docs]' \
-    mkdocs build --strict -d /tmp/gaussianx-docs-check
+# 4. Adapters to quimb, NetKet and QuSpin, after a change to `tn/` or `ed/`
+#    (needs the `tn`, `ed` and `quspin` extras; CI runs these nightly, not on pull requests).
+.venv/bin/python -m pytest -q test/tn test/ed
 
-# 5. Optional: memory staging and donation check (CPU or GPU)
+# 5. Documentation: benchmark records, diagrams and site, as in the Docs workflow
+#    (needs the `docs` extra; the browser checks are in docs/scripts/README.md).
+.venv/bin/python -m unittest discover -s docs/scripts -p 'test_benchmark*.py'
+.venv/bin/python docs/scripts/benchmark_pages.py --check
+.venv/bin/python docs/scripts/render_diagrams.py --check
+.venv/bin/mkdocs build --strict -d /tmp/gaussianx-docs-check
+
+# 6. Optional: memory staging and donation check (CPU or GPU)
 .venv/bin/python benchmarks/methods/memory.py
 JAX_PLATFORMS=cuda .venv/bin/python benchmarks/methods/memory.py
 ```
@@ -131,14 +143,13 @@ JAX_PLATFORMS=cuda .venv/bin/python benchmarks/methods/memory.py
 
 At the end of every major wave of new models or benchmarks, run a structured cleanup pass to consolidate shared primitives:
 
-1. **Unify before adding:** Inspect `src/gaussianx/models/` for repeated mathematical primitives (manifold retractions, Cayley/geodesic steps, L-BFGS/Krylov loops, Ramsey overlap pipelines, recoil operators, symmetry projections) and hoist shared kernels into Layers 0–3 (`geometry`, `gaussian`, `transformations`, `operator`, `minimizers`, `observable`).
-2. **Avoid reinventing numerical libraries:** Check JAX stdlib (`jax.scipy.linalg`, `jax.scipy.special`, `jax.lax`) and mature dependencies (`fermix>=0.2.0`, `optax`, `optimistix`, `lineax`, `diffrax`, `equinox`, `msgspec`, `quimb`, `lrux`) before implementing any new kernel, and replace custom root finders, linear solvers, optimizers, ODE steppers, or PyTree helpers with them or with existing Layer 0–3 gaussianx primitives.
-3. **Promote reusable benchmark code:** Move reusable benchmark helpers (Hamiltonian builders, analytical baselines, correlation, conductance, and entropy post-processors) out of `benchmarks/` into `src/gaussianx/`.
-4. **Profile and match HPC hardware:** Benchmark wall time and memory before scaling (`CPU` vs `V100`/`P100` vs `MI300A`). Cancel redundant or queue-blocked runs and route jobs to the fastest available hardware for their linear-algebra profile (dense $O(n^3)$ Pfaffians and large-batch QSK on GPU/APU; moderate-size parallel scans on idle multi-core CPU nodes).
-5. **Keep every page self-contained and direct:** Audit user guides, benchmark pages, and API docstrings so each page states the physical system, ansatz, regime of validity, and comparison limits cleanly without promotional language.
+1. **Unify the models:** Inspect `src/gaussianx/models/` for repeated mathematical primitives (manifold retractions, Cayley/geodesic steps, L-BFGS/Krylov loops, Ramsey overlap pipelines, recoil operators, symmetry projections) and for kernels that the [reuse rule](#precision-devices-and-dependencies) already covers. Hoist the shared ones into Layers 0–3.
+2. **Empty the benchmarks of library code:** Apply the [directory roles](#1-package-layering-and-directory-boundaries) to Hamiltonian builders, analytical baselines, and correlation, conductance, and entropy post-processors.
+3. **Profile and match HPC hardware:** Benchmark wall time and memory before scaling (`CPU` vs `V100`/`P100` vs `MI300A`). Cancel redundant or queue-blocked runs and route jobs to the fastest available hardware for their linear-algebra profile (dense $O(n^3)$ Pfaffians and large-batch QSK on GPU/APU; moderate-size parallel scans on idle multi-core CPU nodes).
+4. **Keep every page self-contained and direct:** Audit user guides, benchmark pages, and API docstrings so each page states the physical system, ansatz, regime of validity, and comparison limits cleanly without promotional language.
 
 ## 7. Project scope and migration history
 
 - Neural tensor networks (`FeedforwardTNS`) and Rényi VMC live in separate repositories. Cross-benchmarks compare matched Hamiltonians, boundary conditions, units, and observables without adding a runtime dependency.
 - Optional tensor-network and external exact-diagonalization adapters (`gaussianx.tn` via `gaussianx[tn]`, `gaussianx.ed` via `gaussianx[ed]` / `gaussianx[quspin]`) must remain optional extras with deferred third-party imports and zero top-level imports in the core package.
-- The distribution name is `gaussianx`, imported as `gaussianx`. Direct module paths live under `gaussianx.{gaussian,models,observable,geometry,group,transformations,vqs,operator,driver,minimizers,fock,experiment,tn,ed}`; see [docs/README.md#import-guide](docs/README.md#import-guide) for the complete module table.
+- The distribution name is `gaussianx`, imported as `gaussianx`. The table in [section 1](#1-package-layering-and-directory-boundaries) names the packages; the [API reference](https://sirui-lu.com/gaussianx/reference/gaussianx/) lists every module.

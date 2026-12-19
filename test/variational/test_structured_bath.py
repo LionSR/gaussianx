@@ -7,7 +7,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from gaussianx import quadrature
+from gaussianx import fock, lattice, operator, quadrature
 from gaussianx.models import structured_bath as sb
 
 
@@ -18,8 +18,8 @@ def test_self_energy_symmetries_and_bz_agreement():
         g = 0.7
 
         # 1D BZ comparison (N = 2048)
-        k1 = jnp.linspace(-jnp.pi, jnp.pi, 2048, endpoint=False)
-        w1 = sb.bath_dispersion_1d(k1, J=J)
+        k1 = 2.0 * jnp.pi * jnp.arange(2048) / 2048
+        w1 = lattice.dispersion_cubic((2048,), J=J)
         for r1 in (0, 1, 2, 4):
             for z in (-3.2 + 0.05j, -0.8 + 0.15j, 1.1 + 0.2j, 3.5 + 0.02j):
                 bz = (g**2) * jnp.mean(jnp.exp(1.0j * k1 * r1) / (z - w1))
@@ -173,6 +173,18 @@ def test_filon_cosine_is_exact_for_linear_panels_and_stable_at_large_t():
     )
 
 
+@pytest.mark.parametrize("n", [40, 41])
+@pytest.mark.parametrize("grid", [quadrature.sinc_dvr, quadrature.sine_dvr])
+def test_parity_eigenstates_of_the_harmonic_oscillator(grid, n):
+    """Energies are i + 1/2, parities alternate, and <0|d/dx|1> = 1/sqrt(2)."""
+    with jax.enable_x64():
+        x, minus_d2, ddx = grid(n, 8.0)
+        energies, states = quadrature.parity_eigh(jnp.asarray(0.5 * minus_d2 + np.diag(0.5 * x**2)), 5)
+        np.testing.assert_allclose(energies, np.arange(5) + 0.5, atol=1e-9)
+        np.testing.assert_allclose(states[::-1], states * (-1.0) ** np.arange(5), atol=1e-12)
+        np.testing.assert_allclose(abs(states[:, 0] @ ddx @ states[:, 1]), np.sqrt(0.5), atol=1e-9)
+
+
 def test_four_emitter_bath_loss_matches_lattice_and_decays_monotonically():
     """Lossy subradiant amplitude: unit norm at t=0, lattice agreement, and no quadrature ripple."""
     with jax.enable_x64():
@@ -222,49 +234,56 @@ def test_emitter_batch_matches_single_runs_with_padding():
         np.testing.assert_allclose(amplitudes, jnp.stack(expected), atol=1e-13)
 
 
+def _fock_evolution(shape, emitters, t_grid, cutoff):
+    """Emitter populations and final bath occupations of the many-body Hamiltonian on `SpinFock x BosonFock`."""
+    n_e, n_b = emitters.n_emitters, shape[0] * shape[1]
+    space = fock.ProductSpace((fock.SpinFock(n_e), fock.BosonFock(n_b, cutoff, total_cutoff=True)))
+    sx, sy, sz = jnp.array([[0, 1], [1, 0]]), jnp.array([[0, -1j], [1j, 0]]), jnp.diag(jnp.array([1.0, -1.0]))
+
+    def spin(j, op):
+        return operator.local_spin_word(jnp.array([[j]]), op[None, None], jnp.ones(1))
+
+    # A periodic axis of length two has two bonds between its sites, as in -2J cos(k).
+    hopping = lattice.rectangular_hopping(shape, pbc=True, double_bonds=True)
+    H = operator.factor_word(1, operator.boson_quadratic_word(hopping), sector=space.sector)
+    for j, (x, y) in enumerate(emitters.positions):
+        # g (a sigma_eg + h.c.) = (g / 2)(x sigma_x - p sigma_y); Delta sigma_ee = (Delta / 2)(1 + sigma_z)
+        field = jnp.zeros(2 * n_b).at[x * shape[1] + y].set(0.5 * emitters.couplings[j])
+        H = H + operator.product_word((spin(j, sx), operator.boson_linear_word(field)))
+        H = H + operator.product_word((spin(j, sy), operator.boson_linear_word(jnp.roll(-field, n_b))))
+        H = H + operator.product_word((spin(j, sz), None), 0.5 * emitters.detunings[j])
+    # Spin up is the excited state: emitter j excited alone clears bit j of the all-down index.
+    excited = 2**n_e - 1 - 2 ** (n_e - 1 - np.arange(n_e))
+    psi0 = jnp.zeros(space.dim, complex).reshape(2**n_e, -1).at[excited, 0].set(emitters.initial_amplitudes)
+    psi = fock.evolve(fock.compile_operator(H, space), psi0.ravel(), t_grid).reshape(len(t_grid), 2**n_e, -1)
+    prob = jnp.abs(psi) ** 2
+    up = 1 - (np.arange(2**n_e)[:, None] >> np.arange(n_e)[::-1] & 1)
+    return prob.sum(axis=2) @ up, (prob[-1].sum(axis=0) @ space.factors[1].occupations).reshape(shape)
+
+
 def test_exact_fock_crosscheck_2x2_and_3x3():
-    """Exact 2x2 and 3x3 single- and two-emitter dynamics match `gaussianx.fock.ProductSpace` to < 1e-12."""
+    """Single-excitation dynamics on 2x2 and 3x3 lattices match the many-body evolution in `gaussianx.fock`."""
     with jax.enable_x64():
         t_grid = jnp.linspace(0.0, 4.0, 21)
-
-        # Case 1: 1 emitter on 2x2 lattice (rk4, gl4, krylov vs exact fock)
-        cfg1 = sb.EmitterConfig(
+        one = sb.EmitterConfig(
             positions=((0, 0),),
             detunings=jnp.array([-0.7]),
             couplings=jnp.array([0.65]),
             initial_amplitudes=jnp.array([1.0 + 0.0j]),
         )
-        fock_pops1, fock_bath1 = sb.exact_fock_emitter_bath_check(
-            2, 2, ((0, 0),), -0.7, 0.65, [1.0], t_grid, J=1.0, boson_cutoff=2
-        )
-        for method, dt_m in (("rk4", 0.002), ("gl4", 0.005), ("krylov", 0.05)):
-            res = sb.evolve_emitters_2d_lattice(cfg1, 2, 2, t_grid, J=1.0, method=method, dt=dt_m)
-            np.testing.assert_allclose(res.emitter_populations, fock_pops1, atol=1e-12)
-            np.testing.assert_allclose(jnp.abs(res.final_bath_real) ** 2, fock_bath1, atol=1e-12)
-            np.testing.assert_allclose(res.norm_history, 1.0, atol=1e-13)
-
-        # Split-step converges cleanly and conserves norm to machine precision
-        res_ss = sb.evolve_emitters_2d_lattice(
-            cfg1, 2, 2, t_grid, J=1.0, method="split_step", dt=0.002
-        )
-        np.testing.assert_allclose(res_ss.emitter_populations, fock_pops1, atol=1e-6)
-        np.testing.assert_allclose(res_ss.norm_history, 1.0, atol=1e-13)
-
-        # Case 2: 2 emitters in complex superposition on 3x3 lattice vs exact fock (dim = 4 * 10 = 40)
-        amps2 = np.array([1.0, -1.0j]) / np.sqrt(2.0)
-        cfg2 = sb.EmitterConfig(
+        two = sb.EmitterConfig(
             positions=((0, 0), (1, 2)),
             detunings=jnp.array([0.2, 0.2]),
             couplings=jnp.array([0.45, 0.45]),
-            initial_amplitudes=jnp.asarray(amps2),
+            initial_amplitudes=jnp.array([1.0, -1.0j]) / np.sqrt(2.0),
         )
-        fock_pops2, fock_bath2 = sb.exact_fock_emitter_bath_check(
-            3, 3, ((0, 0), (1, 2)), 0.2, 0.45, amps2, t_grid, J=1.0, boson_cutoff=1
-        )
-        res2 = sb.evolve_emitters_2d_lattice(cfg2, 3, 3, t_grid, J=1.0, method="krylov", dt=0.05)
-        np.testing.assert_allclose(res2.emitter_populations, fock_pops2, atol=1e-12)
-        np.testing.assert_allclose(jnp.abs(res2.final_bath_real) ** 2, fock_bath2, atol=1e-12)
-        np.testing.assert_allclose(res2.norm_history, 1.0, atol=1e-13)
+        for cfg, shape, cutoff in ((one, (2, 2), 2), (two, (3, 3), 1)):
+            pops, bath = _fock_evolution(shape, cfg, t_grid, cutoff)
+            for method, dt, atol in (("krylov", 0.05, 1e-12), ("split_step", 0.002, 1e-6)):
+                res = sb.evolve_emitters_2d_lattice(cfg, *shape, t_grid, method=method, dt=dt)
+                np.testing.assert_allclose(res.emitter_populations, pops, atol=atol)
+                np.testing.assert_allclose(jnp.abs(res.final_bath_real) ** 2, bath, atol=atol)
+                np.testing.assert_allclose(res.norm_history, 1.0, atol=1e-13)
 
 
 def test_van_hove_directional_emission_and_four_emitter_subradiance():

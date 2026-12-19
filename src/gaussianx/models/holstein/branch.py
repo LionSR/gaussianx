@@ -13,7 +13,7 @@ from typing import Literal
 
 import jax
 
-from ... import dynamics, solvers
+from ... import solvers
 from . import two_sublattice as two
 from .model import Model
 
@@ -58,7 +58,7 @@ def root(
     coordinate: Coordinate = "filling",
     atol: float = 1e-11,
     raw_atol: float = 1e-9,
-    max_steps: int = 35,
+    max_steps: int = 100,
 ) -> tuple[Root, dict[str, float]]:
     r"""Continue `(state, mu)` to a stationary root with one scalar coordinate held at `target`.
 
@@ -69,7 +69,9 @@ def root(
     $\lambda$-gradient residual to lie within `raw_atol`, and (at $T = 0$) the
     fermion gap to exceed `raw_atol`. Returns `(root, measurements)` with the
     Newton iteration count stored under `'steps'`, and raises `RuntimeError` if
-    the search or any validity check fails.
+    the search or any validity check fails. A search usually takes about 10
+    steps, but several times as many where two branches meet and the
+    equations are nearly singular.
     """
     x, steps = solvers.root(
         _EQUATIONS[coordinate], x, model, T, target, atol=atol, max_steps=max_steps
@@ -108,7 +110,9 @@ def warm_start(
     it also tests whether a small seeded order grows or decays. Pass the
     returned state to `root` to converge to a stationary point.
     """
-    return dynamics.fixed_point(two.correction, state, 0.6, 0.0, steps, model, T, mu)[0]
+    return solvers.damped_iteration(
+        two.correction, state, model, T, mu, mixing=0.6, tol=0.0, max_steps=steps
+    ).value
 
 
 def follow(

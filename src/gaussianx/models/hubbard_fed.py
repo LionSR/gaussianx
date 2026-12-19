@@ -36,7 +36,7 @@ from jax import Array
 import numpy as np
 
 from ..gaussian import pfaffian, transition
-from ..lattice import PeriodicLattice
+from ..lattice import PeriodicLattice, rectangular_hopping
 from ..minimizers.lcgs import solve_generalized_eigen
 from ..operator.terms import OperatorSum, fermion_density_density_word, fermion_quadratic_word
 from ..vqs.gaussian_sum import (
@@ -44,10 +44,9 @@ from ..vqs.gaussian_sum import (
     SymmetryProjectedState,
     project_su2_spin,
     space_group_irrep,
-    wigner_small_d,
+    su2_spin_grid,
 )
 from ..vqs.slater import SpinSlater
-from ..quadrature import QuadratureGrid
 
 
 # ---------------------------------------------------------------------------
@@ -69,19 +68,14 @@ class HubbardFEDSpec:
     def n_sites(self) -> int:
         return self.Lx * self.Ly
 
-    def hopping_matrix_np(self) -> np.ndarray:
-        """Single-spin `(N, N)` tight-binding matrix $t_{ij}$ with $-t$ on nearest-neighbor bonds."""
-        # A length-1 axis carries no bond here (`hypercube` would wrap it onto the diagonal); L = 2 bonds count twice.
-        dims = tuple(L for L in (self.Lx, self.Ly) if L > 1)
-        if not dims:
-            return np.zeros((1, 1), dtype=np.float64)
-        with jax.enable_x64():
-            return np.array(PeriodicLattice.hypercube(dims).hopping_matrix(float(self.t)), dtype=np.float64)
+    def hopping_matrix(self) -> Array:
+        """Single-spin `(N, N)` matrix $-t$ per nearest-neighbor bond; the two bonds of a length-two axis both count."""
+        return rectangular_hopping((self.Lx, self.Ly), float(self.t), pbc=True, double_bonds=True)
 
     def as_spinorbital_operator(self) -> OperatorSum:
         r"""Build $2N$-mode spin-orbital `OperatorSum` in canonical $(\downarrow, \uparrow)$ ordering."""
         N = self.n_sites
-        h1 = self.hopping_matrix_np()
+        h1 = np.asarray(self.hopping_matrix())
         h_2n = np.zeros((2 * N, 2 * N), dtype=np.float64)
         h_2n[:N, :N] = h1
         h_2n[N:, N:] = h1
@@ -172,38 +166,7 @@ def build_su2_space_table(
     perm_weights: Array | None = None,
 ) -> dict[str, Array]:
     r"""Precompute spin-rotation coefficients `(r_dd, r_du, r_ud, r_uu)`, spatial `perms`, and combined `weights`."""
-    gl = QuadratureGrid.gauss_legendre(int(n_beta), -1.0, 1.0)
-    betas = np.arccos(np.clip(gl.nodes, -1.0, 1.0))
-    d_mk = wigner_small_d(float(S), float(M), float(K), betas)
-    wb = 0.5 * (2.0 * float(S) + 1.0) * gl.weights * d_mk
-
-    if n_alpha == 1:
-        alphas = np.array([0.0])
-        wa = np.array([1.0 + 0.0j])
-    else:
-        ga = QuadratureGrid.uniform_midpoint(int(n_alpha), 0.0, 2.0 * math.pi)
-        alphas = ga.nodes
-        wa = (ga.weights / (2.0 * math.pi)) * np.exp(1j * float(M) * alphas)
-
-    if n_gamma == 1:
-        gammas = np.array([0.0])
-        wg = np.array([1.0 + 0.0j])
-    else:
-        gg = QuadratureGrid.uniform_midpoint(int(n_gamma), 0.0, 2.0 * math.pi)
-        gammas = gg.nodes
-        wg = (gg.weights / (2.0 * math.pi)) * np.exp(1j * float(K) * gammas)
-
-    a_g, b_g, g_g = np.meshgrid(alphas, betas, gammas, indexing="ij")
-    wa_g, wb_g, wg_g = np.meshgrid(wa, wb, wg, indexing="ij")
-    a_f, b_f, g_f = a_g.ravel(), b_g.ravel(), g_g.ravel()
-    w_spin = (wa_g * wb_g * wg_g).ravel()
-
-    cb = np.cos(0.5 * b_f)
-    sb = np.sin(0.5 * b_f)
-    r_dd = np.exp(0.5j * (a_f + g_f)) * cb
-    r_du = np.exp(0.5j * (a_f - g_f)) * sb
-    r_ud = -np.exp(-0.5j * (a_f - g_f)) * sb
-    r_uu = np.exp(-0.5j * (a_f + g_f)) * cb
+    (r_dd, r_du, r_ud, r_uu), w_spin = su2_spin_grid(S, M, K, n_beta=n_beta, n_alpha=n_alpha, n_gamma=n_gamma)
 
     if perms is None:
         p_arr = np.arange(n_sites, dtype=np.int32)[None, :]
@@ -545,15 +508,15 @@ def greedy_fed_hubbard(
     weights = table["weights"]
 
     # Build tight-binding eigenbasis + staggered Neel seed for initial determinant
-    h1 = spec.hopping_matrix_np()
+    h1 = np.asarray(spec.hopping_matrix())
     h1_j = jnp.asarray(h1, dtype=jnp.complex128)
     U_val_j = jnp.asarray(float(spec.U), dtype=jnp.float64)
+    eta = PeriodicLattice.hypercube((spec.Lx, spec.Ly)).sublattice_signs()
     rng = np.random.default_rng(seed)
     k_up = int(round(0.5 * (Ne + 2 * M)))
     k_dn = Ne - k_up
 
     def _random_seed_orbitals(step_idx: int) -> tuple[np.ndarray, ...]:
-        eta = np.array([1.0 if ((x + y) % 2 == 0) else -1.0 for x in range(spec.Lx) for y in range(spec.Ly)])
         if ansatz == "uhf":
             stag = spec.U * (0.42 if step_idx == 0 else rng.uniform(0.20, 0.55))
             noise_dn = rng.normal(0.0, 0.15 * (1.0 + 0.5 * (step_idx > 0)), size=(N, N))
@@ -583,6 +546,7 @@ def greedy_fed_hubbard(
     S_prev = np.zeros((0, 0), dtype=np.complex128)
     H_prev = np.zeros((0, 0), dtype=np.complex128)
     energies: list[float] = []
+    converged: list[bool] = []
     coeffs_cur = np.ones((1,), dtype=np.complex128)
     seed_dtype = jnp.complex128 if complex_orbitals else jnp.float64
 
@@ -634,6 +598,8 @@ def greedy_fed_hubbard(
             return v_f, g_np
 
         x0 = np.zeros(n_vars, dtype=np.float64)
+        # Kept on SciPy: `minimizers.lbfgs` reaches comparable energies, neither consistently lower, in 1.1-1.5x the
+        # wall time (4x4, Ne = 14 and 16, one determinant, four seeds each, CPU).
         res = minimize(
             _scipy_fg,
             x0,
@@ -677,11 +643,13 @@ def greedy_fed_hubbard(
 
         U_list.append(U_opt)
         energies.append(e_step)
+        converged.append(bool(res.success))
 
     return {
         "orbitals": jnp.asarray(np.stack(U_list, axis=0), dtype=jnp.complex128),
         "coeffs": jnp.asarray(coeffs_cur, dtype=jnp.complex128),
         "energies": np.asarray(energies, dtype=np.float64),
+        "converged": np.asarray(converged),
         "S_proj": S_prev,
         "H_proj": H_prev,
         "table": table,

@@ -149,12 +149,12 @@ def verify(
             checked = jnp.array(CHECKED)
             best = ising.renyi2_lbfgs_free_energy(
                 chain, checked, gtol=1e-11, max_steps=5000
-            )
-            worst["renyi: largest L-BFGS gradient"] = float(best.gradient.max())
+            ).checked()
+            worst["renyi: largest L-BFGS gradient"] = float(max(best.residual))
             compare(
                 "renyi: free energy against L-BFGS over 2^L weights",
                 _renyi_jit(chain, checked),
-                {"free_energy": best.value},
+                {"free_energy": best.objective},
             )
 
     return pd.Series(worst)

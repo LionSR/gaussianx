@@ -10,7 +10,7 @@ Builds linear combinations of Gaussians (LCG) bosonic states, Gaussian CPTP chan
 homodyne conditional dynamics, Algorithm 1 rejection sampling, and exact Fourier-convolved
 GKP Pauli readout on top of `gaussianx.gaussian.wigner` (`wigner_eval`,
 `gaussian_cptp_channel`, `squeezed_covariance_blocks`, `pair_overlap_dense`) and
-`gaussianx.models.wigner_vmg.fock_wigner_1mode`.
+`qutip.wigner`.
 
 Run locally (M1 Ultra CPU, cached under data_2103/):
     OMP_NUM_THREADS=2 PYTHONPATH=src python benchmarks/lcgs_boson/reproduce_2103_05530.py
@@ -34,14 +34,12 @@ import matplotlib as mpl
 import matplotlib.patches as mpatches
 import matplotlib.pyplot as plt
 import numpy as np
+import qutip
 from scipy.linalg import expm
 from scipy.special import comb
 
 from gaussianx.gaussian import wigner as gx_wigner
-from gaussianx.models.wigner_vmg import fock_wigner_1mode
 from gaussianx.plotting import savepdf
-
-jax.config.update("jax_enable_x64", True)
 
 HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_2103"
@@ -680,7 +678,7 @@ def run_fig7(force: bool = False):
             psi_bs = _apply_bs_fock(np.outer(cat_f, cat_f).astype(np.complex128), 0.25 * math.pi, 0.0)
             rho1 = psi_bs @ psi_bs.conj().T
             rho1_l = sum(K @ rho1 @ K.conj().T for K in Ks)
-            W_fock = fock_wigner_1mode(rho1_l, q_grid, p_grid)
+            W_fock = qutip.wigner(qutip.Qobj(rho1_l), q_grid, p_grid, g=math.sqrt(2.0))
             out[f"W_fock_{idx}"] = W_fock
             out[f"tr_fock_{idx}"] = np.array(float(np.real(np.trace(rho1_l))))
         data = out
@@ -789,7 +787,7 @@ def run_fig8(force: bool = False):
                 u1 = K1 @ phi1
                 rho_out += np.outer(u1, u1.conj())
         rho_out /= np.real(np.trace(rho_out))
-        W_fock = math.pi * fock_wigner_1mode(rho_out, grid_q, grid_q)
+        W_fock = math.pi * qutip.wigner(qutip.Qobj(rho_out), grid_q, grid_q, g=math.sqrt(2.0))
         data = {"grid_u": grid_u, "W_lcg": W_lcg, "W_fock": W_fock}
         np.savez(cache, **data)
 
@@ -1671,6 +1669,7 @@ def run_fig17(force: bool = False, cluster: bool = False):
     )
 
 
+@jax.enable_x64()
 def main():
     parser = argparse.ArgumentParser(description="Reproduce all numerical figures & Table I of arXiv:2103.05530.")
     parser.add_argument("--force", action="store_true", help="Recompute cached data files.")
