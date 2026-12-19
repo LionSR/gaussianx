@@ -110,16 +110,16 @@ Choose a task to see what the paper reports and what still needs checking. You c
     **Convention** Compare the profile along the published path, returning along the diagonal. The per-u Néel axis fit to the digitized Figs. 10 and 11 is tracked by kraus-axis-digitized; once its data and script are committed, check the axial points and the Fig. 11 peak S(π,π) against them.
 
 - [ ] **[Wahl, Haßler, Tu, Cirac & Schuch (2014) · Fig. 2](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-2)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wahl-bulk)<br>
-    **Partial** **System size** Compare the axial and diagonal slopes with the smaller grid at matching separations.
+     Compare the axial and diagonal slopes with the paper's exponent and check them against the other grid sizes.
 
 - [ ] **[Wahl, Haßler, Tu, Cirac & Schuch (2014) · Fig. 5](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-5)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wahl-disorder)<br>
-    **Partial** **Sampling** Fit an exponential plus a constant and compare the extrapolated value with the paper.
+     Fit an exponential plus a constant and compare the extrapolated value with the paper.
 
 - [ ] **[Wahl, Haßler, Tu, Cirac & Schuch (2014) · Fig. 9](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-9)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wahl-entropy)<br>
-    **Partial** **System size** Fit the area-law coefficient at evenly spaced circumferences.
+     Fit the area-law coefficient at evenly spaced circumferences.
 
 - [ ] **[Wahl, Haßler, Tu, Cirac & Schuch (2014) · Fig. 10](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-10)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wahl-edge)<br>
-    **Partial** **System size** Compare the long-distance slopes after normalizing each inverse Fourier transform.
+     Compare the long-distance slopes after normalizing each inverse Fourier transform.
 
 - [ ] **[González-Tudela & Cirac (2017), long paper · Figs. 13(a,c), 14(b)](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/gonzalez_tudela_2017_structured_bath/#pra-fig-13)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-gonzalez-tudela-lattice)<br>
     **Partial** Repeat the lattice runs on a larger lattice. Compare the ripples of Fig. 13(a) and the rate ratio of Fig. 14(b) at the weakest coupling. [**Partial**](https://github.com/LionSR/gaussianx/pull/168)

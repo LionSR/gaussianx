@@ -398,11 +398,11 @@ runs:
     refs: [1405-fig2]
     needs: compute
     target:
-      lattice: { measurement: bulk, side: paper }
+      lattice: 2,000 × 2,000
     baseline:
-      lattice: { measurement: bulk, side: local }
+      lattice: 2,000 × 2,000, with 500, 1,000 and 4,000 as convergence checks
     observables: [bulk correlation decay]
-    compare: Compare the axial and diagonal slopes with the smaller grid at matching separations.
+    compare: Compare the axial and diagonal slopes with the paper's exponent and check them against the other grid sizes.
 
   wahl-disorder:
     group: resolution
@@ -412,10 +412,10 @@ runs:
     needs: compute
     target:
       largest_lattice: 100 × 100
-      disorder_samples_per_size: { measurement: disorder, side: paper }
+      disorder_samples_per_size: 225
     baseline:
-      largest_lattice: 60 × 60
-      disorder_samples_per_size: { measurement: disorder, side: local }
+      largest_lattice: 100 × 100
+      disorder_samples_per_size: 225
     observables: [flat-band gap]
     compare: Fit an exponential plus a constant and compare the extrapolated value with the paper.
 
@@ -426,11 +426,13 @@ runs:
     refs: [1405-fig9]
     needs: compute
     target:
-      max_circumference_sites: { measurement: circumference, side: paper }
+      max_circumference_sites: 4600
       fit_start_sites: 4000
       fit_points: 31
     baseline:
-      max_circumference_sites: 500
+      max_circumference_sites: 4600
+      fit_start_sites: 4000
+      fit_points: 31
     observables: [von Neumann entropy, Rényi-0 entropy]
     compare: Fit the area-law coefficient at evenly spaced circumferences.
 
@@ -441,9 +443,9 @@ runs:
     refs: [1405-fig10]
     needs: compute
     target:
-      boundary_sites: { measurement: boundary, side: paper }
+      boundary_sites: "20,000"
     baseline:
-      boundary_sites: { measurement: boundary, side: local }
+      boundary_sites: "20,000"
     observables: [boundary hopping]
     compare: Compare the long-distance slopes after normalizing each inverse Fourier transform.
 
