@@ -239,11 +239,14 @@ def d4_solve_ground(
     *,
     parity_sign: int = 1,
     tol: float = 1e-6,
-    max_steps: int = 200,
+    max_steps: int = 4000,
 ) -> tuple[kp.D4BlockFermionState, dict]:
-    """Fixed-parity D4 ground state (`kp.solve_d4_ground`) with the per-orbit observables used by the figures."""
+    """Fixed-parity D4 ground state (`kp.solve_d4_ground`) with the per-orbit observables used by the figures.
+
+    Raises if the solve does not reach `tol`: no figure uses an unconverged state.
+    """
     H = kp.sc_kondo_square_2d_d4(geom.L, U, J, fixed_parity=parity_sign)
-    state = kp.solve_d4_ground(H, init, tol=tol, max_steps=max_steps).state
+    state = kp.solve_d4_ground(H, init, tol=tol, max_steps=max_steps, raise_on_unconverged=True).state
     E, Delta_orb, chi_orb, sum_chi, mz = _d4_observables(H, state)
     Delta_orb = np.asarray(Delta_orb).real
     if Delta_orb[geom.n_orb // 2] < 0.0:
@@ -821,15 +824,15 @@ def fig1_chain_unit(N: int, U: float, J_curve) -> list[dict]:
     c1 = N // 2
     H0 = kp.sc_kondo_chain(N, U, 0.0)
     d_s, s_s = kp.bcs_parity_seeds(H0.h_bath, U, c1, pi_shift_even=False, pi_shift_odd=True)
-    rb = kp.solve_parity_ground(H0, d_s, tol=1e-6, max_steps=160)
+    rb = kp.solve_parity_ground(H0, d_s, tol=1e-6, max_steps=4000, raise_on_unconverged=True)
     Delta = float(np.mean(np.abs(np.asarray(H0.pairing_profile(rb.state))[c1 // 2 - 2 : c1 // 2 + 3])))
 
     def scan(J_grid) -> tuple[list[float], list[float]]:
         st_d, st_s, E_d, E_s = rb.state, s_s, [], []
         for J in J_grid:
             H = kp.sc_kondo_chain(N, U, float(J))
-            st_d = kp.solve_parity_ground(H, st_d, tol=1e-6, max_steps=140).state
-            st_s = kp.solve_parity_ground(H, st_s, tol=1e-6, max_steps=140).state
+            st_d = kp.solve_parity_ground(H, st_d, tol=1e-6, max_steps=4000, raise_on_unconverged=True).state
+            st_s = kp.solve_parity_ground(H, st_s, tol=1e-6, max_steps=4000, raise_on_unconverged=True).state
             E_d.append(float(H.energy(st_d)))
             E_s.append(float(H.energy(st_s)))
         return E_d, E_s
@@ -848,20 +851,20 @@ def fig1_square_unit(d4: kp.D4SquareGeometry, U: float, curve: bool) -> list[dic
     """2D D4 lattice at one U: the full (E_s - E_d)/Delta curve if `curve`, else J_c from a 5-point grid."""
     sd, ss = kp.d4_bcs_parity_seeds(kp.sc_kondo_square_2d_d4(d4.L, U, 0.0))
     if curve:
-        _, info0 = d4_solve_ground(d4, U, 0.0, sd, parity_sign=1, tol=1e-6, max_steps=100)
+        _, info0 = d4_solve_ground(d4, U, 0.0, sd, parity_sign=1, tol=1e-6)
         J_grid = np.array([0.4, 0.8, 1.2, 1.6, 2.0, 2.4, 2.8, 3.2, 3.6, 4.0, 4.4, 4.8, 5.4, 6.0])
-        E_d = [d4_solve_ground(d4, U, float(J), sd, parity_sign=1, tol=1e-6, max_steps=120)[1]["E"] for J in J_grid]
-        E_s = [d4_solve_ground(d4, U, float(J), ss, parity_sign=-1, tol=1e-6, max_steps=120)[1]["E"] for J in J_grid]
+        E_d = [d4_solve_ground(d4, U, float(J), sd, parity_sign=1, tol=1e-6)[1]["E"] for J in J_grid]
+        E_s = [d4_solve_ground(d4, U, float(J), ss, parity_sign=-1, tol=1e-6)[1]["E"] for J in J_grid]
         rows = _crossing_rows(J_grid, E_d, E_s, info0["Delta_bulk"], curve=True)
     else:
         J_est = 1.0 + 0.56 * U
         J_grid = np.linspace(J_est - 0.8, J_est + 0.8, 5)
         cur_d, cur_s, E_d, E_s = sd, ss, [], []
         for J in J_grid:  # doublet swept upward, singlet downward, each warm-started
-            cur_d, info = d4_solve_ground(d4, U, float(J), cur_d, parity_sign=1, tol=1e-6, max_steps=100)
+            cur_d, info = d4_solve_ground(d4, U, float(J), cur_d, parity_sign=1, tol=1e-6)
             E_d.append(info["E"])
         for J in J_grid[::-1]:
-            cur_s, info = d4_solve_ground(d4, U, float(J), cur_s, parity_sign=-1, tol=1e-6, max_steps=100)
+            cur_s, info = d4_solve_ground(d4, U, float(J), cur_s, parity_sign=-1, tol=1e-6)
             E_s.append(info["E"])
         rows = _crossing_rows(J_grid, E_d, E_s[::-1], np.nan, curve=False)
     print(f"  [Fig 1e 2D {d4.L}x{d4.L}] U={U:.1f}: J_c={rows[0]['J_c']:.3f}", flush=True)
@@ -973,8 +976,8 @@ def run_fig2(size_2d: int = 21) -> None:
     rows_d = []
     for U in U_grid:
         sd, ss = kp.d4_bcs_parity_seeds(kp.sc_kondo_square_2d_d4(size_2d, U, 0.0))
-        _, id_ = d4_solve_ground(d4, U, J_fixed, sd, parity_sign=1, tol=1e-6, max_steps=140)
-        _, is_ = d4_solve_ground(d4, U, J_fixed, ss, parity_sign=-1, tol=1e-6, max_steps=140)
+        _, id_ = d4_solve_ground(d4, U, J_fixed, sd, parity_sign=1, tol=1e-6)
+        _, is_ = d4_solve_ground(d4, U, J_fixed, ss, parity_sign=-1, tol=1e-6)
         gs = is_ if is_["E"] < id_["E"] else id_
         sec = "singlet" if is_["E"] < id_["E"] else "doublet"
         rows_d.append(
@@ -2094,8 +2097,8 @@ def run_fig11(N_1d: int = 151, size_2d: int = 21) -> None:
         rows, prev = [], seed
         for JK in J_K_grid:
             H0, H1 = make_H(JK, 0.0), make_H(JK, dh)
-            r0 = kp.solve_parity_ground(H0, prev, tol=1e-8, max_steps=800)
-            r1 = kp.solve_parity_ground(H1, r0.state, tol=1e-8, max_steps=600)
+            r0 = kp.solve_parity_ground(H0, prev, tol=1e-8, max_steps=4000, raise_on_unconverged=True)
+            r1 = kp.solve_parity_ground(H1, r0.state, tol=1e-8, max_steps=4000, raise_on_unconverged=True)
             prev = r0.state
             chi = abs(float(H1.impurity_sz(r1.state)) - float(H0.impurity_sz(r0.state))) / dh
             rows.append({"geom": geom, "J_K": JK, "T_K": 1.0 / (8.0 * chi)})
@@ -2146,8 +2149,8 @@ def run_fig11(N_1d: int = 151, size_2d: int = 21) -> None:
     rows_c = []
     for J in [0.4, 0.8, 1.2, 1.6, 1.8, 2.0, 2.2, 2.4, 2.8, 3.2, 3.6, 4.0]:
         H = kp.sc_kondo_chain(N_1d, U_c, J)
-        rd = kp.solve_parity_ground(H, pd_c, tol=1e-6, max_steps=220)
-        rs = kp.solve_parity_ground(H, ps_c, tol=1e-6, max_steps=220)
+        rd = kp.solve_parity_ground(H, pd_c, tol=1e-6, max_steps=4000, raise_on_unconverged=True)
+        rs = kp.solve_parity_ground(H, ps_c, tol=1e-6, max_steps=4000, raise_on_unconverged=True)
         pd_c, ps_c = rd.state, rs.state
         Ed, Es = float(H.energy(rd.state)), float(H.energy(rs.state))
         st_gs = rs.state if Es < Ed else rd.state
@@ -2167,8 +2170,8 @@ def run_fig11(N_1d: int = 151, size_2d: int = 21) -> None:
     for U in [1.8, 2.0, 2.2, 2.4, 2.6, 2.8, 3.0, 3.2, 3.6, 4.0]:
         H = kp.sc_kondo_chain(N_1d, U, J_d)
         ds, ss = kp.bcs_parity_seeds(H.h_bath, U, c1, pi_shift_even=False, pi_shift_odd=True)
-        rd = kp.solve_parity_ground(H, ds, tol=1e-6, max_steps=220)
-        rs = kp.solve_parity_ground(H, ss, tol=1e-6, max_steps=220)
+        rd = kp.solve_parity_ground(H, ds, tol=1e-6, max_steps=4000, raise_on_unconverged=True)
+        rs = kp.solve_parity_ground(H, ss, tol=1e-6, max_steps=4000, raise_on_unconverged=True)
         Ed, Es = float(H.energy(rd.state)), float(H.energy(rs.state))
         st_gs = rs.state if Es < Ed else rd.state
         sc = H.spin_correlations(st_gs)
