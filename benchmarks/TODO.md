@@ -89,10 +89,7 @@ Choose a task to see what the paper reports and what still needs checking. You c
     **Partial** Recompute the Fig. 15 and Fig. 17 maps to convergence, store the converged flag for every point, and keep the lowest of the symmetric and displaced starts. Rerun the slow Fig. 21 ramps and record where they stop being reproducible. Then compare the maps and the late ramp with the paper.
 
 - [ ] **[Kraus, Lewenstein & Cirac (2013) · Table I, Fig. 2](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/kraus_hubbard/#table-i-13054577-10times-10-repulsive-hubbard-energies-and-pairing-witness-mathcalmrho)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-kraus-table1-rerun)<br>
-    **Partial** Rerun Table I and the Fig. 2 state with the committed script, store the converged flags, and compare the matched-N gHFT and FSBS₄ energies, the pairing witness and S(π,π) with the paper.
-
-- [ ] **[Kraus, Lewenstein & Cirac (2013) · Table I, Fig. 2](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/kraus_hubbard/#table-i-13054577-10times-10-repulsive-hubbard-energies-and-pairing-witness-mathcalmrho)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-kraus-fsbs4-converge)<br>
-    **Partial** Run after PRs 217 and 235 have landed. Rerun the three Table I points with a larger step cap, store the converged flag, and start each run from its stored state if one was saved. Then compare the converged energies with Table I.
+    **Partial** The converged FSBS₄ lies below the published energy at (3, −0.5) and (6, −1.5) and 0.42 above it at (5, −1). Try more fixed-N starts at (5, −1), and compare S(π,π) at (6, −1.5), 48.1 here against the published 8.0.
 
 - [ ] **[Ashida et al. (2019 PRL) · Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/polarons/ashida_2019_boson_kondo/#1905-fig4)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-magnetization)<br>
     **Partial** **Basis cutoff** Compare peak frequencies across the density and magnetic-field scans.
