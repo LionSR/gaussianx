@@ -13,7 +13,7 @@ papers:
     tags: [unconfirmed]
     authors: Ashida, Yokota, İmamoğlu & Demler (2022)
     comparison: Figs. 2–7, 9 and 10
-    coverage: Two-level models agree with the published curves within a few percent. The excitation spectrum, the effective barrier and the two-emitter couplings were compared by eye. The photon number at the emitter after a quench is converged in the photon cutoff to within 0.01 and still offset from Fig. 6(d–f), the rotating-wave dots of Fig. 5(a) differ above $g = 1$ and the Fig. 9 boundary uses a Gaussian ansatz in place of the functional renormalization group.
+    coverage: The quantum Rabi model agrees with the published dots within 8% for $g\le11$. The excitation spectrum, the effective barrier and the two-emitter couplings were compared by eye. The photon number at the emitter after a quench is converged in the photon cutoff to within 0.01 and still offset from Fig. 6(d–f), the rotating-wave dots of Fig. 5(a) differ above $g = 1$ and the Fig. 9 boundary uses a Gaussian ansatz in place of the functional renormalization group.
     references:
       fig2: page=10
       fig3: page=11
@@ -372,7 +372,7 @@ comparison:
         `models.waveguide_qed`
       limits: >-
         **◐ Inferred array lengths, photon cutoff 2 except in the quenches.** The quantum Rabi model agrees
-        within a few percent and the spectrum was compared by eye. The photon number at the emitter in Fig. 6(d–f) is converged in the
+        within 8% for $g\le11$ and the spectrum was compared by eye. The photon number at the emitter in Fig. 6(d–f) is converged in the
         photon cutoff and still offset, the rotating-wave dots of
         Fig. 5(a) are 9–36% higher above $g=1$, and Fig. 9 uses a Gaussian ansatz in place of the functional
         renormalization group.
