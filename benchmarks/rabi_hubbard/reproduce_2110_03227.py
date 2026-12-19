@@ -1615,6 +1615,8 @@ def _uniform_scaling(cfg: SuiteConfig) -> None:
     }
     (BENCH_DIR / "qpt_uniform_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(f"  S5 summary: {summary}", flush=True)
+    for name in ("qpt_uniform_scaling.csv", "qpt_uniform_bond_check.csv", "qpt_uniform_crossings.csv", "qpt_uniform_summary.json"):
+        print(f"  wrote {BENCH_DIR / name}", flush=True)
 
 
 def run_suite(cfg: SuiteConfig) -> None:
