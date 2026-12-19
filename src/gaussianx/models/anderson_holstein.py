@@ -62,6 +62,7 @@ import functools
 import math
 from typing import Any, NamedTuple
 
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 from jax import Array
@@ -237,9 +238,16 @@ class AndersonHolsteinState(_EnergyState):
         return FermionGaussian(self.Gamma_f)
 
     def is_pure(self) -> Array:
-        r"""Check purity of both bosonic ($\det \Gamma_b = 1$) and fermionic ($\Gamma_f^2 = \Gamma_f$) factors."""
+        r"""Check purity of the bosonic ($\det \Gamma_b = 1$) and fermionic factors.
+
+        A pure fermionic factor is a projector, $\Gamma_f^2 = \Gamma_f$, that is
+        particle–hole symmetric, $\Gamma_f + \tau_x \Gamma_f^* \tau_x = I$.
+        """
         b_pure = bosons.purity_defect(self.Gamma_b) < 1e-6
-        f_defect = jnp.max(jnp.abs(self.Gamma_f @ self.Gamma_f - self.Gamma_f))
+        G = self.Gamma_f
+        n = G.shape[-1] // 2
+        ph = G + jnp.roll(G.conj(), (n, n), axis=(-2, -1)) - jnp.eye(2 * n, dtype=G.dtype)
+        f_defect = jnp.maximum(jnp.max(jnp.abs(G @ G - G)), jnp.max(jnp.abs(ph)))
         return b_pure & (f_defect < 1e-6)
 
     def retract(self) -> AndersonHolsteinState:
@@ -1144,23 +1152,37 @@ def anderson_holstein_empty_seed(
 ) -> AndersonHolsteinState:
     r"""Build an empty-dot ($n_d \approx 0$) pure seed in the same odd-reduced-parity $\gamma = +1$ sector.
 
-    Shifts bath filling by one spin-degenerate level so $P_z = -1$ with $n_f = 1$
+    Fills one more bath orbital per spin so $P_z = -1$ with $n_f = 1$
     (giving $\langle n_d \rangle = 1 + \gamma \langle P_z f^\dagger f \rangle \approx 0$),
     and initializes the polaron-frame phonon displacement at
     $\Delta_x = -2 n_0 (g / \omega_b - \lambda_p)$ with $\Gamma_b = I_2$.
+    Identical leads make the lowest empty bath level degenerate. The orbital
+    filled is then its component along the hybridization vector
+    $V_L |j_L\rangle + V_R |j_R\rangle$, and the other members of the level stay
+    empty, so the BdG seed has no zero mode and keeps particle–hole symmetry.
     """
     h_np = np.asarray(H.h_bath, dtype=np.float64)
     L = h_np.shape[0]
-    evals = np.linalg.eigvalsh(0.5 * (h_np + h_np.T))
-    pos = evals[evals > 1e-12]
-    shift = (
-        float(pos[0] + 0.5 * (pos[1] - pos[0]))
-        if len(pos) >= 2
-        else (float(pos[0]) + 0.1 if len(pos) == 1 else 0.1)
-    )
+    evals, U = np.linalg.eigh(0.5 * (h_np + h_np.T))
+    n_occ = int(np.sum(evals <= 1e-12))
+    h_seed = h_np - 0.1 * np.eye(L)
+    if n_occ < L:
+        level = evals[n_occ]
+        in_level = np.abs(evals - level) <= 1e-9 * max(1.0, abs(level))
+        above = evals[~in_level & (evals > level)]
+        gap = float(above[0] - level) if len(above) else 0.2
+        P = U[:, in_level] @ U[:, in_level].T
+        hyb = np.zeros(L)
+        hyb[H.left_contact] = float(H.V_L)
+        if H.has_right_lead:
+            hyb[H.right_contact] += float(H.V_R)
+        w = P @ hyb
+        w = w / np.linalg.norm(w) if np.linalg.norm(w) > 1e-12 else U[:, n_occ]
+        # Without degeneracy P = w w^T and this is a midpoint shift of the spectrum.
+        h_seed = h_np - (level + 0.5 * gap) * np.eye(L) + gap * (P - np.outer(w, w))
     contacts = (H.left_contact, H.right_contact) if H.has_right_lead else (H.left_contact,)
     Gamma_f = anderson_seed(
-        jnp.asarray(h_np - shift * np.eye(L)),
+        jnp.asarray(h_seed),
         f_occ=1.0,
         gamma=float(H.gamma),
         mix_eps=mix_eps,
@@ -1310,8 +1332,20 @@ def _minimize_equilibrium(H, state0, tol, max_steps):
 
         return point
 
+    def prepare(state):
+        # The chart conjugates Gamma_f, so it can never repair a start off the
+        # physical manifold, where the energy is not variational.
+        return eqx.error_if(
+            state, ~state.is_pure(),
+            "The Anderson–Holstein minimizer needs a pure start: a pure phonon "
+            "covariance and a particle–hole symmetric projector Gamma_f.",
+        )
+
     problem = minimizers.ManifoldProblem(
-        H._effective_energy, chart, lambda st, grad: dynamics.max_abs(st.imaginary_time_rhs(H))
+        H._effective_energy,
+        chart,
+        lambda st, grad: dynamics.max_abs(st.imaginary_time_rhs(H)),
+        prepare,
     )
     return minimizers.minimize(problem, state0, tol=tol, max_steps=max_steps)
 
