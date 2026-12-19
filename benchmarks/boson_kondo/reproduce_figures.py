@@ -12,6 +12,7 @@ Figs. 2, 3, 5(a) and 1905.09615 Fig. 2 and App. Fig. 1 read the `N_b = 80` CSV t
 """
 
 import argparse
+import copy
 import json
 import math
 import re
@@ -52,6 +53,7 @@ XXZ_RHOS = (6.0e11, 1.2e12, 3.0e12)
 ISO_RHOS = (0.6e12, 1.2e12, 1.8e12, 3.0e12, 4.5e12, 6.0e12)
 ISO_HZ = (-120.0, -90.0, -60.0, -30.0, 0.0, 30.0, 60.0, 90.0, 120.0)
 XXZ_HZ = (-62.0, -41.0, -21.0, 0.0, 21.0, 41.0, 62.0)
+CONVERGENCE_POINTS = ("xxz_6.0e+11", "xxz_1.2e+12", "iso_wf_2")  # trajectories kept for every basis
 
 
 def _penalty_schedule(rho_cm3: float, anisotropy: float, *, lam0: float = 400.0, rho0: float = 6.0e11) -> float:
@@ -119,13 +121,22 @@ def trajectory_points(dt_scale: float = 1.0, lam_scale: float = 1.0) -> list[dic
     return pts
 
 
-def _config_dir(points_dir: Path, n_modes: int, n_grid: int, dt_scale: float, lam_scale: float) -> Path:
-    return points_dir / f"nb{n_modes}_grid{n_grid}_dt{dt_scale:g}_lam{lam_scale:g}"
+CONFIG_RE = re.compile(r"nb(\d+)_grid(\d+)_dt([\d.]+)_lam([\d.]+)(?:_pert([\de.+-]+))?")
 
 
-def run_points(points_dir: Path, *, n_modes: int, n_grid: int, dt_scale: float, lam_scale: float, shard: int, shards: int) -> None:
-    """Integrate this shard's trajectories and save each one."""
-    out = _config_dir(points_dir, n_modes, n_grid, dt_scale, lam_scale)
+def _config_dir(points_dir: Path, n_modes: int, n_grid: int, dt_scale: float, lam_scale: float, perturb: float) -> Path:
+    name = f"nb{n_modes}_grid{n_grid}_dt{dt_scale:g}_lam{lam_scale:g}"
+    return points_dir / (f"{name}_pert{perturb:g}" if perturb else name)
+
+
+def run_points(
+    points_dir: Path, *, n_modes: int, n_grid: int, dt_scale: float, lam_scale: float, perturb: float, shard: int, shards: int
+) -> None:
+    """Integrate this shard's trajectories and save each one.
+
+    `perturb` adds a fixed random displacement of that relative size to the initial state (sensitivity check).
+    """
+    out = _config_dir(points_dir, n_modes, n_grid, dt_scale, lam_scale, perturb)
     out.mkdir(parents=True, exist_ok=True)
     todo = [p for i, p in enumerate(trajectory_points(dt_scale, lam_scale)) if i % shards == shard]
     with jax.enable_x64():
@@ -134,6 +145,11 @@ def run_points(points_dir: Path, *, n_modes: int, n_grid: int, dt_scale: float, 
             t0 = time.perf_counter()
             H = bk.BosonicKondoHamiltonian.from_bath(bath, anisotropy=p["anisotropy"], hz=p["hz"], lam=p["lam"])
             st0 = bk.initial_state(bath, p["rho"], ket=p["ket"])
+            if perturb:
+                g = st0.state if p["ket"] else st0
+                noise = np.random.default_rng(0).standard_normal(g.Delta_R.shape)
+                g = copy.replace(g, Delta_R=g.Delta_R + perturb * float(jnp.max(jnp.abs(g.Delta_R))) * noise)
+                st0 = copy.replace(st0, state=g) if p["ket"] else g
             tr = bk.evolve_bosonic_kondo(H, st0, dt=p["dt"], n_steps=p["n_steps"], stride=p["stride"], track_overlap=p["ket"])
             data = dict(t=np.asarray(tr.t), mz=np.asarray(tr.mz), drift=np.max(np.abs(np.asarray(tr.S_tot_z) - 1.0)))
             if p["ket"]:
@@ -158,57 +174,51 @@ def _static_mc() -> dict:
         )
 
 
+# Frequency window (kHz) and time window (ms) of the precession peak for each scan
+PEAK_WINDOWS = {"xxz": (150.0, 850.0, 0.35), "iso_wf": (100.0, 900.0, 0.20), "iso_hz": (150.0, 650.0, 0.30),
+                "xxz_hz": (150.0, 520.0, 0.45), "xxz_hz_lo": (80.0, 420.0, 0.45)}
+
+
 def _summary(pts: dict[str, dict]) -> dict:
-    """Peak frequencies and revival measures derived from one configuration's trajectories."""
+    """Peak frequency, minimum of m_z and spin drift of each trajectory, and the Ramsey revivals."""
     s = {}
-    for rho in XXZ_RHOS:
-        p = pts[f"xxz_{rho:.1e}"]
-        tr, hr = _revivals(p["t"], p["S"])
-        m5 = p["t"] <= 0.505
-        s[f"xxz_{rho:.1e}"] = dict(
-            om=_peak_mean_freq(p["t"][m5], p["mz"][m5], 150.0, 850.0, 0.35),
-            mz_min=float(p["mz"][m5].min()), drift=float(p["drift"]),
-            revival_t=[round(float(x), 4) for x in tr[:4]], revival_abs=[float(x) for x in hr[:4]],
-        )
-    for i in range(len(ISO_RHOS)):
-        p = pts[f"iso_wf_{i}"]
-        s[f"iso_wf_{i}"] = dict(om=_peak_mean_freq(p["t"], p["mz"], 100.0, 900.0, 0.20), drift=float(p["drift"]))
-    for i in range(len(ISO_HZ)):
-        p = pts[f"iso_hz_{i}"]
-        s[f"iso_hz_{i}"] = dict(om=_peak_mean_freq(p["t"], p["mz"], 150.0, 650.0, 0.30), mz_min=float(p["mz"].min()))
-    for i in range(len(XXZ_HZ)):
-        p, lo = pts[f"xxz_hz_{i}"], pts[f"xxz_hz_lo_{i}"]
-        s[f"xxz_hz_{i}"] = dict(om=_peak_mean_freq(p["t"], p["mz"], 150.0, 520.0, 0.45), mz_min=float(p["mz"].min()))
-        s[f"xxz_hz_lo_{i}"] = dict(om=_peak_mean_freq(lo["t"], lo["mz"], 80.0, 420.0, 0.45))
+    for name, p in pts.items():
+        lo, hi, t_max = PEAK_WINDOWS[name.rsplit("_", 1)[0]]
+        s[name] = dict(om=_peak_mean_freq(p["t"], p["mz"], lo, hi, t_max), mz_min=float(p["mz"][p["t"] <= 0.505].min()), drift=float(p["drift"]))
+        if "S" in p:
+            tr, hr = _revivals(p["t"], p["S"])
+            s[name] |= dict(revival_t=[round(float(x), 4) for x in tr[:4]], revival_abs=[float(x) for x in hr[:4]])
     return s
 
 
 def _slopes(summary: dict) -> dict:
-    """Least-squares sqrt(rho) prefactor and field slopes d(omega)/d(h_z) of one configuration."""
-    rho = np.asarray(ISO_RHOS) / 1e12
-    om = np.array([summary[f"iso_wf_{i}"]["om"] for i in range(len(ISO_RHOS))])
-    rho_x = np.asarray(XXZ_RHOS) / 1e12
-    om_x = np.array([summary[f"xxz_{r:.1e}"]["om"] for r in XXZ_RHOS])
+    """Least-squares sqrt(rho) prefactors and field slopes d(omega)/d(h_z) of the complete scans."""
+    def om(names):
+        return np.array([summary[n]["om"] for n in names]) if all(n in summary for n in names) else None
 
-    def fit(key, hz):
-        return float(np.polyfit(hz, [summary[f"{key}_{i}"]["om"] for i in range(len(hz))], 1)[0])
-
-    return dict(
-        a_iso=float(np.sum(np.sqrt(rho) * om) / np.sum(rho)),
-        a_xxz=float(np.sum(np.sqrt(rho_x) * om_x) / np.sum(rho_x)),
-        slope_iso=fit("iso_hz", ISO_HZ), slope_xxz=fit("xxz_hz", XXZ_HZ), slope_xxz_lo=fit("xxz_hz_lo", XXZ_HZ),
-    )
+    out = {}
+    for key, rhos, names in [("a_iso", ISO_RHOS, [f"iso_wf_{i}" for i in range(len(ISO_RHOS))]),
+                             ("a_xxz", XXZ_RHOS, [f"xxz_{r:.1e}" for r in XXZ_RHOS])]:
+        if (w := om(names)) is not None:
+            rho = np.asarray(rhos) / 1e12
+            out[key] = float(np.sum(np.sqrt(rho) * w) / np.sum(rho))
+    for key, family, hz in [("slope_iso", "iso_hz", ISO_HZ), ("slope_xxz", "xxz_hz", XXZ_HZ), ("slope_xxz_lo", "xxz_hz_lo", XXZ_HZ)]:
+        if (w := om([f"{family}_{i}" for i in range(len(hz))])) is not None:
+            out[key] = float(np.polyfit(hz, w, 1)[0])
+    return out
 
 
 def merge(points_dir: Path, *, n_modes: int, n_grid: int) -> None:
     """Write the gallery cache from the target configuration, plus convergence and summary files."""
     names = [p["name"] for p in trajectory_points()]
-    configs = {}  # (n_modes, n_grid, dt_scale, lam_scale) -> trajectories of a complete configuration
-    for d in sorted(points_dir.glob("nb*_grid*_dt*_lam*")):
-        if all((d / f"{n}.npz").exists() for n in names):
-            nb, grid, dt, lam = re.fullmatch(r"nb(\d+)_grid(\d+)_dt([\d.]+)_lam([\d.]+)", d.name).groups()
-            configs[(int(nb), int(grid), float(dt), float(lam))] = {n: dict(np.load(d / f"{n}.npz")) for n in names}
-    key = (n_modes, n_grid, 1.0, 1.0)
+    configs = {}  # (n_modes, n_grid, dt_scale, lam_scale, perturb) -> trajectories saved so far
+    for d in sorted(points_dir.glob("nb*")):
+        nb, grid, dt, lam, pert = CONFIG_RE.fullmatch(d.name).groups()
+        key = (int(nb), int(grid), float(dt), float(lam), float(pert or 0))
+        configs[key] = {n: dict(np.load(d / f"{n}.npz")) for n in names if (d / f"{n}.npz").exists()}
+    key = (n_modes, n_grid, 1.0, 1.0, 0.0)
+    if len(configs.get(key, {})) < len(names):
+        raise SystemExit(f"target configuration {key} is incomplete")
     summary = {k: _summary(p) for k, p in configs.items()}
     target = summary[key]
 
@@ -217,9 +227,14 @@ def merge(points_dir: Path, *, n_modes: int, n_grid: int) -> None:
         if not name.startswith("xxz_hz_lo"):
             data |= {f"{name}_{k}": v for k, v in p.items() if k != "drift"}
     data |= {f"{name}_om": np.asarray(v["om"]) for name, v in target.items()}
+    # Eq. (55) of 1905.09615 is the expectation in the full initial wavefunction: keep the two inner states
+    # dropped from the dynamics basis (App. B), otherwise the shift is 25% too small.
+    with jax.enable_x64():
+        full = bk.build_rydberg_bath(n_modes=n_modes, n_grid=n_grid, drop_inner=0)
+        data |= {f"xxz_{rho:.1e}_dmf": np.asarray(float(bk.mean_field_ramsey(full, rho, jnp.zeros(2))[1])) for rho in XXZ_RHOS}
     np.savez_compressed(CACHE_PATH, **data, **_static_mc())
 
-    columns = ["n_modes", "n_grid", "dt_scale", "lam_scale", "point", "omega_khz", "mz_min"]
+    columns = ["n_modes", "n_grid", "dt_scale", "lam_scale", "perturb", "point", "omega_khz", "mz_min"]
     rows = []
     for k, s in summary.items():
         for name, v in s.items():
@@ -227,9 +242,21 @@ def merge(points_dir: Path, *, n_modes: int, n_grid: int) -> None:
             row |= {f"revival_{j + 1}_abs": a for j, a in enumerate(v.get("revival_abs", []))}
             rows.append(row)
     write_rows(OUT_DIR / "convergence.csv", rows, columns + [f"revival_{j}_abs" for j in range(1, 5)])
+    np.savez_compressed(
+        OUT_DIR / "convergence.npz",
+        **{
+            f"nb{k[0]}_{name}_{field}": configs[k][name][field]
+            for k in sorted(configs)
+            if k[1:] == (max(g for nb, g, *_ in configs if nb == k[0]), 1.0, 1.0, 0.0)
+            for name in CONVERGENCE_POINTS
+            if name in configs[k]
+            for field in ("t", "mz", "S")
+            if field in configs[k][name]
+        },
+    )
     metrics = dict(
         n_modes=n_modes, n_grid=n_grid,
-        configurations=[dict(zip(columns[:4], k), **_slopes(s)) for k, s in summary.items()],
+        configurations=[dict(zip(columns[:5], k), **_slopes(s)) for k, s in summary.items()],
         **{f"xxz_{rho:.1e}": target[f"xxz_{rho:.1e}"] for rho in XXZ_RHOS},
         iso_density_omega=[target[f"iso_wf_{i}"]["om"] for i in range(len(ISO_RHOS))],
         **_slopes(target),
@@ -891,7 +918,29 @@ def render_all_1to1():
         fig.tight_layout()
         plotting.savefig(fig, OUT_DIR / "repro_1905_09615_appfig1_bath.pdf", webp=ASSET_DIR / "repro_1905_09615_appfig1_bath.webp", close=True)
 
-    print("ALL 10 BOSONIC KONDO 1-TO-1 FIGURES RENDERED!", flush=True)
+    render_basis_convergence()
+    print("ALL BOSONIC KONDO FIGURES RENDERED!", flush=True)
+
+
+def render_basis_convergence():
+    """Ramsey revivals and spin precession of the same trajectories for every radial basis size."""
+    conv = np.load(OUT_DIR / "convergence.npz")
+    sizes = sorted({int(k.split("_")[0][2:]) for k in conv.files})
+    colors = plt.cm.viridis(np.linspace(0.0, 0.9, len(sizes)))
+    with plotting.style():
+        fig, axes = plt.subplots(3, 1, figsize=(7.0, 8.4), layout="constrained")
+        panels = [(axes[0], "xxz_6.0e+11", "S"), (axes[1], "xxz_1.2e+12", "mz"), (axes[2], "iso_wf_2", "mz")]
+        for nb, col in zip(sizes, colors):
+            for ax, name, field in panels:
+                if f"nb{nb}_{name}_t" in conv.files:
+                    y = conv[f"nb{nb}_{name}_{field}"]
+                    ax.plot(conv[f"nb{nb}_{name}_t"], np.abs(y) if field == "S" else y, color=col, lw=0.9, label=rf"$N_b = {nb}$")
+        axes[0].set_yscale("log")
+        axes[0].set(xlim=(0.0, 1.0), ylim=(1e-3, 1.1), ylabel=r"$|S(t)|$", title=r"XXZ, $\rho = 6\times 10^{11}\,\mathrm{cm}^{-3}$")
+        axes[1].set(xlim=(0.0, 0.5), ylabel=r"$m_z(t)$", title=r"XXZ, $\rho = 1.2\times 10^{12}\,\mathrm{cm}^{-3}$")
+        axes[2].set(xlim=(0.0, 0.25), xlabel=r"$t\;[\mathrm{ms}]$", ylabel=r"$m_z(t)$", title=r"SU(2), $\rho = 1.8\times 10^{12}\,\mathrm{cm}^{-3}$")
+        axes[2].legend(loc="lower right", ncol=3, fontsize=7.5, frameon=False)
+        plotting.savefig(fig, OUT_DIR / "repro_basis_convergence.pdf", webp=ASSET_DIR / "repro_basis_convergence.webp", close=True)
 
 
 def main():
@@ -901,12 +950,13 @@ def main():
     parser.add_argument("--n-grid", type=int, default=1600)
     parser.add_argument("--dt-scale", type=float, default=1.0)
     parser.add_argument("--lam-scale", type=float, default=1.0)
+    parser.add_argument("--perturb", type=float, default=0.0)
     parser.add_argument("--shard", type=int, default=0)
     parser.add_argument("--shards", type=int, default=1)
     parser.add_argument("--points-dir", type=Path, default=OUT_DIR / "points")
     args = parser.parse_args()
     if args.stage == "points":
-        run_points(args.points_dir, n_modes=args.n_modes, n_grid=args.n_grid, dt_scale=args.dt_scale, lam_scale=args.lam_scale, shard=args.shard, shards=args.shards)
+        run_points(args.points_dir, n_modes=args.n_modes, n_grid=args.n_grid, dt_scale=args.dt_scale, lam_scale=args.lam_scale, perturb=args.perturb, shard=args.shard, shards=args.shards)
     elif args.stage == "merge":
         merge(args.points_dir, n_modes=args.n_modes, n_grid=args.n_grid)
     else:
