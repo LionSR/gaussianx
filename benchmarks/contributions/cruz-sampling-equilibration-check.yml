@@ -1,0 +1,15 @@
+task: cruz-sampling
+evidence: benchmarks/lcgs_fermion/data_2611/igasampling_equilibration.json
+comparison: >-
+  Before production at L up to 18, chains started from the checkerboard and from random configurations
+  were compared at V/J = 1, T/J = 0.36 and V/J = 2, T/J = 0.96-0.97. Over the second half of each chain
+  the two starts give, at V/J = 1: L = 8 (64 chains, 312 sweeps) 0.0810 ± 0.0010 vs 0.0804 ± 0.0009,
+  split R-hat 1.06; L = 10 (200 sweeps) 0.0711 ± 0.0014 vs 0.0738 ± 0.0011, 1.08; L = 18 (62 sweeps,
+  3 GPU-hours) 0.0706 ± 0.0020 vs 0.0513 ± 0.0032, 1.33. At V/J = 2: L = 8 0.1318 ± 0.0027 vs
+  0.1309 ± 0.0030, 1.11; L = 10 0.1073 ± 0.0040 vs 0.1147 ± 0.0036, 1.18; L = 18 0.1231 ± 0.0030 vs
+  0.0612 ± 0.0075, 1.38. No point passes R-hat < 1.05, so no T_c from sampling is claimed and the
+  figures draw the paper's T_c (0.36 and 0.955 from L = 16, 18).
+limits: >-
+  Production at L = 12-18 was not run: with single-fermion moves the L = 18 chains are far from
+  equilibrium after 3 GPU-hours, so the published grid would need of order 10^3 GPU-hours. The L = 12
+  rows are short pilot chains (10 sweeps).
