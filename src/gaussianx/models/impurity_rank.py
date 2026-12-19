@@ -523,7 +523,7 @@ def bravyi_gosset_impurity_benchmark(
                 tol=tol,
                 max_steps=max_steps,
             )
-            cur_state = res.x
+            cur_state = res.value
         else:
             res_grow = minimizers.minimize_gaussian_sum(
                 H_op,
@@ -537,13 +537,13 @@ def bravyi_gosset_impurity_benchmark(
             )
             res = minimizers.minimize_gaussian_sum(
                 H_op,
-                res_grow.x,
+                res_grow.value,
                 strategy="varpro",
                 tol=tol,
                 max_steps=max(max_steps // 2, 40),
             )
-            cur_state = res.x
-        energies.append(float(res.value))
+            cur_state = res.value
+        energies.append(float(res.objective))
         converged.append(bool(res.converged))
 
     return ImpurityRankBenchmarkResult(

@@ -456,7 +456,7 @@ def verify_tdvp_rpa_equivalence(
     r"""Verify exact equivalence of `observable.tangent.linearize` and `observable.fermion_rpa` on small lattices."""
     H, _ = kraus_hubbard_hamiltonian(shape, u=u, mu=mu, shifted_interaction=False)
     res = solve_ghft_ground_state(H, shape, u=u, tol=1.0e-12, max_steps=1200)
-    lin = linearize(H, res.x)
+    lin = linearize(H, res.value)
     modes = lin.modes(zero_rtol=1.0e-7)
 
     lx, ly = shape
@@ -480,7 +480,7 @@ def verify_tdvp_rpa_equivalence(
     return {
         "stationarity": float(lin.stationarity),
         "kahler_defect": float(lin.kahler_defect),
-        "energy_diff": float(abs(float(res.value) - n_sites * state.energy_per_site)),
+        "energy_diff": float(abs(float(res.objective) - n_sites * state.energy_per_site)),
         "max_freq_diff": float(np.max(np.abs(exact_sorted - rpa_sorted))),
         "goldstone_det": float(abs(jnp.linalg.det(K4_0[:3, :3]))),
     }

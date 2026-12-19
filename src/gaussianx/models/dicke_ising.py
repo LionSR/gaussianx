@@ -563,7 +563,7 @@ def _get_boson_lbfgs_kernel(break_z2: bool, max_steps: int, gtol: float):
             )
 
         sol = _lbfgs(loss, p_init, gtol=gtol, max_steps=max_steps)
-        p_opt = jnp.array([sol.x[0], jnp.clip(sol.x[1], -6.0, 6.0)], dtype=jnp.float64)
+        p_opt = jnp.array([sol.value[0], jnp.clip(sol.value[1], -6.0, 6.0)], dtype=jnp.float64)
         return p_opt, loss(p_opt)
 
     return kernel

@@ -89,9 +89,9 @@ def run_part1_composition_matrix():
             q0 = jnp.asarray(rng.normal(size=(N, 4)))
             q0 = norm_quats(q0)
             res = opt_prod(q0)
-            if best_prod is None or float(res.value) < float(best_prod.value):
+            if best_prod is None or float(res.objective) < float(best_prod.objective):
                 best_prod = res
-        q_prod = np.asarray(norm_quats(best_prod.x))
+        q_prod = np.asarray(norm_quats(best_prod.value))
         st_prod = SpinCoherent(jnp.asarray(q_prod), spin=0.5)
         E_prod = float(H_op.energy(st_prod))
         # Exact 2^N statevector cross-check:
@@ -134,12 +134,12 @@ def run_part1_composition_matrix():
                     jnp.asarray(0.2 * rng.normal(size=(n_pairs,))),
                 )
             res = opt_cartan(p0)
-            if best_cart is None or float(res.value) < float(best_cart.value):
+            if best_cart is None or float(res.objective) < float(best_cart.objective):
                 best_cart = res
 
-        q_in_opt = np.asarray(norm_quats(best_cart.x[0]))
-        q_out_opt = np.asarray(norm_quats(best_cart.x[1]))
-        M_opt = np.asarray(make_M(best_cart.x[2]))
+        q_in_opt = np.asarray(norm_quats(best_cart.value[0]))
+        q_out_opt = np.asarray(norm_quats(best_cart.value[1]))
+        M_opt = np.asarray(make_M(best_cart.value[2]))
         st_cart = NonGaussian(
             SpinCoherent(jnp.asarray(q_in_opt), spin=0.5),
             CartanPhase(jnp.asarray(M_opt), outer=LocalRotation(jnp.asarray(q_out_opt), group="su2")),
@@ -165,8 +165,8 @@ def run_part1_composition_matrix():
                 "E_exact_ED": E_ed,
                 "cartan_gain": gain,
                 "corr_recovered_frac": corr_frac,
-                "prod_grad_inf": float(best_prod.gradient),
-                "cartan_grad_inf": float(best_cart.gradient),
+                "prod_grad_inf": float(best_prod.residual),
+                "cartan_grad_inf": float(best_cart.residual),
                 "prod_converged": bool(best_prod.converged),
                 "cartan_converged": bool(best_cart.converged),
                 "max_abs_M": float(np.max(np.abs(M_opt))),

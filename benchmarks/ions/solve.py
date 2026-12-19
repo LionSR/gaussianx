@@ -69,7 +69,7 @@ def _objective(chart, H, reference, target, penalty):
 
 def minimum(
     H, chart, reference, target, penalty, gtol, maxiter
-) -> minimizers.Minimum:
+) -> minimizers.SolveResult:
     """Pure L-BFGS minimum of `_objective`; 30 curvature pairs."""
     return minimizers.lbfgs(
         _objective,
@@ -107,12 +107,12 @@ def velocity(H, state):
 
 
 def _solution(H, found, reference) -> Solution:
-    state = state_of(H, found.x, reference)
+    state = state_of(H, found.value, reference)
     return Solution(
         state,
-        found.x,
-        float(found.value),
-        float(found.gradient),
+        found.value,
+        float(found.objective),
+        float(found.residual),
         velocity(H, state),
         int(found.steps),
         bool(found.converged),
@@ -155,7 +155,7 @@ def number_variance(state):
 @jax.jit
 def _constrained(
     H, chart, reference, target, penalty, rounds, tol, gtol, maxiter
-) -> tuple[jax.Array, minimizers.Minimum, jax.Array]:
+) -> tuple[jax.Array, minimizers.SolveResult, jax.Array]:
     def running(carry):
         done, _, _, excess = carry
         return (done < rounds) & ~(abs(excess) < tol)
@@ -163,13 +163,14 @@ def _constrained(
     def multiplier_round(carry):
         done, B, found, _ = carry
         found = minimum(
-            H._replace(B=B), found.x, reference, target, penalty, gtol, maxiter
+            H._replace(B=B), found.value, reference, target, penalty, gtol, maxiter
         )
-        excess = number(state_of(H, found.x, reference)) - target
+        found = replace(found, aux=None)  # the structure of `start`
+        excess = number(state_of(H, found.value, reference)) - target
         B = jnp.where(abs(excess) < tol, B, B + penalty * excess)
         return done + 1, B, found, excess
 
-    start = minimizers.Minimum(chart, jnp.inf, jnp.inf, 0, False)
+    start = minimizers.SolveResult(chart, jnp.inf, 0, False, jnp.inf)
     return jax.lax.while_loop(running, multiplier_round, (0, H.B, start, jnp.inf))[1:]
 
 

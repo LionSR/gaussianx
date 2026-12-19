@@ -15,8 +15,8 @@ Provides:
   symmetry `blocks`.
 - `QuSpinEDBackend` & `QuSpinEDConfig`: exact implementation of gaussianx's
   `MatterBackend` protocol, with QuSpin bases and matrices and SciPy's eigensolver, in the
-  full space of fixed $(N_\downarrow, N_\uparrow)$ or in the symmetry sectors of
-  `gaussianx.ed.sectors`.
+  full space of fixed $(N_\downarrow, N_\uparrow)$ or in the sectors returned by
+  `gaussianx.ed.symmetry.plan`.
 
 All `quspin` imports are strictly deferred to call sites so importing `gaussianx`
 or `gaussianx.ed` never loads optional dependencies.
@@ -43,7 +43,6 @@ from ..vqs.matter_backend import (
     PairCorrelations,
     SectorMatrices,
     SparseTerms,
-    hubbard_couplings,
     moments_from_terms,
 )
 from ._common import (
@@ -52,14 +51,13 @@ from ._common import (
     _PAULI_Z,
     FermionCanonical,
     SpinCanonical,
-    _has_nonzero_peierls,
     _local_spin_matrices,
     _to_scalar,
     canonicalize_fermion,
     canonicalize_spin,
     classify_operator,
 )
-from .sectors import SymmetrySector
+from .sectors import SymmetrySector, _ground_state_is_singlet, _sector_couplings
 
 
 def _require_quspin():
@@ -614,6 +612,7 @@ def build_quspin_basis(
                 eff_sites,
                 Nf=nf_qs,
                 double_occupancy=double_occupancy,
+                block_order=list(sym_blocks),
                 **sym_blocks,
             )
 
@@ -835,7 +834,7 @@ class SectorState:
     energies : tuple[SectorEnergy, ...]
         Lowest energy of every sector that was solved, in increasing order.
     degenerate : bool
-        True when another of the solved sectors, or one related by inversion, has the same
+        True when another of the solved sectors, or a symmetry-related row, has the same
         lowest energy. Correlations that are not invariant under the symmetry then depend on
         which of the states is used. A degeneracy inside one sector is not detected.
     """
@@ -862,9 +861,12 @@ class _SectorOperators:
 
     def __init__(self, n_sites: int, n_dn: int, n_up: int, sector: SymmetrySector) -> None:
         self.n_sites, self.sector = n_sites, sector
+        self.group = sector.site_group(n_sites)
+        if sector.flips_spin and n_dn != n_up:
+            raise ValueError("Spin exchange requires equal spin populations.")
         with warnings.catch_warnings():
-            # Inversion does not commute with translations. At 2k = 0, where it is used, the
-            # characters still form a representation, which QuSpin asks the caller to ensure.
+            # site_group has checked the ordered products and character relations,
+            # including for generators that do not commute.
             warnings.filterwarnings("ignore", message="using non-commuting symmetries")
             self.basis = build_quspin_basis(
                 kind="fermion",
@@ -873,7 +875,11 @@ class _SectorOperators:
                 n_particles=(n_dn, n_up),
                 blocks={f"g{i}": block for i, block in enumerate(sector.blocks)} or None,
             )
-        self.group = sector.site_group(n_sites)
+        if sector.dimension is not None and sector.dimension != self.dimension:
+            raise ValueError(
+                f"Sector {sector.name!r} has dimension {self.dimension} in QuSpin, "
+                f"expected {sector.dimension} from its character."
+            )
         # (i, j) and (j, i) get the labels of their orbits under the site permutations
         self.orbit = (self.group[:, :, None] * n_sites + self.group[:, None, :]).min(axis=0)
         self.pair = np.minimum(self.orbit, self.orbit.T)
@@ -890,14 +896,7 @@ class _SectorOperators:
 
     def couplings(self, H_eff: EffectiveHubbardHamiltonian) -> np.ndarray:
         """Return `hubbard_couplings(H_eff)`; raise when they lack a symmetry of the sector."""
-        if _has_nonzero_peierls(H_eff):
-            raise NotImplementedError(
-                "QuSpinEDBackend does not support nonzero density-dependent peierls_omega; "
-                "use ExactMatterBackend or gaussianx.tn.QuimbMPSBackend."
-            )
-        if H_eff.n_sites != self.n_sites:
-            raise ValueError(f"H_eff has {H_eff.n_sites} sites, expected {self.n_sites}.")
-        couplings = np.array(hubbard_couplings(H_eff))
+        couplings = _sector_couplings(H_eff, self.n_sites)
         names = ("hopping", "hopping", "density interaction", "on-site interaction", "on-site energy")
         for name, M in zip(names, couplings, strict=True):
             defect = float(np.max(np.abs(M - M.ravel()[self.orbit])))
@@ -905,7 +904,7 @@ class _SectorOperators:
                 raise ValueError(
                     f"Sector {self.sector.name!r} uses a symmetry that the {name} lacks (defect {defect:.1e})."
                 )
-        couplings[1][self.orbit == self.orbit.T] = 0.0  # real by symmetry
+        couplings[CouplingLayer.HOP_IM][self.orbit == self.orbit.T] = 0.0  # real by symmetry
         return couplings
 
     def _make_terms(self) -> dict[str, _Term]:
@@ -1156,36 +1155,6 @@ def _sparse_terms(matrices: Sequence[Any]) -> SparseTerms:
     return SparseTerms(*(jnp.asarray(x[order]) for x in (rows, cols, data, term)), n_terms=len(parts))
 
 
-def _ground_state_is_singlet(H_eff: EffectiveHubbardHamiltonian, n_dn: int, n_up: int) -> bool:
-    r"""Whether Lieb's theorem makes the ground state of `H_eff` a unique singlet.
-
-    A particle-hole transformation of the down spins on one sublattice turns the couplings
-    between opposite spins, $W_{ij} = U_i \delta_{ij} + V_{ij}$, into an attraction. When $W$ is
-    positive definite, spin-space reflection positivity (E. H. Lieb, Phys. Rev. Lett. 62, 1201
-    (1989)) gives a unique ground state at half filling. Such $W$ form a convex set that contains
-    the Hubbard model, so the total spin is that of the Hubbard model: zero for equal sublattices.
-    The argument needs real hopping on a connected bipartite graph and particle-hole symmetric
-    on-site energies.
-    """
-    from scipy.sparse.csgraph import connected_components
-
-    N = H_eff.n_sites
-    t = np.asarray(H_eff.t_mat)
-    hop = t - np.diag(np.diag(t))
-    if not 2 * n_dn == 2 * n_up == N or np.any(np.imag(hop) != 0):
-        return False
-    # the bipartite double cover of a connected graph is disconnected exactly when the graph is bipartite
-    count, label = connected_components(np.kron([[0, 1], [1, 0]], hop != 0))
-    if count != 2 or 2 * np.count_nonzero(label[:N] == label[0]) != N:
-        return False
-    V = np.asarray(H_eff.V_nn, dtype=np.float64)
-    V = 0.5 * (V + V.T)
-    W = np.diag(np.asarray(H_eff.U_vec)) + V
-    # difference of the on-site energies of up and transformed down electrons
-    field = 2 * (np.asarray(H_eff.h_n) + np.real(np.diag(t)) + V.sum(axis=1)) + np.asarray(H_eff.U_vec)
-    return bool(np.linalg.eigvalsh(W)[0] > 1e-9 and np.ptp(field) < 1e-9 * max(1.0, np.max(np.abs(field))))
-
-
 class QuSpinEDBackend:
     r"""Exact diagonalization of the effective Hubbard Hamiltonian with QuSpin (`MatterBackend` protocol).
 
@@ -1196,9 +1165,10 @@ class QuSpinEDBackend:
         spin, so the ground state of a given particle number is found at the smallest
         $|N_\uparrow - N_\downarrow|$.
     sectors : sequence of SymmetrySector, optional
-        Symmetry sectors to diagonalize, usually `lattice_sectors(lattice, n_dn, n_up)`. Every
-        `solve_ground` solves all of them and returns the lowest state with all energies. Pass a
-        single sector when the others are solved in separate jobs. By default the full space is used.
+        Pass `plan(H_eff, lattice=lattice, n_particles=(n_dn, n_up))` to scan the
+        symmetry sectors of the current couplings. Pass a single sector when the
+        others are solved in separate jobs. The default uses the full space at
+        fixed spin populations.
     config : QuSpinEDConfig, optional
         Eigensolver settings.
 
@@ -1206,9 +1176,9 @@ class QuSpinEDBackend:
     -----
     QuSpin builds the matrices of a sector once, one for each symmetry orbit of hopping
     bonds and of density products, and a new Hamiltonian changes only their coefficients. The
-    couplings are checked against the symmetries of every sector before a solve, so a Peierls
-    field with inversion raises an error. At half filling, sectors of odd total spin are
-    skipped when Lieb's theorem applies to the couplings.
+    backend checks the couplings before each solve. For instance, a Peierls field that
+    breaks inversion is incompatible with a sector of fixed inversion parity. At half
+    filling, `solve_ground` skips odd total spin when the singlet criterion holds.
 
     The electronic Hamiltonian has equal hopping for both spins and couples only densities,
     so it has the full SU(2) spin symmetry. QuSpin reduces the basis only by one-dimensional
@@ -1256,6 +1226,8 @@ class QuSpinEDBackend:
         """
         del max_sweeps  # only tensor-network solvers sweep
         singlet = _ground_state_is_singlet(H_eff, self.n_dn, self.n_up)
+        if not singlet and any(s.requires_singlet for s in self.sectors):
+            raise ValueError("The unique singlet criterion no longer holds. Recompute the symmetry sectors.")
         sectors = [s for s in self.sectors if not (singlet and s.spin_parity == 1)]
         found, states = self._lowest_of(sectors, H_eff, tol=min(tol, self.config.tol), init_state=init_state)
         lowest = min(e.energy for e in found)
@@ -1293,9 +1265,10 @@ class QuSpinEDBackend:
     ) -> tuple[float, float]:
         """Return the two lowest energies of `H_eff` in all sectors of the backend, equal when degenerate.
 
-        Sectors related by inversion count twice, and sectors of odd total spin are always
-        included. The second level is computed only in the sector of the ground state, because
-        the lowest levels of the other sectors are known. `init_state` starts the solve of its sector.
+        Use a complete `plan` (`unique_ground=False`) for the excitation gap. Each sector
+        counts with its multiplicity, including equivalent momenta and rows of an irrep.
+        All supplied spin parities contribute. Only the winning sector can require a
+        second eigenvalue. `init_state` starts the solve of its sector.
         """
         found, states = self._lowest_of(self.sectors, H_eff, tol=self.config.tol, init_state=init_state)
         best = min(range(len(found)), key=lambda i: found[i].energy)

@@ -13,7 +13,7 @@ from optax._src.linesearch import zoom_linesearch
 
 from .. import dynamics
 from ..geometry.tangent import real_chart
-from ..solvers import Minimum, SolveResult
+from ..solvers import SolveResult
 from ._base import AbstractMinimizer, ManifoldProblem, _tree_all_finite
 
 
@@ -22,7 +22,7 @@ _ZOOM_STEPS = 53
 
 
 @jax.jit(static_argnums=0, static_argnames=("memory",))
-def lbfgs(fun, x0, *args, gtol: float, max_steps: int, memory: int = 10) -> Minimum:
+def lbfgs(fun, x0, *args, gtol: float, max_steps: int, memory: int = 10) -> SolveResult:
     r"""Minimize `fun(x, *args)` on a real PyTree by Optax L-BFGS.
 
     The zoom line search supplies the value and gradient for the next update.
@@ -37,12 +37,12 @@ def lbfgs(fun, x0, *args, gtol: float, max_steps: int, memory: int = 10) -> Mini
 
     return _lbfgs_impl(
         loss, x0, jax.value_and_grad(loss)(x0), gtol, max_steps, memory, _ZOOM_STEPS
-    ).to_minimum()
+    )
 
 
 def lbfgs_screened(
     fun, candidates, *args, n_starts: int, gtol: float, max_steps: int, memory: int = 10
-) -> Minimum:
+) -> SolveResult:
     """Global search for a few parameters: screen `candidates`, then run `lbfgs` from the best.
 
     `fun` is evaluated on every row of `candidates` (shape `(n, d)`), `lbfgs` runs from
@@ -61,7 +61,7 @@ def lbfgs_screened(
     runs = jax.vmap(
         lambda x0: lbfgs(fun, x0, *args, gtol=gtol, max_steps=max_steps, memory=memory)
     )(starts)
-    best = jnp.argmin(jnp.where(jnp.isfinite(runs.value), runs.value, jnp.inf))
+    best = jnp.argmin(jnp.where(jnp.isfinite(runs.objective), runs.objective, jnp.inf))
     return jax.tree.map(lambda leaf: leaf[best], runs)
 
 
@@ -123,7 +123,12 @@ def _lbfgs_impl(loss, x0, initial, gtol, max_steps, memory, zoom_steps, radius=N
     steps, x, _, value, grad, evaluations, _ = jax.lax.while_loop(running, step, start)
     residual = dynamics.max_abs(grad)
     return SolveResult(
-        x, residual, steps, (residual <= gtol) & jnp.isfinite(value), value, evaluations
+        x,
+        residual,
+        steps,
+        (residual <= gtol) & jnp.isfinite(value),
+        value,
+        aux={"evaluations": evaluations},
     )
 
 
@@ -234,7 +239,7 @@ class LBFGS(AbstractMinimizer):
             # Identical energies can still give a better residual at roundoff.
             # Keep the accepted endpoint, but only restart after a decrease.
             active = moved & (new_value < value)
-            return x, new_value, new_grad, residual, steps + sol.steps, evaluations + sol.aux + 1, active
+            return x, new_value, new_grad, residual, steps + sol.steps, evaluations + sol.aux["evaluations"] + 1, active
 
         start = (x0, *evaluate(x0), 0, 1, True)
         x, value, _, residual, steps, evaluations, _ = jax.lax.while_loop(
