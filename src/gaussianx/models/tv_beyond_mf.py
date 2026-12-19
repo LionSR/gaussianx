@@ -439,8 +439,12 @@ def select_krylov_orbitals(
 
 @jax.jit
 def _slater_gram_matrix_jit(U_stack: Array) -> Array:
-    r"""Compute exact Slater overlap Gram matrix $S_{ab} = \det(U_a^\dagger U_b)$."""
-    return slater_overlap(U_stack[:, None], U_stack[None, :])
+    r"""Compute exact Slater overlap Gram matrix $S_{ab} = \det(U_a^\dagger U_b)$ in blocks of rows.
+
+    Blocks of 16 rows bound the intermediate overlap matrices to $16 K N_e^2$ entries, so trajectories of
+    thousands of snapshots fit in memory.
+    """
+    return jax.lax.map(lambda U_a: slater_overlap(U_a, U_stack), U_stack, batch_size=16)
 
 
 def krylov_subspace_dimension(
@@ -696,8 +700,13 @@ def thermal_mf_tv(
     }
 
 
+# Steps per compiled Metropolis call: a long scan holds memory in proportion to its length on Linux CPU (~0.6 MB per
+# step at L = 6), so `igasampling_tv` runs the chains in calls of this many steps and carries the configurations.
+_IGASAMPLING_CHUNK = 200
+
+
 @lru_cache(maxsize=32)
-def _build_igasampling_jit(Lx: int, Ly: int, n_chains: int, n_burnin: int, n_samples: int, n_it: int):
+def _build_igasampling_jit(Lx: int, Ly: int, n_chains: int, n_steps: int, n_it: int):
     @jax.jit
     def _run_mcmc(occ0: Array, master_key: Array, adj: Array, eta: Array, tau: Array, J: Array, V: Array):
         def _eval_one_fock(occ: Array) -> tuple[Array, Array, Array]:
@@ -732,11 +741,36 @@ def _build_igasampling_jit(Lx: int, Ly: int, n_chains: int, n_burnin: int, n_sam
             m4_n = jnp.where(accept, m4_p, m4)
             return (occ_n, lw_n, m2_n, m4_n), (m2_n, m4_n, accept.astype(jnp.float64))
 
-        keys = jax.random.split(master_key, n_burnin + n_samples)
-        _, (m2_all, m4_all, acc_all) = jax.lax.scan(_step, (occ0, log_w0, m2_0, m4_0), keys)
-        return m2_all[n_burnin:], m4_all[n_burnin:], acc_all[n_burnin:]
+        keys = jax.random.split(master_key, n_steps)
+        (occ_f, *_), series = jax.lax.scan(_step, (occ0, log_w0, m2_0, m4_0), keys)
+        return occ_f, series
 
     return _run_mcmc
+
+
+def binder_chain_statistics(m2_chain: np.ndarray, m4_chain: np.ndarray) -> dict[str, Any]:
+    r"""Pool independent Markov chains into $M_2$, the Binder cumulant $U_4 = 1 - m_4/(3M_2^2)$ and their errors.
+
+    `m2_chain` and `m4_chain` hold the per-chain sample means of $m^2$ and $m^4$. The error of $M_2$ is the
+    standard error across chains and that of $U_4$ a leave-one-chain-out jackknife. Chains from separate
+    runs at the same temperature can be concatenated before the call.
+    """
+    m2_chain = np.asarray(m2_chain, dtype=np.float64)
+    m4_chain = np.asarray(m4_chain, dtype=np.float64)
+    n = m2_chain.size
+
+    def _u4(m2, m4):
+        return 1.0 - m4 / np.maximum(3.0 * m2**2, 1e-30)
+
+    M2 = float(np.mean(m2_chain))
+    m4 = float(np.mean(m4_chain))
+    stats = {"M2": M2, "M2_err": 0.0, "m4": m4, "U4": float(_u4(M2, m4)), "U4_err": 0.0}
+    if n > 1:
+        stats["M2_err"] = float(np.std(m2_chain, ddof=1) / math.sqrt(n))
+    if n > 2:
+        jk = _u4((M2 * n - m2_chain) / (n - 1), (m4 * n - m4_chain) / (n - 1))
+        stats["U4_err"] = float(math.sqrt((n - 1.0) / n * np.sum((jk - np.mean(jk)) ** 2)))
+    return {**stats, "M2_chain": m2_chain, "m4_chain": m4_chain}
 
 
 def igasampling_tv(
@@ -756,6 +790,8 @@ def igasampling_tv(
     via vectorized parallel Markov chains (half initialized from checkerboard
     order, half from random half-filled Fock states) using single particle–hole
     hop proposals. Compiled MCMC kernel is cached across temperatures `beta`.
+    The per-step series `m2_samples` and `m4_samples` of shape `(n_samples, n_chains)` are returned for
+    autocorrelation and burn-in analysis.
     """
     N = spec.n_sites
     n_occ = spec.n_occ
@@ -777,42 +813,21 @@ def igasampling_tv(
             idx = rng.choice(N, size=n_occ, replace=False)
             occ_init[c, idx] = 1
 
-    fn = _build_igasampling_jit(spec.Lx, spec.Ly, int(n_chains), int(n_burnin), int(n_samples), n_it)
-    m2_s, m4_s, acc_s = fn(
-        jnp.asarray(occ_init),
-        jax.random.PRNGKey(seed + 101),
-        adj,
-        eta,
-        jnp.asarray(tau, dtype=jnp.float64),
-        jnp.asarray(spec.J, dtype=jnp.float64),
-        jnp.asarray(spec.V, dtype=jnp.float64),
-    )
-    # Per-chain means for unbiased standard errors across independent chains
-    m2_chain = np.mean(np.asarray(m2_s), axis=0)
-    m4_chain = np.mean(np.asarray(m4_s), axis=0)
-    M2_mean = float(np.mean(m2_chain))
-    M2_err = float(np.std(m2_chain, ddof=1) / math.sqrt(n_chains)) if n_chains > 1 else 0.0
-    m4_mean = float(np.mean(m4_chain))
-    U4_mean = float(1.0 - m4_mean / max(3.0 * M2_mean**2, 1e-30))
-    # Jackknife SE for U4 across chains
-    if n_chains > 2:
-        u4_jk = []
-        for c in range(n_chains):
-            m2_j = np.mean(np.delete(m2_chain, c))
-            m4_j = np.mean(np.delete(m4_chain, c))
-            u4_jk.append(1.0 - m4_j / max(3.0 * m2_j**2, 1e-30))
-        u4_jk_arr = np.asarray(u4_jk)
-        U4_err = float(math.sqrt((n_chains - 1.0) / n_chains * np.sum((u4_jk_arr - np.mean(u4_jk_arr)) ** 2)))
-    else:
-        U4_err = 0.0
+    n_total = int(n_burnin) + int(n_samples)
+    fn = _build_igasampling_jit(spec.Lx, spec.Ly, int(n_chains), min(n_total, _IGASAMPLING_CHUNK), n_it)
+    params = tuple(jnp.asarray(x, dtype=jnp.float64) for x in (tau, spec.J, spec.V))
+    occ, key, chunks = jnp.asarray(occ_init), jax.random.PRNGKey(seed + 101), []
+    for _ in range(-(-n_total // _IGASAMPLING_CHUNK)):
+        key, sub = jax.random.split(key)
+        occ, series = fn(occ, sub, adj, eta, *params)
+        chunks.append(np.asarray(series))
+    m2_s, m4_s, acc_s = np.concatenate(chunks, axis=1)[:, n_burnin:n_total]
     return {
-        "M2": M2_mean,
-        "M2_err": M2_err,
-        "m4": m4_mean,
-        "U4": U4_mean,
-        "U4_err": U4_err,
-        "accept_rate": float(np.mean(np.asarray(acc_s))),
+        **binder_chain_statistics(m2_s.mean(axis=0), m4_s.mean(axis=0)),
+        "accept_rate": float(acc_s.mean()),
         "n_total_samples": int(n_chains * n_samples),
+        "m2_samples": m2_s,
+        "m4_samples": m4_s,
     }
 
 
@@ -1250,6 +1265,7 @@ def state_ldos_and_sub_entropy_ed(
 
 __all__ = [
     "TVLatticeSpec",
+    "binder_chain_statistics",
     "build_krylov_gram_matrices",
     "exact_tv_ed",
     "igasampling_tv",
