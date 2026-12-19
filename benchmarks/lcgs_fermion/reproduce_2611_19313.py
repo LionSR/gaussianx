@@ -71,6 +71,20 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 ASSETS_DIR = HERE.parents[1] / "docs" / "assets" / "benchmarks" / "cruz_2026_beyond_mf"
 
 
+def _minimize_variance_starts(P0: np.ndarray, spec: TVLatticeSpec, seed: int):
+    """Minimize the variance from `P0` and from `P0` rotated by a seeded ~1e-6 unitary; keep the lower variance.
+
+    The displaced start breaks any symmetry of `P0`, so the optimizer cannot stay on a symmetric saddle.
+    Returns the kept result and, per start, its variance, step count and convergence flag.
+    """
+    noise = np.random.default_rng(seed).normal(size=P0.shape) * 1e-6
+    rotation = jax.scipy.linalg.expm(1j * jnp.asarray(noise + noise.T))
+    starts = (jnp.asarray(P0), rotation @ jnp.asarray(P0) @ rotation.conj().T)
+    results = [minimize_variance(P, spec) for P in starts]
+    per_start = np.array([[float(r.objective), int(r.steps), bool(r.converged)] for r in results])
+    return min(results, key=lambda r: float(r.objective)), per_start
+
+
 def _sample_it_states(spec: TVLatticeSpec, n_seeds: int, taus: np.ndarray, seed0: int = 0):
     """Generate Slater 1-RDMs spanning the energy spectrum via imaginary-time TDVP from random half-filled states."""
     adj = spec.adjacency
@@ -320,13 +334,14 @@ def compute_ed_and_minvar(force: bool = False):
     eta4 = jnp.asarray(spec4.lattice.sublattice_signs(), dtype=jnp.float64)
     sub4 = jnp.asarray(_plaquette(spec4), dtype=jnp.int32)
 
-    E4_opt, V4_opt, M2_4, SA_4, converged4 = [], [], [], [], []
+    E4_opt, V4_opt, M2_4, SA_4, converged4, starts4 = [], [], [], [], [], []
     P4_opt_mid = None
     best_mid_dist = 1e9
     for idx in range(len(P4_init)):
-        opt = minimize_variance(jnp.asarray(P4_init[idx]), spec4)
+        opt, per_start = _minimize_variance_starts(P4_init[idx], spec4, seed=idx)
         P_o, v_o, e_o = opt.value, opt.objective, opt.aux["energy"]
         converged4.append(bool(opt.converged))
+        starts4.append(per_start)
         E4_opt.append(float(e_o))
         V4_opt.append(float(v_o))
         m2_o, _ = tv_staggered_moments(P_o, eta4)
@@ -354,6 +369,7 @@ def compute_ed_and_minvar(force: bool = False):
         "E4_opt": np.asarray(E4_opt),
         "V4_opt": np.asarray(V4_opt),
         "converged4": np.asarray(converged4),
+        "starts4": np.asarray(starts4),  # (state, start, [variance, steps, converged])
         "M2_4": np.asarray(M2_4),
         "SA_4": np.asarray(SA_4),
         "EG0_4": EG0_4,
@@ -368,15 +384,17 @@ def compute_ed_and_minvar(force: bool = False):
         sp = TVLatticeSpec(L, L, J=1.0, V=1.0)
         taus_l = np.array([0.0, 0.08, 0.2, 0.45, 0.9, 1.8, 3.2])
         Pi, Ei, Vi, eg0, _ = _sample_it_states(sp, n_seeds=n_s, taus=taus_l, seed0=100 * L)
-        eo_l, vo_l, converged = [], [], []
+        eo_l, vo_l, converged, starts = [], [], [], []
         for idx in range(len(Pi)):
-            opt = minimize_variance(jnp.asarray(Pi[idx]), sp)
+            opt, per_start = _minimize_variance_starts(Pi[idx], sp, seed=1000 * L + idx)
             eo_l.append(float(opt.aux["energy"]))
             vo_l.append(float(opt.objective))
             converged.append(bool(opt.converged))
+            starts.append(per_start)
         out[f"E{L}_opt"] = np.asarray(eo_l)
         out[f"V{L}_opt"] = np.asarray(vo_l)
         out[f"converged{L}"] = np.asarray(converged)
+        out[f"starts{L}"] = np.asarray(starts)
         out[f"EG0_{L}"] = eg0
 
     np.savez(mv_path, **out)
