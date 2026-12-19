@@ -16,6 +16,7 @@ PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B -m pytest test/variational/
 PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/ngsed/reproduce_1910_01792_full.py            # all 16 figures of 1910.01792; --plot-only redraws from data_1910/
 PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/ngsed/reproduce_2101_03495.py                 # Figs. 2-8 of 2101.03495; --only-plot redraws from data_2101/
 PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/ngsed/reproduce_2101_03495.py --fig2-eq-line 3 # one line of fixed lambda of the Fig. 2 equilibrium data (0-10 map rows, 11 the cut)
+PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/ngsed/reproduce_2101_03495.py --figs 2 --pump-lowest  # also pump both sets (and the Fig. 4 sweep) from the lowest state of Fig. 2(b)
 PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/ngsed/fig1_validation_holstein.py
 PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/ngsed/fig2_hh_phase_diagram.py
 PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/ngsed/fig3_td_ngsed_pump.py
@@ -28,6 +29,7 @@ The `fig*` scripts accept `--lattice tilted_8|tilted_10|square_2x2|square_4x4` a
 
 - `data_1910/` and the `fig*_1910_*.pdf` files: 1910.01792.
 - `data_2101/` and the `fig*_2101_*.pdf` files: 2101.03495. `data_2101/fig2_eq_tilted_8.npz` holds the equilibrium map and the $\lambda = 4$ cut of Fig. 2, built from the per-line files in `data_2101/fig2_eq_rows/`. At each point it keeps the number of alternating matter/phonon steps and the convergence flag of every start (weak and strong polaron, CDW seed, warm starts from both neighbours in $u$) and the start with the lowest energy; the energies of every start are in the per-line files, and for the cut also in the merged file.
+- `data_2101/pump_lowest_tilted_8.npz`, `data_2101/fig4_freq_lowest_tilted_8.npz` and `pump_start_2101.pdf`: the pump runs from the lowest state of Fig. 2(b), drawn against those from the CDW-seeded branch.
 - `fig1_holstein.csv`, `fig2_hh_phase_diagram.csv`, `fig3_td_ngsed_pump.csv` and their PDFs: the gallery scripts.
 
 ## Clusters

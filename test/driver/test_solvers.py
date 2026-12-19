@@ -10,6 +10,7 @@ import pytest
 from numpy.testing import assert_allclose
 
 from gaussianx import driver, operator, solvers, vqs
+from gaussianx.gaussian import bosons
 from gaussianx.results import NotConverged, SolveResult
 
 
@@ -306,6 +307,21 @@ def test_polish_displaced_leaves_a_saddle_point():
     assert solve(start).converged and solve(start).objective == 1.0
     best = solvers.polish_displaced(solve, start)
     assert best.converged and best.objective < 1e-12 and not best.aux["failed_starts"]
+
+
+def test_polish_displaced_keeps_states_on_their_manifold():
+    """A variational state is displaced by its own retracted `perturb`, so each restart is a pure Gaussian."""
+    starts = []
+
+    def solve(state):
+        starts.append(state)
+        return SolveResult(state, 0.0, 0, True, 0.0)
+
+    with jax.enable_x64():
+        solvers.polish_displaced(solve, vqs.BosonGaussian.vacuum(2), scale=0.3)
+        assert len(starts) == 3
+        assert all(float(bosons.purity_defect(s.Gamma_b)) < 1e-12 for s in starts)
+        assert float(jnp.max(jnp.abs(starts[1].Gamma_b - starts[0].Gamma_b))) > 1e-2
 
 
 def test_start_sensitivity_exposes_degenerate_minima():

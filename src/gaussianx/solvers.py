@@ -600,19 +600,33 @@ def lowest_start(starts: Mapping[str, Callable[[], SolveResult]]) -> SolveResult
     return replace(best, aux={**(best.aux or {}), "failed_starts": failed})
 
 
-def polish_displaced(solve, start, *, copies: int = 2, scale: float = 1e-3, seed: int = 0) -> SolveResult:
+def polish_displaced(
+    solve, start, *, copies: int = 2, scale: float = 1e-3, seed: int = 0, displace=None
+) -> SolveResult:
     """Solve from `start`, then again from displaced copies of the solution, and keep the lowest.
 
     A descent that keeps the symmetries of its start can stop at a saddle point and report
-    convergence. Each of `copies` restarts begins at the solution with every real or complex
-    leaf moved as in `start_sensitivity`, by `scale` times its largest entry. `solve` maps a
-    start to a `SolveResult` whose `value` is again a valid start; the restarts go through
-    `lowest_start`, so a failed restart is dropped and listed under `"failed_starts"`.
+    convergence. `solve` maps a start to a `SolveResult` whose `value` is again a valid start;
+    the restarts go through `lowest_start`, so a failed restart is dropped and listed under
+    `"failed_starts"`.
+
+    Each of `copies` restarts begins at `displace(value, key)`. By default a variational state
+    moves by its own `perturb(key, scale)`: an absolute step `scale` on every leaf, then a
+    retraction to the manifold, so covariances stay physical. Any other PyTree has every real or
+    complex leaf moved as in `start_sensitivity`, by `scale` times that leaf's largest entry.
+    Pass `displace` for a value with constraints of its own, such as a projector that must be
+    rotated by a unitary; `scale` is then unused.
     """
     found = solve(start)
 
     def restart(key):
-        return solve(_displace(found.value, scale, key))
+        if displace is not None:
+            moved = displace(found.value, key)
+        elif hasattr(found.value, "perturb"):
+            moved = found.value.perturb(key, scale)
+        else:
+            moved = _displace(found.value, scale, key)
+        return solve(moved)
 
     keys = jax.random.split(jax.random.key(seed), copies)
     return lowest_start({"solution": lambda: found} | {f"displaced {i}": partial(restart, k) for i, k in enumerate(keys)})

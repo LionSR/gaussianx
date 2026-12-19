@@ -1413,7 +1413,7 @@ def plot_fig4() -> None:
         ylim=(-0.035, 0.34),
         xlabel=r"Time $t$",
         ylabel=r"Current $I(t)$",
-        title=rf"(c) Charge current across regimes I–IV ($U=2, V=0.6, N={2*L}$)",
+        title=r"(c) Charge current across regimes I–IV ($U=2, V=0.6$)",
     )
     ax.legend(loc="upper right", ncol=2, fontsize=7.8)
     _save(fig, "4_regimes")
