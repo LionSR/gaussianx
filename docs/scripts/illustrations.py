@@ -1043,6 +1043,29 @@ def systems() -> Iterator[Illustration]:
         explanation="The finite energy of the oscillator suppresses the outer peaks, so most readings lie near the center.",
         note="The grid encodes a qubit in one oscillator. The curve is the position density in units of √π for the finite-width grid state.",
     )
+    source = "vmg_trajectories/data_2609/fig2cd_dimer_sweep.npz"
+    yield Illustration(
+        "trajectories",
+        "Monitored cavities",
+        "Can six wave packets follow two monitored cavities?",
+        "Six Gaussians track the exact photon count at every drive.",
+        "Two cavities · six Gaussians",
+        source,
+        Plot(
+            columns(source, "F_grid npi_svmg npi_exact"),
+            "Drive strength (loss-rate units)",
+            "Photons in the antisymmetric mode",
+            (1.5, 2.5, 3.5, 4.5),
+            (0, 0.2, 0.4, 0.6),
+            ("Six Gaussians", "Exact"),
+        ),
+        (("Cavities", 28, 6), ("Detector", 106, 50)),
+        "2609.30225",
+        result=Result("Fig. 2c", "fig-2"),
+        motivation="Measuring the escaping light keeps each run in a pure state.",
+        explanation="The antisymmetric mode fills when the two cavities hold different fields, and the count peaks at intermediate drive.",
+        note="Each run follows one pure state of two coupled lossy cavities whose escaping light is measured. The six-Gaussian curve averages 24 runs per drive and the exact curve 1024. The largest difference is 0.014 photons, within the sampling error.",
+    )
     source = "lcgs_boson/data_2507/fig2_fig3_1mode.npz"
     time, number = columns(source, "ts3 n_NG12")
     window = time <= 20

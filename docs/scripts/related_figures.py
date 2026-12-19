@@ -137,6 +137,10 @@ RELATED: dict[str, tuple[str, str]] = {
         "wigner",
         "A single photon and an equal mixture of zero and two photons have the same mean and opposite parities.",
     ),
+    "trajectories": (
+        "cavity",
+        "Without the measurement record, one cavity settles into a mixed state with a steady mean photon number.",
+    ),
     "geometry": (
         "tdvp",
         "The position of the two-mode system lets us check the Lagrangian trajectory against exact evolution.",
