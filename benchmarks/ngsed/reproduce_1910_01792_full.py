@@ -899,6 +899,14 @@ def plot_all() -> None:
 
     # --- Fig. 16 ---
     coords8 = snaps["coords"]
+    # Tilted_8 basis vectors T1=(2,2), T2=(2,-2): every integer (dx, dy) maps to one of the 8 sites.
+    T_inv = np.linalg.inv(np.array([[2.0, 2.0], [2.0, -2.0]]))
+
+    def key_of(r: np.ndarray) -> tuple[int, int]:
+        frac = (T_inv @ r) % 1.0
+        return int(round(frac[0] * 4)) % 4, int(round(frac[1] * 4)) % 4
+
+    site_map = {key_of(r_s): s_idx for s_idx, r_s in enumerate(coords8)}
     with plotting.style():
         fig = plt.figure(figsize=(8.6, 4.8))
         gs = GridSpec(2, 4, figure=fig, wspace=0.28, hspace=0.40)
@@ -918,23 +926,14 @@ def plot_all() -> None:
 
             # Real-space correlation <Delta^+_{i+dr} Delta_i> plotted on [-2, 2]^2 periodic shifts
             ax2 = fig.add_subplot(gs[1, j])
-            # Average pij[i + dr, i] over i: the CDW ground manifold is quasi-degenerate, and its
-            # states differ in the site-resolved correlator but not in this translation average.
-            # Tilted_8 basis vectors T1=(2,2), T2=(2,-2) -> every integer (dx,dy) in [-2,2]^2 maps to a unique site index!
-            T_inv = np.linalg.inv(np.array([[2.0, 2.0], [2.0, -2.0]]))
-
-            def key_of(r: np.ndarray) -> tuple[int, int]:
-                frac = (T_inv @ r) % 1.0
-                return int(round(frac[0] * 4)) % 4, int(round(frac[1] * 4)) % 4
-
-            site_map = {key_of(r_s): s_idx for s_idx, r_s in enumerate(coords8)}
+            # Average pij[i + dr, i] over i (the inverse transform of P_q): the CDW ground manifold
+            # is quasi-degenerate, and its states differ in the site-resolved correlator only.
             dxs, dys, vals = [], [], []
             for dx in range(-2, 3):
                 for dy in range(-2, 3):
                     shift = np.array([dx, dy], dtype=float)
-                    if key_of(shift) in site_map:
-                        dxs.append(dx); dys.append(dy)
-                        vals.append(np.mean([pij[site_map[key_of(r_i + shift)], i] for i, r_i in enumerate(coords8)]))
+                    dxs.append(dx); dys.append(dy)
+                    vals.append(np.mean([pij[site_map[key_of(r_i + shift)], i] for i, r_i in enumerate(coords8)]))
             sc = ax2.scatter(dxs, dys, c=vals, cmap="RdBu_r", vmin=-0.5, vmax=0.5, s=48, edgecolors="none")
             ax2.set(xlim=(-2.5, 2.5), ylim=(-2.5, 2.5), xticks=[-2, 0, 2], yticks=[-2, 0, 2], aspect="equal")
             ax2.set_xlabel(r"$\Delta r_x$", fontsize=7.6)
