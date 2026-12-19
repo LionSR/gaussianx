@@ -78,6 +78,22 @@ def test_unified_minimize_solvers_and_solve_result(solver):
         assert_allclose(jnp.linalg.norm(res_s.value.q, axis=-1), 1.0, atol=1e-12)
 
 
+@pytest.mark.parametrize(
+    "solver, copies",
+    [("lbfgs", 2), ("riemannian_bb", 3), ("riemannian_armijo", 3), ("rcg", 4)],
+)
+def test_program_holds_few_copies_of_the_objective(solver, copies):
+    """Every traced call is compiled separately, so their number sets the cost of compiling a search."""
+    calls = []
+
+    def objective(x):
+        calls.append(None)
+        return jnp.sum((x**2 - 1) ** 2)
+
+    jax.make_jaxpr(lambda x: minimizers.minimize(objective, x, solver))(jnp.ones(3))
+    assert len(calls) <= copies
+
+
 @pytest.mark.parametrize("vectorize", [True, False])
 def test_multistart_returns_lowest_finite_endpoint(vectorize):
     """On a tilted double well each start finds its own basin; a non-finite start never wins."""
