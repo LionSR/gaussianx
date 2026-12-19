@@ -236,10 +236,10 @@ def _get_2ck_solver(L: int, M: int, max_steps: int, tol: float, t: float = 0.5):
                 lr=0.25,
                 chunk_size=chunk,
             )
-            C_r = contraction.spin_spin_correlations(sol.x, source_site=0, chunk_size=chunk)
-            n0_v = sol.x.expect(n0_op)
-            n0_sq = sol.x.expect(n0_sq_op)
-            return sol.x, sol.value, sol.steps, sol.gradient, C_r, n0_v, n0_sq
+            C_r = contraction.spin_spin_correlations(sol.value, source_site=0, chunk_size=chunk)
+            n0_v = sol.value.expect(n0_op)
+            n0_sq = sol.value.expect(n0_sq_op)
+            return sol.value, sol.objective, sol.steps, sol.residual, C_r, n0_v, n0_sq
 
         _2CK_SOLVER_CACHE[key] = _solve
     return _2CK_SOLVER_CACHE[key]
@@ -288,10 +288,10 @@ def _run_siam_task(
                         chunk_size=chunk,
                     )
                 )(init_st)
-                state_opt = sol.x
-                E_opt = float(sol.value)
+                state_opt = sol.value
+                E_opt = float(sol.objective)
                 steps = int(sol.steps)
-                grad_norm = float(sol.gradient)
+                grad_norm = float(sol.residual)
             elif M == 1:
                 init_st = lcgs_impurity.siam_seed(t_mat)
                 sol = jax.jit(
@@ -305,10 +305,10 @@ def _run_siam_task(
                         chunk_size=chunk,
                     )
                 )(init_st)
-                state_opt = sol.x
-                E_opt = float(sol.value)
+                state_opt = sol.value
+                E_opt = float(sol.objective)
                 steps = int(sol.steps)
-                grad_norm = float(sol.gradient)
+                grad_norm = float(sol.residual)
             else:
                 # Staged rank growth 1 -> 2 -> ... -> M without amplitude collapse
                 st_cur = lcgs_impurity.siam_seed(t_mat)
@@ -317,7 +317,7 @@ def _run_siam_task(
                         H, st, strategy="boutin_bauer", max_steps=140, tol=spec.tol, lr=0.25
                     )
                 )(st_cur)
-                st_cur = s1.x
+                st_cur = s1.value
                 steps = int(s1.steps)
                 ranks = [r for r in (2, 4, 8, 16) if r < M] + [M]
                 sol_last = s1
@@ -335,11 +335,11 @@ def _run_siam_task(
                             chunk_size=16 if r_next >= 16 else None,
                         )
                     )(st_exp)
-                    st_cur = sol_last.x
+                    st_cur = sol_last.value
                     steps += int(sol_last.steps)
                 state_opt = st_cur
-                E_opt = float(sol_last.value)
-                grad_norm = float(sol_last.gradient)
+                E_opt = float(sol_last.objective)
+                grad_norm = float(sol_last.residual)
         elif task.method == "greedy_fed_varpro":
             if M == 1 or prev_state is None:
                 init_st = lcgs_impurity.siam_expand(lcgs_impurity.siam_seed(t_mat), M, seed=task.seed)
@@ -354,10 +354,10 @@ def _run_siam_task(
                         chunk_size=chunk,
                     )
                 )(init_st)
-                state_opt = sol.x
-                E_opt = float(sol.value)
+                state_opt = sol.value
+                E_opt = float(sol.objective)
                 steps = int(sol.steps)
-                grad_norm = float(sol.gradient)
+                grad_norm = float(sol.residual)
             else:
                 # Expand with spin-flipped / Frobenius-rotated seeds then run greedy_fed + varpro polish
                 init_exp = lcgs_impurity.siam_expand(prev_state, M, seed=task.seed + 100 * M)
@@ -390,10 +390,10 @@ def _run_siam_task(
                         )
                     )(prev_state)
                     # If random greedy_fed didn't improve over Frobenius expansion, polish the better seed
-                    if float(fed.value) > float(init_exp.expect(H)):
+                    if float(fed.objective) > float(init_exp.expect(H)):
                         fed_x = init_exp
                     else:
-                        fed_x = fed.x
+                        fed_x = fed.value
                     pol = jax.jit(
                         lambda st: minimize_gaussian_sum(
                             H,
@@ -405,10 +405,10 @@ def _run_siam_task(
                             chunk_size=chunk,
                         )
                     )(fed_x)
-                    state_opt = pol.x
-                    E_opt = float(pol.value)
+                    state_opt = pol.value
+                    E_opt = float(pol.objective)
                     steps = int(fed.steps) + int(pol.steps)
-                    grad_norm = float(pol.gradient)
+                    grad_norm = float(pol.residual)
                     fed = None
                 if fed is not None:
                     pol = jax.jit(
@@ -421,11 +421,11 @@ def _run_siam_task(
                             lr=0.25,
                             chunk_size=chunk,
                         )
-                    )(fed.x)
-                    state_opt = pol.x
-                    E_opt = float(pol.value)
+                    )(fed.value)
+                    state_opt = pol.value
+                    E_opt = float(pol.objective)
                     steps = int(fed.steps) + int(pol.steps)
-                    grad_norm = float(pol.gradient)
+                    grad_norm = float(pol.residual)
         else:
             raise ValueError(f"Unsupported SIAM method {task.method!r}.")
 
@@ -594,8 +594,8 @@ def _run_ed_verification_task(
                 lr=0.3,
             )
         )(init_st)
-        E_opt = float(sol.value)
-        C_ng = np.asarray(contraction.spin_spin_correlations(sol.x, source_site=0), dtype=np.float64)
+        E_opt = float(sol.objective)
+        C_ng = np.asarray(contraction.spin_spin_correlations(sol.value, source_site=0), dtype=np.float64)
         abs_err = max(E_opt - E_ed, 1.0e-15)
         max_c_err = float(np.max(np.abs(C_ng - C_ed)))
         wall = time.perf_counter() - t0
@@ -605,10 +605,11 @@ def _run_ed_verification_task(
             "abs_err": abs_err,
             "rel_err": abs_err / abs(E_ed),
             "max_C_err": max_c_err,
+            "residual": float(sol.residual),
             "steps": int(sol.steps),
             "wall_s": wall,
         }
-        return metrics, {"C_r": C_ng, "C_ed": C_ed}, sol.x
+        return metrics, {"C_r": C_ng, "C_ed": C_ed}, sol.value
 
     run = cache_or_run(spec, _compute, root=runs_root, force=force, state_like=template)
     return run, run.load_state(template)

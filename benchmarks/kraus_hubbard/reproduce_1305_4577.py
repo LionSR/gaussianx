@@ -85,16 +85,16 @@ def verify_2x2_exact() -> dict[str, float]:
     sol_g = kh.solve_ghft_ground_state(H22, (2, 2), u=6.0, tol=1e-11, max_steps=600)
     q0 = QuartetGaussian.dimer_tiling((2, 2), n_occ_dimers=2, beta=-0.35, bog_scale=0.15)
     sol_q = kh.optimize_quartet_hubbard(H22, q0, tol=1e-10, max_steps=400)
-    M_g = float(pairing_witness(sol_g.x, key=jax.random.PRNGKey(0)).M_value)
-    M_q = float(pairing_witness(sol_q.x, key=jax.random.PRNGKey(0)).M_value)
+    M_g = float(pairing_witness(sol_g.value, key=jax.random.PRNGKey(0)).M_value)
+    M_q = float(pairing_witness(sol_q.value, key=jax.random.PRNGKey(0)).M_value)
     print(
-        f"[1305.4577 2x2 ED check] E_ED={e_ed:.6f} <= E_FSBS4={float(sol_q.value):.6f} "
-        f"< E_gHFT={float(sol_g.value):.6f}; M(gHFT)={M_g:.4f}, M(FSBS4)={M_q:.4f}"
+        f"[1305.4577 2x2 ED check] E_ED={e_ed:.6f} <= E_FSBS4={float(sol_q.objective):.6f} "
+        f"< E_gHFT={float(sol_g.objective):.6f}; M(gHFT)={M_g:.4f}, M(FSBS4)={M_q:.4f}"
     )
     return {
         "E_ed": e_ed,
-        "E_ghft": float(sol_g.value),
-        "E_fsbs4": float(sol_q.value),
+        "E_ghft": float(sol_g.objective),
+        "E_fsbs4": float(sol_q.objective),
         "M_ghft": M_g,
         "M_fsbs4": M_q,
     }
@@ -125,17 +125,17 @@ def compute_corr6_only() -> dict[str, np.ndarray]:
     sol_q_fixed = kh.optimize_quartet_hubbard(
         H, q_fixed, tol=1e-7, max_steps=2200
     )
-    C_y, A_y, S_k = sol_q_fixed.x.spin_correlations_from_origin(SHAPE, origin=0)
+    C_y, A_y, S_k = sol_q_fixed.value.spin_correlations_from_origin(SHAPE, origin=0)
     corr_6 = {
         "C_y": np.asarray(C_y),
         "A_y": np.asarray(A_y),
         "S_k": np.asarray(S_k),
-        "E_FSBS4_doped": np.asarray(float(sol_q_fixed.value)),
+        "E_FSBS4_doped": np.asarray(float(sol_q_fixed.objective)),
     }
     np.savez_compressed(CORR_CACHE, **corr_6)
     print(
         f"[1305.4577 Fig. 2 corr6] Done in {time.perf_counter()-t0:.1f}s: "
-        f"E={float(sol_q_fixed.value):.4f}, C(0,0)={float(C_y[0,0]):.4f}, S(pi,pi)={float(S_k[5,5]):.2f}"
+        f"E={float(sol_q_fixed.objective):.4f}, C(0,0)={float(C_y[0,0]):.4f}, S(pi,pi)={float(S_k[5,5]):.2f}"
     )
     return corr_6
 
@@ -167,9 +167,9 @@ def run_table1_10x10() -> tuple[list[dict[str, float]], dict[str, np.ndarray]]:
             normal_only=True, tol=1e-10, max_steps=600,
         )
         sol_g_gc = kh.solve_ghft_ground_state(H, SHAPE, u=U, init=None, normal_only=False, tol=1e-10, max_steps=600)
-        E_ghft_matched = float(sol_g_fixed.value)
-        E_ghft_gc = float(sol_g_gc.value)
-        N_ghft_gc = float(jnp.real(jnp.trace(sol_g_gc.x.density_matrix)))
+        E_ghft_matched = float(sol_g_fixed.objective)
+        E_ghft_gc = float(sol_g_gc.objective)
+        N_ghft_gc = float(jnp.real(jnp.trace(sol_g_gc.value.density_matrix)))
 
         beta_init = float(-0.5 * np.arctan(U / 4.0))
         q_fixed = QuartetGaussian.dimer_tiling(
@@ -186,11 +186,11 @@ def run_table1_10x10() -> tuple[list[dict[str, float]], dict[str, np.ndarray]]:
             H, q_bog, tol=1e-7, max_steps=2200
         )
 
-        best_sol = sol_q_bog if float(sol_q_bog.value) < float(sol_q_fixed.value) else sol_q_fixed
-        q_opt: QuartetGaussian = best_sol.x
-        q_doped: QuartetGaussian = sol_q_fixed.x
+        best_sol = sol_q_bog if float(sol_q_bog.objective) < float(sol_q_fixed.objective) else sol_q_fixed
+        q_opt: QuartetGaussian = best_sol.value
+        q_doped: QuartetGaussian = sol_q_fixed.value
 
-        M_ghft = _best_pairing_witness(sol_g_gc.x, seeds=(0,))
+        M_ghft = _best_pairing_witness(sol_g_gc.value, seeds=(0,))
         M_doped = _best_pairing_witness(q_doped, seeds=(0, 1))
         M_best = _best_pairing_witness(q_opt, seeds=(0, 1))
 
@@ -209,10 +209,10 @@ def run_table1_10x10() -> tuple[list[dict[str, float]], dict[str, np.ndarray]]:
             "E_gHFT_matchedN": E_ghft_matched,
             "E_gHFT_gc": E_ghft_gc,
             "N_FSBS4_doped": float(q_doped.n_particles()),
-            "E_FSBS4_doped": float(sol_q_fixed.value),
+            "E_FSBS4_doped": float(sol_q_fixed.objective),
             "M_FSBS4_doped": M_doped,
             "N_FSBS4_best": float(q_opt.n_particles()),
-            "E_FSBS4_best": float(best_sol.value),
+            "E_FSBS4_best": float(best_sol.objective),
             "M_FSBS4_best": M_best,
             "M_gHFT": M_ghft,
             "C00": C00,
@@ -233,7 +233,7 @@ def run_table1_10x10() -> tuple[list[dict[str, float]], dict[str, np.ndarray]]:
                 "C_y": np.asarray(C_y),
                 "A_y": np.asarray(A_y),
                 "S_k": np.asarray(S_k),
-                "E_FSBS4_doped": np.asarray(float(sol_q_fixed.value)),
+                "E_FSBS4_doped": np.asarray(float(sol_q_fixed.objective)),
             }
             np.savez_compressed(CORR_CACHE, **corr_6)
 
