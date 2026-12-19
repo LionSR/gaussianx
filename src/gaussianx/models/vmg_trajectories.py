@@ -1896,9 +1896,11 @@ def exact_fock_dimer_lindblad_steady(
     t_final: float = 20.0,
     dt: float = 0.002,
 ) -> dict[str, Array]:
-    r"""Integrate the exact deterministic Fock-space Lindblad master equation on the Bose–Hubbard dimer ($O(n_{\mathrm{cut}}^4)$ matrix-free RK4).
+    r"""Integrate the Fock-space Lindblad master equation of the Bose–Hubbard dimer from the vacuum ($O(n_{\mathrm{cut}}^4)$ matrix-free RK4).
 
-    Returns a dictionary containing `n_pi`, `n1`, `n2`, and `rho`.
+    A check on trajectory averages, not a steady-state solver: the state at `t_final` is only as
+    stationary as `residual` says. Returns `n_pi`, `n1`, `n2`, `rho` and `residual`, the Frobenius
+    norm of $\mathcal{L}\rho$ at `t_final` (zero for an exact steady state of the truncated problem).
     """
     if spec.n_modes != 2:
         raise ValueError(f"exact_fock_dimer_lindblad_steady requires n_modes == 2, got {spec.n_modes}.")
@@ -1958,16 +1960,14 @@ def exact_fock_dimer_lindblad_steady(
             return rn / tr, None
 
         rho_ss, _ = jax.lax.scan(_step, rho0, None, length=n_steps)
-        return rho_ss
+        return rho_ss, jnp.linalg.norm(_rhs(rho_ss))
 
-    rho4 = _evolve()
+    rho4, residual = _evolve()
     rho_mat = rho4.reshape((n_cut * n_cut, n_cut * n_cut))
     diag_p = jnp.real(jnp.einsum("ijij->ij", rho4))
     n1_val = jnp.sum(n1_g * diag_p)
     n2_val = jnp.sum(n2_g * diag_p)
-    # <a1^dag a2> = Tr(a2 rho a1^dag) = sum_{n1,n2} sqrt(n1+1) sqrt(n2+1) rho[n1, n2+1; n1+1, n2]
-    # Wait: Tr(a1^dag a2 rho) = sum <n1, n2 | a1^dag a2 | m1, m2> rho[m1, m2; n1, n2]
-    # = sum_{n1>=1, n2<=N-2} sqrt(n1) sqrt(n2+1) rho[n1-1, n2+1; n1, n2]
+    # Tr(a1^dag a2 rho) = sum_{n1>=1, n2<=N-2} sqrt(n1) sqrt(n2+1) rho[n1-1, n2+1; n1, n2]
     c12 = jnp.sum((sq[:, None] * sq[None, :]) * jnp.einsum("ijij->ij", rho4[:-1, 1:, 1:, :-1]))
     n_pi_val = 0.5 * (n1_val + n2_val - 2.0 * c12.real)
     return {
@@ -1975,6 +1975,7 @@ def exact_fock_dimer_lindblad_steady(
         "n1": n1_val,
         "n2": n2_val,
         "rho": rho_mat,
+        "residual": residual,
     }
 
 

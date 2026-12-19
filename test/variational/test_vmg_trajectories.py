@@ -481,3 +481,12 @@ def test_inadmissible_width_update_of_one_component_does_not_stop_the_step():
         # A non-finite increment leaves the state unchanged.
         same = vt._apply_safe_increment(st, (zeros[0], zeros[1], dq * jnp.nan, zeros[3], dlam, zeros[5]))
         assert jax.tree.all(jax.tree.map(lambda a, b: jnp.array_equal(a, b), same, st))
+
+
+def test_lindblad_check_reports_how_stationary_its_final_state_is():
+    """The residual ||L rho|| of the Lindblad check falls as the integration approaches the steady state."""
+    with jax.enable_x64():
+        spec = vt.DrivenBoseHubbardSpec.dimer(U=2.0, J=-2.5, Delta=-1.4, F=1.5, gamma=1.0)
+        early, late = (vt.exact_fock_dimer_lindblad_steady(spec, n_cut=6, t_final=t, dt=0.01)["residual"] for t in (4.0, 16.0))
+        assert float(late) < 1e-3 < float(early)
+
