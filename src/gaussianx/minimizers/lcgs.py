@@ -564,6 +564,10 @@ def minimize_gaussian_sum(
     For spin exchange with spin-independent hopping, the default chart preserves
     unit occupation on isolated sites initially singly occupied in every determinant.
     Returns `Minimum(x=GaussianSum, value=E_min, gradient, steps, converged)`.
+
+    `H` must be Hermitian: only the upper triangle of the branch-pair matrix is evaluated and
+    the lower one is filled by conjugation, so a non-Hermitian operator gives a wrong matrix
+    without an error.
     """
     from ..operator.contraction import (
         _overlap_and_matrix_element,
@@ -576,7 +580,10 @@ def minimize_gaussian_sum(
     def _sh_matrix_fn(b):
         m = int(jax.tree.leaves(b)[0].shape[0])
         return hamiltonian_matrix(
-            H, GaussianSum(coeffs=jnp.ones((m,), dtype=c_dtype), branches=b), chunk_size=chunk_size
+            H,
+            GaussianSum(coeffs=jnp.ones((m,), dtype=c_dtype), branches=b),
+            chunk_size=chunk_size,
+            hermitian=True,
         )
 
     def _row_sh_fn(prev_b, new_b):
