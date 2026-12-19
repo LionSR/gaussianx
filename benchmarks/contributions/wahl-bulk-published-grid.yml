@@ -1,0 +1,11 @@
+task: wahl-bulk
+evidence: benchmarks/gfpeps/wahl_1405_fits.json
+comparison: >-
+  On the paper's 2,000 × 2,000 lattice, fits over steps 10 to 80 give slopes of
+  -3.047 along an axis and -2.990 along the diagonal; the paper reports a decay of
+  1/r^3.05. Fits from step 10 to a quarter of the grid come within 0.005 (axis) and
+  0.04 (diagonal) of 3 on 4,000² (axis -3.014 to -2.995, diagonal -3.065 to -3.042
+  from 500² to 4,000²); the paper says the exponent converges to 3.
+limits: >-
+  The paper does not state its fit range. Across the ranges we tried, the slope
+  moves between -2.99 and -3.07.

@@ -227,3 +227,22 @@ def test_tn_dicke_ising_dmrg_matches_exact_fock_and_moments():
         e_open = -float(jnp.sum(chain8.singular_values()))
         mf8 = tn_di.solve_ising_mixed_field_dmrg(8, J=0.65, h_x=0.55, eps=0.0, pbc=False, max_bond=32)
         np.testing.assert_allclose(mf8.energy, e_open, atol=1e-10)
+
+
+def test_tn_dicke_ising_dmrg_reports_convergence():
+    """DMRG solves report whether they converged before the sweep cap, and NGS collects the flags."""
+    pytest.importorskip("quimb")
+    from gaussianx.tn import dicke_ising as tn_di
+
+    with jax.enable_x64():
+        kw = dict(g=0.85, J=-0.8, n_max=20, pbc=True, max_bond=32, cutoff=1e-12, min_sweeps=2)
+        assert tn_di.solve_dicke_ising_reference_dmrg(4, tol=1e-10, max_sweeps=30, **kw).converged is True
+        # A tolerance below rounding cannot be met, so the solve stops at its cap.
+        assert tn_di.solve_dicke_ising_reference_dmrg(4, tol=0.0, max_sweeps=4, **kw).converged is False
+
+        m6 = di.DickeIsingModel(n_sites=6, g=0.85, J=-0.8, omega=1.0, eps=1.0, pbc=True)
+        solver = tn_di.make_dicke_ising_dmrg_spin_solver(6, max_bond=32, cutoff=1e-12, tol=1e-11, max_sweeps=30, min_sweeps=2)
+        res = di.solve_dicke_ising_ngs(m6, solver, mode="ngs", tol=1e-10)
+        assert res.converged and res.spin_solves_converged is True and res.boson_solves_converged is True
+        res = di.solve_dicke_ising_ngs(m6, di.exact_dicke_ising_spin_solver(6, pbc=True), mode="ngs", tol=1e-10)
+        assert res.spin_solves_converged is None

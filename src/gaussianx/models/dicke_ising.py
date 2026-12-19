@@ -236,6 +236,11 @@ class DickeIsingNGSResult:
     delta_energy_history: tuple[float, ...]
     converged: bool
     spin_state: Any = None
+    # True if every spin solve reported convergence, False if any stopped at its sweep cap,
+    # None if the spin solver does not report convergence.
+    spin_solves_converged: bool | None = None
+    # The same for the bosonic L-BFGS solves (None in "gs" mode, which has none).
+    boson_solves_converged: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -543,7 +548,7 @@ def _get_boson_lbfgs_kernel(break_z2: bool, max_steps: int, gtol: float):
         sx2_s: Array,
         nn_zz: Array,
         nn_yy: Array,
-    ) -> tuple[Array, Array]:
+    ) -> tuple[Array, Array, Array]:
         sx_use = sx_s if break_z2 else jnp.asarray(0.0, dtype=jnp.float64)
         g2_nw = 4.0 * (g**2) / (N * w)
         g2_nw2 = 4.0 * (g**2) / (N * (w**2))
@@ -564,7 +569,7 @@ def _get_boson_lbfgs_kernel(break_z2: bool, max_steps: int, gtol: float):
 
         sol = _lbfgs(loss, p_init, gtol=gtol, max_steps=max_steps)
         p_opt = jnp.array([sol.value[0], jnp.clip(sol.value[1], -6.0, 6.0)], dtype=jnp.float64)
-        return p_opt, loss(p_opt)
+        return p_opt, loss(p_opt), sol.converged
 
     return kernel
 
@@ -578,14 +583,15 @@ def optimize_boson_parameters(
     break_z2: bool = True,
     gtol: float = 1e-13,
     max_steps: int = 200,
-) -> tuple[float, float, float]:
+) -> tuple[float, float, float, bool]:
     r"""Minimize $\mathcal{E}(\lambda, \xi)$ at fixed spin moments via compiled `gaussianx.minimizers.lbfgs`.
 
-    Returns `(lam_opt, xi_opt, energy_opt)`.
+    Returns `(lam_opt, xi_opt, energy_opt, converged)`, where `converged` reports whether the
+    gradient fell below `gtol` within `max_steps`.
     """
     kernel = _get_boson_lbfgs_kernel(bool(break_z2), int(max_steps), float(gtol))
     with jax.enable_x64():
-        p_opt, e_opt = kernel(
+        p_opt, e_opt, converged = kernel(
             jnp.array([float(lam_init), float(xi_init)], dtype=jnp.float64),
             jnp.asarray(float(model.n_sites), dtype=jnp.float64),
             jnp.asarray(float(model.omega), dtype=jnp.float64),
@@ -598,7 +604,7 @@ def optimize_boson_parameters(
             jnp.asarray(float(moments.nn_zz), dtype=jnp.float64),
             jnp.asarray(float(moments.nn_yy), dtype=jnp.float64),
         )
-    return float(p_opt[0]), float(p_opt[1]), float(e_opt)
+    return float(p_opt[0]), float(p_opt[1]), float(e_opt), bool(converged)
 
 
 def dressed_observables(
@@ -670,6 +676,8 @@ def _run_single_ngs_loop(
 
     energy_history: list[float] = []
     delta_history: list[float] = []
+    spin_flags: list[bool | None] = []
+    boson_flags: list[bool | None] = []
     converged = False
     moments: SpinExpectations | None = None
     E_cur = float("inf")
@@ -679,6 +687,7 @@ def _run_single_ngs_loop(
         eff = effective_spin_parameters(model, lam, xi, sx_s, break_z2=break_z2)
         moments = spin_solver(eff, spin_state)
         spin_state = moments.spin_state
+        spin_flags.append(getattr(moments, "converged", None))
 
         new_sx = float(moments.Sx) if break_z2 else 0.0
         if damping > 0.0 and it > 0:
@@ -692,7 +701,7 @@ def _run_single_ngs_loop(
                 variational_energy(model, 0.0, 0.0, moments, break_z2=break_z2)
             )
         else:
-            lam_opt, xi_opt, E_cur = optimize_boson_parameters(
+            lam_opt, xi_opt, E_cur, boson_converged = optimize_boson_parameters(
                 model,
                 moments,
                 lam_init=lam,
@@ -701,6 +710,7 @@ def _run_single_ngs_loop(
                 gtol=boson_gtol,
                 max_steps=boson_max_steps,
             )
+            boson_flags.append(boson_converged)
             if damping > 0.0 and it > 0:
                 lam_next = (1.0 - damping) * lam_opt + damping * lam
                 xi_next = (1.0 - damping) * xi_opt + damping * xi
@@ -746,7 +756,17 @@ def _run_single_ngs_loop(
         delta_energy_history=tuple(delta_history),
         converged=converged,
         spin_state=spin_state,
+        spin_solves_converged=_all_converged(spin_flags),
+        boson_solves_converged=_all_converged(boson_flags or [None]),
     )
+
+
+def _all_converged(flags: list[bool | None]) -> bool | None:
+    if False in flags:
+        return False
+    if None in flags:
+        return None
+    return True
 
 
 def solve_dicke_ising_ngs(
