@@ -8,7 +8,7 @@ nav_order: 70
 scope_note: Figure S5 uses the published chain lengths. Figure S7 adds theory curves to panels that publish only measurements, which we do not have as data.
 
 intro: |-
-  How do the spins of trapped ions respond when they couple to the vibrations of the chain? Start with [spin correlations across the transition](#rabi-transition) for a slow ramp, or [spin dynamics](#rabi-dynamics) for a sudden quench. The [calibration and size checks](#rabi-calibration) explain how the trap and chain length affect the comparison.
+  A slow ramp probes [spin correlations across the transition](#rabi-transition). A sudden quench reveals [spin dynamics](#rabi-dynamics) and [phonon occupations](#rabi-occupations).
 
   For two and four ions, GaussianX checks spin dynamics against exact evolution with a phonon cutoff. Longer chains use a matrix product state for the spins and [Gaussian phonon clouds](../../user_guide/ngsmps.ipynb).
 
@@ -179,10 +179,8 @@ content:
   - text: |-
       A matrix product state describes the spins. Each spin displaces a Gaussian phonon cloud. As in the [electron–phonon example](../../user_guide/ngsmps.ipynb), this moving frame can describe large displacements without imposing a maximum phonon number.
 
-  - section: How do slow and sudden quenches differ?
+  - section: Slow ramps and sudden quenches
     id: rabi-quench
-  - text: |-
-      For the slow ramp, compare spin pairs at different separations with the ground-state prediction. For the sudden quench, follow the spins in time. The [forward and reverse ramps](#rabi-ramp) illustrate the theoretical prediction for adiabatic evolution. For the sudden quench, [phonon occupations](#rabi-occupations) show which modes are excited.
 
   - section: Spin correlations across the transition · Fig. 2
     id: rabi-transition
@@ -224,10 +222,8 @@ content:
       result: |-
         Calibrated dynamics chains (`rabi_hubbard_dynamics_experiment`, SM Sec. VI.A; $\omega_0/2\pi = 2.000\,\mathrm{kHz}$) evolve from $|\uparrow, 0\rangle^{\otimes N}$ over $t \in [0, 400]\,\mu\mathrm{s}$. On $N = 2$ and $N = 4$, exact `gaussianx.fock` is visually consistent with published panels (a–f), which were not digitized: $N = 2$ entanglement peaks at `1.46 bits > N/2`, and $N = 4$ local-basis entanglement reaches `0.366 bits` ($1\,\mathrm{kHz}$, $n_{\mathrm{cut}} = 6$) and `5.13 bits` at $400\,\mu\mathrm{s}$ ($6\,\mathrm{kHz}$, $n_{\mathrm{cut}} = 8$, a cutoff chosen to land on the published `~5.1`; $n_{\mathrm{cut}} = 6$ gives `5.55 bits`, see the cutoff note). Zero-cutoff moving-frame TD-NGSMPS differs from exact Fock by $\mathrm{RMS}|\Delta\langle\sigma_z\rangle| = 1.0 \times 10^{-4}$ ($N = 2, 2\,\mathrm{kHz}$), `0.0437` ($N = 2, 7\,\mathrm{kHz}$), `2.0e-4` ($N = 4, 1\,\mathrm{kHz}$), and `0.068` (edge) / `0.106` (center) ($N = 4, 6\,\mathrm{kHz}$), with bosonic purity defect $\le 2.9 \times 10^{-15}$. Panel (g) contrasts the truncated $n_{\mathrm{cut}} = 8$ curve (`1.62–1.69`, close to the published figure as read by eye) against converged collective Fock `(5, 28, 7, 5)` and TD-NGSMPS (`2.11–2.30` at $300\,\mu\mathrm{s}$). In panels (h, i), zero-cutoff TD-NGSMPS ($\chi = 24$) supplies the missing $N = 16$ theory predictions: at $1\,\mathrm{kHz}$, $\langle\sigma_z^1\rangle \in [0.997, 1.000]$ and $\langle\sigma_z^8\rangle \in [0.951, 1.000]$; at $6\,\mathrm{kHz}$, the central spin depolarizes to `+0.018` by $60\,\mu\mathrm{s}$ and stays in `[0.00, 0.07]`, while the edge spin decays slowly to `0.62–0.67` and total phonons breathe up to `15.64` (dominated by near-resonant modes $k = 5$ at $\bar{n}_5 \le 11.18$ and $k = 6$ at $\bar{n}_6 \le 3.94$).
 
-  - section: What sets the observed transition point?
+  - section: Trap calibration, chain length and adiabaticity
     id: rabi-calibration
-  - text: |-
-      First check the mode frequencies that enter the Hamiltonian. Compare the size dependence of uniform chains with the calibrated ion chains before asking whether the slow ramp follows the ground state.
 
   - section: Collective phonon frequencies in six ions · Fig. S2
     id: rabi-modes
@@ -310,10 +306,8 @@ content:
       result: |-
         Published SM Fig. S7 shows experimental measurements without theory curves. We compute the ideal symmetric instantaneous ground-state magnetization $\langle\overline{\sigma_z}\rangle_{\mathrm{GS}}(g(t))$ (solid blue, with $\pm 300\,\mathrm{Hz}$ trap-drift band) along the exact exponential forward-and-reverse ramp $g(t) = g_{\mathrm{peak}}(1 - e^{-t/\tau})/(1 - e^{-1})$ ($\tau = 1\,\mathrm{ms}$, peak $g_{\mathrm{peak}}/2\pi = 5.40, 5.20, 5.18, 5.06\,\mathrm{kHz}$ for $N = 2, 6, 10, 16$). Peak ground-state magnetizations reach `-0.508` (`-0.430` at `-300 Hz`) for $N = 2$, `-0.985` (`-0.939`) for $N = 6$, `-0.953` (`-0.900`) for $N = 10$, and `-0.993` (`-0.987`) for $N = 16$, returning symmetrically to `-1.000` at $t = 2000\,\mu\mathrm{s}$. On $N = 2$ (panel a), exact time-dependent `gaussianx.fock` Schrödinger integration (`cuts = (48, 8)`, max tail `6.85e-11`) peaks at `-0.454` just past the turnaround (`-0.525` at $1000\,\mu\mathrm{s}$) and returns cleanly to `-1.0000` at $2000\,\mu\mathrm{s}$, directly confirming SM Sec. V.E's conclusion that unitary two-ion dynamics is far more symmetric than the measured dephased trace (`-0.81` at $2000\,\mu\mathrm{s}$).
 
-  - section: Which approximations capture the dynamics?
+  - section: Four-ion dynamics and phonon truncation
     id: rabi-phonons
-  - text: |-
-      Use four ions to check the phonon cutoff and resolve the individual modes. Then compare the linearized spin dynamics with exact evolution in the truncated basis at weak and strong coupling.
 
   - section: Convergence with the local phonon cutoff · Fig. S8
     id: rabi-cutoff

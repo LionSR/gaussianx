@@ -118,21 +118,21 @@ def check_explorer(page, site):
 
 
 def check_experiments(page):
-    """The experiment finder links to questions, not individual figure panels."""
+    """The experiment finder lists top-level sections in page order."""
     page.goto("https://guide.test/benchmarks/experiments/")
     systems = page.locator("article h2 a:not(.headerlink)")
     targets = systems.evaluate_all("links => links.map(a => a.href)")
-    questions = page.locator("article li a").evaluate_all(
+    sections = page.locator("article li a").evaluate_all(
         "links => links.map(a => a.href)"
     )
-    assert targets and questions
+    assert targets and sections
     headings = []
     for url in targets:
         page.goto(url)
         ids = page.locator("article h2").evaluate_all("els => els.map(h => h.id)")
         assert ids and all(ids), url
         headings.extend(f"{url}#{anchor}" for anchor in ids)
-    assert questions == headings
+    assert sections == headings
 
 
 def check_destinations(page, site):

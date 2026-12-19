@@ -7,9 +7,7 @@ nav_title: Nonuniform Dicke dynamics
 nav_order: 80
 scope_note: Two initial states at all 17 times. The 10-ion distributions and 200-ion subsystem entropies are not covered.
 intro: |-
-  When all ions couple equally to a shared vibration, their total spin stays maximal. Splitting the crystal into two groups with different couplings allows total spin to fall. How much of the observed decrease can that explain?
-
-  Start with [total spin](#guo-fig1) to test whether the ions remain in the maximal-spin sector. Then follow the [three components of magnetization](#guo-fig8) for the two initial spin directions. A loss of magnetization alone need not imply a loss of total spin.
+  Uniform coupling preserves maximal [total spin](#guo-fig1). Splitting the crystal into two groups with different couplings allows total spin to fall. The [magnetization traces](#guo-fig8) resolve the three spin components for each initial direction.
 papers:
   - arxiv: 2603.27627v3
     tags: [partial]
@@ -69,7 +67,7 @@ content:
         - refs: [fig8]
           description: One, two and three clusters with no fit to the measured spin traces
           tags: [partial, method]
-  - section: How much total spin remains? · Fig. 1(g)
+  - section: Total spin under nonuniform coupling · Fig. 1(g)
     id: guo-fig1
   - figure:
       calculation:
@@ -85,7 +83,7 @@ content:
       **Independent endpoint check.** With the same two groups and a [finite oscillator](https://github.com/LionSR/gaussianx/blob/main/benchmarks/nonuniform_dicke/fock.csv), the 4 ms value from negative y is 0.280481 at both 96 and 128 levels. Most of the disagreement remains.
 
       **Scaling.** At 60 ions the merged spin dimension grows from 961 for two groups to 65,536 for four. The [median time per fixed block](https://github.com/LionSR/gaussianx/blob/main/benchmarks/nonuniform_dicke/scaling.csv) grows from 8.68 to 231.78 ms on an M1 Ultra. The timing probe uses 12 substeps and bond cap 12, not matched accuracy. This approach suits a few large groups, not many small ones.
-  - section: How does the initial direction affect magnetization? · Figs. 1(c–f) and 8
+  - section: Magnetization for two initial spin directions · Figs. 1(c–f) and 8
     id: guo-fig8
   - figure:
       calculation:
