@@ -73,7 +73,11 @@ runs:
       not fit the library yet: the first step of a single Fig. 2 point (D = 1.66e8) used more than
       200 GB and about one core before it was killed. The sector matvec builds full-size
       temporaries (peak memory near 40 vectors, independent of the Krylov depth) and runs on one
-      thread, so it needs a memory-lean, multithreaded sector matvec first.
+      thread, so it needs a memory-lean, multithreaded sector matvec first. A symmetry-resolved
+      matter solve (QuSpin with translations, inversion and spin flip; refactor/quspin-backend)
+      fits the half-filled 4 x 4 problem in about 6 GB, so the run waits for that backend, a scan
+      of every momentum sector and both spin-flip parities, and a memory estimate of the
+      observable stage (moments and pair correlations).
 
   wang-pump:
     group: electron-phonon
