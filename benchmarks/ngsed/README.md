@@ -79,7 +79,8 @@ Data: [`fig1_holstein.csv`](fig1_holstein.csv) · Figure: [`fig1_validation_and_
 - **Panel (a) Exact coupled Fock ED vs. NGSED ($u = 2, \lambda \in [0, 3]$):**
   - Variational upper bound $E_{\mathrm{NGSED}} \ge E_{\mathrm{ED}}$ holds across all points to `2.2e-16`.
   - At $\omega = 5t$, mean relative energy error is **`0.143%`** on the dimer (`max 0.391%`) and **`1.43%`** on $2\times 2$ (`max 2.17%`), with dressed pairing agreeing within `max |ΔP_s| = 0.053` and `max |ΔP_d| = 0.035`.
-  - In the frustrated intermediate-frequency crossover ($\omega = 0.5t, t$), mean relative energy error is `1.4%–3.4%` (`max 6.26%` at the $2\times 2$ crossover where multi-phonon non-Gaussian fluctuations peak).
+  - At intermediate frequency ($\omega = 0.5t, t$), mean relative energy error is `1.4%–3.4%` (`max 6.26%` on $2\times 2$ at $\omega = 0.5t$, $\lambda = 2$).
+  - On $2\times 2$ at $\lambda = 1.5$ and $\omega = 0.5t, t$, NGSED is in the wrong phase (energy error `4.70%`, `4.74%`): it keeps the weak-coupling state with $P_d = 3.884, 3.833$ and $N(\pi,\pi) = 0.465, 0.475$, whereas exact ED has already crossed over to $P_d = 0.029, 0.052$ and $N(\pi,\pi) = 1.973, 1.952$. The pairing agreement quoted above for $\omega = 5t$ does not extend to these rows.
 - **Panel (b) Variational convergence (8-site tilted, $\lambda = 2, \omega = 5t$):**
   - Monotone decay $(E^{(k)} - E^*)/(Nt) < 10^{-12}$ reaches convergence in `13` iterations at $u = 0$ ($E^*/N = -4.46082053$), `13` iterations at $u = 5$ ($-2.71971123$), and `7` iterations at $u = 10$ ($-2.44823215$).
 - **Panels (c)–(d) Pure Holstein ($u = 0$) adiabatic-to-antiadiabatic crossover:**
@@ -118,7 +119,7 @@ Data: [`fig3_td_ngsed_pump.csv`](fig3_td_ngsed_pump.csv) · Figure: [`fig3_td_ng
 - **Panel (a) `2101.03495` Fig. 5 benchmark (10-site tilted half-filled, $D_e = 63{,}504$, NVIDIA V100 GPU, $U = 8t, \omega_0 = 5t, g = t, A_0 = 0.4, \Omega = 5t, \sigma = 2.5$):**
   - Spin order $S(\pi,\pi)$ starts at `3.86` and transiently drops by $\Delta S_{\min} = -1.582$ during the pulse, while $P^{(d)}$ oscillates from `1.193` ($\Delta P^{(d)}_{\min} = -0.358$) and $P^{(s)}$ rises from `0.091` ($+0.042$).
   - An undriven ($A_0 = 0$) $U = 6 \to 8$ quench conserves energy to **`max |ΔE|/N = 5.4e-10`**.
-  - On $2\times 2$ at the same Fig. 5 parameters, TD-NGSED matches exact coupled electron–phonon Fock ED across the full pulse to **`max |ΔS(π,π)| = 1.74e-4`**.
+  - On $2\times 2$ with the Fig. 5 couplings ($U$, $\omega_0$, $g$, $A_0$, $\Omega$) but a shorter pulse ($\sigma = 1.5$ centred at $t = 2.5$, window $t \in [0, 5]$, phonon cutoff `n_ph_max = 4`), TD-NGSED matches exact coupled electron–phonon Fock ED to **`max |ΔS(π,π)| = 1.74e-4`**. This is not a test at the Fig. 5 pulse width $\sigma = 2.5$. In `fig3_td_ngsed_pump.csv` the rows with `panel = a_2x2_ed_vs_tdngsed` reuse three columns for the ED reference: `E_per_site` holds ED $S(\pi,\pi)$, `N_pi` holds ED $P^{(d)}$ and `P_d_bare` holds ED $P^{(s)}$; they are not energies or charge structure factors.
 - **Panels (b)–(d) Light-driven doped 10-site cluster ($N_\uparrow = N_\downarrow = 4, U = 2t, \omega_0 = t, \lambda = 2.60$ [$g = \sqrt{2.6}t$], $\sigma = 2.5$):**
 
 | Pump $(A_0, \Omega)$ | $N(\pi,\pi)$ (`t = -7.5` $\to$ min) | Dressed $P^{(d)}$ (`t = -7.5` $\to$ max) | Correlation length $\xi_d$ (`t = -7.5` $\to$ min) |

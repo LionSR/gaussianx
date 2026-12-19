@@ -103,7 +103,7 @@ notes:
           The paper ran doped $4 \times 4$ pump dynamics ($12.5\%$ doping) with multi-node Krylov propagation on TACC Frontera. Local runs use the $C_4$-symmetric 8-site tilted periodic cluster ($N = 8$, $N_\uparrow = N_\downarrow = 3$, $25\%$ doping, $D_e = 3{,}136$). At $\lambda = 4, \omega_0 = t_h$, the retarded CDW branch with spin fluctuations is the lowest state we find at $u = 7.0$–$7.1$ (from $u = 7.2$ it lies above it). Its energy is $E/N = -3.39133\,t_h$, versus $-3.38412\,t_h$ from uniform seeds. At $u = 6.6$, uniform strong-coupling seeds collapse to an immobile bipolaron ($E/N = -3.52621\,t_h, S(\pi,\pi) = 0.004$). Seeding the anisotropic CDW branch ($\lambda_{(\pi,\pi)} \approx 0.95 g/\omega_0$, $\lambda_{\mathbf{q}\neq 0,(\pi,\pi)} \approx 0.15 g/\omega_0$) gives $E/N = -3.47887\,t_h$, so the $u = 6.6$ pump runs start from a metastable stationary state $0.047\,t_h$ per site above the lowest state we find. The paper starts from its equilibrium state in the intermediate regime; on 8 sites at $25\%$ doping our lowest state there is the bipolaron, so we seed the CDW branch to stand in for that regime. On this cluster the doped CDW branch has three degenerate solutions, each with large $\lambda_{\mathbf{q}}$ at one pair of momenta besides $(\pi,\pi)$, whose $P^{(d)}$ differ by up to a factor of four; we start from the pair $(\pi, 0), (0, \pi)$, which keeps the $C_4$ symmetry, by raising its seed to $0.3 g/\omega_0$. Also, `tilted_8` has momenta $(\pm\pi/2, \pm\pi/2), (\pi, 0), (0, \pi), (\pi, \pi)$ instead of $(\pi/2, 0)$ and $(\pi, \pi/2)$.
       - role: verification
         body: |-
-          Evolving those anisotropic CDW states at the paper's parameters ($u = 6.6, 7.0$, $\lambda = 4$, $\omega_0 = t_h$) compares all main trends in Figs. 2–4 and 6–8. These include CDW melting, spin growth, $+176\%$ to $+191\%$ $d$-wave pairing gain, and a $-37\%$ to $-40\%$ drop in correlation length. They also include the 800 nm vs. 400 nm frequency trend and the $\omega_0 = t_h$ phonon Fourier peak. For Fig. 5, half-filled `tilted_8` matches the published cluster size. The pulse width remains uncertain. The separate Fock ED check uses a shorter pulse on four sites.
+          Evolving those anisotropic CDW states (metastable at $u = 6.6$) at the paper's parameters ($u = 6.6, 7.0$, $\lambda = 4$, $\omega_0 = t_h$) compares all main trends in Figs. 2–4 and 6–8. These include CDW melting, spin growth, $+176\%$ to $+191\%$ $d$-wave pairing gain, and a $-37\%$ to $-40\%$ drop in correlation length. They also include the 800 nm vs. 400 nm frequency trend and the $\omega_0 = t_h$ phonon Fourier peak. For Fig. 5, half-filled `tilted_8` matches the published cluster size. The pulse width remains uncertain. The separate Fock ED check uses a shorter pulse on four sites.
       - role: resolution
         body: |-
           Default local runs finish on `tilted_8` in about 11 min on CPU. The published doped $4 \times 4$ cluster ($N_\uparrow = N_\downarrow = 7$) does not fit yet (see the queue run).
@@ -469,7 +469,7 @@ content:
         image: wang_2020_ngsed/repro_1910_fig12.webp
         alt: gaussianx 1910.01792 Fig. B1
       result: |-
-        `gaussianx` solves the Appendix B gap equation $2\lambda N^{-1}\sum'_{\mathbf{k}\sigma} \tanh(\beta E_{\mathbf{k}}/2)/E_{\mathbf{k}} = 1$ directly. Solid and dashed curves show $4 \times 4$ ($\beta = 100$) and $64 \times 64$ (thermodynamic limit). On $4 \times 4$, the gap is $\Delta(\lambda = 1.0) = 1.409\,t$ and crosses $2.0\,t$ at $\lambda = 1.28$. This matches the printed curve.
+        `gaussianx` solves the Appendix B gap equation $2\lambda N^{-1}\sum'_{\mathbf{k}\sigma} \tanh(\beta E_{\mathbf{k}}/2)/E_{\mathbf{k}} = 1$ directly. Solid and dashed curves show $4 \times 4$ ($\beta = 100$) and $64 \times 64$ (thermodynamic limit). On $4 \times 4$, the gap is $\Delta(\lambda = 1.0) = 1.409\,t$ and crosses $2.0\,t$ at $\lambda = 1.28$. This is visually consistent with the printed curve, which was not digitized.
 
   - section: Fig. C1 · Convergence with and without a warm start at $\omega = t$
     id: arxiv191001792-fig-13-appendix-c1-warm-up-convergence-at-small-frequency-omega-t
@@ -503,7 +503,7 @@ content:
         image: wang_2020_ngsed/repro_1910_fig14.webp
         alt: gaussianx 1910.01792 Fig. C2
       result: |-
-        Bars show the momentum spectrum of $U_{\mathbf{q}}^{(\mathrm{eff})}$ at $\omega = t$ from the warm-up states of [Fig. C1][1910-figc1]. Stronger phonon retardation widens the spread between $U_{(0,0)}^{(\mathrm{eff})} = U - 2\lambda t$ and finite-$\mathbf{q}$ modes. That spread reaches $\sim 3.5\,t$ ($\lambda = 2$) and $\sim 6.5\,t$ ($\lambda = 4$). Both match the printed bar heights closely.
+        Bars show the momentum spectrum of $U_{\mathbf{q}}^{(\mathrm{eff})}$ at $\omega = t$ from the warm-up states of [Fig. C1][1910-figc1]. Stronger phonon retardation widens the spread between $U_{(0,0)}^{(\mathrm{eff})} = U - 2\lambda t$ and finite-$\mathbf{q}$ modes. That spread reaches $\sim 3.5\,t$ ($\lambda = 2$) and $\sim 6.5\,t$ ($\lambda = 4$). Both are visually consistent with the printed bar heights, which were not digitized.
 
   - section: Fig. D1 · Ground-state energies from NGSED and NGS+GS
     id: arxiv191001792-fig-15-appendix-d1-ngsed-vs-pure-gaussian-ngsgs-energies

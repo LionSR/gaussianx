@@ -95,13 +95,13 @@ Choose a task to see what the paper reports and what still needs checking. You c
     **Partial** Run after PRs 217 and 235 have landed. Rerun the three Table I points with a larger step cap, store the converged flag, and start each run from its stored state if one was saved. Then compare the converged energies with Table I.
 
 - [ ] **[Ashida et al. (2019 PRL) · Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/polarons/ashida_2019_boson_kondo/#1905-fig4)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-magnetization)<br>
-    **Partial** **Basis cutoff** Compare peak frequencies across the density and magnetic-field scans.
+    **Partial** **Inferred** **Basis cutoff** Compare peak frequencies across the density and magnetic-field scans.
 
 - [ ] **[Ashida et al. (2019 PRA) · Figs. 1, 3](https://sirui-lu.com/gaussianx/benchmarks/polarons/ashida_2019_boson_kondo/#1905b-fig1)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-revivals)<br>
     **Partial** **Basis cutoff** Repeat the scans and compare the late-time signal and peak positions at each density.
 
 - [ ] **[Dolgirev et al. (2021) · Fig. 3(c–f)](https://sirui-lu.com/gaussianx/benchmarks/polarons/dolgirev_qu_fermi_polaron/#2008-fig3)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-dolgirev-ramsey)<br>
-    **Partial** **System size** Compare the time traces and peak positions at both momenta.
+    **Partial** **Inferred** **System size** Compare the time traces and peak positions at both momenta.
 
 - [ ] **[Kraus & Cirac (2010) · Figs. 10–11](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/kraus_hubbard/#fig-10-10055284-equal-time-spinspin-correlation-function-cmathbfy)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-kraus-spin-profile)<br>
     **Convention** Compare the profile along the published path, returning along the diagonal. The per-u Néel axis fit to the digitized Figs. 10 and 11 is tracked by kraus-axis-digitized; once its data and script are committed, check the axial points and the Fig. 11 peak S(π,π) against them.
@@ -209,7 +209,7 @@ Each open question links to the comparison and the evidence needed to resolve it
     **S2** **C4** **Inferred** **Convention** Confirm the norm and the window of sites used for the published curve.
 
 - [ ] **[Electron–phonon · Peak heights and widths in Fig. 5](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/shi_2018_ngs/#note-peak-heights-and-widths-in-fig-5)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-polaron-linewidths)<br>
-    **S3** **C4** **Sampling** **Settings** Recalculate all peaks with the original window, damping and normalization, keeping one setting across the spectrum.
+    **S3** **C4** **Inferred** **Sampling** **Settings** Recalculate all peaks with the original window, damping and normalization, keeping one setting across the spectrum.
 
 - [ ] **[Electron–phonon · Variance minima in Figs. 6 and 7](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/shi_2018_ngs/#note-variance-minima-in-figs-6-and-7)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-phonon-variance-minima)<br>
     **S2** **C3** Compare the variance arrays before applying a color scale to separate plotting effects from dynamics.

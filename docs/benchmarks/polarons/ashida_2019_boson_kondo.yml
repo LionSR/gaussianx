@@ -80,14 +80,14 @@ notes:
 
   - id: note-specify-the-penalty-strength-and-monitor-spin-conservation
     note: Specify the penalty strength and monitor spin conservation
-    tags: [parameters]
+    tags: [inferred, parameters]
     refs: [1905a-fig4, 1905a-fig5, 1905b-fig4]
     body: |-
       [Appendix C][1905b-appc] of `1905.09615` adds a spin-conservation penalty $\hat V = \lambda(\hat\sigma_e^z + 2\hat N_\Uparrow - 1)^2$ to stabilize the nonlinear TDVP flow. Neither paper reports the value of the penalty strength $\lambda$. On a pure bosonic Gaussian state with coherent spin-up amplitude $\alpha_\Uparrow$, its expectation value expands as $\langle\hat{\tilde V}\rangle = 8\lambda |\alpha_\Uparrow|^4 + O(|\alpha_\Uparrow|^6)$. This strictly positive quartic Duffing barrier never vanishes for any non-trivial Gaussian state with $0 < \langle \hat N_\Uparrow\rangle < 1$. Three consequences follow:
 
       - At $\lambda = 0$, the exact Gaussian TDVP flow drifts in total spin ($\max|\langle\hat\sigma_e^z + 2\hat N_\Uparrow\rangle - 1| \sim 0.9$).
-      - At fixed $\lambda$, the quartic barrier changes the density scaling to $\omega_{\mathrm{mag}} \propto \lambda^{1/3}\rho^{1/3}$. Choosing $\lambda = \lambda_0 (g^\perp/g^\parallel)\sqrt{\rho/\rho_0}$ ($\lambda_0 = 400\,\mathrm{kHz}$) holds conservation drift uniformly $\le 0.02$. It also recovers exact $\omega_{\mathrm{mag}} \propto (g^\perp/g^\parallel)\sqrt{\rho}$ with $a_{\mathrm{XXZ}}/a_{\mathrm{SU}(2)} = 1.414 = \sqrt{2}$.
-      - The quartic barrier dominates over the quadratic Zeeman energy $\frac{h_z}{2}\sigma_e^x\hat P_{\mathrm{env}}$. The Gaussian TDVP Zeeman shift keeps the right sign and amplitude modulation (enhanced oscillation for $h_z > 0$, suppressed for $h_z < 0$). However, the frequency slope stiffens to $|d\omega/dh_z| \approx 0.13\text{–}0.23 < 1$ relative to the bare line $\delta\omega = -h_z$ in `1905.08523` Figs. [4(b)][1905a-fig4], [5(b)][1905a-fig5] and `1905.09615` [Fig. 4(a)][1905b-fig4].
+      - At fixed $\lambda$, the quartic barrier changes the density scaling to $\omega_{\mathrm{mag}} \propto \lambda^{1/3}\rho^{1/3}$. We choose $\lambda = \lambda_0 (g^\perp/g^\parallel)\sqrt{\rho/\rho_0}$ ($\lambda_0 = 400\,\mathrm{kHz}$), designed to hold conservation drift $\le 0.02$. This schedule scales $\lambda$ with $g^\perp\sqrt{\rho}$, the variable under test, so the $\sqrt{\rho}$ law and the XXZ/SU(2) ratio obtained with it are not independent of the choice. The one-parameter fits $\omega_{\mathrm{mag}} = a\sqrt{\rho}$ give $a_{\mathrm{XXZ}}/a_{\mathrm{SU}(2)} = 386.0/272.9 = 1.414$, but on different density grids; on the four common densities the fit ratio is $1.359$ and the pointwise ratios are $1.548, 1.266, 1.315, 1.392$ at $\rho = 0.6, 1.2, 1.8, 3.0\times 10^{12}\,\mathrm{cm}^{-3}$. Free power-law fits give exponents $0.44$ ($\mathrm{SU}(2)$) and $0.40$ (XXZ). At fixed $\lambda = 400\,\mathrm{kHz}$ the saved ratios are $1.355, 1.183, 1.255$ at $\rho = 0.6, 1.8, 3.0\times 10^{12}\,\mathrm{cm}^{-3}$. The four-digit agreement of the fit ratio with $\sqrt{2}$ is therefore not evidence for the anisotropy scaling.
+      - The quartic barrier dominates over the quadratic Zeeman energy $\frac{h_z}{2}\sigma_e^x\hat P_{\mathrm{env}}$. The Gaussian TDVP Zeeman shift keeps the right sign and amplitude modulation (enhanced oscillation for $h_z > 0$, suppressed for $h_z < 0$). However, the frequency slope stiffens to $|d\omega/dh_z| \approx 0.14\text{–}0.23 < 1$ relative to the bare line $\delta\omega = -h_z$ in `1905.08523` Figs. [4(b)][1905a-fig4], [5(b)][1905a-fig5] and `1905.09615` [Fig. 4(a)][1905b-fig4]. These statements refer to the seven-field scans stored in `boson_kondo_extra.npz` ($t \le 0.45\,\mathrm{ms}$). The shorter five-field scan in `fig3_scaling.csv` ($t \le 0.25\,\mathrm{ms}$) does not resolve the shift: at $\lambda = 566\,\mathrm{kHz}$ it gives $\delta\omega = -48.3, +1.1, 0, -0.7, -0.2\,\mathrm{kHz}$ for $h_z = -62, -21, 0, +21, +62\,\mathrm{kHz}$.
 
   - id: note-use-the-transverse-exchange-prefactor-from-eq-25-in-eq-6
     note: Use the transverse exchange prefactor from Eq. (25) in Eq. (6)
@@ -145,7 +145,7 @@ content:
           tags: [schematic]
         - paper: "`1905.08523`"
           type: Numerical
-          result: Mobile (`N_b = 80`) vs. exact $m \to \infty$ MC $A(\omega)$ and $m_z(t)$ at $\rho \in \{1.8, 3.0, 6.0\}\times 10^{12}\,\mathrm{cm}^{-3}$; static late-time plateaus $0.128, 0.254, 0.524$ vs. printed $\approx 0.11, 0.25, 0.52$.
+          result: Mobile (`N_b = 80`) vs. exact $m \to \infty$ MC $A(\omega)$ and $m_z(t)$ at $\rho \in \{1.8, 3.0, 6.0\}\times 10^{12}\,\mathrm{cm}^{-3}$; static late-time means ($t > 0.1\,\mathrm{ms}$) $0.130, 0.252, 0.521$ vs. $\approx 0.11, 0.25, 0.52$ read from the printed panel.
           refs: [1905a-fig2]
           tags: [compared]
         - paper: "`1905.08523`"
@@ -161,7 +161,7 @@ content:
           limits: [bath-modes]
         - paper: "`1905.08523`"
           type: Numerical
-          result: Anisotropic XXZ $\omega_{\mathrm{mag}}(\rho)$ ($a_{\mathrm{XXZ}}/a_{\mathrm{SU}(2)} = 1.414$ vs. $\sqrt{2} = 1.414$) and Zeeman shift $\delta\omega(h_z)$ at $\lambda = 120, 566\,\mathrm{kHz}$.
+          result: Anisotropic XXZ $\omega_{\mathrm{mag}}(\rho)$ under our penalty schedule $\lambda \propto g^\perp\sqrt{\rho}$ (pointwise XXZ/SU(2) ratios $1.27\text{–}1.55$; the fit ratio $1.414$ is not independent of the schedule) and Zeeman shift $\delta\omega(h_z)$ at $\lambda = 120, 566\,\mathrm{kHz}$ (slopes $-0.23$, $-0.15$ vs. $-1$).
           refs: [1905a-fig5]
           tags: [compared]
         - paper: "`1905.09615`"
@@ -193,7 +193,7 @@ content:
           tags: [compared]
         - paper: "`1905.09615`"
           type: Numerical
-          result: $^{87}\mathrm{Rb}(87s)$ $V_{\mathrm{mean}}(r)$ (outer depth $-61.2\,\mathrm{kHz}$ vs. $-61\,\mathrm{kHz}$) and bound states $(-21.41, -13.70, -3.77)\,\mathrm{kHz}$ vs. $(-21.5, -13.1, -3.8)\,\mathrm{kHz}$.
+          result: $^{87}\mathrm{Rb}(87s)$ $V_{\mathrm{mean}}(r)$ (outer depth $-61.2\,\mathrm{kHz}$ vs. $-61\,\mathrm{kHz}$) and bound states $(-21.41, -13.70, -3.76)\,\mathrm{kHz}$ vs. $(-21.5, -13.1, -3.8)\,\mathrm{kHz}$.
           refs: [1905b-fig6]
           tags: [compared]
 
@@ -223,7 +223,7 @@ content:
         image: ashida_2019_boson_kondo/repro_1905_08523_fig2_mobile_vs_static.webp
         alt: gaussianx 1905.08523 Fig. 2
       result: |-
-        We use isotropic $\mathrm{SU}(2)$ coupling ($g^\perp = g^\parallel$, $h_z = 0$) at densities $\rho \in \{1.8, 3.0, 6.0\}\times 10^{12}\,\mathrm{cm}^{-3}$. We compare mobile Gaussian TDVP (`N_b = 80, N_grid = 1600`) against 4000-sample exact $m \to \infty$ arrowhead Monte Carlo. The Monte Carlo kernel agrees with `1905.09615` Eq. (65) Bethe roots to $< 10^{-12}$. Mobile atoms preserve sharp molecular absorption combs in (a) and long-lived central-spin oscillations in (b). Freezing orbital motion smears the molecular peaks into a broad step histogram in (c). It also dephases $m_z(t)$ within $t \lesssim 0.03\,\mathrm{ms}$ onto stationary late-time plateaus ($t > 0.1\,\mathrm{ms}$). The plateau values $0.128, 0.254, 0.524$ match published panel (d) ($\approx 0.11, 0.25, 0.52$).
+        We use isotropic $\mathrm{SU}(2)$ coupling ($g^\perp = g^\parallel$, $h_z = 0$) at densities $\rho \in \{1.8, 3.0, 6.0\}\times 10^{12}\,\mathrm{cm}^{-3}$. We compare mobile Gaussian TDVP (`N_b = 80, N_grid = 1600`) against 4000-sample exact $m \to \infty$ arrowhead Monte Carlo. The Monte Carlo kernel agrees with `1905.09615` Eq. (65) Bethe roots to $< 10^{-12}$. Mobile atoms preserve sharp molecular absorption combs in (a) and long-lived central-spin oscillations in (b). Freezing orbital motion smears the molecular peaks into a broad step histogram in (c). It also dephases $m_z(t)$ within $t \lesssim 0.03\,\mathrm{ms}$ onto stationary late-time plateaus ($t > 0.1\,\mathrm{ms}$). The late-time means over $t > 0.1\,\mathrm{ms}$ are $0.130, 0.252, 0.521$, against $\approx 0.11, 0.25, 0.52$ read by eye from published panel (d).
 
   - section: Fig. 3 — Spectral Autocorrelation and Many-Body Molecular Peak Shift
     id: 1905-fig3
@@ -277,7 +277,7 @@ content:
         image: ashida_2019_boson_kondo/repro_1905_08523_fig5_aniso_scaling.webp
         alt: gaussianx 1905.08523 Fig. 5
       result: |-
-        These runs use anisotropic XXZ coupling ($g^\perp = \sqrt{2}\,g^\parallel$). In panel (a) (`N_b = 80`), densities $\rho = 0.6, 1.2, 1.8, 2.4, 3.0\times 10^{12}\,\mathrm{cm}^{-3}$ give $\omega_{\mathrm{mag}} = 343, 438, 517, 587, 650\,\mathrm{kHz}$. This follows the $\sqrt{\rho}$ law ($a_{\mathrm{XXZ}} = 386\,\mathrm{kHz}$) and matches the exact anisotropy ratio $a_{\mathrm{XXZ}}/a_{\mathrm{SU}(2)} = 1.414$ (exact $\sqrt{2} = 1.414$). Panel (b) compares $\delta\omega(h_z)$ across $h_z \in \{-62, -41, -21, 0, +21, +41, +62\}\,\mathrm{kHz}$ at $\lambda = 566\,\mathrm{kHz}$ and $\lambda = 120\,\mathrm{kHz}$ against the bare linear reference $\delta\omega = -h_z$. Reducing $\lambda$ moves the slope monotonically toward $-1$.
+        These runs use anisotropic XXZ coupling ($g^\perp = \sqrt{2}\,g^\parallel$). In panel (a) (`N_b = 80`), densities $\rho = 0.6, 1.2, 1.8, 2.4, 3.0\times 10^{12}\,\mathrm{cm}^{-3}$ give $\omega_{\mathrm{mag}} = 343, 438, 517, 587, 650\,\mathrm{kHz}$. A one-parameter fit gives $a_{\mathrm{XXZ}}\sqrt{\rho}$ with $a_{\mathrm{XXZ}} = 386\,\mathrm{kHz}$; the points lie between $3\%$ below and $15\%$ above it, and a free power law gives exponent $0.40$. These runs use our penalty schedule $\lambda \propto g^\perp\sqrt{\rho}$, which scales with the variable under test, so neither the $\sqrt{\rho}$ law nor the fit ratio $a_{\mathrm{XXZ}}/a_{\mathrm{SU}(2)} = 1.414$ is an independent check (pointwise ratios $1.27\text{–}1.55$; see the note on the penalty strength). Panel (b) compares $\delta\omega(h_z)$ across $h_z \in \{-62, -41, -21, 0, +21, +41, +62\}\,\mathrm{kHz}$ at $\lambda = 566\,\mathrm{kHz}$ and $\lambda = 120\,\mathrm{kHz}$ against the bare linear reference $\delta\omega = -h_z$. The fitted slopes are $-0.15$ ($\lambda = 566\,\mathrm{kHz}$) and $-0.23$ ($\lambda = 120\,\mathrm{kHz}$), so reducing $\lambda$ moves the slope toward $-1$ but both remain far from it.
 
   - divider: true
 
@@ -389,7 +389,7 @@ content:
         image: ashida_2019_boson_kondo/repro_1905_09615_appfig1_bath.webp
         alt: gaussianx 1905.09615 Fig. 6
       result: |-
-        We compute the $^{87}\mathrm{Rb}(87s)$ radial wavefunction by inward Numerov integration at full resolution (`N_grid = 1600`). A stretched-grid tridiagonal eigensolver finds the eigenstates on $r \in [2200, 10^5]\,a_0$. The outermost well lies at $r_{\mathrm{outer}} = 13{,}588\,a_0$ with depth $-61.2\,\mathrm{kHz}$ (published $\approx 13{,}700\,a_0$, $-61\,\mathrm{kHz}$). The bound-state energies $(-21.41, -13.70, -3.77)\,\mathrm{kHz}$ and nodal profiles of $u_1, u_2, u_3$ closely match published $(-21.5, -13.1, -3.8)\,\mathrm{kHz}$.
+        We compute the $^{87}\mathrm{Rb}(87s)$ radial wavefunction by inward Numerov integration at full resolution (`N_grid = 1600`). A stretched-grid tridiagonal eigensolver finds the eigenstates on $r \in [2200, 10^5]\,a_0$. The outermost well lies at $r_{\mathrm{outer}} = 13{,}588\,a_0$ with depth $-61.2\,\mathrm{kHz}$ (published $\approx 13{,}700\,a_0$, $-61\,\mathrm{kHz}$). The bound-state energies are $(-21.41, -13.70, -3.76)\,\mathrm{kHz}$ against the published $(-21.5, -13.1, -3.8)\,\mathrm{kHz}$; the second differs by $0.6\,\mathrm{kHz}$. The nodal profiles of $u_1, u_2, u_3$ are visually consistent with the published panel.
 
   - divider: true
 
@@ -421,10 +421,11 @@ comparison:
       limits: >-
         **PRL [Fig. 4][rydberg.1905a-fig4] and PRA Figs. [1][rydberg.1905b-fig1] and
         [3][rydberg.1905b-fig3] use 32 bath modes in the gallery.** The higher-resolution run uses
-        `N_b = 80, N_grid = 1600` (CPU node, 70m24s): bound states `(-21.41, -13.70, -3.76)` kHz match `(-21.5,
-        -13.1, -3.8)` kHz; static $m\to\infty$ plateaus `0.130, 0.252, 0.521` match `0.11, 0.25,
-        0.52`; XXZ/SU(2) precession slope ratio `1.414` matches $\sqrt{2} = 1.414$ to 4 significant
-        digits; $N_b=2$ RT energy drift is `1.81e-9`. Constructs $a_{T,S}(k)$ analytically via the
+        `N_b = 80, N_grid = 1600` (CPU node, 70m24s): bound states `(-21.41, -13.70, -3.76)` kHz vs. published `(-21.5,
+        -13.1, -3.8)` kHz; static $m\to\infty$ late-time means `0.130, 0.252, 0.521` vs. `0.11, 0.25,
+        0.52` read from the published panel; the XXZ/SU(2) fit ratio `1.414` is obtained with a penalty
+        schedule $\lambda \propto g^\perp\sqrt{\rho}$ of our choosing and is not an independent test of
+        $\sqrt{2}$ (pointwise ratios `1.27–1.55`); $N_b=2$ RT energy drift is `1.81e-9`. Constructs $a_{T,S}(k)$ analytically via the
         O'Malley expansion (independent of external $e$-Rb phase-shift tables). For `1905.09615` the transverse exchange in
         [Eq. (25)][rydberg.1905b-eq25] is twice the value implied by [Eq. (6)][rydberg.1905b-eq6].
         The comparison also checks the spin penalty in [Appendix C][rydberg.1905b-appc].

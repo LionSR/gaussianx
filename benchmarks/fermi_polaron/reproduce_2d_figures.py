@@ -309,7 +309,7 @@ def compute_all_2d() -> dict:
             flush=True,
         )
 
-        # Spectra (eta = 0.14 E_F for sharp peaks matching Figs. 5 & 6)
+        # Spectra: eta = 0.14 E_F is our choice (the paper does not state its broadening)
         eta_2d = 0.14
         w_p1 = np.linspace(-10.0, 40.0, 1501)
         w_p4 = np.linspace(-40.0, 10.0, 1501)
@@ -587,13 +587,16 @@ def render_all_2d():
         ax.set_title(r"Molecular G.S.: $(k_F a_{\mathrm{2D}})^{-1} = 4$", fontsize=9.8, loc="center", pad=8)
         ax.text(-0.10, 1.08, "(d)", transform=ax.transAxes, fontsize=10.5, fontweight="bold", va="top")
 
-        # (b) x=1 A(w) (recompute with eta=0.20 from cached S1 so peak height & smoothness match paper)
+        # (b) x=1 A(w). Plotting choice: eta = 0.20 E_F at x = 1 (the cache uses 0.14 E_F) and 0.14 E_F at x = 4,
+        # picked by eye against the published panels. The paper does not state its broadening. The attractive-
+        # polaron peak height at x = 1 is 0.88 at eta = 0.20 and 1.21 at eta = 0.14; both exceed the plotted range.
         dt1_c = float(d["fig5_t1"][1] - d["fig5_t1"][0])
         dt4_c = float(d["fig5_t4"][1] - d["fig5_t4"][0])
         _, Ap1_p = fp.ramsey_spectrum(d["fig5_S1"], dt1_c, eta=0.20, omega_grid=jnp.asarray(d["fig5_w1"]))
         _, Ap4_p = fp.ramsey_spectrum(d["fig5_S4"], dt4_c, eta=0.14, omega_grid=jnp.asarray(d["fig5_w4"]))
         ax = axes[1, 0]
         ax.plot(d["fig5_w1"], np.asarray(Ap1_p), "-", color="#D62728", lw=1.35)
+        ax.text(0.97, 0.95, r"$\eta = 0.20\,E_F$ (our choice)", transform=ax.transAxes, fontsize=8.5, ha="right", va="top")
         ax.set_xlim(-10.0, 40.0)
         ax.set_ylim(0.0, 0.40)
         ax.set_yticks([0.0, 0.1, 0.2, 0.3, 0.4])
@@ -604,6 +607,7 @@ def render_all_2d():
         # (e) x=4 A(w)
         ax = axes[1, 1]
         ax.plot(d["fig5_w4"], np.asarray(Ap4_p), "-", color="#D62728", lw=1.35)
+        ax.text(0.45, 0.95, r"$\eta = 0.14\,E_F$ (our choice)", transform=ax.transAxes, fontsize=8.5, ha="center", va="top")
         ax.set_xlim(-40.0, 10.0)
         ax.set_ylim(0.0, 0.40)
         ax.set_yticks([0.0, 0.1, 0.2, 0.3, 0.4])
@@ -766,9 +770,12 @@ def render_all_2d():
         fig, ax = plt.subplots(figsize=(5.8, 4.8), layout="none")
         w7 = d["fig7_w"]
         norm7 = float(np.max(d["fig7_dos_g0"]))
-        ax.plot(w7, d["fig7_dos_g0"] / norm7, "-", color=plotting.INK, lw=2.0, label=r"$g = 0$")
-        ax.plot(w7, d["fig7_dos_x1"] / norm7, "--", color="#D8B365", lw=2.0, label=r"$(k_F a_{\mathrm{2D}})^{-1} = 1$")
-        ax.plot(w7, d["fig7_dos_x4"] / norm7, ":", color="#5AB4AC", lw=2.0, label=r"$(k_F a_{\mathrm{2D}})^{-1} = 4$")
+        # Gaussian broadening widths set in compute_all_2d: 0.28 E_F for g = 0 and 0.22 E_F for the other two.
+        ax.plot(w7, d["fig7_dos_g0"] / norm7, "-", color=plotting.INK, lw=2.0, label=r"$g = 0$ (width $0.28\,E_F$)")
+        ax.plot(w7, d["fig7_dos_x1"] / norm7, "--", color="#D8B365", lw=2.0,
+                label=r"$(k_F a_{\mathrm{2D}})^{-1} = 1$ (width $0.22\,E_F$)")
+        ax.plot(w7, d["fig7_dos_x4"] / norm7, ":", color="#5AB4AC", lw=2.0,
+                label=r"$(k_F a_{\mathrm{2D}})^{-1} = 4$ (width $0.22\,E_F$)")
         ax.set_xlim(0.0, 40.0)
         ax.set_ylim(0.0, 1.12)
         ax.set_yticks([])

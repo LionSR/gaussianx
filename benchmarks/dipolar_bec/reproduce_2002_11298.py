@@ -149,7 +149,8 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
     solver_hi = db.make_dipolar_gst_solver(grid_hi, gtol=1e-4, max_steps=300, memory=15)
     print(f"[1/5] Built high-res grid (D={grid_hi.D}) in {time.perf_counter() - t0:.2f}s")
 
-    # Fig. 1: N* = 790, eps_dd = 2.08 (and also 1.98 for reference)
+    # Fig. 1: N* = 790. The paper's caption gives B = 6.624 G and no eps_dd; eps_dd = 2.10 is set by hand
+    # here and no other value is computed or saved.
     t1 = time.perf_counter()
     eps_fig1 = 2.10
     sol_fig1, st_fig1 = db.solve_dipolar_gst(

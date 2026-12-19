@@ -58,7 +58,7 @@ measurements:
 notes:
   - id: note-check-the-collective-frequency-and-finite-size-momentum-shift-in-1d
     note: Check the collective frequency and finite-size momentum shift in 1D
-    tags: [s3, c3, size, convention]
+    tags: [s3, c3, inferred, size, convention, parameters]
     refs: [2008-fig1, 2008-fig2, 2008-fig3, 2008-fig9, 2008-fig10]
     parts:
       - title: $\omega_{k_F}$ vs. $\omega_{\mathrm{pm}}$ in [Fig. 1(e)][2008-fig1]
@@ -66,10 +66,17 @@ notes:
           Exact linearized Hartree–Fock RPA (`rpa_collective_modes_1d`, verified to $< 10^{-12}$ against `tangent.linearize`) runs at $\gamma = 5, N = 51, \Lambda = 5k_F$. Across $M/m \in [0.5, 2.25]$, the collective peak sits at $\omega_{k_F} t_F = 0.535, 0.640, 0.690\text{–}0.720, 0.740, 0.785, 0.815, 0.835, 0.860$. These values closely track the red RPA squares in published Figs. 1(b), 1(d), 1(e), [9][2008-fig9], and [10][2008-fig10]. By contrast, the plasmon–magnon difference $\omega_{\mathrm{pm}} = E_p(k_F) - E_m(k_F) = 1.0 - E_m(k_F)$ equals $0.407, 0.498, 0.567, 0.620, 0.662, 0.695, 0.722, 0.745$. This matches published Fig. 1(a) ($\approx 0.56$) and the dashed vertical $\omega_{\mathrm{pm}}$ line in published [Fig. 3(f)][2008-fig3] ($\approx 0.57$). Yet it sits systematically $\approx 0.13\,E_F$ below the linearized RPA peak across all $M/m$. The offset persists at $N = 101$ ($\omega_{k_F} = 0.705$ vs. $\omega_{\mathrm{pm}} = 0.586$). In published Fig. 1(e), grey diamonds labeled $\omega_{\mathrm{pm}}$ sit right on the RPA squares near $0.55\text{–}0.90$. Our Fig. 1(e) plots both exact curves.
       - title: Finite-$N$ zero-group-velocity point $Q^*$ (Figs. 1b–e, [2][2008-fig2], 9, 10)
         body: |-
-          On a finite odd-$N$ ring ($N = 51$), the magnon maximum $Q^*$ where $P_f(Q^*) = Q^*$ shifts by $O(1/N)$ to $Q^* \approx 1.03\text{–}1.06\,k_F$. At literal $Q = k_F$, the difference $Q - P_f$ has the opposite sign. We evaluate the RPA cuts and the Fig. 2 soft quench ($\gamma = 6 \to 5$) at $Q^*$. This reproduces the sharp RPA peak and the exact dipole sign and amplitude of Fig. 2.
+          On a finite odd-$N$ ring ($N = 51$), the magnon maximum $Q^*$ where $P_f(Q^*) = Q^*$ shifts by $O(1/N)$ to $Q^* \approx 1.03\text{–}1.06\,k_F$ across $M/m \in [0.5, 2.25]$. At literal $Q = k_F$, the difference $Q - P_f$ has the opposite sign. The RPA cuts are evaluated at the computed $Q^*$ ($1.0363\,k_F$ at $M = m$). The Fig. 2 soft quench ($\gamma = 6 \to 5$) instead uses $Q = 1.06\,k_F$, a value set by hand in `reproduce_1d_figures.py`; the paper uses $Q = k_F$. With this choice the dipole sign and amplitude are visually consistent with published Fig. 2. No run at $Q = k_F$ or at $1.0363\,k_F$ is saved, so the sensitivity to this choice is not quantified.
       - title: External comparison curves & finite-$N$ spectroscopy
         body: |-
           In `2008.02416`, external Bethe-ansatz curves for $G_2(x)$ ([Fig. 5][2008-fig5]), $n_k(Q)$ ([Fig. 6][2008-fig6]), and quantum flutter ([Fig. 7][2008-fig7]) are literature reference overlays, not NGS outputs. The same holds for external DMC and Chevy-ansatz curves in `2209.10998` Fig. 2(a). Exact McGuire BA curves and points are still computed analytically in Figs. 1a, [4][2008-fig4], 5, and [8][2008-fig8]. In Fig. 3(c–f), we use $N = 151$ instead of published $N = 251$. Both share the same $T = 140\,t_F$ window, well below the finite-size revival time $\pi N / 2 \approx 237\,t_F$.
+
+  - id: note-spectral-broadenings-in-the-ramsey-and-dos-figures-are-chosen-here
+    note: Spectral broadenings in the Ramsey and DOS figures are chosen here
+    tags: [s2, c2, inferred, parameters]
+    refs: [2008-fig3, 2209-fig5, 2209-fig7]
+    body: |-
+      Neither paper states the broadening of its spectra, so the peak heights depend on values chosen in this reproduction. In [Fig. 3][2008-fig3] of `2008.02416`, the cache holds $\eta\,t_F = 0.015$ ($Q = 0$) and $0.020$ ($Q = k_F$); panel (e) is drawn with $\eta\,t_F = 0.008$, chosen so that the peak height is closer to the published axis range $[0, 25]$. The $Q = 0$ peak height is $17.0$ at $\eta\,t_F = 0.008$ and $12.1$ at $0.015$ (it scales as $R_0/(\pi\eta)$ for a long window). In [Fig. 5][2209-fig5] of `2209.10998`, panel (b) is drawn with $\eta = 0.20\,E_F$ and panel (e) with $0.14\,E_F$; the attractive-polaron peak at $x = 1$ has height $0.88$ and $1.21$ at these two values. In [Fig. 7][2209-fig7], the Gaussian width is $0.28\,E_F$ for $g = 0$ and $0.22\,E_F$ for the interacting curves. The values are printed in the panels and legend.
 
   - id: note-use-a-negative-sign-for-recoil-exchange-in-the-2d-model
     note: Use a negative sign for recoil exchange in the 2D model
@@ -80,10 +87,10 @@ notes:
 
   - id: note-match-the-discrete-fermi-energy-and-momentum-cutoff-in-the-molecular-branch
     note: Match the discrete Fermi energy and momentum cutoff in the molecular branch
-    tags: [convention, basis]
+    tags: [inferred, convention, basis]
     refs: [2209-fig2, 2209-fig1]
     body: |-
-      In the radial $N_f + 1$ molecular sector ([Fig. 2a][2209-fig2]), we subtract the discrete added Fermi-surface bin energy $\varepsilon_{N_F} = p_{N_F}^2 / (2 m_b)$ rather than continuum $E_F$. This removes a finite-$\delta_p$ offset of $\Delta x_c \approx 0.08$ at $\delta_p = k_F/20$ and gives $x_c = 2.232$ on the exact Fig. 2(a) grid ($\delta_p = k_F/40$). In [Fig. 1][2209-fig1], gaussianx uses a circular momentum disk $|\mathbf{k}| \le 5 k_F$ (`5013` modes, `N_F = 197`). This reproduces the heavy-impurity transition $x_c = 1.375$ (paper: $1.37$) and $(E_{k_F} - E_0)/E_F \in [-0.0148, +0.0380]$, with a $\approx 0.02$ shift in $\mathcal{Z}(0)$ relative to a square cutoff box.
+      In the radial $N_f + 1$ molecular sector ([Fig. 2a][2209-fig2]), we subtract the discrete added Fermi-surface bin energy $\varepsilon_{N_F} = p_{N_F}^2 / (2 m_b)$ rather than continuum $E_F$. This reference is our choice. It gives $x_c = 2.232$ on the Fig. 2(a) grid ($\delta_p = k_F/40$) and $2.162$ at $\delta_p = k_F/20$, so it depends on the grid. Subtracting the continuum $E_F$ gives $x_c = 2.307$ on the $\delta_p = k_F/40$ grid (column `y3` of `fig3_2d_polaron_molecule.csv`). The published crossing is $\approx 2.2$; the discrete reference is the one closer to it. In [Fig. 1][2209-fig1], gaussianx uses a circular momentum disk $|\mathbf{k}| \le 5 k_F$ (`5013` modes, `N_F = 197`). This reproduces the heavy-impurity transition $x_c = 1.375$ (paper: $1.37$) and $(E_{k_F} - E_0)/E_F \in [-0.0148, +0.0380]$, with a $\approx 0.02$ shift in $\mathcal{Z}(0)$ relative to a square cutoff box.
 
 content:
   - section: Coverage Summary
@@ -282,7 +289,7 @@ content:
         image: dolgirev_qu_fermi_polaron/repro_2008_fig3_ramsey.webp
         alt: gaussianx 2008.02416 Fig. 3(c-f)
       result: |-
-        `evolve_1d_ramsey` integrates to $T = 140\,t_F$ ($N = 151$, $\Delta t = 0.05\,t_F$, 2800 Woodbury steps). It conserves unitarity to $\le 8.5\times 10^{-13}$ and energy to $\le 4.3\times 10^{-4}$. At $Q = 0$, the residue is $R_0 = 0.6336$ and the spectrum $\mathcal{A}_\omega$ shows one sharp quasiparticle resonance at $\omega = 0$. At $Q = k_F$, $|\mathcal{S}(t)|$ drops rapidly over $t \lesssim 10 t_F$ onto a slowly decaying tail ($R_{k_F} = 7.81\times 10^{-3}$). Here $\mathcal{A}_\omega$ resolves both published peaks. A sharp lower threshold cusp sits near $\omega t_F \approx 0.18$ (height $1.01$). The broad collective resonance peaks at $\omega_{\mathrm{pm}} t_F = 0.59$ (height $1.13$).
+        `evolve_1d_ramsey` integrates to $T = 140\,t_F$ ($N = 151$, $\Delta t = 0.05\,t_F$, 2800 Woodbury steps). It conserves unitarity to $\le 8.5\times 10^{-13}$ and energy to $\le 4.3\times 10^{-4}$. At $Q = 0$, the residue is $R_0 = 0.6336$ and the spectrum $\mathcal{A}_\omega$ shows one sharp quasiparticle resonance at $\omega = 0$. Its plotted height ($17.0$) follows from the broadening $\eta\,t_F = 0.008$ chosen for this panel; see the note on broadenings. At $Q = k_F$, $|\mathcal{S}(t)|$ drops rapidly over $t \lesssim 10 t_F$ onto a slowly decaying tail ($R_{k_F} = 7.81\times 10^{-3}$). Here $\mathcal{A}_\omega$ resolves both published peaks. A sharp lower threshold cusp sits near $\omega t_F \approx 0.18$ (height $1.01$). The broad collective resonance peaks at $\omega_{\mathrm{pm}} t_F = 0.59$ (height $1.13$).
 
   - section: Fig. 4 — Attractive Polaron Dispersion ($\gamma = -5$)
     id: 2008-fig4
@@ -522,7 +529,7 @@ content:
         image: dolgirev_qu_fermi_polaron/repro_2209_fig7_cm_dos.webp
         alt: gaussianx 2209.10998 Fig. 7
       result: |-
-        We solve the exact 2D radial $K_0 = 0$ RPA problem in even and odd angular-momentum sectors. Diagonalization uses Cholesky symmetric reduction (Eqs. 28–31 of `2209.10998`). All three curves collapse onto the smooth free-fermion continuum. Their peaks sit at $\omega / E_F = 3.40, 3.35, 3.50$. Unlike 1D (`arXiv:2008.02416` Fig. 1), no sharp discrete collective peak appears.
+        We solve the exact 2D radial $K_0 = 0$ RPA problem in even and odd angular-momentum sectors. Diagonalization uses Cholesky symmetric reduction (Eqs. 28–31 of `2209.10998`). The curves use Gaussian widths of $0.28\,E_F$ ($g = 0$) and $0.22\,E_F$ (interacting), chosen here. All three curves collapse onto the smooth free-fermion continuum. Their peaks sit at $\omega / E_F = 3.40, 3.35, 3.50$. Unlike 1D (`arXiv:2008.02416` Fig. 1), no sharp discrete collective peak appears.
 
 comparison:
   order: 130
@@ -545,7 +552,9 @@ comparison:
         **The 1D gallery uses 151 vs 251 fermions in Fig. 3.** 1D dispersion matches exact McGuire
         Bethe Ansatz to `0.6%–1.0%`; RPA collective peak at `0.720` matches `0.71`; 2D radial
         equal-mass crossing at `x_c = 2.232` (`E = -0.352 E_F`, $\delta_p = k_F/40$ on an NVIDIA V100
-        GPU) matches `2.2` (`-0.35 E_F`). The recoil exchange in [Eq. (21)][fermi-polaron.2209-eq21]
+        GPU, discrete Fermi-surface reference; `2.307` with the continuum $E_F$) compares with the
+        published `2.2` (`-0.35 E_F`). Spectral broadenings and the Fig. 2 momentum $Q = 1.06\,k_F$
+        are chosen here (see notes). The recoil exchange in [Eq. (21)][fermi-polaron.2209-eq21]
         agrees with the derivative of [Eq. (24)][fermi-polaron.2209-eq24]. The 2D
         heavy-impurity Cartesian grid runs at full `k_lam = 8 k_F, dp = k_F/10` (`x_c = 1.551`,
         finite-momentum $K_0=k_F$ minimum, unitarity $\sim 2.3\times 10^{-13}$).

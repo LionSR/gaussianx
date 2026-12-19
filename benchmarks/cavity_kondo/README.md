@@ -4,6 +4,8 @@ Compares all three numerical figures (Figs. 2–4) of J. Mochida and Y. Ashida, 
 
 **Fig. 4.** The caption gives 70 electrons. We also try 122 for the dashed analytical curves because Figs. 2(b,d) and 3 use that count. The overlay for 122 sets the horizontal scale from the endpoint at $j=1$. The [separate comparison](../methods/check_reproduction.py) uses the same interior point to calibrate each hypothesis and predicts 11 other points. The maximum vertical error drops from 41 pixels to less than one pixel in the original $875\times656$ plot. Treat 122 as inferred. The variational run uses 70 throughout Fig. 4.
 
+**Ring length.** The paper prints no ring length $L$. The script uses $L=31$ (Figs. 2(c), 4), $L=90$ (Figs. 2(a,b,d), 3(a)) and $L=115$ (Fig. 3(b)), each chosen to reproduce the published axis range or peak values of that panel. $T_{\mathrm{K}}/T_{\mathrm{K}0}$, $\xi_{\mathrm{K}}/\xi_{\mathrm{K}0}$ and $\delta N_{\mathrm{ph}}/T_{\mathrm{K}0}$ do not depend on $L$; $g/T_{\mathrm{K}0}$ and $S_{\mathrm{EE}}$ do. At $N_{\mathrm{e}}=122$ no single $L$ reproduces both Fig. 3 panels: rescaling `data/fig3.npz`, $L=90$ gives $S_{\mathrm{EE}}$ peaks $0.103$–$0.109$ (published $0.068$–$0.073$), and $L=115$ gives Fig. 3(a) end points $g/T_{\mathrm{K}0}=0.066, 0.059, 0.054$ (published $0.040, 0.036, 0.033$).
+
 ## Running
 
 Full regeneration (computes all variational ground states, susceptibilities, screening lengths, virtual photon numbers, entanglement entropies, CSV tables, PDFs, and WebP assets):
