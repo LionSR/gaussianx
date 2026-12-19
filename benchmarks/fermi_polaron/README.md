@@ -14,8 +14,7 @@ python benchmarks/fermi_polaron/reproduce_1d_figures.py
 python benchmarks/fermi_polaron/reproduce_2d_figures.py
 # 1702.08587 Figs. 3-5, 7-20
 python benchmarks/fermi_polaron/reproduce_1702_08587.py
-# Gallery images and the older compact summaries
-python benchmarks/fermi_polaron/plot_gallery_figures.py
+# Older compact summaries (CSV tables, not used on the page)
 python benchmarks/fermi_polaron/run_1d_benchmarks.py
 python benchmarks/fermi_polaron/run_2d_benchmarks.py
 python -m pytest test/variational/test_fermi_polaron.py test/variational/test_fermi_polaron_fda.py
