@@ -188,6 +188,12 @@ def cayley_woodbury(
     return out[:, 0] if is_1d else out
 
 
+def mcweeny(P: Array) -> Array:
+    r"""One McWeeny purification step $P \mapsto 3P^2 - 2P^3$ toward the nearest projector, quadratically convergent."""
+    P2 = P @ P
+    return 3.0 * P2 - 2.0 * (P2 @ P)
+
+
 def apply_paired_cayley_generator(
     G: Array, Omega: Array, step: float | Array, *, polish: bool = True
 ) -> Array:
@@ -203,8 +209,7 @@ def apply_paired_cayley_generator(
     if not polish:
         return G_new
     G_new = 0.5 * (G_new + (eye - jnp.roll(G_new.conj(), (n, n), axis=(-2, -1))))
-    G2 = G_new @ G_new
-    G_new = 3.0 * G2 - 2.0 * (G2 @ G_new)
+    G_new = mcweeny(G_new)
     G_new = 0.5 * (G_new + G_new.conj().mT)
     G_new = 0.5 * (G_new + (eye - jnp.roll(G_new.conj(), (n, n), axis=(-2, -1))))
     return G_new.real if not jnp.iscomplexobj(G) else G_new
@@ -236,8 +241,7 @@ def normal_cayley_step(
     Cn = U @ C_mat @ U.conj().mT
     Cn = 0.5 * (Cn + Cn.conj().mT)
     if polish:
-        C2 = Cn @ Cn
-        Cn = 3.0 * C2 - 2.0 * (C2 @ Cn)
+        Cn = mcweeny(Cn)
     return Cn.real if not jnp.iscomplexobj(C_mat) else Cn
 
 

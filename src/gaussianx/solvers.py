@@ -486,6 +486,52 @@ def scan_roots(fun, grid, *args, max_roots: int, xtol: float = 0.0, max_steps: i
     return jnp.where(jnp.arange(max_roots) < jnp.sum(change), jax.vmap(refine)(left), jnp.nan)
 
 
+def metropolis_chains(evaluate, propose, n_chains: int, n_steps: int, *, chunk: int = 200):
+    r"""Build `run(state, key, *args)` for `n_chains` parallel Metropolis chains with symmetric proposals.
+
+    `state` is a pytree of configurations with a leading chain axis. `propose(key, state, *args)` maps
+    the configuration of one chain to a proposal, and `evaluate(state, *args)` maps all chains to
+    `(log_p, obs)`: the log-weights, shape `(n_chains,)`, and a pytree of observables. The observables
+    of the current configurations are carried, so that each step costs one evaluation.
+
+    `run` returns the last configurations, the observables after each step with leading axes
+    `(n_steps, n_chains)`, and the acceptances. The chains run in compiled scans of at most `chunk`
+    steps, since the memory of a scan grows with its length; every scan has the same length, so the
+    last configurations may lie up to `chunk - 1` steps past `n_steps`.
+    """
+    length = max(1, min(int(n_steps), int(chunk)))
+
+    @jax.jit
+    def kernel(state, key, *args):
+        def step(carry, step_key):
+            state, log_p, obs = carry
+            k_prop, k_acc = jax.random.split(step_key)
+            new = jax.vmap(lambda k, s: propose(k, s, *args))(jax.random.split(k_prop, n_chains), state)
+            log_p_new, obs_new = evaluate(new, *args)
+            u = jnp.log(jax.random.uniform(k_acc, shape=(n_chains,), minval=1e-15, maxval=1.0))
+            accept = u < (log_p_new - log_p)
+
+            def pick(a, b):
+                return jnp.where(accept.reshape((-1,) + (1,) * (a.ndim - 1)), a, b)
+
+            carry = jax.tree.map(pick, (new, log_p_new, obs_new), carry)
+            return carry, (carry[2], accept)
+
+        (state, _, _), out = jax.lax.scan(step, (state, *evaluate(state, *args)), jax.random.split(key, length))
+        return state, out
+
+    def run(state, key, *args):
+        parts = []
+        for _ in range(-(-int(n_steps) // length)):
+            key, sub = jax.random.split(key)
+            state, out = kernel(state, sub, *args)
+            parts.append(out)
+        series, accept = jax.tree.map(lambda *x: np.concatenate(x)[:n_steps], *parts)
+        return state, series, accept
+
+    return run
+
+
 def damped_iteration(
     correction, x0, *args, mixing: float, tol: float, max_steps: int
 ) -> SolveResult:

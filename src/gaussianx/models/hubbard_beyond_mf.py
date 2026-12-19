@@ -33,7 +33,8 @@ from jax import Array
 import jax.numpy as jnp
 import numpy as np
 
-from .. import dynamics
+from .. import dynamics, solvers
+from ..gaussian import fermions
 from ..gaussian.transition import (
     slater_1body,
     slater_2body_density,
@@ -202,32 +203,10 @@ def tdvp_imag_time_hubbard(
     equally spaced times $\tau_{\mathrm{final}} k / n_{\mathrm{save}}$, shape `(n_save, 2L, 2L)`, with
     $\ln\|\Psi_G(\tau)\|^2 = -2\int_0^\tau E\,\mathrm{d}\tau'$ at those times, shape `(n_save,)`.
     """
-    dt = tau_final / (n_save * n_steps)
-
-    def deriv(state):
-        P, _ = state
-        E, h = hubbard_energy_and_mf(P, hopping, U)
-        hP = h @ P
-        dP = -(hP + hP.conj().T) + 2.0 * (P @ hP)
-        return 0.5 * (dP + dP.conj().T), -2.0 * E
-
-    def purify(P):
-        P = 0.5 * (P + P.conj().T)
-        P2 = P @ P
-        return 3.0 * P2 - 2.0 * (P2 @ P)
-
-    def step(state):
-        P, log_w = dynamics.rk4_step(deriv, state, dt)
-        return purify(P), log_w
-
-    def segment(state, _):
-        P, log_w = jax.lax.fori_loop(0, n_steps, lambda _, s: step(s), state)
-        state = (purify(purify(P)), log_w)
-        return state, state
-
-    start = (P0.astype(jnp.complex128), jnp.zeros((), dtype=jnp.float64))
-    _, (P_traj, log_w_traj) = jax.lax.scan(segment, start, None, length=n_save)
-    return P_traj, log_w_traj
+    P_traj, log_w_traj = dynamics.imag_time_projector_flow(
+        lambda P: hubbard_energy_and_mf(P, hopping, U), P0.astype(jnp.complex128), tau_final, n_steps, n_save
+    )
+    return fermions.mcweeny(fermions.mcweeny(P_traj)), log_w_traj
 
 
 # ---------------------------------------------------------------------------
@@ -282,39 +261,16 @@ def _initial_configs(spec: HubbardThermalSpec, n_chains: int, seed: int) -> tupl
 
 
 def _metropolis(evaluate, n_chains: int, n_steps: int):
-    """Compile `run(occ0, spin0, key, edges, *args)`; `evaluate(occ, spin, *args)` returns `(log_w, obs)` for all chains."""
+    """Chains over `(occ, spin)` with weight $2^{n_1}$ times `evaluate`; `run((occ, spin), key, edges, *args)`."""
 
-    @jax.jit
-    def run(occ0: Array, spin0: Array, master_key: Array, edges: Array, *args):
-        log2 = jnp.log(2.0)
+    def target(state, edges, *args):
+        log_w, obs = evaluate(*state, *args)
+        return log_w + jnp.log(2.0) * jnp.sum(state[0] == 1, axis=-1), obs
 
-        def target(occ, spin):
-            log_w, obs = evaluate(occ, spin, *args)
-            return log_w + log2 * jnp.sum(occ == 1, axis=-1), obs
+    def propose(key, state, edges, *args):
+        return _propose(key, *state, edges)
 
-        def step(carry, key):
-            occ, spin, log_p, obs = carry
-            k_prop, k_acc = jax.random.split(key)
-            occ_new, spin_new = jax.vmap(_propose, in_axes=(0, 0, 0, None))(
-                jax.random.split(k_prop, n_chains), occ, spin, edges
-            )
-            log_p_new, obs_new = target(occ_new, spin_new)
-            u = jnp.log(jax.random.uniform(k_acc, (n_chains,), minval=1e-300, maxval=1.0))
-            accept = u < log_p_new - log_p
-
-            def pick(new, old):
-                return jnp.where(accept.reshape((-1,) + (1,) * (new.ndim - 1)), new, old)
-
-            carry = (pick(occ_new, occ), pick(spin_new, spin), pick(log_p_new, log_p), jax.tree.map(pick, obs_new, obs))
-            return carry, (carry[3], accept)
-
-        log_p0, obs0 = target(occ0, spin0)
-        (occ, spin, _, _), (series, accept) = jax.lax.scan(
-            step, (occ0, spin0, log_p0, obs0), jax.random.split(master_key, n_steps)
-        )
-        return occ, spin, series, accept
-
-    return run
+    return solvers.metropolis_chains(target, propose, n_chains, n_steps)
 
 
 @lru_cache(maxsize=16)
@@ -367,9 +323,8 @@ def igasampling_hubbard(
     n_steps = n_burnin + n_samples
     occ0, spin0 = _initial_configs(spec, n_chains, seed)
     run = _build_igasampling(n_chains, n_steps, max(n_it, 1))
-    _, _, series, accept = run(
-        occ0,
-        spin0,
+    _, series, accept = run(
+        (occ0, spin0),
         jax.random.key(seed),
         jnp.asarray(spec.edges, dtype=jnp.int32),
         jnp.asarray(spec.hopping),
@@ -499,7 +454,7 @@ def _build_subspace_sampling(n_chains: int, n_steps: int, n_occ: int, n_it: int,
         return log_w, (E / hopping.shape[0], D_val, ss_val, dim)
 
     run = _metropolis(evaluate, n_chains, n_steps)
-    return lambda occ0, spin0, key, edges, *args: run(occ0, spin0, key, edges, edges, *args)
+    return lambda state, key, edges, *args: run(state, key, edges, edges, *args)
 
 
 def subspace_sampling_hubbard(
@@ -525,9 +480,8 @@ def subspace_sampling_hubbard(
     n_steps = n_burnin + n_samples
     occ0, spin0 = _initial_configs(spec, n_chains, seed)
     run = _build_subspace_sampling(n_chains, n_steps, spec.n_particles, n_it, n_traj)
-    _, _, series, accept = run(
-        occ0,
-        spin0,
+    _, series, accept = run(
+        (occ0, spin0),
         jax.random.key(seed),
         jnp.asarray(spec.edges, dtype=jnp.int32),
         jnp.asarray(spec.hopping),

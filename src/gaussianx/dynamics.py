@@ -16,6 +16,8 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
+from .gaussian import fermions
+
 
 def singlet_covariance(q: Array) -> tuple[Array, Array]:
     r"""Return $|q|$ and $r$ in $\Omega_f = 2 q \cdot \sigma$, $\Gamma_f = \frac{1}{2}(I + r \cdot \sigma)$ with a leading $(x, z)$ axis."""
@@ -233,6 +235,36 @@ def gl4_step(rhs, state, dt, *args, k1=None, tol=1e-12, max_iter=12):
         tol=tol,
         max_iter=max_iter,
     )
+
+
+def imag_time_projector_flow(energy_and_mf, P0: Array, tau: float | Array, n_steps: int, n_save: int = 1):
+    r"""Imaginary-time flow $\dot P = -\{h, P\} + 2PhP$ of a pure one-body density matrix, with the log-norm.
+
+    `energy_and_mf(P)` returns the energy $E(P)$ and the mean-field matrix $h(P)$. Takes
+    `n_save * n_steps` RK4 steps up to `tau`, each followed by one McWeeny purification, and
+    returns the projectors at the `n_save` equally spaced times $\tau k / n_{\mathrm{save}}$,
+    shape `(n_save, N, N)`, with $\ln\|\Psi(\tau)\|^2 = -2\int_0^\tau E\,\mathrm{d}\tau'$ at
+    those times, shape `(n_save,)`.
+    """
+    dt = tau / float(n_save * n_steps)
+
+    def deriv(state):
+        P, _ = state
+        E, h = energy_and_mf(P)
+        hP = h @ P
+        dP = -(hP + P @ h) + 2.0 * (P @ hP)
+        return 0.5 * (dP + dP.conj().T), -2.0 * E
+
+    def step(_, state):
+        P, log_w = rk4_step(deriv, state, dt)
+        return fermions.mcweeny(0.5 * (P + P.conj().T)), log_w
+
+    def segment(state, _):
+        state = jax.lax.fori_loop(0, n_steps, step, state)
+        return state, state
+
+    _, saved = jax.lax.scan(segment, (P0, jnp.asarray(0.0, dtype=jnp.float64)), None, length=n_save)
+    return saved
 
 
 def record_path(advance, state, xs, observe, *, length=None):

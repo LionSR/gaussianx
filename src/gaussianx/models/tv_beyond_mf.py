@@ -332,27 +332,10 @@ def tdvp_imag_time_1rdm(
     $\ln\|\Psi_G(\tau_{\mathrm{final}})\|^2 = -2 \int_0^{\tau_{\mathrm{final}}} E(P(\tau))\,\mathrm{d}\tau$
     integrated via RK4.
     """
-    dt = tau_final / float(int(n_steps))
-
-    def _deriv(state: tuple[Array, Array]) -> tuple[Array, Array]:
-        P, _ = state
-        E, h = tv_energy_and_mf(P, adj, J=J, V=V)
-        hP = h @ P
-        Ph = P @ h
-        dP = -(hP + Ph) + 2.0 * (P @ hP)
-        dP = 0.5 * (dP + dP.conj().T)
-        return dP, -2.0 * E
-
-    def _step(carry: tuple[Array, Array], _: None):
-        P_new, log_w_new = dynamics.rk4_step(_deriv, carry, dt)
-        P_new = 0.5 * (P_new + P_new.conj().T)
-        # McWeeny purification P <- 3 P^2 - 2 P^3 keeps P^2 = P to machine precision
-        P2 = P_new @ P_new
-        P_new = 3.0 * P2 - 2.0 * (P2 @ P_new)
-        return (P_new, log_w_new), None
-
-    (P_fin, log_w_fin), _ = jax.lax.scan(_step, (P0, jnp.asarray(0.0, dtype=jnp.float64)), None, length=n_steps)
-    return P_fin, log_w_fin
+    P, log_w = dynamics.imag_time_projector_flow(
+        lambda P: tv_energy_and_mf(P, adj, J=J, V=V), P0, tau_final, int(n_steps)
+    )
+    return P[-1], log_w[-1]
 
 
 def orbitals_from_1rdm(P: Array, n_occ: int) -> Array:
@@ -698,52 +681,25 @@ def thermal_mf_tv(
     }
 
 
-# Steps per compiled Metropolis call: a long scan holds memory in proportion to its length on Linux CPU (~0.6 MB per
-# step at L = 6), so `igasampling_tv` runs the chains in calls of this many steps and carries the configurations.
-_IGASAMPLING_CHUNK = 200
-
-
 @lru_cache(maxsize=32)
 def _build_igasampling_jit(Lx: int, Ly: int, n_chains: int, n_steps: int, n_it: int):
-    @jax.jit
-    def _run_mcmc(occ0: Array, master_key: Array, adj: Array, eta: Array, tau: Array, J: Array, V: Array):
-        def _eval_one_fock(occ: Array) -> tuple[Array, Array, Array]:
-            P0 = jnp.diag(occ.astype(jnp.float64))
-            P_fin, log_w = tdvp_imag_time_1rdm(P0, adj, tau_final=tau, n_steps=n_it, J=J, V=V)
-            M2, m4 = tv_staggered_moments(P_fin, eta)
-            return log_w, M2, m4
+    def _eval_one_fock(occ: Array, adj: Array, eta: Array, tau: Array, J: Array, V: Array) -> tuple[Array, tuple[Array, Array]]:
+        P0 = jnp.diag(occ.astype(jnp.float64))
+        P_fin, log_w = tdvp_imag_time_1rdm(P0, adj, tau_final=tau, n_steps=n_it, J=J, V=V)
+        return log_w, tv_staggered_moments(P_fin, eta)
 
-        _eval_batch = jax.vmap(_eval_one_fock)
+    def _evaluate(occ: Array, *args):
+        return jax.vmap(lambda o: _eval_one_fock(o, *args))(occ)
 
-        def _propose_one(occ: Array, key: Array) -> Array:
-            k1, k2 = jax.random.split(key)
-            occ_logits = jnp.where(occ == 1, 0.0, -1e9)
-            emp_logits = jnp.where(occ == 0, 0.0, -1e9)
-            i_rem = jax.random.categorical(k1, occ_logits)
-            j_add = jax.random.categorical(k2, emp_logits)
-            return occ.at[i_rem].set(0).at[j_add].set(1)
+    def _propose_one(key: Array, occ: Array, *args) -> Array:
+        k1, k2 = jax.random.split(key)
+        occ_logits = jnp.where(occ == 1, 0.0, -1e9)
+        emp_logits = jnp.where(occ == 0, 0.0, -1e9)
+        i_rem = jax.random.categorical(k1, occ_logits)
+        j_add = jax.random.categorical(k2, emp_logits)
+        return occ.at[i_rem].set(0).at[j_add].set(1)
 
-        log_w0, m2_0, m4_0 = _eval_batch(occ0)
-
-        def _step(carry, step_key):
-            occ, log_w, m2, m4 = carry
-            k_prop, k_acc = jax.random.split(step_key)
-            prop_keys = jax.random.split(k_prop, n_chains)
-            occ_prop = jax.vmap(_propose_one)(occ, prop_keys)
-            lw_p, m2_p, m4_p = _eval_batch(occ_prop)
-            u = jnp.log(jax.random.uniform(k_acc, shape=(n_chains,), minval=1e-15, maxval=1.0))
-            accept = u < (lw_p - log_w)
-            occ_n = jnp.where(accept[:, None], occ_prop, occ)
-            lw_n = jnp.where(accept, lw_p, log_w)
-            m2_n = jnp.where(accept, m2_p, m2)
-            m4_n = jnp.where(accept, m4_p, m4)
-            return (occ_n, lw_n, m2_n, m4_n), (m2_n, m4_n, accept.astype(jnp.float64))
-
-        keys = jax.random.split(master_key, n_steps)
-        (occ_f, *_), series = jax.lax.scan(_step, (occ0, log_w0, m2_0, m4_0), keys)
-        return occ_f, series
-
-    return _run_mcmc
+    return solvers.metropolis_chains(_evaluate, _propose_one, n_chains, n_steps)
 
 
 def binder_chain_statistics(m2_chain: np.ndarray, m4_chain: np.ndarray) -> dict[str, Any]:
@@ -812,14 +768,10 @@ def igasampling_tv(
             occ_init[c, idx] = 1
 
     n_total = int(n_burnin) + int(n_samples)
-    fn = _build_igasampling_jit(spec.Lx, spec.Ly, int(n_chains), min(n_total, _IGASAMPLING_CHUNK), n_it)
+    fn = _build_igasampling_jit(spec.Lx, spec.Ly, int(n_chains), n_total, n_it)
     params = tuple(jnp.asarray(x, dtype=jnp.float64) for x in (tau, spec.J, spec.V))
-    occ, key, chunks = jnp.asarray(occ_init), jax.random.PRNGKey(seed + 101), []
-    for _ in range(-(-n_total // _IGASAMPLING_CHUNK)):
-        key, sub = jax.random.split(key)
-        occ, series = fn(occ, sub, adj, eta, *params)
-        chunks.append(np.asarray(series))
-    m2_s, m4_s, acc_s = np.concatenate(chunks, axis=1)[:, n_burnin:n_total]
+    _, (m2_s, m4_s), acc_s = fn(jnp.asarray(occ_init), jax.random.PRNGKey(seed + 101), adj, eta, *params)
+    m2_s, m4_s, acc_s = m2_s[n_burnin:], m4_s[n_burnin:], acc_s[n_burnin:]
     return {
         **binder_chain_statistics(m2_s.mean(axis=0), m4_s.mean(axis=0)),
         "accept_rate": float(acc_s.mean()),
