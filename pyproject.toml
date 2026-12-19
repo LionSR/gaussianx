@@ -23,9 +23,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest>=8", "diffrax>=0.7.2,<0.8"]
+test = ["pytest>=8", "diffrax>=0.7.2,<0.8", "qutip>=5.2"]
 solvers = ["diffrax>=0.7.2,<0.8"]
-reference = ["pfapack==1.1.1", "qutip>=5.2"]
+reference = ["pfapack==1.1.1"]
 vmc = ["lrux>=0.2.2"]
 tn = ["quimb>=1.10", "cotengra>=0.7"]
 ed = ["netket>=3.16"]
