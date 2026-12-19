@@ -2117,7 +2117,9 @@ def fig11_kondo_temperatures() -> list[dict]:
     # T_K vs J_K at U=0 from Eq. (53), T_K = [4 dm/dh_z]^{-1} with m = <s^z_imp>. The paper does not state how h_z
     # enters H (it cites its Ref. [80]); we use the library's H_Z = -h_z s^z_imp.
     dh = 2e-3
-    # Every point checks that the hz = 0 state is the singlet (sum_chi = -3/4, against +1/4 for the triplet).
+    # The default seed (theta = pi/4) is the singlet for either parity of the number of doubly occupied bath levels,
+    # including the 55-orbit A1 block. Every point checks that the hz = 0 state is the singlet (sum_chi = -3/4,
+    # against +1/4 for the triplet).
 
     def kondo_temperatures(geom: str, make_H, seed, J_K_grid) -> list[dict]:
         rows, prev = [], seed
