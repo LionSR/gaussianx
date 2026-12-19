@@ -62,7 +62,7 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
     **Partial** **System size** Run the chain scan and compare the reported GPU traces before filling any gaps.
 
 - [ ] **[Boutin & Bauer (2021) · Figs. 1–7](https://sirui-lu.com/gaussianx/benchmarks/lcgs/boutin_bauer_2021_impurity/#figure-3-siam-spin-spin-correlations-and-integrated-screening-cloud)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-boutin-screening)<br>
-    **Partial** **System size** Use `--cluster` to check the large-bath extrapolation and the collapse of the screening curves.
+    **Partial** **System size** Use `--cluster` to check the large-bath extrapolation and the collapse of the screening curves. Compare the exponents and screening lengths of Figs. 4 and 7 with the captions. The `--cluster` 2CK runs use 2L = 200 because 2L = 400 at R = 25 takes more than 400 s per optimizer step on 8 CPU cores, about 3,400 steps in all, and the Gaussian kernels do not yet run on the cluster's V100 and P100 GPUs.
 
 - [ ] **[Bravyi & Gosset (2017) · Fig. 2](https://sirui-lu.com/gaussianx/benchmarks/lcgs/bravyi_gosset_2017_impurity/#bravyi-2017-fig-2)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-bravyi-lower-bound)<br>
     **Partial** **Method** Compute the semidefinite lower bound and plot the separation for one and two Gaussian states. Check that the rank-2 separation stays below $2\times10^{-6}$.

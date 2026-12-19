@@ -74,7 +74,7 @@ notes:
           We benchmarked CPU scaling directly. Local runs use $L = 40$ (Figs. 1–3, 5), $L = 60 + L_W = 20$ ($\Lambda = 1.2$, Fig. 4), and $2L = 32, R = 14$ (Figs. [6][fig6]–7). They finish in ~5 minutes in parallel (~14 minutes sequentially). Every physical signature survives. Extrapolated $E^*$ matches $m = 64$ DMRG to $7.0 \times 10^{-7}$, DMRG $C^e(r)$ shows the MPS-truncation sign flip, and the Wilson tail gives the crossover $\nu = 0.90 \to 1.84$. In the 2CK model, $K_U$ changes sign at $g^* \approx 0.67\text{–}0.70$, and the non-Fermi-liquid exponent crosses from $\nu = 1.03$ to $1.60$. At smaller $L$, the open-chain lengths $\xi_{0.1}$ (Fig. 4c), $\xi_{K,S}$ (Fig. 4c, $L = 40$), and $\xi_{2CK}(g \le 0.25)$ (Fig. 7b, $L = 16$) saturate once the Kondo cloud outgrows the uniform chain.
       - role: resolution
         body: |-
-          Default plots and captions state the exact local sizes. Passing `--cluster` to `reproduce_2105_01088.py` switches to the published sizes ($L = 500$, $1000 + 20$, $400$, and $2L = 400, R = 25$) with no code changes.
+          Default plots and captions state the exact local sizes. Passing `--cluster` to `reproduce_2105_01088.py` switches to the published sizes $L = 500$, $1000 + 20$ and $400$. For the two-channel model it uses $2L = 200$ at $R = 25$: the published $2L = 400$ takes more than 400 s per optimizer step on 8 CPU cores.
 
   - note: Select the paramagnetic reference and match the iteration budget
     tags: [parameters]

@@ -43,7 +43,7 @@ Usage::
     OMP_NUM_THREADS=2 PYTHONPATH=src .venv/bin/python \\
         benchmarks/lcgs_impurity/reproduce_2105_01088.py --plot-only
 
-    # Full published cluster bath sizes (L=500, 1000+20, 400; 2CK 2L=400, R=25):
+    # Cluster bath sizes (published L=500, 1000+20, 400; 2CK 2L=200 of the published 400, R=25):
     PYTHONPATH=src .venv/bin/python \\
         benchmarks/lcgs_impurity/reproduce_2105_01088.py --cluster
 """
@@ -150,7 +150,7 @@ def make_config(cluster: bool) -> ReproConfig:
         fig5_collapse_lmin=3,
         fig5_collapse_lmax=25,
         fig5_steps=200,
-        tck_L_ch=200,  # total 2L = 400 sites
+        tck_L_ch=100,  # total 2L = 200 sites; the published 2L = 400 costs > 400 s per step on 8 cores
         tck_R=25,
         tck_init_steps=350,
         tck_cont_steps=220,
@@ -1750,7 +1750,7 @@ def main() -> None:
     parser.add_argument(
         "--cluster",
         action="store_true",
-        help="Use full published bath sizes (L=500, 1000+20, 400; 2CK 2L=400, R=25).",
+        help="Use cluster bath sizes (published L=500, 1000+20, 400; 2CK 2L=200 of 400, R=25).",
     )
     parser.add_argument(
         "--force",
