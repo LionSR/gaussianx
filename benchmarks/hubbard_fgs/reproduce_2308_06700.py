@@ -1,7 +1,7 @@
 """Reproduce Shi, He, Liu & Zhang (arXiv:2308.06700, NJP 25, 093049, 2023).
 
-Strict 1-to-1 reproduction of ALL 6 numerical figures (Figs. 1–6) for the 1D
-and 2D attractive and particle–hole-dual repulsive Fermi–Hubbard models:
+Computes all 6 numerical figures (Figs. 1–6) for the 1D and 2D attractive and
+particle–hole-dual repulsive Fermi–Hubbard models; Fig. 4(c–d) is not reproduced:
 
 - Stage 1 (Fig. 1): Exact Eq. (16) two-body binding energy (1D & 2D TDL) vs.
   fixed-density FGS on 1D L = 20, 40, 60 and 2D L = 4, 6, 8, 10 (with zoom insets

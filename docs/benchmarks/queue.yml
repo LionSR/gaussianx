@@ -551,6 +551,17 @@ checks:
     compare: Check the original plotting inputs for the electron count and the cutoff setting the horizontal scale.
     tags: [parameters]
 
+  shi-2d-qmc-energies:
+    page: binding
+    anchor: fig-4-2d-ground-state-energy-per-site
+    refs: [fig4]
+    needs: data
+    target:
+      panels: Fig. 4(a–d)
+      source: AFQMC energies digitized from Fig. 4(a, b), or the authors' data
+    observables: [ground-state energy, systematic error]
+    compare: Compute the FGS error against the digitized AFQMC energies and compare with panels (c, d).
+
   hackl-digitized-curves:
     page: instability
     anchor: hackl-2018-fig-2
