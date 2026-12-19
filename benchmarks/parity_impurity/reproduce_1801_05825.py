@@ -219,7 +219,7 @@ def ground(_run: Run, p: Ground):
         seed, sx = kp.kondo_singlet_seed(h_bath, theta=theta * math.pi)
         Hp = chain(p.L, p.j_par, p.j_perp, p.hz, sx)
         dt = 0.015 if 2 * math.pi * max(abs(p.j_par), abs(p.j_perp)) > 6.0 else 0.05
-        res = kp.solve_parity_ground(Hp, seed, dt=dt, tol=p.tol, max_steps=p.max_steps)
+        res = kp.solve_parity_ground(Hp, seed, dt=dt, tol=p.tol, max_steps=p.max_steps, raise_on_unconverged=True)
         if (E := float(Hp.energy(res.state))) < best_E:
             best, best_E, H = res, E, Hp
     sc = H.spin_correlations(best.state)
