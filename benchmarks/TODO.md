@@ -14,6 +14,9 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
 - [ ] **[Mochida & Ashida (2024) · Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/impurities/mochida_2024_cavity_kondo/#note-check-the-electron-count-in-fig-4)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-mochida-cutoff)<br>
     **Inferred** **Settings** Check the original plotting inputs for the electron count and the cutoff setting the horizontal scale.
 
+- [ ] **[Shi, He, Liu & Zhang (2023) · Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/shi_2023_hubbard_fgs/#fig-4-2d-ground-state-energy-per-site)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-shi-2d-qmc-energies)<br>
+    **Partial** **Missing input** Compute the FGS error against the digitized AFQMC energies and compare with panels (c, d).
+
 - [ ] **[Hackl, Bianchi, Modak & Rigol (2018) · Figs. 1–2, 4–6](https://sirui-lu.com/gaussianx/benchmarks/bosonic_geometry/hackl_2018_entanglement_production/#hackl-2018-fig-2)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-hackl-digitized-curves)<br>
      Report the largest difference from the saved trajectories. The present comparison is by eye.
 
