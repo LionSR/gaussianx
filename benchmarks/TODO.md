@@ -121,9 +121,6 @@ Choose a task to see what the paper reports and what still needs checking. You c
 - [ ] **[Rodríguez-Guzmán et al. (2014) · Table I, Table II](https://sirui-lu.com/gaussianx/benchmarks/lcgs/rodriguez_guzman_2014_fed/#arxiv14082567-table-i-4times-4-ground-state-energies-per-site-en-in-t-units)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-rodriguez-projection)<br>
     **Partial** **Basis cutoff** Match each published basis. Compare energy per site in Table I and total energy in Table II after symmetry projection.
 
-- [ ] **[Rodríguez-Guzmán et al. (2014) · Table I](https://sirui-lu.com/gaussianx/benchmarks/lcgs/rodriguez_guzman_2014_fed/#arxiv14082567-table-i-4times-4-ground-state-energies-per-site-en-in-t-units)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-lcgs-hubbard-full-projection)<br>
-    **Partial** **Basis cutoff** Regenerate benchmarks/lcgs_fermion/hubbard4x4_hpc.csv, added without a script in commit ce996ea8, with a symmetry-projected VAP runner that stores convergence flags and uses two or more starts per point. Compare with the half-filled 4 × 4 rows of Table I.
-
 - [ ] **[Rodríguez-Guzmán et al. (2014) · Table I, Fig. 2, Fig. 6, Fig. 7](https://sirui-lu.com/gaussianx/benchmarks/lcgs/rodriguez_guzman_2014_fed/#arxiv14082567-table-i-4times-4-ground-state-energies-per-site-en-in-t-units)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-rodriguez-uncapped)<br>
     **Partial** **Basis cutoff** Rerun the 4 × 4 tables and figures without the iteration cap, keep the lowest of the starts and store its convergence flag.
 

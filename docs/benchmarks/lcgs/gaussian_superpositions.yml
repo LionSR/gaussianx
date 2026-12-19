@@ -17,7 +17,7 @@ modules: |-
   `gaussianx.gaussian.transition`, `gaussianx.gaussian.wigner`, `gaussianx.vqs.gaussian_sum`, `gaussianx.vqs.wigner_sum`, `gaussianx.operator.contraction`, `gaussianx.observable.entanglement`, `gaussianx.models.{tv_beyond_mf,hubbard_fed,wigner_vmg}` · **Benchmark scripts:** [benchmarks/lcgs_fermion](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lcgs_fermion), [benchmarks/lcgs_impurity](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lcgs_impurity), [benchmarks/lcgs_boson](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lcgs_boson)
 
 compute: |-
-  Single CPU workstation (float64) & GPU (float64) · CPU diagnostic suites: 128.3 s fermionic $t\text{--}V$ / 2D Hubbard (96 runs), ~60 s Boutin–Bauer impurity (26 runs), 185.9 s bosonic GL4 AD-TDVP (8 runs) · GPU scaling suites: 1,122.5 s (18.7 min) for $4 \times 4$ Hubbard $|G| = 256$ VAP ($M \le 16$) and 14,853 s (4 h 8 m) for $L \le 100$ SIAM / $2L \le 100$ 2CK.
+  Single CPU workstation (float64) & GPU (float64) · CPU diagnostic suites: 128.3 s fermionic $t\text{--}V$ / 2D Hubbard (96 runs), ~60 s Boutin–Bauer impurity (26 runs), 185.9 s bosonic GL4 AD-TDVP (8 runs) · GPU scaling suite: 14,853 s (4 h 8 m) for $L \le 100$ SIAM / $2L \le 100$ 2CK.
 
 notes:
   - id: note-check-the-entropy-bound-when-increasing-temperature

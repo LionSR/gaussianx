@@ -69,7 +69,8 @@ notes:
       - role: resolution
         body: |-
           Pass `--cluster` to [reproduce_1408_2567.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/reproduce_1408_2567.py) to run $n = 10\text{–}40$ and GHF-FED on multi-core or GPU nodes.
-  - note: Do the stored $4\times 4$ numbers depend on the optimization path?
+  - id: note-do-the-stored-4x4-numbers-depend-on-the-optimization-path
+    note: Do the stored $4\times 4$ numbers depend on the optimization path?
     tags: [convergence]
     refs: [tablei, fig2]
     parts:

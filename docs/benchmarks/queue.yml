@@ -356,22 +356,6 @@ runs:
     observables: [projected ground-state energy]
     compare: Match each published basis. Compare energy per site in Table I and total energy in Table II after symmetry projection.
 
-  lcgs-hubbard-full-projection:
-    group: basis
-    page: symmetry
-    anchor: arxiv14082567-table-i-4times-4-ground-state-energies-per-site-en-in-t-units
-    refs: [tablei]
-    needs: compute
-    target:
-      lattice: 4 × 4
-      projection: translations, D4 and spin flip
-      determinants: 1–16
-    observables: [correlation-energy recovery]
-    compare: >-
-      Regenerate benchmarks/lcgs_fermion/hubbard4x4_hpc.csv, added without a script in commit ce996ea8, with a
-      symmetry-projected VAP runner that stores convergence flags and uses two or more starts per point.
-      Compare with the half-filled 4 × 4 rows of Table I.
-
   rodriguez-uncapped:
     group: basis
     page: symmetry

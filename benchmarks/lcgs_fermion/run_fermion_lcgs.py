@@ -38,6 +38,7 @@ Run from the repository root::
 
 from __future__ import annotations
 
+import json
 import math
 import time
 from itertools import combinations
@@ -178,7 +179,8 @@ class RunSpec(Config):
 class SuiteConfig(Config):
     """CLI configuration for running and plotting the fermionic LCGS benchmark suite."""
 
-    suite: str = "all"  # "all", "tv_gs", "tv_thermal", "hubbard", "hubbard_fed", or "plot"
+    suite: str = "all"  # "all", "tv_gs", "tv_thermal", "hubbard", "hubbard_fed", "ed4x4", or "plot"
+    ed_U: float = 0.0  # with suite="ed4x4": the one U/t to solve; 0 solves U/t = 4 and 8
     max_steps: int = 4000
     starts: int = 2  # independent starts (seeds) per M-chain; the export keeps the lowest energy
     chain: int = -1  # run only this (family, start) chain of the suite, one array task each; -1 runs all
@@ -1302,11 +1304,41 @@ def suite_chains(cfg: SuiteConfig) -> list[tuple]:
     return [(fn, (*args, start)) for fn, args in families for start in range(cfg.starts)]
 
 
+def hubbard_4x4_ed_check(U: float) -> dict[str, float | int]:
+    """Half-filled periodic 4x4 Hubbard ground state with `gaussianx.ed` (QuSpin), in the zero-momentum sectors.
+
+    The published per-site energies stay the reference; this is our check of them. Both spin-inversion
+    sectors are solved and the lower energy is kept.
+    """
+    from gaussianx.ed import quspin_ground_state
+
+    site = np.arange(16).reshape(4, 4)
+    shifts = {"tx": np.roll(site, -1, axis=0).ravel(), "ty": np.roll(site, -1, axis=1).ravel()}
+    energies = {}
+    with jax.enable_x64():
+        H = Hubbard.square((4, 4), U=float(U), t=1.0, pbc=True)
+        for z in (0, 1):
+            blocks = {name: (perm, 0) for name, perm in shifts.items()} | {"z": (-(np.arange(16) + 1), z)}
+            E0, _ = quspin_ground_state(H, spinful=True, n_sites=16, n_particles=(8, 8), blocks=blocks, tol=1e-12)
+            energies[z] = float(E0)
+    E0 = min(energies.values())
+    return {"U": float(U), "E_total": E0, "E_per_site": E0 / 16, "E_published_per_site": HUBBARD_4X4_PUBLISHED_ED_PER_SITE[float(U)]}
+
+
 def run_suite(cfg: SuiteConfig) -> None:
     """Run the requested M-chains (all, or one array task's chain), export the CSVs and render the figure."""
     runs_root = Path(cfg.runs_dir)
     runs_root.mkdir(parents=True, exist_ok=True)
     t_start = time.perf_counter()
+    if cfg.suite == "ed4x4":
+        path = BENCH_DIR / "hubbard4x4_ed.json"
+        found = json.loads(path.read_text()) if path.exists() else {}
+        for U in [cfg.ed_U] if cfg.ed_U else [4.0, 8.0]:
+            found[f"U{U:g}"] = hubbard_4x4_ed_check(U)
+            print(f"  4x4 U={U:g}: {found[f'U{U:g}']}  [{time.perf_counter() - t_start:.0f}s]", flush=True)
+        path.write_text(json.dumps(found, indent=2) + "\n")
+        print(f"wrote {path}")
+        return
     if cfg.suite != "plot":
         chains = suite_chains(cfg)
         with jax.enable_x64():
