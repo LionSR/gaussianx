@@ -13,6 +13,8 @@ from jax import Array
 from ... import dynamics
 from ..._state import VariationalState
 from ...gaussian import bosons, fermions
+from ...solvers import SolveResult
+from . import _iteration
 from ._displacement import _stationary_displacement
 from .model import Model
 
@@ -55,7 +57,11 @@ def _reference(state, model, T):
 
 
 def observables(state: State, model: Model, T: float) -> dict[str, Array]:
-    r"""Per site, no $\mu$ term. Physical displacement is $\text{displacement} + (-1)^i d_s$."""
+    r"""Per site, no $\mu$ term. Physical displacement is $\text{displacement} + (-1)^i d_s$.
+
+    `N_pi` is the static charge structure factor
+    $\frac{1}{N} \sum_{ij} (-1)^{i-j} \langle n_i n_j \rangle$, disconnected part included.
+    """
     omega_b, g = model.omega_b, model.g
     z, y, D, X, P, dressed, V_half, E, D_b = _reference(state, model, T)
     rho_s = -y.ravel()[0] / 2
@@ -78,6 +84,7 @@ def observables(state: State, model: Model, T: float) -> dict[str, Array]:
         "displacement": -2 * g / omega_b,
         "d_s": -4 * g / omega_b * rho_s,
         "doublon": 0.25 + rho_s**2,
+        "N_pi": 4 * z.size * rho_s**2 + (1 + jnp.sum(z**2 - y**2)) / 2,
     }
 
 
@@ -95,15 +102,6 @@ def _correction(state, model, T):
     return diff, dynamics.max_abs(diff), E.min()
 
 
-@jax.jit
-def _iterate(model, T, staggered, mixing, tol, max_steps):
-    hopping, omega_b, g = model
-    ones = jnp.ones_like(hopping)
-    seed = State(_fft(hopping), -staggered * ones, omega_b * ones, g / omega_b * ones)
-
-    return dynamics.fixed_point(_correction, seed, mixing, tol, max_steps, model, T)
-
-
 def solve(
     model: Model,
     T: float,
@@ -112,16 +110,11 @@ def solve(
     mixing: float = 0.6,
     tol: float | None = None,
     max_steps: int = 2000,
-) -> tuple[State, int, float]:
-    r"""Return state, iterations, max field change. Check $\rho_s$ for loss of order."""
-    if tol is None:
-        tol = 1e-10 if model.hopping.dtype == jnp.float64 else 1e-5
-    if not (T >= 0 and 0 < mixing <= 1 and tol > 0):
-        raise ValueError("Require T ≥ 0, mixing in (0,1] and tol > 0.")
-    state, steps, residual, gap = _iterate(model, T, staggered, mixing, tol, max_steps)
-    steps, residual, gap = jax.device_get((steps, residual, gap))
-    if not residual <= tol or (T == 0 and gap <= tol):
-        raise RuntimeError(
-            f"Unresolved CDW after {steps} steps: residual={residual:.3g}, gap={gap:.3g}"
-        )
-    return state, int(steps), float(residual)
+) -> SolveResult:
+    r"""Solve by damped fixed-point iteration; `value` is the `State`. Check $\rho_s$ for loss of order."""
+    hopping, omega_b, g = model
+    ones = jnp.ones_like(hopping)
+    seed = State(_fft(hopping), -staggered * ones, omega_b * ones, g / omega_b * ones)
+    return _iteration.solve(
+        _correction, seed, model, T, mixing=mixing, tol=tol, max_steps=max_steps
+    )

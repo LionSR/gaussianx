@@ -4,9 +4,10 @@ Provides:
 
 - `PeriodicLattice`: periodic 1D, 2D (rectangular or Betts-tilted supercell), and
   arbitrary $d$-dimensional hypercubic Bravais lattices with exact unitary DFT matrices,
-  inversion symmetry tables, adjacency matrices, Peierls-dressed hopping matrices,
-  and tight-binding dispersions.
+  inversion symmetry tables, bond lists, sublattice signs, adjacency matrices,
+  Peierls-dressed hopping matrices, and tight-binding dispersions.
 - `dispersion_cubic`: $d$-dimensional hypercubic tight-binding dispersion.
+- `chain_branch_sqrt`: branch square root of the infinite-chain Green's function.
 - `open_chain_hopping`: 1D open-boundary tridiagonal hopping matrix.
 - `rectangular_hopping`: open, cylindrical, or periodic hopping on a rectangular grid.
 - `even_folded_chain_hopping`: even-parity folded $(L + 1)$-site impurity-bath hopping.
@@ -371,11 +372,45 @@ class PeriodicLattice:
         dots = jnp.asarray(self.bond_dirs, dtype=jnp.float64) @ A_arr
         return jnp.exp(1j * dots)
 
-    def adjacency_matrix(self, dtype=jnp.float64) -> Array:
-        """Build `(N, N)` symmetric nearest-neighbor adjacency matrix."""
+    def edges(self) -> np.ndarray:
+        """Distinct undirected nearest-neighbor pairs $i < j$, shape `(n_edges, 2)`.
+
+        Each pair appears once, also where two directed bonds join the same sites
+        (a length-two axis); a length-one axis contributes none.
+        """
+        src = np.repeat(np.arange(self.n_sites), self.pos_neighbors.shape[1])
+        pairs = np.sort(np.stack([src, self.pos_neighbors.ravel()], axis=1), axis=1)
+        _, first = np.unique(pairs, axis=0, return_index=True)
+        pairs = pairs[np.sort(first)]
+        return pairs[pairs[:, 0] != pairs[:, 1]]
+
+    def sublattice_signs(self) -> np.ndarray:
+        r"""Checkerboard signs $(-1)^{\sum_\alpha r_\alpha}$ of the site coordinates, shape `(N,)`.
+
+        Neighbors have opposite signs everywhere only if `is_bipartite`.
+        """
+        return 1.0 - 2.0 * (self.coords.sum(axis=1) % 2)
+
+    @property
+    def is_bipartite(self) -> bool:
+        """Whether `sublattice_signs` alternates across every bond, boundary bonds included."""
+        signs = self.sublattice_signs()
+        return bool(np.all(signs[self.neighbors] == -signs[:, None]))
+
+    def adjacency_matrix(self, dtype=jnp.float64, *, double_bonds: bool = True) -> Array:
+        """Build `(N, N)` symmetric nearest-neighbor adjacency matrix.
+
+        On an axis of length two the neighbors at $+1$ and $-1$ are the same site.
+        By default both bonds count, as in `hopping_matrix` and `dispersion`, giving
+        an entry 2 (and a length-one axis a diagonal 2). With `double_bonds=False`
+        every pair of `edges` has entry 1.
+        """
         N = self.n_sites
         adj = jnp.zeros((N, N), dtype=dtype)
         one = jnp.asarray(1.0, dtype=dtype)
+        if not double_bonds:
+            i, j = self.edges().T
+            return adj.at[i, j].set(one).at[j, i].set(one)
         if self.is_dimer:
             return adj.at[1, 0].set(one).at[0, 1].set(one)
         src = jnp.arange(N, dtype=jnp.int32)
@@ -462,16 +497,50 @@ def dispersion_cubic(
     mu: float = 0.0,
     J: float = 1.0,
     *,
+    double_bonds: bool = True,
     dtype=jnp.float64,
 ) -> Array:
-    r"""Non-interacting $d$-dimensional hypercubic dispersion $\varepsilon_k = -2 J \sum_{\alpha=1}^{d} \cos(2\pi k_\alpha / N_\alpha) - \mu$."""
+    r"""Non-interacting $d$-dimensional hypercubic dispersion $\varepsilon_k = -2 J \sum_{\alpha=1}^{d} \cos(2\pi k_\alpha / N_\alpha) - \mu$.
+
+    The formula counts the neighbors at $+1$ and $-1$ separately on every axis. With
+    `double_bonds=False` an axis of length two has the single bond $-J \cos k_\alpha$ and
+    an axis of length one none, as in `rectangular_hopping(shape, J, pbc=True)`.
+    """
     eps = np.full(shape, -mu, dtype=np.float64)
     for axis, L in enumerate(shape):
         k_axis = 2.0 * np.pi * np.arange(L) / L
         view = [1] * len(shape)
         view[axis] = L
-        eps = eps - 2.0 * J * np.cos(k_axis).reshape(view)
+        bonds = 2.0 if double_bonds else min(L - 1.0, 2.0)
+        eps = eps - bonds * J * np.cos(k_axis).reshape(view)
     return jnp.asarray(eps.ravel(), dtype=dtype)
+
+
+def circulant_matrix(kernel: Array) -> Array:
+    r"""Expand a translation-invariant real-space kernel $f(\mathbf{r})$ into the matrix $f(\mathbf{r}_i - \mathbf{r}_j)$.
+
+    `kernel` has one axis per lattice direction in FFT order, the layout returned by
+    `jnp.fft.ifftn`. Sites of the `(N, N)` result are indexed row-major.
+    """
+    coords = jnp.indices(kernel.shape).reshape(kernel.ndim, -1)
+    return kernel[tuple(coords[:, :, None] - coords[:, None, :])]
+
+
+def chain_branch_sqrt(z: Array | complex | float, J: float | Array = 1.0) -> Array:
+    r"""Branch square root $s(z) = \sqrt{z - 2J}\sqrt{z + 2J}$ of the infinite chain $\omega(k) = -2J\cos k$.
+
+    It gives the Green's function between sites a distance $r$ apart,
+
+    $$
+    G_r(z) = \int_{-\pi}^{\pi}\frac{dk}{2\pi}\frac{e^{ikr}}{z + 2J\cos k}
+    = \frac{1}{s(z)}\left(\frac{s(z) - z}{2J}\right)^{|r|},
+    $$
+
+    analytic off the cut $[-2J, 2J]$. A real `z` is evaluated at $z + i0^+$, the retarded
+    side. The continuation through the cut to the second Riemann sheet has $s \to -s$.
+    """
+    z = jnp.asarray(z) + 0j
+    return jnp.sqrt(z - 2.0 * J) * jnp.sqrt(z + 2.0 * J)
 
 
 def open_chain_hopping(N: int, t: float | Array = 1.0, *, dtype=jnp.float64) -> Array:
@@ -485,13 +554,19 @@ def open_chain_hopping(N: int, t: float | Array = 1.0, *, dtype=jnp.float64) -> 
 
 
 def rectangular_hopping(
-    shape: tuple[int, ...], t: float | Array = 1.0, *, pbc: bool | tuple[bool, ...] = False, dtype=jnp.float64
+    shape: tuple[int, ...],
+    t: float | Array = 1.0,
+    *,
+    pbc: bool | tuple[bool, ...] = False,
+    double_bonds: bool = False,
+    dtype=jnp.float64,
 ) -> Array:
     r"""Nearest-neighbor hopping $-t$ on an $L_1 \times \cdots \times L_d$ grid with a boundary condition per axis.
 
     Sites are indexed row-major (`x * Ly + y` in 2D). `pbc` is one flag for all axes or one
     per axis, so `pbc=(False, True)` is a cylinder open along the first axis. A periodic
-    axis of length two keeps its single bond.
+    axis of length two has one bond, or with `double_bonds=True` two (hopping $-2t$, as in
+    `PeriodicLattice.hypercube(shape).hopping_matrix(t)`). An axis of length one has none.
     """
     periodic = (pbc,) * len(shape) if isinstance(pbc, bool) else tuple(pbc)
     if len(periodic) != len(shape):
@@ -500,8 +575,8 @@ def rectangular_hopping(
     H = jnp.zeros((N, N), dtype=dtype)
     for axis, (L, wrap) in enumerate(zip(shape, periodic)):
         h = open_chain_hopping(L, t, dtype=dtype)
-        if wrap and L > 2:
-            h = h.at[0, L - 1].set(h[0, 1]).at[L - 1, 0].set(h[0, 1])
+        if wrap and (L > 2 or (L == 2 and double_bonds)):
+            h = h.at[0, L - 1].add(h[0, 1]).at[L - 1, 0].add(h[0, 1])
         before = jnp.eye(math.prod(shape[:axis]), dtype=dtype)
         after = jnp.eye(math.prod(shape[axis + 1 :]), dtype=dtype)
         H = H + jnp.kron(jnp.kron(before, h), after)
@@ -563,7 +638,9 @@ def two_lead_hopping(
 
 
 __all__ = [
+    "chain_branch_sqrt",
     "PeriodicLattice",
+    "circulant_matrix",
     "dispersion_cubic",
     "even_folded_chain_hopping",
     "open_chain_hopping",

@@ -61,7 +61,7 @@ method: |-
   Photons propagate in two bands, $2\lvert\delta\rvert J \le \lvert\omega\rvert \le 2J$. `gaussianx.models.topological_wqed` evaluates the bath Green's functions in closed form, solves the pole equations for the bound states in the three gaps, integrates the branch-cut detours by Gauss–Legendre quadrature and diagonalizes finite chains for comparison. The effective spin chain of [Eq. (16)][eq16] is solved by Lanczos iteration in sectors of fixed magnetization.
 
 modules: |-
-  `gaussianx.models.topological_wqed`, `gaussianx.solvers` (`bracketed`, `newton`), `gaussianx.quadrature`, `gaussianx.geometry.krylov` · **Benchmark script:** [reproduce_1811_04390.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/topological_wqed/reproduce_1811_04390.py)
+  `gaussianx.models.topological_wqed`, `gaussianx.fock` (`SpinFock`, `evolve`), `gaussianx.solvers` (`newton`, `scan_roots`), `gaussianx.quadrature`, `gaussianx.geometry.krylov` · **Benchmark script:** [reproduce_1811_04390.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/topological_wqed/reproduce_1811_04390.py)
 compute: Figs. 2, 5 and S2–S5 take `75 s` on an Apple Silicon laptop. Fig. 3 took `349 s` and Fig. 4 took `932 s` on 16 cores of a CPU cluster node.
 comparison:
   order: 115

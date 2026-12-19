@@ -14,7 +14,6 @@ import tyro
 from gaussianx.gaussian import bosons
 from gaussianx.models import impurity as sb
 
-jax.config.update("jax_enable_x64", True)
 HERE = Path(__file__).parent
 RADIUS = np.linspace(0, 100, 101)
 
@@ -95,6 +94,7 @@ def write(frames, path):
     )
 
 
+@jax.enable_x64()
 def main(
     output: Path,
     /,
