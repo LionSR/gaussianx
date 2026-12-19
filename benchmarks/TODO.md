@@ -121,6 +121,9 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
 - [ ] **[Cruz, Cirac & Wild (2026) · Figs. 5(b), 6, 12(b), 14](https://sirui-lu.com/gaussianx/benchmarks/lcgs/cruz_2026_beyond_mf/#figure-6-finite-size-scaling-crossings-2d-ising-collapse-igasampling-vj-1)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-cruz-sampling)<br>
     **Partial** **System size** **Convergence** Extend the sampling runs and compare both interactions with the published Ising scaling.
 
+- [ ] **[Cruz, Cirac & Wild (2026) · Figs. 1–2](https://sirui-lu.com/gaussianx/benchmarks/lcgs/cruz_2026_beyond_mf/#figure-1-constrained-variance-minimization-flow-vj-1)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-cruz-minvar)<br>
+    **Partial** Recompute the minimum-variance states with an optimizer that converges on the constrained manifold, store the convergence flag, and compare the variance density and the M2, entropy and IPR panels with the paper.
+
 - [ ] **[Cruz, Cirac & Wild (2026) · Figs. 4, 8–10](https://sirui-lu.com/gaussianx/benchmarks/lcgs/cruz_2026_beyond_mf/#figure-9-long-time-krylov-variance-and-subspace-dimension-l-4-vj-1)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-cruz-krylov)<br>
     **Partial** **Basis cutoff** Compare both curves at L = 4, 6 and 8. Extend the L = 4 trace to the published final time Jt.
 

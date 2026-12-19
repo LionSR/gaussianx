@@ -366,6 +366,21 @@ runs:
     observables: [Binder crossings, scaling collapse]
     compare: Extend the sampling runs and compare both interactions with the published Ising scaling.
 
+  cruz-minvar:
+    group: basis
+    page: fermions
+    anchor: figure-1-constrained-variance-minimization-flow-vj-1
+    refs: [fig1, fig2]
+    needs: compute
+    target:
+      optimizer: converged to tolerance
+    baseline:
+      optimizer: gradient flow stopped at its step cap
+    observables: [minimum energy variance, order parameter, subsystem entropy]
+    compare: >-
+      Recompute the minimum-variance states with an optimizer that converges on the constrained manifold, store
+      the convergence flag, and compare the variance density and the M2, entropy and IPR panels with the paper.
+
   cruz-krylov:
     group: basis
     page: fermions
