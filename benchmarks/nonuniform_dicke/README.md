@@ -86,3 +86,7 @@ Run from the repository root with the same extras:
 
     python benchmarks/nonuniform_dicke/check_fock.py
     JAX_PLATFORMS=cpu JAX_ENABLE_COMPILATION_CACHE=false python benchmarks/nonuniform_dicke/scale.py
+
+## One spin per site
+
+The [site-resolved runs](individual/README.md) keep 60 distinct spins, with digitized magnitudes and two assumptions about missing phases. The separate 200-site workload checks one endpoint, not Fig. 3 entropy. The grouped baselines above are unchanged.

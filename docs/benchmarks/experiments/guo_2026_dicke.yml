@@ -28,7 +28,7 @@ method: |-
 
   Each MPS site is a symmetric spin $N_j/2$. For a configuration $Z_j=2S_j^z$ the oscillator is a squeezed vacuum displaced by $d+\sum_j\ell_j Z_j$. The time-dependent variational equations include the displacement connection. This imposes no Fock cutoff but restricts all configurations to the same squeezing. Updates merge all cluster sites before a Quimb split, so storage grows as $\prod_j(N_j+1)$.
 modules: |-
-  [ClusteredDicke](https://github.com/LionSR/gaussianx/blob/main/src/gaussianx/tn/clustered_dicke.py) · [commands and data](https://github.com/LionSR/gaussianx/tree/main/benchmarks/nonuniform_dicke)
+  [SiteDicke](https://github.com/LionSR/gaussianx/blob/main/src/gaussianx/tn/site_dicke.py) · [ClusteredDicke](https://github.com/LionSR/gaussianx/blob/main/src/gaussianx/tn/clustered_dicke.py) · [commands and data](https://github.com/LionSR/gaussianx/tree/main/benchmarks/nonuniform_dicke)
 compute: |-
   Float64, both preparations together. The baseline uses full cluster bond dimensions and 192, 24 and 24 RK4 substeps per 0.125 ms respectively.
   These are fixed-step runs, not tolerance-controlled solves. The [refinement checks](https://github.com/LionSR/gaussianx/blob/main/benchmarks/nonuniform_dicke/checks.csv) bound neither the variational error nor experimental uncertainty.
@@ -133,6 +133,15 @@ content:
         - [3, 2914, 3189, 2040, 2272]
   - text: |-
       The [scores](https://github.com/LionSR/gaussianx/blob/main/benchmarks/nonuniform_dicke/scores.csv) show the same ordering as the paper, not the same magnitudes. For $-y$, the unweighted RMS error against experiment actually rises from 0.149 to 0.153 between two and three clusters.
+
+  - section: Can we evolve each ion separately?
+    id: guo-site-dicke
+  - text: |-
+      **Sensitivity check, not a fully calibrated run.** [SiteDicke](https://github.com/LionSR/gaussianx/tree/main/benchmarks/nonuniform_dicke/individual) keeps one spin per MPS site. We read 60 individual coupling magnitudes from [Fig. 7(a)][model]. The paper does not give 60 individual phases there. We test zero phases and the three published phase means, without changing the 90 Hz field or fitting the traces. Neither input reconstructs the missing phases.
+
+      With the three phase means, the magnetization χ² drops from 3189 to 2904 for negative x and from 2272 to 1844 for negative y compared with the three-cluster calculation. With zero phases it is 2679 and 1643. This comparison also changes the variational response and bond cap. It does not isolate a grouping effect. At 4 ms from negative y, normalized total spin is 0.338 and 0.347 respectively, still well below 0.596 measured.
+
+      The two-site sweeps never merge the whole chain. They use one real profile for the conditional displacement and bond cap 4. At fixed bond and Krylov dimensions each propagation step is linear in site count; measuring total spin costs quadratic time. A separate 200-site endpoint tests scale, not the experimental entropies.
 
 comparison:
   order: 165
