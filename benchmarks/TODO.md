@@ -91,6 +91,9 @@ Choose a task to see what the paper reports and what still needs checking. You c
 - [ ] **[Dolgirev et al. (2021) · Fig. 3(c–f)](https://sirui-lu.com/gaussianx/benchmarks/polarons/dolgirev_qu_fermi_polaron/#2008-fig3)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-dolgirev-ramsey)<br>
      Compare the time traces and peak positions at both momenta.
 
+- [ ] **[Dolgirev et al. (2021) · Figs. 1(b–e), 10](https://sirui-lu.com/gaussianx/benchmarks/polarons/dolgirev_qu_fermi_polaron/#2008-fig1)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-dolgirev-collective-mode)<br>
+     Rerun the Q* bisection and the DOS ground states to convergence, refuse capped solves, and check whether the equal-mass collective peak settles at 0.690 or 0.720 against the paper's 0.71.
+
 - [ ] **[Kraus & Cirac (2010) · Fig. 10](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/kraus_hubbard/#fig-10-10055284-equal-time-spinspin-correlation-function-cmathbfy)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-kraus-spin-profile)<br>
     **Partial** **System size** Compare the profile along the published path, returning along the diagonal.
 

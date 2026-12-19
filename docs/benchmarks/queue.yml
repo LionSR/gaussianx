@@ -278,6 +278,21 @@ runs:
     observables: [Ramsey contrast, radio-frequency peaks]
     compare: Compare the time traces and peak positions at both momenta.
 
+  dolgirev-collective-mode:
+    group: resolution
+    page: fermi-polaron
+    anchor: 2008-fig1
+    refs: [2008-fig1(b–e), 2008-fig10]
+    needs: compute
+    target:
+      ground_states: converged to the solver's default tolerance, residual and iterations stored
+    baseline:
+      ground_states: step-capped at 100–400 iterations with tol 1e-6 to 1e-9, convergence not checked
+    observables: [Q* of the sharp collective mode, collective-mode peak positions]
+    compare: >-
+      Rerun the Q* bisection and the DOS ground states to convergence, refuse capped solves, and check whether
+      the equal-mass collective peak settles at 0.690 or 0.720 against the paper's 0.71.
+
   kraus-spin-profile:
     group: resolution
     page: hubbard
