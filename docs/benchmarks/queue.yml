@@ -113,7 +113,13 @@ runs:
       electron_solver: exact diagonalization
       stripe_doping: { measurement: holes, side: local }
     observables: [phase separation, stripe profiles]
-    compare: Compare the density along the chain and the charge and spin patterns on the cylinder.
+    tags: [method]
+    compare: >-
+      Compare the density along the chain and the charge and spin patterns on the cylinder. The
+      120-site chains and 48 x 4 cylinders are the paper's own method (non-Gaussian phonon frame
+      with MPS electrons), not reference data, so they stay open. They need a block-sparse DMRG
+      with particle-number or SU(2) symmetry first: the dense quimb backend of gaussianx.tn takes
+      minutes per solve already for a 16-site chain at bond dimension 32.
 
   ashida-screening:
     group: impurities
@@ -505,8 +511,52 @@ runs:
       method: self-consistent T-matrix on a momentum and frequency grid
       boson_scattering_length: 0
       momentum_cutoff: 20
+    baseline:
+      method: first self-consistent iteration at real frequency (Rath & Schmidt Sec. IV)
+      boson_scattering_length: 0
+      momentum_cutoff: 20
     observables: [absorption spectrum]
     compare: Check that the first iteration gives the single-excitation spectrum of panel (a), then compare the converged map with panel (b).
+
+  shi-2016-weak-coupling-energies:
+    group: resolution
+    page: bound-state
+    anchor: shi-2016-fig-2
+    refs: [fig2]
+    needs: compute
+    target:
+      reference: DMRG or another solver that does not store the N-excitation sector
+      bath_sites: 1000
+      weakest_coupling_n3_negative_detuning: { measurement: n3-below, side: paper }
+      weakest_coupling_n4_resonant: { measurement: n4-resonant, side: paper }
+      weakest_coupling_n4_positive_detuning: { measurement: n4-above, side: paper }
+      weakest_coupling_n4_negative_detuning: { measurement: n4-below, side: paper }
+    baseline:
+      reference: exact diagonalization on a chain of half-width 10 ξ_g, T-matrix for N = 3 at Δ/J = 0.2
+      weakest_coupling_n3_negative_detuning: { measurement: n3-below, side: local }
+      weakest_coupling_n4_resonant: { measurement: n4-resonant, side: local }
+      weakest_coupling_n4_positive_detuning: { measurement: n4-above, side: local }
+      weakest_coupling_n4_negative_detuning: { measurement: n4-below, side: local }
+    observables: [binding energy]
+    compare: Add reference energies at the missing weak couplings, whose sectors are too large for exact diagonalization, and compare them with the ansatz lines.
+
+  shi-2016-weak-coupling-lengths:
+    group: resolution
+    page: bound-state
+    anchor: shi-2016-fig-3
+    refs: [fig3]
+    needs: compute
+    target:
+      reference: DMRG or another solver that does not store the N-excitation sector
+      bath_sites: 1000
+      weakest_coupling_n4_resonant: { measurement: n4-resonant, side: paper }
+      weakest_coupling_n5_resonant: { measurement: n5-resonant, side: paper }
+    baseline:
+      reference: exact diagonalization on a chain of half-width 10 ξ_g
+      weakest_coupling_n4_resonant: { measurement: n4-resonant, side: local }
+      weakest_coupling_n5_resonant: { measurement: n5-resonant, side: local }
+    observables: [localization lengths of both impurity states]
+    compare: Add reference lengths down to the weakest published coupling and check whether the ansatz stays about 1% short.
 
 checks:
   mochida-cutoff:
