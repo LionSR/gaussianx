@@ -1271,6 +1271,12 @@ def plot_fig2(d123: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
         # Panel (a): DMRG
         dE_dmrg = np.maximum(dmrg_E - E_ref, 1.0e-8)
         ax_a.semilogy(dmrg_bonds, dE_dmrg, "o", color=colors[0], ms=5.5)
+        # The m = 64 reference run is the lowest computed DMRG energy; show it (hollow) instead of
+        # stopping the comparison at m = 32. E* is an extrapolation with its own uncertainty.
+        m_ref = 64 if L == 40 else None  # local config: dmrg_ref_bond = 64 (not stored in the cache)
+        dE_ref = max(float(d123["E_dmrg_ref"]) - E_ref, 1.0e-8)
+        if m_ref is not None:
+            ax_a.semilogy([m_ref], [dE_ref], "o", color=colors[0], mfc="white", ms=5.5)
         ax_a.set_xlabel("$m$")
         ax_a.set_ylabel(r"$E_0 - E^*$")
         ax_a.text(0.28, 0.85, "(a) DMRG", transform=ax_a.transAxes, fontsize=10.5)
@@ -1282,19 +1288,25 @@ def plot_fig2(d123: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
             ax_b.semilogy(R_vals, dE_sgs, "o", color=colors[i % 10], ms=3.8, label=rf"$n={int(n_it)}$")
         best_dmrg_dE = float(np.min(dE_dmrg))
         ax_b.axhline(best_dmrg_dE, color="k", ls="--", lw=1.1)
+        ax_b.axhline(dE_ref, color="k", ls=":", lw=1.1)
+        ax_b.text(1.2, best_dmrg_dE * 1.25, rf"DMRG $m={int(dmrg_bonds[-1])}$", fontsize=6.6, va="bottom")
+        ref_label = rf"DMRG $m={m_ref}$" if m_ref is not None else "DMRG ref."
+        ax_b.text(1.2, dE_ref * 1.25, ref_label, fontsize=6.6, va="bottom")
         ax_b.set_xlabel("$R$")
         ax_b.set_xticks([4, 8, 12, 16])
         ax_b.text(0.45, 0.85, "(b) SGS", transform=ax_b.transAxes, fontsize=10.5)
         ax_b.legend(loc="upper right", bbox_to_anchor=(0.99, 0.80), frameon=False, fontsize=7.0, handletextpad=0.3)
 
-        y_min = min(float(np.min(np.maximum(E_grid - E_ref, 1.0e-7))), best_dmrg_dE) * 0.4
-        ax_a.set_ylim(max(y_min, 5.0e-7), 0.12)
+        y_min = min(float(np.min(np.maximum(E_grid - E_ref, 1.0e-7))), best_dmrg_dE, dE_ref) * 0.4
+        ax_a.set_ylim(max(y_min, 1.0e-7), 0.12)
 
         ng.plotting.savepdf(fig, out_pdf)
         plt.close(fig)
     return {
         "best_dmrg_bond": int(dmrg_bonds[-1]),
         "best_dmrg_dE": best_dmrg_dE,
+        "ref_dmrg_bond": m_ref,
+        "ref_dmrg_dE": dE_ref,
         "best_sgs_dE": float(np.min(E_grid - E_ref)),
         "E_ref_used": E_ref,
     }

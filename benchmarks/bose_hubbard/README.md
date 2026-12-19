@@ -17,8 +17,11 @@ From the `gaussianx` repository root (CPU, x64):
 ~~~sh
 PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/bose_hubbard/ground_and_gap.py
 PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/bose_hubbard/dispersion_and_spectra.py
+PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/bose_hubbard/plot_gallery_figures.py
 PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B -m pytest test/variational/test_bose_hubbard.py -v
 ~~~
+
+**Files without a generating script in this repository.** `fig9_bogoliubov.csv`, `fig9_bogoliubov.pdf`, `fig11_iterated_bogoliubov.csv`, `fig11_iterated_bogoliubov.pdf`, and the single-figure PDFs `fig2_dispersion.pdf`, `fig3_continuum_zoom.pdf`, `fig5_spectral_functions.pdf`, `fig6_density_vs_modulation.pdf` and `fig7_continuum_merge.pdf` are committed outputs that no script here writes. The same holds for the web images `repro_fig1_ground_energy.webp`, `repro_fig4_higgs_gap.webp`, `repro_fig9_bogoliubov.webp`, `repro_fig11_iterated_bogoliubov.webp` and `repro_thermal_extension.webp`. They cannot be regenerated or checked from the committed code. `plot_gallery_figures.py` writes the web images for Figs. 2, 3, 5, 6, 7 and 8, and `fig8_beliaev_time.pdf`.
 
 ## Reusable library routines
 
@@ -107,7 +110,7 @@ Our Fig. 6 shows the $k=0$ kinetic response $Z_0^{\mathrm{kinetic}}(\omega)$ and
 
 ### Figs. 7 & 8 — Continuum peak merging and real-time Beliaev damping
 
-Data: [`fig7_merge_spectra.csv`](fig7_merge_spectra.csv), [`fig8_beliaev_survival.csv`](fig8_beliaev_survival.csv) · Figure: [`fig7_8_merge_beliaev.pdf`](fig7_8_merge_beliaev.pdf).
+Data: [`fig7_merge_spectra.csv`](fig7_merge_spectra.csv), [`fig8_beliaev_survival.csv`](fig8_beliaev_survival.csv) · Figures: [`fig8_beliaev_time.pdf`](fig8_beliaev_time.pdf) (all six momenta, rendered from the CSV by `plot_gallery_figures.py`), [`fig7_8_merge_beliaev.pdf`](fig7_8_merge_beliaev.pdf) (combined; the committed copy predates the $k = 75$ curve and is refreshed by the next full run of `dispersion_and_spectra.py`).
 
 At 1D $N = 501, \mu = 0, U = 0.01$:
 

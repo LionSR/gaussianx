@@ -322,7 +322,7 @@ content:
         image: cruz_2026_beyond_mf/repro_2611_fig7_methods_ed.webp
         alt: gaussianx 2611.19313 Fig. 7
       result: |-
-        All four methods are compared on $4\times 4$: exact ED (`0.1199 -> 0.0377`), `igasampling_tv` (`0.1216 -> 0.0366`), diagonal-energy-shell stratified `rgasampling_tv_exact_or_mcmc`, and `thermal_mf_tv`. As $Jt_{\max} = 2, 4, 8, 16$ grows, `rGasampling` moves monotonically toward ED, reaching `0.1198` at $T/J = 0.2$ and `0.0644 -> 0.0316` across $T/J = 0.7\text{–}1.5$. Meanwhile, `thermal_mf_tv` shows a sharp kink at $T_c/J = 0.67$ and plateaus at `0.024 -> 0.020`.
+        All four methods are compared on $4\times 4$: exact ED (`0.1199 -> 0.0377`), `igasampling_tv` (`0.1216 -> 0.0366`), diagonal-energy-shell stratified `rgasampling_tv_exact_or_mcmc`, and `thermal_mf_tv`. At $Jt_{\max} = 16$, `rGasampling` gives `0.1198` at $T/J = 0.2$ and `0.0644 -> 0.0316` across $T/J = 0.7\text{–}1.5$ (ED `0.0739 -> 0.0377`), i.e. `13–18%` below ED for $T/J \ge 0.7$. The approach to ED with $Jt_{\max} = 2, 4, 8, 16$ is not monotonic: at $T/J = 0.5$ the four values are `0.0997`, `0.0922`, `0.0892`, `0.0914` against ED `0.0969`, and at $T/J = 0.85$ they are `0.0467`, `0.0451`, `0.0474`, `0.0512` against `0.0614`. `igasampling_tv` stays within `4%` of ED for $T/J \le 0.5$ and lies up to `12%` below it at higher temperature ($T/J = 1.0$). Meanwhile, `thermal_mf_tv` shows a sharp kink at $T_c/J = 0.67$ and plateaus at `0.024 -> 0.020`.
 
   - divider: true
 
