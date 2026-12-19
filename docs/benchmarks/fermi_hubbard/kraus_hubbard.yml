@@ -168,7 +168,7 @@ notes:
           Under the unshifted Hamiltonian at $(5, -1)$ and $(6, -1.5)$, the global grand-canonical gHFT minimum is half-filled ($N = 100$). Its energies are `-168.1973` and `-209.2695`. [Table I][1305-tablei] reports the doped branches at $N = 80$ and $N = 98$.
       - title: Riemannian convergence and AFM amplitude
         body: |-
-          `QuartetGaussian` (`dimer_tiling`) uses Layer-3 `riemannian_bb` over $\mathrm{O}(400)\times\mathbb{R}^{50}$ for `2200` steps (vs. `~50,000` first-order steps in the paper). Every run stops at this cap, so none is converged. At $(6, -1.5)$ with $N = 98$, it lowers the energy to `-209.6849` (below published `-209.3691`). This deeper minimum raises the Néel peak to $S(\pi, \pi) = 60.0$ (vs. `8.0`). Panel (c) evaluates $A(\vec{y})$ from origin `(0, 0)` on the minority-$\uparrow$ sublattice.
+          `QuartetGaussian` (`dimer_tiling`) uses Layer-3 `riemannian_bb` over $\mathrm{O}(400)\times\mathbb{R}^{50}$ for `2200` steps (vs. `~50,000` first-order steps in the paper). Every run stops at this cap, so the stored energies are upper bounds. At $(6, -1.5)$ with $N = 98$, the upper bound `-209.6849` already lies below published `-209.3691`. This deeper minimum raises the Néel peak to $S(\pi, \pi) = 60.0$ (vs. `8.0`). Panel (c) evaluates $A(\vec{y})$ from origin `(0, 0)` on the minority-$\uparrow$ sublattice.
 
   - note: Start the Gaussian curve in Fig. 2 from the maximally mixed state
     tags: [s4, c4, parameters]
@@ -802,7 +802,7 @@ content:
         - refs: [1305-tablei]
           description: Variational energies ($E_{\mathrm{gHFT}}$, $E_{\mathrm{FSBS}_4}$) and pairing witness $\mathcal{M}(\rho)$ on $10\times 10$ PBC
           tags: [partial]
-          detail: $\mathrm{FSBS}_4$ stops at the step cap and lies above the published energy at two of three points
+          detail: $\mathrm{FSBS}_4$ energies are upper bounds; the runs stopped at the step cap
         - refs: [1305-fig2]
           description: Correlation functions $C(\vec{y})$, $S(\vec{k})$, and $A(\vec{y})$ at $(U, \mu) = (6, -1.5)$
           tags: [compared]
@@ -968,9 +968,10 @@ comparison:
       limits: >-
         Exact $H_4$ limits (`< 3.6e-15`). On $10\times 10$, our gHFT matches published Table I at
         $(3,-0.5)$ to all printed digits, but the doped gHFT branches differ at $(5,-1.0)$ and $(6,-1.5)$.
-        At matched $N$, our $\mathrm{FSBS}_4$ energy is higher than published by `0.072` at $(3,-0.5)$
-        and `0.61` at $(5,-1.0)$, and lower by `0.32` at $(6,-1.5)$ ($N=98$). Every $\mathrm{FSBS}_4$ run
-        stops at the 2200-step cap, so none is converged. $\mathcal{M}(\rho) > 1$ in all three
+        Our $\mathrm{FSBS}_4$ energies are upper bounds; the runs stopped at the 2200-step cap. At matched
+        $N$, these upper bounds lie above the published energy by `0.072` at $(3,-0.5)$ and `0.61` at
+        $(5,-1.0)$, and below it by `0.32` at $(6,-1.5)$ ($N=98$), so the first two gaps may close on
+        convergence. $\mathcal{M}(\rho) > 1$ in all three
         cases (`1.19`–`1.25`). [Table I][hubbard.1305-tablei] agrees with the unshifted
         $U\sum n_\uparrow n_\downarrow + \mu\sum n$. [Eq. (84)][hubbard.1305-eq84] uses a shifted interaction.
     - target: "Dissipative FGS TDVP (`1206.3102`, Fig. 2)"
