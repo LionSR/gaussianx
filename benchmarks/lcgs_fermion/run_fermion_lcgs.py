@@ -445,17 +445,15 @@ def _run_tv_thermal(
             extra_kets = seed_kets[m_prev : m_prev + n_add]
             prev_logits = np.asarray(prev_mix.logits, dtype=np.float64)
             prev_logits = prev_logits - np.max(prev_logits)
-            # Start extra branches with modest weight so gradient is active without harming F_{M/2}
-            add_logits = np.full((n_add,), -3.0, dtype=np.float64)
-            cand_warm = GaussianMixture(
-                logits=jnp.asarray(np.concatenate([prev_logits, add_logits]), dtype=jnp.float64),
-                branches=GaussianMixture.from_weights(
-                    np.ones(M) / M, prev_kets + extra_kets
-                ).branches,
-            )
-            sol_warm = opt_fn(cand_warm, T_arr)
-            if float(sol_warm.value) < float(sol_best.value):
-                sol_best = sol_warm
+            branches = GaussianMixture.from_weights(np.ones(M) / M, prev_kets + extra_kets).branches
+            # New branches at weight e^-3 keep the gradient active; at e^-30 the start equals F_{M/2} to
+            # rounding, so the optimizer cannot end above it.
+            for add_logit in (-3.0, -30.0):
+                logits = np.concatenate([prev_logits, np.full((n_add,), add_logit)])
+                cand_warm = GaussianMixture(logits=jnp.asarray(logits, dtype=jnp.float64), branches=branches)
+                sol_warm = opt_fn(cand_warm, T_arr)
+                if float(sol_warm.value) < float(sol_best.value):
+                    sol_best = sol_warm
 
         mix_opt = sol_best.x
         E_val = float(mix_opt.expect(H))
