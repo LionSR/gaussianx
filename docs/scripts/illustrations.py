@@ -751,6 +751,7 @@ def systems() -> Iterator[Illustration]:
         motivation="Strong coupling binds photons to an emitter even in its ground state.",
         explanation="A unitary change of frame moves those photons into the emitter’s effective mass and potential, leaving few excitations to truncate.",
         note="The emitter moves in a double well with barrier 0.5 and minima at ±1.2, coupled to 19 cavities with hopping 0.2. The photon cutoff is two in the decoupled frame.",
+    )
     source = "boson_impurity_bound/data/variational.csv"
     coupling, five = columns(source, "Omega xi_g", N=5, Delta=0)
     two = columns(source, "Omega xi_g", N=2, Delta=0)[1]

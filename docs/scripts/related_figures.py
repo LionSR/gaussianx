@@ -84,6 +84,7 @@ RELATED: dict[str, tuple[str, str]] = {
     "decoupling": (
         "cavity",
         "Photon numbers depend on the frame, and photon parity is one of the few cavity observables we can read out directly.",
+    ),
     "bound-state": (
         "bose-polaron",
         "In a continuum Bose gas the impurity is mobile and attracts many bath atoms through a contact potential instead of exchanging excitations with them.",
