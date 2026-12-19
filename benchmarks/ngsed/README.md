@@ -134,5 +134,5 @@ Resonant driving at $\Omega = 4t$ melts over 40% of the competing CDW order and 
 ## Performance summary (Apple Silicon CPU, JAX x64)
 
 - `fig1_validation_holstein.py` (2-site & $2\times 2$ exact Fock ED, 8-site convergence, 8-site pure Holstein crossover, and 10-site $D = 63{,}504$ control): **`~120 s`** (`149.7 s` before warm-start optimization).
-- `fig2_hh_phase_diagram.py` (221-pt 2D phase diagram, 84 cut points with deflated-Lanczos gaps, and momentum snapshots on 8-site APBC): **`161.8 s`**.
+- `fig2_hh_phase_diagram.py` (221-pt 2D phase diagram, 84 cut points with excitation gaps, and momentum snapshots on 8-site APBC): **`161.8 s`**.
 - `fig3_td_ngsed_pump.py` (Fig. 5 1250-step trajectory, undriven conservation check, $2\times 2$ driven Fock ED, and five 1000-step doped pump trajectories): **`58.4 s`**.

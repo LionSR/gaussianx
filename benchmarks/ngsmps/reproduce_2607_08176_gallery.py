@@ -23,10 +23,10 @@ from __future__ import annotations
 
 import argparse
 import csv
+from functools import lru_cache
 import math
 from pathlib import Path
 import time
-from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -93,9 +93,15 @@ def make_backend(
     return ExactMatterBackend.from_sector(n_sites, n_dn, n_up)
 
 
+@lru_cache
+def _momentum_backend(lat: PeriodicLattice, n: int) -> QuSpinEDBackend:
+    """QuSpin backend that keeps its sector bases for all parameters of one lattice."""
+    return QuSpinEDBackend(lat.n_sites, n, n, sectors=lattice_sectors(lat, n, n))
+
+
 def momentum_space_reference(lat: PeriodicLattice, n: int, *, U: float, omega: float, g: float) -> dict:
     """Observables of the momentum-space NGSED ground state with `n` electrons of each spin."""
-    backend = QuSpinEDBackend(lat.n_sites, n, n, sectors=lattice_sectors(lat, n, n))
+    backend = _momentum_backend(lat, n)
     state = solve_ngsed_ground(lat, n, n, U=U, omega=omega, g=g, backend=backend)
     return ngsed_observables(lat, state, U=U, omega=omega, g=g, backend=backend)
 

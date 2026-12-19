@@ -712,7 +712,7 @@ def compute_fig5_density_sweep(csv_path: Path) -> list[dict]:
                         grid=ref.grid,
                         r_grid=ref.r_grid,
                     )
-                    gs = mod.solve_gaussian(init=prev_gs, branch="polaron", max_iter=380, tol=1e-6)
+                    gs = mod.solve_gaussian(init=prev_gs, branch="polaron", tol=1e-6)
                     de = mod.solve_double_excitation(init_vec=prev_de, max_iter=95, tol=1e-8)
                     prev_gs, prev_de = gs["state"], de["vec"]
                     rows.append(
@@ -763,13 +763,12 @@ def compute_fig5_density_sweep(csv_path: Path) -> list[dict]:
                     grid=ref.grid,
                     r_grid=ref.r_grid,
                 )
-                gc = mod.solve_gaussian(init=prev_c, branch="cluster", max_iter=380, tol=1e-6)
-                if gc["E"] < -1e-4 and gc["N_ex"] > 1.0:
-                    prev_c = gc["state"]
-                    clu_vals.append(float(gc["E"] * M_lics))
-                else:
-                    clu_vals.append(float("nan"))
-            clu_vals = clu_vals[::-1]
+                gc = mod.solve_gaussian(init=prev_c, branch="cluster", tol=1e-4)
+                if not (gc["E"] < -1e-4 and gc["N_ex"] > 1.0):
+                    break  # weaker attraction does not bind a cluster either
+                prev_c = gc["state"]
+                clu_vals.append(float(gc["E"] * M_lics))
+            clu_vals = [float("nan")] * (len(grid_a) - len(clu_vals)) + clu_vals[::-1]
 
             for inv_a, ed, et, ec in zip(grid_a, dim_vals, tri_vals, clu_vals):
                 rows.append(

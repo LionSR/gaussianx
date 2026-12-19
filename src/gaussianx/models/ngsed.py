@@ -154,6 +154,7 @@ class HubbardHolsteinNGSState:
         """Convert momentum-space parameters into real-space `(WeylLangFirsov, Delta_R, Gamma_b)`."""
         return _to_real_space_weyl_and_boson(self.lattice, self.u_q, self.v_q, self.Gamma_q, self.Delta_R0)
 
+
 @dataclass(frozen=True, slots=True, eq=False)
 class RealSpaceNGSState:
     r"""General real-space non-Gaussian state (`WeylLangFirsov` + `BosonGaussian` + matter state)."""
