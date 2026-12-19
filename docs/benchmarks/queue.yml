@@ -147,8 +147,8 @@ runs:
     compare: >-
       Check the quench and cloud curves first, then repeat the conductance scan. `reproduce_1801_05825.py`
       lists, runs and assembles the 124 points at the published sizes, including half-length, half-step and
-      second-seed checks. The runs are still in progress and have not been assembled or compared, so the page
-      still shows the reduced sizes.
+      second-seed checks. These published-size results are pending: they have not been assembled or compared,
+      so the page still shows the reduced sizes.
 
   ashida-transport:
     group: impurities
