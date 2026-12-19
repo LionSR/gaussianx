@@ -36,6 +36,7 @@ from .spaces import (
     SpinFock,
     SymmetrySector,
     _apply_local_matrix_on_axis,
+    _cyclic_offsets,
     _as_fock_space,
     _kron_list,
     _space_dim,
@@ -57,6 +58,11 @@ def _is_zero(x: Any) -> bool:
 def _nonzero(x: Any) -> np.ndarray:
     """Boolean mask of the entries of `x` that may be nonzero (all of them when traced)."""
     return np.ones(x.shape, dtype=bool) if _is_traced(x) else np.asarray(x) != 0
+
+
+def _known(x: Any) -> Any:
+    """Return `x` as a NumPy array when its value is known at compile time."""
+    return x if _is_traced(x) else np.asarray(x)
 
 
 def _drop_zero_imag(op: Any) -> Any:
@@ -397,7 +403,7 @@ def _compile_local_product_sector(word: OperatorWord, space: SpinFock) -> Callab
 def _compile_local_product(word: OperatorWord, space: SpinFock) -> Callable[[Array], Array]:
     """Matrix-free compiler for `local_product` words (with arbitrary support and optional twist)."""
     sites = jnp.asarray(word.sites, dtype=jnp.int32)
-    ops = jnp.asarray(word.ops)
+    ops = _known(word.ops)
     coeff = jnp.asarray(word.coeff)
     if sites.ndim == 1:
         sites = sites[None, :]
@@ -424,11 +430,12 @@ def _compile_local_product(word: OperatorWord, space: SpinFock) -> Callable[[Arr
     # Static fast path when sites are concrete (common for Hamiltonians & benchmarks).
     if not _is_traced(sites):
         sites_np = np.asarray(sites, dtype=np.int32)
+        used = np.flatnonzero(_nonzero(coeff))
 
         def matvec(psi: Array) -> Array:
             psi_t = psi.astype(jnp.result_type(psi, cdtype)).reshape(local_dims)
             out_t = jnp.zeros_like(psi_t)
-            for b in range(B):
+            for b in used:
                 term = psi_t
                 # Ordered product L_0 L_1 ... L_{k-1} applies right-to-left on |psi>.
                 for r in range(k - 1, -1, -1):
@@ -444,6 +451,8 @@ def _compile_local_product(word: OperatorWord, space: SpinFock) -> Callable[[Arr
         return matvec
 
     # General traced-site fallback via lax.switch over site axis.
+    ops_c = jnp.asarray(ops_c)
+
     def _apply_one_site(tensor: Array, site_idx: Array, mat: Array) -> Array:
         branches = [
             (lambda s: lambda t, m: _apply_local_matrix_on_axis(t, m, s))(s)
@@ -1026,14 +1035,15 @@ def _compile_boson_word(word: OperatorWord, space: BosonFock) -> Callable[[Array
             raise ValueError(f"Expected linear quadrature vector ({2 * m_n},), got {f.shape}.")
 
         f = _absorb_i(f, np.arange(2 * m_n) // m_n)
+        used = np.flatnonzero(_nonzero(f))
 
         def mv_lin(psi: Array) -> Array:
             dtype = jnp.result_type(psi, f)
             psi_c = psi.astype(dtype)
             f_c = f.astype(dtype)
             out = jnp.zeros_like(psi_c)
-            for idx in range(2 * m_n):
-                out = out + f_c[idx] * _boson_apply_Q(psi_c, idx, space)
+            for idx in used:
+                out = out + f_c[idx] * _boson_apply_Q(psi_c, int(idx), space)
             return _boson_apply_twist_left(out, word.twist, occ)
 
         return mv_lin
@@ -1418,12 +1428,12 @@ def _compile_spin_hamiltonian(op: SpinHamiltonian, space: SpinFock) -> Callable[
             f"SpinHamiltonian shapes J={op.J.shape}, h={op.h.shape} do not match SpinFock(n_sites={n})."
         )
     ox, oy, oz = space.local_spin_ops(pauli=op.pauli, dtype=jnp.complex128)
-    Q = jnp.stack([ox.real, oy.imag, oz.real])  # O^y = i Q^y
+    Q = _known(jnp.stack([ox.real, oy.imag, oz.real]))  # O^y = i Q^y
     is_y = np.array([0, 1, 0])
-    J, h = (x if _is_traced(x) else np.asarray(x) for x in (op.J, op.h))
+    J, h = _known(op.J), _known(op.h)
     J = _absorb_i(0.5 * (J + J.transpose(1, 0, 3, 2)), is_y[:, None] + is_y[None, :])
     h = _absorb_i(h, is_y)
-    H1 = -jnp.einsum("ia,amn->imn", h, Q)
+    H1 = _known(-jnp.einsum("ia,amn->imn", h, Q))
     # (i < j, b) with a nonzero -sum_a J_ij^ab O_i^a acting on site i after O_j^b
     active = np.triu(_nonzero(J).any(axis=2).transpose(2, 0, 1), 1).transpose(1, 2, 0)
 
@@ -1436,7 +1446,7 @@ def _compile_spin_hamiltonian(op: SpinHamiltonian, space: SpinFock) -> Callable[
 
     bonds = [(int(i), int(j), int(b)) for i, j, b in np.argwhere(active)]
     right = sorted({(j, b) for _, j, b in bonds})
-    left = {(i, j, b): -jnp.einsum("a,amn->mn", J[i, j, :, b], Q) for i, j, b in bonds}
+    left = {(i, j, b): _known(-jnp.einsum("a,amn->mn", J[i, j, :, b], Q)) for i, j, b in bonds}
 
     def matvec(psi: Array) -> Array:
         psi_t = psi.astype(jnp.result_type(psi, H1, J)).reshape(space.local_dims)
@@ -1751,11 +1761,13 @@ def _compile_to_matvec(op: Any, space: FockSpace) -> Callable[[Array], Array]:
         return op.matvec
 
     if isinstance(op, (jax.Array, np.ndarray)):
-        M = jnp.asarray(op)
+        M = _known(op)
         d = _space_dim(space)
         if M.shape != (d, d):
             raise ValueError(f"Expected dense operator of shape ({d}, {d}), got {M.shape}.")
-        return lambda psi: M @ psi
+        if not _is_traced(M) and _cyclic_offsets(M).size > 2:
+            M = jnp.asarray(op)
+        return lambda psi: _apply_local_matrix_on_axis(psi, M, 0)
 
     if isinstance(space, SymmetrySector):
         return _compile_sector_matvec(op, space)
