@@ -57,13 +57,20 @@ def _exact_kerr_1mode(spec: KerrLatticeSpec, cutoff: int, times: np.ndarray):
 
 
 def _exact_3mode_nonlocal_curve(
-    kappa: float, G_grid: np.ndarray, *, n_total: int = 11, n_site: int = 8
+    kappa: float, G_grid: np.ndarray, *, n_total: int = 11, n_site: int = 8, checkpoint: Path | None = None
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Occupation and coherence of the three-mode ring, following its frustrated state from small to large drive."""
+    """Occupation and coherence of the three-mode ring, following its frustrated state from small to large drive.
+
+    With `checkpoint`, the state and the values so far are saved after every drive and a rerun resumes from them.
+    """
     a = qutip.enr_destroy([n_site] * 3, excitations=n_total)
     rho = qutip.enr_fock([n_site] * 3, n_total, [0, 0, 0]).proj()
     n_out, g1_out = [], []
-    for G in G_grid:
+    if checkpoint is not None and checkpoint.exists():
+        with np.load(checkpoint) as c:
+            n_out, g1_out = list(c["N"]), list(c["g1"])
+            rho = qutip.Qobj(c["rho"], dims=rho._dims)
+    for G in G_grid[len(n_out):]:
         spec = KerrLatticeSpec.nonlocal_ring(3, U=10.0, G=float(G), gamma=1.0, eta=1.0, kappa=kappa)
         H, jumps = spec.lindblad_operators(a)
         duration = 2.0 if G <= 4.0 else (3.5 if G <= 12.0 else 4.0)
@@ -71,6 +78,11 @@ def _exact_3mode_nonlocal_curve(
         rho = qutip.mesolve(H, rho, [0.0, duration], jumps, options=options).states[-1]
         n_out.append(qutip.expect(a[0].dag() * a[0], rho))
         g1_out.append(np.real(qutip.expect(a[0].dag() * a[1], rho)) / max(n_out[-1], 1e-12))
+        if checkpoint is not None:
+            tmp = checkpoint.with_name("tmp." + checkpoint.name)
+            np.savez(tmp, N=np.asarray(n_out), g1=np.asarray(g1_out), rho=rho.full())
+            tmp.replace(checkpoint)
+            print(f"  exact kappa={kappa:g} G={G:g}: N={n_out[-1]:.6f} g1={g1_out[-1]:.6f}", flush=True)
     return np.asarray(n_out), np.asarray(g1_out)
 
 
@@ -210,9 +222,11 @@ def fig4_exact_curve(kappa: float) -> Path:
     path = FIG4_PARTS / f"exact_k{kappa:g}_nt{FIG4_EXACT['n_total']}_ns{FIG4_EXACT['n_site']}.npz"
     if not path.exists():
         t0 = time.perf_counter()
-        n, g1 = _exact_3mode_nonlocal_curve(kappa, FIG4_G, **FIG4_EXACT)
         FIG4_PARTS.mkdir(exist_ok=True)
+        ckpt = path.with_suffix(".ckpt.npz")
+        n, g1 = _exact_3mode_nonlocal_curve(kappa, FIG4_G, **FIG4_EXACT, checkpoint=ckpt)
         np.savez(path, G=FIG4_G, N=n, g1=g1, wall_time=np.array(time.perf_counter() - t0))
+        ckpt.unlink()
     return path
 
 
