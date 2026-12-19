@@ -78,7 +78,6 @@ def test_calibrated_qpt_and_uniform_chains_match_sm_sec_v():
         assert float(u10.omega_0_khz[0]) == pytest.approx(float(u10.local_omega_khz[5]), abs=1e-11)
 
 
-@pytest.mark.slow
 def test_exact_fock_ground_and_dynamics_n2():
     """Exact `gaussianx.fock` local & collective solvers agree on N=2 ground state and dynamics."""
     with jax.enable_x64():
