@@ -20,8 +20,8 @@ Choosing between `gaussianx.fock` and `gaussianx.ed`:
     ```python
     sectors = lattice_sectors(lattice, n_dn, n_up)
     backend = QuSpinEDBackend(lattice.n_sites, n_dn, n_up, sectors=sectors)
-    state, history = solve_ngsed_ground(
-        lattice, n_up, n_dn, U, omega, g, backend=backend, return_history=True
+    result = solve_ngsed_ground(
+        lattice, n_up, n_dn, U, omega, g, backend=backend
     )
     ```
 
