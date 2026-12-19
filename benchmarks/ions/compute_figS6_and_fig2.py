@@ -159,6 +159,7 @@ def run_s6_point(index: int, maxiter: int = 20000, gtol: float = 1e-5) -> None:
     print(row, flush=True)
     S6_RUNS.mkdir(parents=True, exist_ok=True)
     write_rows(path, [row])
+    print(f"wrote {path}", flush=True)
 
 
 def merge_s6() -> None:
@@ -167,12 +168,15 @@ def merge_s6() -> None:
     print(f"s6: {int((~rows['converged']).sum())} of {len(rows)} points unconverged, dropped", flush=True)
     keep = rows[rows["converged"] & (rows["contrast"] > 0.25)].sort_values(["N", "F_z"])
     write_rows(HERE / "s6_domain_wall.csv", keep.to_dict("records"))
+    print(f"wrote {HERE / 's6_domain_wall.csv'}", flush=True)
 
 
 FIG2_N = 48
 FIG2_XI = tuple(float(x) for x in np.round(np.linspace(-3.0, 3.0, 21), 1))
 FIG2_FZ = tuple(float(f) for f in np.round(np.geomspace(0.8, 5.0, 16), 3))
 FIG2_SEEDS = ("free", "cdw", "ps", "half")
+FIG2_FRACTIONS = (1.0, 0.5)  # initial lambda as a fraction of the full polaron shift
+FIG2_STARTS = len(FIG2_SEEDS) * len(FIG2_FRACTIONS)
 FIG2_RUNS = HERE / "runs" / "fig2"
 
 
@@ -188,11 +192,13 @@ def run_fig2_block(block: int, blocks: int) -> None:
     for nu, xi, F_z in points[block * size : (block + 1) * size]:
         N_e = round(nu * FIG2_N)
         name = ground.tag(FIG2_N, N_e, xi, F_z, solve.HOPPING, solve.COEFFICIENT)
-        if (FIG2_RUNS / f"{name}.csv").exists():
+        path = FIG2_RUNS / f"{name}.csv"
+        if path.exists() and len(pd.read_csv(path)) == FIG2_STARTS:
             continue
         ground.main(
-            FIG2_N, N_e, xi, F_z, FIG2_RUNS, seeds=FIG2_SEEDS, gtol=1e-6, maxiter=10000, states=False
+            FIG2_N, N_e, xi, F_z, FIG2_RUNS, seeds=FIG2_SEEDS, fractions=FIG2_FRACTIONS, gtol=1e-6, maxiter=10000, states=False
         )
+        print(f"wrote {path}", flush=True)
 
 
 def _branch(adjacency: float, contrast: float) -> str:
@@ -238,6 +244,7 @@ def merge_fig2() -> None:
             F_c = _crossing(gap.index.to_numpy(), gap.to_numpy())
             boundaries.append({"N": FIG2_N, "nu": nu, "boundary": "pCDW", "xi": xi, "F_z_c": F_c})
     write_rows(HERE / "fig2_boundaries.csv", boundaries)
+    print(f"wrote {HERE / 'fig2_branches.csv'} and {HERE / 'fig2_boundaries.csv'}", flush=True)
 
 
 def main() -> None:

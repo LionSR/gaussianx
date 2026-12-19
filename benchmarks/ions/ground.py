@@ -139,6 +139,7 @@ def main(
             | extra
         )
         print(rows[-1], flush=True)
+        pd.DataFrame(rows).to_csv(output / f"{name}.csv", index=False, lineterminator="\n")
         return seen
 
     def save(suffix, solution, seen):
@@ -175,7 +176,6 @@ def main(
         )
         seen = record("paired", np.nan, solution, start, B=B, number_excess=excess)
         save("_paired", solution, seen)
-    pd.DataFrame(rows).to_csv(output / f"{name}.csv", index=False, lineterminator="\n")
 
 
 if __name__ == "__main__":
