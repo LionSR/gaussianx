@@ -241,11 +241,13 @@ def compute_ed_and_minvar(force: bool = False):
     eta4 = jnp.asarray(spec4.lattice.sublattice_signs(), dtype=jnp.float64)
     sub4 = jnp.asarray(ed["sub_sites"], dtype=jnp.int32)
 
-    E4_opt, V4_opt, M2_4, SA_4 = [], [], [], []
+    E4_opt, V4_opt, M2_4, SA_4, converged4 = [], [], [], [], []
     P4_opt_mid = None
     best_mid_dist = 1e9
     for idx in range(len(P4_init)):
-        P_o, v_o, e_o = minimize_variance_flow(jnp.asarray(P4_init[idx]), spec4, max_steps=160, grad_tol=1e-5)
+        opt = minimize_variance_flow(jnp.asarray(P4_init[idx]), spec4, max_steps=160, grad_tol=1e-5)
+        P_o, v_o, e_o = opt.value, opt.objective, opt.aux["energy"]
+        converged4.append(bool(opt.converged))
         E4_opt.append(float(e_o))
         V4_opt.append(float(v_o))
         m2_o, _ = tv_staggered_moments(P_o, eta4)
@@ -277,6 +279,7 @@ def compute_ed_and_minvar(force: bool = False):
         "V4_init": V4_init,
         "E4_opt": np.asarray(E4_opt),
         "V4_opt": np.asarray(V4_opt),
+        "converged4": np.asarray(converged4),
         "M2_4": np.asarray(M2_4),
         "SA_4": np.asarray(SA_4),
         "EG0_4": EG0_4,
@@ -291,13 +294,15 @@ def compute_ed_and_minvar(force: bool = False):
         sp = TVLatticeSpec(L, L, J=1.0, V=1.0)
         taus_l = np.array([0.0, 0.08, 0.2, 0.45, 0.9, 1.8, 3.2])
         Pi, Ei, Vi, eg0, _ = _sample_it_states(sp, n_seeds=n_s, taus=taus_l, seed0=100 * L)
-        eo_l, vo_l = [], []
+        eo_l, vo_l, converged = [], [], []
         for idx in range(len(Pi)):
-            _, vo, eo = minimize_variance_flow(jnp.asarray(Pi[idx]), sp, max_steps=m_it, grad_tol=2e-5)
-            eo_l.append(float(eo))
-            vo_l.append(float(vo))
+            opt = minimize_variance_flow(jnp.asarray(Pi[idx]), sp, max_steps=m_it, grad_tol=2e-5)
+            eo_l.append(float(opt.aux["energy"]))
+            vo_l.append(float(opt.objective))
+            converged.append(bool(opt.converged))
         out[f"E{L}_opt"] = np.asarray(eo_l)
         out[f"V{L}_opt"] = np.asarray(vo_l)
+        out[f"converged{L}"] = np.asarray(converged)
         out[f"EG0_{L}"] = eg0
 
     np.savez(mv_path, **out)

@@ -306,11 +306,12 @@ def _build_min_var_jit(
             lr_next = jnp.where(ok, jnp.minimum(lr_max, eta_acc * 1.35), lr * 0.25)
             return (P_next, v_next, lr_next, gnorm, step + 1)
 
-        P_fin, var_fin, _, _, _ = jax.lax.while_loop(
+        P_fin, var_fin, _, _, steps = jax.lax.while_loop(
             cond, body, (P_start, var0, jnp.asarray(lr_init), jnp.asarray(1.0), 0)
         )
-        E_fin, _ = tv_energy_and_mf(P_fin, adj, J=J, V=V)
-        return P_fin, var_fin, E_fin
+        B, E_fin, _ = _constrained_flow_generator(P_fin, adj, edges, J, V)
+        residual = jnp.sqrt(jnp.real(jnp.sum(B.conj() * B)))
+        return solvers.SolveResult(P_fin, residual, steps, residual <= grad_tol, var_fin, {"energy": E_fin})
 
     return _run
 
@@ -325,7 +326,7 @@ def minimize_variance_flow(
     lr_max: float = 2.0,
     grad_tol: float = 1e-6,
     energy_correct: bool = True,
-) -> tuple[Array, Array, Array]:
+) -> solvers.SolveResult:
     r"""Minimize $\operatorname{Var}_H(P)$ at fixed mean energy $E(P) = E(P_0)$ on the Slater Grassmannian.
 
     Uses unitary exponential retraction $P \mapsto e^{\eta B} P e^{-\eta B}$ with
@@ -333,6 +334,10 @@ def minimize_variance_flow(
     correcting tiny $O(\eta^2)$ curvature drift in $E(P)$ via tangent Newton
     projection along $\xi_E = [P, h(P)]$. Compiled kernels are cached per lattice
     size so repeated calls over many initial states incur zero recompilation.
+
+    Returns a `SolveResult` with the projector as `value`, the variance as `objective` and
+    the mean energy as `aux["energy"]`. It has converged when `residual`, the norm of the
+    gradient at fixed energy, is at most `grad_tol`.
     """
     adj = spec.adjacency
     edges = jnp.asarray(spec.lattice.edges(), dtype=jnp.int32)
