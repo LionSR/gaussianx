@@ -24,7 +24,7 @@ numbers follow `arXiv:1811.04390v2`.
   Hamiltonian $H_{\mathrm{spin}}$ mapped to `gaussianx.operator.SpinHamiltonian`,
   `OperatorSum` (for exact `gaussianx.fock` validation), the $\xi \to 0^+$ free-fermion
   `gaussianx.vqs.FermionGaussian` limit, and pure-JAX exact $U(1)$-sector Lanczos ED
-  via `gaussianx.geometry.krylov.lanczos_ground_state_restarted`.
+  via `gaussianx.geometry.krylov.extremal_eigenpairs`.
 - **Single-photon scattering:** Exact closed-form unitary transmission and reflection
   amplitudes $(t, r)$ for one and two emitters ($|t|^2 + |r|^2 = 1$), super/subradiant
   detunings, and V-type EIT peak frequencies.
@@ -43,7 +43,7 @@ from jax import Array
 import jax.scipy.linalg as jlinalg
 import numpy as np
 
-from ..geometry.krylov import krylov_expm_multiply, lanczos_ground_state_restarted
+from ..geometry.krylov import extremal_eigenpairs, krylov_expm_multiply
 from ..operator import OperatorSum, SpinHamiltonian, local_spin_word
 from ..quadrature import QuadratureGrid
 from ..solvers import bracketed, newton
@@ -1113,9 +1113,9 @@ def _u1_exchange_solver(n_cells: int, n_up: int, delta_sign: int, dense: bool, m
             evals, evecs = jnp.linalg.eigh(jax.vmap(lambda v: matvec(weights, v))(jnp.eye(v0.size, dtype=v0.dtype)))
             e0, psi = evals[0], evecs[:, 0]
         else:
-            e0, psi = lanczos_ground_state_restarted(
-                lambda v: matvec(weights, v), v0, m=m, max_restarts=max_restarts, tol=tol, reorth=False
-            )
+            e0, psi = extremal_eigenpairs(
+                lambda v: matvec(weights, v), v0, tol=tol, max_steps=2 * m * max_restarts
+            ).value
         return e0, psi, jnp.linalg.norm(matvec(weights, psi) - e0 * psi)
 
     return jax.jit(solve)
@@ -1140,7 +1140,7 @@ def solve_spin_chain_u1_sector(
     r"""Exact ground state `(E0, psi0)` of Eq. (16) in the fixed-$N_\uparrow$ sector.
 
     Dispatches to dense `jnp.linalg.eigh` for sector dimension $D \le$ `dense_threshold`
-    and to matrix-free restarted Lanczos (`gaussianx.geometry.krylov.lanczos_ground_state_restarted`,
+    and to the matrix-free `gaussianx.geometry.krylov.extremal_eigenpairs` (at most `2 * m * max_restarts` products,
     started from `v0` or a seeded random vector) for larger sectors, e.g.
     $N_e = 20$, $N_\uparrow = 10$ with $D = 184{,}756$. With `return_residual=True`
     the eigen-residual $\|H\psi_0 - E_0\psi_0\|_2$ is appended.

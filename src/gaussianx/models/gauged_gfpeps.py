@@ -20,7 +20,7 @@ Ann. Phys. **363**, 385 (2015), ``arXiv:1507.08837``:
    $\mathcal{T}_2 = \mathcal{T}_{\mathrm{even}}^\dagger \mathcal{T}_{\mathrm{even}}$ Hermitian
    and positive semidefinite. Its gap, Wilson and 't Hooft loops, meson strings and the
    horseshoe order parameter are evaluated on infinite cylinders by matrix-free row-MPO
-   contractions and :func:`gaussianx.geometry.krylov.lanczos_extremal_eigs`.
+   contractions and :func:`gaussianx.geometry.krylov.extremal_eigenpairs`.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
-from ..geometry.krylov import lanczos_extremal_eigs
+from ..geometry.krylov import extremal_eigenpairs
 from ..vqs.gaussian_peps import GaussianFPEPS, fhs_chern_number
 
 
@@ -636,6 +636,21 @@ def _plain_rows(A: tuple[Array, Array], L1: int) -> tuple[tuple[Array, ...], tup
     return tuple(tuple(build_gauged_row_mpo(_row_sites(A, L1, r), zeros, zeros, zeros)) for r in (0, 1))
 
 
+@lru_cache(maxsize=64)
+def _boundary_solver(shapes: tuple[tuple[int, int, int, int], ...]):
+    """Compiled leading eigenvector of $T_{odd} T_{even}$ in the Krylov space of the zero-flux boundary."""
+    apply = _row_applier(shapes)
+
+    @jax.jit
+    def solve(W_even, W_odd):
+        start = jnp.zeros((6,) * len(shapes), W_even[0].dtype).at[(0,) * len(shapes)].set(1.0)
+        return extremal_eigenpairs(
+            lambda v: apply(W_odd, apply(W_even, v)), start, which="LA", tol=0.0, rtol=1e-13
+        )
+
+    return solve
+
+
 class _Cylinder:
     """Site tensors, plain transfer rows and boundary fixed point of one parameter point."""
 
@@ -652,16 +667,11 @@ class _Cylinder:
         """Row MPO of row parity `r` with flux shifts and operator insertions."""
         return build_gauged_row_mpo(_row_sites(self.A, self.L1, r), dE_d, dE_u, dE_s, **insertions)
 
-    def _fixed_point(self, max_pairs: int = 2000, tol: float = 1e-13) -> FixedPoint:
-        v = jnp.zeros((6,) * self.L1, dtype=self.plain[0][0].dtype).at[(0,) * self.L1].set(1.0)
-        for _ in range(max_pairs):
-            w = apply_gauged_row_mpo(self.plain[1], apply_gauged_row_mpo(self.plain[0], v))
-            w = w / jnp.linalg.norm(w)
-            # T_2 is positive semidefinite, so the iterate has no phase freedom
-            converged = float(jnp.linalg.norm(w - v)) < tol
-            v = w
-            if converged:
-                break
+    def _fixed_point(self) -> FixedPoint:
+        _, v = _boundary_solver(tuple(w.shape for w in self.plain[0]))(*self.plain).checked().value
+        # Powers of the positive semidefinite T_2 keep a positive overlap with the zero-flux start
+        overlap = v[(0,) * self.L1].conj()
+        v = v * (overlap / jnp.abs(overlap))
         w = apply_gauged_row_mpo(self.plain[0], v)
         scale = jnp.linalg.norm(w)
         return v, w / scale, scale
@@ -691,9 +701,11 @@ def gauged_cylinder_fixed_point(
 ) -> FixedPoint:
     r"""Leading boundary vectors `(v_even, v_odd, scale)` of the infinite cylinder of circumference $L_1$.
 
-    Power iteration of $\mathcal{T}_2 = \mathcal{T}_{\mathrm{odd}} \mathcal{T}_{\mathrm{even}}$
-    starts from the zero-flux boundary $X_i = \prod_{x_1} |\Omega_d\rangle\langle\Omega_d|$
-    of `1507.08837` Eq. (136) and runs until the vector changes by less than $10^{-13}$ in norm.
+    :func:`gaussianx.geometry.krylov.extremal_eigenpairs` finds the leading eigenvector of
+    $\mathcal{T}_2 = \mathcal{T}_{\mathrm{odd}} \mathcal{T}_{\mathrm{even}}$ in the Krylov space of
+    the zero-flux boundary $X_i = \prod_{x_1} |\Omega_d\rangle\langle\Omega_d|$ of `1507.08837`
+    Eq. (136), the limit of repeated application of $\mathcal{T}_2$ to it, to a residual of
+    $10^{-13} \|\mathcal{T}_2\|$.
     `v_even` enters an even row, `v_odd` $\propto \mathcal{T}_{\mathrm{even}} v_{\mathrm{even}}$
     enters an odd row, and `scale` is $\|\mathcal{T}_{\mathrm{even}} v_{\mathrm{even}}\|$.
     Because $\mathcal{T}_{\mathrm{odd}} = \mathcal{T}_{\mathrm{even}}^\dagger$, the same
@@ -713,12 +725,17 @@ def _spectrum_solver(shapes: tuple[tuple[int, int, int, int], ...], krylov_m: in
         def matvec(v):
             return apply(W_odd, apply(W_even, v))
 
-        if symmetric:
-            # T_even = T_odd is real symmetric: one row per matvec, eigenvalues squared afterwards.
-            evals, vecs = lanczos_extremal_eigs(lambda v: apply(W_even, v), v0, k=2, m=krylov_m, which="LM", tol=tol)
-            evals = evals**2
-        else:
-            evals, vecs = lanczos_extremal_eigs(matvec, v0, k=2, m=krylov_m, which="LA", tol=tol)
+        # T_even = T_odd when real symmetric: one row per product, eigenvalues squared afterwards.
+        evals, vecs = extremal_eigenpairs(
+            (lambda v: apply(W_even, v)) if symmetric else matvec,
+            v0[None],
+            k=2,
+            which="LM" if symmetric else "LA",
+            tol=0.0,
+            rtol=tol,
+            max_steps=krylov_m,
+        ).value
+        evals = evals**2 if symmetric else evals
         # A random start exhausts its Krylov space after one step only if T_2 is a multiple of the identity
         evals = jnp.where(jnp.isnan(evals), evals[0], evals)
         res = jax.lax.map(lambda ev: jnp.linalg.norm(matvec(ev[1]) - ev[0] * ev[1]), (evals, vecs))
@@ -756,9 +773,9 @@ def gauged_transfer_spectrum(
 
     $\mathcal{T}_{\mathrm{odd}} = \mathcal{T}_{\mathrm{even}}^\dagger$ makes
     $\mathcal{T}_2 = \mathcal{T}_{\mathrm{odd}} \mathcal{T}_{\mathrm{even}}$ Hermitian and
-    positive semidefinite, so one unrestarted pass of
-    :func:`gaussianx.geometry.krylov.lanczos_extremal_eigs` from a random vector gives both
-    eigenvalues. The pass stops once its residual estimate is below `tol`, which away from
+    positive semidefinite, and
+    :func:`gaussianx.geometry.krylov.extremal_eigenpairs` finds both eigenvalues in the Krylov
+    space of one random vector. It stops once the residuals are below `tol`, which away from
     the gapless lines happens well before `krylov_m` steps. The returned `residual` is the
     true residual; near gapless lines it stays above `tol` and `krylov_m` must be raised.
     `lam2` is the next distinct eigenvalue, or $\lambda_1$ itself when $\mathcal{T}_2$ is a
@@ -772,10 +789,10 @@ def gauged_transfer_spectrum(
     L1 : int
         Cylinder circumference (even for $t > 0$).
     krylov_m : int, optional
-        Largest Krylov subspace dimension (default `40`).
+        Largest number of steps (default `40`); the memory does not depend on it.
     tol : float or None, optional
-        Relative residual at which the Lanczos pass stops early (default `1e-10`);
-        `None` always uses all `krylov_m` steps.
+        Relative residual at which the iteration stops early (default `1e-10`);
+        `None` continues to rounding error.
     seed : int, optional
         Seed of the random starting vector (default `42`).
     """

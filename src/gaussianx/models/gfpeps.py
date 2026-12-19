@@ -22,7 +22,7 @@ Reproduces and generalizes the three foundational Cirac-circle GfPEPS studies:
 
 All variational optimizations reuse :mod:`gaussianx.minimizers` (`lbfgs`,
 `RiemannianBB`), large-torus disorder gaps reuse
-:func:`gaussianx.geometry.krylov.lanczos_ground_state_restarted` with $O(N^2 \log N)$
+:func:`gaussianx.geometry.krylov.extremal_eigenpairs` with $O(N^2 \log N)$
 2D-FFT matrix-vector products, and small-cluster Hilbert-space verifications reuse
 :class:`gaussianx.fock.FermionFock`.
 """
@@ -39,7 +39,7 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
-from ..geometry.krylov import lanczos_ground_state_restarted
+from ..geometry.krylov import extremal_eigenpairs
 from ..minimizers import ManifoldProblem, RiemannianBB, lbfgs
 from ..vqs.gaussian import FermionGaussian
 from ..vqs.gaussian_peps import (
@@ -753,8 +753,7 @@ def flat_band_disorder_gap(
     seed: int = 0,
     bc: Literal["PBC", "APBC"] = "APBC",
     method: Literal["auto", "dense", "fft_lanczos"] = "auto",
-    krylov_m: int = 40,
-    max_restarts: int = 6,
+    max_steps: int = 1000,
 ) -> Array:
     r"""Compute disordered energy gaps $\Delta$ of the flat-band parent Hamiltonian $\mathcal{H}_{\mathrm{fb}}$ (`1405.0447` Fig. 5).
 
@@ -766,7 +765,7 @@ def flat_band_disorder_gap(
     For small tori ($L_x L_y \le 256$) or `method="dense"`, uses exact dense `eigvalsh`;
     for larger tori (up to $L_x = L_y = 100$ on CPU) or `method="fft_lanczos"`, uses
     $O(N^2 \log N)$ matrix-free 2D-FFT products with
-    :func:`gaussianx.geometry.krylov.lanczos_ground_state_restarted` on $H_{\mathrm{dis}}^2$.
+    :func:`gaussianx.geometry.krylov.extremal_eigenpairs` on $H_{\mathrm{dis}}^2$.
     """
     if state.dim != 2:
         raise ValueError("flat_band_disorder_gap requires a 2D GfPEPS.")
@@ -836,15 +835,12 @@ def flat_band_disorder_gap(
         v0 = jax.random.normal(kr, (lx, ly, p), dtype=jnp.float64) + 1.0j * jax.random.normal(
             ki, (lx, ly, p), dtype=jnp.float64
         )
-        lam_min_sq, _ = lanczos_ground_state_restarted(
-            _apply_H2, v0, m=krylov_m, max_restarts=max_restarts, tol=1e-9, reorth=True
-        )
-        return 2.0 * jnp.sqrt(jnp.maximum(lam_min_sq, 0.0))
+        return extremal_eigenpairs(_apply_H2, v0, tol=1e-9, max_steps=max_steps)
 
     # Run via lax.map (or vmap for smaller batches) to bound peak memory cleanly at N=100
     run_one = jax.jit(_one_lanczos)
-    gaps = [run_one(mus[i], init_keys[i]) for i in range(int(n_samples))]
-    return jnp.stack(gaps)
+    lowest = [run_one(mus[i], init_keys[i]).checked().value[0] for i in range(int(n_samples))]
+    return 2.0 * jnp.sqrt(jnp.maximum(jnp.stack(lowest), 0.0))
 
 
 def boundary_hopping_amplitudes(

@@ -66,7 +66,10 @@ def kernels(shards: int = 1):
         "eigh 1536": (jax.jit(jnp.linalg.eigh), sym),
         BATCHED: (jax.jit(jax.vmap(jnp.linalg.eigh)), batch),
         "contraction 36x6^6": (jax.jit(transfer), vec),
-        "lanczos 1536, m=64": (jax.jit(lambda a: krylov.lanczos_ground_state(lambda v: a @ v, a[0], m=64)), sym),
+        "eigenpair 1536, 128 products": (
+            jax.jit(lambda a: krylov.extremal_eigenpairs(lambda v: a @ v, a[0], tol=0.0, rtol=0.0, max_steps=128)),
+            sym,
+        ),
         "scan 2000x64": (jax.jit(steps), sym[:64, :64] / 64),
     }
 

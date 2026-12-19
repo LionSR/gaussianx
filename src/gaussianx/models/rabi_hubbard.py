@@ -803,8 +803,7 @@ def exact_rabi_hubbard_fock_ground(
     e0, psi0 = fock.ground_state(
         H_op,
         v0=v0_j,
-        m=m,
-        max_restarts=max_restarts,
+        max_steps=2 * m * max_restarts,
         tol=tol,
         dense_threshold=dense_threshold,
     )

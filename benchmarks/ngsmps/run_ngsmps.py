@@ -228,7 +228,7 @@ def _run_exact_check_2x4(cfg: ExactCheck2x4) -> dict[str, Any]:
         order = snake_order_2d(cfg.Lx, cfg.Ly)
 
         t0 = time.perf_counter()
-        ed_be = ExactMatterBackend.from_sector(N, n_half, n_half, lanczos_m=48)
+        ed_be = ExactMatterBackend.from_sector(N, n_half, n_half)
         res_ed = solve_ngsmps_realspace_ground(
             t_bare, cfg.U, g, cfg.omega, ed_be, max_iter=45, tol=1e-10, squeezing="diagonal"
         )

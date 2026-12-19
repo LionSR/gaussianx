@@ -955,15 +955,15 @@ def test_solvers_krylov_and_noncontiguous_fermionic_partial_trace():
         op_m = fock.compile_operator(H_hub, ss, mode="matvec")
 
         e0_d, psi0_d = fock.ground_state(op_m, k=1, dense_threshold=1024)
-        e0_k, psi0_k = fock.ground_state(op_m, k=1, dense_threshold=0, m=36)
+        e0_k, psi0_k = fock.ground_state(op_m, k=1, dense_threshold=0)
         np.testing.assert_allclose(e0_k, e0_d, atol=1e-11)
         np.testing.assert_allclose(fock.fidelity(psi0_k, psi0_d), 1.0, atol=1e-11)
 
-        # k=3 lowest eigenvalues via deflated Lanczos vs eigh
+        # k=3 lowest eigenvalues, matrix-free vs eigh
         ek_d, vk_d = fock.ground_state(op_m, k=3, dense_threshold=1024)
-        ek_k, vk_k = fock.ground_state(op_m, k=3, dense_threshold=0, m=36)
+        ek_k, vk_k = fock.ground_state(op_m, k=3, dense_threshold=0)
         np.testing.assert_allclose(ek_k, ek_d, atol=1e-10)
-        # Check orthonormality of Lanczos eigenvectors
+        # Check orthonormality of the matrix-free eigenvectors
         np.testing.assert_allclose(vk_k.conj().T @ vk_k, jnp.eye(3), atol=1e-10)
 
         # expm_step real-time (imag=True) and imaginary-time (imag=False): dense vs Krylov

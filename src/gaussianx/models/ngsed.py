@@ -46,7 +46,7 @@ from jax import Array
 
 from .. import dynamics, fock
 from ..gaussian import bosons
-from ..geometry.krylov import krylov_expm_multiply, lanczos_ground_state_restarted
+from ..geometry.krylov import extremal_eigenpairs, krylov_expm_multiply
 from ..lattice import PeriodicLattice
 from ..minimizers import lbfgs as _lbfgs
 from ..operator.terms import (
@@ -657,9 +657,7 @@ def _get_equilibrium_kernels(lattice: PeriodicLattice, n_dn: int, n_up: int, lan
     @jax.jit
     def lanczos_solve(lam_q, s_q, U, omega, g, t, A_vec, psi_in):
         mv = _eq_matvec(lam_q, s_q, U, omega, g, t, A_vec)
-        e_ray, psi_out = lanczos_ground_state_restarted(
-            mv, psi_in, m=m_eff, max_restarts=3, tol=1e-12
-        )
+        e_ray, psi_out = extremal_eigenpairs(mv, psi_in, tol=1e-12, max_steps=6 * m_eff).value
         K_dirs = _directed_bond_kinetic(lattice, ops, psi_out, A_vec=A_vec)
         N_q = lattice.symmetrize_q(lattice.real_to_momentum_corr(_density_and_spin_corrs(space, psi_out)[0]))
         return e_ray, psi_out, K_dirs, N_q
@@ -680,9 +678,7 @@ def _get_equilibrium_kernels(lattice: PeriodicLattice, n_dn: int, n_up: int, lan
             return (hv - jnp.vdot(psi0, hv) * psi0) + shift * jnp.vdot(psi0, v_m) * psi0
 
         v_orth = v_in - jnp.vdot(psi0, v_in) * psi0
-        _, v_m = lanczos_ground_state_restarted(
-            mv_def, v_orth, m=m_eff, max_restarts=3, tol=1e-9
-        )
+        _, v_m = extremal_eigenpairs(mv_def, v_orth, tol=1e-9, max_steps=6 * m_eff).value
         v_m = v_m - jnp.vdot(psi0, v_m) * psi0
         v_m = v_m / jnp.linalg.norm(v_m)
         return jnp.real(jnp.vdot(v_m, mv(v_m)))
@@ -1619,8 +1615,7 @@ def exact_hubbard_holstein_ed(
     )
     e0, v_gs = fock.ground_state(
         H0_jit,
-        m=min(lanczos_m, prod_space.dim),
-        max_restarts=4,
+        max_steps=8 * lanczos_m,
         tol=1e-11,
         seed=seed,
         dense_threshold=0,
