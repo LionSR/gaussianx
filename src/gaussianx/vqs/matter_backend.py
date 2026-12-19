@@ -94,6 +94,18 @@ class EffectiveHubbardHamiltonian:
         return jnp.real(self.const_shift + e_kin + e_u + e_h + e_v)
 
     @classmethod
+    def from_hopping(cls, t_mat: Array, *, U: float | Array = 0.0) -> EffectiveHubbardHamiltonian:
+        r"""Hubbard Hamiltonian with hopping $t_{ij}$ and on-site interaction $U_i$."""
+        n = t_mat.shape[0]
+        return cls(
+            t_mat=t_mat,
+            U=jnp.asarray(U, dtype=jnp.float64),
+            h_n=jnp.zeros(n, dtype=jnp.float64),
+            V_nn=jnp.zeros((n, n), dtype=jnp.float64),
+            const_shift=jnp.asarray(0.0, dtype=jnp.float64),
+        )
+
+    @classmethod
     def from_ngsed_params(
         cls,
         lattice: PeriodicLattice,
@@ -406,8 +418,8 @@ class CouplingLayer(IntEnum):
 def hubbard_couplings(H_eff: EffectiveHubbardHamiltonian) -> Array:
     r"""Return the couplings of `H_eff` as one `(5, N, N)` array without redundant entries.
 
-    In the order of `CouplingLayer`, the layers are $\mathrm{Re}\,t$ and $\mathrm{Im}\,t$ between
-    different sites, $V_{ij}$, and the diagonal matrices of $U_i + V_{ii}$ and
+    In the order of `CouplingLayer`, the first three layers are the off-diagonal parts of
+    $\mathrm{Re}\,t$, $\mathrm{Im}\,t$ and $V$. The last two are the diagonal matrices of $U_i + V_{ii}$ and
     $h_i + t_{ii} + V_{ii}/2$, the coefficients of $n_{i\downarrow} n_{i\uparrow}$ and $n_i$.
     """
     eye = jnp.eye(H_eff.n_sites, dtype=bool)
@@ -415,7 +427,8 @@ def hubbard_couplings(H_eff: EffectiveHubbardHamiltonian) -> Array:
     t = jnp.asarray(H_eff.t_mat)
     hop = jnp.where(eye, 0.0, t)
     field = H_eff.h_n + jnp.real(jnp.diag(t)) + 0.5 * jnp.diag(V)
-    return jnp.stack([jnp.real(hop), jnp.imag(hop), V, jnp.diag(H_eff.U_vec + jnp.diag(V)), jnp.diag(field)])
+    onsite = H_eff.U_vec + jnp.diag(V)
+    return jnp.stack([jnp.real(hop), jnp.imag(hop), jnp.where(eye, 0.0, V), jnp.diag(onsite), jnp.diag(field)])
 
 
 @jax.tree_util.register_dataclass

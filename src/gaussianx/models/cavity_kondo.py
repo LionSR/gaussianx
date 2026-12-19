@@ -653,7 +653,7 @@ def singlet_orbital_seed(
 
     - `fill_mode="open_above"` (default): fills the closed Fermi sea $|n| \le n_{\mathrm{F}}$
       ($4 n_{\mathrm{F}} + 2$ paired electrons) plus one spin-singlet electron
-      $\frac{1}{\sqrt{2}}(|\downarrow\rangle - |\uparrow\rangle)$ in the lowest unfilled
+      $\frac{1}{\sqrt{2}}(|\downarrow\rangle - \sigma^x_{\mathrm{imp}} |\uparrow\rangle)$ in the lowest unfilled
       symmetric mode $\cos(k_{n_{\mathrm{F}} + 1} x)$. Gives $N_{\mathrm{fill}} = 4 n_{\mathrm{F}} + 3$
       (half-filling $M = 2 N_\Lambda + 1$ when $N_\Lambda = 2 n_{\mathrm{F}} + 1$) and
       $\sigma^x_{\mathrm{imp}} = (-1)^{2 n_{\mathrm{F}} + 1} = -1$.
@@ -700,11 +700,10 @@ def singlet_orbital_seed(
         v = sin_vecs[i]
         cols.append(np.concatenate([v, zeros_M]))
         cols.append(np.concatenate([zeros_M, v]))
-    v_s = cos_vecs[singlet_idx]
-    cols.append(np.concatenate([v_s, -v_s]) * inv_s2)
-
     n_pairs = n_cos_pairs + n_sin_pairs
     sigma_x = 1.0 if (n_pairs % 2 == 0) else -1.0
+    v_s = cos_vecs[singlet_idx]
+    cols.append(np.concatenate([v_s, -sigma_x * v_s]) * inv_s2)
     return jnp.asarray(np.column_stack(cols), dtype=dtype), sigma_x
 
 
@@ -739,9 +738,8 @@ def solve_cavity_kondo_ground(
     normalizing the objective by $\max_k |\varepsilon_k|$ so convergence tolerances are
     scale-invariant with respect to ring circumference $L$.
 
-    The gradient keeps the spin and reflection symmetries of `U_init`. From
-    :func:`singlet_orbital_seed` it can lead to a saddle point far above the ground state,
-    so the endpoint is tested and left along a direction of negative curvature.
+    The gradient keeps the spin and reflection symmetries of `U_init`, so a symmetric start can
+    lead to a saddle point. The endpoint is tested and left along a direction of negative curvature.
     """
     res, scale = _solve_orbitals(H, U_init, gtol=gtol, max_steps=max_steps, saddle_checks=2)
     U_opt = res.value

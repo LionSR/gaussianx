@@ -8,8 +8,8 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from gaussianx import fock
-from gaussianx.models import kondo_parity as kp
+from gaussianx import fock, lattice
+from gaussianx.models import cavity_kondo as ck, kondo_parity as kp
 from gaussianx.operator import Hubbard, QuadraticFermion
 from gaussianx.vqs import FermionGaussian, SpinSectorSpace
 
@@ -308,6 +308,23 @@ def test_anderson_parity_spin_symmetric_singlet_projection():
         assert -1e-9 < float(energy - E_ed) < 1e-2
         np.testing.assert_allclose(occupation, np.sum(np.abs(np.asarray(psi)) ** 2 * n_d), atol=2e-2)
         assert abs(float(occupation) - 1.0) > 0.05
+
+
+@pytest.mark.parametrize("n_pair", [2, 3])
+def test_singlet_seeds_are_singlets_in_both_parity_sectors(n_pair):
+    """The relative spin sign follows the parity of the pairs; the wrong one gives a stationary triplet."""
+    M, parity = 2 * n_pair + 1, (-1.0) ** n_pair
+    chain = lattice.open_chain_hopping(M, t=1.0)
+    orbitals, sx_cavity = ck.singlet_orbital_seed(M // 2, 1, fill_mode="open_below" if n_pair == 2 else "open_above")
+    states = [kp.kondo_singlet_seed(chain), (FermionGaussian.from_density(orbitals @ orbitals.T), sx_cavity)]
+    for state, sigma_x in states:
+        assert sigma_x == parity
+        H = kp.ParityKondoHamiltonian.create(chain, Jx=1.0, Jy=1.0, Jz=1.0, sigma_x_imp=sigma_x)
+        np.testing.assert_allclose(H.total_spin_squared(state), 0.0, atol=1e-12)
+
+    H = kp.anderson_chain(N_bath=M, eps_d=-4.0, U=8.0, V=1.2, gamma=parity)
+    seed = kp.anderson_seed(H.h_bath, gamma=parity, mix_eps=0.0)
+    np.testing.assert_allclose(H.spin_correlations(seed).sum_chi, -0.75, atol=1e-12)
 
 
 def test_lbfgs_matches_rk4():
