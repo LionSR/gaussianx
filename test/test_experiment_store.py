@@ -19,6 +19,7 @@ from gaussianx.experiment import (
     Resources,
     Run,
     cache_or_run,
+    data_root,
     digest,
     dump,
     identity,
@@ -542,3 +543,12 @@ def test_run_cli_subcommand_cli_and_module_inspector(
     cli_main(["table", "--root", str(tmp_path), "--format", "text"])
     out_text = capsys.readouterr().out
     assert run.id in out_text
+
+
+def test_data_root_follows_the_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    monkeypatch.delenv("GAUSSIANX_DATA", raising=False)
+    assert data_root("ed") == Path("runs") / "ed"
+    monkeypatch.setenv("GAUSSIANX_DATA", str(tmp_path))
+    assert data_root() == tmp_path and data_root("ed") == tmp_path / "ed"
+    with pytest.raises(ValueError):
+        data_root("../elsewhere")

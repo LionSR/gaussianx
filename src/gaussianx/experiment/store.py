@@ -17,6 +17,7 @@ preempted HPC jobs never leave truncated JSON, NumPy, or checkpoint files.
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
@@ -36,6 +37,35 @@ T = TypeVar("T")
 
 ROOT = Path("runs")
 _SLUG_SAFE_RE = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+def data_root(name: str | None = None) -> Path:
+    r"""Return the shared data directory, or its subdirectory ``name``.
+
+    The base is the directory in the environment variable ``GAUSSIANX_DATA``
+    when it is set and nonempty, and :data:`ROOT` (``runs`` in the working
+    directory) otherwise. The variable is read on every call, so a job script
+    can point several programs at one shared store, for example
+    ``data_root("ed")`` for exact-diagonalization results. Nothing is created
+    on disk.
+
+    Parameters
+    ----------
+    name : str or None, optional
+        Relative subdirectory for one kind of data, such as ``"ed"``.
+
+    Returns
+    -------
+    Path
+        ``$GAUSSIANX_DATA/<name>`` or ``runs/<name>``.
+    """
+    base = Path(os.environ.get("GAUSSIANX_DATA") or ROOT)
+    if name is None:
+        return base
+    sub = Path(name)
+    if sub.is_absolute() or ".." in sub.parts:
+        raise ValueError(f"Expected a relative subdirectory name, got {name!r}.")
+    return base / sub
 
 
 def _clean_slug(raw: str, fallback: str) -> str:
@@ -546,6 +576,7 @@ __all__ = [
     "ROOT",
     "Run",
     "cache_or_run",
+    "data_root",
     "records",
     "runs",
     "sweep",
