@@ -252,7 +252,7 @@ def build_rydberg_bath(
         With `energy_dependent=True` (O'Malley effective-range expansion
         $a(k) = a(0) - \frac{\pi}{3}\alpha k + \frac{4}{3} a(0)\alpha k^2 \ln k$), default
         $(a_T = -14.8,\, a_S = 0.627,\, \alpha = 319.2)$ yields $V_{\mathrm{mean}}$ outermost depth $-61.2\,\mathrm{kHz}$
-        and bound states $(-21.41, -13.70, -3.77)\,\mathrm{kHz}$ matching `1905.09615` App. Fig. 1
+        and bound states $(-21.41, -13.70, -3.76)\,\mathrm{kHz}$ matching `1905.09615` App. Fig. 1
         $(-21.5, -13.1, -3.8)\,\mathrm{kHz}$.
     units : str
         `"kHz"` for linear $E/h$ ($\mathrm{kHz}$, matching `1905.08523` / `1905.09615` plotted frequency
@@ -845,7 +845,8 @@ def solve_ground_state(
     before the residual reaches `tol`.
     """
     if ftol is None:
-        return GroundState(H, state0, dt=dt).solve(tol=tol, max_steps=max_steps)
+        res = GroundState(H, state0, dt=dt).solve(tol=tol, max_steps=max_steps).checked()
+        return StationaryPoint(res.value, res.steps, res.residual)
 
     dtype = state0.Delta_R.dtype
     st_f, steps, residual, converged = jax.device_get(

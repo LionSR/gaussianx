@@ -132,7 +132,7 @@ def solve_two_lead_equilibrium(
                 Gamma_f=Gf0,
                 lam=jnp.array([0.0, lp0], dtype=jnp.float64),
             )
-            cur = ah.solve_anderson_holstein_ground(H_hi, sd, tol=tol, max_steps=max_steps, raise_on_unconverged=True).state
+            cur = ah.solve_anderson_holstein_ground(H_hi, sd, tol=tol, max_steps=max_steps).checked().value
             for g_mid in (0.10, 0.065):
                 H_m = ah.anderson_holstein_chain(
                     L_lead,
@@ -146,8 +146,8 @@ def solve_two_lead_equilibrium(
                     two_leads_folded=True,
                     static_frame=static_frame,
                 )
-                cur = ah.solve_anderson_holstein_ground(H_m, cur, tol=tol, max_steps=max_steps, raise_on_unconverged=True).state
-            res_e = ah.solve_anderson_holstein_ground(H_e, cur, tol=tol, max_steps=max_steps, raise_on_unconverged=True)
+                cur = ah.solve_anderson_holstein_ground(H_m, cur, tol=tol, max_steps=max_steps).checked().value
+            res_e = ah.solve_anderson_holstein_ground(H_e, cur, tol=tol, max_steps=max_steps).checked()
         else:
             Gf0 = ah.even_channel_kondo_seed(L_lead, gamma=gam_e, mix_eps=0.04)
             lp0 = 0.0 if static_frame else 0.5 * g / omega_b
@@ -157,18 +157,18 @@ def solve_two_lead_equilibrium(
                 Gamma_f=Gf0,
                 lam=jnp.array([0.0, lp0], dtype=jnp.float64),
             )
-            res_e = ah.solve_anderson_holstein_ground(H_e, sd, tol=tol, max_steps=max_steps, raise_on_unconverged=True)
+            res_e = ah.solve_anderson_holstein_ground(H_e, sd, tol=tol, max_steps=max_steps).checked()
     else:
-        res_e = ah.solve_anderson_holstein_best_ground(H_e, branch="occ", tol=tol, max_steps=max_steps, raise_on_unconverged=True)
+        res_e = ah.solve_anderson_holstein_best_ground(H_e, branch="occ", tol=tol, max_steps=max_steps).checked()
 
-    st_e = res_e.state
+    st_e = res_e.value
     if op_pen > 0.0:
         # Relax under H_e + H_Lambda with exact integer spin targets, so t = 0 is stationary under the penalised flow.
         tu0, td0 = H_e.spin_numbers(st_e)
         H_pen = H_e.with_number_penalty(st_e, op_pen, target_n_up=float(round(float(tu0))), target_n_dn=float(round(float(td0))))
         st_e = ah.solve_anderson_holstein_ground(
-            H_pen, st_e, tol=tol, max_steps=max_steps, real_equilibrium=True, auto_static=False, raise_on_unconverged=True
-        ).state
+            H_pen, st_e, tol=tol, max_steps=max_steps, real_equilibrium=True, auto_static=False
+        ).checked().value
 
     st_2L, gam_2L = ah.unfold_even_to_two_leads(st_e, L_lead, gamma_even=gam_e)
     H_2L = ah.anderson_holstein_two_leads(
@@ -264,16 +264,16 @@ def compute_fig3_and_fig4(data_dir: Path, *, N_bath: int = 101) -> tuple[dict, d
                 H_m = kp.anderson_chain(
                     N_bath, eps_d=eps_d, U=U, V=math.sqrt(g_mid), t_0=1.0, gamma=gamma, two_leads=True
                 )
-                cur = kp.solve_parity_ground(H_m, cur, dt=0.05, tol=1e-8, max_steps=4000, raise_on_unconverged=True).state
-            res = kp.solve_parity_ground(H, cur, dt=0.05, tol=1e-8, max_steps=4000, raise_on_unconverged=True)
+                cur = kp.solve_parity_ground(H_m, cur, dt=0.05, tol=1e-8, max_steps=4000).checked().value
+            res = kp.solve_parity_ground(H, cur, dt=0.05, tol=1e-8, max_steps=4000).checked()
         else:
             sd = kp.anderson_seed(H.h_bath, f_occ=f_occ, gamma=gamma, mix_eps=0.03)
-            res = kp.solve_parity_ground(H, sd, dt=0.05, tol=1e-8, max_steps=4000, raise_on_unconverged=True)
+            res = kp.solve_parity_ground(H, sd, dt=0.05, tol=1e-8, max_steps=4000).checked()
             if tag == "a":
-                state_a = res.state
-        nd = float(H.impurity_occupancy(res.state))
-        mz = float(H.impurity_mz(res.state))
-        sc = H.spin_correlations(res.state)
+                state_a = res.value
+        nd = float(H.impurity_occupancy(res.value))
+        mz = float(H.impurity_mz(res.value))
+        sc = H.spin_correlations(res.value)
         cx, cy, cz = 0.5 * np.asarray(sc.chi_x), 0.5 * np.asarray(sc.chi_y), 0.5 * np.asarray(sc.chi_z)
         d3[f"{tag}_cx"] = cx
         d3[f"{tag}_cy"] = cy
@@ -286,7 +286,7 @@ def compute_fig3_and_fig4(data_dir: Path, *, N_bath: int = 101) -> tuple[dict, d
         )
         if do_spec:
             ts = time.perf_counter()
-            Aw = np.asarray(H.spectral_function(res.state, omega_grid, delta=0.01, t_max=300.0, n_t=3000))
+            Aw = np.asarray(H.spectral_function(res.value, omega_grid, delta=0.01, t_max=300.0, n_t=3000))
             sp_tag = "a" if tag == "b" else "b"
             d4[f"{sp_tag}_Aw"] = Aw
             d4[f"{sp_tag}_meta"] = np.array([U, Gamma, nd, float(np.trapezoid(Aw, omega_grid))], dtype=np.float64)
@@ -389,8 +389,8 @@ def compute_fig5(data_dir: Path) -> dict:
             N_k, eps_d=eps_d, U=1.0, V=V_k, omega_b=omega_b, g=float(gv), n_0=2.0, gamma=gam_k, two_leads_folded=True
         )
         sd = ah.anderson_holstein_seed(H, f_occ=0.0) if cur_st is None else cur_st
-        res = ah.solve_anderson_holstein_ground(H, sd, tol=1e-8, max_steps=600, raise_on_unconverged=True)
-        cur_st = res.state
+        res = ah.solve_anderson_holstein_ground(H, sd, tol=1e-8, max_steps=600).checked()
+        cur_st = res.value
         obs = H.observables(cur_st)
         nd_k[i] = float(obs.n_d)
         x_k[i] = float(obs.x)
@@ -402,11 +402,11 @@ def compute_fig5(data_dir: Path) -> dict:
             N_k, eps_d=eps_d, U=1.0, V=V_k, omega_b=omega_b, g=gv, n_0=2.0, gamma=gam_k, two_leads_folded=True
         )
         sd = ah.anderson_holstein_empty_seed(H) if gv > 0.7 else ah.anderson_holstein_seed(H, f_occ=0.0)
-        res = ah.solve_anderson_holstein_ground(H, sd, tol=1e-8, max_steps=600, raise_on_unconverged=True)
-        sc = H_kp_k.spin_correlations(res.state.fermions)
+        res = ah.solve_anderson_holstein_ground(H, sd, tol=1e-8, max_steps=600).checked()
+        sc = H_kp_k.spin_correlations(res.value.fermions)
         cx = 0.5 * np.asarray(sc.chi_x)[:100]
         corr_k[gv] = cx
-        print(f"  [Fig5b Kondo g={gv:.1f}] C(1)={cx[0]:+.5f}, nd={float(H.impurity_occupancy(res.state)):.4f}")
+        print(f"  [Fig5b Kondo g={gv:.1f}] C(1)={cx[0]:+.5f}, nd={float(H.impurity_occupancy(res.value)):.4f}")
 
     # (c)-(d) Double-occ regime: U=0.05, Gamma=0.04, N_bath=100 (exact published size, sharp step at g ~ 0.505!)
     t1 = time.perf_counter()
@@ -421,12 +421,12 @@ def compute_fig5(data_dir: Path) -> dict:
             N_d, eps_d=eps_d, U=0.05, V=V_d, omega_b=omega_b, g=float(gv), n_0=2.0, gamma=gam_d, two_leads_folded=True
         )
         if 0.46 <= gv <= 0.56:
-            res = ah.solve_anderson_holstein_best_ground(H, branch="both", tol=1e-8, max_steps=600, raise_on_unconverged=True)
+            res = ah.solve_anderson_holstein_best_ground(H, branch="both", tol=1e-8, max_steps=600).checked()
         elif cur_st is not None:
-            res = ah.solve_anderson_holstein_ground(H, cur_st, tol=1e-8, max_steps=600, raise_on_unconverged=True)
+            res = ah.solve_anderson_holstein_ground(H, cur_st, tol=1e-8, max_steps=600).checked()
         else:
-            res = ah.solve_anderson_holstein_best_ground(H, branch="occ", tol=1e-8, max_steps=600, raise_on_unconverged=True)
-        cur_st = res.state
+            res = ah.solve_anderson_holstein_best_ground(H, branch="occ", tol=1e-8, max_steps=600).checked()
+        cur_st = res.value
         obs = H.observables(cur_st)
         nd_d[i] = float(obs.n_d)
         x_d[i] = float(obs.x)
@@ -438,11 +438,11 @@ def compute_fig5(data_dir: Path) -> dict:
             N_d, eps_d=eps_d, U=0.05, V=V_d, omega_b=omega_b, g=gv, n_0=2.0, gamma=gam_d, two_leads_folded=True
         )
         branch = "both" if 0.45 <= gv <= 0.56 else ("empty" if gv > 0.56 else "occ")
-        res = ah.solve_anderson_holstein_best_ground(H, branch=branch, tol=1e-8, max_steps=600, raise_on_unconverged=True)
-        sc = H_kp_d.spin_correlations(res.state.fermions)
+        res = ah.solve_anderson_holstein_best_ground(H, branch=branch, tol=1e-8, max_steps=600).checked()
+        sc = H_kp_d.spin_correlations(res.value.fermions)
         cx = 0.5 * np.asarray(sc.chi_x)[:100]
         corr_d[gv] = cx
-        print(f"  [Fig5d DO g={gv:.1f}] C(1)={cx[0]:+.5f}, nd={float(H.impurity_occupancy(res.state)):.4f}")
+        print(f"  [Fig5d DO g={gv:.1f}] C(1)={cx[0]:+.5f}, nd={float(H.impurity_occupancy(res.value)):.4f}")
 
     d5 = {
         "g_kondo": g_kondo,
@@ -550,24 +550,24 @@ def compute_fig6(data_dir: Path, *, N_bath: int = 101) -> dict:
             N_bath, eps_d=eps_d, U=U, V=V, omega_b=omega_b, g=g_val, n_0=2.0, gamma=gamma, two_leads_folded=True
         )
         if g_val > 0.6:
-            res = ah.solve_anderson_holstein_ground(H, ah.anderson_holstein_empty_seed(H), tol=1e-8, max_steps=600, raise_on_unconverged=True)
+            res = ah.solve_anderson_holstein_ground(H, ah.anderson_holstein_empty_seed(H), tol=1e-8, max_steps=600).checked()
         elif U > 0.5:
             # Adiabatic continuation from Gamma=0.16 to 0.04 to guarantee pure Kondo singlet
             H_hi = ah.anderson_holstein_chain(
                 N_bath, eps_d=eps_d, U=U, V=math.sqrt(0.16), omega_b=omega_b, g=g_val, n_0=2.0, gamma=gamma, two_leads_folded=True
             )
-            cur = ah.solve_anderson_holstein_ground(H_hi, ah.anderson_holstein_seed(H_hi, f_occ=0.0), tol=1e-8, max_steps=600, raise_on_unconverged=True).state
+            cur = ah.solve_anderson_holstein_ground(H_hi, ah.anderson_holstein_seed(H_hi, f_occ=0.0), tol=1e-8, max_steps=600).checked().value
             for gm in (0.10, 0.065):
                 H_m = ah.anderson_holstein_chain(
                     N_bath, eps_d=eps_d, U=U, V=math.sqrt(gm), omega_b=omega_b, g=g_val, n_0=2.0, gamma=gamma, two_leads_folded=True
                 )
-                cur = ah.solve_anderson_holstein_ground(H_m, cur, tol=1e-8, max_steps=600, raise_on_unconverged=True).state
-            res = ah.solve_anderson_holstein_ground(H, cur, tol=1e-8, max_steps=600, raise_on_unconverged=True)
+                cur = ah.solve_anderson_holstein_ground(H_m, cur, tol=1e-8, max_steps=600).checked().value
+            res = ah.solve_anderson_holstein_ground(H, cur, tol=1e-8, max_steps=600).checked()
         else:
-            res = ah.solve_anderson_holstein_best_ground(H, branch="occ", tol=1e-8, max_steps=600, raise_on_unconverged=True)
-        obs = H.observables(res.state)
+            res = ah.solve_anderson_holstein_best_ground(H, branch="occ", tol=1e-8, max_steps=600).checked()
+        obs = H.observables(res.value)
         Aw, w_re, alpha = H.spectral_function(
-            res.state, w_grid, delta=0.01, t_max=300.0, n_t=3000, return_phonon_params=True
+            res.value, w_grid, delta=0.01, t_max=300.0, n_t=3000, return_phonon_params=True
         )
         Aw = np.asarray(Aw)
         norm = float(np.trapezoid(Aw, w_grid))

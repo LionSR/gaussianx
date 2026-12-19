@@ -58,6 +58,9 @@ Choose a task to see what the paper reports and what still needs checking. You c
 - [ ] **[Jiang & Shi (2026) · Figs. 2–6](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/jiang_2026_ngsmps/#arxiv260708176-fig-2-1d-macroscopic-phase-separation-and-luttinger-liquid-correlations)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-jiang-stripes)<br>
     **Partial** **System size** **Method** Compare the density along the chain and the charge and spin patterns on the cylinder. The 120-site chains and 48 x 4 cylinders are the paper's own method (non-Gaussian phonon frame with MPS electrons), not reference data, so they stay open. They need a block-sparse DMRG with particle-number or SU(2) symmetry first: the dense quimb backend of gaussianx.tn takes minutes per solve already for a 16-site chain at bond dimension 32.
 
+- [ ] **[Jiang & Shi (2026) · Figs. 1, 3, 9, 11](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/jiang_2026_ngsmps/#arxiv260708176-fig-9-appendix-b2-torus-benchmark-ngs-mps-vs-ngs-ed)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-jiang-gallery-converged)<br>
+    **Partial** **System size** **Method** Rerun the local gallery for Figs. 1, 3, 9(c) and 11 with the converged flag the alternating NGSMPS solver returns. Solves stopped at their iteration caps in the stored files: Fig. 1, rings at 12 and 18 of 60 open chains at 8 iterations with the energy still moving; Fig. 3, 17 of 152 points at 20; Fig. 9(c), 3 of 7 points at 35; Fig. 11, 16 of 27 solves at 18. Since 775d9e67 the multi-start also reaches lower minima than the stored ones in Figs. 3, 9(c) and 11. In Fig. 9(c) compare like with like: the main panel shows the translation-invariant branch of both the real-space and the momentum-space solver, and the lower energy of the translation-breaking state (1.2-2.6 t below NGSED on the doped tilted_8 torus) is reported beside it, not hidden. [**Partial**](https://github.com/LionSR/gaussianx/pull/246)
+
 
 ### Impurity screening and transport
 
@@ -97,11 +100,11 @@ Choose a task to see what the paper reports and what still needs checking. You c
 - [ ] **[Kraus, Lewenstein & Cirac (2013) · Table I, Fig. 2](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/kraus_hubbard/#table-i-13054577-10times-10-repulsive-hubbard-energies-and-pairing-witness-mathcalmrho)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-kraus-fsbs4-converge)<br>
     **Partial** Run after PRs 217 and 235 have landed. Rerun the three Table I points with a larger step cap, store the converged flag, and start each run from its stored state if one was saved. Then compare the converged energies with Table I.
 
-- [ ] **[Ashida et al. (2019 PRL) · Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/polarons/ashida_2019_boson_kondo/#1905-fig4)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-magnetization)<br>
-    **Partial** **Basis cutoff** Compare peak frequencies across the density and magnetic-field scans.
+- [ ] **[Ashida et al. (2019 PRL) · Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/polarons/ashida_2019_boson_kondo/#1905-fig4)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-magnetization)<br>
+    **Partial** **Basis cutoff** **Settings** The page shows the converged basis (160 modes, 4,800 grid points; 192 and 256 modes agree to within 2 kHz). The paper used 80 modes, which put the peaks off by up to 21% against the converged result. The peaks depend on the unreported penalty strength (the density law follows its schedule), and in the field scan the peak rises slowly with the field instead of following the paper's shift. Compare again once the penalty strength and the tabulated scattering potentials are known (question rydberg-spin-traces).
 
-- [ ] **[Ashida et al. (2019 PRA) · Figs. 1, 3](https://sirui-lu.com/gaussianx/benchmarks/polarons/ashida_2019_boson_kondo/#1905b-fig1)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-revivals)<br>
-    **Partial** **Basis cutoff** Repeat the scans and compare the late-time signal and peak positions at each density.
+- [ ] **[Ashida et al. (2019 PRA) · Figs. 1, 3](https://sirui-lu.com/gaussianx/benchmarks/polarons/ashida_2019_boson_kondo/#1905b-fig1)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-revivals)<br>
+    **Basis cutoff** **Settings** The page shows the converged basis (160 modes, 4,800 grid points); the paper used 80 modes, which put the precession peaks off by up to 21% against it. The revivals decay far more slowly than in the paper, also in the exact mean-field overlap. Compare again with the tabulated scattering potentials (question rydberg-spin-traces).
 
 - [ ] **[Dolgirev et al. (2021) · Fig. 3(c–f)](https://sirui-lu.com/gaussianx/benchmarks/polarons/dolgirev_qu_fermi_polaron/#2008-fig3)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-dolgirev-ramsey)<br>
      Compare the time traces and peak positions at both momenta.
