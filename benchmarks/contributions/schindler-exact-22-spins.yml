@@ -10,7 +10,7 @@ comparison: >-
   0.15 of the exact value at g = J and 0.04 at g = 2J for every size (fig5_finite_h.csv, panel
   figS1_Mx). Below g = J the GCS spin-glass susceptibility lies above our exact one by up to 18%
   at N = 22 (5.79 against 4.91 at g = 0.75J, fig2_chi_sg.csv). Fig. 2 (left) differs from the
-  paper for both methods: digitized from the arXiv PNG, the published ED at g = 0.5J is 5.51,
+  paper for both methods: digitized from the arXiv PNG (provisional until the digitizer is committed), the published ED at g = 0.5J is 5.51,
   7.51, 10.72 (ours 5.11, 7.04, 10.06) and the published GCS 5.17, 6.97, 9.92 (ours 5.59, 7.60,
   10.87) for N = 12, 16, 22, so the paper has GCS below ED where we have it above. At g = J the
   published ED lies below ours. The check schindler-exact-chi holds the open cause.
@@ -18,6 +18,7 @@ limits: >-
   19 field values, 15 of them on the published grid g/J = 0, 0.1, ..., 3, with none between 0.5J
   and J except 0.75J. At g = 0 the best of 8 classical starts (the paper uses about 10,000) misses
   the ground state in 3-30% of realizations, so the error there grows to 4.3e-3 at N = 22 where the
-  paper shows zero. At g = 0.1 and 0.25J, 42% and 34% of GCS solves stop at the 160-step cap; a
-  640-step rerun changes chi_sg by 0.0013 on average (gcs_cap_check.csv). The published
+  paper shows zero. In a check on 64 realizations at N = 12 (gcs_cap_check.csv), 42% and 34% of
+  GCS solves stop at the 160-step cap at g = 0.1 and 0.25J, and a 640-step rerun changes chi_sg by
+  0.0013 on average; the rates at N = 16 and 22 are not measured. The published
   figures give no numbers; Figs. 1 and 6 are compared by eye.
