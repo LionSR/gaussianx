@@ -198,12 +198,14 @@ class BenchmarkPagesTest(unittest.TestCase):
         page = catalog()["dispersion"]
         text = paper_page(page, "https://example.org/", "https://example.org/repo")
         blocks = text.split('<div class="fig-pair"')[1:]
-        self.assertIn("fig-paper", blocks[0])
-        self.assertNotIn("fig-calculation", blocks[0])
-        self.assertNotIn("fig-paper", blocks[1])
-        self.assertIn("fig-pair-caption", blocks[1])
-        for block in blocks[:2]:
-            self.assertIn("fig-pair-grid single", block)
+        figures = [entry["figure"] for entry in page["content"] if "figure" in entry]
+        kinds = [("paper" in fig, "calculation" in fig) for fig in figures]
+        self.assertEqual(set(kinds), {(True, False), (False, True), (True, True)})
+        for (paper, calculation), block in zip(kinds, blocks, strict=True):
+            self.assertEqual("fig-paper" in block, paper)
+            self.assertEqual("fig-calculation" in block, paper and calculation)
+            self.assertEqual("fig-pair-caption" in block, calculation and not paper)
+            self.assertEqual("fig-pair-grid single" in block, paper != calculation)
         with self.assertRaisesRegex(ValueError, "single paper image"):
             check_page(
                 {
