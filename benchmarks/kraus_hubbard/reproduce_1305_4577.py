@@ -80,7 +80,7 @@ def verify_h4_limits() -> tuple[float, float]:
 def verify_2x2_exact() -> dict[str, float]:
     """Cross-check 2x2 PBC repulsive Hubbard: exact Fock ED vs gHFT vs FSBS_4."""
     H22, _ = kh.kraus_hubbard_hamiltonian((2, 2), u=6.0, mu=-1.5, pbc=True, shifted_interaction=False)
-    e_ed = float(fock.ground_state(H22, fock.FermionFock(8)).energy)
+    e_ed = float(fock.ground_state(fock.compile_operator(H22, fock.FermionFock(8)))[0])
 
     sol_g = kh.solve_ghft_ground_state(H22, (2, 2), u=6.0, tol=1e-11, max_steps=600)
     q0 = QuartetGaussian.dimer_tiling((2, 2), n_occ_dimers=2, beta=-0.35, bog_scale=0.15)

@@ -41,8 +41,6 @@ from gaussianx.gaussian import wigner as gx_wigner
 from gaussianx.models.wigner_vmg import fock_wigner_1mode
 from gaussianx.plotting import savepdf
 
-jax.config.update("jax_enable_x64", True)
-
 HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_2103"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -1671,6 +1669,7 @@ def run_fig17(force: bool = False, cluster: bool = False):
     )
 
 
+@jax.enable_x64()
 def main():
     parser = argparse.ArgumentParser(description="Reproduce all numerical figures & Table I of arXiv:2103.05530.")
     parser.add_argument("--force", action="store_true", help="Recompute cached data files.")

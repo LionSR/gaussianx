@@ -159,9 +159,9 @@ def _rel_or_abs_errs(
     return (out[0], out[1], out[2])
 
 
+@jax.enable_x64()
 def run_qualification(*, tol: float = 1e-10) -> list[QualificationRow]:
     """Run all matrix and overlap node-qualification checks and return rows."""
-    jax.config.update("jax_enable_x64", True)
     rows: list[QualificationRow] = []
 
     for complex_ in (False, True):

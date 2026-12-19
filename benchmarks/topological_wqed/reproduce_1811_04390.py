@@ -78,7 +78,7 @@ def compute_fig2() -> dict[str, np.ndarray]:
     pop, contour = [], []
     for delta in FIG2_DELTAS:
         H = twq.build_ssh_single_excitation_hamiltonian(n_cells, 1.0, delta, [(n_cells // 2, 0, 0.0, g)], periodic=True)
-        pop.append(np.abs(np.asarray(twq.evolve_single_excitation(H, _excited(2 * n_cells + 1), ts))[:, 0]) ** 2)
+        pop.append(np.abs(np.asarray(ng.fock.evolve(H, _excited(2 * n_cells + 1), ts, dense_threshold=H.shape[0]))[:, 0]) ** 2)
         contour.append(
             [abs(twq.single_qe_contour_decomposition(0.0, delta=delta, g=g, t=float(t)).C_e) ** 2 for t in t_check]
         )
@@ -217,7 +217,7 @@ def compute_figS3() -> dict[str, np.ndarray]:
     t_check = np.array([10.0, 30.0, 100.0, 300.0, 1000.0])
     ts = np.union1d(np.logspace(1.0, 3.0, 1200), t_check)
     H = twq.build_ssh_single_excitation_hamiltonian(n_cells, 1.0, delta, [(n_cells // 2, 0, Delta, g)], periodic=True)
-    c_e = np.asarray(twq.evolve_single_excitation(H, _excited(2 * n_cells + 1), ts))[:, 0]
+    c_e = np.asarray(ng.fock.evolve(H, _excited(2 * n_cells + 1), ts, dense_threshold=H.shape[0]))[:, 0]
     energies, residues = map(np.asarray, twq.solve_single_qe_bound_states(Delta, delta=delta, g=g))
     decaying = c_e - np.exp(-1j * ts[:, None] * energies) @ residues
     contour, edge_cut = [], []
@@ -254,7 +254,7 @@ def compute_figS5() -> dict[str, np.ndarray]:
     ts = np.linspace(0.0, 2e7, 2001)
     for name, delta in (("topological", -0.3), ("trivial", 0.3)):
         H = twq.build_ssh_single_excitation_hamiltonian(n_cells, 1.0, delta, [(cell, sub, 0.0, g)])
-        prob = np.abs(np.asarray(twq.evolve_single_excitation(H, _excited(2 * n_cells + 1), ts))) ** 2
+        prob = np.abs(np.asarray(ng.fock.evolve(H, _excited(2 * n_cells + 1), ts, dense_threshold=H.shape[0]))) ** 2
         out |= {f"one_{name}_emitter": prob[:, 0], f"one_{name}_bath": prob[:, 1::2] + prob[:, 2::2]}
         if delta < 0:
             eps, g_tilde, omega_green = twq.extended_edge_green_poles_1qe(n_cells, 1.0, delta, g, cell, sub)
@@ -266,7 +266,7 @@ def compute_figS5() -> dict[str, np.ndarray]:
     ts = np.linspace(0.0, 5000.0, 5001)
     for name, delta in (("trivial", 0.3), ("topological", -0.3)):
         H = twq.build_ssh_single_excitation_hamiltonian(n_cells, 1.0, delta, [(x1, 0, 0.0, g), (x2, 1, 0.0, g)])
-        prob = np.abs(np.asarray(twq.evolve_single_excitation(H, _excited(2 * n_cells + 2), ts))) ** 2
+        prob = np.abs(np.asarray(ng.fock.evolve(H, _excited(2 * n_cells + 2), ts, dense_threshold=H.shape[0]))) ** 2
         out[f"two_{name}"] = prob[:, :2]
         midgap = np.linalg.eigvalsh(np.asarray(H))
         midgap = np.sort(np.abs(midgap[np.abs(midgap) < 0.3]))

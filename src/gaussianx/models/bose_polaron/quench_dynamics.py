@@ -26,6 +26,7 @@ trajectory is exact for any step.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 import math
 from typing import NamedTuple
 
@@ -33,7 +34,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from ... import solvers
+from ... import dynamics, fock, solvers
 from ...quadrature import QuadratureGrid
 
 
@@ -151,6 +152,20 @@ class QuenchTrajectory(NamedTuple):
     energy_drift: Array
 
 
+@partial(jax.jit, static_argnames="n_steps")
+def _coherent_path(propagator, H_q, H_p, f, n_steps):
+    """Phase, phonon number and energy deviation after each power of `propagator`, from the vacuum."""
+    n = f.shape[0]
+
+    def observe(z):
+        q, p = z[:n], z[n : 2 * n]
+        energy = 0.5 * q @ H_q @ q + 0.5 * p @ H_p @ p + f @ q
+        return z[2 * n], 0.5 * (q @ q + p @ p), jnp.abs(energy)
+
+    z0 = jnp.zeros((2 * n + 2,), dtype=f.dtype).at[-1].set(1.0)
+    return dynamics.record_path(lambda z, _: propagator @ z, z0, None, observe, length=n_steps)[1]
+
+
 def coherent_quench(
     model: BosePolaronQuenchModel,
     inv_a_ib: Array | float,
@@ -176,20 +191,8 @@ def coherent_quench(
             [jnp.zeros((1, 2 * n + 2), f.dtype)],
         ]
     )
-    step = jax.scipy.linalg.expm(generator * (t_max / n_steps))
-
-    def observe(z):
-        q, p = z[:n], z[n : 2 * n]
-        energy = 0.5 * q @ H_q @ q + 0.5 * p @ H_p @ p + f @ q
-        return z[2 * n], 0.5 * (q @ q + p @ p), jnp.abs(energy)
-
-    def advance(z, _):
-        z = step @ z
-        return z, observe(z)
-
-    z0 = jnp.zeros((2 * n + 2,), dtype=f.dtype).at[-1].set(1.0)
-    _, later = jax.lax.scan(advance, z0, None, length=n_steps)
-    phase, number, drift = (jnp.concatenate([first[None], rest]) for first, rest in zip(observe(z0), later, strict=True))
+    propagator = jax.scipy.linalg.expm(generator * (t_max / n_steps))
+    phase, number, drift = _coherent_path(propagator, H_q, H_p, f, n_steps)
     return QuenchTrajectory(
         times=jnp.linspace(0.0, t_max, n_steps + 1, dtype=f.dtype),
         overlap=jnp.exp(-1j * phase - 0.5 * number),
@@ -215,8 +218,8 @@ def chevy_levels(model: BosePolaronQuenchModel, inv_a_ib: Array | float) -> tupl
     The overlap is $S(t) = \sum_\nu \vert\langle 0\vert\nu\rangle\vert^2 e^{-iE_\nu t}$ and the spectrum is
     $A(\omega) = \sum_\nu \vert\langle 0\vert\nu\rangle\vert^2\,\delta(\omega - E_\nu)$.
     """
-    energies, vectors = jnp.linalg.eigh(chevy_hamiltonian(model, inv_a_ib))
-    return energies, vectors[0] ** 2
+    H = chevy_hamiltonian(model, inv_a_ib)
+    return fock.spectral_weights(H, jnp.zeros_like(H[0]).at[0].set(1.0))
 
 
 def chevy_quench(model: BosePolaronQuenchModel, inv_a_ib: Array | float, times: Array) -> QuenchTrajectory:
