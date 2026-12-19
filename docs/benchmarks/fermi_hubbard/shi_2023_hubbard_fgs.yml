@@ -202,6 +202,9 @@ content:
           - "`0.23234`"
           - "`0.23135`"
 
+  - text: |-
+      These $\chi = 48$ DMRG2 checkpoints are not converged to the printed digits: a rerun gave `-4.323917` (`0.106%`) at $(20, 10, 10)$, $U/t = -8$, so the relative differences move between runs by up to about 0.2 percentage points.
+
   - divider: true
 
   - section: Fig. 4 — 2D Ground-State Energy per Site
@@ -273,7 +276,7 @@ comparison:
         includes `186.4 s` for 5 DMRG2 checkpoints). Matches the [Eq. (23)][binding.eq23] two-body $E_b/t$ (`6.77033` 1D,
         `3.65323` 2D at $U=-10$; Riemannian diff `1.52e-7`) and the Hartke (2022) &
         Boll/Cocchi–Köhl (2016) optical-lattice data. The 1D error peaks against exact BA on $L = 60$ (`3.83%`
-        $\rho=1/4$, `4.34%` $\rho=1/2$ at $U=-3$; DMRG2 agrees with BA to `0.06%–0.26%` balanced) are consistent
+        $\rho=1/4$, `4.34%` $\rho=1/2$ at $U=-3$; DMRG2 agrees with BA to within 0.3% balanced) are consistent
         with the paper's ∼4%. No published FGS data are stored: Figs. 2–5, the 2D balanced
         energies and the 2D $10\times 10$ imbalanced energies (`-0.9417, -2.2327, -3.8290, -6.3225`) are
         compared with the published curves by eye only, and no AFQMC energies are stored, so Fig. 4(c–d) is not reproduced. Unrestricted FFLO FGS cuts 1D imbalanced errors
