@@ -65,7 +65,7 @@ def run_calculations(
             H0.h_bath, U, center, pi_shift_even=False, pi_shift_odd=True
         )
         # Bulk SC gap Delta(U) from J=0 converged BCS ground state:
-        res_bulk = kp.solve_parity_ground(H0, d_seed, dt=0.05, tol=1e-6, max_steps=250)
+        res_bulk = kp.solve_parity_ground(H0, d_seed, dt=0.05, tol=1e-6, max_steps=4000, raise_on_unconverged=True)
         Delta_bulk = _bulk_gap(np.asarray(H0.pairing_profile(res_bulk.state)), center)
 
         prev_d = res_bulk.state
@@ -73,8 +73,8 @@ def run_calculations(
         J_vals, dE_norm_vals = [], []
         for J in J_grid:
             H = kp.sc_kondo_chain(N_scan, U, J)
-            rd = kp.solve_parity_ground(H, prev_d, dt=0.04, tol=1e-6, max_steps=250)
-            rs = kp.solve_parity_ground(H, prev_s, dt=0.04, tol=1e-6, max_steps=250)
+            rd = kp.solve_parity_ground(H, prev_d, dt=0.04, tol=1e-6, max_steps=4000, raise_on_unconverged=True)
+            rs = kp.solve_parity_ground(H, prev_s, dt=0.04, tol=1e-6, max_steps=4000, raise_on_unconverged=True)
             prev_d, prev_s = rd.state, rs.state
 
             Ed = float(H.energy(rd.state))
@@ -147,7 +147,7 @@ def run_calculations(
             H.h_bath, U_p, c_prof, pi_shift_even=False, pi_shift_odd=True
         )
         seed = d_seed if sector == "doublet" else s_seed
-        res = kp.solve_parity_ground(H, seed, dt=0.04, tol=1e-6, max_steps=300)
+        res = kp.solve_parity_ground(H, seed, dt=0.04, tol=1e-6, max_steps=4000, raise_on_unconverged=True)
         Delta_j = np.asarray(H.pairing_profile(res.state)).real
         # Ensure canonical sign Delta_{j<0} > 0 for clear comparison with 2501 Fig. 2a
         if Delta_j[c_prof - 5] < 0.0:

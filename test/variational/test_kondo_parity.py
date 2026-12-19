@@ -485,6 +485,9 @@ def test_d4_sc_bulk_gap_solves_unreduced_bdg_gap_equation():
         h_full = jnp.kron(h1, eye) + jnp.kron(eye, h1)
         d_site = jnp.asarray(geom.orbit_to_grid(jnp.asarray(d_orb))).reshape(-1)
         np.testing.assert_allclose(bdg_gap_step(h_full, d_site, jnp.asarray(U)), d_site, atol=1e-9)
+        np.testing.assert_array_equal(kp.d4_sc_bulk_gap(geom, U, raise_on_unconverged=True), d_orb)
+        with pytest.raises(RuntimeError):
+            kp.d4_sc_bulk_gap(geom, U, n_iter=2, raise_on_unconverged=True)
 
 
 @pytest.mark.parametrize("L", [5, 17])

@@ -281,14 +281,11 @@ def bcs_gap_profile(
     h_eff = h_j - 0.5 * U * jnp.eye(h_j.shape[0], dtype=h_j.dtype)
     h_eff = 0.5 * (h_eff + h_eff.T)
     U_arr = jnp.asarray(U, dtype=h_j.dtype)
-    delta, steps, residual = solvers.fixed_point(
-        lambda d, he, u: _bdg_gap_step(he, d, u),
+    return solvers.fixed_point(
+        lambda d, he, u: bdg_gap_step(he, d, u),
         _self_consistent_bcs_gap(h_j, U),
         h_eff, U_arr, mixing=0.5, tol=tol, max_steps=max_steps,
-    )
-    if not float(residual) < tol:
-        raise RuntimeError(f"bcs_gap_profile: residual {float(residual):.3g} after {int(steps)} steps (tol {tol:.3g}).")
-    return delta
+    ).checked().value
 
 
 def _bcs_even_and_singlet_states(

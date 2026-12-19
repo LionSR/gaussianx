@@ -537,7 +537,7 @@ def _two_lead_sc_batch_worker(batch: list[tuple]) -> list[dict]:
                     C_full[N:, :N] = -0.5 * P_p
                     st_seed = FermionGaussian.from_density(jnp.asarray(C_full))
                     H_eq0 = kp.two_lead_kondo_chain(L_lead, J, J, V_bias=0.0, folded=False, sigma_x_imp=1.0)
-                    st0_u0 = kp.solve_parity_ground(H_eq0, st_seed, dt=0.05, tol=1e-7, max_steps=400).state
+                    st0_u0 = kp.solve_parity_ground(H_eq0, st_seed, dt=0.05, tol=1e-7, max_steps=4000, raise_on_unconverged=True).state
                     gs_cache[gs_key] = st0_u0.Gamma_f.astype(jnp.complex128)
                 Gf0_u0 = gs_cache[gs_key]
 
@@ -607,7 +607,7 @@ def _two_lead_sc_batch_worker(batch: list[tuple]) -> list[dict]:
                     split_index=L_lead,
                 )
                 seed = d_seed if parity_sign > 0 else s_seed
-                res_eq = kp.solve_parity_ground(H_eq, seed, dt=0.05, tol=1e-6, max_steps=260)
+                res_eq = kp.solve_parity_ground(H_eq, seed, dt=0.05, tol=1e-6, max_steps=4000, raise_on_unconverged=True)
                 st0 = res_eq.state
                 d0_prof = np.asarray(U * jnp.diagonal(st0.Gamma_f[:N, 2 * N + N :])).real
                 if d0_prof[max(2, L_lead // 2)] < 0:
@@ -1620,8 +1620,8 @@ def _fig5_u_worker(batch: list[tuple[int, float]]) -> list[dict]:
             for J in J_grid:
                 Hd = FixedParityTwoLeadSCHamiltonian.create(L_lead, U, float(J), parity_sign=1)
                 Hs = FixedParityTwoLeadSCHamiltonian.create(L_lead, U, float(J), parity_sign=-1)
-                rd = kp.solve_parity_ground(Hd, cur_d, tol=1e-6, max_steps=160)
-                rs = kp.solve_parity_ground(Hs, cur_s, tol=1e-6, max_steps=160)
+                rd = kp.solve_parity_ground(Hd, cur_d, tol=1e-6, max_steps=4000, raise_on_unconverged=True)
+                rs = kp.solve_parity_ground(Hs, cur_s, tol=1e-6, max_steps=4000, raise_on_unconverged=True)
                 cur_d, cur_s = rd.state, rs.state
                 dE.append(float(Hs.energy(rs.state)) - float(Hd.energy(rd.state)))
             jc = spectra.first_downward_zero(J_grid, np.array(dE))
@@ -1712,7 +1712,7 @@ def run_fig6(L_lead: int = 32, workers: int = 6) -> None:
     for U in [1.4, 1.8, 2.0, 2.4, 2.8]:
         H0 = kp.sc_kondo_chain(2 * L_lead + 1, U, 0.0)
         ds, _ = kp.bcs_parity_seeds(H0.h_bath, U, L_lead, pi_shift_even=False, pi_shift_odd=False)
-        rb = kp.solve_parity_ground(H0, ds, tol=1e-6, max_steps=200)
+        rb = kp.solve_parity_ground(H0, ds, tol=1e-6, max_steps=4000, raise_on_unconverged=True)
         dp = np.asarray(H0.pairing_profile(rb.state)).real
         two_delta[U] = 2.0 * float(np.mean(np.abs(dp[L_lead // 2 - 2 : L_lead // 2 + 3])))
     for U in U_scan_d:
@@ -2159,7 +2159,7 @@ def fig11_gaps(N_1d: int, size_2d: int) -> list[dict]:
     d4 = kp.build_d4_square_geometry(size_2d)
     centre = d4.grid_oid[size_2d // 2, size_2d // 2]
     for U in np.linspace(0.8, 6.2, 16):
-        rows_gap.append({"geom": "2D", "U": float(U), "Delta": float(kp.d4_sc_bulk_gap(d4, float(U))[centre])})
+        rows_gap.append({"geom": "2D", "U": float(U), "Delta": float(kp.d4_sc_bulk_gap(d4, float(U), n_iter=4000, raise_on_unconverged=True)[centre])})
     return rows_gap
 
 
