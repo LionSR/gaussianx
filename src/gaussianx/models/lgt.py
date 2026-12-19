@@ -117,28 +117,23 @@ def _solve_geodesic(
     normal_only: bool,
     tol: float = 1.0e-8,
     max_steps: int = 800,
-    alpha0: float = 0.25,
-    history: int = 6,
 ) -> LGTGroundState:
-    """Delegate pure-fermion geodesic ground-state minimization to `minimizers.fermion_cayley_bb_jit`."""
-    res = minimizers.fermion_cayley_bb_jit(
+    """Delegate pure-fermion geodesic ground-state minimization to `minimizers.minimize`."""
+    res = minimizers.minimize(
         H,
         init,
         normal_only=normal_only,
         tol=tol,
         max_steps=max_steps,
-        alpha0=alpha0,
-        history=history,
-        alpha_max=8.0,
     )
-    st = res.x
+    st = res.value
     M_chk = st.density_matrix if normal_only else st.Gamma_f
     pur = float(jnp.max(jnp.abs(M_chk @ M_chk - M_chk)))
     return LGTGroundState(
         state=st,
-        energy=float(res.value),
+        energy=float(res.objective),
         steps=int(res.steps),
-        residual=float(res.gradient),
+        residual=float(res.residual),
         purity_error=pur,
     )
 
@@ -149,13 +144,12 @@ def solve_u1_ground(
     *,
     tol: float = 1.0e-9,
     max_steps: int = 800,
-    alpha0: float = 0.25,
 ) -> LGTGroundState:
     r"""Solve for the pure Gaussian ground state of $(1+1)\mathrm{D}$ $\mathrm{U}(1)$ `Schwinger1D`."""
     st0 = u1_bare_vacuum(H.N) if init is None else init
     normal_only = float(jnp.max(jnp.abs(st0.pairing_matrix))) <= 1.0e-12
     return _solve_geodesic(
-        H, st0, normal_only=normal_only, tol=tol, max_steps=max_steps, alpha0=alpha0
+        H, st0, normal_only=normal_only, tol=tol, max_steps=max_steps
     )
 
 
@@ -165,7 +159,6 @@ def solve_su2_ground(
     *,
     tol: float = 1.0e-8,
     max_steps: int = 800,
-    alpha0: float = 0.25,
     try_both_branches: bool = False,
     seed: int = 0,
 ) -> LGTGroundState:
@@ -182,13 +175,13 @@ def solve_su2_ground(
     if init is not None:
         normal_only = float(jnp.max(jnp.abs(init.pairing_matrix))) <= 1.0e-12
         return _solve_geodesic(
-            H, init, normal_only=normal_only, tol=tol, max_steps=max_steps, alpha0=alpha0
+            H, init, normal_only=normal_only, tol=tol, max_steps=max_steps
         )
 
     if not H.has_static_charges:
         st0 = su2_bare_vacuum(H.N)
         return _solve_geodesic(
-            H, st0, normal_only=True, tol=tol, max_steps=max_steps, alpha0=alpha0
+            H, st0, normal_only=True, tol=tol, max_steps=max_steps
         )
 
     rng = np.random.default_rng(seed)
@@ -202,17 +195,17 @@ def solve_su2_ground(
 
     if not try_both_branches:
         return _solve_geodesic(
-            H, str_seed, normal_only=True, tol=tol, max_steps=max_steps, alpha0=alpha0
+            H, str_seed, normal_only=True, tol=tol, max_steps=max_steps
         )
 
     cand_str = _solve_geodesic(
-        H, str_seed, normal_only=True, tol=tol, max_steps=max_steps, alpha0=alpha0
+        H, str_seed, normal_only=True, tol=tol, max_steps=max_steps
     )
     brk_seed = su2_broken_string_seed(
         N, H.n1, H.n2, s1=float(H.s1), s2=float(H.s2), dtype=jnp.complex128
     )
     cand_brk = _solve_geodesic(
-        H, brk_seed, normal_only=True, tol=tol, max_steps=max_steps, alpha0=alpha0
+        H, brk_seed, normal_only=True, tol=tol, max_steps=max_steps
     )
     return cand_brk if cand_brk.energy < cand_str.energy else cand_str
 

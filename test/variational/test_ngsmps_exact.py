@@ -122,7 +122,7 @@ def test_phonon_natural_gradient_matches_lbfgs():
             squeezing="full",
             gauge="zero_far_field",
             phonon_solver="lbfgs",
-        )
+        ).checked().value
         res_ng = solve_ngsmps_ground(
             sys_nl,
             ed_be,
@@ -131,7 +131,7 @@ def test_phonon_natural_gradient_matches_lbfgs():
             squeezing="full",
             gauge="zero_far_field",
             phonon_solver="natural_gradient",
-        )
+        ).checked().value
 
         # Eq. (10) V_total = V_inst + V_ret identity & pullback consistency
         V_tot, V_inst, V_ret = effective_V_nn(sys_nl, res_ng.weyl)
@@ -224,10 +224,10 @@ def test_translation_invariant_phonons_agree_between_solvers():
         ed4 = vqs.ExactMatterBackend.from_sector(4, 2, 2)
         res_star_lbfgs = solve_ngsmps_ground(
             sys4, ed4, max_iter=25, tol=1e-9, translation_invariant=True, phonon_solver="lbfgs"
-        )
+        ).checked().value
         res_star_ng = solve_ngsmps_ground(
             sys4, ed4, max_iter=25, tol=1e-9, translation_invariant=True, phonon_solver="natural_gradient"
-        )
+        ).checked().value
         assert abs(res_star_ng.energy - res_star_lbfgs.energy) < 1e-7
 
         mom4 = res_star_lbfgs.moments

@@ -1,4 +1,4 @@
-"""Manifold protocol: retractions, Riemannian gradients, and transport across state families."""
+"""Manifold protocol: retractions and Riemannian gradients across state families."""
 
 import math
 
@@ -185,7 +185,7 @@ def test_ket_manifold_steps_preserve_frames_and_norms():
 
 
 def test_spin_slater_manifold_protocol_and_hubbard_ground_state():
-    """SpinSlater Manifold protocol preserves orthonormal frames and converges on Hubbard with BB/RCG/LBFGS/GroundState."""
+    """SpinSlater Manifold protocol preserves orthonormal frames and converges on Hubbard with L-BFGS/GroundState."""
     with jax.enable_x64():
         rng = np.random.default_rng(101)
         N = 4
@@ -194,7 +194,7 @@ def test_spin_slater_manifold_protocol_and_hubbard_ground_state():
         h_c_raw = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
         h_cplx = jnp.asarray(0.5 * (h_c_raw + h_c_raw.conj().T))
 
-        # Protocol checks on both real and complex frames (including directional derivative & transport).
+        # Protocol checks on both real and complex frames (including directional derivative).
         for h_mat, key_seed in ((h_real, 11), (h_cplx, 12)):
             H = operator.Hubbard(h_mat, 2.5)
             _, U = jnp.linalg.eigh(h_mat)
@@ -226,17 +226,13 @@ def test_spin_slater_manifold_protocol_and_hubbard_ground_state():
             assert_allclose(st_next.down.conj().T @ st_next.down, jnp.eye(2), atol=1e-13)
             assert_allclose(st_next.up.conj().T @ st_next.up, jnp.eye(1), atol=1e-13)
 
-            g_tr = st.transport(g_r, st_next)
-            assert_allclose(st_next.down.conj().T @ g_tr.down, jnp.zeros((2, 2)), atol=1e-13)
-            assert_allclose(st_next.up.conj().T @ g_tr.up, jnp.zeros((1, 1)), atol=1e-13)
-
         # Empty opposite spin block edge case stays clean across all protocol methods.
         empty_sl = vqs.SpinSlater(down=jnp.eye(N)[:, :2], up=jnp.empty((N, 0)))
         empty_p = empty_sl.perturb(jax.random.PRNGKey(13), scale=0.2, unitary=True)
         assert empty_p.up.shape == (N, 0)
         assert_allclose(empty_p.down.T @ empty_p.down, jnp.eye(2), atol=1e-13)
 
-        # Convergence on a 4-site Hubbard model via BB, RCG, LBFGS, and driver.GroundState.
+        # Convergence on a 4-site Hubbard model, directly and through driver.GroundState.
         H_hub = operator.Hubbard(h_real, 2.5)
         _, U_r = jnp.linalg.eigh(h_real)
         sl0 = vqs.SpinSlater(down=U_r[:, :2], up=U_r[:, :2]).perturb(
@@ -244,30 +240,17 @@ def test_spin_slater_manifold_protocol_and_hubbard_ground_state():
         )
         E_init = float(sl0.expect(H_hub))
 
-        res_bb = minimizers.minimize(
-            H_hub, sl0, solver=minimizers.RiemannianBB(tol=1e-9, max_steps=400)
-        )
-        res_rcg = minimizers.minimize(
-            H_hub, sl0, solver=minimizers.RiemannianCG(gtol=1e-9, max_steps=400)
-        )
-        res_lbfgs = minimizers.minimize(
-            H_hub, sl0, solver=minimizers.LBFGS(gtol=1e-9, max_steps=400)
-        )
-        gs_bb = driver.GroundState(
-            H_hub, sl0, solver=minimizers.RiemannianBB(tol=1e-9, max_steps=400)
-        ).solve(tol=1e-9, max_steps=400)
+        solver = minimizers.LBFGS(gtol=1e-9, max_steps=400)
+        res = minimizers.minimize(H_hub, sl0, solver=solver)
+        gs = driver.GroundState(H_hub, sl0, solver=solver).solve(tol=1e-9, max_steps=400)
 
-        for res in (res_bb, res_rcg, res_lbfgs):
-            assert bool(res.converged), f"SpinSlater solver failed: res={res.residual}"
-            assert float(res.objective) < E_init - 0.1
-            assert_allclose(res.objective, res_bb.objective, atol=1e-8)
-            assert_allclose(res.value.down.T @ res.value.down, jnp.eye(2), atol=1e-12)
-            assert_allclose(res.value.up.T @ res.value.up, jnp.eye(2), atol=1e-12)
-
-        assert_allclose(gs_bb.state.expect(H_hub), res_bb.objective, atol=1e-10)
-        assert_allclose(gs_bb.state.down.T @ gs_bb.state.down, jnp.eye(2), atol=1e-12)
-        assert_allclose(gs_bb.state.up.T @ gs_bb.state.up, jnp.eye(2), atol=1e-12)
-        assert float(H_hub.variance_components(gs_bb.state).singles) < 1e-14
+        assert res.converged
+        assert float(res.objective) < E_init - 0.1
+        assert_allclose(gs.state.expect(H_hub), res.objective, atol=1e-10)
+        for state in (res.value, gs.state):
+            assert_allclose(state.down.T @ state.down, jnp.eye(2), atol=1e-12)
+            assert_allclose(state.up.T @ state.up, jnp.eye(2), atol=1e-12)
+        assert float(H_hub.variance_components(gs.state).singles) < 1e-14
 
 
 def test_canonical_spin_slater_manifold_protocol():
@@ -300,7 +283,7 @@ def test_canonical_spin_slater_manifold_protocol():
         moved = st.retract_step(descent, 0.15)
         defects = [
             *frame_defects(st), *frame_defects(rotated), *tangent_defects(st, g),
-            *frame_defects(moved), *tangent_defects(moved, st.transport(g, moved)),
+            *frame_defects(moved),
             *(a + b for a, b in zip(jax.tree.leaves(descent), jax.tree.leaves(g), strict=True)),
         ]
         return st, g_euc, defects, st.tangent_inner(g, g), slope
@@ -314,8 +297,8 @@ def test_canonical_spin_slater_manifold_protocol():
         st.project_tangent(g_euc, real_time=True)
 
 
-def test_canonical_free_energy_minimizers_reach_the_free_fermion_value():
-    """At U = 0 every minimizer reaches the exact fixed-number free energy of free fermions."""
+def test_canonical_free_energy_minimum_is_the_free_fermion_value():
+    """At U = 0 the minimizer reaches the exact fixed-number free energy of free fermions."""
     N, T = 4, 0.8
     h = np.random.default_rng(202).normal(size=(N, N))
     h = jnp.asarray(0.5 * (h + h.T))
@@ -326,19 +309,13 @@ def test_canonical_free_energy_minimizers_reach_the_free_fermion_value():
     @jax.jit
     def relax(key):
         state = vqs.CanonicalSpinSlater.thermal_fermi_sea(h, n_dn=2, n_up=1, beta=0.3).perturb(key, scale=0.5)
-        solvers = (
-            minimizers.RiemannianBB(tol=1e-8, max_steps=600),
-            minimizers.RiemannianCG(gtol=1e-8, max_steps=600),
-            minimizers.LBFGS(gtol=1e-8, max_steps=600),
-        )
-        results = [minimizers.minimize(H, state, solver=solver, T=T) for solver in solvers]
-        return state.free_energy(H, T), results, [res.value.free_energy(H, T) for res in results]
+        res = minimizers.minimize(H, state, T=T, tol=1e-8, max_steps=600)
+        return state.free_energy(H, T), res, res.value.free_energy(H, T)
 
-    F_start, results, energies = relax(jax.random.PRNGKey(41))
+    F_start, res, F = relax(jax.random.PRNGKey(41))
     assert F_start > F_exact + 0.1
-    for res, F in zip(results, energies, strict=True):
-        assert res.converged
-        assert_allclose([res.objective, F], F_exact, atol=1e-9)
-        for V, x in ((res.value.V_dn, res.value.x_dn), (res.value.V_up, res.value.x_up)):
-            assert_allclose(V.T @ V, np.eye(N), atol=1e-12)
-            assert_allclose(jnp.mean(x), 0.0, atol=1e-13)
+    assert res.converged
+    assert_allclose([res.objective, F], F_exact, atol=1e-9)
+    for V, x in ((res.value.V_dn, res.value.x_dn), (res.value.V_up, res.value.x_up)):
+        assert_allclose(V.T @ V, np.eye(N), atol=1e-12)
+        assert_allclose(jnp.mean(x), 0.0, atol=1e-13)

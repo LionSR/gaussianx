@@ -958,3 +958,5 @@ def test_live_quspin_hubbard_and_spin_match_fock():
         e_s_ref, _ = fock.ground_state(fock.compile_operator(H_tfim, fock.SpinFock(4)))
         e_s_qs, _ = quspin_ground_state(H_tfim, kblock=0, pblock=1, zblock=1)
         np.testing.assert_allclose(e_s_qs, e_s_ref, atol=1e-10)
+    with jax.enable_x64(False):  # the result does not pass through single precision
+        np.testing.assert_allclose(quspin_ground_state(H_tfim)[0], e_s_ref, atol=1e-10)

@@ -11,6 +11,9 @@ Provides `QuadratureGrid(nodes, weights, domain)` with factory methods:
 `filon_cosine(nodes, values, t)` evaluates oscillatory cosine transforms of sampled functions, and
 `pchip_interpolate(xq, x, y)` is a `jax.jit` / `jax.vmap`-compatible shape-preserving interpolant.
 
+`sinc_dvr` and `sine_dvr` discretize derivatives on a grid symmetric about zero, and `parity_eigh`
+diagonalizes a reflection-symmetric matrix on such a grid in its even and odd blocks.
+
 Layer-0 purity: imports only stdlib, `numpy`, and `jax`.
 """
 
@@ -273,4 +276,79 @@ def pchip_interpolate(xq: Array, x: Array, y: Array) -> Array:
     )
 
 
-__all__ = ["QuadratureGrid", "filon_cosine", "pchip_interpolate"]
+def sinc_dvr(n: int, x_max: float | Array) -> tuple[Array, Array, Array]:
+    r"""Colbert–Miller sinc grid on $[-x_{\max}, x_{\max}]$: nodes, $-d^2/dx^2$ and $d/dx$.
+
+    With spacing $\Delta x$, the matrix elements are
+
+    $$
+    \Bigl(-\frac{d^2}{dx^2}\Bigr)_{ii} = \frac{\pi^2}{3 \Delta x^2}, \qquad
+    \Bigl(-\frac{d^2}{dx^2}\Bigr)_{i \ne j} = \frac{2 (-1)^{i - j}}{\Delta x^2 (i - j)^2}, \qquad
+    \Bigl(\frac{d}{dx}\Bigr)_{i \ne j} = \frac{(-1)^{i - j}}{\Delta x (i - j)}.
+    $$
+
+    The matrix of $d/dx$ is real and antisymmetric, with zero diagonal; the momentum is $-i\,d/dx$.
+    """
+    if n < 3:
+        raise ValueError(f"sinc_dvr requires n >= 3, got {n}.")
+    x = jnp.linspace(-x_max, x_max, n)
+    dx = x[1] - x[0]
+    diff = np.arange(n)[:, None] - np.arange(n)
+    gap = np.where(diff == 0, 1, diff)  # the diagonal is set separately
+    off = (-1.0) ** diff / gap
+    minus_d2 = np.where(diff == 0, np.pi**2 / 3.0, 2.0 * off / gap) / dx**2
+    return x, minus_d2, np.where(diff == 0, 0.0, off) / dx
+
+
+def sine_dvr(n: int, x_max: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    r"""Sine grid on $(-x_{\max}, x_{\max})$ with vanishing boundary values: nodes, $-d^2/dx^2$ and $d/dx$.
+
+    The particle-in-a-box functions $\phi_a(y) = \sqrt{2/L}\sin(a\pi y/L)$ have
+    $\langle\phi_a|\phi_b'\rangle = 4ab/[L(a^2 - b^2)]$ for odd $a + b$ and zero
+    otherwise. The symmetric orthogonal sine transform maps them to grid points.
+    """
+    a = np.arange(1, n + 1)
+    length = 2.0 * x_max
+    x = -x_max + a * length / (n + 1)
+    S = math.sqrt(2.0 / (n + 1)) * np.sin(np.pi * np.outer(a, a) / (n + 1))
+    odd = (a[:, None] + a[None, :]) % 2 == 1
+    gap = np.where(odd, a[:, None] ** 2 - a[None, :] ** 2, 1)
+    d1 = np.where(odd, 4.0 * np.outer(a, a) / (length * gap), 0.0)
+    return x, (S * (np.pi * a / length) ** 2) @ S, S @ d1 @ S
+
+
+def parity_bases(n: int) -> tuple[np.ndarray, np.ndarray]:
+    """Orthonormal columns spanning the even and the odd vectors on `n` points symmetric about zero."""
+    right = np.eye(n)[:, n // 2 :]
+    even = right + right[::-1]
+    odd = (right - right[::-1])[:, n % 2 :]  # an odd vector vanishes at the center
+    return even / np.linalg.norm(even, axis=0), odd / math.sqrt(2.0)
+
+
+def parity_eigh(H: Array, n_states: int) -> tuple[Array, Array]:
+    r"""Lowest eigenvalues and eigenvectors of a reflection-symmetric one-dimensional Hamiltonian.
+
+    Bound states of a symmetric well alternate in parity, so state $i$ has parity $(-1)^i$. The even
+    and odd blocks are solved separately, which keeps this order when the tunneling splitting falls
+    below floating-point precision.
+    """
+    n = H.shape[0]
+    k = min(n_states, n)
+    energies, states = jnp.zeros(k, H.dtype), jnp.zeros((n, k), H.dtype)
+    for parity, basis in enumerate(parity_bases(n)):
+        e, v = jnp.linalg.eigh(basis.T @ H @ basis)
+        count = (k + 1 - parity) // 2
+        energies = energies.at[parity::2].set(e[:count])
+        states = states.at[:, parity::2].set(basis @ v[:, :count])
+    return energies, states
+
+
+__all__ = [
+    "QuadratureGrid",
+    "filon_cosine",
+    "parity_bases",
+    "parity_eigh",
+    "pchip_interpolate",
+    "sinc_dvr",
+    "sine_dvr",
+]

@@ -153,6 +153,7 @@ def test_exact_1d_lieb_wu_bethe_ansatz_matches_fock_ed():
             (4, 2, 2, -6.0),
             (4, 1, 3, -4.0),
             (6, 3, 3, -5.0),
+            (6, 3, 3, -0.02),
         ]:
             e_ed, d_ed = _fock_hubbard_ground_state((L,), n_up=nu, n_dn=nd, U=U)
             ba = hf.exact_1d_attractive_bethe_ansatz(L, nu, nd, U)

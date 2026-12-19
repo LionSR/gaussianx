@@ -26,7 +26,6 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 import math
-from typing import TYPE_CHECKING
 
 import jax
 import jax.numpy as jnp
@@ -34,9 +33,8 @@ from jax import Array
 from jax.scipy.linalg import expm
 import numpy as np
 
-if TYPE_CHECKING:
-    from ..fock.compile import FockOperator
-    from ..fock.spaces import ProductSpace
+from .. import fock
+from ..operator.terms import OperatorSum, boson_linear_word, boson_quadratic_word, local_spin_word, product_word
 
 # ---------------------------------------------------------------------------
 # Fundamental SI constants for 171Yb+ (CODATA 2018)
@@ -513,7 +511,7 @@ class ExactRabiHubbardGroundResult:
 
     energy: float
     psi: Array
-    space: ProductSpace
+    space: fock.ProductSpace
     mode_basis: str
     sigma_z: Array
     sigma_x: Array
@@ -534,44 +532,13 @@ class ExactRabiHubbardDynamicsResult:
     entanglement_bits: Array | None
     energy: Array
     cutoff_tail: Array
-    space: ProductSpace
+    space: fock.ProductSpace
     mode_basis: str
 
 
-def _apply_spin_pauli_on_product(
-    psi_sb: Array,
-    site: int,
-    n_spins: int,
-    pauli: str,
-) -> Array:
-    """Apply Pauli X, Y, or Z on spin `site` of `(2**n_spins, D_bos)` array in $O(D)$."""
-    d_bos = psi_sb.shape[1]
-    t = psi_sb.reshape((1 << site, 2, 1 << (n_spins - 1 - site), d_bos))
-    if pauli == "Z":
-        out = jnp.stack((t[:, 0, :, :], -t[:, 1, :, :]), axis=1)
-    elif pauli == "X":
-        out = jnp.stack((t[:, 1, :, :], t[:, 0, :, :]), axis=1)
-    elif pauli == "Y":
-        out = jnp.stack((-1j * t[:, 1, :, :], 1j * t[:, 0, :, :]), axis=1)
-    else:
-        raise ValueError(f"Unknown Pauli {pauli!r}.")
-    return out.reshape(psi_sb.shape)
-
-
-def _apply_boson_mode_op(
-    psi_sb: Array,
-    mode: int,
-    cutoffs: tuple[int, ...],
-    kind: str,
-) -> Array:
-    """Apply `b`, `bd`, or `x` on bosonic `mode` of `(D_spin, prod(cutoffs))` array in $O(D)$."""
-    from ..fock.spaces import BosonFock
-
-    boson = BosonFock(1, cutoffs[mode])
-    terms = {"b": (boson.apply_b,), "bd": (boson.apply_bd,), "x": (boson.apply_b, boson.apply_bd)}[kind]
-    t = psi_sb.reshape(-1, cutoffs[mode], math.prod(cutoffs[mode + 1 :]))
-    out = jax.vmap(lambda column: sum(apply(column) for apply in terms), in_axes=-1, out_axes=-1)(t)
-    return out.reshape(psi_sb.shape)
+def _fock_space(cuts: tuple[int, ...]) -> fock.ProductSpace:
+    """All spins as the first factor, then one factor per phonon mode."""
+    return fock.ProductSpace((fock.SpinFock(len(cuts)), *(fock.BosonFock(1, c) for c in cuts)))
 
 
 def rabi_hubbard_fock_operator(
@@ -580,110 +547,46 @@ def rabi_hubbard_fock_operator(
     cutoff: int = 8,
     mode_basis: str = "local",
     mode_cutoffs: Sequence[int] | None = None,
-) -> tuple[ProductSpace, FockOperator, tuple[int, ...], Array]:
-    r"""Compile exact `gaussianx.fock.FockOperator` on `ProductSpace((SpinFock(N), BosonFock(...)))`.
+) -> tuple[fock.ProductSpace, fock.FockOperator, tuple[int, ...], Array]:
+    r"""Matrix-free Hamiltonian on the product of `SpinFock(N)` and one `BosonFock(1, cutoff)` per mode.
 
-    Supports `mode_basis="local"` (uniform per-mode `BosonFock(N, cutoff)`) and
-    `mode_basis="collective"` (either uniform `BosonFock(N, cutoff)` or heterogeneous
-    per-mode `mode_cutoffs` in the collective eigenbasis $b_k$).
+    The modes are the local ones, $a_i$, for `mode_basis="local"`, and the collective ones,
+    $b_k$ with $a_i = \sum_k V_{ik} b_k$, for `mode_basis="collective"`. `mode_cutoffs` gives each
+    mode its own number of Fock states instead of `cutoff`.
     Returns `(space, H_op, cuts, V_modes)`: the per-mode cutoffs and the orthogonal matrix
     of collective modes are the arguments `rabi_hubbard_fock_observables` needs.
     """
-    from ..fock.compile import FockOperator
-    from ..fock.spaces import BosonFock, ProductSpace, SpinFock
-
     N = system.n_sites
     if mode_basis not in ("local", "collective"):
         raise ValueError(f"mode_basis must be 'local' or 'collective', got {mode_basis!r}.")
+    cuts = (int(cutoff),) * N if mode_cutoffs is None else tuple(int(c) for c in mode_cutoffs)
+    if len(cuts) != N or min(cuts) < 2:
+        raise ValueError(f"Expected {N} mode cutoffs of at least 2, got {cuts}.")
 
-    spin_space = SpinFock(N)
-    if mode_cutoffs is not None:
-        cuts = tuple(int(c) for c in mode_cutoffs)
-        if len(cuts) != N or any(c < 2 for c in cuts):
-            raise ValueError(f"mode_cutoffs must have length {N} with entries >= 2, got {cuts}.")
-        if len(set(cuts)) == 1:
-            space = ProductSpace((spin_space, BosonFock(N, cuts[0])))
-        else:
-            space = ProductSpace((spin_space,) + tuple(BosonFock(1, c) for c in cuts))
-    else:
-        cut_int = int(cutoff)
-        if cut_int < 2:
-            raise ValueError(f"cutoff must be >= 2, got {cutoff}.")
-        cuts = (cut_int,) * N
-        space = ProductSpace((spin_space, BosonFock(N, cut_int)))
-
-    d_spin = spin_space.dim
-    d_bos = math.prod(cuts)
-    w0 = jnp.asarray(system.omega_0, dtype=jnp.float64)
+    # H = sum_i omega_0i/2 sigma_z^i + sum_kl hopping_kl b_k^dag b_l + sum_ki coupling_ki sigma_x^i x_k
     delta_k, V_modes = system.collective_modes()
-
-    # Precompute diagonal spin-z and diagonal boson occupation arrays
-    # SpinFock: ms = +0.5 - bit => sigma_z = 1 - 2 * bit
-    spin_states = np.arange(d_spin, dtype=np.int64)
-    spin_shifts = np.arange(N - 1, -1, -1, dtype=np.int64)
-    spin_bits = (spin_states[:, None] >> spin_shifts[None, :]) & 1
-    sz_diag = jnp.asarray(1.0 - 2.0 * spin_bits, dtype=jnp.float64)  # (d_spin, N)
-    e_spin_diag = sz_diag @ (0.5 * w0)  # (d_spin,)
-
-    bos_idx = np.arange(d_bos, dtype=np.int64)
-    bos_occ = jnp.asarray(
-        np.stack(np.unravel_index(bos_idx, cuts), axis=-1), dtype=jnp.float64
-    )  # (d_bos, N)
-
     if mode_basis == "local":
-        Om = jnp.asarray(system.Omega, dtype=jnp.float64)
-        g_vec = jnp.asarray(system.g, dtype=jnp.float64)
-        e_bos_diag = bos_occ @ jnp.diagonal(Om)  # (d_bos,)
-        diag_tot = e_spin_diag[:, None] + e_bos_diag[None, :]  # (d_spin, d_bos)
-        Om_off = np.asarray(Om) - np.diag(np.diag(np.asarray(Om)))
-        hop_pairs = [
-            (i, j, float(Om_off[i, j]))
-            for i in range(N)
-            for j in range(N)
-            if i != j and abs(Om_off[i, j]) > 1e-15
-        ]
-
-        def matvec(psi: Array) -> Array:
-            p = psi.reshape(d_spin, d_bos)
-            out = diag_tot.astype(p.dtype) * p
-            # Off-diagonal phonon hopping sum_{i != j} Omega_{ij} a_i^dag a_j
-            b_p = [_apply_boson_mode_op(p, j, cuts, "b") for j in range(N)]
-            for i in range(N):
-                acc = jnp.zeros_like(p)
-                has_hop = False
-                for ii, jj, val in hop_pairs:
-                    if ii == i:
-                        acc = acc + val * b_p[jj]
-                        has_hop = True
-                if has_hop:
-                    out = out + _apply_boson_mode_op(acc, i, cuts, "bd")
-            # Local spin-phonon coupling sum_i g_i sigma_x^i (a_i + a_i^dag)
-            for i in range(N):
-                gi = g_vec[i]
-                sx_p = _apply_spin_pauli_on_product(p, i, N, "X")
-                out = out + gi * _apply_boson_mode_op(sx_p, i, cuts, "x")
-            return out.reshape(-1)
-
+        hopping, coupling = np.asarray(system.Omega), jnp.diag(system.g)
     else:
-        # Collective mode basis: Omega is diagonal (delta_k), coupling is sum_{k, i} g_col[k, i] sigma_x^i x_k
-        _, _, g_col = system.to_collective_basis()
-        e_bos_diag = bos_occ @ delta_k
-        diag_tot = e_spin_diag[:, None] + e_bos_diag[None, :]
+        hopping, coupling = np.diag(delta_k), V_modes.T * system.g
 
-        def matvec(psi: Array) -> Array:
-            p = psi.reshape(d_spin, d_bos)
-            out = diag_tot.astype(p.dtype) * p
-            # Group by collective mode k: (sum_i g_col[k, i] sigma_x^i) x_k
-            sx_ps = [_apply_spin_pauli_on_product(p, i, N, "X") for i in range(N)]
-            for k in range(N):
-                comb = jnp.zeros_like(p)
-                for i in range(N):
-                    comb = comb + g_col[k, i] * sx_ps[i]
-                out = out + _apply_boson_mode_op(comb, k, cuts, "x")
-            return out.reshape(-1)
+    space = _fock_space(cuts)
+    sigma_x, _, sigma_z = space.factors[0].local_spin_ops(pauli=True, dtype=jnp.float64)
+    ladder = [mode.single_mode_ops(dtype=jnp.float64)[:2] for mode in space.factors[1:]]
 
-    H_op = FockOperator(space=space, matvec=jax.jit(matvec), dtype=jnp.complex128)
-    return space, H_op, cuts, V_modes
+    def spins(pauli: Array, coeff: Array):
+        return local_spin_word(np.arange(N)[:, None], jnp.broadcast_to(pauli, (N, 1, 2, 2)), coeff)
+
+    def term(factors: dict[int, object]):
+        return product_word(tuple(factors.get(i) for i in range(N + 1)), sector=space.sector)
+
+    terms = [term({0: spins(sigma_z, 0.5 * system.omega_0)})]
+    for k in range(N):
+        terms.append(term({0: spins(sigma_x, coupling[k]), k + 1: boson_linear_word(jnp.array([1.0, 0.0]))}))
+        terms.append(term({k + 1: boson_quadratic_word(hopping[k : k + 1, k : k + 1])}))
+    for k, l in np.argwhere(hopping - np.diag(np.diag(hopping))):
+        terms.append(hopping[k, l] * term({k + 1: ladder[k][1], l + 1: ladder[l][0]}))
+    return space, fock.compile_operator(OperatorSum(tuple(terms)), space, mode="matvec"), cuts, V_modes
 
 
 def rabi_hubbard_fock_observables(
@@ -706,60 +609,32 @@ def rabi_hubbard_fock_observables(
     function is traceable, so it serves as an observer of `fock.evolve`.
     """
     N = n_sites
-    d_spin = 1 << N
-    d_bos = math.prod(cuts)
-    p = psi.reshape(d_spin, d_bos)
-    nrm = jnp.linalg.norm(p)
-    p = p / jnp.where(nrm > 0.0, nrm, 1.0)
+    space = _fock_space(cuts)
+    spin, *modes = space.factors
+    psi = psi / jnp.linalg.norm(psi)
 
-    # Spin probabilities marginalized over bosons: P_s[s] = sum_b |p[s, b]|^2
-    prob_s = jnp.sum(jnp.abs(p) ** 2, axis=1)
-    spin_states = np.arange(d_spin, dtype=np.int64)
-    spin_shifts = np.arange(N - 1, -1, -1, dtype=np.int64)
-    spin_bits = (spin_states[:, None] >> spin_shifts[None, :]) & 1
-    sz_mat = jnp.asarray(1.0 - 2.0 * spin_bits, dtype=jnp.float64)
-    sigma_z = prob_s @ sz_mat
-
-    sx_ps = [_apply_spin_pauli_on_product(p, i, N, "X") for i in range(N)]
-    sigma_x = jnp.stack([jnp.real(jnp.vdot(p, sx_p)) for sx_p in sx_ps])
-
-    corr_xx: Array | None = None
+    rho_spin = fock.partial_trace(psi, space, (0,))
+    xs, _, zs = (jnp.stack(ops) for ops in spin.spin_ops(pauli=True))
+    sigma_x, sigma_z = (jnp.einsum("ab,iba->i", rho_spin, ops).real for ops in (xs, zs))
+    corr_xx = None
     if compute_corr:
-        sxx = jnp.stack([jnp.stack([jnp.real(jnp.vdot(a, b)) for b in sx_ps]) for a in sx_ps])
-        corr_xx = sxx - jnp.outer(sigma_x, sigma_x)
+        corr_xx = jnp.einsum("ab,ibc,jca->ij", rho_spin, xs, xs).real - jnp.outer(sigma_x, sigma_x)
 
-    # Boson 1-RDM P_mode[m, n] = <c_m^dag c_n> in active mode basis
-    b_ps = jnp.stack([_apply_boson_mode_op(p, m, cuts, "b").reshape(-1) for m in range(N)])
-    P_mode_j = b_ps.conj() @ b_ps.T
+    # <c_k^dag c_l> in the modes of `mode_basis`, then rotated to the other modes.
+    lowered = jnp.stack([space.apply_factor_op(k + 1, mode.apply_b, psi) for k, mode in enumerate(modes)])
+    one_body = lowered.conj() @ lowered.T
+    rotation = V_modes if mode_basis == "local" else V_modes.T
+    occupation = jnp.diagonal(one_body).real
+    rotated = jnp.einsum("ik,il,lk->k", rotation, one_body, rotation).real
+    n_local, n_collective = (occupation, rotated) if mode_basis == "local" else (rotated, occupation)
+    tail = jnp.max(jnp.stack([fock.partial_trace(psi, space, (k + 1,))[-1, -1].real for k in range(N)]))
 
-    if mode_basis == "local":
-        n_local = jnp.real(jnp.diagonal(P_mode_j))
-        n_collective = jnp.real(jnp.einsum("ik,il,lk->k", V_modes, P_mode_j, V_modes))
-    else:
-        n_collective = jnp.real(jnp.diagonal(P_mode_j))
-        # a_i = sum_k V_{ik} b_k => <a_i^dag a_i> = sum_{k,l} V_{ik} V_{il} <b_k^dag b_l>
-        n_local = jnp.real(jnp.einsum("ik,kl,il->i", V_modes, P_mode_j, V_modes))
-
-    # Cutoff boundary probability: max over modes of P(n_m == cut_m - 1)
-    prob_b = jnp.sum(jnp.abs(p) ** 2, axis=0).reshape(cuts)
-    tail = jnp.max(jnp.stack([jnp.sum(jnp.take(prob_b, cuts[m] - 1, axis=m)) for m in range(N)]))
-
-    ent_bits: Array | None = None
+    entropy = None
     if compute_entanglement and mode_basis == "local" and N % 2 == 0:
-        half = N // 2
-        # Left block: spins 0..half-1 and local bosons 0..half-1
-        p_t = p.reshape((2,) * N + cuts)
-        perm = tuple(range(half)) + tuple(range(N, N + half)) + tuple(range(half, N)) + tuple(range(N + half, 2 * N))
-        d_left = (1 << half) * math.prod(cuts[:half])
-        d_right = (1 << half) * math.prod(cuts[half:])
-        mat = jnp.transpose(p_t, perm).reshape(d_left, d_right)
-        svals = jnp.linalg.svd(mat, compute_uv=False)
-        p_eig = svals**2
-        mask = p_eig > 1e-15
-        safe = jnp.where(mask, p_eig, 1.0)
-        ent_bits = -jnp.sum(jnp.where(mask, p_eig * jnp.log2(safe), 0.0))
-
-    return sigma_z, sigma_x, corr_xx, n_local, n_collective, tail, ent_bits
+        sites = fock.ProductSpace((fock.SpinFock(1),) * N + tuple(modes))
+        left = (*range(N // 2), *range(N, N + N // 2))
+        entropy = fock.vn_entropy(fock.partial_trace(psi, sites, left), units="bits")
+    return sigma_z, sigma_x, corr_xx, n_local, n_collective, tail, entropy
 
 
 def exact_rabi_hubbard_fock_ground(
@@ -773,32 +648,13 @@ def exact_rabi_hubbard_fock_ground(
     tol: float = 1e-11,
 ) -> ExactRabiHubbardGroundResult:
     r"""Solve exact Rabi–Hubbard ground state via `gaussianx.fock.ground_state`."""
-    from .. import fock
-
     space, H_op, cuts, V_modes = rabi_hubbard_fock_operator(
         system, cutoff=cutoff, mode_basis=mode_basis, mode_cutoffs=mode_cutoffs
     )
-    # Initialize Lanczos near |down, ..., down> x |0, ..., 0> (lowest energy at g=0)
-    d_spin = 1 << system.n_sites
-    d_bos = math.prod(cuts)
-    v0 = np.zeros((d_spin, d_bos), dtype=np.complex128)
-    v0[d_spin - 1, 0] = 1.0  # |down>^N x |0>^N
-    rng = np.random.default_rng(42)
-    v0 += 1e-2 * rng.normal(size=v0.shape)
-    v0_j = jnp.asarray(v0.reshape(-1), dtype=jnp.complex128)
-    v0_j = v0_j / jnp.linalg.norm(v0_j)
-
-    e0, psi0 = fock.ground_state(
-        H_op,
-        v0=v0_j,
-        max_steps=max_steps,
-        tol=tol,
-        dense_threshold=dense_threshold,
-    )
+    e0, psi0 = fock.ground_state(H_op, max_steps=max_steps, tol=tol, dense_threshold=dense_threshold)
     sz, sx, cxx, n_loc, n_col, tail, _ = rabi_hubbard_fock_observables(
         psi0, system.n_sites, cuts, V_modes, mode_basis, compute_corr=True
     )
-    assert cxx is not None
     return ExactRabiHubbardGroundResult(
         energy=float(jnp.real(e0)),
         psi=psi0,
@@ -834,17 +690,12 @@ def exact_rabi_hubbard_fock_dynamics(
     collective $\langle b_k^\dagger b_k(t)\rangle$, optional bipartite entanglement
     entropy $S(t)$ in bits (`Fig. 3(b, f)`), energy, and Fock cutoff tail probability.
     """
-    from .. import fock
-
     N = system.n_sites
     space, H_op, cuts, V_modes = rabi_hubbard_fock_operator(
         system, cutoff=cutoff, mode_basis=mode_basis, mode_cutoffs=mode_cutoffs
     )
-    d_spin = 1 << N
-    d_bos = math.prod(cuts)
-    psi0 = jnp.zeros((d_spin, d_bos), dtype=jnp.complex128)
-    spin_idx = 0 if initial_spin == "up" else (d_spin - 1)
-    psi0 = psi0.at[spin_idx, 0].set(1.0).reshape(-1)
+    spin_idx = 0 if initial_spin == "up" else (1 << N) - 1
+    psi0 = jnp.zeros(space.dim, dtype=jnp.complex128).at[spin_idx * math.prod(cuts)].set(1.0)
 
     times = jnp.linspace(0.0, float(t_max), int(n_steps) + 1, dtype=jnp.float64)
 

@@ -3,7 +3,7 @@ r"""Reproduction of Ashida, Yokota, İmamoğlu & Demler, *Nonperturbative Wavegu
 Uses `gaussianx.models.waveguide_qed` (asymptotically decoupled non-Gaussian
 polaron frame, `gaussianx.fock.BosonFock`, `gaussianx.quadrature`,
 `gaussianx.minimizers.lbfgs`, `gaussianx.solvers.bracketed`, and
-`gaussianx.dynamics.gl4_step`), orchestrated via `gaussianx.experiment` typed
+`gaussianx.fock.evolve`), orchestrated via `gaussianx.experiment` typed
 `Config` / `Choice` / `Resources` / `cache_or_run` / `run_cli`.
 
 Suites
@@ -19,7 +19,7 @@ Suites
   and $N_c = 0\text{--}4$ photon-cutoff convergence across $g \in [0.1, 50]$
   (`Fig. 10 / fig_nc`).
 - `quench`: All three real-time quench protocols $d_i \to d_f$ in DSC and ESC
-  regimes (`Fig. 6(a–i) / fig_quench`) plus short-time `gl4_step` verification.
+  regimes (`Fig. 6(a–i) / fig_quench`).
 - `cutoff`: One quench protocol at a chosen photon cutoff $N_c$ with the
   matrix-free Krylov propagator, for the convergence of `Fig. 6(a–f)` in $N_c$.
   Not part of `all`; `plot` uses whichever of these runs are saved.
@@ -60,7 +60,7 @@ RUNS_ROOT = BENCH_DIR / "runs"
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from gaussianx import plotting
+from gaussianx import fock, plotting
 from gaussianx.experiment import (
     Choice,
     Config,
@@ -157,7 +157,7 @@ class SpectrumTask(WaveguideQEDTask):
 
 
 class QuenchTask(WaveguideQEDTask):
-    """Fig. 6(a-i) (fig_quench): all three DSC/ESC quench protocols + GL4 check."""
+    """Fig. 6(a-i) (fig_quench): all three DSC/ESC quench protocols."""
 
     m_dsc: int = 21  # L = 41 cavities
     m_esc: int = 11  # L = 21 cavities
@@ -634,41 +634,35 @@ def _run_quench(task: QuenchTask, run) -> dict[str, Any]:
             )
             t_map = np.linspace(0.0, pr["t_map"], task.n_map)
             t_trace = np.linspace(0.0, pr["t_trace"], task.n_trace)
-            q = wq.evolve_waveguide_quench(
+            q = wq.waveguide_quench(
                 p_i,
                 p_f,
-                jnp.concatenate([jnp.asarray(t_map), jnp.asarray(t_trace)]),
                 n_photon_cutoff=task.n_photon_cutoff,
                 alpha_cutoff=task.alpha_cutoff,
                 n_grid=161,
                 x_max=pr["x_max"],
-                integrator="exact",
             )
-            n_xt = np.asarray(q["n_x_t"])
+            H = q.hamiltonian
+            energies, weights = fock.spectral_weights(H, q.psi0)
+            n_xt = np.asarray(
+                fock.evolve(
+                    H, q.psi0, np.concatenate([t_map, t_trace]), q.occupations, dense_threshold=H.dim
+                )
+            )
             arrays |= {
-                f"x_{key}": np.asarray(q["x_sites"]),
+                f"x_{key}": np.asarray(q.x_sites),
                 f"t_map_{key}": t_map,
                 f"n_xt_{key}": n_xt[: task.n_map],
                 f"t_trace_{key}": t_trace,
-                f"n0_{key}": np.asarray(q["n_origin_t"])[task.n_map :],
-                f"e_post_{key}": np.asarray(q["post_energies"]),
-                f"w_{key}": np.asarray(q["weights"]),
+                f"n0_{key}": n_xt[task.n_map :, m - 1],
+                f"e_post_{key}": np.asarray(energies - energies[0]),
+                f"w_{key}": np.sqrt(np.asarray(weights)),
             }
-            norms[key] = float(q["initial_norm"])
+            norms[key] = float(q.initial_norm)
             traces += [
                 {"panel": "def"[ "abc".index(key)], "t": f"{t:.4f}", "n0": f"{n:.8f}"}
                 for t, n in zip(t_trace, arrays[f"n0_{key}"])
             ]
-
-        # Short-time GL4 integrator verification on protocol (a) (L=15, t in [0, 10])
-        t_gl = jnp.linspace(0.0, 10.0, 41)
-        pgl_i = wq.waveguide_qed_bath(8, g=1.2, bandwidth=0.1, v=0.5, d=0.6)
-        pgl_f = wq.waveguide_qed_bath(8, g=1.2, bandwidth=0.1, v=0.5, d=0.87)
-        kw = dict(n_photon_cutoff=2, alpha_cutoff=8, n_grid=101)
-        q_gl_ex = wq.evolve_waveguide_quench(pgl_i, pgl_f, t_gl, integrator="exact", **kw)
-        q_gl_4 = wq.evolve_waveguide_quench(
-            pgl_i, pgl_f, t_gl, integrator="gl4", substeps=8, **kw
-        )
 
     wall_s = time.perf_counter() - t0
     run.save_arrays(arrays)
@@ -686,9 +680,6 @@ def _run_quench(task: QuenchTask, run) -> dict[str, Any]:
         ],
         "initial_norm_abc": [norms[k] for k in "abc"],
         "ladder_spacing_c": float(top[1] - top[0]),
-        "gl4_max_err": float(jnp.max(jnp.abs(q_gl_4["n_x_t"] - q_gl_ex["n_x_t"]))),
-        "gl4_energy_drift": float(q_gl_4["energy_drift"]),
-        "gl4_norm_drift": float(q_gl_4["norm_drift"]),
     }
 
 
@@ -718,31 +709,33 @@ def _run_quench_cutoff(task: QuenchCutoffTask, run) -> dict[str, Any]:
             wq.waveguide_qed_bath(m, g=pr["g"], bandwidth=pr["J"], v=pr["v"], d=d)
             for d in (pr["d_i"], pr["d_f"])
         )
-        q = wq.evolve_waveguide_quench(
+        q = wq.waveguide_quench(
             p_i,
             p_f,
-            jnp.asarray(times),
             n_photon_cutoff=task.n_photon_cutoff,
             alpha_cutoff=task.alpha_cutoff,
             n_grid=161,
             x_max=pr["x_max"],
-            integrator="krylov",
-            substeps=1,
-            krylov_dim=task.krylov_dim,
         )
-        q = jax.tree.map(np.asarray, q)
+
+        def observe(psi):
+            return q.occupations(psi), jnp.vdot(psi, q.hamiltonian(psi)).real, jnp.vdot(psi, psi).real
+
+        n_xt, energy, norm = jax.tree.map(
+            np.asarray,
+            fock.evolve(q.hamiltonian, q.psi0, times, observe, m=task.krylov_dim, dense_threshold=0),
+        )
     wall_s = time.perf_counter() - t0
-    run.save_arrays({"times": times, "x": q["x_sites"], "n_xt": q["n_x_t"]})
+    run.save_arrays({"times": times, "x": np.asarray(q.x_sites), "n_xt": n_xt})
     return {
         "wall_s": round(wall_s, 3),
         "peak_rss_mb": round(_peak_rss_mb(), 1),
         "hardware": _hardware_label(),
         "steps": len(times) - 1,
-        "n0_t0": float(q["n_origin_t"][0]),
-        "initial_norm": float(q["initial_norm"]),
-        "ground_residual": float(q["ground_residual"]),
-        "energy_drift": float(q["energy_drift"]),
-        "norm_drift": float(q["norm_drift"]),
+        "n0_t0": float(n_xt[0, m - 1]),
+        "initial_norm": float(q.initial_norm),
+        "energy_drift": float(np.abs(energy - energy[0]).max()),
+        "norm_drift": float(np.abs(norm - 1.0).max()),
     }
 
 

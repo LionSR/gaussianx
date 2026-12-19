@@ -62,119 +62,21 @@ def gaussian_attraction_mug(inv_a_over_Lg: float | np.ndarray) -> float | np.nda
 
 
 def _scaled_mod_sph_bessel(l_max: int, z: np.ndarray) -> np.ndarray:
-    r"""Compute overflow-free $e^{-z} i_\ell(z)$ for $\ell = 0, \dots, \ell_{\max}$ and $z \ge 0$."""
-    z_arr = np.asarray(z, dtype=np.float64)
-    shape = z_arr.shape
-    zf = z_arr.ravel()
-    out = np.zeros((l_max + 1, zf.size), dtype=np.float64)
+    r"""Scaled modified spherical Bessel functions $e^{-z} i_\ell(z)$ for $\ell = 0, \dots, \ell_{\max}$ and $z > 0$."""
+    from scipy.special import ive
 
-    small = zf < 1e-3
-    if np.any(small):
-        zs = zf[small]
-        ez = np.exp(-zs)
-        for l_idx in range(l_max + 1):
-            dfac = 1.0
-            for odd in range(1, 2 * l_idx + 2, 2):
-                dfac *= odd
-            t1 = zs * zs / (2.0 * (2 * l_idx + 3))
-            t2 = t1 * zs * zs / (4.0 * (2 * l_idx + 5))
-            out[l_idx, small] = ez * (zs**l_idx / dfac) * (1.0 + t1 + t2)
-
-    big = ~small
-    if np.any(big):
-        zb = zf[big]
-        idx_big = np.where(big)[0]
-        huge = zb > max(60.0, 8.0 * l_max)
-        mod = ~huge
-        if np.any(mod):
-            zm = zb[mod]
-            l_start = l_max + 45 + int(2.0 * math.sqrt(float(np.max(zm))))
-            ip1 = np.zeros_like(zm)
-            ic = np.full_like(zm, 1e-200)
-            buf = np.zeros((l_max + 1, zm.size), dtype=np.float64)
-            for l_idx in range(l_start, 0, -1):
-                im1 = ip1 + ((2 * l_idx + 1) / zm) * ic
-                if np.max(np.abs(im1)) > 1e100:
-                    sc = np.where(np.abs(im1) > 1e50, np.abs(im1), 1.0)
-                    im1 /= sc
-                    ic /= sc
-                    buf /= sc[None, :]
-                if l_idx - 1 <= l_max:
-                    buf[l_idx - 1] = im1
-                ip1, ic = ic, im1
-            if l_max == 0:
-                buf[0] = ic
-            ratio = (-np.expm1(-2.0 * zm) / (2.0 * zm)) / buf[0]
-            buf *= ratio[None, :]
-            out[:, idx_big[mod]] = buf
-        if np.any(huge):
-            zh = zb[huge]
-            e2z = np.exp(-2.0 * zh)
-            i0 = (1.0 - e2z) / (2.0 * zh)
-            out[0, idx_big[huge]] = i0
-            if l_max >= 1:
-                i1 = ((zh - 1.0) + (zh + 1.0) * e2z) / (2.0 * zh * zh)
-                out[1, idx_big[huge]] = i1
-                im1, ic = i0, i1
-                for l_idx in range(1, l_max):
-                    ip1 = im1 - ((2 * l_idx + 1) / zh) * ic
-                    out[l_idx + 1, idx_big[huge]] = ip1
-                    im1, ic = ic, ip1
-    return out.reshape((l_max + 1,) + shape)
+    return np.sqrt(0.5 * math.pi / z) * ive(_orders(l_max, z) + 0.5, z)
 
 
 def spherical_bessel_j(l_max: int, x: np.ndarray) -> np.ndarray:
-    r"""Spherical Bessel functions $j_\ell(x)$ for $\ell = 0, \dots, \ell_{\max}$ and $x \ge 0$, of shape `(l_max + 1, *x.shape)`.
+    r"""Spherical Bessel functions $j_\ell(x)$ for $\ell = 0, \dots, \ell_{\max}$, of shape `(l_max + 1, *x.shape)`."""
+    from scipy.special import spherical_jn
 
-    Uses downward recurrence at small arguments and upward recurrence elsewhere, where
-    each is stable.
-    """
-    x_arr = np.asarray(x, dtype=np.float64)
-    shape = x_arr.shape
-    xf = x_arr.ravel()
-    out = np.zeros((l_max + 1, xf.size), dtype=np.float64)
+    return spherical_jn(_orders(l_max, x), x)
 
-    small = xf < max(2.0, 1.5 * l_max)
-    if np.any(small):
-        xs = xf[small]
-        zero = xs < 1e-12
-        nz = ~zero
-        idx_s = np.where(small)[0]
-        out[0, idx_s[zero]] = 1.0
-        if np.any(nz):
-            xnz = xs[nz]
-            l_start = l_max + 30
-            jp1 = np.zeros_like(xnz)
-            jc = np.full_like(xnz, 1e-200)
-            buf = np.zeros((l_max + 1, xnz.size), dtype=np.float64)
-            for l_idx in range(l_start, 0, -1):
-                jm1 = ((2 * l_idx + 1) / xnz) * jc - jp1
-                if np.max(np.abs(jm1)) > 1e100:
-                    sc = np.where(np.abs(jm1) > 1e50, np.abs(jm1), 1.0)
-                    jm1 /= sc
-                    jc /= sc
-                    buf /= sc[None, :]
-                if l_idx - 1 <= l_max:
-                    buf[l_idx - 1] = jm1
-                jp1, jc = jc, jm1
-            j0_ex = np.sin(xnz) / xnz
-            buf *= (j0_ex / buf[0])[None, :]
-            out[:, idx_s[nz]] = buf
 
-    big = ~small
-    if np.any(big):
-        xb = xf[big]
-        j0 = np.sin(xb) / xb
-        out[0, big] = j0
-        if l_max >= 1:
-            j1 = (np.sin(xb) / xb - np.cos(xb)) / xb
-            out[1, big] = j1
-            jm1, jc = j0, j1
-            for l_idx in range(1, l_max):
-                jp1 = ((2 * l_idx + 1) / xb) * jc - jm1
-                out[l_idx + 1, big] = jp1
-                jm1, jc = jc, jp1
-    return out.reshape((l_max + 1,) + shape)
+def _orders(l_max: int, x: np.ndarray) -> np.ndarray:
+    return np.arange(l_max + 1).reshape((-1,) + (1,) * np.ndim(x))
 
 
 def _wigner3j_000_sq(l1: int, l2: int, L: int) -> float:
@@ -257,12 +159,14 @@ def spherical_bessel_transform_alias_free(
     ndarray
         Real-space transform $\psi_\ell(r)$ of shape `(Nr,)` (for 1D `vec`) or `(Nr, m)`.
     """
+    from scipy.special import spherical_jn
+
     k_np, w_np = np.asarray(k, dtype=np.float64), np.asarray(w, dtype=np.float64)
     r_np, v_np = np.asarray(r_eval, dtype=np.float64), np.asarray(vec, dtype=np.float64)
     lam = float(np.sum(w_np)) if cutoff is None else float(cutoff)
     k_dense, wk = _dense_hankel_grid(lam, n_ir, n_uv)
     V_dense = _pchip_amplitudes(k_np, w_np, v_np.reshape((k_np.size, -1)), lam, k_dense)
-    out = (spherical_bessel_j(int(l), np.outer(r_np, k_dense))[int(l)] * wk) @ V_dense
+    out = (spherical_jn(int(l), np.outer(r_np, k_dense)) * wk) @ V_dense
     return out.reshape(r_np.shape + v_np.shape[1:])
 
 

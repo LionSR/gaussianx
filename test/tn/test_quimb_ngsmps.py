@@ -30,7 +30,7 @@ def test_quimb_ground_state_ngsmps_2x2_with_peierls():
         A_vec = jnp.array([0.23, -0.17], dtype=jnp.float64)
 
         ed_be = ExactMatterBackend.from_sector(lat.n_sites, 2, 2)
-        st_ed = solve_ngsed_ground(lat, 2, 2, U=U_val, omega=om_val, g=g_val, A_vec=A_vec, tol=1e-12, backend=ed_be)
+        st_ed = solve_ngsed_ground(lat, 2, 2, U=U_val, omega=om_val, g=g_val, A_vec=A_vec, tol=1e-12, backend=ed_be).checked().value
         obs_ed = ngsed_observables(lat, st_ed, U=U_val, omega=om_val, g=g_val, A_vec=A_vec, backend=ed_be)
 
         mps_be = QuimbMPSBackend(
@@ -51,7 +51,7 @@ def test_quimb_ground_state_ngsmps_2x2_with_peierls():
         )
         st_mps = solve_ngsed_ground(
             lat, 2, 2, U=U_val, omega=om_val, g=g_val, A_vec=A_vec, tol=1e-11, backend=mps_be
-        )
+        ).checked().value
         obs_mps = ngsed_observables(
             lat, st_mps, U=U_val, omega=om_val, g=g_val, A_vec=A_vec, backend=mps_be
         )
@@ -74,7 +74,7 @@ def test_quimb_ground_state_ngsmps_tilted_8():
         U_val, om_val, g_val = 2.0, 2.0, 1.4
 
         ed_be = ExactMatterBackend.from_sector(lat.n_sites, 3, 3)
-        st_ed = solve_ngsed_ground(lat, 3, 3, U=U_val, omega=om_val, g=g_val, tol=1e-11, backend=ed_be)
+        st_ed = solve_ngsed_ground(lat, 3, 3, U=U_val, omega=om_val, g=g_val, tol=1e-11, backend=ed_be).checked().value
         obs_ed = ngsed_observables(lat, st_ed, U=U_val, omega=om_val, g=g_val, backend=ed_be)
 
         mps_be = QuimbMPSBackend(
@@ -95,7 +95,7 @@ def test_quimb_ground_state_ngsmps_tilted_8():
         )
         st_mps = solve_ngsed_ground(
             lat, 3, 3, U=U_val, omega=om_val, g=g_val, tol=1e-10, multi_start=False, backend=mps_be
-        )
+        ).checked().value
         obs_mps = ngsed_observables(lat, st_mps, U=U_val, omega=om_val, g=g_val, backend=mps_be)
 
         assert abs(float(obs_mps["E"]) - float(obs_ed["E"])) < 1e-8
@@ -141,10 +141,10 @@ def test_quimb_realspace_inhomogeneous_2x4_cylinder():
 
         res_ed = solve_ngsmps_realspace_ground(
             t_bare, U_val, g_val, om_val, ed_be, max_iter=35, tol=1e-10, squeezing="diagonal", multi_start=False
-        )
+        ).checked().value
         res_mps = solve_ngsmps_realspace_ground(
             t_bare, U_val, g_val, om_val, mps_be, max_iter=35, tol=1e-9, squeezing="diagonal", multi_start=False
-        )
+        ).checked().value
 
         assert abs(res_mps.energy - res_ed.energy) < 1e-8
         var_dn, var_up = mps_be.number_variance(res_mps.matter_state)
@@ -187,7 +187,7 @@ def test_quimb_tdvp_and_td_ngsmps_2x2():
         ed_be = ExactMatterBackend.from_sector(lat.n_sites, 2, 2, krylov_m=20)
 
         # 1. Standalone 2-site TDVP step with complex Peierls flux matches ExactKet.krylov_step to < 1e-12
-        st_hub_ed = solve_ngsed_ground(lat, 2, 2, U=U_val, omega=om_val, g=0.0, tol=1e-12, backend=ed_be)
+        st_hub_ed = solve_ngsed_ground(lat, 2, 2, U=U_val, omega=om_val, g=0.0, tol=1e-12, backend=ed_be).checked().value
         params_t = effective_hamiltonian_params(
             lat,
             jnp.array([0.5, 0.2, -0.1, 0.2]),

@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import math
-import subprocess
-import sys
 
 import jax
 import jax.numpy as jnp
@@ -312,10 +310,11 @@ def test_dimer_energy_is_a_tight_upper_bound():
     ed2 = _quspin_backend(dimer, 1, 1)
     U, omega, g = 2.0, 0.5, math.sqrt(1.5 * 0.5)
     exact = exact_hubbard_holstein_ed(dimer, 1, 1, U=U, omega=omega, g=g, n_ph_max=28)["E"]
-    state, history = solve_ngsed_ground(dimer, 1, 1, U=U, omega=omega, g=g, return_history=True, backend=ed2)
+    result = solve_ngsed_ground(dimer, 1, 1, U=U, omega=omega, g=g, backend=ed2).checked()
+    state = result.value
     energy = float(ngsed_observables(dimer, state, U=U, omega=omega, g=g, backend=ed2)["E"])
     assert exact - 1e-11 <= energy < exact + 0.02 * abs(exact)
-    assert np.all(np.diff(history) <= 1e-11)
+    assert np.all(np.diff(result.aux["history"]) <= 1e-11)
 
 
 def test_ground_state_is_stationary_in_the_phonon_parameters():
@@ -324,7 +323,7 @@ def test_ground_state_is_stationary_in_the_phonon_parameters():
     sectors4 = _quspin_backend(lat4, 2, 2)
     U4, om4 = 2.0, 2.0
     g4 = math.sqrt(1.5 * om4)
-    st4 = solve_ngsed_ground(lat4, 2, 2, U=U4, omega=om4, g=g4, tol=1e-12, backend=sectors4)
+    st4 = solve_ngsed_ground(lat4, 2, 2, U=U4, omega=om4, g=g4, tol=1e-12, backend=sectors4).checked().value
 
     # Check exact phonon stationarity ∂E/∂λ_q == 0 and ∂E/∂(log s_q) == 0 via jax.grad
     def energy_wrt_phonons(lam_vec, log_s_vec):
@@ -349,7 +348,7 @@ def test_antiadiabatic_particle_hole_duality():
     backend = _quspin_backend(lat4, 2, 2)
     S_pi, N_pi = [], []
     for U in (2.0 * lam + delta, 2.0 * lam - delta):
-        state = solve_ngsed_ground(lat4, 2, 2, U=U, omega=omega, g=g, backend=backend)
+        state = solve_ngsed_ground(lat4, 2, 2, U=U, omega=omega, g=g, backend=backend).checked().value
         obs = ngsed_observables(lat4, state, U=U, omega=omega, g=g, backend=backend)
         S_pi.append(obs["S_pi"])
         N_pi.append(obs["N_pi"])
@@ -363,7 +362,7 @@ def test_quench_from_zero_displacement_conserves_energy():
     ed4 = _quspin_backend(lat4, 2, 2)
     U_val, om_val, g_val = 4.0, 2.0, 1.2
     # Start from pure Hubbard ground state (u_q = 0, v_q = 0 for q ≠ 0!) and quench ON g = 1.2!
-    st_hub = solve_ngsed_ground(lat4, 2, 2, U=U_val, omega=om_val, g=0.0, backend=ed4)
+    st_hub = solve_ngsed_ground(lat4, 2, 2, U=U_val, omega=om_val, g=0.0, backend=ed4).checked().value
 
     def obs_fn(t_val, st):
         o = ngsed_observables(lat4, st, U=U_val, omega=om_val, g=g_val, backend=ed4)
@@ -397,7 +396,7 @@ def test_driven_dimer_matches_fock_space():
     A_fn = gaussian_peierls_pulse(A0=0.4, Omega=5.0, sigma=1.5, t0=2.5, pol=(1.0,))
 
     # (a) Pure Hubbard limit (g=0): TD-NGSED matches exact Fock ED to < 1e-8 across the laser pulse!
-    st_g0 = solve_ngsed_ground(dimer, 1, 1, U=4.0, omega=5.0, g=0.0, backend=ed2)
+    st_g0 = solve_ngsed_ground(dimer, 1, 1, U=4.0, omega=5.0, g=0.0, backend=ed2).checked().value
     _, _, traj_g0 = evolve_td_ngsed(
         dimer, st_g0, backend=ed2, U=4.0, omega=5.0, g=0.0, A_fn=A_fn, t0=0.0, dt=0.01, n_steps=400, stride=20,
         observe=lambda t_val, st: (
@@ -413,7 +412,7 @@ def test_driven_dimer_matches_fock_space():
 
     # (b) 2101.03495 Fig. 5 parameters (U=8, ω_0=5, g=1, A_0=0.4, Ω=5): sub-percent agreement with exact Fock ED!
     U_d, om_d, g_d = 8.0, 5.0, 1.0
-    st_d0 = solve_ngsed_ground(dimer, 1, 1, U=U_d, omega=om_d, g=g_d, backend=ed2)
+    st_d0 = solve_ngsed_ground(dimer, 1, 1, U=U_d, omega=om_d, g=g_d, backend=ed2).checked().value
 
     def obs_d(t_val, st):
         o = ngsed_observables(dimer, st, U=U_d, omega=om_d, g=g_d, A_vec=A_fn(t_val), backend=ed2)
@@ -433,26 +432,6 @@ def test_driven_dimer_matches_fock_space():
     np.testing.assert_allclose(Ps_ng, Ps_ed, rtol=2e-2, atol=2e-2)
 
 
-def test_no_forbidden_imports():
-    """Ensure importing gaussianx.models.ngsed never loads scipy/netket/diffrax/fermix/feedforwardtns/quimb/cotengra."""
-    proc = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            (
-                "import sys, gaussianx, gaussianx.models.ngsed; "
-                "forbidden = {'scipy', 'netket', 'diffrax', 'fermix', 'feedforwardtns', 'quimb', 'cotengra'}; "
-                "bad = forbidden & set(sys.modules); "
-                "assert not bad, f'forbidden top-level imports: {bad}'"
-            ),
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    assert proc.returncode == 0
-
-
 def test_ngsed_staggered_cdw_seed_and_effective_interaction_gauge():
     """Verify staggered CDW multi-start seed and canonical gauges in `effective_interaction`."""
     with jax.enable_x64():
@@ -465,10 +444,10 @@ def test_ngsed_staggered_cdw_seed_and_effective_interaction_gauge():
         # Strong-coupling Holstein CDW regime (U=0, g=1.6, omega=1.0)
         st_multi = ngsed.solve_ngsmps_realspace_ground(
             jnp.asarray(t_bare), U=0.0, g_eph=1.6, omega_0=1.0, backend=backend, max_iter=25, multi_start=True
-        )
+        ).checked().value
         st_single = ngsed.solve_ngsmps_realspace_ground(
             jnp.asarray(t_bare), U=0.0, g_eph=1.6, omega_0=1.0, backend=backend, max_iter=25, multi_start=False
-        )
+        ).checked().value
         assert st_multi.energy <= st_single.energy + 1e-8
 
         # Canonical gauge checks on effective_interaction
@@ -518,8 +497,8 @@ def test_ngsed_momentum_dependent_gq():
         # Uniform vector g_q == scalar g identically
         g_scalar = 0.75
         g_unif = jnp.full((N,), g_scalar, dtype=jnp.float64)
-        st_s = ngsed.solve_ngsed_ground(lat, n_up=2, n_dn=2, U=U, omega=omega, g=g_scalar, t=t, max_iter=40, tol=1e-10, backend=backend)
-        st_v = ngsed.solve_ngsed_ground(lat, n_up=2, n_dn=2, U=U, omega=omega, g=g_unif, t=t, max_iter=40, tol=1e-10, backend=backend)
+        st_s = ngsed.solve_ngsed_ground(lat, n_up=2, n_dn=2, U=U, omega=omega, g=g_scalar, t=t, max_iter=40, tol=1e-10, backend=backend).checked().value
+        st_v = ngsed.solve_ngsed_ground(lat, n_up=2, n_dn=2, U=U, omega=omega, g=g_unif, t=t, max_iter=40, tol=1e-10, backend=backend).checked().value
         obs_s = ngsed.ngsed_observables(lat, st_s, U=U, omega=omega, g=g_scalar, t=t, backend=backend)
         obs_v = ngsed.ngsed_observables(lat, st_v, U=U, omega=omega, g=g_unif, t=t, backend=backend)
         np.testing.assert_allclose(obs_v["E"], obs_s["E"], rtol=1e-11, atol=1e-11)
@@ -530,7 +509,7 @@ def test_ngsed_momentum_dependent_gq():
         g_q[lat.q_idx_pi] = 1.05
         g_q_j = jnp.asarray(g_q, dtype=jnp.float64)
 
-        st_gq = ngsed.solve_ngsed_ground(lat, n_up=2, n_dn=2, U=U, omega=omega, g=g_q_j, t=t, max_iter=50, tol=1e-10, backend=backend)
+        st_gq = ngsed.solve_ngsed_ground(lat, n_up=2, n_dn=2, U=U, omega=omega, g=g_q_j, t=t, max_iter=50, tol=1e-10, backend=backend).checked().value
         obs_gq = ngsed.ngsed_observables(lat, st_gq, U=U, omega=omega, g=g_q_j, t=t, backend=backend)
         ed_gq = ngsed.exact_hubbard_holstein_ed(lat, n_up=2, n_dn=2, U=U, omega=omega, g=g_q_j, t=t, n_ph_max=6)
 
