@@ -220,10 +220,11 @@ content:
         caption: |-
           Spectral functions for (a) Density variation $\hat{V}_{\mathrm{density}}^{(k)}$ and (b) Lattice modulation $\hat{V}_{\mathrm{lattice}}^{(k)}$ across 1D ($N = 501$), 2D ($101^2$), and 3D ($41^3$) at $U = 0.1$ and $U = 1.0$, with logarithmic fixed-$k$ slices in the left column of each panel.
       calculation:
+        label: Saved spectra at U = 0.1 · U = 1 panels unverified
         image: guaita_2019_bose_hubbard/repro_fig5_spectral_functions.webp
         alt: gaussianx Fig. 5 Spectral Functions
       result: |-
-        We compute the density and kinetic spectral weights on 1D ($N=501$), 2D ($101^2$) and 3D ($41^3$) lattices. The [saved slices](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig5_slices.csv) and [driver](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/dispersion_and_spectra.py#L296-L323) cover $U=0.1$. The archive lacks a corresponding $U=1$ run. We use frequency broadening in place of the paper’s binning. The map widths are $0.08,0.12,0.18$ in order of increasing dimension. We normalize $\hat{n}_k=N^{-1/2}\sum_r e^{ik\cdot r}\hat{b}_r^\dagger\hat{b}_r$. Omitting $N^{-1/2}$ as in Eqs. [(20)][eq20] and [(21)][eq21] multiplies the weight by $N$.
+        We compute the density and kinetic spectral weights on 1D ($N=501$), 2D ($101^2$) and 3D ($41^3$) lattices. The [saved slices](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig5_slices.csv) and [driver](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/dispersion_and_spectra.py#L296-L323) cover $U=0.1$. The $U=1$ panels in the local image are unverified. The archive lacks both the data and the generating code for them. We use frequency broadening in place of the paper’s binning. The map widths are $0.08,0.12,0.18$ in order of increasing dimension. We normalize $\hat{n}_k=N^{-1/2}\sum_r e^{ik\cdot r}\hat{b}_r^\dagger\hat{b}_r$. Omitting $N^{-1/2}$ as in Eqs. [(20)][eq20] and [(21)][eq21] multiplies the weight by $N$.
 
   - section: Figure 6 — Density variation versus lattice modulation at $k = 0$ and the Ward identity
 
@@ -303,7 +304,7 @@ content:
         image: guaita_2019_bose_hubbard/repro_fig11_iterated_bogoliubov.webp
         alt: gaussianx Fig. 11 Iterated Bogoliubov
       result: |-
-        At $N = 501$, we overlay the [self-consistent](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig11_iterated_bogoliubov.csv) Gaussian quasiparticle dispersion $\mathcal{E}_k^g$ (`st.E_k`) and its 2-particle band (purple hatched) onto the Gaussian TDVP spectrum. The dispersion $\mathcal{E}_k^g$ is gapped ($\mathcal{E}_0^g = 1.5548$, $\mathcal{E}_\pi^g = 6.1309$) and defines the pair band $[\min_q(\mathcal{E}_q^g + \mathcal{E}_{k-q}^g), \max_q(\mathcal{E}_q^g + \mathcal{E}_{k-q}^g)]$. The TDVP spectrum contains the Goldstone mode ($\omega_G(0) = 0$, $\omega_G(\pi) = 5.5719$), the continuum, and the upper doublon mode ($\omega_D(0) = 12.4810$, $\omega_D(\pi) = 9.7023$). In the thermodynamic limit, the rank-4 TDVP interaction kernel leaves the essential 2-particle continuum edges equal to the non-interacting iterated Bogoliubov pair band. The black curve in published Fig. 11 shows small finite-size shifts from interpolating discrete finite-$N$ eigenvalues of $K_k$.
+        On the 501-site chain at $\mu=0$ and $U=1$ we compare the [saved spectra](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig11_iterated_bogoliubov.csv) at 51 momenta. At $k=0$ and at the last sampled momentum $500\pi/501$, respectively, the quasiparticle energies are $1.5548$ and $6.1309$, the TDVP Goldstone energies are $0$ and $5.5719$, and the doublon energies are $12.4810$ and $9.7023$. The saved TDVP continuum edges equal the iterated Bogoliubov pair-band edges at all 51 points. The interaction is a finite-rank update. The archive cannot explain the apparent shifts in the published plot.
 
   - section: Extension — Finite-temperature superfluid transition and thermal Landau scattering
 
@@ -313,7 +314,7 @@ content:
         image: guaita_2019_bose_hubbard/repro_thermal_extension.webp
         alt: gaussianx Thermal Landau Extension
       result: |-
-        This finite-temperature extension goes beyond the zero-temperature paper. In (a), the [sampled stationary branches](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig_thermal_branches.csv) for $N=101$, $U=1$, $\mu=0$ give an interpolated crossing near $T=2.2243$. The superfluid branch has its last finite sample at $T=2.56$. The next sample at $2.58$ has no finite branch value. These samples do not locate the spinodal. In (b) and (c), the [thermal spectra](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig_thermal_landau.csv) for 1D ($N=201$, $k=30$) and 2D ($51^2$, $\mathbf{k}=(8,0)$) show a low-frequency Landau continuum below the pair-creation threshold.
+        This finite-temperature extension goes beyond the zero-temperature paper. In (a), the [sampled stationary branches](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig_thermal_branches.csv) for $N=101$, $U=1$, $\mu=0$ give an interpolated crossing near $T=2.2243$. The superfluid branch has its last finite sample at $T=2.56$. The next sample at $2.58$ has no finite branch value. These samples do not locate the spinodal. For panels (b) and (c), [the driver](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/dispersion_and_spectra.py#L745-L753) [selects the branch with the lowest free energy](https://github.com/LionSR/gaussianx/blob/main/src/gaussianx/models/bose_hubbard.py#L209-L213). The archive omits spectra for the other branches. The [thermal spectra](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig_thermal_landau.csv) for 1D ($N=201$, $k=30$) and 2D ($51^2$, $\mathbf{k}=(8,0)$) show a low-frequency Landau continuum below the pair-creation threshold.
 
 comparison:
   order: 40
@@ -322,9 +323,10 @@ comparison:
   rows:
     - target: "1, 4"
       calculation: >-
-        [Ground-state energies and fixed-$n=1$ Higgs gap](bose_hubbard/README.md) ([Fig.
-        1](bose_hubbard/fig1_ground_energy.pdf), [Fig. 4](bose_hubbard/fig4_higgs_gap.pdf)) via
-        canonical fixed-density $O(N)$ Bloch solver across 1D ($N=101$–$1001$) and 2D ($11^2$–$101^2$)
+        [Ground-state energies and Higgs gap](bose_hubbard/README.md).
+        [Fig. 1](bose_hubbard/fig1_ground_energy.pdf) scans chemical potential on a 501-site chain.
+        [Fig. 4](bose_hubbard/fig4_higgs_gap.pdf) uses the canonical Bloch solver at fixed density $n=1$
+        in 1D ($N=101$–$1001$) and 2D ($11^2$–$101^2$).
       limits: >-
         Fig. 1 gives the energy ordering. The numbers at $U=1$, $\mu=4$ are a local example.
         The paper gives no six-digit values for that point. The DMRG curve is absent.

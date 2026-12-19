@@ -88,7 +88,7 @@ notes:
       - file: benchmarks/lgt/reproduce_u1.py#L72-L84
       - file: benchmarks/lgt/reproduce_su2_static.py#L144-L216
     body: |-
-      In Fig. 1, three of 77 residuals in (a) exceed $10^{-9}$. One of 222 in (b) and one of 78 in (c) exceed $10^{-8}$. In Fig. 4, 37 of 72 residuals exceed $10^{-8}$. These thresholds come from the drivers. When several starts compete, the drivers select the lowest energy found. The files omit the other starts’ residuals, so they cannot show how a convergence requirement would affect the selection.
+      In Fig. 1, three of 77 residuals in (a) exceed $10^{-9}$. One of 222 in (b) and one of 78 in (c) exceed $10^{-8}$. In Fig. 4, 37 of 72 residuals exceed $10^{-8}$. These thresholds come from the drivers. When several starts compete, the drivers select the lowest energy found. The files omit the other starts’ energies and residuals. The vacuum solves also lack per-run diagnostics, so convergence across all runs remains unknown.
 
 content:
   - section: What was checked
@@ -299,7 +299,7 @@ content:
         image: sala_2018_lgt/repro_fig4_su2_static.webp
         alt: gaussianx Fig. 4
       result: |-
-        At $N=40$, $\varepsilon=1$, $n_1=8$, the selected states give plateaus near $2.76$, $1.86$ and $2.46$ in the three columns. We keep the diagonal static self-energy $\frac{3g^2}{8}(K_{n_1 n_1}+K_{n_2 n_2})$. The lowest energies among the searched sectors show a sharp break at $L/a=8$ in column 1, a smooth crossover in column 2 and a break at $L/a=4$ in column 3. In (l), at $L/a=3$, [our value](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/fig4_su2_static.csv#L52-L53) is $C_2=-0.440702$ while the published Gaussian point reads about $-0.24$ by eye. The [local flux maxima](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/fig4_su2_flux.csv) for the string and broken profiles are $0.806/0.202$, $0.631/0.291$ and $0.587/0.165$. We did not rerun MPS.
+        At $N=40$, $\varepsilon=1$, $n_1=8$, the selected states give plateaus near $2.76$, $1.86$ and $2.46$ in the three columns. We keep the diagonal static self-energy $\frac{3g^2}{8}(K_{n_1 n_1}+K_{n_2 n_2})$. The [“Global GS” label](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/reproduce_su2_static.py#L314) in (a) refers only to the lowest energy among the sectors searched. The energies among the searched sectors show a sharp break at $L/a=8$ in column 1, a smooth crossover in column 2 and a break at $L/a=4$ in column 3. In (l), at $L/a=3$, [our value](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/fig4_su2_static.csv#L52-L53) is $C_2=-0.440702$ while the published Gaussian point reads about $-0.24$ by eye. The [local flux maxima](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/fig4_su2_flux.csv) for the string and broken profiles are $0.806/0.202$, $0.631/0.291$ and $0.587/0.165$. We did not rerun MPS.
 
   - section: Figure 5 — $\mathrm{SU}(2)$ Static–Dynamical Screening Correlations
 
@@ -315,7 +315,7 @@ content:
         image: sala_2018_lgt/repro_fig5_su2_correlations.webp
         alt: gaussianx Fig. 5
       result: |-
-        At $N=40$, $m=g=1$ and $n_1=8$, the largest spread among the three [saved spin components](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/fig5_su2_correlations.csv) is $9.136\times10^{-5}$. At $L/a=5$, local peaks are $-0.008257$ at site 8 and $+0.005205$ at site 13. At $L/a=23$, the screening peak is $-0.172108$ and the component sum is $-0.74999968$, close to the singlet value $-3/4$. The comparison with the published profiles is visual.
+        At $N=40$, $m=g=1$ and $n_1=8$, the largest spread among the three [saved spin components](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/fig5_su2_correlations.csv) is $9.136\times10^{-5}$. At $L/a=5$, the $x$ component has peaks of $-0.008257$ at site 8 and $+0.005205$ at site 13. At $L/a=23$, the $x$ component peaks at $-0.172108$ and the sum over sites and components is $-0.74999968$, close to the singlet value $-3/4$. The comparison with the published profiles is visual.
 
   - section: Figure 6 — $\mathrm{SU}(2)$ Real-Time Color-Flux String Breaking
 
@@ -348,7 +348,7 @@ content:
         image: sala_2018_lgt/repro_1811_fig1.webp
         alt: gaussianx 1811.04899 Fig. 1
       result: |-
-        Panels (a) and (b) reuse the $x=100$ potentials from [the longer paper’s Fig. 1][1805-fig1]. For (c) and (d), `reproduce_1811.py` uses the $N=100$, $L/a=19$, $Q/g=1$ free-string runs on the interacting and bare vacua at $m=0.1$ and inferred $g=1$. The caption’s $g=0.1$ run is missing. These panels show the consequence of that choice. We did not recompute the MPS points.
+        Panels (a) and (b) reuse our local $x=100$ calculations for [the longer paper’s Fig. 1(b,c)][1805-fig1]. For (c) and (d), `reproduce_1811.py` uses the $N=100$, $L/a=19$, $Q/g=1$ free-string runs on the interacting and bare vacua at $m=0.1$ and inferred $g=1$. The caption’s $g=0.1$ run is missing. These panels show the consequence of that choice. We did not recompute the MPS points.
 
   - section: arXiv:1811.04899 Figure 2 — $\mathrm{SU}(2)$ Static Potential and Real-Time String Breaking
 

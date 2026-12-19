@@ -109,7 +109,7 @@ The source fixes neither the mass nor the plotted units. The following choices w
 | Filling of S3 | $\nu=1/4$, 12 fermions on 48 sites | S3(a) at $F_z\ge2.9$ within one pixel | $\nu=1/2$, as above |
 | Plotted energy | $E/2N$ **with** the zero point | S3(b) level near 10 | |
 | Phonon numbers | $n_c=\sum_n|\langle b_n\rangle|^2/N$; quoted $n_s$ contains the vacuum $1/2$ | panel $(0.6,-2.1)$ below | |
-| Structure factor | plotted curve is S44 divided by 4, i.e. of the density | vertical scale of S5(b) | |
+| Structure factor | S44 divided by four, using $n_i-1/2$ | Vertical scale of S5(b) | |
 
 The calibration is a reading of the figures, not of the original code. Two residuals remain and were **not** tuned away; see the energy comparison.
 
@@ -215,7 +215,7 @@ The reference numbers are the DMRG values printed in the main text for the four 
 
 - Three of four panels reproduce the printed phonon numbers to the digits given, including the polarized staggered state of Fig. 3(d)/S4(h), which is found only from the `half` and `cdw` starts at half of the polaron shift.
 - **$(1.2,-2.1)$ disagrees.** Our lowest Slater state ($E/2N=-0.5489$, from the `free` start at half of the polaron shift) localizes each particle on one site with density 0.91 and has almost twice the coherent phonon number and a third of the fluctuations of the DMRG state. The published state is evidently less localized. Either the Gaussian family overestimates localization at this intermediate coupling, as the short chains above suggest (largest excess there), or L-BFGS has not found the delocalized branch. The other nine Slater starts lie 0.0015 to 0.078 higher, and only two of the ten reach a gradient below $10^{-7}$. The paired search, started from that state, ends 0.0013 lower at $-0.5502$ with $\operatorname{Var}N=4\times10^{-13}$: it is a further Slater state, more localized still ($n_c=1.163$, $n_s=0.505$), and stopped at the iteration limit with gradient $2\times10^{-6}$. So the lowest energy found at this point is not converged in the starts, and every state found is on the localized side of the DMRG numbers.
-- **S5.** (b) at $(0.6,-2.1)$ has the published shape: a plateau with peaks at $q=\pi/2$ and $3\pi/2$. (c) at $(1.2,-2.1)$ shows the same two peaks, sharper, on a state that disagrees with the reference above. (a) at $\nu=1/2$, $(2.1,-2.4)$: our lowest state is a perfect staggered wave over the whole chain (order $-0.493$) with a single peak of height 11.7 at $q=\pi$; the published panel has three peaks below 3, i.e. a modulated or domain-wall state that none of our starts produced. Not reproduced.
+- **Fig. S5.** We calibrated the vertical scale with (b). In [the saved structure factors](s5_structure.npz), the two maxima in the displayed interval of (b) occur at $25\pi/48$ and $71\pi/48$ with height $0.298$. At $\pi/2$ and $3\pi/2$ the height is $0.274$. The largest peaks in (c) reach $0.698$ at $31\pi/48$ and $65\pi/48$. In (a) the staggered wave gives one main peak of height $11.68$ at $q=\pi$, whereas the paper shows three below $3$.
 - **S4(a–d)** $\Pi_{ji}$ and **S4(e–h)** densities are drawn in [ground.pdf](ground.pdf) for visual comparison; no published values were digitized from them. Pairing correlations (S38–S40) are available as `ions.pair_correlations` and `ions.pair_order` and saved in each `.npz`, but were not compared with a published panel.
 
 ### Size sequence
@@ -246,8 +246,8 @@ For 48 sites the two branches cross between $F_z=4.5$ and $4.75$ (linear interpo
 
 - **Bug fix in `solve.vacuum_root(H)`:** `vacuum_root` previously returned `(M * sqrt(sqrt(omega))) @ M.T`, which produced $\Gamma_{pp} = M \sqrt{\Omega} M^T$ instead of $M \Omega M^T$ (adding $+29.75$ per site initial error at $\xi = 3$). Fixing it to `(M * sqrt(omega)) @ M.T` cuts initial error by $>150\times$ in the soft limit.
 - **Standalone 1-to-1 PDFs:** `fig1_2108_modes.pdf`, `fig2_2108_phase_diagram.pdf`, `fig3_2108_textures.pdf`, `figS1_2108_exchange.pdf`, `figS2_2108_couplings.pdf`, `figS3_2108_energies.pdf`, `figS4_2108_textures.pdf`, `figS5_2108_structure.pdf`, and `figS6_2108_domain_wall.pdf` match the published layouts of all nine figures of arXiv:2108.13730v2.
-- **Fig. S6 domain-wall widths ($N \in \{32, 48, 64, 96\}$, $\xi = 3, \nu = 1/2$):** `s6_domain_wall.csv` records both literal $W_{z,\mathrm{S46}}$ (`ions.domain_wall`) and $\sqrt{W_{z,\mathrm{S46}}}$ across $N \le 96$ (e.g., at $F_z = 8$: $\sqrt{W_{z,\mathrm{S46}}} = 2.99, 1.58, 1.10, 0.72$ for $N = 32, 48, 64, 96$; $N = 48, F_z = 5$ profile saved in `s6_profile.npz`).
-- **Fig. 2 phase boundaries:** `fig2_boundaries.csv` maps the re-entrant SC/CDW–PS boundaries for $\nu = 1/2$ and $\nu = 1/4$ plus the stiff-limit CDW–pCDW wedge at $N = 32$ ($\xi \in [-3.0, +2.5]$), paired with exact $N = 48$ anchor crossings.
+- **Fig. S6 domain-wall widths.** [The scan](s6_domain_wall.csv) records both $W_{z,\mathrm{S46}}$ and its square root, an inferred width convention. At $F_z=8$ the widths are $2.99,1.58,1.10,0.72$ for $N=32,48,64,96$. See the [48-ion profile](s6_profile.npz) at $F_z=5$. The saved gradients exceed the current $10^{-4}$ tolerance in 18 of 33 rows. The archive omits termination flags.
+- **Fig. 2 phase boundaries:** `fig2_boundaries.csv` maps the re-entrant SC/CDW–PS boundaries for $\nu = 1/2$ and $\nu = 1/4$ plus the stiff-limit CDW–pCDW wedge at $N = 32$ ($\xi \in [-3.0, +2.5]$). At $N=48$ the figure shows an estimated midpoint at $\xi=-3$ and an interpolated crossing at $\xi=3$.
 
 ### Still out of scope
 
