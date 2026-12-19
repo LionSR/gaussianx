@@ -47,9 +47,10 @@ J_TRANSPORT = (0.35, 0.375, 0.40, 0.45, 0.50, 0.55, 0.60, 0.65, 0.70, 0.75, 0.80
 H_OVER_TK = (0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0)  # Fig. 4(a)
 FRIEDEL_X = tuple(float(x) for x in np.unique(np.concatenate([np.sqrt(np.linspace(0.0, 0.095, 11)), np.linspace(0.4, 2.0, 9), np.linspace(2.5, 10.0, 16)])))
 V_B, DV_B, V_SMALL = 0.8, 0.06, 0.06
-T_RELAX = 80.0
+T_RELAX = 80.0  # the published insets end at t = 40; at L = 400 the reflection returns at t ~ 400
 RELAX_WINDOWS = ((6.0, 40.0), (10.0, 78.0))
-CHUNK = 100  # real-time steps between checkpoints, about 30 min at L = 400 on one core  # the published insets end at t = 40; at L = 400 the reflection returns at t ~ 400
+RESEED = (0.15,)  # a different seed angle for the uniqueness checks of the ground states
+CHUNK = 100  # real-time steps between checkpoints, about 30 min at L = 400 on one core
 
 
 class Ground(Config):
@@ -117,6 +118,17 @@ def relax(L: int, j: float, dt: float = 0.05) -> Quench:
     return Quench(L=L, j_par=j, j_perp=j, dt=dt, t_max=T_RELAX)
 
 
+def reseeded(p: Ground) -> Ground:
+    """The same ground state from another seed, to check that the solution is unique."""
+    return copy.replace(p, thetas=RESEED)
+
+
+def converged(r: Run) -> bool:
+    """A ground state counts only if the solver reached its tolerance before its step cap."""
+    c = r.raw_config
+    return r.metrics["residual"] <= c["tol"] and r.metrics["steps"] < c["max_steps"]
+
+
 def tk_point(cfg: Repro, j: float, hz: float) -> Ground:
     """Equilibrium chain of 2 L_lead + 1 sites, as long as the two leads, for T_K = 1/(4 chi)."""
     return Ground(L=cfg.L_lead, j_par=j, j_perp=j, hz=hz)
@@ -158,6 +170,8 @@ def points(cfg: Repro) -> list[Point]:
         T_a, T_c = kondo_temperature(cfg, 0.35), kondo_temperature(cfg, 0.40)
         pts += [Lead(L_lead=Ll, j=0.35, V=V_SMALL, hz=x * T_a) for x in H_OVER_TK]
         pts += [Lead(L_lead=Ll, j=0.40, V=V) for pair in bias_grid(T_c) for V in pair]
+    if cfg.checks:
+        pts += [reseeded(p) for p in pts if isinstance(p, Ground) and p.thetas != RESEED and p.j_par in (-1.85, 0.30, 0.35)]
     return pts
 
 
@@ -250,7 +264,7 @@ def friedel(_run: Run, p: Friedel):
 
     def magnetization(hz, state):
         H = chain(p.L, p.j, p.j, hz, sx)
-        state = kp.solve_parity_ground(H, state, tol=1e-8, max_steps=4000).state
+        state = kp.solve_parity_ground(H, state, tol=1e-8, max_steps=4000, raise_on_unconverged=True).state
         return abs(float(H.impurity_sz(state))), state
 
     m0, state = magnetization(0.0, seed)
@@ -333,7 +347,19 @@ def conductance(cfg: Repro, L_lead: int, j: float, V_plus: float, V_minus: float
     return 2 * math.pi * dI / (V_plus - V_minus), 2 * math.pi * std / ((V_plus - V_minus) * math.sqrt(max(1, runs[0]["n_window"] // 4)))
 
 
+def reseed_check(p: Ground, cfg: Repro) -> dict:
+    """Differences between a ground state and the same point solved from the other seed(s)."""
+    a, b = load(p, cfg), next(load(q, cfg) for q in points(cfg) if isinstance(q, Ground) and q != p and reseeded(q) == p)
+    chi_a, chi_b = a.load_arrays()["chi"], b.load_arrays()["chi"]
+    return {"L": p.L, "j_par": p.j_par, "j_perp": p.j_perp, "hz": p.hz} | {
+        f"d{k}": abs(a.metrics[k] - b.metrics[k]) for k in ("E", "m", "sum_chi")
+    } | {"max_dchi": float(np.max(np.abs(chi_a - chi_b)))}
+
+
 def assemble(cfg: Repro) -> None:
+    grounds = [load(p, cfg) for p in points(cfg) if isinstance(p, Ground)]
+    if bad := [r.path.name for r in grounds if not converged(r)]:
+        raise RuntimeError(f"unconverged ground states: {bad}")
     DATA.mkdir(exist_ok=True)
     summary: dict = {"fig1": {"L": cfg.L}, "fig2": {"L": cfg.L}, "fig3": {"L": cfg.L}, "fig4": {"L_lead": cfg.L_lead}}
 
@@ -397,6 +423,8 @@ def assemble(cfg: Repro) -> None:
     summary["fig4"] |= {"T_K_j035": T_a, "T_K_j040": T_c}
     if cfg.checks:
         summary["fig4"]["dt_halving_G_j060"] = {f"dt{dt:g}": conductance(cfg, cfg.L_lead // 2, 0.60, *B_PAIR, dt=dt)[0] for dt in (0.08, 0.04)}
+        summary["reseed"] = [reseed_check(p, cfg) for p in points(cfg) if isinstance(p, Ground) and p.thetas == RESEED]
+    summary["max_ground_steps"] = max(r.metrics["steps"] for r in grounds)
     (DATA / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(summary, indent=2))
 
@@ -492,7 +520,7 @@ def plot_fig2() -> None:
         sites = np.arange(len(chi))
         phys = np.asarray(kp.unfold_spin_correlations(chi))
         x, y = sites / xi, np.abs(phys) * xi
-        keep = (sites >= 2) & (sites % 2 == 0) & (sites <= 3 * L // 4) & (x >= 0.08) & (x <= 5.5)
+        keep = (sites >= 2) & (sites % 2 == 0)  # even sites, as in the paper's note [89]; the axes clip the rest
         ax_b.loglog(x[keep], y[keep], "*os^+"[idx], color=("#176597", "#B54D22", "#1F8A70", "#9E3B8A", "#2B9EB3")[idx], ms=4.0, mfc="none", mew=0.9, label=rf"$j={j:g}$")
     for x, a, p, label in ((np.array([0.08, 0.30]), 0.48, -1.0, (0.18, 4.0, r"$l^{-1}$")), (np.array([1.05, 4.8]), 0.16, -2.0, (2.4, 0.06, r"$l^{-2}$"))):
         ax_b.loglog(x, a * x**p, "--", color=plotting.INK, lw=1.1)
