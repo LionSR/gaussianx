@@ -2,9 +2,13 @@
 
 **Partial reproduction of [arXiv:2603.27627v3](https://arxiv.org/abs/2603.27627v3), Figs. 1(c–g) and 8.** Task: [guo-dicke-echo](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-guo-dicke-echo). The model is tested on two initial states and all 17 times, not the distribution, tomography or entropy panels. The total-spin curves are new predictions, not the authors’ theory.
 
-![Total-spin comparison](../../docs/assets/benchmarks/guo_2026_dicke/total_spin.webp)
+| [Published, v3](https://arxiv.org/abs/2603.27627v3) | GaussianX |
+|---|---|
+| ![Fig. 1(c–f) raw and cumulative echoes published](../../docs/assets/benchmarks/guo_2026_dicke/orig_fig1cf.webp) | ![Fig. 1(c–f) raw and cumulative echoes GaussianX](../../docs/assets/benchmarks/guo_2026_dicke/repro_fig1cf.webp) |
+| ![Fig. 1(g) normalized total spin published](../../docs/assets/benchmarks/guo_2026_dicke/orig_fig1g.webp) | ![Fig. 1(g) normalized total spin GaussianX](../../docs/assets/benchmarks/guo_2026_dicke/repro_fig1g.webp) |
+| ![Fig. 8 subensemble comparison published](../../docs/assets/benchmarks/guo_2026_dicke/orig_fig8.webp) | ![Fig. 8 subensemble comparison GaussianX](../../docs/assets/benchmarks/guo_2026_dicke/repro_fig8.webp) |
 
-![Magnetization comparison](../../docs/assets/benchmarks/guo_2026_dicke/magnetization.webp)
+The left column uses crops of Guo et al. [v3, p. 2](https://arxiv.org/pdf/2603.27627v3#page=2) and [p. 10](https://arxiv.org/pdf/2603.27627v3#page=10). To regenerate those assets, pass `--paper /path/to/2603.27627v3.pdf` to the plot script below (requires Poppler). The default redraws only the right column from the saved CSVs. The panels share the 0–4 ms time axis. In Fig. 1(g), the right axis extends below 0.5 to keep both late-time predictions visible. The measured second moments carry no errors in the archive. For (e,f), the experimental markers use cumulative means and the published plotting convention for error bars (mean of the first k standard errors divided by √k, dataplotrecord.py lines 266–269).
 
 ## Repeat the comparison
 
