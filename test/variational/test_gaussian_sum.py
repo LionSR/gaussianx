@@ -388,15 +388,15 @@ def test_spin_slater_hubbard_varpro_vs_fock_ed():
 
         uhf_init = GaussianSum.from_branches(jnp.array([1.0]), [spin_branches[0]])
         uhf_sol = _JIT_VARPRO(H_hub, uhf_init, 1e-9, 120, 0.15)
-        E_uhf = float(uhf_sol.value)
+        E_uhf = float(uhf_sol.objective)
 
         varpro_sol = _JIT_VARPRO(H_hub, gsum_hub, 1e-7, 100, 0.15)
-        E_varpro = float(varpro_sol.value)
-        assert_allclose(_JIT_EXPECT(H_hub, varpro_sol.x), E_varpro, atol=1e-13)
+        E_varpro = float(varpro_sol.objective)
+        assert_allclose(_JIT_EXPECT(H_hub, varpro_sol.value), E_varpro, atol=1e-13)
         assert E_varpro < float(E_h1)
         assert E_varpro < E_uhf - 0.1
 
-        dn_opt, up_opt = varpro_sol.x.branches.down, varpro_sol.x.branches.up
+        dn_opt, up_opt = varpro_sol.value.branches.down, varpro_sol.value.branches.up
         I2_b = jnp.broadcast_to(jnp.eye(2), (3, 2, 2))
         assert_allclose(dn_opt.conj().mT @ dn_opt, I2_b, atol=1e-13)
         assert_allclose(up_opt.conj().mT @ up_opt, I2_b, atol=1e-13)
@@ -630,8 +630,8 @@ def test_boson_varpro_approaches_the_vacuum():
         E_bos_0 = float(_JIT_EXPECT(H_anharm, gsum_bos))
         sol_bos = _JIT_VARPRO(H_anharm, gsum_bos, 1e-6, 40, 0.1)
         assert E_bos_0 > 0.05
-        assert 0.0 <= float(sol_bos.value) < 3e-3
-        assert_allclose(ng.bosons.purity_defect(sol_bos.x.branches.state.Gamma_b), 0.0, atol=1e-11)
+        assert 0.0 <= float(sol_bos.objective) < 3e-3
+        assert_allclose(ng.bosons.purity_defect(sol_bos.value.branches.state.Gamma_b), 0.0, atol=1e-11)
 
 
 def test_pytree_jit_vmap_and_equinox_roundtrip_for_lcgs_states():

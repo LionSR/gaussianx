@@ -344,7 +344,7 @@ def _optimize_phonons_equilibrium(
     lam0 = lattice.symmetrize_q(lam_init.at[q0].set(lam_0))
     log_s0 = jnp.log(lattice.symmetrize_q(jnp.clip(s_init, 1e-4, 1.0).at[q0].set(1.0)))
     sol = _lbfgs(phonon_energy, (lam0, log_s0), gtol=tol, max_steps=max_inner)
-    lam_f, s_f = _unpack(sol.x)
+    lam_f, s_f = _unpack(sol.value)
     return lam_f, s_f, _diag_gamma_q(s_f)
 
 
@@ -1437,8 +1437,8 @@ def solve_ngsmps_realspace_ground(
             gtol=lbfgs_gtol,
             max_steps=lbfgs_steps,
         )
-        W_opt, sq_opt = sol.x
-        return W_opt - jnp.mean(W_opt, axis=1, keepdims=True) + lf_row_mean, sq_opt, sol.value
+        W_opt, sq_opt = sol.value
+        return W_opt - jnp.mean(W_opt, axis=1, keepdims=True) + lf_row_mean, sq_opt, sol.objective
 
     sq_shape = (1,) if squeezing == "none" else ((N_b,) if squeezing == "diagonal" else (N_b, N_b))
 
