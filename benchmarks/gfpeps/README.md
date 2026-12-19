@@ -71,4 +71,4 @@ At $\lambda=1/\sqrt{2}$ the [calculated state](wahl_1308_analytical_decay.csv) h
 
 [Overview PDF](fig3_wahl_1405_boundary.pdf) · [Comparisons and results](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014)
 
-The `wahl1405` suite writes one CSV per figure and the fitted exponents, entropy slopes and disorder fit in [wahl_1405_fits.json](wahl_1405_fits.json). It runs at the paper's sizes and takes about an hour on one CPU core, mostly for the disorder samples, which are cached per torus size under `runs/`.
+The `wahl1405` suite writes one CSV per figure and the fitted exponents, entropy slopes and disorder fit in [wahl_1405_fits.json](wahl_1405_fits.json). It runs at the paper's sizes and takes about 1.5 hours on four CPU cores, mostly for the disorder samples, which are cached per torus size under `runs/`.

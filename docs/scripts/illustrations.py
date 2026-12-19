@@ -1132,7 +1132,7 @@ def systems() -> Iterator[Illustration]:
         "Chiral tensor networks",
         "What makes the edge different?",
         "Edge hopping decays more slowly than bulk correlations.",
-        "Reduced edge and bulk grids",
+        "Published edge and bulk grids",
         source,
         Plot(
             np.array(
@@ -1152,7 +1152,7 @@ def systems() -> Iterator[Illustration]:
         ),
         motivation="Cutting a two-dimensional state reveals how distant sites interact along the boundary.",
         explanation="Each curve starts at one because we divide by its own nearest-neighbor value.",
-        note="We compare hopping along the edge with correlations along an axis in the bulk. The bulk grid is 512 × 512 versus 2,000 × 2,000 in the paper. The edge has 4,096 sites versus 20,000.",
+        note="We compare hopping along the edge with correlations along an axis in the bulk. The bulk grid is 2,000 × 2,000 and the edge has 20,000 sites, as in the paper.",
     )
 
     source = "topological_wqed/data/fig2.npz"
