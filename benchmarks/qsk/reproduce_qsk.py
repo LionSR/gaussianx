@@ -596,19 +596,18 @@ def transverse_ising_extremes(J_mat: np.ndarray, h_z: np.ndarray, g: float, tol:
         flip_symmetric = not np.any(np.asarray(h_z))
         hams = [to_quspin_hamiltonian(op, zblock=z) for z in ((0, -1) if flip_symmetric else (None,))]
         E_min, psi = quspin_ground_state(hams[0], tol=tol)
-    E_min, psi = float(E_min), np.array(psi.real)  # writable: QuSpin's projection needs it
-    E_max = max(float(H.eigsh(k=1, which="LA", tol=tol, return_eigenvectors=False)[0]) for H in hams)
-    residual = float(np.linalg.norm(hams[0].dot(psi) - E_min * psi))
-    if flip_symmetric:
-        psi = np.asarray(hams[0].basis.project_from(psi, sparse=False)).real
-    # Amplitudes on the (2,) * N grid of sigma^z values; the sign convention of the axes drops
-    # out of <z_n z_m> and <sigma^x_n>.
-    psi = psi.reshape((2,) * N)
-    p = psi * psi
-    z = [np.array([1.0, -1.0]).reshape((1,) * n + (2,) + (1,) * (N - 1 - n)) for n in range(N)]
-    C_zz = np.array([[np.sum(p * z[n] * z[m]) for m in range(N)] for n in range(N)])
-    M_x = sum(float(np.sum(psi * np.flip(psi, axis=n))) for n in range(N))
-    return dict(E_min=E_min, E_max=E_max, chi=float(np.sum(C_zz**2) / N), M_x=M_x, residual=residual)
+        E_min, psi = float(E_min), np.asarray(psi)
+        E_max = max(float(H.eigsh(k=1, which="LA", tol=tol, return_eigenvectors=False)[0]) for H in hams)
+        residual = float(np.linalg.norm(hams[0].dot(psi) - E_min * psi))
+        # sigma^z_n sigma^z_m and sigma^x_n commute with the spin flip, so both are evaluated in
+        # the basis of the solve; chi_sg and M_x sum over all sites, so the bit order is immaterial.
+        basis = hams[0].basis
+        sigma_z = 1.0 - 2.0 * ((basis.states[:, None] >> np.arange(N)) & 1)  # (states, N)
+        C_zz = (sigma_z.T * np.abs(psi) ** 2) @ sigma_z
+        sum_x = to_quspin_hamiltonian(SpinHamiltonian.transverse_ising(np.zeros((N, N)), -1.0), basis=basis)
+        chi = float(qsk.spin_glass_susceptibility(C_zz))
+        M_x = float(sum_x.expt_value(psi).real)
+    return dict(E_min=E_min, E_max=E_max, chi=chi, M_x=M_x, residual=residual)
 
 
 def exact_comparison_shard(
