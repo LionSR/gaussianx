@@ -169,7 +169,7 @@ def write_arrays(path: str | Path, dataset: Any) -> Path:
     # mkstemp reserves a unique name but makes the file private; let the writer create it afresh.
     partial.unlink()
     try:
-        stored.to_netcdf(partial, engine="h5netcdf", encoding=encoding)
+        stored.to_netcdf(partial, engine="netcdf4", encoding=encoding)
         with partial.open("rb") as handle:
             os.fsync(handle.fileno())
         os.replace(partial, path)
@@ -194,7 +194,7 @@ def read_arrays(path: str | Path) -> Any:
     """
     import xarray as xr
 
-    stored = xr.load_dataset(path, engine="h5netcdf")
+    stored = xr.load_dataset(path, engine="netcdf4")
     joined, parts = {}, []
     for name, real in stored.data_vars.items():
         base, imag_name = name[:-3], name[:-3] + "_im"

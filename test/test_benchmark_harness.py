@@ -72,8 +72,7 @@ def test_savefig(tmp_path):
 def test_arrays_round_trip(tmp_path):
     np = pytest.importorskip("numpy")
     xr = pytest.importorskip("xarray")
-    pytest.importorskip("h5netcdf")
-    pytest.importorskip("h5py")
+    pytest.importorskip("netCDF4")
     rng = np.random.default_rng(0)
     dataset = xr.Dataset(
         {
@@ -92,7 +91,7 @@ def test_arrays_round_trip(tmp_path):
     xr.testing.assert_identical(experiment.read_arrays(path), dataset)
 
     # Other languages see two real arrays; repeated values compress.
-    raw = xr.load_dataset(path, engine="h5netcdf")
+    raw = xr.load_dataset(path, engine="netcdf4")
     assert {"G_re", "G_im"} <= set(raw) and "G" not in raw and raw.G_im.dtype == np.float64
     assert path.stat().st_size < dataset.big.nbytes
 
@@ -106,8 +105,7 @@ def test_arrays_round_trip(tmp_path):
 
 
 def test_saved_arrays_are_readable():
-    pytest.importorskip("h5netcdf")
-    pytest.importorskip("h5py")
+    pytest.importorskip("netCDF4")
     for path in sorted((Path(__file__).parents[1] / "benchmarks").rglob("*.nc")):
         dataset = experiment.read_arrays(path)
         unnamed = [d for d in dataset.dims if str(d).startswith(("dim_", "phony_dim"))]
