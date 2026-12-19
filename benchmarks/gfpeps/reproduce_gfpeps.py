@@ -37,6 +37,8 @@ from typing import Any, Literal
 import jax
 import jax.numpy as jnp
 import numpy as np
+from scipy.optimize import curve_fit
+from scipy.stats import t as student_t
 
 BENCH_DIR = Path(__file__).resolve().parent
 REPO_ROOT = BENCH_DIR.parents[1]
@@ -49,7 +51,7 @@ if str(REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from benchmarks.gfpeps.plot_kraus_wahl import parent_gaps, plot_kraus_wahl
-from benchmarks.gfpeps.plot_wahl_2014 import fit_disorder_gap, plot_wahl_2014
+from benchmarks.gfpeps.plot_wahl_2014 import plot_wahl_2014
 from gaussianx import plotting
 from gaussianx.experiment import Choice, Config, Resources, cache_or_run, read_rows, run_cli, write_rows
 from gaussianx.models import gfpeps
@@ -98,14 +100,34 @@ class Wahl1405Task(GfPEPSTask):
     n_phase_grid: int = 21
     n_ky: int = 240
     boundary_doublings: int = 18
-    n_hop: int = 4096
-    n_bulk_corr: int = 512
-    disorder_sizes: tuple[int, ...] = (10, 20, 30, 40, 50, 60)
-    disorder_samples: int = 40
+    # Fig. 10: 2 * 10^4 boundary sites, hopping shown for y <= 2000, periodic around the cylinder;
+    # antiperiodic and four-times-larger runs check the tail.
+    n_hop: int = 20000
+    hop_y_max: int = 2000
+    # Fig. 2: the 2000 x 2000 lattice; the other grids show how the exponent converges.
+    n_bulk_corr: int = 2000
+    bulk_grids: tuple[int, ...] = (500, 1000, 2000, 4000)
+    # Fig. 9: even circumferences for the plot and 31 points from 4000 to 4600 for the fit.
+    entropy_sizes: tuple[int, ...] = (2, 4, 6, 8, 10, 12, 20, 40, 100, 500, *range(4000, 4601, 20))
+    entropy_fit_from: int = 4000
+    disorder_sizes: tuple[int, ...] = (10, 20, 30, 40, 50, 60, 70, 80, 90, 100)
+    disorder_samples: int = 225
 
     @property
     def slug(self) -> str:
         return f"wahl1405-dis{self.disorder_sizes[-1]}x{self.disorder_samples}"
+
+
+class Wahl1405DisorderPoint(Config):
+    """Disordered flat-band gaps at one torus size, cached so a rerun reuses finished sizes."""
+
+    nv: int
+    samples: int
+    method: str = "auto"
+
+    @property
+    def slug(self) -> str:
+        return f"wahl1405-gap-N{self.nv}-s{self.samples}-{self.method}-checked"
 
 
 class GfPEPSRunConfig(Config):
@@ -561,6 +583,37 @@ def _chern_insulator_boundary(task: Wahl1405Task) -> None:
     _write_csv(BENCH_DIR / "wahl_1405_chern1_boundary.csv", list(columns), rows)
 
 
+def _fit_disorder_gap(nv: np.ndarray, gaps: np.ndarray, *, weighted: bool) -> dict[str, float]:
+    """Least-squares fit of a exp(-b N_v) + c to all samples with 95% confidence half-widths.
+
+    With ``weighted``, each sample is weighted by the inverse sample variance at its N_v,
+    since the spread of the gap shrinks with system size.
+    """
+    def model(x, a, b, c):
+        return a * np.exp(-b * x) + c
+
+    sizes, inverse = np.unique(nv, return_inverse=True)
+    sigma = (
+        np.array([gaps[nv == n].std(ddof=1) for n in sizes])[inverse]
+        if weighted
+        else np.ones_like(gaps)
+    )
+
+    def profile(b):
+        # For fixed b the model is linear in (a, c).
+        basis = np.column_stack([np.exp(-b * nv), np.ones_like(nv)]) / sigma[:, None]
+        (a, c), res, *_ = np.linalg.lstsq(basis, gaps / sigma, rcond=None)
+        return float(res.sum()), (a, b, c)
+
+    _, start = min(map(profile, np.linspace(0.002, 0.3, 300)))
+    params, cov = curve_fit(model, nv, gaps, p0=start, sigma=sigma)
+    half = student_t.ppf(0.975, len(gaps) - 3) * np.sqrt(np.diag(cov))
+    return {
+        **dict(zip("abc", map(float, params), strict=True)),
+        **{f"{k}_ci95": float(h) for k, h in zip("abc", half, strict=True)},
+    }
+
+
 def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]:
     def _compute(run):
         t0 = time.perf_counter()
@@ -721,7 +774,7 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
             # 4. Cylinder entanglement entropy S_vN(N_v) & S_0(N_v) (1405 Fig. 9) + Peschel cross-check
             st_sc_half = gfpeps.wahl_chiral_superconductor_gfpeps(0.5)
             ent_rows = []
-            for Nv in (2, 4, 6, 8, 10, 12, 20, 40, 100, 500):
+            for Nv in task.entropy_sizes:
                 sp_e = st_sc_half.cylinder_entanglement_spectrum(
                     Nv, n_doublings=task.boundary_doublings, bc_y="PBC"
                 )
@@ -745,92 +798,174 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
                 ["Nv", "S_vN", "S_0", "S_vN_per_Nv", "S_peschel"],
                 ent_rows,
             )
+            # The paper fits 31 equally spaced circumferences from 4000 to 4600.
+            fit_rows = [r for r in ent_rows if r["Nv"] >= task.entropy_fit_from]
+            nv_fit = np.array([r["Nv"] for r in fit_rows], dtype=float)
+            svn_fit = np.polyfit(nv_fit, [r["S_vN"] for r in fit_rows], 1)
+            s0_fit = np.polyfit(nv_fit, [r["S_0"] for r in fit_rows], 1)
+            deeper = st_sc_half.cylinder_entanglement_spectrum(
+                task.entropy_sizes[-1], n_doublings=task.boundary_doublings + 4, bc_y="PBC"
+            )
+            entropy_fit = {
+                "points": len(fit_rows),
+                "Nv_min": int(nv_fit[0]),
+                "Nv_max": int(nv_fit[-1]),
+                "S_vN_slope": float(svn_fit[0]),
+                "S_vN_intercept": float(svn_fit[1]),
+                "S_0_slope": float(s0_fit[0]),
+                "S_0_intercept": float(s0_fit[1]),
+                "S_vN_doubling_change": abs(float(deeper["S_vN"]) - fit_rows[-1]["S_vN"]),
+            }
 
-            # 5. Boundary hopping decay |[H_inf^R]_{1, 1+y}| (Fig. 10) & bulk 1/r^3 decay (Fig. 2)
-            hops = np.asarray(
-                gfpeps.boundary_hopping_amplitudes(
-                    st_sc_half,
-                    task.n_hop,
-                    n_doublings=task.boundary_doublings,
-                    bc_y="APBC",
-                )
+            # 5. Boundary hopping |[H_inf^R]_{1, 1+y}| (Fig. 10) and bulk trace norms (Fig. 2)
+            # Periodic around the cylinder, as for the entropies of Fig. 9; antiperiodic and
+            # four times the circumference show how much of the slope is finite size.
+            def hopping(n_sites, bc_y="PBC"):
+                return np.asarray(
+                    gfpeps.boundary_hopping_amplitudes(
+                        st_sc_half, n_sites, n_doublings=task.boundary_doublings, bc_y=bc_y
+                    )
+                )[1 : task.hop_y_max + 1]
+
+            ys = np.arange(1, task.hop_y_max + 1)
+            tail = ys >= 100
+
+            def hop_slopes(h):
+                return {
+                    "loglog_slope_100_ymax": float(np.polyfit(np.log(ys[tail]), np.log(h[tail]), 1)[0]),
+                    "local_slope_ymax": float(
+                        np.log(h[-1] / h[task.hop_y_max // 2 - 1]) / np.log(2.0)
+                    ),
+                }
+
+            hops = hopping(task.n_hop)
+            hops_apbc = hopping(task.n_hop, "APBC")
+            hops_large = hopping(4 * task.n_hop)
+            # Appendix C: |[H]_{1,1+y}| = (A ln y + B) / y + o(1/y), linear in A and B.
+            (A, B), *_ = np.linalg.lstsq(
+                np.column_stack([np.log(ys[tail]), np.ones(tail.sum())]),
+                ys[tail] * hops[tail],
+                rcond=None,
             )
-            _, tn_bulk = st_sc_half.realspace_correlations(
-                task.n_bulk_corr, task.n_bulk_corr, bc_x="APBC", bc_y="APBC"
-            )
-            tn_bulk_np = np.asarray(tn_bulk)
-            hop_rows = []
-            ys = sorted(
-                set(
-                    list(range(1, 30))
-                    + [int(round(v)) for v in np.geomspace(30, task.n_hop // 4, 60)]
-                )
-            )
-            for y in ys:
-                bulk_ax = (
-                    float(tn_bulk_np[y, 0]) if y < task.n_bulk_corr // 2 else np.nan
-                )
-                bulk_dg = (
-                    float(tn_bulk_np[y, y]) if y < task.n_bulk_corr // 2 else np.nan
-                )
-                hop_rows.append(
+            hop_fit = {
+                "sites": task.n_hop,
+                "bc_y": "PBC",
+                "y_max": task.hop_y_max,
+                **hop_slopes(hops),
+                "lny_over_y_A": float(A),
+                "lny_over_y_B": float(B),
+                "lny_over_y_max_rel_residual": float(
+                    np.max(np.abs((A * np.log(ys[tail]) + B) / ys[tail] / hops[tail] - 1))
+                ),
+                "apbc": hop_slopes(hops_apbc),
+                "apbc_max_rel_change": float(np.max(np.abs(hops_apbc / hops - 1))),
+                "four_times_sites": hop_slopes(hops_large),
+                "four_times_sites_max_rel_change": float(np.max(np.abs(hops_large / hops - 1))),
+            }
+
+            def loglog_slope(values, steps, stop):
+                keep = (steps >= 10) & (steps <= stop)
+                return float(np.polyfit(np.log(steps[keep]), np.log(values[keep]), 1)[0])
+
+            assert task.n_bulk_corr in task.bulk_grids
+            bulk_fit = []
+            for grid in task.bulk_grids:
+                tn = st_sc_half.realspace_correlations(grid, grid, bc_x="APBC", bc_y="APBC")[1]
+                steps = np.arange(1, grid // 2)
+                axis = np.asarray(tn[steps, 0])
+                diag = np.asarray(tn[steps, steps])
+                if grid == task.n_bulk_corr:
+                    bulk_axis, bulk_diag = axis, diag
+                bulk_fit.append(
                     {
-                        "y": y,
-                        "hop_amp": float(hops[y]),
-                        "bulk_axis": bulk_ax,
-                        "bulk_diag": bulk_dg,
+                        "grid": grid,
+                        "axis_10_80": loglog_slope(axis, steps, 80),
+                        "diag_10_80": loglog_slope(diag, steps, 80),
+                        "axis_10_quarter": loglog_slope(axis, steps, grid // 4),
+                        "diag_10_quarter": loglog_slope(diag, steps, grid // 4),
                     }
                 )
+            n_bulk = len(bulk_axis)
+            hop_rows = [
+                {
+                    "y": int(y),
+                    "hop_amp": float(h),
+                    "hop_amp_apbc": float(h_apbc),
+                    "bulk_axis": float(bulk_axis[y - 1]) if y <= n_bulk else np.nan,
+                    "bulk_diag": float(bulk_diag[y - 1]) if y <= n_bulk else np.nan,
+                }
+                for y, h, h_apbc in zip(ys, hops, hops_apbc, strict=True)
+            ]
             _write_csv(
                 BENCH_DIR / "wahl_1405_boundary_hopping.csv",
-                ["y", "hop_amp", "bulk_axis", "bulk_diag"],
+                ["y", "hop_amp", "hop_amp_apbc", "bulk_axis", "bulk_diag"],
                 hop_rows,
             )
 
-            # 6. Flat-band disorder gap Delta(N_v) via matrix-free 2D-FFT Lanczos (1405 Fig. 5)
-            dis_rows = []
-            for Nv in task.disorder_sizes:
-                gaps = np.asarray(
-                    gfpeps.flat_band_disorder_gap(
+            # 6. Flat-band disorder gap Delta(N_v): SciPy eigsh on the FFT form of H^2 (1405 Fig. 5)
+            def disorder_gaps(Nv, method="auto"):
+                point = Wahl1405DisorderPoint(nv=Nv, samples=task.disorder_samples, method=method)
+
+                def _gaps(run):
+                    gaps = gfpeps.flat_band_disorder_gap(
                         st_sc_half,
                         Nv,
                         disorder_strength=1.0,
-                        n_samples=task.disorder_samples,
+                        n_samples=point.samples,
                         seed=1000 + Nv,
                         bc="APBC",
-                        method="auto",
+                        method=point.method,
                     )
-                )
-                for s_idx, gval in enumerate(gaps):
-                    dis_rows.append({"Nv": Nv, "sample": s_idx, "gap": float(gval)})
+                    return {"mean": float(jnp.mean(gaps))}, {"gap": np.asarray(gaps)}
+
+                run = cache_or_run(point, _gaps, root=RUNS_ROOT, slug=point.slug)
+                return run.load_arrays()["gap"]
+
+            gap_by_size = {Nv: disorder_gaps(Nv) for Nv in task.disorder_sizes}
+            dis_rows = [
+                {"Nv": Nv, "sample": s_idx, "gap": float(gval)}
+                for Nv, gaps in gap_by_size.items()
+                for s_idx, gval in enumerate(gaps)
+            ]
             _write_csv(
                 BENCH_DIR / "wahl_1405_disorder_gap.csv",
                 ["Nv", "sample", "gap"],
                 dis_rows,
             )
+            largest = task.disorder_sizes[-1]
+            # Sizes above 15 x 15 use eigsh; check the smallest of them against dense eigvalsh.
+            nv_check = min(Nv for Nv in task.disorder_sizes if Nv > 15)
+            dense_change = float(
+                np.max(np.abs(disorder_gaps(nv_check, method="dense") - gap_by_size[nv_check]))
+            )
 
         elapsed = time.perf_counter() - t0
-        # Fit asymptotic disorder gap mean(Nv) = a * exp(-b * Nv) + c
-        nv_arr = np.array(task.disorder_sizes, dtype=float)
-        mean_gaps = np.array(
-            [
-                np.mean([r["gap"] for r in dis_rows if r["Nv"] == nv])
-                for nv in task.disorder_sizes
-            ]
+        dis_nv = np.array([r["Nv"] for r in dis_rows], dtype=float)
+        dis_gap = np.array([r["gap"] for r in dis_rows])
+        # Unweighted, as the paper's printed fit; the weighted fit is kept for comparison.
+        disorder_fit = _fit_disorder_gap(dis_nv, dis_gap, weighted=False)
+        disorder_fit |= {
+            "weighted": _fit_disorder_gap(dis_nv, dis_gap, weighted=True),
+            "samples_per_size": task.disorder_samples,
+            "largest_size": largest,
+            "dense_check_size": nv_check,
+            "dense_check_max_change": dense_change,
+        }
+        fits = {
+            "bulk": bulk_fit,
+            "boundary_hopping": hop_fit,
+            "entropy": entropy_fit,
+            "disorder": disorder_fit,
+        }
+        (BENCH_DIR / "wahl_1405_fits.json").write_text(
+            json.dumps(fits, indent=2) + "\n", encoding="utf-8"
         )
-        best_abc = fit_disorder_gap(nv_arr, mean_gaps)
-
-        summary = {
+        return {
             "suite": "wahl1405",
             "wall_time_s": elapsed,
-            "S_vN_per_Nv_500": ent_rows[-1]["S_vN_per_Nv"],
-            "disorder_fit_abc": best_abc,
-            "disorder_means": {
-                str(nv): float(mg) for nv, mg in zip(task.disorder_sizes, mean_gaps)
-            },
+            **fits,
             "hardware": _hardware_summary(),
         }
-        return summary
 
     return cache_or_run(
         task, _compute, root=RUNS_ROOT, slug=task.slug, force=force
@@ -1081,6 +1216,7 @@ def _plot_overviews() -> None:
     ent_rows = read_rows(BENCH_DIR / "wahl_1405_entropy.csv")
     hop_rows = read_rows(BENCH_DIR / "wahl_1405_boundary_hopping.csv")
     dis_rows = read_rows(BENCH_DIR / "wahl_1405_disorder_gap.csv")
+    fits = json.loads((BENCH_DIR / "wahl_1405_fits.json").read_text(encoding="utf-8"))
 
     with plotting.style():
         fig, axes = plt.subplots(2, 3, figsize=(13.2, 7.4))
@@ -1218,9 +1354,10 @@ def _plot_overviews() -> None:
         s0s = np.array([float(r["S_0"]) for r in sub_e])
         spes = np.array([float(r["S_peschel"]) for r in sub_e])
         nv_line = np.linspace(0.0, 12.2, 50)
-        slope_vn = float([r for r in ent_rows if int(r["Nv"]) == 500][0]["S_vN_per_Nv"])
-        ax.plot(nv_line, slope_vn * nv_line, "-", color=plotting.BLUE, lw=1.35, label=rf"$S_{{\mathrm{{vN}}}} = {slope_vn:.5f}\,N_v$")
-        ax.plot(nv_line, math.log(2.0) * (nv_line - 1.0), "--", color=plotting.RUST, lw=1.35, label=r"$S_0 = \ln(2)\,N_v - \ln(2)$")
+        ent = fits["entropy"]
+        slope_vn = ent["S_vN_slope"]
+        ax.plot(nv_line, slope_vn * nv_line + ent["S_vN_intercept"], "-", color=plotting.BLUE, lw=1.35, label=rf"$S_{{\mathrm{{vN}}}} = {slope_vn:.5f}\,N_v$")
+        ax.plot(nv_line, ent["S_0_slope"] * nv_line + ent["S_0_intercept"], "--", color=plotting.RUST, lw=1.35, label=r"$S_0 = \ln(2)\,N_v - \ln(2)$")
         ax.plot(nvs, svns, "o", color=plotting.BLUE, ms=5.0, label="Boundary transfer matrix")
         ax.plot(nvs, spes, "x", color=plotting.INK, ms=5.5, mew=1.1, label="Peschel real-space check")
         ax.plot(nvs, s0s, "s", color=plotting.RUST, mfc="white", ms=5.0, mew=1.1)
@@ -1237,9 +1374,7 @@ def _plot_overviews() -> None:
         all_x = [int(r["Nv"]) for r in dis_rows]
         all_y = [float(r["gap"]) for r in dis_rows]
         ax.plot(all_x, all_y, "o", color=plotting.BLUE, mfc="none", ms=3.4, alpha=0.55, label="Disorder samples")
-        means = np.array([np.mean([float(r["gap"]) for r in dis_rows if int(r["Nv"]) == nv]) for nv in dis_nvs])
-        nv_arr = np.array(dis_nvs, dtype=float)
-        a_f, b_f, c_f = fit_disorder_gap(nv_arr, means)
+        a_f, b_f, c_f = (fits["disorder"][k] for k in "abc")
         nv_fit = np.linspace(0.0, max(dis_nvs) + 4.0, 100)
         ax.plot(nv_fit, a_f * np.exp(-b_f * nv_fit) + c_f, "--", color=plotting.INK, lw=1.4, label=rf"Fit: $c = {c_f:.3f}$")
         ax.set_xlabel(r"Torus size $N_v$ ($N_v \times N_v$)")
@@ -1296,10 +1431,10 @@ def main(cfg: GfPEPSRunConfig) -> None:
     if cfg.suite in ("all", "wahl1405"):
         res = _run_wahl_1405(Wahl1405Task(), force=cfg.force)
         timings["suites"]["wahl1405"] = res
-        a, b, c = res["disorder_fit_abc"]
         print(
             f"[wahl1405] done in {res['wall_time_s']:.2f}s "
-            f"(S_vN/Nv = {res['S_vN_per_Nv_500']:.5f}, disorder gap c = {c:.4f})"
+            f"(S_vN slope = {res['entropy']['S_vN_slope']:.6f}, "
+            f"disorder gap c = {res['disorder']['c']:.4f})"
         )
     if cfg.suite in ("all", "guide", "plot"):
         start = time.perf_counter()

@@ -58,32 +58,43 @@ def _exact_kerr_1mode(spec: KerrLatticeSpec, cutoff: int, times: np.ndarray):
 
 def _exact_3mode_nonlocal_curve(
     kappa: float, G_grid: np.ndarray, *, n_total: int = 11, n_site: int = 8, checkpoint: Path | None = None
-) -> tuple[np.ndarray, np.ndarray]:
+) -> dict[str, np.ndarray]:
     """Occupation and coherence of the three-mode ring, following its frustrated state from small to large drive.
 
-    With `checkpoint`, the state and the values so far are saved after every drive and a rerun resumes from them.
+    Also returns two quality numbers per drive: `edge`, the population of the states at the basis
+    edge (total excitations `n_total` or a site at `n_site - 1`), and `drift`, the change of N over
+    the last half unit of time. With `checkpoint`, the state and the values so far are saved after
+    every drive and a rerun resumes from them.
     """
     a = qutip.enr_destroy([n_site] * 3, excitations=n_total)
     rho = qutip.enr_fock([n_site] * 3, n_total, [0, 0, 0]).proj()
-    n_out, g1_out = [], []
+    occ = np.array([np.real((op.dag() * op).diag()) for op in a])  # site occupations of each basis state
+    at_edge = (occ.sum(axis=0) >= n_total - 0.5) | (occ.max(axis=0) >= n_site - 1.5)
+    keys = ("N", "g1", "edge", "drift")
+    out: dict[str, list] = {k: [] for k in keys}
     if checkpoint is not None and checkpoint.exists():
         with np.load(checkpoint) as c:
-            n_out, g1_out = list(c["N"]), list(c["g1"])
+            out = {k: list(c[k]) for k in keys}
             rho = qutip.Qobj(c["rho"], dims=rho._dims)
-    for G in G_grid[len(n_out):]:
+    n_op, c_op = a[0].dag() * a[0], a[0].dag() * a[1]
+    for G in G_grid[len(out["N"]):]:
         spec = KerrLatticeSpec.nonlocal_ring(3, U=10.0, G=float(G), gamma=1.0, eta=1.0, kappa=kappa)
         H, jumps = spec.lindblad_operators(a)
         duration = 2.0 if G <= 4.0 else (3.5 if G <= 12.0 else 4.0)
         options = {"method": "bdf", "atol": 1e-9, "rtol": 1e-7, "nsteps": 100000}
-        rho = qutip.mesolve(H, rho, [0.0, duration], jumps, options=options).states[-1]
-        n_out.append(qutip.expect(a[0].dag() * a[0], rho))
-        g1_out.append(np.real(qutip.expect(a[0].dag() * a[1], rho)) / max(n_out[-1], 1e-12))
+        states = qutip.mesolve(H, rho, [0.0, duration - 0.5, duration], jumps, options=options).states
+        rho = states[-1]
+        n = qutip.expect(n_op, rho)
+        out["N"].append(n)
+        out["g1"].append(np.real(qutip.expect(c_op, rho)) / max(n, 1e-12))
+        out["edge"].append(float(np.real(rho.diag())[at_edge].sum()))
+        out["drift"].append(abs(n - qutip.expect(n_op, states[-2])))
         if checkpoint is not None:
             tmp = checkpoint.with_name("tmp." + checkpoint.name)
-            np.savez(tmp, N=np.asarray(n_out), g1=np.asarray(g1_out), rho=rho.full())
+            np.savez(tmp, **{k: np.asarray(v) for k, v in out.items()}, rho=rho.full())
             tmp.replace(checkpoint)
-            print(f"  exact kappa={kappa:g} G={G:g}: N={n_out[-1]:.6f} g1={g1_out[-1]:.6f}", flush=True)
-    return np.asarray(n_out), np.asarray(g1_out)
+            print(f"  exact kappa={kappa:g} G={G:g}: " + " ".join(f"{k}={v[-1]:.6g}" for k, v in out.items()), flush=True)
+    return {k: np.asarray(v) for k, v in out.items()}
 
 
 def _frustrated_ring_seed(n_pairs: int, seed: int = 7) -> WignerGaussianSum:
@@ -111,7 +122,14 @@ def _frustrated_ring_seed(n_pairs: int, seed: int = 7) -> WignerGaussianSum:
 
 
 def compute_fig2_and_fig3(force: bool = False):
-    """Compute 1-mode Kerr cat Wigner map (Fig. 2) and observable convergence (Fig. 3)."""
+    """Compute 1-mode Kerr cat Wigner map (Fig. 2) and observable convergence (Fig. 3).
+
+    Both use the library's regularization of the geometric tensor (relative, 1e-7). The curves
+    depend on it: over relative and absolute values from 1e-11 to 1e-7, the final Fig. 2 parity
+    ranges from 0.997 to 1.006 (exact: 1) and the median Fig. 3 parity error from 6e-3 to 0.35
+    (N_G = 6), 4e-5 to 6e-4 (N_G = 12) and 7e-7 to 3e-5 (N_G = 24). The error falls with N_G
+    for every value tried; single N_G = 12 points deviate from the exact parity by up to 0.04.
+    """
     p_path = DATA_DIR / "fig2_fig3_1mode.npz"
     if not force and p_path.exists():
         return dict(np.load(p_path, allow_pickle=True))
@@ -131,7 +149,7 @@ def compute_fig2_and_fig3(force: bool = False):
         alpha_spread=1.6, beta_spread=1.2, squeeze_spread=0.15, seed=7,
     )
     st_f2, ts2, obs2 = evolve_wigner_vmg(
-        st0_f2, spec2, t_final=5.0, dt=0.0025, n_save=50, reg=1e-10,
+        st0_f2, spec2, t_final=5.0, dt=0.0025, n_save=50,
         preserve_trace=True, peak_normalized=True, integrator="rk4",
         observe=lambda s: (s.observables()["trace"], s.observables()["n_mean"], s.observables()["parity"]),
     )
@@ -151,7 +169,7 @@ def compute_fig2_and_fig3(force: bool = False):
             alpha_spread=1.0, beta_spread=0.6, squeeze_spread=0.1, seed=11 + n_pairs,
         )
         _, ts3, obs3 = evolve_wigner_vmg(
-            st0, spec3, t_final=50.0, dt=0.005, n_save=50, reg=1e-11,
+            st0, spec3, t_final=50.0, dt=0.005, n_save=50,
             preserve_trace=True, peak_normalized=False, integrator="rk4",
             observe=lambda s: (s.observables()["n_mean"], s.observables()["parity"]),
         )
@@ -224,8 +242,8 @@ def fig4_exact_curve(kappa: float) -> Path:
         t0 = time.perf_counter()
         FIG4_PARTS.mkdir(exist_ok=True)
         ckpt = path.with_suffix(".ckpt.npz")
-        n, g1 = _exact_3mode_nonlocal_curve(kappa, FIG4_G, **FIG4_EXACT, checkpoint=ckpt)
-        np.savez(path, G=FIG4_G, N=n, g1=g1, wall_time=np.array(time.perf_counter() - t0))
+        curve = _exact_3mode_nonlocal_curve(kappa, FIG4_G, **FIG4_EXACT, checkpoint=ckpt)
+        np.savez(path, G=FIG4_G, **curve, wall_time=np.array(time.perf_counter() - t0))
         ckpt.unlink()
     return path
 
@@ -250,6 +268,9 @@ def compute_fig4_nonlocal(force: bool = False):
         out |= {
             f"n_ed_k{k}": ed["N"],
             f"g1_ed_k{k}": ed["g1"],
+            # Population at the basis edge and change of N over the last half unit of time
+            f"ed_edge_k{k}": ed["edge"],
+            f"ed_drift_k{k}": ed["drift"],
             f"n_vmg_k{k}": np.array([v["N"][-1] for v in vmg]),
             f"g1_vmg_k{k}": np.array([v["g1"][-1] for v in vmg]),
             # Change over the last unit of time, as a convergence measure of the VMG relaxation
@@ -427,14 +448,27 @@ def plot_all_figures(d23: dict, d4: dict, d678: dict):
     axes[1].plot(ts3, d23["P_NG12"], "o", mfc="none", mec="b", ms=4.5, lw=1.0, label=r"VMG ($N_{\mathrm{G}} = 12$)")
     axes[1].plot(ts3, d23["ed3_P"], "r-", lw=1.6, label=r"Fock ($\Lambda_b = 45$)")
     axes[1].set_xlabel(r"$\gamma t$"); axes[1].set_ylabel(r"Parity $\langle \hat{\Pi}\rangle$")
-    axes[1].set_xlim(0, 50); axes[1].set_ylim(0.60, 1.01)
-    axes[1].legend(frameon=False, loc="upper right", fontsize=8.5)
+    # The axes always include the physical bound 1 and every computed point; a deviation from the exact
+    # parity above 0.01 is labelled, so an overshoot cannot be cut off or hidden.
+    axes[1].axhline(1.0, color="0.6", ls=":", lw=0.8)
+    p12, p_ed = np.asarray(d23["P_NG12"]), np.asarray(d23["ed3_P"])
+    axes[1].set_xlim(0, 50); axes[1].set_ylim(0.60, max(1.02, float(p12.max()) + 0.03))
+    i_pk = int(np.argmax(np.abs(p12 - p_ed)))
+    if abs(p12[i_pk] - p_ed[i_pk]) > 1e-2:
+        axes[1].annotate(
+            rf"$N_{{\mathrm{{G}}}}=12$: {float(p12[i_pk]):.3f} (exact {float(p_ed[i_pk]):.3f})",
+            xy=(float(ts3[i_pk]), float(p12[i_pk])), xytext=(9.0, float(p12.max()) + 0.01), fontsize=7.6,
+            arrowprops={"arrowstyle": "-", "color": "0.4", "lw": 0.7}, va="center",
+        )
+    axes[1].legend(frameon=False, loc="center right", fontsize=8.5)
     axes[1].set_title("(b)", loc="left", fontsize=10)
 
     for ng, col, mk in [(6, "r", "<"), (12, "b", "x"), (24, "g", "o")]:
         axes[2].semilogy(ts3[1:], np.maximum(d23[f"err_NG{ng}"][1:], 1e-10), f"-{mk}", color=col, ms=3.2, lw=1.0, label=rf"VMG ($N_{{\mathrm{{G}}}} = {ng}$)")
     axes[2].set_xlabel(r"$\gamma t$"); axes[2].set_ylabel(r"Relative error on parity $\langle\hat{\Pi}\rangle$")
-    axes[2].set_xlim(0, 50); axes[2].set_ylim(1e-9, 1e-1)
+    # The upper limit is a decade above the largest computed error, so no point is cut off.
+    err_max = max(float(np.max(d23[f"err_NG{ng}"])) for ng in (6, 12, 24))
+    axes[2].set_xlim(0, 50); axes[2].set_ylim(1e-9, 10.0 ** (np.ceil(np.log10(err_max)) + 1))
     axes[2].legend(frameon=False, loc="lower right", fontsize=8.5)
     axes[2].set_title("(c)", loc="left", fontsize=10)
     fig.tight_layout()
@@ -457,7 +491,7 @@ def plot_all_figures(d23: dict, d4: dict, d678: dict):
     ax2.set_xlabel(r"$G/\gamma$")
     ax1.set_xlim(G4[0] - 0.3, G4[-1] + 0.3)
     ax1.set_ylim(-0.05, 2.05)
-    ax2.set_ylim(-0.46, -0.325)
+    ax2.set_ylim(-0.46, -0.14)
     ax1.legend(frameon=False, loc="upper left", fontsize=7.6)
     ax1.text(0.92, 0.08, "(a)", transform=ax1.transAxes, fontsize=11)
     ax2.text(0.92, 0.08, "(b)", transform=ax2.transAxes, fontsize=11)

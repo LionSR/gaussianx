@@ -39,7 +39,7 @@ echo "Host: $(hostname) | Job: ${SLURM_JOB_ID:-local} | JAX_PLATFORMS=${JAX_PLAT
 # 2. Run full-scale QSK reproduction (N up to 200, 1000 disorder realizations)
 "${VENV}/bin/python" -B benchmarks/qsk/reproduce_qsk.py \
     --samples "${QSK_SAMPLES:-500}" \
-    --ed-samples "${QSK_ED_SAMPLES:-200}" \
+    --exact-samples "${QSK_ED_SAMPLES:-200}" \
     --thermal-samples "${QSK_THERMAL_SAMPLES:-48}" \
     --sizes 20 50 100 200 \
     --entropy-sizes 30 50 100 200 \

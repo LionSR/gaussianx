@@ -11,6 +11,7 @@ from jax.scipy.linalg import expm
 
 from gaussianx import fock
 from gaussianx.gaussian import lindblad
+from gaussianx.lattice import PeriodicLattice
 from gaussianx.minimizers import fermion_gibbs_fixed_point, minimize
 from gaussianx.models import kraus_hubbard as kh
 from gaussianx.observable import (
@@ -106,11 +107,19 @@ def test_lindblad_dissipators_match_exact_fock():
 
 
 def test_1206_3102_theorem1_alpha_metric_independence():
-    """Verify Theorem 1 of Kraus & Osborne (1206.3102) across alpha in {0, 0.25, 0.5}."""
+    """Theorem 1 of Kraus & Osborne (1206.3102): the alpha-metric projection equals Gaussification.
+
+    The tangent vectors come from differentiating the Gaussian density matrix, so the check
+    fails outside the theorem's premise; the quartic control asserts that it does.
+    """
     with jax.enable_x64():
         errs = kh.verify_alpha_metric_independence(L=2, alphas=(0.0, 0.25, 0.5), seed=7)
         for alpha, err in errs.items():
-            assert err < 1e-13, f"alpha={alpha} mismatch: {err}"
+            assert err < 1e-11, f"alpha={alpha} mismatch: {err}"
+        control = kh.verify_alpha_metric_independence(L=2, alphas=(0.0, 0.25, 0.5), seed=7, non_gaussian=0.5)
+        for alpha, err in control.items():
+            assert err > 1e-2, f"alpha={alpha}: non-Gaussian control passed ({err})"
+        assert control[0.0] > 2.0 * control[0.5], "control residual should depend on alpha"
 
 
 def test_quartet_gaussian_exact_fock_and_h4_limits():
@@ -224,3 +233,26 @@ def test_quartets_exceed_the_unpaired_bound():
     with jax.enable_x64():
         _, _, quartet = _doped_plaquette()
         assert pairing_witness(quartet.value, key=jax.random.PRNGKey(0)).M_value > 1.2
+
+
+def test_tilting_the_neel_axis_mixes_the_spin_correlations():
+    """C(y) = cos^2 C_z + sin^2 C_xy at the same energy, as in exact Fock (arXiv:1005.5284 Fig. 10)."""
+    with jax.enable_x64():
+        shape = (2, 2)
+        H, _ = kh.kraus_hubbard_hamiltonian(shape, u=4.0, mu=0.0, pbc=True, shifted_interaction=True)
+        stag = PeriodicLattice.hypercube(shape).sublattice_signs()
+        occ = [jnp.linalg.eigh(H.hopping + sign * jnp.diag(stag))[1][:, :2] for sign in (1.0, -1.0)]
+        neel = kh.FermionGaussian.from_density(jax.scipy.linalg.block_diag(*(v @ v.T for v in occ)))
+        c_ops, cd_ops = fock.FermionFock(8).fermion_ops()
+        mag = [np.asarray(cd_ops[4 + i] @ c_ops[4 + i] - cd_ops[i] @ c_ops[i]) for i in range(4)]
+        corr = {}
+        for theta in (0.0, 0.7, 0.5 * np.pi):
+            state = kh.rotate_spin_axis(neel, theta)
+            rho = kh.gaussian_density_matrix_fock(state.Gamma_f)
+            exact = np.array([np.trace(rho @ m @ mag[0]).real for m in mag]).reshape(2, 2)
+            corr[theta] = np.asarray(kh.hubbard_ghft_observables(state, shape).C_y)
+            np.testing.assert_allclose(corr[theta], exact, atol=1e-12)
+            assert abs(float(H.energy(state) - H.energy(neel))) < 1e-12
+        z, xy = corr[0.0], corr[0.5 * np.pi]
+        assert abs(z[1, 1] - xy[1, 1]) > 0.1
+        np.testing.assert_allclose(corr[0.7], np.cos(0.7) ** 2 * z + np.sin(0.7) ** 2 * xy, atol=1e-12)

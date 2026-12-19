@@ -109,13 +109,13 @@ with jax.enable_x64():
     init = ng.vqs.FermionGaussian.fermi_sea(t_mat, n_occ=4)
     gs = ng.driver.GroundState(
         H, init, dt=0.25, solver="lbfgs", normal_only=True
-    ).solve(tol=1e-10, max_steps=400)
-    modes = ng.observable.tangent.linearize(H, gs.state).modes()
-    print(f"Ground-state energy {gs.state.expect(H):.8f}")
+    ).solve(tol=1e-10, max_steps=400).checked()
+    modes = ng.observable.tangent.linearize(H, gs.value).modes()
+    print(f"Ground-state energy {gs.value.expect(H):.8f}")
     print("Lowest excitation frequencies:", modes.frequencies[:4])
 
     dynamics = ng.driver.RealTime(
-        hopping, gs.state, dt=0.05, integrator="gl4"
+        hopping, gs.value, dt=0.05, integrator="gl4"
     )
     final, energies = dynamics.trajectory(
         100, lambda state, op, _: state.expect(op), stride=5
@@ -162,8 +162,8 @@ with jax.enable_x64():
     T = 0.5
     thermal = ng.driver.FreeEnergy(H, state, dt=0.02, T=T).solve(
         tol=1e-8, max_steps=5000
-    )
-    for label, trial in [("Initial", state), ("Final", thermal.state)]:
+    ).checked()
+    for label, trial in [("Initial", state), ("Final", thermal.value)]:
         F = trial.expect(H) - T * trial.entropy()
         print(f"{label} free energy {F:.6f}")
 ```
