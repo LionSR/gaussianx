@@ -1324,7 +1324,7 @@ def run_suite(cfg: SuiteConfig) -> None:
             with jax.enable_x64():
                 lattice = ng.lattice.PeriodicLattice.square(4, 4)
                 H = EffectiveHubbardHamiltonian.from_hopping(lattice.hopping_matrix(), U=float(U))
-                sectors = plan(H, lattice=lattice, n_particles=(8, 8))
+                sectors = plan(H, lattice=lattice, n_particles=(8, 8), full_group=True)
                 state, _ = QuSpinEDBackend(16, 8, 8, sectors=sectors).solve_ground(H)
             found[f"U{U:g}"] = {
                 "sector_energies": {e.sector.name: e.energy for e in state.energies},
