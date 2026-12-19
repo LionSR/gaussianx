@@ -313,30 +313,40 @@ runs:
     page: rydberg
     anchor: 1905-fig4
     refs: [1905a-fig4]
-    needs: compute
+    needs: data
     target:
       bath_modes: 80
       grid_points: 1600
     baseline:
       bath_modes: { measurement: bath-modes, side: local }
-      grid_points: 1200
+      grid_points: 4800
     observables: [magnetization peaks]
-    compare: Compare peak frequencies across the density and magnetic-field scans.
+    compare: >-
+      The page shows the converged basis (160 modes, 4,800 grid points; 192 and 256 modes agree to
+      within 2 kHz). The paper used 80 modes, which put the peaks off by up to 21% against the
+      converged result. The peaks depend on the unreported penalty strength (the density law follows
+      its schedule), and in the field scan the peak rises slowly with the field instead of following
+      the paper's shift. Compare again once the penalty strength and the tabulated scattering potentials are
+      known (question rydberg-spin-traces).
 
   ashida-revivals:
     group: resolution
     page: rydberg
     anchor: 1905b-fig1
     refs: [1905b-fig1, 1905b-fig3]
-    needs: compute
+    needs: data
     target:
       bath_modes: 80
       grid_points: 1600
     baseline:
       bath_modes: { measurement: bath-modes, side: local }
-      grid_points: 1200
+      grid_points: 4800
     observables: [late Ramsey revivals, magnetization spectra]
-    compare: Repeat the scans and compare the late-time signal and peak positions at each density.
+    compare: >-
+      The page shows the converged basis (160 modes, 4,800 grid points); the paper used 80 modes,
+      which put the precession peaks off by up to 21% against it. The revivals decay far more slowly than in the
+      paper, also in the exact mean-field overlap. Compare again with the tabulated scattering
+      potentials (question rydberg-spin-traces).
 
   dolgirev-ramsey:
     group: resolution
@@ -557,8 +567,8 @@ runs:
       spins: [16, 22]
       susceptibility_samples: 1000
     baseline:
-      spins: [8, 12]
-      susceptibility_samples: { measurement: samples, side: local }
+      spins: [8, 12, 16, 22]
+      susceptibility_samples: 1000
     observables: [energy, transverse magnetization, susceptibility]
     compare: Check energy and magnetization against exact diagonalization. Average susceptibility over disorder.
 
@@ -588,7 +598,7 @@ runs:
       runs_per_bar: { measurement: runs, side: paper }
     baseline:
       runs_per_bar: { measurement: runs, side: local }
-    observables: [mean runtime]
+    observables: [median runtime with interquartile range]
     compare: Compare the timing bars and record differences in hardware and software.
 
   ashida-frg-boundary:
@@ -763,6 +773,24 @@ checks:
       levels: 42
     observables: [level crossing in closeup (a), anticrossing gaps in closeup (b)]
     compare: Digitize the published closeups and compare the level positions with the saved spectrum.
+
+  schindler-exact-chi:
+    page: spins
+    anchor: figure-2-spin-glass-susceptibility-and-transition-shift
+    refs: [2204-fig2]
+    needs: source
+    target:
+      spins: [12, 16, 22]
+      fields: 0.1J to J
+    observables: [spin-glass susceptibility]
+    compare: >-
+      Find why the published susceptibility differs from ours for both ED and GCS at N ≥ 12 and
+      g ≈ 0.25–1J, with the order of the two methods reversed at g = 0.5J. Our ED is exact for our
+      Hamiltonian, so first match conventions with the paper's text and, where possible, its data or
+      code: the χ_sg definition (diagonal terms, 1/N or 1/(N−1)), the J_ij variance convention and
+      the transverse-field convention (σ or S). Commit the digitized published panel together with
+      its digitizer once the digitize-lib PR is merged.
+    tags: [convention]
 
   mochida-cutoff:
     page: cavity-kondo

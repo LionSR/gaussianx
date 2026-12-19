@@ -11,6 +11,9 @@ Choose a task to see what the paper reports and what still needs checking. You c
 - [ ] **[Ashida, Yokota, İmamoğlu & Demler (2022) · Fig. 3](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/ashida_2022_waveguide_qed/#fig-3-excitation-spectrum)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-spectrum-levels)<br>
     **Partial** **Basis cutoff** Digitize the published closeups and compare the level positions with the saved spectrum.
 
+- [ ] **[Schindler et al. (2022) · Fig. 2](https://sirui-lu.com/gaussianx/benchmarks/spin_glasses/schindler_2022_qsk/#figure-2-spin-glass-susceptibility-and-transition-shift)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-schindler-exact-chi)<br>
+    **Sampling** **Convention** Find why the published susceptibility differs from ours for both ED and GCS at N ≥ 12 and g ≈ 0.25–1J, with the order of the two methods reversed at g = 0.5J. Our ED is exact for our Hamiltonian, so first match conventions with the paper's text and, where possible, its data or code: the χ_sg definition (diagonal terms, 1/N or 1/(N−1)), the J_ij variance convention and the transverse-field convention (σ or S). Commit the digitized published panel together with its digitizer once the digitize-lib PR is merged.
+
 - [ ] **[Mochida & Ashida (2024) · Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/impurities/mochida_2024_cavity_kondo/#note-check-the-electron-count-in-fig-4)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-mochida-cutoff)<br>
     **Inferred** **Settings** Check the original plotting inputs for the electron count and the cutoff setting the horizontal scale.
 
@@ -94,11 +97,11 @@ Choose a task to see what the paper reports and what still needs checking. You c
 - [ ] **[Kraus, Lewenstein & Cirac (2013) · Table I, Fig. 2](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/kraus_hubbard/#table-i-13054577-10times-10-repulsive-hubbard-energies-and-pairing-witness-mathcalmrho)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-kraus-fsbs4-converge)<br>
     **Partial** Run after PRs 217 and 235 have landed. Rerun the three Table I points with a larger step cap, store the converged flag, and start each run from its stored state if one was saved. Then compare the converged energies with Table I.
 
-- [ ] **[Ashida et al. (2019 PRL) · Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/polarons/ashida_2019_boson_kondo/#1905-fig4)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-magnetization)<br>
-    **Partial** **Basis cutoff** Compare peak frequencies across the density and magnetic-field scans.
+- [ ] **[Ashida et al. (2019 PRL) · Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/polarons/ashida_2019_boson_kondo/#1905-fig4)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-magnetization)<br>
+    **Partial** **Basis cutoff** **Settings** The page shows the converged basis (160 modes, 4,800 grid points; 192 and 256 modes agree to within 2 kHz). The paper used 80 modes, which put the peaks off by up to 21% against the converged result. The peaks depend on the unreported penalty strength (the density law follows its schedule), and in the field scan the peak rises slowly with the field instead of following the paper's shift. Compare again once the penalty strength and the tabulated scattering potentials are known (question rydberg-spin-traces).
 
-- [ ] **[Ashida et al. (2019 PRA) · Figs. 1, 3](https://sirui-lu.com/gaussianx/benchmarks/polarons/ashida_2019_boson_kondo/#1905b-fig1)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-revivals)<br>
-    **Partial** **Basis cutoff** Repeat the scans and compare the late-time signal and peak positions at each density.
+- [ ] **[Ashida et al. (2019 PRA) · Figs. 1, 3](https://sirui-lu.com/gaussianx/benchmarks/polarons/ashida_2019_boson_kondo/#1905b-fig1)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-revivals)<br>
+    **Basis cutoff** **Settings** The page shows the converged basis (160 modes, 4,800 grid points); the paper used 80 modes, which put the precession peaks off by up to 21% against it. The revivals decay far more slowly than in the paper, also in the exact mean-field overlap. Compare again with the tabulated scattering potentials (question rydberg-spin-traces).
 
 - [ ] **[Dolgirev et al. (2021) · Fig. 3(c–f)](https://sirui-lu.com/gaussianx/benchmarks/polarons/dolgirev_qu_fermi_polaron/#2008-fig3)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-dolgirev-ramsey)<br>
      Compare the time traces and peak positions at both momenta.
@@ -152,7 +155,7 @@ Choose a task to see what the paper reports and what still needs checking. You c
     **Partial** **System size** Check the finite-size scaling of both quantities and the relaxation trace at the largest size.
 
 - [ ] **[Schindler et al. (2022) · Figs. 1–2, 6](https://sirui-lu.com/gaussianx/benchmarks/spin_glasses/schindler_2022_qsk/#figure-1-ground-state-energy-accuracy-and-extensive-gcs-energy-gain)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-schindler-exact)<br>
-    **Partial** Check energy and magnetization against exact diagonalization. Average susceptibility over disorder.
+    **Sampling** Check energy and magnetization against exact diagonalization. Average susceptibility over disorder.
 
 - [ ] **[Schindler et al. (2022) · Fig. 5](https://sirui-lu.com/gaussianx/benchmarks/spin_glasses/schindler_2022_qsk/#figure-5-finite-longitudinal-disorder-crossover)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-schindler-disorder)<br>
     **Partial** **System size** Compare the crossover with the shorter scan at matching longitudinal fields.

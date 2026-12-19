@@ -1,9 +1,7 @@
-"""Generate two benchmark gallery WebP figures for Ashida et al.
+"""Generate the Fock ED validation gallery figure for Ashida et al.
 
-Reads the saved CSV datasets ``fig3_scaling.csv`` and ``fig4_validation.csv`` under
-``benchmarks/boson_kondo/`` and writes ``repro_1905_09615_fig4_zeeman.webp`` and
-``repro_fig4_validation_and_ground.webp`` to
-``docs/assets/benchmarks/ashida_2019_boson_kondo/``.
+Reads the saved CSV dataset ``fig4_validation.csv`` under ``benchmarks/boson_kondo/`` and writes
+``repro_fig4_validation_and_ground.webp`` to ``docs/assets/benchmarks/ashida_2019_boson_kondo/``.
 
 Usage (from repository root):
     PYTHONPATH=src:. JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/boson_kondo/plot_gallery_figures.py
@@ -15,8 +13,6 @@ import math
 from pathlib import Path
 import time
 
-import jax
-import jax.numpy as jnp
 import matplotlib
 import numpy as np
 
@@ -25,7 +21,6 @@ import matplotlib.pyplot as plt
 from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 
 from gaussianx import plotting
-from gaussianx.models import boson_kondo as bk
 from gaussianx.experiment import read_rows
 
 BENCH_DIR = Path(__file__).resolve().parent
@@ -36,65 +31,6 @@ INK = plotting.INK
 BLUE = plotting.BLUE
 RUST = plotting.RUST
 GRAY = plotting.GRAY
-TEAL = "#1F8A70"
-
-
-def render_fig4_zeeman(rows3: list[dict[str, str]]) -> None:
-    """Render 1905.09615 Fig. 4 from the Zeeman traces in ``fig3_scaling.csv``."""
-    with plotting.style():
-        # ------------------------------------------------------------------
-        # 1905.09615 Fig. 4: 2x1 Zeeman spectra m_z~(delta_omega) & dynamics m_z(t)
-        # ------------------------------------------------------------------
-        fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(5.5, 6.8))
-        traces = {}
-        for hz_lbl in ("-62", "+0", "+62"):
-            sub = [r for r in rows3 if r["kind"] == f"zeeman_trace_{hz_lbl}"]
-            traces[hz_lbl] = (
-                np.array([float(r["x"]) for r in sub]),
-                np.array([float(r["y"]) for r in sub]),
-            )
-
-        with jax.enable_x64():
-            om_grid = jnp.linspace(200.0, 520.0, 1281)
-            specs = {}
-            for hz_lbl, (tx, mz) in traces.items():
-                sp = np.asarray(
-                    bk.magnetization_spectrum(jnp.asarray(tx), jnp.asarray(mz), om_grid, subtract_mean=True, hann=True)
-                )
-                specs[hz_lbl] = sp
-            om_np = np.asarray(om_grid)
-            om0 = float(om_np[int(np.argmax(specs["+0"]))])
-
-        z_styles = [
-            ("+62", BLUE, "--", r"$h_z = +62\,\mathrm{kHz}$", -62.0),
-            ("+0", TEAL, "-", r"$h_z = 0\,\mathrm{kHz}$", 0.0),
-            ("-62", "#22A06B", "-.", r"$h_z = -62\,\mathrm{kHz}$", +62.0),
-        ]
-        # Normalize spectra cleanly by global maximum for legible comparison
-        sp_max = max(float(np.max(v)) for v in specs.values())
-        for hz_lbl, col, ls, lbl, bare_shift in z_styles:
-            d_om = om_np - om0
-            sp_n = specs[hz_lbl] / max(sp_max, 1e-12)
-            ax1.plot(d_om, sp_n, color=col, ls=ls, lw=1.5, label=lbl)
-            ax1.fill_between(d_om, 0.0, sp_n, color=col, alpha=0.14)
-            ax1.axvline(bare_shift, color=col, ls=":", lw=1.0, alpha=0.7)
-        ax1.set_xlim(-130.0, 130.0)
-        ax1.set_ylim(0.0, 1.16)
-        ax1.set_xlabel(r"$\delta\omega = \omega - \omega_0\;[\mathrm{kHz}]$")
-        ax1.set_ylabel(r"$\tilde{m}_z(\omega)$ (norm.)")
-        ax1.set_title(r"(a) Spin Fourier spectra ($\rho = 6\times 10^{11}\,\mathrm{cm}^{-3}$, $\lambda = 566\,\mathrm{kHz}$)")
-        ax1.legend(loc="upper right", fontsize=8.2, frameon=True, facecolor="white", framealpha=0.92, edgecolor="none")
-
-        for hz_lbl, col, ls, lbl, _ in reversed(z_styles):
-            tx, mz = traces[hz_lbl]
-            ax2.plot(tx, mz, color=col, ls=ls, lw=1.25, label=lbl)
-        ax2.set_xlim(0.0, 0.25)
-        ax2.set_ylim(0.64, 1.05)
-        ax2.set_xlabel(r"$t\;[\mathrm{ms}]$")
-        ax2.set_ylabel(r"$m_z(t)$")
-        ax2.set_title(r"(b) Real-time Rydberg electron spin dynamics")
-        ax2.legend(loc="upper right", fontsize=8.2, frameon=True, facecolor="white", framealpha=0.94, edgecolor="none")
-        plotting.savefig(fig, webp=ASSETS_DIR / "repro_1905_09615_fig4_zeeman.webp", vector=False, close=True)
 
 
 def render_fig4_validation(rows4: list[dict[str, str]]) -> None:
@@ -184,14 +120,8 @@ def render_fig4_validation(rows4: list[dict[str, str]]) -> None:
 
 def main() -> None:
     t0 = time.perf_counter()
-    rows3 = read_rows(BENCH_DIR / "fig3_scaling.csv")
-    rows4 = read_rows(BENCH_DIR / "fig4_validation.csv")
-
-    print("[1/2] Rendering arXiv:1905.09615 Fig. 4...")
-    render_fig4_zeeman(rows3)
-    print("[2/2] Rendering standalone exact N_b = 2 Fock ED validation & ground state...")
-    render_fig4_validation(rows4)
-    print(f"Done: rendered 2 Boson-Kondo WebP figures in {time.perf_counter() - t0:.1f} s.")
+    render_fig4_validation(read_rows(BENCH_DIR / "fig4_validation.csv"))
+    print(f"Done: rendered the Fock ED validation WebP figure in {time.perf_counter() - t0:.1f} s.")
 
 
 if __name__ == "__main__":
