@@ -83,6 +83,8 @@ Comparing unprojected `SpinSlater` `GaussianSum` ($M = 1, 2, 4, 8$) against $\ma
 
 ### Full space-group and spin-flip projected VAP on $4\times 4$ ($T_{\mathbf{r}} \times D_4 \times \mathbb{Z}_2$, $|G| = 256$, [hubbard4x4_hpc.csv](hubbard4x4_hpc.csv))
 
+**Unverified.** These rows were added as data in commit ce996ea8 without the script that produced them, and they store no convergence flag (every row shows the same step count). Treat them as unverified until a symmetry-projected VAP runner in this directory regenerates them (queue run `lcgs-hubbard-full-projection`).
+
 GPU runs apply `project_symmetry` and `minimize_projected_gaussian_sum` (`strategy="boutin_bauer"`, verified commutator error `0.0`) on the periodic $4\times 4$ Hubbard torus ($E_{\mathrm{UHF}}/N = -0.78541$ at $U/t = 4$ and $-0.46185$ at $U/t = 8$):
 
 | $U/t$ | $M=1$ (% $E_{\mathrm{corr}}$) | $M=2$ (% $E_{\mathrm{corr}}$) | $M=4$ (% $E_{\mathrm{corr}}$) | $M=8$ (% $E_{\mathrm{corr}}$) | $M=12$ (% $E_{\mathrm{corr}}$) | $M=16$ $E/N$ (% $E_{\mathrm{corr}}$, $\mathrm{Var}/N$) |

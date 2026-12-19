@@ -57,6 +57,7 @@ from gaussianx.experiment import (
     Run,
     cache_or_run,
     records,
+    runs,
     replace,
     run_cli,
     write_rows,
@@ -67,6 +68,7 @@ from gaussianx.minimizers import (
     minimize_gaussian_sum,
     minimize_projected_gaussian_sum,
 )
+from gaussianx.models.hubbard_fed import HubbardFEDSpec, greedy_fed_hubbard
 from gaussianx.operator import (
     Hubbard,
     contraction,
@@ -135,7 +137,15 @@ class Hubbard2D(BenchmarkTask):
     seed: int = 7
 
 
-type AnyTask = TVGroundState | TVThermal | Hubbard2D
+class HubbardFED4x4(BenchmarkTask):
+    """Half-filled 4x4 Hubbard ground state as a greedy sum of space-group and SU(2) projected UHF determinants."""
+
+    U: float = 4.0
+    n_det: int = 16
+    seed: int = 0
+
+
+type AnyTask = TVGroundState | TVThermal | Hubbard2D | HubbardFED4x4
 
 
 class RunSpec(Config):
@@ -156,6 +166,8 @@ class RunSpec(Config):
         if isinstance(t, Hubbard2D):
             tag = "pk0" if t.projected else "unp"
             return f"hub2d-{t.Lx}x{t.Ly}-U{t.U:g}-M{t.M}-{tag}"
+        if isinstance(t, HubbardFED4x4):
+            return f"hub4x4-fed-U{t.U:g}-n{t.n_det}"
         return "fermion-lcgs"
 
     @property
@@ -166,7 +178,7 @@ class RunSpec(Config):
 class SuiteConfig(Config):
     """CLI configuration for running and plotting the fermionic LCGS benchmark suite."""
 
-    suite: str = "all"  # "all", "tv_gs", "tv_thermal", "hubbard", or "plot"
+    suite: str = "all"  # "all", "tv_gs", "tv_thermal", "hubbard", "hubbard_fed", or "plot"
     max_steps: int = 4000
     starts: int = 2  # independent starts (seeds) per M-chain; the export keeps the lowest energy
     chain: int = -1  # run only this (family, start) chain of the suite, one array task each; -1 runs all
@@ -776,6 +788,30 @@ def _best_of_starts(rows: list[dict], point: tuple[str, ...], energy: str) -> li
     return best
 
 
+def _run_hubbard_fed_4x4(spec: RunSpec, *, runs_root: Path, force: bool) -> Run:
+    """Greedy projected FED (`models.hubbard_fed`), one L-BFGS run of at most `max_steps` iterations per determinant."""
+    t = spec.task
+    assert isinstance(t, HubbardFED4x4)
+
+    def _compute(_run: Run):
+        t0 = time.perf_counter()
+        res = greedy_fed_hubbard(
+            HubbardFEDSpec(Lx=4, Ly=4, n_electrons=16, U=t.U), n_det=t.n_det, ansatz="uhf", S=0.0, M=0.0,
+            irrep="A1", use_space_group=True, n_beta=6, max_opt_iter=spec.max_steps, chunk_size=64, seed=t.seed,
+        )
+        e_site = np.asarray(res["energies"], dtype=np.float64) / 16.0
+        converged = np.asarray(res["converged"], dtype=bool)
+        metrics = {
+            "E_per_site": float(e_site[-1]),
+            "E_ed_per_site": _hubbard_ed_per_site(4, 4, t.U)[0],
+            "converged": bool(converged.all()),
+            "wall_s": time.perf_counter() - t0,
+        }
+        return metrics, {"E_per_site": e_site, "converged": converged}
+
+    return cache_or_run(spec, _compute, root=runs_root, force=force)
+
+
 def export_summary_csvs(runs_root: Path) -> tuple[list[dict], list[dict], list[dict]]:
     """Aggregate cached Run records, keep the lowest-energy start of every point and write summary CSVs.
 
@@ -910,7 +946,32 @@ def export_summary_csvs(runs_root: Path) -> tuple[list[dict], list[dict], list[d
             ],
             extras="ignore",
         )
+    fed = _export_hubbard_fed(runs_root, uhf)
+    if fed:
+        write_rows(BENCH_DIR / "hubbard4x4_fed.csv", fed, list(fed[0]), extras="ignore")
     return tv_gs, tv_th, hub_2d
+
+
+def _export_hubbard_fed(runs_root: Path, uhf: dict) -> list[dict]:
+    """Rows of the greedy projected FED energies at M = 1, 2, 4, 8, 12, 16 determinants, lowest start per (U, M)."""
+    starts: dict[float, list] = {}
+    for run in runs(runs_root):
+        if run.complete and isinstance(task := run.load_config(RunSpec).task, HubbardFED4x4):
+            starts.setdefault(task.U, []).append((task.seed, run.metrics, run.load_arrays()))
+    rows = []
+    for U, found in sorted(starts.items()):
+        e_uhf = uhf[4, 4, U]
+        for M in (1, 2, 4, 8, 12, 16):
+            energies = [float(a["E_per_site"][M - 1]) for _, _, a in found]
+            seed, metrics, arrays = found[int(np.argmin(energies))]
+            e_ed = float(metrics["E_ed_per_site"])
+            rows.append({
+                "U": U, "M": M, "E_per_site": energies[int(np.argmin(energies))], "E_uhf_per_site": e_uhf,
+                "E_ed_per_site": e_ed, "corr_recovery_pct": 100.0 * (e_uhf - min(energies)) / (e_uhf - e_ed),
+                "converged": bool(arrays["converged"][:M].all()), "seed": seed, "n_starts": len(found),
+                "start_spread": max(energies) - min(energies),
+            })
+    return rows
 
 
 def render_figure(
@@ -1220,6 +1281,13 @@ def _hubbard_chain(cfg: SuiteConfig, runs_root: Path, Lx: int, Ly: int, U: float
         _, prev = run_point(M, True, prev, uhf)
 
 
+def _hubbard_fed_chain(cfg: SuiteConfig, runs_root: Path, U: float, start: int) -> None:
+    spec = RunSpec(task=HubbardFED4x4(U=U, n_det=16, seed=start), max_steps=cfg.max_steps, resources=cfg.resources)
+    run = _run_hubbard_fed_4x4(spec, runs_root=runs_root, force=cfg.force)
+    m = run.metrics
+    print(f"  hubbard_fed 4x4 U={U:g} start={start}: E/N={m['E_per_site']:.6f} converged={m['converged']} [{run.id}, {m['wall_s']:.0f}s]", flush=True)
+
+
 def suite_chains(cfg: SuiteConfig) -> list[tuple]:
     """Every (runner, arguments) M-chain of the requested suites, one per independent start."""
     families = []
@@ -1229,6 +1297,8 @@ def suite_chains(cfg: SuiteConfig) -> list[tuple]:
         families += [(_tv_thermal_chain, (obj, T)) for obj in ("vn", "renyi2") for T in (0.2, 0.4, 0.7, 1.0, 1.5, 2.0)]
     if cfg.suite in ("all", "hubbard"):
         families += [(_hubbard_chain, (Lx, Ly, U)) for Lx, Ly in ((2, 4), (4, 4)) for U in (4.0, 8.0)]
+    if cfg.suite in ("all", "hubbard_fed"):
+        families += [(_hubbard_fed_chain, (U,)) for U in (4.0, 8.0)]
     return [(fn, (*args, start)) for fn, args in families for start in range(cfg.starts)]
 
 
