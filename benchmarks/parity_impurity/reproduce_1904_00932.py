@@ -264,11 +264,11 @@ def compute_fig3_and_fig4(data_dir: Path, *, N_bath: int = 101) -> tuple[dict, d
                 H_m = kp.anderson_chain(
                     N_bath, eps_d=eps_d, U=U, V=math.sqrt(g_mid), t_0=1.0, gamma=gamma, two_leads=True
                 )
-                cur = kp.solve_parity_ground(H_m, cur, dt=0.05, tol=1e-8, max_steps=600).state
-            res = kp.solve_parity_ground(H, cur, dt=0.05, tol=1e-8, max_steps=600)
+                cur = kp.solve_parity_ground(H_m, cur, dt=0.05, tol=1e-8, max_steps=4000, raise_on_unconverged=True).state
+            res = kp.solve_parity_ground(H, cur, dt=0.05, tol=1e-8, max_steps=4000, raise_on_unconverged=True)
         else:
             sd = kp.anderson_seed(H.h_bath, f_occ=f_occ, gamma=gamma, mix_eps=0.03)
-            res = kp.solve_parity_ground(H, sd, dt=0.05, tol=1e-8, max_steps=800)
+            res = kp.solve_parity_ground(H, sd, dt=0.05, tol=1e-8, max_steps=4000, raise_on_unconverged=True)
             if tag == "a":
                 state_a = res.state
         nd = float(H.impurity_occupancy(res.state))
