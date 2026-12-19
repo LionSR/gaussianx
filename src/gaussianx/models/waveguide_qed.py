@@ -47,7 +47,7 @@ from jax import Array
 import numpy as np
 
 from .. import dynamics, fock, minimizers, quadrature, solvers
-from ..geometry.krylov import krylov_expm_multiply, lanczos_ground_state_restarted
+from ..geometry.krylov import eigsh, krylov_expm_multiply
 
 
 # ---------------------------------------------------------------------------
@@ -1319,7 +1319,7 @@ def evolve_waveguide_quench(
     `alpha_cutoff` is too small.
 
     `integrator="krylov"` never forms the Hamiltonian. It finds the initial state
-    with restarted Lanczos and advances it with `krylov_dim` Lanczos vectors per
+    with `geometry.krylov.eigsh` and advances it with `krylov_dim` Lanczos vectors per
     substep, so the memory is a few state vectors and larger photon cutoffs
     fit. It returns `ground_residual` in place of the post-quench spectrum.
     """
@@ -1409,9 +1409,8 @@ def evolve_waveguide_quench(
         mv_i = _few_photon_ad_matvec(e_i, U_i, xs, params_initial, Om, xi_n, bf)
         mv_f = _few_photon_ad_matvec(e_f, U_f, xs, params_final, Om, xi_n, bf)
         seed = jnp.zeros((ac, n_ph), dtype=jnp.float64).at[0, 0].set(1.0)
-        _, psi_i = lanczos_ground_state_restarted(mv_i, seed, m=80, max_restarts=60, tol=1e-10)
-        h_psi = mv_i(psi_i)
-        ground_residual = jnp.linalg.norm(h_psi - jnp.vdot(psi_i, h_psi) * psi_i)
+        ground = eigsh(mv_i, seed, tol=1e-10, max_steps=4800)
+        _, psi_i = ground.value
         psi0 = overlap_m @ psi_i
         initial_norm = jnp.linalg.norm(psi0)
         psi0 = (psi0 / initial_norm).astype(jnp.complex128)
@@ -1450,7 +1449,7 @@ def evolve_waveguide_quench(
             "n_x_t": n_x_t,
             "n_origin_t": n_x_t[:, M_e - 1],
             "initial_norm": initial_norm,
-            "ground_residual": ground_residual,
+            "ground_residual": ground.residual,
             "energy_drift": jnp.max(jnp.abs(energies_t - E0)),
             "norm_drift": jnp.max(jnp.abs(norms_t - 1.0)),
         }

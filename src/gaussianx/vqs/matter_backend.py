@@ -18,8 +18,9 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
+from jax.tree_util import Partial
 
-from ..geometry.krylov import krylov_expm_multiply, lanczos_ground_state
+from ..geometry.krylov import eigsh, krylov_expm_multiply
 from ..lattice import PeriodicLattice
 from ..transformations.displacement import WeylLangFirsov
 from .exact_sector import ExactKet, SpinSectorSpace, _spin_sector_basis
@@ -473,14 +474,12 @@ def _annihilation_tables(n_sites: int, n_elec: int) -> tuple[Array, Array]:
 @lru_cache(maxsize=32)
 def _exact_backend_kernels(
     space: SpinSectorSpace,
-    lanczos_m: int,
     krylov_m: int,
     has_peierls_omega: bool,
 ):
-    """Compile and cache JIT Lanczos ground-state and Krylov real-time kernels per sector."""
+    """Compiled operator product and Krylov real-time step of one sector."""
     shape = space.shape
     dim = space.dim
-    m_lan = min(lanczos_m, dim)
     m_kry = min(krylov_m, dim)
 
     def _make_mv(t_mat, U, h_n, V_nn, const_shift, peierls_omega):
@@ -494,17 +493,8 @@ def _exact_backend_kernels(
         )
 
     @jax.jit
-    def lanczos_pass(v_in, t_mat, U, h_n, V_nn, const_shift, peierls_omega):
-        mv = _make_mv(t_mat, U, h_n, V_nn, const_shift, peierls_omega)
-
-        def mv_flat(vec: Array) -> Array:
-            return mv(vec.reshape(shape)).ravel()
-
-        _, v_out = lanczos_ground_state(mv_flat, v_in, m=m_lan)
-        hv = mv_flat(v_out)
-        e_ray = jnp.real(jnp.vdot(v_out, hv))
-        res = jnp.linalg.norm(hv - e_ray * v_out)
-        return e_ray, v_out, res
+    def matvec(t_mat, U, h_n, V_nn, const_shift, peierls_omega, psi):
+        return _make_mv(t_mat, U, h_n, V_nn, const_shift, peierls_omega)(psi)
 
     @jax.jit
     def krylov_step(v_in, dt, t_mat, U, h_n, V_nn, const_shift, peierls_omega):
@@ -517,22 +507,20 @@ def _exact_backend_kernels(
         nrm = jnp.linalg.norm(v_next)
         return v_next / jnp.where(nrm > 0.0, nrm, 1.0)
 
-    return lanczos_pass, krylov_step
+    return matvec, krylov_step
 
 
 @dataclass
 class ExactMatterBackend:
     r"""Exact spin-factorized `ExactKet` implementation of `MatterBackend`.
 
-    Wraps `SpinSectorSpace`, `ExactKet`, and two-pass $O(D)$-memory
-    `geometry.krylov` (`lanczos_ground_state`, `krylov_expm_multiply`) so exact
+    Wraps `SpinSectorSpace`, `ExactKet`, and the matrix-free
+    `geometry.krylov` (`eigsh`, `krylov_expm_multiply`) so exact
     diagonalization satisfies the identical `MatterBackend` contract as tensor
     network adapters with zero code duplication.
     """
 
     space: SpinSectorSpace
-    lanczos_m: int = 38
-    max_restarts: int = 4
     krylov_m: int = 18
     seed: int = 42
     _pair_tables: tuple[Array, Array, Array, Array] | None = field(
@@ -546,16 +534,12 @@ class ExactMatterBackend:
         n_dn: int,
         n_up: int,
         *,
-        lanczos_m: int = 38,
-        max_restarts: int = 4,
         krylov_m: int = 18,
         seed: int = 42,
     ) -> "ExactMatterBackend":
         """Construct an `ExactMatterBackend` for fixed sector `(n_sites, n_dn, n_up)`."""
         return cls(
             space=SpinSectorSpace.create(n_sites, n_dn, n_up),
-            lanczos_m=lanczos_m,
-            max_restarts=max_restarts,
             krylov_m=krylov_m,
             seed=seed,
         )
@@ -677,7 +661,10 @@ class ExactMatterBackend:
         max_sweeps: int = 12,
         init_state: ExactKet | None = None,
     ) -> tuple[ExactKet, MatterMoments]:
-        """Find exact ground state of `H_eff` via restarted two-pass Hermitian Lanczos."""
+        """Find the exact ground state of `H_eff` to relative residual `tol`, starting from `init_state`.
+
+        Raises `RuntimeError` if about `100 * max_sweeps` operator products do not suffice.
+        """
         shape = self.space.shape
         dim = self.space.dim
 
@@ -694,12 +681,9 @@ class ExactMatterBackend:
         else:
             rng = np.random.default_rng(self.seed)
             v = jnp.asarray(rng.normal(size=(dim,)), dtype=jnp.complex128)
-        v = v / jnp.linalg.norm(v)
 
         has_om = H_eff.peierls_omega is not None
-        lanczos_pass, _ = _exact_backend_kernels(
-            self.space, self.lanczos_m, self.krylov_m, has_om
-        )
+        matvec, _ = _exact_backend_kernels(self.space, self.krylov_m, has_om)
         t_c = jnp.asarray(H_eff.t_mat, dtype=jnp.complex128)
         u_vec = H_eff.U_vec
         h_n = jnp.asarray(H_eff.h_n, dtype=jnp.float64)
@@ -707,13 +691,9 @@ class ExactMatterBackend:
         c_sh = jnp.asarray(H_eff.const_shift, dtype=jnp.float64)
         om = H_eff.peierls_omega if has_om else jnp.zeros((1,), dtype=jnp.float64)
 
-        n_restarts = max(self.max_restarts, min(max_sweeps, 8))
-        for _ in range(n_restarts):
-            _, v, res = lanczos_pass(v, t_c, u_vec, h_n, V_nn, c_sh, om)
-            if float(res) < tol:
-                break
-
-        ket = ExactKet(v.reshape(shape), self.space).retract()
+        H = Partial(matvec, t_c, u_vec, h_n, V_nn, c_sh, om)
+        found = eigsh(H, v.reshape(shape), tol=tol, max_steps=100 * max_sweeps)
+        ket = ExactKet(found.checked().value[1], self.space)
         return ket, self.moments(ket, H_eff=H_eff)
 
     def step_real_time(
@@ -726,9 +706,7 @@ class ExactMatterBackend:
         ket = self._as_ket(state)
         shape = self.space.shape
         has_om = H_eff.peierls_omega is not None
-        _, krylov_step = _exact_backend_kernels(
-            self.space, self.lanczos_m, self.krylov_m, has_om
-        )
+        _, krylov_step = _exact_backend_kernels(self.space, self.krylov_m, has_om)
         t_c = jnp.asarray(H_eff.t_mat, dtype=jnp.complex128)
         u_vec = H_eff.U_vec
         h_n = jnp.asarray(H_eff.h_n, dtype=jnp.float64)
