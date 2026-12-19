@@ -153,7 +153,7 @@ content:
         image: shi_2020_thermal/repro_fig2_bcs.webp
         alt: gaussianx Fig. 2
       result: |-
-        **Agreement:** FEFVM matches exact $50 \times 50$ BCS to $1.9 \times 10^{-10}$ in gap and $3 \times 10^{-14}$ in free energy. It gives $T_c = 0.205588$, $|\Delta_s(0)| = 0.376089$, and shifted free energy $f(0) - U/4 = -1.638860$. Against marker centers extracted from the source PDF, shifted free energies agree to $1.6 \times 10^{-6}$ at all 60 markers, and gaps to $1.7 \times 10^{-5}$ through $T/t = 0.195$. Only the five zoom markers are stored (in `bcs.py`); the full extraction is not, so the 60-marker figures cannot be rechecked from the repository. Both ITVM inset curves agree within $1.9 \times 10^{-5}$ in gap and $9 \times 10^{-7}$ in free energy.
+        **Agreement:** FEFVM matches exact $50 \times 50$ BCS to $1.9 \times 10^{-10}$ in gap and $3 \times 10^{-14}$ in free energy. It gives $T_c = 0.205588$, $|\Delta_s(0)| = 0.376089$, and shifted free energy $f(0) - U/4 = -1.638860$. Against marker centers extracted from the source PDF, shifted free energies agree to $1.6 \times 10^{-6}$ at all 60 markers, and gaps to $1.7 \times 10^{-5}$ through $T/t = 0.195$. Only the five zoom markers are stored (in `bcs.py`); the full extraction is not, so the 60-marker figures cannot be rechecked from the repository. Both ITVM inset curves agree with extracted vertices within $1.9 \times 10^{-5}$ in gap and $9 \times 10^{-7}$ in free energy; those vertices are not stored either, so the inset comparison cannot be rechecked.
       details:
         - title: Calculation setup
           body: |-

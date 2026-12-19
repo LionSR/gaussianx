@@ -72,7 +72,7 @@ Distances measure from both ends of each traced pixel column to the polyline in 
 | 6 | $-7.475$ | $-7.475$ | $-6.925$ | $-6.925$ | 0.006 | 0.0109 |
 | 7 | $-10.024$ | $-10.025$ | $-9.575$ | $-9.575$ | 0.006 | 0.0087 |
 
-- **Exact edges inside published cells:** All eight equal-$\Omega$ points fall inside their corresponding published sample cells (image resolution resolves the edge only to within one sample cell). At $g = 5$, the sample $\mu = -5.3$ (the superconducting point of Fig. 13) sits $0.0010$ below the edge, where the superconductor is lower in $\Omega$ by $3.8\times 10^{-4}$.
+- **Exact edges inside published cells:** All eight equal-$\Omega$ points fall inside their corresponding inferred sample cells (image resolution resolves the edge only to within one sample cell). At $g = 5$, the sample $\mu = -5.3$ (the superconducting point of Fig. 13) sits $0.0010$ below the edge, where the superconductor is lower in $\Omega$ by $3.8\times 10^{-4}$.
 - **Minimum-$\Omega$ branch selection:** The published curves track the lowest-$\Omega$ branch across every sample. Starting from the combined `"both"` seed reaches the checkerboard only on $[-7.43, -6.97]$ for $g = 6$ and $[-9.995, -9.605]$ for $g = 7$, staying superconducting at $\mu = -7.45, -6.95, -10.0, -9.6$ where both the published curve and the lowest-$\Omega$ branch are checkerboard.
 - **Image-resolution agreement:** All traced strokes of Fig. 12 match our minimum-$\Omega$ branch at image resolution. Three underlying properties lie below the discrete sampling of the plot: the discontinuous jump, the metastable superconducting branch continuing inside the window, and the exact gap maxima at the transition edges ($0.937, 1.873, 2.761, 3.075$, exceeding the largest plotted samples by up to $0.15$ at $g = 7$).
 
@@ -108,7 +108,7 @@ At $g = 5$, $\mu = -5.3$ ([gaps.csv](gaps.csv)):
 
 ## Size control
 
-Evaluating the published $\mu$ samples up to the symmetric point on $20\times 20$ and $50\times 50$ with both symmetric seeds yields ([size_compare.csv](size_compare.csv)):
+Evaluating the inferred $\mu$ samples up to the symmetric point on $20\times 20$ and $50\times 50$ with both symmetric seeds yields ([size_compare.csv](size_compare.csv)):
 
 | $g$ | Lower edge, $L=10$ | $20$ | $50$ | Largest change of $\Delta$ at a sample, $10\to50$ | of $n_\sigma$ |
 |---:|---:|---:|---:|---:|---:|
