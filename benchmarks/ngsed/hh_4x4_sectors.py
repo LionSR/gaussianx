@@ -43,8 +43,6 @@ from gaussianx.models.ngsed import (
 )
 
 HERE = Path(__file__).resolve().parent
-TABLE = HERE / "data_1910" / "fig2_4x4_sectors.csv"
-WINNER = HERE / "data_1910" / "fig2_4x4_winner.json"
 N_SITES, N_SPIN = 16, 8
 MAX_ITER = 120
 DEGENERATE = 1e-7  # energy difference below which two sectors count as degenerate
@@ -125,11 +123,13 @@ def ranked(out: Path) -> list[dict]:
     return sorted(load(out, "solve").values(), key=lambda r: r["energy"])
 
 
-def summary(out: Path) -> None:
-    dims = load(out, "dim")
+def summary(out: Path, dims_dir: Path, u: float) -> None:
+    table_path = HERE / "data_1910" / f"fig2_4x4_sectors_u{u:g}.csv"
+    winner_path = HERE / "data_1910" / f"fig2_4x4_winner_u{u:g}.json"
+    dims = load(dims_dir, "dim")
     listed = sectors()
     if len(dims) != len(listed):
-        raise SystemExit(f"{len(dims)} of {len(listed)} sector dimensions in {out}")
+        raise SystemExit(f"{len(dims)} of {len(listed)} sector dimensions in {dims_dir}")
     full = math.comb(N_SITES, N_SPIN) ** 2
     covered = sum(d["multiplicity"] * d["dimension"] for d in dims.values())
     print(f"sum of multiplicity x dimension = {covered:,}; C(16,8)^2 = {full:,}")
@@ -152,11 +152,11 @@ def summary(out: Path) -> None:
         print("  ".join(str(v) for v in row.values()))
     lowest = [r["sector"] for r in rows if r["energy"] - e0 < DEGENERATE]
     print(f"lowest: {lowest} (within {DEGENERATE:g}); unconverged: {[r['sector'] for r in rows if not r['converged']]}")
-    write_rows(TABLE, table, columns=list(table[0]))
-    print(f"wrote {TABLE}")
+    write_rows(table_path, table, columns=list(table[0]))
+    print(f"wrote {table_path}")
     if (out / "winner.json").exists():
-        shutil.copyfile(out / "winner.json", WINNER)
-        print(f"wrote {WINNER}")
+        shutil.copyfile(out / "winner.json", winner_path)
+        print(f"wrote {winner_path}")
 
 
 def winner(out: Path, args) -> None:
@@ -197,6 +197,7 @@ def main() -> None:
     stage.add_argument("--summary", action="store_true")
     stage.add_argument("--winner", action="store_true")
     p.add_argument("--out", type=Path, default=HERE / "data_1910" / "sectors_4x4")
+    p.add_argument("--dims", type=Path, help="directory of the dim_*.json files for --summary (default: --out)")
     p.add_argument("--u", type=float, default=10.0)
     p.add_argument("--lam", type=float, default=2.0)
     p.add_argument("--omega", type=float, default=5.0)
@@ -213,7 +214,7 @@ def main() -> None:
         elif args.solve is not None:
             solve(args.solve, args.out, params)
         elif args.summary:
-            summary(args.out)
+            summary(args.out, args.dims or args.out, args.u)
         else:
             winner(args.out, params)
 
