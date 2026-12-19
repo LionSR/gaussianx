@@ -1291,14 +1291,14 @@ def problems() -> Iterator[Illustration]:
         "Ground states",
         "How close are we to the lowest energy?",
         "More determinants bring the energy closer to the exact value.",
-        "Eight sites · half filled",
+        "Ten sites · half filled",
         source,
         Plot(
-            columns(source, "task.M err_per_site", **{"task.L": 8, "task.V": 2.5}),
+            columns(source, "task.M err_per_site", **{"task.L": 10, "task.V": 2.5}),
             "Number of Slater determinants",
             "Energy error per site / hopping",
             (1, 2, 4, 8),
-            (1e-6, 1e-5, 1e-4, 1e-3, 1e-2),
+            (1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1),
             kind="points",
             log_y=True,
         ),
@@ -1310,7 +1310,7 @@ def problems() -> Iterator[Illustration]:
         ),
         motivation="A single Slater determinant misses correlations between repelling fermions.",
         explanation="Each step down the vertical axis means the energy error has shrunk tenfold.",
-        note="At half filling the repulsion is 2.5 times the hopping energy. Increasing the basis from one determinant to eight reduces the error per site by a factor of about 7,100 against exact diagonalization.",
+        note="At half filling the repulsion is 2.5 times the hopping energy. Increasing the basis from one determinant to eight reduces the error per site by a factor of about 106,000 against exact diagonalization.",
     )
     source = "lcgs_fermion/tv_thermal.csv"
     t, two = columns(source, "task.T S_vn", **{"task.M": 2, "task.objective": "vn"})

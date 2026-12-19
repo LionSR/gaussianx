@@ -51,12 +51,13 @@ runs:
     target:
       lattice: 10 × 10
       grid: 21 × 21 in (u, μ) for V_t = 0, 0.05, 0.1, 0.25
-      convergence: gradient below tolerance, seeds displaced from the symmetric antiferromagnet
+      convergence: gradient below tolerance, lowest of seeded, displaced, empty and cold starts
+      ramps: slow Fig. 21 ramps rerun past u = 0
     baseline:
       lattice: 10 × 10
       convergence: step-capped solves from an exactly symmetric seed
     observables: [trap-center density, pairing per particle, ramp energy]
-    compare: Recompute the Fig. 15 and Fig. 17 maps to convergence, store the converged flag for every point, and keep the lowest of the symmetric and displaced starts. Rerun the slow Fig. 21 ramps and record where they stop being reproducible. Then compare the maps and the late ramp with the paper.
+    compare: The Fig. 15 and Fig. 17 maps are converged (1,763 of 1,764 points). Rerun the slow Fig. 21 ramps, record where they stop being reproducible, and compare the late ramp with the paper.
 
   kraus-table1-rerun:
     group: resolution
@@ -66,30 +67,12 @@ runs:
     needs: compute
     target:
       lattice: 10 × 10
-      ghft: lowest of the symmetric and three displaced seeds, converged flag stored
-      fsbs4: optimized to the gradient tolerance
+      fsbs4: several fixed-N starts per point, each optimized to the gradient tolerance
     baseline:
       lattice: 10 × 10
-      ghft: symmetric seed only, no stored flag
-      fsbs4: stopped at the 2200-step cap
+      fsbs4: one fixed-N and one Bogoliubov start, converged within 20,000 steps
     observables: [gHFT energy, FSBS₄ energy, pairing witness, spin correlations]
-    compare: Rerun Table I and the Fig. 2 state with the committed script, store the converged flags, and compare the matched-N gHFT and FSBS₄ energies, the pairing witness and S(π,π) with the paper.
-
-  kraus-fsbs4-converge:
-    group: resolution
-    page: hubbard
-    anchor: table-i-13054577-10times-10-repulsive-hubbard-energies-and-pairing-witness-mathcalmrho
-    refs: [1305-tablei, 1305-fig2]
-    needs: compute
-    target:
-      lattice: 10 × 10
-      points: (3, −0.5), (5, −1), (6, −1.5)
-      convergence: gradient below tolerance before the step cap
-    baseline:
-      lattice: 10 × 10
-      convergence: stopped at the 2200-step cap (upper bounds)
-    observables: [FSBS4 energy, pairing witness, structure factor]
-    compare: Run after PRs 217 and 235 have landed. Rerun the three Table I points with a larger step cap, store the converged flag, and start each run from its stored state if one was saved. Then compare the converged energies with Table I.
+    compare: The converged FSBS₄ lies below the published energy at (3, −0.5) and (6, −1.5) and 0.42 above it at (5, −1). Try more fixed-N starts at (5, −1), and compare S(π,π) at (6, −1.5), 48.1 here against the published 8.0.
 
   guo-dicke-echo:
     group: electron-phonon
@@ -115,9 +98,9 @@ runs:
     refs: [figs5]
     needs: compute
     target:
-      max_ions: { measurement: ions, side: paper }
+      max_ions: 30
     baseline:
-      max_ions: 24
+      max_ions: 30
     observables: [finite-size scaling collapse]
     compare: Check whether the longer chains follow the same scaling curve near the transition.
 
@@ -330,24 +313,22 @@ runs:
   boutin-screening:
     group: impurities
     page: screening
-    anchor: figure-3-siam-spin-spin-correlations-and-integrated-screening-cloud
-    refs: [fig1, fig2, fig3, fig4, fig5, fig6, fig7]
+    anchor: figure-4-siam-screening-cloud-collapse-and-exponential-kondo-length-scaling
+    refs: [fig4, fig5, fig6, fig7]
     needs: compute
     target:
-      energy_scan_sites: { measurement: energy, side: paper }
       cloud_sites: { measurement: tail, side: paper }
       wilson_sites: 20
       entropy_scan_sites: { measurement: entropy, side: paper }
       two_channel_sites_total: { measurement: channels, side: paper }
     baseline:
-      energy_scan_sites: { measurement: energy, side: local }
       cloud_sites: { measurement: tail, side: local }
       wilson_sites: 20
       entropy_scan_sites: { measurement: entropy, side: local }
       two_channel_sites_total: { measurement: channels, side: local }
-    observables: [extrapolated energy, screening profiles]
+    observables: [screening profiles]
     compare: |-
-      Use `--cluster` to check the large-bath extrapolation and the collapse of the screening curves. Compare the exponents and screening lengths of Figs. 4 and 7 with the captions. The `--cluster` 2CK runs use 2L = 200. The published 2L = 400 at R = 25 takes 101 s per optimizer step on 2 CPU cores with the upper-triangle pair evaluation of PR #213, about 3,430 steps in all; it is running, and will continue from its checkpoint after the cluster maintenance of 22–24 December 2026. All SGS points are fixed-budget runs: quote the paper-size values with the drift band the record's note measures at local size (energies below 1e-4 relative; xi_K and the 2CK sign-change coupling g* fall with budget, so the fixed-budget values are upper estimates), and the exponents with their spread over fit windows. The DMRG curves of Figs. 2(a) and 3 ($m = 600\text{–}3000$ at L = 500) are reference data, not reproduced by us: compare the SGS energies and correlations with the published DMRG values and $E^*$ of Boutin & Bauer (2021).
+      Figs. 1–3 already run at the published L = 500 (see the record). Use `--cluster` to check the collapse of the screening curves. Compare the exponents and screening lengths of Figs. 4 and 7 with the captions. The `--cluster` 2CK runs use 2L = 200. The published 2L = 400 at R = 25 takes 101 s per optimizer step on 2 CPU cores with the upper-triangle pair evaluation of PR #213, about 3,430 steps in all; it is running, and will continue from its checkpoint after the cluster maintenance of 22–24 December 2026. All SGS points are fixed-budget runs: quote the paper-size values with the drift band the record's note measures at local size (energies below 1e-4 relative; xi_K and the 2CK sign-change coupling g* fall with budget, so the fixed-budget values are upper estimates), and the exponents with their spread over fit windows.
 
   bravyi-lower-bound:
     group: impurities
@@ -530,6 +511,21 @@ runs:
       determinants: 1, 4, 6 (collinear)
     observables: [projected ground-state energy]
     compare: Match each published basis. Compare energy per site in Table I and total energy in Table II after symmetry projection.
+
+  rodriguez-uncapped:
+    group: basis
+    page: symmetry
+    anchor: arxiv14082567-table-i-4times-4-ground-state-energies-per-site-en-in-t-units
+    refs: [tablei, fig2, fig6, fig7]
+    needs: compute
+    target:
+      starts: several per point
+      iteration_cap: none reached
+    baseline:
+      starts: 1
+      iteration_cap: 45 per determinant
+    observables: [projected ground-state energy, structure factors]
+    compare: Rerun the 4 × 4 tables and figures without the iteration cap, keep the lowest of the starts and store its convergence flag.
 
   cruz-sampling:
     group: basis

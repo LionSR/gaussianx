@@ -35,7 +35,7 @@ python -B -m benchmarks.impurity.quench R/crossover --modes 50 100 200 400 800 1
 python -B -m benchmarks.impurity.quench R/recurrence --modes 25 50 100 200 --periods 1.5 --no-density \
     --cases sb_alpha0.5_Delta0.01 sb_alpha1_Delta0.01 kondo_Jperp0.1_Jpar0.2 kondo_Jperp1_Jpar-0.2
 python -B -m benchmarks.impurity.convergence R            # quench/{steps,sizes,crossover,recurrence}.csv
-python -B -m benchmarks.impurity.digitize SOURCE          # published/*.csv; needs poppler's pdfimages
+python -B -m benchmarks.impurity.digitize SOURCE          # published/*.csv; needs the digitize extra
 python -B -m benchmarks.impurity.compare                  # comparison.csv, flow_times.csv, published.pdf
 ```
 

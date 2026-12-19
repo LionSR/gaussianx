@@ -120,7 +120,7 @@ python -B -m benchmarks.domains.figure
 python -B -m benchmarks.domains.gaps
 python -B -m benchmarks.domains.gaps --sizes 20 --fillings 0.56 --kinds stripe diamond
 python -B -m benchmarks.domains.gaps --sizes 20 --fillings 0.6 --kinds stripe diamond
-pdftoppm -r 600 -png fig0.pdf fig0 && python -B -m benchmarks.domains.digitize fig0-1.png
+python -B -m benchmarks.domains.digitize fig0.pdf
 ~~~
 
 `gaps` updates matching rows in [gaps.csv](gaps.csv) and rewrites [estimates.csv](estimates.csv) from it and [fig1b_bars.csv](fig1b_bars.csv), so run `digitize` first whenever the bars change. On an Apple M1 Ultra, the first `gaps` call took 64 s and each $20\times20$ call took 4.5 minutes (9.5 CPU-minutes). `fig0.pdf` comes from the arXiv source of the Letter, and `digitize` requires the `digitize` extra.

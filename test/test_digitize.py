@@ -1,0 +1,72 @@
+"""Figure digitization: recover known data from raster and vector figures."""
+
+import numpy as np
+import pytest
+
+from gaussianx.experiment.digitize import (
+    calibrate,
+    centres,
+    dominant,
+    embedded_images,
+    frame,
+    misfit,
+    render,
+    runs,
+)
+
+
+def test_runs_join_gaps():
+    pytest.importorskip("scipy")
+    mask = [1, 1, 0, 1, 0, 0, 0, 1]
+    assert runs(mask) == [(0, 1), (3, 3), (7, 7)]
+    assert runs(mask, gap=1) == [(0, 3), (7, 7)]
+    assert centres(mask, gap=3).tolist() == [3.5]
+    assert runs(np.zeros(4)) == [] and centres(np.zeros(4)).size == 0
+
+
+def test_read_a_raster_panel():
+    # Two-pixel frame around x in [0, 4], y in [-1, 1], with a line y = x/2 - 1
+    # and the frame of a colour bar on the right.
+    image = np.full((104, 260, 3), 255)
+    for j in (10, 210, 230, 250):
+        image[:, j : j + 2] = 0
+    image[:2] = image[-2:] = 0
+    x = np.arange(20, 200)
+    image[np.round(102.5 - 102 * (x - 10.5) / 200).astype(int), x] = (220, 20, 30)
+
+    left, right, top, bottom = frame(image.max(axis=-1) < 90)
+    assert (left, right, top, bottom) == (10.5, 210.5, 0.5, 102.5)
+    to_x, to_y = calibrate((left, right), (0, 4)), calibrate((bottom, top), (-1, 1))
+    rows, columns = np.nonzero(dominant(image, "red", 70))
+    assert len(rows) == len(x) and not dominant(image, "blue", 70).any()
+    assert abs(to_y(rows) - (to_x(columns) / 2 - 1)).max() <= 0.51 * abs(to_y.coef[1])
+    assert misfit(to_x, (left, right, 12.5), (0, 4, 0)) == pytest.approx(2)
+    with pytest.raises(ValueError, match="No axes frame"):
+        frame(np.zeros((5, 5), bool))
+
+
+def test_read_a_pdf(tmp_path):
+    matplotlib = pytest.importorskip("matplotlib")
+    pdfplumber = pytest.importorskip("pdfplumber")
+    from matplotlib.figure import Figure
+
+    pdf = tmp_path / "figure.pdf"
+    x, y = np.linspace(0, 3, 40), np.sin(np.linspace(0, 3, 40))
+    pixels = np.random.default_rng(0).integers(0, 256, (6, 5, 3), dtype=np.uint8)
+    figure = Figure(figsize=(4, 3))
+    axes = figure.add_axes((0.2, 0.2, 0.6, 0.6), xlim=(0, 3), ylim=(-0.5, 1.5))
+    axes.plot(x, y, color=(0.8, 0.1, 0.2))
+    figure.figimage(pixels, 5, 5)
+    with matplotlib.rc_context({"path.simplify": False, "image.composite_image": False}):
+        figure.savefig(pdf)
+
+    with pdfplumber.open(pdf) as document:
+        (curve,) = [c for c in document.pages[0].curves if c["stroking_color"] == (0.8, 0.1, 0.2)]
+    # The page is 288 x 216 points with the origin at the top left.
+    to_x, to_y = calibrate((57.6, 230.4), (0, 3)), calibrate((172.8, 43.2), (-0.5, 1.5))
+    page_x, page_y = np.array(curve["pts"]).T
+    np.testing.assert_allclose(to_x(page_x), x, atol=1e-4)
+    np.testing.assert_allclose(to_y(page_y), y, atol=1e-4)
+
+    assert any(np.array_equal(image, pixels) for image in embedded_images(pdf))
+    assert render(pdf, dpi=72).shape == (216, 288, 3)
