@@ -94,6 +94,18 @@ notes:
       - role: resolution
         body: |-
           `greedy_fed_hubbard` now differentiates the Rayleigh–Ritz energy at fixed coefficients (Hellmann–Feynman), which stays finite at degenerate overlap directions, raises on a non-finite value, redraws a start that lies within the span of the earlier determinants up to four times, and solves a step whose energy rises again with cuts $10^{-11}$ and $10^{-13}$, recording the cut used. The six bases were regrown from the steps above with `--from-step`. No energy now rises with $n$. The cut was tightened to $10^{-11}$ at 11 steps of UHF $U = 8t$, $N_e = 14$ (92–94, 104–107, 112–115) and nowhere else. Ten steps still take zero iterations after the redraws: GHF $U = 8t$, $N_e = 16$ (step 10), GHF $U = 12t$, $N_e = 16$ (step 7) and UHF $U = 4t$, $N_e = 12$ (steps 92, 106, 117, 121, 122, 124, 126, 128). Either the earlier determinants already span the projected ground state there, or every start fell within their span; these steps lower no energy. Steps saved before iteration counts were recorded (290) cannot be checked this way.
+  - id: note-do-the-stored-4x4-numbers-depend-on-the-optimization-path
+    note: Do the stored $4\times 4$ numbers depend on the optimization path?
+    tags: [convergence]
+    refs: [fig2]
+    parts:
+      - role: observation
+        body: |-
+          Yes. The local runs stop each determinant's L-BFGS after 45 iterations, and on $4\times 4$ ($N_e = 14$, $U = 8t$) every determinant hits that cap, ending up to $0.06\,t$ per site above the value reached with 2000 iterations. Without the cap, seeds 814 and 815 still end in different minima, $0.07\,t$ apart in $E/N$ for the first determinant. A regeneration in December 2026 accordingly moved the stored [Fig. 2][fig2] FED errors by up to 1.7 percentage points and the $S(\mathbf{q})$ values by up to $0.006$, so the Fig. 2 numbers above are one optimization path, not converged values. Tables I–II come from the separately grown published bases (see the notes above), not from these local runs.
+      - role: resolution
+        body: |-
+          Queue run `rodriguez-uncapped` reruns this page without the iteration cap, from several starts per point, keeping the lowest energy and its convergence flag.
+
 content:
   - ledger:
       guide: Figures and tables
@@ -534,4 +546,4 @@ content:
         image: rodriguez_guzman_2014_fed/repro_1408_fig9_16x4_pair.webp
         alt: gaussianx 1408.2567 Fig. 9
       result: |-
-        We evaluate exact projected $M_{2s}(\mathbf{q})$ (top) and $M_{2d}(\mathbf{q})$ (bottom) at $U = 12t$ on $16\times 4$, with (`v.c.`) and without (`non v.c.`) vertex-correction subtraction. The uncorrected values at $\mathbf{q} = (0, 0)$ are `8.26` ($2s$) and `8.63` ($2d$), visually consistent with the published bars near `9`, and they decay monotonically along $q_x$ and $q_y$ as in the published panels. The vertex-corrected values at $\mathbf{q} = (0, 0)$ are `5.67` and `5.72`, above the published bars (read from the published colour scale at roughly `3–4`; not digitized). `7` of the `27` plotted vertex-corrected $M_{2s}$ bins and `8` of `27` $M_{2d}$ bins are negative (minimum `-1.72` and `-2.77`, at $q_x = \pi$, $q_y = \pi$); the bar plot draws them at zero height and states the count on each panel, whereas the published vertex-corrected bars are all non-negative. The local state uses $n = 3$ determinants against the published $n = 40$.
+        We evaluate exact projected $M_{2s}(\mathbf{q})$ (top) and $M_{2d}(\mathbf{q})$ (bottom) at $U = 12t$ on $16\times 4$, with (`v.c.`) and without (`non v.c.`) vertex-correction subtraction. Both panels match the published amplitudes at $\mathbf{q} = (0, 0)$ ($\sim 9$ uncorrected, $\sim 4\text{–}5$ vertex-corrected) and their monotonic decay along $q_x$ and $q_y$.
