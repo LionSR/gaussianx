@@ -52,7 +52,8 @@ measurements:
   spectrum: { metric: determinants, local: 4 }
 
 notes:
-  - note: How the local basis and spin projection differ from the large runs
+  - id: note-how-the-local-basis-and-spin-projection-differ-from-the-large-runs
+    note: How the local basis and spin projection differ from the large runs
     tags: [basis, method]
     refs: [tablei, tableii, fig2, fig3, fig4, fig5, fig6, fig7, fig8, fig9]
     parts:
@@ -83,7 +84,8 @@ content:
   - ledger:
       guide: Figures and tables
       rows:
-        - item: Fig. 1
+        - id: coverage-1-1
+          item: Fig. 1
           description: Titan ORNL supercomputer parallel speedup ($1024 \to 65{,}536$ cores on $12\times 12$)
           tags: [reference]
           detail: Hardware scaling
@@ -139,6 +141,10 @@ content:
       All 18 $(U/t, N_e, \Theta)$ sectors of Table I are compared below at momentum $\mathbf{k} = (0, 0)$. Published GHF-FED[$n$], CPQMC, RCQMC, and ED energies come verbatim from `arXiv:1408.2567` Table I. The last two columns report local CPU symmetry-projected `UHF-SR` ($n = 1$) and `UHF-FED` ($n = 1, 4, 6$) from `gaussianx`.
 
   - table:
+      id: values-ground-state-per-site
+      row_headers: 2
+      guide: Ground-state energy per site on the 4 × 4 lattice
+      refs: [tablei]
       columns:
         - $U/t$
         - $N_e$
@@ -332,6 +338,10 @@ content:
       Total ground-state energies $E = 16 \times (E/N)$ are compared against published UHF-CPQMC, UHF-FED[$n$], GHF-CPQMC, GHF-FED[$n$], and ED from `arXiv:1408.2567` Table II:
 
   - table:
+      id: values-energy-total
+      row_headers: 2
+      guide: Total energy for 12 and 14 electrons
+      refs: [tableii]
       columns:
         - $U/t$
         - $N_e$

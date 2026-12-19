@@ -93,7 +93,8 @@ compute: |-
   Multi-core CPU workstation & CPU node (float64) · spherical-wave momentum grids (`n_grid = 18–64`, $l_{\max} = 3\text{–}6$, plus $l_{\max} \le 10$ Efimov STM thresholds and 800-point Landau scans) with multiprocessing row parallelization for Figs. 1 & 7 · cached data re-renders in under 2 s (`--plot-only`). The `arXiv:1604.06469` comparison takes 5 min on 2 cores of a CPU node (1.4 GB).
 
 notes:
-  - note: Which unstable branches are outside the calculation in Figs. 6–7?
+  - id: note-which-unstable-branches-are-outside-the-calculation-in-figs-67
+    note: Which unstable branches are outside the calculation in Figs. 6–7?
     tags: [method]
     refs: [2108-fig6, 2108-fig7]
     body: |-
@@ -102,19 +103,22 @@ notes:
       - The unstable barrier saddle branches (colored solid lines descending from $N_c(a)$ in published Fig. 7). Finding them requires constrained saddle tracking at fixed $N_{\mathrm{ex}}$ inside a condensate.
       - The narrow dynamical-instability sliver and diamond markers near $a^*$ in Figs. 6(a) and 7(a). Finding them requires linearizing real-time Bogoliubov–de Gennes fluctuations of the full $\ell$-coupled Gaussian state around the converged polaron minimum.
 
-  - note: Account for the basis when comparing the density peaks in Fig. 4
+  - id: note-account-for-the-basis-when-comparing-the-density-peaks-in-fig-4
+    note: Account for the basis when comparing the density peaks in Fig. 4
     tags: [s3, c3, basis]
     refs: [2306-fig4]
     body: |-
       Our converged continuum quadrature ($N_k = 40, l_{\max} = 4$) gives $14\text{–}30\%$ taller core peaks (`79.3, 40.6, 20.8, 9.9, 3.9` vs. printed `~69, 35, 17.5, 8.0, 2.9`) than published [Fig. 4][2306-fig4]. It also reaches slightly deeper variational cluster energies. As [Sec. 2.2][2306-sec22] (Footnote 1) of arXiv:2306.09075 notes, the published runs used 5–20 non-orthogonal Gaussian orbitals per angular momentum. Near linear dependence in that basis causes stiffness and limits convergence to $\sim 5\%$ in strongly correlated, strongly repulsive regimes. Our orthogonal continuum momentum grid avoids linear-dependence stalling and reaches a slightly lower variational energy.
 
-  - note: Use the density marked inside Fig. 7(b)
+  - id: note-use-the-density-marked-inside-fig-7b
+    note: Use the density marked inside Fig. 7(b)
     tags: [s1, c4, labels]
     refs: [2306-fig7]
     body: |-
       In `results.tex` of arXiv:2306.09075, the printed [Fig. 7][2306-fig7] caption repeats `a) n_0 L_g^3 = 10^{-6} and b) n_0 L_g^3 = 10^{-6}`. Both the label inside panel (b) and [Section 5.3][2306-sec53] state $n_0 L_g^3 = 10^{-4}$ for panel (b). Our reproduction uses the densities $10^{-6}$ and $10^{-4}$.
 
-  - note: Restore the factors in the Landau equations for Figs. 9–12
+  - id: note-restore-the-factors-in-the-landau-equations-for-figs-912
+    note: Restore the factors in the Landau equations for Figs. 9–12
     tags: [s4, c5, formula]
     refs: [2306-fig9, 2306-fig10, 2306-fig11, 2306-fig12, 2306-eq44]
     body: |-
@@ -126,7 +130,8 @@ notes:
 
       The match also uses exact two-body Numerov calibration for the bare Gaussian coupling $U(a_B/L_U)$ and keeps both $G_1$ contractions ($U'_{10} + U_{10}$).
 
-  - note: Shift the scattering length to match the peaks in Figs. 2 and 3
+  - id: note-shift-the-scattering-length-to-match-the-peaks-in-figs-2-and-3
+    note: Shift the scattering length to match the peaks in Figs. 2 and 3
     tags: [s2, c4, inferred, parameters]
     refs: [1604-fig2, 1604-fig3]
     question:
@@ -142,7 +147,8 @@ notes:
       A difference of about `0.2%` between the sum in [Eq. (2)][1604-eq2] and the sum over the modes in [Eq. (5)][1604-eq5] would shift the coupling by this amount. The paper does not describe its momentum grid, so the cause is unconfirmed. The two figures need different shifts.
     next_check: Find the momentum grid and the evaluation of the sum in Eq. (2) used for Figs. 2 and 3.
 
-  - note: T-matrix scheme of Fig. 4
+  - id: note-t-matrix-scheme-of-fig-4
+    note: T-matrix scheme of Fig. 4
     tags: [s2, c2, method]
     refs: [1604-fig4]
     parts:
@@ -156,7 +162,8 @@ notes:
         body: |-
           Panel (b) is computed as the first iteration, which shows every feature the supplement describes. By eye the published attractive branch lies somewhat lower and the repulsive peak is more pronounced. Further iterations or another treatment of the inner T-matrix could account for this; neither is checked, and the supplement does not say which scheme it used. A converged real-frequency iteration needs the dressed propagator on a momentum and frequency grid, with the angular average over $\vert\mathbf{p} - \mathbf{k}\vert$ done numerically, and is not computed.
 
-  - note: Read the broadening and the dimer line from the figures
+  - id: note-read-the-broadening-and-the-dimer-line-from-the-figures
+    note: Read the broadening and the dimer line from the figures
     tags: [missing]
     refs: [1604-fig1, 1604-fig2]
     body: |-
@@ -185,7 +192,8 @@ content:
         status: Status
         result: Key Match / Discrepancy Notes
       rows:
-        - item: Fig. 1
+        - id: coverage-1-1
+          item: Fig. 1
           description: Schematic stable / metastable / unstable regimes
           type: Schematic
           result: Conceptual illustration with schematic dashed cluster curves
@@ -215,7 +223,8 @@ content:
           result: Impurity recoil drops $0.81 \to 0.33$ at $a\Lambda = -8$
           refs: [2108-fig4]
           tags: [compared]
-        - item: Fig. 5
+        - id: coverage-1-6
+          item: Fig. 5
           description: Schematic energy landscape $E(N_{\mathrm{ex}})$
           type: Schematic
           result: Conceptual cartoon of stable / metastable / unstable wells
@@ -271,7 +280,8 @@ content:
           result: Instability jump at $L_{\mathrm{vdw}}/a_c = -0.1038$ & full $(a_B/L_{\mathrm{vdw}}, M/m)$ boundary match
           refs: [2306-fig1]
           tags: [compared]
-        - item: Table 1
+        - id: coverage-2-2
+          item: Table 1
           description: Coupling definitions ($U_2, U_3, U_4$) for GS, CS1–CS3
           type: Method legend
           result: Non-numerical definition table; implemented directly in Figs. 2 & 13
@@ -405,6 +415,8 @@ content:
       Linearizing the Gaussian equations of motion at zero density ($n_0 = 0$) gives the exact $L = 0$ Skorniakov–Ter-Martirosian trimer threshold $a_-\Lambda$. All six atomic mixtures in Table I of [arXiv:2108.03175](https://arxiv.org/abs/2108.03175) match within $0.07\%\text{–}0.70\%$.
 
   - table:
+      id: values-efimov-thresholds
+      guide: Efimov thresholds by mass ratio
       refs: [2108-tablei]
       columns:
         - Boson species
