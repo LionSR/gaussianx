@@ -5,7 +5,7 @@ label: Rabi–Hubbard
 order: 40
 nav_title: Rabi–Hubbard chains
 nav_order: 70
-scope_note: Figure S5 uses {measurement:ions.local} ions here and {measurement:ions.paper} in the paper. Figure S7 compares theory with experimental measurements.
+scope_note: Figure S5 uses the published chain lengths. Figure S7 adds theory curves to panels that publish only measurements, which we do not have as data.
 
 intro: |-
   For two and four ions, GaussianX checks spin dynamics against exact evolution with a phonon cutoff. Longer chains use a matrix product state for the spins and [Gaussian phonon clouds](../../user_guide/ngsmps.ipynb).
@@ -16,7 +16,7 @@ papers:
     authors: Mei et al. (2022)
     comparison: Figs. 2–3, S2, S5–S10
     coverage: |-
-      {measurement:ions} in S5. S7 compares theory with measurements
+      S5 at the published chain lengths. S7 compares theory with measurements
     references:
       fig2: S0.F2
       fig3: S0.F3
@@ -55,9 +55,6 @@ modules: |-
 compute: |-
   Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`, float64, `gaussianx[tn]`): `--suite supplement` (SM Figs. S2, S5–S8 + Fig. 3(f), up to $N = 24$ NGSMPS and $D = 234{,}256$ exact Fock) `650.0 s`; $400\,\mu\mathrm{s}$ real-time dynamics `5.3–11.8 s` ($N = 2, 4$ TD-NGSMPS), `66.8 s` ($N = 16, \chi = 16, g/2\pi = 1\,\mathrm{kHz}$), and `174.5 s` ($N = 16, \chi = 24, g/2\pi = 6\,\mathrm{kHz}$); `--suite plot` (all 9 PDFs + 240-DPI WebPs from cached CSVs) `14.7 s`.
 
-measurements:
-  ions: { metric: ions, local: ≤24, paper: 30 }
-
 notes:
   - id: note-reading-the-panel-references-in-fig-s10-and-the-scaling-in-sec-vib
     note: Reading the panel references in Fig. S10 and the scaling in Sec. VI.B
@@ -95,13 +92,15 @@ notes:
     note: Check the chain length and convergence of the 16-ion prediction
     collapsed: true
     tags: [size, convergence]
-    refs: [fig3, figs5]
+    refs: [fig3]
     body: |-
-      The calibrated chains reach 16 ions. The uniform chains in [Fig. S5][figs5] reach 24 ions, compared with 30 in the paper.
+      The calibrated chains reach 16 ions.
 
       At $g/2\pi=6\,\mathrm{kHz}$ with bond dimension $\chi=24$, the spin entropy reaches 4.32 bits, close to the limit $\log_2 24 \simeq 4.585$. The maximum relative energy drift in the [saved 16-ion trajectory](https://github.com/LionSR/gaussianx/blob/main/benchmarks/rabi_hubbard/td_ngsmps_n16.csv) is 3.25% over 400 μs.
 
       Comparing $\chi=16$ and $\chi=24$, the root mean square differences in the edge and center magnetizations are 0.0032 and 0.0049 over the first 100 μs. They grow to 0.0251 and 0.0125 over the full 400 μs.
+
+      The bond-saturated trajectory is reproducible only to its truncation error. A rerun on a cluster CPU (2026-12-19) is identical at 2 and 8 BLAS threads. The $1\,\mathrm{kHz}$ run agrees with the saved one to $3\times10^{-7}$. At $6\,\mathrm{kHz}$ the rerun agrees to $3\times10^{-7}$ up to 100 μs and then departs by up to 0.015 in $\langle\sigma_z\rangle$ at the centre and 0.21 in the total phonon number, the same size as the χ = 16 to 24 differences above (those are root mean square values, these are maxima). The code of the saved run, rerun on the same cluster CPU, departs from the saved run after 246 μs (by up to 0.012 and 0.15) and from the current code after 182 μs (by up to 0.017 and 0.08). Neither the code changes since then nor the platform alone accounts for the difference; past about 100 μs the 6 kHz trajectory is fixed only to the truncation error.
 
 content:
   - ledger:
@@ -140,8 +139,7 @@ content:
         - item: SM Fig. S5
           description: Uniform inverse-cube chain DMRG/NGSMPS QPT finite-size scaling and collapse (a–e)
           refs: [figs5]
-          tags: [partial]
-          limits: [ions]
+          tags: [compared]
         - item: SM Fig. S6
           description: Individual Fig. 2(f) curves with $\pm 300\,\mathrm{Hz}$ trap-frequency shift bands ($N = 2, 6, 10, 14, 16$)
           refs: [figs6]
@@ -149,8 +147,8 @@ content:
         - item: SM Fig. S7
           description: Forward-and-reverse slow-quench adiabaticity test $\langle\overline{\sigma_z}(t)\rangle$ ($N = 2, 6, 10, 16$)
           refs: [figs7]
-          tags: [compared]
-          detail: Theory vs experiment
+          tags: [theory]
+          detail: Theory curves only; the published panels are measurements
         - item: SM Fig. S8
           description: Local phonon cutoff convergence ($n_{\mathrm{cut}} = 6, 8, 10$) for $N = 4$ edge and central spins over $t \in [0, 500]\,\mu\mathrm{s}$
           refs: [figs8]
@@ -215,7 +213,7 @@ content:
         image: mei_2022_rabi_hubbard/repro_2110_fig3.webp
         alt: gaussianx 2110.03227 Fig. 3
       result: |-
-        Calibrated dynamics chains (`rabi_hubbard_dynamics_experiment`, SM Sec. VI.A; $\omega_0/2\pi = 2.000\,\mathrm{kHz}$) evolve from $|\uparrow, 0\rangle^{\otimes N}$ over $t \in [0, 400]\,\mu\mathrm{s}$. On $N = 2$ and $N = 4$, exact `gaussianx.fock` matches published panels (a–f) quantitatively: $N = 2$ entanglement peaks at `1.46 bits > N/2`, and $N = 4$ local-basis entanglement reaches `0.366 bits` ($1\,\mathrm{kHz}$, $n_{\mathrm{cut}} = 6$) and `5.13 bits` at $400\,\mu\mathrm{s}$ ($6\,\mathrm{kHz}$, $n_{\mathrm{cut}} = 8$, matching published `~5.1`). Zero-cutoff moving-frame TD-NGSMPS matches exact Fock with $\mathrm{RMS}|\Delta\langle\sigma_z\rangle| = 1.0 \times 10^{-4}$ ($N = 2, 2\,\mathrm{kHz}$), `0.0437` ($N = 2, 7\,\mathrm{kHz}$), `2.0e-4` ($N = 4, 1\,\mathrm{kHz}$), and `0.068` (edge) / `0.106` (center) ($N = 4, 6\,\mathrm{kHz}$), with bosonic purity defect $\le 2.9 \times 10^{-15}$. Panel (g) contrasts the truncated $n_{\mathrm{cut}} = 8$ curve (`1.62–1.69`, matching the published figure) against converged collective Fock `(5, 28, 7, 5)` and TD-NGSMPS (`2.11–2.30` at $300\,\mu\mathrm{s}$). In panels (h, i), zero-cutoff TD-NGSMPS ($\chi = 24$) supplies the missing $N = 16$ theory predictions: at $1\,\mathrm{kHz}$, $\langle\sigma_z^1\rangle \in [0.997, 1.000]$ and $\langle\sigma_z^8\rangle \in [0.951, 1.000]$; at $6\,\mathrm{kHz}$, the central spin depolarizes to `+0.018` by $60\,\mu\mathrm{s}$ and stays in `[0.00, 0.07]`, while the edge spin decays slowly to `0.62–0.67` and total phonons breathe up to `15.64` (dominated by near-resonant modes $k = 5$ at $\bar{n}_5 \le 11.18$ and $k = 6$ at $\bar{n}_6 \le 3.94$).
+        Calibrated dynamics chains (`rabi_hubbard_dynamics_experiment`, SM Sec. VI.A; $\omega_0/2\pi = 2.000\,\mathrm{kHz}$) evolve from $|\uparrow, 0\rangle^{\otimes N}$ over $t \in [0, 400]\,\mu\mathrm{s}$. On $N = 2$ and $N = 4$, exact `gaussianx.fock` (a reference method, not the Gaussian-state ansatz) agrees with values read from published panels (a–f): $N = 2$ entanglement peaks at `1.46 bits > N/2`, and $N = 4$ local-basis entanglement reaches `0.366 bits` ($1\,\mathrm{kHz}$, $n_{\mathrm{cut}} = 6$) and `5.13 bits` at $400\,\mu\mathrm{s}$ ($6\,\mathrm{kHz}$, $n_{\mathrm{cut}} = 8$, matching published `~5.1`). Zero-cutoff moving-frame TD-NGSMPS agrees with exact Fock at weak coupling ($\mathrm{RMS}|\Delta\langle\sigma_z\rangle| = 1.0 \times 10^{-4}$ for $N = 2, 2\,\mathrm{kHz}$ and `2.0e-4` for $N = 4, 1\,\mathrm{kHz}$) but differs at strong coupling: `0.0437` ($N = 2, 7\,\mathrm{kHz}$) and `0.068` (edge) / `0.106` (center) ($N = 4, 6\,\mathrm{kHz}$), with bosonic purity defect $\le 2.9 \times 10^{-15}$. Panel (g) contrasts the truncated $n_{\mathrm{cut}} = 8$ curve (`1.62–1.69`, matching the published figure) against converged collective Fock `(5, 28, 7, 5)` and TD-NGSMPS (`2.11–2.30` at $300\,\mu\mathrm{s}$). In panels (h, i), zero-cutoff TD-NGSMPS ($\chi = 24$) supplies the missing $N = 16$ theory predictions: at $1\,\mathrm{kHz}$, $\langle\sigma_z^1\rangle \in [0.997, 1.000]$ and $\langle\sigma_z^8\rangle \in [0.951, 1.000]$; at $6\,\mathrm{kHz}$, the central spin depolarizes to `+0.018` by $60\,\mu\mathrm{s}$ and stays in `[0.00, 0.07]`, while the edge spin decays slowly to `0.62–0.67` and total phonons breathe up to `15.64` (dominated by near-resonant modes $k = 5$ at $\bar{n}_5 \le 11.18$ and $k = 6$ at $\bar{n}_6 \le 3.94$).
 
   - divider: true
 
@@ -234,7 +232,7 @@ content:
         image: mei_2022_rabi_hubbard/repro_2110_figS2.webp
         alt: gaussianx 2110.03227 SM Fig. S2
       result: |-
-        `calibrated_ion_chain_phonon_matrix` diagonalizes the second-order RWA transverse Coulomb matrix (`SM Eqs. S3–S7`) for the published $N = 6$ spacings $\Delta z = (5.910, 5.142, 4.983, 5.142, 5.910)\,\mu\mathrm{m}$ at center-of-mass frequency $\omega_x/2\pi = 2.47244\,\mathrm{MHz}$. It yields all six theoretical mode positions: `2.35128, 2.38509, 2.41492, 2.43936, 2.45873, 2.47244 MHz`, matching all six red dashed vertical lines in published panel (a). Panels (b) and (c) zoom onto the lowest zigzag mode ($k = 0$) and highest center-of-mass mode ($k = 5$), showing the counter-rotating second-order RWA downshift of `-0.52 kHz` and `-0.64 kHz` relative to first-order RWA (`2.35180` and `2.47308 MHz`). Across the SM Sec. V.C calibrated $N = 6$ QPT chain, computed lab modes match all six measured frequencies within `0.50 kHz` (and within `0.49 kHz` across all 16 modes of the $N = 16$ dynamics chain).
+        `calibrated_ion_chain_phonon_matrix` diagonalizes the second-order RWA transverse Coulomb matrix (`SM Eqs. S3–S7`) for the published $N = 6$ spacings $\Delta z = (5.910, 5.142, 4.983, 5.142, 5.910)\,\mu\mathrm{m}$ at center-of-mass frequency $\omega_x/2\pi = 2.47244\,\mathrm{MHz}$. It yields the six theoretical mode positions `2.35128, 2.38509, 2.41492, 2.43936, 2.45873, 2.47244 MHz`. The highest (centre-of-mass) mode equals the input $\omega_x$ by construction; the other five are predictions and line up with the red dashed lines in published panel (a). Panels (b) and (c) zoom onto the lowest zigzag mode ($k = 0$) and highest center-of-mass mode ($k = 5$), showing the counter-rotating second-order RWA downshift of `-0.52 kHz` and `-0.64 kHz` relative to first-order RWA (`2.35180` and `2.47308 MHz`). Across the SM Sec. V.C calibrated $N = 6$ QPT chain, computed lab modes match all six measured frequencies within `0.50 kHz` (and within `0.49 kHz` across all 16 modes of the $N = 16$ dynamics chain).
 
   - divider: true
 
@@ -253,7 +251,7 @@ content:
         image: mei_2022_rabi_hubbard/repro_2110_figS5.webp
         alt: gaussianx 2110.03227 SM Fig. S5
       result: |-
-        `solve_spin_boson_ngsmps_ground(..., z2_symmetric=True, max_bond=24)` solves the uniform inverse-cube chain (`rabi_hubbard_uniform_chain`, $t_{ij}/2\pi = 26/|i - j|^3\,\mathrm{kHz}$, $\delta_0/2\pi = 2\,\mathrm{kHz}$, $\omega_0 = \omega_{N/2}$) across nine system sizes $N \in \{2, 4, 6, 8, 10, 12, 16, 20, 24\}$ over $g/g_c^{\mathrm{mf}} \in [0.2, 1.6]$. Scaled central correlations $|C_{\mathrm{center}}|\,N^{1/4}$ cross cleanly at $g_c/g_c^{\mathrm{mf}} \approx 1.038$ (`0.1083–0.1135` across $N = 8\text{–}24$ at `1.04`, matching published `~0.11` at `1.03`), and half-chain correlations $|C_{N/4, 3N/4}|\,N^{1/4}$ collapse onto one master curve vs. $N^{1/\nu}(g - g_c)/g_c^{\mathrm{mf}}$ with 2D-Ising exponents $\beta = 1/8, \nu = 1$. On uniform $N = 4$ at $g/g_c^{\mathrm{mf}} = 1.4$ ($\bar{n}_0 = 18.86$), zero-cutoff NGSMPS achieves variational energy `-541.84 rad/ms`, strictly below 24-phonon truncated Fock ED (`-538.15 rad/ms`).
+        `solve_spin_boson_ngsmps_ground(..., z2_symmetric=True, max_bond=24)` solves the uniform inverse-cube chain (`rabi_hubbard_uniform_chain`, $t_{ij}/2\pi = 26/|i - j|^3\,\mathrm{kHz}$, $\delta_0/2\pi = 2\,\mathrm{kHz}$, $\omega_0 = \omega_{N/2}$) for $N \in \{2, 4, 6, 8, 10, 12, 16, 20, 24, 30\}$ over $g/g_c^{\mathrm{mf}} \in [0.2, 1.6]$, which includes every published size. The [crossings of consecutive sizes](https://github.com/LionSR/gaussianx/blob/main/benchmarks/rabi_hubbard/qpt_uniform_crossings.csv) move toward the published value as the chains grow. For the scaled central correlation $|C_{\mathrm{center}}|\,N^{1/4}$ they fall from $1.0425$ ($N = 6, 8$) to $1.0311$ ($N = 24, 30$), against $g_c \approx 1.03\,g_c^{\mathrm{mf}}$ in the paper. The half-chain correlation $|C_{N/4, 3N/4}|\,N^{1/4}$ does not give a monotone sequence: $N = 6$ and $10$ use a different quarter-point pair because $N$ is not divisible by 4, the pairs $(6, 8)$ and $(10, 12)$ do not cross inside $0.995 \le g/g_c^{\mathrm{mf}} \le 1.065$, the pair $(8, 10)$ crosses at $1.0261$, below the paper's value, and from $(12, 16)$ on the crossings fall from $1.0441$ to $1.0375$ ($N = 24, 30$), still above it. Panel (c) collapses the half-chain curves with $g_c = 1.0311\,g_c^{\mathrm{mf}}$ and 2D-Ising exponents $\beta = 1/8, \nu = 1$. The 30-ion chain lies on the same curve near the transition and fans out below it like the shorter chains, as in the paper. Repeating the 30-ion chain at bond dimensions 32 and 48 for $0.9 \le g/g_c^{\mathrm{mf}} \le 1.12$ changes the scaled central correlation by at most $8 \times 10^{-7}$ relative ([bond check](https://github.com/LionSR/gaussianx/blob/main/benchmarks/rabi_hubbard/qpt_uniform_bond_check.csv)), and so does a second random start (seed 7) at bond dimension 24. Every point met the $10^{-7}$ stopping tolerance of the alternating DMRG/phonon loop within at most 108 of its 300 outer iterations ([summary](https://github.com/LionSR/gaussianx/blob/main/benchmarks/rabi_hubbard/qpt_uniform_summary.json)). With the earlier library default of 30, 24 scan points would have stopped at the cap: 22 at $1.02 \le g/g_c^{\mathrm{mf}} \le 1.06$ for $N \ge 12$, plus $N = 6$ and $12$ at $g/g_c^{\mathrm{mf}} = 1.6$. Converging them moved the crossings by up to $5 \times 10^{-4}$ and lowered the two $g/g_c^{\mathrm{mf}} = 1.6$ points by 50 and 73 rad/ms. **These chains use only the $\mathbb{Z}_2$-symmetric frame, which is not the lowest NGSMPS state above the transition.** The symmetry-broken multi-start frame projected onto the $\mathbb{Z}_2$-even sector lies lower from $g/g_c^{\mathrm{mf}} = 1.12$ ($N = 4$), $1.08$ ($N = 6$) and $1.06$ ($N = 8$) on, by up to 77 rad/ms at $N = 8$. The onset moves toward $g_c$ as the chains grow, so for the longer chains it may fall inside the crossing window. The scan is being recomputed with both frames, keeping the lower energy at every point, and the crossings above will be requoted from it. Even where the two frames agree, NGSMPS is not exact: on $N = 4$ its central correlation is 4 % below exact Fock at $g_c^{\mathrm{mf}}$ and 11 % below at $1.04\,g_c^{\mathrm{mf}}$. The crossings also have not saturated with $N$: the central ones still fall by about 0.002 per size step. Above the transition our scaled correlations exceed the published ones in panels (a) and (d). The published DMRG truncates each local phonon at $n_{\mathrm{cut}} = 10$, which can suppress the ordered-phase correlations (see the cutoff note), but the stored points there are not the lowest NGSMPS states (see above), so this comparison waits for the recompute. On uniform $N = 4$ at $g/g_c^{\mathrm{mf}} = 1.4$ ($\bar{n}_0 = 18.86$), zero-cutoff NGSMPS achieves variational energy `-541.84 rad/ms`, strictly below 24-phonon truncated Fock ED (`-538.15 rad/ms`).
 
   - divider: true
 
@@ -365,10 +363,13 @@ comparison:
         chains](rabi_hubbard/fig_s5_dmrg_scaling.pdf) use different geometries.
       coverage: rabi.figs5
       limits: >-
-        **Fig. S5 reaches 24 of 30 ions.** The scaled correlations cross near 1.038 times the
-        mean-field coupling, compared with about 1.03 in the paper. [Fig.
-        S7](rabi_hubbard/fig_s7_adiabatic_quench.pdf) compares instantaneous ground states with
-        measured quenches.
+        Fig. S5 covers the published chain lengths. The central correlations of the two longest
+        chains cross at 1.031 times the mean-field coupling, compared with about 1.03 in the paper;
+        the half-chain crossings from 12 ions on drift toward it from above, while the shorter pairs are not monotone.
+        These crossings use only the Z2-symmetric frame; the symmetry-broken projected frame is lower
+        above about 1.06 at 8 ions and is being added to the scan. [Fig.
+        S7](rabi_hubbard/fig_s7_adiabatic_quench.pdf) adds instantaneous ground states and an exact
+        two-ion ramp; the measured quenches are not available as data, so nothing is compared.
     - target: "3, S8–S10"
       calculation: >-
         [Spin dynamics](rabi_hubbard/fig_main3_dynamics.pdf) on 2, 4 and 16 ions. Check the [phonon

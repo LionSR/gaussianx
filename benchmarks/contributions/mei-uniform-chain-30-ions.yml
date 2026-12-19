@@ -1,0 +1,23 @@
+task: mei-uniform-chain
+evidence: benchmarks/rabi_hubbard/qpt_uniform_crossings.csv#L8
+comparison: >-
+  The uniform inverse-cube chains of SM Fig. S5 now include every published size up to 30 ions
+  (qpt_uniform_scaling.csv, Z2-symmetric NGSMPS at bond dimension 24, command
+  python benchmarks/rabi_hubbard/reproduce_2110_03227.py --suite uniform). The scaled central
+  correlations of consecutive sizes cross at 1.0425 g_c^mf for N = 6, 8 and drift down to
+  1.0311 g_c^mf for N = 24, 30, against g_c of about 1.03 g_c^mf in the paper. The half-chain
+  crossings drift from 1.0441 (N = 12, 16) to 1.0375 (N = 24, 30); the (8, 10) pair crosses at
+  1.0261 and (6, 8), (10, 12) do not cross in the window. With g_c = 1.0311 g_c^mf
+  and beta = 1/8, nu = 1, the 30-ion half-chain curve collapses onto the shorter chains near
+  the transition and fans out below it, as in panel (c). Bond dimensions 32 and 48 on the
+  30-ion chain change the scaled central correlation by at most 8e-7 relative
+  (qpt_uniform_bond_check.csv), and so does a second random start. Every point met the 1e-7 stopping
+  tolerance in at most 108 of 300 outer DMRG/phonon iterations (qpt_uniform_summary.json).
+limits: >-
+  Provisional: these chains use only the Z2-symmetric NGSMPS frame. The symmetry-broken frame
+  projected onto the Z2-even sector is lower from g/g_c^mf = 1.12 (N = 4), 1.08 (N = 6) and 1.06
+  (N = 8) on, so the scan is being recomputed with both frames, and the numbers above will change.
+  Above the transition the scaled correlations exceed the published ones, possibly because the published
+  DMRG truncates each local phonon at n_cut = 10 while NGSMPS keeps the phonons untruncated; this
+  was checked on two ions before and is not repeated here. The half-chain crossing of the two
+  longest chains is still 0.0075 above the published value. No digitized published data were used.
