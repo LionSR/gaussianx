@@ -78,6 +78,44 @@ def test_unified_minimize_solvers_and_solve_result(solver):
         assert_allclose(jnp.linalg.norm(res_s.value.q, axis=-1), 1.0, atol=1e-12)
 
 
+@pytest.mark.parametrize(
+    "solver, copies",
+    [("lbfgs", 2), ("riemannian_bb", 3), ("riemannian_armijo", 3), ("rcg", 4)],
+)
+def test_program_holds_few_copies_of_the_objective(solver, copies):
+    """Every traced call is compiled separately, so their number sets the cost of compiling a search."""
+    calls = []
+
+    def objective(x):
+        calls.append(None)
+        return jnp.sum((x**2 - 1) ** 2)
+
+    jax.make_jaxpr(lambda x: minimizers.minimize(objective, x, solver))(jnp.ones(3))
+    assert len(calls) <= copies
+
+
+@pytest.mark.parametrize("vectorize", [True, False])
+def test_multistart_returns_lowest_finite_endpoint(vectorize):
+    """On a tilted double well each start finds its own basin; a non-finite start never wins."""
+
+    def well(x):
+        return jnp.sum((x**2 - 1) ** 2 + 0.2 * x)
+
+    def solve(starts):
+        return minimizers.minimize_multistart(
+            well, starts, "lbfgs", tol=1e-9, vectorize=vectorize
+        )
+
+    with jax.enable_x64():
+        best = solve(jnp.array([[jnp.nan], [1.2], [-0.8]]))
+        assert best.converged
+        assert_allclose(jax.grad(well)(best.value), 0, atol=1e-9)
+        assert best.value[0] < 0
+        assert jnp.isnan(best.aux[0]) and best.aux[2] == best.objective < best.aux[1]
+
+        assert not solve(jnp.array([[jnp.nan], [jnp.inf]])).converged
+
+
 def test_minimizer_classes_fermion_lbfgs_precond_and_vmap():
     """Verify RiemannianBB/Armijo/CG on FermionGaussian, preconditioned LBFGS, and jit(vmap) of SolveResult."""
     with jax.enable_x64():
@@ -152,3 +190,26 @@ def test_lcgs_minimizer_classes_and_gaussian_mixture_unified():
         res_mix = minimizers.minimize(H, gmix, solver="riemannian_bb", T=T, tol=1e-6, max_steps=60)
         assert isinstance(res_mix, minimizers.SolveResult)
         assert float(res_mix.objective) <= F0 + 1e-10
+
+
+def test_lbfgs_screened_finds_the_lowest_basin_and_batches():
+    def wells(x, tilt):
+        return jnp.sum((x**2 - 1) ** 2) + tilt * jnp.sum(x)
+
+    axis = jnp.linspace(-2.0, 2.0, 9)
+    candidates = jnp.stack([a.ravel() for a in jnp.meshgrid(axis, axis, indexing="ij")], axis=-1)
+
+    @jax.jit
+    def solve(tilt):
+        return minimizers.lbfgs_screened(wells, candidates, tilt, n_starts=3, gtol=1e-10, max_steps=100)
+
+    found = solve(0.3)
+    every = jax.vmap(lambda x0: minimizers.lbfgs(wells, x0, 0.3, gtol=1e-10, max_steps=100))(candidates)
+    assert found.converged and found.x.shape == (2,)
+    assert_allclose(found.value, every.value.min(), atol=1e-12)
+    assert (found.x < -1).all()
+
+    batch = jax.vmap(solve)(jnp.array([0.3, -0.3]))
+    assert batch.converged.all()
+    assert_allclose(batch.x[1], -batch.x[0], atol=1e-8)
+    assert_allclose(batch.value[1], batch.value[0], atol=1e-12)

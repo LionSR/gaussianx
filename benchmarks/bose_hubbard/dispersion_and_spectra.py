@@ -745,7 +745,8 @@ def run_thermal_extension():
         for T in T_list:
             st = bh.solve_bloch(eps, shape, U=1.0, T=T)
             Ep = np.asarray(st.E_k)
-            Eq = np.asarray(lr._reflect_shift(st.E_k, shape, k_t))
+            # E is even in momentum, so E(k - p) = E(p - k).
+            Eq = np.roll(Ep.reshape(shape), k_t, axis=tuple(range(dim))).ravel()
             chi = np.asarray(
                 lr.bh_woodbury_susceptibility(
                     st, 1.0, k_t, z_grid, probe_A="density", is_pure=(T == 0.0), freq_chunk=32

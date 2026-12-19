@@ -405,51 +405,43 @@ def evolve_ghft_ramp(
 ) -> RampTrajectory:
     r"""Real-time gHFT TDVP under a time-dependent Hubbard Hamiltonian $H(t)$ (`1005.5284` Sec. 6)."""
     dt = jnp.asarray(t_final / float(n_steps), dtype=jnp.float64)
-    G0 = state0.Gamma_f.astype(jnp.complex128)
+    G_fin, samples = _ramp_path(
+        state0.Gamma_f.astype(jnp.complex128), dt, hamiltonian_of_t, n_steps, max(1, record_every), method
+    )
+    return RampTrajectory(*samples, FermionGaussian(G_fin))
 
-    def _rhs(G: Array, t_val: Array) -> Array:
-        H_t, _ = hamiltonian_of_t(t_val)
-        g = jax.grad(lambda X: H_t.energy(FermionGaussian(X)))(G)
-        h_f = fermion_field(FermionGaussian(g))
-        return fermions.real_time_rhs(G, h_f)
 
+@partial(jax.jit, static_argnames=("hamiltonian_of_t", "n_steps", "record_every", "method"))
+def _ramp_path(G0, dt, hamiltonian_of_t, n_steps, record_every, method):
     step_fn = dynamics.gl4_step_t if method == "gl4" else dynamics.rk4_step_t
 
-    def _scan_body(G, step_idx):
-        t_cur = step_idx.astype(jnp.float64) * dt
-        G_next = step_fn(_rhs, G, t_cur, dt)
-        G_next = 0.5 * (G_next + G_next.conj().mT)
-        t_next = (step_idx + 1).astype(jnp.float64) * dt
-        H_next, ec_next = hamiltonian_of_t(t_next)
-        st = FermionGaussian(G_next)
-        return G_next, (
-            t_next,
-            H_next.energy(st) + ec_next,
+    def rhs(G, t):
+        H_t, _ = hamiltonian_of_t(t)
+        g = jax.grad(lambda X: H_t.energy(FermionGaussian(X)))(G)
+        return fermions.real_time_rhs(G, fermion_field(FermionGaussian(g)))
+
+    def step(carry, i):
+        G = step_fn(rhs, carry[0], i * dt, dt)
+        return 0.5 * (G + G.conj().mT), (i + 1) * dt
+
+    def observe(carry):
+        G, t = carry
+        H_t, e_const = hamiltonian_of_t(t)
+        st = FermionGaussian(G)
+        return (
+            t,
+            H_t.energy(st) + e_const,
             gaussian_pairing(st),
             gaussian_pairing_per_particle(st),
             jnp.real(jnp.trace(st.density_matrix)),
         )
 
-    G_fin, (ts, es, ps, ppps, ns) = jax.lax.scan(
-        _scan_body, G0, jnp.arange(n_steps, dtype=jnp.int32)
-    )
-    H0, ec0 = hamiltonian_of_t(jnp.asarray(0.0, dtype=jnp.float64))
-    st0 = FermionGaussian(G0)
-    ts = jnp.concatenate([jnp.zeros((1,), dtype=jnp.float64), ts])
-    es = jnp.concatenate([jnp.asarray([H0.energy(st0) + ec0]), es])
-    ps = jnp.concatenate([jnp.asarray([gaussian_pairing(st0)]), ps])
-    ppps = jnp.concatenate([jnp.asarray([gaussian_pairing_per_particle(st0)]), ppps])
-    ns = jnp.concatenate([jnp.asarray([jnp.real(jnp.trace(st0.density_matrix))]), ns])
-
-    if record_every > 1:
-        ts, es, ps, ppps, ns = (
-            ts[::record_every],
-            es[::record_every],
-            ps[::record_every],
-            ppps[::record_every],
-            ns[::record_every],
-        )
-    return RampTrajectory(ts, es, ps, ppps, ns, FermionGaussian(G_fin))
+    recorded = n_steps - n_steps % record_every
+    indices = jnp.arange(recorded).reshape(-1, record_every)
+    last, samples = dynamics.record_steps(step, (G0, jnp.zeros_like(dt)), indices, observe)
+    # Steps beyond the last sample still enter the final state.
+    (G_fin, _), _ = jax.lax.scan(lambda c, i: (step(c, i), None), last, jnp.arange(recorded, n_steps))
+    return G_fin, samples
 
 
 # ---------------------------------------------------------------------------
@@ -519,32 +511,32 @@ def evolve_dissipative_fgs(
     r"""Integrate the Gaussified mixed-state Lindblad TDVP ODE via pure-JAX RK4 (`1206.3102`)."""
     dt = jnp.asarray(t_final / float(n_steps), dtype=jnp.float64)
     G0 = jnp.asarray(Gamma_f0, dtype=jnp.complex128)
+    ts = jnp.linspace(0.0, t_final, n_steps + 1, dtype=jnp.float64)
+    return DissipativeFGSTrajectory(ts, *_dissipative_path(G0, H, kappa, dt, n_steps))
+
+
+@partial(jax.jit, static_argnames="n_steps")
+def _dissipative_path(G0, H, kappa, dt, n_steps):
     m_modes = G0.shape[-1] // 2
     n_sites = m_modes // 2
-    eye2m = jnp.eye(2 * m_modes, dtype=jnp.complex128)
+    eye2m = jnp.eye(2 * m_modes, dtype=G0.dtype)
 
-    def _rhs(G: Array) -> Array:
-        return spin_flip_lindblad_gauss_rhs(G, H, kappa)
-
-    def _symmetrize(G: Array) -> Array:
+    def advance(G, _):
+        G = dynamics.rk4_step(spin_flip_lindblad_gauss_rhs, G, dt, H, kappa)
         G = 0.5 * (G + G.conj().mT)
         G_ph = eye2m - jnp.roll(G.conj(), (m_modes, m_modes), axis=(-2, -1))
         return 0.5 * (G + G_ph)
 
-    def _obs(G: Array):
-        pur = jnp.exp(fermions.log_purity(G))
+    def observe(G):
         C = G[m_modes:, m_modes:]
-        return pur, jnp.real(jnp.trace(C[n_sites:, n_sites:])), jnp.real(jnp.trace(C[:n_sites, :n_sites]))
+        return (
+            G,
+            jnp.exp(fermions.log_purity(G)),
+            jnp.real(jnp.trace(C[n_sites:, n_sites:])),
+            jnp.real(jnp.trace(C[:n_sites, :n_sites])),
+        )
 
-    def _step(G, _):
-        G_next = _symmetrize(dynamics.rk4_step(_rhs, G, dt))
-        return G_next, G_next
-
-    _, Gs = jax.lax.scan(_step, G0, None, length=n_steps)
-    Gs = jnp.concatenate([G0[None, ...], Gs], axis=0)
-    ts = jnp.linspace(0.0, t_final, n_steps + 1, dtype=jnp.float64)
-    purs, nus, nds = jax.vmap(_obs)(Gs)
-    return DissipativeFGSTrajectory(ts, Gs, purs, nus, nds)
+    return dynamics.record_path(advance, G0, None, observe, length=n_steps)[1]
 
 
 def verify_alpha_metric_independence(

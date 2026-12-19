@@ -240,9 +240,9 @@ def _self_consistent_bcs_gap(
     max_it = min(n_iter, 20 if N > 256 else n_iter)
     tol = 1e-6 if N > 256 else 1e-10
     delta0 = jnp.full((N,), jnp.maximum(d0, jnp.asarray(1e-3, dtype=h_j.dtype)), dtype=h_j.dtype)
-    delta, _, _ = solvers.fixed_point(
+    delta = solvers.fixed_point(
         lambda d, he, u: bdg_gap_step(he, d, u), delta0, h_eff, U_arr, mixing=0.5, tol=tol, max_steps=max_it
-    )
+    ).value
     return jnp.maximum(delta, 1e-3)
 
 
