@@ -2,7 +2,8 @@
 
 Uses `gaussianx.models.tv_beyond_mf` (minimum variance at fixed energy,
 real-time TDVP Krylov subspace |mu_Psi>, thermal Gaussian mean-field,
-vectorized iGasampling / rGasampling, and momentum-blocked 4x4 Fock ED).
+vectorized iGasampling / rGasampling, and QuSpin momentum blocks for the exact 4x4 spectrum).
+The exact spectrum needs the optional extra: `uv pip install -e '.[quspin]'`.
 
 Run locally (M1 Ultra CPU, ~3-5 min total, cached under data_2611/):
     OMP_NUM_THREADS=4 PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_2611_19313.py
@@ -14,20 +15,25 @@ Run cluster-scale sweep (GPU / multi-node HPC):
 from __future__ import annotations
 
 import argparse
+from functools import partial
+import math
 import os
 from pathlib import Path
 import time
+from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
 import matplotlib.gridspec as gridspec
 import matplotlib.pyplot as plt
 import numpy as np
+import scipy.sparse as sp
 
+from gaussianx import fock
+from gaussianx.ed import to_quspin_hamiltonian
 from gaussianx.models.tv_beyond_mf import (
     TVLatticeSpec,
     build_krylov_gram_matrices,
-    exact_tv_ed,
     igasampling_tv,
     krylov_m2_expectation,
     krylov_m2_matrix,
@@ -37,10 +43,8 @@ from gaussianx.models.tv_beyond_mf import (
     random_half_filled_slater,
     rgasampling_tv_exact_or_mcmc,
     select_krylov_orbitals,
-    slater_fock_amplitudes,
     solve_krylov_from_matrices,
     solve_krylov_min_variance,
-    state_ldos_and_sub_entropy_ed,
     tdvp_imag_time_1rdm,
     tdvp_real_time_orbitals,
     thermal_mf_tv,
@@ -50,6 +54,7 @@ from gaussianx.models.tv_beyond_mf import (
     tv_variance_pure,
 )
 from gaussianx.plotting import savepdf, style
+from gaussianx.vqs import SlaterKet
 
 HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_2611"
@@ -89,17 +94,91 @@ def _sample_it_states(spec: TVLatticeSpec, n_seeds: int, taus: np.ndarray, seed0
     return np.asarray(P_list), np.asarray(E_list), np.asarray(V_list), float(E_G0), np.asarray(P_gs)
 
 
+class Sector(NamedTuple):
+    """All eigenstates of one momentum sector, as columns of `vectors`; `projector` maps them to `FermionFock`."""
+
+    projector: sp.spmatrix
+    energies: np.ndarray
+    vectors: np.ndarray
+
+
+class Spectrum(NamedTuple):
+    """All half-filled eigenstates, with the staggered moment and plaquette entropy sorted by energy."""
+
+    sectors: list[Sector]
+    evals: np.ndarray
+    m2: np.ndarray
+    sub_entropy: np.ndarray
+
+
+def _fock_space(spec: TVLatticeSpec) -> fock.FermionFock:
+    return fock.FermionFock(spec.n_sites, spec.n_occ)
+
+
+def _plaquette(spec: TVLatticeSpec) -> tuple[int, ...]:
+    return (0, 1, spec.Ly, spec.Ly + 1)
+
+
+@partial(jax.jit, static_argnames="spec")
+def _plaquette_entropies(states: jax.Array, spec: TVLatticeSpec) -> jax.Array:
+    """Entropies of a 2 x 2 plaquette for the many-body states in the rows of `states`."""
+
+    def entropy(psi):
+        return fock.vn_entropy(fock.partial_trace(psi, _fock_space(spec), _plaquette(spec)))
+
+    return jax.lax.map(entropy, states, batch_size=64)
+
+
+def exact_spectrum(spec: TVLatticeSpec) -> Spectrum:
+    """Diagonalize every momentum sector of the half-filled t-V model with QuSpin."""
+    H, lattice = spec.as_operator_sum(), spec.lattice
+    shifts = [np.roll(np.arange(spec.n_sites).reshape(spec.Lx, spec.Ly), -1, axis).ravel() for axis in (0, 1)]
+    occupations = np.asarray(_fock_space(spec).occupations)
+    m2_fock = (occupations @ lattice.sublattice_signs() / spec.n_sites) ** 2
+    sectors, m2, entropy = [], [], []
+    for kx, ky in np.ndindex(spec.Lx, spec.Ly):
+        H_k = to_quspin_hamiltonian(
+            H,
+            spinful=False,
+            n_particles=spec.n_occ,
+            blocks={"kx": (shifts[0], kx), "ky": (shifts[1], ky)},
+            dtype=np.complex128,
+        )
+        energies, vectors = H_k.eigh()
+        projector = H_k.basis.get_proj(np.complex128, pcon=True)
+        psi = projector @ vectors
+        sectors.append(Sector(projector, energies, vectors))
+        m2.append(m2_fock @ np.abs(psi) ** 2)
+        entropy.append(_plaquette_entropies(psi.T, spec))
+    evals = np.concatenate([s.energies for s in sectors])
+    order = np.argsort(evals)
+    return Spectrum(sectors, evals[order], np.concatenate(m2)[order], np.concatenate(entropy)[order])
+
+
+def _slater_vector(U, spec: TVLatticeSpec) -> np.ndarray:
+    return np.asarray(fock.state_vector(SlaterKet(orbitals=jnp.asarray(U)), _fock_space(spec)))
+
+
+def _broadened_ldos(psi: np.ndarray, ed: Spectrum, e_grid: np.ndarray, sigma: float = 0.4) -> np.ndarray:
+    """Weights of a state on the exact eigenstates, broadened by Gaussians of width `sigma`."""
+    psi = psi / np.linalg.norm(psi)
+    energies = np.concatenate([s.energies for s in ed.sectors])
+    weights = np.concatenate([np.abs(s.vectors.conj().T @ (s.projector.conj().T @ psi)) ** 2 for s in ed.sectors])
+    kernel = np.exp(-0.5 * ((e_grid[:, None] - energies) / sigma) ** 2) / (math.sqrt(2.0 * math.pi) * sigma)
+    return kernel @ weights
+
+
 def compute_ed_and_minvar(force: bool = False):
     """Compute exact 4x4 ED and minimum-variance data for Figs. 1 & 2."""
     ed_path = DATA_DIR / "ed_4x4_V1.npz"
     spec4 = TVLatticeSpec(4, 4, J=1.0, V=1.0)
-    ed = exact_tv_ed(spec4, compute_sub_entropy=True)
+    ed = exact_spectrum(spec4)
     if force or not ed_path.exists():
         np.savez(
             ed_path,
-            evals=ed["evals"],
-            m2=ed["m2"],
-            sub_entropy=ed["sub_entropy"],
+            evals=ed.evals,
+            m2=ed.m2,
+            sub_entropy=ed.sub_entropy,
         )
 
     mv_path = DATA_DIR / "minvar_figs1_2.npz"
@@ -112,7 +191,7 @@ def compute_ed_and_minvar(force: bool = False):
     taus4 = np.array([0.0, 0.05, 0.12, 0.25, 0.45, 0.75, 1.2, 2.0, 3.5])
     P4_init, E4_init, V4_init, EG0_4, P4_gs = _sample_it_states(spec4, n_seeds=14, taus=taus4, seed0=10)
     eta4 = jnp.asarray(spec4.lattice.sublattice_signs(), dtype=jnp.float64)
-    sub4 = jnp.asarray(ed["sub_sites"], dtype=jnp.int32)
+    sub4 = jnp.asarray(_plaquette(spec4), dtype=jnp.int32)
 
     E4_opt, V4_opt, M2_4, SA_4, converged4 = [], [], [], [], []
     P4_opt_mid = None
@@ -132,17 +211,12 @@ def compute_ed_and_minvar(force: bool = False):
 
     # Compute real-space Fock overlaps + IPR for Fig. 2(b) insets
     U_mid = orbitals_from_1rdm(jnp.asarray(P4_opt_mid), 8)
-    psi_g_mid = slater_fock_amplitudes(U_mid, ed["states"])
-    g_proj = state_ldos_and_sub_entropy_ed(psi_g_mid, ed, e_grid=np.linspace(-16, 16, 10))
+    g_probs = np.abs(_slater_vector(U_mid, spec4)) ** 2
     # Find exact ED eigenstate closest to E_mid = -0.5
     e_mid_target = float(tv_energy_and_mf(jnp.asarray(P4_opt_mid), spec4.adjacency, J=1.0, V=1.0)[0])
-    best_ed_dist = 1e9
-    psi_ed_mid = None
-    for B_k, ev_k, vec_k in ed["basis_blocks"]:
-        j_b = int(np.argmin(np.abs(ev_k - e_mid_target)))
-        if abs(float(ev_k[j_b]) - e_mid_target) < best_ed_dist:
-            best_ed_dist = abs(float(ev_k[j_b]) - e_mid_target)
-            psi_ed_mid = np.asarray(B_k @ vec_k[:, j_b])
+    nearest = min(ed.sectors, key=lambda k: np.min(np.abs(k.energies - e_mid_target)))
+    column = int(np.argmin(np.abs(nearest.energies - e_mid_target)))
+    psi_ed_mid = nearest.projector @ nearest.vectors[:, column]
     ed_probs = np.abs(psi_ed_mid) ** 2
     ed_ipr = float(np.sum(ed_probs**2))
 
@@ -158,8 +232,8 @@ def compute_ed_and_minvar(force: bool = False):
         "EG0_4": EG0_4,
         "E_mid": e_mid_target,
         "SA_mid_g": float(tv_subsystem_entropy(jnp.asarray(P4_opt_mid), sub4)),
-        "g_fock_probs": g_proj["fock_probs"],
-        "g_ipr": g_proj["ipr"],
+        "g_fock_probs": g_probs,
+        "g_ipr": float(np.sum(g_probs**2)),
         "ed_fock_probs": ed_probs,
         "ed_ipr": ed_ipr,
     }
@@ -183,7 +257,7 @@ def compute_ed_and_minvar(force: bool = False):
     return ed, out
 
 
-def compute_krylov_figs(ed: dict, force: bool = False, cluster: bool = False):
+def compute_krylov_figs(ed: Spectrum, force: bool = False, cluster: bool = False):
     """Compute Krylov Gaussian subspace data for Figs. 3, 4, 8, 9, 10."""
     k_path = DATA_DIR / "krylov_figs3_4_8_9_10.npz"
     if not force and k_path.exists():
@@ -248,7 +322,7 @@ def compute_krylov_figs(ed: dict, force: bool = False, cluster: bool = False):
         idx_use = idx_all
         S_full, H_full, H2_full = build_krylov_gram_matrices(U_use, spec4, chunk_size=32)
         # Precompute Fock vectors of the selected basis ONCE for Fig. 3 LDOS
-        fock_basis = np.stack([slater_fock_amplitudes(U_use[b_i], ed["states"]) for b_i in range(m_cap)], axis=0)
+        fock_basis = np.stack([_slater_vector(U_use[b_i], spec4) for b_i in range(m_cap)], axis=0)
 
         for ti, tm in enumerate(t_max_ldos):
             nk = max(1, int(round(tm / dt4)))
@@ -256,8 +330,7 @@ def compute_krylov_figs(ed: dict, force: bool = False, cluster: bool = False):
             res = solve_krylov_from_matrices(S_full[:m_k, :m_k], H_full[:m_k, :m_k], H2_full[:m_k, :m_k])
             c_np = np.asarray(res["coeffs"])
             psi_mu = c_np @ fock_basis[:m_k]
-            pr = state_ldos_and_sub_entropy_ed(psi_mu, ed, e_grid=e_grid, sigma=0.4)
-            fig3_ldos[si, ti] = pr["ldos"]
+            fig3_ldos[si, ti] = _broadened_ldos(psi_mu, ed, e_grid)
 
         for ti, tm in enumerate(t_max_inset):
             nk = max(1, int(round(tm / dt4)))
@@ -289,7 +362,7 @@ def compute_krylov_figs(ed: dict, force: bool = False, cluster: bool = False):
         m_cap = int(U_sel.shape[0])
         S_f, H_f, H2_f = build_krylov_gram_matrices(U_sel, spec4, chunk_size=32)
         M_f = krylov_m2_matrix(U_sel, eta4)
-        fock_b = np.stack([slater_fock_amplitudes(U_sel[b_i], ed["states"]) for b_i in range(m_cap)], axis=0)
+        fock_b = np.stack([_slater_vector(U_sel[b_i], spec4) for b_i in range(m_cap)], axis=0)
         for ti, tm in enumerate(t_f4_list):
             nk = max(1, int(round(tm / dt4)))
             m_k = max(1, int(np.searchsorted(idx_sel, nk, side="right")))
@@ -299,8 +372,7 @@ def compute_krylov_figs(ed: dict, force: bool = False, cluster: bool = False):
             f4_Var[ti, si] = res["variance"]
             f4_M2[ti, si] = float(np.real(np.vdot(c_np, M_f[:m_k, :m_k] @ c_np))) / float(16 * 16)
             psi_mu = c_np @ fock_b[:m_k]
-            pr = state_ldos_and_sub_entropy_ed(psi_mu, ed, e_grid=np.array([0.0]), sigma=0.4)
-            f4_SA[ti, si] = pr["sub_entropy"]
+            f4_SA[ti, si] = _plaquette_entropies(psi_mu[None, :], spec4)[0]
     print(f"  [2611] Fig. 4 L=4 sweep ({len(P4_s)} states) done ({time.perf_counter()-t0:.1f}s)")
 
     # Figs. 4(a), 8, 10: larger sizes L = 6, 8
@@ -405,7 +477,7 @@ def compute_krylov_figs(ed: dict, force: bool = False, cluster: bool = False):
     return out
 
 
-def compute_canonical_figs(ed: dict, force: bool = False, cluster: bool = False):
+def compute_canonical_figs(ed: Spectrum, force: bool = False, cluster: bool = False):
     """Compute thermal MF, iGasampling, and rGasampling data for Figs. 5, 6, 7, 11, 12, 13, 14."""
     c_path = DATA_DIR / "canonical_figs5_6_7_11_12_13_14.npz"
     if not force and c_path.exists():
@@ -481,12 +553,12 @@ def compute_canonical_figs(ed: dict, force: bool = False, cluster: bool = False)
     # 3. Fig. 7: 4x4 4-method comparison (ED, iGasampling, rGasampling t_max=4,8,16,32, MF)
     T_fig7 = np.array([0.20, 0.25, 0.33, 0.40, 0.50, 0.60, 0.70, 0.85, 1.00, 1.20, 1.50])
     betas7 = 1.0 / T_fig7
-    ev = ed["evals"]
+    ev = ed.evals
     m2_ed = np.zeros_like(T_fig7)
     for bi, beta in enumerate(betas7):
         lw = -beta * (ev - ev[0])
         w = np.exp(lw)
-        m2_ed[bi] = float(np.sum(w * ed["m2"]) / np.sum(w))
+        m2_ed[bi] = float(np.sum(w * ed.m2) / np.sum(w))
     spec4 = TVLatticeSpec(4, 4, J=1.0, V=1.0)
     m2_mf7 = np.asarray([thermal_mf_tv(spec4, float(b))["M2"] for b in betas7])
     m2_iga7 = np.asarray(
@@ -509,14 +581,14 @@ def compute_canonical_figs(ed: dict, force: bool = False, cluster: bool = False)
     return out
 
 
-def plot_all_figures(ed: dict, mv: dict, kr: dict, cn: dict):
+def plot_all_figures(ed: Spectrum, mv: dict, kr: dict, cn: dict):
     """Render all 14 standalone 1-to-1 PDFs matching published arXiv:2611.19313 layouts."""
     style()
     cmap_mag = plt.cm.magma_r
 
     # --- Fig. 1: Variance before/after minimization (a) and system-size collapse (b) ---
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.6, 3.6))
-    E_ed0, E_ed1 = float(ed["evals"][0]), float(ed["evals"][1])
+    E_ed0, E_ed1 = float(ed.evals[0]), float(ed.evals[1])
     ax1.axvspan(E_ed0, E_ed1, color="0.90", zorder=0)
     ax1.scatter(mv["E4_init"], mv["V4_init"], s=10, color="#1f77b4", label="Initial Gaussian states", alpha=0.85)
     ax1.scatter(mv["E4_opt"], mv["V4_opt"], s=10, color="#1b9e77", label="Min. variance Gaussian states", alpha=0.9)
@@ -556,8 +628,8 @@ def plot_all_figures(ed: dict, mv: dict, kr: dict, cn: dict):
 
     # --- Fig. 2: M2 and 2x2 subsystem entropy vs 4x4 ED + IPR insets ---
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.6, 3.6))
-    m_neg = ed["evals"] <= 0.2
-    ax1.hexbin(ed["evals"][m_neg], ed["m2"][m_neg], gridsize=55, cmap="Greys", mincnt=1, alpha=0.85)
+    m_neg = ed.evals <= 0.2
+    ax1.hexbin(ed.evals[m_neg], ed.m2[m_neg], gridsize=55, cmap="Greys", mincnt=1, alpha=0.85)
     ax1.scatter(mv["E4_opt"], mv["M2_4"], s=14, facecolors="none", edgecolors="#1b9e77", lw=1.0, label="Min. variance Gaussian")
     ax1.scatter([], [], s=14, color="0.4", label="Eigenstates (ED)")
     ax1.set_xlabel(r"$E$")
@@ -567,7 +639,7 @@ def plot_all_figures(ed: dict, mv: dict, kr: dict, cn: dict):
     ax1.legend(frameon=False, loc="upper right", fontsize=8.5)
     ax1.text(-0.15, 0.96, "(a)", transform=ax1.transAxes, fontsize=11, fontweight="bold")
 
-    ax2.hexbin(ed["evals"], ed["sub_entropy"], gridsize=60, cmap="Greys", mincnt=1, alpha=0.85)
+    ax2.hexbin(ed.evals, ed.sub_entropy, gridsize=60, cmap="Greys", mincnt=1, alpha=0.85)
     ax2.scatter(mv["E4_opt"], mv["SA_4"], s=14, facecolors="none", edgecolors="#1b9e77", lw=1.0)
     ax2.set_xlabel(r"$E$")
     ax2.set_ylabel(r"$S_A$")
@@ -638,21 +710,21 @@ def plot_all_figures(ed: dict, mv: dict, kr: dict, cn: dict):
     ax_a.legend(frameon=False, loc="lower right", fontsize=8)
     ax_a.text(-0.14, 1.03, "(a)", transform=ax_a.transAxes, fontsize=11, fontweight="bold")
 
-    ax_b.hexbin(ed["evals"][m_neg], ed["m2"][m_neg], gridsize=45, cmap="Greys", mincnt=1, alpha=0.8)
+    ax_b.hexbin(ed.evals[m_neg], ed.m2[m_neg], gridsize=45, cmap="Greys", mincnt=1, alpha=0.8)
     ax_b.scatter(kr["f4_E"][0], kr["f4_M2"][0], s=14, marker="+", color="#f69c25")
     ax_b.set_ylabel(r"$M_2$")
     ax_b.set_xlim(-15.5, 0.2); ax_b.set_ylim(0.0, 0.13)
     ax_b.text(0.42, 0.80, r"$Jt_{\max}=0.1$", transform=ax_b.transAxes, fontsize=8)
     ax_b.text(-0.22, 1.05, "(b)", transform=ax_b.transAxes, fontsize=11, fontweight="bold")
 
-    ax_c.hexbin(ed["evals"][m_neg], ed["m2"][m_neg], gridsize=45, cmap="Greys", mincnt=1, alpha=0.8)
+    ax_c.hexbin(ed.evals[m_neg], ed.m2[m_neg], gridsize=45, cmap="Greys", mincnt=1, alpha=0.8)
     ax_c.scatter(kr["f4_E"][-1], kr["f4_M2"][-1], s=14, marker="+", color="#110a7a")
     ax_c.set_xlabel(r"$E$"); ax_c.set_ylabel(r"$M_2$")
     ax_c.set_xlim(-15.5, 0.2); ax_c.set_ylim(0.0, 0.13)
     ax_c.text(0.45, 0.80, r"$Jt_{\max}=20$", transform=ax_c.transAxes, fontsize=8)
     ax_c.text(-0.22, 1.05, "(c)", transform=ax_c.transAxes, fontsize=11, fontweight="bold")
 
-    ax_d.hexbin(ed["evals"], ed["sub_entropy"], gridsize=55, cmap="Greys", mincnt=1, alpha=0.8)
+    ax_d.hexbin(ed.evals, ed.sub_entropy, gridsize=55, cmap="Greys", mincnt=1, alpha=0.8)
     t_cols = ["#f69c25", "#d95f3c", "#982568", "#51127c", "#110a7a"]
     for ti, tm in enumerate(kr["t_f4_list"]):
         ax_d.scatter(kr["f4_E"][ti], kr["f4_SA"][ti], s=12, marker="+", color=t_cols[ti], label=rf"$Jt_{{\max}}={tm:g}$")
@@ -827,12 +899,12 @@ def main():
 
     with jax.enable_x64():
         if args.plot_only:
-            ed = exact_tv_ed(TVLatticeSpec(4, 4, J=1.0, V=1.0), compute_sub_entropy=True)
+            ed = Spectrum(sectors=[], **np.load(DATA_DIR / "ed_4x4_V1.npz"))
             mv = dict(np.load(DATA_DIR / "minvar_figs1_2.npz", allow_pickle=True))
             kr = dict(np.load(DATA_DIR / "krylov_figs3_4_8_9_10.npz", allow_pickle=True))
             cn = dict(np.load(DATA_DIR / "canonical_figs5_6_7_11_12_13_14.npz", allow_pickle=True))
         elif args.refresh_krylov_rga:
-            ed = exact_tv_ed(TVLatticeSpec(4, 4, J=1.0, V=1.0), compute_sub_entropy=True)
+            ed = exact_spectrum(TVLatticeSpec(4, 4, J=1.0, V=1.0))
             mv = dict(np.load(DATA_DIR / "minvar_figs1_2.npz", allow_pickle=True))
             kr = compute_krylov_figs(ed, force=True, cluster=args.cluster)
             c_path = DATA_DIR / "canonical_figs5_6_7_11_12_13_14.npz"

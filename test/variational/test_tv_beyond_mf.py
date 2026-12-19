@@ -7,17 +7,15 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from gaussianx import fock
 from gaussianx.models.tv_beyond_mf import (
     TVLatticeSpec,
-    exact_tv_ed,
     igasampling_tv,
     krylov_m2_expectation,
     minimize_variance,
     random_half_filled_slater,
     select_krylov_orbitals,
-    slater_fock_amplitudes,
     solve_krylov_min_variance,
-    state_ldos_and_sub_entropy_ed,
     tdvp_imag_time_1rdm,
     tdvp_real_time_orbitals,
     thermal_mf_tv,
@@ -48,23 +46,15 @@ def test_tv_energy_variance_moments_match_ed_machine_precision():
         )
         assert abs(float(var_fast) - float(var_op)) < 1e-11
 
-        # Exact momentum-blocked ED verification
-        ed = exact_tv_ed(spec, compute_sub_entropy=False)
-        psi = slater_fock_amplitudes(U, ed["states"])
-        assert abs(float(np.linalg.norm(psi)) - 1.0) < 1e-12
+        space = fock.FermionFock(8, 4)
+        H = fock.compile_operator(spec.as_operator_sum(), space)
+        psi = fock.state_vector(SlaterKet(orbitals=U), space)
+        assert abs(float(E_fast) - float(fock.expect(H, psi).real)) < 1e-11
+        assert abs(float(var_fast) - float(fock.variance(H, psi))) < 1e-10
 
-        # Check E and Var via exact ED eigenbasis projection
-        proj = state_ldos_and_sub_entropy_ed(psi, ed, e_grid=np.linspace(-20.0, 20.0, 21))
-        E_ed = float(np.sum(proj["weights"] * proj["evals"]))
-        E2_ed = float(np.sum(proj["weights"] * (proj["evals"] ** 2)))
-        var_ed = E2_ed - E_ed**2
-        assert abs(float(E_fast) - E_ed) < 1e-11
-        assert abs(float(var_fast) - var_ed) < 1e-10
-
-        # Check M2 and m4 via Levitov-Lesovik cumulants against exact Fock bits
-        bits = ((ed["states"][:, None] >> np.arange(8)[None, :]) & 1).astype(np.float64)
-        m_vals = (bits @ spec.lattice.sublattice_signs()) / 8.0
-        probs = np.abs(psi) ** 2
+        # Check M2 and m4 via Levitov-Lesovik cumulants against the exact distribution
+        m_vals = np.asarray(space.occupations) @ spec.lattice.sublattice_signs() / 8.0
+        probs = np.abs(np.asarray(psi)) ** 2
         m2_ref = float(np.sum(probs * (m_vals**2)))
         m4_ref = float(np.sum(probs * (m_vals**4)))
         m2_fast, m4_fast = tv_staggered_moments(P, eta)
@@ -72,8 +62,9 @@ def test_tv_energy_variance_moments_match_ed_machine_precision():
         assert abs(float(m4_fast) - m4_ref) < 1e-12
 
         # Check 2x2 subsystem entropy vs exact Fock RDM
-        ent_fast = float(tv_subsystem_entropy(P, jnp.asarray(ed["sub_sites"])))
-        assert abs(ent_fast - proj["sub_entropy"]) < 1e-12
+        plaquette = (0, 1, 2, 3)
+        exact = fock.vn_entropy(fock.partial_trace(psi, space, plaquette))
+        assert abs(float(tv_subsystem_entropy(P, jnp.asarray(plaquette)) - exact)) < 1e-12
 
 
 def test_minimum_variance_at_fixed_energy():
