@@ -133,6 +133,9 @@ class HolsteinPrimakoffTask(RabiHubbardTask):
         return f"hp-N{self.n_sites}-g{self.g_khz:.1f}-n{self.n_steps}"
 
 
+DEFAULT_MAX_ITER = 200  # library default; runs at this cap keep their stored slugs
+
+
 class UniformQPTChainTask(RabiHubbardTask):
     """Uniform inverse-cube chain scaling scan for SM Fig. S5 (SM Sec. V.B)."""
 
@@ -144,11 +147,13 @@ class UniformQPTChainTask(RabiHubbardTask):
     z2_symmetric: bool = True
     max_bond: int = 24
     seed: int = 42  # random MPS that starts the first coupling
+    max_iter: int = DEFAULT_MAX_ITER  # outer iterations of the alternating DMRG/phonon loop
 
     @property
     def slug(self) -> str:
         tag = "z2sym" if self.z2_symmetric else "proj"
-        return f"uniform-qpt-N{self.n_sites}-{tag}-chi{self.max_bond}-m{len(self.g_ratios)}-s{self.seed}"
+        cap = "" if self.max_iter == DEFAULT_MAX_ITER else f"-it{self.max_iter}"
+        return f"uniform-qpt-N{self.n_sites}-{tag}-chi{self.max_bond}-m{len(self.g_ratios)}-s{self.seed}{cap}"
 
 
 class CalibratedQPTN10Task(RabiHubbardTask):
@@ -241,6 +246,7 @@ class TDNGSMPSDynamicsTask(RabiHubbardTask):
 
 UNIFORM_SIZES = (2, 4, 6, 8, 10, 12, 16, 20, 24, 30)
 UNIFORM_SEED_CHECK = 7  # second random start for the sensitivity check of the largest chain
+UNIFORM_RERUN_MAX_ITER = 1000  # cap for projected points that stopped at DEFAULT_MAX_ITER
 UNIFORM_WINDOW = (0.9, 0.96, 1.00, 1.01, 1.02, 1.03, 1.04, 1.05, 1.06, 1.08, 1.12)
 
 
@@ -462,6 +468,7 @@ def _run_uniform_qpt(task: UniformQPTChainTask) -> dict[str, Any]:
                 max_bond=task.max_bond,
                 z2_symmetric=True,
                 init_state=prev_sym,
+                max_iter=task.max_iter,
                 tol=1e-7,
                 seed=task.seed,
             )
@@ -474,6 +481,7 @@ def _run_uniform_qpt(task: UniformQPTChainTask) -> dict[str, Any]:
                 max_bond=task.max_bond,
                 z2_symmetric=False,
                 multi_start=True,
+                max_iter=task.max_iter,
                 tol=1e-7,
                 seed=task.seed,
             )
@@ -1576,6 +1584,28 @@ def _uniform_branches(cfg: SuiteConfig, **task: Any) -> list[dict[str, Any]]:
     return rows
 
 
+def _rerun_capped(cfg: SuiteConfig, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Rows with each projected point that stopped at the iteration cap solved again with a cap of
+    UNIFORM_RERUN_MAX_ITER. A projected point is an independent multi-start solve, so it can be redone
+    alone; a Z2-symmetric point is warm-started along g and stays flagged instead."""
+    out = []
+    for r in rows:
+        if r["branch"] == "proj" and not int(r["converged"]):
+            t = UniformQPTChainTask(
+                n_sites=int(r["n_sites"]),
+                g_ratios=(float(r["g_over_gc"]),),
+                z2_symmetric=False,
+                max_bond=int(r.get("max_bond", UniformQPTChainTask().max_bond)),
+                seed=int(r["seed"]),
+                max_iter=UNIFORM_RERUN_MAX_ITER,
+            )
+            (new,) = _run_cached(t, cfg)["rows"]
+            r = {**r, **new}
+            print(f"  {t.slug} done", flush=True)
+        out.append(r)
+    return out
+
+
 def _uniform_scaling(cfg: SuiteConfig) -> None:
     """SM Fig. S5: complete the uniform chains, check the bond dimension, locate the crossings."""
     path = BENCH_DIR / "qpt_uniform_scaling.csv"
@@ -1587,27 +1617,35 @@ def _uniform_scaling(cfg: SuiteConfig) -> None:
         if missing:
             rows = [r for r in rows if (int(r["n_sites"]), round(float(r["g_over_gc"]), 6)) not in {(N, round(g, 6)) for g in missing}]
             rows.extend(_uniform_branches(cfg, n_sites=N, g_ratios=missing, max_bond=24))
+    rows = _rerun_capped(cfg, rows)
     rows.sort(key=lambda r: (int(r["n_sites"]), float(r["g_over_gc"]), r["branch"]))
     write_rows(path, rows)
     lowest = _lowest(rows)
 
-    # The largest chain again at larger bond dimensions and from another random start.
+    # The largest chain again at larger bond dimensions and from another random start; runs already
+    # in the saved check file are reused.
     N_max = max(cfg.uniform_sizes)
     window = {round(g, 6) for g in UNIFORM_WINDOW}
+    base = UniformQPTChainTask().seed
+    check_path = BENCH_DIR / "qpt_uniform_bond_check.csv"
+    stored = _read_csv(check_path) if check_path.exists() else []
+
+    def check(max_bond: int, seed: int) -> list[dict[str, Any]]:
+        have = [r for r in stored if (int(r["n_sites"]), int(r["max_bond"]), int(r["seed"])) == (N_max, max_bond, seed)]
+        if len(have) == 2 * len(window):
+            return have
+        return [{**r, "max_bond": max_bond} for r in _uniform_branches(cfg, n_sites=N_max, g_ratios=UNIFORM_WINDOW, max_bond=max_bond, seed=seed)]
+
     check_rows = [
         {**r, "max_bond": 24}
         for r in rows
         if int(r["n_sites"]) == N_max and round(float(r["g_over_gc"]), 6) in window
     ]
     for chi in cfg.bond_check:
-        check_rows.extend(
-            {**r, "max_bond": chi} for r in _uniform_branches(cfg, n_sites=N_max, g_ratios=UNIFORM_WINDOW, max_bond=chi)
-        )
-    check_rows.extend(
-        {**r, "max_bond": 24}
-        for r in _uniform_branches(cfg, n_sites=N_max, g_ratios=UNIFORM_WINDOW, seed=UNIFORM_SEED_CHECK)
-    )
-    write_rows(BENCH_DIR / "qpt_uniform_bond_check.csv", check_rows)
+        check_rows.extend(check(chi, base))
+    check_rows.extend(check(24, UNIFORM_SEED_CHECK))
+    check_rows = _rerun_capped(cfg, check_rows)
+    write_rows(check_path, check_rows)
     checks = _lowest(check_rows, "max_bond", "seed")
 
     # Crossings of consecutive sizes from N = 6 on, inside the window of panels (b, e).
@@ -1633,7 +1671,6 @@ def _uniform_scaling(cfg: SuiteConfig) -> None:
         (int(r["max_bond"]), int(r["seed"]), round(float(r["g_over_gc"]), 6)): float(r["C_center_scaled"])
         for r in checks
     }
-    base = UniformQPTChainTask().seed
     rel = [abs(c / center[24, base, g] - 1.0) for (chi, seed, g), c in center.items() if chi == chi_max]
     rel_seed = [abs(c / center[24, base, g] - 1.0) for (chi, seed, g), c in center.items() if seed == UNIFORM_SEED_CHECK]
     last = cross_rows[-1]
