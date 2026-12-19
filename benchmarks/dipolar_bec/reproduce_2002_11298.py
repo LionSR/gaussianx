@@ -146,7 +146,8 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
     # ------------------------------------------------------------------
     t0 = time.perf_counter()
     grid_hi = db.CylindricalDipolarGrid.create(Nr=16, Nz_half=22, R_max=0.65, Z_max=3.6, m_max=0)
-    solver_hi = db.make_dipolar_gst_solver(grid_hi, gtol=1e-4, max_steps=300, memory=15)
+    # Near the squeezed-vacuum boundary the coherent amplitude is soft: Fig. 6 at eps_dd = 1.33 needs 468 steps.
+    solver_hi = db.make_dipolar_gst_solver(grid_hi, gtol=1e-4, max_steps=1000, memory=15)
     print(f"[1/5] Built high-res grid (D={grid_hi.D}) in {time.perf_counter() - t0:.2f}s")
 
     # Fig. 1: N* = 790, eps_dd = 2.08 (and also 1.98 for reference)
