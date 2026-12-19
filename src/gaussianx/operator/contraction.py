@@ -9,7 +9,6 @@ transition matrix elements $\langle a | \hat{O} | b \rangle$ for `GaussianSum`,
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any
 
 import jax
@@ -35,18 +34,6 @@ from ..vqs.gaussian_sum import (
 )
 from ..vqs.slater import SpinSlater
 from .terms import OperatorSum, OperatorWord
-
-
-@dataclass(frozen=True, slots=True)
-class PreparationDiagnostics:
-    """Summary of the prepared contraction plan (no array buffers captured)."""
-
-    algorithm: str
-    distinct_twists: int
-    max_support: int
-    largest_factorization: int
-    exact: bool = True
-    certified_derivative_order: int = 2
 
 
 def _flatten_layers(U):
@@ -86,10 +73,7 @@ def pull_back(
                 f"Transformation {type(U).__name__} does not implement pull_terms "
                 "for structured operator pullback."
             )
-        if getattr(U, "_pull_terms_accepts_reference", False):
-            cur = U.pull_terms(cur, reference=reference)
-        else:
-            cur = U.pull_terms(cur)
+        cur = U.pull_terms(cur, reference=reference)
     return cur
 
 
@@ -1773,9 +1757,6 @@ def energy_variance(
     )
 
 
-variance = energy_variance
-
-
 def slater_tv_variance(
     t_mat: Array,
     V_mat: Array,
@@ -1803,24 +1784,6 @@ def slater_tv_variance(
         + constant
     )
     return energy_variance(H, state, chunk_size=chunk_size)
-
-
-def hubbard_variance(
-    t_mat: Array,
-    U: Array | float,
-    state: GaussianSum | SpinSlater | GaussianMixture | SymmetryProjectedState,
-    *,
-    chunk_size: int | None = None,
-) -> Array:
-    r"""Compute exact energy variance $\mathrm{Var}(H)$ for the Hubbard model on `SpinSlater` states.
-
-    Evaluates the exact variance of
-    $H = \sum_{ij,\sigma} t_{ij} c_{i\sigma}^\dagger c_{j\sigma} + \sum_i U_i n_{i\downarrow} n_{i\uparrow}$
-    via spin-factorized division-free Löwdin contractions.
-    """
-    from .hubbard import Hubbard
-
-    return energy_variance(Hubbard(jnp.asarray(t_mat), U), state, chunk_size=chunk_size)
 
 
 # ---------------------------------------------------------------------------
@@ -1908,63 +1871,3 @@ def evaluate(operator: Any, state: Any):
 
     pulled, total = _evaluate_pulled(operator, state)
     return jnp.real(total) if not pulled.complex_frame else total
-
-
-def partial_contract(operator: OperatorSum | OperatorWord, state, *, keep_index: int):
-    """Partially contract all factors of a product reference except `keep_index`.
-
-    Returns an effective `OperatorSum` acting strictly on the remaining subsystem
-    (unifying NGSED, bond matter-representation comparisons, and future MPS).
-    """
-    ref, chain = unwrap_transformations(state)
-    pulled = pull_back(operator, chain, reference=ref)
-    if hasattr(ref, "partial_contract_terms"):
-        return ref.partial_contract_terms(pulled, keep_index=keep_index)
-    raise TypeError(
-        f"Reference {type(ref).__name__} does not support partial_contract_terms."
-    )
-
-
-def prepare(operator: Any, state: Any) -> PreparationDiagnostics:
-    """Inspect closure and report contraction diagnostics without tracing arrays."""
-    ref, chain = unwrap_transformations(state)
-    if isinstance(state, (GaussianSum, GaussianMixture, SymmetryProjectedState, SlaterKet, HFBKet, BosonKet)):
-        return PreparationDiagnostics(
-            algorithm=f"transition:{type(operator).__name__}@{type(state).__name__}",
-            distinct_twists=0,
-            max_support=0,
-            largest_factorization=0,
-            exact=True,
-            certified_derivative_order=getattr(state, "certified_derivative_order", 2),
-        )
-    if not isinstance(operator, (OperatorSum, OperatorWord)):
-        return PreparationDiagnostics(
-            algorithm=f"direct:{type(operator).__name__}@{type(state).__name__}",
-            distinct_twists=0,
-            max_support=0,
-            largest_factorization=0,
-            exact=True,
-            certified_derivative_order=getattr(state, "certified_derivative_order", 2),
-        )
-    for U in chain:
-        if not hasattr(U, "pull_terms") and getattr(U, "is_unitary", True):
-            raise TypeError(
-                f"Transformation {type(U).__name__} is not closed under structured pullback."
-            )
-    pulled = pull_back(operator, chain, reference=ref)
-    n_twists = sum(
-        int(w.twist.shape[0]) if (w.twist is not None and w.twist.ndim >= 2) else (1 if w.twist is not None else 0)
-        for w in pulled.terms
-    )
-    max_sup = max(
-        (int(w.sites.shape[-1]) if w.sites is not None else 0 for w in pulled.terms),
-        default=0,
-    )
-    return PreparationDiagnostics(
-        algorithm=f"pullback({len(chain)})->{type(ref).__name__}",
-        distinct_twists=n_twists,
-        max_support=max_sup,
-        largest_factorization=0,
-        exact=True,
-        certified_derivative_order=getattr(ref, "certified_derivative_order", 2),
-    )

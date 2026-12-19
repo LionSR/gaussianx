@@ -149,21 +149,6 @@ def quaternion_to_complex_matrix(
     return jnp.swapaxes(blocks, -3, -2).reshape(Mr.shape[:-2] + (2 * m, 2 * m))
 
 
-def quaternion_to_real_matrix(M_r: Array, M_i: Array, M_j: Array, M_k: Array) -> Array:
-    r"""Expand a quaternionic matrix $M^{\mathbb{H}} = M_r + i M_i + j M_j + k M_k \in \mathbb{H}^{m\times m}$ to its real $(4m, 4m)$ Majorana CM representation.
-
-    Uses the complex isomorphism $M^{\mathbb{C}} = M_1 + i M_2 \mapsto M_1 \otimes I_2 + M_2 \otimes \omega$
-    with $\omega = \bigl(\begin{smallmatrix}0&1\\-1&0\end{smallmatrix}\bigr)$ (`1308.0316` SM Secs. V–VI)
-    and regroups virtual quaternion pairs into standard `(L, R)` (1D) or `(L, R, U, D)` (2D) order
-    via :meth:`GaussianFPEPS.from_quaternion`.
-    """
-    M_c = quaternion_to_complex_matrix(M_r, M_i, M_j, M_k)
-    rdtype = M_c.real.dtype
-    I2 = jnp.eye(2, dtype=rdtype)
-    w2 = jnp.array([[0.0, 1.0], [-1.0, 0.0]], dtype=rdtype)
-    return jnp.kron(M_c.real, I2) + jnp.kron(M_c.imag, w2)
-
-
 def virtual_bond_covariance_k(
     kx: Array | float,
     ky: Array | float | None = None,
@@ -562,28 +547,6 @@ class GaussianFPEPS(VariationalState):
             chi=n_virt_m // (2 * dim),
             dim=dim,
             pure=pure,
-            reg=reg,
-        )
-
-    @classmethod
-    def from_orthogonal(
-        cls,
-        O: Array,
-        n_phys: int,
-        chi: int,
-        *,
-        dim: int = 2,
-        weights: Array | None = None,
-        reg: float = 1e-12,
-    ) -> GaussianFPEPS:
-        r"""Build a `GaussianFPEPS` via $M = O\,\Gamma_0(\mathbf{w})\,O^{\mathsf{T}}$ for $O \in \mathrm{SO}(2n_{\mathrm{tot}})$."""
-        M = fiducial_cm_from_orthogonal(O, weights=weights)
-        return cls(
-            M=M,
-            n_phys=int(n_phys),
-            chi=int(chi),
-            dim=int(dim),
-            pure=(weights is None),
             reg=reg,
         )
 
@@ -1466,7 +1429,6 @@ __all__ = [
     "fiducial_cm_from_generator",
     "fiducial_cm_from_orthogonal",
     "quaternion_to_complex_matrix",
-    "quaternion_to_real_matrix",
     "symmetrized_boundary_cm",
     "virtual_bond_covariance_k",
 ]

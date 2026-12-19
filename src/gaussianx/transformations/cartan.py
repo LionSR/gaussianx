@@ -30,6 +30,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from ..gaussian import boson_twist, fermion_twist, fermions
+from ..geometry.tangent import qr_orthonormalize
 from ..group import su2, sun
 from ..group.su2 import _pow_int
 from .base import Filter, Unitary
@@ -78,16 +79,6 @@ def _as_operator_sum(operator):
     return OperatorSum((operator,), complex_frame=getattr(operator, "complex_frame", False))
 
 
-def _qr_unitary(u: Array) -> Array:
-    r"""QR retraction onto $\mathrm{U}(d)$ with positive diagonal $R$ (AD-safe double-where)."""
-    q, r = jnp.linalg.qr(u)
-    d = jnp.diagonal(r, axis1=-2, axis2=-1)
-    mag = jnp.abs(d)
-    safe = jnp.where(mag > 0, mag, 1.0)
-    phase = jnp.where(mag > 0, d / safe, 1.0)
-    return q * phase[..., None, :]
-
-
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class LocalRotation(Unitary):
@@ -122,14 +113,12 @@ class LocalRotation(Unitary):
             safe = jnp.where(nrm > 0, nrm, 1.0)
             return LocalRotation(self.params / safe, group=self.group)
         if self.group in ("sun", "cluster", "su2", "so2n"):
-            return LocalRotation(_qr_unitary(self.params), group=self.group)
+            return LocalRotation(qr_orthonormalize(self.params), group=self.group)
         return self
 
     def retract_step(self, tangent, h):
         updated = LocalRotation(self.params + h * tangent.params, group=self.group)
         return updated.retract()
-
-    _pull_terms_accepts_reference = True
 
     def pull_terms(self, operator, *, reference=None):
         r"""Pull a structured `OperatorSum` back through $U_{\mathrm{outer}} = \bigotimes_k u_k$: $O \mapsto U_{\mathrm{outer}}^\dagger O U_{\mathrm{outer}}$."""
@@ -248,7 +237,6 @@ class NumberTwist(Unitary):
 
     alpha: Array
     complex_frame = True
-    _pull_terms_accepts_reference = True
 
     def pull_terms(self, operator, *, reference=None):
         r"""Pull back through $U = \exp(i \boldsymbol{\alpha}^{\mathsf{T}} Q) = V(M = 0, \boldsymbol{\ell} = -\boldsymbol{\alpha})$."""
@@ -336,8 +324,6 @@ class CartanPhase(Unitary):
         if self.ell is not None:
             arg = arg + jnp.sum(etas * self.ell, axis=-1)
         return theta, jnp.exp(1j * arg)
-
-    _pull_terms_accepts_reference = True
 
     def _pull_local_spin(self, word):
         from ..operator.terms import OperatorWord
