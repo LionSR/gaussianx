@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import argparse
 import csv
-from functools import lru_cache
+from functools import lru_cache, partial
 import math
 from pathlib import Path
 import time
@@ -37,7 +37,7 @@ from matplotlib.gridspec import GridSpec
 from matplotlib.patches import Rectangle
 import numpy as np
 
-from gaussianx import lattice, plotting
+from gaussianx import lattice, plotting, solvers
 from gaussianx.models.ngsed import (
     PeriodicLattice,
     ngsed_observables,
@@ -285,13 +285,14 @@ def compute_fig1(cluster: bool = False, force: bool = False) -> dict:
                 V_pbc[idop, ir, il] = abs(float(np.mean([Vp[i, (i + 1) % L_pbc] for i in range(L_pbc)])))
                 nstd_pbc[idop, ir, il] = float(np.std(np.asarray(res_p.moments.density)))
 
-                # OBC (unrestricted open chain; warm-started across lambda for fast convergence)
+                # OBC (unrestricted open chain): the lower of the multi-start seeds and the state warm-started
+                # from the previous lambda, since continuation alone can stay on a higher branch.
                 B_o = extended_1d_coupling(L_obc, g0, int(rg), pbc=False)
-                W_o_init = jnp.asarray(0.05 * B_o / om) if prev_Wo is None else prev_Wo
-                sol_o = solve_ngsmps_realspace_ground(
-                    t_obc, U, jnp.asarray(B_o), om, be_o,
-                    tol=1e-5, init_W_x=W_o_init, init_matter=prev_mo, multi_start=False
-                )
+                solve_o = partial(solve_ngsmps_realspace_ground, t_obc, U, jnp.asarray(B_o), om, be_o, tol=1e-5)
+                starts = [solve_o()]
+                if prev_Wo is not None:
+                    starts.append(solve_o(init_W_x=prev_Wo, init_matter=prev_mo))
+                sol_o = solvers.lowest(starts)
                 log_obc[idop, ir, il] = sol_o
                 res_o = sol_o.value
                 prev_Wo = res_o.weyl.W_x
