@@ -95,11 +95,11 @@ notes:
     body: |-
       [Section VI.B.4][secvib4] of arXiv:2501.05562 states that the bulk superconducting phase winds as $\phi_\pm(t) = \phi_\pm(0) \pm Vt/2$. Because Cooper pairs carry charge $2e$, the exact Heisenberg evolution of $\Delta_j = U\langle c_{j\downarrow} c_{j\uparrow}\rangle$ under $V_\pm = \pm V/2$ winds twice as fast: $\phi_\pm(t) = \mp Vt$. This gives $\phi_{\mp}(3.6)/\pi = \pm 0.36/\pi = \pm 0.1146$ and $\phi_{\mp}(7.2)/\pi = \pm 0.72/\pi = \pm 0.2292$. Both values match our simulation and the published curves in `ksc_regIV_AC.pdf` panel (a).
 
-  - note: Match the Zeeman convention when extracting the Kondo temperature in Fig. A1(a)
-    tags: [s3, c3, inferred, convention]
+  - note: The Zeeman coupling behind T_K in Fig. A1(a) is not stated
+    tags: [s3, c3, open, convention]
     refs: [figa1, eqc1]
     body: |-
-      [Appendix C][appc] of arXiv:2501.05562 defines $T_K = [4\,\partial\langle\hat{s}_{\mathrm{imp}}^z\rangle/\partial h_z]^{-1}$ in [Eq. (C1)][eqc1]. The passage does not specify the coefficient of the Zeeman term. To match [Fig. A1(a)][figa1], we use $H_Z = -h_z\hat{\sigma}_{\mathrm{imp}}^z = -2 h_z \hat{s}_{\mathrm{imp}}^z$. Relative to $H_Z = -h_z\hat{s}_{\mathrm{imp}}^z$, this doubles the susceptibility and halves $T_K$ for each geometry.
+      [Appendix C][appc] of arXiv:2501.05562 defines the Kondo temperature in [Eq. (53)][eqc1] as $T_K = \big(\tfrac{1}{4}\,[\partial m/\partial h_z]^{-1}\big)_{h_z \to 0}$ with $m = \langle\hat{s}_{\mathrm{imp}}^z\rangle$ and $h_z$ "an externally applied local magnetic field on the impurity". How $h_z$ enters the Hamiltonian is left to the paper's Ref. [80]. We use Eq. (53) with $H_Z = -h_z\hat{s}_{\mathrm{imp}}^z$. Our $T_K$ then lies at about twice the published curve for all three geometries. A Pauli-field coupling $H_Z = -h_z\hat{\sigma}_{\mathrm{imp}}^z$ would halve it, but the paper does not say which coupling it uses, so we do not apply the factor and claim no agreement in magnitude.
 
 content:
   - section: Coverage Ledger
@@ -372,7 +372,7 @@ content:
         image: wei_2025_sc_kondo/repro_2501_fig11_app_scales.webp
         alt: gaussianx 2501.05562 Fig. A1
       result: |-
-        Panel (a) computes $T_K(J_K)$ at $U = 0$ from linear susceptibility in 1D ($L = 80$), 2D ($19\times 19$ exact $A_1$ block), and two leads ($L_{\mathrm{lead}} = 61$). All three curves match the published results to 3 digits: $T_K^{\mathrm{1D}}(4) = 0.591$, $T_K^{\mathrm{2D}}(8) = 1.684$, and $T_K^{\mathrm{2leads}}(8) = 1.888$. Panel (b) matches the bulk self-consistent BCS gap $\Delta(U)$ in 1D and 2D over $U \in [0.8, 6.2]$. Panels (c, d) ($N = {measurement:scan.local}$, published $N = {measurement:scan.paper}$) reproduce the 1D transitions at $J_c \approx 2.13$ ($U = 2.4$) and $U_c \approx 2.52$ ($J = 2.2$). They also reproduce the spike in screening length $\xi \to 1.80$ at $J_c$ and the exact zero $\Delta_0 = 0$ in the 1D $\pi$-kink singlet phase. On the doublet side of panel (c), $\xi$ stays near $1.70$ here, whereas the published curve falls to about $1.6$ before $J_c$; the shorter chain is the likely cause, not yet checked at 401 sites.
+        Panel (a) computes $T_K(J_K)$ at $U = 0$ from linear susceptibility in 1D ($L = 80$), 2D ($19\times 19$ exact $A_1$ block), and two leads ($L_{\mathrm{lead}} = 61$). $T_K$ follows [Eq. (53)][eqc1] with $H_Z = -h_z\hat{s}_{\mathrm{imp}}^z$, giving $T_K^{\mathrm{1D}}(4) = 1.183$, $T_K^{\mathrm{2D}}(8) = 3.369$ and $T_K^{\mathrm{2leads}}(8) = 3.776$. The shapes and the ordering of the three geometries agree with the published panel, but the published curves lie at about half our values. The paper does not state how $h_z$ couples to the impurity, so the factor is unresolved and we claim no agreement in magnitude. Panel (b) matches the bulk self-consistent BCS gap $\Delta(U)$ in 1D and 2D over $U \in [0.8, 6.2]$. Panels (c, d) ($N = {measurement:scan.local}$, published $N = {measurement:scan.paper}$) reproduce the 1D transitions at $J_c \approx 2.13$ ($U = 2.4$) and $U_c \approx 2.52$ ($J = 2.2$). They also reproduce the spike in screening length $\xi \to 1.80$ at $J_c$ and the exact zero $\Delta_0 = 0$ in the 1D $\pi$-kink singlet phase. On the doublet side of panel (c), $\xi$ stays near $1.70$ here, whereas the published curve falls to about $1.6$ before $J_c$; the shorter chain is the likely cause, not yet checked at 401 sites.
 
   - section: Fig. A2 — 2D Quench PSP Exponential Decay and Diagonal Gap Suppression
 
