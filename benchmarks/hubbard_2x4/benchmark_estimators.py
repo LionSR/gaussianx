@@ -585,9 +585,7 @@ def exact_hubbard_2x4_reference(
 
     t0 = time.perf_counter()
     op_matvec = fock.compile_operator(H, sp, mode="matvec")
-    e0_lanczos, psi0_lanczos = fock.ground_state(
-        op_matvec, m=45, max_restarts=6, tol=1e-11, seed=42
-    )
+    e0_lanczos, psi0_lanczos = fock.ground_state(op_matvec, tol=1e-11, seed=42)
     t_lanczos = time.perf_counter() - t0
     p0_lanczos = np.asarray(jnp.abs(psi0_lanczos) ** 2, dtype=np.float64)
     obs_t0 = _exact_diag_observables(p0_lanczos, sym["occ_d_full"], sym["occ_u_full"], edges)
