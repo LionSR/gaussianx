@@ -610,6 +610,15 @@ class BosonFock:
             return jnp.asarray(occ_arr, dtype=jnp.float64)
         return jnp.asarray(_boson_per_mode_occupations_np(self.n_modes, self.cutoff), dtype=jnp.float64)
 
+    @property
+    def total_occupation(self) -> np.ndarray:
+        r"""Integer $\sum_m n_m$ of every basis state, of shape `(dim,)`."""
+        if self.total_cutoff:
+            occ = _boson_total_cutoff_tables(self.n_modes, self.cutoff)[1]
+        else:
+            occ = _boson_per_mode_occupations_np(self.n_modes, self.cutoff)
+        return occ.sum(axis=1).astype(int)
+
     def vacuum(self, *, dtype=jnp.complex128) -> Array:
         r"""Return the bosonic vacuum $|0, \dots, 0\rangle$ of shape `(dim,)`."""
         return jnp.zeros((self.dim,), dtype=dtype).at[0].set(1.0)
@@ -954,8 +963,7 @@ class SymmetrySector:
     Even sector of $(-1)^{i + n}$ for matter level $i$ and photon number $n$:
 
     >>> space = ProductSpace((SpinFock(1, local_dim=4, sector="cluster"), BosonFock(1, 8)))
-    >>> parity = np.add.outer(np.arange(4), np.arange(8)).ravel() % 2
-    >>> SymmetrySector.from_diagonal(space, parity, 0).dim
+    >>> SymmetrySector.matter_boson_parity(space, 0).dim
     16
 
     Zero-momentum sector of a spin chain, with the cyclic shift of site axes:
@@ -980,6 +988,17 @@ class SymmetrySector:
             raise ValueError(f"charges must have shape ({_space_dim(space)},), got {q.shape}.")
         keep = np.isclose(q, value)
         return cls._create(space, np.cumsum(keep) - 1, keep.astype(np.float64))
+
+    @classmethod
+    def matter_boson_parity(cls, space: ProductSpace, value: int) -> SymmetrySector:
+        r"""States with $i + \sum_m n_m \equiv$ `value` (mod 2) for matter level $i$ times a `BosonFock`.
+
+        The matter levels must alternate in parity, as the bound states of a symmetric
+        potential do in order of energy.
+        """
+        matter, bosons = space.factors
+        parity = np.add.outer(np.arange(_space_dim(matter)), bosons.total_occupation).ravel() % 2
+        return cls.from_diagonal(space, parity, value)
 
     @classmethod
     def from_permutation(
