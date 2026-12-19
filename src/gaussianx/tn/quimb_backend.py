@@ -55,6 +55,7 @@ class DMRGResult:
     energy: float
     mps: Any
     max_bond: int
+    converged: bool = True  # the energy changed by less than `tol` before `max_sweeps` ran out
 
 
 def solve_dmrg2(
@@ -185,7 +186,7 @@ def solve_dmrg2(
     dmrg.opts["local_eig_tol"] = loc_tol
     dmrg.opts["local_eig_ncv"] = int(local_eig_ncv)
     dmrg.opts["default_sweep_sequence"] = "RL"
-    dmrg.solve(
+    converged = dmrg.solve(
         tol=float(tol),
         max_sweeps=int(max_sweeps),
         sweep_sequence="RL",
@@ -203,6 +204,7 @@ def solve_dmrg2(
         energy=float(np.real(dmrg.energy)),
         mps=psi,
         max_bond=int(psi.max_bond()),
+        converged=bool(converged),
     )
 
 
