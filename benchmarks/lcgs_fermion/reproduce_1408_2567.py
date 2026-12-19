@@ -296,7 +296,7 @@ def compute_basis_row(index: int, run: str = "grow") -> None:
         tmp = path.with_name(path.stem + ".tmp.npz")
         np.savez(tmp, orbitals=orbitals, energies=energies, iterations=np.concatenate([prior, iterations[len(prior):]]))
         tmp.replace(path)
-        print(f"  {path.stem}: n={len(energies)} E/N={energies[-1] / 16:.6f} L-BFGS={iterations[-1]}", flush=True)
+        print(f"  {path.relative_to(HERE)}: n={len(energies)} E/N={energies[-1] / 16:.6f} L-BFGS={iterations[-1]}", flush=True)
 
     greedy_fed_hubbard(
         HubbardFEDSpec(4, 4, Ne, t=1.0, U=float(U)), n_det=n, ansatz=ansatz, irrep=irrep,
