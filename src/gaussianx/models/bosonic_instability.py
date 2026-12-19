@@ -392,26 +392,28 @@ class PairSectorTrajectory:
 
 
 @jax.jit
-def _pair_sector_scan(diag, offdiag, psi0, dts, n_steps, poles):
+def _pair_sector_path(diag, offdiag, psi0, dts, counts, poles):
     """Evolve across the given intervals and record the Schmidt-weight observables after each."""
     n = jnp.arange(diag.shape[0], dtype=diag.dtype)
     edge = max(1, int(0.95 * diag.shape[0]))
 
-    def segment(psi, interval):
-        psi = dynamics.tridiagonal_pade_evolve(diag, offdiag, psi, *interval, poles)
+    def advance(psi, interval):
+        return dynamics.tridiagonal_pade_evolve(diag, offdiag, psi, *interval, poles)
+
+    def observe(psi):
         weight = psi.real**2 + psi.imag**2
         norm2 = jnp.sum(weight, axis=0)
         p = weight / norm2
-        observed = (
+        return (
             -jnp.sum(xlogy(p, p), axis=0),
             -jnp.log(jnp.sum(p * p, axis=0)),
             n @ p,
             jnp.sum(p[edge:], axis=0),
             jnp.abs(jnp.sqrt(norm2) - 1.0),
         )
-        return psi, observed
 
-    return jax.lax.scan(segment, psi0, (dts, n_steps))[1]
+    _, samples = dynamics.record_path(advance, psi0, (dts, counts), observe)
+    return jax.tree.map(lambda a: a[1:], samples)
 
 
 def evolve_pair_sector_trajectory(
@@ -458,8 +460,9 @@ def evolve_pair_sector_trajectory(
         Entropies, occupation, boundary weight and norm defect at `times`.
     """
     t = np.asarray(times, dtype=np.float64)
-    if t.ndim != 1 or t.size == 0 or t[0] < 0.0 or np.any(np.diff(t) < 0.0):
-        raise ValueError("times must be a non-empty, non-negative, non-decreasing 1D array.")
+    if t.ndim != 1 or t.size == 0:
+        raise ValueError("times must be a non-empty 1D array.")
+    (_, dts), counts = dynamics.substeps(np.concatenate(([0.0], t)), max_dt)
     psi = jnp.asarray(psi0, dtype=jnp.complex128)
     if psi.ndim not in (1, 2) or psi.shape[0] != int(truncation) + 1:
         raise ValueError(
@@ -474,11 +477,8 @@ def evolve_pair_sector_trajectory(
     h_psi = h_psi.at[1:].add(offdiag[:, None] * batch[:-1])
     diag = diag - jnp.mean(jnp.sum(batch.conj() * h_psi, axis=0).real)
 
-    spans = np.diff(t, prepend=0.0)
-    n_steps = np.ceil(spans / float(max_dt)).astype(np.int32)
-    dts = spans / np.maximum(n_steps, 1)
-    s1, r2, mean_n, edge, defect = _pair_sector_scan(
-        diag, offdiag, batch, dts, n_steps, dynamics.pade_poles(pade_order)
+    s1, r2, mean_n, edge, defect = _pair_sector_path(
+        diag, offdiag, batch, dts[:, 0], counts, dynamics.pade_poles(pade_order)
     )
     shape = (t.size, *psi.shape[1:])
     return PairSectorTrajectory(
@@ -508,16 +508,15 @@ def two_site_full_fock_quench(
     if not 0 <= n0 < d_mode:
         raise ValueError(f"n_fock={n0} must satisfy 0 <= n_fock < cutoff ({d_mode}).")
     space = fock.BosonFock(2, d_mode)
-    evals, evecs = fock.eigh(
-        fock.compile_operator(two_site_bose_hubbard_operator(delta, U), space)
-    )
-    overlaps = evecs[n0 * d_mode + n0].conj()
+    H = fock.compile_operator(two_site_bose_hubbard_operator(delta, U), space)
+    psi0 = jnp.zeros(space.dim).at[n0 * d_mode + n0].set(1.0)
+    kets = fock.evolve(H, psi0, times, dense_threshold=space.dim)
 
-    def entropies(t):
-        rho = fock.partial_trace(evecs @ (jnp.exp(-1j * evals * t) * overlaps), space, keep=(0,))
+    def entropies(psi):
+        rho = fock.partial_trace(psi, space, keep=(0,))
         return fock.vn_entropy(rho), fock.renyi2_entropy(rho)
 
-    return jax.vmap(entropies)(jnp.asarray(times, dtype=evals.dtype))
+    return jax.vmap(entropies)(kets)
 
 
 def find_first_entropy_maximum(

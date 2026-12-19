@@ -127,6 +127,22 @@ def siam_seed(t_mat: np.ndarray) -> GaussianSum:
     )
 
 
+def siam_expand(state: GaussianSum, R: int, seed: int = 7) -> GaussianSum:
+    r"""Grow a superposition of `SpinSlater` branches to rank `R` with equal coefficients.
+
+    A single branch is first paired with its spin flip. Further branches rotate the first
+    one near the impurity (`rotated_branch`) and again come in spin-flipped pairs.
+    """
+    branches = [state.branch(i) for i in range(state.n_branches)]
+    if len(branches) == 1 and R >= 2:
+        branches.append(SpinSlater(down=branches[0].up, up=branches[0].down))
+    rng = np.random.default_rng(seed)
+    while len(branches) < R:
+        new = rotated_branch(branches[0], rng)
+        branches += [new, SpinSlater(down=new.up, up=new.down)]
+    return GaussianSum.from_branches(jnp.ones((R,), dtype=jnp.float64), branches[:R])
+
+
 def two_channel_kondo_seed(t_mat: np.ndarray, R: int, seed: int = 7) -> GaussianSum:
     r"""Rank-`R` seed for the two-channel Kondo ring with impurity occupation exactly one in every branch.
 
