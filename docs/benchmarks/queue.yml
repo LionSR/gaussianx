@@ -309,6 +309,7 @@ runs:
       sites_per_lead: 24–64
     observables: [singlet–doublet transition, quench dynamics, current traces]
     compare: Run the chain scan and compare the reported GPU traces before filling any gaps.
+    tags: [size]
 
   boutin-screening:
     group: impurities
