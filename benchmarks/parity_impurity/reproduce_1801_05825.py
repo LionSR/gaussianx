@@ -168,12 +168,12 @@ def points(cfg: Repro) -> list[Point]:
         pts += [relax(L // 2, j) for j in J_RELAX] + [relax(L // 2, 0.30, dt=0.025)]
         pts += [Lead(L_lead=Ll // 2, j=j, V=V) for j in J_TRANSPORT for V in B_PAIR]
         pts += [Lead(L_lead=Ll // 2, j=0.60, V=V, dt=0.04) for V in B_PAIR]
+        pts += [reseeded(p) for p in pts if isinstance(p, Ground) and p.j_par in (-1.85, 0.30, 0.35)]
+    # Leads at bias and field set by the measured T_K come last, so the indices above stay fixed
     if all(load(tk_point(cfg, j, hz), cfg).complete for j in (0.35, 0.40) for hz in (0.0, 1e-3)):
         T_a, T_c = kondo_temperature(cfg, 0.35), kondo_temperature(cfg, 0.40)
         pts += [Lead(L_lead=Ll, j=0.35, V=V_SMALL, hz=x * T_a) for x in H_OVER_TK]
         pts += [Lead(L_lead=Ll, j=0.40, V=V) for pair in bias_grid(T_c) for V in pair]
-    if cfg.checks:
-        pts += [reseeded(p) for p in pts if isinstance(p, Ground) and p.thetas != RESEED and p.j_par in (-1.85, 0.30, 0.35)]
     return pts
 
 
@@ -218,8 +218,7 @@ def ground(_run: Run, p: Ground):
     for theta in p.thetas:
         seed, sx = kp.kondo_singlet_seed(h_bath, theta=theta * math.pi)
         Hp = chain(p.L, p.j_par, p.j_perp, p.hz, sx)
-        dt = 0.015 if 2 * math.pi * max(abs(p.j_par), abs(p.j_perp)) > 6.0 else 0.05
-        res = kp.solve_parity_ground(Hp, seed, dt=dt, tol=p.tol, max_steps=p.max_steps, raise_on_unconverged=True)
+        res = kp.solve_parity_ground(Hp, seed, tol=p.tol, max_steps=p.max_steps, raise_on_unconverged=True)
         if (E := float(Hp.energy(res.state))) < best_E:
             best, best_E, H = res, E, Hp
     sc = H.spin_correlations(best.state)
@@ -315,7 +314,11 @@ def relaxation_fit(t: np.ndarray, y: np.ndarray, window: tuple[float, float], ki
         "corr": ([-0.74, 0.5, 4.0], ([-1.0, 0.0, 0.3], [-0.2, 2.0, 200.0])),
         "mag": ([0.0, 0.5, 8.0], ([-0.05, 0.0, 0.3], [0.2, 2.0, 400.0])),
     }[kind]
-    return curve_fit(_exp_tail, t[mask], y[mask], p0=p0, bounds=bounds, maxfev=20000)[0]
+    fit = curve_fit(_exp_tail, t[mask], y[mask], p0=p0, bounds=bounds, maxfev=20000)[0]
+    lo, hi = bounds[0][2], bounds[1][2]
+    if not 1.01 * lo < fit[2] < 0.99 * hi:
+        raise RuntimeError(f"{kind} relaxation time {fit[2]:.3g} sits on its fit bound [{lo}, {hi}] for window {window}")
+    return fit
 
 
 def log_fit(x: np.ndarray, y: np.ndarray) -> dict:
@@ -367,10 +370,11 @@ def assemble(cfg: Repro) -> None:
     if bad := [r.path.name for r in grounds if not converged(r)]:
         raise RuntimeError(f"unconverged ground states: {bad}")
     reseed = [reseed_check(p, cfg) for p in points(cfg) if isinstance(p, Ground) and p.thetas == RESEED] if cfg.checks else []
-    if split := [r for r in reseed if r["dE"] > 1e-6]:  # e.g. the symmetric seed stops at the triplet when L = 2 mod 4
+    # e.g. the symmetric seed stops at the triplet (sum_chi = +1/4 instead of -3/4) when L = 2 mod 4
+    if split := [r for r in reseed if r["dE"] > 1e-6 or r["dsum_chi"] > 1e-4]:
         raise RuntimeError(f"ground states depend on the seed: {split}")
     DATA.mkdir(exist_ok=True)
-    summary: dict = {"fig1": {"L": cfg.L}, "fig2": {"L": cfg.L}, "fig3": {"L": cfg.L}, "fig4": {"L_lead": cfg.L_lead}}
+    summary: dict = {"checks": cfg.checks, "fig1": {"L": cfg.L}, "fig2": {"L": cfg.L}, "fig3": {"L": cfg.L}, "fig4": {"L_lead": cfg.L_lead}}
 
     fig1 = {"L": cfg.L, "sites": np.arange(17)}
     for name, (jp, jq, dt) in CASES.items():
