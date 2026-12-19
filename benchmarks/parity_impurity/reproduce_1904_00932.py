@@ -733,8 +733,8 @@ def plot_fig7(d7: dict, pdf_path: Path, webp_path: Path | None = None) -> None:
 
 
 # Eq. (60) penalty strength for the Kondo rows of Figs. 8-11. The paper gives no value ("much larger than all the
-# energy scales", "unimportant for all results"); one value serves every figure, and the record reports the
-# change of the Fig. 10 Kondo row between Lambda = 3.0 and 3.5.
+# energy scales", "unimportant for all results"); one value serves every figure. At L_lead = 100, V_e0 = 2, changing
+# Lambda from 3.0 to 5.0 moves the Kondo current by at most 0.9% of its peak (g = 0).
 KONDO_PENALTY = 3.5
 
 
