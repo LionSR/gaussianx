@@ -1,4 +1,4 @@
-"""Full 1-to-1 reproduction of all 16 numerical figures (Figs. 2–17) of Wang et al.,
+"""Comparison with the 16 numerical figures (Figs. 2–17) of Wang et al.,
 Phys. Rev. Research 2, 043258 (2020), arXiv:1910.01792.
 
 Runs locally on the C4-symmetric 8-site tilted periodic cluster (N=8, D_e=4,900)

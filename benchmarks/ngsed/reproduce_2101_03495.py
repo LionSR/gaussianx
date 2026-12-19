@@ -9,8 +9,8 @@ Runs locally on the C4-symmetric 8-site tilted periodic cluster (`tilted_8`, N=8
     D_e=3,136, omega_0=t_h, lambda=4, u=6.6 & u=7.0 on the anisotropic CDW-seeded
     intermediate branch matching the paper's competing CDW/spin regime).
 
-Pass `--cluster` to target the full 4x4 (N=16, 12.5% doping, D_e=1.31e8) HPC cluster
-used in the paper.
+The paper's doped 4x4 cluster (N=16, 12.5% doping, D_e=1.31e8) does not fit in memory yet
+and is not run.
 
 Outputs (all cached under `benchmarks/ngsed/data_2101/`):
   - `fig2_2101_dynamics.pdf`
@@ -1223,11 +1223,6 @@ def plot_fig8(sweep: dict, out_pdf: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Compare with arXiv:2101.03495 Figs. 2–8.")
     parser.add_argument(
-        "--cluster",
-        action="store_true",
-        help="Target full 4x4 (12.5%% doping, D_e=1.31e8) HPC cluster.",
-    )
-    parser.add_argument(
         "--figs",
         default="all",
         help="Comma-separated figure numbers (e.g. '2,3,5') or 'all'.",
@@ -1261,12 +1256,8 @@ def main() -> None:
     else:
         figs = {int(x.strip()) for x in args.figs.split(",") if x.strip()}
 
-    if args.cluster:
-        lattice = PeriodicLattice.square(4, 4)
-        n_up, n_dn = 7, 7
-    else:
-        lattice = PeriodicLattice.tilted_8()
-        n_up, n_dn = 3, 3
+    lattice = PeriodicLattice.tilted_8()
+    n_up, n_dn = 3, 3
 
     out_pdfs: dict[int, Path] = {
         2: HERE / "fig2_2101_dynamics.pdf",
