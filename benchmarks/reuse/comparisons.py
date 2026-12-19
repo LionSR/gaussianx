@@ -376,9 +376,9 @@ def run_part1b_quartic_oscillator():
     res1 = minimizers.lbfgs(loss_mapped, jnp.array([0.0, -0.05, 0.25]), gtol=1e-12, max_steps=200)
     assert bool(res0.converged) and bool(res1.converged)
 
-    nu0, sig0 = (float(v) for v in unpack_gauss(res0.x))
+    nu0, sig0 = (float(v) for v in unpack_gauss(res0.value))
     a0 = 0.0
-    nu1, sig1, a1 = (float(v) for v in unpack_mapped(res1.x))
+    nu1, sig1, a1 = (float(v) for v in unpack_mapped(res1.value))
     a1 = abs(a1)
 
     eval_gl_256 = make_legendre_evaluator(256, bound=11.0)

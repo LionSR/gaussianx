@@ -6,10 +6,13 @@
 
 from functools import lru_cache, partial
 
-from gaussianx.ed import QuSpinEDBackend, lattice_sectors
+import jax
+
+from gaussianx.ed import QuSpinEDBackend, plan
 from gaussianx.lattice import PeriodicLattice
 from gaussianx.models import ngsed
 from gaussianx.solvers import SolveResult
+from gaussianx.vqs import EffectiveHubbardHamiltonian
 
 CLUSTERS = {
     "tilted_8": PeriodicLattice.tilted_8,
@@ -21,10 +24,12 @@ CLUSTERS = {
 
 @lru_cache
 def matter_backend(lattice, n_up: int, n_dn: int) -> QuSpinEDBackend:
-    """Exact solver in all sectors of momentum and spin flip; a Peierls field breaks the inversion."""
-    return QuSpinEDBackend(
-        lattice.n_sites, n_dn, n_up, sectors=lattice_sectors(lattice, n_dn, n_up, inversion=False)
-    )
+    """Keep the momentum and spin sectors common to the initial state and the drive."""
+    with jax.enable_x64():
+        hopping = lattice.hopping_matrix(A_vec=ngsed.peierls_test_field(lattice))
+        H = EffectiveHubbardHamiltonian.from_hopping(hopping)
+        sectors = plan(H, lattice=lattice, n_particles=(n_dn, n_up))
+    return QuSpinEDBackend(lattice.n_sites, n_dn, n_up, sectors=sectors)
 
 
 def run_ngsed_ground(lattice, n_up: int, n_dn: int, *args, **kwargs) -> SolveResult:
