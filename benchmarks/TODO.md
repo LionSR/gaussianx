@@ -43,7 +43,10 @@ Choose a task to see what the paper reports and what still needs checking. You c
 - [ ] **[Knörzer et al. (2021) · Figs. 2, S6(b)](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/knoerzer_2021_ions/#figure-2-spinholstein-phase-diagram)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-knoerzer-ions)<br>
     **Partial** **System size** Compare both phase diagrams and extend the wall fit using the square root of the second moment.
 
-- [ ] **[Mei et al. (2022) · Fig. S5](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/mei_2022_rabi_hubbard/#arxiv211003227-sm-fig-s5-uniform-chain-dmrgngsmps-finite-size-scaling)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-mei-uniform-chain)<br>
+- [ ] **[Guo et al. (2026) · Fig. 1(g)](https://sirui-lu.com/gaussianx/benchmarks/experiments/guo_2026_dicke/#guo-fig1)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-guo-dicke-echo)<br>
+     Extend the explicit oscillator check from the negative y endpoint (0.280481 vs 0.596 measured at 4 ms) to both preparations and all 17 times. Where does the variational trace depart from the two-cluster reference?
+
+- [ ] **[Mei et al. (2022) · Fig. S5](https://sirui-lu.com/gaussianx/benchmarks/experiments/mei_2022_rabi_hubbard/#arxiv211003227-sm-fig-s5-uniform-chain-dmrgngsmps-finite-size-scaling)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-mei-uniform-chain)<br>
     **Partial** **System size** Check whether the longer chains follow the same scaling curve near the transition.
 
 - [ ] **[Wang et al. (2020) · Figs. 2–10](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/wang_2020_ngsed/#arxiv191001792-fig-5-structure-factors-phase-maps-and-excitation-gap-omega-5t)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wang-equilibrium)<br>

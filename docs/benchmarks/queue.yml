@@ -91,6 +91,23 @@ runs:
     observables: [FSBS4 energy, pairing witness, structure factor]
     compare: Run after PRs 217 and 235 have landed. Rerun the three Table I points with a larger step cap, store the converged flag, and start each run from its stored state if one was saved. Then compare the converged energies with Table I.
 
+  guo-dicke-echo:
+    group: electron-phonon
+    page: nonuniform-dicke
+    anchor: guo-fig1
+    refs: [fig1(g)]
+    needs: compute
+    target:
+      ions: 60
+      clusters: 2
+      times_ms: 0 to 4 in steps of 0.25
+      field_hz: 90
+      method: phonon-cutoff-converged unitary evolution
+    baseline:
+      method: conditional Gaussian and cluster MPS
+    observables: [normalized total spin]
+    compare: Extend the explicit oscillator check from the negative y endpoint (0.280481 vs 0.596 measured at 4 ms) to both preparations and all 17 times. Where does the variational trace depart from the two-cluster reference?
+
   mei-uniform-chain:
     group: electron-phonon
     page: rabi
