@@ -12,7 +12,8 @@ import jax.numpy as jnp
 from jax import Array
 from jax.scipy.special import gammainc
 
-from .. import driver, dynamics
+from .. import driver, dynamics, solvers
+from .._compat import replace
 from ..gaussian import bosons
 from ..operator.coupled import (
     _spin_boson_energy_terms as _energy_terms,
@@ -80,13 +81,13 @@ def imaginary_time_rhs(state: State, k: Array, g: Array, Delta: float) -> State:
 
 
 def stationary(
-    k: Array, g: Array, Delta: float, seed: Array, *, tol=1e-12, maxiter=3000
-):
+    k: Array, g: Array, Delta: float, seed: Array, *, tol=1e-12, max_steps=3000
+) -> solvers.SolveResult:
     r"""Solve time-reversal-invariant fixed points of Eqs. (30) and (100).
 
-    Pass `seed = 0 * k` or `g / k` for the initial $x$ displacement. Returns
-    `(state, steps)`; check convergence and compare branch energies across seeds
-    in the caller. Here $X = \Gamma_{xx}$ and $\Gamma_{pp} = X^{-1}$, satisfying
+    Pass `seed = 0 * k` or `g / k` for the initial $x$ displacement. The
+    `SolveResult` has the state as `value`; check `converged` and compare branch
+    energies across seeds in the caller. Here $X = \Gamma_{xx}$ and $\Gamma_{pp} = X^{-1}$, satisfying
     $X k X = k + D \mathbf{x}\mathbf{x}^{\mathsf{T}}$ with $D = \Delta m_x$ at
     stationarity. Each iteration evaluates $X^{-1}\mathbf{x}$ by integrating the
     rank-one resolvent of
@@ -108,20 +109,21 @@ def stationary(
         error = jnp.maximum(jnp.max(jnp.abs(dx)), jnp.abs(dD) / k[-1])
         return (dx, dD), error, None
 
-    (x, D), steps, _, _ = dynamics.fixed_point(
+    found = solvers.damped_iteration(
         correction,
         (seed, Delta * jnp.exp(-0.5 * (seed @ seed))),
-        1.0,
-        tol,
-        maxiter,
+        mixing=1.0,
+        tol=tol,
+        max_steps=max_steps,
     )
+    x, D = found.value
     u = jnp.sqrt(k) * x
     eig, V = jnp.linalg.eigh(jnp.diag(k**2) + D * jnp.outer(u, u))
     scale = jnp.sqrt(jnp.sqrt(eig)[None, :] / k[:, None])
     A, B = V * scale, V / scale
     zero = jnp.zeros_like(A)
     Gamma_b = jnp.block([[A @ A.T, zero], [zero, B @ B.T]])
-    return (jnp.concatenate((x, jnp.zeros_like(x))), Gamma_b), steps
+    return replace(found, value=(jnp.concatenate((x, jnp.zeros_like(x))), Gamma_b))
 
 
 def _tunnel(state, Delta, dt):
@@ -197,26 +199,17 @@ def quench(
     The density is meaningful for Kondo couplings only.
     """
 
-    def sample(state, t):
+    def step(carry, t):
+        return rotating_step(carry[0], k, g, Delta, t, dt), t + dt
+
+    def observe(carry):
+        state, t = carry
         d = lab_mean(state[0], k, t)
         return jnp.stack(lab_energy(state, k, g, Delta, t)), spin_density(d, k, radius)
 
-    def advance(state, i):
-        t = i * stride * dt
-        state = jax.lax.fori_loop(
-            0,
-            stride,
-            lambda j, y: rotating_step(y, k, g, Delta, t + j * dt, dt),
-            state,
-        )
-        return state, sample(state, t + stride * dt)
-
-    final, history = jax.lax.scan(advance, initial, jnp.arange(samples))
-    series = jax.tree.map(
-        lambda first, rest: jnp.concatenate((first[None], rest)),
-        sample(initial, 0.0),
-        history,
-    )
+    starts = dt * jnp.arange(samples * stride).reshape(samples, stride)
+    start = (initial, jnp.zeros((), starts.dtype))
+    (final, _), series = dynamics.record_steps(step, start, starts, observe)
     return final, *series
 
 

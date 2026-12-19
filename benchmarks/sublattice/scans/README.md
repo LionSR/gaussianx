@@ -72,7 +72,7 @@ Distances measure from both ends of each traced pixel column to the polyline in 
 | 6 | $-7.475$ | $-7.475$ | $-6.925$ | $-6.925$ | 0.006 | 0.0109 |
 | 7 | $-10.024$ | $-10.025$ | $-9.575$ | $-9.575$ | 0.006 | 0.0087 |
 
-- **Exact edges inside published cells:** All eight equal-$\Omega$ points fall inside their corresponding published sample cells (image resolution resolves the edge only to within one sample cell). At $g = 5$, the sample $\mu = -5.3$ (the superconducting point of Fig. 13) sits $0.0010$ below the edge, where the superconductor is lower in $\Omega$ by $3.8\times 10^{-4}$.
+- **Exact edges inside published cells:** All eight equal-$\Omega$ points fall inside their corresponding inferred sample cells (image resolution resolves the edge only to within one sample cell). At $g = 5$, the sample $\mu = -5.3$ (the superconducting point of Fig. 13) sits $0.0010$ below the edge, where the superconductor is lower in $\Omega$ by $3.8\times 10^{-4}$.
 - **Minimum-$\Omega$ branch selection:** The published curves track the lowest-$\Omega$ branch across every sample. Starting from the combined `"both"` seed reaches the checkerboard only on $[-7.43, -6.97]$ for $g = 6$ and $[-9.995, -9.605]$ for $g = 7$, staying superconducting at $\mu = -7.45, -6.95, -10.0, -9.6$ where both the published curve and the lowest-$\Omega$ branch are checkerboard.
 - **Image-resolution agreement:** All traced strokes of Fig. 12 match our minimum-$\Omega$ branch at image resolution. Three underlying properties lie below the discrete sampling of the plot: the discontinuous jump, the metastable superconducting branch continuing inside the window, and the exact gap maxima at the transition edges ($0.937, 1.873, 2.761, 3.075$, exceeding the largest plotted samples by up to $0.15$ at $g = 7$).
 
@@ -108,7 +108,7 @@ At $g = 5$, $\mu = -5.3$ ([gaps.csv](gaps.csv)):
 
 ## Size control
 
-Evaluating the published $\mu$ samples up to the symmetric point on $20\times 20$ and $50\times 50$ with both symmetric seeds yields ([size_compare.csv](size_compare.csv)):
+Evaluating the inferred $\mu$ samples up to the symmetric point on $20\times 20$ and $50\times 50$ with both symmetric seeds yields ([size_compare.csv](size_compare.csv)):
 
 | $g$ | Lower edge, $L=10$ | $20$ | $50$ | Largest change of $\Delta$ at a sample, $10\to50$ | of $n_\sigma$ |
 |---:|---:|---:|---:|---:|---:|
@@ -135,5 +135,5 @@ From $L = 10$ to $L = 50$ at $g = 4$, $\Delta$ shifts by up to $0.045$ on $-5 \l
 - **Variational family:** All solves use real, inversion-even, spin-balanced two-sublattice fields, excluding incommensurate orders, spatial domains, and interface energies (see [domains](../../domains/README.md) for finite-temperature domain states).
 - **Branch search:** `lowest` compares the two symmetric branches; states outside those sectors were probed only with the `"both"` seed, the two kicks, and the saddle search.
 - **Finite-lattice $T = 0$ shells:** Unpaired states occupy closed shells, so open-shell normal states have no solution in this scheme (relevant only to the unpaired branch outside the checkerboard window).
-- **Size-control grid:** The $L = 20, 50$ control evaluates the published $\mu$ samples below the symmetric point; the upper half follows by the particle–hole symmetry verified on $10\times 10$.
+- **Size-control grid:** The $L = 20, 50$ control evaluates the inferred $\mu$ samples below the symmetric point; the upper half follows by the particle–hole symmetry verified on $10\times 10$.
 - **Paper metadata:** The authors' initial state, convergence threshold, and Fig. 13 contour spacings are unspecified in the paper.

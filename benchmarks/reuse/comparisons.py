@@ -28,7 +28,7 @@ Consolidates all four required verification comparisons in one reproducible scri
      Compare RK4 vs Heun across step sizes on step force and smooth pulse,
      verifying O(dt⁴) vs O(dt²) convergence, and verify `flow_susceptibility`
      matches analytic 2/(1 - z²) across complex frequencies z = ω + iη!
-  4. Bose-polaron vacuum agreement (paper_coverage.md §5):
+  4. Bose-polaron vacuum agreement:
      4-mode recoil Hamiltonian comparing `tangent.linearize` on `BosonGaussian`
      vacuum against `truncated_boson_012_hamiltonian` on all 14 excitation
      frequencies AND 1-boson / 2-boson spectral weights!

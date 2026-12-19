@@ -34,7 +34,7 @@ import matplotlib.pyplot as plt
 
 from gaussianx import lattice, plotting
 from gaussianx.models import kraus_hubbard as kh
-from gaussianx.observable.fermion_rpa import critical_beta, thermal_gap
+from gaussianx.observable.mean_field import critical_beta, thermal_gap
 from gaussianx.operator.hubbard import Hubbard
 from gaussianx.experiment import write_rows
 

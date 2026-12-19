@@ -9,6 +9,7 @@ from ..dynamics import (
     max_abs,
     midpoint_step,
     midpoint_step_t,
+    record_path,
     rk4_step,
     rk4_step_t,
 )
@@ -135,19 +136,16 @@ def _sample_path(
     ret_fn = _resolve_retract_fn(state, retract_fn)
     use_periodic = retract_every > 0 and ret_fn is not None
 
-    def record(y, idx):
+    def advance(y, idx):
         y = _integrate(y, rhs, H, dt, stride, *args, integrator=integrator)
         if use_periodic:
             y = jax.lax.cond(((idx + 1) % retract_every) == 0, ret_fn, lambda x: x, y)
-        return y, observe(y, H, state)
+        return y
 
-    first = observe(state, H, state)
     xs = jnp.arange(count, dtype=jnp.int32) if use_periodic else None
-    last, samples = jax.lax.scan(record, state, xs, length=count)
-    series = jax.tree.map(
-        lambda a, b: jnp.concatenate((jnp.asarray(a)[None], b)), first, samples
+    return record_path(
+        advance, state, xs, lambda y: observe(y, H, state), length=count
     )
-    return last, series
 
 
 @jax.jit(static_argnames=("rhs", "observe", "count", "integrator", "retract_every", "retract_fn"))
@@ -176,25 +174,20 @@ def _sample_path_t(
     dt_f = jnp.asarray(dt, dtype=rdtype)
     t0_f = jnp.asarray(t0, dtype=rdtype)
 
-    def record(y, idx):
+    def advance(carry, idx):
         t_start = t0_f + idx * (stride * dt_f)
-        y = jax.lax.fori_loop(
-            0,
-            stride,
-            lambda i, cur: _step_t(
-                rhs, cur, t_start + i * dt_f, dt_f, (H, *args), integrator=integrator
-            ),
-            y,
+        y = _integrate_t(
+            carry[0], rhs, H, t_start, dt_f, stride, *args, integrator=integrator
         )
         if use_periodic:
             y = jax.lax.cond(((idx + 1) % retract_every) == 0, ret_fn, lambda x: x, y)
-        t_end = t0_f + (idx + 1) * (stride * dt_f)
-        return y, observe(y, t_end, H, state)
+        return y, t0_f + (idx + 1) * (stride * dt_f)
 
-    first = observe(state, t0_f, H, state)
-    last, samples = jax.lax.scan(record, state, jnp.arange(count, dtype=jnp.int32))
-    series = jax.tree.map(
-        lambda a, b: jnp.concatenate((jnp.asarray(a)[None], b)), first, samples
+    (last, _), series = record_path(
+        advance,
+        (state, t0_f),
+        jnp.arange(count, dtype=jnp.int32),
+        lambda carry: observe(*carry, H, state),
     )
     return last, series
 

@@ -121,8 +121,12 @@ def _scaled_mod_sph_bessel(l_max: int, z: np.ndarray) -> np.ndarray:
     return out.reshape((l_max + 1,) + shape)
 
 
-def _sph_bessel_j(l_max: int, x: np.ndarray) -> np.ndarray:
-    r"""Compute spherical Bessel $j_\ell(x)$ for $\ell = 0, \dots, \ell_{\max}$ and $x \ge 0$."""
+def spherical_bessel_j(l_max: int, x: np.ndarray) -> np.ndarray:
+    r"""Spherical Bessel functions $j_\ell(x)$ for $\ell = 0, \dots, \ell_{\max}$ and $x \ge 0$, of shape `(l_max + 1, *x.shape)`.
+
+    Uses downward recurrence at small arguments and upward recurrence elsewhere, where
+    each is stable.
+    """
     x_arr = np.asarray(x, dtype=np.float64)
     shape = x_arr.shape
     xf = x_arr.ravel()
@@ -256,7 +260,7 @@ def spherical_bessel_transform_alias_free(
     lam = float(np.sum(w_np)) if cutoff is None else float(cutoff)
     k_dense, wk = _dense_hankel_grid(lam, n_ir, n_uv)
     V_dense = _pchip_amplitudes(k_np, w_np, v_np.reshape((k_np.size, -1)), lam, k_dense)
-    out = (_sph_bessel_j(int(l), np.outer(r_np, k_dense))[int(l)] * wk) @ V_dense
+    out = (spherical_bessel_j(int(l), np.outer(r_np, k_dense))[int(l)] * wk) @ V_dense
     return out.reshape(r_np.shape + v_np.shape[1:])
 
 
@@ -505,7 +509,7 @@ class BeyondBogoliubovBosePolaron:
         self.rw, self.Nr = self.wr * (self.r**2), int(self.r.size)
 
         sinc_env = np.sinc(np.outer(self.r, self.w) / (2.0 * math.pi))
-        self.T = _sph_bessel_j(self.l_max, np.outer(self.r, self.k)) * (np.sqrt(2.0 * self.w / math.pi) * self.k)[None, None, :] * sinc_env[None]
+        self.T = spherical_bessel_j(self.l_max, np.outer(self.r, self.k)) * (np.sqrt(2.0 * self.w / math.pi) * self.k)[None, None, :] * sinc_env[None]
         self.T_phi = self.T[0] / math.sqrt(4.0 * math.pi)
 
         # Positive-definite finite-range + contact-tail radial repulsion kernel K_unit[L, a, b]:
@@ -743,7 +747,7 @@ class BeyondBogoliubovBosePolaron:
         r_np = np.asarray(r_eval, dtype=np.float64)
         cutoff = float(self.grid.cutoff)
         k_dense, wk = _dense_hankel_grid(cutoff, n_ir, n_uv)
-        T_dense = _sph_bessel_j(self.l_max, np.outer(r_np, k_dense)) * wk
+        T_dense = spherical_bessel_j(self.l_max, np.outer(r_np, k_dense)) * wk
 
         def to_r(V: np.ndarray) -> np.ndarray:
             """Alias-free transforms of the columns of `V` in every channel, shape `(l_max + 1, Nr, m)`."""
@@ -1132,46 +1136,6 @@ class BeyondBogoliubovBosePolaron:
         return out
 
 
-def solve_beyond_bogoliubov_coherent(
-    M_over_m: float, inv_a_IB: float, n0: float, a_B: float, *, L_g: float = 1.0, L_U: float = 2.3, n_grid: int = 24, l_max: int = 3, mode: str = "CS1", m: float = 1.0
-) -> dict[str, float | bool | int | np.ndarray]:
-    r"""Convenience wrapper for continuum coherent-state (GPE) solver with $V_{BB}$ (`2306.09075`)."""
-    return BeyondBogoliubovBosePolaron.create(
-        M_over_m, inv_a_IB, n0, a_B, L_g=L_g, L_U=L_U, n_grid=n_grid, l_max=l_max, m=m
-    ).solve_coherent(mode=mode)
-
-
-def solve_beyond_bogoliubov_gaussian(
-    M_over_m: float,
-    inv_a_IB: float,
-    n0: float,
-    a_B: float,
-    *,
-    L_g: float = 1.0,
-    L_U: float = 2.3,
-    n_grid: int = 24,
-    l_max: int = 3,
-    branch: str = "polaron",
-    gs_mode: str = "GS",
-    fix_phi_zero: bool = False,
-    init: tuple[np.ndarray, np.ndarray] | None = None,
-    m: float = 1.0,
-) -> dict[str, float | bool | int | str | np.ndarray | tuple[np.ndarray, np.ndarray]]:
-    r"""Convenience wrapper for continuum beyond-Bogoliubov Gaussian-state solver with $V_{BB}$ (`2306.09075`)."""
-    return BeyondBogoliubovBosePolaron.create(
-        M_over_m, inv_a_IB, n0, a_B, L_g=L_g, L_U=L_U, n_grid=n_grid, l_max=l_max, m=m
-    ).solve_gaussian(init=init, branch=branch, gs_mode=gs_mode, fix_phi_zero=fix_phi_zero)
-
-
-def solve_beyond_bogoliubov_de(
-    M_over_m: float, inv_a_IB: float, n0: float, a_B: float, *, L_g: float = 1.0, L_U: float = 2.3, n_grid: int = 24, l_max: int = 3, sector: str = "full", m: float = 1.0
-) -> dict[str, float | bool | int | np.ndarray]:
-    r"""Convenience wrapper for continuum 0/1/2-excitation correlated superposition solver with $V_{BB}$ (`2306.09075`)."""
-    return BeyondBogoliubovBosePolaron.create(
-        M_over_m, inv_a_IB, n0, a_B, L_g=L_g, L_U=L_U, n_grid=n_grid, l_max=l_max, m=m
-    ).solve_double_excitation(sector=sector)
-
-
 # ---------------------------------------------------------------------------
 # Zero-density exact H_1 (+) H_2 tangent equivalence theorem
 # ---------------------------------------------------------------------------
@@ -1210,7 +1174,6 @@ def verify_zero_density_tangent_equivalence(
     # 1. Exact diagonalization of (H - E_0) on H_1 (+) H_2 via gaussianx.fock:
     H_012 = np.asarray(fock.to_dense(H_vac, fock.BosonFock(M, 2, total_cutoff=True)))
     H_12 = H_012[1:, 1:] - float(np.real(H_012[0, 0])) * np.eye(M + n_pairs, dtype=np.complex128)
-    evals_12, evecs_12 = np.linalg.eigh(0.5 * (H_12 + H_12.conj().T))
 
     if s1 is None:
         rng1 = np.random.default_rng(202405)
@@ -1230,7 +1193,8 @@ def verify_zero_density_tangent_equivalence(
     psi_s2 = np.concatenate([np.zeros(M, dtype=np.complex128), s2_vec])
     psi_mix = (psi_s1 + psi_s2) / math.sqrt(2.0)
 
-    w_ed_1, w_ed_2, w_ed_mix = (np.abs(evecs_12.conj().T @ p) ** 2 for p in (psi_s1, psi_s2, psi_mix))
+    evals_12, w_ed = map(np.asarray, fock.spectral_weights(H_12, np.stack([psi_s1, psi_s2, psi_mix], axis=1)))
+    w_ed_1, w_ed_2, w_ed_mix = w_ed.T
     phase_ed = np.exp(-1j * np.outer(times_arr, evals_12))
     surv_ed_1, surv_ed_2, surv_ed_mix = phase_ed @ w_ed_1, phase_ed @ w_ed_2, phase_ed @ w_ed_mix
 
@@ -1350,9 +1314,6 @@ def verify_zero_density_tangent_equivalence(
 __all__ = [
     "BeyondBogoliubovBosePolaron",
     "gaussian_attraction_mug",
-    "solve_beyond_bogoliubov_coherent",
-    "solve_beyond_bogoliubov_de",
-    "solve_beyond_bogoliubov_gaussian",
     "spherical_bessel_transform_alias_free",
     "verify_zero_density_tangent_equivalence",
 ]

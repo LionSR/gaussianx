@@ -7,6 +7,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from ..geometry.manifolds import _wirtinger_to_euc
 from ..geometry.tangent import qr_orthonormalize as _retract_unitary
 from ..group import su2, sun
 from ._base import _EnergyState, _gradient
@@ -451,9 +452,7 @@ class SUnCoherent(_EnergyState):
         return SUnCoherent(_retract_unitary(self.u + h * tangent.u).astype(self.u.dtype), lam_new)
 
     def riemannian_grad(self, euc_grad: "SUnCoherent") -> "SUnCoherent":
-        g_u = (
-            euc_grad.u.conj() if jnp.iscomplexobj(self.u) else jnp.real(euc_grad.u)
-        ).astype(self.u.dtype)
+        g_u = _wirtinger_to_euc(self.u, euc_grad.u)
         g_u_tan = 0.5 * (g_u - self.u @ g_u.conj().mT @ self.u)
         if self.lam is None:
             g_lam = None

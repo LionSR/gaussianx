@@ -723,6 +723,61 @@ def systems() -> Iterator[Illustration]:
         explanation="GaussianX integrates spin correlations outward from the impurity to estimate the size of the cloud.",
         note="With 122 electrons and exchange 0.75, the cloud contracts by 2.7% relative to the uncoupled case at the strongest coupling. The published discrete grid gives a larger change than the continuous integral used here.",
     )
+    source = "waveguide_qed/fig_xi_photons.csv"
+    g, dressed, bare = columns(source, "g n_ad_gs n_coul_gs")
+    window = (g >= 0.1) & (g <= 5)
+    yield Illustration(
+        "decoupling",
+        "Emitter in a waveguide",
+        "Does a strongly coupled emitter carry photons?",
+        "Bare photons multiply while dressed photons vanish.",
+        "19 cavities · up to two photons",
+        source,
+        Plot(
+            np.array([g[window], dressed[window], bare[window]]),
+            "Light–matter coupling / cavity frequency",
+            "Ground-state photon number",
+            (0, 1, 2, 3, 4, 5),
+            (1e-4, 1e-3, 1e-2, 1e-1, 1, 10),
+            ("Decoupled frame", "Coulomb gauge"),
+            log_y=True,
+        ),
+        (("Bound photons", 72, 10), ("Emitter", 72, 82)),
+        "2105.08833",
+        result=Result(
+            "Fig. 2c",
+            "fig-2-renormalized-frequencies-displacements-and-photon-numbers",
+        ),
+        motivation="Strong coupling binds photons to an emitter even in its ground state.",
+        explanation="A unitary change of frame moves those photons into the emitter’s effective mass and potential, leaving few excitations to truncate.",
+        note="The emitter moves in a double well with barrier 0.5 and minima at ±1.2, coupled to 19 cavities with hopping 0.2. The photon cutoff is two in the decoupled frame.",
+    )
+    source = "boson_impurity_bound/data/variational.csv"
+    coupling, five = columns(source, "Omega xi_g", N=5, Delta=0)
+    two = columns(source, "Omega xi_g", N=2, Delta=0)[1]
+    yield Illustration(
+        "bound-state",
+        "Bound bosons",
+        "How far do bound bosons spread?",
+        "The bound cloud widens as the coupling weakens.",
+        "Infinite chain · resonant impurity",
+        source,
+        Plot(
+            np.array([coupling, five, two]),
+            "Coupling Ω (hopping units)",
+            "Cloud size (sites)",
+            (0, 0.25, 0.5, 0.75, 1, 1.25),
+            (1, 10, 100),
+            ("5 excitations", "2 excitations"),
+            log_y=True,
+        ),
+        (("Impurity", 100, 17), ("Bound bosons", 36, 44)),
+        "1512.07238",
+        result=Result("Fig. 3a", "shi-2016-fig-3"),
+        motivation="An impurity can trap several lattice bosons in a cloud around itself.",
+        explanation="The cloud size is the root-mean-square distance of the bosons from the impurity when it is in its lower state.",
+        note="The curves use the two-mode ansatz of the paper on an infinite chain with the impurity resonant with the band edge. Both follow Ω to the power −2/3. Exact diagonalization on finite chains gives sizes 1% to 2% larger.",
+    )
     source = "cavity_ferroelectric/fig6_cavity_bands.csv"
     yield Illustration(
         "ferroelectric",
