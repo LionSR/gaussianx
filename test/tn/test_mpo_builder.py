@@ -403,3 +403,14 @@ def test_mpo_noncommuting_weyl_peierls_omega_and_penalty():
 
         np.testing.assert_allclose(mps_expect_mpo(mps, H_pen_same), e0, atol=1e-12)
         np.testing.assert_allclose(mps_expect_mpo(mps, H_pen_shift), e0 + 2.0 * lam_pen, atol=1e-12)
+
+
+@pytest.mark.parametrize("is_complex", [False, True])
+def test_random_mps_is_normalized_on_long_chains(is_complex):
+    """Unscaled Gaussian site tensors overflow the norm past about 500 sites; the state must stay finite and unit."""
+    pytest.importorskip("quimb")
+    from gaussianx import tn
+
+    mps = tn.random_mps([2, 3] * 600, bond_dim=16, is_complex=is_complex, seed=5)
+    assert all(np.isfinite(t.data).all() for t in mps)
+    assert abs(mps.norm() - 1.0) < 1e-12
