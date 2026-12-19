@@ -476,17 +476,13 @@ def riemannian_armijo(
             dt_cap = jnp.where(max_dir > 1.0e-12, 1.0 / max_dir, cur_dt)
             dt_start = jnp.minimum(cur_dt, dt_cap)
 
-            tr0 = retract_fn(x, tangent, dt_start)
-            obj_tr0 = obj_only(tr0)
-            ok0 = accept_test(obj, obj_tr0, dt_start, slope)
-
-            dt_acc, tr_fin, _, ok_fin, bt_cnt = _armijo_backtrack(
-                (dt_start, tr0, obj_tr0, ok0, zero_i),
+            dt_acc, tr_fin, _, ok_fin, tries = _armijo_backtrack(
+                (dt_start, x, obj, jnp.asarray(False), zero_i),
                 lambda dt_next: retract_fn(x, tangent, dt_next),
                 obj_only,
                 lambda dt_next, obj_tr, _: accept_test(obj, obj_tr, dt_next, slope),
-                lambda dt_try, _: shrink_arr * dt_try,
-                max_backtracks,
+                lambda dt_try, tries: jnp.where(tries == 0, dt_start, shrink_arr * dt_try),
+                max_backtracks + 1,
             )
 
             x_cand = _tree_where(ok_fin, tr_fin, x)
@@ -496,7 +492,7 @@ def riemannian_armijo(
             if adaptive:
                 uncapped = dt_start >= cur_dt - 1.0e-15
                 dt_grown = jnp.where(
-                    (bt_cnt == 0) & uncapped,
+                    (tries == 1) & uncapped,
                     jnp.minimum(cur_dt * grow_arr, dt_max_arr),
                     dt_acc,
                 )

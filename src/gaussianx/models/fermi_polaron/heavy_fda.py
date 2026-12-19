@@ -635,16 +635,14 @@ def bosonization_fb_integral(
     inv_a: float,
     r_star: float = 0.0,
     *,
-    e_cutoff: float = 8.0,
     n_quad: int = 160,
 ) -> np.ndarray:
-    """Bottom-of-the-Fermi-sea factor $S_{-1}^{(\\mathrm{FB})}(t) = \\int_0^\\infty \\frac{dE}{\\sqrt{E}} \\sin^2\\delta(E) e^{iEt}$ (Eq. 15).
+    """Bottom-of-the-Fermi-sea factor $S_{-1}^{(\\mathrm{FB})}(t) = \\int_0^\\infty \\frac{dE}{\\sqrt{E}} \\sin^2\\delta(E) e^{iEt}$ (Eqs. 22 and D13, without their prefactor).
 
     Evaluated via complex contour rotation $E = (u^2 / t) e^{i\\theta}$ into the
     upper half-plane (strictly below any resonance poles of $\\sin^2\\delta(E)$),
     eliminating finite-cutoff Gibbs artifacts at large $t$.
     """
-    del e_cutoff  # Retained for backwards-compatible signature; contour integral is exact on [0, inf).
     t = np.asarray(times, dtype=np.float64)
     theta = 0.14
     if r_star > 0.0:

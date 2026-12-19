@@ -4,6 +4,8 @@ Implements the Bogoliubov impurity model, the time-dependent coherent state, the
 saddle-point polaron branches, the bound states of Bogoliubov excitations and the
 single-excitation expansion of Shchadilova, Schmidt, Grusdt & Demler, *Phys. Rev. Lett.*
 **117**, 113002 (2016), `arXiv:1604.06469`. Equation numbers follow `arXiv:1604.06469v1`.
+For an ideal condensate, `tmatrix_spectra` gives the non-self-consistent T-matrix spectrum and its
+first self-consistent iteration (Rath & Schmidt, `arXiv:1308.3457`) on the same quadrature.
 
 At total momentum $\mathbf{P} = 0$ the coherent amplitudes stay spherically symmetric.
 With $\beta_k = (q_k + i p_k)/\sqrt{2}$ on a radial quadrature, Eq. (5) becomes the
@@ -233,6 +235,80 @@ def chevy_quench(model: BosePolaronQuenchModel, inv_a_ib: Array | float, times: 
     )
 
 
+def _shell_mean_inverse(a: Array, b: Array) -> Array:
+    r"""Angular mean $\frac{1}{2}\int_{-1}^{1}\mathrm{d}c\,(a + bc)^{-1}$ for $\mathrm{Im}\,a \ge 0$ and real $b \ge 0$."""
+    safe = jnp.where(b > 0.0, b, 1.0)
+    return jnp.where(b > 0.0, jnp.log1p(2.0 * safe / (a - safe)) / (2.0 * safe), 1.0 / a)
+
+
+def pair_propagator(model: BosePolaronQuenchModel, z: Array | complex, p: Array | float = 0.0) -> Array:
+    r"""Regularized pair propagator of a free boson and the bare impurity at total momentum $p$.
+
+    $$
+    \Pi_\Lambda(z, p) = \int_{k < \Lambda} \frac{\mathrm{d}^3k}{(2\pi)^3}
+    \left[\frac{1}{z - \frac{k^2}{2m_B} - \frac{(\mathbf{p} - \mathbf{k})^2}{2m_I}} + \frac{2\mu_{\mathrm{red}}}{k^2}\right],
+    $$
+
+    for $\mathrm{Im}\,z > 0$ or real $z$ below the two-body threshold. The cutoff acts on the boson momentum as in
+    Eq. (1), the angle is integrated exactly and the radius on the model's quadrature. `z` broadcasts against `p`.
+    """
+    z, p = jnp.asarray(z)[..., None], jnp.asarray(p)[..., None]
+    a = z - model.k**2 / (2.0 * model.m_b) - (p**2 + model.k**2) / (2.0 * model.m_i)
+    return jnp.sum(model.phase_weights * (_shell_mean_inverse(a, p * model.k / model.m_i) + model._uv), axis=-1)
+
+
+def tmatrix_spectra(
+    model: BosePolaronQuenchModel,
+    inv_a_ib: Array,
+    omega: Array,
+    *,
+    eta: float,
+    self_consistent: bool = False,
+    batch_size: int | None = None,
+) -> Array:
+    r"""Absorption spectra $A(\omega) = -\mathrm{Im}\,G(\omega + i\eta)/\pi$ of an impurity at rest in an ideal condensate.
+
+    The self-energy is $n_0 T(z)$ with $T(z) = [\mu_{\mathrm{red}} a_{IB}^{-1}/2\pi - L(z)]^{-1}$ (Rath & Schmidt,
+    *Phys. Rev. A* **88**, 053632 (2013), `arXiv:1308.3457`). With `self_consistent=False`, $L = \Pi_\Lambda(z, 0)$
+    (`pair_propagator`) is the non-self-consistent T-matrix, whose resolvent equals the single-excitation expansion
+    of Eq. (8) on the same quadrature. With `True`, the impurity in the pair is dressed once by that T-matrix,
+
+    $$
+    L(z) = \int_{k < \Lambda} \frac{\mathrm{d}^3k}{(2\pi)^3}\left[G_1\!\left(z - \tfrac{k^2}{2m_B}, k\right)
+    + \frac{2\mu_{\mathrm{red}}}{k^2}\right], \qquad
+    G_1(w, k) = \left[w - \tfrac{k^2}{2m_I} - n_0 T_{\mathrm{NSC}}(w, k)\right]^{-1},
+    $$
+
+    the first iteration of the self-consistent T-matrix, which Rath & Schmidt (Sec. IV) use for spectra at real
+    frequency. A free boson carries no occupation, so the frequency convolution reduces to the shift of $G_1$.
+    Every function is analytic for $\mathrm{Im}\,z > 0$, so evaluating at $\omega + i\eta$ convolves the spectrum
+    with a Lorentzian of half width $\eta$, as damping $S(t)$ by $e^{-\eta t}$ does. Returns shape
+    `(len(inv_a_ib), len(omega))`.
+    """
+    if not bool(jnp.all(model.W == 1.0)):
+        raise ValueError("T-matrix spectra assume an ideal condensate; build the model with a_bb = 0")
+    z = jnp.asarray(omega) + 1j * eta
+    scale = model.mu_red / (2.0 * math.pi)
+    if self_consistent:
+        boson = model.k**2 / (2.0 * model.m_b)
+        free = z[:, None] - boson - model.k**2 / (2.0 * model.m_i)
+        inner = jax.lax.map(lambda x: pair_propagator(model, x - boson, model.k), z, batch_size=batch_size)
+
+        def loop(inv_a):
+            dressed = 1.0 / (free - model.n0 / (scale * inv_a - inner))
+            return jnp.sum(model.phase_weights * (dressed + model._uv), axis=-1)
+    else:
+        bare = pair_propagator(model, z)
+
+        def loop(inv_a):
+            return bare
+
+    def spectrum(inv_a):
+        return -jnp.imag(1.0 / (z - model.n0 / (scale * inv_a - loop(inv_a)))) / math.pi
+
+    return jax.lax.map(spectrum, jnp.asarray(inv_a_ib), batch_size=batch_size)
+
+
 __all__ = [
     "BosePolaronQuenchModel",
     "QuenchTrajectory",
@@ -240,4 +316,6 @@ __all__ = [
     "chevy_levels",
     "chevy_quench",
     "coherent_quench",
+    "pair_propagator",
+    "tmatrix_spectra",
 ]

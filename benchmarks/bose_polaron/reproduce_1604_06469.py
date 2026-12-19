@@ -1,11 +1,15 @@
 """Compare with Shchadilova, Schmidt, Grusdt & Demler, PRL 117, 113002 (2016), arXiv:1604.06469v1.
 
-    python benchmarks/bose_polaron/reproduce_1604_06469.py              # about 5 core-minutes
-    python benchmarks/bose_polaron/reproduce_1604_06469.py --plot-only  # seconds
+    python benchmarks/bose_polaron/reproduce_1604_06469.py                  # both stages
+    python benchmarks/bose_polaron/reproduce_1604_06469.py --stage quench   # about 5 core-minutes
+    python benchmarks/bose_polaron/reproduce_1604_06469.py --stage tmatrix  # Fig. 4(b)
+    python benchmarks/bose_polaron/reproduce_1604_06469.py --plot-only      # seconds
 
 Figs. 1 and 2 are absorption spectra of the coherent state at a_BB n^(1/3) = 0.05 and cutoff 20,
 Fig. 3 the phonon number against the single-excitation expansion, and Fig. 4 (supplement) the
-spectra at a_BB = 0. Fig. 4(b), the self-consistent T-matrix, is not computed.
+spectra at a_BB = 0. Fig. 4(b) is the first iteration of the self-consistent T-matrix, the scheme
+Rath & Schmidt (arXiv:1308.3457, Sec. IV) use for spectra, on radial grids refined until the map
+converges.
 
 The paper does not state its broadening. ETA reproduces the peak heights of Fig. 2(d). The
 published curves of Figs. 2 and 3 (`digitize_1604_06469.py`) are compared at the stated
@@ -31,6 +35,7 @@ from gaussianx.observable import spectra
 HERE = Path(__file__).resolve().parent
 ASSETS = HERE.parents[1] / "docs/assets/benchmarks/shchadilova_2016_bose_polaron_dynamics"
 DATA = HERE / "data_1604_06469.npz"
+TMATRIX = HERE / "data_1604_06469_tmatrix.npz"
 
 ETA = 0.25
 T_MAX, DT = 40.0, 0.005  # exp(-ETA T_MAX) = 5e-5; the Nyquist frequency exceeds the largest mode frequency
@@ -38,6 +43,7 @@ QUENCH_T, QUENCH_STEPS = 5.0, 2000  # window of Fig. 3
 CUTS = (-2.0, 0.0, 2.5, 4.5)
 QUENCHES = (-2.0, -1.0, 4.0)
 SHIFTS = np.round(np.arange(0.0, 0.0501, 0.005), 3)
+RADIAL = (480, 960, 1920, 3840)  # radial nodes of the T-matrix maps; the finest is plotted
 
 
 def _spectra(model, inv_a, omega, *, batch_size: int = 25):
@@ -90,6 +96,25 @@ def compute() -> None:
         cuts=_spectra(model, shifted, omega_cut).reshape(len(SHIFTS), len(CUTS), -1),
         coherent=np.asarray(coherent(quenched)).reshape(len(SHIFTS), len(QUENCHES), -1),
         single=np.asarray(single(quenched)).reshape(len(SHIFTS), len(QUENCHES), -1),
+    )
+
+
+def compute_tmatrix() -> None:
+    """Fig. 4(b) on refined radial grids, and the bare T-matrix on the finest one."""
+    inv_a = np.linspace(-4.0, 6.0, 201)
+    omega = jnp.linspace(-20.0, 20.0, 401)
+    maps = []
+    for n_k in RADIAL:
+        ideal = qd.BosePolaronQuenchModel.build(a_bb=0.0, cutoff=20.0, n_k=n_k)
+        maps.append(np.asarray(qd.tmatrix_spectra(ideal, inv_a, omega, eta=ETA, self_consistent=True, batch_size=8)))
+    np.savez_compressed(
+        TMATRIX,
+        inv_a=inv_a,
+        omega=omega,
+        radial=np.array(RADIAL),
+        sct=maps[-1].astype(np.float32),
+        sct_change=np.array([np.abs(m - maps[-1]).max() for m in maps[:-1]]),
+        nsct=np.asarray(qd.tmatrix_spectra(ideal, inv_a, omega, eta=ETA)).astype(np.float32),
     )
 
 
@@ -208,20 +233,54 @@ def plot() -> None:
         _write("fig3_1604_phonon_number.csv", ["panel", "inv_a_ib", "setting", "shift", "coherent_t5", "published_coherent_t5", "coherent_rms", "single_t5", "published_single_t5", "single_rms"], rows)
         _write("shift_1604_scan.csv", ["shift", *(f"fig2{c}_rms_over_max" for c in "abcd"), *(f"fig3{c}_{k}_rms" for k in ("coherent", "single") for c in "abc")], [[s, *(f"{v:.4f}" for v in cut_rms[i]), *(f"{v:.4f}" for v in number_rms[i].ravel())] for i, s in enumerate(shifts)])
 
-        # Fig. 4 (supplement), panels (a) and (c). Panel (b) is not computed.
-        fig, axes = plt.subplots(1, 2, figsize=(8.6, 3.8), sharey=True, layout="constrained")
-        for ax, title, key, bound in zip(axes, ("(a) Single excitation", "(c) Coherent state"), ("map_ideal_single", "map_ideal"), (False, True), strict=True):
-            _map(ax, data[key], inv_a, omega_map, data["lines_ideal"], bound=bound)
+        # Fig. 4 (supplement): three approximations at a_BB = 0.
+        tmatrix = np.load(TMATRIX)
+        maps = {"single": data["map_ideal_single"], "bare_tmatrix": tmatrix["nsct"], "sct_first_iteration": tmatrix["sct"], "coherent": data["map_ideal"]}
+        fig, axes = plt.subplots(1, 3, figsize=(12.6, 3.8), sharey=True, layout="constrained")
+        for ax, title, key in zip(axes, ("(a) Single excitation", "(b) Self-consistent T-matrix, first iteration", "(c) Coherent state"), ("single", "sct_first_iteration", "coherent"), strict=True):
+            _map(ax, maps[key], inv_a, omega_map, data["lines_ideal"], bound=key == "coherent")
             ax.set_title(title, fontsize=10)
         axes[0].set_ylabel(r"$\omega\,n^{-2/3}$")
         _save(fig, "repro_1604_fig4_method_comparison")
+        _write("fig4_1604_tmatrix.csv", ["quantity", "inv_a_ib", *maps], _fig4_features(inv_a, np.asarray(omega_map), maps))
+        _write("fig4_1604_tmatrix_convergence.csv", ["radial_nodes", "max_abs_change_to_finest"], [[n, f"{c:.2e}"] for n, c in zip(tmatrix["radial"], tmatrix["sct_change"])])
+
+
+def _attractive(omega, column) -> float:
+    """Position of the highest peak below zero frequency."""
+    below = [(h, w) for w, h in _peaks(omega, column, 0.05) if w < 0.0]
+    return max(below)[1] if below else np.nan
+
+
+def _fig4_features(inv_a, omega, maps) -> list[list]:
+    """Attractive branch, weight in the gap above it, where it leaves the frame and the repulsive peak height."""
+    rows = []
+    for x in (-2.0, 0.0, 2.0):
+        i = int(np.argmin(np.abs(inv_a - x)))
+        branch = {k: _attractive(omega, m[i]) for k, m in maps.items()}
+        rows.append(["attractive_peak", x, *(f"{b:.3f}" for b in branch.values())])
+        gap = [np.trapezoid(np.where((omega > b + 1.5) & (omega < 0.0), m[i], 0.0), omega) for b, m in zip(branch.values(), maps.values())]
+        rows.append(["weight_between_branch_plus_1.5_and_zero", x, *(f"{g:.4f}" for g in gap)])
+    exits = []
+    for key, m in maps.items():
+        branch = np.array([_attractive(omega, column) for column in m])
+        gone = (inv_a > 0.0) & ~(branch > -19.5)  # below -19.5 or no peak left below zero
+        exits.append("" if key == "coherent" else f"{inv_a[np.argmax(gone)]:.2f}")
+    rows.append(["branch_leaves_frame", "", *exits])
+    i = int(np.argmin(np.abs(inv_a - 5.0)))
+    rows.append(["repulsive_peak_height", 5.0, *(f"{m[i][omega > 0.0].max():.4f}" for m in maps.values())])
+    return rows
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--plot-only", action="store_true", help="Draw the figures from the saved data.")
+    parser.add_argument("--stage", choices=("all", "quench", "tmatrix"), default="all", help="Which saved data to recompute.")
     args = parser.parse_args()
     if not args.plot_only:
         with jax.enable_x64():
-            compute()
+            if args.stage in ("all", "quench"):
+                compute()
+            if args.stage in ("all", "tmatrix"):
+                compute_tmatrix()
     plot()

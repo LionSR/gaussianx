@@ -4,7 +4,7 @@ illustration: bose-polaron
 label: Bose polarons
 order: 130
 nav_order: 10
-scope_note: The 2022 cloud calculation omits the unstable branch. The 2023 cluster profiles use a different basis. The 2016 comparison omits the self-consistent T-matrix.
+scope_note: The 2022 cloud calculation omits the unstable branch. The 2023 cluster profiles use a different basis. In the 2016 Fig. 4(b) the self-consistent T-matrix is iterated once.
 
 intro: |-
   A mobile impurity recoils when it exchanges momentum with the gas. In the impurity’s rest frame, `gaussianx` treats that recoil as an interaction between excitations of the condensate.
@@ -57,7 +57,7 @@ papers:
     authors: Shchadilova et al. (2016)
     comparison: Figs. 1–4
     coverage: |-
-      Absorption spectra and phonon numbers after an interaction quench. Fig. 4(b), the self-consistent T-matrix, is not computed. Figs. 2 and 3 agree after shifting $1/a_{\mathrm{IB}}$ by 0.03 and 0.02.
+      Absorption spectra and phonon numbers after an interaction quench. Fig. 4(b) uses the first iteration of the self-consistent T-matrix. Figs. 2 and 3 agree after shifting $1/a_{\mathrm{IB}}$ by 0.03 and 0.02.
     references:
       1604-eq1: S0.E1
       1604-eq2: S0.E2
@@ -84,7 +84,7 @@ method: |-
 
   The analytic variational fields agree with `jax.grad` to $\le 4\times 10^{-15}$ in the Bogoliubov model and $\le 1.14\times 10^{-13}$ in the finite-range model beyond Bogoliubov. They agree with the 3D plane-wave `BosePolaronRecoil` model and exact two-boson diagonalization to $< 10^{-12}$.
 
-  For `arXiv:1604.06469` we follow a coherent state of Bogoliubov excitations after the impurity–boson interaction is switched on. At zero total momentum its equations of motion are linear, so `coherent_quench` advances them with one matrix exponential and has no time-step error. We compare **4/4 numerical figures**, without the self-consistent T-matrix panel of Fig. 4.
+  For `arXiv:1604.06469` we follow a coherent state of Bogoliubov excitations after the impurity–boson interaction is switched on. At zero total momentum its equations of motion are linear, so `coherent_quench` advances them with one matrix exponential and has no time-step error. For Fig. 4(b) `tmatrix_spectra` dresses the impurity in the T-matrix once with the non-self-consistent T-matrix.
 
 modules: |-
   `gaussianx.models.bose_polaron` (`SphericalMomentumGrid`, `SphericalBosePolaron`, `LandauBosePolaron`, `BeyondBogoliubovBosePolaron`, `quench_dynamics.BosePolaronQuenchModel`), `gaussianx.observable.spectra`, `gaussianx.operator.bose_hubbard` (`BosePolaronRecoil`) · **Benchmark scripts:** [benchmarks/bose_polaron](https://github.com/LionSR/gaussianx/tree/main/benchmarks/bose_polaron)
@@ -141,6 +141,20 @@ notes:
 
       A difference of about `0.2%` between the sum in [Eq. (2)][1604-eq2] and the sum over the modes in [Eq. (5)][1604-eq5] would shift the coupling by this amount. The paper does not describe its momentum grid, so the cause is unconfirmed. The two figures need different shifts.
     next_check: Find the momentum grid and the evaluation of the sum in Eq. (2) used for Figs. 2 and 3.
+
+  - note: T-matrix scheme of Fig. 4
+    tags: [s2, c2, method]
+    refs: [1604-fig4]
+    parts:
+      - role: observation
+        body: |-
+          The supplement defers the self-consistent T-matrix to Rath & Schmidt ([arXiv:1308.3457](https://arxiv.org/abs/1308.3457)). Their Sec. IV iterates the T-matrix to convergence only on imaginary frequencies and computes real-frequency spectra from the first iteration, to avoid analytic continuation. The supplement also calls panel (a) equivalent to the non-self-consistent T-matrix at $a_{\mathrm{BB}} = 0$.
+      - role: verification
+        body: |-
+          On the same radial quadrature the single-excitation spectrum of [Eq. (8)][1604-eq8] equals the non-self-consistent T-matrix to roundoff once the impurity inside the pair carries the condensate mean field $g_\Lambda n_0$ (test `test_tmatrix_spectra_match_single_excitation_and_conserve_weight`). The equivalence is exact only as $\Lambda \to \infty$, where $g_\Lambda \to 0$. At $\Lambda = 20$ the bare T-matrix of Rath & Schmidt puts the attractive branch higher than panel (a); the first iteration contains this mean field in the dressed impurity. Both are in [fig4_1604_tmatrix.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_polaron/fig4_1604_tmatrix.csv).
+      - role: resolution
+        body: |-
+          Panel (b) is computed as the first iteration, which shows every feature the supplement describes. By eye the published attractive branch lies somewhat lower and the repulsive peak is more pronounced. Further iterations or another treatment of the inner T-matrix could account for this; neither is checked, and the supplement does not say which scheme it used. A converged real-frequency iteration needs the dressed propagator on a momentum and frequency grid, with the angular average over $\vert\mathbf{p} - \mathbf{k}\vert$ done numerically, and is not computed.
 
   - note: Read the broadening and the dimer line from the figures
     tags: [missing]
@@ -342,7 +356,7 @@ content:
     level: 3
   - text: |-
       - **Total items in paper:** 4 figures, all numerical. Fig. 4 is in the supplement.
-      - **Numerical items compared:** **4 / 4 figures**, without panel (b) of Fig. 4.
+      - **Numerical items compared:** **4 / 4 figures**. Panel (b) of Fig. 4 uses the first self-consistent iteration.
 
   - ledger:
       columns:
@@ -375,10 +389,10 @@ content:
         - item: "**Fig. 4**"
           description: Spectra at $a_{\mathrm{BB}} = 0$ from three methods
           type: Numerical
-          result: Panels (a) and (c) compared by eye; panel (b) not computed
+          result: All three panels compared by eye; panel (b) is the first self-consistent iteration
           refs: [1604-fig4]
-          tags: [partial, method]
-          detail: Panel (b) not computed
+          tags: [compared, method]
+          detail: Panel (b) iterated once
 
   - divider: true
 
@@ -803,7 +817,7 @@ content:
         image: christianen_bose_polaron/repro_zero_density_tangent.webp
         alt: gaussianx Zero-Density Tangent Check
       result: |-
-        **gaussianx verification:** `verify_zero_density_tangent_equivalence` tests the 5-mode LLP recoil Hamiltonian `BosePolaronRecoil` at $n_0 = 0$. The linearized Kähler tangent space of the Gaussian manifold satisfies $T_0\mathcal{M}_{\mathrm{GS}} = \mathcal{H}_1 \oplus \mathcal{H}_2$. It matches exact 1- and 2-boson eigenfrequencies, spectral weights, and real-time survival amplitudes to `max_err = 2.21 × 10^{-14}` (`pair_weight = 1.000000000000`). This explains why linearizing Gaussian TDVP at zero density gives the exact Skorniakov–Ter-Martirosian trimer equation. By contrast, the coherent-state tangent space misses the $\mathcal{H}_2$ pair sector completely (`pair_weight = 0.000000000000`).
+        **gaussianx verification:** `verify_zero_density_tangent_equivalence` tests the 5-mode LLP recoil Hamiltonian `BosePolaronRecoil` at $n_0 = 0$. The linearized Kähler tangent space of the Gaussian manifold satisfies $T_0\mathcal{M}_{\mathrm{GS}} = \mathcal{H}_1 \oplus \mathcal{H}_2$. It matches exact 1- and 2-boson eigenfrequencies, spectral weights, and real-time survival amplitudes to `max_err = 3.81 × 10^{-14}` (`pair_weight = 1.000000000000`, column `max_gaussian_err` of [fig5_zero_density_tangent.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_polaron/fig5_zero_density_tangent.csv)). This explains why linearizing Gaussian TDVP at zero density gives the exact Skorniakov–Ter-Martirosian trimer equation. By contrast, the coherent-state tangent space misses the $\mathcal{H}_2$ pair sector completely (`pair_weight = 0.000000000000`).
   - divider: true
   - section: Part IV — arXiv:1604.06469 (Coherent-State Quench Dynamics and Absorption Spectra)
     id: part-iv-arxiv160406469
@@ -887,13 +901,13 @@ content:
         caption: |-
           Comparison of the polaron excitation spectrum as function of frequency and inverse interaction strength as obtained from various theoretical approaches. (a) Time dependent single-particle excitation ansatz (which is equivalent to a non-selfconsistent T-matrix approach previously obtained in [41]); (b) self-consistent T-matrix approach; (c) time-dependent mean-field/coherent state approach as described in the main body of the text. The results are obtained for a Bose gas with $a_{\mathrm{BB}}=0$ and the range of the impurity-bath interaction is set by the UV cutoff scale $n^{-1/3}\Lambda=20$. As in Fig. (1) of the main text the green line shows the saddle point prediction Eq. (4) for the polaron energy while the gray lines give the two-body dimer binding energy. Finally the red dashed lines in (c) show the energies of the high-order phonon-impurity bound states.
       calculation:
-        label: Panels (a) and (c), broadening 0.25
+        label: Broadening 0.25; (b) first self-consistent iteration
         image: shchadilova_2016_bose_polaron_dynamics/repro_1604_fig4_method_comparison.webp
-        alt: gaussianx 1604.06469 Fig. 4, panels (a) and (c)
+        alt: gaussianx 1604.06469 Fig. 4
       result: |-
-        Without boson repulsion the resonance does not move, $1/a_0 = 0$, and the bound state of [Eq. (7)][1604-eq7] is the dimer at the cutoff. In (a) the lower branch of the single-excitation spectrum leaves the frame at $1/a_{\mathrm{IB}} \approx 3.1$ and a gap separates it from zero energy, as published. In (c) the attractive peak dissolves before the resonance and the bound-state ladder appears. Both panels are compared by eye.
+        Without boson repulsion the resonance does not move, $1/a_0 = 0$, and the bound state of [Eq. (7)][1604-eq7] is the dimer at the cutoff. In (a) the lower branch of the single-excitation spectrum leaves the frame at $1/a_{\mathrm{IB}} \approx 3.1$ and a gap separates it from zero energy, as published. In (c) the attractive peak dissolves before the resonance and the bound-state ladder appears.
 
-        Panel (b) needs the impurity propagator and the T-matrix on a grid of momentum and frequency, solved self-consistently as in Rath & Schmidt, Phys. Rev. A **88**, 053632 (2013). It is [in the queue](../queue.md).
+        Panel (b) follows Rath & Schmidt, Phys. Rev. A **88**, 053632 (2013), [arXiv:1308.3457](https://arxiv.org/abs/1308.3457) Sec. IV: the impurity inside the pair propagator is dressed by the non-self-consistent T-matrix at every momentum, and the T-matrix is evaluated once more. As published, the attractive branch lies lower than in (a) and leaves the frame at a smaller $1/a_{\mathrm{IB}}$, a continuum fills the gap between it and zero frequency, the repulsive peak is higher than in (a) and no bound-state ladder appears. Read by eye, the published branch leaves the frame near $1/a_{\mathrm{IB}} = 2.6$, somewhat before the calculated one, and the published repulsive peak is darker. The positions, gap weights and peak heights of all panels are in [fig4_1604_tmatrix.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_polaron/fig4_1604_tmatrix.csv) and the convergence in the radial grid in [fig4_1604_tmatrix_convergence.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_polaron/fig4_1604_tmatrix_convergence.csv). The published maps are raster images and are compared by eye. See the [note on the T-matrix scheme](#note-t-matrix-scheme-of-fig-4).
 
 comparison:
   order: 110
@@ -924,13 +938,13 @@ comparison:
         [Coherent-state and single-excitation quenches](bose_polaron/README.md) ([Fig.
         1](bose_polaron/repro_1604_fig1_spectrum_map.pdf), [Fig.
         2](bose_polaron/repro_1604_fig2_spectral_cuts.pdf), [Fig.
-        3](bose_polaron/repro_1604_fig3_phonon_number.pdf), [Fig. 4(a,
-        c)](bose_polaron/repro_1604_fig4_method_comparison.pdf)) via
+        3](bose_polaron/repro_1604_fig3_phonon_number.pdf), [Fig.
+        4](bose_polaron/repro_1604_fig4_method_comparison.pdf)) via
         `models.bose_polaron.quench_dynamics`
       limits: >-
-        **◐ Fig. 4(b) is not computed. Figs. 2 and 3 agree after an inferred shift of the coupling.**
+        **◐ Fig. 4(b) uses the first self-consistent iteration. Figs. 2 and 3 agree after an inferred shift of the coupling.**
         The lines of Fig. 1 match the published vector paths within `0.06`. At the stated couplings
         the bound-state peaks of Fig. 2(c) lie `0.2`–`1.3` higher and $N_{\mathrm{ph}}(5)$ in Fig. 3 is
         `1.4%`–`2.9%` lower than published. Shifting $1/a_{\mathrm{IB}}$ by `0.03` (Fig. 2) and `0.02`
-        (Fig. 3) brings the curves within `1.2%` and `0.005`; the cause is unconfirmed. Fig. 4(b), the
-        self-consistent T-matrix, is not computed.
+        (Fig. 3) brings the curves within `1.2%` and `0.005`; the cause is unconfirmed. Fig. 4 is compared
+        by eye.
