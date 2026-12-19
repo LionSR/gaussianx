@@ -12,7 +12,7 @@ from jax import Array
 
 from . import dynamics
 from .geometry.tangent import real_chart
-from .results import Minimum, SolveResult
+from .results import SolveResult
 
 
 class _SearchedNewton(optx.AbstractRootFinder):

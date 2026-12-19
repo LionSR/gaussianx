@@ -411,20 +411,20 @@ def compute_fig2_two_impurity_kondo(
 
             best_res = None
             for sd in seeds:
-                res = minimizers.minimize(H, sd, tol=1.0e-7, max_steps=300).to_minimum()
-                if best_res is None or float(res.value) < float(best_res.value):
+                res = minimizers.minimize(H, sd, tol=1.0e-7, max_steps=300)
+                if best_res is None or float(res.objective) < float(best_res.objective):
                     best_res = res
             assert best_res is not None
-            prev_by_parity[R % 2] = best_res.x
+            prev_by_parity[R % 2] = best_res.value
 
-            obs = H.measure(best_res.x)
+            obs = H.measure(best_res.value)
             if U_val == 0.0:
                 max_sum_err_normal = max(max_sum_err_normal, float(obs["sum_err"]))
             else:
                 max_sum_err_sc = max(max_sum_err_sc, float(obs["sum_err"]))
 
             print(
-                f"  R={R:2d} (j1={j1:2d}, j2={j2:2d}) | E={float(best_res.value):+.5f} "
+                f"  R={R:2d} (j1={j1:2d}, j2={j2:2d}) | E={float(best_res.objective):+.5f} "
                 f"| <S1.S2>={obs['S1S2']:+.5f} | sum<S1.sj>={obs['sum_chi1']:+.5f} "
                 f"| sum={obs['total_sum']:+.6f} (err={obs['sum_err']:.2e})",
                 flush=True,
@@ -438,13 +438,13 @@ def compute_fig2_two_impurity_kondo(
                     "R": R,
                     "j1": j1,
                     "j2": j2,
-                    "energy": f"{float(best_res.value):.10f}",
+                    "energy": f"{float(best_res.objective):.10f}",
                     "S1S2": f"{obs['S1S2']:.10f}",
                     "sum_chi1": f"{obs['sum_chi1']:.10f}",
                     "total_sum": f"{obs['total_sum']:.10f}",
                     "sum_err": f"{obs['sum_err']:.3e}",
                     "steps": int(best_res.steps),
-                    "residual": f"{float(best_res.gradient):.3e}",
+                    "residual": f"{float(best_res.residual):.3e}",
                 }
             )
 

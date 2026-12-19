@@ -197,8 +197,9 @@ def test_cavity_kondo_exact_fock_ed_crosscheck():
         H_v = ck.CavityKondoHamiltonian.from_ring(
             n_cutoff=1, n_electrons=6, j=0.8, eta=1.5, L=5.0, sigma_x_imp=-1.0
         )
-        # At the second tolerance the descent stalls next to the saddle point at +0.976.
-        energies = [ck.solve_cavity_kondo_ground(H_v, U_sing, gtol=gtol).energy for gtol in (1e-11, 1e-15)]
+        # The opposite relative spin sign is a triplet, whose descent stops on a saddle point at +0.976.
+        U_triplet = U_sing.at[M:, -1].multiply(-1.0)
+        energies = [ck.solve_cavity_kondo_ground(H_v, U).energy for U in (U_sing, U_triplet)]
         # Build exact H_full for H_v and project to N_e = 3 sector
         eps_np = np.asarray(H_v.eps_k)
         k_np = np.asarray(H_v.k_vec)

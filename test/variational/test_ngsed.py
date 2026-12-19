@@ -7,10 +7,11 @@ import math
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pytest
 
 from gaussianx import fock, lattice
 from gaussianx._compat import replace
-from gaussianx.ed import QuSpinEDBackend, lattice_sectors
+from gaussianx.ed import QuSpinEDBackend, plan
 from gaussianx.models import ngsed
 from gaussianx.models.ngsed import (
     HubbardHolsteinNGSState,
@@ -21,22 +22,20 @@ from gaussianx.models.ngsed import (
     gaussian_peierls_pulse,
     ngsed_excitation_gap,
     ngsed_observables,
+    peierls_test_field,
     solve_ngsed_ground,
 )
 from gaussianx.vqs import BosonGaussian, EffectiveHubbardHamiltonian, ExactMatterBackend
 from gaussianx.vqs.exact_sector import ExactKet, ngsed_effective_matvec
 from gaussianx.vqs.matter_backend import _annihilation_tables
-import pytest
-
-jax.config.update("jax_enable_x64", True)
 
 
-def _quspin_backend(lat: PeriodicLattice, n_up: int, n_dn: int, *, inversion: bool = True) -> QuSpinEDBackend:
-    """Exact matter solver in the symmetry sectors of `lat`; a Peierls field needs `inversion=False`."""
+def _quspin_backend(lat: PeriodicLattice, n_up: int, n_dn: int, *, A_vec=None) -> QuSpinEDBackend:
+    """Use the symmetries of the hopping at the specified vector potential."""
     pytest.importorskip("quspin")
-    return QuSpinEDBackend(
-        lat.n_sites, n_dn, n_up, sectors=lattice_sectors(lat, n_dn, n_up, inversion=inversion)
-    )
+    H = EffectiveHubbardHamiltonian.from_hopping(lat.hopping_matrix(A_vec=A_vec))
+    sectors = plan(H, lattice=lat, n_particles=(n_dn, n_up))
+    return QuSpinEDBackend(lat.n_sites, n_dn, n_up, sectors=sectors)
 
 
 def test_periodic_lattice_geometries():
@@ -227,7 +226,7 @@ def test_observables_match_fock_space_on_four_sites():
     psi_flat = psi_e.ravel()
     # (a) Kinetic energy: ∑_{e1, e2} ψ_{e1}^* ψ_{e2} (H_kin)_{e1, e2} S_ph[e1, e2]
     t_bare = lat4.hopping_matrix(jnp.full((4,), t_val), A_vec=jnp.asarray(A_vec))
-    H_kin = EffectiveHubbardHamiltonian(t_mat=t_bare, U=0.0, h_n=jnp.zeros(4), V_nn=jnp.zeros((4, 4)), const_shift=0.0)
+    H_kin = EffectiveHubbardHamiltonian.from_hopping(t_bare)
     H_kin_e = np.asarray(fock.to_dense(H_kin, space4))
     E_kin_fock = float(np.real(np.einsum("i,ij,ij,j->", psi_flat.conj(), H_kin_e, S_ph, psi_flat)))
 
@@ -389,10 +388,33 @@ def test_quench_from_zero_displacement_conserves_energy():
     np.testing.assert_allclose(np.asarray(traj_k[2]), Pd_traj, rtol=1e-5, atol=1e-5)
 
 
+def test_driven_run_requires_a_sector_preserved_by_the_field():
+    """The field vanishes initially but breaks inversion on the four-site ring at later times."""
+    lat = PeriodicLattice.chain(4)
+    params = dict(U=4.0, omega=2.0, g=0.0)
+
+    def field(t):
+        return jnp.array([jnp.sin(10.0 * t)])
+
+    static = _quspin_backend(lat, 2, 2)
+    state = solve_ngsed_ground(lat, 2, 2, backend=static, **params).checked().value
+    assert (0, 3, 2, 1) in dict(state.matter_state.sector.blocks)  # j -> -j mod 4
+    with pytest.raises(ValueError, match="uses a symmetry that the hopping lacks"):
+        evolve_td_ngsed(lat, state, backend=static, A_fn=field, n_steps=2, **params)
+
+    driven = _quspin_backend(lat, 2, 2, A_vec=peierls_test_field(lat))
+    initial = solve_ngsed_ground(lat, 2, 2, backend=driven, **params).checked().value
+    final, _, _ = evolve_td_ngsed(lat, initial, backend=driven, A_fn=field, n_steps=2, **params)
+    np.testing.assert_allclose(np.linalg.norm(final.matter_state.psi), 1.0, atol=1e-12, rtol=0)
+    assert abs(np.vdot(initial.matter_state.psi, final.matter_state.psi)) < 1 - 1e-6
+
+
 def test_driven_dimer_matches_fock_space():
     """Under a Peierls pulse the dimer is exact without phonons and within two percent at moderate coupling."""
     dimer = PeriodicLattice.dimer()
-    ed2 = _quspin_backend(dimer, 1, 1, inversion=False)
+    # Exchanging the sites conjugates the Peierls phase on the single bond.
+    with pytest.warns(UserWarning, match="1 of 2 translations"):
+        ed2 = _quspin_backend(dimer, 1, 1, A_vec=peierls_test_field(dimer))
     A_fn = gaussian_peierls_pulse(A0=0.4, Omega=5.0, sigma=1.5, t0=2.5, pol=(1.0,))
 
     # (a) Pure Hubbard limit (g=0): TD-NGSED matches exact Fock ED to < 1e-8 across the laser pulse!
