@@ -1,0 +1,106 @@
+"""Tell a minimum from a saddle point at the end of a minimization (Layer 3)."""
+
+from __future__ import annotations
+
+from typing import Any, NamedTuple
+
+import jax
+import jax.numpy as jnp
+from jax import Array
+
+from .._compat import replace
+from ..geometry.krylov import _build_tridiag, _lanczos_reorth
+from ..geometry.tangent import real_chart
+from ..solvers import SolveResult
+from ._base import ManifoldProblem
+
+_LANCZOS_STEPS = 30
+_TRIAL_STEPS = (0.01, 0.03, 0.1, 0.3, 1.0)
+
+
+class Curvature(NamedTuple):
+    r"""Lowest curvature of $E(R_x(K))$ at $K=0$ found by one Lanczos pass.
+
+    Attributes
+    ----------
+    lowest, highest : Array
+        Extremal Ritz values of the Hessian in the coordinates of the chart.
+    direction : Array
+        Unit vector of the lowest one, in the real coordinates of `geometry.tangent.real_chart`.
+    saddle : Array
+        Whether `lowest` is negative beyond the error of the finite differences.
+    """
+
+    lowest: Array
+    highest: Array
+    direction: Array
+    saddle: Array
+
+
+def lowest_curvature(problem: ManifoldProblem, x: Any, *, steps: int = _LANCZOS_STEPS) -> Curvature:
+    r"""Estimate the lowest eigenvalue of the Hessian of `problem` at a stationary point `x`.
+
+    Every Ritz value lies above the lowest eigenvalue. A negative result therefore proves that
+    `x` is not a minimum, while a positive one only makes it likely: a weakly negative
+    direction can need more `steps`, and the energy can still fall at higher order along a flat
+    one. Only several starts help there. Each step takes two gradients.
+    """
+    zero, restore = real_chart(jax.tree.map(jnp.zeros_like, x))
+    point = problem.chart_fn(x)
+    gradient = jax.grad(lambda z: problem.energy_fn(point(restore(z))))
+    # Step that balances the truncation and roundoff errors of a central difference.
+    h = jnp.finfo(zero.dtype).eps ** (1 / 3)
+
+    def hessian(v):
+        return (gradient(h * v) - gradient(-h * v)) / (2 * h)
+
+    start = jax.random.normal(jax.random.PRNGKey(0), zero.shape, zero.dtype)
+    V, alphas, betas, _ = _lanczos_reorth(hessian, start, min(steps, zero.size))
+    # The rows after a breakdown are zero and must not add a zero eigenvalue.
+    used = jnp.any(V != 0, axis=1)
+    alphas = jnp.where(used, alphas, jnp.max(jnp.where(used, alphas, -jnp.inf)))
+    evals, evecs = jnp.linalg.eigh(_build_tridiag(alphas, betas))
+    lowest, highest = evals[0], evals[-1]
+    saddle = lowest < -10 * h * jnp.maximum(jnp.abs(lowest), jnp.abs(highest))
+    return Curvature(lowest, highest, evecs[:, 0] @ V, saddle)
+
+
+def minimize_past_saddles(solver: Any, problem: ManifoldProblem, x0: Any, checks: int) -> SolveResult:
+    """Minimize, and after each converged run leave a saddle point along its lowest curvature.
+
+    At most `checks` endpoints are tested and left. If the last one is still a saddle point,
+    `converged` is false. `aux` holds the last `curvature` and the number of `saddles` met.
+    `steps` counts all runs.
+    """
+
+    def leave(result, direction):
+        _, restore = real_chart(jax.tree.map(jnp.zeros_like, result.value))
+        point = problem.chart_fn(result.value)
+        sizes = jnp.asarray([sign * s for s in _TRIAL_STEPS for sign in (1, -1)], direction.dtype)
+        energies = jax.lax.map(lambda s: problem.energy_fn(point(restore(s * direction))), sizes)
+        best = jnp.argmin(jnp.where(jnp.isfinite(energies), energies, jnp.inf))
+        return point(restore(sizes[best] * direction))
+
+    def run(carry):
+        result, direction, saddle, saddles, _ = carry
+        # The loop holds the only copy of the solver: its first pass starts from `x0`.
+        x = jax.lax.cond(saddle, leave, lambda *_: x0, result, direction)
+        new = solver.minimize(problem, x)
+        curvature = lowest_curvature(problem, new.value)
+        new = replace(new, steps=new.steps + result.steps, aux={"curvature": curvature.lowest})
+        saddle = new.converged & curvature.saddle
+        saddles = saddles + saddle
+        return new, curvature.direction, saddle, saddles, saddle & (saddles <= checks)
+
+    def empty(x):
+        result = solver.minimize(problem, x)
+        curvature = lowest_curvature(problem, x)
+        return replace(result, aux={"curvature": curvature.lowest}), curvature.direction
+
+    blank = jax.tree.map(lambda a: jnp.zeros(a.shape, a.dtype), jax.eval_shape(empty, x0))
+    result, _, saddle, saddles, _ = jax.lax.while_loop(
+        lambda carry: carry[-1], run, (*blank, jnp.asarray(False), 0, jnp.asarray(True))
+    )
+    return replace(
+        result, converged=result.converged & ~saddle, aux={**result.aux, "saddles": saddles}
+    )

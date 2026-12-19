@@ -54,7 +54,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from scipy.integrate import cumulative_trapezoid
 
-from gaussianx import driver, minimizers, plotting
+from gaussianx import driver, plotting
 from gaussianx.models import anderson_holstein as ah
 from gaussianx.models import kondo_parity as kp
 
@@ -91,27 +91,9 @@ def _relax_even_with_op_pen(
         init_st, op_pen, target_n_up=float(round(float(tu0))), target_n_dn=float(round(float(td0)))
     )
 
-    @jax.jit
-    def _opt(st0):
-        def _ts(s):
-            v = s.imaginary_time_rhs(H_run)
-            return v, -sum(jnp.real(jnp.sum(x.conj() * x)) for x in jax.tree.leaves(v))
-
-        sol = minimizers.riemannian_bb(
-            H_run._effective_energy,
-            _ts,
-            ah.AndersonHolsteinState.retract_step,
-            st0,
-            tol=tol,
-            max_steps=max_steps,
-            alpha0=0.2,
-            alpha_min=1e-4,
-            alpha_max=8.0,
-            history=8,
-        )
-        return sol._replace(x=sol.x.retract())
-
-    return _opt(init_st).x
+    return ah.solve_anderson_holstein_ground(
+        H_run, init_st, tol=tol, max_steps=max_steps, real_equilibrium=True, auto_static=False
+    ).state
 
 
 def solve_two_lead_equilibrium(
