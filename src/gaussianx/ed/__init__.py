@@ -14,7 +14,16 @@ Choosing between `gaussianx.fock` and `gaussianx.ed`:
     (`MatterBackend` protocol).
   - **QuSpin** (`uv pip install -e '.[quspin]'`): `operator_sum_to_quspin_static`,
     `to_quspin_hamiltonian`, `quspin_ground_state`, and `QuSpinEDBackend`
-    (`MatterBackend` protocol).
+    (`MatterBackend` protocol), which solves the symmetry sectors listed by
+    `lattice_sectors`:
+
+    ```python
+    sectors = lattice_sectors(lattice, n_dn, n_up)
+    backend = QuSpinEDBackend(lattice.n_sites, n_dn, n_up, sectors=sectors)
+    result = solve_ngsed_ground(
+        lattice, n_up, n_dn, U, omega, g, backend=backend
+    )
+    ```
 
 Not imported by core `import gaussianx`; all `netket` and `quspin` imports are strictly
 deferred to call sites, so the pure-Python IR builders and availability probes
@@ -38,12 +47,15 @@ from .quspin_bridge import (
     QuSpinEDBackend,
     QuSpinEDConfig,
     QuSpinOperatorSpec,
+    SectorEnergy,
+    SectorState,
     build_quspin_basis,
     operator_sum_to_quspin_spec,
     operator_sum_to_quspin_static,
     quspin_ground_state,
     to_quspin_hamiltonian,
 )
+from .sectors import SymmetrySector, lattice_sectors
 
 
 def has_netket() -> bool:
@@ -63,10 +75,14 @@ __all__ = [
     "QuSpinEDBackend",
     "QuSpinEDConfig",
     "QuSpinOperatorSpec",
+    "SectorEnergy",
+    "SectorState",
+    "SymmetrySector",
     "build_netket_hilbert",
     "build_quspin_basis",
     "has_netket",
     "has_quspin",
+    "lattice_sectors",
     "netket_lanczos_ground_state",
     "operator_sum_to_netket_terms",
     "operator_sum_to_quspin_spec",

@@ -365,6 +365,7 @@ metrics:
   doping: { label: Doping, reason: parameters }
   gtol: { label: Gradient tolerance (gtol), reason: convergence }
   etol: { label: Energy tolerance (Etol), reason: convergence }
+  r-hat: { label: Split R-hat of Markov chains, reason: convergence }
   bath-chain: { label: Bath sites, reason: size, format: "{value} bath sites" }
   marker-coupling:
     { label: Weakest marker coupling, reason: size, format: "weakest Ω/J {value}" }

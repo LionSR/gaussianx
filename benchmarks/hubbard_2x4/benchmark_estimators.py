@@ -585,9 +585,7 @@ def exact_hubbard_2x4_reference(
 
     t0 = time.perf_counter()
     op_matvec = fock.compile_operator(H, sp, mode="matvec")
-    e0_lanczos, psi0_lanczos = fock.ground_state(
-        op_matvec, m=45, max_restarts=6, tol=1e-11, seed=42
-    )
+    e0_lanczos, psi0_lanczos = fock.ground_state(op_matvec, tol=1e-11, seed=42)
     t_lanczos = time.perf_counter() - t0
     p0_lanczos = np.asarray(jnp.abs(psi0_lanczos) ** 2, dtype=np.float64)
     obs_t0 = _exact_diag_observables(p0_lanczos, sym["occ_d_full"], sym["occ_u_full"], edges)
@@ -755,7 +753,7 @@ def solve_gaussian_baseline(
             down=jnp.linalg.eigh(h_dn)[1][:, :N_DN],
             up=jnp.linalg.eigh(h_up)[1][:, :N_UP],
         )
-        sol = driver.GroundState(H, sl0, solver="riemannian_bb", dt=0.2).solve(
+        sol = driver.GroundState(H, sl0, solver="lbfgs", dt=0.2).solve(
             tol=1e-10, max_steps=600
         )
         out = (sol.state, _gaussian_reference_observables(sol.state, H, 0.0))

@@ -16,6 +16,7 @@ from .. import minimizers
 from ..geometry.phase import PhasedState, berry_phase_rhs
 from ..geometry.projection import project_flow
 from ..geometry.tangent import real_chart
+from ..vqs.gaussian import FermionGaussian
 from ._loops import (
     _needs_retraction,
     _run,
@@ -29,13 +30,7 @@ from ._loops import (
     _validate_integrator_t,
 )
 
-_VALID_RELAX_SOLVERS = (
-    "flow",
-    "riemannian_bb",
-    "riemannian_armijo",
-    "rcg",
-    "lbfgs",
-)
+_VALID_RELAX_SOLVERS = ("flow", "lbfgs")
 
 
 def evolve(
@@ -650,38 +645,15 @@ class _Relaxation[S](_Driver[S]):
         _validate_relax_solver(self.solver)
         _Driver.__post_init__(self)
 
-    def _build_minimizer(self, tol: float, max_steps: int) -> minimizers.AbstractMinimizer:
-        if isinstance(self.solver, minimizers.AbstractMinimizer):
-            return self.solver
-        if self.solver == "riemannian_bb":
-            return minimizers.RiemannianBB(
-                tol=tol, max_steps=max_steps, alpha0=self.dt
-            )
-        if self.solver == "riemannian_armijo":
-            return minimizers.RiemannianArmijo(
-                tol=tol,
-                max_steps=max_steps,
-                dt=self.dt,
-                dt_max=max(2.0, 4.0 * self.dt),
-            )
-        if self.solver == "rcg":
-            return minimizers.RiemannianCG(
-                gtol=tol, max_steps=max_steps, alpha0=self.dt
-            )
-        if self.solver == "lbfgs":
-            return minimizers.LBFGS(gtol=tol, max_steps=max_steps)
-        raise ValueError(f"Unsupported minimizer solver {self.solver!r}.")
-
     def _solve_with_minimizer(self, *, tol: float, max_steps: int) -> StationaryPoint[S]:
         state = self._initial_state()
-        T_args = self._args()
-        T_val = T_args[0] if T_args else None
-        solver_obj = self._build_minimizer(tol=tol, max_steps=max_steps)
+        args = self._args()
         res = minimizers.minimize(
             self.hamiltonian,
             state,
-            solver=solver_obj,
-            T=T_val,
+            solver=self.solver,
+            T=args[0] if args else None,
+            normal_only=isinstance(self, GroundState) and self.normal_only,
             tol=tol,
             max_steps=max_steps,
         )
@@ -722,60 +694,21 @@ class _Relaxation[S](_Driver[S]):
 
 @dataclass(frozen=True, slots=True, eq=False)
 class GroundState[S](_Relaxation[S]):
-    """Run pure imaginary-time flow or a pluggable Riemannian / quasi-Newton minimizer to stationarity."""
+    r"""Find a stationary pure state by imaginary-time flow or minimization.
 
-    method: str = field(default="flow", kw_only=True)
+    For `solver="lbfgs"`, `normal_only=True` restricts the solve to rotations
+    of the one-body density of a number-conserving fermionic state.
+    """
+
     normal_only: bool = field(default=False, kw_only=True)
 
-    def _uses_flow_rhs(self) -> bool:
-        return self.solver == "flow" and self.method == "flow"
-
     def __post_init__(self):
-        if self.method not in ("flow", "cayley_bb"):
-            raise ValueError(
-                f"Unknown GroundState method {self.method!r}; expected 'flow' or 'cayley_bb'."
-            )
-        if self.method == "cayley_bb" and self.solver != "flow":
-            raise ValueError(
-                "Specify either `solver` or legacy `method='cayley_bb'`, not both."
-            )
         _Relaxation.__post_init__(self)
-        if self.method == "cayley_bb" and not hasattr(self.variational_state, "Gamma_f"):
-            raise TypeError(
-                "GroundState(method='cayley_bb') requires a pure FermionGaussian state."
-            )
-
-    def solve(self, *, tol: float, max_steps: int) -> StationaryPoint[S]:
-        use_fermion_cayley = self.method == "cayley_bb" or (
-            self.normal_only
-            and self.solver == "riemannian_bb"
-            and hasattr(self.variational_state, "Gamma_f")
-        )
-        if use_fermion_cayley:
-            state = self._initial_state()
-            sol = minimizers.fermion_cayley_bb(
-                self.hamiltonian,
-                state,
-                alpha0=self.dt,
-                tol=tol,
-                max_steps=max_steps,
-                normal_only=self.normal_only,
-            )
-            steps, residual, converged = jax.device_get(
-                (sol.steps, sol.gradient, sol.converged)
-            )
-            if not bool(converged):
-                label = (
-                    "method='cayley_bb'"
-                    if self.method == "cayley_bb"
-                    else f"solver={self.solver!r}"
-                )
-                raise RuntimeError(
-                    f"GroundState({label}) failed after {int(steps)} steps: "
-                    f"residual={float(residual):.3g}."
-                )
-            return StationaryPoint(sol.x, int(steps), float(residual))
-        return super().solve(tol=tol, max_steps=max_steps)
+        if self.normal_only:
+            if self.solver != "lbfgs" and not isinstance(self.solver, minimizers.LBFGS):
+                raise ValueError("normal_only requires L-BFGS.")
+            if not isinstance(self.variational_state, FermionGaussian):
+                raise TypeError("normal_only requires a FermionGaussian state.")
 
 
 @dataclass(frozen=True, slots=True, eq=False)

@@ -17,7 +17,7 @@ Generates two publication-grade figures + CSV datasets:
      - Cross-Paper Joint Experiment: Two spin-1/2 Kondo impurities
        at separation R in BOTH a normal 1D bath (U=0) and an attractive superconducting
        bath (U=2.0, below & above the single-impurity YSR critical coupling J_c ~ 1.91),
-       using `TwoSpinParityDecoupling` + SU(2) pi-rotations (R_x, R_y, R_z) + `fermion_cayley_bb`.
+       using `TwoSpinParityDecoupling` + SU(2) pi-rotations (R_x, R_y, R_z) + `minimize`.
        Plots <S_1 . S_2>(R), sum_j <S_1 . s_j>(R), their exact total-singlet sum -3/4,
        and site-resolved screening clouds & pairing profiles Delta_j.
 
@@ -394,13 +394,6 @@ def compute_fig1_u3() -> tuple[list[dict[str, object]], dict[str, float]]:
 # ---------------------------------------------------------------------------
 
 
-@jax.jit
-def _solve_kondo_cayley(H: TwoImpurityKondoHamiltonian, seed: FermionGaussian) -> minimizers.Minimum:
-    return minimizers.fermion_cayley_bb(
-        H, seed, normal_only=False, tol=1.0e-7, max_steps=300, alpha0=0.25, history=6
-    )
-
-
 def compute_fig2_two_impurity_kondo(
     L: int,
 ) -> tuple[list[dict[str, object]], list[dict[str, object]], dict[str, float]]:
@@ -447,7 +440,7 @@ def compute_fig2_two_impurity_kondo(
 
             best_res = None
             for sd in seeds:
-                res = _solve_kondo_cayley(H, sd)
+                res = minimizers.minimize(H, sd, tol=1.0e-7, max_steps=300).to_minimum()
                 if best_res is None or float(res.value) < float(best_res.value):
                     best_res = res
             assert best_res is not None
