@@ -55,7 +55,8 @@ measurements:
   slope_sizes: { metric: spins, local: '30, 50, 100, 200', paper: '30, 50, 100, 150, 200' }
 
 notes:
-  - note: Compare both coupling variances for the lower panel of Fig. 3
+  - id: note-compare-both-coupling-variances-for-the-lower-panel-of-fig-3
+    note: Compare both coupling variances for the lower panel of Fig. 3
     tags: [s3, c4, inferred, parameters]
     refs: [2204-fig3, 2204-eq21]
     parts:
@@ -71,7 +72,6 @@ notes:
 
 content:
   - ledger:
-      guide: Figure guide
       columns:
         item: Item
         paper: Paper
@@ -112,7 +112,8 @@ content:
           description: Transverse magnetization
           tags: [partial]
           limits: [exact, samples]
-        - item: All
+        - id: coverage-1-7
+          item: All
           paper: "`2012.12162`"
           description: Purely analytical group-theoretic GCS framework (0 numerical figures/tables)
           tags: [compared]

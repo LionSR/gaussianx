@@ -10,7 +10,7 @@ Packages form a five-layer directed acyclic graph verified by AST inspection in 
 
 | Layer | Packages | Permitted internal imports |
 |---|---|---|
-| Layer 0 (math engines) | `dynamics`, `geometry` (including `manifolds`), `group`, `lattice`, `quadrature`, `gaussian` (including `canonical`, `fock_slater`) | Standard library, JAX, NumPy, `fermix`, and Layer 0 siblings only. Zero imports from `vqs`, `transformations`, `operator`, `driver`, `fock`, `observable`, `models`, `tn`, or `ed`. |
+| Layer 0 (math engines) | `dynamics`, `results`, `geometry` (including `manifolds`), `group`, `lattice`, `quadrature`, `gaussian` (including `canonical`, `fock_slater`) | Standard library, JAX, NumPy, `fermix`, and Layer 0 siblings only. Zero imports from `vqs`, `transformations`, `operator`, `driver`, `fock`, `observable`, `models`, `tn`, or `ed`. |
 | Layer 1 (variational states and pullbacks) | `_state`, `transformations` (including `fock_unitary`), `vqs` (including `CanonicalSpinSlater`, `matter_backend`) | Layer 0 and Layer 1 (`vqs` may import `transformations`; zero top-level imports of `operator`, `driver`, `fock`, `observable`, `models`, `tn`, or `ed`). |
 | Layer 2 (operators and contractions) | `operator` (`terms`, `contraction`, analytic Hamiltonians, `fock_hubbard`) | Layers 0–2. |
 | Layer 3 (solvers, drivers, exact Fock, observables) | `solvers`, `minimizers/` (`lbfgs`, `riemannian`, `lcgs`), `driver/`, `fock/` (`spaces`, `compile`, `lift`, `solve`), `observable/`, `plotting` | Layers 0–3. `driver` must never import `fock`, `observable`, `models`, `tn`, or `ed`; `fock` must never import `driver`, `observable`, `models`, `tn`, or `ed`; `observable` must never import `models`, `tn`, or `ed`. |
@@ -46,6 +46,7 @@ Every convention in [NOTATION.md](NOTATION.md) is part of the scientific API. Ch
    - Check theorem statements, parameter regimes, counts, paper titles, arXiv identifiers, and numerical results directly against source files or freshly executed runs.
    - Distinguish analytical identities from numerical or variational approximations. A thermal Gibbs state and a Rényi-2 optimum at the same inverse temperature are generally distinct states.
    - For benchmark differences, use the [reproduction protocol](docs/benchmarks/protocol.md). Keep the stated settings as a baseline, try alternatives supported by the paper where useful, and distinguish inferred settings from open questions.
+   - In benchmark code, call `.checked()` on every `SolveResult` or `Minimum`, or, when a run is capped on purpose, store its `converged` flag or residual in the same row as the number.
 
 ## 3. JAX, PyTree, and numerical rules
 

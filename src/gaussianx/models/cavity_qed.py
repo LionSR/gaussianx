@@ -41,7 +41,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
-from .. import fock
+from .. import fock, quadrature
 from ..operator.terms import OperatorSum, product_word
 from ..vqs.gaussian import BosonGaussian
 
@@ -381,23 +381,6 @@ def periodic_coulomb_tight_binding_spectrum(
 # ---------------------------------------------------------------------------
 
 
-def _sine_dvr(x_max: float, n_grid: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    r"""Grid, $-d^2/dx^2$ and $d/dx$ of the sine DVR on $(-x_{\max}, x_{\max})$.
-
-    The particle-in-a-box functions $\phi_a(y) = \sqrt{2/L}\sin(a\pi y/L)$ have
-    $\langle\phi_a|\phi_b'\rangle = 4ab/[L(a^2 - b^2)]$ for odd $a + b$ and zero
-    otherwise. The symmetric orthogonal sine transform maps them to grid points.
-    """
-    a = np.arange(1, n_grid + 1)
-    length = 2.0 * x_max
-    x = -x_max + a * length / (n_grid + 1)
-    S = math.sqrt(2.0 / (n_grid + 1)) * np.sin(np.pi * np.outer(a, a) / (n_grid + 1))
-    odd = (a[:, None] + a[None, :]) % 2 == 1
-    gap = np.where(odd, a[:, None] ** 2 - a[None, :] ** 2, 1)
-    d1 = np.where(odd, 4.0 * np.outer(a, a) / (length * gap), 0.0)
-    return x, (S * (np.pi * a / length) ** 2) @ S, S @ d1 @ S
-
-
 class MatterBasis(NamedTuple):
     r"""Lowest eigenstates of a symmetric double well, alternating even and odd.
 
@@ -425,28 +408,17 @@ def double_well_matter_eigenbasis(
 ) -> MatterBasis:
     r"""Lowest `n_m` eigenstates of $\hat{p}^2/2m + (\text{quad\_shift} - \lambda/2)x^2 + \mu x^4/4$.
 
-    The even and odd blocks of the reflection-symmetric sine-DVR grid are solved
-    separately. Bound states of a symmetric one-dimensional well alternate in
-    parity, so state $i$ has parity $(-1)^i$. `n_m` and `n_grid` must be even.
+    State $i$ has parity $(-1)^i$ (`quadrature.parity_eigh` on a sine grid).
     The box $|x| < x_{\max}$ must contain the states with a wide margin: in the
     AD frame the coordinate is displaced by $\xi_g\hat{\pi}$.
     """
-    if n_m % 2 or n_grid % 2 or n_m > n_grid:
-        raise ValueError("n_m and n_grid must be even with n_m <= n_grid")
-    x, minus_d2, d1 = _sine_dvr(x_max, n_grid)
+    if n_m > n_grid:
+        raise ValueError("n_m must not exceed n_grid")
+    x, minus_d2, d1 = quadrature.sine_dvr(n_grid, x_max)
     H = (hbar * hbar / (2.0 * mass)) * minus_d2 + jnp.diag((quad_shift - 0.5 * lam) * x**2 + 0.25 * mu * x**4)
-    half = n_grid // 2
-    left, mirror = H[:half, :half], H[:half, :half - 1 : -1]
-    states = []
-    energies = []
-    for sign in (1.0, -1.0):
-        evals, evecs = jnp.linalg.eigh(left + sign * mirror)
-        evecs = evecs[:, : n_m // 2]
-        states.append(jnp.concatenate([evecs, sign * evecs[::-1]]) / math.sqrt(2.0))
-        energies.append(evals[: n_m // 2])
-    U = jnp.stack(states, axis=-1).reshape(n_grid, n_m)
+    energies, U = quadrature.parity_eigh(H, n_m)
     x_powers = jnp.einsum("ja,kj,jb->kab", U, x ** np.arange(1, 5)[:, None], U)
-    return MatterBasis(jnp.stack(energies, axis=-1).ravel(), x_powers, U.T @ d1 @ U)
+    return MatterBasis(energies, x_powers, U.T @ d1 @ U)
 
 
 def double_well_cavity_spectrum(

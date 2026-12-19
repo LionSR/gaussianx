@@ -143,7 +143,7 @@ def compute_fig3(*, n_instances: int = 10_000) -> dict[str, np.ndarray]:
 
 def compute_fig4() -> dict[str, np.ndarray]:
     """Exact diagonalization of the chiral XY chain (delta > 0 ordering) with N_e = 2 * FIG4_CELLS spins."""
-    lanczos = {"m": 60, "max_restarts": 40, "tol": 1e-9}
+    lanczos = {"max_steps": 5000, "tol": 1e-9}
     xi_grid = np.linspace(0.1, 3.0, 59)
     mu_grid = np.linspace(0.0, 3.0, 301)
     diagram = twq.spin_chain_phase_diagram(FIG4_CELLS, xi_grid, mu_grid, **lanczos)

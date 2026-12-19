@@ -62,6 +62,7 @@ from gaussianx.experiment import (
     write_rows,
 )
 from gaussianx.minimizers import (
+    Minimum,
     minimize_gaussian_mixture,
     minimize_gaussian_sum,
     minimize_projected_gaussian_sum,
@@ -320,7 +321,7 @@ def _run_tv_ground_state(
                     seed=t.seed + 100 * M,
                 )
             )(prev_state)
-            pol = jax.jit(
+            sol = jax.jit(
                 lambda st: minimize_gaussian_sum(
                     H,
                     st,
@@ -330,9 +331,9 @@ def _run_tv_ground_state(
                     lr=0.2,
                 )
             )(fed.x)
-            state_opt = pol.x
-            E_opt = float(pol.value)
-            steps = int(fed.steps) + int(pol.steps)
+            state_opt = sol.x
+            E_opt = float(sol.value)
+            steps = int(fed.steps) + int(sol.steps)
 
         var_tot = float(jax.jit(lambda s: contraction.energy_variance(H, s))(state_opt))
         var_tot = max(var_tot, 0.0)
@@ -348,6 +349,8 @@ def _run_tv_ground_state(
             "var_per_site": var_tot / L,
             "effective_rank": eff_rank,
             "steps": steps,
+            "residual": float(sol.gradient),
+            "converged": bool(sol.converged),
             "wall_s": wall,
         }
         return metrics, {"coeffs": np.asarray(state_opt.coeffs)}, state_opt
@@ -377,7 +380,7 @@ def _get_thermal_opt_fn(L: int, V: float, M: int, objective: str, tol: float, ma
         H, _ = _build_tv_hamiltonian(L, V)
 
         @jax.jit
-        def _opt(init_mix: GaussianMixture, T_arr: jax.Array):
+        def _opt(init_mix: GaussianMixture, T_arr: jax.Array) -> Minimum:
             return minimize_gaussian_mixture(
                 H, init_mix, T_arr, objective=objective, tol=tol, max_steps=max_steps, lr=0.25
             )
@@ -472,6 +475,8 @@ def _run_tv_thermal(
             "E_gibbs_per_site": ref["E_gibbs"] / L,
             "S_vn_ed": ref["S_vn_ed"],
             "steps": int(sol_best.steps),
+            "residual": float(sol_best.gradient),
+            "converged": bool(sol_best.converged),
             "wall_s": wall,
         }
         return metrics, {"probabilities": np.asarray(mix_opt.probabilities)}, mix_opt
@@ -645,7 +650,7 @@ def _run_hubbard_2d(
                 init_p = GaussianSum.from_branches(
                     jnp.array([1.0], dtype=jnp.float64), [uhf_branch]
                 )
-                sol1 = jax.jit(
+                sol = jax.jit(
                     lambda st: minimize_projected_gaussian_sum(
                         H,
                         st,
@@ -657,13 +662,13 @@ def _run_hubbard_2d(
                         lr=0.2,
                     )
                 )(init_p)
-                proj_opt = project_translation(sol1.x.branch(0), lat, k_index=0)
-                E_opt = float(sol1.value)
+                proj_opt = project_translation(sol.x.branch(0), lat, k_index=0)
+                E_opt = float(sol.value)
                 var_tot = max(
                     float(jax.jit(lambda p: contraction.energy_variance(H, p))(proj_opt)), 0.0
                 )
-                state_opt = GaussianSum(coeffs=jnp.real(sol1.x.coeffs), branches=sol1.x.branches)
-                steps = int(sol1.steps)
+                state_opt = GaussianSum(coeffs=jnp.real(sol.x.coeffs), branches=sol.x.branches)
+                steps = int(sol.steps)
             else:
                 assert prev_state is not None
                 existing = [prev_state.branch(i) for i in range(prev_state.n_branches)]
@@ -684,7 +689,7 @@ def _run_hubbard_2d(
                 init_p = GaussianSum.from_branches(
                     jnp.ones((M,), dtype=jnp.float64), existing + extra
                 )
-                sol_v = jax.jit(
+                sol = jax.jit(
                     lambda st: minimize_projected_gaussian_sum(
                         H,
                         st,
@@ -696,8 +701,8 @@ def _run_hubbard_2d(
                         lr=0.2,
                     )
                 )(init_p)
-                state_opt = GaussianSum(coeffs=jnp.real(sol_v.x.coeffs), branches=sol_v.x.branches)
-                E_opt = float(sol_v.value)
+                state_opt = GaussianSum(coeffs=jnp.real(sol.x.coeffs), branches=sol.x.branches)
+                E_opt = float(sol.value)
                 var_tot = max(
                     float(
                         jax.jit(
@@ -708,7 +713,7 @@ def _run_hubbard_2d(
                     ),
                     0.0,
                 )
-                steps = int(sol_v.steps)
+                steps = int(sol.steps)
 
         E_site = E_opt / N
         e_uhf_ref = E_site if uhf_energy_per_site is None else uhf_energy_per_site
@@ -728,6 +733,8 @@ def _run_hubbard_2d(
             "var_total": var_tot,
             "var_per_site": var_tot / N,
             "steps": steps,
+            "residual": float(sol.gradient),
+            "converged": bool(sol.converged),
             "wall_s": wall,
         }
         return metrics, {"coeffs": np.asarray(state_opt.coeffs)}, state_opt
@@ -791,6 +798,8 @@ def export_summary_csvs(runs_root: Path) -> tuple[list[dict], list[dict], list[d
                 "var_per_site",
                 "effective_rank",
                 "steps",
+                "residual",
+                "converged",
                 "wall_s",
             ],
             extras="ignore",
@@ -817,6 +826,8 @@ def export_summary_csvs(runs_root: Path) -> tuple[list[dict], list[dict], list[d
                 "F2_opt_ed_per_site",
                 "F2_gibbs_per_site",
                 "steps",
+                "residual",
+                "converged",
                 "wall_s",
             ],
             extras="ignore",
@@ -840,6 +851,8 @@ def export_summary_csvs(runs_root: Path) -> tuple[list[dict], list[dict], list[d
                 "var_per_site",
                 "ed_source",
                 "steps",
+                "residual",
+                "converged",
                 "wall_s",
             ],
             extras="ignore",

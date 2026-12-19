@@ -28,10 +28,10 @@ jobs:
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/configure-pages@v5
       - run: .venv/bin/mkdocs build --strict
-      - name: Check contribution drafts offline
+      - name: Check benchmark navigation and contribution drafts offline
         run: >-
           uv run --no-project --python 3.14 --with playwright==1.55.0 --with pyyaml
-          python docs/scripts/check_queue_form.py site
+          python docs/scripts/check_benchmark_site.py site
       - name: Render light and dark PNGs for the media pack
         run: >-
           uv run --no-project --python 3.14 --with playwright==1.55.0

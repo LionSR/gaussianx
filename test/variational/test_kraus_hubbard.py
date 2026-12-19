@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import functools
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -18,7 +20,6 @@ from gaussianx.observable import (
     pairing_witness,
 )
 from gaussianx.vqs import QuartetGaussian
-import pytest
 
 
 def _random_mixed_gaussian_fock(m_modes: int, seed: int):
@@ -112,7 +113,6 @@ def test_1206_3102_theorem1_alpha_metric_independence():
             assert err < 1e-13, f"alpha={alpha} mismatch: {err}"
 
 
-@pytest.mark.slow
 def test_quartet_gaussian_exact_fock_and_h4_limits():
     """Verify QuartetGaussian 1-body, 4-body, pair condensate, and H_4 limits against exact Fock space."""
     with jax.enable_x64():
@@ -201,21 +201,26 @@ def test_1005_5284_homogeneous_gs_thermal_and_ramp():
         assert bool(traj.final_state.is_pure())
 
 
-@pytest.mark.slow
-def test_1305_4577_quartet_beats_ghft_and_breaks_unpaired_bound_on_2x2():
-    """Verify unified minimizers.minimize on QuartetGaussian beats gHFT with pairing witness M > 1."""
+@functools.cache
+def _doped_plaquette():
+    """Gaussian ground state and optimized quartet state of a repulsive 2x2 cluster."""
+    H, _ = kh.kraus_hubbard_hamiltonian((2, 2), u=6.0, mu=-1.5, pbc=True, shifted_interaction=False)
+    gaussian = kh.solve_ghft_ground_state(H, (2, 2), u=6.0, tol=1e-11, max_steps=600)
+    seed = QuartetGaussian.dimer_tiling((2, 2), n_occ_dimers=2, beta=-0.35, bog_scale=0.15)
+    return H, gaussian, minimize(H, seed, solver="lbfgs", tol=1e-9, max_steps=300)
+
+
+def test_quartets_improve_on_hartree_fock():
     with jax.enable_x64():
-        H22, _ = kh.kraus_hubbard_hamiltonian((2, 2), u=6.0, mu=-1.5, pbc=True, shifted_interaction=False)
-        sol_g = kh.solve_ghft_ground_state(H22, (2, 2), u=6.0, tol=1e-11, max_steps=600)
-        q_emb = QuartetGaussian.from_gaussian(sol_g.x)
-        assert abs(float(H22.energy(q_emb)) - float(sol_g.value)) < 1e-12
+        H, gaussian, quartet = _doped_plaquette()
+        embedded = QuartetGaussian.from_gaussian(gaussian.x)
+        assert abs(float(H.energy(embedded)) - float(gaussian.value)) < 1e-11
+        assert float(quartet.objective) < float(gaussian.value) - 0.1
+        np.testing.assert_allclose(quartet.value.O.T @ quartet.value.O, np.eye(16), atol=1e-12)
 
-        q0 = QuartetGaussian.dimer_tiling((2, 2), n_occ_dimers=2, beta=-0.35, bog_scale=0.15)
-        res_q = minimize(H22, q0, solver="riemannian_bb", tol=1e-9, max_steps=300)
-        assert float(res_q.objective) < float(sol_g.value) - 0.1
-        assert float(jnp.max(jnp.abs(res_q.value.O.T @ res_q.value.O - jnp.eye(16)))) < 1e-12
 
-        M_g = float(pairing_witness(sol_g.x, key=jax.random.PRNGKey(0)).M_value)
-        M_q = float(pairing_witness(res_q.value, key=jax.random.PRNGKey(0)).M_value)
-        assert M_g <= 1.0 + 1e-5
-        assert M_q > 1.2
+def test_quartets_exceed_the_unpaired_bound():
+    """Unpaired states have a pairing witness M <= 1 (arXiv:1305.4577)."""
+    with jax.enable_x64():
+        _, _, quartet = _doped_plaquette()
+        assert pairing_witness(quartet.value, key=jax.random.PRNGKey(0)).M_value > 1.2

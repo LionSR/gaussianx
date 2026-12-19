@@ -108,7 +108,6 @@ def _best_pairing_witness(state: QuartetGaussian | FermionGaussian, seeds: tuple
             key=None if s == 0 else jax.random.PRNGKey(s),
             tol=1e-7,
             max_steps=220,
-            alpha0=0.5,
         )
         best = max(best, float(res.M_value))
     return best
@@ -124,7 +123,7 @@ def compute_corr6_only() -> dict[str, np.ndarray]:
         SHAPE, n_occ_dimers=ref_N // 2, beta=beta_init, empty_beta=0.05, bog_scale=0.0
     )
     sol_q_fixed = kh.optimize_quartet_hubbard(
-        H, q_fixed, tol=1e-7, max_steps=2200, alpha0=0.25, history=10, alpha_max=10.0
+        H, q_fixed, tol=1e-7, max_steps=2200
     )
     C_y, A_y, S_k = sol_q_fixed.x.spin_correlations_from_origin(SHAPE, origin=0)
     corr_6 = {
@@ -177,14 +176,14 @@ def run_table1_10x10() -> tuple[list[dict[str, float]], dict[str, np.ndarray]]:
             SHAPE, n_occ_dimers=ref_N // 2, beta=beta_init, empty_beta=0.05, bog_scale=0.0
         )
         sol_q_fixed = kh.optimize_quartet_hubbard(
-            H, q_fixed, tol=1e-7, max_steps=2200, alpha0=0.25, history=10, alpha_max=10.0
+            H, q_fixed, tol=1e-7, max_steps=2200
         )
         q_bog = QuartetGaussian.dimer_tiling(
             SHAPE, n_occ_dimers=ref_N // 2, beta=beta_init, empty_beta=0.05,
             bog_scale=0.35, key=jax.random.PRNGKey(100 + idx_pt),
         )
         sol_q_bog = kh.optimize_quartet_hubbard(
-            H, q_bog, tol=1e-7, max_steps=2200, alpha0=0.25, history=10, alpha_max=10.0
+            H, q_bog, tol=1e-7, max_steps=2200
         )
 
         best_sol = sol_q_bog if float(sol_q_bog.value) < float(sol_q_fixed.value) else sol_q_fixed
