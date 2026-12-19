@@ -648,7 +648,7 @@ def solve_waveguide_qed_ground(
             return ev_x[0] + zp
 
         sol = minimizers.lbfgs(_polaron_energy, xi_n, gtol=1e-11, max_steps=100)
-        xi_n = sol.x
+        xi_n = sol.value
         inv_2m_opt = (
             0.5 / params.mass
             - 2.0 * jnp.sum(zeta_n * xi_n)

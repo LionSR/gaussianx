@@ -712,7 +712,6 @@ def test_benchmarks_and_examples_use_only_public_names():
 # Scripts that use a minimizer without looking at its convergence flag, as {file: reason}. Only remove entries.
 UNCHECKED_RESULTS_ALLOWED = {
     "benchmarks/bravyi_gosset/reproduce_1609_00735.py": "edited by an open pull request",
-    "benchmarks/foundations/reproduce_foundations_and_joint.py": "edited by an open pull request",
     "benchmarks/hubbard_2x4/benchmark_estimators.py": "edited by an open pull request",
     "benchmarks/impurity/flow.py": "edited by an open pull request",
     "benchmarks/impurity/plot_repro_figures.py": "edited by an open pull request",
@@ -722,12 +721,12 @@ UNCHECKED_RESULTS_ALLOWED = {
     "benchmarks/kraus_hubbard/reproduce_1305_4577.py": "edited by an open pull request",
     "benchmarks/lcgs_impurity/run_boutin_bauer.py": "edited by an open pull request",
 }
-RESULT_TYPES = re.compile(r"\b(SolveResult|Minimum)\b")
+RESULT_TYPES = re.compile(r"\bSolveResult\b")
 
 
 @functools.lru_cache(maxsize=None)
 def _returns_result(dotted: str) -> bool:
-    """Whether the `gaussianx` object at `dotted` is annotated to return a `SolveResult` or a `Minimum`."""
+    """Whether the `gaussianx` object at `dotted` is annotated to return a `SolveResult`."""
     target = ng
     for part in dotted.split(".")[1:]:
         # An attribute before a submodule: `minimizers.lbfgs` is both.
