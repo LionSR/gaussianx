@@ -36,7 +36,7 @@ from .sectors import (
 )
 
 
-def _lattice_maps(lattice: PeriodicLattice, full_group: bool) -> np.ndarray:
+def _lattice_maps(lattice: PeriodicLattice) -> np.ndarray:
     """Return space-group preimages in gaussianx site order, with translations first."""
     nk = _require_netket()
     extent = np.array([_signed_order(p) for p in lattice.pos_neighbors.T])
@@ -57,9 +57,7 @@ def _lattice_maps(lattice: PeriodicLattice, full_group: bool) -> np.ndarray:
     # The row for translation by a sends site a to the origin.
     shifts = shifts[np.argsort(np.argmin(shifts, axis=1))]
     inversion = shifts[:, 0]
-    if not full_group:
-        maps = inversion[shifts]
-    elif grid is not None:
+    if grid is not None:
         maps = np.argsort(ids)[grid.space_group().to_array()[:, ids]]
     else:
         # On very small quotients a bond permutation need not act linearly on
@@ -219,7 +217,6 @@ def plan(
     *,
     n_particles: tuple[int, int],
     lattice: PeriodicLattice,
-    full_group: bool = False,
     unique_ground: bool = False,
     rtol: float = 1e-12,
 ) -> tuple[SymmetrySector, ...]:
@@ -233,9 +230,6 @@ def plan(
         Fixed $(N_\downarrow,N_\uparrow)$, in this order.
     lattice : PeriodicLattice
         Chain or periodic square lattice, including tilted supercells.
-    full_group : bool
-        Use all surviving geometric symmetries. The default tests translations,
-        inversion and spin exchange only.
     unique_ground : bool
         A unique ground state spans a one-dimensional representation. Keep only
         even-spin blocks of multiplicity one. This requires the unique-singlet
@@ -286,7 +280,7 @@ def plan(
         raise ValueError(f"Invalid spin populations {n_particles} for {n} sites.")
     if not np.isfinite(rtol) or rtol < 0:
         raise ValueError("rtol must be finite and nonnegative.")
-    maps, translations, defect, relative = _invariant_maps(H_eff, _lattice_maps(lattice, full_group), rtol)
+    maps, translations, defect, relative = _invariant_maps(H_eff, _lattice_maps(lattice), rtol)
     if unique_ground and not _ground_state_is_singlet(H_eff, *n_particles):
         raise ValueError("The sufficient conditions for a unique singlet ground state are not satisfied.")
     sectors = (

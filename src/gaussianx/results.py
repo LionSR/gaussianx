@@ -11,6 +11,10 @@ from jax import Array
 from ._compat import replace
 
 
+class NotConverged(RuntimeError):
+    """Raised by `SolveResult.checked` for a solve that did not converge."""
+
+
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class SolveResult:
@@ -42,7 +46,7 @@ class SolveResult:
     aux: Any = None
 
     def checked(self) -> "SolveResult":
-        """Return this result with Python `residual` and `steps`, or raise `RuntimeError` if it did not converge.
+        """Return this result with Python `residual` and `steps`, or raise `NotConverged` if it did not converge.
 
         The message quotes the residual and every scalar entry of a dictionary `aux`.
         A batched result raises unless every entry converged.
@@ -55,7 +59,7 @@ class SolveResult:
             aux = self.aux if isinstance(self.aux, dict) else {}
             scalars = {k: v for k, v in aux.items() if jnp.ndim(v) == 0}
             detail = {"residual": residual, **jax.device_get(scalars)}
-            raise RuntimeError(
+            raise NotConverged(
                 f"Not converged after {steps} steps: "
                 + ", ".join(f"{k}={v}" for k, v in detail.items())
             )

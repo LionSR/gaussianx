@@ -8,6 +8,8 @@ import jax.numpy as jnp
 from jax import Array
 
 from ... import driver, minimizers
+from ..._compat import replace
+from ...results import SolveResult
 from ...gaussian import fermions
 from ...vqs import FermionGaussian
 from .anderson import AndersonParityHamiltonian
@@ -42,8 +44,7 @@ def solve_parity_ground(
     max_steps: int = 4000,
     retract_every: int = 200,
     method: str = "lbfgs",
-    raise_on_unconverged: bool = False,
-) -> driver.StationaryPoint:
+) -> SolveResult:
     r"""Relax `init` to a variational ground state of `H` via gaussianx imaginary-time TDVP.
 
     By default `"lbfgs"` uses connected Cayley rotations, preserving purity
@@ -53,6 +54,10 @@ def solve_parity_ground(
     When both `H` and `init` are purely real, uses a real-frame proxy (`float64`) so
     every step stays strictly block-off-diagonal in Majorana coordinates, unlocking
     the exact $O(m^3)$ SVD fast path and real BLAS GEMMs.
+
+    Returns an unchecked `SolveResult` whose `value` is the relaxed state and whose
+    `converged` flag records `residual <= tol`; call `checked()` to raise otherwise.
+    `"lbfgs"` also records the energy as `objective`.
     """
     if isinstance(H, D4SCKondoHamiltonian):
         return solve_d4_ground(
@@ -60,7 +65,6 @@ def solve_parity_ground(
             init,
             tol=tol,
             max_steps=max_steps,
-            raise_on_unconverged=raise_on_unconverged,
         )
 
     is_real_problem = not jnp.iscomplexobj(init.Gamma_f) and not any(
@@ -71,13 +75,8 @@ def solve_parity_ground(
 
     if method == "lbfgs":
         res = minimizers.minimize(H_run, state, tol=tol, max_steps=max_steps)
-        sp = driver.StationaryPoint(res.value, int(res.steps), float(res.residual))
-        if raise_on_unconverged and sp.residual > tol:
-            raise RuntimeError(
-                f"solve_parity_ground(lbfgs) did not reach tol={tol:.3g} in {sp.steps} steps "
-                f"(residual={sp.residual:.3g})."
-            )
-        return sp
+        steps, residual = int(res.steps), float(res.residual)
+        return replace(res, steps=steps, residual=residual, converged=residual <= tol)
 
     if method != "rk4":
         raise ValueError(f"Unknown method {method!r}; expected 'lbfgs' or 'rk4'.")
@@ -97,13 +96,7 @@ def solve_parity_ground(
     if ret_period == 0:
         res_state = project_pure_fermion(res_state)
     steps, residual = jax.device_get((steps, residual))
-    steps_i, res_f = int(steps), float(residual)
-    if raise_on_unconverged and res_f > tol:
-        raise RuntimeError(
-            f"solve_parity_ground did not reach tol={tol:.3g} in {steps_i} steps "
-            f"(residual={res_f:.3g})."
-        )
-    return driver.StationaryPoint(res_state, steps_i, res_f)
+    return SolveResult(res_state, float(residual), int(steps), bool(residual <= tol))
 
 
 def evolve_parity_quench[O](

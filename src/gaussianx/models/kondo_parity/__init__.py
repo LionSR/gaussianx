@@ -13,7 +13,7 @@ parity seeds, and TDVP ground-state / quench drivers built on gaussianx's root-f
 - **Lattice builders:** `folded_kondo_chain`, `sc_kondo_chain`, `sc_kondo_two_leads`,
   `sc_kondo_square_2d`, `two_lead_kondo_chain`, and `anderson_chain`.
 - **Solvers, seeds & analysis:** `kondo_singlet_seed`, `kondo_fermi_sea_seed`,
-  `two_impurity_kondo_seed`, `bcs_parity_seeds`, `anderson_seed`,
+  `two_impurity_kondo_seed`, `bcs_gap_profile`, `bcs_parity_seeds`, `anderson_seed`,
   `solve_parity_ground`, `evolve_parity_quench`, `bethe_ansatz_magnetization`
   (`1802.03861` Eq. 48), `yosida_anisotropic_energy_and_m`, `extract_kondo_length`,
   `harmonic_dc_ac`, and `differential_conductance`.
@@ -60,6 +60,7 @@ from .kondo import (
 )
 from .seeds import (
     anderson_seed,
+    bcs_gap_profile,
     bcs_parity_seeds,
     kondo_fermi_sea_seed,
     kondo_singlet_seed,
@@ -80,6 +81,7 @@ __all__ = [
     "TwoImpurityKondoHamiltonian",
     "anderson_chain",
     "anderson_seed",
+    "bcs_gap_profile",
     "bcs_parity_seeds",
     "bethe_ansatz_magnetization",
     "build_d4_square_geometry",
