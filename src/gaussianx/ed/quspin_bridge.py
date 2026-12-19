@@ -650,6 +650,24 @@ def build_quspin_basis(
     return qs_basis.spin_basis_general(eff_sites, **kwargs)
 
 
+def basis_occupations(basis: Any) -> np.ndarray:
+    r"""Return the bit of every site in every state of a QuSpin basis with two states per site.
+
+    The result has shape `(basis.Ns, n_columns)` and integer entries 0 or 1. For a spin-1/2 or
+    spinless fermion basis the columns are the sites. A spinful fermion basis has $2N$ columns
+    in gaussianx order, all $\downarrow$ sites before all $\uparrow$ sites, although QuSpin
+    stores the $\uparrow$ bits first. Each state integer has its first site in the highest bit.
+    """
+    if int(basis.sps) != 2:
+        raise ValueError(f"Expected two states per site, got {basis.sps}.")
+    # `basis.N` counts bits, which is 2N for a spinful basis.
+    bits = (np.asarray(basis.states)[:, None] >> np.arange(int(basis.N) - 1, -1, -1)) & 1
+    if type(basis).__name__ == "spinful_fermion_basis_general":
+        up, down = np.split(bits, 2, axis=1)
+        bits = np.concatenate((down, up), axis=1)
+    return bits
+
+
 def to_quspin_hamiltonian(
     op: Any,
     *,
@@ -1417,6 +1435,7 @@ __all__ = [
     "QuSpinOperatorSpec",
     "SectorEnergy",
     "SectorState",
+    "basis_occupations",
     "build_quspin_basis",
     "operator_sum_to_quspin_spec",
     "operator_sum_to_quspin_static",

@@ -158,7 +158,7 @@ def exact_thermal_ed_qsk(
     J_mat: np.ndarray, h_z: np.ndarray, g: float, T_list: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Exact thermal `(F_ed, S_ed, chi_ed)` for all temperatures from the full QuSpin spectrum (small N)."""
-    from gaussianx.ed import to_quspin_hamiltonian
+    from gaussianx.ed import basis_occupations, to_quspin_hamiltonian
 
     N = J_mat.shape[0]
     with jax.enable_x64():
@@ -166,8 +166,8 @@ def exact_thermal_ed_qsk(
     evals, evecs = np.linalg.eigh(H.toarray())
     e0 = evals[0]
     evecs_sq = np.abs(evecs) ** 2
-    # sigma^z of every basis state; chi_sg sums over all sites, so the bit order is immaterial.
-    sigma_z = 1.0 - 2.0 * ((H.basis.states[:, None] >> np.arange(N)) & 1)
+    # sigma^z of every basis state; chi_sg sums over all sites, so the sign convention is immaterial.
+    sigma_z = 1.0 - 2.0 * basis_occupations(H.basis)
 
     F_out = np.empty(len(T_list), dtype=np.float64)
     S_out = np.empty(len(T_list), dtype=np.float64)
@@ -611,7 +611,7 @@ def transverse_ising_extremes(J_mat: np.ndarray, h_z: np.ndarray, g: float, tol:
     energy is the larger of the two sectors. Otherwise the full basis is used. ARPACK raises
     if it does not converge.
     """
-    from gaussianx.ed import quspin_ground_state, to_quspin_hamiltonian
+    from gaussianx.ed import basis_occupations, quspin_ground_state, to_quspin_hamiltonian
 
     N = J_mat.shape[0]
     with jax.enable_x64():  # the bridge returns JAX arrays, which would otherwise be float32
@@ -629,7 +629,7 @@ def transverse_ising_extremes(J_mat: np.ndarray, h_z: np.ndarray, g: float, tol:
         # sigma^z_n sigma^z_m and sigma^x_n commute with the spin flip, so both are evaluated in
         # the basis of the solve; chi_sg and M_x sum over all sites, so the bit order is immaterial.
         basis = hams[0].basis
-        sigma_z = 1.0 - 2.0 * ((basis.states[:, None] >> np.arange(N)) & 1)  # (states, N)
+        sigma_z = 1.0 - 2.0 * basis_occupations(basis)  # (states, N)
         C_zz = (sigma_z.T * np.abs(psi) ** 2) @ sigma_z
         sum_x = to_quspin_hamiltonian(SpinHamiltonian.transverse_ising(np.zeros((N, N)), -1.0), basis=basis)
         chi = float(qsk.spin_glass_susceptibility(C_zz))
