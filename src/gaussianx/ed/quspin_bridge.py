@@ -608,6 +608,7 @@ def build_quspin_basis(
                 eff_sites,
                 Nf=nf_qs,
                 double_occupancy=double_occupancy,
+                block_order=list(sym_blocks),
                 **sym_blocks,
             )
 
@@ -825,7 +826,7 @@ class SectorState:
     energies : tuple[SectorEnergy, ...]
         Lowest energy of every sector that was solved, in increasing order.
     degenerate : bool
-        True when another of the solved sectors, or one related by inversion, has the same
+        True when another of the solved sectors, or a symmetry-related row, has the same
         lowest energy. Correlations that are not invariant under the symmetry then depend on
         which of the states is used. A degeneracy inside one sector is not detected.
     """
@@ -850,9 +851,12 @@ class _SectorOperators:
 
     def __init__(self, n_sites: int, n_dn: int, n_up: int, sector: SymmetrySector) -> None:
         self.n_sites, self.sector = n_sites, sector
+        self.group = sector.site_group(n_sites)
+        if sector.flips_spin and n_dn != n_up:
+            raise ValueError("Spin exchange requires equal spin populations.")
         with warnings.catch_warnings():
-            # Inversion does not commute with translations. At 2k = 0, where it is used, the
-            # characters still form a representation, which QuSpin asks the caller to ensure.
+            # site_group has checked the ordered products and character relations,
+            # including for generators that do not commute.
             warnings.filterwarnings("ignore", message="using non-commuting symmetries")
             self.basis = build_quspin_basis(
                 kind="fermion",
@@ -861,7 +865,11 @@ class _SectorOperators:
                 n_particles=(n_dn, n_up),
                 blocks={f"g{i}": block for i, block in enumerate(sector.blocks)} or None,
             )
-        self.group = sector.site_group(n_sites)
+        if sector.dimension is not None and sector.dimension != self.dimension:
+            raise ValueError(
+                f"Sector {sector.name!r} has dimension {self.dimension} in QuSpin, "
+                f"expected {sector.dimension} from its character."
+            )
         # (i, j) and (j, i) get the labels of their orbits under the site permutations
         self.orbit = (self.group[:, :, None] * n_sites + self.group[:, None, :]).min(axis=0)
         self.pair = np.minimum(self.orbit, self.orbit.T)
@@ -888,8 +896,8 @@ class _SectorOperators:
         V = np.asarray(H_eff.V_nn, dtype=np.float64)
         V = 0.5 * (V + V.T)
         arrays = {
-            "t": t,
-            "V": V,
+            "t": t - np.diag(np.diag(t)),
+            "V": V - np.diag(np.diag(V)),
             "U": np.diag(np.asarray(H_eff.U_vec, dtype=np.float64) + np.diag(V)),
             "h": np.diag(np.asarray(H_eff.h_n, dtype=np.float64) + np.real(np.diag(t)) + 0.5 * np.diag(V)),
         }
@@ -899,7 +907,7 @@ class _SectorOperators:
                 raise ValueError(
                     f"Sector {self.sector.name!r} uses a symmetry that the coupling {name} lacks (defect {defect:.1e})."
                 )
-        hop = np.where(np.eye(self.n_sites, dtype=bool), 0.0, t)
+        hop = arrays["t"]
         return arrays | {"t": np.real(hop), "j": np.imag(hop)}
 
     def _make_terms(self) -> dict[str, _Term]:
@@ -1005,11 +1013,12 @@ class _SectorOperators:
 
     def ground(self, H_eff: EffectiveHubbardHamiltonian, *, tol: float, v0: Any, config: QuSpinEDConfig):
         """Return the lowest energy without the constant, and its state; raise if ARPACK does not converge."""
+        from scipy.linalg import eigh
         from scipy.sparse.linalg import eigsh
 
         operator, pars = self.hamiltonian(H_eff)
         if self.dimension <= config.dense_threshold:
-            evals, evecs = np.linalg.eigh(np.asarray(operator.toarray(pars)))
+            evals, evecs = eigh(operator.toarray(pars), subset_by_index=(0, 0))
             return float(evals[0]), evecs[:, 0]
         if v0 is None:
             v0 = np.random.default_rng(config.seed).normal(size=self.dimension)
@@ -1064,10 +1073,14 @@ def _ground_state_is_singlet(H_eff: EffectiveHubbardHamiltonian, n_dn: int, n_up
     N = H_eff.n_sites
     t = np.asarray(H_eff.t_mat)
     hop = t - np.diag(np.diag(t))
-    if not 2 * n_dn == 2 * n_up == N or np.any(np.imag(hop) != 0):
+    if not 2 * n_dn == 2 * n_up == N or np.any(np.imag(t) != 0) or not np.array_equal(t, t.T):
         return False
-    # the bipartite double cover of a connected graph is disconnected exactly when the graph is bipartite
-    count, label = connected_components(np.kron([[0, 1], [1, 0]], hop != 0))
+    # Two disconnected nonbipartite components also give a double cover with
+    # two components. Check connectivity before using the bipartiteness test.
+    edges = hop != 0
+    if connected_components(edges, return_labels=False) != 1:
+        return False
+    count, label = connected_components(np.kron([[0, 1], [1, 0]], edges))
     if count != 2 or 2 * np.count_nonzero(label[:N] == label[0]) != N:
         return False
     V = np.asarray(H_eff.V_nn, dtype=np.float64)
@@ -1088,7 +1101,7 @@ class QuSpinEDBackend:
         spin, so the ground state of a given particle number is found at the smallest
         $|N_\uparrow - N_\downarrow|$.
     sectors : sequence of SymmetrySector, optional
-        Symmetry sectors to diagonalize, usually `lattice_sectors(lattice, n_dn, n_up)`. Every
+        Symmetry sectors to diagonalize, from `lattice_sectors` or `symmetry.plan`. Every
         `solve_ground` solves all of them and returns the lowest state with all energies. Pass a
         single sector when the others are solved in separate jobs. By default the full space is used.
     config : QuSpinEDConfig, optional
@@ -1148,6 +1161,8 @@ class QuSpinEDBackend:
         """
         del max_sweeps  # only tensor-network solvers sweep
         singlet = _ground_state_is_singlet(H_eff, self.n_dn, self.n_up)
+        if not singlet and any(s.requires_singlet for s in self.sectors):
+            raise ValueError("The unique singlet criterion no longer holds. Recompute the symmetry sectors.")
         found: list[SectorEnergy] = []
         states: list[np.ndarray] = []
         for sector in self.sectors:

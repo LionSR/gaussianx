@@ -15,7 +15,7 @@ Choosing between `gaussianx.fock` and `gaussianx.ed`:
   - **QuSpin** (`uv pip install -e '.[quspin]'`): `operator_sum_to_quspin_static`,
     `to_quspin_hamiltonian`, `quspin_ground_state`, and `QuSpinEDBackend`
     (`MatterBackend` protocol), which solves the symmetry sectors listed by
-    `lattice_sectors`:
+    `lattice_sectors` or the coupling-dependent `plan`, which also requires NetKet.
 
     ```python
     sectors = lattice_sectors(lattice, n_dn, n_up)
@@ -56,6 +56,7 @@ from .quspin_bridge import (
     to_quspin_hamiltonian,
 )
 from .sectors import SymmetrySector, lattice_sectors
+from .symmetry import plan
 
 
 def has_netket() -> bool:
@@ -87,6 +88,7 @@ __all__ = [
     "operator_sum_to_netket_terms",
     "operator_sum_to_quspin_spec",
     "operator_sum_to_quspin_static",
+    "plan",
     "quspin_ground_state",
     "to_netket_operator",
     "to_quspin_hamiltonian",
