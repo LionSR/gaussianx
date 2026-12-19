@@ -302,7 +302,7 @@ content:
         image: wang_2020_ngsed/repro_1910_fig2.webp
         alt: gaussianx 1910.01792 Fig. 2
       result: |-
-        `gaussianx` runs alternating Lanczos and phonon updates on the 8-site tilted periodic cluster ($\lambda = 2, \omega = 5t$), starting from the bare Hubbard state ($k = 0$). Energy per site converges monotonically within 5 outer steps to $E/N = -2.448\,t$ ($u = 10$), $-2.719\,t$ ($u = 5$), and $-4.461\,t$ ($u = 0$). Published $4 \times 4$ values are $\approx -2.52, -3.00, -4.55\,t$. At $u = 10$, spin order dominates: $S(\pi,\pi) = 3.57$ vs. $N(\pi,\pi) = 0.13$. At $u = 0$, charge order reaches $N(\pi,\pi) = 6.38$ vs. $S(\pi,\pi) = 0.17$.
+        `gaussianx` runs alternating Lanczos and phonon updates on the 8-site tilted periodic cluster ($\lambda = 2, \omega = 5t$), starting from the bare Hubbard state ($k = 0$). Energy per site converges monotonically within 5 outer steps to $E/N = -2.448\,t$ ($u = 10$), $-2.720\,t$ ($u = 5$), and $-4.461\,t$ ($u = 0$). Published $4 \times 4$ values are $\approx -2.52, -3.00, -4.55\,t$. At $u = 10$, spin order dominates: $S(\pi,\pi) = 3.57$ vs. $N(\pi,\pi) = 0.13$. At $u = 0$, charge order reaches $N(\pi,\pi) = 6.38$ vs. $S(\pi,\pi) = 0.17$.
 
   - section: arXiv:1910.01792 Fig. 3 — Pure Holstein ($u = 0$) Structure Factor and Energy vs. $\lambda$
 
