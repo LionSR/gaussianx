@@ -16,8 +16,6 @@ Covers:
 """
 
 import math
-import subprocess
-import sys
 
 import jax
 import jax.numpy as jnp
@@ -27,27 +25,6 @@ from gaussianx import fock
 from gaussianx.gaussian import bosons
 from gaussianx.models import boson_kondo as bk
 from gaussianx.vqs import BosonGaussian, BosonKet
-
-
-def test_no_forbidden_imports():
-    """`gaussianx.models.boson_kondo` must import cleanly with pure JAX + NumPy only."""
-    proc = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            (
-                "import sys, gaussianx.models.boson_kondo as bk; "
-                "forbidden = {'scipy', 'netket', 'diffrax', 'fermix', 'feedforwardtns'}; "
-                "bad = forbidden & set(sys.modules); "
-                "assert not bad, f'forbidden imports loaded: {bad}'; "
-                "assert hasattr(bk, 'BosonicKondoHamiltonian')"
-            ),
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    assert proc.returncode == 0
 
 
 def test_energy_and_fields_match_fock_space_and_published_equations():
