@@ -1365,7 +1365,10 @@ class GaussianFPEPS(VariationalState):
         scale = 1.0 if units == "nats" else 1.0 / math.log(2.0)
         S_vN = scale * 0.5 * jnp.sum(h_ev)
         # Zero Renyi entropy: each non-pure Dirac mode (2 non-pure Majorana eigenvalues) adds ln(2).
-        n_nonpure_maj = jnp.sum(jnp.abs(ev_eff) < (1.0 - 1e-6))
+        # Exactly pure modes are already pinned to ±1 above; near k_y = 0 the others approach
+        # purity as 1 - |ev| ~ k_y^2 / 2, about 1e-6 at N_v = 4600, so the rank needs a
+        # tolerance near roundoff rather than the D_N purity threshold.
+        n_nonpure_maj = jnp.sum(jnp.abs(ev_eff) < (1.0 - 1e-12))
         S_0 = scale * 0.5 * n_nonpure_maj * math.log(2.0)
 
         return {

@@ -212,6 +212,9 @@ def test_wahl_1405_symmetry_classes_edge_modes_entropy_and_phases():
         assert abs(float(s16["S_vN"]) / 16.0 - 0.49401) < 5e-4
         np.testing.assert_allclose(float(s8["S_0"]), 7.0 * math.log(2.0), atol=1e-12)
         np.testing.assert_allclose(float(s16["S_0"]), 15.0 * math.log(2.0), atol=1e-12)
+        # Near-pure modes at k_y = ±2π/N_v (1 - |ev| ≈ 9e-7 at N_v = 4600) still count in the rank.
+        s4600 = st_sc.cylinder_entanglement_spectrum(4600, n_doublings=18, bc_y="PBC")
+        np.testing.assert_allclose(float(s4600["S_0"]), 4599.0 * math.log(2.0), atol=1e-9)
         _, S_peschel = st_sc.peschel_cylinder_entanglement(32, 8, 16, bc_x="APBC", bc_y="PBC")
         np.testing.assert_allclose(float(s8["S_vN"]), float(S_peschel), rtol=1e-5)
 

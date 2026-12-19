@@ -9,6 +9,7 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import optax
+from optax._src.linesearch import zoom_linesearch
 
 from .. import dynamics
 from ..geometry.tangent import real_chart
@@ -35,9 +36,49 @@ def lbfgs(fun, x0, *args, gtol: float, max_steps: int, memory: int = 10) -> Mini
     ).to_minimum()
 
 
+def lbfgs_screened(
+    fun, candidates, *args, n_starts: int, gtol: float, max_steps: int, memory: int = 10
+) -> Minimum:
+    """Global search for a few parameters: screen `candidates`, then run `lbfgs` from the best.
+
+    `fun` is evaluated on every row of `candidates` (shape `(n, d)`), `lbfgs` runs from
+    the `n_starts` rows of lowest value, and the run with the lowest finite value is
+    returned; `n_starts` is static, and with `n_starts` equal to the number of candidates
+    the screening is skipped. One evaluation per candidate costs far less than one L-BFGS
+    run per candidate, whose batch runs until its slowest member stops. Pure: usable
+    under jit and vmap. The result is a local minimum; the screening grid decides which basins
+    are seen.
+    """
+    starts = candidates
+    if n_starts < candidates.shape[0]:
+        values = jax.vmap(lambda x: fun(x, *args))(candidates)
+        _, lowest = jax.lax.top_k(-jnp.where(jnp.isfinite(values), values, jnp.inf), n_starts)
+        starts = candidates[lowest]
+    runs = jax.vmap(
+        lambda x0: lbfgs(fun, x0, *args, gtol=gtol, max_steps=max_steps, memory=memory)
+    )(starts)
+    best = jnp.argmin(jnp.where(jnp.isfinite(runs.value), runs.value, jnp.inf))
+    return jax.tree.map(lambda leaf: leaf[best], runs)
+
+
 def _lbfgs_impl(loss, x0, initial, gtol, max_steps, memory, zoom_steps, radius=None):
-    search = optax.scale_by_zoom_linesearch(zoom_steps, initial_guess_strategy="one")
-    optimizer = optax.lbfgs(memory_size=memory, linesearch=search)
+    directions = optax.lbfgs(memory_size=memory, linesearch=None)
+    start_search, advance_search, searching = zoom_linesearch(zoom_steps)
+    evaluate = jax.value_and_grad(loss)
+
+    def trial(search):
+        # Optax traces the objective in both phases of the search, bracketing and
+        # zooming, which differ only in the trial point. Advancing once with a
+        # value that always ends the search locates that point, so the program
+        # holds one evaluation, and a batch runs one per trial.
+        ended = jnp.full_like(search.value, -jnp.inf), optax.tree.zeros_like(search.grad)
+        located = advance_search(
+            search, value_and_grad_fn=lambda _: ended, fn_kwargs={}
+        )
+        found = evaluate(
+            optax.tree.add_scale(search.params, located.stepsize, search.updates)
+        )
+        return advance_search(search, value_and_grad_fn=lambda _: found, fn_kwargs={})
 
     def running(carry):
         steps, x, _, _, grad, _, active = carry
@@ -47,25 +88,27 @@ def _lbfgs_impl(loss, x0, initial, gtol, max_steps, memory, zoom_steps, radius=N
 
     def step(carry):
         steps, x, state, value, grad, evaluations, _ = carry
-        updates, moved = optimizer.update(
-            grad, state, x, value=value, grad=grad, value_fn=loss
+        updates, moved = directions.update(grad, state, x)
+        search = jax.lax.while_loop(
+            searching, trial, start_search(updates, x, value=value, grad=grad)
         )
-        info = optax.tree.get(moved, "info")
-        new_value = optax.tree.get(moved, "value")
-        new_grad = optax.tree.get(moved, "grad")
+        # A search that runs out of trials returns its best step of sufficient
+        # decrease, while `decrease_error` still describes the last trial.
         ok = (
-            (info.decrease_error == 0)
-            & jnp.isfinite(new_value)
-            & _tree_all_finite(new_grad)
+            ((search.decrease_error == 0) | (search.safe_stepsize > 0))
+            & jnp.isfinite(search.value)
+            & _tree_all_finite(search.grad)
         )
-        trial = optax.apply_updates(x, updates)
-        x, value, grad = optax.tree.where(
-            ok, (trial, new_value, new_grad), (x, value, grad)
+        accepted = (
+            optax.tree.add_scale(x, search.stepsize, updates),
+            moved,
+            search.value,
+            search.grad,
         )
-        evaluations += info.num_linesearch_steps
-        return steps + ok, x, moved, value, grad, evaluations, ok
+        x, state, value, grad = optax.tree.where(ok, accepted, (x, state, value, grad))
+        return steps + ok, x, state, value, grad, evaluations + search.count, ok
 
-    start = (0, x0, optimizer.init(x0), *initial, 0, jnp.isfinite(initial[0]))
+    start = (0, x0, directions.init(x0), *initial, 0, jnp.isfinite(initial[0]))
     steps, x, _, value, grad, evaluations, _ = jax.lax.while_loop(running, step, start)
     residual = dynamics.max_abs(grad)
     return SolveResult(

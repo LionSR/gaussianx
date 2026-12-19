@@ -31,7 +31,7 @@ from jax.scipy.linalg import expm
 from .. import dynamics, fock
 from ..gaussian import fermions, lindblad
 from ..lattice import PeriodicLattice, dispersion_cubic
-from ..minimizers import fermion_gibbs_fixed_point, minimize
+from ..minimizers import Minimum, fermion_gibbs_fixed_point, minimize
 from ..observable.mean_field import bcs_at_potential, thermal_gap
 from ..observable.pairing import (
     PairingWitnessResult,
@@ -212,7 +212,7 @@ def solve_ghft_ground_state(
     normal_only: bool = False,
     tol: float = 1.0e-9,
     max_steps: int = 800,
-):
+) -> Minimum:
     r"""Find the gHFT ground state of `H` by L-BFGS in Cayley coordinates.
 
     With `normal_only=True` the initial Slater determinant fixes the particle
@@ -417,7 +417,7 @@ def optimize_quartet_hubbard(
     tol: float = 1.0e-7,
     max_steps: int = 800,
     **solver_kwargs,
-):
+) -> Minimum:
     r"""Minimize `H.energy(QuartetGaussian)` using the unified Layer-3 `minimizers.minimize` interface.
 
     Returns a `Minimum(x, value, gradient, steps, converged)` whose `x` is the

@@ -59,7 +59,7 @@ method: |-
   The tests build the gauged state from fermionic mode operators on $2\times2$, $2\times4$, $4\times2$ and $3\times2$ cylinders and compare norms, Wilson loops, 't Hooft loops, meson strings and the horseshoe ratio with the row contraction to $10^{-12}$. At $L_1=4$ they compare the gap and the loop correlator with dense $1296\times1296$ transfer matrices.
 
 modules: |-
-  `gaussianx.models.gauged_gfpeps`, `gaussianx.vqs.GaussianFPEPS`, `gaussianx.geometry.krylov` (`lanczos_extremal_eigs`) · **Benchmark script:** [reproduce_1507_08837.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gauged_gfpeps/reproduce_1507_08837.py) · **Data and PDFs:** [benchmarks/gauged_gfpeps](https://github.com/LionSR/gaussianx/tree/main/benchmarks/gauged_gfpeps)
+  `gaussianx.models.gauged_gfpeps`, `gaussianx.vqs.GaussianFPEPS`, `gaussianx.geometry.krylov` (`eigsh`) · **Benchmark script:** [reproduce_1507_08837.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gauged_gfpeps/reproduce_1507_08837.py) · **Data and PDFs:** [benchmarks/gauged_gfpeps](https://github.com/LionSR/gaussianx/tree/main/benchmarks/gauged_gfpeps)
 
 compute: |-
   Double precision. A cylinder of circumference 8 needs boundary vectors of $6^8\approx1.7\times10^6$ amplitudes. One application of the two-row transfer operator at $t=1$ takes 6.9 s on one CPU core and 0.16 s on a V100 GPU. The $t=1$ gap map at $L_1=8$ took 4.0 hours on one V100. On CPU, the $L_1=6$ gap maps took 3 core-hours at $t=0$ and 29 at $t=1$, the $t=0$ map at $L_1=8$ took 113, and the 230 points of Fig. 13 took 37. The Wilson loops, meson strings and cuts of Figs. 10, 12, 14 and 16–19 took about 4 core-hours. Figs. 4–6 take 4 seconds.

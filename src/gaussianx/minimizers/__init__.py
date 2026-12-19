@@ -20,7 +20,7 @@ from ..solvers import Minimum, SolveResult
 from ..vqs.gaussian import FermionGaussian
 from ..vqs.gaussian_sum import GaussianSum
 from ._base import AbstractMinimizer, ManifoldProblem, _tree_all_finite
-from .lbfgs import LBFGS, lbfgs
+from .lbfgs import LBFGS, lbfgs, lbfgs_screened
 from .lcgs import (
     BoutinBauer,
     GreedyFED,
@@ -217,6 +217,7 @@ __all__ = [
     "fermion_gibbs_fixed_point",
     "fermion_paired_cayley_retract",
     "lbfgs",
+    "lbfgs_screened",
     "minimize",
     "minimize_gaussian_mixture",
     "minimize_gaussian_sum",

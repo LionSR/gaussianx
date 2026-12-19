@@ -22,7 +22,7 @@ Reproduces and generalizes the three foundational Cirac-circle GfPEPS studies:
 
 All variational optimizations reuse :mod:`gaussianx.minimizers` (`lbfgs`,
 `LBFGS`), large-torus disorder gaps reuse
-:func:`gaussianx.geometry.krylov.lanczos_ground_state_restarted` with $O(N^2 \log N)$
+:func:`gaussianx.geometry.krylov.eigsh` with $O(N^2 \log N)$
 2D-FFT matrix-vector products, and small-cluster Hilbert-space verifications reuse
 :class:`gaussianx.fock.FermionFock`.
 """
@@ -37,9 +37,10 @@ from typing import Literal
 import jax
 import jax.numpy as jnp
 from jax import Array
+from jax.tree_util import Partial
 import numpy as np
 
-from ..geometry.krylov import lanczos_ground_state_restarted
+from ..geometry.krylov import eigsh
 from ..minimizers import LBFGS, lbfgs
 from ..vqs.gaussian import FermionGaussian
 from ..vqs.gaussian_peps import (
@@ -753,8 +754,7 @@ def flat_band_disorder_gap(
     seed: int = 0,
     bc: Literal["PBC", "APBC"] = "APBC",
     method: Literal["auto", "dense", "fft_lanczos"] = "auto",
-    krylov_m: int = 40,
-    max_restarts: int = 6,
+    max_steps: int = 1000,
 ) -> Array:
     r"""Compute disordered energy gaps $\Delta$ of the flat-band parent Hamiltonian $\mathcal{H}_{\mathrm{fb}}$ (`1405.0447` Fig. 5).
 
@@ -766,7 +766,7 @@ def flat_band_disorder_gap(
     For small tori ($L_x L_y \le 256$) or `method="dense"`, uses exact dense `eigvalsh`;
     for larger tori (up to $L_x = L_y = 100$ on CPU) or `method="fft_lanczos"`, uses
     $O(N^2 \log N)$ matrix-free 2D-FFT products with
-    :func:`gaussianx.geometry.krylov.lanczos_ground_state_restarted` on $H_{\mathrm{dis}}^2$.
+    :func:`gaussianx.geometry.krylov.eigsh` on $H_{\mathrm{dis}}^2$.
     """
     if state.dim != 2:
         raise ValueError("flat_band_disorder_gap requires a 2D GfPEPS.")
@@ -824,27 +824,22 @@ def flat_band_disorder_gap(
 
     init_keys = jax.random.split(jax.random.PRNGKey(int(seed) + 104729), int(n_samples))
 
-    def _one_lanczos(mu_grid: Array, key: Array) -> Array:
-        def _apply_H(psi: Array) -> Array:
-            v_psi = 0.5 * mu_grid[..., None] * jnp.einsum("ab,xyb->xya", sy_f, psi)
-            return _apply_H_fb(psi) + v_psi
+    def _apply_H(mu_grid: Array, psi: Array) -> Array:
+        return _apply_H_fb(psi) + 0.5 * mu_grid[..., None] * jnp.einsum("ab,xyb->xya", sy_f, psi)
 
-        def _apply_H2(psi: Array) -> Array:
-            return _apply_H(_apply_H(psi))
+    @jax.jit
+    def _apply_H2(mu_grid: Array, psi: Array) -> Array:
+        return _apply_H(mu_grid, _apply_H(mu_grid, psi))
 
+    def _lowest(mu_grid: Array, key: Array) -> Array:
         kr, ki = jax.random.split(key)
         v0 = jax.random.normal(kr, (lx, ly, p), dtype=jnp.float64) + 1.0j * jax.random.normal(
             ki, (lx, ly, p), dtype=jnp.float64
         )
-        lam_min_sq, _ = lanczos_ground_state_restarted(
-            _apply_H2, v0, m=krylov_m, max_restarts=max_restarts, tol=1e-9, reorth=True
-        )
-        return 2.0 * jnp.sqrt(jnp.maximum(lam_min_sq, 0.0))
+        return eigsh(Partial(_apply_H2, mu_grid), v0, tol=1e-9, max_steps=max_steps).checked().value[0]
 
-    # Run via lax.map (or vmap for smaller batches) to bound peak memory cleanly at N=100
-    run_one = jax.jit(_one_lanczos)
-    gaps = [run_one(mus[i], init_keys[i]) for i in range(int(n_samples))]
-    return jnp.stack(gaps)
+    lowest = jnp.stack([_lowest(mu_grid, key) for mu_grid, key in zip(mus, init_keys)])
+    return 2.0 * jnp.sqrt(jnp.maximum(lowest, 0.0))
 
 
 def boundary_hopping_amplitudes(

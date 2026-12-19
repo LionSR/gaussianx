@@ -1,8 +1,8 @@
 r"""Exact diagonalization, Krylov time evolution, expectation values, and entanglement entropy (`gaussianx.fock`).
 
 Automatically dispatches between dense `jnp.linalg.eigh` ($D \le \text{dense\_threshold}$)
-and matrix-free two-pass $\mathcal{O}(D)$-memory `geometry.krylov` routines
-(`lanczos_ground_state` and `krylov_expm_multiply`) for larger spaces.
+and the matrix-free `geometry.krylov` routines for larger spaces: `eigsh` (SciPy or CuPy)
+and `krylov_expm_multiply`.
 """
 
 from __future__ import annotations
@@ -19,9 +19,8 @@ from jax.tree_util import Partial
 import numpy as np
 
 from .. import dynamics
-from ..geometry.krylov import krylov_expm_multiply, lanczos_ground_state
+from ..geometry.krylov import eigsh, krylov_expm_multiply
 from ..vqs.exact_sector import SpinSectorSpace
-from ..vqs.matter_backend import _is_traced
 from .compile import FockOperator
 from .spaces import (
     BosonFock,
@@ -69,8 +68,7 @@ def ground_state(
     *,
     k: int = 1,
     v0: Array | None = None,
-    m: int = 40,
-    max_restarts: int = 6,
+    max_steps: int = 2000,
     tol: float = 1e-11,
     seed: int = 42,
     dense_threshold: int = 1024,
@@ -78,11 +76,14 @@ def ground_state(
     r"""Compute the lowest `k` eigenpairs of Hermitian `H`.
 
     - When `D <= dense_threshold`: uses dense `eigh(H)`.
-    - When `D > dense_threshold`: uses matrix-free restarted two-pass Lanczos
-      (`geometry.krylov.lanczos_ground_state`), with sequential deflation when `k > 1`.
+    - When `D > dense_threshold`: uses matrix-free `geometry.krylov.eigsh` from `v0` of
+      shape `(D,)`, or from a random vector, until every residual norm $\|H\psi - E\psi\|$ is
+      at most `tol * max(1, |E|)`. It cannot run inside `jax.jit`, and it can miss copies of a
+      degenerate level.
 
     Returns `(E0, psi0)` (scalar and `(D,)`) when `k == 1`, or `(evals, evecs)`
-    of shapes `(k,)` and `(D, k)` when `k > 1`.
+    of shapes `(k,)` and `(D, k)` when `k > 1`. Raises `RuntimeError` if about `max_steps`
+    operator products do not suffice.
     """
     dim, matvec, _, op_dtype = _op_dim_and_matvec(H)
     k_int = int(k)
@@ -95,80 +96,19 @@ def ground_state(
             return evals[0], evecs[:, 0]
         return evals[:k_int], evecs[:, :k_int]
 
-    # Matrix-free restarted Lanczos path (O(D) memory)
-    cdtype = jnp.result_type(op_dtype, jnp.complex128)
-    m_eff = min(int(m), dim)
-    rng = np.random.default_rng(seed)
-
-    def _init_vec(provided: Array | None, extra_idx: int = 0) -> Array:
-        if provided is not None and extra_idx == 0:
-            v = jnp.asarray(provided, dtype=cdtype).reshape(-1)
-            if v.shape != (dim,):
-                raise ValueError(f"v0 must have {dim} entries, got shape {provided.shape}.")
-        else:
-            re = rng.normal(size=(dim,))
-            im = rng.normal(size=(dim,))
-            v = jnp.asarray(re + 1j * im, dtype=cdtype)
-        nrm = jnp.linalg.norm(v)
-        return v / jnp.where(nrm > 0.0, nrm, 1.0)
-
-    def _solve_one(mv_fn, init_v: Array, prev_vecs: list[Array]) -> tuple[Array, Array]:
-        v = init_v
-        for pv in prev_vecs:
-            v = v - jnp.vdot(pv, v) * pv
-        nrm = jnp.linalg.norm(v)
-        v = v / jnp.where(nrm > 0.0, nrm, 1.0)
-
-        e_val = jnp.asarray(0.0, dtype=jnp.float64)
-        for _ in range(int(max_restarts)):
-            _, v = lanczos_ground_state(mv_fn, v, m=m_eff)
-            for pv in prev_vecs:
-                v = v - jnp.vdot(pv, v) * pv
-            nrm = jnp.linalg.norm(v)
-            v = v / jnp.where(nrm > 0.0, nrm, 1.0)
-            hv = mv_fn(v)
-            e_val = jnp.real(jnp.vdot(v, hv))
-            r_vec = hv - e_val * v
-            for pv in prev_vecs:
-                r_vec = r_vec - jnp.vdot(pv, r_vec) * pv
-            res = jnp.linalg.norm(r_vec)
-            if (not _is_traced(res)) and float(res) < tol:
-                break
-        return e_val, v
-
-    if k_int == 1:
-        return _solve_one(matvec, _init_vec(v0, 0), [])
-
-    evals_list: list[Array] = []
-    evecs_list: list[Array] = []
-    # Estimate safe spectral deflation shift from first eigenpair and a trial matvec
-    e0, v_first = _solve_one(matvec, _init_vec(v0, 0), [])
-    evals_list.append(e0)
-    evecs_list.append(v_first)
-
-    probe = _init_vec(None, 1)
-    spec_est = jnp.linalg.norm(matvec(probe))
-    shift = 20.0 * jnp.maximum(jnp.abs(e0) + spec_est, 10.0)
-
-    for j in range(1, k_int):
-        prev_snapshot = tuple(evecs_list)
-
-        def mv_deflated(vec: Array, _prev=prev_snapshot) -> Array:
-            out = matvec(vec)
-            for pv in _prev:
-                out = out + shift * jnp.vdot(pv, vec) * pv
-            return out
-
-        ej, vj = _solve_one(mv_deflated, _init_vec(None, j + 1), evecs_list)
-        # Re-evaluate true Rayleigh quotient on original H
-        ej_true = jnp.real(jnp.vdot(vj, matvec(vj)))
-        evals_list.append(ej_true)
-        evecs_list.append(vj)
-
-    evals_arr = jnp.stack(evals_list, axis=0)
-    evecs_arr = jnp.stack(evecs_list, axis=1)
-    order = jnp.argsort(evals_arr)
-    return evals_arr[order], evecs_arr[:, order]
+    # Real vectors when the operator and any supplied v0 are real.
+    dtype = jnp.result_type(op_dtype, jnp.float64)
+    if v0 is None:
+        rng = np.random.default_rng(seed)
+        v0 = rng.normal(size=dim)
+        if jnp.issubdtype(dtype, jnp.complexfloating):
+            v0 = v0 + 1j * rng.normal(size=dim)
+    start = jnp.asarray(v0)
+    if start.shape != (dim,):
+        raise ValueError(f"v0 must have shape ({dim},), got {start.shape}.")
+    start = start.astype(jnp.result_type(dtype, start))
+    evals, evecs = eigsh(matvec, start, k=k_int, tol=tol, max_steps=max_steps).checked().value
+    return (evals[0], evecs[0]) if k_int == 1 else (evals, evecs.T)
 
 
 def expm_step(

@@ -1,8 +1,12 @@
 """Library-wide architecture DAG guards, JAX/Equinox contracts, and universal OperatorSum tests."""
 
 import ast
+import functools
+import importlib
+import inspect
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -28,7 +32,7 @@ FORBIDDEN_TOP_LEVEL = {
     "quspin",
     "lrux",
 }
-LAYER0_PACKAGES = {"dynamics", "geometry", "group", "lattice", "quadrature", "gaussian"}
+LAYER0_PACKAGES = {"dynamics", "results", "geometry", "group", "lattice", "quadrature", "gaussian"}
 LAYER0_FORBIDDEN = {"vqs", "operator", "driver", "fock", "models", "observable", "tn", "ed"}
 LAYER1_PACKAGES = {"vqs", "transformations"}
 LAYER1_TOP_FORBIDDEN = {"operator", "driver", "fock", "observable", "models", "tn", "ed"}
@@ -595,8 +599,6 @@ def test_tn_delegates_mps_and_dmrg_to_quimb():
 
 def test_no_personal_paths_or_cluster_hostnames():
     """Public repo files must not hardcode personal home directories or internal cluster hostnames."""
-    import re
-
     repo_root = SRC_ROOT.parents[1]
     this_file = Path(__file__).resolve()
     pattern = re.compile(r"(/Users/|/ptmp/|/home/|tqog\d+|viper\d*|\bMPCDF\b)", re.IGNORECASE)
@@ -665,22 +667,24 @@ PRIVATE_USE_ALLOWED = {
 }
 
 
-def _private_gaussianx_names(tree: ast.AST) -> set[str]:
-    """Dotted `gaussianx` names with a single-underscore component that `tree` imports or reads from a module."""
+def _import_bindings(tree: ast.AST) -> dict[str, str]:
+    """Local name of every absolute import in `tree`, with the dotted name it refers to."""
     bound: dict[str, str] = {}
-    used: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                if alias.name.split(".")[0] == "gaussianx":
-                    bound[alias.asname or "gaussianx"] = alias.name if alias.asname else "gaussianx"
-                    used.add(alias.name)
+                name = alias.name if alias.asname else alias.name.split(".")[0]
+                bound[alias.asname or name] = name
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            if node.module.split(".")[0] == "gaussianx":
-                for alias in node.names:
-                    name = f"{node.module}.{alias.name}"
-                    bound[alias.asname or alias.name] = name
-                    used.add(name)
+            for alias in node.names:
+                bound[alias.asname or alias.name] = f"{node.module}.{alias.name}"
+    return bound
+
+
+def _private_gaussianx_names(tree: ast.AST) -> set[str]:
+    """Dotted `gaussianx` names with a single-underscore component that `tree` imports or reads from a module."""
+    bound = {name: dotted for name, dotted in _import_bindings(tree).items() if dotted.split(".")[0] == "gaussianx"}
+    used = set(bound.values())
     for node in ast.walk(tree):
         parts: list[str] = []
         while isinstance(node, ast.Attribute):
@@ -711,3 +715,106 @@ def test_benchmarks_and_examples_use_only_public_names():
         f"  {path}: {name}" for path, name in sorted(found - allowed)
     )
     assert not allowed - found, f"Remove unused allowlist entries: {sorted(allowed - found)}"
+
+
+# Scripts that use a minimizer without looking at its convergence flag, as {file: reason}. Only remove entries.
+UNCHECKED_RESULTS_ALLOWED = {
+    "benchmarks/bravyi_gosset/reproduce_1609_00735.py": "edited by an open pull request",
+    "benchmarks/foundations/reproduce_foundations_and_joint.py": "edited by an open pull request",
+    "benchmarks/hubbard_2x4/benchmark_estimators.py": "edited by an open pull request",
+    "benchmarks/impurity/flow.py": "edited by an open pull request",
+    "benchmarks/impurity/plot_repro_figures.py": "edited by an open pull request",
+    "benchmarks/impurity/run.py": "edited by an open pull request",
+    "benchmarks/kraus_dispersion/reproduce_1205_5113.py": "edited by an open pull request",
+    "benchmarks/kraus_hubbard/reproduce_1005_5284.py": "edited by an open pull request",
+    "benchmarks/kraus_hubbard/reproduce_1305_4577.py": "edited by an open pull request",
+    "benchmarks/lcgs_impurity/reproduce_2105_01088.py": "script frozen during a cluster rerun",
+    "benchmarks/lcgs_impurity/run_boutin_bauer.py": "edited by an open pull request",
+}
+RESULT_TYPES = re.compile(r"\b(SolveResult|Minimum)\b")
+
+
+@functools.lru_cache(maxsize=None)
+def _returns_result(dotted: str) -> bool:
+    """Whether the `gaussianx` object at `dotted` is annotated to return a `SolveResult` or a `Minimum`."""
+    target = ng
+    for part in dotted.split(".")[1:]:
+        # An attribute before a submodule: `minimizers.lbfgs` is both.
+        if not hasattr(target, part) and inspect.ismodule(target):
+            try:
+                importlib.import_module(f"{target.__name__}.{part}")
+            except ImportError:
+                return False
+        target = getattr(target, part, None)
+    try:
+        return bool(RESULT_TYPES.search(str(inspect.signature(target).return_annotation)))
+    except (TypeError, ValueError):
+        return False
+
+
+def _is_wrapper(node: ast.AST) -> bool:
+    """Whether a function is annotated to return the result itself, so that its callers must check."""
+    return isinstance(node, ast.FunctionDef) and bool(node.returns and RESULT_TYPES.search(ast.unparse(node.returns)))
+
+
+def _unchecked_functions(module: str, tree: ast.Module, wrappers: set[str]) -> list[str]:
+    """Functions of a benchmark, other than wrappers, that use a minimizer and never look at whether it converged."""
+    bound = _import_bindings(tree)
+
+    def solves(node: ast.AST) -> bool:
+        parts: list[str] = []
+        while isinstance(node, ast.Attribute):
+            parts.append(node.attr)
+            node = node.value
+        name = node.id if isinstance(node, ast.Name) else ""
+        if name not in bound and parts:  # a method of a minimizer object
+            return parts[0] in {"minimize", "minimize_state"}
+        dotted = ".".join([bound.get(name, f"{module}.{name}"), *reversed(parts)])
+        return dotted in wrappers or (dotted.startswith("gaussianx.") and _returns_result(dotted))
+
+    def uses(node: ast.AST) -> bool:
+        if _is_wrapper(node):
+            return False
+        if isinstance(node, (ast.Name, ast.Attribute)) and solves(node):
+            return True
+        return any(uses(child) for child in ast.iter_child_nodes(node))
+
+    return [
+        node.name
+        for node in tree.body
+        if isinstance(node, (ast.FunctionDef, ast.ClassDef))
+        and uses(node)
+        and not any(
+            isinstance(n, ast.Attribute) and n.attr in {"checked", "converged", "residual"} for n in ast.walk(node)
+        )
+    ]
+
+
+def test_benchmarks_check_convergence():
+    """A benchmark calls `.checked()` or reads `.converged` or `.residual` in each function that minimizes.
+
+    Only references by name are followed, not aliases such as `solve = jax.jit(minimizers.lbfgs)`.
+    """
+    repo_root = SRC_ROOT.parents[1]
+    if not (repo_root / "benchmarks").is_dir():
+        pytest.skip("benchmarks/ is not checked out")
+    trees = {
+        path.relative_to(repo_root): ast.parse(path.read_text(encoding="utf-8"))
+        for path in sorted((repo_root / "benchmarks").rglob("*.py"))
+    }
+    modules = {path: ".".join(path.with_suffix("").parts) for path in trees}
+    wrappers = {
+        f"{modules[path]}.{node.name}"
+        for path, tree in trees.items()
+        for node in tree.body
+        if _is_wrapper(node)
+    }
+    found = {
+        path.as_posix(): names
+        for path, tree in trees.items()
+        if (names := _unchecked_functions(modules[path], tree, wrappers))
+    }
+    new = {path: names for path, names in found.items() if path not in UNCHECKED_RESULTS_ALLOWED}
+    assert not new, f"Call `.checked()` on the result, or store its `converged` flag with the numbers: {new}"
+    fixed = sorted(UNCHECKED_RESULTS_ALLOWED.keys() - found.keys())
+    assert not fixed, f"These scripts now check convergence; remove them from the allow-list: {fixed}"

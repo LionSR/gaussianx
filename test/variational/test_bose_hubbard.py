@@ -316,7 +316,7 @@ def test_bose_hubbard_woodbury_larger_rings_3d_lanczos_and_response():
     chi_3d_k1 = lin_3d_1.susceptibility("density", z=z_grid)
     assert jnp.all(jnp.isfinite(chi_3d_k1)) and float(jnp.max(jnp.abs(chi_3d_k1))) > 1e-3
 
-    # 3. Matrix-free BdG Lanczos (`geometry.krylov.g_skew_lanczos`) vs exact Woodbury on N = 7, k = 1!
+    # 3. Matrix-free BdG Lanczos (`geometry.krylov.g_skew_tridiagonal`) vs exact Woodbury on N = 7, k = 1!
     sol_7 = sols[(7, 0.9, 0.1, 0.0)]
     lin_7_1 = linear_response.linearize(0.9, sol_7, tangent=MomentumSector(1))
     lanc = lin_7_1.lanczos_spectrum(probe="density", steps=20)

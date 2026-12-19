@@ -928,14 +928,13 @@ def solve_dicke_exact(
     eps: float = 1.0,
     n_max: int = 80,
     dense_threshold: int = 1024,
-    lanczos_m: int = 60,
-    max_restarts: int = 12,
+    max_steps: int = 2000,
     tol: float = 1e-11,
 ) -> ExactDickeResult:
     r"""Solve the exact finite-$N$ Dicke ground state in the $(N + 1) \times (n_{\max} + 1)$ symmetric-$S$ Fock space.
 
     Uses `gaussianx.fock.ground_state` (dense `eigh` for $D \le \text{dense\_threshold}$
-    and matrix-free restarted Lanczos `geometry.krylov.lanczos_ground_state` above),
+    and the matrix-free `geometry.krylov.eigsh` above),
     reproducing converged spin–boson reference DMRG for $J = 0$ up to $N = 100$
     without requiring `quimb`.
     """
@@ -982,8 +981,7 @@ def solve_dicke_exact(
         E0, psi0 = fock_ground_state(
             H_op,
             v0=v0,
-            m=lanczos_m,
-            max_restarts=max_restarts,
+            max_steps=max_steps,
             tol=tol,
             dense_threshold=dense_threshold,
         )
@@ -1145,8 +1143,7 @@ def solve_dicke_ising_fock_exact(
     *,
     n_max: int = 30,
     dense_threshold: int = 1024,
-    lanczos_m: int = 60,
-    max_restarts: int = 12,
+    max_steps: int = 2000,
     tol: float = 1e-11,
 ) -> ExactDickeResult:
     r"""Exact coupled spin–boson ground state of `DickeIsingModel` via `gaussianx.fock` ($N \le 10$)."""
@@ -1201,8 +1198,7 @@ def solve_dicke_ising_fock_exact(
         H_op = FockOperator(space=space, matvec=matvec, dtype=jnp.float64)
         E0, psi0 = fock_ground_state(
             H_op,
-            m=lanczos_m,
-            max_restarts=max_restarts,
+            max_steps=max_steps,
             tol=tol,
             dense_threshold=dense_threshold,
         )

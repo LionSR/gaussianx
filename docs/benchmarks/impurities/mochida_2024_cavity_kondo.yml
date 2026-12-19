@@ -14,7 +14,7 @@ papers:
     tags: [unconfirmed]
     authors: Mochida & Ashida (2024)
     comparison: Figs. 2–4
-    coverage: Kondo screening, virtual photons and entanglement. The dashed curves in Fig. 4 fit 122 electrons better than the 70 in the caption.
+    coverage: Kondo screening, virtual photons and entanglement. The paper prints no ring length, and ours is fitted panel by panel, so only quantities that do not depend on it are compared. The dashed curves in Fig. 4 fit 122 electrons better than the 70 in the caption.
     references:
       appa: A1
       appc: A3
@@ -71,10 +71,12 @@ notes:
     parts:
       - key: cutoff
         title: Exact $L$-invariance and unspecified $(N_\Lambda, L)$
-        tags: [inferred, missing]
+        tags: [inferred, missing, parameters]
         refs: [fig2, fig3, fig4, eq13]
         body: |-
           The paper fixes $\hbar = k_{\mathrm{B}} = m = \omega_{\mathrm{c}} = 1$ and $N_{\mathrm{e}} \in \{70, 122\}$, without printing the momentum cutoff $N_\Lambda$ or ring length $L$. Under [Eq. (13)][eq13], every term scales as $(2\pi/L)^2$, so the ground state, $T_{\mathrm{K}}(\eta)/T_{\mathrm{K}0}$, $\xi_{\mathrm{K}}(\eta)/\xi_{\mathrm{K}0}$, and $\hbar\omega_{\mathrm{c}}\delta N_{\mathrm{ph}}/(k_{\mathrm{B}}T_{\mathrm{K}0})$ are strictly invariant under $L$. Only $g/T_{\mathrm{K}0}$ and $S_{\mathrm{EE}}$ depend on $E_{\mathrm{F}} = \frac{1}{2}(2\pi n_{\mathrm{F}}/L)^2$. We use exact half-filled cutoffs $N_\Lambda = 35$ ($M = 71$) for $N_{\mathrm{e}} = 70$ and $N_\Lambda = 61$ ($M = 123$) for $N_{\mathrm{e}} = 122$, with $L = 31$ ($E_{\mathrm{F}} = 6.29$) for Figs. [2(c)][fig2] & [4][fig4], $L = 90$ ($E_{\mathrm{F}} = 0.75$ at $N_{\mathrm{e}}=70$ and $2.27$ at $N_{\mathrm{e}}=122$) for Figs. 2(a, b, d) & [3(a)][fig3], and $L = 115$ ($E_{\mathrm{F}} = 1.39$) for Fig. 3(b).
+
+          Each $L$ is a one-parameter fit to a published feature, as the comments in the benchmark script state. $L = 31$ reproduces the $g/T_{\mathrm{K}0}$ range $[0, 0.022]$ of Figs. 2(c) and 4. $L = 90$ reproduces the depth of the Eq. (A18) dip in Fig. 2(a) at $N_{\mathrm{e}} = 70$ and the $g/T_{\mathrm{K}0}$ ranges of Figs. 2(d) and 3(a) ($[0, 0.045]$) at $N_{\mathrm{e}} = 122$. $L = 115$ reproduces the $S_{\mathrm{EE}}$ peaks $0.068$–$0.073$ of Fig. 3(b). Panels 3(a) and 3(b) model the same 122 electrons with different $L$. A quantity used to fit $L$ is not evidence of agreement. The evidence on this page is limited to the $L$-invariant quantities: $T_{\mathrm{K}}/T_{\mathrm{K}0}$ and $\xi_{\mathrm{K}}/\xi_{\mathrm{K}0}$ under Eq. (13), ratios of $\delta N_{\mathrm{ph}}$ peaks and of $\xi_{\mathrm{K}0}$, and, qualitatively, the $\eta$ of the $S_{\mathrm{EE}}$ peak.
       - key: parity
         title: Closed-shell parity and the Kondo singlet
         tags: [convention]
@@ -83,10 +85,12 @@ notes:
           On a 1D periodic ring ($k_n = 2\pi n / L$), closed shells hold $4 n_{\mathrm{F}} + 2$ electrons ($n_{\mathrm{F}} = 17 \Rightarrow 70$; $n_{\mathrm{F}} = 30 \Rightarrow 122$). Coupling an even electron number to a spin-$1/2$ impurity forces half-integer total spin $S_{\mathrm{tot}} \ge \frac{1}{2}$ and violates the $-3/4$ singlet sum rule ([Eq. 21][eq21]). Adding one symmetric Fermi-level electron in $\cos(k_{n_{\mathrm{F}}+1} x)$ gives half-filling $N_{\mathrm{fill}} = 4 n_{\mathrm{F}} + 3 \in \{71, 123\}$ in parity sector $\sigma_{\mathrm{imp}}^x = -1$, yielding exact singlet screening ($\mathrm{Tr}\,\chi = -0.7498$, $|\langle \hat{\sigma}_{\mathrm{imp}}^z \rangle| < 2\times 10^{-10}$) while retaining $N_{\mathrm{e}} \in \{70, 122\}$ in $\eta = \sqrt{N_{\mathrm{e}}}\,g/\omega_{\mathrm{c}}$.
       - key: exchange
         title: Exchange in Fig. 2(a)
-        tags: [inferred, parameters]
+        tags: [parameters, formula]
         refs: [fig2(a), eqa18]
         body: |-
-          Main-text Eq. (13) ($J_{kk'} = J_0$) gives $\Delta(1)/\Delta(3) = 0.72$ and matches published Fig. 2(c) and Fig. 4 to `0.03%`. Published Fig. 2(a) instead exhibits a $j$-dependent dip at $\eta = 1$ ($\Delta(1)/\Delta(3) = 0.535, 0.502, 0.456$ for $j = 0.6, 0.7, 0.8$). Retaining the $O(\xi_g^2)$ momentum-dependent exchange $J_{kk'} = \big(1 - \frac{1}{2}\xi_g^2(k - k')^2\big) J_0$ from [Appendix A][appa] [Eq. (A18)][eqa18] at $L = 90$ gives a similar dip (`0.56, 0.50, 0.42` and endpoints `1.0312, 1.0205, 1.0141`). Panel 2(a) plots both Eq. (A18) (solid + markers) and Eq. (13) (dashed).
+          Write $\Delta(\eta) = T_{\mathrm{K}}(\eta)/T_{\mathrm{K}0} - 1$. Main-text Eq. (13) ($J_{kk'} = J_0$) gives $\Delta(1)/\Delta(3) = 0.72$ for $j = 0.6, 0.7, 0.8$, and this ratio does not depend on $L$. The same equation matches the $L$-invariant endpoints of published Fig. 2(c) and Fig. 4 to `0.04%`. Published Fig. 2(a) instead shows a $j$-dependent dip at $\eta = 1$ ($\Delta(1)/\Delta(3) = 0.535, 0.502, 0.456$). We do not reproduce this dip.
+
+          The $O(\xi_g^2)$ momentum-dependent exchange $J_{kk'} = \big(1 - \frac{1}{2}\xi_g^2(k - k')^2\big) J_0$ of [Appendix A][appa] [Eq. (A18)][eqa18] gives `0.56, 0.50, 0.42` at $L = 90$. Its relative size $\xi_g^2(k - k')^2$ scales as $1/L^2$ at fixed $\eta$, so $L$ sets the depth of the dip, and $L = 90$ was chosen to produce it. The value `0.50` at $j = 0.7$ is therefore a one-parameter fit, not a prediction. Appendix A states that including this term "only leads to minuscule changes in the results and does not affect the conclusions of this paper". What produces the published dip remains open. Panel 2(a) plots Eq. (A18) at the fitted $L$ (solid + markers) and Eq. (13) (dashed).
 
   - note: Independent checks against exact diagonalization and the zero-coupling limit
     tags: [method]
@@ -103,17 +107,17 @@ content:
         - item: Fig. 2(a–d)
           description: Cavity-enhanced $T_{\mathrm{K}}/T_{\mathrm{K}0}$, screening length $\xi_{\mathrm{K}}/\xi_{\mathrm{K}0}$, and universal $g/T_{\mathrm{K}0}$ collapse
           refs: [fig2]
-          tags: [compared]
-          detail: Exchange in (a). Both expressions compared.
+          tags: [partial, parameters]
+          detail: Ring length fitted per panel. The dip in (a) is not reproduced.
         - item: Fig. 3(a, b)
           description: Kondo-induced virtual photon energy $\hbar\omega_{\mathrm{c}}\delta N_{\mathrm{ph}}/(k_{\mathrm{B}}T_{\mathrm{K}0})$ and entanglement entropy $S_{\mathrm{EE}}(\eta)$
           refs: [fig3]
-          tags: [compared]
-          detail: Ring lengths at 122 electrons
+          tags: [partial, parameters]
+          detail: Two ring lengths, each fitted, for the same 122 electrons
         - refs: [fig4]
           description: Variational non-Gaussian state vs. analytical poor person's scaling Eq. (29)
           tags: [compared]
-          detail: Analytical settings. Variational curves use 70 electrons.
+          detail: Analytical settings. Variational curves use 70 electrons. Horizontal scale from fitted L = 31.
 
   - divider: true
 
@@ -131,7 +135,9 @@ content:
         image: mochida_2024_cavity_kondo/repro_2404_fig2.webp
         alt: gaussianx 2404.14148 Fig. 2
       result: |-
-        In panel (a) ($N_{\mathrm{e}} = 70$, $N_\Lambda = 35$), Appendix A [Eq. (A18)][eqa18] at $L = 90$ gives $T_{\mathrm{K}}(1)/T_{\mathrm{K}0} = 1.0175, 1.0102, 1.0059$ and $T_{\mathrm{K}}(3)/T_{\mathrm{K}0} = 1.0312, 1.0205, 1.0141$ for $j = 0.6, 0.7, 0.8$ (printed: `1.0163, 1.0105, 1.0062` at $\eta = 1$ and `1.0306, 1.0210, 1.0149` at $\eta = 3$). Main-text [Eq. (13)][eq13] (dashed) gives slightly higher values (`1.0359, 1.0247, 1.0181` at $\eta = 3$). In panel (c) ([Eq. 13][eq13], $L = 31$), all four curves $j = 0.85, 0.90, 0.95, 1.00$ collapse onto one universal curve at small $g/T_{\mathrm{K}0}$ and end at `1.0134, 1.0118, 1.0105, 1.0094` at $\eta = 1.4$ (printed: `1.0138, 1.0121, 1.0108, 1.0096`, within `0.04%`). In panels (b, d) ($N_{\mathrm{e}} = 122$, $N_\Lambda = 61$), the exact continuous Fourier screening integral satisfies $\mathrm{Tr}\,\chi \in [-0.74986, -0.74978]$ and reproduces the bare length ratios $\xi_{\mathrm{K}0}(0.85)/\xi_{\mathrm{K}0}(0.75) = 0.801$ and $\xi_{\mathrm{K}0}(0.90)/\xi_{\mathrm{K}0}(0.75) = 0.776$ (printed grid-step ratios: `0.788` and `0.760`). Because $I(r)$ carries $2k_{\mathrm{F}}$ Friedel oscillations, the $1-f = 0.97$ shrinkage magnitude depends on $N_\Lambda$ and grid discretization: our smooth continuous integral shrinks monotonically to `0.9728, 0.9847, 0.9877` at $\eta = 2.8$ (vs. `0.9425, 0.9587, 0.9704` on the published discrete grid) and collapses onto a single curve at small $g/T_{\mathrm{K}0}$ in (d).
+        Each ring length $L$ below is a one-parameter fit to the published feature named with it ([cutoff note](#note-specify-the-cutoff-filling-and-momentum-dependence-of-the-exchange-cutoff)). Those features agree by construction and are not evidence.
+
+        In panel (a) ($N_{\mathrm{e}} = 70$, $N_\Lambda = 35$), main-text [Eq. (13)][eq13] (dashed) gives $T_{\mathrm{K}}(1)/T_{\mathrm{K}0} = 1.0258, 1.0178, 1.0130$ and $T_{\mathrm{K}}(3)/T_{\mathrm{K}0} = 1.0359, 1.0247, 1.0181$ for $j = 0.6, 0.7, 0.8$ (read from the figure: `1.0163, 1.0105, 1.0062` at $\eta = 1$ and `1.0306, 1.0210, 1.0149` at $\eta = 3$). These values do not depend on $L$. The ratio $(T_{\mathrm{K}}(1)/T_{\mathrm{K}0} - 1)/(T_{\mathrm{K}}(3)/T_{\mathrm{K}0} - 1)$ is `0.72` for all three $j$, against the figure readings `0.535, 0.502, 0.456`, so Eq. (13) does not produce the dip at $\eta = 1$. Appendix A [Eq. (A18)][eqa18] (solid) gives `1.0175, 1.0102, 1.0059` and `1.0312, 1.0205, 1.0141` and ratios `0.56, 0.50, 0.42`, but only at $L = 90$, which was chosen to fit this dip. The correction scales as $1/L^2$, and the paper calls its effect minuscule ([exchange note](#note-specify-the-cutoff-filling-and-momentum-dependence-of-the-exchange-exchange)). In panel (c) ([Eq. 13][eq13]), all four curves $j = 0.85, 0.90, 0.95, 1.00$ collapse onto one universal curve at small $g/T_{\mathrm{K}0}$ and end at `1.0134, 1.0118, 1.0105, 1.0094` at $\eta = 1.4$ (read from the figure: `1.0138, 1.0121, 1.0108, 1.0096`, within `0.04%`). These endpoints do not depend on $L$. The horizontal range ($g/T_{\mathrm{K}0} \le 0.022$) is set by $L = 31$, which was fitted to it. In panels (b, d) ($N_{\mathrm{e}} = 122$, $N_\Lambda = 61$), the exact continuous Fourier screening integral satisfies $\mathrm{Tr}\,\chi \in [-0.74986, -0.74978]$ and reproduces the bare length ratios $\xi_{\mathrm{K}0}(0.85)/\xi_{\mathrm{K}0}(0.75) = 0.801$ and $\xi_{\mathrm{K}0}(0.90)/\xi_{\mathrm{K}0}(0.75) = 0.776$ (grid-step ratios read from the figure: `0.788` and `0.760`). Because $I(r)$ carries $2k_{\mathrm{F}}$ Friedel oscillations, the $1-f = 0.97$ shrinkage magnitude depends on $N_\Lambda$ and grid discretization: our smooth continuous integral shrinks monotonically to `0.9728, 0.9847, 0.9877` at $\eta = 2.8$ (vs. `0.9425, 0.9587, 0.9704` on the published discrete grid) and collapses onto a single curve at small $g/T_{\mathrm{K}0}$ in (d). The length ratios do not depend on $L$. The horizontal scale of (d) is set by $L = 90$, which was fitted to the $g/T_{\mathrm{K}0}$ ranges of Figs. 2(d) and 3(a).
 
   - divider: true
 
@@ -149,7 +155,11 @@ content:
         image: mochida_2024_cavity_kondo/repro_2404_fig3.webp
         alt: gaussianx 2404.14148 Fig. 3
       result: |-
-        Both panels use $N_{\mathrm{e}} = 122$ ($N_\Lambda = 61$). In panel (a) ($L = 90$), the horizontal endpoints at $\eta = 1.0$ are $g/T_{\mathrm{K}0} = 0.0405, 0.0363, 0.0329$ for $j = 0.75, 0.80, 0.85$ (printed: `0.0404, 0.0362, 0.0328`). All three curves collapse onto one universal scaling curve $h(g/T_{\mathrm{K}0})$ at small $g/T_{\mathrm{K}0}$ and turn over near $\eta \approx 0.72$, with peak ratios `1.000 : 0.908 : 0.833` matching the printed ratios `1.000 : 0.909 : 0.836` to 3 digits. At $N_\Lambda = 61$, the $L$-invariant peak heights are `6.06, 5.51, 5.05 × 10⁻³` (and converge downward with larger UV cutoff, reaching `5.03 × 10⁻³` at $N_\Lambda = 150$, vs. `4.28, 3.89, 3.58 × 10⁻³` printed). In panel (b) ($L = 115$, $E_{\mathrm{F}} = 1.39$), $S_{\mathrm{EE}}(\eta)$ rises from zero to peaks of `0.0690, 0.0706, 0.0720, 0.0731` at $\eta \approx 1.0$ for $j = 0.70, 0.80, 0.90, 1.00$ (printed: `0.0685, 0.0701, 0.0715, 0.0728`) and decays monotonically in the deep-strong-coupling regime to `0.0437–0.0463` at $\eta = 3.0$ (printed: `0.0466–0.0495`), reflecting asymptotic light–matter decoupling.
+        Both panels use $N_{\mathrm{e}} = 122$ ($N_\Lambda = 61$), but with two different ring lengths, each fitted to the panel it is used for ([cutoff note](#note-specify-the-cutoff-filling-and-momentum-dependence-of-the-exchange-cutoff)). Quantities that depend on $L$ therefore agree by construction and are not evidence.
+
+        In panel (a), $L = 90$ was fitted to the published horizontal range $g/T_{\mathrm{K}0} \le 0.045$, so the endpoints $0.0405, 0.0363, 0.0329$ at $\eta = 1.0$ for $j = 0.75, 0.80, 0.85$ (read from the figure: `0.0404, 0.0362, 0.0328`) are not a comparison. The $L$-invariant comparisons are these. All three curves collapse onto one universal scaling curve $h(g/T_{\mathrm{K}0})$ at small $g/T_{\mathrm{K}0}$ and turn over near $\eta \approx 0.7$, with peak ratios `1.000 : 0.908 : 0.833` against the figure readings `1.000 : 0.909 : 0.836`. The peak heights themselves disagree: at $N_\Lambda = 61$ they are `6.06, 5.51, 5.05 × 10⁻³` against `4.28, 3.89, 3.58 × 10⁻³` read from the figure. Our heights divided by the readings are `1.416, 1.415, 1.410`, roughly $\sqrt{2}$ for all three $j$, which suggests a convention factor (for example in $\xi_g$ or $\langle \hat P_{\mathrm e}^2\rangle$) rather than the UV cutoff. No larger-cutoff run is saved.
+
+        In panel (b), $L = 115$ ($E_{\mathrm{F}} = 1.39$) was fitted to the published $S_{\mathrm{EE}}$ peaks, so the peaks `0.0690, 0.0706, 0.0720, 0.0731` at $\eta = 1.0$ for $j = 0.70, 0.80, 0.90, 1.00$ (read from the figure: `0.0685, 0.0701, 0.0715, 0.0728`) are not a comparison. At the same fitted $L$, $S_{\mathrm{EE}}$ decays monotonically in the deep-strong-coupling regime to `0.0437–0.0463` at $\eta = 3.0$ (read from the figure: `0.0466–0.0495`). The peak position near $\eta = 1$ does not depend on $L$, which only rescales $\xi_g^2\langle \hat P_{\mathrm e}^2\rangle$. The position and the decay reflecting asymptotic light–matter decoupling are a qualitative comparison. $S_{\mathrm{EE}}$ has not been computed at the $L = 90$ of panel (a).
 
   - divider: true
 
@@ -168,7 +178,7 @@ content:
         image: mochida_2024_cavity_kondo/repro_2404_fig4.webp
         alt: gaussianx 2404.14148 Fig. 4
       result: |-
-        For the four solid curves, the variational calculation at $N_{\mathrm e}=70$, $N_\Lambda=35$, $L=31$ and $\eta=1.4$ gives $1.0134, 1.0118, 1.0105, 1.0094$. The printed values are about $1.0138, 1.0121, 1.0108, 1.0096$. The overlay shows [Eq. (29)][eq29] at both 70 (dashed) and 122 (dash-dot). Its horizontal scale for 122 is calibrated to an endpoint. The [electron-count check](#note-check-the-electron-count-in-fig-4) tests both counts with the same calibration procedure.
+        For the four solid curves, the variational calculation at $N_{\mathrm e}=70$, $N_\Lambda=35$, $L=31$ and $\eta=1.4$ gives $1.0134, 1.0118, 1.0105, 1.0094$. Readings from the figure are about $1.0138, 1.0121, 1.0108, 1.0096$. These values do not depend on $L$, but the horizontal positions do: $L = 31$ was fitted to the published range $g/T_{\mathrm{K}0} \le 0.022$. The overlay shows [Eq. (29)][eq29] at both 70 (dashed) and 122 (dash-dot). Its horizontal scale for 122 is calibrated to an endpoint. The [electron-count check](#note-check-the-electron-count-in-fig-4) tests both counts with the same calibration procedure.
 
 comparison:
   order: 103
@@ -180,5 +190,7 @@ comparison:
         `SpinParityDecoupling`
       limits: >-
         Compares Figs. 2–4 and checks the singlet sum rule and 128-dimensional Fock ED (`< 1e-12`).
+        The ring length is fitted per panel, so only quantities independent of it count as agreement.
+        Eq. (13) does not produce the dip in Fig. 2(a).
         The [Fig. 4 check](methods/check_reproduction.py) supports 122 electrons for the analytical
         curves after calibrating one point. The caption and variational run use 70.
