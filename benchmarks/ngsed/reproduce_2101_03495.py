@@ -1368,10 +1368,9 @@ def main() -> None:
         help="Compute one line of fixed lambda of the Fig. 2 equilibrium data (0-10 map rows, 11 the cut) and stop.",
     )
     parser.add_argument(
-        "--pump-start",
-        choices=("cdw", "lowest"),
-        default="cdw",
-        help="Start the pump runs (Figs. 2-4, 6-8) from the CDW-seeded branch or from the lowest state of Fig. 2(b).",
+        "--pump-lowest",
+        action="store_true",
+        help="Also run both pump sets and the Fig. 4 sweep from the lowest state of Fig. 2(b), and draw both starts.",
     )
     parser.add_argument(
         "--check-fig5-widths",
@@ -1420,11 +1419,13 @@ def main() -> None:
         if 2 in figs:
             eq_data = compute_fig2_eq(lattice, n_up, n_dn, force=args.force and not args.only_plot)
         if figs & {2, 3, 6, 7, 8}:
-            sweep_data = compute_pump_sweep(lattice, n_up, n_dn, force=args.force and not args.only_plot, start=args.pump_start)
-            if args.pump_start == "lowest":
-                plot_pump_start(compute_pump_sweep(lattice, n_up, n_dn), sweep_data, HERE / "pump_start_2101.pdf")
+            sweep_data = compute_pump_sweep(lattice, n_up, n_dn, force=args.force and not args.only_plot)
         if 4 in figs:
-            freq_data = compute_fig4_freq(lattice, n_up, n_dn, force=args.force and not args.only_plot, start=args.pump_start)
+            freq_data = compute_fig4_freq(lattice, n_up, n_dn, force=args.force and not args.only_plot)
+        if args.pump_lowest:
+            lowest = compute_pump_sweep(lattice, n_up, n_dn, force=args.force and not args.only_plot, start="lowest")
+            compute_fig4_freq(lattice, n_up, n_dn, force=args.force and not args.only_plot, start="lowest")
+            plot_pump_start(sweep_data or compute_pump_sweep(lattice, n_up, n_dn), lowest, HERE / "pump_start_2101.pdf")
         if 5 in figs:
             ed_data = compute_fig5_ed_benchmark(force=args.force and not args.only_plot)
 
