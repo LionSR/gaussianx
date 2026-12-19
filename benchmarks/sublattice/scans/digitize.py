@@ -1,9 +1,8 @@
 """Trace the raster panels of 1707.05902 Figs. 12 and 13 into CSV tables.
 
-The arXiv source embeds each panel as a JPEG. Extract them first with
-``pdfimages -png PTMP.pdf ptmp`` and ``pdfimages -png GX.pdf gx`` and pass
-the directory. Axes are calibrated on the centres of the labelled tick
-marks; nothing here uses a computed result.
+The arXiv source embeds each panel as a JPEG in PTMP.pdf and GX.pdf. Axes are
+calibrated on the centres of the labelled tick marks; nothing here uses a
+computed result. Needs the `digitize` extra.
 """
 
 from pathlib import Path
@@ -11,59 +10,57 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import tyro
-from matplotlib.image import imread
 from scipy.ndimage import binary_dilation
+
+from gaussianx.experiment.digitize import (
+    calibrate,
+    centres,
+    dominant,
+    embedded_images,
+    frame,
+    misfit,
+    runs,
+)
 
 HERE = Path(__file__).parent
 MARGIN = 7
-# Fig. 12 (a)–(d): file, g, approximate μ at the frame edges (only to pair
+DARK = 90
+# Fig. 12 (a)–(d): embedded image, g, approximate μ at the frame edges (only to pair
 # tick marks with labels), then the labelled ticks used for the calibration.
 CURVES = {
-    "a": ("ptmp-000.png", 4.0, (-5.5, -1), (-5, -4, -3, -2, -1), (0, 0.5, 1)),
-    "b": ("ptmp-001.png", 5.0, (-6.3, -3.7), (-6, -5, -4), (0, 1, 2)),
-    "c": ("ptmp-002.png", 6.0, (-8, -6.5), (-8, -7.5, -7, -6.5), (0, 1, 2, 3)),
-    "d": ("ptmp-003.png", 7.0, (-10.4, -9.2), (-10.4, -9.8, -9.2), (0, 1, 2, 3)),
+    "a": (("PTMP", 0), 4.0, (-5.5, -1), (-5, -4, -3, -2, -1), (0, 0.5, 1)),
+    "b": (("PTMP", 1), 5.0, (-6.3, -3.7), (-6, -5, -4), (0, 1, 2)),
+    "c": (("PTMP", 2), 6.0, (-8, -6.5), (-8, -7.5, -7, -6.5), (0, 1, 2, 3)),
+    "d": (("PTMP", 3), 7.0, (-10.4, -9.2), (-10.4, -9.8, -9.2), (0, 1, 2, 3)),
 }
-# Fig. 13 colour bars in the order of the embedded images: file, quantity
+# Fig. 13 colour bars in the order of the embedded images: image, quantity
 # and the printed tick labels from top to bottom.
 BARS = {
-    "a": ("gx-000.png", "Delta_k", (1.873, 1.872, 1.871, 1.870)),
-    "c": ("gx-001.png", "X_q SC", (1.04, 1.02, 1.00)),
-    "d": ("gx-002.png", "X_q CDW", (1.02, 1.01, 1.00)),
-    "b": ("gx-003.png", "d_j", (-0.5, -1.0, -1.5)),
+    "a": (("GX", 0), "Delta_k", (1.873, 1.872, 1.871, 1.870)),
+    "c": (("GX", 1), "X_q SC", (1.04, 1.02, 1.00)),
+    "d": (("GX", 2), "X_q CDW", (1.02, 1.01, 1.00)),
+    "b": (("GX", 3), "d_j", (-0.5, -1.0, -1.5)),
 }
 
 
-def runs(mask):
-    """Inclusive (first, last) index pairs of the consecutive true entries."""
-    edges = np.flatnonzero(np.diff(np.r_[False, mask, False]))
-    return list(zip(edges[::2], edges[1::2] - 1, strict=True))
-
-
-def centres(mask):
-    return np.array([(a + b) / 2 for a, b in runs(mask)])
-
-
-def channels(path):
+def channels(image):
     """Masks of the frame-coloured pixels and of the three plotted curves."""
-    image = imread(path)[..., :3]
-    r, g, b = np.moveaxis(image, -1, 0)
-    dark = image.max(axis=-1) < 0.35
-    blue, red = b - np.maximum(r, g) > 0.2, r - np.maximum(g, b) > 0.2
+    dark = image.max(axis=-1) < DARK
+    blue, red = dominant(image, "blue", 51), dominant(image, "red", 51)
     # JPEG ringing darkens pixels beside the coloured lines, and the dots of
     # the dash-dotted line come out grey: keep only near-black pixels.
     fringe = binary_dilation(blue | red, iterations=3)
-    black = (image.max(axis=-1) < 0.2) & ~fringe
+    black = (image.max(axis=-1) < 51) & ~fringe
     return {"dark": dark, "Delta": blue, "n_sigma": red, "rho_s": black}
 
 
-def calibrate(marks, values, limits, lo, hi):
+def match_ticks(marks, values, limits, lo, hi):
     """Least-squares line through the marks that belong to labelled values.
 
     The frame positions `lo` and `hi` with their approximate data `limits`
     give a first guess, and count as marks where a label sits on the frame.
     A label whose mark is not within two pixels of the guess (hidden by a
-    curve) is left out. Return the pixel-to-data map, the largest residual
+    curve) is left out. Return the pixel-to-data axis, the largest residual
     in pixels and the number of labels used.
     """
     guess = np.polyfit(limits, (lo, hi), 1)
@@ -71,16 +68,8 @@ def calibrate(marks, values, limits, lo, hi):
     values = np.asarray(values, float)
     found = marks[abs(marks - np.polyval(guess, values)[:, None]).argmin(axis=1)]
     keep = abs(found - np.polyval(guess, values)) <= 2
-    line = np.polyfit(found[keep], values[keep], 1)
-    residual = abs(np.polyval(line, found[keep]) - values[keep]).max() / abs(line[0])
-    return line, residual, keep.sum()
-
-
-def frame(dark):
-    """Centres of the left, right, top and bottom frame lines."""
-    rows = centres(dark.mean(axis=1) > 0.6)
-    cols = centres(dark.mean(axis=0) > 0.6)
-    return cols[0], cols[-1], rows[0], rows[-1]
+    axis = calibrate(found[keep], values[keep])
+    return axis, misfit(axis, found[keep], values[keep]), keep.sum()
 
 
 def long_lines(mask, axis):
@@ -89,22 +78,22 @@ def long_lines(mask, axis):
     return [i for i, line in enumerate(lines) if any(b - a > 60 for a, b in runs(line))]
 
 
-def curves(directory):
+def curves(images):
     """Vertical extent of each coloured curve in every pixel column."""
     rows, checks = [], []
-    for panel, (name, g, xlim, xticks, yticks) in CURVES.items():
-        masks = channels(directory / name)
+    for panel, ((name, index), g, xlim, xticks, yticks) in CURVES.items():
+        masks = channels(images[name][index])
         dark = masks.pop("dark")
-        left, right, top, bottom = (round(v) for v in frame(dark))
+        left, right, top, bottom = (round(v) for v in frame(dark, 0.6))
         # Tick marks are four pixels long and start on the frame.
-        xline, xres, nx = calibrate(
+        to_mu, xres, nx = match_ticks(
             centres(dark[bottom - 4 : bottom - 1].all(axis=0)),
             xticks,
             xlim,
             left,
             right,
         )
-        yline, yres, ny = calibrate(
+        to_value, yres, ny = match_ticks(
             centres(dark[:, left + 2 : left + 5].all(axis=1)),
             yticks,
             (yticks[-1], yticks[0]),
@@ -133,68 +122,68 @@ def curves(directory):
                         "panel": panel,
                         "g": g,
                         "curve": curve,
-                        "mu": np.polyval(xline, j + j0),
-                        "low": np.polyval(yline, i.max() + 0.5),
-                        "high": np.polyval(yline, i.min() - 0.5),
+                        "mu": to_mu(j + j0),
+                        "low": to_value(i.max() + 0.5),
+                        "high": to_value(i.min() - 0.5),
                     }
                 )
         checks.append(
             {
                 "panel": panel,
                 "g": g,
-                "mu_per_pixel": xline[0],
-                "value_per_pixel": -yline[0],
+                "mu_per_pixel": abs(to_mu.coef[1]),
+                "value_per_pixel": abs(to_value.coef[1]),
                 "tick_residual_pixels": max(xres, yres),
                 "ticks_used": nx + ny,
-                "mu_left": np.polyval(xline, left),
-                "mu_right": np.polyval(xline, right),
+                "mu_left": to_mu(left),
+                "mu_right": to_mu(right),
             }
         )
     return pd.DataFrame(rows), pd.DataFrame(checks)
 
 
-def bars(directory):
+def bars(images):
     """Data values at the two ends of each colour bar.
 
     The bars carry no tick marks, so the calibration uses the vertical
     centres of the printed tick labels.
     """
     rows = []
-    for panel, (name, quantity, ticks) in BARS.items():
-        image = imread(directory / name)[..., :3]
-        dark = image.max(axis=-1) < 0.35
+    for panel, ((name, index), quantity, ticks) in BARS.items():
+        image = images[name][index]
+        dark = image.max(axis=-1) < DARK
         # Vertical lines: map frame left and right, then the two bar edges.
         left, right = centres(dark.mean(axis=0) > 0.5)[-2:].astype(int)
-        coloured = image[:, left + 1 : right].min(axis=-1).mean(axis=1) < 0.9
+        coloured = image[:, left + 1 : right].min(axis=-1).mean(axis=1) < 0.9 * 255
         top, bottom = runs(coloured)[0]
         # One block of text rows per label, in the printed order.
         labels = centres(dark[:, right + 3 :].any(axis=1))
-        line = np.polyfit(labels, ticks, 1)
-        residual = abs(np.polyval(line, labels) - ticks).max() / abs(line[0])
+        to_value = calibrate(labels, ticks)
         rows.append(
             {
                 "panel": panel,
                 "quantity": quantity,
-                "low": np.polyval(line, bottom + 0.5),
-                "high": np.polyval(line, top - 0.5),
-                "value_per_pixel": -line[0],
-                "tick_residual_pixels": residual,
+                "low": to_value(bottom + 0.5),
+                "high": to_value(top - 0.5),
+                "value_per_pixel": abs(to_value.coef[1]),
+                "tick_residual_pixels": misfit(to_value, labels, ticks),
             }
         )
     return pd.DataFrame(rows)
 
 
-def main(directory: Path, /) -> None:
+def main(source: Path, /) -> None:
     """Write fig12.csv, fig12_axes.csv and fig13_bars.csv.
 
     Args:
-        directory: Folder holding the PNG files written by pdfimages.
+        source: Directory with the extracted arXiv e-print of 1707.05902v1.
     """
-    traced, axes = curves(directory)
+    images = {name: embedded_images(source / f"{name}.pdf") for name in ("PTMP", "GX")}
+    traced, axes = curves(images)
     for name, table in (
         ("fig12.csv", traced),
         ("fig12_axes.csv", axes),
-        ("fig13_bars.csv", bars(directory)),
+        ("fig13_bars.csv", bars(images)),
     ):
         table.round(6).to_csv(HERE / name, index=False, lineterminator="\n")
         print(table.describe() if name == "fig12.csv" else table.to_string())
