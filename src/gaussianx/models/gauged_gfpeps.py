@@ -740,11 +740,13 @@ def _leading_pairs(
     two_rows = _two_rows(plain)
     rng = np.random.default_rng(int(seed))
     v0 = rng.normal(size=(6,) * L1)
+    # With ncv < n, `eigsh` iterates from `v0`. Otherwise it diagonalizes the matrix and the seed has no effect.
+    ncv = min(krylov_m, v0.size - 1)
     if jnp.iscomplexobj(plain[0][0]):
-        _, vecs = eigsh(two_rows, v0 + 1.0j * rng.normal(size=v0.shape), k=2, which="LA", ncv=krylov_m, tol=tol).value
+        _, vecs = eigsh(two_rows, v0 + 1.0j * rng.normal(size=v0.shape), k=2, which="LA", ncv=ncv, tol=tol).value
     else:  # T_even = T_odd is symmetric: one row per product has the same eigenvectors
         row = Partial(_row_applier(tuple(w.shape for w in plain[0])), plain[0])
-        _, vecs = eigsh(row, v0, k=2, which="LM", ncv=krylov_m, tol=tol).value
+        _, vecs = eigsh(row, v0, k=2, which="LM", ncv=ncv, tol=tol).value
     images = jnp.stack([two_rows(v) for v in vecs])
     evals = jnp.stack([jnp.vdot(v, w).real for v, w in zip(vecs, images)])
     residuals = jnp.stack([jnp.linalg.norm(w - e * v) for e, v, w in zip(evals, vecs, images)])
