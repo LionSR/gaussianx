@@ -9,26 +9,25 @@ transition matrix elements $\langle a | \hat{O} | b \rangle$ for `GaussianSum`,
 
 from __future__ import annotations
 
+from .correlations import spin_spin_correlations
+from .matrices import (
+    hamiltonian_matrix,
+    projected_hamiltonian_matrix,
+    projected_row_matrix_elements,
+    row_matrix_elements,
+)
+from .pullback import _evaluate_pulled, evaluate, unwrap_transformations
 from .variance import (
-    _evaluate_pulled,
     _extract_slater_canonical,
-    _overlap_and_matrix_element,
     _overlap_h_h2_pair,
     _slater_htilde2_fast,
     _slater_htilde2_singular,
     energy_variance,
-    evaluate,
-    hamiltonian_matrix,
     hamiltonian_squared_matrix,
-    matrix_element,
     projected_energy_variance,
-    projected_hamiltonian_matrix,
-    projected_row_matrix_elements,
-    row_matrix_elements,
     slater_tv_variance,
-    spin_spin_correlations,
-    unwrap_transformations,
 )
+from .words import _overlap_and_matrix_element, matrix_element
 
 __all__ = [
     "energy_variance",
