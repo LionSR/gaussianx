@@ -22,7 +22,6 @@ import argparse
 from functools import lru_cache, partial
 import json
 import math
-import os
 import time
 import zlib
 from collections import defaultdict
@@ -43,7 +42,6 @@ from gaussianx.models.tv_beyond_mf import (
     binder_chain_statistics,
     build_krylov_gram_matrices,
     igasampling_tv,
-    krylov_m2_expectation,
     krylov_m2_matrix,
     krylov_subspace_dimension,
     minimize_variance,
@@ -1144,6 +1142,7 @@ def main():
     parser.add_argument("--cluster", action="store_true", help="Run full cluster-scale sizes (L up to 18, 64k samples).")
     parser.add_argument("--plot-only", action="store_true", help="Plot from cached NPZ files only.")
     parser.add_argument("--minvar-shard", nargs=2, type=int, metavar=("I", "N"), help="Run shard I of N of the Figs. 1-2 minimum-variance points (one task of a job array).")
+    parser.add_argument("--minvar-collect", action="store_true", help="Rebuild the Figs. 1-2 data from the stored minimum-variance runs and replot from the other caches.")
     parser.add_argument("--iga-shard", nargs=2, type=int, metavar=("I", "N"), help="Run every N-th shard of the cluster iGasampling grid from shard I on (one task of a job array).")
     parser.add_argument("--iga-point", nargs=3, type=float, action="append", metavar=("V", "L", "T"), help="Restrict --iga-shard to these points (repeatable).")
     parser.add_argument("--iga-summary", action="store_true", help="Save the equilibration check of the stored iGasampling shards.")
@@ -1167,7 +1166,12 @@ def main():
         if args.krylov_only:
             compute_krylov_figs(exact_spectrum(TVLatticeSpec(4, 4, J=1.0, V=1.0)), force=True, cluster=args.cluster)
             return
-        if args.plot_only:
+        if args.minvar_collect:
+            (DATA_DIR / "minvar_figs1_2.npz").unlink(missing_ok=True)
+            ed, mv = compute_ed_and_minvar()
+            kr = dict(np.load(DATA_DIR / "krylov_figs3_4_8_9_10.npz", allow_pickle=True))
+            cn = dict(np.load(DATA_DIR / "canonical_figs5_6_7_11_12_13_14.npz", allow_pickle=True))
+        elif args.plot_only:
             ed = Spectrum(sectors=[], **np.load(DATA_DIR / "ed_4x4_V1.npz"))
             mv = dict(np.load(DATA_DIR / "minvar_figs1_2.npz", allow_pickle=True))
             kr = dict(np.load(DATA_DIR / "krylov_figs3_4_8_9_10.npz", allow_pickle=True))
