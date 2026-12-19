@@ -239,6 +239,6 @@ def test_tn_dicke_ising_dmrg_reports_convergence():
         m6 = di.DickeIsingModel(n_sites=6, g=0.85, J=-0.8, omega=1.0, eps=1.0, pbc=True)
         solver = tn_di.make_dicke_ising_dmrg_spin_solver(6, max_bond=32, cutoff=1e-12, tol=1e-11, max_sweeps=30, min_sweeps=2)
         res = di.solve_dicke_ising_ngs(m6, solver, mode="ngs", tol=1e-10)
-        assert res.converged and res.spin_solves_converged is True
+        assert res.converged and res.spin_solves_converged is True and res.boson_solves_converged is True
         res = di.solve_dicke_ising_ngs(m6, di.exact_dicke_ising_spin_solver(6, pbc=True), mode="ngs", tol=1e-10)
         assert res.spin_solves_converged is None

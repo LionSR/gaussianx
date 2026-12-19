@@ -238,6 +238,8 @@ class DickeIsingNGSResult:
     # True if every spin solve reported convergence, False if any stopped at its sweep cap,
     # None if the spin solver does not report convergence.
     spin_solves_converged: bool | None = None
+    # The same for the bosonic L-BFGS solves (None in "gs" mode, which has none).
+    boson_solves_converged: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -545,7 +547,7 @@ def _get_boson_lbfgs_kernel(break_z2: bool, max_steps: int, gtol: float):
         sx2_s: Array,
         nn_zz: Array,
         nn_yy: Array,
-    ) -> tuple[Array, Array]:
+    ) -> tuple[Array, Array, Array]:
         sx_use = sx_s if break_z2 else jnp.asarray(0.0, dtype=jnp.float64)
         g2_nw = 4.0 * (g**2) / (N * w)
         g2_nw2 = 4.0 * (g**2) / (N * (w**2))
@@ -566,7 +568,7 @@ def _get_boson_lbfgs_kernel(break_z2: bool, max_steps: int, gtol: float):
 
         sol = _lbfgs(loss, p_init, gtol=gtol, max_steps=max_steps)
         p_opt = jnp.array([sol.x[0], jnp.clip(sol.x[1], -6.0, 6.0)], dtype=jnp.float64)
-        return p_opt, loss(p_opt)
+        return p_opt, loss(p_opt), sol.converged
 
     return kernel
 
@@ -580,14 +582,15 @@ def optimize_boson_parameters(
     break_z2: bool = True,
     gtol: float = 1e-13,
     max_steps: int = 200,
-) -> tuple[float, float, float]:
+) -> tuple[float, float, float, bool]:
     r"""Minimize $\mathcal{E}(\lambda, \xi)$ at fixed spin moments via compiled `gaussianx.minimizers.lbfgs`.
 
-    Returns `(lam_opt, xi_opt, energy_opt)`.
+    Returns `(lam_opt, xi_opt, energy_opt, converged)`, where `converged` reports whether the
+    gradient fell below `gtol` within `max_steps`.
     """
     kernel = _get_boson_lbfgs_kernel(bool(break_z2), int(max_steps), float(gtol))
     with jax.enable_x64():
-        p_opt, e_opt = kernel(
+        p_opt, e_opt, converged = kernel(
             jnp.array([float(lam_init), float(xi_init)], dtype=jnp.float64),
             jnp.asarray(float(model.n_sites), dtype=jnp.float64),
             jnp.asarray(float(model.omega), dtype=jnp.float64),
@@ -600,7 +603,7 @@ def optimize_boson_parameters(
             jnp.asarray(float(moments.nn_zz), dtype=jnp.float64),
             jnp.asarray(float(moments.nn_yy), dtype=jnp.float64),
         )
-    return float(p_opt[0]), float(p_opt[1]), float(e_opt)
+    return float(p_opt[0]), float(p_opt[1]), float(e_opt), bool(converged)
 
 
 def dressed_observables(
@@ -673,6 +676,7 @@ def _run_single_ngs_loop(
     energy_history: list[float] = []
     delta_history: list[float] = []
     spin_flags: list[bool | None] = []
+    boson_flags: list[bool | None] = []
     converged = False
     moments: SpinExpectations | None = None
     E_cur = float("inf")
@@ -696,7 +700,7 @@ def _run_single_ngs_loop(
                 variational_energy(model, 0.0, 0.0, moments, break_z2=break_z2)
             )
         else:
-            lam_opt, xi_opt, E_cur = optimize_boson_parameters(
+            lam_opt, xi_opt, E_cur, boson_converged = optimize_boson_parameters(
                 model,
                 moments,
                 lam_init=lam,
@@ -705,6 +709,7 @@ def _run_single_ngs_loop(
                 gtol=boson_gtol,
                 max_steps=boson_max_steps,
             )
+            boson_flags.append(boson_converged)
             if damping > 0.0 and it > 0:
                 lam_next = (1.0 - damping) * lam_opt + damping * lam
                 xi_next = (1.0 - damping) * xi_opt + damping * xi
@@ -751,6 +756,7 @@ def _run_single_ngs_loop(
         converged=converged,
         spin_state=spin_state,
         spin_solves_converged=_all_converged(spin_flags),
+        boson_solves_converged=_all_converged(boson_flags or [None]),
     )
 
 
@@ -970,7 +976,7 @@ def solve_dicke_exact(
         Sx_mat = jnp.real(sx_j)
         sz_diag = jnp.real(jnp.diagonal(sz_j))
         n_diag = jnp.arange(d_b, dtype=jnp.float64)
-        sub = jnp.sqrt(jnp.arange(1, d_b, dtype=jnp.float64))
+        boson = BosonFock(1, d_b)
         diag_2d = e * sz_diag[:, None] + w * n_diag[None, :]
 
         def matvec(psi: Array) -> Array:
@@ -978,14 +984,10 @@ def solve_dicke_exact(
             out = diag_2d.astype(p.dtype) * p
             if g_sb != 0.0:
                 sp = Sx_mat.astype(p.dtype) @ p
-                # Apply (a + a^\dag) along boson axis 1 in O(d_s * d_b)
-                z = jnp.zeros((d_s, 1), dtype=p.dtype)
-                ap = jnp.concatenate((sp[:, 1:] * sub[None, :], z), axis=1)
-                adp = jnp.concatenate((z, sp[:, :-1] * sub[None, :]), axis=1)
-                out = out + g_sb * (ap + adp)
+                out = out + g_sb * (boson.apply_b(sp) + boson.apply_bd(sp))
             return out.reshape(-1)
 
-        space = ProductSpace((SpinFock(1, spin=0.5 * N), BosonFock(1, d_b)))
+        space = ProductSpace((SpinFock(1, spin=0.5 * N), boson))
         H_op = FockOperator(space=space, matvec=matvec, dtype=jnp.float64)
 
         # Deterministic parity-mixed initial vector for Lanczos
@@ -1200,7 +1202,7 @@ def solve_dicke_ising_fock_exact(
     with jax.enable_x64():
         e_spin_diag = jnp.asarray(0.5 * e * sz_sum_np - J_f * nn_zz_np, dtype=jnp.float64)
         n_diag = jnp.arange(d_b, dtype=jnp.float64)
-        sub = jnp.sqrt(jnp.arange(1, d_b, dtype=jnp.float64))
+        boson = BosonFock(1, d_b)
         diag_2d = e_spin_diag[:, None] + w * n_diag[None, :]
         sz_sum_j = jnp.asarray(sz_sum_np, dtype=jnp.float64)
         stag_z_j = jnp.asarray(stag_z_np, dtype=jnp.float64)
@@ -1212,13 +1214,10 @@ def solve_dicke_ising_fock_exact(
                 sp = jnp.zeros_like(p)
                 for i in range(N):
                     sp = sp + _apply_pauli_spin(p, i, N, "X")
-                z = jnp.zeros((d_s, 1), dtype=p.dtype)
-                ap = jnp.concatenate((sp[:, 1:] * sub[None, :], z), axis=1)
-                adp = jnp.concatenate((z, sp[:, :-1] * sub[None, :]), axis=1)
-                out = out + g_pauli * (ap + adp)
+                out = out + g_pauli * (boson.apply_b(sp) + boson.apply_bd(sp))
             return out.reshape(-1)
 
-        space = ProductSpace((SpinFock(N), BosonFock(1, d_b)))
+        space = ProductSpace((SpinFock(N), boson))
         H_op = FockOperator(space=space, matvec=matvec, dtype=jnp.float64)
         E0, psi0 = fock_ground_state(
             H_op,
