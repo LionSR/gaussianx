@@ -20,7 +20,7 @@ Cayley retractions on $\mathrm{Sp}(2m, \mathbb{R})$ and $\mathrm{O}(2m)$.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import jax
 import jax.numpy as jnp
@@ -159,10 +159,6 @@ class SymplecticGroupManifold:
         del M
         return jnp.real(jnp.sum(K1 * K2))
 
-    def transport(self, M: Array, to_M: Array, K: Array) -> Array:
-        del M, to_M
-        return self.project_algebra(K)
-
     def retract_step(self, M: Array, K: Array, step: float | Array) -> Array:
         r"""Advance $M \mapsto M\,\mathrm{cayley}(\alpha K)$ (or $M\exp(\alpha K)$) inside $\mathrm{Sp}(2m, \mathbb{R})$."""
         dtype = M.dtype
@@ -215,10 +211,6 @@ class OrthogonalGroupManifold:
     def inner(self, M: Array, K1: Array, K2: Array) -> Array:
         del M
         return jnp.real(jnp.sum(K1 * K2))
-
-    def transport(self, M: Array, to_M: Array, K: Array) -> Array:
-        del M, to_M
-        return self.project_algebra(K)
 
     def retract_step(self, M: Array, K: Array, step: float | Array) -> Array:
         r"""Advance $M \mapsto M\,\mathrm{cayley}(\alpha K)$ inside the connected component of $\mathrm{O}(2m)$."""

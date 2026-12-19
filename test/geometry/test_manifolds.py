@@ -1,4 +1,4 @@
-"""Manifold protocol: retractions, Riemannian gradients, and transport across state families."""
+"""Manifold protocol: retractions, Riemannian gradients, across state families."""
 
 import math
 
@@ -185,7 +185,7 @@ def test_ket_manifold_steps_preserve_frames_and_norms():
 
 
 def test_spin_slater_manifold_protocol_and_hubbard_ground_state():
-    """SpinSlater Manifold protocol preserves orthonormal frames and converges on Hubbard with BB/RCG/LBFGS/GroundState."""
+    """SpinSlater Manifold protocol preserves orthonormal frames and converges on Hubbard with L-BFGS/GroundState."""
     with jax.enable_x64():
         rng = np.random.default_rng(101)
         N = 4
@@ -194,7 +194,7 @@ def test_spin_slater_manifold_protocol_and_hubbard_ground_state():
         h_c_raw = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
         h_cplx = jnp.asarray(0.5 * (h_c_raw + h_c_raw.conj().T))
 
-        # Protocol checks on both real and complex frames (including directional derivative & transport).
+        # Protocol checks on both real and complex frames (including directional derivative).
         for h_mat, key_seed in ((h_real, 11), (h_cplx, 12)):
             H = operator.Hubbard(h_mat, 2.5)
             _, U = jnp.linalg.eigh(h_mat)

@@ -209,13 +209,6 @@ class QuartetGaussian(VariationalState):
         Q = fermions.cayley_unitary(A, step)
         return QuartetGaussian(O=Q @ self.O, beta=self.beta + step * tangent.beta)
 
-    def transport(
-        self, tangent: "QuartetGaussian", to_state: "QuartetGaussian"
-    ) -> "QuartetGaussian":
-        """Orthogonal projection of tangent vector onto $T_{\\mathrm{to\\_state}} (\\mathrm{O}(2M) \\times \\mathbb{R}^m)$."""
-        A = 0.5 * (tangent.O @ to_state.O.T - to_state.O @ tangent.O.T)
-        return QuartetGaussian(O=A @ to_state.O, beta=tangent.beta)
-
     # --- Constructors ---
 
     @classmethod

@@ -69,19 +69,6 @@ def _branch_riemannian_grad(branches: Any, grad: Any) -> Any:
     return branches.riemannian_grad(grad)
 
 
-def _branch_transport(branches: Any, tangent: Any, to_branches: Any) -> Any:
-    """Delegate vector transport to `branches.transport`, with SpinSlater Grassmann fallback."""
-    if (
-        isinstance(branches, SpinSlater)
-        and type(branches).transport is VariationalState.transport
-    ):
-        return SpinSlater(
-            down=project_grassmann(to_branches.down, tangent.down).astype(to_branches.down.dtype),
-            up=project_grassmann(to_branches.up, tangent.up).astype(to_branches.up.dtype),
-        )
-    return branches.transport(tangent, to_branches)
-
-
 def _normalize_boson_ket(ket: BosonKet) -> BosonKet:
     r"""Ensure `BosonKet.phase` is a JAX array matching `Delta_R.dtype` for PyTree/vmap safety."""
     rdtype = ket.state.Delta_R.dtype
@@ -649,14 +636,6 @@ class SlaterKet(_EnergyState):
         g_euc = _wirtinger_to_euc(U, euc_grad.orbitals)
         return SlaterKet(orbitals=project_grassmann(U, g_euc).astype(U.dtype))
 
-    def transport(self, tangent: SlaterKet, to_state: SlaterKet) -> SlaterKet:
-        r"""Horizontal projection transport onto $T_{\mathrm{to\_state}}\mathrm{Gr}$."""
-        return SlaterKet(
-            orbitals=project_grassmann(to_state.orbitals, tangent.orbitals).astype(
-                to_state.orbitals.dtype
-            )
-        )
-
     def perturb(self, key: Array, scale: float = 0.25, *, unitary: bool = False) -> SlaterKet:
         r"""Manifold-retracted Gaussian or small Cayley unitary orbital perturbation."""
         U = self.orbitals
@@ -745,11 +724,6 @@ class HFBKet(_EnergyState):
         gV = _wirtinger_to_euc(self.V, euc_grad.V)
         pU, pV = project_hfb_uv(self.U, self.V, gU, gV)
         return HFBKet(U=pU.astype(self.U.dtype), V=pV.astype(self.V.dtype))
-
-    def transport(self, tangent: HFBKet, to_state: HFBKet) -> HFBKet:
-        r"""Projective vector transport onto $T_{\mathrm{to\_state}} \mathcal{M}_{\mathrm{HFB}}$."""
-        pU, pV = project_hfb_uv(to_state.U, to_state.V, tangent.U, tangent.V)
-        return HFBKet(U=pU.astype(to_state.U.dtype), V=pV.astype(to_state.V.dtype))
 
     def perturb(self, key: Array, scale: float = 0.25, *, unitary: bool = False) -> HFBKet:
         r"""Manifold-retracted Gaussian or PH-even Bogoliubov Cayley rotation perturbation."""
@@ -982,18 +956,6 @@ class GaussianSum(_EnergyState):
             coeffs=c_g, branches=_branch_riemannian_grad(self.branches, euc_grad.branches)
         )
 
-    def transport(self, tangent: GaussianSum, to_state: GaussianSum) -> GaussianSum:
-        r"""Vector transport on linear coefficients and Gaussian branches."""
-        c_t = (
-            tangent.coeffs
-            if jnp.iscomplexobj(to_state.coeffs)
-            else jnp.real(tangent.coeffs)
-        ).astype(to_state.coeffs.dtype)
-        return GaussianSum(
-            coeffs=c_t,
-            branches=_branch_transport(self.branches, tangent.branches, to_state.branches),
-        )
-
     def perturb(self, key: Array, scale: float = 0.25) -> GaussianSum:
         r"""Perturb superposition coefficients and branches while staying on the branch manifold."""
         kc, kb = jax.random.split(key)
@@ -1161,15 +1123,6 @@ class GaussianMixture(_EnergyState):
         g_l = g_l - jnp.mean(g_l)
         return GaussianMixture(
             logits=g_l, branches=_branch_riemannian_grad(self.branches, euc_grad.branches)
-        )
-
-    def transport(self, tangent: GaussianMixture, to_state: GaussianMixture) -> GaussianMixture:
-        r"""Vector transport on centered logits and Gaussian branches."""
-        t_l = jnp.real(tangent.logits).astype(to_state.logits.dtype)
-        t_l = t_l - jnp.mean(t_l)
-        return GaussianMixture(
-            logits=t_l,
-            branches=_branch_transport(self.branches, tangent.branches, to_state.branches),
         )
 
     def perturb(self, key: Array, scale: float = 0.25) -> GaussianMixture:

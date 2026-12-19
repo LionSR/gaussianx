@@ -16,7 +16,7 @@ class VariationalState:
     storage. Class constants, static metadata fields, and absent optional modes
     (`None`) are excluded from the variational parameters. Provides the
     Layer-1 Riemannian manifold protocol (`retract`, `retract_step`,
-    `riemannian_grad`, `tangent_inner`, `transport`, `project_tangent`,
+    `riemannian_grad`, `tangent_inner`, `project_tangent`,
     `perturb`) with Euclidean defaults so every variational state works
     directly with Layer-3 solvers and drivers.
     """
@@ -59,12 +59,6 @@ class VariationalState:
     def tangent_inner(self, u, v) -> Array:
         """Real Riemannian inner product $\\mathrm{Re}\\langle u, v \\rangle$ on $T_x M$."""
         return _tree_frob_inner(u, v)
-
-    def transport(self, tangent, to_state):
-        """Vector transport of `tangent` from $T_{\\mathrm{self}} M$ to $T_{\\mathrm{to\\_state}} M$."""
-        # Convert tangent to JAX Wirtinger convention before projecting via to_state.riemannian_grad.
-        wirt = jax.tree.map(_wirtinger_to_euc, to_state, tangent)
-        return to_state.riemannian_grad(wirt)
 
     def project_tangent(self, euc_grad, *, real_time: bool = False):
         """Project JAX gradient `euc_grad` onto an imaginary-time (descent) or real-time flow tangent."""

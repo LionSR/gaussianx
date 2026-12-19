@@ -496,11 +496,6 @@ class BosonGaussian(_EnergyState):
     def project_tangent(self, euc_grad, *, real_time: bool = False):
         return self._project(euc_grad, real_time=real_time)
 
-    def transport(self, tangent, to_state):
-        dR = jnp.real(tangent.Delta_R).astype(to_state.Delta_R.dtype)
-        dG = 0.5 * (jnp.real(tangent.Gamma_b) + jnp.real(tangent.Gamma_b).mT)
-        return BosonGaussian(dR, dG.astype(to_state.Gamma_b.dtype))
-
     def perturb(self, key, scale: float = 0.25):
         kr, kg = jax.random.split(key)
         dR = jax.random.normal(kr, self.Delta_R.shape, dtype=self.Delta_R.dtype) * scale
@@ -707,19 +702,6 @@ class FermionGaussian(_EnergyState):
     def project_tangent(self, euc_grad, *, real_time: bool = False):
         return self._project(euc_grad, real_time=real_time)
 
-    def transport(self, tangent, to_state):
-        G = to_state.Gamma_f
-        t = tangent.Gamma_f.astype(G.dtype)
-        # Project onto Hermitian PH-even tangent space (and off-diagonal block for pure states).
-        n = G.shape[-1] // 2
-        ts = 0.5 * (t + t.conj().mT)
-        ts = 0.5 * (ts - jnp.roll(ts.conj(), (n, n), axis=(-2, -1)))
-        is_pure = jnp.max(jnp.abs(G @ G - G)) < 1.0e-5
-        eye = jnp.eye(2 * n, dtype=G.dtype)
-        t_pure = G @ ts @ (eye - G) + (eye - G) @ ts @ G
-        t_out = jax.lax.cond(is_pure, lambda _: t_pure, lambda _: ts, None)
-        return FermionGaussian(t_out.real if not jnp.iscomplexobj(G) else t_out)
-
     def perturb(self, key, scale: float = 0.25):
         """Apply a random particle–hole even Bogoliubov Cayley rotation preserving purity/spectrum."""
         G = self.Gamma_f
@@ -812,13 +794,6 @@ class BosonKet(VariationalState):
     def tangent_inner(self, u, v) -> Array:
         return self.state.tangent_inner(u.state, v.state) + jnp.real(
             jnp.sum(jnp.asarray(u.phase).conj() * jnp.asarray(v.phase))
-        )
-
-    def transport(self, tangent, to_state):
-        rdtype = to_state.state.Delta_R.dtype
-        return BosonKet(
-            self.state.transport(tangent.state, to_state.state),
-            jnp.real(jnp.asarray(tangent.phase)).astype(rdtype),
         )
 
     def perturb(self, key, scale: float = 0.25, *, unitary: bool = False):

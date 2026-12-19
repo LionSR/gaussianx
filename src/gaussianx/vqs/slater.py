@@ -160,16 +160,6 @@ class SpinSlater(_EnergyState):
             jnp.sum(u.up.conj() * v.up)
         )
 
-    def transport(
-        self, tangent: "SpinSlater", to_state: "SpinSlater"
-    ) -> "SpinSlater":
-        r"""Horizontal projection vector transport onto $T_{\mathrm{to\_state}}(\mathrm{Gr} \times \mathrm{Gr})$."""
-        return jax.tree.map(
-            lambda X, dX: project_grassmann(X, dX.astype(X.dtype)).astype(X.dtype),
-            to_state,
-            tangent,
-        )
-
     def _project(self, grad: "SpinSlater", *, real_time: bool) -> "SpinSlater":
         def descend(X, g):
             hX = 0.5 * _wirtinger_to_euc(X, g)
@@ -409,19 +399,6 @@ class CanonicalSpinSlater(_EnergyState):
             + jnp.real(jnp.sum(u.V_up.conj() * v.V_up))
             + jnp.real(jnp.sum(w_dn * u.x_dn.conj() * v.x_dn))
             + jnp.real(jnp.sum(w_up * u.x_up.conj() * v.x_up))
-        )
-
-    def transport(
-        self, tangent: "CanonicalSpinSlater", to_state: "CanonicalSpinSlater"
-    ) -> "CanonicalSpinSlater":
-        r"""Projective vector transport onto $T_{\mathrm{to\_state}}(\mathrm{U}(N)^2 \times (\mathbb{R}_0^N)^2)$."""
-        return CanonicalSpinSlater(
-            V_dn=_project_unitary(to_state.V_dn, tangent.V_dn),
-            V_up=_project_unitary(to_state.V_up, tangent.V_up),
-            x_dn=_center_costs(jnp.real(tangent.x_dn).astype(to_state.x_dn.dtype)),
-            x_up=_center_costs(jnp.real(tangent.x_up).astype(to_state.x_up.dtype)),
-            n_dn=to_state.n_dn,
-            n_up=to_state.n_up,
         )
 
     def project_tangent(

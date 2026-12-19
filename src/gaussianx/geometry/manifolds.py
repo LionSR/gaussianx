@@ -164,9 +164,6 @@ class Manifold(Protocol):
 class EuclideanManifold:
     """Flat Euclidean PyTree manifold with standard real Frobenius metric."""
 
-    def retract(self, x: Any) -> Any:
-        return x
-
     def retract_step(self, x: Any, tangent: Any, step: float | Array) -> Any:
         return jax.tree.map(lambda a, da: (a + step * da).astype(a.dtype), x, tangent)
 
@@ -179,14 +176,6 @@ class EuclideanManifold:
 
     def riemannian_grad(self, x: Any, euc_grad: Any) -> Any:
         return jax.tree.map(_wirtinger_to_euc, x, euc_grad)
-
-    def inner(self, x: Any, u: Any, v: Any) -> Array:
-        del x
-        return _tree_frob_inner(u, v)
-
-    def transport(self, x: Any, to_x: Any, tangent: Any) -> Any:
-        del x
-        return self.project_tangent(to_x, tangent)
 
 
 @dataclass(frozen=True, slots=True)
@@ -236,9 +225,6 @@ class GrassmannManifold:
             )
         return [jnp.asarray(wl, dtype=rdtype) for wl in w_raw], u_treedef, rdtype
 
-    def retract(self, x: Any) -> Any:
-        return jax.tree.map(lambda u: self._retract_leaf(u).astype(u.dtype), x)
-
     def retract_step(self, x: Any, tangent: Any, step: float | Array) -> Any:
         return jax.tree.map(
             lambda u, du: self._retract_leaf(u + step * du).astype(u.dtype),
@@ -262,19 +248,6 @@ class GrassmannManifold:
             )
         ]
         return jax.tree.unflatten(treedef, gr_leaves)
-
-    def inner(self, x: Any, u: Any, v: Any) -> Array:
-        w_leaves, _, rdtype = self._weight_leaves(x)
-        acc = jnp.asarray(0.0, dtype=rdtype)
-        for w_l, la, lb in zip(
-            w_leaves, jax.tree.leaves(u), jax.tree.leaves(v), strict=True
-        ):
-            acc = acc + w_l * jnp.asarray(jnp.real(jnp.sum(la.conj() * lb)), dtype=rdtype)
-        return acc
-
-    def transport(self, x: Any, to_x: Any, tangent: Any) -> Any:
-        del x
-        return self.project_tangent(to_x, tangent)
 
 
 @dataclass(frozen=True, slots=True)

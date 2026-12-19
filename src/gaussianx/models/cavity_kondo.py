@@ -43,7 +43,7 @@ from ..gaussian import fermion_twist, fermions
 from ..gaussian.pfaffian import det_and_adjugate
 from ..geometry.manifolds import GrassmannManifold
 from ..transformations.parity import SpinParityDecoupling
-from ..vqs import FermionGaussian
+from ..vqs import FermionGaussian, SlaterKet
 from .kondo_parity import ParityKondoHamiltonian
 
 
@@ -734,8 +734,13 @@ def solve_cavity_kondo_ground(
     Works on the particle-number-conserving Grassmann manifold $\mathrm{Gr}(N_{\mathrm{fill}}, 2M)$,
     normalizing the objective by $\max_k |\varepsilon_k|$ so convergence tolerances are
     scale-invariant with respect to ring circumference $L$.
+
+    The orbitals are first displaced by about $10^{-6}$. The gradient keeps the spin and
+    reflection symmetries of `U_init`, and the stationary point within that symmetry, reached
+    from :func:`singlet_orbital_seed`, can be a saddle point far above the ground state.
     """
-    res, scale = _solve_orbitals(H, U_init, gtol=gtol, max_steps=max_steps)
+    start = SlaterKet(U_init).perturb(jax.random.PRNGKey(0), scale=1.0e-6)
+    res, scale = _solve_orbitals(H, start.orbitals, gtol=gtol, max_steps=max_steps)
     U_opt = res.value
     rho = U_opt @ U_opt.T
     state = FermionGaussian.from_density(rho)
