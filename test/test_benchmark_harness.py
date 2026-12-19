@@ -1,6 +1,7 @@
 """Shared benchmark harness: CSV tables and figure export."""
 
 import shutil
+from pathlib import Path
 import subprocess
 import sys
 
@@ -67,3 +68,46 @@ def test_savefig(tmp_path):
     assert not plt.fignum_exists(fig.number)
     with Image.open(webp) as image:
         assert image.format == "WEBP" and 0 < image.width <= 300
+
+
+def test_arrays_round_trip(tmp_path):
+    np = pytest.importorskip("numpy")
+    xr = pytest.importorskip("xarray")
+    pytest.importorskip("netCDF4")
+    rng = np.random.default_rng(0)
+    dataset = xr.Dataset(
+        {
+            "G": (("u", "i", "j"), rng.normal(size=(3, 40, 40)) + 1j * rng.normal(size=(3, 40, 40)), {"units": "1"}),
+            "big": (("row", "col"), np.tile(np.arange(200.0), (200, 1))),
+            "E": ("u", [-1.0, -2.5, 1e-12], {"quantity": "total energy"}),
+            "label": ("u", ["a", "b", "c"]),
+            "steps": ((), 7),
+        },
+        coords={"u": [1.0, 2.0, 4.0]},
+        attrs={"source": "computed"},
+    )
+    path = tmp_path / "new" / "arrays.nc"
+    assert experiment.write_arrays(path, dataset) == path
+    assert [p.name for p in path.parent.iterdir()] == ["arrays.nc"]
+    xr.testing.assert_identical(experiment.read_arrays(path), dataset)
+
+    # Other languages see two real arrays; repeated values compress.
+    raw = xr.load_dataset(path, engine="netcdf4")
+    assert {"G_re", "G_im"} <= set(raw) and "G" not in raw and raw.G_im.dtype == np.float64
+    assert path.stat().st_size < dataset.big.nbytes
+
+    again = tmp_path / "again.nc"
+    experiment.write_arrays(again, dataset)
+    assert again.read_bytes() == path.read_bytes()
+    with pytest.raises(ValueError):
+        experiment.write_arrays(again, dataset.assign(G_re=dataset.E))
+    with pytest.raises(ValueError):
+        experiment.write_arrays(again, dataset.assign(E=dataset.E.assign_attrs(complex_part="re")))
+
+
+def test_saved_arrays_are_readable():
+    pytest.importorskip("netCDF4")
+    for path in sorted((Path(__file__).parents[1] / "benchmarks").rglob("*.nc")):
+        dataset = experiment.read_arrays(path)
+        unnamed = [d for d in dataset.dims if str(d).startswith(("dim_", "phony_dim"))]
+        assert not unnamed, f"{path}: unnamed dimensions {unnamed}"

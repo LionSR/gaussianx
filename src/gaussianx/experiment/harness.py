@@ -1,7 +1,11 @@
-r"""CSV tables, list arguments, and wall-clock timing shared by benchmark scripts.
+r"""CSV tables, NetCDF arrays, list arguments, and timing shared by benchmark scripts.
 
-:func:`write_rows` and :func:`read_rows` use the standard-library ``csv``
-module, so result tables need neither pandas nor NumPy.
+Saved results use two formats that every common language reads. A table or
+curve is a CSV file: :func:`write_rows` and :func:`read_rows` use the
+standard-library ``csv`` module, so tables need neither pandas nor NumPy. A
+multi-dimensional array is a NetCDF4 file with named dimensions:
+:func:`write_arrays` and :func:`read_arrays` go through
+`xarray <https://docs.xarray.dev>`_ (install the ``arrays`` extra).
 """
 
 from __future__ import annotations
@@ -9,6 +13,7 @@ from __future__ import annotations
 import csv
 import io
 import os
+import tempfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from time import perf_counter
@@ -113,6 +118,92 @@ def read_rows(
         return rows
     types = {} if types is None else types
     return [{k: types.get(k, default)(v) for k, v in row.items()} for row in rows]
+
+
+_COMPRESS_FROM = 1 << 16  # bytes; below this a compressed chunk costs more than it saves
+
+
+def write_arrays(path: str | Path, dataset: Any) -> Path:
+    r"""Write an ``xarray.Dataset`` as a NetCDF4 file, atomically.
+
+    NetCDF has no complex type, so a complex variable ``name`` is stored as
+    the two real variables ``name_re`` and ``name_im``; :func:`read_arrays`
+    joins them again, and any other language reads two ordinary arrays.
+    Variables of 64 kB or more are compressed (zlib with byte shuffling).
+
+    Name every dimension, give coordinates their values, and put units,
+    conventions (total or per site) and provenance in ``attrs``: the file
+    should be readable without the script that wrote it.
+
+    Parameters
+    ----------
+    path : str or Path
+        Destination file, by convention with the suffix ``.nc``. Parent
+        directories are created.
+    dataset : xarray.Dataset
+        Variables with named dimensions. Coordinates must be real.
+
+    Returns
+    -------
+    Path
+        The written path.
+    """
+    complex_names = [name for name, v in dataset.variables.items() if v.dtype.kind == "c"]
+    if any("complex_part" in v.attrs for name, v in dataset.variables.items() if name not in complex_names):
+        raise ValueError("The attribute 'complex_part' is reserved for the parts of complex variables.")
+    if set(complex_names) & set(dataset.coords):
+        raise ValueError("Complex coordinates are not supported.")
+    parts = {}
+    for name in complex_names:
+        for suffix, part in (("_re", dataset[name].real), ("_im", dataset[name].imag)):
+            if name + suffix in dataset.variables:
+                raise ValueError(f"{name + suffix!r} clashes with a part of complex {name!r}.")
+            parts[name + suffix] = part.assign_attrs(dataset[name].attrs, complex_part=suffix[1:])
+    stored = dataset.drop_vars(complex_names).assign(parts)
+    packed = {"zlib": True, "complevel": 4, "shuffle": True}
+    encoding = {name: packed for name, v in stored.variables.items() if v.nbytes >= _COMPRESS_FROM}
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, partial_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    os.close(fd)
+    partial = Path(partial_name)
+    # mkstemp reserves a unique name but makes the file private; let the writer create it afresh.
+    partial.unlink()
+    try:
+        stored.to_netcdf(partial, engine="netcdf4", encoding=encoding)
+        with partial.open("rb") as handle:
+            os.fsync(handle.fileno())
+        os.replace(partial, path)
+    finally:
+        partial.unlink(missing_ok=True)
+    return path
+
+
+def read_arrays(path: str | Path) -> Any:
+    r"""Read a NetCDF4 file written by :func:`write_arrays` into memory.
+
+    Parameters
+    ----------
+    path : str or Path
+        Source file.
+
+    Returns
+    -------
+    xarray.Dataset
+        The stored variables, with each ``name_re``, ``name_im`` pair joined
+        into the complex variable ``name``.
+    """
+    import xarray as xr
+
+    stored = xr.load_dataset(path, engine="netcdf4")
+    joined, parts = {}, []
+    for name, real in stored.data_vars.items():
+        base, imag_name = name[:-3], name[:-3] + "_im"
+        if real.attrs.get("complex_part") == "re" and name.endswith("_re") and imag_name in stored:
+            attrs = {k: v for k, v in real.attrs.items() if k != "complex_part"}
+            joined[base] = (real + 1j * stored[imag_name]).assign_attrs(attrs)
+            parts += [name, imag_name]
+    return stored.drop_vars(parts).assign(joined)
 
 
 def parse_floats(raw: Iterable[str] | None, default: Iterable[float]) -> list[float]:
