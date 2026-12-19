@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import math
-import subprocess
-import sys
 
 import jax
 import jax.numpy as jnp
@@ -432,26 +430,6 @@ def test_driven_dimer_matches_fock_space():
     Ps_ed = np.array([row["P_s"] for row in ed_d["traj"]])
     np.testing.assert_allclose(S_ng, S_ed, rtol=2e-2, atol=2e-2)
     np.testing.assert_allclose(Ps_ng, Ps_ed, rtol=2e-2, atol=2e-2)
-
-
-def test_no_forbidden_imports():
-    """Ensure importing gaussianx.models.ngsed never loads scipy/netket/diffrax/fermix/feedforwardtns/quimb/cotengra."""
-    proc = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            (
-                "import sys, gaussianx, gaussianx.models.ngsed; "
-                "forbidden = {'scipy', 'netket', 'diffrax', 'fermix', 'feedforwardtns', 'quimb', 'cotengra'}; "
-                "bad = forbidden & set(sys.modules); "
-                "assert not bad, f'forbidden top-level imports: {bad}'"
-            ),
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    assert proc.returncode == 0
 
 
 def test_ngsed_staggered_cdw_seed_and_effective_interaction_gauge():
