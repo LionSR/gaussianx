@@ -74,7 +74,7 @@ notes:
           We benchmarked CPU scaling directly. Local runs use $L = 40$ (Figs. 1–3, 5), $L = 60 + L_W = 20$ ($\Lambda = 1.2$, Fig. 4), and $2L = 32, R = 14$ (Figs. [6][fig6]–7). They finish in ~5 minutes in parallel (~14 minutes sequentially). Every physical signature survives. Extrapolated $E^*$ matches $m = 64$ DMRG to $7.0 \times 10^{-7}$, DMRG $C^e(r)$ shows the MPS-truncation sign flip, and the Wilson tail gives the crossover $\nu = 0.90 \to 1.84$. In the 2CK model, $K_U$ changes sign at $g^* \approx 0.67\text{–}0.70$, and the non-Fermi-liquid exponent crosses from $\nu = 1.03$ to $1.60$. At smaller $L$, the open-chain lengths $\xi_{0.1}$ (Fig. 4c), $\xi_{K,S}$ (Fig. 4c, $L = 40$), and $\xi_{2CK}(g \le 0.25)$ (Fig. 7b, $L = 16$) saturate once the Kondo cloud outgrows the uniform chain.
       - role: resolution
         body: |-
-          Default plots and captions state the exact local sizes. Passing `--cluster` to `reproduce_2105_01088.py` switches to the published sizes ($L = 500$, $1000 + 20$, $400$, and $2L = 400, R = 25$) with no code changes.
+          Default plots and captions state the exact local sizes. Passing `--cluster` to `reproduce_2105_01088.py` switches to the published sizes $L = 500$, $1000 + 20$ and $400$. For the two-channel model it uses $2L = 200$ at $R = 25$: the published $2L = 400$ takes more than 400 s per optimizer step on 8 CPU cores.
 
   - note: Select the paramagnetic reference and match the iteration budget
     tags: [parameters]
@@ -92,6 +92,14 @@ notes:
       - role: resolution
         body: |-
           Figs. 1–3 plot the exact paramagnetic RHF branch at $R = 1$ to match the paper. Both RHF and UHF values are saved in `data_2105/summary_metrics.json`. Local runs sweep $n \in \{10, 20, 35, 50, 75, 100\}$ BB steps per rank (covering the same variance decades as $50\text{–}250$ fixed steps); `--cluster` uses $n \in \{50, 75, 100, 150, 200, 250\}$.
+
+  - note: Fixed step budgets, not convergence criteria
+    tags: [parameters]
+    refs: [fig1, fig2, fig3, fig4, fig5, fig6, fig7]
+    body: |-
+      Every optimizer call runs a fixed number of steps: $n$ per added branch in Figs. 1–3, as in the paper's Fig. 1(a), and 120, 110, and 140–220 steps per coupling in Figs. 4, 5, and 6–7. These budgets are not convergence criteria. Whether the plotted correlations, entropies, screening lengths and $K_U$ sign changes move when the budget is doubled or the rotation seed changes has not been checked yet.
+    next_check: |-
+      Rerun the local stages with doubled budgets and with shifted seeds, store the step counts with the data, and compare the plotted quantities.
 
   - note: Iteration counts in the rank-growth curves
     tags: [method, parameters]
@@ -197,6 +205,8 @@ content:
 
   - text: |-
       Boutin and Bauer optimize linear combinations of non-orthogonal fermionic Gaussian states (SGS / LCGS) for ground states of quantum impurities. Their solver alternates generalized subspace diagonalization ($H c = E S c$) with decoupled orthogonal imaginary-time updates of each covariance matrix. They apply this method to the particle–hole symmetric Single-Impurity Anderson Model (SIAM) and the symmetric Two-Channel Kondo (2CK) model. Here `gaussianx` compares all seven numerical figures with `GaussianSum[SpinSlater]`. Optimization uses Riemannian Barzilai–Borwein steps with amplitude preconditioning (`minimize_gaussian_sum(..., strategy="boutin_bauer")`). Observables use division-free `contraction.energy_variance`, `contraction.spin_spin_correlations`, and the exact two-copy fermionic SWAP Rényi-2 entropy (`gaussian_sum_renyi2_entropy`). For Figs. 2–3, we add a lightweight unfolded 2-site DMRG reference, verified against $L = 6$ exact Fock diagonalization to $\Delta E = 1.60 \times 10^{-14}$ and $\max|\Delta C| = 1.61 \times 10^{-15}$.
+
+      The paper's Gaussian-family method is the SGS ansatz: Fig. 1, Fig. 2(b), the solid curves of Fig. 3, and Figs. 4–7. Its DMRG curves (Fig. 2(a) and the dashed curves of Fig. 3, $m = 600\text{–}3000$ at $L = 500$) are reference data, not reproduced by us; our small DMRG only checks the local $L = 40$ chain.
 
   - divider: true
 
