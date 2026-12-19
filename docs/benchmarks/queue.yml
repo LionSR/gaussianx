@@ -588,7 +588,7 @@ runs:
       runs_per_bar: { measurement: runs, side: paper }
     baseline:
       runs_per_bar: { measurement: runs, side: local }
-    observables: [mean runtime]
+    observables: [median runtime with interquartile range]
     compare: Compare the timing bars and record differences in hardware and software.
 
   ashida-frg-boundary:
