@@ -51,11 +51,14 @@ modules: |-
   `gaussianx.transformations.parity` (`SpinParityDecoupling(mode="global_sc")`), `gaussianx.gaussian.fermion_twist`, `gaussianx.models.kondo_parity` · **Benchmark script:** [reproduce_2501_05562.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/reproduce_2501_05562.py)
 
 compute: |-
-  CPU node (float64), 1× NVIDIA V100 GPU (float64) & 3× GPUs (float64) · 1D $N = 151$ & two-lead $L_{\mathrm{lead}} = 60$ equilibrium in 458.6 s on a CPU node (~86 s local) · full $41 \times 41$ 2D SC-Kondo ($4N = 6{,}724$) in 6,782.3 s (1 h 53 m) on 1× V100 GPU · full $L_{\mathrm{lead}} = 100$ two-lead transport suite in ~1.5 h on 3× GPUs. `--cluster` selects 401 sites for new Fig. 1 chain points and $41 \times 41$ for the 2D lattice. Figs. 1–2 also use cached 151-site chain data. In the two-lead runs, the number of sites is twice the length of one lead.
+  CPU node (float64), 1× NVIDIA V100 GPU (float64) & 3× GPUs (float64) · 1D $N = 151$ & two-lead $L_{\mathrm{lead}} = 60$ equilibrium (`bench_fig3_sc_kondo_ysr.py`) on a CPU node · full $41 \times 41$ 2D SC-Kondo ($4N = 6{,}724$) in 6,782.3 s (1 h 53 m) on 1× V100 GPU · full $L_{\mathrm{lead}} = 100$ two-lead transport suite in ~1.5 h on 3× GPUs. `--cluster` selects 401 sites for new Fig. 1 chain points and $41 \times 41$ for the 2D lattice. The $41\times 41$ points of Figs. 1(e) and 2(d) ran one point per 2-core task (about 30 core-hours). The 401-site chain points of Figs. 1(d) and A1(b–d) ran one $(U, J)$ point per 2-core task (about 200 core-hours in all; a cold singlet solve at $U = 1.2$ takes up to 5 h). Fig. 2(a) uses the 151-site profile of `bench_fig3_sc_kondo_ysr.py`. In the two-lead runs, the number of sites is twice the length of one lead.
 
 measurements:
-  chain: { metric: sites, local: 151 }
-  lattice: { metric: lattice, local: 21 × 21 and 41 × 41 }
+  chain:
+    metric: sites
+    local: { file: parity_impurity/data_2501/fig1_1d_jc.csv, field: N }
+    paper: 401
+  profile: { metric: sites, local: 151, paper: 401 }
   quench: { metric: lattice, local: 25 × 25 }
   short: { metric: sites-per-lead, local: 36–64 }
   bias: { metric: sites-per-lead, local: 32 }
@@ -65,14 +68,21 @@ measurements:
   spin: { metric: length, local: 80 }
   field: { metric: lattice, local: 19 × 19 }
   junction: { metric: sites-per-lead, local: 61 }
+  scan:
+    metric: sites
+    local: { file: parity_impurity/data_2501/fig11_c_1dJ.csv, field: N }
+    paper: 401
 
 notes:
   - id: note-compare-both-pairing-branches-in-fig-1d
     note: Compare both pairing branches in Fig. 1(d)
     tags: [convergence]
     refs: [fig1]
+    sources:
+      - measurement: chain
+      - measurement: scan
     body: |-
-      In the 1D odd-parity (singlet) sector at strong attraction $U = 3.2$, a reflection-even $0$-phase BCS seed ($\Delta_{j\ne 0} > 0$, $\Delta_0 < 0$) matches the published curve. That branch gives $(E_s - E_d)/\Delta = +0.834$ at $J = 0.4$ and $J_c = 2.726$ (printed $2.73$). Starting from a global $\pi$-kink soliton ($\Delta_{-j} = -\Delta_j$, $\Delta_0 = 0$) reaches the exact global variational ground state. That state, plotted in panel (d), lowers $E_s$ by $0.07\text{–}0.16\,\Delta$ across all $J$ and shifts the crossing to $J_c(3.2) = 2.551$.
+      In the 1D odd-parity (singlet) sector at strong attraction $U = 3.2$, a reflection-even $0$-phase BCS seed ($\Delta_{j\ne 0} > 0$, $\Delta_0 < 0$) matches the published curve. That branch gives $(E_s - E_d)/\Delta = +0.834$ at $J = 0.4$ and $J_c = 2.726$ (printed $2.73$). Starting from a global $\pi$-kink soliton ($\Delta_{-j} = -\Delta_j$, $\Delta_0 = 0$) reaches the exact global variational ground state. That state, plotted in panel (d), lowers $E_s$ by $0.07\text{–}0.16\,\Delta$ across all $J$ and shifts the crossing to $J_c(3.2) = 2.551$ (the same on 151 and 401 sites). At weak attraction $U = 1.2$ on 151 sites, the $0$-phase seed lands on several local singlet minima. They lie above the $\pi$-kink branch except at $J = 1.40\text{–}1.50$, where one is lower by at most $0.0023$ but still above the doublet, so the crossing stays at $1.615$.
 
   - id: note-convert-spin-density-to-the-pauli-scale-for-figs-3-7-8-and-a2
     note: Convert spin density to the Pauli scale for Figs. 3, 7, 8 and A2
@@ -95,12 +105,12 @@ notes:
     body: |-
       [Section VI.B.4][secvib4] of arXiv:2501.05562 states that the bulk superconducting phase winds as $\phi_\pm(t) = \phi_\pm(0) \pm Vt/2$. Because Cooper pairs carry charge $2e$, the exact Heisenberg evolution of $\Delta_j = U\langle c_{j\downarrow} c_{j\uparrow}\rangle$ under $V_\pm = \pm V/2$ winds twice as fast: $\phi_\pm(t) = \mp Vt$. This gives $\phi_{\mp}(3.6)/\pi = \pm 0.36/\pi = \pm 0.1146$ and $\phi_{\mp}(7.2)/\pi = \pm 0.72/\pi = \pm 0.2292$. Both values match our simulation and the published curves in `ksc_regIV_AC.pdf` panel (a).
 
-  - id: note-match-the-zeeman-convention-when-extracting-the-kondo-temperature-in-fig-a1a
-    note: Match the Zeeman convention when extracting the Kondo temperature in Fig. A1(a)
+  - id: note-the-zeeman-coupling-behind-t-k-in-fig-a1a-is-not-stated
+    note: The Zeeman coupling behind T_K in Fig. A1(a) is not stated
     tags: [s3, c3, inferred, convention]
     refs: [figa1, eqc1]
     body: |-
-      [Appendix C][appc] of arXiv:2501.05562 defines $T_K = [4\,\partial\langle\hat{s}_{\mathrm{imp}}^z\rangle/\partial h_z]^{-1}$ in [Eq. (C1)][eqc1]. The passage does not specify the coefficient of the Zeeman term. To match [Fig. A1(a)][figa1], we use $H_Z = -h_z\hat{\sigma}_{\mathrm{imp}}^z = -2 h_z \hat{s}_{\mathrm{imp}}^z$. Relative to $H_Z = -h_z\hat{s}_{\mathrm{imp}}^z$, this doubles the susceptibility and halves $T_K$ for each geometry.
+      [Appendix C][appc] of arXiv:2501.05562 defines the Kondo temperature in [Eq. (53)][eqc1] as $T_K = \big(\tfrac{1}{4}\,[\partial m/\partial h_z]^{-1}\big)_{h_z \to 0}$ with $m = \langle\hat{s}_{\mathrm{imp}}^z\rangle$ and $h_z$ "an externally applied local magnetic field on the impurity". How $h_z$ enters the Hamiltonian is left to the paper's Ref. [80]. We use Eq. (53) with $H_Z = -h_z\hat{s}_{\mathrm{imp}}^z$. Our $T_K$ then lies at about twice the published curve for all three geometries. A Pauli-field coupling $H_Z = -h_z\hat{\sigma}_{\mathrm{imp}}^z$ would halve it, but the paper does not say which coupling it uses, so we do not apply the factor and claim no agreement in magnitude.
 
 content:
   - section: What was checked
@@ -121,13 +131,12 @@ content:
           section: "[Fig. 1(d, e)](#fig-1d-e-1d-and-2d-ysr-singletdoublet-transitions-and-phase-boundaries)"
           refs: [fig1]
           tags: [partial]
-          limits: [chain, lattice]
         - item: Fig. 2(a–d)
           type: Numerical (1D/2D spatial $\Delta_{\mathbf{j}}, \chi_{\mathbf{j}}$ maps; 2D $\Sigma_\chi, \xi, \Delta_{\mathbf{0}}$ vs $J, U$)
           section: "[Fig. 2](#fig-2-ground-state-superconducting-and-kondo-order-parameters-in-1d-and-2d)"
           refs: [fig2]
           tags: [partial]
-          limits: [chain, lattice]
+          limits: [profile]
         - item: Fig. 3(a–c)
           type: Numerical (2D quench $\Sigma_\chi(t)$, $m_{\mathbf{j}}$ snapshot, diagonal PSP & $\gamma(U)$ inset)
           section: "[Fig. 3](#fig-3-2d-quench-screening-dynamics-and-directional-psp-emission)"
@@ -184,7 +193,7 @@ content:
           refs: [figa1]
           tags: [partial]
           limits: [spin, field, junction]
-          detail: Panel (a). Panels (c–d) use 71 sites.
+          detail: Panel (a) for the first three; panels (c–d) for the chain.
         - item: Fig. A2(a–c)
           type: |-
             Numerical (Appendix: 2D quench PSP exponential decay $\lvert m_{\mathbf{j}}(t)\rvert$ and diagonal $\Delta_{\mathbf{j}}(t)$)
@@ -214,7 +223,7 @@ content:
         image: wei_2025_sc_kondo/repro_2501_fig1_ysr.webp
         alt: gaussianx 2501.05562 Fig. 1(d,e)
       result: |-
-        Panels (a–c) are schematics. Panel (d) reproduces the 1D YSR crossings at $N = 151$ for $U = 1.6, 2.4, 3.2$. Over $U \in [1.2, 4.0]$, the inset finds $J_c = 1.354, 1.704, 1.911, 2.129, 2.340, 2.551, 2.766, 2.988$ (published: $\approx 1.35$ to $3.00$). Panel (e) uses the published $41\times 41$ lattice at $U = 2.0$ ($\Delta_{\mathrm{bulk}} = 0.3762$, $J_c = 1.931$ versus printed $\approx 1.97$). For $U = 4.0$ ($\Delta_{\mathrm{bulk}} = 1.3814$, $J_c = 3.214$) and $U = 6.0$ ($\Delta_{\mathrm{bulk}} = 2.4822$, $J_c = 4.393$), it uses exact $D_4$-reduced $21\times 21$ lattices. The inset adds $U = 3.0, 5.0, 7.0$ with $J_c = 2.609, 3.800, 4.998$.
+        Panels (a–c) are schematics. Panel (d) reproduces the 1D YSR crossings at the published $N = {measurement:chain.local}$ for $U = 1.6, 2.4, 3.2$. Over $U \in [1.6, 4.0]$, the inset finds $J_c = 1.704, 1.911, 2.129, 2.340, 2.551, 2.766, 2.988$ (published: $\approx 1.70$ to $3.00$); at $U = 1.6, 2.0, 2.4, 3.2$ these agree to $10^{-3}$ with the 151-site values. At $U = 1.2$ the chain length matters: $J_c = 1.354$ on 61 sites, $1.615$ on 151 and $1.603$ on 401 (an upper estimate, see below). The published $\approx 1.35$ matches only the 61-site chain. Here $\Delta_{\mathrm{bulk}} = 0.043$, so the coherence length is about 45 sites, and on 61 sites the level spacing at the Fermi energy ($\approx 0.10$) exceeds $\Delta_{\mathrm{bulk}}$. A separate check (not stored in the repository) solved both sectors from the $0$- and $\pi$-junction seeds for $J = 1.10$ to $1.90$ in steps of $0.05$. On 61 sites both seeds give the same states and one crossing at $1.354$. On 151 sites the doublet agrees between seeds, while the singlet has several local minima; the lower of the two stays at least $0.0166$ above the doublet at $J = 1.35$ and crosses it at $1.615$. The 401-site singlet was solved from the $\pi$-junction seed only. A lower singlet from another seed would move the crossing to smaller $J$, so $J_c = 1.603$ on 401 sites is an upper estimate of the crossing. It agrees with the 151-site value ($1.615$), where the second seed found no lower singlet near the crossing. Panel (e) uses the published $41\times 41$ lattice at $U = 2.0$ ($\Delta_{\mathrm{bulk}} = 0.3762$, $J_c = 1.931$ versus printed $\approx 1.97$). The curves for $U = 4.0$ ($\Delta_{\mathrm{bulk}} = 1.3813$, $J_c = 3.214$) and $U = 6.0$ ($\Delta_{\mathrm{bulk}} = 2.4822$, $J_c = 4.393$) also use $41\times 41$, with exact $D_4$ reduction. The inset adds $U = 3.0, 5.0, 7.0$ with $J_c = 2.609, 3.800, 4.998$. At these $U$ the $21\times 21$ lattice gives the same $J_c$ to $4\times 10^{-5}$ ($10^{-7}$ for $U \ge 4$) and the same $(E_s - E_d)/\Delta$ to $5\times 10^{-5}$.
 
   - section: Fig. 2 — Ground-State Superconducting and Kondo Order Parameters in 1D and 2D
 
@@ -230,7 +239,7 @@ content:
         image: wei_2025_sc_kondo/repro_2501_fig2_order.webp
         alt: gaussianx 2501.05562 Fig. 2
       result: |-
-        Panel (a) ($N = 151$, $U = 2.0$) reproduces the 1D singlet $\pi$-kink ($\Delta_0 = 0.0000$, $\Delta_{\pm 1} = \mp 0.409$, $\Delta_{\pm 5} = \mp 0.350$). The screening sum is $\Sigma_\chi = -0.7499$ in the singlet versus $-0.0475$ in the doublet. Panels (b, c) use the published $41\times 41$ lattice ($4N = 6724$). Across the transition at $J_c = 1.931$, the on-site gap $\Delta_{\mathbf{0}}$ flips from $+0.3279$ ($J = 1.6$) to $-0.0588$ ($J = 3.2$, printed $\approx -0.05$). Meanwhile, $\Sigma_\chi$ snaps to $-0.7499$, and the screening length $\xi$ shrinks from $2.51$ ($J = 2.0$) to $1.12$ ($J = 5.0$). Panel (d) ($21\times 21$, exact $D_4$, $J = 3.0$) reproduces the $U$-driven transition at $U_c \approx 3.65$. There $\Sigma_\chi$ jumps from $-0.7498$ ($U = 3.5$) to $-0.0381$ ($U = 3.8$), while $\xi$ shrinks from $2.15$ ($U = 1.6$) to $0.835$ ($U = 6.2$). Across the same transition, $\Delta_{\mathbf{0}}$ jumps from $-0.219$ to $+1.130$ and reaches $+2.533$.
+        Panel (a) ($N = 151$, $U = 2.0$) reproduces the 1D singlet $\pi$-kink ($\Delta_0 = 0.0000$, $\Delta_{\pm 1} = \mp 0.409$, $\Delta_{\pm 5} = \mp 0.350$). The screening sum is $\Sigma_\chi = -0.7499$ in the singlet versus $-0.0475$ in the doublet. Panels (b, c) use the published $41\times 41$ lattice ($4N = 6724$). Across the transition at $J_c = 1.931$, the on-site gap $\Delta_{\mathbf{0}}$ flips from $+0.3279$ ($J = 1.6$) to $-0.0588$ ($J = 3.2$, printed $\approx -0.05$). Meanwhile, $\Sigma_\chi$ snaps to $-0.7499$, and the screening length $\xi$ shrinks from $2.51$ ($J = 2.0$) to $1.12$ ($J = 5.0$). Panel (d) ($41\times 41$, exact $D_4$, $J = 3.0$) reproduces the $U$-driven transition at $U_c \approx 3.65$. There $\Sigma_\chi$ jumps from $-0.7498$ ($U = 3.5$) to $-0.0381$ ($U = 3.8$), while $\xi$ shrinks from $2.24$ ($U = 1.6$) to $0.854$ ($U = 6.2$). Against $21\times 21$, the weak-attraction points move most: at $U = 1.6$, $\xi$ goes from $2.15$ to $2.24$ ($4\%$) and $\Delta_{\mathbf{0}}$ from $-0.0329$ to $-0.0338$ ($3\%$). Elsewhere $\Delta_{\mathbf{0}}$ changes by less than $10^{-3}$, and $\Sigma_\chi$ by less than $2\times 10^{-6}$ everywhere. Across the same transition, $\Delta_{\mathbf{0}}$ jumps from $-0.219$ to $+1.130$ and reaches $+2.533$.
 
   - section: Fig. 3 — 2D Quench Screening Dynamics and Directional PSP Emission
 
@@ -246,7 +255,7 @@ content:
         image: wei_2025_sc_kondo/repro_2501_fig3_2d_quench.webp
         alt: gaussianx 2501.05562 Fig. 3
       result: |-
-        We evolve the 2D quench with exact $D_4$-block TDVP on a $25\times 25$ square lattice ($\Delta t = 0.10$, energy drift $\max|\Delta E| \le 8.2\times 10^{-4}$). Panel (a) matches the saturation plateaus at $U = 2.0$: $\Sigma_\chi(t=10) = -0.0206, -0.1119, -0.4717, -0.7075$ for $J = 1, 2, 3, 4$. Panel (b) is shown before reflection at $t = 5.6$ (`--cluster` runs $41\times 41$ to $t = 8.0$). It reproduces the $C_4$-symmetric square wavefront and strong diagonal PSP pockets. Panel (c) reproduces the persistent negative core polarization and the exponentially damped diagonal PSP. Fitted decay rates are $\gamma(U) = 0.44, 0.59, 0.81, 1.43, 2.13$ at $U = 1.6, 2.0, 2.4, 3.2, 4.0$, in agreement with the published inset.
+        We evolve the 2D quench with exact $D_4$-block TDVP on a $25\times 25$ square lattice ($\Delta t = 0.10$, energy drift $\max|\Delta E| \le 8.2\times 10^{-4}$). Panel (a) matches the saturation plateaus at $U = 2.0$: $\Sigma_\chi(t=10) = -0.0206, -0.1119, -0.4717, -0.7075$ for $J = 1, 2, 3, 4$. Panel (b) is shown before reflection at $t = 5.6$ (`--cluster` runs $41\times 41$ to $t = 8.0$). It reproduces the $C_4$-symmetric square wavefront and strong diagonal PSP pockets. Panel (c) reproduces the persistent negative core polarization and the exponentially damped diagonal PSP. Fitted decay rates are $\gamma(U) = 0.44, 0.59, 0.81, 1.43, 2.13$ at $U = 1.6, 2.0, 2.4, 3.2, 4.0$, in agreement with the published inset. Each $U$ has its own fit end time ($t \le 5.0, 4.6, 4.2, 2.6, 2.0$), set by hand to stop before the wavefront reaches the noise floor. With a common $t \le 5$, $U = 3.2$ and $4.0$ give $0.25$ and $0.16$, so these two rates depend on the window, and the $U = 4.0$ fit uses four points.
 
   - section: Fig. 4(c) — Two-Lead Transport Current Across Regimes I–IV
 
@@ -278,7 +287,7 @@ content:
         image: wei_2025_sc_kondo/repro_2501_fig5_twolead.webp
         alt: gaussianx 2501.05562 Fig. 5
       result: |-
-        Panel (a) ($L_{\mathrm{lead}} = 32$, $N = 64$) reproduces the linear two-lead phase boundary over $U = 1.6, 2.0, 2.4, 2.8, 3.2, 3.6, 4.0$. The critical couplings are $J_c(U) = 0.677, 0.847, 1.015, 1.174, 1.329, 1.481, 1.633$, within $0.01$ of the printed values ($0.68, 0.85, 1.02, 1.18, 1.33, 1.48, 1.63$). At the small-gap endpoint $U = 1.2$, finite size lifts $J_c$ to $0.606$ ($N = 64$) and $0.574$ ($N = 80$), versus $\approx 0.54$ at $N = 400$. Panel (b) ($N = 120$, $U = 2.0$) reproduces the doublet $\pi$-junction ($\Delta_{\pm 1} = \mp 0.481$, printed $\approx \mp 0.48$) and the singlet $0$-junction ($\Delta_{\pm 1} = +0.147$, printed $\approx +0.15$). Its inset matches the spin correlation $\chi_1 = -0.30$ in the singlet versus $-0.07$ in the doublet.
+        Panel (a) ($L_{\mathrm{lead}} = 32$, $N = 64$) reproduces the linear two-lead phase boundary over $U = 1.6, 2.0, 2.4, 2.8, 3.2, 3.6, 4.0$. The critical couplings are $J_c(U) = 0.677, 0.847, 1.015, 1.174, 1.329, 1.481, 1.633$, within $0.01$ of the printed values ($0.68, 0.85, 1.02, 1.18, 1.33, 1.48, 1.63$). At the small-gap endpoint $U = 1.2$, finite size lifts $J_c$ to $0.606$ ($N = 64$) and $0.574$ ($N = 80$), versus $\approx 0.54$ at $N = 400$. Panel (b) ($N = 120$, $U = 2.0$) reproduces the doublet $\pi$-junction ($\Delta_{\pm 1} = \mp 0.481$, printed $\approx \mp 0.48$), which lies $0.029$ below the $0$-junction doublet. In the singlet the $0$- and $\pi$-junction seeds converge to the same energy ($-93.228047$) with different $\Delta_j$: at half filling the attractive bath has an $\eta$-pseudospin symmetry that rotates pairing into a staggered charge density. The same symmetry acts on the doublet, which is shown in its pure-pairing form ($n_j = 1$, where $\Delta_j$ equals the amplitude below). The signed $\Delta_j$ of the singlet is not determined, and the panel plots the invariant amplitude $\sqrt{\Delta_j^2 + (U/2)^2(n_j - 1)^2} = 0.153$ at $j = \pm 1$ (printed $\Delta_{\pm 1} \approx +0.15$). Its inset matches the spin correlation $\chi_1 = -0.30$ in the singlet versus $-0.07$ in the doublet.
 
   - section: Fig. 6 — Regime I AC Josephson Effect and Quasiparticle Threshold
 
@@ -342,7 +351,7 @@ content:
         image: wei_2025_sc_kondo/repro_2501_fig9_reg4_dc.webp
         alt: gaussianx 2501.05562 Fig. 9
       result: |-
-        Panel (a) uses $L_{\mathrm{lead}} = 35$ for $U = 0$ and $L_{\mathrm{lead}} = 24$ for $U = 2$. It reproduces the steady plateaus and the initial peaks at $V = 0.8$ ($I \approx 0.40$ for $U = 2$, $0.33$ for $U = 0$). Panel (b) combines $L_{\mathrm{lead}} = 35$ ($U = 0$), $L_{\mathrm{lead}} = 100$ ($U = 2$, $J = 2$, $V \le 1.35$), and $L_{\mathrm{lead}} = 24\text{–}32$ ($U = 2$, $J = 3$ and higher $V$). Non-interacting leads reach unitary conductance $G = 1.997\,e^2/h$ with quadratic scaling $(2 - G) \propto V^2$ (inset). Attractive leads ($U = 2$) show subgap enhancement to $G = 2.397\,e^2/h$ ($J = 3$, $V = 0.1$) and $2.389\,e^2/h$ ($J = 2$, $V = 0.15$). Above $V \gtrsim 2\Delta$, $G$ drops to $G(2.0) = 0.887\,e^2/h$ for $J = 3$ (printed $\approx 0.86$). Panel (c) ($L_{\mathrm{lead}} = 24\text{–}36$, $V = 0.01$, $J = 2.5$) confirms the Hartree bias-renormalization mechanism. As $U$ increases from $1.6$ to $4.0$, Hubbard conductance rises from $2.04$ through $2.44$ to $2.91\,e^2/h$. Dropping the Hartree/Fock channel (BCS-only $G$: $1.993 \to 1.668\,e^2/h$) removes the $> 2\,e^2/h$ excess. Dividing by the effective bias $V'_s = V + U\delta n_s$ also removes the excess. In that case, $G_{\mathrm{corrected}}$ falls from $1.939$ to $1.811\,e^2/h$ and crosses the BCS curve near $U \approx 2.6$.
+        Panel (a) uses $L_{\mathrm{lead}} = 35$ for $U = 0$ and $L_{\mathrm{lead}} = 24$ for $U = 2$ (published $N = 400$). It reproduces the initial peaks at $V = 0.8$ ($I = 0.404$ for $U = 2$, $0.329$ for $U = 0$; printed $\approx 0.40$ and $0.34$); the short leads end the traces at $t = 22$, before the published plateau window. Panel (b) uses the same leads for every point. Non-interacting leads reach $G = 1.997\,e^2/h$ ($J = 2$, $V = 0.2$), with $(2 - G)$ growing with $V$ from $V = 0.2$ (inset; at $V = 0.1$ the short leads give $2 - G = 0.03$). Attractive leads ($U = 2$) show the subgap enhancement, $G = 2.634\,e^2/h$ ($J = 3$, $V = 0.1$; printed $\approx 2.4$) and $2.324\,e^2/h$ ($J = 2$, $V = 0.2$), although $J = 2$ gives only $1.958\,e^2/h$ at $V = 0.1$ (printed $\approx 2.4$), and $G$ drops to $0.892\,e^2/h$ at $V = 2.0$ for $J = 3$ (printed $\approx 0.86$). At $U = 2$ and $24$ sites per lead the $G(V)$ curves are not smooth: both couplings have a second bump at $V = 1.2$, and $J = 2$ drops to $0.33\,e^2/h$ at $V = 2.0$, where the printed $J = 2$ and $J = 3$ curves nearly coincide. Panel (b) therefore agrees with the paper only in its trend. Panel (c) ($L_{\mathrm{lead}} = 24$, $V = 0.01$, $J = 2.5$) reproduces the Hartree bias-renormalization mechanism. As $U$ increases from $1.6$ to $4.0$, the Hubbard conductance rises from $2.35$ through $2.47$ ($U = 2.0$) to $2.90\,e^2/h$ (printed $\approx 2.32$ to $2.82$). Dropping the Hartree/Fock channel (BCS-only $G$: $1.993 \to 1.668\,e^2/h$) removes the $> 2\,e^2/h$ excess, and so does dividing by the effective bias $V'_s = V + U\delta n_s$: $G_{\mathrm{corrected}}$ falls from $1.962$ to $1.804\,e^2/h$ and crosses the BCS curve between $U = 2.4$ and $2.8$ (printed near $U \approx 3.2$).
 
   - section: Fig. 10 — Regime IV Superconducting Phase Ramp and Collapse of AC Josephson Current
 
@@ -358,7 +367,7 @@ content:
         image: wei_2025_sc_kondo/repro_2501_fig10_reg4_ac.webp
         alt: gaussianx 2501.05562 Fig. 10
       result: |-
-        Panels (a, b) ($L_{\mathrm{lead}} = 36$, energy drift $\max|\Delta E| = 1.9\times 10^{-6}$) reproduce the bulk phase winding: $\phi_{\mp 20}(3.6)/\pi = \pm 0.115$ and $\phi_{\mp 20}(7.2)/\pi = \pm 0.229$. By $t = 28.0$, a linear superflow phase ramp bridges the impurity smoothly ($\phi_{\mp 20}(28.0)/\pi \approx \pm 0.40$) with almost no phase jump across the contact. In panel (b), the pairing amplitude dips from $|\Delta_{\mathrm{bulk}}| = 0.335$ to $|\Delta_{\pm 1}| = 0.173$ (printed $\approx 0.18$). Panel (c) scans 16 values of $J$ across $J_c = 0.847$ at $L_{\mathrm{lead}} = 24$. Entering the Kondo singlet phase causes a sharp drop in $I_{\mathrm{AC}}$ ($0.0399$ at $J = 0.83$, $0.0166$ at $J = 0.88$, $0.0055$ at $J = 1.35$). At the same boundary, $I_{\mathrm{DC}}$ jumps abruptly ($0.0133 \to 0.0360 \to 0.0561$).
+        Panels (a, b) ($L_{\mathrm{lead}} = 36$) reproduce the bulk phase winding: $\phi_{-20}/\pi = +0.114$ and $\phi_{+20}/\pi = -0.116$ at $t = 3.6$, and $+0.225$ and $-0.233$ at $t = 7.2$, against $\pm 0.36/\pi = \pm 0.115$ and $\pm 0.229$ from the Cooper-pair charge (see the Fig. 10(a) note). By $t = 28.0$, a linear superflow phase ramp bridges the impurity ($\phi_{-20}(28.0)/\pi = +0.386$, $\phi_{+20}(28.0)/\pi = -0.405$; the printed $t = 72$ curve reaches $\approx \pm 0.40$) with a phase step of only $0.02\pi$ across the contact. In panel (b), the pairing amplitude dips from $|\Delta_{\mathrm{bulk}}| = 0.338$ to $|\Delta_{\pm 1}| = 0.175$ (printed $\approx 0.18$). Panel (c) scans 16 values of $J$ across $J_c = 0.847$ at $L_{\mathrm{lead}} = 24$. Entering the Kondo singlet phase collapses $I_{\mathrm{AC}}$ from $0.0399$ ($J = 0.83$) to $0.0026$ ($J = 0.88$), and $I_{\mathrm{DC}}$ jumps from $0.0133$ to $0.0722$ (printed $\approx 0.002$ and from $\approx 0.005$ to $\approx 0.07$). Two features differ: our doublet $I_{\mathrm{AC}}$ peaks at $0.040$ against the printed $\approx 0.025$, and on the singlet side our $I_{\mathrm{AC}}$ stays below $0.003$ up to $J = 1.5$, whereas the printed one rises to $\approx 0.018$.
 
   - section: Fig. A1 — Kondo and Pairing Scales and 1D Order Parameter Scans
 
@@ -374,7 +383,7 @@ content:
         image: wei_2025_sc_kondo/repro_2501_fig11_app_scales.webp
         alt: gaussianx 2501.05562 Fig. A1
       result: |-
-        Panel (a) computes $T_K(J_K)$ at $U = 0$ from linear susceptibility in 1D ($L = 80$), 2D ($19\times 19$ exact $A_1$ block), and two leads ($L_{\mathrm{lead}} = 61$). All three curves match the published results to 3 digits: $T_K^{\mathrm{1D}}(4) = 0.591$, $T_K^{\mathrm{2D}}(8) = 1.684$, and $T_K^{\mathrm{2leads}}(8) = 1.888$. Panel (b) matches the bulk self-consistent BCS gap $\Delta(U)$ in 1D and 2D over $U \in [0.8, 6.2]$. Panels (c, d) ($N = 71$) reproduce the 1D transitions at $J_c \approx 2.13$ ($U = 2.4$) and $U_c \approx 2.52$ ($J = 2.2$). They also reproduce the spike in screening length $\xi \to 1.80$ at $J_c$ and the exact zero $\Delta_0 = 0$ in the 1D $\pi$-kink singlet phase.
+        Panel (a) computes $T_K(J_K)$ at $U = 0$ from linear susceptibility in 1D ($L = 80$), 2D ($19\times 19$ exact $A_1$ block), and two leads ($L_{\mathrm{lead}} = 61$). $T_K$ follows [Eq. (53)][eqc1] with $H_Z = -h_z\hat{s}_{\mathrm{imp}}^z$, giving $T_K^{\mathrm{1D}}(4) = 1.183$, $T_K^{\mathrm{2D}}(8) = 3.369$ and $T_K^{\mathrm{2leads}}(8) = 3.776$. The shapes and the ordering of the three geometries agree with the published panel, but the published curves lie at about half our values. The paper does not state how $h_z$ couples to the impurity, so the factor is unresolved and we claim no agreement in magnitude. Panel (b) matches the bulk self-consistent BCS gap $\Delta(U)$ in 1D and 2D over $U \in [0.8, 6.2]$. Panels (c, d) ($N = {measurement:scan.local}$, published $N = {measurement:scan.paper}$) reproduce the 1D transitions at $J_c \approx 2.13$ ($U = 2.4$) and $U_c \approx 2.52$ ($J = 2.2$). They also reproduce the spike in screening length $\xi \to 1.80$ at $J_c$ and the exact zero $\Delta_0 = 0$ in the 1D $\pi$-kink singlet phase. On the doublet side of panel (c), $\xi$ stays between $1.69$ and $1.71$, whereas the published curve falls to about $1.6$ before $J_c$. This difference persists at the published 401 sites, so chain length does not explain it.
 
   - section: Fig. A2 — 2D Quench PSP Exponential Decay and Diagonal Gap Suppression
 
@@ -390,7 +399,7 @@ content:
         image: wei_2025_sc_kondo/repro_2501_fig12_app_2d_quench.webp
         alt: gaussianx 2501.05562 Fig. A2
       result: |-
-        These curves come from the exact $D_4$ $25\times 25$ trajectories of Fig. 3. Panel (a) confirms exponential decay of the diagonal PSP wavefront, $\max_{d\ge 1} m_{(d,d)}(t) \propto e^{-\gamma t}$. The fitted rates are $\gamma = 0.44$ ($U = 1.6$), $0.79$ ($U = 2.4$), and $1.43$ ($U = 3.2$). As noted under Fig. 3, the vertical axis carries the [Eq. (18)][eq18] factor of $1/2$. Panels (b, c) contrast the two attraction regimes. At weak attraction ($U = 0.8$), gap suppression spreads along a propagating cone. At stronger attraction ($U = 1.6$), it stays locked in a static core dip.
+        These curves come from the exact $D_4$ $25\times 25$ trajectories of Fig. 3. Panel (a) confirms exponential decay of the diagonal PSP wavefront, $\max_{d\ge 1} m_{(d,d)}(t) \propto e^{-\gamma t}$. The fitted rates are $\gamma = 0.44$ ($U = 1.6$), $0.79$ ($U = 2.4$), and $1.43$ ($U = 3.2$), with the hand-set fit windows described under Fig. 3. As noted under Fig. 3, the vertical axis carries the [Eq. (18)][eq18] factor of $1/2$. Panels (b, c) contrast the two attraction regimes. At weak attraction ($U = 0.8$), gap suppression spreads along a propagating cone. At stronger attraction ($U = 1.6$), it stays locked in a static core dip.
 
   - section: Fig. A3 — Bias-Driven Crossover from Regime I to Regime III
 
@@ -421,8 +430,8 @@ comparison:
       coverage: kondo.1802-fig7
       limits: >-
         **The PRB transport panels use 32–48 sites per lead.** The 1D superconducting bath
-        uses $N=151$ for [Fig. 1(d)][josephson.fig1] and [Fig. 2(a)][josephson.fig2] of `2501`.
-        The [junction check][josephson.fig5] uses $L_{\mathrm{lead}}=60$ (`458.6s`, $J_c=1.704, 1.911, 2.129, 2.551$, exact $\pi$-shift and
+        uses the published $N=401$ for [Fig. 1(d)][josephson.fig1] and $N=151$ for [Fig. 2(a)][josephson.fig2] of `2501`.
+        That 151-site chain gives $J_c=1.704, 1.911, 2.129, 2.551$ at $U = 1.6, 2.0, 2.4, 3.2$, and the [junction check][josephson.fig5] uses $L_{\mathrm{lead}}=60$ (exact $\pi$-shift and
         $0\text{–}\pi$ junction reversal; documents a lower-energy $\pi$-kink soliton singlet at
         $U=3.2$ vs `2501`'s reflection-even branch). The 2D equilibrium calculation uses the published $41\times 41$ lattice
         ($N=1681, 4N=6724$ on an NVIDIA V100 GPU, `6782.3s`: $J_c=1.9314$, $\Delta_{(0,0)}: +0.3279\to

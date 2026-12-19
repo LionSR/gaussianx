@@ -260,7 +260,7 @@ def run_calculations(
             split_index=L_lead,
         )
         res_norm_B = kp.solve_parity_ground(H_eq_norm, s_sd_norm, dt=0.05, tol=1e-6, max_steps=250)
-        st_normal_B = res_norm_B.state
+        st_normal_B = res_norm_B.value
 
     need_sc = bool(active & {"sc_prepA", "sc_prepB", "josephson"})
     H_sc_disc = kp.two_lead_kondo_chain(
@@ -280,7 +280,7 @@ def run_calculations(
         )
         if "sc_prepA" in active or "josephson" in active:
             res_sc_A = kp.solve_parity_ground(H_sc_disc, d_sd_sc0, dt=0.05, tol=1e-7, max_steps=250)
-            st_sc_A = res_sc_A.state
+            st_sc_A = res_sc_A.value
             Delta_sc_prof = np.asarray(H_sc_disc.pairing_profile(st_sc_A)).real
             q_mid = max(2, L_lead // 2)
             Delta_bulk = float(np.mean(np.abs(Delta_sc_prof[q_mid - 2 : q_mid + 3])))
@@ -292,7 +292,7 @@ def run_calculations(
                 L_lead, J, J, t_h=1.0, V_bias=0.0, U_attr=U_sc, t_link=1.0, mode="global_sc", sigma_x_imp=1.0
             )
             res_sc_B = kp.solve_parity_ground(H_eq_sc, s_sd_sc0, dt=0.05, tol=1e-6, max_steps=250)
-            st_sc_B = res_sc_B.state
+            st_sc_B = res_sc_B.value
             if Delta_bulk == 0.0:
                 Delta_sc_prof = np.asarray(H_eq_sc.pairing_profile(st_sc_B)).real
                 q_mid = max(2, L_lead // 2)
@@ -403,7 +403,7 @@ def run_calculations(
                 L_lead, j_val, j_val, t_h=1.0, V_bias=0.0, U_attr=U_sc, t_link=1.0, mode="global_sc"
             )
             rj = kp.solve_parity_ground(H_eq_j, d_pi_seed, dt=0.05, tol=1e-6, max_steps=250)
-            jos_inits.append((tag, j_val, rj.state))
+            jos_inits.append((tag, j_val, rj.value))
 
         def obs_jos(st, H, _):
             return jnp.array([kp.junction_current(st, L_lead, H=H), H.impurity_mz(st), H.energy(st)])
