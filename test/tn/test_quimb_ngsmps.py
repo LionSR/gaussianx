@@ -7,9 +7,9 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from gaussianx._compat import replace
 from gaussianx.lattice import PeriodicLattice, rectangular_hopping
 from gaussianx.models.ngsed import (
-    HubbardHolsteinNGSState,
     effective_hamiltonian_params,
     evolve_td_ngsed,
     ngsed_observables,
@@ -29,8 +29,9 @@ def test_quimb_ground_state_ngsmps_2x2_with_peierls():
         U_val, om_val, g_val = 2.5, 2.0, 1.2
         A_vec = jnp.array([0.23, -0.17], dtype=jnp.float64)
 
-        st_ed = solve_ngsed_ground(lat, 2, 2, U=U_val, omega=om_val, g=g_val, A_vec=A_vec, tol=1e-12)
-        obs_ed = ngsed_observables(lat, st_ed, U=U_val, omega=om_val, g=g_val, A_vec=A_vec)
+        ed_be = ExactMatterBackend.from_sector(lat.n_sites, 2, 2)
+        st_ed = solve_ngsed_ground(lat, 2, 2, U=U_val, omega=om_val, g=g_val, A_vec=A_vec, tol=1e-12, backend=ed_be).checked().value
+        obs_ed = ngsed_observables(lat, st_ed, U=U_val, omega=om_val, g=g_val, A_vec=A_vec, backend=ed_be)
 
         mps_be = QuimbMPSBackend(
             lat.n_sites,
@@ -50,7 +51,7 @@ def test_quimb_ground_state_ngsmps_2x2_with_peierls():
         )
         st_mps = solve_ngsed_ground(
             lat, 2, 2, U=U_val, omega=om_val, g=g_val, A_vec=A_vec, tol=1e-11, backend=mps_be
-        )
+        ).checked().value
         obs_mps = ngsed_observables(
             lat, st_mps, U=U_val, omega=om_val, g=g_val, A_vec=A_vec, backend=mps_be
         )
@@ -72,8 +73,9 @@ def test_quimb_ground_state_ngsmps_tilted_8():
         lat = PeriodicLattice.tilted_8()
         U_val, om_val, g_val = 2.0, 2.0, 1.4
 
-        st_ed = solve_ngsed_ground(lat, 3, 3, U=U_val, omega=om_val, g=g_val, tol=1e-11)
-        obs_ed = ngsed_observables(lat, st_ed, U=U_val, omega=om_val, g=g_val)
+        ed_be = ExactMatterBackend.from_sector(lat.n_sites, 3, 3)
+        st_ed = solve_ngsed_ground(lat, 3, 3, U=U_val, omega=om_val, g=g_val, tol=1e-11, backend=ed_be).checked().value
+        obs_ed = ngsed_observables(lat, st_ed, U=U_val, omega=om_val, g=g_val, backend=ed_be)
 
         mps_be = QuimbMPSBackend(
             lat.n_sites,
@@ -93,7 +95,7 @@ def test_quimb_ground_state_ngsmps_tilted_8():
         )
         st_mps = solve_ngsed_ground(
             lat, 3, 3, U=U_val, omega=om_val, g=g_val, tol=1e-10, multi_start=False, backend=mps_be
-        )
+        ).checked().value
         obs_mps = ngsed_observables(lat, st_mps, U=U_val, omega=om_val, g=g_val, backend=mps_be)
 
         assert abs(float(obs_mps["E"]) - float(obs_ed["E"])) < 1e-8
@@ -139,10 +141,10 @@ def test_quimb_realspace_inhomogeneous_2x4_cylinder():
 
         res_ed = solve_ngsmps_realspace_ground(
             t_bare, U_val, g_val, om_val, ed_be, max_iter=35, tol=1e-10, squeezing="diagonal", multi_start=False
-        )
+        ).checked().value
         res_mps = solve_ngsmps_realspace_ground(
             t_bare, U_val, g_val, om_val, mps_be, max_iter=35, tol=1e-9, squeezing="diagonal", multi_start=False
-        )
+        ).checked().value
 
         assert abs(res_mps.energy - res_ed.energy) < 1e-8
         var_dn, var_up = mps_be.number_variance(res_mps.matter_state)
@@ -185,7 +187,7 @@ def test_quimb_tdvp_and_td_ngsmps_2x2():
         ed_be = ExactMatterBackend.from_sector(lat.n_sites, 2, 2, krylov_m=20)
 
         # 1. Standalone 2-site TDVP step with complex Peierls flux matches ExactKet.krylov_step to < 1e-12
-        st_hub_ed = solve_ngsed_ground(lat, 2, 2, U=U_val, omega=om_val, g=0.0, tol=1e-12)
+        st_hub_ed = solve_ngsed_ground(lat, 2, 2, U=U_val, omega=om_val, g=0.0, tol=1e-12, backend=ed_be).checked().value
         params_t = effective_hamiltonian_params(
             lat,
             jnp.array([0.5, 0.2, -0.1, 0.2]),
@@ -199,26 +201,17 @@ def test_quimb_tdvp_and_td_ngsmps_2x2():
         H_test = EffectiveHubbardHamiltonian.from_ngsed_params(
             lat, params_t, U=U_val, A_vec=jnp.array([0.3, -0.2])
         )
-        mps0 = exact_ket_to_mps(st_hub_ed.psi_e, cutoff=1e-14)
-        ket_step, _ = ed_be.step_real_time(st_hub_ed.psi_e, H_test, 0.05)
+        mps0 = exact_ket_to_mps(st_hub_ed.matter_state, cutoff=1e-14)
+        ket_step, _ = ed_be.step_real_time(st_hub_ed.matter_state, H_test, 0.05)
         mps_step, _ = mps_be.step_real_time(mps0, H_test, 0.05)
-        ket_from_mps = mps_to_exact_ket(mps_step, st_hub_ed.psi_e.space)
+        ket_from_mps = mps_to_exact_ket(mps_step, st_hub_ed.matter_state.space)
         np.testing.assert_allclose(np.asarray(ket_from_mps.psi), np.asarray(ket_step.psi), atol=1e-12)
 
         # 2. Coupled real-time TD-NGSMPS quench (g = 0 -> g = 1.2) matching ExactKet to < 1e-6
-        st_mps0 = HubbardHolsteinNGSState(
-            matter_state=mps0,
-            u_q=st_hub_ed.u_q,
-            v_q=st_hub_ed.v_q,
-            Gamma_q=st_hub_ed.Gamma_q,
-            Delta_R0=st_hub_ed.Delta_R0,
-            lattice=lat,
-            n_dn=2,
-            n_up=2,
-        )
+        st_mps0 = replace(st_hub_ed, matter_state=mps0)
 
         def obs_ed_fn(t_val, st):
-            o = ngsed_observables(lat, st, U=U_val, omega=om_val, g=g_val)
+            o = ngsed_observables(lat, st, U=U_val, omega=om_val, g=g_val, backend=ed_be)
             return (o["E"], o["N_pi"], o["S_pi"], o["P_d"])
 
         def obs_mps_fn(t_val, st):
@@ -228,7 +221,7 @@ def test_quimb_tdvp_and_td_ngsmps_2x2():
 
         fin_ed, _, traj_ed = evolve_td_ngsed(
             lat, st_hub_ed, U=U_val, omega=om_val, g=g_val, dt=0.005, n_steps=40, stride=4,
-            observe=obs_ed_fn, integrator="gl4",
+            observe=obs_ed_fn, backend=ed_be,
         )
         fin_mps, _, traj_mps = evolve_td_ngsed(
             lat, st_mps0, U=U_val, omega=om_val, g=g_val, dt=0.005, n_steps=40, stride=4,
@@ -252,18 +245,8 @@ def test_quimb_tdvp_and_td_ngsmps_2x2():
         np.testing.assert_allclose(np.asarray(fin_mps.u_q), np.asarray(fin_ed.u_q), atol=1e-6)
 
         # 3. Also verify Strang-split TD-NGSMPS matches ExactMatterBackend Strang to < 1e-11
-        st_ed_wrap = HubbardHolsteinNGSState(
-            matter_state=st_hub_ed.psi_e,
-            u_q=st_hub_ed.u_q,
-            v_q=st_hub_ed.v_q,
-            Gamma_q=st_hub_ed.Gamma_q,
-            Delta_R0=st_hub_ed.Delta_R0,
-            lattice=lat,
-            n_dn=2,
-            n_up=2,
-        )
         fin_str_ed, _, _ = evolve_td_ngsed(
-            lat, st_ed_wrap, U=U_val, omega=om_val, g=g_val, dt=0.005, n_steps=10,
+            lat, st_hub_ed, U=U_val, omega=om_val, g=g_val, dt=0.005, n_steps=10,
             integrator="strang", backend=ed_be,
         )
         fin_str_mps, _, _ = evolve_td_ngsed(

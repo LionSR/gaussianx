@@ -6,25 +6,18 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
 from .._compat import replace
-from .._state import VariationalState
-from ..gaussian import fermions
-from ..geometry.tangent import qr_orthonormalize
 from ..solvers import Minimum, SolveResult
-from ..vqs.gaussian_sum import GaussianMixture, GaussianSum, SlaterKet
+from ..vqs.gaussian_sum import GaussianMixture, GaussianSum, HFBKet, SlaterKet
 from ..vqs.slater import SpinSlater
-from ._base import (
-    AbstractMinimizer,
-    ManifoldProblem,
-    _state_riemannian_grad,
-    _wirtinger_slope,
-)
-from .riemannian import _riemannian_bb_core
+from ._base import AbstractMinimizer, ManifoldProblem
+from .lbfgs import LBFGS
 
 
 def solve_generalized_eigen(
@@ -106,34 +99,6 @@ def _prepare_lcgs_branches(H: Any, coeffs: Array, branches: Any) -> Any:
             lambda x: x.astype(jnp.result_type(x, 1j), copy=False), branches
         )
     return branches.retract() if hasattr(branches, "retract") else branches
-
-
-def _lcgs_descent_and_slope(branches: Any, grad: Any, reorth_fn: Any) -> tuple[Any, Array]:
-    r"""Project JAX Wirtinger gradient onto branch manifold tangent space and compute exact descent slope."""
-    if reorth_fn is not None:
-        v = jax.tree.map(
-            lambda x, g: (-g.conj()).astype(x.dtype)
-            if jnp.iscomplexobj(x)
-            else (-jnp.real(g)).astype(x.dtype),
-            branches,
-            grad,
-        )
-        return v, _wirtinger_slope(grad, v)
-
-    g_r = _state_riemannian_grad(branches, grad)
-    v = jax.tree.map(lambda a: -a, g_r)
-    return v, _wirtinger_slope(grad, v)
-
-
-def _lcgs_retract(branches: Any, v: Any, step: Array, reorth_fn: Any) -> Any:
-    r"""Retract updated LCGS branch(es) back onto their exact physical manifold."""
-    if reorth_fn is not None:
-        moved = jax.tree.map(lambda x, dv: (x + step * dv).astype(x.dtype), branches, v)
-        return reorth_fn(moved)
-    if hasattr(branches, "retract_step"):
-        return branches.retract_step(v, step)
-    moved = jax.tree.map(lambda x, dv: (x + step * dv).astype(x.dtype), branches, v)
-    return moved.retract() if hasattr(moved, "retract") else moved
 
 
 def _rotate_rows(X: Array, idx: np.ndarray, key: Array, scale: float) -> Array:
@@ -270,76 +235,70 @@ def spin_flip_pair(
     return GaussianSum.from_branches(coeffs, branches)
 
 
-def _perturb_branch(branch: Any, key: Array, scale: float = 0.25, *, unitary: bool = False) -> Any:
-    r"""Delegate branch perturbation directly to the branch's Manifold protocol."""
-    if unitary:
-        # Duck-typed SpinSlater unitary perturbation fallback until SpinSlater overrides perturb().
-        if (
-            type(branch).perturb is VariationalState.perturb
-            and hasattr(branch, "down")
-            and hasattr(branch, "up")
-            and getattr(branch, "sector", None) == "fermion"
-        ):
-            kd, ku = jax.random.split(key)
-            s_spin = scale / (2.0**0.5)
-            Qd = fermions.small_unitary_rotation(branch.down.shape[-2], kd, branch.down.dtype, s_spin)
-            Qu = fermions.small_unitary_rotation(branch.up.shape[-2], ku, branch.up.dtype, s_spin)
-            return type(branch)(
-                down=qr_orthonormalize((Qd @ branch.down).astype(branch.down.dtype)),
-                up=qr_orthonormalize((Qu @ branch.up).astype(branch.up.dtype)),
-            )
-        try:
-            return branch.perturb(key, scale=scale, unitary=True)
-        except TypeError:
-            return branch.perturb(key, scale=scale)
-    return branch.perturb(key, scale=scale)
+def _localized_spins(H, branches):
+    r"""Sites with conserved charge and exactly one electron in every determinant."""
+    if not isinstance(branches, SpinSlater):
+        return None
+    terms = getattr(H, "terms", ())
+    kinds = {t.kind for t in terms}
+    if "fermion_spin_exchange" not in kinds or kinds - {
+        "fermion_spin_exchange", "fermion_density_density", "fermion_hopping",
+    }:
+        return None
 
+    n = branches.down.shape[-2]
+    hopping = [t.coeff for t in terms if t.kind == "fermion_hopping"]
+    if any(t.shape != (n, n) for t in hopping):
+        return None
+    fixed = jnp.ones(n, dtype=bool)
+    if hopping:
+        links = jnp.any(jnp.stack(hopping) != 0, axis=0)
+        fixed = ~jnp.any((links | links.T) & ~jnp.eye(n, dtype=bool), axis=0)
 
-def _lcgs_bb_minimize(
-    energy_fn,
-    val_grad_fn,
-    retract_fn,
-    x0,
-    *,
-    tol: float,
-    max_steps: int,
-    alpha0: float,
-) -> Minimum:
-    r"""Compact monotone (`history=1`) Riemannian Barzilai–Borwein wrapper over `_riemannian_bb_core`."""
-    return _riemannian_bb_core(
-        energy_fn,
-        val_grad_fn,
-        retract_fn,
-        x0,
-        returns_value=True,
-        tol=tol,
-        max_steps=max_steps,
-        alpha0=alpha0,
-        alpha_min=1.0e-5,
-        alpha_max=8.0,
-        history=1,
-        inner_fn=None,
-        fallback=False,
-    )
+    def occupations(x):
+        return jnp.sum(x.real**2 + x.imag**2, axis=-1)
+
+    down, up = occupations(branches.down), occupations(branches.up)
+    eps = 32 * n * jnp.finfo(down.dtype).eps
+    sharp = (jnp.abs(down + up - 1) < eps) & (jnp.minimum(down, up) < eps)
+    return fixed & jnp.all(sharp, axis=0)
 
 
 def _varpro_rayleigh_objective(sh_fn, rtol: float):
-    """Return `(energy_fn, value_and_grad_fn)` using the VarPro Rayleigh envelope theorem."""
+    r"""Differentiate the Rayleigh quotient at fixed optimal coefficients.
 
-    def _energy_fn(b):
-        S_b, H_b = sh_fn(b)
-        E_b, _ = solve_generalized_eigen(H_b, S_b, rtol=rtol)
-        return E_b
+    The first variation in $c$ vanishes at a generalized eigenvector. Keeping
+    $c$ fixed also avoids differentiating the null space of the Gram matrix.
+    """
+    def energy(b):
+        S, H = sh_fn(b)
+        _, c = solve_generalized_eigen(H, S, rtol=rtol)
+        c = jax.lax.stop_gradient(c)
+        return jnp.vdot(c, H @ c).real / jnp.vdot(c, S @ c).real
 
-    def _fwd(bb):
-        S_b, H_b = sh_fn(bb)
-        _, c_opt = solve_generalized_eigen(H_b, S_b, rtol=rtol)
-        c_fixed = jax.lax.stop_gradient(c_opt)
-        num = jnp.real(jnp.vdot(c_fixed, H_b @ c_fixed))
-        den = jnp.real(jnp.vdot(c_fixed, S_b @ c_fixed))
-        return num / den, c_fixed
+    return energy
 
-    return _energy_fn, jax.value_and_grad(_fwd, has_aux=True)
+
+def _minimize_branches(energy, init, *, tol, max_steps, lr, chart_fn=None, weights=None):
+    r"""Minimize in branch coordinates with initial inverse metric `lr` times the branch weights."""
+    problem = ManifoldProblem.from_state(energy, init)
+
+    def chart(b):
+        retract = (chart_fn or problem.chart_fn)(b)
+        scale = jnp.sqrt(lr if weights is None else lr * weights(b))
+
+        def point(v):
+            def rescale(a):
+                shape = scale.shape + (1,) * (a.ndim - scale.ndim)
+                return (scale.reshape(shape) * a).astype(a.dtype)
+
+            return retract(jax.tree.map(rescale, v))
+
+        return point
+
+    # Refresh the amplitude metric while the optimal coefficients change.
+    solver = LBFGS(gtol=tol, max_steps=max_steps, radius=0.5 if weights is not None else 2.0)
+    return solver.minimize(replace(problem, chart_fn=chart), init).to_minimum()
 
 
 def _boutin_bauer_phase(
@@ -350,36 +309,19 @@ def _boutin_bauer_phase(
     max_steps: int,
     rtol: float,
     lr: float,
-    reorth_fn,
+    chart_fn,
     bb_eps: float,
 ) -> Minimum:
-    r"""Fixed-rank Boutin–Bauer decoupled orthogonal imaginary-time descent with amplitude preconditioning."""
-    _energy_fn, _vg = _varpro_rayleigh_objective(sh_matrix_fn, rtol)
+    r"""Use the Boutin–Bauer amplitude metric at each change of coordinates."""
+    def weights(b):
+        S, H = sh_matrix_fn(b)
+        _, c = solve_generalized_eigen(H, S, rtol=rtol)
+        eps = bb_eps * jnp.maximum(jnp.max(jnp.abs(c)), 1.0)
+        return jax.lax.rsqrt(c.real**2 + c.imag**2 + eps**2)
 
-    def _val_grad_fn(b):
-        (val, c_fixed), grad = _vg(b)
-        v_raw, _ = _lcgs_descent_and_slope(b, grad, reorth_fn)
-        c_abs2 = c_fixed.real * c_fixed.real + c_fixed.imag * c_fixed.imag
-        c_scale = jnp.maximum(jnp.max(jnp.abs(c_fixed)), jnp.asarray(1.0, dtype=c_abs2.dtype))
-        eps_eff = jnp.asarray(bb_eps, dtype=c_abs2.dtype) * c_scale
-        w_mu = jax.lax.rsqrt(c_abs2 + eps_eff * eps_eff)
-        v = jax.tree.map(
-            lambda leaf: (
-                leaf * w_mu.reshape((w_mu.shape[0],) + (1,) * (leaf.ndim - 1))
-            ).astype(leaf.dtype),
-            v_raw,
-        )
-        slope = _wirtinger_slope(grad, v)
-        return val, v, slope
-
-    return _lcgs_bb_minimize(
-        _energy_fn,
-        _val_grad_fn,
-        lambda b, v, step: _lcgs_retract(b, v, step, reorth_fn),
-        branches,
-        tol=tol,
-        max_steps=max_steps,
-        alpha0=lr,
+    return _minimize_branches(
+        _varpro_rayleigh_objective(sh_matrix_fn, rtol), branches,
+        tol=tol, max_steps=max_steps, lr=lr, chart_fn=chart_fn, weights=weights,
     )
 
 
@@ -395,6 +337,7 @@ def _minimize_lcgs_core(
     rtol: float = 1.0e-10,
     lr: float = 0.05,
     reorth_fn=None,
+    projected: bool = False,
     target_branches: int | None = None,
     freeze_init: bool = False,
     seed: int = 0,
@@ -411,22 +354,28 @@ def _minimize_lcgs_core(
 
     branches0 = _prepare_lcgs_branches(H, init.coeffs, init.branches)
 
+    fixed = None if projected or reorth_fn is not None else _localized_spins(H, branches0)
+    chart_fn = None
+    if reorth_fn is not None:
+        def chart_fn(b):
+            return lambda v: reorth_fn(jax.tree.map(jnp.add, b, v))
+    elif fixed is not None:
+        def chart_fn(b):
+            return b.tangent_chart(fixed)
+
+    def perturb(parent, key, scale=0.25, *, unitary=False):
+        if unitary and isinstance(parent, (SpinSlater, SlaterKet, HFBKet)):
+            child = parent.perturb(key, scale=scale, unitary=True)
+        else:
+            child = parent.perturb(key, scale=scale)
+        if fixed is not None:
+            return chart_fn(parent)(jax.tree.map(jnp.subtract, child, parent))
+        return child
+
     if strategy == "varpro":
-        _energy_fn, _vg = _varpro_rayleigh_objective(sh_matrix_fn, rtol)
-
-        def _val_grad_fn(b):
-            (val, _), grad = _vg(b)
-            v, slope = _lcgs_descent_and_slope(b, grad, reorth_fn)
-            return val, v, slope
-
-        sol = _lcgs_bb_minimize(
-            _energy_fn,
-            _val_grad_fn,
-            lambda b, v, step: _lcgs_retract(b, v, step, reorth_fn),
-            branches0,
-            tol=tol,
-            max_steps=max_steps,
-            alpha0=lr,
+        sol = _minimize_branches(
+            _varpro_rayleigh_objective(sh_matrix_fn, rtol), branches0,
+            tol=tol, max_steps=max_steps, lr=lr, chart_fn=chart_fn,
         )
         S_fin, H_fin = sh_matrix_fn(sol.x)
         E_fin, c_fin = solve_generalized_eigen(H_fin, S_fin, rtol=rtol)
@@ -453,7 +402,7 @@ def _minimize_lcgs_core(
                 max_steps=max_steps,
                 rtol=rtol,
                 lr=lr,
-                reorth_fn=reorth_fn,
+                chart_fn=chart_fn,
                 bb_eps=bb_eps,
             )
             S_fin, H_fin = sh_matrix_fn(sol.x)
@@ -475,7 +424,7 @@ def _minimize_lcgs_core(
             max_steps=grow_steps,
             rtol=rtol,
             lr=lr,
-            reorth_fn=reorth_fn,
+            chart_fn=chart_fn,
             bb_eps=bb_eps,
         )
         cur_branches = sol_cur.x
@@ -488,7 +437,7 @@ def _minimize_lcgs_core(
             _, c_r = solve_generalized_eigen(H_r, S_r, rtol=rtol)
             idx_max = jnp.argmax(jnp.abs(c_r))
             parent = jax.tree.map(lambda x: x[idx_max], cur_branches)
-            new_branch = _perturb_branch(
+            new_branch = perturb(
                 parent, jax.random.PRNGKey(seed + r), scale=perturb_scale, unitary=True
             )
             cur_branches = jax.tree.map(
@@ -504,7 +453,7 @@ def _minimize_lcgs_core(
                 max_steps=stage_steps,
                 rtol=rtol,
                 lr=lr,
-                reorth_fn=reorth_fn,
+                chart_fn=chart_fn,
                 bb_eps=bb_eps,
             )
             cur_branches = sol_r.x
@@ -543,19 +492,8 @@ def _minimize_lcgs_core(
             s1, h1 = sh_matrix_fn(b1)
             return jnp.real(h1[0, 0] / s1[0, 0])
 
-        def _single_vg(b):
-            val, grad = jax.value_and_grad(_single_energy)(b)
-            v, slope = _lcgs_descent_and_slope(b, grad, reorth_fn)
-            return val, v, slope
-
-        sol0 = _lcgs_bb_minimize(
-            _single_energy,
-            _single_vg,
-            lambda b, v, step: _lcgs_retract(b, v, step, reorth_fn),
-            b0_init,
-            tol=tol,
-            max_steps=max_steps,
-            alpha0=lr,
+        sol0 = _minimize_branches(
+            _single_energy, b0_init, tol=tol, max_steps=max_steps, lr=lr, chart_fn=chart_fn,
         )
         b0_opt = sol0.x
         S_cur, H_cur = sh_matrix_fn(jax.tree.map(lambda x: x[None, ...], b0_opt))
@@ -570,7 +508,7 @@ def _minimize_lcgs_core(
         if k < m_init:
             bk_init = jax.tree.map(lambda x: x[k], branches0)
         else:
-            bk_init = _perturb_branch(acc_branches[-1], jax.random.PRNGKey(seed + k))
+            bk_init = perturb(acc_branches[-1], jax.random.PRNGKey(seed + k))
 
         S_prev_fixed = S_cur
         H_prev_fixed = H_cur
@@ -579,21 +517,9 @@ def _minimize_lcgs_core(
             s_vec, h_vec, s_diag, h_diag = row_sh_fn(pb, b_new)
             return _border_hermitian(sp, s_vec, s_diag), _border_hermitian(hp, h_vec, h_diag)
 
-        _aug_energy, _aug_rayleigh_vg = _varpro_rayleigh_objective(_aug_matrices, rtol)
-
-        def _aug_vg(b_new, vg=_aug_rayleigh_vg):
-            (val, _), grad = vg(b_new)
-            v, slope = _lcgs_descent_and_slope(b_new, grad, reorth_fn)
-            return val, v, slope
-
-        sol_k = _lcgs_bb_minimize(
-            _aug_energy,
-            _aug_vg,
-            lambda b, v, step: _lcgs_retract(b, v, step, reorth_fn),
-            bk_init,
-            tol=tol,
-            max_steps=max_steps,
-            alpha0=lr,
+        sol_k = _minimize_branches(
+            _varpro_rayleigh_objective(_aug_matrices, rtol), bk_init,
+            tol=tol, max_steps=max_steps, lr=lr, chart_fn=chart_fn,
         )
         acc_branches.append(sol_k.x)
         S_cur, H_cur = _aug_matrices(sol_k.x)
@@ -612,6 +538,7 @@ def _minimize_lcgs_core(
     )
 
 
+@eqx.filter_jit
 def minimize_gaussian_sum(
     H,
     init: GaussianSum,
@@ -634,6 +561,8 @@ def minimize_gaussian_sum(
 
     Supports `"varpro"` (Golub–Pereyra variable projection), `"greedy_fed"` (incremental
     $O(M N^3)$ branch growth), and `"boutin_bauer"` (amplitude-preconditioned rank growth).
+    For spin exchange with spin-independent hopping, the default chart preserves
+    unit occupation on isolated sites initially singly occupied in every determinant.
     Returns `Minimum(x=GaussianSum, value=E_min, gradient, steps, converged)`.
     """
     from ..operator.contraction import (
@@ -677,6 +606,7 @@ def minimize_gaussian_sum(
     )
 
 
+@eqx.filter_jit
 def minimize_projected_gaussian_sum(
     H,
     init: GaussianSum,
@@ -736,6 +666,7 @@ def minimize_projected_gaussian_sum(
         H,
         init,
         strategy=strategy,
+        projected=True,
         tol=tol,
         max_steps=max_steps,
         rtol=rtol,
@@ -750,6 +681,7 @@ def minimize_projected_gaussian_sum(
     )
 
 
+@eqx.filter_jit
 def minimize_gaussian_mixture(
     H,
     init: GaussianMixture,
@@ -778,22 +710,7 @@ def minimize_gaussian_mixture(
         )
         return jnp.real(E - T_val * S)
 
-    def vg_fn(m: GaussianMixture):
-        val, g = jax.value_and_grad(obj_fn)(m)
-        g_r = m.riemannian_grad(g)
-        v = jax.tree.map(lambda a: -a, g_r)
-        slope = _wirtinger_slope(g, v)
-        return val, v, slope
-
-    return _lcgs_bb_minimize(
-        obj_fn,
-        vg_fn,
-        lambda m, v, step: m.retract_step(v, step),
-        init_clean,
-        tol=tol,
-        max_steps=max_steps,
-        alpha0=lr,
-    )
+    return _minimize_branches(obj_fn, init_clean, tol=tol, max_steps=max_steps, lr=lr)
 
 
 @dataclass(frozen=True, slots=True)
