@@ -107,7 +107,7 @@ def experiment_grid() -> list[Point]:
         )
     ]
     grid += [
-        Point(method="tdvp", lattice="6x6", n_particles=n, T=T, chains=16, sweeps=100)
+        Point(method="tdvp", lattice="6x6", n_particles=n, T=T, chains=8, burnin_sweeps=20, sweeps=80)
         for n, T in itertools.product((36, 34, 32, 30), EXPERIMENT_T)
     ]
     return grid
