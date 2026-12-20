@@ -7,14 +7,16 @@ import jax.numpy as jnp
 import numpy as np
 
 from gaussianx import fock
+from gaussianx.lattice import space_group_irrep
 from gaussianx.models.hubbard_fed import (
     HubbardFEDSpec,
+    exact_su2_grid,
     fed_projected_observables,
     greedy_fed_hubbard,
     slater_s2_expectation,
 )
 from gaussianx.operator import fermion_quadratic_word
-from gaussianx.vqs import SlaterKet, SpinSlater, project_su2_spin, space_group_irrep
+from gaussianx.vqs import SlaterKet, SpinSlater, project_su2_spin
 import pytest
 
 
@@ -120,3 +122,29 @@ def test_projected_determinants_solve_the_hubbard_plaquette(ansatz):
             )
             np.testing.assert_allclose(np.sum(observables["nk"]), 4.0, atol=1e-10)
             np.testing.assert_allclose(observables["S_q"][0, 0], 0.0, atol=1e-10)
+
+
+def test_exact_su2_grid_projects_ghf_onto_singlet():
+    """The exact grid gives <S^2> = 0 for a GHF singlet projection; one alpha point fewer does not."""
+    with jax.enable_x64():
+        rng = np.random.default_rng(3)
+        Z = rng.normal(size=(8, 4)) + 1j * rng.normal(size=(8, 4))
+        ghf = SlaterKet(orbitals=jnp.asarray(np.linalg.qr(Z)[0]))
+        n_alpha, n_beta = exact_su2_grid(4, 4)
+        assert (n_alpha, n_beta) == (3, 2)
+        for n, ok in ((n_alpha, True), (n_alpha - 1, False)):
+            s2 = slater_s2_expectation(project_su2_spin(ghf, S=0.0, M=0.0, n_beta=n_beta, n_alpha=n, n_gamma=n))
+            assert (abs(s2) < 1e-12) == ok
+
+
+def test_greedy_fed_resumes_from_fixed_determinants():
+    """Resuming from the first saved determinant reproduces the energies; each step reports its L-BFGS convergence."""
+    with jax.enable_x64():
+        spec = HubbardFEDSpec(Lx=2, Ly=2, n_electrons=4, t=1.0, U=4.0)
+        kwargs = dict(n_det=2, ansatz="uhf", irrep="B1", max_opt_iter=20, seed=5)
+        saved = []
+        full = greedy_fed_hubbard(spec, **kwargs, on_step=lambda U, E, its, ok: saved.append(U))
+        assert full["converged"].all() and (full["iterations"] < 20).all() and len(saved) == 2
+        resumed = greedy_fed_hubbard(spec, **kwargs, fixed=saved[0])
+        np.testing.assert_allclose(resumed["energies"], full["energies"], rtol=0, atol=1e-12)
+        assert resumed["iterations"][0] == -1 and not resumed["converged"][0] and resumed["converged"][1]
