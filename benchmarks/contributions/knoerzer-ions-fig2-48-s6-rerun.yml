@@ -9,8 +9,8 @@ comparison: >-
   (3,755 converged, 476 max_steps, 17 line_search). Across the 672 grid points, 415 are complete
   (224/336 at nu = 1/2, 191/336 at nu = 1/4), 397 have a converged lowest start, and 18 complete
   points have an unconverged lowest start (17 max_steps ps:0.5 starts whose lowest converged start is
-  already PS, plus 1 line_search point at nu = 1/2, xi = 3.0, F_z = 5.000 whose PS energy lies 6.397
-  below the six converged uniform starts). benchmarks/ions/fig2_boundaries.csv brackets 16 of 21
+  already PS, plus 1 line_search point at nu = 1/2, xi = 3.0, F_z = 5.000 whose PS total energy E
+  lies 6.397 below the six converged uniform starts (-193.325534 vs -186.928051, or 0.06664 in E/(2N))). benchmarks/ions/fig2_boundaries.csv brackets 16 of 21
   uniform-to-PS lines at nu = 1/2 (15 converged at both endpoints, 7 converged linear crossings:
   2.755, 2.375, 2.018, 1.726, 1.497, 1.334 at xi = -2.7 to -1.2 and 1.934 at xi = 2.1; bracket
   [4.425, 5.000] at xi = 3.0) and at nu = 1/4 brackets 11 uniform-to-pCDW lines (all converged) and
