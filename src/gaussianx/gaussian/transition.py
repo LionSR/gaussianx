@@ -23,6 +23,7 @@ Conventions match `NOTATION.md`:
 
 from __future__ import annotations
 
+import math
 from typing import NamedTuple
 
 import jax
@@ -512,13 +513,26 @@ def slater_1body(tr: SlaterTransition, h: Array) -> Array:
     return jnp.einsum("...ij,...ji->...", jnp.asarray(h), tr.rho_weighted)
 
 
+def _apply_V(V: Array, Y: Array) -> Array:
+    r"""$V Y$ over the leading mode axis of `Y`.
+
+    `V` is a symmetric `(N, N)` matrix, or a vector `u` of length $N / 2$ standing for the on-site
+    coupling of the two spin halves, $V_{i, i + N/2} = V_{i + N/2, i} = u_i$ (Hubbard), applied in $O(N)$.
+    """
+    if V.ndim == 2:
+        return jnp.tensordot(V, Y, axes=1)
+    n = V.shape[0]
+    u = jnp.concatenate([V, V]).reshape((2 * n,) + (1,) * (Y.ndim - 1))
+    return u * jnp.concatenate([Y[n:], Y[:n]])
+
+
 def _slater_density_primal_w2(Ua: Array, Ub: Array, V_sym: Array, w2: Array) -> Array:
     r"""Evaluate $\frac{1}{2} \sum_{p \neq q} w^{(2)}_{pq} (D_p^{\mathsf{T}} V D_q - X_{pq}^{\mathsf{T}} V X_{qp})$."""
     Ua_c = Ua.conj()
     D = Ua_c * Ub  # (N, K)
-    C_D = D.T @ (V_sym @ D)  # (K, K)
+    C_D = D.T @ _apply_V(V_sym, D)  # (K, K)
     X = Ua_c[:, :, None] * Ub[:, None, :]  # (N, K, K): X[i, p, q] = Ua^*[i, p] Ub[i, q]
-    VX = jnp.einsum("ij,jqp->iqp", V_sym, X)
+    VX = _apply_V(V_sym, X)
     C_X = jnp.einsum("ipq,iqp->pq", X, VX)
     return 0.5 * jnp.sum(w2 * (C_D - C_X))
 
@@ -527,7 +541,10 @@ def _slater_density_primal_w2(Ua: Array, Ub: Array, V_sym: Array, w2: Array) -> 
 def _slater_2body_density_singular(
     M_hat: Array, Ua: Array, Ub: Array, V_sym: Array, s_const: Array, phase: Array
 ) -> Array:
-    r"""Exact division-free Slater density-density 2-body contraction at diagonal primal $\hat{M} = \mathrm{diag}(s)$."""
+    r"""Exact division-free Slater density-density 2-body contraction at diagonal primal $\hat{M} = \mathrm{diag}(s)$.
+
+    `V_sym` is either form of `V` in `_apply_V`.
+    """
     _, c2, _, _, _ = pfaffian._excl_prods_1_2(s_const.astype(M_hat.dtype))
     w2 = phase * c2
     return _slater_density_primal_w2(Ua, Ub, V_sym, w2)
@@ -551,10 +568,10 @@ def _slater_2body_density_singular_jvp(primals, tangents):
     # Exact 6-permutation d/dM_hat expansion collapsed to 4 symmetric terms via V_sym = V_sym^T:
     Ua_c = Ua.conj()
     D = Ua_c * Ub
-    Vs_D = V_sym @ D  # (N, K)
+    Vs_D = _apply_V(V_sym, D)  # (N, K)
     C_D = D.T @ Vs_D  # (K, K)
     X = Ua_c[:, :, None] * Ub[:, None, :]  # (N, K, K)
-    Vs_X = jnp.einsum("ij,jqr->iqr", V_sym, X)  # (N, K, K)
+    Vs_X = _apply_V(V_sym, X)  # (N, K, K)
     C_X = jnp.einsum("ipq,iqp->pq", X, Vs_X)
 
     term12 = 0.5 * jnp.einsum("pqr,pq,r->", w3, C_D - C_X, jnp.diagonal(F))
@@ -890,9 +907,14 @@ def _spinor_hubbard_fast(Ua: Array, Ub: Array, M: Array, S0: Array, Minv0: Array
     r"""Batched $(S_{ab}, \langle a | H | b \rangle)$ from a precomputed inverse, without forming $2N \times 2N$ densities."""
     S, Minv = pfaffian._det_inv_from_precomp(M, S0, Minv0)
     n = h.shape[-1]
-    # Unbroadcast frames keep h U_b once per ket: Tr(h G_ss) = tr(M^{-1} U_a,s^dag h U_b,s).
-    hUb = jnp.concatenate((h @ Ub[..., :n, :], h @ Ub[..., n:, :]), axis=-2)
-    e_t = jnp.sum(Minv.mT * (Ua.conj().mT @ hUb), axis=(-2, -1))
+    # Tr(h G_ss) = tr(M^{-1} U_a,s^dag h U_b,s), with h applied to the side with fewer frames.
+    if math.prod(Ua.shape[:-2]) <= math.prod(Ub.shape[:-2]):
+        hd = h.conj().mT
+        hUa = jnp.concatenate((hd @ Ua[..., :n, :], hd @ Ua[..., n:, :]), axis=-2)
+        T = hUa.conj().mT @ Ub
+    else:
+        T = Ua.conj().mT @ jnp.concatenate((h @ Ub[..., :n, :], h @ Ub[..., n:, :]), axis=-2)
+    e_t = jnp.sum(Minv.mT * T, axis=(-2, -1))
     Y = Ub @ Minv  # G = Y U_a^dag, with G[p, q] = <c_q^dag c_p> / S
     Ua_c = Ua.conj()
     Yd, Yu, Ad, Au = Y[..., :n, :], Y[..., n:, :], Ua_c[..., :n, :], Ua_c[..., n:, :]
@@ -902,10 +924,12 @@ def _spinor_hubbard_fast(Ua: Array, Ub: Array, M: Array, S0: Array, Minv0: Array
     return S, S * (e_t + e_u)
 
 
-def _spinor_hubbard_one(Ua: Array, Ub: Array, h2: Array, V: Array) -> tuple[Array, Array]:
+def _spinor_hubbard_one(Ua: Array, Ub: Array, h2: Array, U: Array) -> tuple[Array, Array]:
     r"""Single division-free $(S_{ab}, \langle a | H | b \rangle)$ through the Löwdin-biorthogonal SVD."""
     tr = _slater_transition_svd_one(Ua, Ub)
-    return tr.overlap, slater_1body(tr, h2) + _slater_2body_density_one(tr, V)
+    A, B = tr.U_a_bio, tr.U_b_bio
+    e_u = _slater_2body_density_singular(A.conj().T @ B, A, B, U, tr.singular_vals, tr.phase)
+    return tr.overlap, slater_1body(tr, h2) + e_u
 
 
 @jax.jit
@@ -914,10 +938,11 @@ def slater_spinor_hubbard(U_a: Array, U_b: Array, h: Array, U: Array | float) ->
 
     $H = \sum_{\sigma} \sum_{ij} h_{ij} c_{i\sigma}^\dagger c_{j\sigma} + \sum_i U_i n_{i\downarrow} n_{i\uparrow}$
     with `h` of shape `(N, N)` and the spin-orbitals ordered $(\downarrow, \uparrow)$. The frames may mix the
-    two spins (generalized Hartree–Fock). A batch whose overlap matrices $U_a^\dagger U_b$ all have condition
-    number below $10^5$ uses one inverse per pair and only the site-diagonal transition densities, in
-    $O(N^2 N_{\mathrm{occ}} + N N_{\mathrm{occ}}^2 + N_{\mathrm{occ}}^3)$. Otherwise each pair goes through the
-    division-free biorthogonal SVD of `slater_transition`, exact and differentiable at $S_{ab} = 0$.
+    two spins (generalized Hartree–Fock). Pairs whose overlap matrix $U_a^\dagger U_b$ has condition number
+    below $10^5$ use one inverse and only the site-diagonal transition densities, in
+    $O(N^2 N_{\mathrm{occ}} + N N_{\mathrm{occ}}^2 + N_{\mathrm{occ}}^3)$. The other pairs, in groups of 16,
+    go through the division-free biorthogonal SVD, exact and differentiable at $S_{ab} = 0$, at
+    $O(N N_{\mathrm{occ}}^3)$ each.
     """
     dtype = jnp.result_type(U_a, U_b, h, U)
     n2, n_occ = U_a.shape[-2:]
@@ -925,30 +950,44 @@ def slater_spinor_hubbard(U_a: Array, U_b: Array, h: Array, U: Array | float) ->
     if n2 != 2 * h.shape[-1]:
         raise ValueError(f"Spinor frames have {n2} modes, expected 2 * {h.shape[-1]}.")
     batch = jnp.broadcast_shapes(U_a.shape[:-2], U_b.shape[:-2])
+    size = math.prod(batch)
     Ua = jnp.asarray(U_a, dtype=dtype)
     Ub = jnp.asarray(U_b, dtype=dtype)
     h = jnp.asarray(h, dtype=dtype)
     U_vec = jnp.broadcast_to(jnp.asarray(U, dtype=dtype), (n,))
 
+    # Frames stay unbroadcast so that per-frame work is done once per frame.
     M = Ua.conj().mT @ Ub
     S0, Minv0 = lax.stop_gradient(pfaffian._fermix_det(M, return_inv=True))
-    all_ok = jnp.all(_frame_well_cond(M, S0, Minv0, Ua, Ub))
+    ok = jnp.broadcast_to(_frame_well_cond(M, S0, Minv0, Ua, Ub), batch)
+    # Singular pairs enter the fast contraction with a zero inverse, hence exactly zero, and are then added.
+    S0 = jnp.where(ok, S0, 0.0)
+    Minv0 = jnp.where(ok[..., None, None], Minv0, 0.0)
+    S, E = _spinor_hubbard_fast(Ua, Ub, M, S0, Minv0, h, U_vec)
 
-    def _fast(args):
-        ua, ub, m, s0, mi0 = args
-        # Unused when the batch is singular; zeroed so that no inf or nan enters the discarded branch.
-        s0 = jnp.where(all_ok, s0, jnp.zeros_like(s0))
-        mi0 = jnp.where(all_ok, mi0, jnp.zeros_like(mi0))
-        return _spinor_hubbard_fast(ua, ub, m, s0, mi0, h, U_vec)
-
-    def _singular(args):
-        idx = jnp.arange(n)
+    def _add_singular(SE):
+        group = max(1, min(16, size))
+        n_groups = -(-size // group)
+        # Indices of the singular pairs first; `size` marks an empty slot.
+        idx = jnp.nonzero(~ok.reshape(-1), size=n_groups * group, fill_value=size)[0]
+        ua, ub = (jnp.broadcast_to(x, (*batch, n2, n_occ)).reshape((size, n2, n_occ)) for x in (Ua, Ub))
         h2 = jnp.zeros((n2, n2), dtype=dtype).at[:n, :n].set(h).at[n:, n:].set(h)
-        V = jnp.zeros((n2, n2), dtype=dtype).at[idx, idx + n].set(U_vec).at[idx + n, idx].set(U_vec)
-        ua, ub = (jnp.broadcast_to(x, (*batch, n2, n_occ)) for x in args[:2])
-        return pfaffian._run_batched(lambda a, b: _spinor_hubbard_one(a, b, h2, V), ua, ub, ndim_base=(2, 2))
 
-    return lax.cond(all_ok, _fast, _singular, (Ua, Ub, M, S0, Minv0))
+        def _group(g_idx):
+            take = jnp.minimum(g_idx, size - 1)
+            return lax.cond(
+                g_idx[0] < size,
+                lambda t: jax.vmap(lambda a, b: _spinor_hubbard_one(a, b, h2, U_vec))(ua[t], ub[t]),
+                lambda t: (jnp.zeros(group, dtype), jnp.zeros(group, dtype)),
+                take,
+            )
+
+        s_g, e_g = lax.map(jax.checkpoint(_group), idx.reshape((n_groups, group)))
+        return tuple(
+            x.reshape(-1).at[idx].add(y.reshape(-1), mode="drop").reshape(batch) for x, y in zip(SE, (s_g, e_g))
+        )
+
+    return lax.cond(jnp.all(ok), lambda SE: SE, _add_singular, (S, E))
 
 
 def _slater_spin_exchange_ff_primal_w2(
