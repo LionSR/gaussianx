@@ -218,7 +218,7 @@ def plot_figure(rows: list[dict[str, object]], map_data: dict[str, np.ndarray]) 
         ax.set_ylabel(r"time $t\;[1/t_{\mathrm{h}}]$")
         ax.set_title(r"(c) Regime III $\chi_l^z(t)$ (PRL Fig. 1c)")
 
-        plotting.savepdf(fig, PDF_PATH)
+        plotting.savefig(fig, PDF_PATH)
         plt.close(fig)
 
 

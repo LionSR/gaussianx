@@ -1,4 +1,4 @@
-{# The light palette follows gaussianx.plotting. The figure follows the OS by
+{# The light palette comes from gaussianx.plotting. The figure follows the OS by
    default. Material's #only-light and #only-dark links override that choice. #}
 {% macro dark() %}
       --ink: #ecf1f5; --paper: #1e2129; --muted: #bdc9d1;
@@ -10,8 +10,8 @@
   <desc id="description">{% block description %}{% endblock %}</desc>
   <style>
     svg, #only-light:target ~ .drawing {
-      --ink: #202c35; --paper: #fff; --muted: #526574;
-      --blue: #176597; --rust: #b54d22; --rule: #c9d4db;
+      --ink: {{ palette.ink }}; --paper: #fff; --muted: #526574;
+      --blue: {{ palette.blue }}; --rust: {{ palette.rust }}; --rule: #c9d4db;
     }
     @media (prefers-color-scheme: dark) {
       svg {

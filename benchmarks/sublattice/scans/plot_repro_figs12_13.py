@@ -98,7 +98,7 @@ def _plot_fig12(scan: pd.DataFrame) -> None:
     axes[0, 0].set_ylabel(r"$\Delta,\; n_\sigma,\; \rho_s$")
     axes[1, 0].set_ylabel(r"$\Delta,\; n_\sigma,\; \rho_s$")
 
-    plotting.savepdf(fig, ROOT / "fig12_holstein_mu.pdf")
+    plotting.savefig(fig, ROOT / "fig12_holstein_mu.pdf")
     plt.close(fig)
 
 
@@ -197,7 +197,7 @@ def _plot_fig13(maps: pd.DataFrame) -> None:
         yticks=[-2, -1, 0, 1, 2, 3],
     )
 
-    plotting.savepdf(fig, ROOT / "fig13_holstein_maps.pdf")
+    plotting.savefig(fig, ROOT / "fig13_holstein_maps.pdf")
     plt.close(fig)
 
 

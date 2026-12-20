@@ -860,7 +860,7 @@ def plot_fig2(eq_data: dict, sweep: dict, out_pdf: Path) -> None:
                         sp.set_linewidth(0.6)
                         sp.set_color("#334155")
 
-        plotting.savepdf(fig, out_pdf)
+        plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
 
@@ -890,7 +890,7 @@ def plot_pump_start(cdw: dict, lowest: dict, out_pdf: Path) -> None:
         axes[0, 0].plot([], [], "k-", lw=1.2, label="lowest state")
         axes[0, 0].legend(fontsize=7, frameon=False)
         fig.tight_layout()
-        fig.savefig(out_pdf)
+        plotting.savefig(fig, out_pdf)
         plt.close(fig)
     print(f"[2101] wrote {out_pdf}", flush=True)
 
@@ -981,7 +981,7 @@ def plot_fig3(lattice: PeriodicLattice, sweep: dict, out_pdf: Path) -> None:
                 cb = fig.colorbar(sm, cax=cax, orientation="horizontal", ticks=[-vmax, 0.0, vmax])
                 cb.ax.tick_params(labelsize=6.5, pad=1)
 
-        plotting.savepdf(fig, out_pdf)
+        plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
 
@@ -1081,7 +1081,7 @@ def plot_fig4(freq_data: dict, out_pdf: Path) -> None:
         handles = [plt.Line2D([0], [0], color=om_cols[i], ls=om_ls[i], lw=1.4, marker="s", ms=3.5, label=rf"$\Omega={int(Omegas[i])}t_h$") for i in range(len(Omegas))]
         ax_e.legend(handles=handles, loc="lower right", ncol=2, fontsize=6.0, handlelength=1.4, columnspacing=0.6, frameon=True, facecolor="white")
 
-        plotting.savepdf(fig, out_pdf)
+        plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
 
@@ -1152,7 +1152,7 @@ def plot_fig5(ed_data: dict, out_pdf: Path) -> None:
         ins.set_xlabel(r"$t$", fontsize=5.9, labelpad=1)
         ins.legend(loc="lower right", fontsize=5.6, handlelength=1.0, frameon=True, facecolor="white", framealpha=0.95)
 
-        plotting.savepdf(fig, out_pdf)
+        plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
 
@@ -1229,7 +1229,7 @@ def plot_fig6(lattice: PeriodicLattice, sweep: dict, out_pdf: Path) -> None:
                         sp.set_linewidth(0.6)
                         sp.set_color("#334155")
 
-        plotting.savepdf(fig, out_pdf)
+        plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
 
@@ -1273,7 +1273,7 @@ def plot_fig7(sweep: dict, out_pdf: Path) -> None:
                     sp.set_linewidth(0.6)
                     sp.set_color("#334155")
 
-        plotting.savepdf(fig, out_pdf)
+        plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
 
@@ -1352,7 +1352,7 @@ def plot_fig8(sweep: dict, out_pdf: Path) -> None:
         )
         ax_mid.text(0.68, 0.12, "phonon", color="#15803d", rotation=90, va="center", ha="center", fontsize=8.5, fontweight="bold", transform=ax_mid.transAxes)
 
-        plotting.savepdf(fig, out_pdf)
+        plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
 

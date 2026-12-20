@@ -386,7 +386,7 @@ def plot_figure(rows: list[dict[str, object]]) -> None:
         ax_b.set_ylim(0.0, 0.45)
         ax_b.legend(loc="lower right", fontsize=7.5)
 
-        plotting.savepdf(fig, PDF_PATH)
+        plotting.savefig(fig, PDF_PATH)
         plt.close(fig)
 
 

@@ -394,9 +394,7 @@ def plot_all_figures() -> None:
         ax.legend(loc="upper right", fontsize=7.8)
 
         pdf1 = HERE / "fig1_tdvp_rpa_validation.pdf"
-        plotting.savepdf(fig, pdf1)
-        plt.close(fig)
-    plotting.render_webp(pdf1, ASSETS / "repro_fig1_tdvp_rpa_validation.webp", dpi=220, max_width=1400)
+        plotting.savefig(fig, pdf1, webp=ASSETS / "repro_fig1_tdvp_rpa_validation.webp", close=True)
 
     # ------------------------------------------------------------------
     # Fig. 2: Attractive 31x31 (mirrors Excitations_uneg.pdf 1-to-1)
@@ -459,9 +457,7 @@ def plot_all_figures() -> None:
             cbar.set_label(r"$\omega(\mathbf{k})$ [$t$]", fontsize=8)
 
         pdf2 = HERE / "fig2_uneg_31x31.pdf"
-        plotting.savepdf(fig, pdf2)
-        plt.close(fig)
-    plotting.render_webp(pdf2, ASSETS / "repro_fig2_uneg_31x31.webp", dpi=220, max_width=1400)
+        plotting.savefig(fig, pdf2, webp=ASSETS / "repro_fig2_uneg_31x31.webp", close=True)
 
     # ------------------------------------------------------------------
     # Fig. 3: Repulsive 31x31 (mirrors Excitations_upos.pdf 1-to-1 + Table III audit)
@@ -539,9 +535,7 @@ def plot_all_figures() -> None:
             cbar.set_label(r"$\omega(\mathbf{k})$ [$t$]", fontsize=8)
 
         pdf3 = HERE / "fig3_upos_31x31.pdf"
-        plotting.savepdf(fig, pdf3)
-        plt.close(fig)
-    plotting.render_webp(pdf3, ASSETS / "repro_fig3_upos_31x31.webp", dpi=220, max_width=1400)
+        plotting.savefig(fig, pdf3, webp=ASSETS / "repro_fig3_upos_31x31.webp", close=True)
 
     # ------------------------------------------------------------------
     # Fig. 4: Full Momentum-Coupled Generalized RPA (Goldstone Sound & AFM Magnon)
@@ -646,9 +640,7 @@ def plot_all_figures() -> None:
         ax.legend(loc="upper right", fontsize=7.6)
 
         pdf4 = HERE / "fig4_full_rpa_collective.pdf"
-        plotting.savepdf(fig, pdf4)
-        plt.close(fig)
-    plotting.render_webp(pdf4, ASSETS / "repro_fig4_full_rpa_collective.webp", dpi=220, max_width=1400)
+        plotting.savefig(fig, pdf4, webp=ASSETS / "repro_fig4_full_rpa_collective.webp", close=True)
     print("All 4 publication figures rendered to PDF and WebP cleanly.")
 
 

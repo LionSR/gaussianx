@@ -202,7 +202,7 @@ def draw(table):
             ncols=3,
             loc="outside lower center",
         )
-        plotting.savepdf(fig, OUT / "filling_curve.pdf")
+        plotting.savefig(fig, OUT / "filling_curve.pdf")
 
 
 def compare():

@@ -401,7 +401,7 @@ def plot_fig5() -> None:
             ax.set_ylabel(r"$C_{\mathrm{dyn}}^\alpha(n_1, n)$")
             ax.set_title(title)
             ax.legend(loc="lower right", fontsize=8)
-        plotting.savepdf(fig, OUT_DIR / "fig5_su2_correlations.pdf")
+        plotting.savefig(fig, OUT_DIR / "fig5_su2_correlations.pdf")
         plt.close(fig)
 
 

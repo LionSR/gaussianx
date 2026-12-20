@@ -234,7 +234,7 @@ def plot(table, paper):
     fig.suptitle(
         r"Half-filled square lattice   ·   $U/t=-2$   ·   periodic $50\times50$"
     )
-    plotting.savepdf(fig, OUT / "fig2.pdf")
+    plotting.savefig(fig, OUT / "fig2.pdf")
 
 
 class Calculation(Config):

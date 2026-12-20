@@ -129,7 +129,7 @@ def plot(xi, w, g, r, beta, ratio, alt):
         title="Exchange from site 24   ·   S1",
         xticks=[1, 6, 12, 18, 24],
     )
-    plotting.savepdf(fig, Path(__file__).with_name("free.pdf"))
+    plotting.savefig(fig, Path(__file__).with_name("free.pdf"))
 
 
 if __name__ == "__main__":
