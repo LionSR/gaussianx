@@ -380,7 +380,7 @@ comparison:
         ($\Delta n_b = -7\times 10^{-5}$ against $+1.18\times 10^{-3}$).
 
 audit:
-  date: '2026-12-20'
+  date: 2026-12-20
   by: Claude Opus 5.5 (independent audit agent)
   verdict: findings
   report: https://github.com/LionSR/gaussianx/pull/376

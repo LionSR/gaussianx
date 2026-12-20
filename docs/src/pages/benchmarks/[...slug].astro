@@ -1,7 +1,6 @@
 ---
 import Page from "../../components/Page.astro";
 import Tags from "../../components/Tags.astro";
-import Refs from "../../components/Refs.astro";
 import Finding from "../../components/Finding.astro";
 import FindingLink from "../../components/FindingLink.astro";
 import Figure from "../../components/Figure.astro";
@@ -10,7 +9,7 @@ import Ledger from "../../components/Ledger.astro";
 import { collection, picture } from "../../media/gallery.ts";
 import { pages } from "../../lib/site.ts";
 import { layout } from "../../lib/layout.ts";
-import { targets, visible } from "../../lib/catalog.ts";
+import { visible } from "../../lib/catalog.ts";
 import { plain } from "../../lib/search.ts";
 import { markup, slug, destination, url } from "../../lib/markup.ts";
 import { repo, published } from "../../lib/files.ts";
@@ -26,13 +25,6 @@ const { blocks, general } = layout(page);
 const { audit, experiment_group: group } = page;
 const md = (s: string) => markup(s, page);
 const inline = (s: string) => markup(s, page, true);
-const firstLedger = group && blocks[0]?.block.ledger;
-const notes = page.notes.flatMap(page.observations);
-const performance = (n: (typeof notes)[number]) => visible(page.codes(n), "performance").length > 0;
-const directory = [
-  { title: "Findings", entries: notes.filter((n) => !performance(n)) },
-  { title: "Performance", entries: notes.filter(performance) },
-];
 const draft =
   repo +
   "/issues/new?" +
@@ -47,27 +39,13 @@ const draft =
 const headings = page.content.flatMap((b) =>
   b.section ? [{ slug: b.id ?? slug(b.section), depth: b.level ?? 2, text: plain(b.section) }] : [],
 );
-const Tools = group ? "div" : Fragment;
 ---
 
 <Page title={plain(page.title)} headings={headings} id={page.id ?? slug(page.title)}>
   {group && (
-    <div class="experiment-citation">
-      <p>
-        <strong>{group} group</strong> · <Fragment set:html={inline(page.citation)} />
-      </p>
-      {page.source_data && (
-        <span class="experiment-sources">
-          Source data
-          {Object.entries(page.source_data).map(([name, href]) => (
-            <>
-              {" "}
-              · <a href={href}>{name}</a>
-            </>
-          ))}
-        </span>
-      )}
-    </div>
+    <p>
+      <strong>{group} group</strong> · <Fragment set:html={inline(page.citation)} />
+    </p>
   )}
   {plate && (
     <figure class="doc-figure physics-example">
@@ -84,10 +62,30 @@ const Tools = group ? "div" : Fragment;
     </figure>
   )}
   {page.intro && <Fragment set:html={md(page.intro)} />}
-  <div class:list={["bench-meta", { "experiment-meta": group }]}>
-    {page.scope_note && (
+  {page.scope_note && (
+    <p class="bench-meta">
+      <Tags codes={page.summary()} /> <Fragment set:html={inline(page.scope_note)} />
+    </p>
+  )}
+  <details class="bench-meta">
+    <summary>
+      {page.method_label ?? "Methods and data"}
+      {audit?.state === "changed" && " · changed since the audit"}
+    </summary>
+    {!group && <p set:html={inline(page.citation)} />}
+    {page.conventions && <Fragment set:html={md(page.conventions)} />}
+    {page.method && <Fragment set:html={md(page.method)} />}
+    {page.modules && <Fragment set:html={md("**gaussianx modules** · " + page.modules)} />}
+    {page.compute && <Fragment set:html={md("**Compute** · " + page.compute)} />}
+    {page.source_data && (
       <p>
-        <Tags codes={page.summary()} /> <Fragment set:html={inline(page.scope_note)} />
+        Source data
+        {Object.entries(page.source_data).map(([name, href]) => (
+          <>
+            {" "}
+            · <a href={href}>{name}</a>
+          </>
+        ))}
       </p>
     )}
     <p>
@@ -99,62 +97,21 @@ const Tools = group ? "div" : Fragment;
           {" "}
           on {audit.date} by {audit.by} ·{" "}
           <a href={audit.report}>{audit.verdict === "passed" ? "passed" : "open findings"}</a>
-          {audit.state === "changed" && " · changed since the audit"}
         </>
       )}
     </p>
-    <Tools class={group ? "experiment-tools" : undefined}>
-      {group ? (
-        page.conventions && (
-          <details>
-            <summary>Experimental parameters and notation</summary>
-            <Fragment set:html={md(page.conventions)} />
-          </details>
-        )
-      ) : (
-        <details>
-          <summary>{page.method_label ?? "Method and settings"}</summary>
-          <p>
-            <strong>{page.papers.length === 1 ? "Paper" : "Papers"}</strong> ·{" "}
-            <Fragment set:html={inline(page.citation)} />
-          </p>
-          {page.method && <Fragment set:html={md(page.method)} />}
-          {page.modules && <Fragment set:html={md("**gaussianx modules** · " + page.modules)} />}
-          {page.compute && <Fragment set:html={md("**Compute** · " + page.compute)} />}
-        </details>
-      )}
-      {directory.map(
-        ({ title, entries }, i) =>
-          entries.length > 0 && (
-            <div class="note-index finding-directory">
-              <details>
-                <summary>{title}</summary>
-                <ul>
-                  {entries.map((entry) => (
-                    <li>
-                      <FindingLink entry={entry} /> <Refs page={page} refs={targets(entry)} />
-                    </li>
-                  ))}
-                </ul>
-                {!i && (
-                  <p>
-                    <a href={url("benchmarks/explore/?system=" + page.illustration)}>
-                      Explore this system
-                    </a>{" "}
-                    · <a href={draft}>Ask on GitHub</a>
-                  </p>
-                )}
-              </details>
-            </div>
-          ),
-      )}
-      {firstLedger && <Ledger page={page} ledger={firstLedger} />}
-    </Tools>
-  </div>
+    <p>
+      <a href={repo + "/blob/main/docs/benchmarks/" + page.slug + ".yml"}>Benchmark record</a>
+      {" · "}
+      <a href={url("benchmarks/explore/?system=" + page.illustration)}>Explore this system</a>
+      {" · "}
+      <a href={draft}>Ask on GitHub</a>
+    </p>
+  </details>
   {general.map((note) => (
     <Finding page={page} note={note} />
   ))}
-  {blocks.map(({ block, ids, notes, related, tables }, i) => {
+  {blocks.map(({ block, ids, notes, related, tables }) => {
     const { section, ledger, table, figure, gallery, caption, text, coverage } = block;
     const H = `h${block.level ?? 2}` as "h2" | "h3" | "h4";
     const row = coverage ? page.byRef[coverage] : undefined;
@@ -168,7 +125,7 @@ const Tools = group ? "div" : Fragment;
         ))}
         {section && <H id={block.id ?? slug(section)} set:html={inline(section)} />}
         {figure && <Figure page={page} figure={figure} id={ids[0]} />}
-        {ledger && !(firstLedger && i === 0) && <Ledger page={page} ledger={ledger} />}
+        {ledger && <Ledger page={page} ledger={ledger} />}
         {table && <Values page={page} table={table} />}
         {caption && (
           <details class="fig-note fig-paper">
@@ -215,7 +172,7 @@ const Tools = group ? "div" : Fragment;
         ))}
         {related.map((entry) => (
           <p>
-            {performance(entry) ? "Performance" : "Related finding"} · <FindingLink entry={entry} />
+            See also <FindingLink entry={entry} />
           </p>
         ))}
       </>

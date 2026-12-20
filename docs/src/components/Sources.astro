@@ -9,34 +9,19 @@ interface Props {
   entry: Observation;
 }
 const { page, entry } = Astro.props;
-const sources = citations(page, tasks, entry);
-const compact = page.experiment_group && sources.length === 1;
+const credits = citations(page, tasks, entry).filter((s) => s.commit || s.submission);
 ---
 
-{sources.length > 0 && (
-  <span class="finding-sources">
-    {sources.map((s) => {
-      const file = s.file!;
-      const label = file.split("/").pop();
-      return (
-        <>
-          <a href={repo + "/blob/" + (s.commit ?? "main") + "/" + file} title={file}>
-            {s.commit
-              ? "Original commit " + s.commit.slice(0, 7)
-              : s.submission
-                ? "Submission " + s.submission
-                : compact
-                  ? "Source"
-                  : label}
-          </a>
-          {"contributors" in s && s.contributors && (
-            <>
-              {" "}
-              by <People people={s.contributors} />
-            </>
-          )}
-        </>
-      );
-    })}
+{credits.map((s) => (
+  <span>
+    <a href={repo + "/blob/" + (s.commit ?? "main") + "/" + s.file}>
+      {s.commit ? "Original commit " + s.commit.slice(0, 7) : "Submission " + s.submission}
+    </a>
+    {"contributors" in s && s.contributors && (
+      <>
+        {" "}
+        by <People people={s.contributors} />
+      </>
+    )}
   </span>
-)}
+))}

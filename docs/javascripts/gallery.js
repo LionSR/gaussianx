@@ -55,8 +55,6 @@
     box.showModal();
   }
 
-  // Enhance the calculations only. The published panel, source link and
-  // caption are permanent, including when a reader follows a shared view.
   function chooseTheory(pair, grid) {
     const choices = [...grid.querySelectorAll(".fig-pane[data-choice]")].filter(
       (pane) => pane.dataset.choice !== "published",
@@ -73,28 +71,20 @@
     status.className = "fig-announcement";
     status.setAttribute("role", "status");
     const options = new Map();
-    let expanded = false;
+    const methods = pair.querySelectorAll("[data-theory]");
 
-    // Keep every caption in the document so MathJax typesets it on first load.
+    // Keep every caption in the document so KaTeX typesets it on first load.
     // The control stays in place, retaining keyboard focus when a theory changes.
     for (const pane of choices) {
       const { choice, label } = pane.dataset;
       const canvas = pane.querySelector(".fig-pane-canvas");
       const reading = pane.querySelector(".fig-reading");
-      const button = reading.querySelector(".fig-method");
-      const note = document.getElementById(button.getAttribute("aria-controls"));
-      const tag = pane.querySelector(".bench-tag");
       select.add(new Option(label, choice));
-      options.set(choice, { label, canvas, reading, button, note, tag });
+      options.set(choice, { label, canvas, reading });
       if (pane !== slot) {
         slot.append(canvas, reading);
         pane.remove();
       }
-      button.hidden = false;
-      button.addEventListener("click", () => {
-        expanded = !expanded;
-        display();
-      });
     }
     if (choices.length > 1) {
       header.classList.add("fig-choice");
@@ -107,13 +97,10 @@
         const active = entry === current;
         entry.canvas.hidden = !active;
         entry.reading.hidden = !active;
-        entry.note.hidden = !active || !expanded;
-        entry.button.setAttribute("aria-expanded", String(!entry.note.hidden));
-        if (entry.tag && choices.length > 1) entry.tag.remove();
       }
+      for (const method of methods) method.hidden = method.dataset.theory !== select.value;
       slot.dataset.choice = select.value;
       slot.dataset.label = current.label;
-      if (current.tag && choices.length > 1) header.append(current.tag);
       scores?.querySelectorAll("[data-score]").forEach((cell) => {
         cell.classList.toggle("is-selected", cell.dataset.score === select.value);
       });

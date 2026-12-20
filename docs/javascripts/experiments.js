@@ -22,39 +22,6 @@
     return group;
   }
 
-  // Fetch fixed releases with integrity checks, in dependency order. A failure
-  // leaves both the printed comparison and the full numerical view available.
-  function library(src, hash) {
-    return new Promise((resolve, reject) => {
-      const tag = document.createElement("script");
-      tag.src = "https://cdn.jsdelivr.net/npm/" + src;
-      tag.crossOrigin = "anonymous";
-      tag.integrity = "sha384-" + hash;
-      tag.onload = resolve;
-      tag.onerror = reject;
-      document.head.append(tag);
-    });
-  }
-
-  let graphics;
-  function loadGraphics() {
-    graphics ??= library(
-      "vega@6.4.0/build/vega.min.js",
-      "VKdcJr3ZaBIJMbVcopTAI/JEuUkSY6qnwVu9iLuw0DnQ9gQ1JjsfZJhXFQAgNi43",
-    )
-      .then(() =>
-        library(
-          "vega-lite@6.5.0/build/vega-lite.min.js",
-          "pV2l7nzmyxZh02knvUH7N8zvtyCYsYiGt+SsE/emG/dFiBI6G0YJZFZ2FzEX72P3",
-        ),
-      )
-      .catch((err) => {
-        graphics = null;
-        throw err;
-      });
-    return graphics;
-  }
-
   function number(x) {
     if (x == null) return "—";
     if (typeof x !== "number") return x;
@@ -541,7 +508,10 @@
       series.select.hidden = series.select.length < 2;
       plot.textContent = "Loading plot…";
       try {
-        await loadGraphics();
+        const [{ parse, View }, { compile }] = await Promise.all([
+          import("vega"),
+          import("vega-lite"),
+        ]);
         if (current !== version || !host.isConnected) return;
         const spec = specification(
           slice,
@@ -551,9 +521,9 @@
           host.clientWidth,
           chart,
         );
-        const runtime = window.vega.parse(window.vegaLite.compile(spec).spec);
+        const runtime = parse(compile(spec).spec);
         plot.replaceChildren();
-        view = new window.vega.View(runtime, { renderer: "svg", hover: false }).initialize(plot);
+        view = new View(runtime, { renderer: "svg", hover: false }).initialize(plot);
         await view.runAsync();
       } catch {
         if (current !== version) return;
@@ -667,11 +637,11 @@
           );
         } catch {
           data = null;
-          host.textContent =
-            "Cannot load these points. The source table is under Data and reproduction.";
+          host.textContent = "Cannot load these points. The source table is linked below.";
         }
       });
       if (location.hash === "#" + id) {
+        section.open = true;
         button.click();
         requestAnimationFrame(() => row.scrollIntoView({ block: "center" }));
       }

@@ -255,7 +255,8 @@ const comparison = z.strictObject({
   footer: text.optional(),
 });
 const audit = z.strictObject({
-  date: z.iso.date(),
+  // Astro reads unquoted YAML dates as Date objects. The CLI reads ISO strings.
+  date: z.preprocess((v) => (v instanceof Date ? v.toISOString().slice(0, 10) : v), z.iso.date()),
   by: text,
   verdict: z.enum(["passed", "findings"]),
   report: z.url({ protocol: /^https$/ }),

@@ -6,10 +6,10 @@ QuSpin and stores it. The key holds physics only: couplings are coerced to float
 sequences to tuples, and fields at their default are left out, so a new field with a default
 keeps every key (and a default must never change). Solver, time and versions go to metrics.
 
-- `Hubbard`: $H = -t \sum_{\langle ij \rangle \sigma} c^\dagger_{i\sigma} c_{j\sigma}
-  + U \sum_i n_{i\downarrow} n_{i\uparrow} - \mu \sum_{i\sigma} n_{i\sigma}$.
-- `Heisenberg`: $H = J \sum_{\langle ij \rangle} \mathbf{S}_i \cdot \mathbf{S}_j
-  + J_2 \sum_{\langle\langle ij \rangle\rangle} \mathbf{S}_i \cdot \mathbf{S}_j$ with $\mathbf{S} = \boldsymbol{\sigma}/2$.
+- `Hubbard`: $H = -t \sum_{\langle ij \rangle \sigma} c^\dagger_{i\sigma} c_{j\sigma} +
+  U \sum_i n_{i\downarrow} n_{i\uparrow} - \mu \sum_{i\sigma} n_{i\sigma}$.
+- `Heisenberg`: $H = J \sum_{\langle ij \rangle} \mathbf{S}_i \cdot \mathbf{S}_j +
+  J_2 \sum_{\langle\langle ij \rangle\rangle} \mathbf{S}_i \cdot \mathbf{S}_j$ with $\mathbf{S} = \boldsymbol{\sigma}/2$.
 
 Sites are row-major, each unordered neighbor pair is one bond, and energies are total energies.
 """

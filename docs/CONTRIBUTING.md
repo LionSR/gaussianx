@@ -1,6 +1,6 @@
 # Working on the documentation
 
-Use Node.js 24.14 or newer and [uv](https://docs.astral.sh/uv/). Run these commands from the repository root.
+Use Node.js 26 LTS and [uv](https://docs.astral.sh/uv/). Run these commands from the repository root.
 
 ```sh
 npm ci --prefix docs
@@ -15,7 +15,8 @@ npm --prefix docs run check
 npm --prefix docs run build
 ```
 
-The build writes `docs/dist/`. GitHub Pages publishes that directory from `main`.
+To preview the search index, run `npm --prefix docs run preview` after the build.
+GitHub Pages publishes `docs/dist/` from `main`.
 
 ## Benchmark pages
 

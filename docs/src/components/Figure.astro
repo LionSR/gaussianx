@@ -16,6 +16,7 @@ const { paper, calculation } = figure;
 const task = figure.task ? page.experiments.get(figure.task.id) : undefined;
 const row = paper ? page.byRef[paper.ref] : undefined;
 const codes = row ? visible(page.codes(row), "figure") : [];
+const scope = page.scope_note ? page.summary() : [];
 const md = (s: string) => markup(s, page);
 const image = (name: string) => url("assets/benchmarks/" + name);
 const methods = Object.entries(task?.theories ?? {}).map(([key, result]) => ({
@@ -23,7 +24,6 @@ const methods = Object.entries(task?.theories ?? {}).map(([key, result]) => ({
   result,
   theory: page.theories![key],
 }));
-const Body = paper ? "details" : "div";
 ---
 
 <div class="fig-pair" data-task={task?.id} id={id}>
@@ -51,21 +51,7 @@ const Body = paper ? "details" : "div";
             <img loading="lazy" src={image(paper.image)} alt={paper.alt} />
           </a>
         </div>
-        {task && (
-          <div class="fig-reading">
-            <Fragment set:html={md(task.observation)} />
-            {paper.caption ? (
-              <details class="fig-source">
-                <summary>Original caption</summary>
-                <Fragment set:html={md(paper.caption)} />
-              </details>
-            ) : (
-              <a class="fig-source" href={page.urls[paper.ref]}>
-                Original caption
-              </a>
-            )}
-          </div>
-        )}
+        {task && <div class="fig-reading" set:html={md(task.observation)} />}
       </div>
     )}
     {calculation && (
@@ -74,7 +60,10 @@ const Body = paper ? "details" : "div";
           GaussianX{calculation.label && " · " + calculation.label}
           {row && codes.length > 0 && (
             <>
-              <Tags codes={codes} limits={page.limits(row)} />
+              <Tags
+                codes={codes.filter((code) => !scope.includes(code))}
+                limits={page.limits(row)}
+              />
               {row.detail && <span set:html={markup(row.detail, page, true)} />}
             </>
           )}
@@ -89,85 +78,68 @@ const Body = paper ? "details" : "div";
     {task &&
       methods.map(({ key, result, theory }) => (
         <div class="fig-pane" data-choice={key} data-label={theory.label}>
-          <div class="fig-pane-label repro">
-            {theory.label} <Tags codes={[result.coverage]} />
-          </div>
+          <div class="fig-pane-label repro">{theory.label}</div>
           <div class="fig-pane-canvas">
             <a href={image(result.image)}>
               <img loading="lazy" src={image(result.image)} alt={result.alt} />
             </a>
           </div>
-          <div class="fig-reading">
-            <Fragment set:html={md(result.result)} />
-            <button
-              class="fig-method"
-              type="button"
-              aria-controls={task.id + "--" + key + "-method"}
-              aria-expanded="false"
-              hidden
-            >
-              Method and limits
-            </button>
-          </div>
+          <div class="fig-reading" set:html={md(result.result)} />
         </div>
       ))}
   </div>
-  {task &&
-    methods.map(({ key, result, theory }) => (
-      <section
-        class="fig-calculation"
-        id={task.id + "--" + key + "-method"}
-        data-theory={key}
-        data-label={theory.label}
-        aria-label={theory.label + " method"}
-      >
-        <p>
-          <strong>{theory.label}.</strong> {theory.model}.{" "}
-          <Fragment set:html={markup(theory.method, page, true)} />
-        </p>
-        <Fragment set:html={md(result.settings)} />
-        {result.limits && <Fragment set:html={md("**Limits.** " + result.limits)} />}
-        <Method page={page} id={result.implementation} />
-        {result.details?.map((d) => (
-          <>
-            <strong>{d.title}</strong>
-            <Fragment set:html={md(d.body)} />
-          </>
-        ))}
-        {!task.scores.length && (
-          <span class="fig-code">
-            {Object.entries(task.resources ?? {}).map(([label, file]) => (
-              <a href={repo + "/blob/main/benchmarks/" + file}>{label}</a>
-            ))}
-          </span>
-        )}
-      </section>
-    ))}
+  {calculation && <div class="fig-pair-caption" set:html={md(figure.result!)} />}
   {task?.evidence === "measurements" && <Scores page={page} task={task} />}
-  {!task && paper?.caption && (
-    <details class="fig-note fig-paper">
+  {task && (
+    <details class="fig-calculation">
+      <summary>Methods and limits</summary>
+      {methods.map(({ key, result, theory }) => (
+        <section
+          id={task.id + "--" + key + "-method"}
+          data-theory={key}
+          data-label={theory.label}
+          aria-label={theory.label + " method"}
+        >
+          <p>
+            <Tags codes={[result.coverage]} /> <strong>{theory.label}.</strong> {theory.model}.{" "}
+            <Fragment set:html={markup(theory.method, page, true)} />
+          </p>
+          <Fragment set:html={md(result.settings)} />
+          {result.limits && <Fragment set:html={md("**Limits.** " + result.limits)} />}
+          <Method page={page} id={result.implementation} />
+          {result.details?.map((d) => (
+            <>
+              <strong>{d.title}</strong>
+              <Fragment set:html={md(d.body)} />
+            </>
+          ))}
+          {!task.scores.length && (
+            <span class="fig-code">
+              {Object.entries(task.resources ?? {}).map(([label, file]) => (
+                <a href={repo + "/blob/main/benchmarks/" + file}>{label}</a>
+              ))}
+            </span>
+          )}
+        </section>
+      ))}
+    </details>
+  )}
+  {calculation?.implementation && (
+    <details>
+      <summary>Method and settings</summary>
+      <Method page={page} id={calculation.implementation} />
+    </details>
+  )}
+  {figure.details?.map((d) => (
+    <details>
+      <summary>{d.title}</summary>
+      <Fragment set:html={md(d.body)} />
+    </details>
+  ))}
+  {paper?.caption && (
+    <details>
       <summary>Original caption</summary>
       <Fragment set:html={md(paper.caption)} />
     </details>
-  )}
-  {calculation && (
-    <Body class={paper ? "fig-note fig-calculation" : "fig-pair-caption"} open={!!paper}>
-      {paper && (
-        <summary>Calculation{(codes.length > 0 || row?.limits?.length) && " and limits"}</summary>
-      )}
-      <Fragment set:html={md(figure.result!)} />
-      {calculation.implementation && (
-        <details>
-          <summary>Method and settings</summary>
-          <Method page={page} id={calculation.implementation} />
-        </details>
-      )}
-      {figure.details?.map((d) => (
-        <details>
-          <summary>{d.title}</summary>
-          <Fragment set:html={md(d.body)} />
-        </details>
-      ))}
-    </Body>
   )}
 </div>

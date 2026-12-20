@@ -167,7 +167,6 @@
   min-width: 8rem;
 }
 .fig-layout-btn,
-.fig-method,
 .fig-observable {
   color: var(--blue);
   background: none;
@@ -175,11 +174,10 @@
   border: none;
   font-weight: 550;
 }
-.fig-method::after,
 .fig-observable::after {
   content: " ▸";
 }
-:is(.fig-method, .fig-observable)[aria-expanded="true"]::after {
+.fig-observable[aria-expanded="true"]::after {
   content: " ▾";
 }
 .fig-code {
