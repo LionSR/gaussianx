@@ -41,6 +41,17 @@ const headings = [
       <strong>{group} group</strong> · <Fragment set:html={inline(page.citation)} />
     </p>
   )}
+  {page.source_data && (
+    <p class="bench-meta">
+      Source data
+      {Object.entries(page.source_data).map(([name, href]) => (
+        <>
+          {" "}
+          · <a href={href}>{name}</a>
+        </>
+      ))}
+    </p>
+  )}
   {page.intro && <Fragment set:html={md(page.intro)} />}
   {page.scope_note && <p class="bench-meta" set:html={inline(page.scope_note)} />}
   <h2 id="results">Results</h2>
@@ -99,12 +110,6 @@ const headings = [
   )}
   <p class="bench-meta">
     <a href={repo + "/blob/main/docs/benchmarks/" + page.slug + ".yml"}>Benchmark record</a>
-    {Object.entries(page.source_data ?? {}).map(([name, href]) => (
-      <>
-        {" "}
-        · <a href={href}>{name}</a>
-      </>
-    ))}
     {" · "}
     <a href={url("benchmarks/explore/?system=" + page.illustration)}>Explore this system</a>
     {audit && (
