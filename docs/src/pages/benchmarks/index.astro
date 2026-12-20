@@ -24,7 +24,6 @@ const headings = [
 ---
 
 <Page title={overview.title} headings={headings}>
-  <Fragment set:html={md(overview.intro)} />
   <h2 id="paper-coverage">Paper coverage</h2>
   <Fragment set:html={md(overview.coverage)} />
   <div class="paper-controls toolbar" hidden>
@@ -58,7 +57,7 @@ const headings = [
                 <td>
                   <a href={"https://arxiv.org/abs/" + paper.arxiv}>{paper.authors}</a>
                   <br />
-                  <Tags codes={visible(paper.tags, "papers")} link={false} />{" "}
+                  <Tags codes={visible(paper.tags, "papers")} />{" "}
                   <a
                     href={url(
                       "benchmarks/" + page.slug + "/" + (paper.anchor ? "#" + paper.anchor : ""),

@@ -6,7 +6,7 @@ import Method from "../../components/Method.astro";
 import Finding from "../../components/Finding.astro";
 import { pages } from "../../lib/site.ts";
 import { plain } from "../../lib/search.ts";
-import { markup, slug, url } from "../../lib/markup.ts";
+import { markup, slug } from "../../lib/markup.ts";
 import { repo } from "../../lib/files.ts";
 export function getStaticPaths() {
   return Object.values(pages).map((p) => ({
@@ -94,8 +94,6 @@ const headings = [
   )}
   <p class="bench-meta">
     <a href={repo + "/blob/main/docs/benchmarks/" + page.slug + ".yml"}>Benchmark record</a>
-    {" · "}
-    <a href={url("benchmarks/explore/?system=" + page.illustration)}>Explore this system</a>
     {audit && (
       <>
         {" · "}
