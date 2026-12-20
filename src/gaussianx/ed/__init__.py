@@ -55,6 +55,7 @@ from .quspin_bridge import (
     QuSpinOperatorSpec,
     SectorEnergy,
     SectorState,
+    basis_occupations,
     build_quspin_basis,
     operator_sum_to_quspin_spec,
     operator_sum_to_quspin_static,
@@ -62,6 +63,21 @@ from .quspin_bridge import (
     to_quspin_hamiltonian,
 )
 from .sectors import SymmetrySector
+from .store import (
+    ExactResult,
+    Ground,
+    Heisenberg,
+    Hubbard,
+    Lattice,
+    Lowest,
+    Problem,
+    Sector,
+    Spectrum,
+    Thermal,
+    exact,
+    import_result,
+    solve_problem,
+)
 from .symmetry import plan
 
 
@@ -76,25 +92,39 @@ def has_quspin() -> bool:
 
 
 __all__ = [
+    "ExactResult",
+    "Ground",
+    "Heisenberg",
+    "Hubbard",
+    "Lattice",
+    "Lowest",
     "NetKetEDBackend",
     "NetKetEDConfig",
     "NetKetOperatorIR",
+    "Problem",
     "QuSpinEDBackend",
     "QuSpinEDConfig",
     "QuSpinOperatorSpec",
+    "Sector",
     "SectorEnergy",
     "SectorState",
+    "Spectrum",
     "SymmetrySector",
+    "Thermal",
+    "basis_occupations",
     "build_netket_hilbert",
     "build_quspin_basis",
+    "exact",
     "has_netket",
     "has_quspin",
+    "import_result",
     "netket_lanczos_ground_state",
     "operator_sum_to_netket_terms",
     "operator_sum_to_quspin_spec",
     "operator_sum_to_quspin_static",
     "plan",
     "quspin_ground_state",
+    "solve_problem",
     "to_netket_operator",
     "to_quspin_hamiltonian",
 ]

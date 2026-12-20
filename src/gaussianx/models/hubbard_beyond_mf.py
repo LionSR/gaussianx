@@ -34,6 +34,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from .. import dynamics, solvers
+from ..driver.mcmc import metropolis_scan
 from ..gaussian import fermions
 from ..gaussian.transition import (
     slater_1body,
@@ -260,17 +261,43 @@ def _initial_configs(spec: HubbardThermalSpec, n_chains: int, seed: int) -> tupl
     return jnp.asarray(occ), jnp.asarray(v / np.linalg.norm(v, axis=-1, keepdims=True))
 
 
-def _metropolis(evaluate, n_chains: int, n_steps: int):
-    """Chains over `(occ, spin)` with weight $2^{n_1}$ times `evaluate`; `run((occ, spin), key, edges, *args)`."""
+def _metropolis(evaluate, n_chains: int, n_steps: int, chunk: int = 200):
+    """Chains over `(occ, spin)` with weight $2^{n_1}$ times `evaluate`; `run((occ, spin), key, edges, *args)`.
+
+    `run` returns the last configurations, the observables after each step with leading axes
+    `(n_steps, n_chains)`, and the acceptances. The chains advance in compiled scans of `chunk`
+    steps, since the memory of a scan grows with its length.
+    """
+    length = max(1, min(int(n_steps), int(chunk)))
 
     def target(state, edges, *args):
         log_w, obs = evaluate(*state, *args)
         return log_w + jnp.log(2.0) * jnp.sum(state[0] == 1, axis=-1), obs
 
-    def propose(key, state, edges, *args):
-        return _propose(key, *state, edges)
+    @jax.jit
+    def advance(carry, key, edges, *args):
+        def propose(current, step_key):
+            k_prop, k_acc = jax.random.split(step_key)
+            keys = jax.random.split(k_prop, n_chains)
+            trial = jax.vmap(lambda k, occ, spin: _propose(k, occ, spin, edges))(keys, *current[0])
+            log_p, obs = target(trial, edges, *args)
+            log_u = jnp.log(jax.random.uniform(k_acc, shape=(n_chains,), minval=1e-15, maxval=1.0))
+            return (trial, log_p, obs), log_p - current[1], log_u, None
 
-    return solvers.metropolis_chains(target, propose, n_chains, n_steps)
+        return metropolis_scan(
+            carry, jax.random.split(key, length), propose=propose, measure=lambda c, accepted, _: (c[2], accepted)
+        )
+
+    def run(state, key, edges, *args):
+        carry, parts = (state, *jax.jit(target)(state, edges, *args)), []
+        for _ in range(-(-int(n_steps) // length)):
+            key, sub = jax.random.split(key)
+            carry, out = advance(carry, sub, edges, *args)
+            parts.append(out)
+        series, accept = jax.tree.map(lambda *x: np.concatenate(x)[:n_steps], *parts)
+        return carry[0], series, accept
+
+    return run
 
 
 @lru_cache(maxsize=16)

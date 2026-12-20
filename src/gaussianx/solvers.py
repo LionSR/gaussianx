@@ -1,6 +1,8 @@
 """Root-finding, fixed-point and one-dimensional minimization solvers for JAX functions."""
 
 import math
+from collections.abc import Callable, Mapping
+from functools import partial
 
 import equinox as eqx
 import jax
@@ -11,8 +13,9 @@ import optimistix as optx
 from jax import Array
 
 from . import dynamics
+from ._compat import replace
 from .geometry.tangent import real_chart
-from .results import SolveResult
+from .results import NotConverged, SolveResult
 
 
 class _SearchedNewton(optx.AbstractRootFinder):
@@ -486,52 +489,6 @@ def scan_roots(fun, grid, *args, max_roots: int, xtol: float = 0.0, max_steps: i
     return jnp.where(jnp.arange(max_roots) < jnp.sum(change), jax.vmap(refine)(left), jnp.nan)
 
 
-def metropolis_chains(evaluate, propose, n_chains: int, n_steps: int, *, chunk: int = 200):
-    r"""Build `run(state, key, *args)` for `n_chains` parallel Metropolis chains with symmetric proposals.
-
-    `state` is a pytree of configurations with a leading chain axis. `propose(key, state, *args)` maps
-    the configuration of one chain to a proposal, and `evaluate(state, *args)` maps all chains to
-    `(log_p, obs)`: the log-weights, shape `(n_chains,)`, and a pytree of observables. The observables
-    of the current configurations are carried, so that each step costs one evaluation.
-
-    `run` returns the last configurations, the observables after each step with leading axes
-    `(n_steps, n_chains)`, and the acceptances. The chains run in compiled scans of at most `chunk`
-    steps, since the memory of a scan grows with its length; every scan has the same length, so the
-    last configurations may lie up to `chunk - 1` steps past `n_steps`.
-    """
-    length = max(1, min(int(n_steps), int(chunk)))
-
-    @jax.jit
-    def kernel(state, key, *args):
-        def step(carry, step_key):
-            state, log_p, obs = carry
-            k_prop, k_acc = jax.random.split(step_key)
-            new = jax.vmap(lambda k, s: propose(k, s, *args))(jax.random.split(k_prop, n_chains), state)
-            log_p_new, obs_new = evaluate(new, *args)
-            u = jnp.log(jax.random.uniform(k_acc, shape=(n_chains,), minval=1e-15, maxval=1.0))
-            accept = u < (log_p_new - log_p)
-
-            def pick(a, b):
-                return jnp.where(accept.reshape((-1,) + (1,) * (a.ndim - 1)), a, b)
-
-            carry = jax.tree.map(pick, (new, log_p_new, obs_new), carry)
-            return carry, (carry[2], accept)
-
-        (state, _, _), out = jax.lax.scan(step, (state, *evaluate(state, *args)), jax.random.split(key, length))
-        return state, out
-
-    def run(state, key, *args):
-        parts = []
-        for _ in range(-(-int(n_steps) // length)):
-            key, sub = jax.random.split(key)
-            state, out = kernel(state, sub, *args)
-            parts.append(out)
-        series, accept = jax.tree.map(lambda *x: np.concatenate(x)[:n_steps], *parts)
-        return state, series, accept
-
-    return run
-
-
 def damped_iteration(
     correction, x0, *args, mixing: float, tol: float, max_steps: int
 ) -> SolveResult:
@@ -624,6 +581,73 @@ def lowest(results) -> SolveResult:
     return min(results, key=lambda r: math.inf if math.isnan(r.objective) else r.objective)
 
 
+def lowest_start(starts: Mapping[str, Callable[[], SolveResult]]) -> SolveResult:
+    """Run the solve of every start and return the result of lowest objective.
+
+    A start whose solve raises `NotConverged` is dropped, so it cannot abort the others.
+    `aux["failed_starts"]` of the result maps the name of each dropped start to its
+    message; `aux` must be a dictionary or `None`. Raises `NotConverged` if every start fails.
+    """
+    results, failed = [], {}
+    for name, solve in starts.items():
+        try:
+            results.append(solve())
+        except NotConverged as error:
+            failed[name] = str(error)
+    if not results:
+        raise NotConverged(f"Every start failed: {failed}")
+    best = lowest(results)
+    return replace(best, aux={**(best.aux or {}), "failed_starts": failed})
+
+
+def polish_displaced(
+    solve, start, *, copies: int = 2, scale: float = 1e-3, seed: int = 0, displace=None
+) -> SolveResult:
+    """Solve from `start`, then again from displaced copies of the solution, and keep the lowest.
+
+    A descent that keeps the symmetries of its start can stop at a saddle point and report
+    convergence. `solve` maps a start to a `SolveResult` whose `value` is again a valid start;
+    the restarts go through `lowest_start`, so a failed restart is dropped and listed under
+    `"failed_starts"`.
+
+    Each of `copies` restarts begins at `displace(value, key)`. By default a variational state
+    moves by its own `perturb(key, scale)`: an absolute step `scale` on every leaf, then a
+    retraction to the manifold, so covariances stay physical. Any other PyTree has every real or
+    complex leaf moved as in `start_sensitivity`, by `scale` times that leaf's largest entry.
+    Pass `displace` for a value with constraints of its own, such as a projector that must be
+    rotated by a unitary; `scale` is then unused.
+    """
+    found = solve(start)
+
+    def restart(key):
+        if displace is not None:
+            moved = displace(found.value, key)
+        elif hasattr(found.value, "perturb"):
+            moved = found.value.perturb(key, scale)
+        else:
+            moved = _displace(found.value, scale, key)
+        return solve(moved)
+
+    keys = jax.random.split(jax.random.key(seed), copies)
+    return lowest_start({"solution": lambda: found} | {f"displaced {i}": partial(restart, k) for i, k in enumerate(keys)})
+
+
+def _displace(tree, scale: float, key):
+    """Move every real or complex leaf by Gaussian noise of `scale` times its largest entry, at least 4 ulp."""
+    leaves, treedef = jax.tree.flatten(tree)
+    keys = jax.random.split(key, max(len(leaves), 1))
+
+    def move(leaf, key):
+        leaf = jnp.asarray(leaf)
+        if not jnp.issubdtype(leaf.dtype, jnp.inexact):
+            return leaf
+        size = jnp.max(jnp.abs(leaf), initial=0)
+        step = max(scale, 4 * float(jnp.finfo(leaf.dtype).eps)) * jnp.where(size > 0, size, 1)
+        return leaf + step * jax.random.normal(key, leaf.shape, leaf.dtype)
+
+    return jax.tree.unflatten(treedef, map(move, leaves, keys))
+
+
 def start_sensitivity(solve, start, *, rtol: float = 1e-12, seed: int = 0):
     """Rerun `solve(start)` from a slightly moved start and return how far each output moves.
 
@@ -637,18 +661,7 @@ def start_sensitivity(solve, start, *, rtol: float = 1e-12, seed: int = 0):
     change marks an unconverged run or a choice between degenerate solutions, so
     compare the energy and the order parameter separately.
     """
-    leaves, treedef = jax.tree.flatten(start)
-    keys = jax.random.split(jax.random.key(seed), max(len(leaves), 1))
-
-    def move(leaf, key):
-        leaf = jnp.asarray(leaf)
-        if not jnp.issubdtype(leaf.dtype, jnp.inexact):
-            return leaf
-        size = jnp.max(jnp.abs(leaf), initial=0)
-        step = max(rtol, 4 * float(jnp.finfo(leaf.dtype).eps)) * jnp.where(size > 0, size, 1)
-        return leaf + step * jax.random.normal(key, leaf.shape, leaf.dtype)
-
-    moved = jax.tree.unflatten(treedef, map(move, leaves, keys))
+    moved = _displace(start, rtol, jax.random.key(seed))
 
     def change(a, b):
         return float(np.max(np.abs(1.0 * np.asarray(a) - 1.0 * np.asarray(b)), initial=0))

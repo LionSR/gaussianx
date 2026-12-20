@@ -9,8 +9,7 @@ import pytest
 
 from gaussianx import fock
 from gaussianx.ed import QuSpinEDBackend, SymmetrySector, has_netket, has_quspin, plan
-from gaussianx.lattice import PeriodicLattice
-from gaussianx.vqs import translation_perms
+from gaussianx.lattice import PeriodicLattice, translation_perms
 from gaussianx.vqs.matter_backend import EffectiveHubbardHamiltonian
 
 pytestmark = pytest.mark.skipif(
@@ -31,10 +30,10 @@ def _spectrum(backend, sector, H):
     return eigvalsh(operator.toarray(coefficients)) + float(H.const_shift)
 
 
-def _scan(lattice, H, counts, *, full_group=True):
+def _scan(lattice, H, counts):
     """Include odd-spin sectors even when the solver knows the minimum is a singlet."""
     n = lattice.n_sites
-    sectors = plan(H, lattice=lattice, n_particles=counts, full_group=full_group)
+    sectors = plan(H, lattice=lattice, n_particles=counts)
     backend = QuSpinEDBackend(n, *counts, sectors=sectors)
     spectra = [_spectrum(backend, s, H) for s in sectors]
     assert sum(s.dimension * s.multiplicity for s in sectors) == comb(n, counts[0]) * comb(n, counts[1])
@@ -95,13 +94,10 @@ def test_six_stars_on_four_by_four_at_low_filling():
     lattice = PeriodicLattice.square(4, 4)
     H = _hubbard(lattice)
     full, spectrum = _scan(lattice, H, (1, 1))
-    small, reference = _scan(lattice, H, (1, 1), full_group=False)
-    assert len({s.star for s in small.sectors}) == 10
     stars = {s.star for s in full.sectors}
     assert sorted(map(len, stars)) == [1, 1, 2, 4, 4, 4]
     assert sorted(i for star in stars for i in star) == list(range(16))
     assert {s.star[0] for s in full.sectors if s.multiplicity == 1} == {lattice.q_idx_zero, lattice.q_idx_pi}
-    np.testing.assert_allclose(spectrum, reference, atol=1e-11, rtol=0)
     np.testing.assert_allclose(spectrum, _exact(H, (1, 1)), atol=1e-11, rtol=0)
 
 
@@ -111,7 +107,7 @@ def test_unique_ground_reduction_on_tilted_square():
     counts = (4, 4)
     complete, spectrum = _scan(lattice, H, counts)
     assert len(spectrum) == 4900 and spectrum[1] > spectrum[0] + 1e-3
-    kept = plan(H, lattice=lattice, n_particles=counts, full_group=True, unique_ground=True)
+    kept = plan(H, lattice=lattice, n_particles=counts, unique_ground=True)
     assert len(complete.sectors) == 32 and len(kept) == 8
     assert {s.star[0] for s in kept} == {lattice.q_idx_zero, lattice.q_idx_pi}
     assert all(s.multiplicity == 1 and s.spin_parity == 0 for s in kept)

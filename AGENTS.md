@@ -45,8 +45,9 @@ Every convention in [NOTATION.md](NOTATION.md) is part of the scientific API. Ch
 4. **Verification of claims:**
    - Check theorem statements, parameter regimes, counts, paper titles, arXiv identifiers, and numerical results directly against source files or freshly executed runs.
    - Distinguish analytical identities from numerical or variational approximations. A thermal Gibbs state and a Rényi-2 optimum at the same inverse temperature are generally distinct states.
+   - A comparison must be able to fail: never build a reference from the run it tests, count two evaluations of one formula as agreement, or drop computed data that disagree. The [independent audit](docs/benchmarks/protocol.md#independent-audit) lists the checks.
    - For benchmark differences, use the [reproduction protocol](docs/benchmarks/protocol.md). Keep the stated settings as a baseline, try alternatives supported by the paper where useful, and distinguish inferred settings from open questions.
-   - In benchmark code, call `.checked()` on every `SolveResult` or `Minimum`, or, when a run is capped on purpose, store its `converged` flag or residual in the same row as the number.
+   - In benchmark code, call `.checked()` on every `SolveResult`, or, when a run is capped on purpose, store its `converged` flag or residual in the same row as the number.
 
 ## 3. JAX, PyTree, and numerical rules
 
@@ -70,7 +71,7 @@ Every convention in [NOTATION.md](NOTATION.md) is part of the scientific API. Ch
 - Avoid $1/(s_i - s_j)$ and $\sqrt{0}$ gradient singularities by using `geometry.tangent.safe_svd`, Daleckii–Krein `symmetric_function`, Golub–Pereyra masked solves, polynomial `z.real**2 + z.imag**2`, and $O(n^2)$-memory reverse-AD `gaussian.pfaffian.pf_and_adjugate`.
 - Do not write a time-evolution loop in a model or benchmark. Use `driver` for variational states, `fock.evolve` for a constant Hamiltonian in Fock space, and `dynamics.record_steps` for a custom step, non-uniform output times or noise.
 - A public function whose `lax.cond`, `scan` or `while_loop` bodies are closures recompiles on every call outside `jit`. Decorate it with `jax.jit`.
-- Write core minimizers and evolution loops (`minimizers.LBFGS`, `minimizers.RiemannianBB`, `minimizers.RiemannianArmijo`, `minimizers.RiemannianCG`, `minimizers.fermion_cayley_bb`, `minimizers.grassmann_rcg`, `models.qsk.optimize_chart_b`, `driver._loops`) with `jax.lax.while_loop` or `jax.lax.scan` and zero Python host-sync loops so callers can compose `jax.jit` and `jax.vmap`.
+- Write core minimizers and evolution loops (`minimizers.LBFGS`, `minimizers.riemannian_armijo`, the `minimizers.lcgs` minimizers, `models.qsk.optimize_chart_b`, `driver._loops`) with `jax.lax.while_loop` or `jax.lax.scan` and zero Python host-sync loops so callers can compose `jax.jit` and `jax.vmap`.
 - Manifold updates must preserve physical symmetries (particle–hole symmetry $\tau_x \Omega^* \tau_x = +\Omega$ and $G + \tau_x G^* \tau_x = I$ for paired fermions; symplectic purity $\Gamma_b \sigma \Gamma_b = \sigma$ via closed-form geodesic retractions for bosons) and guard Armijo steps with `isfinite` checks so GPU floating-point rounding cannot violate variational bounds.
 - `solver.run(..., donate=True)` is opt-in for exclusively owned states. Never donate leaves shared with another live state or Hamiltonian. Real imaginary-time trajectories should remain real for real inputs and couplings; complex dynamics may promote. Use `benchmarks/methods/memory.py` to audit staging and transfers, keeping in mind that XLA compiler byte counts report static buffer estimates and differ from runtime allocator peaks or vendor-library traces.
 - Inspect convergence flags returned by `observable.response.implicit_jvp(F, x, p, dp)`: a small linear residual does not bound derivative error near a singular root or phase transition.
@@ -94,7 +95,9 @@ Every convention in [NOTATION.md](NOTATION.md) is part of the scientific API. Ch
 ### Experiments and HPC sweeps (`gaussianx.experiment`)
 
 - Write new simulation drivers and HPC parameter sweeps with `gaussianx.experiment`: declare typed parameters as `Config` / `Choice` structs (excluding hardware settings via `Resources` and continuation counters via an `identity` property), store outputs in content-addressed `Run` directories via `cache_or_run`, run a grid of configs with `sweep`, and expose entry points through `run_cli` / `subcommand_cli` (`tyro`) for typed parameter validation and deterministic directory naming.
-- Keep `tyro` and `pandas` optional (`[benchmarks]` extra) via lazy imports in library code; inspect sweeps from the terminal with `python -m gaussianx.experiment {list,show,table}`.
+- Save results in two formats. A table or curve is a CSV file (UTF-8, LF, one header row) written with `write_rows`. A multi-dimensional array is a NetCDF4 file (`.nc`) written with `write_arrays` from an `xarray.Dataset` with named dimensions, coordinate values, and units in `attrs`; complex variables are stored as `name_re` and `name_im`. Write no new `.npz` files, and convert an existing one only when its benchmark is rerun. Keep each committed data file under 10 MB; archive larger data externally and record the DOI and checksum.
+- Commit a figure only when its result changes, since every regenerated PDF or WebP is stored in full in the history.
+- Keep `tyro`, `pandas` and `xarray` optional (`[benchmarks]` extra) via lazy imports in library code; inspect sweeps from the terminal with `python -m gaussianx.experiment {list,show,table}`.
 
 ### Running benchmarks (profile first, then scale)
 

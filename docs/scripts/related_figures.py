@@ -33,6 +33,10 @@ RELATED: dict[str, tuple[str, str]] = {
         "trapped-ions",
         "Coupling spin to motion also shapes the equilibrium spin pattern along a much longer ion chain.",
     ),
+    "nonuniform-dicke": (
+        "rabi",
+        "In a two-ion Rabi–Hubbard chain, we can follow a single spin as we vary its coupling to motion.",
+    ),
     "dicke": (
         "rabi",
         "In trapped ions, a quantized vibration can take the place of the cavity’s light mode.",

@@ -4,7 +4,7 @@ illustration: screening
 label: Screening clouds
 order: 190
 nav_order: 40
-scope_note: In Figs. 1–3 the impurity chain has {measurement:energy.local} sites here and {measurement:energy.paper} in the paper. The table gives the sizes for each comparison.
+scope_note: Figs. 1–3 use the published chain of {measurement:energy.paper} sites; their DMRG reference stops at bond dimension $m = 128$ (paper $600\text{–}3000$), and the rank growth takes L-BFGS steps instead of the paper's imaginary-time steps. Figs. 4–7 run at smaller sizes; the table gives the sizes for each comparison.
 
 papers:
   - arxiv: 2105.01088v1
@@ -32,7 +32,7 @@ modules: |-
   `gaussianx.vqs.GaussianSum`, `gaussianx.vqs.SpinSlater`, `gaussianx.minimizers.minimize_gaussian_sum(..., strategy="boutin_bauer")`, `gaussianx.operator.Hubbard`, `gaussianx.operator.fermion_quadratic_word`, `gaussianx.operator.fermion_spin_exchange_word`, `gaussianx.operator.contraction` (`energy_variance`, `spin_spin_correlations`), `gaussianx.observable.entanglement.gaussian_sum_renyi2_entropy` · **Benchmark script:** [benchmarks/lcgs_impurity/reproduce_2105_01088.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_impurity/reproduce_2105_01088.py)
 
 compute: |-
-  Single CPU workstation (float64) & GPU (float64) · ~5 min parallel (~14 min sequential) on CPU for all 7 gallery figures ($L \le 60 + 20$, $2L = 32$, $R \le 16$) · ~60 s for 26-point quick CPU suite · 14,853 s (4 h 8 m) on GPU for 21 large-bath runs ($L \le 100$ SIAM, $2L \le 100$ 2CK, $M \le 24$; pass `--cluster` for $L \le 1000$).
+  Figs. 1–3 at $L = 500$ (`--cluster`, float64, cascadelake CPU cores): six rank-growth shards of 2 cores each took 1.5–5.8 h (40 core-hours), the seed check the same again (42 core-hours), and the DMRG scan 1.6 h on one core. Figs. 4–7 and the $L = 40$ Figs. 1–3: ~5 min parallel (~14 min sequential) on one CPU workstation ($L \le 60 + 20$, $2L = 32$, $R \le 16$) · ~60 s for 26-point quick CPU suite · 14,853 s (4 h 8 m) on GPU for 21 large-bath runs ($L \le 100$ SIAM, $2L \le 100$ 2CK, $M \le 24$).
 
 measurements:
   energy:
@@ -72,10 +72,10 @@ notes:
           The paper uses HPC bath sizes: $L = 500$ in Figs. 1–[3][fig3] and $L = 1000 + L_W = 20$ in [Fig. 4][fig4]. Figs. [5][fig5]–7 use $L = 400$ and $2L = 400$ ($R \ge 25$). Running all 45+ sweeps at those $O(R^2 N^3)$ sizes on one CPU (`OMP_NUM_THREADS=2`) would take hours to days.
       - role: verification
         body: |-
-          We benchmarked CPU scaling directly. Local runs use $L = 40$ (Figs. 1–3, 5), $L = 60 + L_W = 20$ ($\Lambda = 1.2$, Fig. 4), and $2L = 32, R = 14$ (Figs. [6][fig6]–7). They finish in ~5 minutes in parallel (~14 minutes sequentially). The qualitative signatures survive, with one quantitative disagreement. Extrapolated $E^*$ matches $m = 64$ DMRG to $7.0 \times 10^{-7}$, and DMRG $C^e(r)$ shows the MPS-truncation sign flip. The Wilson tail gives a short-to-long crossover in Fig. 4, but $\nu_{\mathrm{short}} = 0.91$ disagrees with the paper's $0.76$ ($\nu_{\mathrm{long}} = 1.84$, range $1.77\text{–}1.89$ over fit choices, paper $1.84$). In the 2CK model, $K_U(r = 6)$ changes sign between $g = 0.65$ and $0.70$ at every budget tried ($g^* \approx 0.66\text{–}0.67$ by interpolation, decreasing with budget), and the exponent of $K_{2k_F}$ crosses from $\approx 1$ to $\approx 1.5\text{–}1.7$ at $2L = 32$. At smaller $L$, the open-chain lengths $\xi_{0.1}$ (Fig. 4c), $\xi_{K,S}$ (Fig. 4c, $L = 40$), and $\xi_{2CK}(g \le 0.25)$ (Fig. 7b, $L = 16$) saturate once the Kondo cloud outgrows the uniform chain.
+          We benchmarked CPU scaling directly. Default local runs use $L = 40$ (Figs. 1–3, 5), $L = 60 + L_W = 20$ ($\Lambda = 1.2$, Fig. 4), and $2L = 32, R = 14$ (Figs. [6][fig6]–7). They finish in ~5 minutes in parallel (~14 minutes sequentially). Figs. 1–3 are shown at the published $L = 500$ (`--cluster`, run on a cluster); at $L = 40$ the extrapolated $E^* = -49.66614541 \pm 1.0 \times 10^{-7}$ lies $2.3 \times 10^{-7}$ below the $m = 64$ DMRG energy, inside the seed spread of $E^*$ ($3.3 \times 10^{-7}$). The other figures keep their qualitative signatures, with one quantitative disagreement. The Wilson tail gives a short-to-long crossover in Fig. 4, but $\nu_{\mathrm{short}} = 0.91$ disagrees with the paper's $0.76$ ($\nu_{\mathrm{long}} = 1.84$, range $1.77\text{–}1.89$ over fit choices, paper $1.84$). In the 2CK model, $K_U(r = 6)$ changes sign between $g = 0.65$ and $0.70$ at every budget tried ($g^* \approx 0.66\text{–}0.67$ by interpolation, decreasing with budget), and the exponent of $K_{2k_F}$ crosses from $\approx 1$ to $\approx 1.5\text{–}1.7$ at $2L = 32$. At smaller $L$, the open-chain lengths $\xi_{0.1}$ (Fig. 4c), $\xi_{K,S}$ (Fig. 4c, $L = 40$), and $\xi_{2CK}(g \le 0.25)$ (Fig. 7b, $L = 16$) saturate once the Kondo cloud outgrows the uniform chain.
       - role: resolution
         body: |-
-          Default plots and captions state the exact local sizes. Passing `--cluster` to `reproduce_2105_01088.py` switches to the published sizes $L = 500$, $1000 + 20$ and $400$. For the two-channel model it uses $2L = 200$ at $R = 25$. The published $2L = 400$ takes 101 s per optimizer step on 2 CPU cores when only the upper triangle of the branch-pair matrices is evaluated (follow-up PR #213), about four days for the whole sweep; that run is under way and its data are not yet in the repository.
+          Default plots and captions state the exact local sizes. Passing `--cluster` to `reproduce_2105_01088.py` switches to the published sizes $L = 500$, $1000 + 20$ and $400$; the $L = 500$ data of Figs. 1–3 are in `data_2105/figs123_L500.npz` and drawn on this page, and the $L = 40$ data in `data_2105/figs123_L40.npz`. For the two-channel model it uses $2L = 200$ at $R = 25$. The published $2L = 400$ takes 101 s per optimizer step on 2 CPU cores when only the upper triangle of the branch-pair matrices is evaluated (follow-up PR #213), about four days for the whole sweep; that run is under way and its data are not yet in the repository.
 
   - id: note-select-the-paramagnetic-reference-and-match-the-iteration-budget
     note: Select the paramagnetic reference and match the iteration budget
@@ -87,13 +87,13 @@ notes:
           Rank-1 mean-field stationary point ($R = 1$ in Figs. [1][fig1]–[3][fig3]) and per-rank iteration budget $n$.
       - role: observation
         body: |-
-          At $U = t = 1$ and $U/\Gamma = 5$ ($U/(\pi\Gamma) \approx 1.59 > 1$), the spin-restricted paramagnetic Hartree–Fock state (RHF, $U_\downarrow = U_\uparrow$) is a *saddle point* on the single-Gaussian manifold. It gives $E_{\mathrm{RHF}} = -49.601238$, exact variance $\delta_H^2 = U^2/16 = 0.062500$, $\max|C^e| = 7.98 \times 10^{-32}$, and $\Sigma(L-1) = 0$. The spin-broken UHF minimum lies $0.0192\,t$ lower ($E_{\mathrm{UHF}} = -49.620429$, $\delta_H^2 = 1.995 \times 10^{-2}$, $\max|C^e| = 1.25 \times 10^{-2}$, $\Sigma(L-1) = 0.471$). In addition, the paper omits the step size $\delta s$ and rank-growth perturbation norm $\|Q - I\|_F$. In `gaussianx`, the reported `boutin_bauer` runs used Riemannian Barzilai–Borwein steps. The current implementation uses Optax L-BFGS with amplitude scaling at each change of coordinates.
+          At $U = t = 1$ and $U/\Gamma = 5$ ($U/(\pi\Gamma) \approx 1.59 > 1$), the spin-restricted paramagnetic Hartree–Fock state (RHF, $U_\downarrow = U_\uparrow$) is a *saddle point* on the single-Gaussian manifold. It gives $E_{\mathrm{RHF}} = -49.601238$, exact variance $\delta_H^2 = U^2/16 = 0.062500$, $\max|C^e| = 1.4 \times 10^{-17}$, and $\Sigma(L-1) = 0$. The spin-broken UHF minimum lies $0.0192\,t$ lower ($E_{\mathrm{UHF}} = -49.620429$, $\delta_H^2 = 1.995 \times 10^{-2}$, $\max|C^e| = 1.25 \times 10^{-2}$, $\Sigma(L-1) = 0.471$). In addition, the paper omits the step size $\delta s$ and rank-growth perturbation norm $\|Q - I\|_F$. In `gaussianx`, the committed Figs. 4–7 data were made with Riemannian Barzilai–Borwein steps; Figs. 1–3 were rerun with the current implementation, Optax L-BFGS with amplitude scaling at each change of coordinates.
       - role: verification
         body: |-
           Evaluating both states on $L = 40$ shows that the published $R = 1$ data sit on the paramagnetic RHF branch. This matches Fig. 1(a) ($\delta_H^2(1) \approx 0.0625$), [Fig. 2(b)][fig2] ($E_0 - E^* \approx 0.065$), and Fig. 3(b–c) ($C^e(r) \equiv 0$, flat even-step plateaus in $\Sigma(j)$, and $\Sigma(L-1) = 0$). Starting from the noninteracting ground state preserves spin symmetry until random rotations break it at $R \ge 2$.
       - role: resolution
         body: |-
-          Figs. 1–3 plot the exact paramagnetic RHF branch at $R = 1$ to match the paper. Both RHF and UHF values are saved in `data_2105/summary_metrics.json`. Local runs sweep $n \in \{10, 20, 35, 50, 75, 100\}$ BB steps per rank (covering the same variance decades as $50\text{–}250$ fixed steps); `--cluster` uses $n \in \{50, 75, 100, 150, 200, 250\}$.
+          Figs. 1–3 plot the exact paramagnetic RHF branch at $R = 1$ to match the paper. Both RHF and UHF values are saved in `data_2105/summary_metrics.json`. Local runs sweep $n \in \{10, 20, 35, 50, 75, 100\}$ steps per rank; `--cluster` uses the published $n \in \{50, 75, 100, 150, 200, 250\}$.
 
   - id: note-fixed-step-budgets-not-convergence-criteria
     note: Fixed step budgets, not convergence criteria
@@ -117,6 +117,30 @@ notes:
       - role: resolution
         body: |-
           The published conclusions of Figs. 4–7 hold at every budget tested: the crossovers in Figs. 4 and 7, the impurity entropy, and the $K_U$ sign change between $g = 0.65$ and $0.70$. $K_U$ itself is not budget-converged near its zero crossing. Its margin at $g = 0.65$ halves from $1\times$ to $10\times$, so this sign is not established for a converged state. The figure texts quote the committed $1\times$ data. The paper-size runs use the same per-coupling budgets and get the same bands, labelled as measured at local size.
+
+  - id: note-optimizer-revision-and-run-to-run-spread-in-figs-1-3
+    note: Optimizer revision and run-to-run spread in Figs. 1–3
+    tags: [method, parameters]
+    refs: [fig1, fig2, fig3]
+    sources:
+      - measurement: energy
+      - file: benchmarks/lcgs_impurity/data_2105/figs123_L500.npz
+      - file: benchmarks/lcgs_impurity/data_2105/figs123_L500_seed3.npz
+      - file: benchmarks/lcgs_impurity/data_2105/figs123_L40.npz
+      - file: benchmarks/lcgs_impurity/data_2105/figs123_L40_seed3.npz
+    parts:
+      - role: item
+        body: |-
+          Rank-growth energies of Figs. [1][fig1]–[3][fig3] at fixed step budgets $n$, and their comparison with the DMRG reference.
+      - role: observation
+        body: |-
+          Earlier data of Figs. 1–3, including a first $L = 500$ run, were made with Riemannian Barzilai–Borwein steps. The library now takes Optax L-BFGS steps in `minimize_gaussian_sum(..., strategy="boutin_bauer")`. Rerun from the identical stored rank-1 state, the $L = 40$, $n = 10$ sequence moves by up to $7 \times 10^{-4}$ in energy. With the same budgets L-BFGS reaches far lower variance: the smallest $\delta_H^2$ at $L = 40$ fell from $1.2 \times 10^{-5}$ to $1.2 \times 10^{-7}$, and at $L = 500$ it is $5.9 \times 10^{-7}$, against about $5 \times 10^{-6}$ in the published Fig. 1(a). All Barzilai–Borwein data of Figs. 1–3 were replaced; every Figs. 1–3 file now comes from the current script. Only the $R = 2$ calls stop before their budget, with the gradient converged ($n \ge 150$ at $L = 500$ after 122 steps, $n \ge 50$ at $L = 40$ after 49 steps); every other call uses its full budget, as in the paper.
+      - role: verification
+        body: |-
+          We repeated every rank growth with each budget on another budget's rotation seed (`--seed-shift 3`; `data_2105/figs123_L500_seed3.npz` and `figs123_L40_seed3.npz`). At $L = 500$, $E^*$ moves by $1.5 \times 10^{-8}$ ($-635.34908493 \pm 1.6 \times 10^{-7}$ and $-635.34908491 \pm 2.7 \times 10^{-7}$). Single energies differ by up to $1.1 \times 10^{-4}$ at $R = 3$ and by at most $6.4 \times 10^{-7}$ at $R = 16$. At $L = 40$, $E^*$ moves by $3.3 \times 10^{-7}$, about three times its fit error. Single energies differ by up to $4.4 \times 10^{-4}$ at $R = 4$ and $2.5 \times 10^{-6}$ at $R = 16$. The SGS energies are expectation values $\langle\psi|H|\psi\rangle/\langle\psi|\psi\rangle$, so they are variational upper bounds on the ground-state energy. The DMRG energy is the eigenvalue of the last local effective-Hamiltonian solve; it equals the MPS expectation value once the sweeps converge, so the converged $m = 64, 96, 128$ energies are upper bounds as well.
+      - role: resolution
+        body: |-
+          At $L = 500$ all twelve $R = 16$ energies (both seeds, all budgets) lie $2.3\text{–}2.5 \times 10^{-5}$ below our $m = 128$ DMRG energy $-635.34905915$. That is about 40 times the run-to-run spread at $R = 16$, so the rank-16 SGS states are below the $m = 128$ DMRG bound. The comparison is with our DMRG up to $m = 128$ only; the published $m = 600\text{–}3000$ runs are reference data we did not repeat. Our $E^*$ agrees with the published $-635.3490861 \pm 4 \times 10^{-7}$ to $1.2 \times 10^{-6}$ ($2 \times 10^{-9}$ relative). That gap is about three times the two fit errors combined, and the two fits use different optimizer trajectories.
 
   - id: note-iteration-counts-in-the-rank-growth-curves
     note: Iteration counts in the rank-growth curves
@@ -167,29 +191,29 @@ content:
       rows:
         - item: Fig. 1(a, b)
           type: Numerical (SIAM variance convergence & $E^*$ extrapolation)
-          local: $L = 40$, $R = 1\text{–}16$, $n \in [10, 100]$
+          local: $L = 500$ (`--cluster`), $R = 1\text{–}16$, $n \in [50, 250]$ L-BFGS steps
           published: $L = 500$, $R = 1\text{–}16$, $n \in [50, 250]$
           section: "[Figure 1](#figure-1-siam-variance-convergence-and-ground-state-energy-extrapolation)"
           refs: [fig1]
           tags: [partial]
-          limits: [energy]
+          detail: L-BFGS steps reach lower variance per step
         - item: Fig. 2(a, b)
           type: Numerical (DMRG vs. SGS ground-state energy benchmark)
-          local: $L = 40$, DMRG $m = 8\text{–}32$, SGS $R = 1\text{–}16$
+          local: $L = 500$, DMRG $m = 32\text{–}128$, SGS $R = 1\text{–}16$
           published: $L = 500$, DMRG $m = 600\text{–}3000$, SGS $R = 1\text{–}16$
           section: "[Figure 2](#figure-2-siam-energy-convergence-dmrg-versus-sgs)"
           refs: [fig2]
           tags: [partial]
-          limits: [energy]
+          detail: DMRG reference to m = 128
         - item: Fig. 3(a–c)
           type: |-
             Numerical (SIAM $C^o$, $C^e$, $\Sigma(j)$: SGS vs. DMRG)
-          local: $L = 40$, $R \in \{1,4,8,16\}$, $m \in \{16,24,32\}$
+          local: $L = 500$, $R \in \{1,4,8,16\}$, $m \in \{64,96,128\}$
           published: $L = 500$, $R \in \{1,4,8,16\}$, $m \in \{1000,2000,3000\}$
           section: "[Figure 3](#figure-3-siam-spin-spin-correlations-and-integrated-screening-cloud)"
           refs: [fig3]
           tags: [partial]
-          limits: [energy]
+          detail: DMRG reference to m = 128
         - item: Fig. 4(a–c)
           type: Numerical (SIAM Kondo cloud collapse & $\xi_K(\Gamma)$ scaling)
           local: $L = 60 + L_W = 20$ ($\Lambda = 1.2$), $R = 10$
@@ -224,9 +248,9 @@ content:
           limits: [channels, rank]
 
   - text: |-
-      Boutin and Bauer optimize linear combinations of non-orthogonal fermionic Gaussian states (SGS / LCGS) for ground states of quantum impurities. Their solver alternates generalized subspace diagonalization ($H c = E S c$) with decoupled orthogonal imaginary-time updates of each covariance matrix. They apply this method to the particle–hole symmetric Single-Impurity Anderson Model (SIAM) and the symmetric Two-Channel Kondo (2CK) model. Here `gaussianx` compares all seven numerical figures with `GaussianSum[SpinSlater]`. The reported runs used Riemannian Barzilai–Borwein steps with amplitude preconditioning (`minimize_gaussian_sum(..., strategy="boutin_bauer")`). Observables use division-free `contraction.energy_variance`, `contraction.spin_spin_correlations`, and the exact two-copy fermionic SWAP Rényi-2 entropy (`gaussian_sum_renyi2_entropy`). For Figs. 2–3, we add a lightweight unfolded 2-site DMRG reference, verified against $L = 6$ exact Fock diagonalization to $\Delta E = 1.60 \times 10^{-14}$ and $\max|\Delta C| = 1.61 \times 10^{-15}$.
+      Boutin and Bauer optimize linear combinations of non-orthogonal fermionic Gaussian states (SGS / LCGS) for ground states of quantum impurities. Their solver alternates generalized subspace diagonalization ($H c = E S c$) with decoupled orthogonal imaginary-time updates of each covariance matrix. They apply this method to the particle–hole symmetric Single-Impurity Anderson Model (SIAM) and the symmetric Two-Channel Kondo (2CK) model. Here `gaussianx` compares all seven numerical figures with `GaussianSum[SpinSlater]`. Figs. 1–3 were run with the current L-BFGS steps of `minimize_gaussian_sum(..., strategy="boutin_bauer")`; Figs. 4–7 were run before that change, with Riemannian Barzilai–Borwein steps and amplitude preconditioning (note on the optimizer revision). Observables use division-free `contraction.energy_variance`, `contraction.spin_spin_correlations`, and the exact two-copy fermionic SWAP Rényi-2 entropy (`gaussian_sum_renyi2_entropy`). For Figs. 2–3, we add a lightweight unfolded 2-site DMRG reference, verified against $L = 6$ exact Fock diagonalization to $\Delta E = 1.60 \times 10^{-14}$ and $\max|\Delta C| = 1.61 \times 10^{-15}$.
 
-      The paper's Gaussian-family method is the SGS ansatz: Fig. 1, Fig. 2(b), the solid curves of Fig. 3, and Figs. 4–7. Its DMRG curves (Fig. 2(a) and the dashed curves of Fig. 3, $m = 600\text{–}3000$ at $L = 500$) are reference data, not reproduced by us; our small DMRG only checks the local $L = 40$ chain.
+      The paper's Gaussian-family method is the SGS ansatz: Fig. 1, Fig. 2(b), the solid curves of Fig. 3, and Figs. 4–7. Its DMRG curves (Fig. 2(a) and the dashed curves of Fig. 3, $m = 600\text{–}3000$ at $L = 500$) are reference data, not reproduced by us; our DMRG on the same $L = 500$ chain stops at $m = 128$, about an hour per bond dimension on one core, and is a variational upper bound like the SGS energies.
 
   - divider: true
 
@@ -244,7 +268,7 @@ content:
         image: boutin_bauer_2021_impurity/repro_2105_fig1_convergence.webp
         alt: gaussianx 2105.01088 Fig. 1
       result: |-
-        We solve the particle–hole symmetric SIAM at $L = 40$, $U = t = 1$, and $U/\Gamma = 5$ with gradual rank growth $R = 1 \to 16$. Optimization uses `minimize_gaussian_sum(..., strategy="boutin_bauer")` with $n \in \{10, 20, 35, 50, 75, 100\}$ Riemannian BB iterations per added branch and localized $\mathrm{SO}(16)$ impurity-window perturbations ($\|Q - I\|_F = 0.35$). Exact variance comes from `contraction.energy_variance`. Starting from paramagnetic RHF ($\delta_H^2 = U^2/16 = 0.062500$, matching the published $R = 1$ intercept; spin-broken UHF gives $\delta_H^2 = 1.995 \times 10^{-2}$), $\delta_H^2$ falls over three decades to $1.13 \times 10^{-5}$ at $R = 16, n = 75$. A linear fit to the 19 lowest-variance points ($\delta_H^2 < 4 \times 10^{-5}$) gives $E^* = -49.66614587 \pm 1.07 \times 10^{-6}$. This matches an independent converged $m = 64$ unfolded DMRG calculation ($E_{\mathrm{DMRG}}(64) = -49.66614517$) within $7.04 \times 10^{-7}$ ($0.65\,\sigma_{E^*}$).
+        We solve the particle–hole symmetric SIAM at the published $L = 500$, $U = t = 1$, and $U/\Gamma = 5$ with gradual rank growth $R = 1 \to 16$ and the published budgets $n \in \{50, 75, 100, 150, 200, 250\}$ steps per added branch. Each new branch enters through a localized $\mathrm{SO}(16)$ impurity-window rotation ($\|Q - I\|_F = 0.35$), and `minimize_gaussian_sum(..., strategy="boutin_bauer")` takes $n$ L-BFGS steps. Exact variance comes from `contraction.energy_variance`. At $R = 1$ the curves start from the paramagnetic RHF state ($\delta_H^2 = U^2/16 = 0.062500$, the published intercept); the spin-broken UHF state ($\delta_H^2 = 1.40 \times 10^{-2}$) seeds the growth. $\delta_H^2$ falls to $5.9 \times 10^{-7}$ at $R = 16$, $n = 150$, an order of magnitude below the published curves (about $5 \times 10^{-6}$). We attribute the gap to the optimizer: L-BFGS likely gains more per step than the paper's imaginary-time steps (note on the optimizer revision). As in the paper, the smallest budget $n = 50$ ends highest; the larger budgets are only roughly ordered ($n = 150$ ends lowest). Panel (b) fits the 57 points with $\delta_H^2 < 2 \times 10^{-5}$, the paper's window, and gives $E^* = -635.34908493 \pm 1.6 \times 10^{-7}$. The published value is $E^* = -635.3490861 \pm 4 \times 10^{-7}$; the two agree to $1.2 \times 10^{-6}$. A second run on permuted rotation seeds gives $E^* = -635.34908491$. At the default $L = 40$, the same procedure with a $4 \times 10^{-5}$ window (65 points) gives $E^* = -49.66614541 \pm 1.0 \times 10^{-7}$ against the converged $m = 64$ DMRG energy $-49.66614517$.
 
   - section: "Figure 2 — SIAM Energy Convergence: DMRG versus SGS"
 
@@ -260,7 +284,7 @@ content:
         image: boutin_bauer_2021_impurity/repro_2105_fig2_benchmark.webp
         alt: gaussianx 2105.01088 Fig. 2
       result: |-
-        On the $L = 40, U/\Gamma = 5$ SIAM, panel (a) shows our ED-verified unfolded 2-site DMRG reference at bond dimensions $m \in \{8, 12, 16, 20, 24, 28, 32\}$. Panel (b) shows `gaussianx` SGS for $R = 1 \dots 16$ ($n = 10 \dots 100$), measured against $E^* = -49.66614587$ from Fig. 1(b). Unfolded DMRG lowers $E_0 - E^*$ monotonically from $3.56 \times 10^{-2}$ ($m = 8$) to $1.29 \times 10^{-5}$ ($m = 32$, black dashed line in panel b). The `gaussianx` SGS curve crosses the $m = 32$ DMRG line near $R = 12$ and reaches $E_0 - E^* = 6.30 \times 10^{-6}$ at $R = 16$ ($n = 75$), more than $2\times$ below $m = 32$ DMRG. Note that unfolded spin-orbital bond dimension $m$ splits spin species across the center bond. On longer chains, it roughly matches a larger folded spinful bond dimension $m_{\mathrm{folded}} \sim m^2$.
+        On the $L = 500$, $U/\Gamma = 5$ SIAM, panel (a) shows our unfolded 2-site DMRG at $m \in \{32, 48, 64, 96, 128\}$, warm-started in increasing $m$ (verified against $L = 6$ exact diagonalization). $m = 64, 96, 128$ pass the two-sweep convergence test; $m = 32$ and $48$ stop at the 10-sweep cap. Panel (b) shows SGS for $R = 1 \dots 16$ at all six budgets. Both panels are measured against our $E^* = -635.34908493$ from Fig. 1(b). DMRG lowers $E_0 - E^*$ from $8.3 \times 10^{-3}$ ($m = 32$) to $2.6 \times 10^{-5}$ ($m = 128$, black dashed line in panel b). The SGS points cross that line at $R = 6\text{–}8$, depending on the budget ($R = 8$ for $n = 50$), and reach $E_0 - E^* = 8.9 \times 10^{-7}$ at $R = 16$ ($n = 150$). In the paper, the SGS points cross its $m = 3000$ line ($E_0 - E^* \approx 5 \times 10^{-5}$) near $R = 6\text{–}7$ and end near $5 \times 10^{-6}$. Both our DMRG and SGS energies are variational upper bounds. At $R = 16$ the SGS energies lie $2.3\text{–}2.5 \times 10^{-5}$ below the $m = 128$ value, against a run-to-run spread of at most $6.4 \times 10^{-7}$ (note on the optimizer revision), so they are lower than our largest DMRG. Unfolded spin-orbital bond dimension $m$ splits the spin species across the centre bond, so it is not the paper's bond dimension.
 
   - section: |-
       Figure 3 — SIAM Spin–Spin Correlations and Integrated Screening Cloud
@@ -278,7 +302,7 @@ content:
         image: boutin_bauer_2021_impurity/repro_2105_fig3_spinspin.webp
         alt: gaussianx 2105.01088 Fig. 3
       result: |-
-        We compare equal-time spin–spin correlations $C(r) = \langle \mathbf{S}_0 \cdot \mathbf{S}_r \rangle$ on $L = 40, U/\Gamma = 5$ between `gaussianx` SGS (`contraction.spin_spin_correlations`, solid curves $R = 1, 4, 8, 16$) and unfolded 2-site DMRG (dashed curves $m = 16, 24, 32$). At $R = 1$ (RHF), even-site correlations vanish ($\max|C^e(r)| = 7.98 \times 10^{-32}$, absent from panel b), leaving flat even-step plateaus in $\Sigma(j)$ (panel c). At $R = 4, 8, 16$, SGS closely matches DMRG on odd sites (panel a) and in the integrated screening cloud (panel c). At $R = 16$, the singlet sum rule converges to $\Sigma(L-1) = 2.45 \times 10^{-6}$ (published: $2 \times 10^{-6}$ at $L = 500, R = 16$). Panel (b) also reproduces the MPS bond-truncation artifact reported by Boutin & Bauer. DMRG $C^e(r)$ reverses sign at a distance that moves outward as $m$ grows. Its minimum $\min C^e$ goes from $-2.27 \times 10^{-4}$ ($m = 16$) to $-2.14 \times 10^{-5}$ ($m = 24$), $-1.17 \times 10^{-6}$ ($m = 32$), and zero ($m = 64$). In contrast, `gaussianx` SGS stays strictly positive and smooth at all even sites for every $R \ge 4$.
+        We compare equal-time spin–spin correlations $C(r) = \langle \mathbf{S}_0 \cdot \mathbf{S}_r \rangle$ on $L = 500$, $U/\Gamma = 5$ between SGS (`contraction.spin_spin_correlations`, solid curves $R = 1, 4, 8, 16$ at $n = 250$) and unfolded 2-site DMRG (dashed curves $m = 64, 96, 128$). At $R = 1$ (RHF), even-site correlations vanish ($\max|C^e(r)| = 1.4 \times 10^{-17}$, absent from panel b), leaving flat even-step plateaus in $\Sigma(j)$ (panel c). At $R = 4, 8, 16$, SGS follows DMRG on odd sites (panel a) and in the integrated screening cloud (panel c). At $R = 16$ the singlet sum rule gives $\Sigma(L-1) = 4.4 \times 10^{-7}$ (published: $2 \times 10^{-6}$). Panel (b) shows the MPS truncation artifact reported by Boutin & Bauer: DMRG $C^e(r)$ changes sign at a distance that moves outward as $m$ grows, with $\min C^e = -9.4 \times 10^{-6}$ ($m = 64$), $-4.0 \times 10^{-6}$ ($m = 96$) and $-1.5 \times 10^{-6}$ ($m = 128$). The plotted SGS even-site correlations stay positive and smooth for every $R \ge 4$, apart from the last three even sites at $R = 16$ ($r = 494\text{–}498$, $|C^e| \le 1.5 \times 10^{-10}$, below the plotted range). In the permuted-seed run, $C^e$ at $R = 8$ turns negative at $r = 484\text{–}498$ ($|C^e| \le 2.4 \times 10^{-9}$), so the sign of the far tail is not robust at that size.
 
   - section: Figure 4 — SIAM Screening Cloud Collapse and Exponential Kondo Length Scaling
 

@@ -75,6 +75,46 @@ Use one source image and its caption per `figure.paper`. Set `source` to the pri
 
 Pair the paper with a `figure.calculation` containing `image` and `alt`. Use `label` for additional settings. The corresponding ledger entry supplies the coverage and limits. The template supplies both headings. Summarize the comparison in `figure.result` and keep optional steps in `figure.details`. For a schematic, omit the calculation. For a separate numerical check, omit the paper. Keep composite PDFs as optional downloads.
 
+### Experiments and competing theories
+
+See [spin correlations on the square lattice](../benchmarks/experiments/hubbard_microscope.yml) for a complete record. Name the experimental group in `experiment_group` and give a short `nav_title`. The page shows the paper's `citation` and the named HTTPS links in `source_data` immediately below the title. Give the data version where available. Reserve `conventions` for quantities common to the experiment, such as the sign of the doping and the normalization of a spin product. A reader should reach the first figure without reading a second account of the experiment.
+
+The choice of theory belongs to a figure. Its `paper` fixes the original image, source link and caption. Use `figure.task` to identify the measurements and give one result for each theory. The first theory appears on the right when the reader opens the page. A different choice changes the calculation, its caption, its coverage and its method together. A single calculation with no alternatives can use `figure.calculation.implementation`.
+
+Three entries specify a numerical prediction.
+
+| Entry | Meaning |
+|---|---|
+| `theories.<name>` | The model and approximation. Give a `label`, `model`, `method` and `origin` (`gaussianx`, `authors` or `independent`). |
+| `implementations.<name>` | The numerical procedure. Use `method` for a numerical detail, `compute` for the discretization or measured cost, `modules` for a list of packages and `code` for named scripts relative to `benchmarks/`. Share this entry only when the procedure is the same. |
+| `figure.task.theories.<name>` | The result for this figure. Select its `implementation`, state the `settings`, and supply `image`, `alt`, `coverage` and a short `result`. Record a discrepancy in `limits` and further checks in `details`. |
+
+For instance, the rotation average in Fig. 2 estimates a spatial profile by sampling Slater trajectories. In Fig. 5 the same spin average enters a sum over all occupations of a smaller cell. These two results share a theory and refer to different implementations. The following excerpt shows the structure of Fig. 2. Add further theories as siblings of `rotated`.
+
+```yaml
+task:
+  id: chalopin-fig2
+  observation: The measured staggered correlation decreases with distance.
+  compare: Compare the radial profiles at the reported temperatures and densities.
+  target: {profiles: 9, measurements: 234}
+  data: hubbard_microscope/theory_chalopin_fig2.csv
+  coordinates: {dist: Distance (sites)}
+  theories:
+    rotated:
+      implementation: profiles
+      image: hubbard_microscope/chalopin_fig2_rotated.webp
+      alt: Staggered spin products and the corresponding residuals.
+      settings: Periodic 16 × 16 lattice with the nearest integer particle number.
+      coverage: partial
+      result: Near half filling the long-distance tail is too large at T/t = 0.288.
+```
+
+Use a globally unique `task.id` and put a heading with a stable `id` before the figure. The task becomes a check in [the queue](../benchmarks/queue.yml) automatically. The queue exports its theory and implementation keys. The full definitions are in `benchmarks/data.json`, indexed by system. Link to a particular choice with `?view-chalopin-fig2=rotated#hubbard-2412-fig2`. Use `resources` for optional files needed to reproduce the comparison.
+
+**Measurements.** The CSV or gzipped CSV in `data` has one row per `(task, theory, id)`. Every theory must account for the same measurement IDs. Repeated panels may share an ID. The columns `observable`, `value`, `err_lo`, `err_hi` and the coordinates must agree across theories. The two errors are nonnegative distances from the measured value. Put a numerical estimate in `prediction`, its sampling error if applicable in `mc_se`, and the outcome in `finding`. The four outcomes are `within`, `outside`, `inconclusive` and `no_prediction`. Give a `reason` for the last two. An inconclusive estimate keeps its value. Leave both numerical fields empty for `no_prediction`. The [protocol](../benchmarks/protocol.md#compare-several-methods-with-an-experiment) defines the common subset. Use `coverage: reference` for a calibration shown separately.
+
+**Plots.** The keys in `coordinates` name columns and the values label the axes. A single coordinate gives a profile. To show a map use, for example, `plots: [{axes: [x, y], by: [temperature, doping]}]`. Each choice of the fixed coordinates must leave at most one observation per pixel. Set `reverse_y: true` for a map printed with the first row at the top. When the data release repeats identical values and uncertainties at opposite displacements, keep a single row for each pair and set `inversion: true`. The chart then shows both positions. The error table and point count still refer to the distinct measurements. Verify the equality in the source tables before using this symmetry. An optional `observables` list restricts a plot to particular rows. The site writes the points to `benchmarks/points/<task>.json`. Opening a row loads those measurements and the [Vega-Lite](https://vega.github.io/vega-lite/) renderer. The original comparison and summary table are static. Numerical values and signed residuals remain available if the chart library cannot load.
+
 ### Add a paper
 
 A paper adds its own files and edits no shared list, so several papers can be open as pull requests at once.
@@ -215,7 +255,7 @@ audit:
   digest: sha256:0123456789abcdef
 ```
 
-Paste the block in the record as returned. The [digest](benchmark_audit.py) covers the YAML values outside `audit` and every CSV, JSON, NPY and NPZ file under `benchmarks/` that they name by path. It leaves out scripts, library code and images. The command lists the files it covers, so a missing one is easy to notice. After a correction the page says that the record changed since the audit. Only a new audit should change the digest. A missing or outdated audit never fails `--check`.
+Paste the block in the record as returned. The [digest](benchmark_audit.py) covers the YAML values outside `audit` and every CSV (including `.csv.gz`), JSON, NetCDF, NPY and NPZ file under `benchmarks/` that they name by path. It leaves out scripts, library code and images. The command lists the files it covers, so a missing one is easy to notice. After a correction the page says that the record changed since the audit. Only a new audit should change the digest. A missing or outdated audit never fails `--check`.
 
 ### Link to the paper
 

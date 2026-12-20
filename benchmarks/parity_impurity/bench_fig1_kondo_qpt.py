@@ -80,14 +80,14 @@ def run_calculations(
             res = kp.solve_parity_ground(
                 H, cand, dt=dt_step, tol=1e-7, max_steps=800
             )
-            e_val = float(H.energy(res.state))
+            e_val = float(H.energy(res.value))
             if e_val < best_E:
                 best_E = e_val
                 best_res = res
 
-        prev_state = best_res.state
-        m_val = abs(float(H.impurity_sz(best_res.state)))
-        sc = H.spin_correlations(best_res.state)
+        prev_state = best_res.value
+        m_val = abs(float(H.impurity_sz(best_res.value)))
+        sc = H.spin_correlations(best_res.value)
         e_yos, m_yos = yosida_anisotropic_energy_and_m(h_np, J_perp, J_par)
         rows.append(
             {
@@ -130,8 +130,8 @@ def run_calculations(
         res = kp.solve_parity_ground(
             H, prev_c, dt=0.06, tol=1e-7, max_steps=1200
         )
-        prev_c = res.state
-        sc = H.spin_correlations(res.state)
+        prev_c = res.value
+        sc = H.spin_correlations(res.value)
         chi_folded = np.asarray(sc.chi)
         chi_phys = np.asarray(kp.unfold_spin_correlations(sc.chi))
         xi_k = extract_kondo_length(chi_folded, f=0.05)
@@ -152,7 +152,7 @@ def run_calculations(
                     "h_over_tk": math.nan,
                     "E_rel": math.nan,
                     "E_yosida": math.nan,
-                    "m": abs(float(H.impurity_sz(res.state))),
+                    "m": abs(float(H.impurity_sz(res.value))),
                     "m_yosida": math.nan,
                     "chi_l": float(chi_phys[site]),
                     "sum_chi": sum_chi,
@@ -184,15 +184,15 @@ def run_calculations(
         dh = 0.005
         H_dh = kp.folded_kondo_chain(L_ba, J_val, J_val, hz=dh, sigma_x_imp=sx_ba)
         res_dh = kp.solve_parity_ground(
-            H_dh, res0.state, dt=0.06, tol=1e-8, max_steps=600
+            H_dh, res0.value, dt=0.06, tol=1e-8, max_steps=600
         )
-        m_dh = float(H_dh.impurity_sz(res_dh.state))
-        m_0 = float(H0.impurity_sz(res0.state))
+        m_dh = float(H_dh.impurity_sz(res_dh.value))
+        m_0 = float(H0.impurity_sz(res0.value))
         chi_0 = (m_dh - m_0) / dh
         T_K = 1.0 / (4.0 * chi_0)
         print(f"[Bethe] j={j_val:.2f}: chi_0={chi_0:.6f} -> T_K={T_K:.6f} t_h")
 
-        prev_h = res0.state
+        prev_h = res0.value
         for x in x_grid:
             hz = float(x * T_K)
             if x == 0.0:
@@ -203,8 +203,8 @@ def run_calculations(
                 res_h = kp.solve_parity_ground(
                     H_h, prev_h, dt=0.05, tol=1e-8, max_steps=600
                 )
-                prev_h = res_h.state
-                m_h = float(H_h.impurity_sz(res_h.state))
+                prev_h = res_h.value
+                m_h = float(H_h.impurity_sz(res_h.value))
             m_ba = float(kp.bethe_ansatz_magnetization(x))
             rows.append(
                 {

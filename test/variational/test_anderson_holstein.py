@@ -229,14 +229,34 @@ def _ground_state():
     )
 
 
+def test_empty_seed_with_identical_leads_converges():
+    """Identical leads make the extra bath level of the empty seed degenerate.
+
+    Its seed must stay a particle–hole symmetric projector, and the minimizer
+    must refuse a start that is not one.
+    """
+    with jax.enable_x64():
+        H = ah.anderson_holstein_two_leads(2, eps_d=-0.5, U=0.05, V_L=0.2, omega_b=1.0, g=0.6, n_0=2.0)
+        seed = ah.anderson_holstein_empty_seed(H)
+        assert bool(seed.is_pure())
+        ah.solve_anderson_holstein_ground(H, seed, tol=1e-8, max_steps=600).checked()
+
+        # A projector of rank n + 1 that fills both the particle and the hole of f.
+        n = seed.n_modes
+        broken = jnp.diag(jnp.zeros(2 * n).at[: n + 1].set(1.0))
+        bad = ah.AndersonHolsteinState(seed.Delta_R, seed.Gamma_b, broken, seed.lam)
+        with pytest.raises(Exception, match="particle–hole"):
+            ah.solve_anderson_holstein_ground(H, bad, max_steps=5)
+
+
 def test_ground_state_vs_fock_ed():
     """The variational ground state lies above and close to the exact one."""
     with jax.enable_x64():
         H, res = _ground_state()
         assert res.residual <= 1e-8
-        assert bool(res.state.is_pure())
+        assert bool(res.value.is_pure())
         ed = ah.exact_anderson_holstein_fock_ed(**_ED_PARAMS, n_ph_max=10, sector_N_up=1, sector_N_dn=1)
-        obs = jax.jit(H.observables)(res.state)
+        obs = jax.jit(H.observables)(res.value)
         assert -1e-8 < float(obs.energy - ed.energy) < 1e-3
         for name in ("n_d", "x", "n_b"):
             np.testing.assert_allclose(getattr(obs, name), getattr(ed, name), atol=2e-3)
@@ -251,13 +271,13 @@ def test_voltage_pulse_vs_fock_ed():
         times = dict(dt=0.04, n_steps=120, stride=20)
         # The odd combination of the two lead sites has zero energy and decouples, so four electron numbers
         # share the ground-state energy. Their response to the pulse differs; compare at equal numbers.
-        np.testing.assert_allclose(H.spin_numbers(res.state), 1.0, atol=1e-10)
+        np.testing.assert_allclose(H.spin_numbers(res.value), 1.0, atol=1e-10)
         ed = ah.exact_anderson_holstein_fock_ed(
             **_ED_PARAMS, n_ph_max=10, sector_N_up=1, sector_N_dn=1, V_bias_fn=lambda t: float(pulse(t)), **times
         )
         tr = ah.evolve_anderson_holstein(
             H,
-            res.state,
+            res.value,
             V_bias_fn=lambda t, p: ah.thz_voltage_pulse(t, **p),
             bias_params=jax.tree.map(jnp.asarray, params),
             integrator="midpoint",

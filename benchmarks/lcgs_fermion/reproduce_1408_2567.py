@@ -1,6 +1,6 @@
 """Reproduce Tables I-II and Figs. 2-9 of Rodríguez-Guzmán, Jiménez-Hoyos & Scuseria (arXiv:1408.2567).
 
-Uses `gaussianx.vqs.project_su2_spin`, `gaussianx.vqs.space_group_irrep`, and
+Uses `gaussianx.vqs.project_su2_spin`, `gaussianx.lattice.space_group_irrep`, and
 `gaussianx.models.hubbard_fed` (`greedy_fed_hubbard`, `fed_intrinsic_densities`,
 `fed_projected_observables`).
 
@@ -9,20 +9,33 @@ Run locally (M1 Ultra CPU, cached under data_1408/):
 
 Run full cluster-scale n (GPU / HPC):
     PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_1408_2567.py --cluster
+
+Tables I-II with the published determinant counts, one row per call (22 rows, each resumable
+from its checkpoint under runs/1408_basis/), then collect the energies and plot them:
+    PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_1408_2567.py --basis-row 0
+    PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_1408_2567.py --basis-row 0 --run replay
+    PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_1408_2567.py --basis-row 0 --from-step 10  # resume without it
+    PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_1408_2567.py --basis-row 0 --reevaluate
+    PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_1408_2567.py --collect-basis
 """
 
 from __future__ import annotations
 
 import argparse
 import csv
+import json
 from pathlib import Path
 import time
 
 import jax
+import jax.numpy as jnp
 import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d import Axes3D  # noqa: F401
 import numpy as np
 
+from gaussianx import plotting
+from gaussianx.experiment import read_rows, write_rows
+from gaussianx.minimizers import solve_generalized_eigen
 from gaussianx.models.hubbard_fed import (
     HubbardFEDSpec,
     fed_intrinsic_densities,
@@ -33,30 +46,50 @@ from gaussianx.plotting import savepdf, style
 
 HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_1408"
+BASIS_DIR = HERE / "runs" / "1408_basis"
+ASSETS = HERE.parents[1] / "docs" / "assets" / "benchmarks" / "rodriguez_guzman_2014_fed"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 # Exact published Table I benchmarks (arXiv:1408.2567, energies per site in t units)
 TABLE1_SPEC = [
-    # (U, Ne, irrep, cpqmc, rcqmc, pub_ghf_fed, pub_n, ed)
-    (4, 4, "B1", "-0.72094(1)", "-0.72063(1)", -0.72064, 1, -0.72064),
-    (8, 4, "B1", "-0.7082(1)", "-0.7075(2)", -0.7076, 1, -0.7076),
-    (12, 4, "B1", "-0.7010(1)", "-0.7002(3)", -0.7003, 1, -0.7003),
-    (4, 8, "B1", "-1.09693(2)", "-1.09597(6)", -1.09591, 10, -1.09593),
-    (8, 8, "B1", "-1.0307(1)", "-1.0282(2)", -1.0288, 20, -1.0288),
-    (12, 8, "B1", "-0.9962(1)", "-0.9940(3)", -0.9939, 10, -0.9941),
-    (4, 10, "A1", "-1.22368(2)", "-1.22380(4)", -1.22380, 20, -1.22381),
-    (8, 10, "A1", "-1.0948(1)", "-1.0942(2)", -1.0942, 10, -1.0944),
-    (12, 10, "A1", "-1.0292(1)", "-1.0278(4)", -1.0283, 40, -1.0284),
-    (4, 12, "B1", "-1.1104(1)", "-1.1084(2)", -1.1081, 30, -1.1081),
-    (8, 12, "A1", "-0.9376(1)", "-0.9329(5)", -0.9327, 35, -0.9328),
-    (12, 12, "A1", "-0.8557(1)", "-0.8507(6)", -0.8509, 30, -0.8512),
-    (4, 14, "B1", "-0.9863(1)", "-0.9840(1)", -0.9840, 20, -0.9840),
-    (8, 14, "B1", "-0.7461(1)", "-0.7417(8)", -0.7417, 40, -0.7418),
-    (12, 14, "B1", "-0.6296(2)", "-0.627(4)", -0.6281, 30, -0.6282),
-    (4, 16, "A1", "-0.85140(6)", "-0.85133(6)", -0.85134, 10, -0.85137),
-    (8, 16, "A1", "-0.5293(2)", "-0.5291(2)", -0.5293, 10, -0.5293),
-    (12, 16, "A1", "-0.3741(2)", "-0.3739(4)", -0.3745, 10, -0.3745),
+    # (U, Ne, irrep, cpqmc, rcqmc, pub_ghf_fed, pub_n, ed); GHF-FED as printed, so its decimals give the rounding
+    (4, 4, "B1", "-0.72094(1)", "-0.72063(1)", "-0.72064", 1, -0.72064),
+    (8, 4, "B1", "-0.7082(1)", "-0.7075(2)", "-0.7076", 1, -0.7076),
+    (12, 4, "B1", "-0.7010(1)", "-0.7002(3)", "-0.7003", 1, -0.7003),
+    (4, 8, "B1", "-1.09693(2)", "-1.09597(6)", "-1.09591", 10, -1.09593),
+    (8, 8, "B1", "-1.0307(1)", "-1.0282(2)", "-1.0288", 20, -1.0288),
+    (12, 8, "B1", "-0.9962(1)", "-0.9940(3)", "-0.9939", 10, -0.9941),
+    (4, 10, "A1", "-1.22368(2)", "-1.22380(4)", "-1.22380", 20, -1.22381),
+    (8, 10, "A1", "-1.0948(1)", "-1.0942(2)", "-1.0942", 10, -1.0944),
+    (12, 10, "A1", "-1.0292(1)", "-1.0278(4)", "-1.0283", 40, -1.0284),
+    (4, 12, "B1", "-1.1104(1)", "-1.1084(2)", "-1.1081", 30, -1.1081),
+    (8, 12, "A1", "-0.9376(1)", "-0.9329(5)", "-0.9327", 35, -0.9328),
+    (12, 12, "A1", "-0.8557(1)", "-0.8507(6)", "-0.8509", 30, -0.8512),
+    (4, 14, "B1", "-0.9863(1)", "-0.9840(1)", "-0.9840", 20, -0.9840),
+    (8, 14, "B1", "-0.7461(1)", "-0.7417(8)", "-0.7417", 40, -0.7418),
+    (12, 14, "B1", "-0.6296(2)", "-0.627(4)", "-0.6281", 30, -0.6282),
+    (4, 16, "A1", "-0.85140(6)", "-0.85133(6)", "-0.85134", 10, -0.85137),
+    (8, 16, "A1", "-0.5293(2)", "-0.5291(2)", "-0.5293", 10, -0.5293),
+    (12, 16, "A1", "-0.3741(2)", "-0.3739(4)", "-0.3745", 10, -0.3745),
 ]
+
+# Published Table II total energies (t units): UHF-FED[n], GHF-FED[n] and ED
+TABLE2_SPEC = [
+    # (U, Ne, irrep, pub_uhf_fed, uhf_n, pub_ghf_fed, ghf_n, ed)
+    (4, 12, "B1", -17.7293, 130, -17.7296, 30, -17.7296),
+    (8, 12, "A1", -14.9227, 160, -14.9232, 35, -14.925),
+    (4, 14, "B1", -15.7422, 50, -15.7440, 20, -15.7446),
+    (8, 14, "B1", -11.8665, 130, -11.8672, 40, -11.8688),
+]
+
+# Each published basis: GHF-FED rows of Table I and UHF-FED rows of Table II (the GHF rows
+# of Table II repeat Table I). (ansatz, U, Ne, irrep, n, published E/N, ED E/N)
+BASIS_ROWS = [("ghf", U, Ne, irrep, n, float(e_pub), ed) for U, Ne, irrep, _, _, e_pub, n, ed in TABLE1_SPEC] + [
+    ("uhf", U, Ne, irrep, n, e_pub / 16.0, ed / 16.0) for U, Ne, irrep, e_pub, n, _, _, ed in TABLE2_SPEC
+]
+BASIS_MAX_ITER = 200
+# Relative overlap cuts at which `--reevaluate` solves every leading block of a grown basis
+REEVALUATE_CUTS = (1e-9, 1e-11, 1e-13)
 
 # Exact published Fig. 2 half-filled 4x4 ED energies per site (Dagotto/Fano/Neuscamman)
 FIG2_ED_PER_SITE = {2: -1.1684, 4: -0.85137, 8: -0.5293, 12: -0.3745, 16: -0.2877}
@@ -231,6 +264,156 @@ def compute_16x4_figs4_5_8_9(force: bool = False, cluster: bool = False):
     np.savez(p_path, **out)
     print(f"[1408] 16x4 Figs 4,5,8,9 done in {time.perf_counter() - t0:.1f}s")
     return out
+
+
+# Runs of each basis: (seed offset, L-BFGS cap multiple). `check` regrows it with another seed and a higher cap;
+# `replay` repeats the last grown step with the same seed and a higher cap, so its iteration count shows whether
+# that step stopped at the cap and its energy what the cap cost.
+BASIS_RUNS = {"grow": (0, 1), "check": (1, 5), "replay": (0, 5)}
+
+
+def _basis_run(index: int, run: str = "grow") -> tuple[Path, int, int]:
+    """Checkpoint path, seed and L-BFGS cap of one run of a basis."""
+    ansatz, U, Ne, irrep, n, _, _ = BASIS_ROWS[index]
+    stem = f"{ansatz}_U{U}_Ne{Ne}_{irrep}_n{n}" + ("" if run == "grow" else f"_{run}")
+    offset, multiple = BASIS_RUNS[run]
+    return BASIS_DIR / f"{stem}.npz", 100 * U + Ne + offset, BASIS_MAX_ITER * multiple
+
+
+def compute_basis_row(index: int, run: str = "grow", from_step: int | None = None) -> None:
+    """Grow one published basis of Tables I-II, checkpointing the determinants after every step.
+
+    Steps saved before iteration counts were recorded, and steps a replay keeps fixed, count `-1` iterations;
+    `converged` is `1` or `0`, or `-1` where the flag was not recorded. `from_step` drops the saved determinants
+    from that step (counted from 1) on and grows them again; resume an interrupted regrowth without it. The overlap
+    cut of every step's energy is saved once the basis is complete. A replay restarts when its fixed determinants
+    no longer match the grown basis."""
+    ansatz, U, Ne, irrep, n, _, _ = BASIS_ROWS[index]
+    path, seed, max_iter = _basis_run(index, run)
+    saved = dict(np.load(path)) if path.exists() else {}
+    if from_step is not None:
+        saved = {key: value[: from_step - 1] for key, value in saved.items() if key != "overlap_cut"}
+    fixed = saved.get("orbitals")
+    if run == "replay":  # the last grown step again, on top of the same earlier determinants
+        grown = np.load(_basis_run(index)[0])
+        n = len(grown["energies"])
+        if fixed is None or len(fixed) < n or not np.array_equal(fixed[: n - 1], grown["orbitals"][: n - 1]):
+            saved, fixed = {}, grown["orbitals"][: n - 1]
+    if fixed is not None and len(fixed) >= n and (run == "replay" or "overlap_cut" in saved):
+        return
+    k = 0 if fixed is None else len(fixed)
+    prior_its = saved.get("iterations", np.full(k, -1))
+    prior_ok = saved.get("converged", np.full(k, -1)).astype(np.int8)
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    def checkpoint(orbitals: np.ndarray, energies: np.ndarray, iterations: np.ndarray, converged: np.ndarray) -> None:
+        tmp = path.with_name(path.stem + ".tmp.npz")
+        np.savez(tmp, orbitals=orbitals, energies=energies, iterations=np.concatenate([prior_its, iterations[k:]]),
+                 converged=np.concatenate([prior_ok, converged[k:].astype(np.int8)]))
+        tmp.replace(path)
+        print(f"  {path.relative_to(HERE)}: n={len(energies)} E/N={energies[-1] / 16:.6f} "
+              f"L-BFGS={iterations[-1]} converged={converged[-1]}", flush=True)
+
+    result = greedy_fed_hubbard(
+        HubbardFEDSpec(4, 4, Ne, t=1.0, U=float(U)), n_det=n, ansatz=ansatz, irrep=irrep,
+        complex_orbitals=ansatz == "ghf", max_opt_iter=max_iter, chunk_size=512,
+        seed=seed, fixed=fixed, on_step=checkpoint,
+    )
+    np.savez(path, **dict(np.load(path)), overlap_cut=result["overlap_cut"])
+
+
+def reevaluate_basis_row(index: int) -> None:
+    """Solve every leading block of a grown basis at each of `REEVALUATE_CUTS`, saved next to its checkpoint."""
+    ansatz, U, Ne, irrep, _, _, _ = BASIS_ROWS[index]
+    path, _, _ = _basis_run(index)
+    orbitals = np.load(path)["orbitals"]
+    result = greedy_fed_hubbard(
+        HubbardFEDSpec(4, 4, Ne, t=1.0, U=float(U)), n_det=len(orbitals), ansatz=ansatz, irrep=irrep,
+        complex_orbitals=ansatz == "ghf", chunk_size=512, fixed=orbitals,
+    )
+    S, H = jnp.asarray(result["S_proj"]), jnp.asarray(result["H_proj"])
+    energies = np.array([
+        [float(solve_generalized_eigen(H[:k, :k], S[:k, :k], rtol=cut)[0]) for k in range(1, len(orbitals) + 1)]
+        for cut in REEVALUATE_CUTS
+    ])
+    np.savez(path.with_name(path.stem + "_cuts.npz"), cuts=np.asarray(REEVALUATE_CUTS), energies=energies,
+             S_proj=result["S_proj"], H_proj=result["H_proj"])
+    print(f"  {path.stem}: n={len(orbitals)} E/N at cuts {REEVALUATE_CUTS}: {energies[:, -1] / 16}", flush=True)
+
+
+def collect_basis_rows() -> None:
+    """Write the energy and L-BFGS iteration count after every determinant each run of each basis optimized.
+
+    `converged` is SciPy's L-BFGS-B success flag, false for a step stopped at `max_iter`. It is empty for steps
+    saved before it was recorded, which also have `iterations` `-1` if saved before those were. `overlap_cut` is the
+    relative cut each energy was solved with, empty for bases grown before cuts were saved, which all used 1e-9.
+    The final energy of every re-evaluated basis at each of
+    `REEVALUATE_CUTS` goes to `published_basis_cuts.csv`."""
+    rows, cut_rows = [], []
+    for index, (ansatz, U, Ne, irrep, n, e_pub, ed) in enumerate(BASIS_ROWS):
+        for run in BASIS_RUNS:
+            path, seed, max_iter = _basis_run(index, run)
+            if path.exists():
+                saved = np.load(path)
+                energies = saved["energies"] / 16.0
+                iterations = saved.get("iterations", np.full(len(energies), -1))
+                converged = saved.get("converged", np.full(len(energies), -1)).astype(np.int8)
+                cuts = saved.get("overlap_cut", np.full(len(energies), ""))
+                rows += [
+                    {"ansatz": ansatz, "U": U, "Ne": Ne, "irrep": irrep, "run": run, "seed": seed,
+                     "max_iter": max_iter, "n_published": n, "n": k + 1, "E_per_site": e, "iterations": it,
+                     "converged": "" if it < 0 or ok < 0 else bool(ok), "overlap_cut": cut,
+                     "E_published": e_pub, "E_ED": ed}
+                    for k, (e, it, ok, cut) in enumerate(zip(energies, iterations, converged, cuts, strict=True))
+                    if run != "replay" or k == len(energies) - 1
+                ]
+        cut_path = _basis_run(index)[0]
+        cut_path = cut_path.with_name(cut_path.stem + "_cuts.npz")
+        if cut_path.exists():
+            saved = np.load(cut_path)
+            cut_rows.append({"ansatz": ansatz, "U": U, "Ne": Ne, "irrep": irrep, "n": saved["energies"].shape[1]}
+                            | {f"E_per_site_cut_{cut:g}": e / 16.0 for cut, e in zip(saved["cuts"], saved["energies"][:, -1])})
+    write_rows(DATA_DIR / "published_basis.csv", rows)
+    write_rows(DATA_DIR / "published_basis_cuts.csv", cut_rows)
+    grown = [r for r in rows if r["run"] == "grow"]
+    reached = {a: max((r["n"] for r in grown if r["ansatz"] == a), default=0) for a in ("ghf", "uhf")}
+    summary = {"determinants": f"GHF ≤{reached['ghf']}, UHF ≤{reached['uhf']}"}
+    (DATA_DIR / "published_basis.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+
+
+def plot_basis_rows() -> None:
+    """Tables I-II: each grown basis against the published FED energies, which are rounded as printed."""
+    types = {"U": int, "Ne": int, "seed": int, "max_iter": int, "n_published": int, "n": int, "E_per_site": float,
+             "iterations": int, "E_published": float, "E_ED": float}
+    rows = [r for r in read_rows(DATA_DIR / "published_basis.csv", types=types) if r["run"] == "grow"]
+    style()
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.4, 4.2), gridspec_kw={"width_ratios": [1.5, 1.0]})
+    ghf = [r for r in rows if r["ansatz"] == "ghf" and r["n"] == r["n_published"]]
+    x = np.arange(len(ghf))
+    decimals = {(U, Ne): len(e_pub.split(".")[1]) for U, Ne, _, _, _, e_pub, _, _ in TABLE1_SPEC}
+    rounding = [0.5e4 * 10.0 ** -decimals[r["U"], r["Ne"]] for r in ghf]  # half the last printed digit
+    ax1.errorbar(x, [1e4 * (r["E_per_site"] - r["E_published"]) for r in ghf], yerr=rounding, fmt="D",
+                 color=plotting.RUST, ms=5, capsize=2.5, label="gaussianx $-$ published, rounding bar")
+    ax1.axhline(0.0, color="0.5", lw=0.7)
+    ax1.set_xticks(x, [f"{r['U']}/{r['Ne']}/{r['n']}" for r in ghf], rotation=60, fontsize=7.5)
+    ax1.set_xlabel(r"Table I row, $U/t$ / $N_e$ / $n$")
+    ax1.set_ylabel(r"$10^4 \times (E - E_{\mathrm{published}})/N$ ($t$), GHF-FED[$n$]")
+    ax1.legend(frameon=False, fontsize=8)
+    colors = (plotting.BLUE, plotting.RUST, plotting.TEAL, plotting.PLUM)
+    for (U, Ne, _, pub_uhf, uhf_n, pub_ghf, ghf_n, ed), color in zip(TABLE2_SPEC, colors, strict=True):
+        for ansatz, ls, n_pub, e_pub, mfc in (("uhf", "-", uhf_n, pub_uhf, color), ("ghf", "--", ghf_n, pub_ghf, "none")):
+            sel = [r for r in rows if (r["ansatz"], r["U"], r["Ne"]) == (ansatz, U, Ne)]
+            if sel:
+                ax2.plot([r["n"] for r in sel], [16.0 * r["E_per_site"] - ed for r in sel], ls, color=color, lw=1.3,
+                         label=f"{ansatz.upper()} $U={U}$, $N_e={Ne}$")
+            ax2.plot(n_pub, e_pub - ed, "*", color=color, mfc=mfc, ms=9)
+    ax2.set_xscale("log")
+    ax2.set_yscale("log")
+    ax2.set_xlabel(r"Determinants $n$")
+    ax2.set_ylabel(r"$E - E_{\mathrm{ED}}$ ($t$), Table II; stars: published")
+    ax2.legend(frameon=False, fontsize=7)
+    fig.tight_layout()
+    plotting.savefig(fig, HERE / "fig_1408_tables_basis.pdf", webp=ASSETS / "repro_1408_tables_basis.webp", close=True)
 
 
 def _plot_3d_bars(ax, Z_blocks: list[tuple[str, np.ndarray]], zlabel: str, zmax: float, cmap_name: str = "jet"):
@@ -412,6 +595,15 @@ def plot_all_figures(d4: dict, d3: dict, d16: dict):
         zmax = max(9.5, float(np.max(d16[k_raw][:9, :3])) * 1.05)
         sm = _plot_3d_bars(ax, blocks, zlbl, zmax)
         ax.text2D(0.08, 0.88, r"$U = 12t$", transform=ax.transAxes, fontsize=10)
+        # Negative vertex-corrected bins are drawn at zero height (bars cannot show them); say so on the panel.
+        vc_blk = d16[k_vc][:9, :3]
+        n_neg = int(np.sum(vc_blk < 0.0))
+        if n_neg > 0:
+            ax.text2D(
+                0.08, 0.83,
+                f"v.c.: {n_neg} of {vc_blk.size} bins negative (min $-${abs(float(vc_blk.min())):.2f}), drawn at 0",
+                transform=ax.transAxes, fontsize=7.5,
+            )
         fig.colorbar(sm, ax=ax, shrink=0.68, pad=0.08)
     fig.tight_layout()
     savepdf(fig, HERE / "fig_1408_9_16x4_pair.pdf")
@@ -424,9 +616,24 @@ def main():
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--cluster", action="store_true")
     parser.add_argument("--plot-only", action="store_true")
+    parser.add_argument("--basis-row", type=int, help="Grow one published Table I-II basis (0-21) from its checkpoint.")
+    parser.add_argument("--run", choices=list(BASIS_RUNS), default="grow", help="With --basis-row: which run of the basis.")
+    parser.add_argument("--from-step", type=int, help="With --basis-row: grow it again from this step (from 1).")
+    parser.add_argument("--reevaluate", action="store_true", help="With --basis-row: solve it at REEVALUATE_CUTS.")
+    parser.add_argument("--collect-basis", action="store_true", help="Collect the Table I-II energies and plot them.")
     args = parser.parse_args()
 
     with jax.enable_x64():
+        if args.basis_row is not None:
+            if args.reevaluate:
+                reevaluate_basis_row(args.basis_row)
+            else:
+                compute_basis_row(args.basis_row, args.run, args.from_step)
+            return
+        if args.collect_basis:
+            collect_basis_rows()
+            plot_basis_rows()
+            return
         if args.plot_only:
             d4 = dict(np.load(DATA_DIR / "hubbard_4x4_tables_figs267.npz", allow_pickle=True))
             d3 = dict(np.load(DATA_DIR / "fig3_kappa_6x6_8x8.npz", allow_pickle=True))

@@ -19,7 +19,6 @@ Usage
 
 from __future__ import annotations
 
-import csv
 import math
 from pathlib import Path
 import time
@@ -324,11 +323,7 @@ def _export_csvs(kerr_runs: list[tuple[SingleRunConfig, Run]], bh_runs: list[tup
             data[f"{obs_label}_{tag}"] = arr["obs_tdvp"]
             data[f"fid_{tag}"] = arr["fidelity"]
             data[f"dE_{tag}"] = arr["energy_err"]
-        with path.open("w", newline="", encoding="utf-8") as fh:
-            writer = csv.writer(fh)
-            writer.writerow(cols)
-            for i in range(len(times)):
-                writer.writerow([f"{float(data[c][i]):.10g}" for c in cols])
+        write_rows(path, ([f"{float(data[c][i]):.10g}" for c in cols] for i in range(len(times))), cols)
 
     _write_traj(HERE / "kerr_trajectories.csv", kerr_runs, "x")
     _write_traj(HERE / "bose_hubbard_trajectories.csv", bh_runs, "imbalance")
@@ -506,6 +501,7 @@ def main(cfg: SweepConfig) -> None:
 
     kerr_runs: list[tuple[SingleRunConfig, Run]] = []
     for M in cfg.kerr_branches:
+        # Per-M seed override, set by hand (not scanned); disclosed in README with the initial fidelities.
         k_model = KerrRevival(ring_radius=0.72 if M >= 8 else 0.50)
         rcfg = SingleRunConfig(
             model=k_model,
@@ -538,6 +534,7 @@ def main(cfg: SweepConfig) -> None:
 
     bh_runs: list[tuple[SingleRunConfig, Run]] = []
     for M, sq in bh_specs:
+        # Per-run seed override for M >= 8 coherent, set by hand (not scanned); disclosed in README.
         b_model = (
             BoseHubbardDimer(r0=0.50, r1=0.45, phase_offset=0.70)
             if (M >= 8 and not sq)

@@ -68,7 +68,7 @@ from jax.scipy.linalg import expm
 from scipy.special import entr, softmax
 
 from gaussianx import driver, minimizers, operator, vqs
-from gaussianx.ed import build_quspin_basis, to_quspin_hamiltonian
+from gaussianx.ed import basis_occupations, build_quspin_basis, to_quspin_hamiltonian
 from gaussianx.experiment import Config, Resources, Run, cache_or_run, run_cli
 from gaussianx.geometry.tangent import real_chart
 from gaussianx.observable.fock_estimators import (
@@ -465,10 +465,8 @@ def exact_reference(U: float, T: float) -> dict[str, float]:
         h.basis.project_from(v, sparse=False, pcon=True) ** 2 @ w
         for h, v, w in zip(sectors, vectors, split)
     )
-    # The bits of a QuSpin state are the up sites, then the down sites, first site highest.
-    # `states` is a view into `basis`, which must stay referenced.
     basis = build_quspin_basis(H, n_particles=(N_DN, N_UP))
-    occ_u, occ_d = np.split((basis.states[:, None] >> np.arange(2 * N_SITES)[::-1]) & 1, 2, axis=1)
+    occ_d, occ_u = np.split(basis_occupations(basis), 2, axis=1)
     return {
         "energy": energy,
         "free_energy": energy - T * entropy,
@@ -575,8 +573,8 @@ def solve_gaussian_baseline(
         )
         sol = driver.GroundState(H, sl0, solver="lbfgs", dt=0.2).solve(
             tol=1e-10, max_steps=600
-        )
-        out = (sol.state, _gaussian_reference_observables(sol.state, H, 0.0))
+        ).checked()
+        out = (sol.value, _gaussian_reference_observables(sol.value, H, 0.0))
         _GAUSSIAN_BASELINE_CACHE[cache_key] = out
         return out
 

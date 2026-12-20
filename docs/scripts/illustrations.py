@@ -31,12 +31,22 @@ def wrap(sentence: str, limit: int) -> list[str]:
     return [sentence[:split], sentence[split + 1 :]]
 
 
+def arrays(path: Path) -> dict[str, np.ndarray]:
+    """Read every array of a NetCDF file of a local benchmark."""
+    from gaussianx.experiment import read_arrays  # imports JAX: only when a figure needs it
+
+    return read_arrays(path, as_dict=True)
+
+
 def columns(source: str, names: str, **where: str | float) -> np.ndarray:
     """Read just the selected columns of a local benchmark. Return one row per variable."""
     path = BENCH / source
     if path.suffix == ".npz":
         with np.load(path, allow_pickle=False) as data:
             return np.stack([data[key] for key in names.split()])
+    if path.suffix == ".nc":
+        data = arrays(path)
+        return np.stack([data[key] for key in names.split()])
     with path.open(newline="") as stream:
         return np.array(
             [
@@ -396,12 +406,34 @@ def systems() -> Iterator[Illustration]:
         explanation="A negative polarization means a measurement is more likely to find the spin down than up.",
         note="The two frequencies, 2 and 7 kHz, label the coupling between a spin and its ion’s motion. Both ions start with polarization +1 and no phonons. The calculation uses a finite phonon cutoff.",
     )
-    source = "dicke_ising/data/fig2_dicke.npz"
-    with np.load(BENCH / source, allow_pickle=False) as data:
-        sizes = data["sizes"].tolist()
-        photons = np.vstack(
-            [data["g_grid"], data["n_ref"][[sizes.index(100), sizes.index(10)]]]
-        )
+    source = "nonuniform_dicke/echo.csv"
+    yield Illustration(
+        "nonuniform-dicke",
+        "Nonuniform Dicke model",
+        "Does the total spin stay maximal?",
+        "Unequal couplings reduce the total spin.",
+        "60 ions · two clusters",
+        source,
+        Plot(
+            columns(source, "time_ms s2", initial="x", clusters=2),
+            "Time (ms)",
+            "Normalized total spin ⟨S²⟩",
+            (0, 1, 2, 3, 4),
+            (0, 0.25, 0.5, 0.75, 1),
+        ),
+        (("Spins", 26, 15), ("Shared mode", 116, 71)),
+        "2603.27627",
+        result=Result("Fig. 1g", "guo-fig1"),
+        motivation="All 60 spins start aligned along −x.",
+        explanation="If every ion coupled identically to the shared vibration, the normalized total spin would stay at one.",
+        note="The model groups the ions into two clusters with different couplings. We divide ⟨S²⟩ by its maximum, 30 × 31. Values below one show that part of the state has left the fully symmetric spin sector. This curve shows the model prediction for one of the two initial states in Fig. 1g.",
+    )
+    source = "dicke_ising/data/fig2_dicke.nc"
+    data = arrays(BENCH / source)
+    sizes = data["sizes"].tolist()
+    photons = np.vstack(
+        [data["g_grid"], data["n_ref"][[sizes.index(100), sizes.index(10)]]]
+    )
     yield Illustration(
         "dicke",
         "Dicke model",
@@ -1187,7 +1219,7 @@ def systems() -> Iterator[Illustration]:
         "Chiral tensor networks",
         "What makes the edge different?",
         "Edge hopping decays more slowly than bulk correlations.",
-        "Reduced edge and bulk grids",
+        "Published edge and bulk grids",
         source,
         Plot(
             np.array(
@@ -1207,12 +1239,12 @@ def systems() -> Iterator[Illustration]:
         ),
         motivation="Cutting a two-dimensional state reveals how distant sites interact along the boundary.",
         explanation="Each curve starts at one because we divide by its own nearest-neighbor value.",
-        note="We compare hopping along the edge with correlations along an axis in the bulk. The bulk grid is 512 × 512 versus 2,000 × 2,000 in the paper. The edge has 4,096 sites versus 20,000.",
+        note="We compare hopping along the edge with correlations along an axis in the bulk. The bulk grid is 2,000 × 2,000 and the edge has 20,000 sites, as in the paper.",
     )
 
-    source = "topological_wqed/data/fig2.npz"
-    with np.load(BENCH / source, allow_pickle=False) as data:
-        decay = np.vstack([data["t"], data["pop"][[1, 4]]])[:, ::5]
+    source = "topological_wqed/data/fig2.nc"
+    data = arrays(BENCH / source)
+    decay = np.vstack([data["t"], data["pop"][[1, 4]]])[:, ::5]
     yield Illustration(
         "waveguide",
         "Topological waveguide",
@@ -1236,7 +1268,7 @@ def systems() -> Iterator[Illustration]:
         note="The emitter sits in the middle of the gap of a chain with alternating hopping J(1 ± δ) and couples to one site with strength 0.4 J. The curves are for δ = 0.5 and δ = 0.05 on a ring of 512 unit cells. The long-time probability is (1 + g²/(4J²δ))⁻².",
     )
 
-    source = "gauged_gfpeps/data/matter_gauge.npz"
+    source = "gauged_gfpeps/data/matter_gauge.nc"
     yield Illustration(
         "confinement",
         "Gauged tensor networks",
@@ -1269,14 +1301,14 @@ def problems() -> Iterator[Illustration]:
         "Ground states",
         "How close are we to the lowest energy?",
         "More determinants bring the energy closer to the exact value.",
-        "Eight sites · half filled",
+        "Ten sites · half filled",
         source,
         Plot(
-            columns(source, "task.M err_per_site", **{"task.L": 8, "task.V": 2.5}),
+            columns(source, "task.M err_per_site", **{"task.L": 10, "task.V": 2.5}),
             "Number of Slater determinants",
             "Energy error per site / hopping",
             (1, 2, 4, 8),
-            (1e-6, 1e-5, 1e-4, 1e-3, 1e-2),
+            (1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1),
             kind="points",
             log_y=True,
         ),
@@ -1288,7 +1320,7 @@ def problems() -> Iterator[Illustration]:
         ),
         motivation="A single Slater determinant misses correlations between repelling fermions.",
         explanation="Each step down the vertical axis means the energy error has shrunk tenfold.",
-        note="At half filling the repulsion is 2.5 times the hopping energy. Increasing the basis from one determinant to eight reduces the error per site by a factor of about 7,100 against exact diagonalization.",
+        note="At half filling the repulsion is 2.5 times the hopping energy. Increasing the basis from one determinant to eight reduces the error per site by a factor of about 106,000 against exact diagonalization.",
     )
     source = "lcgs_fermion/tv_thermal.csv"
     t, two = columns(source, "task.T S_vn", **{"task.M": 2, "task.objective": "vn"})
@@ -1521,7 +1553,7 @@ def methods() -> Iterator[Illustration]:
             "Gaussian terms in phase space",
             "Relative parity error vs exact",
             (6, 12, 18, 24),
-            (1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2),
+            (1e-5, 1e-4, 1e-3, 1e-2, 1e-1),
             kind="points",
             log_y=True,
         ),
