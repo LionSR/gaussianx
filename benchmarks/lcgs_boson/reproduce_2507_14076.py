@@ -193,9 +193,6 @@ def compute_fig2_and_fig3(force: bool = False):
 FIG4_G = np.arange(1.0, 21.0)
 FIG4_KAPPAS = (2.0, 4.0, 8.0)
 FIG4_PAIRS = 64
-# Exact reference: steady state of the master equation (QuTiP) in the basis of at most 15
-# excitations with 10 states per mode.
-RING_STEADYSTATE = dict(method="direct", solver="spsolve", use_rcm=True)
 
 
 def _ring_vmg_observe(s: WignerGaussianSum) -> tuple[Array, Array, Array]:
@@ -240,42 +237,78 @@ def run_ring_vmg(cfg: RingVmg, run: Run) -> dict[str, float]:
     }
 
 
-class RingExact(Config):
-    """Fig. 4 exact steady state of the ring at one (kappa, G), in the basis of at most `n_total` excitations."""
+class RingExactCurve(Config):
+    """Fig. 4 exact reference at one kappa: the master equation (QuTiP) in the basis of at most `n_total`
+    excitations, following the frustrated state from small to large drive.
+
+    `qutip.steadystate` does not finish within 3 h at this basis size (Liouvillian dimension 419,904),
+    so each drive starts from the previous drive's state and is evolved until N and g1 change by less
+    than `steady_tol` over one unit of time (at most `max_time` in total).
+    """
 
     kappa: float
-    G: float
     n_total: int = 15
     n_site: int = 10
+    steady_tol: float = 1e-5
+    max_time: float = 60.0
 
     @property
     def slug(self) -> str:
-        return f"ring-exact-k{self.kappa:g}-G{self.G:g}"
+        return f"ring-exact-k{self.kappa:g}"
 
 
-def run_ring_exact(cfg: RingExact, run: Run) -> dict[str, float]:
-    """`qutip.steadystate` of the master equation; also the basis-edge population and the residual."""
-    import qutip
+EXACT_KEYS = ("N", "g1", "edge", "drift", "time")
+
+
+def run_ring_exact_curve(cfg: RingExactCurve, run: Run) -> dict[str, float]:
+    """Store per drive N, g1, the basis-edge population, the last-unit change and the evolution time.
+
+    The drives are the chunks of `Run.checkpointed`, so a stopped job resumes at the next drive.
+    """
+    import qutip  # the exact references only; the GPU environment has no QuTiP
 
     a = qutip.enr_destroy([cfg.n_site] * 3, excitations=cfg.n_total)
-    spec = KerrLatticeSpec.nonlocal_ring(3, U=10.0, G=cfg.G, gamma=1.0, eta=1.0, kappa=cfg.kappa)
-    L = qutip.liouvillian(*spec.lindblad_operators(a))
-    t0 = time.perf_counter()
-    rho = qutip.steadystate(L, **RING_STEADYSTATE)
+    vacuum = qutip.enr_fock([cfg.n_site] * 3, cfg.n_total, [0, 0, 0]).proj()
     occ = np.array([np.real((x.dag() * x).diag()) for x in a])  # site occupations of each basis state
     at_edge = (occ.sum(axis=0) >= cfg.n_total - 0.5) | (occ.max(axis=0) >= cfg.n_site - 1.5)
-    n = qutip.expect(a[0].dag() * a[0], rho)
-    return {
-        "N": n,
-        "g1": np.real(qutip.expect(a[0].dag() * a[1], rho)) / n,
-        "edge": float(np.real(rho.diag())[at_edge].sum()),
-        "residual": (L * qutip.operator_to_vector(rho)).norm(),
-        "wall_time_s": time.perf_counter() - t0,
-    }
+    n_op, c_op = a[0].dag() * a[0], a[0].dag() * a[1]
+    options = {"method": "bdf", "atol": 1e-9, "rtol": 1e-7, "nsteps": 100000}
+    t0 = time.perf_counter()
+
+    def observe(rho) -> np.ndarray:
+        n = qutip.expect(n_op, rho)
+        return np.array([n, np.real(qutip.expect(c_op, rho)) / max(n, 1e-12)])
+
+    def advance(carry):
+        rho_matrix, values, i = carry
+        i, G = int(i), float(FIG4_G[int(i)])
+        rho = qutip.Qobj(np.asarray(rho_matrix), dims=vacuum._dims)
+        H, jumps = KerrLatticeSpec.nonlocal_ring(3, U=10.0, G=G, gamma=1.0, eta=1.0, kappa=cfg.kappa).lindblad_operators(a)
+        t = 2.0 if G <= 4.0 else (3.5 if G <= 12.0 else 4.0)
+        rho = qutip.mesolve(H, rho, [0.0, t], jumps, options=options).states[-1]
+        obs = observe(rho)
+        while True:
+            rho = qutip.mesolve(H, rho, [0.0, 1.0], jumps, options=options).states[-1]
+            t += 1.0
+            new = observe(rho)
+            change, obs = float(np.max(np.abs(new - obs))), new
+            if change < cfg.steady_tol or t >= cfg.max_time:
+                break
+        values = np.array(values)
+        values[:, i] = [*obs, np.real(rho.diag())[at_edge].sum(), change, t]
+        print(f"  {cfg.slug} G={G:g}: " + " ".join(f"{k}={v:.6g}" for k, v in zip(EXACT_KEYS, values[:, i])), flush=True)
+        return rho.full(), values, np.asarray(i + 1)
+
+    init = (vacuum.full(), np.full((len(EXACT_KEYS), len(FIG4_G)), np.nan), np.asarray(0))
+    _, values, _ = run.checkpointed(init, advance, lambda c: int(c[2]) >= len(FIG4_G))
+    curve = {"G": FIG4_G, **dict(zip(EXACT_KEYS, values, strict=True))}
+    run.save_arrays(curve, dims=dict.fromkeys(curve, ("G",)))
+    return {"max_edge": float(values[2].max()), "max_drift": float(values[3].max()),
+            "capped": int(np.sum(values[4] >= cfg.max_time)), "wall_time_s": time.perf_counter() - t0}
 
 
-def ring_exact_runs() -> list[RingExact]:
-    return [RingExact(kappa=k, G=float(G_v)) for k in FIG4_KAPPAS for G_v in FIG4_G]
+def ring_exact_runs() -> list[RingExactCurve]:
+    return [RingExactCurve(kappa=k) for k in FIG4_KAPPAS]
 
 
 def ring_vmg_runs() -> list[RingVmg]:
@@ -294,18 +327,22 @@ def compute_fig4_nonlocal():
     import xarray as xr
 
     shape = (len(FIG4_KAPPAS), len(FIG4_G))
-    exact = [r.metrics for r in sweep(ring_exact_runs(), run_ring_exact, root=RUNS_ROOT)]
+    exact = [r.load_arrays() for r in sweep(ring_exact_runs(), run_ring_exact_curve, root=RUNS_ROOT)]
     vmg = [r.metrics for r in sweep(ring_vmg_runs(), run_ring_vmg, root=RUNS_ROOT)]
 
     def var(rows, key: str, description: str) -> tuple:
         return ("kappa", "G"), np.reshape([m[key] for m in rows], shape), {"units": "1", "description": description}
 
+    def curve(key: str, description: str) -> tuple:
+        return ("kappa", "G"), np.stack([e[key] for e in exact]), {"units": "1", "description": description}
+
     ds = xr.Dataset(
         {
-            "N_exact": var(exact, "N", "steady-state boson number per site, master equation (QuTiP)"),
-            "g1_exact": var(exact, "g1", "g1_12 = <a1^dag a2> / <a1^dag a1>, master equation (QuTiP)"),
-            "exact_edge": var(exact, "edge", "population of the basis edge: total excitations n_total or a site at n_site - 1"),
-            "exact_residual": var(exact, "residual", "norm of the Liouvillian applied to the steady state"),
+            "N_exact": curve("N", "stationary boson number per site, master equation (QuTiP)"),
+            "g1_exact": curve("g1", "g1_12 = <a1^dag a2> / <a1^dag a1>, master equation (QuTiP)"),
+            "exact_edge": curve("edge", "population of the basis edge: total excitations n_total or a site at n_site - 1"),
+            "exact_drift": curve("drift", "larger change of N_exact and g1_exact over the last unit of time"),
+            "exact_time": curve("time", "evolution time at this drive, from the previous drive's state"),
             "N_vmg": var(vmg, "N", "boson number per site at the final VMG time"),
             "g1_vmg": var(vmg, "g1", "g1_12 averaged over the three bonds, final VMG time"),
             "vmg_change": var(vmg, "last_unit_change", "largest change of N_vmg and g1_vmg over the last unit of time"),
@@ -681,7 +718,7 @@ class Command(Config):
 
 
 def main(cmd: Command) -> None:
-    runs = {"ring-exact": (ring_exact_runs, run_ring_exact), "ring-vmg": (ring_vmg_runs, run_ring_vmg),
+    runs = {"ring-exact": (ring_exact_runs, run_ring_exact_curve), "ring-vmg": (ring_vmg_runs, run_ring_vmg),
             "lattice": (lambda: [c for c in lattice_runs() if c.L in cmd.sizes], run_lattice)}
     if cmd.stage in runs:
         configs, compute = runs[cmd.stage]
