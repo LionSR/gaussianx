@@ -206,8 +206,9 @@ def bcs_rpa_woodbury(
     r"""Exact $\mathcal{O}(N)$ $4 \times 4$ Woodbury RPA matrix $K_4(\mathbf{Q}, z)$ and bare bubble $\Pi^0(\mathbf{Q}, z)$.
 
     Channel ordering is `[Higgs (amplitude), Goldstone (phase), Charge, Spin-z]`.
-    The first three channels couple into the charge–Higgs–Goldstone block while
-    `Spin-z` decouples identically. Supports scalar or 1D array `z` via `jax.vmap`.
+    For an inversion-symmetric reference the first three channels couple
+    into the charge–Higgs–Goldstone block and `Spin-z` decouples.
+    Supports scalar or 1D array `z` via `jax.vmap`.
     """
     u_k = state.u_k.ravel()
     v_k = state.v_k.ravel()
@@ -310,10 +311,17 @@ def bcs_rpa_sector_spectrum(
     state: HubbardBCSState,
     q_idx: tuple[int, ...],
 ) -> tuple[Array, Array]:
-    r"""Full singlet ($S_z = 0$) and triplet ($S_z = \pm 1$) exact RPA eigenfrequencies in sector $\mathbf{Q}$.
+    r"""RPA oscillation frequencies at momentum $\mathbf{Q}$ for spin-balanced states.
 
-    Constructs the exact $2N \times 2N$ Bogoliubov-RPA matrix for validation
-    against `observable.tangent.linearize` on small and moderate lattices.
+    The two arrays give the nonnegative oscillation frequencies in the
+    $S_z=0$ and $S_z=\pm 1$ sectors. Only the real parts of the frequencies
+    are reported, so a zero does not establish dynamical stability.
+
+    The band is even. Each quasiparticle label $k$ denotes an up-spin
+    excitation of momentum $k$ or its down-spin partner of momentum $-k$.
+    For a partially filled shell, the occupations at $k$ and $-k$ can
+    differ. The two equal-spin pair sectors then need separate matrices,
+    even at equal spin populations.
     """
     u_k = np.asarray(state.u_k).ravel()
     v_k = np.asarray(state.v_k).ravel()
@@ -336,33 +344,30 @@ def bcs_rpa_sector_spectrum(
     ev_s = np.linalg.eigvals(Sig @ H2)
     singlet = np.maximum(np.sort(ev_s.real)[N:], 0.0)
 
-    # Antisymmetric partner map p(k) = (-k - Q) mod shape
-    coords = np.meshgrid(*[np.arange(L) for L in state.shape], indexing="ij")
-    p_coords = [(-c - int(qi)) % L for c, qi, L in zip(coords, q_idx, state.shape)]
-    partner = np.ravel_multi_index([pc.ravel() for pc in p_coords], state.shape)
-    anti_vecs: list[np.ndarray] = []
-    seen: set[int] = set()
-    for idx in range(N):
-        p = int(partner[idx])
-        if idx < p and idx not in seen:
-            vec = np.zeros(N, dtype=np.float64)
-            vec[idx] = 1.0 / np.sqrt(2.0)
-            vec[p] = -1.0 / np.sqrt(2.0)
-            anti_vecs.append(vec)
-            seen.add(idx)
-            seen.add(p)
-    if anti_vecs:
-        B = np.column_stack(anti_vecs)
-        d_a = B.shape[1]
-        Om_a = np.diag(B.T @ np.diag(Om) @ B)
-        c_sp = np.sqrt(2.0 / N) * (B.T @ (u_k * v_q))
-        r_sp = np.concatenate([c_sp, c_sp])
-        H2_t = np.diag(np.concatenate([Om_a, Om_a])) - state.u * np.outer(r_sp, r_sp)
-        Sig_t = np.diag(np.concatenate([np.ones(d_a), -np.ones(d_a)]))
-        ev_t = np.linalg.eigvals(Sig_t @ H2_t)
-        triplet = np.sort(np.abs(ev_t.real))
-    else:
-        triplet = np.empty((0,), dtype=np.float64)
+    # For equal spins take each unordered pair {k,p} once. The pair
+    # momentum fixes k+p=Q for spin up, k+p=-Q for spin down. The local
+    # spin-flip amplitude is the antisymmetric product of the two spinors.
+    k = np.arange(N)
+    coords = np.indices(state.shape).reshape(len(state.shape), N)
+    q = np.asarray(q_idx)[:, None]
+
+    def equal_spin(total):
+        p = np.ravel_multi_index(total - coords, state.shape, mode="wrap")
+        i = k[k < p]
+        j = p[i]
+        d = len(i)
+        if not d:
+            return np.empty(0, dtype=np.float64)
+        omega = E_k[i] + E_k[j]
+        coupling = (u_k[i] * v_k[j] - v_k[i] * u_k[j]) / sN
+        # In the sum and difference of forward and backward amplitudes
+        # the two off-diagonal blocks are D and D - 2 u c c^T. Their
+        # product gives one squared frequency per unordered pair, even
+        # for signed D. No assumption of positive curvature is required.
+        squared = np.diag(omega**2) - 2 * state.u * np.outer(omega * coupling, coupling)
+        return np.sqrt(np.linalg.eigvals(squared).astype(np.complex128)).real
+
+    triplet = np.sort(np.concatenate([equal_spin(q), equal_spin(-q)]))
     return jnp.asarray(singlet), jnp.asarray(triplet)
 
 

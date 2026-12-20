@@ -359,6 +359,18 @@ def test_response_of_discrete_spin_balanced_determinant():
     np.testing.assert_array_equal(ordinary.E_k, abs(ordinary.xi_k))
 
 
+def test_open_shell_resolves_both_equal_spin_sectors():
+    r"""On a three-site ring, reflection exchanges the two spin spectra."""
+    state = solve_hubbard_bcs((3,), u=3.0, mu=-3.1, eps_k=np.array([-2., 1., 1.]))
+    np.testing.assert_array_equal(state.v_k**2, [1., 1., 0.])
+    # At Q=1 the pair {0,1} has two holes, so the spin-flip matrix
+    # element vanishes. At -Q the pair {0,2} is a particle and a hole.
+    # Its transverse eigenvalues satisfy w² = 3 (3 - 2 U/3).
+    for q in (1, -1):
+        _, modes = bcs_rpa_sector_spectrum(state, (q,))
+        np.testing.assert_allclose(modes, [np.sqrt(3), 3.2], atol=1e-13, rtol=0)
+
+
 def test_balanced_determinant_with_asymmetric_momentum_occupations():
     r"""In this block the six tangent modes interlace four other roots."""
     occupation = np.zeros((2, 3, 3))
