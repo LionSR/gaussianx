@@ -573,7 +573,7 @@ audit:
   by: OpenAI Codex (GPT-6)
   verdict: findings
   report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/dolgirev_qu_fermi_polaron.md
-  digest: sha256:e5acebac4ac02f24
+  digest: sha256:3ef75784df4e82b0
 # The digest covers the record and these data files:
 #   benchmarks/fermi_polaron/data_2008/fig3_ramsey.json
 #   benchmarks/fermi_polaron/data_2008/fig3_ramsey_spectra.csv

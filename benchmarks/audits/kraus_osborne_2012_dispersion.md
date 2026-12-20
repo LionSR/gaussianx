@@ -1,5 +1,32 @@
 # Independent audit of the Hubbard dispersion relation
 
+## Independent review at `b6b64d38`
+
+20 December 2026 · OpenAI Codex (GPT-6) · **Passed**
+
+Relative to `6c566d69`, the [record](https://github.com/LionSR/gaussianx/blob/b6b64d3872f096430c201ea56feaead46c287a44/docs/benchmarks/fermi_hubbard/kraus_osborne_2012_dispersion.yml) lost its page identifier and an alias. Its scientific claims and sixteen cited files are unchanged.
+
+1. **Yes.** [Kraus and Osborne](https://arxiv.org/abs/1205.5113v1) give numerical results in Figs. 2–3 and Tables I–IV. Fig. 1 is schematic. The journal cuts and coupled response are separate comparisons. The classification remains unconfirmed.
+2. **Yes.** The five source checksums agree with the inventory. Extracting the two preprint drawings and [journal page 4](https://d-nb.info/1211083179/34#page=4) recovered all three `published_*.csv` files byte for byte, independently of any calculated frequencies.
+3. **Yes.** The dense tangent calculation and momentum-sector response use distinct constructions. The pairing and spin-splitting identities check the same states. They provide no independent support for the inferred occupations.
+4. **Yes.** The source tables confirm the discrepancy between $(-4,4)$ and $(-4,3)$, the change from $p=0.045$ to $0.45$ and the journal’s conflicting fillings $0.81$ and $0.7$. The drawings give 620 markers and 3,587 readable mesh vertices. Thirteen vertices and eleven journal outline readings are clipped.
+5. **Yes.** Fresh calculations reproduced all eight comparison columns, 3,844 channel rows, 93 cuts and the saved surfaces. The literal assignment passes 18 of 4,207 readings. With the inferred assignment both signs pass all readable vertices, but the Wick and reversed derivatives pass 442 and 620 markers respectively. The inferred half scale gives 155 of 155 journal energies. The equal mixture gives none of 90 order parameters. The outlines give 517 of 519 lower and 418 of 508 readable upper points.
+6. **Yes.** The record identifies the chemical-potential sign, index shift, final $(1,2)$ point, decreasing ranks, shell threshold, response sign, journal scale and subsequent edge tests. The inferred determinants lie above the minima. The pairing sum and several channel assignments remain unresolved.
+7. **Yes.** The maximum gap or number residual is $2.22\times10^{-16}$. A separate evaluation of the response determinants bracketed all 316 positive frequencies on the seven paths within $10^{-10}t$. The 18 zero-frequency determinants have magnitude below $1.3\times10^{-16}$. All 18 scaling frequencies pass within the last printed digit.
+8. **Yes.** The purity and response-sign controls passed. Halving the covariance gives defect $3/16$. Counting the short bond twice on the response side changes the determinant at $1.0328976926762t$ from $5.43\times10^{-18}$ to $0.07111$. For either sign, all 248 flat modes on the split cuts have tangency defect two.
+9. **Yes.** In scoped CPU double precision, `compare_1205_5113.compute(point, None)` reproduced all six sets of saved frequencies exactly. At $(-2,2)$ it gave $n=0.24090400173285656$, $\Delta/t=0.14915603803600755$ and $p=0.05807864366228835$. A fresh $2\times3$ calculation gave a largest difference of $3.20\times10^{-14}t$ over 66 modes.
+
+```yaml
+audit:
+  date: 2026-12-20
+  by: OpenAI Codex (GPT-6)
+  verdict: passed
+  report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/kraus_osborne_2012_dispersion.md
+  digest: sha256:6d71ed4a75291de8
+```
+
+## Previous review
+
 OpenAI Codex (GPT-6), 20 December 2026
 
 **Passed.** The [record](../../docs/benchmarks/fermi_hubbard/kraus_osborne_2012_dispersion.yml) correctly classifies the reproduction as **Unconfirmed**. All 4,207 readable frequencies in [Kraus and Osborne, arXiv:1205.5113v1](https://arxiv.org/abs/1205.5113v1) lie within the reading bounds for one inferred assignment. This leaves open the choice of reference state, the sign of the variation of the mean field and the interpretation of several observables. The [journal revision](https://d-nb.info/1211083179/34#page=4) provides a separate comparison.

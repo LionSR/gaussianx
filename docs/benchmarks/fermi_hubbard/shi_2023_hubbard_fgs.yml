@@ -225,4 +225,4 @@ audit:
   by: OpenAI Codex (GPT-6)
   verdict: findings
   report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/shi_2023_hubbard_fgs.md
-  digest: sha256:21f9af9793017e5c
+  digest: sha256:0dca08ae3d1bca7f

@@ -252,4 +252,4 @@ audit:
   by: OpenAI Codex (GPT-6)
   verdict: passed
   report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/kraus_osborne_2012_dispersion.md
-  digest: sha256:ed96281c10e88ce2
+  digest: sha256:6d71ed4a75291de8
