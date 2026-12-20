@@ -110,6 +110,15 @@ def subject():
     }
 
 
+def work_queue(pages):
+    queue = dict(
+        title="Checks", intro="Compare gaps.", runs={}, checks={}, groups={},
+        questions="Questions",
+    )
+    fields = {k: k for k in ("Claim", "Evidence", "Comparison", "Limits")}
+    return build_queue(pages, queue, {"report": dict(version=1, fields=fields)})["tasks"]
+
+
 class TheoryTest(unittest.TestCase):
     def setUp(self):
         directory = TemporaryDirectory()
@@ -200,11 +209,25 @@ class TheoryTest(unittest.TestCase):
         self.write(row(k, **missing) for k in spec["theories"])
         (point,) = observations(spec, self.root)["groups"]["Gap"]
         self.assertEqual((point["lo"], point["hi"]), (None, None))
+        self.assertEqual(point["predictions"]["a"]["diagnostic"]["source"], "experiment")
         (group,) = score(spec, self.root)
         self.assertEqual((group["common"], group["methods"]), (0, 0))
         self.assertEqual(group["exclusion"], "No experimental interval reported")
         for result in group["scores"].values():
             self.assertEqual((result["inconclusive"], result["mae"]), (1, None))
+
+    def test_independent_numerical_failure_without_experimental_interval(self):
+        spec = task("a", "b")
+        broken = dict(source="prediction", label="The two starts disagree")
+        spec["diagnostics"] = {"drift": broken}
+        missing = dict(finding="inconclusive", err_lo="", err_hi="")
+        self.write([row("a", reason="No width in table", **missing), row("b", reason="drift", **missing)])
+        (point,) = observations(spec, self.root)["groups"]["Gap"]
+        a, b = point["predictions"].values()
+        self.assertEqual(a["diagnostic"]["source"], "experiment")
+        self.assertEqual(b["diagnostic"], broken)
+        self.assertFalse(a["included"] or b["included"])
+        self.assertEqual(score(spec, self.root)[0]["scores"]["b"]["reason"], broken["label"])
 
     def test_point_export_preserves_uncertainty_coordinates_and_reasons(self):
         spec = dict(task("a", "b", count=2), data="gap.csv.gz")
@@ -235,6 +258,7 @@ class TheoryTest(unittest.TestCase):
                 finding="inconclusive",
                 included=False,
                 reason="chain_check",
+                diagnostic=dict(source="prediction", label="Chain check"),
             ),
         )
         self.assertEqual(
@@ -246,6 +270,7 @@ class TheoryTest(unittest.TestCase):
                 finding="no_prediction",
                 included=False,
                 reason="not_run",
+                diagnostic=dict(source="prediction", label="Not run"),
             ),
         )
         self.assertEqual(q["predictions"]["b"]["residual"], 3)
@@ -275,7 +300,7 @@ class TheoryTest(unittest.TestCase):
         axes = ["time", "distance"]
         spec["plots"] = [dict(axes=axes, by=["branch"])]
         data = observations(spec, self.root)
-        self.assertEqual(data["plots"], {"Gap": {"axes": [2, 0], "by": [1]}})
+        self.assertEqual(data["plots"], {"Gap": {"axes": [2, 0], "by": [1], "cell_size": [1, 1]}})
         self.assertEqual([p["id"] for p in data["groups"]["Gap"]], ["p", "q"])
         profile = dict(axes=["distance"], by=["branch"], observables=["Gap"])
         data = observations(dict(spec, plots=[profile]), self.root)
@@ -290,6 +315,48 @@ class TheoryTest(unittest.TestCase):
         ):
             with self.subTest(plots=plots), self.assertRaisesRegex(ValueError, message):
                 observations(dict(spec, plots=plots), self.root)
+
+    def test_cell_spacing_and_scattered_coordinates(self):
+        self.write([row(time=0.1, distance=0.0), row(point="q", time=0.3, distance=1.5)])
+        spec = task("a", count=2)
+        spec["coordinates"]["time"] = "Time"
+        plot = dict(axes=["time", "distance"])
+        spec["plots"] = [plot]
+        with self.assertRaisesRegex(ValueError, "cell_size"):
+            observations(spec, self.root)
+        plot["cell_size"] = [0.1, 0.5]
+        result = observations(spec, self.root)
+        self.assertEqual(result["plots"]["Gap"]["cell_size"], [0.1, 0.5])
+        self.assertEqual(len(result["groups"]["Gap"]), 2)
+        plot["mark"] = "point"
+        with self.assertRaisesRegex(ValueError, "cell_size"):
+            observations(spec, self.root)
+        del plot["cell_size"]
+        self.assertNotIn("cell_size", observations(spec, self.root)["plots"]["Gap"])
+
+    def test_map_colour_domain_includes_unresolved_estimates(self):
+        spec = task("a")
+        spec["coordinates"]["time"] = "Time"
+        plot = dict(axes=["time", "distance"], color_domain="nonnegative", symlog=0.25)
+        spec["plots"] = [plot]
+        # A negative residual is compatible with a nonnegative observable.
+        self.write([row(prediction=9)])
+        data = observations(spec, self.root)
+        self.assertEqual(data["plots"]["Gap"]["color_domain"], "nonnegative")
+        self.assertEqual(data["plots"]["Gap"]["symlog"], 0.25)
+        for bad in (row(value=-2, finding="outside"),
+                    row(prediction=-1, finding="inconclusive", reason="drift")):
+            self.write([bad])
+            with self.assertRaisesRegex(ValueError, "nonnegative"):
+                observations(spec, self.root)
+        self.write([row(prediction="", finding="no_prediction", reason="omitted")])
+        observations(spec, self.root)
+        for constant in [0, -1, float("inf"), float("nan")]:
+            with self.subTest(constant=constant), self.assertRaisesRegex(ValueError, "symlog"):
+                observations(dict(spec, plots=[dict(plot, symlog=constant)]), self.root)
+        plot["axes"] = ["time"]
+        with self.assertRaisesRegex(ValueError, "requires a map"):
+            observations(spec, self.root)
 
     def test_every_method_reports_every_id_exactly_once(self):
         pair = [row("a"), row("b")]
@@ -387,6 +454,30 @@ class TheoryTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, message):
                     observations(task("a"), self.root)
 
+    def test_many_theories_keep_a_column_per_observable(self):
+        names = "abcde"
+        page = subject()
+        for key in names[2:]:
+            page["theories"][key] = dict(page["theories"]["a"], label=key.upper())
+            page["implementations"]["solve-" + key] = {"modules": ["spin"]}
+        page["content"][-1]["figure"]["task"] = task(*names, count=2)
+        self.write([
+            *(row(k, "q", observable="Moment") for k in names),
+            *(row(k) for k in names[:-1]),
+            row("e", "p", None, "no_prediction", reason="absent"),
+        ])
+        validate_subject(page, "chain.yml")
+        page.update(path="experiments/chain.md", urls=sources(page))
+        resolve_theories(page, self.root)
+        pages = {"chain": page}
+        text = paper_page(page, "https://example.org/", "https://example.org/repo", work_queue(pages))
+        self.assertIn("data-theory-rows", text)
+        self.assertEqual(text.count('scope="col" data-observable='), 2)
+        self.assertEqual(text.count('scope="row" data-score='), len(names))
+        self.assertEqual(text.count('data-within="1/1"'), 9)
+        self.assertIn('aria-label="No prediction"', text)
+        self.assertIn('data-score="e" data-label="Moment"', text)
+
     def test_only_theories_supply_alternative_calculations(self):
         self.write([row(), row("b")])
         page = subject()
@@ -398,24 +489,15 @@ class TheoryTest(unittest.TestCase):
         resolve_theories(page, self.root)
         check_page(page)
         pages = {"chain": page}
-        queue = dict(
-            title="Checks",
-            intro="Compare gaps.",
-            runs={},
-            checks={},
-            groups={},
-            questions="Questions",
-        )
-        fields = {k: k for k in ("Claim", "Evidence", "Comparison", "Limits")}
-        protocol = {"report": dict(version=1, fields=fields)}
-        work = build_queue(pages, queue, protocol)["tasks"]
+        work = work_queue(pages)
         self.assertEqual(list(work), ["chain-gap"])
+        self.assertEqual(work["chain-gap"]["evidence"], "measurements")
         self.assertEqual(work["chain-gap"]["observables"], ["Gap"])
         self.assertEqual(work["chain-gap"]["theories"], ["a", "b"])
         self.assertEqual(work["chain-gap"]["implementations"], {"a": "solve-a", "b": "solve-b"})
         duplicate = dict(page, illustration="ladder", path="experiments/ladder.md")
         with self.assertRaisesRegex(ValueError, "duplicate task ID"):
-            build_queue(dict(pages, ladder=duplicate), queue, protocol)
+            work_queue(dict(pages, ladder=duplicate))
         export = explore_data(pages, work)
         self.assertEqual(export["experiment_groups"], {"chain": "Spins"})
         self.assertEqual(export["source_data"], {"chain": page["source_data"]})
@@ -444,6 +526,7 @@ class TheoryTest(unittest.TestCase):
         self.assertNotIn('class="fig-error"><strong>', text)
         left, right = text.split('data-choice="a"')
         self.assertIn("Measured excitation gap.", left)
+        self.assertIn('<details class="fig-source"', left)
         self.assertIn('title="Example · Fig. 1">Published · Spins group</a>', left)
         self.assertNotIn(">Published · Fig. 1</a>", left)
         self.assertNotIn("fig-method", left)
@@ -457,11 +540,81 @@ class TheoryTest(unittest.TestCase):
         self.assertIn("Diagonalize the chain.", method_b)
         self.assertNotIn("Fixed time step.", method_b)
         for key in ("a", "b"):
-            self.assertIn(f'aria-controls="chain-gap-{key}-method"', right)
+            self.assertIn(f'aria-controls="chain-gap--{key}-method"', right)
+            self.assertIn(f'id="chain-gap--{key}-method"', right)
             self.assertIn(f'data-theory="{key}"', right)
             self.assertIn(f'data-score="{key}"', right)
 
+    def test_visual_comparison_does_not_invent_observations(self):
+        page = subject()
+        figure = page["content"][-1]["figure"]
+        del figure["paper"]["caption"]
+        target = figure["task"]
+        del target["data"], target["coordinates"]
+        target.update(
+            evidence="visual", target={"sites": 4}, observables=["Gap"], needs="data"
+        )
+        for change in (
+            dict(data="gap.csv"), dict(plots=[]), dict(coordinates={}), dict(diagnostics={}),
+            dict(target={"measurements": 1}), dict(observables=[]),
+            dict(evidence="measurements"),
+        ):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "chain.yml"):
+                copy = deepcopy(page)
+                copy["content"][-1]["figure"]["task"].update(change)
+                validate_subject(copy, "chain.yml")
+        validate_subject(page, "chain.yml")
+        page.update(path="experiments/chain.md", urls=sources(page))
+        resolve_theories(page, self.root)
+        check_page(page)
+        work = work_queue({"chain": page})
+        item = work["chain-gap"]
+        self.assertEqual(item["evidence"], "visual")
+        self.assertEqual(item["observables"], ["Gap"])
+        self.assertEqual(item["theories"], ["a", "b"])
+        self.assertNotIn("data", item)
+        self.assertNotIn("point_file", target)
+        self.assertEqual(target["scores"], [])
+        text = paper_page(page, "https://example.org/", "https://example.org/repo", work)
+        self.assertEqual(text.count('data-choice="published"'), 1)
+        self.assertIn('href="' + page["urls"]["fig1"] + '">Original caption</a>', text)
+        self.assertEqual(text.count('class="fig-method"'), 2)
+        self.assertNotIn("fig-scores", text)
+        self.assertNotIn("Mean absolute error", text)
+
+    def test_unscored_predictions_stay_in_the_point_view(self):
+        page = subject()
+        page.update(path="experiments/chain.md", urls=sources(page))
+        target = page["content"][-1]["figure"]["task"]
+        target["target"]["measurements"] = 2
+        rows = [
+            row("a"), row("b", finding="inconclusive", reason="Missing calibration"),
+            row("a", "q", observable="Width"),
+            row("b", "q", 8, "inconclusive", observable="Width", reason="Missing calibration"),
+        ]
+        self.write(rows)
+        resolved = deepcopy(page)
+        resolve_theories(resolved, self.root)
+        task = resolved["content"][-1]["figure"]["task"]
+        self.assertEqual(task["column_notes"], {"b": "Missing calibration"})
+        data = observations(task, self.root)
+        self.assertEqual(data["groups"]["Width"][0]["predictions"]["b"]["residual"], -2)
+        text = paper_page(resolved, "https://example.org/", "https://example.org/repo", {})
+        self.assertEqual(text.count("Missing calibration"), 1)
+        self.assertIn('data-theory="b" data-label="B"', text)
+        self.assertNotIn('scope="col" data-score="b"', text)
+        rows[-1]["reason"] = "Sampling error"
+        self.write(rows)
+        resolve_theories(page, self.root)
+        self.assertFalse(target["column_notes"])
+
     def test_experimental_methods_belong_to_results(self):
+        page = subject()
+        figure = page["content"][-1]["figure"]
+        del figure["task"]
+        figure.update(calculation={"image": "a.png", "alt": "Gap A."}, result="Finite.")
+        with self.assertRaisesRegex(ValueError, "figure.task.theories"):
+            validate_subject(page, "chain.yml")
         for field in ("method", "modules", "compute", "method_label"):
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, "attach numerical"):
                 validate_subject(dict(subject(), **{field: "All methods."}), "chain.yml")
@@ -483,6 +636,10 @@ class TheoryTest(unittest.TestCase):
             resolve_theories(deepcopy(page), self.root)
         (self.root / "example.py").touch()
         implementation["code"]["Solver"] = "example.py"
+        page["content"][-1]["figure"]["task"]["resources"] = {"Input": "missing.csv"}
+        with self.assertRaisesRegex(ValueError, "invalid resource file"):
+            resolve_theories(deepcopy(page), self.root)
+        (self.root / "missing.csv").touch()
         resolve_theories(page, self.root)
 
     def test_task_schema(self):
@@ -495,6 +652,8 @@ class TheoryTest(unittest.TestCase):
             dict(needs="unknown"),
             dict(plots=[dict(axes=[])]),
             dict(plots=[dict(axes=["x", "y", "z"])]),
+            dict(plots=[dict(axes=["x", "y"], cell_size=[0, 0.1])]),
+            dict(diagnostics={"drift": dict(source="invalid", label="Drift")}),
             dict(theories={"a": dict(task("a")["theories"]["a"], coverage="full")}),
         ):
             with (
