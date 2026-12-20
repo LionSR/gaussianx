@@ -161,8 +161,6 @@ def write_arrays(
         import xarray as xr
 
         dims = {} if dims is None else dims
-        if unknown := set(dims) - set(dataset):
-            raise ValueError(f"dims names no array: {sorted(unknown)}")
         dataset = xr.Dataset({name: (tuple(dims.get(name, ())), np.asarray(value)) for name, value in dataset.items()})
     elif dims is not None:
         raise ValueError("dims applies to a mapping of arrays; a Dataset names its own dimensions.")
