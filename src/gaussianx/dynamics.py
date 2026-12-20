@@ -18,6 +18,7 @@ import numpy as np
 from jax import Array
 
 from .geometry.phase import needs_retraction
+from .results import SolveResult
 
 
 def singlet_covariance(q: Array) -> tuple[Array, Array]:
@@ -567,11 +568,87 @@ def tridiagonal_pade_evolve(
     return jax.lax.fori_loop(0, n_steps, step, psi)
 
 
+def evolve_until_stationary(
+    advance,
+    state0,
+    observe,
+    *,
+    step_dt: float = 1.0,
+    t_init: float = 0.0,
+    tol: float = 1e-5,
+    max_time: float = 60.0,
+) -> SolveResult:
+    r"""Advance a state with `advance(state, dt)` until `observe(state)` settles within `tol`.
+
+    Designed for host-side open-system or external master-equation propagators (such as
+    QuTiP `mesolve` when direct steady-state solves exceed memory or time limits) where
+    each call advances a Python state object over one time interval. After an optional
+    initial burn-in `t_init`, takes intervals of at most `step_dt` until the observable
+    change per `step_dt` interval satisfies
+    $(\mathrm{step\_dt}/\mathrm{d}t)\max\lvert \mathrm{observe}(s_k) - \mathrm{observe}(s_{k-1})\rvert < \mathrm{tol}$
+    or the elapsed time reaches `max_time`.
+
+    Returns a :class:`~gaussianx.results.SolveResult` with `value = (state, obs)`,
+    `residual` equal to the final scaled observable change, `steps` equal to the number of
+    post-burn-in intervals, `converged = (residual < tol)`, `objective = None`, and
+    `aux = {"time": elapsed}`.
+    """
+    step_dt = float(step_dt)
+    t_init = float(t_init)
+    tol = float(tol)
+    max_time = float(max_time)
+    if step_dt <= 0.0:
+        raise ValueError(f"step_dt must be positive, got {step_dt}.")
+    if t_init < 0.0:
+        raise ValueError(f"t_init must be non-negative, got {t_init}.")
+    if max_time <= t_init:
+        raise ValueError(f"max_time ({max_time}) must exceed t_init ({t_init}).")
+    if tol <= 0.0:
+        raise ValueError(f"tol must be positive, got {tol}.")
+
+    state = advance(state0, t_init) if t_init > 0.0 else state0
+    t = t_init
+    obs = observe(state)
+    steps = 0
+    change = math.inf
+    while t < max_time:
+        dt = min(step_dt, max_time - t)
+        if dt <= 0.0:
+            break
+        state = advance(state, dt)
+        t += dt
+        steps += 1
+        new = observe(state)
+        diff_leaves = jax.tree.leaves(
+            jax.tree.map(lambda a, b: np.abs(np.asarray(a) - np.asarray(b)), new, obs)
+        )
+        if not all(bool(np.all(np.isfinite(np.asarray(x)))) for x in jax.tree.leaves(new)):
+            raw_change = math.nan
+        elif diff_leaves:
+            leaf_max = np.asarray([float(np.max(d)) if d.size else 0.0 for d in diff_leaves], dtype=np.float64)
+            raw_change = float(np.max(leaf_max))
+        else:
+            raw_change = 0.0
+        change = raw_change * (step_dt / dt)
+        obs = new
+        if change < tol:
+            break
+    return SolveResult(
+        value=(state, obs),
+        residual=change,
+        steps=steps,
+        converged=bool(change < tol and math.isfinite(change)),
+        objective=None,
+        aux={"time": t},
+    )
+
+
 __all__ = [
     "GL4Coeffs",
     "GL4_COEFFS",
     "STEPPERS",
     "diffeqsolve",
+    "evolve_until_stationary",
     "fixed_point_step",
     "gl4_step",
     "gl4_step_t",
