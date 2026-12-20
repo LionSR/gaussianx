@@ -1,6 +1,5 @@
 ---
 import type { Page } from "../lib/catalog.ts";
-import { repo } from "../lib/files.ts";
 import { markup } from "../lib/markup.ts";
 import Method from "./Method.astro";
 
@@ -36,11 +35,7 @@ function setups(key: string) {
             {uses.map((task, i) => (
               <>
                 {i > 0 && " · "}
-                <a
-                  id={task.id + "--" + key + "-method"}
-                  href={"#" + task.anchor}
-                  set:html={markup(titles.get(task.anchor)!, page, true)}
-                />
+                <Fragment set:html={markup(titles.get(task.anchor)!, page, true)} />
               </>
             ))}
           </p>
@@ -53,15 +48,6 @@ function setups(key: string) {
               <Fragment set:html={md(d.body)} />
             </>
           ))}
-          {uses
-            .filter((t) => t.evidence === "visual")
-            .map((task) => (
-              <span class="fig-code">
-                {Object.entries(task.resources ?? {}).map(([label, file]) => (
-                  <a href={repo + "/blob/main/benchmarks/" + file}>{label}</a>
-                ))}
-              </span>
-            ))}
         </section>
       );
     })}

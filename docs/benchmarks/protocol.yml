@@ -1,7 +1,7 @@
 title: Reproduction protocol
 
 intro: |-
-  Standards for reproducing published results, comparing methods against theory or experiment, and auditing benchmark records. Before starting new work, check the [queue](queue.md), [open pull requests](https://github.com/LionSR/gaussianx/pulls), and saved data.
+  Standards for reproducing published theory results and auditing benchmark records.
 
 philosophy:
   title: Principles

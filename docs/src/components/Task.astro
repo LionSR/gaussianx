@@ -122,7 +122,7 @@ const open = t.status === "open";
     <>
       <Fragment set:html={markup(protocol.needs[t.needs].evidence, page)} />
       <div class="queue-contribute" data-key={id} data-pagefind-ignore>
-        <div class="queue-actions toolbar" data-search-exclude="true">
+        <div class="queue-actions toolbar">
           <a class="queue-primary button" href={discussion(id, t)}>
             {t.issue ? "Join discussion #" + t.issue : "Report a finding on GitHub"}
           </a>
@@ -135,12 +135,9 @@ const open = t.status === "open";
           >
             Prepare a pull request
           </button>
-          <noscript>
-            <a href={repo + "/tree/main/benchmarks/contributions"}>Contribute a file</a>
-          </noscript>
         </div>
         <div id={"submit-" + id} hidden></div>
-        <details class="queue-assistant" data-search-exclude="true">
+        <details class="queue-assistant">
           <summary>Use a coding assistant</summary>
           <button type="button" data-copy-prompt hidden>
             Copy prompt
@@ -148,7 +145,6 @@ const open = t.status === "open";
           <span role="status" class="queue-feedback"></span>
           <textarea
             readonly
-            data-search-exclude="true"
             class="queue-prompt"
             id={"prompt-" + id}
             aria-label={"Prompt for " + id}

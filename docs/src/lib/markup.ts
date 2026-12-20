@@ -10,15 +10,8 @@ import { published, repo, required } from "./files.ts";
 import { escape, renderMath } from "./math.ts";
 
 export { escape };
-export const base = import.meta.env.BASE_URL;
+const base = import.meta.env.BASE_URL;
 export const url = (route: string) => base + route.replace(/^\/+/, "");
-const icons = import.meta.glob("../icons/*.svg", {
-  query: "?raw",
-  import: "default",
-  eager: true,
-}) as Record<string, string>;
-export const icon = (name: string) =>
-  required(icons[`../icons/${name}.svg`], `Missing illustration ${name}`);
 export const slug = (s: string) =>
   s
     .normalize("NFKD")
@@ -91,7 +84,7 @@ export function highlight(code: string, lang = "python") {
 }
 
 export function enhanceFigures(html: string) {
-  return html.replace(/<figure class="doc-figure">[\s\S]*?<\/figure>/g, (figure) =>
+  return html.replace(/<figure\b[^>]*class="doc-figure"[^>]*>[\s\S]*?<\/figure>/g, (figure) =>
     figure.replace(/<img [^>]*src="([^"]+)\.svg"[^>]*>/g, (image, stem) => {
       const compact = stem + ".compact.svg";
       if (!stem.startsWith(base) || !existsSync(compact.slice(base.length))) return image;
