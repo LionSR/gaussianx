@@ -2,6 +2,7 @@
 import type { Figure } from "../lib/schema.ts";
 import { visible, type Page } from "../lib/catalog.ts";
 import { markup, url } from "../lib/markup.ts";
+import Scores from "./Scores.astro";
 import Tags from "./Tags.astro";
 interface Props {
   page: Page;
@@ -12,8 +13,8 @@ const { page, figure, id } = Astro.props;
 const { paper, calculation } = figure;
 const task = figure.task ? page.experiments.get(figure.task.id) : undefined;
 const row = paper ? page.byRef[paper.ref] : undefined;
-const codes = row ? visible(page.codes(row), "figure") : [];
-const scope = page.scope_note ? page.summary() : [];
+const caveat = calculation && row && visible(page.codes(row), "figure").length ? row : undefined;
+const limits = caveat ? page.limits(caveat) : [];
 const md = (s: string) => markup(s, page);
 const image = (name: string) => url("assets/benchmarks/" + name);
 const methods = Object.entries(task?.theories ?? {}).map(([key, result]) => ({
@@ -24,7 +25,7 @@ const methods = Object.entries(task?.theories ?? {}).map(([key, result]) => ({
 ---
 
 <div class="fig-pair" data-task={task?.id} id={id}>
-  <div class:list={["fig-pair-grid", "not-content", { single: !task && (!calculation || !paper) }]}>
+  <div class="fig-pair-grid not-content">
     {paper && (
       <div
         class="fig-pane"
@@ -53,18 +54,7 @@ const methods = Object.entries(task?.theories ?? {}).map(([key, result]) => ({
     )}
     {calculation && (
       <div class="fig-pane">
-        <div class="fig-pane-label repro">
-          GaussianX{calculation.label && " · " + calculation.label}
-          {row && codes.length > 0 && (
-            <>
-              <Tags
-                codes={codes.filter((code) => !scope.includes(code))}
-                limits={page.limits(row)}
-              />
-              {row.detail && <span set:html={markup(row.detail, page, true)} />}
-            </>
-          )}
-        </div>
+        <div class="fig-pane-label">GaussianX{calculation.label && " · " + calculation.label}</div>
         <div class="fig-pane-canvas">
           <a href={image(calculation.image)}>
             <img loading="lazy" src={image(calculation.image)} alt={calculation.alt} />
@@ -75,7 +65,7 @@ const methods = Object.entries(task?.theories ?? {}).map(([key, result]) => ({
     {task &&
       methods.map(({ key, result, theory }) => (
         <div class="fig-pane" data-choice={key} data-label={theory.label}>
-          <div class="fig-pane-label repro">
+          <div class="fig-pane-label">
             {theory.label}
             <a
               href={"#" + task.id + "--" + key + "-method"}
@@ -94,5 +84,13 @@ const methods = Object.entries(task?.theories ?? {}).map(([key, result]) => ({
       ))}
   </div>
   {calculation && <div class="fig-pair-caption" set:html={md(figure.result!)} />}
+  {(caveat?.detail || limits.length > 0) && (
+    <p class="bench-meta">
+      {caveat?.detail && <Fragment set:html={markup(caveat.detail, page, true)} />}
+      {caveat?.detail && limits.length > 0 && " · "}
+      <Tags limits={limits} />
+    </p>
+  )}
   {paper?.caption && !calculation && !task && <Fragment set:html={md(paper.caption)} />}
 </div>
+{task?.evidence === "measurements" && <Scores theories={page.theories!} task={task} />}

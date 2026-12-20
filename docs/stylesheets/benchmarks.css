@@ -1,4 +1,3 @@
-/* The same vocabulary colours the ledger, filters and notes. */
 .tone-neutral {
   --tone: var(--muted);
 }

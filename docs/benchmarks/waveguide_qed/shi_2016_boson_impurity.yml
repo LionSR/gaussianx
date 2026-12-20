@@ -19,26 +19,10 @@ papers:
       fig3: S4.F3
       fig4: S4.F4
       table1: S4.T1
-method_label: Shi et al. (2016) · Method and code
 
 citation: |-
   T. Shi, Y.-H. Wu, A. González-Tudela, and J. I. Cirac, *Bound states in boson impurity models*, Phys. Rev. X **6**, 021027 (2016), [arXiv:1512.07238](https://arxiv.org/abs/1512.07238).
 
-method: |-
-  A two-level impurity with detuning $\Delta$ exchanges excitations at rate $\Omega$ with one site of a tight-binding chain, $\varepsilon_k = 2J(1-\cos k)$:
-
-  $$H = \Delta\,\lvert e\rangle\langle e\rvert + \sum_k \varepsilon_k a_k^\dagger a_k + \Omega\left(a_0^\dagger\,\lvert g\rangle\langle e\rvert + \mathrm{h.c.}\right).$$
-
-  The number of excitations $N$ is conserved. Shi et al. show that a bound state lies below the band for every $N$, and that two bath modes $A$, $B$ and three amplitudes describe it:
-
-  $$\lvert B_N\rangle = \alpha A^{\dagger N-1}\lvert e\rangle + \left[\beta A^{\dagger N} + \gamma A^{\dagger N-1} B^\dagger\right]\lvert g\rangle .$$
-
-  The lines are this ansatz on the infinite chain, as in the paper, minimized over the two pole energies of the modes and their mixing angle. The paper's markers are DMRG on 1000 bath sites. Here the markers are exact results on finite open chains: the two-excitation T-matrix equation on 1001 sites, the three-excitation determinant where its root is isolated, and Lanczos diagonalization of the $N$-excitation sector on a chain of half-width $10\,\xi_{\mathrm{g}}$ otherwise.
-
-modules: |-
-  `gaussianx.models.boson_impurity_bound`, `gaussianx.fock.boson_sector_matvec`, `gaussianx.minimizers.lbfgs_screened`, `gaussianx.geometry.krylov` · **Benchmark script:** [reproduce_1512_07238.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/boson_impurity_bound/reproduce_1512_07238.py)
-compute: |-
-  Ansatz lines and figures on a laptop CPU (`29 s` and `3 s`). Exact markers up to $5\times10^6$ states in six cluster CPU jobs of 4 cores each (about 1.4 used), 2.4 hours in total. The 19 larger sectors on one V100 GPU each, 31 s to 3.3 hours per point and 5.4 GPU-hours in total; the largest took 3.3 hours because Lanczos needs more restarts as the gap closes at weak coupling. The Lanczos product is matrix-free (`fock.boson_sector_matvec`) and bound by memory bandwidth: for $N=4$ on 185 sites it takes 5.0 ms on a V100, against 280 ms with stored matrix elements on 8 CPU cores, and it holds about $5N$ bytes per state in place of about $70N$. JAX's `lobpcg_standard` returned NaN on the same sector and is not used.
 measurements:
   n3-below:
     metric: marker-coupling
@@ -124,7 +108,23 @@ notes:
 
       Lanczos residual norms $\lVert H\psi-E\psi\rVert$ are below $10^{-10}J$ at 171 of the 172 stored markers and $1.7\times10^{-10}J$ at the last ($N=3$, $\Delta=-0.2J$, $\Omega=0.05J$). The first two items and the limits are tested in `test/variational/test_boson_impurity_bound.py`. The 281-site and chain-length comparisons were run for this page.
 
-content:
+methods:
+  - name: Shi et al. (2016) · Method and code
+    settings: |-
+      A two-level impurity with detuning $\Delta$ exchanges excitations at rate $\Omega$ with one site of a tight-binding chain, $\varepsilon_k = 2J(1-\cos k)$:
+
+      $$H = \Delta\,\lvert e\rangle\langle e\rvert + \sum_k \varepsilon_k a_k^\dagger a_k + \Omega\left(a_0^\dagger\,\lvert g\rangle\langle e\rvert + \mathrm{h.c.}\right).$$
+
+      The number of excitations $N$ is conserved. Shi et al. show that a bound state lies below the band for every $N$, and that two bath modes $A$, $B$ and three amplitudes describe it:
+
+      $$\lvert B_N\rangle = \alpha A^{\dagger N-1}\lvert e\rangle + \left[\beta A^{\dagger N} + \gamma A^{\dagger N-1} B^\dagger\right]\lvert g\rangle .$$
+
+      The lines are this ansatz on the infinite chain, as in the paper, minimized over the two pole energies of the modes and their mixing angle. The paper's markers are DMRG on 1000 bath sites. Here the markers are exact results on finite open chains: the two-excitation T-matrix equation on 1001 sites, the three-excitation determinant where its root is isolated, and Lanczos diagonalization of the $N$-excitation sector on a chain of half-width $10\,\xi_{\mathrm{g}}$ otherwise.
+    modules: |-
+      `gaussianx.models.boson_impurity_bound`, `gaussianx.fock.boson_sector_matvec`, `gaussianx.minimizers.lbfgs_screened`, `gaussianx.geometry.krylov` · **Benchmark script:** [reproduce_1512_07238.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/boson_impurity_bound/reproduce_1512_07238.py)
+    compute: |-
+      Ansatz lines and figures on a laptop CPU (`29 s` and `3 s`). Exact markers up to $5\times10^6$ states in six cluster CPU jobs of 4 cores each (about 1.4 used), 2.4 hours in total. The 19 larger sectors on one V100 GPU each, 31 s to 3.3 hours per point and 5.4 GPU-hours in total; the largest took 3.3 hours because Lanczos needs more restarts as the gap closes at weak coupling. The Lanczos product is matrix-free (`fock.boson_sector_matvec`) and bound by memory bandwidth: for $N=4$ on 185 sites it takes 5.0 ms on a V100, against 280 ms with stored matrix elements on 8 CPU cores, and it holds about $5N$ bytes per state in place of about $70N$. JAX's `lobpcg_standard` returned NaN on the same sector and is not used.
+
   - ledger:
       rows:
         - refs: [fig1]
@@ -150,6 +150,7 @@ content:
           tags: [compared]
           detail: Exponents checked. One printed prefactor differs.
 
+results:
   - divider: true
 
   - section: Fig. 2 — Binding energy on three detuning paths

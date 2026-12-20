@@ -36,21 +36,9 @@ papers:
       fig17: page=26
       tablei: page=22
       tableiii: page=37
-method_label: Bourassa et al. (2021) · Method and code
 
 citation: |-
   J. E. Bourassa, N. Quesada, I. Tzitrin, A. Száva, T. Isacsson, J. Izaac, K. K. Sabapathy, G. Dauphinais, and I. Dhand, *Fast simulation of bosonic qubits via Gaussian functions in phase space*, PRX Quantum **2**, 040315 (2021), [arXiv:2103.05530](https://arxiv.org/abs/2103.05530).
-
-method: |-
-  `gaussianx.gaussian.wigner` covers every numerical figure and table in [arXiv:2103.05530](https://arxiv.org/abs/2103.05530). The cache is in `benchmarks/lcgs_boson/data_2103/`.
-
-  Finite-energy Gottesman–Kitaev–Preskill (GKP), Schrödinger cat and photon-added Fock states admit exact or controlled expansions with real or complex centers. Gaussian completely positive trace-preserving (CPTP) maps update the weights, means and covariances. Conditional homodyne measurements reweight each peak. Algorithm 1 rejection sampling and teleported non-Clifford gates use the same representation.
-
-modules: |-
-  `gaussianx.gaussian.wigner` (`wigner_eval`, `gaussian_cptp_channel`, `squeezed_covariance_blocks`, `pair_overlap_dense`), QuTiP (`wigner`) · **Benchmark script:** [reproduce_2103_05530.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_boson/reproduce_2103_05530.py)
-
-compute: |-
-  Single CPU workstation (float64, 2 CPU threads) · 1–3 mode LCG Wigner maps, Gaussian CPTP channels, 2,000-shot Algorithm 1 homodyne rejection sampling, and 50-cutoff Fock comparisons (cached under `data_2103/`; pass `--cluster` for higher-statistics/finer-grid sweeps).
 
 notes:
   - id: note-use-the-listed-values-as-detector-efficiencies-in-figs-1213-and-table-i
@@ -137,7 +125,17 @@ notes:
         body: |-
           Our Figs. 16 and 17 use the complementary Pauli-$Y$ parity to match the published $\sin^2(\pi/8)$ convention. We note this parity swap relative to Table I and Fig. 13.
 
-content:
+methods:
+  - name: Bourassa et al. (2021) · Method and code
+    settings: |-
+      `gaussianx.gaussian.wigner` covers every numerical figure and table in [arXiv:2103.05530](https://arxiv.org/abs/2103.05530). The cache is in `benchmarks/lcgs_boson/data_2103/`.
+
+      Finite-energy Gottesman–Kitaev–Preskill (GKP), Schrödinger cat and photon-added Fock states admit exact or controlled expansions with real or complex centers. Gaussian completely positive trace-preserving (CPTP) maps update the weights, means and covariances. Conditional homodyne measurements reweight each peak. Algorithm 1 rejection sampling and teleported non-Clifford gates use the same representation.
+    modules: |-
+      `gaussianx.gaussian.wigner` (`wigner_eval`, `gaussian_cptp_channel`, `squeezed_covariance_blocks`, `pair_overlap_dense`), QuTiP (`wigner`) · **Benchmark script:** [reproduce_2103_05530.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_boson/reproduce_2103_05530.py)
+    compute: |-
+      Single CPU workstation (float64, 2 CPU threads) · 1–3 mode LCG Wigner maps, Gaussian CPTP channels, 2,000-shot Algorithm 1 homodyne rejection sampling, and 50-cutoff Fock comparisons (cached under `data_2103/`; pass `--cluster` for higher-statistics/finer-grid sweeps).
+
   - section: What was checked
     id: coverage-ledger
 
@@ -256,6 +254,7 @@ content:
           tags: [reference]
           detail: Formula table
 
+results:
   - section: Table I — GKP Phase-Gate Pauli-$Y$ Readout Probabilities
 
   - text: |-

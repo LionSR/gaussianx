@@ -30,21 +30,9 @@ papers:
       fig6: S7.F6
       fig7: S8.F7
       fig8: S8.F8
-method_label: Tosca et al. (2025) · Method and code
 
 citation: |-
   J. Tosca, F. Carnazza, L. Giacomelli, and C. Ciuti, *Variational multi-Gaussian phase-space bosonic dynamics via automatic differentiation*, [arXiv:2507.14076](https://arxiv.org/abs/2507.14076).
-
-method: |-
-  The Wigner phase-space Lindblad AD-TDVP solver covers all six numerical figures in [arXiv:2507.14076](https://arxiv.org/abs/2507.14076) using `gaussianx.gaussian.wigner`, `gaussianx.vqs.WignerGaussianSum` and `gaussianx.models.wigner_vmg`.
-
-  The solver computes the Gaussian geometric tensor $T$ and Lindblad force vector $\mathbf{V}$ analytically from parity-even Gaussian pairs with complex centers, without Fock truncation or Monte Carlo sampling. Trace-retracted RK4 supports block-diagonal squeezed covariances (`cov_kind="squeezed_cartesian"`) and full multimode Cholesky covariances (`cov_kind="cholesky"`).
-
-modules: |-
-  `gaussianx.gaussian.wigner` (`pair_overlap_block`, `pair_overlap_dense`, `liouvillian_pair_holomorphic_block`, `liouvillian_pair_holomorphic_dense`, `squeezed_covariance_cartesian`, `cholesky_covariance`, `wigner_eval`, `wigner_observables`), `gaussianx.vqs.wigner_sum` (`WignerGaussianSum`), `gaussianx.models.wigner_vmg` (`KerrLatticeSpec`, `evolve_wigner_vmg`), QuTiP for the exact master equation · **Benchmark script:** [reproduce_2507_14076.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_boson/reproduce_2507_14076.py)
-
-compute: |-
-  Single CPU workstation (float64, 4 CPU threads) · local Wigner VMG AD-TDVP across 1-mode Kerr cats, 3-mode nonlocal ring ($N_G = 12$ + 286-dim Fock ED), and 2D Bose–Hubbard $L = 2, 3, 4$ ($M \le 16, N_G = 8$) · pass `--cluster` on GPU for $L = 5\text{–}12$ ($M \le 144, N_G = 16$) and $N_G = 128$.
 
 measurements:
   ring: { metric: gaussians, local: 12, paper: 128 }
@@ -117,7 +105,17 @@ notes:
         body: |-
           Pass `--cluster` to [reproduce_2507_14076.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_boson/reproduce_2507_14076.py) on GPU hardware to run $L = 5\text{–}12$ ($N_G = 16$) and the $N_G = 128$ nonlocal ring.
 
-content:
+methods:
+  - name: Tosca et al. (2025) · Method and code
+    settings: |-
+      The Wigner phase-space Lindblad AD-TDVP solver covers all six numerical figures in [arXiv:2507.14076](https://arxiv.org/abs/2507.14076) using `gaussianx.gaussian.wigner`, `gaussianx.vqs.WignerGaussianSum` and `gaussianx.models.wigner_vmg`.
+
+      The solver computes the Gaussian geometric tensor $T$ and Lindblad force vector $\mathbf{V}$ analytically from parity-even Gaussian pairs with complex centers, without Fock truncation or Monte Carlo sampling. Trace-retracted RK4 supports block-diagonal squeezed covariances (`cov_kind="squeezed_cartesian"`) and full multimode Cholesky covariances (`cov_kind="cholesky"`).
+    modules: |-
+      `gaussianx.gaussian.wigner` (`pair_overlap_block`, `pair_overlap_dense`, `liouvillian_pair_holomorphic_block`, `liouvillian_pair_holomorphic_dense`, `squeezed_covariance_cartesian`, `cholesky_covariance`, `wigner_eval`, `wigner_observables`), `gaussianx.vqs.wigner_sum` (`WignerGaussianSum`), `gaussianx.models.wigner_vmg` (`KerrLatticeSpec`, `evolve_wigner_vmg`), QuTiP for the exact master equation · **Benchmark script:** [reproduce_2507_14076.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_boson/reproduce_2507_14076.py)
+    compute: |-
+      Single CPU workstation (float64, 4 CPU threads) · local Wigner VMG AD-TDVP across 1-mode Kerr cats, 3-mode nonlocal ring ($N_G = 12$ + 286-dim Fock ED), and 2D Bose–Hubbard $L = 2, 3, 4$ ($M \le 16, N_G = 8$) · pass `--cluster` on GPU for $L = 5\text{–}12$ ($M \le 144, N_G = 16$) and $N_G = 128$.
+
   - ledger:
       rows:
         - id: coverage-1-1
@@ -154,6 +152,7 @@ content:
           tags: [partial]
           limits: [side]
 
+results:
   - text: |-
       This page compares all 6 numerical figures of Tosca, Carnazza, Giacomelli, and Ciuti ([arXiv:2507.14076](https://arxiv.org/abs/2507.14076)) using `gaussianx`'s Wigner phase-space Lindblad AD-TDVP solver (`gaussianx.gaussian.wigner`, `gaussianx.vqs.WignerGaussianSum`, `gaussianx.models.wigner_vmg`). The solver computes the Gaussian geometric tensor $T$ and Lindblad force vector $\mathbf{V}$ analytically from complex-centered parity-even Gaussian pairs. It needs neither Fock truncation nor Monte Carlo sampling. It supports block-diagonal squeezed covariances (`cov_kind="squeezed_cartesian"`) and full multi-mode Cholesky covariances (`cov_kind="cholesky"`), integrated with trace-retracted RK4.
 

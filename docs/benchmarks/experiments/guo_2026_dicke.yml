@@ -107,7 +107,7 @@ notes:
       - file: benchmarks/nonuniform_dicke/checks.csv
     body: |-
       The [paper][field] gives 90 Hz, but the three-cluster filenames contain a field label of 0.17. If that denotes twice the Pauli coefficient in kHz, it implies 85 Hz. At 85 Hz the two-cluster RMS difference from the archived theory improves from 0.084 to 0.066 for $-y$ but worsens from 0.047 to 0.057 for $-x$. This does not resolve the convention.
-content:
+methods:
   - ledger:
       rows:
         - refs: [fig1(c–f)]
@@ -119,6 +119,8 @@ content:
         - refs: [fig8]
           description: One, two and three groups and two M=60 phase assumptions
           tags: [partial, method]
+
+results:
   - text: |-
       $M$ counts spin groups. At $M=60$ each ion has its own coupling. The initial view uses the three published phase means.
   - section: Magnetization and cumulative means · Fig. 1(c–f)

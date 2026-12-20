@@ -40,21 +40,9 @@ papers:
       seciiia: S3.SS1
       tablei: S3.T1
       tableii: S3.T2
-method_label: Jiang & Shi (2026) · Method and code
 
 citation: |-
   S. Jiang and T. Shi, *Scalable Simulation of Strongly Correlated Electron-Phonon Systems via Non-Gaussian Matrix Product States*, [arXiv:2607.08176](https://arxiv.org/abs/2607.08176) (2026).
-
-method: |-
-  The solvers work in real space (`gaussianx.models.ngsed.solve_ngsmps_realspace_ground`) or, for translation-invariant systems, in momentum space (`solve_ngsed_ground`). The [gallery script](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176_gallery.py) uses `gaussianx.ed.QuSpinEDBackend` ($D \to \infty$ for the electrons) on small chains, cylinders, ladders and tori; the stored data were computed with the sector solver that it replaced and were not regenerated. The [matrix product state driver](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176.py) uses `quimb` DMRG2/TDVP through `gaussianx.tn`.
-
-  The gallery option `--cluster` selects `gaussianx.tn.QuimbMPSBackend` for the published $L = 80\text{–}120$ chains, $48 \times 4$ and $48 \times 3$ cylinders, and $4 \times 4$ torus.
-
-modules: |-
-  `gaussianx.models.ngsed` (`solve_ngsmps_realspace_ground`, `solve_ngsed_ground`), `gaussianx.ed.QuSpinEDBackend`, `gaussianx.tn.QuimbMPSBackend`, `gaussianx.transformations.WeylLangFirsov`, `gaussianx.vqs.BosonGaussian` · **Benchmark scripts:** [reproduce_2607_08176_gallery.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176_gallery.py) (11 figures & 2 tables) and [reproduce_2607_08176.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176.py) (`quimb` DMRG2/TDVP driver) · **Companion NGSED benchmark:** [Wang et al. (2020/2021) — arXiv:1910.01792 & 2101.03495](wang_2020_ngsed.md)
-
-compute: |-
-  Single CPU workstation (float64) · ~14 min for all 11 gallery figures and 2 tables (exact diagonalization with the sector solver that `QuSpinEDBackend` replaced, $N \le 12$) · ~31 min (`reproduce_2607_08176.py`) and ~41 min (`run_ngsmps.py`) for `QuimbMPSBackend` DMRG2 suites ($L \le 16$, $2 \times 6$, $\chi \le 192$) · pass `--cluster` for HPC-scale cylinders.
 
 measurements:
   chains: { metric: sites, local: 8 and 10 }
@@ -153,7 +141,17 @@ notes:
     next_check: |-
       Store $W_x$ and plot $V_{ij}$ in a canonical gauge (for example zero row mean of $W_x - W_{\mathrm{LF}}$) beside the spread over gauges, or show that the compared quantities do not depend on $c_l$.
 
-content:
+methods:
+  - name: Jiang & Shi (2026) · Method and code
+    settings: |-
+      The solvers work in real space (`gaussianx.models.ngsed.solve_ngsmps_realspace_ground`) or, for translation-invariant systems, in momentum space (`solve_ngsed_ground`). The [gallery script](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176_gallery.py) uses `gaussianx.ed.QuSpinEDBackend` ($D \to \infty$ for the electrons) on small chains, cylinders, ladders and tori; the stored data were computed with the sector solver that it replaced and were not regenerated. The [matrix product state driver](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176.py) uses `quimb` DMRG2/TDVP through `gaussianx.tn`.
+
+      The gallery option `--cluster` selects `gaussianx.tn.QuimbMPSBackend` for the published $L = 80\text{–}120$ chains, $48 \times 4$ and $48 \times 3$ cylinders, and $4 \times 4$ torus.
+    modules: |-
+      `gaussianx.models.ngsed` (`solve_ngsmps_realspace_ground`, `solve_ngsed_ground`), `gaussianx.ed.QuSpinEDBackend`, `gaussianx.tn.QuimbMPSBackend`, `gaussianx.transformations.WeylLangFirsov`, `gaussianx.vqs.BosonGaussian` · **Benchmark scripts:** [reproduce_2607_08176_gallery.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176_gallery.py) (11 figures & 2 tables) and [reproduce_2607_08176.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176.py) (`quimb` DMRG2/TDVP driver) · **Companion NGSED benchmark:** [Wang et al. (2020/2021) — arXiv:1910.01792 & 2101.03495](wang_2020_ngsed.md)
+    compute: |-
+      Single CPU workstation (float64) · ~14 min for all 11 gallery figures and 2 tables (exact diagonalization with the sector solver that `QuSpinEDBackend` replaced, $N \le 12$) · ~31 min (`reproduce_2607_08176.py`) and ~41 min (`run_ngsmps.py`) for `QuimbMPSBackend` DMRG2 suites ($L \le 16$, $2 \times 6$, $\chi \le 192$) · pass `--cluster` for HPC-scale cylinders.
+
   - ledger:
       guide: Figures and tables
       rows:
@@ -222,6 +220,7 @@ content:
   - text: |-
       The comparison uses the real-space NGS solver (`gaussianx.models.ngsed.solve_ngsmps_realspace_ground`) and the translation-invariant momentum-space solver (`solve_ngsed_ground`). Locally, [`benchmarks/ngsmps/reproduce_2607_08176_gallery.py`](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176_gallery.py) uses `QuSpinEDBackend` (exact $D \to \infty$ electrons) on small chains, cylinders, ladders, and tori, while [`benchmarks/ngsmps/reproduce_2607_08176.py`](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176.py) runs the thin `quimb` DMRG2/TDVP bridge (`gaussianx.tn`). Passing `--cluster` to the gallery script runs `gaussianx.tn.QuimbMPSBackend` at the published sizes: $L = 80\text{–}120$ chains, $48 \times 4$ and $48 \times 3$ cylinders, and $4 \times 4$ torus.
 
+results:
   - divider: true
 
   - section: arXiv:2607.08176 Fig. 1 — 1D Nearest-Neighbor Attraction $|V_{\mathrm{nn}}/t|$ and Phase Separation

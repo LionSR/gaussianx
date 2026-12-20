@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { globSync } from "node:fs";
-import { catalog, pageModel } from "./lib/catalog.ts";
+import { catalog, pageModel, visible } from "./lib/catalog.ts";
 import { subject, type Subject } from "./lib/schema.ts";
 import { buildQueue } from "./lib/tasks.ts";
 import { discussion, prompt, subjectURL } from "./lib/contribution.ts";
@@ -24,14 +24,15 @@ function comparison(label: string, tags: string[]): Subject {
         coverage: "Fig. 1",
       },
     ],
-    content: [{ ledger: { rows: [{ refs: ["fig1(a)"], tags }] } }],
+    methods: [],
+    results: [{ ledger: { rows: [{ refs: ["fig1(a)"], tags }] } }],
   };
 }
 
 test("a published reference does not change the coverage of a calculated curve", async () => {
   for (const label of ["full", "calculated"]) {
     const page = await pageModel(comparison(label, ["matched", "published"]), "test");
-    assert.deepEqual(page.summary(), [label]);
+    assert.deepEqual(visible(page.papers[0].tags, "papers"), [label]);
     await assert.rejects(pageModel(comparison(label, ["partial", "published"]), "test"), /partial/);
     await assert.rejects(pageModel(comparison(label, ["reference"]), "test"), /missing/);
   }
@@ -41,9 +42,20 @@ test("a published reference does not change the coverage of a calculated curve",
     await assert.rejects(pageModel(comparison("partial", [tag, "published"]), "test"), /beside/);
 });
 
+test("a ledger in Methods still determines which results were calculated", async () => {
+  const data = comparison("calculated", ["compared", "published"]);
+  const [ledger] = data.results;
+  data.results = [];
+  data.methods = [{ name: "Variational energy" }, ledger];
+  const page = await pageModel(data, "test");
+  assert.equal(page.rows.length, 1);
+  ledger.ledger!.rows[0].tags = ["partial"];
+  await assert.rejects(pageModel(data, "test"), /partial/);
+});
+
 test("a panel belongs to its paper, even when two papers share a page", async () => {
   const data = comparison("partial", ["partial"]);
-  const rows = data.content[0].ledger!.rows;
+  const rows = data.results[0].ledger!.rows;
   data.papers.push({
     ...data.papers[0],
     arxiv: "1234.0002v2",
@@ -51,7 +63,11 @@ test("a panel belongs to its paper, even when two papers share a page", async ()
     references: { fig2: "F2" },
   });
   rows.push({ refs: ["fig2(b)"], tags: ["compared"] });
-  assert.deepEqual((await pageModel(data, "test")).summary(), []);
+  const page = await pageModel(data, "test");
+  assert.deepEqual(
+    page.papers.map((p) => visible(p.tags, "papers")),
+    [["partial"], ["calculated"]],
+  );
   rows.push({ tags: ["partial"] });
   await assert.rejects(pageModel(data, "test"), /needs a paper reference/);
 });

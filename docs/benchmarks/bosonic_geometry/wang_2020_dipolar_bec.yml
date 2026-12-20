@@ -24,17 +24,10 @@ papers:
       fig4: S0.F4
       fig5: S0.F5
       fig6: S0.F6
-method_label: Wang, Guo, Yi & Shi (2020) · Method and code
 
 citation: |-
   Y. Wang, L. Guo, S. Yi, and T. Shi, *Theory for self-bound states of dipolar Bose–Einstein condensates*, Phys. Rev. Research **2**, 043074 (2020), [arXiv:2002.11298](https://arxiv.org/abs/2002.11298).
 
-method: |-
-  For all six figures, `gaussianx.models.dipolar_bec` treats $^{164}\mathrm{Dy}$ and $^{162}\mathrm{Dy}$ condensates in the continuum. The model includes contact, magnetic dipole–dipole and conservative three-body interactions with $g_3^* = 6.73 \times 10^{-40}\hbar\,\mathrm{m}^6/\mathrm{s}$.
-
-modules: |-
-  `gaussianx.models.dipolar_bec`, `gaussianx.quadrature.QuadratureGrid`, `gaussianx.geometry.tangent.symmetric_function`, `gaussianx.minimizers.LBFGS` · **Benchmark script:** [reproduce_2002_11298.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/dipolar_bec/reproduce_2002_11298.py)
-compute: Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`), `1196.2 s` total (`1189.3 s` compute + `6.9 s` plotting and PDF renders).
 notes:
   - id: note-match-the-squeezing-sign-and-coherent-amplitude-for-the-distribution-in-fig-1
     note: Match the squeezing sign and coherent amplitude for the distribution in Fig. 1
@@ -88,7 +81,14 @@ notes:
     next_check: |-
       Store the digitization (source and method), and run the GST at $a_{\mathrm{dd}} = 131\,a_B$ as well.
 
-content:
+methods:
+  - name: Wang, Guo, Yi & Shi (2020) · Method and code
+    settings: |-
+      For all six figures, `gaussianx.models.dipolar_bec` treats $^{164}\mathrm{Dy}$ and $^{162}\mathrm{Dy}$ condensates in the continuum. The model includes contact, magnetic dipole–dipole and conservative three-body interactions with $g_3^* = 6.73 \times 10^{-40}\hbar\,\mathrm{m}^6/\mathrm{s}$.
+    modules: |-
+      `gaussianx.models.dipolar_bec`, `gaussianx.quadrature.QuadratureGrid`, `gaussianx.geometry.tangent.symmetric_function`, `gaussianx.minimizers.LBFGS` · **Benchmark script:** [reproduce_2002_11298.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/dipolar_bec/reproduce_2002_11298.py)
+    compute: Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`), `1196.2 s` total (`1189.3 s` compute + `6.9 s` plotting and PDF renders).
+
   - ledger:
       rows:
         - item: Fig. 1 (`numstat.pdf`)
@@ -121,6 +121,7 @@ content:
   - text: |-
       This benchmark recomputes all six figures of Wang, Guo, Yi, and Shi (2020) using the reusable Layer-4 module `gaussianx.models.dipolar_bec` for continuum dipolar $^{164}\mathrm{Dy}$ and $^{162}\mathrm{Dy}$ Bose–Einstein condensates with contact, magnetic dipole–dipole, and conservative three-body interactions ($g_3^* = 6.73 \times 10^{-40}\hbar\,\mathrm{m}^6/\mathrm{s}$).
 
+results:
   - divider: true
 
   - section: Fig. 1 — Particle Number Distribution and Extraction of Three-Body Coupling

@@ -40,16 +40,8 @@ papers:
       2209-fig5: S4.F5
       2209-fig6: S4.F6
       2209-fig7: A1.F7
-method_label: Dolgirev et al. (2021) and Qu et al. (2022) · Methods and code
-
 citation: |-
   P. E. Dolgirev, Y.-F. Qu, M. B. Zvonarev, T. Shi & E. Demler, *Emergence of a sharp quantum collective mode in a one-dimensional Fermi polaron*, Phys. Rev. X **11**, 041015 (2021), [arXiv:2008.02416](https://arxiv.org/abs/2008.02416); Y.-F. Qu, P. E. Dolgirev, E. Demler & T. Shi, *Efficient variational approach to the Fermi polaron problem in two dimensions, both in and out of equilibrium*, [arXiv:2209.10998](https://arxiv.org/abs/2209.10998).
-
-modules: |-
-  `gaussianx.models.fermi_polaron` (`FermiPolaron1D`, `FermiPolaron2DRadial`, `FermiPolaron2DCartesian`), `gaussianx.gaussian.fermions`, `gaussianx.observable.spectra` · **Benchmark scripts:** [benchmarks/fermi_polaron](https://github.com/LionSR/gaussianx/tree/main/benchmarks/fermi_polaron)
-
-compute: |-
-  Single CPU workstation (float64) & 1× NVIDIA V100 GPU (float64) · 1D benchmarks (`2008.02416`, $N \le 201$): 218.9 s (104.8 s + 114.1 s) on CPU · Fig. 3 Ramsey points (`ramsey_1d.py`, $N = 151$–$251$): 0.4–3.5 h each on one cluster CPU core · 2D benchmarks (`2209.10998`): 175.4 s on CPU ($\delta_p = k_F/20$) and 7 m 52 s on 1× V100 GPU at full resolution (radial $\delta_p = k_F/40$, Cartesian $k_\Lambda = 8 k_F, \delta_p = k_F/10$).
 
 notes:
   - id: note-check-the-collective-frequency-and-finite-size-momentum-shift-in-1d
@@ -95,7 +87,13 @@ notes:
     body: |-
       In the radial $N_f + 1$ molecular sector ([Fig. 2a][2209-fig2]) we subtract the energy $p_{N_F}^2/(2m_b)$ of the first added bin. This reference is a choice of the calculation. The published crossing is about $2.2$. At $\delta_p=k_F/40$ this gives $x_c=2.232$ and subtracting the continuum $E_F$ gives $2.307$. At $\delta_p=k_F/20$ and cutoff $40k_F$ the two values are $2.151$ and $2.296$. The disk $|\mathbf{k}| < 5 k_F$ in [Fig. 1][2209-fig1] has 5013 modes and $N_F=197$. The heavy-impurity crossing is $x_c=1.375$, compared with $1.37$ in the paper.
 
-content:
+methods:
+  - name: Dolgirev et al. (2021) and Qu et al. (2022) · Methods and code
+    modules: |-
+      `gaussianx.models.fermi_polaron` (`FermiPolaron1D`, `FermiPolaron2DRadial`, `FermiPolaron2DCartesian`), `gaussianx.gaussian.fermions`, `gaussianx.observable.spectra` · **Benchmark scripts:** [benchmarks/fermi_polaron](https://github.com/LionSR/gaussianx/tree/main/benchmarks/fermi_polaron)
+    compute: |-
+      Single CPU workstation (float64) & 1× NVIDIA V100 GPU (float64) · 1D benchmarks (`2008.02416`, $N \le 201$): 218.9 s (104.8 s + 114.1 s) on CPU · Fig. 3 Ramsey points (`ramsey_1d.py`, $N = 151$–$251$): 0.4–3.5 h each on one cluster CPU core · 2D benchmarks (`2209.10998`): 175.4 s on CPU ($\delta_p = k_F/20$) and 7 m 52 s on 1× V100 GPU at full resolution (radial $\delta_p = k_F/40$, Cartesian $k_\Lambda = 8 k_F, \delta_p = k_F/10$).
+
   - section: Coverage Summary
 
   - table:
@@ -242,6 +240,7 @@ content:
   - text: |-
       A mobile impurity of mass $M$ (or $m_{\mathrm{imp}}$) interacts through contact attraction or repulsion with a spin-polarized Fermi sea. At fixed total momentum $\mathbf{Q}$ (or $\mathbf{K}_0$), the Lee–Low–Pines canonical transformation maps this system to an effective fermionic Hamiltonian with quartic momentum-recoil interactions. In the impurity rest frame, fermionic Slater-determinant Gaussian states already represent non-Gaussian correlated wavefunctions in the laboratory frame.
 
+results:
   - text: |-
       gaussianx supports 1D rings (`FermiPolaron1D`), 2D radial angular-momentum channels (`FermiPolaron2DRadial`), and 2D Cartesian disks at finite momentum (`FermiPolaron2DCartesian`). The one-dimensional ground-state calculation uses L-BFGS. The [original radial calculations](https://github.com/LionSR/gaussianx/blob/72f049649b2f48ee59b3ce2e84ec6cf9923dcc58/src/gaussianx/models/fermi_polaron.py#L1125-L1143) used Riemannian conjugate gradients. The current solver uses L-BFGS. For the molecular overlap in Qu Fig. 3 we take $(k_Fa_X)^{-1}=4$ from Fig. 6. Section III only requires a short length. The archive does not give the date of this choice. The excitation spectra use a truncated particle–hole basis. In one dimension the calculation retains 46 of 204 empty orbitals. In two dimensions it retains 45 per radial channel out of 90, or 89 for the molecular channel at $n=0$. The one-dimensional cuts in Figs. 9 and 10 use $Q^*$ in the finite ring. The [chain archive](https://github.com/LionSR/gaussianx/blob/main/benchmarks/fermi_polaron/fermi_polaron_1d_cache.npz) stores residuals and iteration counts. The [radial and Cartesian archive](https://github.com/LionSR/gaussianx/blob/main/benchmarks/fermi_polaron/fermi_polaron_2d_cache.npz) omits solver residuals for the Cartesian sweep of Fig. 1, the radial energy sweeps of Figs. 2 and 3 and the radial states used in Fig. 7. The saved data do not establish convergence in these calculations. Wherever a time trace reports a defect, it gives the largest entrywise deviation of the final orbital Gram matrices from the identity and $|E(T)-E(0)|$ in model energy units. The endpoint values alone do not control the intervening times or the time-step error. For Fig. 3 the [run summaries](https://github.com/LionSR/gaussianx/blob/main/benchmarks/fermi_polaron/data_2008/fig3_ramsey.json), [time traces](https://github.com/LionSR/gaussianx/blob/main/benchmarks/fermi_polaron/data_2008/fig3_ramsey_traces.csv), [spectra](https://github.com/LionSR/gaussianx/blob/main/benchmarks/fermi_polaron/data_2008/fig3_ramsey_spectra.csv) and [initial-state checks](https://github.com/LionSR/gaussianx/blob/main/benchmarks/fermi_polaron/data_2008/fig3_sensitivity.json) are separate.
 

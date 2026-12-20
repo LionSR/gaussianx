@@ -23,16 +23,9 @@ papers:
       fig7: S5.F7
       secivc: S4.SS3
       secva: S5.SS1
-method_label: Boutin & Bauer (2021) · Method and code
 
 citation: |-
   S. Boutin and B. Bauer, *Quantum impurity models using superpositions of fermionic Gaussian states: Practical methods and applications*, Phys. Rev. Research **3**, 033188 (2021), [arXiv:2105.01088](https://arxiv.org/abs/2105.01088).
-
-modules: |-
-  `gaussianx.vqs.GaussianSum`, `gaussianx.vqs.SpinSlater`, `gaussianx.minimizers.minimize_gaussian_sum(..., strategy="boutin_bauer")`, `gaussianx.operator.Hubbard`, `gaussianx.operator.fermion_quadratic_word`, `gaussianx.operator.fermion_spin_exchange_word`, `gaussianx.operator.contraction` (`energy_variance`, `spin_spin_correlations`), `gaussianx.observable.entanglement.gaussian_sum_renyi2_entropy` · **Benchmark script:** [benchmarks/lcgs_impurity/reproduce_2105_01088.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_impurity/reproduce_2105_01088.py)
-
-compute: |-
-  Figs. 1–3 at $L = 500$ (`--cluster`, float64, cascadelake CPU cores): six rank-growth shards of 2 cores each took 1.5–5.8 h (40 core-hours), the seed check the same again (42 core-hours), and the DMRG scan 1.6 h on one core. Figs. 4–7 and the $L = 40$ Figs. 1–3: ~5 min parallel (~14 min sequential) on one CPU workstation ($L \le 60 + 20$, $2L = 32$, $R \le 16$) · ~60 s for 26-point quick CPU suite · 14,853 s (4 h 8 m) on GPU for 21 large-bath runs ($L \le 100$ SIAM, $2L \le 100$ 2CK, $M \le 24$).
 
 measurements:
   energy:
@@ -176,7 +169,13 @@ notes:
         body: |-
           Fig. 5 uses total subsystem size $l$ ($A = \{0, \dots, l-1\}$, $l = 1, \dots, L-1$) for both chains. Fig. 7 uses the positive staggered envelope $K_{2k_F}(r) = (-1)^{r-1}[-K(r) - K_U(r)]$.
 
-content:
+methods:
+  - name: Boutin & Bauer (2021) · Method and code
+    modules: |-
+      `gaussianx.vqs.GaussianSum`, `gaussianx.vqs.SpinSlater`, `gaussianx.minimizers.minimize_gaussian_sum(..., strategy="boutin_bauer")`, `gaussianx.operator.Hubbard`, `gaussianx.operator.fermion_quadratic_word`, `gaussianx.operator.fermion_spin_exchange_word`, `gaussianx.operator.contraction` (`energy_variance`, `spin_spin_correlations`), `gaussianx.observable.entanglement.gaussian_sum_renyi2_entropy` · **Benchmark script:** [benchmarks/lcgs_impurity/reproduce_2105_01088.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_impurity/reproduce_2105_01088.py)
+    compute: |-
+      Figs. 1–3 at $L = 500$ (`--cluster`, float64, cascadelake CPU cores): six rank-growth shards of 2 cores each took 1.5–5.8 h (40 core-hours), the seed check the same again (42 core-hours), and the DMRG scan 1.6 h on one core. Figs. 4–7 and the $L = 40$ Figs. 1–3: ~5 min parallel (~14 min sequential) on one CPU workstation ($L \le 60 + 20$, $2L = 32$, $R \le 16$) · ~60 s for 26-point quick CPU suite · 14,853 s (4 h 8 m) on GPU for 21 large-bath runs ($L \le 100$ SIAM, $2L \le 100$ 2CK, $M \le 24$).
+
   - section: What was checked
     id: coverage-ledger
 
@@ -247,6 +246,7 @@ content:
           tags: [partial]
           limits: [channels, rank]
 
+results:
   - text: |-
       Boutin and Bauer optimize linear combinations of non-orthogonal fermionic Gaussian states (SGS / LCGS) for ground states of quantum impurities. Their solver alternates generalized subspace diagonalization ($H c = E S c$) with decoupled orthogonal imaginary-time updates of each covariance matrix. They apply this method to the particle–hole symmetric Single-Impurity Anderson Model (SIAM) and the symmetric Two-Channel Kondo (2CK) model. Here `gaussianx` compares all seven numerical figures with `GaussianSum[SpinSlater]`. Figs. 1–3 were run with the current L-BFGS steps of `minimize_gaussian_sum(..., strategy="boutin_bauer")`; Figs. 4–7 were run before that change, with Riemannian Barzilai–Borwein steps and amplitude preconditioning (note on the optimizer revision). Observables use division-free `contraction.energy_variance`, `contraction.spin_spin_correlations`, and the exact two-copy fermionic SWAP Rényi-2 entropy (`gaussian_sum_renyi2_entropy`). For Figs. 2–3, we add a lightweight unfolded 2-site DMRG reference, verified against $L = 6$ exact Fock diagonalization to $\Delta E = 1.60 \times 10^{-14}$ and $\max|\Delta C| = 1.61 \times 10^{-15}$.
 
