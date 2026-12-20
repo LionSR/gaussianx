@@ -237,6 +237,18 @@ runs:
       Check the quench and cloud curves first, then repeat the conductance scan. `reproduce_1801_05825.py`
       lists, runs and assembles the 124 points at the published sizes, including half-length, half-step and
       second-seed checks.
+    result:
+      outcome: partial
+      evidence: https://github.com/LionSR/gaussianx/pull/351
+      finding: >-
+        All 124 points ran at the published sizes (L = 400, 200 sites per lead). Ground states converged
+        (residual at most 1e-8, a second seed agrees to 1.7e-11 in energy); halving the time step changes the
+        Fig. 3 traces by at most 2.9e-6 and G(j = 0.6) by 2e-5. The Fig. 3 magnetization slope over t in [6, 40]
+        is 1.95 +- 0.13 against the published 2.11 +- 0.08.
+      limits: >-
+        The correlation slope depends on the fit window (1.39 +- 0.22 over [6, 40], 0.97 +- 0.15 over [10, 78]
+        against the published 0.96 +- 0.05), and the paper does not state its window. No digitized published
+        curves are stored, so Figs. 1, 2 and 4 are only visually consistent with the published panels.
 
   ashida-transport:
     group: impurities
