@@ -52,9 +52,9 @@ from gaussianx.operator import (
     fermion_spin_exchange_word,
     local_spin_word,
 )
+from gaussianx.vqs.exact_sector import SpinSectorSpace
 from gaussianx.vqs.matter_backend import (
     EffectiveHubbardHamiltonian,
-    ExactMatterBackend,
     MatterBackend,
 )
 
@@ -750,8 +750,9 @@ def _install_fake_netket(monkeypatch, *, down_first: bool):
 
 
 @pytest.mark.parametrize("down_first", [True, False])
-def test_netket_ed_backend_matches_exact_matter_backend_via_mock(monkeypatch, down_first):
-    """`NetKetEDBackend` matches `ExactMatterBackend` on ground state, moments, real time, dC/dt, and pairing."""
+def test_netket_ed_backend_matches_quspin_via_mock(monkeypatch, down_first):
+    """`NetKetEDBackend` on a stand-in for NetKet matches `QuSpinEDBackend` on ground state, moments, real time, dC/dt, and pairing."""
+    pytest.importorskip("quspin")
     _install_fake_netket(monkeypatch, down_first=down_first)
     with jax.enable_x64():
         L = 3
@@ -767,7 +768,7 @@ def test_netket_ed_backend_matches_exact_matter_backend_via_mock(monkeypatch, do
             const_shift=jnp.asarray(-0.75),
         )
         # Asymmetric electron counts (n_dn=1, n_up=2) explicitly verify spin-block ordering!
-        ref_be = ExactMatterBackend.from_sector(L, 1, 2)
+        ref_be = QuSpinEDBackend(L, 1, 2, config=QuSpinEDConfig(dense_threshold=4, tol=1e-13))
         nk_be = NetKetEDBackend(L, 1, 2, config=NetKetEDConfig(tol=1e-13))
         assert isinstance(nk_be, MatterBackend)
 
@@ -819,9 +820,10 @@ def test_netket_ed_backend_matches_exact_matter_backend_via_mock(monkeypatch, do
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.skipif(not has_quspin(), reason="optional quspin extra not installed")
-def test_live_quspin_backend_matches_exact_matter_backend():
-    """`QuSpinEDBackend` matches `ExactMatterBackend` on ground state, moments, real time, dC/dt, and pairing."""
+@pytest.mark.slow
+@pytest.mark.skipif(not (has_quspin() and has_netket()), reason="optional quspin and netket extras not installed")
+def test_live_quspin_backend_matches_netket():
+    """`QuSpinEDBackend` matches `NetKetEDBackend` on ground state, moments, real time, dC/dt, and pairing, and `fock` on the energy."""
     with jax.enable_x64():
         L = 3
         lat = PeriodicLattice.chain(L)
@@ -836,13 +838,15 @@ def test_live_quspin_backend_matches_exact_matter_backend():
             const_shift=jnp.asarray(-0.75),
         )
         # Asymmetric electron counts (n_dn=1, n_up=2) explicitly verify Nf=(n_up, n_dn) translation!
-        ref_be = ExactMatterBackend.from_sector(L, 1, 2)
+        ref_be = NetKetEDBackend(L, 1, 2, config=NetKetEDConfig(tol=1e-13))
         qs_be = QuSpinEDBackend(L, 1, 2, config=QuSpinEDConfig(dense_threshold=4, tol=1e-13))
         assert isinstance(qs_be, MatterBackend)
 
         st_ref, mom_ref = ref_be.solve_ground(H_eff, tol=1e-13)
         st_qs, mom_qs = qs_be.solve_ground(H_eff, tol=1e-13)
 
+        e_fock, _ = fock.ground_state(fock.compile_operator(H_eff, SpinSectorSpace.create(L, 1, 2)))
+        np.testing.assert_allclose(mom_qs.energy, e_fock, atol=1e-11)
         np.testing.assert_allclose(mom_qs.energy, mom_ref.energy, atol=1e-11)
         np.testing.assert_allclose(mom_qs.density, mom_ref.density, atol=1e-11)
         np.testing.assert_allclose(mom_qs.one_rdm_dn, mom_ref.one_rdm_dn, atol=1e-11)

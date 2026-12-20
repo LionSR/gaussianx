@@ -38,6 +38,31 @@ def _spin_sector_basis(n_sites: int, n_elec: int) -> tuple[np.ndarray, np.ndarra
     return masks_arr, occs_arr, {int(m): idx for idx, m in enumerate(masks_arr)}
 
 
+def _annihilation_tables(n_sites: int, n_elec: int) -> tuple[Array, Array]:
+    r"""Build gather tables `(g_idx, g_sgn)` of shape `(N, D_{n-1})` for $c_j |\psi_n\rangle$."""
+    if n_elec <= 0:
+        return (
+            jnp.zeros((n_sites, 0), dtype=jnp.int32),
+            jnp.zeros((n_sites, 0), dtype=jnp.float64),
+        )
+    masks_n, _, _ = _spin_sector_basis(n_sites, n_elec)
+    masks_m1, _, map_m1 = _spin_sector_basis(n_sites, n_elec - 1)
+    D_m1 = masks_m1.shape[0]
+    g_idx = np.zeros((n_sites, D_m1), dtype=np.int32)
+    g_sgn = np.zeros((n_sites, D_m1), dtype=np.float64)
+    for s_idx, m in enumerate(masks_n):
+        m_int = int(m)
+        for j in range(n_sites):
+            if not (m_int & (1 << j)):
+                continue
+            below = m_int & ((1 << j) - 1)
+            sgn = -1.0 if (bin(below).count("1") % 2) else 1.0
+            d_idx = map_m1[m_int ^ (1 << j)]
+            g_idx[j, d_idx] = s_idx
+            g_sgn[j, d_idx] = sgn
+    return jnp.asarray(g_idx, dtype=jnp.int32), jnp.asarray(g_sgn, dtype=jnp.float64)
+
+
 def _hop_table(n_sites: int, masks: np.ndarray, idx_map: dict[int, int]):
     r"""Precompute exact Jordan–Wigner single-spin hopping transitions ($i \ne j$): $c_i^\dagger c_j |\mathrm{src}\rangle = \mathrm{sgn}\,|\mathrm{dst}\rangle$."""
     src_list, dst_list, sgn_list, i_list, j_list = [], [], [], [], []
