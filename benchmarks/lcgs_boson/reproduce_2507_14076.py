@@ -33,6 +33,7 @@ from gaussianx.models.wigner_vmg import (
     KerrLatticeSpec,
     evolve_wigner_vmg,
 )
+from gaussianx.experiment import read_arrays, write_arrays
 from gaussianx.plotting import savepdf, style
 from gaussianx.vqs import WignerGaussianSum
 
@@ -57,42 +58,66 @@ def _exact_kerr_1mode(spec: KerrLatticeSpec, cutoff: int, times: np.ndarray):
 
 
 def _exact_3mode_nonlocal_curve(
-    kappa: float, G_grid: np.ndarray, *, n_total: int = 11, n_site: int = 8, checkpoint: Path | None = None
+    kappa: float,
+    G_grid: np.ndarray,
+    *,
+    n_total: int = 11,
+    n_site: int = 8,
+    steady_tol: float = 1e-5,
+    max_time: float = 60.0,
+    checkpoint: Path | None = None,
 ) -> dict[str, np.ndarray]:
     """Occupation and coherence of the three-mode ring, following its frustrated state from small to large drive.
 
-    Also returns two quality numbers per drive: `edge`, the population of the states at the basis
-    edge (total excitations `n_total` or a site at `n_site - 1`), and `drift`, the change of N over
-    the last half unit of time. With `checkpoint`, the state and the values so far are saved after
-    every drive and a rerun resumes from them.
+    Each drive starts from the previous drive's state and evolves for a fixed time, then for further
+    units of time until N and g1 change by less than `steady_tol` over one unit (at most `max_time`
+    in total). Also returns per drive `edge`, the population of the states at the basis edge (total
+    excitations `n_total` or a site at `n_site - 1`), `drift`, the larger change of N and g1 over the
+    last unit, and `time`, the evolution time used. With `checkpoint`, the state and the values so
+    far are saved after every drive and a rerun resumes from them.
     """
     a = qutip.enr_destroy([n_site] * 3, excitations=n_total)
     rho = qutip.enr_fock([n_site] * 3, n_total, [0, 0, 0]).proj()
     occ = np.array([np.real((op.dag() * op).diag()) for op in a])  # site occupations of each basis state
     at_edge = (occ.sum(axis=0) >= n_total - 0.5) | (occ.max(axis=0) >= n_site - 1.5)
-    keys = ("N", "g1", "edge", "drift")
+    keys = ("N", "g1", "edge", "drift", "time")
     out: dict[str, list] = {k: [] for k in keys}
     if checkpoint is not None and checkpoint.exists():
-        with np.load(checkpoint) as c:
-            out = {k: list(c[k]) for k in keys}
-            rho = qutip.Qobj(c["rho"], dims=rho._dims)
+        c = read_arrays(checkpoint)
+        out = {k: list(c[k].values) for k in keys}
+        rho = qutip.Qobj(c["rho"].values, dims=rho._dims)
     n_op, c_op = a[0].dag() * a[0], a[0].dag() * a[1]
+    options = {"method": "bdf", "atol": 1e-9, "rtol": 1e-7, "nsteps": 100000}
+
+    def observe(r) -> np.ndarray:
+        n = qutip.expect(n_op, r)
+        return np.array([n, np.real(qutip.expect(c_op, r)) / max(n, 1e-12)])
+
     for G in G_grid[len(out["N"]):]:
         spec = KerrLatticeSpec.nonlocal_ring(3, U=10.0, G=float(G), gamma=1.0, eta=1.0, kappa=kappa)
         H, jumps = spec.lindblad_operators(a)
-        duration = 2.0 if G <= 4.0 else (3.5 if G <= 12.0 else 4.0)
-        options = {"method": "bdf", "atol": 1e-9, "rtol": 1e-7, "nsteps": 100000}
-        states = qutip.mesolve(H, rho, [0.0, duration - 0.5, duration], jumps, options=options).states
-        rho = states[-1]
-        n = qutip.expect(n_op, rho)
-        out["N"].append(n)
-        out["g1"].append(np.real(qutip.expect(c_op, rho)) / max(n, 1e-12))
+        t = 2.0 if G <= 4.0 else (3.5 if G <= 12.0 else 4.0)
+        rho = qutip.mesolve(H, rho, [0.0, t], jumps, options=options).states[-1]
+        obs = observe(rho)
+        while True:
+            rho = qutip.mesolve(H, rho, [0.0, 1.0], jumps, options=options).states[-1]
+            t += 1.0
+            new = observe(rho)
+            change, obs = float(np.max(np.abs(new - obs))), new
+            if change < steady_tol or t >= max_time:
+                break
+        out["N"].append(obs[0])
+        out["g1"].append(obs[1])
         out["edge"].append(float(np.real(rho.diag())[at_edge].sum()))
-        out["drift"].append(abs(n - qutip.expect(n_op, states[-2])))
+        out["drift"].append(change)
+        out["time"].append(t)
         if checkpoint is not None:
-            tmp = checkpoint.with_name("tmp." + checkpoint.name)
-            np.savez(tmp, **{k: np.asarray(v) for k, v in out.items()}, rho=rho.full())
-            tmp.replace(checkpoint)
+            import xarray as xr
+
+            write_arrays(checkpoint, xr.Dataset(
+                {k: ("G", np.asarray(v)) for k, v in out.items()} | {"rho": (("row", "col"), rho.full())},
+                coords={"G": G_grid[: len(out["N"])]},
+            ))
             print(f"  exact kappa={kappa:g} G={G:g}: " + " ".join(f"{k}={v[-1]:.6g}" for k, v in out.items()), flush=True)
     return {k: np.asarray(v) for k, v in out.items()}
 
@@ -215,7 +240,7 @@ def _ring_vmg_observe(s: WignerGaussianSum) -> tuple[Array, Array, Array]:
 
 def fig4_vmg_point(kappa: float, G_v: float, n_pairs: int = FIG4_PAIRS) -> Path:
     """Dense-Cholesky VMG relaxation of the ring at one (kappa, G) from the frustrated seed; skip if saved."""
-    path = FIG4_PARTS / f"vmg_k{kappa:g}_G{G_v:g}_pairs{n_pairs}.npz"
+    path = FIG4_PARTS / f"vmg_k{kappa:g}_G{G_v:g}_pairs{n_pairs}.nc"
     if path.exists():
         return path
     spec = KerrLatticeSpec.nonlocal_ring(3, U=10.0, G=float(G_v), gamma=1.0, eta=1.0, kappa=kappa)
@@ -228,56 +253,85 @@ def fig4_vmg_point(kappa: float, G_v: float, n_pairs: int = FIG4_PAIRS) -> Path:
         n_v = float(n_t[-1])
         if np.isfinite(n_v) and 0.0 <= n_v < 100.0 and abs(float(tr_t[-1]) - 1.0) < 1e-3:
             break
-    FIG4_PARTS.mkdir(exist_ok=True)
-    np.savez(path, ts=np.asarray(ts), N=np.asarray(n_t), g1=np.asarray(g1_t), trace=np.asarray(tr_t),
-             dt=np.array(dt_try), reg=np.array(reg_try), wall_time=np.array(time.perf_counter() - t0))
+    import xarray as xr
+
+    run = xr.Dataset(
+        {"N": ("t", np.asarray(n_t)), "g1": ("t", np.asarray(g1_t)), "trace": ("t", np.asarray(tr_t))},
+        coords={"t": np.asarray(ts)},
+        attrs={"kappa": kappa, "G": G_v, "n_pairs": n_pairs, "dt": dt_try, "reg": reg_try, "wall_time_s": time.perf_counter() - t0},
+    )
+    write_arrays(path, run)
     print(f"  VMG kappa={kappa:g} G={G_v:g}: N={n_v:.5f} g1={float(g1_t[-1]):.5f} dt={dt_try}", flush=True)
     return path
 
 
 def fig4_exact_curve(kappa: float) -> Path:
     """Exact N and g1_12 of the ring over `FIG4_G` at one kappa (`_exact_3mode_nonlocal_curve`); skip if saved."""
-    path = FIG4_PARTS / f"exact_k{kappa:g}_nt{FIG4_EXACT['n_total']}_ns{FIG4_EXACT['n_site']}.npz"
+    path = FIG4_PARTS / f"exact_k{kappa:g}_nt{FIG4_EXACT['n_total']}_ns{FIG4_EXACT['n_site']}.nc"
     if not path.exists():
+        import xarray as xr
+
         t0 = time.perf_counter()
-        FIG4_PARTS.mkdir(exist_ok=True)
-        ckpt = path.with_suffix(".ckpt.npz")
+        ckpt = path.with_suffix(".ckpt.nc")
         curve = _exact_3mode_nonlocal_curve(kappa, FIG4_G, **FIG4_EXACT, checkpoint=ckpt)
-        np.savez(path, G=FIG4_G, **curve, wall_time=np.array(time.perf_counter() - t0))
+        attrs = {"kappa": kappa, **FIG4_EXACT, "wall_time_s": time.perf_counter() - t0}
+        write_arrays(path, xr.Dataset({k: ("G", v) for k, v in curve.items()}, coords={"G": FIG4_G}, attrs=attrs))
         ckpt.unlink()
     return path
 
 
 def _last_unit_change(run) -> float:
     """Largest change of N and g1_12 over the last unit of time of a saved relaxation."""
-    i = int(np.searchsorted(run["ts"], run["ts"][-1] - 1.0))
-    return max(abs(run["N"][-1] - run["N"][i]), abs(run["g1"][-1] - run["g1"][i]))
+    ts, n, g1 = (run[k].values for k in ("t", "N", "g1"))
+    i = int(np.searchsorted(ts, ts[-1] - 1.0))
+    return max(abs(n[-1] - n[i]), abs(g1[-1] - g1[i]))
 
 
 def compute_fig4_nonlocal(force: bool = False):
     """Assemble Fig. 4 (3-mode nonlocal Kerr ring: N and g^(1)_{1,2} vs G/gamma) from the saved points."""
-    p_path = DATA_DIR / "fig4_nonlocal_3mode.npz"
+    p_path = DATA_DIR / "fig4_nonlocal_3mode.nc"
     if not force and p_path.exists():
-        return dict(np.load(p_path, allow_pickle=True))
-    out = {"G_grid": FIG4_G, "kappas": np.asarray(FIG4_KAPPAS), "n_pairs": np.asarray(FIG4_PAIRS)}
-    out |= {k: np.asarray(v) for k, v in FIG4_EXACT.items()}
-    for kap in FIG4_KAPPAS:
-        ed = np.load(fig4_exact_curve(kap))
-        vmg = [np.load(fig4_vmg_point(kap, G_v)) for G_v in FIG4_G]
-        k = int(kap)
-        out |= {
-            f"n_ed_k{k}": ed["N"],
-            f"g1_ed_k{k}": ed["g1"],
-            # Population at the basis edge and change of N over the last half unit of time
-            f"ed_edge_k{k}": ed["edge"],
-            f"ed_drift_k{k}": ed["drift"],
-            f"n_vmg_k{k}": np.array([v["N"][-1] for v in vmg]),
-            f"g1_vmg_k{k}": np.array([v["g1"][-1] for v in vmg]),
-            # Change over the last unit of time, as a convergence measure of the VMG relaxation
-            f"vmg_change_k{k}": np.array([_last_unit_change(v) for v in vmg]),
-        }
-    np.savez(p_path, **out)
-    return out
+        return read_arrays(p_path)
+    import xarray as xr
+
+    exact = [read_arrays(fig4_exact_curve(kap)) for kap in FIG4_KAPPAS]
+    vmg = [[read_arrays(fig4_vmg_point(kap, G_v)) for G_v in FIG4_G] for kap in FIG4_KAPPAS]
+
+    def var(values, description: str) -> tuple:
+        return ("kappa", "G"), np.asarray(values, dtype=float), {"units": "1", "description": description}
+
+    ds = xr.Dataset(
+        {
+            "N_exact": var([e["N"] for e in exact], "steady-state boson number per site, master equation (QuTiP)"),
+            "g1_exact": var([e["g1"] for e in exact], "g1_12 = <a1^dag a2> / <a1^dag a1>, master equation (QuTiP)"),
+            "exact_edge": var(
+                [e["edge"] for e in exact],
+                "population of the basis edge: total excitations n_total or a site at n_site - 1",
+            ),
+            "exact_drift": var([e["drift"] for e in exact], "larger change of N_exact and g1_exact over the last unit of time"),
+            "exact_time": var([e["time"] for e in exact], "evolution time at this drive, from the previous drive's state"),
+            "N_vmg": var([[v["N"].values[-1] for v in row] for row in vmg], "boson number per site at the final VMG time"),
+            "g1_vmg": var([[v["g1"].values[-1] for v in row] for row in vmg], "g1_12 averaged over the three bonds, final VMG time"),
+            "vmg_change": var(
+                [[_last_unit_change(v) for v in row] for row in vmg],
+                "largest change of N_vmg and g1_vmg over the last unit of time",
+            ),
+            "vmg_trace_error": var([[abs(v["trace"].values[-1] - 1.0) for v in row] for row in vmg], "|Tr W - 1| at the final VMG time"),
+        },
+        coords={
+            "kappa": ("kappa", np.asarray(FIG4_KAPPAS), {"units": "gamma", "description": "nonlocal loss rate"}),
+            "G": ("G", FIG4_G, {"units": "gamma", "description": "two-boson drive"}),
+        },
+        attrs={
+            "source": "arXiv:2507.14076 Fig. 4; U = 10, eta = 1, gamma = 1",
+            "n_total": FIG4_EXACT["n_total"],
+            "n_site": FIG4_EXACT["n_site"],
+            "n_gaussians": 2 * FIG4_PAIRS,
+            "vmg_t_final": 2.5,
+        },
+    )
+    write_arrays(p_path, ds)
+    return ds
 
 
 # Figs. 6-8: square lattices with periodic boundaries, U = 40, Delta = -20, J = 20 (gamma = eta = 1).
@@ -410,8 +464,8 @@ def compute_figs6_7_8_2d_bh():
     return out
 
 
-def plot_all_figures(d23: dict, d4: dict, d678: dict):
-    """Render all 6 standalone 1-to-1 PDFs matching published arXiv:2507.14076 layouts."""
+def plot_all_figures(d23: dict, d4, d678: dict):
+    """Render all 6 standalone 1-to-1 PDFs matching published arXiv:2507.14076 layouts (`d4` is the Fig. 4 dataset)."""
     style()
 
     # --- Fig. 2: 1-mode Kerr cat Wigner function (1x3: Exact, VMG, |dW|) ---
@@ -477,14 +531,15 @@ def plot_all_figures(d23: dict, d4: dict, d678: dict):
 
     # --- Fig. 4: 3-mode nonlocal Kerr ring (2x1: N and g^(1)_{1,2} vs G/gamma) ---
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(5.8, 6.2), sharex=True)
-    G4 = d4["G_grid"]
+    G4 = d4["G"].values
     k_cols = {2: "#2ca02c", 4: "#1f77b4", 8: "#d62728"}
     for kap in (2, 4, 8):
         c = k_cols[kap]
-        ax1.plot(G4, d4[f"n_ed_k{kap}"], "-o", color=c, ms=4.5, lw=1.2, label=rf"Exact ($\le {int(d4['n_total'])}$ excitations) $\kappa/\gamma = {kap}$")
-        ax1.plot(G4, d4[f"n_vmg_k{kap}"], "--^", color=c, ms=5.5, lw=1.1, label=rf"VMG ($N_{{\mathrm{{G}}}}={2*int(d4['n_pairs'])}$) $\kappa/\gamma = {kap}$")
-        ax2.plot(G4, d4[f"g1_ed_k{kap}"], "-o", color=c, ms=4.5, lw=1.2)
-        ax2.plot(G4, d4[f"g1_vmg_k{kap}"], "--^", color=c, ms=5.5, lw=1.1)
+        k4 = d4.sel(kappa=float(kap))
+        ax1.plot(G4, k4["N_exact"], "-o", color=c, ms=4.5, lw=1.2, label=rf"Exact ($\leq {int(d4.attrs['n_total'])}$ excitations) $\kappa/\gamma = {kap}$")
+        ax1.plot(G4, k4["N_vmg"], "--^", color=c, ms=5.5, lw=1.1, label=rf"VMG ($N_{{\mathrm{{G}}}}={int(d4.attrs['n_gaussians'])}$) $\kappa/\gamma = {kap}$")
+        ax2.plot(G4, k4["g1_exact"], "-o", color=c, ms=4.5, lw=1.2)
+        ax2.plot(G4, k4["g1_vmg"], "--^", color=c, ms=5.5, lw=1.1)
     ax2.axhline(-1.0 / 3.0, ls=":", color="0.4", lw=0.9)
     ax1.set_ylabel(r"$N$")
     ax2.set_ylabel(r"$g^{(1)}_{1,2}$")
@@ -640,7 +695,7 @@ def main():
     with jax.enable_x64():
         if args.plot_only:
             d23 = dict(np.load(DATA_DIR / "fig2_fig3_1mode.npz", allow_pickle=True))
-            d4 = dict(np.load(DATA_DIR / "fig4_nonlocal_3mode.npz", allow_pickle=True))
+            d4 = read_arrays(DATA_DIR / "fig4_nonlocal_3mode.nc")
             d678 = dict(np.load(DATA_DIR / "figs6_7_8_2d_bh.npz", allow_pickle=True))
         elif args.refresh_fig4:
             d23 = dict(np.load(DATA_DIR / "fig2_fig3_1mode.npz", allow_pickle=True))
