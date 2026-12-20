@@ -7,7 +7,7 @@ import jax.numpy as jnp
 
 from gaussianx.gaussian import bosons, wick
 from gaussianx.models import bose_hubbard as bh_model
-from gaussianx.observable import linear_response, low_rank, tangent
+from gaussianx.observable import low_rank, response, tangent
 from gaussianx.observable.low_rank import MomentumSector
 from gaussianx.operator import BoseHubbard
 from gaussianx.operator.bose_hubbard import hopping_to_h0
@@ -228,11 +228,11 @@ def test_momentum_response_matches_the_dense_linearization(T):
     solution = bh_model.solve_bloch(bh_model.dispersion_cubic((N,), mu=mu, J=1.0), (N,), U=U, T=T)
     H = BoseHubbard.ring_1d(N, J=1.0, U=U, mu=mu)
     real_space = solution.to_real_space_1d()
-    dense = linear_response.linearize(H, real_space)
+    dense = response.linearize(H, real_space)
     jacobians = _real_space_site_jacobians(N, real_space, probes, J=1.0)
     dense_susceptibility = jax.jit(lambda covector: dense.susceptibility(jnp.conj(covector), covector, Z_GRID))
     for k in range(N):
-        sector = linear_response.linearize(H, solution, tangent=MomentumSector(k), J=1.0)
+        sector = response.linearize(H, solution, tangent=MomentumSector(k), J=1.0)
         phase = jnp.exp(2j * jnp.pi * k * jnp.arange(N) / N) / math.sqrt(N)
         for kind in probes:
             chi = sector.susceptibility(kind, z=Z_GRID)
@@ -246,11 +246,11 @@ def test_goldstone_mode_and_collective_frequencies():
     """The uniform sector of a superfluid has a zero mode; a secular matrix is singular at its collective frequencies."""
     N, U = 5, 1.0
     solution = bh_model.solve_bloch(bh_model.dispersion_cubic((N,), mu=0.1, J=1.0), (N,), U=U, T=0.0)
-    uniform, finite = (linear_response.linearize(U, solution, tangent=MomentumSector(k)) for k in (0, 1))
+    uniform, finite = (response.linearize(U, solution, tangent=MomentumSector(k)) for k in (0, 1))
     assert uniform.goldstone_mode()["residual"] < 1e-12
 
     H = BoseHubbard.ring_1d(N, J=1.0, U=U, mu=0.1)
-    frequencies = linear_response.linearize(H, solution.to_real_space_1d()).modes().frequencies
+    frequencies = response.linearize(H, solution.to_real_space_1d()).modes().frequencies
     smallest = jax.vmap(lambda w: jnp.linalg.svd(finite.secular_matrix(w), compute_uv=False)[-1])(frequencies)
     assert 2 <= jnp.sum(smallest < 1e-9) < len(frequencies)
 
@@ -259,7 +259,7 @@ def test_lanczos_spectrum_reproduces_the_susceptibility():
     """Lanczos frequencies and weights of the density probe sum to the momentum-space susceptibility."""
     N, U = 5, 0.9
     solution = bh_model.solve_bloch(bh_model.dispersion_cubic((N,), mu=0.1, J=1.0), (N,), U=U, T=0.0)
-    sector = linear_response.linearize(U, solution, tangent=MomentumSector(1))
+    sector = response.linearize(U, solution, tangent=MomentumSector(1))
     spectrum = sector.lanczos_spectrum(probe="density", steps=20)
     w, weight = spectrum["frequencies"], spectrum["weights"]
     chi = jnp.sum(2.0 * w * weight / (Z_GRID[:, None] ** 2 - w**2), axis=-1)
@@ -272,7 +272,7 @@ def test_ward_identity_in_three_dimensions():
     solution = bh_model.solve_bloch(bh_model.dispersion_cubic(shape, mu=0.0, J=1.0), shape, U=2.0, T=0.5)
     assert solution.phase == "superfluid"
     uniform, finite = (
-        linear_response.linearize(2.0, solution, tangent=MomentumSector(k)).susceptibility("density", z=Z_GRID)
+        response.linearize(2.0, solution, tangent=MomentumSector(k)).susceptibility("density", z=Z_GRID)
         for k in ((0, 0, 0), (1, 0, 0))
     )
     np.testing.assert_allclose(uniform, 0.0, atol=1e-11)
@@ -281,7 +281,7 @@ def test_ward_identity_in_three_dimensions():
 
 def test_flow_susceptibility_of_a_forced_oscillator():
     """H = (x^2 + p^2) / 4 - h x gives the response 2 / (1 - z^2)."""
-    chi = linear_response.flow_susceptibility(
+    chi = response.flow_susceptibility(
         lambda x, h: jnp.array([x[1], -x[0] + 2.0 * h]), lambda x, h: x[0], jnp.zeros(2), Z_GRID
     )
     np.testing.assert_allclose(chi, 2.0 / (1.0 - Z_GRID**2), atol=1e-13)
@@ -290,7 +290,7 @@ def test_flow_susceptibility_of_a_forced_oscillator():
 def test_branch_derivative_includes_the_explicit_part():
     """A phase-twisted bond follows its twist, so paramagnetic and diamagnetic currents cancel along the branch."""
     current = lambda theta, phi: 3.4 * jnp.sin(theta - phi)  # noqa: E731
-    du, readouts, residual, converged = linear_response.branch_derivative(
+    du, readouts, residual, converged = response.branch_derivative(
         current, jnp.array(0.0), jnp.array(0.0), jnp.array(1.0), readouts={"current": current}, method="dense"
     )
     assert converged and residual < 1e-13

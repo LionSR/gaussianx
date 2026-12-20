@@ -17,9 +17,6 @@ const closed = question && tasks[question.id].status === "done";
 const md = (s: string) => markup(s, page);
 ---
 
-{note.aliases?.map((alias) => (
-  <span id={alias} data-finding={id}></span>
-))}
 <details class="reproduction" open={collapsed === false}>
   <summary id={id} class="note-title" set:html={markup(note.note, page, true)} />
   <Refs page={page} refs={note.refs} />
@@ -30,7 +27,6 @@ const md = (s: string) => markup(s, page);
     return (
       <>
         <p>
-          {partId && <span id={partId + "-group"} data-finding={partId} />}
           <strong class="note-title" id={partId} set:html={markup(title, page, true)} />{" "}
           <Refs page={page} refs={p.refs} />
           <Tags limits={page.limits(p)} />

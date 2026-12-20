@@ -8,7 +8,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
-from ._compat import replace
+from copy import replace
 
 
 class NotConverged(RuntimeError):

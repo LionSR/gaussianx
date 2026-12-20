@@ -55,7 +55,6 @@ from .mpo_builder import (
 )
 from .ngsmps import (
     ElectronPhononSystem,
-    GeneralizedHubbardHolstein,
     NGSMPSState,
     cooper_channel_bonds,
     dressed_cooper_pair_correlations,
@@ -113,7 +112,6 @@ __all__ = [
     "ClusteredDickeState",
     "DickeIsingMPSMoments",
     "ElectronPhononSystem",
-    "GeneralizedHubbardHolstein",
     "GivensGate",
     "LocalSite",
     "MPSTransfer",

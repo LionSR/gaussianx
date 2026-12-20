@@ -27,7 +27,7 @@ parity seeds, and TDVP ground-state / quench drivers built on gaussianx's root-f
   $F_{ab} = \langle c_a c_b \rangle = (\Gamma_f)_{a,\,n+b}$.
 """
 
-from ._common import LeadProfiles, SpinCorrelations, _symmetrize_anderson_spin
+from ._common import LeadProfiles, SpinCorrelations
 from .analytics import (
     bethe_ansatz_magnetization,
     differential_conductance,

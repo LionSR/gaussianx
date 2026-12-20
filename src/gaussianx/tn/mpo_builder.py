@@ -37,30 +37,6 @@ from .sites import (
     SpinlessFermionSite,
 )
 
-# ---------------------------------------------------------------------------
-# Single-source-of-truth backward-compatible spinful operator aliases
-# Basis: |0>, c_up†|0>, c_dn†|0>, c_up† c_dn†|0>
-# ---------------------------------------------------------------------------
-
-I4 = _SPINFUL_OPS["I"]
-F_PARITY = _SPINFUL_OPS["F"]
-C_UP_DAG = _SPINFUL_OPS["c_up_dag"]
-C_UP = _SPINFUL_OPS["c_up"]
-C_DN_DAG = _SPINFUL_OPS["c_dn_dag"]
-C_DN = _SPINFUL_OPS["c_dn"]
-C_UP_DAG_F = _SPINFUL_OPS["c_up_dag_F"]
-F_C_UP = _SPINFUL_OPS["F_c_up"]
-C_DN_DAG_F = _SPINFUL_OPS["c_dn_dag_F"]
-F_C_DN = _SPINFUL_OPS["F_c_dn"]
-C_DN_F = _SPINFUL_OPS["c_dn_F"]
-C_UP_F = _SPINFUL_OPS["c_up_F"]
-N_UP = _SPINFUL_OPS["n_up"]
-N_DN = _SPINFUL_OPS["n_dn"]
-N_TOT = _SPINFUL_OPS["n_tot"]
-N_DBL = _SPINFUL_OPS["n_dbl"]
-PAIR_S_DAG = _SPINFUL_OPS["pair_s_dag"]
-PAIR_S = _SPINFUL_OPS["pair_s"]
-
 
 def _require_quimb():
     """Lazily import `quimb.tensor`, raising a clear install hint when absent."""
@@ -827,11 +803,11 @@ def _build_peierls_bond_mpo(
                 continue
             theta = omega_ord[a, :] - omega_ord[b, :]  # (N,) real
             if abs(tab) > 1e-14:
-                terms.append((a, b, tab, theta, C_UP_DAG_F, F_PARITY, C_UP))
-                terms.append((a, b, tab, theta, C_DN_DAG_F, F_PARITY, C_DN))
+                terms.append((a, b, tab, theta, _SPINFUL_OPS["c_up_dag_F"], _SPINFUL_OPS["F"], _SPINFUL_OPS["c_up"]))
+                terms.append((a, b, tab, theta, _SPINFUL_OPS["c_dn_dag_F"], _SPINFUL_OPS["F"], _SPINFUL_OPS["c_dn"]))
             if abs(tba) > 1e-14:
-                terms.append((a, b, tba, -theta, F_C_UP, F_PARITY, C_UP_DAG))
-                terms.append((a, b, tba, -theta, F_C_DN, F_PARITY, C_DN_DAG))
+                terms.append((a, b, tba, -theta, _SPINFUL_OPS["F_c_up"], _SPINFUL_OPS["F"], _SPINFUL_OPS["c_up_dag"]))
+                terms.append((a, b, tba, -theta, _SPINFUL_OPS["F_c_dn"], _SPINFUL_OPS["F"], _SPINFUL_OPS["c_dn_dag"]))
 
     if not terms:
         return None
@@ -928,9 +904,9 @@ def build_effective_hubbard_mpo(
 
         builder.add_constant(float(np.real(np.asarray(H_eff.const_shift))))
         for k in range(N):
-            builder.add_local(k, h_ord[k] + t_diag[k], N_TOT)
-            builder.add_local(k, U_ord[k], N_DBL)
-        builder.add_symmetric_bilinear(V_ord, list(range(N)), [N_TOT] * N, include_diag=True)
+            builder.add_local(k, h_ord[k] + t_diag[k], _SPINFUL_OPS["n_tot"])
+            builder.add_local(k, U_ord[k], _SPINFUL_OPS["n_dbl"])
+        builder.add_symmetric_bilinear(V_ord, list(range(N)), [_SPINFUL_OPS["n_tot"]] * N, include_diag=True)
 
         pen = float(penalty)
         if pen > 0.0:
@@ -946,17 +922,17 @@ def build_effective_hubbard_mpo(
                 tba = t_ord[b, a]
                 if abs(tab) > 1e-14:
                     builder.add_pair(
-                        a, b, tab, C_UP_DAG_F, C_UP, fermionic_string=True, left_tag="cdag_up"
+                        a, b, tab, _SPINFUL_OPS["c_up_dag_F"], _SPINFUL_OPS["c_up"], fermionic_string=True, left_tag="cdag_up"
                     )
                     builder.add_pair(
-                        a, b, tab, C_DN_DAG_F, C_DN, fermionic_string=True, left_tag="cdag_dn"
+                        a, b, tab, _SPINFUL_OPS["c_dn_dag_F"], _SPINFUL_OPS["c_dn"], fermionic_string=True, left_tag="cdag_dn"
                     )
                 if abs(tba) > 1e-14:
                     builder.add_pair(
-                        a, b, tba, F_C_UP, C_UP_DAG, fermionic_string=True, left_tag="c_up"
+                        a, b, tba, _SPINFUL_OPS["F_c_up"], _SPINFUL_OPS["c_up_dag"], fermionic_string=True, left_tag="c_up"
                     )
                     builder.add_pair(
-                        a, b, tba, F_C_DN, C_DN_DAG, fermionic_string=True, left_tag="c_dn"
+                        a, b, tba, _SPINFUL_OPS["F_c_dn"], _SPINFUL_OPS["c_dn_dag"], fermionic_string=True, left_tag="c_dn"
                     )
     else:
         assert omega_ord is not None
@@ -1255,7 +1231,7 @@ def _add_operator_word(
         builder.add_constant(np.asarray(scale) * np.asarray(word.coeff))
         return
 
-    if kind in ("fermion_hopping", "fermion_quadratic"):
+    if kind == "fermion_hopping":
         _add_fermion_hopping_matrix(builder, word.coeff, physical_sites, inv_order, scale=scale)
         return
 
@@ -1273,7 +1249,7 @@ def _add_operator_word(
                     _add_fermion_mode_pair(builder, pj, f"c{sj}", pi, f"c{si}", np.conj(val))
         return
 
-    if kind in ("fermion_nambu", "fermion_bdg"):
+    if kind == "fermion_nambu":
         _add_fermion_nambu(builder, word.coeff, physical_sites, inv_order, scale=scale)
         return
 
@@ -1361,12 +1337,12 @@ def _add_operator_word(
         _add_boson_hopping(builder, word.coeff, b_pos, scale=scale)
         return
 
-    if kind in ("boson_quadrature", "boson_quadratic"):
+    if kind == "boson_quadrature":
         b_pos = [inv_order[i] for i, s in enumerate(physical_sites) if s.kind == "boson"]
         _add_boson_quadrature(builder, word.coeff, b_pos, scale=scale)
         return
 
-    if kind in ("boson_quadrature_linear", "boson_linear"):
+    if kind == "boson_quadrature_linear":
         b_pos = [inv_order[i] for i, s in enumerate(physical_sites) if s.kind == "boson"]
         M = len(b_pos)
         f = np.asarray(word.coeff) * np.asarray(scale)
@@ -1442,7 +1418,6 @@ def build_mpo(
     *,
     site_order: Sequence[int] | None = None,
     mpo_cutoff: float = 1e-12,
-    cutoff: float | None = None,
     max_bond: int | None = None,
     penalty_terms: Sequence[tuple[Any, ...]] | None = None,
 ) -> Any:
@@ -1469,8 +1444,6 @@ def build_mpo(
     mpo_cutoff : float, optional
         SVD compression cutoff passed to `H_mpo.compress` (default `1e-12`; pass `0.0`
         to disable compression).
-    cutoff : float or None, optional
-        Alias for `mpo_cutoff` (takes precedence if explicitly provided).
     max_bond : int or None, optional
         Optional maximum MPO bond dimension during compression.
     penalty_terms : Sequence of `(op_name, target, strength)` or `(op_name, target, strength, site_indices)`, optional
@@ -1483,7 +1456,7 @@ def build_mpo(
     order = normalize_site_order(N, site_order)
     inv_order = _inverse_order(order)
     sites_mps = tuple(physical_sites[p] for p in order)
-    eff_cutoff = float(mpo_cutoff if cutoff is None else cutoff)
+    eff_cutoff = float(mpo_cutoff)
 
     # Fast path for EffectiveHubbardHamiltonian (supports peierls_omega directly)
     if isinstance(op, EffectiveHubbardHamiltonian):
@@ -1654,24 +1627,6 @@ def build_mpo(
 
 
 __all__ = [
-    "C_DN",
-    "C_DN_DAG",
-    "C_DN_DAG_F",
-    "C_DN_F",
-    "C_UP",
-    "C_UP_DAG",
-    "C_UP_DAG_F",
-    "C_UP_F",
-    "F_C_DN",
-    "F_C_UP",
-    "F_PARITY",
-    "I4",
-    "N_DBL",
-    "N_DN",
-    "N_TOT",
-    "N_UP",
-    "PAIR_S",
-    "PAIR_S_DAG",
     "build_effective_hubbard_mpo",
     "build_mpo",
     "exact_ket_to_mps",

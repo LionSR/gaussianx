@@ -51,7 +51,7 @@ from jax import Array
 
 from ..gaussian import canonical, fock_slater, pfaffian
 from ..geometry.tangent import real_chart
-from ..operator.fock_hubbard import (
+from ..operator.fock_hubbard.sampling import (
     _extract_hubbard_parts,
     _unwrap_fock_state,
     down_marginal_energy,

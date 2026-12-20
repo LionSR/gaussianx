@@ -1,5 +1,4 @@
 title: Collective modes in the Fermi–Hubbard model
-id: fermihubbard-dispersion-relations-generalized-rpa-arxiv12055113
 illustration: dispersion
 label: Hubbard spectra
 order: 110
@@ -40,7 +39,6 @@ notes:
 
   - id: note-check-the-gapless-mode-with-momentum-coupling
     note: Check the gapless mode with momentum coupling
-    aliases: [note-check-the-gapless-mode-with-momentum-coupling-in-fig-4]
     tags: [s5, c5, method]
     body: |-
       - **Uncoupled per-$\mathbf{k}$ truncation omits the Goldstone mode:** Restricting $\hat{\Gamma}_1 = \bigoplus_{\mathbf{k}} \Gamma_1(\mathbf{k})$ drops cross-momentum RPA scattering $24[\mathrm{tr}_2(U\hat{\Gamma}_1), \Gamma_0]$ and misses the exact gapless Anderson–Bogoliubov sound mode $\omega_{\mathrm{AB}}(\mathbf{Q}) = c_s|\mathbf{Q}|$ recovered by the [momentum-coupled calculation](#figure-4-full-momentum-coupled-generalized-rpa-andersonbogoliubov-sound-neel-afm-magnons).

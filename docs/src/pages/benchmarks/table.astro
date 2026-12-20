@@ -55,7 +55,6 @@ const headings = [
   </details>
   {entries.map((section) => (
     <>
-      {section.anchor && section.anchor !== section.slug && <span id={section.anchor}></span>}
       <h2 id={section.slug} set:html={md(section.heading)} />
       <table>
         <thead>

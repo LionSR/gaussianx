@@ -30,7 +30,6 @@ import math
 import os
 from pathlib import Path
 import platform
-import sys
 import time
 from typing import Any, Literal
 
@@ -40,22 +39,17 @@ import numpy as np
 from scipy.optimize import curve_fit
 from scipy.stats import t as student_t
 
-BENCH_DIR = Path(__file__).resolve().parent
-REPO_ROOT = BENCH_DIR.parents[1]
-ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "kraus_wahl_gfpeps"
-RUNS_ROOT = BENCH_DIR / "runs"
-
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
-if str(REPO_ROOT / "src") not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT / "src"))
-
 from benchmarks.gfpeps.plot_kraus_wahl import parent_gaps, plot_kraus_wahl
 from benchmarks.gfpeps.plot_wahl_2014 import plot_wahl_2014
 from gaussianx import plotting
 from gaussianx.experiment import Choice, Config, Resources, cache_or_run, read_rows, run_cli, write_rows
 from gaussianx.models import gfpeps
 from gaussianx.vqs import GaussianFPEPS, fhs_chern_number
+
+BENCH_DIR = Path(__file__).resolve().parent
+REPO_ROOT = BENCH_DIR.parents[1]
+ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "kraus_wahl_gfpeps"
+RUNS_ROOT = BENCH_DIR / "runs"
 
 
 # ---------------------------------------------------------------------------

@@ -33,7 +33,7 @@ const headings = [
 ];
 ---
 
-<Page title={plain(page.title)} headings={headings} id={page.id ?? slug(page.title)}>
+<Page title={plain(page.title)} headings={headings}>
   {group && (
     <p>
       <strong>{group} group</strong> · <Fragment set:html={inline(page.citation)} />

@@ -19,13 +19,6 @@
       enlarged.src = anchor.href || img.src;
       enlarged.alt = img.alt;
     }
-    if (anchor.classList.contains("notebook-plot")) {
-      const viewport = document.createElement("div");
-      viewport.className = "plot-viewport";
-      viewport.tabIndex = 0;
-      viewport.append(enlarged);
-      enlarged = viewport;
-    }
 
     const pane = anchor.closest(".fig-pane");
     const title = pane?.dataset.label ?? pane?.querySelector(".fig-pane-label")?.textContent;
@@ -181,7 +174,7 @@
     const target =
       document.getElementById(location.hash.slice(1)) || document.querySelector("article :target");
     if (!target?.closest("article")) return;
-    const alias = target.dataset.finding || target.dataset.display;
+    const alias = target.dataset.display;
     const entry = alias ? document.getElementById(alias) : target;
     if (
       entry?.closest(".reproduction, .fig-pair, .comparison-table, .fig-calculation, .fig-scores")
@@ -229,11 +222,6 @@
     filterPapers();
     revealComparison();
     document.querySelectorAll(".fig-pair, .doc-figure").forEach(enhanceFigure);
-    for (const button of document.querySelectorAll(".notebook-plot")) {
-      button.addEventListener("click", () =>
-        showFigure(button.querySelector("img"), button, false),
-      );
-    }
   }
 
   window.addEventListener("hashchange", revealComparison);

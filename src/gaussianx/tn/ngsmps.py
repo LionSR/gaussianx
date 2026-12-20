@@ -17,7 +17,7 @@ using gaussianx quadratures $x_l = a_l + a_l^\dagger$, $p_l = i(a_l^\dagger - a_
 
 Key components:
 
-- `ElectronPhononSystem` / `GeneralizedHubbardHolstein`: unified problem descriptor
+- `ElectronPhononSystem`: unified problem descriptor
   for 1D chains, 2D ladders, nonlocal couplings $g_{lj}$, and dispersive phonons
   $\omega_{ll'}$, for both spinful and spinless fermions.
 - `pullback_effective_hamiltonian` & `effective_V_nn`: exact decomposition
@@ -58,7 +58,7 @@ import numpy as np
 from jax import Array
 
 from .. import solvers
-from .._compat import replace
+from copy import replace
 from ..minimizers import lbfgs as _lbfgs
 from ..operator.terms import (
     OperatorSum,
@@ -269,9 +269,6 @@ class ElectronPhononSystem:
             U=float(U) if spinful else 0.0,
             spinful=spinful,
         )
-
-
-GeneralizedHubbardHolstein = ElectronPhononSystem
 
 
 @dataclass(frozen=True)
@@ -1796,7 +1793,6 @@ def solve_spinless_holstein_ngsmps(
 
 __all__ = [
     "ElectronPhononSystem",
-    "GeneralizedHubbardHolstein",
     "NGSMPSState",
     "cooper_channel_bonds",
     "dressed_cooper_pair_correlations",

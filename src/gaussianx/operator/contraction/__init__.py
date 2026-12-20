@@ -16,18 +16,14 @@ from .matrices import (
     projected_row_matrix_elements,
     row_matrix_elements,
 )
-from .pullback import _evaluate_pulled, evaluate, unwrap_transformations
+from .pullback import evaluate, unwrap_transformations
 from .variance import (
-    _extract_slater_canonical,
-    _overlap_h_h2_pair,
-    _slater_htilde2_fast,
-    _slater_htilde2_singular,
     energy_variance,
     hamiltonian_squared_matrix,
     projected_energy_variance,
     slater_tv_variance,
 )
-from .words import _overlap_and_matrix_element, matrix_element
+from .words import matrix_element
 
 __all__ = [
     "energy_variance",
