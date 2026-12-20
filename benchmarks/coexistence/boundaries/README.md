@@ -1,4 +1,4 @@
-# Fig. 1(a): which boundary is the blue stroke?
+# Fig. 1(a) blue boundary definition
 
 Evaluates three phase-boundary criteria across 68 temperature cuts and 33 couplings on the periodic $50\times50$ Holstein lattice ($t=1$, $\omega_b=10$, $\nu=0.60$ **per spin**, real inversion-even spin-balanced two-sublattice ansatz (ii), energies per site in units of $t$) to identify the blue and red strokes of [Shi, Demler & Cirac](https://arxiv.org/abs/1912.11907) Fig. 1(a).
 

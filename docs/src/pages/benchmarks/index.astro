@@ -25,7 +25,7 @@ const headings = ["Paper coverage", "Findings", "Running benchmarks locally"].ma
 <Page title={overview.title} headings={headings}>
   <Fragment set:html={md(overview.intro)} />
   <details>
-    <summary>Browse all {all.length} systems by illustration</summary>
+    <summary>All {all.length} systems</summary>
     <div class="problem-grid not-content">
       <ul>
         {all.map((page) => (
@@ -45,7 +45,7 @@ const headings = ["Paper coverage", "Findings", "Running benchmarks locally"].ma
   ))}
   <h2 id="paper-coverage">Paper coverage</h2>
   <details>
-    <summary>How to read the comparison labels</summary>
+    <summary>Comparison labels</summary>
     <Fragment set:html={md(overview.coverage)} />
   </details>
   <div class="paper-controls toolbar" hidden>

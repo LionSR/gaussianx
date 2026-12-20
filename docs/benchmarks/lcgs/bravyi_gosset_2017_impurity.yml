@@ -39,13 +39,13 @@ notes:
       target: {fermi_modes: 40, interaction: 1}
       observables: [ground energy to eight digits, lower bound]
     body: |-
-      [Eq. (175)][eq175] lists $-50.84854(5)$ for $n=40$ and $U=1$. Two independent variational calculations give a lower energy. The rank-2 `GaussianSum` reaches $-50.848801$. Exact diagonalization in 16 quasiparticle modes around a mean-field state, with all other modes empty, gives $-50.8488013$. A variational energy cannot lie below the ground energy, so the ground energy is at least $2.56\times10^{-4}$ below the listed value.
+      [Eq. (175)][eq175] lists $-50.84854(5)$ for $n=40$ and $U=1$, whereas two independent variational calculations give a lower energy: the rank-2 `GaussianSum` reaches $-50.848801$, and exact diagonalization in 16 quasiparticle modes around a mean-field state (with all other modes empty) gives $-50.8488013$. Because a variational energy cannot lie below the ground energy, the ground energy must lie at least $2.56\times10^{-4}$ below the listed value.
 
-      **Checks on the model.** The same Hamiltonian reproduces the other entries. Full diagonalization gives $-10.0093249$, $-9.8901084$ and $-9.8122088$ at $n=8$ and $-20.2548749$, $-20.1163349$ and $-20.0242684$ at $n=16$, within $10^{-6}$ of the listed values. For $U=1$ the 16-mode energies at $n=24$ and $32$ agree with the list to $4\times10^{-7}$. The energy steps between consecutive sizes from $n=24$ to $40$ are $-5.098708$, $-5.097276$, $-5.096320$ and $-5.095650$. With the listed value the last step would be $-5.095394$.
+      **Checks on the model.** The same Hamiltonian reproduces the other entries: full diagonalization gives $-10.0093249$, $-9.8901084$, and $-9.8122088$ at $n=8$ and $-20.2548749$, $-20.1163349$, and $-20.0242684$ at $n=16$, all within $10^{-6}$ of the listed values. For $U=1$, the 16-mode energies at $n=24$ and $32$ agree with the list to $4\times10^{-7}$, and the energy steps between consecutive sizes from $n=24$ to $40$ are $-5.098708$, $-5.097276$, $-5.096320$, and $-5.095650$, whereas the listed value would make the last step $-5.095394$.
 
-      The published rank-1 point at $n=40$ and $U=1$ in [Fig. 2][fig2] sits near $2.5\times10^{-5}$, ten times below its neighbours. The rank-1 energy here is $-50.848520$, which is $2.5\times10^{-5}$ above the listed value. The figure and the list therefore share the same number. A lower bound at that value would exceed the variational energies above.
+      In [Fig. 2][fig2], the published rank-1 point at $n=40$ and $U=1$ sits near $2.5\times10^{-5}$, ten times below its neighbors. Because our rank-1 energy is $-50.848520$ ($2.5\times10^{-5}$ above the listed value), the figure and the list share the same number, and a lower bound at that value would exceed the variational energies above.
 
-      Run `python benchmarks/bravyi_gosset/check_compressed_bath.py` to recompute the bounds. They use NumPy and QuSpin only and share no code with the `GaussianSum` optimizer.
+      The compressed-bath bounds can be recomputed with `python benchmarks/bravyi_gosset/check_compressed_bath.py`; that script uses NumPy and QuSpin only and does not share code with the `GaussianSum` optimizer.
     next_check: Compare the eighth digit of the listed energy and the lower bound at this size with the original output.
 
   - id: note-check-the-elliptic-parameter-behind-fig-1
@@ -58,11 +58,11 @@ notes:
       target: {degrees: [4, 6, 8, 10, 12], interval_lower_end: 1e-6 to 1e-2}
       observables: [worst-case relative error]
     body: |-
-      [Eq. (67)][eq67] defines the roots through Jacobi functions with modulus $\mu=\sqrt{1-\omega}$. Numerical libraries usually take the parameter $m=\mu^2$. Evaluating the same formulas with $m=\mu$ reproduces the two values read from [Fig. 1][fig1] to within the reading error of about $5\%$. The exact minimax error is smaller by factors of 2.5 and 24 at those points.
+      [Eq. (67)][eq67] defines the roots through Jacobi functions with modulus $\mu=\sqrt{1-\omega}$, whereas numerical libraries usually take the parameter $m=\mu^2$. Evaluating the same formulas with $m=\mu$ reproduces the two values read from [Fig. 1][fig1] to within the reading error of about $5\%$, while the exact minimax error is smaller by factors of 2.5 and 24 at those points.
 
-      **Inferred.** The paper does not print the plotted values or the code. The reading uses the pixel positions of two curve ends and 50.6 pixels per decade.
+      **Inferred.** Because the paper does not print the plotted values or the code, this reading relies on the pixel positions of two curve ends at 50.6 pixels per decade.
 
-      The product in the normalization $M$ printed below Eq. (67) runs to $2d$. The roots $\lambda_j$ exist only for $j\le 2d$, so the product can run only to $d$. The calculation uses $d$, which gives equal error maxima across the interval.
+      In the normalization $M$ printed below Eq. (67), the upper index of the product is written as $2d$, even though the roots $\lambda_j$ exist only for $j\le 2d$ and the product can therefore run only to $d$. Our calculation uses $d$, which yields equal error maxima across the interval.
     next_check: Compare the plotted values with both conventions at one degree and one value of $\omega$.
 
 methods:
@@ -89,7 +89,7 @@ methods:
           tags: [compared]
         - id: coverage-1-4
           item: Additional checks
-          description: Covariance decay of Theorem 2, bath compression of Corollary 1, energy against the number of Gaussian states and relative entropy to the Gaussian state
+          description: Covariance decay of Theorem 2, bath compression of Corollary 1, energy against the number of Gaussian states, and relative entropy to the Gaussian state
           tags: [compared]
 
 results:
@@ -111,7 +111,7 @@ results:
         image: bravyi_gosset_2017_impurity/repro_1609_fig1_zolotarev.webp
         alt: Calculated worst-case relative error for degrees 4 to 12 with two conventions for the elliptic parameter
       result: |-
-        With the elliptic parameter $m=\mu^2=1-\omega$, the error is $1.89\times10^{-2}$ at $d=4$, $\omega=10^{-6}$ and $1.33\times10^{-14}$ at $d=12$, $\omega=10^{-2}$. The published curves read about $5.0\times10^{-2}$ and $3.2\times10^{-13}$ at these points. Passing $\mu$ where the parameter is expected gives $4.76\times10^{-2}$ and $3.25\times10^{-13}$, shown dashed. Both versions stay below the bound of [Lemma 2][lemma2].
+        With the elliptic parameter $m=\mu^2=1-\omega$, the error is $1.89\times10^{-2}$ at $d=4$, $\omega=10^{-6}$ and $1.33\times10^{-14}$ at $d=12$, $\omega=10^{-2}$, whereas the published curves read about $5.0\times10^{-2}$ and $3.2\times10^{-13}$ at these points. Passing $\mu$ where the parameter is expected gives $4.76\times10^{-2}$ and $3.25\times10^{-13}$ (shown dashed); both versions stay below the bound of [Lemma 2][lemma2].
 
   - section: Fig. 2 · Energies of the Majorana chain
     id: bravyi-2017-fig-2
@@ -130,15 +130,15 @@ results:
         image: bravyi_gosset_2017_impurity/repro_1609_fig2_variational.webp
         alt: Calculated distance of rank-1 and rank-2 energies and of the listed energies to the lowest variational bound against system size
       result: |-
-        The paper plots the separation $e_g^+-e_g^-$ between a variational upper bound and a semidefinite lower bound. The lower bound is not computed here, so the panel shows the distance of each energy to the lowest upper bound found, which is the smallest of the rank-1 to rank-3 energies, exact diagonalization at $n=8$ and the compressed-bath energies. A point on the lower axis is itself the lowest bound.
+        The paper plots the separation $e_g^+-e_g^-$ between a variational upper bound and a semidefinite lower bound. Because the lower bound is not computed here, the panel shows the distance of each energy to the lowest upper bound found, namely the smallest of the rank-1 to rank-3 energies, exact diagonalization at $n=8$, and the compressed-bath energies; a point on the lower axis is itself the lowest bound.
 
-        The rank-1 distance is $2.8$ to $3.1\times10^{-4}$ for $U=1$, $1.1$ to $1.2\times10^{-2}$ for $U=8$ and $7.7$ to $8.9\times10^{-2}$ for $U=64$, nearly independent of size as in the published panel. The rank-2 distance stays below $2.4\times10^{-6}$ for all 27 chains, and rank 3 lowers the rank-2 energy by at most $1.7\times10^{-8}$. The crosses show the distance of the 15 energies of [Eq. (175)][eq175]. 14 lie within $1.4\times10^{-6}$ of the lowest bound. The energy for $n=40$ and $U=1$ lies $2.56\times10^{-4}$ above it.
+        The rank-1 distance is $2.8$ to $3.1\times10^{-4}$ for $U=1$, $1.1$ to $1.2\times10^{-2}$ for $U=8$, and $7.7$ to $8.9\times10^{-2}$ for $U=64$, nearly independent of size as in the published panel. The rank-2 distance stays below $2.4\times10^{-6}$ for all 27 chains, and rank 3 lowers the rank-2 energy by at most $1.7\times10^{-8}$. The crosses mark the distance of the 15 energies of [Eq. (175)][eq175]: 14 lie within $1.4\times10^{-6}$ of the lowest bound, while the energy for $n=40$ and $U=1$ lies $2.56\times10^{-4}$ above it.
 
   - section: Eq. (175) · Ground energies
     aliases: [table-eq-175-ground-state-energies-of-the-critical-majorana-chain-impurity, table-eq-72-ground-state-energies-of-the-critical-majorana-chain-impurity]
 
   - text: |-
-      The 15 energies of [Eq. (175)][eq175] next to the rank-1 to rank-3 energies, exact diagonalization at $n=8$ and the compressed-bath energies. The last column is the lowest calculated energy minus the listed one. All 27 points are in [table_energies_1609_00735.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bravyi_gosset/table_energies_1609_00735.csv).
+      The table below lists the 15 energies of [Eq. (175)][eq175] alongside the rank-1 to rank-3 energies, exact diagonalization at $n=8$, and the compressed-bath energies; the last column reports the lowest calculated energy minus the listed value. All 27 points are in [table_energies_1609_00735.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bravyi_gosset/table_energies_1609_00735.csv).
 
   - table:
       id: values-impurity-energy
@@ -180,11 +180,11 @@ results:
 
   - figure:
       calculation:
-        label: Covariance decay, bath compression and rank
+        label: Covariance decay, bath compression, and rank
         image: bravyi_gosset_2017_impurity/repro_1609_bath_compression_and_rank.webp
-        alt: Covariance eigenvalues, energy error against the number of active bath orbitals, energy error against the number of Gaussian states and relative entropy against interaction
+        alt: Covariance eigenvalues, energy error against the number of active bath orbitals, energy error against the number of Gaussian states, and relative entropy against interaction
       result: |-
-        For the Majorana chain with 10 fermi modes and a six-site Anderson chain, exact diagonalization gives covariance eigenvalues that fall off exponentially, as [Theorem 2][thm2] requires. Keeping six active bath orbitals of the Anderson chain at $U=4$ leaves an energy error $1.1\times10^{-5}$, and keeping ten leaves $4.4\times10^{-15}$. Sixteen Gaussian states reach $1.3\times10^{-5}$ at $U=4$ and $4.6\times10^{-5}$ at $U=8$. The relative entropy to the Gaussian state is below $10^{-13}$ without interaction. These panels are not in the paper.
+        For the Majorana chain with 10 fermi modes and a six-site Anderson chain, exact diagonalization gives covariance eigenvalues that fall off exponentially, as [Theorem 2][thm2] requires. Keeping six active bath orbitals of the Anderson chain at $U=4$ leaves an energy error of $1.1\times10^{-5}$, and keeping ten leaves $4.4\times10^{-15}$, while sixteen Gaussian states reach $1.3\times10^{-5}$ at $U=4$ and $4.6\times10^{-5}$ at $U=8$. Without interaction, the relative entropy to the Gaussian state is below $10^{-13}$. These panels are not in the paper.
 
 comparison:
   order: 191
@@ -197,12 +197,12 @@ comparison:
         ([Fig. 1](bravyi_gosset/fig1_zolotarev.pdf), [Fig. 2](bravyi_gosset/fig2_variational.pdf),
         [additional checks](bravyi_gosset/fig3_bath_compression_and_rank.pdf),
         [energies](bravyi_gosset/table_energies_1609_00735.csv)) via `observable.non_gaussianity`,
-        `models.impurity_rank` and `minimizers.minimize_gaussian_sum`, with an independent
+        `models.impurity_rank`, and `minimizers.minimize_gaussian_sum`, with an independent
         [compressed-bath diagonalization](bravyi_gosset/check_compressed_bath.py)
       coverage: impurity-rank.fig2
       limits: >-
-        No semidefinite lower bound, so [Fig. 2][impurity-rank.fig2] is compared against upper
-        bounds only. [Fig. 1][impurity-rank.fig1] follows the elliptic parameter $m=\mu$ where the
-        text implies $m=\mu^2$. 14 of the 15 energies in [Eq. (175)][impurity-rank.eq175] agree
-        within $3\times10^{-6}$. For $n=40$, $U=1$ two variational energies lie
-        $2.56\times10^{-4}$ below the listed value.
+        Because the semidefinite lower bound is not implemented, [Fig. 2][impurity-rank.fig2] is
+        compared against upper bounds only, and [Fig. 1][impurity-rank.fig1] follows the elliptic
+        parameter $m=\mu$ where the text implies $m=\mu^2$. While 14 of the 15 energies in
+        [Eq. (175)][impurity-rank.eq175] agree within $3\times10^{-6}$, two variational energies
+        for $n=40$ and $U=1$ lie $2.56\times10^{-4}$ below the listed value.

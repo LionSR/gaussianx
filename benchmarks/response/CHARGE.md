@@ -25,7 +25,7 @@ $$
 - **Regularity and symmetry:** Reciprocity emerges directly from the linear solves without eigenvalue splitting or matrix symmetrization. Valid outputs require both status flags, positive phonon and displacement support, and a regular constrained root at $T > 0$. Because $db/dr$ vanishes at an ordering threshold while the density-constrained system stays regular, the library reports $K$ directly and avoids inverting singular stiffness matrices.
 - **Verification:** [Regression tests](../../test/variational/test_two_sublattice.py) verify the Bloch potential and projected fields against the dense real-space system with sitewise sources, then verify both columns of $K$ by perturbing $(\nu, r)$, reoptimizing, and differentiating the physical free energy. Exchanging the $A$ and $B$ sublattices reverses $b$, $r$, and $\Delta_\pi$ while leaving uniform observables invariant; on a uniform branch, the off-diagonal entries of $K$ vanish by symmetry.
 
-## What changes when the order can relax?
+## Effect of order-parameter relaxation
 
 At $g = 4.3$, $T = 0.50$, the **mixed-order stationary state** at $\nu = 0.59$ ($r = 0.126951$) has stiffness matrix
 

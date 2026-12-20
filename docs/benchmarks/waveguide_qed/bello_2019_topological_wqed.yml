@@ -5,10 +5,10 @@ label: Topological waveguide
 order: 185
 nav_title: Emitters in a topological waveguide
 subtitle: An atom in a band gap
-scope_note: All eight numerical figures use the published parameters and sizes. Table S1 compares four baths, and only its SSH row is computed here.
+scope_note: All eight numerical figures use the published parameters and system sizes, whereas only the SSH row of Table S1 (which compares four baths) is computed here.
 
 intro: |-
-  An emitter tuned into a band gap of a dimerized chain of cavities cannot radiate. It binds a photon instead. In the middle of the gap the photon sits on one sublattice and on one side of the emitter, so two emitters interact only in one spatial order.
+  An emitter tuned into a band gap of a dimerized cavity chain cannot radiate and instead binds a localized photon. In the middle of the gap, the photon sits on one sublattice and on one side of the emitter, so two emitters interact only in one spatial order.
 
 papers:
   - arxiv: 1811.04390v2
@@ -63,19 +63,21 @@ comparison:
         `models.topological_wqed`: [spontaneous emission][waveguide.fig2], [bound states, disorder and
         directional coupling][waveguide.fig3], a [20-spin phase diagram][waveguide.fig4],
         [single-photon scattering][waveguide.fig5], [pole and branch-cut weights][waveguide.figs2],
-        [band-edge decay][waveguide.figs3], [two-emitter bound states][waveguide.figs4] and [finite
+        [band-edge decay][waveguide.figs3], [two-emitter bound states][waveguide.figs4], and [finite
         baths][waveguide.figs5]
       limits: >-
-        **◐ [Table S1][waveguide.tables1] is limited to its SSH row.** Published parameters and
-        sizes otherwise. Ring and infinite-bath contour agree to `7e-15`. $E_{\mathrm{BS}} = \pm
-        2.33J, 0$. The exact directional coupling is zero for all $\delta < 0$. The saturation field
-        is $2.88\lvert J_{nn}\rvert$ at $\xi = 3$. $\tilde\omega_0 = 6.9607 \times 10^{-7}J$ from
-        [Eq. (S22)][waveguide.eqs22] and from diagonalization. Inferred: the published Fig. 3A bar is
-        0.91 times ours, the localization-length fit in Fig. 3B, the $\mu$ values in Fig. 4B, the
-        two-emitter detuning $1.6514J$ in Fig. 5B and the emitter site in Fig. S5. The prefactor in
+        **◐ [Table S1][waveguide.tables1] is limited to its SSH row.** All numerical figures use the
+        published parameters and system sizes. The periodic ring and infinite-bath contour agree to
+        `7e-15`, giving $E_{\mathrm{BS}} = \pm 2.33J, 0$, zero exact directional coupling for all
+        $\delta < 0$, a saturation field of $2.88\lvert J_{nn}\rvert$ at $\xi = 3$, and
+        $\tilde\omega_0 = 6.9607 \times 10^{-7}J$ from both [Eq. (S22)][waveguide.eqs22] and exact
+        diagonalization. Five conventions are inferred because they are not fully specified in the
+        paper: the amplitude scaling in Fig. 3A (where the published bar is 0.91 times ours), the
+        localization-length fit in Fig. 3B, the $\mu$ values in Fig. 4B, the two-emitter detuning
+        $1.6514J$ in Fig. 5B, and the emitter site in Fig. S5. In addition, the prefactor in
         [Eq. (S7)][waveguide.eqs7] and the sign in $\omega_0$ after [Eq. (S21)][waveguide.eqs21]
-        differ from the calculation. Figs. 2, 5, S2–S5 take `75 s` on a laptop, Fig. 3 `349 s` and
-        Fig. 4 `932 s` on 16 cluster cores.
+        differ from the derived expressions. Runtime is `75 s` on a laptop for Figs. 2, 5, and
+        S2–S5, and `349 s` (Fig. 3) and `932 s` (Fig. 4) on 16 cluster cores.
 notes:
   - id: note-amplitude-scale-of-the-bound-states-in-fig-3a
     note: Amplitude scale of the bound states in Fig. 3A
@@ -87,9 +89,9 @@ notes:
       target: {plotted_quantity: original, normalization: original}
       observables: [bound-state amplitudes]
     body: |-
-      In the clean column of [Fig. 3A][fig3] the largest bar of the middle state reads 0.27–0.28. The normalized eigenstate has $C_{0,b} = 0.30$, which is also the value of [Eq. (13)][eq13] with the emitter amplitude $C_e = 0.913$. The published bar is about 0.91 times ours.
+      In the clean column of [Fig. 3A][fig3], the tallest bar of the middle state reads 0.27–0.28, whereas the normalized eigenstate (matching [Eq. (13)][eq13] with emitter amplitude $C_e = 0.913$) has $C_{0,b} = 0.30$; the published bar is thus roughly 0.91 times our value.
 
-      **Inferred.** Multiplying the eigenstate by $C_e$ once more gives 0.278. The paper does not say that it plots this product. We plot the normalized eigenstate.
+      **Inferred.** Multiplying the eigenstate by $C_e$ a second time yields 0.278, although the paper does not state that it plots this product. Our figure displays the normalized eigenstate.
     next_check: Find the quantity and normalization used for the bars.
 
   - id: note-definition-of-the-localization-length-in-fig-3b
@@ -102,9 +104,9 @@ notes:
       target: {fit: original, fit_window: original}
       observables: [mean inverse localization length, standard deviation]
     body: |-
-      [Fig. 3B][fig3] plots $1/\lambda_{\mathrm{BS}}$ for disordered chains. The paper does not say how the length is extracted from a state that no longer decays as a single exponential.
+      [Fig. 3B][fig3] plots $1/\lambda_{\mathrm{BS}}$ for disordered chains without specifying how the localization length is extracted when the wavefunction no longer decays as a single exponential.
 
-      **Inferred.** We take minus the least-squares slope of $\tfrac12 \ln(C_{j,a}^2 + C_{j,b}^2)$ against the distance from the emitter over 10 unit cells. The fit uses both sides for the upper state and the heavier side for the middle state. The means follow the published points within the size of the markers. Another definition would shift the means and the error bars.
+      **Inferred.** We define $1/\lambda_{\mathrm{BS}}$ as the negative least-squares slope of $\tfrac12 \ln(C_{j,a}^2 + C_{j,b}^2)$ versus distance from the emitter over 10 unit cells, fitting both sides for the upper bound state and the heavier side for the middle bound state. The resulting averages follow the published points within the marker size, although an alternative definition would shift both the means and the error bars.
     next_check: Find the fit used for a disordered bound state, then recompute the means and deviations.
 
   - id: note-chemical-potentials-in-the-right-column-of-fig-4b
@@ -117,11 +119,11 @@ notes:
       target: {chemical_potentials: original, correlation_at_zero_distance: original}
       observables: [spin correlations at decay length 5]
     body: |-
-      The right column of [Fig. 4B][fig4] shows correlations at $\xi = 5$ for several chemical potentials. The caption orders them by color and gives no values.
+      The right column of [Fig. 4B][fig4] displays spin correlations at $\xi = 5$ for several chemical potentials, ordered by color in the caption without reporting their numerical values.
 
-      We show the ground state of each of the 11 magnetization plateaus, which a scan in $\mu$ visits in order. The steps lie at $\mu = 0.15, 0.46, 0.80, 1.18, 1.59, 2.00, 2.43, 2.85, 3.28, 3.72$ in units of $\lvert J^{AB}_{nn}\rvert$. The published curves cannot be matched one to one without the original values.
+      Our figure shows the ground state on each of the 11 magnetization plateaus visited sequentially in a $\mu$ scan, with plateau transitions at $\mu = 0.15, 0.46, 0.80, 1.18, 1.59, 2.00, 2.43, 2.85, 3.28, 3.72$ in units of $\lvert J^{AB}_{nn}\rvert$; without the original values, the curves cannot be matched one-to-one against the paper.
 
-      For the fully polarized state $C_x(0) = 1$ here because $\sigma_x^2 = 1$. The published curve appears to start at zero.
+      For the fully polarized state, our correlation gives $C_x(0) = 1$ because $\sigma_x^2 = 1$, whereas the published curve appears to start at zero.
     next_check: Find the chemical potentials of the plotted curves and the definition used at zero distance.
 
   - id: note-prefactor-of-the-long-time-expansion-in-sec-s2
@@ -134,9 +136,9 @@ notes:
       target: {prefactor: published supplement}
       observables: [branch-cut amplitude]
     body: |-
-      The second line of [Eq. (S7)][eqs7] prints $K_0(t) \simeq \pm(\pi g^2)^{-1/2}\sqrt{\cdot}\,t^{-3/2}$. Integrating its first line with $\int_0^\infty y^{1/2} e^{-yt}\,dy = \tfrac{\sqrt{\pi}}{2}\,t^{-3/2}$ gives $\pm(\sqrt{\pi}\,g^2)^{-1}\sqrt{\cdot}\,t^{-3/2}$. The two differ by a factor $g$.
+      The second line of [Eq. (S7)][eqs7] prints $K_0(t) \simeq \pm(\pi g^2)^{-1/2}\sqrt{\cdot}\,t^{-3/2}$, whereas integrating its first line using $\int_0^\infty y^{1/2} e^{-yt}\,dy = \tfrac{\sqrt{\pi}}{2}\,t^{-3/2}$ yields $\pm(\sqrt{\pi}\,g^2)^{-1}\sqrt{\cdot}\,t^{-3/2}$, which differs by a factor of $g$.
 
-      The branch-cut integral follows the second form. At $tJ = 1000$ they agree to $1.3 \times 10^{-6}$ for the parameters of [Fig. S3][figs3]. The figure itself shows only the power law.
+      The numerical branch-cut integral follows the derived form and agrees with it to within $1.3 \times 10^{-6}$ at $tJ = 1000$ for the parameters of [Fig. S3][figs3]; the published figure shows only the power law.
     next_check: Compare with the supplement published in Science Advances.
 
   - id: note-sign-in-the-three-level-frequency-of-sec-s5
@@ -149,9 +151,9 @@ notes:
       target: {frequency: published supplement}
       observables: [oscillation frequency]
     body: |-
-      At $\Delta = 0$ the matrix $H_{\mathrm{eff}}$ of [Eq. (S20)][eqs20] has eigenvalues $0$ and $\pm\sqrt{\epsilon^2 + 2\tilde g^2}$. The line after [Eq. (S21)][eqs21] prints $\omega_0 = \sqrt{\epsilon^2 - 2\tilde g^2}$.
+      At $\Delta = 0$, the effective matrix $H_{\mathrm{eff}}$ of [Eq. (S20)][eqs20] has eigenvalues $0$ and $\pm\sqrt{\epsilon^2 + 2\tilde g^2}$, whereas the line following [Eq. (S21)][eqs21] prints $\omega_0 = \sqrt{\epsilon^2 - 2\tilde g^2}$.
 
-      We use the plus sign. For [Fig. S5(c)][figs5] it gives $7.08 \times 10^{-7}J$, close to the $6.9607 \times 10^{-7}J$ from diagonalization.
+      Using the plus sign yields $7.08 \times 10^{-7}J$ for [Fig. S5(c)][figs5], closely matching the value $6.9607 \times 10^{-7}J$ from exact diagonalization.
     next_check: Compare with the supplement published in Science Advances.
 
   - id: note-conventions-for-the-unit-cell-branch-cuts-and-scattering-direction
@@ -159,9 +161,9 @@ notes:
     tags: [convention]
     collapsed: true
     body: |-
-      - **Unit cell and topology.** Cell $j$ holds $A_j$ and $B_j$ joined by $-J(1+\delta)$. $B_j$ and $A_{j+1}$ are joined by $-J(1-\delta)$. An open chain ends on weak bonds for $\delta < 0$ and then has two edge states.
-      - **Self-energy branch.** The square root in [Eq. (10)][eq10], $\Sigma_e(z) = g^2 z / \sqrt{z^4 - 4J^2(1+\delta^2)z^2 + 16J^4\delta^2}$ up to its sign factor, is taken as a product of four principal roots. This is analytic away from the two bands and replaces the step functions of Eqs. [(6)][eq6] and [(7)][eq7].
-      - **Scattering amplitudes.** Eqs. [(20)][eq20] and [(21)][eq21] are the causal amplitudes for a right-moving incident wave, $\pm\sin k < 0$ in the upper and lower band. For the other sign of $k$ they give the complex conjugate, with the same $\lvert t\rvert^2$.
+      - **Unit cell and topology.** Unit cell $j$ contains sites $A_j$ and $B_j$ connected by hopping $-J(1+\delta)$, while $B_j$ connects to $A_{j+1}$ with hopping $-J(1-\delta)$; for $\delta < 0$, an open chain terminates on weak bonds and supports two edge states.
+      - **Self-energy branch.** Up to its overall sign factor, the square root in [Eq. (10)][eq10], $\Sigma_e(z) = g^2 z / \sqrt{z^4 - 4J^2(1+\delta^2)z^2 + 16J^4\delta^2}$, is evaluated as a product of four principal roots, which remains analytic away from the two bands and replaces the step functions of Eqs. [(6)][eq6] and [(7)][eq7].
+      - **Scattering amplitudes.** Eqs. [(20)][eq20] and [(21)][eq21] give the causal amplitudes for a right-moving incident wave ($\pm\sin k < 0$ in the upper and lower bands); reversing the sign of $k$ yields the complex conjugate with the same transmission probability $\lvert t\rvert^2$.
 
   - id: note-independent-checks-in-the-test-suite
     note: Independent checks in the test suite
@@ -178,10 +180,10 @@ methods:
       H = \Delta \sum_m \sigma^m_{ee} - J \sum_j \left[(1+\delta)\, a_j^\dagger b_j + (1-\delta)\, a_{j+1}^\dagger b_j + \mathrm{H.c.}\right] + g \sum_m \left(\sigma^m_{eg} c_{x_m} + \mathrm{H.c.}\right).
       $$
 
-      Photons propagate in two bands, $2\lvert\delta\rvert J \le \lvert\omega\rvert \le 2J$. `gaussianx.models.topological_wqed` evaluates the bath Green's functions in closed form, solves the pole equations for the bound states in the three gaps, integrates the branch-cut detours by Gauss–Legendre quadrature and diagonalizes finite chains for comparison. The effective spin chain of [Eq. (16)][eq16] is solved by Lanczos iteration in sectors of fixed magnetization.
+      Photons propagate in two bands, $2\lvert\delta\rvert J \le \lvert\omega\rvert \le 2J$. `gaussianx.models.topological_wqed` evaluates the bath Green's functions in closed form, solves the pole equations for the bound states in the three gaps, integrates the branch-cut detours by Gauss–Legendre quadrature, and diagonalizes finite chains for comparison. The effective spin chain of [Eq. (16)][eq16] is solved by Lanczos iteration in sectors of fixed magnetization.
     modules: |-
       `gaussianx.models.topological_wqed`, `gaussianx.fock` (`SpinFock`, `evolve`), `gaussianx.solvers` (`newton`, `scan_roots`), `gaussianx.quadrature`, `gaussianx.geometry.krylov` · **Benchmark script:** [reproduce_1811_04390.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/topological_wqed/reproduce_1811_04390.py)
-    compute: Figs. 2, 5 and S2–S5 take `75 s` on an Apple Silicon laptop. Fig. 3 took `349 s` and Fig. 4 took `932 s` on 16 cores of a CPU cluster node.
+    compute: Figs. 2, 5, and S2–S5 take `75 s` on an Apple Silicon laptop, while Figs. 3 and 4 run on 16 cores of a CPU cluster node in `349 s` and `932 s`, respectively.
 
   - ledger:
       rows:
@@ -192,7 +194,7 @@ methods:
           description: Spontaneous emission of one emitter in the middle of the gap
           tags: [compared]
         - item: Fig. 3(A–C)
-          description: Bound-state wavefunctions, localization length under disorder and directional dipolar coupling
+          description: Bound-state wavefunctions, localization length under disorder, and directional dipolar coupling
           refs: [fig3]
           tags: [compared]
           detail: Amplitude scale in (A) and fit in (B) inferred
@@ -206,12 +208,12 @@ methods:
           description: Single-photon transmission through one and two emitters
           refs: [fig5]
           tags: [compared]
-          detail: Panel B. Two-emitter detuning inferred. Panel A is a schematic.
+          detail: Panel B only, with two-emitter detuning inferred; panel A is a schematic.
         - refs: [figs1]
           description: Integration contour
           tags: [schematic]
         - refs: [figs2]
-          description: Bound-state, unstable-pole and branch-cut weights and the decay rate
+          description: Bound-state, unstable-pole, and branch-cut weights and the decay rate
           tags: [compared]
         - refs: [figs3]
           description: Algebraic decay at a band edge
@@ -246,7 +248,7 @@ results:
         image: bello_2019_topological_wqed/repro_1811_fig2.webp
         alt: gaussianx 1811.04390 Fig. 2
       result: |-
-        Exact evolution on a periodic ring of 512 unit cells, long enough that nothing returns before $tJ = 100$. At $tJ = 5, 25, 100$ the ring agrees with the infinite-bath contour integral to $7 \times 10^{-15}$. The mean of $\lvert C_e\rvert^2$ over $60 \le tJ \le 100$ is 0.895, 0.858, 0.778, 0.507 and 0.292 for $\lvert\delta\rvert = 0.7, 0.5, 0.3, 0.1, 0.05$. The dotted limits are 0.895, 0.857, 0.779, 0.510 and 0.309. The curve for $\lvert\delta\rvert = 0.05$ is still oscillating at the end of the window, as in the paper.
+        Exact time evolution is performed on a periodic ring of 512 unit cells, which is long enough to prevent finite-size recurrences before $tJ = 100$; at $tJ = 5, 25, 100$, the ring agrees with the infinite-bath contour integral to $7 \times 10^{-15}$. Averaged over $60 \le tJ \le 100$, $\lvert C_e\rvert^2$ equals 0.895, 0.858, 0.778, 0.507, and 0.292 for $\lvert\delta\rvert = 0.7, 0.5, 0.3, 0.1, 0.05$, compared with the dotted asymptotic limits of 0.895, 0.857, 0.779, 0.510, and 0.309. As in the paper, the $\lvert\delta\rvert = 0.05$ curve is still oscillating at the end of the time window.
   - divider: true
 
   - section: Fig. 3 — Bound states, disorder and directional coupling
@@ -265,11 +267,11 @@ results:
         image: bello_2019_topological_wqed/repro_1811_fig3.webp
         alt: gaussianx 1811.04390 Fig. 3
       result: |-
-        **A.** The clean column is the normalized eigenstate from the pole equation, with $E_{\mathrm{BS}} = \pm 2.33J$ and $0$ as published. A periodic chain of 200 cells gives the same energies and amplitudes to $10^{-12}$. At $j = 0$ the published bar of the middle state is about 0.91 times ours. See the [note on the amplitude scale](#note-amplitude-scale-of-the-bound-states-in-fig-3a). The disorder columns show one random realization on 81 open cells, which differs from the paper's. With disorder in the couplings the middle state keeps $\lvert E\rvert < 10^{-15}$ and $\lvert C_{j,a}\rvert < 10^{-16}$. With disorder in the cavity frequencies it moves to $-0.014J$ and gains an amplitude of up to 0.031 on sublattice $A$.
+        **A.** The clean column plots the normalized eigenstate from the pole equation, giving $E_{\mathrm{BS}} = \pm 2.33J$ and $0$ as published and matching a 200-cell periodic chain in both energies and amplitudes to $10^{-12}$. At $j = 0$, the published bar of the middle state is roughly 0.91 times ours (see the [note on the amplitude scale](#note-amplitude-scale-of-the-bound-states-in-fig-3a)). The disordered columns show a single random realization on 81 open cells, which differs from the specific realization plotted in the paper: coupling disorder preserves $\lvert E\rvert < 10^{-15}$ and $\lvert C_{j,a}\rvert < 10^{-16}$ for the middle state, whereas cavity-frequency disorder shifts its energy to $-0.014J$ and induces amplitudes up to 0.031 on sublattice $A$.
 
-        **B.** $10^4$ realizations per point on 41 open cells. Without disorder $1/\lambda_{\mathrm{BS}} = 1.10$ for both states. Disorder in the couplings at $w = J$ gives $1.40 \pm 0.34$ for the middle state and $1.11 \pm 0.38$ for the upper one. Disorder in the frequencies at $w = 4J$ gives $0.91 \pm 0.25$ and $0.97 \pm 0.23$, and the upper state passes through a minimum of $0.74 \pm 0.25$ at $w = 2.2J$. The values depend on [our definition of the length](#note-definition-of-the-localization-length-in-fig-3b).
+        **B.** Each point averages over $10^4$ disorder realizations on 41 open cells, starting from $1/\lambda_{\mathrm{BS}} = 1.10$ for both states in the clean limit. Coupling disorder at $w = J$ yields $1.40 \pm 0.34$ for the middle state and $1.11 \pm 0.38$ for the upper state, whereas frequency disorder at $w = 4J$ gives $0.91 \pm 0.25$ and $0.97 \pm 0.23$, with the upper state passing through a minimum of $0.74 \pm 0.25$ at $w = 2.2J$. These numerical values depend on [our definition of the length](#note-definition-of-the-localization-length-in-fig-3b).
 
-        **C.** The exact coupling is half the splitting of the symmetric and antisymmetric middle bound states. It vanishes for every $\delta < 0$ and has maxima 0.71, 0.57, 0.49 and 0.44 in units of $g^2/J$ for $x_{12} = 0, 1, 2, 3$, as in the paper. At $\delta = 0.5$ it is 0.93 times the Markov value of [Eq. (15)][eq15]. For $0 < \delta \lesssim 0.04$ one of the two states has merged into a band, and no circle is drawn.
+        **C.** The exact dipolar coupling is computed as half the splitting between the symmetric and antisymmetric middle bound states. It vanishes identically for all $\delta < 0$ and reaches maxima of 0.71, 0.57, 0.49, and 0.44 in units of $g^2/J$ for $x_{12} = 0, 1, 2, 3$, matching the paper; at $\delta = 0.5$, it equals 0.93 times the Markov value of [Eq. (15)][eq15]. For $0 < \delta \lesssim 0.04$, one of the two states merges into a continuum band and no marker is plotted.
   - divider: true
 
   - section: Fig. 4 — Spin chain with chiral long-range exchange
@@ -288,13 +290,13 @@ results:
         image: bello_2019_topological_wqed/repro_1811_fig4.webp
         alt: gaussianx 1811.04390 Fig. 4
       result: |-
-        Lanczos iteration in every sector with $N_\uparrow = 10, \dots, 20$ (dimension up to 184,756) for 59 values of $\xi$, with the ordering of $\delta > 0$ in which every spin is coupled. The largest residual $\lVert H\psi - E\psi\rVert$ is $9 \times 10^{-10}$.
+        Ground states are obtained by Lanczos iteration across every magnetization sector with $N_\uparrow = 10, \dots, 20$ (dimension up to 184,756) for 59 values of $\xi$, using the $\delta > 0$ ordering in which every spin is coupled; the largest residual norm $\lVert H\psi - E\psi\rVert$ is $9 \times 10^{-10}$.
 
-        **A.** The magnetization vanishes up to $\mu = 1.00, 0.46, 0.15, 0.15$ and saturates at $\mu = 1.01, 1.54, 2.28, 2.88$ for $\xi = 0.1, 1, 2, 3$, in units of $\lvert J^{AB}_{nn}\rvert$ on a grid of step 0.01. The boundaries follow the published map by eye.
+        **A.** On a $\mu$ grid of step 0.01 in units of $\lvert J^{AB}_{nn}\rvert$, the magnetization remains zero up to $\mu = 1.00, 0.46, 0.15, 0.15$ and saturates at $\mu = 1.01, 1.54, 2.28, 2.88$ for $\xi = 0.1, 1, 2, 3$, matching the published phase boundaries upon visual inspection.
 
-        **B, left.** $C_z(1) = -1.00, -0.56, -0.20$ for $\xi = 0.1, 1.5, 5$. At $\xi = 5$ the $x$ correlations follow the double-Néel pattern with $\lvert C_x\rvert$ between 0.49 and 0.59, close to the infinite-range value $1/2$.
+        **B, left.** The nearest-neighbor correlation equals $C_z(1) = -1.00, -0.56, -0.20$ for $\xi = 0.1, 1.5, 5$, and at $\xi = 5$ the $x$-component correlations follow the double-Néel pattern with $\lvert C_x\rvert$ between 0.49 and 0.59, close to the infinite-range limit of $1/2$.
 
-        **B, right.** We show all 11 magnetization plateaus at $\xi = 5$ because [the paper's chemical potentials are not given](#note-chemical-potentials-in-the-right-column-of-fig-4b).
+        **B, right.** All 11 magnetization plateaus at $\xi = 5$ are plotted because [the paper's chemical potentials are not given](#note-chemical-potentials-in-the-right-column-of-fig-4b).
   - divider: true
 
   - section: Fig. 5 — Single-photon transmission
@@ -313,9 +315,9 @@ results:
         image: bello_2019_topological_wqed/repro_1811_fig5.webp
         alt: gaussianx 1811.04390 Fig. 5
       result: |-
-        Only panel B is computed, from Eqs. [(20)][eq20] and [(21)][eq21]. The dips for $\alpha = 0.3$ sit at $0.0223J$ ($\delta > 0$) and $0.0672J$ ($\delta < 0$) above $\Delta$, equal to $g^2\alpha(1-\alpha)/J(1+\delta)$.
+        Only panel B is computed, using Eqs. [(20)][eq20] and [(21)][eq21]. For $\alpha = 0.3$, the transmission dips sit at $0.0223J$ ($\delta > 0$) and $0.0672J$ ($\delta < 0$) above $\Delta$, matching $g^2\alpha(1-\alpha)/J(1+\delta)$.
 
-        **Inferred.** For two emitters the caption gives $\Delta \simeq 1.65J$. We take $\Delta = 1.6514J$, the root of $k x_{12} - \phi(k) = n\pi$ from [Eq. (19)][eq19] nearest to that value, where $\Gamma_e = 0.0223J$. For $\delta > 0$ there is one dip of full width $2.09\,\Gamma_e$ at half depth. For $\delta < 0$ the transmission returns to 0.9997 on our grid at $0.526\,\Gamma_e$, the transparency frequency marked by the dashed line.
+        **Inferred.** Because the caption specifies $\Delta \simeq 1.65J$ for two emitters, we set $\Delta = 1.6514J$, the nearest root of $k x_{12} - \phi(k) = n\pi$ from [Eq. (19)][eq19], where $\Gamma_e = 0.0223J$. For $\delta > 0$, a single dip appears with a full width at half depth of $2.09\,\Gamma_e$, whereas for $\delta < 0$ the transmission peaks at 0.9997 on our grid at $0.526\,\Gamma_e$, matching the transparency frequency marked by the dashed line.
   - divider: true
 
   - section: Fig. S1 — Integration contour
@@ -331,7 +333,7 @@ results:
           Schematics showing the contour of integration. At the band edges the path changes from the first to the second Riemann sheet of the Green function (shaded areas).
 
   - text: |-
-      The schematic is not redrawn. `single_qe_contour_decomposition` evaluates the three kinds of contribution it shows: residues at the real poles outside the bands, residues at the second-sheet poles below the bands and the four detours around the band edges.
+      The schematic is not redrawn. `single_qe_contour_decomposition` evaluates the three classes of contributions illustrated: residues at real poles outside the bands, residues at second-sheet poles below the bands, and the four branch-cut detours around the band edges.
   - divider: true
 
   - section: Fig. S2 — Weights of poles and branch cuts
@@ -350,7 +352,7 @@ results:
         image: bello_2019_topological_wqed/repro_1811_figS2.webp
         alt: gaussianx 1811.04390 Fig. S2
       result: |-
-        140 detunings with 1,024 quadrature nodes per detour. The contributions sum to $C_e(0) = 1$ within $5 \times 10^{-13}$ at every detuning. With the default 192 nodes the sum is off by up to $3 \times 10^{-3}$ near the band edges. Unstable poles with real part inside a band exist for $0.93 \le \lvert\Delta\rvert/J \le 2.13$, slightly beyond the band $[1, 2]$ as in the paper, with $-2\,\mathrm{Im}\,z_{\mathrm{UP}}$ between $0.29J$ and $0.37J$. The Markov rate has its minimum $0.32J$ at the band center and diverges at the edges.
+        Evaluated across 140 detunings with 1,024 quadrature nodes per detour, the contour contributions satisfy $C_e(0) = 1$ within $5 \times 10^{-13}$ at every detuning (using the default 192 nodes leaves errors up to $3 \times 10^{-3}$ near the band edges). Unstable poles with real part inside a band appear over $0.93 \le \lvert\Delta\rvert/J \le 2.13$, extending slightly beyond the band $[1, 2]$ as in the paper, with decay rates $-2\,\mathrm{Im}\,z_{\mathrm{UP}}$ between $0.29J$ and $0.37J$, while the Markov rate reaches its minimum of $0.32J$ at the band center and diverges at the edges.
   - divider: true
 
   - section: Fig. S3 — Algebraic decay at a band edge
@@ -369,7 +371,7 @@ results:
         image: bello_2019_topological_wqed/repro_1811_figS3.webp
         alt: gaussianx 1811.04390 Fig. S3
       result: |-
-        $D(t)$ is the emitter amplitude on a ring of 1,200 cells minus the three bound-state terms. It agrees with the contour integral to a relative $1.5 \times 10^{-8}$ at $tJ = 10, 30, 100, 300, 1000$. A fit over $100 \le tJ \le 1000$ gives the exponent $-2.98$. The red line is $\lvert K_0(t)\rvert^2 = \lvert 2J^2(1+\delta^2) - x_0^2\rvert / (\pi \lvert x_0\rvert g^4 t^3)$ with [the corrected prefactor](#note-prefactor-of-the-long-time-expansion-in-sec-s2). The paper draws a line proportional to $t^{-3}$. The other three band edges add an oscillating part, so $\lvert D\rvert^2$ averages 1.04 times the line.
+        The decaying component $D(t)$, defined as the emitter amplitude on a 1,200-cell ring minus the three bound-state contributions, agrees with the contour integral to a relative accuracy of $1.5 \times 10^{-8}$ at $tJ = 10, 30, 100, 300, 1000$, and a power-law fit over $100 \le tJ \le 1000$ yields an exponent of $-2.98$. The red line plots $\lvert K_0(t)\rvert^2 = \lvert 2J^2(1+\delta^2) - x_0^2\rvert / (\pi \lvert x_0\rvert g^4 t^3)$ using [the corrected prefactor](#note-prefactor-of-the-long-time-expansion-in-sec-s2), whereas the paper draws a reference line proportional to $t^{-3}$; oscillations from the other three band edges cause $\lvert D\rvert^2$ to average 1.04 times this line.
   - divider: true
 
   - section: Fig. S4 — Two-emitter bound states
@@ -388,7 +390,7 @@ results:
         image: bello_2019_topological_wqed/repro_1811_figS4.webp
         alt: gaussianx 1811.04390 Fig. S4
       result: |-
-        641 detunings. The symmetric upper state appears, and the symmetric middle state appears ($\delta < 0$) or vanishes ($\delta > 0$), within one grid step ($0.0125J$) of the critical detunings of Eqs. [(S18)][eqs18] and [(S19)][eqs19], $\Delta_c^{\mathrm{out}} = 1.36J, 1.787J$ and $\Delta_c^{\mathrm{mid}} = -1.64J, 0.787J$. On a periodic chain of 200 cells every eigenvalue in a gap coincides with one of these poles to $10^{-9}$.
+        Evaluated across 641 detunings, the emergence of the symmetric upper bound state and the emergence ($\delta < 0$) or disappearance ($\delta > 0$) of the symmetric middle bound state occur within one grid step ($0.0125J$) of the critical detunings in Eqs. [(S18)][eqs18] and [(S19)][eqs19], namely $\Delta_c^{\mathrm{out}} = 1.36J, 1.787J$ and $\Delta_c^{\mathrm{mid}} = -1.64J, 0.787J$. On a periodic chain of 200 cells, every in-gap eigenvalue agrees with one of these poles to within $10^{-9}$.
   - divider: true
 
   - section: Fig. S5 — Finite baths and edge states
@@ -407,11 +409,11 @@ results:
         image: bello_2019_topological_wqed/repro_1811_figS5.webp
         alt: gaussianx 1811.04390 Fig. S5
       result: |-
-        **(a–c)** The maps show the photon probability per unit cell on a logarithmic scale of three decades. **Inferred.** The paper places the emitter at “the middle of the bath”. We couple it to $B_{19}$ of 40 cells. In the topological chain the excitation then moves between the emitter and the right edge with $\tilde\omega_0 = 6.9607 \times 10^{-7}J$, the same from the extended Green's function of [Eq. (S22)][eqs22] and from diagonalization, and a population period of $4.51 \times 10^{6}/J$. In the trivial chain the population stays above 0.90.
+        **(a–c)** The maps plot the photon probability per unit cell on a three-decade logarithmic scale. **Inferred.** Because the paper places the emitter at “the middle of the bath,” we couple it to site $B_{19}$ in a 40-cell chain. In the topological phase, the excitation oscillates between the emitter and the right edge with $\tilde\omega_0 = 6.9607 \times 10^{-7}J$ (matching both the extended Green's function of [Eq. (S22)][eqs22] and exact diagonalization) and a population period of $4.51 \times 10^{6}/J$, whereas in the trivial phase the emitter population stays above 0.90.
 
-        **(d)** Emitters on $A_3$ and $B_6$ of 10 cells exchange the excitation with $J_{12} = 1.191 \times 10^{-3}J$ (Markov value $1.201 \times 10^{-3}J$) and a maximum transfer of 0.997.
+        **(d)** Emitters placed on $A_3$ and $B_6$ of a 10-cell chain exchange the excitation with coupling $J_{12} = 1.191 \times 10^{-3}J$ (compared with the Markov value $1.201 \times 10^{-3}J$) and a peak transfer of 0.997.
 
-        **(e)** With edge states the poles of [Eq. (S26)][eqs26] are $0.01219J$ and $0.01408J$. Diagonalization gives $0.01221J$ and $0.01407J$. The dashed envelope uses their difference.
+        **(e)** In the presence of edge states, [Eq. (S26)][eqs26] yields poles at $0.01219J$ and $0.01408J$, compared with $0.01221J$ and $0.01407J$ from exact diagonalization; the dashed envelope oscillates at their frequency difference.
   - divider: true
 
   - section: Table S1 — Other one-dimensional baths
@@ -425,4 +427,4 @@ results:
 
   - coverage: tables1
     text: |-
-      The table lists a quantized Zak phase, the bulk–boundary correspondence and three features of the middle bound state for four baths. Only the SSH chain is implemented. Its row follows from the calculations above: the state lies on one side of the emitter (A), has zero energy and no weight on the emitter's sublattice at $\Delta = 0$ (B), and keeps both properties under disorder in the couplings (C), as in [Fig. 3A](#bello-2019-fig-3). The chains with staggered cavity frequencies or next-nearest-neighbor hopping are not computed.
+      The table summarizes the quantized Zak phase, bulk–boundary correspondence, and three mid-gap bound-state properties across four bath models. Only the SSH chain is implemented here; its row follows directly from the calculations above, showing that the bound state resides on one side of the emitter (A), has zero energy and vanishing weight on the emitter's sublattice at $\Delta = 0$ (B), and preserves both properties under coupling disorder (C), as in [Fig. 3A](#bello-2019-fig-3). Chains with staggered cavity frequencies or next-nearest-neighbor hopping are not computed.

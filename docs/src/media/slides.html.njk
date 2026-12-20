@@ -3,20 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Choosing a method · gaussianx</title>
+  <title>Method selection · gaussianx</title>
   <link rel="stylesheet" href="../stories/story.css">
 </head>
 <body>
 <header>
-  <nav aria-label="Method slides">
+  <nav aria-label="Method overview">
     <a class="brand" href="{{ site }}"><span aria-hidden="true">{% include "mark.svg" %}</span>gaussianx</a>
     <a href="{{ site }}user_guide/introduction/#which-method-should-i-pick">Guide</a>
-    <a href="../stories/index.html">Stories</a>
+    <a href="../stories/index.html">Figure notes</a>
   </nav>
 </header>
 <main class="slides">
   <h1>Method selection</h1>
-  <div class="picker" role="group" aria-label="Choose a system">
+  <div class="picker" role="group" aria-label="Select a system">
     {% for plate, description in slides %}
     <input type="radio" name="slide" id="show-{{ plate.key }}" aria-controls="{{ plate.key }}"{% if loop.first %} checked{% endif %}>
     <label for="show-{{ plate.key }}"><span>{{ number(loop.index) }}</span>{{ systems[loop.index0].system }}</label>
