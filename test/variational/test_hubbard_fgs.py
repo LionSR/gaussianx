@@ -255,6 +255,36 @@ def test_fermi_sea_occupancy_sweep():
         np.testing.assert_allclose(jnp.trace(C, axis1=-2, axis2=-1), jnp.arange(4), atol=1e-14)
 
 
+def test_fermi_sea_derivative_only_uses_the_gap_between_subspaces():
+    """Equal energies within either subspace allow arbitrary basis rotations."""
+    with jax.enable_x64():
+        sea = ng.vqs.FermionGaussian.fermi_sea
+        h = jnp.diag(jnp.array([-2.0, -2.0, 1.0, 1.0]))
+        x = jnp.array([[2.0, 0.3j], [1 + 2j, -0.5]])
+        r = jnp.array([[1.0, 0.2j], [-0.2j, 0.0]])
+        dh = jnp.block([[r, x], [x.conj().T, -r]])
+        z = jnp.zeros_like(r)
+        expected = -jnp.block([[z, x], [x.conj().T, z]]).T / 3
+
+        def density(t, rank):
+            return sea(h + t * dh, rank).density_matrix
+
+        def tangent(rank):
+            return jax.jvp(lambda t: density(t, rank), (0.0,), (1.0,))[1]
+
+        result = jax.jit(jax.vmap(tangent))(jnp.array([0, 2, 4]))
+        np.testing.assert_allclose(result, jnp.stack([0 * expected, expected, 0 * expected]), atol=1e-14)
+        slope = jax.grad(lambda t: jnp.vdot(expected, density(t, 2)).real)(0.0)
+        np.testing.assert_allclose(slope, jnp.vdot(expected, expected).real, atol=1e-14)
+
+        # A small but resolved gap must not be smoothed into a repeated level.
+        gap = 2.0 ** -30
+        levels = jnp.diag(jnp.array([1.0, 1.0 + gap]))
+        link = jnp.array([[0.0, 1.0], [1.0, 0.0]])
+        _, dp = jax.jvp(lambda a: sea(a, 1).density_matrix, (levels,), (link,))
+        np.testing.assert_allclose(gap * dp, -link, atol=1e-14)
+
+
 def test_particle_hole_permutation_batched_and_involutive():
     with jax.enable_x64():
         state = ng.vqs.FermionGaussian
@@ -409,3 +439,6 @@ def test_conical_spiral_projector_and_axial_sign():
         expected = (np.eye(8) - np.block([[z, x], [x.conj(), -z]]).T / 5) / 2
         np.testing.assert_allclose(c, expected, atol=1e-14)
         np.testing.assert_allclose(density(-4.), c.conj(), atol=1e-14)
+        # Im C[0,4] = A / (2 sqrt(9 + A^2)) for the occupied local spinor.
+        slope = jax.grad(lambda a: density(a)[0, 4].imag)(4.0)
+        np.testing.assert_allclose(slope, 9.0 / 250, atol=1e-14)
