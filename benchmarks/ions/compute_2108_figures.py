@@ -22,6 +22,7 @@ import jax.numpy as jnp
 from jax.flatten_util import ravel_pytree
 import numpy as np
 from scipy.optimize import minimize
+import xarray as xr
 
 from gaussianx.experiment import read_arrays, write_arrays
 from gaussianx.gaussian import fermions
@@ -29,14 +30,12 @@ from gaussianx.models import ions
 
 from . import ground, solve
 
-HERE_DIMS = {"Pi": ("site", "site_prime"), "dens": ("site",), "density": ("site",), "q": ("q_index",), "S": ("q_index",)}
-
-
-def _save(path: Path, arrays: dict) -> None:
-    """Write named arrays as NetCDF; the dimensions follow from the name before the first underscore."""
-    write_arrays(path, arrays, {k: HERE_DIMS[k.split("_")[0]] for k, v in arrays.items() if np.ndim(v)})
-
 HERE = Path(__file__).resolve().parent
+_MODEL_ATTRS = {
+    "paper": "arXiv:2108.13730v2",
+    "source": "benchmarks/ions/compute_2108_figures.py",
+    "omega_z": 1.0, "mass": 0.5, "stiffness_coefficient": 1.0, "hopping": 2.0,
+}
 
 
 def _fast_observables(H, state) -> dict[str, np.ndarray]:
@@ -178,7 +177,7 @@ def compute_s4(maxiter: int = 20000) -> None:
         out[f"ns_{lbl}"] = np.asarray(float(best["obs"]["n_fluctuation"]) + 0.5)
         out[f"converged_{lbl}"] = np.asarray(best["converged"])
         out[f"grad_{lbl}"] = np.asarray(best["grad"])
-    _save(HERE / "s4_textures.nc", out)
+    write_arrays(HERE / "s4_textures.nc", build_s4_dataset(out))
     print(f"Saved {HERE / 's4_textures.nc'}", flush=True)
 
 
@@ -195,17 +194,19 @@ def compute_s5_and_s6_n48(maxiter_s5: int = 20000, maxiter_s6: int = 20000) -> t
         flush=True,
     )
     s4 = read_arrays(HERE / "s4_textures.nc", as_dict=True)
-    _save(
+    write_arrays(
         HERE / "s5_structure.nc",
-        dict(
-            q_a=np.asarray(res_a["obs"]["q"]),
-            S_a=np.asarray(res_a["obs"]["structure"]),
-            dens_a=np.asarray(res_a["obs"]["density"]),
-            converged_a=np.asarray(res_a["converged"]),
-            q_b=s4["q_b"],
-            S_b=s4["S_b"],
-            q_c=s4["q_c"],
-            S_c=s4["S_c"],
+        build_s5_dataset(
+            dict(
+                q_a=np.asarray(res_a["obs"]["q"]),
+                S_a=np.asarray(res_a["obs"]["structure"]),
+                dens_a=np.asarray(res_a["obs"]["density"]),
+                converged_a=np.asarray(res_a["converged"]),
+                q_b=s4["q_b"],
+                S_b=s4["S_b"],
+                q_c=s4["q_c"],
+                S_c=s4["S_c"],
+            )
         ),
     )
     print(f"Saved {HERE / 's5_structure.nc'}", flush=True)
@@ -265,9 +266,268 @@ def compute_s5_and_s6_n48(maxiter_s5: int = 20000, maxiter_s6: int = 20000) -> t
                     "converged_profile": np.asarray(res["converged"]),
                 }
     if profile_data:
-        _save(HERE / "s6_profile.nc", profile_data)
+        write_arrays(HERE / "s6_profile.nc", build_s6_profile_dataset(profile_data))
         print(f"Saved {HERE / 's6_profile.nc'}", flush=True)
     return rows, profile_data
+
+
+_S4_PANELS = (
+    ("a", 2.1, 1.6, "SC"),
+    ("b", -2.1, 0.6, "CDW precursor"),
+    ("c", -2.1, 1.2, "CDW"),
+    ("d", -2.1, 1.5, "pCDW"),
+)
+_S5_PANELS = (
+    ("a", 0.5, -2.4, 2.1),
+    ("b", 0.25, -2.1, 0.6),
+    ("c", 0.25, -2.1, 1.2),
+)
+
+
+def build_s4_dataset(arrays: dict[str, np.ndarray]) -> xr.Dataset:
+    """Build an explicit xarray.Dataset with coordinates and units for ``s4_textures.nc``."""
+    N = int(np.asarray(arrays["dens_a"]).shape[0])
+    q_grid = np.asarray(arrays["q_a"], dtype=np.float64)
+    sites = np.arange(1, N + 1, dtype=np.int64)
+    coords = {
+        "site": (
+            "site",
+            sites,
+            {
+                "long_name": "one-based ion site index (phonon index j for Pi, spin index i for density)",
+                "units": "1",
+            },
+        ),
+        "site_prime": (
+            "site_prime",
+            sites,
+            {"long_name": "one-based spin site index i (column axis of Pi)", "units": "1"},
+        ),
+        "q_index": (
+            "q_index",
+            np.arange(q_grid.shape[0], dtype=np.int64),
+            {"long_name": "momentum grid index k with q_k = 2*pi*k/(2*N)", "units": "1"},
+        ),
+        "q": (
+            "q_index",
+            q_grid,
+            {"long_name": "lattice momentum q", "units": "rad / lattice_spacing"},
+        ),
+    }
+    data_vars: dict[str, tuple] = {}
+    for lbl, xi, Fz, regime in _S4_PANELS:
+        tag = f"panel ({lbl}) (nu=1/4, xi={xi}, F_z={Fz}, {regime})"
+        data_vars[f"Pi_{lbl}"] = (
+            ("site", "site_prime"),
+            np.asarray(arrays[f"Pi_{lbl}"], dtype=np.float64),
+            {
+                "long_name": f"spin-phonon correlator Pi_{{j,i}} = -2 (lambda D)_{{j,i}} for {tag}",
+                "units": "1",
+                "convention": "Eq. (S41) in barred quadrature units (hbar = omega_z = 2m = 1); axis 0 is phonon site j, axis 1 is spin site i",
+            },
+        )
+        data_vars[f"dens_{lbl}"] = (
+            ("site",),
+            np.asarray(arrays[f"dens_{lbl}"], dtype=np.float64),
+            {
+                "long_name": f"site occupation <c_i^dag c_i> = (1 + <sigma_i^z>)/2 for {tag}",
+                "units": "1",
+            },
+        )
+        data_vars[f"q_{lbl}"] = (
+            ("q_index",),
+            np.asarray(arrays[f"q_{lbl}"], dtype=np.float64),
+            {"long_name": f"lattice momentum grid q for {tag}", "units": "rad / lattice_spacing"},
+        )
+        data_vars[f"S_{lbl}"] = (
+            ("q_index",),
+            np.asarray(arrays[f"S_{lbl}"], dtype=np.float64),
+            {
+                "long_name": f"spin structure factor S(q) of Eq. (S44) for {tag}",
+                "units": "1",
+                "convention": "unnormalized S(q) = (1/N) sum_{i,j} <(2 n_i - 1)(2 n_j - 1)> cos(q(i - j)); Fig. S5 plots S(q)/4",
+            },
+        )
+        data_vars[f"E_{lbl}"] = (
+            (),
+            np.asarray(arrays[f"E_{lbl}"], dtype=np.float64),
+            {
+                "long_name": f"variational Slater ground-state energy per 2N, E/(2N), for {tag}",
+                "units": "omega_z",
+                "convention": "total energy divided by 2*N including phonon zero-point energy sum_n Omega_n / 2 (omega_z = J = 1)",
+            },
+        )
+        data_vars[f"nc_{lbl}"] = (
+            (),
+            np.asarray(arrays[f"nc_{lbl}"], dtype=np.float64),
+            {
+                "long_name": f"coherent phonon number per site n_c for {tag}",
+                "units": "phonons / site",
+                "convention": "Eq. (S42) coherent phonon occupation per site with 2m = omega_z = 1",
+            },
+        )
+        data_vars[f"ns_{lbl}"] = (
+            (),
+            np.asarray(arrays[f"ns_{lbl}"], dtype=np.float64),
+            {
+                "long_name": f"fluctuation phonon number per site n_s (including vacuum offset 1/2) for {tag}",
+                "units": "phonons / site",
+                "convention": "Eq. (S43) normal-ordered fluctuation phonon number per site plus 0.5 vacuum offset",
+            },
+        )
+        data_vars[f"converged_{lbl}"] = (
+            (),
+            np.asarray(arrays[f"converged_{lbl}"], dtype=bool),
+            {
+                "long_name": f"SciPy L-BFGS-B success flag for {tag} (gtol=1e-6, ftol=1e-13)",
+                "units": "1",
+            },
+        )
+        data_vars[f"grad_{lbl}"] = (
+            (),
+            np.asarray(arrays[f"grad_{lbl}"], dtype=np.float64),
+            {
+                "long_name": f"final max-norm chart gradient max|dE/dx| for {tag}",
+                "units": "omega_z",
+            },
+        )
+    attrs = _MODEL_ATTRS | {
+        "title": "N=48 quarter-filling Slater NGS textures for Knorzer et al. (2021) Fig. 3 and Fig. S4",
+        "N": N,
+        "N_e": N // 4,
+        "filling": 0.25,
+        "optimizer": "SciPy L-BFGS-B (gtol=1e-6, ftol=1e-13, maxiter=20000, maxcor=25)",
+        "energy_convention": "E_* stores total energy E/(2N) including phonon zero-point energy in units of omega_z = J = 1",
+    }
+    return xr.Dataset(data_vars, coords=coords, attrs=attrs)
+
+
+def build_s5_dataset(arrays: dict[str, np.ndarray]) -> xr.Dataset:
+    """Build an explicit xarray.Dataset with coordinates and units for ``s5_structure.nc``."""
+    N = int(np.asarray(arrays["dens_a"]).shape[0])
+    q_grid = np.asarray(arrays["q_a"], dtype=np.float64)
+    coords = {
+        "site": (
+            "site",
+            np.arange(1, N + 1, dtype=np.int64),
+            {"long_name": "one-based ion site index i", "units": "1"},
+        ),
+        "q_index": (
+            "q_index",
+            np.arange(q_grid.shape[0], dtype=np.int64),
+            {"long_name": "momentum grid index k with q_k = 2*pi*k/(2*N)", "units": "1"},
+        ),
+        "q": (
+            "q_index",
+            q_grid,
+            {"long_name": "lattice momentum q", "units": "rad / lattice_spacing"},
+        ),
+    }
+    data_vars: dict[str, tuple] = {}
+    for lbl, nu, xi, Fz in _S5_PANELS:
+        tag = f"panel ({lbl}) (nu={nu:g}, xi={xi}, F_z={Fz})"
+        data_vars[f"q_{lbl}"] = (
+            ("q_index",),
+            np.asarray(arrays[f"q_{lbl}"], dtype=np.float64),
+            {"long_name": f"lattice momentum grid q for {tag}", "units": "rad / lattice_spacing"},
+        )
+        data_vars[f"S_{lbl}"] = (
+            ("q_index",),
+            np.asarray(arrays[f"S_{lbl}"], dtype=np.float64),
+            {
+                "long_name": f"spin structure factor S(q) of Eq. (S44) for {tag}",
+                "units": "1",
+                "convention": "unnormalized S(q) = (1/N) sum_{i,j} <(2 n_i - 1)(2 n_j - 1)> cos(q(i - j)); Fig. S5 plots S(q)/4",
+            },
+        )
+    data_vars["dens_a"] = (
+        ("site",),
+        np.asarray(arrays["dens_a"], dtype=np.float64),
+        {
+            "long_name": "site occupation <c_i^dag c_i> = (1 + <sigma_i^z>)/2 for panel (a) (nu=0.5, xi=-2.4, F_z=2.1)",
+            "units": "1",
+        },
+    )
+    data_vars["converged_a"] = (
+        (),
+        np.asarray(arrays["converged_a"], dtype=bool),
+        {
+            "long_name": "SciPy L-BFGS-B success flag for panel (a) (gtol=1e-6, ftol=1e-13)",
+            "units": "1",
+        },
+    )
+    attrs = _MODEL_ATTRS | {
+        "title": "N=48 Slater NGS spin structure factors for Knorzer et al. (2021) Fig. S5",
+        "N": N,
+        "optimizer": "SciPy L-BFGS-B (gtol=1e-6, ftol=1e-13, maxiter=20000, maxcor=25)",
+        "structure_factor_convention": "S_* stores unnormalized Eq. (S44) S(q); plot_2108_figures.py plots S(q)/4",
+    }
+    return xr.Dataset(data_vars, coords=coords, attrs=attrs)
+
+
+def build_s6_profile_dataset(arrays: dict[str, np.ndarray]) -> xr.Dataset:
+    """Build an explicit xarray.Dataset with coordinates and units for ``s6_profile.nc``."""
+    dens = np.asarray(arrays["density_profile"], dtype=np.float64)
+    N = int(dens.shape[0])
+    coords = {
+        "site": (
+            "site",
+            np.arange(1, N + 1, dtype=np.int64),
+            {"long_name": "one-based ion site index i", "units": "1"},
+        ),
+    }
+    data_vars = {
+        "density_profile": (
+            ("site",),
+            dens,
+            {
+                "long_name": "site occupation <c_i^dag c_i> = (1 + <sigma_i^z>)/2 across the phase-separated domain wall (N=48, nu=1/2, xi=3.0, F_z=5.0)",
+                "units": "1",
+            },
+        ),
+        "F_z_profile": (
+            (),
+            np.asarray(arrays["F_z_profile"], dtype=np.float64),
+            {
+                "long_name": "spin-phonon coupling strength F_z of the saved domain-wall profile",
+                "units": "omega_z",
+            },
+        ),
+        "W_z_s46_profile": (
+            (),
+            np.asarray(arrays["W_z_s46_profile"], dtype=np.float64),
+            {
+                "long_name": "second-moment domain-wall width W_z of Eq. (S46): (1/2) sum_j (z_j - z_c)^2 (1 - |2 n_j - 1|)",
+                "units": "sites^2",
+                "convention": "literal Eq. (S46) weighted second moment in squared lattice spacings; sqrt(W_z_s46_profile) gives width in sites",
+            },
+        ),
+        "W_z_l1_profile": (
+            (),
+            np.asarray(arrays["W_z_l1_profile"], dtype=np.float64),
+            {
+                "long_name": "unweighted transition-zone width sum_j (1 - |2 n_j - 1|)",
+                "units": "sites",
+            },
+        ),
+        "converged_profile": (
+            (),
+            np.asarray(arrays["converged_profile"], dtype=bool),
+            {
+                "long_name": "SciPy L-BFGS-B success flag for the domain-wall profile solve (gtol=1e-5, ftol=1e-12)",
+                "units": "1",
+            },
+        ),
+    }
+    attrs = _MODEL_ATTRS | {
+        "title": "N=48 half-filling phase-separated domain-wall profile for Knorzer et al. (2021) Fig. S6(a)",
+        "N": N,
+        "N_e": N // 2,
+        "filling": 0.5,
+        "xi": 3.0,
+        "optimizer": "SciPy L-BFGS-B (gtol=1e-5, ftol=1e-12, maxiter=20000, maxcor=25; warm-started downward sweep)",
+    }
+    return xr.Dataset(data_vars, coords=coords, attrs=attrs)
 
 
 @jax.enable_x64()
