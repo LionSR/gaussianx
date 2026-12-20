@@ -253,7 +253,7 @@ def plot_figure(rows: list[dict[str, object]]) -> None:
             if r_i == 1:
                 ax.set_xlabel(r"frequency $\omega\;[t_0]$")
 
-        plotting.savepdf(fig, PDF_PATH)
+        plotting.savefig(fig, PDF_PATH)
         plt.close(fig)
 
 

@@ -34,6 +34,7 @@ from jax.scipy.linalg import expm
 import numpy as np
 
 from .. import fock
+from ..operator.coupled import SpinBosonSystem
 from ..operator.terms import OperatorSum, boson_linear_word, boson_quadratic_word, local_spin_word, product_word
 
 # ---------------------------------------------------------------------------
@@ -58,10 +59,10 @@ YB171_COULOMB_PREFACTOR: float = _E_CHARGE_C**2 / (
 
 
 @dataclass(frozen=True)
-class RabiHubbardSystem:
+class RabiHubbardSystem(SpinBosonSystem):
     r"""Calibrated Rabi–Hubbard Hamiltonian descriptor in $\mathrm{rad}/\mathrm{ms}$ ($2\pi\times\mathrm{kHz}$).
 
-    Represents
+    A `SpinBosonSystem` with one mode per ion and calibration metadata. Represents
 
     $$
     H_{\mathrm{RH}} = \sum_{i=1}^{N} \frac{\omega_{0,i}}{2} \sigma_i^z
@@ -93,9 +94,6 @@ class RabiHubbardSystem:
         Human-readable preset identifier.
     """
 
-    omega_0: Array
-    Omega: Array
-    g: Array
     spacings_um: tuple[float, ...] | None = None
     omega_x_mhz: float | None = None
     delta_b_khz: float | None = None
@@ -103,37 +101,6 @@ class RabiHubbardSystem:
     lab_modes_mhz: tuple[float, ...] | None = None
     measured_modes_mhz: tuple[float, ...] | None = None
     label: str = ""
-
-    def __post_init__(self) -> None:
-        Om = jnp.asarray(self.Omega, dtype=jnp.float64)
-        if Om.ndim != 2 or Om.shape[0] != Om.shape[1] or Om.shape[0] < 1:
-            raise ValueError(f"Omega must be square (N, N) with N >= 1, got {Om.shape}.")
-        N = int(Om.shape[0])
-        Om_sym = 0.5 * (Om + Om.T)
-
-        w0_arr = jnp.asarray(self.omega_0, dtype=jnp.float64)
-        if w0_arr.ndim == 0:
-            w0_vec = jnp.full((N,), w0_arr, dtype=jnp.float64)
-        elif w0_arr.shape == (N,):
-            w0_vec = w0_arr
-        else:
-            raise ValueError(f"omega_0 must be scalar or shape ({N},), got {w0_arr.shape}.")
-
-        g_arr = jnp.asarray(self.g, dtype=jnp.float64)
-        if g_arr.ndim == 0:
-            g_vec = jnp.full((N,), g_arr, dtype=jnp.float64)
-        elif g_arr.shape == (N,):
-            g_vec = g_arr
-        else:
-            raise ValueError(f"g must be scalar or shape ({N},), got {g_arr.shape}.")
-
-        object.__setattr__(self, "omega_0", w0_vec)
-        object.__setattr__(self, "Omega", Om_sym)
-        object.__setattr__(self, "g", g_vec)
-
-    @property
-    def n_sites(self) -> int:
-        return int(self.Omega.shape[0])
 
     def collective_modes(self) -> tuple[Array, Array]:
         r"""Return `(delta_k, V_modes)` diagonalizing $\Omega = V \mathrm{diag}(\delta_k) V^\top$ in ascending order."""

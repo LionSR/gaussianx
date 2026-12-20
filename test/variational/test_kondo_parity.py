@@ -328,7 +328,7 @@ def test_singlet_seeds_are_singlets_in_both_parity_sectors(n_pair):
 
 
 def test_lbfgs_matches_rk4():
-    """Verify L-BFGS matches RK4 GroundState to <1e-10 on folded Kondo L=4."""
+    """Verify L-BFGS matches the RK4 imaginary-time flow to <1e-10 on folded Kondo L=4."""
     H = kp.folded_kondo_chain(4, 2.0, 2.0)
     seed, sx = kp.kondo_singlet_seed(H.h_bath, theta=0.2 * math.pi)
     H = kp.folded_kondo_chain(4, 2.0, 2.0, sigma_x_imp=sx)

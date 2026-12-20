@@ -10,6 +10,7 @@ from gaussianx import fock
 from gaussianx.models import lgt
 from gaussianx.models.lgt import su2_two_charge_dense_check
 from gaussianx.operator import QuadraticFermion, SU2Gauge1D, Schwinger1D
+from gaussianx.results import SolveResult
 from gaussianx.transformations.gauge_1d import obc_electric_kernel
 from gaussianx.vqs import FermionGaussian, SlaterKet
 
@@ -214,6 +215,20 @@ def test_su2_broken_string_seed():
         _assert_density_gradient_matches_differences(H, seed.density_matrix, rng)
 
 
+def test_su2_branch_choice_prefers_a_converged_branch(monkeypatch):
+    """`try_both_branches` keeps the converged branch over a lower unconverged one, and the lower of two unconverged ones."""
+    H = _su2(4, 1.0, 1.0, 1.0, charges=(1, 2), sector=(-1.0, -1.0))
+
+    def choose(*branches):
+        runs = iter(SolveResult(name, 0.0, 1, ok, energy) for name, ok, energy in branches)
+        monkeypatch.setattr(lgt, "_solve_geodesic", lambda *args, **kwargs: next(runs))
+        return lgt.solve_su2_ground(H, try_both_branches=True)
+
+    assert choose(("string", True, -1.0), ("broken", False, -2.0)).value == "string"
+    fallback = choose(("string", False, -1.0), ("broken", False, -2.0))
+    assert fallback.value == "broken" and not fallback.converged
+
+
 def test_u1_string_seed_and_solvers():
     """Verify exact u1_string_seed against Fock-space φ_{n1}† φ_{n2} |vac⟩ and LGT solvers/dynamics."""
     N = 6
@@ -237,8 +252,8 @@ def test_u1_string_seed_and_solvers():
     # Solve U(1) ground state and evolve dynamical string — check energy conservation & purity!
     H_u1 = Schwinger1D(N, jnp.asarray(1.0), jnp.asarray(0.5), jnp.asarray(1.0), kernel="obc")
     gs = lgt.solve_u1_ground(H_u1, tol=1e-10)
-    assert gs.residual <= 1e-10 and gs.purity_error < 1e-13
-    st0 = lgt.u1_string_seed(gs.state, 1, 4)
+    assert gs.residual <= 1e-10 and gs.aux["purity_error"] < 1e-13
+    st0 = lgt.u1_string_seed(gs.value, 1, 4)
     _, obs = lgt.evolve_lgt(
         H_u1, st0, dt=0.02, n_steps=50,
         observe=lambda s, h, _: (h.energy(s), h.electric_flux(s)),

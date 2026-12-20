@@ -1143,8 +1143,8 @@ def fock_lift_gram(
     coordinates of `params`:
 
     - Pure states (`SpinSlater` + `SpinControlledRotation`): Fubini–Study metric
-      $G_{ab} = \mathrm{Re}\,\bigl(\langle \partial_a \psi | \partial_b \psi \rangle / \|\psi\|^2
-      - \langle \partial_a \psi | \psi \rangle \langle \psi | \partial_b \psi \rangle / \|\psi\|^4\bigr)$.
+      $G_{ab} = \mathrm{Re}\,\bigl(\langle \partial_a \psi | \partial_b \psi \rangle / \|\psi\|^2 -
+      \langle \partial_a \psi | \psi \rangle \langle \psi | \partial_b \psi \rangle / \|\psi\|^4\bigr)$.
     - Mixed lifted canonical states (`CanonicalSpinSlater` + `SpinControlledRotation`):
       - `lift="purified"` (default when eigenlabels are present): Fubini–Study
         metric of the canonical purification

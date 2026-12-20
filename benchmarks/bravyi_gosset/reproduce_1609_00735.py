@@ -343,8 +343,8 @@ def compute_fig3_bath_and_rank(cfg: BravyiGossetSuiteConfig) -> tuple[dict[str, 
             seed=70 + 13 * idx_u,
             compute_exact_fock=True,
         )
-        assert bench.exact_energy is not None
-        siam_rank_errs[idx_u] = np.maximum(np.asarray(bench.variational_energies) - bench.exact_energy, 1.0e-16)
+        assert bench.aux["exact_energy"] is not None
+        siam_rank_errs[idx_u] = np.maximum(np.asarray(bench.aux["rank_energies"]) - bench.aux["exact_energy"], 1.0e-16)
         print(f"  [SIAM L=6 U={U_val:.0f}] rank errs: {[f'{e:.2e}' for e in siam_rank_errs[idx_u]]}")
 
     maj_ranks = np.array([1, 2, 4, 8], dtype=np.int32)
@@ -361,8 +361,8 @@ def compute_fig3_bath_and_rank(cfg: BravyiGossetSuiteConfig) -> tuple[dict[str, 
             seed=90 + 13 * idx_u,
             compute_exact_fock=True,
         )
-        assert bench_m.exact_energy is not None
-        maj_rank_errs[idx_u] = np.maximum(np.asarray(bench_m.variational_energies) - bench_m.exact_energy, 1.0e-16)
+        assert bench_m.aux["exact_energy"] is not None
+        maj_rank_errs[idx_u] = np.maximum(np.asarray(bench_m.aux["rank_energies"]) - bench_m.aux["exact_energy"], 1.0e-16)
         print(f"  [Majorana n=8 U={U_val:.0f}] rank errs: {[f'{e:.2e}' for e in maj_rank_errs[idx_u]]}")
 
     # 4. Non-Gaussianity diagnostics S(rho || rho_G) & normalized 4-pt cumulant vs U on n=6 Majorana & L=4 SIAM

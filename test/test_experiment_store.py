@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import os
-import subprocess
-import sys
 from pathlib import Path
 
 import jax
@@ -31,7 +29,6 @@ from gaussianx.experiment import (
     runs,
     subcommand_cli,
     sweep,
-    table,
 )
 from gaussianx.experiment.__main__ import main as cli_main
 
@@ -73,25 +70,6 @@ class RequiredFieldConfig(Config):
     N: int
     J: float = 1.0
     solver: AnySolver = CayleyBB()
-
-
-def test_bare_import_keeps_optional_deps_lazy():
-    """Importing gaussianx.experiment must not eagerly import tyro or pandas."""
-    proc = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            (
-                "import sys, gaussianx.experiment; "
-                "assert 'tyro' not in sys.modules, 'tyro imported eagerly'; "
-                "assert 'pandas' not in sys.modules, 'pandas imported eagerly'"
-            ),
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    assert proc.returncode == 0
 
 
 def test_config_choice_resources_roundtrip_and_validation(tmp_path: Path):
@@ -382,8 +360,8 @@ def test_cache_or_run_idempotency_force_and_return_modes(tmp_path: Path):
         assert r_manual.complete and r_manual.metrics["energy"] == -1.25
 
 
-def test_runs_records_and_table_aggregation(tmp_path: Path):
-    """runs, records, and table aggregate sweeps with dot-separated flattened keys."""
+def test_runs_and_records_aggregation(tmp_path: Path):
+    """runs and records aggregate sweeps with dot-separated flattened keys."""
     cfgs = [
         SweepConfig(N=4, J=0.5, solver=CayleyBB(dt=0.2)),
         SweepConfig(N=8, J=1.0, solver=LBFGS(history=15)),
@@ -419,14 +397,6 @@ def test_runs_records_and_table_aggregation(tmp_path: Path):
     subset_rows = records(created[:2])
     assert len(subset_rows) == 2
 
-    # Optional pandas DataFrame via table()
-    pytest.importorskip("pandas")
-    df = table(root=tmp_path)
-    assert len(df) == 3
-    assert {"run", "N", "J", "solver.type", "energy", "diag.iter"}.issubset(
-        df.columns
-    )
-    assert set(df["N"].tolist()) == {4, 8, 12}
 
 
 def test_sweep_shards_partition_cache_force_and_deduplicate(tmp_path: Path):

@@ -30,7 +30,7 @@ Measured on Apple Silicon CPU (`arm64`, `OMP_NUM_THREADS=2`, JAX `0.12.1`, float
 | Stage 2 — Fig. 2(c) & Fig. 4 | $N_{\mathrm{e}} = 70$, $N_\Lambda = 35$, $j \in \{0.85, 0.90, 0.95, 1.00\}$, 13 $\eta$ points + susceptibility solves | `21.15 s` |
 | Stage 3 — Fig. 2(b) & Fig. 2(d) | $N_{\mathrm{e}} = 122$, $N_\Lambda = 61$ ($M = 123$), $j \in \{0.75, 0.85, 0.90\}$, 20 $\eta$ points + full $\chi_{kk'}$ screening integrals | `44.16 s` |
 | Stage 4 — Fig. 3(a) & Fig. 3(b) | $N_{\mathrm{e}} = 122$, $N_\Lambda = 61$, Fig. 3(a) ($3 \times 15$ solves) + Fig. 3(b) ($4 \times 21$ solves) | `94.02 s` |
-| Plotting & WebP export | 3 PDFs (`ng.plotting.savepdf`) + 220 DPI WebP assets | `3.44 s` |
+| Plotting & WebP export | 3 PDFs (`ng.plotting.savefig`) + 220 DPI WebP assets | `3.44 s` |
 | **Total** | **All 3 numerical figures + CSV/NPZ caches** | **`213.37 s`** |
 
 Re-rendering via `--plot-only` takes `~3.4 s`.

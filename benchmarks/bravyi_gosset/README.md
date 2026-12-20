@@ -29,7 +29,7 @@ The scan of Fig. 2 saves each chain under the run directory when it finishes and
 | `check_compressed_bath.py` | Exact diagonalization in 4 to 16 quasiparticle modes around a mean-field state | 26 s in two processes of 3 cores | $-50.8488013$ for $n=40$, $U=1$. From 12 to 16 modes the energy falls by at most $2.3\times10^{-5}$, at $U=64$ and $n=40$ |
 | `fig3` | Majorana chain with 10 fermi modes, six-site Anderson chain | 458 s | Six active bath orbitals leave an energy error $1.1\times10^{-5}$ at $U=4$ |
 
-`fig1` and `fig3` are unchanged from an earlier run on a 20-core Apple Silicon workstation. The paper brackets the ground energy with a semidefinite lower bound, which is not implemented. Fig. 2 therefore shows distances to the lowest upper bound found. The lower bound and the two inferred settings are listed in the [reproduction queue](../TODO.md).
+`fig1` and `fig3` are unchanged from an earlier run on a 20-core Apple Silicon workstation. The paper brackets the ground energy with a semidefinite lower bound, which is not implemented. Fig. 2 therefore shows distances to the lowest upper bound found. The lower bound and the two inferred settings are listed in the [reproduction queue](https://sirui-lu.com/gaussianx/benchmarks/queue/).
 
 ## Files
 

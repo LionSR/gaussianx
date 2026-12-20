@@ -107,7 +107,7 @@ def plot_fig1() -> None:
         ax_c.set_ylabel(r"Normal mode index $n$")
         ax_c.set_title(r"(c) Coupling $g_{in}$ ($\xi = 0$)", fontsize=9.5)
 
-        plotting.savepdf(fig, HERE / "fig1_2108_modes.pdf")
+        plotting.savefig(fig, HERE / "fig1_2108_modes.pdf")
         plt.close(fig)
 
 
@@ -139,7 +139,7 @@ def plot_figS1() -> None:
         ax.set_ylabel(r"$J_{i, i+j} / J_{i, i+1}$")
         ax.set_title(r"Transverse exchange decay from site $i = 24$ ($N = 48$)", fontsize=9.5)
         ax.legend(loc="upper right", fontsize=8.0, frameon=True, facecolor="white", framealpha=0.92)
-        plotting.savepdf(fig, HERE / "figS1_2108_exchange.pdf")
+        plotting.savefig(fig, HERE / "figS1_2108_exchange.pdf")
         plt.close(fig)
 
 
@@ -170,7 +170,7 @@ def plot_figS2() -> None:
             ax.set_xlabel(r"Spin site $i$")
             ax.set_ylabel(r"Normal mode index $n$")
             ax.set_title(rf"$\xi = {xi:.1f}$", loc="center", fontsize=10)
-        plotting.savepdf(fig, HERE / "figS2_2108_couplings.pdf")
+        plotting.savefig(fig, HERE / "figS2_2108_couplings.pdf")
         plt.close(fig)
 
 
@@ -235,7 +235,7 @@ def plot_figS3() -> None:
             ax.set_title(rf"({panel}) $\xi = {xi:.1f}$ ($\nu = 1/4, N = 48$)", fontsize=9.5)
             ax.legend(loc="upper right", fontsize=7.5, frameon=True, facecolor="white", framealpha=0.92)
         axes[0].set_ylabel(r"Ground-state energy $E_{\mathrm{GS}} / (2N)$")
-        plotting.savepdf(fig, HERE / "figS3_2108_energies.pdf")
+        plotting.savefig(fig, HERE / "figS3_2108_energies.pdf")
         plt.close(fig)
 
 
@@ -345,7 +345,7 @@ def plot_figS4(npz_path: Path) -> None:
                 bbox={"facecolor": "white", "alpha": 0.85, "edgecolor": "none", "pad": 1.0},
             )
 
-        plotting.savepdf(fig, HERE / "figS4_2108_textures.pdf")
+        plotting.savefig(fig, HERE / "figS4_2108_textures.pdf")
         plt.close(fig)
 
 
@@ -433,7 +433,7 @@ def plot_fig3(npz_path: Path) -> None:
                 bbox={"facecolor": "white", "alpha": 0.85, "edgecolor": "none", "pad": 1.0},
             )
 
-        plotting.savepdf(fig, HERE / "fig3_2108_textures.pdf")
+        plotting.savefig(fig, HERE / "fig3_2108_textures.pdf")
         plt.close(fig)
 
 
@@ -461,7 +461,7 @@ def plot_figS5(npz_path: Path) -> None:
             ax.set_xlabel(r"Momentum $q$")
             ax.set_title(f"({lbl}) {desc}", fontsize=8.8)
         axes[0].set_ylabel(r"Structure factor $S(q)/4$")
-        plotting.savepdf(fig, HERE / "figS5_2108_structure.pdf")
+        plotting.savefig(fig, HERE / "figS5_2108_structure.pdf")
         plt.close(fig)
 
 
@@ -544,7 +544,7 @@ def plot_figS6(csv_path: Path, profile_npz: Path) -> None:
         ax_b.set_title(r"(b) Width $W_z$ vs $F_z$ ($\xi = 3, \nu = 1/2$)", fontsize=9.0)
         ax_b.legend(loc="upper right", fontsize=7.4, frameon=True, facecolor="white", framealpha=0.92)
 
-        plotting.savepdf(fig, HERE / "figS6_2108_domain_wall.pdf")
+        plotting.savefig(fig, HERE / "figS6_2108_domain_wall.pdf")
         plt.close(fig)
 
 
@@ -639,7 +639,7 @@ def plot_fig2(csv_path: Path) -> None:
             ax.set_title(title, loc="center", fontsize=10)
             ax.legend(loc="center right", fontsize=7.5, frameon=True, facecolor="white", framealpha=0.92)
         axes[0].set_ylabel(r"$\xi = \log_{10}\beta$")
-        plotting.savepdf(fig, HERE / "fig2_2108_phase_diagram.pdf")
+        plotting.savefig(fig, HERE / "fig2_2108_phase_diagram.pdf")
         plt.close(fig)
 
 

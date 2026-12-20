@@ -619,7 +619,7 @@ def plot_comparison(
     fig.suptitle(
         rf"Open Ising chain matched-energy benchmark ($L={chain.L},\; J={float(chain.J):g},\; h={float(chain.h):g}$)"
     )
-    plotting.savepdf(fig, path)
+    plotting.savefig(fig, path)
 
 
 def _print_summary(title: str, table, meta: dict) -> None:

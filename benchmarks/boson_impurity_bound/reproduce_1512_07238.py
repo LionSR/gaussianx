@@ -81,18 +81,18 @@ def run_variational() -> None:
         start = time.perf_counter()
         states = jax.tree.map(np.asarray, sweep(jnp.asarray(omegas), Delta, float(N)))
         for i, Omega in enumerate(omegas):
-            energy = states.energy[i]
+            energy = states.objective[i]
             rows.append(
                 [N, Delta, f"{Omega:.12g}", repr(float(energy)), repr(float(binding_energy(energy, Delta)))]
-                + [repr(float(v)) for v in states.amplitudes[i]]
-                + [repr(float(v)) for v in states.poles[i]]
-                + [repr(float(states.xi_g[i])), repr(float(states.xi_e[i]))]
-                + [repr(float(v)) for v in states.correlation_eigenvalues[i, :2]]
-                + [f"{states.gradient[i]:.3e}", int(states.converged[i])]
+                + [repr(float(v)) for v in states.aux["amplitudes"][i]]
+                + [repr(float(v)) for v in states.aux["poles"][i]]
+                + [repr(float(states.aux["xi_g"][i])), repr(float(states.aux["xi_e"][i]))]
+                + [repr(float(v)) for v in states.aux["correlation_eigenvalues"][i, :2]]
+                + [f"{states.residual[i]:.3e}", int(states.converged[i])]
             )
         print(
             f"variational N={N} Delta={Delta:+.1f}: {len(omegas)} couplings, "
-            f"{int(states.converged.sum())} converged, max gradient {states.gradient.max():.1e}, "
+            f"{int(states.converged.sum())} converged, max gradient {states.residual.max():.1e}, "
             f"{time.perf_counter() - start:.1f} s",
             flush=True,
         )

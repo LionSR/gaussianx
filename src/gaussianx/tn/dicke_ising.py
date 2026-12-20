@@ -1,18 +1,18 @@
-r"""Exact-FSA real MPOs and $O(N \chi^3)$ `quimb` DMRG2 engines for single-mode Dicke–Ising chains.
+r"""Real `build_mpo` MPOs and $O(N \chi^3)$ `quimb` DMRG2 engines for single-mode Dicke–Ising chains.
 
 Provides optional `[tn]` tensor-network solvers compatible with
 `gaussianx.models.dicke_ising.solve_dicke_ising_ngs` (duck-typed without
 importing `gaussianx.models`, `driver`, `observable`, or `ed`):
 
-- `build_dicke_ising_effective_mpo`: exact $D_{\mathrm{MPO}} \le 7$ real
-  `float64` finite-state-automaton MPO for the bosonic-averaged effective spin
+- `build_dicke_ising_effective_mpo`: compressed $D_{\mathrm{MPO}} \le 7$ real
+  `float64` `build_mpo` compilation for the bosonic-averaged effective spin
   Hamiltonian $H_{\mathrm{eff}}$ (including infinite-range $(S^x)^2$ and
   periodic boundary $ZZ + YY$ Ising terms),
-- `build_dicke_ising_spin_boson_mpo`: exact $D_{\mathrm{MPO}} = 5$ real
-  `float64` MPO for the composite spin–boson reference Hamiltonian with a
+- `build_dicke_ising_spin_boson_mpo`: $D_{\mathrm{MPO}} \le 5$ real
+  `float64` `build_mpo` compilation for the composite spin–boson reference Hamiltonian with a
   truncated $(n_{\max} + 1)$-level photonic site coupled to all $N$ spins,
-- `dicke_ising_mps_moments`: single-pass $O(N \chi^3)$ canonical transfer-matrix
-  sweep computing $(\langle S^x \rangle, \langle S^z \rangle, \langle (S^x)^2 \rangle,
+- `dicke_ising_mps_moments`: $O(N \chi^3)$ `MPSTransfer` evaluation of
+  $(\langle S^x \rangle, \langle S^z \rangle, \langle (S^x)^2 \rangle,
   \sum_{\langle i,j\rangle}\langle \sigma_i^z \sigma_j^z \rangle,
   \sum_{\langle i,j\rangle}\langle \sigma_i^y \sigma_j^y \rangle,
   \langle m_{s,z}^2 \rangle, \langle m_{s,y}^2 \rangle)$,
@@ -34,13 +34,15 @@ import math
 import time
 from typing import Any
 
+import jax
 import numpy as np
 
-from .mpo_builder import _require_quimb, random_mps, transpose_mpo_phys
-from .observables import _close_right_identity, _transfer_step, extract_mps_arrays
+from ..operator.terms import OperatorSum, local_spin_word
+from .mpo_builder import _require_quimb, build_mpo
+from .observables import MPSTransfer
 from .quimb_backend import solve_dmrg2
+from .sites import BosonSite, SpinSite
 
-_I2 = np.eye(2, dtype=np.float64)
 _SX = np.array([[0.0, 1.0], [1.0, 0.0]], dtype=np.float64)
 _SZ = np.array([[1.0, 0.0], [0.0, -1.0]], dtype=np.float64)
 # Real operator i * sigma_y = [[0, 1], [-1, 0]]; (i sigma_y) x (i sigma_y) = - sigma_y x sigma_y.
@@ -106,6 +108,32 @@ class MixedFieldIsingDMRGResult:
 # ---------------------------------------------------------------------------
 
 
+def _bonds(n_sites: int, pbc: bool) -> np.ndarray:
+    """Nearest-neighbor bonds `(i, j)` of an open or periodic chain, shape `(n_bonds, 2)`."""
+    pairs = [(k, k + 1) for k in range(n_sites - 1)]
+    if pbc and n_sites >= 3:
+        pairs.append((0, n_sites - 1))
+    return np.asarray(pairs, dtype=np.int64).reshape(-1, 2)
+
+
+def _ising_words(
+    offset: int, n_sites: int, field: np.ndarray, Jzz: float, Jyy: float, pbc: bool
+) -> list[Any]:
+    r"""Local `field` on every spin and $-J_{zz}\sigma^z\sigma^z - J_{yy}\sigma^y\sigma^y$ on every bond.
+
+    Spins sit at sites `offset + 0 .. offset + n_sites - 1`. The real
+    $i\sigma^y \otimes i\sigma^y = -\sigma^y \otimes \sigma^y$ keeps the MPO real.
+    """
+    spins = offset + np.arange(n_sites)
+    bonds = offset + _bonds(n_sites, pbc)
+    words = [local_spin_word(spins[:, None], np.broadcast_to(field, (n_sites, 1, 2, 2)), np.ones(n_sites))]
+    for coeff, op in ((-Jzz, _SZ), (Jyy, _ISY)):
+        if coeff and len(bonds):
+            ops = np.broadcast_to(op, (len(bonds), 2, 2, 2))
+            words.append(local_spin_word(bonds, ops, np.full(len(bonds), coeff)))
+    return words
+
+
 def build_dicke_ising_effective_mpo(
     n_sites: int,
     hz: float,
@@ -117,7 +145,7 @@ def build_dicke_ising_effective_mpo(
     E_const: float = 0.0,
     pbc: bool = True,
 ) -> Any:
-    r"""Build exact real `float64` `quimb` MPO ($D_{\mathrm{MPO}} \le 7$) for $H_{\mathrm{eff}}$.
+    r"""Compile $H_{\mathrm{eff}}$ into a real `float64` `quimb` MPO with `build_mpo`.
 
     $$
     H_{\mathrm{eff}} = E_{\mathrm{const}}
@@ -127,101 +155,20 @@ def build_dicke_ising_effective_mpo(
       - J_{zz} \sum_{\langle i,j \rangle} \sigma_i^z \sigma_j^z
       - J_{yy} \sum_{\langle i,j \rangle} \sigma_i^y \sigma_j^y.
     $$
+
+    The all-to-all $c_{xx}$ term compresses to a single MPO channel.
     """
-    qtn = _require_quimb()
     N = int(n_sites)
     if N < 1:
         raise ValueError(f"n_sites must be >= 1, got {n_sites}.")
-
-    hz_f = float(hz)
-    hx_f = float(hx)
-    cxx_f = float(cxx)
-    jzz_f = float(Jzz)
-    jyy_f = float(Jyy)
-    ec_f = float(E_const)
-
-    if N == 1:
-        H1 = ec_f * _I2 + hz_f * _SZ + hx_f * _SX
-        return qtn.MatrixProductOperator([H1], shape="lrud")
-
-    has_cxx = abs(cxx_f) > 0.0
-    has_jzz = abs(jzz_f) > 0.0
-    has_jyy = abs(jyy_f) > 0.0
-    has_pbc = bool(pbc) and N >= 3
-
-    # Allocate only active FSA channels so pure Dicke / GS chains keep minimal D_MPO (3-4).
-    ch_map: dict[str, int] = {"start": 0, "done": 1}
-    next_ch = 2
-    if has_cxx:
-        ch_map["sx"] = next_ch
-        next_ch += 1
-    if has_jzz:
-        ch_map["z_nn"] = next_ch
-        next_ch += 1
-    if has_jyy:
-        ch_map["iy_nn"] = next_ch
-        next_ch += 1
-    if has_pbc and has_jzz:
-        ch_map["z_pbc"] = next_ch
-        next_ch += 1
-    if has_pbc and has_jyy:
-        ch_map["iy_pbc"] = next_ch
-        next_ch += 1
-    D = next_ch
-
-    arrays: list[np.ndarray] = []
-    for k in range(N):
-        W = np.zeros((D, D, 2, 2), dtype=np.float64)
-        W[0, 0] = _I2
-        W[1, 1] = _I2
-        loc = hz_f * _SZ + hx_f * _SX
-        if k == 0 and abs(ec_f) > 0.0:
-            loc = loc + ec_f * _I2
-        W[0, 1] = loc
-
-        if has_cxx:
-            c = ch_map["sx"]
-            W[0, c] = _SX
-            W[c, c] = _I2
-            W[c, 1] = cxx_f * _SX
-
-        if has_jzz:
-            c = ch_map["z_nn"]
-            W[0, c] = _SZ
-            W[c, 1] = -jzz_f * _SZ
-
-        if has_jyy:
-            c = ch_map["iy_nn"]
-            # -Jyy * sigma_y x sigma_y = +Jyy * (i sigma_y) x (i sigma_y)
-            W[0, c] = _ISY
-            W[c, 1] = jyy_f * _ISY
-
-        if has_pbc and has_jzz:
-            c = ch_map["z_pbc"]
-            if k == 0:
-                W[0, c] = _SZ
-            elif k == N - 1:
-                W[c, 1] = -jzz_f * _SZ
-            else:
-                W[c, c] = _I2
-
-        if has_pbc and has_jyy:
-            c = ch_map["iy_pbc"]
-            if k == 0:
-                W[0, c] = _ISY
-            elif k == N - 1:
-                W[c, 1] = jyy_f * _ISY
-            else:
-                W[c, c] = _I2
-
-        if k == 0:
-            arrays.append(W[0, :, :, :])
-        elif k == N - 1:
-            arrays.append(W[:, 1, :, :])
-        else:
-            arrays.append(W)
-
-    return qtn.MatrixProductOperator(arrays, shape="lrud")
+    with jax.enable_x64():
+        words = _ising_words(0, N, float(hz) * _SZ + float(hx) * _SX, float(Jzz), float(Jyy), pbc)
+        i, j = np.triu_indices(N, 1)
+        if cxx and len(i):
+            ops = np.broadcast_to(_SX, (len(i), 2, 2, 2))
+            words.append(local_spin_word(np.stack([i, j], axis=1), ops, np.full(len(i), float(cxx))))
+        op = OperatorSum(tuple(words), float(E_const))
+    return build_mpo(op, [SpinSite(pauli=True)] * N)
 
 
 def build_dicke_ising_spin_boson_mpo(
@@ -234,73 +181,35 @@ def build_dicke_ising_spin_boson_mpo(
     n_max: int = 60,
     pbc: bool = True,
 ) -> Any:
-    r"""Build exact real `float64` `quimb` MPO ($D_{\mathrm{MPO}} \le 5$) for the explicit spin–boson Dicke–Ising chain.
+    r"""Compile the explicit spin–boson Dicke–Ising chain into a real `float64` `quimb` MPO with `build_mpo`.
 
     Places the single truncated cavity mode (dimension $n_{\max} + 1$) at MPS site `0`
-    and the $N$ spin-$1/2$ sites at MPS sites `1..N`.
+    and the $N$ spin-$1/2$ sites at MPS sites `1..N`. The bond dimension is at most 5
+    without compression.
     """
-    qtn = _require_quimb()
     N = int(n_sites)
     if N < 1:
         raise ValueError(f"n_sites must be >= 1, got {n_sites}.")
-    d_b = int(n_max) + 1
-    if d_b < 2:
-        raise ValueError(f"n_max must be >= 1, got {n_max}.")
-
-    w_f = float(omega)
-    e_f = float(eps)
-    g_f = float(g)
-    j_f = float(J)
-    g_pauli = g_f / math.sqrt(N)
-
-    Ib = np.eye(d_b, dtype=np.float64)
-    nb = np.diag(np.arange(d_b, dtype=np.float64))
-    sub = np.sqrt(np.arange(1, d_b, dtype=np.float64))
-    a_plus_ad = np.diag(sub, k=1) + np.diag(sub, k=-1)
-
-    has_j = abs(j_f) > 0.0 and N >= 2
-    has_pbc = bool(pbc) and has_j and N >= 3
-
-    # Channels: 0=start, 1=done, 2=boson_x, [3=z_nn], [4=z_pbc]
-    D = 3 + (1 if has_j else 0) + (1 if has_pbc else 0)
-    arrays: list[np.ndarray] = []
-
-    # Site 0: cavity boson
-    W0 = np.zeros((D, d_b, d_b), dtype=np.float64)
-    W0[0] = Ib
-    W0[1] = w_f * nb
-    W0[2] = g_pauli * a_plus_ad
-    arrays.append(W0)
-
-    # Sites 1..N: spins s = 0..N-1
-    for s in range(N):
-        W = np.zeros((D, D, 2, 2), dtype=np.float64)
-        W[0, 0] = _I2
-        W[1, 1] = _I2
-        W[2, 2] = _I2
-        W[0, 1] = 0.5 * e_f * _SZ
-        W[2, 1] = _SX
-        if has_j:
-            W[0, 3] = _SZ
-            W[3, 1] = -j_f * _SZ
-            if has_pbc:
-                if s == 0:
-                    W[0, 4] = _SZ
-                elif s == N - 1:
-                    W[4, 1] = -j_f * _SZ
-                else:
-                    W[4, 4] = _I2
-
-        if s == N - 1:
-            arrays.append(W[:, 1, :, :])
-        else:
-            arrays.append(W)
-
-    return qtn.MatrixProductOperator(arrays, shape="lrud")
+    boson = BosonSite(int(n_max))
+    x = np.asarray(boson.op("x"))
+    # The coupling word carries both factors in one array: sigma^x is zero-padded to the boson dimension.
+    sx = np.zeros_like(x)
+    sx[:2, :2] = _SX
+    with jax.enable_x64():
+        words = [
+            local_spin_word([[0]], [[float(omega) * np.asarray(boson.op("n"))]], [1.0]),
+            local_spin_word(
+                np.stack([np.zeros(N, dtype=np.int64), 1 + np.arange(N)], axis=1),
+                np.broadcast_to(np.stack([x, sx]), (N, 2, *x.shape)),
+                np.full(N, float(g) / math.sqrt(N)),
+            ),
+            *_ising_words(1, N, 0.5 * float(eps) * _SZ, float(J), 0.0, pbc),
+        ]
+    return build_mpo(OperatorSum(tuple(words)), [boson, *[SpinSite(pauli=True)] * N], mpo_cutoff=0.0)
 
 
 # ---------------------------------------------------------------------------
-# Single-pass O(N chi^3) canonical MPS observable sweeps
+# O(N chi^3) spin moments from `MPSTransfer`
 # ---------------------------------------------------------------------------
 
 
@@ -310,116 +219,39 @@ def dicke_ising_mps_moments(
     pbc: bool = True,
     energy: float = 0.0,
 ) -> DickeIsingMPSMoments:
-    r"""Compute all spin moments required by Dicke–Ising NGS in a single $O(N \chi^3)$ sweep.
+    r"""Compute all spin moments required by Dicke–Ising NGS in $O(N \chi^3)$.
 
     Evaluates $\langle S^x \rangle$, $\langle S^z \rangle$, $\langle (S^x)^2 \rangle$,
     $\sum_{\langle i,j\rangle}\langle \sigma_i^z \sigma_j^z \rangle$,
     $\sum_{\langle i,j\rangle}\langle \sigma_i^y \sigma_j^y \rangle$,
     $\langle m_{s,z}^2 \rangle$, and $\langle m_{s,y}^2 \rangle$ with exact
-    periodic boundary wrap-around when `pbc=True` and $N \ge 3$.
+    periodic boundary wrap-around when `pbc=True` and $N \ge 3$. Pair sums use
+    the weighted sweeps of `MPSTransfer.pairs`; bonds use `MPSTransfer.product`.
     """
     N = int(mps.L)
-    As = extract_mps_arrays(mps, canonicalize_left_end=True, normalize=True)
+    T = MPSTransfer.from_mps(mps)
+    sx, sz = np.real(T.local([_SX, _SZ])).sum(axis=1)
+    stagger = (-1.0) ** np.arange(N)
+    sum_xx_pairs = float(np.real(T.pairs([_SX], [_SX], weights=np.ones((1, N))).sum()))
+    # sigma_y x sigma_y = - (i sigma_y) x (i sigma_y)
+    stag = np.real(T.pairs([_SZ, _ISY], [_SZ, _ISY], weights=stagger[None])[0])
+    sum_stag_zz_pairs = float(stagger @ stag[0, 0])
+    sum_stag_yy_pairs = -float(stagger @ stag[1, 1])
+    bonds = _bonds(N, pbc).tolist()
+    sum_nn_zz = sum(float(np.real(T.product({i: _SZ, j: _SZ}))) for i, j in bonds)
+    sum_nn_yy = -sum(float(np.real(T.product({i: _ISY, j: _ISY}))) for i, j in bonds)
 
-    sum_sx = 0.0
-    sum_sz = 0.0
-    sum_xx_pairs = 0.0
-    sum_nn_zz = 0.0
-    sum_nn_yy = 0.0
-    sum_stag_zz_pairs = 0.0
-    sum_stag_yy_pairs = 0.0
-
-    # Left transfer accumulators on the left-canonical prefix Q_0 .. Q_{k-1}
-    E_sx_acc: np.ndarray | None = None
-    E_sz_stag: np.ndarray | None = None
-    E_iy_stag: np.ndarray | None = None
-    E_prev_z: np.ndarray | None = None
-    E_prev_iy: np.ndarray | None = None
-    E_first_z: np.ndarray | None = None
-    E_first_iy: np.ndarray | None = None
-
-    A_cur = As[0]
-    for k in range(N):
-        sgn = 1.0 if (k % 2 == 0) else -1.0
-        eye_L = np.eye(A_cur.shape[0], dtype=A_cur.dtype)
-
-        # 1. Local expectations <sigma_k^x>, <sigma_k^z>
-        sum_sx += float(np.real(_close_right_identity(eye_L, A_cur, _SX, A_cur)))
-        sum_sz += float(np.real(_close_right_identity(eye_L, A_cur, _SZ, A_cur)))
-
-        # 2. Pair closures with accumulated left environments (i < k)
-        if k > 0:
-            assert E_sx_acc is not None and E_sz_stag is not None and E_iy_stag is not None
-            assert E_prev_z is not None and E_prev_iy is not None
-            sum_xx_pairs += float(np.real(_close_right_identity(E_sx_acc, A_cur, _SX, A_cur)))
-            sum_nn_zz += float(np.real(_close_right_identity(E_prev_z, A_cur, _SZ, A_cur)))
-            # sigma_y x sigma_y = - (i sigma_y) x (i sigma_y)
-            sum_nn_yy -= float(np.real(_close_right_identity(E_prev_iy, A_cur, _ISY, A_cur)))
-            sum_stag_zz_pairs += sgn * float(
-                np.real(_close_right_identity(E_sz_stag, A_cur, _SZ, A_cur))
-            )
-            sum_stag_yy_pairs -= sgn * float(
-                np.real(_close_right_identity(E_iy_stag, A_cur, _ISY, A_cur))
-            )
-
-        # 3. Periodic wrap-around bond (0, N - 1)
-        if pbc and N >= 3 and k == N - 1:
-            assert E_first_z is not None and E_first_iy is not None
-            sum_nn_zz += float(np.real(_close_right_identity(E_first_z, A_cur, _SZ, A_cur)))
-            sum_nn_yy -= float(np.real(_close_right_identity(E_first_iy, A_cur, _ISY, A_cur)))
-
-        # 4. Shift orthogonality center k -> k + 1 and advance left environments
-        if k < N - 1:
-            chi_L, d, chi_R = A_cur.shape
-            Q_mat, R_mat = np.linalg.qr(A_cur.reshape(chi_L * d, chi_R), mode="reduced")
-            Q = Q_mat.reshape(chi_L, d, Q_mat.shape[1])
-
-            sx_step = _transfer_step(eye_L, Q, _SX, Q)
-            sz_step = _transfer_step(eye_L, Q, _SZ, Q)
-            iy_step = _transfer_step(eye_L, Q, _ISY, Q)
-
-            if k == 0:
-                E_sx_acc = sx_step
-                E_sz_stag = sgn * sz_step
-                E_iy_stag = sgn * iy_step
-                if pbc and N >= 3:
-                    E_first_z = sz_step
-                    E_first_iy = iy_step
-            else:
-                assert E_sx_acc is not None and E_sz_stag is not None and E_iy_stag is not None
-                E_sx_acc = _transfer_step(E_sx_acc, Q, None, Q) + sx_step
-                E_sz_stag = _transfer_step(E_sz_stag, Q, None, Q) + sgn * sz_step
-                E_iy_stag = _transfer_step(E_iy_stag, Q, None, Q) + sgn * iy_step
-                if pbc and N >= 3:
-                    assert E_first_z is not None and E_first_iy is not None
-                    E_first_z = _transfer_step(E_first_z, Q, None, Q)
-                    E_first_iy = _transfer_step(E_first_iy, Q, None, Q)
-
-            E_prev_z = sz_step
-            E_prev_iy = iy_step
-
-            An = As[k + 1]
-            A_cur = (R_mat @ An.reshape(An.shape[0], -1)).reshape(
-                R_mat.shape[0], An.shape[1], An.shape[2]
-            )
-
-    Sx_val = 0.5 * sum_sx
-    Sz_val = 0.5 * sum_sz
     # (S^x)^2 = N/4 + (1/2) sum_{i < j} sigma_i^x sigma_j^x
-    Sx2_val = 0.25 * float(N) + 0.5 * sum_xx_pairs
     # m_s^2 = (1/N) + (2/N^2) sum_{i < j} (-1)^{i-j} sigma_i sigma_j
     inv_N2 = 1.0 / float(N * N)
-    ms2_z = (float(N) + 2.0 * sum_stag_zz_pairs) * inv_N2
-    ms2_y = (float(N) + 2.0 * sum_stag_yy_pairs) * inv_N2
-
     return DickeIsingMPSMoments(
-        Sx=Sx_val,
-        Sz=Sz_val,
-        Sx2=Sx2_val,
+        Sx=0.5 * float(sx),
+        Sz=0.5 * float(sz),
+        Sx2=0.25 * float(N) + 0.5 * sum_xx_pairs,
         nn_zz=sum_nn_zz,
         nn_yy=sum_nn_yy,
-        ms2_z=ms2_z,
-        ms2_y=ms2_y,
+        ms2_z=(float(N) + 2.0 * sum_stag_zz_pairs) * inv_N2,
+        ms2_y=(float(N) + 2.0 * sum_stag_yy_pairs) * inv_N2,
         energy=float(energy),
         max_bond=int(mps.max_bond()),
         spin_state=mps,
@@ -428,52 +260,21 @@ def dicke_ising_mps_moments(
 
 def _spin_boson_mps_observables(mps: Any, n_sites: int) -> tuple[float, float, float, float]:
     r"""Compute `(n_photons, mz, ms2, cutoff_tail)` on a composite `(1 boson + N spins)` MPS in $O(N \chi^3)$."""
-    As = extract_mps_arrays(mps, canonicalize_left_end=True, normalize=True)
-    # Site 0 is the boson (orthogonality center already at 0!)
-    A0 = As[0]  # (1, d_b, chi_R)
-    d_b = A0.shape[1]
-    prob_b = np.sum(np.abs(A0[0]) ** 2, axis=1)  # (d_b,)
-    n_ph = float(np.dot(prob_b, np.arange(d_b, dtype=np.float64)))
-    tail = float(prob_b[-1])
-
-    # Shift orthogonality center past the boson site into spin 0
-    chi_L0, d0, chi_R0 = A0.shape
-    _, R0 = np.linalg.qr(A0.reshape(chi_L0 * d0, chi_R0), mode="reduced")
-    A_cur = (R0 @ As[1].reshape(As[1].shape[0], -1)).reshape(
-        R0.shape[0], As[1].shape[1], As[1].shape[2]
+    N = int(n_sites)
+    T = MPSTransfer.from_mps(mps)
+    d_b = T.bra[0].shape[1]
+    tail = np.zeros((d_b, d_b), dtype=np.float64)
+    tail[-1, -1] = 1.0
+    spins: list[np.ndarray | None] = [None, *([_SZ] * N)]
+    nothing: list[np.ndarray | None] = [None] * N
+    boson, cut, z = np.real(
+        T.local([[np.arange(d_b, dtype=np.float64), *nothing], [tail, *nothing], spins])
     )
-
-    sum_sz = 0.0
-    sum_stag_zz_pairs = 0.0
-    E_sz_stag: np.ndarray | None = None
-
-    for k in range(n_sites):
-        sgn = 1.0 if (k % 2 == 0) else -1.0
-        eye_L = np.eye(A_cur.shape[0], dtype=A_cur.dtype)
-        sum_sz += float(np.real(_close_right_identity(eye_L, A_cur, _SZ, A_cur)))
-        if k > 0:
-            assert E_sz_stag is not None
-            sum_stag_zz_pairs += sgn * float(
-                np.real(_close_right_identity(E_sz_stag, A_cur, _SZ, A_cur))
-            )
-        if k < n_sites - 1:
-            chi_L, d, chi_R = A_cur.shape
-            Q_mat, R_mat = np.linalg.qr(A_cur.reshape(chi_L * d, chi_R), mode="reduced")
-            Q = Q_mat.reshape(chi_L, d, Q_mat.shape[1])
-            sz_step = _transfer_step(eye_L, Q, _SZ, Q)
-            if k == 0:
-                E_sz_stag = sgn * sz_step
-            else:
-                assert E_sz_stag is not None
-                E_sz_stag = _transfer_step(E_sz_stag, Q, None, Q) + sgn * sz_step
-            An = As[k + 2]
-            A_cur = (R_mat @ An.reshape(An.shape[0], -1)).reshape(
-                R_mat.shape[0], An.shape[1], An.shape[2]
-            )
-
-    mz = 0.5 * sum_sz / float(n_sites)
-    ms2 = (float(n_sites) + 2.0 * sum_stag_zz_pairs) / float(n_sites * n_sites)
-    return n_ph, mz, ms2, tail
+    stagger = np.concatenate([[0.0], (-1.0) ** np.arange(N)])
+    zz = np.real(T.pairs([spins], [spins], weights=stagger[None])[0, 0, 0])
+    mz = 0.5 * float(z.sum()) / float(N)
+    ms2 = (float(N) + 2.0 * float(stagger @ zz)) / float(N * N)
+    return float(boson[0]), mz, ms2, float(cut[0])
 
 
 # ---------------------------------------------------------------------------
@@ -569,7 +370,7 @@ def make_dicke_ising_dmrg_spin_solver(
     r"""Build a `quimb.tensor.DMRG2` spin solver callback for `solve_dicke_ising_ngs`.
 
     Uses `build_dicke_ising_effective_mpo` ($D_{\mathrm{MPO}} \le 7$, real
-    `float64`) and single-pass $O(N \chi^3)$ `dicke_ising_mps_moments`.
+    `float64`) and $O(N \chi^3)$ `dicke_ising_mps_moments`.
     """
     N = int(n_sites)
     rng_counter = [0]
@@ -602,7 +403,7 @@ def make_dicke_ising_dmrg_spin_solver(
             seed=call_seed,
             verbosity=verbosity,
         )
-        return replace(dicke_ising_mps_moments(res.mps, pbc=bool(pbc), energy=res.energy), converged=res.converged)
+        return replace(dicke_ising_mps_moments(res.value, pbc=bool(pbc), energy=res.objective), converged=res.converged)
 
     return solver
 
@@ -655,21 +456,21 @@ def solve_dicke_ising_reference_dmrg(
         seed=seed,
         verbosity=verbosity,
     )
-    n_ph, mz, ms2, tail = _spin_boson_mps_observables(res.mps, N)
+    n_ph, mz, ms2, tail = _spin_boson_mps_observables(res.value, N)
     wall = time.perf_counter() - t0
     return ReferenceSpinBosonDMRGResult(
-        energy=res.energy,
-        energy_per_spin=res.energy / float(N),
+        energy=res.objective,
+        energy_per_spin=res.objective / float(N),
         n_photons=float(n_ph),
         n_per_spin=float(n_ph) / float(N),
         mz=float(mz),
         ms2=float(ms2),
-        max_bond=res.max_bond,
+        max_bond=res.aux["max_bond"],
         n_max=int(n_max),
         cutoff_tail=float(tail),
         wall_time=float(wall),
         converged=res.converged,
-        mps=res.mps if return_mps else None,
+        mps=res.value if return_mps else None,
     )
 
 
@@ -709,16 +510,16 @@ def solve_ising_mixed_field_dmrg(
         p0=p0,
         seed=seed,
     )
-    mom = dicke_ising_mps_moments(res.mps, pbc=pbc, energy=res.energy)
+    mom = dicke_ising_mps_moments(res.value, pbc=pbc, energy=res.objective)
     return MixedFieldIsingDMRGResult(
-        energy=float(res.energy),
-        energy_per_spin=float(res.energy) / float(N),
+        energy=float(res.objective),
+        energy_per_spin=float(res.objective) / float(N),
         mx=float(mom.Sx) / float(N),
         mz=float(mom.Sz) / float(N),
         ms2=float(mom.ms2_z),
-        max_bond=int(res.max_bond),
+        max_bond=int(res.aux["max_bond"]),
         converged=res.converged,
-        mps=res.mps if return_mps else None,
+        mps=res.value if return_mps else None,
     )
 
 

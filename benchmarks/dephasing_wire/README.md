@@ -34,7 +34,7 @@ Stages `fig2`, `fig3`, `fig5` and `figS3` ran in one CPU job with 8 cores in `fl
 | `figS3` | 20 sites, exact four-point equation, $10^4$ to $10^6$ trajectories | 629 s | Trajectory error $2.7\times10^{-4}$ at $10^6$. Spectral norm peaks at $5.77\times10^{-2}$. Map minimum $-1.50\times10^{-2}$ |
 | `ext` | Four-site Fock check, boundary-driven wire up to 48 sites | 73 s | Agreement with the Fock-space master equation to $1.4\times10^{-15}$ and $4.1\times10^{-12}$ |
 
-Three settings are inferred and listed in the [reproduction queue](../TODO.md): the evaluation time of Fig. 3(a), the ring size of Fig. 2(c) and the matrix norm of Fig. S3(b).
+Three settings are inferred and listed in the [reproduction queue](https://sirui-lu.com/gaussianx/benchmarks/queue/): the evaluation time of Fig. 3(a), the ring size of Fig. 2(c) and the matrix norm of Fig. S3(b).
 
 ## Files
 

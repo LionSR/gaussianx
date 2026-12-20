@@ -415,7 +415,7 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
         print(f"      N_b=2 RT vs Fock ED: max|Delta E|={rt_E_drift:.2e}, max|Delta S|={rt_S_err:.4f}, max|Delta mz|={rt_mz_err:.4f}")
 
         # (b) Imaginary-time ground state (1905.09615 App. A) across h_z and anisotropy g_perp / g_par
-        # Solve BOTH parity sectors (s = +1 and s = -1) via `driver.GroundState` and select the
+        # Solve BOTH parity sectors (s = +1 and s = -1) via `bk.solve_ground_state` and select the
         # global variational minimum, comparing against full-Hilbert-space exact Fock ED.
         eps_gs = np.array([0.40, 1.15, 0.85, 1.60])
         g_gs = np.array([[-1.05, 0.22], [0.22, -0.45]])
@@ -780,7 +780,7 @@ def render_figures():
         ax.set_title(r"(d) Interacting $\hat{H}$ vs bare $\hat{H}_\parallel$ ($\rho=3\times 10^{12}\,\mathrm{cm}^{-3}$)")
         ax.legend(loc="upper left", fontsize=7.5)
 
-        plotting.savepdf(fig, OUT_DIR / "fig1_rydberg_bath_and_ramsey.pdf")
+        plotting.savefig(fig, OUT_DIR / "fig1_rydberg_bath_and_ramsey.pdf")
         plt.close(fig)
 
         # =====================================================================
@@ -880,7 +880,7 @@ def render_figures():
         ax.set_title(r"(d) Immobile bath ($m\to\infty$ MC): rapid dephasing ($t\lesssim 0.03\,\mathrm{ms}$)")
         ax.legend(loc="lower right", fontsize=7.0, ncol=2)
 
-        plotting.savepdf(fig, OUT_DIR / "fig2_mobile_vs_static.pdf")
+        plotting.savefig(fig, OUT_DIR / "fig2_mobile_vs_static.pdf")
         plt.close(fig)
 
         # =====================================================================
@@ -997,7 +997,7 @@ def render_figures():
         ax_z.tick_params(labelsize=6.0)
         ax_z.legend(loc="upper right", fontsize=5.5, handlelength=1.1)
 
-        plotting.savepdf(fig, OUT_DIR / "fig3_autocorr_and_scaling.pdf")
+        plotting.savefig(fig, OUT_DIR / "fig3_autocorr_and_scaling.pdf")
         plt.close(fig)
 
         # =====================================================================
@@ -1080,7 +1080,7 @@ def render_figures():
         ax_mz.set_ylim(-1.18, 1.18)
         ax_mz.tick_params(labelsize=6.0)
 
-        plotting.savepdf(fig, OUT_DIR / "fig4_validation_and_ground.pdf")
+        plotting.savefig(fig, OUT_DIR / "fig4_validation_and_ground.pdf")
         plt.close(fig)
     print("Rendered all 4 PDF figures in benchmarks/boson_kondo/.")
 

@@ -16,16 +16,17 @@ Provides:
 """
 
 from dataclasses import dataclass, field
-from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
 from jax import Array
 
 from .. import dynamics, minimizers
+from .._compat import replace
 from ..geometry import spin_cartan
 from ..geometry.manifolds import retract_bloch
 from ..group import su2
+from ..results import SolveResult
 from ..vqs._base import _EnergyState
 
 
@@ -286,36 +287,6 @@ class ThermalChartBState(_EnergyState):
         return ThermalChartBState(u_new, lam_new, w_new, M_new, self.eps_v, self.lam_local)
 
 
-class ProductSpinResult(NamedTuple):
-    """Result of product coherent-state (CS) optimization on $(S^2)^N$."""
-
-    phi: Array  # (N, 2) complex unit spinors
-    energy: Array  # scalar variational energy
-    grad_norm: Array  # scalar max Riemannian tangent gradient norm
-    steps: Array  # int32 iterations executed
-    converged: Array  # bool (grad_norm <= tol)
-
-
-class ChartBResult(NamedTuple):
-    """Result of pure Chart B (GCS) Schur natural-gradient optimization."""
-
-    state: ChartBState
-    energy: Array
-    grad_norm: Array
-    steps: Array
-    converged: Array
-
-
-class ThermalChartBResult(NamedTuple):
-    """Result of Fixed-Ancilla Thermal Chart B free-energy optimization."""
-
-    state: ThermalChartBState
-    free_energy: Array
-    grad_norm: Array
-    steps: Array
-    converged: Array
-
-
 def sample_qsk_couplings(
     key: Array,
     N: int,
@@ -404,8 +375,11 @@ def optimize_product_spin(
     max_steps: int = 400,
     tol: float = 1e-9,
     lr: float = 0.25,
-) -> ProductSpinResult:
+) -> SolveResult:
     r"""Minimize the product-state energy on $(S^2)^N$ in $O(N^2)$ work per trial.
+
+    Returns a `SolveResult` whose `value` holds the `(N, 2)` unit spinors, `objective` the
+    energy and `residual` the largest Riemannian tangent-gradient norm.
 
     Uses exact geodesic retraction on the Bloch sphere via `minimizers.riemannian_armijo`
     with zero extra forward evaluations per step. Fully compatible with `jax.jit` and `jax.vmap`.
@@ -449,13 +423,7 @@ def optimize_product_spin(
         max_backtracks=0,
         adaptive=True,
     )
-    return ProductSpinResult(
-        phi=bloch_to_spinors(sol.value),
-        energy=sol.objective,
-        grad_norm=sol.residual,
-        steps=sol.steps,
-        converged=sol.converged,
-    )
+    return replace(sol, value=bloch_to_spinors(sol.value))
 
 
 @jax.jit(static_argnames=("adaptive", "eps_v", "lam_local"))
@@ -469,11 +437,12 @@ def optimize_chart_b(
     eps_v: float = 1e-4,
     lam_local: float = 1e-4,
     adaptive: bool = True,
-) -> ChartBResult:
+) -> SolveResult:
     """Compiled Schur natural-gradient solver for pure Chart B (GCS) states.
 
     Uses `spin_cartan.solve_metric_schur` and `ChartBState.retract_step` inside a
     JIT/vmap-compatible loop with backtracking / energy-monotone step acceptance.
+    Returns a `SolveResult` with the `ChartBState` in `value` and the energy in `objective`.
     """
     st0 = ChartBState(state0.phi, state0.w, state0.M, eps_v, lam_local)
 
@@ -507,13 +476,7 @@ def optimize_chart_b(
         dt=dt,
         adaptive=adaptive,
     )
-    return ChartBResult(
-        state=sol.value,
-        energy=sol.objective,
-        grad_norm=sol.residual,
-        steps=sol.steps,
-        converged=sol.converged,
-    )
+    return sol
 
 
 @jax.jit(static_argnames=("adaptive", "eps_v", "lam_local"))
@@ -528,11 +491,12 @@ def optimize_thermal_chart_b(
     eps_v: float = 1e-4,
     lam_local: float = 1e-4,
     adaptive: bool = True,
-) -> ThermalChartBResult:
+) -> SolveResult:
     """Compiled Schur natural-gradient free-energy solver for Fixed-Ancilla Thermal Chart B.
 
     Minimizes $F(T) = E - T S$ via `spin_cartan.solve_thermal_metric_schur` and
     `ThermalChartBState.retract_step` with backtracking / free-energy-monotone acceptance.
+    Returns a `SolveResult` with the `ThermalChartBState` in `value` and $F$ in `objective`.
     """
     st0 = ThermalChartBState(state0.u, state0.lam, state0.w, state0.M, eps_v, lam_local)
     T_arr = jnp.asarray(T, dtype=st0.M.dtype)
@@ -574,10 +538,4 @@ def optimize_thermal_chart_b(
         dt=dt,
         adaptive=adaptive,
     )
-    return ThermalChartBResult(
-        state=sol.value,
-        free_energy=sol.objective,
-        grad_norm=sol.residual,
-        steps=sol.steps,
-        converged=sol.converged,
-    )
+    return sol

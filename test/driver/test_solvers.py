@@ -282,6 +282,16 @@ def test_alternate_minimizes_a_coupled_quadratic():
         assert not failed.converged and solvers.lowest([failed, result]) is result
 
 
+def test_to_host_fetches_everything_but_the_value():
+    value = jnp.ones(2)
+    result = SolveResult(value, jnp.asarray(0.5), jnp.asarray(3), jnp.asarray(True), jnp.asarray(-1.0), {"gap": jnp.arange(2.0)})
+    host = result.to_host()
+    assert host.value is value
+    assert (host.residual, host.steps, host.converged, host.objective) == (0.5, 3, True, -1.0)
+    assert type(host.steps) is int and type(host.converged) is bool
+    assert isinstance(host.aux["gap"], np.ndarray)
+
+
 def test_lowest_start_drops_a_start_that_does_not_converge():
     def solve(energy, converged):
         return lambda: SolveResult(energy, 0.0, 1, converged, energy).checked()

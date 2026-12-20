@@ -25,7 +25,7 @@ GUARD_NOTE = r"The guard changes the target; raw $x=3$ ordinary MC is not shown.
 
 def export(fig, number):
     pdf = OUT / f"fig{number}.pdf"
-    plotting.savepdf(fig, pdf)
+    plotting.savefig(fig, pdf)
     plt.close(fig)
     subprocess.run(
         [

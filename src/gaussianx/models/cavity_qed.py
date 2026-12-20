@@ -49,12 +49,17 @@ from ..vqs.gaussian import BosonGaussian
 class ADFrameParams(NamedTuple):
     r"""Single-mode AD-frame parameters.
 
-    Attributes:
-        omega_dressed: Dressed photon frequency $\Omega$.
-        x_scale: Oscillator length ($x_\Omega$ for linear, $x_{\omega_c}$ for
-            circular polarization).
-        xi_g: Displacement length $\xi_g$.
-        m_eff: Effective mass $m_{\mathrm{eff}}$.
+    Attributes
+    ----------
+    omega_dressed : Array
+        Dressed photon frequency $\Omega$.
+    x_scale : Array
+        Oscillator length ($x_\Omega$ for linear, $x_{\omega_c}$ for
+        circular polarization).
+    xi_g : Array
+        Displacement length $\xi_g$.
+    m_eff : Array
+        Effective mass $m_{\mathrm{eff}}$.
     """
 
     omega_dressed: Array
@@ -132,12 +137,18 @@ def multimode_ad_params(
     $M^{-1} = \mathbb{1}/m - 2\sum_\alpha \boldsymbol{\zeta}_\alpha
     \boldsymbol{\zeta}_\alpha^{T}/(\hbar\Omega_\alpha)$.
 
-    Args:
-        omega: Bare mode frequencies $\omega_\mu$ of shape `(M,)`.
-        g: Mode couplings $g_\mu$ of shape `(M,)`.
-        polarizations: Unit polarization vectors $\boldsymbol{\epsilon}_\mu$ of shape `(M, D)`.
-        mass: Bare particle mass $m$.
-        hbar: Reduced Planck constant $\hbar$.
+    Parameters
+    ----------
+    omega : Array
+        Bare mode frequencies $\omega_\mu$ of shape `(M,)`.
+    g : Array
+        Mode couplings $g_\mu$ of shape `(M,)`.
+    polarizations : Array
+        Unit polarization vectors $\boldsymbol{\epsilon}_\mu$ of shape `(M, D)`.
+    mass : float
+        Bare particle mass $m$.
+    hbar : float
+        Reduced Planck constant $\hbar$.
     """
     w = jnp.asarray(omega, dtype=float)
     weighted = jnp.asarray(g, dtype=float)[:, None] * jnp.asarray(polarizations, dtype=float)
@@ -384,10 +395,14 @@ def periodic_coulomb_tight_binding_spectrum(
 class MatterBasis(NamedTuple):
     r"""Lowest eigenstates of a symmetric double well, alternating even and odd.
 
-    Attributes:
-        energies: Eigenvalues, ascending, of shape `(n_m,)`.
-        x_powers: Matrices of $x, x^2, x^3, x^4$, of shape `(4, n_m, n_m)`.
-        ddx: Real antisymmetric matrix of $d/dx$, so that $\hat{p} = -i\hbar\,$`ddx`.
+    Attributes
+    ----------
+    energies : Array
+        Eigenvalues, ascending, of shape `(n_m,)`.
+    x_powers : Array
+        Matrices of $x, x^2, x^3, x^4$, of shape `(4, n_m, n_m)`.
+    ddx : Array
+        Real antisymmetric matrix of $d/dx$, so that $\hat{p} = -i\hbar\,$`ddx`.
     """
 
     energies: Array

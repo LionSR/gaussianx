@@ -26,7 +26,7 @@ The variational state is $\rho(\theta) = U(\theta)\,\rho_0(\theta)\,U(\theta)^\d
 
 The exact references diagonalize all $4900$ states with `gaussianx.ed` (QuSpin, `gaussianx[quspin]`) in the eight sectors of the two reflections and the spin flip ($R_x$, $R_y$, $Z_{\mathrm{spin}}$), of dimensions $661$, $591$ and six times $608$. The same levels and eigenvectors give the $T = 0$ and $T = 1$ rows. The ground-state energies agree with matrix-free Lanczos (`fock.ground_state`) to $10^{-14}$.
 
-- Gaussian baselines: unrestricted `SpinSlater` via `driver.GroundState(..., solver="lbfgs")` at $T = 0$, and `CanonicalSpinSlater` via `minimizers.lbfgs` at $T = 1$.
+- Gaussian baselines: unrestricted `SpinSlater` via `minimizers.minimize` at $T = 0$, and `CanonicalSpinSlater` via `minimizers.lbfgs` at $T = 1$.
 
 | $(U/t, T/t)$ | Exact $E$ | Exact $F$ | Exact $S$ | Exact $\overline{D}$ | Exact $\overline{C}_{zz}^{\mathrm{NN}}$ | Gaussian $E$ | Gaussian $F$ | Gaussian $S$ |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
