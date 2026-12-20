@@ -66,6 +66,7 @@ from gaussianx.models.tv_beyond_mf import (
     tv_variance_pure,
 )
 from gaussianx.experiment import Config, read_arrays, runs, sweep, write_arrays
+from gaussianx.observable import spectra
 from gaussianx.plotting import savefig, style
 from gaussianx.vqs import SlaterKet
 
@@ -297,7 +298,8 @@ T_MC = {
           np.array([0.65, 0.78, 0.88, 0.94, 0.97, 1.00, 1.08, 1.20, 1.35])),
 }
 IGA_RHAT_MAX = 1.05
-# The paper's iGasampling T_c/J from the L = 16, 18 crossings (Figs. 6 and 14), drawn when our data resolve none.
+# The paper's iGasampling T_c/J (data_2611/published_crossings.csv), drawn when our data resolve no crossing: its combined
+# L = 16, 18 estimate at V/J = 1 and the mean of its two L = 16, 18 crossings at V/J = 2, which it does not combine.
 PAPER_TC = {"V1": 0.36, "V2": 0.955}
 # Up to L = 12 a shard is 8 chains on one CPU core; from L = 14 it is 64 chains batched on one GPU.
 IGA_CHAINS = {L: 8 if L <= 12 else 64 for L in range(4, 20, 2)}
@@ -802,25 +804,24 @@ def compute_canonical_figs(ed: Spectrum, force: bool = False, cluster: bool = Fa
     return out
 
 
-def _crossing(T: np.ndarray, ya: np.ndarray, yb: np.ndarray, ea=None, eb=None, n_boot: int = 4000) -> tuple[float, float]:
-    """Temperature where two curves cross, linear between the bracketing grid points, and its bootstrap error.
+def _crossing(T: np.ndarray, ya: np.ndarray, yb: np.ndarray, ea=None, eb=None, n_boot: int = 4000) -> dict | None:
+    """Temperature where the curve `yb` of the larger side falls below the curve `ya`, with its bootstrap error.
 
-    The bracket is the sign change of `yb - ya` with the largest jump. Bootstrap draws perturb both curves
-    by their standard errors and keep the bracket; the error is half the 16-84 percentile range of the draws.
+    In the paper's Figs. 6, 11, 13 and 14 the curve of the larger side lies above the other below T_c and under it
+    above T_c, so the crossing is the first downward zero of `yb - ya`. Bootstrap draws perturb both curves at every temperature by their
+    standard errors and apply the same rule; the error is half the 16-84 percentile range of the draws that cross,
+    and `found` is the fraction of draws that cross at all. None if the curves do not cross this way.
     """
     d = yb - ya
-    i = np.flatnonzero(np.sign(d[:-1]) != np.sign(d[1:]))
-    if i.size == 0:
-        return float("nan"), float("nan")
-    i = int(i[np.argmax(np.abs(d[i + 1] - d[i]))])
-    tc = lambda d0, d1: T[i] - d0 * (T[i + 1] - T[i]) / (d1 - d0)
+    tc = spectra.first_downward_zero(T, d)
+    if np.isnan(tc):
+        return None
     if ea is None:
-        return float(tc(d[i], d[i + 1])), 0.0
-    rng = np.random.default_rng(0)
-    e = np.hypot(ea, eb)[[i, i + 1]]
-    draws = d[[i, i + 1]] + e * rng.standard_normal((n_boot, 2))
-    lo, hi = np.percentile(tc(draws[:, 0], draws[:, 1]), [16, 84])
-    return float(tc(d[i], d[i + 1])), float(0.5 * (hi - lo))
+        return {"Tc": round(tc, 4), "err": 0.0}
+    draws = d + np.hypot(ea, eb) * np.random.default_rng(0).standard_normal((n_boot, d.size))
+    tcs = np.array([spectra.first_downward_zero(T, row) for row in draws])
+    lo, hi = np.nanpercentile(tcs, [16, 84])
+    return {"Tc": round(tc, 4), "err": round(0.5 * (hi - lo), 4), "found": round(float(np.isfinite(tcs).mean()), 3)}
 
 
 def compute_crossings(cn: dict, converged: bool) -> dict:
@@ -840,8 +841,7 @@ def compute_crossings(cn: dict, converged: bool) -> dict:
                 name = "M2" if obs == "scaled_M2" else "U4"
                 y = [scale(L) * cn[f"{key}_{name}_crit_{tag}_L{L}"] for L in (La, Lb)]
                 errs = [scale(L) * cn[f"mc_{name}e_crit_{tag}_L{L}"] for L in (La, Lb)] if key == "mc" else [None, None]
-                tc, err = _crossing(T, *y, *errs)
-                entry[obs] = None if np.isnan(tc) else {"Tc": round(tc, 4), "err": round(err, 4)}
+                entry[obs] = _crossing(T, *y, *errs)
             out[tag][mode] = entry
         out[tag]["sampling"]["converged"] = converged
     (DATA_DIR / "crossings.json").write_text(json.dumps(out, indent=2) + "\n")

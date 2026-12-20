@@ -106,6 +106,41 @@ notes:
       - role: resolution
         body: |-
           Equilibrating $L = 12\text{–}18$ with single-fermion moves needs well over ten times the chain length above at every temperature near $T_c$, of order $10^3$ GPU-hours for the published grid. A move set that mixes faster, such as parallel tempering across the temperature grid or cluster moves, is the better route; queue run `cruz-sampling` stays open.
+  - id: note-which-crossing-of-the-two-largest-sides-gives-t-c
+    note: Which crossing of the two largest sides gives $T_c$?
+    tags: [sampling]
+    refs: [fig6, fig11, fig13, fig14]
+    parts:
+      - role: item
+        body: |-
+          Sec. IV of the paper: "We expect that the rescaled magnetization and the Binder cumulant converge to a finite value in the thermodynamic limit, corresponding to a single crossing point of the curves in Fig. 6. [...] From the crossing of the $L = 16$ and $L = 18$ data, we obtain $T_c/J = 0.353 \pm 0.008$ from $L^{1/4} M_2$ and $T_c/J = 0.374 \pm 0.007$ from the Binder cumulant." App. C: "the critical temperature is estimated from the crossing for the biggest system sizes, $L = 16$ and $L = 18$, of both the observable and Binder cumulant." The crossing is therefore that of $L^{2\beta_M/\nu} M_2$ or $U_4$ between the two largest sides. The paper assumes there is only one and gives no rule for several. Read by eye from Figs. [6][fig6], [11][fig11], [13][fig13] and [14][fig14], the curve of the larger side lies above the other below $T_c$ and under it above $T_c$. The crossing is where $y_{L_b} - y_{L_a}$ falls through zero as $T$ rises. The paper's values are saved in [published_crossings.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/data_2611/published_crossings.csv).
+      - role: observation
+        body: |-
+          [crossings.json](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/data_2611/crossings.json) now takes the first downward zero of $y_{L_b} - y_{L_a}$ (`spectra.first_downward_zero`). Before, it took the sign change with the largest jump in either direction. Both rules are applied to the same saved curves in [canonical_figs5_6_7_11_12_13_14.nc](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/data_2611/canonical_figs5_6_7_11_12_13_14.nc). The sampling sides are $L = 8, 10$, not the paper's $16, 18$.
+
+          | method | $V/J$ | quantity | sign changes of $y_{L_b} - y_{L_a}$ (direction) | largest jump (before) | first downward (now) | paper, $L = 16, 18$ |
+          | --- | --- | --- | --- | --- | --- | --- |
+          | sampling | 1 | $L^{1/4} M_2$ | none | none | none | 0.353 ± 0.008 |
+          | sampling | 1 | $U_4$ | 0.336 (up), 0.364 (down) | 0.3359 ± 0.0252 | 0.3639 ± 0.0351 (92%) | 0.374 ± 0.007 |
+          | sampling | 2 | $L^{1/4} M_2$ | 0.969 (up), 1.077 (down), 1.084 (up), 1.326 (down) | 0.9690 ± 0.0424 | 1.0772 ± 0.2234 (90%) | 0.958 |
+          | sampling | 2 | $U_4$ | 0.980 (up), 1.035 (down), 1.189 (up) | 0.9795 ± 0.0305 | 1.0349 ± 0.1886 (87%) | 0.952 |
+          | mean field | 1 | $L^2 M_2$ | none (the curves merge) | none | none | 0.671 |
+          | mean field | 1 | $U_4$ | 0.670 (down) | 0.6698 | 0.6698 | 0.668 |
+          | mean field | 2 | $L^2 M_2$ | none (the curves merge) | none | none | 1.756 |
+          | mean field | 2 | $U_4$ | 1.774 (down) | 1.7741 | 1.7741 | 1.769 |
+
+          The percentages give the share of bootstrap draws that have a downward crossing at all.
+      - role: verification
+        body: |-
+          Against the paper, the new rule moves the $V/J = 1$ $U_4$ crossing closer (0.364 against 0.374, before 0.336). It moves both $V/J = 2$ crossings farther away (1.077 against 0.958 and 1.035 against 0.952, before 0.969 and 0.980). The earlier values near the paper's $V/J = 2$ numbers were upward crossings, the opposite direction to the paper's figures. None of the sampling values counts as agreement, under either rule:
+          - The sides are $L = 8, 10$.
+          - The chains are not equilibrated (see the equilibration note).
+          - At every temperature $|y_{10} - y_8|$ is at most 1.35 standard errors, so every sign change lies within the noise.
+
+          The mean-field $U_4$ curves cross once, downward, so the rule does not matter there. They agree with the paper's values to 0.002 ($V/J = 1$) and 0.005 ($V/J = 2$). Our mean-field $L^2 M_2$ curves do not cross: above $T_c$ the two sides coincide, while the paper reports crossings at 0.671 and 1.756.
+      - role: resolution
+        body: |-
+          The bootstrap error depends on the rule. The old error fixed the bracket and moved only its two end points by their standard errors. It measured the interpolation error, 0.025–0.042. The new error applies the same rule to whole curves perturbed at every temperature, so a draw can pick another bracket. This gives 0.035 ($V/J = 1$) and 0.19–0.22 ($V/J = 2$), and 8–13% of the draws find no downward crossing. With the bracket fixed at the new crossings, the errors would be 0.014, 0.071 and 0.050. The figures do not change. They draw the mean-field crossings, and the sampling data fail the equilibration check (`converged: false`), so the figures show the paper's $T_c$.
 
 content:
   - ledger:
@@ -304,7 +339,7 @@ content:
         image: cruz_2026_beyond_mf/repro_2611_fig6_collapse_v1.webp
         alt: gaussianx 2611.19313 Fig. 6
       result: |-
-        Local `igasampling_tv` across $L = 4, 6, 8, 10$ ($12 \times 420$ samples per temperature) does not resolve a crossing. The $L = 10$ curve of $L^{1/4} M_2$ lies below the $L = 8$ curve at every temperature. The $L = 8, 10$ $U_4$ curves intersect near $T/J = 0.34$, but the $L = 10$ errors are `0.03–0.09`, as large as the differences. The chains are not equilibrated near the transition (split $\hat R = 1.06$ at $L = 8$ after 312 sweeps and $1.08$ at $L = 10$, see the equilibration note), so this figure is not converged. The vertical line and the collapse insets use the paper's $T_c/J = 0.36$ from $L = 16, 18$, not an estimate of ours.
+        Local `igasampling_tv` across $L = 4, 6, 8, 10$ ($12 \times 420$ samples per temperature) does not resolve a crossing. The $L = 10$ curve of $L^{1/4} M_2$ lies below the $L = 8$ curve at every temperature. The $L = 8, 10$ $U_4$ curves cross twice, upward near $T/J = 0.336$ and downward near $0.364$ (see the crossing note), but the $L = 10$ errors are `0.03–0.09`, as large as the differences. The chains are not equilibrated near the transition (split $\hat R = 1.06$ at $L = 8$ after 312 sweeps and $1.08$ at $L = 10$, see the equilibration note), so this figure is not converged. The vertical line and the collapse insets use the paper's $T_c/J = 0.36$ from $L = 16, 18$, not an estimate of ours.
 
   - divider: true
 
@@ -412,7 +447,7 @@ content:
         image: cruz_2026_beyond_mf/repro_2611_fig12_igasampling_v2.webp
         alt: gaussianx 2611.19313 Fig. 12
       result: |-
-        Panel (a) runs thermal mean field at $L = 4\text{–}18$, with $M_2 = 0.178\text{–}0.188$ at $T/J = 0.5$ and the $L = 16, 18$ $U_4$ crossing at $T_c/J = 1.774$; the curves look like the paper's. Panel (b) runs local `igasampling_tv` up to $L = 10$: the order drops well below the mean-field transition, but the chains are not equilibrated near the transition (split $\hat R = 1.40$ at $L = 12$), so panel (b) is not converged. The dotted line is the paper's $T_c/J = 0.955$, not our estimate.
+        Panel (a) runs thermal mean field at $L = 4\text{–}18$, with $M_2 = 0.178\text{–}0.188$ at $T/J = 0.5$ and the $L = 16, 18$ $U_4$ crossing at $T_c/J = 1.774$; the curves look like the paper's. Panel (b) runs local `igasampling_tv` up to $L = 10$: the order drops well below the mean-field transition, but the chains are not equilibrated near the transition (split $\hat R = 1.40$ at $L = 12$), so panel (b) is not converged. The dotted line is $T_c/J = 0.955$, the mean of the paper's $L = 16, 18$ crossings `0.958` and `0.952`, not our estimate.
 
   - divider: true
 
@@ -448,4 +483,4 @@ content:
         image: cruz_2026_beyond_mf/repro_2611_fig14_collapse_v2.webp
         alt: gaussianx 2611.19313 Fig. 14
       result: |-
-        Local `igasampling_tv` across $L = 4, 6, 8, 10$ does not resolve a crossing. For $T/J \le 0.94$ the $L = 10$ curve of $U_4$ lies below those of $L = 6$ and $8$, and the $L = 8, 10$ errors are `0.03–0.12`, as large as the differences. The chains are not equilibrated near the transition, so this figure is not converged. The vertical line and the collapse insets use the paper's $T_c/J = 0.955$ (crossings `0.958` and `0.952` from $L = 16, 18$), not an estimate of ours.
+        Local `igasampling_tv` across $L = 4, 6, 8, 10$ does not resolve a crossing. For $T/J \le 0.94$ the $L = 10$ curve of $U_4$ lies below those of $L = 6$ and $8$, and the $L = 8, 10$ errors are `0.03–0.12`, as large as the differences. The chains are not equilibrated near the transition, so this figure is not converged. The first downward crossings of the $L = 8, 10$ curves, `1.077` and `1.035`, lie within the noise (see the crossing note). The vertical line and the collapse insets use $T_c/J = 0.955$, the mean of the paper's $L = 16, 18$ crossings `0.958` and `0.952`, not an estimate of ours.
