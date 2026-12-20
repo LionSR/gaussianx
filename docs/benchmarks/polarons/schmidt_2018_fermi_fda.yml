@@ -4,8 +4,8 @@ illustration: ramsey
 label: Heavy impurities
 order: 150
 nav_order: 40
-scope_note: In Figs. 4 and 17 we calculate the theory curves. The experimental points appear only in the published figures.
-intro: The Ramsey signal compares how the Fermi gas evolves for the two impurity spin states. A single determinant gives the overlap.
+scope_note: In Figs. 4 and 17, GaussianX computes the theory curves, while the experimental points appear only in the published figures.
+intro: The Ramsey signal compares how the Fermi gas evolves under the two impurity spin states, with the many-body overlap given by a single determinant.
 
 papers:
   - arxiv: 1702.08587v2
@@ -83,7 +83,7 @@ notes:
 
       The fits are linear in the weights, so the factor divides the fitted $\lvert\tilde{C}_B\rvert$ in panel (e) and $\lvert\tilde{C}_{B2}\rvert$ in panel (f) by 4 and leaves the fitted traces in panels (a–c) and the other weights unchanged. In panel (e) the absolute scale of $\lvert\tilde{C}_B\rvert$ therefore agrees with the published panel by construction. Panel (f) was not tuned: our $\lvert\tilde{C}_{B2}\rvert$ is about $0.05$ at $T/T_F = 0.006$ against about $0.03$ in the published panel, with a different shape.
 
-      The bottom-of-band factor is Eq. (22) of the pinned v2, $S_{-1}^{\rm (FB)}(t) \propto\int_0^\infty \frac{dE}{\sqrt{\epsilon_F E}} \sin^2\delta(E)\, e^{iEt}$, printed without a prefactor, and its normalized form is Eq. (D13), $S_{-1}^{\rm (FB)}(t)=\frac{1}{\pi}\int_0^\infty \frac{dE}{\sqrt{E\epsilon_F}} \sin^2 \delta(E)\, e^{i E t}$. Neither accounts for the script's factor $1/0.25 = 4$: at $T/T_F = 0.05$ in panel (e) the fitted $\lvert\tilde C_B\rvert$ is $0.086$, $0.345$ and $1.08$ with the script's factor, the bare Eq. (22) integral and Eq. (D13), against $\lvert\tilde C_A\rvert = 0.386$ in all three. The paper fits rescaled coefficients $\tilde C_\alpha$ that absorb any constant (and the Fermi-surface envelope convention differs by $(2\pi)^\alpha$), so no printed normalization fixes the published absolute scale of these weights.
+      The bottom-of-band factor is Eq. (22) of the pinned v2, $S_{-1}^{\rm (FB)}(t) \propto\int_0^\infty \frac{dE}{\sqrt{\epsilon_F E}} \sin^2\delta(E)\, e^{iEt}$, printed without a prefactor, and its normalized form is Eq. (D13), $S_{-1}^{\rm (FB)}(t)=\frac{1}{\pi}\int_0^\infty \frac{dE}{\sqrt{E\epsilon_F}} \sin^2 \delta(E)\, e^{i E t}$. Neither accounts for the script's factor $1/0.25 = 4$: at $T/T_F = 0.05$ in panel (e), the fitted $\lvert\tilde C_B\rvert$ is $0.086$, $0.345$, and $1.08$ with the script's factor, the bare Eq. (22) integral, and Eq. (D13), against $\lvert\tilde C_A\rvert = 0.386$ in all three. The paper fits rescaled coefficients $\tilde C_\alpha$ that absorb any constant (and the Fermi-surface envelope convention differs by $(2\pi)^\alpha$), so no printed normalization fixes the published absolute scale of these weights.
     next_check: Compare only ratios or slopes of the weights in Fig. 11(e, f), or obtain the authors' rescaling of $\tilde C_\alpha$.
 
 methods:
@@ -175,7 +175,7 @@ methods:
           description: "Cetina et al. parameters ($k_F r^* = 0.7, T/T_F = 0.16, 0.20$): leading/subleading rates and Ramsey/spin-echo dynamics"
           refs: [fig17]
           tags: [theory]
-          detail: FDA and Toeplitz. Experiment by Cetina et al.
+          detail: FDA and Toeplitz; experiment by Cetina et al.
         - item: Fig. 18 (`MixedRFCuts`)
           description: RF spectra with finite initial and final interactions ($1/(k_F a_f) = 0.05, 1/(k_F a_i) \in \{-6, -2, -0.05, 2\}$)
           refs: [fig18]
@@ -214,7 +214,7 @@ results:
         image: schmidt_2018_fermi_fda/repro_1702_fig03_phaseshift.webp
         alt: gaussianx 1702.08587 Fig. 3
       result: |-
-        Exact `hfda.scattering_phase_shift` shows $\delta_F > \pi/2$ in the mixed regime ($-k_F r^* < 1/(k_F a) < 0$) and the $\pi$ jump onto $\delta_k < 0$ in the repulsive regime, as in the published panels. The comparison is visual.
+        Exact `hfda.scattering_phase_shift` reproduces $\delta_F > \pi/2$ in the mixed regime ($-k_F r^* < 1/(k_F a) < 0$) and the $\pi$ jump onto $\delta_k < 0$ in the repulsive regime, visually consistent with the published panels.
 
   - section: Figure 4 — Finite-Temperature Reverse RF Absorption Map
 
@@ -230,7 +230,7 @@ results:
         image: schmidt_2018_fermi_fda/repro_1702_fig04_inv_spec_map.webp
         alt: gaussianx 1702.08587 Fig. 4
       result: |-
-        Exact two-channel FDA map over 89 values of $1/(k_F a) \in [-2.2, 2.2]$ on a composite radial box ($R = 240$) shows the attractive branch, the broad mixed-regime crossover, the sharp repulsive branch and the Fumi onset curves of the published theory panel; the comparison is visual (experimental data not redistributed).
+        The exact two-channel FDA map over 89 values of $1/(k_F a) \in [-2.2, 2.2]$ on a composite radial box ($R = 240$) reproduces the attractive branch, the broad mixed-regime crossover, the sharp repulsive branch, and the Fumi onset curves of the published theory panel by visual comparison (experimental data are not redistributed).
 
   - section: Figure 5 — Reverse RF Spectral Cuts Across Interaction Regimes
 
@@ -246,7 +246,7 @@ results:
         image: schmidt_2018_fermi_fda/repro_1702_fig05_inverse_rf.webp
         alt: gaussianx 1702.08587 Fig. 5
       result: |-
-        Exact FDA curves with area $\pi$ (`area="pi"`). In panel (b), the solid red curve shows the caption's literal $1/(k_F a) = -0.10$ while the dotted gray curve overlays $1/(k_F a) = +0.10$ at $T/T_F = 0.16$, which resembles printed Fig. 5(b) by eye (comparison [#147](https://github.com/LionSR/gaussianx/issues/147)).
+        These exact FDA curves are normalized to area $\pi$ (`area="pi"`). In panel (b), the solid red curve shows the caption's literal $1/(k_F a) = -0.10$, while the dotted gray curve overlays $1/(k_F a) = +0.10$ at $T/T_F = 0.16$, which resembles printed Fig. 5(b) by eye (comparison [#147](https://github.com/LionSR/gaussianx/issues/147)).
 
   - section: Figure 7 — Standard RF Spectral Cuts Across Interaction Regimes
 
@@ -263,7 +263,7 @@ results:
         image: schmidt_2018_fermi_fda/repro_1702_fig07_standard_rf.webp
         alt: gaussianx 1702.08587 Fig. 7
       result: |-
-        Zero-aliasing `heavy_polaron_standard_ramsey` ($k_{\max}=15$, $\Delta t = 0.01$) normalized to unit open-channel initial weight $z_{\mathrm{open}} = 1 - \langle m^\dagger m\rangle_{\mathrm{GS}}$ ($0.835, 0.636, 0.429$). Shows the three Fumi/molecular breakup thresholds ($+0.275, +0.584, +1.317\,\epsilon_F$) and the high-frequency tails of the published panels by eye; in panel (c), the exact $\rho=0$ two-channel open-channel fraction puts $\sim 40\%$ of area $\pi$ inside $[1, 3]\,\epsilon_F$.
+        The zero-aliasing `heavy_polaron_standard_ramsey` calculation ($k_{\max}=15$, $\Delta t = 0.01$), normalized to unit open-channel initial weight $z_{\mathrm{open}} = 1 - \langle m^\dagger m\rangle_{\mathrm{GS}}$ ($0.835, 0.636, 0.429$), reproduces the three Fumi/molecular breakup thresholds ($+0.275, +0.584, +1.317\,\epsilon_F$) and the high-frequency tails of the published panels by eye; in panel (c), the exact $\rho=0$ two-channel open-channel fraction puts $\sim 40\%$ of area $\pi$ inside $[1, 3]\,\epsilon_F$.
 
   - section: Figure 8 — Real-Time Ramsey & Spin-Echo Quantum-to-Thermal Crossover
 
@@ -280,7 +280,7 @@ results:
         image: schmidt_2018_fermi_fda/repro_1702_fig08_decoherence_rt.webp
         alt: gaussianx 1702.08587 Fig. 8
       result: |-
-        The exact FDA Ramsey and spin-echo traces show the early $t^{-\alpha}$ vs. $t^{-3\alpha}$ quantum dephasing and the common long-time exponential slope $\gamma_L$ of the published panel. The comparison is visual.
+        The exact FDA Ramsey and spin-echo traces reproduce the early $t^{-\alpha}$ versus $t^{-3\alpha}$ quantum dephasing and the common long-time exponential slope $\gamma_L$ of the published panel by visual comparison.
 
   - section: Figure 9 — Finite-Temperature Decoherence Rate vs. Interaction & Temperature
 
@@ -297,7 +297,7 @@ results:
         image: schmidt_2018_fermi_fda/repro_1702_fig09_decoherence_rates.webp
         alt: gaussianx 1702.08587 Fig. 9
       result: |-
-        The exact Szegő–Toeplitz integral, using the exact 3D chemical potential $\mu_{3\mathrm{D}}(T)$, shows the shifted cusp at $1/(k_F a) = -0.8$, the $\pi T/4$ ceiling and the matched-$\delta_F$ high-$T$ splitting of the published panels. The comparison is visual.
+        The exact Szegő–Toeplitz integral, using the exact 3D chemical potential $\mu_{3\mathrm{D}}(T)$, reproduces the shifted cusp at $1/(k_F a) = -0.8$, the $\pi T/4$ ceiling, and the matched-$\delta_F$ high-$T$ splitting of the published panels by visual comparison.
 
   - section: Figure 10 — Bi-Exponential Subleading-to-Leading Crossover ($|S(t)| \to 10^{-18}$)
 
@@ -314,7 +314,7 @@ results:
         image: schmidt_2018_fermi_fda/repro_1702_fig10_crossover.webp
         alt: gaussianx 1702.08587 Fig. 10
       result: |-
-        Evaluated cleanly down to $|S(500)| = 5.5\times 10^{-18}$ via `jnp.linalg.slogdet` on a $R = 720$ composite radial box (zero revival before $t = 500$), showing the interference dip near $t\epsilon_F \approx 240$ and both asymptotic slopes of the published panel. The comparison is visual.
+        Evaluated cleanly down to $|S(500)| = 5.5\times 10^{-18}$ via `jnp.linalg.slogdet` on an $R = 720$ composite radial box (with zero revival before $t = 500$), the FDA trace shows the interference dip near $t\epsilon_F \approx 240$ and both asymptotic slopes of the published panel by visual comparison.
 
   - section: Figure 11 — Complex Bosonization Fits & OC Power-Law Thermal Weights
 
@@ -331,7 +331,7 @@ results:
         image: schmidt_2018_fermi_fda/repro_1702_fig11_bosonization.webp
         alt: gaussianx 1702.08587 Fig. 11
       result: |-
-        Complex linear least-squares extraction against exact `bosonization_fs_branch` and contour-rotated `bosonization_fb_integral` fits the three oscillating traces in panels (a–c). The comparison with the published panels is visual. $\lvert\tilde{C}_A\rvert$ in (d) and (e) and $\lvert\tilde{C}_{A1}\rvert$, $\lvert\tilde{C}_{B1}\rvert$ in (f) follow their power-law lines. $\lvert\tilde{C}_B\rvert$ in (e) rises with $T$ throughout; for $T/T_F \le 0.05$ a power law fits it with log residuals below $0.006$. $\lvert\tilde{C}_{B2}\rvert$ in (f) follows a power law up to $T/T_F \approx 0.05$ (log residuals below $0.025$), then falls to $0.026$ at $T/T_F \approx 0.13$ and rises again. The fitted weights are in [fig11_thermal_weights.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/fermi_polaron/fig11_thermal_weights.csv). A fixed factor of 4 on the bottom-of-band basis, set by eye to match panel (e) and reused in (f), sets the absolute scale of $\lvert\tilde{C}_B\rvert$ and $\lvert\tilde{C}_{B2}\rvert$ (see the note). Panel (c) uses $k_F a = 2 \Leftrightarrow 1/(k_F a) = +0.5$, which resembles the published beating pattern (caption comparison [#147](https://github.com/LionSR/gaussianx/issues/147)).
+        Complex linear least-squares extraction against exact `bosonization_fs_branch` and contour-rotated `bosonization_fb_integral` fits the three oscillating traces in panels (a–c), compared visually against the published panels. Both $\lvert\tilde{C}_A\rvert$ in (d) and (e) and $\lvert\tilde{C}_{A1}\rvert$, $\lvert\tilde{C}_{B1}\rvert$ in (f) follow their power-law lines. In (e), $\lvert\tilde{C}_B\rvert$ rises with $T$ throughout and follows a power law for $T/T_F \le 0.05$ with log residuals below $0.006$, whereas $\lvert\tilde{C}_{B2}\rvert$ in (f) follows a power law up to $T/T_F \approx 0.05$ (log residuals below $0.025$) before falling to $0.026$ at $T/T_F \approx 0.13$ and rising again. The fitted weights are stored in [fig11_thermal_weights.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/fermi_polaron/fig11_thermal_weights.csv). A fixed factor of 4 on the bottom-of-band basis, set by eye to match panel (e) and reused in (f), sets the absolute scale of $\lvert\tilde{C}_B\rvert$ and $\lvert\tilde{C}_{B2}\rvert$ (see the note), while panel (c) uses $k_F a = 2 \Leftrightarrow 1/(k_F a) = +0.5$, which resembles the published beating pattern (caption comparison [#147](https://github.com/LionSR/gaussianx/issues/147)).
 
   - section: Figure 12 — Thermal Decay and Thermal Weight $\tilde{C}_A(T)$ Extrapolation
 
@@ -382,7 +382,7 @@ results:
         image: schmidt_2018_fermi_fda/repro_1702_fig14_toeplitz_branch.webp
         alt: gaussianx 1702.08587 Fig. 14
       result: |-
-        Exact backward phase-unwrapping from $E \to \infty$ gives both the principal-branch jump and the smooth analytically continued curve of the published panel. The comparison is visual.
+        Exact backward phase-unwrapping from $E \to \infty$ reproduces both the principal-branch jump and the smooth analytically continued curve of the published panel by visual comparison.
 
   - section: Figure 15 — Leading & Subleading Toeplitz Decoherence Rates vs. FDA
 
@@ -399,7 +399,7 @@ results:
         image: schmidt_2018_fermi_fda/repro_1702_fig15_leading_subleading.webp
         alt: gaussianx 1702.08587 Fig. 15
       result: |-
-        Complex-plane Newton root solver for $\sigma(E_r) = 0$ yields the exact subleading rate $\gamma_{SL} = \gamma_L + |\mathrm{Im}\,E_r|$ meeting $\gamma_L$ cleanly at the mixed-regime boundary $1/(k_F a) = -0.8$, with exact FDA points lying directly on the leading branch across all three regimes.
+        A complex-plane Newton root solver for $\sigma(E_r) = 0$ yields the exact subleading rate $\gamma_{SL} = \gamma_L + |\mathrm{Im}\,E_r|$ meeting $\gamma_L$ cleanly at the mixed-regime boundary $1/(k_F a) = -0.8$, with exact FDA points lying directly on the leading branch across all three regimes.
 
   - section: Figure 16 — Universal Scaling Relation $\sqrt{\gamma_L} + \sqrt{\gamma_{SL}} = \sqrt{\pi T}$
 
@@ -416,7 +416,7 @@ results:
         image: schmidt_2018_fermi_fda/repro_1702_fig16_universal_scaling.webp
         alt: gaussianx 1702.08587 Fig. 16
       result: |-
-        Our Toeplitz curves collapse onto $\sqrt{\pi T/T_F}$ up to $T/T_F \approx 0.25$ and then separate in the order of the published panel ($-1.5$ above, $+0.5$ slightly below, $-0.5$ lowest) up to $T/T_F = 0.5$. The comparison is visual. Corrects the printed y-axis dimension `/\epsilon_F` to `/\sqrt{\epsilon_F}` (comparison [#147](https://github.com/LionSR/gaussianx/issues/147)).
+        By visual comparison, our Toeplitz curves collapse onto $\sqrt{\pi T/T_F}$ up to $T/T_F \approx 0.25$ and then separate in the order of the published panel ($-1.5$ above, $+0.5$ slightly below, and $-0.5$ lowest) up to $T/T_F = 0.5$; the panel also corrects the printed y-axis dimension `/\epsilon_F` to `/\sqrt{\epsilon_F}` (comparison [#147](https://github.com/LionSR/gaussianx/issues/147)).
 
   - section: Figure 17 — Decoherence Rates & Spin-Echo Dynamics at Cetina et al. Parameters
 
@@ -449,7 +449,7 @@ results:
         image: schmidt_2018_fermi_fda/repro_1702_fig18_mixed_rf.webp
         alt: gaussianx 1702.08587 Fig. 18
       result: |-
-        The unitary two-channel FDA gives peak heights of `5.79` vs `5.6` in (a) and `8.00` and `1.97` vs `8.1` and `2.0` in (b). Panel (c) has a sharp $\delta$-peak at `-0.05`. The narrow molecular peak in (d) shifts to `+1.4`.
+        The unitary two-channel FDA gives peak heights of `5.79` versus `5.6` in (a) and `8.00` and `1.97` versus `8.1` and `2.0` in (b), while panel (c) has a sharp $\delta$-peak at `-0.05` and the narrow molecular peak in (d) shifts to `+1.4`.
 
   - section: Figure 19 — High-Frequency RF Tail & Braaten–Tan OPE Relation
 
@@ -483,7 +483,7 @@ results:
         image: schmidt_2018_fermi_fda/repro_1702_fig20_higher_contrast.webp
         alt: gaussianx 1702.08587 Fig. 20
       result: |-
-        Exact FDA shows the destructive-interference oscillations ($t \approx 7, 14, 21, 27$) and the crossover from subleading $\gamma_0$ to leading $\gamma_1$ over $[10^{-7}, 1]$, as in the published panel. The comparison is visual.
+        Exact FDA reproduces the destructive-interference oscillations ($t \approx 7, 14, 21, 27$) and the crossover from subleading $\gamma_0$ to leading $\gamma_1$ over $[10^{-7}, 1]$ by visual comparison with the published panel.
 
 comparison:
   order: 131

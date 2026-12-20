@@ -1,4 +1,4 @@
-# What belongs to the Hamiltonian and what belongs to the state?
+# Hamiltonian and state split in a moving frame
 
 - **Target:** Modular split between Hamiltonians, Gaussian references, and unitary moving-frame transformations (`LangFirsov` and single-control two-quadrature dressing) from [Shi, Demler & Cirac, 1707.05902](https://arxiv.org/abs/1707.05902v1) (Eqs. (121)–(122), (123)–(138), Apps. B and E) and [1912.11907](https://arxiv.org/abs/1912.11907) (SM28–47).
 - **Key result:** Projected imaginary-time velocities match finite-difference Fubini–Study integration to $3\times 10^{-9}$, two-site bond energies match rescaled coordinates within $2\times 10^{-8}$, and the atomic two-quadrature quench matches exact coherence and correlations at all 161 points within $4\times 10^{-9}$.

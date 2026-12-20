@@ -216,7 +216,7 @@
   }
 
   // Draw measured cells only. Neither a missing position nor a missing
-  // calculation specifies a zero. The same colour represents the same value.
+  // calculation specifies a zero. The same color represents the same value.
   function plane(values, titles, residual, { ink, blue, rust }, chart) {
     const peak = Math.max(...values.map((v) => Math.abs(v.estimate ?? 0))) || 1;
     const positive = !residual && chart.color_domain === "nonnegative";
@@ -631,7 +631,7 @@
           );
         } catch {
           data = null;
-          host.textContent = "Cannot load these points. The source table is linked below.";
+          host.textContent = "Unable to load point data. Use the source table linked below.";
         }
       });
       if (location.hash === "#" + id) {

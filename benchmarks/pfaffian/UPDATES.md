@@ -21,7 +21,7 @@ uv pip install --python .venv/bin/python --target "$d" --no-deps "$d/src.zip"
 PYTHONPATH="$d" .venv/bin/python -B benchmarks/pfaffian/updates.py
 ~~~
 
-## What changes under a hop?
+## Effect of a single hop
 
 For even $n$, place $n$ spinless particles in $2n$ modes, one per adjacent pair, and hop one particle per walker to its empty partner. This preserves sorted creator order; moves crossing occupied modes additionally require tracking the permutation sign and matching inverse ordering. For sorted occupied indices $I$, Fock coefficients up to fixed factors are:
 

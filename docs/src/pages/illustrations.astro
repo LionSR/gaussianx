@@ -14,7 +14,7 @@ const asset = (file: string) => url("assets/physics/" + file);
       <button type="button" data-step="-1" aria-label="Previous figure">
         ←
       </button>
-      <select aria-label="Choose a figure">
+      <select aria-label="Select a figure">
         {Object.entries(groups).map(([name, items]) => (
           <optgroup label={name}>
             {items.map((plate) => (

@@ -7,7 +7,7 @@ nav_title: Emitters in a square lattice
 subtitle: Decay that is not exponential
 
 intro: |-
-  How does an excited atom decay when the surrounding light can only hop on a square lattice? At the centre of the band the usual decay rate diverges, the emission runs along the diagonals, and four emitters can trap a photon between them.
+  When light propagates on a square photonic lattice, the density of states diverges at the band center, producing nonexponential decay, directional emission along the diagonals, and bound photon states trapped among four emitters.
 
   [Letter](#prl) · [Long paper](#pra)
 
@@ -70,13 +70,13 @@ comparison:
   target_label: Published figure
   rows:
     - target: "González-Tudela & Cirac (2017), Letter · [Figs. 1–3][structured-bath.prl-fig2]"
-      calculation: "[Decay, emission maps and collective states](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/gonzalez_tudela_2017_structured_bath/#prl) via `models.structured_bath`"
+      calculation: "[Decay, emission maps, and collective states](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/gonzalez_tudela_2017_structured_bath/#prl) via `models.structured_bath`"
       limits: >-
-        The lattice size is not stated and is set to $512^2$. Our split-step populations for Fig. 3(a) agree with an independent sparse matrix exponential to $10^{-6}$; that is an internal check, and the comparison with the printed panel is by eye. [Eq. (3)][structured-bath.prl-eq3] needs a sign restored.
+        The lattice size is unspecified in the paper and is set to $512^2$ here. For Fig. 3(a), our split-step populations agree with an independent sparse matrix exponential to $10^{-6}$ as an internal verification, while comparison with the printed panel is by visual inspection. A sign must be restored in [Eq. (3)][structured-bath.prl-eq3].
     - target: "González-Tudela & Cirac (2017), long paper · [Figs. 1–15][structured-bath.pra-fig7]"
-      calculation: "[Contour parts, pole rates, lattice dynamics and bath loss](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/gonzalez_tudela_2017_structured_bath/#pra) ([notes](structured_bath/README.md))"
+      calculation: "[Contour parts, pole rates, lattice dynamics, and bath loss](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/gonzalez_tudela_2017_structured_bath/#pra) ([notes](structured_bath/README.md))"
       limits: >-
-        **Open.** The contour parts sum to one within $3\times10^{-9}$. The scale of Fig. 1(b), the cut contributions of [Fig. 4(d,e)][structured-bath.pra-fig4], the solid lines of [Fig. 12][structured-bath.pra-fig12] and the $g=0.05J$ series of [Fig. 14(b)][structured-bath.pra-fig14] differ from the paper.
+        **Open.** Although the contour contributions satisfy the sum rule within $3\times10^{-9}$, four discrepancies remain open: the vertical scale of Fig. 1(b), the branch-cut contributions in [Fig. 4(d,e)][structured-bath.pra-fig4], the solid asymptotic lines in [Fig. 12][structured-bath.pra-fig12], and the $g=0.05J$ series in [Fig. 14(b)][structured-bath.pra-fig14].
 notes:
   - id: note-compare-the-cut-contributions-at-separation-two-in-fig-4
     note: Compare the cut contributions at separation two in Fig. 4
@@ -88,17 +88,17 @@ notes:
       target: {coupling_in_units_of_hopping: 0.4, separation: 2, time: 0}
       observables: [lower and upper branch-cut contributions]
     body: |-
-      In [Fig. 4(d,e)][pra-fig4] the lower and upper cut contributions are about $0.04$ and $0.06$ in mid-band. The separate integrals are not defined at $t = 0$ for this separation.
+      In [Fig. 4(d,e)][pra-fig4], the published lower and upper branch-cut contributions are approximately $0.04$ and $0.06$ near mid-band, whereas the separate integrals are not defined at $t = 0$ for this emitter separation.
 
-      On the second sheet the coupling between the emitters grows linearly in $z$, so along each cut the difference of the two resolvents falls only as $1/y$. With the upper limit $y_{\max}$ each integral grows as $c\,\ln y_{\max}$ with
+      On the second sheet, the coupling between the emitters grows linearly in $z$, so along each branch cut the difference between the two resolvents decays only as $1/y$. Truncating at an upper limit $y_{\max}$ causes each integral to grow as $c\,\ln y_{\max}$, with
 
       $$
       c_\pm = \frac{1}{2\pi}\,\frac{g^2/J^2}{1 \pm g^2/J^2} = 0.0220,\ 0.0303 .
       $$
 
-      Raising $y_{\max}$ from $1.6\times10^{5}J$ to $2.3\times10^{6}J$ changes the lower cut at $\Delta = 0$ from $0.359$ to $0.417$ in the symmetric channel and from $0.466$ to $0.546$ in the antisymmetric one, which are these slopes. The sum of the two cuts converges to $0.0639$ and $0.0952$ and completes the sum rule to $10^{-12}$.
+      Raising $y_{\max}$ from $1.6\times10^{5}J$ to $2.3\times10^{6}J$ shifts the lower-cut integral at $\Delta = 0$ from $0.359$ to $0.417$ in the symmetric channel and from $0.466$ to $0.546$ in the antisymmetric channel, matching these slopes. By contrast, the sum of the two cuts converges to $0.0639$ and $0.0952$ and completes the sum rule to $10^{-12}$.
 
-      The calculation therefore shows the sum in panels (d) and (e). A cutoff of a few $J$ would give values of the published size. The same growth occurs for $\mathbf{n}_{12} = (1,1)$ in two dimensions, where [Fig. 9][pra-fig9] shows the sum.
+      Our calculation therefore plots the sum of the two cuts in panels (d) and (e), whereas a cutoff of a few $J$ would yield individual values of the published size. The same logarithmic growth occurs for $\mathbf{n}_{12} = (1,1)$ in two dimensions, where [Fig. 9][pra-fig9] likewise shows the sum.
     next_check: Find the upper limit or the time used for the cut integrals in Fig. 4(d,e).
 
   - id: note-check-the-weakest-coupling-series-in-fig-14b
@@ -111,12 +111,12 @@ notes:
       target: {coupling_in_units_of_hopping: 0.05, emitters: 15}
       observables: [ratio of the 15-emitter rate to the single-emitter rate]
     body: |-
-      For $g = 0.05J$ the ratio $\Gamma_{15}/\Gamma_1$ is $4.61$ here and $5.10$ in [Fig. 14(b)][pra-fig14], read off the markers to about $0.01$. The other two series are close: $3.89$ and $3.35$ against $3.92$ and $3.36$.
+      For $g = 0.05J$, our calculation gives $\Gamma_{15}/\Gamma_1 = 4.61$, compared with $5.10$ read from the markers of [Fig. 14(b)][pra-fig14] to about $0.01$. The other two coupling series agree closely, yielding $3.89$ and $3.35$ against $3.92$ and $3.36$ in the paper.
 
-      The lattice size does not explain it. With every emitter number on the lattice, the ratio is $4.613$ on $512^2$, $1024^2$ and $2048^2$ sites, equal to twelve digits, and time steps of $0.25/J$ and $1/J$ agree to $10^{-3}$. Both crossing times are converged: $1/\Gamma_1 = 162.76/J$ on the lattice against $162.77/J$ from the contour integral, and $1/\Gamma_{15} = 35.28/J$. On $256^2$ sites the wavefront returns before the single emitter has decayed, which shortens its time to $154.9/J$ and lowers the ratio to $4.39$.
+      Finite lattice size does not account for this discrepancy: evaluating all emitter counts on the lattice yields the same ratio $4.613$ to twelve digits on $512^2$, $1024^2$, and $2048^2$ sites, and time steps of $0.25/J$ and $1/J$ agree within $10^{-3}$. Both threshold-crossing times are converged, with $1/\Gamma_1 = 162.76/J$ on the lattice versus $162.77/J$ from the contour integral and $1/\Gamma_{15} = 35.28/J$. Reducing the lattice to $256^2$ sites allows the wavefront to return before the single emitter finishes decaying, which shortens $1/\Gamma_1$ to $154.9/J$ and lowers the ratio to $4.39$.
 
-      The published markers lie between the series computed for $g = 0.04J$ and $0.035J$, which reach $4.99$ and $5.20$. Neither follows them within the reading error, so a different coupling alone is not established.
-    next_check: Find the coupling, the method and the two crossing times used for the $g = 0.05J$ series.
+      Although the published markers fall between the series computed for $g = 0.04J$ ($4.99$) and $g = 0.035J$ ($5.20$), neither series tracks them within the reading uncertainty, so a different coupling alone is not established.
+    next_check: Find the coupling, the method, and the two crossing times used for the $g = 0.05J$ series.
 
   - id: note-check-the-asymptotic-lines-in-fig-12
     note: Check the asymptotic lines in Fig. 12
@@ -128,9 +128,9 @@ notes:
       target: {couplings_in_units_of_hopping: [0.0001, 0.1], separation_2n: 2}
       observables: [subradiant rate over the single-emitter rate]
     body: |-
-      The markers agree. The pole equation [Eq. (48)][pra-eq48] gives $\Gamma_{\mathrm{sb}}/\bar\Gamma_e = 0.1332$ at $2n = 2$ for $g = 10^{-4}J$ and $0.3716$ for $g = 0.1J$, as plotted.
+      The numerical markers agree with the paper: solving the pole equation [Eq. (48)][pra-eq48] yields $\Gamma_{\mathrm{sb}}/\bar\Gamma_e = 0.1332$ at $2n = 2$ for $g = 10^{-4}J$ and $0.3716$ for $g = 0.1J$, matching the plotted points, and an independent quadrature of Eq. (48) confirms the pole solver to seven digits.
 
-      The solid lines differ. [Eq. (49)][pra-eq49] gives $0.1327$ and $0.3702$ at the same points and passes through the markers. The published lines lie near $0.155$ and $0.42$, about 15% higher. An independent quadrature of Eq. (48) agrees with the pole solver to seven digits.
+      The solid asymptotic lines, however, differ. Evaluating [Eq. (49)][pra-eq49] gives $0.1327$ and $0.3702$ at the same points and passes directly through the markers, whereas the published lines lie near $0.155$ and $0.42$, about 15% higher.
     next_check: Find the expression or the reference rate used for the solid lines.
 
   - id: note-check-the-vertical-scale-of-fig-1b
@@ -141,11 +141,11 @@ notes:
       id: structured-bath-self-energy-scale
       needs: source
       target: {coupling_in_units_of_hopping: 1, energies_in_units_of_hopping: [0, 4]}
-      observables: [decay rate at the band edge, frequency shift at the band centre]
+      observables: [decay rate at the band edge, frequency shift at the band center]
     body: |-
-      For $g = J$, [Eq. (32)][pra-eq32] gives $\Gamma_e/(2J) = 0.25$ just inside the band edge and $\delta\omega_e/J = 0.25$ just above the band centre. Both published curves read $0.20$ at these points in [Fig. 1(b)][pra-fig1].
+      For $g = J$, [Eq. (32)][pra-eq32] gives $\Gamma_e/(2J) = 0.25$ just inside the band edge and $\delta\omega_e/J = 0.25$ just above the band center, whereas both published curves read $0.20$ at these points in [Fig. 1(b)][pra-fig1].
 
-      The axis label is $\delta\omega_e/(2J)$, which would give $0.125$. The calculation plots $\delta\omega_e/J$, which keeps the published ratio of the two curves.
+      Although the published axis label is $\delta\omega_e/(2J)$, which would give $0.125$, our calculation plots $\delta\omega_e/J$ so as to preserve the relative ratio of the two published curves.
     next_check: Find the coupling and normalization used for this panel.
 
   - id: note-restore-the-sign-in-two-printed-equations
@@ -153,37 +153,37 @@ notes:
     tags: [s2, c5, formula]
     refs: [prl-eq3, pra-eq35]
     body: |-
-      - **[Eq. (3)][prl-eq3] of the Letter.** The retarded self-energy near the band centre is $\Sigma_e(E + i0^+) \approx \frac{g^2}{4J}\bigl[\operatorname{sgn}E + \frac{2i}{\pi}\log\frac{|E|}{16J}\bigr]$. The printed minus sign would give a negative decay rate. At $E = 10^{-3}J$ and $g = J$ the elliptic integral gives $0.2500 - 1.5407i$ and this form gives $0.2500 - 1.5407i$.
-      - **[Eq. (35)][pra-eq35] of the long paper.** With $G_e(z) = 1/(z - \Delta - \Sigma_e(z))$ the bound-state energy solves $E_{\mathrm{BS}} = \Delta + \Sigma_e(E_{\mathrm{BS}})$. For $g = J$ and $\Delta = -6J$ this gives $E_{\mathrm{BS}} = -6.1843J$. The self-energy is negative below the band, so the bound state lies below the detuning.
+      - **[Eq. (3)][prl-eq3] of the Letter.** The retarded self-energy near the band center is $\Sigma_e(E + i0^+) \approx \frac{g^2}{4J}\bigl[\operatorname{sgn}E + \frac{2i}{\pi}\log\frac{|E|}{16J}\bigr]$; the printed minus sign would yield a negative decay rate. At $E = 10^{-3}J$ and $g = J$, both the elliptic integral and this asymptotic expression give $0.2500 - 1.5407i$.
+      - **[Eq. (35)][pra-eq35] of the long paper.** Because $G_e(z) = 1/(z - \Delta - \Sigma_e(z))$, the bound-state energy satisfies $E_{\mathrm{BS}} = \Delta + \Sigma_e(E_{\mathrm{BS}})$, which yields $E_{\mathrm{BS}} = -6.1843J$ for $g = J$ and $\Delta = -6J$. Since the self-energy is negative below the band, the bound state lies below the bare detuning.
 
   - id: note-independent-checks-of-the-dynamics-bound-states-and-poles
     note: Independent checks of the dynamics, bound states and poles
     tags: [method]
     body: |-
-      - **Lattice dynamics.** A sparse matrix exponential of the single-excitation Hamiltonian, with no Fourier transform or splitting, agrees with our split-step populations for [Letter Fig. 3(a)][prl-fig3] to $2.6\times10^{-5}$ at $dt = 0.25/J$ and $1.0\times10^{-6}$ at $dt = 0.05/J$. This checks our own integrator, not the published curves.
-      - **Contour against lattice.** For one emitter with $g = 0.1J$ on $400^2$ sites, the contour integral agrees with the lattice to $7.6\times10^{-5}$ at $\Delta = 0$ and $8.9\times10^{-10}$ at $\Delta = -3J$ up to $tJ = 150$.
-      - **Bound states.** A separate root search with SciPy gives $E_{\mathrm{BS}}/J = -6.18431$, $-4.34813$ and $-4.00011$ with residues $0.96173$, $0.79932$ and $0.00140$ for $g = J$ and $\Delta/J = -6, -4, -3$, equal to the model to all digits. [Eq. (37)][pra-eq37] gives $-6.2126$, $-4.3576$ and $-4.00011$.
-      - **Single-emitter rate.** The exact pole gives $\bar\Gamma_e = 2.2840\times10^{-2}J$ at $g = 0.1J$. [Eq. (39)][pra-eq39] gives $2.303\times10^{-2}J$.
-      - **Tests.** `test/variational/test_structured_bath.py` checks the self-energies against Brillouin-zone sums, the sum rule at detunings where a pole lies within $0.03J$ of a cut, an exact Fock calculation on small lattices, and the decay rate $\kappa(1 - R_4)$ of the lossy four-emitter state.
+      - **Lattice dynamics.** A sparse matrix exponential of the single-excitation Hamiltonian, computed without Fourier transforms or operator splitting, agrees with our split-step populations for [Letter Fig. 3(a)][prl-fig3] within $2.6\times10^{-5}$ at $dt = 0.25/J$ and $1.0\times10^{-6}$ at $dt = 0.05/J$, verifying our time integrator independently of the published curves.
+      - **Contour against lattice.** For a single emitter with $g = 0.1J$ on a $400^2$ lattice, the contour integral matches the lattice evolution up to $tJ = 150$ within $7.6\times10^{-5}$ at $\Delta = 0$ and $8.9\times10^{-10}$ at $\Delta = -3J$.
+      - **Bound states.** An independent SciPy root search yields $E_{\mathrm{BS}}/J = -6.18431$, $-4.34813$, and $-4.00011$ with residues $0.96173$, $0.79932$, and $0.00140$ for $g = J$ and $\Delta/J = -6, -4, -3$, matching our solver to all digits, while [Eq. (37)][pra-eq37] gives $-6.2126$, $-4.3576$, and $-4.00011$.
+      - **Single-emitter rate.** At $g = 0.1J$, the exact complex pole gives $\bar\Gamma_e = 2.2840\times10^{-2}J$, compared with $2.303\times10^{-2}J$ from [Eq. (39)][pra-eq39].
+      - **Tests.** `test/variational/test_structured_bath.py` verifies the self-energies against Brillouin-zone sums, checks the sum rule at detunings where a pole approaches within $0.03J$ of a branch cut, compares against exact Fock diagonalization on small lattices, and checks the decay rate $\kappa(1 - R_4)$ of the lossy four-emitter state.
 
 methods:
   - name: González-Tudela & Cirac (2017) · Method and code
     settings: |-
-      Two-level emitters with detuning $\Delta$ couple with strength $g$ to single sites of a square lattice of bosonic modes with $\omega(\mathbf{k}) = -2J(\cos k_x + \cos k_y)$. With one excitation the state is a vector of emitter and bath amplitudes, so no variational family is involved. The emitter amplitude follows from the resolvent $G_e(z) = 1/(z - \Delta - \Sigma_e(z))$ with the self-energy of [Eq. (32)][pra-eq32],
+      Two-level emitters with detuning $\Delta$ couple with strength $g$ to single sites of a square lattice of bosonic modes with $\omega(\mathbf{k}) = -2J(\cos k_x + \cos k_y)$. With one excitation, the state is a vector of emitter and bath amplitudes, requiring no variational ansatz. The emitter amplitude follows from the resolvent $G_e(z) = 1/(z - \Delta - \Sigma_e(z))$ with the self-energy of [Eq. (32)][pra-eq32],
 
       $$
       \Sigma_e(z) = \frac{2g^2}{\pi z}\,K\!\left(\frac{16J^2}{z^2}\right).
       $$
 
-      Two calculations are compared throughout.
+      Two complementary methods are compared throughout.
 
-      - **Contour.** Closing the Bromwich contour in the lower half plane separates bound states, unstable poles on the second and third sheets ([Eq. (34)][pra-eq34]) and integrals along the cuts at $\pm 4J$ and $0$. `decompose_resolvent_1d` and `decompose_resolvent_2d` return each part. The quadrature is refined around poles that approach a cut, and the parts sum to one at $t = 0$.
-      - **Lattice.** `evolve_emitters_2d_lattice` applies the split-step rule of [Eq. (4)][pra-eq4] on a periodic lattice with fast Fourier transforms. The step error is second order. `evolve_emitter_batch_2d` runs many emitter configurations on one lattice together.
+      - **Contour.** Closing the Bromwich contour in the lower half-plane separates bound states, unstable poles on the second and third sheets ([Eq. (34)][pra-eq34]), and branch-cut integrals at $\pm 4J$ and $0$. Both `decompose_resolvent_1d` and `decompose_resolvent_2d` evaluate each component with quadrature refined near poles approaching a cut, and the contributions sum to one at $t = 0$.
+      - **Lattice.** `evolve_emitters_2d_lattice` applies the second-order split-step propagator of [Eq. (4)][pra-eq4] on a periodic lattice using fast Fourier transforms, while `evolve_emitter_batch_2d` evolves multiple emitter configurations simultaneously on the same lattice.
 
-      For several emitters the coupling $\Sigma_{12}$ along the diagonal follows the recursion of [Eq. (46)][pra-eq46], and the four-emitter state uses $\Sigma_4$ of [Eq. (58)][pra-eq58].
+      For multiple emitters, the diagonal coupling $\Sigma_{12}$ follows the recursion of [Eq. (46)][pra-eq46], and the four-emitter state uses $\Sigma_4$ from [Eq. (58)][pra-eq58].
     modules: |-
       `gaussianx.models.structured_bath`, `gaussianx.quadrature` (`filon_cosine`) · **Benchmark script:** [reproduce_1705_06673.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/structured_bath/reproduce_1705_06673.py) · [notes](https://github.com/LionSR/gaussianx/blob/main/benchmarks/structured_bath/README.md)
-    compute: Stages 3 and 5 on one V100 (`78.7 s`, `74.6 s`), stage 4 on 2 CPU cores (`84.9 s`), stages 1 and 2 on CPU (`2.7 s`, `9.2 s`). Peak memory `1.1 GB` on CPU. Plotting takes `16 s`.
+    compute: Stages 3 and 5 run on a single V100 GPU (`78.7 s` and `74.6 s`), stage 4 runs on 2 CPU cores (`84.9 s`), and stages 1 and 2 run on CPU (`2.7 s` and `9.2 s`), with a peak CPU memory of `1.1 GB`; plotting takes `16 s`.
 
   - ledger:
       rows:
@@ -226,10 +226,10 @@ methods:
           description: Contour parts in two dimensions
           tags: [compared]
         - refs: [pra-fig8]
-          description: Decay at the band centre
+          description: Decay at the band center
           tags: [compared]
         - refs: [pra-fig9]
-          description: Two emitters at neighbouring sites
+          description: Two emitters at neighboring sites
           tags: [compared]
         - refs: [pra-fig10]
           description: Two emitters along the diagonal
@@ -297,7 +297,7 @@ results:
         image: gonzalez_tudela_2017_structured_bath/repro_1705_06673_fig2.webp
         alt: Single-emitter populations with the logarithmic inset and two bath maps
       result: |-
-        The curves come from the contour integral and the maps from the lattice. At $tJ = 100$ the two populations differ by at most $5.4\times10^{-5}$. At $\Delta = 0$ the population has its first minimum at $tJ = 222$, and $88\%$ of the emitted weight lies within $15^\circ$ of the diagonals, against $38\%$ at $\Delta = -3J$.
+        The decay curves are computed from the contour integral and the spatial maps from the lattice simulation, with the two populations agreeing within $5.4\times10^{-5}$ at $tJ = 100$. At $\Delta = 0$, the excited population reaches its first minimum at $tJ = 222$, and $88\%$ of the emitted weight lies within $15^\circ$ of the diagonals, compared with $38\%$ at $\Delta = -3J$.
   - divider: true
 
   - section: Fig. 3 · Two- and four-emitter states
@@ -317,7 +317,7 @@ results:
         image: gonzalez_tudela_2017_structured_bath/repro_1705_06673_fig3.webp
         alt: Populations of the four collective states and their bath amplitudes
       result: |-
-        At $tJ = 200$ the populations are $0.550$ for $|\Phi_{2,-}\rangle$, $0.130$ for $|\Phi_{2,+}\rangle$, $0.958$ for $|\Phi_{4,-}\rangle$ and $0.043$ for $|\Phi_{4,+}\rangle$. The trapped state approaches $|R_4|^2 = 0.9565$ from [Eq. (6)][prl-eq6]. A sparse matrix exponential gives the same four curves.
+        At $tJ = 200$, the excited populations are $0.550$ for $|\Phi_{2,-}\rangle$, $0.130$ for $|\Phi_{2,+}\rangle$, $0.958$ for $|\Phi_{4,-}\rangle$, and $0.043$ for $|\Phi_{4,+}\rangle$. The trapped four-emitter state approaches the analytical limit $|R_4|^2 = 0.9565$ of [Eq. (6)][prl-eq6], and an independent sparse matrix exponential reproduces all four curves.
   - divider: true
 
   - section: Long paper · Markovian and non-Markovian dynamics
@@ -339,7 +339,7 @@ results:
         image: gonzalez_tudela_2017_structured_bath/repro_1705_06677_fig1.webp
         alt: Dispersion with group velocities and both parts of the self-energy
       result: |-
-        Panel (b) shows $\Gamma_e/(2J)$ and $\delta\omega_e/J$ from [Eq. (32)][pra-eq32]. Both reach $0.25$ where the published curves read $0.20$. [The scale is an open question](#note-check-the-vertical-scale-of-fig-1b).
+        Panel (b) plots $\Gamma_e/(2J)$ and $\delta\omega_e/J$ from [Eq. (32)][pra-eq32], both of which reach $0.25$ where the published curves read $0.20$. [The scale is an open question](#note-check-the-vertical-scale-of-fig-1b).
   - divider: true
 
   - section: Fig. 2 · Decay into a chain
@@ -378,7 +378,7 @@ results:
         image: gonzalez_tudela_2017_structured_bath/repro_1705_06677_fig3.webp
         alt: Contour sketch, contributions at time zero and pole rate against detuning
       result: |-
-        Across the $81$ detunings of the scan, here and in Fig. 4, the bound-state, pole and cut parts sum to one within $1.6\times10^{-12}$. The pole rate leaves the Markov curve near the band edges, as published. Panel (a) is redrawn.
+        Across all $81$ detunings scanned here and in Fig. 4, the bound-state, unstable-pole, and branch-cut contributions sum to one within $1.6\times10^{-12}$, and the pole decay rate departs from the Markov prediction near the band edges as in the paper. Panel (a) is redrawn.
   - divider: true
 
   - section: Fig. 4 · Two emitters on a chain
@@ -397,7 +397,7 @@ results:
         image: gonzalez_tudela_2017_structured_bath/repro_1705_06677_fig4.webp
         alt: Contributions at time zero and pole rates for separations one and two
       result: |-
-        Bound states, unstable poles and rates agree in all panels, including the pole weight near $1.1$ in panel (e). For $n_{12} = 2$ the calculation shows the sum of the two cuts, $0.064$ and $0.095$ at $\Delta = 0$, because [each cut alone diverges](#note-compare-the-cut-contributions-at-separation-two-in-fig-4).
+        Bound states, unstable poles, and decay rates agree across all panels, including the pole weight near $1.1$ in panel (e). For $n_{12} = 2$, our calculation plots the sum of the two branch cuts ($0.064$ and $0.095$ at $\Delta = 0$), because [each cut alone diverges](#note-compare-the-cut-contributions-at-separation-two-in-fig-4).
   - divider: true
 
   - section: Fig. 5 · Subradiant states on a chain
@@ -417,7 +417,7 @@ results:
         image: gonzalez_tudela_2017_structured_bath/repro_1705_06677_fig5.webp
         alt: Subradiant populations at several distances and the bath population between the emitters
       result: |-
-        The plateaus agree with the residue of the bound state in the continuum. At $n_{12} = 42$ the population at $tJ = 40$ is $0.8184$ against $0.8190$, and for the largest distance of panel (c) it is $0.6516$ against $0.6504$.
+        The long-time plateaus agree with the residue of the bound state in the continuum: at $tJ = 40$, the population reaches $0.8184$ versus $0.8190$ for $n_{12} = 42$, and $0.6516$ versus $0.6504$ for the largest separation in panel (c).
   - divider: true
 
   - section: Fig. 6 · Decay and emission across the band
@@ -437,7 +437,7 @@ results:
         image: gonzalez_tudela_2017_structured_bath/repro_1705_06677_fig6.webp
         alt: Decay at eleven detunings with bath amplitudes in real and momentum space
       result: |-
-        The populations decay exponentially inside the band and stay near one below it. At $\Delta = 0$ the minimum falls at $tJ = 222$ as in panel (a). The maps change from a rounded front at $\Delta = -3J$ to the diagonal cross at $\Delta = 0$, and the momentum maps trace the contours $\omega(\mathbf{k}) = \Delta$.
+        The excited populations decay exponentially inside the band and remain near one below it, with the $\Delta = 0$ curve reaching its first minimum at $tJ = 222$ as in panel (a). In real space, the emission pattern evolves from a rounded front at $\Delta = -3J$ to a diagonal cross at $\Delta = 0$, while the momentum-space maps trace the iso-energy contours $\omega(\mathbf{k}) = \Delta$.
   - divider: true
 
   - section: Fig. 7 · Contour parts in two dimensions
@@ -456,10 +456,10 @@ results:
         image: gonzalez_tudela_2017_structured_bath/repro_1705_06677_fig7.webp
         alt: Contour sketch, contributions at time zero and pole rates against detuning
       result: |-
-        The parts sum to one within $2.6\times10^{-9}$ at all $121$ detunings. For $|\Delta| < g^2/2J$ both unstable poles contribute and the middle cut rises from $0.16$ to $0.62$–$0.65$, as published. At $\Delta = 0$ each pole has weight $0.831$ and rate $1.025J$. Panel (c) omits the published markers at zero. Panel (a) is redrawn.
+        The contour contributions sum to one within $2.6\times10^{-9}$ across all $121$ detunings. For $|\Delta| < g^2/2J$, both unstable poles contribute and the middle branch cut rises from $0.16$ to $0.62$–$0.65$ as in the paper, with each pole carrying weight $0.831$ and decay rate $1.025J$ at $\Delta = 0$. Panel (a) is redrawn, and panel (c) omits the published zero-valued markers.
   - divider: true
 
-  - section: Fig. 8 · Decay at the band centre
+  - section: Fig. 8 · Decay at the band center
     id: pra-fig-8
     level: 3
 
@@ -468,17 +468,17 @@ results:
         source: arXiv:1705.06677 Fig. 8
         ref: pra-fig8
         image: gonzalez_tudela_2017_structured_bath/orig_1705_06677_fig8.webp
-        alt: Published logarithmic decay at the band centre for three couplings
+        alt: Published logarithmic decay at the band center for three couplings
         caption: |-
           Excited state population $|C_e(t)|^2$ in logarithmic scale for $\Delta = 0$ and different $g/J = 0.1, 0.2, 0.3$ as depicted in the legend.
       calculation:
         image: gonzalez_tudela_2017_structured_bath/repro_1705_06677_fig8.webp
-        alt: Logarithmic decay at the band centre for three couplings
+        alt: Logarithmic decay at the band center for three couplings
       result: |-
-        The first minima fall at $tJ = 222$, $62.5$ and $29.9$ for $g/J = 0.1$, $0.2$ and $0.3$. The curves use the contour integral, so they contain no lattice reflections.
+        The first minima occur at $tJ = 222$, $62.5$, and $29.9$ for $g/J = 0.1$, $0.2$, and $0.3$; because the curves are evaluated from the contour integral, they are free of finite-lattice reflections.
   - divider: true
 
-  - section: Fig. 9 · Two emitters at neighbouring sites
+  - section: Fig. 9 · Two emitters at neighboring sites
     id: pra-fig-9
     level: 3
 
@@ -487,14 +487,14 @@ results:
         source: arXiv:1705.06677 Fig. 9
         ref: pra-fig9
         image: gonzalez_tudela_2017_structured_bath/orig_1705_06677_fig9.webp
-        alt: Published contributions and pole rates for two neighbouring emitters
+        alt: Published contributions and pole rates for two neighboring emitters
         caption: |-
           (a-b) [(c-d)] Contributions to the probability amplitude $|C_\pm(t = 0)|$ as a function of $\Delta$ for two QEs initially prepared in $|\Phi_\pm\rangle$ interacting with $g = J$ with relative position $\mathbf{n}_{12} = (0,1)$ [$(1,1)$]. (e-f) [(g-f)] Imaginary part of the unstable poles for the symmetric/antisymmetric component $\Sigma_\pm$ for two QEs coupled with $g = J$ for $\mathbf{n}_{12} = (0,1)$ [$(1,1)$] respectively.
       calculation:
         image: gonzalez_tudela_2017_structured_bath/repro_1705_06677_fig9.webp
         alt: Contributions at time zero and pole rates for two relative positions
       result: |-
-        The parts sum to one within $1.7\times10^{-9}$ at all $96$ detunings of the four scans. The cut contribution is the sum over the three cuts. For $(1,1)$ the antisymmetric rate vanishes at the band edges and the symmetric rate follows the Markov curve only near $\Delta = 0$.
+        The contour contributions (with the branch-cut term summed over all three cuts) satisfy the sum rule within $1.7\times10^{-9}$ across all $96$ detunings in the four scans. For separation $(1,1)$, the antisymmetric decay rate vanishes at the band edges, whereas the symmetric rate tracks the Markov prediction only near $\Delta = 0$.
   - divider: true
 
   - section: Fig. 10 · Two emitters along the diagonal
@@ -514,7 +514,7 @@ results:
         image: gonzalez_tudela_2017_structured_bath/repro_1705_06677_fig10.webp
         alt: Populations for five diagonal separations and two bath maps
       result: |-
-        For these even $n$ the symmetric state is superradiant and the antisymmetric one subradiant. The subradiant decay speeds up as $n$ grows, in line with the rates of Fig. 11.
+        For these even values of $n$, the symmetric state is superradiant and the antisymmetric state is subradiant, with the subradiant decay accelerating as $n$ increases in agreement with the pole rates in Fig. 11.
   - divider: true
 
   - section: Fig. 11 · Super- and subradiant poles
@@ -533,7 +533,7 @@ results:
         image: gonzalez_tudela_2017_structured_bath/repro_1705_06677_fig11.webp
         alt: Rates, shifts and residues of the two-emitter poles against separation
       result: |-
-        In units of the single-emitter rate, the superradiant and subradiant rates are $1.812$ and $0.118$ at $n = 1$ for $g = 5\times10^{-4}J$, and $1.201$ and $0.721$ at $n = 25$ for $g = 0.1J$. The two rates sum to $1.93$ and $1.92$, below twice the single-emitter rate.
+        Normalized to the single-emitter decay rate, the superradiant and subradiant rates are $1.812$ and $0.118$ at $n = 1$ for $g = 5\times10^{-4}J$, and $1.201$ and $0.721$ at $n = 25$ for $g = 0.1J$; their sums ($1.93$ and $1.92$) remain below twice the single-emitter rate.
   - divider: true
 
   - section: Fig. 12 · Subradiant rate at large distance
@@ -552,7 +552,7 @@ results:
         image: gonzalez_tudela_2017_structured_bath/repro_1705_06677_fig12.webp
         alt: Subradiant rate against separation with the expansion of Eq. 49
       result: |-
-        The markers agree: for $g = 10^{-4}J$ the ratio rises from $0.133$ at $2n = 2$ to $0.383$ at $2n = 300$, and for $g = 0.1J$ from $0.372$ to $0.988$. [Eq. (49)][pra-eq49] meets the pole to $6\times10^{-8}$ at $2n = 300$ for the weakest coupling and overshoots to $1.069$ for the strongest. [The published lines lie higher](#note-check-the-asymptotic-lines-in-fig-12).
+        The numerical markers agree with the paper: for $g = 10^{-4}J$, the rate ratio rises from $0.133$ at $2n = 2$ to $0.383$ at $2n = 300$, and for $g = 0.1J$ it rises from $0.372$ to $0.988$. At $2n = 300$, [Eq. (49)][pra-eq49] matches the exact pole within $6\times10^{-8}$ for the weakest coupling and overshoots to $1.069$ for the strongest. [The published lines lie higher](#note-check-the-asymptotic-lines-in-fig-12).
   - divider: true
 
   - section: Fig. 13 · Photon trapped by four emitters
@@ -572,9 +572,9 @@ results:
         image: gonzalez_tudela_2017_structured_bath/repro_1705_06677_fig13.webp
         alt: Four-emitter populations, trapped bath population and long-time value against size
       result: |-
-        The published $n = 8$ curve follows the $512^2$ lattice run: the root-mean-square difference from points read off panel (a) is $3\times10^{-4}$, within the reading error, against $1.6\times10^{-3}$ for $2048^2$ sites. The paper does not state its lattice, so $512^2$ is inferred from this curve alone. The inset compares the three.
+        The published $n = 8$ curve matches our $512^2$ lattice run, with a root-mean-square deviation from digitized points of panel (a) of $3\times10^{-4}$ (within the reading uncertainty), compared with $1.6\times10^{-3}$ on $2048^2$ sites. Because the paper does not report its lattice size, $512^2$ is inferred solely from this curve; the inset compares all three lattice sizes.
 
-        Panels (a) and (c) use $2048^2$ sites, which the wavefront does not cross before $tJ = 1000$. The $512^2$ run leaves this curve at $tJ = 249$ and the $1024^2$ run at $tJ = 506$. At $tJ = 1000$ the populations are $0.9950$ at $n = 1$ and $0.7513$ at $n = 8$, against $|R_4|^2 = 0.9950$ and $0.7432$ of [Eq. (62)][pra-eq62]. The $n = 8$ state is still relaxing, and the difference is at most $8.1\times10^{-3}$ for the eight sizes. The transform of the spectral function of $\Sigma_4$ ([Eq. (58)][pra-eq58]) without a lattice gives $0.7508$ and lies up to $8\times10^{-4}$ below the lattice at $n = 8$.
+        Our panels (a) and (c) use $2048^2$ sites so that the emitted wavefront does not cross the boundary before $tJ = 1000$, whereas the $512^2$ and $1024^2$ runs depart from this curve at $tJ = 249$ and $tJ = 506$, respectively. At $tJ = 1000$, the trapped populations reach $0.9950$ at $n = 1$ and $0.7513$ at $n = 8$, compared with the asymptotic values $|R_4|^2 = 0.9950$ and $0.7432$ from [Eq. (62)][pra-eq62]; the $n = 8$ state is still relaxing, leaving a difference of at most $8.1\times10^{-3}$ across the eight sizes. Evaluating the transform of the spectral function of $\Sigma_4$ ([Eq. (58)][pra-eq58]) directly without a finite lattice gives $0.7508$ and lies up to $8\times10^{-4}$ below the lattice curve at $n = 8$.
   - divider: true
 
   - section: Fig. 14 · Many emitters on the diagonal
@@ -594,7 +594,7 @@ results:
         image: gonzalez_tudela_2017_structured_bath/repro_1705_06677_fig14.webp
         alt: Decay of up to fifteen emitters and the rate ratio for three couplings
       result: |-
-        At $N_e = 15$ the ratio is $4.61$, $3.89$ and $3.35$ for $g/J = 0.05$, $0.075$ and $0.1$, the same on $512^2$, $1024^2$ and $2048^2$ sites. Crosses mark the published values. The last two series agree to $0.03$. [The first reaches $5.10$ in the paper](#note-check-the-weakest-coupling-series-in-fig-14b), between the dotted series for $g = 0.04J$ and $0.035J$.
+        At $N_e = 15$, the rate ratio equals $4.61$, $3.89$, and $3.35$ for $g/J = 0.05$, $0.075$, and $0.1$, remaining identical across $512^2$, $1024^2$, and $2048^2$ lattices. Crosses mark the published values, with the two stronger-coupling series agreeing within $0.03$. [The first reaches $5.10$ in the paper](#note-check-the-weakest-coupling-series-in-fig-14b), falling between our dotted series for $g = 0.04J$ and $0.035J$.
   - divider: true
 
   - section: Fig. 15 · Bath loss
@@ -613,4 +613,4 @@ results:
         image: gonzalez_tudela_2017_structured_bath/repro_1705_06677_fig15.webp
         alt: Redrawn lattice scheme and loss of the four-emitter state for five loss rates
       result: |-
-        At $tJ = 10^4$ the lost population is $0.020$, $0.112$, $0.195$, $0.399$ and $0.629$ for $\kappa/g = 0$, $0.01$, $0.02$, $0.05$ and $0.1$. The late decay rate is $\kappa(1 - R_4)$. The curves use a Filon cosine transform after removing the pole, since a fixed-node rule in energy aliases at late times. Panel (a) is redrawn.
+        At $tJ = 10^4$, the lost population equals $0.020$, $0.112$, $0.195$, $0.399$, and $0.629$ for $\kappa/g = 0$, $0.01$, $0.02$, $0.05$, and $0.1$, with a late-time decay rate of $\kappa(1 - R_4)$. To avoid the late-time aliasing of fixed-node energy quadrature, the curves are computed with a Filon cosine transform after removing the pole; panel (a) is redrawn.
