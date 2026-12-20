@@ -71,19 +71,8 @@ papers:
     coverage: The exact dynamics agrees at all 77 readings. A finite Gaussian projection interval accounts for all 1,017 Gaussian readings at positive times. Its value is inferred, and five initial values remain unexplained.
     references:
       1206-fig2: S4.F2
-method_label: Kraus and collaborators · Methods and code
-
 citation: |-
   C. V. Kraus and J. I. Cirac, *Generalized Hartree–Fock theory for interacting fermions in lattices: numerical methods*, New J. Phys. **12**, 113004 (2010), [arXiv:1005.5284](https://arxiv.org/abs/1005.5284); C. V. Kraus, M. Lewenstein, and J. I. Cirac, *Ground states of fermionic lattice Hamiltonians with permutation symmetry*, Phys. Rev. A **88**, 022335 (2013), [arXiv:1305.4577](https://arxiv.org/abs/1305.4577); C. V. Kraus and T. J. Osborne, *Time-dependent variational principle for dissipative dynamics*, Phys. Rev. A **86**, 062115 (2012), [arXiv:1206.3102](https://arxiv.org/abs/1206.3102).
-
-method: |-
-  For equilibrium Gaussian states we compare imaginary-time descent with the gap and number equations, and repeat the calculation in a trap. For the quartet states we fix the particle and spin populations before comparing total energies. The four-site ring admits a direct comparison of projected and exact evolution.
-
-modules: |-
-  `gaussianx.models.hubbard_equilibrium`, `gaussianx.models.hubbard_evolution`, `gaussianx.models.kraus_hubbard`, `gaussianx.vqs.QuartetGaussian`, `gaussianx.observable.pairing`, `gaussianx.gaussian.lindblad`, `gaussianx.fock.normal_sector_density`
-
-compute: |-
-  Double precision on CPUs and V100 GPUs. The square has $10\times10$ sites, with $8\times8$ and $12\times12$ checks. The trap diagrams use all four $21\times21$ grids. The dissipative calculation retains the full four-particle Hilbert space accessible from the initial state.
 
 notes:
   - id: note-check-the-energy-offset-interaction-sign-and-contour-labels-in-figs-4-14-and-17
@@ -224,10 +213,14 @@ notes:
       The spin populations explain the sensitivity to the first step. Put $q=\langle N_\downarrow\rangle/L$ and let $d$ denote the double occupancy per site. Then $\dot q=-\kappa(q-d)$. For the exact ground state $d=0.0718313$. For a homogeneous normal Gaussian state without spin coherence at half filling $d=q(1-q)$, giving $q(t)=1/(2+\kappa t)$ from a balanced start. At $\kappa t=1$ the corresponding spin count is $4/3$. Delaying the first projection until $h=0.05$ gives $1.31780$.
 
       The first point of [Fig. 2][1206-fig2] is exceptional. The tracial Gaussian $I/256$ gives the two displayed initial distances and agrees with the small initial purity. It gives $d_\Gamma(1)=1.75652$. At the first two common abscissae, adding the published Gaussian spin populations gives $3.32410\pm0.04428$ and $4.00000\pm0.04428$. These intervals are disjoint. All 127 positive-time sums contain four. The jump and the Gaussian projection each conserve the mean total number.
-content:
-  - divider: true
-
-  - section: "Part I — Kraus & Cirac (arXiv:1005.5284): 2D Hubbard gHFT"
+methods:
+  - name: Kraus and collaborators · Methods and code
+    settings: |-
+      For equilibrium Gaussian states we compare imaginary-time descent with the gap and number equations, and repeat the calculation in a trap. For the quartet states we fix the particle and spin populations before comparing total energies. The four-site ring admits a direct comparison of projected and exact evolution.
+    modules: |-
+      `gaussianx.models.hubbard_equilibrium`, `gaussianx.models.hubbard_evolution`, `gaussianx.models.kraus_hubbard`, `gaussianx.vqs.QuartetGaussian`, `gaussianx.observable.pairing`, `gaussianx.gaussian.lindblad`, `gaussianx.fock.normal_sector_density`
+    compute: |-
+      Double precision on CPUs and V100 GPUs. The square has $10\times10$ sites, with $8\times8$ and $12\times12$ checks. The trap diagrams use all four $21\times21$ grids. The dissipative calculation retains the full four-particle Hilbert space accessible from the initial state.
 
   - text: |-
       The comparison covers the 23 numerical figures and Table I. Fig. 1 is a schematic. Readings are taken directly from the source drawings. Every alternative described below is tested alongside the stated settings.
@@ -375,6 +368,62 @@ content:
           description: Reversible harmonic-trap squeeze pairing $P(V_t)$ ($V_t = 0.1 \leftrightarrow 0.25$, $T = 100, 200$)
           tags:
             - compared
+
+  - text: |-
+      Figs. 1 and 3 are diagrams. The numerical targets are Table I and Fig. 2. At each coupling the search includes gHFT states, which also give a variational bound within the larger family.
+
+      As a check, set $t=0$ in [Eq. (76)][1305-eq76]. On each quartet the interaction couples only the vacuum and the fully occupied state, giving a least energy $-|U|$. This ground state belongs to the family (75b). Both signs of [Eq. (77)][1305-eq77] give a two-particle state of energy zero. These statements can be checked in dimension 16.
+
+      [Primary states](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_states.nc) · [Minimization records](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_starts.csv) · [Energies and witnesses](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_table1.csv) · [Small systems](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_controls.csv) · [Alternating steps](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_alternating.csv) · [Continued descents](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_continuation.csv) · [Final frames](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_continuation.nc)
+
+      [Trial bounds](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_population_bounds.csv) · [Determinant calculations](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_determinant_trials.csv) · [Determinant energies](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_determinant_bounds.csv) · [Determinants](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_determinants.nc) · [Primary energy intervals](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_collinear.csv) · [Fixed populations](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_populations.csv) · [Paired orbitals at U = 3](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_populations_U3.nc) · [Paired orbitals at U = 5](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_populations_U5.nc) · [Paired orbitals at U = 6](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_populations_U6.nc) · [Interval calculation](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/population_bounds.py)
+
+  - ledger:
+      guide: Figures and tables · Kraus, Lewenstein & Cirac (2013)
+      rows:
+        - id: coverage-2-1
+          item: Fig. 1
+          description: Diagram of permutation-symmetric fermionic operators $\bar{A}_{\vec{\mu}}^{(k)}$
+          tags: [schematic]
+        - refs: [1305-tablei]
+          description: Variational energies ($E_{\mathrm{gHFT}}$, $E_{\mathrm{FSBS}_4}$) and pairing witness $\mathcal{M}(\rho)$ on $10\times 10$ PBC
+          tags:
+            - compared
+            - convention
+          detail: Four of the six entries admit lower energies at the same particle numbers.
+        - refs: [1305-fig2]
+          description: Correlation functions $C(\vec{y})$, $S(\vec{k})$, and $A(\vec{y})$ at $(U, \mu) = (6, -1.5)$
+          tags:
+            - compared
+          detail: Choose the state by its energy. Fit only the real-space spin data.
+        - id: coverage-2-4
+          item: Fig. 3
+          description: Sketch illustrating minimal mean energy of symmetric Hamiltonian $H_d$
+          tags: [schematic]
+
+  - text: |-
+      Fig. 1 illustrates the projection principle. Fig. 2 compares dynamics. The independent small-system check varies the metric parameter $\alpha$ in Theorem 1.
+
+      [Metric test](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1206_3102_alpha.csv) · [States and observables](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1206_3102_fig2_data.nc) · [Time evolution](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1206_3102_dissipative_tdvp.csv) · [Numerical checks](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1206_3102_diagnostics.csv)
+
+  - ledger:
+      guide: Figures and tables · Kraus & Osborne (2012)
+      rows:
+        - id: coverage-3-1
+          item: Fig. 1
+          description: Geometric schematic of mixed-state TDVP projection onto variational manifold $\mathcal{V}$
+          tags: [schematic]
+        - refs: [1206-fig2]
+          description: Exact and Gaussian Lindblad evolution on four sites, including the last visible samples
+          tags:
+            - compared
+            - convention
+          detail: A finite interval between Gaussian projections accounts for the positive-time data.
+
+results:
+  - divider: true
+
+  - section: "Part I — Kraus & Cirac (arXiv:1005.5284): 2D Hubbard gHFT"
 
   - divider: true
 
@@ -613,7 +662,7 @@ content:
         image: kraus_hubbard/repro_1005_fig9.webp
         alt: gaussianx 1005.5284 Fig. 9
       result: |-
-        Ten of eleven Gaussian local moments agree. At $u=0$ the equal mixture on the zero modes gives $1/2$, as in the paper’s text and caption. The marker is at $0.506736\pm0.000319$. A different free ground state can realize this value. [Varney et al., Fig. 4](https://web.cs.ucdavis.edu/%7Ebai/publications/varneyleebai09.pdf#page=3) give several temperatures on the $10\times10$ lattice. At the resolution of the drawing no single temperature accounts for the eight reference markers. The separate projector calculation tests the zero-temperature limit. Its eight 95% sampling intervals miss the published Monte Carlo markers. At $u=4$ the marker is at $0.77$ and the finite projection gives $0.74934$ with standard error $0.00022$. The bars give one standard error and omit systematic projection errors.
+        Ten of eleven Gaussian local moments agree. At $u=0$ the equal mixture on the zero modes gives $1/2$, as in the paper’s text and caption. The marker is at $0.506736\pm0.000319$. A different free ground state can realize this value. [Varney et al., Fig. 4](https://web.cs.ucdavis.edu/%7Ebai/publications/varneyleebai09.pdf#page=4) give several temperatures on the $10\times10$ lattice. At the resolution of the drawing no single temperature accounts for the eight reference markers. The separate projector calculation tests the zero-temperature limit. Its eight 95% sampling intervals miss the published Monte Carlo markers. At $u=4$ the marker is at $0.77$ and the finite projection gives $0.74934$ with standard error $0.00022$. The bars give one standard error and omit systematic projection errors.
 
         [Projector comparison](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_projector.csv) · [Published temperature series](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig9_references.csv) · [Free ground states](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_free_shell.csv)
 
@@ -961,38 +1010,6 @@ content:
   - section: |-
       Part II — Kraus, Lewenstein & Cirac (arXiv:1305.4577): Beyond-Gaussian $\mathrm{FSBS}_4$
 
-  - text: |-
-      Figs. 1 and 3 are diagrams. The numerical targets are Table I and Fig. 2. At each coupling the search includes gHFT states, which also give a variational bound within the larger family.
-
-      As a check, set $t=0$ in [Eq. (76)][1305-eq76]. On each quartet the interaction couples only the vacuum and the fully occupied state, giving a least energy $-|U|$. This ground state belongs to the family (75b). Both signs of [Eq. (77)][1305-eq77] give a two-particle state of energy zero. These statements can be checked in dimension 16.
-
-      [Primary states](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_states.nc) · [Minimization records](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_starts.csv) · [Energies and witnesses](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_table1.csv) · [Small systems](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_controls.csv) · [Alternating steps](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_alternating.csv) · [Continued descents](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_continuation.csv) · [Final frames](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_continuation.nc)
-
-      [Trial bounds](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_population_bounds.csv) · [Determinant calculations](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_determinant_trials.csv) · [Determinant energies](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_determinant_bounds.csv) · [Determinants](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_determinants.nc) · [Primary energy intervals](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_collinear.csv) · [Fixed populations](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_populations.csv) · [Paired orbitals at U = 3](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_populations_U3.nc) · [Paired orbitals at U = 5](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_populations_U5.nc) · [Paired orbitals at U = 6](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_populations_U6.nc) · [Interval calculation](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/population_bounds.py)
-
-  - ledger:
-      guide: Figures and tables · Kraus, Lewenstein & Cirac (2013)
-      rows:
-        - id: coverage-2-1
-          item: Fig. 1
-          description: Diagram of permutation-symmetric fermionic operators $\bar{A}_{\vec{\mu}}^{(k)}$
-          tags: [schematic]
-        - refs: [1305-tablei]
-          description: Variational energies ($E_{\mathrm{gHFT}}$, $E_{\mathrm{FSBS}_4}$) and pairing witness $\mathcal{M}(\rho)$ on $10\times 10$ PBC
-          tags:
-            - compared
-            - convention
-          detail: Four of the six entries admit lower energies at the same particle numbers.
-        - refs: [1305-fig2]
-          description: Correlation functions $C(\vec{y})$, $S(\vec{k})$, and $A(\vec{y})$ at $(U, \mu) = (6, -1.5)$
-          tags:
-            - compared
-          detail: Choose the state by its energy. Fit only the real-space spin data.
-        - id: coverage-2-4
-          item: Fig. 3
-          description: Sketch illustrating minimal mean energy of symmetric Hamiltonian $H_d$
-          tags: [schematic]
-
   - section: Table I (`1305.4577`) — $10\times 10$ Repulsive Hubbard Energies and Pairing Witness $\mathcal{M}(\rho)$
     level: 3
 
@@ -1083,25 +1100,6 @@ content:
 
   - section: |-
       Part III — Kraus & Osborne (arXiv:1206.3102): Dissipative Lindblad TDVP
-
-  - text: |-
-      Fig. 1 illustrates the projection principle. Fig. 2 compares dynamics. The independent small-system check varies the metric parameter $\alpha$ in Theorem 1.
-
-      [Metric test](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1206_3102_alpha.csv) · [States and observables](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1206_3102_fig2_data.nc) · [Time evolution](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1206_3102_dissipative_tdvp.csv) · [Numerical checks](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1206_3102_diagnostics.csv)
-
-  - ledger:
-      guide: Figures and tables · Kraus & Osborne (2012)
-      rows:
-        - id: coverage-3-1
-          item: Fig. 1
-          description: Geometric schematic of mixed-state TDVP projection onto variational manifold $\mathcal{V}$
-          tags: [schematic]
-        - refs: [1206-fig2]
-          description: Exact and Gaussian Lindblad evolution on four sites, including the last visible samples
-          tags:
-            - compared
-            - convention
-          detail: A finite interval between Gaussian projections accounts for the positive-time data.
 
   - divider: true
 

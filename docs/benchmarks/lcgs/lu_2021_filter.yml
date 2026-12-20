@@ -21,19 +21,6 @@ papers:
 
 citation: |-
   S. Lu, M. C. Bañuls and J. I. Cirac, *Algorithms for Quantum Simulation at Finite Energies*, PRX Quantum **2**, 020321 (2021), [arXiv:2006.03032v3](https://arxiv.org/abs/2006.03032v3).
-method_label: Lu, Bañuls & Cirac (2021) · Method and code
-modules: |-
-  `gaussianx.models.ising_filter`, `gaussianx.observable.spectra`, `gaussianx.models.filter_sampling` and `gaussianx.observable.mcmc` · [Benchmark scripts and data](https://github.com/LionSR/gaussianx/tree/main/benchmarks/energy_filter)
-method: |-
-  For the periodic chain of Eq. (13), pair opposite momenta to evaluate the complex return amplitude of each momentum Fock state. The filter weight $D$ is the expectation of $\cos^M((H-E)/s)$ at total energy $E$. The convention inferred from the solid curves is to choose the nearest even power to $(s/\delta)^2$, **rounding ties upward**. At the original scale $s=N$ and $\delta=4$, this gives $M=26$ for $N=20$ and $626$ for $N=100$. The full traces retain all harmonics. The state and sampling calculations use the truncated expansion with $x=3$.
-
-  For Figs. 2–3, draw 50 uniform occupation strings once (NumPy seed 200603032) and reuse them at $N=100$, $(g,h)=(1,2)$. Compare the original scale with $s=r\sqrt N$. The paper's plotted energies differ between figures; compare distributions, not corresponding rows.
-
-  For Figs. 4–5 use $(g,h)=(1,2)$ in a and $(2,1)$ in b, following the captions, with $\delta=1,4$. Propose one occupation flip at fixed $E$ and sample with weight $D$. For Fig. 6 use $N=100$, $\delta=1$, $(g,h)=(0.3,0.8)$ and $(0.4,0.4)$. Sample $e^{-\beta E}D$ by choosing a flip or a neighboring energy step with equal probability. Use the caption's $[-N,N]$ grid with spacing $0.5$, not the prose bounds $\pm3N/2$.
-
-  **Monte Carlo pilot and quality checks.** At each symbol, run four chains with 5,000 warmup and 25,000 retained proposals each, including rejections. Keep the raw baseline ($D>0$), repeat it with a numerical guard ($D\ge10^{-8}$), and separately test the paper's cutoff ($D\ge10^{-2}$) in Figs. 5a and 6. These thresholds reject states rather than raising small weights. The guard changes the sampled distribution; it does not replace the baseline.
-
-  A point is `mixed` only if split $\widehat R<1.01$ **and** effective sample size $\ge1000$ for magnetization, and also for sampled energy in Fig. 6. The files retain failed points, Monte Carlo standard errors, acceptance rates and negative trial counts.
 
 notes:
   - id: note-inset-subtraction
@@ -54,7 +41,21 @@ notes:
     body: |-
       Across the 32 ordinary Fig. 6 symbols the mean absolute deviation from the published markers falls from 0.145 for the raw baseline to 0.0041 with the guard. Neither run passes the joint mixing test at any point. At low temperature the Boltzmann factor can amplify tiny errors in the filter tails.
 
-content:
+methods:
+  - name: Lu, Bañuls & Cirac (2021) · Method and code
+    settings: |-
+      For the periodic chain of Eq. (13), pair opposite momenta to evaluate the complex return amplitude of each momentum Fock state. The filter weight $D$ is the expectation of $\cos^M((H-E)/s)$ at total energy $E$. The convention inferred from the solid curves is to choose the nearest even power to $(s/\delta)^2$, **rounding ties upward**. At the original scale $s=N$ and $\delta=4$, this gives $M=26$ for $N=20$ and $626$ for $N=100$. The full traces retain all harmonics. The state and sampling calculations use the truncated expansion with $x=3$.
+
+      For Figs. 2–3, draw 50 uniform occupation strings once (NumPy seed 200603032) and reuse them at $N=100$, $(g,h)=(1,2)$. Compare the original scale with $s=r\sqrt N$. The paper's plotted energies differ between figures; compare distributions, not corresponding rows.
+
+      For Figs. 4–5 use $(g,h)=(1,2)$ in a and $(2,1)$ in b, following the captions, with $\delta=1,4$. Propose one occupation flip at fixed $E$ and sample with weight $D$. For Fig. 6 use $N=100$, $\delta=1$, $(g,h)=(0.3,0.8)$ and $(0.4,0.4)$. Sample $e^{-\beta E}D$ by choosing a flip or a neighboring energy step with equal probability. Use the caption's $[-N,N]$ grid with spacing $0.5$, not the prose bounds $\pm3N/2$.
+
+      **Monte Carlo pilot and quality checks.** At each symbol, run four chains with 5,000 warmup and 25,000 retained proposals each, including rejections. Keep the raw baseline ($D>0$), repeat it with a numerical guard ($D\ge10^{-8}$), and separately test the paper's cutoff ($D\ge10^{-2}$) in Figs. 5a and 6. These thresholds reject states rather than raising small weights. The guard changes the sampled distribution; it does not replace the baseline.
+
+      A point is `mixed` only if split $\widehat R<1.01$ **and** effective sample size $\ge1000$ for magnetization, and also for sampled energy in Fig. 6. The files retain failed points, Monte Carlo standard errors, acceptance rates and negative trial counts.
+    modules: |-
+      `gaussianx.models.ising_filter`, `gaussianx.observable.spectra`, `gaussianx.models.filter_sampling` and `gaussianx.observable.mcmc` · [Benchmark scripts and data](https://github.com/LionSR/gaussianx/tree/main/benchmarks/energy_filter)
+
   - ledger:
       rows:
         - refs: [fig2]
@@ -73,6 +74,7 @@ content:
           description: Gibbs curves at 100 sites; no pilot point passes both mixing checks
           tags: [partial]
 
+results:
   - section: Figure 2 — Filter weight at the mean energy
     id: lu-2021-fig-2
   - text: |-

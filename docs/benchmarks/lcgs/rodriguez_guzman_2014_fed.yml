@@ -28,21 +28,8 @@ papers:
       fig9: S3.F9
       tablei: S2.T1
       tableii: S2.T2
-method_label: Rodríguez-Guzmán et al. (2014) · Method and code
-
 citation: |-
   R. Rodríguez-Guzmán, C. A. Jiménez-Hoyos, and G. E. Scuseria, *Variational description of the ground state of the repulsive two-dimensional Hubbard model in terms of nonorthogonal symmetry-projected Slater determinants*, Phys. Rev. B **90**, 195110 (2014), [arXiv:1408.2567](https://arxiv.org/abs/1408.2567).
-
-method: |-
-  `gaussianx.models.hubbard_fed` covers all eight numerical figures (Figs. 2–9) and Tables I–II of [arXiv:1408.2567](https://arxiv.org/abs/1408.2567). Each few-determinant (FED) state is projected onto $S=0$ with Gauss–Legendre nodes in $\beta$ and, for GHF determinants, uniform grids in $\alpha$ and $\gamma$. For Tables I–II, `exact_su2_grid` chooses the smallest grids that are exact for $N_e$ electrons, for example $8\times4\times8$ points at $N_e=14$; the $4\times 4$ figure runs use $n_\beta = 6$, at least the exact value, while the $6\times 6$, $8\times 8$ and $16\times 4$ figure runs use $n_\beta = 6$ or $8$, below the exact 10, 17 and 15. Each new determinant is optimized with the earlier ones fixed, as in Sec. II of the paper. Space-group projection uses $T_{\mathbf{r}} \times D_4$ on square lattices and $T_{\mathbf{r}} \times D_2$ on $16\times4$ cylinders.
-
-  Orbital updates use smooth reduced-QR retractions and batch-hoisted $O(N N_e^2)$ biorthogonal or division-free SVD cofactors. `fed_projected_observables` evaluates exact translation-averaged observables for all pairs in $O(N^2)$ time.
-
-modules: |-
-  `gaussianx.models.hubbard_fed` (`greedy_fed_hubbard`, `fed_projected_observables`), `gaussianx.quadrature` (`exact_su2_grid`), `gaussianx.vqs.gaussian_sum` (`SlaterKet`, `GaussianSum`), `gaussianx.gaussian.pfaffian` (division-free $O(NN_e^2)$ SVD cofactors), `gaussianx.group` ($\mathrm{SU}(2)$ Wigner-$D$ Gauss–Legendre quadrature & $T_{\mathbf{r}} \times D_4$ space-group projectors) · **Benchmark script:** [reproduce_1408_2567.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/reproduce_1408_2567.py)
-
-compute: |-
-  Tables I–II: one resumable job per row (`--basis-row 0..21`), float64, on one P100 or V100 GPU, with one CPU core for the smallest GHF rows; about 15 GPU-hours and 30 CPU core-hours in all, including runs cancelled when rows moved to GPUs; regrowing six bases and re-solving all 22 at tighter overlap cuts took 2.5 V100-hours · Figs. 2–9: single CPU workstation (float64, 4 CPU threads), UHF-FED (1D $\beta$-quadrature) on $4 \times 4$ ($n \le 6$), $6 \times 6$ ($n = 4$), $8 \times 8$ ($n = 3$), and $16 \times 4$ ($N = 64, n = 3$); `--cluster` raises the UHF counts to $n = 10\text{–}20$.
 
 measurements:
   tables:
@@ -106,7 +93,17 @@ notes:
         body: |-
           The proposed comparison from several starts without the iteration cap (`rodriguez-uncapped`) is deferred. Its original settings remain in the queue.
 
-content:
+methods:
+  - name: Rodríguez-Guzmán et al. (2014) · Method and code
+    settings: |-
+      `gaussianx.models.hubbard_fed` covers all eight numerical figures (Figs. 2–9) and Tables I–II of [arXiv:1408.2567](https://arxiv.org/abs/1408.2567). Each few-determinant (FED) state is projected onto $S=0$ with Gauss–Legendre nodes in $\beta$ and, for GHF determinants, uniform grids in $\alpha$ and $\gamma$. For Tables I–II, `exact_su2_grid` chooses the smallest grids that are exact for $N_e$ electrons, for example $8\times4\times8$ points at $N_e=14$; the $4\times 4$ figure runs use $n_\beta = 6$, at least the exact value, while the $6\times 6$, $8\times 8$ and $16\times 4$ figure runs use $n_\beta = 6$ or $8$, below the exact 10, 17 and 15. Each new determinant is optimized with the earlier ones fixed, as in Sec. II of the paper. Space-group projection uses $T_{\mathbf{r}} \times D_4$ on square lattices and $T_{\mathbf{r}} \times D_2$ on $16\times4$ cylinders.
+
+      Orbital updates use smooth reduced-QR retractions and batch-hoisted $O(N N_e^2)$ biorthogonal or division-free SVD cofactors. `fed_projected_observables` evaluates exact translation-averaged observables for all pairs in $O(N^2)$ time.
+    modules: |-
+      `gaussianx.models.hubbard_fed` (`greedy_fed_hubbard`, `fed_projected_observables`), `gaussianx.quadrature` (`exact_su2_grid`), `gaussianx.vqs.gaussian_sum` (`SlaterKet`, `GaussianSum`), `gaussianx.gaussian.pfaffian` (division-free $O(NN_e^2)$ SVD cofactors), `gaussianx.group` ($\mathrm{SU}(2)$ Wigner-$D$ Gauss–Legendre quadrature & $T_{\mathbf{r}} \times D_4$ space-group projectors) · **Benchmark script:** [reproduce_1408_2567.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/reproduce_1408_2567.py)
+    compute: |-
+      Tables I–II: one resumable job per row (`--basis-row 0..21`), float64, on one P100 or V100 GPU, with one CPU core for the smallest GHF rows; about 15 GPU-hours and 30 CPU core-hours in all, including runs cancelled when rows moved to GPUs; regrowing six bases and re-solving all 22 at tighter overlap cuts took 2.5 V100-hours · Figs. 2–9: single CPU workstation (float64, 4 CPU threads), UHF-FED (1D $\beta$-quadrature) on $4 \times 4$ ($n \le 6$), $6 \times 6$ ($n = 4$), $8 \times 8$ ($n = 3$), and $16 \times 4$ ($N = 64, n = 3$); `--cluster` raises the UHF counts to $n = 10\text{–}20$.
+
   - ledger:
       guide: Figures and tables
       rows:
@@ -156,6 +153,7 @@ content:
           tags: [partial]
           limits: [states]
 
+results:
   - divider: true
 
   - section: arXiv:1408.2567 Table I — $4\times 4$ Ground-State Energies per Site ($E/N$ in $t$ units)

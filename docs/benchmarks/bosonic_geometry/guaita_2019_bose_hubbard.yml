@@ -29,19 +29,8 @@ papers:
       fig8: S4.F8
       fig9: A1.F9
       fig11: A3.F11
-method_label: Guaita et al. (2019) · Method and code
-
 citation: |-
   T. Guaita, L. Hackl, T. Shi, C. Hubig, E. Demler, and J. I. Cirac, *Gaussian time-dependent variational principle for the Bose–Hubbard model*, Phys. Rev. B **100**, 094529 (2019), [arXiv:1907.04837](https://arxiv.org/abs/1907.04837).
-
-method: |-
-  The comparison includes all ten numerical figures (Figs. 1–8 and Appendix Figs. 9 and 11) and adds a finite-temperature extension. The ground state is a translation-invariant Gaussian state. The dispersion calculation fixes the chemical potential and the gap calculation fixes the density. The archived spectra and gaps omit pointwise convergence diagnostics. The [root solver](https://github.com/LionSR/gaussianx/blob/main/src/gaussianx/observable/low_rank.py#L363-L391) can use a bracket midpoint when a root is nonfinite. The saved files do not distinguish these cases.
-
-modules: |-
-  `gaussianx.models.bose_hubbard`, `gaussianx.observable.low_rank`, `gaussianx.geometry.krylov` · **Benchmark scripts:** [benchmarks/bose_hubbard](https://github.com/LionSR/gaussianx/tree/main/benchmarks/bose_hubbard)
-
-compute: |-
-  [Reported wall times](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/README.md#L149-L152) on a CPU workstation in float64 were 5.5 s for `ground_and_gap.py` and 172.5 s for `dispersion_and_spectra.py`, including the finite-temperature extension.
 
 measurements:
   dispersion-sites:
@@ -97,7 +86,15 @@ notes:
     body: |-
       Since $\hat{n}_{k=0}=N^{-1/2}\hat{N}$ commutes with the Hamiltonian, the retarded density susceptibility $\chi_{nn}(0,z)$ vanishes. The maximum absolute [numerical residuals](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig6_k0_ward.csv) are $6.66\times10^{-14}$ in 1D, $4.25\times10^{-13}$ in 2D and $4.00\times10^{-13}$ in 3D.
 
-content:
+methods:
+  - name: Guaita et al. (2019) · Method and code
+    settings: |-
+      The comparison includes all ten numerical figures (Figs. 1–8 and Appendix Figs. 9 and 11) and adds a finite-temperature extension. The ground state is a translation-invariant Gaussian state. The dispersion calculation fixes the chemical potential and the gap calculation fixes the density. The archived spectra and gaps omit pointwise convergence diagnostics. The [root solver](https://github.com/LionSR/gaussianx/blob/main/src/gaussianx/observable/low_rank.py#L363-L391) can use a bracket midpoint when a root is nonfinite. The saved files do not distinguish these cases.
+    modules: |-
+      `gaussianx.models.bose_hubbard`, `gaussianx.observable.low_rank`, `gaussianx.geometry.krylov` · **Benchmark scripts:** [benchmarks/bose_hubbard](https://github.com/LionSR/gaussianx/tree/main/benchmarks/bose_hubbard)
+    compute: |-
+      [Reported wall times](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/README.md#L149-L152) on a CPU workstation in float64 were 5.5 s for `ground_and_gap.py` and 172.5 s for `dispersion_and_spectra.py`, including the finite-temperature extension.
+
   - ledger:
       rows:
         - refs: [fig1]
@@ -146,6 +143,7 @@ content:
   - text: |-
       This benchmark compares all 10 numerical figures of Guaita et al. (2019): Figs. 1–8 and Appendix Figs. 9 and 11. It also adds a finite-temperature extension for thermal Landau scattering.
 
+results:
   - section: Figure 1 — Ground-state energy per site
 
   - figure:

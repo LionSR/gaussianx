@@ -37,21 +37,9 @@ papers:
       figa2: A3.F2
       figa3: A5.F3
       secvib4: S6.SS2.SSS4
-method_label: Wei, Shi et al. (2025) · Method and code
 
 citation: |-
   Z.-Y. Wei, T. Shi, J. I. Cirac & E. A. Demler, *Kondo impurity in an attractive Fermi–Hubbard bath: Equilibrium and dynamics*, [arXiv:2501.05562](https://arxiv.org/abs/2501.05562). (Normal-metal two-lead Kondo transport benchmarks from Y. Ashida et al., [arXiv:1802.03861](https://arxiv.org/abs/1802.03861) Figs. 7–10 are documented on the [Kondo Impurity page](ashida_2018_kondo.md).)
-
-method: |-
-  A spin-$1/2$ impurity couples to an attractive Fermi–Hubbard bath ($U > 0$). The competition between $s$-wave pairing ($\Delta$) and Kondo screening ($T_K$) drives a first-order Yu–Shiba–Rusinov (YSR) transition. The doublet has even bath parity and the singlet has odd bath parity.
-
-  `SpinParityDecoupling(mode="global_sc")` uses the exact fermion-number twist $P_{\mathrm{bath}} = i^{(1-p)/2}\exp[i\frac{\pi}{2}(N_\uparrow - N_\downarrow)]$ for bath parity $p$. On square lattices, exact block reduction under the $D_4$ point group agrees with unreduced 2D simulations to $< 1.5\times 10^{-13}$ in equilibrium and $< 5\times 10^{-8}$ in real time. For fixed-parity transport between two leads, a BLAS-3 LU Pfaffian routine tracks sign continuity and matches `pf_and_adjugate` to $2.2\times 10^{-16}$.
-
-modules: |-
-  `gaussianx.transformations.parity` (`SpinParityDecoupling(mode="global_sc")`), `gaussianx.gaussian.fermion_twist`, `gaussianx.models.kondo_parity` · **Benchmark script:** [reproduce_2501_05562.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/reproduce_2501_05562.py)
-
-compute: |-
-  CPU node (float64), 1× NVIDIA V100 GPU (float64) & 3× GPUs (float64) · 1D $N = 151$ & two-lead $L_{\mathrm{lead}} = 60$ equilibrium (`bench_fig3_sc_kondo_ysr.py`) on a CPU node · full $41 \times 41$ 2D SC-Kondo ($4N = 6{,}724$) in 6,782.3 s (1 h 53 m) on 1× V100 GPU · full $L_{\mathrm{lead}} = 100$ two-lead transport suite in ~1.5 h on 3× GPUs. `--cluster` selects 401 sites for new Fig. 1 chain points and $41 \times 41$ for the 2D lattice. The $41\times 41$ points of Figs. 1(e) and 2(d) ran one point per 2-core task (about 30 core-hours). The 401-site chain points of Figs. 1(d) and A1(b–d) ran one $(U, J)$ point per 2-core task (about 200 core-hours in all; a cold singlet solve at $U = 1.2$ takes up to 5 h). Fig. 2(a) uses the 151-site profile of `bench_fig3_sc_kondo_ysr.py`. In the two-lead runs, the number of sites is twice the length of one lead.
 
 measurements:
   chain:
@@ -119,7 +107,17 @@ notes:
     body: |-
       [Appendix C][appc] of arXiv:2501.05562 defines the Kondo temperature in [Eq. (53)][eqc1] as $T_K = \big(\tfrac{1}{4}\,[\partial m/\partial h_z]^{-1}\big)_{h_z \to 0}$ with $m = \langle\hat{s}_{\mathrm{imp}}^z\rangle$ and $h_z$ "an externally applied local magnetic field on the impurity". How $h_z$ enters the Hamiltonian is left to the paper's Ref. [80]. We use Eq. (53) with $H_Z = -h_z\hat{s}_{\mathrm{imp}}^z$. Our $T_K$ then lies at about twice the published curve for all three geometries. A Pauli-field coupling $H_Z = -h_z\hat{\sigma}_{\mathrm{imp}}^z$ would halve it, but the paper does not say which coupling it uses, so we do not apply the factor and claim no agreement in magnitude.
 
-content:
+methods:
+  - name: Wei, Shi et al. (2025) · Method and code
+    settings: |-
+      A spin-$1/2$ impurity couples to an attractive Fermi–Hubbard bath ($U > 0$). The competition between $s$-wave pairing ($\Delta$) and Kondo screening ($T_K$) drives a first-order Yu–Shiba–Rusinov (YSR) transition. The doublet has even bath parity and the singlet has odd bath parity.
+
+      `SpinParityDecoupling(mode="global_sc")` uses the exact fermion-number twist $P_{\mathrm{bath}} = i^{(1-p)/2}\exp[i\frac{\pi}{2}(N_\uparrow - N_\downarrow)]$ for bath parity $p$. On square lattices, exact block reduction under the $D_4$ point group agrees with unreduced 2D simulations to $< 1.5\times 10^{-13}$ in equilibrium and $< 5\times 10^{-8}$ in real time. For fixed-parity transport between two leads, a BLAS-3 LU Pfaffian routine tracks sign continuity and matches `pf_and_adjugate` to $2.2\times 10^{-16}$.
+    modules: |-
+      `gaussianx.transformations.parity` (`SpinParityDecoupling(mode="global_sc")`), `gaussianx.gaussian.fermion_twist`, `gaussianx.models.kondo_parity` · **Benchmark script:** [reproduce_2501_05562.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/reproduce_2501_05562.py)
+    compute: |-
+      CPU node (float64), 1× NVIDIA V100 GPU (float64) & 3× GPUs (float64) · 1D $N = 151$ & two-lead $L_{\mathrm{lead}} = 60$ equilibrium (`bench_fig3_sc_kondo_ysr.py`) on a CPU node · full $41 \times 41$ 2D SC-Kondo ($4N = 6{,}724$) in 6,782.3 s (1 h 53 m) on 1× V100 GPU · full $L_{\mathrm{lead}} = 100$ two-lead transport suite in ~1.5 h on 3× GPUs. `--cluster` selects 401 sites for new Fig. 1 chain points and $41 \times 41$ for the 2D lattice. The $41\times 41$ points of Figs. 1(e) and 2(d) ran one point per 2-core task (about 30 core-hours). The 401-site chain points of Figs. 1(d) and A1(b–d) ran one $(U, J)$ point per 2-core task (about 200 core-hours in all; a cold singlet solve at $U = 1.2$ takes up to 5 h). Fig. 2(a) uses the 151-site profile of `bench_fig3_sc_kondo_ysr.py`. In the two-lead runs, the number of sites is twice the length of one lead.
+
   - section: What was checked
     id: coverage-ledger
 
@@ -216,6 +214,7 @@ content:
           tags: [partial]
           limits: [transport]
 
+results:
   - section: Fig. 1(d, e) — 1D and 2D YSR Singlet–Doublet Transitions and Phase Boundaries
 
   - figure:

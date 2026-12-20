@@ -9,7 +9,6 @@ import Finding from "../../components/Finding.astro";
 import { collection, picture } from "../../media/gallery.ts";
 import { pages } from "../../lib/site.ts";
 import { visible } from "../../lib/catalog.ts";
-import { layout } from "../../lib/layout.ts";
 import { plain } from "../../lib/search.ts";
 import { markup, slug, url } from "../../lib/markup.ts";
 import { repo } from "../../lib/files.ts";
@@ -21,8 +20,7 @@ export function getStaticPaths() {
 }
 const page = pages[Astro.props.key];
 const plate = collection.plates[page.illustration];
-const { results, methods } = layout(page);
-const { audit, experiment_group: group } = page;
+const { audit, experiment_group: group, results, methods } = page;
 const md = (s: string) => markup(s, page);
 const inline = (s: string) => markup(s, page, true);
 const figures = page.content.flatMap((b) => (b.figure ? [b.figure] : []));
@@ -31,7 +29,7 @@ const captions = figures.flatMap(({ paper, calculation, task }) =>
 );
 const headings = [
   { slug: "results", depth: 2, text: "Results" },
-  ...results.flatMap(({ block: b }) =>
+  ...results.flatMap((b) =>
     b.section && (b.level ?? 2) === 2
       ? [{ slug: b.id ?? slug(b.section), depth: 3, text: plain(b.section) }]
       : [],
@@ -50,7 +48,9 @@ const headings = [
   <div class="bench-meta">
     {page.scope_note && (
       <p>
-        {page.papers.length === 1 && <Tags codes={page.summary()} />}{" "}
+        {page.papers.length === 1 && (
+          <Tags codes={visible(page.papers[0].tags, "papers")} link={false} />
+        )}{" "}
         <Fragment set:html={inline(page.scope_note)} />
       </p>
     )}
@@ -83,10 +83,8 @@ const headings = [
   <h2 id="methods">Methods</h2>
   {!group && <p set:html={inline(page.citation)} />}
   {page.conventions && <Fragment set:html={md(page.conventions)} />}
-  {page.method && <Fragment set:html={md(page.method)} />}
   {page.experiments.size > 0 && <ExperimentalMethods page={page} />}
-  {page.modules && <Fragment set:html={md("**gaussianx modules** · " + page.modules)} />}
-  {page.compute && <Fragment set:html={md("**Compute** · " + page.compute)} />}
+  <BenchmarkContent page={page} blocks={methods} />
   {figures.map(({ paper, calculation, details }) => (
     <>
       {calculation?.implementation && <Method page={page} id={calculation.implementation} />}
@@ -100,7 +98,6 @@ const headings = [
       ))}
     </>
   ))}
-  <BenchmarkContent page={page} blocks={methods} />
   {page.notes.length > 0 && (
     <>
       <h3>Checks</h3>

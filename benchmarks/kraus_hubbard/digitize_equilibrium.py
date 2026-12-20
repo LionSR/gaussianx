@@ -169,7 +169,7 @@ def markers(page, fig):
                 0,
                 dy,
                 u=int(u),
-                L=10,  # Varney et al., Phys. Rev. B 80, 075116, p. 3, Fig. 4.
+                L=10,  # Varney et al., Phys. Rev. B 80, 075116, p. 4, Fig. 4.
             )
         elif fig == 12:
             row = record(fig, "n", tick(abscissa(x), 0.5), ordinate(y), 0, dy, u=6)

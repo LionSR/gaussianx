@@ -27,21 +27,8 @@ papers:
       fig5: S4.F5
       fig6: S4.F6
       seciv: S4
-method_label: Shi, He, Liu & Zhang (2023) · Method and code
-
 citation: |-
   Y.-R. Shi, Y.-Y. He, R. Liu, and W. Zhang, *Gaussian variational method to Fermi–Hubbard model in one and two dimensions*, New J. Phys. **25**, 093049 (2023), [arXiv:2308.06700](https://arxiv.org/abs/2308.06700) (DOI `10.1088/1367-2630/acfbf2`).
-
-method: |-
-  The hopping is $-t$ on nearest-neighbour bonds with periodic boundary conditions. The on-site interaction is $U n_{i\uparrow}n_{i\downarrow}$. We write $V$ for the number of sites and $\rho_\sigma=\langle N_\sigma\rangle/V$ for the density of each spin. In the balanced case both densities equal $\rho$. The Gaussian calculation imposes the densities in expectation. A particle–hole transformation on one spin maps $U<0$, $\rho_\downarrow=1-\rho_\uparrow$ to a balanced repulsive model. The transformation is exact. The energy minimization in the transformed frame is variational.
-
-  All reported energies exclude the chemical potential. The two-body comparison shifts the bottom of the one-particle band to zero. Elsewhere energies are per site in units of $t$. A matrix product state (MPS) energy or double occupancy used for comparison is read from the paper. The one-dimensional Lieb–Wu calculation and the projector Monte Carlo estimates on squares are separate checks.
-
-modules: |-
-  `gaussianx.models.hubbard_equilibrium`, `gaussianx.models.hubbard_fgs`, `gaussianx.vqs.FermionGaussian`, `gaussianx.vqs.SpinSlater`, `gaussianx.operator.Hubbard`, `gaussianx.models.hubbard_projector`
-
-compute: |-
-  The calculations use double precision on CPUs. Interval bounds use 192-bit arithmetic. At equal spin populations there are 595 interacting parameter points and 21 free limits. For unequal populations and the half-filled controls the calculations cover 2,504 starts at 96 interacting points, counting starts separately in each variational family. At half filling the first spin-mixed and collinear trials start from the same Néel determinant at $g=2,\ldots,12$. The independent projector checks use 4,080 chains at 584 settings. Exact diagonalization tests 24 interacting points on the periodic $4\times 4$ square. The timings and the numerical tests for changing the implementation are in the [calculation notes](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/README.md).
 
 notes:
   - id: note-bound-at-fixed-mean-number
@@ -160,7 +147,17 @@ notes:
       At fixed populations the least energy per site in any fixed variational family is an infimum of affine functions of $U$. It is concave, with slopes between zero and $\min(\rho_\uparrow,\rho_\downarrow)$. At $\rho_\uparrow=0.13$ the energy in (c) rises by $(0.138811\pm0.000420)t$ between $U/t=-12$ and $-11$. This violates the slope bound even after accounting for the coordinate uncertainty.
 
       [Stationary waves](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_waves.csv) · [Twisted rings](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_ring_spirals.csv) · [Two orthogonal waves](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_double_q.csv) · [Minimum at constant spin](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_uniform_spin.csv) · [Stationary excitations](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_uniform_excitations.csv) · [Alternative states and slopes](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_branches.csv) · [Ratios from both energy curves](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_ratios.csv)
-content:
+methods:
+  - name: Shi, He, Liu & Zhang (2023) · Method and code
+    settings: |-
+      The hopping is $-t$ on nearest-neighbour bonds with periodic boundary conditions. The on-site interaction is $U n_{i\uparrow}n_{i\downarrow}$. We write $V$ for the number of sites and $\rho_\sigma=\langle N_\sigma\rangle/V$ for the density of each spin. In the balanced case both densities equal $\rho$. The Gaussian calculation imposes the densities in expectation. A particle–hole transformation on one spin maps $U<0$, $\rho_\downarrow=1-\rho_\uparrow$ to a balanced repulsive model. The transformation is exact. The energy minimization in the transformed frame is variational.
+
+      All reported energies exclude the chemical potential. The two-body comparison shifts the bottom of the one-particle band to zero. Elsewhere energies are per site in units of $t$. A matrix product state (MPS) energy or double occupancy used for comparison is read from the paper. The one-dimensional Lieb–Wu calculation and the projector Monte Carlo estimates on squares are separate checks.
+    modules: |-
+      `gaussianx.models.hubbard_equilibrium`, `gaussianx.models.hubbard_fgs`, `gaussianx.vqs.FermionGaussian`, `gaussianx.vqs.SpinSlater`, `gaussianx.operator.Hubbard`, `gaussianx.models.hubbard_projector`
+    compute: |-
+      The calculations use double precision on CPUs. Interval bounds use 192-bit arithmetic. At equal spin populations there are 595 interacting parameter points and 21 free limits. For unequal populations and the half-filled controls the calculations cover 2,504 starts at 96 interacting points, counting starts separately in each variational family. At half filling the first spin-mixed and collinear trials start from the same Néel determinant at $g=2,\ldots,12$. The independent projector checks use 4,080 chains at 584 settings. Exact diagonalization tests 24 interacting points on the periodic $4\times 4$ square. The timings and the numerical tests for changing the implementation are in the [calculation notes](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/README.md).
+
   - ledger:
       rows:
         - refs: [fig1]
@@ -188,6 +185,7 @@ content:
           tags: [compared, published, method]
           detail: The spin-mixed searches agree at 19 of 52 energies on rings and 38 of 52 on squares. All 13 repulsive double occupancies agree.
 
+results:
   - divider: true
 
   - section: Fig. 1 · Binding energy of a pair
