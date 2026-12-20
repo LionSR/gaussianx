@@ -6,7 +6,7 @@ import jax
 import jax.numpy as jnp
 
 from ... import dynamics, solvers
-from ..._compat import replace
+from copy import replace
 
 
 def solve(

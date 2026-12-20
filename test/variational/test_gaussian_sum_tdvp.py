@@ -22,11 +22,9 @@ from gaussianx.operator import (
     Harmonic,
 )
 from gaussianx.vqs import BosonGaussian, BosonKet, Coherent, GaussianSum, branch_overlap
-from gaussianx.vqs.gaussian_sum import (
-    _boson_gaussian_sum_qgt_and_chart,
-    _pure_boson_cov_from_xk,
-    gaussian_sum_tdvp_rhs,
-)
+from gaussianx.vqs.gaussian_sum import gaussian_sum_tdvp_rhs
+from gaussianx.vqs.gaussian_sum.siegel import _pure_boson_cov_from_xk
+from gaussianx.vqs.gaussian_sum.superposition import _boson_gaussian_sum_qgt_and_chart
 
 
 _normalize = jax.jit(GaussianSum.normalize)

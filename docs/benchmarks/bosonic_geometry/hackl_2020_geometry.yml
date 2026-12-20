@@ -1,5 +1,4 @@
 title: Conservation laws in variational dynamics
-id: variational-geometry-of-closed-quantum-systems-arxiv200401015
 illustration: geometry
 label: Variational geometry
 order: 290
@@ -50,7 +49,7 @@ methods:
     settings: |-
       For Example 20 and Fig. 4, the 256-dimensional Fock calculation verifies the projections in panel (a) on a non-Kähler family of coherent states. `gaussianx.geometry.project_flow` supports the `lagrangian`, `mclachlan`, `kahlerized`, and `imaginary_time` principles alongside conserved-quantity projections and Berry-phase tracking, while the extensions cover a four-dimensional partially Kähler manifold and the excitation and linear-response methods of Sec. IV.B–C.
     modules: |-
-      `gaussianx.geometry.projection`, `gaussianx.geometry.phase`, `gaussianx.driver.evolution`, `gaussianx.observable.tangent`, `gaussianx.observable.linear_response` · **Benchmark scripts:** [benchmarks/geometry](https://github.com/LionSR/gaussianx/tree/main/benchmarks/geometry)
+      `gaussianx.geometry.projection`, `gaussianx.geometry.phase`, `gaussianx.driver.evolution`, `gaussianx.observable.tangent`, `gaussianx.observable.response` · **Benchmark scripts:** [benchmarks/geometry](https://github.com/LionSR/gaussianx/tree/main/benchmarks/geometry)
     compute: |-
       Single CPU workstation (float64) · 2-mode Fig. 4 (4,500 RK4 steps + 256-dim Fock audit), 3-mode 4D partially Kähler trajectories, and 26-point Holstein-dimer spectra with real-time linear response ($T = 160$, 40–60-level Fock reference).
 

@@ -16,28 +16,18 @@ Layer-1 variational state containers unifying bosonic (`BosonKet`) and fermionic
 Strictly Layer-1 (no top-level imports from `operator`, `driver`, `observable`, or `models`).
 """
 
-from .branches import (
-    _coherent_eye_like,
-    _extract_boson_moments,
-    _normalize_boson_ket,
-    _pairwise_batched,
-    _pairwise_map,
-)
 from .kets import HFBKet, SlaterKet, branch_overlap
 from .mixture import GaussianMixture
 from .projection import (
     SymmetryProjectedState,
     SymmetryProjector,
-    _apply_symmetry_perms,
-    _normalize_symmetry_weights,
     project_parity,
     project_su2_spin,
     project_symmetry,
     project_translation,
     project_u1_number,
 )
-from .siegel import _pure_boson_cov_from_xk
-from .superposition import GaussianSum, _boson_gaussian_sum_qgt_and_chart, gaussian_sum_tdvp_rhs
+from .superposition import GaussianSum, gaussian_sum_tdvp_rhs
 
 __all__ = [
     "GaussianMixture",

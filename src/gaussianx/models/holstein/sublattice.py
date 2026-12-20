@@ -7,7 +7,7 @@ fields are in energy units, and `x64` is recommended when comparing
 competing branches.
 """
 
-from ..._compat import replace
+from copy import replace
 from dataclasses import dataclass
 from typing import NamedTuple
 

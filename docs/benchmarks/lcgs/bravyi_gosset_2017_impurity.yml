@@ -1,5 +1,4 @@
 title: Gaussian rank and bath compression for quantum impurities
-id: complexity-of-quantum-impurity-problems-gaussian-rank-and-bath-compression-arxiv160900735
 illustration: impurity-rank
 label: Impurity Gaussian rank
 order: 195
@@ -96,7 +95,6 @@ results:
   - divider: true
 
   - section: Fig. 1 · Rational approximation of the square root
-    aliases: [figure-1-zolotarev-rational-square-root-approximation]
 
   - figure:
       paper:
@@ -115,7 +113,6 @@ results:
 
   - section: Fig. 2 · Energies of the Majorana chain
     id: bravyi-2017-fig-2
-    aliases: [figure-2-critical-majorana-chain-impurity-gaussian-rank-benchmark]
 
   - figure:
       paper:
@@ -135,7 +132,6 @@ results:
         The rank-1 distance is $2.8$ to $3.1\times10^{-4}$ for $U=1$, $1.1$ to $1.2\times10^{-2}$ for $U=8$, and $7.7$ to $8.9\times10^{-2}$ for $U=64$, nearly independent of size as in the published panel. The rank-2 distance stays below $2.4\times10^{-6}$ for all 27 chains, and rank 3 lowers the rank-2 energy by at most $1.7\times10^{-8}$. The crosses mark the distance of the 15 energies of [Eq. (175)][eq175]: 14 lie within $1.4\times10^{-6}$ of the lowest bound, while the energy for $n=40$ and $U=1$ lies $2.56\times10^{-4}$ above it.
 
   - section: Eq. (175) · Ground energies
-    aliases: [table-eq-175-ground-state-energies-of-the-critical-majorana-chain-impurity, table-eq-72-ground-state-energies-of-the-critical-majorana-chain-impurity]
 
   - text: |-
       The table below lists the 15 energies of [Eq. (175)][eq175] alongside the rank-1 to rank-3 energies, exact diagonalization at $n=8$, and the compressed-bath energies; the last column reports the lowest calculated energy minus the listed value. All 27 points are in [table_energies_1609_00735.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bravyi_gosset/table_energies_1609_00735.csv).
@@ -176,7 +172,6 @@ results:
   - divider: true
 
   - section: Additional checks
-    aliases: [constructive-bath-compression-and-gaussian-rank-convergence]
 
   - figure:
       calculation:

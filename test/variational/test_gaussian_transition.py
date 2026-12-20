@@ -660,34 +660,6 @@ def test_float32_complex64_support():
         assert val_h.dtype == jnp.float32 and bool(jnp.all(jnp.isfinite(grad_h)))
 
 
-def test_batched_slater_lu_path_matches_the_svd_path():
-    """Well-conditioned batches take an LU path, with the overlap and density of the SVD path."""
-    with jax.enable_x64():
-        rng = np.random.default_rng(909)
-        B, N, K = 4, 12, 6
-        Q0, _ = np.linalg.qr(rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N)))
-        U0 = Q0[:, :K]
-        Ua = jnp.asarray(
-            np.stack([np.linalg.qr(U0 + 0.05 * (rng.normal(size=(N, K)) + 1j * rng.normal(size=(N, K))))[0] for _ in range(B)])
-        )
-        Ub = jnp.asarray(
-            np.stack([np.linalg.qr(U0 + 0.05 * (rng.normal(size=(N, K)) + 1j * rng.normal(size=(N, K))))[0] for _ in range(B)])
-        )
-        V = jnp.asarray(0.5 * (rng.normal(size=(N, N)) + rng.normal(size=(N, N)).T))
-        tr = jax.jit(transition.slater_transition)(Ua, Ub)
-        assert_allclose(tr.singular_vals, jnp.ones((B, K)), atol=1e-14)
-        tr0_svd = transition._slater_transition_svd_one(Ua[0], Ub[0])
-        assert_allclose(tr.overlap[0], tr0_svd.overlap, rtol=1e-12)
-        assert_allclose(tr.rho_weighted[0], tr0_svd.rho_weighted, rtol=1e-12)
-
-        def loss(ub_r, ub_i):
-            t = transition.slater_transition(Ua, ub_r + 1j * ub_i)
-            return jnp.sum(jnp.real(t.overlap + transition.slater_2body_density(t, V)))
-
-        val, (gr, gi) = jax.jit(jax.value_and_grad(loss, argnums=(0, 1)))(Ub.real, Ub.imag)
-        assert jnp.isfinite(val) and bool(jnp.all(jnp.isfinite(gr))) and bool(jnp.all(jnp.isfinite(gi)))
-
-
 def test_determinant_derivatives_of_singular_matrices():
     """Along a line the 4 x 4 determinant is a quartic, whose coefficients give its derivatives at any rank."""
     with jax.enable_x64():

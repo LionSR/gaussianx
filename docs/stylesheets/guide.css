@@ -3,8 +3,7 @@
   color: var(--blue);
   fill: none;
 }
-.gx-art .warm,
-.secondary {
+.gx-art .warm {
   color: var(--rust);
 }
 

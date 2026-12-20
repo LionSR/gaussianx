@@ -1,5 +1,4 @@
 title: Light and spin order in Dicke–Ising models
-id: dicke-and-dickeising-models-via-non-gaussian-dmrg-arxiv260717934
 illustration: dicke
 label: Dicke–Ising
 order: 50
@@ -58,7 +57,6 @@ measurements:
 
 notes:
   - id: note-photon-density
-    aliases: [note-double-the-photon-density-from-eq-a2-to-recover-fig-2b]
     note: Factor of two in the photon density
     collapsed: true
     tags: [s3, c5, formula]
@@ -69,7 +67,6 @@ notes:
       While [Eq. (A2)][eqa2] uses the prefactor $1/(2\omega^2)$, evaluating Eqs. [(19)][eq19], [(20)][eq20], and [(C3)][eqc3] at $\lambda=\xi=0$ with $\Delta_x^*=-(g'/\omega)\langle S^x\rangle$ gives $\langle n\rangle/N=(g^2-g_c^4/g^2)/\omega^2$, which is implemented in `gaussianx.models.dicke_ising.dicke_mft_observables`.
 
   - id: note-panel-labels
-    aliases: [note-locate-the-energy-and-order-parameters-in-fig-2]
     note: Observables shown in each panel
     collapsed: true
     tags: [s1, c5, labels]
@@ -78,7 +75,6 @@ notes:
       [Sec. IV.A.2][seciva2] refers to Figs. [2(b)][fig2] and 2(c), whereas in the figure itself panel (a) shows $E_0/N$ and panel (b) shows $\langle n\rangle/N$ and $\lvert\langle m_z\rangle\rvert$.
 
   - id: note-energy-origin
-    aliases: [note-compare-energies-with-the-same-zero-point]
     note: The energy zero in the plotted results
     collapsed: true
     tags: [convention]

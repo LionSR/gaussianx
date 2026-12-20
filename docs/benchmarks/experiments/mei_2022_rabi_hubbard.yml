@@ -1,5 +1,4 @@
 title: Trapped ions in the Rabi–Hubbard model
-id: trapped-ion-long-range-rabihubbard-model-arxiv211003227
 illustration: rabi
 label: Rabi–Hubbard
 order: 40
@@ -309,7 +308,6 @@ results:
 
   - section: Spin correlations across the transition · Fig. 2
     id: rabi-transition
-    aliases: [arxiv211003227-fig-2-equilibrium-quantum-phase-transition-calibrated-chains]
     level: 3
 
   - figure:
@@ -352,7 +350,6 @@ results:
 
   - section: Spin dynamics in 2, 4, and 16 ions · Fig. 3
     id: rabi-dynamics
-    aliases: [arxiv211003227-fig-3-real-time-spinphonon-dynamics-n-2-4-16]
     level: 3
 
   - figure:
@@ -430,7 +427,6 @@ results:
 
   - section: Collective phonon frequencies in six ions · Fig. S2
     id: rabi-modes
-    aliases: [arxiv211003227-sm-fig-s2-collective-phonon-mode-calibration-n-6]
     level: 3
 
   - figure:
@@ -471,7 +467,6 @@ results:
 
   - section: Finite-size scaling in uniform chains · Fig. S5
     id: rabi-scaling
-    aliases: [arxiv211003227-sm-fig-s5-uniform-chain-dmrgngsmps-finite-size-scaling]
     level: 3
 
   - figure:
@@ -548,7 +543,6 @@ results:
 
   - section: Transition curves for 2–16 trapped ions · Fig. S6
     id: rabi-sizes
-    aliases: [arxiv211003227-sm-fig-s6-individual-system-size-qpt-curves-n-2text16]
     level: 3
 
   - figure:
@@ -589,7 +583,6 @@ results:
 
   - section: Magnetization on the forward and reverse ramps · Fig. S7
     id: rabi-ramp
-    aliases: [arxiv211003227-sm-fig-s7-forward-and-reverse-slow-quench-adiabaticity-test]
     level: 3
 
   - figure:
@@ -634,7 +627,6 @@ results:
 
   - section: Convergence with the local phonon cutoff · Fig. S8
     id: rabi-cutoff
-    aliases: [arxiv211003227-sm-fig-s8-local-phonon-cutoff-convergence-n-4]
     level: 3
 
   - figure:
@@ -675,7 +667,6 @@ results:
 
   - section: Occupations of the four collective modes · Fig. S9
     id: rabi-occupations
-    aliases: [arxiv211003227-sm-fig-s9-collective-phonon-mode-occupations-n-4]
     level: 3
 
   - figure:
@@ -725,7 +716,6 @@ results:
 
   - section: Breakdown of the Holstein–Primakoff approximation · Fig. S10
     id: rabi-hp
-    aliases: [arxiv211003227-sm-fig-s10-holsteinprimakoff-approximation-vs-exact-dynamics-n-4]
     level: 3
 
   - figure:

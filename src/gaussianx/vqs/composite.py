@@ -7,7 +7,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from .._compat import replace
+from copy import replace
 from ..gaussian import bosons, fermions
 from ..geometry.manifolds import _wirtinger_to_euc
 from ..transformations import Transformation, Unitary
@@ -732,7 +732,7 @@ class TransformedState[R, U: Transformation](_EnergyState):
         return all(hasattr(U, "pull_terms") for U in chain)
 
     def _contract_operator_raw(self, operator):
-        from ..operator.contraction import _evaluate_pulled
+        from ..operator.contraction.pullback import _evaluate_pulled
         from ..operator.terms import OperatorSum
 
         if self._can_pull_back():
@@ -749,7 +749,7 @@ class TransformedState[R, U: Transformation](_EnergyState):
         return total
 
     def contract_operator(self, operator):
-        from ..operator.contraction import _evaluate_pulled
+        from ..operator.contraction.pullback import _evaluate_pulled
         from ..operator.terms import OperatorSum
 
         if self._can_pull_back():

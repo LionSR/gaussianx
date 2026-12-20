@@ -1,17 +1,10 @@
 ---
 import Content from "@astrojs/starlight/components/MarkdownContent.astro";
 import "katex/dist/katex.min.css";
-const api = Astro.url.pathname.split("/reference/")[1]?.replace(/\/$/, "").replaceAll("/", ".");
 ---
 
 <Content>
   <article>
-    {api && (
-      <>
-        <span id={api}></span>
-        <span id={api === "gaussianx" ? "gaussianx_1" : api.replaceAll(".", "")}></span>
-      </>
-    )}
     <slot />
   </article>
 </Content>

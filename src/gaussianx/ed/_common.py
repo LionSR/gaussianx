@@ -24,10 +24,8 @@ from ..vqs.matter_backend import EffectiveHubbardHamiltonian
 _FERMION_KINDS = frozenset(
     {
         "fermion_hopping",
-        "fermion_quadratic",
         "fermion_pairing",
         "fermion_nambu",
-        "fermion_bdg",
         "fermion_density_density",
         "hubbard_onsite",
         "fermion_spin_exchange",
@@ -230,7 +228,7 @@ def _infer_fermion_dims(
             if arr.ndim != 2 or arr.shape[0] != arr.shape[1]:
                 raise ValueError(f"fermion_spin_exchange expects (L, L) matrix, got {arr.shape}.")
             site_dims.add(int(arr.shape[0]))
-        elif kind in ("fermion_nambu", "fermion_bdg"):
+        elif kind == "fermion_nambu":
             if arr.ndim != 2 or arr.shape[0] != arr.shape[1] or arr.shape[0] % 2 != 0:
                 raise ValueError(f"fermion_nambu expects (2N, 2N) matrix, got {arr.shape}.")
             mode_dims.add(int(arr.shape[0] // 2))
@@ -242,7 +240,7 @@ def _infer_fermion_dims(
             if arr.ndim != 4 or len(set(arr.shape)) != 1:
                 raise ValueError(f"fermion_2body_general expects (N, N, N, N) tensor, got {arr.shape}.")
             mode_dims.add(int(arr.shape[0]))
-        elif kind in ("fermion_hopping", "fermion_quadratic", "fermion_density_density"):
+        elif kind in ("fermion_hopping", "fermion_density_density"):
             if arr.ndim != 2 or arr.shape[0] != arr.shape[1]:
                 raise ValueError(f"{kind} expects square 2D matrix, got {arr.shape}.")
             ambig_dims.add(int(arr.shape[0]))
@@ -437,7 +435,7 @@ def canonicalize_fermion(
             )
         kind = word.kind
 
-        if kind in ("fermion_hopping", "fermion_quadratic"):
+        if kind == "fermion_hopping":
             _accum_hopping(np.asarray(word.coeff), scale)
             continue
 
@@ -457,7 +455,7 @@ def canonicalize_fermion(
                     _add_term(pair_annihilate, (i, j), -scale * np.conj(a_ij), tol)
             continue
 
-        if kind in ("fermion_nambu", "fermion_bdg"):
+        if kind == "fermion_nambu":
             h_f = np.asarray(word.coeff, dtype=np.complex128)
             if h_f.shape != (2 * eff_modes, 2 * eff_modes):
                 raise ValueError(

@@ -75,6 +75,7 @@ sl-sidebar-pane [aria-current="page"] {
     overflow: auto;
   }
   & :where(pre) {
+    border: var(--border);
     border-radius: var(--radius);
     padding: 1rem;
   }
