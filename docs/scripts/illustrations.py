@@ -1242,9 +1242,9 @@ def systems() -> Iterator[Illustration]:
         note="We compare hopping along the edge with correlations along an axis in the bulk. The bulk grid is 2,000 × 2,000 and the edge has 20,000 sites, as in the paper.",
     )
 
-    source = "topological_wqed/data/fig2.npz"
-    with np.load(BENCH / source, allow_pickle=False) as data:
-        decay = np.vstack([data["t"], data["pop"][[1, 4]]])[:, ::5]
+    source = "topological_wqed/data/fig2.nc"
+    data = arrays(BENCH / source)
+    decay = np.vstack([data["t"], data["pop"][[1, 4]]])[:, ::5]
     yield Illustration(
         "waveguide",
         "Topological waveguide",
@@ -1268,7 +1268,7 @@ def systems() -> Iterator[Illustration]:
         note="The emitter sits in the middle of the gap of a chain with alternating hopping J(1 ± δ) and couples to one site with strength 0.4 J. The curves are for δ = 0.5 and δ = 0.05 on a ring of 512 unit cells. The long-time probability is (1 + g²/(4J²δ))⁻².",
     )
 
-    source = "gauged_gfpeps/data/matter_gauge.npz"
+    source = "gauged_gfpeps/data/matter_gauge.nc"
     yield Illustration(
         "confinement",
         "Gauged tensor networks",
