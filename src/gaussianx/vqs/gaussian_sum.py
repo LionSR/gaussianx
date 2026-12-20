@@ -44,7 +44,7 @@ from ..geometry.tangent import qr_orthonormalize as _qr_orthonormalize
 from ..group import su2
 from ..lattice import PeriodicLattice
 from ..quadrature import QuadratureGrid
-from ._base import _EnergyState
+from ._base import _EnergyState, _PureState
 from .gaussian import BosonGaussian, BosonKet, Coherent
 from .slater import SpinSlater
 
@@ -565,7 +565,7 @@ def gaussian_sum_tdvp_rhs(
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class SlaterKet(_EnergyState):
+class SlaterKet(_PureState):
     r"""Oriented fixed-particle-number spinless Slater determinant ket.
 
     Encodes the normalized ket
@@ -644,19 +644,13 @@ class SlaterKet(_EnergyState):
         r"""Exact signed overlap $\langle \mathrm{self} | \mathrm{other} \rangle = \det(U_a^\dagger U_b)$."""
         return transition.slater_transition(self.orbitals, other.orbitals).overlap
 
-    def is_pure(self) -> bool:
-        return True
-
     def entropy(self) -> Array:
         return jnp.zeros((), dtype=self.orbitals.real.dtype)
-
-    def is_mixed_interior(self) -> bool:
-        return False
 
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class HFBKet(_EnergyState):
+class HFBKet(_PureState):
     r"""Oriented paired HFB / Bogoliubov fermionic Gaussian ket in canonical Robledo gauge.
 
     Stores Bogoliubov blocks `U` and `V` of shape `(..., N, N)` forming the unitary
@@ -752,14 +746,8 @@ class HFBKet(_EnergyState):
         r"""Exact signed Robledo Pfaffian overlap $\langle \mathrm{self} | \mathrm{other} \rangle$."""
         return transition.hfb_transition(self.U, self.V, other.U, other.V).overlap
 
-    def is_pure(self) -> bool:
-        return True
-
     def entropy(self) -> Array:
         return jnp.zeros((), dtype=self.U.real.dtype)
-
-    def is_mixed_interior(self) -> bool:
-        return False
 
 
 # ---------------------------------------------------------------------------
@@ -809,7 +797,7 @@ def branch_overlap(a: Any, b: Any) -> Array:
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class GaussianSum(_EnergyState):
+class GaussianSum(_PureState):
     r"""Linear combination of non-orthogonal Gaussian branches $|\Psi\rangle = \sum_{a=1}^M c_a |\psi_a\rangle$.
 
     Attributes
@@ -874,14 +862,8 @@ class GaussianSum(_EnergyState):
         s_max = jnp.maximum(jnp.max(evals), jnp.asarray(0.0, dtype=evals.dtype))
         return jnp.sum(evals > jnp.asarray(rtol, dtype=evals.dtype) * s_max)
 
-    def is_pure(self) -> bool:
-        return True
-
     def entropy(self) -> Array:
         return jnp.zeros((), dtype=self.coeffs.real.dtype)
-
-    def is_mixed_interior(self) -> bool:
-        return False
 
     @property
     def needs_retraction(self) -> bool:
@@ -1139,7 +1121,7 @@ class GaussianMixture(_EnergyState):
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class SymmetryProjectedState(_EnergyState):
+class SymmetryProjectedState(_PureState):
     r"""Symmetry-projected pure Gaussian state $\hat{P}_G |\psi\rangle = \sum_{q=1}^Q w_q \chi_q^* \hat{U}(g_q) |\psi\rangle$.
 
     Exploiting idempotency $\hat{P}_G^2 = \hat{P}_G$ and left-invariance $[H, \hat{U}(g_q)] = 0$,
@@ -1188,14 +1170,8 @@ class SymmetryProjectedState(_EnergyState):
         r"""Return projected squared norm $\langle \psi | \hat{P}_G | \psi \rangle = \mathrm{Re}\,\sum_q \tilde{w}_q s_q$."""
         return jnp.real(jnp.sum(self.weights * self.overlaps(chunk_size=chunk_size)))
 
-    def is_pure(self) -> Array:
-        return jnp.asarray(True)
-
     def entropy(self) -> Array:
         return jnp.zeros((), dtype=self.weights.real.dtype)
-
-    def is_mixed_interior(self) -> Array:
-        return jnp.asarray(False)
 
 
 def project_u1_number(
