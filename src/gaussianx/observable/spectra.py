@@ -156,13 +156,47 @@ def absorption(
         dt_steps = t_arr[1:] - t_arr[:-1]
         trap_w = jnp.zeros_like(t_arr).at[:-1].add(0.5 * dt_steps).at[1:].add(0.5 * dt_steps)
 
-    weights = jnp.exp(-jnp.asarray(eta, dtype=rdtype) * t_arr) * trap_w
-    integrand = corr * weights
-    kernel_T = jnp.exp(1j * jnp.outer(t_arr, om))
-    A = jnp.real(integrand @ kernel_T)
+    A = jnp.real(_trapezoid_transform(corr, t_arr, trap_w, om, eta))
     if pi_norm:
         A = A / jnp.pi
     return om, A
+
+
+def _trapezoid_transform(signal, t, trap_w, omega, eta, window=None):
+    weights = jnp.exp(-jnp.asarray(eta, dtype=t.dtype) * t) * trap_w
+    if window is not None:
+        weights = weights * window
+    return (signal * weights) @ jnp.exp(1j * jnp.outer(t, omega))
+
+
+def transform(
+    signal: Array, t: Array, omega: Array, *, eta: float = 0.0, window: Array | None = None
+) -> Array:
+    r"""Return the trapezoid Fourier transform of samples on any time grid.
+
+    For samples $x(t_k)$ of shape `(..., M)` at increasing times $t_k$ and weights $w_k$,
+
+    $$
+    F(\omega) = \int_{t_0}^{t_{M-1}} \mathrm{d}t\, e^{(i\omega - \eta) t}\, w(t)\, x(t),
+    $$
+
+    evaluated with the trapezoid rule; `window` holds the $w_k$ (default 1). `absorption`
+    is the real part of this transform over a correlation starting at $t_0 = 0$.
+
+    Returns
+    -------
+    Array
+        Complex $F(\omega)$ of shape `(..., N_omega)`.
+    """
+    t_arr = jnp.asarray(t)
+    om = jnp.asarray(omega)
+    if t_arr.ndim != 1 or om.ndim != 1:
+        raise ValueError("t and omega must be 1D arrays.")
+    dtype = jnp.result_type(jnp.asarray(signal).real, t_arr, om, eta)
+    t_arr, om = t_arr.astype(dtype), om.astype(dtype)
+    steps = t_arr[1:] - t_arr[:-1]
+    trap_w = jnp.zeros_like(t_arr).at[:-1].add(0.5 * steps).at[1:].add(0.5 * steps)
+    return _trapezoid_transform(jnp.asarray(signal), t_arr, trap_w, om, eta, window)
 
 
 def lag_matrix(correlation: Array) -> Array:
@@ -246,3 +280,52 @@ def first_downward_zero(x, y, level: float = 0.0) -> float:
     if abs(dy) < 1e-15:
         return float(x[i])
     return float(x[i] - y[i] * (x[i + 1] - x[i]) / dy)
+
+
+def cosine_power(scale: float, delta: float) -> int:
+    r"""Nearest even filter power, with odd integer ties rounded upward."""
+    if not all(isfinite(v) and v > 0 for v in (scale, delta)):
+        raise ValueError("scale and delta must be finite and positive")
+    half = int(((scale / delta)**2 + 1) / 2)
+    if not half:
+        raise ValueError("resolution too broad: cosine power rounds to zero")
+    return 2 * half
+
+
+def cosine_filter(scale: float, delta: float, *, x: float = 3.0) -> tuple[Array, Array]:
+    r"""Nonnegative times and folded binomial weights for cosine energy filtering.
+
+    For static energy scale $s$ and resolution $\delta$, expand
+    $\cos^M((H-E)/s)$ with $M$ the nearest even integer (ties upward) to $(s/\delta)^2$.
+    Keep $0\le m\le\min(M/2,\lfloor xs/\delta\rfloor)$, $t_m=2m/s$.
+    Positive-time coefficients include their conjugate partners; the omitted
+    tail is not renormalized. The filter repeats with period $\pi s$ in energy.
+    See Lu et al., arXiv:2006.03032, Eqs. (7)–(12), (27).
+    """
+    if not isfinite(x) or x <= 0:
+        raise ValueError("x must be finite and positive")
+    half = cosine_power(scale, delta) // 2
+    width = scale / delta
+    m = np.arange(min(half, int(x * width)) + 1, dtype=float)
+    # Central probability via the beta function, then successive ratios.
+    # Avoid subtracting log-factorials of order M log M for narrow filters.
+    from scipy.special import betaln
+
+    center = np.exp(betaln(half + 0.5, 0.5)) / np.pi
+    weights = np.empty_like(m)
+    weights[0] = center
+    weights[1:] = 2 * center * np.cumprod((half + 1 - m[1:]) / (half + m[1:]))
+    return jnp.asarray(2 * m / scale), jnp.asarray(weights)
+
+
+def filtered_moment(signal: Array, energy: Array, times: Array, weights: Array) -> Array:
+    r"""Contract a phase-resolved signal with a folded cosine filter.
+
+    For $a(t)=\langle A e^{-iHt}\rangle$ with $a(-t)=a(t)^*$, return
+    $\mathrm{Re}\sum_m w_m e^{i E t_m} a(t_m)$. Use **total** target energies,
+    broadcast against the batch axes of the signal; time is the last axis.
+    """
+    if times.ndim != 1 or times.shape != weights.shape or signal.shape[-1:] != times.shape:
+        raise ValueError("signal must end in the common time and weight dimension")
+    phase = jnp.exp(1j * jnp.asarray(energy)[..., None] * times)
+    return jnp.sum(weights * (phase * signal).real, axis=-1)

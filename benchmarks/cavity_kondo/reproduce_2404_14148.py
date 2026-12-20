@@ -15,7 +15,6 @@ Caches all computed datasets in `benchmarks/cavity_kondo/data/` and supports `--
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import math
 import os
@@ -27,6 +26,7 @@ import jax
 import numpy as np
 
 import gaussianx as ng
+from gaussianx.experiment import write_rows
 from gaussianx.models import cavity_kondo as ck
 
 ROOT = Path(__file__).resolve().parent
@@ -334,59 +334,73 @@ def compute_fig3() -> tuple[dict[str, np.ndarray], float]:
 
 def write_csv_tables(d2a: dict, d2c: dict, d2bd: dict, d3: dict) -> None:
     """Export clean flat CSV tables for archival inspection."""
-    with (DATA_DIR / "fig2a_tk_eta.csv").open("w", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["j", "eta", "T_K_over_T_K0_eq9", "T_K_over_T_K0_appA_Jkk"])
-        for ij, jv in enumerate(d2a["j_vals"]):
-            for ie, ev in enumerate(d2a["etas"]):
-                w.writerow([
-                    f"{jv:.2f}",
-                    f"{ev:.2f}",
-                    f"{d2a['tk_eq9'][ij, ie] / d2a['tk_eq9'][ij, 0]:.8f}",
-                    f"{d2a['tk_a12'][ij, ie] / d2a['tk_a12'][ij, 0]:.8f}",
-                ])
+    write_rows(
+        DATA_DIR / "fig2a_tk_eta.csv",
+        (
+            [
+                f"{jv:.2f}",
+                f"{ev:.2f}",
+                f"{d2a['tk_eq9'][ij, ie] / d2a['tk_eq9'][ij, 0]:.8f}",
+                f"{d2a['tk_a12'][ij, ie] / d2a['tk_a12'][ij, 0]:.8f}",
+            ]
+            for ij, jv in enumerate(d2a["j_vals"])
+            for ie, ev in enumerate(d2a["etas"])
+        ),
+        ["j", "eta", "T_K_over_T_K0_eq9", "T_K_over_T_K0_appA_Jkk"],
+    )
 
-    with (DATA_DIR / "fig2c_fig4_universal_tk.csv").open("w", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["j", "eta", "g_over_T_K0", "T_K_over_T_K0_ngs", "T_K_over_T_K0_pp_Ne70", "T_K_over_T_K0_pp_Ne122"])
-        for ij, jv in enumerate(d2c["j_vals"]):
-            tk0 = float(d2c["tk_mat"][ij, 0])
-            for ie, ev in enumerate(d2c["etas"]):
-                w.writerow([
-                    f"{jv:.2f}",
-                    f"{ev:.2f}",
-                    f"{d2c['g_vals'][ie] / tk0:.8f}",
-                    f"{d2c['tk_mat'][ij, ie] / tk0:.8f}",
-                    f"{float(ck.poor_mans_kondo_temperature(ev, jv, 70.0)):.8f}",
-                    f"{float(ck.poor_mans_kondo_temperature(ev, jv, 122.0)):.8f}",
-                ])
+    write_rows(
+        DATA_DIR / "fig2c_fig4_universal_tk.csv",
+        (
+            [
+                f"{jv:.2f}",
+                f"{ev:.2f}",
+                f"{d2c['g_vals'][ie] / tk0:.8f}",
+                f"{d2c['tk_mat'][ij, ie] / tk0:.8f}",
+                f"{float(ck.poor_mans_kondo_temperature(ev, jv, 70.0)):.8f}",
+                f"{float(ck.poor_mans_kondo_temperature(ev, jv, 122.0)):.8f}",
+            ]
+            for ij, jv in enumerate(d2c["j_vals"])
+            for tk0 in [float(d2c["tk_mat"][ij, 0])]
+            for ie, ev in enumerate(d2c["etas"])
+        ),
+        ["j", "eta", "g_over_T_K0", "T_K_over_T_K0_ngs", "T_K_over_T_K0_pp_Ne70", "T_K_over_T_K0_pp_Ne122"],
+    )
 
-    with (DATA_DIR / "fig2bd_kondo_length.csv").open("w", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["j", "eta", "g_over_T_K0", "xi_over_L", "xi_over_xi0", "sum_chi"])
-        for ij, jv in enumerate(d2bd["j_vals"]):
-            tk0 = float(d2bd["tk0_vals"][ij])
-            xi0 = float(d2bd["xi_over_L"][ij, 0])
-            for ie, ev in enumerate(d2bd["etas"]):
-                w.writerow([
-                    f"{jv:.2f}",
-                    f"{ev:.2f}",
-                    f"{d2bd['g_vals'][ie] / tk0:.8f}",
-                    f"{d2bd['xi_over_L'][ij, ie]:.8f}",
-                    f"{d2bd['xi_over_L'][ij, ie] / xi0:.8f}",
-                    f"{d2bd['sum_chi'][ij, ie]:.8f}",
-                ])
+    write_rows(
+        DATA_DIR / "fig2bd_kondo_length.csv",
+        (
+            [
+                f"{jv:.2f}",
+                f"{ev:.2f}",
+                f"{d2bd['g_vals'][ie] / tk0:.8f}",
+                f"{d2bd['xi_over_L'][ij, ie]:.8f}",
+                f"{d2bd['xi_over_L'][ij, ie] / xi0:.8f}",
+                f"{d2bd['sum_chi'][ij, ie]:.8f}",
+            ]
+            for ij, jv in enumerate(d2bd["j_vals"])
+            for tk0, xi0 in [(float(d2bd["tk0_vals"][ij]), float(d2bd["xi_over_L"][ij, 0]))]
+            for ie, ev in enumerate(d2bd["etas"])
+        ),
+        ["j", "eta", "g_over_T_K0", "xi_over_L", "xi_over_xi0", "sum_chi"],
+    )
 
-    with (DATA_DIR / "fig3_photons_entanglement.csv").open("w", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["panel", "j", "eta", "x_axis", "y_axis"])
-        for ij, jv in enumerate(d3["j_3a"]):
-            tk0 = float(d3["tk0_3a"][ij])
-            for ie, ev in enumerate(d3["etas_3a"]):
-                w.writerow(["3a", f"{jv:.2f}", f"{ev:.2f}", f"{d3['g_3a'][ie] / tk0:.8f}", f"{d3['dNph_over_tk0'][ij, ie]:.8e}"])
-        for ij, jv in enumerate(d3["j_3b"]):
-            for ie, ev in enumerate(d3["etas_3b"]):
-                w.writerow(["3b", f"{jv:.2f}", f"{ev:.2f}", f"{ev:.2f}", f"{d3['see_3b'][ij, ie]:.8f}"])
+    panel_3a = [
+        ["3a", f"{jv:.2f}", f"{ev:.2f}", f"{d3['g_3a'][ie] / tk0:.8f}", f"{d3['dNph_over_tk0'][ij, ie]:.8e}"]
+        for ij, jv in enumerate(d3["j_3a"])
+        for tk0 in [float(d3["tk0_3a"][ij])]
+        for ie, ev in enumerate(d3["etas_3a"])
+    ]
+    panel_3b = [
+        ["3b", f"{jv:.2f}", f"{ev:.2f}", f"{ev:.2f}", f"{d3['see_3b'][ij, ie]:.8f}"]
+        for ij, jv in enumerate(d3["j_3b"])
+        for ie, ev in enumerate(d3["etas_3b"])
+    ]
+    write_rows(
+        DATA_DIR / "fig3_photons_entanglement.csv",
+        panel_3a + panel_3b,
+        ["panel", "j", "eta", "x_axis", "y_axis"],
+    )
 
 
 def plot_all(d2a: dict, d2c: dict, d2bd: dict, d3: dict) -> None:

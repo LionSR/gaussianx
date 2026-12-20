@@ -51,6 +51,7 @@ import numpy as np
 
 import gaussianx as ng
 from gaussianx import fock
+from gaussianx.lattice import translation_perms
 from gaussianx.experiment import (
     Choice,
     Config,
@@ -83,7 +84,6 @@ from gaussianx.vqs import (
     SlaterKet,
     SpinSlater,
     project_translation,
-    translation_perms,
 )
 
 

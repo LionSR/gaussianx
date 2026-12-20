@@ -1,9 +1,10 @@
 """Score the saved site-resolved traces against Guo's Fig. 1 source values."""
 
-import csv
 from pathlib import Path
 
 import numpy as np
+
+from gaussianx.experiment import write_rows
 
 HERE = Path(__file__).resolve().parent
 
@@ -36,10 +37,7 @@ def main():
                     data["run"][0],
                 ]
             )
-    with (dest / "scores.csv").open("w", newline="") as stream:
-        writer = csv.writer(stream, lineterminator=chr(10))
-        writer.writerow("pattern initial chi2 rms_pauli rms_s2 final_s2 run".split())
-        writer.writerows(rows)
+    write_rows(dest / "scores.csv", rows, "pattern initial chi2 rms_pauli rms_s2 final_s2 run".split())
 
 
 if __name__ == "__main__":

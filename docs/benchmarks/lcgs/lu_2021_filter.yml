@@ -1,0 +1,129 @@
+title: Energy filtering in a periodic free-fermion chain
+id: lu-2021-energy-filter
+illustration: energy-filter
+label: Energy filtering
+intro: |-
+  A narrow energy window selects states near a chosen total energy. How does the mean occupation per site change as the window moves toward the ground state? In this chain we can evaluate the trace directly and see where Monte Carlo sampling becomes unreliable.
+scope_note: Only the free-fermion calculations in Figs. 2–6. The random states are new, and the Monte Carlo runs are pilots with unresolved mixing failures.
+papers:
+  - arxiv: 2006.03032v3
+    authors: Lu, Bañuls & Cirac (2021)
+    tags: [partial]
+    comparison: Figs. 2–6
+    coverage: Fresh Fock states, deterministic magnetization curves and Monte Carlo diagnostics for the free-fermion chain only.
+    references:
+      fig2: page=6
+      fig3: page=7
+      fig4: page=8
+      fig5: page=9
+      fig6: page=10
+    panels: { fig4: [a, b], fig5: [a, b] }
+
+citation: |-
+  S. Lu, M. C. Bañuls and J. I. Cirac, *Algorithms for Quantum Simulation at Finite Energies*, PRX Quantum **2**, 020321 (2021), [arXiv:2006.03032v3](https://arxiv.org/abs/2006.03032v3).
+method_label: Lu, Bañuls & Cirac (2021) · Method and code
+modules: |-
+  `gaussianx.models.ising_filter`, `gaussianx.observable.spectra`, `gaussianx.models.filter_sampling` and `gaussianx.observable.mcmc` · [Benchmark scripts and data](https://github.com/LionSR/gaussianx/tree/main/benchmarks/energy_filter)
+method: |-
+  For the periodic chain of Eq. (13), pair opposite momenta to evaluate the complex return amplitude of each momentum Fock state. The filter weight $D$ is the expectation of $\cos^M((H-E)/s)$ at total energy $E$. The convention inferred from the solid curves is to choose the nearest even power to $(s/\delta)^2$, **rounding ties upward**. At the original scale $s=N$ and $\delta=4$, this gives $M=26$ for $N=20$ and $626$ for $N=100$. The full traces retain all harmonics. The state and sampling calculations use the truncated expansion with $x=3$.
+
+  For Figs. 2–3, draw 50 uniform occupation strings once (NumPy seed 200603032) and reuse them at $N=100$, $(g,h)=(1,2)$. Compare the original scale with $s=r\sqrt N$. The paper's plotted energies differ between figures; compare distributions, not corresponding rows.
+
+  For Figs. 4–5 use $(g,h)=(1,2)$ in a and $(2,1)$ in b, following the captions, with $\delta=1,4$. Propose one occupation flip at fixed $E$ and sample with weight $D$. For Fig. 6 use $N=100$, $\delta=1$, $(g,h)=(0.3,0.8)$ and $(0.4,0.4)$. Sample $e^{-\beta E}D$ by choosing a flip or a neighboring energy step with equal probability. Use the caption's $[-N,N]$ grid with spacing $0.5$, not the prose bounds $\pm3N/2$.
+
+  **Monte Carlo pilot and quality checks.** At each symbol, run four chains with 5,000 warmup and 25,000 retained proposals each, including rejections. Keep the raw baseline ($D>0$), repeat it with a numerical guard ($D\ge10^{-8}$), and separately test the paper's cutoff ($D\ge10^{-2}$) in Figs. 5a and 6. These thresholds reject states rather than raising small weights. The guard changes the sampled distribution; it does not replace the baseline.
+
+  A point is `mixed` only if split $\widehat R<1.01$ **and** effective sample size $\ge1000$ for magnetization, and also for sampled energy in Fig. 6. The files retain failed points, Monte Carlo standard errors, acceptance rates and negative trial counts.
+
+notes:
+  - id: note-inset-subtraction
+    note: The Fig. 5a inset uses total energy
+    refs: [fig5(a)]
+    tags: [convention]
+    sources:
+      - file: benchmarks/energy_filter/digitization.md
+      - file: benchmarks/energy_filter/published.csv
+    body: |-
+      The caption and text print $0.5+0.004E/N$, but the extra division by $N$ is a typo. At $E=-99.84$, adding $0.5+0.004E$ to the inset residual $0.045829$ recovers the main-panel value $0.146469$. The printed formula gives $0.541835$. Only the 50 cutoff markers need reconstruction from the inset.
+  - id: note-pilot-mixing
+    note: A closer curve does not establish mixing
+    refs: [fig6, fig5, fig4]
+    tags: [convergence]
+    sources:
+      - file: benchmarks/energy_filter/comparison.csv
+    body: |-
+      Across the 32 ordinary Fig. 6 symbols the mean absolute deviation from the published markers falls from 0.145 for the raw baseline to 0.0041 with the guard. Neither run passes the joint mixing test at any point. At low temperature the Boltzmann factor can amplify tiny errors in the filter tails.
+
+content:
+  - ledger:
+      rows:
+        - refs: [fig2]
+          description: Local density of states on fresh random occupations
+          tags: [partial]
+        - refs: [fig3]
+          description: Filtered energy shift per site on the same fresh sample
+          tags: [partial]
+        - refs: [fig4]
+          description: Magnetization at 20 sites, including the dotted extension and pilot sampling failures
+          tags: [partial]
+        - refs: [fig5]
+          description: Magnetization at 100 sites, with cutoff symbols only in panel a and incomplete mixing
+          tags: [partial]
+        - refs: [fig6]
+          description: Gibbs curves at 100 sites; no pilot point passes both mixing checks
+          tags: [partial]
+
+  - section: Figure 2 — Filter weight at the mean energy
+    id: lu-2021-fig-2
+  - text: |-
+      In [Fig. 2][fig2] the width is $\delta=0.1$. On the fresh sample the maximum absolute change in $D$ relative to the original scale is $8.25\times10^{-6}$ for $r=1$, but $9.16\times10^{-4}$ for $r=0.4$.
+  - section: Figure 3 — Energy shift per site
+    id: lu-2021-fig-3
+  - figure:
+      calculation:
+        image: lu_2021_filter/filter.webp
+        alt: Digitized and fresh samples side by side, with filter weight above and filtered minus initial energy per site below, both against total mean energy.
+      result: |-
+        The largest absolute shift on the fresh sample falls from 0.00833 at $\delta=1$ to 0.00209 at $\delta=0.1$ with the original scale. [Fig. 3][fig3] also compares $r=1$ at $\delta=1$. The points in [paper.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/energy_filter/paper.csv) are marker centers, not the occupations in [filter.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/energy_filter/filter.csv).
+
+  - section: Figure 4 — Magnetization at 20 sites
+    id: lu-2021-fig-4
+  - text: |-
+      The full cosine trace follows the solid curves in [Fig. 4][fig4] within $1.8\times10^{-7}$ in mean occupation. The maximum difference rises to $1.84\times10^{-4}$ on the dotted extension. Pilot diagnostics: [mc4.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/energy_filter/mc4.csv) and [guard4.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/energy_filter/guard4.csv).
+  - section: Figure 5 — Magnetization at 100 sites
+    id: lu-2021-fig-5
+  - text: |-
+      The full trace differs from the digitized solid curves in [Fig. 5][fig5] by at most $1.1\times10^{-6}$. The continuation in [tails.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/energy_filter/tails.csv) beyond the published lines is a calculation only. The raw pilot misses individual ordinary symbols by as much as 0.322. Compare [mc5.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/energy_filter/mc5.csv) with [guard5.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/energy_filter/guard5.csv).
+  - section: Figure 6 — Thermal magnetization
+    id: lu-2021-fig-6
+  - figure:
+      calculation:
+        image: lu_2021_filter/magnetization.webp
+        alt: Two coupling choices per row compare published curves and symbols with traces and raw, guarded and cutoff pilots versus energy in Figs. 4–5 and inverse temperature in Fig. 6.
+      result: |-
+        Mean occupation decreases as inverse temperature increases. The exact Gibbs values in [ensemble.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/energy_filter/ensemble.csv) differ from the solid curves of [Fig. 6][fig6] by less than $2.5\times10^{-8}$. This checks the thermal reference, not the filtered chains in [mc6.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/energy_filter/mc6.csv) and [guard6.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/energy_filter/guard6.csv). See [published.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/energy_filter/published.csv) for the digitized series and [comparison.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/energy_filter/comparison.csv) for the matched values.
+  - text: |-
+      **Independent positive-weight check.** Instead of a local Fock chain, draw 100000 independent proposals per ordinary symbol in the eigenbasis and correct the Gibbs tilt by importance weighting. The mean absolute differences from the corresponding full traces (Gibbs for Fig. 6) are 0.000248, 0.000139 and 0.000064 for [Fig. 4](https://github.com/LionSR/gaussianx/blob/main/benchmarks/energy_filter/positive4.csv), [Fig. 5](https://github.com/LionSR/gaussianx/blob/main/benchmarks/energy_filter/positive5.csv) and [Fig. 6](https://github.com/LionSR/gaussianx/blob/main/benchmarks/energy_filter/positive6.csv). This checks the physics, not the published sampling algorithm. At $β=5$ and $g=0.3$, the raw chain gives 0.43725, the guarded chain 0.03751, the digitized symbol 0.03307 and the independent estimate 0.04254. No Fock-basis cutoff is imposed on the independent estimates.
+  - table:
+      id: values-pilot-mixing
+      guide: Pilot points passing the mixing checks out of all sampled points. The paper cutoff applies only to Fig. 5a and Fig. 6.
+      refs: [fig4, fig5, fig6]
+      columns: [Figure, Raw baseline, Numerical guard, Paper cutoff]
+      rows:
+        - [4, 68/76, 68/76, '—']
+        - [5, 47/99, 52/99, 27/50]
+        - [6, 0/32, 0/32, 0/32]
+
+comparison:
+  section: superposition
+  rows:
+    - target: Free-fermion energy filtering (`2006.03032v3`)
+      calculation: '[Figs. 2–3](energy_filter/filter.csv) and [Figs. 4–6](energy_filter/comparison.csv)'
+      limits: Partial coverage with fresh random states and Monte Carlo pilots. No Fig. 6 point passes the joint mixing test.
+
+audit:
+  date: 2026-12-19
+  by: OpenAI ChatGPT
+  verdict: passed
+  report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/energy_filter/audit.md
+  digest: sha256:800879d0a3f77236
