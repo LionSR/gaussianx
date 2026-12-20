@@ -6,11 +6,22 @@ unstable at degenerate eigenvectors; `entropy` instead carries its own first
 derivative, which is free of eigenvector terms and set to zero on pure modes.
 """
 
+import math
+
 import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array, nn
 from jax.scipy.special import xlogy
+
+
+def entropy_unit_scale(units: str = "nats") -> float:
+    """Return the multiplicative conversion factor from nats to `units` (`'nats'` or `'bits'`)."""
+    if units == "nats":
+        return 1.0
+    if units == "bits":
+        return 1.0 / math.log(2.0)
+    raise ValueError(f"Unknown entropy units {units!r}; expected 'nats' or 'bits'.")
 
 
 def nambu_covariance(Gamma_m: Array) -> Array:
@@ -198,6 +209,68 @@ def spin_moments(Gamma_f: Array) -> tuple[Array, Array]:
     return mean, (cov + cov.mT) * 0.5 + mean[..., :, None] * mean[..., None, :]
 
 
+def spin_exchange_wick(
+    G: Array, J: Array, *, active_sites: Array | None = None
+) -> Array:
+    r"""Wick contraction of $\frac{1}{2}\sum_{ij} J_{ij} \mathbf{S}_i \cdot \mathbf{S}_j$ from a $(..., 4N, 4N)$ Nambu covariance or transition 1-RDM.
+
+    Uses blocked spin ordering $(\downarrow_0, \dots, \downarrow_{N-1}, \uparrow_0, \dots, \uparrow_{N-1})$
+    inside Nambu doubling $C = (c, c^\dagger)^{\mathsf{T}}$ (`NOTATION.md`). Works identically
+    on Hermitian Nambu covariances $\Gamma_f = \langle C C^\dagger \rangle_G$ and normalized
+    bi-Gaussian transition 1-RDMs $R_{ab} = W^{(1)}_{ab} / S_{ab}$ (bilinear in the blocks,
+    without complex conjugation). When `active_sites` is given as a 1D site index array,
+    restricts all spatial sums to those sites.
+    """
+    J_arr = jnp.asarray(J)
+    n_sites = J_arr.shape[-1]
+    n = G.shape[-1] // 2
+    if n != 2 * n_sites:
+        raise ValueError(
+            f"spin_exchange_wick expects 2*N={2 * n_sites} spin-orbitals, got {n}."
+        )
+    J_sym = 0.5 * (J_arr + J_arr.mT)
+    if active_sites is not None:
+        support = jnp.asarray(active_sites, dtype=jnp.int32)
+        m = support.shape[0]
+        if m == 0:
+            batch = jnp.broadcast_shapes(G.shape[:-2], J_sym.shape[:-2])
+            return jnp.zeros(batch, dtype=jnp.result_type(G, J_sym))
+        idx2 = jnp.concatenate((support, support + n_sites))
+        J_eff = J_sym[..., support, :][..., :, support]
+        c_cd = G[..., :n, :n][..., idx2, :][..., :, idx2]
+        c_c = G[..., :n, n:][..., idx2, :][..., :, idx2]
+        cd_cd = G[..., n:, :n][..., idx2, :][..., :, idx2]
+        cd_c = G[..., n:, n:][..., idx2, :][..., :, idx2]
+    else:
+        m = n_sites
+        J_eff = J_sym
+        c_cd = G[..., :n, :n]
+        c_c = G[..., :n, n:]
+        cd_cd = G[..., n:, :n]
+        cd_c = G[..., n:, n:]
+    n_vec = jnp.diagonal(cd_c, axis1=-2, axis2=-1)
+    V_zz = 0.25 * jnp.concatenate(
+        (
+            jnp.concatenate((J_eff, -J_eff), axis=-1),
+            jnp.concatenate((-J_eff, J_eff), axis=-1),
+        ),
+        axis=-2,
+    )
+    QQ = n_vec[..., :, None] * n_vec[..., None, :] + cd_c * c_cd - cd_cd * c_c
+    val_zz = 0.5 * jnp.sum(V_zz * QQ, axis=(-2, -1))
+    val_diag = 0.25 * jnp.sum(
+        jnp.diagonal(J_eff, axis1=-2, axis2=-1) * (n_vec[..., :m] + n_vec[..., m:]),
+        axis=-1,
+    )
+    ff_pair = cd_cd[..., m:, :m] * c_c[..., :m, m:]
+    d_ud = jnp.diagonal(cd_c[..., m:, :m], axis1=-2, axis2=-1)
+    d_du = jnp.diagonal(cd_c[..., :m, m:], axis1=-2, axis2=-1)
+    ff_spin = -(d_ud[..., :, None] * d_du[..., None, :])
+    ff_exch = cd_c[..., m:, m:] * cd_c[..., :m, :m].mT
+    val_ff = -0.5 * jnp.sum(J_eff * (ff_pair + ff_spin + ff_exch), axis=(-2, -1))
+    return val_zz + val_diag + val_ff
+
+
 def nambu_normal_form(h_f: Array) -> tuple[Array, Array, Array]:
     r"""Normal-ordered constant, hopping and pairing matrices of a Nambu quadratic form.
 
@@ -251,6 +324,18 @@ def real_time_rhs(Gamma_f: Array, h_f: Array) -> Array:
     return -1j * (product - product.conj().mT)
 
 
+def symmetrize_nambu_covariance(G: Array) -> Array:
+    r"""Enforce Hermiticity $G^\dagger = G$ and particle–hole symmetry $G + \tau_x G^* \tau_x = I$.
+
+    Supports leading batch axes `(..., 2*N, 2*N)` and preserves real dtype when `G` is real.
+    """
+    n = G.shape[-1] // 2
+    eye = jnp.eye(2 * n, dtype=G.dtype)
+    Gs = 0.5 * (G + G.conj().mT)
+    Gs = 0.5 * (Gs + (eye - jnp.roll(Gs.conj(), (n, n), axis=(-2, -1))))
+    return Gs.real if not jnp.iscomplexobj(G) else Gs
+
+
 def project_pure(Gamma_f: Array) -> Array:
     r"""Project a nearly pure Nambu covariance onto the exact projector manifold $\Gamma_f^2 = \Gamma_f$.
 
@@ -260,9 +345,7 @@ def project_pure(Gamma_f: Array) -> Array:
     and preserves real dtype when `Gamma_f` is real.
     """
     n = Gamma_f.shape[-1] // 2
-    G = 0.5 * (Gamma_f + Gamma_f.conj().mT)
-    G_ph = jnp.eye(2 * n, dtype=G.dtype) - jnp.roll(G.conj(), (n, n), axis=(-2, -1))
-    G = 0.5 * (G + G_ph)
+    G = symmetrize_nambu_covariance(Gamma_f)
     _, U = jnp.linalg.eigh(G)
     U_top = U[..., :, n:]
     G_proj = U_top @ U_top.conj().mT
@@ -333,21 +416,17 @@ def apply_paired_cayley_generator(
     G: Array, Omega: Array, step: float | Array, *, polish: bool = True
 ) -> Array:
     r"""Apply a particle–hole even anti-Hermitian Bogoliubov generator `Omega` by the Cayley transform, optionally followed by McWeeny purification."""
-    n2 = G.shape[-1]
-    n = n2 // 2
-    eye = jnp.eye(n2, dtype=G.dtype)
+    n = G.shape[-1] // 2
     Omega_sym = 0.5 * (Omega - Omega.conj().mT)
     Omega_sym = 0.5 * (Omega_sym + jnp.roll(Omega_sym.conj(), (n, n), axis=(-2, -1)))
     U = cayley_unitary(Omega_sym, step)
     G_new = U @ G @ U.conj().mT
-    G_new = 0.5 * (G_new + G_new.conj().mT)
     if not polish:
+        G_new = 0.5 * (G_new + G_new.conj().mT)
         return G_new
-    G_new = 0.5 * (G_new + (eye - jnp.roll(G_new.conj(), (n, n), axis=(-2, -1))))
+    G_new = symmetrize_nambu_covariance(G_new)
     G2 = G_new @ G_new
-    G_new = 3.0 * G2 - 2.0 * (G2 @ G_new)
-    G_new = 0.5 * (G_new + G_new.conj().mT)
-    G_new = 0.5 * (G_new + (eye - jnp.roll(G_new.conj(), (n, n), axis=(-2, -1))))
+    G_new = symmetrize_nambu_covariance(3.0 * G2 - 2.0 * (G2 @ G_new))
     return G_new.real if not jnp.iscomplexobj(G) else G_new
 
 
@@ -383,23 +462,42 @@ def normal_cayley_step(
 
 
 def small_unitary_rotation(
-    n: int, key: Array, dtype: jnp.dtype, scale: float
+    n: int,
+    key: Array,
+    dtype: jnp.dtype,
+    scale: float,
+    *,
+    batch_shape: tuple[int, ...] = (),
+    particle_hole: bool = False,
 ) -> Array:
-    r"""Build a random unitary/orthogonal Cayley rotation $Q = (I - \frac{1}{2}A)^{-1}(I + \frac{1}{2}A)$ with $\|Q - I\|_F \approx \mathrm{scale}$."""
-    if n <= 1:
-        return jnp.eye(n, dtype=dtype)
+    r"""Build a random unitary/orthogonal Cayley rotation $Q = (I - \frac{1}{2}A)^{-1}(I + \frac{1}{2}A)$ with $\|A\|_F = \mathrm{scale}$.
+
+    Supports arbitrary leading `batch_shape` (each batch element gets an independent
+    rotation) and optional particle–hole symmetry $\tau_x A^* \tau_x = +A$ on even
+    dimensions $n = 2N$ when `particle_hole=True` (yielding Bogoliubov rotations in
+    $\mathrm{SO}(2N)$ / $\mathrm{U}(2N)$).
+    """
+    if particle_hole and n % 2 != 0:
+        raise ValueError(f"particle_hole=True requires an even dimension 2*N, got n={n}.")
+    is_cplx = jnp.issubdtype(dtype, jnp.complexfloating)
+    if n == 0 or (n == 1 and not is_cplx):
+        return jnp.broadcast_to(jnp.eye(n, dtype=dtype), (*batch_shape, n, n))
     rdtype = jnp.finfo(dtype).dtype
-    if jnp.iscomplexobj(jnp.zeros((), dtype=dtype)):
+    shape = (*batch_shape, n, n)
+    if is_cplx:
         kr, ki = jax.random.split(key)
         G = (
-            jax.random.normal(kr, (n, n), dtype=rdtype)
-            + 1j * jax.random.normal(ki, (n, n), dtype=rdtype)
+            jax.random.normal(kr, shape, dtype=rdtype)
+            + 1j * jax.random.normal(ki, shape, dtype=rdtype)
         ).astype(dtype)
-        A = G - G.conj().T
+        A = 0.5 * (G - G.conj().mT)
     else:
-        G = jax.random.normal(key, (n, n), dtype=rdtype).astype(dtype)
-        A = G - G.T
-    norm_a = jnp.linalg.norm(A)
+        G = jax.random.normal(key, shape, dtype=rdtype).astype(dtype)
+        A = 0.5 * (G - G.mT)
+    if particle_hole:
+        m = n // 2
+        A = 0.5 * (A + jnp.roll(A.conj(), (m, m), axis=(-2, -1)))
+    norm_a = jnp.linalg.norm(A, axis=(-2, -1), keepdims=True)
     safe_norm = jnp.where(norm_a > 0, norm_a, jnp.ones_like(norm_a))
     A_scaled = jnp.where(norm_a > 0, (jnp.asarray(scale, dtype=rdtype) / safe_norm) * A, A)
     return cayley_unitary(A_scaled, jnp.asarray(1.0, dtype=rdtype)).astype(dtype)
@@ -413,6 +511,7 @@ __all__ = [
     "density_correlations",
     "spin_moments",
     "entropy",
+    "entropy_unit_scale",
     "imaginary_time_rhs",
     "log_purity",
     "majorana_blocked_to_interleaved",
@@ -428,6 +527,8 @@ __all__ = [
     "real_time_rhs",
     "small_unitary_rotation",
     "spin_block_orbitals",
+    "spin_exchange_wick",
+    "symmetrize_nambu_covariance",
     "thermal_covariance",
 ]
 

@@ -25,7 +25,7 @@ from ..operator.hubbard import Hubbard
 from ..operator.quadratic import Harmonic, QuadraticFermion
 from ..operator.schwinger import Schwinger1D
 from ..operator.spin import SpinHamiltonian
-from ..operator.terms import OperatorSum, OperatorWord
+from ..operator.terms import OperatorSum, OperatorWord, to_operator_sum
 from ..vqs.exact_sector import SpinSectorSpace
 from ..vqs.matter_backend import EffectiveHubbardHamiltonian, _is_traced
 from .spaces import (
@@ -1463,129 +1463,31 @@ def _compile_spin_hamiltonian(op: SpinHamiltonian, space: SpinFock) -> Callable[
     return matvec
 
 
+_DECOMPOSABLE_SPACES: tuple[tuple[type, type, str], ...] = (
+    (Harmonic, BosonFock, "BosonFock"),
+    (BoseHubbard, BosonFock, "BosonFock"),
+    (BosePolaronRecoil, BosonFock, "BosonFock"),
+    (QuadraticFermion, FermionFock, "FermionFock"),
+    (Hubbard, FermionFock, "FermionFock or SpinSectorSpace"),
+    (Schwinger1D, FermionFock, "FermionFock"),
+)
+
+
 def _decompose_hamiltonian(op: Any, space: FockSpace) -> OperatorSum | None:
     """Decompose high-level Hamiltonians that map directly onto an `OperatorSum`."""
-    if isinstance(op, Harmonic):
-        if not isinstance(space, BosonFock):
-            raise TypeError(f"Harmonic requires BosonFock, got {type(space).__name__}.")
-        terms = [OperatorWord(kind="boson_quadrature", sector="boson", coeff=jnp.asarray(op.h_b))]
-        lin = jnp.asarray(op.linear)
-        if lin.ndim == 0:
-            if _is_traced(lin) or float(jnp.abs(lin)) != 0.0:
-                terms.append(
-                    OperatorWord(
-                        kind="boson_quadrature_linear",
-                        sector="boson",
-                        coeff=jnp.broadcast_to(lin, (2 * space.n_modes,)),
-                    )
-                )
-        else:
-            terms.append(
-                OperatorWord(kind="boson_quadrature_linear", sector="boson", coeff=lin)
-            )
-        return OperatorSum(tuple(terms), constant=op.constant, sector="boson")
-
-    if isinstance(op, QuadraticFermion):
-        if not isinstance(space, FermionFock):
-            raise TypeError(f"QuadraticFermion requires FermionFock, got {type(space).__name__}.")
-        word = OperatorWord(kind="fermion_nambu", sector="fermion", coeff=jnp.asarray(op.H_f))
-        return OperatorSum((word,), constant=op.constant, sector="fermion")
-
-    if isinstance(op, Hubbard):
-        if not isinstance(space, FermionFock):
-            raise TypeError(f"Hubbard requires FermionFock or SpinSectorSpace, got {type(space).__name__}.")
-        return OperatorSum(
-            (
-                OperatorWord(kind="fermion_hopping", sector="fermion", coeff=jnp.asarray(op.hopping)),
-                OperatorWord(kind="hubbard_onsite", sector="fermion", coeff=jnp.asarray(op.U)),
-            ),
-            constant=0.0,
-            sector="fermion",
-        )
-
-    if isinstance(op, BoseHubbard):
-        if not isinstance(space, BosonFock):
-            raise TypeError(f"BoseHubbard requires BosonFock, got {type(space).__name__}.")
-        return OperatorSum(
-            (
-                OperatorWord(kind="boson_hopping", sector="boson", coeff=jnp.asarray(op.t)),
-                OperatorWord(kind="boson_quartic_diag", sector="boson", coeff=jnp.asarray(op.U)),
-            ),
-            constant=0.0,
-            sector="boson",
-        )
-
-    if isinstance(op, BosePolaronRecoil):
-        if not isinstance(space, BosonFock):
-            raise TypeError(f"BosePolaronRecoil requires BosonFock, got {type(space).__name__}.")
-        H1 = jnp.diag(jnp.asarray(op.omega)) + jnp.asarray(op.V)
-        return OperatorSum(
-            (
-                OperatorWord(kind="boson_hopping", sector="boson", coeff=H1),
-                OperatorWord(kind="boson_quartic_normal", sector="boson", coeff=jnp.asarray(op.W)),
-            ),
-            constant=0.0,
-            sector="boson",
-        )
-
     if isinstance(op, DensityPhonon):
         if not isinstance(space, ProductSpace):
             raise TypeError(f"DensityPhonon requires ProductSpace, got {type(space).__name__}.")
         b_ax, f_ax = _find_bose_fermi_axes(space)
-        b_space = space.factors[b_ax]
-        assert isinstance(b_space, BosonFock)
-        n_b = b_space.n_modes
-        z_b = jnp.zeros((n_b, n_b), dtype=jnp.result_type(op.K_x, op.K_p))
-        h_b = jnp.block([[jnp.asarray(op.K_x), z_b], [z_b, jnp.asarray(op.K_p)]])
-        terms = [
-            OperatorWord(
-                kind="factor",
-                sector=space.sector,
-                coeff=jnp.asarray(1.0),
-                aux={
-                    "factor_index": f_ax,
-                    "word": OperatorWord(
-                        kind="fermion_hopping", sector="fermion", coeff=jnp.asarray(op.hopping)
-                    ),
-                },
-            ),
-            OperatorWord(
-                kind="factor",
-                sector=space.sector,
-                coeff=jnp.asarray(1.0),
-                aux={
-                    "factor_index": b_ax,
-                    "word": OperatorWord(kind="boson_quadrature", sector="boson", coeff=h_b),
-                },
-            ),
-            OperatorWord(
-                kind="bose_fermi_density",
-                sector="bose_fermi",
-                coeff=jnp.asarray(op.B_x),
-            ),
-        ]
-        if op.V is not None:
-            terms.append(
-                OperatorWord(
-                    kind="factor",
-                    sector=space.sector,
-                    coeff=jnp.asarray(1.0),
-                    aux={
-                        "factor_index": f_ax,
-                        "word": OperatorWord(
-                            kind="fermion_density_density",
-                            sector="fermion",
-                            coeff=jnp.asarray(op.V),
-                        ),
-                    },
-                )
-            )
-        return OperatorSum(tuple(terms), constant=op.constant)
+        return to_operator_sum(op, boson_factor=b_ax, fermion_factor=f_ax)
 
-    if isinstance(op, Schwinger1D):
-        if not isinstance(space, FermionFock):
-            raise TypeError(f"Schwinger1D requires FermionFock, got {type(space).__name__}.")
-        return op.to_operator_sum()
+    for op_type, req_space, label in _DECOMPOSABLE_SPACES:
+        if isinstance(op, op_type):
+            if not isinstance(space, req_space):
+                raise TypeError(
+                    f"{type(op).__name__} requires {label}, got {type(space).__name__}."
+                )
+            return to_operator_sum(op)
 
     return None
 

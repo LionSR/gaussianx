@@ -46,7 +46,7 @@ class ConditionalWeyl(Unitary):
         rho = m.rho.astype(jnp.result_type(m.rho, chi))
         rho = rho.at[j, :].multiply(chi.conj()).at[:, j].multiply(chi).at[j, j].set(n)
         x, p = jnp.split(b.Delta_R, 2)
-        dx, dp = jnp.split(-2 * bosons._apply_sigma(w, axis=0), 2)
+        dx, dp = jnp.split(-2 * bosons.apply_sigma(w, axis=0), 2)
 
         def second(M, r, d):
             return M + n * (jnp.outer(r + d, d) + jnp.outer(d, r))
@@ -65,10 +65,10 @@ class ConditionalWeyl(Unitary):
         n = f.Gamma_f[N + self.orbital, N + self.orbital].real
         # U† dU = i (Rᵀ dw + wᵀ σ dw) nⱼ; the second term acts as an
         # orbital phase rotation on mode j because it multiplies nⱼ.
-        center = b.Delta_R - bosons._apply_sigma(self.w, axis=0)
+        center = b.Delta_R - bosons.apply_sigma(self.w, axis=0)
 
         def connection(dw):
-            dR = 2 * n * bosons._apply_sigma(dw, axis=0)
+            dR = 2 * n * bosons.apply_sigma(dw, axis=0)
             phase = jnp.zeros(N, dtype=dw.dtype).at[self.orbital].set(center @ dw)
             return dR, _rotate(f.Gamma_f, phase)
 
@@ -76,7 +76,7 @@ class ConditionalWeyl(Unitary):
         (correction,) = pull((grad.bosons.Delta_R, grad.fermions.Gamma_f))
         force = (covector.w + correction) / (2 * n * (1 - n))
         if real_time:
-            dw = bosons._apply_sigma(force, axis=0)
+            dw = bosons.apply_sigma(force, axis=0)
         else:
             dw = -jnp.linalg.solve(b.Gamma_b, force)
         return _lift(tangent, *connection(dw)), replace(self, w=dw)

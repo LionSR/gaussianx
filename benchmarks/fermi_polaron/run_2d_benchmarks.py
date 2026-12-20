@@ -18,6 +18,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from gaussianx import plotting
+from gaussianx.experiment import write_rows
 from gaussianx.models import fermi_polaron as fp
 
 OUT_DIR = Path(__file__).resolve().parent
@@ -375,48 +376,47 @@ def run_fig3(
 
     # Save CSV
     csv_path = OUT_DIR / "fig3_2d_polaron_molecule.csv"
-    with open(csv_path, "w", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["section", "param", "x", "y1", "y2", "y3", "y4"])
-        for i, xv in enumerate(xs_rad):
-            w.writerow(
-                [
-                    "radial_energy",
-                    f"dp=kF/{rad_dp_inv}_nlam=8",
-                    f"{xv:.4f}",
-                    f"{E_pol[i]:.8f}",
-                    f"{E_mol_disc[i]:.8f}",
-                    f"{E_mol_raw[i]:.8f}",
-                    "",
-                ]
-            )
-            w.writerow(
-                [
-                    "radial_residue",
-                    f"dp=kF/{rad_dp_inv}_nlam=8",
-                    f"{xv:.4f}",
-                    f"{Z_pol[i]:.8f}",
-                    f"{Z_mol[i]:.8f}",
-                    f"{Z_B[i]:.8f}",
-                    f"{Z_M[i]:.8f}",
-                ]
-            )
-        for xv, (epf, emf) in fine_anchors.items():
-            w.writerow(["radial_fine", "dp=kF/40_nlam=8", f"{xv:.4f}", f"{epf:.8f}", f"{emf:.8f}", "", ""])
-        for xv in inv_kFa_cart:
-            for k0, de in zip(k0_vals, cart_disp[xv]):
-                w.writerow(["cartesian_disp", f"x={xv:.2f}", f"{k0:.4f}", f"{de:.8f}", "", "", ""])
-            w.writerow(
-                [
-                    "cartesian_jump",
-                    f"m_imp=5_dp=kF/{cart_dp_inv}",
-                    f"{xv:.4f}",
-                    f"{cart_dE_kF[xv]:.8f}",
-                    f"{cart_Z0[xv]:.8f}",
-                    f"{cart_ZkF[xv]:.8f}",
-                    "",
-                ]
-            )
+    rows3: list[list[str]] = []
+    for i, xv in enumerate(xs_rad):
+        rows3.append(
+            [
+                "radial_energy",
+                f"dp=kF/{rad_dp_inv}_nlam=8",
+                f"{xv:.4f}",
+                f"{E_pol[i]:.8f}",
+                f"{E_mol_disc[i]:.8f}",
+                f"{E_mol_raw[i]:.8f}",
+                "",
+            ]
+        )
+        rows3.append(
+            [
+                "radial_residue",
+                f"dp=kF/{rad_dp_inv}_nlam=8",
+                f"{xv:.4f}",
+                f"{Z_pol[i]:.8f}",
+                f"{Z_mol[i]:.8f}",
+                f"{Z_B[i]:.8f}",
+                f"{Z_M[i]:.8f}",
+            ]
+        )
+    for xv, (epf, emf) in fine_anchors.items():
+        rows3.append(["radial_fine", "dp=kF/40_nlam=8", f"{xv:.4f}", f"{epf:.8f}", f"{emf:.8f}", "", ""])
+    for xv in inv_kFa_cart:
+        for k0, de in zip(k0_vals, cart_disp[xv]):
+            rows3.append(["cartesian_disp", f"x={xv:.2f}", f"{k0:.4f}", f"{de:.8f}", "", "", ""])
+        rows3.append(
+            [
+                "cartesian_jump",
+                f"m_imp=5_dp=kF/{cart_dp_inv}",
+                f"{xv:.4f}",
+                f"{cart_dE_kF[xv]:.8f}",
+                f"{cart_Z0[xv]:.8f}",
+                f"{cart_ZkF[xv]:.8f}",
+                "",
+            ]
+        )
+    write_rows(csv_path, rows3, ["section", "param", "x", "y1", "y2", "y3", "y4"])
 
     _plot_fig3(
         xs_rad=xs_rad,
@@ -549,21 +549,20 @@ def run_fig4() -> dict:
     csv_path = OUT_DIR / "fig4_2d_ramsey_rf.csv"
     t1_EF = ram_p1.t * EF
     t4_EF = ram_p4.t * EF
-    with open(csv_path, "w", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["section", "regime", "x", "y1", "y2"])
-        for t_v, sp1, sb1 in zip(t1_EF[::2], ram_p1.S[::2], ram_b1.S[::2]):
-            w.writerow(["S_pol", "x=1", f"{t_v:.5f}", f"{abs(sp1):.8f}", f"{sp1.real:.8f}"])
-            w.writerow(["S_mol", "x=1", f"{t_v:.5f}", f"{abs(sb1):.8f}", f"{sb1.real:.8f}"])
-        for t_v, sp4, sb4 in zip(t4_EF[::5], ram_p4.S[::5], ram_b4.S[::5]):
-            w.writerow(["S_pol", "x=4", f"{t_v:.5f}", f"{abs(sp4):.8f}", f"{sp4.real:.8f}"])
-            w.writerow(["S_mol", "x=4", f"{t_v:.5f}", f"{abs(sb4):.8f}", f"{sb4.real:.8f}"])
-        for om, a1, b1 in zip(w_x1[::2], Ap1[::2], Ab1[::2]):
-            w.writerow(["A_x1", "pol_vs_mol", f"{om:.5f}", f"{a1:.8f}", f"{b1:.8f}"])
-        for om, a4 in zip(w_x4[::2], Ap4[::2]):
-            w.writerow(["A_pol_x4", "x=4", f"{om:.5f}", f"{a4:.8f}", ""])
-        for om, b4 in zip(w_b4, Ab4):
-            w.writerow(["A_mol_x4", "x=4", f"{om:.5f}", f"{b4:.8f}", ""])
+    rows4: list[list[str]] = []
+    for t_v, sp1, sb1 in zip(t1_EF[::2], ram_p1.S[::2], ram_b1.S[::2]):
+        rows4.append(["S_pol", "x=1", f"{t_v:.5f}", f"{abs(sp1):.8f}", f"{sp1.real:.8f}"])
+        rows4.append(["S_mol", "x=1", f"{t_v:.5f}", f"{abs(sb1):.8f}", f"{sb1.real:.8f}"])
+    for t_v, sp4, sb4 in zip(t4_EF[::5], ram_p4.S[::5], ram_b4.S[::5]):
+        rows4.append(["S_pol", "x=4", f"{t_v:.5f}", f"{abs(sp4):.8f}", f"{sp4.real:.8f}"])
+        rows4.append(["S_mol", "x=4", f"{t_v:.5f}", f"{abs(sb4):.8f}", f"{sb4.real:.8f}"])
+    for om, a1, b1 in zip(w_x1[::2], Ap1[::2], Ab1[::2]):
+        rows4.append(["A_x1", "pol_vs_mol", f"{om:.5f}", f"{a1:.8f}", f"{b1:.8f}"])
+    for om, a4 in zip(w_x4[::2], Ap4[::2]):
+        rows4.append(["A_pol_x4", "x=4", f"{om:.5f}", f"{a4:.8f}", ""])
+    for om, b4 in zip(w_b4, Ab4):
+        rows4.append(["A_mol_x4", "x=4", f"{om:.5f}", f"{b4:.8f}", ""])
+    write_rows(csv_path, rows4, ["section", "regime", "x", "y1", "y2"])
 
     # Plot Fig. 4 (2 x 4 clean layout matching 2209.10998 Figs. 5 & 6)
     with plotting.style():

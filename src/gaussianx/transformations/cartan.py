@@ -30,6 +30,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from ..gaussian import boson_twist, fermion_twist, fermions
+from ..geometry.manifolds import retract_bloch
 from ..geometry.tangent import qr_orthonormalize
 from ..group import su2, sun
 from .base import Filter, Unitary
@@ -88,9 +89,7 @@ class LocalRotation(Unitary):
 
     def retract(self):
         if self.group == "su2" and self.params.ndim == 2 and self.params.shape[-1] == 4:
-            nrm = jnp.linalg.norm(self.params, axis=-1, keepdims=True)
-            safe = jnp.where(nrm > 0, nrm, 1.0)
-            return LocalRotation(self.params / safe, group=self.group)
+            return LocalRotation(retract_bloch(self.params), group=self.group)
         if self.group in ("sun", "cluster", "su2", "so2n"):
             return LocalRotation(qr_orthonormalize(self.params), group=self.group)
         return self

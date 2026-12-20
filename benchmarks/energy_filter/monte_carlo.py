@@ -4,11 +4,12 @@ from functools import lru_cache
 from pathlib import Path
 
 import jax
+import jax.numpy as jnp
 import numpy as np
 import pandas as pd
-from scipy.optimize import brentq
 from scipy.special import expit
 
+from gaussianx import solvers
 from gaussianx.experiment import Config, records, run_cli, sweep
 from gaussianx.gaussian.fermions import fock_pair_table
 from gaussianx.lattice import PeriodicLattice
@@ -61,6 +62,10 @@ def blocks(n, g, h, delta, x):
     return tuple(map(np.asarray, (normal, pairing, pairs, amplitudes, times, w)))
 
 
+def _tilt_residual(b, normal, center):
+    return -0.5 * jnp.dot(normal, jnp.tanh(0.5 * b * normal)) - center
+
+
 def start(p, rng, normal, pairing, pairs, amplitudes, kernels, energies):
     # Independent draws tilted toward the requested energy, used ONLY as starts.
     # Include the diagonal energy minimizer if the target is deep in a tail.
@@ -74,11 +79,12 @@ def start(p, rng, normal, pairing, pairs, amplitudes, kernels, energies):
         theta = p.coordinate
     else:
         center = p.coordinate
-
-        def residual(b):
-            return -0.5 * (normal @ np.tanh(b * normal / 2)) - center
-
-        theta = brentq(residual, 0, 100) if residual(100) < 0 else 100
+        if -0.5 * (normal @ np.tanh(50.0 * normal)) < center:
+            theta = solvers.zero(
+                _tilt_residual, 0.0, 100.0, normal, center, xtol=1e-12
+            )[0]
+        else:
+            theta = 100.0
     bits = rng.random((max(64, p.chains), n)) < expit(-theta * normal)
     bits[-1] = normal < 0
     codes = bits[:, pairs[:, 0]] + 2 * bits[:, pairs[:, 1]]

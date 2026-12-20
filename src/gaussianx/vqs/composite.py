@@ -9,7 +9,7 @@ from jax import Array
 
 from copy import replace
 from ..gaussian import bosons, fermions
-from ..geometry.manifolds import _wirtinger_to_euc
+from ..geometry.manifolds import tree_frob_inner, wirtinger_to_euc
 from ..transformations import Transformation, Unitary
 from ._base import _EnergyState, _gradient, _ProjectedFlow, boson_fields, fermion_field
 from .gaussian import BosonGaussian, FermionGaussian
@@ -392,7 +392,7 @@ class ProductGaussian(_ProjectedFlow):
         h_f = fermion_field(grad.fermions)
         b, f = self.bosons, self.fermions
         if real_time:
-            d = bosons._apply_sigma(d, axis=0)
+            d = bosons.apply_sigma(d, axis=0)
             db = bosons.real_time_rhs(b.Gamma_b, h_b)
             df = fermions.real_time_rhs(f.Gamma_f, h_f)
         else:
@@ -469,7 +469,7 @@ class ProductState(_ProjectedFlow):
             tuple(
                 f.riemannian_grad(g)
                 if hasattr(f, "riemannian_grad")
-                else jax.tree.map(_wirtinger_to_euc, f, g)
+                else jax.tree.map(wirtinger_to_euc, f, g)
                 for f, g in zip(self.factors, euc_grad.factors, strict=True)
             )
         )
@@ -609,7 +609,7 @@ class TransformedState[R, U: Transformation](_EnergyState):
 
     def riemannian_grad(self, euc_grad):
         def _euc_default(obj, g):
-            return jax.tree.map(_wirtinger_to_euc, obj, g)
+            return jax.tree.map(wirtinger_to_euc, obj, g)
 
         ref_g = (
             self.reference.riemannian_grad(euc_grad.reference)
@@ -627,22 +627,12 @@ class TransformedState[R, U: Transformation](_EnergyState):
         ref_ip = (
             self.reference.tangent_inner(u.reference, v.reference)
             if hasattr(self.reference, "tangent_inner")
-            else sum(
-                jnp.real(jnp.sum(a.conj() * b))
-                for a, b in zip(
-                    jax.tree.leaves(u.reference), jax.tree.leaves(v.reference), strict=True
-                )
-            )
+            else tree_frob_inner(u.reference, v.reference)
         )
-        u_leaves_u = jax.tree.leaves(u.transformation)
-        u_leaves_v = jax.tree.leaves(v.transformation)
         if hasattr(self.transformation, "tangent_inner"):
             u_ip = self.transformation.tangent_inner(u.transformation, v.transformation)
-        elif u_leaves_u:
-            u_ip = sum(
-                jnp.real(jnp.sum(a.conj() * b))
-                for a, b in zip(u_leaves_u, u_leaves_v, strict=True)
-            )
+        elif jax.tree.leaves(u.transformation):
+            u_ip = tree_frob_inner(u.transformation, v.transformation)
         else:
             u_ip = jnp.asarray(0.0, dtype=ref_ip.dtype)
         return ref_ip + u_ip

@@ -61,7 +61,7 @@ def _classify_ref(ref) -> Literal["slater", "canonical"]:
     )
 
 
-def _scaled_canonical_matrix(V: Array, x: Array, n_occ: int) -> Array:
+def scaled_canonical_matrix(V: Array, x: Array, n_occ: int) -> Array:
     r"""Normalized one-body weight matrix $\tilde{A} = V \mathrm{diag}(e^{-(x + \ln Z_0 / n)}) V^\dagger$ with $Z_0(\tilde{A}) = 1$."""
     log_Z = canonical.canonical_log_partition(x, n_occ)
     shift = log_Z / jnp.asarray(n_occ, dtype=x.dtype)
@@ -69,7 +69,7 @@ def _scaled_canonical_matrix(V: Array, x: Array, n_occ: int) -> Array:
     return (V * w[..., None, :]) @ V.conj().mT
 
 
-def _gather_submatrix_2d(A: Array, row_idx: Array, col_idx: Array) -> Array:
+def gather_submatrix_2d(A: Array, row_idx: Array, col_idx: Array) -> Array:
     """Gather `(..., n, n)` principal/off-diagonal submatrices `A[..., row_idx, col_idx]`."""
     L = A.shape[-1]
     n = row_idx.shape[-1]
@@ -91,7 +91,7 @@ def _gather_columns(V: Array, col_idx: Array) -> Array:
     return jnp.moveaxis(V[:, idx], 0, -2)
 
 
-def _reference_frames(ref, a_dn_idx: Array | None, a_up_idx: Array | None) -> tuple[Array, Array, int]:
+def reference_frames(ref, a_dn_idx: Array | None, a_up_idx: Array | None) -> tuple[Array, Array, int]:
     """Orbital frames of both spins and the site count; a canonical reference needs its eigenlabels."""
     if _classify_ref(ref) == "slater":
         return ref.down, ref.up, int(ref.down.shape[0])
@@ -120,7 +120,7 @@ def _affine_phase(chi_0: Array | None, chi_1: Array | None, occupation: Array, b
     return out
 
 
-def _canonical_minor(
+def canonical_minor(
     V: Array,
     x: Array,
     n_occ: int,
@@ -134,10 +134,10 @@ def _canonical_minor(
     r"""Minor of $\tilde{A}$, or of $R_r \tilde{A} R_c^\dagger$ when `R_rows` and `R_cols` are given; one for an empty sector."""
     if n_occ == 0:
         return jnp.ones(batch, dtype=dtype)
-    A = _scaled_canonical_matrix(V, x, n_occ)
+    A = scaled_canonical_matrix(V, x, n_occ)
     if R_rows is not None:
         A = R_rows @ A @ R_cols.conj().mT
-    return pfaffian.det_smooth(_gather_submatrix_2d(A, rows, cols))
+    return pfaffian.det_smooth(gather_submatrix_2d(A, rows, cols))
 
 
 def _sample_joint(key: Array, ref, n_samples: int | None, draw) -> JointFockSample:
@@ -384,7 +384,7 @@ class SpinControlledRotation(Unitary):
         Supports both pure `SpinSlater` (with `a_dn_idx = a_up_idx = None`) and
         thermal `CanonicalSpinSlater` (conditioned on eigenlabels `a_dn_idx`, `a_up_idx`).
         """
-        W_dn, W_up, L = _reference_frames(ref, a_dn_idx, a_up_idx)
+        W_dn, W_up, L = reference_frames(ref, a_dn_idx, a_up_idx)
 
         d_bits = fock_slater.indices_to_bits(s_dn_idx, L)
         W_up_rot = self.rotated_up_frame(W_up, d_bits)
@@ -438,8 +438,8 @@ class SpinControlledRotation(Unitary):
         )
         base_dt = jnp.result_type(ref.V_dn, ref.V_up, R_s, R_t)
 
-        rho_dn = _canonical_minor(ref.V_dn, ref.x_dn, ref.n_dn, s_dn, t_dn, batch, base_dt)
-        rho_up = _canonical_minor(ref.V_up, ref.x_up, ref.n_up, s_up, t_up, batch, base_dt, R_s, R_t)
+        rho_dn = canonical_minor(ref.V_dn, ref.x_dn, ref.n_dn, s_dn, t_dn, batch, base_dt)
+        rho_up = canonical_minor(ref.V_up, ref.x_up, ref.n_up, s_up, t_up, batch, base_dt, R_s, R_t)
 
         val = rho_dn * rho_up
         if self.has_phase:
@@ -474,7 +474,7 @@ class SpinControlledRotation(Unitary):
             return jnp.ones(batch, dtype=dt)
         if n_up == L:
             return pfaffian.det_smooth(M).astype(dt)
-        A_up = _scaled_canonical_matrix(ref.V_up, ref.x_up, n_up)
+        A_up = scaled_canonical_matrix(ref.V_up, ref.x_up, n_up)
         return canonical.exterior_trace_fourier(A_up @ M, n_up)
 
     def sample_joint(
@@ -908,7 +908,7 @@ class SpinSymmetricControlLayer(Unitary):
         a_up_idx: Array | None = None,
     ) -> Array:
         r"""Exact signed Fock amplitude $\langle s_\downarrow, s_\uparrow | U_{\mathrm{sym}} | a_\downarrow, a_\uparrow \rangle$."""
-        W_dn, W_up, L = _reference_frames(ref, a_dn_idx, a_up_idx)
+        W_dn, W_up, L = reference_frames(ref, a_dn_idx, a_up_idx)
         if L != self.n_sites:
             raise ValueError(f"Reference site count {L} does not match layer n_sites={self.n_sites}.")
 
@@ -959,8 +959,8 @@ class SpinSymmetricControlLayer(Unitary):
         )
         base_dt = jnp.result_type(ref.V_dn, ref.V_up, R_dn_s, R_up_s, R_dn_t, R_up_t)
 
-        rho_dn = _canonical_minor(ref.V_dn, ref.x_dn, ref.n_dn, s_dn, t_dn, batch, base_dt, R_dn_s, R_dn_t)
-        rho_up = _canonical_minor(ref.V_up, ref.x_up, ref.n_up, s_up, t_up, batch, base_dt, R_up_s, R_up_t)
+        rho_dn = canonical_minor(ref.V_dn, ref.x_dn, ref.n_dn, s_dn, t_dn, batch, base_dt, R_dn_s, R_dn_t)
+        rho_up = canonical_minor(ref.V_up, ref.x_up, ref.n_up, s_up, t_up, batch, base_dt, R_up_s, R_up_t)
 
         val = rho_dn * rho_up
         if self.has_phase:

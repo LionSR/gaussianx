@@ -20,6 +20,7 @@ from .terms import (
     fermion_spin_exchange_word,
     local_spin_word,
     product_word,
+    to_operator_sum,
 )
 
 __all__ = [
@@ -53,4 +54,5 @@ __all__ = [
     "local_spin_word",
     "product_word",
     "terms",
+    "to_operator_sum",
 ]

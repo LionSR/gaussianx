@@ -36,7 +36,6 @@ from gaussianx.experiment import read_rows, write_rows
 
 
 DEFAULT_OUTDIR = Path(__file__).resolve().parent
-TEAL = "#1F7A6B"
 
 
 def _build_inv_a_grid(n_grid: int) -> np.ndarray:
@@ -482,7 +481,7 @@ def _plot_figure(
         ax_a2.plot(
             d_eqm["inv_a_n13"],
             np.abs(d_eqm["E_GS_En"]),
-            color=TEAL,
+            color=plotting.TEAL,
             ls="-",
             lw=1.3,
             alpha=0.9,
@@ -511,7 +510,7 @@ def _plot_figure(
             ax_b1.plot([x_i[j_idx], x_i[j_idx + 1]], [d_inst["Z_GS"][j_idx], d_inst["Z_GS"][j_idx + 1]], color=plotting.RUST, ls=":", lw=1.2)
         else:
             ax_b1.plot(x_i, d_inst["Z_GS"], color=plotting.RUST, ls="-", lw=1.6, label=r"GS ($a_B=1.5$)")
-        ax_b1.plot(x_x, d_xover["Z_GS"], color=TEAL, ls="-", lw=1.35, label=r"GS ($a_B=2.7$, smooth)")
+        ax_b1.plot(x_x, d_xover["Z_GS"], color=plotting.TEAL, ls="-", lw=1.35, label=r"GS ($a_B=2.7$, smooth)")
         ax_b1.plot(x_x, d_xover["Z_DE"], color=plotting.BLUE, ls=":", lw=1.15, alpha=0.85, label=r"DE ($a_B=2.7$)")
         ax_b1.axvline(0.0, color=plotting.GRAY, ls=":", lw=0.7, alpha=0.6)
         ax_b1.set_ylim(-0.04, 1.05)
@@ -536,7 +535,7 @@ def _plot_figure(
             )
         else:
             ax_b2.plot(x_i, np.maximum(d_inst["Delta_N_GS"], 1e-3), color=plotting.RUST, ls="-", lw=1.6)
-        ax_b2.plot(x_x, np.maximum(d_xover["Delta_N_GS"], 1e-3), color=TEAL, ls="-", lw=1.35)
+        ax_b2.plot(x_x, np.maximum(d_xover["Delta_N_GS"], 1e-3), color=plotting.TEAL, ls="-", lw=1.35)
         ax_b2.axvline(0.0, color=plotting.GRAY, ls=":", lw=0.7, alpha=0.6)
         ax_b2.set_yscale("log")
         ax_b2.set_ylim(0.5, 1.5e3)
@@ -552,7 +551,7 @@ def _plot_figure(
         ax_c.plot(r_c, p_clu["rho_n0_GS"], color=plotting.RUST, ls="-", lw=1.7, label=r"GS cluster ($a_B=1.5$)")
         ax_c.plot(r_c, p_clu["rho_n0_DE"], color=plotting.BLUE, ls="-.", lw=1.45, label=r"DE trimer ($a_B=1.5$)")
         ax_c.plot(r_c, p_clu["rho_n0_CS"], color=plotting.INK, ls="--", lw=1.15, label=r"CS GPE ($a_B=1.5$)")
-        ax_c.plot(r_x, p_xover["rho_n0_GS"], color=TEAL, ls="-", lw=1.4, label=r"GS crossover ($a_B=2.7$)")
+        ax_c.plot(r_x, p_xover["rho_n0_GS"], color=plotting.TEAL, ls="-", lw=1.4, label=r"GS crossover ($a_B=2.7$)")
         ax_c.plot(r_x, p_xover["rho_n0_DE"], color=plotting.BLUE, ls=":", lw=1.25, label=r"DE crossover ($a_B=2.7$)")
         ax_c.axhline(1.0, color=plotting.GRAY, ls=":", lw=0.75)
         ax_c.set_xscale("log")
@@ -576,7 +575,7 @@ def _plot_figure(
         ax_d1.plot(t_arr[::6], g_1[::6], color=plotting.BLUE, ls="none", marker="o", ms=3.2, label=r"Gauss $T_0\mathcal{M}$ ($|s_1\rangle$)")
         ax_d1.plot(t_arr[::10], c_1[::10], color=plotting.GRAY, ls="none", marker="x", ms=3.5, label=r"Coherent ($|s_1\rangle$)")
         ax_d1.plot(t_arr, ed_2, color=plotting.RUST, ls="-", lw=1.45, label=r"ED $|s_2\rangle \in \mathcal{H}_2$ (pair)")
-        ax_d1.plot(t_arr[::6], g_2[::6], color=TEAL, ls="none", marker="^", ms=3.5, label=r"Gauss $T_0\mathcal{M}$ ($|s_2\rangle$)")
+        ax_d1.plot(t_arr[::6], g_2[::6], color=plotting.TEAL, ls="none", marker="^", ms=3.5, label=r"Gauss $T_0\mathcal{M}$ ($|s_2\rangle$)")
         ax_d1.plot(t_arr, c_2, color=plotting.GRAY, ls="--", lw=1.3, label=r"Coherent ($|s_2\rangle$: $0$ wt)")
         ax_d1.set_ylim(-0.08, 1.46)
         ax_d1.set_yticks([0.0, 0.5, 1.0])
@@ -594,7 +593,7 @@ def _plot_figure(
 
         # Bottom: Pointwise complex amplitude error |A_tan(t) - A_ED(t)| (log scale):
         ax_d2.semilogy(t_arr, err_g1, color=plotting.BLUE, lw=1.1, label=r"Gauss $|s_1\rangle$")
-        ax_d2.semilogy(t_arr, err_g2, color=TEAL, lw=1.1, label=r"Gauss $|s_2\rangle$")
+        ax_d2.semilogy(t_arr, err_g2, color=plotting.TEAL, lw=1.1, label=r"Gauss $|s_2\rangle$")
         ax_d2.semilogy(t_arr, err_c2, color=plotting.RUST, ls="--", lw=1.2, label=r"Coh $|s_2\rangle$ (missed)")
         ax_d2.axhline(1e-11, color=plotting.GRAY, ls=":", lw=0.75)
         ax_d2.set_ylim(1e-16, 4.0)

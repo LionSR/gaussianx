@@ -8,6 +8,7 @@ from jax import Array
 from ..gaussian import fermions
 from ..lattice import PeriodicLattice, open_chain_hopping
 from ..vqs import CanonicalSpinSlater, CollinearGeminals, QuartetGaussian, SpinSlater
+from .terms import OperatorSum, OperatorWord, fermion_quadratic_word
 
 
 class SlaterVariance(NamedTuple):
@@ -205,3 +206,14 @@ class Hubbard(NamedTuple):
         singles = jnp.vdot(v.down, v.down).real + jnp.vdot(v.up, v.up).real
         D = correlations(state.down) * correlations(state.up)
         return SlaterVariance(singles, jnp.sum((D * self.U).T * self.U))
+
+    def to_operator_sum(self) -> OperatorSum:
+        r"""Convert this Hubbard Hamiltonian into a Layer-2 `OperatorSum`."""
+        return OperatorSum(
+            (
+                fermion_quadratic_word(self.hopping, kind="fermion_hopping", sector="fermion"),
+                OperatorWord(kind="hubbard_onsite", sector="fermion", coeff=jnp.asarray(self.U)),
+            ),
+            constant=0.0,
+            sector="fermion",
+        )

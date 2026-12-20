@@ -397,6 +397,18 @@ def test_runs_and_records_aggregation(tmp_path: Path):
     subset_rows = records(created[:2])
     assert len(subset_rows) == 2
 
+    # Unfinished runs (config.json written without metrics.json) are excluded by r.complete,
+    # and tighter solver tolerances hash to a distinct run rather than reusing a coarser run.
+    unfinished_cfg = SweepConfig(N=4, J=0.5, solver=CayleyBB(dt=0.2, tol=1e-10))
+    unfinished = Run.of(unfinished_cfg, root=tmp_path)
+    unfinished.record(unfinished_cfg)
+    assert unfinished.exists and not unfinished.complete
+    assert unfinished.id != created[0].id
+    assert len(list(runs(tmp_path))) == 4
+    complete_rows = records(r for r in runs(tmp_path) if r.complete)
+    assert len(complete_rows) == 3
+    assert all("energy" in row for row in complete_rows)
+
 
 
 def test_sweep_shards_partition_cache_force_and_deduplicate(tmp_path: Path):

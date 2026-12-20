@@ -47,7 +47,9 @@ import numpy as np
 from jax import Array
 
 from .. import minimizers
+from ..geometry.manifolds import polar_retract
 from ..geometry.tangent import symmetric_function
+from ..observable import spectra
 from ..quadrature import QuadratureGrid, parity_bases
 
 
@@ -181,6 +183,21 @@ def _radial_modes(m: int, n: int, R_max: float, rho: np.ndarray) -> tuple[np.nda
     return k, math.sqrt(2.0) / (R_max * np.abs(jv(m + 1, zeros))) * jv(m, np.outer(rho, k))
 
 
+def _polar_orth_np(W: np.ndarray) -> np.ndarray:
+    """Nearest matrix with orthonormal columns via Layer-0 `polar_retract` in float64."""
+    with jax.enable_x64():
+        return np.asarray(polar_retract(jnp.asarray(W, dtype=jnp.float64)), dtype=np.float64)
+
+
+def _axial_fourier_grid(nz_half: int, dz: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    r"""Return `(z_full, kz, Fz)` for the symmetric $2 N_{z,\mathrm{half}}$-point axial midpoint grid."""
+    nz = 2 * nz_half
+    z_full = (np.arange(nz, dtype=np.float64) - nz_half + 0.5) * dz
+    kz = 2.0 * math.pi * np.fft.fftfreq(nz, d=dz)
+    Fz = np.exp(-1j * np.outer(kz, z_full)) / math.sqrt(nz)
+    return z_full, kz, Fz
+
+
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, eq=False)
 class CylindricalDipolarGrid:
@@ -262,8 +279,7 @@ class CylindricalDipolarGrid:
             * jv(0, np.outer(alpha0, alpha0) / S0)
             / (S0 * np.outer(np.abs(J1_0), np.abs(J1_0)))
         )
-        u_s, _, vt_s = np.linalg.svd(0.5 * (T0_raw + T0_raw.T))
-        T0 = u_s @ vt_s
+        T0 = _polar_orth_np(0.5 * (T0_raw + T0_raw.T))
         eval_r0 = (math.sqrt(2.0) / (rmax * np.abs(J1_0))) @ T0.T
 
         K_rho_list = []
@@ -273,18 +289,14 @@ class CylindricalDipolarGrid:
                 B_orth = T0
             else:
                 kr_m, phi_mat = _radial_modes(m, nr, rmax, rho)
-                B = np.sqrt(w_r)[:, None] * phi_mat
-                um, _, vtm = np.linalg.svd(B)
-                B_orth = um @ vtm
+                B_orth = _polar_orth_np(np.sqrt(w_r)[:, None] * phi_mat)
             Km = B_orth @ np.diag(0.5 * (kr_m ** 2)) @ B_orth.T
             K_rho_list.append(0.5 * (Km + Km.T))
 
         nz = 2 * nzh
         dz = 2.0 * zmax / nz
-        z_full = (np.arange(nz, dtype=np.float64) - nzh + 0.5) * dz
+        z_full, kz_d, Fz = _axial_fourier_grid(nzh, dz)
         z_pos = z_full[nzh:]
-        kz_d = 2.0 * math.pi * np.fft.fftfreq(nz, d=dz)
-        Fz = np.exp(-1j * np.outer(kz_d, z_full)) / math.sqrt(nz)
         K_z_full = (Fz.conj().T @ np.diag(0.5 * (kz_d ** 2)) @ Fz).real
         K_z_full = 0.5 * (K_z_full + K_z_full.T)
 
@@ -361,9 +373,7 @@ class CylindricalDipolarGrid:
         r"""Spectral Fourier evaluation matrices `(E_even, E_odd)` mapping parity DVR `(Nz_half,)` to $f(z)$."""
         z_arr = np.asarray(z_eval, dtype=np.float64)
         nz = 2 * self.Nz_half
-        z_full = (np.arange(nz, dtype=np.float64) - self.Nz_half + 0.5) * self.dz
-        kz = 2.0 * math.pi * np.fft.fftfreq(nz, d=self.dz)
-        Fz = np.exp(-1j * np.outer(kz, z_full)) / math.sqrt(nz)
+        _, kz, Fz = _axial_fourier_grid(self.Nz_half, self.dz)
         # Continuous reconstruction: f(z) = (1 / sqrt(nz * dz)) sum_k exp(i kz z) (Fz @ f_dvr)[k]
         rec = (np.exp(1j * np.outer(z_arr, kz)) @ Fz).real / math.sqrt(nz * self.dz)
         P_even, P_odd = parity_bases(nz)
@@ -931,8 +941,7 @@ def dipolar_observables(
         rho_np = np.asarray(grid.rho, dtype=np.float64)
         for m in range(1, grid.m_max + 1):
             _, phi_grid = _radial_modes(m, grid.Nr, grid.R_max, rho_np)
-            um, _, vtm = np.linalg.svd(np.sqrt(w_r_np)[:, None] * phi_grid)
-            B_orth = um @ vtm
+            B_orth = _polar_orth_np(np.sqrt(w_r_np)[:, None] * phi_grid)
             _, phi_eval = _radial_modes(m, grid.Nr, grid.R_max, r_dense)
             Erm = phi_eval @ B_orth.T
             Gem_4d = Ge_np[m].reshape(grid.Nr, grid.Nz_half, grid.Nr, grid.Nz_half)
@@ -957,18 +966,14 @@ def dipolar_observables(
 
     # 1/e^2 radial and axial widths (linear interpolation where total density drops to n_peak / e^2)
     def _width_e2(coords: np.ndarray, prof: np.ndarray) -> float:
-        target = float(np.max(prof)) * math.exp(-2.0)
         idx_max = int(np.argmax(prof))
-        tail = prof[idx_max:]
-        below = np.where(tail <= target)[0]
-        if below.size == 0:
-            return float(coords[-1])
-        k = int(below[0]) + idx_max
-        if k == 0:
-            return float(coords[0])
-        y0, y1 = float(prof[k - 1]), float(prof[k])
-        t = (target - y0) / (y1 - y0) if abs(y1 - y0) > 1e-30 else 0.0
-        return float(coords[k - 1] + np.clip(t, 0.0, 1.0) * (coords[k] - coords[k - 1]))
+        peak = float(prof[idx_max])
+        if peak <= 0.0:
+            return float(coords[idx_max])
+        w = spectra.first_downward_zero(
+            coords[idx_max:], prof[idx_max:] / peak, level=math.exp(-2.0)
+        )
+        return float(coords[-1]) if math.isnan(w) else w
 
     # Compute widths on the dense default grid when custom profiles were passed
     if r_profile is not None:
@@ -1158,6 +1163,85 @@ def egpe_energy_and_mu(
     return E_tot, mu
 
 
+def _egpe_normalized_energy(
+    phi_raw: Array,
+    grid: CylindricalDipolarGrid,
+    N_atoms: Array,
+    g0: Array,
+    c_dd: Array,
+    gamma_qf: Array,
+) -> Array:
+    phi = phi_raw * jnp.sqrt(N_atoms / jnp.maximum(jnp.dot(phi_raw, phi_raw), 1e-30))
+    return egpe_energy_and_mu(grid, phi, g0, c_dd, gamma_qf)[0]
+
+
+@partial(jax.jit, static_argnames=("gtol", "max_steps", "memory"))
+def _solve_egpe_jit(
+    grid: CylindricalDipolarGrid,
+    phi0: Array,
+    N_atoms: Array,
+    g0: Array,
+    c_dd: Array,
+    gamma_qf: Array,
+    *,
+    gtol: float = 1e-6,
+    max_steps: int = 500,
+    memory: int = 15,
+) -> tuple[minimizers.SolveResult, Array]:
+    sol = minimizers.lbfgs(
+        _egpe_normalized_energy,
+        phi0,
+        grid,
+        N_atoms,
+        g0,
+        c_dd,
+        gamma_qf,
+        gtol=gtol,
+        max_steps=max_steps,
+        memory=memory,
+    )
+    phi = sol.value * jnp.sqrt(N_atoms / jnp.maximum(jnp.dot(sol.value, sol.value), 1e-30))
+    return sol, phi
+
+
+def solve_egpe(
+    grid: CylindricalDipolarGrid,
+    N_atoms: float | Array,
+    g0: float | Array,
+    c_dd: float | Array,
+    gamma_qf: float | Array,
+    *,
+    phi_init: Array | None = None,
+    sigma_r: float = 0.45,
+    sigma_z: float = 4.0,
+    gtol: float = 1e-6,
+    max_steps: int = 500,
+    memory: int = 15,
+) -> tuple[minimizers.SolveResult, Array]:
+    r"""Minimize the cylindrical extended Gross–Pitaevskii energy $E_{\mathrm{eGPE}}[\phi]$ at fixed atom number $N$.
+
+    Compiles a single reusable `minimizers.lbfgs` kernel per grid shape and returns
+    `(sol, phi)` where `phi` is normalized to $\sum_i \phi_i^2 = N$.
+    """
+    if phi_init is None:
+        phi0 = initial_gst_state(
+            grid, float(N_atoms), fc_init=1.0, sigma_r=sigma_r, sigma_z=sigma_z
+        ).phi
+    else:
+        phi0 = jnp.asarray(phi_init, dtype=jnp.float64)
+    return _solve_egpe_jit(
+        grid,
+        phi0,
+        jnp.asarray(N_atoms, dtype=jnp.float64),
+        jnp.asarray(g0, dtype=jnp.float64),
+        jnp.asarray(c_dd, dtype=jnp.float64),
+        jnp.asarray(gamma_qf, dtype=jnp.float64),
+        gtol=float(gtol),
+        max_steps=int(max_steps),
+        memory=int(memory),
+    )
+
+
 def solve_squeezed_coherent_gpe(
     grid: CylindricalDipolarGrid,
     N_atoms: float,
@@ -1250,6 +1334,7 @@ __all__ = [
     "pack_gst_state",
     "particle_number_distribution",
     "solve_dipolar_gst",
+    "solve_egpe",
     "solve_squeezed_coherent_gpe",
     "unpack_gst_state",
 ]

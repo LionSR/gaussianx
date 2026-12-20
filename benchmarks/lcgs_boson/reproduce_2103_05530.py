@@ -22,7 +22,6 @@ Run higher-statistics / finer-grid sweep (--cluster):
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
 import json
 import math
 from pathlib import Path
@@ -30,7 +29,6 @@ import time
 
 import jax
 import jax.numpy as jnp
-import matplotlib as mpl
 import matplotlib.patches as mpatches
 import matplotlib.pyplot as plt
 import numpy as np
@@ -38,6 +36,7 @@ import qutip
 from scipy.linalg import expm
 from scipy.special import comb
 
+from gaussianx import plotting
 from gaussianx.experiment import read_arrays, write_arrays
 from gaussianx.gaussian import wigner as gx_wigner
 from gaussianx.plotting import savefig
@@ -83,36 +82,6 @@ DIMS = {
     "fig16_tgate_magic_sweep": {"dbs": ("dbs",), **{name: ("dbs",) for name in _PAULI_STATS}},
     "fig17_tgate_loss": {"losses": ("losses",), **{name: ("losses",) for name in _PAULI_STATS}},
 }
-
-
-# ---------------------------------------------------------------------------
-# Plotting style matching arXiv:2103.05530
-# ---------------------------------------------------------------------------
-
-
-@contextmanager
-def paper_style():
-    rc = {
-        "font.family": "DejaVu Sans",
-        "font.size": 10,
-        "mathtext.fontset": "dejavusans",
-        "axes.titlesize": 11,
-        "axes.labelsize": 10.5,
-        "xtick.labelsize": 9.5,
-        "ytick.labelsize": 9.5,
-        "legend.fontsize": 9.0,
-        "axes.spines.top": True,
-        "axes.spines.right": True,
-        "axes.linewidth": 0.85,
-        "xtick.major.width": 0.85,
-        "ytick.major.width": 0.85,
-        "pdf.fonttype": 42,
-        "savefig.dpi": 300,
-        "savefig.bbox": "tight",
-        "savefig.pad_inches": 0.08,
-    }
-    with mpl.rc_context(rc):
-        yield
 
 
 # ---------------------------------------------------------------------------
@@ -657,8 +626,9 @@ def run_fig5(force: bool = False):
         data = {"rs": rs, **infid, "F_n1_r01_overlap_check": np.array(F_overlap)}
         write_arrays(cache, data, DIMS["fig5_fock_infidelity"])
 
-    with paper_style():
+    with plotting.style():
         fig, ax = plt.subplots(figsize=(5.2, 4.2))
+        plotting.box_spines(ax)
         ax.loglog(data["rs"], data["n1"], "+", color="#1f77b4", ms=8.5, mew=1.4, label=r"$n=1$")
         ax.loglog(data["rs"], data["n2"], "x", color="#ff7f0e", ms=7.0, mew=1.4, label=r"$n=2$")
         ax.loglog(data["rs"], data["n3"], ".", color="#2ca02c", ms=7.0, label=r"$n=3$")
@@ -723,8 +693,12 @@ def run_fig7(force: bool = False):
         data = out
         write_arrays(cache, data, DIMS["fig7_cat_bs_fock50"])
 
-    with paper_style():
-        fig, axes = plt.subplots(2, 3, figsize=(11.2, 6.8), gridspec_kw={"wspace": 0.24, "hspace": 0.22})
+    with plotting.style():
+        fig, axes = plt.subplots(
+            2, 3, figsize=(11.2, 6.8), constrained_layout=False, gridspec_kw={"wspace": 0.24, "hspace": 0.22}
+        )
+        for ax in np.ravel(axes):
+            plotting.box_spines(ax)
         p_grid = data["p_grid"]
         for col, alpha in enumerate(alphas):
             q_grid = data[f"q_{col}"]
@@ -831,8 +805,10 @@ def run_fig8(force: bool = False):
         write_arrays(cache, data, DIMS["fig8_gkp_teleport_fock50"])
 
     vmax = float(np.max(np.abs(data["W_lcg"])))
-    with paper_style():
-        fig, axes = plt.subplots(2, 1, figsize=(5.4, 8.8), gridspec_kw={"hspace": 0.14})
+    with plotting.style():
+        fig, axes = plt.subplots(2, 1, figsize=(5.4, 8.8), constrained_layout=False, gridspec_kw={"hspace": 0.14})
+        for ax in axes:
+            plotting.box_spines(ax)
         u = data["grid_u"]
         im_top = axes[0].imshow(
             data["W_fock"],
@@ -890,8 +866,10 @@ def run_fig9(force: bool = False):
         write_arrays(cache, data, DIMS["fig9_wigner_states"])
 
     vmax = 1.0 / math.pi
-    with paper_style():
-        fig, axes = plt.subplots(1, 3, figsize=(11.5, 3.65), gridspec_kw={"wspace": 0.15})
+    with plotting.style():
+        fig, axes = plt.subplots(1, 3, figsize=(11.5, 3.65), constrained_layout=False, gridspec_kw={"wspace": 0.15})
+        for ax in axes:
+            plotting.box_spines(ax)
         g = data["grid"]
         panels = [
             (data["W_gkp"], r"(a) $|0^\epsilon\rangle_{GKP}$, $\epsilon = 0.1$ (10 dB)"),
@@ -965,8 +943,12 @@ def run_fig10(force: bool = False):
         }
         write_arrays(cache, data, DIMS["fig10_homodyne_sampling"])
 
-    with paper_style():
-        fig, axes = plt.subplots(2, 2, figsize=(9.6, 8.0), gridspec_kw={"wspace": 0.22, "hspace": 0.52})
+    with plotting.style():
+        fig, axes = plt.subplots(
+            2, 2, figsize=(9.6, 8.0), constrained_layout=False, gridspec_kw={"wspace": 0.22, "hspace": 0.52}
+        )
+        for ax in np.ravel(axes):
+            plotting.box_spines(ax)
         xs = data["xs"]
         # Top row: Cat
         axes[0, 0].hist(data["cat_q_samp"], bins=100, range=(-6, 6), density=True, color="#6495ED", label="Samples")
@@ -1052,8 +1034,10 @@ def run_fig11(force: bool = False):
         write_arrays(cache, data, DIMS["fig11_mb_squeezing"])
 
     lims = [1.7, 5.5, 11.3]
-    with paper_style():
-        fig, axes = plt.subplots(1, 3, figsize=(11.2, 4.15), gridspec_kw={"wspace": 0.28})
+    with plotting.style():
+        fig, axes = plt.subplots(1, 3, figsize=(11.2, 4.15), constrained_layout=False, gridspec_kw={"wspace": 0.28})
+        for ax in axes:
+            plotting.box_spines(ax)
         for idx, (ax, r_t, lim) in enumerate(zip(axes, r_targets, lims)):
             S_id = data[f"S_id_{idx}"]
             S_avg = data[f"S_avg_{idx}"]
@@ -1201,8 +1185,10 @@ def run_fig12_fig13_table1(force: bool = False):
 
     # Plot Fig. 12 (1x4 Wigner grid)
     vmax = 1.0 / math.pi
-    with paper_style():
-        fig, axes = plt.subplots(1, 4, figsize=(13.2, 3.35), gridspec_kw={"wspace": 0.16})
+    with plotting.style():
+        fig, axes = plt.subplots(1, 4, figsize=(13.2, 3.35), constrained_layout=False, gridspec_kw={"wspace": 0.16})
+        for ax in axes:
+            plotting.box_spines(ax)
         u = data["grid_u"]
         titles = [
             r"(a) $|+i^\epsilon\rangle_{gkp}$, $\epsilon=0.1$ (10 dB)",
@@ -1231,8 +1217,10 @@ def run_fig12_fig13_table1(force: bool = False):
         plt.close(fig)
 
     # Plot Fig. 13 (2x1 stacked marginals along q-p and q+p)
-    with paper_style():
-        fig, axes = plt.subplots(2, 1, figsize=(6.2, 8.2), gridspec_kw={"hspace": 0.25})
+    with plotting.style():
+        fig, axes = plt.subplots(2, 1, figsize=(6.2, 8.2), constrained_layout=False, gridspec_kw={"hspace": 0.25})
+        for ax in axes:
+            plotting.box_spines(ax)
         um = data["u_marg"]
         styles = [
             ("a", "#6495ED", "-", r"$|+i^\epsilon\rangle_{gkp}$, $\epsilon=0.1$"),
@@ -1354,8 +1342,10 @@ def run_fig14(force: bool = False, cluster: bool = False):
         write_arrays(cache, data, DIMS["fig14_gkp_teleport_contours"])
         print(f"  Fig. 14 computed in {time.perf_counter() - t0:.2f}s")
 
-    with paper_style():
-        fig, axes = plt.subplots(3, 1, figsize=(6.2, 12.6), gridspec_kw={"hspace": 0.28})
+    with plotting.style():
+        fig, axes = plt.subplots(3, 1, figsize=(6.2, 12.6), constrained_layout=False, gridspec_kw={"hspace": 0.28})
+        for ax in axes:
+            plotting.box_spines(ax)
         L, S = np.meshgrid(data["losses"], data["sq_dbs"])
 
         # Panel (a): Mean P(X=0)
@@ -1435,8 +1425,10 @@ def run_fig15(force: bool = False):
         write_arrays(cache, data, DIMS["fig15_tgate_wigner"])
 
     vmax = float(np.max(np.abs(data["W_a"])))
-    with paper_style():
-        fig, axes = plt.subplots(1, 3, figsize=(11.5, 3.7), gridspec_kw={"wspace": 0.16})
+    with plotting.style():
+        fig, axes = plt.subplots(1, 3, figsize=(11.5, 3.7), constrained_layout=False, gridspec_kw={"wspace": 0.16})
+        for ax in axes:
+            plotting.box_spines(ax)
         u = data["grid_u"]
         panels = [
             (data["W_a"], r"(a) $|M^\epsilon\rangle_{gkp}$, $\epsilon = 0.1$ (10 dB)"),
@@ -1474,8 +1466,9 @@ def run_fig15(force: bool = False):
 
 
 def _plot_tgate_pauli(x_vals, data, xlabel, xlim, out_pdf, *, xticks=None):
-    with paper_style():
+    with plotting.style():
         fig, ax = plt.subplots(figsize=(6.4, 4.35))
+        plotting.box_spines(ax)
         ax.axhline(math.cos(math.pi / 8.0) ** 2, color="#d62728", ls="--", lw=1.7, label=r"$\cos^2\frac{\pi}{8}$")
         ax.axhline(0.5, color="#2e8b57", ls="--", lw=1.7, label=r"$\frac{1}{2}$")
         ax.axhline(math.sin(math.pi / 8.0) ** 2, color="#6495ED", ls="--", lw=1.7, label=r"$\sin^2\frac{\pi}{8}$")

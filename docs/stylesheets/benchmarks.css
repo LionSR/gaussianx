@@ -96,9 +96,11 @@
   color: var(--muted);
   font-size: var(--sl-text-xs);
 }
-.fig-scores small {
+.fig-scores small,
+.fig-fit-count {
   display: block;
 }
+.fig-fit-count,
 .fig-error,
 .fig-common {
   white-space: nowrap;
@@ -120,7 +122,7 @@
   container-type: inline-size;
 
   & :is(td, th) {
-    padding: 0.4rem clamp(0.25rem, 0.85cqi, 0.65rem);
+    padding: 0.4rem clamp(0.19rem, 0.61cqi, 0.65rem);
     font-variant-numeric: tabular-nums;
     vertical-align: baseline;
   }
@@ -131,6 +133,10 @@
   }
   & th[scope="row"] {
     text-align: start;
+  }
+  & th,
+  & .fig-observable {
+    overflow-wrap: normal;
   }
   & .fig-observable {
     text-align: inherit;
@@ -146,7 +152,7 @@
 .fig-reading > .bench-tag + p {
   display: inline;
 }
-@container (width < 38rem) {
+@container (width < 39rem) {
   .fig-scores .table-data {
     & :is(thead, tbody, tr, td, th, small) {
       margin-block: 0;

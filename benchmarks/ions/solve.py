@@ -132,6 +132,31 @@ def solve(
     return _solution(H, found, reference)
 
 
+def solve_checkpointed(run, H, chart, *, gtol=1e-8, maxiter=20000, chunk=500, each=None) -> tuple[Solution, bool]:
+    """`solve` for a Slater chart in pieces of `chunk` steps, checkpointed in the experiment `run`.
+
+    The L-BFGS state, curvature pairs included, is saved after every piece
+    (`Run.checkpointed`), so a stopped process continues the same iteration.
+    `each(result)` is called after every piece, for a trace. Returns the
+    solution and whether the last line search found no step.
+    """
+    args = (H, None, 0.0, 0.0)
+
+    def piece(x0, total):
+        return minimizers.lbfgs(_objective, x0, *args, gtol=gtol, max_steps=total, memory=30, keep_state=True)
+
+    def advance(found):
+        found = piece(found.aux["state"], min(maxiter, int(found.steps) + chunk))
+        if each is not None:
+            each(found)
+        return found
+
+    found = run.checkpointed(
+        piece(chart, 0), advance, lambda r: r.converged | ~r.aux["state"].active | (r.steps >= maxiter)
+    )
+    return _solution(H, found, None), not bool(found.aux["state"].active)
+
+
 def solve_batch(H, charts, *, gtol=1e-8, maxiter=20000) -> list[Solution]:
     """Slater starts of one shape as a single vmapped loop, for an accelerator.
 
