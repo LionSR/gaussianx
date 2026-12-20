@@ -266,7 +266,7 @@ runs:
     compare: Repeat the bias and pulse scans. Compare the traces at the published phonon couplings.
     result:
       outcome: partial
-      evidence: https://github.com/LionSR/gaussianx/pull/219
+      evidence: https://github.com/LionSR/gaussianx/pull/360
       finding: >-
         Figs. 7–11 were rerun at the published 100 sites per lead. Fig. 8 matches the published traces (double
         occupation I_min = -4.55e-3, n_d dips to 1.8558; Kondo I in [-0.0205, 0.0116], n_d(0) = 1.017). Fig. 9(a)
