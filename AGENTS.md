@@ -15,7 +15,7 @@ Packages form a five-layer directed acyclic graph verified by AST inspection in 
 | Layer 2 (operators and contractions) | `operator` (`terms`, `contraction`, analytic Hamiltonians, `fock_hubbard`) | Layers 0–2. |
 | Layer 3 (solvers, drivers, exact Fock, observables) | `solvers`, `minimizers/` (`lbfgs`, `riemannian`, `lcgs`), `driver/`, `fock/` (`spaces`, `compile`, `lift`, `solve`), `observable/`, `plotting` | Layers 0–3. `driver` must never import `fock`, `observable`, `models`, `tn`, or `ed`; `fock` must never import `driver`, `observable`, `models`, `tn`, or `ed`; `observable` must never import `models`, `tn`, or `ed`. |
 | Layer 4 (specialized models and workflows) | `models.*` (including `models/ising.py`), `experiment/` | Layers 0–4. |
-| Optional leaf adapters | `tn/` (`[tn]` Quimb), `ed/` (`[ed]` NetKet, `[quspin]` QuSpin) | Explicit import only; zero imports from core `gaussianx`. `tn` must never import `driver`, `models`, `observable`, or `ed`; `ed` must never import `driver`, `observable`, `models`, or `tn`. |
+| Optional leaf adapters | `tn/` (`[tn]` Quimb), `ed/` (`[quspin]` QuSpin) | Explicit import only; zero imports from core `gaussianx`. `tn` must never import `driver`, `models`, `observable`, or `ed`; `ed` must never import `driver`, `observable`, `models`, or `tn`. |
 
 Directory roles:
 
@@ -91,7 +91,7 @@ Use plain titles in the README, guides, tutorials and figures. Name the subject 
 
 ### Figures (`gaussianx.plotting`)
 
-- Wrap Matplotlib calls in `with ng.plotting.style():`, use `ng.plotting.signed_colors()` for signed fields, and export timestamp-free PDFs with `ng.plotting.savepdf(fig, path)`.
+- Wrap Matplotlib calls in `with ng.plotting.style():`, use `ng.plotting.signed_colors()` for signed fields, and export every figure with `ng.plotting.savefig(fig, path, webp=...)`, which writes a timestamp-free PDF and, when `webp` is given, the WebP asset for the docs. Do not call `fig.savefig` or `render_webp` directly for a PDF or WebP figure.
 - Render every new or modified PDF to PNG (`pdftoppm -png -r 150`) and visually inspect legends, insets, axis limits, labels, and overlaps before committing.
 
 ### Experiments and HPC sweeps (`gaussianx.experiment`)
@@ -106,7 +106,7 @@ Use plain titles in the README, guides, tutorials and figures. Name the subject 
 - **Time a small instance before scaling a stage.** Check that the kernel compiles once, is batched with `jax.vmap` / `jax.lax.scan` over trajectories, parameter points, and random starts, and neither loops in Python nor recompiles per parameter point. Fix the code before requesting more cores.
 - **Share compiled programs between processes.** When many processes run the same program, set `JAX_COMPILATION_CACHE_DIR` to a common directory: each process still traces, but only the first one compiles.
 - **Put general speedups in the library.** A faster kernel, a better algorithm, or a compile-once batched evaluation belongs in `src/gaussianx/` at the lowest layer where it is reusable, extends an existing primitive instead of duplicating it, and comes with a test. Only per-figure choices (job splitting, grids, sample counts) stay in the benchmark script; do not add a fast path that serves a single figure.
-- **Declare a scan once.** A benchmark states its `Config` and its grid of configs once, and `gaussianx.experiment.sweep(grid, compute)` is its only scan loop: every point is stored under its identity digest and never computed twice, so the script needs no stage cache, per-point checkpoint file, worker pool, or `--force` logic of its own. `shard=(i, n)` selects the points whose digest is `i` modulo `n`, so task `i` of a Slurm job array runs `script.py --shard $SLURM_ARRAY_TASK_ID n` into a shared run root, and the same script runs unchanged on a laptop or a GPU. On one node, `workers=k` splits the shard over `k` spawned single-thread processes in place of a hand-written process pool. Cost-only knobs (batch size, workers, checkpoint cadence) go in `Resources`; tables come from `table(runs)` / `records(runs)`, not from hand-written merge code.
+- **Declare a scan once.** A benchmark states its `Config` and its grid of configs once, and `gaussianx.experiment.sweep(grid, compute)` is its only scan loop: every point is stored under its identity digest and never computed twice, so the script needs no stage cache, per-point checkpoint file, worker pool, or `--force` logic of its own. `shard=(i, n)` selects the points whose digest is `i` modulo `n`, so task `i` of a Slurm job array runs `script.py --shard $SLURM_ARRAY_TASK_ID n` into a shared run root, and the same script runs unchanged on a laptop or a GPU. On one node, `workers=k` splits the shard over `k` spawned single-thread processes in place of a hand-written process pool. A long solve or evolution inside one point runs in chunks through `Run.checkpointed(init, advance, finished)`, which saves after each chunk and resumes bit for bit (`minimizers.lbfgs(..., keep_state=True)` carries the L-BFGS memory across chunks); a script writes no checkpoint format or resume flag of its own. Cost-only knobs (batch size, workers, checkpoint cadence) go in `Resources`; tables come from `records(runs)`, not from hand-written merge code.
 - **Match the job layout to the kernel.** `benchmarks/methods/cores.py` times generic kernels as threads, as separate processes, and as `jax.shard_map` devices. Measured on 48- and 72-core x86 nodes and V100/P100 GPUs with JAX 0.12 (December 2026): threads speed up large dense matmul (up to 25×) and matrix-free contractions (5–7×), dense `eigh` by at most 3.5×, and batched small kernels, scans, and Lanczos not at all; a node full of independent single-thread processes runs batched small kernels at 65–99% efficiency but memory-bound kernels at 16–45%; `shard_map` scales over GPUs (1.76× on two) and gives nothing over CPU devices for a single kernel, but independent minimizations split by `minimizers.over_starts` across forced host devices ran 7× faster on 8 of them. A sweep of small problems therefore takes one single-thread process per shard, and large dense kernels take a few threaded workers or a GPU.
 - **Report measurements.** Give wall time before and after a code change on the same instance, and the agreement of the results to roundoff.
 - **Run long computations as batch jobs.** Anything beyond about a minute of wall time (benchmark stages, sweeps, exact diagonalization, slow test runs) goes to a cluster through the scheduler, never to a workstation or a login node. Job scripts and cluster paths stay out of the repository.
@@ -128,13 +128,13 @@ uvx ruff check src test examples benchmarks
 #    nightly run execute the full suite (`pytest -q`).
 .venv/bin/python -m pytest -q -m "not slow"
 
-# 4. Adapters to quimb, NetKet and QuSpin, after a change to `tn/` or `ed/`
-#    (needs the `tn`, `ed` and `quspin` extras; CI runs these nightly, not on pull requests).
+# 4. Adapters to quimb and QuSpin, after a change to `tn/` or `ed/`
+#    (needs the `tn` and `quspin` extras; CI runs these nightly, not on pull requests).
 .venv/bin/python -m pytest -q test/tn test/ed
 
 # 5. Documentation: benchmark records, diagrams and site, as in the Docs workflow
 #    (needs the `docs` extra; the browser checks are in docs/scripts/README.md).
-.venv/bin/python -m unittest discover -s docs/scripts -p 'test_benchmark*.py'
+.venv/bin/python -m pytest -q docs/scripts
 .venv/bin/python docs/scripts/benchmark_pages.py --check
 .venv/bin/python docs/scripts/render_diagrams.py --check
 .venv/bin/mkdocs build --strict -d /tmp/gaussianx-docs-check
@@ -156,5 +156,5 @@ At the end of every major wave of new models or benchmarks, run a structured cle
 ## 7. Project scope and migration history
 
 - Neural tensor networks (`FeedforwardTNS`) and Rényi VMC live in separate repositories. Cross-benchmarks compare matched Hamiltonians, boundary conditions, units, and observables without adding a runtime dependency.
-- Optional tensor-network and external exact-diagonalization adapters (`gaussianx.tn` via `gaussianx[tn]`, `gaussianx.ed` via `gaussianx[ed]` / `gaussianx[quspin]`) must remain optional extras with deferred third-party imports and zero top-level imports in the core package.
+- Optional tensor-network and external exact-diagonalization adapters (`gaussianx.tn` via `gaussianx[tn]`, `gaussianx.ed` via `gaussianx[quspin]`) must remain optional extras with deferred third-party imports and zero top-level imports in the core package.
 - The distribution name is `gaussianx`, imported as `gaussianx`. The table in [section 1](#1-package-layering-and-directory-boundaries) names the packages; the [API reference](https://sirui-lu.com/gaussianx/reference/gaussianx/) lists every module.

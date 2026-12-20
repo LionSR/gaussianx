@@ -65,7 +65,7 @@ from ..results import SolveResult
 from ..vqs.gaussian import BosonGaussian
 from .mpo_builder import _require_quimb, build_mpo, product_state_mps
 from .observables import (
-    extract_mps_arrays,
+    MPSTransfer,
     mps_entanglement_entropy,
     mps_expect_local,
     mps_expect_mpo,
@@ -414,27 +414,8 @@ def pullback_spin_hamiltonian_mpo(
 
 
 # ---------------------------------------------------------------------------
-# Fast O(N^2 chi^3) canonical MPS contractions for dressed spin moments & TDVP forces
+# Dressed spin moments and TDVP forces from `MPSTransfer`
 # ---------------------------------------------------------------------------
-
-
-def _apply_local_2x2(op: np.ndarray, A: np.ndarray) -> np.ndarray:
-    """Apply `(2, 2)` matrix `op` to physical axis 1 of `(chi_L, 2, chi_R)`."""
-    return np.einsum("ij,ljr->lir", op, A)
-
-
-def _left_step(E: np.ndarray, A: np.ndarray, op: np.ndarray | None) -> np.ndarray:
-    B = A if op is None else _apply_local_2x2(op, A)
-    chi_L, d, chi_R = A.shape
-    EB = (E @ B.reshape(chi_L, d * chi_R)).reshape(chi_L * d, chi_R)
-    return A.reshape(chi_L * d, chi_R).conj().T @ EB
-
-
-def _right_step(R: np.ndarray, A: np.ndarray, op: np.ndarray | None) -> np.ndarray:
-    B = A if op is None else _apply_local_2x2(op, A)
-    chi_L, d, chi_R = A.shape
-    BR = (B.reshape(chi_L * d, chi_R) @ R.T).reshape(chi_L, d * chi_R)
-    return A.reshape(chi_L, d * chi_R).conj() @ BR.T
 
 
 def _mps_spin_moments_and_phase_corrs(
@@ -452,69 +433,37 @@ def _mps_spin_moments_and_phase_corrs(
     o_exp : `(N,)` complex array, $\langle O_j \rangle_s$ with $O_j = \frac{1}{2} P_j(\sigma_j^z - i\sigma_j^y)$.
     o_sx_exp : `(N, N)` complex array (or `None` when `need_Y=False`),
         $\langle O_j \sigma_k^x \rangle_s$ for $k \ne j$ (diagonal set to `0`).
+
+    With a nonzero skew phase $\omega$, $P_j = \prod_{k \ne j} e^{i \omega_{jk} \sigma_k^x / 2}$
+    is the background of one `MPSTransfer` per $j$.
     """
     N = int(mps.L)
-    mx = np.real(np.asarray(mps_expect_local(mps, _SX_REAL))).astype(np.float64)
-    Sxx = np.real(
-        np.asarray(
-            mps_expect_two_site(mps, _SX_REAL, _SX_REAL, diag_op=np.ones(2, dtype=np.float64))
-        )
-    ).astype(np.float64)
-    Sxx = 0.5 * (Sxx + Sxx.T)
-    np.fill_diagonal(Sxx, 1.0)
+    T = MPSTransfer.from_mps(mps)
+    mx = np.real(T.local([_SX_REAL])[0])
+    xx = np.real(T.pairs([_SX_REAL], [_SX_REAL])[0, 0])
+    Sxx = xx + xx.T + np.eye(N)
 
     has_phase = N > 1 and float(np.max(np.abs(omega_sk))) > 1e-14
     if not has_phase:
-        o_exp = np.asarray(mps_expect_local(mps, _O_PLUS), dtype=np.complex128)
+        o_exp = T.local([_O_PLUS])[0]
         if not need_Y:
             return mx, Sxx, o_exp, None
-        # For k != j, <O_j sx_k> = <O_j(pos j) sx(pos k)> (commuting!)
-        o_sx = np.array(
-            mps_expect_two_site(
-                mps,
-                _O_PLUS,
-                _SX,
-                hermitian=False,
-                reverse_op_i=_SX,
-                reverse_op_j=_O_PLUS,
-            ),
-            dtype=np.complex128,
-            copy=True,
-        )
-        np.fill_diagonal(o_sx, 0.0)
-        return mx, Sxx, o_exp, o_sx
+        # For k != j, O_j and sx_k commute: <O_j sx_k> is ordered by MPS position.
+        U = T.pairs([_O_PLUS, _SX], [_SX, _O_PLUS])
+        return mx, Sxx, o_exp, U[0, 0] + U[1, 1].T
 
-    # Nonzero skew phase omega_sk: O(N^2 chi^3) exact product-operator sweeps!
-    As = [
-        a.astype(np.complex128, copy=False)
-        for a in extract_mps_arrays(mps, canonicalize_left_end=True, normalize=True)
-    ]
     o_exp = np.zeros((N,), dtype=np.complex128)
     o_sx = np.zeros((N, N), dtype=np.complex128) if need_Y else None
-
     for j in range(N):
-        ops_j: list[np.ndarray] = []
-        for k in range(N):
-            if k == j:
-                ops_j.append(_O_PLUS)
-            else:
-                half_om = 0.5 * float(omega_sk[j, k])
-                ops_j.append(math.cos(half_om) * _I2 + (1j * math.sin(half_om)) * _SX)
-
-        L_env: list[np.ndarray] = [np.ones((1, 1), dtype=np.complex128)]
-        for k in range(N):
-            L_env.append(_left_step(L_env[-1], As[k], ops_j[k]))
-        o_exp[j] = complex(L_env[N][0, 0])
-
-        if need_Y and o_sx is not None:
-            R_env: list[np.ndarray] = [np.ones((1, 1), dtype=np.complex128)] * (N + 1)
-            for k in range(N - 1, -1, -1):
-                R_env[k] = _right_step(R_env[k + 1], As[k], ops_j[k])
-            for k in range(N):
-                if k == j:
-                    continue
-                E_k = _left_step(L_env[k], As[k], ops_j[k] @ _SX)
-                o_sx[j, k] = complex(np.sum(E_k * R_env[k + 1]))
+        half = 0.5 * np.asarray(omega_sk[j], dtype=np.float64)
+        dressing = [np.cos(h) * _I2 + (1j * np.sin(h)) * _SX for h in half]
+        dressing[j] = _O_PLUS
+        Tj = MPSTransfer(T.bra, background=dressing)
+        o_exp[j] = Tj.total
+        if o_sx is not None:
+            row: list[np.ndarray | None] = [op @ _SX for op in dressing]
+            row[j] = None
+            o_sx[j] = Tj.local([row])[0]
 
     return mx, Sxx, o_exp, o_sx
 
@@ -885,22 +834,10 @@ def z2_projected_observables(
 
     s_b = float(np.exp(-0.5 * float(dx_np @ Gpp_np @ dx_np)))
 
-    # Exact O(N^2 chi^3) parity-twisted spin sweeps with P_spin = prod_k (-sz_k)
-    As = [
-        a.astype(np.complex128, copy=False)
-        for a in extract_mps_arrays(state.spin_mps, canonicalize_left_end=True, normalize=True)
-    ]
-    msz = -_SZ  # (-sz)
-    msz_sx = msz @ _SX  # (-sz) @ sx = -i sy
-
-    L_p: list[np.ndarray] = [np.ones((1, 1), dtype=np.complex128)]
-    for k in range(N):
-        L_p.append(_left_step(L_p[-1], As[k], msz))
-    R_p: list[np.ndarray] = [np.ones((1, 1), dtype=np.complex128)] * (N + 1)
-    for k in range(N - 1, -1, -1):
-        R_p[k] = _right_step(R_p[k + 1], As[k], msz)
-
-    s_s = float(np.real(L_p[N][0, 0]))
+    # Parity-twisted spin values with background P_spin = prod_k (-sz_k)
+    msz = -_SZ
+    T = MPSTransfer.from_mps(state.spin_mps, background=msz)
+    s_s = float(np.real(T.total))
     s_tot = s_b * s_s
     denom = 1.0 + s_tot
     if denom <= 1e-14:
@@ -910,26 +847,11 @@ def z2_projected_observables(
 
     # P_sz[j] = <P_spin sz_j> (replace msz at j by -I2)
     # P_sy_imag[j] = Im<P_spin sy_j> = Re<prod_{k!=j}(-sz_k) sx_j> (replace msz at j by sx)
-    P_sz = np.zeros((N,), dtype=np.float64)
-    P_sy_imag = np.zeros((N,), dtype=np.float64)
-    for j in range(N):
-        E_z = _left_step(L_p[j], As[j], -_I2)
-        P_sz[j] = float(np.real(np.sum(E_z * R_p[j + 1])))
-        E_y = _left_step(L_p[j], As[j], _SX)
-        P_sy_imag[j] = float(np.real(np.sum(E_y * R_p[j + 1])))
-
-    # P_sxx[i, j] = <P_spin sx_i sx_j>
-    P_sxx = np.zeros((N, N), dtype=np.float64)
-    for i in range(N):
-        P_sxx[i, i] = s_s
-        if i < N - 1:
-            E = _left_step(L_p[i], As[i], msz_sx)
-            for j in range(i + 1, N):
-                E_close = _left_step(E, As[j], msz_sx)
-                val = float(np.real(np.sum(E_close * R_p[j + 1])))
-                P_sxx[i, j] = P_sxx[j, i] = val
-                if j < N - 1:
-                    E = _left_step(E, As[j], msz)
+    P_sz, P_sy_imag = np.real(T.local([-_I2, _SX]))
+    # P_sxx[i, j] = <P_spin sx_i sx_j>, with (-sz) @ sx = -i sy at i and j
+    msz_sx = msz @ _SX
+    P_sxx = np.real(T.pairs([msz_sx], [msz_sx], string=msz)[0, 0])
+    P_sxx = P_sxx + P_sxx.T + s_s * np.eye(N)
 
     # Exact boson parity-twisted cross elements
     q_diag = np.einsum("ai,ab,bi->i", lx_np, Gpp_np, lx_np)
@@ -1075,7 +997,7 @@ def solve_spin_boson_ngsmps_ground(
                 max_sweeps=int(dmrg_sweeps),
                 p0=mps,
                 seed=seed,
-            ).mps
+            ).value
             H = mpo(x, G_xx, 0.0) if pen_val else H_penalized
             energy = float(mps_expect_mpo(mps, H))
 

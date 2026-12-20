@@ -287,7 +287,7 @@
     <text class="system" x="65" y="33">Check a small system</text>
     <text class="small muted" y="62">Solve exactly in Fock space</text>
     <text class="small muted" y="84">or with optional adapters.</text>
-    <text class="small blue" y="110">Fock space · NetKet · QuSpin</text>
+    <text class="small blue" y="110">Fock space · QuSpin</text>
   </g>
   </g>
 </svg>

@@ -262,9 +262,9 @@ def test_solve_dmrg2_multi_statistics_matches_fock():
                 max_sweeps=10,
                 seed=7,
             )
-            assert abs(res.energy - float(e_ed)) < 1e-10
+            assert abs(res.objective - float(e_ed)) < 1e-10
             assert res.converged
-            assert mps_entanglement_entropy(res.mps, L_b // 2 - 1) > 0.0
+            assert mps_entanglement_entropy(res.value, L_b // 2 - 1) > 0.0
         capped = solve_dmrg2(H_bh, [BosonSite(cutoff=3)] * L_b, max_bond=32, tol=1e-11, max_sweeps=1, seed=7)
         assert not capped.converged
 
@@ -286,7 +286,7 @@ def test_solve_dmrg2_multi_statistics_matches_fock():
             tol=1e-11,
             max_sweeps=10,
         )
-        assert abs(res_tv.energy - float(e_tv_ed)) < 1e-10
+        assert abs(res_tv.objective - float(e_tv_ed)) < 1e-10
 
         # 3. 1D Spin-1/2 Heisenberg with complex transverse y-field (tests transpose_mpo_phys!)
         L_s = 6
@@ -303,7 +303,7 @@ def test_solve_dmrg2_multi_statistics_matches_fock():
             max_sweeps=10,
             seed=13,
         )
-        assert abs(res_s.energy - float(e_s_ed)) < 1e-10
+        assert abs(res_s.objective - float(e_s_ed)) < 1e-10
 
         # 4. Heterogeneous DensityPhonon (2 fermions + 2 bosons) directly via solve_dmrg2
         t_dp = jnp.array([[0.0, -1.0], [-1.0, 0.0]], dtype=jnp.float64)
@@ -322,7 +322,7 @@ def test_solve_dmrg2_multi_statistics_matches_fock():
             tol=1e-11,
             max_sweeps=10,
         )
-        assert abs(res_dp.energy - float(e_dp_ed)) < 1e-10
+        assert abs(res_dp.objective - float(e_dp_ed)) < 1e-10
 
         # 5. Spinless Holstein NGSMPS via quimb.tensor.DMRG2 satisfies exact variational bound vs Fock ED
         sys_sl = ElectronPhononSystem.chain_1d(4, t=1.0, omega=1.5, g0=math.sqrt(1.5 * 0.5), spinful=False)

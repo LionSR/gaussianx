@@ -160,7 +160,7 @@ html:has(.fig-lightbox[open]) {
 
 .fig-lightbox-label button:is(:hover, :focus-visible) {
   background: #f1f5f9;
-  color: #202c35;
+  color: var(--gx-ink);
 }
 
 /* Keep tick labels legible on a phone by scrolling wide plots inside the dialog. */

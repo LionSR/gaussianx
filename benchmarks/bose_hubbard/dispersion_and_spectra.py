@@ -286,7 +286,7 @@ def plot_fig2_3(data2, data3) -> None:
     ax3b.set_title(r"Fig. 3 (zoom): strip around $E_k^c$", fontsize=9.2)
     ax3b.legend(loc="lower center", fontsize=6.4, ncol=2, columnspacing=0.8, handlelength=1.25)
 
-    plotting.savepdf(fig, HERE / "fig2_3_dispersion.pdf")
+    plotting.savefig(fig, HERE / "fig2_3_dispersion.pdf")
 
 
 # ---------------------------------------------------------------------------
@@ -509,7 +509,7 @@ def plot_fig5_6(heatmaps, slices, fig6_data) -> None:
         cbar = fig.colorbar(pcm_ref, ax=fig.axes[:12], shrink=0.68, pad=0.04, aspect=32)
         cbar.set_label(r"$Z_k(\omega) = -\frac{1}{\pi}\mathrm{Im}\,\chi_k(\omega + i\eta)$", fontsize=8)
 
-    plotting.savepdf(fig, HERE / "fig5_6_spectra.pdf")
+    plotting.savefig(fig, HERE / "fig5_6_spectra.pdf")
 
 
 # ---------------------------------------------------------------------------
@@ -679,7 +679,7 @@ def plot_fig7_8(data7, data8, t_grid, env) -> None:
     ins8.spines["top"].set_visible(True)
     ins8.spines["right"].set_visible(True)
 
-    plotting.savepdf(fig, HERE / "fig7_8_merge_beliaev.pdf")
+    plotting.savefig(fig, HERE / "fig7_8_merge_beliaev.pdf")
 
 
 # ---------------------------------------------------------------------------
@@ -878,7 +878,7 @@ def plot_thermal_extension(branch_data, landau_data) -> None:
         )
         ax.legend(loc="upper right", fontsize=6.8)
 
-    plotting.savepdf(fig, HERE / "fig_thermal_extension.pdf")
+    plotting.savefig(fig, HERE / "fig_thermal_extension.pdf")
 
 
 def main() -> None:

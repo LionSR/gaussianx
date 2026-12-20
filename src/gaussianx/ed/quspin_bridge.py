@@ -259,7 +259,7 @@ def _decompose_local_spin_matrix(
     if norm_m > tol and float(np.linalg.norm(mat - recon)) > 1e-10 * norm_m:
         raise ValueError(
             f"Spin-{spin} local_product matrix does not lie in span{{I, S+, S-, Sz}} for QuSpin; "
-            "use gaussianx.fock or gaussianx.ed.netket_bridge for arbitrary local spin-S matrices."
+            "use gaussianx.fock for arbitrary local spin-S matrices."
         )
     return out
 
@@ -752,25 +752,40 @@ def quspin_ground_state(
     tol: float = 1e-10,
     maxiter: int | None = None,
     v0: Any = None,
+    seed: int = 0,
+    below: np.ndarray | None = None,
     dense_threshold: int = 64,
     dtype: Any = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    r"""Compute the lowest `k` eigenpairs of a QuSpin `hamiltonian` or gaussianx operator.
+    r"""Compute the lowest `k` eigenpairs of a gaussianx operator or of a matrix in a QuSpin basis.
 
-    Uses dense `H.eigh()` when `H.Ns <= dense_threshold` (or `H.Ns <= k + 1`) and
-    sparse ARPACK `H.eigsh(k=k, which='SA', ...)` otherwise. Returns `(E0, psi0)` when
-    `k == 1`, or `(evals, evecs)` of shapes `(k,)` and `(D, k)` when `k > 1`, as NumPy
-    arrays, which keep double precision also when `jax_enable_x64` is off.
+    `op` is a gaussianx operator, a QuSpin `hamiltonian`, or a SciPy sparse matrix or
+    `LinearOperator`, such as `quantum_operator.tocsr(pars)`. Matrices of at most
+    `dense_threshold` states (or `k + 1`) are diagonalized densely, larger ones with
+    ARPACK `eigsh(k=k, which='SA')`, started from `v0` or from a normal vector drawn
+    with `seed`. Returns `(E0, psi0)` when `k == 1`, or `(evals, evecs)` of shapes `(k,)`
+    and `(D, k)` when `k > 1`, as NumPy arrays, which keep double precision also when
+    `jax_enable_x64` is off.
+
+    With the normalized ground state in `below` and `k == 1`, the second level is returned.
+    ARPACK then solves the Hamiltonian with the ground state moved to the energy of a trial
+    state orthogonal to it, which bounds the second level from above. Unlike `k = 2` from one
+    start vector, this finds a second state of the same energy.
     """
+    from scipy.sparse import issparse
+    from scipy.sparse.linalg import LinearOperator, eigsh
+
     _, _, qs_operators = _require_quspin()
     k_int = int(k)
-    if k_int < 1:
-        raise ValueError(f"k must be >= 1, got {k}.")
+    if k_int < 1 or (below is not None and k_int != 1):
+        raise ValueError(f"k must be >= 1, and 1 with `below`, got {k}.")
 
     if isinstance(op, qs_operators.hamiltonian):
-        H_qs = op
+        H = op.tocsr()
+    elif issparse(op) or isinstance(op, LinearOperator):
+        H = op
     else:
-        H_qs = to_quspin_hamiltonian(
+        H = to_quspin_hamiltonian(
             op,
             basis=basis,
             spinful=spinful,
@@ -786,28 +801,35 @@ def quspin_ground_state(
             zblock=zblock,
             blocks=blocks,
             dtype=dtype,
-        )
+        ).tocsr()
 
-    dim = int(H_qs.Ns)
+    dim = int(H.shape[0])
     if dim <= max(int(dense_threshold), k_int + 1):
-        evals, evecs = H_qs.eigh()
-        evals = np.asarray(evals[:k_int])
-        evecs = np.asarray(evecs[:, :k_int])
+        dense = H.toarray() if issparse(H) else H @ np.eye(dim, dtype=H.dtype)
+        evals, evecs = np.linalg.eigh(dense)
+        skip = int(below is not None)
+        evals, evecs = evals[skip : skip + k_int], evecs[:, skip : skip + k_int]
     else:
-        eigsh_kw: dict[str, Any] = {"k": k_int, "which": "SA", "tol": float(tol)}
-        if maxiter is not None:
-            eigsh_kw["maxiter"] = int(maxiter)
-        if v0 is not None:
-            v0_arr = np.asarray(v0).ravel()
-            if not np.issubdtype(np.dtype(H_qs.dtype), np.complexfloating):
-                v0_arr = np.real(v0_arr)
-            eigsh_kw["v0"] = v0_arr
-        evals, evecs = H_qs.eigsh(**eigsh_kw)
-        evals = np.asarray(evals)
-        evecs = np.asarray(evecs)
-        order = np.argsort(np.real(evals))
-        evals = evals[order]
-        evecs = evecs[:, order]
+        if v0 is None:
+            v0 = np.random.default_rng(seed + int(below is not None)).normal(size=dim)
+        v0 = np.asarray(v0).ravel()
+        v0 = (v0 if np.issubdtype(H.dtype, np.complexfloating) else np.real(v0)).astype(H.dtype)
+        if below is not None:
+
+            def project(x: np.ndarray) -> np.ndarray:
+                return x - below * np.vdot(below, x)
+
+            H_full, v0 = H, project(v0)
+            v0 = v0 / np.linalg.norm(v0)
+            shift = float(np.real(np.vdot(v0, H_full @ v0)))
+            H = LinearOperator(
+                H_full.shape,
+                dtype=H_full.dtype,
+                matvec=lambda x: project(H_full @ project(x)) + shift * below * np.vdot(below, x),
+            )
+        evals, evecs = eigsh(H, k=k_int, which="SA", tol=float(tol), maxiter=maxiter, v0=v0)
+        order = np.argsort(evals)
+        evals, evecs = evals[order], evecs[:, order]
 
     if k_int == 1:
         return np.real(evals[0]), evecs[:, 0]
@@ -1069,36 +1091,20 @@ class _SectorOperators:
 
         With the ground state in `below`, return the second level instead.
         """
-        from scipy.sparse.linalg import LinearOperator, eigsh
-
         operator, pars = self.hamiltonian(H_eff)
-        if self.dimension <= config.dense_threshold:
-            evals, evecs = np.linalg.eigh(np.asarray(operator.toarray(pars)))
-            level = 0 if below is None else 1
-            return float(evals[level]), evecs[:, level]
-        if v0 is None:
-            v0 = np.random.default_rng(config.seed + (below is not None)).normal(size=self.dimension)
-        v0 = np.asarray(v0, dtype=operator.dtype)
-        # one matrix is faster than a threaded product per term, but takes as much memory as all terms
-        merge = self.dimension <= config.merge_threshold
-        H = operator.tocsr(pars) if merge else operator.aslinearoperator(pars)
-        if below is not None:
-            # Move the ground state to the energy of a trial state orthogonal to it, which bounds
-            # the second level from above. Unlike k = 2 from one start vector, this finds a
-            # second state of the same energy.
-            def project(x: np.ndarray) -> np.ndarray:
-                return x - below * np.vdot(below, x)
-
-            H_full, v0 = H, project(v0)
-            v0 = v0 / np.linalg.norm(v0)
-            shift = float(np.real(np.vdot(v0, H_full @ v0)))
-            H = LinearOperator(
-                H_full.shape,
-                dtype=operator.dtype,
-                matvec=lambda x: project(H_full @ project(x)) + shift * below * np.vdot(below, x),
-            )
-        evals, evecs = eigsh(H, k=1, which="SA", tol=tol, maxiter=config.maxiter, v0=v0)
-        return float(evals[0]), evecs[:, 0]
+        # One matrix is faster than a threaded product per term, but takes as much memory as all terms.
+        # Sectors small enough for dense diagonalization always use one matrix.
+        merge = self.dimension <= max(config.merge_threshold, config.dense_threshold)
+        energy, psi = quspin_ground_state(
+            operator.tocsr(pars) if merge else operator.aslinearoperator(pars),
+            tol=tol,
+            maxiter=config.maxiter,
+            v0=v0,
+            seed=config.seed,
+            below=below,
+            dense_threshold=config.dense_threshold,
+        )
+        return float(energy), psi
 
     def moments(self, psi: np.ndarray, H_eff: EffectiveHubbardHamiltonian) -> MatterMoments:
         """Moments from the matrices of the Hamiltonian; pairs of sites without hopping have no one-body entry."""

@@ -316,8 +316,8 @@ def test_bravyi_gosset_bath_compression_and_gaussian_sum_rank_convergence():
             seed=3,
             compute_exact_fock=True,
         )
-        assert bench_m.exact_energy is not None
-        errs_m = np.asarray(bench_m.variational_energies) - bench_m.exact_energy
+        assert bench_m.aux["exact_energy"] is not None
+        errs_m = np.asarray(bench_m.aux["rank_energies"]) - bench_m.aux["exact_energy"]
         assert errs_m[0] > 1.0e-3
         assert errs_m[1] < 1.0e-2 * errs_m[0]
         assert errs_m[2] <= errs_m[1] + 1.0e-12
@@ -333,7 +333,7 @@ def test_bravyi_gosset_bath_compression_and_gaussian_sum_rank_convergence():
             seed=5,
             compute_exact_fock=True,
         )
-        assert bench_s.exact_energy is not None
-        errs_s = np.asarray(bench_s.variational_energies) - bench_s.exact_energy
+        assert bench_s.aux["exact_energy"] is not None
+        errs_s = np.asarray(bench_s.aux["rank_energies"]) - bench_s.aux["exact_energy"]
         assert errs_s[0] >= errs_s[1] - 1.0e-12 >= errs_s[2] - 1.0e-12
         assert errs_s[2] < 1.0e-3

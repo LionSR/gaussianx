@@ -43,6 +43,7 @@ from .. import minimizers
 from ..gaussian import fermion_twist, fermions
 from ..gaussian.pfaffian import det_and_adjugate
 from ..geometry.manifolds import GrassmannManifold
+from ..results import SolveResult
 from ..transformations.parity import SpinParityDecoupling
 from ..vqs import FermionGaussian
 from .kondo_parity import ParityKondoHamiltonian
@@ -177,19 +178,6 @@ def poor_mans_kondo_temperature(
 # ---------------------------------------------------------------------------
 # Hamiltonian and observables
 # ---------------------------------------------------------------------------
-
-
-class CavityKondoGroundResult(NamedTuple):
-    r"""Result of variational cavity-Kondo ground-state minimization."""
-
-    state: FermionGaussian
-    orbitals: Array
-    energy: float
-    steps: int
-    residual: float
-    converged: bool
-    mz: float
-    P2_expect: float
 
 
 class CavityKondoSusceptibility(NamedTuple):
@@ -731,7 +719,7 @@ def solve_cavity_kondo_ground(
     *,
     gtol: float = 1.0e-10,
     max_steps: int = 600,
-) -> CavityKondoGroundResult:
+) -> SolveResult:
     r"""Relax real Slater orbitals `U_init` to the cavity-Kondo variational ground state via L-BFGS on the Grassmann manifold.
 
     Works on the particle-number-conserving Grassmann manifold $\mathrm{Gr}(N_{\mathrm{fill}}, 2M)$,
@@ -740,23 +728,20 @@ def solve_cavity_kondo_ground(
 
     The gradient keeps the spin and reflection symmetries of `U_init`, so a symmetric start can
     lead to a saddle point. The endpoint is tested and left along a direction of negative curvature.
+
+    Returns a host `SolveResult` with the orbitals in `value`, the energy in `objective`, the
+    residual in energy units, and `aux` holding the impurity magnetization `"impurity_mz"` and
+    $\langle \hat{P}^2 \rangle$ as `"momentum_squared"`.
     """
     res, scale = _solve_orbitals(H, U_init, gtol=gtol, max_steps=max_steps, saddle_checks=2)
     U_opt = res.value
-    rho = U_opt @ U_opt.T
-    state = FermionGaussian.from_density(rho)
-    mz = float(H.impurity_mz_orbitals(U_opt))
-    P2 = float(H.total_momentum_squared_orbitals(U_opt))
-    return CavityKondoGroundResult(
-        state=state,
-        orbitals=U_opt,
-        energy=float(res.objective * scale),
-        steps=int(res.steps),
-        residual=float(res.residual * scale),
-        converged=bool(res.converged),
-        mz=mz,
-        P2_expect=P2,
-    )
+    aux = {
+        "impurity_mz": H.impurity_mz_orbitals(U_opt),
+        "momentum_squared": H.total_momentum_squared_orbitals(U_opt),
+    }
+    return copy.replace(
+        res, residual=res.residual * scale, objective=res.objective * scale, aux=aux
+    ).to_host()
 
 
 def extract_kondo_temperature(
@@ -803,7 +788,6 @@ def extract_kondo_temperature(
 
 
 __all__ = [
-    "CavityKondoGroundResult",
     "CavityKondoHamiltonian",
     "CavityKondoSusceptibility",
     "ad_length_scale",

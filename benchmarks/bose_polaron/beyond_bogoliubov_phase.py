@@ -276,7 +276,7 @@ def render_standalone_figs(data: dict[str, np.ndarray]) -> None:
             fontsize=9.0,
             frameon=False,
         )
-        plotting.savepdf(fig9, OUT / "fig_2306_9_landau_noU.pdf")
+        plotting.savefig(fig9, OUT / "fig_2306_9_landau_noU.pdf")
         plt.close(fig9)
 
         # ------------------------------------------------------------------
@@ -331,7 +331,7 @@ def render_standalone_figs(data: dict[str, np.ndarray]) -> None:
                 ax.set_ylabel(r"$E\,\mu_r n_0^{-2/3}$", fontsize=10)
             else:
                 plt.setp(ax.get_yticklabels(), visible=False)
-        plotting.savepdf(fig10, OUT / "fig_2306_10_landau_U.pdf")
+        plotting.savefig(fig10, OUT / "fig_2306_10_landau_U.pdf")
         plt.close(fig10)
 
         # ------------------------------------------------------------------
@@ -373,7 +373,7 @@ def render_standalone_figs(data: dict[str, np.ndarray]) -> None:
         ax11.set_ylabel(r"$\sigma_g^{1/2} a_{\mathrm{eff}}^{-1}$", fontsize=10)
         cbar11 = fig11.colorbar(pcm11, ax=ax11, pad=0.03, aspect=22)
         cbar11.set_label(r"Energy ($M^{-1}\sigma_g^{-1}$)", fontsize=9.5)
-        plotting.savepdf(fig11, OUT / "fig_2306_11_phasediag.pdf")
+        plotting.savefig(fig11, OUT / "fig_2306_11_phasediag.pdf")
         plt.close(fig11)
 
         # ------------------------------------------------------------------
@@ -411,7 +411,7 @@ def render_standalone_figs(data: dict[str, np.ndarray]) -> None:
         cbar12 = fig12.colorbar(pcm12, ax=ax12, pad=0.03, aspect=22)
         cbar12.set_ticks([-0.10, -0.05])
         cbar12.ax.set_xlabel(r"$\sigma_g^{1/2}/a_c$", fontsize=9.8, labelpad=6)
-        plotting.savepdf(fig12, OUT / "fig_2306_12_massdiag.pdf")
+        plotting.savefig(fig12, OUT / "fig_2306_12_massdiag.pdf")
         plt.close(fig12)
 
 

@@ -29,12 +29,14 @@ from jax import Array
 import numpy as np
 
 from .. import fock, minimizers, operator, vqs
+from .._compat import replace
 from ..observable.non_gaussianity import (
     BathNaturalOrbitals,
     bath_natural_orbitals,
     fock_non_gaussianity_diagnostics,
     majorana_bath_excitation_spectrum,
 )
+from ..results import SolveResult
 
 
 # ---------------------------------------------------------------------------
@@ -425,21 +427,6 @@ def compressed_impurity_fock_energy(
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class ImpurityRankBenchmarkResult:
-    r"""Result of variational `GaussianSum` rank convergence vs. exact Fock diagonalization."""
-
-    model: str
-    n_modes: int
-    U: float
-    ranks: tuple[int, ...]
-    variational_energies: Array
-    converged: tuple[bool, ...]
-    exact_energy: float | None
-    excitation_spectrum: Array | None
-    final_state: vqs.GaussianSum
-
-
 def bravyi_gosset_impurity_benchmark(
     n_modes: int,
     U: float,
@@ -452,7 +439,7 @@ def bravyi_gosset_impurity_benchmark(
     perturb_scale: float = 0.25,
     seed: int = 0,
     compute_exact_fock: bool | None = None,
-) -> ImpurityRankBenchmarkResult:
+) -> SolveResult:
     r"""Benchmark `GaussianSum` variational energy across ranks $\chi$ against exact `gaussianx.fock`.
 
     Supports:
@@ -464,6 +451,11 @@ def bravyi_gosset_impurity_benchmark(
 
     Reuses `gaussianx.minimizers.minimize_gaussian_sum` (`boutin_bauer` growth +
     `varpro` polish) and `gaussianx.fock.ground_state`.
+
+    Returns the host `SolveResult` of the largest rank, with the `GaussianSum` in `value`.
+    `aux` holds the sorted `"ranks"`, the energy `"rank_energies"` and convergence flags
+    `"rank_converged"` of every rank, the `"exact_energy"` and the bath
+    `"excitation_spectrum"` (both `None` without the exact Fock solve).
     """
     rank_tuple = tuple(sorted({int(r) for r in ranks}))
     if not rank_tuple or rank_tuple[0] < 1:
@@ -546,21 +538,17 @@ def bravyi_gosset_impurity_benchmark(
         energies.append(float(res.objective))
         converged.append(bool(res.converged))
 
-    return ImpurityRankBenchmarkResult(
-        model=model,
-        n_modes=int(n_modes),
-        U=float(U),
-        ranks=rank_tuple,
-        variational_energies=jnp.asarray(energies, dtype=jnp.float64),
-        converged=tuple(converged),
-        exact_energy=exact_E,
-        excitation_spectrum=exc_spec,
-        final_state=cur_state,
-    )
+    aux = {
+        "ranks": rank_tuple,
+        "rank_energies": jnp.asarray(energies, dtype=jnp.float64),
+        "rank_converged": tuple(converged),
+        "exact_energy": exact_E,
+        "excitation_spectrum": exc_spec,
+    }
+    return replace(res, aux=aux).to_host()
 
 
 __all__ = [
-    "ImpurityRankBenchmarkResult",
     "ZolotarevSqrtParams",
     "bravyi_gosset_impurity_benchmark",
     "bravyi_gosset_theorem2_bound",

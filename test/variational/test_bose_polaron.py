@@ -223,22 +223,22 @@ def test_vacuum_cluster_cooperative_binding_and_purity():
         r_list = []
         for target_N in [1.0, 4.0, 16.0]:
             res = bp.solve_vacuum_cluster(6.0 / 133.0, a=-6.0, target_N=target_N, grid=grid, l_max=6, init_xi=prev)
-            prev = res["xi"]
-            assert res["bound"]
-            assert abs(res["N"] - target_N) < 1e-10 * target_N
+            prev = res.value
+            assert res.aux["bound"]
+            assert abs(res.aux["N"] - target_N) < 1e-10 * target_N
             # Energy decomposition sums exactly to total:
             np.testing.assert_allclose(
-                res["E_kin_bos"] + res["E_kin_imp"] + res["E_int"], res["E"], rtol=1e-13, atol=1e-13
+                res.aux["E_kin_bos"] + res.aux["E_kin_imp"] + res.aux["E_int"], res.objective, rtol=1e-13, atol=1e-13
             )
             # Exact purity: (I + 2G)^2 - 4 F^2 == I for every l:
-            G, F = res["G"], res["F"]
+            G, F = res.aux["G"], res.aux["F"]
             eye = np.eye(grid.size)
             for l in range(G.shape[0]):
                 Gxx = eye + 2.0 * G[l] + 2.0 * F[l]
                 Gpp = eye + 2.0 * G[l] - 2.0 * F[l]
                 assert np.max(np.abs(Gxx @ Gpp - eye)) < 1e-11
-            e_per_n_list.append(res["E_per_N_in_invM"])
-            r_list.append(res["R"])
+            e_per_n_list.append(res.aux["E_per_N_in_invM"])
+            r_list.append(res.aux["R"])
 
         # Cooperative binding: E/<N> strictly decreases (more deeply bound) and R shrinks with <N>:
         assert e_per_n_list[0] > e_per_n_list[1] > e_per_n_list[2]
@@ -253,11 +253,11 @@ def test_bose_polaron_weak_coupling_and_instability():
         )
         # Weak coupling matches mean-field closely:
         res_w = bp.solve_bose_polaron(6.0 / 133.0, a=-0.5, n0=50.0 ** (-3), a_B=0.1, grid=grid, l_max=6)
-        assert res_w["stable"] and res_w["converged"]
-        assert abs(res_w["rel_dE"]) < 1e-2
-        assert 0.9 < res_w["Z"] < 1.0
+        assert res_w.converged
+        assert abs(res_w.aux["rel_dE"]) < 1e-2
+        assert 0.9 < res_w.aux["Z"] < 1.0
         # Verify E_p <= E_MF (variational improvement over coherent state!):
-        assert res_w["E_p"] <= res_w["E_MF"] + 1e-12
+        assert res_w.objective <= res_w.aux["E_MF"] + 1e-12
 
         # Low-density breakdown approaches a_- = -5.69:
         inst = bp.find_polaron_instability_a(
