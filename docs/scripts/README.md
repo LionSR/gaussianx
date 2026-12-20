@@ -124,7 +124,32 @@ plots: [{axes: [time_ms]}]
 
 **Measurements.** The CSV or gzipped CSV in `data` has one row per `(task, theory, id)`. Every theory must account for the same measurement IDs. Repeated panels may share an ID. The columns `observable`, `value`, `err_lo`, `err_hi` and the coordinates must agree across theories. The two errors are nonnegative distances from the measured value. Put a numerical estimate in `prediction`, its sampling error if applicable in `mc_se`, and the outcome in `finding`. The four outcomes are `within`, `outside`, `inconclusive` and `no_prediction`. Give a `reason` for the last two. An inconclusive estimate keeps its value. Leave both numerical fields empty for `no_prediction`. The [protocol](../benchmarks/protocol.md#compare-several-methods-with-an-experiment) defines the common subset. Use `coverage: reference` for a calibration shown separately.
 
-**Plots.** The keys in `coordinates` name columns and the values label the axes. A single coordinate gives a profile. To show a map use, for example, `plots: [{axes: [x, y], by: [temperature, doping]}]`. Each choice of the fixed coordinates must leave at most one observation per pixel. Set `reverse_y: true` for a map printed with the first row at the top. When the data release repeats identical values and uncertainties at opposite displacements, keep a single row for each pair and set `inversion: true`. The chart then shows both positions. The error table and point count still refer to the distinct measurements. Verify the equality in the source tables before using this symmetry. An optional `observables` list restricts a plot to particular rows. The site writes the points to `benchmarks/points/<task>.json`. Opening a row loads those measurements and the [Vega-Lite](https://vega.github.io/vega-lite/) renderer. The original comparison and summary table are static. Numerical values and signed residuals remain available if the chart library cannot load.
+**Diagnostics.** Write the reason in words or supply a short code and its explanation. An inconclusive prediction with a reported experimental interval receives a cross. If the interval is missing, the chart shows the prediction and omits the score. Declare an independent numerical difficulty explicitly when both occur. For example, a task with the following entry marks the affected estimates even in the absence of experimental uncertainties.
+
+```yaml
+diagnostics:
+  drift: {source: prediction, label: The two initial conditions disagree}
+  calibration: {source: experiment, label: Used for calibration}
+```
+
+**Plots.** The keys in `coordinates` name columns and the values label the axes. A single coordinate gives a profile. For two coordinates choose a regular grid or individual points. Each setting of the coordinates in `by` must leave distinct positions.
+
+```yaml
+coordinates: {x: Position, t: Time, run: Preparation}
+plots:
+  - axes: [x, t]
+    by: [run]
+    cell_size: [0.1, 0.5]
+    observables: [Density]
+  - axes: [x, t]
+    by: [run]
+    mark: point
+    observables: [Magnetization]
+```
+
+A cell map defaults to unit spacing along each axis. Omitted cells stay empty. Use `mark: point` for irregular positions and `reverse_y: true` for a map printed with the first row at the top. When the data release repeats identical values and uncertainties at opposite displacements, keep a single row for each pair and set `inversion: true`. The chart then shows both positions. The error table and point count still refer to the distinct measurements. Verify the equality in the source tables before using this symmetry.
+
+The site writes the points to `benchmarks/points/<task>.json`. Opening a row loads those measurements and the [Vega-Lite](https://vega.github.io/vega-lite/) renderer. The original comparison and summary table are static. Numerical values and signed residuals remain available if the chart library cannot load.
 
 ### Add a paper
 

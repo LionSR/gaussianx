@@ -166,11 +166,23 @@ class Prediction(Record):
     details: list[Detail] | UnsetType = UNSET
 
 
+class Diagnostic(Record):
+    """Identify which part of the comparison prevents a conclusion."""
+
+    label: Text
+    source: Literal["experiment", "prediction"]
+
+
+Spacing = Annotated[float, msgspec.Meta(gt=0)]
+
+
 class ObservablePlot(Record):
     """One coordinate for a profile, two for a map. Fix the others in the reader."""
 
     axes: Annotated[list[Text], msgspec.Meta(min_length=1, max_length=2)]
     by: list[Text] | UnsetType = UNSET
+    mark: Literal["point", "cell"] | UnsetType = UNSET
+    cell_size: tuple[Spacing, Spacing] | UnsetType = UNSET
     reverse_y: bool = False
     inversion: bool = False
     observables: Annotated[list[Text], msgspec.Meta(min_length=1)] | UnsetType = UNSET
@@ -189,6 +201,7 @@ class TheoryTask(Record):
     observables: Annotated[Names, msgspec.Meta(min_length=1)] | UnsetType = UNSET
     coordinates: dict[Text, Text] | UnsetType = UNSET
     plots: list[ObservablePlot] | UnsetType = UNSET
+    diagnostics: dict[Text, Diagnostic] | UnsetType = UNSET
     resources: dict[Text, Text] | UnsetType = UNSET
     needs: Literal["compute", "source", "data"] = "compute"
 
@@ -196,9 +209,8 @@ class TheoryTask(Record):
         if self.evidence == "visual":
             if self.observables is UNSET:
                 raise ValueError(f"{self.id}: name the observables for visual comparison")
-            if any(x is not UNSET for x in (self.data, self.coordinates, self.plots)) or (
-                "measurements" in self.target
-            ):
+            numeric = (self.data, self.coordinates, self.plots, self.diagnostics)
+            if any(x is not UNSET for x in numeric) or "measurements" in self.target:
                 raise ValueError(f"{self.id}: visual comparison cannot declare measured points")
         elif self.data is UNSET or self.observables is not UNSET:
             raise ValueError(f"{self.id}: supply data and read observables from its rows")

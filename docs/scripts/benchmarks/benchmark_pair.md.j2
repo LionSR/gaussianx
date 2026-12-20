@@ -37,7 +37,7 @@ GaussianX{% if panel.label is defined %} · {{ panel.label|e }}{% endif %}
 {{ measurement_text(panel.result if reproduction else task.observation, page) }}
 
 {% if reproduction %}
-<button class="fig-method" type="button" aria-controls="{{ task.id }}-{{ key }}-method" aria-expanded="false" hidden>Method and limits</button>
+<button class="fig-method" type="button" aria-controls="{{ task.id }}--{{ key }}-method" aria-expanded="false" hidden>Method and limits</button>
 {% elif panel.caption is defined %}
 <details class="fig-source" markdown="1">
 <summary><span>Original caption</span></summary>
@@ -87,7 +87,7 @@ GaussianX{% if panel.label is defined %} · {{ panel.label|e }}{% endif %}
 
 {% macro theory_caption(task, key, result) %}
 {% set definition = page.theories[key] %}
-<section class="fig-calculation" id="{{ task.id }}-{{ key }}-method" data-theory="{{ key|e }}" data-label="{{ definition.label|e }}" aria-label="{{ definition.label|e }} method" markdown="1">
+<section class="fig-calculation" id="{{ task.id }}--{{ key }}-method" data-theory="{{ key|e }}" data-label="{{ definition.label|e }}" aria-label="{{ definition.label|e }} method" markdown="1">
 
 **{{ definition.label|e }}.** {{ definition.model|e }}. {{ definition.method }}
 

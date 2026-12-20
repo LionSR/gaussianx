@@ -209,11 +209,25 @@ class TheoryTest(unittest.TestCase):
         self.write(row(k, **missing) for k in spec["theories"])
         (point,) = observations(spec, self.root)["groups"]["Gap"]
         self.assertEqual((point["lo"], point["hi"]), (None, None))
+        self.assertEqual(point["predictions"]["a"]["diagnostic"]["source"], "experiment")
         (group,) = score(spec, self.root)
         self.assertEqual((group["common"], group["methods"]), (0, 0))
         self.assertEqual(group["exclusion"], "No experimental interval reported")
         for result in group["scores"].values():
             self.assertEqual((result["inconclusive"], result["mae"]), (1, None))
+
+    def test_independent_numerical_failure_without_experimental_interval(self):
+        spec = task("a", "b")
+        broken = dict(source="prediction", label="The two starts disagree")
+        spec["diagnostics"] = {"drift": broken}
+        missing = dict(finding="inconclusive", err_lo="", err_hi="")
+        self.write([row("a", reason="No width in table", **missing), row("b", reason="drift", **missing)])
+        (point,) = observations(spec, self.root)["groups"]["Gap"]
+        a, b = point["predictions"].values()
+        self.assertEqual(a["diagnostic"]["source"], "experiment")
+        self.assertEqual(b["diagnostic"], broken)
+        self.assertFalse(a["included"] or b["included"])
+        self.assertEqual(score(spec, self.root)[0]["scores"]["b"]["reason"], broken["label"])
 
     def test_point_export_preserves_uncertainty_coordinates_and_reasons(self):
         spec = dict(task("a", "b", count=2), data="gap.csv.gz")
@@ -244,6 +258,7 @@ class TheoryTest(unittest.TestCase):
                 finding="inconclusive",
                 included=False,
                 reason="chain_check",
+                diagnostic=dict(source="prediction", label="Chain check"),
             ),
         )
         self.assertEqual(
@@ -255,6 +270,7 @@ class TheoryTest(unittest.TestCase):
                 finding="no_prediction",
                 included=False,
                 reason="not_run",
+                diagnostic=dict(source="prediction", label="Not run"),
             ),
         )
         self.assertEqual(q["predictions"]["b"]["residual"], 3)
@@ -284,7 +300,7 @@ class TheoryTest(unittest.TestCase):
         axes = ["time", "distance"]
         spec["plots"] = [dict(axes=axes, by=["branch"])]
         data = observations(spec, self.root)
-        self.assertEqual(data["plots"], {"Gap": {"axes": [2, 0], "by": [1]}})
+        self.assertEqual(data["plots"], {"Gap": {"axes": [2, 0], "by": [1], "cell_size": [1, 1]}})
         self.assertEqual([p["id"] for p in data["groups"]["Gap"]], ["p", "q"])
         profile = dict(axes=["distance"], by=["branch"], observables=["Gap"])
         data = observations(dict(spec, plots=[profile]), self.root)
@@ -299,6 +315,24 @@ class TheoryTest(unittest.TestCase):
         ):
             with self.subTest(plots=plots), self.assertRaisesRegex(ValueError, message):
                 observations(dict(spec, plots=plots), self.root)
+
+    def test_cell_spacing_and_scattered_coordinates(self):
+        self.write([row(time=0.1, distance=0.0), row(point="q", time=0.3, distance=1.5)])
+        spec = task("a", count=2)
+        spec["coordinates"]["time"] = "Time"
+        plot = dict(axes=["time", "distance"])
+        spec["plots"] = [plot]
+        with self.assertRaisesRegex(ValueError, "cell_size"):
+            observations(spec, self.root)
+        plot["cell_size"] = [0.1, 0.5]
+        result = observations(spec, self.root)
+        self.assertEqual(result["plots"]["Gap"]["cell_size"], [0.1, 0.5])
+        self.assertEqual(len(result["groups"]["Gap"]), 2)
+        plot["mark"] = "point"
+        with self.assertRaisesRegex(ValueError, "cell_size"):
+            observations(spec, self.root)
+        del plot["cell_size"]
+        self.assertNotIn("cell_size", observations(spec, self.root)["plots"]["Gap"])
 
     def test_every_method_reports_every_id_exactly_once(self):
         pair = [row("a"), row("b")]
@@ -458,7 +492,8 @@ class TheoryTest(unittest.TestCase):
         self.assertIn("Diagonalize the chain.", method_b)
         self.assertNotIn("Fixed time step.", method_b)
         for key in ("a", "b"):
-            self.assertIn(f'aria-controls="chain-gap-{key}-method"', right)
+            self.assertIn(f'aria-controls="chain-gap--{key}-method"', right)
+            self.assertIn(f'id="chain-gap--{key}-method"', right)
             self.assertIn(f'data-theory="{key}"', right)
             self.assertIn(f'data-score="{key}"', right)
 
@@ -472,7 +507,7 @@ class TheoryTest(unittest.TestCase):
             evidence="visual", target={"sites": 4}, observables=["Gap"], needs="data"
         )
         for change in (
-            dict(data="gap.csv"), dict(plots=[]), dict(coordinates={}),
+            dict(data="gap.csv"), dict(plots=[]), dict(coordinates={}), dict(diagnostics={}),
             dict(target={"measurements": 1}), dict(observables=[]),
             dict(evidence="measurements"),
         ):
@@ -553,6 +588,10 @@ class TheoryTest(unittest.TestCase):
             resolve_theories(deepcopy(page), self.root)
         (self.root / "example.py").touch()
         implementation["code"]["Solver"] = "example.py"
+        page["content"][-1]["figure"]["task"]["resources"] = {"Input": "missing.csv"}
+        with self.assertRaisesRegex(ValueError, "invalid resource file"):
+            resolve_theories(deepcopy(page), self.root)
+        (self.root / "missing.csv").touch()
         resolve_theories(page, self.root)
 
     def test_task_schema(self):
@@ -565,6 +604,8 @@ class TheoryTest(unittest.TestCase):
             dict(needs="unknown"),
             dict(plots=[dict(axes=[])]),
             dict(plots=[dict(axes=["x", "y", "z"])]),
+            dict(plots=[dict(axes=["x", "y"], cell_size=[0, 0.1])]),
+            dict(diagnostics={"drift": dict(source="invalid", label="Drift")}),
             dict(theories={"a": dict(task("a")["theories"]["a"], coverage="full")}),
         ):
             with (

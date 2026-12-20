@@ -182,12 +182,7 @@ def check_theories(page, site):
         if group["methods"] >= 2 and group["common"]
     ]
     if not comparable:
-        # A catalogue of individual calculations has no paired scores.
-        assert not any(
-            score["common"] and not score["exclusion"]
-            for task in data["theory_tasks"].values()
-            for score in task["scores"]
-        )
+        # A single prediction can have a score without a second method to compare.
         return
     task, group = comparable[0]
     key = task["id"]

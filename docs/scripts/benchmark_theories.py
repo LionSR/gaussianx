@@ -23,7 +23,7 @@ def _number(text, *, optional=False, width=False):
     return v
 
 
-def _point(row):
+def _point(row, diagnostics):
     """The reported interval concerns the observation alone."""
     value = _number(row["value"])
     lo, hi = (_number(row[k], optional=True, width=True) for k in ("err_lo", "err_hi"))
@@ -41,10 +41,19 @@ def _point(row):
         raise ValueError("missing predictions must be explicit")
     if state == "no_prediction" and se is not None:
         raise ValueError("a missing prediction cannot have a numerical uncertainty")
-    return (value, lo, hi), dict(
-        prediction=y, se=se, finding=state, reason=row["reason"].strip(),
+    reason = row["reason"].strip()
+    estimate = dict(
+        prediction=y, se=se, finding=state, reason=reason,
         residual=None if y is None else y - value,
     )
+    if state not in _ELIGIBLE:
+        # An absent experimental interval says nothing about numerical convergence.
+        source = "experiment" if y is not None and None in (lo, hi) else "prediction"
+        label = reason.replace("_", " ")
+        estimate["diagnostic"] = diagnostics.get(
+            reason, dict(source=source, label=label[0].upper() + label[1:])
+        )
+    return (value, lo, hi), estimate
 
 
 def _coordinate(text: str):
@@ -60,6 +69,33 @@ def _coordinate(text: str):
     return x
 
 
+def _check_positions(points, axis, fixed, flags):
+    """Check each setting independently, including any symmetry images."""
+    sizes = flags.get("cell_size")
+    occupied, origins = set(), {}
+    for point in points:
+        pos = tuple(point["x"][j] for j in axis)
+        condition = tuple(point["x"][j] for j in fixed)
+        if not all(isinstance(x, float) for x in pos):
+            raise ValueError(f"{point['id']}: expected numerical plot coordinates")
+        if len(axis) != 2:
+            continue
+        positions = {pos}
+        if "inversion" in flags:
+            positions.add(tuple(-x for x in pos))
+        for position in positions:
+            location = position
+            if sizes is not None:
+                origin = origins.setdefault(condition, pos)
+                offsets = [(x - x0) / s for x, x0, s in zip(position, origin, sizes, strict=True)]
+                location = tuple(round(u) for u in offsets)
+                if any(abs(u - round(u)) > 1e-8 for u in offsets):
+                    raise ValueError(f"{point['id']}: check cell_size or use mark: point")
+            if (location, condition) in occupied:
+                raise ValueError(f"{point['id']}: ambiguous map cell at {position} for {condition}")
+            occupied.add((location, condition))
+
+
 def _plots(task, groups):
     """Resolve named coordinates once, keeping the experimental IDs unchanged."""
     coordinates = list(task.get("coordinates", {}))
@@ -73,20 +109,20 @@ def _plots(task, groups):
         flags = {k: True for k in ("reverse_y", "inversion") if spec.get(k)}
         if flags and len(axis) != 2:
             raise ValueError(f"{task['id']}: {', '.join(flags)} requires a map")
+        cells = spec.get("mark", "cell" if len(axis) == 2 else "point") == "cell"
+        if cells and len(axis) != 2:
+            raise ValueError(f"{task['id']}: cells require two coordinates")
+        if "cell_size" in spec and not cells:
+            raise ValueError(f"{task['id']}: cell_size requires a cell map")
+        if cells:
+            sizes = spec.get("cell_size", [1, 1])
+            if len(sizes) != 2 or not all(math.isfinite(s) and s > 0 for s in sizes):
+                raise ValueError(f"{task['id']}: give two positive finite cell sizes")
+            flags["cell_size"] = sizes
         for label in spec.get("observables", groups):
             if label not in groups or label in plots:
                 raise ValueError(f"{task['id']}: unknown or repeated plot for {label}")
-            cells = set()
-            for point in groups[label]:
-                pos = tuple(point["x"][j] for j in axis)
-                condition = tuple(point["x"][j] for j in fixed)
-                if not all(isinstance(x, float) for x in pos):
-                    raise ValueError(f"{point['id']}: expected numerical plot coordinates")
-                if len(axis) == 2 and (pos, condition) in cells:
-                    raise ValueError(f"{point['id']}: ambiguous map cell at {pos} for {condition}")
-                cells.add((pos, condition))
-                if "inversion" in flags:
-                    cells.add((tuple(-x for x in pos), condition))
+            _check_positions(groups[label], axis, fixed, flags)
             plots[label] = dict(axes=axis, by=fixed, **flags)
     return plots
 
@@ -118,7 +154,7 @@ def observations(task: dict, root: Path) -> dict:
                     raise ValueError("unknown task or theory")
                 if not point.strip() or not row["observable"].strip():
                     raise ValueError("missing measurement key or observable")
-                (value, lo, hi), estimate = _point(row)
+                (value, lo, hi), estimate = _point(row, task.get("diagnostics", {}))
                 x = [_coordinate(row[k]) for k in coords]
                 target = dict(id=point, observable=row["observable"], x=x,
                               x_label=row.get("x_label") or next(iter(coords.values()), None),
@@ -172,17 +208,15 @@ def _exclusion(points, scores):
     """Explain once why an entire observable has no comparable interval."""
     if any(s["count"] for s in scores.values()):
         return None
-    reasons = {a["reason"] for p in points for a in p["predictions"].values()}
-    if reasons == {"temperature_calibration"}:
-        return "Used to estimate the temperature"
-    if reasons == {"source_conflict"}:
-        return "Conflicting source values"
-    if all(s["missing"] == len(points) for s in scores.values()):
-        return "No prediction at these settings"
     if all(p["lo"] is None or p["hi"] is None for p in points):
         return "No experimental interval reported"
     if any(s["usable"] for s in scores.values()):
         return "No shared measurements"
+    reasons = {a["diagnostic"]["label"] for p in points for a in p["predictions"].values()}
+    if len(reasons) == 1:
+        return next(iter(reasons))
+    if all(s["missing"] == len(points) for s in scores.values()):
+        return "No prediction at these settings"
     return "Numerical comparison inconclusive"
 
 
@@ -204,9 +238,10 @@ def score(task: dict, root: Path) -> list[dict]:
                 count=len(used), reference=key in references,
                 mae=fmean(map(abs, errors)) if used else None,
             )
-            reasons = {a["reason"] for a in series}
-            if not used and len(reasons) == 1 and len(n) == 1 and not scores[key]["usable"]:
-                scores[key]["reason"] = next(iter(reasons))
+            if not scores[key]["usable"] and len(n) == 1:
+                reasons = {a["diagnostic"]["label"] for a in series}
+                if len(reasons) == 1:
+                    scores[key]["reason"] = next(iter(reasons))
         comparable = [s["mae"] for s in scores.values() if s["count"] and not s["reference"]]
         for s in scores.values():
             s["lowest_mae"] = (
@@ -227,8 +262,7 @@ def _column_notes(rows):
         for key in compared[0]:
             reasons = {row[key].get("reason") for row in compared}
             if len(reasons) == 1 and None not in reasons:
-                reason = next(iter(reasons)).replace("_", " ")
-                notes[key] = reason[0].upper() + reason[1:]
+                notes[key] = next(iter(reasons))
     return notes
 
 
@@ -237,6 +271,12 @@ def resolve_theories(page: dict, root: Path) -> None:
     definitions = page.get("theories", {})
     implementations = page.get("implementations", {})
     ids, used, procedures = set(), set(), set()
+
+    def check_files(key, files, kind):
+        for name in files.values():
+            path = (root / name).resolve()
+            if not (path.is_relative_to(root.resolve()) and path.is_file()):
+                raise ValueError(f"{page['path']}/{key}: invalid {kind} file {name}")
 
     def bind(result, context):
         name = result.get("implementation")
@@ -270,6 +310,7 @@ def resolve_theories(page: dict, root: Path) -> None:
             raise ValueError(f"{key}: theory labels must distinguish the choices")
         for name, result in task["theories"].items():
             bind(result, f"{key}/{name}")
+        check_files(key, task.get("resources", {}), "resource")
         if task.setdefault("evidence", "measurements") == "visual":
             task["scores"] = []
         else:
@@ -282,7 +323,4 @@ def resolve_theories(page: dict, root: Path) -> None:
     if extra := set(implementations) - procedures:
         raise ValueError(f"{page['path']}: implementations without a result {sorted(extra)}")
     for key, procedure in implementations.items():
-        for name in procedure.get("code", {}).values():
-            path = (root / name).resolve()
-            if not (path.is_relative_to(root.resolve()) and path.is_file()):
-                raise ValueError(f"{page['path']}/{key}: invalid implementation file {name}")
+        check_files(key, procedure.get("code", {}), "implementation")

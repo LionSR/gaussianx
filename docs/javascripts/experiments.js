@@ -59,17 +59,7 @@
   }
 
   function diagnostic(a) {
-    const reason = {
-      chain_check: "Chain check failed",
-      source_conflict: "Conflicting source values",
-      outside_release: "Outside the released data",
-      periodic_image: "Periodic image",
-      temperature_calibration: "Used for calibration",
-      mc_se: "Sampling error exceeds interval",
-      initial_state: "Sensitive to the initial state",
-      no_reported_width: "No interval reported",
-    };
-    return reason[a.reason] ?? a.reason.replaceAll("_", " ");
+    return a.diagnostic?.label ?? a.reason;
   }
 
   function finding(a) {
@@ -81,7 +71,7 @@
   }
 
   function flagged(a) {
-    return a.prediction != null && a.finding === "inconclusive" && a.reason !== "no_reported_width";
+    return a.finding === "inconclusive" && a.diagnostic?.source === "prediction";
   }
 
   function byPoint(points, axes, methods, intervals) {
@@ -213,21 +203,33 @@
 
   // Draw measured cells only. Neither a missing position nor a missing
   // calculation specifies a zero. The same colour represents the same value.
-  function plane(values, titles, residual, {ink, blue, rust}, reverseY) {
+  function plane(values, titles, residual, {ink, blue, rust}, chart) {
     const peak = Math.max(...values.map(v => Math.abs(v.estimate ?? 0))) || 1;
+    const sizes = chart.cell_size;
+    // Include every measured location in both views, even an empty boundary cell.
+    const domain = ["x", "row"].map((field, dim) => {
+      const positions = values.map(v => v[field]);
+      const lo = Math.min(...positions), hi = Math.max(...positions);
+      const pad = sizes ? sizes[dim] / 2 : (hi === lo ? 0.5 : 0);
+      return [lo - pad, hi + pad];
+    });
     const position = (field, dim) => ({
       field, type: "quantitative",
-      scale: {zero: false, nice: false, reverse: !!reverseY && dim === 1},
-      axis: {title: titles[dim], tickMinStep: 1, tickCount: 5, grid: false},
+      scale: {domain: domain[dim], zero: false, nice: false, reverse: !!chart.reverse_y && dim === 1},
+      axis: {title: titles[dim], tickMinStep: sizes?.[dim], tickCount: 5, grid: false},
     });
+    const extent = sizes ? {
+      x: position("left", 0), x2: {field: "right"},
+      y: position("bottom", 1), y2: {field: "top"},
+    } : {};
     return {
       encoding: {x: position("x", 0), y: position("row", 1)},
       layer: [
-        {mark: {type: "rect", stroke: ink, strokeOpacity: 0.16, strokeWidth: 0.6},
+        {mark: {type: sizes ? "rect" : "circle", stroke: ink, strokeOpacity: 0.35,
+          strokeWidth: 0.6, opacity: 1},
           transform: [{filter: "isValid(datum.estimate)"}],
           encoding: {
-            x: position("left", 0), x2: {field: "right"},
-            y: position("bottom", 1), y2: {field: "top"},
+            ...extent,
             color: {field: "estimate", type: "quantitative",
               scale: {domain: [-peak, 0, peak], range: [blue, "#fff", rust], interpolate: "rgb"},
               legend: {orient: "bottom", direction: "horizontal", labelColor: ink,
@@ -263,30 +265,33 @@
       x[iy] *= -1;
       return [p, {...p, x}];
     }) : points;
-    const values = displayed.flatMap((p, i) => [...panels].map(([key, theory]) => {
+    const values = displayed.flatMap((p, i) => [...panels].map(([key, theory], panel) => {
       const a = key === null ? null : p.predictions[key];
       const estimate = a ? (residual ? a.residual : a.prediction) : (map ? p.value : null);
       const x = measuredX ? p.x[ix] : i + 1;
-      const item = {theory, x, estimate, label: observationLabel(p, axes, theory, a),
+      const item = {panel, x, estimate, label: observationLabel(p, axes, theory, a),
         unresolved: a != null && flagged(a)};
       if (map) {
         const row = p.x[iy];
-        return {...item, row, left: x - 0.5, right: x + 0.5, bottom: row - 0.5, top: row + 0.5};
+        if (!chart.cell_size) return {...item, row};
+        const [dx, dy] = chart.cell_size;
+        return {...item, row, left: x - dx/2, right: x + dx/2, bottom: row - dy/2, top: row + dy/2};
       }
       if (residual && estimate == null) return {...item, y: null, low: null, high: null};
       const y = residual ? 0 : p.value;
       return {...item, y, low: p.lo == null ? null : y - p.lo, high: p.hi == null ? null : y + p.hi};
     }));
     const spec = map
-      ? plane(values, chart.axes.map(i => axes[i]), residual, palette, chart.reverse_y)
+      ? plane(values, chart.axes.map(i => axes[i]), residual, palette, chart)
       : profile(values, measuredX ? axes[ix] : "Measurement", residual, palette);
     const w = map ? Math.min(panelWidth, 230) : panelWidth;
     const label = {field: "label", type: "nominal"};
     return {
       $schema: "https://vega.github.io/schema/vega-lite/v6.json",
       background: "transparent", padding: 2, data: {values},
-      facet: {field: "theory", type: "nominal", sort: labels,
-        header: {title: null, labelLimit: w + 18, labelFontSize: 12,
+      facet: {field: "panel", type: "ordinal",
+        header: {title: null, labelExpr: JSON.stringify(labels) + "[datum.value]",
+          labelLimit: w + 18, labelFontSize: 12,
           labelColor: ink, labelFontWeight: 550}},
       columns, spacing: 20,
       spec: {...spec, width: w, height: map ? w : 134,
@@ -341,12 +346,15 @@
         slice.some(p => p.predictions[key].prediction != null)));
       buttons.querySelector('[value="residuals"]').disabled = !visible.size;
       if (!visible.size && mode === "residuals") selectMode("values");
-      const warnings = new Set(slice.flatMap(p => Object.values(p.predictions)
-        .filter(flagged).map(diagnostic)));
+      const estimates = slice.flatMap(p => Object.values(p.predictions)).filter(a => a.prediction != null);
+      const warnings = new Set(estimates.filter(flagged).map(diagnostic));
       const legend = [];
       if (chart.inversion) legend.push("Opposite displacements count once");
       if (!visible.size) legend.push("No predictions at these settings");
-      else if (!map) legend.push("○ Experiment", "◆ Theory");
+      else if (!map) {
+        legend.push("○ Experiment");
+        if (estimates.some(a => !flagged(a))) legend.push("◆ Theory");
+      }
       if (warnings.size) legend.push("+ " + (warnings.size === 1 ? [...warnings][0] : "Inconclusive"));
       if (mode === "residuals" && !map) legend.push("Prediction − experiment");
       if (slice.every(p => p.lo == null || p.hi == null)) legend.push("No experimental intervals reported");
