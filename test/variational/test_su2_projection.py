@@ -8,16 +8,17 @@ import numpy as np
 
 from gaussianx import fock
 from gaussianx.lattice import space_group_irrep
-from gaussianx.models.hubbard_fed import (
-    HubbardFEDSpec,
-    fed_projected_observables,
-    greedy_fed_hubbard,
-    slater_s2_expectation,
-)
-from gaussianx.operator import fermion_quadratic_word
+from gaussianx.models.hubbard_fed import HubbardFEDSpec, fed_projected_observables, greedy_fed_hubbard
+from gaussianx.operator import contraction, fermion_quadratic_word, fermion_spin_exchange_word
 from gaussianx.quadrature import exact_su2_grid
 from gaussianx.vqs import SlaterKet, SpinSlater, project_su2_spin
 import pytest
+
+
+def _total_spin_squared(projected):
+    r"""$\langle \mathbf{S}^2 \rangle = \sum_{ij} \mathbf{S}_i \cdot \mathbf{S}_j$ of a projected $2N$-mode determinant."""
+    n_sites = projected.reference.n_modes // 2
+    return float(contraction.evaluate(fermion_spin_exchange_word(2.0 * jnp.ones((n_sites, n_sites))), projected))
 
 
 def _exact_2x2_hubbard_ed(U: float, n_electrons: int = 4) -> float:
@@ -74,7 +75,7 @@ def test_projected_determinants_have_exact_total_spin(reference):
             quadrature["perms"], quadrature["perm_weights"] = space_group_irrep(2, 2, irrep="A1")
         for S in (0.0, 1.0):
             projected = project_su2_spin(state, S=S, M=0.0, **quadrature)
-            np.testing.assert_allclose(slater_s2_expectation(projected), S * (S + 1.0), atol=1e-12)
+            np.testing.assert_allclose(_total_spin_squared(projected), S * (S + 1.0), atol=1e-12)
 
 
 def test_spin_projector_components_match_exact_diagonalization():
@@ -118,7 +119,7 @@ def test_projected_determinants_solve_the_hubbard_plaquette(ansatz):
         assert -1e-10 <= result["energies"][-1] - exact < 1e-6
         if ansatz == "ghf":
             observables = fed_projected_observables(
-                result["orbitals"], result["coeffs"], result["table"], 2, 2, compute_pairing=True
+                result["orbitals"], result["coeffs"], result["projector"], 2, 2, compute_pairing=True
             )
             np.testing.assert_allclose(np.sum(observables["nk"]), 4.0, atol=1e-10)
             np.testing.assert_allclose(observables["S_q"][0, 0], 0.0, atol=1e-10)
@@ -133,9 +134,9 @@ def test_exact_su2_grid_projects_ghf_onto_singlet():
         n_alpha, n_beta = exact_su2_grid(4, 4)
         assert (n_alpha, n_beta) == (3, 2)
         for n, ok in ((n_alpha, True), (n_alpha - 1, False)):
-            s2 = slater_s2_expectation(project_su2_spin(ghf, S=0.0, M=0.0, n_beta=n_beta, n_alpha=n, n_gamma=n))
+            s2 = _total_spin_squared(project_su2_spin(ghf, S=0.0, M=0.0, n_beta=n_beta, n_alpha=n, n_gamma=n))
             assert (abs(s2) < 1e-12) == ok
-        assert abs(slater_s2_expectation(project_su2_spin(ghf, S=0.0, M=0.0))) < 1e-12
+        assert abs(_total_spin_squared(project_su2_spin(ghf, S=0.0, M=0.0))) < 1e-12
 
 
 def test_greedy_fed_resumes_from_fixed_determinants():

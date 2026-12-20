@@ -402,6 +402,11 @@ def _overlap_and_matrix_element(operator: Any, branch_a: Any, branch_b: Any) -> 
 
     # --- Fixed-N spinless Slater branches ---
     if isinstance(branch_a, SlaterKet) and isinstance(branch_b, SlaterKet):
+        if isinstance(operator, Hubbard):
+            # Spinor (2N-mode) frames: only the site-diagonal densities and the hopping trace are needed.
+            return transition.slater_spinor_hubbard(
+                branch_a.orbitals, branch_b.orbitals, operator.hopping, operator.U
+            )
         tr = transition.slater_transition(branch_a.orbitals, branch_b.orbitals)
         S_ab = tr.overlap
         if isinstance(operator, OperatorWord):
@@ -501,6 +506,7 @@ def matrix_element(operator: Any, branch_a: Any, branch_b: Any) -> Array:
 
     Division-free and smoothly differentiable even at exact orthogonality ($S_{ab} = 0$).
     Supports `OperatorSum`, `OperatorWord`, `Harmonic`, `QuadraticFermion`, `BoseHubbard`,
-    `BosePolaronRecoil`, and `Hubbard` across `BosonKet`, `SlaterKet`, `SpinSlater`, and `HFBKet`.
+    `BosePolaronRecoil`, and `Hubbard` across `BosonKet`, `SlaterKet`, `SpinSlater`, and `HFBKet`
+    (`Hubbard` on a `SlaterKet` requires $2N$ spin-orbitals).
     """
     return _overlap_and_matrix_element(operator, branch_a, branch_b)[1]
