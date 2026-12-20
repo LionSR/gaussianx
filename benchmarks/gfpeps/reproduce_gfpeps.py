@@ -405,7 +405,7 @@ def _run_wahl_1308(task: Wahl1308Task, *, force: bool = False) -> dict[str, Any]
                         # Mix near-pure and moderately pure initializations across seeds
                         th_base = 2.2 + 0.6 * (seed % 3)
                         th = th_base + 0.25 * jax.random.normal(k5, (m,), dtype=jnp.float64)
-                        init_st = gfpeps._quaternion_gfpeps_from_chart(
+                        init_st = gfpeps.quaternion_gfpeps_from_chart(
                             (Xr, Xi, Xj, Xk, th), dim=2, pure=False, reg=1e-11
                         )
                     st_opt, delta_4 = gfpeps.fit_gfpeps_covariance(
