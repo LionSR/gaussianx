@@ -4,8 +4,9 @@ Fig. 2 scans (filling, xi, F_z) at N = 48 with every Slater seed of `ground` (ar
 `--fig2-shard INDEX COUNT`, one cached run per start), then `--fig2-merge` keeps the lowest energy of each branch
 (phase separated, polarized CDW, uniform) and interpolates where the branches cross.
 
-Fig. S6 runs one (N, F_z) point per array task (`--s6-point INDEX`) from the phase-separated
-seed, without warm starts, and `--s6-merge` keeps the converged phase-separated points.
+Fig. S6 runs each (N, F_z) point (`--s6-point INDEX` or `--s6-shard INDEX COUNT`, one cached run
+per `S6Point` config) from the phase-separated seed, without warm starts, and `--s6-merge` keeps
+the converged phase-separated points.
 
 At xi = 3.0 (soft limit, K = I + 1000 L), non-uniform phonon modes have Omega_n ~ 10-65
 so fixing lam = polaron(H, 1.0) and root = vacuum_root(H) reproduces full-chart
@@ -17,6 +18,7 @@ We verify this against full-chart minimization at N = 24 and N = 48.
 from __future__ import annotations
 
 import argparse
+from functools import lru_cache, partial
 import time
 from pathlib import Path
 
@@ -29,7 +31,7 @@ from scipy.optimize import minimize
 from gaussianx.gaussian import fermions
 from gaussianx.models import ions
 from gaussianx.observable.spectra import first_downward_zero
-from gaussianx.experiment import Config, Run, read_rows, records, runs, sweep, write_rows
+from gaussianx.experiment import Config, Run, cache_or_run, read_rows, records, runs, sweep, write_rows
 
 from . import ground, solve
 
@@ -52,6 +54,7 @@ def _fast_obs(H, state) -> dict:
     }
 
 
+@lru_cache(maxsize=None)
 def _make_orb_solver(N: int, N_e: int):
     """Compile ONE orbitals-only value_and_grad kernel reusable across all (xi, F_z)."""
     vg_orb = jax.jit(
@@ -79,6 +82,7 @@ def _make_orb_solver(N: int, N_e: int):
         orb_init: np.ndarray | None = None,
         maxiter: int = 35,
         gtol: float = 1e-4,
+        ftol: float = 1e-11,
     ):
         H = solve.model(N, float(xi), jnp.asarray(float(F_z), dtype=jnp.float64))
         t_s = time.perf_counter()
@@ -98,7 +102,7 @@ def _make_orb_solver(N: int, N_e: int):
             np.asarray(orb, dtype=np.float64).ravel(),
             jac=True,
             method="L-BFGS-B",
-            options={"maxiter": maxiter, "gtol": gtol, "ftol": 1e-11, "maxcor": 20},
+            options={"maxiter": maxiter, "gtol": gtol, "ftol": ftol, "maxcor": 20},
         )
         orb_opt = jnp.asarray(r1.x.reshape(N, N_e), dtype=jnp.float64)
         chart = {"orbitals": orb_opt, "lam": lam, "root": root}
@@ -129,23 +133,77 @@ S6_POINTS = tuple(
     for F_z in couplings
 )
 S6_RUNS = HERE / "runs" / "s6"
+S6_COLUMNS = (
+    "N",
+    "F_z",
+    "E_2N",
+    "contrast",
+    "W_z_s46",
+    "W_z_rms",
+    "W_z_l1",
+    "z_c",
+    "grad",
+    "iterations",
+    "converged",
+    "seconds",
+)
 
 
-def run_s6_point(index: int, maxiter: int = 20000, gtol: float = 1e-5) -> None:
-    """One Fig. S6 point from the phase-separated seed; a run that hits `maxiter` is kept with converged = False."""
-    N, Fz = S6_POINTS[index]
-    path = S6_RUNS / f"N{N}_F{Fz:g}.csv"
-    if path.exists():
-        return
-    res = _make_orb_solver(N, N // 2)(S6_XI, Fz, seed="ps", fraction=1.0, maxiter=maxiter, gtol=gtol)
+class S6Point(Config):
+    """One Fig. S6 domain-wall point. Every field enters the run's identity."""
+
+    N: int
+    F_z: float
+    xi: float = S6_XI
+    seed: str = "ps"
+    fraction: float = 1.0
+    gtol: float = 1e-5
+    ftol: float = 1e-11
+    maxiter: int = 20000
+
+    @property
+    def slug(self) -> str:
+        return f"N{self.N}_F{self.F_z:g}"
+
+
+def s6_points(
+    *,
+    maxiter: int = 20000,
+    gtol: float = 1e-5,
+    ftol: float = 1e-11,
+) -> list[S6Point]:
+    """Every point of the Fig. S6 scan as a typed Config."""
+    return [
+        S6Point(
+            N=int(N),
+            F_z=float(F_z),
+            gtol=float(gtol),
+            ftol=float(ftol),
+            maxiter=int(maxiter),
+        )
+        for N, F_z in S6_POINTS
+    ]
+
+
+@jax.enable_x64()
+def solve_s6_point(config: S6Point, run: Run) -> dict:
+    """Minimize one Fig. S6 point from its seed; a run that hits `maxiter` keeps converged = False."""
+    N = config.N
+    res = _make_orb_solver(N, N // 2)(
+        config.xi,
+        config.F_z,
+        seed=config.seed,
+        fraction=config.fraction,
+        maxiter=config.maxiter,
+        gtol=config.gtol,
+        ftol=config.ftol,
+    )
     n = res["obs"]["density"]
     pos = np.arange(1.0, N + 1.0)
     w = 1.0 - np.abs(2.0 * n - 1.0)
     zc = float(np.sum(pos * w) / max(np.sum(w), 1e-12))
     wz_s46 = float(ions.domain_wall(jnp.asarray(n), jnp.asarray(pos), zc))
     row = {
-        "N": N,
-        "F_z": Fz,
         "E_2N": res["E_2N"],
         "contrast": abs(float(n[: N // 2].mean() - n[N // 2 :].mean())),
         "W_z_s46": wz_s46,
@@ -157,19 +215,54 @@ def run_s6_point(index: int, maxiter: int = 20000, gtol: float = 1e-5) -> None:
         "converged": res["converged"],
         "seconds": res["dt"],
     }
-    print(row, flush=True)
-    S6_RUNS.mkdir(parents=True, exist_ok=True)
-    write_rows(path, [row])
-    print(f"wrote {path}", flush=True)
+    print(f"{run.path.name}: {row}", flush=True)
+    return row
 
 
-def merge_s6() -> None:
+def run_s6_point(
+    index: int,
+    maxiter: int = 20000,
+    gtol: float = 1e-5,
+    ftol: float = 1e-11,
+    *,
+    root: Path = S6_RUNS,
+) -> Run:
+    """One Fig. S6 point stored through a content-addressed experiment run."""
+    N, F_z = S6_POINTS[index]
+    config = S6Point(
+        N=int(N),
+        F_z=float(F_z),
+        gtol=float(gtol),
+        ftol=float(ftol),
+        maxiter=int(maxiter),
+    )
+    return cache_or_run(config, partial(solve_s6_point, config), root=root)
+
+
+def s6_records(root: Path = S6_RUNS) -> pd.DataFrame:
+    """One row per completed S6 point under `root`; of several solver settings, the tightest/largest."""
+    completed = [r for r in runs(root) if r.complete]
+    rows = pd.DataFrame(records(completed))
+    point = ["N", "F_z", "xi", "seed", "fraction"]
+    if rows.empty:
+        return pd.DataFrame(columns=["run", *point, "gtol", "ftol", "maxiter", *S6_COLUMNS[2:]])
+    return (
+        rows.sort_values(["gtol", "ftol", "maxiter"], ascending=[False, False, True])
+        .drop_duplicates(point, keep="last")
+        .sort_values(["N", "F_z"])
+    )
+
+
+def merge_s6(root: Path = S6_RUNS, out: Path = HERE / "s6_domain_wall.csv") -> None:
     """Converged phase-separated points of every size -> s6_domain_wall.csv (the plotted table)."""
-    rows = pd.concat([pd.read_csv(path) for path in sorted(S6_RUNS.glob("*.csv"))])
-    print(f"s6: {int((~rows['converged']).sum())} of {len(rows)} points unconverged, dropped", flush=True)
-    keep = rows[rows["converged"] & (rows["contrast"] > 0.25)].sort_values(["N", "F_z"])
-    write_rows(HERE / "s6_domain_wall.csv", keep.to_dict("records"))
-    print(f"wrote {HERE / 's6_domain_wall.csv'}", flush=True)
+    rows = s6_records(root)
+    if not rows.empty:
+        rows = rows[(rows["xi"] == S6_XI) & (rows["seed"] == "ps") & (rows["fraction"] == 1.0)]
+    unconverged = 0 if rows.empty else int((~rows["converged"]).sum())
+    print(f"s6: {unconverged} of {len(rows)} points unconverged, dropped", flush=True)
+    keep = rows if rows.empty else rows[rows["converged"] & (rows["contrast"] > 0.25)].sort_values(["N", "F_z"])
+    write_rows(out, keep[list(S6_COLUMNS)].to_dict("records"), columns=S6_COLUMNS)
+    print(f"wrote {out}", flush=True)
 
 
 FIG2_N = 48
@@ -244,11 +337,23 @@ def solve_fig2_start(config: Fig2Start, run: Run) -> dict:
     return row
 
 
-def fig2_records() -> pd.DataFrame:
-    """One row per start from the runs under FIG2_RUNS; of several caps for one start, the largest."""
-    rows = pd.DataFrame(records(runs(FIG2_RUNS)))
+def fig2_records(root: Path = FIG2_RUNS) -> pd.DataFrame:
+    """One row per completed start under `root`; of several settings for one start, the tightest/largest."""
+    completed = [r for r in runs(root) if r.complete]
+    rows = pd.DataFrame(records(completed))
     start = ["nu", "xi", "F_z", "seed", "fraction"]
-    return rows.sort_values("maxiter").drop_duplicates(start, keep="last").sort_values(start)
+    if rows.empty:
+        return pd.DataFrame(
+            columns=[
+                "run", *start, "N", "gtol", "maxiter", "energy", "gradient",
+                "iterations", "converged", "stop", "adjacency", "contrast", "cdw", "seconds",
+            ]
+        )
+    return (
+        rows.sort_values(["gtol", "maxiter"], ascending=[False, True])
+        .drop_duplicates(start, keep="last")
+        .sort_values(start)
+    )
 
 
 def _branch(adjacency: float, contrast: float) -> str:
@@ -258,7 +363,7 @@ def _branch(adjacency: float, contrast: float) -> str:
     return "pCDW" if contrast > 0.3 else "uniform"
 
 
-def merge_fig2() -> None:
+def merge_fig2(root: Path = FIG2_RUNS, out_dir: Path = HERE) -> None:
     """Tables of the Fig. 2 scan from the stored runs.
 
     fig2_starts.csv: every start with its stop reason. fig2_points.csv: per grid point the number
@@ -267,12 +372,17 @@ def merge_fig2() -> None:
     pair of complete grid points between which the label changes, with the interpolated crossing
     of the converged branch energies where both branches exist at both points.
     """
-    rows = fig2_records()
+    rows = fig2_records(root)
     rows["branch"] = [_branch(a, c) for a, c in zip(rows["adjacency"], rows["contrast"])]
     start_columns = ["nu", "xi", "F_z", "seed", "fraction", "N", "maxiter", "energy", "gradient", "iterations",
                      "converged", "stop", "branch", "adjacency", "contrast", "cdw", "seconds"]
-    write_rows(HERE / "fig2_starts.csv", rows[start_columns].to_dict("records"))
+    write_rows(out_dir / "fig2_starts.csv", rows[start_columns].to_dict("records"), columns=start_columns)
 
+    point_columns = [
+        "nu", "xi", "F_z", "N", "starts", "complete", "branch", "energy",
+        "gradient", "iterations", "stop", "seed", "fraction",
+        "unconverged_starts", "energy_ps", "energy_other", "branch_other",
+    ]
     points = []
     for (nu, xi, F_z), point in rows.groupby(["nu", "xi", "F_z"]):
         lowest = point.loc[point["energy"].idxmin()]
@@ -291,11 +401,17 @@ def merge_fig2() -> None:
     scan = pd.DataFrame(
         [(nu, xi, F_z) for nu in (0.5, 0.25) for xi in FIG2_XI for F_z in FIG2_FZ], columns=["nu", "xi", "F_z"]
     )
-    points = scan.merge(pd.DataFrame(points), how="left", on=["nu", "xi", "F_z"])  # points without a start stay listed
-    points = points.fillna({"N": FIG2_N, "starts": 0, "complete": False, "unconverged_starts": 0, "branch": "", "stop": ""})
-    points = points.astype({"N": int, "starts": int, "complete": bool, "unconverged_starts": int})
-    write_rows(HERE / "fig2_points.csv", points.to_dict("records"))
+    points_df = pd.DataFrame(points, columns=point_columns)
+    points = scan.merge(points_df, how="left", on=["nu", "xi", "F_z"])  # points without a start stay listed
+    points["N"] = points["N"].fillna(FIG2_N).astype(int)
+    points["starts"] = points["starts"].fillna(0).astype(int)
+    points["complete"] = points["complete"].map(lambda v: bool(v) if pd.notna(v) else False)
+    points["unconverged_starts"] = points["unconverged_starts"].fillna(0).astype(int)
+    points["branch"] = points["branch"].fillna("")
+    points["stop"] = points["stop"].fillna("")
+    write_rows(out_dir / "fig2_points.csv", points.to_dict("records"), columns=point_columns)
 
+    boundary_columns = ["N", "nu", "xi", "from", "to", "F_z_lo", "F_z_hi", "F_z_c", "converged"]
     boundaries = []
     grid = {F_z: k for k, F_z in enumerate(FIG2_FZ)}
     for (nu, xi), line in points[points["complete"]].groupby(["nu", "xi"]):
@@ -315,23 +431,34 @@ def merge_fig2() -> None:
                 "F_z_lo": a["F_z"], "F_z_hi": b["F_z"], "F_z_c": crossing,
                 "converged": a["stop"] == "converged" and b["stop"] == "converged",
             })
-    write_rows(HERE / "fig2_boundaries.csv", boundaries)
+    write_rows(out_dir / "fig2_boundaries.csv", boundaries, columns=boundary_columns)
     done = points.groupby("nu")["complete"].agg(["sum", "size"])
     print(f"fig2 complete points per filling:\n{done}", flush=True)
     for name in ("fig2_starts.csv", "fig2_points.csv", "fig2_boundaries.csv"):
-        print(f"wrote {HERE / name}", flush=True)
+        print(f"wrote {out_dir / name}", flush=True)
 
 
 @jax.enable_x64()
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--s6-point", type=int, metavar="INDEX", help=f"0..{len(S6_POINTS) - 1}")
+    parser.add_argument("--s6-shard", type=int, nargs=2, metavar=("INDEX", "COUNT"))
+    parser.add_argument("--s6-maxiter", type=int, default=20000)
+    parser.add_argument("--s6-gtol", type=float, default=1e-5)
+    parser.add_argument("--s6-ftol", type=float, default=1e-11)
     parser.add_argument("--s6-merge", action="store_true")
     parser.add_argument("--fig2-shard", type=int, nargs=2, metavar=("INDEX", "COUNT"))
     parser.add_argument("--fig2-merge", action="store_true")
     args = parser.parse_args()
     if args.s6_point is not None:
-        run_s6_point(args.s6_point)
+        run_s6_point(args.s6_point, maxiter=args.s6_maxiter, gtol=args.s6_gtol, ftol=args.s6_ftol)
+    if args.s6_shard:
+        sweep(
+            s6_points(maxiter=args.s6_maxiter, gtol=args.s6_gtol, ftol=args.s6_ftol),
+            solve_s6_point,
+            shard=tuple(args.s6_shard),
+            root=S6_RUNS,
+        )
     if args.s6_merge:
         merge_s6()
     if args.fig2_shard:
