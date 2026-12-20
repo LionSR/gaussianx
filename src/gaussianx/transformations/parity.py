@@ -299,19 +299,6 @@ class AndersonParity(Unitary):
         theta_vec = theta_vec.at[jnp.asarray(bath_up_indices, dtype=jnp.int32)].set(self.theta_f)
         return twisted_nambu_moments(Gamma_f, theta_vec)
 
-    def impurity_occupancy(
-        self,
-        Gamma_f: Array,
-        bath_up_indices: tuple[int, ...],
-        charge_proj_expect: Array | None = None,
-    ) -> Array:
-        r"""Exact transformed impurity occupancy $\langle U_A^\dagger (n_{d\uparrow} + n_{d\downarrow}) U_A \rangle = 1 + s \langle P_z P_c \rangle$."""
-        # At θ_f = π and decoupled product impurity/bath state, P_c = (1 + (-1)^{n_d})/2
-        p_val, _ = self.bath_parity_moments(Gamma_f, bath_up_indices)
-        if charge_proj_expect is None:
-            return 1.0 + self.sector_sign * jnp.real(p_val)
-        return 1.0 + self.sector_sign * jnp.real(p_val * charge_proj_expect)
-
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
