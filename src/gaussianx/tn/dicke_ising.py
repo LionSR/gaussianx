@@ -11,8 +11,8 @@ importing `gaussianx.models`, `driver`, `observable`, or `ed`):
 - `build_dicke_ising_spin_boson_mpo`: exact $D_{\mathrm{MPO}} = 5$ real
   `float64` MPO for the composite spin–boson reference Hamiltonian with a
   truncated $(n_{\max} + 1)$-level photonic site coupled to all $N$ spins,
-- `dicke_ising_mps_moments`: single-pass $O(N \chi^3)$ canonical transfer-matrix
-  sweep computing $(\langle S^x \rangle, \langle S^z \rangle, \langle (S^x)^2 \rangle,
+- `dicke_ising_mps_moments`: $O(N \chi^3)$ `MPSTransfer` evaluation of
+  $(\langle S^x \rangle, \langle S^z \rangle, \langle (S^x)^2 \rangle,
   \sum_{\langle i,j\rangle}\langle \sigma_i^z \sigma_j^z \rangle,
   \sum_{\langle i,j\rangle}\langle \sigma_i^y \sigma_j^y \rangle,
   \langle m_{s,z}^2 \rangle, \langle m_{s,y}^2 \rangle)$,
@@ -37,7 +37,7 @@ from typing import Any
 import numpy as np
 
 from .mpo_builder import _require_quimb, random_mps, transpose_mpo_phys
-from .observables import _close_right_identity, _transfer_step, extract_mps_arrays
+from .observables import MPSTransfer
 from .quimb_backend import solve_dmrg2
 
 _I2 = np.eye(2, dtype=np.float64)
@@ -300,7 +300,7 @@ def build_dicke_ising_spin_boson_mpo(
 
 
 # ---------------------------------------------------------------------------
-# Single-pass O(N chi^3) canonical MPS observable sweeps
+# O(N chi^3) spin moments from `MPSTransfer`
 # ---------------------------------------------------------------------------
 
 
@@ -310,116 +310,41 @@ def dicke_ising_mps_moments(
     pbc: bool = True,
     energy: float = 0.0,
 ) -> DickeIsingMPSMoments:
-    r"""Compute all spin moments required by Dicke–Ising NGS in a single $O(N \chi^3)$ sweep.
+    r"""Compute all spin moments required by Dicke–Ising NGS in $O(N \chi^3)$.
 
     Evaluates $\langle S^x \rangle$, $\langle S^z \rangle$, $\langle (S^x)^2 \rangle$,
     $\sum_{\langle i,j\rangle}\langle \sigma_i^z \sigma_j^z \rangle$,
     $\sum_{\langle i,j\rangle}\langle \sigma_i^y \sigma_j^y \rangle$,
     $\langle m_{s,z}^2 \rangle$, and $\langle m_{s,y}^2 \rangle$ with exact
-    periodic boundary wrap-around when `pbc=True` and $N \ge 3$.
+    periodic boundary wrap-around when `pbc=True` and $N \ge 3$. Pair sums use
+    the weighted sweeps of `MPSTransfer.pairs`; bonds use `MPSTransfer.product`.
     """
     N = int(mps.L)
-    As = extract_mps_arrays(mps, canonicalize_left_end=True, normalize=True)
+    T = MPSTransfer.from_mps(mps)
+    sx, sz = np.real(T.local([_SX, _SZ])).sum(axis=1)
+    stagger = (-1.0) ** np.arange(N)
+    sum_xx_pairs = float(np.real(T.pairs([_SX], [_SX], weights=np.ones((1, N))).sum()))
+    # sigma_y x sigma_y = - (i sigma_y) x (i sigma_y)
+    stag = np.real(T.pairs([_SZ, _ISY], [_SZ, _ISY], weights=stagger[None])[0])
+    sum_stag_zz_pairs = float(stagger @ stag[0, 0])
+    sum_stag_yy_pairs = -float(stagger @ stag[1, 1])
+    bonds = [(k, k + 1) for k in range(N - 1)]
+    if pbc and N >= 3:
+        bonds.append((0, N - 1))
+    sum_nn_zz = sum(float(np.real(T.product({i: _SZ, j: _SZ}))) for i, j in bonds)
+    sum_nn_yy = -sum(float(np.real(T.product({i: _ISY, j: _ISY}))) for i, j in bonds)
 
-    sum_sx = 0.0
-    sum_sz = 0.0
-    sum_xx_pairs = 0.0
-    sum_nn_zz = 0.0
-    sum_nn_yy = 0.0
-    sum_stag_zz_pairs = 0.0
-    sum_stag_yy_pairs = 0.0
-
-    # Left transfer accumulators on the left-canonical prefix Q_0 .. Q_{k-1}
-    E_sx_acc: np.ndarray | None = None
-    E_sz_stag: np.ndarray | None = None
-    E_iy_stag: np.ndarray | None = None
-    E_prev_z: np.ndarray | None = None
-    E_prev_iy: np.ndarray | None = None
-    E_first_z: np.ndarray | None = None
-    E_first_iy: np.ndarray | None = None
-
-    A_cur = As[0]
-    for k in range(N):
-        sgn = 1.0 if (k % 2 == 0) else -1.0
-        eye_L = np.eye(A_cur.shape[0], dtype=A_cur.dtype)
-
-        # 1. Local expectations <sigma_k^x>, <sigma_k^z>
-        sum_sx += float(np.real(_close_right_identity(eye_L, A_cur, _SX, A_cur)))
-        sum_sz += float(np.real(_close_right_identity(eye_L, A_cur, _SZ, A_cur)))
-
-        # 2. Pair closures with accumulated left environments (i < k)
-        if k > 0:
-            assert E_sx_acc is not None and E_sz_stag is not None and E_iy_stag is not None
-            assert E_prev_z is not None and E_prev_iy is not None
-            sum_xx_pairs += float(np.real(_close_right_identity(E_sx_acc, A_cur, _SX, A_cur)))
-            sum_nn_zz += float(np.real(_close_right_identity(E_prev_z, A_cur, _SZ, A_cur)))
-            # sigma_y x sigma_y = - (i sigma_y) x (i sigma_y)
-            sum_nn_yy -= float(np.real(_close_right_identity(E_prev_iy, A_cur, _ISY, A_cur)))
-            sum_stag_zz_pairs += sgn * float(
-                np.real(_close_right_identity(E_sz_stag, A_cur, _SZ, A_cur))
-            )
-            sum_stag_yy_pairs -= sgn * float(
-                np.real(_close_right_identity(E_iy_stag, A_cur, _ISY, A_cur))
-            )
-
-        # 3. Periodic wrap-around bond (0, N - 1)
-        if pbc and N >= 3 and k == N - 1:
-            assert E_first_z is not None and E_first_iy is not None
-            sum_nn_zz += float(np.real(_close_right_identity(E_first_z, A_cur, _SZ, A_cur)))
-            sum_nn_yy -= float(np.real(_close_right_identity(E_first_iy, A_cur, _ISY, A_cur)))
-
-        # 4. Shift orthogonality center k -> k + 1 and advance left environments
-        if k < N - 1:
-            chi_L, d, chi_R = A_cur.shape
-            Q_mat, R_mat = np.linalg.qr(A_cur.reshape(chi_L * d, chi_R), mode="reduced")
-            Q = Q_mat.reshape(chi_L, d, Q_mat.shape[1])
-
-            sx_step = _transfer_step(eye_L, Q, _SX, Q)
-            sz_step = _transfer_step(eye_L, Q, _SZ, Q)
-            iy_step = _transfer_step(eye_L, Q, _ISY, Q)
-
-            if k == 0:
-                E_sx_acc = sx_step
-                E_sz_stag = sgn * sz_step
-                E_iy_stag = sgn * iy_step
-                if pbc and N >= 3:
-                    E_first_z = sz_step
-                    E_first_iy = iy_step
-            else:
-                assert E_sx_acc is not None and E_sz_stag is not None and E_iy_stag is not None
-                E_sx_acc = _transfer_step(E_sx_acc, Q, None, Q) + sx_step
-                E_sz_stag = _transfer_step(E_sz_stag, Q, None, Q) + sgn * sz_step
-                E_iy_stag = _transfer_step(E_iy_stag, Q, None, Q) + sgn * iy_step
-                if pbc and N >= 3:
-                    assert E_first_z is not None and E_first_iy is not None
-                    E_first_z = _transfer_step(E_first_z, Q, None, Q)
-                    E_first_iy = _transfer_step(E_first_iy, Q, None, Q)
-
-            E_prev_z = sz_step
-            E_prev_iy = iy_step
-
-            An = As[k + 1]
-            A_cur = (R_mat @ An.reshape(An.shape[0], -1)).reshape(
-                R_mat.shape[0], An.shape[1], An.shape[2]
-            )
-
-    Sx_val = 0.5 * sum_sx
-    Sz_val = 0.5 * sum_sz
     # (S^x)^2 = N/4 + (1/2) sum_{i < j} sigma_i^x sigma_j^x
-    Sx2_val = 0.25 * float(N) + 0.5 * sum_xx_pairs
     # m_s^2 = (1/N) + (2/N^2) sum_{i < j} (-1)^{i-j} sigma_i sigma_j
     inv_N2 = 1.0 / float(N * N)
-    ms2_z = (float(N) + 2.0 * sum_stag_zz_pairs) * inv_N2
-    ms2_y = (float(N) + 2.0 * sum_stag_yy_pairs) * inv_N2
-
     return DickeIsingMPSMoments(
-        Sx=Sx_val,
-        Sz=Sz_val,
-        Sx2=Sx2_val,
+        Sx=0.5 * float(sx),
+        Sz=0.5 * float(sz),
+        Sx2=0.25 * float(N) + 0.5 * sum_xx_pairs,
         nn_zz=sum_nn_zz,
         nn_yy=sum_nn_yy,
-        ms2_z=ms2_z,
-        ms2_y=ms2_y,
+        ms2_z=(float(N) + 2.0 * sum_stag_zz_pairs) * inv_N2,
+        ms2_y=(float(N) + 2.0 * sum_stag_yy_pairs) * inv_N2,
         energy=float(energy),
         max_bond=int(mps.max_bond()),
         spin_state=mps,
@@ -428,52 +353,21 @@ def dicke_ising_mps_moments(
 
 def _spin_boson_mps_observables(mps: Any, n_sites: int) -> tuple[float, float, float, float]:
     r"""Compute `(n_photons, mz, ms2, cutoff_tail)` on a composite `(1 boson + N spins)` MPS in $O(N \chi^3)$."""
-    As = extract_mps_arrays(mps, canonicalize_left_end=True, normalize=True)
-    # Site 0 is the boson (orthogonality center already at 0!)
-    A0 = As[0]  # (1, d_b, chi_R)
-    d_b = A0.shape[1]
-    prob_b = np.sum(np.abs(A0[0]) ** 2, axis=1)  # (d_b,)
-    n_ph = float(np.dot(prob_b, np.arange(d_b, dtype=np.float64)))
-    tail = float(prob_b[-1])
-
-    # Shift orthogonality center past the boson site into spin 0
-    chi_L0, d0, chi_R0 = A0.shape
-    _, R0 = np.linalg.qr(A0.reshape(chi_L0 * d0, chi_R0), mode="reduced")
-    A_cur = (R0 @ As[1].reshape(As[1].shape[0], -1)).reshape(
-        R0.shape[0], As[1].shape[1], As[1].shape[2]
+    N = int(n_sites)
+    T = MPSTransfer.from_mps(mps)
+    d_b = T.bra[0].shape[1]
+    tail = np.zeros((d_b, d_b), dtype=np.float64)
+    tail[-1, -1] = 1.0
+    spins: list[np.ndarray | None] = [None, *([_SZ] * N)]
+    nothing: list[np.ndarray | None] = [None] * N
+    boson, cut, z = np.real(
+        T.local([[np.arange(d_b, dtype=np.float64), *nothing], [tail, *nothing], spins])
     )
-
-    sum_sz = 0.0
-    sum_stag_zz_pairs = 0.0
-    E_sz_stag: np.ndarray | None = None
-
-    for k in range(n_sites):
-        sgn = 1.0 if (k % 2 == 0) else -1.0
-        eye_L = np.eye(A_cur.shape[0], dtype=A_cur.dtype)
-        sum_sz += float(np.real(_close_right_identity(eye_L, A_cur, _SZ, A_cur)))
-        if k > 0:
-            assert E_sz_stag is not None
-            sum_stag_zz_pairs += sgn * float(
-                np.real(_close_right_identity(E_sz_stag, A_cur, _SZ, A_cur))
-            )
-        if k < n_sites - 1:
-            chi_L, d, chi_R = A_cur.shape
-            Q_mat, R_mat = np.linalg.qr(A_cur.reshape(chi_L * d, chi_R), mode="reduced")
-            Q = Q_mat.reshape(chi_L, d, Q_mat.shape[1])
-            sz_step = _transfer_step(eye_L, Q, _SZ, Q)
-            if k == 0:
-                E_sz_stag = sgn * sz_step
-            else:
-                assert E_sz_stag is not None
-                E_sz_stag = _transfer_step(E_sz_stag, Q, None, Q) + sgn * sz_step
-            An = As[k + 2]
-            A_cur = (R_mat @ An.reshape(An.shape[0], -1)).reshape(
-                R_mat.shape[0], An.shape[1], An.shape[2]
-            )
-
-    mz = 0.5 * sum_sz / float(n_sites)
-    ms2 = (float(n_sites) + 2.0 * sum_stag_zz_pairs) / float(n_sites * n_sites)
-    return n_ph, mz, ms2, tail
+    stagger = np.concatenate([[0.0], (-1.0) ** np.arange(N)])
+    zz = np.real(T.pairs([spins], [spins], weights=stagger[None])[0, 0, 0])
+    mz = 0.5 * float(z.sum()) / float(N)
+    ms2 = (float(N) + 2.0 * float(stagger @ zz)) / float(N * N)
+    return float(boson[0]), mz, ms2, float(cut[0])
 
 
 # ---------------------------------------------------------------------------
@@ -569,7 +463,7 @@ def make_dicke_ising_dmrg_spin_solver(
     r"""Build a `quimb.tensor.DMRG2` spin solver callback for `solve_dicke_ising_ngs`.
 
     Uses `build_dicke_ising_effective_mpo` ($D_{\mathrm{MPO}} \le 7$, real
-    `float64`) and single-pass $O(N \chi^3)$ `dicke_ising_mps_moments`.
+    `float64`) and $O(N \chi^3)$ `dicke_ising_mps_moments`.
     """
     N = int(n_sites)
     rng_counter = [0]
@@ -602,7 +496,7 @@ def make_dicke_ising_dmrg_spin_solver(
             seed=call_seed,
             verbosity=verbosity,
         )
-        return replace(dicke_ising_mps_moments(res.mps, pbc=bool(pbc), energy=res.energy), converged=res.converged)
+        return replace(dicke_ising_mps_moments(res.value, pbc=bool(pbc), energy=res.objective), converged=res.converged)
 
     return solver
 
@@ -655,21 +549,21 @@ def solve_dicke_ising_reference_dmrg(
         seed=seed,
         verbosity=verbosity,
     )
-    n_ph, mz, ms2, tail = _spin_boson_mps_observables(res.mps, N)
+    n_ph, mz, ms2, tail = _spin_boson_mps_observables(res.value, N)
     wall = time.perf_counter() - t0
     return ReferenceSpinBosonDMRGResult(
-        energy=res.energy,
-        energy_per_spin=res.energy / float(N),
+        energy=res.objective,
+        energy_per_spin=res.objective / float(N),
         n_photons=float(n_ph),
         n_per_spin=float(n_ph) / float(N),
         mz=float(mz),
         ms2=float(ms2),
-        max_bond=res.max_bond,
+        max_bond=res.aux["max_bond"],
         n_max=int(n_max),
         cutoff_tail=float(tail),
         wall_time=float(wall),
         converged=res.converged,
-        mps=res.mps if return_mps else None,
+        mps=res.value if return_mps else None,
     )
 
 
@@ -709,16 +603,16 @@ def solve_ising_mixed_field_dmrg(
         p0=p0,
         seed=seed,
     )
-    mom = dicke_ising_mps_moments(res.mps, pbc=pbc, energy=res.energy)
+    mom = dicke_ising_mps_moments(res.value, pbc=pbc, energy=res.objective)
     return MixedFieldIsingDMRGResult(
-        energy=float(res.energy),
-        energy_per_spin=float(res.energy) / float(N),
+        energy=float(res.objective),
+        energy_per_spin=float(res.objective) / float(N),
         mx=float(mom.Sx) / float(N),
         mz=float(mom.Sz) / float(N),
         ms2=float(mom.ms2_z),
-        max_bond=int(res.max_bond),
+        max_bond=int(res.aux["max_bond"]),
         converged=res.converged,
-        mps=res.mps if return_mps else None,
+        mps=res.value if return_mps else None,
     )
 
 

@@ -31,7 +31,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import copy
-from dataclasses import dataclass
 import math
 from typing import Literal
 
@@ -44,6 +43,7 @@ import numpy as np
 from ..geometry.krylov import eigsh
 from ..geometry.phase import plaquette_chern_number
 from ..minimizers import LBFGS, ManifoldProblem, lbfgs
+from ..results import SolveResult
 from ..vqs.gaussian import FermionGaussian
 from ..vqs.gaussian_peps import (
     GaussianFPEPS,
@@ -874,19 +874,6 @@ def boundary_hopping_amplitudes(
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class GfPEPSOptimizationResult:
-    """Result container returned by :func:`optimize_gfpeps_ground` and :func:`fit_gfpeps_covariance`."""
-
-    state: GaussianFPEPS
-    objective: float
-    energy_per_site: float
-    entropy_per_site: float
-    residual: float
-    steps: int
-    converged: bool
-
-
 def _pack_quaternion_params(
     m: int, key: Array, *, pure: bool, scale: float = 0.25
 ) -> tuple[Array, ...]:
@@ -1075,7 +1062,7 @@ def optimize_gfpeps_ground(
     max_steps: int = 400,
     memory: int = 15,
     reg: float = 1e-10,
-) -> GfPEPSOptimizationResult:
+) -> SolveResult:
     r"""Variationally minimize a 1D or 2D GfPEPS ground-state energy or finite-$T$ free energy via :mod:`gaussianx.minimizers`.
 
     Parameters
@@ -1114,6 +1101,13 @@ def optimize_gfpeps_ground(
         L-BFGS history size (default `15`).
     reg : float, optional
         Schur-solve Tikhonov regularization during optimization (default `1e-10`).
+
+    Returns
+    -------
+    SolveResult
+        Host result with the optimized `GaussianFPEPS` in `value` and the energy or free
+        energy per site in `objective`; `aux` adds `"energy_per_site"` and
+        `"entropy_per_site"` to the L-BFGS diagnostics.
     """
     is_pure = (init_state.pure if T <= 0.0 else False) if pure is None else bool(pure)
     ny = nkx if nky is None else nky
@@ -1175,23 +1169,19 @@ def optimize_gfpeps_ground(
     G_opt = opt_state.bloch_covariance(kx, ky, reg=reg)
     E_opt = GaussianFPEPS.energy_from_bloch(h_maj_k, G_opt, interaction_energy_fn)
     S_opt = GaussianFPEPS.entropy_from_bloch(G_opt)
-    residual, converged = float(res.residual), bool(res.converged)
+    res = copy.replace(
+        res,
+        value=opt_state,
+        aux={**res.aux, "energy_per_site": E_opt, "entropy_per_site": S_opt},
+    )
     if T > 0 and not is_pure:
         # Scaling the physical rows and columns of M by sqrt(1-t) sends
         # every G(k) to (1-t)G(k). At a pure physical mode the inward
         # derivative of -TS is -infinity. A rounded slope cannot certify it.
         edge = jnp.max(jnp.abs(jnp.linalg.eigvalsh(1j * G_opt)))
         if not float(edge) < 1 - G_opt.shape[-1] * jnp.finfo(G_opt.real.dtype).eps:
-            residual, converged = math.inf, False
-    return GfPEPSOptimizationResult(
-        state=opt_state,
-        objective=float(res.objective),
-        energy_per_site=float(E_opt),
-        entropy_per_site=float(S_opt),
-        residual=residual,
-        steps=int(res.steps),
-        converged=converged,
-    )
+            res = copy.replace(res, residual=math.inf, converged=False)
+    return res.to_host()
 
 
 def fit_gfpeps_covariance(
@@ -1458,7 +1448,6 @@ def fock_project_gfpeps(
 
 
 __all__ = [
-    "GfPEPSOptimizationResult",
     "boundary_hopping_amplitudes",
     "chiral_p_wave_hamiltonian_k",
     "fit_gfpeps_covariance",

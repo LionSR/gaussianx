@@ -5,7 +5,7 @@ fast CPU evaluations for the analytical Landau model (arXiv:2306.09075 Figs. 9â€
 ~7 s) and multi-density beyond-Bogoliubov sweep (arXiv:2306.09075 Fig. 5, ~25 s,
 cached to ``fig5_density_sweep.csv``), rendering each individual comparison figure
 to ``docs/assets/benchmarks/christianen_bose_polaron/*.webp`` via
-``gaussianx.plotting.render_webp``.
+``gaussianx.plotting.savefig``.
 
 Usage (from repository root):
     PYTHONPATH=src:. JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/bose_polaron/plot_gallery_figures.py

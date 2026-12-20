@@ -279,7 +279,7 @@ def plot_fig2() -> None:
             rg_ax = ax.inset_axes([0.07, 0.14, 0.28, 0.35])
             _draw_rg_inset(rg_ax, mode="points")
 
-    plotting.savepdf(fig, HERE / "fig_1802_2_corr.pdf")
+    plotting.savefig(fig, HERE / "fig_1802_2_corr.pdf")
 
 
 # ---------------------------------------------------------------------------
@@ -417,7 +417,7 @@ def plot_fig3() -> None:
     rg_b = ax_b.inset_axes([0.50, 0.25, 0.46, 0.48])
     _draw_rg_inset(rg_b, mode="line")
 
-    plotting.savepdf(fig, HERE / "fig_1802_3_qpt.pdf")
+    plotting.savefig(fig, HERE / "fig_1802_3_qpt.pdf")
 
 
 # ---------------------------------------------------------------------------
@@ -472,7 +472,7 @@ def plot_fig4() -> None:
     for sp in ("top", "right"):
         ins.spines[sp].set_visible(True)
 
-    plotting.savepdf(fig, HERE / "fig_1802_4_quench.pdf")
+    plotting.savefig(fig, HERE / "fig_1802_4_quench.pdf")
 
 
 # ---------------------------------------------------------------------------
@@ -580,7 +580,7 @@ def plot_fig5() -> None:
         title=r"Zero-$T$ magnetization vs Bethe ansatz",
     )
     ax.legend(loc="upper left", fontsize=8.0)
-    plotting.savepdf(fig, HERE / "fig_1802_5_bethe.pdf")
+    plotting.savefig(fig, HERE / "fig_1802_5_bethe.pdf")
 
 
 # ---------------------------------------------------------------------------
@@ -718,7 +718,7 @@ def plot_fig7() -> None:
     cb_c.set_ticks([-0.2, 0.0, 0.2])
     cb_c.ax.tick_params(labelsize=6.8)
 
-    plotting.savepdf(fig, HERE / "fig_1802_7_trans1.pdf")
+    plotting.savefig(fig, HERE / "fig_1802_7_trans1.pdf")
 
 
 # ---------------------------------------------------------------------------
@@ -786,7 +786,7 @@ def plot_fig8() -> None:
         ylabel=r"Current $I(t)\;[e t_{\mathrm{h}} / h]$",
         title=rf"Steady-state current plateaus ($j=0.4,\, V_0=0\text{{ to }}1.1\,t_{{\mathrm{{h}}}},\, L={L}$)",
     )
-    plotting.savepdf(fig, HERE / "fig_1802_8_current_plateau.pdf")
+    plotting.savefig(fig, HERE / "fig_1802_8_current_plateau.pdf")
 
 
 # ---------------------------------------------------------------------------
@@ -890,7 +890,7 @@ def plot_fig9() -> None:
     )
     ax_b.legend(loc="upper right", fontsize=8.0)
 
-    plotting.savepdf(fig, HERE / "fig_1802_9_conductance_hz.pdf")
+    plotting.savefig(fig, HERE / "fig_1802_9_conductance_hz.pdf")
 
 
 # ---------------------------------------------------------------------------
@@ -999,7 +999,7 @@ def plot_fig10() -> None:
         ylabel=r"Conductance $G = dI/dV\;[e^2 / h]$",
     )
 
-    plotting.savepdf(fig, HERE / "fig_1802_10_iv_gv.pdf")
+    plotting.savefig(fig, HERE / "fig_1802_10_iv_gv.pdf")
 
 
 def main() -> None:

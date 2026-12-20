@@ -55,9 +55,9 @@ def compute_fig6() -> None:
                 normal_only=True,
             )
             res_vac = lgt.solve_su2_ground(H_vac, tol=1.0e-9, max_steps=600)
-            vac_cache[(m_val, g_val)] = res_vac.state
+            vac_cache[(m_val, g_val)] = res_vac.value
             print(
-                f"[Fig 6 vac] N={N} m={m_val}, g={g_val}: E_vac={res_vac.energy:.6f} "
+                f"[Fig 6 vac] N={N} m={m_val}, g={g_val}: E_vac={res_vac.objective:.6f} "
                 f"(steps={res_vac.steps}, res={res_vac.residual:.1e}, {time.perf_counter()-t0:.1f}s)",
                 flush=True,
             )
@@ -186,7 +186,7 @@ def plot_fig6() -> None:
                 ax.set_ylabel(r"$C_2(t)$")
             ax.set_title(f"{bot_labels[ci]} Static-charge correlation", fontsize=9)
 
-        plotting.savepdf(fig, OUT_DIR / "fig6_su2_dynamics.pdf")
+        plotting.savefig(fig, OUT_DIR / "fig6_su2_dynamics.pdf")
         plt.close(fig)
 
 

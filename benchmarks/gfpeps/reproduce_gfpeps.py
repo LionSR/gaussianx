@@ -311,19 +311,19 @@ def _run_kraus_0904(task: Kraus0904Task, *, force: bool = False) -> dict[str, An
                         max_steps=400,
                         reg=1e-11,
                     )
-                    if best_res is None or res.energy_per_site < best_res.energy_per_site:
+                    if best_res is None or res.aux["energy_per_site"] < best_res.aux["energy_per_site"]:
                         best_res = res
                 assert best_res is not None
-                rel = (best_res.energy_per_site - E_ex_pwave) / abs(E_ex_pwave)
-                c_val = float(best_res.state.chern_number(24, particle_conserving=False))
+                rel = (best_res.aux["energy_per_site"] - E_ex_pwave) / abs(E_ex_pwave)
+                c_val = float(best_res.value.chern_number(24, particle_conserving=False))
                 var_rows.append(
                     {
                         "chi": chi,
-                        "E_gfpeps": best_res.energy_per_site,
+                        "E_gfpeps": best_res.aux["energy_per_site"],
                         "E_exact": E_ex_pwave,
                         "rel_err": rel,
                         "chern": c_val,
-                        "purity_err": float(best_res.state.purity_error()),
+                        "purity_err": float(best_res.value.purity_error()),
                         "steps": best_res.steps,
                     }
                 )
@@ -473,17 +473,17 @@ def _run_wahl_1308(task: Wahl1308Task, *, force: bool = False) -> dict[str, Any]
                     if best_r is None or r.objective < best_r.objective:
                         best_r = r
                 assert best_r is not None
-                prev_state = best_r.state
+                prev_state = best_r.value
                 F_ex = float(ex_T["free_energy_per_site"])
                 S_ex = float(ex_T["entropy_per_site"])
                 sig_ex = float(ex_T["hall_conductivity"])
-                sig_g = float(best_r.state.hall_conductivity(24, 24, bc="APBC", particle_conserving=True))
+                sig_g = float(best_r.value.hall_conductivity(24, 24, bc="APBC", particle_conserving=True))
                 rel_F = (best_r.objective - F_ex) / abs(F_ex)
                 thermal_rows.append(
                     {
                         "T": T,
                         "S_ex": S_ex,
-                        "S_gfpeps": best_r.entropy_per_site,
+                        "S_gfpeps": best_r.aux["entropy_per_site"],
                         "F_ex": F_ex,
                         "F_gfpeps": best_r.objective,
                         "rel_F_err": rel_F,
@@ -518,21 +518,21 @@ def _run_wahl_1308(task: Wahl1308Task, *, force: bool = False) -> dict[str, Any]
                         max_steps=300,
                         reg=1e-11,
                     )
-                    if best_r is None or r.energy_per_site < best_r.energy_per_site:
+                    if best_r is None or r.aux["energy_per_site"] < best_r.aux["energy_per_site"]:
                         best_r = r
                 assert best_r is not None
                 E_ex = float(ex_e["energy_per_site"])
-                rel_E = (best_r.energy_per_site - E_ex) / abs(E_ex)
-                c_val = float(best_r.state.chern_number(24, particle_conserving=True))
+                rel_E = (best_r.aux["energy_per_site"] - E_ex) / abs(E_ex)
+                c_val = float(best_r.value.chern_number(24, particle_conserving=True))
                 if abs(c_val) < 0.2:
-                    triv_seed = best_r.state
+                    triv_seed = best_r.value
                 elif abs(c_val + 1.0) < 0.2:
-                    chiral_seed = best_r.state
+                    chiral_seed = best_r.value
                 es_rows.append(
                     {
                         "e_S": e_S,
                         "E_ex": E_ex,
-                        "E_gfpeps": best_r.energy_per_site,
+                        "E_gfpeps": best_r.aux["energy_per_site"],
                         "rel_E_err": rel_E,
                         "chern": round(c_val),
                         "chern_raw": c_val,
@@ -1101,7 +1101,7 @@ def _plot_overviews() -> None:
         ax.legend(loc="upper right", fontsize=7.8)
 
         fig1_pdf = BENCH_DIR / "fig1_kraus_0904_gfpeps.pdf"
-        plotting.savepdf(fig, fig1_pdf)
+        plotting.savefig(fig, fig1_pdf)
         plt.close(fig)
 
     # ---- Figure 2: Wahl et al. (1308.0316) ----
@@ -1205,7 +1205,7 @@ def _plot_overviews() -> None:
         ax.legend(loc="upper right", fontsize=7.5)
 
         fig2_pdf = BENCH_DIR / "fig2_wahl_1308_chiral.pdf"
-        plotting.savepdf(fig, fig2_pdf)
+        plotting.savefig(fig, fig2_pdf)
         plt.close(fig)
 
     # ---- Figure 3: Wahl et al. (1405.0447) ----
@@ -1405,7 +1405,7 @@ def _plot_overviews() -> None:
         ax_in.tick_params(labelsize=6.0)
 
         fig3_pdf = BENCH_DIR / "fig3_wahl_1405_boundary.pdf"
-        plotting.savepdf(fig, fig3_pdf)
+        plotting.savefig(fig, fig3_pdf)
         plt.close(fig)
 
 

@@ -121,7 +121,7 @@ def _plot_quench_figure(
                 cb.locator = plt.MaxNLocator(nbins=5)
                 cb.update_ticks()
 
-        plotting.savepdf(fig, out_path)
+        plotting.savefig(fig, out_path)
         plt.close(fig)
 
 

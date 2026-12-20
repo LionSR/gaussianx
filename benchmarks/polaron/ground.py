@@ -272,7 +272,7 @@ def figure(directory):
             yticks=[-10, 0, 10],
         )
         fig.colorbar(image, ax=ax, shrink=0.8)
-    plotting.savepdf(fig, directory / "ground.pdf")
+    plotting.savefig(fig, directory / "ground.pdf")
 
 
 def main(target: Path | None = None, plot: Path | None = None):
