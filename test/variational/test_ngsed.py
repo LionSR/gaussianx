@@ -25,9 +25,8 @@ from gaussianx.models.ngsed import (
     peierls_test_field,
     solve_ngsed_ground,
 )
-from gaussianx.vqs import BosonGaussian, EffectiveHubbardHamiltonian, ExactMatterBackend
-from gaussianx.vqs.exact_sector import ExactKet, ngsed_effective_matvec
-from gaussianx.vqs.matter_backend import _annihilation_tables
+from gaussianx.vqs import BosonGaussian, EffectiveHubbardHamiltonian, SpinSectorSpace
+from gaussianx.vqs.exact_sector import ExactKet, _annihilation_tables, ngsed_effective_matvec
 
 
 def _quspin_backend(lat: PeriodicLattice, n_up: int, n_dn: int, *, A_vec=None) -> QuSpinEDBackend:
@@ -90,8 +89,7 @@ def test_momentum_space_matvec_matches_weyl_lang_firsov():
     rng = np.random.default_rng(2026)
     for lat, n_up, n_dn in [(PeriodicLattice.dimer(), 1, 1), (PeriodicLattice.square(2, 2), 2, 2)]:
         N = lat.n_sites
-        backend = ExactMatterBackend.from_sector(N, n_dn, n_up)
-        space = backend.space
+        space = SpinSectorSpace.create(N, n_dn, n_up)
 
         u_q = lat.symmetrize_q(jnp.asarray(rng.normal(scale=0.3, size=N)))
         v_q = lat.symmetrize_q(jnp.asarray(rng.normal(scale=0.25, size=N)))
@@ -137,7 +135,10 @@ def test_momentum_space_matvec_matches_weyl_lang_firsov():
             lat, u_q, v_q, Gamma_q_j, Delta_R0, U=U_val, omega=om_val, g=g_val, t=t_val
         )
         H0 = EffectiveHubbardHamiltonian.from_ngsed_params(lat, params0, U=U_val, A_vec=A_vec)
-        e_mv = float(backend.expect_operator(ket, H0))
+        e_mv = float(jnp.real(fock.expect(fock.compile_operator(H0, space), psi.ravel())))
+        backend = QuSpinEDBackend(ket.space.n_sites, ket.space.n_dn, ket.space.n_up)
+        sector_ket = backend.sector_state(ket.psi, ket.space.occ_dn, ket.space.occ_up)
+        state = replace(state, matter_state=sector_ket)
         obs = ngsed_observables(lat, state, backend=backend, U=U_val, omega=om_val, g=g_val, t=t_val, A_vec=A_vec)
         np.testing.assert_allclose(float(obs["E"]), e_mv, rtol=1e-13, atol=1e-13)
 
@@ -146,8 +147,7 @@ def test_observables_match_fock_space_on_four_sites():
     """Energy, phonon number, and dressed s- and d-wave pairing match the explicit state U_NGS |psi_e> |psi_ph>."""
     rng = np.random.default_rng(2026)
     lat4 = PeriodicLattice.square(2, 2)
-    backend4 = ExactMatterBackend.from_sector(4, 2, 2)
-    space4 = backend4.space
+    space4 = SpinSectorSpace.create(4, 2, 2)
     N = 4
 
     # Small polaron amplitudes & squeezing so n_cut = 9 per mode (9^4 = 6561) has < 1e-14 Fock truncation error
@@ -164,8 +164,11 @@ def test_observables_match_fock_space_on_four_sites():
     psi_e = rng.normal(size=(6, 6)) + 1j * rng.normal(size=(6, 6))
     psi_e /= np.linalg.norm(psi_e)
 
+    ket4 = ExactKet(jnp.asarray(psi_e), space4)
+    backend4 = QuSpinEDBackend(ket4.space.n_sites, ket4.space.n_dn, ket4.space.n_up)
+    sector_ket = backend4.sector_state(ket4.psi, ket4.space.occ_dn, ket4.space.occ_up)
     state4 = HubbardHolsteinNGSState(
-        ExactKet(jnp.asarray(psi_e), space4),
+        sector_ket,
         jnp.asarray(u_q),
         jnp.asarray(v_q),
         jnp.asarray(Gamma_q),
@@ -461,7 +464,8 @@ def test_ngsed_staggered_cdw_seed_and_effective_interaction_gauge():
         t_bare = np.zeros((N, N), dtype=np.float64)
         for i in range(N - 1):
             t_bare[i, i + 1] = t_bare[i + 1, i] = 1.0
-        backend = ExactMatterBackend.from_sector(N, n_dn=2, n_up=2)
+        pytest.importorskip("quspin")
+        backend = QuSpinEDBackend(N, 2, 2)
 
         # Strong-coupling Holstein CDW regime (U=0, g=1.6, omega=1.0)
         st_multi = ngsed.solve_ngsmps_realspace_ground(

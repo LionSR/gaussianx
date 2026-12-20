@@ -2,7 +2,7 @@
 
 Uses `multiprocessing` (`spawn` context) to parallelize rows of the `(M/m, a_B/L_U)`
 stability diagrams across CPU cores with zero XLA re-JIT inside each worker.
-Saves `data_2306_fig1_7.npz` and renders:
+Saves `data_2306_fig1_7.nc` and renders:
   - fig_2306_1_overview.pdf
   - fig_2306_7_stab_diag.pdf
 """
@@ -20,7 +20,7 @@ import time
 import numpy as np
 
 OUT = Path(__file__).resolve().parent
-CACHE_NPZ = OUT / "data_2306_fig1_7.npz"
+CACHE = OUT / "data_2306_fig1_7.nc"
 
 
 def _worker_row(args: tuple[str, float, int, float, np.ndarray, np.ndarray]) -> tuple[str, int, np.ndarray, float]:
@@ -127,8 +127,11 @@ def _worker_fig1a(_: int) -> dict[str, np.ndarray]:
 
 def main() -> None:
     t0 = time.perf_counter()
-    if "--plot-only" in sys.argv and CACHE_NPZ.exists():
-        data = dict(np.load(CACHE_NPZ))
+    sys.path.insert(0, str(OUT))
+    if "--plot-only" in sys.argv and CACHE.exists():
+        from gaussianx.experiment import read_arrays
+
+        data = read_arrays(CACHE, as_dict=True)
     else:
         mass_grid = np.geomspace(0.016, 1.8, 13)
         ab_grid = np.linspace(0.05, 1.70, 14)
@@ -162,10 +165,13 @@ def main() -> None:
         for tag, _ in dens_specs:
             data[f"ac_map_{tag}"] = maps[tag]
             data[f"ab_bound_{tag}"] = bounds[tag]
-        np.savez(CACHE_NPZ, **data)
+        from repro_2306_part2 import DIMS  # imported after the pool, which starts its workers before JAX loads here
+
+        from gaussianx.experiment import write_arrays
+
+        write_arrays(CACHE, data, DIMS["fig1_7"])
         print(f"=== Figs. 1 & 7 parallel compute done in {time.perf_counter() - t0:.2f} s ===", flush=True)
 
-    sys.path.insert(0, str(OUT))
     from repro_2306_part2 import render_fig1_and_7
 
     render_fig1_and_7(data)

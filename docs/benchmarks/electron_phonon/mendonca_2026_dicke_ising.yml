@@ -66,7 +66,7 @@ measurements:
     metric: runs
     local:
       {
-        file: dicke_ising/data/fig5_conv_runtime.npz,
+        file: dicke_ising/data/fig5_conv_runtime.nc,
         field: t_ngs,
         axis: 1,
       }

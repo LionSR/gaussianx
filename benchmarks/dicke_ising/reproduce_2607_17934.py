@@ -126,12 +126,12 @@ def _make_regime_g_grid(spec: dict[str, Any]) -> np.ndarray:
     return grid
 
 
-# Cached stage files. The Fig. 5 file stays NumPy: the benchmark record reads its trial count.
+# Cached stage files.
 CACHE_FILES = (
     "fig2_dicke.nc",
     "fig3a_phase_diagram.nc",
     "cuts_multi_N.nc",
-    "fig5_conv_runtime.npz",
+    "fig5_conv_runtime.nc",
     "fig6_truncation.nc",
 )
 # N = 100 Gaussian-limit cuts of Fig. 3(b-e), by the name of their saved arrays
@@ -701,6 +701,19 @@ FIG5_RUNS = {
 }
 
 
+def _trace_key(g: float) -> str:
+    return f"trace_g{g:.1f}".replace(".", "p")
+
+
+# Dimension names of the cached arrays: each kind of run has its own realizations and each
+# convergence trace its own number of outer iterations. The other arrays are scalars.
+FIG5_DIMS = (
+    {"gs": ("gs",)}
+    | {runs.prefix + name: ("gs", runs.prefix + "trial") for runs in FIG5_RUNS.values() for name in runs.columns}
+    | {key: (f"{key}_iteration",) for key in map(_trace_key, FIG5_GS)}
+)
+
+
 def _flag(value: bool | None) -> float:
     return np.nan if value is None else float(value)
 
@@ -821,7 +834,7 @@ def _fig5_convergence_traces() -> dict[str, np.ndarray]:
                 m, solver_tr, mode="ngs", lam_init=init_lam, xi_init=0.0, Sx_init=init_sx,
                 init_spin_state=init_psi, tol=1e-9, max_iter=22,
             )
-            traces[f"trace_g{g:.1f}".replace(".", "p")] = np.array(res_tr.delta_energy_history, dtype=np.float64)
+            traces[_trace_key(g)] = np.array(res_tr.delta_energy_history, dtype=np.float64)
     return traces
 
 
@@ -832,8 +845,8 @@ def run_stage4_fig5_bench(*, force: bool = False) -> dict[str, Any]:
     `--fig5-runs KIND --fig5-shard i`); missing shards are computed here. The convergence
     traces of an existing file are kept unless `force`.
     """
-    out_path = DATA_DIR / "fig5_conv_runtime.npz"
-    old = dict(np.load(out_path)) if out_path.exists() else {}
+    out_path = DATA_DIR / "fig5_conv_runtime.nc"
+    old = read_arrays(out_path, as_dict=True) if out_path.exists() else {}
     if not force and old.get("min_half_sweeps") == FIG5_MIN_HALF_SWEEPS and "phase_t_ngs" in old:
         return {"wall_time": float(old["wall_time"]), "cached": True}
 
@@ -859,10 +872,8 @@ def run_stage4_fig5_bench(*, force: bool = False) -> dict[str, Any]:
     wall = trace_wall + float(sum(data[k].sum() for k in ("t_ngs", "t_ref", "random_t_ref", "phase_t_ngs")))
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    np.savez(
-        out_path, gs=np.array(FIG5_GS), min_half_sweeps=np.array(FIG5_MIN_HALF_SWEEPS),
-        wall_time=np.array(wall), **data, **traces,
-    )
+    stored = dict(gs=np.array(FIG5_GS), min_half_sweeps=np.array(FIG5_MIN_HALF_SWEEPS), wall_time=np.array(wall))
+    write_arrays(out_path, stored | data | traces, FIG5_DIMS)
     medians = {k: np.median(data[k], axis=1).round(2) for k in ("t_ngs", "phase_t_ngs", "t_ref", "random_t_ref")}
     print(f"[Stage 4: Fig. 5b/c Bench] median times {medians}", flush=True)
     return {"wall_time": wall, "cached": False}
@@ -994,7 +1005,7 @@ def plot_all_figures() -> dict[str, Any]:
     d2 = read_arrays(DATA_DIR / "fig2_dicke.nc", as_dict=True)
     d3 = read_arrays(DATA_DIR / "fig3a_phase_diagram.nc", as_dict=True)
     dm = read_arrays(DATA_DIR / "cuts_multi_N.nc", as_dict=True)
-    d5 = np.load(DATA_DIR / "fig5_conv_runtime.npz")
+    d5 = read_arrays(DATA_DIR / "fig5_conv_runtime.nc", as_dict=True)
     d6 = read_arrays(DATA_DIR / "fig6_truncation.nc", as_dict=True)
 
     sizes = [int(s) for s in d2["sizes"]]
@@ -1662,7 +1673,7 @@ def write_summary(stage_stats: dict[str, Any]) -> None:
     d2 = read_arrays(DATA_DIR / "fig2_dicke.nc", as_dict=True)
     d3 = read_arrays(DATA_DIR / "fig3a_phase_diagram.nc", as_dict=True)
     dm = read_arrays(DATA_DIR / "cuts_multi_N.nc", as_dict=True)
-    d5 = np.load(DATA_DIR / "fig5_conv_runtime.npz")
+    d5 = read_arrays(DATA_DIR / "fig5_conv_runtime.nc", as_dict=True)
     d6 = read_arrays(DATA_DIR / "fig6_truncation.nc", as_dict=True)
 
     with jax.enable_x64():

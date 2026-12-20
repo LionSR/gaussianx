@@ -7,7 +7,7 @@ Y. Ashida, A. İmamoğlu and E. Demler, *Cavity quantum electrodynamics at arbit
 ```sh
 python benchmarks/cavity_qed/reproduce_2010_03583.py              # all stages, then plots
 python benchmarks/cavity_qed/reproduce_2010_03583.py fig3 figS2   # selected stages, no plots
-python benchmarks/cavity_qed/reproduce_2010_03583.py --plot-only  # figures from data/*.npz
+python benchmarks/cavity_qed/reproduce_2010_03583.py --plot-only  # figures from data/*.nc
 python benchmarks/cavity_qed/reproduce_2010_03583.py --quick --no-plot   # smoke test, do not commit
 ```
 
@@ -17,12 +17,12 @@ The compute stages take about 40 minutes on eight CPU cores. All kernels also ru
 
 | Figure | Calculation | Data | Plot |
 |---|---|---|---|
-| Fig. 1 | $\xi_g$ and the lattice spectrum on 161 couplings and 6 momenta, with the squeezed-vacuum bound at $k=0$ | [fig1.npz](data/fig1.npz), [summary](fig1_periodic_spectrum.csv) | [PDF](repro_fig1_periodic_spectrum.pdf) |
-| Fig. 2 | Bands at $g=0.1, 1, 10, 100$ and both tight-binding models at depth $5/16$ | [fig2.npz](data/fig2.npz), [summary](fig2_tight_binding.csv) | [PDF](repro_fig2_bands_and_tb.pdf) |
-| Fig. 2, stated depth | The same at the caption’s $v=5$ | [fig2_stated_depth.npz](data/fig2_stated_depth.npz), [summary](fig2_stated_depth_tight_binding.csv) | [PDF](repro_fig2_stated_depth.pdf) |
-| Fig. 3 | Six excitation energies of the deep and shallow wells in the AD and PZW frames | [fig3.npz](data/fig3.npz), [summary](fig3_double_well_spectra.csv) | [PDF](repro_fig3_double_well.pdf) |
+| Fig. 1 | $\xi_g$ and the lattice spectrum on 161 couplings and 6 momenta, with the squeezed-vacuum bound at $k=0$ | [fig1.nc](data/fig1.nc), [summary](fig1_periodic_spectrum.csv) | [PDF](repro_fig1_periodic_spectrum.pdf) |
+| Fig. 2 | Bands at $g=0.1, 1, 10, 100$ and both tight-binding models at depth $5/16$ | [fig2.nc](data/fig2.nc), [summary](fig2_tight_binding.csv) | [PDF](repro_fig2_bands_and_tb.pdf) |
+| Fig. 2, stated depth | The same at the caption’s $v=5$ | [fig2_stated_depth.nc](data/fig2_stated_depth.nc), [summary](fig2_stated_depth_tight_binding.csv) | [PDF](repro_fig2_stated_depth.pdf) |
+| Fig. 3 | Six excitation energies of the deep and shallow wells in the AD and PZW frames | [fig3.nc](data/fig3.nc), [summary](fig3_double_well_spectra.csv) | [PDF](repro_fig3_double_well.pdf) |
 | Fig. S1 | Closed-form $\xi_g$ for both polarizations | [summary](figS1_xi_polarization.csv) | [PDF](repro_figS1_polarization_xi.pdf) |
-| Fig. S2 | Shallow-well levels against the photon cutoff at $g=2, 5, 10, 50$ | [figS2.npz](data/figS2.npz), [summary](figS2_cutoff_convergence.csv) | [PDF](repro_figS2_cutoff_convergence.pdf) |
+| Fig. S2 | Shallow-well levels against the photon cutoff at $g=2, 5, 10, 50$ | [figS2.nc](data/figS2.nc), [summary](figS2_cutoff_convergence.csv) | [PDF](repro_figS2_cutoff_convergence.pdf) |
 
 `data/convergence_<stage>.csv` lists the largest change of the plotted energies when the cutoffs grow, and the differences between frames.
 
