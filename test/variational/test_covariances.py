@@ -48,3 +48,14 @@ def test_invalid_covariance_is_not_repaired():
     for module, G in ((fermions, G_f), (bosons, G_b)):
         assert jnp.isnan(jax.jit(module.entropy)(G))
         assert module.log_purity(G) > 0  # Unphysical tr(ρ²)>1 is visible, not clipped.
+
+
+def test_interleaved_majorana_order():
+    # c_{2j-1} = a_{1,j} and c_{2j} = -a_{2,j}: the single-mode vacuum [[0, -1], [1, 0]] changes sign.
+    vacuum = fermions.majorana_covariance(jnp.diag(jnp.array([1.0, 0.0])))
+    assert_allclose(fermions.majorana_blocked_to_interleaved(vacuum), [[0, 1], [-1, 0]], atol=1.0e-14)
+    G = jnp.asarray(np.arange(2 * 36.0).reshape(2, 6, 6))
+    K = fermions.majorana_blocked_to_interleaved(G)
+    assert_allclose(K[:, 2, 5], -G[:, 1, 5])  # <c_3 c_6> = -<a_{1,2} a_{2,3}>
+    assert_allclose(K[:, 3, 5], G[:, 4, 5])  # <c_4 c_6> = <a_{2,2} a_{2,3}>
+    assert_allclose(jax.jit(fermions.majorana_interleaved_to_blocked)(K), G)

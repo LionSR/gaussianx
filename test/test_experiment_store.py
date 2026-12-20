@@ -19,6 +19,7 @@ from gaussianx.experiment import (
     Resources,
     Run,
     cache_or_run,
+    data_root,
     digest,
     dump,
     identity,
@@ -261,19 +262,19 @@ def test_run_lifecycle_find_record_guard_metrics_arrays_and_equinox_state(
         assert run.metrics["energy"] == -3.75
         assert run.metrics["wall_s"] == pytest.approx(0.5)
 
-        # Save & load arrays (compressed and uncompressed)
+        # Save & load arrays: JAX input, complex values, a shared named dimension
         arr_in = {
             "times": jnp.linspace(0.0, 1.0, 5),
             "obs": np.array([1.0, 0.8, 0.6, 0.4, 0.2]),
+            "amp": np.array([1.0 + 2.0j, -0.5j]),
         }
-        run.save_arrays(arr_in, compressed=True)
+        run.save_arrays(arr_in, dims={"times": ("t",), "obs": ("t",)})
         arr_out = run.load_arrays()
         np.testing.assert_allclose(arr_out["times"], np.linspace(0.0, 1.0, 5))
         np.testing.assert_allclose(arr_out["obs"], arr_in["obs"])
-
-        run.save_arrays(arr_in, compressed=False)
-        arr_out_raw = run.load_arrays()
-        np.testing.assert_allclose(arr_out_raw["obs"], arr_in["obs"])
+        np.testing.assert_array_equal(arr_out["amp"], arr_in["amp"])
+        with pytest.raises(ValueError, match="also dimension names"):
+            run.save_arrays({"t": np.zeros(3), "obs": np.zeros(3)}, dims={"obs": ("t",)})
 
         # Save & load a real gaussianx PyTree (BosonGaussian) via Equinox
         state = ng.vqs.BosonGaussian.coherent(
@@ -526,7 +527,7 @@ def test_run_cli_subcommand_cli_and_module_inspector(
     out_show = capsys.readouterr().out
     assert "[config.json]" in out_show
     assert "[metrics.json]" in out_show
-    assert "[arrays.npz]" in out_show
+    assert "[arrays.nc]" in out_show
     assert "curve" in out_show
 
     cli_main(["table", "--root", str(tmp_path), "--format", "csv"])
@@ -542,3 +543,12 @@ def test_run_cli_subcommand_cli_and_module_inspector(
     cli_main(["table", "--root", str(tmp_path), "--format", "text"])
     out_text = capsys.readouterr().out
     assert run.id in out_text
+
+
+def test_data_root_follows_the_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    monkeypatch.delenv("GAUSSIANX_DATA", raising=False)
+    assert data_root("ed") == Path("runs") / "ed"
+    monkeypatch.setenv("GAUSSIANX_DATA", str(tmp_path))
+    assert data_root() == tmp_path and data_root("ed") == tmp_path / "ed"
+    with pytest.raises(ValueError):
+        data_root("../elsewhere")
