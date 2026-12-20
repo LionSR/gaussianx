@@ -552,7 +552,7 @@ def renyi2_lbfgs_free_energy(
     *,
     gtol: float = 1e-11,
     max_steps: int = 5000,
-) -> minimizers.Minimum:
+) -> minimizers.SolveResult:
     r"""Verify the Rényi-2 free energy via unconstrained L-BFGS over all $2^L$ spectral weights ($L \le 16$).
 
     Minimizes $\beta_R \sum_n p_n E_n + \ln \sum_n p_n^2$ directly over amplitudes
@@ -573,10 +573,10 @@ def renyi2_lbfgs_free_energy(
 
     Returns
     -------
-    minimizers.Minimum
-        Optimization result whose ``value`` is the per-site Rényi-2 free energy
+    minimizers.SolveResult
+        Optimization result whose ``objective`` is the per-site Rényi-2 free energy
         $\beta_R e - s_2$ (matching ``renyi2_observables(...)[ "free_energy" ]``), and whose
-        ``gradient``, ``steps``, and ``converged`` report L-BFGS diagnostics.
+        ``residual``, ``steps``, and ``converged`` report L-BFGS diagnostics.
 
     Raises
     ------
@@ -599,10 +599,10 @@ def renyi2_lbfgs_free_energy(
             _renyi2_total_objective, q0, b, levels, gtol=gtol, max_steps=max_steps
         )
     )(b_flat)
-    return minimizers.Minimum(
-        x=best.x.reshape((*orig_shape, levels.size)),
-        value=(best.value / L).reshape(orig_shape),
-        gradient=best.gradient.reshape(orig_shape),
+    return minimizers.SolveResult(
+        value=best.value.reshape((*orig_shape, levels.size)),
+        objective=(best.objective / L).reshape(orig_shape),
+        residual=best.residual.reshape(orig_shape),
         steps=best.steps.reshape(orig_shape),
         converged=best.converged.reshape(orig_shape),
     )

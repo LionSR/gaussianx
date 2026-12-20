@@ -19,12 +19,11 @@ Hackl, *Local optimization on pure Gaussian state manifolds*, SciPost Phys. **10
    $S(\rho_{AA'})$ over physical parity-preserving unitaries
    $U_{A'B'} \in \mathrm{U}(2)_{\mathrm{even}} \oplus \mathrm{U}(2)_{\mathrm{odd}}$
    (which include the non-Gaussian quartic parity interaction $e^{i\phi P_{A'B'}}$) or
-   over all $U_{A'B'} \in \mathrm{U}(4)$ using compiled Layer-3 `RiemannianCG`.
+   over all $U_{A'B'} \in \mathrm{U}(4)$ using Optax L-BFGS in Cayley coordinates.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Literal
 
 import jax
@@ -34,10 +33,12 @@ from jax.scipy.linalg import expm
 import numpy as np
 
 from .. import fock
+from .._compat import replace
 from ..gaussian import fermions, metaplectic
-from ..geometry.manifolds import polar_retract
-from ..minimizers import ManifoldProblem, RiemannianCG
+from ..geometry.manifolds import UnitaryGroupManifold
+from ..minimizers import ManifoldProblem, minimize_multistart
 from ..observable import purification as pur
+from ..results import SolveResult
 from ..vqs import FermionGaussian
 
 
@@ -279,80 +280,6 @@ def xy_interval_covariance(
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
-class _UnitaryGroupManifold:
-    r"""Complex unitary Lie group $\mathrm{U}(d)$ (or parity-blocked $\mathrm{U}(2)\oplus\mathrm{U}(2)$) with Cayley retraction."""
-
-    parity_mask: Array | None = None
-
-    def _project_algebra(self, A: Array) -> Array:
-        K = 0.5 * (A - A.conj().mT)
-        if self.parity_mask is not None:
-            K = K * self.parity_mask
-        return K
-
-    def retract(self, U: Array) -> Array:
-        return polar_retract(U)
-
-    def riemannian_grad(self, U: Array, euc_grad: Array) -> Array:
-        # JAX Wirtinger gradient g satisfies df = Re sum(g * dU) = Re Tr(g^T dU) = Re Tr((g^*)^H dU).
-        G_euc = euc_grad.conj()
-        A = U.conj().mT @ G_euc
-        return self._project_algebra(A).astype(U.dtype)
-
-    def inner(self, U: Array, K1: Array, K2: Array) -> Array:
-        del U
-        return jnp.real(jnp.sum(K1.conj() * K2))
-
-    def transport(self, U: Array, to_U: Array, K: Array) -> Array:
-        del U, to_U
-        return self._project_algebra(K)
-
-    def retract_step(self, U: Array, K: Array, step: float | Array) -> Array:
-        K_u = self._project_algebra(K)
-        return U @ fermions.cayley_unitary(K_u, step)
-
-
-@jax.custom_vjp
-def _fock_rho_entropy(rho: Array) -> Array:
-    r"""Degeneracy-free von Neumann entropy $-\mathrm{tr}(\rho \ln \rho)$ of a Hermitian density matrix."""
-    H = 0.5 * (rho + rho.conj().mT)
-    p = jnp.linalg.eigvalsh(H)
-    rdtype = p.dtype
-    eps = jnp.asarray(1.0e-15 if rdtype == jnp.float64 else 1.0e-7, dtype=rdtype)
-    p_c = jnp.clip(p, 0.0, 1.0)
-    safe_p = jnp.where(p_c > eps, p_c, 1.0)
-    return -jnp.sum(jnp.where(p_c > eps, p_c * jnp.log(safe_p), 0.0), axis=-1)
-
-
-def _fock_rho_entropy_fwd(rho: Array):
-    H = 0.5 * (rho + rho.conj().mT)
-    p, U = jnp.linalg.eigh(H)
-    rdtype = p.dtype
-    eps = jnp.asarray(1.0e-15 if rdtype == jnp.float64 else 1.0e-7, dtype=rdtype)
-    p_c = jnp.clip(p, 0.0, 1.0)
-    safe_p = jnp.where(p_c > eps, p_c, 1.0)
-    val = -jnp.sum(jnp.where(p_c > eps, p_c * jnp.log(safe_p), 0.0), axis=-1)
-    return val, (p_c, U)
-
-
-def _fock_rho_entropy_bwd(res, g_out: Array):
-    p_c, U = res
-    rdtype = p_c.dtype
-    eps = jnp.asarray(1.0e-14 if rdtype == jnp.float64 else 1.0e-6, dtype=rdtype)
-    p_safe = jnp.clip(p_c, eps, 1.0)
-    # dS = -Tr(d rho (log rho + I)); JAX Wirtinger grad satisfies Re sum(g * d rho) = Re Tr(g^T d rho)
-    # => g_wirtinger = (-(log rho + I))^T = (-(log rho + I))^* since log rho + I is Hermitian.
-    w = jnp.where(p_c > 0.5 * eps, -(jnp.log(p_safe) + 1.0), 0.0)
-    grad_euc = (U * w[..., None, :]) @ U.conj().mT
-    grad_euc = 0.5 * (grad_euc + grad_euc.conj().mT)
-    g_scale = g_out[..., None, None] if g_out.ndim > 0 else g_out
-    return (g_scale * grad_euc.conj(),)
-
-
-_fock_rho_entropy.defvjp(_fock_rho_entropy_fwd, _fock_rho_entropy_bwd)
-
-
 def _fermionic_swap_ba_prime(dtype=jnp.complex128) -> Array:
     r"""Build the exact graded fermionic mode-swap matrix $|n_A, n_B, n_{A'}, n_{B'}\rangle \mapsto (-1)^{n_B n_{A'}} |n_A, n_{A'}, n_B, n_{B'}\rangle$."""
     sw = np.zeros((16, 16), dtype=np.complex128)
@@ -388,13 +315,13 @@ def exact_fermion_nongaussian_eop(
     tol: float = 1.0e-10,
     max_steps: int = 400,
     seed: int = 0,
-) -> pur.PurificationResult:
+) -> SolveResult:
     r"""Exact Fock-space non-Gaussian EoP for $N_A = N_B = 1$, $N_{A'} = N_{B'} = 1$ (Conjecture 1 / Table V).
 
     Lifts the minimal canonical 4-mode fermionic Gaussian purification of $\Gamma_{m,AB}$ into
     `gaussianx.fock.FermionFock(4)` ($\dim = 16$) via `fock.state_vector` and minimizes the
     exact von Neumann entropy $S(\rho_{AA'})$ over general non-Gaussian purifying unitaries
-    $U_{A'B'}$ using compiled multi-start `RiemannianCG`:
+    $U_{A'B'}$ using Optax L-BFGS from several starting points.
 
     - ``mode='parity_preserving'`` (default): optimizes over all physical parity-preserving
       fermionic unitaries $U_{A'B'} \in \mathrm{U}(2)_{\mathrm{even}} \oplus \mathrm{U}(2)_{\mathrm{odd}}$
@@ -409,10 +336,10 @@ def exact_fermion_nongaussian_eop(
 
     Returns
     -------
-    PurificationResult
-        Optimal non-Gaussian EoP in nats (`value`), optimal $4 \times 4$ purifying unitary
-        (`M_opt`), lifted canonical purified covariance (`Gamma_pure`), gradient residual,
-        steps, convergence flag, and per-restart objective values.
+    SolveResult
+        Optimal $4 \times 4$ purifying unitary in `value` and the non-Gaussian EoP in nats in
+        `objective`; `aux` holds the canonical purified covariance (`"Gamma_pure"`) and the
+        final objective of every start (`"start_objectives"`).
     """
     if Gamma_m_AB.shape != (4, 4):
         raise ValueError(
@@ -434,33 +361,33 @@ def exact_fermion_nongaussian_eop(
 
     if mode == "parity_preserving":
         sw = _fermionic_swap_ba_prime(cdtype)
-        manifold = _UnitaryGroupManifold(parity_mask=par_mask)
+        manifold = UnitaryGroupManifold(parity_mask=par_mask)
 
         def obj_fn(U: Array) -> Array:
             psi_u = (psi_mat @ U.T).reshape((16,))
             M_re = (sw @ psi_u).reshape((4, 4))
             rho_aa = M_re @ M_re.conj().T
-            return _fock_rho_entropy(rho_aa)
+            return fock.vn_entropy(rho_aa)
 
     elif mode == "full_u4_pinched":
         sw = _fermionic_swap_ba_prime(cdtype)
-        manifold = _UnitaryGroupManifold(parity_mask=None)
+        manifold = UnitaryGroupManifold(parity_mask=None)
 
         def obj_fn(U: Array) -> Array:
             psi_u = (psi_mat @ U.T).reshape((16,))
             M_re = (sw @ psi_u).reshape((4, 4))
             rho_aa = (M_re @ M_re.conj().T) * par_mask
-            return _fock_rho_entropy(rho_aa)
+            return fock.vn_entropy(rho_aa)
 
     elif mode == "full_u4_qubit":
         sw = _qubit_swap_ba_prime(cdtype)
-        manifold = _UnitaryGroupManifold(parity_mask=None)
+        manifold = UnitaryGroupManifold(parity_mask=None)
 
         def obj_fn(U: Array) -> Array:
             psi_u = (psi_mat @ U.T).reshape((16,))
             M_re = (sw @ psi_u).reshape((4, 4))
             rho_aa = M_re @ M_re.conj().T
-            return _fock_rho_entropy(rho_aa)
+            return fock.vn_entropy(rho_aa)
 
     else:
         raise ValueError(
@@ -477,25 +404,15 @@ def exact_fermion_nongaussian_eop(
         raw = jax.random.normal(kr, (n_restarts - 1, 4, 4), dtype=rdtype) + 1j * jax.random.normal(
             ki, (n_restarts - 1, 4, 4), dtype=rdtype
         )
-        K = jax.vmap(manifold._project_algebra)(raw)
+        K = jax.vmap(manifold.project_algebra)(raw)
         norms = jnp.linalg.norm(K, axis=(-2, -1), keepdims=True)
         K = K * (jnp.asarray(init_scale, dtype=rdtype) / jnp.maximum(norms, 1.0e-12))
         Us = jax.vmap(expm)(K)
         U_starts = jnp.concatenate((eye4[None, :, :], Us), axis=0)
 
     problem = ManifoldProblem.from_manifold(manifold, obj_fn)
-    solver = RiemannianCG(gtol=tol, max_steps=max_steps, alpha0=1.0, alpha_max=8.0, restart_every=20)
-    res = jax.jit(jax.vmap(lambda U0: solver.minimize(problem, U0)))(U_starts)
-    best_i = jnp.argmin(res.objective)
-    return pur.PurificationResult(
-        value=res.objective[best_i],
-        M_opt=res.value[best_i],
-        Gamma_pure=Gm_pure,
-        residual=res.residual[best_i],
-        steps=res.steps[best_i],
-        converged=res.converged[best_i],
-        all_values=res.objective,
-    )
+    res = minimize_multistart(problem, U_starts, tol=tol, max_steps=max_steps)
+    return replace(res, aux={"Gamma_pure": Gm_pure, "start_objectives": res.aux})
 
 
 __all__ = [

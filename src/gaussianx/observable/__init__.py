@@ -9,11 +9,24 @@ from . import (
     fock_estimators,
     linear_response,
     low_rank,
+    mean_field,
+    non_gaussianity,
     pairing,
     purification,
     response,
     spectra,
     tangent,
+)
+from .entanglement import (
+    BosonEntanglementTrajectory,
+    JordanBlock,
+    SubsystemLyapunovRate,
+    SymplecticLyapunovSpectrum,
+    boson_gaussian_entanglement_trajectory,
+    boson_mode_renyi_entropy_from_log_nu,
+    boson_subsystem_log_symplectic_eigenvalues,
+    subsystem_lyapunov_rate,
+    symplectic_lyapunov_spectrum,
 )
 from .fock_estimators import (
     UNSUPPORTED_DERIVATIVE_REGIMES,
@@ -33,6 +46,15 @@ from .fock_estimators import (
     qualify_node_support,
 )
 from .low_rank import MomentumSector
+from .non_gaussianity import (
+    BathNaturalOrbitals,
+    FockNonGaussianityDiagnostics,
+    FourPointCumulantResult,
+    bath_natural_orbitals,
+    fock_non_gaussianity_diagnostics,
+    majorana_bath_excitation_spectrum,
+    wick_four_point_cumulant,
+)
 from .pairing import (
     PairingWitnessResult,
     gaussian_pairing,
@@ -42,7 +64,6 @@ from .pairing import (
 )
 from .purification import (
     OrthogonalGroupManifold,
-    PurificationResult,
     SymplecticGroupManifold,
     boson_canonical_purification,
     boson_gaussian_complexity,
@@ -51,12 +72,10 @@ from .purification import (
     eop_analytical_bounds_fermion,
     fermion_canonical_purification,
     fermion_gaussian_complexity,
-    fermion_gaussian_entropy,
     gaussian_cop_boson,
     gaussian_cop_fermion,
     gaussian_eop_boson,
     gaussian_eop_fermion,
-    trace_purification_descent,
 )
 from .response import (
     MomentumLinearization,
@@ -67,23 +86,33 @@ from .response import (
 )
 
 __all__ = [
+    "BathNaturalOrbitals",
+    "BosonEntanglementTrajectory",
     "CollapsedKernelForceResult",
     "ConnectedKetForceResult",
     "CovarianceForceResult",
+    "FockNonGaussianityDiagnostics",
     "FockSamples",
+    "FourPointCumulantResult",
     "ImportanceForceResult",
+    "JordanBlock",
     "LiftGramResult",
     "MomentumLinearization",
     "MomentumSector",
     "NodeQualificationReport",
     "OrthogonalGroupManifold",
     "PairingWitnessResult",
-    "PurificationResult",
+    "SubsystemLyapunovRate",
     "SymplecticGroupManifold",
+    "SymplecticLyapunovSpectrum",
     "UNSUPPORTED_DERIVATIVE_REGIMES",
+    "bath_natural_orbitals",
     "boson_canonical_purification",
     "boson_gaussian_complexity",
+    "boson_gaussian_entanglement_trajectory",
     "boson_gaussian_entropy",
+    "boson_mode_renyi_entropy_from_log_nu",
+    "boson_subsystem_log_symplectic_eigenvalues",
     "branch_derivative",
     "coexistence",
     "entanglement",
@@ -92,7 +121,6 @@ __all__ = [
     "eop_analytical_bounds_fermion",
     "fermion_canonical_purification",
     "fermion_gaussian_complexity",
-    "fermion_gaussian_entropy",
     "fermion_fda",
     "fermion_rpa",
     "flow_susceptibility",
@@ -102,6 +130,7 @@ __all__ = [
     "fock_estimators",
     "fock_importance_force",
     "fock_lift_gram",
+    "fock_non_gaussianity_diagnostics",
     "gaussian_cop_boson",
     "gaussian_cop_fermion",
     "gaussian_eop_boson",
@@ -112,6 +141,8 @@ __all__ = [
     "linear_response",
     "linearize",
     "low_rank",
+    "majorana_bath_excitation_spectrum",
+    "non_gaussianity",
     "pair_wavefunction_momentum",
     "pairing",
     "pairing_witness",
@@ -120,6 +151,8 @@ __all__ = [
     "response",
     "spectra",
     "spin_spin_correlations",
+    "subsystem_lyapunov_rate",
+    "symplectic_lyapunov_spectrum",
     "tangent",
-    "trace_purification_descent",
+    "wick_four_point_cumulant",
 ]

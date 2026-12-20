@@ -44,7 +44,6 @@ refreshing the affected inverse via :func:`init_slater_cache` /
 
 from __future__ import annotations
 
-import importlib.util
 from typing import Any, NamedTuple
 
 import jax.numpy as jnp
@@ -56,11 +55,6 @@ from .pfaffian import _fermix_det, _fermix_pf
 # ---------------------------------------------------------------------------
 # Deferred optional dependency loader (never imported at module import time)
 # ---------------------------------------------------------------------------
-
-
-def has_lrux() -> bool:
-    """Return True if the optional `lrux` package (`gaussianx[vmc]`) is importable."""
-    return importlib.util.find_spec("lrux") is not None
 
 
 def _require_lrux() -> Any:
@@ -133,11 +127,16 @@ def multi_hop_parity(occ: Array, slots: Array, new_modes: Array) -> Array:
 class SlaterCache(NamedTuple):
     r"""Cached fixed-table Slater determinant state for incremental VMC updates.
 
-    Attributes:
-        occ: Integer occupied mode indices of shape `(n,)` (arbitrary slot order).
-        inv: Cached inverse $(W[\text{occ}, :])^{-1}$ of shape `(n, n)`.
-        amp: Canonical signed amplitude $\sigma(\text{occ})\det(W[\text{occ}, :])$.
-        sign: Canonical permutation sign $\sigma(\text{occ}) \in \{-1, +1\}$.
+    Attributes
+    ----------
+    occ : Array
+        Integer occupied mode indices of shape `(n,)` (arbitrary slot order).
+    inv : Array
+        Cached inverse $(W[\text{occ}, :])^{-1}$ of shape `(n, n)`.
+    amp : Array
+        Canonical signed amplitude $\sigma(\text{occ})\det(W[\text{occ}, :])$.
+    sign : Array
+        Canonical permutation sign $\sigma(\text{occ}) \in \{-1, +1\}$.
     """
 
     occ: Array
@@ -293,11 +292,16 @@ def slater_inverse_residual(orbitals: Array, cache: SlaterCache) -> Array:
 class PfaffianCache(NamedTuple):
     r"""Cached fixed-table Pfaffian (even Thouless) state for incremental VMC updates.
 
-    Attributes:
-        occ: Integer occupied mode indices of even length `(n,)` (arbitrary slot order).
-        inv: Cached inverse $(F[\text{occ}, \text{occ}])^{-1}$ of shape `(n, n)`.
-        amp: Canonical signed amplitude $\sigma(\text{occ})\,\mathrm{Pf}(F[\text{occ}, \text{occ}])$.
-        sign: Canonical permutation sign $\sigma(\text{occ}) \in \{-1, +1\}$.
+    Attributes
+    ----------
+    occ : Array
+        Integer occupied mode indices of even length `(n,)` (arbitrary slot order).
+    inv : Array
+        Cached inverse $(F[\text{occ}, \text{occ}])^{-1}$ of shape `(n, n)`.
+    amp : Array
+        Canonical signed amplitude $\sigma(\text{occ})\,\mathrm{Pf}(F[\text{occ}, \text{occ}])$.
+    sign : Array
+        Canonical permutation sign $\sigma(\text{occ}) \in \{-1, +1\}$.
     """
 
     occ: Array
@@ -408,7 +412,6 @@ def pfaffian_inverse_residual(pairing: Array, cache: PfaffianCache) -> Array:
 __all__ = [
     "PfaffianCache",
     "SlaterCache",
-    "has_lrux",
     "init_pfaffian_cache",
     "init_slater_cache",
     "init_slater_delayed_carrier",

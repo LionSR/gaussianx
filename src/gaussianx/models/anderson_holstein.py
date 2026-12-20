@@ -62,6 +62,7 @@ import functools
 import math
 from typing import Any, NamedTuple
 
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 from jax import Array
@@ -71,6 +72,7 @@ from .._compat import replace
 from .. import driver, dynamics, fock, lattice, minimizers
 from ..gaussian import bosons, fermion_twist, fermions
 from ..observable import spectra
+from ..results import SolveResult
 from ..operator.terms import (
     OperatorSum,
     OperatorWord,
@@ -236,9 +238,16 @@ class AndersonHolsteinState(_EnergyState):
         return FermionGaussian(self.Gamma_f)
 
     def is_pure(self) -> Array:
-        r"""Check purity of both bosonic ($\det \Gamma_b = 1$) and fermionic ($\Gamma_f^2 = \Gamma_f$) factors."""
+        r"""Check purity of the bosonic ($\det \Gamma_b = 1$) and fermionic factors.
+
+        A pure fermionic factor is a projector, $\Gamma_f^2 = \Gamma_f$, that is
+        particle–hole symmetric, $\Gamma_f + \tau_x \Gamma_f^* \tau_x = I$.
+        """
         b_pure = bosons.purity_defect(self.Gamma_b) < 1e-6
-        f_defect = jnp.max(jnp.abs(self.Gamma_f @ self.Gamma_f - self.Gamma_f))
+        G = self.Gamma_f
+        n = G.shape[-1] // 2
+        ph = G + jnp.roll(G.conj(), (n, n), axis=(-2, -1)) - jnp.eye(2 * n, dtype=G.dtype)
+        f_defect = jnp.maximum(jnp.max(jnp.abs(G @ G - G)), jnp.max(jnp.abs(ph)))
         return b_pure & (f_defect < 1e-6)
 
     def retract(self) -> AndersonHolsteinState:
@@ -1100,7 +1109,7 @@ def anderson_holstein_seed(
       doubly occupied ($n_d \approx 2$), empty ($n_d \approx 0$), and Kondo singlet ($n_d \approx 1$)
       branches share the odd reduced fermion parity ($n_f + N_{\mathrm{bath}}$ odd) and $\gamma = +1$.
     - For an odd-length single chain with `f_occ < 0.5`, populates the zero-energy
-      Fermi-level bath mode in the exact spin singlet $(c^\dagger_{k_F\downarrow} - c^\dagger_{k_F\uparrow}) / \sqrt{2}$.
+      Fermi-level bath mode in the exact spin singlet $(c^\dagger_{k_F\downarrow} - \gamma c^\dagger_{k_F\uparrow}) / \sqrt{2}$.
     - Phonon starts in vacuum $\Gamma_b = I_2$ with $\Delta_R = \mathbf{0}$ and polaron parameter
       `lam_init` (defaults to $(0, \frac{g}{2\omega_b})$ when the moving frame is active, or
       $(0, 0)$ when `H.static_frame=True`).
@@ -1143,23 +1152,37 @@ def anderson_holstein_empty_seed(
 ) -> AndersonHolsteinState:
     r"""Build an empty-dot ($n_d \approx 0$) pure seed in the same odd-reduced-parity $\gamma = +1$ sector.
 
-    Shifts bath filling by one spin-degenerate level so $P_z = -1$ with $n_f = 1$
+    Fills one more bath orbital per spin so $P_z = -1$ with $n_f = 1$
     (giving $\langle n_d \rangle = 1 + \gamma \langle P_z f^\dagger f \rangle \approx 0$),
     and initializes the polaron-frame phonon displacement at
     $\Delta_x = -2 n_0 (g / \omega_b - \lambda_p)$ with $\Gamma_b = I_2$.
+    Identical leads make the lowest empty bath level degenerate. The orbital
+    filled is then its component along the hybridization vector
+    $V_L |j_L\rangle + V_R |j_R\rangle$, and the other members of the level stay
+    empty, so the BdG seed has no zero mode and keeps particle–hole symmetry.
     """
     h_np = np.asarray(H.h_bath, dtype=np.float64)
     L = h_np.shape[0]
-    evals = np.linalg.eigvalsh(0.5 * (h_np + h_np.T))
-    pos = evals[evals > 1e-12]
-    shift = (
-        float(pos[0] + 0.5 * (pos[1] - pos[0]))
-        if len(pos) >= 2
-        else (float(pos[0]) + 0.1 if len(pos) == 1 else 0.1)
-    )
+    evals, U = np.linalg.eigh(0.5 * (h_np + h_np.T))
+    n_occ = int(np.sum(evals <= 1e-12))
+    h_seed = h_np - 0.1 * np.eye(L)
+    if n_occ < L:
+        level = evals[n_occ]
+        in_level = np.abs(evals - level) <= 1e-9 * max(1.0, abs(level))
+        above = evals[~in_level & (evals > level)]
+        gap = float(above[0] - level) if len(above) else 0.2
+        P = U[:, in_level] @ U[:, in_level].T
+        hyb = np.zeros(L)
+        hyb[H.left_contact] = float(H.V_L)
+        if H.has_right_lead:
+            hyb[H.right_contact] += float(H.V_R)
+        w = P @ hyb
+        w = w / np.linalg.norm(w) if np.linalg.norm(w) > 1e-12 else U[:, n_occ]
+        # Without degeneracy P = w w^T and this is a midpoint shift of the spectrum.
+        h_seed = h_np - (level + 0.5 * gap) * np.eye(L) + gap * (P - np.outer(w, w))
     contacts = (H.left_contact, H.right_contact) if H.has_right_lead else (H.left_contact,)
     Gamma_f = anderson_seed(
-        jnp.asarray(h_np - shift * np.eye(L)),
+        jnp.asarray(h_seed),
         f_occ=1.0,
         gamma=float(H.gamma),
         mix_eps=mix_eps,
@@ -1196,12 +1219,14 @@ def even_channel_kondo_seed(
     Works for both odd `L_lead` (occupying the exact zero mode in a spin singlet) and
     even `L_lead` (occupying the $L_{\mathrm{lead}} / 2$ negative levels in pairs plus one
     spin-singlet electron in the lowest positive level, matching `1904.00932`'s Kondo ground state).
+    The state is a singlet with the impurity for $\gamma = (-1)^{\lfloor L_{\mathrm{lead}} / 2 \rfloor}$
+    and a triplet for the opposite `gamma`.
     """
     h = np.asarray(lattice.open_chain_hopping(L_lead, t=t_0, dtype=jnp.float64))
     _, U = np.linalg.eigh(0.5 * (h + h.T))
     n_pair = L_lead // 2
     C_pair = U[:, :n_pair] @ U[:, :n_pair].T
-    C_bath = _paired_sea_spinor_density(C_pair, U[:, n_pair], 0.5, 0.5, 0.5)
+    C_bath = _paired_sea_spinor_density(C_pair, U[:, n_pair], gamma)
     return _tilted_anderson_slater(C_bath, 0.0, 0, gamma, mix_eps)
 
 
@@ -1270,37 +1295,60 @@ def unfold_even_to_two_leads(
 
 
 # ---------------------------------------------------------------------------
-# Ground-State Optimization (Riemannian Cayley-BB & RK4 Imaginary-Time TDVP)
+# Ground-State Optimization (L-BFGS or imaginary-time flow)
 # ---------------------------------------------------------------------------
 
 
 @jax.jit
-def _run_riemannian_bb(
-    H: AndersonHolsteinHamiltonian,
-    state0: AndersonHolsteinState,
-    tol: float,
-    max_steps: int,
-    alpha0: float,
-) -> minimizers.Minimum:
-    """Compiled non-monotone Riemannian BB descent delegating to `minimizers.riemannian_bb`."""
+def _minimize_equilibrium(H, state0, solver):
+    r"""Minimize with `solver`, using the coupled imaginary-time velocity as flow and stationarity test.
 
-    def _tangent_and_slope(st: AndersonHolsteinState) -> tuple[AndersonHolsteinState, Array]:
-        v = st.imaginary_time_rhs(H)
-        return v, -st.tangent_inner(v, v)
+    The conditional Weyl displacement is $2\sigma\,d\lambda$. In the real
+    equilibrium subspace its horizontal lift changes the phonon mean by
+    $2(n_0-\langle n_d\rangle)\sigma\,d\lambda$ and leaves the fermions fixed.
+    """
+    def chart(state):
+        boson = state.bosons.tangent_chart()
+        fermion = state.fermions.tangent_chart()
+        if H.real_equilibrium and not H.static_frame:
+            charge = H.n_0 - H.impurity_occupancy(state)
 
-    sol = minimizers.riemannian_bb(
+        def point(v):
+            if H.static_frame:
+                v = replace(v, lam=jnp.zeros_like(v.lam))
+            if H.real_equilibrium:
+                v = replace(
+                    v,
+                    Delta_R=v.Delta_R.at[1].set(0.0),
+                    Gamma_b=jnp.diag(jnp.diag(v.Gamma_b)),
+                    lam=v.lam.at[0].set(0.0),
+                )
+            dl = 0.5 * v.lam
+            b = boson(v.bosons)
+            if H.real_equilibrium and not H.static_frame:
+                shift = 2.0 * charge * bosons._apply_sigma(dl, axis=0)
+                b = replace(b, Delta_R=b.Delta_R + shift)
+            return AndersonHolsteinState.from_gaussian(b, fermion(v.fermions), state.lam + dl)
+
+        return point
+
+    def prepare(state):
+        # The chart conjugates Gamma_f, so it can never repair a start off the
+        # physical manifold, where the energy is not variational.
+        return eqx.error_if(
+            state, ~state.is_pure(),
+            "The Anderson–Holstein minimizer needs a pure start: a pure phonon "
+            "covariance and a particle–hole symmetric projector Gamma_f.",
+        )
+
+    problem = minimizers.ManifoldProblem(
         H._effective_energy,
-        _tangent_and_slope,
-        AndersonHolsteinState.retract_step,
-        state0,
-        tol=tol,
-        max_steps=max_steps,
-        alpha0=alpha0,
-        alpha_min=1.0e-3,
-        alpha_max=12.0,
-        history=8,
+        chart,
+        lambda st, grad: dynamics.max_abs(st.imaginary_time_rhs(H)),
+        prepare,
+        lambda st: st.imaginary_time_rhs(H),
     )
-    return sol._replace(x=sol.x.retract())
+    return minimizers.minimize(problem, state0, solver)
 
 
 def solve_anderson_holstein_ground(
@@ -1310,27 +1358,29 @@ def solve_anderson_holstein_ground(
     dt: float = 0.05,
     tol: float = 1e-8,
     max_steps: int = 1200,
-    method: str = "riemannian_bb",
+    method: str = "lbfgs",
     retract_every: int = 50,
     real_equilibrium: bool | None = None,
     auto_static: bool = True,
-    raise_on_unconverged: bool = False,
-) -> driver.StationaryPoint[AndersonHolsteinState]:
+) -> SolveResult:
     r"""Relax `init` to a variational ground state of `H` via coupled imaginary-time TDVP.
 
-    **Methods:**
-
-    - `"riemannian_bb"` (default): Barzilai–Borwein adaptive descent along exact
-      manifold retractions (Cayley on $\Gamma_f$, symplectic on $\Gamma_b$) using the
-      exact coupled `imaginary_time_rhs` vector field.
-    - `"rk4"`: fixed-step RK4 imaginary-time TDVP flow with periodic retraction.
+    The default `"lbfgs"` minimizes the effective energy in local Cayley and
+    symplectic coordinates, with the frame held fixed if `H.static_frame`.
+    The alternative `"rk4"` integrates the coupled imaginary-time equations
+    with step `dt` and periodic retraction.
 
     When `H` and `init` are real time-reversal symmetric ($\Delta_p = 0$, $\lambda_x = 0$,
     $(\Gamma_b)_{xp} = 0$, real $\Gamma_f$), automatically sets `real_equilibrium=True` to
     use the $O(m^3)$ real SVD fast path in `fermion_parity_2pt`. When `auto_static=True`
     and $g = 0, \boldsymbol{\lambda} = \mathbf{0}$, automatically uses `static_frame=True`
     to skip the redundant moving-frame connection pass.
+
+    Returns an unchecked `SolveResult` whose `value` is the relaxed state and whose
+    `objective` is the energy; call `checked()` to raise unless it converged.
     """
+    if method not in ("lbfgs", "rk4"):
+        raise ValueError(f"Unknown method {method!r}; expected 'lbfgs' or 'rk4'.")
     if real_equilibrium is None:
         is_real = (
             not jnp.iscomplexobj(init.Gamma_f)
@@ -1354,31 +1404,15 @@ def solve_anderson_holstein_ground(
         H_run = H_run.with_static_frame(True)
     state0 = init.evolution_state(H_run, real_time=False)
 
-    if method == "riemannian_bb":
-        sol_bb = _run_riemannian_bb(H_run, state0, tol, max_steps, max(dt, 0.25))
-        st_f, steps_f, res_f = sol_bb.x, sol_bb.steps, sol_bb.gradient
-    elif method == "rk4":
-        st_f, steps_f, res_f = driver.relax_stationary(
-            AndersonHolsteinState.imaginary_time_rhs,
-            state0,
-            H_run,
-            dt,
-            tol,
-            max_steps,
-            retract_every=retract_every,
-        )
-        if retract_every <= 0:
-            st_f = st_f.retract()
-    else:
-        raise ValueError(f"Unknown method {method!r}; expected 'riemannian_bb' or 'rk4'.")
-
-    steps_i, res_val = jax.device_get((steps_f, res_f))
-    if raise_on_unconverged and float(res_val) > tol:
-        raise RuntimeError(
-            f"solve_anderson_holstein_ground({method}) did not reach tol={tol:.3g} "
-            f"in {int(steps_i)} steps (residual={float(res_val):.3g})."
-        )
-    return driver.StationaryPoint(st_f, int(steps_i), float(res_val))
+    solver = (
+        minimizers.LBFGS(gtol=tol, max_steps=max_steps)
+        if method == "lbfgs"
+        else minimizers.ImaginaryTimeFlow(dt, tol, max_steps, retract_every=max(retract_every, 0))
+    )
+    sol = _minimize_equilibrium(H_run, state0, solver)
+    if method == "rk4" and retract_every <= 0:
+        sol = replace(sol, value=sol.value.retract())
+    return sol.to_host()
 
 
 def solve_anderson_holstein_best_ground(
@@ -1389,15 +1423,16 @@ def solve_anderson_holstein_best_ground(
     dt: float = 0.05,
     tol: float = 1e-8,
     max_steps: int = 600,
-    method: str = "riemannian_bb",
+    method: str = "lbfgs",
     mix_eps: float = 0.04,
-    raise_on_unconverged: bool = False,
-) -> driver.StationaryPoint[AndersonHolsteinState]:
+) -> SolveResult:
     r"""Relax occupied (`'occ'`), empty (`'empty'`), or `'both'` charge branches and return the lowest-energy state.
 
     Across the first-order Anderson–Holstein polaron crossover ($n_d \approx 2 \leftrightarrow n_d \approx 0$),
     both branches coexist as local variational minima in the same parity sector;
-    `branch="both"` relaxes both seeds and selects the lower variational energy.
+    `branch="both"` relaxes both seeds and selects the lower variational energy,
+    which it records as `objective`; its `converged` flag then requires both branches
+    to converge. Returns an unchecked `SolveResult`.
     """
     if branch not in ("occ", "empty", "both"):
         raise ValueError(f"Unknown branch {branch!r}; expected 'occ', 'empty', or 'both'.")
@@ -1410,7 +1445,6 @@ def solve_anderson_holstein_best_ground(
             tol=tol,
             max_steps=max_steps,
             method=method,
-            raise_on_unconverged=raise_on_unconverged,
         )
     if branch == "empty":
         seed = anderson_holstein_empty_seed(H, lam_init=lam_init, mix_eps=mix_eps)
@@ -1421,7 +1455,6 @@ def solve_anderson_holstein_best_ground(
             tol=tol,
             max_steps=max_steps,
             method=method,
-            raise_on_unconverged=raise_on_unconverged,
         )
     res_occ = solve_anderson_holstein_ground(
         H,
@@ -1430,7 +1463,6 @@ def solve_anderson_holstein_best_ground(
         tol=tol,
         max_steps=max_steps,
         method=method,
-        raise_on_unconverged=raise_on_unconverged,
     )
     res_emp = solve_anderson_holstein_ground(
         H,
@@ -1439,9 +1471,10 @@ def solve_anderson_holstein_best_ground(
         tol=tol,
         max_steps=max_steps,
         method=method,
-        raise_on_unconverged=raise_on_unconverged,
     )
-    return res_emp if float(H.energy(res_emp.state)) < float(H.energy(res_occ.state)) else res_occ
+    E_occ, E_emp = H.energy(res_occ.value), H.energy(res_emp.value)
+    best, E = (res_emp, E_emp) if float(E_emp) < float(E_occ) else (res_occ, E_occ)
+    return replace(best, objective=E, converged=res_occ.converged and res_emp.converged)
 
 
 # ---------------------------------------------------------------------------
@@ -1785,15 +1818,13 @@ def exact_anderson_holstein_fock_ed(
         if V_bias_fn is None
         else jnp.asarray([float(V_bias_fn(0.5 * k * dt)) for k in range(2 * n_eff + 1)], dtype=jnp.float64)
     )
-    idx_steps = jnp.arange(n_eff, dtype=jnp.int32)
-    vb_triples = jnp.stack(
-        (vb_half[2 * idx_steps], vb_half[2 * idx_steps + 1], vb_half[2 * idx_steps + 2]), axis=-1
-    ).reshape(n_samples, stride, 3)
-    vb_samples = vb_half[0 :: 2 * stride]
+    i = 2 * jnp.arange(n_eff).reshape(n_samples, stride)
+    vb_stages = jnp.stack((vb_half[i], vb_half[i + 1], vb_half[i + 2]), axis=-1)
 
     @jax.jit
-    def _evolve(ket0: Array, triples: Array, vbs: Array) -> tuple[Array, ...]:
-        def _measure(ket: Array, vb: Array) -> tuple[Array, ...]:
+    def _evolve(ket0: Array, stages: Array) -> tuple[Array, ...]:
+        def _measure(carry: tuple[Array, Array]) -> tuple[Array, ...]:
+            ket, vb = carry
             p_f = jnp.sum(jnp.abs(ket.reshape(dim_f, n_ph_max)) ** 2, axis=1)
             p_f = p_f / jnp.sum(p_f)
             nd, docc, mz, NL, NR = diag_f_table @ p_f
@@ -1812,21 +1843,14 @@ def exact_anderson_holstein_fock_ed(
             slot = jnp.rint(2.0 * tau / dt).astype(jnp.int32)
             return -1j * (H0_op(ket) + vb3[slot] * (bias_diag * ket))
 
-        def _rk4_one(ket: Array, vb3: Array) -> tuple[Array, None]:
-            nxt = dynamics.rk4_step_t(_rhs, ket, jnp.asarray(0.0, dtype=jnp.float64), dt, vb3)
-            return nxt / jnp.linalg.norm(nxt), None
+        def _step(carry: tuple[Array, Array], vb3: Array) -> tuple[Array, Array]:
+            nxt = dynamics.rk4_step_t(_rhs, carry[0], jnp.asarray(0.0, dtype=jnp.float64), dt, vb3)
+            return nxt / jnp.linalg.norm(nxt), vb3[2]
 
-        def _block(ket: Array, pair: tuple[Array, Array]) -> tuple[Array, tuple[Array, ...]]:
-            blk_triples, vb_end = pair
-            ket_next, _ = jax.lax.scan(_rk4_one, ket, blk_triples)
-            return ket_next, _measure(ket_next, vb_end)
-
-        obs0 = _measure(ket0, vbs[0])
-        _, obs_rest = jax.lax.scan(_block, ket0, (triples, vbs[1:]))
-        return jax.tree.map(lambda a, b: jnp.concatenate((a[None], b), axis=0), obs0, obs_rest)
+        return dynamics.record_steps(_step, (ket0, vb_half[0]), stages, _measure)[1]
 
     E_arr, nd_arr, docc_arr, mz_arr, x_arr, p_arr, nb_arr, IL_arr, IR_arr, NL_arr, NR_arr = _evolve(
-        psi0, vb_triples, vb_samples
+        psi0, vb_stages
     )
     dt_s = stride * dt
     return FockEDResult(

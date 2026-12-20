@@ -1,6 +1,5 @@
 """Short open chains: limits, truncated exact diagonalization and pairing."""
 
-from itertools import combinations
 from pathlib import Path
 
 import jax
@@ -8,9 +7,10 @@ import jax.numpy as jnp
 import numpy as np
 import pandas as pd
 import tyro
-from jax.experimental.sparse.linalg import lobpcg_standard
 
+from gaussianx import fock
 from gaussianx.models import ions
+from gaussianx.operator import OperatorSum, SpinHamiltonian, product_word
 
 from . import solve
 from .ground import SEEDS, orbitals
@@ -18,66 +18,49 @@ from .ground import SEEDS, orbitals
 HERE = Path(__file__).parent
 
 
-def spin_hopping(hopping, N_e):
-    """Σ t_ij σ⁺_i σ⁻_j on the configurations with N_e spins up; no strings."""
+def spin_sector(hopping, N_e):
+    """Σ t_ij σ⁺_i σ⁻_j with N_e spins up, and the occupations of its basis states."""
     N = len(hopping)
-    configs = [frozenset(c) for c in combinations(range(N), N_e)]
-    index = {c: k for k, c in enumerate(configs)}
-    T = np.zeros((len(configs),) * 2)
-    for c, k in index.items():
-        for j in c:
-            for i in set(range(N)) - c:
-                T[index[c - {j} | {i}], k] += hopping[i, j]
-    occupation = np.array([[i in c for i in range(N)] for c in configs], float)
-    return T, occupation
+    space = fock.SpinFock(N, N_e)
+    occupation = 1.0 - np.stack(np.unravel_index(space.states, (2,) * N), axis=1)
+    # The ordered pairs of σ⁺σ⁻ give (σˣσˣ + σʸσʸ)/4 each.
+    J = -0.5 * jnp.einsum("ij,ab->ijab", hopping, jnp.diag(jnp.array([1.0, 1.0, 0.0])))
+    H = SpinHamiltonian(J, jnp.zeros((N, 3)))
+    return fock.to_dense(H, space).real, jnp.asarray(occupation)
 
 
-def exact_energy(H, N_e, levels, max_steps=4000):
+def exact_energy(H, N_e, levels):
     """Upper bound on the lowest energy with `levels` states per normal mode.
 
     The oscillators are displaced by 4 F̄ K⁻¹ ν, the exact mean for a uniform
     density, so that the cutoff has to hold only the density fluctuations.
     The uniform mode then couples to N − N_e = 0 and stays in its vacuum; the
-    other N − 1 modes are kept in their own number bases. The lowest
-    eigenvalue is found matrix-free by LOBPCG.
+    other N − 1 modes are kept in their own number bases.
     """
     N = H.K.shape[-1]
     omega, M, _ = ions.modes(H.K)
-    T, occupation = map(jnp.asarray, spin_hopping(np.asarray(H.hopping), N_e))
+    T, occupation = spin_sector(H.hopping, N_e)
     d = 4 * H.F_bar * jnp.linalg.solve(H.K, jnp.full(N, N_e / N))
     constant = d @ H.K @ d / 4 - 2 * H.F_bar * occupation @ d + omega.sum() / 2
     force = -2 * H.F_bar * (occupation - N_e / N) @ M / jnp.sqrt(omega)
     assert abs(force[:, 0]).max() < 1e-10
-    lower = jnp.diag(jnp.sqrt(jnp.arange(1.0, levels)), 1)
-    shape = (len(T),) + (levels,) * (N - 1)
 
-    def along(values, k):
-        """Values on axis k of the wavefunction; axis 0 holds the spins."""
-        return jnp.expand_dims(values, tuple(range(1, N - k)))
+    mode = fock.BosonFock(1, levels)
+    b, bd, x, _ = mode.single_mode_ops(dtype=float)
+    spins = fock.SpinFock(1, local_dim=len(T), sector="cluster")
+    space = fock.ProductSpace((spins,) + (mode,) * (N - 1))
 
-    quanta = jnp.arange(levels)
-    diagonal = along(constant, 0) + sum(
-        along(omega[k] * quanta, k) for k in range(1, N)
-    )
+    def word(spin, k=None, boson=None):
+        factors = [spin] + [None] * (N - 1)
+        if k is not None:
+            factors[k] = boson
+        return product_word(tuple(factors), sector=space.sector)
 
-    # LOBPCG finds the largest eigenvalue and measures its residual against
-    # that eigenvalue, which must be positive: subtract H from the lowest
-    # product-state energy, an upper bound on the ground state.
-    bound = diagonal.min()
-
-    def reflected(vectors):
-        psi = vectors.reshape(*shape, -1)
-        out = jnp.tensordot(T, psi, 1) + diagonal[..., None] * psi
-        for k in range(1, N):
-            moved = jnp.moveaxis(jnp.tensordot(lower + lower.T, psi, (1, k)), 0, k)
-            out += along(force[:, k], 0)[..., None] * moved
-        return bound * vectors - out.reshape(vectors.shape)
-
-    start = jax.random.normal(jax.random.key(0), (int(np.prod(shape)), 1))
-    top, _, steps = lobpcg_standard(reflected, start, m=max_steps)
-    if steps >= max_steps:
-        raise RuntimeError(f"LOBPCG: no convergence in {max_steps} steps")
-    return float(bound - top[0])
+    terms = [word(T + jnp.diag(constant))]
+    for k in range(1, N):
+        terms += [word(None, k, omega[k] * bd @ b), word(jnp.diag(force[:, k]), k, x)]
+    energy, _ = fock.ground_state(fock.compile_operator(OperatorSum(tuple(terms)), space))
+    return float(energy)
 
 
 def lowest(H, N_e, seeds=SEEDS, fractions=(1.0, 0.5, 0.0)):
@@ -103,7 +86,7 @@ def limits(N=6, N_e=3, xi=0.0, F_z=1.3):
     rows = []
     for electrons in (1, N_e):
         H = solve.model(N, xi, 0.0)
-        T, _ = spin_hopping(np.asarray(H.hopping), electrons)
+        T, _ = spin_sector(H.hopping, electrons)
         ground = lowest(H, electrons)[0]
         zero_point = float(solve.observables(H, ground.state)["zero_point"])
         rows.append(
@@ -115,7 +98,7 @@ def limits(N=6, N_e=3, xi=0.0, F_z=1.3):
             )
         )
     H = solve.model(N, xi, F_z, hopping=0.0)
-    _, occupation = spin_hopping(np.zeros((N, N)), N_e)
+    _, occupation = spin_sector(H.hopping, N_e)
     bound = float(
         jnp.einsum("ci,ij,cj->c", occupation, jnp.linalg.inv(H.K), occupation).max()
     )
@@ -194,9 +177,9 @@ def pairing(points):
     return pd.DataFrame(rows)
 
 
+@jax.enable_x64()
 def main():
     """Write limits.csv, exact.csv and pairing.csv next to this file."""
-    jax.config.update("jax_enable_x64", True)
     couplings = (0.4, 0.8, 1.2, 1.6)
     points = [(4, 2, xi, F, (16, 24)) for xi in (-2.0, 0.0, 2.0) for F in couplings]
     points += [(6, N_e, xi, 0.8, (10, 14)) for xi in (-2.0, 0.0, 2.0) for N_e in (2, 3)]

@@ -11,7 +11,6 @@ from numpy.testing import assert_allclose
 from gaussianx import holstein, solvers
 from gaussianx import two_sublattice as two
 from gaussianx.observable.response import implicit_jvp
-import pytest
 
 
 def test_implicit_jvp():
@@ -36,7 +35,6 @@ def test_implicit_jvp():
     assert not implicit_jvp(lambda y, t: y - jnp.sqrt(t), 0.0, 0.0, 1.0)[2]
 
 
-@pytest.mark.slow
 def test_repeated_thermal_blocks():
     # Split an exact tie with a non-diagonal perturbation and also vary T, ω.
     model = holstein.nearest_neighbor((4, 4), 2.0, 1.0)
@@ -58,12 +56,13 @@ def test_repeated_thermal_blocks():
         assert_allclose(tangent, fd, rtol=0, atol=2e-9)
 
 
-@pytest.mark.slow
 def test_stationary_response():
     model = holstein.nearest_neighbor((4, 4), 10.0, 5.0)
     T, nu, mu = 0.2, 0.60, -4.70102
-    sc = two.solve(model, T, mu, pairing=1.0, tol=1e-11)[0]
-    cdw = two.solve(model, T, mu, pairing=0.0, staggered=1.0, tol=1e-11)[0]
+    sc, cdw = (
+        two.solve(model, T, mu, **seed, tol=1e-11).checked().value
+        for seed in ({"pairing": 1.0}, {"pairing": 0.0, "staggered": 1.0})
+    )
     mixed = jax.tree.map(lambda a, b: 0.6 * a + 0.4 * b, cdw, sc)
     mixed = replace(mixed, Delta=0.55 * sc.Delta + jnp.diag(jnp.array([-0.48, 0.48])))
     _, unpack = ravel_pytree((sc, mu))

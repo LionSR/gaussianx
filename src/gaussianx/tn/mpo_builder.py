@@ -457,6 +457,11 @@ def random_mps(
     for k in range(N - 1, 0, -1):
         chis[k] = min(chis[k], chis[k + 1] * dims[k])
 
+    # Gaussian entries give E<psi|psi> = prod_k (1 + is_complex) d_k chi_{k+1}, which overflows past
+    # a few hundred sites. Power-of-two scales whose running sum tracks log2 of that product keep the
+    # norm O(1) and leave the normalized state bitwise unchanged.
+    log2_norm = np.cumsum(0.5 * np.log2((1 + is_complex) * np.asarray(dims) * np.asarray(chis[1:])))
+    shifts = np.diff(np.round(log2_norm), prepend=0.0)
     arrays: list[np.ndarray] = []
     for k in range(N):
         if k == 0:
@@ -470,7 +475,7 @@ def random_mps(
             if is_complex
             else rng.normal(size=shape)
         )
-        arrays.append(arr)
+        arrays.append(arr * 2.0 ** -shifts[k])
 
     mps = qtn.MatrixProductState(arrays, shape="lrp")
     mps.canonicalize(0, inplace=True)
@@ -512,6 +517,7 @@ class _FSMBuilder:
             tuple[int, int, list[tuple[int, float, np.ndarray]], list[tuple[int, float, np.ndarray]]]
         ] = []
         self.extra_mpos: list[Any] = []
+        self.op_tags: dict[tuple[str, tuple[int, ...], bytes], str] = {}
 
     def _register_val(self, val: Any) -> None:
         if _is_complex_val(val):
@@ -561,6 +567,29 @@ class _FSMBuilder:
         if key not in self.pair_channels:
             self.pair_channels[key] = (op_a_np, [])
         self.pair_channels[key][1].append((b, coeff, op_b_np))
+
+    def op_tag(self, op: np.ndarray) -> str:
+        """Name a left operator by its value, so that pairs opening with it share a channel."""
+        key = (op.dtype.str, op.shape, op.tobytes())
+        return self.op_tags.setdefault(key, f"op_{len(self.op_tags)}")
+
+    def add_product(self, coeff: Any, factors: Sequence[tuple[int, np.ndarray]]) -> None:
+        """Add `coeff` times an ordered product of `(site, matrix)` factors as a bond-1 MPO."""
+        if not _is_nonzero(coeff):
+            return
+        qtn = _require_quimb()
+        values = [coeff, *(op for _, op in factors)]
+        if any(_is_complex_val(v) for v in values):
+            coeff, *ops = (np.asarray(v, dtype=np.complex128) for v in values)
+        else:
+            coeff, *ops = (np.real(np.asarray(v)).astype(np.float64) for v in values)
+        mats = [np.asarray(s.op("I"), dtype=coeff.dtype) for s in self.sites]
+        for (k, _), op in zip(factors, ops, strict=True):
+            mats[k] = mats[k] @ op
+        mats[0] = coeff * mats[0]
+        if self.N > 1:
+            mats = [mats[0][None], *(m[None, None] for m in mats[1:-1]), mats[-1][None]]
+        self.extra_mpos.append(qtn.MatrixProductOperator(mats, shape="lrud"))
 
     def add_symmetric_bilinear(
         self,
@@ -1382,42 +1411,26 @@ def _add_operator_word(
         sites_arr = np.asarray(word.sites, dtype=np.int64)
         ops_arr = np.asarray(word.ops)
         coeffs = np.asarray(word.coeff) * np.asarray(scale)
-        B, k_body = sites_arr.shape
-        for b in range(B):
+        for b, row in enumerate(sites_arr):
             c = coeffs[b]
             if not _is_nonzero(c, tol=1e-14):
                 continue
-            if k_body == 1:
-                mp = inv_order[int(sites_arr[b, 0])]
-                builder.add_local(mp, c, ops_arr[b, 0])
-            elif k_body == 2:
-                p0 = inv_order[int(sites_arr[b, 0])]
-                p1 = inv_order[int(sites_arr[b, 1])]
+            # Sites of different dimension share one array: each matrix is cut to its site.
+            factors = []
+            for slot, p in enumerate(row):
+                mp = inv_order[int(p)]
+                d = builder.sites[mp].dim
+                factors.append((mp, ops_arr[b, slot, :d, :d]))
+            if len(factors) == 1:
+                builder.add_local(factors[0][0], c, factors[0][1])
+            elif len(factors) == 2:
+                (p0, o0), (p1, o1) = sorted(factors, key=lambda f: f[0])
                 if p0 == p1:
-                    builder.add_local(p0, c, ops_arr[b, 0] @ ops_arr[b, 1])
-                elif p0 < p1:
-                    builder.add_pair(p0, p1, c, ops_arr[b, 0], ops_arr[b, 1])
+                    builder.add_local(p0, c, o0 @ o1)
                 else:
-                    builder.add_pair(p1, p0, c, ops_arr[b, 1], ops_arr[b, 0])
+                    builder.add_pair(p0, p1, c, o0, o1, left_tag=builder.op_tag(o0))
             else:
-                qtn = _require_quimb()
-                is_cplx = _is_complex_val(c) or _is_complex_val(ops_arr[b])
-                dt = np.complex128 if is_cplx else np.float64
-                site_mats = [np.asarray(s.op("I"), dtype=dt) for s in builder.sites]
-                for slot in range(k_body):
-                    mp = inv_order[int(sites_arr[b, slot])]
-                    site_mats[mp] = site_mats[mp] @ np.asarray(ops_arr[b, slot], dtype=dt)
-                site_mats[0] = np.asarray(c, dtype=dt) * site_mats[0]
-                N_tot = len(site_mats)
-                if N_tot == 1:
-                    m_arrs = [site_mats[0]]
-                else:
-                    m_arrs = (
-                        [site_mats[0][None, :, :]]
-                        + [m[None, None, :, :] for m in site_mats[1:-1]]
-                        + [site_mats[-1][None, :, :]]
-                    )
-                builder.extra_mpos.append(qtn.MatrixProductOperator(m_arrs, shape="lrud"))
+                builder.add_product(c, factors)
         return
 
     raise ValueError(f"Unsupported OperatorWord kind {kind!r} in build_mpo.")

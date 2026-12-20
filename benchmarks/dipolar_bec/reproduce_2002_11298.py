@@ -22,7 +22,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import os
 from pathlib import Path
@@ -37,13 +36,33 @@ import numpy as np
 from PIL import Image, ImageChops
 
 import gaussianx as ng
+from gaussianx.experiment import read_arrays, write_arrays, write_rows
 from gaussianx.models import dipolar_bec as db
 
 
 BENCH_DIR = Path(__file__).resolve().parent
 REPO_ROOT = BENCH_DIR.parents[1]
 ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "wang_2020_dipolar_bec"
-CACHE_PATH = BENCH_DIR / "data_2002_11298.npz"
+CACHE_PATH = BENCH_DIR / "data_2002_11298.nc"
+
+# Dimension names of the cached arrays; each grid is the coordinate of the dimension it names.
+# Arrays left out (the Fig. 1 point and compute_s) are scalars.
+CACHE_DIMS = (
+    {name: ("fig1_bin_centers",) for name in ("fig1_bin_centers", "fig1_gk_binned", "fig1_exact_binned", "fig1_orth_binned")}
+    | {
+        name: ("cut_eps",)
+        for name in ("cut_eps", "cut_eps_converged", "cut_eps_fc", "cut_eps_ekin", "cut_eps_e2b", "cut_eps_e3b", "cut_eps_etot")
+    }
+    | {name: ("cut_N",) for name in ("cut_N", "cut_N_fc", "cut_N_converged")}
+    | {"pd_eps": ("pd_eps",), "pd_N": ("pd_N",)}
+    | {name: ("pd_N", "pd_eps") for name in ("pd_fc", "pd_Etot", "pd_logn", "pd_sigr", "pd_npsm", "pd_converged")}
+    | {name: ("dy162_as_gst",) for name in ("dy162_as_gst", "dy162_Nc_gst", "dy162_gst_converged")}
+    | {name: ("dy162_as_egpe",) for name in ("dy162_as_egpe", "dy162_Nc_egpe_mu", "dy162_Nc_egpe_E0", "dy162_egpe_converged")}
+    | {"fig6_r": ("fig6_r",), "fig6_z": ("fig6_z",)}
+    | {name: ("fig6_eps",) for name in ("fig6_eps", "fig6_fc", "fig6_npsm", "fig6_converged")}
+    | {name: ("fig6_eps", "fig6_r") for name in ("fig6_nc_r", "fig6_ns_r")}
+    | {name: ("fig6_eps", "fig6_z") for name in ("fig6_nc_z", "fig6_ns_z")}
+)
 META_PATH = BENCH_DIR / "timing_2002_11298.json"
 ORIG_SRC_DIR = (
     Path(os.environ["GAUSSIANX_PAPERS_DIR"]) / "2002.11298"
@@ -121,19 +140,6 @@ def render_original_webps() -> None:
     print(f"Rendered 6 original WebP panels into {ASSETS_DIR}")
 
 
-def pdf_to_webp(pdf_path: Path, webp_path: Path, dpi: int = 220) -> None:
-    """Convert a generated PDF figure to a crisp WebP image."""
-    tmp_prefix = Path("/tmp") / f"repro_dip_{pdf_path.stem}"
-    subprocess.run(
-        ["pdftoppm", "-png", "-r", str(dpi), "-singlefile", str(pdf_path), str(tmp_prefix)],
-        check=True,
-    )
-    png_path = Path(f"{tmp_prefix}.png")
-    img = _trim_whitespace(Image.open(png_path).convert("RGB"), pad=10)
-    img.save(webp_path, format="WEBP", quality=92, method=6)
-    png_path.unlink(missing_ok=True)
-
-
 def compute_all_datasets() -> dict[str, np.ndarray]:
     """Run all first-principles GST and eGPE calculations and cache results."""
     t_start = time.perf_counter()
@@ -146,13 +152,16 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
     # ------------------------------------------------------------------
     t0 = time.perf_counter()
     grid_hi = db.CylindricalDipolarGrid.create(Nr=16, Nz_half=22, R_max=0.65, Z_max=3.6, m_max=0)
-    solver_hi = db.make_dipolar_gst_solver(grid_hi, gtol=1e-4, max_steps=300, memory=15)
+    # Near the squeezed-vacuum boundary and the SBG/droplet transition the coherent amplitude is soft and L-BFGS
+    # crawls (Fig. 6 at eps_dd = 1.33 needs 468 steps), so every GST solver gets a 1000-step cap.
+    solver_hi = db.make_dipolar_gst_solver(grid_hi, gtol=1e-4, max_steps=1000, memory=15)
     print(f"[1/5] Built high-res grid (D={grid_hi.D}) in {time.perf_counter() - t0:.2f}s")
 
-    # Fig. 1: N* = 790, eps_dd = 2.08 (and also 1.98 for reference)
+    # Fig. 1: N* = 790. The paper's caption gives B = 6.624 G and no eps_dd; eps_dd = 2.10 is set by hand
+    # here and no other value is computed or saved.
     t1 = time.perf_counter()
     eps_fig1 = 2.10
-    _, st_fig1 = db.solve_dipolar_gst(
+    sol_fig1, st_fig1 = db.solve_dipolar_gst(
         grid_hi, 790.0, species164.g0_from_eps_dd(eps_fig1), species164.c_dd, species164.g3,
         fc_init=0.88, sigma_r=0.075, sigma_z=0.80, compiled_solver=solver_hi,
     )
@@ -181,6 +190,7 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
     fig6_ns_z = np.zeros((4, len(z_eval)))
     fig6_fc = np.zeros(4)
     fig6_npsm = np.zeros(4, dtype=np.int32)
+    fig6_converged = np.zeros(4, dtype=bool)
     prev_st = None
     for idx, eps in enumerate(fig6_eps):
         g0 = species164.g0_from_eps_dd(float(eps))
@@ -191,13 +201,13 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
         sol_a, st_a = db.solve_dipolar_gst(
             grid_hi, 700.0, g0, species164.c_dd, species164.g3, init=init_a, compiled_solver=solver_hi
         )
-        st = st_a
+        sol, st = sol_a, st_a
         if prev_st is not None:
             sol_b, st_b = db.solve_dipolar_gst(
                 grid_hi, 700.0, g0, species164.c_dd, species164.g3, init=prev_st, compiled_solver=solver_hi
             )
-            if float(sol_b.value) < float(sol_a.value):
-                st = st_b
+            if float(sol_b.objective) < float(sol_a.objective):
+                sol, st = sol_b, st_b
         prev_st = st
         obs = db.dipolar_observables(grid_hi, st, species164, float(eps), r_profile=r_eval, z_profile=z_eval)
         fig6_nc_r[idx] = obs["nc_r"]
@@ -206,6 +216,7 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
         fig6_ns_z[idx] = obs["ns_z"]
         fig6_fc[idx] = obs["f_c"]
         fig6_npsm[idx] = obs["npsm_count"]
+        fig6_converged[idx] = sol.converged
         print(
             f"  Fig 6 eps={eps:.2f}: fc={obs['f_c']:.4f}, NPSM={obs['npsm_count']}, "
             f"nc(0)={obs['n_c0_m3']:.2e}, ns(0)={obs['n_s0_m3']:.2e}, max_ns_z={np.max(obs['ns_z']):.2e}"
@@ -224,6 +235,7 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
     cut_eps_e2b = np.zeros_like(cut_eps)
     cut_eps_e3b = np.zeros_like(cut_eps)
     cut_eps_etot = np.zeros_like(cut_eps)
+    cut_eps_converged = np.zeros(cut_eps.shape, dtype=bool)
     # Sweep downward from 2.40 to 1.20 with warm start
     prev_st = None
     for i in range(len(cut_eps) - 1, -1, -1):
@@ -239,8 +251,8 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
                 grid_hi, 1000.0, g0, species164.c_dd, species164.g3,
                 fc_init=0.45, sigma_r=0.11, sigma_z=1.0, compiled_solver=solver_hi,
             )
-            if float(sol2.value) < float(sol.value):
-                st = st2
+            if float(sol2.objective) < float(sol.objective):
+                sol, st = sol2, st2
         prev_st = st
         obs = db.dipolar_observables(grid_hi, st, species164, eps)
         cut_eps_fc[i] = obs["f_c"]
@@ -248,6 +260,7 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
         cut_eps_e2b[i] = obs["E_2B_per_N_K"]
         cut_eps_e3b[i] = obs["E_3B_per_N_K"]
         cut_eps_etot[i] = obs["E_tot"]
+        cut_eps_converged[i] = sol.converged
 
     cut_N = np.concatenate([
         np.linspace(400.0, 740.0, 9, endpoint=False),
@@ -255,6 +268,7 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
         np.linspace(920.0, 1400.0, 10),
     ])
     cut_N_fc = np.zeros_like(cut_N)
+    cut_N_converged = np.zeros(cut_N.shape, dtype=bool)
     prev_st = None
     g0_192 = species164.g0_from_eps_dd(1.92)
     for i in range(len(cut_N) - 1, -1, -1):
@@ -268,10 +282,11 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
                 grid_hi, Nv, g0_192, species164.c_dd, species164.g3,
                 fc_init=0.45, sigma_r=0.11, sigma_z=1.0, compiled_solver=solver_hi,
             )
-            if float(sol2.value) < float(sol.value):
-                st = st2
+            if float(sol2.objective) < float(sol.objective):
+                sol, st = sol2, st2
         prev_st = st
         cut_N_fc[i] = float(st.coherent_fraction())
+        cut_N_converged[i] = sol.converged
     print(f"[2/5] Fig 2(b, c) dense 1D cuts completed in {time.perf_counter() - t2bc:.1f}s")
 
     # ------------------------------------------------------------------
@@ -279,7 +294,7 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
     # ------------------------------------------------------------------
     t_pd = time.perf_counter()
     grid_pd = db.CylindricalDipolarGrid.create(Nr=14, Nz_half=18, R_max=0.68, Z_max=3.8, m_max=0)
-    solver_pd = db.make_dipolar_gst_solver(grid_pd, gtol=2e-4, max_steps=200, memory=15)
+    solver_pd = db.make_dipolar_gst_solver(grid_pd, gtol=2e-4, max_steps=1000, memory=15)
     pd_eps = np.linspace(1.20, 2.40, 21)
     pd_N = np.linspace(400.0, 1400.0, 15)
     nE, nN = len(pd_eps), len(pd_N)
@@ -288,6 +303,7 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
     pd_logn = np.zeros((nN, nE))
     pd_sigr = np.zeros((nN, nE))
     pd_npsm = np.zeros((nN, nE), dtype=np.int32)
+    pd_converged = np.zeros((nN, nE), dtype=bool)
 
     # Sweep top-down in N and right-to-left in eps_dd for super-fast warm starts!
     top_row_states: list[db.DipolarGSTState | None] = [None] * nE
@@ -310,8 +326,8 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
                     grid_pd, Nv, g0, species164.c_dd, species164.g3,
                     fc_init=alt_fc, sigma_r=0.09, sigma_z=0.90, compiled_solver=solver_pd,
                 )
-                if float(sol2.value) < float(sol.value):
-                    st = st2
+                if float(sol2.objective) < float(sol.objective):
+                    sol, st = sol2, st2
             prev_in_row = st
             top_row_states[iE] = st
             obs = db.dipolar_observables(grid_pd, st, species164, eps)
@@ -320,6 +336,7 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
             pd_logn[iN, iE] = obs["log10_n_peak"]
             pd_sigr[iN, iE] = obs["sigma_rho_um"]
             pd_npsm[iN, iE] = obs["npsm_count"]
+            pd_converged[iN, iE] = sol.converged
     print(f"[3/5] 2D phase diagram ({nN}x{nE}={nN*nE} pts) completed in {time.perf_counter() - t_pd:.1f}s")
 
     # ------------------------------------------------------------------
@@ -328,9 +345,10 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
     t4 = time.perf_counter()
     # GST 162Dy on larger box covering droplets up to N ~ 12000
     grid_162_gst = db.CylindricalDipolarGrid.create(Nr=12, Nz_half=18, R_max=0.95, Z_max=7.2, m_max=0)
-    solver_162_gst = db.make_dipolar_gst_solver(grid_162_gst, gtol=2e-4, max_steps=200, memory=15)
+    solver_162_gst = db.make_dipolar_gst_solver(grid_162_gst, gtol=2e-4, max_steps=1000, memory=15)
     dy162_as_gst = np.array([80.0, 82.5, 85.0, 87.5, 90.0, 92.5, 95.0, 97.5, 100.0, 102.5, 105.0, 106.0])
     dy162_Nc_gst = np.zeros_like(dy162_as_gst)
+    dy162_gst_converged = np.ones(dy162_as_gst.shape, dtype=bool)  # all solves of a bisection
 
     # Bracketed bisection on SBL transition (fc crosses 0.72) with continuation brackets!
     # At a_s=80 -> N ~ 1700; monotonically rises to ~12000 at a_s=106!
@@ -341,27 +359,30 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
         hi = min(16000.0, 1.55 * prev_nc)
         # Ensure bracket straddles fc = 0.72
         for _ in range(4):
-            _, st_hi = db.solve_dipolar_gst(
+            sol, st_hi = db.solve_dipolar_gst(
                 grid_162_gst, hi, g0, species162.c_dd, species162.g3,
                 fc_init=0.85, sigma_r=0.11, sigma_z=1.6, compiled_solver=solver_162_gst,
             )
+            dy162_gst_converged[idx] &= bool(sol.converged)
             if float(st_hi.coherent_fraction()) > 0.72:
                 break
             hi *= 1.35
         for _ in range(4):
-            _, st_lo = db.solve_dipolar_gst(
+            sol, st_lo = db.solve_dipolar_gst(
                 grid_162_gst, lo, g0, species162.c_dd, species162.g3,
                 fc_init=0.55, sigma_r=0.14, sigma_z=1.8, compiled_solver=solver_162_gst,
             )
+            dy162_gst_converged[idx] &= bool(sol.converged)
             if float(st_lo.coherent_fraction()) < 0.72:
                 break
             lo *= 0.75
         for _ in range(7):
             mid = 0.5 * (lo + hi)
-            _, st_m = db.solve_dipolar_gst(
+            sol, st_m = db.solve_dipolar_gst(
                 grid_162_gst, mid, g0, species162.c_dd, species162.g3,
                 fc_init=0.78, sigma_r=0.12, sigma_z=1.7, compiled_solver=solver_162_gst,
             )
+            dy162_gst_converged[idx] &= bool(sol.converged)
             if float(st_m.coherent_fraction()) > 0.72:
                 hi = mid
             else:
@@ -377,6 +398,7 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
     dy162_as_egpe = np.array([80.0, 82.5, 85.0, 87.5, 90.0, 92.5, 95.0, 97.5, 100.0, 101.5])
     dy162_Nc_egpe_mu = np.zeros_like(dy162_as_egpe)
     dy162_Nc_egpe_E0 = np.zeros_like(dy162_as_egpe)
+    dy162_egpe_converged = np.ones(dy162_as_egpe.shape, dtype=bool)
 
     # Compile a reusable eGPE solver on grid_162_egpe
     c_lhy_base = 1.0 / ((2.0 * jnp.pi * grid_162_egpe.W) ** 1.5)
@@ -409,7 +431,8 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
         for _ in range(11):
             mid = 0.5 * (lo_m + hi_m)
             sol = solve_egpe_jit(psi0_egpe * np.sqrt(mid), mid, g0, species162_egpe.c_dd, gamma_qf)
-            p = sol.x * jnp.sqrt(mid / jnp.maximum(jnp.dot(sol.x, sol.x), 1e-30))
+            dy162_egpe_converged[idx] &= bool(sol.converged)
+            p = sol.value * jnp.sqrt(mid / jnp.maximum(jnp.dot(sol.value, sol.value), 1e-30))
             Et, mu = db.egpe_energy_and_mu(grid_162_egpe, p, g0, species162_egpe.c_dd, gamma_qf)
             n2d = (np.asarray(p) ** 2 / (2.0 * np.pi * W_egpe)).reshape(grid_162_egpe.Nr, grid_162_egpe.Nz_half)
             is_loc = (float(np.max(n2d[:, -2:])) < 0.05 * float(np.max(n2d))) and (float(mu) < 0.0)
@@ -423,7 +446,8 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
         for _ in range(10):
             mid = 0.5 * (lo_e + hi_e)
             sol = solve_egpe_jit(psi0_egpe * np.sqrt(mid), mid, g0, species162_egpe.c_dd, gamma_qf)
-            if float(sol.value) < 0.0:
+            dy162_egpe_converged[idx] &= bool(sol.converged)
+            if float(sol.objective) < 0.0:
                 hi_e = mid
             else:
                 lo_e = mid
@@ -444,7 +468,9 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
         "fig1_gk_binned": fig1_gk_binned,
         "fig1_exact_binned": fig1_exact_binned,
         "fig1_orth_binned": fig1_orth_binned,
+        "fig1_converged": np.array(sol_fig1.converged),
         "cut_eps": cut_eps,
+        "cut_eps_converged": cut_eps_converged,
         "cut_eps_fc": cut_eps_fc,
         "cut_eps_ekin": cut_eps_ekin,
         "cut_eps_e2b": cut_eps_e2b,
@@ -452,6 +478,7 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
         "cut_eps_etot": cut_eps_etot,
         "cut_N": cut_N,
         "cut_N_fc": cut_N_fc,
+        "cut_N_converged": cut_N_converged,
         "pd_eps": pd_eps,
         "pd_N": pd_N,
         "pd_fc": pd_fc,
@@ -459,11 +486,14 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
         "pd_logn": pd_logn,
         "pd_sigr": pd_sigr,
         "pd_npsm": pd_npsm,
+        "pd_converged": pd_converged,
         "dy162_as_gst": dy162_as_gst,
         "dy162_Nc_gst": dy162_Nc_gst,
+        "dy162_gst_converged": dy162_gst_converged,
         "dy162_as_egpe": dy162_as_egpe,
         "dy162_Nc_egpe_mu": dy162_Nc_egpe_mu,
         "dy162_Nc_egpe_E0": dy162_Nc_egpe_E0,
+        "dy162_egpe_converged": dy162_egpe_converged,
         "fig6_eps": fig6_eps,
         "fig6_r": r_eval,
         "fig6_z": z_eval,
@@ -473,28 +503,36 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
         "fig6_ns_z": fig6_ns_z,
         "fig6_fc": fig6_fc,
         "fig6_npsm": fig6_npsm,
+        "fig6_converged": fig6_converged,
         "compute_s": np.array(compute_s),
     }
-    np.savez(CACHE_PATH, **data)
+    write_arrays(CACHE_PATH, data, CACHE_DIMS)
 
     # Export key summary CSVs for reproducibility audits
-    with open(BENCH_DIR / "dy162_critical_number.csv", "w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(["a_s_aB", "N_crit_GST_129aB"])
-        for a_s, nc in zip(dy162_as_gst, dy162_Nc_gst):
-            w.writerow([f"{a_s:.2f}", f"{nc:.1f}"])
-    with open(BENCH_DIR / "fig6_peak_densities.csv", "w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(["eps_dd", "f_c", "NPSM", "nc_0_m3", "ns_0_m3", "max_ns_z_m3"])
-        for idx, eps in enumerate(fig6_eps):
-            w.writerow([
+    write_rows(
+        BENCH_DIR / "dy162_critical_number.csv",
+        (
+            [f"{a_s:.2f}", f"{nc:.1f}", bool(converged)]
+            for a_s, nc, converged in zip(dy162_as_gst, dy162_Nc_gst, dy162_gst_converged)
+        ),
+        ["a_s_aB", "N_crit_GST_129aB", "converged"],
+    )
+    write_rows(
+        BENCH_DIR / "fig6_peak_densities.csv",
+        (
+            [
                 f"{eps:.2f}",
                 f"{fig6_fc[idx]:.4f}",
                 int(fig6_npsm[idx]),
                 f"{fig6_nc_r[idx, 0]:.4e}",
                 f"{fig6_ns_r[idx, 0]:.4e}",
                 f"{np.max(fig6_ns_z[idx]):.4e}",
-            ])
+                bool(fig6_converged[idx]),
+            ]
+            for idx, eps in enumerate(fig6_eps)
+        ),
+        ["eps_dd", "f_c", "NPSM", "nc_0_m3", "ns_0_m3", "max_ns_z_m3", "converged"],
+    )
 
     print(f"Total compute time: {compute_s:.1f}s (cached to {CACHE_PATH})")
     return data
@@ -574,9 +612,7 @@ def plot_all_figures(data: dict[str, np.ndarray]) -> float:
         ax.set_ylabel("Relative counts (bin prob.)")
         ax.legend(loc="upper right", frameon=True, framealpha=0.92, fontsize=8.5)
         p1 = BENCH_DIR / "repro_2002_fig1.pdf"
-        ng.plotting.savepdf(fig, p1)
-        plt.close(fig)
-        pdf_to_webp(p1, ASSETS_DIR / "repro_2002_fig1.webp")
+        ng.plotting.savefig(fig, p1, webp=ASSETS_DIR / "repro_2002_fig1.webp", close=True)
 
         # ------------------------------------------------------------------
         # Fig. 2: Phase diagram + dual cuts + energy components (matched to phnum.pdf)
@@ -652,9 +688,7 @@ def plot_all_figures(data: dict[str, np.ndarray]) -> float:
         ax_c.text(1.26, 1.72, "(c)", fontsize=10.5)
 
         p2 = BENCH_DIR / "repro_2002_fig2.pdf"
-        ng.plotting.savepdf(fig, p2)
-        plt.close(fig)
-        pdf_to_webp(p2, ASSETS_DIR / "repro_2002_fig2.webp")
+        ng.plotting.savefig(fig, p2, webp=ASSETS_DIR / "repro_2002_fig2.webp", close=True)
 
         # ------------------------------------------------------------------
         # Fig. 3: Peak density log10(n_peak) and radial width sigma_rho (matched to denwid.pdf)
@@ -694,9 +728,7 @@ def plot_all_figures(data: dict[str, np.ndarray]) -> float:
         c2.set_label(r"$\sigma_\rho\;(\mu\mathrm{m})$", fontsize=9)
 
         p3 = BENCH_DIR / "repro_2002_fig3.pdf"
-        ng.plotting.savepdf(fig, p3)
-        plt.close(fig)
-        pdf_to_webp(p3, ASSETS_DIR / "repro_2002_fig3.webp")
+        ng.plotting.savefig(fig, p3, webp=ASSETS_DIR / "repro_2002_fig3.webp", close=True)
 
         # ------------------------------------------------------------------
         # Fig. 4: 162Dy Critical Atom Number (matched to dy162.pdf)
@@ -727,9 +759,7 @@ def plot_all_figures(data: dict[str, np.ndarray]) -> float:
         ax.set_ylabel(r"$N$")
         ax.legend(loc="upper left", frameon=True, framealpha=0.95, edgecolor="#666666", fontsize=8.5)
         p4 = BENCH_DIR / "repro_2002_fig4.pdf"
-        ng.plotting.savepdf(fig, p4)
-        plt.close(fig)
-        pdf_to_webp(p4, ASSETS_DIR / "repro_2002_fig4.webp")
+        ng.plotting.savefig(fig, p4, webp=ASSETS_DIR / "repro_2002_fig4.webp", close=True)
 
         # ------------------------------------------------------------------
         # Fig. 5: Contour plot of NPSMs (matched to squmodes.pdf)
@@ -752,9 +782,7 @@ def plot_all_figures(data: dict[str, np.ndarray]) -> float:
         c5.set_ticks(sorted(set(ticks5)))
         c5.set_label("NPSMs", fontsize=9)
         p5 = BENCH_DIR / "repro_2002_fig5.pdf"
-        ng.plotting.savepdf(fig, p5)
-        plt.close(fig)
-        pdf_to_webp(p5, ASSETS_DIR / "repro_2002_fig5.webp")
+        ng.plotting.savefig(fig, p5, webp=ASSETS_DIR / "repro_2002_fig5.webp", close=True)
 
         # ------------------------------------------------------------------
         # Fig. 6: Density profiles at N=700 (matched to wave.pdf)
@@ -809,9 +837,7 @@ def plot_all_figures(data: dict[str, np.ndarray]) -> float:
         axs[1, 1].text(2.60, 4.35, "(d)", fontsize=10.5)
 
         p6 = BENCH_DIR / "repro_2002_fig6.pdf"
-        ng.plotting.savepdf(fig, p6)
-        plt.close(fig)
-        pdf_to_webp(p6, ASSETS_DIR / "repro_2002_fig6.webp")
+        ng.plotting.savefig(fig, p6, webp=ASSETS_DIR / "repro_2002_fig6.webp", close=True)
 
     plot_s = time.perf_counter() - t_plot
     print(f"Plotted and exported all 6 reproduced PDF+WebP figures in {plot_s:.1f}s")
@@ -820,12 +846,12 @@ def plot_all_figures(data: dict[str, np.ndarray]) -> float:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Reproduce all 6 figures of arXiv:2002.11298.")
-    parser.add_argument("--plot-only", action="store_true", help="Skip compute and re-plot from cached npz.")
+    parser.add_argument("--plot-only", action="store_true", help="Skip compute and re-plot from the cached NetCDF file.")
     args = parser.parse_args()
 
     with jax.enable_x64():
         if args.plot_only and CACHE_PATH.exists():
-            data = dict(np.load(CACHE_PATH))
+            data = read_arrays(CACHE_PATH, as_dict=True)
             compute_s = float(data["compute_s"])
             print(f"Loaded cached dataset from {CACHE_PATH} (recorded compute_s={compute_s:.1f}s)")
         else:

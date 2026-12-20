@@ -1,17 +1,18 @@
 """Reproduce Kraus & Osborne (arXiv:1206.3102, PRA 86, 062115, 2012): dissipative FGS TDVP.
 
-Strict 1-to-1 reproduction of Theorem 1 and Fig. 2(a-d) (excluding schematic Fig. 1):
-  1. Numerically verifies Theorem 1 on L=2: mixed-state TDVP projection onto fermionic
-     Gaussian states under monotone alpha-metrics (alpha in {0, 0.25, 0.5}) equals
-     Gaussification to machine precision (< 1e-14).
+Theorem 1 and Fig. 2(a-d) (Fig. 1 is a schematic):
+  1. Tests Theorem 1 on L=2: the Lindblad derivative is projected onto the tangent vectors
+     of a random mixed Gaussian state (differentiated in Fock space) with the alpha-metric
+     (alpha in {0, 0.25, 0.5}); the projected covariance derivative equals Gaussification
+     to ~1e-14, and a non-Gaussian control state gives an O(0.1) residual.
   2. Reproduces Sec. V / Fig. 2(a-d) on the L=4 PBC 1D repulsive Hubbard model
      (J=1, u=4, mu=-2, kappa=1, j_x = a^dag_{x,up} a_{x,dn}, t in [0, 400]):
      - Exact 2^8-dim Lindblad evolution rho(t) from interacting ground state rho_0
        vs Gaussified FGS TDVP rho_G(t) from the maximally mixed half-filled Gaussian
        state Gamma_G(0) = 0 (matching all four published panels simultaneously:
        dGamma(0) = 2.300, drho(0) = 0.998, p_G(0) = 0.004 -> 0.961).
-     - Also records trajectories from the canonical Gaussification G(rho_0) and pure
-       gHFT AF ground state for protocol cross-checking.
+     - Only the inferred Gamma_G(0) = 0 start is run. Trajectories from the canonical
+       Gaussification G(rho_0) or the pure gHFT AF ground state are not computed here.
 
 Usage:
   python -B benchmarks/kraus_hubbard/reproduce_1206_3102.py              # compute & plot Fig. 2
@@ -21,8 +22,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import csv
-import io
 import time
 from pathlib import Path
 
@@ -30,18 +29,27 @@ import jax
 import jax.numpy as jnp
 import matplotlib
 import numpy as np
-from PIL import Image
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 from gaussianx import fock, plotting
+from gaussianx.experiment import read_arrays, write_arrays, write_rows
 from gaussianx.models import kraus_hubbard as kh
 from gaussianx.operator.hubbard import Hubbard
 
 OUT_DIR = Path(__file__).resolve().parent
 WEB_DIR = OUT_DIR.parents[1] / "docs" / "assets" / "benchmarks" / "kraus_hubbard"
-CACHE_NPZ = OUT_DIR / "1206_3102_fig2_data.npz"
+CACHE = OUT_DIR / "1206_3102_fig2_data.nc"
+# Dimension names of the cached arrays: the sampled times and the four sites of the chain.
+DIMS = {
+    "af_init": ("site",),
+    "fm_final": ("site",),
+    **{
+        name: ("ts",)
+        for name in ("ts", "dG_fro", "drho_fro", "pur_ex", "pur_fgs", "nup_ex", "ndn_ex", "nup_fgs", "ndn_fgs")
+    },
+}
 CSV_PATH = OUT_DIR / "1206_3102_dissipative_tdvp.csv"
 
 
@@ -49,69 +57,19 @@ def compute_all() -> dict[str, np.ndarray]:
     t0 = time.perf_counter()
     # 1) Theorem 1: alpha-metric independence on L=2 interacting Hubbard + spin-flip Lindblad
     alpha_errs = kh.verify_alpha_metric_independence(L=2, alphas=(0.0, 0.25, 0.5), seed=7)
+    control_errs = kh.verify_alpha_metric_independence(L=2, alphas=(0.0, 0.25, 0.5), seed=7, non_gaussian=0.5)
     print(
         "[1206.3102 Thm 1] max |dGamma_TDVP(alpha) - dGamma_Gauss|:",
         {k: f"{v:.2e}" for k, v in alpha_errs.items()},
+        "| non-Gaussian control (quartic 0.5):",
+        {k: f"{v:.2e}" for k, v in control_errs.items()},
     )
 
-    # 2) Exact L=4 PBC Hubbard Lindblad master equation over t in [0, 400] (dim = 256)
+    # 2) Exact L=4 PBC Hubbard Lindblad master equation over t in [0, 400] (dim = 256), with QuTiP
+    import qutip
+
     L = 4
     J, u, mu, kappa = 1.0, 4.0, -2.0, 1.0
-    c_jax, cd_jax = fock.FermionFock(2 * L).fermion_ops()
-    a_ops = [np.asarray(op, dtype=np.complex128) for op in c_jax]
-    ad_ops = [np.asarray(op, dtype=np.complex128) for op in cd_jax]
-    n_ops = [ad_ops[k] @ a_ops[k] for k in range(2 * L)]
-    dim = 1 << (2 * L)
-    H_fock = np.zeros((dim, dim), dtype=np.complex128)
-    for x in range(L):
-        y = (x + 1) % L
-        for s in (0, L):
-            H_fock += J * (ad_ops[s + x] @ a_ops[s + y] + ad_ops[s + y] @ a_ops[s + x])
-        H_fock += u * (n_ops[L + x] @ n_ops[x]) + mu * (n_ops[x] + n_ops[L + x])
-
-    _, evecs = np.linalg.eigh(H_fock)
-    psi0 = evecs[:, 0]
-    rho0_exact = np.outer(psi0, psi0.conj())
-
-    j_arr = jnp.asarray(np.stack([ad_ops[L + x] @ a_ops[x] for x in range(L)]), dtype=jnp.complex128)
-    jdj_sum = jnp.sum(jnp.einsum("xji,xjk->xik", j_arr.conj(), j_arr), axis=0)
-    H_eff_j = -1j * jnp.asarray(H_fock) - 0.5 * kappa * jdj_sum
-    H_eff_dag_j = H_eff_j.conj().T
-    N_dn_j = jnp.asarray(sum(n_ops[:L]), dtype=jnp.complex128)
-    N_up_j = jnp.asarray(sum(n_ops[L:]), dtype=jnp.complex128)
-
-    def _run_exact_segment(rho_init: jax.Array, dt: float, n_seg: int, stride: int):
-        dt_j = jnp.asarray(dt, dtype=jnp.float64)
-
-        def _rhs(rho):
-            out = H_eff_j @ rho + rho @ H_eff_dag_j
-            return out + kappa * jnp.einsum("xab,bc,xdc->ad", j_arr, rho, j_arr.conj())
-
-        def _one_block(rho, _):
-            def _sub(r, _):
-                k1 = _rhs(r)
-                k2 = _rhs(r + 0.5 * dt_j * k1)
-                k3 = _rhs(r + 0.5 * dt_j * k2)
-                k4 = _rhs(r + dt_j * k3)
-                r = r + (dt_j / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
-                return 0.5 * (r + r.conj().T), None
-
-            r_fin, _ = jax.lax.scan(_sub, rho, None, length=stride)
-            return r_fin, r_fin
-
-        return jax.jit(lambda r0: jax.lax.scan(_one_block, r0, None, length=n_seg // stride))(rho_init)
-
-    # Dense [0, 20] (dt=0.05, 400 steps, stride 4 -> 100 pts) + [20, 400] (dt=0.1, 3800 steps, stride 76 -> 50 pts)
-    rho_end1, rhos1 = _run_exact_segment(jnp.asarray(rho0_exact), 0.05, 400, 4)
-    _, rhos2 = _run_exact_segment(rho_end1, 0.1, 3800, 76)
-    rhos_ex = np.concatenate([rho0_exact[None, ...], np.asarray(rhos1), np.asarray(rhos2)], axis=0)
-    ts_sample = np.concatenate([
-        np.linspace(0.0, 20.0, 101),
-        np.linspace(20.0, 400.0, 51)[1:],
-    ])
-    print(f"[1206.3102] Exact 256x256 Lindblad [0, 400] finished in {time.perf_counter()-t0:.1f}s")
-
-    # Build 1D PBC Hubbard Hamiltonian for FGS TDVP
     A_chain = np.zeros((L, L), dtype=np.float64)
     for x in range(L):
         A_chain[x, (x + 1) % L] = 1.0
@@ -120,6 +78,31 @@ def compute_all() -> dict[str, np.ndarray]:
         jnp.asarray(J * A_chain + mu * np.eye(L), dtype=jnp.float64),
         jnp.asarray(u, dtype=jnp.float64),
     )
+    space = fock.FermionFock(2 * L)
+    c_jax, cd_jax = space.fermion_ops()
+    a_ops = [np.asarray(op, dtype=np.complex128) for op in c_jax]
+    ad_ops = [np.asarray(op, dtype=np.complex128) for op in cd_jax]
+    n_ops = [ad_ops[k] @ a_ops[k] for k in range(2 * L)]
+    H_fock = np.asarray(fock.to_dense(H_1d, space), dtype=np.complex128)
+    _, evecs = np.linalg.eigh(H_fock)
+    psi0 = evecs[:, 0]
+    rho0_exact = np.outer(psi0, psi0.conj())
+    N_dn = sum(n_ops[:L])
+    N_up = sum(n_ops[L:])
+
+    # Dense on [0, 20] (100 intervals), then 50 points on [20, 400]
+    ts_sample = np.concatenate([
+        np.linspace(0.0, 20.0, 101),
+        np.linspace(20.0, 400.0, 51)[1:],
+    ])
+    # Sparse operators keep the 65536 x 65536 Liouvillian sparse.
+    jumps = [np.sqrt(kappa) * qutip.Qobj(ad_ops[L + x] @ a_ops[x]).to("CSR") for x in range(L)]
+    lindblad = qutip.mesolve(
+        qutip.Qobj(H_fock).to("CSR"), qutip.Qobj(rho0_exact), ts_sample, c_ops=jumps,
+        options={"method": "vern7", "atol": 1e-10, "rtol": 1e-8, "nsteps": 10**6},
+    )
+    rhos_ex = np.array([state.full() for state in lindblad.states])
+    print(f"[1206.3102] Exact 256x256 Lindblad [0, 400] finished in {time.perf_counter()-t0:.1f}s")
 
     # Maximally mixed half-filled Gaussian initial state Gamma_G(0) = 0 (rho_G(0) = I / 256)
     # Matches all four panels of published Fig. 2: dGamma(0) = 2.300, drho(0) = 0.998, p_G(0) = 0.004!
@@ -137,8 +120,8 @@ def compute_all() -> dict[str, np.ndarray]:
     ndn_fgs = np.concatenate([np.asarray(fgs1.n_dn[::4]), np.asarray(fgs2.n_dn[76::76])])
 
     pur_ex = np.array([float(np.real(np.trace(r @ r))) for r in rhos_ex])
-    nup_ex = np.array([float(np.real(np.trace(r @ np.asarray(N_up_j)))) for r in rhos_ex])
-    ndn_ex = np.array([float(np.real(np.trace(r @ np.asarray(N_dn_j)))) for r in rhos_ex])
+    nup_ex = np.array([float(np.real(np.trace(r @ N_up))) for r in rhos_ex])
+    ndn_ex = np.array([float(np.real(np.trace(r @ N_dn))) for r in rhos_ex])
 
     dG_fro = np.zeros(len(ts_sample))
     drho_fro = np.zeros(len(ts_sample))
@@ -157,18 +140,21 @@ def compute_all() -> dict[str, np.ndarray]:
     af_init = np.array([float(np.real(np.trace(rhos_ex[0] @ (n_ops[L + 0] @ n_ops[x])))) for x in range(L)])
     fm_final = np.array([float(np.real(np.trace(rhos_ex[-1] @ (n_ops[L + 0] @ n_ops[L + x])))) for x in range(L)])
 
-    with CSV_PATH.open("w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow([
+    write_rows(
+        CSV_PATH,
+        (
+            [
+                float(ts_sample[k]), dG_fro[k], drho_fro[k],
+                pur_ex[k], pur_fgs[k], nup_ex[k], ndn_ex[k], nup_fgs[k], ndn_fgs[k],
+            ]
+            for k in range(len(ts_sample))
+        ),
+        [
             "t", "dGamma_fro", "drho_fro",
             "purity_exact", "purity_fgs", "n_up_exact", "n_dn_exact",
             "n_up_fgs", "n_dn_fgs",
-        ])
-        for k in range(len(ts_sample)):
-            w.writerow([
-                float(ts_sample[k]), dG_fro[k], drho_fro[k],
-                pur_ex[k], pur_fgs[k], nup_ex[k], ndn_ex[k], nup_fgs[k], ndn_fgs[k],
-            ])
+        ],
+    )
 
     print(
         f"[1206.3102 Fig 2] Done in {time.perf_counter()-t0:.1f}s:\n"
@@ -187,7 +173,7 @@ def compute_all() -> dict[str, np.ndarray]:
         "pur_ex": pur_ex, "pur_fgs": pur_fgs,
         "nup_ex": nup_ex, "ndn_ex": ndn_ex, "nup_fgs": nup_fgs, "ndn_fgs": ndn_fgs,
     }
-    np.savez_compressed(CACHE_NPZ, **out)
+    write_arrays(CACHE, out, DIMS)
     return out
 
 
@@ -251,23 +237,20 @@ def make_figure(data: dict[str, np.ndarray]) -> None:
         ax.text(0.94, 0.92, "d)", transform=ax.transAxes, ha="right", va="top", fontsize=11, fontweight="bold")
 
         WEB_DIR.mkdir(parents=True, exist_ok=True)
-        fig.savefig(OUT_DIR / "repro_1206_fig2.pdf", bbox_inches="tight")
-        buf = io.BytesIO()
-        fig.savefig(buf, format="png", dpi=200, bbox_inches="tight", facecolor="white")
-        buf.seek(0)
-        Image.open(buf).convert("RGB").save(WEB_DIR / "repro_1206_fig2.webp", "WEBP", quality=92, method=6)
-        plt.close(fig)
+        plotting.savefig(
+            fig, OUT_DIR / "repro_1206_fig2.pdf", webp=WEB_DIR / "repro_1206_fig2.webp", dpi=200, close=True
+        )
         print("Saved 1-to-1 1206.3102 Fig. 2 PDF & WebP")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="1-to-1 reproduction of Kraus & Osborne (arXiv:1206.3102)")
-    parser.add_argument("--plot-only", action="store_true", help="Re-plot Fig. 2 from cached 1206_3102_fig2_data.npz")
+    parser.add_argument("--plot-only", action="store_true", help="Re-plot Fig. 2 from cached 1206_3102_fig2_data.nc")
     args = parser.parse_args()
 
     with jax.enable_x64():
-        if args.plot_only and CACHE_NPZ.exists():
-            data = dict(np.load(CACHE_NPZ, allow_pickle=False))
+        if args.plot_only and CACHE.exists():
+            data = read_arrays(CACHE, as_dict=True)
         else:
             data = compute_all()
         make_figure(data)

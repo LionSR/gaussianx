@@ -26,6 +26,7 @@ Run identically on CPU or CUDA GPU (set ``JAX_PLATFORMS=cpu`` or ``cuda``):
 from __future__ import annotations
 
 import argparse
+from functools import partial
 from importlib.metadata import version
 from pathlib import Path
 from statistics import median
@@ -33,13 +34,15 @@ from time import perf_counter
 
 import jax
 import jax.numpy as jnp
+import fermix
 import lrux
 import numpy as np
 from numpy.testing import assert_allclose
 
 import gaussianx as ng
-from gaussianx.gaussian import fock_slater, low_rank, pfaffian
+from gaussianx.gaussian import fock_slater, low_rank
 from gaussianx.experiment import write_rows
+from gaussianx.observable.mcmc import diagnostics
 
 
 # ---------------------------------------------------------------------------
@@ -60,27 +63,6 @@ def _memory_mb(compiled) -> tuple[float, float]:
         getattr(mem, "argument_size_in_bytes", 0) + getattr(mem, "output_size_in_bytes", 0)
     ) / (1024.0 * 1024.0)
     return float(temp_mb), float(arg_out_mb)
-
-
-def _integrated_autocorr_time(series: np.ndarray) -> float:
-    """Estimate integrated autocorrelation time `tau_int >= 1` for shape `(T, B)` chains."""
-    # series: (T, B)
-    x = np.asarray(series, dtype=np.float64)
-    T, B = x.shape
-    mean = np.mean(x)
-    centered = x - mean
-    var = float(np.mean(centered**2))
-    if var < 1e-15 or T < 8:
-        return 1.0
-    max_lag = min(T // 4, 200)
-    tau = 1.0
-    for lag in range(1, max_lag + 1):
-        cov = float(np.mean(centered[:-lag] * centered[lag:]))
-        rho = cov / var
-        if rho <= 0.0:
-            break
-        tau += 2.0 * rho
-    return max(1.0, tau)
 
 
 def _periodic_fermion_orbitals(n_modes: int, n_occ: int, dtype) -> jax.Array:
@@ -145,7 +127,7 @@ def _build_chain_runners(
     init_cache = low_rank.init_pfaffian_cache if pairing else low_rank.init_slater_cache
     hop_ratio_fn = low_rank.pfaffian_hop_ratio if pairing else low_rank.slater_hop_ratio
     residual_fn = low_rank.pfaffian_inverse_residual if pairing else low_rank.slater_inverse_residual
-    raw_val = pfaffian._fermix_pf if pairing else pfaffian._fermix_det
+    raw_val = partial(fermix.pf, skew_symmetrize=False) if pairing else fermix.det
 
     def eval_canonical(occ: jax.Array) -> jax.Array:
         s_occ = jnp.sort(occ)
@@ -433,8 +415,8 @@ def run_fixed_table_chains(
                 # Verify end-of-long-chain exactness & residual
                 obs_f_np = np.asarray(obs_full)
                 obs_l_np = np.asarray(obs_lrux)
-                tau_full = _integrated_autocorr_time(obs_f_np)
-                tau_lrux = _integrated_autocorr_time(obs_l_np)
+                tau_full = diagnostics(obs_f_np.T)["tau"]
+                tau_lrux = diagnostics(obs_l_np.T)["tau"]
                 full_ess_s = (total_props / tau_full) / full_s
                 lrux_ess_s = (total_props / tau_lrux) / lrux_s
                 speedup = full_s / lrux_s
@@ -518,8 +500,8 @@ def run_control_changing_benchmark(
             ph = jnp.exp(1j * U.phase(bd))
             return (
                 ph
-                * pfaffian._fermix_det(W_dn[jnp.sort(sd)])
-                * pfaffian._fermix_det((R @ W_up)[jnp.sort(su)])
+                * fermix.det(W_dn[jnp.sort(sd)])
+                * fermix.det((R @ W_up)[jnp.sort(su)])
             )
 
         # Full chain: even steps = control-preserving up-spin hop; odd steps = control-changing down-spin hop
@@ -768,12 +750,12 @@ def run_global_backflow_negative_control(
         W1 = jax.vmap(bf_table)(occ1)
         A0 = jax.vmap(lambda wt, o: wt[o])(W0, occ0)
         A1 = jax.vmap(lambda wt, o: wt[o])(W1, occ1)
-        det0, inv0 = jax.vmap(lambda a: pfaffian._fermix_det(a, return_inv=True))(A0)
+        det0, inv0 = jax.vmap(lambda a: fermix.det(a, return_inv=True))(A0)
         parities = jax.vmap(low_rank.single_hop_parity)(occ0, slots, new_modes)
 
         # Direct full recomputation
         direct_fn = jax.jit(
-            lambda a1, d0, p: p * jax.vmap(lambda a: pfaffian._fermix_det(a, return_inv=False))(a1) / d0
+            lambda a1, d0, p: p * jax.vmap(lambda a: fermix.det(a, return_inv=False))(a1) / d0
         )
         # Naive rank-1 lrux ignoring global orbital shift (WRONG)
         naive_lru_fn = jax.jit(
@@ -858,7 +840,7 @@ def run_crossover_rank_sweep(*, batch: int = 16) -> list[dict]:
                 )
                 init_c = low_rank.init_pfaffian_cache if pairing else low_rank.init_slater_cache
                 k_hop = low_rank.pfaffian_k_hop_ratio if pairing else low_rank.slater_k_hop_ratio
-                raw_v = pfaffian._fermix_pf if pairing else pfaffian._fermix_det
+                raw_v = partial(fermix.pf, skew_symmetrize=False) if pairing else fermix.det
                 caches0 = jax.block_until_ready(jax.vmap(lambda o: init_c(table, o))(occ0))
 
                 def full_eval(occ_new, base_amps):
@@ -947,6 +929,7 @@ def run_crossover_rank_sweep(*, batch: int = 16) -> list[dict]:
     return rows
 
 
+@jax.enable_x64()
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--walkers", type=int, default=16)
@@ -955,7 +938,6 @@ def main() -> None:
     parser.add_argument("--out-dir", type=Path, default=Path(__file__).resolve().parent)
     args = parser.parse_args()
 
-    jax.config.update("jax_enable_x64", True)
     print(
         f"device={jax.devices()[0]} | lrux={version('lrux')} | fermix={version('fermix')} | "
         f"jax={version('jax')} | numpy={version('numpy')}",

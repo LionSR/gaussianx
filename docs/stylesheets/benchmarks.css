@@ -1,290 +1,245 @@
-/* Paper references and scope notes. */
-.bench-meta {
-  margin: 0.25rem 0 1.25rem;
-  color: var(--md-default-fg-color--light);
-  font-size: var(--guide-caption-size);
-  overflow-wrap: anywhere;
+.tone-neutral {
+  --tone: var(--muted);
 }
-
-.bench-meta p {
-  margin: 0.2rem 0;
+.tone-blue {
+  --tone: var(--blue);
 }
-
-.md-typeset .bench-meta > details {
-  margin: 0.55rem 0 0;
+.tone-teal {
+  --tone: light-dark(#11675f, #86d6c6);
 }
-
-/* Method, notes and the first figure guide share one set of rules. */
-.md-typeset .bench-meta:has(+ details) {
-  margin-bottom: 0;
+.tone-amber {
+  --tone: light-dark(#895000, #ffc673);
 }
-
-.md-typeset .bench-meta .note-index details,
-.md-typeset .bench-meta + details {
-  margin-top: 0;
-  border-top: 0;
+.tone-violet {
+  --tone: light-dark(#70418b, #dbb7fa);
 }
-
-.md-typeset .bench-meta .note-index details {
-  margin-bottom: 0;
+.tone-orange {
+  --tone: light-dark(#a63d11, #ffad79);
 }
-
-/* The gap draws the divider in either reading order. */
-.fig-pair {
-  margin: 0.8rem 0 1.6rem;
-  border: var(--guide-rule);
-  border-radius: 0.25rem;
-  overflow: hidden;
+.tone-red {
+  --tone: light-dark(#a22d36, #ffa8ac);
 }
-
-.fig-pair-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1px;
-  background: var(--md-default-fg-color--lightest);
-}
-
-.fig-pair-grid:is(.stacked, .single) {
-  grid-template-columns: minmax(0, 1fr);
-  --plot-max-height: 620px;
-}
-
-.fig-pane {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-  min-width: 0;
-  padding: 0.65rem 0.75rem 0.75rem;
-  background: var(--paper);
-  overflow-wrap: anywhere;
-}
-
-.fig-pane:has(.fig-note) {
-  padding-bottom: 0;
-}
-
-/* Align labels, plots and captions across both panes. Stacked panes keep
-   each caption directly below the corresponding plot. */
-.fig-pair-grid.side .fig-pane:has(.fig-note) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: subgrid;
-  grid-row: span 3;
-}
-
-.fig-pair-grid.side .fig-pane > :is(.fig-pair-toolbar, .fig-pane-label) {
-  align-self: center;
-}
-
-.fig-pane-label {
-  min-width: 0;
-  font-size: var(--guide-caption-size);
-  font-weight: 600;
-  line-height: 1.4;
-}
-
-.fig-pair-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  column-gap: 0.4rem;
-}
-
-.fig-layout-btn {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-  gap: 0.3rem;
-  min-height: 1.5rem;
-  color: var(--blue);
-  font: inherit;
-  font-size: var(--guide-label-size);
-  cursor: pointer;
-}
-
-.fig-layout-btn::before {
-  content: "";
-  width: 0.8rem;
-  height: 0.7rem;
-  border: 1.5px solid currentColor;
-  border-radius: 2px;
-  background: linear-gradient(currentColor, currentColor) center / 100% 1.5px
-    no-repeat;
-}
-
-.fig-pair-grid.stacked .fig-layout-btn::before {
-  background-size: 1.5px 100%;
-}
-
-.fig-layout-btn:is(:hover, :focus-visible) {
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
-}
-
-/* Preserve the reader's Stack or Split choice on rotation. */
-@media (max-width: 900px) {
-  .fig-pair-grid:not(.side) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .fig-layout-btn {
-    min-height: var(--guide-disclosure-height);
-  }
-
-  .fig-pair-grid.side .fig-pair-toolbar {
-    flex-wrap: wrap;
-  }
-
-  .fig-pair-grid.side .fig-pane {
-    padding-inline: 0.4rem;
-  }
-
-  .fig-pair-grid.side .fig-pane-canvas {
-    padding: 0.1rem;
-  }
-}
-
-/* A pane can contain several published panels on one white canvas. */
-.fig-pane-canvas,
-.fig-pane-canvas p {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.fig-pane-canvas {
-  flex: 1 1 auto;
-  justify-content: center;
-  background: #fff;
-  border-radius: 0.25rem;
-  padding: 0.45rem;
-}
-
-.fig-pane-canvas p {
-  margin: 0;
-  width: 100%;
-}
-
-.fig-pane-canvas a {
-  display: block;
-  width: 100%;
-  text-align: center;
-  line-height: 0;
-  cursor: zoom-in;
-}
-
-.fig-pane-canvas img {
+.bench-tag {
+  display: inline-block;
   max-width: 100%;
-  max-height: var(--plot-max-height, 540px);
-  object-fit: contain;
+  color: var(--tone);
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  padding: 0.1em 0.45em;
+  font-size: var(--sl-text-xs);
+  line-height: 1.4;
+  font-weight: 600;
+  border-radius: var(--radius);
+  font-variant-numeric: tabular-nums;
+  text-wrap: balance;
 }
-
-/* The pane label identifies the source. Both captions use the same quiet
-   disclosure and the same reading size, including the no-script layout. */
-.md-typeset details.fig-note {
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-block-start: var(--guide-rule);
-  border-radius: 0;
-  background: none;
-  color: var(--md-default-fg-color);
-  font-size: var(--guide-caption-size);
-  line-height: 1.55;
+.bench-tags,
+.bench-targets {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.4rem;
+}
+.bench-meta,
+.reproduction,
+.fig-scores,
+.bench-limit {
+  font-size: var(--sl-text-sm);
+  color: var(--muted);
   overflow-wrap: anywhere;
 }
-
-.md-typeset .fig-pair > details.fig-note {
-  padding-inline: 0.75rem;
+.bench-meta p,
+.queue-task {
+  margin-block: 0.35rem;
+}
+.note-title:target,
+.fig-calculation a:target,
+.comparison-table:target,
+.fig-pair:target {
+  background: var(--tint);
 }
 
-.md-typeset details.fig-note > p {
-  margin: 0 0 0.55rem;
+.table-data {
+  max-width: 100%;
+  overflow: auto;
+  & table {
+    display: table;
+    width: 100%;
+    margin: 0;
+    border-collapse: collapse;
+    line-height: 1.45;
+  }
+  & :is(td, th) {
+    padding: 0.45rem 0.65rem;
+    border-bottom: var(--border);
+  }
+}
+.comparison-table:not(.coverage-table) :is(td, th) {
+  white-space: nowrap;
 }
 
-.md-typeset .fig-paper cite {
-  color: var(--md-default-fg-color--light);
-  font-size: var(--guide-label-size);
-  font-style: normal;
+/* Observation results and interactive plots */
+.fig-scores :is(th, td) {
+  font-size: var(--sl-text-sm);
 }
-
-.md-typeset .fig-note > details:not([class]) {
-  margin: 0;
-  padding: 0;
-  border-bottom: none;
-  font-size: var(--guide-label-size);
+.fig-scores .is-selected,
+.fig-options [aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--blue);
 }
+.fig-scores small,
+.fig-point-key,
+.fig-key,
+.fig-fit-count,
+.fig-unresolved,
+.fig-excluded {
+  color: var(--muted);
+  font-size: var(--sl-text-xs);
+}
+.fig-scores small {
+  display: block;
+}
+.fig-error,
+.fig-common {
+  white-space: nowrap;
+}
+.fig-numbers {
+  overflow: auto;
+  max-height: 24rem;
+}
+.fig-numbers th {
+  position: sticky;
+  top: 0;
+  background: var(--sl-color-bg);
+}
+.fig-values td {
+  white-space: nowrap;
+}
+/* Keep column labels next to the values when several theories share a narrow page. */
+.fig-scores .table-data {
+  container-type: inline-size;
 
-/* Only the caption and its direct follow-ups use compact headers. */
-.md-typeset details.fig-note > summary,
-.md-typeset .fig-note > details:not([class]) > summary {
+  & :is(td, th) {
+    padding: 0.4rem clamp(0.25rem, 0.85cqi, 0.65rem);
+    font-variant-numeric: tabular-nums;
+    vertical-align: baseline;
+  }
+  & [data-score],
+  & th[data-observable],
+  & .fig-common {
+    text-align: end;
+  }
+  & th[scope="row"] {
+    text-align: start;
+  }
+  & .fig-observable {
+    text-align: inherit;
+    line-height: 1.3;
+  }
+  & .fig-points > td {
+    padding-inline: 0;
+  }
+}
+.fig-point-view {
+  max-width: 100cqi;
+}
+.fig-reading > .bench-tag + p {
+  display: inline;
+}
+@container (width < 38rem) {
+  .fig-scores .table-data {
+    & :is(thead, tbody, tr, td, th, small) {
+      margin-block: 0;
+    }
+    & > table,
+    & :is(thead, tbody),
+    & tr.fig-points > td {
+      display: block;
+    }
+    & tr:not([hidden]) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: baseline;
+      padding-block: 0.35rem;
+      border-bottom: var(--border);
+    }
+    & :is(td, th) {
+      padding: 0.125rem 0.25rem;
+      border: none;
+    }
+    & th[data-score],
+    & th[data-observable],
+    & td:not(.fig-common) {
+      grid-column: 1 / -1;
+    }
+    & :is(td[data-label], th[data-observable]) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) fit-content(55%);
+      align-items: baseline;
+      gap: 0 0.5rem;
+    }
+    & td[data-label] {
+      text-align: end;
+      overflow-wrap: anywhere;
+      white-space: normal;
+    }
+    & td[data-label]::before {
+      content: attr(data-label);
+      text-align: start;
+    }
+    & td[data-label] small,
+    & .fig-fit-count {
+      grid-column: 2;
+    }
+    & th[data-observable] span {
+      text-align: start;
+    }
+    & .fig-values th {
+      position: static;
+      grid-column: 1 / -1;
+    }
+    & .fig-values td[title] {
+      font-weight: 600;
+    }
+    & table:not([data-theory-rows], .fig-values) > thead,
+    & table[data-theory-rows] > thead th:first-child,
+    & .fig-values th:not(:has(small)) {
+      position: absolute;
+      clip-path: inset(50%);
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+    }
+  }
+}
+.fig-point-controls,
+.fig-options {
   display: flex;
-  align-items: center;
-  min-height: var(--guide-disclosure-height);
-  margin: 0;
-  padding: 0.4rem 1.35rem 0.4rem 0;
-  background: none;
-  color: var(--md-default-fg-color--light);
-  font-size: var(--guide-small-size);
-  font-weight: 550;
-  line-height: 1.4;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.fig-point-chart {
+  margin-block: 0.75rem;
+  overflow: auto;
+}
 
-  &::before {
+.comparison-table,
+.fig-scores {
+  container-type: inline-size;
+}
+.table-reader {
+  display: none;
+}
+@container (width < 36rem) {
+  .table-reader {
+    display: block;
+  }
+  .table-reader dl {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.45rem;
+  }
+  .table-reader:not(.show-all) + .table-data {
     display: none;
   }
-
-  &::after {
-    inset-block: 0;
-    inset-inline-end: 0;
-    margin-block: auto;
-    width: 0.9rem;
-    height: 0.9rem;
-  }
-
-  &:is(:hover, :focus-visible) {
-    color: var(--blue);
-  }
-}
-
-/* A comparison table scrolls inside its calculation pane. */
-.md-typeset details.fig-calculation > .md-typeset__scrollwrap {
-  margin-inline: 0;
-  max-width: 100%;
-}
-
-.md-typeset
-  details.fig-calculation
-  > .md-typeset__scrollwrap
-  .md-typeset__table {
-  padding-inline: 0;
-}
-
-/* Standalone diagnostics use one caption below the entire grid. */
-.fig-pair-caption {
-  padding: 0.7rem 0.8rem;
-  border-block-start: var(--guide-rule);
-  background: var(--md-code-bg-color);
-  font-size: var(--guide-caption-size);
-  line-height: 1.55;
-}
-
-.fig-pair-caption p {
-  margin: 0;
-}
-
-.fig-pair-caption p + p {
-  margin-top: 0.45rem;
-  padding-top: 0.45rem;
-  border-top: 1px dashed var(--md-default-fg-color--lightest);
-}
-
-.fig-pair-caption ul {
-  margin: 0.35rem 0 0.2rem 1.1rem;
-  padding: 0;
-}
-
-.fig-pair-caption li {
-  margin: 0.25rem 0;
 }

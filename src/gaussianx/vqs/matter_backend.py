@@ -1,28 +1,23 @@
 r"""Backend-agnostic effective electronic Hamiltonian and `MatterBackend` contract.
 
 Connects gaussianx's Gaussian partial-contraction and moving-frame pullback engine
-to pluggable correlated matter solvers — exact diagonalization (`ExactMatterBackend`),
-matrix product states (`gaussianx.tn.QuimbMPSBackend`), or future tensor-network
-solvers — through a pure-JAX Layer-1 interface with zero tensor-network dependencies.
+to pluggable correlated matter solvers — exact diagonalization (`gaussianx.ed.QuSpinEDBackend`),
+matrix product states (`gaussianx.tn.QuimbMPSBackend`), or future tensor-network solvers — through a pure-JAX Layer-1 interface with zero tensor-network dependencies.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from functools import lru_cache
-import math
+from enum import IntEnum
 from typing import Any, NamedTuple, Protocol, runtime_checkable
 
 import jax
 import jax.numpy as jnp
-import numpy as np
 from jax import Array
 
-from ..geometry.krylov import krylov_expm_multiply, lanczos_ground_state
 from ..lattice import PeriodicLattice
 from ..transformations.displacement import WeylLangFirsov
-from .exact_sector import ExactKet, SpinSectorSpace, _spin_sector_basis
 
 
 def _is_traced(arr: Any) -> bool:
@@ -90,6 +85,18 @@ class EffectiveHubbardHamiltonian:
         V_sym = 0.5 * (self.V_nn + self.V_nn.T)
         e_v = 0.5 * jnp.sum(V_sym * moments.density_density)
         return jnp.real(self.const_shift + e_kin + e_u + e_h + e_v)
+
+    @classmethod
+    def from_hopping(cls, t_mat: Array, *, U: float | Array = 0.0) -> EffectiveHubbardHamiltonian:
+        r"""Hubbard Hamiltonian with hopping $t_{ij}$ and on-site interaction $U_i$."""
+        n = t_mat.shape[0]
+        return cls(
+            t_mat=t_mat,
+            U=jnp.asarray(U, dtype=jnp.float64),
+            h_n=jnp.zeros(n, dtype=jnp.float64),
+            V_nn=jnp.zeros((n, n), dtype=jnp.float64),
+            const_shift=jnp.asarray(0.0, dtype=jnp.float64),
+        )
 
     @classmethod
     def from_ngsed_params(
@@ -391,9 +398,122 @@ class PairCorrelations(NamedTuple):
     P_bond: Array
 
 
+class CouplingLayer(IntEnum):
+    """Layers of the array returned by `hubbard_couplings`."""
+
+    HOP_RE = 0
+    HOP_IM = 1
+    DENSITY = 2
+    ONSITE = 3
+    FIELD = 4
+
+
+def hubbard_couplings(H_eff: EffectiveHubbardHamiltonian) -> Array:
+    r"""Return the couplings of `H_eff` as one `(5, N, N)` array without redundant entries.
+
+    In the order of `CouplingLayer`, the first three layers are the off-diagonal parts of
+    $\mathrm{Re}\,t$, $\mathrm{Im}\,t$ and $V$. The last two are the diagonal matrices of $U_i + V_{ii}$ and
+    $h_i + t_{ii} + V_{ii}/2$, the coefficients of $n_{i\downarrow} n_{i\uparrow}$ and $n_i$.
+    """
+    eye = jnp.eye(H_eff.n_sites, dtype=bool)
+    V = 0.5 * (H_eff.V_nn + H_eff.V_nn.T)
+    t = jnp.asarray(H_eff.t_mat)
+    hop = jnp.where(eye, 0.0, t)
+    field = H_eff.h_n + jnp.real(jnp.diag(t)) + 0.5 * jnp.diag(V)
+    onsite = H_eff.U_vec + jnp.diag(V)
+    return jnp.stack([jnp.real(hop), jnp.imag(hop), jnp.where(eye, 0.0, V), jnp.diag(onsite), jnp.diag(field)])
+
+
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True, slots=True, eq=False)
+class SparseTerms:
+    """Several sparse matrices of one shape, stored as a single list of elements in row order."""
+
+    rows: Array
+    cols: Array
+    data: Array
+    term: Array  # the matrix that each element belongs to
+    n_terms: int = field(metadata={"static": True})
+
+    def apply(self, coefficients: Array, psi: Array) -> Array:
+        """Apply the sum of the matrices with the given coefficients."""
+        elements = coefficients[self.term] * self.data * psi[self.cols]
+        return jax.ops.segment_sum(elements, self.rows, psi.shape[0], indices_are_sorted=True)
+
+    def expect(self, bra: Array, ket: Array) -> Array:
+        """Return the matrix element of every matrix."""
+        return jax.ops.segment_sum(jnp.conj(bra[self.rows]) * self.data * ket[self.cols], self.term, self.n_terms)
+
+
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True, slots=True, eq=False)
+class SectorMatrices:
+    r"""Matrices of the effective Hubbard model in one symmetry sector, for compiled JAX code.
+
+    The Hamiltonian is $E_0 + \sum_k c_k O_k$. Each $O_k$ is summed over a symmetry orbit, and $c_k$
+    is the entry `(layer, i, j)` of `hubbard_couplings` given by row `k` of `coupling`.
+
+    Parameters
+    ----------
+    hops : SparseTerms
+        The hopping terms, which come first in `coupling`.
+    diagonals : Array
+        Diagonals of the density terms, shape `(n_diagonal, dimension)`.
+    coupling : Array
+        Integer array `(n_terms, 3)`.
+    averages : Array
+        Array `(5, n_terms, N, N)`. Contracted with the expectation values of the terms it gives
+        `one_rdm_dn`, `one_rdm_up`, `nn_dd`, `nn_uu` and `nn_du`. Pairs of sites without hopping are
+        NaN in the one-body matrices.
+    """
+
+    hops: SparseTerms
+    diagonals: Array
+    coupling: Array
+    averages: Array
+
+    def coefficients(self, H_eff: EffectiveHubbardHamiltonian) -> tuple[Array, Array]:
+        """Return the coefficients of the hops and the diagonal of `H_eff`, as used by `matvec`."""
+        c = hubbard_couplings(H_eff)[tuple(self.coupling.T)]
+        n = self.hops.n_terms
+        return c[:n], c[n:] @ self.diagonals + H_eff.const_shift
+
+    def matvec(self, coefficients: tuple[Array, Array], psi: Array) -> Array:
+        """Apply the Hamiltonian with the given `coefficients`."""
+        hops, diagonal = coefficients
+        return self.hops.apply(hops, psi) + diagonal * psi
+
+    def moments(self, psi: Array) -> MatterMoments:
+        """Return the moments of `psi`, normalized, with zero in place of the energy."""
+        return self._contract(psi, psi)
+
+    def density_density_time_derivative(self, psi: Array, T_psi: Array) -> Array:
+        r"""Return $2\,\mathrm{Im}\langle\psi | n_i n_j | T\psi\rangle$ from the product `T_psi` of the hopping with `psi`."""
+        return self._contract(psi, -2.0j * T_psi).density_density
+
+    def _contract(self, bra: Array, ket: Array) -> MatterMoments:
+        values = jnp.real(jnp.concatenate([self.hops.expect(bra, ket), self.diagonals @ (jnp.conj(bra) * ket)]))
+        values = values / jnp.sum(bra.real**2 + bra.imag**2)
+        return moments_from_terms(values, self.averages, jnp.zeros(()))
+
+
+def moments_from_terms(values: Array, averages: Array, energy: Array) -> MatterMoments:
+    """Combine the expectation values of the terms of a sector; `averages` as in `SectorMatrices`."""
+    rdm_dn, rdm_up, nn_dd, nn_uu, nn_du = jnp.einsum("k,mkij->mij", values, averages)
+    return MatterMoments(
+        energy=energy,
+        one_rdm_dn=rdm_dn,
+        one_rdm_up=rdm_up,
+        density=jnp.real(jnp.diag(rdm_dn + rdm_up)),
+        nn_dd=jnp.real(nn_dd),
+        nn_uu=jnp.real(nn_uu),
+        nn_du=jnp.real(nn_du),
+    )
+
+
 @runtime_checkable
 class MatterBackend(Protocol):
-    r"""Protocol for pluggable correlated electronic matter solvers (`ExactKet`, `quimb` MPS, etc.)."""
+    r"""Protocol for pluggable correlated electronic matter solvers (QuSpin exact diagonalization, `quimb` MPS, etc.)."""
 
     @property
     def n_sites(self) -> int: ...
@@ -445,380 +565,8 @@ class MatterBackend(Protocol):
     ) -> Array: ...
 
 
-def _annihilation_tables(n_sites: int, n_elec: int) -> tuple[Array, Array]:
-    r"""Build gather tables `(g_idx, g_sgn)` of shape `(N, D_{n-1})` for $c_j |\psi_n\rangle$."""
-    if n_elec <= 0:
-        return (
-            jnp.zeros((n_sites, 0), dtype=jnp.int32),
-            jnp.zeros((n_sites, 0), dtype=jnp.float64),
-        )
-    masks_n, _, _ = _spin_sector_basis(n_sites, n_elec)
-    masks_m1, _, map_m1 = _spin_sector_basis(n_sites, n_elec - 1)
-    D_m1 = masks_m1.shape[0]
-    g_idx = np.zeros((n_sites, D_m1), dtype=np.int32)
-    g_sgn = np.zeros((n_sites, D_m1), dtype=np.float64)
-    for s_idx, m in enumerate(masks_n):
-        m_int = int(m)
-        for j in range(n_sites):
-            if not (m_int & (1 << j)):
-                continue
-            below = m_int & ((1 << j) - 1)
-            sgn = -1.0 if (bin(below).count("1") % 2) else 1.0
-            d_idx = map_m1[m_int ^ (1 << j)]
-            g_idx[j, d_idx] = s_idx
-            g_sgn[j, d_idx] = sgn
-    return jnp.asarray(g_idx, dtype=jnp.int32), jnp.asarray(g_sgn, dtype=jnp.float64)
-
-
-@lru_cache(maxsize=32)
-def _exact_backend_kernels(
-    space: SpinSectorSpace,
-    lanczos_m: int,
-    krylov_m: int,
-    has_peierls_omega: bool,
-):
-    """Compile and cache JIT Lanczos ground-state and Krylov real-time kernels per sector."""
-    shape = space.shape
-    dim = space.dim
-    m_lan = min(lanczos_m, dim)
-    m_kry = min(krylov_m, dim)
-
-    def _make_mv(t_mat, U, h_n, V_nn, const_shift, peierls_omega):
-        return space.hubbard_holstein_matvec(
-            t_mat,
-            U=U,
-            h_n=h_n,
-            V_nn=V_nn,
-            peierls_omega=peierls_omega if has_peierls_omega else None,
-            const_shift=const_shift,
-        )
-
-    @jax.jit
-    def lanczos_pass(v_in, t_mat, U, h_n, V_nn, const_shift, peierls_omega):
-        mv = _make_mv(t_mat, U, h_n, V_nn, const_shift, peierls_omega)
-
-        def mv_flat(vec: Array) -> Array:
-            return mv(vec.reshape(shape)).ravel()
-
-        _, v_out = lanczos_ground_state(mv_flat, v_in, m=m_lan)
-        hv = mv_flat(v_out)
-        e_ray = jnp.real(jnp.vdot(v_out, hv))
-        res = jnp.linalg.norm(hv - e_ray * v_out)
-        return e_ray, v_out, res
-
-    @jax.jit
-    def krylov_step(v_in, dt, t_mat, U, h_n, V_nn, const_shift, peierls_omega):
-        mv = _make_mv(t_mat, U, h_n, V_nn, const_shift, peierls_omega)
-
-        def mv_flat(vec: Array) -> Array:
-            return mv(vec.reshape(shape)).ravel()
-
-        v_next = krylov_expm_multiply(mv_flat, v_in, dt, m=m_kry, imag=True)
-        nrm = jnp.linalg.norm(v_next)
-        return v_next / jnp.where(nrm > 0.0, nrm, 1.0)
-
-    return lanczos_pass, krylov_step
-
-
-@dataclass
-class ExactMatterBackend:
-    r"""Exact spin-factorized `ExactKet` implementation of `MatterBackend`.
-
-    Wraps `SpinSectorSpace`, `ExactKet`, and two-pass $O(D)$-memory
-    `geometry.krylov` (`lanczos_ground_state`, `krylov_expm_multiply`) so exact
-    diagonalization satisfies the identical `MatterBackend` contract as tensor
-    network adapters with zero code duplication.
-    """
-
-    space: SpinSectorSpace
-    lanczos_m: int = 38
-    max_restarts: int = 4
-    krylov_m: int = 18
-    seed: int = 42
-    _pair_tables: tuple[Array, Array, Array, Array] | None = field(
-        default=None, init=False, repr=False
-    )
-
-    @classmethod
-    def from_sector(
-        cls,
-        n_sites: int,
-        n_dn: int,
-        n_up: int,
-        *,
-        lanczos_m: int = 38,
-        max_restarts: int = 4,
-        krylov_m: int = 18,
-        seed: int = 42,
-    ) -> "ExactMatterBackend":
-        """Construct an `ExactMatterBackend` for fixed sector `(n_sites, n_dn, n_up)`."""
-        return cls(
-            space=SpinSectorSpace.create(n_sites, n_dn, n_up),
-            lanczos_m=lanczos_m,
-            max_restarts=max_restarts,
-            krylov_m=krylov_m,
-            seed=seed,
-        )
-
-    @property
-    def n_sites(self) -> int:
-        return self.space.n_sites
-
-    @property
-    def n_dn(self) -> int:
-        return self.space.n_dn
-
-    @property
-    def n_up(self) -> int:
-        return self.space.n_up
-
-    def _matvec(self, H_eff: EffectiveHubbardHamiltonian):
-        return self.space.hubbard_holstein_matvec(
-            H_eff.t_mat,
-            U=H_eff.U,
-            h_n=H_eff.h_n,
-            V_nn=H_eff.V_nn,
-            peierls_omega=H_eff.peierls_omega,
-            const_shift=H_eff.const_shift,
-        )
-
-    def _hopping_matvec(self, H_eff: EffectiveHubbardHamiltonian):
-        t_off = H_eff.t_mat - jnp.diag(jnp.diag(H_eff.t_mat))
-        return self.space.hubbard_holstein_matvec(
-            t_off,
-            U=0.0,
-            h_n=None,
-            V_nn=None,
-            peierls_omega=H_eff.peierls_omega,
-            const_shift=0.0,
-        )
-
-    def _as_ket(self, state: ExactKet | Array) -> ExactKet:
-        if isinstance(state, ExactKet):
-            return state
-        return ExactKet(jnp.asarray(state), self.space)
-
-    def _get_pair_tables(self) -> tuple[Array, Array, Array, Array]:
-        if self._pair_tables is None:
-            g_idx_dn, g_sgn_dn = _annihilation_tables(self.n_sites, self.n_dn)
-            g_idx_up, g_sgn_up = _annihilation_tables(self.n_sites, self.n_up)
-            self._pair_tables = (g_idx_dn, g_sgn_dn, g_idx_up, g_sgn_up)
-        return self._pair_tables
-
-    def expect_operator(
-        self,
-        state: ExactKet,
-        H_eff: EffectiveHubbardHamiltonian,
-    ) -> Array:
-        """Compute exact expectation value $\\langle \\psi | H_{\\mathrm{eff}}^{\\mathrm{el}} | \\psi \\rangle$."""
-        ket = self._as_ket(state)
-        psi = ket.psi
-        mv = self._matvec(H_eff)
-        nrm2 = jnp.real(jnp.vdot(psi, psi))
-        return jnp.real(jnp.vdot(psi, mv(psi))) / jnp.where(nrm2 > 0.0, nrm2, 1.0)
-
-    def moments(
-        self,
-        state: ExactKet,
-        H_eff: EffectiveHubbardHamiltonian | None = None,
-    ) -> MatterMoments:
-        """Compute exact spin-resolved 1-RDMs, densities, and density–density correlators."""
-        ket = self._as_ket(state)
-        nrm = jnp.linalg.norm(ket.psi)
-        psi = ket.psi / jnp.where(nrm > 0.0, nrm, 1.0)
-
-        p = psi.real**2 + psi.imag**2
-        p = p / jnp.sum(p)
-        p_dn = jnp.sum(p, axis=1)
-        p_up = jnp.sum(p, axis=0)
-        od, ou = self.space.occ_dn, self.space.occ_up
-
-        n_dn = p_dn @ od
-        n_up = p_up @ ou
-        density = n_dn + n_up
-        nn_dd = (od * p_dn[:, None]).T @ od
-        nn_uu = (ou * p_up[:, None]).T @ ou
-        nn_du = od.T @ p @ ou
-
-        rdm_dtype = jnp.result_type(psi, jnp.float64)
-        one_rdm_dn = jnp.diag(n_dn.astype(rdm_dtype))
-        one_rdm_up = jnp.diag(n_up.astype(rdm_dtype))
-
-        src_dn, dst_dn, sgn_dn, i_dn, j_dn = self.space.hop_dn
-        if src_dn.shape[0] > 0:
-            vals_dn = sgn_dn * jnp.sum(jnp.conj(psi[dst_dn, :]) * psi[src_dn, :], axis=1)
-            one_rdm_dn = one_rdm_dn.at[i_dn, j_dn].add(vals_dn.astype(rdm_dtype))
-
-        src_up, dst_up, sgn_up, i_up, j_up = self.space.hop_up
-        if src_up.shape[0] > 0:
-            vals_up = sgn_up * jnp.sum(jnp.conj(psi[:, dst_up]) * psi[:, src_up], axis=0)
-            one_rdm_up = one_rdm_up.at[i_up, j_up].add(vals_up.astype(rdm_dtype))
-
-        if H_eff is not None:
-            energy = self.expect_operator(ExactKet(psi, self.space), H_eff)
-        else:
-            energy = jnp.asarray(0.0, dtype=jnp.float64)
-
-        return MatterMoments(
-            energy=energy,
-            one_rdm_dn=one_rdm_dn,
-            one_rdm_up=one_rdm_up,
-            density=density,
-            nn_dd=nn_dd,
-            nn_uu=nn_uu,
-            nn_du=nn_du,
-        )
-
-    def solve_ground(
-        self,
-        H_eff: EffectiveHubbardHamiltonian,
-        *,
-        tol: float = 1e-10,
-        max_sweeps: int = 12,
-        init_state: ExactKet | None = None,
-    ) -> tuple[ExactKet, MatterMoments]:
-        """Find exact ground state of `H_eff` via restarted two-pass Hermitian Lanczos."""
-        shape = self.space.shape
-        dim = self.space.dim
-
-        if dim == 1:
-            ket = ExactKet(jnp.ones(shape, dtype=jnp.complex128), self.space)
-            return ket, self.moments(ket, H_eff=H_eff)
-
-        if init_state is not None:
-            v = self._as_ket(init_state).psi.astype(jnp.complex128).ravel()
-            nrm = jnp.linalg.norm(v)
-            if float(nrm) <= 0.0:
-                rng = np.random.default_rng(self.seed)
-                v = jnp.asarray(rng.normal(size=(dim,)), dtype=jnp.complex128)
-        else:
-            rng = np.random.default_rng(self.seed)
-            v = jnp.asarray(rng.normal(size=(dim,)), dtype=jnp.complex128)
-        v = v / jnp.linalg.norm(v)
-
-        has_om = H_eff.peierls_omega is not None
-        lanczos_pass, _ = _exact_backend_kernels(
-            self.space, self.lanczos_m, self.krylov_m, has_om
-        )
-        t_c = jnp.asarray(H_eff.t_mat, dtype=jnp.complex128)
-        u_vec = H_eff.U_vec
-        h_n = jnp.asarray(H_eff.h_n, dtype=jnp.float64)
-        V_nn = jnp.asarray(H_eff.V_nn, dtype=jnp.float64)
-        c_sh = jnp.asarray(H_eff.const_shift, dtype=jnp.float64)
-        om = H_eff.peierls_omega if has_om else jnp.zeros((1,), dtype=jnp.float64)
-
-        n_restarts = max(self.max_restarts, min(max_sweeps, 8))
-        for _ in range(n_restarts):
-            _, v, res = lanczos_pass(v, t_c, u_vec, h_n, V_nn, c_sh, om)
-            if float(res) < tol:
-                break
-
-        ket = ExactKet(v.reshape(shape), self.space).retract()
-        return ket, self.moments(ket, H_eff=H_eff)
-
-    def step_real_time(
-        self,
-        state: ExactKet,
-        H_eff: EffectiveHubbardHamiltonian,
-        dt: float,
-    ) -> tuple[ExactKet, MatterMoments]:
-        r"""Advance `ExactKet` by $\exp(-i\,\mathrm{d}t\,H_{\mathrm{eff}}^{\mathrm{el}})$ via two-pass Krylov."""
-        ket = self._as_ket(state)
-        shape = self.space.shape
-        has_om = H_eff.peierls_omega is not None
-        _, krylov_step = _exact_backend_kernels(
-            self.space, self.lanczos_m, self.krylov_m, has_om
-        )
-        t_c = jnp.asarray(H_eff.t_mat, dtype=jnp.complex128)
-        u_vec = H_eff.U_vec
-        h_n = jnp.asarray(H_eff.h_n, dtype=jnp.float64)
-        V_nn = jnp.asarray(H_eff.V_nn, dtype=jnp.float64)
-        c_sh = jnp.asarray(H_eff.const_shift, dtype=jnp.float64)
-        om = H_eff.peierls_omega if has_om else jnp.zeros((1,), dtype=jnp.float64)
-
-        v_next = krylov_step(
-            ket.psi.astype(jnp.complex128).ravel(),
-            jnp.asarray(dt, dtype=jnp.float64),
-            t_c,
-            u_vec,
-            h_n,
-            V_nn,
-            c_sh,
-            om,
-        )
-        next_ket = ExactKet(v_next.reshape(shape), self.space)
-        return next_ket, self.moments(next_ket, H_eff=H_eff)
-
-    def density_density_time_derivative(
-        self,
-        state: ExactKet,
-        H_eff: EffectiveHubbardHamiltonian,
-    ) -> Array:
-        r"""Return exact real `(N, N)` matrix $\mathrm{d}\langle n_i n_j \rangle/\mathrm{d}t = 2\mathrm{Im}\,\langle\psi | n_i n_j | T_{\mathrm{eff}} \psi\rangle$."""
-        ket = self._as_ket(state)
-        nrm = jnp.linalg.norm(ket.psi)
-        psi = (ket.psi / jnp.where(nrm > 0.0, nrm, 1.0)).astype(jnp.complex128)
-        T_psi = self._hopping_matvec(H_eff)(psi)
-        W = 2.0 * jnp.imag(jnp.conj(psi) * T_psi)
-        w_dn = jnp.sum(W, axis=1)
-        w_up = jnp.sum(W, axis=0)
-        od, ou = self.space.occ_dn, self.space.occ_up
-        dC_dd = (od * w_dn[:, None]).T @ od
-        dC_uu = (ou * w_up[:, None]).T @ ou
-        dC_du = od.T @ W @ ou
-        return dC_dd + dC_uu + dC_du + dC_du.T
-
-    def pair_correlations(
-        self,
-        state: ExactKet,
-        bonds: Sequence[tuple[int, int]] | Array | None = None,
-    ) -> PairCorrelations:
-        r"""Compute bare electronic $s$-wave `P_s_ij` and singlet bond `P_bond` correlation matrices."""
-        ket = self._as_ket(state)
-        nrm = jnp.linalg.norm(ket.psi)
-        psi = (ket.psi / jnp.where(nrm > 0.0, nrm, 1.0)).astype(jnp.complex128)
-        N = self.n_sites
-        bonds_arr = (
-            np.zeros((0, 2), dtype=np.int32)
-            if bonds is None
-            else np.asarray(bonds, dtype=np.int32).reshape(-1, 2)
-        )
-        M_bonds = bonds_arr.shape[0]
-
-        if self.n_dn < 1 or self.n_up < 1:
-            return PairCorrelations(
-                P_s_ij=jnp.zeros((N, N), dtype=jnp.complex128),
-                P_bond=jnp.zeros((M_bonds, M_bonds), dtype=jnp.complex128),
-            )
-
-        idx_dn, sgn_dn, idx_up, sgn_up = self._get_pair_tables()
-
-        def pair_vec(d_site: Array, u_site: Array) -> Array:
-            row_idx = idx_dn[d_site]
-            col_idx = idx_up[u_site]
-            sub = psi[row_idx[:, None], col_idx[None, :]]
-            return (sub * (sgn_dn[d_site][:, None] * sgn_up[u_site][None, :])).ravel()
-
-        sites = jnp.arange(N, dtype=jnp.int32)
-        V_s = jax.vmap(pair_vec)(sites, sites)
-        P_s_ij = V_s.conj() @ V_s.T
-
-        if M_bonds == 0:
-            P_bond = jnp.zeros((0, 0), dtype=jnp.complex128)
-        else:
-            b_i = jnp.asarray(bonds_arr[:, 0], dtype=jnp.int32)
-            b_j = jnp.asarray(bonds_arr[:, 1], dtype=jnp.int32)
-            v1 = jax.vmap(pair_vec)(b_i, b_j)
-            v2 = jax.vmap(pair_vec)(b_j, b_i)
-            V_b = (v1 + v2) / math.sqrt(2.0)
-            P_bond = V_b.conj() @ V_b.T
-
-        return PairCorrelations(P_s_ij=P_s_ij, P_bond=P_bond)
-
-
 __all__ = [
     "EffectiveHubbardHamiltonian",
-    "ExactMatterBackend",
     "MatterBackend",
     "MatterMoments",
     "PairCorrelations",

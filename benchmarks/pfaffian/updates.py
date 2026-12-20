@@ -6,14 +6,14 @@ representable nonzero amplitudes; no regularization or node derivatives.
 """
 
 from importlib.metadata import version
-from statistics import median
-from time import perf_counter
 
 import fermix
 import jax
 import lrux
 import numpy as np
 from numpy.testing import assert_allclose
+
+from gaussianx.experiment import timed
 
 
 def hops(n: int, dtype, *, pairing: bool, batch: int = 8):
@@ -45,18 +45,6 @@ def hops(n: int, dtype, *, pairing: bool, batch: int = 8):
     return old, new, delta, slot
 
 
-def timed(fn, *args):
-    """Warm once, then return the result and median synchronous ms per batch."""
-    result = jax.block_until_ready(fn(*args))
-    times = []
-    with jax.transfer_guard("disallow"):
-        for _ in range(9):
-            start = perf_counter()
-            jax.block_until_ready(fn(*args))
-            times.append(1000 * (perf_counter() - start))
-    return result, median(times)
-
-
 def compare(n: int, dtype, *, pairing: bool) -> None:
     """Check f(A')/f(A) and A'^{-1} on independent walkers, then report costs.
 
@@ -77,11 +65,13 @@ def compare(n: int, dtype, *, pairing: bool) -> None:
     old, new, d, i = jax.block_until_ready(
         jax.device_put(hops(n, dtype, pairing=pairing))
     )
-    (base, inv), setup_ms = timed(setup, old)
     cached = jax.jit(value)(old).block_until_ready()
-    expected, full_ms = timed(full, new, cached)
-    ratio, ratio_ms = timed(batched, inv, d, i, False)
-    (accepted, updated), update_ms = timed(batched, inv, d, i, True)
+    # Median synchronous ms per batch over nine calls, with every input on the device.
+    with jax.transfer_guard("disallow"):
+        (base, inv), setup_ms = timed(9, setup, old)
+        expected, full_ms = timed(9, full, new, cached)
+        ratio, ratio_ms = timed(9, batched, inv, d, i, False)
+        (accepted, updated), update_ms = timed(9, batched, inv, d, i, True)
 
     # Check signed / complex ratios (not their squares) and both inverses.
     assert_allclose(jax.device_get(base), jax.device_get(cached), rtol=1e-10)
@@ -100,9 +90,9 @@ def compare(n: int, dtype, *, pairing: bool) -> None:
     )
 
 
+@jax.enable_x64()
 def main() -> None:
     """Run double precision hop checks and timings; see UPDATES.md for setup."""
-    jax.config.update("jax_enable_x64", True)
     print(*(f"{p}={version(p)}" for p in ("lrux", "fermix", "jax", "numpy")))
     print("device:", jax.devices()[0], "| ms per batch of eight")
     print(

@@ -82,8 +82,9 @@ def two_channel_kondo(t_mat: Array, J: float | Array):
     `t_mat` comes from `two_channel_kondo_hopping`; `J` may be a traced scalar.
     """
     t_mat = jnp.asarray(t_mat)
-    J_mat = two_channel_kondo_exchange(t_mat.shape[0] // 2, jnp.asarray(J, dtype=t_mat.dtype))
-    return fermion_quadratic_word(t_mat) + fermion_spin_exchange_word(J_mat)
+    L = t_mat.shape[0] // 2
+    J_mat = two_channel_kondo_exchange(L, jnp.asarray(J, dtype=t_mat.dtype))
+    return fermion_quadratic_word(t_mat) + fermion_spin_exchange_word(J_mat, sites=(0, 1, L))
 
 
 def cayley_rotation(n: int, rng: np.random.Generator, scale: float) -> np.ndarray:
@@ -125,6 +126,22 @@ def siam_seed(t_mat: np.ndarray) -> GaussianSum:
         jnp.array([1.0], dtype=jnp.float64),
         [SpinSlater(down=jnp.asarray(Ud0), up=jnp.asarray(Uu0))],
     )
+
+
+def siam_expand(state: GaussianSum, R: int, seed: int = 7) -> GaussianSum:
+    r"""Grow a superposition of `SpinSlater` branches to rank `R` with equal coefficients.
+
+    A single branch is first paired with its spin flip. Further branches rotate the first
+    one near the impurity (`rotated_branch`) and again come in spin-flipped pairs.
+    """
+    branches = [state.branch(i) for i in range(state.n_branches)]
+    if len(branches) == 1 and R >= 2:
+        branches.append(SpinSlater(down=branches[0].up, up=branches[0].down))
+    rng = np.random.default_rng(seed)
+    while len(branches) < R:
+        new = rotated_branch(branches[0], rng)
+        branches += [new, SpinSlater(down=new.up, up=new.down)]
+    return GaussianSum.from_branches(jnp.ones((R,), dtype=jnp.float64), branches[:R])
 
 
 def two_channel_kondo_seed(t_mat: np.ndarray, R: int, seed: int = 7) -> GaussianSum:

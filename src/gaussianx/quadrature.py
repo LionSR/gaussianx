@@ -8,9 +8,16 @@ Provides `QuadratureGrid(nodes, weights, domain)` with factory methods:
 - `uniform_midpoint(n, a, b)`
 - `gauss_hermite(n, *, normalized=False)`
 
-and the `jax.jit` / `jax.vmap`-compatible shape-preserving interpolant `pchip_interpolate(xq, x, y)`.
+`filon_cosine(nodes, values, t)` evaluates oscillatory cosine transforms of sampled functions, and
+`pchip_interpolate(xq, x, y)` is a `jax.jit` / `jax.vmap`-compatible shape-preserving interpolant.
 
-Layer-0 purity: imports only stdlib, `numpy`, and `jax`.
+`sinc_dvr` and `sine_dvr` discretize derivatives on a grid symmetric about zero, and `parity_eigh`
+diagonalizes a reflection-symmetric matrix on such a grid in its even and odd blocks.
+
+`su2_spin_grid` is the Euler-angle quadrature of the spin-projection operator, and `exact_su2_grid`
+gives the smallest grid on which it projects a determinant exactly.
+
+Layer-0 purity: imports only stdlib, `numpy`, `jax`, and the Layer-0 sibling `group.su2`.
 """
 
 from __future__ import annotations
@@ -19,9 +26,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 import math
 
+import jax
 import jax.numpy as jnp
 from jax import Array
 import numpy as np
+
+from .group import su2
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,6 +197,43 @@ class QuadratureGrid:
         )
 
 
+def filon_cosine(nodes, values, t):
+    r"""Cosine transform $\int f(x)\cos(xt)\,dx$ of the piecewise-linear interpolant of samples.
+
+    Each panel is integrated in closed form (Filon's rule for linear panels), so the
+    error is the interpolation error of $f$ for every $t$. A fixed-node rule aliases
+    once $t$ exceeds the inverse node spacing. With panel widths $h_j$, midpoints
+    $m_j$ and slopes $s_j$ the sum telescopes to
+
+    $$
+    \Bigl[f(x)\,\frac{\sin xt}{t}\Bigr]_{x_0}^{x_N}
+    - \sum_j s_j\,\frac{2\sin(m_j t)\sin(h_j t/2)}{t^2},
+    $$
+
+    which reduces to the trapezoidal rule at $t = 0$.
+
+    Parameters
+    ----------
+    nodes, values : array
+        Strictly increasing sample points of shape `(N,)` and samples of shape `(..., N)`.
+    t : array or float
+        Transform variable of any shape, broadcast against the leading axes of `values`.
+
+    Notes
+    -----
+    The arithmetic runs in the array namespace of `values`, so JAX samples stay on
+    their device and the transform can be traced, differentiated and batched.
+    """
+    xp = values.__array_namespace__() if hasattr(values, "__array_namespace__") else np
+    x, f = xp.asarray(nodes), xp.asarray(values)
+    tt = xp.asarray(t)[..., None] / np.pi
+    h = xp.diff(x)
+    mid = 0.5 * (x[1:] + x[:-1])
+    ends = f[..., -1:] * x[-1] * xp.sinc(x[-1] * tt) - f[..., :1] * x[0] * xp.sinc(x[0] * tt)
+    panels = xp.diff(f, axis=-1) * mid * xp.sinc(mid * tt) * xp.sinc(0.5 * h * tt)
+    return ends[..., 0] - panels.sum(axis=-1)
+
+
 def _pchip_end_slope(h0: Array, h1: Array, d0: Array, d1: Array) -> Array:
     """Shape-preserving three-point boundary slope from the two nearest secants `d0`, `d1`."""
     s = ((2.0 * h0 + h1) * d0 - h0 * d1) / (h0 + h1)
@@ -235,4 +282,151 @@ def pchip_interpolate(xq: Array, x: Array, y: Array) -> Array:
     )
 
 
-__all__ = ["QuadratureGrid", "pchip_interpolate"]
+def sinc_dvr(n: int, x_max: float | Array) -> tuple[Array, Array, Array]:
+    r"""Colbert–Miller sinc grid on $[-x_{\max}, x_{\max}]$: nodes, $-d^2/dx^2$ and $d/dx$.
+
+    With spacing $\Delta x$, the matrix elements are
+
+    $$
+    \Bigl(-\frac{d^2}{dx^2}\Bigr)_{ii} = \frac{\pi^2}{3 \Delta x^2}, \qquad
+    \Bigl(-\frac{d^2}{dx^2}\Bigr)_{i \ne j} = \frac{2 (-1)^{i - j}}{\Delta x^2 (i - j)^2}, \qquad
+    \Bigl(\frac{d}{dx}\Bigr)_{i \ne j} = \frac{(-1)^{i - j}}{\Delta x (i - j)}.
+    $$
+
+    The matrix of $d/dx$ is real and antisymmetric, with zero diagonal; the momentum is $-i\,d/dx$.
+    """
+    if n < 3:
+        raise ValueError(f"sinc_dvr requires n >= 3, got {n}.")
+    x = jnp.linspace(-x_max, x_max, n)
+    dx = x[1] - x[0]
+    diff = np.arange(n)[:, None] - np.arange(n)
+    gap = np.where(diff == 0, 1, diff)  # the diagonal is set separately
+    off = (-1.0) ** diff / gap
+    minus_d2 = np.where(diff == 0, np.pi**2 / 3.0, 2.0 * off / gap) / dx**2
+    return x, minus_d2, np.where(diff == 0, 0.0, off) / dx
+
+
+def sine_dvr(n: int, x_max: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    r"""Sine grid on $(-x_{\max}, x_{\max})$ with vanishing boundary values: nodes, $-d^2/dx^2$ and $d/dx$.
+
+    The particle-in-a-box functions $\phi_a(y) = \sqrt{2/L}\sin(a\pi y/L)$ have
+    $\langle\phi_a|\phi_b'\rangle = 4ab/[L(a^2 - b^2)]$ for odd $a + b$ and zero
+    otherwise. The symmetric orthogonal sine transform maps them to grid points.
+    """
+    a = np.arange(1, n + 1)
+    length = 2.0 * x_max
+    x = -x_max + a * length / (n + 1)
+    S = math.sqrt(2.0 / (n + 1)) * np.sin(np.pi * np.outer(a, a) / (n + 1))
+    odd = (a[:, None] + a[None, :]) % 2 == 1
+    gap = np.where(odd, a[:, None] ** 2 - a[None, :] ** 2, 1)
+    d1 = np.where(odd, 4.0 * np.outer(a, a) / (length * gap), 0.0)
+    return x, (S * (np.pi * a / length) ** 2) @ S, S @ d1 @ S
+
+
+def parity_bases(n: int) -> tuple[np.ndarray, np.ndarray]:
+    """Orthonormal columns spanning the even and the odd vectors on `n` points symmetric about zero."""
+    right = np.eye(n)[:, n // 2 :]
+    even = right + right[::-1]
+    odd = (right - right[::-1])[:, n % 2 :]  # an odd vector vanishes at the center
+    return even / np.linalg.norm(even, axis=0), odd / math.sqrt(2.0)
+
+
+def parity_eigh(H: Array, n_states: int) -> tuple[Array, Array]:
+    r"""Lowest eigenvalues and eigenvectors of a reflection-symmetric one-dimensional Hamiltonian.
+
+    Bound states of a symmetric well alternate in parity, so state $i$ has parity $(-1)^i$. The even
+    and odd blocks are solved separately, which keeps this order when the tunneling splitting falls
+    below floating-point precision.
+    """
+    n = H.shape[0]
+    k = min(n_states, n)
+    energies, states = jnp.zeros(k, H.dtype), jnp.zeros((n, k), H.dtype)
+    for parity, basis in enumerate(parity_bases(n)):
+        e, v = jnp.linalg.eigh(basis.T @ H @ basis)
+        count = (k + 1 - parity) // 2
+        energies = energies.at[parity::2].set(e[:count])
+        states = states.at[:, parity::2].set(basis @ v[:, :count])
+    return energies, states
+
+
+def exact_su2_grid(n_sites: int, n_electrons: int, *, S: float = 0.0, M: float = 0.0) -> tuple[int, int]:
+    r"""Smallest `(n_alpha, n_beta)` for which the spin projection of any determinant is exact.
+
+    A determinant of $N_e$ electrons on $N$ sites has spin components $S' \le S_{\max} = \min(N_e, 2N - N_e)/2$.
+    A uniform grid of $n$ angles $\alpha$ (or $\gamma$) is exact once $n > S_{\max} + |M|$, and $n_\beta$
+    Gauss–Legendre nodes integrate the remaining polynomial of degree $S + S_{\max}$ in $\cos\beta$ once
+    $2 n_\beta - 1 \ge S + S_{\max}$. UHF determinants need only the $\beta$ grid.
+    """
+    s_max = min(n_electrons, 2 * n_sites - n_electrons) / 2
+    return math.floor(s_max + abs(M)) + 1, math.floor((S + s_max) / 2) + 1
+
+
+def su2_spin_grid(
+    S: float, M: float, K: float, *, n_beta: int, n_alpha: int = 1, n_gamma: int = 1
+) -> tuple[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray], np.ndarray]:
+    r"""Euler-angle quadrature of the spin projector $\hat{P}^S_{MK}$ with its spin-$1/2$ rotation matrices.
+
+    Returns `((r_dd, r_du, r_ud, r_uu), weights)` over the flattened
+    $(\alpha, \beta, \gamma)$ grid, in $(\downarrow, \uparrow)$ order: Gauss–Legendre in
+    $\cos\beta$ and uniform midpoints in $\alpha$ and $\gamma$. A single node in
+    $\alpha$ or $\gamma$ sits at zero with unit weight, as suits an $\hat{S}_z$ eigenstate.
+    """
+    # Gauss-Legendre in x = cos(beta) in [-1, 1] -> int_0^pi sin(beta) d(beta) f(beta) = sum_b w_b f(arccos x_b)
+    gl = QuadratureGrid.gauss_legendre(int(n_beta), -1.0, 1.0)
+    betas = np.arccos(np.clip(gl.nodes, -1.0, 1.0))
+    two_s, two_m, two_k = (int(round(2.0 * float(v))) for v in (S, M, K))
+    if abs(two_m) > two_s or abs(two_k) > two_s or (two_s - two_m) % 2 != 0 or (two_s - two_k) % 2 != 0:
+        raise ValueError(f"Invalid spin quantum numbers S={S}, M={M}, K={K}.")
+    # d^S_{MK}(beta) is entry (S - M, S - K) of the spin-S lift of exp(-i beta S_y).
+    with jax.enable_x64(), jax.ensure_compile_time_eval():
+        d_mk = np.asarray(
+            su2.su2_to_spin_S_element(
+                su2.euler_to_su2(jnp.asarray(betas), 0.0), 0.5 * two_s, (two_s - two_m) // 2, (two_s - two_k) // 2
+            ).real
+        )
+    wb = 0.5 * (2.0 * float(S) + 1.0) * gl.weights * d_mk
+
+    if n_alpha == 1:
+        alphas = np.array([0.0], dtype=np.float64)
+        wa = np.array([1.0 + 0.0j], dtype=np.complex128)
+    else:
+        ga = QuadratureGrid.uniform_midpoint(int(n_alpha), 0.0, 2.0 * math.pi)
+        alphas = ga.nodes
+        wa = (ga.weights / (2.0 * math.pi)) * np.exp(1j * float(M) * alphas)
+
+    if n_gamma == 1:
+        gammas = np.array([0.0], dtype=np.float64)
+        wg = np.array([1.0 + 0.0j], dtype=np.complex128)
+    else:
+        gg = QuadratureGrid.uniform_midpoint(int(n_gamma), 0.0, 2.0 * math.pi)
+        gammas = gg.nodes
+        wg = (gg.weights / (2.0 * math.pi)) * np.exp(1j * float(K) * gammas)
+
+    # Build 2x2 SU(2) spin rotation matrices in (down, up) convention for all (alpha, beta, gamma) nodes
+    a_g, b_g, g_g = np.meshgrid(alphas, betas, gammas, indexing="ij")
+    wa_g, wb_g, wg_g = np.meshgrid(wa, wb, wg, indexing="ij")
+    a_flat, b_flat, g_flat = a_g.ravel(), b_g.ravel(), g_g.ravel()
+    w_spin = (wa_g * wb_g * wg_g).ravel()
+
+    cb = np.cos(0.5 * b_flat)
+    sb = np.sin(0.5 * b_flat)
+    r = (
+        np.exp(0.5j * (a_flat + g_flat)) * cb,
+        np.exp(0.5j * (a_flat - g_flat)) * sb,
+        -np.exp(-0.5j * (a_flat - g_flat)) * sb,
+        np.exp(-0.5j * (a_flat + g_flat)) * cb,
+    )
+    return r, w_spin
+
+
+__all__ = [
+    "QuadratureGrid",
+    "filon_cosine",
+    "parity_bases",
+    "parity_eigh",
+    "pchip_interpolate",
+    "sinc_dvr",
+    "sine_dvr",
+    "exact_su2_grid",
+    "su2_spin_grid",
+]

@@ -10,13 +10,14 @@ from .manifolds import (
     EuclideanManifold,
     GrassmannManifold,
     Manifold,
+    UnitaryGroupManifold,
     project_grassmann,
     project_hfb_uv,
     retract_bloch,
     retract_hfb_uv,
     retract_orthonormal,
 )
-from .phase import PhasedState, berry_phase_rhs
+from .phase import PhasedState, berry_phase_rhs, plaquette_chern_number
 from .projection import conserve_projector, entropy_velocity, project_flow
 from .tangent import (
     TangentGeometry,
@@ -33,6 +34,7 @@ __all__ = [
     "EuclideanManifold",
     "GrassmannManifold",
     "Manifold",
+    "UnitaryGroupManifold",
     "PhasedState",
     "TangentGeometry",
     "berry_phase_rhs",
@@ -45,6 +47,7 @@ __all__ = [
     "masked_symmetric_solve",
     "masked_symplectic_solve",
     "phase",
+    "plaquette_chern_number",
     "project_flow",
     "project_grassmann",
     "project_hfb_uv",

@@ -5,7 +5,7 @@ label: Lossy cavities
 order: 280
 nav_title: Driven cavities
 nav_order: 60
-scope_note: The 2D calculations use sides of {measurement:side.local} sites. The paper uses {measurement:side.paper}. Figure 4 also uses a smaller basis.
+scope_note: The 2D calculations use sides of {measurement:side.local} sites (compared with {measurement:side.paper} in the paper), and Fig. 4 also uses a smaller basis.
 
 intro: |-
   For a driven, lossy cavity, GaussianX evolves a sum of Gaussians in phase space. Fig. 3(c) shows how the photon parity error falls as the sum grows.
@@ -30,21 +30,9 @@ papers:
       fig6: S7.F6
       fig7: S8.F7
       fig8: S8.F8
-method_label: Tosca et al. (2025) · Method and code
 
 citation: |-
   J. Tosca, F. Carnazza, L. Giacomelli, and C. Ciuti, *Variational multi-Gaussian phase-space bosonic dynamics via automatic differentiation*, [arXiv:2507.14076](https://arxiv.org/abs/2507.14076).
-
-method: |-
-  The Wigner phase-space Lindblad AD-TDVP solver covers all six numerical figures in [arXiv:2507.14076](https://arxiv.org/abs/2507.14076) using `gaussianx.gaussian.wigner`, `gaussianx.vqs.WignerGaussianSum` and `gaussianx.models.wigner_vmg`.
-
-  The solver computes the Gaussian geometric tensor $T$ and Lindblad force vector $\mathbf{V}$ analytically from parity-even Gaussian pairs with complex centers, without Fock truncation or Monte Carlo sampling. Trace-retracted RK4 supports block-diagonal squeezed covariances (`cov_kind="squeezed_cartesian"`) and full multimode Cholesky covariances (`cov_kind="cholesky"`).
-
-modules: |-
-  `gaussianx.gaussian.wigner` (`WignerPhaseSpace`, `WignerGaussianPair`, `wigner_expectation_n`, `wigner_expectation_parity`, `wigner_two_mode_coherence`, `wigner_eval_1mode`, `wigner_lindblad_rhs`), `gaussianx.vqs.wigner_sum` (`WignerGaussianSum`), `gaussianx.models.wigner_vmg` (`KerrLatticeSpec`, `evolve_wigner_vmg`, `exact_kerr_1mode_ed`, `fock_wigner_1mode`) · **Benchmark script:** [reproduce_2507_14076.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_boson/reproduce_2507_14076.py)
-
-compute: |-
-  Single CPU workstation (float64, 4 CPU threads) · local Wigner VMG AD-TDVP across 1-mode Kerr cats, 3-mode nonlocal ring ($N_G = 12$ + 286-dim Fock ED), and 2D Bose–Hubbard $L = 2, 3, 4$ ($M \le 16, N_G = 8$) · pass `--cluster` on GPU for $L = 5\text{–}12$ ($M \le 144, N_G = 16$) and $N_G = 128$.
 
 measurements:
   ring: { metric: gaussians, local: 12, paper: 128 }
@@ -52,21 +40,24 @@ measurements:
   lattice: { metric: lattice, local: 3 × 3, paper: 12 × 12 }
 
 notes:
-  - note: Check Appendix B loss terms against Fock evolution
+  - id: note-check-appendix-b-loss-terms-against-fock-evolution
+    note: Check Appendix B loss terms against Fock evolution
     tags: [s4, c5, formula]
     refs: [eqb14, eqb15, eqb8]
     body: |-
-      In [Eq. (B14)][eqb14], the two-boson loss term $\mathcal{L}_\eta W$ factors $\frac{\eta}{2}$ outside the bracket while repeating $\eta$ inside (`+ 2\eta`, `+\eta`, `+\frac{\eta}{2}`, `+\frac{\eta}{8}`). It also prints the mixed third derivative as $q_j\partial_{p_j}(\partial_{p_j}^2 W)$ instead of $q_j\partial_{q_j}(\partial_{p_j}^2 W)$. In [Eq. (B15)][eqb15] for $\mathcal{L}_\kappa W$, the nonlocal cross sum runs only over $j = 1, 2$ (missing the periodic $(3,1)$ ring bond) and prints one-way drifts $p_j \partial_{p_{j+1}} + q_j \partial_{q_{j+1}}$. The symmetric form is $\frac{\kappa}{2}(p_j \partial_{p_{j+1}} + p_{j+1}\partial_{p_j} + q_j \partial_{q_{j+1}} + q_{j+1}\partial_{q_j} + \partial_{p_j}\partial_{p_{j+1}} + \partial_{q_j}\partial_{q_{j+1}})$. [Equation (B8)][eqb8] also prints $\sum_{j=1}^{N_G}$ instead of $\sum_{j=1}^M$.
+      In [Eq. (B14)][eqb14], the two-boson loss term $\mathcal{L}_\eta W$ factors $\frac{\eta}{2}$ outside the bracket while repeating $\eta$ inside (`+ 2\eta`, `+\eta`, `+\frac{\eta}{2}`, `+\frac{\eta}{8}`), and also prints the mixed third derivative as $q_j\partial_{p_j}(\partial_{p_j}^2 W)$ instead of $q_j\partial_{q_j}(\partial_{p_j}^2 W)$. In [Eq. (B15)][eqb15] for $\mathcal{L}_\kappa W$, the nonlocal cross sum runs only over $j = 1, 2$ (omitting the periodic $(3,1)$ ring bond) and prints one-way drifts $p_j \partial_{p_{j+1}} + q_j \partial_{q_{j+1}}$ instead of the symmetric form $\frac{\kappa}{2}(p_j \partial_{p_{j+1}} + p_{j+1}\partial_{p_j} + q_j \partial_{q_{j+1}} + q_{j+1}\partial_{q_j} + \partial_{p_j}\partial_{p_{j+1}} + \partial_{q_j}\partial_{q_{j+1}})$. [Equation (B8)][eqb8] also prints $\sum_{j=1}^{N_G}$ instead of $\sum_{j=1}^M$.
 
-      Direct Bopp-operator expansion in `gaussianx.gaussian.wigner` matches exact Fock-space Lindblad ED to $10^{-15}$ on single-mode $\mathcal{L}_\eta$. On 2-mode nonlocal $\mathcal{L}_\kappa$, it matches to 7 significant digits ($N = 0.06193675$ vs. `0.06193688`, $g^{(1)}_{1,2} = -0.88213090$ vs. `-0.88213125`).
+      Direct Bopp-operator expansion in `gaussianx.gaussian.wigner` matches exact Fock-space Lindblad ED to $10^{-15}$ on single-mode $\mathcal{L}_\eta$ and to 7 significant digits on 2-mode nonlocal $\mathcal{L}_\kappa$ ($N = 0.06193675$ vs. `0.06193688`, $g^{(1)}_{1,2} = -0.88213090$ vs. `-0.88213125`).
 
-  - note: Calibrate the time axis in Fig. 3
+  - id: note-calibrate-the-time-axis-in-fig-3
+    note: Calibrate the time axis in Fig. 3
     tags: [s3, c4, convention]
     refs: [fig3]
     body: |-
-      At the caption parameters ($U/\gamma = 0.2, \Delta/\gamma = 0.1, \eta = 0, G/\gamma = 0.3 + 0.3i$), exact Fock Lindblad evolution (`n_cutoff = 45`) and VMG match the published steady state ($n_{\mathrm{ss}} = 0.59664$, $\langle\hat{\Pi}\rangle_{\mathrm{ss}} = 0.62188$). They also match every plotted marker: `n = 0.100, 0.248, 0.369, 0.453, 0.506` and `P = 0.955, 0.857, 0.778, 0.723, 0.686` at $\gamma t = 1, 2, 3, 4, 5$, relaxing by $\gamma t \approx 15\text{–}50$. Published [Fig. 3][fig3] prints horizontal ticks from `0.00` to `0.50`, a factor of $100$ relative to physical $\gamma t \in [0, 50]$.
+      At the caption parameters ($U/\gamma = 0.2, \Delta/\gamma = 0.1, \eta = 0, G/\gamma = 0.3 + 0.3i$), exact Fock Lindblad evolution (`n_cutoff = 45`) and VMG at $N_G = 24$ agree on the steady state ($n_{\mathrm{ss}} = 0.59665$ vs. $0.59664$, $\langle\hat{\Pi}\rangle_{\mathrm{ss}} = 0.62186$ vs. $0.62188$), which is visually consistent with the published plateau; the published markers were not digitized. Our exact Fock values at $\gamma t = 1, 2, 3, 4, 5$ are `n = 0.100, 0.248, 0.369, 0.453, 0.506` and `P = 0.955, 0.857, 0.778, 0.723, 0.686`, relaxing by $\gamma t \approx 15\text{–}50$. The plotted $N_G = 12$ VMG markers follow them to $0.002$: `n = 0.100, 0.249, 0.368, 0.451, 0.504` and `P = 0.955, 0.857, 0.778, 0.723, 0.687`. The data stored earlier had a parity of $1.108$ at $\gamma t = 2$; no committed version of the code reproduces it (see Fig. 3). Published [Fig. 3][fig3] prints horizontal ticks from `0.00` to `0.50`, a factor of $100$ relative to physical $\gamma t \in [0, 50]$.
 
-  - note: Initial displacement in Fig. 7
+  - id: note-initial-displacement-in-fig-7
+    note: Initial displacement in Fig. 7
     tags: [s3, c4, parameters, sampling]
     refs: [fig7]
     question:
@@ -77,11 +68,12 @@ notes:
         displacements: original
       observables: [initial boson occupation]
     body: |-
-      [Appendix IV][appiv] sets $\alpha_i \in [0.13, 0.14]$ for $W_{\mathrm{init},1}$, which gives $n(0) = \frac{1}{2}(q^2 + p^2) \approx 0.018$. Published [Fig. 7][fig7] starts instead at $n(0) \approx 0.61$ (corresponding to $|\alpha_i| \approx 0.78$). We set the displacement to give the plotted initial value $n(0)=0.608$. This is a calibration.
+      [Appendix IV][appiv] sets $\alpha_i \in [0.13, 0.14]$ for $W_{\mathrm{init},1}$, which gives $n(0) = \frac{1}{2}(q^2 + p^2) \approx 0.018$, whereas published [Fig. 7][fig7] starts at $n(0) \approx 0.61$ (corresponding to $|\alpha_i| \approx 0.78$). We therefore calibrated the displacement to reproduce the plotted initial value $n(0)=0.608$.
     next_check: |-
       Use the original displacement samples to predict the initial occupation without fitting its plotted value.
 
-  - note: Start from a frustrated state for the three-mode ring in Fig. 4
+  - id: note-start-from-a-frustrated-state-for-the-three-mode-ring-in-fig-4
+    note: Start from a frustrated state for the three-mode ring in Fig. 4
     tags: [parameters]
     refs: [fig4]
     parts:
@@ -90,15 +82,16 @@ notes:
           arXiv:2507.14076 [Fig. 4][fig4] (3-mode Kerr ring with nonlocal dissipation $\hat{\Gamma}_\kappa = \sqrt{\kappa}(\hat{a}_j + \hat{a}_{j+1})$ at strong two-boson pumping $G/\gamma \in [12, 20]$).
       - role: observation
         body: |-
-          Starting VMG from a symmetric vacuum perturbation ($W_{\mathrm{init},0}$) at $G/\gamma = 16, 20$ traps the dynamics for $\gamma t \gtrsim 5$. The state stays in the metastable ferromagnetic cat manifold $|{+}\,{+}\,{+}\rangle$ ($g^{(1)}_{1,2} \approx +0.75$) instead of reaching the frustrated antiferromagnetic steady state ($g^{(1)}_{1,2} \to -1/3$).
+          Starting VMG from a symmetric vacuum perturbation ($W_{\mathrm{init},0}$) at $G/\gamma = 16, 20$ traps the dynamics for $\gamma t \gtrsim 5$ in the metastable ferromagnetic cat manifold $|{+}\,{+}\,{+}\rangle$ ($g^{(1)}_{1,2} \approx +0.75$) instead of reaching the frustrated antiferromagnetic steady state ($g^{(1)}_{1,2} \to -1/3$).
       - role: verification
         body: |-
-          Instead, we start dense-Cholesky VMG (`cov_kind="cholesky"`, matching [Appendix IV][appiv]) in a $C_3 \times \mathbb{Z}_2$-symmetric frustrated seed across the six sign-frustrated sectors $\{(\pm,\pm,\mp), (\pm,\mp,\pm), (\mp,\pm,\pm)\}$. It converges monotonically to 5 digits by $\gamma t = 2.0$. Trace stays exact (`tr = 1.000000`) across all $G/\gamma \in [1, 20]$ and $\kappa/\gamma \in \{2, 4, 8\}$.
+          Instead, starting dense-Cholesky VMG (`cov_kind="cholesky"`, matching [Appendix IV][appiv]) in a $C_3 \times \mathbb{Z}_2$-symmetric frustrated seed across the six sign-frustrated sectors $\{(\pm,\pm,\mp), (\pm,\mp,\pm), (\mp,\pm,\pm)\}$ converges monotonically to 5 digits by $\gamma t = 2.0$, keeping the trace exact (`tr = 1.000000`) across all $G/\gamma \in [1, 20]$ and $\kappa/\gamma \in \{2, 4, 8\}$.
       - role: resolution
         body: |-
           [reproduce_2507_14076.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_boson/reproduce_2507_14076.py) documents and applies this $C_3 \times \mathbb{Z}_2$-frustrated Cholesky initialization.
 
-  - note: Where the local lattice size and photon cutoff limit the comparison
+  - id: note-where-the-local-lattice-size-and-photon-cutoff-limit-the-comparison
+    note: Where the local lattice size and photon cutoff limit the comparison
     tags: [size, basis]
     refs: [fig4, fig6, fig7, fig8]
     parts:
@@ -107,16 +100,26 @@ notes:
           arXiv:2507.14076 Figs. [4][fig4], [6][fig6], [7][fig7], and [8][fig8]. The published GPU runs used $N_G = 128$ and $10^3$-state Fock ED in Fig. 4, and $L \in \{5, 6, 8, 10, 12\}$ with $N_G = 16$ (up to $M = 144$ modes) in Figs. 6–8.
       - role: observation
         body: |-
-          On local CPU, Fig. 4 uses dense-Cholesky VMG at $N_G = 12$ (6 parity-even pairs). For reference, it runs warm-started Hermitian-sparse Fock ED with total-boson cutoff $N_{\max} = 11$ ($D = 286$). That Fock cutoff converges for $G/\gamma \le 12$, but above $G = 12$ it underestimates $N$ and loses stability at $\kappa = 8$. Figs. 6–8 run 2D periodic lattices $L = 2, 3, 4$ ($M = 4, 9, 16$) at $N_G = 8$. On small lattices ($L \le 4$), the finite-size zero-momentum two-boson interaction $E_2(\mathbf{k}=0) = U/L^2$ shifts the effective instability upward relative to $L = 5\text{–}12$. As a result, $3\times 3$ relaxation in Fig. 7 stays below the asymptotic threshold, while $4\times 4$ in Fig. 8 captures the sharp drop in $\lambda(G)$ across $G_c \approx 1.0\gamma$.
+          On local CPU, Fig. 4 uses dense-Cholesky VMG at $N_G = 12$ (6 parity-even pairs). For reference, it solves the master equation with QuTiP, starting each drive from the previous state, with total-boson cutoff $N_{\max} = 11$ ($D = 286$). Above $G/\gamma = 12$ this cutoff underestimates $N$, so the figure joins the reference points only up to there and draws the two points at $G/\gamma = 16, 20$ as hollow markers. Figs. 6–8 run 2D periodic lattices $L = 2, 3, 4$ ($M = 4, 9, 16$) at $N_G = 8$. On small lattices ($L \le 4$), the finite-size zero-momentum two-boson interaction $E_2(\mathbf{k}=0) = U/L^2$ shifts the effective instability upward relative to $L = 5\text{–}12$. As a result, $3\times 3$ relaxation in Fig. 7 stays below the asymptotic threshold, while $4\times 4$ in Fig. 8 captures the sharp drop in $\lambda(G)$ across $G_c \approx 1.0\gamma$.
       - role: resolution
         body: |-
-          Pass `--cluster` to [reproduce_2507_14076.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_boson/reproduce_2507_14076.py) on GPU hardware to run $L = 5\text{–}12$ ($N_G = 16$) and the $N_G = 128$ nonlocal ring.
+          Passing `--cluster` to [reproduce_2507_14076.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_boson/reproduce_2507_14076.py) on GPU hardware runs $L = 5\text{–}12$ ($N_G = 16$) and the $N_G = 128$ nonlocal ring.
 
-content:
+methods:
+  - name: Tosca et al. (2025) · Method and code
+    settings: |-
+      The Wigner phase-space Lindblad AD-TDVP solver covers all six numerical figures in [arXiv:2507.14076](https://arxiv.org/abs/2507.14076) using `gaussianx.gaussian.wigner`, `gaussianx.vqs.WignerGaussianSum`, and `gaussianx.models.wigner_vmg`.
+
+      The solver computes the Gaussian geometric tensor $T$ and Lindblad force vector $\mathbf{V}$ analytically from parity-even Gaussian pairs with complex centers, without Fock truncation or Monte Carlo sampling. Trace-retracted RK4 supports block-diagonal squeezed covariances (`cov_kind="squeezed_cartesian"`) and full multimode Cholesky covariances (`cov_kind="cholesky"`).
+    modules: |-
+      `gaussianx.gaussian.wigner` (`pair_overlap_block`, `pair_overlap_dense`, `liouvillian_pair_holomorphic_block`, `liouvillian_pair_holomorphic_dense`, `squeezed_covariance_cartesian`, `cholesky_covariance`, `wigner_eval`, `wigner_observables`), `gaussianx.vqs.wigner_sum` (`WignerGaussianSum`), `gaussianx.models.wigner_vmg` (`KerrLatticeSpec`, `evolve_wigner_vmg`), QuTiP for the exact master equation · **Benchmark script:** [reproduce_2507_14076.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_boson/reproduce_2507_14076.py)
+    compute: |-
+      Single CPU workstation (float64, 4 CPU threads) · local Wigner VMG AD-TDVP across 1-mode Kerr cats, 3-mode nonlocal ring ($N_G = 12$ + 286-dim Fock ED), and 2D Bose–Hubbard $L = 2, 3, 4$ ($M \le 16, N_G = 8$) · passing `--cluster` on GPU runs $L = 5\text{–}12$ ($M \le 144, N_G = 16$) and $N_G = 128$.
+
   - ledger:
-      guide: Figure guide
       rows:
-        - item: Fig. 1
+        - id: coverage-1-1
+          item: Fig. 1
           description: Schematic of the Wigner-space Variational Multi-Gaussian (VMG) ansatz and Dirac–Frenkel AD-TDVP workflow
           tags: [schematic]
         - refs: [fig2]
@@ -132,7 +135,8 @@ content:
             Three-mode Kerr ring with nonlocal dissipation $\hat{\Gamma}_\kappa = \sqrt{\kappa}(\hat{a}_j + \hat{a}_{j+1})$ ($U/\gamma = 10, \eta/\gamma = 1, \kappa/\gamma \in \{2, 4, 8\}$): steady-state $N$ and $g^{(1)}_{1,2}$
           tags: [partial]
           limits: [ring]
-        - item: Fig. 5
+        - id: coverage-1-5
+          item: Fig. 5
           description: Schematic of the 2D $12\times 12$ periodic driven-dissipative Bose–Hubbard lattice
           tags: [schematic]
         - refs: [fig6]
@@ -148,8 +152,9 @@ content:
           tags: [partial]
           limits: [side]
 
+results:
   - text: |-
-      This page compares all 6 numerical figures of Tosca, Carnazza, Giacomelli, and Ciuti ([arXiv:2507.14076](https://arxiv.org/abs/2507.14076)) using `gaussianx`'s Wigner phase-space Lindblad AD-TDVP solver (`gaussianx.gaussian.wigner`, `gaussianx.vqs.WignerGaussianSum`, `gaussianx.models.wigner_vmg`). The solver computes the Gaussian geometric tensor $T$ and Lindblad force vector $\mathbf{V}$ analytically from complex-centered parity-even Gaussian pairs. It needs neither Fock truncation nor Monte Carlo sampling. It supports block-diagonal squeezed covariances (`cov_kind="squeezed_cartesian"`) and full multi-mode Cholesky covariances (`cov_kind="cholesky"`), integrated with trace-retracted RK4.
+      This page compares all 6 numerical figures of Tosca, Carnazza, Giacomelli, and Ciuti ([arXiv:2507.14076](https://arxiv.org/abs/2507.14076)) using `gaussianx`'s Wigner phase-space Lindblad AD-TDVP solver (`gaussianx.gaussian.wigner`, `gaussianx.vqs.WignerGaussianSum`, `gaussianx.models.wigner_vmg`). The solver computes the Gaussian geometric tensor $T$ and Lindblad force vector $\mathbf{V}$ analytically from complex-centered parity-even Gaussian pairs without Fock truncation or Monte Carlo sampling, supporting block-diagonal squeezed covariances (`cov_kind="squeezed_cartesian"`) and full multi-mode Cholesky covariances (`cov_kind="cholesky"`) integrated with trace-retracted RK4.
 
   - divider: true
 
@@ -167,7 +172,7 @@ content:
         image: tosca_2025_vmg/repro_2507_fig2_wigner.webp
         alt: gaussianx 2507.14076 Fig. 2
       result: |-
-        We compare exact Fock Lindblad integration (`exact_kerr_1mode_ed`, $\Lambda_b = 100$) against `evolve_wigner_vmg` with $N_G = 32$ complex Gaussians (`16` parity-even pairs) at $\eta t = 5$. The cat-state interference fringes match ($\min W_{\mathrm{ED}} = -0.21496$ vs. $\min W_{\mathrm{VMG}} = -0.21483$), as do the mean occupation ($n_{\mathrm{ED}}(5) = 2.98516$ vs. $n_{\mathrm{VMG}}(5) = 2.98518$) and parity ($\langle\hat{\Pi}\rangle_{\mathrm{VMG}} = 0.99939$). The pointwise maximum error is $\max_{q,p}|W_{\mathrm{VMG}} - W_{\mathrm{ED}}| = 1.96 \times 10^{-4}$ across $q, p \in [-4, 4]$.
+        We compare exact Fock Lindblad integration (QuTiP, $\Lambda_b = 100$) against `evolve_wigner_vmg` with $N_G = 32$ complex Gaussians (`16` parity-even pairs) at $\eta t = 5$. The cat-state interference fringes match ($\min W_{\mathrm{ED}} = -0.21496$ vs. $\min W_{\mathrm{VMG}} = -0.21449$), as do the mean occupation ($n_{\mathrm{ED}}(5) = 2.98516$ vs. $n_{\mathrm{VMG}}(5) = 2.98526$) and parity ($\langle\hat{\Pi}\rangle_{\mathrm{VMG}} = 0.99779$, exact $1$). The pointwise maximum error is $\max_{q,p}|W_{\mathrm{VMG}} - W_{\mathrm{ED}}| = 7.0 \times 10^{-4}$ across $q, p \in [-4, 4]$. These numbers depend on the regularization of the geometric tensor: over relative and absolute values from $10^{-11}$ to $10^{-7}$ the final parity ranges from $0.997$ to $1.006$. We use the library value (relative $10^{-7}$).
 
   - divider: true
 
@@ -185,7 +190,7 @@ content:
         image: tosca_2025_vmg/repro_2507_fig3_obs.webp
         alt: gaussianx 2507.14076 Fig. 3
       result: |-
-        We compare exact Fock ED (`n_cutoff = 45`) against VMG ($N_G = 6, 12, 24$) over physical $\gamma t \in [0, 50]$, correcting the $100\times$ printed abscissa scale (`0..0.5`) noted above. Steady-state observables agree to 5+ digits ($n_{\mathrm{ss}} = 0.59664$, $\langle\hat{\Pi}\rangle_{\mathrm{ss}} = 0.62188$ at $N_G = 24$). The steady-state parity relative error drops exponentially over four decades: from $7.31 \times 10^{-3}$ ($N_G = 6$) to $2.73 \times 10^{-4}$ ($N_G = 12$) and $4.20 \times 10^{-7}$ ($N_G = 24$).
+        We compare exact Fock ED (`n_cutoff = 45`) against VMG ($N_G = 6, 12, 24$) over physical $\gamma t \in [0, 50]$, correcting the $100\times$ printed abscissa scale (`0..0.5`) noted above. At $N_G = 24$ the steady state agrees to $2.4 \times 10^{-5}$ in parity ($\langle\hat{\Pi}\rangle_{\mathrm{ss}} = 0.62186$ vs. $0.62188$, $n_{\mathrm{ss}} = 0.59665$ vs. $0.59664$). The median parity error after $\gamma t = 5$ falls from $1.5 \times 10^{-2}$ ($N_G = 6$) to $1.3 \times 10^{-4}$ ($N_G = 12$) and $3.1 \times 10^{-5}$ ($N_G = 24$). The $N_G = 24$ value is limited by the regularization of the geometric tensor (relative $10^{-7}$, the library value). Over relative and absolute values from $10^{-11}$ to $10^{-7}$, these medians range over $6 \times 10^{-3}$–$0.35$, $4 \times 10^{-5}$–$6 \times 10^{-4}$, and $7 \times 10^{-7}$–$3 \times 10^{-5}$; the error falls with $N_G$ for every value tried, and single $N_G = 12$ points deviate by up to $0.04$. The data stored before this run used an absolute $10^{-11}$ and showed an $N_G = 12$ parity of $1.108$ at $\gamma t = 2$; because the same setting does not produce such an overshoot with any committed version of the code, those data were replaced.
 
   - divider: true
 
@@ -203,7 +208,7 @@ content:
         image: tosca_2025_vmg/repro_2507_fig4_nonlocal.webp
         alt: gaussianx 2507.14076 Fig. 4
       result: |-
-        We compare dense-Cholesky VMG (`cov_kind="cholesky"`, $N_G = 12$, $C_3 \times \mathbb{Z}_2$-frustrated seed) against warm-started Hermitian-sparse Fock ED ($N_{\max} = 11$, plotted on its converged range $G/\gamma \le 12$). VMG tracks the published curves across all $G/\gamma \in [1, 20]$ and $\kappa/\gamma \in \{2, 4, 8\}$. For $\kappa/\gamma = 2$, $N = 0.0175 \to 1.9441$ and $g^{(1)}_{1,2} = -0.4055 \to -0.3409$. For $\kappa/\gamma = 4$, $N = 0.0152 \to 1.8785$ and $g^{(1)}_{1,2} = -0.4346 \to -0.3545$. For $\kappa/\gamma = 8$, $N = 0.0090 \to 1.6950$ and $g^{(1)}_{1,2} = -0.4454 \to -0.3909$. All three curves approach the frustrated geometric limit $g^{(1)}_{1,2} \to -1/3$ at high pumping.
+        We compare dense-Cholesky VMG (`cov_kind="cholesky"`, $N_G = 12$, $C_3 \times \mathbb{Z}_2$-frustrated seed) against the master equation solved with QuTiP ($N_{\max} = 11$; converged for $G/\gamma \le 12$, hollow markers above). VMG tracks the published curves across all $G/\gamma \in [1, 20]$ and $\kappa/\gamma \in \{2, 4, 8\}$: for $\kappa/\gamma = 2$, $N = 0.0175 \to 1.9441$ and $g^{(1)}_{1,2} = -0.4055 \to -0.3409$; for $\kappa/\gamma = 4$, $N = 0.0152 \to 1.8785$ and $g^{(1)}_{1,2} = -0.4346 \to -0.3545$; and for $\kappa/\gamma = 8$, $N = 0.0090 \to 1.6950$ and $g^{(1)}_{1,2} = -0.4454 \to -0.3909$, with all three curves approaching the frustrated geometric limit $g^{(1)}_{1,2} \to -1/3$ at high pumping.
 
   - divider: true
 
@@ -221,7 +226,7 @@ content:
         image: tosca_2025_vmg/repro_2507_fig6_parity.webp
         alt: gaussianx 2507.14076 Fig. 6
       result: |-
-        We simulate periodic 2D driven-dissipative Bose–Hubbard lattices at $L = 2, 3, 4$ ($N_G = 8$, local CPU; `--cluster` runs $L = 5\text{–}12, N_G = 16$). Global steady-state parity drops monotonically with driving amplitude and steepens with lattice size: $\langle\hat{\Pi}\rangle_{\mathrm{ss}}(G = 1.5\gamma) = 0.9582, 0.8355, 0.6695$ for $L = 2, 3, 4$. The rescaled curves $\langle\hat{\Pi}\rangle_{\mathrm{ss}} L^{\beta/\nu}$ for $L = 3$ and $L = 4$ cross near $G/\gamma \approx 1.1\text{–}1.2$. This approaches the thermodynamic $G_c \simeq 1.0\gamma$ from above due to the finite-size shift $E_2(\mathbf{k}=0) = U/L^2$.
+        We simulate periodic 2D driven-dissipative Bose–Hubbard lattices at $L = 2, 3, 4$ ($N_G = 8$, local CPU; `--cluster` runs $L = 5\text{–}12, N_G = 16$). Global steady-state parity drops monotonically with driving amplitude and steepens with lattice size: $\langle\hat{\Pi}\rangle_{\mathrm{ss}}(G = 1.5\gamma) = 0.9582, 0.8355, 0.6695$ for $L = 2, 3, 4$. The rescaled curves $\langle\hat{\Pi}\rangle_{\mathrm{ss}} L^{\beta/\nu}$ for $L = 3$ and $L = 4$ cross near $G/\gamma \approx 1.1\text{–}1.2$, approaching the thermodynamic $G_c \simeq 1.0\gamma$ from above due to the finite-size shift $E_2(\mathbf{k}=0) = U/L^2$.
 
   - divider: true
 
@@ -239,7 +244,7 @@ content:
         image: tosca_2025_vmg/repro_2507_fig7_dyn.webp
         alt: gaussianx 2507.14076 Fig. 7
       result: |-
-        We track per-site boson occupation $n(t)$ from the displaced initial state $W_{\mathrm{init},1}$ ($n(0) = 0.608$, matching the published start). Runs use a $3\times 3$ periodic lattice on local CPU ($N_G = 8$; `--cluster` runs $12\times 12$). The main plot covers $\gamma t \in [0, 10]$ and the inset zooms into $\gamma t \in [2.5, 10]$. Raising $G/\gamma$ from $0.1$ to $1.1$ increases the steady-state density ($n(\gamma t = 10) = 6.53 \times 10^{-5} \to 1.12 \times 10^{-2}$) and slows late-time decay.
+        We track per-site boson occupation $n(t)$ from the displaced initial state $W_{\mathrm{init},1}$ ($n(0) = 0.608$, matching the published start) on a $3\times 3$ periodic lattice on local CPU ($N_G = 8$; `--cluster` runs $12\times 12$). The main plot covers $\gamma t \in [0, 10]$ and the inset zooms into $\gamma t \in [2.5, 10]$, showing that raising $G/\gamma$ from $0.1$ to $1.1$ increases the steady-state density ($n(\gamma t = 10) = 6.53 \times 10^{-5} \to 1.12 \times 10^{-2}$) and slows late-time decay.
 
   - divider: true
 

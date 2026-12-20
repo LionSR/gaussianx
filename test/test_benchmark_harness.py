@@ -1,8 +1,6 @@
 """Shared benchmark harness: CSV tables and figure export."""
 
 import shutil
-import subprocess
-import sys
 
 import pytest
 
@@ -18,6 +16,7 @@ def test_csv_round_trip(tmp_path):
     path = tmp_path / "new" / "dir" / "table.csv"
     columns = ["note", "E", "N", "panel"]
     assert experiment.write_rows(path, ROWS, columns) == path
+    assert b"\r" not in path.read_bytes()
     rows = experiment.read_rows(path)
     assert list(rows[0]) == columns
     assert rows[0] == {"note": "x,y", "E": "-1.25", "N": "4", "panel": "a"}
@@ -36,15 +35,6 @@ def test_csv_round_trip(tmp_path):
         experiment.write_rows(empty, ROWS, ["panel"])
     experiment.write_rows(empty, ROWS, ["panel"], extras="ignore")
     assert experiment.read_rows(empty) == [{"panel": "a"}, {"panel": "b"}]
-
-
-def test_plotting_import_is_lazy():
-    code = (
-        "import sys, gaussianx.plotting, gaussianx.experiment;"
-        "bad = [m for m in ('matplotlib', 'PIL', 'pandas') if m in sys.modules];"
-        "assert not bad, bad"
-    )
-    subprocess.run([sys.executable, "-c", code], check=True)
 
 
 def test_savefig(tmp_path):
@@ -66,3 +56,49 @@ def test_savefig(tmp_path):
     assert not plt.fignum_exists(fig.number)
     with Image.open(webp) as image:
         assert image.format == "WEBP" and 0 < image.width <= 300
+
+
+def test_arrays_round_trip(tmp_path):
+    np = pytest.importorskip("numpy")
+    xr = pytest.importorskip("xarray")
+    pytest.importorskip("netCDF4")
+    rng = np.random.default_rng(0)
+    dataset = xr.Dataset(
+        {
+            "G": (("u", "i", "j"), rng.normal(size=(3, 40, 40)) + 1j * rng.normal(size=(3, 40, 40)), {"units": "1"}),
+            "big": (("row", "col"), np.tile(np.arange(200.0), (200, 1))),
+            "E": ("u", [-1.0, -2.5, 1e-12], {"quantity": "total energy"}),
+            "label": ("u", ["a", "b", "c"]),
+            "steps": ((), 7),
+        },
+        coords={"u": [1.0, 2.0, 4.0]},
+        attrs={"source": "computed"},
+    )
+    path = tmp_path / "new" / "arrays.nc"
+    assert experiment.write_arrays(path, dataset) == path
+    assert [p.name for p in path.parent.iterdir()] == ["arrays.nc"]
+    xr.testing.assert_identical(experiment.read_arrays(path), dataset)
+
+    # Other languages see two real arrays; repeated values compress.
+    raw = xr.load_dataset(path, engine="netcdf4")
+    assert {"G_re", "G_im"} <= set(raw) and "G" not in raw and raw.G_im.dtype == np.float64
+    assert path.stat().st_size < dataset.big.nbytes
+
+    # A plain mapping of arrays with a table of dimension names, as scripts keep their caches.
+    plain = {"x": np.arange(3.0), "M": np.eye(3) * 1j, "ok": np.array([True, False, True]), "n": np.asarray(4)}
+    experiment.write_arrays(path, plain, {"x": ("i",), "M": ("i", "j"), "ok": ("i",)})
+    back = experiment.read_arrays(path, as_dict=True)
+    assert set(back) == set(plain)
+    assert all(back[k].dtype == v.dtype and np.array_equal(back[k], v) for k, v in plain.items())
+    assert experiment.read_arrays(path).M.dims == ("i", "j")
+    with pytest.raises(ValueError):
+        experiment.write_arrays(path, dataset, {"E": ("u",)})
+    experiment.write_arrays(path, dataset)
+
+    again = tmp_path / "again.nc"
+    experiment.write_arrays(again, dataset)
+    assert again.read_bytes() == path.read_bytes()
+    with pytest.raises(ValueError):
+        experiment.write_arrays(again, dataset.assign(G_re=dataset.E))
+    with pytest.raises(ValueError):
+        experiment.write_arrays(again, dataset.assign(E=dataset.E.assign_attrs(complex_part="re")))

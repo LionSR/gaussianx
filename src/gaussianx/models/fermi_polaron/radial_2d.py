@@ -11,8 +11,9 @@ import numpy as np
 
 from ... import minimizers
 from ..._compat import replace
-from ...gaussian import fermions
-from ._common import _YOSHIDA_W0, _YOSHIDA_W1, ramsey_spectrum, residue, rpa_frequencies
+from ...gaussian import fermion_overlap, fermions
+from ...geometry.manifolds import GrassmannManifold
+from ._common import _YOSHIDA_W0, _YOSHIDA_W1, _orbital_scaling, ramsey_spectrum, residue, rpa_frequencies
 
 
 # 2. 2D LLP Fermi Polaron — Radial Angular-Momentum Reduction (arXiv:2209.10998)
@@ -208,11 +209,10 @@ def _energy_2d_radial(U: tuple[Array, Array], H: FermiPolaron2DRadial) -> Array:
 
 
 def _precond_2d_radial(
-    U: tuple[Array, Array], G_R: tuple[Array, Array], H: FermiPolaron2DRadial
-) -> tuple[Array, Array]:
-    """Canonical-basis eigenspace inverse-Hessian preconditioner for 2D radial LLP polaron."""
+    U: tuple[Array, Array], H: FermiPolaron2DRadial
+):
+    """Canonical orbital scaling for 2D radial LLP polaron."""
     X0, Xr = U
-    G0, Gr = G_R
     p = H.p
     m_r = H.m_r
     m_imp = H.m_imp
@@ -251,14 +251,10 @@ def _precond_2d_radial(
         left_S + right_S
     )
 
-    def _apply_one(G_blk: Array, S_blk: Array) -> Array:
-        S_h = 0.5 * (S_blk + S_blk.conj().mT)
-        eps, V = jnp.linalg.eigh(S_h)
-        Gv = G_blk @ V
-        PGv = Gv / (2.0 * jnp.maximum(d_eff[:, None] - eps[None, :], 0.15 * EF))
-        return PGv @ V.conj().mT
-
-    return _apply_one(G0, S0), jax.vmap(_apply_one)(Gr, Sr)
+    scale0 = _orbital_scaling(d_eff, S0, 0.15 * EF)
+    # Each nonzero angular momentum represents a pair of opposite signs.
+    scale_r = _orbital_scaling(d_eff, Sr, 0.15 * EF, weight=2.0)
+    return lambda v: (scale0(v[0]), scale_r(v[1]))
 
 
 @jax.jit
@@ -268,19 +264,15 @@ def _solve_2d_radial_kernel(
     Xr_init: Array,
     tol: float,
     max_iter: int,
-) -> minimizers.Minimum:
-    """Compiled canonical-preconditioned Grassmannian RCG delegating to `minimizers.grassmann_rcg`."""
-    return minimizers.grassmann_rcg(
-        _energy_2d_radial,
-        (X0_init, Xr_init),
-        H,
-        gtol=2.0 * tol,
-        max_steps=max_iter,
-        preconditioner=_precond_2d_radial,
-        alpha0=1.0,
-        alpha_max=10.0,
-        weights=(1.0, 2.0),
+) -> minimizers.SolveResult:
+    """Minimize on the Grassmann manifold in scaled orbital coordinates."""
+    problem = minimizers.ManifoldProblem.from_manifold(
+        GrassmannManifold(weights=(1.0, 2.0)), _energy_2d_radial, H
     )
+    solver = minimizers.LBFGS(
+        gtol=2.0 * tol, max_steps=max_iter, preconditioner=lambda U: _precond_2d_radial(U, H)
+    )
+    return solver.minimize(problem, (X0_init, Xr_init))
 
 
 def solve_2d_radial(
@@ -305,9 +297,9 @@ def solve_2d_radial(
         float(tol),
         int(max_iter),
     )
-    X0s, Xrs = sol_m.x
-    res = 0.5 * float(sol_m.gradient)
-    E_val = float(sol_m.value)
+    X0s, Xrs = sol_m.value
+    res = 0.5 * float(sol_m.residual)
+    E_val = float(sol_m.objective)
     E_shift = E_val - H.E_FS_ref - extra_n0 * H.E_F
     return Polaron2DRadialSolution(
         X0=X0s,
@@ -358,9 +350,7 @@ def residue_radial(X0: Array, Xr: Array, X0_ref: Array, Xr_ref: Array) -> float:
     r"""Overlap squared $|\langle\mathrm{ref}|\mathrm{state}\rangle|^2$ across all radial channels $|n| \le n_\Lambda$."""
     z0 = residue(X0, X0_ref)
     # Channels n = 1..n_lam each appear twice (±n)
-    zr = jnp.prod(
-        jax.vmap(lambda a, b: jnp.abs(jnp.linalg.det(b.conj().T @ a)) ** 4)(Xr, Xr_ref)
-    )
+    zr = jnp.prod(jnp.abs(fermion_overlap.slater_overlap(Xr_ref, Xr)) ** 4)
     return float(z0 * zr)
 
 
@@ -567,10 +557,8 @@ def _evolve_2d_radial_ramsey_kernel(
             return substep(st[0], st[1], st[2], sub_dts[j])
 
         X0, Xr, th = jax.lax.fori_loop(0, sub_dts.shape[0], sub_body, carry)
-        d0 = jnp.linalg.det(X0_i.conj().T @ X0)
-        dr = jnp.prod(
-            jax.vmap(lambda a, b: jnp.linalg.det(a.conj().T @ b) ** 2)(Xr_i, Xr)
-        )
+        d0 = fermion_overlap.slater_overlap(X0_i, X0)
+        dr = jnp.prod(fermion_overlap.slater_overlap(Xr_i, Xr) ** 2)
         if compute_rho:
             amp0 = J0_eig @ X0
             ampr = jnp.einsum("nrp,npa->nra", Jr_j, Xr)

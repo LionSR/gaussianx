@@ -37,7 +37,7 @@ import pandas as pd
 import tyro
 from jax import Array
 
-from gaussianx import driver, operator, plotting, vqs
+from gaussianx import driver, fock, minimizers, operator, plotting, vqs
 from gaussianx.geometry import TangentGeometry, kahler_defect, project_flow
 from gaussianx.observable import linear_response, tangent
 
@@ -230,14 +230,9 @@ def dimer_hamiltonian(g: float, hop: float = HOP, omega: float = OMEGA_B) -> ope
 
 
 def dimer_fock_levels(g: float, hop: float = HOP, omega: float = OMEGA_B, cutoff: int = 40) -> np.ndarray:
-    """Independent dense Fock-space eigenvalues of the Z_2-symmetric Holstein dimer."""
-    b = np.diag(np.sqrt(np.arange(1, cutoff, dtype=np.float64)), 1)
-    x = b + b.T
-    num = np.diag(np.arange(cutoff, dtype=np.float64))
-    sz = np.diag([1.0, -1.0])
-    sx = np.array([[0.0, 1.0], [1.0, 0.0]])
-    H_fock = -hop * np.kron(sx, np.eye(cutoff)) + omega * np.kron(np.eye(2), num) + g * np.kron(sz, x)
-    return np.linalg.eigvalsh(H_fock)
+    """Exact levels of the Z_2-symmetric Holstein dimer with `cutoff` oscillator states."""
+    space = fock.ProductSpace((fock.FermionFock(2, 1), fock.BosonFock(1, cutoff)))
+    return np.asarray(fock.eigh(fock.compile_operator(dimer_hamiltonian(g, hop, omega), space))[0])
 
 
 def dimer_ground_state(g: float, *, hop: float = HOP, omega: float = OMEGA_B) -> vqs.ProductGaussian:
@@ -260,8 +255,8 @@ def dimer_ground_state(g: float, *, hop: float = HOP, omega: float = OMEGA_B) ->
     Z = jnp.zeros_like(rho)
     Gamma_f = jnp.block([[jnp.eye(2, dtype=jnp.float64) - rho, Z], [Z, rho]])
     st0 = vqs.ProductGaussian(vqs.BosonGaussian(Delta_R, jnp.eye(2)), vqs.FermionGaussian(Gamma_f))
-    sol = driver.GroundState(H, st0, dt=0.04).solve(tol=1e-12, max_steps=100_000)
-    return sol.state
+    sol = minimizers.minimize(H, st0, "flow", dt=0.04, tol=1e-12, max_steps=100_000).checked()
+    return sol.value
 
 
 def scan_dimer_spectra(couplings: np.ndarray, *, cutoff: int = 40) -> pd.DataFrame:
@@ -646,7 +641,7 @@ def plot_kahlerized_and_modes(
         handlelength=1.8,
     )
 
-    plotting.savepdf(fig, path)
+    plotting.savefig(fig, path)
 
 
 def main(output: Path = HERE, plot_only: bool = False):

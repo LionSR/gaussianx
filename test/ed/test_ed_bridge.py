@@ -1,14 +1,11 @@
-"""Comprehensive test suite for optional external ED bridges (`gaussianx.ed`)."""
+"""QuSpin exact-diagonalization bridge (`gaussianx.ed`)."""
 
 from __future__ import annotations
 
 import builtins
+import copy
 import inspect
-import os
-import subprocess
 import sys
-import types
-from pathlib import Path
 
 import jax
 import jax.numpy as jnp
@@ -17,22 +14,15 @@ import pytest
 
 from gaussianx import fock
 from gaussianx.ed import (
-    NetKetEDBackend,
-    NetKetEDConfig,
-    NetKetOperatorIR,
     QuSpinEDBackend,
     QuSpinEDConfig,
     QuSpinOperatorSpec,
-    build_netket_hilbert,
     build_quspin_basis,
-    has_netket,
     has_quspin,
-    netket_lanczos_ground_state,
-    operator_sum_to_netket_terms,
     operator_sum_to_quspin_spec,
     operator_sum_to_quspin_static,
+    plan,
     quspin_ground_state,
-    to_netket_operator,
     to_quspin_hamiltonian,
 )
 from gaussianx.ed.quspin_bridge import _normalize_quspin_blocks
@@ -50,59 +40,16 @@ from gaussianx.operator import (
     fermion_spin_exchange_word,
     local_spin_word,
 )
+from gaussianx.vqs.exact_sector import SpinSectorSpace
 from gaussianx.vqs.matter_backend import (
     EffectiveHubbardHamiltonian,
-    ExactMatterBackend,
     MatterBackend,
 )
 
-SRC_DIR = Path(__file__).resolve().parents[2] / "src"
-
 
 # ---------------------------------------------------------------------------
-# Exact Fock-space matrix reconstructors from pure-Python IR
+# Exact Fock-space matrices of QuSpin operator lists
 # ---------------------------------------------------------------------------
-
-
-def _reconstruct_netket_fermion_dense(ir: NetKetOperatorIR) -> np.ndarray:
-    """Reconstruct exact `(2**N, 2**N)` dense matrix from `NetKetOperatorIR` fermion strings."""
-    assert ir.kind == "fermion"
-    space = fock.FermionFock(ir.n_modes, spinful=ir.spinful)
-    c_ops, cd_ops = space.fermion_ops(dtype=jnp.complex128)
-    c_np = [np.asarray(x, dtype=np.complex128) for x in c_ops]
-    cd_np = [np.asarray(x, dtype=np.complex128) for x in cd_ops]
-    dim = space.dim
-    H = complex(ir.constant) * np.eye(dim, dtype=np.complex128)
-    for term_str, coeff in ir.terms:
-        prod = np.eye(dim, dtype=np.complex128)
-        for tok in term_str.split():
-            if tok.endswith("^"):
-                prod = prod @ cd_np[int(tok[:-1])]
-            else:
-                prod = prod @ c_np[int(tok)]
-        H = H + complex(coeff) * prod
-    return H
-
-
-def _reconstruct_netket_spin_dense(ir: NetKetOperatorIR) -> np.ndarray:
-    """Reconstruct exact `(d**N, d**N)` dense matrix from `NetKetOperatorIR` spin local terms."""
-    assert ir.kind == "spin"
-    assert ir.spin is not None
-    N = ir.n_sites
-    d = round(2.0 * ir.spin + 1.0)
-    dim = d**N
-    H = complex(ir.constant) * np.eye(dim, dtype=np.complex128)
-    for sites, op_mat, coeff in ir.terms:
-        k = len(sites)
-        rest = tuple(s for s in range(N) if s not in sites)
-        perm = tuple(sites) + rest
-        inv_perm = np.argsort(perm)
-        op_full = np.kron(np.asarray(op_mat, dtype=np.complex128), np.eye(d ** (N - k), dtype=np.complex128))
-        # Reshape into (d,)*N row and (d,)*N col, undo site permutation
-        t = op_full.reshape((d,) * (2 * N))
-        axes = tuple(inv_perm) + tuple(N + p for p in inv_perm)
-        H = H + complex(coeff) * np.transpose(t, axes).reshape(dim, dim)
-    return H
 
 
 def _reconstruct_quspin_fermion_dense(spec: QuSpinOperatorSpec) -> np.ndarray:
@@ -201,38 +148,7 @@ def _reconstruct_quspin_spin_dense(spec: QuSpinOperatorSpec) -> np.ndarray:
 
 
 # ---------------------------------------------------------------------------
-# 1. Cold import & availability probe tests
-# ---------------------------------------------------------------------------
-
-
-def test_cold_import_does_not_load_ed_netket_or_quspin():
-    """Core `import gaussianx` never loads `gaussianx.ed`, `netket`, or `quspin`."""
-    env = os.environ.copy()
-    env["PYTHONPATH"] = str(SRC_DIR)
-    script = (
-        "import sys, gaussianx; "
-        "assert 'gaussianx.ed' not in sys.modules; "
-        "assert 'netket' not in sys.modules; "
-        "assert 'quspin' not in sys.modules; "
-        "import gaussianx.ed as gx_ed; "
-        "assert isinstance(gx_ed.has_netket(), bool); "
-        "assert isinstance(gx_ed.has_quspin(), bool); "
-        "assert 'netket' not in sys.modules; "
-        "assert 'quspin' not in sys.modules; "
-        "print('OK')"
-    )
-    proc = subprocess.run(
-        [sys.executable, "-c", script],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert proc.stdout.strip().endswith("OK")
-
-
-# ---------------------------------------------------------------------------
-# 2. Pure-Python IR exact equivalence vs gaussianx.fock.to_dense (< 1e-13)
+# Pure-Python IR exact equivalence vs gaussianx.fock.to_dense (< 1e-13)
 # ---------------------------------------------------------------------------
 
 
@@ -248,10 +164,6 @@ def test_hubbard_complex_peierls_and_effective_hubbard_ir_match_fock():
 
         sp = fock.FermionFock(2 * L, spinful=True)
         H_ref = np.asarray(fock.to_dense(H_hub, sp), dtype=np.complex128)
-
-        nk_ir = operator_sum_to_netket_terms(H_hub)
-        assert nk_ir.kind == "fermion" and nk_ir.spinful and nk_ir.n_sites == L and nk_ir.n_modes == 2 * L
-        np.testing.assert_allclose(_reconstruct_netket_fermion_dense(nk_ir), H_ref, atol=1e-13)
 
         qs_spec = operator_sum_to_quspin_spec(H_hub)
         qs_static = operator_sum_to_quspin_static(H_hub)
@@ -271,11 +183,6 @@ def test_hubbard_complex_peierls_and_effective_hubbard_ir_match_fock():
         )
         H_eff_ref = np.asarray(fock.to_dense(H_eff, sp), dtype=np.complex128)
         np.testing.assert_allclose(
-            _reconstruct_netket_fermion_dense(operator_sum_to_netket_terms(H_eff)),
-            H_eff_ref,
-            atol=1e-13,
-        )
-        np.testing.assert_allclose(
             _reconstruct_quspin_fermion_dense(operator_sum_to_quspin_spec(H_eff)),
             H_eff_ref,
             atol=1e-13,
@@ -290,8 +197,6 @@ def test_hubbard_complex_peierls_and_effective_hubbard_ir_match_fock():
             const_shift=jnp.asarray(0.0),
             peierls_omega=jnp.array([[0.0, 0.2, 0.0], [-0.2, 0.0, 0.1], [0.0, -0.1, 0.0]]),
         )
-        with pytest.raises(NotImplementedError, match="peierls_omega"):
-            operator_sum_to_netket_terms(H_eff_omega)
         with pytest.raises(NotImplementedError, match="peierls_omega"):
             operator_sum_to_quspin_static(H_eff_omega)
 
@@ -312,11 +217,6 @@ def test_quadratic_fermion_bdg_spinless_and_spinful_ir_match_fock():
         sp_sl = fock.FermionFock(N, spinful=False)
         H_ref_sl = np.asarray(fock.to_dense(H_qf, sp_sl), dtype=np.complex128)
         np.testing.assert_allclose(
-            _reconstruct_netket_fermion_dense(operator_sum_to_netket_terms(H_qf)),
-            H_ref_sl,
-            atol=1e-13,
-        )
-        np.testing.assert_allclose(
             _reconstruct_quspin_fermion_dense(operator_sum_to_quspin_spec(H_qf)),
             H_ref_sl,
             atol=1e-13,
@@ -325,11 +225,6 @@ def test_quadratic_fermion_bdg_spinless_and_spinful_ir_match_fock():
         # Spinful L=2 (N=4): exercises cross-spin hopping (+|-, -|+) AND cross-spin pairing (+|+, -|-)!
         sp_sf = fock.FermionFock(N, spinful=True)
         H_ref_sf = np.asarray(fock.to_dense(H_qf, sp_sf), dtype=np.complex128)
-        np.testing.assert_allclose(
-            _reconstruct_netket_fermion_dense(operator_sum_to_netket_terms(H_qf, spinful=True)),
-            H_ref_sf,
-            atol=1e-13,
-        )
         qs_sf = operator_sum_to_quspin_spec(H_qf, spinful=True)
         assert qs_sf.spinful and qs_sf.n_sites == 2
         opstrs = {entry[0] for entry in qs_sf.static}
@@ -377,9 +272,6 @@ def test_general_fermion_operator_sum_all_word_kinds_match_fock():
         sp = fock.FermionFock(N, spinful=True)
         H_ref = np.asarray(fock.to_dense(H, sp), dtype=np.complex128)
 
-        nk_ir = operator_sum_to_netket_terms(H, spinful=True)
-        np.testing.assert_allclose(_reconstruct_netket_fermion_dense(nk_ir), H_ref, atol=1e-13)
-
         qs_spec = operator_sum_to_quspin_spec(H, spinful=True)
         np.testing.assert_allclose(_reconstruct_quspin_fermion_dense(qs_spec), H_ref, atol=1e-13)
 
@@ -387,11 +279,6 @@ def test_general_fermion_operator_sum_all_word_kinds_match_fock():
         H_wrapped = H + factor_word(0, fermion_quadratic_word(0.25 * jnp.eye(L)), sector="fermion")
         H_unwrapped = H + fermion_quadratic_word(0.25 * jnp.eye(L))
         H_wrap_ref = np.asarray(fock.to_dense(H_unwrapped, sp), dtype=np.complex128)
-        np.testing.assert_allclose(
-            _reconstruct_netket_fermion_dense(operator_sum_to_netket_terms(H_wrapped, spinful=True)),
-            H_wrap_ref,
-            atol=1e-13,
-        )
         np.testing.assert_allclose(
             _reconstruct_quspin_fermion_dense(operator_sum_to_quspin_spec(H_wrapped, spinful=True)),
             H_wrap_ref,
@@ -408,11 +295,6 @@ def test_general_fermion_operator_sum_all_word_kinds_match_fock():
         )
         sp_schw = fock.FermionFock(4, spinful=False)
         H_schw_ref = np.asarray(fock.to_dense(H_schw, sp_schw), dtype=np.complex128)
-        np.testing.assert_allclose(
-            _reconstruct_netket_fermion_dense(operator_sum_to_netket_terms(H_schw)),
-            H_schw_ref,
-            atol=1e-13,
-        )
         np.testing.assert_allclose(
             _reconstruct_quspin_fermion_dense(operator_sum_to_quspin_spec(H_schw)),
             H_schw_ref,
@@ -437,10 +319,6 @@ def test_spin_hamiltonian_and_local_product_ir_match_fock():
             sp = fock.SpinFock(N, spin=0.5)
             H_ref = np.asarray(fock.to_dense(H_sp, sp), dtype=np.complex128)
 
-            nk_ir = operator_sum_to_netket_terms(H_sp)
-            assert nk_ir.kind == "spin" and nk_ir.n_sites == N and nk_ir.spin == 0.5
-            np.testing.assert_allclose(_reconstruct_netket_spin_dense(nk_ir), H_ref, atol=1e-13)
-
             qs_spec = operator_sum_to_quspin_spec(H_sp)
             assert qs_spec.pauli is pauli_flag
             np.testing.assert_allclose(_reconstruct_quspin_spin_dense(qs_spec), H_ref, atol=1e-13)
@@ -457,11 +335,6 @@ def test_spin_hamiltonian_and_local_product_ir_match_fock():
         )
         sp_s1 = fock.SpinFock(N_s1, spin=1.0)
         H_s1_ref = np.asarray(fock.to_dense(H_s1, sp_s1), dtype=np.complex128)
-        np.testing.assert_allclose(
-            _reconstruct_netket_spin_dense(operator_sum_to_netket_terms(H_s1, spin=1.0)),
-            H_s1_ref,
-            atol=1e-13,
-        )
         qs_s1 = operator_sum_to_quspin_spec(H_s1, spin=1.0)
         assert qs_s1.pauli is False
         assert all("x" not in opstr and "y" not in opstr for opstr, _ in qs_s1.static)
@@ -488,28 +361,17 @@ def test_spin_hamiltonian_and_local_product_ir_match_fock():
         sp_loc = fock.SpinFock(4, spin=0.5)
         H_loc_ref = np.asarray(fock.to_dense(H_loc, sp_loc), dtype=np.complex128)
         np.testing.assert_allclose(
-            _reconstruct_netket_spin_dense(operator_sum_to_netket_terms(H_loc, n_sites=4)),
-            H_loc_ref,
-            atol=1e-13,
-        )
-        np.testing.assert_allclose(
             _reconstruct_quspin_spin_dense(operator_sum_to_quspin_spec(H_loc, n_sites=4)),
             H_loc_ref,
             atol=1e-13,
         )
 
-        # Higher-spin S=1 local_product with (S^z)^2: NetKet IR handles it; QuSpin raises clearly
+        # Higher-spin S=1 local_product with (S^z)^2 lies outside QuSpin's operator strings
         _, _, sz1 = sp_s1.local_spin_ops(pauli=False, dtype=jnp.complex128)
         H_quad_s1 = local_spin_word(
             jnp.array([[0], [1]]),
             jnp.stack([sz1 @ sz1, sz1 @ sz1], axis=0)[:, None, :, :],
             jnp.array([0.5, -0.3]),
-        )
-        H_quad_ref = np.asarray(fock.to_dense(H_quad_s1, sp_s1), dtype=np.complex128)
-        np.testing.assert_allclose(
-            _reconstruct_netket_spin_dense(operator_sum_to_netket_terms(H_quad_s1, n_sites=3)),
-            H_quad_ref,
-            atol=1e-13,
         )
         with pytest.raises(ValueError, match="span\\{I, S\\+, S-, Sz\\}"):
             operator_sum_to_quspin_static(H_quad_s1, n_sites=3)
@@ -521,13 +383,11 @@ def test_validation_and_quspin_symmetry_block_normalization():
         t = jnp.array([[0.0, -1.0], [-1.0, 0.0]])
         twisted = fermion_quadratic_word(t, twist=jnp.array([0.1, -0.2]))
         with pytest.raises(ValueError, match="Twisted"):
-            operator_sum_to_netket_terms(twisted)
-        with pytest.raises(ValueError, match="Twisted"):
             operator_sum_to_quspin_static(twisted)
 
         bos_op = boson_quadratic_word(t)
         with pytest.raises(ValueError, match="Unsupported OperatorWord"):
-            operator_sum_to_netket_terms(bos_op)
+            operator_sum_to_quspin_static(bos_op)
 
         mixed = fermion_quadratic_word(t) + local_spin_word(
             jnp.array([[0]]), jnp.array([[[[1.0, 0.0], [0.0, -1.0]]]]), jnp.array([1.0])
@@ -552,7 +412,7 @@ def test_validation_and_quspin_symmetry_block_normalization():
 
 
 # ---------------------------------------------------------------------------
-# 3. Clean ImportError instructions when optional packages are absent
+# Clean ImportError instructions when optional packages are absent
 # ---------------------------------------------------------------------------
 
 
@@ -572,18 +432,13 @@ def _block_import(monkeypatch, pkg_name: str) -> None:
 
 
 def test_missing_netket_raises_clear_install_hint(monkeypatch):
-    """Missing `netket` raises `ImportError` pointing to `uv pip install -e '.[ed]'`."""
+    """`plan` without `netket` raises `ImportError` pointing to `uv pip install -e '.[quspin]'`."""
     _block_import(monkeypatch, "netket")
-    H_hub = Hubbard(jnp.array([[0.0, -1.0], [-1.0, 0.0]]), 2.0)
-
-    for call in (
-        lambda: build_netket_hilbert(H_hub, n_particles=(1, 1)),
-        lambda: to_netket_operator(H_hub, n_particles=(1, 1)),
-        lambda: netket_lanczos_ground_state(H_hub, n_particles=(1, 1)),
-        lambda: NetKetEDBackend(2, 1, 1),
-    ):
-        with pytest.raises(ImportError, match=r"uv pip install -e '\.\[ed\]'"):
-            call()
+    with jax.enable_x64():
+        lattice = PeriodicLattice.chain(4)
+        H = EffectiveHubbardHamiltonian.from_hopping(lattice.hopping_matrix(), U=4.0)
+        with pytest.raises(ImportError, match=r"uv pip install -e '\.\[quspin\]'"):
+            plan(H, lattice=lattice, n_particles=(2, 2))
 
 
 def test_missing_quspin_raises_clear_install_hint(monkeypatch):
@@ -602,16 +457,12 @@ def test_missing_quspin_raises_clear_install_hint(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# 4. MatterBackend protocol conformance & mocked end-to-end backend tests
+# MatterBackend protocol conformance
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("backend_cls", [NetKetEDBackend, QuSpinEDBackend])
-def test_ed_backends_conform_to_matter_backend_protocol(backend_cls):
-    """Both `NetKetEDBackend` and `QuSpinEDBackend` satisfy `MatterBackend` runtime & signature contracts."""
-    stub = object.__new__(backend_cls)
-    assert isinstance(stub, MatterBackend)
-
+def test_ed_backend_conforms_to_matter_backend_protocol():
+    """`QuSpinEDBackend` has the method signatures of `MatterBackend`."""
     required_methods = (
         "solve_ground",
         "step_real_time",
@@ -622,257 +473,20 @@ def test_ed_backends_conform_to_matter_backend_protocol(backend_cls):
     )
     for name in required_methods:
         proto_sig = inspect.signature(getattr(MatterBackend, name))
-        impl_sig = inspect.signature(getattr(backend_cls, name))
+        impl_sig = inspect.signature(getattr(QuSpinEDBackend, name))
         assert list(impl_sig.parameters.keys()) == list(proto_sig.parameters.keys()), (
-            f"{backend_cls.__name__}.{name} signature mismatch: {impl_sig} vs {proto_sig}"
+            f"QuSpinEDBackend.{name} signature mismatch: {impl_sig} vs {proto_sig}"
         )
 
 
-def _install_fake_netket(monkeypatch, *, down_first: bool):
-    """Install a faithful in-memory fake `netket` module backed by `scipy.sparse` & `gaussianx.fock`."""
-    from scipy import sparse
-    from scipy.sparse import linalg as spla
-
-    class FakeSpinOrbitalFermions:
-        def __init__(self, n_orbitals, s=None, n_fermions=None, n_fermions_per_spin=None):
-            self.n_orbitals = int(n_orbitals)
-            self.spin = s
-            self.n_spin_subsectors = 1 if s is None else round(2 * s + 1)
-            self.size = self.n_orbitals * self.n_spin_subsectors
-            full_sp = fock.FermionFock(self.size)
-            occ = np.asarray(full_sp.occupations, dtype=np.int64)
-            if s is not None and n_fermions_per_spin is not None:
-                n0, n1 = int(n_fermions_per_spin[0]), int(n_fermions_per_spin[1])
-                mask = (np.sum(occ[:, : self.n_orbitals], axis=1) == n0) & (
-                    np.sum(occ[:, self.n_orbitals :], axis=1) == n1
-                )
-            elif n_fermions is not None:
-                mask = np.sum(occ, axis=1) == int(n_fermions)
-            else:
-                mask = np.ones((full_sp.dim,), dtype=bool)
-            self._full_indices = np.nonzero(mask)[0]
-            self._states = occ[mask].astype(np.float64)
-            self.n_states = int(self._states.shape[0])
-
-        def _get_index(self, site: int, sz: int) -> int:
-            if down_first:
-                block = 0 if sz == -1 else 1
-            else:
-                block = 1 if sz == -1 else 0
-            return block * self.n_orbitals + int(site)
-
-        def all_states(self):
-            return self._states.copy()
-
-    class FakeSpin:
-        def __init__(self, s=0.5, N=1, total_sz=None):
-            self.s = float(s)
-            self.N = int(N)
-            self.total_sz = total_sz
-            self.n_states = round(2 * self.s + 1) ** self.N
-
-    class FakeAbstractOperator:
-        pass
-
-    class FakeFermionOperator2nd(FakeAbstractOperator):
-        def __init__(self, hilbert, terms=None, weights=None, constant=0.0, cutoff=1e-10, dtype=None):
-            self.hilbert = hilbert
-            self.terms = list(terms or [])
-            self.weights = list(weights or [])
-            self.constant = constant
-            self.dtype = np.dtype(np.complex128 if dtype is None else dtype)
-            ir = NetKetOperatorIR(
-                kind="fermion",
-                n_modes=hilbert.size,
-                terms=tuple(zip(self.terms, self.weights, strict=True)),
-                constant=constant,
-                spinful=hilbert.spin is not None,
-            )
-            full_mat = _reconstruct_netket_fermion_dense(ir)
-            idx = hilbert._full_indices
-            sub = full_mat[np.ix_(idx, idx)]
-            if not np.issubdtype(self.dtype, np.complexfloating):
-                sub = np.real(sub)
-            self._mat = sub.astype(self.dtype, copy=False)
-
-        def to_sparse(self):
-            return sparse.csr_matrix(self._mat)
-
-    class FakeLocalOperator(FakeAbstractOperator):
-        def __init__(self, hilbert, operators=None, acting_on=None, constant=0.0, dtype=None):
-            self.hilbert = hilbert
-            self.dtype = np.dtype(np.complex128 if dtype is None else dtype)
-            ir = NetKetOperatorIR(
-                kind="spin",
-                n_modes=hilbert.N,
-                terms=tuple((tuple(s), np.asarray(m), 1.0) for s, m in zip(acting_on or [], operators or [], strict=True)),
-                constant=constant,
-                spin=hilbert.s,
-            )
-            dense = _reconstruct_netket_spin_dense(ir)
-            if not np.issubdtype(self.dtype, np.complexfloating):
-                dense = np.real(dense)
-            self._mat = dense.astype(self.dtype, copy=False)
-
-        def to_sparse(self):
-            return sparse.csr_matrix(self._mat)
-
-    def fake_full_ed(op, compute_eigenvectors=False):
-        w, v = np.linalg.eigh(op._mat)
-        return (w, v) if compute_eigenvectors else w
-
-    def fake_lanczos_ed(op, *, k=1, compute_eigenvectors=False, matrix_free=False, scipy_args=None):
-        del matrix_free
-        kw = {} if scipy_args is None else dict(scipy_args)
-        w, v = spla.eigsh(op.to_sparse(), k=k, which="SA", **kw)
-        order = np.argsort(w)
-        w, v = w[order], v[:, order]
-        return (w, v) if compute_eigenvectors else w
-
-    nk_mod = types.ModuleType("netket")
-    hilbert_mod = types.ModuleType("netket.hilbert")
-    hilbert_mod.SpinOrbitalFermions = FakeSpinOrbitalFermions
-    hilbert_mod.Spin = FakeSpin
-    op_mod = types.ModuleType("netket.operator")
-    op_mod.AbstractOperator = FakeAbstractOperator
-    op_mod.FermionOperator2nd = FakeFermionOperator2nd
-    op_mod.LocalOperator = FakeLocalOperator
-    exact_mod = types.ModuleType("netket.exact")
-    exact_mod.full_ed = fake_full_ed
-    exact_mod.lanczos_ed = fake_lanczos_ed
-    nk_mod.hilbert = hilbert_mod
-    nk_mod.operator = op_mod
-    nk_mod.exact = exact_mod
-
-    monkeypatch.setitem(sys.modules, "netket", nk_mod)
-    monkeypatch.setitem(sys.modules, "netket.hilbert", hilbert_mod)
-    monkeypatch.setitem(sys.modules, "netket.operator", op_mod)
-    monkeypatch.setitem(sys.modules, "netket.exact", exact_mod)
+# ---------------------------------------------------------------------------
+# Live integration tests (executed when quspin is installed)
+# ---------------------------------------------------------------------------
 
 
-def _install_fake_quspin(monkeypatch):
-    """Install a faithful in-memory fake `quspin` module backed by `scipy.sparse` & `gaussianx.fock`."""
-    from scipy.linalg import expm
-    from scipy.sparse import csr_matrix
-    from scipy.sparse.linalg import eigsh
-
-    class FakeSpinfulBasis:
-        def __init__(self, N, Nf=None, double_occupancy=True, **blocks):
-            self.N = int(N)
-            self.Nf = Nf
-            self.double_occupancy = double_occupancy
-            self.blocks = blocks
-            full_sp = fock.FermionFock(2 * self.N, spinful=True)
-            occ = np.asarray(full_sp.occupations, dtype=np.int64)
-            # In gaussianx: 0..N-1 is dn, N..2N-1 is up. QuSpin Nf = (N_up, N_dn).
-            if isinstance(Nf, tuple):
-                n_up, n_dn = int(Nf[0]), int(Nf[1])
-                mask = (np.sum(occ[:, : self.N], axis=1) == n_dn) & (
-                    np.sum(occ[:, self.N :], axis=1) == n_up
-                )
-            elif isinstance(Nf, list):
-                mask = np.zeros((full_sp.dim,), dtype=bool)
-                for n_up, n_dn in Nf:
-                    mask |= (np.sum(occ[:, : self.N], axis=1) == int(n_dn)) & (
-                        np.sum(occ[:, self.N :], axis=1) == int(n_up)
-                    )
-            else:
-                mask = np.ones((full_sp.dim,), dtype=bool)
-            self._full_indices = np.nonzero(mask)[0]
-            self.Ns = int(self._full_indices.shape[0])
-
-        def project_from(self, v, sparse=False):
-            del sparse
-            return np.asarray(v, dtype=np.complex128)
-
-    class FakeSpinlessBasis:
-        def __init__(self, N, Nf=None, **blocks):
-            self.N = int(N)
-            self.Nf = Nf
-            self.blocks = blocks
-            full_sp = fock.FermionFock(self.N, spinful=False)
-            occ = np.asarray(full_sp.occupations, dtype=np.int64)
-            mask = np.ones((full_sp.dim,), dtype=bool) if Nf is None else (np.sum(occ, axis=1) == int(Nf))
-            self._full_indices = np.nonzero(mask)[0]
-            self.Ns = int(self._full_indices.shape[0])
-
-    class FakeSpinBasis:
-        def __init__(self, N, S="1/2", pauli=True, Nup=None, **blocks):
-            self.N = int(N)
-            self.S = S
-            self.spin = float(int(S.split("/")[0]) / 2.0) if "/" in S else float(S)
-            self.pauli = bool(pauli)
-            self.Nup = Nup
-            self.blocks = blocks
-            self.Ns = round(2 * self.spin + 1) ** self.N
-
-    class FakeHamiltonian:
-        def __init__(self, static, dynamic, basis, dtype=np.float64, **kwargs):
-            del dynamic, kwargs
-            self.basis = basis
-            self.dtype = np.dtype(dtype)
-            self.Ns = int(basis.Ns)
-            if isinstance(basis, FakeSpinfulBasis):
-                spec = QuSpinOperatorSpec("fermion", basis.N, 2 * basis.N, True, None, False, static)
-                full_mat = _reconstruct_quspin_fermion_dense(spec)
-                idx = basis._full_indices
-                sub = full_mat[np.ix_(idx, idx)]
-            elif isinstance(basis, FakeSpinlessBasis):
-                spec = QuSpinOperatorSpec("fermion", basis.N, basis.N, False, None, False, static)
-                full_mat = _reconstruct_quspin_fermion_dense(spec)
-                idx = basis._full_indices
-                sub = full_mat[np.ix_(idx, idx)]
-            else:
-                spec = QuSpinOperatorSpec("spin", basis.N, basis.N, False, basis.spin, basis.pauli, static)
-                sub = _reconstruct_quspin_spin_dense(spec)
-            if not np.issubdtype(self.dtype, np.complexfloating):
-                sub = np.real(sub)
-            self._mat = sub.astype(self.dtype, copy=False)
-
-        def eigh(self):
-            return np.linalg.eigh(self._mat)
-
-        def eigsh(self, k=1, which="SA", **kwargs):
-            return eigsh(csr_matrix(self._mat), k=k, which=which, **kwargs)
-
-        def dot(self, v):
-            return self._mat @ np.asarray(v)
-
-        def expt_value(self, v):
-            v_arr = np.asarray(v)
-            return np.vdot(v_arr, self._mat @ v_arr)
-
-        def evolve(self, v0, t0, times):
-            dt = float(times) - float(t0)
-            return expm(-1.0j * dt * self._mat) @ np.asarray(v0, dtype=np.complex128)
-
-    class FakeExpOp:
-        def __init__(self, H, a=1.0):
-            self._mat = expm(complex(a) * H._mat)
-
-        def dot(self, v):
-            return self._mat @ np.asarray(v, dtype=np.complex128)
-
-    qs_mod = types.ModuleType("quspin")
-    basis_mod = types.ModuleType("quspin.basis")
-    basis_mod.spinful_fermion_basis_general = FakeSpinfulBasis
-    basis_mod.spinless_fermion_basis_general = FakeSpinlessBasis
-    basis_mod.spin_basis_general = FakeSpinBasis
-    ops_mod = types.ModuleType("quspin.operators")
-    ops_mod.hamiltonian = FakeHamiltonian
-    ops_mod.exp_op = FakeExpOp
-    qs_mod.basis = basis_mod
-    qs_mod.operators = ops_mod
-
-    monkeypatch.setitem(sys.modules, "quspin", qs_mod)
-    monkeypatch.setitem(sys.modules, "quspin.basis", basis_mod)
-    monkeypatch.setitem(sys.modules, "quspin.operators", ops_mod)
-
-
-@pytest.mark.parametrize("down_first", [True, False])
-def test_netket_ed_backend_matches_exact_matter_backend_via_mock(monkeypatch, down_first):
-    """`NetKetEDBackend` matches `ExactMatterBackend` on ground state, moments, real time, dC/dt, and pairing."""
-    _install_fake_netket(monkeypatch, down_first=down_first)
+@pytest.mark.skipif(not has_quspin(), reason="optional quspin extra not installed")
+def test_live_quspin_backend_matches_fock():
+    """`QuSpinEDBackend` matches `gaussianx.fock` on the ground state, its densities, a real-time step and dC/dt."""
     with jax.enable_x64():
         L = 3
         lat = PeriodicLattice.chain(L)
@@ -886,138 +500,95 @@ def test_netket_ed_backend_matches_exact_matter_backend_via_mock(monkeypatch, do
             V_nn=jnp.array([[0.3, -0.4, 0.15], [-0.4, 0.2, -0.25], [0.15, -0.25, 0.1]]),
             const_shift=jnp.asarray(-0.75),
         )
-        # Asymmetric electron counts (n_dn=1, n_up=2) explicitly verify spin-block ordering!
-        ref_be = ExactMatterBackend.from_sector(L, 1, 2)
-        nk_be = NetKetEDBackend(L, 1, 2, config=NetKetEDConfig(tol=1e-13))
-        assert isinstance(nk_be, MatterBackend)
-
-        st_ref, mom_ref = ref_be.solve_ground(H_eff, tol=1e-13)
-        st_nk, mom_nk = nk_be.solve_ground(H_eff, tol=1e-13)
-
-        np.testing.assert_allclose(mom_nk.energy, mom_ref.energy, atol=1e-11)
-        np.testing.assert_allclose(mom_nk.density, mom_ref.density, atol=1e-11)
-        np.testing.assert_allclose(mom_nk.one_rdm_dn, mom_ref.one_rdm_dn, atol=1e-11)
-        np.testing.assert_allclose(mom_nk.one_rdm_up, mom_ref.one_rdm_up, atol=1e-11)
-        np.testing.assert_allclose(mom_nk.nn_dd, mom_ref.nn_dd, atol=1e-11)
-        np.testing.assert_allclose(mom_nk.nn_uu, mom_ref.nn_uu, atol=1e-11)
-        np.testing.assert_allclose(mom_nk.nn_du, mom_ref.nn_du, atol=1e-11)
-
-        bonds = [(0, 1), (1, 2), (0, 2)]
-        p_ref = ref_be.pair_correlations(st_ref, bonds=bonds)
-        p_nk = nk_be.pair_correlations(st_nk, bonds=bonds)
-        np.testing.assert_allclose(p_nk.P_s_ij, p_ref.P_s_ij, atol=1e-11)
-        np.testing.assert_allclose(p_nk.P_bond, p_ref.P_bond, atol=1e-11)
-
-        # Quench with shifted potential and verify real-time step + dC/dt!
-        H_quench = EffectiveHubbardHamiltonian(
-            t_mat=t_mat,
-            U=H_eff.U,
-            h_n=jnp.array([-0.5, 0.4, 0.1]),
-            V_nn=H_eff.V_nn,
-            const_shift=H_eff.const_shift,
-        )
-        st_ref_t, mom_ref_t = ref_be.step_real_time(st_ref, H_quench, dt=0.35)
-        st_nk_t, mom_nk_t = nk_be.step_real_time(st_nk, H_quench, dt=0.35)
-        np.testing.assert_allclose(mom_nk_t.energy, mom_ref_t.energy, atol=1e-11)
-        np.testing.assert_allclose(mom_nk_t.density, mom_ref_t.density, atol=1e-11)
-        np.testing.assert_allclose(mom_nk_t.one_rdm_dn, mom_ref_t.one_rdm_dn, atol=1e-11)
-        np.testing.assert_allclose(mom_nk_t.one_rdm_up, mom_ref_t.one_rdm_up, atol=1e-11)
-
-        dC_ref = ref_be.density_density_time_derivative(st_ref_t, H_quench)
-        dC_nk = nk_be.density_density_time_derivative(st_nk_t, H_quench)
-        np.testing.assert_allclose(dC_nk, dC_ref, atol=1e-11)
-
-        # Also test netket_lanczos_ground_state on a SpinHamiltonian
-        H_tfim = SpinHamiltonian.tfim_chain(4, J=1.0, g=0.8)
-        e0_ref, _ = fock.ground_state(fock.compile_operator(H_tfim, fock.SpinFock(4)))
-        e0_nk, _ = netket_lanczos_ground_state(H_tfim)
-        np.testing.assert_allclose(e0_nk, e0_ref, atol=1e-11)
-
-
-def test_quspin_ed_backend_matches_exact_matter_backend_via_mock(monkeypatch):
-    """`QuSpinEDBackend` matches `ExactMatterBackend` on ground state, moments, real time, dC/dt, and pairing."""
-    _install_fake_quspin(monkeypatch)
-    with jax.enable_x64():
-        L = 3
-        lat = PeriodicLattice.chain(L)
-        t_mat = lat.hopping_matrix(t=1.0, A_vec=jnp.array([0.23])) + jnp.diag(
-            jnp.array([-0.2, 0.15, 0.05])
-        )
-        H_eff = EffectiveHubbardHamiltonian(
-            t_mat=t_mat,
-            U=jnp.array([2.5, 1.8, 3.0]),
-            h_n=jnp.array([0.1, -0.3, 0.2]),
-            V_nn=jnp.array([[0.3, -0.4, 0.15], [-0.4, 0.2, -0.25], [0.15, -0.25, 0.1]]),
-            const_shift=jnp.asarray(-0.75),
-        )
-        # Asymmetric electron counts (n_dn=1, n_up=2) explicitly verify Nf=(n_up, n_dn) translation!
-        ref_be = ExactMatterBackend.from_sector(L, 1, 2)
+        H_quench = copy.replace(H_eff, h_n=jnp.array([-0.5, 0.4, 0.1]))
+        # Asymmetric electron counts (n_dn=1, n_up=2) check the order of the spin blocks
+        space = SpinSectorSpace.create(L, 1, 2)
         qs_be = QuSpinEDBackend(L, 1, 2, config=QuSpinEDConfig(dense_threshold=4, tol=1e-13))
         assert isinstance(qs_be, MatterBackend)
-        assert qs_be.basis.Nf == (2, 1)
 
-        st_ref, mom_ref = ref_be.solve_ground(H_eff, tol=1e-13)
+        def densities(psi):
+            p = np.abs(np.asarray(psi).reshape(space.shape)) ** 2
+            od, ou = np.asarray(space.occ_dn), np.asarray(space.occ_up)
+            p_dn, p_up = p.sum(axis=1), p.sum(axis=0)
+            return p_dn @ od + p_up @ ou, ((od * p_dn[:, None]).T @ od, (ou * p_up[:, None]).T @ ou, od.T @ p @ ou)
+
+        def overlap(state, psi):
+            ref = qs_be.sector_state(np.asarray(psi).reshape(space.shape), space.occ_dn, space.occ_up).psi
+            return abs(np.vdot(ref, state.psi)) / (np.linalg.norm(ref) * np.linalg.norm(state.psi))
+
+        e_fock, psi_fock = fock.ground_state(fock.compile_operator(H_eff, space))
         st_qs, mom_qs = qs_be.solve_ground(H_eff, tol=1e-13)
+        np.testing.assert_allclose(mom_qs.energy, e_fock, atol=1e-11)
+        np.testing.assert_allclose(overlap(st_qs, psi_fock), 1.0, atol=1e-10)
+        n_ref, nn_ref = densities(psi_fock)
+        np.testing.assert_allclose(mom_qs.density, n_ref, atol=1e-10)
+        for got, ref in zip((mom_qs.nn_dd, mom_qs.nn_uu, mom_qs.nn_du), nn_ref, strict=True):
+            np.testing.assert_allclose(got, ref, atol=1e-10)
 
-        np.testing.assert_allclose(mom_qs.energy, mom_ref.energy, atol=1e-11)
-        np.testing.assert_allclose(mom_qs.density, mom_ref.density, atol=1e-11)
-        np.testing.assert_allclose(mom_qs.one_rdm_dn, mom_ref.one_rdm_dn, atol=1e-11)
-        np.testing.assert_allclose(mom_qs.one_rdm_up, mom_ref.one_rdm_up, atol=1e-11)
-        np.testing.assert_allclose(mom_qs.nn_dd, mom_ref.nn_dd, atol=1e-11)
-        np.testing.assert_allclose(mom_qs.nn_uu, mom_ref.nn_uu, atol=1e-11)
-        np.testing.assert_allclose(mom_qs.nn_du, mom_ref.nn_du, atol=1e-11)
+        # Align the global phase, then quench
+        st_ref = qs_be.sector_state(np.asarray(psi_fock).reshape(space.shape), space.occ_dn, space.occ_up)
+        H_q = fock.compile_operator(H_quench, space)
+        psi_t = fock.expm_step(H_q, psi_fock, 0.35)
+        st_qs_t, mom_qs_t = qs_be.step_real_time(st_ref, H_quench, dt=0.35)
+        np.testing.assert_allclose(overlap(st_qs_t, psi_t), 1.0, atol=1e-10)
+        np.testing.assert_allclose(mom_qs_t.density, densities(psi_t)[0], atol=1e-10)
 
-        bonds = [(0, 1), (1, 2), (0, 2)]
-        p_ref = ref_be.pair_correlations(st_ref, bonds=bonds)
-        p_qs = qs_be.pair_correlations(st_qs, bonds=bonds)
-        np.testing.assert_allclose(p_qs.P_s_ij, p_ref.P_s_ij, atol=1e-11)
-        np.testing.assert_allclose(p_qs.P_bond, p_ref.P_bond, atol=1e-11)
+        # dC/dt against a central difference of the spin-summed <n_i n_j> along the quench
+        def nn(psi):
+            n_dd, n_uu, n_du = densities(psi)[1]
+            return n_dd + n_uu + n_du + n_du.T
 
-        H_quench = EffectiveHubbardHamiltonian(
-            t_mat=t_mat,
-            U=H_eff.U,
-            h_n=jnp.array([-0.5, 0.4, 0.1]),
-            V_nn=H_eff.V_nn,
-            const_shift=H_eff.const_shift,
-        )
-        st_ref_t, mom_ref_t = ref_be.step_real_time(st_ref, H_quench, dt=0.35)
-        st_qs_t, mom_qs_t = qs_be.step_real_time(st_qs, H_quench, dt=0.35)
-        np.testing.assert_allclose(mom_qs_t.energy, mom_ref_t.energy, atol=1e-11)
-        np.testing.assert_allclose(mom_qs_t.density, mom_ref_t.density, atol=1e-11)
-        np.testing.assert_allclose(mom_qs_t.one_rdm_dn, mom_ref_t.one_rdm_dn, atol=1e-11)
-        np.testing.assert_allclose(mom_qs_t.one_rdm_up, mom_ref_t.one_rdm_up, atol=1e-11)
-
-        dC_ref = ref_be.density_density_time_derivative(st_ref_t, H_quench)
-        dC_qs = qs_be.density_density_time_derivative(st_qs_t, H_quench)
-        np.testing.assert_allclose(dC_qs, dC_ref, atol=1e-11)
-
-        # Also test quspin_ground_state on a SpinHamiltonian with kblock/pblock/zblock passed
-        H_tfim = SpinHamiltonian.tfim_chain(4, J=1.0, g=0.8)
-        e0_ref, _ = fock.ground_state(fock.compile_operator(H_tfim, fock.SpinFock(4)))
-        e0_qs, _ = quspin_ground_state(H_tfim, kblock=0, pblock=1, zblock=1)
-        np.testing.assert_allclose(e0_qs, e0_ref, atol=1e-11)
+        h = 1e-4
+        dC_ref = (nn(fock.expm_step(H_q, psi_t, h)) - nn(fock.expm_step(H_q, psi_t, -h))) / (2 * h)
+        np.testing.assert_allclose(qs_be.density_density_time_derivative(st_qs_t, H_quench), dC_ref, atol=1e-7)
 
 
-# ---------------------------------------------------------------------------
-# 5. Live optional integration tests (executed when netket / quspin installed)
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.skipif(not has_netket(), reason="optional netket extra not installed")
-def test_live_netket_hubbard_and_spin_match_fock():
-    """Live NetKet integration test matching `gaussianx.fock` to < 1e-10."""
+@pytest.mark.skipif(not has_quspin(), reason="optional quspin extra not installed")
+def test_symmetry_sectors_reproduce_the_full_space():
+    """The sectors cover the full space, and the lowest one, here a triplet odd under inversion, has its ground state."""
     with jax.enable_x64():
-        H_hub = Hubbard(PeriodicLattice.chain(4).hopping_matrix(t=1.0), U=3.0)
-        e_ref, _ = fock.ground_state(
-            fock.compile_operator(H_hub, fock.FermionFock(8, (2, 2)))
+        N, n = 6, 2
+        lat = PeriodicLattice.chain(N)
+        q = np.asarray(lat.q_grid)[:, 0]
+        wave = np.exp(1j * np.outer(q, lat.coords[:, 0]))
+        V = jnp.asarray(np.real(wave.conj().T @ np.diag(1.1 * np.cos(q) - 1.1) @ wave) / N)
+        H = EffectiveHubbardHamiltonian(
+            t_mat=lat.hopping_matrix(1.0), U=jnp.asarray(5.0), h_n=jnp.full(N, -0.3), V_nn=V, const_shift=jnp.asarray(1.7)
         )
-        e_nk, _ = netket_lanczos_ground_state(H_hub, n_particles=(2, 2))
-        np.testing.assert_allclose(e_nk, e_ref, atol=1e-10)
+        sectors = plan(H, lattice=lat, n_particles=(n, n))
+        by_sector = QuSpinEDBackend(N, n, n, sectors=sectors)
+        full = QuSpinEDBackend(N, n, n)
 
-        H_tfim = SpinHamiltonian.tfim_chain(4, J=1.0, g=0.9)
-        e_s_ref, _ = fock.ground_state(fock.compile_operator(H_tfim, fock.SpinFock(4)))
-        e_s_nk, _ = netket_lanczos_ground_state(H_tfim)
-        np.testing.assert_allclose(e_s_nk, e_s_ref, atol=1e-10)
+        def spectrum(backend, sector):
+            operator, coefficients = backend.sector_operators(sector).hamiltonian(H)
+            return np.repeat(np.linalg.eigvalsh(operator.toarray(coefficients)), sector.multiplicity)
+
+        union = np.sort(np.concatenate([spectrum(by_sector, s) for s in sectors]))
+        np.testing.assert_allclose(union, spectrum(full, full.sectors[0]), atol=1e-11)
+        np.testing.assert_allclose(by_sector.lowest_levels(H), union[:2] + float(H.const_shift), atol=1e-10)
+        # two electrons of one spin and one of the other: the ground states at k and -k are degenerate
+        for sectors_3 in (None, plan(H, lattice=lat, n_particles=(1, 2))):
+            e0, e1 = QuSpinEDBackend(N, 1, 2, sectors=sectors_3).lowest_levels(H)
+            np.testing.assert_allclose(e0, e1, atol=1e-10)
+
+        state, mom = by_sector.solve_ground(H)
+        state_full, mom_full = full.solve_ground(H)
+        assert state.sector.name == "k=(0)pi p=- S odd" and not state.degenerate
+        assert by_sector.total_spin(state) == full.total_spin(state_full) == 1.0
+        assert len(state.energies) == len(sectors)
+        np.testing.assert_allclose(mom.energy, mom_full.energy, atol=1e-11)
+        hops = np.asarray(H.t_mat) != 0  # kinetic energy
+        np.testing.assert_allclose(np.asarray(mom.one_rdm)[hops], np.asarray(mom_full.one_rdm)[hops], atol=1e-10)
+        for a, b in ((mom.density_density, mom_full.density_density), (mom.spin_spin, mom_full.spin_spin)):
+            np.testing.assert_allclose(lat.real_to_momentum_corr(a), lat.real_to_momentum_corr(b), atol=1e-10)
+        bonds = [(i, (i + 1) % N) for i in range(N)]
+        for a, b in zip(
+            by_sector.pair_correlations(state, bonds), full.pair_correlations(state_full, bonds), strict=True
+        ):
+            np.testing.assert_allclose(a, b, atol=1e-10)
+
+        with pytest.raises(ValueError, match="symmetry that the hopping lacks"):
+            by_sector.solve_ground(copy.replace(H, t_mat=lat.hopping_matrix(1.0, A_vec=jnp.array([0.2]))))
 
 
 @pytest.mark.skipif(not has_quspin(), reason="optional quspin extra not installed")
@@ -1028,10 +599,45 @@ def test_live_quspin_hubbard_and_spin_match_fock():
         e_ref, _ = fock.ground_state(
             fock.compile_operator(H_hub, fock.FermionFock(8, (2, 2)))
         )
-        e_qs, _ = quspin_ground_state(H_hub, n_particles=(2, 2), kblock=0)
-        np.testing.assert_allclose(e_qs, e_ref, atol=1e-10)
+        # The half-filled four-site ring is an open shell: its ground state has momentum pi (kblock=2).
+        sectors = [quspin_ground_state(H_hub, n_particles=(2, 2), kblock=k)[0] for k in range(4)]
+        assert int(np.argmin(sectors)) == 2
+        np.testing.assert_allclose(sectors[2], e_ref, atol=1e-10)
 
         H_tfim = SpinHamiltonian.tfim_chain(4, J=1.0, g=0.9)
         e_s_ref, _ = fock.ground_state(fock.compile_operator(H_tfim, fock.SpinFock(4)))
         e_s_qs, _ = quspin_ground_state(H_tfim, kblock=0, pblock=1, zblock=1)
         np.testing.assert_allclose(e_s_qs, e_s_ref, atol=1e-10)
+    with jax.enable_x64(False):  # the result does not pass through single precision
+        np.testing.assert_allclose(quspin_ground_state(H_tfim)[0], e_s_ref, atol=1e-10)
+
+
+def test_sector_state_keeps_the_energy_of_an_exact_ket():
+    """Reordering into the QuSpin basis keeps every relative sign: all-to-all complex hopping gives the same energy."""
+    pytest.importorskip("quspin")
+    from gaussianx.ed import QuSpinEDBackend
+    from gaussianx.vqs import EffectiveHubbardHamiltonian, SpinSectorSpace
+
+    rng = np.random.default_rng(3)
+    for n, n_dn, n_up in [(4, 2, 1), (5, 3, 2), (6, 3, 3)]:
+        a = rng.normal(size=(n, n)) + 1j * rng.normal(size=(n, n))
+        v = rng.normal(size=(n, n))
+        v = v + v.T - 2 * np.diag(np.diag(v))
+        H = EffectiveHubbardHamiltonian(
+            t_mat=jnp.asarray(a + a.conj().T),
+            U=jnp.asarray(2.3),
+            h_n=jnp.asarray(rng.normal(size=n)),
+            V_nn=jnp.asarray(v),
+            const_shift=jnp.asarray(0.0),
+        )
+        space = SpinSectorSpace.create(n, n_dn, n_up)
+        psi = rng.normal(size=space.shape) + 1j * rng.normal(size=space.shape)
+        psi /= np.linalg.norm(psi)
+        H_psi = space.hubbard_holstein_matvec(H.t_mat, U=H.U, h_n=H.h_n, V_nn=H.V_nn)(jnp.asarray(psi))
+        backend = QuSpinEDBackend(n, n_dn, n_up)
+        state = backend.sector_state(psi, space.occ_dn, space.occ_up)
+        np.testing.assert_allclose(backend.expect_operator(state, H), np.vdot(psi, H_psi).real, atol=1e-12)
+
+    small = SpinSectorSpace.create(4, 2, 1)
+    with pytest.raises(ValueError, match="do not span"):
+        QuSpinEDBackend(4, 2, 1).sector_state(np.ones((2, 4)), small.occ_dn[:2], small.occ_up)

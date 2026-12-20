@@ -19,12 +19,10 @@ from gaussianx import plotting
 from gaussianx.models.ngsed import (
     PeriodicLattice,
     exact_hubbard_holstein_ed,
-    ngsed_observables,
-    solve_ngsed_ground,
 )
 from gaussianx.experiment import read_rows, write_rows
 
-from clusters import CLUSTERS
+from clusters import CLUSTERS, ngsed_observables, run_ngsed_ground, solve_ngsed_ground
 
 OUT_DIR = Path(__file__).resolve().parent
 
@@ -114,7 +112,7 @@ def compute_all(primary_name: str = "tilted_8", *, include_10site: bool = True) 
     g_conv = math.sqrt(lam_conv * om_conv)
 
     for u_val in (0.0, 5.0, 10.0):
-        st_c, hist_c = solve_ngsed_ground(
+        run = run_ngsed_ground(
             lat_main,
             n_half,
             n_half,
@@ -125,8 +123,8 @@ def compute_all(primary_name: str = "tilted_8", *, include_10site: bool = True) 
             multi_start=False,
             max_iter=50,
             tol=1e-13,
-            return_history=True,
         )
+        hist_c = run.aux["history"]
         e_star = hist_c[-1]
         for k, e_k in enumerate(hist_c):
             rows.append(
@@ -230,7 +228,7 @@ def compute_all(primary_name: str = "tilted_8", *, include_10site: bool = True) 
             for lam_f in lam_10:
                 g_val = math.sqrt(lam_f * om)
                 st10 = solve_ngsed_ground(
-                    lat10, 5, 5, U=0.0, omega=om, g=g_val, lanczos_m=32, multi_start=True
+                    lat10, 5, 5, U=0.0, omega=om, g=g_val, multi_start=True
                 )
                 obs10 = ngsed_observables(lat10, st10, U=0.0, omega=om, g=g_val)
                 rows.append(
@@ -444,7 +442,7 @@ def plot_figure(rows: list[dict], out_pdf: Path) -> None:
         ax_d.set_ylim(-0.03, 1.05)
         ax_d.legend(loc="lower right", fontsize=7.0, ncol=2, columnspacing=0.8)
 
-        plotting.savepdf(fig, out_pdf)
+        plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
 

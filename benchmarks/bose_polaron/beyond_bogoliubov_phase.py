@@ -1,13 +1,13 @@
 """Reproduce arXiv:2306.09075 Figs. 9–12: Beyond-Bogoliubov analytical Landau phase diagram.
 
-Saves cached NPZ (`fig_2306_9_12_landau.npz`) and CSV (`fig4_beyond_bogoliubov.csv`),
+Saves cached NetCDF (`fig_2306_9_12_landau.nc`) and CSV (`fig4_beyond_bogoliubov.csv`),
 and renders strict 1-to-1 standalone PDFs matching the published subplot layouts:
   - fig_2306_9_landau_noU.pdf
   - fig_2306_10_landau_U.pdf
   - fig_2306_11_phasediag.pdf
   - fig_2306_12_massdiag.pdf
 
-Pass `--plot-only` to re-render all four PDFs instantly from the cached NPZ.
+Pass `--plot-only` to re-render all four PDFs instantly from the cached file.
 """
 
 from __future__ import annotations
@@ -25,10 +25,34 @@ from matplotlib.gridspec import GridSpec
 import numpy as np
 
 from gaussianx import plotting
+from gaussianx.experiment import read_arrays, write_arrays
 from gaussianx.models import bose_polaron as bp
 
 OUT = Path(__file__).resolve().parent
-CACHE_NPZ = OUT / "fig_2306_9_12_landau.npz"
+CACHE = OUT / "fig_2306_9_12_landau.nc"
+# Dimension names of the cached arrays; "x_10" indexes the points of each panel's own grid
+# `xs_10`. Arrays left out are scalars.
+DIMS = {
+    "x_9": ("x_9",),
+    "a_list_9": ("a_list_9",),
+    "E_coh_9": ("a_list_9", "x_9"),
+    "E_g_9": ("a_list_9", "x_9"),
+    "a_list_10": ("a_list_10",),
+    "ab_vals_10": ("ab_vals_10",),
+    "xmax_10": ("ab_vals_10",),
+    "xs_10": ("ab_vals_10", "x_10"),
+    "E_10": ("ab_vals_10", "a_list_10", "x_10"),
+    "ab_grid_11": ("ab_grid_11",),
+    "inva_grid_11": ("inva_grid_11",),
+    "E_map_11": ("inva_grid_11", "ab_grid_11"),
+    "inv_a_1st": ("ab_grid_11",),
+    "inv_a_inst": ("ab_grid_11",),
+    "inv_a_minus_11": ("ab_grid_11",),
+    "mass_grid": ("mass_grid",),
+    "ab_grid_12": ("ab_grid_12",),
+    "inva_c_map": ("mass_grid", "ab_grid_12"),
+    "ab_crit_boundary": ("mass_grid",),
+}
 
 
 def compute_all() -> dict[str, np.ndarray]:
@@ -83,6 +107,8 @@ def compute_all() -> dict[str, np.ndarray]:
             xs_10[p_idx] = xs
             n_plotted = 0
             for k_idx, aeff in enumerate(a_list_10):
+                # Outside the model (a_eff <= a_eff,-(U)): left as NaN and not drawn.
+                # This omits 6 of 19 curves at a_B/L_U = 0.7 and 2 of 19 at 0.9.
                 if np.isfinite(a_m) and a_m < 0.0 and aeff <= a_m + 0.05:
                     continue
                 E_10[p_idx, k_idx] = np.asarray(mod.energy(jnp.asarray(xs), float(aeff), n0_10)) * scale_9
@@ -218,8 +244,8 @@ def compute_all() -> dict[str, np.ndarray]:
         "inva_c_map": inva_c_map,
         "ab_crit_boundary": ab_crit_boundary,
     }
-    np.savez(CACHE_NPZ, **data)
-    print(f"Computed and cached {CACHE_NPZ.name} in {time.perf_counter() - t0:.2f} s.")
+    write_arrays(CACHE, data, DIMS)
+    print(f"Computed and cached {CACHE.name} in {time.perf_counter() - t0:.2f} s.")
     return data
 
 
@@ -250,7 +276,7 @@ def render_standalone_figs(data: dict[str, np.ndarray]) -> None:
             fontsize=9.0,
             frameon=False,
         )
-        plotting.savepdf(fig9, OUT / "fig_2306_9_landau_noU.pdf")
+        plotting.savefig(fig9, OUT / "fig_2306_9_landau_noU.pdf")
         plt.close(fig9)
 
         # ------------------------------------------------------------------
@@ -282,6 +308,7 @@ def render_standalone_figs(data: dict[str, np.ndarray]) -> None:
         cb10.set_label(r"$a_{\mathrm{eff}}\sigma_g^{-1/2}$", fontsize=10, labelpad=5)
         cb10.ax.tick_params(labelsize=8.5, length=3.5)
 
+        # Panel titles copied from the published figure; the landscapes are not classified here.
         titles_10 = ["1st order transition", "critical point", "crossover"]
         pan_10 = ["a)", "b)", "c)"]
         axes10 = []
@@ -304,7 +331,7 @@ def render_standalone_figs(data: dict[str, np.ndarray]) -> None:
                 ax.set_ylabel(r"$E\,\mu_r n_0^{-2/3}$", fontsize=10)
             else:
                 plt.setp(ax.get_yticklabels(), visible=False)
-        plotting.savepdf(fig10, OUT / "fig_2306_10_landau_U.pdf")
+        plotting.savefig(fig10, OUT / "fig_2306_10_landau_U.pdf")
         plt.close(fig10)
 
         # ------------------------------------------------------------------
@@ -346,7 +373,7 @@ def render_standalone_figs(data: dict[str, np.ndarray]) -> None:
         ax11.set_ylabel(r"$\sigma_g^{1/2} a_{\mathrm{eff}}^{-1}$", fontsize=10)
         cbar11 = fig11.colorbar(pcm11, ax=ax11, pad=0.03, aspect=22)
         cbar11.set_label(r"Energy ($M^{-1}\sigma_g^{-1}$)", fontsize=9.5)
-        plotting.savepdf(fig11, OUT / "fig_2306_11_phasediag.pdf")
+        plotting.savefig(fig11, OUT / "fig_2306_11_phasediag.pdf")
         plt.close(fig11)
 
         # ------------------------------------------------------------------
@@ -384,13 +411,13 @@ def render_standalone_figs(data: dict[str, np.ndarray]) -> None:
         cbar12 = fig12.colorbar(pcm12, ax=ax12, pad=0.03, aspect=22)
         cbar12.set_ticks([-0.10, -0.05])
         cbar12.ax.set_xlabel(r"$\sigma_g^{1/2}/a_c$", fontsize=9.8, labelpad=6)
-        plotting.savepdf(fig12, OUT / "fig_2306_12_massdiag.pdf")
+        plotting.savefig(fig12, OUT / "fig_2306_12_massdiag.pdf")
         plt.close(fig12)
 
 
 def main() -> None:
-    if "--plot-only" in sys.argv and CACHE_NPZ.exists():
-        data = dict(np.load(CACHE_NPZ))
+    if "--plot-only" in sys.argv and CACHE.exists():
+        data = read_arrays(CACHE, as_dict=True)
     else:
         data = compute_all()
     render_standalone_figs(data)

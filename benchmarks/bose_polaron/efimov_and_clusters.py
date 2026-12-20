@@ -76,12 +76,6 @@ def main() -> None:
             for r in table_rows:
                 writer.writerow({k: r[k] for k in writer.fieldnames})
 
-        # Smooth curve a_-(M/m) for visual guide in Panel (a):
-        ratios_curve = np.geomspace(0.03, 0.90, 35)
-        a_minus_curve = np.array(
-            [bp.efimov_trimer_threshold(float(r), grid_stm, l_max=None)["a_minus_Lambda"] for r in ratios_curve]
-        )
-
         # ------------------------------------------------------------------
         # 2. Figs. 2 & 3: Vacuum fixed-<N> clusters for Li-Cs (M/m = 6/133)
         # ------------------------------------------------------------------
@@ -109,10 +103,10 @@ def main() -> None:
         xi_m7_list: list[np.ndarray | None] = [None] * N_grid.size
         for j in range(N_grid.size - 1, -1, -1):
             res = bp.solve_vacuum_cluster(
-                M_over_m, -7.0, float(N_grid[j]), grid_cl, l_max=6, max_iter=220, tol=1e-6, init_xi=seed_at_m7
+                M_over_m, -7.0, float(N_grid[j]), grid_cl, l_max=6, tol=1e-6, init_xi=seed_at_m7
             )
-            seed_at_m7 = res["xi"]
-            xi_m7_list[j] = res["xi"]
+            seed_at_m7 = res.value
+            xi_m7_list[j] = res.value
 
         a_c_vals = np.full(N_grid.size, np.nan, dtype=np.float64)
         for j, N_val in enumerate(N_grid):
@@ -121,15 +115,15 @@ def main() -> None:
             last_bound_xi = xi_cur
             for i, a_val in enumerate(a_grid):
                 res = bp.solve_vacuum_cluster(
-                    M_over_m, float(a_val), float(N_val), grid_cl, l_max=6, max_iter=160, tol=1e-6, init_xi=xi_cur
+                    M_over_m, float(a_val), float(N_val), grid_cl, l_max=6, tol=1e-6, init_xi=xi_cur
                 )
-                if res["bound"]:
-                    E_per_N_map[i, j] = res["E_per_N_in_invM"]
-                    R_map[i, j] = res["R"]
+                if res.aux["bound"]:
+                    E_per_N_map[i, j] = res.aux["E_per_N_in_invM"]
+                    R_map[i, j] = res.aux["R"]
                     bound_map[i, j] = True
-                    xi_cur = res["xi"]
+                    xi_cur = res.value
                     last_bound_idx = i
-                    last_bound_xi = res["xi"]
+                    last_bound_xi = res.value
                 else:
                     E_per_N_map[i, j] = 0.0
                     bound_map[i, j] = False
@@ -139,24 +133,20 @@ def main() -> None:
                         "panel": "fig2_3_grid",
                         "N": float(N_val),
                         "a_Lambda": float(a_val),
-                        "E_per_N_invM": res["E_per_N_in_invM"],
-                        "R_Lambda": res["R"],
-                        "E_kin_bos_over_abs_Eint": res["E_kin_bos"] / abs(res["E_int"]),
-                        "E_kin_imp_over_abs_Eint": res["E_kin_imp"] / abs(res["E_int"]),
+                        "E_per_N_invM": res.aux["E_per_N_in_invM"],
+                        "R_Lambda": res.aux["R"],
+                        "E_kin_bos_over_abs_Eint": res.aux["E_kin_bos"] / abs(res.aux["E_int"]),
+                        "E_kin_imp_over_abs_Eint": res.aux["E_kin_imp"] / abs(res.aux["E_int"]),
                         "bound": True,
                     }
                 )
-            # Refine a_c(N) cleanly between last_bound_a and next grid point (only ~7 bisection steps!)
-            a_lo = float(a_grid[last_bound_idx])
-            a_hi = float(a_grid[last_bound_idx + 1]) if (last_bound_idx + 1 < a_grid.size) else -0.15
+            # Refine a_c(N) from the last bound grid point.
             a_c_j, _ = bp.vacuum_cluster_critical_a(
                 M_over_m,
                 float(N_val),
                 grid_cl,
                 l_max=6,
-                a_lo=a_lo,
-                a_hi=a_hi,
-                tol=8e-3,
+                a_lo=float(a_grid[last_bound_idx]),
                 init_xi=last_bound_xi,
             )
             a_c_vals[j] = a_c_j
@@ -184,20 +174,20 @@ def main() -> None:
         xi_seed_8 = None
         for N_val in reversed(N_fig4):
             res0 = bp.solve_vacuum_cluster(
-                M_over_m, -8.0, N_val, grid_cl, l_max=6, max_iter=200, tol=1e-6, init_xi=xi_seed_8
+                M_over_m, -8.0, N_val, grid_cl, l_max=6, tol=1e-6, init_xi=xi_seed_8
             )
-            xi_seed_8 = res0["xi"]
+            xi_seed_8 = res0.value
             a_ok, r_bos, r_imp = [], [], []
-            xi_cur = res0["xi"]
+            xi_cur = res0.value
             for a_val in a_fig4:
                 res = bp.solve_vacuum_cluster(
-                    M_over_m, float(a_val), N_val, grid_cl, l_max=6, max_iter=150, tol=1e-6, init_xi=xi_cur
+                    M_over_m, float(a_val), N_val, grid_cl, l_max=6, tol=1e-6, init_xi=xi_cur
                 )
-                if not res["bound"]:
+                if not res.aux["bound"]:
                     break
-                xi_cur = res["xi"]
-                rb = res["E_kin_bos"] / abs(res["E_int"])
-                ri = res["E_kin_imp"] / abs(res["E_int"])
+                xi_cur = res.value
+                rb = res.aux["E_kin_bos"] / abs(res.aux["E_int"])
+                ri = res.aux["E_kin_imp"] / abs(res.aux["E_int"])
                 a_ok.append(float(a_val))
                 r_bos.append(rb)
                 r_imp.append(ri)
@@ -206,8 +196,8 @@ def main() -> None:
                         "panel": "fig4_energy_ratio",
                         "N": float(N_val),
                         "a_Lambda": float(a_val),
-                        "E_per_N_invM": res["E_per_N_in_invM"],
-                        "R_Lambda": res["R"],
+                        "E_per_N_invM": res.aux["E_per_N_in_invM"],
+                        "R_Lambda": res.aux["R"],
                         "E_kin_bos_over_abs_Eint": rb,
                         "E_kin_imp_over_abs_Eint": ri,
                         "bound": True,
@@ -307,7 +297,7 @@ def render_standalone_figs(
         cbar.set_ticks([-0.06, -0.03, 0.0])
         cbar.ax.set_xlabel(r"$E/\langle N\rangle$", fontsize=9.5, labelpad=6)
         cbar.ax.set_ylabel(r"$\Lambda^2/M$", fontsize=8.5, labelpad=4)
-        plotting.savepdf(fig2, OUT / "fig_2108_2_coopbind.pdf")
+        plotting.savefig(fig2, OUT / "fig_2108_2_coopbind.pdf")
         plt.close(fig2)
 
         # ------------------------------------------------------------------
@@ -325,7 +315,7 @@ def render_standalone_figs(
         ax3.set_xlabel(r"$\langle N \rangle$", fontsize=10)
         ax3.set_ylabel(r"$R\Lambda$", fontsize=10)
         ax3.legend(loc="upper right", frameon=True, facecolor="white", edgecolor="#CBD2D9", fontsize=8.8)
-        plotting.savepdf(fig3, OUT / "fig_2108_3_clustersize.pdf")
+        plotting.savefig(fig3, OUT / "fig_2108_3_clustersize.pdf")
         plt.close(fig3)
 
         # ------------------------------------------------------------------
@@ -356,7 +346,7 @@ def render_standalone_figs(
             fontsize=8.2,
             columnspacing=1.0,
         )
-        plotting.savepdf(fig4, OUT / "fig_2108_4_coopekin.pdf")
+        plotting.savefig(fig4, OUT / "fig_2108_4_coopekin.pdf")
         plt.close(fig4)
 
 

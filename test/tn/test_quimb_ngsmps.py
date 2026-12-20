@@ -7,40 +7,24 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from gaussianx.lattice import PeriodicLattice
+from gaussianx import fock
+from gaussianx._compat import replace
+from gaussianx.lattice import PeriodicLattice, rectangular_hopping
 from gaussianx.models.ngsed import (
-    HubbardHolsteinNGSState,
     effective_hamiltonian_params,
     evolve_td_ngsed,
     ngsed_observables,
     solve_ngsed_ground,
     solve_ngsmps_realspace_ground,
 )
-from gaussianx.vqs import EffectiveHubbardHamiltonian, ExactMatterBackend
-
-
-def _open_cylinder_hopping(Lx: int, Ly: int, *, t: float = 1.0, pbc_y: bool = False) -> jnp.ndarray:
-    """Build `(Lx*Ly, Lx*Ly)` nearest-neighbor hopping matrix (open in x, optional PBC in y)."""
-    N = Lx * Ly
-    H = np.zeros((N, N), dtype=np.float64)
-    for x in range(Lx):
-        for y in range(Ly):
-            i = x * Ly + y
-            if x + 1 < Lx:
-                j = (x + 1) * Ly + y
-                H[i, j] = H[j, i] = -t
-            if y + 1 < Ly:
-                j = x * Ly + (y + 1)
-                H[i, j] = H[j, i] = -t
-            elif pbc_y and Ly > 2:
-                j = x * Ly + 0
-                H[i, j] = H[j, i] = -t
-    return jnp.asarray(H, dtype=jnp.float64)
+from gaussianx.vqs import EffectiveHubbardHamiltonian, ExactKet, SpinSectorSpace
 
 
 def test_quimb_ground_state_ngsmps_2x2_with_peierls():
-    """Ground-state NGSMPS matches ExactKet on 2x2 (including complex Peierls flux) to < 1e-10."""
+    """Ground-state NGSMPS matches QuSpin on 2x2 (including complex Peierls flux) to < 1e-10."""
     pytest.importorskip("quimb")
+    pytest.importorskip("quspin")
+    from gaussianx.ed import QuSpinEDBackend
     from gaussianx.tn import QuimbMPSBackend, QuimbMPSConfig
 
     with jax.enable_x64():
@@ -48,8 +32,9 @@ def test_quimb_ground_state_ngsmps_2x2_with_peierls():
         U_val, om_val, g_val = 2.5, 2.0, 1.2
         A_vec = jnp.array([0.23, -0.17], dtype=jnp.float64)
 
-        st_ed = solve_ngsed_ground(lat, 2, 2, U=U_val, omega=om_val, g=g_val, A_vec=A_vec, tol=1e-12)
-        obs_ed = ngsed_observables(lat, st_ed, U=U_val, omega=om_val, g=g_val, A_vec=A_vec)
+        ed_be = QuSpinEDBackend(lat.n_sites, 2, 2)
+        st_ed = solve_ngsed_ground(lat, 2, 2, U=U_val, omega=om_val, g=g_val, A_vec=A_vec, tol=1e-12, backend=ed_be).checked().value
+        obs_ed = ngsed_observables(lat, st_ed, U=U_val, omega=om_val, g=g_val, A_vec=A_vec, backend=ed_be)
 
         mps_be = QuimbMPSBackend(
             lat.n_sites,
@@ -69,7 +54,7 @@ def test_quimb_ground_state_ngsmps_2x2_with_peierls():
         )
         st_mps = solve_ngsed_ground(
             lat, 2, 2, U=U_val, omega=om_val, g=g_val, A_vec=A_vec, tol=1e-11, backend=mps_be
-        )
+        ).checked().value
         obs_mps = ngsed_observables(
             lat, st_mps, U=U_val, omega=om_val, g=g_val, A_vec=A_vec, backend=mps_be
         )
@@ -83,16 +68,19 @@ def test_quimb_ground_state_ngsmps_2x2_with_peierls():
 
 
 def test_quimb_ground_state_ngsmps_tilted_8():
-    """Ground-state NGSMPS matches ExactKet on tilted_8 (3,3) to < 1e-8 in energy and < 1e-7 in observables."""
+    """Ground-state NGSMPS matches QuSpin on tilted_8 (3,3) to < 1e-8 in energy and < 1e-7 in observables."""
     pytest.importorskip("quimb")
+    pytest.importorskip("quspin")
+    from gaussianx.ed import QuSpinEDBackend
     from gaussianx.tn import QuimbMPSBackend, QuimbMPSConfig
 
     with jax.enable_x64():
         lat = PeriodicLattice.tilted_8()
         U_val, om_val, g_val = 2.0, 2.0, 1.4
 
-        st_ed = solve_ngsed_ground(lat, 3, 3, U=U_val, omega=om_val, g=g_val, tol=1e-11)
-        obs_ed = ngsed_observables(lat, st_ed, U=U_val, omega=om_val, g=g_val)
+        ed_be = QuSpinEDBackend(lat.n_sites, 3, 3)
+        st_ed = solve_ngsed_ground(lat, 3, 3, U=U_val, omega=om_val, g=g_val, tol=1e-11, backend=ed_be).checked().value
+        obs_ed = ngsed_observables(lat, st_ed, U=U_val, omega=om_val, g=g_val, backend=ed_be)
 
         mps_be = QuimbMPSBackend(
             lat.n_sites,
@@ -112,7 +100,7 @@ def test_quimb_ground_state_ngsmps_tilted_8():
         )
         st_mps = solve_ngsed_ground(
             lat, 3, 3, U=U_val, omega=om_val, g=g_val, tol=1e-10, multi_start=False, backend=mps_be
-        )
+        ).checked().value
         obs_mps = ngsed_observables(lat, st_mps, U=U_val, omega=om_val, g=g_val, backend=mps_be)
 
         assert abs(float(obs_mps["E"]) - float(obs_ed["E"])) < 1e-8
@@ -124,20 +112,22 @@ def test_quimb_ground_state_ngsmps_tilted_8():
 
 
 def test_quimb_realspace_inhomogeneous_2x4_cylinder():
-    """Inhomogeneous open-boundary 2x4 real-space WeylLangFirsov NGSMPS matches ExactMatterBackend."""
+    """Inhomogeneous open-boundary 2x4 real-space WeylLangFirsov NGSMPS matches QuSpin."""
     pytest.importorskip("quimb")
+    pytest.importorskip("quspin")
+    from gaussianx.ed import QuSpinEDBackend
     from gaussianx.tn import QuimbMPSBackend, QuimbMPSConfig, snake_order_2d
 
     with jax.enable_x64():
         Lx, Ly = 4, 2
         N = Lx * Ly
         # Open-boundary 4x2 ladder with mild inhomogeneous onsite disorder / edge pinning
-        t_bare = _open_cylinder_hopping(Lx, Ly, t=1.0, pbc_y=False)
+        t_bare = rectangular_hopping((Lx, Ly))
         t_bare = t_bare + jnp.diag(jnp.linspace(-0.15, 0.15, N))
         U_val, om_val, g_val = 3.0, 2.0, 1.3
         order = snake_order_2d(Lx, Ly)
 
-        ed_be = ExactMatterBackend.from_sector(N, 3, 3, lanczos_m=45)
+        ed_be = QuSpinEDBackend(N, 3, 3)
         mps_be = QuimbMPSBackend(
             N,
             3,
@@ -158,10 +148,10 @@ def test_quimb_realspace_inhomogeneous_2x4_cylinder():
 
         res_ed = solve_ngsmps_realspace_ground(
             t_bare, U_val, g_val, om_val, ed_be, max_iter=35, tol=1e-10, squeezing="diagonal", multi_start=False
-        )
+        ).checked().value
         res_mps = solve_ngsmps_realspace_ground(
             t_bare, U_val, g_val, om_val, mps_be, max_iter=35, tol=1e-9, squeezing="diagonal", multi_start=False
-        )
+        ).checked().value
 
         assert abs(res_mps.energy - res_ed.energy) < 1e-8
         var_dn, var_up = mps_be.number_variance(res_mps.matter_state)
@@ -180,8 +170,10 @@ def test_quimb_realspace_inhomogeneous_2x4_cylinder():
 
 
 def test_quimb_tdvp_and_td_ngsmps_2x2():
-    """Real-time TD-NGSMPS matches ExactKet on 2x2 to < 1e-6 with energy drift < 1e-7 and |det Gamma - 1| < 1e-12."""
+    """Real-time TD-NGSMPS matches exact diagonalization on 2x2 to < 1e-6 with energy drift < 1e-7 and |det Gamma - 1| < 1e-12."""
     pytest.importorskip("quimb")
+    pytest.importorskip("quspin")
+    from gaussianx.ed import QuSpinEDBackend
     from gaussianx.tn import QuimbMPSBackend, QuimbMPSConfig, exact_ket_to_mps, mps_to_exact_ket
 
     with jax.enable_x64():
@@ -201,10 +193,13 @@ def test_quimb_tdvp_and_td_ngsmps_2x2():
                 max_number_var=1e-10,
             ),
         )
-        ed_be = ExactMatterBackend.from_sector(lat.n_sites, 2, 2, krylov_m=20)
+        ed_be = QuSpinEDBackend(lat.n_sites, 2, 2)
 
-        # 1. Standalone 2-site TDVP step with complex Peierls flux matches ExactKet.krylov_step to < 1e-12
-        st_hub_ed = solve_ngsed_ground(lat, 2, 2, U=U_val, omega=om_val, g=0.0, tol=1e-12)
+        # 1. Standalone 2-site TDVP step with complex Peierls flux matches `fock.expm_step` to < 1e-12
+        st_hub_ed = solve_ngsed_ground(lat, 2, 2, U=U_val, omega=om_val, g=0.0, tol=1e-12, backend=ed_be).checked().value
+        space = SpinSectorSpace.create(lat.n_sites, 2, 2)
+        H_hub = EffectiveHubbardHamiltonian.from_hopping(lat.hopping_matrix(), U=U_val)
+        _, psi0 = fock.ground_state(fock.compile_operator(H_hub, space))  # the unique ground state at g = 0
         params_t = effective_hamiltonian_params(
             lat,
             jnp.array([0.5, 0.2, -0.1, 0.2]),
@@ -218,26 +213,17 @@ def test_quimb_tdvp_and_td_ngsmps_2x2():
         H_test = EffectiveHubbardHamiltonian.from_ngsed_params(
             lat, params_t, U=U_val, A_vec=jnp.array([0.3, -0.2])
         )
-        mps0 = exact_ket_to_mps(st_hub_ed.psi_e, cutoff=1e-14)
-        ket_step, _ = ed_be.step_real_time(st_hub_ed.psi_e, H_test, 0.05)
+        mps0 = exact_ket_to_mps(ExactKet(psi0.reshape(space.shape), space), cutoff=1e-14)
+        psi_step = fock.expm_step(fock.compile_operator(H_test, space), psi0, 0.05)
         mps_step, _ = mps_be.step_real_time(mps0, H_test, 0.05)
-        ket_from_mps = mps_to_exact_ket(mps_step, st_hub_ed.psi_e.space)
-        np.testing.assert_allclose(np.asarray(ket_from_mps.psi), np.asarray(ket_step.psi), atol=1e-12)
+        ket_from_mps = mps_to_exact_ket(mps_step, space)
+        np.testing.assert_allclose(np.asarray(ket_from_mps.psi).ravel(), np.asarray(psi_step), atol=1e-12)
 
-        # 2. Coupled real-time TD-NGSMPS quench (g = 0 -> g = 1.2) matching ExactKet to < 1e-6
-        st_mps0 = HubbardHolsteinNGSState(
-            matter_state=mps0,
-            u_q=st_hub_ed.u_q,
-            v_q=st_hub_ed.v_q,
-            Gamma_q=st_hub_ed.Gamma_q,
-            Delta_R0=st_hub_ed.Delta_R0,
-            lattice=lat,
-            n_dn=2,
-            n_up=2,
-        )
+        # 2. Coupled real-time TD-NGSMPS quench (g = 0 -> g = 1.2) matching QuSpin to < 1e-6
+        st_mps0 = replace(st_hub_ed, matter_state=mps0)
 
         def obs_ed_fn(t_val, st):
-            o = ngsed_observables(lat, st, U=U_val, omega=om_val, g=g_val)
+            o = ngsed_observables(lat, st, U=U_val, omega=om_val, g=g_val, backend=ed_be)
             return (o["E"], o["N_pi"], o["S_pi"], o["P_d"])
 
         def obs_mps_fn(t_val, st):
@@ -247,7 +233,7 @@ def test_quimb_tdvp_and_td_ngsmps_2x2():
 
         fin_ed, _, traj_ed = evolve_td_ngsed(
             lat, st_hub_ed, U=U_val, omega=om_val, g=g_val, dt=0.005, n_steps=40, stride=4,
-            observe=obs_ed_fn, integrator="gl4",
+            observe=obs_ed_fn, integrator="krylov", backend=ed_be,
         )
         fin_mps, _, traj_mps = evolve_td_ngsed(
             lat, st_mps0, U=U_val, omega=om_val, g=g_val, dt=0.005, n_steps=40, stride=4,
@@ -270,20 +256,18 @@ def test_quimb_tdvp_and_td_ngsmps_2x2():
         assert float(jnp.max(jnp.abs(fin_mps.u_q[1:]))) > 0.005
         np.testing.assert_allclose(np.asarray(fin_mps.u_q), np.asarray(fin_ed.u_q), atol=1e-6)
 
-        # 3. Also verify Strang-split TD-NGSMPS matches ExactMatterBackend Strang to < 1e-11
-        st_ed_wrap = HubbardHolsteinNGSState(
-            matter_state=st_hub_ed.psi_e,
-            u_q=st_hub_ed.u_q,
-            v_q=st_hub_ed.v_q,
-            Gamma_q=st_hub_ed.Gamma_q,
-            Delta_R0=st_hub_ed.Delta_R0,
-            lattice=lat,
-            n_dn=2,
-            n_up=2,
-        )
+        # 3. Also verify Strang-split TD-NGSMPS matches the Strang steps of exact diagonalization to < 1e-11
+        class SteppedED(QuSpinEDBackend):
+            """Without `sector_matrices`, `evolve_td_ngsed` steps this backend from Python."""
+
+            @property
+            def sector_matrices(self):
+                raise AttributeError("sector_matrices")
+
+        stepped = SteppedED(lat.n_sites, 2, 2)
         fin_str_ed, _, _ = evolve_td_ngsed(
-            lat, st_ed_wrap, U=U_val, omega=om_val, g=g_val, dt=0.005, n_steps=10,
-            integrator="strang", backend=ed_be,
+            lat, st_hub_ed, U=U_val, omega=om_val, g=g_val, dt=0.005, n_steps=10,
+            integrator="strang", backend=stepped,
         )
         fin_str_mps, _, _ = evolve_td_ngsed(
             lat, st_mps0, U=U_val, omega=om_val, g=g_val, dt=0.005, n_steps=10,

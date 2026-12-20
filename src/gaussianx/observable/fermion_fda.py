@@ -5,8 +5,10 @@ many-body dynamical overlaps of arbitrary quadratic fermionic Hamiltonians
 $\hat{H}_i = \sum_{ab} (h_i)_{ab} \hat{c}_a^\dagger \hat{c}_b$ and
 $\hat{H}_f = \sum_{ab} (h_f)_{ab} \hat{c}_a^\dagger \hat{c}_b$:
 
-$$\operatorname{Tr}\!\left[\hat{\rho}_i\, e^{\hat{Y}_1}\cdots e^{\hat{Y}_M}\right]
-  = \det\!\left[I - n_i + n_i\, e^{y_1}\cdots e^{y_M}\right],$$
+$$
+\mathrm{Tr}\!\left[\hat{\rho}_i\, e^{\hat{Y}_1}\cdots e^{\hat{Y}_M}\right]
+= \det\!\left[I - n_i + n_i\, e^{y_1}\cdots e^{y_M}\right],
+$$
 
 where $\hat{\rho}_i = e^{-\beta(\hat{H}_i - \mu \hat{N})} / Z_i$ and
 $n_i = (e^{\beta(h_i - \mu)} + I)^{-1}$ is the single-particle Fermi–Dirac
@@ -20,22 +22,16 @@ $n_i > \text{active\_tol}$ whenever valid.
 
 from __future__ import annotations
 
+from functools import partial
 import math
-from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 
-
-class FDASystem(NamedTuple):
-    """Diagonalized pair of single-particle quadratic fermionic Hamiltonians."""
-
-    e_init: jax.Array
-    v_init: jax.Array
-    e_final: jax.Array
-    v_final: jax.Array
-    overlap_u: jax.Array  # U_{mn} = <phi_m^{(i)} | phi_n^{(f)}> = (v_init^H @ v_final)_{mn}
+from .. import solvers
+from ..quadrature import QuadratureGrid
+from . import spectra
 
 
 def fermi_dirac(
@@ -52,6 +48,12 @@ def fermi_dirac(
     z = jnp.clip((e - mu_arr) / safe_t, -500.0, 500.0)
     finite_t = jax.nn.sigmoid(-z)
     return jnp.where(temp > 0.0, finite_t, zero_t)
+
+
+def _density_excess(mu, nodes, measure, target, temperature):
+    r"""Particle number at chemical potential `mu` minus its target, on the substituted grid $E = u^2$."""
+    z = jnp.clip((nodes**2 - mu) / temperature, -500.0, 500.0)
+    return jnp.sum(measure / (jnp.exp(z) + 1.0)) - target
 
 
 def chemical_potential_free_fermi(
@@ -74,56 +76,52 @@ def chemical_potential_free_fermi(
             return float(ef)
         return float(temperature * math.log(math.expm1(x)))
 
-    target = (2.0 / dim) * (ef ** (0.5 * dim))
-    # Composite Gauss-Legendre grid covering [0, E_max] accurately in sqrt(E)
-    e_max = max(45.0 * temperature + 4.0 * ef, 20.0 * ef)
-    xi, wi = np.polynomial.legendre.leggauss(256)
-    # Substitute u = sqrt(E) -> E = u^2, dE = 2 u du (removes 1/sqrt(E) singularity for d=1)
-    u_max = math.sqrt(e_max)
-    u = 0.5 * u_max * (xi + 1.0)
-    du = 0.5 * u_max * wi
-    e_grid = u * u
-    measure = 2.0 * (u ** (dim - 1)) * du
+    # Panels narrow around the Fermi edge; E = u^2 removes the 1/sqrt(E) singularity for d = 1.
+    edges = ef + temperature * np.array([-40.0, -12.0, 0.0, 12.0, 45.0])
+    grid = QuadratureGrid.composite_gauss_legendre(np.sqrt(np.unique([0.0, *edges.clip(0.0)])), 64)
+    args = (grid.nodes, 2.0 * grid.nodes ** (dim - 1) * grid.weights, (2.0 / dim) * ef ** (0.5 * dim), temperature)
 
-    def density_integral(mu_val: float) -> float:
-        z = np.clip((e_grid - mu_val) / temperature, -500.0, 500.0)
-        occ = 1.0 / (np.exp(z) + 1.0)
-        return float(np.sum(measure * occ))
-
-    lo = ef - 25.0 * temperature
-    while density_integral(lo) > target:
-        lo -= 25.0 * temperature
-    hi = ef + 2.0 * temperature
-    for _ in range(90):
-        mid = 0.5 * (lo + hi)
-        if density_integral(mid) > target:
-            hi = mid
-        else:
-            lo = mid
-    return 0.5 * (lo + hi)
+    with jax.enable_x64():
+        lo = ef - 25.0 * temperature
+        while _density_excess(lo, *args) > 0.0:
+            lo -= 25.0 * temperature
+        return float(solvers.zero(_density_excess, lo, ef + 2.0 * temperature, *args, xtol=1e-15)[0])
 
 
-def diagonalize_fda_pair(
-    h_init: jax.Array,
-    h_final: jax.Array,
-) -> FDASystem:
-    """Diagonalize Hermitian single-particle Hamiltonians $(h_i, h_f)$ for FDA."""
-    hi = jnp.asarray(h_init)
-    hf = jnp.asarray(h_final)
-    e_init, v_init = jnp.linalg.eigh(hi)
-    e_final, v_final = jnp.linalg.eigh(hf)
-    overlap_u = jnp.conj(v_init).T @ v_final
-    return FDASystem(
-        e_init=jnp.real(e_init),
-        v_init=v_init,
-        e_final=jnp.real(e_final),
-        v_final=v_final,
-        overlap_u=overlap_u,
+@partial(jax.jit, static_argnames=("kernel", "batch_size"))
+def _determinants(times: jax.Array, occ: jax.Array, args: tuple, *, kernel, batch_size: int) -> jax.Array:
+    r"""$\det[1 - n + n K(t)]$ at each time, where `kernel(t, *args)` is $K(t)$ between the occupied modes."""
+
+    def one(t: jax.Array) -> jax.Array:
+        sign, logabs = jnp.linalg.slogdet(jnp.diag(1.0 - occ) + occ[:, None] * kernel(t, *args))
+        return sign * jnp.exp(logabs)
+
+    return jax.lax.map(one, times, batch_size=batch_size)
+
+
+def _ramsey_kernel(t, e_act, u_act, e_f):
+    evolved = (u_act * jnp.exp(-1j * e_f * t)) @ u_act.conj().T
+    return jnp.exp(1j * e_act * t)[:, None] * evolved
+
+
+def _spin_echo_kernel(t, e_act, u_act, e_f, e_i, u):
+    half = 0.5 * t
+    phase_f = jnp.exp(-1j * e_f * half)
+    middle = jnp.exp(-1j * e_i * half)[:, None] * ((u * phase_f) @ u_act.conj().T)
+    evolved = (u_act * phase_f.conj()) @ (u.conj().T @ middle)
+    return jnp.exp(1j * e_act * half)[:, None] * evolved
+
+
+def _active_modes(e_init, e_final, overlap_u, occ_init, active_tol):
+    """Return `(occupations, energies, overlap rows, final energies)` of the modes occupied above `active_tol`."""
+    occ = jnp.asarray(occ_init, dtype=jnp.float64)
+    act = np.flatnonzero(np.asarray(occ) > active_tol)
+    return (
+        occ[act],
+        jnp.asarray(e_init, dtype=jnp.float64)[act],
+        jnp.asarray(overlap_u, dtype=jnp.complex128)[act],
+        jnp.asarray(e_final, dtype=jnp.float64),
     )
-
-
-def _slogdet_to_complex(sign: jax.Array, logabs: jax.Array) -> jax.Array:
-    return sign * jnp.exp(logabs)
 
 
 def fda_ramsey_overlap(
@@ -136,49 +134,18 @@ def fda_ramsey_overlap(
     active_tol: float = 1e-15,
     chunk_size: int = 64,
 ) -> jax.Array:
-    """Exact Ramsey / Loschmidt overlap $S(t) = \\operatorname{Tr}[\\hat{\\rho}_i e^{i\\hat{H}_i t} e^{-i\\hat{H}_f t}]$.
+    r"""Exact Ramsey / Loschmidt overlap $S(t) = \mathrm{Tr}[\hat{\rho}_i e^{i\hat{H}_i t} e^{-i\hat{H}_f t}]$.
 
-    Uses active-subspace reduction ($n_i > \\text{active\\_tol}$) and ``slogdet``
-    to preserve accuracy down to $|S(t)| \\ll 10^{-16}$.
+    `overlap_u[m, n]` is $\langle\phi^{(i)}_m|\phi^{(f)}_n\rangle$. It may be rectangular: modes that only
+    $\hat{H}_f$ contains (such as an empty molecular state) have no row, and modes that only $\hat{H}_i$
+    contains and that are projected out have no column.
+
+    Only modes with $n_i$ above `active_tol` enter the determinant, and `slogdet` keeps overlaps far
+    below $10^{-16}$ accurate. Times are evaluated in batches of `chunk_size`.
     """
-    e_i = jnp.asarray(e_init, dtype=jnp.float64)
-    e_f = jnp.asarray(e_final, dtype=jnp.float64)
-    u = jnp.asarray(overlap_u, dtype=jnp.complex128)
-    n_i = jnp.asarray(occ_init, dtype=jnp.float64)
-    t_arr = jnp.asarray(times, dtype=jnp.float64)
-
-    occ_np = np.asarray(n_i)
-    act_idx = np.where(occ_np > active_tol)[0]
-    if len(act_idx) == 0:
-        return jnp.ones_like(t_arr, dtype=jnp.complex128)
-
-    act = jnp.asarray(act_idx, dtype=jnp.int32)
-    e_act = e_i[act]
-    n_act = n_i[act]
-    u_act = u[act, :]  # (K, M)
-    u_act_h = jnp.conj(u_act).T  # (M, K)
-    diag_base = jnp.diag(1.0 - n_act).astype(jnp.complex128)
-
-    @jax.jit
-    def _eval_batch(t_batch: jax.Array) -> jax.Array:
-        def _one(t: jax.Array) -> jax.Array:
-            phase_f = jnp.exp(-1j * e_f * t)
-            # (U_act * e^{-i e_f t}) @ U_act^H -> (K, K)
-            kern = (u_act * phase_f[None, :]) @ u_act_h
-            row_scale = n_act * jnp.exp(1j * e_act * t)
-            mat = diag_base + row_scale[:, None] * kern
-            sign, logabs = jnp.linalg.slogdet(mat)
-            return _slogdet_to_complex(sign, logabs)
-
-        return jax.vmap(_one)(t_batch)
-
-    n_t = int(t_arr.shape[0])
-    if n_t <= chunk_size:
-        return _eval_batch(t_arr)
-    pieces = []
-    for start in range(0, n_t, chunk_size):
-        pieces.append(_eval_batch(t_arr[start : start + chunk_size]))
-    return jnp.concatenate(pieces, axis=0)
+    occ, *args = _active_modes(e_init, e_final, overlap_u, occ_init, active_tol)
+    t = jnp.asarray(times, dtype=jnp.float64)
+    return _determinants(t, occ, tuple(args), kernel=_ramsey_kernel, batch_size=chunk_size)
 
 
 def fda_spin_echo_overlap(
@@ -191,81 +158,15 @@ def fda_spin_echo_overlap(
     active_tol: float = 1e-15,
     chunk_size: int = 32,
 ) -> jax.Array:
-    """Exact spin-echo overlap $S_{\\mathrm{SE}}(t) = \\langle e^{i\\hat{H}_i t/2} e^{i\\hat{H}_f t/2} e^{-i\\hat{H}_i t/2} e^{-i\\hat{H}_f t/2}\\rangle_i$."""
-    e_i = jnp.asarray(e_init, dtype=jnp.float64)
-    e_f = jnp.asarray(e_final, dtype=jnp.float64)
-    u = jnp.asarray(overlap_u, dtype=jnp.complex128)
-    u_h = jnp.conj(u).T
-    n_i = jnp.asarray(occ_init, dtype=jnp.float64)
-    t_arr = jnp.asarray(times, dtype=jnp.float64)
+    r"""Exact spin-echo overlap $\langle e^{i\hat{H}_i t/2} e^{i\hat{H}_f t/2} e^{-i\hat{H}_i t/2} e^{-i\hat{H}_f t/2}\rangle_i$.
 
-    occ_np = np.asarray(n_i)
-    act_idx = np.where(occ_np > active_tol)[0]
-    if len(act_idx) == 0:
-        return jnp.ones_like(t_arr, dtype=jnp.complex128)
-
-    act = jnp.asarray(act_idx, dtype=jnp.int32)
-    e_act = e_i[act]
-    n_act = n_i[act]
-    u_act = u[act, :]  # (K, M)
-    diag_base = jnp.diag(1.0 - n_act).astype(jnp.complex128)
-
-    @jax.jit
-    def _eval_batch(t_batch: jax.Array) -> jax.Array:
-        def _one(t: jax.Array) -> jax.Array:
-            half = 0.5 * t
-            # P_full = U e^{-i e_f t/2} U^H restricted to columns in act:
-            # P_{:, act} = (U * e^{-i e_f t/2}) @ U_act^H -> (M, K)
-            phase_f_neg = jnp.exp(-1j * e_f * half)
-            phase_f_pos = jnp.conj(phase_f_neg)
-            p_right = (u * phase_f_neg[None, :]) @ jnp.conj(u_act).T  # (M, K)
-            # Mid step e^{-i e_i t/2} P_right
-            mid = jnp.exp(-1j * e_i * half)[:, None] * p_right  # (M, K)
-            # Left step U_act e^{+i e_f t/2} U^H @ mid -> (K, K)
-            tmp = u_h @ mid  # (M, K)
-            kern = (u_act * phase_f_pos[None, :]) @ tmp  # (K, K)
-            row_scale = n_act * jnp.exp(1j * e_act * half)
-            mat = diag_base + row_scale[:, None] * kern
-            sign, logabs = jnp.linalg.slogdet(mat)
-            return _slogdet_to_complex(sign, logabs)
-
-        return jax.vmap(_one)(t_batch)
-
-    n_t = int(t_arr.shape[0])
-    if n_t <= chunk_size:
-        return _eval_batch(t_arr)
-    pieces = []
-    for start in range(0, n_t, chunk_size):
-        pieces.append(_eval_batch(t_arr[start : start + chunk_size]))
-    return jnp.concatenate(pieces, axis=0)
-
-
-def fda_general_product(
-    h_init: jax.Array,
-    occ_init: jax.Array,
-    operators: list[jax.Array],
-) -> jax.Array:
-    """Exact Levitov–Klich determinant $\\det[I - n_i + n_i \\prod_k U_k]$ in the eigenbasis of $h_i$.
-
-    Parameters
-    ----------
-    h_init:
-        Hermitian single-particle Hamiltonian defining the initial thermal state.
-    occ_init:
-        Initial eigenstate occupations in the ascending eigenbasis of ``h_init``.
-    operators:
-        Sequence of single-particle propagators $U_k$ expressed in the original
-        (bare) basis, applied left-to-right as $U_1 U_2 \\cdots U_M$.
+    The arguments are those of `fda_ramsey_overlap`. With a rectangular `overlap_u`, the middle
+    evolution under $\hat{H}_i$ acts only in the modes that have a row.
     """
-    _, v_init = jnp.linalg.eigh(jnp.asarray(h_init))
-    prod = jnp.eye(v_init.shape[0], dtype=jnp.complex128)
-    for op in operators:
-        prod = prod @ jnp.asarray(op, dtype=jnp.complex128)
-    prod_eig = jnp.conj(v_init).T @ prod @ v_init
-    n_i = jnp.asarray(occ_init, dtype=jnp.float64)
-    mat = jnp.diag(1.0 - n_i).astype(jnp.complex128) + n_i[:, None] * prod_eig
-    sign, logabs = jnp.linalg.slogdet(mat)
-    return _slogdet_to_complex(sign, logabs)
+    occ, *args = _active_modes(e_init, e_final, overlap_u, occ_init, active_tol)
+    args += [jnp.asarray(e_init, dtype=jnp.float64), jnp.asarray(overlap_u, dtype=jnp.complex128)]
+    t = jnp.asarray(times, dtype=jnp.float64)
+    return _determinants(t, occ, tuple(args), kernel=_spin_echo_kernel, batch_size=chunk_size)
 
 
 def fda_rf_spectrum(
@@ -282,25 +183,13 @@ def fda_rf_spectrum(
     matching Eqs. (8), (9), and (32) of Schmidt et al. (arXiv:1702.08587).
     """
     t = jnp.asarray(times, dtype=jnp.float64)
+    window = jnp.exp(-0.5 * (gaussian_sigma * t) ** 2)
     s = jnp.asarray(overlap, dtype=jnp.complex128)
-    w = jnp.asarray(omega, dtype=jnp.float64)
-    dt = jnp.diff(t)
-    trap_w = jnp.zeros_like(t)
-    trap_w = trap_w.at[0].set(0.5 * dt[0])
-    trap_w = trap_w.at[-1].set(0.5 * dt[-1])
-    trap_w = trap_w.at[1:-1].set(0.5 * (dt[:-1] + dt[1:]))
-    damp = jnp.exp(-eta * t - 0.5 * (gaussian_sigma * t) ** 2)
-    weighted_s = trap_w * damp * s
-    # Compute 2 Re sum_j weighted_s_j exp(i w_m t_j)
-    kernel = jnp.exp(1j * w[:, None] * t[None, :])
-    return 2.0 * jnp.real(kernel @ weighted_s)
+    return 2.0 * jnp.real(spectra.transform(s, t, jnp.asarray(omega, dtype=jnp.float64), eta=eta, window=window))
 
 
 __all__ = [
-    "FDASystem",
     "chemical_potential_free_fermi",
-    "diagonalize_fda_pair",
-    "fda_general_product",
     "fda_ramsey_overlap",
     "fda_rf_spectrum",
     "fda_spin_echo_overlap",

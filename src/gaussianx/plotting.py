@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 import tempfile
+import warnings
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -75,8 +77,8 @@ def signed_colors():
     }
 
 
-def savepdf(fig, path):
-    """Omit timestamps so rerendering unchanged data yields a stable PDF."""
+def _save_pdf(fig, path):
+    # Without a creation date, rerendering unchanged data yields the same PDF bytes.
     fig.savefig(path, metadata={"CreationDate": None})
 
 
@@ -217,13 +219,15 @@ def savefig(
 ):
     r"""Save a figure as a timestamp-free PDF and, optionally, a WebP web asset.
 
+    The PDF omits its creation date, so rerendering unchanged data yields the
+    same bytes.
+
     Parameters
     ----------
     fig : matplotlib.figure.Figure
         Figure to export.
     path : Path or str, optional
-        Destination PDF written by :func:`savepdf`. With ``None`` only the
-        WebP asset is written.
+        Destination PDF. With ``None`` only the WebP asset is written.
     webp : Path or str, optional
         Destination WebP written by :func:`render_webp`.
     dpi : int, optional
@@ -232,7 +236,8 @@ def savefig(
         Maximum WebP width in pixels.
     vector : bool, optional
         If ``True`` the WebP is rasterized from the PDF with ``pdftoppm``. If
-        ``False`` Matplotlib rasterizes the figure on a white background.
+        ``False``, or when ``pdftoppm`` is not installed (with a warning),
+        Matplotlib rasterizes the figure on a white background.
     close : bool, optional
         Whether to close the figure after saving.
 
@@ -245,16 +250,19 @@ def savefig(
         raise ValueError("savefig needs a PDF path, a WebP path, or both.")
     if path is not None:
         path = Path(path)
-        savepdf(fig, path)
+        _save_pdf(fig, path)
     if webp is not None:
         webp = Path(webp)
+        if vector and shutil.which("pdftoppm") is None:
+            warnings.warn("pdftoppm is not installed; Matplotlib rasterizes the WebP.", stacklevel=2)
+            vector = False
         with tempfile.TemporaryDirectory() as tmpdir:
             if not vector:
                 source = Path(tmpdir) / "fig.png"
                 fig.savefig(source, dpi=dpi, facecolor="white")
             elif path is None:
                 source = Path(tmpdir) / "fig.pdf"
-                savepdf(fig, source)
+                _save_pdf(fig, source)
             else:
                 source = path
             render_webp(source, webp, dpi=dpi, max_width=max_width)

@@ -1,13 +1,14 @@
 r"""Gaussian fermions in blocked order; see `NOTATION.md`.
 
 Doubled matrices have shape `(..., 2*N, 2*N)`. Nambu covariances and fields are
-Hermitian. Spectral operations use native JAX derivatives: eigenvector
-gradients can be unstable at degeneracies, and entropy has singular slopes
-at occupations $0$ and $1$.
+Hermitian. Spectral operations use native JAX derivatives, which can be
+unstable at degenerate eigenvectors; `entropy` instead carries its own first
+derivative, which is free of eigenvector terms and set to zero on pure modes.
 """
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array, nn
 from jax.scipy.special import xlogy
 
@@ -30,6 +31,24 @@ def normal_covariance(C: Array) -> Array:
     return jnp.block([[I - C.mT, O], [O, C]])
 
 
+def spin_block_orbitals(down: Array, up: Array) -> Array:
+    r"""Embed spin orbitals $(U_\downarrow, U_\uparrow)$ into one spinless frame on $2N$ modes.
+
+    `down` has shape `(..., N, N_down)` and `up` has shape `(..., N, N_up)`. The
+    result is block diagonal, of shape `(..., 2*N, N_down + N_up)`, with all
+    $\downarrow$ modes and orbitals before all $\uparrow$ ones (`NOTATION.md`), so
+    the Slater determinant equals $|U_\downarrow\rangle \otimes |U_\uparrow\rangle$ without an
+    extra sign.
+    """
+    dtype = jnp.result_type(down, up)
+    batch = jnp.broadcast_shapes(down.shape[:-2], up.shape[:-2])
+    down = jnp.broadcast_to(down.astype(dtype), (*batch, *down.shape[-2:]))
+    up = jnp.broadcast_to(up.astype(dtype), (*batch, *up.shape[-2:]))
+    top = jnp.concatenate((down, jnp.zeros((*batch, down.shape[-2], up.shape[-1]), dtype)), axis=-1)
+    bottom = jnp.concatenate((jnp.zeros((*batch, up.shape[-2], down.shape[-1]), dtype), up), axis=-1)
+    return jnp.concatenate((top, bottom), axis=-2)
+
+
 def majorana_covariance(Gamma_f: Array) -> Array:
     r"""Return real $\Gamma_m = i(W_m \Gamma_f W_m^\dagger - I)$ in $O(N^2)$ (`1707.05902`, Eq. 29)."""
     # W_m Γ_f W_m† = I − i Γ_m, so only its imaginary part is needed.
@@ -37,6 +56,26 @@ def majorana_covariance(Gamma_f: Array) -> Array:
     left = jnp.concatenate((c + cd, 1j * (cd - c)), axis=-2)
     x, y = jnp.split(left, 2, axis=-1)
     return jnp.concatenate((-(x + y).imag, (y - x).real), axis=-1)
+
+
+def majorana_blocked_to_interleaved(Gamma_m: Array) -> Array:
+    r"""Reorder blocked $\Gamma_m$ over $(a_1, a_2)$ to site-interleaved Majoranas $c_{2j-1} = a_{1,j}$, $c_{2j} = -a_{2,j}$.
+
+    With $a_1 = c + c^\dagger$ and $a_2 = i(c^\dagger - c)$ the interleaved pair on mode $j$ is
+    $c_{2j-1} = c_j^\dagger + c_j$, $c_{2j} = -i(c_j^\dagger - c_j)$. Acts on the two trailing axes.
+    """
+    n = Gamma_m.shape[-1] // 2
+    perm = np.arange(2 * n).reshape(2, n).T.reshape(-1)
+    sign = np.tile(np.array([1, -1]), n)
+    return (sign[:, None] * sign) * Gamma_m[..., perm[:, None], perm]
+
+
+def majorana_interleaved_to_blocked(G: Array) -> Array:
+    r"""Inverse of :func:`majorana_blocked_to_interleaved`: $a_{1,j} = c_{2j-1}$, $a_{2,j} = -c_{2j}$."""
+    n = G.shape[-1] // 2
+    perm = np.arange(2 * n).reshape(n, 2).T.reshape(-1)
+    sign = np.repeat(np.array([1, -1]), n)
+    return (sign[:, None] * sign) * G[..., perm[:, None], perm]
 
 
 def thermal_covariance(Omega_f: Array) -> Array:
@@ -63,14 +102,46 @@ def mode_entropy(E_f: Array) -> Array:
     return nn.softplus(-E_f) + E_f * nn.sigmoid(-E_f)
 
 
-def entropy(Gamma_f: Array) -> Array:
-    r"""Total Gaussian entropy in nats per batch element, $-\mathrm{tr}(\Gamma_f \ln \Gamma_f)$, with $0 \ln 0 = 0$."""
-    p = jnp.linalg.eigvalsh(Gamma_f)
-    # Only roundoff-scale undershoots at a pure mode count as zero.
-    # Larger negative eigenvalues reach the logarithm and expose an invalid state.
+def _hermitian(A: Array) -> Array:
+    return 0.5 * (A + A.conj().mT)
+
+
+def _round_to_unit_interval(p: Array) -> Array:
+    # Only roundoff-scale excursions past 0 or 1 count as a pure mode.
+    # Larger ones reach the logarithm and expose an invalid state.
     tol = p.shape[-1] * jnp.finfo(p.dtype).eps
     p = jnp.where((p < 0) & (p >= -tol), 0, p)
+    return jnp.where((p > 1) & (p <= 1 + tol), 1, p)
+
+
+@jax.custom_jvp
+def entropy(Gamma_f: Array) -> Array:
+    r"""Return $-\mathrm{tr}(\Gamma_f \ln \Gamma_f)$ in nats per batch element, with $0 \ln 0 = 0$.
+
+    For a Nambu covariance this is the entropy of the Gaussian state; a Majorana
+    covariance enters as `entropy(nambu_covariance(Gamma_m))`. For a density
+    matrix $\rho$ it is the von Neumann entropy (`fock.vn_entropy`). Eigenvalues
+    of the Hermitian part within roundoff of $[0, 1]$ are moved onto it; larger
+    excursions give NaN, so an invalid state is not repaired. The derivative
+    $dS = -\mathrm{tr}\big(d\Gamma_f\,(\ln \Gamma_f + I)\big)$ contains no eigenvector
+    derivatives, so it stays finite at degenerate spectra. On eigenvalues within
+    roundoff of zero, where $\ln p$ diverges, it is replaced by $0$, so a pure state
+    has zero derivative along every trace-preserving direction (all directions of
+    a Nambu covariance or a normalized density matrix).
+    """
+    p = _round_to_unit_interval(jnp.linalg.eigvalsh(_hermitian(Gamma_f)))
     return -jnp.sum(xlogy(p, p), axis=-1)
+
+
+@entropy.defjvp
+def _entropy_jvp(primals, tangents):
+    (Gamma_f,), (dGamma_f,) = primals, tangents
+    p, U = jnp.linalg.eigh(_hermitian(Gamma_f))
+    p = _round_to_unit_interval(p)
+    pure = p <= p.shape[-1] * jnp.finfo(p.dtype).eps
+    slope = -(jnp.where(pure, 0, jnp.log(jnp.where(pure, 1, p))) + 1)
+    dp = jnp.einsum("...ij,...ik,...kj->...j", U.conj(), _hermitian(dGamma_f), U).real
+    return -jnp.sum(xlogy(p, p), axis=-1), jnp.sum(slope * dp, axis=-1)
 
 
 def log_purity(Gamma_f: Array) -> Array:
@@ -91,6 +162,42 @@ def density_correlations(Gamma_f: Array) -> tuple[Array, Array]:
     n = jnp.linalg.diagonal(cd_c).real
     D = (cd_c * c_cd - cd_cd * c_c).real
     return n, D
+
+
+def nambu_normal_form(h_f: Array) -> tuple[Array, Array, Array]:
+    r"""Normal-ordered constant, hopping and pairing matrices of a Nambu quadratic form.
+
+    For $H = \frac{1}{2} C^\dagger h_f C$ with $C = (c, c^\dagger)^T$ (blocked order, see
+    `NOTATION.md`) and $N \times N$ blocks $h_{11}, h_{12}, h_{21}, h_{22}$ of $h_f$,
+
+    $$
+    H = c_0 + \sum_{ij} h_{ij}\, c_i^\dagger c_j
+    + \frac{1}{2} \sum_{ij} \Delta_{ij}\, c_i^\dagger c_j^\dagger + \frac{1}{2}\, c^T h_{21}\, c,
+    $$
+
+    $$
+    c_0 = \frac{1}{2} \mathrm{tr}\, h_{22}, \qquad
+    h = \frac{1}{2} \left( h_{11} - h_{22}^T \right), \qquad
+    \Delta = \frac{1}{2} \left( h_{12} - h_{12}^T \right).
+    $$
+
+    For Hermitian $h_f$ the last term is the Hermitian conjugate of the pairing term.
+
+    Parameters
+    ----------
+    h_f : Array
+        Nambu matrix of shape `(..., 2*N, 2*N)`.
+
+    Returns
+    -------
+    tuple[Array, Array, Array]
+        `(c_0, h, Delta)` with shapes `(...)`, `(..., N, N)` and `(..., N, N)`.
+    """
+    n = h_f.shape[-1] // 2
+    h11 = h_f[..., :n, :n]
+    h12 = h_f[..., :n, n:]
+    h22 = h_f[..., n:, n:]
+    return 0.5 * jnp.linalg.trace(h22), 0.5 * (h11 - h22.mT), 0.5 * (h12 - h12.mT)
 
 
 def imaginary_time_rhs(Gamma_f: Array, F_f: Array) -> Array:
@@ -189,9 +296,9 @@ def cayley_woodbury(
 
 
 def apply_paired_cayley_generator(
-    G: Array, Omega: Array, step: float | Array
+    G: Array, Omega: Array, step: float | Array, *, polish: bool = True
 ) -> Array:
-    r"""Apply a particle–hole even anti-Hermitian Bogoliubov generator `Omega` via Cayley geodesic with McWeeny polish."""
+    r"""Apply a particle–hole even anti-Hermitian Bogoliubov generator `Omega` by the Cayley transform, optionally followed by McWeeny purification."""
     n2 = G.shape[-1]
     n = n2 // 2
     eye = jnp.eye(n2, dtype=G.dtype)
@@ -200,6 +307,8 @@ def apply_paired_cayley_generator(
     U = cayley_unitary(Omega_sym, step)
     G_new = U @ G @ U.conj().mT
     G_new = 0.5 * (G_new + G_new.conj().mT)
+    if not polish:
+        return G_new
     G_new = 0.5 * (G_new + (eye - jnp.roll(G_new.conj(), (n, n), axis=(-2, -1))))
     G2 = G_new @ G_new
     G_new = 3.0 * G2 - 2.0 * (G2 @ G_new)
@@ -271,14 +380,73 @@ __all__ = [
     "entropy",
     "imaginary_time_rhs",
     "log_purity",
+    "majorana_blocked_to_interleaved",
     "majorana_covariance",
+    "majorana_interleaved_to_blocked",
     "mode_entropy",
     "nambu_covariance",
+    "nambu_normal_form",
     "normal_cayley_step",
     "normal_covariance",
     "paired_cayley_retract",
     "project_pure",
     "real_time_rhs",
     "small_unitary_rotation",
+    "spin_block_orbitals",
     "thermal_covariance",
 ]
+
+
+def paired_fock_return(
+    occupations: Array, dispersion: Array, pairing: Array, partners: Array, times: Array
+) -> Array:
+    r"""Phase-resolved $\langle n|e^{-iHt}|n\rangle$ for independent momentum pairs.
+
+    Binary occupations have shape (..., N); the other mode vectors have shape
+    (N,). The involution partners maps $q$ to $-q$. The even dispersion multiplies
+    $n_q-1/2$, and the antisymmetric pairing is the off-diagonal matrix element
+    between empty and doubly occupied states. Singly occupied pairs have zero
+    energy. Fixed points of the involution contribute only their normal phase.
+    Returns shape (..., T) for a vector of times. No covariance phase recovery.
+    """
+    if dispersion.ndim != 1 or any(
+        shape != dispersion.shape for shape in (occupations.shape[-1:], pairing.shape, partners.shape)
+    ) or times.ndim != 1:
+        raise ValueError("expected common mode dimension and a vector of times")
+    n = occupations.astype(dispersion.dtype)
+    fixed = partners == jnp.arange(partners.size)
+    offset = jnp.sum((n - 0.5) * dispersion * fixed, axis=-1)
+    sign = n + n[..., partners] - 1
+    active = (partners > jnp.arange(partners.size)) & (sign != 0)
+    z2 = dispersion**2 + pairing.real**2 + pairing.imag**2
+    z = jnp.sqrt(jnp.where(z2 > 0, z2, 1))
+    angle = times[:, None] * z
+    cosine = jnp.where(z2 > 0, jnp.cos(angle), 1)
+    sine_over_z = jnp.where(z2 > 0, jnp.sin(angle) / z, times[:, None])
+    block = cosine - 1j * sign[..., None, :] * dispersion * sine_over_z
+    factors = jnp.where(active[..., None, :], block, 1)
+    return jnp.exp(-1j * offset[..., None] * times) * jnp.prod(factors, axis=-1)
+
+
+def fock_pair_table(dispersion: Array, pairing: Array, partners, times: Array) -> tuple[Array, Array]:
+    r"""Independent two-bit return tables of shape (blocks, 4, times).
+
+    Returns the mode pairs and their amplitudes, including fixed points
+    grouped two at a time. In each pair the first mode is the low bit.
+    Supply a static involution and an even number of modes.
+    """
+    import numpy as np
+
+    p = np.asarray(partners)
+    idx = np.arange(len(p))
+    if (p.shape != dispersion.shape or pairing.shape != p.shape or len(p) % 2
+        or not np.array_equal(np.sort(p), idx) or not np.array_equal(p[p], idx)):
+        raise ValueError('expected an involution on an even number of modes')
+    pairs = np.stack((idx[idx < p], p[idx < p]), axis=1)
+    modes = jnp.asarray(np.concatenate((pairs, idx[p == idx].reshape(-1, 2))))
+    local = jnp.where(modes[:, :1] == jnp.asarray(p)[modes[:, :1]],
+                      jnp.array([0, 1]), jnp.array([1, 0]))
+    bits = jnp.array([[0, 0], [1, 0], [0, 1], [1, 1]])
+    table = jax.vmap(paired_fock_return, in_axes=(None, 0, 0, 0, None))(
+        bits, dispersion[modes], pairing[modes], local, times)
+    return modes, table

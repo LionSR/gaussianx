@@ -7,7 +7,7 @@ nav_title: Kondo and Anderson
 nav_order: 10
 
 scope_note: |-
-  The first study uses chains of length 63–200 in place of 400. The transport runs use shorter leads. The MPS reference curves come from the paper.
+  The four numerical figures of arXiv:1801.05825 are computed at the published sizes by `reproduce_1801_05825.py`: chains of $2L + 1$ sites with $L = 400$ (Figs. 1–3) and $200$ sites per lead (Fig. 4). The assembled outputs are stored under `benchmarks/parity_impurity/data_1801/`, comprising the summary checks in `benchmarks/parity_impurity/data_1801/summary.json`, the tables `benchmarks/parity_impurity/data_1801/fig2_cloud.csv`, `benchmarks/parity_impurity/data_1801/fig3_relaxation.csv`, `benchmarks/parity_impurity/data_1801/fig3_relaxation_half_length.csv`, and `benchmarks/parity_impurity/data_1801/fig4_transport.csv`, and the NetCDF arrays `benchmarks/parity_impurity/data_1801/fig1_aniso.nc`, `benchmarks/parity_impurity/data_1801/fig2_chi.nc`, and `benchmarks/parity_impurity/data_1801/fig3_traces.nc`. Because no digitized published curves are stored, agreement with a published panel is described as visual consistency; the only stored published numbers compared directly are the fit labels of Fig. 3, while values read from the published panels by eye are marked "about" and are not stored. The arXiv:1802.03861 transport runs use shorter leads, and its MPS reference curves are taken from the paper.
 
 intro: |-
   Each impurity spin flip switches the number of spin-up electrons in the leads between even and odd. This symmetry lets `gaussianx` solve for the electrons alone.
@@ -19,7 +19,7 @@ papers:
     authors: Ashida et al. (2018 PRL)
     comparison: Figs. 1–4
     coverage: |-
-      L = 63–200 vs 400, shorter leads for transport
+      Published sizes: L = 400, 200 sites per lead
     references:
       1801-fig1: S0.F1
       1801-fig2: S0.F2
@@ -45,46 +45,43 @@ papers:
       1802-fig8: S4.F8
       1802-fig9: S4.F9
       1802-fig10: S4.F10
-method_label: Ashida et al. (2018) · Methods and code
 
 citation: |-
   Y. Ashida, T. Shi, M. C. Bañuls, J. I. Cirac & E. Demler, *Solving quantum impurity problems in and out of equilibrium with variational approach*, Phys. Rev. Lett. **121**, 026805 (2018), [arXiv:1801.05825](https://arxiv.org/abs/1801.05825); *Variational principle for quantum impurity systems in and out of equilibrium: application to Kondo problems*, Phys. Rev. B **98**, 024103 (2018), [arXiv:1802.03861](https://arxiv.org/abs/1802.03861). (Pure Anderson impurity benchmarks from T. Shi, J. I. Cirac & E. Demler, [arXiv:1904.00932](https://arxiv.org/abs/1904.00932) are documented on the [Anderson–Holstein page](shi_2019_anderson_holstein.md).)
 
-method: |-
-  `SpinParityDecoupling(mode="spin_up")` applies a unitary transformation that couples the spin-$1/2$ impurity to the spin-up fermion parity of one or two noninteracting metallic leads. In each sector, we approximate the transformed state with a fermionic Gaussian.
-
-  The division-free Pfaffian and adjugate calculation stays exact even where $\langle P \rangle = 0$. It agrees with dense exact diagonalization to $< 10^{-12}$. We minimize the energy in imaginary time along Bogoliubov Cayley geodesics and compare every numerical figure from both papers.
-
-modules: |-
-  `gaussianx.transformations.parity` (`SpinParityDecoupling`), `gaussianx.gaussian.fermion_twist`, `gaussianx.models.kondo_parity` · **Benchmark scripts:** [reproduce_1801_05825.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/reproduce_1801_05825.py), [reproduce_1802_03861.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/reproduce_1802_03861.py)
-
-compute: |-
-  CPU node (float64) & 3× GPUs (float64) · full $L = 200$ QPT/cloud/Bethe sweep in 2,290.5 s and $L = 151$ real-time quenches in 1,996.5 s on a CPU node (reduced local runs: ~183 s and ~253 s on a single CPU workstation) · full $L_{\mathrm{lead}} = 100$ ($N = 200$) two-lead transport suite in ~1.5 h wall time on 3× GPUs.
-
 measurements:
-  field: { metric: length, local: 63 and 80, paper: 400 }
-  quench: { metric: length, local: 200, paper: 400 }
-  cloud: { metric: length, local: 63, paper: 400 }
-  current: { metric: sites-per-lead, local: 40, paper: 200 }
   short: { metric: sites-per-lead, local: 48, paper: 100 }
   pulse: { metric: sites-per-lead, local: 44, paper: 100 }
   bias: { metric: sites-per-lead, local: 32, paper: 100 }
 
 notes:
-  - note: Restore the exponent in the high-field integral in Eq. (57)
+  - id: note-restore-the-exponent-in-the-high-field-integral-in-eq-57
+    note: Restore the exponent in the high-field integral in Eq. (57)
     tags: [s4, c5, formula]
     refs: [1802-fig5, 1802-eq57]
     body: |-
       In the high-field Bethe ansatz integral ($h_z / T_{\mathrm{K}} > \sqrt{8/(\pi e)}$), [Eq. (57)][1802-eq57] of arXiv:1802.03861 omits the exponent $t$ on the bracket $\big[\frac{8}{\pi e}(T_{\mathrm{K}}/h_z)^2\big]^t$. Restoring the exact Andrei–Lowenstein exponent in `gaussianx.models.kondo_parity.bethe_ansatz_magnetization` gives 14-digit continuity across $x_c = \sqrt{8/(\pi e)}$ and matches the published dashed curve.
 
-  - note: Match the Zeeman field scale in Figs. 8–10
-    tags: [s3, c4, convention]
+  - id: note-match-the-zeeman-field-scale-in-figs-810
+    note: Match the Zeeman field scale in Figs. 8–10
+    tags: [s3, c4, inferred, convention]
     refs: [1802-fig8, 1802-fig9, 1802-fig10, 1802-eq5, 1802-eq58]
     body: |-
-      Equations [(5)][1802-eq5] and [(58)][1802-eq58] of arXiv:1802.03861 write the Zeeman coupling as $H_Z = -h_z \hat{s}_{\mathrm{imp}}^z = -\frac{h_z}{2}\hat{\sigma}_{\mathrm{imp}}^z$. Evaluating this Hamiltonian directly gives $T_{\mathrm{K}} = 1/(4\chi_0) = 0.2087\,t_{\mathrm{h}}$ at $j = 0.35$ for $L = 100$, and $0.1993\,t_{\mathrm{h}}$ for $L = 200$. Real-time evolution of this same Hamiltonian agrees with dense exact diagonalization to $4.95\times 10^{-10}$. In contrast, the [Fig. 10][1802-fig10] caption quotes $T_{\mathrm{K}} = 0.4414\,t_{\mathrm{h}} \approx 2 \times 0.21\,t_{\mathrm{h}}$, and the time axis of [Fig. 8][1802-fig8] uses $2 T_{\mathrm{K}}(j = 0.4) \approx 0.70\,t_{\mathrm{h}}$. All curves in Figs. [9(a, b)][1802-fig9] and 10 agree within $\sim 1\text{–}3\%$ only when we halve the field to $h_z^{\mathrm{eff}} = h_z / 2$. That corresponds to $H_Z^{\mathrm{plotted}} = -\frac{h_z}{4}\hat{\sigma}_{\mathrm{imp}}^z = -\frac{h_z}{2}\hat{s}_{\mathrm{imp}}^z$, as if the spin-$1/2$ factor were counted twice in the two-lead Zeeman term. In [Fig. 5][1802-fig5] and arXiv:1801.05825 [Fig. 4(a)][1802-fig4], plotting against the ratio $h_z / T_{\mathrm{K}}$ cancels this factor identically. Figures 9 and 10 here use $h_z^{\mathrm{eff}} = h_z / 2$ to match the published axes.
+      Equations [(5)][1802-eq5] and [(58)][1802-eq58] of arXiv:1802.03861 write the Zeeman coupling as $H_Z = -h_z \hat{s}_{\mathrm{imp}}^z = -\frac{h_z}{2}\hat{\sigma}_{\mathrm{imp}}^z$. Evaluating this Hamiltonian directly yields $T_{\mathrm{K}} = 1/(4\chi_0) = 0.2087\,t_{\mathrm{h}}$ at $j = 0.35$ for $L = 100$ and $0.1993\,t_{\mathrm{h}}$ for $L = 200$, and its real-time evolution agrees with dense exact diagonalization to $4.95\times 10^{-10}$. By contrast, the [Fig. 10][1802-fig10] caption quotes $T_{\mathrm{K}} = 0.4414\,t_{\mathrm{h}} \approx 2 \times 0.21\,t_{\mathrm{h}}$, and the time axis of [Fig. 8][1802-fig8] uses $2 T_{\mathrm{K}}(j = 0.4) \approx 0.70\,t_{\mathrm{h}}$. The curves in Figs. [9(a, b)][1802-fig9] and 10 are visually consistent with the published panels only when the field is halved to $h_z^{\mathrm{eff}} = h_z / 2$ (corresponding to $H_Z^{\mathrm{plotted}} = -\frac{h_z}{4}\hat{\sigma}_{\mathrm{imp}}^z = -\frac{h_z}{2}\hat{s}_{\mathrm{imp}}^z$, as if the spin-$1/2$ factor were counted twice in the two-lead Zeeman term); this halving is inferred rather than stated in the paper, and no percentage agreement is quoted because no digitized published curves are stored. In [Fig. 5][1802-fig5] and arXiv:1801.05825 [Fig. 4(a)][1802-fig4], plotting against the ratio $h_z / T_{\mathrm{K}}$ cancels this factor identically. Figures 9 and 10 here therefore use $h_z^{\mathrm{eff}} = h_z / 2$ to match the published axes. The time axes likewise draw $T_{\mathrm{K}}$ from different sources: Fig. 8 uses $0.702\,t_{\mathrm{h}} = 2 \times 0.3508\,t_{\mathrm{h}}$ (twice our $L = 100$ value at $j = 0.40$), Fig. 9(b) uses the paper's caption value $0.4414\,t_{\mathrm{h}}$ rather than twice our $L = 200$ value ($2 \times 0.1993 = 0.399\,t_{\mathrm{h}}$, which is about $10\%$ smaller), and arXiv:1801.05825 Fig. 4(c) uses a third value, $2 T_{\mathrm{K}} = 0.684\,t_{\mathrm{h}}$ at $j = 0.40$ (twice our equilibrium $T_{\mathrm{K}} = 0.3420\,t_{\mathrm{h}}$ on the $401$-site chain).
 
-content:
-  - section: Coverage Ledger
+methods:
+  - name: Ashida et al. (2018) · Methods and code
+    settings: |-
+      `SpinParityDecoupling(mode="spin_up")` applies a unitary transformation that couples the spin-$1/2$ impurity to the spin-up fermion parity of one or two noninteracting metallic leads, and within each sector the transformed state is approximated by a fermionic Gaussian state.
+
+      The division-free Pfaffian and adjugate calculation remains exact even where $\langle P \rangle = 0$ and agrees with dense exact diagonalization to $< 10^{-12}$. Ground states are minimized in imaginary time along Bogoliubov Cayley geodesics, and all numerical figures from both papers are compared.
+    modules: |-
+      `gaussianx.transformations.parity` (`SpinParityDecoupling`), `gaussianx.gaussian.fermion_twist`, `gaussianx.models.kondo_parity` · **Benchmark scripts:** [reproduce_1801_05825.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/reproduce_1801_05825.py), [reproduce_1802_03861.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/reproduce_1802_03861.py)
+    compute: |-
+      arXiv:1801.05825 at the published sizes: 124 points, one single-thread process each, about 1,040 allocated core-hours on CPU nodes (float64, from the scheduler accounting) · CPU node (float64) and 3× GPUs (float64) · full $L = 200$ QPT/cloud/Bethe sweep in 2,290.5 s and $L = 151$ real-time quenches in 1,996.5 s on a CPU node (reduced local runs: ~183 s and ~253 s on a single CPU workstation) · full $L_{\mathrm{lead}} = 100$ ($N = 200$) two-lead transport suite in ~1.5 h wall time on 3× GPUs.
+
+  - section: What was checked
+    id: coverage-ledger
 
   - section: arXiv:1801.05825 (Phys. Rev. Lett. 121, 026805) — 4/4 numerical figures, 0 tables
     level: 3
@@ -102,28 +99,24 @@ content:
             [arXiv:1801.05825 Fig. 1](#arxiv180105825-fig-1-anisotropic-kondo-correlations-quench-magnetization-and-spatiotemporal-light-cones)
           refs: [1801-fig1]
           tags: [partial]
-          limits: [field]
         - item: Fig. 2(a, b)
           type: Numerical (screening length $\xi_{\mathrm{K}}$ & universal cloud collapse)
           section: |-
             [arXiv:1801.05825 Fig. 2](#arxiv180105825-fig-2-kondo-screening-length-scaling-and-universal-cloud-collapse)
           refs: [1801-fig2]
           tags: [partial]
-          limits: [quench]
         - item: Fig. 3(a, b)
           type: Numerical (relaxation time scales $\tau_{\mathrm{corr}}, \tau_{\mathrm{mag}}$)
           section: |-
             [arXiv:1801.05825 Fig. 3](#arxiv180105825-fig-3-nonperturbative-scaling-of-correlation-and-magnetization-relaxation-times)
           refs: [1801-fig3]
           tags: [partial]
-          limits: [cloud]
         - item: Fig. 4(a–c)
           type: Numerical (magnetoconductance, coupling & bias conductance)
           section: |-
             [arXiv:1801.05825 Fig. 4](#arxiv180105825-fig-4-two-lead-kondo-magnetoconductance-bandwidth-nonmonotonicity-and-bias-dependence)
           refs: [1801-fig4]
           tags: [partial]
-          limits: [current]
 
   - section: arXiv:1802.03861 (Phys. Rev. B 98, 024103) — 8/8 numerical figures, 2 schematics, 0 tables
     level: 3
@@ -135,7 +128,8 @@ content:
         status: Status
         section: Benchmark section
       rows:
-        - item: Fig. 1
+        - id: coverage-2-1
+          item: Fig. 1
           type: Schematic (canonical parity decoupling)
           section: —
           tags: [schematic]
@@ -160,7 +154,8 @@ content:
           type: Numerical (zero-$T$ magnetization vs Bethe ansatz)
           section: "[arXiv:1802.03861 Fig. 5](#arxiv180203861-fig-5-zero-temperature-magnetization-vs-bethe-ansatz)"
           tags: [compared]
-        - item: Fig. 6
+        - id: coverage-2-6
+          item: Fig. 6
           type: Schematic (two-lead Kondo model)
           section: —
           tags: [schematic]
@@ -191,6 +186,7 @@ content:
           tags: [partial]
           limits: [bias]
 
+results:
   - section: arXiv:1801.05825 Fig. 1 — Anisotropic Kondo Correlations, Quench Magnetization, and Spatiotemporal Light Cones
 
   - figure:
@@ -205,7 +201,7 @@ content:
         image: ashida_2018_kondo/repro_1801_fig1_aniso.webp
         alt: gaussianx 1801.05825 Fig. 1
       result: |-
-        We compute ground-state correlations $\chi_l^z$ on a chain of length $L = 80$. The real-time quench starts from $|\uparrow\rangle_{\mathrm{imp}}|\mathrm{FS}\rangle$ and runs to $t = 50\,t_{\mathrm{h}}^{-1}$ at $L = 63$ ($125$ unfolded sites, time step $\Delta t = 0.05\,t_{\mathrm{h}}^{-1}$). The on-site correlations are $\chi_0^z = +0.0823$ (I, FM), $-0.1455$ (II, AFM), and $-0.2002$ (III, easy-plane AFM). All three match the published values to 3 digits. After the quench, regime I stays polarized near $\langle\sigma_{\mathrm{imp}}^z\rangle \approx 0.935$ and oscillates with the bandwidth period $\pi/2$ (inset). Regime II decays monotonically to $+0.0785$ at $t = 50$. Easy-plane regime III overshoots below zero to $\min\langle\sigma_{\mathrm{imp}}^z\rangle = -0.2054$. Its spin correlation also flips from FM to AFM near $t \approx 18$, as shown in closeup IV. At $L = 63$, ballistic light cones reflect from the boundary near $t \approx 31\,t_{\mathrm{h}}^{-1}$, compared with $t \approx 200$ at $L = 400$.
+        We compute ground-state correlations $\chi_l^z$ and real-time quenches from $|\uparrow\rangle_{\mathrm{imp}}|\mathrm{FS}\rangle$ to $t = 50\,t_{\mathrm{h}}^{-1}$ on the published chain of $L = 400$ ($801$ unfolded sites; $\Delta t = 0.05\,t_{\mathrm{h}}^{-1}$ for I and II, $0.025$ for III). All ground states converge to residual $\le 9.3 \times 10^{-9}$, and two independent seeds yield the same regime III state ($\Delta E = 1.4 \times 10^{-11}$). The on-site correlations are $\chi_0^z = +0.0852$ (I, FM), $-0.1453$ (II, AFM), and $-0.2001$ (III, easy-plane AFM), visually consistent with the published markers. For $l \ge 1$, the published markers sit at twice our physical-site values: the folded sums $\chi_l^z + \chi_{-l}^z$ in regime I are $-0.0465$ and $+0.0230$ at $l = 1, 2$, compared with about $-0.045$ and $+0.022$ read from the panel. We infer that the published panel plots the folded sum at $l \ge 1$ (unstated in the caption), while our panel retains physical sites. After the quench, regime I remains polarized ($\langle\sigma_{\mathrm{imp}}^z\rangle$ stays between $0.930$ and $1$, ending at $0.935$ at $t = 50$) and oscillates with a period of $1.34\,t_{\mathrm{h}}^{-1}$ (inset; mean peak spacing for $t \ge 20$); regime II decays with shoulders near $t \approx 5\text{–}9$ to $0.0704$ at $t = 50$; and regime III overshoots to $\min\langle\sigma_{\mathrm{imp}}^z\rangle = -0.2053$ at $t = 1.5$ before ending at $0.0666$. Energy drift stays at or below $2.4 \times 10^{-6}$ (I, II) and $5.7 \times 10^{-5}$ (III), though no step-halving check was run for these quenches. On $L = 400$, the light cones of panel (c) reach the boundary only at $t \approx 200$, well outside the plotted window; the maps are visually consistent with the published panels, with our color map rendering positive values in red where the published map uses blue.
 
   - section: arXiv:1801.05825 Fig. 2 — Kondo Screening Length Scaling and Universal Cloud Collapse
 
@@ -221,7 +217,7 @@ content:
         image: ashida_2018_kondo/repro_1801_fig2_cloud.webp
         alt: gaussianx 1801.05825 Fig. 2
       result: |-
-        We compute $\mathrm{SU}(2)$-symmetric ground states at $L = 200$ ($401$ unfolded sites) for couplings $j \in \{0.30, 0.35, 0.40, 0.45, 0.50\}$. The total screening sum $\Sigma_\chi$ lies in $[-0.7494, -0.7483]$, within $0.08\%\text{–}0.23\%$ of the exact singlet value $-3/4$. Across thresholds $f = 0.05, 0.08, 0.10$, the screening length follows $\xi_{\mathrm{K}} \propto e^{1.07/j}$. The rescaled even-site correlations $|\chi_l|\xi_{\mathrm{K}}$ collapse onto one universal curve. That curve crosses over from $l^{-1}$ at short distances ($l \ll \xi_{\mathrm{K}}$) to $l^{-2}$ at long distances ($l \gg \xi_{\mathrm{K}}$).
+        We compute $\mathrm{SU}(2)$-symmetric ground states at the published size $L = 400$ ($801$ unfolded sites) across the nine couplings $j \in [0.30, 0.50]$ of panel (a). All runs converge to residual $\le 10^{-8}$, and at $j = 0.30$ and $0.35$ a second seed reproduces the same state ($\Delta E \le 1.7 \times 10^{-11}$, $\Delta\Sigma_\chi \le 7.5 \times 10^{-10}$). The total screening sum $\Sigma_\chi$ lies in $[-0.7494, -0.7483]$, within $0.08\%\text{–}0.23\%$ of the exact singlet value $-3/4$, while the screening length at $f = 0.05$ decreases from $\xi_{\mathrm{K}} = 25.9$ at $j = 0.30$ to $6.1$ at $j = 0.50$. Fitting $\xi_{\mathrm{K}} \propto e^{c/j}$ yields $c = 1.08 \pm 0.03$, $1.13 \pm 0.03$, and $1.18 \pm 0.04$ for thresholds $f = 0.05$, $0.08$, and $0.10$ (the published dashed lines show $c = 1$ without reporting a fitted value). Compared with the published $f = 0.05$ markers of about $22$, $15$, and $6$ at $j = 0.30$, $0.35$, and $0.50$, our $\xi_{\mathrm{K}}$ lies $3\%\text{–}17\%$ higher and grows faster with $1/j$; the extracted length depends on the normalization, as `extract_kondo_length` takes the fraction $1 - f$ of the even-site correlations summed over the full chain. Rescaled even-site correlations $|\chi_l|\xi_{\mathrm{K}}$ for $j = 0.30\text{–}0.50$ collapse onto a single curve crossing over from $l^{-1}$ at short distances to $l^{-2}$ at long distances, matching the shape of panel (b) visually. As in Fig. 1(a), the published markers sit roughly twice as high as ours, suggesting that the published panel plots the folded sum $\chi_l + \chi_{-l}$ whereas ours plots physical sites.
 
   - section: arXiv:1801.05825 Fig. 3 — Nonperturbative Scaling of Correlation and Magnetization Relaxation Times
 
@@ -237,7 +233,7 @@ content:
         image: ashida_2018_kondo/repro_1801_fig3_dy.webp
         alt: gaussianx 1801.05825 Fig. 3
       result: |-
-        We run real-time quenches from $|\uparrow\rangle_{\mathrm{imp}}|\mathrm{FS}\rangle$ on $L = 63$ ($t \in [0, 40]$, time step $\Delta t = 0.05$, energy drift $\max|\Delta E| \le 9.7 \times 10^{-7}$). We test five isotropic couplings $j \in \{0.375, 0.350, 0.325, 0.300, 0.275\}$. Over $t \in [6, 38]$, we fit both the even-site antiferromagnetic sum $\Sigma_{\mathrm{AF}}(L, t) = \sum_{|m|\text{ even}} \chi_m(t)$ and the impurity magnetization $\langle \hat{\sigma}_{\mathrm{imp}}^z(t) \rangle$ to $a + b e^{-t/\tau}$. These fits give $\ln\tau_{\mathrm{corr}} = (1.32 \pm 0.08)/j - 2.31$ and $\ln\tau_{\mathrm{mag}} = (1.90 \pm 0.15)/j - 3.91$. This reproduces the two distinct nonperturbative scaling exponents ($\sim 1/j$ versus $\sim 2/j$). Published $L = 400$ fits give $1.0/j$ and $2.1/j$; at $L = 63$, boundary reflections near $t \approx L$ limit the fit window.
+        We run real-time quenches from $|\uparrow\rangle_{\mathrm{imp}}|\mathrm{FS}\rangle$ on the published $L = 400$ chain to $t = 80$ ($\Delta t = 0.05$, energy drift $\le 1.5 \times 10^{-6}$) for the five isotropic couplings $j \in \{0.375, 0.350, 0.325, 0.300, 0.275\}$. Halving the time step at $L = 200$, $j = 0.30$ shifts $\langle\hat{\sigma}_{\mathrm{imp}}^z\rangle$ by $1.1 \times 10^{-6}$ and $\Sigma_{\mathrm{AF}}$ by $2.9 \times 10^{-6}$, while halving the chain shifts $\langle\hat{\sigma}_{\mathrm{imp}}^z\rangle$ by at most $8.0 \times 10^{-4}$ prior to front reflection ($t < 100$). Both the even-site antiferromagnetic sum $\Sigma_{\mathrm{AF}}(L, t) = \sum_{|m|\text{ even}} \chi_m(t)$ and the impurity magnetization are fitted to $a + b e^{-t/\tau}$. Because the paper does not state its fit window (its insets end at $t = 40$), we evaluate two windows: over $t \in [6, 40]$ we obtain $\ln\tau_{\mathrm{corr}} = (1.39 \pm 0.22)/j - (2.82 \pm 0.70)$ and $\ln\tau_{\mathrm{mag}} = (1.95 \pm 0.13)/j - (4.06 \pm 0.40)$, whereas over $t \in [10, 78]$ we obtain $(0.97 \pm 0.15)/j$ and $(2.67 \pm 0.06)/j$. The late-window correlation fit is ill-conditioned: its amplitude is only $b \approx 0.04$ at $j = 0.375$, the fitted $\tau_{\mathrm{corr}}$ is nonmonotonic in $1/j$ ($6.02$ at $j = 0.375$ versus $5.83$ at $j = 0.350$), and $\Sigma_{\mathrm{AF}}$ changes by up to $7.7 \times 10^{-3}$ between $L = 400$ and $L = 200$. Relative to the published slope labels $(0.96 \pm 0.05)/j$ and $(2.11 \pm 0.08)/j$, the magnetization slope differs by $0.16$ (about one combined standard error) over $[6, 40]$ and by $0.56$ (about $5.6$ combined standard errors) over $[10, 78]$, with identical magnetization slopes on $L = 200$ ($1.95$ and $2.67$). Because the correlation slope varies strongly with both fit window and chain length ($1.46$ and $1.67$ on $L = 200$), the proximity of the late-window correlation slope to the published label does not establish agreement, and no single window reproduces both published slopes simultaneously. We do not compare the published intercepts ($+0.21$, $+0.01$), which do not reproduce the published points when combined with the published slopes. Across both windows, the two scaling exponents remain distinct, with $\tau_{\mathrm{mag}}$ growing faster with $1/j$ than $\tau_{\mathrm{corr}}$.
 
   - section: arXiv:1801.05825 Fig. 4 — Two-Lead Kondo Magnetoconductance, Bandwidth Nonmonotonicity, and Bias Dependence
 
@@ -253,7 +249,7 @@ content:
         image: ashida_2018_kondo/repro_1801_fig4_trans.webp
         alt: gaussianx 1801.05825 Fig. 4
       result: |-
-        We run real-time quenches on two parity-decoupled leads (`two_lead_kondo_chain`, $L_{\mathrm{lead}} = 40$ per lead, $80$ bath modes). Steady-state currents are averaged over $t \in [0.40 L, 0.82 L]$, and the equilibrium Kondo temperature $T_K$ comes from the susceptibility $\chi_0 = 1/(4 T_K)$ at $L = 80$. In panel (a), the conductance falls from $G(0) = 2.03 \pm 0.02\,e^2/h$ to $1.49$ ($h_z/T_K = 1$), $1.04$ ($2$), $0.55$ ($5$), and $0.33\,e^2/h$ ($10$). At high field, $G$ approaches the logarithmic asymptote $\frac{\pi^2}{16} G_0 / \ln^2(h_z/T_K)$. The low-field inset matches the exact Friedel quadratic coefficient $c_B = \pi^2/16$. In panel (b), finite bandwidth makes $G$ nonmonotonic across $j \in [0.35, 0.85]$. It rises from $1.16$ to a peak of $1.93\,e^2/h$ at $j = 0.60$, then falls to $1.60\,e^2/h$ at $j = 0.85$. Every point lies within $\sim 1\text{–}2\%$ of the published curve. Panel (c) reproduces the nonlinear bias drop from $2.04$ to $1.04\,e^2/h$ at $V/T_K = 1.55$, using the two-lead scale $T_K = 0.710\,t_{\mathrm{h}}$ at $j = 0.40$.
+        We run real-time quenches on two parity-decoupled leads of the published $L_{\mathrm{lead}} = 200$ sites each (`two_lead_kondo_chain`, $\Delta t = 0.08$), averaging steady-state currents over $t \in [0.40 L, 0.82 L]$ with standard errors computed by treating samples four strides apart as independent ($\le 0.0035\,e^2/h$). Panel (a) divides the current at $V = 0.06\,t_{\mathrm{h}}$ by $V$, whereas panels (b, c) use symmetric differences of two biases. The Kondo temperature is extracted from the susceptibility $\chi_0 = 1/(4 T_{\mathrm{K}})$ of a $401$-site chain matching the combined lead length, giving $T_{\mathrm{K}} = 0.1991\,t_{\mathrm{h}}$ at $j = 0.35$ and $0.3420\,t_{\mathrm{h}}$ at $j = 0.40$. Halving the time step at $L_{\mathrm{lead}} = 100$ changes $G(j = 0.60)$ by $2 \times 10^{-5}$, and halving the lead length shifts panel (b) by at most $0.038\,e^2/h$ (at $j = 0.35$). In panel (a), the conductance drops from $G(0) = 1.999\,e^2/h$ to $1.432$ ($h_z/T_{\mathrm{K}} = 1$), $1.001$ ($2$), $0.539$ ($5$), and $0.337\,e^2/h$ ($10$), staying above the asymptote $\frac{\pi^2}{16} G_0 / \ln^2(h_z/T_{\mathrm{K}})$ and remaining visually consistent with the published panel. The inset open circles are not transport data; rather, they apply the Friedel sum rule $G = G_0\cos^2(\pi m)$ to the equilibrium magnetization $m(h_z)$ using $T_{\mathrm{K}} = 1/(4\chi_0)$ from the same $m(h_z)$, so $(G_0 - G)/(c_B G_0) \to (h_z/T_{\mathrm{K}})^2$ with $c_B = \pi^2/16$ holds identically in linear response and the slope-one line verifies only the linearity of $m(h_z)$. The independent check is the real-time point at $h_z/T_{\mathrm{K}} = 0.25$ (red square), which gives $(G_0 - G)/(c_B G_0) = 0.0559 \pm 0.0007$ against $0.0596$ from the Friedel rule at the same field and $0.0625$ in the Fermi-liquid limit; at larger fields, real-time conductance lies above the Friedel prediction, yielding $1.432$ vs. $1.296$ ($h_z/T_{\mathrm{K}} = 1$), $1.001$ vs. $0.685$ ($2$), $0.539$ vs. $0.160$ ($5$), and $0.337$ vs. $0.034\,e^2/h$ ($10$). In panel (b), finite bandwidth produces a nonmonotonic $G$ across $j \in [0.35, 0.85]$, rising from $1.031$ to a peak of $1.914\,e^2/h$ at $j = 0.60$ before falling to $1.501\,e^2/h$ at $j = 0.85$; the middle points agree with the published markers within about $0.01$, whereas the endpoints lie lower ($1.031$ against about $1.12$ at $j = 0.35$ and $1.501$ against about $1.57$ at $j = 0.85$, compared with $1.069$ and $1.530$ on $100$-site leads). Panel (c) shows the nonlinear bias drop from $1.999$ to $1.102\,e^2/h$ at $V/2T_{\mathrm{K}} = 1.55$ using the two-lead scale $2 T_{\mathrm{K}} = 0.684\,t_{\mathrm{h}}$ at $j = 0.40$ (see the Zeeman note); its last two points lie higher than the published markers ($1.403$ and $1.102$ against about $1.34$ and $0.94$), and because the horizontal axis adopts the inferred factor of $2$ to align with the published axis, the horizontal alignment is not an independent test.
 
   - section: arXiv:1802.03861 Fig. 2 — Ground-State Spin Correlations and Yosida Comparison
 
@@ -270,7 +266,7 @@ content:
         image: ashida_2018_kondo/repro_1802_fig2_corr.webp
         alt: gaussianx 1802.03861 Fig. 2
       result: |-
-        We use the published chain length $L = 100$ in the folded symmetric basis (`folded_kondo_chain`, [Eq. (40)][1802-eq40]). The on-site correlations are $\chi_0^z = -0.0855$ (a) and $-0.1404$ (b). In panels (c, e), $\chi_0^z = +0.0704$ with $\chi_1^z = -0.0398$ and $\chi_2^z = +0.0158$. In panels (d, f), $\chi_0^z = -0.0887$ with $\chi_1^z = +0.0314$ and $\chi_2^z = -0.0308$. All four profiles match the published NGS curves. Panels (e, f) compare NGS with the exact anisotropic Yosida ansatz ($\chi_0^{z,\mathrm{Yos}} = +0.0078$ in FM, $-0.0157$ in AFM), and their insets plot $|\chi_l^{\mathrm{NGS}} - \chi_l^{\mathrm{Yos}}|$. We do not recompute the MPS reference crosses in (a–d); instead, the insets show the log-scale NGS decay envelope $|\chi_l^z|$.
+        Using the published chain length $L = 100$ in the folded symmetric basis (`folded_kondo_chain`, [Eq. (40)][1802-eq40]), we obtain on-site correlations $\chi_0^z = -0.0855$ in panel (a) and $-0.1404$ in panel (b), $\chi_0^z = +0.0704$ with $\chi_1^z = -0.0398$ and $\chi_2^z = +0.0158$ in panels (c, e), and $\chi_0^z = -0.0887$ with $\chi_1^z = +0.0314$ and $\chi_2^z = -0.0308$ in panels (d, f). All four profiles are visually consistent with the published NGS curves, though no digitized published points are stored. Panels (e, f) compare NGS against the exact anisotropic Yosida ansatz ($\chi_0^{z,\mathrm{Yos}} = +0.0078$ in FM and $-0.0157$ in AFM) with insets plotting $|\chi_l^{\mathrm{NGS}} - \chi_l^{\mathrm{Yos}}|$, while in panels (a–d) the MPS reference crosses are not recomputed and the insets instead show the log-scale NGS decay envelope $|\chi_l^z|$.
 
   - section: |-
       arXiv:1802.03861 Fig. 3 — Anisotropic Kondo Quantum Phase Transition: Energy and Magnetization
@@ -288,7 +284,7 @@ content:
         image: ashida_2018_kondo/repro_1802_fig3_qpt.webp
         alt: gaussianx 1802.03861 Fig. 3
       result: |-
-        We use the published system size $L = 200$ ($401$ unfolded sites) in the $\sigma_{\mathrm{tot}}^z = 0$ sector. At couplings $j_\parallel = -1.0, -0.4, 0.0, +1.0$, the variational energies are $E_{\mathrm{var}} - E_f = -0.5553, -0.2165, -0.4398, -1.6578\,t_{\mathrm{h}}$. These agree with the printed NGS curve ($\approx -0.55, -0.22, -0.43, -1.66\,t_{\mathrm{h}}$) and lie far below the Yosida energies ($-0.0886, -0.0166, -0.0886, -0.5940\,t_{\mathrm{h}}$). In panel (b), the NGS magnetization drops smoothly from $m = 0.4953$ at $j_\parallel = -1.0$ through $0.4318$ at $-0.4$ to $0.0000$ for $j_\parallel \ge -0.15$. This reproduces the published residual-magnetization shoulder near the transition. We do not recompute the MPS reference crosses.
+        Evaluated at the published system size $L = 200$ ($401$ unfolded sites) in the $\sigma_{\mathrm{tot}}^z = 0$ sector, the variational energies at $j_\parallel = -1.0, -0.4, 0.0, +1.0$ are $E_{\mathrm{var}} - E_f = -0.5553, -0.2165, -0.4398, -1.6578\,t_{\mathrm{h}}$, matching values read by eye from the printed NGS curve ($\approx -0.55, -0.22, -0.43, -1.66\,t_{\mathrm{h}}$) and lying well below the Yosida energies ($-0.0886, -0.0166, -0.0886, -0.5940\,t_{\mathrm{h}}$). In panel (b), the NGS magnetization drops smoothly from $m = 0.4953$ at $j_\parallel = -1.0$ through $0.4318$ at $-0.4$ to $0.0000$ for $j_\parallel \ge -0.15$, reproducing the published residual-magnetization shoulder near the transition. The MPS reference crosses are not recomputed.
 
   - section: arXiv:1802.03861 Fig. 4 — Quench Dynamics of Impurity Magnetization
 
@@ -305,7 +301,7 @@ content:
         image: ashida_2018_kondo/repro_1802_fig4_quench.webp
         alt: gaussianx 1802.03861 Fig. 4
       result: |-
-        We run real-time quenches from $|\uparrow\rangle_{\mathrm{imp}}|\mathrm{FS}\rangle$ at $L = 151$ ($303$ unfolded sites, time step $\Delta t = 0.05\,t_{\mathrm{h}}^{-1}$, energy drift $\max|\Delta E| = 5.18 \times 10^{-7}$). In panel (a), the isotropic AFM magnetization ($j = +0.35$) decays through $0.3375, 0.1479, 0.0458$ at $t = 2, 5, 10$ to $0.0006$ at $t = 20$. The isotropic FM magnetization ($j = -0.35$) oscillates around $0.8692$ with the bandwidth period $2\pi / 4 = \pi / 2$. In panel (b), anisotropic AFM $(0.1, 0.4)$ relaxes to $0.1093$ at $t = 20$, while FM $(-0.4, 0.1)$ stays locked at $0.9815$ (inset). All curves match the published NGS results; we do not recompute the MPS reference curves.
+        We run real-time quenches from $|\uparrow\rangle_{\mathrm{imp}}|\mathrm{FS}\rangle$ at $L = 151$ ($303$ unfolded sites, time step $\Delta t = 0.05\,t_{\mathrm{h}}^{-1}$, energy drift $\max|\Delta E| = 5.18 \times 10^{-7}$). In panel (a), the isotropic AFM magnetization ($j = +0.35$) decays through $0.3375, 0.1479, 0.0458$ at $t = 2, 5, 10$ to $0.0006$ at $t = 20$. The isotropic FM magnetization ($j = -0.35$) oscillates around $0.8692$ with the bandwidth period $2\pi / 4 = \pi / 2$. In panel (b), anisotropic AFM $(0.1, 0.4)$ relaxes to $0.1093$ at $t = 20$, while FM $(-0.4, 0.1)$ stays locked at $0.9815$ (inset). All curves are visually consistent with the published NGS results; no digitized published points are stored, and we do not recompute the MPS reference curves.
 
   - section: arXiv:1802.03861 Fig. 5 — Zero-Temperature Magnetization vs. Bethe Ansatz
 
@@ -321,7 +317,7 @@ content:
         image: ashida_2018_kondo/repro_1802_fig5_bethe.webp
         alt: gaussianx 1802.03861 Fig. 5
       result: |-
-        We reproduce all four published couplings: $j = 0.35$ ($L = 200$, $T_K = 0.1993\,t_{\mathrm{h}}$, $m(3) = 0.3540$), $j = 0.40$ ($L = 100$, $T_K = 0.3508$, $m(3) = 0.3743$), $j = 0.45$ ($L = 200$, $T_K = 0.5028$, $m(3) = 0.3849$), and $j = 0.50$ ($L = 100$, $T_K = 0.6820$, $m(3) = 0.3938$). For comparison, the exact infinite-bandwidth Bethe ansatz gives $m_{\mathrm{BA}}(3) = 0.3173$. All four curves match the printed endpoints ($\approx 0.353, 0.373, 0.384, 0.394$) and collapse onto $m_{\mathrm{BA}}$ for $h_z / T_K \lesssim 1$.
+        We reproduce all four published couplings: $j = 0.35$ ($L = 200$, $T_K = 0.1993\,t_{\mathrm{h}}$, $m(3) = 0.3540$), $j = 0.40$ ($L = 100$, $T_K = 0.3508$, $m(3) = 0.3743$), $j = 0.45$ ($L = 200$, $T_K = 0.5028$, $m(3) = 0.3849$), and $j = 0.50$ ($L = 100$, $T_K = 0.6820$, $m(3) = 0.3938$). For comparison, the exact infinite-bandwidth Bethe ansatz gives $m_{\mathrm{BA}}(3) = 0.3173$. The endpoints agree with values read by eye from the printed panel ($\approx 0.353, 0.373, 0.384, 0.394$), and the four curves lie $0.05\text{–}0.17\%$ above $m_{\mathrm{BA}}$ at $h_z / T_K = 0.1$, $3\text{–}10\%$ above at $h_z / T_K = 1$, and $12\text{–}24\%$ above at $h_z / T_K = 3$, with the smallest deviation at $j = 0.35$. Because the low-field agreement is fixed by extracting $T_K = 1/(4\chi_0)$ from the same magnetization curve, the comparison tests the curve shape only at larger fields; the figure legend records the chain length used for each curve.
 
   - section: arXiv:1802.03861 Fig. 7 — Two-Lead Kondo Quench and Spatiotemporal Dynamics
 
@@ -337,7 +333,7 @@ content:
         image: ashida_2018_kondo/repro_1802_fig7_trans1.webp
         alt: gaussianx 1802.03861 Fig. 7
       result: |-
-        We run a folded two-lead quench (`two_lead_kondo_chain(..., folded=True)`) at $j = 0.4$ ($J = \pi j$), bias $V = 0.50\,t_{\mathrm{h}}$, and length $L = 48$ per lead. The evolution covers double reflection over $t \in [0, 96]$ with time step $\Delta t = 0.08$ and energy drift $\max|\Delta E| = 6.80 \times 10^{-5}$ (pass `--L-fig7 100` for $L = 100$). Before reflection, the current holds at $I_{\mathrm{plat}} = 0.9807\,e t_{\mathrm{h}}/h$ ($G = 1.961\,e^2/h$) while $\langle\hat{\sigma}_{\mathrm{imp}}^z\rangle$ decays to zero. When the ballistic density fronts return at $t \approx L = 48\,t_{\mathrm{h}}^{-1}$ (versus $t \approx 100$ at $L = 100$), the current flips sharply to $-1.0986\,e t_{\mathrm{h}}/h$. At the same time, the magnetization spikes to $+0.5661$ and the spin correlation briefly flashes ferromagnetic.
+        We run a folded two-lead quench (`two_lead_kondo_chain(..., folded=True)`) at $j = 0.4$ ($J = \pi j$), bias $V = 0.50\,t_{\mathrm{h}}$, and length $L = 48$ per lead over $t \in [0, 96]$ (covering double reflection, with time step $\Delta t = 0.08$ and energy drift $\max|\Delta E| = 6.80 \times 10^{-5}$; passing `--L-fig7 100` runs at $L = 100$). Before reflection, the current holds at $I_{\mathrm{plat}} = 0.9807\,e t_{\mathrm{h}}/h$ ($G = 1.961\,e^2/h$) while $\langle\hat{\sigma}_{\mathrm{imp}}^z\rangle$ decays to zero. When the ballistic density fronts return at $t \approx L = 48\,t_{\mathrm{h}}^{-1}$ (versus $t \approx 100$ at $L = 100$), the current reverses sharply to $-1.0986\,e t_{\mathrm{h}}/h$, while the magnetization spikes to $+0.5661$ and the spin correlation briefly flashes ferromagnetic.
 
   - section: arXiv:1802.03861 Fig. 8 — Steady-State Current Plateaus Across Bias Potentials
 
@@ -353,7 +349,7 @@ content:
         image: ashida_2018_kondo/repro_1802_fig8_current_plateau.webp
         alt: gaussianx 1802.03861 Fig. 8
       result: |-
-        We evolve all 12 bias traces ($V_0 = 0.0, 0.1, \dots, 1.1\,t_{\mathrm{h}}$, $V = V_0 + 0.005\,t_{\mathrm{h}}$) at coupling $j = 0.4$ on $L = 44$ per lead. Each run reaches $t_{\max} = 41.3$ with time step $\Delta t = 0.08$ and energy drift $\max|\Delta E| = 3.04 \times 10^{-5}$. Time is scaled by the two-lead Kondo temperature $T_{\mathrm{K}} = 0.702\,t_{\mathrm{h}}$. The time-averaged plateaus are $\bar{I} = 0.010, 0.211, 0.410, 0.605, 0.801, 0.992, 1.179, 1.358, 1.529, 1.692, 1.838, 1.957\,e t_{\mathrm{h}}/h$. Both these plateaus and the initial peak at $t T_{\mathrm{K}} \approx 1.0$ match all 12 published curves to $\lesssim 1\%$. At $L = 44$, the pre-reflection window reaches $t T_{\mathrm{K}} \approx 29$, compared with $35$ at $L = 100$.
+        We evolve all 12 bias traces ($V_0 = 0.0, 0.1, \dots, 1.1\,t_{\mathrm{h}}$, $V = V_0 + 0.005\,t_{\mathrm{h}}$) at coupling $j = 0.4$ on $L = 44$ per lead. Each run reaches $t_{\max} = 41.3$ with time step $\Delta t = 0.08$ and energy drift $\max|\Delta E| = 3.04 \times 10^{-5}$. Time is scaled by $T_{\mathrm{K}} = 0.702\,t_{\mathrm{h}}$, twice our own single-channel value at $j = 0.40$, $L = 100$ (see the note on the Zeeman field scale). The time-averaged plateaus are $\bar{I} = 0.010, 0.211, 0.410, 0.605, 0.801, 0.992, 1.179, 1.358, 1.529, 1.692, 1.838, 1.957\,e t_{\mathrm{h}}/h$. These plateaus and the initial peak at $t T_{\mathrm{K}} \approx 1.0$ are visually consistent with the 12 published curves; no digitized published values are stored, so no percentage agreement is quoted. At $L = 44$, the pre-reflection window reaches $t T_{\mathrm{K}} \approx 29$, compared with $35$ at $L = 100$.
 
   - section: arXiv:1802.03861 Fig. 9 — Finite-Bias Magnetoconductance and Impurity Magnetization
 
@@ -369,7 +365,7 @@ content:
         image: ashida_2018_kondo/repro_1802_fig9_conductance_hz.webp
         alt: gaussianx 1802.03861 Fig. 9
       result: |-
-        We run two-lead quenches at coupling $j = 0.35$ on $L = 32$ per lead ($\Delta t = 0.08$). Steady-state currents are averaged over $t \in [13.4, 26.9]$, and conductance is obtained from centered finite differences with $\Delta V = 0.04\,t_{\mathrm{h}}$. In panel (a), zero-bias conductance falls monotonically from $G(0) = 2.038$ to $0.544\,e^2/h$ at $h_z = 2.0\,t_{\mathrm{h}}$. At finite bias, the Kondo peak splits. For $V = 0.6$, $G$ rises from $1.665$ to a peak of $1.831\,e^2/h$ at $h_z = 0.4\,t_{\mathrm{h}}$ (printed $\approx 1.81$). For $V = 0.8$, $G$ rises from $1.149$ to a peak of $1.780\,e^2/h$ at $h_z = 0.7\,t_{\mathrm{h}}$ (printed $\approx 1.78$). Panel (b) matches all four magnetization curves over $t T_{\mathrm{K}} \in [0, 9]$ ($T_{\mathrm{K}} = 0.4414\,t_{\mathrm{h}}$). They relax to steady plateaus of $0.00, 0.27, 0.54, 0.70$ at fields $h_z = 0, 0.5, 1.0, 1.5\,t_{\mathrm{h}}$.
+        We run two-lead quenches at coupling $j = 0.35$ on $L = 32$ per lead ($\Delta t = 0.08$), averaging steady-state currents over $t \in [13.4, 26.9]$ and extracting conductance from centered finite differences with $\Delta V = 0.04\,t_{\mathrm{h}}$. In panel (a), the zero-bias conductance falls monotonically from $G(0) = 2.038$ to $0.544\,e^2/h$ at $h_z = 2.0\,t_{\mathrm{h}}$, whereas at finite bias the Kondo peak splits: for $V = 0.6$, $G$ rises from $1.665$ to a peak of $1.831\,e^2/h$ at $h_z = 0.4\,t_{\mathrm{h}}$ (printed $\approx 1.81$), and for $V = 0.8$, $G$ rises from $1.149$ to $1.780\,e^2/h$ at $h_z = 0.7\,t_{\mathrm{h}}$ (printed $\approx 1.78$). With time scaled by the paper's caption value $T_{\mathrm{K}} = 0.4414\,t_{\mathrm{h}}$, panel (b) is visually consistent with all four published magnetization curves over $t T_{\mathrm{K}} \in [0, 9]$, relaxing to steady plateaus of $0.00, 0.27, 0.54, 0.70$ at fields $h_z = 0, 0.5, 1.0, 1.5\,t_{\mathrm{h}}$.
 
   - section: |-
       arXiv:1802.03861 Fig. 10 — Nonlinear Current–Bias and Differential Conductance Characteristics
@@ -387,7 +383,7 @@ content:
         image: ashida_2018_kondo/repro_1802_fig10_iv_gv.webp
         alt: gaussianx 1802.03861 Fig. 10
       result: |-
-        We run two-lead quenches at coupling $j = 0.35$ and length $L = 32$ per lead ($\Delta t = 0.08$), using the Fig. 9 Zeeman convention $h_z^{\mathrm{eff}} = h_z / 2$. We sweep all five magnetic fields $h_z \in \{0, 0.5, 1.0, 1.5, 2.0\}\,t_{\mathrm{h}}$ and biases $V \in [0, 0.9]\,t_{\mathrm{h}}$. In the top panel, the endpoint currents $I(0.9) = 1.529, 1.431, 1.071, 0.750, 0.574\,e t_{\mathrm{h}}/h$ agree with the printed values ($\approx 1.51, 1.42, 1.08, 0.75, 0.57$). In the bottom panel, $G(V)$ curves downward at $h_z = 0$ ($2.038 \to 0.32\,e^2/h$). At $h_z = 0.5\,t_{\mathrm{h}}$, it forms a split resonance peak of $G = 1.807\,e^2/h$ near $V \approx 0.6\,t_{\mathrm{h}}$. For $h_z = 1.0, 1.5, 2.0\,t_{\mathrm{h}}$, the conductance curves rise with bias.
+        We run two-lead quenches at coupling $j = 0.35$ and length $L = 32$ per lead ($\Delta t = 0.08$) using the Fig. 9 Zeeman convention $h_z^{\mathrm{eff}} = h_z / 2$, sweeping all five magnetic fields $h_z \in \{0, 0.5, 1.0, 1.5, 2.0\}\,t_{\mathrm{h}}$ and biases $V \in [0, 0.9]\,t_{\mathrm{h}}$. In the top panel, the endpoint currents $I(0.9) = 1.529, 1.431, 1.071, 0.750, 0.574\,e t_{\mathrm{h}}/h$ agree with values read by eye from the printed panel ($\approx 1.51, 1.42, 1.08, 0.75, 0.57$). In the bottom panel, $G(V)$ curves downward at $h_z = 0$ ($2.038 \to 0.32\,e^2/h$), develops a split resonance peak of $G = 1.807\,e^2/h$ near $V \approx 0.6\,t_{\mathrm{h}}$ at $h_z = 0.5\,t_{\mathrm{h}}$, and increases with bias for $h_z = 1.0, 1.5, 2.0\,t_{\mathrm{h}}$.
 
 comparison:
   order: 100
@@ -406,9 +402,17 @@ comparison:
         `AndersonParity`, and `models.kondo_parity` ([notes](parity_impurity/README.md))
       coverage: kondo.1801-fig1
       limits: >-
-        **Ashida et al. used $L=400$ in the PRL.** The equilibrium checks use $L=200$ (401 unfolded
-        sites on a CPU node: $\Sigma_\chi=-0.749$, $\xi_K\propto e^{1.07/j}$, exact Bethe Ansatz
-        $m(h_z/T_K)$). The quench uses $L=151$ (`1996.5s`, `SU(2) AFM` $m_z(20)=0.0006$, Regime
-        III $\min m_z=-0.2054$, $\max\lvert\Delta E\rvert\le 5.74\times 10^{-5}$). The Anderson checks
-        for Figs. [3][junction.fig3]–[4][junction.fig4] use $N_{\mathrm{bath}}=61$ on the SU(2)-symmetric $m_z=0$ Kondo singlet branch (3-peak spectrum,
-        sum rule `0.9972`).
+        **Ashida et al. used $L=400$ in the PRL**; the arXiv:1801.05825 Fig. 1–4 sections above run
+        at the published sizes, whereas the summary checks linked in this row use $L=200$ for
+        equilibrium (401 unfolded sites on a CPU node: $\Sigma_\chi=-0.749$, $\xi_K\propto e^{1.07/j}$,
+        and exact Bethe Ansatz $m(h_z/T_K)$), $L=151$ for the quench (`1996.5s`, `SU(2) AFM`
+        $m_z(20)=0.0006$, Regime III $\min m_z=-0.2054$, $\max\lvert\Delta E\rvert\le 5.74\times 10^{-5}$),
+        and $N_{\mathrm{bath}}=61$ for the Anderson checks of Figs. [3][junction.fig3]–[4][junction.fig4]
+        on the SU(2)-symmetric $m_z=0$ Kondo singlet branch (3-peak spectrum, sum rule `0.9972`).
+
+audit:
+  date: 2026-12-20
+  by: Claude Opus 5.5 (claude-opus-5-5)
+  verdict: passed
+  report: https://github.com/LionSR/gaussianx/pull/351
+  digest: sha256:7e8fc1e0e3c9bfff

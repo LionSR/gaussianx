@@ -36,24 +36,13 @@ papers:
       fig17: page=26
       tablei: page=22
       tableiii: page=37
-method_label: Bourassa et al. (2021) · Method and code
 
 citation: |-
   J. E. Bourassa, N. Quesada, I. Tzitrin, A. Száva, T. Isacsson, J. Izaac, K. K. Sabapathy, G. Dauphinais, and I. Dhand, *Fast simulation of bosonic qubits via Gaussian functions in phase space*, PRX Quantum **2**, 040315 (2021), [arXiv:2103.05530](https://arxiv.org/abs/2103.05530).
 
-method: |-
-  `gaussianx.gaussian.wigner` covers every numerical figure and table in [arXiv:2103.05530](https://arxiv.org/abs/2103.05530). The cache is in `benchmarks/lcgs_boson/data_2103/`.
-
-  Finite-energy Gottesman–Kitaev–Preskill (GKP), Schrödinger cat and photon-added Fock states admit exact or controlled expansions with real or complex centers. Gaussian completely positive trace-preserving (CPTP) maps update the weights, means and covariances. Conditional homodyne measurements reweight each peak. Algorithm 1 rejection sampling and teleported non-Clifford gates use the same representation.
-
-modules: |-
-  `gaussianx.gaussian.wigner` (`wigner_eval`, `gaussian_cptp_channel`, `squeezed_covariance_blocks`, `pair_overlap_dense`), `gaussianx.models.wigner_vmg` (`fock_wigner_1mode`) · **Benchmark script:** [reproduce_2103_05530.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_boson/reproduce_2103_05530.py)
-
-compute: |-
-  Single CPU workstation (float64, 2 CPU threads) · 1–3 mode LCG Wigner maps, Gaussian CPTP channels, 2,000-shot Algorithm 1 homodyne rejection sampling, and 50-cutoff Fock comparisons (cached under `data_2103/`; pass `--cluster` for higher-statistics/finer-grid sweeps).
-
 notes:
-  - note: Use the listed values as detector efficiencies in Figs. 12–13 and Table I
+  - id: note-use-the-listed-values-as-detector-efficiencies-in-figs-1213-and-table-i
+    note: Use the listed values as detector efficiencies in Figs. 12–13 and Table I
     tags: [s3, c4, inferred, parameters]
     refs: [fig12, fig13, tablei, eq67]
     parts:
@@ -65,12 +54,13 @@ notes:
           The printed labels read $\sqrt{\eta} = 0.98$ and $\sqrt{\eta} = 0.95$. However, Eq. [(67)][eq67] and Table II write the average measurement-based squeezing noise matrix directly in terms of detector efficiency $\eta$: $Y_{pp} = \frac{\hbar}{2}\tan^2\theta\,\frac{1-\eta}{\eta}$.
       - role: verification
         body: |-
-          Evaluating Eq. (67) at $\eta = 0.95$ gives $95.16\%$ ($q-p$) and $87.17\%$ ($q+p$). These match [Table I][tablei] (`95.2%`, `87.2%`) to every printed digit and match the Fig. 13 peak heights (`0.561` in $q-p$, `0.182` in $q+p$). Setting $\sqrt{\eta} = 0.95$ literally ($\eta = 0.9025$) shifts row 3 to $94.90\%$ ($q-p$) and $82.63\%$ ($q+p$, off by $4.6$ percentage points), and lowers the $q+p$ peak to `0.163`.
+          Evaluating Eq. (67) at $\eta = 0.95$ gives $95.16\%$ ($q-p$) and $87.17\%$ ($q+p$), matching [Table I][tablei] (`95.2%`, `87.2%`) to every printed digit as well as the Fig. 13 peak heights (`0.561` in $q-p$ and `0.182` in $q+p$). By contrast, setting $\sqrt{\eta} = 0.95$ literally ($\eta = 0.9025$) shifts row 3 to $94.90\%$ ($q-p$) and $82.63\%$ ($q+p$, off by $4.6$ percentage points) and lowers the $q+p$ peak to `0.163`.
       - role: interpretation
         body: |-
-          We use $\eta = 1.0, 0.98, 0.95$ for Figs. 12, 13 and Table I. The literal $\eta = 0.9025$ numbers are saved in `data_2103/table1_pgate_readout.json`.
+          We use $\eta = 1.0, 0.98, 0.95$ for Figs. 12, 13, and Table I. The literal $\eta = 0.9025$ values are saved in `data_2103/table1_pgate_readout.json`.
 
-  - note: Check the Fock cutoff against the retained probability in Fig. 7
+  - id: note-check-the-fock-cutoff-against-the-retained-probability-in-fig-7
+    note: Check the Fock cutoff against the retained probability in Fig. 7
     tags: [basis]
     refs: [fig7]
     parts:
@@ -79,15 +69,16 @@ notes:
           [Fig. 7][fig7] top-middle panel ($\alpha = 4$, Fock cutoff $D = 50$).
       - role: observation
         body: |-
-          In the published top-middle panel, the $\alpha = 4$ Wigner function collapses to $W(0,0) \approx 0.042$. Its side lobes shift inward to $q \approx \pm 6.6\sqrt{\hbar}$, and its $p$-fringe period widens to $0.462$.
+          In the published top-middle panel, the $\alpha = 4$ Wigner function collapses to $W(0,0) \approx 0.042$, while its side lobes shift inward to $q \approx \pm 6.6\sqrt{\hbar}$ and its $p$-fringe period widens to $0.462$.
       - role: verification
         body: |-
-          For $\lvert 0^{\alpha=4}\rangle_{\mathrm{cat}}^{\otimes 2}$, total photon number $N = n_1 + n_2$ has mean $\langle N \rangle = 32$ and $P(N < 50) = 99.81\%$. Both the beam-splitter ($\hat{N}$-conserving) and pure loss ($\hat{N}$-non-increasing) leave $\{n_1 + n_2 < 50\}$ invariant. Any exact Fock simulation with $D = 50$ per mode must keep $\operatorname{Tr}(\rho_1) = 0.9976$, giving $W(0,0) = 0.2426$ (vs. exact LCG $0.2431$), lobes at $q = \pm 7.95\sqrt{\hbar}$, and $p$-fringe period $0.385$. The published $\alpha = 4$ panel instead matches an effective cutoff $D \approx 27$ ($\operatorname{Tr} = 0.1895$, $W(0,0) = 0.0487$, $q_{\mathrm{lobe}} = 6.70\sqrt{\hbar}$, $\Delta p = 0.460$).
+          For $\lvert 0^{\alpha=4}\rangle_{\mathrm{cat}}^{\otimes 2}$, the total photon number $N = n_1 + n_2$ has mean $\langle N \rangle = 32$ and $P(N < 50) = 99.81\%$. Both the beam-splitter ($\hat{N}$-conserving) and pure loss ($\hat{N}$-non-increasing) leave $\{n_1 + n_2 < 50\}$ invariant. Any exact Fock simulation with $D = 50$ per mode must keep $\operatorname{Tr}(\rho_1) = 0.9976$, giving $W(0,0) = 0.2426$ (vs. exact LCG $0.2431$), lobes at $q = \pm 7.95\sqrt{\hbar}$, and $p$-fringe period $0.385$. The published $\alpha = 4$ panel instead matches an effective cutoff $D \approx 27$ ($\operatorname{Tr} = 0.1895$, $W(0,0) = 0.0487$, $q_{\mathrm{lobe}} = 6.70\sqrt{\hbar}$, $\Delta p = 0.460$).
       - role: resolution
         body: |-
-          Our Fig. 7 top row plots the exact $D = 50$ Fock truncation. It matches LCG at $\alpha = 2$, retains $99.76\%$ trace at $\alpha = 4$, and fails at $\alpha = 6$ ($\langle N\rangle = 72 > 50$).
+          Our Fig. 7 top row plots the exact $D = 50$ Fock truncation, which matches LCG at $\alpha = 2$, retains $99.76\%$ trace at $\alpha = 4$, and fails at $\alpha = 6$ ($\langle N\rangle = 72 > 50$).
 
-  - note: The central Wigner peak in Fig. 7 at amplitude four
+  - id: note-the-central-wigner-peak-in-fig-7-at-amplitude-four
+    note: The central Wigner peak in Fig. 7 at amplitude four
     tags: [s2, c3, basis]
     refs: [fig7]
     question:
@@ -102,13 +93,22 @@ notes:
     next_check: |-
       Compare the cutoff rule and retained trace after each optical operation at amplitude four.
 
-  - note: Check total variance for the conditional update in Fig. 11
+  - id: note-the-loss-in-fig-7-is-fitted-to-the-published-peak-heights
+    note: The loss in Fig. 7 is fitted to the published peak heights
+    tags: [s2, c4, inferred, parameters]
+    refs: [fig7]
+    body: |-
+      The caption of [Fig. 7][fig7] does not specify a loss value, so we set $\eta = 0.99$ such that $W(0,0) = \frac{1}{2\pi}(1 + e^{-4\alpha^2(1-\eta)})$ reproduces the published bottom-row origin heights $0.2948, 0.2431, 0.1969$. While the heights at the origin therefore agree by construction, the lobe positions and fringe periods at fixed $\eta$ provide an independent comparison, assessed by eye.
+
+  - id: note-check-total-variance-for-the-conditional-update-in-fig-11
+    note: Check total variance for the conditional update in Fig. 11
     tags: [s4, c5, formula]
     refs: [fig11, tableiii]
     body: |-
       Using the sign of the second mean-update term in Table [III][tableiii] and Eq. (H11) breaks the law of total variance. Deriving that term from the symplectic beam-splitter block $\Sigma_{AB}$ restores $\Sigma_{pp,\mathrm{ss}}+\operatorname{Var}(\mu_p)=\Sigma_{pp,\mathrm{avg}}$ to within $1.8\times10^{-14}$ at all three target squeezing values.
 
-  - note: Use complementary Pauli-Y outcomes in Figs. 16–17
+  - id: note-use-complementary-pauli-y-outcomes-in-figs-1617
+    note: Use complementary Pauli-Y outcomes in Figs. 16–17
     tags: [s3, c4, convention]
     refs: [fig16, fig17]
     parts:
@@ -120,13 +120,24 @@ notes:
           Consider the magic state $\lvert M\rangle = \frac{1}{\sqrt{2}}(e^{-i\pi/8}\lvert 0\rangle + e^{i\pi/8}\lvert 1\rangle) = e^{-i\pi/8}\frac{1}{\sqrt{2}}(\lvert 0\rangle + e^{i\pi/4}\lvert 1\rangle)$ teleported onto $\lvert +\rangle$ with feedforward $\hat{P}(+1)$. In [Fig. 15(a–c)][fig15], $(+\frac{1}{2}, +\frac{1}{2})\sqrt{\pi\hbar}$ is positive and $(+\frac{1}{2}, -\frac{1}{2})\sqrt{\pi\hbar}$ is negative, matching $\lvert +i\rangle$ in [Fig. 12(a)][fig12]. Thus both $\langle X\rangle = +1/\sqrt{2}$ and $\langle Y\rangle = +1/\sqrt{2}$ have ideal $+1$-eigenstate probability $\cos^2(\pi/8) \approx 0.8536$.
       - role: verification
         body: |-
-          Under the [Fig. 13][fig13] / [Table I][tablei] Pauli-$Y$ rule (even $n$ on $q-p$, odd $n$ on $q+p$), $P(Y=+1)$ converges to $\cos^2(\pi/8) \approx 0.8536$ right on top of the $X$ curve. The complementary parity $P(Y=-1) = 1 - P(Y=+1)$ (odd $n$ on $q-p$, even $n$ on $q+p$) converges to $\sin^2(\pi/8) \approx 0.1464$. It matches every mean and error bar of published Figs. 16 and 17 within $\lesssim 0.005$ while keeping the $q-p$ readout advantage over $q+p$.
+          Under the [Fig. 13][fig13] / [Table I][tablei] Pauli-$Y$ rule (even $n$ on $q-p$, odd $n$ on $q+p$), $P(Y=+1)$ converges to $\cos^2(\pi/8) \approx 0.8536$, coinciding with the $X$ curve. By contrast, the complementary parity $P(Y=-1) = 1 - P(Y=+1)$ (odd $n$ on $q-p$, even $n$ on $q+p$) converges to $\sin^2(\pi/8) \approx 0.1464$; with this choice, the $Y$ curves lie near the published ones as read by eye and the $q-p$ readout retains its advantage over $q+p$. Because the published means and error bars were not digitized, no numerical tolerance is claimed. This complementary parity is our own convention, chosen to align the curves with the published $\sin^2(\pi/8)$ line.
       - role: resolution
         body: |-
-          Our Figs. 16 and 17 use the complementary Pauli-$Y$ parity to match the published $\sin^2(\pi/8)$ convention. We note this parity swap relative to Table I and Fig. 13.
+          Our Figs. 16 and 17 adopt the complementary Pauli-$Y$ parity (swapped relative to Table I and Fig. 13) to match the published $\sin^2(\pi/8)$ convention.
 
-content:
-  - section: Coverage Ledger
+methods:
+  - name: Bourassa et al. (2021) · Method and code
+    settings: |-
+      `gaussianx.gaussian.wigner` covers every numerical figure and table in [arXiv:2103.05530](https://arxiv.org/abs/2103.05530), with cached outputs stored in `benchmarks/lcgs_boson/data_2103/`.
+
+      Finite-energy Gottesman–Kitaev–Preskill (GKP), Schrödinger cat, and photon-added Fock states admit exact or controlled expansions with real or complex centers. Gaussian completely positive trace-preserving (CPTP) maps update the weights, means, and covariances, while conditional homodyne measurements reweight each peak; Algorithm 1 rejection sampling and teleported non-Clifford gates operate on the same representation.
+    modules: |-
+      `gaussianx.gaussian.wigner` (`wigner_eval`, `gaussian_cptp_channel`, `squeezed_covariance_blocks`, `pair_overlap_dense`), QuTiP (`wigner`) · **Benchmark script:** [reproduce_2103_05530.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_boson/reproduce_2103_05530.py)
+    compute: |-
+      Single CPU workstation (float64, 2 CPU threads) · 1–3 mode LCG Wigner maps, Gaussian CPTP channels, 2,000-shot Algorithm 1 homodyne rejection sampling, and 50-cutoff Fock comparisons (cached under `data_2103/`; pass `--cluster` for higher-statistics/finer-grid sweeps).
+
+  - section: What was checked
+    id: coverage-ledger
 
   - section: |-
       arXiv:2103.05530 (PRX Quantum 2, 040315) — 12 / 12 numerical figures, 1 / 1 numerical table reproduced (6 schematics & 2 analytical formula tables excluded)
@@ -139,19 +150,23 @@ content:
         status: Status
         section: Benchmark section
       rows:
-        - item: Fig. 1
+        - id: coverage-1-1
+          item: Fig. 1
           type: Circuit schematic (Choi–Jamiołkowski Gaussian CP map)
           section: —
           tags: [schematic]
-        - item: Fig. 2
+        - id: coverage-1-2
+          item: Fig. 2
           type: Circuit schematic (GKP error-syndrome measurement)
           section: —
           tags: [schematic]
-        - item: Fig. 3
+        - id: coverage-1-3
+          item: Fig. 3
           type: Algebraic illustration (4-Gaussian cat Wigner decomposition)
           section: —
           tags: [schematic]
-        - item: Fig. 4
+        - id: coverage-1-4
+          item: Fig. 4
           type: Circuit schematic (single- and many-photon addition heralding)
           section: —
           tags: [schematic]
@@ -159,14 +174,16 @@ content:
           type: Numerical (Fock-state LCG approximation infidelity vs $r$)
           section: "[Figure 5](#figure-5-fock-state-gaussian-approximation-infidelity)"
           tags: [compared]
-        - item: Fig. 6
+        - id: coverage-1-6
+          item: Fig. 6
           type: Circuit schematic (optical GKP $T$-gate teleportation)
           section: —
           tags: [schematic]
         - refs: [fig7]
           type: Numerical (two cat states in lossy 50:50 BS, Fock-50 vs LCG)
           section: "[Figure 7](#figure-7-two-cat-states-through-a-lossy-beam-splitter-fock-50-vs-lcg)"
-          tags: [compared]
+          tags: [compared, parameters]
+          detail: Loss fitted to the origin heights
         - refs: [fig8]
           type: Numerical (20 dB GKP teleported onto 15 dB squeezed state, Fock-50 vs LCG)
           section: "[Figure 8](#figure-8-high-energy-gkp-teleportation-fock-50-vs-lcg)"
@@ -199,8 +216,8 @@ content:
         - refs: [tablei]
           type: Numerical (Pauli-$Y$ qubit-0 readout probability along $q-p$ vs $q+p$)
           section: "[Table I](#table-i-gkp-phase-gate-pauli-y-readout-probabilities)"
-          tags: [matched]
-          detail: Detector efficiency in row 3
+          tags: [compared]
+          detail: Rows 1–2 agree to the printed digit; row 3 does so only with the inferred detector-efficiency reading (literal reading gives 94.90% and 82.63%)
         - item: Fig. 14(a–c)
           type: Numerical (GKP-to-CV-cluster teleportation readout contours)
           section: "[Figure 14](#figure-14-gkp-to-cv-cluster-teleportation-readout-statistics)"
@@ -219,11 +236,13 @@ content:
           type: Numerical (lossy optical $T$-gate Pauli readout vs element loss $1-\eta$)
           section: "[Figure 17](#figure-17-lossy-optical-t-gate-teleportation-readout)"
           tags: [compared]
-        - item: Fig. 18 (App. H)
+        - id: coverage-1-19
+          item: Fig. 18 (App. H)
           type: Circuit schematics (MB squeezing, phase gate, CZ decomposition)
           section: —
           tags: [schematic]
-        - item: Table II (App. H)
+        - id: coverage-1-20
+          item: Table II (App. H)
           type: Analytical formula table (average MB-squeezing CPTP maps)
           section: —
           tags: [reference]
@@ -235,12 +254,15 @@ content:
           tags: [reference]
           detail: Formula table
 
+results:
   - section: Table I — GKP Phase-Gate Pauli-$Y$ Readout Probabilities
 
   - text: |-
-      All six entries of Table I in [arXiv:2103.05530](https://arxiv.org/abs/2103.05530) match the printed percentages to the last digit when $\eta$ is the homodyne detector efficiency in Eq. (67) and Table II.
+      All six entries of Table I in [arXiv:2103.05530](https://arxiv.org/abs/2103.05530) match the printed percentages to the last digit when $\eta$ is the homodyne detector efficiency in Eq. (67) and Table II. That reading of the printed label $\sqrt{\eta} = 0.95$ is inferred and was selected because it reproduces row 3, whereas the literal reading $\eta = 0.9025$ gives $94.90\%$ and $82.63\%$ against the printed $95.2\%$ and $87.2\%$. Rows 1 and 2 do not depend on this choice.
 
   - table:
+      id: values-phase-gate
+      guide: Pauli Y readout after the GKP phase gate
       refs: [tablei]
       columns:
         - Simulation parameters
@@ -290,7 +312,7 @@ content:
         image: bourassa_2021_bosonic/repro_2103_fig5.webp
         alt: gaussianx Fig. 5
       result: |-
-        We use the exact thermal-mixture form $\hat{\rho}_n = \sum_{m=0}^n c_m \hat{\rho}_{\mathrm{th}}(\bar{n}_m)$ with covariance $\Sigma_m = \frac{\hbar}{2}\frac{1+(n-m)r^2}{1-(n-m)r^2} I_2$ for $n = 1, 2, 3$ across 25 log-spaced points $r \in [10^{-2}, 0.5]$ ($r < 1/\sqrt{3} \approx 0.577$). At $r = 10^{-2}$, the infidelity $1 - F$ is $1.000 \times 10^{-4}, 3.000 \times 10^{-4}, 6.477 \times 10^{-4}$ (all above $99.9\%$ fidelity). At $r = 0.5$, it rises to $0.2500, 0.6250, 0.9062$, matching the published curves over all four decades. As a cross-check, `gaussianx.gaussian.wigner.pair_overlap_dense(..., hilbert_schmidt=True)` at $n = 1, r = 0.1$ gives $F = 0.989990$ vs. analytical $1 - r^2 = 0.990000$.
+        We use the exact thermal-mixture form $\hat{\rho}_n = \sum_{m=0}^n c_m \hat{\rho}_{\mathrm{th}}(\bar{n}_m)$ with covariance $\Sigma_m = \frac{\hbar}{2}\frac{1+(n-m)r^2}{1-(n-m)r^2} I_2$ for $n = 1, 2, 3$ across 25 log-spaced points $r \in [10^{-2}, 0.5]$ ($r < 1/\sqrt{3} \approx 0.577$). At $r = 10^{-2}$, the infidelity $1 - F$ takes the values $1.000 \times 10^{-4}, 3.000 \times 10^{-4}, 6.477 \times 10^{-4}$ (all above $99.9\%$ fidelity), rising at $r = 0.5$ to $0.2500, 0.6250, 0.9062$ and matching the published curves over all four decades. As a cross-check, `gaussianx.gaussian.wigner.pair_overlap_dense(..., hilbert_schmidt=True)` at $n = 1, r = 0.1$ gives $F = 0.989990$ vs. analytical $1 - r^2 = 0.990000$.
 
   - section: Figure 7 — Two Cat States Through a Lossy Beam-Splitter (Fock-50 vs LCG)
 
@@ -307,7 +329,7 @@ content:
         image: bourassa_2021_bosonic/repro_2103_fig7.webp
         alt: gaussianx Fig. 7
       result: |-
-        Two even cat states $\lvert 0^\alpha\rangle_{\mathrm{cat}}^{\otimes 2}$ ($\alpha = 2, 4, 6$) interfere on a 50:50 beam-splitter ($\theta = \pi/4, \phi = 0$) with $1\%$ pure loss ($\eta = 0.99$), and mode 2 is traced out. The value $\eta = 0.99$ is fixed uniquely by the published bottom-row origin heights $W(0,0) = 0.2948, 0.2431, 0.1969$ via $W(0,0) = \frac{1}{2\pi}(1 + e^{-4\alpha^2(1-\eta)})$. In the bottom row, `gaussian_cptp_channel` and `wigner_eval` use a fixed 16-component LCG expansion for all $\alpha$. This reproduces every bottom panel including side lobes at $q = \pm 2\sqrt{\eta}\alpha \approx \pm 4, \pm 8, \pm 12\,\sqrt{\hbar}$ and non-negative $p$-fringes of period $\pi/(2\alpha)$. In the top row, an exact $D = 50$ Fock simulation (`fock_wigner_1mode`) matches $\alpha = 2$ ($\operatorname{Tr}\rho_1 = 1.0000$, $W(0,0) = 0.2948$) and collapses to blank white at $\alpha = 6$ ($\langle N\rangle = 72 > 50$, $\operatorname{Tr}\rho_1 = 0.0028$, $W(0,0) = 0.0006$).
+        Two even cat states $\lvert 0^\alpha\rangle_{\mathrm{cat}}^{\otimes 2}$ ($\alpha = 2, 4, 6$) interfere on a 50:50 beam-splitter ($\theta = \pi/4, \phi = 0$) with $1\%$ pure loss ($\eta = 0.99$), and mode 2 is traced out. Because the caption does not specify a loss value, we fitted $\eta = 0.99$ to the published bottom-row origin heights $W(0,0) = 0.2948, 0.2431, 0.1969$ via $W(0,0) = \frac{1}{2\pi}(1 + e^{-4\alpha^2(1-\eta)})$, so these heights agree by construction. In the bottom row, `gaussian_cptp_channel` and `wigner_eval` use a fixed 16-component LCG expansion for all $\alpha$; by eye, the bottom panels show the same side lobes at $q = \pm 2\sqrt{\eta}\alpha \approx \pm 4, \pm 8, \pm 12\,\sqrt{\hbar}$ and non-negative $p$-fringes of period $\pi/(2\alpha)$ as the published ones. In the top row, an exact $D = 50$ Fock simulation (`qutip.wigner`) matches $\alpha = 2$ ($\operatorname{Tr}\rho_1 = 1.0000$, $W(0,0) = 0.2948$) and collapses to blank white at $\alpha = 6$ ($\langle N\rangle = 72 > 50$, $\operatorname{Tr}\rho_1 = 0.0028$, $W(0,0) = 0.0006$).
 
   - section: Figure 8 — High-Energy GKP Teleportation (Fock-50 vs LCG)
 
@@ -355,7 +377,7 @@ content:
         image: bourassa_2021_bosonic/repro_2103_fig10.webp
         alt: gaussianx Fig. 10
       result: |-
-        We implement Algorithm 1 for positive-envelope rejection sampling, covering both complex-centered cat terms and negative real-weighted GKP terms. We draw $N = 2000$ independent samples per panel and compare them against exact 1D Gaussian marginals. In the top row ($\lvert 0^\alpha\rangle_{\mathrm{cat}}, \alpha = 2$), the $q$-marginal peaks at $\pm 2\sqrt{2}$ with height $1/(2\sqrt{\pi}) = 0.282$, and the $p$-marginal shows interference fringes with central peak $2/\sqrt{\pi} = 1.128$. In the bottom row ($\lvert 0^\epsilon\rangle_{\mathrm{gkp}}, \epsilon = 0.1$, in units of $\sqrt{\pi\hbar}$), the $q$-marginal peaks only at even integers ($0, \pm 2, \pm 4$, central height $1.998$). The $p$-marginal peaks at all integers ($0, \pm 1, \pm 2, \pm 3$, central height $0.999$).
+        Using Algorithm 1 for positive-envelope rejection sampling across both complex-centered cat terms and negative real-weighted GKP terms, we draw $N = 2000$ independent samples per panel and compare them against the exact 1D Gaussian marginals. In the top row ($\lvert 0^\alpha\rangle_{\mathrm{cat}}, \alpha = 2$), the $q$-marginal peaks at $\pm 2\sqrt{2}$ with height $1/(2\sqrt{\pi}) = 0.282$, and the $p$-marginal shows interference fringes with central peak $2/\sqrt{\pi} = 1.128$. In the bottom row ($\lvert 0^\epsilon\rangle_{\mathrm{gkp}}, \epsilon = 0.1$, in units of $\sqrt{\pi\hbar}$), the $q$-marginal peaks only at even integers ($0, \pm 2, \pm 4$, central height $1.998$), whereas the $p$-marginal peaks at all integers ($0, \pm 1, \pm 2, \pm 3$, central height $0.999$).
 
   - section: Figure 11 — Measurement-Based Inline Squeezing on Vacuum
 
@@ -371,7 +393,7 @@ content:
         image: bourassa_2021_bosonic/repro_2103_fig11.webp
         alt: gaussianx Fig. 11
       result: |-
-        We compare ideal squeezing (`squeezed_covariance_blocks`), the average CPTP map (Table II, `gaussian_cptp_channel`), and the exact 2-mode symplectic circuit. The circuit applies `BS(arccos e^{-r_target})`, detector loss $\eta = 0.99$, conditional $p$-homodyne measurement, and feedforward $p_M\tan\theta/\sqrt{\eta}$. Each ellipse plots the $1/e$ Wigner contour semi-axes $(\sqrt{2\Sigma_{qq}/\hbar}, \sqrt{2\Sigma_{pp}/\hbar})$. At $r_{\mathrm{target}} = 0.3, 1, 2$, ideal semi-axes are $(0.741, 1.350)$, $(0.368, 2.718)$, and $(0.135, 7.389)$; average semi-axes are $(0.768, 1.353)$, $(0.462, 2.730)$, and $(0.328, 7.426)$. Single-shot semi-axes narrow in $p$ to $(0.768, 1.304)$, $(0.462, 2.168)$, and $(0.328, 3.054)$ while shifting randomly along $p$ ($\mu_p = -0.151, +0.740, +4.974$ for seed 16).
+        We compare ideal squeezing (`squeezed_covariance_blocks`), the average CPTP map (Table II, `gaussian_cptp_channel`), and the exact 2-mode symplectic circuit, which applies `BS(arccos e^{-r_target})`, detector loss $\eta = 0.99$, conditional $p$-homodyne measurement, and feedforward $p_M\tan\theta/\sqrt{\eta}$. Each ellipse plots the $1/e$ Wigner contour semi-axes $(\sqrt{2\Sigma_{qq}/\hbar}, \sqrt{2\Sigma_{pp}/\hbar})$. At $r_{\mathrm{target}} = 0.3, 1, 2$, ideal semi-axes are $(0.741, 1.350)$, $(0.368, 2.718)$, and $(0.135, 7.389)$; average semi-axes are $(0.768, 1.353)$, $(0.462, 2.730)$, and $(0.328, 7.426)$. Single-shot semi-axes narrow in $p$ to $(0.768, 1.304)$, $(0.462, 2.168)$, and $(0.328, 3.054)$ while shifting randomly along $p$ ($\mu_p = -0.151, +0.740, +4.974$ for seed 16).
 
   - section: Figure 12 — Realistic GKP Phase-Gate Wigner Functions
 
@@ -419,7 +441,7 @@ content:
         image: bourassa_2021_bosonic/repro_2103_fig14.webp
         alt: gaussianx Fig. 14
       result: |-
-        We scan a $15 \times 15$ grid of loss $(1-\eta) \in [0.001, 0.10]$ and ancilla squeezing $6\text{–}15\text{ dB}$ with 500 Algorithm 1 homodyne shots per point (`1.62 s` total). The simulation uses an `n_max = 18` GKP lattice, detector efficiency $\eta_{\mathrm{det}} = 0.99$, feedforward $q_1 \mapsto q_1 - p_0$, and exact vectorized Fourier-convolved GKP binning. The realistic optical $\mathrm{CZ}(1)$ gate includes loss $\eta$ after state preparation and after all four beam-splitters. In panel (a), mean $P(X=0)$ spans `0.9985` ($15\text{ dB}, 0.1\%$ loss), `0.9492` ($6\text{ dB}, 0.1\%$ loss), `0.7708` ($15\text{ dB}, 10\%$ loss), and `0.7370` ($6\text{ dB}, 10\%$ loss). Above $10\text{ dB}$, loss dominates. In panel (b), $\log_{10}\operatorname{std}[P(X=0)]$ spans `-10.28` ($15\text{ dB}, 0.1\%$ loss), `-3.94` ($6\text{ dB}, 0.1\%$ loss), and `-4.82` ($6\text{ dB}, 10\%$ loss). The larger cutoff $n_{\max} = 18$ removes the small high-loss floor near `-8.5` in the upper-right corner of the published panel (b). In panel (c), $\log_{10}\operatorname{std}[P(Z=0)]$ spans `-2.76` ($15\text{ dB}, 0.1\%$ loss), `-1.19` ($6\text{ dB}, 0.1\%$ loss), `-2.28` ($15\text{ dB}, 10\%$ loss), and `-1.14` ($6\text{ dB}, 10\%$ loss). Squeezing dominates Pauli-$Z$ shot-to-shot bias.
+        We scan a $15 \times 15$ grid of loss $(1-\eta) \in [0.001, 0.10]$ and ancilla squeezing $6\text{–}15\text{ dB}$ with 500 Algorithm 1 homodyne shots per point (`1.62 s` total), using an `n_max = 18` GKP lattice, detector efficiency $\eta_{\mathrm{det}} = 0.99$, feedforward $q_1 \mapsto q_1 - p_0$, and exact vectorized Fourier-convolved GKP binning. The realistic optical $\mathrm{CZ}(1)$ gate includes loss $\eta$ after state preparation and after all four beam-splitters. In panel (a), mean $P(X=0)$ spans `0.9985` ($15\text{ dB}, 0.1\%$ loss), `0.9492` ($6\text{ dB}, 0.1\%$ loss), `0.7708` ($15\text{ dB}, 10\%$ loss), and `0.7370` ($6\text{ dB}, 10\%$ loss), with loss dominating above $10\text{ dB}$. In panel (b), $\log_{10}\operatorname{std}[P(X=0)]$ spans `-10.28` ($15\text{ dB}, 0.1\%$ loss), `-3.94` ($6\text{ dB}, 0.1\%$ loss), and `-4.82` ($6\text{ dB}, 10\%$ loss); the larger cutoff $n_{\max} = 18$ removes the small high-loss floor near `-8.5` in the upper-right corner of the published panel (b). In panel (c), $\log_{10}\operatorname{std}[P(Z=0)]$ spans `-2.76` ($15\text{ dB}, 0.1\%$ loss), `-1.19` ($6\text{ dB}, 0.1\%$ loss), `-2.28` ($15\text{ dB}, 10\%$ loss), and `-1.14` ($6\text{ dB}, 10\%$ loss), where squeezing dominates the Pauli-$Z$ shot-to-shot bias.
 
   - section: Figure 15 — GKP Magic State and $T$-Gate Teleportation Wigner Functions
 
@@ -435,7 +457,7 @@ content:
         image: bourassa_2021_bosonic/repro_2103_fig15.webp
         alt: gaussianx Fig. 15
       result: |-
-        We plot the rescaled Wigner density $\pi\hbar W(\sqrt{\pi\hbar}\,\tilde{q}, \sqrt{\pi\hbar}\,\tilde{p})$ (`RdBu`, $[-1, +1]$) using `wigner_eval`, lossless peak merging, and ideal $\hat{H} = \hat{R}(\pi/2)$, $\mathrm{CZ}(1)$, and feedforward $\hat{P}(1)$ gates. In (a), direct $\lvert M^\epsilon\rangle_{\mathrm{gkp}}$ ($\theta = \pi/2, \phi = -\pi/4$ in [Eq. (40)][eq40]) reaches $\pi W(0,0) = 1.0000$, with positive peaks at $(\pm\frac{1}{2}, \pm\frac{1}{2})\sqrt{\pi\hbar}$ and negative peaks at $(\pm\frac{1}{2}, \mp\frac{1}{2})\sqrt{\pi\hbar}$. In (b), postselecting $p_1 = 0$ ($n = 0$, no feedforward) keeps every logical peak sign ($\pi W(0,0) = 1.0000$). Noise from the finite-energy magic resource passes through $\mathrm{CZ}$ and stretches every peak along $p$. In (c), postselecting $p_1 = \sqrt{\pi\hbar}$ ($n = 1$) and applying $\hat{P}(1)$ restores all logical peak signs while shearing both the envelope and each peak along $q = p$ ($\pi W(0,0) = 0.8548$).
+        We plot the rescaled Wigner density $\pi\hbar W(\sqrt{\pi\hbar}\,\tilde{q}, \sqrt{\pi\hbar}\,\tilde{p})$ (`RdBu`, $[-1, +1]$) using `wigner_eval`, lossless peak merging, and ideal $\hat{H} = \hat{R}(\pi/2)$, $\mathrm{CZ}(1)$, and feedforward $\hat{P}(1)$ gates. In (a), direct $\lvert M^\epsilon\rangle_{\mathrm{gkp}}$ ($\theta = \pi/2, \phi = -\pi/4$ in [Eq. (40)][eq40]) reaches $\pi W(0,0) = 1.0000$, with positive peaks at $(\pm\frac{1}{2}, \pm\frac{1}{2})\sqrt{\pi\hbar}$ and negative peaks at $(\pm\frac{1}{2}, \mp\frac{1}{2})\sqrt{\pi\hbar}$. In (b), postselecting $p_1 = 0$ ($n = 0$, no feedforward) keeps every logical peak sign ($\pi W(0,0) = 1.0000$), while noise from the finite-energy magic resource passes through $\mathrm{CZ}$ and stretches every peak along $p$. In (c), postselecting $p_1 = \sqrt{\pi\hbar}$ ($n = 1$) and applying $\hat{P}(1)$ restores all logical peak signs while shearing both the envelope and each peak along $q = p$ ($\pi W(0,0) = 0.8548$).
 
   - section: Figure 16 — $T$-Gate Pauli Readout Versus Magic-State Squeezing
 
@@ -451,7 +473,7 @@ content:
         image: bourassa_2021_bosonic/repro_2103_fig16.webp
         alt: gaussianx Fig. 16
       result: |-
-        We run 500 Algorithm 1 homodyne teleportation shots at each magic-state squeezing level ($4\text{–}13\text{ dB}$, $\epsilon_M = 10^{-\mathrm{dB}/10}$; `2.77 s` total). The code uses lossless 3D $(q_0, p_0, p_1)$ peak compression and exact vectorized Fourier-convolved Pauli readout. Every mean and $\pm 1\sigma$ error bar matches the published plot. At $4\text{ dB}$, $X = 0.771 \pm 0.091$, $Z = 0.499 \pm 0.136$, $Y(q-p) = 0.216 \pm 0.088$, and $Y(q+p) = 0.269 \pm 0.055$. By $11\text{ dB}$, $X = 0.845 \pm 0.015$ (ideal $\cos^2\frac{\pi}{8} = 0.8536$) and $Z = 0.500 \pm 0.009$ (ideal $0.500$). Feedforward $\hat{P}(1)$ shearing keeps $Y(q-p) = 0.155 \pm 0.014$ (within $0.9\%$ of $\sin^2\frac{\pi}{8} = 0.1464$), well ahead of $Y(q+p) = 0.191 \pm 0.056$.
+        We run 500 Algorithm 1 homodyne teleportation shots at each magic-state squeezing level ($4\text{–}13\text{ dB}$, $\epsilon_M = 10^{-\mathrm{dB}/10}$; `2.77 s` total), using lossless 3D $(q_0, p_0, p_1)$ peak compression and exact vectorized Fourier-convolved Pauli readout. Means and $\pm 1\sigma$ bars are visually consistent with the published plot, which was not digitized; the $Y$ curves use the complementary parity described in the note above, as marked on the vertical axis. At $4\text{ dB}$, $X = 0.771 \pm 0.091$, $Z = 0.499 \pm 0.136$, $Y(q-p) = 0.216 \pm 0.088$, and $Y(q+p) = 0.269 \pm 0.055$. By $11\text{ dB}$, $X = 0.845 \pm 0.015$ (ideal $\cos^2\frac{\pi}{8} = 0.8536$) and $Z = 0.500 \pm 0.009$ (ideal $0.500$), while feedforward $\hat{P}(1)$ shearing keeps $Y(q-p) = 0.155 \pm 0.014$ ($0.008$ above $\sin^2\frac{\pi}{8} = 0.1464$, a $5.6\%$ relative difference) compared with $Y(q+p) = 0.191 \pm 0.056$.
 
   - section: Figure 17 — Lossy Optical $T$-Gate Teleportation Readout
 
@@ -467,4 +489,4 @@ content:
         image: bourassa_2021_bosonic/repro_2103_fig17.webp
         alt: gaussianx Fig. 17
       result: |-
-        We run 500 Algorithm 1 homodyne shots at each element loss $1-\eta \in \{0, 0.005, 0.01, 0.02, 0.05, 0.10\}$ (`0.44 s` total). The circuit uses the full 5-beam-splitter realistic optical $\mathrm{CZ}(1)$ and feedforward $\hat{P}(1)$ CPTP maps. Parameters are $12\text{ dB}$ squeezed ancillas, $\eta_{\mathrm{det}} = 0.99$, and the balanced 4-BS data-mode loss path of Section VII.B.4. Every curve and $\pm 1\sigma$ error bar matches published Fig. 17 across the full loss range. At $1-\eta = 0$, $X = 0.831 \pm 0.030$, $Y(q-p) = 0.170 \pm 0.025$, and $Y(q+p) = 0.222 \pm 0.056$. At $1-\eta = 0.02$, $X = 0.777 \pm 0.061$, $Y(q-p) = 0.235 \pm 0.054$, and $Y(q+p) = 0.308 \pm 0.074$. At $1-\eta = 0.05$, $X = 0.671 \pm 0.071$, $Y(q-p) = 0.342 \pm 0.060$, and $Y(q+p) = 0.421 \pm 0.057$. At $1-\eta = 0.10$, all four Pauli readouts approach the $0.5$ noise floor: $X = 0.567 \pm 0.041$, $Z = 0.502 \pm 0.029$, $Y(q-p) = 0.446 \pm 0.032$, and $Y(q+p) = 0.486 \pm 0.017$.
+        We run 500 Algorithm 1 homodyne shots at each element loss $1-\eta \in \{0, 0.005, 0.01, 0.02, 0.05, 0.10\}$ (`0.44 s` total) using the full 5-beam-splitter realistic optical $\mathrm{CZ}(1)$ and feedforward $\hat{P}(1)$ CPTP maps, with $12\text{ dB}$ squeezed ancillas, $\eta_{\mathrm{det}} = 0.99$, and the balanced 4-BS data-mode loss path of Section VII.B.4. Curves and $\pm 1\sigma$ bars are visually consistent with published Fig. 17 across the loss range; the published points were not digitized. At $1-\eta = 0$, $X = 0.831 \pm 0.030$, $Y(q-p) = 0.170 \pm 0.025$, and $Y(q+p) = 0.222 \pm 0.056$, shifting at $1-\eta = 0.02$ to $X = 0.777 \pm 0.061$, $Y(q-p) = 0.235 \pm 0.054$, and $Y(q+p) = 0.308 \pm 0.074$, and at $1-\eta = 0.05$ to $X = 0.671 \pm 0.071$, $Y(q-p) = 0.342 \pm 0.060$, and $Y(q+p) = 0.421 \pm 0.057$. By $1-\eta = 0.10$, all four Pauli readouts approach the $0.5$ noise floor: $X = 0.567 \pm 0.041$, $Z = 0.502 \pm 0.029$, $Y(q-p) = 0.446 \pm 0.032$, and $Y(q+p) = 0.486 \pm 0.017$.

@@ -3,27 +3,30 @@
 The e-print contains each panel as a bitmap of about 220 dpi inside EGSB.pdf,
 Kondo.pdf and EGSBRT.pdf. Axes are calibrated on the drawn frame, values of
 filled maps on the colour bar drawn in the same bitmap. No computed number
-enters. Requires poppler's pdfimages.
+enters. Needs the `digitize` extra.
 """
 
-import subprocess
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import NamedTuple
 
 import numpy as np
 import pandas as pd
 import tyro
-from PIL import Image
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
+from gaussianx.experiment.digitize import (
+    calibrate,
+    dominant,
+    embedded_images,
+    frame,
+    misfit,
+    runs,
+)
+
 HERE = Path(__file__).parent
-STROKES = {
-    "blue": lambda r, g, b: b - np.maximum(r, g) > 70,
-    "red": lambda r, g, b: r - np.maximum(g, b) > 70,
-    "green": lambda r, g, b: g - np.maximum(r, b) > 50,
-}
+STROKES = {"blue": 70, "red": 70, "green": 50}  # excess over the other two channels
+DARK = 90
 
 
 class Curves(NamedTuple):
@@ -146,56 +149,22 @@ FIELDS = {
 FIG8D_TOP = 0.014
 
 
-def bitmaps(source: Path, name: str) -> list[np.ndarray]:
-    """Embedded images of source/name.pdf in document order, as int RGB arrays."""
-    with TemporaryDirectory() as scratch:
-        subprocess.run(
-            ["pdfimages", "-png", source / f"{name}.pdf", f"{scratch}/p"], check=True
-        )
-        return [
-            np.asarray(Image.open(path).convert("RGB")).astype(int)
-            for path in sorted(Path(scratch).glob("p-*.png"))
-        ]
-
-
-def runs(mask):
-    """(first, last) index of each run of True."""
-    edges = np.flatnonzero(np.diff(np.r_[False, mask, False].astype(int)))
-    return list(zip(edges[::2], edges[1::2] - 1))
-
-
-def frame(image):
-    """Centres (left, right, top, bottom) of the first black axes frame."""
-    dark = image.max(axis=2) < 90
-    columns = runs(dark.sum(axis=0) > 0.5 * image.shape[0])
-    rows = runs(dark.sum(axis=1) > 0.5 * image.shape[1])
-    return *(np.mean(columns[i]) for i in (0, 1)), np.mean(rows[0]), np.mean(rows[-1])
-
-
-def scale(limits, low, high):
-    """Affine map from a pixel coordinate to the axis, and its value per pixel."""
-    slope = (limits[1] - limits[0]) / (high - low)
-    return (lambda pixel: limits[0] + slope * (pixel - low)), abs(slope)
-
-
 def curves(name, panel: Curves, image):
     """One vertex per pixel column: the mean row of the stroke's pixels.
 
     Columns where the stroke spans more than six rows (steep rises, crossings
     of two strokes of one colour) are dropped.
     """
-    left, right, top, bottom = frame(image)
-    to_x, dx = scale(panel.x, left, right)
-    to_y, dy = scale(panel.y, bottom, top)
-    r, g, b = np.moveaxis(image, 2, 0)
-    rows, cols = np.indices(r.shape)
+    left, right, top, bottom = frame(image.max(axis=2) < DARK)
+    to_x, to_y = calibrate((left, right), panel.x), calibrate((bottom, top), panel.y)
+    rows, cols = np.indices(image.shape[:2])
     fx, fy = (cols - left) / (right - left), (rows - top) / (bottom - top)
     l, rt, t, bt = panel.legend
     plot = (fx > 0.004) & (fx < 0.996) & (fy > 0.004) & (fy < 0.996)
     plot &= ~((fx > l) & (fx < rt) & (fy > t) & (fy < bt))
     out = []
     for stroke, colour in panel.strokes.items():
-        mask = STROKES[colour](r, g, b) & plot
+        mask = dominant(image, colour, STROKES[colour]) & plot
         for col in np.flatnonzero(mask.any(axis=0)):
             hit = np.flatnonzero(mask[:, col])
             if np.ptp(hit) <= 6:
@@ -203,7 +172,12 @@ def curves(name, panel: Curves, image):
                 out.append((name, stroke, to_x(col), 10**y if panel.log else y))
     table = pd.DataFrame(out, columns=["panel", "curve", "x", "y"])
     unit = "decades" if panel.log else "y"
-    return table, {"panel": name, "x_per_pixel": dx, "y_per_pixel": dy, "y_unit": unit}
+    return table, {
+        "panel": name,
+        "x_per_pixel": abs(to_x.coef[1]),
+        "y_per_pixel": abs(to_y.coef[1]),
+        "y_unit": unit,
+    }
 
 
 def colour_bar(image, right_of):
@@ -262,7 +236,7 @@ def field(name, panel: Field, image):
     third of their pixels left are dropped.
     """
     if panel.framed:
-        left, right, top, bottom = frame(image)
+        left, right, top, bottom = frame(image.max(axis=2) < DARK)
     else:
         saturated = np.ptp(image, axis=2) > 60
         left, right = runs(saturated.mean(axis=0) > 0.45)[0]
@@ -274,21 +248,17 @@ def field(name, panel: Field, image):
     rows = np.arange(bar_top, bar_bottom + 1)
     if panel.ticks:
         at = tick_rows(image, bar, len(panel.ticks))
-        slope, intercept = np.polyfit(at, panel.ticks, 1)
-        misfit = abs(np.polyval((slope, intercept), at) - panel.ticks).max() / abs(
-            slope
-        )
+        to_value = calibrate(at, panel.ticks)
+        tick_misfit = misfit(to_value, at, panel.ticks)
     else:
-        slope = -FIG8D_TOP / (bar_bottom - bar_top)
-        intercept, misfit = -slope * bar_bottom, np.nan
-    values = intercept + slope * rows
+        to_value, tick_misfit = calibrate((bar_bottom, bar_top), (0, FIG8D_TOP)), np.nan
+    values = to_value(rows)
     distance, nearest = cKDTree(hue(colours)).query(hue(image.reshape(-1, 3)))
     value = np.where(distance < 40, values[nearest], np.nan).reshape(image.shape[:2])
     value[np.ptp(image, axis=2) < 40] = np.nan
-    value[image.max(axis=2) < 90] = np.nan
+    value[image.max(axis=2) < DARK] = np.nan
 
-    to_x, dx = scale(panel.x, left, right)
-    to_y, dy = scale(panel.y, bottom, top)
+    to_x, to_y = calibrate((left, right), panel.x), calibrate((bottom, top), panel.y)
     ys, xs = np.indices(value.shape)
     inside = (xs > left + 1) & (xs < right - 1) & (ys > top + 1) & (ys < bottom - 1)
     cell_x = np.round(to_x(xs) / panel.cell[0]).astype(int)
@@ -304,11 +274,11 @@ def field(name, panel: Field, image):
     table = table[table["x"].between(*panel.x) & table["y"].between(*panel.y)]
     calibration = {
         "panel": name,
-        "x_per_pixel": dx,
-        "y_per_pixel": dy,
+        "x_per_pixel": abs(to_x.coef[1]),
+        "y_per_pixel": abs(to_y.coef[1]),
         "y_unit": "y",
-        "value_per_pixel": abs(slope),
-        "tick_misfit_pixels": misfit,
+        "value_per_pixel": abs(to_value.coef[1]),
+        "tick_misfit_pixels": tick_misfit,
         "bar_low": values[-1],
         "bar_high": values[0],
     }
@@ -322,7 +292,10 @@ def main(source: Path, /, output: Path = HERE / "published"):
         source: Directory with the extracted arXiv e-print of 1707.05902v1.
         output: Directory for the three tables.
     """
-    images = {name: bitmaps(source, name) for name in ("EGSB", "Kondo", "EGSBRT")}
+    images = {
+        name: embedded_images(source / f"{name}.pdf")
+        for name in ("EGSB", "Kondo", "EGSBRT")
+    }
     traced = [curves(n, p, images[p.file][p.index]) for n, p in CURVES.items()]
     mapped = [field(n, p, images[p.file][p.index]) for n, p in FIELDS.items()]
     for name, parts in (("curves", traced), ("fields", mapped)):

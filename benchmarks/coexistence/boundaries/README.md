@@ -1,4 +1,4 @@
-# Fig. 1(a): which boundary is the blue stroke?
+# Fig. 1(a) blue boundary definition
 
 Evaluates three phase-boundary criteria across 68 temperature cuts and 33 couplings on the periodic $50\times50$ Holstein lattice ($t=1$, $\omega_b=10$, $\nu=0.60$ **per spin**, real inversion-even spin-balanced two-sublattice ansatz (ii), energies per site in units of $t$) to identify the blue and red strokes of [Shi, Demler & Cirac](https://arxiv.org/abs/1912.11907) Fig. 1(a).
 
@@ -80,17 +80,18 @@ From $L=40$ upward, every zero (including the soft point) varies by less than $1
 
 ## Reproduction
 
-From the `gaussianx` root with the `benchmarks` extra (`--jobs` sets the worker process count; each cut runs independently once its starting roots at $g=5$ are known):
+From the `gaussianx` root with the `benchmarks` extra (`--jobs` sets the worker process count; each cut runs independently once its starting roots at $g=5$ are known). The couplings of `transitions` are a [`sweep`](../../../src/gaussianx/experiment/store.py): each is stored once under `runs/`, `--shard i n` heats one share of them (task `i` of a job array of `n`), and the call without `--shard` computes what is missing and writes the table.
 
 ~~~sh
 export PYTHONPATH=src JAX_PLATFORMS=cpu OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
 python -B -m benchmarks.coexistence.boundaries.criteria --jobs 12
-python -B -m benchmarks.coexistence.boundaries.transitions --jobs 6
+python -B -m benchmarks.coexistence.boundaries.transitions --shard "$SLURM_ARRAY_TASK_ID" 4  # sbatch --array=0-3
+python -B -m benchmarks.coexistence.boundaries.transitions
 python -B -m benchmarks.coexistence.boundaries.criteria --jobs 12 --sizes 20 30 40 60 80
 python -B -m benchmarks.coexistence.boundaries.compare
 ~~~
 
-Rerunning the cuts at $T=0.5$ and $0.863$ with the committed code reproduced every stored zero within $2\times10^{-12}$ in $g$ (floating-point rounding varies at the $10^{-12}$ level across runs). All 68 cuts took 6.4 CPU-hours total on a shared Apple M1 Ultra (3–12 minutes per cut depending on load), dominated by small continuation steps near square-root order onsets.
+Rerunning the cuts at $T=0.5$ and $0.863$ with the committed code reproduced every stored zero within $2\times10^{-12}$ in $g$ (floating-point rounding varies at the $10^{-12}$ level across runs). All 68 cuts took 6.4 CPU-hours total on a shared Apple M1 Ultra (3–12 minutes per cut depending on load), dominated by small continuation steps near square-root order onsets. The 33 couplings of `transitions` took 2.0 CPU-hours as a four-task array on x86 (December 2026): `T_pairing` agrees with the stored table within $10^{-12}$ and the soft temperatures within $2.3\times10^{-10}$, and a second call recomputed nothing.
 
 - **Method:** [`holstein.branch`](../../../src/gaussianx/models/holstein/branch.py) provides checked roots and adaptive continuation; [`coexistence.endpoint` and `responses`](../../../src/gaussianx/observable/coexistence.py) compute the tangent end and neighbor checks. Scalar zeros use the bracketed search [`solvers.zero`](../../../src/gaussianx/solvers.py) inside one grid cell, continuing only the needed families via a host callback.
 - **Merger stalls:** Newton–Krylov stalls within about $0.01$ in $g$ of where an ordered family merges into the uniform branch, falling back to the uniform root and recording the coupling in `lost`. Cuts abort if this occurs inside the increment-zero cell; zero cuts triggered an abort, as affected cells lie near the soft line or at $g\le4.15$, well away from reported increment zeros.

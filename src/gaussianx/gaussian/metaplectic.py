@@ -285,20 +285,13 @@ def fermion_schmidt_spectrum(Gamma_A: Array) -> FermionSchmidtSpectrum:
     mu = jnp.clip(1.0 - 2.0 * p, 0.0, 1.0)
     r = jnp.arcsin(jnp.sqrt(p))
 
-    one_m_p = 1.0 - p
-    s1 = -jnp.sum(
-        jax.scipy.special.xlogy(p, jnp.where(p == 0.0, 1.0, p))
-        + jax.scipy.special.xlogy(one_m_p, jnp.where(one_m_p == 0.0, 1.0, one_m_p)),
-        axis=-1,
-    )
-    s2 = -jnp.sum(jnp.log(p * p + one_m_p * one_m_p), axis=-1)
     return FermionSchmidtSpectrum(
         nambu_eigenvalues=evals,
         mode_entanglement=p,
         kahler_eigenvalues=mu,
         entanglement_angles=r,
-        von_neumann_entropy=s1,
-        renyi2_entropy=s2,
+        von_neumann_entropy=fermions.entropy(Gamma_A),
+        renyi2_entropy=-fermions.log_purity(Gamma_A),
     )
 
 
@@ -823,6 +816,7 @@ def spin_compose(g1: SpinGroupElement, g2: SpinGroupElement) -> SpinGroupElement
     return SpinGroupElement(M=M12, phase=phase12, T_ref=T_common)
 
 
+@jax.jit
 def spin_vacuum_amplitude(g: SpinGroupElement, *, zero_tol: float = 1.0e-12) -> Array:
     r"""Exact complex vacuum matrix element $\langle 0 | U(g) | 0 \rangle$ including double-cover sign/phase."""
     _, abs_det_C = fermion_circle_function(g.M)
@@ -846,11 +840,13 @@ def spin_vacuum_amplitude(g: SpinGroupElement, *, zero_tol: float = 1.0e-12) -> 
     )
 
 
+@jax.jit
 def spin_overlap(g1: SpinGroupElement, g2: SpinGroupElement) -> Array:
     r"""Exact complex fermionic transition/interference amplitude $\langle 0 | g_1^\dagger g_2 | 0 \rangle$."""
     return spin_vacuum_amplitude(spin_compose(spin_inverse(g1), g2))
 
 
+@jax.jit
 def spin_from_generator(
     H_bdg: Array,
     t: float | Array = 1.0,

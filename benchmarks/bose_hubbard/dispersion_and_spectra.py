@@ -30,6 +30,7 @@ HERE = Path(__file__).parent
 AMBER = "#C68623"
 TEAL = "#1F8A70"
 PURPLE = "#6A4C93"
+OLIVE = "#5B7F2B"
 APRICOT = "#F6D9BD"
 LIGHT_BLUE = "#D7E8F5"
 LIGHT_RED = "#F5D0CE"
@@ -285,7 +286,7 @@ def plot_fig2_3(data2, data3) -> None:
     ax3b.set_title(r"Fig. 3 (zoom): strip around $E_k^c$", fontsize=9.2)
     ax3b.legend(loc="lower center", fontsize=6.4, ncol=2, columnspacing=0.8, handlelength=1.25)
 
-    plotting.savepdf(fig, HERE / "fig2_3_dispersion.pdf")
+    plotting.savefig(fig, HERE / "fig2_3_dispersion.pdf")
 
 
 # ---------------------------------------------------------------------------
@@ -508,7 +509,7 @@ def plot_fig5_6(heatmaps, slices, fig6_data) -> None:
         cbar = fig.colorbar(pcm_ref, ax=fig.axes[:12], shrink=0.68, pad=0.04, aspect=32)
         cbar.set_label(r"$Z_k(\omega) = -\frac{1}{\pi}\mathrm{Im}\,\chi_k(\omega + i\eta)$", fontsize=8)
 
-    plotting.savepdf(fig, HERE / "fig5_6_spectra.pdf")
+    plotting.savefig(fig, HERE / "fig5_6_spectra.pdf")
 
 
 # ---------------------------------------------------------------------------
@@ -559,7 +560,7 @@ def run_fig7_8():
 
     # Fig. 8: real-time 1-particle survival probability W_k(t) via O(N) bh_beliaev_survival
     t_grid = np.linspace(0.0, 500.0, 251)
-    # Include both exact pre-merge / merge-edge momenta (50, 60, 69) AND paper inset momenta (75, 88, 125):
+    # Paper inset momenta (50, 75, 88, 125) plus two momenta bracketing our merge point 0.271pi (60, 69):
     ks8 = [50, 60, 69, 75, 88, 125]
     data8: dict[int, np.ndarray] = {}
     rows8: list[dict] = []
@@ -643,12 +644,15 @@ def plot_fig7_8(data7, data8, t_grid, env) -> None:
     ins7.spines["right"].set_visible(True)
 
     # Panel (b): Fig. 8 — Beliaev damping survival probability W_k(t)
+    # Paper inset momenta (1907.04837 Fig. 8): 0.20pi, 0.30pi, 0.35pi, 0.50pi -> k = 50, 75, 88, 125.
+    # k = 60 and k = 69 are additional momenta on either side of our merge point 0.271pi.
     plot_specs8 = [
-        (50, plotting.BLUE, "-", r"$0.20\pi\ (k=50)$: isolated"),
+        (50, plotting.BLUE, "-", r"$0.20\pi\ (k=50)$: isolated [paper]"),
         (60, TEAL, "-", r"$0.24\pi\ (k=60)$: pre-merge"),
         (69, AMBER, "-", r"$0.275\pi\ (k=69)$: merge edge"),
-        (88, plotting.RUST, "--", r"$0.35\pi\ (k=88)$: merged"),
-        (125, PURPLE, "-", r"$0.50\pi\ (k=125)$: Beliaev decay"),
+        (75, OLIVE, "-.", r"$0.30\pi\ (k=75)$: merged [paper]"),
+        (88, plotting.RUST, "--", r"$0.35\pi\ (k=88)$: merged [paper]"),
+        (125, PURPLE, "-", r"$0.50\pi\ (k=125)$: Beliaev decay [paper]"),
     ]
     for k, col, ls, lab in plot_specs8:
         ax8.plot(t_grid, data8[k], color=col, ls=ls, lw=1.25, label=lab)
@@ -675,7 +679,7 @@ def plot_fig7_8(data7, data8, t_grid, env) -> None:
     ins8.spines["top"].set_visible(True)
     ins8.spines["right"].set_visible(True)
 
-    plotting.savepdf(fig, HERE / "fig7_8_merge_beliaev.pdf")
+    plotting.savefig(fig, HERE / "fig7_8_merge_beliaev.pdf")
 
 
 # ---------------------------------------------------------------------------
@@ -745,7 +749,8 @@ def run_thermal_extension():
         for T in T_list:
             st = bh.solve_bloch(eps, shape, U=1.0, T=T)
             Ep = np.asarray(st.E_k)
-            Eq = np.asarray(lr._reflect_shift(st.E_k, shape, k_t))
+            # E is even in momentum, so E(k - p) = E(p - k).
+            Eq = np.roll(Ep.reshape(shape), k_t, axis=tuple(range(dim))).ravel()
             chi = np.asarray(
                 lr.bh_woodbury_susceptibility(
                     st, 1.0, k_t, z_grid, probe_A="density", is_pure=(T == 0.0), freq_chunk=32
@@ -873,7 +878,7 @@ def plot_thermal_extension(branch_data, landau_data) -> None:
         )
         ax.legend(loc="upper right", fontsize=6.8)
 
-    plotting.savepdf(fig, HERE / "fig_thermal_extension.pdf")
+    plotting.savefig(fig, HERE / "fig_thermal_extension.pdf")
 
 
 def main() -> None:

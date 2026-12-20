@@ -23,15 +23,10 @@ import jax.numpy as jnp
 import numpy as np
 
 from gaussianx import plotting
-from gaussianx.models.ngsed import (
-    PeriodicLattice,
-    ngsed_excitation_gap,
-    ngsed_observables,
-    solve_ngsed_ground,
-)
+from gaussianx.models.ngsed import PeriodicLattice
 from gaussianx.experiment import read_rows, write_rows
 
-from clusters import CLUSTERS
+from clusters import CLUSTERS, ngsed_excitation_gap, ngsed_observables, solve_ngsed_ground
 
 OUT_DIR = Path(__file__).resolve().parent
 
@@ -58,10 +53,10 @@ def _solve_best_branch(
     """Solve ground state via warm-start, checking opposite polaron basin near u ≈ 2 λ."""
     if prev_st is None:
         return solve_ngsed_ground(
-            lattice, n_half, n_half, U=U, omega=omega, g=g, A_vec=A_vec, lanczos_m=32, multi_start=True
+            lattice, n_half, n_half, U=U, omega=omega, g=g, A_vec=A_vec, multi_start=True
         )
     st_w = solve_ngsed_ground(
-        lattice, n_half, n_half, U=U, omega=omega, g=g, A_vec=A_vec, lanczos_m=32, init_state=prev_st
+        lattice, n_half, n_half, U=U, omega=omega, g=g, A_vec=A_vec, init_state=prev_st
     )
     if not near_boundary:
         return st_w
@@ -76,7 +71,6 @@ def _solve_best_branch(
         omega=omega,
         g=g,
         A_vec=A_vec,
-        lanczos_m=32,
         init_lam_frac=opp_frac,
         multi_start=False,
     )
@@ -173,7 +167,7 @@ def compute_all(lattice_name: str = "tilted_8", bc: str = "apbc") -> list[dict]:
             st = _solve_best_branch(lat, n_half, u_f, om_c, g_c, A_vec, prev_st=prev_st, near_boundary=near)
             prev_st = st
             obs = ngsed_observables(lat, st, U=u_f, omega=om_c, g=g_c, A_vec=A_vec)
-            gap = ngsed_excitation_gap(lat, st, U=u_f, omega=om_c, g=g_c, A_vec=A_vec, lanczos_m=32)
+            gap = ngsed_excitation_gap(lat, st, U=u_f, omega=om_c, g=g_c, A_vec=A_vec)
             rows.append(_pack_row(tag, om_c, lam_c, u_f, obs, gap / N))
     print(f"[fig2] Panels (b-c) cuts + excitation gaps done in {time.perf_counter() - t0:.2f}s", flush=True)
 
@@ -341,7 +335,7 @@ def plot_figure(rows: list[dict], out_pdf: Path) -> None:
         ax_d.patch.set_visible(False)
         ax_d.legend(loc="lower left", fontsize=6.5, frameon=True, facecolor="white", framealpha=0.97, edgecolor="none")
 
-        plotting.savepdf(fig, out_pdf)
+        plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
 

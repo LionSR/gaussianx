@@ -20,6 +20,8 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import csv
+import re
 import time
 from pathlib import Path
 
@@ -32,11 +34,12 @@ matplotlib.use("Agg")
 from matplotlib.gridspec import GridSpec
 import matplotlib.pyplot as plt
 
-from gaussianx import lattice, plotting
+from gaussianx import lattice, plotting, solvers
 from gaussianx.models import kraus_hubbard as kh
-from gaussianx.observable.fermion_rpa import critical_beta, thermal_gap
+from gaussianx.observable.mean_field import critical_beta, thermal_gap
 from gaussianx.operator.hubbard import Hubbard
-from gaussianx.experiment import write_rows
+from gaussianx.experiment import Config, read_arrays, sweep, write_arrays, write_rows
+from gaussianx.solvers import SolveResult
 
 OUT_DIR = Path(__file__).resolve().parent
 DATA_DIR = OUT_DIR / "data_1005"
@@ -54,9 +57,9 @@ TABLE1_PUB_GAMMA: dict[float, float] = {
     -10.0: 1.00,
 }
 
-# Published QMC reference anchor energies per site (unshifted H = -t sum + u sum n_up n_dn)
-# from Hirsch (PRB 31, 4403, 1985) and Giamarchi & Lhuillier (PRB 43, 12943, 1991),
-# digitized/verified against arXiv:1005.5284 Fig. 7 across 8x8, 10x10, 12x12.
+# Untraced QMC anchor energies per site (unshifted H = -t sum + u sum n_up n_dn), one value per u
+# for all of 8x8, 10x10 and 12x12. Fig. 7 cites Hirsch (PRB 31, 4403, 1985) and Giamarchi &
+# Lhuillier (PRB 43, 12943, 1991); these values have not been checked against a table in either.
 QMC_FIG7_E_PER_SITE: dict[float, float] = {
     2.0: -1.170,
     4.0: -0.880,
@@ -76,6 +79,115 @@ QMC_FIG9_C0: dict[int, float] = {
     7: 0.88,
     8: 0.91,
 }
+
+
+# Fig. 10 path (0,0) -> (5,0) -> (5,5) -> (0,0), returning along the diagonal.
+PATH_Y16 = [(i, 0) for i in range(6)] + [(5, j) for j in range(1, 6)] + [(5 - i, 5 - i) for i in range(1, 6)]
+
+# Dimension names of the cached arrays; arrays left out are scalars. "path_y" runs over the 16
+# displacements of PATH_Y16 and "path_k" over the 31 momenta of the Fig. 9 path; a "u_figN" axis
+# is the coupling grid "us_figN" of that figure.
+DIMS = {
+    "stage1_homogeneous": {
+        **{name: ("us_gs",) for name in ("us_gs", "E_num_gs", "E_ex_gs", "P_num_gs", "P_ex_gs", "C0_gs", "converged_gs")},
+        "u_dense_fig2": ("u_dense_fig2",),
+        "E_dense_fig2": ("u_dense_fig2",),
+        "nk31_rep": ("u_rep", "path_k"),
+        "Cy16_rep": ("u_rep", "path_y"),
+        "Sk16_rep": ("u_rep", "path_y"),
+        "us_fig3": ("us_fig3",),
+        "mus_fig3_num": ("mus_fig3_num",),
+        "mus_fig3_ex": ("mus_fig3_ex",),
+        "E_fig3_num": ("us_fig3", "mus_fig3_num"),
+        "converged_fig3": ("us_fig3", "mus_fig3_num"),
+        "E_fig3_ex": ("us_fig3", "mus_fig3_ex"),
+        "us_fig4": ("us_fig4",),
+        "betas_fig4_num": ("betas_fig4_num",),
+        "betas_fig4_ex": ("betas_fig4_ex",),
+        "F_fig4_num": ("us_fig4", "betas_fig4_num"),
+        "F_fig4_ex": ("us_fig4", "betas_fig4_ex"),
+        "us_fig5": ("us_fig5",),
+        "betas_fig5": ("betas_fig5",),
+        "P_fig5_ex": ("us_fig5", "betas_fig5"),
+        "beta_c_fig5": ("us_fig5",),
+        "betas_fig5_num": ("betas_fig5_num",),
+        "P_fig5_num": ("us_fig5", "betas_fig5_num"),
+        "us_fig6": ("us_fig6",),
+        "mus_fig6": ("mus_fig6",),
+        "P_fig6": ("mus_fig6", "us_fig6"),
+        "N_fig6": ("mus_fig6", "us_fig6"),
+        "us_fig7": ("us_fig7",),
+        "Ls_fig7": ("Ls_fig7",),
+        "err_fig7": ("Ls_fig7", "us_fig7"),
+        "E_ghft_fig7": ("Ls_fig7", "us_fig7"),
+        **{name: ("mus_fig12",) for name in ("mus_fig12", "n_fig12_rand", "E_fig12_rand", "E_fig12_afm")},
+        "converged_fig12_afm": ("mus_fig12",),
+        "converged_fig12_rand": ("mus_fig12",),
+        "betas_fig13": ("betas_fig13",),
+        "A_fig13": ("betas_fig13", "distance"),
+        "us_fig14": ("us_fig14",),
+        "betas_fig14": ("betas_fig14",),
+        "A12_fig14": ("us_fig14", "betas_fig14"),
+        "OM_fig14": ("us_fig14", "betas_fig14"),
+        "converged_fig14_start": ("us_fig14",),
+    },
+    "fig10_spin_axis": {
+        **{name: ("u", "path_y") for name in ("C_z", "C_xy", "C_iso")},
+        **{name: ("u",) for name in ("u", "E_z", "E_xy", "S_pipi_z", "S_pipi_xy", "S_pipi_iso", "steps", "residual")},
+    },
+    "stage2_trap_maps": {
+        "Vts": ("Vts",),
+        "us": ("us",),
+        "mus": ("mus",),
+        **{name: ("Vts", "mus", "us") for name in ("n_center", "N_tot", "P_pp", "converged")},
+        "start_energies": ("Vts", "mus", "start", "us"),
+    },
+    "stage3_trapped": {
+        "Vts_fig16": ("Vts_fig16",),
+        "profiles_fig16": ("Vts_fig16", "x", "y"),
+        "converged_fig16": ("Vts_fig16",),
+        "Vts_trap": ("Vts_trap",),
+        "us_fig18": ("us_fig18",),
+        "P_fig18": ("Vts_trap", "us_fig18"),
+        "converged_fig18": ("Vts_trap", "us_fig18"),
+        "us_fig19": ("us_fig19",),
+        "betas_fig19": ("betas_fig19",),
+        "P_fig19": ("us_fig19", "Vts_trap", "betas_fig19"),
+        "phi2_fig20": ("Vts_trap", "kx", "ky"),
+    },
+}
+
+
+def ramp_dims(data: dict[str, np.ndarray]) -> dict[str, tuple[str, ...]]:
+    """Name the time axis of each stage-4 ramp: `r21_u_100`, `r21_E_100` share `r21_step_100`."""
+    return {
+        name: (re.sub(r"_(u|E|P|Vt)_", "_step_", name, count=1),)
+        for name, value in data.items()
+        if np.ndim(value)
+    }
+
+
+# Shared 10-curve palette matching published Figs. 8, 10, 11 (u = 1..10)
+COLORS10 = ["#d4a017", "#22aa22", "#1f4ec4", "#d62728", "#00aaaa", "#e6b800", "#00cc44", "#0000aa", "#b22222", "#00bcd4"]
+MARKERS10 = ["s"] * 5 + ["d"] * 5
+
+
+def _collinear_neel_ground_state(H: Hubbard, u: float, *, tol: float = 1e-11, max_steps: int = 800) -> SolveResult:
+    """Half-filled repulsive gHFT ground state from a collinear S^z Néel seed, so the spin axis stays along z.
+
+    The seed is exactly symmetric, so a second start displaced by 1e-6 guards against a symmetric saddle.
+    The collinear state is kept unless the displaced start ends lower by more than 1e-9; this fixes the gauge
+    (the spin axis). At u = 4 the displaced start ends 2.4e-13 higher.
+    """
+    stag = jnp.asarray(lattice.PeriodicLattice.hypercube(SHAPE).sublattice_signs())
+    half = SHAPE[0] * SHAPE[1] // 2
+    occ = [jnp.linalg.eigh(H.hopping + sign * 0.5 * u * jnp.diag(stag))[1][:, :half] for sign in (1.0, -1.0)]
+    init = kh.FermionGaussian.from_density(jax.scipy.linalg.block_diag(*(v @ v.T for v in occ)))
+    collinear, displaced = (
+        kh.solve_ghft_ground_state(H, SHAPE, u=u, init=seed, normal_only=True, tol=tol, max_steps=max_steps)
+        for seed in (init, init.perturb(jax.random.PRNGKey(0), 1e-6))
+    )
+    return displaced if float(displaced.objective) < float(collinear.objective) - 1e-9 else collinear
 
 
 def _kraus_pairing_per_particle(obs: kh.HubbardGHFTObservables) -> float:
@@ -107,9 +219,9 @@ def _exact_bcs_pairing(L: int, u: float, betas: np.ndarray) -> np.ndarray:
 
 
 def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
-    cache = DATA_DIR / "stage1_homogeneous.npz"
+    cache = DATA_DIR / "stage1_homogeneous.nc"
     if cache.exists() and not force:
-        return dict(np.load(cache, allow_pickle=False))
+        return read_arrays(cache, as_dict=True)
 
     t0 = time.perf_counter()
     DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -121,6 +233,7 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
     P_num_gs = np.zeros_like(us_gs)
     P_ex_gs = np.zeros_like(us_gs)
     C0_gs = np.zeros_like(us_gs)
+    conv_gs = np.zeros(len(us_gs), dtype=bool)
 
     # For Figs. 8, 10, 11 (u = 1..10):
     xs, ys = np.meshgrid(np.arange(10), np.arange(10), indexing="ij")
@@ -131,61 +244,48 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
         + [((10 - m) * np.pi / 10.0, 0.0) for m in range(1, 11)]
     )
     V_k31 = np.array([np.exp(1j * (kx * rx + ky * ry)) / 10.0 for kx, ky in path_k31])
-    path_y16 = (
-        [(i, 0) for i in range(6)]
-        + [(5, j) for j in range(1, 6)]
-        + [(5 - i, 5 - i) for i in range(1, 6)]
-    )
 
     nk31_rep = np.zeros((10, len(path_k31)), dtype=np.float64)
-    Cy16_rep = np.zeros((10, len(path_y16)), dtype=np.float64)
-    Sk16_rep = np.zeros((10, len(path_y16)), dtype=np.float64)
+    Cy16_rep = np.zeros((10, len(PATH_Y16)), dtype=np.float64)
+    Sk16_rep = np.zeros((10, len(PATH_Y16)), dtype=np.float64)
 
     att_states: dict[int, kh.FermionGaussian] = {}
     gs_rows: list[list[object]] = []
-    xg = jnp.arange(10)[:, None]
-    yg = jnp.arange(10)[None, :]
-    stag_vec = ((-1.0) ** (xg + yg)).reshape(-1).astype(jnp.float64)
     for idx, u in enumerate(us_gs):
         H, ec = kh.kraus_hubbard_hamiltonian(SHAPE, u=float(u), mu=0.0, pbc=True, shifted_interaction=True)
         ex = kh.exact_homogeneous_ghft_2d(SHAPE, u=float(u), mu=0.0, beta=None, shifted_interaction=True)
         if u > 0.0:
-            # Collinear S^z Néel seed preserves spin-z alignment for C(y) and S(k)
-            _, ud = jnp.linalg.eigh(H.hopping + 0.5 * float(u) * jnp.diag(stag_vec))
-            _, uu = jnp.linalg.eigh(H.hopping - 0.5 * float(u) * jnp.diag(stag_vec))
-            Cd = ud[:, :50] @ ud[:, :50].T
-            Cu = uu[:, :50] @ uu[:, :50].T
-            init_col = kh.FermionGaussian.from_density(jax.scipy.linalg.block_diag(Cd, Cu))
-            sol = kh.solve_ghft_ground_state(H, SHAPE, u=float(u), init=init_col, normal_only=True, tol=1e-11, max_steps=800)
+            sol = _collinear_neel_ground_state(H, float(u))
         else:
             sol = kh.solve_ghft_ground_state(H, SHAPE, u=float(u), tol=1e-10, max_steps=800)
-        E_num_gs[idx] = float(sol.value) + ec
+        conv_gs[idx] = bool(sol.converged)
+        E_num_gs[idx] = float(sol.objective) + ec
         E_ex_gs[idx] = ex.energy
-        obs = kh.hubbard_ghft_observables(sol.x, SHAPE)
+        obs = kh.hubbard_ghft_observables(sol.value, SHAPE)
         P_num_gs[idx] = float(obs.pairing)
         P_ex_gs[idx] = ex.pairing
         C0_gs[idx] = float(obs.local_moment)
         rel_err = abs(E_num_gs[idx] - ex.energy) / max(abs(ex.energy), 1e-12)
         gs_rows.append([
             float(u), E_num_gs[idx], ex.energy, rel_err, P_num_gs[idx], ex.pairing,
-            C0_gs[idx], float(obs.S_k[5, 5]), float(obs.A_y[1, 0]),
+            C0_gs[idx], float(obs.S_k[5, 5]), float(obs.A_y[1, 0]), bool(conv_gs[idx]),
         ])
         if u < 0:
-            att_states[int(u)] = sol.x
+            att_states[int(u)] = sol.value
         if u >= 1.0:
             iu = int(u) - 1
-            C_mat = np.asarray(sol.x.density_matrix)
+            C_mat = np.asarray(sol.value.density_matrix)
             C_avg = 0.5 * (C_mat[:100, :100] + C_mat[100:, 100:])
             nk31_rep[iu] = np.real(np.einsum("pa,ab,pb->p", V_k31.conj(), C_avg, V_k31))
             C_y = np.asarray(obs.C_y)
             S_k = np.asarray(obs.S_k)
-            Cy16_rep[iu] = [C_y[ix % 10, iy % 10] for ix, iy in path_y16]
-            Sk16_rep[iu] = [S_k[ix % 10, iy % 10] for ix, iy in path_y16]
+            Cy16_rep[iu] = [C_y[ix % 10, iy % 10] for ix, iy in PATH_Y16]
+            Sk16_rep[iu] = [S_k[ix % 10, iy % 10] for ix, iy in PATH_Y16]
 
     write_rows(
         OUT_DIR / "1005_5284_half_filling_gs.csv",
         gs_rows,
-        ["u", "E_num", "E_exact_gHFT", "rel_err", "P_num", "P_exact", "C00", "S_pipi", "A_nn"],
+        ["u", "E_num", "E_exact_gHFT", "rel_err", "P_num", "P_exact", "C00", "S_pipi", "A_nn", "converged"],
     )
     u_dense_fig2 = np.linspace(-10.0, 10.0, 201)
     E_dense_fig2 = np.array([kh.exact_homogeneous_ghft_2d(SHAPE, u=float(u), mu=0.0).energy for u in u_dense_fig2])
@@ -197,6 +297,7 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
     mus_fig3_ex = np.linspace(0.0, 5.0, 101)
     E_fig3_num = np.zeros((3, len(mus_fig3_num)))
     E_fig3_ex = np.zeros((3, len(mus_fig3_ex)))
+    conv_fig3 = np.zeros((3, len(mus_fig3_num)), dtype=bool)
     doped_rows: list[list[object]] = []
     for iu, u in enumerate(us_fig3):
         for jm, mu in enumerate(mus_fig3_ex):
@@ -209,14 +310,15 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
             H, ec = kh.kraus_hubbard_hamiltonian(SHAPE, u=float(u), mu=mu_sh, pbc=True, shifted_interaction=True)
             sol = kh.solve_ghft_ground_state(H, SHAPE, u=float(u), tol=1e-10, max_steps=700)
             ex = kh.exact_homogeneous_ghft_2d(SHAPE, u=float(u), mu=mu_sh, shifted_interaction=True)
-            e_num = float(sol.value) + ec
+            e_num = float(sol.objective) + ec
             rel_err = abs(e_num - ex.energy) / max(abs(ex.energy), 1e-12)
             E_fig3_num[iu, jm] = e_num
-            doped_rows.append([float(u), float(mu), e_num, ex.energy, rel_err, float(kh.gaussian_pairing(sol.x))])
+            conv_fig3[iu, jm] = bool(sol.converged)
+            doped_rows.append([float(u), float(mu), e_num, ex.energy, rel_err, float(kh.gaussian_pairing(sol.value)), bool(sol.converged)])
     write_rows(
         OUT_DIR / "1005_5284_doped_attractive.csv",
         doped_rows,
-        ["u", "mu_unshifted", "E_num", "E_exact_gHFT", "rel_err", "P_num"],
+        ["u", "mu_unshifted", "E_num", "E_exact_gHFT", "rel_err", "P_num", "converged"],
     )
     print(f"[Fig 3] Doped attractive E(mu) done ({time.perf_counter()-t0:.1f}s), max rel_err={max(r[4] for r in doped_rows):.2e}")
 
@@ -337,20 +439,24 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
     n_fig12_rand = np.zeros(len(mus_fig12))
     E_fig12_rand = np.zeros(len(mus_fig12))
     E_fig12_afm = np.zeros(len(mus_fig12))
+    conv_fig12_afm = np.zeros(len(mus_fig12), dtype=bool)
+    conv_fig12_rand = np.zeros(len(mus_fig12), dtype=bool)
     for im, mu in enumerate(mus_fig12):
         H, ec = kh.kraus_hubbard_hamiltonian(SHAPE, u=6.0, mu=-float(mu), pbc=True, shifted_interaction=True)
         # Global AFM half-filled reference
         sol_afm = kh.solve_ghft_ground_state(H, SHAPE, u=6.0, tol=1e-10, max_steps=600)
-        E_fig12_afm[im] = float(sol_afm.value) + ec
+        E_fig12_afm[im] = float(sol_afm.objective) + ec
+        conv_fig12_afm[im] = bool(sol_afm.converged)
         # Grand-canonical random-seed flow (reproducing Kraus & Cirac ITE basin)
         best_e, best_n = 1e18, 1.0
         for s in (0, 1, 2):
             init = kh.make_hubbard_ghft_seed(H, SHAPE, u=6.0, kind="random", key=jax.random.PRNGKey(s))
             sol = kh.solve_ghft_ground_state(H, SHAPE, u=6.0, init=init, normal_only=False, tol=1e-9, max_steps=900)
-            e = float(sol.value) + ec
+            e = float(sol.objective) + ec
             if e < best_e:
                 best_e = e
-                best_n = float(jnp.real(jnp.trace(sol.x.density_matrix))) / 100.0
+                best_n = float(jnp.real(jnp.trace(sol.value.density_matrix))) / 100.0
+                conv_fig12_rand[im] = bool(sol.converged)
         E_fig12_rand[im] = best_e
         n_fig12_rand[im] = best_n
     print(f"[Fig 12] Doped repulsive n(mu) done ({time.perf_counter()-t0:.1f}s): n={np.round(n_fig12_rand, 3)}")
@@ -360,9 +466,10 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
     A_fig13 = np.zeros((len(betas_fig13), 10))
     H10, ec10 = kh.kraus_hubbard_hamiltonian(SHAPE, u=10.0, mu=0.0, pbc=True, shifted_interaction=True)
     sol10 = kh.solve_ghft_ground_state(H10, SHAPE, u=10.0, tol=1e-10, max_steps=600)
-    cur = sol10.x
+    conv_fig13_start = bool(sol10.converged)
+    cur = sol10.value
     # Identify a site x0 on the spin-up majority sublattice
-    n_vec0, _ = kh.fermions.density_correlations(sol10.x.Gamma_f)
+    n_vec0, _ = kh.fermions.density_correlations(sol10.value.Gamma_f)
     n_up0 = np.asarray(n_vec0[100:])
     x0 = int(np.argmax(n_up0))
     x0_r, x0_c = x0 // 10, x0 % 10
@@ -388,15 +495,12 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
     A12_fig14 = np.zeros((4, len(betas_fig14)))
     OM_fig14 = np.zeros((4, len(betas_fig14)))
     rep_th_rows: list[list[object]] = []
+    conv_fig14_start = np.zeros(len(us_fig14), dtype=bool)
     for iu, u in enumerate(us_fig14):
         Hu, ecu = kh.kraus_hubbard_hamiltonian(SHAPE, u=float(u), mu=0.0, pbc=True, shifted_interaction=True)
-        _, ud = jnp.linalg.eigh(Hu.hopping + 0.5 * float(u) * jnp.diag(stag_vec))
-        _, uu = jnp.linalg.eigh(Hu.hopping - 0.5 * float(u) * jnp.diag(stag_vec))
-        Cd = ud[:, :50] @ ud[:, :50].T
-        Cu = uu[:, :50] @ uu[:, :50].T
-        init_col = kh.FermionGaussian.from_density(jax.scipy.linalg.block_diag(Cd, Cu))
-        sol_u = kh.solve_ghft_ground_state(Hu, SHAPE, u=float(u), init=init_col, normal_only=True, tol=1e-10, max_steps=600)
-        cur = sol_u.x
+        sol_u = _collinear_neel_ground_state(Hu, float(u), tol=1e-10, max_steps=600)
+        conv_fig14_start[iu] = bool(sol_u.converged)
+        cur = sol_u.value
         for jb in range(len(betas_fig14) - 1, -1, -1):
             b = float(betas_fig14[jb])
             res = kh.solve_ghft_thermal(Hu, b, cur, e_const=ecu, mixing=0.45, tol=1e-9, max_steps=500)
@@ -427,9 +531,125 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
         "mus_fig12": mus_fig12, "n_fig12_rand": n_fig12_rand, "E_fig12_rand": E_fig12_rand, "E_fig12_afm": E_fig12_afm,
         "betas_fig13": betas_fig13, "A_fig13": A_fig13,
         "us_fig14": us_fig14, "betas_fig14": betas_fig14, "A12_fig14": A12_fig14, "OM_fig14": OM_fig14,
+        "converged_gs": conv_gs, "converged_fig3": conv_fig3, "converged_fig12_afm": conv_fig12_afm,
+        "converged_fig12_rand": conv_fig12_rand, "converged_fig13_start": np.asarray(conv_fig13_start),
+        "converged_fig14_start": conv_fig14_start,
     }
-    np.savez_compressed(cache, **out)
+    write_arrays(cache, out, DIMS["stage1_homogeneous"])
     return out
+
+
+# ---------------------------------------------------------------------------
+# Fig. 10 spin axis: the half-filled gHFT ground state is degenerate under global spin
+# rotations, and C(y) measures only the z components of the spins.
+# ---------------------------------------------------------------------------
+
+
+def compute_fig10_spin_axis(force: bool = False) -> dict[str, np.ndarray]:
+    """C(y) on the Fig. 10 path, S(pi,pi) and the energy for the Néel axis along z and in the xy plane, u = 1..10.
+
+    The collinear seed fixes the gauge (axis along z); C(0,0) and the orientation average
+    (C_z + 2 C_xy) / 3 = (4/3) <S_x . S_(x+y)> are rotation invariant. Each solve must reach the
+    gradient tolerance before its step cap.
+    """
+    cache = DATA_DIR / "fig10_spin_axis.nc"
+    if cache.exists() and not force:
+        return read_arrays(cache, as_dict=True)
+    us = np.arange(1, 11)
+    out = {key: np.zeros((len(us), len(PATH_Y16))) for key in ("C_z", "C_xy")} | {
+        key: np.zeros(len(us)) for key in ("E_z", "E_xy", "S_pipi_z", "S_pipi_xy", "steps", "residual")
+    }
+    for i, u in enumerate(us):
+        H, ec = kh.kraus_hubbard_hamiltonian(SHAPE, u=float(u), mu=0.0, pbc=True, shifted_interaction=True)
+        sol = _collinear_neel_ground_state(H, float(u))
+        assert bool(sol.converged), f"u = {u}: gHFT gradient above tol at the step cap"
+        out["steps"][i] = float(sol.steps)
+        out["residual"][i] = float(sol.residual)
+        for axis, theta in (("z", 0.0), ("xy", 0.5 * np.pi)):
+            state = kh.rotate_spin_axis(sol.value, theta)
+            obs = kh.hubbard_ghft_observables(state, SHAPE)
+            C_y = np.asarray(obs.C_y)
+            out[f"C_{axis}"][i] = [C_y[ix % 10, iy % 10] for ix, iy in PATH_Y16]
+            out[f"S_pipi_{axis}"][i] = float(obs.S_k[5, 5])
+            out[f"E_{axis}"][i] = float(H.energy(state)) + ec
+    out["C_iso"] = (out["C_z"] + 2.0 * out["C_xy"]) / 3.0
+    out["S_pipi_iso"] = (out["S_pipi_z"] + 2.0 * out["S_pipi_xy"]) / 3.0
+    out["u"] = us
+    write_arrays(cache, out, DIMS["fig10_spin_axis"])
+    diag = PATH_Y16.index((5, 5))
+    write_rows(
+        OUT_DIR / "1005_5284_fig10_spin_axis.csv",
+        [
+            [int(u), out["C_z"][i, 0], out["C_z"][i, diag], out["C_xy"][i, diag], out["C_iso"][i, diag],
+             out["S_pipi_z"][i], out["S_pipi_xy"][i], out["S_pipi_iso"][i],
+             abs(out["E_xy"][i] - out["E_z"][i]), int(out["steps"][i]), out["residual"][i]]
+            for i, u in enumerate(us)
+        ],
+        ["u", "C00", "C55_z", "C55_xy", "C55_iso", "Spipi_z", "Spipi_xy", "Spipi_iso", "dE_rotation", "steps",
+         "residual"],
+    )
+    return out
+
+
+def fit_fig10_axis(s10: dict[str, np.ndarray]) -> None:
+    """Fit one cos^2(theta) per u to the digitized Fig. 10 and predict the Fig. 11 peak with it.
+
+    C = c C_z + (1 - c) C_xy is fitted by least squares to the 16 digitized points of each published curve
+    (published_1005_5284_fig10_11.csv, from digitize_1005_5284.py); c S_z + (1 - c) S_xy is then compared with the
+    digitized S(pi, pi), with no further fitting. The published u = 10 peak lies above the plot and was not read.
+    """
+    curves: dict[tuple[str, int], list[float]] = {}  # path order, as the digitizer writes it
+    peaks: dict[int, float] = {}
+    with open(OUT_DIR / "published_1005_5284_fig10_11.csv", newline="") as f:
+        for row in csv.DictReader(f):
+            curves.setdefault((row["figure"], int(row["u"])), []).append(float(row["value"]))
+            if row["figure"] == "11" and (int(row["x"]), int(row["y"])) == (5, 5):
+                peaks[int(row["u"])] = float(row["value"])
+    rows = []
+    for i, u in enumerate(s10["u"]):
+        C = np.array(curves["10", int(u)])
+        assert len(C) == len(PATH_Y16), f"u = {u}: {len(C)} digitized Fig. 10 points"
+        z, xy = s10["C_z"][i], s10["C_xy"][i]
+        c = float(np.dot(C - xy, z - xy) / np.dot(z - xy, z - xy))
+        S = peaks.get(int(u), np.nan)
+        rows.append([int(u), c, float(np.max(np.abs(c * z + (1 - c) * xy - C))), S,
+                     c * s10["S_pipi_z"][i] + (1 - c) * s10["S_pipi_xy"][i], abs(C[0] - z[0])])
+    write_rows(OUT_DIR / "1005_5284_fig10_axis_fit.csv", rows,
+               ["u", "cos2_theta", "max_residual_fig10", "Spipi_published", "Spipi_predicted", "C00_difference"])
+
+
+def plot_fig10_spin_axis(s10: dict[str, np.ndarray]) -> None:
+    """Long-range C(5,5) against u for three Néel axes, beside the rotation-invariant C(0,0)."""
+    with plotting.style():
+        fig, axes = plt.subplots(1, 2, figsize=(9.6, 3.8), width_ratios=(1.6, 1.0))
+        ax = axes[0]
+        for iu in range(10):
+            ax.plot(
+                np.arange(16), s10["C_iso"][iu], ls="--", marker=MARKERS10[iu], mfc="none",
+                color=COLORS10[iu], ms=5.0, lw=1.0, label=f"$u = {iu + 1}$",
+            )
+        ax.set_xlim(0, 15)
+        ax.set_ylim(-1.0, 1.0)
+        ax.set_xticks([0, 5, 10, 15], ["(0,0)", "(5,0)", "(5,5)", "(0,0)"])
+        ax.set_ylabel(r"$C(d)$, orientation average")
+        ax.legend(frameon=True, facecolor="white", edgecolor="0.4", loc="lower right", fontsize=7.0, ncol=2)
+        ax = axes[1]
+        diag = PATH_Y16.index((5, 5))
+        for key, label, color, marker in (
+            ("C_z", r"axis $\parallel \hat z$", plotting.BLUE, "s"),
+            ("C_iso", "orientation average", plotting.RUST, "o"),
+            ("C_xy", r"axis $\perp \hat z$", "0.35", "d"),
+        ):
+            ax.plot(s10["u"], s10[key][:, diag], marker=marker, mfc="none", color=color, lw=1.2, label=label)
+        ax.plot(s10["u"], s10["C_z"][:, 0], ":", color="0.2", lw=1.2, label="$C(0,0)$, any axis")
+        ax.set_xlim(1, 10)
+        ax.set_ylim(-0.05, 1.0)
+        ax.set_xlabel("$u$")
+        ax.set_ylabel("$C(5,5)$")
+        ax.legend(frameon=True, facecolor="white", edgecolor="0.4", loc="center right", fontsize=8.0)
+        plotting.savefig(
+            fig, PDF_DIR / "repro_1005_fig10_axis.pdf", webp=WEB_DIR / "repro_1005_fig10_axis.webp", close=True
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -437,95 +657,114 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
 # ---------------------------------------------------------------------------
 
 
-def compute_stage2_trap_maps(force: bool = False) -> dict[str, np.ndarray]:
-    cache = DATA_DIR / "stage2_trap_maps.npz"
-    if cache.exists() and not force:
-        return dict(np.load(cache, allow_pickle=False))
+# Figs. 15 and 17: one run per (V_t, u) column of the 21 x 21 (u, mu) grid, so a job array covers the maps.
+TRAP_DIR = OUT_DIR / "runs" / "trap_maps"
+TRAP_VTS = (0.0, 0.05, 0.1, 0.25)
+TRAP_US = tuple(float(u) for u in range(-10, 11))
+TRAP_MUS = np.linspace(-5.0, 5.0, 21)
 
+
+class TrapColumn(Config):
+    """gHFT ground states at every mu of one (V_t, u) column, each the lowest of a start and its displacements."""
+
+    Vt: float
+    u: float
+    tol: float = 1e-8
+    max_steps: int = 5000
+    n_displaced: int = 3
+
+
+def _trap_point(
+    H: Hubbard, u: float, init: kh.FermionGaussian, n_displaced: int, tol: float, max_steps: int,
+    extra: tuple[kh.FermionGaussian, ...] = (),
+):
+    """Lowest gHFT minimum from `init`, seeded 1e-6 displacements of it and `extra` starts; every start's energy and flag."""
+    starts = [init, *(init.perturb(jax.random.PRNGKey(k), 1e-6) for k in range(n_displaced)), *extra]
+    sols = [kh.solve_ghft_ground_state(H, SHAPE, u=u, init=s, tol=tol, max_steps=max_steps) for s in starts]
+    return solvers.lowest(sols), [[float(r.objective), bool(r.converged)] for r in sols]
+
+
+def trap_column(cfg: TrapColumn, run) -> tuple[dict, dict]:
+    """Solve one column; exact entries (u <= 0 without a trap, u = 0, saturated corners) are flagged converged.
+
+    Attractive columns warm-start outward from mu = -u/2, where pairing is active, so the pairing never freezes at 0,
+    and also try the cold seed, since the warm start can keep particles the trap no longer binds; repulsive columns
+    start every mu from the staggered-spin seed. Every solved point keeps the lowest of these starts and `n_displaced`
+    seeded 1e-6 displacements of the first, since exactly symmetric starts can stop on saddles. The empty state is
+    a start at every point too (energy 0, as the unshifted Hamiltonian has no constant), and the observables saved
+    are those of the lowest start.
+    """
     t0 = time.perf_counter()
+    Vt, u, pbc = cfg.Vt, cfg.u, cfg.Vt == 0.0
+    n_mu = len(TRAP_MUS)
+    n_center, N_tot, P_pp = np.zeros(n_mu), np.zeros(n_mu), np.zeros(n_mu)
+    converged = np.ones(n_mu, dtype=bool)
+    starts = np.full((n_mu, cfg.n_displaced + 3, 2), np.nan)  # (mu, start, [energy, converged]); NaN if unused
+    hamiltonian = lambda mu: kh.kraus_hubbard_hamiltonian(SHAPE, u=u, mu=float(mu), V_trap=Vt, pbc=pbc, shifted_interaction=False)[0]
+    vacuum = kh.FermionGaussian.from_density(jnp.zeros((2 * SHAPE[0] * SHAPE[1],) * 2))
+
+    def solve(im: int, init: kh.FermionGaussian, cold: bool = False) -> kh.FermionGaussian:
+        H = hamiltonian(TRAP_MUS[im])
+        extra = (kh.make_hubbard_ghft_seed(H, SHAPE, u=u),) if cold else ()
+        sol, per_start = _trap_point(H, u, init, cfg.n_displaced, cfg.tol, cfg.max_steps, (*extra, vacuum))
+        converged[im], starts[im, : len(per_start)] = bool(sol.converged), per_start
+        obs = kh.hubbard_ghft_observables(sol.value, SHAPE)
+        n_center[im], N_tot[im] = float(obs.density_map[4, 4]), float(obs.n_tot)
+        if u < 0.0:
+            P_pp[im] = _kraus_pairing_per_particle(obs) if float(obs.n_tot) > 0.2 else 0.0
+        return sol.value
+
+    if pbc and u <= 0.0:  # exact Bach-Lieb-Solovej solution of the translation-invariant attractive model
+        for im, mu in enumerate(TRAP_MUS):
+            ex = kh.exact_homogeneous_ghft_2d(SHAPE, u=u, mu=float(mu), shifted_interaction=False)
+            n_center[im] = 2.0 * ex.n_per_spin
+            N_tot[im] = 100.0 * n_center[im]
+            P_pp[im] = ex.pairing / n_center[im] if n_center[im] > 1e-6 else 0.0
+    elif u == 0.0:  # non-interacting
+        for im, mu in enumerate(TRAP_MUS):
+            evals, evecs = jnp.linalg.eigh(hamiltonian(mu).hopping)
+            diag_n = 2.0 * jnp.sum((evecs**2) * (evals < 0.0)[None, :], axis=1).reshape(SHAPE)
+            n_center[im], N_tot[im] = float(diag_n[4, 4]), float(jnp.sum(diag_n))
+    elif u < 0.0:
+        im_mid = int(np.argmin(np.abs(TRAP_MUS + 0.5 * u)))
+        mid = solve(im_mid, kh.make_hubbard_ghft_seed(hamiltonian(TRAP_MUS[im_mid]), SHAPE, u=u))
+        for indices in (range(im_mid + 1, n_mu), range(im_mid - 1, -1, -1)):
+            cur = mid
+            for im in indices:
+                mu = float(TRAP_MUS[im])
+                if mu > -0.5 * u + 4.5:  # empty
+                    continue
+                if pbc and mu < -0.5 * u - 4.5:  # full
+                    n_center[im], N_tot[im] = 2.0, 200.0
+                    continue
+                cur = solve(im, cur, cold=True)
+    else:
+        for im, mu in enumerate(TRAP_MUS):
+            if mu >= 4.25:  # empty
+                continue
+            solve(im, kh.make_hubbard_ghft_seed(hamiltonian(mu), SHAPE, u=u))
+    metrics = {"converged": int(converged.sum()), "points": n_mu, "wall_s": time.perf_counter() - t0}
+    print(f"[Figs 15/17] V_t={Vt:.2f} u={u:+.0f}: {metrics}", flush=True)
+    return metrics, {"n_center": n_center, "N_tot": N_tot, "P_pp": P_pp, "converged": converged, "starts": starts}
+
+
+def trap_columns() -> list[TrapColumn]:
+    return [TrapColumn(Vt=Vt, u=u) for Vt in TRAP_VTS for u in TRAP_US]
+
+
+def compute_stage2_trap_maps(force: bool = False) -> dict[str, np.ndarray]:
+    """Assemble the Fig. 15/17 maps (V_t, mu, u) from the column runs, computing any that are missing."""
+    cache = DATA_DIR / "stage2_trap_maps.nc"
+    if cache.exists() and not force:
+        return read_arrays(cache, as_dict=True)
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    Vts = np.array([0.0, 0.05, 0.1, 0.25])
-    us = np.arange(-10, 11, dtype=np.float64)       # 21 values: -10..+10
-    mus = np.linspace(-5.0, 5.0, 21)                # 21 values: -5.0..+5.0 (step 0.5)
-    n_center = np.zeros((4, len(mus), len(us)))
-    N_tot_map = np.zeros((4, len(mus), len(us)))
-    P_pp_map = np.zeros((4, len(mus), len(us)))
-
-    for iv, Vt in enumerate(Vts):
-        pbc = float(Vt) == 0.0
-        vt_t0 = time.perf_counter()
-        for ju, u in enumerate(us):
-            if pbc and u <= 0.0:
-                # Exact analytical Bach-Lieb-Solovej for translationally invariant u <= 0
-                for im, mu in enumerate(mus):
-                    ex = kh.exact_homogeneous_ghft_2d(SHAPE, u=float(u), mu=float(mu), shifted_interaction=False)
-                    n_c = 2.0 * ex.n_per_spin
-                    n_center[iv, im, ju] = n_c
-                    N_tot_map[iv, im, ju] = 100.0 * n_c
-                    P_pp_map[iv, im, ju] = (ex.pairing / n_c) if n_c > 1e-6 else 0.0
-                continue
-
-            if u == 0.0:
-                # Exact non-interacting diagonalization for u = 0
-                for im, mu in enumerate(mus):
-                    H, _ = kh.kraus_hubbard_hamiltonian(SHAPE, u=0.0, mu=float(mu), V_trap=float(Vt), pbc=pbc, shifted_interaction=False)
-                    evals, evecs = jnp.linalg.eigh(H.hopping)
-                    occ = (evals < 0.0).astype(jnp.float64)
-                    diag_n = 2.0 * jnp.sum((evecs ** 2) * occ[None, :], axis=1).reshape(SHAPE)
-                    n_center[iv, im, ju] = float(diag_n[4, 4])
-                    N_tot_map[iv, im, ju] = float(jnp.sum(diag_n))
-                    P_pp_map[iv, im, ju] = 0.0
-                continue
-
-            if u < 0.0:
-                # Outward warm-start from mu = -u/2 (active pairing window) so F never freezes at 0
-                idx_mid = int(np.argmin(np.abs(mus - (-0.5 * float(u)))))
-                H_m, _ = kh.kraus_hubbard_hamiltonian(SHAPE, u=float(u), mu=float(mus[idx_mid]), V_trap=float(Vt), pbc=pbc, shifted_interaction=False)
-                sol_m = kh.solve_ghft_ground_state(H_m, SHAPE, u=float(u), tol=1e-5, max_steps=130)
-                obs_m = kh.hubbard_ghft_observables(sol_m.x, SHAPE)
-                n_center[iv, idx_mid, ju] = float(obs_m.density_map[4, 4])
-                N_tot_map[iv, idx_mid, ju] = float(obs_m.n_tot)
-                P_pp_map[iv, idx_mid, ju] = _kraus_pairing_per_particle(obs_m) if float(obs_m.n_tot) > 0.2 else 0.0
-
-                for idx_seq in (range(idx_mid + 1, len(mus)), range(idx_mid - 1, -1, -1)):
-                    cur = sol_m.x
-                    for im in idx_seq:
-                        mu = float(mus[im])
-                        # Fast exact shortcuts deep inside saturated empty / full regimes
-                        if mu > -0.5 * float(u) + 4.5:
-                            n_center[iv, im, ju] = 0.0
-                            N_tot_map[iv, im, ju] = 0.0
-                            P_pp_map[iv, im, ju] = 0.0
-                            continue
-                        if float(Vt) == 0.0 and mu < -0.5 * float(u) - 4.5:
-                            n_center[iv, im, ju] = 2.0
-                            N_tot_map[iv, im, ju] = 200.0
-                            P_pp_map[iv, im, ju] = 0.0
-                            continue
-                        H, _ = kh.kraus_hubbard_hamiltonian(SHAPE, u=float(u), mu=mu, V_trap=float(Vt), pbc=pbc, shifted_interaction=False)
-                        sol = kh.solve_ghft_ground_state(H, SHAPE, u=float(u), init=cur, tol=1e-5, max_steps=100)
-                        cur = sol.x
-                        obs = kh.hubbard_ghft_observables(sol.x, SHAPE)
-                        n_center[iv, im, ju] = float(obs.density_map[4, 4])
-                        N_tot_map[iv, im, ju] = float(obs.n_tot)
-                        P_pp_map[iv, im, ju] = _kraus_pairing_per_particle(obs) if float(obs.n_tot) > 0.2 else 0.0
-            else:
-                # Repulsive u > 0: cold-start with weak AFM seed so particle number adjusts cleanly
-                for im, mu in enumerate(mus):
-                    mu_f = float(mu)
-                    if mu_f >= 4.25:
-                        n_center[iv, im, ju] = 0.0
-                        N_tot_map[iv, im, ju] = 0.0
-                        continue
-                    H, _ = kh.kraus_hubbard_hamiltonian(SHAPE, u=float(u), mu=mu_f, V_trap=float(Vt), pbc=pbc, shifted_interaction=False)
-                    sol = kh.solve_ghft_ground_state(H, SHAPE, u=float(u), init=None, tol=1e-4, max_steps=90)
-                    obs = kh.hubbard_ghft_observables(sol.x, SHAPE)
-                    n_center[iv, im, ju] = float(obs.density_map[4, 4])
-                    N_tot_map[iv, im, ju] = float(obs.n_tot)
-        print(f"[Figs 15/17] V_t={Vt:.2f} 21x21 grid done in {time.perf_counter()-vt_t0:.1f}s (total {time.perf_counter()-t0:.1f}s)")
-
-    out = {"Vts": Vts, "us": us, "mus": mus, "n_center": n_center, "N_tot": N_tot_map, "P_pp": P_pp_map}
-    np.savez_compressed(cache, **out)
+    columns = {(c.Vt, c.u): run.load_arrays() for run in sweep(trap_columns(), trap_column, root=TRAP_DIR)
+               for c in [run.load_config(TrapColumn)]}
+    stack = lambda key: np.stack([np.stack([columns[Vt, u][key] for u in TRAP_US], axis=-1) for Vt in TRAP_VTS])
+    out = {"Vts": np.array(TRAP_VTS), "us": np.array(TRAP_US), "mus": TRAP_MUS}
+    out |= {key: stack(key) for key in ("n_center", "N_tot", "P_pp", "converged")}
+    out["start_energies"] = stack("starts")[..., 0, :]  # (V_t, mu, start, u): NaN where the entry is exact
+    write_arrays(cache, out, DIMS["stage2_trap_maps"])
     return out
 
 
@@ -536,9 +775,9 @@ def compute_stage2_trap_maps(force: bool = False) -> dict[str, np.ndarray]:
 
 
 def compute_stage3_trapped(force: bool = False) -> dict[str, np.ndarray]:
-    cache = DATA_DIR / "stage3_trapped.npz"
+    cache = DATA_DIR / "stage3_trapped.nc"
     if cache.exists() and not force:
-        return dict(np.load(cache, allow_pickle=False))
+        return read_arrays(cache, as_dict=True)
 
     t0 = time.perf_counter()
     DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -546,10 +785,12 @@ def compute_stage3_trapped(force: bool = False) -> dict[str, np.ndarray]:
     # --- Fig. 16: 3D density profiles at u = -5, half-filling (mu = 2.5), V_t in {0.01, 0.05, 0.1, 0.25} ---
     Vts_fig16 = np.array([0.01, 0.05, 0.1, 0.25])
     profiles_fig16 = np.zeros((4, 10, 10))
+    conv_fig16 = np.zeros(4, dtype=bool)
     for iv, Vt in enumerate(Vts_fig16):
         H, _ = kh.kraus_hubbard_hamiltonian(SHAPE, u=-5.0, mu=2.5, V_trap=float(Vt), pbc=False, shifted_interaction=False)
         sol = kh.solve_ghft_ground_state(H, SHAPE, u=-5.0, tol=1e-9, max_steps=800)
-        obs = kh.hubbard_ghft_observables(sol.x, SHAPE)
+        conv_fig16[iv] = bool(sol.converged)
+        obs = kh.hubbard_ghft_observables(sol.value, SHAPE)
         profiles_fig16[iv] = np.asarray(obs.density_map)
     print(f"[Fig 16] 3D density profiles done ({time.perf_counter()-t0:.1f}s)")
 
@@ -557,6 +798,7 @@ def compute_stage3_trapped(force: bool = False) -> dict[str, np.ndarray]:
     Vts_trap = np.array([0.0, 0.05, 0.1, 0.25])
     us_fig18 = np.arange(-10, 11, dtype=np.float64)
     P_fig18 = np.zeros((4, len(us_fig18)))
+    conv_fig18 = np.ones((4, len(us_fig18)), dtype=bool)  # u >= 0 needs no solve
     trap_rows: list[list[object]] = []
     trap_gs_cache: dict[tuple[float, float], kh.FermionGaussian] = {}
 
@@ -572,17 +814,18 @@ def compute_stage3_trapped(force: bool = False) -> dict[str, np.ndarray]:
                 continue
             H, _ = kh.kraus_hubbard_hamiltonian(SHAPE, u=float(u), mu=-0.5 * float(u), V_trap=float(Vt), pbc=pbc, shifted_interaction=False)
             sol = kh.solve_ghft_ground_state(H, SHAPE, u=float(u), init=cur, tol=1e-9, max_steps=700)
-            cur = sol.x
-            obs = kh.hubbard_ghft_observables(sol.x, SHAPE)
+            conv_fig18[iv, ju] = bool(sol.converged)
+            cur = sol.value
+            obs = kh.hubbard_ghft_observables(sol.value, SHAPE)
             p_pp = _kraus_pairing_per_particle(obs)
             P_fig18[iv, ju] = p_pp
-            trap_rows.append([float(Vt), float(u), float(obs.n_tot), float(obs.density_map[4, 4]), float(obs.pairing), p_pp])
+            trap_rows.append([float(Vt), float(u), float(obs.n_tot), float(obs.density_map[4, 4]), float(obs.pairing), p_pp, bool(sol.converged)])
             if float(u) in (-10.0, -6.0, -5.0):
-                trap_gs_cache[(float(Vt), float(u))] = sol.x
+                trap_gs_cache[(float(Vt), float(u))] = sol.value
     write_rows(
         OUT_DIR / "1005_5284_trap_pairing.csv",
         trap_rows,
-        ["V_trap", "u", "N_tot", "n_center", "P", "P_per_particle_Kraus"],
+        ["V_trap", "u", "N_tot", "n_center", "P", "P_per_particle_Kraus", "converged"],
     )
     print(f"[Fig 18] Trap pairing vs u done ({time.perf_counter()-t0:.1f}s)")
 
@@ -627,8 +870,9 @@ def compute_stage3_trapped(force: bool = False) -> dict[str, np.ndarray]:
         "Vts_trap": Vts_trap, "us_fig18": us_fig18, "P_fig18": P_fig18,
         "us_fig19": us_fig19, "betas_fig19": betas_fig19, "P_fig19": P_fig19,
         "phi2_fig20": phi2_fig20,
+        "converged_fig16": conv_fig16, "converged_fig18": conv_fig18,
     }
-    np.savez_compressed(cache, **out)
+    write_arrays(cache, out, DIMS["stage3_trapped"])
     return out
 
 
@@ -638,9 +882,9 @@ def compute_stage3_trapped(force: bool = False) -> dict[str, np.ndarray]:
 
 
 def compute_stage4_ramps(force: bool = False) -> dict[str, np.ndarray]:
-    cache = DATA_DIR / "stage4_ramps.npz"
+    cache = DATA_DIR / "stage4_ramps.nc"
     if cache.exists() and not force:
-        return dict(np.load(cache, allow_pickle=False))
+        return read_arrays(cache, as_dict=True)
 
     t0 = time.perf_counter()
     DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -655,8 +899,9 @@ def compute_stage4_ramps(force: bool = False) -> dict[str, np.ndarray]:
 
     # --- Fig. 21 main: u = -7 -> +7 for T_f = 1, 10, 100, 250 ---
     H_m7, _ = kh.kraus_hubbard_hamiltonian(SHAPE, u=-7.0, mu=0.0, pbc=True, shifted_interaction=True)
-    gs_m7 = kh.solve_ghft_ground_state(H_m7, SHAPE, u=-7.0, tol=1e-10, max_steps=600).x
-    ramp21_data: dict[str, np.ndarray] = {}
+    sol_m7 = kh.solve_ghft_ground_state(H_m7, SHAPE, u=-7.0, tol=1e-10, max_steps=600)
+    gs_m7 = sol_m7.value
+    ramp21_data: dict[str, np.ndarray] = {"converged_start_m7": np.asarray(bool(sol_m7.converged))}
     ramp_rows: list[list[object]] = []
     for T_f, n_steps in [(1.0, 40), (10.0, 250), (100.0, 2000), (250.0, 5000)]:
         traj = kh.evolve_ghft_ramp(
@@ -682,9 +927,13 @@ def compute_stage4_ramps(force: bool = False) -> dict[str, np.ndarray]:
 
     # --- Fig. 21 insets (a, b) & Fig. 22: u = -2 -> +2 and u = +2 -> -2 at T_f = 100, 250 ---
     H_m2, _ = kh.kraus_hubbard_hamiltonian(SHAPE, u=-2.0, mu=0.0, pbc=True, shifted_interaction=True)
-    gs_m2 = kh.solve_ghft_ground_state(H_m2, SHAPE, u=-2.0, tol=1e-10, max_steps=600).x
+    sol_m2 = kh.solve_ghft_ground_state(H_m2, SHAPE, u=-2.0, tol=1e-10, max_steps=600)
+    gs_m2 = sol_m2.value
     H_p2, _ = kh.kraus_hubbard_hamiltonian(SHAPE, u=+2.0, mu=0.0, pbc=True, shifted_interaction=True)
-    gs_p2 = kh.solve_ghft_ground_state(H_p2, SHAPE, u=+2.0, tol=1e-10, max_steps=600).x
+    sol_p2 = kh.solve_ghft_ground_state(H_p2, SHAPE, u=+2.0, tol=1e-10, max_steps=600)
+    gs_p2 = sol_p2.value
+    ramp21_data["converged_start_m2"] = np.asarray(bool(sol_m2.converged))
+    ramp21_data["converged_start_p2"] = np.asarray(bool(sol_p2.converged))
     for T_f, n_steps in [(100.0, 2000), (250.0, 5000)]:
         tag = int(T_f)
         tr_fwd = kh.evolve_ghft_ramp(
@@ -706,7 +955,9 @@ def compute_stage4_ramps(force: bool = False) -> dict[str, np.ndarray]:
 
     # --- Figs. 23 & 24: Reversible trap squeeze V_t = 0.1 -> 0.25 -> 0.1 at u = -6, mu = 3 for T = 100, 200 ---
     H_t0, _ = kh.kraus_hubbard_hamiltonian(SHAPE, u=-6.0, mu=3.0, V_trap=0.1, pbc=False, shifted_interaction=False)
-    gs_t0 = kh.solve_ghft_ground_state(H_t0, SHAPE, u=-6.0, tol=1e-9, max_steps=800).x
+    sol_t0 = kh.solve_ghft_ground_state(H_t0, SHAPE, u=-6.0, tol=1e-9, max_steps=800)
+    gs_t0 = sol_t0.value
+    ramp21_data["converged_start_trap"] = np.asarray(bool(sol_t0.converged))
     obc_hop = Hubbard.square(SHAPE, U=0.0, t=1.0, pbc=False).hopping.astype(jnp.float64)
     hx = jnp.arange(1, 11, dtype=jnp.float64)[:, None]
     vy = jnp.arange(1, 11, dtype=jnp.float64)[None, :]
@@ -747,7 +998,7 @@ def compute_stage4_ramps(force: bool = False) -> dict[str, np.ndarray]:
             f"P: {float(ramp21_data[f'trap_P_inc_{tag}'][0]):.3f} -> {float(ramp21_data[f'trap_P_inc_{tag}'][-1]):.3f} (|dP|={p_diff:.2e})"
         )
 
-    np.savez_compressed(cache, **ramp21_data)
+    write_arrays(cache, ramp21_data, ramp_dims(ramp21_data))
     return ramp21_data
 
 
@@ -866,20 +1117,13 @@ def plot_all_figures(
         ax.legend(frameon=True, facecolor="white", edgecolor="0.4", loc="upper right", fontsize=10)
         plotting.savefig(fig, PDF_DIR / "repro_1005_fig7.pdf", webp=WEB_DIR / "repro_1005_fig7.webp", close=True)
 
-        # Shared 10-curve palette matching published Figs. 8, 10, 11 (u = 1..10)
-        cols10 = [
-            "#d4a017", "#22aa22", "#1f4ec4", "#d62728", "#00aaaa",
-            "#e6b800", "#00cc44", "#0000aa", "#b22222", "#00bcd4",
-        ]
-        mks10 = ["s", "s", "s", "s", "s", "d", "d", "d", "d", "d"]
-
         # --- Fig. 8: Momentum distribution n(k) along 31-pt BZ path (u = 1..10) ---
         fig, ax = plt.subplots(figsize=(6.8, 4.1))
         x31 = np.arange(s1["nk31_rep"].shape[1])
         for iu in range(10):
             ax.plot(
-                x31, s1["nk31_rep"][iu], ls="--", marker=mks10[iu], mfc="none",
-                color=cols10[iu], ms=5.0, lw=1.0, label=f"$u = {iu + 1}$",
+                x31, s1["nk31_rep"][iu], ls="--", marker=MARKERS10[iu], mfc="none",
+                color=COLORS10[iu], ms=5.0, lw=1.0, label=f"$u = {iu + 1}$",
             )
         ax.set_xlim(0, 30)
         ax.set_ylim(0, 1.0)
@@ -911,8 +1155,8 @@ def plot_all_figures(
         x16 = np.arange(16)
         for iu in range(10):
             ax.plot(
-                x16, s1["Cy16_rep"][iu], ls="--", marker=mks10[iu], mfc="none",
-                color=cols10[iu], ms=5.2, lw=1.0, label=f"$u = {iu + 1}$",
+                x16, s1["Cy16_rep"][iu], ls="--", marker=MARKERS10[iu], mfc="none",
+                color=COLORS10[iu], ms=5.2, lw=1.0, label=f"$u = {iu + 1}$",
             )
         ax.set_xlim(0, 15)
         ax.set_ylim(-1.0, 1.0)
@@ -926,8 +1170,8 @@ def plot_all_figures(
         fig, ax = plt.subplots(figsize=(6.8, 4.1))
         for iu in range(10):
             ax.plot(
-                x16, s1["Sk16_rep"][iu], ls="--", marker=mks10[iu], mfc="none",
-                color=cols10[iu], ms=5.2, lw=1.0, label=f"$u = {iu + 1}$",
+                x16, s1["Sk16_rep"][iu], ls="--", marker=MARKERS10[iu], mfc="none",
+                color=COLORS10[iu], ms=5.2, lw=1.0, label=f"$u = {iu + 1}$",
             )
         ax.set_xlim(0, 15)
         ax.set_ylim(0, 92)
@@ -1253,20 +1497,30 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="1-to-1 reproduction of Kraus & Cirac (arXiv:1005.5284)")
     parser.add_argument("--plot-only", action="store_true", help="Skip computation and re-plot from cached data_1005/")
     parser.add_argument("--force", action="store_true", help="Force recomputation of all stages")
+    parser.add_argument("--trap-shard", nargs=2, type=int, metavar=("I", "N"), help="Run every N-th Fig. 15/17 (V_t, u) column from column I on (one task of a job array).")
+    parser.add_argument("--trap-collect", action="store_true", help="Rebuild the Fig. 15/17 maps from the stored column runs and replot from the other caches.")
     args = parser.parse_args()
 
     with jax.enable_x64():
-        if args.plot_only:
-            s1 = dict(np.load(DATA_DIR / "stage1_homogeneous.npz", allow_pickle=False))
-            s2 = dict(np.load(DATA_DIR / "stage2_trap_maps.npz", allow_pickle=False))
-            s3 = dict(np.load(DATA_DIR / "stage3_trapped.npz", allow_pickle=False))
-            s4 = dict(np.load(DATA_DIR / "stage4_ramps.npz", allow_pickle=False))
+        if args.trap_shard:
+            i, n = args.trap_shard
+            sweep(trap_columns()[i::n], trap_column, root=TRAP_DIR)
+            return
+        if args.plot_only or args.trap_collect:
+            s1 = read_arrays(DATA_DIR / "stage1_homogeneous.nc", as_dict=True)
+            s2 = compute_stage2_trap_maps(force=args.trap_collect)
+            s3 = read_arrays(DATA_DIR / "stage3_trapped.nc", as_dict=True)
+            s4 = read_arrays(DATA_DIR / "stage4_ramps.nc", as_dict=True)
+            s10 = read_arrays(DATA_DIR / "fig10_spin_axis.nc", as_dict=True)
         else:
             s1 = compute_stage1_homogeneous(force=args.force)
             s2 = compute_stage2_trap_maps(force=args.force)
             s3 = compute_stage3_trapped(force=args.force)
             s4 = compute_stage4_ramps(force=args.force)
+            s10 = compute_fig10_spin_axis(force=args.force)
         plot_all_figures(s1, s2, s3, s4)
+        plot_fig10_spin_axis(s10)
+        fit_fig10_axis(s10)
 
 
 if __name__ == "__main__":

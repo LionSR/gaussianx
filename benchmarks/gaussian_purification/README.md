@@ -10,7 +10,7 @@ Reproduces all numerical tables (Tables V and VI) and ancillary Mathematica note
 # Full reproduction (compute + cache + figures + PDF table crops)
 OMP_NUM_THREADS=2 .venv/bin/python benchmarks/gaussian_purification/reproduce_2009_11884.py
 
-# Re-render figures only from cached data/results_2009_11884.npz (~8 s)
+# Re-render figures only from cached data/results_2009_11884.nc (~8 s)
 OMP_NUM_THREADS=2 .venv/bin/python benchmarks/gaussian_purification/reproduce_2009_11884.py --plot-only
 ```
 
@@ -22,7 +22,7 @@ Measured on **Apple M1 Ultra CPU** (`OMP_NUM_THREADS=2`, JAX CPU backend, `float
 |---|---|---:|
 | Table V (Conjecture 1) | 5 distances × 2 sectors (`XYoddcmRes` + `XYcmRes`): Gaussian $\mathrm{O}(4)$ + exact Fock $\mathrm{U}(2)\oplus\mathrm{U}(2)$, $\mathrm{U}(4)$ pinched, $\mathrm{U}(4)$ qubit (12 restarts each) | `20.11 s` |
 | Table VI (Conjecture 2) | All 90 entries (Klein–Gordon $m/\delta = 0.1$ & critical Ising $J = h = 1$ on $N = 100$ ring; 9 partitions × 5 distances) + extra-ancilla test + Sec. VI.C bounds | `49.58 s` |
-| Ancillary CoP, EoP & traces | 4 `GaussianOptimizationExamples.nb` EoP/CoP runs, $C_P(d)$ curves ($d \in \{1, 5, 10, 20, 30, 50\}$), Cayley GD vs `RiemannianCG` traces | `16.44 s` |
+| Ancillary CoP, EoP & traces | 4 `GaussianOptimizationExamples.nb` EoP/CoP runs, $C_P(d)$ curves ($d \in \{1, 5, 10, 20, 30, 50\}$), Cayley GD vs Polak-Ribiere+ CG traces | `16.44 s` |
 | **Compute total** | All optimizations & diagnostics | **`86.13 s`** |
 | Plotting & PDF table crops | 3 PDF/WebP figures + 2 cropped published table WebPs | `8.15 s` |
 | **Wall total** | End-to-end fresh run | **`94.28 s`** |
@@ -42,7 +42,7 @@ Measured on **Apple M1 Ultra CPU** (`OMP_NUM_THREADS=2`, JAX CPU backend, `float
 
 ## Generated files
 
-- `data/results_2009_11884.npz` — full cached arrays for `--plot-only`.
+- `data/results_2009_11884.nc` — full cached arrays for `--plot-only`.
 - `data/table5_conjecture1.csv` — Table V comparison (both `XYoddcmRes` and exact `XYcmRes`).
 - `data/table6_conjecture2.csv` — all 90 Table VI entries with diffs and gradient residuals.
 - `data/notebook_cop_eop.csv` — all 4 ancillary notebook EoP/CoP benchmarks.

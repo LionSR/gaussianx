@@ -47,10 +47,10 @@ def _run_case(
 
     import jax
 
-    jax.config.update("jax_enable_x64", True)
     from benchmarks.polaron.quench.maps import CASES, evolve
 
-    y = evolve(CASES[name], n, duration, spacing, step)
+    with jax.enable_x64():
+        y = evolve(CASES[name], n, duration, spacing, step)
     drift = float(np.abs(y.energy - y.energy[0]).max())
     print(
         f"{name} N={n} h={step:g}: drift={drift:.2e}, "
@@ -121,7 +121,7 @@ def _plot_quench_figure(
                 cb.locator = plt.MaxNLocator(nbins=5)
                 cb.update_ticks()
 
-        plotting.savepdf(fig, out_path)
+        plotting.savefig(fig, out_path)
         plt.close(fig)
 
 

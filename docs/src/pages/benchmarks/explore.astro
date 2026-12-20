@@ -1,0 +1,116 @@
+---
+import Page from "../../components/Page.astro";
+import Tags from "../../components/Tags.astro";
+import { visible } from "../../lib/catalog.ts";
+import { index } from "../../lib/site.ts";
+import { explorer } from "../../lib/search.ts";
+import { markup, url } from "../../lib/markup.ts";
+const { records, filters, spec } = explorer(index);
+---
+
+<Page title={spec.title} search={false}>
+  <Fragment set:html={markup(spec.intro, "docs/benchmarks/explore.md")} />
+  <p>
+    <a href="../protocol/#benchmark-tags">Tag definitions</a> ·{" "}
+    <a href="../queue/">Reproduction queue</a> · <a href="../data.json">Download data</a>
+  </p>
+  <div class="bench-explorer not-content">
+    <form class="bench-filters" role="search" hidden>
+      {[false, true].map((extra) => (
+        <div class="bench-fields fields" id={extra ? "extra-fields" : undefined} hidden={extra}>
+          {!extra && (
+            <label>
+              {spec.search}
+              <input type="search" name="find" placeholder={spec.placeholder} />
+            </label>
+          )}
+          {filters
+            .filter((f) => spec.advanced.includes(f.name) === extra)
+            .map((field) => (
+              <label>
+                {field.title}
+                <select name={field.name} data-requires={spec.requires[field.name]}>
+                  <option value="">{spec.all}</option>
+                  {field.options.map(([value, name]) => (
+                    <option value={value}>{name}</option>
+                  ))}
+                </select>
+              </label>
+            ))}
+        </div>
+      ))}
+      <div class="bench-actions toolbar">
+        <button type="button" aria-expanded="false" aria-controls="extra-fields">
+          {spec.more}
+        </button>
+        <button type="reset">{spec.reset}</button>
+      </div>
+    </form>
+    <p>
+      <output
+        tabindex="-1"
+        aria-live="polite"
+        data-empty={spec.empty}
+        data-one={spec.result}
+        data-many={spec.results}
+      >
+        {records.length} {spec.results}
+      </output>
+    </p>
+    {["above", "below"].map((position) => (
+      <>
+        <nav
+          class="bench-actions bench-pages toolbar"
+          aria-label={`Results ${position} list`}
+          hidden
+        >
+          <button type="button" data-move="-1" aria-controls="bench-results">
+            Previous page
+          </button>
+          <span></span>
+          <button type="button" data-move="1" aria-controls="bench-results">
+            Next page
+          </button>
+        </nav>
+        {position === "above" && (
+          <ol class="bench-records" id="bench-results">
+            {records.map((row) => (
+              <li data-fields={JSON.stringify(row.fields)} data-search={row.search}>
+                <div class="bench-record toolbar">
+                  <a href={url("benchmarks/" + row.url)}>
+                    {index.systems[row.system]} · {row.label}
+                  </a>
+                  <span class="bench-tags">
+                    <Tags codes={visible(row.tags, "explore")} />
+                  </span>
+                </div>
+                {!!(row.refs.length || row.limits.length || row.detail) && (
+                  <p>
+                    {row.refs.length > 0 && (
+                      <span class="bench-targets">
+                        {row.refs.map((ref, i) => (
+                          <>
+                            {i > 0 && " · "}
+                            <a href={"?target=" + encodeURIComponent(ref.value)}>
+                              arXiv:{ref.version}
+                              {row.label !== ref.label && " " + ref.label}
+                            </a>
+                          </>
+                        ))}
+                      </span>
+                    )}
+                    {!!row.refs.length && !!(row.limits.length || row.detail) && " · "}
+                    <Tags limits={row.limits} />
+                    {!!row.limits.length && row.detail && " · "}
+                    {row.detail}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ol>
+        )}
+      </>
+    ))}
+  </div>
+  <script src="../../../javascripts/benchmarks.js"></script>
+</Page>

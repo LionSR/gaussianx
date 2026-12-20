@@ -1,8 +1,8 @@
 r"""Pfaffians, determinants, and adjugates backed by `fermix` with exact singular AD.
 
 Well-conditioned skew Pfaffians and general determinants route through `fermix`
-(Pallas/Triton GPU kernels on CUDA, JAX fallback on CPU with `FermixFallbackWarning`
-suppressed) paired with a closed-form recursive Jacobi `@jax.custom_jvp`
+(Pallas/Triton GPU kernels on CUDA GPUs of compute capability 8.0 or higher, its
+generic JAX path elsewhere, with `FermixFallbackWarning` suppressed) paired with a closed-form recursive Jacobi `@jax.custom_jvp`
 ($O(n^2)$ reverse-AD storage, exact to all derivative orders, single factorization).
 
 Whenever the $O(n^2)$ conditioning guard detects a singular or near-singular
@@ -17,6 +17,7 @@ decompositions:
   derivatives of $\det M$ and 2nd derivatives of $\mathrm{adj}\, M$.
 """
 
+import functools
 from itertools import permutations as _itertools_permutations
 import warnings
 
@@ -32,12 +33,34 @@ _PERMS4: tuple[tuple[int, int, int, int], ...] = tuple(_itertools_permutations(r
 # ---------------------------------------------------------------------------
 
 
+@functools.cache
+def _pallas_unsupported_gpu() -> bool:
+    """True on a CUDA GPU older than Ampere (V100, P100), where Triton cannot lower the kernels."""
+    device = jax.devices()[0]
+    if device.platform != "gpu":
+        return False
+    major = str(getattr(device, "compute_capability", "")).split(".")[0]
+    return major.isdigit() and int(major) < 8
+
+
 def _fermix_call(name: str, *args, **kwargs):
     import fermix
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", fermix.FermixFallbackWarning)
-        return getattr(fermix, name)(*args, **kwargs)
+        call = getattr(fermix, name)
+        if not _pallas_unsupported_gpu():
+            return call(*args, **kwargs)
+        # fermix chooses its kernels from the platform alone and reads it from the default
+        # device for a traced input, so naming "cpu" while tracing selects its generic path.
+        # Only the name is set, inside the trace: no CPU backend is needed (JAX_PLATFORMS=cuda
+        # works), and the program still runs where its inputs live.
+
+        def generic(*operands):
+            with jax.default_device("cpu"):
+                return call(*operands, **kwargs)
+
+        return jax.jit(generic)(*args)
 
 
 def _fermix_det(a: Array, *, return_inv: bool = False):
@@ -391,6 +414,7 @@ def _pf_jvp(primals, tangents):
     return value, jnp.sum(G.mT * dA, axis=(-2, -1)) / 2
 
 
+@jax.jit
 def pf_and_adjugate(A: Array) -> tuple[Array, Array]:
     r"""Return $(\mathrm{Pf}(A), G(A))$ for skew matrix $A$ (upper triangle read), exact to order 2.
 
@@ -408,6 +432,7 @@ def pf_and_adjugate(A: Array) -> tuple[Array, Array]:
     return _batched_parts(upper - upper.mT)
 
 
+@jax.jit
 def pf_and_adjugate_tracked(A: Array, pf_hint: Array) -> tuple[Array, Array]:
     r"""Return $(\mathrm{Pf}(A), G(A))$ from one LU factorization, with the sign taken from `pf_hint`.
 
@@ -549,6 +574,7 @@ def _det_and_adj_svd_one(M: Array) -> tuple[Array, Array]:
     return phase * det_hat, phase * (V @ adj_hat @ U.conj().T)
 
 
+@jax.jit
 def det_and_adjugate(M: Array) -> tuple[Array, Array]:
     r"""Return $(\det M, \mathrm{adj}\, M)$ via `fermix.det` with division-free SVD fallback (exact through order 2).
 

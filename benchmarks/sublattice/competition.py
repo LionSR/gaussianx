@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 from numpy.testing import assert_allclose
 
-from gaussianx import dynamics, solvers
+from gaussianx import solvers
 from gaussianx.models import holstein
 from gaussianx.models.holstein import cdw
 from gaussianx.models.holstein import sublattice as sub
@@ -29,16 +29,16 @@ def mixed_root(model, T, mu, sc, charge):
         state, _ = solvers.root(
             step, start, model, T, chemical, atol=1e-11, max_steps=40
         )
-        return sub.solve(model, T, chemical, start=state, max_steps=0)
+        return sub.solve(model, T, chemical, start=state, max_steps=0).checked()
 
     result = solve(mu, guess)
-    center = measure(result[0], model, T, mu)
+    center = measure(result.value, model, T, mu)
     if min(abs(center["Delta_pi"]), abs(center["rho_s"])) < 0.1:
         raise RuntimeError("Root search missed the mixed branch.")
     # Compare admissible nearby states at the *central* chemical potential.
     for shift in (-0.001, 0.001):
-        other, _, _ = solve(mu + shift, result[0])
-        obs = measure(other, model, T, mu)
+        other = solve(mu + shift, result.value)
+        obs = measure(other.value, model, T, mu)
         if not (
             obs["grand_potential"] < center["grand_potential"]
             and shift * (obs["filling"] - center["filling"]) < 0
@@ -51,9 +51,9 @@ def check_symmetric(model, T, sc, charge):
     """Compare both symmetry subspaces to independent momentum solutions."""
     for dense, module in [(sc, holstein), (charge, cdw)]:
         if module is holstein:
-            state, _, _ = holstein.relax(model, T)
+            state = holstein.relax(model, T).checked().value
         else:
-            state, _, _ = cdw.solve(model, T)
+            state = cdw.solve(model, T).checked().value
         real = measure(dense, model, T, -5.0)
         fft = module.observables(state, model, T)
         for name in ["energy", "free_energy", "entropy", "doublon"]:
@@ -67,25 +67,16 @@ def check_symmetric(model, T, sc, charge):
 
 
 def branches(mu, model, T):
-    return tuple(sub.solve(model, T, mu, **seed, tol=TOL) for seed in SEEDS)
+    return tuple(sub.solve(model, T, mu, **seed, tol=TOL).checked() for seed in SEEDS)
 
 
 def difference(mu, model, T):
     """Ω_SC − Ω_CDW of the same two fixed points, traceable; NaN if one stalls."""
     omega = []
     for seed in SEEDS:
-        state, _, residual, _ = dynamics.fixed_point(
-            sub.correction,
-            sub.initial_state(model, mu, **seed),
-            0.6,
-            TOL,
-            2000,
-            model,
-            T,
-            mu,
-        )
-        value = sub.observables(state, model, T, mu)["grand_potential"]
-        omega.append(jnp.where(residual <= TOL, value, jnp.nan))
+        found = sub.solve(model, T, mu, **seed, tol=TOL)
+        value = sub.observables(found.value, model, T, mu)["grand_potential"]
+        omega.append(jnp.where(found.converged, value, jnp.nan))
     return omega[0] - omega[1]
 
 
@@ -111,36 +102,42 @@ def main():
             sc, charge = branches(mu, model, T)
             results = {"SC": sc, "CDW": charge}
             if mu == -5.0:
-                check_symmetric(model, T, sc[0], charge[0])
+                check_symmetric(model, T, sc.value, charge.value)
                 if T:
-                    perturbed, _, _ = sub.solve(
-                        model, T, mu, pairing=1.0, staggered=-0.1, mixing=0.45
+                    perturbed = (
+                        sub.solve(
+                            model, T, mu, pairing=1.0, staggered=-0.1, mixing=0.45
+                        )
+                        .checked()
+                        .value
                     )
                     assert_allclose(
                         perturbed.h,
                         np.roll(
-                            np.asarray(charge[0].h).reshape((L,) * 4), 1, axis=(0, 2)
+                            np.asarray(charge.value.h).reshape((L,) * 4), 1, axis=(0, 2)
                         ).reshape(perturbed.h.shape),
                         atol=1e-8,
                     )
             elif T:
-                results["mixed"] = mixed_root(model, T, mu, sc[0], charge[0])
-            for branch, (state, _, residual) in results.items():
-                data = measure(state, model, T, mu)
+                results["mixed"] = mixed_root(
+                    model, T, mu, sc.value, charge.value
+                )
+            for branch, found in results.items():
+                data = measure(found.value, model, T, mu)
                 rows.append(
-                    [L, T, mu, branch, residual, *[float(data[k]) for k in names]]
+                    [L, T, mu, branch, found.residual, *[float(data[k]) for k in names]]
                 )
 
     model = holstein.nearest_neighbor((50, 50), 10.0, 5.0)
-    state, _, residual = cdw.solve(model, 0.2)
-    obs = cdw.observables(state, model, 0.2)
+    found = cdw.solve(model, 0.2).checked()
+    obs = cdw.observables(found.value, model, 0.2)
     rows.append(
         [
             50,
             0.2,
             -5.0,
             "CDW-FFT",
-            residual,
+            found.residual,
             0.5,
             float(obs["rho_s"]),
             0.0,

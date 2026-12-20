@@ -6,7 +6,7 @@ Reproduces and cross-compares:
      exchange `J` and bias `+/- V/2`; track exact particle current `I(t) = -dN_L/dt`,
      impurity magnetization `<sigma^z_imp(t)>`, ballistic density fronts `delta_n(j, t)`,
      spreading spin cloud `chi^z(j, t)`, and boundary-reflection reversal at `t_ref ~ L_lead / t_h`.
-  2. `paper_coverage.md` Sec. 3 Cross-Paper 2x2 Joint Experiment:
+  2. Cross-paper 2x2 joint experiment:
      Crosses lead Hamiltonian (`Normal U=0` vs `Attractive SC U=2.0`) with junction
      preparation (`Prep A: disconnected-then-contact` vs `Prep B: equilibrium-coupled-then-biased`),
      holding geometry, bias convention (`+V/2` Left, `-V/2` Right), current sign (`I = -dN_L/dt > 0`),
@@ -118,6 +118,7 @@ def _run_bias_sweep(
     return np.stack([first, *rest], axis=0)
 
 
+@jax.enable_x64()
 def run_calculations(
     *,
     L_lead: int,
@@ -258,8 +259,8 @@ def run_calculations(
             pi_shift_odd=False,
             split_index=L_lead,
         )
-        res_norm_B = kp.solve_parity_ground(H_eq_norm, s_sd_norm, dt=0.05, tol=1e-6, max_steps=250)
-        st_normal_B = res_norm_B.state
+        res_norm_B = kp.solve_parity_ground(H_eq_norm, s_sd_norm, dt=0.05, tol=1e-6, max_steps=250).checked()
+        st_normal_B = res_norm_B.value
 
     need_sc = bool(active & {"sc_prepA", "sc_prepB", "josephson"})
     H_sc_disc = kp.two_lead_kondo_chain(
@@ -278,8 +279,8 @@ def run_calculations(
             split_index=L_lead,
         )
         if "sc_prepA" in active or "josephson" in active:
-            res_sc_A = kp.solve_parity_ground(H_sc_disc, d_sd_sc0, dt=0.05, tol=1e-7, max_steps=250)
-            st_sc_A = res_sc_A.state
+            res_sc_A = kp.solve_parity_ground(H_sc_disc, d_sd_sc0, dt=0.05, tol=1e-7, max_steps=250).checked()
+            st_sc_A = res_sc_A.value
             Delta_sc_prof = np.asarray(H_sc_disc.pairing_profile(st_sc_A)).real
             q_mid = max(2, L_lead // 2)
             Delta_bulk = float(np.mean(np.abs(Delta_sc_prof[q_mid - 2 : q_mid + 3])))
@@ -290,8 +291,8 @@ def run_calculations(
             H_eq_sc = kp.two_lead_kondo_chain(
                 L_lead, J, J, t_h=1.0, V_bias=0.0, U_attr=U_sc, t_link=1.0, mode="global_sc", sigma_x_imp=1.0
             )
-            res_sc_B = kp.solve_parity_ground(H_eq_sc, s_sd_sc0, dt=0.05, tol=1e-6, max_steps=250)
-            st_sc_B = res_sc_B.state
+            res_sc_B = kp.solve_parity_ground(H_eq_sc, s_sd_sc0, dt=0.05, tol=1e-6, max_steps=250).checked()
+            st_sc_B = res_sc_B.value
             if Delta_bulk == 0.0:
                 Delta_sc_prof = np.asarray(H_eq_sc.pairing_profile(st_sc_B)).real
                 q_mid = max(2, L_lead // 2)
@@ -401,8 +402,8 @@ def run_calculations(
             H_eq_j = kp.two_lead_kondo_chain(
                 L_lead, j_val, j_val, t_h=1.0, V_bias=0.0, U_attr=U_sc, t_link=1.0, mode="global_sc"
             )
-            rj = kp.solve_parity_ground(H_eq_j, d_pi_seed, dt=0.05, tol=1e-6, max_steps=250)
-            jos_inits.append((tag, j_val, rj.state))
+            rj = kp.solve_parity_ground(H_eq_j, d_pi_seed, dt=0.05, tol=1e-6, max_steps=250).checked()
+            jos_inits.append((tag, j_val, rj.value))
 
         def obs_jos(st, H, _):
             return jnp.array([kp.junction_current(st, L_lead, H=H), H.impurity_mz(st), H.energy(st)])
@@ -778,7 +779,7 @@ def plot_figure(npz_data: dict[str, np.ndarray], pdf_path: Path) -> None:
         )
 
         pdf_path.parent.mkdir(parents=True, exist_ok=True)
-        plotting.savepdf(fig, pdf_path)
+        plotting.savefig(fig, pdf_path)
         plt.close(fig)
 
 
@@ -831,8 +832,6 @@ def main() -> None:
     if args.plot_only:
         npz_data = dict(np.load(npz_path))
     else:
-        # Enable x64 globally so ThreadPoolExecutor workers inherit float64/complex128!
-        jax.config.update("jax_enable_x64", True)
         V_grid = parse_floats(args.V_list, DEFAULT_V_GRID)
         parts_set = None if not args.parts else {p.strip() for p in args.parts.split(",") if p.strip()}
         rows, npz_data = run_calculations(

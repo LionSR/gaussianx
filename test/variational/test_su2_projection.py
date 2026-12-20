@@ -6,14 +6,17 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from gaussianx import fock
+from gaussianx.lattice import space_group_irrep
 from gaussianx.models.hubbard_fed import (
     HubbardFEDSpec,
     fed_projected_observables,
     greedy_fed_hubbard,
     slater_s2_expectation,
 )
-from gaussianx.operator.contraction import evaluate
-from gaussianx.vqs import SlaterKet, SpinSlater, project_su2_spin, space_group_irrep
+from gaussianx.operator import fermion_quadratic_word
+from gaussianx.quadrature import exact_su2_grid
+from gaussianx.vqs import SlaterKet, SpinSlater, project_su2_spin
 import pytest
 
 
@@ -28,9 +31,9 @@ def _exact_2x2_hubbard_ed(U: float, n_electrons: int = 4) -> float:
     idx_map = {s: i for i, s in enumerate(spin_states)}
 
     # 2x2 periodic square lattice: each nearest-neighbor bond appears twice in sum_{x,y} (since +1 and -1 wrap to same site),
-    # matching HubbardFEDSpec.hopping_matrix_np() where h[i, j] = -2t!
+    # matching HubbardFEDSpec.hopping_matrix() where h[i, j] = -2t!
     spec = HubbardFEDSpec(Lx=2, Ly=2, n_electrons=n_electrons, t=1.0, U=U)
-    h1 = spec.hopping_matrix_np()
+    h1 = np.asarray(spec.hopping_matrix())
     H_sp = np.zeros((n_sp, n_sp), dtype=np.float64)
     for col, st in enumerate(spin_states):
         for i in range(N):
@@ -54,76 +57,95 @@ def _exact_2x2_hubbard_ed(U: float, n_electrons: int = 4) -> float:
     return float(np.linalg.eigvalsh(H_tot)[0])
 
 
-@pytest.mark.slow
-def test_su2_projection_exact_s2_on_uhf_and_ghf():
-    """Verify continuous SU(2) spin projection gives <S^2> = S(S+1) to machine precision."""
+@pytest.mark.parametrize("reference", ["uhf", "uhf_space_group", "ghf"])
+def test_projected_determinants_have_exact_total_spin(reference):
+    """Singlet and triplet projections of broken-symmetry determinants have <S^2> = S (S + 1)."""
     with jax.enable_x64():
         rng = np.random.default_rng(7)
-        N = 4
-        # Spin-broken UHF determinant (N=4, 2 dn + 2 up -> M=0)
-        Ud, _ = np.linalg.qr(rng.normal(size=(N, 2)))
-        Uu, _ = np.linalg.qr(rng.normal(size=(N, 2)))
-        uhf = SpinSlater(down=jnp.asarray(Ud), up=jnp.asarray(Uu))
-
-        # S=0 singlet and S=1 triplet projections
-        proj_s0 = project_su2_spin(uhf, S=0.0, M=0.0, n_beta=6)
-        proj_s1 = project_su2_spin(uhf, S=1.0, M=0.0, n_beta=6)
-        assert abs(slater_s2_expectation(proj_s0) - 0.0) < 1e-12
-        assert abs(slater_s2_expectation(proj_s1) - 2.0) < 1e-12
-
-        # General non-collinear complex GHF determinant (2N=8, Ne=4)
-        Z = rng.normal(size=(2 * N, 4)) + 1j * rng.normal(size=(2 * N, 4))
-        Ug, _ = np.linalg.qr(Z)
-        ghf = SlaterKet(orbitals=jnp.asarray(Ug))
-        proj_ghf_s0 = project_su2_spin(ghf, S=0.0, M=0.0, n_beta=6, n_alpha=6, n_gamma=6)
-        proj_ghf_s1 = project_su2_spin(ghf, S=1.0, M=0.0, n_beta=6, n_alpha=6, n_gamma=6)
-        assert abs(slater_s2_expectation(proj_ghf_s0) - 0.0) < 1e-12
-        assert abs(slater_s2_expectation(proj_ghf_s1) - 2.0) < 1e-12
-
-        # Also compose with 2x2 space-group A1 irrep
-        perms, pw = space_group_irrep(2, 2, irrep="A1")
-        proj_comb = project_su2_spin(uhf, S=0.0, M=0.0, n_beta=6, perms=perms, perm_weights=pw)
-        assert abs(slater_s2_expectation(proj_comb) - 0.0) < 1e-12
-        # Verify evaluate(H, proj_comb) works cleanly
-        spec = HubbardFEDSpec(Lx=2, Ly=2, n_electrons=4, t=1.0, U=4.0)
-        e_val = float(jnp.real(evaluate(spec.as_spinorbital_operator(), proj_comb)))
-        assert np.isfinite(e_val)
+        N, quadrature = 4, {"n_beta": 6}
+        if reference == "ghf":
+            orbitals, _ = np.linalg.qr(rng.normal(size=(2 * N, 4)) + 1j * rng.normal(size=(2 * N, 4)))
+            state = SlaterKet(orbitals=jnp.asarray(orbitals))
+            quadrature |= {"n_alpha": 6, "n_gamma": 6}
+        else:
+            down, up = (jnp.asarray(np.linalg.qr(rng.normal(size=(N, 2)))[0]) for _ in range(2))
+            state = SpinSlater(down=down, up=up)
+        if reference == "uhf_space_group":
+            quadrature["perms"], quadrature["perm_weights"] = space_group_irrep(2, 2, irrep="A1")
+        for S in (0.0, 1.0):
+            projected = project_su2_spin(state, S=S, M=0.0, **quadrature)
+            np.testing.assert_allclose(slater_s2_expectation(projected), S * (S + 1.0), atol=1e-12)
 
 
-@pytest.mark.slow
-def test_greedy_fed_matches_exact_2x2_hubbard_ed():
-    """Verify greedy SU(2)-projected UHF-FED and GHF-FED match exact 2x2 Hubbard ED."""
+def test_spin_projector_components_match_exact_diagonalization():
+    r"""$\hat P^S_{MK}$ takes the $S^z = K$ component of a spinor determinant to $S^z = M$, with its phase."""
+    with jax.enable_x64():
+        space = fock.FermionFock(4, 2)  # two sites, two electrons, down orbitals first
+        one = np.eye(2)
+
+        def dense(h_spin):
+            return np.asarray(fock.to_dense(fermion_quadratic_word(jnp.asarray(np.kron(h_spin, one))), space))
+
+        Sz = dense(np.diag([-0.5, 0.5]))
+        Sx = dense(np.array([[0.0, 0.5], [0.5, 0.0]]))
+        Sy = dense(np.array([[0.0, 0.5j], [-0.5j, 0.0]]))
+        lower = Sx - 1j * Sy
+        w, v = np.linalg.eigh(Sx @ Sx + Sy @ Sy + Sz @ Sz + 10.0 * Sz)
+        triplet_up = v[:, np.isclose(w, 12.0)]  # S = 1, S^z = 1
+        P_11 = triplet_up @ triplet_up.conj().T
+
+        rng = np.random.default_rng(3)
+        U, _ = np.linalg.qr(rng.normal(size=(4, 2)) + 1j * rng.normal(size=(4, 2)))
+        ket = SlaterKet(orbitals=jnp.asarray(U))
+        psi = np.asarray(fock.state_vector(ket, space))
+        for M, exact in ((1.0, P_11 @ psi), (0.0, lower @ P_11 @ psi / np.sqrt(2.0))):
+            proj = project_su2_spin(ket, S=1.0, M=M, K=1.0, n_beta=4)
+            image = fock.state_vector(proj, space, normalize=False)
+            assert np.linalg.norm(exact) > 0.1
+            np.testing.assert_allclose(image, exact, atol=1e-13)
+
+
+@pytest.mark.parametrize("ansatz", ["uhf", "ghf"])
+def test_projected_determinants_solve_the_hubbard_plaquette(ansatz):
+    """Two projected determinants in the B1 singlet sector reach the exact energy, and their structure factors obey sum rules."""
     with jax.enable_x64():
         spec = HubbardFEDSpec(Lx=2, Ly=2, n_electrons=4, t=1.0, U=8.0)
-        e_ed = _exact_2x2_hubbard_ed(U=8.0, n_electrons=4)
-
-        # On half-filled 2x2 periodic Hubbard (N=4, Ne=4), the ground state is a ^1B_1 singlet (d_{x^2-y^2})!
-        res_uhf = greedy_fed_hubbard(
-            spec, n_det=3, ansatz="uhf", S=0.0, M=0.0, irrep="B1", n_beta=6, max_opt_iter=60, seed=0
+        exact = _exact_2x2_hubbard_ed(U=8.0, n_electrons=4)
+        quadrature = {"n_beta": 6} if ansatz == "uhf" else {"n_beta": 5, "n_alpha": 5, "n_gamma": 5}
+        result = greedy_fed_hubbard(
+            spec, n_det=2, ansatz=ansatz, S=0.0, M=0.0, irrep="B1", max_opt_iter=60, seed=1, **quadrature
         )
-        # Variational principle + tight accuracy
-        assert res_uhf["energies"][-1] >= e_ed - 1e-10
-        assert res_uhf["energies"][-1] - e_ed < 1e-3
+        assert -1e-10 <= result["energies"][-1] - exact < 1e-6
+        if ansatz == "ghf":
+            observables = fed_projected_observables(
+                result["orbitals"], result["coeffs"], result["table"], 2, 2, compute_pairing=True
+            )
+            np.testing.assert_allclose(np.sum(observables["nk"]), 4.0, atol=1e-10)
+            np.testing.assert_allclose(observables["S_q"][0, 0], 0.0, atol=1e-10)
 
-        res_ghf = greedy_fed_hubbard(
-            spec,
-            n_det=2,
-            ansatz="ghf",
-            S=0.0,
-            M=0.0,
-            irrep="B1",
-            n_beta=5,
-            n_alpha=5,
-            n_gamma=5,
-            max_opt_iter=60,
-            seed=1,
-        )
-        assert res_ghf["energies"][-1] >= e_ed - 1e-10
-        assert res_ghf["energies"][-1] - e_ed < 1e-4
 
-        # Check projected observables sum rules: sum n(k) = Ne, S(q=0) = 0 for singlet!
-        obs = fed_projected_observables(
-            res_ghf["orbitals"], res_ghf["coeffs"], res_ghf["table"], 2, 2, compute_pairing=True
-        )
-        assert abs(float(np.sum(obs["nk"])) - 4.0) < 1e-10
-        assert abs(float(obs["S_q"][0, 0])) < 1e-6
+def test_exact_su2_grid_projects_ghf_onto_singlet():
+    """The exact grid, also the default, gives <S^2> = 0 for a GHF singlet projection; one alpha point fewer does not."""
+    with jax.enable_x64():
+        rng = np.random.default_rng(3)
+        Z = rng.normal(size=(8, 4)) + 1j * rng.normal(size=(8, 4))
+        ghf = SlaterKet(orbitals=jnp.asarray(np.linalg.qr(Z)[0]))
+        n_alpha, n_beta = exact_su2_grid(4, 4)
+        assert (n_alpha, n_beta) == (3, 2)
+        for n, ok in ((n_alpha, True), (n_alpha - 1, False)):
+            s2 = slater_s2_expectation(project_su2_spin(ghf, S=0.0, M=0.0, n_beta=n_beta, n_alpha=n, n_gamma=n))
+            assert (abs(s2) < 1e-12) == ok
+        assert abs(slater_s2_expectation(project_su2_spin(ghf, S=0.0, M=0.0))) < 1e-12
+
+
+def test_greedy_fed_resumes_from_fixed_determinants():
+    """Resuming from the first saved determinant reproduces the energies; each step reports its L-BFGS convergence."""
+    with jax.enable_x64():
+        spec = HubbardFEDSpec(Lx=2, Ly=2, n_electrons=4, t=1.0, U=4.0)
+        kwargs = dict(n_det=2, ansatz="uhf", irrep="B1", max_opt_iter=20, seed=5)
+        saved = []
+        full = greedy_fed_hubbard(spec, **kwargs, on_step=lambda U, E, its, ok: saved.append(U))
+        assert full["converged"].all() and (full["iterations"] < 20).all() and len(saved) == 2
+        resumed = greedy_fed_hubbard(spec, **kwargs, fixed=saved[0])
+        np.testing.assert_allclose(resumed["energies"], full["energies"], rtol=0, atol=1e-12)
+        assert resumed["iterations"][0] == -1 and not resumed["converged"][0] and resumed["converged"][1]

@@ -46,10 +46,11 @@ import numpy as np
 from jax import Array
 from jax.scipy.linalg import eigh_tridiagonal, solve_triangular
 
-from .. import driver, dynamics, solvers
-from ..driver import GroundState, RealTime, StationaryPoint
+from .. import driver, fock, minimizers, solvers
+from ..driver import RealTime
 from ..observable import spectra
 from ..quadrature import pchip_interpolate
+from ..results import SolveResult
 from ..transformations.parity import BosonParityDecoupling
 from ..vqs import BosonGaussian, BosonKet, Coherent
 
@@ -252,7 +253,7 @@ def build_rydberg_bath(
         With `energy_dependent=True` (O'Malley effective-range expansion
         $a(k) = a(0) - \frac{\pi}{3}\alpha k + \frac{4}{3} a(0)\alpha k^2 \ln k$), default
         $(a_T = -14.8,\, a_S = 0.627,\, \alpha = 319.2)$ yields $V_{\mathrm{mean}}$ outermost depth $-61.2\,\mathrm{kHz}$
-        and bound states $(-21.41, -13.70, -3.77)\,\mathrm{kHz}$ matching `1905.09615` App. Fig. 1
+        and bound states $(-21.41, -13.70, -3.76)\,\mathrm{kHz}$ matching `1905.09615` App. Fig. 1
         $(-21.5, -13.1, -3.8)\,\mathrm{kHz}$.
     units : str
         `"kHz"` for linear $E/h$ ($\mathrm{kHz}$, matching `1905.08523` / `1905.09615` plotted frequency
@@ -394,7 +395,7 @@ class BosonicKondoHamiltonian:
     r"""Parity-decoupled Bosonic Kondo / Rydberg Central Spin Hamiltonian (`1905.09615`).
 
     Works directly with `BosonGaussian`, `Coherent`, `BosonKet`, `driver.RealTime`,
-    `driver.ImaginaryTime`, and `driver.GroundState`.
+    `driver.ImaginaryTime`, and `minimizers.minimize`.
 
     Attributes
     ----------
@@ -729,51 +730,6 @@ def _observe_ket_with_ref(
     return _observe_ket(ket, hr[0], hr[1])
 
 
-@jax.jit
-def _solve_ground_state_ftol_jit(
-    H: BosonicKondoHamiltonian,
-    state0: BosonGaussian,
-    dt: Array,
-    tol: Array,
-    ftol: Array,
-    max_steps: Array,
-):
-    """Compiled RK4 imaginary-time relaxation supporting both gradient `tol` and energy-change `ftol`."""
-
-    def rhs(st, ham):
-        return BosonGaussian.imaginary_time_rhs(st, ham)
-
-    v0 = rhs(state0, H)
-    r0 = dynamics.max_abs(v0)
-    E0 = H.energy(state0)
-    zero_i = jnp.asarray(0, dtype=jnp.int32)
-    inf_f = jnp.asarray(jnp.inf, dtype=E0.dtype)
-
-    def cond_fn(carry):
-        _, _, _, r, dE, E_cur, step = carry
-        scale = jnp.maximum(jnp.asarray(1.0, dtype=E_cur.dtype), jnp.abs(E_cur))
-        grad_ok = r <= tol
-        e_ok = (step >= 1) & (dE <= ftol * scale)
-        return (step < max_steps) & (~grad_ok) & (~e_ok) & jnp.isfinite(r) & jnp.isfinite(E_cur)
-
-    def body_fn(carry):
-        st, v, _, _, _, E_prev, step = carry
-        st_n = dynamics.rk4_step(rhs, st, dt, H, k1=v)
-        v_n = rhs(st_n, H)
-        r_n = dynamics.max_abs(v_n)
-        E_n = H.energy(st_n)
-        return st_n, v_n, E_prev, r_n, jnp.abs(E_n - E_prev), E_n, step + 1
-
-    st_f, _, _, r_f, dE_f, E_f, steps_f = jax.lax.while_loop(
-        cond_fn, body_fn, (state0, v0, E0, r0, inf_f, E0, zero_i)
-    )
-    scale_f = jnp.maximum(jnp.asarray(1.0, dtype=E_f.dtype), jnp.abs(E_f))
-    converged = jnp.isfinite(r_f) & jnp.isfinite(E_f) & (
-        (r_f <= tol) | ((steps_f >= 1) & (dE_f <= ftol * scale_f))
-    )
-    return st_f, steps_f, r_f, converged
-
-
 def _as_ket(state: BosonKet | BosonGaussian) -> BosonKet:
     return state if isinstance(state, BosonKet) else BosonKet(state, jnp.zeros((), dtype=state.Delta_R.dtype))
 
@@ -836,29 +792,16 @@ def solve_ground_state(
     tol: float = 1e-7,
     ftol: float | None = None,
     max_steps: int = 5000,
-):
-    r"""Imaginary-time ground-state solver (`1905.09615` App. A) via `driver.GroundState`.
+) -> SolveResult:
+    r"""Imaginary-time ground-state solver (`1905.09615` App. A) via `minimizers.ImaginaryTimeFlow`.
 
-    Pass a previously converged `StationaryPoint.state` as `state0` to warm-start a parameter
-    continuation. With `ftol`, relaxation also stops once
+    The result is unchecked: call `.checked()` or read `.converged`. Pass a converged `.value`
+    as `state0` to warm-start a parameter continuation. With `ftol`, relaxation also stops once
     $|E_{k+1} - E_k| \le \mathrm{ftol} \cdot \max(1, |E_{k+1}|)$ between consecutive RK4 steps,
     before the residual reaches `tol`.
     """
-    if ftol is None:
-        return GroundState(H, state0, dt=dt).solve(tol=tol, max_steps=max_steps)
-
-    dtype = state0.Delta_R.dtype
-    st_f, steps, residual, converged = jax.device_get(
-        _solve_ground_state_ftol_jit(
-            H, state0, *(jnp.asarray(v, dtype=dtype) for v in (dt, tol, ftol)), jnp.asarray(max_steps, dtype=jnp.int32)
-        )
-    )
-    if not converged:
-        raise RuntimeError(
-            f"BosonicKondo solve_ground_state failed after {int(steps)} steps: "
-            f"residual={float(residual):.3g} (tol={tol}, ftol={ftol})."
-        )
-    return StationaryPoint(st_f, int(steps), float(residual))
+    flow = minimizers.ImaginaryTimeFlow(dt, tol, max_steps, ftol=ftol)
+    return minimizers.minimize(H, state0, flow).to_host()
 
 
 def mean_field_ramsey(
@@ -914,15 +857,12 @@ def magnetization_spectrum(
     r"""Normalized Fourier spectrum $|\tilde{m}_z(\omega)|$ of central-spin dynamics $m_z(t)$."""
     t_arr = jnp.asarray(t)
     mz_arr = jnp.asarray(mz_t)
-    om_arr = jnp.asarray(omega_grid)
     sig = mz_arr - jnp.mean(mz_arr) if subtract_mean else mz_arr
     win = jnp.hanning(t_arr.shape[0]).astype(t_arr.dtype) if hann else jnp.ones_like(t_arr)
-    win = win * jnp.exp(-gamma * (t_arr - t_arr[0]))
-    dt = t_arr[1:] - t_arr[:-1]
-    w = jnp.zeros_like(t_arr).at[:-1].add(0.5 * dt).at[1:].add(0.5 * dt)
-    norm = jnp.sum(win * w)
-    kernel = jnp.exp(1j * jnp.outer(om_arr, t_arr))
-    return jnp.abs(kernel @ (sig * win * w)) / jnp.maximum(norm, 1e-15)
+    # Normalized by the transform of 1 at omega = 0, so the factor exp(-gamma t_0) cancels.
+    norm = spectra.transform(jnp.ones_like(t_arr), t_arr, jnp.zeros(1), eta=gamma, window=win).real[0]
+    amplitude = jnp.abs(spectra.transform(sig, t_arr, omega_grid, eta=gamma, window=win))
+    return amplitude / jnp.maximum(norm, 1e-15 * jnp.exp(-gamma * t_arr[0]))
 
 
 def spectral_autocorrelation(
@@ -1020,8 +960,7 @@ def _static_central_spin_batch(
         )
         H = jnp.diag(diag)
         H = H.at[0, 1:].set(0.5 * gperp).at[1:, 0].set(0.5 * gperp)
-        evals, evecs = jnp.linalg.eigh(H)
-        weights = evecs[0, :] ** 2  # exact residues w_l!
+        evals, weights = fock.spectral_weights(H, jnp.zeros_like(diag).at[0].set(1.0))
 
         # Exact xi_0(t) = sum_l w_l exp(-i E_l t) and m_z(t) = 2 |xi_0(t)|^2 - 1
         phases = jnp.exp(-1j * jnp.outer(evals, t_arr))

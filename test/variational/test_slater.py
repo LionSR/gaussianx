@@ -6,10 +6,9 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from gaussianx import driver, operator, vqs
+from gaussianx import driver, minimizers, operator, vqs
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("complex_orbitals", [False, True])
 def test_restricted_orbital_flow(complex_orbitals):
     rng = np.random.default_rng(451)
@@ -77,7 +76,7 @@ def test_fully_polarized_sector():
     """An empty opposite spin block eliminates U, not the physical tangent."""
     H = operator.Hubbard.square((2, 2), U=8.0)
     initial = vqs.SpinSlater(jnp.eye(4)[:, :2], jnp.empty((4, 0)))
-    point = driver.GroundState(H, initial, 0.05).solve(tol=1.0e-9, max_steps=500)
-    assert point.state.up.shape == (4, 0)
-    assert_allclose(point.state.expect(H), -2.0, atol=1e-12)
-    assert_allclose(H.slater_variance(point.state), 0.0, atol=1e-14)
+    point = minimizers.minimize(H, initial, "flow", dt=0.05, tol=1.0e-9, max_steps=500).checked()
+    assert point.value.up.shape == (4, 0)
+    assert_allclose(point.value.expect(H), -2.0, atol=1e-12)
+    assert_allclose(H.slater_variance(point.value), 0.0, atol=1e-14)

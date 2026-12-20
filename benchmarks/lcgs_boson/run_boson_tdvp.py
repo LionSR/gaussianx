@@ -19,7 +19,6 @@ Usage
 
 from __future__ import annotations
 
-import csv
 import math
 from pathlib import Path
 import time
@@ -29,6 +28,7 @@ import jax.numpy as jnp
 import numpy as np
 
 import gaussianx as ng
+from gaussianx import fock
 from gaussianx.experiment import (
     Choice,
     Config,
@@ -40,7 +40,7 @@ from gaussianx.experiment import (
     write_rows,
 )
 from gaussianx.operator import BoseHubbard, boson_linear_word, boson_quadratic_word
-from gaussianx.vqs import BosonGaussian, BosonKet, Coherent, GaussianSum
+from gaussianx.vqs import BosonGaussian, Coherent, GaussianSum
 
 HERE = Path(__file__).resolve().parent
 
@@ -116,114 +116,21 @@ class SweepConfig(Config):
 
 
 # ---------------------------------------------------------------------------
-# Pure-NumPy exact Fock ED references & state conversion
+# Exact Fock-space references & state conversion
 # ---------------------------------------------------------------------------
 
 
-def _coherent_fock_1mode(alpha: complex, n_max: int) -> np.ndarray:
-    n = np.arange(n_max, dtype=np.float64)
-    lsf = 0.5 * np.array([math.lgamma(k + 1.0) for k in range(n_max)])
-    return np.exp(-0.5 * abs(alpha) ** 2 - lsf) * (alpha**n)
-
-
-def _coherent_fock_2mode(alpha: np.ndarray, n_max: int) -> np.ndarray:
-    return np.kron(_coherent_fock_1mode(alpha[0], n_max), _coherent_fock_1mode(alpha[1], n_max))
-
-
-def _gsum_coherent_to_fock_1mode(state: GaussianSum, n_max: int) -> np.ndarray:
-    st = state.branches.state if isinstance(state.branches, BosonKet) else state.branches
-    coeffs = np.asarray(state.coeffs, dtype=np.complex128)
-    dR = np.asarray(st.Delta_R, dtype=np.float64)
-    psi = np.zeros(n_max, dtype=np.complex128)
-    for a in range(state.n_branches):
-        al = 0.5 * (dR[a, 0] + 1j * dR[a, 1])
-        psi = psi + coeffs[a] * _coherent_fock_1mode(al, n_max)
-    return psi / np.linalg.norm(psi)
-
-
-def _gsum_coherent_to_fock_2mode(state: GaussianSum, n_max: int) -> np.ndarray:
-    st = state.branches.state if isinstance(state.branches, BosonKet) else state.branches
-    coeffs = np.asarray(state.coeffs, dtype=np.complex128)
-    dR = np.asarray(st.Delta_R, dtype=np.float64)
-    psi = np.zeros(n_max * n_max, dtype=np.complex128)
-    for a in range(state.n_branches):
-        al = 0.5 * (dR[a, :2] + 1j * dR[a, 2:])
-        psi = psi + coeffs[a] * _coherent_fock_2mode(al, n_max)
-    return psi / np.linalg.norm(psi)
-
-
-def _boson_squeezed_fock_2mode(
-    Delta_R: np.ndarray, Gamma_b: np.ndarray, n_max: int
-) -> np.ndarray:
-    q, p = np.split(np.asarray(Delta_R, dtype=np.float64), 2)
-    X = 0.5 * (Gamma_b[:2, :2] + Gamma_b[:2, :2].T)
-    Y = Gamma_b[:2, 2:]
-    X_inv = np.linalg.inv(X)
-    K = 0.5 * (X_inv @ Y + (X_inv @ Y).T)
-    width = X_inv - 1j * K
-
-    y, w = np.polynomial.hermite.hermgauss(64)
-    x = np.sqrt(2.0) * y
-    phi = np.zeros((n_max, len(y)), dtype=np.float64)
-    phi[0] = (2.0 * np.pi) ** (-0.25) * np.exp(-0.5 * y**2)
-    if n_max > 1:
-        phi[1] = x * phi[0]
-    for n in range(1, n_max - 1):
-        phi[n + 1] = (x * phi[n] - np.sqrt(n) * phi[n - 1]) / np.sqrt(n + 1)
-
-    grid = np.stack(np.meshgrid(x, x, indexing="ij"), axis=-1)
-    z = grid - q
-    exponent = -0.25 * np.einsum("abi,ij,abj->ab", z, width, z) + 0.5j * np.einsum(
-        "abi,i->ab", grid - 0.5 * q, p
+def _exact_path(H, space: fock.BosonFock, alpha: np.ndarray, times: np.ndarray, operators):
+    """Exact kets from the coherent state `alpha`, and the mean of every operator along the path."""
+    psi0 = fock.state_vector(Coherent(jnp.asarray(np.concatenate((2.0 * alpha.real, 2.0 * alpha.imag)))), space)
+    measured = [fock.compile_operator(op, space) for op in operators]
+    path = fock.evolve(
+        fock.compile_operator(H, space),
+        psi0,
+        times,
+        lambda psi: (psi, *(jnp.vdot(psi, op(psi)).real for op in measured)),
     )
-    psi_x = np.linalg.det(2.0 * np.pi * X) ** (-0.25) * np.exp(exponent)
-    w_x = np.sqrt(2.0) * w * np.exp(y**2)
-    phi_w = phi * w_x[None, :]
-    return (phi_w @ psi_x @ phi_w.T).reshape(-1)
-
-
-def _gsum_squeezed_to_fock_2mode(state: GaussianSum, n_max: int) -> np.ndarray:
-    st = state.branches.state if isinstance(state.branches, BosonKet) else state.branches
-    coeffs = np.asarray(state.coeffs, dtype=np.complex128)
-    dR = np.asarray(st.Delta_R, dtype=np.float64)
-    Gb = np.asarray(st.Gamma_b, dtype=np.float64)
-    psi = np.zeros(n_max * n_max, dtype=np.complex128)
-    for a in range(state.n_branches):
-        psi = psi + coeffs[a] * _boson_squeezed_fock_2mode(dR[a], Gb[a], n_max)
-    return psi / np.linalg.norm(psi)
-
-
-def _kerr_ed(model: KerrRevival, times: np.ndarray):
-    n = np.arange(model.n_max, dtype=np.float64)
-    E_n = model.omega * n + 0.5 * model.K * n * (n - 1.0)
-    psi0 = _coherent_fock_1mode(complex(model.alpha0), model.n_max)
-    psi_t = psi0[None, :] * np.exp(-1j * times[:, None] * E_n[None, :])
-    b = np.diag(np.sqrt(np.arange(1, model.n_max, dtype=np.float64)), 1).astype(np.complex128)
-    x_op = b + b.conj().T
-    n_op = np.diag(n).astype(np.complex128)
-    x_t = np.real(np.einsum("ti,ij,tj->t", psi_t.conj(), x_op, psi_t))
-    n_t = np.real(np.einsum("ti,ij,tj->t", psi_t.conj(), n_op, psi_t))
-    return psi_t, x_t, n_t
-
-
-def _bh_dimer_ed(model: BoseHubbardDimer, times: np.ndarray):
-    n_max = model.n_max
-    b1 = np.diag(np.sqrt(np.arange(1, n_max, dtype=np.float64)), 1).astype(np.complex128)
-    bd1 = b1.conj().T
-    I1 = np.eye(n_max, dtype=np.complex128)
-    b0, b1_op = np.kron(b1, I1), np.kron(I1, b1)
-    bd0, bd1_op = np.kron(bd1, I1), np.kron(I1, bd1)
-    n0_ed, n1_ed = bd0 @ b0, bd1_op @ b1_op
-    H_ed = -model.J * (bd0 @ b1_op + bd1_op @ b0) + 0.5 * model.U * (
-        bd0 @ bd0 @ b0 @ b0 + bd1_op @ bd1_op @ b1_op @ b1_op
-    )
-    evals, evecs = np.linalg.eigh(H_ed)
-    psi0 = _coherent_fock_2mode(np.array([complex(model.alpha0), 0.0j]), n_max)
-    c0 = evecs.conj().T @ psi0
-    psi_t = (evecs @ (c0[:, None] * np.exp(-1j * evals[:, None] * times[None, :]))).T
-    z_t = np.real(np.einsum("ti,ij,tj->t", psi_t.conj(), n0_ed - n1_ed, psi_t))
-    ntot_t = np.real(np.einsum("ti,ij,tj->t", psi_t.conj(), n0_ed + n1_ed, psi_t))
-    return psi_t, z_t, ntot_t
+    return tuple(np.asarray(a) for a in path)
 
 
 # ---------------------------------------------------------------------------
@@ -296,28 +203,15 @@ def _run_single(cfg: SingleRunConfig, run_dir: Run):
             Es.block_until_ready()
             wall = time.perf_counter() - t0
 
-            psi_ed, obs_ed, n_ed = _kerr_ed(model, times)
-            fids = np.array(
-                [
-                    abs(
-                        np.vdot(
-                            psi_ed[i],
-                            _gsum_coherent_to_fock_1mode(
-                                jax.tree.map(lambda a, k=i: a[k], states), model.n_max
-                            ),
-                        )
-                    )
-                    ** 2
-                    for i in range(len(times))
-                ],
-                dtype=np.float64,
-            )
+            space = fock.BosonFock(1, model.n_max)
+            alpha = np.array([complex(model.alpha0)])
+            psi_ed, obs_ed, n_ed = _exact_path(H, space, alpha, times, (X_op, N_op))
             pur_arr = np.zeros_like(times)
         else:
             t_mat = jnp.array([[0.0, -model.J], [-model.J, 0.0]])
             H = BoseHubbard(t_mat, jnp.array([model.U, model.U]))
-            N0_op = boson_quadratic_word(jnp.array([[1.0, 0.0], [0.0, 0.0]]), kind="boson_hopping")
-            N1_op = boson_quadratic_word(jnp.array([[0.0, 0.0], [0.0, 1.0]]), kind="boson_hopping")
+            Z_op = boson_quadratic_word(jnp.diag(jnp.array([1.0, -1.0])), kind="boson_hopping")
+            N_op = boson_quadratic_word(jnp.eye(2), kind="boson_hopping")
             init = _seed_bh_dimer(model, cfg.n_branches, squeezed=cfg.squeezed)
 
             def obs(s, H_arg, _):
@@ -328,8 +222,8 @@ def _run_single(cfg: SingleRunConfig, run_dir: Run):
                 )
                 return (
                     s.expect(H_arg),
-                    s.expect(N0_op) - s.expect(N1_op),
-                    s.expect(N0_op) + s.expect(N1_op),
+                    s.expect(Z_op),
+                    s.expect(N_op),
                     s.norm_squared(),
                     pur,
                     s,
@@ -342,22 +236,14 @@ def _run_single(cfg: SingleRunConfig, run_dir: Run):
             Es.block_until_ready()
             wall = time.perf_counter() - t0
 
-            psi_ed, obs_ed, n_ed = _bh_dimer_ed(model, times)
-            to_fock = _gsum_squeezed_to_fock_2mode if cfg.squeezed else _gsum_coherent_to_fock_2mode
-            fids = np.array(
-                [
-                    abs(
-                        np.vdot(
-                            psi_ed[i],
-                            to_fock(jax.tree.map(lambda a, k=i: a[k], states), model.n_max),
-                        )
-                    )
-                    ** 2
-                    for i in range(len(times))
-                ],
-                dtype=np.float64,
-            )
+            space = fock.BosonFock(2, model.n_max)
+            alpha = np.array([complex(model.alpha0), 0.0j])
+            psi_ed, obs_ed, n_ed = _exact_path(H, space, alpha, times, (Z_op, N_op))
             pur_arr = np.asarray(purs, dtype=np.float64)
+
+        lift = jax.jit(jax.vmap(lambda s: fock.state_vector(s, space, normalize=True)))
+        kets = np.asarray(lift(states))
+        fids = np.abs(np.sum(psi_ed.conj() * kets, axis=1)) ** 2
 
         Es_np = np.asarray(Es, dtype=np.float64)
         obs_np = np.asarray(obs_tdvp, dtype=np.float64)
@@ -437,11 +323,7 @@ def _export_csvs(kerr_runs: list[tuple[SingleRunConfig, Run]], bh_runs: list[tup
             data[f"{obs_label}_{tag}"] = arr["obs_tdvp"]
             data[f"fid_{tag}"] = arr["fidelity"]
             data[f"dE_{tag}"] = arr["energy_err"]
-        with path.open("w", newline="", encoding="utf-8") as fh:
-            writer = csv.writer(fh)
-            writer.writerow(cols)
-            for i in range(len(times)):
-                writer.writerow([f"{float(data[c][i]):.10g}" for c in cols])
+        write_rows(path, ([f"{float(data[c][i]):.10g}" for c in cols] for i in range(len(times))), cols)
 
     _write_traj(HERE / "kerr_trajectories.csv", kerr_runs, "x")
     _write_traj(HERE / "bose_hubbard_trajectories.csv", bh_runs, "imbalance")
@@ -601,7 +483,7 @@ def _plot_figure(
             handlelength=1.45,
         )
 
-        plotting.savepdf(fig, out_pdf)
+        plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
 
@@ -619,6 +501,7 @@ def main(cfg: SweepConfig) -> None:
 
     kerr_runs: list[tuple[SingleRunConfig, Run]] = []
     for M in cfg.kerr_branches:
+        # Per-M seed override, set by hand (not scanned); disclosed in README with the initial fidelities.
         k_model = KerrRevival(ring_radius=0.72 if M >= 8 else 0.50)
         rcfg = SingleRunConfig(
             model=k_model,
@@ -651,6 +534,7 @@ def main(cfg: SweepConfig) -> None:
 
     bh_runs: list[tuple[SingleRunConfig, Run]] = []
     for M, sq in bh_specs:
+        # Per-run seed override for M >= 8 coherent, set by hand (not scanned); disclosed in README.
         b_model = (
             BoseHubbardDimer(r0=0.50, r1=0.45, phase_offset=0.70)
             if (M >= 8 and not sq)

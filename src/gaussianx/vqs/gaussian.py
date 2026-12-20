@@ -7,10 +7,16 @@ import jax.numpy as jnp
 from jax import Array
 
 from .._state import VariationalState
-from ..gaussian import boson_twist, bosons, fermion_twist, fermions, overlap
+from ..gaussian import boson_twist, bosons, fermion_twist, fermions, metaplectic, overlap
 from ..gaussian.position import PositionKernel
 from ..geometry import TangentGeometry
-from ._base import _EnergyState, _gradient, boson_fields, fermion_field
+from ..geometry.tangent import symmetric_function
+from ._base import _gradient, _ProjectedFlow, _PureState, boson_fields, fermion_field
+
+
+def _interior_margin(G):
+    """Allow for roundoff in the eigenvalues near a pure mode."""
+    return 4 * G.shape[-1] * jnp.finfo(G.real.dtype).eps
 
 
 def _contract_boson_word(Delta_R: Array, Gamma_b: Array | None, word) -> Array:
@@ -254,7 +260,7 @@ def _contract_fermion_word(Gamma_f: Array, word) -> Array:
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class Coherent(_EnergyState):
+class Coherent(_PureState, _ProjectedFlow):
     """Pure displacement-only bosonic Gaussian state with fixed identity covariance (no squeezing)."""
 
     sector = "boson"
@@ -264,14 +270,8 @@ class Coherent(_EnergyState):
     def Gamma_b(self):
         return jnp.eye(self.Delta_R.size, dtype=self.Delta_R.dtype)
 
-    def is_pure(self):
-        return True
-
     def entropy(self):
         return jnp.zeros((), self.Delta_R.dtype)
-
-    def is_mixed_interior(self):
-        return False
 
     def _energy_and_velocity(self, H):
         value, grad = jax.value_and_grad(H.energy)(self)
@@ -283,9 +283,6 @@ class Coherent(_EnergyState):
             x, p = jnp.split(grad.Delta_R, 2, axis=-1)
             return Coherent(2 * jnp.concatenate((p, -x), axis=-1))
         return Coherent(-2 * grad.Delta_R)
-
-    def project_tangent(self, euc_grad, *, real_time: bool = False):
-        return self._project(euc_grad, real_time=real_time)
 
     def perturb(self, key, scale: float = 0.25):
         noise = jax.random.normal(key, self.Delta_R.shape, dtype=self.Delta_R.dtype) * scale
@@ -318,7 +315,7 @@ class Coherent(_EnergyState):
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class BosonGaussian(_EnergyState):
+class BosonGaussian(_ProjectedFlow):
     r"""First moments $\Delta_R$ and centered covariance $\Gamma_b$ in blocked $(x, p)$ order."""
 
     sector = "boson"
@@ -352,7 +349,9 @@ class BosonGaussian(_EnergyState):
     def is_pure(self):
         G = self.Gamma_b
         sigma = bosons._apply_sigma(jnp.eye(len(G), dtype=G.dtype))
-        return jnp.allclose(G @ bosons._apply_sigma(G), sigma, atol=1.0e-6)
+        # Strong squeezing amplifies the roundoff of the product.
+        roundoff = len(G) * jnp.finfo(G.dtype).eps * jnp.max(jnp.abs(G)) ** 2
+        return jnp.allclose(G @ bosons._apply_sigma(G), sigma, atol=jnp.maximum(1.0e-6, roundoff))
 
     def position_kernel(self) -> PositionKernel:
         """Factor the normalized coordinate kernel for pure or mixed states."""
@@ -390,6 +389,69 @@ class BosonGaussian(_EnergyState):
         )
         return BosonGaussian(self.Delta_R, G_new.astype(self.Gamma_b.dtype))
 
+    def tangent_chart(self):
+        r"""Pure Gaussian geodesics in the frame $S=\Gamma_b^{1/2}$.
+
+        For symmetric $K$ with $K\sigma + \sigma K = 0$, the covariance
+        $S \exp(K) S$ is positive and symplectic. Using $\exp(K)-I$ gives
+        the original covariance exactly at the origin. The factor $\sqrt 2$
+        equalizes the displacement and squeezing curvatures of an isotropic
+        oscillator at the vacuum.
+        """
+        # Correct accumulated symplectic roundoff once per change of origin.
+        base = bosons.retract_pure_siegel(self.Gamma_b)
+        _, root = symmetric_function(jnp.sqrt, base)
+
+        def point(v):
+            A = 0.5 * (v.Gamma_b + v.Gamma_b.mT)
+            K = (A - bosons._apply_sigma(bosons._apply_sigma(A), axis=-1)) / jnp.sqrt(2.0)
+            _, change = symmetric_function(jnp.expm1, K)
+            G = base + root @ change @ root
+            dR = jnp.einsum("...ij,...j->...i", root, v.Delta_R)
+            return BosonGaussian(self.Delta_R + dR, 0.5 * (G + G.mT))
+
+        return point
+
+    def interior_start(self):
+        r"""Increase the variance by five percent if any mode is on the purity boundary."""
+        G = self.Gamma_b
+        boundary = jnp.min(bosons.symplectic_eigenvalues(G)) <= 1 + _interior_margin(G)
+        return BosonGaussian(self.Delta_R, jnp.where(boundary, 1.05 * G, G))
+
+    def thermal_residual(self, dE, T):
+        r"""Test the displacement equation and the Gibbs covariance of the current energy field."""
+        h, H = boson_fields(dE)
+        target = bosons.thermal_covariance(H / T)
+        # An indefinite instantaneous field admits no Gibbs state. Keep descending.
+        error = jnp.where(jnp.isfinite(target), self.Gamma_b - target, jnp.finfo(H.dtype).max)
+        return BosonGaussian(h, error)
+
+    def thermal_chart(self):
+        r"""Logarithmic coordinates on the interior of the uncertainty cone.
+
+        For $A>0$, set $\Gamma=(A+\sigma A^{-1}\sigma^T)/2$. The uncertainty
+        inequality follows by factoring $\Gamma+i\sigma$ as a Gram matrix.
+        In a Williamson frame $S$, the choice $A=S\exp(D)S^T$ gives variances
+        $\cosh(D)$. Vary $A$ by a symmetric matrix exponential in its own
+        frame. A roundoff margin keeps the entropy finite at very low $T$.
+        """
+        G = self.Gamma_b
+        S, nu = metaplectic.williamson_decomposition(G)
+        d = jnp.tile(nu, 2)
+        scale = 1 + _interior_margin(G)
+        w = jnp.exp(0.5 * jnp.arccosh(jnp.maximum(1.0, d / scale)))
+        plus = S * w
+        minus = bosons._apply_sigma(S / w, axis=-1)
+
+        def point(v):
+            K = (v.Gamma_b + v.Gamma_b.mT) / jnp.sqrt(2.0)
+            _, (P, Q) = symmetric_function(lambda t: (jnp.expm1(t), jnp.expm1(-t)), K)
+            cov = G + (0.5 * scale) * (plus @ P @ plus.mT + minus @ Q @ minus.mT)
+            dR = S @ (jnp.sqrt(d) * v.Delta_R)
+            return BosonGaussian(self.Delta_R + dR, 0.5 * (cov + cov.mT))
+
+        return point
+
     def retract_step(self, tangent, step):
         """Pure-only symplectic geodesic step + linear displacement (preserves thermal states)."""
         dR_new = (self.Delta_R + step * tangent.Delta_R).astype(self.Delta_R.dtype)
@@ -422,14 +484,6 @@ class BosonGaussian(_EnergyState):
             jnp.real(g_Gamma).astype(self.Gamma_b.dtype),
         )
 
-    def project_tangent(self, euc_grad, *, real_time: bool = False):
-        return self._project(euc_grad, real_time=real_time)
-
-    def transport(self, tangent, to_state):
-        dR = jnp.real(tangent.Delta_R).astype(to_state.Delta_R.dtype)
-        dG = 0.5 * (jnp.real(tangent.Gamma_b) + jnp.real(tangent.Gamma_b).mT)
-        return BosonGaussian(dR, dG.astype(to_state.Gamma_b.dtype))
-
     def perturb(self, key, scale: float = 0.25):
         kr, kg = jax.random.split(key)
         dR = jax.random.normal(kr, self.Delta_R.shape, dtype=self.Delta_R.dtype) * scale
@@ -456,7 +510,7 @@ class BosonGaussian(_EnergyState):
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class FermionGaussian(_EnergyState):
+class FermionGaussian(_ProjectedFlow):
     r"""Nambu covariance $\Gamma_f = \langle C C^\dagger \rangle$. Independent coordinates obey particle–hole symmetry."""
 
     sector = "fermion"
@@ -561,6 +615,51 @@ class FermionGaussian(_EnergyState):
         )
         return FermionGaussian(G_new.astype(G.dtype))
 
+    def tangent_chart(self):
+        r"""Rotate the Nambu projector by a particle–hole even Bogoliubov generator.
+
+        Conjugation preserves the spectrum, so the line search needs no
+        purification of its trial points.
+        """
+        def point(v):
+            G = fermions.apply_paired_cayley_generator(self.Gamma_f, v.Gamma_f, 1.0, polish=False)
+            return FermionGaussian(G)
+
+        return point
+
+    def interior_start(self):
+        r"""Mix a state on the boundary with five percent of the infinite-temperature state."""
+        G = self.Gamma_f
+        boundary = jnp.min(jnp.linalg.eigvalsh(G)) <= _interior_margin(G)
+        mixed = 0.95 * G + 0.025 * jnp.eye(G.shape[-1], dtype=G.dtype)
+        return FermionGaussian(jnp.where(boundary, mixed, G))
+
+    def thermal_residual(self, dE, T):
+        r"""Test the self-consistent Gibbs equation even at near-zero occupation."""
+        return self.Gamma_f - fermions.thermal_covariance(fermion_field(dE) / T)
+
+    def thermal_chart(self):
+        r"""Use a particle–hole odd Hermitian angle with $p=(1+\sin\theta)/2$.
+
+        In one mode $dp^2/[p(1-p)]=d\theta^2$. The angle thus resolves
+        nearly empty and nearly full modes without the vanishing mobility
+        of log-odds coordinates. Reserve a roundoff margin at both ends.
+        """
+        G = self.Gamma_f
+        n = self.n_modes
+        scale = 1 - 2 * _interior_margin(G)
+        _, theta = symmetric_function(
+            lambda p: jnp.arcsin(jnp.clip((2 * p - 1) / scale, -1, 1)), G
+        )
+
+        def point(v):
+            d = v.Gamma_f
+            K = 0.5 * (d - jnp.roll(d.conj(), (n, n), axis=(-2, -1)))
+            _, cov = symmetric_function(lambda t: 0.5 * (1 + scale * jnp.sin(t)), theta + K)
+            return FermionGaussian(self._sym_ph(cov))
+
+        return point
+
     def retract_step(self, tangent, step):
         """Connected SO(2N) Cayley retraction for pure states; linear PH-symmetric step for thermal."""
         G = self.Gamma_f
@@ -587,22 +686,6 @@ class FermionGaussian(_EnergyState):
         h_f = fermion_field(euc_grad)
         v_desc = fermions.imaginary_time_rhs(self.Gamma_f, h_f)
         return FermionGaussian((-v_desc).astype(self.Gamma_f.dtype))
-
-    def project_tangent(self, euc_grad, *, real_time: bool = False):
-        return self._project(euc_grad, real_time=real_time)
-
-    def transport(self, tangent, to_state):
-        G = to_state.Gamma_f
-        t = tangent.Gamma_f.astype(G.dtype)
-        # Project onto Hermitian PH-even tangent space (and off-diagonal block for pure states).
-        n = G.shape[-1] // 2
-        ts = 0.5 * (t + t.conj().mT)
-        ts = 0.5 * (ts - jnp.roll(ts.conj(), (n, n), axis=(-2, -1)))
-        is_pure = jnp.max(jnp.abs(G @ G - G)) < 1.0e-5
-        eye = jnp.eye(2 * n, dtype=G.dtype)
-        t_pure = G @ ts @ (eye - G) + (eye - G) @ ts @ G
-        t_out = jax.lax.cond(is_pure, lambda _: t_pure, lambda _: ts, None)
-        return FermionGaussian(t_out.real if not jnp.iscomplexobj(G) else t_out)
 
     def perturb(self, key, scale: float = 0.25):
         """Apply a random particle–hole even Bogoliubov Cayley rotation preserving purity/spectrum."""
@@ -696,13 +779,6 @@ class BosonKet(VariationalState):
     def tangent_inner(self, u, v) -> Array:
         return self.state.tangent_inner(u.state, v.state) + jnp.real(
             jnp.sum(jnp.asarray(u.phase).conj() * jnp.asarray(v.phase))
-        )
-
-    def transport(self, tangent, to_state):
-        rdtype = to_state.state.Delta_R.dtype
-        return BosonKet(
-            self.state.transport(tangent.state, to_state.state),
-            jnp.real(jnp.asarray(tangent.phase)).astype(rdtype),
         )
 
     def perturb(self, key, scale: float = 0.25, *, unitary: bool = False):

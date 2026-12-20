@@ -1,0 +1,58 @@
+{
+  "V1": {
+    "mean_field": {
+      "L": [
+        16,
+        18
+      ],
+      "resolution": 0.001,
+      "scaled_M2": null,
+      "U4": {
+        "Tc": 0.6686
+      }
+    },
+    "sampling": {
+      "L": [
+        8,
+        10
+      ],
+      "scaled_M2": null,
+      "U4": {
+        "Tc": 0.3639,
+        "err": 0.0351,
+        "found": 0.922
+      },
+      "converged": false
+    }
+  },
+  "V2": {
+    "mean_field": {
+      "L": [
+        16,
+        18
+      ],
+      "resolution": 0.001,
+      "scaled_M2": null,
+      "U4": {
+        "Tc": 1.7564
+      }
+    },
+    "sampling": {
+      "L": [
+        8,
+        10
+      ],
+      "scaled_M2": {
+        "Tc": 1.0772,
+        "err": 0.2234,
+        "found": 0.898
+      },
+      "U4": {
+        "Tc": 1.0349,
+        "err": 0.1886,
+        "found": 0.873
+      },
+      "converged": false
+    }
+  }
+}

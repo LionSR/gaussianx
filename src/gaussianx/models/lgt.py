@@ -1,29 +1,20 @@
 r"""$(1+1)\mathrm{D}$ $\mathrm{U}(1)$ Schwinger and $\mathrm{SU}(2)$ Lattice Gauge Theory states, solvers, and dynamics (`1805.05190`, `1811.04899`)."""
 
 from collections.abc import Callable
-from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
-from .. import fock, minimizers
+from .. import fock, minimizers, solvers
+from .._compat import replace
 from ..driver import RealTime
 from ..operator.schwinger import SU2Gauge1D, Schwinger1D
+from ..results import SolveResult
 from ..transformations.gauge_1d import su2_static_self_energy
 from ..transformations.parity import TwoSpinParityDecoupling
 from ..vqs import FermionGaussian
-
-
-class LGTGroundState(NamedTuple):
-    r"""Converged pure Gaussian ground state and diagnostics for $(1+1)\mathrm{D}$ $\mathrm{U}(1)$/$\mathrm{SU}(2)$ LGT."""
-
-    state: FermionGaussian
-    energy: float
-    steps: int
-    residual: float
-    purity_error: float
 
 
 def u1_bare_vacuum(N: int, *, dtype=jnp.float64) -> FermionGaussian:
@@ -117,30 +108,23 @@ def _solve_geodesic(
     normal_only: bool,
     tol: float = 1.0e-8,
     max_steps: int = 800,
-    alpha0: float = 0.25,
-    history: int = 6,
-) -> LGTGroundState:
-    """Delegate pure-fermion geodesic ground-state minimization to `minimizers.fermion_cayley_bb_jit`."""
-    res = minimizers.fermion_cayley_bb_jit(
+) -> SolveResult:
+    r"""Delegate pure-fermion geodesic ground-state minimization to `minimizers.minimize`.
+
+    Returns a host `SolveResult` whose `aux["purity_error"]` is $\max |M^2 - M|$ of the
+    density matrix (number-conserving) or of $\Gamma_f$.
+    """
+    res = minimizers.minimize(
         H,
         init,
         normal_only=normal_only,
         tol=tol,
         max_steps=max_steps,
-        alpha0=alpha0,
-        history=history,
-        alpha_max=8.0,
     )
-    st = res.x
+    st = res.value
     M_chk = st.density_matrix if normal_only else st.Gamma_f
-    pur = float(jnp.max(jnp.abs(M_chk @ M_chk - M_chk)))
-    return LGTGroundState(
-        state=st,
-        energy=float(res.value),
-        steps=int(res.steps),
-        residual=float(res.gradient),
-        purity_error=pur,
-    )
+    pur = jnp.max(jnp.abs(M_chk @ M_chk - M_chk))
+    return replace(res, aux={**res.aux, "purity_error": pur}).to_host()
 
 
 def solve_u1_ground(
@@ -149,13 +133,12 @@ def solve_u1_ground(
     *,
     tol: float = 1.0e-9,
     max_steps: int = 800,
-    alpha0: float = 0.25,
-) -> LGTGroundState:
+) -> SolveResult:
     r"""Solve for the pure Gaussian ground state of $(1+1)\mathrm{D}$ $\mathrm{U}(1)$ `Schwinger1D`."""
     st0 = u1_bare_vacuum(H.N) if init is None else init
     normal_only = float(jnp.max(jnp.abs(st0.pairing_matrix))) <= 1.0e-12
     return _solve_geodesic(
-        H, st0, normal_only=normal_only, tol=tol, max_steps=max_steps, alpha0=alpha0
+        H, st0, normal_only=normal_only, tol=tol, max_steps=max_steps
     )
 
 
@@ -165,10 +148,9 @@ def solve_su2_ground(
     *,
     tol: float = 1.0e-8,
     max_steps: int = 800,
-    alpha0: float = 0.25,
     try_both_branches: bool = False,
     seed: int = 0,
-) -> LGTGroundState:
+) -> SolveResult:
     r"""Solve for the pure Gaussian ground state of $(1+1)\mathrm{D}$ $\mathrm{SU}(2)$ `SU2Gauge1D`.
 
     - For vacuum (`not H.has_static_charges`), starts from `su2_bare_vacuum(H.N)` unless `init`
@@ -177,18 +159,19 @@ def solve_su2_ground(
       if `try_both_branches=True`, evaluates both a color-perturbed string seed (half-filled
       $N_{\mathrm{tot}} = N$) and the exact strong-coupling screened broken-string seed
       (`su2_broken_string_seed`) when compatible with the requested sector, returning the
-      strictly lower-energy converged state.
+      converged branch of lower energy. If neither branch converged, it returns the branch of
+      lower energy, whose `converged` is false.
     """
     if init is not None:
         normal_only = float(jnp.max(jnp.abs(init.pairing_matrix))) <= 1.0e-12
         return _solve_geodesic(
-            H, init, normal_only=normal_only, tol=tol, max_steps=max_steps, alpha0=alpha0
+            H, init, normal_only=normal_only, tol=tol, max_steps=max_steps
         )
 
     if not H.has_static_charges:
         st0 = su2_bare_vacuum(H.N)
         return _solve_geodesic(
-            H, st0, normal_only=True, tol=tol, max_steps=max_steps, alpha0=alpha0
+            H, st0, normal_only=True, tol=tol, max_steps=max_steps
         )
 
     rng = np.random.default_rng(seed)
@@ -202,19 +185,20 @@ def solve_su2_ground(
 
     if not try_both_branches:
         return _solve_geodesic(
-            H, str_seed, normal_only=True, tol=tol, max_steps=max_steps, alpha0=alpha0
+            H, str_seed, normal_only=True, tol=tol, max_steps=max_steps
         )
 
     cand_str = _solve_geodesic(
-        H, str_seed, normal_only=True, tol=tol, max_steps=max_steps, alpha0=alpha0
+        H, str_seed, normal_only=True, tol=tol, max_steps=max_steps
     )
     brk_seed = su2_broken_string_seed(
         N, H.n1, H.n2, s1=float(H.s1), s2=float(H.s2), dtype=jnp.complex128
     )
     cand_brk = _solve_geodesic(
-        H, brk_seed, normal_only=True, tol=tol, max_steps=max_steps, alpha0=alpha0
+        H, brk_seed, normal_only=True, tol=tol, max_steps=max_steps
     )
-    return cand_brk if cand_brk.energy < cand_str.energy else cand_str
+    branches = [cand_str, cand_brk]
+    return solvers.lowest([r for r in branches if r.converged] or branches)
 
 
 def evolve_lgt[O](
@@ -350,7 +334,6 @@ def su2_two_charge_dense_check(
 
 
 __all__ = [
-    "LGTGroundState",
     "evolve_lgt",
     "solve_su2_ground",
     "solve_u1_ground",

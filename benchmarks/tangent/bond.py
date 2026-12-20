@@ -2,8 +2,8 @@
 
 H = −t (c₀†c₁ + h.c.) + ω b†b + g x n₀ with x = b + b†. The variational state
 is a product Gaussian dressed by a moving conditional displacement. The
-Fock-space routines below use dense matrices only: they share no Wick
-contraction, connection or gradient with the library.
+comparison in Fock space uses dense matrices only: it shares no Wick
+contraction, connection or gradient with the variational calculation.
 """
 
 from pathlib import Path
@@ -15,7 +15,7 @@ import pandas as pd
 import tyro
 from jax.scipy.linalg import expm
 
-from gaussianx import driver, operator, plotting, transformations, vqs
+from gaussianx import fock, minimizers, operator, plotting, transformations, vqs
 from gaussianx.observable import tangent
 
 HERE = Path(__file__).parent
@@ -39,23 +39,9 @@ def problem(hop, g, omega):
     return H, vqs.NonGaussian(reference, gate)
 
 
-def ladder(cutoff):
-    """x = b + b† and p = i(b† − b) on the lowest `cutoff` oscillator levels."""
-    b = jnp.diag(jnp.sqrt(jnp.arange(1.0, cutoff)), 1)
-    return b + b.T, 1j * (b.T - b)
-
-
-def fock_hamiltonian(hop, g, omega, cutoff):
+def fock_hamiltonian(H, cutoff):
     """Dense H on (site of the electron) ⊗ (oscillator level)."""
-    x, _ = ladder(cutoff)
-    number = jnp.diag(jnp.arange(cutoff, dtype=float))
-    site0 = jnp.diag(jnp.array([1.0, 0.0]))
-    hopping = -hop * jnp.array([[0.0, 1.0], [1.0, 0.0]])
-    return (
-        jnp.kron(hopping, jnp.eye(cutoff))
-        + omega * jnp.kron(jnp.eye(2), number)
-        + g * jnp.kron(site0, x)
-    )
+    return fock.to_dense(H, fock.ProductSpace((fock.FermionFock(2, 1), fock.BosonFock(1, cutoff))))
 
 
 def fock_ket(state, cutoff):
@@ -65,7 +51,7 @@ def fock_ket(state, cutoff):
     (R − Δ)ᵀ Γ_b⁻¹ (R − Δ)/4, the orbital the occupied eigenvector of ⟨c†c⟩.
     """
     b, f, w = state.reference.bosons, state.reference.fermions, state.transformation.w
-    x, p = ladder(cutoff)
+    _, _, x, p = fock.BosonFock(1, cutoff).single_mode_ops()
     R = jnp.stack((x, p)) - b.Delta_R[:, None, None] * jnp.eye(cutoff)
     parent = jnp.einsum("ij,iab,jbc->ac", jnp.linalg.inv(b.Gamma_b), R, R) / 4
     oscillator = jnp.linalg.eigh(parent)[1][:, 0]
@@ -97,10 +83,10 @@ def fock_tangent(lin, cutoff, step=1e-4):
 def point(hop, g, omega, start, cutoff):
     """All spectra at one coupling. Returns the table row and the optimized state."""
     H, initial = problem(hop, g, omega)
-    found = driver.GroundState(H, start or initial, dt=0.02).solve(
-        tol=1e-11, max_steps=400_000
-    )
-    lin = tangent.linearize(H, found.state)
+    found = minimizers.minimize(
+        H, start or initial, "flow", dt=0.02, tol=1e-11, max_steps=400_000
+    ).checked()
+    lin = tangent.linearize(H, found.value)
     moving, projected = lin.modes(), lin.projected_modes()
     assert moving.definite and projected.definite
     gate, reference = lin.state.transformation, lin.state.reference
@@ -109,9 +95,9 @@ def point(hop, g, omega, start, cutoff):
     boson, fermion = tangent.quasiparticle_energies(framed, reference)
     quasiparticle = jnp.sort(jnp.array([boson[0], 2 * boson[0], fermion.sum()]))
 
-    dense = fock_hamiltonian(hop, g, omega, cutoff)
+    dense = fock_hamiltonian(H, cutoff)
     levels, kets = jnp.linalg.eigh(dense)
-    doubled = jnp.linalg.eigvalsh(fock_hamiltonian(hop, g, omega, 2 * cutoff))
+    doubled = jnp.linalg.eigvalsh(fock_hamiltonian(H, 2 * cutoff))
     gaps = levels[1 : LEVELS + 1] - levels[0]
     psi, V = fock_tangent(lin, cutoff)
     E = lin.state.expect(H)
@@ -152,7 +138,7 @@ def point(hop, g, omega, start, cutoff):
         ("quasiparticle", quasiparticle),
     ):
         row |= {f"{name}_{k + 1}": value for k, value in enumerate(values)}
-    return {key: float(value) for key, value in row.items()}, found.state
+    return {key: float(value) for key, value in row.items()}, found.value
 
 
 def scan(hop, omega, couplings, cutoff):
@@ -213,7 +199,7 @@ def plot(frame, path):
         ylabel=r"weight in span$\{\Psi,\,$tangent$\}$",
         ylim=(0, 1.02),
     )
-    plotting.savepdf(fig, path)
+    plotting.savefig(fig, path)
 
 
 def main(

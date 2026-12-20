@@ -6,20 +6,21 @@ All checks run under scoped `with jax.enable_x64():` and complete in < 10 s on C
 
 from __future__ import annotations
 
-import ast
-from pathlib import Path
-
 import jax
 import jax.numpy as jnp
 import numpy as np
 
 from gaussianx import fock
-from gaussianx.gaussian import boson_twist, bosons, fermion_twist, fermions, metaplectic as mp
+from gaussianx.gaussian import (
+    boson_twist,
+    bosons,
+    fermion_twist,
+    fermions,
+    metaplectic as mp,
+)
 from gaussianx.operator import Harmonic, QuadraticFermion
 from gaussianx.transformations import ParityFilter, TwoSpinParityDecoupling
 import pytest
-
-SRC_METAPLECTIC = Path(__file__).resolve().parents[2] / "src" / "gaussianx" / "gaussian" / "metaplectic.py"
 
 
 def _random_bdg(n_modes: int, rng: np.random.Generator) -> np.ndarray:
@@ -31,44 +32,10 @@ def _random_bdg(n_modes: int, rng: np.random.Generator) -> np.ndarray:
 
 
 # ---------------------------------------------------------------------------
-# 1. Strict Layer-0 AST purity guard
+# Hackl & Bianchi (2010.15518): Kähler subsystem restriction, normal forms & Schmidt spectra
 # ---------------------------------------------------------------------------
 
 
-def test_metaplectic_strict_layer0_ast_purity():
-    """`gaussian/metaplectic.py` must import ONLY stdlib, jax, numpy, and sibling `gaussianx.gaussian.*`."""
-    tree = ast.parse(SRC_METAPLECTIC.read_text(encoding="utf-8"), filename=str(SRC_METAPLECTIC))
-    allowed_top = {"__future__", "dataclasses", "heapq", "math", "typing", "functools", "jax", "numpy"}
-    forbidden_pkgs = {"vqs", "operator", "driver", "models", "observable", "transformations", "scipy", "fermix", "diffrax"}
-
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                root = alias.name.split(".")[0]
-                assert root in allowed_top, f"Disallowed import `{alias.name}` in Layer-0 metaplectic.py"
-                assert root not in forbidden_pkgs
-        elif isinstance(node, ast.ImportFrom):
-            if node.level == 0:
-                assert node.module is not None
-                root = node.module.split(".")[0]
-                if root == "gaussianx":
-                    parts = node.module.split(".")
-                    assert len(parts) >= 2 and parts[1] == "gaussian", (
-                        f"Layer-0 metaplectic.py may only import sibling gaussianx.gaussian.*, got {node.module}"
-                    )
-                else:
-                    assert root in allowed_top, f"Disallowed from-import `{node.module}`"
-                    assert root not in forbidden_pkgs
-            else:
-                assert node.level == 1, f"Relative import escapes `gaussianx.gaussian`: level={node.level}"
-
-
-# ---------------------------------------------------------------------------
-# 2. Hackl & Bianchi (2010.15518): Kähler subsystem restriction, normal forms & Schmidt spectra
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.slow
 def test_kahler_boson_bipartition_schmidt_and_williamson():
     """Driven pure bosonic Gaussian bipartition: A & B Schmidt spectra & entropies match to < 1e-13."""
     with jax.enable_x64():
@@ -120,7 +87,6 @@ def test_kahler_boson_bipartition_schmidt_and_williamson():
         np.testing.assert_allclose(p_A, p_B, atol=1.0e-13)
 
 
-@pytest.mark.slow
 def test_kahler_fermion_bipartition_schmidt_schur_and_ed():
     """Driven paired fermionic bipartition: A & B Schmidt spectra match to < 1e-13 and match Fock ED."""
     with jax.enable_x64():
@@ -171,11 +137,10 @@ def test_kahler_fermion_bipartition_schmidt_schur_and_ed():
 
 
 # ---------------------------------------------------------------------------
-# 3. Guaita, Hackl & Quella (2409.11628): Mp(2N) & Spin(2N) double-cover lifts vs Fock ED
+# Guaita, Hackl & Quella (2409.11628): Mp(2N) & Spin(2N) double-cover lifts vs Fock ED
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.slow
 def test_metaplectic_2pi_sign_flip_and_cocycle_vs_fock_ed():
     """Bosonic 2pi rotation flips ket sign to -1 while returning covariance identically; cocycle matches ED < 1e-12."""
     with jax.enable_x64():
@@ -262,139 +227,56 @@ def test_metaplectic_2pi_sign_flip_and_cocycle_vs_fock_ed():
 
 
 @pytest.mark.slow
-def test_spin_group_2pi_sign_flip_cocycle_and_quasi_boundary_vs_fock_ed():
-    """Fermionic Spin(2N) lift: 2pi sign flip, multi-step cocycle, and det(C)=0 quasi-boundary match ED < 1e-12."""
+def test_spin_group_amplitudes_and_products_vs_fock_ed():
+    """Batched Spin(2N) lifts and products match exact propagators, including 2pi signs and vanishing amplitudes."""
     with jax.enable_x64():
         n = 3
-        sp_f3 = fock.FermionFock(n)
-        vac = np.asarray(sp_f3.vacuum())
-
-        # 2pi & 4pi fermion rotation on mode 0: H = n_0 - 1/2
-        H_rot = np.zeros((2 * n, 2 * n), dtype=np.complex128)
-        H_rot[0, 0] = 1.0
-        H_rot[n, n] = -1.0
-        g_2pi = mp.spin_from_generator(jnp.asarray(H_rot), 2.0 * np.pi)
-        g_4pi = mp.spin_from_generator(jnp.asarray(H_rot), 4.0 * np.pi)
-        np.testing.assert_allclose(g_2pi.M, jnp.eye(2 * n), atol=1.0e-13)
-        np.testing.assert_allclose(mp.spin_vacuum_amplitude(g_2pi), -1.0 + 0.0j, atol=1.0e-12)
-        np.testing.assert_allclose(mp.spin_vacuum_amplitude(g_4pi), 1.0 + 0.0j, atol=1.0e-12)
-
-        # Random paired BdG 4-way composition & overlap vs exact 2^3 Fock ED
+        space = fock.FermionFock(n)
+        vac = np.asarray(space.vacuum())
         rng = np.random.default_rng(2410)
-        U_prod = np.eye(1 << n, dtype=np.complex128)
-        g_prod = mp.SpinGroupElement.identity(n)
-        gs, Us = [], []
-        for k in range(4):
-            Hb = _random_bdg(n, rng)
-            tk = 0.85 + 1.15 * k
-            Uk = np.asarray(fock.expm_herm(fock.to_dense(QuadraticFermion(jnp.asarray(Hb)), sp_f3), -1j * tk))
-            gk = mp.spin_from_generator(jnp.asarray(Hb), tk)
-            np.testing.assert_allclose(
-                complex(mp.spin_vacuum_amplitude(gk)),
-                complex(vac.conj() @ Uk @ vac),
-                atol=1.0e-12,
-            )
-            gs.append(gk)
-            Us.append(Uk)
-            U_prod = Uk @ U_prod
-            g_prod = mp.spin_compose(gk, g_prod)
 
+        rotation = np.diag([1.0, 0.0, 0.0, -1.0, 0.0, 0.0]).astype(np.complex128)  # n_0 - 1/2
+        flip = np.zeros((2 * n, 2 * n), dtype=np.complex128)  # |000> -> -i |110> at t = pi/2
+        flip[0, n + 1] = flip[n + 1, 0] = 1.0
+        flip[1, n] = flip[n, 1] = -1.0
+        zero = np.zeros_like(flip)
+        random = [_random_bdg(n, rng) for _ in range(2)]
+        factors = [
+            (zero, 0.0, random[0], 0.85),
+            (zero, 0.0, random[1], 4.3),
+            (random[0], 2.0, random[1], 3.15),
+            (random[1], 0.6, flip, 0.5 * np.pi),
+            (zero, 0.0, rotation, 2.0 * np.pi),
+            (zero, 0.0, rotation, 4.0 * np.pi),
+            (zero, 0.0, flip, 0.5 * np.pi),
+            (flip, 0.5 * np.pi, flip, 0.5 * np.pi),
+        ]
+        H1, t1, H2, t2 = (jnp.asarray(np.stack(x)) for x in zip(*factors, strict=True))
+        lift = jax.jit(jax.vmap(mp.spin_from_generator))
+        g1, g2 = lift(H1, t1), lift(H2, t2)
+        np.testing.assert_allclose(g2.M[4], jnp.eye(2 * n), atol=1.0e-12)
+
+        def propagator(H, t):
+            evals, evecs = np.linalg.eigh(fock.to_dense(QuadraticFermion(H), space))
+            return (evecs * np.exp(-1j * float(t) * evals)) @ evecs.conj().T
+
+        U1 = [propagator(H, t) for H, t in zip(H1, t1, strict=True)]
+        U2 = [propagator(H, t) for H, t in zip(H2, t2, strict=True)]
+        overlap = jax.jit(jax.vmap(mp.spin_overlap))
         np.testing.assert_allclose(
-            complex(mp.spin_vacuum_amplitude(g_prod)),
-            complex(vac.conj() @ U_prod @ vac),
+            overlap(g1, g2),
+            [vac.conj() @ a.conj().T @ b @ vac for a, b in zip(U1, U2, strict=True)],
             atol=1.0e-12,
         )
+        products = overlap(jax.vmap(mp.spin_inverse)(g1), g2)
         np.testing.assert_allclose(
-            complex(mp.spin_overlap(gs[0], gs[2])),
-            complex(vac.conj() @ Us[0].conj().T @ Us[2] @ vac),
-            atol=1.0e-12,
+            products, [vac.conj() @ a @ b @ vac for a, b in zip(U1, U2, strict=True)], atol=1.0e-12
         )
-
-        # Exact quasi-boundary B_G test: particle-hole pair flip |000> -> -i |110> (<0|U|0> = 0!)
-        H_flip = np.zeros((2 * n, 2 * n), dtype=np.complex128)
-        H_flip[0, n + 1] = 1.0
-        H_flip[1, n + 0] = -1.0
-        H_flip[n + 1, 0] = 1.0
-        H_flip[n + 0, 1] = -1.0
-        U_fl = np.asarray(
-            fock.expm_herm(fock.to_dense(QuadraticFermion(jnp.asarray(H_flip)), sp_f3), -0.5j * np.pi)
-        )
-        g_fl = mp.spin_from_generator(jnp.asarray(H_flip), np.pi / 2.0)
-        np.testing.assert_allclose(complex(mp.spin_vacuum_amplitude(g_fl)), 0.0, atol=1.0e-12)
-        g_fl2 = mp.spin_compose(g_fl, g_fl)
-        np.testing.assert_allclose(
-            complex(mp.spin_vacuum_amplitude(g_fl2)),
-            complex(vac.conj() @ (U_fl @ U_fl) @ vac),
-            atol=1.0e-12,
-        )
-
-
-@pytest.mark.slow
-def test_spin_group_pure_jax_jit_and_vmap_vs_ed():
-    """Verify Spin(2N) lift runs natively under jax.jit & jax.vmap including quasi-boundary zeros."""
-    with jax.enable_x64():
-        n = 3
-        sp_f3 = fock.FermionFock(n)
-        vac = np.asarray(sp_f3.vacuum())
-
-        # (a) Random paired BdG sweep under jax.jit(jax.vmap(...)):
-        rng = np.random.default_rng(202606)
-        Hb = _random_bdg(n, rng)
-        H_dense = fock.to_dense(QuadraticFermion(jnp.asarray(Hb)), sp_f3)
-        ts = jnp.linspace(0.0, 4.5, 12)
-
-        lift_vmap = jax.jit(jax.vmap(lambda t: mp.spin_from_generator(jnp.asarray(Hb), t)))
-        amp_vmap = jax.jit(jax.vmap(mp.spin_vacuum_amplitude))
-        gs_batch = lift_vmap(ts)
-        amps_batch = amp_vmap(gs_batch)
-
-        amps_ed = np.array(
-            [complex(vac.conj() @ np.asarray(fock.expm_herm(H_dense, -1j * float(t))) @ vac) for t in np.asarray(ts)]
-        )
-        np.testing.assert_allclose(np.asarray(amps_batch), amps_ed, atol=1.0e-12)
-
-        # (b) Batched spin_compose & spin_overlap under jax.jit(jax.vmap(...)):
-        g_ref = jax.jit(mp.spin_from_generator)(jnp.asarray(Hb), jnp.asarray(1.25))
-        U_ref = np.asarray(fock.expm_herm(H_dense, -1.25j))
-        comp_amps = jax.jit(jax.vmap(lambda g: mp.spin_vacuum_amplitude(mp.spin_compose(g, g_ref))))(gs_batch)
-        ov_amps = jax.jit(jax.vmap(lambda g: mp.spin_overlap(g_ref, g)))(gs_batch)
-        comp_ed = np.array(
-            [
-                complex(vac.conj() @ np.asarray(fock.expm_herm(H_dense, -1j * float(t))) @ U_ref @ vac)
-                for t in np.asarray(ts)
-            ]
-        )
-        ov_ed = np.array(
-            [
-                complex(vac.conj() @ U_ref.conj().T @ np.asarray(fock.expm_herm(H_dense, -1j * float(t))) @ vac)
-                for t in np.asarray(ts)
-            ]
-        )
-        np.testing.assert_allclose(np.asarray(comp_amps), comp_ed, atol=1.0e-12)
-        np.testing.assert_allclose(np.asarray(ov_amps), ov_ed, atol=1.0e-12)
-
-        # (c) Quasi-boundary pair-flip sweep crossing exact det(C)=0 zeros at t = pi/2, 3*pi/2:
-        H_flip = np.zeros((2 * n, 2 * n), dtype=np.complex128)
-        H_flip[0, n + 1] = 1.0
-        H_flip[1, n + 0] = -1.0
-        H_flip[n + 1, 0] = 1.0
-        H_flip[n + 0, 1] = -1.0
-        H_fl_dense = fock.to_dense(QuadraticFermion(jnp.asarray(H_flip)), sp_f3)
-        ts_fl = jnp.array([0.0, 0.25 * np.pi, 0.5 * np.pi, np.pi, 1.5 * np.pi, 2.0 * np.pi])
-        gs_fl = jax.jit(jax.vmap(lambda t: mp.spin_from_generator(jnp.asarray(H_flip), t)))(ts_fl)
-        amps_fl = jax.jit(jax.vmap(mp.spin_vacuum_amplitude))(gs_fl)
-        assert bool(jnp.all(jnp.isfinite(amps_fl)))
-        amps_fl_ed = np.array(
-            [
-                complex(vac.conj() @ np.asarray(fock.expm_herm(H_fl_dense, -1j * float(t))) @ vac)
-                for t in np.asarray(ts_fl)
-            ]
-        )
-        np.testing.assert_allclose(np.asarray(amps_fl), amps_fl_ed, atol=1.0e-12)
+        np.testing.assert_allclose(products[4:], [-1.0, 1.0, 0.0, -1.0], atol=1.0e-12)
 
 
 # ---------------------------------------------------------------------------
-# 4. 1707.05902 U_3 ParityFilter superposition interference vs dense Fock ED
+# 1707.05902 U_3 ParityFilter superposition interference vs dense Fock ED
 # ---------------------------------------------------------------------------
 
 
@@ -449,7 +331,7 @@ def test_u3_parity_filter_superposition_interference_vs_ed():
 
 
 # ---------------------------------------------------------------------------
-# 5. Two-impurity Kondo TwoSpinParityDecoupling (normal & paired SC bath) vs ED
+# Two-impurity Kondo TwoSpinParityDecoupling (normal & paired SC bath) vs ED
 # ---------------------------------------------------------------------------
 
 

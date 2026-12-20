@@ -12,7 +12,7 @@ $$
 $$
 
 using continuous Gauss–Legendre / midpoint $\mathrm{SU}(2)$ spin projection
-(`gaussianx.vqs.project_su2_spin`), space-group irreps (`space_group_irrep`),
+(`gaussianx.vqs.project_su2_spin`), space-group irreps (`gaussianx.lattice.space_group_irrep`),
 greedy Thouless-parametrized VAP expansion (`greedy_fed_hubbard`), and exact
 symmetry-projected observables:
 
@@ -25,6 +25,7 @@ symmetry-projected observables:
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
 import math
@@ -36,18 +37,16 @@ from jax import Array
 import numpy as np
 
 from ..gaussian import pfaffian, transition
-from ..lattice import PeriodicLattice
-from ..minimizers.lcgs import solve_generalized_eigen
+from ..lattice import PeriodicLattice, rectangular_hopping, space_group_irrep
+from ..minimizers.lcgs import rayleigh_ritz_energy, solve_generalized_eigen
 from ..operator.terms import OperatorSum, fermion_density_density_word, fermion_quadratic_word
+from ..quadrature import exact_su2_grid, su2_spin_grid
 from ..vqs.gaussian_sum import (
     SlaterKet,
     SymmetryProjectedState,
     project_su2_spin,
-    space_group_irrep,
-    wigner_small_d,
 )
 from ..vqs.slater import SpinSlater
-from ..quadrature import QuadratureGrid
 
 
 # ---------------------------------------------------------------------------
@@ -69,19 +68,14 @@ class HubbardFEDSpec:
     def n_sites(self) -> int:
         return self.Lx * self.Ly
 
-    def hopping_matrix_np(self) -> np.ndarray:
-        """Single-spin `(N, N)` tight-binding matrix $t_{ij}$ with $-t$ on nearest-neighbor bonds."""
-        # A length-1 axis carries no bond here (`hypercube` would wrap it onto the diagonal); L = 2 bonds count twice.
-        dims = tuple(L for L in (self.Lx, self.Ly) if L > 1)
-        if not dims:
-            return np.zeros((1, 1), dtype=np.float64)
-        with jax.enable_x64():
-            return np.array(PeriodicLattice.hypercube(dims).hopping_matrix(float(self.t)), dtype=np.float64)
+    def hopping_matrix(self) -> Array:
+        """Single-spin `(N, N)` matrix $-t$ per nearest-neighbor bond; the two bonds of a length-two axis both count."""
+        return rectangular_hopping((self.Lx, self.Ly), float(self.t), pbc=True, double_bonds=True)
 
     def as_spinorbital_operator(self) -> OperatorSum:
         r"""Build $2N$-mode spin-orbital `OperatorSum` in canonical $(\downarrow, \uparrow)$ ordering."""
         N = self.n_sites
-        h1 = self.hopping_matrix_np()
+        h1 = np.asarray(self.hopping_matrix())
         h_2n = np.zeros((2 * N, 2 * N), dtype=np.float64)
         h_2n[:N, :N] = h1
         h_2n[N:, N:] = h1
@@ -101,10 +95,10 @@ def slater_s2_expectation(proj: SymmetryProjectedState, *, chunk_size: int | Non
     r"""Compute exact total spin expectation $\langle \hat{\mathbf{S}}^2 \rangle$ on a $2N$-mode `SymmetryProjectedState`.
 
     Uses exact transition 1-RDM contraction of
-    $\hat{\mathbf{S}}^2 = \frac{3}{4}\hat{N} - \frac{3}{2}\sum_i n_{i\downarrow} n_{i\uparrow}
-    + \sum_{i \neq j} \left[ \frac{1}{4}(n_{i\uparrow} - n_{i\downarrow})(n_{j\uparrow} - n_{j\downarrow})
-    + \frac{1}{2}(c_{i\uparrow}^\dagger c_{i\downarrow} c_{j\downarrow}^\dagger c_{j\uparrow}
-    + c_{i\downarrow}^\dagger c_{i\uparrow} c_{j\uparrow}^\dagger c_{j\downarrow}) \right]$.
+    $\hat{\mathbf{S}}^2 = \frac{3}{4}\hat{N} - \frac{3}{2}\sum_i n_{i\downarrow} n_{i\uparrow} +
+    \sum_{i \neq j} \left[ \frac{1}{4}(n_{i\uparrow} - n_{i\downarrow})(n_{j\uparrow} - n_{j\downarrow}) +
+    \frac{1}{2}(c_{i\uparrow}^\dagger c_{i\downarrow} c_{j\downarrow}^\dagger c_{j\uparrow} +
+    c_{i\downarrow}^\dagger c_{i\uparrow} c_{j\uparrow}^\dagger c_{j\downarrow}) \right]$.
     """
     U_ref = proj.reference.orbitals
     U_imgs = proj.transformed.orbitals
@@ -165,45 +159,14 @@ def build_su2_space_table(
     S: float = 0.0,
     M: float = 0.0,
     K: float = 0.0,
-    n_beta: int = 8,
+    n_beta: int,
     n_alpha: int = 1,
     n_gamma: int = 1,
     perms: Array | None = None,
     perm_weights: Array | None = None,
 ) -> dict[str, Array]:
     r"""Precompute spin-rotation coefficients `(r_dd, r_du, r_ud, r_uu)`, spatial `perms`, and combined `weights`."""
-    gl = QuadratureGrid.gauss_legendre(int(n_beta), -1.0, 1.0)
-    betas = np.arccos(np.clip(gl.nodes, -1.0, 1.0))
-    d_mk = wigner_small_d(float(S), float(M), float(K), betas)
-    wb = 0.5 * (2.0 * float(S) + 1.0) * gl.weights * d_mk
-
-    if n_alpha == 1:
-        alphas = np.array([0.0])
-        wa = np.array([1.0 + 0.0j])
-    else:
-        ga = QuadratureGrid.uniform_midpoint(int(n_alpha), 0.0, 2.0 * math.pi)
-        alphas = ga.nodes
-        wa = (ga.weights / (2.0 * math.pi)) * np.exp(1j * float(M) * alphas)
-
-    if n_gamma == 1:
-        gammas = np.array([0.0])
-        wg = np.array([1.0 + 0.0j])
-    else:
-        gg = QuadratureGrid.uniform_midpoint(int(n_gamma), 0.0, 2.0 * math.pi)
-        gammas = gg.nodes
-        wg = (gg.weights / (2.0 * math.pi)) * np.exp(1j * float(K) * gammas)
-
-    a_g, b_g, g_g = np.meshgrid(alphas, betas, gammas, indexing="ij")
-    wa_g, wb_g, wg_g = np.meshgrid(wa, wb, wg, indexing="ij")
-    a_f, b_f, g_f = a_g.ravel(), b_g.ravel(), g_g.ravel()
-    w_spin = (wa_g * wb_g * wg_g).ravel()
-
-    cb = np.cos(0.5 * b_f)
-    sb = np.sin(0.5 * b_f)
-    r_dd = np.exp(0.5j * (a_f + g_f)) * cb
-    r_du = np.exp(0.5j * (a_f - g_f)) * sb
-    r_ud = -np.exp(-0.5j * (a_f - g_f)) * sb
-    r_uu = np.exp(-0.5j * (a_f + g_f)) * cb
+    (r_dd, r_du, r_ud, r_uu), w_spin = su2_spin_grid(S, M, K, n_beta=n_beta, n_alpha=n_alpha, n_gamma=n_gamma)
 
     if perms is None:
         p_arr = np.arange(n_sites, dtype=np.int32)[None, :]
@@ -363,10 +326,13 @@ def _projected_pairs_sh_many(
     if n_chunks == 1:
         return _eval_chunk(U_chunks[0], w_chunks[0])
 
+    # Rematerialize each chunk under reverse mode so gradient memory stays O(chunk), not O(Q).
+    eval_chunk = jax.checkpoint(_eval_chunk)
+
     def _scan_body(carry: tuple[Array, Array], elem: tuple[Array, Array]):
         s_acc, h_acc = carry
         U_c, w_c = elem
-        ds, dh = _eval_chunk(U_c, w_c)
+        ds, dh = eval_chunk(U_c, w_c)
         return (s_acc + ds, h_acc + dh), None
 
     z0 = jnp.zeros((B,), dtype=jnp.complex128)
@@ -396,8 +362,10 @@ def _ghf_param_to_orbitals(Z: Array, U0: Array) -> Array:
     return U.astype(jnp.complex128)
 
 
-# Relative overlap-eigenvalue cut of the projected generalized eigenproblem (`solve_generalized_eigen(rtol=)`).
+# Relative overlap-eigenvalue cut of the projected generalized eigenproblem (`solve_generalized_eigen(rtol=)`),
+# and the tighter cuts tried when a step raises the energy.
 _GEP_RTOL = 1.0e-9
+_GEP_RTOL_TIGHTER = (1.0e-11, 1.0e-13)
 
 
 @lru_cache(maxsize=64)
@@ -484,8 +452,7 @@ def _build_fed_step_vg(
             H_full = H_full.at[:m_prev, m_prev].set(h_row)
             H_full = H_full.at[m_prev, :m_prev].set(h_row.conj())
             H_full = H_full.at[m_prev, m_prev].set(h_nn)
-            e0, _ = solve_generalized_eigen(H_full, S_full, rtol=_GEP_RTOL)
-            return jnp.real(e0)
+            return rayleigh_ritz_energy(H_full, S_full, rtol=_GEP_RTOL)
 
         return jax.value_and_grad(_loss)(x)
 
@@ -503,13 +470,16 @@ def greedy_fed_hubbard(
     kx: int = 0,
     ky: int = 0,
     use_space_group: bool = True,
-    n_beta: int = 6,
+    n_beta: int | None = None,
     n_alpha: int | None = None,
     n_gamma: int | None = None,
     max_opt_iter: int = 80,
     complex_orbitals: bool = False,
     chunk_size: int | None = 64,
     seed: int = 0,
+    max_redraws: int = 4,
+    fixed: Array | None = None,
+    on_step: Callable[[np.ndarray, np.ndarray, np.ndarray, np.ndarray], None] | None = None,
 ) -> dict[str, Any]:
     r"""Construct a symmetry-projected `UHF-FED` or `GHF-FED` ground state greedily (`1408.2567` Sec. II).
 
@@ -518,12 +488,27 @@ def greedy_fed_hubbard(
     fixed, and minimizes the projected Rayleigh–Ritz ground-state energy $E^{(k)}$
     via SciPy L-BFGS-B driven by cached `jax.value_and_grad`.
 
+    Quadrature sizes left as `None` take the exact values of :func:`gaussianx.quadrature.exact_su2_grid`.
+
+    A start whose projected state lies within the span of the earlier determinants, below the
+    overlap cut of the projected eigenproblem, has zero gradient, and L-BFGS-B stops there at
+    once. Such a step is redrawn from a new random start up to `max_redraws` times. A step that
+    still takes no iteration reports `0` iterations: either the earlier determinants already span
+    the projected ground state, or every start fell within their span.
+
+    `fixed` `(k, 2N, Ne)` resumes an earlier call with the same arguments: its determinants
+    replace the first `k` optimizations and the random seeds stay in step. `on_step(orbitals,
+    energies, iterations, converged)` receives the determinants, energies, L-BFGS iteration counts
+    and convergence flags after every step, e.g. to checkpoint. A step that stops at `max_opt_iter`
+    is unconverged; steps taken from `fixed` report `-1` iterations and `False`.
+
     Returns
     -------
     dict[str, Any]
         Dictionary with `orbitals` `(n_det, 2N, Ne)`, `coeffs` `(n_det,)`,
-        `energies` `(n_det,)` history, projected matrices `S_proj`, `H_proj`,
-        and projector `table`.
+        `energies` `(n_det,)` history, `iterations` and `converged` `(n_det,)` of each L-BFGS step,
+        `overlap_cut` `(n_det,)`, the relative overlap cut each energy was solved with,
+        projected matrices `S_proj`, `H_proj`, and projector `table`.
     """
     from scipy.optimize import minimize
 
@@ -532,28 +517,30 @@ def greedy_fed_hubbard(
     if ansatz not in ("uhf", "ghf"):
         raise ValueError(f"ansatz must be 'uhf' or 'ghf', got {ansatz!r}.")
 
-    na = 1 if ansatz == "uhf" else (4 if n_alpha is None else int(n_alpha))
-    ng = 1 if ansatz == "uhf" else (4 if n_gamma is None else int(n_gamma))
+    n_alpha_exact, n_beta_exact = exact_su2_grid(N, Ne, S=S, M=M)
+    nb = n_beta_exact if n_beta is None else int(n_beta)
+    na = 1 if ansatz == "uhf" else (n_alpha_exact if n_alpha is None else int(n_alpha))
+    ng = 1 if ansatz == "uhf" else (n_alpha_exact if n_gamma is None else int(n_gamma))
     if use_space_group:
         perms, perm_w = space_group_irrep(spec.Lx, spec.Ly, irrep=irrep, kx=kx, ky=ky, point_group=True)
     else:
         perms, perm_w = None, None
 
     table = build_su2_space_table(
-        N, S=S, M=M, K=M, n_beta=n_beta, n_alpha=na, n_gamma=ng, perms=perms, perm_weights=perm_w
+        N, S=S, M=M, K=M, n_beta=nb, n_alpha=na, n_gamma=ng, perms=perms, perm_weights=perm_w
     )
     weights = table["weights"]
 
     # Build tight-binding eigenbasis + staggered Neel seed for initial determinant
-    h1 = spec.hopping_matrix_np()
+    h1 = np.asarray(spec.hopping_matrix())
     h1_j = jnp.asarray(h1, dtype=jnp.complex128)
     U_val_j = jnp.asarray(float(spec.U), dtype=jnp.float64)
+    eta = PeriodicLattice.hypercube((spec.Lx, spec.Ly)).sublattice_signs()
     rng = np.random.default_rng(seed)
     k_up = int(round(0.5 * (Ne + 2 * M)))
     k_dn = Ne - k_up
 
-    def _random_seed_orbitals(step_idx: int) -> tuple[np.ndarray, ...]:
-        eta = np.array([1.0 if ((x + y) % 2 == 0) else -1.0 for x in range(spec.Lx) for y in range(spec.Ly)])
+    def _random_seed_orbitals(step_idx: int, rng: np.random.Generator = rng) -> tuple[np.ndarray, ...]:
         if ansatz == "uhf":
             stag = spec.U * (0.42 if step_idx == 0 else rng.uniform(0.20, 0.55))
             noise_dn = rng.normal(0.0, 0.15 * (1.0 + 0.5 * (step_idx > 0)), size=(N, N))
@@ -579,10 +566,14 @@ def greedy_fed_hubbard(
         _, v2 = np.linalg.eigh(h2)
         return (v2[:, :Ne],)
 
+    fixed = () if fixed is None else np.asarray(fixed, dtype=np.complex128)
     U_list: list[np.ndarray] = []
     S_prev = np.zeros((0, 0), dtype=np.complex128)
     H_prev = np.zeros((0, 0), dtype=np.complex128)
     energies: list[float] = []
+    iterations: list[int] = []
+    cuts: list[float] = []
+    converged: list[bool] = []
     coeffs_cur = np.ones((1,), dtype=np.complex128)
     seed_dtype = jnp.complex128 if complex_orbitals else jnp.float64
 
@@ -597,14 +588,7 @@ def greedy_fed_hubbard(
         S_prev_j = jnp.asarray(S_prev, dtype=jnp.complex128)
         H_prev_j = jnp.asarray(H_prev, dtype=jnp.complex128)
 
-        if ansatz == "uhf":
-            U0_a = jnp.asarray(seeds[0], dtype=seed_dtype)
-            U0_b = jnp.asarray(seeds[1], dtype=seed_dtype)
-            n_vars = (2 if complex_orbitals else 1) * (N * k_dn + N * k_up)
-        else:
-            U0_a = jnp.asarray(seeds[0], dtype=seed_dtype)
-            U0_b = jnp.zeros((1, 1), dtype=seed_dtype)
-            n_vars = (2 if complex_orbitals else 1) * (2 * N * Ne)
+        n_vars = (2 if complex_orbitals else 1) * (N * Ne if ansatz == "uhf" else 2 * N * Ne)
 
         vg_jit, vec_to_U = _build_fed_step_vg(
             N, Ne, k_dn, k_up, m_prev, ansatz, bool(complex_orbitals), chunk_size
@@ -630,20 +614,37 @@ def greedy_fed_hubbard(
             v_f = float(v)
             g_np = np.asarray(g, dtype=np.float64)
             if not np.isfinite(v_f) or not np.all(np.isfinite(g_np)):
-                return 1e6, np.zeros_like(x_np)
+                # A zero gradient here would end L-BFGS-B at once and report it as converged.
+                raise FloatingPointError(f"Determinant {step + 1}: energy {v_f} or its gradient is not finite.")
             return v_f, g_np
 
-        x0 = np.zeros(n_vars, dtype=np.float64)
-        res = minimize(
-            _scipy_fg,
-            x0,
-            method="L-BFGS-B",
-            jac=True,
-            options={"maxiter": int(max_opt_iter), "ftol": 1e-11, "gtol": 1e-7},
-        )
-        U_opt_j = vec_to_U(jnp.asarray(res.x, dtype=jnp.float64), U0_a, U0_b)
+        if step < len(fixed):
+            U_opt_j = jnp.asarray(fixed[step], dtype=jnp.complex128)
+            iterations.append(-1)
+            converged.append(False)
+        else:
+            for attempt in range(1 + max_redraws):
+                if attempt > 0:  # a separate stream, so that `fixed` keeps the main seeds in step
+                    seeds = _random_seed_orbitals(step, np.random.default_rng((seed, step, attempt)))
+                U0_a = jnp.asarray(seeds[0], dtype=seed_dtype)
+                U0_b = jnp.asarray(seeds[1], dtype=seed_dtype) if ansatz == "uhf" else jnp.zeros((1, 1), dtype=seed_dtype)
+                # Kept on SciPy: `minimizers.lbfgs` reaches comparable energies, neither consistently lower, in
+                # 1.1-1.5x the wall time (4x4, Ne = 14 and 16, one determinant, four seeds each, CPU).
+                res = minimize(
+                    _scipy_fg,
+                    np.zeros(n_vars, dtype=np.float64),
+                    method="L-BFGS-B",
+                    jac=True,
+                    options={"maxiter": int(max_opt_iter), "ftol": 1e-11, "gtol": 1e-7},
+                )
+                if res.nit > 0:
+                    break
+            U_opt_j = vec_to_U(jnp.asarray(res.x, dtype=jnp.float64), U0_a, U0_b)
+            iterations.append(int(res.nit))
+            converged.append(bool(res.success))
         U_opt = np.asarray(U_opt_j, dtype=np.complex128)
         U_opt_imgs = apply_su2_space_table(U_opt_j, table)
+        cut = _GEP_RTOL
         if m_prev == 0:
             s_all, h_all = _projected_pairs_sh_many(
                 h1_j, U_val_j, U_opt_j[None, :, :], U_opt_imgs, weights, chunk_size=chunk_size
@@ -671,17 +672,31 @@ def greedy_fed_hubbard(
             H_new[m_prev, :m_prev] = h_row_np.conj()
             H_new[m_prev, m_prev] = complex(h_nn)
             S_prev, H_prev = S_new, H_new
-            e_j, c_j = solve_generalized_eigen(jnp.asarray(H_prev), jnp.asarray(S_prev), rtol=_GEP_RTOL)
+            # Adding a determinant cannot raise the energy of the span. If the cut raises it, by dropping a
+            # direction the previous span kept, solve again with a tighter cut.
+            for cut in (_GEP_RTOL, *_GEP_RTOL_TIGHTER):
+                e_j, c_j = solve_generalized_eigen(jnp.asarray(H_prev), jnp.asarray(S_prev), rtol=cut)
+                if float(e_j) <= energies[-1] + 1e-12 * abs(energies[-1]):
+                    break
             e_step = float(e_j)
             coeffs_cur = np.asarray(c_j, dtype=np.complex128)
 
         U_list.append(U_opt)
+        cuts.append(cut)
         energies.append(e_step)
+        if on_step is not None:
+            on_step(
+                np.stack(U_list, axis=0), np.asarray(energies, dtype=np.float64), np.asarray(iterations),
+                np.asarray(converged),
+            )
 
     return {
         "orbitals": jnp.asarray(np.stack(U_list, axis=0), dtype=jnp.complex128),
         "coeffs": jnp.asarray(coeffs_cur, dtype=jnp.complex128),
         "energies": np.asarray(energies, dtype=np.float64),
+        "iterations": np.asarray(iterations),
+        "overlap_cut": np.asarray(cuts),
+        "converged": np.asarray(converged),
         "S_proj": S_prev,
         "H_proj": H_prev,
         "table": table,

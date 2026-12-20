@@ -29,10 +29,15 @@ from gaussianx.tn import (
 rh = ng.rabi_hubbard
 
 
+def _two_ions(g_khz):
+    """Two ions 5.266 um apart, driven so that the collective modes have opposite signs."""
+    return rh.rabi_hubbard_ion_chain((5.266,), 2.4422, 31.25, -27.25, rh.TWO_PI * g_khz)
+
+
 def test_exact_conditional_weyl_pullback_and_z2_projection_vs_fock_n2():
     """Exact conditional Weyl pullback and Z2 parity projection match `gaussianx.fock` to < 1e-12 on N=2."""
     with jax.enable_x64():
-        sys2 = rh.rabi_hubbard_dynamics_experiment(2, rh.TWO_PI * 5.0)
+        sys2 = _two_ions(5.0)
         rng = np.random.default_rng(77)
 
         # 1. General complex non-TRS state (displaced, squeezed, nonlocal lam_x & lam_p -> omega != 0)
@@ -63,9 +68,9 @@ def test_exact_conditional_weyl_pullback_and_z2_projection_vs_fock_n2():
         )
         U_fock = jax.scipy.linalg.expm(-1j * S_gen)
         Psi_f = U_fock @ jnp.kron(jnp.asarray(psi_s_vec), psi_b_fock)
-        _, H_fock, cuts, V_m = rh._build_rabi_hubbard_fock_operator(sys2, cutoff=20, mode_basis="local")
+        _, H_fock, cuts, V_m = rh.rabi_hubbard_fock_operator(sys2, cutoff=20, mode_basis="local")
         e_fock = float(jnp.real(fock.expect(H_fock, Psi_f)))
-        sz_f, sx_f, cxx_f, nloc_f, ncol_f, tail_f, _ = rh._fock_observables(
+        sz_f, sx_f, cxx_f, nloc_f, ncol_f, tail_f, _ = rh.rabi_hubbard_fock_observables(
             Psi_f, 2, cuts, V_m, "local", compute_corr=True
         )
         assert tail_f < 1e-13
@@ -104,7 +109,7 @@ def test_exact_conditional_weyl_pullback_and_z2_projection_vs_fock_n2():
         Psi_even = Psi_sb + P_tot @ Psi_sb
         Psi_even = Psi_even / jnp.linalg.norm(Psi_even)
         e_ev_f = float(jnp.real(fock.expect(H_fock, Psi_even)))
-        sz_ev_f, _, cxx_ev_f, nloc_ev_f, ncol_ev_f, _, _ = rh._fock_observables(
+        sz_ev_f, _, cxx_ev_f, nloc_ev_f, ncol_ev_f, _, _ = rh.rabi_hubbard_fock_observables(
             Psi_even, 2, cuts, V_m, "local", compute_corr=True
         )
         np.testing.assert_allclose(obs_ev.energy, e_ev_f, atol=1e-12)
@@ -118,8 +123,8 @@ def test_exact_conditional_weyl_pullback_and_z2_projection_vs_fock_n2():
 def test_equilibrium_ngsmps_ground_variational_bound_and_accuracy_n2_n4():
     """Equilibrium NGSMPS satisfies variational bound and tracks exact Fock on N=2 and N=4 across QPT."""
     with jax.enable_x64():
-        # N=2 calibrated QPT chain across g / g_c^mf in {0.5, 1.0, 1.8}
-        base2 = rh.rabi_hubbard_qpt_experiment(2, 0.0)
+        # N=2 ion chain across g / g_c^mf in {0.5, 1.0, 1.8}
+        base2 = rh.rabi_hubbard_ion_chain((5.262,), 2.4577, 88.0, -32.5, 0.0)
         gc2 = base2.g_c_mf
         for ratio in (0.5, 1.0, 1.8):
             sys = base2.with_g(ratio * gc2)
@@ -128,7 +133,7 @@ def test_equilibrium_ngsmps_ground_variational_bound_and_accuracy_n2_n4():
             )
             st = solve_spin_boson_ngsmps_ground(
                 sys, max_bond=16, z2_symmetric=False, multi_start=True, tol=1e-7
-            )
+            ).checked().value
             obs_ev, _ = z2_projected_observables(st, sys)
             # Variational bound (accounting for negligible Fock tail when converged)
             assert obs_ev.energy >= ex.energy - 1e-4
@@ -145,7 +150,7 @@ def test_equilibrium_ngsmps_ground_variational_bound_and_accuracy_n2_n4():
             ex = rh.exact_rabi_hubbard_fock_ground(sys, mode_basis="collective", mode_cutoffs=cuts)
             st = solve_spin_boson_ngsmps_ground(
                 sys, max_bond=16, z2_symmetric=False, multi_start=True, tol=1e-7
-            )
+            ).checked().value
             obs_ev, _ = z2_projected_observables(st, sys)
             assert obs_ev.energy >= ex.energy - 1e-3
             rel_err = abs(obs_ev.energy - ex.energy) / abs(ex.energy)
@@ -159,7 +164,7 @@ def test_realtime_td_ngsmps_n2_n4_and_n16_smoke():
     """TD-NGSMPS conserves energy/purity with negative delta_k < 0, beats HP at strong coupling, and runs N=16 cleanly."""
     with jax.enable_x64():
         # 1. N=2 strong coupling g = 2*pi*7 kHz (negative delta_0 = -29.25 kHz) vs exact Fock
-        s2 = rh.rabi_hubbard_dynamics_experiment(2, rh.TWO_PI * 7.0)
+        s2 = _two_ions(7.0)
         ex2 = rh.exact_rabi_hubbard_fock_dynamics(
             s2, t_max=0.2, n_steps=100, cutoff=10, mode_basis="local"
         )
@@ -173,7 +178,9 @@ def test_realtime_td_ngsmps_n2_n4_and_n16_smoke():
 
         # 2. N=4 strong coupling g = 2*pi*6 kHz (two negative modes delta_0, delta_1 < 0):
         #    TD-NGSMPS stays physical & tracks exact Fock while HP diverges past -1 by t = 50 us!
-        s4 = rh.rabi_hubbard_dynamics_experiment(4, rh.TWO_PI * 6.0)
+        s4 = rh.rabi_hubbard_ion_chain(
+            (6.536, 6.113, 6.536), 2.4607, 31.28, -27.28, rh.TWO_PI * 6.0
+        )
         ex4 = rh.exact_rabi_hubbard_fock_dynamics(
             s4, t_max=0.1, n_steps=50, mode_basis="collective", mode_cutoffs=(4, 16, 6, 4)
         )
@@ -190,8 +197,9 @@ def test_realtime_td_ngsmps_n2_n4_and_n16_smoke():
         assert err_td < 0.06
         assert err_td < 0.05 * err_hp
 
-        # 3. N=16 unbounded-phonon smoke test (zero phonon cutoff, 6 negative modes delta_k < 0)
-        s16 = rh.rabi_hubbard_dynamics_experiment(16, rh.TWO_PI * 6.0)
+        # 3. N=16 unbounded-phonon smoke test (zero phonon cutoff, modes of both signs)
+        s16 = rh.rabi_hubbard_ion_chain((5.6,) * 15, 2.47, 65.0, -61.0, rh.TWO_PI * 6.0)
+        assert float(s16.delta_k[0]) < 0.0 < float(s16.delta_k[-1])
         td16 = evolve_spin_boson_td_ngsmps(
             s16, t_max=0.008, n_steps=4, max_bond=16, mpo_cutoff=1e-9, boson_substeps=4
         )
@@ -202,3 +210,20 @@ def test_realtime_td_ngsmps_n2_n4_and_n16_smoke():
         assert float(jnp.max(td16.purity_defect)) < 1e-12
         # Central ions depolarize faster than strongly detuned edge ions
         assert float(td16.sigma_z[-1, 7]) < float(td16.sigma_z[-1, 0])
+
+
+def test_dicke_pullback_mpo_matches_dressed_energy():
+    """One shared mode (N_b = 1): the pullback MPO and the dressed observables give one energy."""
+    with jax.enable_x64():
+        system = ng.operator.SpinBosonSystem(
+            jnp.array([1.0, 0.8, 1.2]), jnp.array([[0.9]]), jnp.array([[0.3, -0.2, 0.5]])
+        )
+        rng = np.random.default_rng(5)
+        psi = rng.normal(size=8) + 1j * rng.normal(size=8)
+        mps = qtn.MatrixProductState.from_dense(psi / np.linalg.norm(psi), dims=[2, 2, 2])
+        DR = jnp.array([0.2, -0.1])
+        Gb = jnp.array([[1.3, 0.2], [0.2, (1 + 0.2**2) / 1.3]])
+        lx, lp = jnp.array([[0.3, -0.4, 0.1]]), jnp.array([[0.2, 0.1, -0.3]])
+        state = SpinBosonNGSMPSState(mps, DR, Gb, lx, lp, 0.0)
+        energy = mps_expect_mpo(mps, pullback_spin_hamiltonian_mpo(system, DR, Gb, lx, lp))
+        np.testing.assert_allclose(energy, spin_boson_observables(state, system).energy, atol=1e-12)

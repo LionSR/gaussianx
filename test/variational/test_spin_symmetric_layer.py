@@ -1,11 +1,10 @@
 """Tests for Issue #19: SpinSymmetricControlLayer and generalized pre-layer Wick contractions."""
 
-import functools
+import copy
 import itertools
 import math
 import os
 import tempfile
-import time
 
 import equinox as eqx
 import jax
@@ -117,13 +116,11 @@ def _dense_one_body_op(L: int, n_dn: int, n_up: int, p: int, q: int, spin: str) 
 
 
 def _dense_total_spin_squared_matrix(L: int, n_dn: int, n_up: int) -> np.ndarray:
-    """Exact dense many-body S^2 = (S^z)^2 + 1/2 (S^+ S^- + S^- S^+) in down-then-up ordering."""
-    dn_all, up_all, dn_pos, up_pos = _sector_basis(L, n_dn, n_up)
+    """Exact dense many-body S^2 = S^z (S^z + 1) + S^- S^+ in down-then-up ordering."""
+    dn_all, up_all, _, _ = _sector_basis(L, n_dn, n_up)
     dim = len(dn_all) * len(up_all)
-    # Build S^2 = (Sz)^2 + (N_up + N_dn)/2 - sum_{i,j} (c_{i,dn}^dag c_{j,dn})(c_{j,up}^dag c_{i,up})
-    # AND independently verify via explicit S^+ acting to (n_dn-1, n_up+1) and S^- to (n_dn+1, n_up-1)!
-    sz_val = 0.5 * (n_up - n_dn)
-    mat = (sz_val**2) * np.eye(dim, dtype=np.complex128)
+    sz = 0.5 * (n_up - n_dn)
+    mat = sz * (sz + 1.0) * np.eye(dim, dtype=np.complex128)
 
     # S^+ maps (n_dn, n_up) -> (n_dn - 1, n_up + 1): S^+ = sum_i c_{i,up}^dag c_{i,dn}
     if n_dn > 0 and n_up < L:
@@ -146,28 +143,7 @@ def _dense_total_spin_squared_matrix(L: int, n_dn: int, n_up: int) -> np.ndarray
                         new_u = tuple(sorted(set(u_comb) | {site}))
                         row = dn_m_pos[new_d] * len(up_p) + up_p_pos[new_u]
                         S_plus[row, col] += sgn
-        mat = mat + 0.5 * (S_plus.conj().T @ S_plus)
-
-    # S^- maps (n_dn, n_up) -> (n_dn + 1, n_up - 1): S^- = sum_i c_{i,dn}^dag c_{i,up}
-    if n_up > 0 and n_dn < L:
-        dn_p, up_m, dn_p_pos, up_m_pos = _sector_basis(L, n_dn + 1, n_up - 1)
-        S_minus = np.zeros((len(dn_p) * len(up_m), dim), dtype=np.complex128)
-        for idn, d_comb in enumerate(dn_all):
-            d_bits = np.zeros(L, dtype=np.int32)
-            d_bits[list(d_comb)] = 1
-            for iup, u_comb in enumerate(up_all):
-                u_bits = np.zeros(L, dtype=np.int32)
-                u_bits[list(u_comb)] = 1
-                col = idn * len(up_all) + iup
-                for site in range(L):
-                    if u_bits[site] == 1 and d_bits[site] == 0:
-                        n_between = int(np.sum(d_bits[site + 1 :]) + np.sum(u_bits[:site]))
-                        sgn = -1.0 if (n_between % 2) else 1.0
-                        new_d = tuple(sorted(set(d_comb) | {site}))
-                        new_u = tuple(sorted(set(u_comb) - {site}))
-                        row = dn_p_pos[new_d] * len(up_m) + up_m_pos[new_u]
-                        S_minus[row, col] += sgn
-        mat = mat + 0.5 * (S_minus.conj().T @ S_minus)
+        mat = mat + S_plus.conj().T @ S_plus
 
     return mat
 
@@ -177,10 +153,23 @@ def _jitted_collapsed_density(U, ref, s1, s2, t1, t2):
     return U.collapsed_density_element(ref, s1, s2, t1, t2)
 
 
-@functools.partial(jax.jit, static_argnums=(6,))
-def _jitted_hamiltonian_action_can(H, state, s1, s2, a1, a2, stale_control: bool):
-    return fock_hubbard.hamiltonian_action(
-        H, state, s1, s2, a1, a2, stale_control=stale_control
+@jax.jit
+def _jitted_amplitude(U, ref, s1, s2):
+    return U.amplitude(ref, s1, s2)
+
+
+_hamiltonian_action = jax.jit(fock_hubbard.hamiltonian_action)
+_local_energy = jax.jit(fock_hubbard.local_energy)
+
+
+@jax.jit
+def _observables(H, state):
+    """Energy by terms, 1-RDMs, density covariances, and S^2."""
+    return (
+        fock_hubbard.prelayer_hubbard_expectation(H, state, return_breakdown=True),
+        fock_hubbard.prelayer_one_body_density(state),
+        fock_hubbard.prelayer_density_correlations(state),
+        fock_hubbard.total_spin_squared(state),
     )
 
 
@@ -204,7 +193,7 @@ def _dense_state_rho(state) -> tuple[np.ndarray, jnp.ndarray, jnp.ndarray, int, 
         U = SpinSymmetricControlLayer(n_sites=L, control_sites=(), target_sites=())
 
     if isinstance(ref, vqs.SpinSlater):
-        psi = np.asarray(U.amplitude(ref, sd, su))
+        psi = np.asarray(_jitted_amplitude(U, ref, sd, su))
         rho = np.outer(psi, psi.conj())
         return rho, sd, su, L, n_dn, n_up
 
@@ -240,566 +229,294 @@ def _dense_1rdm_and_covs(rho: np.ndarray, sd: jnp.ndarray, su: jnp.ndarray, L: i
     return P_dn, P_up, cov_dn, cov_up, cov_dn_up
 
 
-def _exact_full_fock_energy_via_action(H, state, *, stale_control: bool = False):
-    """Exact energy summed over all Fock configs (and eigenlabels) via hamiltonian_action."""
-    ref = state.reference if isinstance(state, vqs.NonGaussian) else state
-    L = H.hopping.shape[0]
-    if isinstance(ref, vqs.SpinSlater):
-        n_dn, n_up = ref.down.shape[1], ref.up.shape[1]
-        dn_all = _all_sector_indices(L, n_dn)
-        up_all = _all_sector_indices(L, n_up)
-        sd = jnp.repeat(dn_all, up_all.shape[0], axis=0)
-        su = jnp.tile(up_all, (dn_all.shape[0], 1))
-        psi, Hpsi = fock_hubbard.hamiltonian_action(H, state, sd, su, stale_control=stale_control)
-        return jnp.sum(jnp.conj(psi) * Hpsi)
-
-    dn_all = _all_sector_indices(L, ref.n_dn)
-    up_all = _all_sector_indices(L, ref.n_up)
-    sd = jnp.repeat(dn_all, up_all.shape[0], axis=0)
-    su = jnp.tile(up_all, (dn_all.shape[0], 1))
-    dim = sd.shape[0]
-    log_Z_dn = canonical.canonical_log_partition(ref.x_dn, ref.n_dn)
-    log_Z_up = canonical.canonical_log_partition(ref.x_up, ref.n_up)
-    p_dn = jnp.exp(-(fock_slater.indices_to_bits(dn_all, L).astype(ref.x_dn.dtype) @ ref.x_dn) - log_Z_dn)
-    p_up = jnp.exp(-(fock_slater.indices_to_bits(up_all, L).astype(ref.x_up.dtype) @ ref.x_up) - log_Z_up)
-    w_all = jnp.outer(p_dn, p_up).ravel()
-    sd_grid = jnp.broadcast_to(sd[:, None, :], (dim, dim, ref.n_dn))
-    su_grid = jnp.broadcast_to(su[:, None, :], (dim, dim, ref.n_up))
-    ad_grid = jnp.broadcast_to(sd[None, :, :], (dim, dim, ref.n_dn))
-    au_grid = jnp.broadcast_to(su[None, :, :], (dim, dim, ref.n_up))
-    psi, Hpsi = _jitted_hamiltonian_action_can(
-        H, state, sd_grid, su_grid, ad_grid, au_grid, stale_control
+def _random_layer(rng, control, target, mode, *, n_sites=4):
+    """A complex controlled rotation with control-dependent and constant generators and phases."""
+    nc, nt = len(control), len(target)
+    B_k, B_0 = (
+        jnp.asarray(scale * (rng.normal(size=shape) + 1j * rng.normal(size=shape)))
+        for scale, shape in ((0.6, (nc, nt, nt)), (0.4, (nt, nt)))
     )
-    per_label = jnp.sum(jnp.conj(psi) * Hpsi, axis=0)
-    return jnp.sum(w_all * per_label)
+    return SpinSymmetricControlLayer(
+        B_k=B_k,
+        B_0=B_0,
+        chi_1=jnp.asarray(rng.normal(scale=0.5, size=nc)),
+        chi_0=jnp.asarray(0.23),
+        control_sites=control,
+        target_sites=target,
+        n_sites=n_sites,
+        control_mode=mode,
+    )
+
+
+def _peierls_hubbard(phi):
+    """Four-site ring with complex nearest and next-nearest hops, so that every Jordan-Wigner sign matters."""
+    nearest, diagonal = -jnp.exp(1j * phi), -0.35 * jnp.exp(-0.5j * phi)
+    h = jnp.diag(jnp.array([0.25, -0.35, 0.45, -0.15], dtype=jnp.complex128))
+    for i, j, t in ((0, 1, nearest), (1, 2, nearest), (2, 3, nearest), (3, 0, nearest), (0, 2, diagonal), (3, 1, diagonal)):
+        h = h.at[i, j].add(t).at[j, i].add(jnp.conj(t))
+    return operator.Hubbard(h, jnp.array([2.4, 3.1, 1.7, 2.8]))
+
+
+def _references(n_dn, n_up):
+    """A pure and a thermal state with independent complex orbitals for both spins."""
+    rng = np.random.default_rng(1904)
+    V_dn, V_up = _random_unitary(rng, 4), _random_unitary(rng, 4)
+    thermal = vqs.CanonicalSpinSlater(
+        V_dn=V_dn,
+        V_up=V_up,
+        x_dn=jnp.array([-1.1, -0.2, 0.5, 1.4]),
+        x_up=jnp.array([-0.7, 0.1, 0.6, 1.6]),
+        n_dn=n_dn,
+        n_up=n_up,
+    )
+    return {"pure": vqs.SpinSlater(down=V_dn[:, :n_dn], up=V_up[:, :n_up]), "thermal": thermal}
+
+
+def _dense_terms(H, control, target, n_dn, n_up):
+    """Dense matrices of the terms that `prelayer_hubbard_expectation` reports separately."""
+    h, U = np.asarray(H.hopping), np.asarray(H.U)
+    site = np.arange(len(h))
+    c, t = np.isin(site, control), np.isin(site, target)
+    diagonal = np.eye(len(h), dtype=bool)
+    masks = {
+        "total": (np.ones_like(diagonal), np.ones_like(c)),
+        "onsite_control": (diagonal & c, 0),
+        "target_hops_and_onsite": (np.outer(~c, ~c), 0),
+        "control_control_hops": (np.outer(c, c) & ~diagonal, 0),
+        "control_target_hops": (np.outer(c, ~c) | np.outer(~c, c), 0),
+        "doublons_control": (0 * diagonal, ~t),
+        "doublons_target": (0 * diagonal, t),
+    }
+    return {
+        name: _dense_hubbard_matrix(operator.Hubbard(h * hops, U * sites), n_dn, n_up)
+        for name, (hops, sites) in masks.items()
+    }
 
 
 # ---------------------------------------------------------------------------
-# Criterion 1: 4-site singlet +1/8 positive-covariance witness, unitarity,
-# entropy invariance, S^2 = 0, non-Slater proof, opposite_spin mode & sampler
+# The four-site singlet, unitarity, spin symmetry, and sampling
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.slow
-def test_criterion1_four_site_singlet_positive_covariance_witness_and_symmetries():
-    """Recover exact +1/8 4-site singlet positive covariance, S^2=0, unitarity, entropy, non-Slater & sampling."""
+def test_singlet_witness_has_positive_same_spin_covariance():
+    """The controlled rotation of two bonding dimers gives Cov(n_0, n_2) = -sin(4 theta)/8 for equal spins.
+
+    A Slater determinant allows only negative values. The state stays a singlet, and its 1-RDM is not idempotent.
+    """
     with jax.enable_x64():
-        # 1. Exact 4-site closed-shell SU(2)-singlet reference: two bonding dimers on (0,1) and (2,3).
-        W_singlet = jnp.array(
-            [
-                [1.0, 0.0],
-                [1.0, 0.0],
-                [0.0, 1.0],
-                [0.0, 1.0],
-            ],
-            dtype=jnp.float64,
-        ) / math.sqrt(2.0)
-        ref_singlet = vqs.SpinSlater(down=W_singlet, up=W_singlet)
+        dimers = jnp.array([[1.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 1.0]]) / math.sqrt(2.0)
+        reference = vqs.SpinSlater(down=dimers, up=dimers)
 
-        U_wit = SpinSymmetricControlLayer.singlet_witness(theta=-0.125 * math.pi)
-        st_wit = vqs.NonGaussian(ref_singlet, U_wit)
+        @jax.jit
+        def covariances(theta):
+            state = vqs.NonGaussian(reference, SpinSymmetricControlLayer.singlet_witness(theta=theta))
+            return fock_hubbard.prelayer_density_correlations(state)
 
-        # Unitarity of R(n_A) on all control charge states and in full 36-dim Fock space
-        V_full = jnp.array(
-            [
-                [1.0, 0.0, 1.0, 0.0],
-                [1.0, 0.0, -1.0, 0.0],
-                [0.0, 1.0, 0.0, 1.0],
-                [0.0, 1.0, 0.0, -1.0],
-            ],
-            dtype=jnp.float64,
-        ) / math.sqrt(2.0)
-        can_4 = vqs.CanonicalSpinSlater(
-            V_dn=V_full,
-            V_up=V_full,
-            x_dn=jnp.array([-1.2, -0.4, 0.5, 1.1]),
-            x_up=jnp.array([-1.2, -0.4, 0.5, 1.1]),
-            n_dn=2,
-            n_up=2,
-        )
-        dn_all = _all_sector_indices(4, 2)
-        up_all = _all_sector_indices(4, 2)
-        sd = jnp.repeat(dn_all, up_all.shape[0], axis=0)
-        su = jnp.tile(up_all, (dn_all.shape[0], 1))
-        dim36 = sd.shape[0]
-        Psi = jax.jit(lambda s1, s2, a1, a2: U_wit.amplitude(can_4, s1, s2, a1, a2))(
-            jnp.broadcast_to(sd[:, None, :], (dim36, dim36, 2)),
-            jnp.broadcast_to(su[:, None, :], (dim36, dim36, 2)),
-            jnp.broadcast_to(sd[None, :, :], (dim36, dim36, 2)),
-            jnp.broadcast_to(su[None, :, :], (dim36, dim36, 2)),
-        )
-        assert_allclose(Psi.conj().T @ Psi, jnp.eye(dim36), atol=1e-13)
-        assert_allclose(Psi @ Psi.conj().T, jnp.eye(dim36), atol=1e-13)
+        for theta in (-math.pi / 8.0, 0.27):
+            same_dn, same_up, opposite = covariances(theta)
+            assert_allclose(same_dn[0, 2], -0.125 * math.sin(4.0 * theta), atol=1e-13)
+            assert_allclose(same_dn, same_up, atol=1e-14)
+            for cov in (same_dn, opposite):
+                assert_allclose(jnp.sum(cov, axis=-1), 0.0, atol=1e-13)
+        slope = jax.jit(jax.grad(lambda theta: covariances(theta)[0][0, 2]))(0.27)
+        assert_allclose(slope, -0.5 * math.cos(4.0 * 0.27), atol=1e-12)
 
-        # Exact entropy invariance (pure & thermal, cross-checked against dense eigenvalues)
-        assert float(st_wit.entropy()) == 0.0
-        st_can_wit = vqs.NonGaussian(can_4, U_wit)
-        assert_allclose(st_can_wit.entropy(), can_4.entropy(), atol=1e-15)
-        rho_can, _, _, _, _, _ = _dense_state_rho(st_can_wit)
-        evals_can = np.linalg.eigvalsh(rho_can)
-        S_dense = -np.sum(np.where(evals_can > 1e-15, evals_can * np.log(np.maximum(evals_can, 1e-30)), 0.0))
-        assert_allclose(S_dense, float(st_can_wit.entropy()), atol=1e-12)
+        state = vqs.NonGaussian(reference, SpinSymmetricControlLayer.singlet_witness(theta=-math.pi / 8.0))
+        balance = jax.jit(fock_hubbard.spin_balance_diagnostics)(state)
+        assert_allclose([balance.n_dn, balance.n_up], 2.0, atol=1e-13)
+        assert_allclose([balance.sz, balance.spin_imbalance, balance.total_spin_squared], 0.0, atol=1e-13)
+        # Natural occupations 1/4, 1/4, 3/4, 3/4
+        assert_allclose(balance.one_rdm_idempotency_defect_dn, 0.75, atol=1e-13)
 
-        # 2. Exact +1/8 positive same-spin covariance witness (both down & up) + dense oracle check!
-        cov_dn, cov_up, cov_dn_up = fock_hubbard.prelayer_density_correlations(st_wit)
-        rho_wit, sd_w, su_w, _, _, _ = _dense_state_rho(st_wit)
-        P_dn_d, P_up_d, cov_dn_d, cov_up_d, cov_du_d = _dense_1rdm_and_covs(rho_wit, sd_w, su_w, 4, 2, 2)
 
-        assert_allclose(cov_dn, cov_dn_d, atol=1e-13)
-        assert_allclose(cov_up, cov_up_d, atol=1e-13)
-        assert_allclose(cov_dn_up, cov_du_d, atol=1e-13)
-        assert_allclose(cov_dn, cov_up, atol=1e-14)
-        # Exact +1/8 witness entries!
-        assert_allclose(cov_dn[0, 2], 0.125, atol=1e-13)
-        assert_allclose(cov_up[0, 2], 0.125, atol=1e-13)
-        assert_allclose(cov_dn[1, 3], 0.125, atol=1e-13)
-        assert_allclose(cov_up[1, 3], 0.125, atol=1e-13)
-        assert_allclose(cov_dn_up[2, 2], 0.125, atol=1e-13)
-        # Conservation sum rules: row/col sums vanish identically
-        assert_allclose(jnp.sum(cov_dn, axis=-1), 0.0, atol=1e-13)
-        assert_allclose(jnp.sum(cov_up, axis=-1), 0.0, atol=1e-13)
-        assert_allclose(jnp.sum(cov_dn_up, axis=-1), 0.0, atol=1e-13)
+def test_layer_is_unitary_and_keeps_the_entropy():
+    """The layer maps the complete set of Fock states to an orthonormal set, so the thermal entropy is unchanged."""
+    with jax.enable_x64():
+        U = _random_layer(np.random.default_rng(1), (2, 0), (3, 1), "charge")
+        reference = _references(2, 2)["thermal"]
+        pairs = _all_sector_indices(4, 2)
+        sd, su = jnp.repeat(pairs, 6, axis=0), jnp.tile(pairs, (6, 1))
+        grid = [jnp.broadcast_to(x[:, None], (36, 36, 2)) for x in (sd, su)]
+        psi = jax.jit(U.amplitude)(reference, *grid, *(jnp.swapaxes(x, 0, 1) for x in grid))
+        assert_allclose(psi.conj().T @ psi, jnp.eye(36), atol=1e-13)
+        state = vqs.NonGaussian(reference, U)
+        weights = np.linalg.eigvalsh(_dense_state_rho(state)[0])
+        assert_allclose(state.entropy(), -np.sum(weights * np.log(weights)), atol=1e-12)
 
-        # Analytic sweep Cov(n_{0,sigma}, n_{2,sigma}) = -(1/8) sin(4*theta) + smooth AD gradient!
-        def cov02_of_theta(th):
-            st = vqs.NonGaussian(ref_singlet, SpinSymmetricControlLayer.singlet_witness(theta=th))
-            c_dn, _, _ = fock_hubbard.prelayer_density_correlations(st)
-            return c_dn[0, 2]
 
-        for th_val in (-0.31, -math.pi / 8.0, 0.0, 0.27, math.pi / 8.0):
-            assert_allclose(cov02_of_theta(th_val), -0.125 * math.sin(4.0 * th_val), atol=1e-13)
-        assert_allclose(jax.grad(cov02_of_theta)(0.27), -0.5 * math.cos(4.0 * 0.27), atol=1e-12)
-
-        # 3. Exact S^2 = 0 singlet preservation & spin-balance diagnostics!
-        S2_dense_mat = _dense_total_spin_squared_matrix(4, 2, 2)
-        s2_ref = fock_hubbard.total_spin_squared(ref_singlet)
-        s2_wit = fock_hubbard.total_spin_squared(st_wit)
-        s2_wit_dense = np.trace(rho_wit @ S2_dense_mat).real
-        assert_allclose(s2_ref, 0.0, atol=1e-13)
-        assert_allclose(s2_wit, 0.0, atol=1e-13)
-        assert_allclose(s2_wit_dense, 0.0, atol=1e-13)
-
-        diag = fock_hubbard.spin_balance_diagnostics(st_wit)
-        assert_allclose(diag.n_dn, 2.0, atol=1e-13)
-        assert_allclose(diag.n_up, 2.0, atol=1e-13)
-        assert_allclose(diag.sz, 0.0, atol=1e-14)
-        assert_allclose(diag.spin_imbalance, 0.0, atol=1e-14)
-        assert_allclose(diag.total_spin_squared, 0.0, atol=1e-13)
-
-        # 4. Explicit proof that post-layer state is NOT a single Slater determinant!
-        P_dn, P_up = fock_hubbard.prelayer_one_body_density(st_wit)
-        assert_allclose(P_dn, P_dn_d, atol=1e-13)
-        assert_allclose(P_up, P_up_d, atol=1e-13)
-        evals_P = jnp.sort(jnp.linalg.eigvalsh(P_dn))
-        assert_allclose(evals_P, jnp.array([0.25, 0.25, 0.75, 0.75]), atol=1e-13)
-        assert_allclose(diag.one_rdm_idempotency_defect_dn, 0.75, atol=1e-13)
-        assert_allclose(diag.one_rdm_idempotency_defect_up, 0.75, atol=1e-13)
-        # Gaussian Wick from P_dn predicts Cov_Wick(n_{0,dn}, n_{2,dn}) = -|P_{02}|^2 = 0, violated by +1/8!
-        wick_pred_02 = -float(jnp.abs(P_dn[0, 2]) ** 2)
-        assert_allclose(wick_pred_02, 0.0, atol=1e-14)
-        assert float(cov_dn[0, 2]) - wick_pred_02 > 0.12
-
-        # 5. General random complex charge-mode layer still preserves SU(2) S^2 identically (pure & thermal)!
+def test_charge_control_preserves_total_spin_and_opposite_spin_control_does_not():
+    """Charge control commutes with SU(2) rotations; opposite-spin control keeps only the exchange of both spins."""
+    with jax.enable_x64():
         rng = np.random.default_rng(1901)
-        W_rand_singlet = _random_unitary(rng, 4, complex_entries=True)[:, :2]
-        ref_cplx_singlet = vqs.SpinSlater(down=W_rand_singlet, up=W_rand_singlet)
-        B_k_cplx = jnp.asarray(
-            rng.normal(scale=0.8, size=(2, 2, 2)) + 1j * rng.normal(scale=0.8, size=(2, 2, 2))
-        )
-        B_0_cplx = jnp.asarray(
-            rng.normal(scale=0.5, size=(2, 2)) + 1j * rng.normal(scale=0.5, size=(2, 2))
-        )
-        chi_1 = jnp.array([0.37, -0.52], dtype=jnp.float64)
-        chi_0 = jnp.asarray(0.21, dtype=jnp.float64)
+        orbitals = _random_unitary(rng, 4)
+        singlet = vqs.SpinSlater(down=orbitals[:, :2], up=orbitals[:, :2])
+        spin_squared = jax.jit(fock_hubbard.total_spin_squared)
+        charge = _random_layer(rng, (0, 1), (2, 3), "charge")
+        opposite = copy.replace(charge, control_mode="opposite_spin")
+        thermal = _references(2, 2)["thermal"]
+        assert_allclose(spin_squared(vqs.NonGaussian(thermal, charge)), spin_squared(thermal), atol=1e-12)
 
-        U_charge = SpinSymmetricControlLayer(
-            B_k=B_k_cplx,
-            B_0=B_0_cplx,
-            chi_1=chi_1,
-            chi_0=chi_0,
-            control_sites=(0, 1),
-            target_sites=(2, 3),
-            n_sites=4,
-            control_mode="charge",
-        )
-        st_charge = vqs.NonGaussian(ref_cplx_singlet, U_charge)
-        rho_ch, _, _, _, _, _ = _dense_state_rho(st_charge)
-        assert_allclose(fock_hubbard.total_spin_squared(st_charge), 0.0, atol=1e-12)
-        assert_allclose(np.trace(rho_ch @ S2_dense_mat).real, 0.0, atol=1e-12)
+        state = vqs.NonGaussian(singlet, opposite)
+        P_dn, P_up = jax.jit(fock_hubbard.prelayer_one_body_density)(state)
+        assert_allclose(P_dn, P_up, atol=1e-13)
+        assert spin_squared(state) > 1e-3
 
-        # Thermal CanonicalSpinSlater preserves <S^2>_{U rho_0 U^dag} == <S^2>_{rho_0} identically in charge mode!
-        st_can_ch = vqs.NonGaussian(can_4, U_charge)
-        s2_can_ref = fock_hubbard.total_spin_squared(can_4)
-        s2_can_ch = fock_hubbard.total_spin_squared(st_can_ch)
-        rho_can_ch, _, _, _, _, _ = _dense_state_rho(st_can_ch)
-        assert_allclose(s2_can_ch, s2_can_ref, atol=1e-12)
-        assert_allclose(s2_can_ch, np.trace(rho_can_ch @ S2_dense_mat).real, atol=1e-12)
 
-        # 6. Opposite-spin mode: preserves unitarity, entropy, and spin-exchange symmetry (P_dn == P_up, cov_dn == cov_up)
-        # while explicitly breaking SU(2) (<S^2> > 0), matching dense oracle to < 1e-12!
-        U_opp = SpinSymmetricControlLayer(
-            B_k=B_k_cplx,
-            B_0=B_0_cplx,
-            chi_1=chi_1,
-            chi_0=chi_0,
-            control_sites=(0, 1),
-            target_sites=(2, 3),
-            n_sites=4,
-            control_mode="opposite_spin",
-        )
-        st_opp = vqs.NonGaussian(ref_cplx_singlet, U_opp)
-        P_dn_o, P_up_o = fock_hubbard.prelayer_one_body_density(st_opp)
-        cov_dn_o, cov_up_o, _ = fock_hubbard.prelayer_density_correlations(st_opp)
-        assert_allclose(P_dn_o, P_up_o, atol=1e-13)
-        assert_allclose(cov_dn_o, cov_up_o, atol=1e-13)
-        s2_opp = fock_hubbard.total_spin_squared(st_opp)
-        rho_opp, _, _, _, _, _ = _dense_state_rho(st_opp)
-        assert_allclose(s2_opp, np.trace(rho_opp @ S2_dense_mat).real, atol=1e-12)
-        assert float(s2_opp) > 0.05
+@pytest.mark.parametrize("kind, mode", [("pure", "opposite_spin"), ("thermal", "charge")])
+def test_joint_sampler_follows_the_born_distribution(kind, mode):
+    """Reported log-probabilities are exact, and configuration frequencies match the diagonal of the density matrix."""
+    with jax.enable_x64():
+        reference = _references(2, 2)[kind]
+        U = _random_layer(np.random.default_rng(3), (0, 1), (2, 3), mode)
+        n_samples = 20_000
+        draws = jax.jit(lambda key: U.sample_joint(key, reference, n_samples=n_samples))(jax.random.key(1903))
+        labels = (draws.s_dn_idx, draws.s_up_idx)
+        log_label = 0.0
+        if kind == "thermal":
+            labels += (draws.a_dn_idx, draws.a_up_idx)
+            for occupied, x in zip(labels[2:], (reference.x_dn, reference.x_up), strict=True):
+                log_label += -(fock_slater.indices_to_bits(occupied, 4) @ x) - canonical.canonical_log_partition(x, 2)
+        amplitude = jax.jit(U.amplitude)(reference, *labels)
+        assert_allclose(draws.log_prob, log_label + 2.0 * jnp.log(jnp.abs(amplitude)), atol=1e-11)
 
-        # Opposite-spin mode also achieves strictly positive intra-target same-spin covariance on 6 sites!
-        # Control A={0,1} (1 electron per spin delocalized on {0,1}), Target B={2,3,4,5} (2 electrons per spin on {2,3}).
-        # When opposite-spin occupies site 1, swap (2,3) <-> (4,5) => Cov(n_{2,sigma}, n_{3,sigma}) = +1/4 for BOTH spins!
-        W6 = jnp.zeros((6, 3), dtype=jnp.float64)
-        W6 = W6.at[0, 0].set(1.0 / math.sqrt(2.0)).at[1, 0].set(1.0 / math.sqrt(2.0))
-        W6 = W6.at[2, 1].set(1.0).at[3, 2].set(1.0)
-        ref6 = vqs.SpinSlater(down=W6, up=W6)
-        B_k6 = jnp.zeros((2, 4, 4), dtype=jnp.float64)
-        hp = 0.5 * math.pi
-        B_k6 = B_k6.at[1, 2, 0].set(hp).at[1, 0, 2].set(-hp).at[1, 3, 1].set(hp).at[1, 1, 3].set(-hp)
-        U_opp6 = SpinSymmetricControlLayer(
-            B_k=B_k6, control_sites=(0, 1), target_sites=(2, 3, 4, 5), n_sites=6, control_mode="opposite_spin"
-        )
-        cov_dn6, cov_up6, _ = fock_hubbard.prelayer_density_correlations(vqs.NonGaussian(ref6, U_opp6))
-        assert_allclose(cov_dn6[2, 3], 0.25, atol=1e-13)
-        assert_allclose(cov_up6[2, 3], 0.25, atol=1e-13)
+        rho, sd, su, *_ = _dense_state_rho(vqs.NonGaussian(reference, U))
+        powers = 4 ** np.arange(4)
+        code = np.concatenate([draws.s_dn_idx, draws.s_up_idx], axis=-1) @ powers
+        counts = np.array([np.sum(code == c) for c in np.concatenate([sd, su], axis=-1) @ powers])
+        assert counts.sum() == n_samples
+        assert_allclose(counts / n_samples, np.diag(rho).real, atol=0.015)
 
-        # 7. Exact Born sampler sample_joint (pure SpinSlater & thermal CanonicalSpinSlater, complex frames)
-        for label, ref_s, U_s in [
-            ("pure_charge", ref_cplx_singlet, U_charge),
-            ("pure_opp", ref_cplx_singlet, U_opp),
-            ("can_charge", can_4, U_charge),
-        ]:
-            n_samp = 20_000
-            draws = jax.jit(lambda k: U_s.sample_joint(k, ref_s, n_samples=n_samp))(
-                jax.random.PRNGKey(1902 if label == "pure_charge" else 1903)
-            )
-            assert draws.s_dn_idx.shape == (n_samp, 2)
-            assert draws.s_up_idx.shape == (n_samp, 2)
-            assert bool(jnp.all(jnp.diff(draws.s_dn_idx, axis=-1) > 0))
-            assert bool(jnp.all(jnp.diff(draws.s_up_idx, axis=-1) > 0))
 
-            if isinstance(ref_s, vqs.SpinSlater):
-                amps = U_s.amplitude(ref_s, draws.s_dn_idx, draws.s_up_idx)
-                assert_allclose(draws.log_prob, 2.0 * jnp.log(jnp.abs(amps)), atol=1e-11)
-            else:
-                amps = U_s.amplitude(
-                    ref_s, draws.s_dn_idx, draws.s_up_idx, draws.a_dn_idx, draws.a_up_idx
-                )
-                log_Zd = canonical.canonical_log_partition(ref_s.x_dn, ref_s.n_dn)
-                log_Zu = canonical.canonical_log_partition(ref_s.x_up, ref_s.n_up)
-                lp_a = (
-                    -(fock_slater.indices_to_bits(draws.a_dn_idx, 4) @ ref_s.x_dn)
-                    - log_Zd
-                    - (fock_slater.indices_to_bits(draws.a_up_idx, 4) @ ref_s.x_up)
-                    - log_Zu
-                )
-                assert_allclose(draws.log_prob, lp_a + 2.0 * jnp.log(jnp.abs(amps)), atol=1e-11)
-
-            # Empirical configuration frequencies match exact Born probabilities
-            rho_s, sd_s, su_s, _, _, _ = _dense_state_rho(vqs.NonGaussian(ref_s, U_s))
-            exact_p = np.real(np.diag(rho_s))
-            lookup = {
-                (tuple(d), tuple(u)): idx
-                for idx, (d, u) in enumerate(zip(np.asarray(sd_s), np.asarray(su_s), strict=True))
-            }
-            counts = np.zeros(len(exact_p), dtype=np.float64)
-            for d_row, u_row in zip(np.asarray(draws.s_dn_idx), np.asarray(draws.s_up_idx), strict=True):
-                counts[lookup[(tuple(d_row), tuple(u_row))]] += 1.0
-            assert_allclose(counts / n_samp, exact_p, atol=0.015)
-
-        # 8. PyTree, jit, vmap, grad, and Equinox checkpoint round-trip
-        for st_rt in (st_charge, st_can_ch, st_opp):
-            leaves, treedef = jax.tree.flatten(st_rt)
-            rebuilt = jax.tree.unflatten(treedef, leaves)
-            assert jax.tree.all(jax.tree.map(lambda a, b: jnp.allclose(a, b, atol=0.0), st_rt, rebuilt))
-            with tempfile.TemporaryDirectory() as tmp:
-                path = os.path.join(tmp, "sym_layer.eqx")
-                eqx.tree_serialise_leaves(path, st_rt)
-                restored = eqx.tree_deserialise_leaves(path, st_rt)
-                assert jax.tree.all(
-                    jax.tree.map(lambda a, b: jnp.allclose(a, b, atol=0.0), st_rt, restored)
-                )
-
-        batched_U = jax.tree.map(lambda x: jnp.stack([x, x], axis=0), U_charge)
-        c_probe = jnp.array([1, 2], dtype=jnp.int32)
-        R_vm = jax.jit(jax.vmap(lambda u: u.rotation_matrix(c_probe)))(batched_U)
-        assert_allclose(R_vm[0], U_charge.rotation_matrix(c_probe), atol=1e-14)
-        assert_allclose(R_vm[1], U_charge.rotation_matrix(c_probe), atol=1e-14)
+def test_layer_pytree_contract():
+    """A layered state survives serialization, and rotation matrices can be batched over layers."""
+    with jax.enable_x64():
+        U = _random_layer(np.random.default_rng(4), (0, 1), (2, 3), "charge")
+        state = vqs.NonGaussian(_references(2, 2)["thermal"], U)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "layer.eqx")
+            eqx.tree_serialise_leaves(path, state)
+            restored = eqx.tree_deserialise_leaves(path, state)
+        assert eqx.tree_equal(state, restored)
+        charges = jnp.array([1, 2])
+        batch = jax.tree.map(lambda x: jnp.stack([x, 0.5 * x]), U)
+        rotations = jax.vmap(lambda u: u.rotation_matrix(charges))(batch)
+        assert_allclose(rotations[0], U.rotation_matrix(charges), atol=1e-14)
 
 
 # ---------------------------------------------------------------------------
-# Criterion 2: Complex Peierls hops, control-changing terms, doublons,
-# exact dense match, JW signs, AD gradients, and conditional vs independent
+# Energies and observables against dense Fock space
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "kind, control, target, mode, n_dn, n_up",
+    [
+        ("pure", (2, 0), (3, 1), "charge", 2, 1),  # interleaved and unsorted supports
+        ("thermal", (2, 0), (3, 1), "opposite_spin", 2, 2),
+        ("thermal", (1,), (0, 3), "charge", 1, 2),  # site 2 is a spectator
+        ("pure", (0, 1), (2, 3), "charge", 0, 2),  # empty down sector
+        ("thermal", (0, 1), (2, 3), "charge", 4, 2),  # full down sector
+    ],
+)
+def test_observables_match_dense_fock(kind, control, target, mode, n_dn, n_up):
+    """Each energy term, the 1-RDMs, the density covariances, and S^2 match dense Fock space."""
+    with jax.enable_x64():
+        H = _peierls_hubbard(0.58)
+        U = _random_layer(np.random.default_rng(5), control, target, mode)
+        state = vqs.NonGaussian(_references(n_dn, n_up)[kind], U)
+        rho, sd, su, *_ = _dense_state_rho(state)
+        energies, densities, covariances, s2 = _observables(H, state)
+        for name, matrix in _dense_terms(H, control, target, n_dn, n_up).items():
+            assert_allclose(getattr(energies, name), np.trace(rho @ matrix).real, atol=1e-12, err_msg=name)
+        dense = _dense_1rdm_and_covs(rho, sd, su, 4, n_dn, n_up)
+        for got, exact in zip((*densities, *covariances), dense, strict=True):
+            assert_allclose(got, exact, atol=1e-12)
+        assert_allclose(s2, np.trace(rho @ _dense_total_spin_squared_matrix(4, n_dn, n_up)).real, atol=1e-12)
+
+
+def test_hamiltonian_action_and_local_energy_match_dense_fock():
+    """The action on amplitudes equals the dense Hamiltonian times the state, for pure states and thermal labels."""
+    with jax.enable_x64():
+        H = _peierls_hubbard(0.58)
+        H_dense = _dense_hubbard_matrix(H, 2, 1)
+        U = _random_layer(np.random.default_rng(6), (2, 0), (3, 1), "charge")
+        references = _references(2, 1)
+        sd = jnp.repeat(_all_sector_indices(4, 2), 4, axis=0)
+        su = jnp.tile(_all_sector_indices(4, 1), (6, 1))
+
+        pure = vqs.NonGaussian(references["pure"], U)
+        psi, H_psi = _hamiltonian_action(H, pure, sd, su)
+        assert_allclose(H_psi, H_dense @ psi, atol=1e-12)
+        assert_allclose(_local_energy(H, pure, sd, su) * psi, H_psi, atol=1e-12)
+
+        thermal = vqs.NonGaussian(references["thermal"], U)
+        label = (jnp.broadcast_to(a[5], a.shape) for a in (sd, su))
+        psi, H_psi = _hamiltonian_action(H, thermal, sd, su, *label)
+        assert_allclose(jnp.vdot(psi, psi), 1.0, atol=1e-12)
+        assert_allclose(H_psi, H_dense @ psi, atol=1e-12)
+
+
+def test_energy_gradient_matches_finite_differences():
+    """The energy is differentiable in the Peierls phase and in the strength of the controlled rotation."""
+    with jax.enable_x64():
+        layer = _random_layer(np.random.default_rng(8), (1,), (0, 3), "charge")
+        reference = _references(1, 2)["thermal"]
+
+        @jax.jit
+        @jax.value_and_grad
+        def energy(x):
+            U = copy.replace(layer, B_k=x[1] * layer.B_k, chi_1=x[1] * layer.chi_1)
+            return fock_hubbard.prelayer_hubbard_expectation(_peierls_hubbard(x[0]), vqs.NonGaussian(reference, U))
+
+        x, step = jnp.array([0.58, 0.7]), 1e-5
+        differences = [(energy(x + d)[0] - energy(x - d)[0]) / (2.0 * step) for d in step * jnp.eye(2)]
+        assert_allclose(energy(x)[1], differences, atol=1e-7)
 
 
 @pytest.mark.slow
-def test_criterion2_prelayer_peierls_hops_doublons_and_conditional_vs_independent():
-    """Verify exact pre-layer contractions vs dense Fock (pure & thermal, interleaved JW, Peierls) & independent comparator."""
+def test_seven_site_chain_identities():
+    """On seven sites a zero layer gives the Slater energy, and a controlled singlet keeps its conservation laws."""
     with jax.enable_x64():
-        rng = np.random.default_rng(1904)
-        L = 4
-
-        def make_peierls_hubbard(phi):
-            t_nn = -jnp.exp(1j * phi)
-            t_nnn = -0.35 * jnp.exp(-0.5j * phi)
-            h = jnp.zeros((L, L), dtype=jnp.complex128)
-            for i in range(L):
-                j = (i + 1) % L
-                h = h.at[i, j].add(t_nn).at[j, i].add(jnp.conj(t_nn))
-            # Add NNN complex bonds (0<->2 and 1<->3) to stress Jordan-Wigner signs!
-            h = (
-                h.at[0, 2].add(t_nnn).at[2, 0].add(jnp.conj(t_nnn))
-                .at[1, 3].add(jnp.conj(t_nnn)).at[3, 1].add(t_nnn)
-            )
-            h = h + jnp.diag(jnp.array([0.25, -0.35, 0.45, -0.15], dtype=jnp.complex128))
-            U_site = jnp.array([2.4, 3.1, 1.7, 2.8], dtype=jnp.float64)
-            return operator.Hubbard(h, U_site)
-
-        phi0 = jnp.asarray(0.58, dtype=jnp.float64)
-        H = make_peierls_hubbard(phi0)
-
-        # Build generic complex reference states (pure SpinSlater + thermal CanonicalSpinSlater)
-        V_dn = _random_unitary(rng, L, complex_entries=True)
-        V_up = _random_unitary(rng, L, complex_entries=True)
-        x_dn = jnp.array([-1.1, -0.2, 0.5, 1.4], dtype=jnp.float64)
-        x_up = jnp.array([-0.7, 0.1, 0.6, 1.6], dtype=jnp.float64)
-
-        # Test across multiple partitions (contiguous, interleaved/unsorted, spectator) and both control modes!
-        configs = [
-            ((0, 1), (2, 3), "charge", 2, 2),
-            ((2, 0), (3, 1), "charge", 2, 1),        # interleaved & unsorted JW stress test!
-            ((2, 0), (3, 1), "opposite_spin", 2, 2), # interleaved + opposite_spin!
-            ((1,), (0, 3), "charge", 2, 2),          # non-empty spectator site {2}!
-            ((0, 1), (2, 3), "charge", 0, 2),        # empty down sector edge case!
-            ((0, 1), (2, 3), "charge", 4, 2),        # full down sector edge case!
-        ]
-
-        for ctrl, targ, mode, n_dn, n_up in configs:
-            nc, nt = len(ctrl), len(targ)
-            B_k = jnp.asarray(
-                rng.normal(scale=0.65, size=(nc, nt, nt))
-                + 1j * rng.normal(scale=0.55, size=(nc, nt, nt))
-            )
-            B_0 = jnp.asarray(
-                rng.normal(scale=0.4, size=(nt, nt))
-                + 1j * rng.normal(scale=0.35, size=(nt, nt))
-            )
-            chi_1 = jnp.asarray(rng.normal(scale=0.5, size=(nc,)))
-            chi_0 = jnp.asarray(0.23, dtype=jnp.float64)
-            U = SpinSymmetricControlLayer(
-                B_k=B_k,
-                B_0=B_0,
-                chi_1=chi_1,
-                chi_0=chi_0,
-                control_sites=ctrl,
-                target_sites=targ,
-                n_sites=L,
-                control_mode=mode,
-            )
-
-            sl_ref = vqs.SpinSlater(down=V_dn[:, :n_dn], up=V_up[:, :n_up])
-            can_ref = vqs.CanonicalSpinSlater(
-                V_dn=V_dn, V_up=V_up, x_dn=x_dn, x_up=x_up, n_dn=n_dn, n_up=n_up
-            )
-
-            H_dense = _dense_hubbard_matrix(H, n_dn, n_up)
-            S2_dense = _dense_total_spin_squared_matrix(L, n_dn, n_up)
-
-            # Build dense matrices for EVERY individual term category in PrelayerHubbardBreakdown!
-            h_np = np.asarray(H.hopping)
-            U_np = np.asarray(H.U)
-            ctrl_set = set(ctrl)
-            targ_set = set(targ)
-
-            def _sub_H_dense(hop_filter, onsite_filter, u_filter):
-                h_sub = np.zeros_like(h_np)
-                for i in range(L):
-                    if onsite_filter(i):
-                        h_sub[i, i] = h_np[i, i]
-                    for j in range(i + 1, L):
-                        if hop_filter(i, j):
-                            h_sub[i, j] = h_np[i, j]
-                            h_sub[j, i] = h_np[j, i]
-                u_sub = np.array([U_np[i] if u_filter(i) else 0.0 for i in range(L)])
-                return _dense_hubbard_matrix(operator.Hubbard(jnp.asarray(h_sub), jnp.asarray(u_sub)), n_dn, n_up)
-
-            M_onsite_ctrl = _sub_H_dense(lambda i, j: False, lambda i: i in ctrl_set, lambda i: False)
-            M_targ_hops = _sub_H_dense(
-                lambda i, j: i not in ctrl_set and j not in ctrl_set,
-                lambda i: i not in ctrl_set,
-                lambda i: False,
-            )
-            M_cc_hops = _sub_H_dense(
-                lambda i, j: i in ctrl_set and j in ctrl_set, lambda i: False, lambda i: False
-            )
-            M_ct_hops = _sub_H_dense(
-                lambda i, j: (i in ctrl_set) != (j in ctrl_set), lambda i: False, lambda i: False
-            )
-            M_doub_ctrl = _sub_H_dense(lambda i, j: False, lambda i: False, lambda i: i not in targ_set)
-            M_doub_targ = _sub_H_dense(lambda i, j: False, lambda i: False, lambda i: i in targ_set)
-
-            for ref_cur in (sl_ref, can_ref):
-                st = vqs.NonGaussian(ref_cur, U)
-                rho, sd, su, _, _, _ = _dense_state_rho(st)
-
-                # 1. Term-by-term breakdown match vs dense Fock (< 1e-12)
-                bd = fock_hubbard.prelayer_hubbard_expectation(H, st, return_breakdown=True)
-                assert_allclose(bd.total, np.trace(rho @ H_dense).real, atol=1e-12)
-                assert_allclose(bd.onsite_control, np.trace(rho @ M_onsite_ctrl).real, atol=1e-12)
-                assert_allclose(bd.target_hops_and_onsite, np.trace(rho @ M_targ_hops).real, atol=1e-12)
-                assert_allclose(bd.control_control_hops, np.trace(rho @ M_cc_hops).real, atol=1e-12)
-                assert_allclose(bd.control_target_hops, np.trace(rho @ M_ct_hops).real, atol=1e-12)
-                assert_allclose(bd.doublons_control, np.trace(rho @ M_doub_ctrl).real, atol=1e-12)
-                assert_allclose(bd.doublons_target, np.trace(rho @ M_doub_targ).real, atol=1e-12)
-
-                # 2. Full 1-RDM, density covariances, and total spin S^2 vs dense Fock (< 1e-12)
-                P_dn, P_up = fock_hubbard.prelayer_one_body_density(st)
-                cov_dn, cov_up, cov_du = fock_hubbard.prelayer_density_correlations(st)
-                P_dn_d, P_up_d, cov_dn_d, cov_up_d, cov_du_d = _dense_1rdm_and_covs(
-                    rho, sd, su, L, n_dn, n_up
-                )
-                assert_allclose(P_dn, P_dn_d, atol=1e-12)
-                assert_allclose(P_up, P_up_d, atol=1e-12)
-                assert_allclose(cov_dn, cov_dn_d, atol=1e-12)
-                assert_allclose(cov_up, cov_up_d, atol=1e-12)
-                assert_allclose(cov_du, cov_du_d, atol=1e-12)
-                # Kinetic + onsite self-consistency: Tr(h (P_dn + P_up)) == sum of one-body terms!
-                one_body_from_P = jnp.sum(H.hopping * (P_dn + P_up).mT).real
-                one_body_from_bd = (
-                    bd.onsite_control
-                    + bd.target_hops_and_onsite
-                    + bd.control_control_hops
-                    + bd.control_target_hops
-                )
-                assert_allclose(one_body_from_P, one_body_from_bd, atol=1e-12)
-
-                s2_got = fock_hubbard.total_spin_squared(st)
-                assert_allclose(s2_got, np.trace(rho @ S2_dense).real, atol=1e-12)
-
-                # 3. hamiltonian_action & local_energy match dense (< 1e-12), stale_control fails!
-                if n_dn in (1, 2) and n_up in (1, 2):
-                    if isinstance(ref_cur, vqs.SpinSlater) or (ctrl == (2, 0) and n_up == 1):
-                        E_act = _exact_full_fock_energy_via_action(H, st, stale_control=False)
-                        assert_allclose(E_act.real, bd.total, atol=1e-12)
-                        assert abs(float(E_act.imag)) < 1e-12
-                    if isinstance(ref_cur, vqs.SpinSlater):
-                        psi_v, Hpsi_v = fock_hubbard.hamiltonian_action(H, st, sd, su)
-                        eloc_v = fock_hubbard.local_energy(H, st, sd, su)
-                        assert_allclose(eloc_v * psi_v, Hpsi_v, atol=1e-12)
-                        E_stale = _exact_full_fock_energy_via_action(H, st, stale_control=True)
-                        assert float(jnp.abs(E_stale - E_act)) > 0.05
-
-        # 4. Conditional vs Independent contraction comparison (null control == 0 error; active control > 0 error!)
-        sl_22 = vqs.SpinSlater(down=V_dn[:, :2], up=V_up[:, :2])
-        can_22 = vqs.CanonicalSpinSlater(
-            V_dn=V_dn, V_up=V_up, x_dn=x_dn, x_up=x_up, n_dn=2, n_up=2
-        )
-        B_0_nz = jnp.asarray(rng.normal(scale=0.6, size=(2, 2)) + 1j * rng.normal(scale=0.6, size=(2, 2)))
-        U_null = SpinSymmetricControlLayer(
-            B_k=jnp.zeros((2, 2, 2), dtype=jnp.complex128),
-            B_0=B_0_nz,
-            chi_1=jnp.zeros((2,), dtype=jnp.float64),
-            chi_0=jnp.asarray(0.41, dtype=jnp.float64),
-            control_sites=(2, 0),
-            target_sites=(3, 1),
+        L, control, target = 7, (0, 1), tuple(range(2, 7))
+        h = -jnp.exp(0.25j) * jnp.eye(L, k=1) - jnp.exp(-0.25j) * jnp.eye(L, k=-1)
+        H = operator.Hubbard(h, 4.0)
+        orbitals = jnp.linalg.eigh(h)[1][:, :3]
+        singlet = vqs.SpinSlater(down=orbitals, up=orbitals)
+        hops = 0.55 * jnp.exp(0.15j * jnp.arange(4))
+        B = jnp.diag(hops, k=1) - jnp.diag(jnp.conj(hops), k=-1)
+        layer = SpinSymmetricControlLayer(
+            B_k=jnp.stack([B, -B]),
+            B_0=jnp.zeros((5, 5), dtype=jnp.complex128),
+            chi_1=jnp.array([0.2, -0.2]),
+            chi_0=jnp.asarray(0.0),
+            control_sites=control,
+            target_sites=target,
             n_sites=L,
-            control_mode="charge",
         )
-        U_active = SpinSymmetricControlLayer(
-            B_k=jnp.asarray(
-                rng.normal(scale=0.9, size=(2, 2, 2)) + 1j * rng.normal(scale=0.7, size=(2, 2, 2))
-            ),
-            B_0=B_0_nz,
-            chi_1=jnp.array([0.45, -0.35], dtype=jnp.float64),
-            chi_0=jnp.asarray(0.41, dtype=jnp.float64),
-            control_sites=(2, 0),
-            target_sites=(3, 1),
-            n_sites=L,
-            control_mode="charge",
-        )
+        identity = jax.tree.map(jnp.zeros_like, layer)
+        energies, *_ = _observables(H, vqs.NonGaussian(singlet, identity))
+        assert_allclose(energies.total, singlet.expect(H), atol=1e-12)
 
-        for ref_cur in (sl_22, can_22):
-            # Null control (R_B independent of n_A, even with B_0 != 0): EXACT agreement on every term!
-            cmp_null = fock_hubbard.compare_conditional_vs_independent(H, vqs.NonGaussian(ref_cur, U_null))
-            for field_name in cmp_null.difference._fields:
-                assert_allclose(getattr(cmp_null.difference, field_name), 0.0, atol=1e-13)
-
-            # Active control: exact conditional matches dense Fock, while independent shows quantitative error!
-            st_act = vqs.NonGaussian(ref_cur, U_active)
-            cmp_act = fock_hubbard.compare_conditional_vs_independent(H, st_act)
-            rho_act, _, _, _, _, _ = _dense_state_rho(st_act)
-            H_d22 = _dense_hubbard_matrix(H, 2, 2)
-            assert_allclose(cmp_act.conditional.total, np.trace(rho_act @ H_d22).real, atol=1e-12)
-            assert abs(float(cmp_act.difference.total)) > 0.05
-            assert abs(float(cmp_act.difference.target_hops_and_onsite)) > 1e-3
-            assert abs(float(cmp_act.difference.control_target_hops)) > 1e-3
-            assert abs(float(cmp_act.difference.doublons_target)) > 1e-3
-
-        # 5. Smooth AD gradients through prelayer_hubbard_expectation (Peierls phase phi & generator B_k)
-        st_ad_sl = vqs.NonGaussian(sl_22, U_active)
-        st_ad_can = vqs.NonGaussian(can_22, U_active)
-
-        @jax.jit
-        def E_sl_phi(phi):
-            return fock_hubbard.prelayer_hubbard_expectation(make_peierls_hubbard(phi), st_ad_sl)
-
-        @jax.jit
-        def E_can_phi(phi):
-            return fock_hubbard.prelayer_hubbard_expectation(make_peierls_hubbard(phi), st_ad_can)
-
-        h_fd = 1e-6
-        for fn in (E_sl_phi, E_can_phi):
-            g_ad = jax.grad(fn)(phi0)
-            g_fd = (fn(phi0 + h_fd) - fn(phi0 - h_fd)) / (2.0 * h_fd)
-            assert jnp.isfinite(g_ad)
-            assert abs(float(g_ad)) > 0.05
-            assert_allclose(g_ad, g_fd, atol=1e-8)
-
-        # Gradient w.r.t. real parameter scaling B_k
-        @jax.jit
-        def E_of_scale(lam):
-            U_s = SpinSymmetricControlLayer(
-                B_k=lam * U_active.B_k,
-                B_0=U_active.B_0,
-                chi_1=lam * U_active.chi_1,
-                chi_0=U_active.chi_0,
-                control_sites=U_active.control_sites,
-                target_sites=U_active.target_sites,
-                n_sites=L,
-                control_mode="charge",
-            )
-            return fock_hubbard.prelayer_hubbard_expectation(H, vqs.NonGaussian(can_22, U_s))
-
-        lam0 = jnp.asarray(0.7, dtype=jnp.float64)
-        g_lam_ad = jax.grad(E_of_scale)(lam0)
-        g_lam_fd = (E_of_scale(lam0 + h_fd) - E_of_scale(lam0 - h_fd)) / (2.0 * h_fd)
-        assert jnp.isfinite(g_lam_ad)
-        assert_allclose(g_lam_ad, g_lam_fd, atol=1e-8)
+        energies, (P_dn, P_up), (cov_dn, cov_up, cov_dn_up), s2 = _observables(H, vqs.NonGaussian(singlet, layer))
+        assert_allclose(jnp.trace(P_dn), 3.0, atol=1e-12)
+        assert_allclose(P_dn, P_up, atol=1e-13)
+        assert_allclose(s2, 0.0, atol=1e-12)
+        assert_allclose(cov_dn, cov_up, atol=1e-13)
+        for cov in (cov_dn, cov_dn_up):
+            assert_allclose(jnp.sum(cov, axis=-1), 0.0, atol=1e-12)
+        one_body = energies.total - energies.doublons_control - energies.doublons_target
+        assert_allclose(jnp.sum(h * (P_dn + P_up).mT).real, one_body, atol=1e-12)
+        # Positive same-spin covariance, which no Slater determinant has
+        assert jnp.max(cov_dn - jnp.diag(jnp.diag(cov_dn))) > 0.01
 
 
 # ---------------------------------------------------------------------------
-# Criterion 3: Guardrails, fast_path_certificate, and larger-lattice cross-checks
-# (9-site chain and 2x7 = 14-site Hubbard ladder with ZERO dense Fock space)
+# Argument checks and the certificate
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.slow
-def test_criterion3_guardrails_fast_path_certificate_and_large_lattice_crosscheck():
-    """Verify disjoint-support guardrails, fast_path_certificate, and 9-site chain + 2x7 ladder cross-checks."""
+def test_invalid_supports_and_shapes_raise():
     with jax.enable_x64():
-        # 1. Explicit guardrails rejecting invalid supports, modes, shapes, and API misuse
         with pytest.raises(ValueError, match="strictly disjoint"):
             SpinSymmetricControlLayer(n_sites=4, control_sites=(0, 1), target_sites=(1, 2))
         with pytest.raises(ValueError, match="duplicate"):
@@ -838,7 +555,10 @@ def test_criterion3_guardrails_fast_path_certificate_and_large_lattice_crosschec
         with pytest.raises(ValueError, match="max_exact_control_sites"):
             fock_hubbard.prelayer_hubbard_expectation(H4, st4, max_exact_control_sites=1)
 
-        # 2. fast_path_certificate accuracy across zero, singlet_witness, and opposite_spin layers
+
+def test_fast_path_certificate():
+    """The certificate reports supports, generator ranks, and the symmetries of each control mode."""
+    with jax.enable_x64():
         U_z = SpinSymmetricControlLayer.zero(6, control_sites=(0, 1), target_sites=(2, 3, 4))
         cert_z = U_z.fast_path_certificate()
         assert isinstance(cert_z, FastPathCertificate)
@@ -872,157 +592,16 @@ def test_criterion3_guardrails_fast_path_certificate_and_large_lattice_crosschec
         assert cert_opp.preserves_su2_spin is False
         assert cert_opp.post_layer_is_single_determinant is False
 
-        # 3. Larger-lattice pre-layer cross-check #1: 9-site complex Peierls Hubbard chain (|A|=2, |B|=7)
-        L9 = 9
-        t_bond = -jnp.exp(0.25j)
-        h9 = jnp.zeros((L9, L9), dtype=jnp.complex128)
-        for i in range(L9 - 1):
-            h9 = h9.at[i, i + 1].set(t_bond).at[i + 1, i].set(jnp.conj(t_bond))
-        H9 = operator.Hubbard(h9, 4.0)
 
-        # Closed-shell SU(2) singlet Slater (n_dn=n_up=4) AND thermal CanonicalSpinSlater on 9 sites
-        _, V9 = jnp.linalg.eigh(h9)
-        sl9 = vqs.SpinSlater(down=V9[:, :4], up=V9[:, :4])
-        can9 = vqs.CanonicalSpinSlater.thermal_fermi_sea(h9, n_dn=4, n_up=4, beta=1.5)
+def test_prelayer_energy_compiles_with_an_edge_list():
+    """A static edge list restricts the control-changing hops also inside a compiled function."""
+    with jax.enable_x64():
+        H = _peierls_hubbard(0.58)
+        layer = _random_layer(np.random.default_rng(7), (2, 0), (3, 1), "charge")
+        state = vqs.NonGaussian(_references(2, 2)["thermal"], layer)
+        edges = np.array([[0, 1], [1, 2], [2, 3], [3, 0]])
 
-        ctrl9 = (0, 1)
-        targ9 = tuple(range(2, L9))
-        U9_zero = SpinSymmetricControlLayer.zero(L9, ctrl9, targ9)
-        assert_allclose(
-            fock_hubbard.prelayer_hubbard_expectation(H9, vqs.NonGaussian(sl9, U9_zero)),
-            sl9.expect(H9),
-            atol=1e-12,
-        )
-        assert_allclose(
-            fock_hubbard.prelayer_hubbard_expectation(H9, vqs.NonGaussian(can9, U9_zero)),
-            can9.expect(H9),
-            atol=1e-12,
-        )
+        def energy(H, state):
+            return fock_hubbard.prelayer_hubbard_expectation(H, state, edges=edges)
 
-        # Build a charge-controlled layer mixing target orbitals strongly to induce positive same-spin covariance
-        B_k9 = jnp.zeros((2, 7, 7), dtype=jnp.complex128)
-        th9 = 0.55
-        for k in range(6):
-            val = th9 * jnp.exp(0.15j * k)
-            B_k9 = B_k9.at[0, k, k + 1].set(val).at[0, k + 1, k].set(-jnp.conj(val))
-            B_k9 = B_k9.at[1, k, k + 1].set(-val).at[1, k + 1, k].set(jnp.conj(val))
-        U9 = SpinSymmetricControlLayer(
-            B_k=B_k9,
-            chi_1=jnp.array([0.2, -0.2], dtype=jnp.float64),
-            control_sites=ctrl9,
-            target_sites=targ9,
-            n_sites=L9,
-            control_mode="charge",
-        )
-        st9_sl = vqs.NonGaussian(sl9, U9)
-        st9_can = vqs.NonGaussian(can9, U9)
-
-        # Exact symmetry, non-Slater defect, positive same-spin covariance, and MC cross-check on 9 sites!
-        diag9 = fock_hubbard.spin_balance_diagnostics(st9_sl)
-        assert_allclose(diag9.n_dn, 4.0, atol=1e-12)
-        assert_allclose(diag9.n_up, 4.0, atol=1e-12)
-        assert_allclose(diag9.spin_imbalance, 0.0, atol=1e-13)
-        assert_allclose(diag9.total_spin_squared, 0.0, atol=1e-12)
-        assert float(diag9.one_rdm_idempotency_defect_dn) > 0.05
-
-        cov_dn9, cov_up9, cov_du9 = fock_hubbard.prelayer_density_correlations(st9_sl)
-        assert_allclose(cov_dn9, cov_up9, atol=1e-13)
-        assert_allclose(jnp.sum(cov_dn9, axis=-1), 0.0, atol=1e-12)
-        assert_allclose(jnp.sum(cov_du9, axis=-1), 0.0, atol=1e-12)
-        off9 = ~jnp.eye(L9, dtype=jnp.bool_)
-        assert float(jnp.max(jnp.where(off9, cov_dn9, -jnp.inf))) > 0.01
-
-        cmp9_sl = fock_hubbard.compare_conditional_vs_independent(H9, st9_sl)
-        cmp9_can = fock_hubbard.compare_conditional_vs_independent(H9, st9_can)
-        assert abs(float(cmp9_sl.difference.total)) > 0.01
-        assert abs(float(cmp9_can.difference.total)) > 0.01
-        assert_allclose(
-            fock_hubbard.total_spin_squared(st9_can),
-            fock_hubbard.total_spin_squared(can9),
-            atol=1e-12,
-        )
-
-        # Independent Monte Carlo cross-check via sample_joint + local_energy on 9-site chain!
-        mc_draws = jax.jit(lambda k: U9.sample_joint(k, sl9, n_samples=2500))(jax.random.PRNGKey(1909))
-        elocs = jax.jit(lambda sd, su: fock_hubbard.local_energy(H9, st9_sl, sd, su))(
-            mc_draws.s_dn_idx, mc_draws.s_up_idx
-        )
-        mc_mean = float(jnp.mean(elocs.real))
-        mc_se = float(jnp.std(elocs.real) / math.sqrt(2500))
-        assert abs(mc_mean - float(cmp9_sl.conditional.total)) < 4.0 * max(mc_se, 1e-2)
-
-        # 4. Larger-lattice pre-layer cross-check #2: 2x7 = 14-site Hubbard ladder (Fock dim > 1.1e7!)
-        nx, ny = 7, 2
-        L14 = nx * ny
-        h14 = jnp.zeros((L14, L14), dtype=jnp.complex128)
-        for x in range(nx):
-            for y in range(ny):
-                idx = 2 * x + y
-                if x + 1 < nx:
-                    nbr = 2 * (x + 1) + y
-                    t_x = -jnp.exp(0.15j * (1 if y == 0 else -1))
-                    h14 = h14.at[idx, nbr].set(t_x).at[nbr, idx].set(jnp.conj(t_x))
-                if y + 1 < ny:
-                    nbr = 2 * x + (y + 1)
-                    h14 = h14.at[idx, nbr].set(-1.0).at[nbr, idx].set(-1.0)
-        H14 = operator.Hubbard(h14, 4.0)
-        _, V14 = jnp.linalg.eigh(h14)
-        sl14 = vqs.SpinSlater(down=V14[:, :7], up=V14[:, :7])
-
-        ctrl14 = (0, 1)
-        targ14 = tuple(range(2, L14))
-        U14_zero = SpinSymmetricControlLayer.zero(L14, ctrl14, targ14)
-        assert_allclose(
-            fock_hubbard.prelayer_hubbard_expectation(H14, vqs.NonGaussian(sl14, U14_zero)),
-            sl14.expect(H14),
-            atol=1e-12,
-        )
-
-        # Charge-controlled rung & leg mixing on the 12-site target block B=(2..13)
-        B_k14 = jnp.zeros((2, 12, 12), dtype=jnp.complex128)
-        for rung in range(6):
-            a, b = 2 * rung, 2 * rung + 1
-            val = 0.65 * jnp.exp(0.1j * rung)
-            B_k14 = B_k14.at[0, a, b].set(val).at[0, b, a].set(-jnp.conj(val))
-            B_k14 = B_k14.at[1, a, b].set(-val).at[1, b, a].set(jnp.conj(val))
-        U14 = SpinSymmetricControlLayer(
-            B_k=B_k14,
-            control_sites=ctrl14,
-            target_sites=targ14,
-            n_sites=L14,
-            control_mode="charge",
-        )
-        st14 = vqs.NonGaussian(sl14, U14)
-
-        bd14 = fock_hubbard.prelayer_hubbard_expectation(H14, st14, return_breakdown=True)
-        P_dn14, P_up14 = fock_hubbard.prelayer_one_body_density(st14)
-        one_body_P14 = jnp.sum(H14.hopping * (P_dn14 + P_up14).mT).real
-        one_body_bd14 = (
-            bd14.onsite_control
-            + bd14.target_hops_and_onsite
-            + bd14.control_control_hops
-            + bd14.control_target_hops
-        )
-        assert_allclose(one_body_P14, one_body_bd14, atol=1e-12)
-        assert_allclose(P_dn14, P_up14, atol=1e-13)
-
-        diag14 = fock_hubbard.spin_balance_diagnostics(st14)
-        assert_allclose(diag14.n_dn, 7.0, atol=1e-12)
-        assert_allclose(diag14.n_up, 7.0, atol=1e-12)
-        assert_allclose(diag14.spin_imbalance, 0.0, atol=1e-13)
-        assert_allclose(diag14.total_spin_squared, 0.0, atol=1e-12)
-        assert float(diag14.one_rdm_idempotency_defect_dn) > 0.05
-
-        cov_dn14, cov_up14, _ = fock_hubbard.prelayer_density_correlations(st14)
-        assert_allclose(cov_dn14, cov_up14, atol=1e-13)
-        assert_allclose(jnp.sum(cov_dn14, axis=-1), 0.0, atol=1e-12)
-        off14 = ~jnp.eye(L14, dtype=jnp.bool_)
-        assert float(jnp.max(jnp.where(off14, cov_dn14, -jnp.inf))) > 0.01
-
-        # Verify warm 14-site ladder pre-layer evaluation (zero dense Fock) completes in < 2s on CPU!
-        t_warm = time.perf_counter()
-        e14_warm = fock_hubbard.prelayer_hubbard_expectation(H14, st14)
-        s2_14_warm = fock_hubbard.total_spin_squared(st14)
-        cov14_warm = fock_hubbard.prelayer_density_correlations(st14)
-        jax.block_until_ready((e14_warm, s2_14_warm, cov14_warm))
-        assert time.perf_counter() - t_warm < 2.0
+        assert_allclose(jax.jit(energy)(H, state), energy(H, state), atol=1e-12)

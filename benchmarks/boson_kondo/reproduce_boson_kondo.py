@@ -112,6 +112,10 @@ def _total_number_fock_ops(n_modes: int, n_max: int):
     return b_ops, bd_ops
 
 
+# The papers give no penalty strength. This schedule is our choice. It scales lambda with g_perp * sqrt(rho), the
+# variable against which omega_mag is tested, and omega_mag depends on lambda (fixed lambda = 400 rows in
+# fig3_scaling.csv). The sqrt(rho) law and the XXZ/SU(2) ratio measured with it are therefore not independent of
+# the schedule: at fixed lambda = 400 the saved ratios are 1.36, 1.18, 1.26 at rho = 0.6, 1.8, 3.0e12.
 def _penalty_schedule(rho_cm3: float, anisotropy: float, *, lam0: float = 400.0, rho0: float = 6.0e11) -> float:
     """Tolerance-matched App. C penalty keeping |<sigma_e^z + 2 N_up> - 1| <= 0.02 across (rho, g_perp)."""
     return float(lam0 * anisotropy * math.sqrt(rho_cm3 / rho0))
@@ -411,7 +415,7 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
         print(f"      N_b=2 RT vs Fock ED: max|Delta E|={rt_E_drift:.2e}, max|Delta S|={rt_S_err:.4f}, max|Delta mz|={rt_mz_err:.4f}")
 
         # (b) Imaginary-time ground state (1905.09615 App. A) across h_z and anisotropy g_perp / g_par
-        # Solve BOTH parity sectors (s = +1 and s = -1) via `driver.GroundState` and select the
+        # Solve BOTH parity sectors (s = +1 and s = -1) via `bk.solve_ground_state` and select the
         # global variational minimum, comparing against full-Hilbert-space exact Fock ED.
         eps_gs = np.array([0.40, 1.15, 0.85, 1.60])
         g_gs = np.array([[-1.05, 0.22], [0.22, -0.45]])
@@ -457,11 +461,11 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
                         dt=0.06,
                         tol=1e-5,
                         max_steps=12000,
-                    )
-                    E_c = float(H_bk_gs.energy(res.state))
+                    ).checked()
+                    E_c = float(H_bk_gs.energy(res.value))
                     if E_c < best_E:
                         best_E = E_c
-                        best_mz = float(H_bk_gs.magnetization(res.state))
+                        best_mz = float(H_bk_gs.magnetization(res.value))
                 assert best_E >= E_ed_gs - 1e-8, f"Variational bound violated: {best_E} < {E_ed_gs}"
                 gs_records.append(
                     {
@@ -776,7 +780,7 @@ def render_figures():
         ax.set_title(r"(d) Interacting $\hat{H}$ vs bare $\hat{H}_\parallel$ ($\rho=3\times 10^{12}\,\mathrm{cm}^{-3}$)")
         ax.legend(loc="upper left", fontsize=7.5)
 
-        plotting.savepdf(fig, OUT_DIR / "fig1_rydberg_bath_and_ramsey.pdf")
+        plotting.savefig(fig, OUT_DIR / "fig1_rydberg_bath_and_ramsey.pdf")
         plt.close(fig)
 
         # =====================================================================
@@ -876,7 +880,7 @@ def render_figures():
         ax.set_title(r"(d) Immobile bath ($m\to\infty$ MC): rapid dephasing ($t\lesssim 0.03\,\mathrm{ms}$)")
         ax.legend(loc="lower right", fontsize=7.0, ncol=2)
 
-        plotting.savepdf(fig, OUT_DIR / "fig2_mobile_vs_static.pdf")
+        plotting.savefig(fig, OUT_DIR / "fig2_mobile_vs_static.pdf")
         plt.close(fig)
 
         # =====================================================================
@@ -932,18 +936,27 @@ def render_figures():
         ax.plot(rho_line, a_iso * np.sqrt(rho_line), color=RUST, ls="--", lw=1.0, alpha=0.8)
         ax.plot(rho_x, om_x, "o", color=BLUE, ms=4.5, label=rf"XXZ ($g^\perp=\sqrt{{2}}g^\parallel$): ${a_xxz:.0f}\sqrt{{\rho_{{12}}}}$")
         ax.plot(rho_i, om_i, "s", color=RUST, ms=4.2, label=rf"SU(2) ($g^\perp=g^\parallel$): ${a_iso:.0f}\sqrt{{\rho_{{12}}}}$")
+        # The two one-parameter fits use different density grids, and lambda follows g_perp * sqrt(rho)
+        # (_penalty_schedule), so the fit ratio is not an independent test of sqrt(2). Show the pointwise
+        # ratios at the densities common to both series next to it.
+        common = [float(r) for r in rho_x if np.any(np.isclose(rho_i, r))]
+        pt_ratio = [float(om_x[np.isclose(rho_x, r)][0] / om_i[np.isclose(rho_i, r)][0]) for r in common]
         ax.text(
-            3.35,
-            155.0,
-            rf"Slope ratio: ${a_xxz / a_iso:.3f}$" + "\n" + rf"($\sqrt{{2}} = {math.sqrt(2):.3f}$)",
-            fontsize=7.5,
+            2.75,
+            70.0,
+            rf"Fit ratio: ${a_xxz / a_iso:.3f}$ ($\sqrt{{2}} = {math.sqrt(2):.3f}$)"
+            + "\n"
+            + rf"Pointwise: ${min(pt_ratio):.2f}$–${max(pt_ratio):.2f}$"
+            + "\n"
+            + r"$\lambda \propto g^\perp\sqrt{\rho}$ (our schedule)",
+            fontsize=6.8,
             color=INK,
         )
         ax.set_xlim(0.0, 6.3)
         ax.set_ylim(0.0, 740.0)
         ax.set_xlabel(r"Density $\rho\;[10^{12}\,\mathrm{cm}^{-3}]$")
         ax.set_ylabel(r"$\omega_{\mathrm{mag}}\;[\mathrm{kHz}]$")
-        ax.set_title(r"(b) $\sqrt{\rho}$ scaling & $\sqrt{2}$ anisotropy ratio")
+        ax.set_title(r"(b) $a\sqrt{\rho}$ fits with $\lambda \propto g^\perp\sqrt{\rho}$")
         ax.legend(loc="upper left", fontsize=7.0)
 
         # (c) Zeeman field control of m_z(t) amplitude & frequency shift delta omega(h_z)
@@ -984,7 +997,7 @@ def render_figures():
         ax_z.tick_params(labelsize=6.0)
         ax_z.legend(loc="upper right", fontsize=5.5, handlelength=1.1)
 
-        plotting.savepdf(fig, OUT_DIR / "fig3_autocorr_and_scaling.pdf")
+        plotting.savefig(fig, OUT_DIR / "fig3_autocorr_and_scaling.pdf")
         plt.close(fig)
 
         # =====================================================================
@@ -1067,7 +1080,7 @@ def render_figures():
         ax_mz.set_ylim(-1.18, 1.18)
         ax_mz.tick_params(labelsize=6.0)
 
-        plotting.savepdf(fig, OUT_DIR / "fig4_validation_and_ground.pdf")
+        plotting.savefig(fig, OUT_DIR / "fig4_validation_and_ground.pdf")
         plt.close(fig)
     print("Rendered all 4 PDF figures in benchmarks/boson_kondo/.")
 

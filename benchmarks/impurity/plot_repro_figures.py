@@ -81,7 +81,7 @@ def _plot_fig8(eq: pd.DataFrame) -> None:
         ax.set_yticks([0.0, 0.5, 1.0])
     axes[1, 0].set_xticks([0.0, 0.5, 1.0])
 
-    plotting.savepdf(fig, ROOT / "fig8_spin_boson.pdf")
+    plotting.savefig(fig, ROOT / "fig8_spin_boson.pdf")
     plt.close(fig)
 
 
@@ -93,9 +93,9 @@ def _plot_fig9() -> None:
 
     @jax.jit
     def solve_sx(model, seed):
-        state, _ = sb.stationary(*model, seed)
-        E, _, _, sx = sb.observables(state, *model)
-        return E, sx
+        found = sb.stationary(*model, seed)
+        E, _, _, sx = sb.observables(found.value, *model)
+        return found, E, sx
 
     surfaces = []
     for delta in (0.01, 0.1):
@@ -103,8 +103,10 @@ def _plot_fig9() -> None:
         for alpha in alphas:
             k_arr, g_arr = sb.ohmic(N, float(alpha))
             model = (k_arr, g_arr, float(delta))
-            e0, sx0 = solve_sx(model, 0.0 * k_arr)
-            e1, sx1 = solve_sx(model, g_arr / k_arr)
+            found0, e0, sx0 = solve_sx(model, 0.0 * k_arr)
+            found1, e1, sx1 = solve_sx(model, g_arr / k_arr)
+            found0.checked()
+            found1.checked()
             sx = np.asarray(sx0 if float(e0) <= float(e1) else sx1)
             rows.append(sx[:20])
         surfaces.append(np.asarray(rows))  # shape (len(alphas), 20)
@@ -143,12 +145,12 @@ def _plot_fig9() -> None:
         ax.xaxis.pane.fill = False
         ax.yaxis.pane.fill = False
         ax.zaxis.pane.fill = False
-    plotting.savepdf(fig, ROOT / "fig9_squeezing.pdf")
+    plotting.savefig(fig, ROOT / "fig9_squeezing.pdf")
     plt.close(fig)
 
 
+@jax.enable_x64()
 def main() -> None:
-    jax.config.update("jax_enable_x64", True)
     eq = pd.read_csv(ROOT / "equilibrium.csv")
     kondo = pd.read_csv(ROOT / "kondo.csv")
     traces = pd.read_csv(ROOT / "quench" / "traces.csv")
@@ -173,7 +175,7 @@ def main() -> None:
             ax.set_xlabel(r"radius $r$")
             ax.set_xlim(0.0, 60.0)
         axes[0].set_ylabel(r"$\rho^+_{\mathrm{spin}}(r)$")
-        plotting.savepdf(fig10, ROOT / "fig10_kondo_clouds.pdf")
+        plotting.savefig(fig10, ROOT / "fig10_kondo_clouds.pdf")
         plt.close(fig10)
 
         # --- Fig. 11(a-f): Spin-boson quenches (top) and space-time Kondo clouds (bottom) ---
@@ -233,7 +235,7 @@ def main() -> None:
             cb.ax.tick_params(labelsize=7)
         axes11[1, 0].set_ylabel(r"$t$")
 
-        plotting.savepdf(fig11, ROOT / "fig11_impurity_quench.pdf")
+        plotting.savefig(fig11, ROOT / "fig11_impurity_quench.pdf")
         plt.close(fig11)
 
 

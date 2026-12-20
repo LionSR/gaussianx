@@ -73,13 +73,31 @@ def _space_local_dims(space: FockSpace | SpinSectorSpace) -> tuple[int, ...]:
     return space.local_dims
 
 
+def _cyclic_offsets(mat: np.ndarray) -> np.ndarray:
+    """Offsets `(column - row) % d` of the cyclic diagonals of `mat` that are not zero."""
+    rows, cols = np.nonzero(mat)
+    return np.unique((cols - rows) % len(mat))
+
+
 def _apply_local_matrix_on_axis(
     psi_tensor: Array,
-    mat: Array,
+    mat: Array | np.ndarray,
     axis: int,
 ) -> Array:
-    r"""Apply local `(d, d)` matrix `mat` along `axis` of tensor `psi_tensor` in $O(d D)$."""
+    r"""Apply local `(d, d)` matrix `mat` along `axis` of tensor `psi_tensor` in $O(d D)$.
+
+    A NumPy matrix with at most two nonzero cyclic diagonals, such as a spin component or a
+    ladder operator, costs only $O(D)$.
+    """
     x = jnp.moveaxis(psi_tensor, axis, -1)
+    if isinstance(mat, np.ndarray):
+        offsets = _cyclic_offsets(mat)
+        if offsets.size <= 2:
+            row = np.arange(len(mat))
+            y = jnp.zeros(x.shape, jnp.result_type(x, mat))
+            for col in (row + offsets[:, None]) % len(mat):
+                y = y + jnp.asarray(mat[row, col]) * x[..., col]
+            return jnp.moveaxis(y, -1, axis)
     y = jnp.einsum("ij,...j->...i", mat, x)
     return jnp.moveaxis(y, -1, axis)
 
@@ -185,6 +203,36 @@ def _boson_total_cutoff_tables(
             )
         )
     return tuple(basis_tuples), occ_arr, tuple(raise_tables)
+
+
+@lru_cache(maxsize=32)
+def _spin_sector_tables(
+    n_sites: int, n_up: int
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, int]:
+    r"""Basis and two-table ranking of the spin-1/2 sector with `n_up` up spins.
+
+    Returns `(states, offset, rank_lo, n_lo)`. `states` lists the full-space indices
+    (bit 0 is $|\uparrow\rangle$, site 0 is the highest bit) in ascending order. The
+    position of a sector state $s$ is `offset[s >> n_lo] + rank_lo[s & (2**n_lo - 1)]`,
+    so no table of length $2^N$ is needed.
+    """
+    n_lo = n_sites // 2
+    lo, hi = np.arange(1 << n_lo), np.arange(1 << (n_sites - n_lo))
+    down_lo = np.bitwise_count(lo).astype(np.int64)
+    count = np.bincount(down_lo, minlength=n_lo + 1)
+    start = np.cumsum(count) - count
+    by_count = np.argsort(down_lo, kind="stable")
+    rank_lo = np.empty_like(lo)
+    rank_lo[by_count] = lo - start[down_lo[by_count]]
+    need = n_sites - n_up - np.bitwise_count(hi).astype(np.int64)  # down spins left for the low bits
+    fits = (need >= 0) & (need <= n_lo)
+    size = np.where(fits, count[np.clip(need, 0, n_lo)], 0)
+    offset = np.cumsum(size) - size
+    hi_of = np.repeat(hi, size)
+    within = np.arange(hi_of.size) - offset[hi_of]
+    states = (hi_of << n_lo) | by_count[start[need[hi_of]] + within]
+    itype = np.int32 if n_sites < 32 else np.int64
+    return states.astype(itype), offset.astype(itype), rank_lo.astype(itype), n_lo
 
 
 # ---------------------------------------------------------------------------
@@ -562,6 +610,15 @@ class BosonFock:
             return jnp.asarray(occ_arr, dtype=jnp.float64)
         return jnp.asarray(_boson_per_mode_occupations_np(self.n_modes, self.cutoff), dtype=jnp.float64)
 
+    @property
+    def total_occupation(self) -> np.ndarray:
+        r"""Integer $\sum_m n_m$ of every basis state, of shape `(dim,)`."""
+        if self.total_cutoff:
+            occ = _boson_total_cutoff_tables(self.n_modes, self.cutoff)[1]
+        else:
+            occ = _boson_per_mode_occupations_np(self.n_modes, self.cutoff)
+        return occ.sum(axis=1).astype(int)
+
     def vacuum(self, *, dtype=jnp.complex128) -> Array:
         r"""Return the bosonic vacuum $|0, \dots, 0\rangle$ of shape `(dim,)`."""
         return jnp.zeros((self.dim,), dtype=dtype).at[0].set(1.0)
@@ -577,6 +634,26 @@ class BosonFock:
         x = b + bd
         p = 1j * (bd - b)
         return b, bd, x, p
+
+    def apply_b(self, psi: Array, m: int = 0) -> Array:
+        r"""Return $b_m|\psi\rangle$ in $O(D)$ for `psi` of shape `(..., dim)`."""
+        return self._apply_ladder(psi, m, raising=False)
+
+    def apply_bd(self, psi: Array, m: int = 0) -> Array:
+        r"""Return $b_m^\dagger|\psi\rangle$ in $O(D)$ for `psi` of shape `(..., dim)`."""
+        return self._apply_ladder(psi, m, raising=True)
+
+    def _apply_ladder(self, psi: Array, m: int, *, raising: bool) -> Array:
+        if self.total_cutoff:
+            low, high, val = _boson_total_cutoff_tables(self.n_modes, self.cutoff)[2][m]
+            src, dst = (low, high) if raising else (high, low)
+            return jnp.zeros_like(psi).at[..., dst].add(jnp.asarray(val, dtype=psi.dtype) * psi[..., src])
+        d = self.cutoff
+        x = psi.reshape(*psi.shape[:-1], d**m, d, d ** (self.n_modes - 1 - m))
+        sq = jnp.sqrt(jnp.arange(1, d, dtype=jnp.float64)).astype(psi.dtype)[:, None]
+        z = jnp.zeros_like(x[..., :1, :])
+        parts = (z, x[..., :-1, :] * sq) if raising else (x[..., 1:, :] * sq, z)
+        return jnp.concatenate(parts, axis=-2).reshape(psi.shape)
 
     def boson_ops(self, *, dtype=jnp.complex128) -> tuple[list[Array], list[Array]]:
         r"""Return dense annihilation and creation matrices `(b_list, bd_list)` of shape `(dim, dim)`."""
@@ -636,6 +713,11 @@ class SpinFock:
     ----------
     n_sites : int
         Number of sites or clusters $N$.
+    n_up : int or None, optional
+        - `None` (default): full tensor-product space.
+        - `int` $k$ (spin-1/2 only): sector with $k$ up spins, $S^z = k - N/2$, of dimension
+          $\binom{N}{k}$. Its basis states are those of the full space in the same order;
+          `states` gives their full-space indices.
     spin : float, optional
         Spin quantum number $S \in \{\frac{1}{2}, 1, \frac{3}{2}, \dots\}$ (default `0.5`).
         Ignored when `local_dim` is given explicitly for non-spin $\mathrm{SU}(d)$ / cluster systems.
@@ -649,6 +731,7 @@ class SpinFock:
     """
 
     n_sites: int
+    n_up: int | None = None
     spin: float = field(default=0.5, kw_only=True)
     local_dim: int | None = field(default=None, kw_only=True)
     sector: str = field(default="spin", kw_only=True)
@@ -671,14 +754,42 @@ class SpinFock:
                 raise ValueError(f"local_dim must be >= 2, got {self.local_dim}.")
             object.__setattr__(self, "local_dim", d)
             object.__setattr__(self, "spin", 0.5 * (d - 1))
+        if self.n_up is not None:
+            k = int(self.n_up)
+            if self.local_dim != 2:
+                raise ValueError("n_up requires spin-1/2 sites (local_dim=2).")
+            if not 0 <= k <= n:
+                raise ValueError(f"n_up={k} out of range [0, {n}].")
+            object.__setattr__(self, "n_up", k)
+
+    @property
+    def is_full(self) -> bool:
+        return self.n_up is None
 
     @property
     def dim(self) -> int:
+        if self.n_up is not None:
+            return math.comb(self.n_sites, self.n_up)
         return int(self.local_dim) ** self.n_sites
 
     @property
     def local_dims(self) -> tuple[int, ...]:
+        if self.n_up is not None:
+            return (self.dim,)
         return (int(self.local_dim),) * self.n_sites
+
+    @property
+    def states(self) -> np.ndarray:
+        """Ascending full-space indices of the basis states, of shape `(dim,)`."""
+        if self.n_up is not None:
+            return _spin_sector_tables(self.n_sites, self.n_up)[0]
+        return np.arange(self.dim, dtype=np.int64)
+
+    @property
+    def digits(self) -> np.ndarray:
+        r"""Local basis labels $n_k$ of every basis state, of shape `(dim, n_sites)`."""
+        shape = (int(self.local_dim),) * self.n_sites
+        return np.stack(np.unravel_index(self.states, shape), axis=-1)
 
     def local_spin_ops(
         self,
@@ -708,6 +819,8 @@ class SpinFock:
         dtype=jnp.complex128,
     ) -> tuple[list[Array], list[Array], list[Array]]:
         r"""Return full dense `(Ox_list, Oy_list, Oz_list)` on all `n_sites` sites."""
+        if not self.is_full:
+            raise ValueError("spin_ops() requires the full space (n_up=None) because S^x and S^y change n_up.")
         ox, oy, oz = self.local_spin_ops(pauli=pauli, dtype=dtype)
         eye = jnp.eye(int(self.local_dim), dtype=dtype)
         xs, ys, zs = [], [], []
@@ -733,8 +846,7 @@ class SpinFock:
           $m_k = S - n_k$.
         """
         d = int(self.local_dim)
-        idx = np.arange(self.dim, dtype=np.int64)
-        coords = np.stack(np.unravel_index(idx, (d,) * self.n_sites), axis=-1)  # (dim, N)
+        coords = self.digits  # (dim, N)
         ch = self.charges if charges is None else charges
         if ch is not None:
             ch_arr = jnp.asarray(ch, dtype=dtype)  # (N_c, k_c, d_c)
@@ -828,10 +940,147 @@ class ProductSpace:
         return [i for i, s in enumerate(self.sector) if s == sector_name]
 
 
+# ---------------------------------------------------------------------------
+# SymmetrySector
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, eq=False)
+class SymmetrySector:
+    r"""Eigenspace of a symmetry of `space` given by the caller.
+
+    Every basis state $|s\rangle$ of `space` belongs to at most one basis state of the
+    sector, $|r\rangle_{\mathrm{sec}} = \sum_{s:\, \mathrm{label}(s) = r} a_s |s\rangle$.
+    Build a sector with `from_diagonal` or `from_permutation`. The constructors take the
+    symmetry as an array over the basis of `space`, so one mechanism serves matter-boson
+    parity, conserved excitation numbers, translations, and reflections.
+
+    An operator compiled on the sector is compiled on `space` and restricted. It must
+    commute with the symmetry; `compile_operator` checks this unless the operator is traced.
+
+    Examples
+    --------
+    Even sector of $(-1)^{i + n}$ for matter level $i$ and photon number $n$:
+
+    >>> space = ProductSpace((SpinFock(1, local_dim=4, sector="cluster"), BosonFock(1, 8)))
+    >>> SymmetrySector.matter_boson_parity(space, 0).dim
+    16
+
+    Zero-momentum sector of a spin chain, with the cyclic shift of site axes:
+
+    >>> chain = SpinFock(6)
+    >>> index = np.arange(chain.dim).reshape(chain.local_dims)
+    >>> shift = np.moveaxis(index, 0, -1).ravel()
+    >>> SymmetrySector.from_permutation(chain, shift).dim
+    14
+    """
+
+    space: FockSpace
+    labels: np.ndarray
+    amplitudes: np.ndarray
+    dim: int
+
+    @classmethod
+    def from_diagonal(cls, space: FockSpace, charges: Array, value: float) -> SymmetrySector:
+        """Span of the basis states of `space` whose entry of `charges` equals `value`."""
+        q = np.asarray(charges)
+        if q.shape != (_space_dim(space),):
+            raise ValueError(f"charges must have shape ({_space_dim(space)},), got {q.shape}.")
+        keep = np.isclose(q, value)
+        return cls._create(space, np.cumsum(keep) - 1, keep.astype(np.float64))
+
+    @classmethod
+    def matter_boson_parity(cls, space: ProductSpace, value: int) -> SymmetrySector:
+        r"""States with $i + \sum_m n_m \equiv$ `value` (mod 2) for matter level $i$ times a `BosonFock`.
+
+        The matter levels must alternate in parity, as the bound states of a symmetric
+        potential do in order of energy.
+        """
+        matter, bosons = space.factors
+        parity = np.add.outer(np.arange(_space_dim(matter)), bosons.total_occupation).ravel() % 2
+        return cls.from_diagonal(space, parity, value)
+
+    @classmethod
+    def from_permutation(
+        cls,
+        space: FockSpace,
+        perm: Array,
+        eigenvalue: complex = 1.0,
+        *,
+        phases: Array | None = None,
+    ) -> SymmetrySector:
+        r"""Eigenspace of $P|s\rangle = \mathrm{phases}_s\,|\mathrm{perm}_s\rangle$ with the given eigenvalue.
+
+        Each orbit contributes its projection $\sum_j \lambda^{-j} P^j |r\rangle$, where $r$ is
+        the smallest index of the orbit. The amplitudes are real when $\lambda = \pm 1$ and
+        the phases are real.
+        """
+        dim = _space_dim(space)
+        perm = np.asarray(perm)
+        if not np.array_equal(np.sort(perm), np.arange(dim)):
+            raise ValueError(f"perm must be a permutation of range({dim}).")
+        if not np.isclose(abs(eigenvalue), 1.0):
+            raise ValueError(f"eigenvalue must have modulus one, got {eigenvalue}.")
+        step = np.ones(dim) if phases is None else np.asarray(phases)
+        step = step / (eigenvalue if np.imag(eigenvalue) != 0 else np.real(eigenvalue))
+        # Walk all orbits together: after j steps state s is at `image` with coefficient `coef`.
+        start = np.arange(dim)
+        orbit_min, image, coef = start, start, np.ones_like(step)
+        amplitudes = np.zeros_like(step)
+        walks = []
+        while True:
+            walks.append((image, coef))
+            orbit_min = np.minimum(orbit_min, image)
+            image, coef = perm[image], coef * step[image]
+            if np.array_equal(image, start):
+                break
+        reps = np.flatnonzero(orbit_min == start)
+        for image_j, coef_j in walks:
+            amplitudes[image_j[reps]] += coef_j[reps]
+        # One full cycle multiplies a state by `coef`; only coefficient one is in the eigenspace.
+        # (the order of `perm` can be a multiple of the cycle; the sum at `r` then cancels).
+        kept = np.isclose(coef[reps], 1.0) & (np.abs(amplitudes[reps]) > 0.5)
+        position = np.zeros(dim, dtype=np.int64)
+        position[reps] = np.cumsum(kept) - 1
+        in_sector = np.zeros(dim, dtype=bool)
+        in_sector[reps] = kept
+        labels = position[orbit_min]
+        amplitudes = np.where(in_sector[orbit_min], amplitudes, 0.0)
+        return cls._create(space, labels, amplitudes)
+
+    @classmethod
+    def _create(cls, space: FockSpace, labels: np.ndarray, amplitudes: np.ndarray) -> SymmetrySector:
+        support = amplitudes != 0
+        if not support.any():
+            raise ValueError("The symmetry sector is empty.")
+        labels = np.where(support, labels, 0)
+        norm2 = np.bincount(labels, weights=np.abs(amplitudes) ** 2)
+        return cls(space, labels.astype(np.int32), amplitudes / np.sqrt(norm2)[labels], norm2.size)
+
+    @property
+    def sector(self) -> Any:
+        return self.space.sector
+
+    @property
+    def local_dims(self) -> tuple[int, ...]:
+        return (self.dim,)
+
+    def embed(self, psi: Array) -> Array:
+        """Return the vector of `space` for sector coefficients `psi` of shape `(dim,)`."""
+        return jnp.asarray(self.amplitudes) * psi[jnp.asarray(self.labels)]
+
+    def project(self, psi: Array) -> Array:
+        """Return the sector coefficients of a vector of `space`; the adjoint of `embed`."""
+        return jax.ops.segment_sum(
+            jnp.asarray(self.amplitudes.conj()) * psi, jnp.asarray(self.labels), num_segments=self.dim
+        )
+
+
 __all__ = [
     "BosonFock",
     "FermionFock",
     "FockSpace",
     "ProductSpace",
     "SpinFock",
+    "SymmetrySector",
 ]

@@ -36,6 +36,8 @@ pytestmark = pytest.mark.skipif(
 def test_build_mpo_matches_fock_across_all_statistics():
     """build_mpo compiles Hubbard, QuadraticFermion (spinless + BdG), BoseHubbard, Harmonic, BosePolaronRecoil, SpinHamiltonian, DensityPhonon, and OperatorSum to < 1e-12."""
     qtn = pytest.importorskip("quimb.tensor")
+    pytest.importorskip("quspin")
+    from gaussianx.ed import QuSpinEDBackend
     from gaussianx.tn import (
         BosonSite,
         SpinSite,
@@ -184,9 +186,10 @@ def test_build_mpo_matches_fock_across_all_statistics():
             V_nn=jnp.zeros((N_h, N_h)),
             const_shift=jnp.asarray(0.0),
         )
-        ed_h = vqs.ExactMatterBackend(sp_h)
+        ed_h = QuSpinEDBackend(ket_h.space.n_sites, ket_h.space.n_dn, ket_h.space.n_up)
+        sector_h = ed_h.sector_state(ket_h.psi, ket_h.space.occ_dn, ket_h.space.occ_up)
         np.testing.assert_allclose(
-            mps_expect_mpo(mps_h, mpo_hub), float(ed_h.expect_operator(ket_h, H_eff_h)), atol=1e-12
+            mps_expect_mpo(mps_h, mpo_hub), float(ed_h.expect_operator(sector_h, H_eff_h)), atol=1e-12
         )
 
         # Verify mps_spin_correlations against fermion_spin_exchange MPO expectation
@@ -203,9 +206,9 @@ def test_build_mpo_matches_fock_across_all_statistics():
             0.5 * float(jnp.sum(J_ex * S_corr)), mps_expect_mpo(mps_h, mpo_ex), atol=1e-12
         )
 
-        # Verify mps_expect_local and mps_expect_two_site match ExactMatterBackend moments
+        # Verify mps_expect_local and mps_expect_two_site match the moments from QuSpin
         sf = SpinfulFermionSite()
-        mom_ed = ed_h.moments(ket_h)
+        mom_ed = ed_h.moments(sector_h)
         n_loc = mps_expect_local(mps_h, sf.op("n_tot"), site_order=order)
         np.testing.assert_allclose(np.asarray(n_loc.real), np.asarray(mom_ed.density), atol=1e-12)
         rho_up = mps_expect_two_site(
@@ -259,8 +262,11 @@ def test_solve_dmrg2_multi_statistics_matches_fock():
                 max_sweeps=10,
                 seed=7,
             )
-            assert abs(res.energy - float(e_ed)) < 1e-10
-            assert mps_entanglement_entropy(res.mps, L_b // 2 - 1) > 0.0
+            assert abs(res.objective - float(e_ed)) < 1e-10
+            assert res.converged
+            assert mps_entanglement_entropy(res.value, L_b // 2 - 1) > 0.0
+        capped = solve_dmrg2(H_bh, [BosonSite(cutoff=3)] * L_b, max_bond=32, tol=1e-11, max_sweeps=1, seed=7)
+        assert not capped.converged
 
         # 2. 1D spinless t-V (L=6, N=3) via penalty
         L_f = 6
@@ -280,7 +286,7 @@ def test_solve_dmrg2_multi_statistics_matches_fock():
             tol=1e-11,
             max_sweeps=10,
         )
-        assert abs(res_tv.energy - float(e_tv_ed)) < 1e-10
+        assert abs(res_tv.objective - float(e_tv_ed)) < 1e-10
 
         # 3. 1D Spin-1/2 Heisenberg with complex transverse y-field (tests transpose_mpo_phys!)
         L_s = 6
@@ -297,7 +303,7 @@ def test_solve_dmrg2_multi_statistics_matches_fock():
             max_sweeps=10,
             seed=13,
         )
-        assert abs(res_s.energy - float(e_s_ed)) < 1e-10
+        assert abs(res_s.objective - float(e_s_ed)) < 1e-10
 
         # 4. Heterogeneous DensityPhonon (2 fermions + 2 bosons) directly via solve_dmrg2
         t_dp = jnp.array([[0.0, -1.0], [-1.0, 0.0]], dtype=jnp.float64)
@@ -316,13 +322,13 @@ def test_solve_dmrg2_multi_statistics_matches_fock():
             tol=1e-11,
             max_sweeps=10,
         )
-        assert abs(res_dp.energy - float(e_dp_ed)) < 1e-10
+        assert abs(res_dp.objective - float(e_dp_ed)) < 1e-10
 
         # 5. Spinless Holstein NGSMPS via quimb.tensor.DMRG2 satisfies exact variational bound vs Fock ED
         sys_sl = ElectronPhononSystem.chain_1d(4, t=1.0, omega=1.5, g0=math.sqrt(1.5 * 0.5), spinful=False)
         res_sl = solve_spinless_holstein_ngsmps(
             sys_sl, 2, max_bond=24, cutoff=1e-12, dmrg_tol=1e-10, max_iter=20, tol=1e-8
-        )
+        ).checked().value
         H_dp4 = DensityPhonon(
             sys_sl.t_bare, sys_sl.omega, sys_sl.omega, sys_sl.g_eph, constant=-0.5 * 4 * 1.5
         )
@@ -539,8 +545,10 @@ def test_slater_and_spin_slater_to_quimb_mps_matches_fock():
 
 
 def test_two_stage_slater_ite_warmup_dmrg2_natural_gradient():
-    """SpinSlater -> spin_slater_to_mps -> warmup_ite_steps=2 -> QuimbMPSBackend (DMRG2) + natural_gradient matches ExactMatterBackend to < 1e-8."""
+    """SpinSlater -> spin_slater_to_mps -> warmup_ite_steps=2 -> QuimbMPSBackend (DMRG2) + natural_gradient matches QuSpin to < 1e-8."""
     pytest.importorskip("quimb")
+    pytest.importorskip("quspin")
+    from gaussianx.ed import QuSpinEDBackend
     from gaussianx.tn import (
         ElectronPhononSystem,
         QuimbMPSBackend,
@@ -553,10 +561,10 @@ def test_two_stage_slater_ite_warmup_dmrg2_natural_gradient():
         L, n_dn, n_up = 4, 2, 2
         sys4 = ElectronPhononSystem.chain_1d(L, t=1.0, U=4.0, omega=1.0, g0=0.65, r_g=2)
 
-        ed_be = vqs.ExactMatterBackend.from_sector(L, n_dn, n_up, lanczos_m=40)
+        ed_be = QuSpinEDBackend(L, n_dn, n_up)
         res_ed = solve_ngsmps_ground(
             sys4, ed_be, max_iter=30, tol=1e-10, squeezing="full", phonon_solver="natural_gradient"
-        )
+        ).checked().value
 
         _, evecs = jnp.linalg.eigh(sys4.t_bare)
         U_seed = evecs[:, :2]
@@ -598,7 +606,7 @@ def test_two_stage_slater_ite_warmup_dmrg2_natural_gradient():
             init_slater=slater_seed,
             warmup_ite_steps=2,
             warmup_ite_dtau=0.1,
-        )
+        ).checked().value
 
         assert abs(res_2stage.energy - res_ed.energy) < 1e-8
         np.testing.assert_allclose(

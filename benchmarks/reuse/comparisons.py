@@ -28,7 +28,7 @@ Consolidates all four required verification comparisons in one reproducible scri
      Compare RK4 vs Heun across step sizes on step force and smooth pulse,
      verifying O(dt⁴) vs O(dt²) convergence, and verify `flow_susceptibility`
      matches analytic 2/(1 - z²) across complex frequencies z = ω + iη!
-  4. Bose-polaron vacuum agreement (paper_coverage.md §5):
+  4. Bose-polaron vacuum agreement:
      4-mode recoil Hamiltonian comparing `tangent.linearize` on `BosonGaussian`
      vacuum against `truncated_boson_012_hamiltonian` on all 14 excitation
      frequencies AND 1-boson / 2-boson spectral weights!
@@ -283,22 +283,16 @@ def run_part1b_quartic_oscillator():
     T = 1.0
 
     # Exact Fock ED reference in 60-level harmonic basis (H = (P² + X²)/2 + 0.1 X⁴, [X,P]=i):
-    n_fock = 60
-    a_f = np.diag(np.sqrt(np.arange(1, n_fock, dtype=np.float64)), 1)
-    ad_f = a_f.T
-    X_f = (a_f + ad_f) / math.sqrt(2.0)
-    P_f = 1j * (ad_f - a_f) / math.sqrt(2.0)
-    X2_f = X_f @ X_f
+    _, _, x_f, p_f = fock.BosonFock(1, 60).single_mode_ops()
+    X2_f = x_f @ x_f / 2.0
     X4_f = X2_f @ X2_f
-    X6_f = X4_f @ X2_f
-    H_f = 0.5 * (P_f @ P_f + X2_f) + 0.1 * X4_f
-    evals_f, evecs_f = np.linalg.eigh(0.5 * (H_f + H_f.conj().T))
-    w_ed = np.exp(-(evals_f - evals_f[0]) / T)
-    w_ed /= np.sum(w_ed)
-    E_ed = float(np.sum(w_ed * evals_f))
-    S_ed = float(-np.sum(w_ed[w_ed > 1e-300] * np.log(w_ed[w_ed > 1e-300])))
+    H_f = 0.5 * (p_f @ p_f / 2.0 + X2_f) + 0.1 * X4_f
+    rho_f = fock.expm_herm(H_f, -1.0 / T)
+    rho_f = rho_f / jnp.trace(rho_f)
+    E_ed = float(fock.expect(H_f, rho_f).real)
+    S_ed = float(fock.vn_entropy(rho_f))
     F_ed = E_ed - T * S_ed
-    X6_ed = float(np.sum(w_ed * np.real(np.sum(evecs_f.conj() * (X6_f @ evecs_f), axis=0))))
+    X6_ed = float(fock.expect(X4_f @ X2_f, rho_f).real)
 
     # Fast exact Gauss-Hermite evaluator in reference Z-space (exact for any nu>1, sigma>0, a>=0):
     u_gh, w_gh = hermgauss(96)
@@ -382,9 +376,9 @@ def run_part1b_quartic_oscillator():
     res1 = minimizers.lbfgs(loss_mapped, jnp.array([0.0, -0.05, 0.25]), gtol=1e-12, max_steps=200)
     assert bool(res0.converged) and bool(res1.converged)
 
-    nu0, sig0 = (float(v) for v in unpack_gauss(res0.x))
+    nu0, sig0 = (float(v) for v in unpack_gauss(res0.value))
     a0 = 0.0
-    nu1, sig1, a1 = (float(v) for v in unpack_mapped(res1.x))
+    nu1, sig1, a1 = (float(v) for v in unpack_mapped(res1.value))
     a1 = abs(a1)
 
     eval_gl_256 = make_legendre_evaluator(256, bound=11.0)
@@ -517,7 +511,12 @@ def run_part2_matter_and_moving_orbit():
     ng_slater = vqs.NonGaussian(ref_slater_pg, lf_bond)
     E_slater_bond = float(H_dp_bond.energy(ng_slater))
 
-    # Pair transfer operator A = |D_L⟩⟨D_R| + |D_R⟩⟨D_L| acquires Weyl factor a = exp(-2 α²):
+    # Pair transfer operator A = |D_L⟩⟨D_R| + |D_R⟩⟨D_L| acquires Weyl factor a = exp(-2 α²).
+    # NOTE: a_pair is inserted analytically on both the SpinSlater side (here) and the ExactKet side
+    # (eval_ket below), so the pair-transfer agreement between the two tests only the electronic Wick
+    # factor against the amplitude product, not the phonon dressing. The energy agreement is the test
+    # of the dressing; the factor a itself is checked independently only through the full-variance
+    # formula 2 j² (1 - a) against Fock ED.
     # On SpinSlater (Wick): ⟨c_{L↓}† c_{L↑}† c_{R↑} c_{R↓}⟩ = ⟨c_{L↓}† c_{R↓}⟩⟨c_{L↑}† c_{R↑}⟩
     rho_dn_sl = slater_bond.down @ slater_bond.down.conj().T
     rho_up_sl = slater_bond.up @ slater_bond.up.conj().T
@@ -556,35 +555,18 @@ def run_part2_matter_and_moving_orbit():
 
     # Full coupled electron-phonon energy variance on antisymmetric doublon via 4 × 24 Fock ED:
     n_fock = 24
-    b_op = np.diag(np.sqrt(np.arange(1, n_fock, dtype=np.complex128)), 1)
-    bd_op = b_op.conj().T
-    I_f = np.eye(n_fock, dtype=np.complex128)
-    D_mat = np.diag([1.0, 0.0, 0.0, -1.0])
-    H_hop_4 = np.array(
-        [
-            [0.0, -j_hop, -j_hop, 0.0],
-            [-j_hop, 0.0, 0.0, -j_hop],
-            [-j_hop, 0.0, 0.0, -j_hop],
-            [0.0, -j_hop, -j_hop, 0.0],
-        ],
-        dtype=np.complex128,
+    phonon = fock.BosonFock(1, n_fock)
+    ep_space = fock.ProductSpace((fock.FermionFock(4, (1, 1)), phonon))
+    b_op, bd_op, _, _ = (np.asarray(m) for m in phonon.single_mode_ops())
+    H_full_ep = fock.compile_operator(H_dp_bond, ep_space)
+    coh_minus, coh_plus = (
+        fock.state_vector(vqs.Coherent(jnp.array([2.0 * a, 0.0])), phonon) for a in (-alpha, alpha)
     )
-    H_full_ep = (
-        np.kron(H_hop_4 + U_val * np.diag([1.0, 0.0, 0.0, 1.0]), I_f)
-        + omega * np.kron(np.eye(4), bd_op @ b_op)
-        + g_val * np.kron(D_mat, b_op + bd_op)
-    )
-    # Coherent states |±α⟩ in truncated Fock basis:
-    vac_f = np.zeros(n_fock, dtype=np.complex128)
-    vac_f[0] = 1.0
-    coh_minus = np.asarray(fock.expm_herm(1j * (-alpha * bd_op + alpha * b_op), -1j)) @ vac_f
-    coh_plus = np.asarray(fock.expm_herm(1j * (+alpha * bd_op - alpha * b_op), -1j)) @ vac_f
-    e_LL = np.array([1.0, 0.0, 0.0, 0.0], dtype=np.complex128)
-    e_RR = np.array([0.0, 0.0, 0.0, 1.0], dtype=np.complex128)
-    psi_anti_full = (np.kron(e_LL, coh_minus) - np.kron(e_RR, coh_plus)) / math.sqrt(2.0)
-    Hpsi_anti = H_full_ep @ psi_anti_full
-    E_anti_full = float(np.vdot(psi_anti_full, Hpsi_anti).real)
-    var_anti_full = float(np.vdot(Hpsi_anti, Hpsi_anti).real - E_anti_full**2)
+    # Electron states in the order |LL>, |LR>, |RL>, |RR>.
+    e_LL, _, _, e_RR = jnp.eye(4)
+    psi_anti_full = (jnp.kron(e_LL, coh_minus) - jnp.kron(e_RR, coh_plus)) / math.sqrt(2.0)
+    E_anti_full = float(fock.expect(H_full_ep, psi_anti_full).real)
+    var_anti_full = float(fock.variance(H_full_ep, psi_anti_full))
     var_anti_exact = 2.0 * j_hop**2 * (1.0 - a_pair)
     np.testing.assert_allclose(E_anti_full, U_star, atol=1e-12)
     np.testing.assert_allclose(var_anti_full, var_anti_exact, atol=1e-12)
@@ -603,8 +585,12 @@ def run_part2_matter_and_moving_orbit():
     t_zero = jnp.zeros((2, 2), dtype=jnp.complex128)
 
     ket_cur = ExactKet(psi_bond, space)
-    H_ep_orb = omega * np.kron(np.eye(4), bd_op @ b_op) + g_val * np.kron(D_mat, b_op + bd_op)
-    psi_ep0 = np.kron(np.full(4, 0.5, dtype=np.complex128), vac_f)
+    H_ep_orb = fock.compile_operator(
+        H_dp_bond._replace(hopping=jnp.zeros((4, 4)), V=None), ep_space
+    )
+    vac_f = np.asarray(phonon.vacuum())
+    psi_ep0 = np.kron(np.full(4, 0.5), vac_f)
+    psi_ep = np.asarray(fock.evolve(H_ep_orb, psi_ep0, ts_orb)).reshape(-1, 4, n_fock)
 
     z_mag_weyl = np.zeros(n_steps + 1)
     purity_weyl = np.zeros(n_steps + 1)
@@ -627,8 +613,7 @@ def run_part2_matter_and_moving_orbit():
         purity_exact[k_idx] = 0.5 * (1.0 + math.cos(phi_an) ** 2)
 
         # Coupled electron-phonon Fock ED at time t_cur:
-        psi_ep_t = np.asarray(fock.expm_herm(H_ep_orb, -1j * t_cur)) @ psi_ep0
-        mat_ep = psi_ep_t.reshape(4, n_fock)
+        mat_ep = psi_ep[k_idx]
         vac_fid_ed[k_idx] = float(np.sum(np.abs(mat_ep[:, 0]) ** 2))
         # Conditional displacement magnitude on |LL⟩ branch (D = +1):
         branch_LL = mat_ep[0] / np.linalg.norm(mat_ep[0])
@@ -649,7 +634,10 @@ def run_part2_matter_and_moving_orbit():
             dtype=np.complex128,
         )
         C_weyl_t = np.asarray(ket_cur.psi) * np.exp(1j * 0.5 * omega * t_cur)
-        C_weyl_t = C_weyl_t * (C_ed_t[0, 1] / C_weyl_t[0, 1])
+        # Fix the undetermined global phase only (unit-modulus factor). The modulus of this ratio
+        # deviates from 1 by < 1e-14 over the orbit, so no amplitude is fitted to the ED reference.
+        _gauge = C_ed_t[0, 1] / C_weyl_t[0, 1]
+        C_weyl_t = C_weyl_t * (_gauge / abs(_gauge))
         max_C_err_orb = max(max_C_err_orb, float(np.max(np.abs(C_weyl_t - C_ed_t))))
 
         if k_idx < n_steps:
@@ -675,7 +663,8 @@ def run_part2_matter_and_moving_orbit():
                 ket_cur = ket_cur.krylov_step(mv_t, 0.5 * dt_orb, m=4)
 
     C_final = np.asarray(ket_cur.psi) * np.exp(1j * 0.5 * omega * T_orb)
-    C_final = C_final * (0.5 / C_final[0, 1])
+    _gauge_f = 0.5 / C_final[0, 1]
+    C_final = C_final * (_gauge_f / abs(_gauge_f))  # global phase only
     C_exact = 0.5 * np.array([[1j, 1.0], [1.0, 1j]], dtype=np.complex128)
     np.testing.assert_allclose(C_final, C_exact, atol=1e-10)
     np.testing.assert_allclose(purity_weyl, purity_exact, atol=1e-10)
@@ -1074,7 +1063,7 @@ def make_figure(
     ax4.set_ylim(-0.92, 1.08)
     ax4.legend(loc="lower right", fontsize=6.8)
 
-    plotting.savepdf(fig, HERE / "comparisons.pdf")
+    plotting.savefig(fig, HERE / "comparisons.pdf")
 
 
 def main():

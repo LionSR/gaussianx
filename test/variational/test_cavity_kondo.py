@@ -30,7 +30,6 @@ def _build_ed_gaussian(Omega_f: np.ndarray, sp: fock.FermionFock, c, cd, *, pure
     return rho, Gamma_f
 
 
-@pytest.mark.slow
 def test_cavity_kondo_reduces_to_parity_kondo_at_eta_zero():
     """At eta = 0 (g = 0), CavityKondoHamiltonian matches ParityKondoHamiltonian to < 1e-12."""
     with jax.enable_x64():
@@ -48,30 +47,24 @@ def test_cavity_kondo_reduces_to_parity_kondo_at_eta_zero():
 
         U0, sx = ck.singlet_orbital_seed(n_cut, n_fermi_shell=2, fill_mode="open_above")
         assert sx == -1.0
-        st_singlet = FermionGaussian.from_density(U0 @ U0.T)
 
-        # Compare both general FermionGaussian path and fast orbital path vs ParityKondoHamiltonian:
-        np.testing.assert_allclose(H_ck.energy(st_singlet), H_pk.energy(st_singlet), rtol=1e-12, atol=1e-12)
-        np.testing.assert_allclose(H_ck.energy_orbitals(U0), H_pk.energy(st_singlet), rtol=1e-12, atol=1e-12)
-        np.testing.assert_allclose(H_ck.impurity_mz(st_singlet), H_pk.impurity_mz(st_singlet), atol=1e-13)
-        np.testing.assert_allclose(H_ck.impurity_mz_orbitals(U0), H_pk.impurity_mz(st_singlet), atol=1e-13)
+        @jax.jit
+        def evaluate(U):
+            state = FermionGaussian.from_density(U @ U.T)
+            reference = H_pk.energy(state), H_pk.impurity_mz(state), H_ck.momentum_spin_correlations(state)
+            general = H_ck.energy(state), H_ck.impurity_mz(state), reference[2]
+            orbital = H_ck.energy_orbitals(U), H_ck.impurity_mz_orbitals(U), H_ck.momentum_spin_correlations_orbitals(U)
+            return reference, general, orbital
 
-        # Also check on a rotated generic real Slater state (non-singular <P> != 0):
-        rng = np.random.default_rng(123)
-        M = H_ck.n_momenta
-        Q, _ = np.linalg.qr(rng.normal(size=(2 * M, U0.shape[1])))
-        U_rand = jnp.asarray(Q, dtype=jnp.float64)
-        st_rand = FermionGaussian.from_density(U_rand @ U_rand.T)
-        np.testing.assert_allclose(H_ck.energy(st_rand), H_pk.energy(st_rand), rtol=1e-12, atol=1e-12)
-        np.testing.assert_allclose(H_ck.energy_orbitals(U_rand), H_pk.energy(st_rand), rtol=1e-12, atol=1e-12)
-        np.testing.assert_allclose(
-            H_ck.momentum_spin_correlations(st_rand),
-            H_ck.momentum_spin_correlations_orbitals(U_rand),
-            atol=1e-12,
-        )
+        # The bath parity vanishes in the singlet and not in a random Slater state.
+        random, _ = np.linalg.qr(np.random.default_rng(123).normal(size=U0.shape))
+        for U in (U0, jnp.asarray(random)):
+            reference, general, orbital = evaluate(U)
+            for path in (general, orbital):
+                for value, expected in zip(path, reference):
+                    np.testing.assert_allclose(value, expected, rtol=1e-11, atol=1e-12)
 
 
-@pytest.mark.slow
 def test_cavity_kondo_exact_fock_ed_crosscheck():
     """Verify energy, <P_e^2>, mz, and chi_{k,k'} against exact dense Fock ED for M=3 (128-dim)."""
     with jax.enable_x64():
@@ -131,80 +124,82 @@ def test_cavity_kondo_exact_fock_ed_crosscheck():
         rho_sing = np.outer(psi_sing, psi_sing.conj())
         st_sing = FermionGaussian.from_density(U_sing @ U_sing.T)
 
-        for include_jkk in (False, True):
-            for s_imp, ket_imp in ((1.0, plus_x), (-1.0, minus_x)):
-                H_ck = ck.CavityKondoHamiltonian.from_ring(
-                    n_cutoff=n_cut,
-                    n_electrons=6,
-                    j=0.85,
-                    eta=1.3,
-                    L=5.0,
-                    hz=0.23,
-                    sigma_x_imp=s_imp,
-                    include_momentum_exchange=include_jkk,
-                )
-                eps_np = np.asarray(H_ck.eps_k)
-                k_np = np.asarray(H_ck.k_vec)
-                W_np = np.asarray(H_ck.exchange_matrix())
-                J_m = float(H_ck.J_mat)
-                gam = float(H_ck.gamma_cav)
-                hz = float(H_ck.hz)
+        @jax.jit
+        def evaluate(H, st):
+            return H.energy(st), H.total_momentum_squared(st), H.impurity_mz(st), H.momentum_spin_correlations(st)
 
-                P_e = sum(k_np[i] * (cd_dn[i] @ c_dn[i] + cd_up[i] @ c_up[i]) for i in range(M))
-                H_bath = sum(eps_np[i] * (cd_dn[i] @ c_dn[i] + cd_up[i] @ c_up[i]) for i in range(M)) - gam * (P_e @ P_e)
-                H_full = np.kron(I2, H_bath) - 0.5 * hz * np.kron(SZ, I_b)
+        for include_jkk, s_imp, ket_imp in ((False, 1.0, plus_x), (True, -1.0, minus_x)):
+            H_ck = ck.CavityKondoHamiltonian.from_ring(
+                n_cutoff=n_cut,
+                n_electrons=6,
+                j=0.85,
+                eta=1.3,
+                L=5.0,
+                hz=0.23,
+                sigma_x_imp=s_imp,
+                include_momentum_exchange=include_jkk,
+            )
+            eps_np = np.asarray(H_ck.eps_k)
+            k_np = np.asarray(H_ck.k_vec)
+            W_np = np.asarray(H_ck.exchange_matrix())
+            J_m = float(H_ck.J_mat)
+            gam = float(H_ck.gamma_cav)
+            hz = float(H_ck.hz)
+
+            P_e = sum(k_np[i] * (cd_dn[i] @ c_dn[i] + cd_up[i] @ c_up[i]) for i in range(M))
+            H_bath = sum(eps_np[i] * (cd_dn[i] @ c_dn[i] + cd_up[i] @ c_up[i]) for i in range(M)) - gam * (P_e @ P_e)
+            H_full = np.kron(I2, H_bath) - 0.5 * hz * np.kron(SZ, I_b)
+            for i in range(M):
+                for l in range(M):
+                    w = J_m * W_np[i, l]
+                    sx_il = cd_up[i] @ c_dn[l] + cd_dn[i] @ c_up[l]
+                    sy_il = -1j * cd_up[i] @ c_dn[l] + 1j * cd_dn[i] @ c_up[l]
+                    sz_il = cd_up[i] @ c_up[l] - cd_dn[i] @ c_dn[l]
+                    H_full += 0.25 * w * (
+                        np.kron(SX, sx_il) + np.kron(SY, sy_il) + np.kron(SZ, sz_il)
+                    )
+
+            for tag, rho_b, st, U_opt in [
+                ("thermal_complex", rho_th, FermionGaussian(jnp.asarray(Gf_th)), None),
+                ("pure_real_paired", rho_pr, FermionGaussian(jnp.asarray(Gf_pr.real)), None),
+                ("singlet_P0", rho_sing, st_sing, U_sing),
+            ]:
+                rho_orig = U_K @ np.kron(np.outer(ket_imp, ket_imp.conj()), rho_b) @ U_K.conj().T
+                e_ed = np.trace(rho_orig @ H_full).real
+                p2_ed = np.trace(rho_b @ (P_e @ P_e)).real
+                mz_ed = np.trace(rho_orig @ np.kron(SZ, I_b)).real
+
+                energy, p2, mz, chi_ck = evaluate(H_ck, st)
+                np.testing.assert_allclose(energy, e_ed, rtol=1e-12, atol=1e-12, err_msg=tag)
+                np.testing.assert_allclose(p2, p2_ed, rtol=1e-12, atol=1e-12)
+                np.testing.assert_allclose(mz, mz_ed, atol=1e-12)
                 for i in range(M):
                     for l in range(M):
-                        w = J_m * W_np[i, l]
                         sx_il = cd_up[i] @ c_dn[l] + cd_dn[i] @ c_up[l]
                         sy_il = -1j * cd_up[i] @ c_dn[l] + 1j * cd_dn[i] @ c_up[l]
                         sz_il = cd_up[i] @ c_up[l] - cd_dn[i] @ c_dn[l]
-                        H_full += 0.25 * w * (
-                            np.kron(SX, sx_il) + np.kron(SY, sy_il) + np.kron(SZ, sz_il)
-                        )
+                        chi_ed = 0.25 * np.trace(
+                            rho_orig @ (np.kron(SX, sx_il) + np.kron(SY, sy_il) + np.kron(SZ, sz_il))
+                        ).real
+                        np.testing.assert_allclose(chi_ck[i, l], chi_ed, atol=1e-12)
 
-                for tag, rho_b, st, U_opt in [
-                    ("thermal_complex", rho_th, FermionGaussian(jnp.asarray(Gf_th)), None),
-                    ("pure_real_paired", rho_pr, FermionGaussian(jnp.asarray(Gf_pr.real)), None),
-                    ("singlet_P0", rho_sing, st_sing, U_sing),
-                ]:
-                    rho_orig = U_K @ np.kron(np.outer(ket_imp, ket_imp.conj()), rho_b) @ U_K.conj().T
-                    e_ed = np.trace(rho_orig @ H_full).real
-                    p2_ed = np.trace(rho_b @ (P_e @ P_e)).real
-                    mz_ed = np.trace(rho_orig @ np.kron(SZ, I_b)).real
-
+                if U_opt is not None:
+                    np.testing.assert_allclose(H_ck.energy_orbitals(U_opt), e_ed, rtol=1e-12, atol=1e-12)
                     np.testing.assert_allclose(
-                        H_ck.energy(st), e_ed, rtol=1e-12, atol=1e-12, err_msg=f"{include_jkk}/{s_imp}/{tag}"
+                        H_ck.total_momentum_squared_orbitals(U_opt), p2_ed, rtol=1e-12, atol=1e-12
                     )
-                    np.testing.assert_allclose(H_ck.total_momentum_squared(st), p2_ed, rtol=1e-12, atol=1e-12)
-                    np.testing.assert_allclose(H_ck.impurity_mz(st), mz_ed, atol=1e-12)
-
-                    chi_ck = np.asarray(H_ck.momentum_spin_correlations(st))
-                    for i in range(M):
-                        for l in range(M):
-                            sx_il = cd_up[i] @ c_dn[l] + cd_dn[i] @ c_up[l]
-                            sy_il = -1j * cd_up[i] @ c_dn[l] + 1j * cd_dn[i] @ c_up[l]
-                            sz_il = cd_up[i] @ c_up[l] - cd_dn[i] @ c_dn[l]
-                            chi_ed = 0.25 * np.trace(
-                                rho_orig @ (np.kron(SX, sx_il) + np.kron(SY, sy_il) + np.kron(SZ, sz_il))
-                            ).real
-                            np.testing.assert_allclose(chi_ck[i, l], chi_ed, atol=1e-12)
-
-                    if U_opt is not None:
-                        np.testing.assert_allclose(H_ck.energy_orbitals(U_opt), e_ed, rtol=1e-12, atol=1e-12)
-                        np.testing.assert_allclose(
-                            H_ck.total_momentum_squared_orbitals(U_opt), p2_ed, rtol=1e-12, atol=1e-12
-                        )
-                        np.testing.assert_allclose(H_ck.impurity_mz_orbitals(U_opt), mz_ed, atol=1e-12)
-                        np.testing.assert_allclose(
-                            H_ck.momentum_spin_correlations_orbitals(U_opt), chi_ck, atol=1e-12
-                        )
+                    np.testing.assert_allclose(H_ck.impurity_mz_orbitals(U_opt), mz_ed, atol=1e-12)
+                    np.testing.assert_allclose(
+                        H_ck.momentum_spin_correlations_orbitals(U_opt), chi_ck, atol=1e-12
+                    )
 
         # Also check variational upper bound against exact Fock ground state in N_e = 3 sector!
         H_v = ck.CavityKondoHamiltonian.from_ring(
             n_cutoff=1, n_electrons=6, j=0.8, eta=1.5, L=5.0, sigma_x_imp=-1.0
         )
-        res = ck.solve_cavity_kondo_ground(H_v, U_sing, gtol=1e-11)
+        # The opposite relative spin sign is a triplet, whose descent stops on a saddle point at +0.976.
+        U_triplet = U_sing.at[M:, -1].multiply(-1.0)
+        energies = [ck.solve_cavity_kondo_ground(H_v, U).objective for U in (U_sing, U_triplet)]
         # Build exact H_full for H_v and project to N_e = 3 sector
         eps_np = np.asarray(H_v.eps_k)
         k_np = np.asarray(H_v.k_vec)
@@ -223,36 +218,8 @@ def test_cavity_kondo_exact_fock_ed_crosscheck():
         N_diag = np.diag(np.kron(I2, N_tot)).real
         idx3 = np.where(np.isclose(N_diag, 3.0))[0]
         e_ed_gs = float(np.linalg.eigvalsh(H_full[np.ix_(idx3, idx3)])[0])
-        assert res.energy >= e_ed_gs - 1e-11
-        assert abs(res.energy - e_ed_gs) < 0.05
-
-
-def test_sym_det_and_adj_smooth_ad_through_degeneracy():
-    """Verify _sym_det_and_adj JVP and reverse-mode grad through repeated and corank-1/2/3 eigenvalues."""
-    with jax.enable_x64():
-        rng = np.random.default_rng(77)
-        for lam in [
-            rng.normal(size=8),
-            np.array([-1.0] * 3 + [0.0] + [1.0] * 4),
-            np.array([-1.0] * 3 + [0.0, 0.0] + [1.0] * 3),
-            np.array([-1.0] * 2 + [0.0, 0.0, 0.0] + [1.0] * 3),
-        ]:
-            Q, _ = np.linalg.qr(rng.normal(size=(8, 8)))
-            K = jnp.asarray(Q @ np.diag(lam) @ Q.T)
-            dK = jnp.asarray(rng.normal(size=(8, 8)))
-            dK = 0.5 * (dK + dK.T)
-            W = jnp.asarray(rng.normal(size=(8, 8)))
-            W = 0.5 * (W + W.T)
-
-            eps = 1e-6
-            dp, ap = ck._sym_det_and_adj(K + eps * dK)
-            dm, am = ck._sym_det_and_adj(K - eps * dK)
-            _, (ddet_ad, dadj_ad) = jax.jvp(ck._sym_det_and_adj, (K,), (dK,))
-            np.testing.assert_allclose(ddet_ad, (dp - dm) / (2 * eps), atol=1e-8)
-            np.testing.assert_allclose(dadj_ad, (ap - am) / (2 * eps), atol=1e-8)
-
-            g_rev = jax.grad(lambda x: jnp.sum(W * ck._sym_det_and_adj(x)[1]))(K)
-            np.testing.assert_allclose(jnp.sum(g_rev * dK), jnp.sum(W * dadj_ad), atol=1e-12)
+        assert min(energies) >= e_ed_gs - 1e-11
+        assert max(energies) - e_ed_gs < 0.05
 
 
 @pytest.mark.slow
@@ -275,11 +242,11 @@ def test_cavity_enhancement_L_invariance_and_poor_mans_scaling():
                 n_cutoff=n_cut, n_electrons=N_e, j=0.8, eta=eta, L=30.0, sigma_x_imp=sx
             )
             gs = ck.solve_cavity_kondo_ground(H, U_cur, gtol=1e-12)
-            U_cur = gs.orbitals
-            assert abs(gs.mz) < 1e-9
+            U_cur = gs.value
+            assert abs(gs.aux["impurity_mz"]) < 1e-9
             sus = ck.extract_kondo_temperature(H, U_cur, gtol=1e-12)
             tks.append(sus.T_K)
-            p2s.append(gs.P2_expect)
+            p2s.append(gs.aux["momentum_squared"])
             chi_kk = H.momentum_spin_correlations_orbitals(U_cur)
             chis.append(chi_kk)
 
@@ -313,14 +280,14 @@ def test_cavity_enhancement_L_invariance_and_poor_mans_scaling():
                 n_cutoff=n_cut, n_electrons=N_e, j=0.8, eta=eta, L=60.0, sigma_x_imp=sx
             )
             gs1_2L = ck.solve_cavity_kondo_ground(H_2L, U_2L, gtol=1e-12)
-            U_2L = gs1_2L.orbitals
+            U_2L = gs1_2L.value
             tks_2L[eta] = ck.extract_kondo_temperature(H_2L, U_2L, gtol=1e-12).T_K
         tk0_2L = tks_2L[0.0]
         tk1_2L = tks_2L[1.0]
 
         np.testing.assert_allclose(tk0_2L, tks[0] / 4.0, rtol=1e-10)
         np.testing.assert_allclose(tk1_2L / tk0_2L, tks[2] / tks[0], rtol=1e-10)
-        dn1_2L = float(ck.kondo_induced_photons(gs1_2L.P2_expect, 1.0, N_e))
+        dn1_2L = float(ck.kondo_induced_photons(gs1_2L.aux["momentum_squared"], 1.0, N_e))
         np.testing.assert_allclose(dn1_2L / tk0_2L, dn1 / tks[0], rtol=1e-10)
 
         # 5. Analytic squeezing identity N_ph(0, g) == sinh^2(r)

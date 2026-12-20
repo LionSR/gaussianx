@@ -17,36 +17,36 @@ Submodules:
 - `landau`: `gaussian_repulsion_mU` and the analytical `LandauBosePolaron` model (`2306.09075` Sec. 6).
 - `beyond_bogoliubov`: finite-range `BeyondBogoliubovBosePolaron` (`CS` / `GS` / `DE`) and
   zero-density tangent-space equivalence (`2306.09075`).
+- `quench_dynamics`: `BosePolaronQuenchModel`, coherent-state and single-excitation interaction
+  quenches and bound states of Bogoliubov excitations (`1604.06469`).
 
 Use `with jax.enable_x64():` for continuum radial quadratures and high-precision thresholds.
 """
 
-from . import beyond_bogoliubov, landau, spherical
+from . import beyond_bogoliubov, landau, quench_dynamics, spherical
+from ._numerov import gaussian_scattering_length
 from .beyond_bogoliubov import (
     BeyondBogoliubovBosePolaron,
-    _cluster_spectral_weights,
-    _inv_a_over_Lg_numerov,
-    _scaled_mod_sph_bessel,
-    _sph_bessel_j,
-    _wigner3j_000_sq,
     gaussian_attraction_mug,
-    solve_beyond_bogoliubov_coherent,
-    solve_beyond_bogoliubov_de,
-    solve_beyond_bogoliubov_gaussian,
+    spherical_bessel_j,
     spherical_bessel_transform_alias_free,
     verify_zero_density_tangent_equivalence,
 )
 from .landau import (
     LandauBosePolaron,
-    _aB_over_LU_numerov,
     gaussian_repulsion_mU,
+)
+from .quench_dynamics import (
+    BosePolaronQuenchModel,
+    QuenchTrajectory,
+    chevy_hamiltonian,
+    chevy_levels,
+    chevy_quench,
+    coherent_quench,
 )
 from .spherical import (
     SphericalBosePolaron,
     SphericalMomentumGrid,
-    _batched_harmonic_xi_svd,
-    _faddeev_G00,
-    _rescale_xi_to_N,
     efimov_trimer_energy,
     efimov_trimer_threshold,
     find_polaron_instability_a,
@@ -57,22 +57,28 @@ from .spherical import (
 
 __all__ = [
     "BeyondBogoliubovBosePolaron",
+    "BosePolaronQuenchModel",
     "LandauBosePolaron",
+    "QuenchTrajectory",
     "SphericalBosePolaron",
     "SphericalMomentumGrid",
     "beyond_bogoliubov",
+    "chevy_hamiltonian",
+    "chevy_levels",
+    "chevy_quench",
+    "coherent_quench",
     "efimov_trimer_energy",
     "efimov_trimer_threshold",
     "find_polaron_instability_a",
     "gaussian_attraction_mug",
+    "gaussian_scattering_length",
     "gaussian_repulsion_mU",
     "landau",
-    "solve_beyond_bogoliubov_coherent",
-    "solve_beyond_bogoliubov_de",
-    "solve_beyond_bogoliubov_gaussian",
+    "quench_dynamics",
     "solve_bose_polaron",
     "solve_vacuum_cluster",
     "spherical",
+    "spherical_bessel_j",
     "spherical_bessel_transform_alias_free",
     "vacuum_cluster_critical_a",
     "verify_zero_density_tangent_equivalence",

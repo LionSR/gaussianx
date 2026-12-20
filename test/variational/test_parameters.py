@@ -38,7 +38,7 @@ def test_parameter_tree(state):
     assert state.n_parameters == sum(x.size for _, x in leaves)
     assert jax.tree.structure(jax.jit(lambda y: y)(state)) == structure
     assert "sector" not in state.parameters
-    if isinstance(state, vqs.LangFirsov):
+    if isinstance(state, holstein.State):
         assert ("D_b" in names) == (state.D_b is not None)
     with pytest.raises(AttributeError):
         setattr(state, names[0], None)

@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import subprocess
-import sys
+import os
 from pathlib import Path
 
 import jax
@@ -19,6 +18,7 @@ from gaussianx.experiment import (
     Resources,
     Run,
     cache_or_run,
+    data_root,
     digest,
     dump,
     identity,
@@ -28,7 +28,7 @@ from gaussianx.experiment import (
     run_cli,
     runs,
     subcommand_cli,
-    table,
+    sweep,
 )
 from gaussianx.experiment.__main__ import main as cli_main
 
@@ -70,25 +70,6 @@ class RequiredFieldConfig(Config):
     N: int
     J: float = 1.0
     solver: AnySolver = CayleyBB()
-
-
-def test_bare_import_keeps_optional_deps_lazy():
-    """Importing gaussianx.experiment must not eagerly import tyro or pandas."""
-    proc = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            (
-                "import sys, gaussianx.experiment; "
-                "assert 'tyro' not in sys.modules, 'tyro imported eagerly'; "
-                "assert 'pandas' not in sys.modules, 'pandas imported eagerly'"
-            ),
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    assert proc.returncode == 0
 
 
 def test_config_choice_resources_roundtrip_and_validation(tmp_path: Path):
@@ -260,19 +241,17 @@ def test_run_lifecycle_find_record_guard_metrics_arrays_and_equinox_state(
         assert run.metrics["energy"] == -3.75
         assert run.metrics["wall_s"] == pytest.approx(0.5)
 
-        # Save & load arrays (compressed and uncompressed)
+        # Save & load arrays: JAX input, complex values, a shared named dimension
         arr_in = {
             "times": jnp.linspace(0.0, 1.0, 5),
             "obs": np.array([1.0, 0.8, 0.6, 0.4, 0.2]),
+            "amp": np.array([1.0 + 2.0j, -0.5j]),
         }
-        run.save_arrays(arr_in, compressed=True)
+        run.save_arrays(arr_in, dims={"times": ("t",), "obs": ("t",)})
         arr_out = run.load_arrays()
         np.testing.assert_allclose(arr_out["times"], np.linspace(0.0, 1.0, 5))
         np.testing.assert_allclose(arr_out["obs"], arr_in["obs"])
-
-        run.save_arrays(arr_in, compressed=False)
-        arr_out_raw = run.load_arrays()
-        np.testing.assert_allclose(arr_out_raw["obs"], arr_in["obs"])
+        np.testing.assert_array_equal(arr_out["amp"], arr_in["amp"])
 
         # Save & load a real gaussianx PyTree (BosonGaussian) via Equinox
         state = ng.vqs.BosonGaussian.coherent(
@@ -381,8 +360,8 @@ def test_cache_or_run_idempotency_force_and_return_modes(tmp_path: Path):
         assert r_manual.complete and r_manual.metrics["energy"] == -1.25
 
 
-def test_runs_records_and_table_aggregation(tmp_path: Path):
-    """runs, records, and table aggregate sweeps with dot-separated flattened keys."""
+def test_runs_and_records_aggregation(tmp_path: Path):
+    """runs and records aggregate sweeps with dot-separated flattened keys."""
     cfgs = [
         SweepConfig(N=4, J=0.5, solver=CayleyBB(dt=0.2)),
         SweepConfig(N=8, J=1.0, solver=LBFGS(history=15)),
@@ -418,14 +397,51 @@ def test_runs_records_and_table_aggregation(tmp_path: Path):
     subset_rows = records(created[:2])
     assert len(subset_rows) == 2
 
-    # Optional pandas DataFrame via table()
-    pytest.importorskip("pandas")
-    df = table(root=tmp_path)
-    assert len(df) == 3
-    assert {"run", "N", "J", "solver.type", "energy", "diag.iter"}.issubset(
-        df.columns
-    )
-    assert set(df["N"].tolist()) == {4, 8, 12}
+
+
+def test_sweep_shards_partition_cache_force_and_deduplicate(tmp_path: Path):
+    grid = [SweepConfig(N=n, J=j) for n in (4, 6, 8) for j in (0.5, 1.0, 1.5, 2.0)]
+    calls: list[SweepConfig] = []
+
+    def compute(cfg: SweepConfig, run: Run):
+        calls.append(cfg)
+        return {"energy": -cfg.J * cfg.N}
+
+    def ids(configs, shard):
+        return [r.id for r in sweep(configs, compute, shard=shard, root=tmp_path)]
+
+    everything = ids(grid + grid[:3], None)
+    assert everything == [Run.of(cfg, tmp_path).id for cfg in grid]
+    assert calls == grid
+
+    extended = [SweepConfig(N=10), *reversed(grid)]
+    for count in (1, 2, 3, 5, 16):
+        shards = [ids(grid, (i, count)) for i in range(count)]
+        assert sorted(sum(shards, [])) == sorted(everything)
+        for i, part in enumerate(shards):
+            assert set(part) <= set(ids(extended, (i, count)))
+    assert len(calls) == len(grid) + 1
+
+    forced = sweep(grid, compute, shard=(1, 3), root=tmp_path, force=True)
+    assert forced
+    assert calls[len(grid) + 1 :] == [r.load_config(SweepConfig) for r in forced]
+
+    with pytest.raises(ValueError, match="shard"):
+        sweep(grid, compute, shard=(3, 3), root=tmp_path)
+
+
+def _energy_and_process(cfg: SweepConfig, run: Run):
+    import os
+
+    return {"energy": -cfg.J * cfg.N, "pid": os.getpid()}
+
+
+def test_sweep_workers_split_the_shard_over_processes(tmp_path: Path):
+    grid = [SweepConfig(N=n, J=j) for n in (4, 6) for j in (0.5, 1.0, 1.5)]
+    runs = sweep(grid, _energy_and_process, shard=(1, 2), root=tmp_path, workers=2)
+    assert [r.id for r in runs] == [r.id for r in sweep(grid, _energy_and_process, shard=(1, 2), root=tmp_path)]
+    assert runs and all(r.metrics["energy"] == -c.J * c.N for r, c in zip(runs, [r.load_config(SweepConfig) for r in runs]))
+    assert os.getpid() not in {r.metrics["pid"] for r in runs}
 
 
 def test_run_cli_subcommand_cli_and_module_inspector(
@@ -494,7 +510,7 @@ def test_run_cli_subcommand_cli_and_module_inspector(
     out_show = capsys.readouterr().out
     assert "[config.json]" in out_show
     assert "[metrics.json]" in out_show
-    assert "[arrays.npz]" in out_show
+    assert "[arrays.nc]" in out_show
     assert "curve" in out_show
 
     cli_main(["table", "--root", str(tmp_path), "--format", "csv"])
@@ -510,3 +526,49 @@ def test_run_cli_subcommand_cli_and_module_inspector(
     cli_main(["table", "--root", str(tmp_path), "--format", "text"])
     out_text = capsys.readouterr().out
     assert run.id in out_text
+
+
+def test_data_root_follows_the_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    monkeypatch.delenv("GAUSSIANX_DATA", raising=False)
+    assert data_root("ed") == Path("runs") / "ed"
+    monkeypatch.setenv("GAUSSIANX_DATA", str(tmp_path))
+    assert data_root() == tmp_path and data_root("ed") == tmp_path / "ed"
+    with pytest.raises(ValueError):
+        data_root("../elsewhere")
+
+
+def test_checkpointed_lbfgs_resumes_bit_for_bit(tmp_path: Path):
+    """A chunked L-BFGS solve stopped after its first chunk and resumed equals the uncut solve."""
+
+    def rosenbrock(x):
+        return jnp.sum(100.0 * (x[1:] - x[:-1] ** 2) ** 2 + (1.0 - x[:-1]) ** 2)
+
+    with jax.enable_x64():
+        x0 = jnp.linspace(-1.2, 0.8, 6)
+        whole = ng.minimizers.lbfgs(rosenbrock, x0, gtol=1e-10, max_steps=400)
+        init = ng.minimizers.lbfgs(rosenbrock, x0, gtol=1e-10, max_steps=0, keep_state=True)
+
+        def advance(r):
+            return ng.minimizers.lbfgs(rosenbrock, r.aux["state"], gtol=1e-10, max_steps=r.steps + 7)
+
+        def finished(r):
+            return r.converged | ~r.aux["state"].active | (r.steps >= 400)
+
+        class Stop(Exception):
+            pass
+
+        def stop_after_first(r):
+            if r.steps > 0:
+                raise Stop
+            return False
+
+        run = Run(tmp_path / "solve")
+        with pytest.raises(Stop):
+            run.checkpointed(init, advance, stop_after_first)
+        assert run.state_path("checkpoint.eqx").is_file()
+        resumed = run.checkpointed(init, advance, finished)
+        assert not run.state_path("checkpoint.eqx").exists()
+
+    assert bool(whole.converged) and int(resumed.steps) == int(whole.steps) > 7
+    np.testing.assert_array_equal(resumed.value, whole.value)
+    assert int(resumed.aux["evaluations"]) == int(whole.aux["evaluations"])

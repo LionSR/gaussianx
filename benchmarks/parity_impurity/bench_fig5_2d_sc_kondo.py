@@ -121,33 +121,33 @@ def run_calculations(
     )
     res_bulk = kp.solve_parity_ground(H0, d_seed, dt=0.05, tol=tol, max_steps=max_steps)
     delta_bulk_2d = _canonical_delta(
-        np.asarray(H0.pairing_profile(res_bulk.state)).real.reshape(L, L)
+        np.asarray(H0.pairing_profile(res_bulk.value)).real.reshape(L, L)
     )
     Delta_bulk = _bulk_gap_2d(delta_bulk_2d)
     print(
         f"  [bulk J=0] ({time.perf_counter()-t0:.1f}s) Delta_bulk={Delta_bulk:.5f}, "
         f"steps={res_bulk.steps}, res={res_bulk.residual:.2e}, "
-        f"N={float(H0.bath_number(res_bulk.state)):.4f}, P={float(H0.bath_parity(res_bulk.state)):+.4f}"
+        f"N={float(H0.bath_number(res_bulk.value)):.4f}, P={float(H0.bath_parity(res_bulk.value)):+.4f}"
     )
 
     # 2. Doublet sector sweep (even parity P = +1): warm-start from J = 0 upward
     doublet_data: dict[float, dict[str, object]] = {}
-    prev_d = res_bulk.state
+    prev_d = res_bulk.value
     for J in J_sorted:
         tj = time.perf_counter()
         H = kp.sc_kondo_square_2d(L, L, U, J, periodic=periodic)
         rd = kp.solve_parity_ground(H, prev_d, dt=0.05, tol=tol, max_steps=max_steps)
-        prev_d = rd.state
+        prev_d = rd.value
 
-        Ed = float(H.energy(rd.state))
-        Pd = float(H.bath_parity(rd.state))
-        Nd = float(H.bath_number(rd.state))
+        Ed = float(H.energy(rd.value))
+        Pd = float(H.bath_parity(rd.value))
+        Nd = float(H.bath_number(rd.value))
         assert Pd > 0.99, f"Doublet parity violated at J={J}: P={Pd}"
-        Dd = _canonical_delta(np.asarray(H.pairing_profile(rd.state)).real.reshape(L, L))
-        sc_d = H.spin_correlations(rd.state)
+        Dd = _canonical_delta(np.asarray(H.pairing_profile(rd.value)).real.reshape(L, L))
+        sc_d = H.spin_correlations(rd.value)
         chi_d = np.asarray(sc_d.chi).real.reshape(L, L)
         sum_chi_d = float(sc_d.sum_chi)
-        S2_d = float(H.total_spin_squared(rd.state, sum_chi=sum_chi_d))
+        S2_d = float(H.total_spin_squared(rd.value, sum_chi=sum_chi_d))
         xi_d = _kondo_radius_2d(chi_d)
         doublet_data[J] = {
             "E": Ed,
@@ -177,17 +177,17 @@ def run_calculations(
         tj = time.perf_counter()
         H = kp.sc_kondo_square_2d(L, L, U, J, periodic=periodic)
         rs = kp.solve_parity_ground(H, prev_s, dt=0.05, tol=tol, max_steps=max_steps)
-        prev_s = rs.state
+        prev_s = rs.value
 
-        Es = float(H.energy(rs.state))
-        Ps = float(H.bath_parity(rs.state))
-        Ns = float(H.bath_number(rs.state))
+        Es = float(H.energy(rs.value))
+        Ps = float(H.bath_parity(rs.value))
+        Ns = float(H.bath_number(rs.value))
         assert Ps < -0.99, f"Singlet parity violated at J={J}: P={Ps}"
-        Ds = _canonical_delta(np.asarray(H.pairing_profile(rs.state)).real.reshape(L, L))
-        sc_s = H.spin_correlations(rs.state)
+        Ds = _canonical_delta(np.asarray(H.pairing_profile(rs.value)).real.reshape(L, L))
+        sc_s = H.spin_correlations(rs.value)
         chi_s = np.asarray(sc_s.chi).real.reshape(L, L)
         sum_chi_s = float(sc_s.sum_chi)
-        S2_s = float(H.total_spin_squared(rs.state, sum_chi=sum_chi_s))
+        S2_s = float(H.total_spin_squared(rs.value, sum_chi=sum_chi_s))
         xi_s = _kondo_radius_2d(chi_s)
         singlet_data[J] = {
             "E": Es,
@@ -596,7 +596,7 @@ def plot_figure(
         cb_cs.ax.tick_params(labelsize=6.5)
 
         pdf_path.parent.mkdir(parents=True, exist_ok=True)
-        plotting.savepdf(fig, pdf_path)
+        plotting.savefig(fig, pdf_path)
         plt.close(fig)
 
 
@@ -614,8 +614,8 @@ def main() -> None:
     )
     parser.add_argument("--J-doublet", type=float, default=None, help="Doublet J for 2D map showcase.")
     parser.add_argument("--J-singlet", type=float, default=None, help="Singlet J for 2D map showcase.")
-    parser.add_argument("--tol", type=float, default=1e-6, help="Cayley-BB gradient tolerance.")
-    parser.add_argument("--max-steps", type=int, default=250, help="Max Cayley-BB steps per point.")
+    parser.add_argument("--tol", type=float, default=1e-6, help="L-BFGS gradient tolerance.")
+    parser.add_argument("--max-steps", type=int, default=250, help="Max L-BFGS steps per point.")
     parser.add_argument("--periodic", action="store_true", help="Use PBC instead of OBC.")
     parser.add_argument("--outdir", type=Path, default=DEFAULT_OUT_DIR, help="Output directory.")
     parser.add_argument("--plot-only", action="store_true", help="Re-plot from saved CSV/NPZ without computing.")

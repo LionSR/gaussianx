@@ -16,16 +16,17 @@ Provides:
 """
 
 from dataclasses import dataclass, field
-from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
 from jax import Array
 
 from .. import dynamics, minimizers
+from .._compat import replace
 from ..geometry import spin_cartan
 from ..geometry.manifolds import retract_bloch
 from ..group import su2
+from ..results import SolveResult
 from ..vqs._base import _EnergyState
 
 
@@ -286,36 +287,6 @@ class ThermalChartBState(_EnergyState):
         return ThermalChartBState(u_new, lam_new, w_new, M_new, self.eps_v, self.lam_local)
 
 
-class ProductSpinResult(NamedTuple):
-    """Result of product coherent-state (CS) optimization on $(S^2)^N$."""
-
-    phi: Array  # (N, 2) complex unit spinors
-    energy: Array  # scalar variational energy
-    grad_norm: Array  # scalar max Riemannian tangent gradient norm
-    steps: Array  # int32 iterations executed
-    converged: Array  # bool (grad_norm <= tol)
-
-
-class ChartBResult(NamedTuple):
-    """Result of pure Chart B (GCS) Schur natural-gradient optimization."""
-
-    state: ChartBState
-    energy: Array
-    grad_norm: Array
-    steps: Array
-    converged: Array
-
-
-class ThermalChartBResult(NamedTuple):
-    """Result of Fixed-Ancilla Thermal Chart B free-energy optimization."""
-
-    state: ThermalChartBState
-    free_energy: Array
-    grad_norm: Array
-    steps: Array
-    converged: Array
-
-
 def sample_qsk_couplings(
     key: Array,
     N: int,
@@ -396,6 +367,7 @@ def product_spin_moments(phi: Array) -> tuple[Array, Array]:
     return m_lab, C_lab
 
 
+@jax.jit
 def optimize_product_spin(
     H,
     phi0: Array,
@@ -403,8 +375,11 @@ def optimize_product_spin(
     max_steps: int = 400,
     tol: float = 1e-9,
     lr: float = 0.25,
-) -> ProductSpinResult:
-    """Fast $O(N^2)$-per-step Riemannian natural-GD solver for product CS states on $(S^2)^N$.
+) -> SolveResult:
+    r"""Minimize the product-state energy on $(S^2)^N$ in $O(N^2)$ work per trial.
+
+    Returns a `SolveResult` whose `value` holds the `(N, 2)` unit spinors, `objective` the
+    energy and `residual` the largest Riemannian tangent-gradient norm.
 
     Uses exact geodesic retraction on the Bloch sphere via `minimizers.riemannian_armijo`
     with zero extra forward evaluations per step. Fully compatible with `jax.jit` and `jax.vmap`.
@@ -448,49 +423,10 @@ def optimize_product_spin(
         max_backtracks=0,
         adaptive=True,
     )
-    return ProductSpinResult(
-        phi=bloch_to_spinors(sol.x),
-        energy=sol.value,
-        grad_norm=sol.gradient,
-        steps=sol.steps,
-        converged=sol.converged,
-    )
+    return replace(sol, value=bloch_to_spinors(sol.value))
 
 
-def _natural_gradient_armijo(
-    st0,
-    eval_obj_fn,
-    obj_and_grad_fn,
-    step_dir_fn,
-    grad_norm_fn,
-    *,
-    max_steps: int,
-    tol: float,
-    dt: float,
-    adaptive: bool,
-):
-    r"""Shared JIT/vmap-compatible natural-gradient Armijo solver delegating to `minimizers.riemannian_armijo`."""
-    sol = minimizers.riemannian_armijo(
-        obj_and_grad_fn,
-        step_dir_fn,
-        lambda st, tangent, step: st.retract_step(tangent, step),
-        st0,
-        eval_obj_fn=eval_obj_fn,
-        grad_norm_fn=grad_norm_fn,
-        tol=tol,
-        max_steps=max_steps,
-        dt=dt,
-        dt_max=2.0,
-        dt_min=1e-11,
-        dt_grow=1.25,
-        dt_shrink=0.5,
-        c1=1e-4,
-        max_backtracks=6,
-        adaptive=adaptive,
-    )
-    return sol.x, sol.value, sol.gradient, sol.steps
-
-
+@jax.jit(static_argnames=("adaptive", "eps_v", "lam_local"))
 def optimize_chart_b(
     H,
     state0: ChartBState,
@@ -501,11 +437,12 @@ def optimize_chart_b(
     eps_v: float = 1e-4,
     lam_local: float = 1e-4,
     adaptive: bool = True,
-) -> ChartBResult:
+) -> SolveResult:
     """Compiled Schur natural-gradient solver for pure Chart B (GCS) states.
 
     Uses `spin_cartan.solve_metric_schur` and `ChartBState.retract_step` inside a
     JIT/vmap-compatible loop with backtracking / energy-monotone step acceptance.
+    Returns a `SolveResult` with the `ChartBState` in `value` and the energy in `objective`.
     """
     st0 = ChartBState(state0.phi, state0.w, state0.M, eps_v, lam_local)
 
@@ -529,26 +466,20 @@ def optimize_chart_b(
         slope = jnp.sum(gu * du) + jnp.sum(gw * dw) + 0.5 * jnp.sum(gM * dM)
         return tangent, max_dir, slope
 
-    st_fin, E_fin, gn_fin, it_fin = _natural_gradient_armijo(
-        st0,
-        lambda st: st._spin_energy(H),
+    sol = minimizers.riemannian_armijo(
         obj_and_grad,
         step_dir,
-        dynamics.max_abs,
+        lambda st, tangent, step: st.retract_step(tangent, step),
+        st0,
         max_steps=max_steps,
         tol=tol,
         dt=dt,
         adaptive=adaptive,
     )
-    return ChartBResult(
-        state=st_fin,
-        energy=E_fin,
-        grad_norm=gn_fin,
-        steps=it_fin,
-        converged=gn_fin <= tol,
-    )
+    return sol
 
 
+@jax.jit(static_argnames=("adaptive", "eps_v", "lam_local"))
 def optimize_thermal_chart_b(
     H,
     state0: ThermalChartBState,
@@ -560,17 +491,15 @@ def optimize_thermal_chart_b(
     eps_v: float = 1e-4,
     lam_local: float = 1e-4,
     adaptive: bool = True,
-) -> ThermalChartBResult:
+) -> SolveResult:
     """Compiled Schur natural-gradient free-energy solver for Fixed-Ancilla Thermal Chart B.
 
     Minimizes $F(T) = E - T S$ via `spin_cartan.solve_thermal_metric_schur` and
     `ThermalChartBState.retract_step` with backtracking / free-energy-monotone acceptance.
+    Returns a `SolveResult` with the `ThermalChartBState` in `value` and $F$ in `objective`.
     """
     st0 = ThermalChartBState(state0.u, state0.lam, state0.w, state0.M, eps_v, lam_local)
     T_arr = jnp.asarray(T, dtype=st0.M.dtype)
-
-    def eval_F(st):
-        return st._spin_energy(H) - T_arr * st.entropy()
 
     def obj_and_grad(st):
         F, gl, gx, gy, gM = st.free_energy_and_grad(H, T_arr)
@@ -599,21 +528,14 @@ def optimize_thermal_chart_b(
         )
         return tangent, max_dir, slope
 
-    st_fin, F_fin, gn_fin, it_fin = _natural_gradient_armijo(
-        st0,
-        eval_F,
+    sol = minimizers.riemannian_armijo(
         obj_and_grad,
         step_dir,
-        dynamics.max_abs,
+        lambda st, tangent, step: st.retract_step(tangent, step),
+        st0,
         max_steps=max_steps,
         tol=tol,
         dt=dt,
         adaptive=adaptive,
     )
-    return ThermalChartBResult(
-        state=st_fin,
-        free_energy=F_fin,
-        grad_norm=gn_fin,
-        steps=it_fin,
-        converged=gn_fin <= tol,
-    )
+    return sol

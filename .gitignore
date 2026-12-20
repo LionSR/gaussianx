@@ -135,7 +135,12 @@ venv.bak/
 # Rope project settings
 .ropeproject
 
-# mkdocs documentation
+# Astro documentation
+!/docs/src/lib/
+/docs/node_modules/
+/docs/.astro/
+/docs/dist/
+/docs/.cache/
 /site
 
 # mypy
@@ -162,4 +167,9 @@ cython_debug/
 # Content-addressed local experiment store caches (gaussianx.experiment)
 runs/
 benchmarks/*/runs/
+benchmarks/boson_kondo/points/
 
+benchmarks/lcgs_impurity/data_2105/figs123_L*/
+
+# Local future research plans and proposals
+future-plans/
