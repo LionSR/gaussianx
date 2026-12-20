@@ -57,15 +57,19 @@ def _pair_matrices(flat: Any, m: int, ia: np.ndarray, ib: np.ndarray, hermitian:
 
 
 def _pairwise_batched(
-    fn, branches: Any, *, chunk_size: int | None = None, hermitian: bool = False,
+    fn, branches: Any, *, kets: Any = None, chunk_size: int | None = None, hermitian: bool = False,
     active: Array | None = None,
 ):
     r"""Evaluate batch-capable `fn(a_batch, b_batch)` over branch pairs without wrapping `lax.cond` in `vmap`.
 
-    With `hermitian=True` every output satisfies $X_{ba} = X_{ab}^*$, so only the pairs
-    $a \le b$ are evaluated. If `active` is supplied, set rows and
-    columns of inactive branches to zero, skipping fully masked chunks.
+    The bra of pair $(a, b)$ is `branches[a]` and the ket is `kets[b]` (default `branches`), so
+    `kets` may carry extra axes such as symmetry images. With `hermitian=True` every output
+    satisfies $X_{ba} = X_{ab}^*$, so only the pairs $a \le b$ are evaluated. A `chunk_size`
+    evaluates that many pairs per step of a rematerialized scan.
+    An `active` mask zeros the rows and columns of inactive branches and skips
+    the evaluation of fully masked chunks.
     """
+    kets = branches if kets is None else kets
     m, ia, ib = _pair_indices(branches, hermitian)
     total = ia.shape[0]
     if active is not None:
@@ -74,7 +78,7 @@ def _pairwise_batched(
             raise ValueError("Supply a boolean for each branch.")
     if active is None and (chunk_size is None or int(chunk_size) >= total):
         a_all = jax.tree.map(lambda x: x[ia], branches)
-        b_all = jax.tree.map(lambda x: x[ib], branches)
+        b_all = jax.tree.map(lambda x: x[ib], kets)
         return _pair_matrices(fn(a_all, b_all), m, ia, ib, hermitian)
     cs = total if chunk_size is None else min(int(chunk_size), total)
     if cs < 1:
@@ -86,7 +90,7 @@ def _pairwise_batched(
 
     def evaluate(pair_idx):
         a_c = jax.tree.map(lambda x: x[pair_idx[0]], branches)
-        b_c = jax.tree.map(lambda x: x[pair_idx[1]], branches)
+        b_c = jax.tree.map(lambda x: x[pair_idx[1]], kets)
         return fn(a_c, b_c)
 
     if active is not None:
@@ -113,19 +117,23 @@ def _pairwise_batched(
     return _pair_matrices(flat, m, ia, ib, hermitian)
 
 
-def _pairwise_map(fn, branches: Any, *, chunk_size: int | None = None, hermitian: bool = False):
-    r"""Evaluate `fn(branch_a, branch_b)` over branch pairs via `vmap` or chunked `lax.map`.
+def _pairwise_map(
+    fn, branches: Any, *, kets: Any = None, chunk_size: int | None = None, hermitian: bool = False
+):
+    r"""Evaluate `fn(branch_a, ket_b)` over branch pairs via `vmap` or chunked `lax.map`.
 
+    The bra of pair $(a, b)$ is `branches[a]` and the ket is `kets[b]` (default `branches`).
     With `hermitian=True` every output satisfies $X_{ba} = X_{ab}^*$, so only the pairs
     $a \le b$ are evaluated.
     """
     if chunk_size is not None and int(chunk_size) < 1:
         raise ValueError(f"chunk_size must be >= 1, got {chunk_size}.")
+    kets = branches if kets is None else kets
     m, ia, ib = _pair_indices(branches, hermitian)
 
     def _eval_pair(pair):
         a = jax.tree.map(lambda x: x[pair[0]], branches)
-        b = jax.tree.map(lambda x: x[pair[1]], branches)
+        b = jax.tree.map(lambda x: x[pair[1]], kets)
         return fn(a, b)
 
     pairs = (jnp.asarray(ia), jnp.asarray(ib))

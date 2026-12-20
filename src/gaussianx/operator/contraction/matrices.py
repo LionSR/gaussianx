@@ -263,72 +263,33 @@ def projected_hamiltonian_matrix(
     transformed = jax.vmap(lambda b: _apply_symmetry_perms(b, p_arr, spin_flip=spin_flip))(branches)
 
     if isinstance(branches, (SlaterKet, SpinSlater)):
-        m = state.n_branches
         q_n = int(w_q.shape[0])
-        idx_a, idx_b = jnp.meshgrid(jnp.arange(m), jnp.arange(m), indexing="ij")
-        ia, ib = idx_a.ravel(), idx_b.ravel()
-        total = m * m
 
-        def _eval_chunk(ia_c, ib_c):
-            c_n = ia_c.shape[0]
-            a_c = jax.tree.map(
-                lambda x: jnp.broadcast_to(x[ia_c][:, None, ...], (c_n, q_n, *x.shape[1:])).reshape(
+        def _pair_sh(a_c, b_imgs):
+            # batched dispatch: flatten the (pair, image) axes into one batch, then sum over images
+            c_n = jax.tree.leaves(a_c)[0].shape[0]
+            a_q = jax.tree.map(
+                lambda x: jnp.broadcast_to(x[:, None], (c_n, q_n, *x.shape[1:])).reshape(
                     (c_n * q_n, *x.shape[1:])
                 ),
-                branches,
+                a_c,
             )
-            b_c = jax.tree.map(lambda x: x[ib_c].reshape((c_n * q_n, *x.shape[2:])), transformed)
-            sq, hq = _overlap_and_matrix_element(operator, a_c, b_c)
+            b_q = jax.tree.map(lambda x: x.reshape((c_n * q_n, *x.shape[2:])), b_imgs)
+            sq, hq = _overlap_and_matrix_element(operator, a_q, b_q)
             return jnp.sum(w_q * sq.reshape((c_n, q_n)), axis=-1), jnp.sum(
                 w_q * hq.reshape((c_n, q_n)), axis=-1
             )
 
-        if chunk_size is None or int(chunk_size) >= total:
-            s_flat, h_flat = _eval_chunk(ia, ib)
-        else:
-            cs = int(chunk_size)
-            if cs < 1:
-                raise ValueError(f"chunk_size must be >= 1, got {chunk_size}.")
-            n_chunks = (total + cs - 1) // cs
-            pad = n_chunks * cs - total
-            if pad:
-                z = jnp.zeros((pad,), dtype=ia.dtype)
-                ia, ib = jnp.concatenate((ia, z)), jnp.concatenate((ib, z))
-            _, (s_ch, h_ch) = lax.scan(
-                lambda _, idx: (None, _eval_chunk(idx[0], idx[1])),
-                None,
-                (ia.reshape((n_chunks, cs)), ib.reshape((n_chunks, cs))),
-            )
-            s_flat = s_ch.reshape((n_chunks * cs,))[:total]
-            h_flat = h_ch.reshape((n_chunks * cs,))[:total]
-        S_p, H_p = s_flat.reshape((m, m)), h_flat.reshape((m, m))
-        S_p = 0.5 * (S_p + S_p.conj().mT)
-        H_p = 0.5 * (H_p + H_p.conj().mT)
-        return S_p, H_p
-
-    def _pair_sh(a, b_imgs):
-        sq, hq = jax.vmap(lambda img: _overlap_and_matrix_element(operator, a, img))(b_imgs)
-        return jnp.sum(w_q * sq), jnp.sum(w_q * hq)
-
-    if chunk_size is None:
-        S_p, H_p = jax.vmap(lambda a: jax.vmap(lambda bt: _pair_sh(a, bt))(transformed))(branches)
+        mapper = _pairwise_batched
     else:
-        cs = int(chunk_size)
-        if cs < 1:
-            raise ValueError(f"chunk_size must be >= 1, got {chunk_size}.")
-        m = state.n_branches
-        idx_a, idx_b = jnp.meshgrid(jnp.arange(m), jnp.arange(m), indexing="ij")
 
-        def _eval_pair(pair):
-            ia, ib = pair
-            a = jax.tree.map(lambda x: x[ia], branches)
-            bt = jax.tree.map(lambda x: x[ib], transformed)
-            return _pair_sh(a, bt)
+        def _pair_sh(a, b_imgs):
+            sq, hq = jax.vmap(lambda img: _overlap_and_matrix_element(operator, a, img))(b_imgs)
+            return jnp.sum(w_q * sq), jnp.sum(w_q * hq)
 
-        s_flat, h_flat = jax.lax.map(_eval_pair, (idx_a.ravel(), idx_b.ravel()), batch_size=cs)
-        S_p = s_flat.reshape((m, m))
-        H_p = h_flat.reshape((m, m))
+        mapper = _pairwise_map
 
+    S_p, H_p = mapper(_pair_sh, branches, kets=transformed, chunk_size=chunk_size)
     S_p = 0.5 * (S_p + S_p.conj().mT)
     H_p = 0.5 * (H_p + H_p.conj().mT)
     return S_p, H_p
