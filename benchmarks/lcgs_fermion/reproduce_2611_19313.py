@@ -41,7 +41,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import scipy.sparse as sp
 
-from gaussianx import fock, solvers
+from gaussianx import fock, minimizers
 from gaussianx.ed import to_quspin_hamiltonian
 from gaussianx.models.tv_beyond_mf import (
     TVLatticeSpec,
@@ -124,10 +124,12 @@ def _minimize_variance_starts(P0: np.ndarray, spec: TVLatticeSpec, seed: int, ma
     """
     noise = np.random.default_rng(seed).normal(size=P0.shape) * 1e-6
     rotation = jax.scipy.linalg.expm(1j * jnp.asarray(noise + noise.T))
-    starts = (jnp.asarray(P0), rotation @ jnp.asarray(P0) @ rotation.conj().T)
-    results = [minimize_variance(P, spec, max_steps=max_steps) for P in starts]
-    per_start = np.array([[float(r.objective), int(r.steps), bool(r.converged)] for r in results])
-    return solvers.lowest(results), per_start
+    P0 = jnp.asarray(P0)
+    starts = jnp.stack([P0, rotation @ P0 @ rotation.conj().T])
+    runs = minimizers.over_starts(lambda P: minimize_variance(P, spec, max_steps=max_steps), starts)
+    per_start = np.column_stack([runs.objective, runs.steps, runs.converged]).astype(np.float64)
+    best = int(np.argmin(np.nan_to_num(per_start[:, 0], nan=np.inf)))
+    return jax.tree.map(lambda leaf: leaf[best], runs), per_start
 
 
 def _sample_it_states(spec: TVLatticeSpec, n_seeds: int, taus: np.ndarray, seed0: int = 0):
