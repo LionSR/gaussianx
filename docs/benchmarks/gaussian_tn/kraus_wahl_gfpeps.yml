@@ -1,5 +1,4 @@
 title: Chiral edges in fermionic Gaussian PEPS
-id: gaussian-fermionic-peps-and-chiral-topological-states-arxiv09044667-13080316-14050447
 illustration: chiral
 label: Chiral GfPEPS
 order: 320
@@ -93,7 +92,6 @@ notes:
 
   - id: note-check-the-correlation-slopes-in-fig-2
     note: Check the correlation slopes in Fig. 2
-    aliases: [note-match-the-fourier-normalization-and-trace-norm-in-figs-23]
     tags: [s3, c4, missing, convention]
     refs: [1308-fig2]
     question:
@@ -271,14 +269,10 @@ results:
 
   - section: Kraus et al. (2010) · Critical correlations
     id: kraus-2010
-    aliases:
-      - part-i-kraus-schuch-verstraete-cirac-arxiv09044667-critical-gapped-gfpeps
 
   - section: Fig. 3 · Hopping and correlations
     id: kraus-2010-fig-3
     level: 3
-    aliases:
-      - fig-1-critical-correlations-and-the-gapped-crossover
 
   - figure:
       paper:
@@ -332,14 +326,10 @@ results:
 
   - section: Wahl et al. (2013) · Chiral states
     id: wahl-2013
-    aliases:
-      - part-ii-wahl-tu-schuch-cirac-arxiv13080316-chiral-topological-gfpeps
 
   - section: Fig. 2 · Correlations in the chiral state
     id: wahl-2013-fig-2
     level: 3
-    aliases:
-      - fig-2-analytical-chiral-gfpeps-variational-qwz-benchmarks-13080316
 
   - figure:
       paper:
@@ -397,15 +387,10 @@ results:
 
   - section: Wahl et al. (2014) · Boundary theories
     id: wahl-2014
-    aliases:
-      - part-iii-wahl-haler-tu-cirac-schuch-arxiv14050447-symmetries-chiral-boundary-theories
-      - fig-3-phase-diagram-chiral-edge-spectra-cylinder-convergence-entropy-disorder-gap-14050447
 
   - section: Fig. 2 · Bulk correlations
     id: wahl-2014-fig-2
     level: 3
-    aliases:
-      - companion-published-panels-arxiv14050447-figs-2-3-8-10-12-13
 
   - figure:
       paper:

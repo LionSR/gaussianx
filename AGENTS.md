@@ -86,7 +86,7 @@ Use plain titles and direct technical prose in the README, guides, tutorials, an
 - Insert a blank line before Markdown bullet lists (`- ...`) so Markdown parses list blocks properly.
 - Keep zero Python `SyntaxWarning`s: `python3 -W error -m py_compile` must pass on every source file.
 - The API reference discovers public modules from `src/gaussianx/`. A completed benchmark adds its record under `docs/benchmarks/<topic>/` without editing any shared list ([Add a paper](docs/CONTRIBUTING.md#add-a-paper)).
-- Follow the [reproduction principles](https://sirui-lu.com/gaussianx/benchmarks/protocol/#reproduction-philosophy) and [benchmark authoring guide](docs/CONTRIBUTING.md#benchmark-pages). Record each claim against the paper's own references, and reuse the shared data, tags, and templates for the ledger, queue, and website.
+- Follow the [reproduction principles](https://sirui-lu.com/gaussianx/benchmarks/protocol/#principles) and [benchmark authoring guide](docs/CONTRIBUTING.md#benchmark-pages). Record each claim against the paper's own references, and reuse the shared data, tags, and templates for the ledger, queue, and website.
 - Before a reproduction is merged, and again when its claims or data change, have it [audited](https://sirui-lu.com/gaussianx/benchmarks/protocol/#independent-audit) by a person or agent that did not write the code or record. The auditor does not edit any files; paste the returned `audit` block into the record and never refresh its digest without running a new audit.
 
 ### Figures (`gaussianx.plotting`)
@@ -152,7 +152,7 @@ At the end of every major wave of new models or benchmarks, run a structured cle
 3. **Profile and match HPC hardware:** Benchmark wall time and memory before scaling (`CPU` vs `V100`/`P100` vs `MI300A`). Cancel redundant or queue-blocked runs and route jobs to the fastest available hardware for their linear-algebra profile (dense $O(n^3)$ Pfaffians and large-batch QSK on GPU/APU; moderate-size parallel scans on idle multi-core CPU nodes).
 4. **Keep every page self-contained and direct:** Audit user guides, benchmark pages, and API docstrings so each page states the physical system, ansatz, regime of validity, and comparison limits cleanly without promotional language.
 
-## 7. Project scope and migration history
+## 7. Project scope
 
 - Neural tensor networks (`FeedforwardTNS`) and Rényi VMC live in separate repositories. Cross-benchmarks compare matched Hamiltonians, boundary conditions, units, and observables without adding a runtime dependency.
 - Optional tensor-network and external exact-diagonalization adapters (`gaussianx.tn` via `gaussianx[tn]`, `gaussianx.ed` via `gaussianx[quspin]`) must remain optional extras with deferred third-party imports and zero top-level imports in the core package.

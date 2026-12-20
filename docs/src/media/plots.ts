@@ -1,4 +1,4 @@
-import { array, selectedRows, yaml, read, required, unique } from "../lib/files.ts";
+import { array, selectedRows, yaml, required, unique } from "../lib/files.ts";
 import { tags, visible, type Pages } from "../lib/catalog.ts";
 import type { Saved } from "../lib/schema.ts";
 
@@ -39,7 +39,6 @@ type Illustration = {
   plot: Plot;
   drawing: [string, number, number][];
   motivation: string;
-  explanation: string;
   link?: string;
   result?: { label: string; anchor: string; refs?: string[]; page?: string };
   paper?: string;
@@ -202,19 +201,12 @@ async function chart(key: string, plate: Illustration) {
 
 export async function gallery(pages: Pages) {
   const records = yaml<Record<string, Record<string, Illustration>>>("gallery.yml");
-  const intro = read("user_guide/introduction.md");
-  const methods = Object.fromEntries(
-    Array.from(intro.matchAll(/\{ #([\w-]+) data-figure="([\w-]+)" \}/g), ([, id, key]) => [
-      key,
-      "user_guide/introduction/#" + id,
-    ]),
-  );
   async function build(key: string, p: Illustration) {
     const page = pages[p.result?.page ?? key];
     const path = p.link ?? (page ? "benchmarks/" + page.slug + "/" : "");
     const link = p.result
       ? required(path, `${key}: missing target page`) + "#" + p.result.anchor
-      : required(methods[key], `${key}: missing guide section`);
+      : required(p.link, `${key}: missing link`);
     const scope = unique(
       (p.result?.refs ?? []).flatMap((ref) =>
         visible(page.codes(required(page.byRef[ref], `${key}: missing ${ref}`)), "summary").map(
@@ -229,8 +221,7 @@ export async function gallery(pages: Pages) {
       : "";
     const chart_description = `${plot.ylabel} vs ${plot.xlabel}.${legend} ${setup_caption}.`;
     const description = p.answer + " " + chart_description;
-    const alt = `${p.topic}. ${p.question}. ${description}`;
-    return { ...p, plot, key, link, scope, setup_caption, chart_description, description, alt };
+    return { ...p, plot, key, link, scope, setup_caption, chart_description, description };
   }
   const groups = Object.fromEntries(
     await Promise.all(

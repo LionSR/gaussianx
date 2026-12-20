@@ -40,7 +40,7 @@ proposal: |-
 when_different: |-
   Use {tag:inferred} when an unconfirmed alternative setting reproduces the published result, and {tag:open} when multiple explanations fit or required inputs are missing (stating what evidence would distinguish them; a discrepancy alone does not imply an error in the paper).
 
-  ### Comparing methods with experiments { #compare-several-methods-with-an-experiment }
+  ### Comparing methods with experiments
 
   **Numerical versus model error.** Distinguish solver error for a given Hamiltonian (discretization, basis cutoff, sampling) from model error against experiment (unmodeled terms, calibration, noise), and cite experimental measurements separately from published theory curves.
 

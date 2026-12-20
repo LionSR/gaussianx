@@ -8,7 +8,7 @@ const headings = Object.keys(groups).map((name) => ({ text: name, slug: slug(nam
 const asset = (file: string) => url("assets/physics/" + file);
 ---
 
-<Page title="Figure gallery" headings={headings} id="physics-in-pictures">
+<Page title="Figure gallery" headings={headings}>
   <p>
     Summary figures generated from saved benchmark outputs and closed-form examples. See the{" "}
     <a href={url("benchmarks/protocol/")}>reproduction protocol</a> for coverage criteria and the{" "}

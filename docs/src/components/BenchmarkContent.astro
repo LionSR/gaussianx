@@ -36,9 +36,6 @@ const inline = (s: string) => markup(s, page, true);
       {ids.slice(table ? 0 : 1).map((id) => (
         <span id={id} data-display={table?.id ?? ids[0]}></span>
       ))}
-      {block.aliases?.map((id) => (
-        <span id={id}></span>
-      ))}
       {section && <H id={block.id ?? slug(section)} set:html={inline(section)} />}
       {figure && <Figure page={page} figure={figure} id={ids[0]} />}
       {ledger && <Ledger page={page} ledger={ledger} />}
