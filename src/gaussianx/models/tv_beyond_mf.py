@@ -41,6 +41,7 @@ import numpy as np
 
 from .. import dynamics, solvers
 from .._compat import replace
+from ..driver.mcmc import metropolis_scan
 from ..gaussian import fermions, transition
 from ..gaussian.fermion_overlap import slater_overlap
 from ..geometry.manifolds import GrassmannManifold, polar_retract, project_grassmann
@@ -725,22 +726,22 @@ def _build_igasampling_jit(Lx: int, Ly: int, n_chains: int, n_steps: int, n_it: 
 
         log_w0, m2_0, m4_0 = _eval_batch(occ0)
 
-        def _step(carry, step_key):
-            occ, log_w, m2, m4 = carry
+        def _propose(carry, step_key):
+            occ, log_w, _, _ = carry
             k_prop, k_acc = jax.random.split(step_key)
             prop_keys = jax.random.split(k_prop, n_chains)
             occ_prop = jax.vmap(_propose_one)(occ, prop_keys)
             lw_p, m2_p, m4_p = _eval_batch(occ_prop)
             u = jnp.log(jax.random.uniform(k_acc, shape=(n_chains,), minval=1e-15, maxval=1.0))
-            accept = u < (lw_p - log_w)
-            occ_n = jnp.where(accept[:, None], occ_prop, occ)
-            lw_n = jnp.where(accept, lw_p, log_w)
-            m2_n = jnp.where(accept, m2_p, m2)
-            m4_n = jnp.where(accept, m4_p, m4)
-            return (occ_n, lw_n, m2_n, m4_n), (m2_n, m4_n, accept.astype(jnp.float64))
+            return (occ_prop, lw_p, m2_p, m4_p), lw_p - log_w, u, None
+
+        def _measure(state, accept, _):
+            return state[2], state[3], accept.astype(jnp.float64)
 
         keys = jax.random.split(master_key, n_steps)
-        (occ_f, *_), series = jax.lax.scan(_step, (occ0, log_w0, m2_0, m4_0), keys)
+        (occ_f, *_), series = metropolis_scan(
+            (occ0, log_w0, m2_0, m4_0), keys, propose=_propose, measure=_measure
+        )
         return occ_f, series
 
     return _run_mcmc

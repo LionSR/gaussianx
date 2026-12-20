@@ -50,7 +50,8 @@ from jax import Array
 import numpy as np
 
 from .._state import VariationalState
-from ..gaussian.fermions import cayley_unitary, nambu_covariance
+from ..gaussian.fermions import cayley_unitary, majorana_interleaved_to_blocked, nambu_covariance
+from ..geometry.phase import plaquette_chern_number
 from ..geometry.tangent import symmetric_function
 from .gaussian import FermionGaussian
 
@@ -274,22 +275,8 @@ def fhs_chern_number(G_grid: Array, *, particle_conserving: bool = False) -> Arr
     """
     H_k = -1.0j * jnp.asarray(G_grid)
     H_k = 0.5 * (H_k + H_k.conj().mT)
-    n2 = H_k.shape[-1]
-    n_occ = n2 // 2
     _, vecs = jnp.linalg.eigh(H_k)
-    U = vecs[..., :, :n_occ]
-    U_x = jnp.roll(U, -1, axis=0)
-    U_y = jnp.roll(U, -1, axis=1)
-    U_xy = jnp.roll(U_x, -1, axis=1)
-
-    def _link(A: Array, B: Array) -> Array:
-        M = jnp.einsum("...ai,...aj->...ij", A.conj(), B)
-        det = jnp.linalg.det(M)
-        mag = jnp.abs(det)
-        return jnp.where(mag > 0, det / jnp.where(mag > 0, mag, 1.0), jnp.ones_like(det))
-
-    plaq = _link(U, U_x) * _link(U_x, U_xy) * _link(U_xy, U_y) * _link(U_y, U)
-    chern = -jnp.sum(jnp.angle(plaq)) / (2.0 * jnp.pi)
+    chern = plaquette_chern_number(vecs[..., :, : H_k.shape[-1] // 2])
     return 0.5 * chern if particle_conserving else chern
 
 
@@ -1093,16 +1080,7 @@ class GaussianFPEPS(VariationalState):
         Gamma_kw = self.realspace_covariance(
             Lx, Ly, bc_x=bc_x, bc_y=bc_y, method=method, boundary_cm=boundary_cm, reg=reg
         )
-        # Reorder interleaved (c1_0, c2_0, c1_1, c2_1, ...) -> blocked (a1_0, ..., a1_{N-1}, a2_0, ..., a2_{N-1})
-        # with a1 = +c1, a2 = -c2!
-        g11 = Gamma_kw[0::2, 0::2]
-        g12 = -Gamma_kw[0::2, 1::2]
-        g21 = -Gamma_kw[1::2, 0::2]
-        g22 = Gamma_kw[1::2, 1::2]
-        Gamma_m = jnp.concatenate(
-            [jnp.concatenate([g11, g12], axis=-1), jnp.concatenate([g21, g22], axis=-1)],
-            axis=-2,
-        )
+        Gamma_m = majorana_interleaved_to_blocked(Gamma_kw)
         Gamma_m = 0.5 * (Gamma_m - Gamma_m.T)
         Gamma_f = nambu_covariance(Gamma_m)
         return FermionGaussian(Gamma_f)
@@ -1217,27 +1195,10 @@ class GaussianFPEPS(VariationalState):
         _, _, G_k = self.bloch_grid(nkx, nky, bc_x=bc, bc_y=bc, reg=reg)
         H_k = -1.0j * G_k
         H_k = 0.5 * (H_k + H_k.conj().mT)
-        n2 = H_k.shape[-1]
-        n_occ = n2 // 2
+        n_occ = H_k.shape[-1] // 2
         evals, vecs = jnp.linalg.eigh(H_k)
-        U = vecs[..., :, :n_occ]
-        # Average purity amplitude on the 4 corners of each plaquette
         nu = -jnp.mean(evals[..., :n_occ], axis=-1)
-        nu_plaq = 0.25 * (
-            nu + jnp.roll(nu, -1, axis=0) + jnp.roll(nu, -1, axis=1) + jnp.roll(jnp.roll(nu, -1, axis=0), -1, axis=1)
-        )
-        U_x = jnp.roll(U, -1, axis=0)
-        U_y = jnp.roll(U, -1, axis=1)
-        U_xy = jnp.roll(U_x, -1, axis=1)
-
-        def _link(A: Array, B: Array) -> Array:
-            M = jnp.einsum("...ai,...aj->...ij", A.conj(), B)
-            det = jnp.linalg.det(M)
-            mag = jnp.abs(det)
-            return jnp.where(mag > 0, det / jnp.where(mag > 0, mag, 1.0), jnp.ones_like(det))
-
-        plaq = _link(U, U_x) * _link(U_x, U_xy) * _link(U_xy, U_y) * _link(U_y, U)
-        sigma = -jnp.sum(nu_plaq * jnp.angle(plaq)) / (2.0 * jnp.pi)
+        sigma = plaquette_chern_number(vecs[..., :, :n_occ], nu)
         return 0.5 * sigma if particle_conserving else sigma
 
     def boundary_cylinder_state(

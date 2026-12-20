@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 import tempfile
+import warnings
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -232,7 +234,8 @@ def savefig(
         Maximum WebP width in pixels.
     vector : bool, optional
         If ``True`` the WebP is rasterized from the PDF with ``pdftoppm``. If
-        ``False`` Matplotlib rasterizes the figure on a white background.
+        ``False``, or when ``pdftoppm`` is not installed (with a warning),
+        Matplotlib rasterizes the figure on a white background.
     close : bool, optional
         Whether to close the figure after saving.
 
@@ -248,6 +251,9 @@ def savefig(
         savepdf(fig, path)
     if webp is not None:
         webp = Path(webp)
+        if vector and shutil.which("pdftoppm") is None:
+            warnings.warn("pdftoppm is not installed; Matplotlib rasterizes the WebP.", stacklevel=2)
+            vector = False
         with tempfile.TemporaryDirectory() as tmpdir:
             if not vector:
                 source = Path(tmpdir) / "fig.png"

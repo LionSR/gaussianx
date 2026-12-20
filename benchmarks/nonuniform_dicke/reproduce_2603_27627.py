@@ -2,7 +2,6 @@
 
 from functools import partial
 from pathlib import Path
-import csv
 import json
 from time import perf_counter
 from typing import Literal
@@ -11,7 +10,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from gaussianx.experiment import Config, cache_or_run, replace, run_cli
+from gaussianx.experiment import Config, cache_or_run, replace, run_cli, write_rows
 from gaussianx.tn import ClusteredDicke
 
 HERE = Path(__file__).resolve().parent
@@ -89,10 +88,7 @@ def simulate(cfg):
 
 
 def write(name, columns, rows):
-    with (HERE / name).open("w", newline="") as stream:
-        writer = csv.writer(stream, lineterminator="\n")
-        writer.writerow(columns.split())
-        writer.writerows(rows)
+    write_rows(HERE / name, rows, columns.split())
 
 
 def extract(path):

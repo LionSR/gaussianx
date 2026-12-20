@@ -280,3 +280,52 @@ def first_downward_zero(x, y, level: float = 0.0) -> float:
     if abs(dy) < 1e-15:
         return float(x[i])
     return float(x[i] - y[i] * (x[i + 1] - x[i]) / dy)
+
+
+def cosine_power(scale: float, delta: float) -> int:
+    r"""Nearest even filter power, with odd integer ties rounded upward."""
+    if not all(isfinite(v) and v > 0 for v in (scale, delta)):
+        raise ValueError("scale and delta must be finite and positive")
+    half = int(((scale / delta)**2 + 1) / 2)
+    if not half:
+        raise ValueError("resolution too broad: cosine power rounds to zero")
+    return 2 * half
+
+
+def cosine_filter(scale: float, delta: float, *, x: float = 3.0) -> tuple[Array, Array]:
+    r"""Nonnegative times and folded binomial weights for cosine energy filtering.
+
+    For static energy scale $s$ and resolution $\delta$, expand
+    $\cos^M((H-E)/s)$ with $M$ the nearest even integer (ties upward) to $(s/\delta)^2$.
+    Keep $0\le m\le\min(M/2,\lfloor xs/\delta\rfloor)$, $t_m=2m/s$.
+    Positive-time coefficients include their conjugate partners; the omitted
+    tail is not renormalized. The filter repeats with period $\pi s$ in energy.
+    See Lu et al., arXiv:2006.03032, Eqs. (7)–(12), (27).
+    """
+    if not isfinite(x) or x <= 0:
+        raise ValueError("x must be finite and positive")
+    half = cosine_power(scale, delta) // 2
+    width = scale / delta
+    m = np.arange(min(half, int(x * width)) + 1, dtype=float)
+    # Central probability via the beta function, then successive ratios.
+    # Avoid subtracting log-factorials of order M log M for narrow filters.
+    from scipy.special import betaln
+
+    center = np.exp(betaln(half + 0.5, 0.5)) / np.pi
+    weights = np.empty_like(m)
+    weights[0] = center
+    weights[1:] = 2 * center * np.cumprod((half + 1 - m[1:]) / (half + m[1:]))
+    return jnp.asarray(2 * m / scale), jnp.asarray(weights)
+
+
+def filtered_moment(signal: Array, energy: Array, times: Array, weights: Array) -> Array:
+    r"""Contract a phase-resolved signal with a folded cosine filter.
+
+    For $a(t)=\langle A e^{-iHt}\rangle$ with $a(-t)=a(t)^*$, return
+    $\mathrm{Re}\sum_m w_m e^{i E t_m} a(t_m)$. Use **total** target energies,
+    broadcast against the batch axes of the signal; time is the last axis.
+    """
+    if times.ndim != 1 or times.shape != weights.shape or signal.shape[-1:] != times.shape:
+        raise ValueError("signal must end in the common time and weight dimension")
+    phase = jnp.exp(1j * jnp.asarray(energy)[..., None] * times)
+    return jnp.sum(weights * (phase * signal).real, axis=-1)
