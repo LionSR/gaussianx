@@ -16,7 +16,7 @@ import jax
 from jax import Array
 import jax.numpy as jnp
 
-from ...gaussian import transition
+from ...gaussian import fermions, transition
 from ...vqs.gaussian import BosonGaussian, BosonKet, Coherent
 from ...vqs.gaussian_sum import (
     HFBKet,
@@ -135,13 +135,8 @@ def _contract_slater_word_transition(tr: transition.SlaterTransition, word: Oper
         return jnp.zeros(tr.overlap.shape, dtype=jnp.result_type(tr.overlap, word.coeff))
 
     if kind in ("fermion_nambu", "fermion_bdg"):
-        h_f = jnp.asarray(word.coeff)
-        n = h_f.shape[-1] // 2
-        h11 = h_f[..., :n, :n]
-        h22 = h_f[..., n:, n:]
-        return 0.5 * tr.overlap * jnp.linalg.trace(h22) + transition.slater_1body(
-            tr, 0.5 * (h11 - h22.mT)
-        )
+        const, h_eff, _ = fermions.nambu_normal_form(jnp.asarray(word.coeff))
+        return tr.overlap * const + transition.slater_1body(tr, h_eff)
 
     if kind == "fermion_density_density":
         return _slater_density_density_transition(tr, word.coeff, word.aux)
@@ -201,11 +196,9 @@ def _contract_spin_slater_word_transition(
             raise ValueError(
                 f"Expected Nambu matrix of size {4 * n_sites} for SpinSlater, got {h_f.shape}."
             )
-        h11 = h_f[:m, :m]
-        h22 = h_f[m:, m:]
-        h_eff = 0.5 * (h11 - h22.mT)
+        const, h_eff, _ = fermions.nambu_normal_form(h_f)
         return (
-            0.5 * S_ab * jnp.linalg.trace(h22)
+            S_ab * const
             + transition.slater_1body(tr_dn, h_eff[:n_sites, :n_sites]) * s_up
             + s_dn * transition.slater_1body(tr_up, h_eff[n_sites:, n_sites:])
         )
@@ -424,13 +417,8 @@ def _overlap_and_matrix_element(operator: Any, branch_a: Any, branch_b: Any) -> 
             return S_ab, total
 
         if isinstance(operator, QuadraticFermion):
-            h_f = jnp.asarray(operator.H_f)
-            n = h_f.shape[-1] // 2
-            h11, h22 = h_f[..., :n, :n], h_f[..., n:, n:]
-            val = (
-                (0.5 * jnp.linalg.trace(h22) + operator.constant) * S_ab
-                + transition.slater_1body(tr, 0.5 * (h11 - h22.mT))
-            )
+            const, h_eff, _ = fermions.nambu_normal_form(jnp.asarray(operator.H_f))
+            val = (const + operator.constant) * S_ab + transition.slater_1body(tr, h_eff)
             return S_ab, val
         raise TypeError(
             f"Unsupported operator {type(operator).__name__} for SlaterKet transition contraction."
@@ -458,12 +446,9 @@ def _overlap_and_matrix_element(operator: Any, branch_a: Any, branch_b: Any) -> 
             )
             return S_ab, val
         if isinstance(operator, QuadraticFermion):
-            h_f = jnp.asarray(operator.H_f)
-            m = h_f.shape[-1] // 2
-            h11, h22 = h_f[:m, :m], h_f[m:, m:]
-            h_eff = 0.5 * (h11 - h22.mT)
+            const, h_eff, _ = fermions.nambu_normal_form(jnp.asarray(operator.H_f))
             val = (
-                (0.5 * jnp.linalg.trace(h22) + operator.constant) * S_ab
+                (const + operator.constant) * S_ab
                 + transition.slater_1body(tr_dn, h_eff[:n_sites, :n_sites]) * tr_up.overlap
                 + tr_dn.overlap * transition.slater_1body(tr_up, h_eff[n_sites:, n_sites:])
             )

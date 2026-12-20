@@ -17,7 +17,7 @@ import jax
 from jax import Array, lax
 import jax.numpy as jnp
 
-from ...gaussian import low_rank, pfaffian, transition
+from ...gaussian import fermions, low_rank, pfaffian, transition
 from ...vqs.gaussian_sum import (
     GaussianMixture,
     GaussianSum,
@@ -124,15 +124,8 @@ def _extract_slater_canonical(
                 "for SlaterKet energy_variance; use HFBKet."
             )
         if kind in ("fermion_nambu", "fermion_bdg"):
-            h_f = jnp.asarray(word.coeff, dtype=dtype)
-            n = h_f.shape[-1] // 2
-            h11 = h_f[:n, :n]
-            h22 = h_f[n:, n:]
-            return (
-                c_acc + 0.5 * jnp.linalg.trace(h22),
-                h_acc + 0.5 * (h11 - h22.mT),
-                w_acc,
-            )
+            c_word, h_word, _ = fermions.nambu_normal_form(jnp.asarray(word.coeff, dtype=dtype))
+            return c_acc + c_word, h_acc + h_word, w_acc
         if kind == "fermion_density_density":
             V = jnp.asarray(word.coeff, dtype=dtype)
             V_sym = 0.5 * (V + V.mT)
@@ -158,12 +151,8 @@ def _extract_slater_canonical(
         return const, h_mat, W_mat
 
     if isinstance(operator, QuadraticFermion):
-        h_f = jnp.asarray(operator.H_f, dtype=dtype)
-        n = h_f.shape[-1] // 2
-        h11 = h_f[:n, :n]
-        h22 = h_f[n:, n:]
-        const = jnp.asarray(operator.constant, dtype=dtype) + 0.5 * jnp.linalg.trace(h22)
-        h_mat = 0.5 * (h11 - h22.mT)
+        c_quad, h_mat, _ = fermions.nambu_normal_form(jnp.asarray(operator.H_f, dtype=dtype))
+        const = jnp.asarray(operator.constant, dtype=dtype) + c_quad
         return const, h_mat, W_mat
 
     raise TypeError(
@@ -519,19 +508,10 @@ def _extract_hfb_canonical(
             D_skew = 0.5 * (D - D.mT)
             return c_acc, h_acc, d_acc + D_skew, w_acc, hw
         if kind in ("fermion_nambu", "fermion_bdg"):
-            h_f = jnp.asarray(word.coeff, dtype=dtype)
-            n = h_f.shape[-1] // 2
-            h11 = h_f[:n, :n]
-            h12 = h_f[:n, n:]
-            h22 = h_f[n:, n:]
-            D_skew = 0.5 * (h12 - h12.mT)
-            return (
-                c_acc + 0.5 * jnp.linalg.trace(h22),
-                h_acc + 0.5 * (h11 - h22.mT),
-                d_acc + D_skew,
-                w_acc,
-                hw,
+            c_word, h_word, D_skew = fermions.nambu_normal_form(
+                jnp.asarray(word.coeff, dtype=dtype)
             )
+            return c_acc + c_word, h_acc + h_word, d_acc + D_skew, w_acc, hw
         if kind == "fermion_density_density":
             V = jnp.asarray(word.coeff, dtype=dtype)
             V_sym = 0.5 * (V + V.mT)
@@ -559,12 +539,8 @@ def _extract_hfb_canonical(
         return const, h_mat, Delta, W_mat, has_W
 
     if isinstance(operator, QuadraticFermion):
-        h_f = jnp.asarray(operator.H_f, dtype=dtype)
-        n = h_f.shape[-1] // 2
-        h11, h12, h22 = h_f[:n, :n], h_f[:n, n:], h_f[n:, n:]
-        const = jnp.asarray(operator.constant, dtype=dtype) + 0.5 * jnp.linalg.trace(h22)
-        h_mat = 0.5 * (h11 - h22.mT)
-        Delta = 0.5 * (h12 - h12.mT)
+        c_quad, h_mat, Delta = fermions.nambu_normal_form(jnp.asarray(operator.H_f, dtype=dtype))
+        const = jnp.asarray(operator.constant, dtype=dtype) + c_quad
         return const, h_mat, Delta, W_mat, False
     if isinstance(operator, Hubbard):
         n_sites = operator.hopping.shape[0]
@@ -710,11 +686,8 @@ def _overlap_h_h2_pair(operator: Any, branch_a: Any, branch_b: Any) -> tuple[Arr
                 branch_a, branch_b, jnp.zeros((), dtype=dtype), t_arr, t_arr, u_vec
             )
         if isinstance(operator, QuadraticFermion):
-            h_f = jnp.asarray(operator.H_f, dtype=dtype)
-            m = h_f.shape[-1] // 2
-            h11, h22 = h_f[:m, :m], h_f[m:, m:]
-            h_eff = 0.5 * (h11 - h22.mT)
-            const = jnp.asarray(operator.constant, dtype=dtype) + 0.5 * jnp.linalg.trace(h22)
+            c_quad, h_eff, _ = fermions.nambu_normal_form(jnp.asarray(operator.H_f, dtype=dtype))
+            const = jnp.asarray(operator.constant, dtype=dtype) + c_quad
             return _spin_slater_hubbard_h_h2_pair(
                 branch_a,
                 branch_b,

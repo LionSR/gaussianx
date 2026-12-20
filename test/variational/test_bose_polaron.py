@@ -10,6 +10,7 @@ import pytest
 from gaussianx import fock
 from gaussianx.gaussian import overlap
 from gaussianx.models import bose_polaron as bp
+from gaussianx.models.bose_polaron import gaussian_scattering_length
 from gaussianx.operator import BosePolaronRecoil
 from gaussianx.vqs import BosonGaussian
 
@@ -315,22 +316,22 @@ def test_unified_numerov_scattering_length_consistency():
     """Verify unified `_numerov.gaussian_scattering_length` matches Born limit and exact reciprocity."""
     # Weak-coupling Born limit for u'' = alpha exp(-x^2) u: a / L = (sqrt(pi) / 4) * alpha + O(alpha^2).
     mU_small = np.array([1e-5, 1e-4])
-    a_born = bp._aB_over_LU_numerov(mU_small)
+    a_born = gaussian_scattering_length(0.5 * mU_small)
     np.testing.assert_allclose(a_born, (math.sqrt(math.pi) / 4.0) * (0.5 * mU_small), rtol=1e-4)
 
     # Exact reciprocity between repulsive `a / L` and inverse `L / a` at matching parameters:
     alphas = np.array([0.2, 1.5, 8.0])
-    a_over_L = bp._aB_over_LU_numerov(2.0 * alphas, xmax=7.0, nsteps=500)
-    L_over_a = bp._inv_a_over_Lg_numerov(alphas, xmax=7.0, nsteps=500)
+    a_over_L = gaussian_scattering_length(alphas, xmax=7.0, nsteps=500)
+    L_over_a = gaussian_scattering_length(alphas, xmax=7.0, nsteps=500, inverse=True)
     np.testing.assert_allclose(a_over_L * L_over_a, 1.0, rtol=1e-14, atol=1e-14)
 
     # Round-trip calibration for attractive `gaussian_attraction_mug` & repulsive `gaussian_repulsion_mU`:
     for inv_a in (-1.5, 0.0, 0.8):
         mug = bp.gaussian_attraction_mug(inv_a)
-        np.testing.assert_allclose(bp._inv_a_over_Lg_numerov(np.array([mug]))[0], inv_a, atol=1e-4)
+        np.testing.assert_allclose(gaussian_scattering_length(np.array([mug]), xmax=7.0, nsteps=500, inverse=True)[0], inv_a, atol=1e-4)
     for aB in (0.1, 0.5, 1.0):
         mU = bp.gaussian_repulsion_mU(aB)
-        np.testing.assert_allclose(bp._aB_over_LU_numerov(np.array([mU]))[0], aB, atol=1e-4)
+        np.testing.assert_allclose(gaussian_scattering_length(np.array([0.5 * mU]), xmax=6.5, nsteps=400)[0], aB, atol=1e-4)
 
 
 def test_bose_polaron_with_params_and_ir_guard():

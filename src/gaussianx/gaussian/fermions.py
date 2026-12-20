@@ -148,6 +148,42 @@ def spin_moments(Gamma_f: Array) -> tuple[Array, Array]:
     return mean, (cov + cov.mT) * 0.5 + mean[..., :, None] * mean[..., None, :]
 
 
+def nambu_normal_form(h_f: Array) -> tuple[Array, Array, Array]:
+    r"""Normal-ordered constant, hopping and pairing matrices of a Nambu quadratic form.
+
+    For $H = \frac{1}{2} C^\dagger h_f C$ with $C = (c, c^\dagger)^T$ (blocked order, see
+    `NOTATION.md`) and $N \times N$ blocks $h_{11}, h_{12}, h_{21}, h_{22}$ of $h_f$,
+
+    $$
+    H = c_0 + \sum_{ij} h_{ij}\, c_i^\dagger c_j
+    + \frac{1}{2} \sum_{ij} \Delta_{ij}\, c_i^\dagger c_j^\dagger + \frac{1}{2}\, c^T h_{21}\, c,
+    $$
+
+    $$
+    c_0 = \frac{1}{2} \mathrm{tr}\, h_{22}, \qquad
+    h = \frac{1}{2} \left( h_{11} - h_{22}^T \right), \qquad
+    \Delta = \frac{1}{2} \left( h_{12} - h_{12}^T \right).
+    $$
+
+    For Hermitian $h_f$ the last term is the Hermitian conjugate of the pairing term.
+
+    Parameters
+    ----------
+    h_f : Array
+        Nambu matrix of shape `(..., 2*N, 2*N)`.
+
+    Returns
+    -------
+    tuple[Array, Array, Array]
+        `(c_0, h, Delta)` with shapes `(...)`, `(..., N, N)` and `(..., N, N)`.
+    """
+    n = h_f.shape[-1] // 2
+    h11 = h_f[..., :n, :n]
+    h12 = h_f[..., :n, n:]
+    h22 = h_f[..., n:, n:]
+    return 0.5 * jnp.linalg.trace(h22), 0.5 * (h11 - h22.mT), 0.5 * (h12 - h12.mT)
+
+
 def imaginary_time_rhs(Gamma_f: Array, F_f: Array) -> Array:
     r"""Fixed-frame $\partial_\tau \Gamma_f = \{\Gamma_f, \mathcal{F}_f\} - 2 \Gamma_f \mathcal{F}_f \Gamma_f$ (`1912.11907`, SM45).
 
@@ -334,6 +370,7 @@ __all__ = [
     "majorana_interleaved_to_blocked",
     "mode_entropy",
     "nambu_covariance",
+    "nambu_normal_form",
     "normal_cayley_step",
     "normal_covariance",
     "paired_cayley_retract",
