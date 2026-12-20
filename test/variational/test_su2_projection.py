@@ -10,12 +10,12 @@ from gaussianx import fock
 from gaussianx.lattice import space_group_irrep
 from gaussianx.models.hubbard_fed import (
     HubbardFEDSpec,
-    exact_su2_grid,
     fed_projected_observables,
     greedy_fed_hubbard,
     slater_s2_expectation,
 )
 from gaussianx.operator import fermion_quadratic_word
+from gaussianx.quadrature import exact_su2_grid
 from gaussianx.vqs import SlaterKet, SpinSlater, project_su2_spin
 import pytest
 
@@ -125,7 +125,7 @@ def test_projected_determinants_solve_the_hubbard_plaquette(ansatz):
 
 
 def test_exact_su2_grid_projects_ghf_onto_singlet():
-    """The exact grid gives <S^2> = 0 for a GHF singlet projection; one alpha point fewer does not."""
+    """The exact grid, also the default, gives <S^2> = 0 for a GHF singlet projection; one alpha point fewer does not."""
     with jax.enable_x64():
         rng = np.random.default_rng(3)
         Z = rng.normal(size=(8, 4)) + 1j * rng.normal(size=(8, 4))
@@ -135,6 +135,7 @@ def test_exact_su2_grid_projects_ghf_onto_singlet():
         for n, ok in ((n_alpha, True), (n_alpha - 1, False)):
             s2 = slater_s2_expectation(project_su2_spin(ghf, S=0.0, M=0.0, n_beta=n_beta, n_alpha=n, n_gamma=n))
             assert (abs(s2) < 1e-12) == ok
+        assert abs(slater_s2_expectation(project_su2_spin(ghf, S=0.0, M=0.0))) < 1e-12
 
 
 def test_greedy_fed_resumes_from_fixed_determinants():

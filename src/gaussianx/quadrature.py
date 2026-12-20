@@ -14,7 +14,8 @@ Provides `QuadratureGrid(nodes, weights, domain)` with factory methods:
 `sinc_dvr` and `sine_dvr` discretize derivatives on a grid symmetric about zero, and `parity_eigh`
 diagonalizes a reflection-symmetric matrix on such a grid in its even and odd blocks.
 
-`su2_spin_grid` is the Euler-angle quadrature of the spin-projection operator.
+`su2_spin_grid` is the Euler-angle quadrature of the spin-projection operator, and `exact_su2_grid`
+gives the smallest grid on which it projects a determinant exactly.
 
 Layer-0 purity: imports only stdlib, `numpy`, `jax`, and the Layer-0 sibling `group.su2`.
 """
@@ -348,6 +349,18 @@ def parity_eigh(H: Array, n_states: int) -> tuple[Array, Array]:
     return energies, states
 
 
+def exact_su2_grid(n_sites: int, n_electrons: int, *, S: float = 0.0, M: float = 0.0) -> tuple[int, int]:
+    r"""Smallest `(n_alpha, n_beta)` for which the spin projection of any determinant is exact.
+
+    A determinant of $N_e$ electrons on $N$ sites has spin components $S' \le S_{\max} = \min(N_e, 2N - N_e)/2$.
+    A uniform grid of $n$ angles $\alpha$ (or $\gamma$) is exact once $n > S_{\max} + |M|$, and $n_\beta$
+    Gauss–Legendre nodes integrate the remaining polynomial of degree $S + S_{\max}$ in $\cos\beta$ once
+    $2 n_\beta - 1 \ge S + S_{\max}$. UHF determinants need only the $\beta$ grid.
+    """
+    s_max = min(n_electrons, 2 * n_sites - n_electrons) / 2
+    return math.floor(s_max + abs(M)) + 1, math.floor((S + s_max) / 2) + 1
+
+
 def su2_spin_grid(
     S: float, M: float, K: float, *, n_beta: int, n_alpha: int = 1, n_gamma: int = 1
 ) -> tuple[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray], np.ndarray]:
@@ -414,5 +427,6 @@ __all__ = [
     "pchip_interpolate",
     "sinc_dvr",
     "sine_dvr",
+    "exact_su2_grid",
     "su2_spin_grid",
 ]
