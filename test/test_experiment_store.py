@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -457,6 +458,20 @@ def test_sweep_shards_partition_cache_force_and_deduplicate(tmp_path: Path):
 
     with pytest.raises(ValueError, match="shard"):
         sweep(grid, compute, shard=(3, 3), root=tmp_path)
+
+
+def _energy_and_process(cfg: SweepConfig, run: Run):
+    import os
+
+    return {"energy": -cfg.J * cfg.N, "pid": os.getpid()}
+
+
+def test_sweep_workers_split_the_shard_over_processes(tmp_path: Path):
+    grid = [SweepConfig(N=n, J=j) for n in (4, 6) for j in (0.5, 1.0, 1.5)]
+    runs = sweep(grid, _energy_and_process, shard=(1, 2), root=tmp_path, workers=2)
+    assert [r.id for r in runs] == [r.id for r in sweep(grid, _energy_and_process, shard=(1, 2), root=tmp_path)]
+    assert runs and all(r.metrics["energy"] == -c.J * c.N for r, c in zip(runs, [r.load_config(SweepConfig) for r in runs]))
+    assert os.getpid() not in {r.metrics["pid"] for r in runs}
 
 
 def test_run_cli_subcommand_cli_and_module_inspector(
