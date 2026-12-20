@@ -115,7 +115,7 @@ notes:
     tags: [convention]
     refs: [fig3, figs4]
     body: |-
-      We used the paper’s phonon numbers to [calibrate the mass](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/README.md#L106-L111) and panel (b) to decide whether $n_s$ includes the vacuum contribution $1/2$. These numbers describe the calibration. In (d) the coherent contribution is $2.0717$ here and $2.06$ in the paper. In (c), at $(F_z,\xi)=(1.2,-2.1)$, our Slater state is more localized. We obtain $n_c=1.119$, $n_s=0.529$ versus the published $0.65$ and $0.75$. The [saved texture](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/s4_textures.npz) has a defect at sites 16–17 with $\max|\Pi|=0.6363$. The display clips the color scale at $\pm0.10$. In (a), the vertical axis is the phonon index $j$ in both plots. Our stripes run vertically and the published stripes run horizontally. The labels alone cannot explain this difference.
+      We used the paper’s phonon numbers to [calibrate the mass](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/README.md#L106-L111) and panel (b) to decide whether $n_s$ includes the vacuum contribution $1/2$. These numbers describe the calibration. In (d) the coherent contribution is $2.0717$ here and $2.06$ in the paper. In (c), at $(F_z,\xi)=(1.2,-2.1)$, our Slater state is more localized. We obtain $n_c=1.119$, $n_s=0.529$ versus the published $0.65$ and $0.75$. The [saved texture](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/s4_textures.nc) has a defect at sites 16–17 with $\max|\Pi|=0.6363$. The display clips the color scale at $\pm0.10$. In (a), the vertical axis is the phonon index $j$ in both plots. Our stripes run vertically and the published stripes run horizontally. The labels alone cannot explain this difference.
 
   - id: note-compare-both-stiffness-coefficients-for-fig-s1
     note: Compare both stiffness coefficients for Fig. S1
@@ -291,7 +291,7 @@ content:
         image: knoerzer_2021_ions/repro_2108_fig3.webp
         alt: gaussianx 2108.13730 Fig. 3
       result: |-
-        The plots use [48-ion Slater states](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/s4_textures.npz) at quarter filling. The [phonon values](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/panels.csv) helped set $2m=1$. Panel (b) also set the vacuum offset $1/2$ in $n_s$. We use these numbers for calibration. The DMRG values come from the paper. The paired value in (a) is from a separate run.
+        The plots use [48-ion Slater states](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/s4_textures.nc) at quarter filling. The [phonon values](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/panels.csv) helped set $2m=1$. Panel (b) also set the vacuum offset $1/2$ in $n_s$. We use these numbers for calibration. The DMRG values come from the paper. The paired value in (a) is from a separate run.
 
         | $(F_z, \xi)$ | Published DMRG $n_c$ | gaussianx NGS $n_c$ | Published DMRG $n_s$ | gaussianx NGS $n_s$ | Texture |
         |---|---:|---:|---:|---:|---|
@@ -364,7 +364,7 @@ content:
         image: knoerzer_2021_ions/repro_2108_figS4.webp
         alt: gaussianx 2108.13730 Fig. S4
       result: |-
-        At $N=48$, $\nu=1/4$, [the texture run](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/s4_textures.npz) gives $E/(2N)=3.234958,-0.235367,-0.548928,-0.912947$. For (c) the [driver](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/compute_2108_figures.py#L148-L174) compares `free` and `cdw` starts at fraction $0.5$ and saves only the lower-energy solution. The archive lacks both the selected seed and the discarded energy. The [separate panel runs](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/panels.csv) give $-0.54891065$ and $-0.91294864$ for (c) and (d). In panel (a), our Slater state gives $\max\Pi\approx0.011$. The published NGS plot reads about $0.035$ by eye. The stripes differ in orientation despite the same vertical axis label. In (c) the color scale is clipped at $\pm0.10$. Panels (c,g) show a period-four density wave with one defect at sites 16–17.
+        At $N=48$, $\nu=1/4$, [the texture run](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/s4_textures.nc) gives $E/(2N)=3.234958,-0.235367,-0.548928,-0.912947$. For (c) the [driver](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/compute_2108_figures.py#L148-L174) compares `free` and `cdw` starts at fraction $0.5$ and saves only the lower-energy solution. The archive lacks both the selected seed and the discarded energy. The [separate panel runs](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/panels.csv) give $-0.54891065$ and $-0.91294864$ for (c) and (d). In panel (a), our Slater state gives $\max\Pi\approx0.011$. The published NGS plot reads about $0.035$ by eye. The stripes differ in orientation despite the same vertical axis label. In (c) the color scale is clipped at $\pm0.10$. Panels (c,g) show a period-four density wave with one defect at sites 16–17.
 
   - section: Figure S5 — Spin structure factor $S(q)$
 
@@ -381,7 +381,7 @@ content:
         image: knoerzer_2021_ions/repro_2108_figS5.webp
         alt: gaussianx 2108.13730 Fig. S5
       result: |-
-        The [implementation](https://github.com/LionSR/gaussianx/blob/main/src/gaussianx/models/ions.py#L195-L204) gives $S(q)/4 = \frac{1}{N}\sum_{i,j}\langle(n_i-1/2)(n_j-1/2)\rangle\cos(q(i-j))$ at $N=48$. In (b), at $(0.6,-2.1)$, the [saved curve](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/s5_structure.npz) reaches $0.298$ at $25\pi/48$ and $71\pi/48$. At $\pi/2$ and $3\pi/2$ it gives $0.274$. We used this panel to calibrate the vertical scale.
+        The [implementation](https://github.com/LionSR/gaussianx/blob/main/src/gaussianx/models/ions.py#L195-L204) gives $S(q)/4 = \frac{1}{N}\sum_{i,j}\langle(n_i-1/2)(n_j-1/2)\rangle\cos(q(i-j))$ at $N=48$. In (b), at $(0.6,-2.1)$, the [saved curve](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/s5_structure.nc) reaches $0.298$ at $25\pi/48$ and $71\pi/48$. At $\pi/2$ and $3\pi/2$ it gives $0.274$. We used this panel to calibrate the vertical scale.
 
   - section: Figure S6 — Phase-separated domain-wall width $W_z$
 
@@ -397,7 +397,7 @@ content:
         image: knoerzer_2021_ions/repro_2108_figS6.webp
         alt: gaussianx 2108.13730 Fig. S6
       result: |-
-        The [saved scan](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/s6_domain_wall.csv) includes $N=32,48,64,96$ at $\xi=3$, $\nu=1/2$. The [current driver](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/compute_figS6_and_fig2.py#L111-L163) retains profiles with contrast above $0.25$. Its grid omits $N=32$ and the $N=96$, $F_z=6$ point. The generating command for those rows is unknown. Of 33 stored gradient norms, 18 exceed the current $10^{-4}$ tolerance. The counts are $4/8$, $5/13$, $6/9$ and $3/3$ in order of increasing size. The archive lacks termination flags. Treat these widths as estimates with unresolved convergence. The [48-ion profile](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/s6_profile.npz) at $F_z=5$ has its center at $z_c=24.50$. At $F_z=8$, $\sqrt{W_{z,\mathrm{S46}}}=2.99,1.58,1.10,0.72$ sites for $N=32,48,64,96$, respectively. At $F_z=5$ it gives $9.51,5.53,3.20$ sites for $N=48,64,96$.
+        The [saved scan](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/s6_domain_wall.csv) includes $N=32,48,64,96$ at $\xi=3$, $\nu=1/2$. The [current driver](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/compute_figS6_and_fig2.py#L111-L163) retains profiles with contrast above $0.25$. Its grid omits $N=32$ and the $N=96$, $F_z=6$ point. The generating command for those rows is unknown. Of 33 stored gradient norms, 18 exceed the current $10^{-4}$ tolerance. The counts are $4/8$, $5/13$, $6/9$ and $3/3$ in order of increasing size. The archive lacks termination flags. Treat these widths as estimates with unresolved convergence. The [48-ion profile](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/s6_profile.nc) at $F_z=5$ has its center at $z_c=24.50$. At $F_z=8$, $\sqrt{W_{z,\mathrm{S46}}}=2.99,1.58,1.10,0.72$ sites for $N=32,48,64,96$, respectively. At $F_z=5$ it gives $9.51,5.53,3.20$ sites for $N=48,64,96$.
 
 comparison:
   order: 30

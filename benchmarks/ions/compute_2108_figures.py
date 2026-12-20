@@ -1,12 +1,12 @@
 """Compute standalone 1-to-1 ground-state datasets for Knörzer et al. (arXiv:2108.13730v2).
 
-Generates cached `.npz` / `.csv` files consumed by ``benchmarks/ions/plot_2108_figures.py``:
+Generates cached `.nc` / `.csv` files consumed by ``benchmarks/ions/plot_2108_figures.py``:
 
-- ``--s4`` -> ``s4_textures.npz``: the 4 quarter-filling (nu=1/4, N=48) ground states of
+- ``--s4`` -> ``s4_textures.nc``: the 4 quarter-filling (nu=1/4, N=48) ground states of
   Fig. S4 / Fig. 3 (Pi_{ji}, site density, and S(q) for panels S5(b,c)).
-- ``--s5`` -> ``s5_structure.npz``: combines S5(b, c) from ``s4_textures.npz`` with
+- ``--s5`` -> ``s5_structure.nc``: combines S5(b, c) from ``s4_textures.nc`` with
   S5(a) (nu=1/2, N=48, xi=-2.4, F_z=2.1).
-- ``--s5s6`` -> ``s6_profile.npz``: Fig. S6(a) phase-separated domain-wall density profile
+- ``--s5s6`` -> ``s6_profile.nc``: Fig. S6(a) phase-separated domain-wall density profile
   (N=48, nu=1/2, xi=3.0). The widths W_z(F_z) of Fig. S6(b) come from
   ``compute_figS6_and_fig2.py --s6-point INDEX`` and ``--s6-merge``.
 """
@@ -23,10 +23,18 @@ from jax.flatten_util import ravel_pytree
 import numpy as np
 from scipy.optimize import minimize
 
+from gaussianx.experiment import read_arrays, write_arrays
 from gaussianx.gaussian import fermions
 from gaussianx.models import ions
 
 from . import ground, solve
+
+HERE_DIMS = {"Pi": ("site", "site_prime"), "dens": ("site",), "density": ("site",), "q": ("q_index",), "S": ("q_index",)}
+
+
+def _save(path: Path, arrays: dict) -> None:
+    """Write named arrays as NetCDF; the dimensions follow from the name before the first underscore."""
+    write_arrays(path, arrays, {k: HERE_DIMS[k.split("_")[0]] for k, v in arrays.items() if np.ndim(v)})
 
 HERE = Path(__file__).resolve().parent
 
@@ -170,8 +178,8 @@ def compute_s4(maxiter: int = 20000) -> None:
         out[f"ns_{lbl}"] = np.asarray(float(best["obs"]["n_fluctuation"]) + 0.5)
         out[f"converged_{lbl}"] = np.asarray(best["converged"])
         out[f"grad_{lbl}"] = np.asarray(best["grad"])
-    np.savez(HERE / "s4_textures.npz", **out)
-    print(f"Saved {HERE / 's4_textures.npz'}", flush=True)
+    _save(HERE / "s4_textures.nc", out)
+    print(f"Saved {HERE / 's4_textures.nc'}", flush=True)
 
 
 def compute_s5_and_s6_n48(maxiter_s5: int = 20000, maxiter_s6: int = 20000) -> tuple[list[dict], dict]:
@@ -186,19 +194,21 @@ def compute_s5_and_s6_n48(maxiter_s5: int = 20000, maxiter_s6: int = 20000) -> t
         f"converged={res_a['converged']}, {res_a['dt']:.1f}s",
         flush=True,
     )
-    s4 = np.load(HERE / "s4_textures.npz")
-    np.savez(
-        HERE / "s5_structure.npz",
-        q_a=np.asarray(res_a["obs"]["q"]),
-        S_a=np.asarray(res_a["obs"]["structure"]),
-        dens_a=np.asarray(res_a["obs"]["density"]),
-        converged_a=np.asarray(res_a["converged"]),
-        q_b=s4["q_b"],
-        S_b=s4["S_b"],
-        q_c=s4["q_c"],
-        S_c=s4["S_c"],
+    s4 = read_arrays(HERE / "s4_textures.nc", as_dict=True)
+    _save(
+        HERE / "s5_structure.nc",
+        dict(
+            q_a=np.asarray(res_a["obs"]["q"]),
+            S_a=np.asarray(res_a["obs"]["structure"]),
+            dens_a=np.asarray(res_a["obs"]["density"]),
+            converged_a=np.asarray(res_a["converged"]),
+            q_b=s4["q_b"],
+            S_b=s4["S_b"],
+            q_c=s4["q_c"],
+            S_c=s4["S_c"],
+        ),
     )
-    print(f"Saved {HERE / 's5_structure.npz'}", flush=True)
+    print(f"Saved {HERE / 's5_structure.nc'}", flush=True)
 
     # Fig. S6 (N=48, nu=1/2, xi=3.0): sweep F_z downward from 10.0 to 4.5 (warm-started!)
     Fz_list = [10.0, 9.0, 8.0, 7.0, 6.5, 6.0, 5.5, 5.0, 4.75, 4.5]
@@ -255,8 +265,8 @@ def compute_s5_and_s6_n48(maxiter_s5: int = 20000, maxiter_s6: int = 20000) -> t
                     "converged_profile": np.asarray(res["converged"]),
                 }
     if profile_data:
-        np.savez(HERE / "s6_profile.npz", **profile_data)
-        print(f"Saved {HERE / 's6_profile.npz'}", flush=True)
+        _save(HERE / "s6_profile.nc", profile_data)
+        print(f"Saved {HERE / 's6_profile.nc'}", flush=True)
     return rows, profile_data
 
 

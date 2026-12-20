@@ -26,6 +26,7 @@ import numpy as np
 import pandas as pd
 
 from gaussianx import plotting
+from gaussianx.experiment import read_arrays
 from gaussianx.models import ions
 
 HERE = Path(__file__).resolve().parent
@@ -241,7 +242,7 @@ def plot_figS3() -> None:
 
 def plot_figS4(npz_path: Path) -> None:
     """1-to-1 match to arXiv:2108.13730v2 Fig. S4 (and NGS counterpart of Fig. 3)."""
-    data = np.load(npz_path)
+    data = read_arrays(npz_path, as_dict=True)
     specs = [
         ("a", "e", 1.6, 2.1, "SC"),
         ("b", "f", 0.6, -2.1, ""),
@@ -351,7 +352,7 @@ def plot_figS4(npz_path: Path) -> None:
 
 def plot_fig3(npz_path: Path) -> None:
     """1-to-1 NGS comparison matching arXiv:2108.13730v2 Fig. 3 layout (published Fig. 3 is DMRG)."""
-    data = np.load(npz_path)
+    data = read_arrays(npz_path, as_dict=True)
     specs = [
         ("a", "e", 1.6, 2.1, "SC"),
         ("b", "f", 0.6, -2.1, ""),
@@ -439,7 +440,7 @@ def plot_fig3(npz_path: Path) -> None:
 
 def plot_figS5(npz_path: Path) -> None:
     """1-to-1 match to arXiv:2108.13730v2 Fig. S5 (structure factor S(q)/4)."""
-    data = np.load(npz_path)
+    data = read_arrays(npz_path, as_dict=True)
     specs = [
         ("a", r"$\nu=1/2, \xi=-2.4, F_z=2.1$", (np.pi - 0.4, np.pi + 0.4), [np.pi - 0.4, np.pi, np.pi + 0.4], [r"$\pi-0.4$", r"$\pi$", r"$\pi+0.4$"]),
         ("b", r"$\nu=1/4, \xi=-2.1, F_z=0.6$", (0.5, 2 * np.pi - 0.5), [np.pi / 2, np.pi, 1.5 * np.pi], [r"$\pi/2$", r"$\pi$", r"$3\pi/2$"]),
@@ -468,7 +469,7 @@ def plot_figS5(npz_path: Path) -> None:
 def plot_figS6(csv_path: Path, profile_npz: Path) -> None:
     """1-to-1 match to arXiv:2108.13730v2 Fig. S6 (domain-wall profile and width W_z)."""
     df = pd.read_csv(csv_path)
-    prof = np.load(profile_npz)
+    prof = read_arrays(profile_npz, as_dict=True)
     dens = prof["density_profile"]
     N_prof = len(dens)
     sites = np.arange(1, N_prof + 1)
@@ -602,10 +603,10 @@ def main() -> None:
     plot_figS3()
     print("Wrote fig1_2108_modes.pdf, figS1_2108_exchange.pdf, figS2_2108_couplings.pdf, figS3_2108_energies.pdf")
     if not args.free_only:
-        s4_npz = HERE / "s4_textures.npz"
-        s5_npz = HERE / "s5_structure.npz"
+        s4_npz = HERE / "s4_textures.nc"
+        s5_npz = HERE / "s5_structure.nc"
         s6_csv = HERE / "s6_domain_wall.csv"
-        s6_npz = HERE / "s6_profile.npz"
+        s6_npz = HERE / "s6_profile.nc"
         f2_csv = HERE / "fig2_points.csv"
         if s4_npz.exists():
             plot_fig3(s4_npz)

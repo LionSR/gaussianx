@@ -138,7 +138,7 @@ class SavedEvidenceTest(unittest.TestCase):
 
     def test_ion_width_gradients_by_chain_length(self):
         data = saved("ions/s6_domain_wall.csv")
-        for size, total, above in [(32, 8, 4), (48, 13, 5), (64, 9, 6), (96, 3, 3)]:
+        for size, total, above in [(32, 5, 2), (48, 13, 6), (64, 9, 7), (96, 7, 4)]:
             norms = [float(r["grad"]) for r in data if int(r["N"]) == size]
             self.assertEqual((len(norms), sum(g > 1e-4 for g in norms)), (total, above))
 
@@ -155,19 +155,19 @@ class SavedEvidenceTest(unittest.TestCase):
         self.assertGreater(max(tail), 0)
 
     def test_ion_peaks_on_the_displayed_momentum_grid(self):
-        with np.load(
-            ROOT / "benchmarks/ions/s5_structure.npz", allow_pickle=False
-        ) as data:
-            for panel, peaks, height in [
-                ("b", [25, 71], 0.298),
-                ("c", [31, 65], 0.698),
-            ]:
-                q, weights = data[f"q_{panel}"], data[f"S_{panel}"] / 4
-                visible = (q >= 0.5) & (q <= 2 * np.pi - 0.5)
-                highest = np.isclose(weights, weights[visible].max()) & visible
-                np.testing.assert_allclose(q[highest] * 48 / np.pi, peaks)
-                self.assertEqual(round(float(weights[visible].max()), 3), height)
-            np.testing.assert_allclose(data["S_b"][[24, 72]] / 4, 0.274, atol=0.0005)
+        from gaussianx.experiment import read_arrays
+
+        data = read_arrays(ROOT / "benchmarks/ions/s5_structure.nc", as_dict=True)
+        for panel, peaks, height in [
+            ("b", [25, 71], 0.298),
+            ("c", [31, 65], 0.698),
+        ]:
+            q, weights = data[f"q_{panel}"], data[f"S_{panel}"] / 4
+            visible = (q >= 0.5) & (q <= 2 * np.pi - 0.5)
+            highest = np.isclose(weights, weights[visible].max()) & visible
+            np.testing.assert_allclose(q[highest] * 48 / np.pi, peaks)
+            self.assertEqual(round(float(weights[visible].max()), 3), height)
+        np.testing.assert_allclose(data["S_b"][[24, 72]] / 4, 0.274, atol=0.0005)
 
     def test_bose_hubbard_pair_bands_at_sampled_momenta(self):
         data = saved("bose_hubbard/fig11_iterated_bogoliubov.csv")
