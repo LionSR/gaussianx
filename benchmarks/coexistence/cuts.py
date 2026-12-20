@@ -6,7 +6,8 @@ import jax
 import pandas as pd
 from numpy.testing import assert_allclose
 
-from benchmarks.coexistence.tangent import TOL, branches
+from benchmarks.coexistence.tangent import TOL, branches, endpoints
+from gaussianx.experiment import write_rows
 from gaussianx.models import holstein
 from gaussianx.observable import coexistence
 
@@ -28,6 +29,10 @@ def compare(g, T, bracket, local):
     frac = line.fraction(NU)
     f_mix = line.free_energy(NU)
     a, b = jax.tree.map(float, evaluate(mu, model, T))
+    cdw, sc = endpoints(model, mu, temperature=T)
+    omega_a = coexistence.grand_potential(mu, *a)
+    omega_b = coexistence.grand_potential(mu, *b)
+    assert_allclose(omega_a, omega_b, atol=TOL, rtol=0)
     assert_allclose((1 - frac) * a[1] + frac * b[1], f_mix, atol=TOL, rtol=0)
     return {
         "g": g,
@@ -44,6 +49,11 @@ def compare(g, T, bracket, local):
         "gain_vs_branch": local["free_energy"] - f_mix,
         "local_slope": local["kappa"],
         "increment": local["dmu_01"],
+        "abs_delta_omega": abs(omega_b - omega_a),
+        "residual_CDW": cdw.residual,
+        "residual_SC": sc.residual,
+        "converged_CDW": bool(cdw.converged),
+        "converged_SC": bool(sc.converged),
     }
 
 
@@ -69,4 +79,4 @@ def run():
 if __name__ == "__main__":
     with jax.enable_x64():
         rows = list(run())
-    pd.DataFrame(rows).to_csv(HERE / "cuts.csv", index=False, lineterminator="\n")
+    write_rows(HERE / "cuts.csv", rows)

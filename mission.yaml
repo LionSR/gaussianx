@@ -9,6 +9,7 @@ queue_file: docs/benchmarks/queue.yml
 queue_url: https://sirui-lu.com/gaussianx/benchmarks/queue/
 protocol_url: https://sirui-lu.com/gaussianx/benchmarks/protocol/
 contribute_url: https://github.com/LionSR/gaussianx/blob/main/benchmarks/contributions/README.md
+forum_topic: 5
 prompt: |-
   Work on an open reproduction task in https://github.com/LionSR/gaussianx (github/LionSR__gaussianx).
   Read AGENTS.md and NOTATION.md first, then pick an unclaimed task from https://sirui-lu.com/gaussianx/benchmarks/queue/

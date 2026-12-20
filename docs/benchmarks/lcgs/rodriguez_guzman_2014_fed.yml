@@ -27,7 +27,6 @@ papers:
       fig9: S3.F9
       tablei: S2.T1
       tableii: S2.T2
-
 citation: |-
   R. Rodríguez-Guzmán, C. A. Jiménez-Hoyos, and G. E. Scuseria, *Variational description of the ground state of the repulsive two-dimensional Hubbard model in terms of nonorthogonal symmetry-projected Slater determinants*, Phys. Rev. B **90**, 195110 (2014), [arXiv:1408.2567](https://arxiv.org/abs/1408.2567).
 
@@ -69,7 +68,7 @@ notes:
           Each new determinant's L-BFGS stops after 200 iterations. Of the 798 grown steps, 408 converged after at least one iteration, 44 stopped at that cap, 2 stopped early without converging (UHF $U = 8t$, $N_e = 12$ step 54; $U = 8t$, $N_e = 14$ step 51), 10 took zero iterations (see the next note), and 44 stopped below the cap before the success flag was recorded (UHF $U = 4t$, $N_e = 12$ steps 12–52; GHF $U = 4t$, $N_e = 16$ steps 4, 7, 9); the other 290 were saved before the iteration count was recorded.
       - role: verification
         body: |-
-          Replaying the last step of seven bases with a cap of 1,000 changes every energy by at most $1.4\times10^{-8}$ per site, with those steps converging after 76–335 iterations; one further replay (GHF $U = 4t$, $N_e = 12$) took zero iterations and therefore does not test the cap. The replay of the regrown UHF $U = 4t$, $N_e = 12$ basis is pending, as the stored one predated the regrowth and was dropped. Regrowing GHF $U = 4t$, $N_e = 8$ with another seed and a cap of 1,000 ends $1.2\times10^{-6}$ per site lower at $n = 10$, showing that the cap costs far less than the printed precision.
+          Replaying the last step of seven bases with a cap of 1,000 changes every energy by at most $1.4\times10^{-8}$ per site, with those steps converging after 76–335 iterations; one further replay (GHF $U = 4t$, $N_e = 12$) took zero iterations and therefore does not test the cap. The replay of the regrown UHF $U = 4t$, $N_e = 12$ basis remains unverified, as the stored one predated the regrowth and was dropped. Regrowing GHF $U = 4t$, $N_e = 8$ with another seed and a cap of 1,000 ends $1.2\times10^{-6}$ per site lower at $n = 10$, showing that the cap costs far less than the printed precision.
   - id: note-which-greedy-steps-added-an-unoptimized-determinant
     note: Greedy steps with unoptimized determinants
     tags: [convergence]
@@ -91,7 +90,7 @@ notes:
           The stored $4\times 4$ values depend on the optimization path. The local runs stop each determinant's L-BFGS after 45 iterations, and on $4\times 4$ ($N_e = 14$, $U = 8t$) every determinant hits that cap, ending up to $0.06\,t$ per site above the value reached with 2000 iterations. Even without the cap, seeds 814 and 815 end in different minima, $0.07\,t$ apart in $E/N$ for the first determinant. A regeneration in December 2026 accordingly moved the stored [Fig. 2][fig2] FED errors by up to 1.7 percentage points and the $S(\mathbf{q})$ values by up to $0.006$, so the Fig. 2 numbers above reflect one optimization path rather than converged values. Tables I–II come from the separately grown published bases (see the notes above) rather than from these local runs.
       - role: resolution
         body: |-
-          Queue run `rodriguez-uncapped` reruns this page without the iteration cap, from several starts per point, keeping the lowest energy and its convergence flag.
+          The proposed comparison from several starts without the iteration cap (`rodriguez-uncapped`) is deferred. Its original settings remain in the queue.
 
 methods:
   - name: Rodríguez-Guzmán et al. (2014) · Method and code

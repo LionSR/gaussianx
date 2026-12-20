@@ -3,10 +3,13 @@ import Page from "../../components/Page.astro";
 import BenchmarkContent from "../../components/BenchmarkContent.astro";
 import ExperimentalMethods from "../../components/ExperimentalMethods.astro";
 import Method from "../../components/Method.astro";
+import Costs from "../../components/Costs.astro";
+import Tags from "../../components/Tags.astro";
 import Finding from "../../components/Finding.astro";
 import { pages } from "../../lib/site.ts";
+import { visible } from "../../lib/catalog.ts";
 import { plain } from "../../lib/search.ts";
-import { markup, slug } from "../../lib/markup.ts";
+import { markup, slug, url } from "../../lib/markup.ts";
 import { repo } from "../../lib/files.ts";
 export function getStaticPaths() {
   return Object.values(pages).map((p) => ({
@@ -51,7 +54,24 @@ const headings = [
     </p>
   )}
   {page.intro && <Fragment set:html={md(page.intro)} />}
-  {page.scope_note && <p class="bench-meta" set:html={inline(page.scope_note)} />}
+  <div class="bench-meta">
+    {page.scope_note && (
+      <p>
+        {page.papers.length === 1 && (
+          <Tags codes={visible(page.papers[0].tags, "papers")} />
+        )}{" "}
+        <Fragment set:html={inline(page.scope_note)} />
+      </p>
+    )}
+    {(page.papers.length > 1 || !page.scope_note) &&
+      page.papers.map((paper) => (
+        <p>
+          <Tags codes={visible(paper.tags, "papers")} />{" "}
+          <a href={"https://arxiv.org/abs/" + paper.arxiv}>{paper.authors}</a> · {paper.comparison}
+        </p>
+      ))}
+    <Costs page={page} />
+  </div>
   <h2 id="results">Results</h2>
   <BenchmarkContent page={page} blocks={results} />
 
@@ -93,6 +113,7 @@ const headings = [
     </details>
   )}
   <p class="bench-meta">
+    <a href={url("benchmarks/protocol/#classifying-a-reproduction")}>Classification criteria</a> ·{" "}
     <a href={repo + "/blob/main/docs/benchmarks/" + page.slug + ".yml"}>Benchmark record</a>
     {audit && (
       <>

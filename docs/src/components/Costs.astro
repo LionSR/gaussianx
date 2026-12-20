@@ -1,0 +1,127 @@
+---
+import { reports as allocations } from "../lib/site.ts";
+import { costsFor } from "../lib/costs.ts";
+import { repo } from "../lib/files.ts";
+import { url } from "../lib/markup.ts";
+import type { Page } from "../lib/catalog.ts";
+interface Props {
+  page?: Page;
+}
+const { page } = Astro.props;
+const hours = (seconds: number, precision = 3) => (seconds / 3600).toFixed(precision);
+---
+
+{allocations.map((report) => {
+  const { total, groups, folder, device } = report;
+  const source = repo + "/tree/main/" + folder;
+  if (page) {
+    const stages = costsFor(page, report);
+    if (!stages.length) return null;
+    return (
+      <details>
+        <summary>Computational cost through {report.as_of}</summary>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Calculation</th>
+              <th scope="col">CPU core-hours</th>
+              <th scope="col">{device} hours</th>
+            </tr>
+          </thead>
+          <tbody>
+            {stages.map(([id, stage]) => (
+              <tr>
+                <th scope="row">
+                  {stage.method}
+                  <span>
+                    {stage.target} · {stage.role}
+                    {stage.papers.length > 1 && " (shared)"}
+                  </span>
+                </th>
+                <td>{hours(report.totals[id].core)}</td>
+                <td>{hours(report.totals[id].gpu)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p>
+          A shared calculation appears on each relevant page and counts once in the{" "}
+          <a href={url("benchmarks/protocol/#computational-cost")}>total</a>. The{" "}
+          <a href={source}>allocation record</a> gives the scope and the cost of unsuccessful
+          attempts.
+        </p>
+      </details>
+    );
+  }
+  return (
+    <>
+      <h3>{report.title}</h3>
+      <p>
+        Of the {total.count.toLocaleString("en-US")} allocations recorded through {report.as_of},{" "}
+        {total.active} were still running at that time. The third column gives the part of the CPU
+        total spent on failed, cancelled or timed-out jobs. A shared calculation enters the total
+        once.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Calculation</th>
+            <th scope="col">CPU core-hours</th>
+            <th scope="col">Failed or stopped</th>
+            <th scope="col">{device} hours</th>
+          </tr>
+        </thead>
+        <tbody>
+          {groups.map(([label, item]) => (
+            <tr>
+              <th scope="row">{label}</th>
+              <td>{hours(item.core, 2)}</td>
+              <td>{hours(item.failed, 2)}</td>
+              <td>{hours(item.gpu)}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row">Total</th>
+            <td>{hours(total.core, 2)}</td>
+            <td>{hours(total.failed, 2)}</td>
+            <td>{hours(total.gpu)}</td>
+          </tr>
+        </tfoot>
+      </table>
+      <p>
+        <a href={source}>Scope and timing method</a> ·{" "}
+        <a href={repo + "/blob/main/" + folder + "/record.yml"}>Paper and figure assignments</a> ·{" "}
+        <a href={repo + "/blob/main/" + folder + "/allocations.csv"}>Individual allocations</a>
+      </p>
+    </>
+  );
+})}
+
+<style>
+  th,
+  td {
+    overflow-wrap: normal;
+    padding-inline: 0;
+  }
+  th:not(:first-child),
+  td {
+    padding-inline-start: 2%;
+    text-align: end;
+  }
+  td {
+    white-space: nowrap;
+  }
+  thead th {
+    text-wrap: balance;
+  }
+  th span {
+    display: block;
+    font-weight: normal;
+    color: var(--muted);
+  }
+  tfoot {
+    font-weight: 600;
+  }
+</style>

@@ -1,4 +1,4 @@
-dim,L,N_up,N_dn,U,E_FFLO_per_site,E_collinear_per_site,E_BA_per_site,err_FFLO_pct,err_col_pct
+dim,L,N_up,N_dn,U,E_mixed_per_site,E_collinear_per_site,E_BA_per_site,err_mixed_pct,err_col_pct
 1D,40,5,35,-12.0,-1.949602,-1.926736,-1.955489,0.3010,1.4704
 1D,40,5,35,-11.0,-1.824232,-1.802976,-1.830890,0.3637,1.5246
 1D,40,5,35,-10.0,-1.699232,-1.679360,-1.706363,0.4179,1.5825

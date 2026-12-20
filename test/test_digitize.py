@@ -24,6 +24,14 @@ def test_runs_join_gaps():
     assert runs(np.zeros(4)) == [] and centres(np.zeros(4)).size == 0
 
 
+@pytest.mark.parametrize("dtype", [np.uint8, np.int32, np.float32])
+def test_colour_difference_has_a_sign(dtype):
+    # For bytes, 20 - 200 wraps to 76 unless the subtraction promotes the input.
+    image = np.array([[[20, 30, 200], [100, 30, 20], [101, 30, 20]]], dtype=dtype)
+    np.testing.assert_array_equal(dominant(image, "red", 70), [[False, False, True]])
+    np.testing.assert_array_equal(dominant(image, "blue", 70), [[True, False, False]])
+
+
 def test_read_a_raster_panel():
     # Two-pixel frame around x in [0, 4], y in [-1, 1], with a line y = x/2 - 1
     # and the frame of a colour bar on the right.

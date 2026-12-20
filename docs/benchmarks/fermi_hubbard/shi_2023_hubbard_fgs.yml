@@ -4,17 +4,17 @@ label: Hubbard pairs
 order: 120
 nav_title: Pair binding
 subtitle: Chains and squares
-scope_note: In Figs. 5 and 6, the Monte Carlo and experimental reference points come from published data, while Fig. 4 shows only the GaussianX energies.
+scope_note: We calculated the Gaussian states in all six figures at the stated lattice sizes. The energy errors in Fig. 4 can be checked directly at $L=10$. The imbalanced energies in Fig. 6 differ from the published curves.
 
 intro: |-
-  This benchmark evaluates a single fermionic Gaussian state by comparing its energy and double occupancy against exact chain results and published Monte Carlo data for the square lattice.
+  The attractive Hubbard model admits pairing at arbitrarily weak attraction in the thermodynamic limit. On a finite ring or square, discrete one-particle levels can delay the onset of pairing in a Gaussian state. The observables here are the binding energy of a pair, the energy per site and the probability that a site is doubly occupied.
 
 papers:
   - arxiv: 2308.06700v1
-    tags: [partial]
+    tags: [calculated]
     authors: Shi, He, Liu & Zhang (2023)
     comparison: Figs. 1–6
-    coverage: 20–60 sites in 1D and 4 × 4 to 10 × 10 in 2D. Monte Carlo and experimental points are from published data
+    coverage: Gaussian predictions for 20–60 sites in one dimension and squares of side 4–10. Numerical differences remain in Figs. 1, 5 and 6. The published denominators are available at $L=60$ in Fig. 2 and $L=10$ in Fig. 4.
     references:
       eq23: S3.E25
       fig1: S2.F1
@@ -24,7 +24,6 @@ papers:
       fig5: S4.F5
       fig6: S4.F6
       seciv: S4
-
 citation: |-
   Y.-R. Shi, Y.-Y. He, R. Liu, and W. Zhang, *Gaussian variational method to Fermi–Hubbard model in one and two dimensions*, New J. Phys. **25**, 093049 (2023), [arXiv:2308.06700](https://arxiv.org/abs/2308.06700) (DOI `10.1088/1367-2630/acfbf2`).
 
@@ -36,58 +35,62 @@ notes:
     parts:
       - title: Independent exact 1D baseline (Figs. [2][fig2], [3][fig3], [6][fig6])
         body: |-
-          On even periodic rings ($L = 20, 40, 60$), the partial particle–hole map $c_{j\downarrow}^\dagger \mapsto (-1)^j c_{j\downarrow}$ preserves PBC and maps every 1D sector in the paper onto real, string-free repulsive Lieb–Wu Bethe Ansatz equations (`exact_1d_attractive_bethe_ansatz`, residual `< 1e-13`, verified against Fock ED to `1e-15`). We also cross-check five $L = 20$ points independently with folded-ring `gaussianx.tn.QuimbMPSBackend` (`quimb` DMRG2, $\chi = 48$).
+          The particle–hole transformation on an even ring preserves the boundary conditions. We use the finite-ring Lieb–Wu equations as an independent comparison for the energies and double occupancies. The authors’ matrix product state energies are available at $L=60$ in Fig. 2, and for all four fillings in Fig. 6(a). The smaller rings in Fig. 2(c,d) have only published ratios.
       - title: Published Fig. 2(b) strong-coupling MPS curve
         body: |-
-          At $L = 60, \rho = 1/2$, the dotted MPS line in published Fig. 2(b) sits slightly high for $U/t \le -9$ (`-6.1951` vs. exact `-6.2252` at $U/t = -12$, implying `0.48%` error), whereas published Figs. 2(d) and 6(a) plot `-6.2227` (`0.92%` error vs. exact `0.96%`). Our Figs. 2–3 use exact finite-$L$ Bethe Ansatz throughout, giving smooth size collapse across all couplings.
-      - title: Spin-imbalanced 1D FFLO improvement (Fig. 6a–b)
+          At $L=60$, $\rho=1/2$ and $U/t=-12$, the matrix product state energies per site read from Figs. 2(b) and 6(a) are $-6.19513t$ and $-6.22269t$. The finite-ring Bethe ansatz gives $-6.22516t$. Using our Gaussian energy with the first published value gives a relative error of $0.478\%$. Fig. 2(d) gives $0.919\%$. The difference exceeds the coordinate rounding of the paths. These observations alone do not identify the cause.
+      - title: Spin-imbalanced chains in Fig. 6
         body: |-
-          In [Sec. IV][seciv], the authors note that random-seed imaginary-time flow leaves larger errors in 1D imbalanced chains (about 1.5%, 3.2%, and 4.0% at $U/t = -12$ in Fig. 6(b), read by eye) and suggest finite-momentum FFLO pairing as the missing ingredient. Optimizing an unrestricted spin-mixed `FermionGaussian` in the particle–hole dual frame (`ansatz="fflo"`) followed by exact $\mathrm{SU}(2)$ alignment to $\tilde{S}_z = 0$ captures spatially modulated FFLO pairing directly and lowers those errors to `0.30%`, `1.43%`, and `2.88%` (collinear `SpinSlater` is the paper's zero-pairing ansatz).
-      - title: 2D QMC and experimental overlays (Figs. [5][fig5], 6d)
+          The authors report a random initial state. The local search in the repulsive frame either permits spin mixing or keeps separate spin orbitals. In both cases a global spin rotation sets $\langle S_z\rangle=0$ before the inverse particle–hole transformation. It can turn collinear order into a transverse spin texture and hence into a nonzero pair amplitude. The name `fflo` in the archive identifies the unrestricted search. It does not establish finite-momentum pairing. The collinear solution has a lower energy at $\rho_\uparrow=3/8$ and $U/t=-5,-4$. At half filling the two columns use a single balanced BCS solution. At $U=0$ the two searches also share the free state. The comparison counts each common solution once.
+      - title: A check on the three curves in each energy comparison
         body: |-
-          Because the 2D attractive Hubbard model has no closed-form exact solution, Fig. 5(a–b) compares our FGS double occupancy against the AFQMC markers digitized from the paper. No AFQMC energies are stored, so [Fig. 4][fig4] shows our energies without the QMC curve or the systematic error of panels (c–d). Figs. 5(c) and 6(d) overlay the cold-atom optical-lattice measurements of Hartke et al. (2022), Boll et al. (2016), and Cocchi–Köhl et al. (2016).
+          The [check using only the published curves](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_published_ratios.csv) compares $|1-a/b|$ with a separately drawn error $r$, where $a$ is the published Gaussian energy and $b$ the published reference. For reading allowances $d_a,d_b,d_r$ the combined bound is $d_r+(d_a+|a/b|d_b)/(|b|-d_b)$. The difference exceeds this bound at 7 of 26 points in Fig. 2 and 5 of 52 in Fig. 6, all five at half filling. All 26 in Fig. 4 agree. These checks concern the internal consistency of the figures. They supply no independent Gaussian energies.
+      - title: Reading the comparison curves
+        body: |-
+          The [digitization script](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/digitize_2308_06700.py) reads 1,036 numerical values from the vector paths and marker centres on pages 4–6 of the v1 PDF. Labelled ticks set each vertical scale. The [published values](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/published_2308_06700.csv) include allowances of 0.002 PDF points for path coordinates and 0.03 points for marker centres. These allow for rounding in the figure. They give no estimate of Monte Carlo sampling error. The [comparison table](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_comparison.csv) reports each local value, its difference from the indicated curve and the reading allowance. Experimental points appear only in the authors’ panels, for context. The calculations do not use them.
 
   - id: note-lattice-sizes-and-cached-results-for-figs-26
     note: Lattice sizes and cached results for Figs. 2–6
     tags: [size]
     refs: [fig2, fig3, fig4, fig5, fig6]
     body: |-
-      Every figure runs at its full published lattice size: $L = 20, 40, 60$ in 1D and $L = 4, 6, 8, 10$ in 2D. All arrays and CSV tables are cached in `benchmarks/hubbard_fgs/data_2308/`, so `--plot-only` re-renders all six figures in ~7 seconds.
+      The four archives contain [two-body binding](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/data_2308/stage1_two_body.npz), [balanced rings](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/data_2308/stage2_1d.npz), [balanced squares](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/data_2308/stage3_2d.nc), [spin imbalance](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/data_2308/stage4_imbalanced.npz). The figures can be redrawn with `--plot-only`.
 
 methods:
   - name: Shi, He, Liu & Zhang (2023) · Method and code
     settings: |-
-      The six figures of Shi, He, Liu, and Zhang (`arXiv:2308.06700`) test pure fermionic Gaussian states (FGS) for the attractive spin-$1/2$ Fermi–Hubbard model on periodic chains ($L = 20, 40, 60$) and square lattices ($L = 4, 6, 8, 10$). A partial particle–hole transformation maps the spin-imbalanced attractive model ($\rho_\downarrow = 1 - \rho_\uparrow$) onto the spin-balanced repulsive model.
+      The hopping is $-t$ on nearest-neighbour bonds with periodic boundary conditions. The on-site interaction is $U n_{i\uparrow}n_{i\downarrow}$. We write $V$ for the number of sites and $\rho_\sigma=\langle N_\sigma\rangle/V$ for the density of each spin. In the balanced case both densities equal $\rho$. The Gaussian calculation imposes the densities in expectation. A particle–hole transformation on one spin maps $U<0$, $\rho_\downarrow=1-\rho_\uparrow$ to a balanced repulsive model. The transformation is exact. The energy minimization in the transformed frame is variational.
     modules: |-
-      `gaussianx.models.hubbard_fgs`, `gaussianx.vqs.FermionGaussian`, `gaussianx.vqs.SpinSlater`, `gaussianx.operator.Hubbard`, `gaussianx.minimizers.minimize`, `gaussianx.solvers.bracketed`, and optional `gaussianx.tn.QuimbMPSBackend` (benchmark verification only) · **Benchmark script:** [reproduce_2308_06700.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/reproduce_2308_06700.py)
+      `gaussianx.models.hubbard_fgs`, `gaussianx.vqs.FermionGaussian`, `gaussianx.vqs.SpinSlater`, `gaussianx.operator.Hubbard`, `gaussianx.minimizers.minimize`, `gaussianx.solvers.bracketed` · **Benchmark script:** [reproduce_2308_06700.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/reproduce_2308_06700.py)
     compute: |-
-      Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`), float64 · `20.3 s` Stage 1 two-body + Riemannian check, `187.7 s` Stage 2 1D including `186.4 s` for five folded-ring `quimb` DMRG2 checkpoints on $L = 20$, `9.4 s` Stage 3 2D, `112.3 s` Stage 4 spin-imbalanced 1D/2D FFLO and collinear sweeps · full published lattice sizes throughout ($L = 20, 40, 60$ in 1D; $L = 4, 6, 8, 10$ in 2D) · cached arrays re-render in `~6.9 s` (`--plot-only`).
+      The saved CPU calculations used double precision. The four stages took 20.3, 187.7, 7.7 and 112.3 seconds. The historical time for the second stage includes 186.4 seconds for five matrix product state checks. These are excluded from the comparison. The script now uses published MPS data only. The archives store observables, with no residual or stopping flag for each variational point. The imbalanced chain calculations keep the lowest of two spin-mixed starts and a separate collinear solution. The squares use one spin-mixed start at each imbalance. The other endpoints of the chain descents were not saved.
 
   - ledger:
       rows:
         - refs: [fig1]
-          description: Two-body binding energy $E_b / t$ vs. $U/t \in [-10, 0]$ in 1D ($L = 20, 40, 60$) and 2D ($L = 4, 6, 8, 10$) vs. exact Eq. (23) TDL
-          tags: [matched]
+          description: Two-body binding energy $E_b / t$ vs. $U/t \in [-10, 0]$ in 1D ($L = 20, 40, 60$) and 2D ($L = 4, 6, 8, 10$) against Eq. (23), with a $256\times256$ quadrature grid in two dimensions
+          tags: [compared]
+          detail: Seven points at $L=40$ in (a) differ by more than the precision of the published path.
         - refs: [fig2]
           description: 1D ground-state energy per site $E/L$ ($L = 60$) and relative error ($L = 20, 40, 60$) at $\rho = 1/4, 1/2$ vs. exact finite-$L$ BA
-          tags: [compared, method]
-          detail: Bethe ansatz gives the independent reference
+          tags: [compared, published, method]
+          detail: Only the 60-site ring has the two energy curves needed to test the published ratios. On 20 and 40 sites the denominator in the calculation comes from the Bethe ansatz.
         - refs: [fig3]
-          description: 1D double occupancy $d$ at $\rho = 1/4, 1/2$ ($L = 20, 40, 60$) vs. exact finite-$L$ BA and `quimb` DMRG2 checkpoints
-          tags: [compared, method]
-          detail: Bethe ansatz gives the independent reference; the published curves are compared by eye
+          description: 1D double occupancy $d$ at $\rho = 1/4, 1/2$ ($L = 20, 40, 60$) with finite-ring Bethe values and published MPS data in the original panel
+          tags: [compared, published, method]
+          detail: All 78 Gaussian double occupancies agree within the coordinate precision of the published curves.
         - refs: [fig4]
           description: 2D ground-state energy per site $E/L^2$ ($L = 4, 6, 8, 10$) at $\rho = 1/4, 1/2$
-          tags: [partial, missing]
-          detail: No AFQMC energies are stored, so the QMC curve and the error panels (c–d) are not reproduced
+          tags: [compared, published, missing]
+          detail: All four sizes were computed. The paper gives the Monte Carlo energies used in (c–d) only for $L=10$, where both errors can be checked independently.
         - refs: [fig5]
-          description: 2D double occupancy $d$ at $\rho = 1/4, 1/2$ vs. AFQMC, plus $L = 10$ sweep ($\rho = 0.05\text{–}0.40$) vs. Hartke et al. (2022)
-          tags: [compared]
-          detail: Compared quantitatively with the digitized AFQMC and Hartke points, and by eye with the published FGS curves
+          description: 2D double occupancy $d$ at $\rho = 1/4, 1/2$ vs. published projector Monte Carlo, plus $L = 10$ sweep ($\rho = 0.05\text{–}0.40$) against the published Gaussian values
+          tags: [compared, published]
+          detail: Three Gaussian values lie outside the precision of the plotted paths. The open symbols show the strong-coupling limit and a free Slater determinant.
         - refs: [fig6]
-          description: Spin-imbalanced 1D ($L = 40, 60$) and 2D ($L = 10$) energies at $\rho_\downarrow = 1 - \rho_\uparrow$ plus 2D repulsive $\tilde{d}$ vs. Boll (2016) & Cocchi–Köhl (2016)
-          tags: [compared, method]
-          detail: The 1D FFLO calculation improves panels (a–b), and the 2D energies in panel (c) are compared by eye
+          description: Spin-imbalanced 1D ($L = 40, 60$) and 2D ($L = 10$) energies at $\rho_\downarrow = 1 - \rho_\uparrow$ plus 2D repulsive $\tilde{d}$ vs. the Gaussian curve in (d)
+          tags: [compared, published, method]
+          detail: The one-dimensional errors are evaluated against both the Bethe ansatz and published matrix product state energies. The two-dimensional repulsive double occupancies agree with the Gaussian curve in (d) at its coordinate precision.
 
 results:
   - divider: true
@@ -106,7 +109,7 @@ results:
         image: shi_2023_hubbard_fgs/repro_2308_fig1.webp
         alt: gaussianx 2308.06700 Fig. 1
       result: |-
-        `exact_two_body_binding_energy_1d` and `exact_two_body_binding_energy_2d` solve [Eq. (23)][eq23] to $10^{-14}$ (`6.77033` in 1D and `3.65323` in 2D at $U/t = -10$). Fixed-density FGS ($N_\uparrow = N_\downarrow = 1$, $\rho = 1/V$) converges monotonically from below in the insets: `6.73550`, `6.75300`, `6.75880` for 1D $L = 20, 40, 60$, and `3.56590`, `3.59551`, `3.61930`, `3.63136` for 2D $L = 4, 6, 8, 10$. On 2D $L = 4$, the weak-coupling Hartree term $|U|/V$ reproduces the linear tail (`0.2500` at $U/t = -4$). Direct real-space Riemannian Cayley–BB agrees with BCS to `1.52e-7`.
+        The infinite-lattice integral in two dimensions is approximated by a $256\times256$ momentum sum. At weak attraction this grid need not resolve the binding energy. At $U/t=-10$, the evaluation of [Eq. (23)][eq23] gives $E_b/t=6.77033$ in one dimension and $3.65323$ in two dimensions. The Gaussian values at the three chain lengths are $6.73550$, $6.75300$ and $6.75880$. On the four squares they are $3.56590$, $3.59551$, $3.61930$ and $3.63136$. Among 77 published finite-size values, seven differ by more than the allowance for coordinate rounding. All seven occur on the 40-site chain for $-8\le U/t\le-2$. At $U/t=-4$ we find $1.63141$ and the paper gives $1.63511\pm0.00022$.
 
   - divider: true
 
@@ -124,11 +127,11 @@ results:
         image: shi_2023_hubbard_fgs/repro_2308_fig2.webp
         alt: gaussianx 2308.06700 Fig. 2
       result: |-
-        On $L = 60$, FGS energies run from `-0.90073` ($U = 0$) to `-3.12350` ($U = -12$) at $\rho = 1/4$ (exact BA: `-3.15193`), and from `-1.27208` to `-6.16551` at $\rho = 1/2$ (exact BA: `-6.22516`). Relative errors against exact finite-$L$ Bethe Ansatz collapse across $L = 20, 40, 60$ and peak at $U/t = -3$: `3.92% / 3.85% / 3.83%` at $\rho = 1/4$ and `4.39% / 4.35% / 4.34%` at $\rho = 1/2$, falling to `0.90%` and `0.96%` at $U/t = -12$.
+        The 26 Gaussian energies per site in (a,b) differ from the published paths by at most $8.5\times10^{-5}t$. For $L=60$ the error relative to the Bethe ansatz peaks at $U/t=-3$, at $3.83\%$ for $\rho=1/4$ and $4.34\%$ for $\rho=1/2$. The displayed ratios use Bethe energies for all three rings. The paper uses matrix product states for its reference. Only at $L=60$ are those energies available separately, so only there can the ratio be checked with the published denominator. The distinction matters at strong coupling, as illustrated in the note on Fig. 2(b).
 
   - divider: true
 
-  - section: Fig. 3 — 1D Double Occupancy and Independent DMRG2 Verification
+  - section: Fig. 3 — Double occupancy on finite rings
 
   - figure:
       paper:
@@ -142,70 +145,7 @@ results:
         image: shi_2023_hubbard_fgs/repro_2308_fig3.webp
         alt: gaussianx 2308.06700 Fig. 3
       result: |-
-        Double occupancy rises smoothly from exact free-fermion values $\rho^2 = 0.0625$ and $0.2500$ at $U = 0$ toward $\rho = 0.25$ and $0.50$ at strong attraction (`0.2400` and `0.4864` at $U/t = -12$, vs. exact BA `0.2380` and `0.4822`). At $\rho = 1/4, U/t = -1$, closed-shell chains ($L = 20, 60$) stay flat near `0.0625`, while open-shell $L = 40$ turns upward earlier (`0.0667`), as do the published dashed lines read by eye. Orange diamonds overlay independent folded-ring `quimb` DMRG2 ($\chi = 48$) checkpoints on $L = 20$.
-
-  - section: Independent 1D `quimb` DMRG2 ($\chi = 48$) vs. Exact Finite-$L$ Bethe Ansatz Checkpoints
-    level: 3
-
-  - table:
-      id: values-chain-observables
-      row_headers: 2
-      guide: Energy per site and double occupancy
-      columns:
-        - Chain & sector $(L, N_\uparrow, N_\downarrow)$
-        - $U/t$
-        - "`quimb` DMRG2 $E/L$"
-        - Exact BA $E/L$
-        - Rel. diff
-        - "`quimb` DMRG2 $d$"
-        - Exact BA $d$
-      align:
-        - center
-        - center
-        - right
-        - right
-        - right
-        - right
-        - right
-      rows:
-        - - $(20, 5, 5)$ ($\rho = 1/4$)
-          - $-4$
-          - "`-1.386609`"
-          - "`-1.389555`"
-          - "`0.212%`"
-          - "`0.18118`"
-          - "`0.18096`"
-        - - $(20, 5, 5)$ ($\rho = 1/4$)
-          - $-8$
-          - "`-2.220237`"
-          - "`-2.221654`"
-          - "`0.064%`"
-          - "`0.22525`"
-          - "`0.22516`"
-        - - $(20, 10, 10)$ ($\rho = 1/2$)
-          - $-4$
-          - "`-2.570215`"
-          - "`-2.575252`"
-          - "`0.196%`"
-          - "`0.40144`"
-          - "`0.39972`"
-        - - $(20, 10, 10)$ ($\rho = 1/2$)
-          - $-8$
-          - "`-4.317174`"
-          - "`-4.328494`"
-          - "`0.262%`"
-          - "`0.46454`"
-          - "`0.46326`"
-        - - $(20, 5, 15)$ (imbalanced)
-          - $-4$
-          - "`-1.747238`"
-          - "`-1.761592`"
-          - "`0.815%`"
-          - "`0.23234`"
-          - "`0.23135`"
-
-  - text: |-
-      These $\chi = 48$ DMRG2 checkpoints are not converged to the printed digits: a rerun gave `-4.323917` (`0.106%`) at $(20, 10, 10)$, $U/t = -8$, so the relative differences move between runs by up to about 0.2 percentage points.
+        The largest difference between a calculated Gaussian double occupancy and a published dashed curve is $3.8\times10^{-6}$. At $\rho=1/4$ the 20- and 60-site rings have a closed shell. The Gaussian result stays near $d=\rho^2=0.0625$ for $U/t=-1$. The 40-site ring has an open shell and gives $d=0.06665$. The symbols on the calculation side are finite-ring Bethe values. We read all 78 MPS symbols separately from the original figure. At 64 points the two references differ by less than the reading allowance. The largest difference occurs at $L=60$, $\rho=1/2$ and $U/t=-5$. The MPS symbol gives $d=0.42518\pm0.00013$ and the Bethe calculation gives $0.42434$. The allowance describes the reading of the symbol alone.
 
   - divider: true
 
@@ -221,9 +161,9 @@ results:
           (Color online) Two-dimensional ground-state energy per-site for a 2D square lattice with filling (a) $\rho = 1/4$ and (b) $\rho = 1/2$ and linear system size $L=10$, obtained from the Gaussian variational method (solid line) and QMC method (dashed line). Panels (c) and (d) show the systematic error defined as $|(E_{\mathrm{QMC}}-E_{\mathrm{GS}})/E_{\mathrm{QMC}}|$ for different sizes $L=4$ (red), $L=6$ (green), $L=8$ (blue), and $L=10$ (black).
       calculation:
         image: shi_2023_hubbard_fgs/repro_2308_fig4.webp
-        alt: gaussianx 2308.06700 Fig. 4
+        alt: Local Gaussian energies and published Monte Carlo energies at side ten. Recomputed relative errors are shown as circles on the published error curves.
       result: |-
-        On $10\times 10$ PBC, FGS energies span `-1.30610` ($U = 0$) to `-3.24526` ($U = -12$) at $\rho = 1/4$, and `-1.59554` to `-6.32247` at $\rho = 1/2$, with the $L = 4, 6, 8$ curves alongside. Because the repository stores neither the published FGS nor the AFQMC energies, the comparison with panels (a–b) is by eye and the systematic error of panels (c–d) is omitted; computing those errors would require digitizing the QMC curves from panels (a–b).
+        We calculate $e=E/V$ for $L=4,6,8,10$. For $L=10$ we read the Monte Carlo energy $q$ from panels (a,b), form $r=|1-e/q|$, and only then compare it with panels (c,d). If the reading uncertainty of $q$ is $\delta<|q|$, its contribution to the uncertainty of $r$ is at most $|e/q|\delta/(|q|-\delta)$. We add the coordinate uncertainty of the error curve. All 26 differences lie within these allowances. The largest absolute differences in the ratios are $1.64\times10^{-5}$ and $3.46\times10^{-5}$, respectively. For the other three sizes the dashed lines are the published errors. Their underlying Monte Carlo energies cannot be read from panels (a,b).
 
   - divider: true
 
@@ -241,7 +181,7 @@ results:
         image: shi_2023_hubbard_fgs/repro_2308_fig5.webp
         alt: gaussianx 2308.06700 Fig. 5
       result: |-
-        In (a–b), 2D FGS double occupancy agrees with the digitized AFQMC markers to `0.006` for $U/t \le -5$ across $L = 4, 6, 8, 10$. For $-4 \le U/t \le -1$ it lies `0.006`–`0.029` below them, up to about 30% at $\rho = 1/4$, $L = 6$, $U/t = -2$. The paper finds the same tendency in 2D as in 1D, where it attributes the weak-coupling deviation to the shell effect. The FGS curves reproduce both the $L = 6$ closed-shell flat plateau for $|U|/t \le 2$ at $\rho = 1/4$ and the exact $U = 0$ limits (`0.0625` and `0.2500`). In (c), our $10\times 10$ sweep across all eight densities $\rho = 0.05, 0.10, \dots, 0.40$ matches the Hartke et al. (2022) optical-lattice crosses closely throughout $|U|/t \ge 4$ (`0.376` vs. `0.375` at $\rho = 0.40, U/t = -12$), linking smoothly to the $U = -\infty$ ($d = \rho$) squares and $U = 0$ ($d = \rho^2$) circles.
+        In (a,b) the Gaussian values are compared separately with the published Gaussian curves and the Monte Carlo markers. Of the 104 comparisons with the Gaussian curves, only one exceeds the coordinate allowance. At $L=10$, $\rho=1/4$ and $U/t=-12$ we obtain $0.23034$ and the curve in (a) gives $0.22908$. Panel (c) gives the same discrepancy at that point. At $\rho=0.10$, $U/t=-2$, the other discrepancy in (c) is $0.01168$ here against $0.01077$ in the paper. The local crosses in (c) identify the published Gaussian values. The original crosses denote measurements, excluded from the comparison. Open squares show the strong-attraction limit $d=\rho$. Open circles give $d=\rho^2$ for the free Slater determinant at $U=0$. On a partially filled shell the paired limit as $U\to0^-$ can differ. If $m$ of $g$ degenerate orbitals are occupied per spin, the anomalous density tends to $\sqrt{m(g-m)}/V$ and $d$ tends to $\rho^2+m(g-m)/V^2$. At $\rho=0.10$, $m=1$, $g=4$ and $V=100$, this gives $0.0103$ instead of $0.0100$.
 
   - divider: true
 
@@ -259,7 +199,7 @@ results:
         image: shi_2023_hubbard_fgs/repro_2308_fig6.webp
         alt: gaussianx 2308.06700 Fig. 6
       result: |-
-        `solve_imbalanced_ph_hubbard_fgs` solves the exact particle–hole dual repulsive model and maps back to exact $(\rho_\uparrow, 1 - \rho_\uparrow)$ via `align_spin_sz_zero` and `partial_particle_hole_state`. In (a–b), allowing unrestricted spin-mixed FFLO pairing (dots) cuts strong-coupling errors at $U/t = -12$ far below both collinear SDW (dashed) and published Fig. 6(b), read by eye: `0.30%` vs. about 1.5% ($\rho_\uparrow = 1/8$), `1.43%` vs. about 3.2% ($\rho_\uparrow = 1/4$), and `2.88%` vs. about 4.0% ($\rho_\uparrow = 3/8$). In (c), 2D $10\times 10$ energies at $U/t = -12$ reach `-0.9417`, `-2.2327`, `-3.8290`, and `-6.3225`. In (d), the half-filled repulsive double occupancy $\tilde{d} = \tfrac{1}{2} - d$ drops from `0.2500` ($\tilde{U} = 0$) to `0.0252` ($\tilde{U}/t = 12$), tracking both Boll et al. (2016) and Cocchi–Köhl et al. (2016) measurements.
+        At $U/t=-12$ and $\rho_\uparrow=1/8,1/4,3/8$, the errors of the spin-mixed calculation relative to the finite-ring Bethe ansatz are $0.301\%,1.432\%,2.875\%$. The published errors relative to matrix product states in (b) are $1.470\%,3.155\%,4.011\%$. Using the published matrix product state energies of panel (a) as the common reference gives $0.301\%,1.432\%,2.874\%$ for our Gaussian states. The discrepancy persists with the same reference. Across the four fillings, 27 of the 52 differences exceed the propagated reading allowance. In (c) the largest absolute difference from the Gaussian energy curve is about $0.014t$ per site. In (d) we use $\tilde d=1/2-d$ at half filling. All 13 Gaussian values lie within the coordinate precision of the published curve. The crosses in the calculation identify the published Gaussian values. Only the original figure includes experimental points.
 
 comparison:
   order: 210
@@ -269,21 +209,20 @@ comparison:
     - target: "1–6"
       calculation: >-
         [Two-body binding energy, 1D ($L=20, 40, 60$) & 2D ($L=4, 6, 8, 10$) balanced and
-        spin-imbalanced FGS, exact finite-$L$ 1D Lieb–Wu Bethe Ansatz, folded-ring `quimb` DMRG2
-        ($\chi=48$) checkpoints, and particle–hole dual repulsive Hubbard](hubbard_fgs/README.md)
+        spin-imbalanced FGS, exact finite-$L$ 1D Lieb–Wu Bethe ansatz, published reference data, and particle–hole dual repulsive Hubbard](hubbard_fgs/README.md)
         ([reproduce_2308_06700.py](hubbard_fgs/reproduce_2308_06700.py)) via `models.hubbard_fgs` and
         `minimizers.minimize`
       limits: >-
-        Runs at full published sizes on an Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`; the 1D stage
-        includes `186.4 s` for 5 DMRG2 checkpoints). The results match the [Eq. (23)][binding.eq23]
-        two-body $E_b/t$ (`6.77033` in 1D and `3.65323` in 2D at $U=-10$, with Riemannian difference
-        `1.52e-7`) as well as the Hartke (2022) and Boll/Cocchi–Köhl (2016) optical-lattice data.
-        Against exact BA on $L = 60$, the 1D error peaks (`3.83%` at $\rho=1/4$ and `4.34%` at
-        $\rho=1/2$ for $U=-3$; balanced DMRG2 agrees with BA within 0.3%) are consistent with the
-        paper's ∼4%. Because no published FGS data are stored, Figs. 2–5, the 2D balanced energies,
-        and the 2D $10\times 10$ imbalanced energies (`-0.9417, -2.2327, -3.8290, -6.3225`) are
-        compared with the published curves by eye only, and because no AFQMC energies are stored,
-        Fig. 4(c–d) is not reproduced. Unrestricted FFLO FGS lowers the 1D imbalanced errors at
-        $U=-12$ from about 1.5% / 3.2% / 4.0% (read by eye from Fig. 6(b)) to `0.30% / 1.43% / 2.88%`.
-        The 2D QMC double occupancies and experimental overlays use the paper's reference points, and
-        the exact BA check identifies published Fig. 2(b)'s under-converged $L=60$ MPS curve for $U \le -9$.
+        The Gaussian states cover all six figures at the published lattice sizes. The
+        [numerical comparisons](hubbard_fgs/2308_06700_comparison.csv) separate the Gaussian curves
+        from published references. The 26 relative errors at $L=10$ in Fig. 4 agree within the
+        precision of the paths. For $L=4,6,8$ only the published errors are available.
+        Differences remain on the 40-site ring in Fig. 1(a), in three double occupancies in Fig. 5
+        and in the imbalanced energies in Fig. 6.
+
+audit:
+  date: 2026-12-20
+  by: OpenAI Codex (GPT-6)
+  verdict: findings
+  report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/shi_2023_hubbard_fgs.md
+  digest: sha256:0dca08ae3d1bca7f

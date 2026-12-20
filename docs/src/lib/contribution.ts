@@ -34,6 +34,7 @@ Observe · ${t.observables.join(", ")}`;
 }
 
 export function prompt(key: string, t: Task) {
+  if (t.deferred) throw new Error(`${key} is deferred. ${t.deferred}`);
   return `Prepare a draft pull request for ${repo}.
 Task ${key} · ${t.subject} · ${t.observables.join(", ")}
 ${published}benchmarks/queue/#task-${key}

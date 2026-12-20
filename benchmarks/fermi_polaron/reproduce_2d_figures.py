@@ -594,8 +594,11 @@ def render_all_2d():
         ax = axes[1, 0]
         ax.plot(d["fig5_w1"], d["fig5_A1"], "-", color="#D62728", lw=1.35)
         ax.set_xlim(-10.0, 40.0)
-        ax.set_ylim(0.0, 0.40)
-        ax.set_yticks([0.0, 0.1, 0.2, 0.3, 0.4])
+        ax.set_ylim(-0.02, 2.05)
+        ax.set_yticks([0.0, 0.5, 1.0, 1.5, 2.0])
+        width = d["fig5_eta"][0]
+        ax.text(0.51, 0.90, rf"$\eta / E_F = {width:.2f}$", transform=ax.transAxes,
+                fontsize=8.5, ha="center")
         ax.set_xlabel(r"$\omega / E_F$")
         ax.set_ylabel(r"$\mathcal{A} E_F$")
         ax.text(-0.20, 1.08, "(b)", transform=ax.transAxes, fontsize=10.5, fontweight="bold", va="top")
@@ -604,8 +607,11 @@ def render_all_2d():
         ax = axes[1, 1]
         ax.plot(d["fig5_w4"], d["fig5_A4"], "-", color="#D62728", lw=1.35)
         ax.set_xlim(-40.0, 10.0)
-        ax.set_ylim(0.0, 0.40)
-        ax.set_yticks([0.0, 0.1, 0.2, 0.3, 0.4])
+        ax.set_ylim(-0.02, 2.05)
+        ax.set_yticks([0.0, 0.5, 1.0, 1.5, 2.0])
+        width = d["fig5_eta"][1]
+        ax.text(0.51, 0.90, rf"$\eta / E_F = {width:.2f}$", transform=ax.transAxes,
+                fontsize=8.5, ha="center")
         ax.tick_params(labelleft=False)
         ax.set_xlabel(r"$\omega / E_F$")
         ax.text(-0.10, 1.08, "(e)", transform=ax.transAxes, fontsize=10.5, fontweight="bold", va="top")
@@ -694,8 +700,11 @@ def render_all_2d():
         ax = axes[1, 0]
         ax.plot(d["fig6_w1"], d["fig6_A1"], "-", color="#D62728", lw=1.35)
         ax.set_xlim(-10.0, 20.0)
-        ax.set_ylim(0.0, 0.40)
-        ax.set_yticks([0.0, 0.1, 0.2, 0.3, 0.4])
+        ax.set_ylim(-0.02, 2.05)
+        ax.set_yticks([0.0, 0.5, 1.0, 1.5, 2.0])
+        width = d["fig6_eta"]
+        ax.text(0.51, 0.90, rf"$\eta / E_F = {width:.2f}$", transform=ax.transAxes,
+                fontsize=8.5, ha="center")
         ax.set_xlabel(r"$\omega / E_F$")
         ax.set_ylabel(r"$\mathcal{A}_B E_F$")
         ax.text(-0.20, 1.08, "(b)", transform=ax.transAxes, fontsize=10.5, fontweight="bold", va="top")
@@ -704,8 +713,11 @@ def render_all_2d():
         ax = axes[1, 1]
         ax.plot(d["fig6_w4"], d["fig6_A4"], "-", color="#D62728", lw=1.35)
         ax.set_xlim(-40.0, -10.0)
-        ax.set_ylim(0.0, 0.40)
-        ax.set_yticks([0.0, 0.1, 0.2, 0.3, 0.4])
+        ax.set_ylim(-0.02, 2.05)
+        ax.set_yticks([0.0, 0.5, 1.0, 1.5, 2.0])
+        width = d["fig6_eta"]
+        ax.text(0.51, 0.90, rf"$\eta / E_F = {width:.2f}$", transform=ax.transAxes,
+                fontsize=8.5, ha="center")
         ax.tick_params(labelleft=False)
         ax.set_xlabel(r"$\omega / E_F$")
         ax.text(-0.10, 1.08, "(e)", transform=ax.transAxes, fontsize=10.5, fontweight="bold", va="top")
@@ -765,12 +777,13 @@ def render_all_2d():
         fig, ax = plt.subplots(figsize=(5.8, 4.8), layout="none")
         w7 = d["fig7_w"]
         norm7 = float(np.max(d["fig7_dos_g0"]))
-        # Gaussian broadening widths set in compute_all_2d: 0.28 E_F for g = 0 and 0.22 E_F for the other two.
-        ax.plot(w7, d["fig7_dos_g0"] / norm7, "-", color=plotting.INK, lw=2.0, label=r"$g = 0$ (width $0.28\,E_F$)")
-        ax.plot(w7, d["fig7_dos_x1"] / norm7, "--", color="#D8B365", lw=2.0,
-                label=r"$(k_F a_{\mathrm{2D}})^{-1} = 1$ (width $0.22\,E_F$)")
-        ax.plot(w7, d["fig7_dos_x4"] / norm7, ":", color="#5AB4AC", lw=2.0,
-                label=r"$(k_F a_{\mathrm{2D}})^{-1} = 4$ (width $0.22\,E_F$)")
+        labels = (r"$g = 0$", r"$x=1$", r"$x=4$")
+        for key, label, width, ls, color in zip(
+            ("g0", "x1", "x4"), labels, d["fig7_width"], ("-", "--", ":"),
+            (plotting.INK, "#D8B365", "#5AB4AC"), strict=True,
+        ):
+            ax.plot(w7, d[f"fig7_dos_{key}"] / norm7, ls, color=color, lw=2.0,
+                    label=rf"{label} ($\sigma / E_F = {width:.2f}$)")
         ax.set_xlim(0.0, 40.0)
         ax.set_ylim(0.0, 1.12)
         ax.set_yticks([])
