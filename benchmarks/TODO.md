@@ -330,4 +330,4 @@ Each open question links to the comparison and the evidence needed to resolve it
 ## Reviewed results
 
 - [x] **[Shi, He, Liu & Zhang (2023) · Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/shi_2023_hubbard_fgs/#fig-4-2d-ground-state-energy-per-site)** · [Evidence](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-shi-2d-qmc-energies)<br>
-    **Verified** **Missing input** Compute the FGS error against the digitized AFQMC energies and compare with panels (c, d). [**Verified**](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_comparison.csv)
+    **Verified** **Missing input** Compute the Gaussian relative error using the published projector energies and compare with panels (c, d). [**Verified**](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_comparison.csv)

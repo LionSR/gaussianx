@@ -237,7 +237,7 @@ def bcs_rpa_collective_mode(
     q_idx: tuple[int, ...],
     *,
     n_scan: int = 256,
-    bisect_steps: int = 64,
+    max_steps: int = 64,
 ) -> float:
     r"""Find the lowest collective (Anderson–Bogoliubov) mode $\omega_{\mathrm{coll}}(\mathbf{Q})$ below the 2-QP edge.
 
@@ -272,12 +272,12 @@ def bcs_rpa_collective_mode(
         return jnp.linalg.det(K4[:3, :3]).real
 
     lo, hi = bracket
-    root, _, _ = solvers.bisect(
+    root, _, _ = solvers.bracketed(
         _det3,
         jnp.asarray(lo),
         jnp.asarray(hi),
         xtol=1.0e-13,
-        max_steps=bisect_steps,
+        max_steps=max_steps,
     )
     return float(root)
 
@@ -381,7 +381,7 @@ def afm_spinwave_mode(
     q_idx: tuple[int, ...],
     *,
     n_scan: int = 256,
-    bisect_steps: int = 64,
+    max_steps: int = 64,
 ) -> float:
     r"""Find the exact transverse spin-wave (magnon) dispersion $\omega_{\mathrm{sw}}(\mathbf{Q})$ of the Néel AFM."""
     E_q = _roll_nd(state.E_k, q_idx)
@@ -408,12 +408,12 @@ def afm_spinwave_mode(
         return jnp.linalg.det(K2).real
 
     lo, hi = bracket
-    root, _, _ = solvers.bisect(
+    root, _, _ = solvers.bracketed(
         _det2,
         jnp.asarray(lo),
         jnp.asarray(hi),
         xtol=1.0e-13,
-        max_steps=bisect_steps,
+        max_steps=max_steps,
     )
     return float(root)
 

@@ -11,7 +11,7 @@ particle–hole-dual repulsive Fermi–Hubbard models. Figures distinguish local
   finite-L Lieb–Wu Bethe ansatz.
 - Stage 3 (Figs. 4–5): 2D spin-balanced ground-state energy per site and double
   occupancy for rho = 1/4, 1/2 across L = 4, 6, 8, 10, with the double occupancy
-  against published AFQMC anchors, plus Fig. 5(c) L = 10 sweep over rho = 0.05..0.40
+  against published projector Monte Carlo values, plus Fig. 5(c) L = 10 sweep over rho = 0.05..0.40
   against the published Gaussian values. The L = 10 error
   uses the energy curves of Fig. 4(a,b), independently of Fig. 4(c,d).
 - Stage 4 (Fig. 6): Spin-imbalanced attractive Hubbard model (rho_dn = 1 - rho_up)
@@ -638,7 +638,7 @@ def plot_fig5(s3: dict[str, np.ndarray]) -> None:
         ax_c.plot([], [], ":", c="#333333", marker=".", label="Gaussian")
         ax_c.plot([], [], "+", c="#333333", label="Published Gaussian")
         ax_c.plot([], [], "s", c="#333333", mfc="none", ms=4, label=r"$d=\rho$ limit")
-        ax_c.plot([], [], "o", c="#333333", mfc="none", ms=4, label=r"$d=\rho^2$ limit")
+        ax_c.plot([], [], "o", c="#333333", mfc="none", ms=4, label=r"$d=\rho^2$, $U=0$")
         ax_c.legend(loc="upper left", bbox_to_anchor=(0.66, 1.015),
                     frameon=False, handlelength=1.5, fontsize=7.6)
         ax_c.set_xlim(-14.5, 0.45)

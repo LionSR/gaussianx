@@ -178,7 +178,7 @@ def _sector_couplings(H_eff: EffectiveHubbardHamiltonian, n_sites: int) -> np.nd
     if _has_nonzero_peierls(H_eff):
         raise NotImplementedError(
             "QuSpinEDBackend does not support nonzero density-dependent peierls_omega; "
-            "use ExactMatterBackend or gaussianx.tn.QuimbMPSBackend."
+            "use gaussianx.fock or gaussianx.tn.QuimbMPSBackend."
         )
     if H_eff.n_sites != n_sites:
         raise ValueError(f"H_eff has {H_eff.n_sites} sites, expected {n_sites}.")

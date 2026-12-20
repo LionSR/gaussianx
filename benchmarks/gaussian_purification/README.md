@@ -10,7 +10,7 @@ Reproduces all numerical tables (Tables V and VI) and ancillary Mathematica note
 # Full reproduction (compute + cache + figures + PDF table crops)
 OMP_NUM_THREADS=2 .venv/bin/python benchmarks/gaussian_purification/reproduce_2009_11884.py
 
-# Re-render figures only from cached data/results_2009_11884.npz (~8 s)
+# Re-render figures only from cached data/results_2009_11884.nc (~8 s)
 OMP_NUM_THREADS=2 .venv/bin/python benchmarks/gaussian_purification/reproduce_2009_11884.py --plot-only
 ```
 
@@ -42,7 +42,7 @@ Measured on **Apple M1 Ultra CPU** (`OMP_NUM_THREADS=2`, JAX CPU backend, `float
 
 ## Generated files
 
-- `data/results_2009_11884.npz` — full cached arrays for `--plot-only`.
+- `data/results_2009_11884.nc` — full cached arrays for `--plot-only`.
 - `data/table5_conjecture1.csv` — Table V comparison (both `XYoddcmRes` and exact `XYcmRes`).
 - `data/table6_conjecture2.csv` — all 90 Table VI entries with diffs and gradient residuals.
 - `data/notebook_cop_eop.csv` — all 4 ancillary notebook EoP/CoP benchmarks.

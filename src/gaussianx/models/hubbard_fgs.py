@@ -185,14 +185,14 @@ def hubbard_fgs_observables(
 
 
 @jax.jit
-def _exact_eb_bisect_jit(eps_p: Array, target: Array, eb_hi: Array) -> Array:
+def _exact_eb_root(eps_p: Array, target: Array, eb_hi: Array) -> Array:
     """Compiled pure-JAX bisection for Eq. (16) two-body binding energy."""
 
     def _residual(eb: Array) -> Array:
         return jnp.sum(1.0 / (2.0 * eps_p + eb)) - target
 
     eb_lo = jnp.asarray(1.0e-14, dtype=eps_p.dtype)
-    eb, _, _ = solvers.bisect(_residual, eb_lo, eb_hi, xtol=1.0e-14, max_steps=120)
+    eb, _, _ = solvers.bracketed(_residual, eb_lo, eb_hi, xtol=1.0e-14, max_steps=120)
     return eb
 
 
@@ -207,7 +207,7 @@ def exact_two_body_binding_energy_1d(
     In the thermodynamic limit (`L=None`), Eq. (16) integrates in closed form to
     $E_b = \sqrt{U^2 + (4t)^2} - 4t$. For finite periodic chain length `L`, solves
     $-L/U = \sum_k (2\varepsilon_k' + E_b)^{-1}$ with $\varepsilon_k' = 2t(1 - \cos k)$
-    using `gaussianx.solvers.bisect`.
+    using `gaussianx.solvers.bracketed`.
     """
     u_val = float(U)
     t_val = float(t)
@@ -219,7 +219,7 @@ def exact_two_body_binding_energy_1d(
     eps_p = 2.0 * t_val + dispersion_cubic((int(L),), J=t_val, double_bonds=False)
     target = jnp.asarray(-float(L) / u_val, dtype=jnp.float64)
     eb_hi = jnp.asarray(abs(u_val) + 4.0 * t_val + 1.0, dtype=jnp.float64)
-    return float(_exact_eb_bisect_jit(eps_p, target, eb_hi))
+    return float(_exact_eb_root(eps_p, target, eb_hi))
 
 
 def exact_two_body_binding_energy_2d(
@@ -233,7 +233,7 @@ def exact_two_body_binding_energy_2d(
 
     Solves $-V/U = \sum_{\mathbf{k}} (2\varepsilon_{\mathbf{k}}' + E_b)^{-1}$
     with $\varepsilon_{\mathbf{k}}' = 2t(2 - \cos k_x - \cos k_y)$ using
-    `gaussianx.solvers.bisect` on either an $L \times L$ periodic lattice (`L` int)
+    `gaussianx.solvers.bracketed` on either an $L \times L$ periodic lattice (`L` int)
     or a fine $n_{\mathrm{quad}} \times n_{\mathrm{quad}}$ Brillouin-zone grid (`L=None`).
     """
     u_val = float(U)
@@ -244,7 +244,7 @@ def exact_two_body_binding_energy_2d(
     eps_p = 4.0 * t_val + dispersion_cubic((grid_n, grid_n), J=t_val, double_bonds=False)
     target = jnp.asarray(-float(grid_n * grid_n) / u_val, dtype=jnp.float64)
     eb_hi = jnp.asarray(abs(u_val) + 8.0 * t_val + 1.0, dtype=jnp.float64)
-    return float(_exact_eb_bisect_jit(eps_p, target, eb_hi))
+    return float(_exact_eb_root(eps_p, target, eb_hi))
 
 
 # ---------------------------------------------------------------------------
@@ -567,7 +567,7 @@ def solve_balanced_hubbard_fgs(
       minimum for uniform $U \le 0$ at $\rho_\uparrow = \rho_\downarrow$) and returns
       the full real-space `4V x 4V` pure `FermionGaussian` state.
     - `method="riemannian"`: directly optimizes the full real-space `FermionGaussian`
-      via `minimizers.minimize` while tuning $\mu$ via `solvers.bisect`
+      via `minimizers.minimize` while tuning $\mu$ via `solvers.bracketed`
       to hit target filling $\rho = N_\uparrow / V = N_\downarrow / V$.
     """
     t_val = float(t)
