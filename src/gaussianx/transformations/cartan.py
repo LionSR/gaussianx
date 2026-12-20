@@ -577,6 +577,24 @@ class CartanPhase(Unitary):
         lam: Array | None = None,
     ) -> Array:
         r"""Exact $\mathrm{SU}(2)^N$ GCS expectation $\langle S_{a_1}^{(k_1)} \cdots S_{a_r}^{(k_r)} \rangle$ ($r = 1$ or $2$)."""
+        cart_idx = {"x": 0, "y": 1, "z": 2}
+        moments = self.su2_moments(u2, tuple(k for k, _ in site_ops), S=S, lam=lam)
+        return moments[tuple(cart_idx[name] for _, name in site_ops)]
+
+    def su2_moments(
+        self,
+        u2: Array,
+        sites: tuple[int | Array, ...],
+        *,
+        S: float = 0.5,
+        lam: Array | None = None,
+    ) -> Array:
+        r"""Exact $\mathrm{SU}(2)^N$ GCS moments $\langle S_{a_1}^{(k_1)} \cdots S_{a_r}^{(k_r)} \rangle$ for all Cartesian components.
+
+        Returns an array of shape `(3,) * r` ($r = 1$ or $2$) indexed by
+        $a_1, \ldots, a_r \in (x, y, z)$. The site indices `sites` may be traced integers,
+        so the method can be mapped over sites or site pairs with `jax.vmap`.
+        """
         N = self.M.shape[0]
         cdtype = jnp.result_type(u2, self.M, 1j)
         root_names = ("z", "+", "-")
@@ -591,59 +609,55 @@ class CartanPhase(Unitary):
             ],
             dtype=cdtype,
         )
-        cart_idx = {"x": 0, "y": 1, "z": 2}
         R_outer = None if self.outer is None else self.outer.so3_matrices()
 
-        def root_weights(site, op_name):
-            a = cart_idx[op_name]
+        def root_weights(site):
             if R_outer is None:
-                return cart_to_root[a]
-            return R_outer[site, a] @ cart_to_root
+                return cart_to_root
+            return R_outer[site] @ cart_to_root
 
-        if len(site_ops) == 1:
-            k1, op1 = site_ops[0]
-            w1 = root_weights(k1, op1)
-            total = jnp.zeros((), dtype=cdtype)
-            for idx1, (r1, e1) in enumerate(zip(root_names, eta_vals)):
+        def site_lam(site):
+            return None if lam is None else lam[site]
+
+        if len(sites) == 1:
+            (k1,) = sites
+            root = []
+            for r1, e1 in zip(root_names, eta_vals):
                 eta = jnp.zeros(N, dtype=self.M.dtype).at[k1].add(e1)
                 theta, phase = self.twist_and_phase(eta)
                 site_vals = su2.su2_single_site_twisted(u2, theta, S=S, lam=lam, ops=())
-                lam_k1 = None if lam is None else lam[k1]
-                v1 = su2.su2_single_site_twisted(u2[k1], theta[k1], S=S, lam=lam_k1, ops=(r1,))
-                site_vals = site_vals.at[k1].set(v1)
-                total = total + w1[idx1] * phase * jnp.prod(site_vals)
-            return total
+                v1 = su2.su2_single_site_twisted(
+                    u2[k1], theta[k1], S=S, lam=site_lam(k1), ops=(r1,)
+                )
+                root.append(phase * jnp.prod(site_vals.at[k1].set(v1)))
+            return root_weights(k1) @ jnp.stack(root)
 
-        if len(site_ops) == 2:
-            (k1, op1), (k2, op2) = site_ops
-            w1 = root_weights(k1, op1)
-            w2 = root_weights(k2, op2)
-            total = jnp.zeros((), dtype=cdtype)
-            for idx1, (r1, e1) in enumerate(zip(root_names, eta_vals)):
-                for idx2, (r2, e2) in enumerate(zip(root_names, eta_vals)):
+        if len(sites) == 2:
+            k1, k2 = sites
+            same = jnp.asarray(k1 == k2)
+            root = []
+            for r1, e1 in zip(root_names, eta_vals):
+                row = []
+                for r2, e2 in zip(root_names, eta_vals):
                     eta = jnp.zeros(N, dtype=self.M.dtype).at[k1].add(e1).at[k2].add(e2)
                     theta, phase = self.twist_and_phase(eta)
                     site_vals = su2.su2_single_site_twisted(u2, theta, S=S, lam=lam, ops=())
-                    if k1 == k2:
-                        lam_k = None if lam is None else lam[k1]
-                        v = su2.su2_single_site_twisted(
-                            u2[k1], theta[k1], S=S, lam=lam_k, ops=(r1, r2)
-                        )
-                        site_vals = site_vals.at[k1].set(v)
-                    else:
-                        lam_1 = None if lam is None else lam[k1]
-                        lam_2 = None if lam is None else lam[k2]
-                        v1 = su2.su2_single_site_twisted(
-                            u2[k1], theta[k1], S=S, lam=lam_1, ops=(r1,)
-                        )
-                        v2 = su2.su2_single_site_twisted(
-                            u2[k2], theta[k2], S=S, lam=lam_2, ops=(r2,)
-                        )
-                        site_vals = site_vals.at[k1].set(v1).at[k2].set(v2)
-                    total = total + w1[idx1] * w2[idx2] * phase * jnp.prod(site_vals)
-            return total
+                    v1 = su2.su2_single_site_twisted(
+                        u2[k1], theta[k1], S=S, lam=site_lam(k1), ops=(r1,)
+                    )
+                    v2 = su2.su2_single_site_twisted(
+                        u2[k2], theta[k2], S=S, lam=site_lam(k2), ops=(r2,)
+                    )
+                    v12 = su2.su2_single_site_twisted(
+                        u2[k1], theta[k1], S=S, lam=site_lam(k1), ops=(r1, r2)
+                    )
+                    site_vals = site_vals.at[k1].set(jnp.where(same, 1.0, v1))
+                    site_vals = site_vals.at[k2].set(jnp.where(same, v12, v2))
+                    row.append(phase * jnp.prod(site_vals))
+                root.append(jnp.stack(row))
+            return root_weights(k1) @ jnp.stack(root) @ root_weights(k2).T
 
-        raise ValueError("expect_su2 supports 1-body and 2-body spin products.")
+        raise ValueError("su2_moments supports 1-body and 2-body spin products.")
 
     def expect_sun(
         self,
