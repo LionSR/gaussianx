@@ -473,3 +473,10 @@ comparison:
       limits: >-
         The 16-ion curves are predictions for experimental panels 3(h–i). At strong coupling, the
         energy drifts by 3.25% over 400 μs. Convergence in the bond dimension is unresolved.
+
+audit:
+  date: 2026-12-20
+  by: GPT-6 (Codex, independent reviewer)
+  verdict: findings
+  report: https://github.com/LionSR/gaussianx/pull/342
+  digest: sha256:5a90cf7fd3646a13
