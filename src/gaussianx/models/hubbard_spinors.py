@@ -22,7 +22,7 @@ from jax import Array
 
 from ..gaussian.fermions import slater_norm_path
 from ..observable import microscope
-from ..observable.thermal import Trace, stream_trace, sum_trace
+from ..observable.thermal import ScaledTrace, Trace, stream_trace
 from ..operator.hubbard import Hubbard
 from .hubbard_thermal import FockOrbits, Neighborhood
 
@@ -317,7 +317,7 @@ def batched_trace(
 
     def evaluate(batch):
         pairs, sizes = batch
-        return sum_trace(term, pairs, jnp.log(sizes.astype(axes.real.dtype)))
+        return ScaledTrace.from_seeds(term, pairs, sizes.astype(axes.real.dtype))
 
     seeds = masks if axes.ndim == 2 else (masks, axes)
     return stream_trace(evaluate, (seeds, multiplicities), batches)

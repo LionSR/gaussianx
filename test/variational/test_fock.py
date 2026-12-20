@@ -1051,6 +1051,27 @@ def test_compiled_operators_are_real_exactly_when_their_matrix_elements_are():
         assert traced(1.0).dtype == jnp.float64
 
 
+def test_signed_site_permutations_on_spin_sectors():
+    """The signs of the two one-species minors multiply, also for an empty species."""
+    with jax.enable_x64():
+        p = np.array([[1, 0, 3, 2], [1, 2, 3, 0]])
+        for dn, up in ((2, 2), (0, 3), (2, 1)):
+            space = ng.vqs.SpinSectorSpace.create(4, dn, up)
+            images, signs = space.site_permutations(p)
+            for perm, image, sign in zip(p, images, signs, strict=True):
+                unitary = np.eye(4)[:, perm]
+
+                def lift(occ):
+                    ids = np.stack([np.flatnonzero(row) for row in np.asarray(occ)])
+                    return np.linalg.det(unitary[ids[:, None, :, None], ids[None, :, None, :]])
+
+                exact = np.kron(lift(space.occ_dn), lift(space.occ_up))
+                np.testing.assert_array_equal(np.eye(space.dim)[:, image] * sign, exact)
+                np.testing.assert_array_equal(space.site_permutations(perm), (image, sign))
+        with pytest.raises(ValueError, match="permutation"):
+            space.site_permutations([2, 3, 0, 0])
+
+
 def test_symmetry_sectors_exhaust_the_spectrum():
     """Sector spectra add up to the full one, and operators that leave a sector are rejected."""
     with jax.enable_x64():

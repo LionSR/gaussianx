@@ -140,7 +140,9 @@ For a nonuniform measure pass $\log \nu_x$ as `log_measure` to `sum_trace`. If a
 
 One can enlarge the variational space for each $x$ with `trajectory_basis` and diagonalize with `ProjectedSpectrum.from_branches`. Use `term` to evaluate one seed in its own space. Use `trace` to count each orthogonal state in a **common** space once. Adding traces over overlapping spaces would count some directions more than once.
 
-For a long sum, `thermal.stream_trace` processes batches on the device and `thermal.host_trace` transfers one batch at a time. If each batch itself sums several contributions, return a `thermal.ScaledTrace`. Its numerator and mass share one scale until the last division. This preserves relative multiplicities when a large common energy shift would round the logarithms of two different masses to the same value.
+For a long sum, `thermal.stream_trace` processes batches on the device and `thermal.host_trace` transfers one batch at a time. When each batch sums several contributions, return `thermal.ScaledTrace.from_seeds(evaluate, seeds, multiplicities)`. Supply the multiplicities themselves, including zeros for padding. Its numerator and mass share one scale until the last division. This preserves relative multiplicities when a large common energy shift would round the logarithms of two different masses to the same value.
+
+At fixed spin populations, `space.site_permutations(p)` on a `SpinSectorSpace` returns a basis permutation and its fermionic signs. Pass the signs as `phases` to `fock.SymmetrySector.from_permutation`. Omitting them gives a different action whenever two occupied orbitals exchange order.
 
 ### Photon loss { #4-phase-space-open-quantum-systems-wignergaussiansum-gaussianlindblad data-figure="wigner" }
 

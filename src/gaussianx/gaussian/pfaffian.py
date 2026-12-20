@@ -1,8 +1,8 @@
 r"""Pfaffians, determinants, and adjugates backed by `fermix` with exact singular AD.
 
 Well-conditioned skew Pfaffians and general determinants route through `fermix`
-(Pallas/Triton GPU kernels on CUDA, JAX fallback on CPU with `FermixFallbackWarning`
-suppressed) paired with a closed-form recursive Jacobi `@jax.custom_jvp`
+(Pallas/Triton GPU kernels on CUDA GPUs of compute capability 8.0 or higher, its
+generic JAX path elsewhere, with `FermixFallbackWarning` suppressed) paired with a closed-form recursive Jacobi `@jax.custom_jvp`
 ($O(n^2)$ reverse-AD storage, exact to all derivative orders, single factorization).
 
 Whenever the $O(n^2)$ conditioning guard detects a singular or near-singular
@@ -17,6 +17,7 @@ decompositions:
   derivatives of $\det M$ and 2nd derivatives of $\mathrm{adj}\, M$.
 """
 
+import functools
 from itertools import permutations as _itertools_permutations
 import warnings
 
@@ -34,25 +35,37 @@ _PERMS4: tuple[tuple[int, int, int, int], ...] = tuple(_itertools_permutations(r
 # ---------------------------------------------------------------------------
 
 
+@functools.cache
+def _pallas_unsupported_gpu() -> bool:
+    """True on a CUDA GPU older than Ampere (V100, P100), where Triton cannot lower the kernels."""
+    device = jax.devices()[0]
+    if device.platform != "gpu":
+        return False
+    major = str(getattr(device, "compute_capability", "")).split(".")[0]
+    return major.isdigit() and int(major) < 8
+
+
 def _fermix_call(name: str, *args, **kwargs):
     import fermix
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", fermix.FermixFallbackWarning)
-        return getattr(fermix, name)(*args, **kwargs)
+        call = getattr(fermix, name)
+        if not _pallas_unsupported_gpu():
+            return call(*args, **kwargs)
+        # fermix chooses its kernels from the platform alone and reads it from the default
+        # device for a traced input, so naming "cpu" while tracing selects its generic path.
+        # Only the name is set, inside the trace: no CPU backend is needed (JAX_PLATFORMS=cuda
+        # works), and the program still runs where its inputs live.
+
+        def generic(*operands):
+            with jax.default_device("cpu"):
+                return call(*operands, **kwargs)
+
+        return jax.jit(generic)(*args)
 
 
 def _fermix_det(a: Array, *, return_inv: bool = False):
-    # JAX's Triton lowering does not recognize some older CUDA device
-    # kinds, e.g. "Tesla V100-PCIE-32GB". Use the device's ordinary dense
-    # LU for the primal data there. The conditioning and AD rules above
-    # this dispatch still apply, including at a nodal zero.
-    if jax.default_backend() == "gpu" and jax.devices()[0].device_kind.startswith("Tesla "):
-        # jnp.linalg.det expands small minors directly. Use pivoted LU
-        # even at orders two and three for unbounded Wick kernels.
-        sign, log_abs = jnp.linalg.slogdet(a)
-        det = sign * jnp.exp(log_abs)
-        return (det, jnp.linalg.inv(a)) if return_inv else det
     return _fermix_call("det", a, return_inv=return_inv)
 
 

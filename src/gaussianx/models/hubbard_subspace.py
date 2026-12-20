@@ -26,7 +26,6 @@ import numpy as np
 
 from .. import driver, fock
 from ..gaussian import fermions
-from ..gaussian.fock_slater import relabel_fock_sign
 from ..geometry import safe_svd
 from ..lattice import PeriodicLattice, translation_perms
 from ..observable.microscope import SpinProductPolynomials, SpinProductRows, SpinScalar
@@ -501,20 +500,7 @@ def orbit_action(space: SpinSectorSpace, orbits: FockOrbits) -> tuple[Array, Arr
     if space.n_sites != orbits.n_sites:
         raise ValueError("The spin sector and group must act on the same number of sites.")
 
-    def action(occ, count):
-        occ = np.asarray(occ, dtype=int)
-        bits = occ @ (1 << np.arange(space.n_sites))
-        order = np.argsort(bits)
-        images = order[np.searchsorted(bits, orbits.images[:, bits], sorter=order)]
-        indices = np.nonzero(occ)[1].reshape(len(occ), count)
-        signs = jax.vmap(relabel_fock_sign, in_axes=(None, 0))(indices, orbits.permutations)
-        return images, signs
-
-    down, a = action(space.occ_dn, space.n_dn)
-    up, b = action(space.occ_up, space.n_up)
-    shape = (len(orbits.permutations), space.dim)
-    images = (down[:, :, None] * space.shape[1] + up[:, None]).reshape(shape)
-    return jnp.asarray(images, dtype=jnp.int32), (a[:, :, None] * b[:, None]).reshape(shape)
+    return space.site_permutations(orbits.permutations)
 
 
 def translation_sectors(space: SpinSectorSpace, lattice: PeriodicLattice, orbits: FockOrbits):
@@ -530,8 +516,7 @@ def translation_sectors(space: SpinSectorSpace, lattice: PeriodicLattice, orbits
     if not len(indices):
         raise ValueError("The first translation must preserve the Hamiltonian.")
     order = lattice.translation_order(step)
-    images, signs = orbit_action(space, orbits)
-    p, phase = np.asarray(images[indices[0]]), np.asarray(signs[indices[0]])
+    p, phase = space.site_permutations(translation)
     sectors = []
     for k in range(order):
         eigenvalue = np.real_if_close(np.exp(2j*np.pi*k/order)).item()

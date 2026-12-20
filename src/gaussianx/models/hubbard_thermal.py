@@ -22,7 +22,7 @@ from jax import Array
 from ..gaussian.fermions import slater_norm_path
 from ..lattice import PeriodicLattice, space_group_perms
 from ..observable import microscope
-from ..observable.thermal import Trace, stream_trace, sum_trace, weighted_trace as weighted_trace
+from ..observable.thermal import ScaledTrace, Trace, stream_trace, weighted_trace as weighted_trace
 from ..operator.hubbard import Hubbard
 
 
@@ -308,6 +308,12 @@ def gaussian_trace(
     per interval, without the initial sample. With `isotropic=True`,
     average the optional higher moments as in `slater_moments`.
     """
+    return _gaussian_batch(
+        H, masks, multiplicities, steps, sites, counts=counts, higher=higher, isotropic=isotropic
+    ).normalize()
+
+
+def _gaussian_batch(H, masks, multiplicities, steps, sites, *, counts, higher, isotropic):
     def term(pair):
         occ = (pair[:, None] >> jnp.arange(H.hopping.shape[0])) & 1
         P = jax.vmap(jnp.diag)(occ.astype(H.hopping.dtype))
@@ -319,7 +325,7 @@ def gaussian_trace(
         _, (logs, moments) = imaginary_path(H, P, steps, observe=measure, counts=counts)
         return logs[1:], moments[1:]
 
-    return sum_trace(term, masks, jnp.log(multiplicities.astype(H.hopping.real.dtype)))
+    return ScaledTrace.from_seeds(term, masks, multiplicities.astype(H.hopping.real.dtype))
 
 
 @partial(jax.jit, static_argnames=("higher", "isotropic"))
@@ -336,7 +342,7 @@ def batched_gaussian_trace(
     """
     def evaluate(batch):
         pairs, sizes = batch
-        return gaussian_trace(
+        return _gaussian_batch(
             H, pairs, sizes, steps, sites, counts=counts, higher=higher, isotropic=isotropic
         )
 

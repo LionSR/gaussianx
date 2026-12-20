@@ -52,6 +52,34 @@ def test_complex_spinor_field_and_spin_contractions():
         np.testing.assert_allclose(hs.spin_correlations(P), 4 * reference / 3, atol=1e-13)
 
 
+def test_incomplete_gaussian_batches_at_large_log_mass():
+    """Two doubly occupied seeds and one separated pair have single occupancy 1/6."""
+    with jax.enable_x64():
+        lat = ng.lattice.PeriodicLattice.square(2, 2)
+    with jax.enable_x64(False):
+        sites = ht.Neighborhood.create(lat, [(1, 0)])
+        H = ng.operator.Hubbard(-5.e7 * jnp.eye(4), 0.)
+        axes = jnp.tile(jnp.array([1., 0.]), (4, 1))
+        masks = jnp.array([[[1, 1], [2, 2]], [[1, 2], [0, 0]]])
+        steps = jnp.array([[.5]])
+        for sizes, expected in (([[1, 1], [1, 0]], 1/6), ([[1, 3], [2, 0]], 1/6),
+                                ([[0, 0], [1, 0]], .5)):
+            weights = jnp.array(sizes)
+            fixed = ht.batched_gaussian_trace(H, masks, weights, steps, sites, 2, higher=False)
+            local = hs.batched_trace(H, axes, masks, weights, steps, sites, 2)
+            np.testing.assert_allclose(fixed.log_z, 1.e8, rtol=2.e-7)
+            np.testing.assert_allclose(local.log_z, fixed.log_z, rtol=2.e-7)
+            np.testing.assert_allclose(fixed.moments[:, 2], expected, atol=1e-7)
+            np.testing.assert_allclose(local.moments[:, 1], expected, atol=1e-7)
+
+        # An empty first batch must also have zero relative mass when
+        # the occupied states have exponentially *small* weights.
+        raised = H._replace(hopping=-H.hopping)
+        pad = jnp.array([[0, 0], [1, 0]])
+        cold = ht.batched_gaussian_trace(raised, masks, pad, steps, sites, 2, higher=False)
+        np.testing.assert_allclose(cold.moments[:, 2], .5, atol=1e-7)
+
+
 def test_tetrahedral_trace_and_spin_symmetry():
     """Include improper spin rotations and zero multiplicities in an interacting trace."""
     with jax.enable_x64():

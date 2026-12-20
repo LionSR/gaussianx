@@ -309,6 +309,27 @@ class ScaledTrace(NamedTuple):
         origin = jnp.where(present, logs, -jnp.inf)
         return ScaledTrace(origin, mass, mass[..., None] * jnp.where(present[..., None], values, 0))
 
+    @staticmethod
+    def from_seeds(evaluate, seeds, multiplicities: Array) -> ScaledTrace:
+        r"""Sum a batch of seed terms at a common scale, retaining its relative mass.
+
+        The function `evaluate` has the same convention as in `sum_trace`.
+        Here the measure consists of one nonnegative multiplicity per seed,
+        including zeros for padding. Use this form when further batches will
+        be added with `stream_trace` or `host_trace`.
+        """
+        logs, moments = jax.vmap(evaluate)(seeds)
+        weights = jnp.asarray(multiplicities)
+        if weights.shape != logs.shape[:1]:
+            raise ValueError("Provide one multiplicity per seed.")
+        weights = weights.reshape(weights.shape + (1,) * (logs.ndim - 1))
+        terms = ScaledTrace.from_trace(Trace(logs, moments), weights)
+        origin = _log_shift(terms.origin, 0)
+        factors = jnp.exp(terms.origin - origin)
+        total = (factors * terms.mass).sum(axis=0)
+        return ScaledTrace(jnp.where(total == 0, -jnp.inf, origin[0]), total,
+                           (factors[..., None] * terms.numerator).sum(axis=0))
+
     @jax.jit
     def add(self, other: ScaledTrace) -> ScaledTrace:
         r"""Sum the two masses and their numerators in a common unit."""
