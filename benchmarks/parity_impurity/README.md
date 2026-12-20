@@ -65,6 +65,7 @@ Tested on an Apple Silicon CPU with JAX 0.12.1 (`jax.enable_x64()`), NumPy 2, an
 |---|---|---|
 | [fig1_kondo_qpt_and_bethe.pdf](fig1_kondo_qpt_and_bethe.pdf) | [fig1_kondo_qpt.csv](fig1_kondo_qpt.csv) | `1802` Figs. 3 and 5, `1801` Fig. 2 |
 | [fig2_kondo_quench.pdf](fig2_kondo_quench.pdf) | [fig2_kondo_quench.csv](fig2_kondo_quench.csv) | `1802` Fig. 4, `1801` Fig. 1(b, c) |
+| [fig_1801_1_aniso.pdf](fig_1801_1_aniso.pdf), [fig_1801_2_cloud.pdf](fig_1801_2_cloud.pdf), [fig_1801_3_dy.pdf](fig_1801_3_dy.pdf), [fig_1801_4_trans.pdf](fig_1801_4_trans.pdf) | [data_1801/](data_1801/) (CSV tables, NetCDF arrays, `summary.json`) | `1801` Figs. 1–4 at the published sizes |
 | [fig3_sc_kondo_ysr.pdf](fig3_sc_kondo_ysr.pdf) | [fig3_sc_kondo_ysr.csv](fig3_sc_kondo_ysr.csv) | `2501` Figs. 1(d), 2(a), 5(b) |
 | [fig4_anderson_parity.pdf](fig4_anderson_parity.pdf) | [fig4_anderson_parity.csv](fig4_anderson_parity.csv) | `1904` Figs. 3 and 4 |
 | [fig5_2d_sc_kondo.pdf](fig5_2d_sc_kondo.pdf) | [fig5_2d_sc_kondo.csv](fig5_2d_sc_kondo.csv) | `2501` Figs. 1(e), 2(b, c) |

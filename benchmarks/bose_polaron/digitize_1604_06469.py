@@ -3,7 +3,7 @@
     curl -L https://arxiv.org/e-print/1604.06469v1 | tar -xz -C <source>
     python benchmarks/bose_polaron/digitize_1604_06469.py <source>
 
-Writes `published_1604_06469.npz` beside this script: the spectra of Fig. 2, the phonon
+Writes `published_1604_06469.nc` beside this script: the spectra of Fig. 2, the phonon
 numbers of Fig. 3 and the lines of Fig. 1, in the units of the axes. Each axis is calibrated
 on two of its labelled major ticks, read from the same PDF. Needs the `digitize` extra.
 """
@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 import pdfplumber
 
+from gaussianx.experiment import write_arrays
 from gaussianx.experiment.digitize import calibrate
 
 # CMYK stroke colours as written in the PDFs.
@@ -59,7 +60,9 @@ def main(source: Path) -> None:
     for name, group in lines.items():
         for index, xy in enumerate(sorted(group, key=lambda xy: -xy[:, 0].max())):
             out[f"fig1_{name}{index}"] = np.c_[inv_a(xy[:, 0]), energy(xy[:, 1])]
-    np.savez_compressed(Path(__file__).with_name("published_1604_06469.npz"), **out)
+    # Each curve has its own number of points; "xy" runs over abscissa and ordinate.
+    dims = {key: (f"point_{key}", "xy") for key in out}
+    write_arrays(Path(__file__).with_name("published_1604_06469.nc"), out, dims)
     for key, value in out.items():
         print(f"{key:18s} {len(value):5d} points  x {value[:, 0].min():8.3f} … {value[:, 0].max():8.3f}")
 
