@@ -7,10 +7,10 @@ Lindblad AD-TDVP with exact trace-retracted RK4 and cached parameter sweeps).
 Run locally (M1 Ultra CPU, cached under data_2507/):
     OMP_NUM_THREADS=4 PYTHONPATH=src python benchmarks/lcgs_boson/reproduce_2507_14076.py
 
-The Fig. 4 exact curves (`--fig4-exact INDEX`), VMG points (`--fig4-vmg INDEX`) and the Figs. 6-8 lattice runs
-(`--lattice-point INDEX`) are saved one per file under data_2507/ so a job array can compute
-them. A plain run then computes any missing Fig. 4 point serially and assembles the lattice
-sizes whose runs are all saved.
+The Fig. 4 exact curves (`--stage ring-exact`), Fig. 4 VMG points (`--stage ring-vmg`), and
+Figs. 6-8 lattice runs (`--stage lattice --sizes ...`) run through `gaussianx.experiment.sweep`
+under `runs/`, with `--shard I --shards N` for cluster arrays. The default `--stage figures`
+computes any missing Fig. 2-4 runs, assembles completed lattice sizes, and renders the figures.
 """
 
 from __future__ import annotations
@@ -384,7 +384,7 @@ def _lattice_observe(s: WignerGaussianSum) -> tuple[Array, Array, Array]:
 
 
 def _lattice_seed(L: int, *, displaced: bool) -> WignerGaussianSum:
-    """Fig. 6/8 start near vacuum, or the displaced Fig. 7 start ($n(0) \approx 0.6$)."""
+    r"""Fig. 6/8 start near vacuum, or the displaced Fig. 7 start ($n(0) \approx 0.6$)."""
     kw = (
         dict(alpha_spread=0.1, beta_spread=0.05, squeeze_spread=0.02, alpha_offset=0.78, seed=99)
         if displaced
@@ -502,9 +502,9 @@ def compute_figs6_7_8_2d_bh():
     return out
 
 
+@style()
 def plot_all_figures(d23: dict, d4, d678: dict):
     """Render all 6 standalone 1-to-1 PDFs matching published arXiv:2507.14076 layouts (`d4` is the Fig. 4 dataset)."""
-    style()
 
     # --- Fig. 2: 1-mode Kerr cat Wigner function (1x3: Exact, VMG, |dW|) ---
     fig, axes = plt.subplots(1, 3, figsize=(11.4, 3.4))
