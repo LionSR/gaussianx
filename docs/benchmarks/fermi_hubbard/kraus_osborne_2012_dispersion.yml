@@ -4,16 +4,18 @@ label: Hubbard spectra
 order: 110
 nav_title: Collective modes
 subtitle: Collective modes
+scope_note: |-
+  The calculation covers the two numerical figures and four tables of the preprint. The plotted frequencies can be recovered with inferred choices. The pairing sum, some channels and the relation of the reference states to the ground state remain open.
 
 intro: |-
-  GaussianX finds excitation energies from small oscillations around the ground state. Coupling the momentum blocks restores gapless sound and spin waves that independent blocks miss.
+  Which excitations of a Gaussian state does an independent pair of momenta describe? The frequencies in the published plots provide a particularly sensitive check. The small splittings distinguish two signs of the variation of the mean field, even when the two spectra look identical on the scale of the figure.
 
 papers:
   - arxiv: 1205.5113v1
     tags: [unconfirmed]
     authors: Kraus & Osborne (2012)
     comparison: Figs. 2–3, Tables I–IV
-    coverage: 31 × 31 spectra with discrepancies in the tables. The Table I pairing value of 0.045 remains unexplained.
+    coverage: All 4,207 readings agree under one inferred assignment of frequencies and reference states. The stated calculation gives different results.
     references:
       eq2: S0.E2
       eq3: S0.E3
@@ -25,35 +27,39 @@ papers:
       tableii: S0.T2
       tableiii: S0.T3
       tableiv: S0.T4
-
 citation: |-
-  C. V. Kraus & T. J. Osborne, *Generalized Hartree–Fock theory for the dispersion relations of interacting fermionic lattice systems*, Phys. Rev. B **88**, 195126 (2013), [arXiv:1205.5113](https://arxiv.org/abs/1205.5113) (tracking issue [#123](https://github.com/LionSR/gaussianx/issues/123); `1205.5113v1` comparison [#124](https://github.com/LionSR/gaussianx/issues/124)).
+  C. V. Kraus and T. J. Osborne, [*Generalized Hartree Fock Theory for Dispersion Relations of Interacting Fermionic Lattice Systems*](https://arxiv.org/abs/1205.5113v1). The [journal article](https://d-nb.info/1211083179/34), Phys. Rev. B **88**, 195126 (2013), changes figures and numerical values. Its Hubbard cuts are compared separately. See [#124](https://github.com/LionSR/gaussianx/issues/124).
 
 notes:
   - id: note-check-the-factor-of-four-in-the-frequencies-in-figs-23
-    note: Check the factor of four in the frequencies in Figs. 2–3
+    note: Frequency units and the sign of the variation
     tags: [s4, c4, formula]
     refs: [fig2, fig3, eq2, eq3]
     body: |-
-      - **Missing factor of $4$ in Eqs. [(2)][eq2]–[(3)][eq3]:** The TDVP argument on page 2 gives $\dot{\Gamma} = 4[h^{(6)}, \Gamma]$, whereas Eqs. (2)–(3) drop the factor of $4$, scaling Figs. [2][fig2]–[3][fig3] to $\omega_{\mathrm{paper}}(\mathbf{k}) = E_{\mathbf{k}}/2$ instead of the physical two-quasiparticle TDVP frequency $2E_{\mathbf{k}}$.
+      In the conventions $\Gamma_{ij}=\tfrac i2\langle[c_i,c_j]\rangle$ and $H=i\sum T_{ij}c_ic_j+\sum U_{ijab}c_ic_jc_ac_b$, Wick contraction gives $h_{ij}=T_{ij}-6\sum_{ab} U_{ijab}\Gamma_{ab}$. The evolution in the text is $\dot\Gamma=4[h,\Gamma]$. [Eqs. (2)][eq2] and [(3)][eq3] use a frequency smaller by four. All preprint comparisons use this latter unit.
+
+      Holding $h$ and $\Gamma_0$ fixed, replacing $X_{ab}$ by $X_{ba}$ in $\delta h_{ij}=-6\sum_{ab}U_{ijab}X_{ab}$ changes the sign of the response alone. We inferred this change from the splittings. With the same momenta, occupations and descending assignment, the Wick derivative gives 442 of 620 markers within their reading bounds. The opposite sign gives all 620. Both signs give all 3,587 readable surface vertices. This comparison tests a plotting convention. The derivative of the nonlinear equation still has the Wick sign.
 
   - id: note-check-the-gapless-mode-with-momentum-coupling
-    note: Check the gapless mode with momentum coupling
+    note: Gapless modes and coupling between momentum pairs
     tags: [s5, c5, method]
     body: |-
-      - **Uncoupled per-$\mathbf{k}$ truncation omits the Goldstone mode:** Restricting $\hat{\Gamma}_1 = \bigoplus_{\mathbf{k}} \Gamma_1(\mathbf{k})$ drops cross-momentum RPA scattering $24[\mathrm{tr}_2(U\hat{\Gamma}_1), \Gamma_0]$ and misses the exact gapless Anderson–Bogoliubov sound mode $\omega_{\mathrm{AB}}(\mathbf{Q}) = c_s|\mathbf{Q}|$ recovered by the [momentum-coupled calculation](#figure-4-full-momentum-coupled-generalized-rpa-andersonbogoliubov-sound-neel-afm-magnons).
+      A common change in the condensate phase involves all paired momenta. Restricting the variation of the field to a single pair removes this direction. The [coupled calculation](#figure-4-full-momentum-coupled-generalized-rpa-andersonbogoliubov-sound-neel-afm-magnons) recovers the zero frequency.
 
   - id: note-check-the-reference-state-chemical-potential-and-axes-in-tables-iiv
-    note: Check the reference state, chemical potential and axes in Tables I–IV
+    note: How the frequencies were assigned
     tags: [s3, c4, convention, labels]
     refs: [tablei, tableii, tableiii, tableiv, eq4]
     parts:
-      - title: Repulsive [Table III][tableiii] fillings & [Fig. 3][fig3] dispersions
+      - title: Chemical potential and momentum
         body: |-
-          Exact self-consistent gHFT at $u = 4, \mu = (0, -3, -4)$ gives $n = (0.285, 0.617, 0.709)$, not Table III's $(0.18, 0.70, 0.81)$. Table III matches the non-self-consistent bare Majorana $T$-sea $\varepsilon(\mathbf{k}) + \mu + u/2 < 0$ ($n = 0.184, 0.696, 0.804$) substituted into $h^{(6)}$, while [Table IV][tableiv]'s four flat near-zero modes $\omega_{7\text{–}10}$ require a small residual spin imbalance $m_z \approx 0.016\text{–}0.022$.
-      - title: Energy convention and labels
+          With the sign in [Eq. (4)][eq4] all three attractive cases have $n=1$. The opposite sign gives the fillings in [Table I][tablei] to their printed precision. The cuts in the source files have 31 points, while the meshes have 30 rows of 30 points. In units $2\pi/31$, the first 30 markers follow $(1,1),\ldots,(30,1)$. Advancing to $(1,2)$ predicts the final marker in all six cuts. The usual zero-based $k_y=0$ cuts are retained.
+      - title: Order of the roots
         body: |-
-          [Eq. (4)][eq4] writes $-\mu\sum n$ whereas Tables [I][tablei] and III use $+\mu\sum n$, and [Fig. 2][fig2] omits y-axis tick numbers while changing $y_{\max}$ from $3.5$ to $2.5$. In addition, [Table II][tableii] prints `(-4, 4)` instead of `(-4, 3)`, and Table IV's caption prints "attractive" instead of "repulsive".
+          We associate circles, squares, diamonds and the extra flat symbols with ranks $1,2,4,7$ in **decreasing** order of positive frequency. [Tables II][tableii] and [IV][tableiv] specify increasing order. The mapping is common to all panels and was inferred by comparing the markers with the spectra. No individual point is assigned to its nearest root.
+      - title: Repulsive reference states
+        body: |-
+          Write $b_k=\epsilon_k+\mu+u/2$. Filling $b_k<0$ for both spins almost recovers [Table III][tableiii]. The flat frequencies suggest adding complete shells to just one spin species. We retain $b_k<0$ for down spins and take $b_k<0.02t$ for up spins. Any cutoff between $0.01883t$ and $0.05408t$ gives the same populations for all three chemical potentials. This choice was inferred from the data. The split determinants are stationary under the commutator flow but have energies above the minima, as the [energy enumeration](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/1205_5113_states.csv) shows.
 
   - id: note-the-pairing-entry-in-table-i
     note: The pairing entry in Table I
@@ -68,84 +74,68 @@ notes:
         averaging_rule: original
       observables: [pairing measure p]
     body: |-
-      [Table I][tablei] reports $p=0.028,0.045,0.13$ in column order, whereas the [full pairing sum](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/fig2_uneg_table1_2.csv) yields $0.0757,0.0581,0.3646$. Restricting the average to onsite pairs brings the outer columns close to the published entries ($0.0281,0.1355$), but the middle entry falls to $0.0115$, so no common rescaling of the onsite sum recovers all three columns.
+      If $f_k=\Delta/(2E_k)$, Parseval's identity gives the printed sum over sites and both spin orders as $p=\sum_k |f_k|^2/(Mn)$. The real-space sum and the normal occupation identity $|f_k|^2=v_k^2(1-v_k^2)$ give the same numbers to $10^{-12}$. As a negative control the [purity test](https://github.com/LionSR/gaussianx/blob/main/test/variational/test_kraus_dispersion.py) halves the covariance. The transformed occupations and anomalous amplitudes give $n'_k(1-n'_k)-|f'_k|^2=3/16$ at every momentum. The three [results](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/1205_5113_states.csv) are $0.07572,0.05808,0.36462$. The table gives $0.028,0.045,0.13$. Even restricting the sum to one spin order at the same site gives $0.02814,0.01154,0.13552$. Only the first rounds to the printed value. The journal gives $0.45$ for the middle case on p. 195126-4.
+
+      There is a lower bound that requires no sum over distinct sites. At each site the two spin orders contribute $2|\Delta/u|^2$. Dividing by $N=2Mn$ gives $p\geq|\Delta/u|^2/n$. For the three calculated uniform states these lower bounds are $0.05629,0.02309,0.27103$. Thus in columns one and three the equal-site terms alone exceed the printed totals. This rules out the printed sum for these states. It leaves open which quantity the authors tabulated.
     next_check: |-
       Evaluate all three columns from the original pairing matrix and averaging code.
 
 methods:
   - name: Kraus & Osborne (2012) · Method and code
     settings: |-
-      Linearizing the fermionic Gaussian time-dependent variational principle (TDVP, or Gaussification, $\dot{\Gamma} = 4[h^{(6)}(\Gamma), \Gamma]$) around the stationary state $\Gamma_0$ gives the generalized random-phase approximation (RPA) for collective modes and two-quasiparticle excitations.
+      We take a periodic $31\times31$ square, $t=1$, and $\epsilon_k=-2(\cos k_x+\cos k_y)$. Write $M=31^2$, $n=N/(2M)$ and $H=K+u\sum_x n_{x\uparrow}n_{x\downarrow}+\lambda N$. We evaluate both $\lambda=-\mu$ as in [Eq. (4)][eq4] and $\lambda=+\mu$. In the attractive model we solve the homogeneous singlet gap and number equations. In the repulsive model we minimize the energy over all pairs of collinear spin populations, as well as over equal populations.
 
-      On translation-invariant 2D spin-$1/2$ Hubbard lattices, the full linearized TDVP separates by total momentum transfer $\mathbf{Q}$. The $\mathcal{O}(N)$ low-rank Woodbury solver (`gaussianx.observable.fermion_rpa`) matches dense `gaussianx.observable.tangent.linearize` to machine precision on small lattices and runs on $31 \times 31$ and $32 \times 32$ grids.
-
-      [Fig. 1][fig1] illustrates the TDVP projection. For Figs. [2][fig2]–[3][fig3] and Tables [I][tablei]–[IV][tableiv], we use the paper’s truncation to independent $(\mathbf{k}, -\mathbf{k})$ blocks. A separate calculation couples the momentum blocks to resolve Anderson–Bogoliubov sound and Néel antiferromagnetic magnons.
+      Each pair $k,-k$ of distinct momenta gives four fermion modes and an eight-dimensional Majorana space. We diagonalize the linearized equation on the 28 independent entries of its antisymmetric covariance. A separate calculation couples different momenta at fixed total momentum transfer.
     modules: |-
-      `gaussianx.observable.fermion_rpa`, `gaussianx.observable.tangent`, `gaussianx.models.kraus_dispersion`, `gaussianx.models.kraus_hubbard` · **Benchmark scripts:** [benchmarks/kraus_dispersion](https://github.com/LionSR/gaussianx/tree/main/benchmarks/kraus_dispersion)
+      [Calculation, extraction scripts and data](https://github.com/LionSR/gaussianx/tree/main/benchmarks/kraus_dispersion) · `gaussianx.models.kraus_dispersion` · `gaussianx.observable.fermion_rpa` · `gaussianx.observable.tangent`
     compute: |-
-      Single Apple Silicon CPU workstation (`arm64`, `float64`) · `84.36 s` total end-to-end wall time for `benchmarks/kraus_dispersion/reproduce_1205_5113.py` (TDVP vs. $\mathcal{O}(N)$ Woodbury RPA validation, $31\times 31$ attractive and repulsive gHFT dispersions, $32\times 32$ Néel AFM spin-wave RPA path, CSV/NPZ export, and all 4 PDF/WebP figures).
+      The calculation uses double precision on CPU. The gap and density residuals at the three attractive points are below $10^{-12}$. At fixed spin populations the occupied kinetic levels give the minimum in the collinear translation-invariant class. We diagonalize the independent momentum blocks directly. In the coupled calculation we locate collective modes at zeros of the response determinant, of order three for the paired state and two for the antiferromagnet. We group equal frequencies to $10^{-9}t$ when comparing channels. The [state table](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/1205_5113_states.csv) identifies the saved run for each $(u,\mu)$, the side of the square and the threshold used for the split shell. The comparison uses all positive frequencies above $10^{-9}t$ before checking whether the variations are tangent to the pure-state manifold.
 
   - ledger:
       rows:
         - refs: [fig1]
-          description: Variational TDVP manifold schematic (`TDVP.pdf`)
+          description: Projection onto a variational tangent space
           tags: [schematic]
         - id: coverage-1-2
           item: Independent check
-          description: Linearized TDVP, generalized RPA and the Heisenberg limit
+          description: Dense linearization and the random-phase approximation
           tags: [compared]
-          detail: Dense linearization
         - id: coverage-fig2
           item: "[Fig. 2][fig2] and Tables [I][tablei]–[II][tableii]"
-          description: Attractive $31\times 31$ Hubbard $k_y = 0$ cuts, 2D surfaces, fillings, pairing, and $\mathfrak{so}(8)$ channel classification
+          description: Attractive spectra, filling, pairing and channels
           refs: [fig2, tablei, tableii]
           tags: [compared]
+          detail: 279 markers and 1,787 mesh vertices
         - id: coverage-fig3
           item: "[Fig. 3][fig3] and Tables [III][tableiii]–[IV][tableiv]"
-          description: Repulsive $31\times 31$ Hubbard $k_y = 0$ cuts, 2D surfaces, fillings, and channel classification
+          description: Repulsive spectra, filling and channels
           refs: [fig3, tableiii, tableiv]
           tags: [compared]
-          detail: Two reference states (#124)
+          detail: 341 markers and 1,800 mesh vertices
         - id: coverage-1-5
           item: Independent extension
-          description: Full momentum-coupled $\mathcal{O}(N)$ Woodbury generalized RPA (Anderson–Bogoliubov sound & Néel AFM magnons)
+          description: Coupled response in the paired and antiferromagnetic phases
           tags: [compared]
-          detail: New exact extension (verified vs. `observable.tangent.linearize`)
 
 results:
   - text: |-
-      Linearizing the fermionic Gaussian time-dependent variational principle (Gaussification, $\dot{\Gamma} = 4[h^{(6)}(\Gamma), \Gamma]$) around a stationary ground state $\Gamma_0$ yields the generalized random-phase approximation (RPA) for low-lying collective and two-quasiparticle excitations. On translation-invariant 2D spin-$1/2$ Hubbard lattices, the exact linearized TDVP decomposes by total momentum transfer $\mathbf{Q}$ into an $\mathcal{O}(N)$ low-rank Woodbury problem (`gaussianx.observable.fermion_rpa`), matching dense `gaussianx.observable.tangent.linearize` to machine precision on small lattices while scaling to $31 \times 31$ and $32 \times 32$. The comparisons with Tables I–IV and Figs. 2–3 use independent $(\mathbf{k}, -\mathbf{k})$ blocks, whereas the full momentum-coupled generalized RPA restores the gapless Anderson–Bogoliubov sound and Néel AFM magnon Goldstone modes.
+      We read the [published points](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/published_1205_5113.csv) from the vector drawings in the [preprint source](https://arxiv.org/src/1205.5113v1). The tick marks give the scale. In the two unnumbered panels of Fig. 2 we use one unit per vertical division. The markers have a reading bound of 0.11 PDF points. On the surfaces adjacent edges determine the grid indices, and the labelled axes give the height above the base plane to 0.18 points. In the left surface of Fig. 2 the drawing clips 13 vertices. We calculate the entire mesh and compare only the readable vertices.
 
-  - section: Fig. 1 · Time evolution on the Gaussian variational manifold
+      The [pointwise comparisons](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/1205_5113_comparison.csv) give the frequency and signed residual after each change of settings. A missing flat branch is counted as outside the bound. The [spectra](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/1205_5113_spectra.nc) retain the roots for every momentum. For the attractive model the [quasiparticle energies](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/fig2_uneg_surfaces.nc) are tabulated separately as $E_{\mathbf k}/2$, with [cuts](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/fig2_uneg_slices.csv) at $k_y=0$. At the self-inverse origin the formal four-mode block duplicates a momentum. Only the conventional zero-based control includes that endpoint. The inferred assignment uses distinct pairs throughout.
+
+  - section: The variational projection
     id: figure-1-fermionic-gaussian-tdvp-equivalence-mathcalon-generalized-rpa-validation
 
   - figure:
       paper:
-        source: arXiv:1205.5113 Fig. 1 (TDVP schematic)
+        source: arXiv:1205.5113 Fig. 1
         ref: fig1
         image: kraus_osborne_2012_dispersion/orig_1205_fig1_tdvp.webp
-        alt: Published 1205.5113 Fig. 1
+        alt: Projection of the time derivative onto the Gaussian manifold
         caption: |-
-          Graphical representation of the TDVP within the variational manifold $\mathcal{M}$ of Gaussian states represented by state vectors $|\psi(\mathbf{x})\rangle$. The time-evolved vector $iH|\psi(\mathbf{x})\rangle$ is in general not an element of the manifold $\mathcal{M}$, and we have to find an optimal approximation within the variational manifold.
+          Graphical representation of the TDVP within the variational manifold $\mathcal{M}$ of Gaussian states represented by state vectors $|\psi(\mathbf{x})\rangle$. The time evolved vector $iH|\psi(\mathbf{x})\rangle$ is in general not an element of the manifold $\mathcal{M}$, and we have to find an optimal approximation within the variational manifold. Thus, we obtain the optimal path $|\psi(\mathbf{x})\rangle$ within the manifold $\mathcal{M}$.
 
-  - section: Linearized TDVP, generalized RPA and the Heisenberg limit
-    id: tdvp-rpa-check
-
-  - figure:
-      calculation:
-        label: Independent checks of the excitation spectrum
-        image: kraus_osborne_2012_dispersion/repro_fig1_tdvp_rpa_validation.webp
-        alt: Excitation frequencies from linearized TDVP and RPA, and the large-interaction spin-wave limit
-      result: |-
-        **Agreement:** Majorana TDVP matches `fermions.real_time_rhs` to $< 10^{-13}$ with zero Kähler defect ($6.7 \times 10^{-15}$). All 28 modes on $2 \times 2$ match `observable.fermion_rpa` to $1.51 \times 10^{-14}$; all 66 modes on $2 \times 3$ match to $1.95 \times 10^{-6}$ (bounded only by $\sqrt{\text{stationarity}}$ on the nilpotent Goldstone zero mode, where $|\det K_4(\mathbf{0}, 0)| = 7.01 \times 10^{-15}$); and the $2 \times 4$ Néel AFM spin-wave frequency $\omega_{\mathrm{sw}} = 1.0328976927$ matches dense `tangent.linearize` to $3.46 \times 10^{-14}$ with double Goldstone zeros at $\Gamma$ and $M$. At $u = 24$, $\omega_{\mathrm{sw}}(\pi, 0)$ converges within $1.4\%$ of the Heisenberg linear spin-wave asymptote $2J = 8t^2/u$.
-
-        **Limits and differences:** The TDVP argument on page 2 gives $\dot{\Gamma} = 4[h^{(6)}, \Gamma]$, whereas Eqs. [(2)][eq2]–[(3)][eq3] omit the overall factor of $4$; restoring that factor is required for exact agreement with `observable.tangent.linearize` (tracked in [#124](https://github.com/LionSR/gaussianx/issues/124)).
-      details:
-        - title: Calculation setup
-          body: |-
-            Directly verifies the TDVP equation on page 2 ($\dot{\Gamma} = 4[h^{(6)}(\Gamma), \Gamma]$) and Eq. (2) against `gaussianx.gaussian.fermions.real_time_rhs` and dense `gaussianx.observable.tangent.linearize(H, state)` on $2 \times 2$ normal ($u = -4, \mu = 1$), $2 \times 3$ superfluid ($u = -4, \mu = 1, \Delta = 0.660905$), and $2 \times 4$ half-filling Néel AFM ($u = 4, \mu = -2, \Delta_{\mathrm{AF}} = 1.453975$), plus $24 \times 24$ large-$u$ AFM spin-wave scaling.
-
-  - section: Fig. 2 · Attractive Hubbard dispersion on a $31 \times 31$ lattice
+  - section: Attraction on the periodic square
     id: figure-2-attractive-2d-hubbard-dispersion-on-31-times-31-12055113-fig-2-tables-iii
 
   - figure:
@@ -153,23 +143,19 @@ results:
         source: arXiv:1205.5113 Fig. 2
         ref: fig2
         image: kraus_osborne_2012_dispersion/orig_1205_fig2_uneg.webp
-        alt: Published 1205.5113 Fig. 2
+        alt: Published attractive dispersion for three parameter choices
         caption: |-
-          Dispersion relation for the negative-$u$ Hubbard model on a $31 \times 31$ periodic lattice for $(u, \mu) = (-4, 1)$, $(-2, 2)$, and $(-4, 3)$.
+          (Color online) Dispersion relation for the negative $u$ Hubbard model
       calculation:
-        label: $31 \times 31$, $\mathfrak{so}(8)$ per-$\mathbf{k}$ block
+        label: Frequency cuts, residuals and upper branches
         image: kraus_osborne_2012_dispersion/repro_fig2_uneg_31x31.webp
-        alt: gaussianx Fig. 2
+        alt: The six roots nearly coincide on the scale of the cuts. The residuals distinguish two signs in the response.
       result: |-
-        **Agreement:** All three Table I fillings match exactly: $n = 0.8280$ (published $0.83$), $0.2409$ ($0.24$), and $0.1720$ ($0.17$), with BCS gaps $\Delta = 0.8635, 0.1492, 0.8635$. By eye, all three $k_y = 0$ cuts follow the published curves; no digitized curves are stored. Our $(-4, 1)$ cut spans $[1.239, 3.185]$, $(-2, 2)$ spans $[0.075, 1.243]$ with minima at indices $10, 23$, and $(-4, 3)$ spans $[0.432, 1.229]$ with minima at indices $8, 25$. At every $\mathbf{k}$, the $28 \times 28$ $\mathfrak{so}(8)$ generator reproduces Table II's exact $(1, 2, 3)$ degeneracy pattern $\omega_1 < \omega_2 = \omega_3 < \omega_4 = \omega_5 = \omega_6$ split by $\mathcal{O}(u/N)$ and its channel weights: $\omega_1$ carries $(C, \Delta_{k=0})$, $\omega_{2\text{–}3}$ carry $\Delta_k$, and $\omega_{4\text{–}6}$ carry $(\Delta_{k=0}, \Delta_S, S_z)$.
+        The dashed curves use $+\mu N$ and a conventional cut starting at $k=0$. The blue curves use the inferred settings above. The middle panel below gives the signed residual divided by the reading bound for all three marker shapes. The $+\mu N$ calculation gives the three fillings to the precision of [Table I][tablei]. It gives gaps $0.86355,0.14916,0.86355$ in units of $t$. Here $\Delta$ is the pairing field. For the middle case the smallest positive block frequencies on the $30\times30$ interior mesh are $0.07435t$ with the Wick sign and $0.07539t$ with the reversed sign. Neither reproduces the gapless dispersion stated in the text.
 
-        **Limits and differences ([#124](https://github.com/LionSR/gaussianx/issues/124)):** (1) [Eq. (4)][eq4] prints $-\mu\sum n$, whereas Tables I and III and Figs. 2–3 use $+\mu\sum n$. (2) Published Fig. 2 omits y-axis tick numbers on the middle and right top panels while changing the axis ceiling from $y_{\max} = 3.5$ (left) to $y_{\max} = 2.5$ (middle, right); our plot labels all three scales explicitly. (3) For Table I pairing $p = (0.028, 0.045, 0.13)$, exact on-site pairing $p_{\mathrm{onsite}} = |\langle a_{i\uparrow}^\dagger a_{i\downarrow}^\dagger\rangle|^2 / (2n)$ gives $(0.0281, 0.0115, 0.1355)$ (matching $(-4, 1)$ and $(-4, 3)$), while full $p_{\mathrm{full}} = \frac{1}{N}\sum |\langle a_{i\sigma}^\dagger a_{j\sigma'}^\dagger\rangle|^2$ gives $(0.0757, 0.0581, 0.3646)$; neither matches $(-2, 2) \to 0.045$. (4) Table II prints `(-4, 4)` in row 1 instead of `(-4, 3)`.
-      details:
-        - title: Calculation setup
-          body: |-
-            Evaluates `kraus_osborne_k_block_modes((31, 31), u=u, mu=mu, factor4=False)` using the exact unshifted $+\mu \sum n$ convention (matching Table I) and the unscaled Eq. (2) eigenvalue convention ($\omega_{\mathrm{paper}}(\mathbf{k}) = E_{\mathbf{k}}/2$). Top row shows $k_y = 0$ cuts for $k_x$ index $1 \ldots 31$; bottom row shows full 2D Brillouin-zone maps for $(-4, 1)$ and $(-4, 3)$.
+        The [channel strengths](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/1205_5113_channels.csv) use the orthogonal projector onto each frequency space, including its negative-frequency partner. With the Wick sign in increasing order and with the reversed sign in decreasing order, the multiplicities are $1,2,3$. Charge couples to the first group, same-momentum pairing to the second, and $S_z$ and equal-spin pairing to the third. The transverse operator $a^\dagger_{k\uparrow}a_{-k\downarrow}$ in [Table II][tableii] has zero linear amplitude. It annihilates the singlet BCS reference in both directions. A claim about one member of a degenerate multiplet would additionally require a choice of basis. The table labels the last parameter pair $(-4,4)$ while Fig. 2 and Table I use $(-4,3)$.
 
-  - section: Fig. 3 · Repulsive Hubbard dispersion on a $31 \times 31$ lattice
+  - section: Repulsion on the periodic square
     id: figure-3-repulsive-2d-hubbard-dispersion-on-31-times-31-12055113-fig-3-tables-iiiiv
 
   - figure:
@@ -177,115 +163,93 @@ results:
         source: arXiv:1205.5113 Fig. 3
         ref: fig3
         image: kraus_osborne_2012_dispersion/orig_1205_fig3_upos.webp
-        alt: Published 1205.5113 Fig. 3
+        alt: Repulsive spectrum with additional low-frequency flat branches
         caption: |-
-          Dispersion relation for the positive-$u$ Hubbard model on a $31 \times 31$ periodic lattice for $(u, \mu) = (4, 0)$, $(4, -3)$, and $(4, -4)$.
+          (Color online) Dispersion relation for the positive $u$ Hubbard model
       calculation:
-        label: Exact SC gHFT vs. Bare-$T$ sea diagnostic
+        label: Spin-balanced minima and inferred spin populations
         image: kraus_osborne_2012_dispersion/repro_fig3_upos_31x31.webp
-        alt: gaussianx Fig. 3
+        alt: The minimizing and inferred reference states give distinct repulsive dispersions.
       result: |-
-        **Agreement:** Reproduces the reversed Table IV $(3, 2, 1)$ per-$\mathbf{k}$ mode ordering $\omega_1 = \omega_2 = \omega_3 < \omega_4 = \omega_5 < \omega_6$ (arising from the positive sign of $u/N$) and the absence of charge excitations ($C = 0$) in the unpaired phase.
+        Minimizing over uniform plane-wave determinants with equal populations gives $274,593,681$ particles of each spin, hence fillings $0.28512,0.61707,0.70864$. A sign test on the Hartree energies would instead give $269,597,681$. In a partially occupied last shell we take momenta in lexicographic order, pairing each $k\uparrow$ with $-k\downarrow$. Allowing different populations gives minimizing pairs $(269,277),(581,605),(681,681)$, up to spin exchange. Neither sequence gives the published fillings. The inferred occupations $(177,177),(669,673),(773,789)$ give $0.18418,0.69823,0.81270$. These round to [Table III][tableiii]. As a consistency check, these occupations give a spin splitting $u|N_\uparrow-N_\downarrow|/(4M)$ of $0,0.00416,0.01665$ on the measured cuts. This splitting also entered the choice of populations. The green points in the last two panels are the published flat modes.
 
-        **Limits and differences ([#124](https://github.com/LionSR/gaussianx/issues/124)):** Exact self-consistent gHFT at $u = 4, \mu = (0, -3, -4)$ gives paramagnetic fillings $n = (0.2851, 0.6171, 0.7086)$ (and AFM $n = 0.500$ at $(4, -3)$ on even $30 \times 30$), rather than Table III's $n = (0.18, 0.70, 0.81)$. Table III's fillings match the non-self-consistent bare Majorana quadratic Fermi sea $\varepsilon(\mathbf{k}) + \mu + u/2 < 0$, which yields $n = (0.1842, 0.6961, 0.8044)$ and, once substituted into $h^{(6)}(\Gamma_0)$ ($\mu_{\mathrm{eff}} = \mu + u n = +0.737, -0.216, -0.782$), gives $k_y = 0$ cuts of the Fig. 3 dispersion with maxima `1.632, 2.076, 2.347` ([fig3_upos_slices.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/fig3_upos_slices.csv)) against `1.59, 2.07, 2.33` read from the published plot (digitized readings are not stored). Likewise, a spin-symmetric paramagnetic state cannot produce Table IV's four flat near-zero branches $\omega_{7\text{–}10} \approx 0.03\text{–}0.04$; lifting those four modes requires a small residual spin imbalance $m_z = \tfrac12(n_\uparrow - n_\downarrow) \approx 0.016\text{–}0.022$ ($\omega_{\mathrm{flat}} = u|m_z|/2$). Because the script sets $m_z = 0.016$ and $0.022$ by hand from Table IV's flat-branch frequencies, the agreement of those four branches holds by construction. Table IV's caption also prints "attractive Hubbard model" instead of "repulsive Hubbard model".
-      details:
-        - title: Calculation setup
-          body: |-
-            Compares exact self-consistent homogeneous gHFT (`non_sc_t_sea=False`, solid black curves) against the bare-$T$ Fermi-sea diagnostic (`non_sc_t_sea=True`, open blue circles) and tiny residual spin polarization $m_z = 0.016, 0.022$ (rust diamonds) at $(u, \mu) = (4, 0), (4, -3), (4, -4)$ on $31 \times 31$.
+        The unrestricted covariance equation has ten positive roots on the latter two cuts. For a tangent vector $X$ to the pure Gaussian manifold, differentiating $\Gamma^2=-I$ gives $\Gamma X+X\Gamma=0$. The ratio $\|\Gamma X+X\Gamma\|_F/\|X\|_F$ is $2$ for all 248 flat modes and below $10^{-12}$ for all 372 dispersive modes, for either sign of the response. Thus the four flat roots at each momentum are normal to the pure manifold. The pair operators have zero projection there. In a normal reference state the particle-number conserving and pair sectors decouple, in disagreement with several assignments in [Table IV][tableiv]. For the spin-balanced case the two spin-flip energies coincide at zero and the six dispersive roots remain. The six modes need not retain the same ordering across a change in occupation.
 
-  - section: Momentum coupling, Anderson–Bogoliubov sound and Néel magnons
+  - section: Hubbard figures in the journal article
+    id: journal-hubbard
+
+  - figure:
+      calculation:
+        label: Journal data and independent checks
+        image: kraus_osborne_2012_dispersion/repro_prb_88_195126.webp
+        alt: Half the inferred preprint frequency follows the revised energy points. The spin and pairing observables differ.
+      result: |-
+        The [journal article, p. 195126-4](https://d-nb.info/1211083179/34#page=4), uses new figure numbers. We read [245 values](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/published_prb_88_195126.csv) independently. In Figs. 2a,b and 4a,c all 155 energy readings agree with half the inferred preprint frequency, taking the negative branch in 4c. This scale is inferred. The [comparisons](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/prb_88_195126_comparison.csv) use a 0.06 point bound plus half the stroke for the curves in 4c. For $\mu=-3$ the article gives $n=0.81$ in the text and $0.7$ in the caption of Fig. 4. Only the latter agrees with our inferred occupations.
+
+        The journal uses an equal mixture of six excitations in Fig. 3. In an equal mixture of the six two-quasiparticle states each of four quasiparticle modes has occupation $1/2$. The covariance is zero, so $\Delta(k), S_s(k),S_z(k)$ vanish. None of the 90 readings agrees with this interpretation. If one instead averages the squared pair amplitudes of unit Frobenius norm tangent modes over the six pairs, summing both frequency signs, the result is $(u_k^4+v_k^4)/8$. Of the 30 pair measurements, five agree on the cut $(i,1)2\pi/31$ for $1\le i\le15$ in each panel. Four agree if one takes $(i,0)2\pi/31$. A linearized eigenvector has an arbitrary phase and normalization. We do not infer a coherent superposition from these ordinates.
+
+  - figure:
+      calculation:
+        label: Journal Figs. 2c and 4b
+        image: kraus_osborne_2012_dispersion/repro_prb_88_195126_outlines.webp
+        alt: The lower outlines agree closely. The largest displacement is on the upper edge of Fig. 2c.
+      result: |-
+        Project the calculated mesh onto the two views using the axes of the embedded images. Read the [upper and lower outlines](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/published_prb_88_195126_outlines.csv) at 519 columns. Eleven upper readings are clipped. At the scale inferred from the cuts, the mesh passes within two pixels in each coordinate of 517 of 519 lower readings and 418 of 508 upper readings. The preprint scale gives 107 of 1,027 in total. The [row differences](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/prb_88_195126_outlines.csv) are calculated minus measured, positive downwards.
+
+        The largest vertical displacement is 17 pixels on the upper edge of Fig. 2c. This suggested testing the edges of the momentum grid. Including $k_x=2\pi$ gives 1,009 of 1,027, including $k_y=2\pi$ alone gives 770, and including both gives 841. These are [tests of the projection](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/README.md#further-checks) made after seeing the outlines. The images cannot determine the energies at hidden vertices.
+
+  - section: Linearized dynamics and the Heisenberg limit
+    id: tdvp-rpa-check
+
+  - figure:
+      calculation:
+        label: Checks of the excitation spectrum
+        image: kraus_osborne_2012_dispersion/repro_fig1_tdvp_rpa_validation.webp
+        alt: Frequencies from the dense linearized flow and the random-phase approximation
+      result: |-
+        On a $2\times3$ cluster at $(u,\mu)=(-4,1)$ we compare [all 66 modes](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/fig1_bcs_2x3_validation.csv) with the full linearization. The [largest absolute difference](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/fig1_validation_summary.csv) is below $3\times10^{-6}t$. For the $2\times4$ antiferromagnet at $(4,-2)$ the spin-wave frequency $1.03290t$ agrees to $10^{-10}t$. These checks use physical time and count the bond along a length-two direction once. Counting that bond twice on the response side alone makes the determinant at the original spin-wave frequency exceed $0.05$ in magnitude. The momentum-sector calculation diagonalizes dense matrices. Only the small response matrix at fixed momentum and frequency costs linear time in the number of sites. The second panel compares the [large-$u$ limit](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/fig1_afm_heisenberg_scaling.csv) with $J=4t^2/u$.
+
+  - section: Coupled momenta
     id: figure-4-full-momentum-coupled-generalized-rpa-andersonbogoliubov-sound-neel-afm-magnons
 
   - figure:
       calculation:
-        label: Exact $\mathcal{O}(N)$ Woodbury RPA along $\Gamma \to X \to M \to \Gamma$
+        label: Collective modes along $\Gamma\to X\to M\to\Gamma$
         image: kraus_osborne_2012_dispersion/repro_fig4_full_rpa_collective.webp
-        alt: Gapless sound in the attractive model and spin waves in the repulsive model
+        alt: The paired phase has a sound mode, and the antiferromagnet has a gapless spin wave.
       result: |-
-        **Extension (solving `1205.5113` Eq. 2 exactly with full cross-momentum $\mathbf{k} \leftrightarrow \mathbf{k}'$ RPA coupling):**
+        This calculation extends the preprint. The [coupled response](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/fig4_rpa_paths.nc) on $31\times31$ squares restores the acoustic branch. At the smallest nonzero wave number the [frequency divided by wave number](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/fig4_bcs_rpa_summary.csv) is $1.007,1.145,1.007$ in lattice units. These are finite-grid estimates. The nearest point to $X$ on this odd grid has $k_x=30\pi/31$. For the $32\times32$ Néel state the magnon dispersion approaches $2J\sqrt{1-\gamma_Q^2}$ with $\gamma_Q=(\cos Q_x+\cos Q_y)/2$.
 
-        - **Setup:** Evaluates `hubbard_rpa_path` along $\Gamma(0,0) \to X(\pi,0) \to M(\pi,\pi) \to \Gamma(0,0)$ in physical TDVP units ($\dot{\Gamma} = 4[h^{(6)}, \Gamma]$) for all three Table I attractive superfluid points on $31 \times 31$ (panels a–b) and half-filling repulsive Néel AFM states on $32 \times 32$ across $u \in \{3, 4, 8, 16\}$ (panels c–d), broadening spectral maps with $\eta = 0.05\,t$.
-        - **Physics recovered beyond the uncoupled per-$\mathbf{k}$ truncation:** Restoring cross-momentum interaction scattering $24[\mathrm{tr}_2(U\hat{\Gamma}_1), \Gamma_0]$ transforms the gapped per-$\mathbf{k}$ curves of Fig. 2 into a **gapless Anderson–Bogoliubov Goldstone sound mode** $\omega_{\mathrm{AB}}(\mathbf{Q}) = c_s|\mathbf{Q}| \to 0$ sitting strictly below the two-quasiparticle continuum edge $\omega_{\mathrm{2QP}}(\mathbf{Q}) \ge 2\Delta$ for all three attractive points: $c_s = 1.007\,t$ at $(-4, 1)$ and its exact particle–hole twin $(-4, 3)$ ($2\Delta = 1.727\,t$, $\omega_{\mathrm{AB}}(X) = 1.197\,t$), and $c_s = 1.145\,t$ at $(-2, 2)$ ($2\Delta = 0.298\,t$, where the collective branch closely tracks the low-lying 2-QP edge). In the repulsive half-filling Néel AFM (panels c–d), the exact $2 \times 2$ Schrieffer–Wen–Zhang RPA resolves the gapless magnon $\omega_{\mathrm{sw}}(\mathbf{Q})$ vanishing at both $\Gamma$ and $M$ well below the Mott gap $2\Delta_{\mathrm{AF}}$ and collapsing onto the Heisenberg linear spin-wave dispersion $2J\sqrt{1 - \gamma_{\mathbf{Q}}^2}$ ($J = 4t^2/u$) as $u$ increases.
-
-  - section: Summary Tables (`1205.5113` Tables I & III vs. `gaussianx`)
+  - section: Fillings and pairing in the preprint
 
   - table:
       id: values-density-gap
-      row_headers: 2
-      guide: Density and pairing gap by regime
+      row_headers: 1
+      guide: Density per spin and pairing per particle
       refs: [tablei, tableiii]
       columns:
-        - Regime
-        - $(u, \mu)$
+        - $(u,\mu)$
         - Published $n$
-        - "`gaussianx` SC gHFT $n$"
-        - Bare-$T$ sea $n$ (#124)
-        - Gap $\Delta$
+        - $-\mu N$
+        - $+\mu N$
+        - Inferred spin sea
         - Published $p$
-        - '`gaussianx` $p_{\mathrm{onsite}}$ / $p_{\mathrm{full}}$'
-        - RPA sound $c_s$
-      align:
-        - left
-        - right
-        - right
-        - right
-        - right
-        - right
-        - right
-        - right
-        - right
+        - Full sum $p$
+      align: [left, right, right, right, right, right, right]
       rows:
-        - - Attractive ($31\times 31$)
-          - $(-4, 1)$
-          - $0.83$
-          - $0.8280$
-          - —
-          - $0.8635$
-          - $0.028$
-          - $0.0281$ / $0.0757$
-          - $1.007\,t$
-        - - Attractive ($31\times 31$)
-          - $(-2, 2)$
-          - $0.24$
-          - $0.2409$
-          - —
-          - $0.1492$
-          - $0.045$
-          - $0.0115$ / $0.0581$
-          - $1.145\,t$
-        - - Attractive ($31\times 31$)
-          - $(-4, 3)$
-          - $0.17$
-          - $0.1720$
-          - —
-          - $0.8635$
-          - $0.13$
-          - $0.1355$ / $0.3646$
-          - $1.007\,t$
-        - - Repulsive ($31\times 31$)
-          - $(4, 0)$
-          - $0.18$
-          - $0.2851$
-          - $0.1842$
-          - $0$
-          - $0$
-          - $0$
-          - —
-        - - Repulsive ($31\times 31$)
-          - $(4, -3)$
-          - $0.70$
-          - $0.6171$
-          - $0.6962$
-          - $0$
-          - $0$
-          - $0$
-          - —
-        - - Repulsive ($31\times 31$)
-          - $(4, -4)$
-          - $0.81$
-          - $0.7086$
-          - $0.8044$
-          - $0$
-          - $0$
-          - $0$
-          - —
+        - ['$(-4,1)$', '0.83', '1', '0.82804', '—', '0.028', '0.07572']
+        - ['$(-2,2)$', '0.24', '1', '0.24090', '—', '0.045', '0.05808']
+        - ['$(-4,3)$', '0.17', '1', '0.17196', '—', '0.13', '0.36462']
+        - ['$(4,0)$', '0.18', '0.28512', '0.28512', '0.18418', '—', '0']
+        - ['$(4,-3)$', '0.70', '0.06348', '0.61707', '0.69823', '—', '0']
+        - ['$(4,-4)$', '0.81', '0', '0.70864', '0.81270', '—', '0']
+
+  - text: |-
+      The two sign columns give the minimum within the spin-balanced homogeneous family. At $u<0$ the reported pairing sum uses the $+\mu N$ solution. At $u>0$ the normal solutions are unpaired. The [state table](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/1205_5113_states.csv) gives three energies per site for the repulsive interaction with $+\mu N$. These are the minimum over the two spin populations, the minimum at equal populations and the energy of the inferred split shells. For $-\mu N$ and the unsplit bare sea the table gives only the fillings.
+
+audit:
+  date: 2026-12-20
+  by: OpenAI Codex (GPT-6)
+  verdict: passed
+  report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/kraus_osborne_2012_dispersion.md
+  digest: sha256:6d71ed4a75291de8

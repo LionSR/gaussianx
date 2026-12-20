@@ -22,6 +22,7 @@ from functools import lru_cache
 from itertools import permutations
 from typing import NamedTuple
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 
@@ -58,6 +59,8 @@ class KBlockSpectrumResult(NamedTuple):
     u: float
     mu: float
     factor4: bool
+    # Relative norm of the differentiated purity constraint on each eigenvector.
+    tangent_defect: np.ndarray | None = None
 
 
 class RPAPathResult(NamedTuple):
@@ -120,7 +123,7 @@ def _four_mode_majorana_tensors() -> tuple[np.ndarray, dict[str, np.ndarray], li
         "Delta_k": ad[0] @ ad[2],
         "Delta_S": ad[0] @ ad[1],
         "S_z": n_op[0] - n_op[2],
-        "S_T": ad[0] @ a[2] + ad[0] @ a[3],
+        "S_T": ad[0] @ a[3],
         "C": n_op[0] + n_op[2],
     }
     obs_mats: dict[str, np.ndarray] = {}
@@ -137,62 +140,53 @@ def _four_mode_majorana_tensors() -> tuple[np.ndarray, dict[str, np.ndarray], li
 
 
 def _bcs_4mode_majorana_G0_h6(
-    xi_up: float,
-    xi_dn: float,
+    xi_up: float | np.ndarray,
+    xi_dn: float | np.ndarray,
     gap: float,
-    occ_override: tuple[float, float] | None = None,
+    occ_override: tuple[np.ndarray, ...] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Exact 8×8 real antisymmetric Majorana `(G0, h6)` for modes `(k_up, -k_up, k_dn, -k_dn)`.
+    r"""Majorana reference state and field for independent pairs of momenta.
 
-    Uses Majorana ordering `c_j = a_j^dag + a_j` (j=0..3), `c_{j+4} = -i(a_j^dag - a_j)`.
-    For `H_mf = sum_j xi_j n_j - gap (ad0 ad3 + ad1 ad2 + h.c.)`:
-      - `h6[j, j+4] = -xi_j / 4` (since `n_j = (1 - i c_j c_{j+4})/2` and `2 h_{j,j+4} = -xi_j/2`)
-      - Pairing `-gap (ad0 ad3 + a3 a0) = -(gap/2) (i c0 c7 + i c4 c3)` ->
-        `h6[0, 7] = -gap/4`, `h6[3, 4] = +gap/4`, and identically for `(1, 2)`:
-        `h6[1, 6] = -gap/4`, `h6[2, 5] = +gap/4`.
+    The auxiliary basis is $(k\uparrow,-k\uparrow,k\downarrow,-k\downarrow)$,
+    with Majoranas $a^\dagger + a$ and $-i(a^\dagger-a)$. Thus
+    $n_j=(1-i c_j c_{j+4})/2$. The singlet term is
+    $-\Delta(a_0^\dagger a_3^\dagger + a_1^\dagger a_2^\dagger + \mathrm{h.c.})$.
     """
-    h6 = np.zeros((8, 8), dtype=np.float64)
-    xis = (xi_up, xi_up, xi_dn, xi_dn)
-    for j, xj in enumerate(xis):
-        h6[j, j + 4] = -0.25 * xj
-        h6[j + 4, j] = 0.25 * xj
-    if gap != 0.0:
-        for a_i, b_i in ((0, 3), (1, 2)):
-            # -gap (ad_a ad_b + a_b a_a) = -(gap/2)(i c_a c_{b+4} + i c_{a+4} c_b)
-            # Check sign: ad_a ad_b + a_b a_a = (1/4)[(c_a + i c_{a+4})(c_b + i c_{b+4}) + (c_b - i c_{b+4})(c_a - i c_{a+4})]
-            #           = (i/2)(c_a c_{b+4} - c_b c_{a+4}) = (i/2)(c_a c_{b+4} + c_{a+4} c_b)
-            # Wait: check (c_b - i c_{b+4})(c_a - i c_{a+4}) = -c_a c_b + i c_a c_{b+4} + i c_{a+4} c_b + c_{a+4} c_{b+4}!
-            # Adding (c_a + i c_{a+4})(c_b + i c_{b+4}) = c_a c_b + i c_a c_{b+4} + i c_{a+4} c_b - c_{a+4} c_{b+4}
-            # gives (2i/4)(c_a c_{b+4} + c_{a+4} c_b) = (i/2)(c_a c_{b+4} + c_{a+4} c_b).
-            # So -gap (ad_a ad_b + a_b a_a) = i * (-gap/2) (c_a c_{b+4} + c_{a+4} c_b),
-            # hence 2 h6[a, b+4] = -gap/2 => h6[a, b+4] = -gap/4 and h6[a+4, b] = -gap/4 (h6[b, a+4] = +gap/4)!
-            h6[a_i, b_i + 4] = -0.25 * gap
-            h6[b_i + 4, a_i] = 0.25 * gap
-            h6[a_i + 4, b_i] = -0.25 * gap
-            h6[b_i, a_i + 4] = 0.25 * gap
-
-    G0 = np.zeros((8, 8), dtype=np.float64)
-    if occ_override is not None:
-        nu_k, nd_k = occ_override
-        for j, occ in enumerate((nu_k, nu_k, nd_k, nd_k)):
-            val = 1.0 - 2.0 * occ
-            G0[j, j + 4] = val
-            G0[j + 4, j] = -val
-        return G0, h6
-
+    up, dn = np.broadcast_arrays(xi_up, xi_dn)
+    h6 = np.zeros(up.shape + (8, 8), dtype=np.float64)
+    j = np.arange(4)
+    h6[..., j, j + 4] = -0.25 * np.stack((up, up, dn, dn), axis=-1)
+    h6[..., (0, 1, 2, 3), (7, 6, 5, 4)] = 0.25 * gap * np.array([-1, -1, 1, 1])
+    h6 -= h6.swapaxes(-1, -2)
     if abs(gap) > 1.0e-15:
-        xi_avg = 0.5 * (xi_up + xi_dn)
-        E = float(np.hypot(xi_avg, gap))
-        # G0 = -h6_norm / (E / 4) -> wait: for H = xi n -> h6[j, j+4] = -xi/4;
-        # when xi > 0 (empty), G0[j, j+4] = +1 = -h6[j, j+4] / (xi/4)!
-        # Let's verify: [h6, G0] = 0 and G0 = -4 h6 / E!
-        G0 = -(4.0 / E) * h6
-    else:
-        for j, xj in enumerate(xis):
-            val = 1.0 if xj >= 0.0 else -1.0
-            G0[j, j + 4] = val
-            G0[j + 4, j] = -val
+        if occ_override is not None or not np.array_equal(up, dn):
+            raise ValueError("A paired reference requires equal spin fields and BCS occupations.")
+        return -(4.0 / np.hypot(up, gap))[..., None, None] * h6, h6
+
+    occ = (up < 0, dn < 0) if occ_override is None else occ_override
+    if len(occ) == 2:
+        occ = (occ[0], occ[0], occ[1], occ[1])
+    G0 = np.zeros_like(h6)
+    G0[..., j, j + 4] = 1.0 - 2.0 * np.stack(occ, axis=-1)
+    G0 -= G0.swapaxes(-1, -2)
     return G0, h6
+
+
+def _channel_projections(modes, omega, observables):
+    r"""Compute $\|oP_{\pm\omega}\|$ without choosing eigenvector phases.
+
+    For a matrix of columns $V$ spanning one eigenspace, its orthogonal
+    projector is $V(V^\dagger V)^+ V^\dagger$. Form one Gram matrix per
+    momentum with different absolute frequencies in separate blocks.
+    """
+    chi = np.concatenate([modes, modes.conj()], axis=-1)
+    w = np.concatenate([omega, omega], axis=-1)
+    block = (np.abs(w[:, :, None] - w[:, None, :]) < 1e-9) & (w[:, :, None] > 0) & (w[:, None, :] > 0)
+    gram = np.where(block, chi.conj().swapaxes(1, 2) @ chi, 0)
+    inv = np.linalg.pinv(gram, hermitian=True, rcond=1e-12)
+    coeff = observables @ chi
+    dots = ((coeff @ inv) * coeff.conj()).real
+    return np.sqrt(np.maximum(0, dots @ block[:, :, :omega.shape[1]]))
 
 
 def kraus_osborne_k_block_modes(
@@ -204,6 +198,9 @@ def kraus_osborne_k_block_modes(
     factor4: bool = False,
     m_z: float = 0.0,
     non_sc_t_sea: bool = False,
+    spin_occupations: np.ndarray | None = None,
+    response_u: float | None = None,
+    eigenspace_weights: bool = False,
     k_indices: list[tuple[int, int]] | None = None,
 ) -> KBlockSpectrumResult:
     r"""Compute the per-$\mathbf{k}$ $(\mathbf{k}, -\mathbf{k})$ $\mathfrak{so}(8)$ excitation spectrum (`1205.5113` Eq. 2–3).
@@ -213,7 +210,7 @@ def kraus_osborne_k_block_modes(
     shape : tuple[int, int]
         2D square lattice size `(Lx, Ly)` (default `(31, 31)` as in `1205.5113`).
     u, mu, t : float
-        Hubbard interaction $u$, chemical potential $+\mu\sum n$ (paper convention),
+        Hubbard interaction $u$, chemical potential $+\mu\sum n$ (inferred from Table I),
         and hopping $t = 1$.
     factor4 : bool
         If `False` (default), reproduces `1205.5113v1` Eq. (2) directly (omitting
@@ -228,26 +225,76 @@ def kraus_osborne_k_block_modes(
         Diagnostic mode for `1205.5113` Table III ($u > 0$): fills $\Gamma_0$ from the
         bare Majorana quadratic sea $\varepsilon(\mathbf{k}) + \mu + u/2 < 0$
         ($n = 0.184, 0.696, 0.804$ at $\mu = 0, -3, -4$) while evaluating $h^{(6)}(\Gamma_0)$
-        at $\mu + u n$. Default `False` uses the exact self-consistent gHFT ground state.
+        at $\mu + u n$. The default is the spin-balanced homogeneous minimum.
+    spin_occupations : numpy.ndarray, optional
+        Normal reference on the repulsive side. Supply occupations in order
+        $(\downarrow,\uparrow)$, shape $(2,L_x,L_y)$.
+        Both the Hartree shifts and the covariance are computed from this array.
+        Incompatible with `m_z` and `non_sc_t_sea`.
+    response_u : float, optional
+        Interaction in the variation of the mean field. Defaults to $u$.
+        Other values test the residual interaction at fixed reference state.
+        In particular, $-u$ reverses the order of the contracted Majorana
+        indices in this term alone and is not the physical TDVP.
+    eigenspace_weights : bool
+        If true, replace the magnitude on each normalized eigenvector
+        by the norm of the observable projected onto its whole frequency
+        space. Include both signs of the frequency for a real oscillation.
+        Frequencies within $10^{-9}$ are grouped. Values are repeated for
+        each member of the group. These projections are independent of
+        how the eigensolver chooses a basis in a degenerate subspace.
     k_indices : list[tuple[int, int]], optional
         Optional subset of `(ix, iy)` points to evaluate (e.g. a 1D slice); when
         `None`, evaluates all `Lx * Ly` Brillouin-zone points.
+
+    Notes
+    -----
+    The matrix acts on the entire space of antisymmetric variations.
+    On a pure orbit only eigenvectors $X$ with $\Gamma_0 X + X\Gamma_0=0$
+    are tangent. The field `tangent_defect` contains the Frobenius norm
+    of this anticommutator divided by that of $X$. Interpret this test
+    only on populated branches at a pure reference. The defect is
+    evaluated per eigenvector, even for an eigenspace projection.
+
+    Frequencies are in increasing order with trailing zeros for
+    missing modes. The last axis holds all positive frequencies on
+    the requested momenta, with room for at least six branches (ten
+    at nonzero magnetization in the normal phase). Equal total spin
+    populations do not imply equal occupations at $k$ and $-k$.
     """
     lx, ly = shape
     n_sites = lx * ly
     kx = 2.0 * np.pi * np.arange(lx, dtype=np.float64) / lx
     ky = 2.0 * np.pi * np.arange(ly, dtype=np.float64) / ly
 
-    state = solve_hubbard_bcs(shape, u=u, mu=mu, t=t, shifted_interaction=False)
+    with jax.enable_x64():
+        state = solve_hubbard_bcs(shape, u=u, mu=mu, t=t, shifted_interaction=False)
     eps2d = np.asarray(state.eps_k, dtype=np.float64)
-    if non_sc_t_sea and u > 0.0:
-        occ_map = (eps2d + mu + 0.5 * u < 0.0).astype(np.float64)
-        n_spin = float(np.mean(occ_map))
+    if spin_occupations is not None:
+        if u <= 0 or non_sc_t_sea or m_z != 0:
+            raise ValueError("Supply a single normal reference for u > 0.")
+        occ = np.asarray(spin_occupations)
+        if (occ.shape != (2, lx, ly) or np.iscomplexobj(occ) or not np.isfinite(occ).all()
+                or np.any((occ < 0) | (occ > 1))):
+            raise ValueError("Expected finite spin occupations in [0,1] with shape (2,Lx,Ly).")
+        down_map, up_map = occ
+        occ_map = (up_map, down_map)
+        n_spin = float(np.mean(occ))
+        m_z = float(np.mean(up_map) - n_spin)
+        gap = 0.0
+    elif non_sc_t_sea and u > 0.0:
+        sea = eps2d + mu + 0.5 * u < 0.0
+        occ_map = (sea, sea)
+        n_spin = float(np.mean(sea))
         gap = 0.0
     else:
         n_spin = state.n_per_spin
         gap = state.gap
         occ_map = None
+        if u >= 0 and m_z == 0:
+            up_map = np.asarray(state.v_k)**2
+            down_map = np.roll(up_map[::-1, ::-1], (1, 1), axis=(0, 1))
+            occ_map = (up_map, down_map)
 
     if gap > 1.0e-12:
         E2d = np.sqrt((eps2d + mu + u * n_spin) ** 2 + gap * gap)
@@ -258,8 +305,10 @@ def kraus_osborne_k_block_modes(
         pairing_full = 0.0
         pairing_onsite = 0.0
 
-    U_unit, obs_mats, pairs = _four_mode_majorana_tensors()
-    U_k = (float(u) / float(n_sites)) * U_unit
+    with jax.enable_x64():
+        U_unit, obs_mats, pairs = _four_mode_majorana_tensors()
+    vertex = float(u if response_u is None else response_u)
+    U_k = (vertex / float(n_sites)) * U_unit
     scale = 4.0 if factor4 else 1.0
 
     # Precompute index maps and the linear map X_vec -> dH(X_vec) (28 -> 8x8) ONCE.
@@ -282,38 +331,50 @@ def kraus_osborne_k_block_modes(
         if k_indices is None
         else list(k_indices)
     )
+    n_up = n_spin + m_z
+    n_dn = n_spin - m_z
+
+    if pts:
+        ix, iy = np.asarray(pts, dtype=np.intp).T
+        xi = eps2d[ix, iy] + mu
+        occ_ov = None
+        if occ_map is not None:
+            nu, nd = occ_map
+            occ_ov = nu[ix, iy], nu[-ix, -iy], nd[ix, iy], nd[-ix, -iy]
+        G0, h6 = _bcs_4mode_majorana_G0_h6(xi + u * n_dn, xi + u * n_up, gap, occ_ov)
+
+        # Form all commutators with the 28 basis elements at once. Only
+        # the upper triangle is independent. A zero marks an absent mode.
+        h = h6[:, None]
+        g = G0[:, None]
+        Y = scale * (h @ basis_X - basis_X @ h + dH_basis @ g - g @ dH_basis)
+        evals, evecs = np.linalg.eig(Y[..., idx_i, idx_j].swapaxes(-1, -2))
+        pos = np.where(evals.imag > 1e-9, evals.imag, np.inf)
+        n_branches = max(n_branches, int(np.isfinite(pos).sum(axis=1).max()))
+
     omegas_out = np.zeros((lx, ly, n_branches), dtype=np.float64)
+    defects = np.zeros_like(omegas_out)
     weights_out = {
         name: np.zeros((lx, ly, n_branches), dtype=np.float64) for name in obs_mats
     }
 
-    n_up = n_spin + m_z
-    n_dn = n_spin - m_z
-
-    for ix, iy in pts:
-        xi_up = float(eps2d[ix, iy] + mu + u * n_dn)
-        xi_dn = float(eps2d[ix, iy] + mu + u * n_up)
-        occ_ov = (float(occ_map[ix, iy]), float(occ_map[ix, iy])) if occ_map is not None else None
-        G0, h6 = _bcs_4mode_majorana_G0_h6(xi_up, xi_dn, gap, occ_override=occ_ov)
-        # Vectorized action on all 28 basis matrices at once:
-        Y = scale * (
-            np.matmul(h6[None, :, :], basis_X)
-            - np.matmul(basis_X, h6[None, :, :])
-            + np.matmul(dH_basis, G0[None, :, :])
-            - np.matmul(G0[None, :, :], dH_basis)
-        )
-        M28 = Y[:, idx_i, idx_j].T  # (28, 28)
-        evals, evecs = np.linalg.eig(M28)
-        pos_idx = [i for i, ev in enumerate(evals) if np.imag(ev) > 1.0e-9]
-        pos_idx.sort(key=lambda i: np.imag(evals[i]))
-        m_take = min(len(pos_idx), n_branches)
-        for b in range(m_take):
-            ei = pos_idx[b]
-            omegas_out[ix, iy, b] = float(np.imag(evals[ei]))
-            v = evecs[:, ei]
-            v = v / max(float(np.linalg.norm(v)), 1.0e-15)
+    if pts:
+        order = np.argsort(pos, axis=1, stable=True)[:, :n_branches]
+        freqs = np.take_along_axis(pos, order, axis=1)
+        valid = np.isfinite(freqs)
+        omegas_out[ix, iy] = np.where(valid, freqs, 0)
+        modes = np.take_along_axis(evecs, order[:, None, :], axis=2)
+        # The independent upper triangle of each mode has norm one.
+        variations = (modes.swapaxes(1, 2) @ basis_X.reshape(28, 64)).reshape(len(ix), n_branches, 8, 8)
+        anti = g @ variations + variations @ g
+        defects[ix, iy] = np.where(valid, np.linalg.norm(anti, axis=(-2, -1)) / np.sqrt(2.0), 0)
+        if eigenspace_weights:
+            projected = _channel_projections(modes, omegas_out[ix, iy], np.stack(list(obs_vecs.values())))
+            for name, data in zip(obs_vecs, projected.swapaxes(0, 1), strict=True):
+                weights_out[name][ix, iy] = data
+        else:
             for name, ovec in obs_vecs.items():
-                weights_out[name][ix, iy, b] = float(np.abs(np.dot(ovec, v)))
+                weights_out[name][ix, iy] = np.where(valid, np.abs(ovec @ modes), 0)
 
     return KBlockSpectrumResult(
         kx=kx,
@@ -327,6 +388,7 @@ def kraus_osborne_k_block_modes(
         u=float(u),
         mu=float(mu),
         factor4=bool(factor4),
+        tangent_defect=defects,
     )
 
 
@@ -453,15 +515,22 @@ def hubbard_rpa_path(
     )
 
 
-def verify_tdvp_rpa_equivalence(
+def tdvp_rpa_spectra(
     shape: tuple[int, int] = (2, 3),
     *,
     u: float = -4.0,
     mu: float = 1.0,
-) -> dict[str, float]:
-    r"""Verify exact equivalence of `observable.tangent.linearize` and `observable.fermion_rpa` on small lattices."""
+) -> tuple[np.ndarray, np.ndarray, dict[str, float]]:
+    r"""Compare a full Gaussian linearization with all momentum sectors.
+
+    For a periodic attractive Hubbard lattice, return the sorted frequencies
+    of the dense tangent calculation, the sorted RPA frequencies, and the
+    diagnostics of `verify_tdvp_rpa_equivalence`. The two arrays each have
+    $V(2V-1)$ entries on $V$ sites, counting zero modes. This small-system
+    check includes momenta along length-two axes with a single bond.
+    """
     H, _ = kraus_hubbard_hamiltonian(shape, u=u, mu=mu, shifted_interaction=False)
-    res = solve_ghft_ground_state(H, shape, u=u, tol=1.0e-12, max_steps=1200)
+    res = solve_ghft_ground_state(H, shape, u=u, tol=1.0e-12, max_steps=1200).checked()
     lin = linearize(H, res.value)
     modes = lin.modes(zero_rtol=1.0e-7)
 
@@ -483,13 +552,24 @@ def verify_tdvp_rpa_equivalence(
         np.concatenate([np.zeros(n_zero, dtype=np.float64), np.asarray(modes.frequencies.real)])
     )
     K4_0, _ = bcs_rpa_woodbury(state, (0, 0), 0.0)
-    return {
+    diagnostics = {
         "stationarity": float(lin.stationarity),
         "kahler_defect": float(lin.kahler_defect),
         "energy_diff": float(abs(float(res.objective) - n_sites * state.energy_per_site)),
         "max_freq_diff": float(np.max(np.abs(exact_sorted - rpa_sorted))),
         "goldstone_det": float(abs(jnp.linalg.det(K4_0[:3, :3]))),
     }
+    return exact_sorted, rpa_sorted, diagnostics
+
+
+def verify_tdvp_rpa_equivalence(
+    shape: tuple[int, int] = (2, 3),
+    *,
+    u: float = -4.0,
+    mu: float = 1.0,
+) -> dict[str, float]:
+    r"""Return the errors and stationarity diagnostics of `tdvp_rpa_spectra`."""
+    return tdvp_rpa_spectra(shape, u=u, mu=mu)[2]
 
 
 __all__ = [
@@ -509,5 +589,6 @@ __all__ = [
     "kraus_osborne_k_block_modes",
     "solve_hubbard_afm",
     "solve_hubbard_bcs",
+    "tdvp_rpa_spectra",
     "verify_tdvp_rpa_equivalence",
 ]

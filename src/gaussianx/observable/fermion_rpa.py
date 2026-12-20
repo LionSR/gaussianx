@@ -36,7 +36,13 @@ from .mean_field import bcs_at_potential, thermal_gap
 
 
 class HubbardBCSState(NamedTuple):
-    """Homogeneous spin-$1/2$ Hubbard BCS or paramagnetic gHFT fixed point."""
+    r"""Homogeneous Hubbard BCS or spin-balanced normal reference.
+
+    In a determinant, `E_k` is the energy of the quasiparticle with
+    respect to the selected vacuum. It is $-\xi_k$ on occupied levels
+    and $\xi_k$ on empty levels. These energies can have either sign
+    when the occupation minimizes the energy over discrete fillings.
+    """
 
     shape: tuple[int, ...]
     eps_k: Array
@@ -94,11 +100,17 @@ def solve_hubbard_bcs(
     r"""Solve the exact homogeneous gHFT ground state (BCS for $u < 0$, paramagnetic for $u \ge 0$).
 
     Uses unshifted $u\sum_x n_{x\uparrow} n_{x\downarrow} + \mu\sum_{x,\sigma} n_{x\sigma}$
-    when `shifted_interaction=False` (matching `1205.5113` Tables I–III), or
+    when `shifted_interaction=False` (the sign inferred for `1205.5113` Table I), or
     $u\sum_x (n_{x\uparrow}-\tfrac12)(n_{x\downarrow}-\tfrac12) + \mu\sum_{x,\sigma} n_{x\sigma}$
     when `shifted_interaction=True`. Pass `eps_k` explicitly when cross-checking
     against a real-space `Hubbard.square` lattice with $L_\alpha = 2$ (where PBC
     bonds are deduplicated).
+
+    For $u\geq 0$ the minimization is over uniform, spin-balanced
+    determinants. At fixed particle number a partially occupied last
+    shell is possible. Its occupations are taken in flattened momentum
+    order, pairing $k\uparrow$ with $-k\downarrow$ for an even band.
+    A sign test on the Hartree energies alone need not give this rank.
     """
     eps = _band(shape, t, eps_k)
     mu_base = float(mu) - (0.5 * float(u) if shifted_interaction else 0.0)
@@ -114,7 +126,13 @@ def solve_hubbard_bcs(
     else:
         # Paramagnetic minimum over the discrete fillings of the sorted levels.
         n_sites = eps.size
-        cum_eps = np.concatenate([[0.0], np.cumsum(np.sort(eps.ravel()))]) / n_sites
+        # Resolve roundoff within a degenerate shell by momentum index.
+        levels = eps.ravel()
+        order = np.argsort(levels, kind="stable")
+        tol = 32 * np.finfo(float).eps * np.max(np.abs(levels))
+        shells = np.r_[0, np.cumsum(np.diff(levels[order]) > tol)]
+        order = order[np.lexsort((order, shells))]
+        cum_eps = np.concatenate([[0.0], np.cumsum(levels[order])]) / n_sites
         n_grid = np.arange(n_sites + 1, dtype=np.float64) / n_sites
         e_grid = 2.0 * cum_eps + 2.0 * mu_base * n_grid + u * n_grid * n_grid + e_const_site
         i_best = int(np.argmin(e_grid))
@@ -122,6 +140,12 @@ def solve_hubbard_bcs(
 
     xi_fin = eps + mu_base + u * n_best
     E_fin, uk_fin, vk_fin = _coherence_factors_np(xi_fin, dl_best)
+    if u >= 0.0:
+        vk_fin = np.zeros_like(eps)
+        vk_fin.flat[order[:i_best]] = 1.0
+        uk_fin = 1.0 - vk_fin
+        # An occupied momentum creates a hole, even if xi_k is positive.
+        E_fin = (uk_fin - vk_fin) * xi_fin
     return HubbardBCSState(
         shape=tuple(shape),
         eps_k=jnp.asarray(eps),
@@ -182,8 +206,9 @@ def bcs_rpa_woodbury(
     r"""Exact $\mathcal{O}(N)$ $4 \times 4$ Woodbury RPA matrix $K_4(\mathbf{Q}, z)$ and bare bubble $\Pi^0(\mathbf{Q}, z)$.
 
     Channel ordering is `[Higgs (amplitude), Goldstone (phase), Charge, Spin-z]`.
-    The first three channels couple into the charge–Higgs–Goldstone block while
-    `Spin-z` decouples identically. Supports scalar or 1D array `z` via `jax.vmap`.
+    For an inversion-symmetric reference the first three channels couple
+    into the charge–Higgs–Goldstone block and `Spin-z` decouples.
+    Supports scalar or 1D array `z` via `jax.vmap`.
     """
     u_k = state.u_k.ravel()
     v_k = state.v_k.ravel()
@@ -286,10 +311,17 @@ def bcs_rpa_sector_spectrum(
     state: HubbardBCSState,
     q_idx: tuple[int, ...],
 ) -> tuple[Array, Array]:
-    r"""Full singlet ($S_z = 0$) and triplet ($S_z = \pm 1$) exact RPA eigenfrequencies in sector $\mathbf{Q}$.
+    r"""RPA oscillation frequencies at momentum $\mathbf{Q}$ for spin-balanced states.
 
-    Constructs the exact $2N \times 2N$ Bogoliubov-RPA matrix for validation
-    against `observable.tangent.linearize` on small and moderate lattices.
+    The two arrays give the nonnegative oscillation frequencies in the
+    $S_z=0$ and $S_z=\pm 1$ sectors. Only the real parts of the frequencies
+    are reported, so a zero does not establish dynamical stability.
+
+    The band is even. Each quasiparticle label $k$ denotes an up-spin
+    excitation of momentum $k$ or its down-spin partner of momentum $-k$.
+    For a partially filled shell, the occupations at $k$ and $-k$ can
+    differ. The two equal-spin pair sectors then need separate matrices,
+    even at equal spin populations.
     """
     u_k = np.asarray(state.u_k).ravel()
     v_k = np.asarray(state.v_k).ravel()
@@ -312,33 +344,30 @@ def bcs_rpa_sector_spectrum(
     ev_s = np.linalg.eigvals(Sig @ H2)
     singlet = np.maximum(np.sort(ev_s.real)[N:], 0.0)
 
-    # Antisymmetric partner map p(k) = (-k - Q) mod shape
-    coords = np.meshgrid(*[np.arange(L) for L in state.shape], indexing="ij")
-    p_coords = [(-c - int(qi)) % L for c, qi, L in zip(coords, q_idx, state.shape)]
-    partner = np.ravel_multi_index([pc.ravel() for pc in p_coords], state.shape)
-    anti_vecs: list[np.ndarray] = []
-    seen: set[int] = set()
-    for idx in range(N):
-        p = int(partner[idx])
-        if idx < p and idx not in seen:
-            vec = np.zeros(N, dtype=np.float64)
-            vec[idx] = 1.0 / np.sqrt(2.0)
-            vec[p] = -1.0 / np.sqrt(2.0)
-            anti_vecs.append(vec)
-            seen.add(idx)
-            seen.add(p)
-    if anti_vecs:
-        B = np.column_stack(anti_vecs)
-        d_a = B.shape[1]
-        Om_a = np.diag(B.T @ np.diag(Om) @ B)
-        c_sp = np.sqrt(2.0 / N) * (B.T @ (u_k * v_q))
-        r_sp = np.concatenate([c_sp, c_sp])
-        H2_t = np.diag(np.concatenate([Om_a, Om_a])) - state.u * np.outer(r_sp, r_sp)
-        Sig_t = np.diag(np.concatenate([np.ones(d_a), -np.ones(d_a)]))
-        ev_t = np.linalg.eigvals(Sig_t @ H2_t)
-        triplet = np.sort(np.abs(ev_t.real))
-    else:
-        triplet = np.empty((0,), dtype=np.float64)
+    # For equal spins take each unordered pair {k,p} once. The pair
+    # momentum fixes k+p=Q for spin up, k+p=-Q for spin down. The local
+    # spin-flip amplitude is the antisymmetric product of the two spinors.
+    k = np.arange(N)
+    coords = np.indices(state.shape).reshape(len(state.shape), N)
+    q = np.asarray(q_idx)[:, None]
+
+    def equal_spin(total):
+        p = np.ravel_multi_index(total - coords, state.shape, mode="wrap")
+        i = k[k < p]
+        j = p[i]
+        d = len(i)
+        if not d:
+            return np.empty(0, dtype=np.float64)
+        omega = E_k[i] + E_k[j]
+        coupling = (u_k[i] * v_k[j] - v_k[i] * u_k[j]) / sN
+        # In the sum and difference of forward and backward amplitudes
+        # the two off-diagonal blocks are D and D - 2 u c c^T. Their
+        # product gives one squared frequency per unordered pair, even
+        # for signed D. No assumption of positive curvature is required.
+        squared = np.diag(omega**2) - 2 * state.u * np.outer(omega * coupling, coupling)
+        return np.sqrt(np.linalg.eigvals(squared).astype(np.complex128)).real
+
+    triplet = np.sort(np.concatenate([equal_spin(q), equal_spin(-q)]))
     return jnp.asarray(singlet), jnp.asarray(triplet)
 
 

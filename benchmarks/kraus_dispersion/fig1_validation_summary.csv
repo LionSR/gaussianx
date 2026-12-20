@@ -1,8 +1,8 @@
 check,value
-bcs_2x3_stationarity,1.148e-10
-bcs_2x3_kahler_defect,6.661e-15
-bcs_2x3_goldstone_det,7.011e-15
-bcs_2x3_max_freq_diff,1.949e-06
+bcs_2x3_stationarity,1.351e-14
+bcs_2x3_kahler_defect,7.105e-15
+bcs_2x3_goldstone_det,2.184e-17
+bcs_2x3_max_freq_diff,3.553e-14
 afm_2x4_w_exact,1.0328976927
 afm_2x4_w_rpa,1.0328976927
-afm_2x4_abs_diff,3.464e-14
+afm_2x4_abs_diff,2.132e-14
