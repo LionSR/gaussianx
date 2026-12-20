@@ -38,7 +38,7 @@ export const systems = [
       ],
     ],
     key: "phonon",
-    reason: "Let each electron carry a cloud of displaced oscillators.",
+    reason: "Each electron carries a cloud of displaced oscillators.",
   },
   {
     icon: "kondo",
@@ -56,7 +56,7 @@ export const systems = [
       ],
     ],
     key: "kondo",
-    reason: "Conserved parity lets us infer the impurity spin from the bath.",
+    reason: "Conserved parity determines the impurity spin from the bath.",
   },
   {
     icon: "hubbard",

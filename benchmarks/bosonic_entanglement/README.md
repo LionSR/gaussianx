@@ -24,6 +24,6 @@ python benchmarks/bosonic_entanglement/reproduce_1710_04279.py --skip-plots --ch
 
 ## Scope
 
-Figs. 1, 2, 4, 5 and 6 follow the published curves by eye. The paper gives no numbers to compare with. The random state of Figs. 3 and 7 uses NumPy `default_rng(1710)` because the published coefficients are unknown. In Fig. 7(a), $T = 10{,}000$ differs from $T = 20{,}000$ by 0.55 nats, while the published symbols overlap.
+Figs. 1, 2, 4, 5, and 6 match the published curves visually; the paper does not report numerical values for those panels. The random state of Figs. 3 and 7 uses NumPy `default_rng(1710)` because the published coefficients are unavailable. In Fig. 7(a), $T = 10{,}000$ differs from $T = 20{,}000$ by 0.55 nats, whereas the published symbols overlap.
 
 The compile-once propagator runs the six-trajectory timing case at $T = 20{,}000$ in 4.6 s instead of 7.5 s (0.5 s instead of 1.2 s per trajectory after compilation), with entropies equal to $6 \times 10^{-15}$.

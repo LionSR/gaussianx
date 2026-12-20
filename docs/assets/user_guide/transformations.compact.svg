@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="400" height="1667.5" viewBox="0 0 320 1334" role="img" aria-labelledby="name description">
   <title id="name">Transformations by physical system</title>
-  <desc id="description">Phonon clouds. An electron distorts the lattice around it. ConditionalWeyl, WeylLangFirsov. Mobile impurities. Lee–Low–Pines puts the impurity at the origin. models.bose_polaron, models.fermi_polaron. Spin impurities. Fix the conserved parity and solve for the bath alone. SpinParityDecoupling, AndersonParity, BosonParityDecoupling. 1D gauge fields. Gauss’s law couples distant charges on an open U(1) chain. GaussLawElimination1D. Spin glasses. Pairwise Ising phases can entangle spin coherent states. CartanPhase. </desc>
+  <desc id="description">Phonon clouds. An electron distorts the lattice around it. ConditionalWeyl, WeylLangFirsov. Mobile impurities. Lee–Low–Pines puts the impurity at the origin. models.bose_polaron, models.fermi_polaron. Spin impurities. Conserved parity reduces the problem to the bath. SpinParityDecoupling, AndersonParity, BosonParityDecoupling. 1D gauge fields. Gauss’s law couples distant charges on an open U(1) chain. GaussLawElimination1D. Spin glasses. Pairwise Ising phases can entangle spin coherent states. CartanPhase. </desc>
   <style>
     svg, #only-light:target ~ .drawing {
       --ink: #202c35; --paper: #fff; --muted: #526574;
@@ -211,8 +211,8 @@
     </g>
     <g transform="translate(10 26)">
       <text class="heading">Spin impurities</text>
-      <text y="124">Fix the conserved parity and</text>
-      <text y="147">solve for the bath alone.</text>
+      <text y="124">Conserved parity reduces the</text>
+      <text y="147">problem to the bath.</text>
       <g class="code blue" transform="translate(0 176)">
         <text y="0">SpinParityDecoupling</text>
         <text y="21">AndersonParity</text>

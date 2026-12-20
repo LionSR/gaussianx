@@ -86,7 +86,7 @@ runs:
     baseline:
       method: conditional Gaussian and cluster MPS
     observables: [normalized total spin]
-    compare: Extend the explicit oscillator check from the negative y endpoint (0.280481 vs 0.596 measured at 4 ms) to both preparations and all 17 times. Where does the variational trace depart from the two-cluster reference?
+    compare: Extend the explicit oscillator check from the negative y endpoint (0.280481 vs 0.596 measured at 4 ms) to both preparations and all 17 times, and identify where the variational trace departs from the two-cluster reference.
 
   mei-uniform-chain:
     group: electron-phonon
@@ -213,15 +213,14 @@ runs:
       reaches lower minima than the stored ones in Figs. 3, 9(c) and 11. In Fig. 9(c) compare like with
       like: the main panel shows the translation-invariant branch of both the real-space and the
       momentum-space solver, and the lower energy of the translation-breaking state (1.2-2.6 t below
-      NGSED on the doped tilted_8 torus) is reported beside it, not hidden.
+      NGSED on the doped tilted_8 torus) is reported alongside it.
     result:
       outcome: partial
       evidence: https://github.com/LionSR/gaussianx/pull/246
       finding: >-
-        Regenerated on a cluster with the iteration caps removed and the converged flag, residual and steps
+        Regenerated on a cluster with the iteration caps removed and the converged flag, residual, and steps
         stored per solve: Fig. 1 120 of 120, Fig. 3 152 of 152, Fig. 9 33 of 33 (three starts per doped
-        point), Fig. 11 27 of 27 converged. Against a rerun of the code that made the earlier files (not
-        stored), no energy rises.
+        point), Fig. 11 27 of 27 converged. Compared with a rerun of the earlier code (not stored), no energy increased.
         Fig. 9(c) now plots the uniform real-space branch, which matches NGSED to 2e-4 t for u <= 6.6,
         beside the lower bipolaron crystal (1.2-2.6 t below NGSED).
       limits: >-
@@ -304,7 +303,7 @@ runs:
         three periods ending at t = 44, and 3.13e-3 to 3.51e-3 for windows ending at t = 60 to 100, against about
         3.55e-3. The paper states neither cutoff. In Fig. 7(a) the Kondo current falls between |V_e| = 0.4 and 0.5,
         so the conductance turns negative there instead of returning to about 1.0; the cause is not known. The
-        Fig. 8-9 data come from an earlier batched run and store no dt, Lambda or per-amplitude quality numbers
+        Fig. 8-9 data come from an earlier batched run and do not store dt, Lambda, or per-amplitude quality numbers
         (rerun queued as shi-pulses-g0-rerun).
 
   shi-pulses-g0-rerun:
@@ -452,7 +451,7 @@ runs:
       observation_time: 140 t_F
       time_step: 0.05 t_F, with a check at 0.025 t_F
       momentum_cutoff: 5 k_F, with a check at 10 k_F
-      spectral_window: Lorentzian damping 0.008 E_F (the paper states none)
+      spectral_window: Lorentzian damping 0.008 E_F (not stated in the paper)
     observables: [Ramsey contrast, radio-frequency peaks]
     compare: Compare the time traces and peak positions at both momenta.
 
@@ -567,7 +566,7 @@ runs:
     baseline:
       determinants: as published (GHF ≤40, UHF ≤160)
     observables: [projected ground-state energy]
-    compare: Match each published basis. Compare energy per site in Table I and total energy in Table II after symmetry projection.
+    compare: Match each published basis, and compare energy per site in Table I and total energy in Table II after symmetry projection.
 
   rodriguez-uncapped:
     group: basis
@@ -638,7 +637,7 @@ runs:
       basis_cap_l8: 64
       final_jt_l4: { measurement: duration, side: local }
     observables: [energy variance, Krylov subspace dimension]
-    compare: Compare both curves at L = 4, 6 and 8. Extend the L = 4 trace to the published final time Jt.
+    compare: Compare both curves at L = 4, 6, and 8, and extend the L = 4 trace to the published final time Jt.
 
   tosca-ring:
     group: basis
@@ -705,7 +704,7 @@ runs:
       spins: [8, 12, 16, 22]
       susceptibility_samples: 1000
     observables: [energy, transverse magnetization, susceptibility]
-    compare: Check energy and magnetization against exact diagonalization. Average susceptibility over disorder.
+    compare: Check energy and magnetization against exact diagonalization, and average the susceptibility over disorder.
 
   schindler-disorder:
     group: basis
@@ -785,7 +784,7 @@ runs:
     refs: [tables1]
     needs: compute
     target:
-      baths: [staggered cavity array, SSH, SSH with staggered energies, SSH with next-nearest neighbours]
+      baths: [staggered cavity array, SSH, SSH with staggered energies, SSH with next-nearest neighbors]
     baseline:
       baths: SSH
     observables: [Zak phase, edge states, middle bound-state energy, sublattice weights, response to disorder]
@@ -804,7 +803,7 @@ runs:
       lattice_side: 256 for the markers of Fig. 13(c), 256 and 512 for Fig. 14
       final_time: 1000 for the markers, with curves from the resolvent without a lattice
     observables: [four-emitter population, rate ratio at 15 emitters]
-    compare: Repeat the lattice runs on a larger lattice. Compare the ripples of Fig. 13(a) and the rate ratio of Fig. 14(b) at the weakest coupling.
+    compare: Repeat the lattice runs on a larger lattice, and compare the ripples of Fig. 13(a) and the rate ratio of Fig. 14(b) at the weakest coupling.
     result:
       outcome: partial
       evidence: https://github.com/LionSR/gaussianx/pull/168
@@ -963,7 +962,7 @@ checks:
       panels: Figs. 1, 2, 4, 5 and 6
       source: digitized published markers or the authors' data
     observables: [entanglement entropy]
-    compare: Report the largest difference from the saved trajectories. The present comparison is by eye.
+    compare: Report the largest difference from the saved trajectories to replace the current visual comparison.
 
   schmidt-fda-digitized-curves:
     page: ramsey
@@ -974,7 +973,7 @@ checks:
       panels: Figs. 3, 7–10, 12–16 and 18–20
       source: digitized published curves or the authors' data
     observables: [phase shifts, RF spectra, Ramsey contrast, decoherence rates]
-    compare: Report the largest difference from the computed curves. The present comparison is by eye.
+    compare: Report the largest difference from the computed curves to replace the current visual comparison.
 
   knoerzer-stiffness:
     page: trapped-ions
@@ -998,7 +997,7 @@ checks:
     baseline:
       chain_sites: { measurement: profile, side: local }
     observables: [transition points, order parameter profiles]
-    compare: Tag each point as cached or new. Record both lead lengths for each transport run.
+    compare: Tag each point as cached or new, and record both lead lengths for each transport run.
     tags: [size]
 
   bello-subradiant-detuning:

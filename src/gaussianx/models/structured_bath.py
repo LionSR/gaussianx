@@ -1629,7 +1629,7 @@ def evolve_emitter_batch_2d(
     t_grid : Array
         Increasing sample times starting at zero.
     detunings : Array, optional
-        Shape `(B, N_e)`. Defaults to the band centre.
+        Shape `(B, N_e)`. Defaults to the band center.
 
     Returns
     -------

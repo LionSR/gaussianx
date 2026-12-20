@@ -44,6 +44,17 @@ const headings = [
       <strong>{group} group</strong> · <Fragment set:html={inline(page.citation)} />
     </p>
   )}
+  {page.source_data && (
+    <p class="bench-meta">
+      Source data
+      {Object.entries(page.source_data).map(([name, href]) => (
+        <>
+          {" "}
+          · <a href={href}>{name}</a>
+        </>
+      ))}
+    </p>
+  )}
   {page.intro && <Fragment set:html={md(page.intro)} />}
   <div class="bench-meta">
     {page.scope_note && (
@@ -69,11 +80,7 @@ const headings = [
       <Fragment set:html={picture(plate)} />
       <figcaption>
         <p class="physics-result">
-          {plate.motivation} {plate.answer}
-          <a href={url(plate.link)}>
-            {plate.result!.label}
-            <span aria-hidden="true"> ↘</span>
-          </a>
+          {plate.motivation} {plate.answer} <a href={url(plate.link)}>{plate.result!.label}</a>
         </p>
       </figcaption>
     </figure>
@@ -120,12 +127,6 @@ const headings = [
   <p class="bench-meta">
     <a href={url("benchmarks/protocol/#classifying-a-reproduction")}>Classification criteria</a> ·{" "}
     <a href={repo + "/blob/main/docs/benchmarks/" + page.slug + ".yml"}>Benchmark record</a>
-    {Object.entries(page.source_data ?? {}).map(([name, href]) => (
-      <>
-        {" "}
-        · <a href={href}>{name}</a>
-      </>
-    ))}
     {" · "}
     <a href={url("benchmarks/explore/?system=" + page.illustration)}>Explore this system</a>
     {audit && (

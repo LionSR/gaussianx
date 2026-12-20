@@ -37,18 +37,18 @@ notes:
           `arXiv:2004.01015` Fig. [4][fig4] and Example 20 (non-Kähler coherent submanifold, Eqs. [(101)][eq101] and [(271)][eq271]–[(277)][eq277]).
       - role: observation
         body: |-
-          Eqs. [(274)][eq274]–[(275)][eq275] and the legend of `figure4.pdf` swap the **Lagrangian** and **McLachlan** labels. True Lagrangian evolution traces the energy-conserving ellipse ($b/a = 0.876$, red solid). True McLachlan evolution traces the particle-number-conserving unit circle (blue dashed). Other differences include $\phi \leftrightarrow 2\phi$ between Eqs. (101) and [(272)][eq272], and an $r \to -r$ sign flip between Ex. 7 and Ex. 20. We also flag the distinction between canonical readout $P_{\mathrm{obs}}$ and $g$-orthogonal projector $P_{\mathrm{orth}}$ in Eq. (271), plus $\sinh(2\phi) \to \sinh(2r)$ in Eq. (277).
+          Eqs. [(274)][eq274]–[(275)][eq275] and the legend of `figure4.pdf` swap the **Lagrangian** and **McLachlan** labels: true Lagrangian evolution traces the energy-conserving ellipse ($b/a = 0.876$, red solid), whereas true McLachlan evolution traces the particle-number-conserving unit circle (blue dashed). Additional differences include a $\phi \leftrightarrow 2\phi$ convention change between Eqs. (101) and [(272)][eq272], an $r \to -r$ sign flip between Ex. 7 and Ex. 20, the distinction between the canonical readout $P_{\mathrm{obs}}$ and the $g$-orthogonal projector $P_{\mathrm{orth}}$ in Eq. (271), and $\sinh(2\phi) \to \sinh(2r)$ in Eq. (277).
       - role: verification
         body: |-
-          In panel (a), we checked the `lagrangian`, `mclachlan` and energy-constrained `mclachlan` projections with an independent 256-dimensional Fock-space projection in `benchmarks/geometry/fig4_principles.py`. The `kahlerized` and `imaginary_time` principles have no Fock-space check there. Lagrangian flow conserves energy identically on closed orbits. McLachlan flow does not conserve energy along non-Kähler trajectories.
+          In panel (a), the `lagrangian`, `mclachlan`, and energy-constrained `mclachlan` projections are verified against an independent 256-dimensional Fock-space projection in `benchmarks/geometry/fig4_principles.py` (the `kahlerized` and `imaginary_time` principles are not checked in Fock space there). Along non-Kähler trajectories, Lagrangian flow conserves energy identically on closed orbits, whereas McLachlan flow does not.
       - role: resolution
         body: |-
-          GaussianX plots both projected flows with corrected labels. The Fock-space check uses panel (a).
+          GaussianX plots both projected flows with corrected labels, with the Fock-space verification performed on panel (a).
 
 methods:
   - name: Hackl et al. (2020) · Method and code
     settings: |-
-      For Example 20 and Fig. 4, the 256-dimensional Fock calculation checks the projections in panel (a) on a non-Kähler family of coherent states. `gaussianx.geometry.project_flow` supports `lagrangian`, `mclachlan`, `kahlerized` and `imaginary_time`, conserved-quantity projections and Berry-phase tracking. The extensions cover a four-dimensional partially Kähler manifold and the excitation and linear-response methods of Sec. IV.B–C.
+      For Example 20 and Fig. 4, the 256-dimensional Fock calculation verifies the projections in panel (a) on a non-Kähler family of coherent states. `gaussianx.geometry.project_flow` supports the `lagrangian`, `mclachlan`, `kahlerized`, and `imaginary_time` principles alongside conserved-quantity projections and Berry-phase tracking, while the extensions cover a four-dimensional partially Kähler manifold and the excitation and linear-response methods of Sec. IV.B–C.
     modules: |-
       `gaussianx.geometry.projection`, `gaussianx.geometry.phase`, `gaussianx.driver.evolution`, `gaussianx.observable.tangent`, `gaussianx.observable.linear_response` · **Benchmark scripts:** [benchmarks/geometry](https://github.com/LionSR/gaussianx/tree/main/benchmarks/geometry)
     compute: |-
@@ -81,13 +81,13 @@ results:
         image: hackl_2020_geometry/repro_fig4_principles.webp
         alt: gaussianx Fig. 4 Phase Portraits
       result: |-
-        **Agreement:** All four panels follow the published curves with the corrected legend and the angle convention of Eq. [(272)][eq272]. The integrator agrees with the closed forms $e^{tK_2}$ and $e^{tK_1}$ to $1.47 \times 10^{-13}$. A separate 256-dimensional Fock-space calculation checks the projections for panel (a) and the exact evolution at $t = 1.5$.
+        **Agreement:** With the corrected legend and the angle convention of Eq. [(272)][eq272], all four panels follow the published curves, and the integrator matches the closed forms $e^{tK_2}$ and $e^{tK_1}$ to $1.47 \times 10^{-13}$. A separate 256-dimensional Fock-space calculation verifies the projections in panel (a) as well as the exact evolution at $t = 1.5$.
 
         **Scope & limits:** See the [conservation checks for Fig. 4](#note-identify-the-two-flows-in-fig-4-by-their-conserved-quantities) for the curve labels and the differences between Eqs. [(101)][eq101] and [(271)][eq271]–[(277)][eq277].
       details:
         - title: Calculation setup
           body: |-
-            `driver.RealTime` ($dt = 10^{-3}$) integrates the two-mode non-Kähler bosonic coherent submanifold of Example 20 via `gaussianx.geometry.project_flow`. Parameters are $\epsilon_1 = 1$, $\epsilon_2 = 2$, initial state $\tilde{z} = (1, 0)$, $r \in \{0, 0.3\}$, and $\phi \in \{0, 0.3\}$.
+            `driver.RealTime` ($dt = 10^{-3}$) integrates the two-mode non-Kähler bosonic coherent submanifold of Example 20 via `gaussianx.geometry.project_flow` with parameters $\epsilon_1 = 1$, $\epsilon_2 = 2$, initial state $\tilde{z} = (1, 0)$, $r \in \{0, 0.3\}$, and $\phi \in \{0, 0.3\}$.
 
   - section: Conservation laws, Schrödinger residual and Berry phase
     id: figure-4-diagnostics-conservation-laws-schrodinger-residual-and-berry-phase
@@ -100,9 +100,9 @@ results:
       result: |-
         **gaussianx diagnostics & limits:**
 
-        - **Setup:** Along panel (a) ($r = 0.3$, $\phi = 0.3$, Kähler defect $\tanh^2 2r = 0.2884$), `gaussianx` compares Exact, Lagrangian, McLachlan, and energy-constrained McLachlan (`conserve=(H,)`) flows. It records energy $E(t)$, particle number $\langle \hat N(t) \rangle$, instantaneous Schrödinger residual $\|(\partial_t + i\hat H)|\psi\rangle\|$, and geometric/total phase (`PhasedState`, `berry_phase_rhs`).
-        - **Agreement:** Lagrangian flow holds energy $E_0 = 0.592895$ fixed and cancels the dynamic phase identically ($\varphi_{\mathrm{tot,Lag}}(4.5) = 2.13 \times 10^{-18}\text{ rad}$). McLachlan flow instead holds particle number $N_0 = \frac{1}{2}\cosh(0.6) = 0.592733$ fixed. Along it, $E(t)$ oscillates up to $0.772635$ and the total phase drifts to $-1.1021\text{ rad}$. Energy-constrained McLachlan restores $E$ conservation to $1.89 \times 10^{-15}$. It keeps the pointwise residual order $\text{McLachlan} \le \text{McLachlan (conserve } E\text{)} < \text{Lagrangian}$ (time means $0.5854 \le 0.5884 < 0.6940$).
-        - **Scope & limits:** arXiv:2004.01015 contains no published diagnostic plot. These conservation and residual traces verify the swapped Lagrangian and McLachlan legend in Fig. 4.
+        - **Setup:** Along panel (a) ($r = 0.3$, $\phi = 0.3$, Kähler defect $\tanh^2 2r = 0.2884$), `gaussianx` compares Exact, Lagrangian, McLachlan, and energy-constrained McLachlan (`conserve=(H,)`) flows, recording energy $E(t)$, particle number $\langle \hat N(t) \rangle$, instantaneous Schrödinger residual $\|(\partial_t + i\hat H)|\psi\rangle\|$, and geometric and total phase (`PhasedState`, `berry_phase_rhs`).
+        - **Agreement:** Lagrangian flow holds energy $E_0 = 0.592895$ fixed and cancels the dynamic phase identically ($\varphi_{\mathrm{tot,Lag}}(4.5) = 2.13 \times 10^{-18}\text{ rad}$), whereas McLachlan flow holds particle number $N_0 = \frac{1}{2}\cosh(0.6) = 0.592733$ fixed while $E(t)$ oscillates up to $0.772635$ and the total phase drifts to $-1.1021\text{ rad}$. Energy-constrained McLachlan flow restores $E$ conservation to $1.89 \times 10^{-15}$ while preserving the pointwise residual ordering $\text{McLachlan} \le \text{McLachlan (conserve } E\text{)} < \text{Lagrangian}$ (with time means $0.5854 \le 0.5884 < 0.6940$).
+        - **Scope & limits:** Although arXiv:2004.01015 does not include a published diagnostic plot, these conservation and residual traces confirm the swapped Lagrangian and McLachlan labels in the Fig. 4 legend.
 
   - section: Extension — 4D partially Kähler divergence, excitation spectra, and linear response
 
@@ -114,9 +114,9 @@ results:
       result: |-
         **gaussianx extension & limits:**
 
-        - **Setup:** In 2D Fig. 4, Kählerized dynamics freezes identically. To separate all three principles (`lagrangian`, `mclachlan`, `kahlerized`), panels (a,b) use a 4D partially Kähler submanifold across 3 modes. It couples one $c = 1$ Kähler plane to one $c = \mathrm{sech}(0.9) = 0.6978$ non-Kähler plane. Panels (c,d) study the $\mathbb{Z}_2$-symmetric Holstein dimer ($t = 0.6$, $\omega_b = 1.0$) across its self-trapping transition ($g_c = \sqrt{\omega_b t/2} = 0.5477$). They compare linearized TDVP modes, projected Ritz eigenvalues, frozen quasiparticles, and exact Fock diagonalization. They also plot the retarded susceptibility $\chi_{xx}(\omega + i\eta)$ at $g = 0.45, \eta = 0.08$.
-        - **Agreement:** Under dense $\mathrm{GL}(4)$ coordinate mixing, `project_flow` preserves intrinsic coordinate invariance to $\le 2.22 \times 10^{-15}$ for all three principles. Kählerized flow freezes the $c < 1$ sector with zero drift and conserves energy $E_0 = 1.367361$ to $1.78 \times 10^{-15}$. On the Holstein dimer, TDVP softens continuously at $g_c$. Meanwhile, Ritz levels stay gapped and obey $E_{\mathrm{var}} + \mu_k \ge E_k^{\mathrm{exact}}$ everywhere. The tangent resolvent matches the Proposition 11 spectral sum to $3.90 \times 10^{-14}$ and obeys the $f$-sum rule $\sum_n \omega_n W_n = \omega_b$ to $10^{-14}$. It also matches a real-time weak-kick run ($\epsilon = 10^{-6}$, $T = 160$) within $3.87 \times 10^{-6}$ relative error.
-        - **Scope & limits:** Sec. IV.B–C of arXiv:2004.01015 has no numerical figures. We verify all panels against Fock diagonalization, coordinate-invariance tests, and sum rules.
+        - **Setup:** Because Kählerized dynamics freezes identically on the 2D manifold of Fig. 4, panels (a,b) separate all three principles (`lagrangian`, `mclachlan`, and `kahlerized`) using a 4D partially Kähler submanifold across 3 modes that couples one $c = 1$ Kähler plane to one $c = \mathrm{sech}(0.9) = 0.6978$ non-Kähler plane. Panels (c,d) examine the $\mathbb{Z}_2$-symmetric Holstein dimer ($t = 0.6$, $\omega_b = 1.0$) across its self-trapping transition ($g_c = \sqrt{\omega_b t/2} = 0.5477$), comparing linearized TDVP modes, projected Ritz eigenvalues, frozen quasiparticles, and exact Fock diagonalization alongside the retarded susceptibility $\chi_{xx}(\omega + i\eta)$ at $g = 0.45, \eta = 0.08$.
+        - **Agreement:** Under dense $\mathrm{GL}(4)$ coordinate mixing, `project_flow` preserves intrinsic coordinate invariance to $\le 2.22 \times 10^{-15}$ for all three principles, while Kählerized flow freezes the $c < 1$ sector with zero drift and conserves energy $E_0 = 1.367361$ to $1.78 \times 10^{-15}$. On the Holstein dimer, the TDVP mode softens continuously at $g_c$, whereas the Ritz levels remain gapped and satisfy $E_{\mathrm{var}} + \mu_k \ge E_k^{\mathrm{exact}}$ everywhere. The tangent resolvent matches the Proposition 11 spectral sum to $3.90 \times 10^{-14}$, obeys the $f$-sum rule $\sum_n \omega_n W_n = \omega_b$ to $10^{-14}$, and agrees with a real-time weak-kick run ($\epsilon = 10^{-6}$, $T = 160$) within $3.87 \times 10^{-6}$ relative error.
+        - **Scope & limits:** Because Sec. IV.B–C of arXiv:2004.01015 does not contain numerical figures, all panels are verified against Fock diagonalization, coordinate-invariance tests, and sum rules.
 
 comparison:
   order: 60
@@ -130,9 +130,9 @@ comparison:
         Berry phase](geometry/fig4_diagnostics.pdf)) with independent 256-dim Fock-space audit
       limits: >-
         `gaussianx.geometry.project_flow` matches exact closed-form $e^{t K_1}, e^{t K_2}$ to
-        $1.5\times 10^{-13}$ and Fock space to $10^{-10}$–$10^{-16}$. Compares six differences in
+        $1.5\times 10^{-13}$ and Fock space to $10^{-10}$–$10^{-16}$, recording six differences in
         `2004.01015` (including swapped Lagrangian/McLachlan labels in Eqs. [(274)][geometry.eq274]–[(275)][geometry.eq275] and
-        `figure4.pdf`, $\phi\leftrightarrow 2\phi$, $r\to -r$, $P_{\mathrm{obs}}$ vs
+        `figure4.pdf`, $\phi\leftrightarrow 2\phi$, $r\to -r$, $P_{\mathrm{obs}}$ vs.
         $P_{\mathrm{orth}}$, and $\sinh(2\phi)\to\sinh(2r)$ in [Eq. (277)][geometry.eq277]).
     - target: "Sec. IV.B–C"
       calculation: >-

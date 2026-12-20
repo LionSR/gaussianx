@@ -534,7 +534,7 @@ def polish_displaced(
     moves by its own `perturb(key, scale)`: an absolute step `scale` on every leaf, then a
     retraction to the manifold, so covariances stay physical. Any other PyTree has every real or
     complex leaf moved as in `start_sensitivity`, by `scale` times that leaf's largest entry.
-    Pass `displace` for a value with constraints of its own, such as a projector that must be
+    Pass `displace` for a value with custom constraints, such as a projector that must be
     rotated by a unitary; `scale` is then unused.
     """
     found = solve(start)

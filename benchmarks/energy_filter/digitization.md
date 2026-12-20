@@ -41,12 +41,12 @@ The reader targets these PDFs' compressed drawing streams, not arbitrary PDFs.
 It takes every vertex from the original stroked polylines. Converting to SVG
 first can discard nearly collinear points (e.g. 86 instead of 101 vertices
 on the Fig. 4a blue line with Poppler 26.12.0). For each marker stroke the
-local centre is the marker translation minus the axes translation, divided
+local center is the marker translation minus the axes translation, divided
 componentwise by the signed drawing scale. Fill copies and legend symbols are
 excluded. In the composite, the main panel, clipped artwork used for the
 legend, and inset have distinct scales; only the first and last are data.
 
-The script checks labelled tick positions to 0.0002 drawing units and applies
+The script checks labeled tick positions to 0.0002 drawing units and applies
 linear maps on both axes. With y increasing downwards, the drawing frame
 edges map as follows:
 
@@ -62,7 +62,7 @@ edges map as follows:
 Horizontal limits are [-30,0], [-100,0], [0,5] for Figs. 4, 5, 6 respectively.
 Each extracted coordinate is checked against its grid before snapping (maximum
 absolute displacement below 0.00006). All solid curves give 0.5 at zero within
-$4\times10^{-9}$. A separate Poppler SVG check of all 289 marker centres agreed
+$4\times10^{-9}$. A separate Poppler SVG check of all 289 marker centers agreed
 within $1.3\times10^{-7}$ in magnetization. Decimal places preserve the extraction,
 not the statistical accuracy of the MC calculation.
 

@@ -161,17 +161,16 @@
 }
 .physics-bundle,
 .physics-export,
-.physics-switcher,
-.physics-result {
+.physics-switcher {
   text-align: center;
   justify-content: center;
   font-size: var(--sl-text-sm);
 }
 .physics-result {
   display: block;
-  max-width: 75ch;
-  margin: 0.5rem auto;
-  text-wrap: balance;
+  text-align: start;
+  font-size: var(--sl-text-sm);
+  margin: 0.5rem 0;
 }
 .physics-result a {
   white-space: nowrap;

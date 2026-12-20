@@ -8,7 +8,7 @@ nav_order: 40
 subtitle: Modes and symmetries
 
 intro: |-
-  In panel (b) of the diagnostics, follow the overlap with the initial state through two rotations. The markers give the exact Fock-space result.
+  Panel (b) of the diagnostics tracks the overlap with the initial state through two rotations alongside exact Fock-space markers.
 
 papers:
   - arxiv: 2010.15518v4
@@ -52,7 +52,7 @@ notes:
         hamiltonians: original
       observables: [bosonic overlap phase, fermionic overlap phase]
     body: |-
-      The four-mode calculation recovers the branch crossings. The curves here use a separate deterministic draw.
+      Although the four-mode calculation recovers the branch crossings, the curves shown here use a separate deterministic draw.
     next_check: |-
       Replay the original Hamiltonians, or regenerate them from the seed and sampling rule, to compare the phases point by point.
 
@@ -61,24 +61,24 @@ notes:
     tags: [s4, c5, formula]
     refs: [2409-fig6, 2409-eq189, 2409-eq195, 2409-eq196, 2409-eq197]
     body: |-
-      Fock-space and metaplectic checks of [Section V.A][2409-secva] of arXiv:2409.11628 give four differences from the printed equations. The resulting modulus and phase agree with [Fig. 6][2409-fig6].
+      Fock-space and metaplectic checks of [Section V.A][2409-secva] of arXiv:2409.11628 identify four differences from the printed equations, and the resulting modulus and phase agree with [Fig. 6][2409-fig6].
 
-      1. **[Eq. (189)][2409-eq189]:** Prints $\widehat{X} = -i(\hat{p}^2 - \hat{q}^2)/2 = \frac{i}{2}(\hat{a}^{\dagger 2} - \hat{a}^2)$. Substituting $\hat{q} = (\hat{a}+\hat{a}^\dagger)/\sqrt{2}$ and $\hat{p} = -i(\hat{a}-\hat{a}^\dagger)/\sqrt{2}$ actually gives the anti-Hermitian generator $\widehat{X} = +\frac{i}{2}(\hat{a}^{\dagger 2} + \hat{a}^2)$.
+      1. **[Eq. (189)][2409-eq189]:** Prints $\widehat{X} = -i(\hat{p}^2 - \hat{q}^2)/2 = \frac{i}{2}(\hat{a}^{\dagger 2} - \hat{a}^2)$, whereas substituting $\hat{q} = (\hat{a}+\hat{a}^\dagger)/\sqrt{2}$ and $\hat{p} = -i(\hat{a}-\hat{a}^\dagger)/\sqrt{2}$ yields the anti-Hermitian generator $\widehat{X} = +\frac{i}{2}(\hat{a}^{\dagger 2} + \hat{a}^2)$.
       2. **[Eq. (195)][2409-eq195]:** Prints $\langle J|e^{\widehat{K}}|J\rangle^{+2} = \cosh\sqrt{a^2-c^2} + \frac{ic}{\sqrt{a^2-c^2}}\sinh\sqrt{a^2-c^2}$ instead of the reciprocal $\langle J|e^{\widehat{K}}|J\rangle^{-2}$.
       3. **[Eq. (196)][2409-eq196]:** Labels the right-hand side $\frac{2(a^2-c^2)}{a^2 - 2c^2 + a^2\cosh(2\sqrt{a^2-c^2})}$ as $|\langle J|e^{\widehat{K}}|J\rangle|^2$, when it actually equals $|\langle J|e^{\widehat{K}}|J\rangle|^4$. Along $c = 0$, the contours of published Fig. 6 sit at $a = \operatorname{arccosh}(v^{-2}) = 1.016, 1.681, 2.519, 3.912$, so the figure plots the true modulus $v = (\text{RHS})^{1/4}$.
-      4. **[Eq. (197)][2409-eq197]:** Drops the square on $\cos(R)$ in the denominator of the $a^2 \le c^2$ branch. The denominator should be $c + (R-c)\cos^2 R$, not $c + (R-c)\cos R$.
+      4. **[Eq. (197)][2409-eq197]:** Drops the square on $\cos(R)$ in the denominator of the $a^2 \le c^2$ branch; the denominator should be $c + (R-c)\cos^2 R$ rather than $c + (R-c)\cos R$.
 
   - id: note-include-the-half-angle-in-the-generator-for-fig-8
     note: Include the half-angle in the generator for Fig. 8
     tags: [s3, c4, formula]
     refs: [2409-fig8, 2409-eq220]
     body: |-
-      In [Section V.B][2409-secvb] of arXiv:2409.11628, [Eq. (220)][2409-eq220] writes $\hat{H} = (\vec{n}\cdot\vec{\sigma}) \oplus (\vec{r}\cdot\vec{\sigma})$. It also prints $n_2 = (x_1 - x_6)/6$ instead of $(x_1 - x_6)/2$. However, Eqs. [(221)][2409-eq221]–[(222)][2409-eq222] and Fig. 8 evaluate $\cos(\theta/2) - i\sin(\theta/2)\,n_3/\theta$, which comes from $\hat{H} = \frac{1}{2}(\vec{n}\cdot\vec{\sigma}) \oplus \frac{1}{2}(\vec{r}\cdot\vec{\sigma})$ (zeros at $n_1 = \pi, 3\pi, 5\pi$). `gaussianx` uses the $\frac{1}{2}$ generator to match Eq. (222) and published [Fig. 8][2409-fig8].
+      In [Section V.B][2409-secvb] of arXiv:2409.11628, [Eq. (220)][2409-eq220] writes $\hat{H} = (\vec{n}\cdot\vec{\sigma}) \oplus (\vec{r}\cdot\vec{\sigma})$ and prints $n_2 = (x_1 - x_6)/6$ instead of $(x_1 - x_6)/2$. However, Eqs. [(221)][2409-eq221]–[(222)][2409-eq222] and Fig. 8 evaluate $\cos(\theta/2) - i\sin(\theta/2)\,n_3/\theta$, which arises from $\hat{H} = \frac{1}{2}(\vec{n}\cdot\vec{\sigma}) \oplus \frac{1}{2}(\vec{r}\cdot\vec{\sigma})$ (with zeros at $n_1 = \pi, 3\pi, 5\pi$). Accordingly, `gaussianx` uses the $\frac{1}{2}$ generator to match Eq. (222) and published [Fig. 8][2409-fig8].
 
 methods:
   - name: Gaussian geometry and Kondo papers · Methods and code
     settings: |-
-      `gaussianx.gaussian.metaplectic` covers all three numerical figures in [arXiv:2409.11628](https://arxiv.org/abs/2409.11628) (Figs. 4, 6 and 8). Exact Fock diagonalization checks the Kähler bipartition identities in [arXiv:2010.15518](https://arxiv.org/abs/2010.15518) and the parity filter $U_3(\alpha) = \cosh\alpha + \sinh\alpha\,P$ in [arXiv:1707.05902](https://arxiv.org/abs/1707.05902). The two-impurity Kondo extension uses normal and superconducting chains of length $L=60$.
+      `gaussianx.gaussian.metaplectic` covers all three numerical figures in [arXiv:2409.11628](https://arxiv.org/abs/2409.11628) (Figs. 4, 6, and 8). Exact Fock diagonalization checks the Kähler bipartition identities in [arXiv:2010.15518](https://arxiv.org/abs/2010.15518) and the parity filter $U_3(\alpha) = \cosh\alpha + \sinh\alpha\,P$ in [arXiv:1707.05902](https://arxiv.org/abs/1707.05902). The two-impurity Kondo extension uses normal and superconducting chains of length $L=60$.
     modules: |-
       `gaussianx.gaussian.metaplectic`, `gaussianx.transformations.ParityFilter`, `gaussianx.transformations.TwoSpinParityDecoupling`, `gaussianx.models.kondo_parity` · **Benchmark scripts:** [benchmarks/foundations](https://github.com/LionSR/gaussianx/tree/main/benchmarks/foundations)
     compute: |-
@@ -160,7 +160,7 @@ results:
         image: foundations_u3/repro_2409_fig4.webp
         alt: gaussianx 2409.11628 Fig. 4
       result: |-
-        The script `benchmarks/foundations/reproduce_2409_figs.py` draws deterministic random 4-mode ($N = 4$) quadratic Hamiltonians over $501$ steps in $t \in [0, 10]$. It computes bosonic lifts with `metaplectic_from_generator` and fermionic lifts with `spin_from_generator`. The exact double-cover lifts follow $\arg\langle J|e^{\widehat{K}}|J\rangle$ continuously across $\pm\pi/2$ on $[-\pi, \pi]$ (blue dashed). In contrast, the naive principal square root $\sqrt{\langle J|e^{\widehat{K}}|J\rangle^2}$ (orange solid) jumps discontinuously by $\pi$ at every $\pm\pi/2$ crossing. Over $t \in [0, 10]$, step-by-step `metaplectic_compose` matches single-shot `metaplectic_from_generator` to $\max|\Delta| = 1.44 \times 10^{-12}$. The 4-mode fermionic `Spin(8)` lift matches exact $16 \times 16$ Fock-space matrix exponentiation to $\max|\Delta| = 3.99 \times 10^{-15}$.
+        The script `benchmarks/foundations/reproduce_2409_figs.py` draws deterministic random 4-mode ($N = 4$) quadratic Hamiltonians over $501$ steps in $t \in [0, 10]$, computing bosonic lifts with `metaplectic_from_generator` and fermionic lifts with `spin_from_generator`. The exact double-cover lifts track $\arg\langle J|e^{\widehat{K}}|J\rangle$ continuously across $\pm\pi/2$ on $[-\pi, \pi]$ (blue dashed), whereas the naive principal square root $\sqrt{\langle J|e^{\widehat{K}}|J\rangle^2}$ (orange solid) jumps discontinuously by $\pi$ at every $\pm\pi/2$ crossing. Over $t \in [0, 10]$, step-by-step `metaplectic_compose` matches single-shot `metaplectic_from_generator` to $\max|\Delta| = 1.44 \times 10^{-12}$, and the 4-mode fermionic `Spin(8)` lift matches exact $16 \times 16$ Fock-space matrix exponentiation to $\max|\Delta| = 3.99 \times 10^{-15}$.
 
   - section: arXiv:2409.11628 Figure 6 — Bosonic metaplectic overlap map
 
@@ -177,7 +177,7 @@ results:
         image: foundations_u3/repro_2409_fig6.webp
         alt: gaussianx 2409.11628 Fig. 6
       result: |-
-        We evaluate the overlap on a $181 \times 181$ ($32{,}761$-point) grid over $(a, c) \in [0, 5\pi]^2$ in $2.8\,\text{s}$ on CPU. The run batches `jax.vmap(metaplectic_from_generator)` and `metaplectic_vacuum_amplitude` with $h_{\mathrm{quad}} = \operatorname{diag}(c - a,\, c + a)$. The map reproduces the timelike ($a < c$) phase oscillations, the $a = c$ light-cone boundary, and all four white modulus contours ($0.2, 0.4, 0.6, 0.8$). In the spacelike region ($a > c$), it reproduces the exponential suppression $|\langle 0|e^{a\widehat{X}}|0\rangle| = (\cosh a)^{-1/2}$. Across all $32{,}761$ points, `metaplectic_from_generator` agrees with the closed-form expression after our four corrections (see the note above) to $\max|\Delta| = 2.73 \times 10^{-14}$; this value is printed by the run, and the saved 57-row slice file `fig6_2409_boson_summary.csv` has a maximum of $1.84 \times 10^{-14}$. `reproduce_2409_figs.py` runs no Fock-space calculation for Fig. 6, so this number tests the lift against our corrected formula. Agreement with the published map is visual.
+        The overlap is evaluated on a $181 \times 181$ ($32{,}761$-point) grid over $(a, c) \in [0, 5\pi]^2$ in $2.8\,\text{s}$ on CPU by batching `jax.vmap(metaplectic_from_generator)` and `metaplectic_vacuum_amplitude` with $h_{\mathrm{quad}} = \operatorname{diag}(c - a,\, c + a)$. The resulting map reproduces the timelike ($a < c$) phase oscillations, the $a = c$ light-cone boundary, all four white modulus contours ($0.2, 0.4, 0.6, 0.8$), and the spacelike ($a > c$) exponential suppression $|\langle 0|e^{a\widehat{X}}|0\rangle| = (\cosh a)^{-1/2}$. Across all $32{,}761$ points, `metaplectic_from_generator` agrees with the closed-form expression after our four corrections (see the note above) to $\max|\Delta| = 2.73 \times 10^{-14}$, as printed by the run, while the saved 57-row slice file `fig6_2409_boson_summary.csv` has a maximum difference of $1.84 \times 10^{-14}$. Because `reproduce_2409_figs.py` does not perform a Fock-space calculation for Fig. 6, this figure checks the lift against the corrected closed-form expression, and the comparison with the published map is visual.
 
   - section: arXiv:2409.11628 Figure 8 — Fermionic $\mathrm{Spin}(4)$ overlap map
     id: arxiv240911628-figure-8-fermionic-spin4-overlap-map
@@ -195,7 +195,7 @@ results:
         image: foundations_u3/repro_2409_fig8.webp
         alt: gaussianx 2409.11628 Fig. 8
       result: |-
-        We evaluate the overlap on a $91 \times 91$ ($8{,}281$-point) grid over $(n_1, n_3) \in [0, 5\pi]^2$. The run applies `spin_from_generator` and `spin_vacuum_amplitude` to the 2-mode BdG generator $H_{\mathrm{even}} = \frac{1}{2}(n_1 \sigma_x + n_3 \sigma_z)$. It reproduces every modulus contour lobe ($0.2, 0.4, 0.6, 0.8$) and the continuous phase winding across the plane. It also hits the exact zeros on the quasi-boundary $\mathcal{B}_G$ at $(n_1, n_3) = (\pi, 0), (3\pi, 0), (5\pi, 0)$. At those zeros, `SpinGroupElement` routes through a non-singular reference frame $T_{\mathrm{ref}}$ following Proposition 4. Across all $8{,}281$ points, `spin_from_generator` matches [Eq. (222)][2409-eq222] to $\max|\Delta| = 5.29 \times 10^{-15}$ and $4 \times 4$ Fock ED to $\max|\Delta| = 1.45 \times 10^{-15}$.
+        The overlap is evaluated on a $91 \times 91$ ($8{,}281$-point) grid over $(n_1, n_3) \in [0, 5\pi]^2$ by applying `spin_from_generator` and `spin_vacuum_amplitude` to the 2-mode BdG generator $H_{\mathrm{even}} = \frac{1}{2}(n_1 \sigma_x + n_3 \sigma_z)$. The calculation reproduces every modulus contour lobe ($0.2, 0.4, 0.6, 0.8$), the continuous phase winding across the plane, and the exact zeros on the quasi-boundary $\mathcal{B}_G$ at $(n_1, n_3) = (\pi, 0), (3\pi, 0), (5\pi, 0)$, where `SpinGroupElement` routes through a non-singular reference frame $T_{\mathrm{ref}}$ following Proposition 4. Across all $8{,}281$ points, `spin_from_generator` matches [Eq. (222)][2409-eq222] to $\max|\Delta| = 5.29 \times 10^{-15}$ and $4 \times 4$ Fock ED to $\max|\Delta| = 1.45 \times 10^{-15}$.
 
   - section: |-
       Diagnostics — Kähler bipartitions, $4\pi$ double-cover, and $U_3$ parity filter
@@ -207,7 +207,7 @@ results:
         image: foundations_u3/repro_fig1_kahler_metaplectic_u3.webp
         alt: gaussianx Kahler Metaplectic U3
       result: |-
-        **What is verified:** Neither arXiv:2010.15518 nor the $U_3$ parity-filter section of arXiv:1707.05902 includes numerical figures. Panels (b) and (c) are compared with exact Fock diagonalization. Panel (a) is a self-consistency check of bosonic and paired-fermionic Kähler Schmidt duality on unequal 8-mode bipartitions ($|A| = 3$, $|B| = 5$): $S_A$ and $S_B$ come from the same covariance-restriction and spectrum routines applied to complementary blocks of one pure state, and no Fock-space entropy is computed. Panel (b) tests continuous $\theta \in [0, 4\pi]$ double-cover lifts via the Siegel–Cayley cocycle (`Mp(2N)`) and Robledo polynomial Pfaffian (`Spin(2N)`). Panel (c) tests $U_3(\alpha)$ cat-state observables. For unequal bipartitions, the saved `fig1_kahler_bipartition.csv` gives a largest $A$–$B$ difference of $9.2 \times 10^{-13}$ (boson) and $3.9 \times 10^{-14}$ (fermion) over entropies and Schmidt weights. At $\theta = 2\pi$, covariance matrices return ($\Delta\Gamma_b = 1.1 \times 10^{-15}$), while both bosonic and fermionic overlaps equal $-1.000000000000$. They agree with Fock ED to $6.2 \times 10^{-15}$ (boson), $8.9 \times 10^{-16}$ (fermion), and $6.7 \times 10^{-16}$ (two-path interference fringe). Every $U_3(\alpha)$ expectation value matches Fock ED to $6.2 \times 10^{-15}$ across the odd-cat ($\alpha \to -\infty$) to even-cat ($\alpha \to +\infty$) range.
+        **What is verified:** Neither arXiv:2010.15518 nor the $U_3$ parity-filter section of arXiv:1707.05902 includes numerical figures, so panels (b) and (c) are benchmarked against exact Fock diagonalization. Panel (a) performs a self-consistency check of bosonic and paired-fermionic Kähler Schmidt duality on unequal 8-mode bipartitions ($|A| = 3$, $|B| = 5$), where $S_A$ and $S_B$ are evaluated with the same covariance-restriction and spectrum routines on complementary blocks of one pure state without computing a Fock-space entropy. Panel (b) tests continuous $\theta \in [0, 4\pi]$ double-cover lifts via the Siegel–Cayley cocycle (`Mp(2N)`) and Robledo polynomial Pfaffian (`Spin(2N)`), and panel (c) tests $U_3(\alpha)$ cat-state observables. For unequal bipartitions, the saved `fig1_kahler_bipartition.csv` records a maximum $A$–$B$ difference of $9.2 \times 10^{-13}$ (boson) and $3.9 \times 10^{-14}$ (fermion) across entropies and Schmidt weights. At $\theta = 2\pi$, the covariance matrices return to their initial values ($\Delta\Gamma_b = 1.1 \times 10^{-15}$) while both bosonic and fermionic overlaps equal $-1.000000000000$, agreeing with Fock ED to $6.2 \times 10^{-15}$ (boson), $8.9 \times 10^{-16}$ (fermion), and $6.7 \times 10^{-16}$ (two-path interference fringe). Across the range from the odd-cat ($\alpha \to -\infty$) to even-cat ($\alpha \to +\infty$) limits, every $U_3(\alpha)$ expectation value matches Fock ED to $6.2 \times 10^{-15}$.
 
   - section: Extension — Cross-paper two-impurity Kondo joint experiment (L = 60)
 
@@ -217,7 +217,7 @@ results:
         image: foundations_u3/repro_fig2_two_impurity_kondo_joint.webp
         alt: gaussianx Two-Impurity Kondo Joint
       result: |-
-        **What is compared:** This cross-paper test applies two-charge parity decoupling (`TwoSpinParityDecoupling`) to two impurities on $L = 60$ 1D chains across separations $R = 1\text{–}16$. The transformation uses globally $\mathrm{SU}(2)$-invariant bath $\pi$-rotations $R_\alpha = \exp(i\pi S_{\mathrm{bath}}^\alpha)$, which remain compatible with singlet pairing. We test normal baths ($U = 0$; $J = 1.4, 2.0$) and attractive superconducting baths ($U = 2.0$; $J = 1.4 < J_c^{\mathrm{YSR}}$ and $J = 2.6 > J_c^{\mathrm{YSR}}$). **Agreement & limits:** Across all $R$, the total-singlet spin sum rule $\Sigma_1(R) = \langle \mathbf{S}_1 \cdot \mathbf{S}_2 \rangle + \sum_j \langle \mathbf{S}_1 \cdot \mathbf{s}_j \rangle = -3/4$ holds to $1.88 \times 10^{-3}$ (superconducting) and $8.02 \times 10^{-3}$ (normal). In the normal bath, $\langle \mathbf{S}_1 \cdot \mathbf{S}_2 \rangle$ shows even/odd RKKY oscillations. In the superconducting bath at $J = 1.4 < J_c^{\mathrm{YSR}} \approx 1.91$, the impurities lock into an unscreened singlet ($\langle \mathbf{S}_1 \cdot \mathbf{S}_2 \rangle \approx -0.64$ to $-0.70$). At $J = 2.6$, they cross over to independently Yu–Shiba–Rusinov-screened spins ($\langle \mathbf{S}_1 \cdot \mathbf{S}_2 \rangle: -0.233 \to -0.005$). A self-consistent $\pi$-phase pairing domain wall ($\Delta_j < 0$ between $j_1$ and $j_2$) forms between them.
+        **What is compared:** This cross-paper test applies two-charge parity decoupling (`TwoSpinParityDecoupling`) to two impurities on $L = 60$ 1D chains across separations $R = 1\text{–}16$, using globally $\mathrm{SU}(2)$-invariant bath $\pi$-rotations $R_\alpha = \exp(i\pi S_{\mathrm{bath}}^\alpha)$ that remain compatible with singlet pairing. Runs cover both normal baths ($U = 0$; $J = 1.4, 2.0$) and attractive superconducting baths ($U = 2.0$; $J = 1.4 < J_c^{\mathrm{YSR}}$ and $J = 2.6 > J_c^{\mathrm{YSR}}$). **Agreement & limits:** Across all $R$, the total-singlet spin sum rule $\Sigma_1(R) = \langle \mathbf{S}_1 \cdot \mathbf{S}_2 \rangle + \sum_j \langle \mathbf{S}_1 \cdot \mathbf{s}_j \rangle = -3/4$ holds to $1.88 \times 10^{-3}$ (superconducting) and $8.02 \times 10^{-3}$ (normal). In the normal bath, $\langle \mathbf{S}_1 \cdot \mathbf{S}_2 \rangle$ displays even/odd RKKY oscillations. In the superconducting bath, the impurities lock into an unscreened singlet ($\langle \mathbf{S}_1 \cdot \mathbf{S}_2 \rangle \approx -0.64$ to $-0.70$) at $J = 1.4 < J_c^{\mathrm{YSR}} \approx 1.91$, whereas at $J = 2.6$ they cross over to independently Yu–Shiba–Rusinov-screened spins ($\langle \mathbf{S}_1 \cdot \mathbf{S}_2 \rangle: -0.233 \to -0.005$) separated by a self-consistent $\pi$-phase pairing domain wall ($\Delta_j < 0$ between $j_1$ and $j_2$).
 
 comparison:
   order: 180

@@ -49,7 +49,7 @@ notes:
       - measurement: dispersion-sites
       - file: benchmarks/bose_hubbard/dispersion_and_spectra.py#L55-L74
     body: |-
-      The saved dispersion data at $U=0.1$ include a $41 \times 41 \times 41$ lattice with {measurement:dispersion-sites}. This single calculation establishes the size of the example. It gives no upper bound on lattice size or estimate of runtime scaling.
+      The saved dispersion data at $U=0.1$ include a $41 \times 41 \times 41$ lattice with {measurement:dispersion-sites}. This single calculation documents the size of the example without establishing an upper bound on lattice size or estimating runtime scaling.
 
   - id: note-collective-modes
     note: How the collective modes are computed
@@ -59,7 +59,7 @@ notes:
       - file: src/gaussianx/observable/low_rank.py#L316-L341
       - file: benchmarks/bose_hubbard/ground_and_gap.py#L175-L184
     body: |-
-      At each momentum the collective-mode condition reduces to the determinant of an exact $5 \times 5$ augmented secular matrix. The gap calculation in Fig. 4 uses a canonical Bloch solver at fixed density $n=1$.
+      At each momentum, the collective-mode condition reduces to the determinant of an exact $5 \times 5$ augmented secular matrix, while the gap calculation in Fig. 4 uses a canonical Bloch solver at fixed density $n=1$.
 
   - id: note-response-workspace
     note: Memory for spectra and real-time dynamics
@@ -70,7 +70,7 @@ notes:
       - file: src/gaussianx/observable/low_rank.py#L923-L975
       - file: benchmarks/bose_hubbard/dispersion_and_spectra.py#L509-L560
     body: |-
-      The spectra use a three-moment Woodbury resolvent in frequency batches. The 501-site time evolution uses an $h$-skew Krylov propagator. For fixed batch and Krylov sizes the working arrays grow linearly with site count. Peak memory was not measured.
+      The spectra are evaluated with a three-moment Woodbury resolvent in frequency batches, and the 501-site time evolution uses an $h$-skew Krylov propagator. For fixed batch and Krylov sizes, the working arrays grow linearly with site count, although peak memory was not measured.
 
   - id: note-normalize-the-zero-momentum-pair-in-appendix-e-before-computing-the-fig-4-gap
     note: Normalization of the zero-momentum pair
@@ -84,7 +84,7 @@ notes:
     tags: [s5, c5, parameters]
     refs: [fig6]
     body: |-
-      Since $\hat{n}_{k=0}=N^{-1/2}\hat{N}$ commutes with the Hamiltonian, the retarded density susceptibility $\chi_{nn}(0,z)$ vanishes. The maximum absolute [numerical residuals](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig6_k0_ward.csv) are $6.66\times10^{-14}$ in 1D, $4.25\times10^{-13}$ in 2D and $4.00\times10^{-13}$ in 3D.
+      Since $\hat{n}_{k=0}=N^{-1/2}\hat{N}$ commutes with the Hamiltonian, the retarded density susceptibility $\chi_{nn}(0,z)$ vanishes. The maximum absolute [numerical residuals](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig6_k0_ward.csv) are $6.66\times10^{-14}$ in 1D, $4.25\times10^{-13}$ in 2D, and $4.00\times10^{-13}$ in 3D.
 
 methods:
   - name: Guaita et al. (2019) · Method and code
@@ -102,7 +102,7 @@ methods:
           tags: [compared, published]
           detail: Only the original figure shows the DMRG reference. The Gaussian calculation uses the reported size. The Bogoliubov comparison uses 501 modes in place of the thermodynamic limit.
         - refs: [fig2]
-          description: Collective and continuum spectra in 1D, 2D and 3D
+          description: Collective and continuum spectra in 1D, 2D, and 3D
           tags: [compared]
         - refs: [fig3]
           description: Bogoliubov spectrum and continuum
@@ -141,7 +141,7 @@ methods:
           tags: [reference]
 
   - text: |-
-      This benchmark compares all 10 numerical figures of Guaita et al. (2019): Figs. 1–8 and Appendix Figs. 9 and 11. It also adds a finite-temperature extension for thermal Landau scattering.
+      This benchmark compares all 10 numerical figures of Guaita et al. (2019), namely Figs. 1–8 and Appendix Figs. 9 and 11, and adds a finite-temperature extension for thermal Landau scattering.
 
 results:
   - section: Figure 1 — Ground-state energy per site
@@ -155,7 +155,7 @@ results:
         caption: |-
           Comparison of ground state energies in 1d. We compare the following approaches: (a) Minimal energy on manifold of coherent states $E_{|\beta^c_0\rangle}$ from Eq. (A5), (b) Bogoliubov ground state energy $E_{\mathrm{Bogoliubov}} = E_{|\beta^c_0\rangle} - \Delta$ from Eq. (A17) in the limit $N \to \infty$, (c) DMRG energy $E_{\mathrm{DMRG}}$, and (d) minimal energy $E_{|\psi^g\rangle}$ of all Gaussian states for $N = 501$.
       calculation:
-        label: Coherent, Bogoliubov and Gaussian energies · no DMRG
+        label: Coherent, Bogoliubov, and Gaussian energies · no DMRG
         image: guaita_2019_bose_hubbard/repro_fig1_ground_energy.webp
         alt: gaussianx Fig. 1
       result: |-
@@ -175,7 +175,7 @@ results:
         image: guaita_2019_bose_hubbard/repro_fig2_dispersion.webp
         alt: gaussianx Fig. 2 Dispersion
       result: |-
-        Using the $5 \times 5$ augmented secular matrix, `gaussianx` computes the Goldstone branch $\omega_G(k)$, the two-quasiparticle continuum $[c_{\min}(k), c_{\max}(k)]$, and the upper doublon branch $\omega_D(k)$. The runs cover 1D ($N = 501$), 2D ($101^2 = 10{,}201$), and 3D ($41^3 = 68{,}921$) lattices at interactions $U = 0.1$ and $U = 1.0$. We compare the [six saved dispersions](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig2_dispersion.csv) with the published curves visually. At $U = 1.0$ and momentum $k = 0$, the continuum edge $2E_0$ equals $3.1096$ (1D), $4.4071$ (2D), and $5.3589$ (3D).
+        Using the $5 \times 5$ augmented secular matrix, `gaussianx` computes the Goldstone branch $\omega_G(k)$, the two-quasiparticle continuum $[c_{\min}(k), c_{\max}(k)]$, and the upper doublon branch $\omega_D(k)$ across 1D ($N = 501$), 2D ($101^2 = 10{,}201$), and 3D ($41^3 = 68{,}921$) lattices at interactions $U = 0.1$ and $U = 1.0$. The [six saved dispersions](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig2_dispersion.csv) are compared visually with the published curves; at $U = 1.0$ and momentum $k = 0$, the continuum edge $2E_0$ equals $3.1096$ (1D), $4.4071$ (2D), and $5.3589$ (3D).
 
   - section: Figure 3 — Comparison with Bogoliubov spectrum and continuum merge zoom
 
@@ -207,7 +207,7 @@ results:
         image: guaita_2019_bose_hubbard/repro_fig4_higgs_gap.webp
         alt: gaussianx Fig. 4 Higgs Gap
       result: |-
-        At fixed density $n = 1$, we plot the lowest positive $k = 0$ gap $\omega_1(0)/U$ (solid) and bare two-particle continuum edge $2E_0/U$ (dashed). Both curves are normalized by $U$ over $1/U \in [1.2, 5000]$ for 1D ($N = 101$–$1001$) and 2D ($N = 11^2$–$101^2$), alongside $2 \cdot 2^{1/3} N^{-1/3}$ from [Eq. (15)][eq15]. At $N=101$ in 1D and $1/U=5000$, [the saved values](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig4_higgs.csv#L45) are $2E_0/U=0.540627$, asymptote $0.541086$ and normalized TDVP gap $\omega_1(0)/U=0.669319$. The archive contains no separate dense reference trace.
+        At fixed density $n = 1$, the figure plots the lowest positive $k = 0$ gap $\omega_1(0)/U$ (solid) and the bare two-particle continuum edge $2E_0/U$ (dashed) over $1/U \in [1.2, 5000]$ for 1D ($N = 101$–$1001$) and 2D ($N = 11^2$–$101^2$), alongside the asymptotic expression $2 \cdot 2^{1/3} N^{-1/3}$ from [Eq. (15)][eq15]. At $N=101$ in 1D and $1/U=5000$, [the saved values](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig4_higgs.csv#L45) are $2E_0/U=0.540627$, an asymptote of $0.541086$, and a normalized TDVP gap $\omega_1(0)/U=0.669319$; the archive does not include a separate dense reference trace.
 
   - section: Figure 5 — Density and lattice-modulation spectral functions
 
@@ -323,16 +323,16 @@ comparison:
   rows:
     - target: "1, 4"
       calculation: >-
-        [Ground-state energies and Higgs gap](bose_hubbard/README.md).
-        [Fig. 1](bose_hubbard/fig1_ground_energy.pdf) scans chemical potential on a 501-site chain.
-        [Fig. 4](bose_hubbard/fig4_higgs_gap.pdf) uses the canonical Bloch solver at fixed density $n=1$
-        in 1D ($N=101$–$1001$) and 2D ($11^2$–$101^2$).
+        [Ground-state energies and Higgs gap](bose_hubbard/README.md):
+        [Fig. 1](bose_hubbard/fig1_ground_energy.pdf) scans the chemical potential on a 501-site chain,
+        and [Fig. 4](bose_hubbard/fig4_higgs_gap.pdf) uses the canonical Bloch solver at fixed density
+        $n=1$ in 1D ($N=101$–$1001$) and 2D ($11^2$–$101^2$).
       limits: >-
-        Fig. 1 gives the energy ordering. The numbers at $U=1$, $\mu=4$ are a local example.
-        The paper gives no six-digit values for that point. The DMRG curve is absent.
-        In Fig. 4 at $N=101$ and $1/U=5000$, the normalized TDVP gap is $0.6693$ and the continuum edge is
-        $0.5406$ ([Eq. (15)][bose-hubbard.eq15] asymptote $0.5411$).
-        The reason for the difference from the published gap remains open.
+        Fig. 1 reproduces the energy ordering without the DMRG curve, and the energies reported at
+        $U=1$, $\mu=4$ are a local example because the paper does not report six-digit values at that
+        point. In Fig. 4 at $N=101$ and $1/U=5000$, the normalized TDVP gap is $0.6693$ and the
+        continuum edge is $0.5406$ ([Eq. (15)][bose-hubbard.eq15] asymptote $0.5411$), and the cause
+        of the difference from the published gap remains open.
     - target: "2–3, 5–8"
       calculation: >-
         [$O(N)$ $5\times 5$ secular dispersion, 3-moment Woodbury spectral functions, and $h$-skew
