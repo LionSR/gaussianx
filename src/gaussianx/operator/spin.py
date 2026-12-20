@@ -197,7 +197,7 @@ class SpinHamiltonian:
         if d_c != 4:
             raise ValueError(f"SpinHamiltonian cluster evaluation expects pair clusters d_c=4, got {d_c}.")
         scale = 1.0 if self.pauli else 0.5
-        sx, sy, sz = su2._paulis(jnp.complex128)
+        sx, sy, sz = su2.paulis(jnp.complex128)
         I2 = jnp.eye(2, dtype=jnp.complex128)
         paulis = (scale * sx, scale * sy, scale * sz)
         # Local 4x4 operators for spin slot s ∈ {0, 1} inside a pair cluster:

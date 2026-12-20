@@ -29,20 +29,22 @@ entropy is in nats.
 from __future__ import annotations
 
 import copy
+from dataclasses import dataclass
 from functools import partial
 import math
-from dataclasses import dataclass, field
 from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
-import numpy as np
 from jax import Array
+from jax.scipy.special import xlog1py, xlogy
+import numpy as np
 
 from .. import minimizers
-from ..gaussian import fermion_twist, fermions
+from ..gaussian import fermion_twist
 from ..gaussian.pfaffian import det_and_adjugate
 from ..geometry.manifolds import GrassmannManifold
+from ..observable import spectra
 from ..results import SolveResult
 from ..transformations.parity import SpinParityDecoupling
 from ..vqs import FermionGaussian
@@ -151,10 +153,8 @@ def photon_electron_entanglement(
     x = jnp.clip(xi_g * xi_g * P2.astype(dtype), 0.0, 0.25)
     root = jnp.sqrt(jnp.maximum(0.0, 1.0 - 4.0 * x))
     lam_p = 0.5 * (1.0 + root)
-    lam_m = 0.5 * (1.0 - root)
-    safe_p = jnp.where(lam_p > 0.0, lam_p, 1.0)
-    safe_m = jnp.where(lam_m > 0.0, lam_m, 1.0)
-    return -(jnp.where(lam_p > 0.0, lam_p * jnp.log(safe_p), 0.0) + jnp.where(lam_m > 0.0, lam_m * jnp.log(safe_m), 0.0))
+    lam_m = 2.0 * x / (1.0 + root)
+    return -(xlog1py(lam_p, -lam_m) + xlogy(lam_m, lam_m))
 
 
 def poor_mans_kondo_temperature(
@@ -501,11 +501,7 @@ class CavityKondoHamiltonian:
 
     def impurity_mz(self, state: FermionGaussian) -> Array:
         r"""Impurity magnetization $\langle \hat{\sigma}^z_{\mathrm{imp}} \rangle = \sigma^x_{\mathrm{imp}}\langle \hat{P}_{\mathrm{bath}} \rangle_{\mathrm{GS}} \in [-1, 1]$."""
-        M = self.n_momenta
-        Gm = fermions.majorana_covariance(state.Gamma_f)
-        up_idx = jnp.arange(M, 2 * M, dtype=jnp.int32)
-        p_val = fermion_twist.fermion_parity_expect(Gm, up_idx, is_majorana=True)
-        return jnp.real(self.sigma_x_imp * p_val)
+        return jnp.real(self.sigma_x_imp * self.unitary.parity_expect(state.Gamma_f))
 
     def impurity_mz_orbitals(self, U: Array) -> Array:
         r"""Fast impurity magnetization $\langle \hat{\sigma}^z_{\mathrm{imp}} \rangle$ from real Slater orbitals `U`."""
@@ -611,15 +607,9 @@ def extract_kondo_length_ratio(
     I_r = cumulative_kondo_screening(ck, r_grid)
     denom = total_sum if normalize_to_sum else -0.75
     frac = I_r / denom
-    target = 1.0 - f
-    hits = np.where(frac >= target)[0]
-    if len(hits) == 0:
-        return float("nan"), total_sum
-    i0 = int(hits[0])
-    if i0 == 0:
+    if frac[0] >= 1.0 - f:
         return 0.0, total_sum
-    t = (target - frac[i0 - 1]) / max(frac[i0] - frac[i0 - 1], 1.0e-15)
-    return float(r_grid[i0 - 1] + t * (r_grid[i0] - r_grid[i0 - 1])), total_sum
+    return spectra.first_downward_zero(r_grid, 1.0 - frac, level=f), total_sum
 
 
 # ---------------------------------------------------------------------------

@@ -23,6 +23,7 @@ Conventions match `NOTATION.md`:
 
 from __future__ import annotations
 
+import math
 from typing import NamedTuple
 
 import jax
@@ -512,13 +513,26 @@ def slater_1body(tr: SlaterTransition, h: Array) -> Array:
     return jnp.einsum("...ij,...ji->...", jnp.asarray(h), tr.rho_weighted)
 
 
+def _apply_V(V: Array, Y: Array) -> Array:
+    r"""$V Y$ over the leading mode axis of `Y`.
+
+    `V` is a symmetric `(N, N)` matrix, or a vector `u` of length $N / 2$ standing for the on-site
+    coupling of the two spin halves, $V_{i, i + N/2} = V_{i + N/2, i} = u_i$ (Hubbard), applied in $O(N)$.
+    """
+    if V.ndim == 2:
+        return jnp.tensordot(V, Y, axes=1)
+    n = V.shape[0]
+    u = jnp.concatenate([V, V]).reshape((2 * n,) + (1,) * (Y.ndim - 1))
+    return u * jnp.concatenate([Y[n:], Y[:n]])
+
+
 def _slater_density_primal_w2(Ua: Array, Ub: Array, V_sym: Array, w2: Array) -> Array:
     r"""Evaluate $\frac{1}{2} \sum_{p \neq q} w^{(2)}_{pq} (D_p^{\mathsf{T}} V D_q - X_{pq}^{\mathsf{T}} V X_{qp})$."""
     Ua_c = Ua.conj()
     D = Ua_c * Ub  # (N, K)
-    C_D = D.T @ (V_sym @ D)  # (K, K)
+    C_D = D.T @ _apply_V(V_sym, D)  # (K, K)
     X = Ua_c[:, :, None] * Ub[:, None, :]  # (N, K, K): X[i, p, q] = Ua^*[i, p] Ub[i, q]
-    VX = jnp.einsum("ij,jqp->iqp", V_sym, X)
+    VX = _apply_V(V_sym, X)
     C_X = jnp.einsum("ipq,iqp->pq", X, VX)
     return 0.5 * jnp.sum(w2 * (C_D - C_X))
 
@@ -527,7 +541,10 @@ def _slater_density_primal_w2(Ua: Array, Ub: Array, V_sym: Array, w2: Array) -> 
 def _slater_2body_density_singular(
     M_hat: Array, Ua: Array, Ub: Array, V_sym: Array, s_const: Array, phase: Array
 ) -> Array:
-    r"""Exact division-free Slater density-density 2-body contraction at diagonal primal $\hat{M} = \mathrm{diag}(s)$."""
+    r"""Exact division-free Slater density-density 2-body contraction at diagonal primal $\hat{M} = \mathrm{diag}(s)$.
+
+    `V_sym` is either form of `V` in `_apply_V`.
+    """
     _, c2, _, _, _ = pfaffian._excl_prods_1_2(s_const.astype(M_hat.dtype))
     w2 = phase * c2
     return _slater_density_primal_w2(Ua, Ub, V_sym, w2)
@@ -551,10 +568,10 @@ def _slater_2body_density_singular_jvp(primals, tangents):
     # Exact 6-permutation d/dM_hat expansion collapsed to 4 symmetric terms via V_sym = V_sym^T:
     Ua_c = Ua.conj()
     D = Ua_c * Ub
-    Vs_D = V_sym @ D  # (N, K)
+    Vs_D = _apply_V(V_sym, D)  # (N, K)
     C_D = D.T @ Vs_D  # (K, K)
     X = Ua_c[:, :, None] * Ub[:, None, :]  # (N, K, K)
-    Vs_X = jnp.einsum("ij,jqr->iqr", V_sym, X)  # (N, K, K)
+    Vs_X = _apply_V(V_sym, X)  # (N, K, K)
     C_X = jnp.einsum("ipq,iqp->pq", X, Vs_X)
 
     term12 = 0.5 * jnp.einsum("pqr,pq,r->", w3, C_D - C_X, jnp.diagonal(F))
@@ -567,93 +584,64 @@ def _slater_2body_density_singular_jvp(primals, tangents):
     return val, d_orb_V + term12 + term34 + term56
 
 
-def _slater_2body_density_fast(tr: SlaterTransition, V_sym: Array, mask: Array) -> Array:
+def _slater_2body_density_fast(
+    tr: SlaterTransition, V_sym: Array, mask: Array, idx: Array | None = None
+) -> Array:
     dtype = jnp.result_type(tr.overlap, V_sym)
     S = tr.overlap.astype(dtype)
     safe_S = jnp.where(mask, S, jnp.ones_like(S))
-    R = tr.rho_weighted.astype(dtype) / safe_S[..., None, None]
+    rho = tr.rho_weighted.astype(dtype)
+    if idx is not None:
+        rho = rho[..., idx, :][..., :, idx]
+    R = rho / safe_S[..., None, None]
     r_diag = jnp.diagonal(R, axis1=-2, axis2=-1)
     dir_term = jnp.einsum("...i,...ij,...j->...", r_diag, V_sym, r_diag)
     exc_term = jnp.einsum("...ij,...ij,...ji->...", V_sym, R, R)
     return 0.5 * S * (dir_term - exc_term)
 
 
-def _slater_2body_density_one(tr: SlaterTransition, V_sym: Array) -> Array:
+def _slater_2body_density_one(
+    tr: SlaterTransition, V_sym: Array, idx: Array | None = None
+) -> Array:
     r"""Single unbatched Slater density-density 2-body transition element."""
     well_cond = _slater_transition_well_cond(tr)
 
     def _singular(args):
         tr_, V_ = args
         M_hat = tr_.U_a_bio.conj().T @ tr_.U_b_bio
+        Ua = tr_.U_a_bio if idx is None else tr_.U_a_bio[idx, :]
+        Ub = tr_.U_b_bio if idx is None else tr_.U_b_bio[idx, :]
         return _slater_2body_density_singular(
-            M_hat, tr_.U_a_bio, tr_.U_b_bio, V_, tr_.singular_vals, tr_.phase
+            M_hat, Ua, Ub, V_, tr_.singular_vals, tr_.phase
         )
 
     return lax.cond(
         well_cond,
-        lambda args: _slater_2body_density_fast(args[0], args[1], well_cond),
+        lambda args: _slater_2body_density_fast(args[0], args[1], well_cond, idx),
         _singular,
         (tr, V_sym),
     )
 
 
-def _slater_2body_density_fast_sub(
-    tr: SlaterTransition, V_sub: Array, mask: Array, idx: Array
-) -> Array:
-    dtype = jnp.result_type(tr.overlap, V_sub)
-    S = tr.overlap.astype(dtype)
-    safe_S = jnp.where(mask, S, jnp.ones_like(S))
-    R_sub = tr.rho_weighted.astype(dtype)[..., idx, :][..., :, idx] / safe_S[..., None, None]
-    r_diag = jnp.diagonal(R_sub, axis1=-2, axis2=-1)
-    dir_term = jnp.einsum("...i,...ij,...j->...", r_diag, V_sub, r_diag)
-    exc_term = jnp.einsum("...ij,...ij,...ji->...", V_sub, R_sub, R_sub)
-    return 0.5 * S * (dir_term - exc_term)
-
-
-def _slater_2body_density_one_sub(
-    tr: SlaterTransition, V_sub: Array, idx: Array
-) -> Array:
-    well_cond = _slater_transition_well_cond(tr)
-
-    def _singular(args):
-        tr_, V_ = args
-        M_hat = tr_.U_a_bio.conj().T @ tr_.U_b_bio
-        return _slater_2body_density_singular(
-            M_hat,
-            tr_.U_a_bio[idx, :],
-            tr_.U_b_bio[idx, :],
-            V_,
-            tr_.singular_vals,
-            tr_.phase,
-        )
-
-    return lax.cond(
-        well_cond,
-        lambda args: _slater_2body_density_fast_sub(args[0], args[1], well_cond, idx),
-        _singular,
-        (tr, V_sub),
-    )
-
-
 def _slater_2body_density_on_support(
-    tr: SlaterTransition, V_sub: Array, active_modes: Array
+    tr: SlaterTransition, V_sub: Array, active_modes: Array | None = None
 ) -> Array:
-    r"""Exact division-free Slater 2-body density contraction restricted to `active_modes` with pre-sliced `V_sub`."""
+    r"""Exact division-free Slater 2-body density contraction on `active_modes` (or all modes when `None`)."""
     n_occ = tr.U_a_bio.shape[-1]
     V_arr = jnp.asarray(V_sub)
-    idx = jnp.asarray(active_modes, dtype=jnp.int32)
+    idx = None if active_modes is None else jnp.asarray(active_modes, dtype=jnp.int32)
     dtype = jnp.result_type(tr.overlap, V_arr)
     batch = jnp.broadcast_shapes(tr.overlap.shape, V_arr.shape[:-2])
-    if n_occ < 2 or idx.shape[0] == 0:
+    if n_occ < 2 or (idx is not None and idx.shape[0] == 0):
         return jnp.zeros(batch, dtype=dtype)
     V_c = V_arr.astype(dtype)
     V_sym = 0.5 * (V_c + V_c.mT)
     all_wc = jnp.all(_slater_transition_well_cond(tr))
     return lax.cond(
         all_wc,
-        lambda args: _slater_2body_density_fast_sub(args[0], args[1], all_wc, idx),
+        lambda args: _slater_2body_density_fast(args[0], args[1], all_wc, idx),
         lambda args: _run_batched_tr(
-            lambda t, v: _slater_2body_density_one_sub(t, v, idx),
+            lambda t, v: _slater_2body_density_one(t, v, idx),
             args[0],
             _SLATER_NDIMS,
             args[1],
@@ -676,26 +664,13 @@ def slater_2body_density(
     When `active_modes` is provided, slices the spatial sums to those modes while
     preserving the exact full-space overlap matrix $\hat{M} = U_a^\dagger U_b$.
     """
+    V_arr = jnp.asarray(V)
     if active_modes is not None:
         idx = jnp.asarray(active_modes, dtype=jnp.int32)
-        V_arr = jnp.asarray(V)
-        V_sub = V_arr[..., idx, :][..., :, idx]
-        return _slater_2body_density_on_support(tr, V_sub, idx)
-    n_occ = tr.U_a_bio.shape[-1]
-    V_arr = jnp.asarray(V)
-    dtype = jnp.result_type(tr.overlap, V_arr)
-    batch = jnp.broadcast_shapes(tr.overlap.shape, V_arr.shape[:-2])
-    if n_occ < 2:
-        return jnp.zeros(batch, dtype=dtype)
-    V_c = V_arr.astype(dtype)
-    V_sym = 0.5 * (V_c + V_c.mT)
-    all_wc = jnp.all(_slater_transition_well_cond(tr))
-    return lax.cond(
-        all_wc,
-        lambda args: _slater_2body_density_fast(args[0], args[1], all_wc),
-        lambda args: _run_batched_tr(_slater_2body_density_one, args[0], _SLATER_NDIMS, args[1], extra_ndims=(2,)),
-        (tr, V_sym),
-    )
+        return _slater_2body_density_on_support(
+            tr, V_arr[..., idx, :][..., :, idx], active_modes=idx
+        )
+    return _slater_2body_density_on_support(tr, V_arr, active_modes=None)
 
 
 def _slater_general_mo_tensor(Ua: Array, Ub: Array, V_ijkl: Array) -> Array:
@@ -826,6 +801,168 @@ def slater_hubbard_interaction(
     return jnp.sum(jnp.asarray(U) * n_dn * n_up, axis=-1)
 
 
+def _frame_well_cond(M: Array, S0: Array, Minv0: Array, Ua: Array, Ub: Array) -> Array:
+    r"""Stopped-gradient guard: $\det$ above underflow and condition number of $U_a^\dagger U_b$ below $10^5$."""
+    min_S = 1.0e-120 if M.real.dtype == jnp.float64 else 1.0e-18
+    scale = jnp.linalg.norm(Ua, axis=(-2, -1)) * jnp.linalg.norm(Ub, axis=(-2, -1)) / max(Ua.shape[-1], 1)
+    return lax.stop_gradient(pfaffian._is_well_cond(M, S0, Minv0, min_val=min_S, min_scale=scale))
+
+
+def _wick_quadratic_one(U_a: Array, U_b: Array, f):
+    r"""Division-free $S_{ab} f(G)$ of one pair in its biorthogonal SVD frame (no derivative rule)."""
+    tr = _slater_transition_svd_one(U_a, U_b)
+    A, B, ph = tr.U_a_bio, tr.U_b_bio, tr.phase
+    W1 = tr.rho_weighted
+    f0 = f(jnp.zeros_like(W1))
+    lin = jax.tree.map(lambda p, m: 0.5 * (p - m), f(W1), f(-W1))
+    # S q(G) = phase sum_{k != l} c2_kl B(g_k, g_l) with g_k = B_k A_k^dag; c2 = sum_r lam_r v_r v_r^T.
+    _, c2, _, _, _ = pfaffian._excl_prods_1_2(tr.singular_vals)
+    lam, V = jnp.linalg.eigh(c2)
+
+    def _quad(v):
+        G_r = (B * v.astype(B.dtype)) @ A.conj().T
+        return jax.tree.map(lambda p, m, c: 0.5 * (p + m) - c, f(G_r), f(-G_r), f0)
+
+    quad = jax.tree.map(lambda q: ph * jnp.tensordot(lam.astype(q.dtype), q, axes=1), jax.vmap(_quad, in_axes=1)(V))
+    return tr.overlap, jax.tree.map(lambda c, l, q: tr.overlap * c + l + q, f0, lin, quad)
+
+
+def slater_quadratic_transition(U_a: Array, U_b: Array, f) -> tuple[Array, object]:
+    r"""Overlap and division-free $S_{ab} f(G_{ab})$ for a Wick polynomial `f` of the transition density.
+
+    $G_{ab} = U_b (U_a^\dagger U_b)^{-1} U_a^\dagger$ ($G_{pq} = \langle c_q^\dagger c_p \rangle$ normalized) and
+    `f(G)` maps one `(N, N)` density to a PyTree of arrays; it must be a polynomial of degree at most two
+    whose quadratic part is a Wick contraction of a normal-ordered two-body operator, so that
+    $S_{ab} f(G_{ab}) = \langle a | \hat{O} | b \rangle$ stays finite as $S_{ab} \to 0$. A batch whose overlap
+    matrices all have condition number below $10^5$ evaluates `f` once per pair; otherwise each pair is
+    expanded in its biorthogonal frame with leave-two-out products, at $N_{\mathrm{occ}} + 3$ evaluations
+    of `f`. Intended for observables: the singular branch has no derivative rule.
+    """
+    dtype = jnp.result_type(U_a, U_b)
+    n, n_occ = U_a.shape[-2:]
+    batch = jnp.broadcast_shapes(U_a.shape[:-2], U_b.shape[:-2])
+    if n_occ == 0:
+        f0 = f(jnp.zeros((n, n), dtype=dtype))
+        return jnp.ones(batch, dtype=dtype), jax.tree.map(
+            lambda v: jnp.broadcast_to(jnp.asarray(v), (*batch, *jnp.asarray(v).shape)), f0
+        )
+    Ua = jnp.broadcast_to(jnp.asarray(U_a, dtype=dtype), (*batch, n, n_occ)).reshape((-1, n, n_occ))
+    Ub = jnp.broadcast_to(jnp.asarray(U_b, dtype=dtype), (*batch, n, n_occ)).reshape((-1, n, n_occ))
+    M = Ua.conj().mT @ Ub
+    S0, Minv0 = pfaffian._fermix_det(M, return_inv=True)
+    all_ok = jnp.all(_frame_well_cond(M, S0, Minv0, Ua, Ub))
+
+    def _fast(args):
+        ua, ub, s0, mi0 = args
+        s0 = jnp.where(all_ok, s0, jnp.zeros_like(s0))
+        G = (ub @ jnp.where(all_ok, mi0, jnp.zeros_like(mi0))) @ ua.conj().mT
+        vals = jax.vmap(f)(G)
+        return s0, jax.tree.map(lambda v: s0.reshape((-1,) + (1,) * (v.ndim - 1)) * v, vals)
+
+    def _singular(args):
+        return jax.vmap(lambda a, b: _wick_quadratic_one(a, b, f))(args[0], args[1])
+
+    S, out = lax.cond(all_ok, _fast, _singular, (Ua, Ub, S0, Minv0))
+    return S.reshape(batch), jax.tree.map(lambda v: v.reshape((*batch, *v.shape[1:])), out)
+
+
+def _spinor_hubbard_fast(Ua: Array, Ub: Array, M: Array, S0: Array, Minv0: Array, h: Array, U: Array):
+    r"""Batched $(S_{ab}, \langle a | H | b \rangle)$ from a precomputed inverse, without forming $2N \times 2N$ densities."""
+    S, Minv = pfaffian._det_inv_from_precomp(M, S0, Minv0)
+    n = h.shape[-1]
+    # Tr(h G_ss) = tr(M^{-1} U_a,s^dag h U_b,s), with h applied to the side with fewer frames.
+    if math.prod(Ua.shape[:-2]) <= math.prod(Ub.shape[:-2]):
+        hd = h.conj().mT
+        hUa = jnp.concatenate((hd @ Ua[..., :n, :], hd @ Ua[..., n:, :]), axis=-2)
+        T = hUa.conj().mT @ Ub
+    else:
+        T = Ua.conj().mT @ jnp.concatenate((h @ Ub[..., :n, :], h @ Ub[..., n:, :]), axis=-2)
+    e_t = jnp.sum(Minv.mT * T, axis=(-2, -1))
+    Y = Ub @ Minv  # G = Y U_a^dag, with G[p, q] = <c_q^dag c_p> / S
+    Ua_c = Ua.conj()
+    Yd, Yu, Ad, Au = Y[..., :n, :], Y[..., n:, :], Ua_c[..., :n, :], Ua_c[..., n:, :]
+    n_d, n_u = jnp.sum(Yd * Ad, axis=-1), jnp.sum(Yu * Au, axis=-1)
+    g_du, g_ud = jnp.sum(Yd * Au, axis=-1), jnp.sum(Yu * Ad, axis=-1)
+    e_u = jnp.sum(U * (n_d * n_u - g_du * g_ud), axis=-1)
+    return S, S * (e_t + e_u)
+
+
+def _spinor_hubbard_one(Ua: Array, Ub: Array, h2: Array, U: Array) -> tuple[Array, Array]:
+    r"""Single division-free $(S_{ab}, \langle a | H | b \rangle)$ through the Löwdin-biorthogonal SVD."""
+    tr = _slater_transition_svd_one(Ua, Ub)
+    A, B = tr.U_a_bio, tr.U_b_bio
+    e_u = _slater_2body_density_singular(A.conj().T @ B, A, B, U, tr.singular_vals, tr.phase)
+    return tr.overlap, slater_1body(tr, h2) + e_u
+
+
+@jax.jit
+def slater_spinor_hubbard(U_a: Array, U_b: Array, h: Array, U: Array | float) -> tuple[Array, Array]:
+    r"""Overlap and Hubbard matrix element $(S_{ab}, \langle a | H | b \rangle)$ of spinor Slater frames `(..., 2N, N_occ)`.
+
+    $H = \sum_{\sigma} \sum_{ij} h_{ij} c_{i\sigma}^\dagger c_{j\sigma} + \sum_i U_i n_{i\downarrow} n_{i\uparrow}$
+    with `h` of shape `(N, N)` and the spin-orbitals ordered $(\downarrow, \uparrow)$. The frames may mix the
+    two spins (generalized Hartree–Fock). Pairs whose overlap matrix $U_a^\dagger U_b$ has condition number
+    below $10^5$ use one inverse and only the site-diagonal transition densities, in
+    $O(N^2 N_{\mathrm{occ}} + N N_{\mathrm{occ}}^2 + N_{\mathrm{occ}}^3)$. The other pairs, in up to 64 groups,
+    go through the division-free biorthogonal SVD, exact and differentiable at $S_{ab} = 0$, at
+    $O(N N_{\mathrm{occ}}^3)$ each.
+    """
+    dtype = jnp.result_type(U_a, U_b, h, U)
+    n2, n_occ = U_a.shape[-2:]
+    n = n2 // 2
+    if n2 != 2 * h.shape[-1]:
+        raise ValueError(f"Spinor frames have {n2} modes, expected 2 * {h.shape[-1]}.")
+    batch = jnp.broadcast_shapes(U_a.shape[:-2], U_b.shape[:-2])
+    size = math.prod(batch)
+    if size == 0:
+        return jnp.zeros(batch, dtype=dtype), jnp.zeros(batch, dtype=dtype)
+    if n_occ == 0:
+        return jnp.ones(batch, dtype=dtype), jnp.zeros(batch, dtype=dtype)
+    Ua = jnp.asarray(U_a, dtype=dtype)
+    Ub = jnp.asarray(U_b, dtype=dtype)
+    h = jnp.asarray(h, dtype=dtype)
+    U_vec = jnp.broadcast_to(jnp.asarray(U, dtype=dtype), (n,))
+
+    # Frames stay unbroadcast so that per-frame work is done once per frame.
+    M = Ua.conj().mT @ Ub
+    S0, Minv0 = lax.stop_gradient(pfaffian._fermix_det(M, return_inv=True))
+    ok = jnp.broadcast_to(_frame_well_cond(M, S0, Minv0, Ua, Ub), batch)
+    # Singular pairs enter the fast contraction with a zero inverse, hence exactly zero, and are then added.
+    S0 = jnp.where(ok, S0, 0.0)
+    Minv0 = jnp.where(ok[..., None, None], Minv0, 0.0)
+    S, E = _spinor_hubbard_fast(Ua, Ub, M, S0, Minv0, h, U_vec)
+
+    def _add_singular(SE):
+        # Singular pairs first, in at most 64 groups; `size` marks an empty slot. Each group is a batch
+        # of its own, gathered beforehand so that reverse mode accumulates no full-batch cotangent per group.
+        group = -(-size // min(64, size))
+        n_groups = -(-size // group)
+        idx = jnp.nonzero(~ok.reshape(-1), size=n_groups * group, fill_value=size)[0]
+        pair = jnp.unravel_index(jnp.minimum(idx, size - 1), batch)
+        h2 = jnp.zeros((n2, n2), dtype=dtype).at[:n, :n].set(h).at[n:, n:].set(h)
+
+        def _take(x):  # frames of the listed pairs, gathered without broadcasting `x` to the batch
+            x = x.reshape((1,) * (len(batch) + 2 - x.ndim) + x.shape)
+            sel = tuple(i if d > 1 else jnp.zeros_like(i) for d, i in zip(x.shape[:-2], pair))
+            return x[sel].reshape((n_groups, group, n2, n_occ))
+
+        def _group(args):
+            g_idx, a, b = args
+            return lax.cond(
+                g_idx[0] < size,
+                lambda ab: jax.vmap(lambda x, y: _spinor_hubbard_one(x, y, h2, U_vec))(*ab),
+                lambda ab: (jnp.zeros(group, dtype), jnp.zeros(group, dtype)),
+                (a, b),
+            )
+
+        s_g, e_g = lax.map(jax.checkpoint(_group), (idx.reshape((n_groups, group)), _take(Ua), _take(Ub)))
+        return tuple(
+            x.reshape(-1).at[idx].add(y.reshape(-1), mode="drop").reshape(batch) for x, y in zip(SE, (s_g, e_g))
+        )
+
+    return lax.cond(jnp.all(ok), lambda SE: SE, _add_singular, (S, E))
+
+
 def _slater_spin_exchange_ff_primal_w2(
     Ua: Array, Ub: Array, J_sym: Array, w2: Array
 ) -> Array:
@@ -896,16 +1033,21 @@ def _slater_spin_exchange_ff_singular_jvp(primals, tangents):
     return val, d_orb_J - 0.5 * (term12 + term3 + term4 + term5 + term6)
 
 
-def _slater_spin_exchange_ff_fast(tr: SlaterTransition, J_sym: Array, mask: Array) -> Array:
-    n_sites = J_sym.shape[-1]
+def _slater_spin_exchange_ff_fast(
+    tr: SlaterTransition, J_sym: Array, mask: Array, idx2: Array | None = None
+) -> Array:
+    m = J_sym.shape[-1]
     dtype = jnp.result_type(tr.overlap, J_sym)
     S = tr.overlap.astype(dtype)
     safe_S = jnp.where(mask, S, jnp.ones_like(S))
-    R = tr.rho_weighted.astype(dtype) / safe_S[..., None, None]
-    R_dd = R[..., :n_sites, :n_sites]
-    R_du = R[..., :n_sites, n_sites:]
-    R_ud = R[..., n_sites:, :n_sites]
-    R_uu = R[..., n_sites:, n_sites:]
+    rho = tr.rho_weighted.astype(dtype)
+    if idx2 is not None:
+        rho = rho[..., idx2, :][..., :, idx2]
+    R = rho / safe_S[..., None, None]
+    R_dd = R[..., :m, :m]
+    R_du = R[..., :m, m:]
+    R_ud = R[..., m:, :m]
+    R_uu = R[..., m:, m:]
     d_du = jnp.diagonal(R_du, axis1=-2, axis2=-1)
     d_ud = jnp.diagonal(R_ud, axis1=-2, axis2=-1)
     return -0.5 * S * (
@@ -914,51 +1056,10 @@ def _slater_spin_exchange_ff_fast(tr: SlaterTransition, J_sym: Array, mask: Arra
     )
 
 
-def _slater_spin_exchange_ff_one(tr: SlaterTransition, J_sym: Array) -> Array:
+def _slater_spin_exchange_ff_one(
+    tr: SlaterTransition, J_sym: Array, idx2: Array | None = None
+) -> Array:
     dtype = jnp.result_type(tr.overlap, J_sym)
-    well_cond = _slater_transition_well_cond(tr)
-
-    def _sing_ff(args):
-        tr_, Js = args
-        Ua = tr_.U_a_bio.astype(dtype)
-        Ub = tr_.U_b_bio.astype(dtype)
-        M_hat = Ua.conj().T @ Ub
-        return _slater_spin_exchange_ff_singular(
-            M_hat, Ua, Ub, Js, tr_.singular_vals, tr_.phase.astype(dtype)
-        )
-
-    return lax.cond(
-        well_cond,
-        lambda args: _slater_spin_exchange_ff_fast(args[0], args[1], well_cond),
-        _sing_ff,
-        (tr, J_sym),
-    )
-
-
-def _slater_spin_exchange_ff_fast_sub(
-    tr: SlaterTransition, J_sub: Array, mask: Array, idx2: Array
-) -> Array:
-    m = J_sub.shape[-1]
-    dtype = jnp.result_type(tr.overlap, J_sub)
-    S = tr.overlap.astype(dtype)
-    safe_S = jnp.where(mask, S, jnp.ones_like(S))
-    R = tr.rho_weighted.astype(dtype)[..., idx2, :][..., :, idx2] / safe_S[..., None, None]
-    R_dd = R[..., :m, :m]
-    R_du = R[..., :m, m:]
-    R_ud = R[..., m:, :m]
-    R_uu = R[..., m:, m:]
-    d_du = jnp.diagonal(R_du, axis1=-2, axis2=-1)
-    d_ud = jnp.diagonal(R_ud, axis1=-2, axis2=-1)
-    return -0.5 * S * (
-        jnp.sum(J_sub * (R_dd * R_uu.mT), axis=(-2, -1))
-        - jnp.einsum("...i,...ij,...j->...", d_du, J_sub, d_ud)
-    )
-
-
-def _slater_spin_exchange_ff_one_sub(
-    tr: SlaterTransition, J_sub: Array, idx2: Array
-) -> Array:
-    dtype = jnp.result_type(tr.overlap, J_sub)
     well_cond = _slater_transition_well_cond(tr)
 
     def _sing_ff(args):
@@ -966,20 +1067,17 @@ def _slater_spin_exchange_ff_one_sub(
         Ua_full = tr_.U_a_bio.astype(dtype)
         Ub_full = tr_.U_b_bio.astype(dtype)
         M_hat = Ua_full.conj().T @ Ub_full
+        Ua = Ua_full if idx2 is None else Ua_full[idx2, :]
+        Ub = Ub_full if idx2 is None else Ub_full[idx2, :]
         return _slater_spin_exchange_ff_singular(
-            M_hat,
-            Ua_full[idx2, :],
-            Ub_full[idx2, :],
-            Js,
-            tr_.singular_vals,
-            tr_.phase.astype(dtype),
+            M_hat, Ua, Ub, Js, tr_.singular_vals, tr_.phase.astype(dtype)
         )
 
     return lax.cond(
         well_cond,
-        lambda args: _slater_spin_exchange_ff_fast_sub(args[0], args[1], well_cond, idx2),
+        lambda args: _slater_spin_exchange_ff_fast(args[0], args[1], well_cond, idx2),
         _sing_ff,
-        (tr, J_sub),
+        (tr, J_sym),
     )
 
 
@@ -1012,50 +1110,25 @@ def slater_spin_exchange(
         if m == 0:
             return jnp.zeros(tr.overlap.shape, dtype=dtype)
         idx2 = jnp.concatenate([idx, idx + n_sites])
-        J_sub = J_sym[..., idx, :][..., :, idx]
-        j_diag = jnp.diagonal(J_sub, axis1=-2, axis2=-1)
-        n_sub = jnp.diagonal(tr.rho_weighted, axis1=-2, axis2=-1).astype(dtype)[..., idx2]
-        val_diag = 0.25 * jnp.sum(j_diag * (n_sub[..., :m] + n_sub[..., m:]), axis=-1)
-        V_zz_sub = 0.25 * jnp.concatenate(
-            (
-                jnp.concatenate((J_sub, -J_sub), axis=-1),
-                jnp.concatenate((-J_sub, J_sub), axis=-1),
-            ),
-            axis=-2,
-        )
-        val_zz = _slater_2body_density_on_support(tr, V_zz_sub, idx2).astype(dtype) + 0.5 * jnp.sum(
-            jnp.diagonal(V_zz_sub, axis1=-2, axis2=-1) * n_sub, axis=-1
-        )
-        if n_occ < 2:
-            return val_zz + val_diag
-        all_wc = jnp.all(_slater_transition_well_cond(tr))
-        val_ff = lax.cond(
-            all_wc,
-            lambda args: _slater_spin_exchange_ff_fast_sub(args[0], args[1], all_wc, idx2),
-            lambda args: _run_batched_tr(
-                lambda t, js: _slater_spin_exchange_ff_one_sub(t, js, idx2),
-                args[0],
-                _SLATER_NDIMS,
-                args[1],
-                extra_ndims=(2,),
-            ),
-            (tr, J_sub),
-        )
-        return val_zz + val_diag + val_ff
+        J_eff = J_sym[..., idx, :][..., :, idx]
+        n_eff = jnp.diagonal(tr.rho_weighted, axis1=-2, axis2=-1).astype(dtype)[..., idx2]
+    else:
+        idx2 = None
+        m = n_sites
+        J_eff = J_sym
+        n_eff = jnp.diagonal(tr.rho_weighted, axis1=-2, axis2=-1).astype(dtype)
 
-    j_diag = jnp.diagonal(J_sym, axis1=-2, axis2=-1)
-    n_all = jnp.diagonal(tr.rho_weighted, axis1=-2, axis2=-1).astype(dtype)
-    val_diag = 0.25 * jnp.sum(j_diag * (n_all[..., :n_sites] + n_all[..., n_sites:]), axis=-1)
-
+    j_diag = jnp.diagonal(J_eff, axis1=-2, axis2=-1)
+    val_diag = 0.25 * jnp.sum(j_diag * (n_eff[..., :m] + n_eff[..., m:]), axis=-1)
     V_zz = 0.25 * jnp.concatenate(
         (
-            jnp.concatenate((J_sym, -J_sym), axis=-1),
-            jnp.concatenate((-J_sym, J_sym), axis=-1),
+            jnp.concatenate((J_eff, -J_eff), axis=-1),
+            jnp.concatenate((-J_eff, J_eff), axis=-1),
         ),
         axis=-2,
     )
-    val_zz = slater_2body_density(tr, V_zz).astype(dtype) + 0.5 * jnp.sum(
-        jnp.diagonal(V_zz, axis1=-2, axis2=-1) * n_all, axis=-1
+    val_zz = _slater_2body_density_on_support(tr, V_zz, active_modes=idx2).astype(dtype) + 0.5 * jnp.sum(
+        jnp.diagonal(V_zz, axis1=-2, axis2=-1) * n_eff, axis=-1
     )
     if n_occ < 2:
         return val_zz + val_diag
@@ -1063,9 +1136,15 @@ def slater_spin_exchange(
     all_wc = jnp.all(_slater_transition_well_cond(tr))
     val_ff = lax.cond(
         all_wc,
-        lambda args: _slater_spin_exchange_ff_fast(args[0], args[1], all_wc),
-        lambda args: _run_batched_tr(_slater_spin_exchange_ff_one, args[0], _SLATER_NDIMS, args[1], extra_ndims=(2,)),
-        (tr, J_sym),
+        lambda args: _slater_spin_exchange_ff_fast(args[0], args[1], all_wc, idx2),
+        lambda args: _run_batched_tr(
+            lambda t, js: _slater_spin_exchange_ff_one(t, js, idx2),
+            args[0],
+            _SLATER_NDIMS,
+            args[1],
+            extra_ndims=(2,),
+        ),
+        (tr, J_eff),
     )
     return val_zz + val_diag + val_ff
 

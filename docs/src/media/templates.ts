@@ -176,9 +176,6 @@ export function illustration(plate: Plate, layout: Layout, inline = false) {
     .blue, .gx-art { color: var(--blue) }
     .rust, .gx-art .warm { color: var(--rust) }
     .rule { color: var(--rule) }
-    .heading { font-size: 20px; font-weight: 600; letter-spacing: -.35px }
-    .code { font: 15px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace }
-    .math { font: italic 21px Georgia, "Times New Roman", serif }
     .small { font-size: 15px }
     .line { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round }
     .drawing svg { --paper: inherit; --ink: inherit; --blue: inherit; --rust: inherit }

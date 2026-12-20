@@ -149,6 +149,37 @@ def yosida_anisotropic_energy_and_m(
     return e_min, m_y
 
 
+def yosida_spin_correlation_z(
+    h_bath: Array | np.ndarray, J_perp: float, J_par: float
+) -> tuple[np.ndarray, float]:
+    r"""Exact folded-basis $\chi^z_l = \langle \sigma^z_{\mathrm{imp}} \sigma^z_l \rangle / 4$ for the anisotropic Yosida ansatz (`1802.03861` Eqs. 42–45).
+
+    Diagonalizes the effective single-particle Hamiltonian above and at the Fermi level
+    and returns `(chi_z, E_yosida)`, where `chi_z` has shape `(N_s,)` with negative sign
+    in the singlet regime ($-J_\parallel \le J_\perp$) and positive sign in the
+    ferromagnetic regime ($-J_\parallel > J_\perp$).
+    """
+    h_np = np.asarray(h_bath, dtype=np.float64)
+    evals, evecs = np.linalg.eigh(0.5 * (h_np + h_np.T))
+    N_s = h_np.shape[0]
+    n_F = N_s // 2
+    eps_pos = evals[n_F:]
+    psi_pos = evecs[:, n_F:]  # (N_s, n_pos)
+    psi0 = psi_pos[0, :]
+    if -J_par <= J_perp:
+        J_eff = 2.0 * J_perp + J_par
+        sign = -1.0  # singlet: <sigma^z_imp sigma^z_l> = -|phi_l|^2
+    else:
+        J_eff = -J_par
+        sign = +1.0  # triplet FM: <sigma^z_imp sigma^z_l> = +|phi_l|^2
+    H_y = np.diag(eps_pos) - 0.25 * J_eff * np.outer(psi0, psi0)
+    w, v = np.linalg.eigh(0.5 * (H_y + H_y.T))
+    d_vec = v[:, 0]
+    phi_l = psi_pos @ d_vec
+    chi_z = 0.25 * sign * (phi_l**2)
+    return chi_z, float(w[0])
+
+
 def extract_kondo_length(chi_folded: Array | np.ndarray, f: float = 0.05) -> float:
     r"""Extract Kondo screening length $\xi_K(f)$ from integrated even-site AF correlations (`1801.05825` Fig. 2).
 

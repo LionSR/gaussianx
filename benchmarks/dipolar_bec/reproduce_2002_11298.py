@@ -25,15 +25,12 @@ import argparse
 import json
 import os
 from pathlib import Path
-import subprocess
 import time
 
 import jax
-import jax.numpy as jnp
 import matplotlib.pyplot as plt
 from matplotlib.gridspec import GridSpec
 import numpy as np
-from PIL import Image, ImageChops
 
 import gaussianx as ng
 from gaussianx.experiment import read_arrays, write_arrays, write_rows
@@ -98,19 +95,6 @@ EXP_FIG4_N = np.array(
 )
 
 
-def _trim_whitespace(img: Image.Image, pad: int = 8) -> Image.Image:
-    bg = Image.new(img.mode, img.size, (255, 255, 255))
-    diff = ImageChops.difference(img.convert("RGB"), bg.convert("RGB"))
-    bbox = diff.getbbox()
-    if bbox is None:
-        return img
-    x0 = max(0, bbox[0] - pad)
-    y0 = max(0, bbox[1] - pad)
-    x1 = min(img.width, bbox[2] + pad)
-    y1 = min(img.height, bbox[3] + pad)
-    return img.crop((x0, y0, x1, y1))
-
-
 def render_original_webps() -> None:
     """Render all 6 original PDF figures from arXiv:2002.11298 to crisp WebP images."""
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
@@ -122,21 +106,12 @@ def render_original_webps() -> None:
         ("squmodes.pdf", "orig_2002_fig5.webp"),
         ("wave.pdf", "orig_2002_fig6.webp"),
     ]
-    tmp_dir = Path("/tmp/dip2002_orig_render")
-    tmp_dir.mkdir(parents=True, exist_ok=True)
     for pdf_name, out_name in mapping:
         src = ORIG_SRC_DIR / pdf_name
         if not src.exists():
             print(f"[warn] Original PDF not found: {src}")
             continue
-        prefix = tmp_dir / pdf_name.replace(".pdf", "")
-        subprocess.run(
-            ["pdftoppm", "-png", "-r", "220", "-singlefile", str(src), str(prefix)],
-            check=True,
-        )
-        png_path = Path(f"{prefix}.png")
-        img = _trim_whitespace(Image.open(png_path).convert("RGB"), pad=10)
-        img.save(ASSETS_DIR / out_name, format="WEBP", quality=92, method=6)
+        ng.plotting.render_webp(src, ASSETS_DIR / out_name, dpi=220)
     print(f"Rendered 6 original WebP panels into {ASSETS_DIR}")
 
 
@@ -400,23 +375,6 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
     dy162_Nc_egpe_E0 = np.zeros_like(dy162_as_egpe)
     dy162_egpe_converged = np.ones(dy162_as_egpe.shape, dtype=bool)
 
-    # Compile a reusable eGPE solver on grid_162_egpe
-    c_lhy_base = 1.0 / ((2.0 * jnp.pi * grid_162_egpe.W) ** 1.5)
-    K_egpe = grid_162_egpe.K_e[0]
-    Uc_egpe = grid_162_egpe.U_c
-    Udd_egpe = grid_162_egpe.U_dd_e[0]
-
-    def _egpe_loss(p_raw, Nv, g0, cdd, gqf):
-        p = p_raw * jnp.sqrt(Nv / jnp.maximum(jnp.dot(p_raw, p_raw), 1e-30))
-        p2 = p ** 2
-        Ek = jnp.einsum("i,ij,j->", p, K_egpe, p)
-        E2 = 0.5 * jnp.dot(p2, (g0 * Uc_egpe + cdd * Udd_egpe) @ p2)
-        El = 0.4 * gqf * jnp.sum(c_lhy_base * (p2 ** 2.5))
-        return Ek + E2 + El
-
-    solve_egpe_jit = jax.jit(
-        lambda p0, Nv, g0, cdd, gqf: ng.minimizers.lbfgs(_egpe_loss, p0, Nv, g0, cdd, gqf, gtol=1e-6, max_steps=500, memory=15)
-    )
     psi0_egpe = db.initial_gst_state(grid_162_egpe, 1.0, fc_init=1.0, sigma_r=0.45, sigma_z=4.0).phi
     W_egpe = np.asarray(grid_162_egpe.W)
 
@@ -430,9 +388,15 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
         lo_m, hi_m = 1200.0, 18000.0
         for _ in range(11):
             mid = 0.5 * (lo_m + hi_m)
-            sol = solve_egpe_jit(psi0_egpe * np.sqrt(mid), mid, g0, species162_egpe.c_dd, gamma_qf)
+            sol, p = db.solve_egpe(
+                grid_162_egpe,
+                mid,
+                g0,
+                species162_egpe.c_dd,
+                gamma_qf,
+                phi_init=psi0_egpe * np.sqrt(mid),
+            )
             dy162_egpe_converged[idx] &= bool(sol.converged)
-            p = sol.value * jnp.sqrt(mid / jnp.maximum(jnp.dot(sol.value, sol.value), 1e-30))
             Et, mu = db.egpe_energy_and_mu(grid_162_egpe, p, g0, species162_egpe.c_dd, gamma_qf)
             n2d = (np.asarray(p) ** 2 / (2.0 * np.pi * W_egpe)).reshape(grid_162_egpe.Nr, grid_162_egpe.Nz_half)
             is_loc = (float(np.max(n2d[:, -2:])) < 0.05 * float(np.max(n2d))) and (float(mu) < 0.0)
@@ -445,7 +409,14 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
         lo_e, hi_e = dy162_Nc_egpe_mu[idx], 22000.0
         for _ in range(10):
             mid = 0.5 * (lo_e + hi_e)
-            sol = solve_egpe_jit(psi0_egpe * np.sqrt(mid), mid, g0, species162_egpe.c_dd, gamma_qf)
+            sol, _ = db.solve_egpe(
+                grid_162_egpe,
+                mid,
+                g0,
+                species162_egpe.c_dd,
+                gamma_qf,
+                phi_init=psi0_egpe * np.sqrt(mid),
+            )
             dy162_egpe_converged[idx] &= bool(sol.converged)
             if float(sol.objective) < 0.0:
                 hi_e = mid

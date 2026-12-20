@@ -37,6 +37,47 @@ def orbitals(H, N_e: int, seed: str, rng) -> np.ndarray:
     return frame + scale * rng.normal(size=(N, N_e))
 
 
+def initial_charts(H, N_e, seeds, fractions, rng, warm=None) -> dict:
+    """Charts of the named Slater starts keyed by (seed, fraction), drawn from `rng` in this
+    order, plus ("warm", nan) for the chart stored in the .npz `warm`."""
+    starts = {
+        (seed, fraction): {
+            "orbitals": jnp.asarray(orbitals(H, N_e, seed, rng)),
+            "lam": solve.polaron(H, fraction),
+            "root": solve.vacuum_root(H),
+        }
+        for seed in seeds
+        for fraction in fractions
+    }
+    if warm is not None:
+        with np.load(warm) as old:
+            starts["warm", np.nan] = {k: jnp.asarray(old[k]) for k in ("orbitals", "lam", "root")}
+    return starts
+
+
+def summary(solution: solve.Solution, seen: dict) -> dict:
+    """Scalars of one stationary point: energy, stopping data and phase descriptors."""
+    n = np.asarray(seen["density"])
+    N = n.size
+    return {
+        "energy": solution.energy,
+        "zero_point": float(seen["zero_point"]),
+        "gradient": solution.gradient,
+        "velocity": solution.velocity,
+        "iterations": solution.iterations,
+        "converged": solution.converged,
+        "cdw": float(seen["cdw"]),
+        # Phase descriptors: occupied neighbors per fermion (1 in a
+        # phase-separated block) and the density imbalance of the halves.
+        "adjacency": float(n[:-1] @ n[1:] / n.sum()),
+        "contrast": float(abs(n[: N // 2].mean() - n[N // 2 :].mean())),
+        "n_coherent": float(seen["n_coherent"]),
+        "n_fluctuation": float(seen["n_fluctuation"]),
+        "number_variance": solve.number_variance(solution.state),
+        "largest_anomalous": float(abs(seen["anomalous"]).max()),
+    }
+
+
 def tag(N, N_e, xi, F_z, hopping, coefficient):
     return f"N{N}_Ne{N_e}_xi{xi:+.2f}_F{F_z:.3f}_t{hopping:g}_c{coefficient:g}"
 
@@ -58,6 +99,7 @@ def main(
     gtol: float = 1e-7,
     maxiter: int = 20000,
     random_seed: int = 0,
+    states: bool = True,
 ):
     """Run every seed and keep each stationary point.
 
@@ -80,23 +122,11 @@ def main(
         gtol: largest gradient component at which L-BFGS stops.
         maxiter: L-BFGS iterations per start.
         random_seed: seed of the symmetry-breaking noise.
+        states: write the .npz of the lowest states; the .csv is always written.
     """
     H = solve.model(N, xi, F_z, hopping=hopping, coefficient=coefficient)
     rng = np.random.default_rng(random_seed)
-    starts = {
-        (seed, fraction): {
-            "orbitals": jnp.asarray(orbitals(H, N_e, seed, rng)),
-            "lam": solve.polaron(H, fraction),
-            "root": solve.vacuum_root(H),
-        }
-        for seed in seeds
-        for fraction in fractions
-    }
-    if warm is not None:
-        with np.load(warm) as old:
-            starts["warm", np.nan] = {
-                k: jnp.asarray(old[k]) for k in ("orbitals", "lam", "root")
-            }
+    starts = initial_charts(H, N_e, seeds, fractions, rng, warm)
 
     parameters = {
         "N": N,
@@ -106,35 +136,26 @@ def main(
         "hopping": hopping,
         "coefficient": coefficient,
     }
-    rows, best = [], None
     name = tag(N, N_e, xi, F_z, hopping, coefficient)
+    path = output / f"{name}.csv"
+    rows, best = [], None
 
     def record(seed, fraction, solution, start, **extra):
         seen = solve.observables(H, solution.state)
         rows.append(
             parameters
-            | {
-                "seed": seed,
-                "fraction": fraction,
-                "energy": solution.energy,
-                "zero_point": float(seen["zero_point"]),
-                "gradient": solution.gradient,
-                "velocity": solution.velocity,
-                "iterations": solution.iterations,
-                "converged": solution.converged,
-                "cdw": float(seen["cdw"]),
-                "n_coherent": float(seen["n_coherent"]),
-                "n_fluctuation": float(seen["n_fluctuation"]),
-                "number_variance": solve.number_variance(solution.state),
-                "largest_anomalous": float(abs(seen["anomalous"]).max()),
-                "seconds": perf_counter() - start,
-            }
+            | {"seed": seed, "fraction": fraction}
+            | summary(solution, seen)
+            | {"seconds": perf_counter() - start}
             | extra
         )
         print(rows[-1], flush=True)
+        pd.DataFrame(rows).to_csv(path, index=False, lineterminator="\n")
         return seen
 
     def save(suffix, solution, seen):
+        if not states:
+            return
         reference = solution.state.reference
         np.savez(
             output / f"{name}{suffix}.npz",
@@ -166,7 +187,6 @@ def main(
         )
         seen = record("paired", np.nan, solution, start, B=B, number_excess=excess)
         save("_paired", solution, seen)
-    pd.DataFrame(rows).to_csv(output / f"{name}.csv", index=False, lineterminator="\n")
 
 
 if __name__ == "__main__":

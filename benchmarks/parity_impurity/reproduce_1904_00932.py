@@ -42,6 +42,7 @@ CLI usage:
 from __future__ import annotations
 
 import argparse
+from functools import partial
 import math
 from pathlib import Path
 import time
@@ -54,7 +55,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from scipy.integrate import cumulative_trapezoid
 
-from gaussianx import driver, plotting
+from gaussianx import driver, dynamics, minimizers, plotting
 from gaussianx.experiment import Config, Run, cache_or_run, read_arrays, read_rows, write_arrays
 from gaussianx.models import anderson_holstein as ah
 from gaussianx.models import kondo_parity as kp
@@ -234,20 +235,20 @@ def run_pulse(
         ),
         static_argnums=3,
     )
-    samples, done, name = jnp.zeros((t_grid.size, len(PULSE_COLUMNS))), 0, "pulse.eqx"
-    if run.state_path(name).is_file():
-        st, samples, done = run.load_state((st, samples, jnp.zeros((), jnp.int32)), name)
-        done = int(done)
     t_wall = time.perf_counter()
-    while done < n_steps:
-        k = min(PULSE_CHUNK, n_steps - done)
-        st, obs = jax.block_until_ready(chunk(st, H_rt, done * dt, k))
-        samples = samples.at[done // stride : (done + k) // stride + 1].set(obs)
-        done += k
-        if done < n_steps:
-            run.save_state((st, samples, jnp.asarray(done, jnp.int32)), name)
-        print(f"    t = {done * dt:.2f} / {t_max:g} ({time.perf_counter() - t_wall:.0f} s)", flush=True)
-    run.state_path(name).unlink(missing_ok=True)
+
+    def advance(carry):
+        s, samples, done = carry
+        done_i = int(done)
+        k = min(PULSE_CHUNK, n_steps - done_i)
+        s, obs = jax.block_until_ready(chunk(s, H_rt, done_i * dt, k))
+        samples = samples.at[done_i // stride : (done_i + k) // stride + 1].set(obs)
+        done_next = done_i + k
+        print(f"    t = {done_next * dt:.2f} / {t_max:g} ({time.perf_counter() - t_wall:.0f} s)", flush=True)
+        return s, samples, jnp.asarray(done_next, jnp.int32)
+
+    init = (st, jnp.zeros((t_grid.size, len(PULSE_COLUMNS))), jnp.zeros((), jnp.int32))
+    _, samples, _ = run.checkpointed(init, advance, lambda carry: int(carry[2]) >= n_steps, name="pulse.eqx")
     return t_grid, np.asarray(samples)
 
 
@@ -257,14 +258,12 @@ def run_pulse(
 
 
 def chain_tol(n_sites: int) -> float:
-    """Stationarity tolerance of the equilibrium chain solves (Figs. 3-6), just above the float64 floor.
+    """Stationarity tolerance of the equilibrium chain solves (Figs. 3-6), whose energy is about 2.5 per site.
 
-    The energy is about 2.5 per site, float64 resolves energy changes of about 5.5e-16 n_sites, and a step
-    at residual r changes the energy by about r**2, so no line search reaches a residual below about
-    2.4e-8 sqrt(n_sites) on every machine; a fixed 1e-8 converges or not depending on the CPU's rounding.
+    A fixed 1e-8 lies below the float64 floor here and converges or not depending on the CPU's rounding.
     The same bound sets the lead tolerance of bench_fig7_anderson_holstein.py.
     """
-    return 4e-8 * math.sqrt(n_sites)
+    return minimizers.float_floor_tol(2.5 * n_sites)
 
 
 CONTROL_HZ = 0.05  # impurity field of the C_y = C_z control (m_z != 0)
@@ -1248,6 +1247,36 @@ def plot_fig11(d11: dict, pdf_path: Path, webp_path: Path | None = None) -> None
 # ============================================================================
 
 
+@partial(jax.jit, static_argnames=("L_lead",))
+def _rlm_tb_evolve(
+    H0: jax.Array,
+    U_occ: jax.Array,
+    V: jax.Array,
+    V0: jax.Array,
+    dt: jax.Array,
+    t_c: jax.Array,
+    alpha: jax.Array,
+    omega_d: jax.Array,
+    xs: jax.Array,
+    *,
+    L_lead: int,
+) -> jax.Array:
+    def rhs(U_m: jax.Array, tv: jax.Array) -> jax.Array:
+        ve = ah.thz_voltage_pulse(tv, V0=V0, t_c=t_c, alpha=alpha, omega_d=omega_d)
+        HU = H0 @ U_m
+        HU = HU.at[L_lead + 1 :].add(-ve * U_m[L_lead + 1 :])
+        return -1j * HU
+
+    def step(U_m: jax.Array, idx: jax.Array) -> jax.Array:
+        return dynamics.rk4_step_t(rhs, U_m, idx * dt, dt)
+
+    def current(U_m: jax.Array) -> jax.Array:
+        return 2.0 * V * jnp.imag(jnp.vdot(U_m[L_lead - 1], U_m[L_lead]))
+
+    _, I_paper = dynamics.record_steps(step, U_occ, xs, current)
+    return I_paper
+
+
 def _rlm_tb_pulse(
     L_lead: int,
     eps_d: float,
@@ -1269,7 +1298,7 @@ def _rlm_tb_pulse(
     """
     V = math.sqrt(Gamma)
     N = 2 * L_lead + 1
-    H0 = np.zeros((N, N), dtype=np.complex128)
+    H0 = np.zeros((N, N), dtype=np.float64)
     for j in range(L_lead - 1):
         H0[j, j + 1] = H0[j + 1, j] = -1.0
     for j in range(L_lead + 1, 2 * L_lead):
@@ -1283,33 +1312,23 @@ def _rlm_tb_pulse(
     U_occ = evecs[:, occ].astype(np.complex128)
 
     n_steps = (int(round(t_max / dt)) // stride) * stride
-    n_samples = n_steps // stride
-    t_arr = np.arange(n_samples + 1, dtype=np.float64) * (dt * stride)
-    I_paper = np.zeros(n_samples + 1, dtype=np.float64)
-
-    def _ve(tv: float) -> float:
-        return -V0 * math.exp(-alpha * alpha * (tv - t_c) ** 2) * math.sin(omega_d * (tv - t_c))
-
-    def _rhs(U_m: np.ndarray, tv: float) -> np.ndarray:
-        HU = H0 @ U_m
-        HU[L_lead + 1 :] -= _ve(tv) * U_m[L_lead + 1 :]
-        return -1j * HU
-
-    def _cur(U_m: np.ndarray) -> float:
-        return 2.0 * V * float(np.imag(np.vdot(U_m[L_lead - 1], U_m[L_lead])))
-
-    U = U_occ.copy()
-    I_paper[0] = _cur(U)
-    for s in range(n_samples):
-        for k in range(stride):
-            tv = (s * stride + k) * dt
-            k1 = _rhs(U, tv)
-            k2 = _rhs(U + 0.5 * dt * k1, tv + 0.5 * dt)
-            k3 = _rhs(U + 0.5 * dt * k2, tv + 0.5 * dt)
-            k4 = _rhs(U + dt * k3, tv + dt)
-            U = U + (dt / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
-        I_paper[s + 1] = _cur(U)
-
+    t_arr = np.arange(n_steps // stride + 1, dtype=np.float64) * (dt * stride)
+    with jax.enable_x64():
+        xs, _ = dynamics.strided(n_steps, stride)
+        I_paper = np.asarray(
+            _rlm_tb_evolve(
+                jnp.asarray(H0, dtype=jnp.float64),
+                jnp.asarray(U_occ, dtype=jnp.complex128),
+                jnp.asarray(V, dtype=jnp.float64),
+                jnp.asarray(V0, dtype=jnp.float64),
+                jnp.asarray(dt, dtype=jnp.float64),
+                jnp.asarray(t_c, dtype=jnp.float64),
+                jnp.asarray(alpha, dtype=jnp.float64),
+                jnp.asarray(omega_d, dtype=jnp.float64),
+                xs,
+                L_lead=L_lead,
+            )
+        )
     N_tran = float(-np.trapezoid(I_paper, t_arr))
     return t_arr, I_paper, N_tran
 

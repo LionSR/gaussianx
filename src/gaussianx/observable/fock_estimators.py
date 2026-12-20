@@ -49,16 +49,16 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from ..gaussian import canonical, fock_slater, pfaffian
+from ..gaussian import canonical, fock_slater
 from ..geometry.tangent import real_chart
 from ..operator.fock_hubbard.sampling import (
     _extract_hubbard_parts,
-    _unwrap_fock_state,
     down_marginal_energy,
     hamiltonian_action,
+    unwrap_fock_state,
 )
 from ..operator.hubbard import Hubbard
-from ..transformations.fock_unitary import JointFockSample
+from ..transformations.fock_unitary import JointFockSample, canonical_minor
 from ..vqs.slater import CanonicalSpinSlater, SpinSlater
 
 UNSUPPORTED_DERIVATIVE_REGIMES: tuple[str, ...] = (
@@ -311,14 +311,9 @@ def _down_marginal_prob(ref: SpinSlater | CanonicalSpinSlater, d_idx: Array) -> 
     if isinstance(ref, SpinSlater):
         amp = fock_slater.slater_fock_amplitude(ref.down, d_idx)
         return (amp.real * amp.real + amp.imag * amp.imag) if jnp.iscomplexobj(amp) else (amp * amp)
-    if ref.n_dn == 0:
-        return jnp.asarray(1.0, dtype=ref.x_dn.dtype)
-    log_Z = canonical.canonical_log_partition(ref.x_dn, ref.n_dn)
-    shift = log_Z / jnp.asarray(ref.n_dn, dtype=ref.x_dn.dtype)
-    w = jnp.exp(-(ref.x_dn + shift))
-    A_dn = (ref.V_dn * w[None, :]) @ ref.V_dn.conj().T
-    sub = A_dn[d_idx[:, None], d_idx[None, :]]
-    return pfaffian.det_smooth(sub).real
+    return canonical_minor(
+        ref.V_dn, ref.x_dn, ref.n_dn, d_idx, d_idx, d_idx.shape[:-1], ref.x_dn.dtype
+    ).real
 
 
 def _collapsed_Hrho_diag_one(
@@ -330,7 +325,7 @@ def _collapsed_Hrho_diag_one(
     edges: Array | None = None,
 ) -> tuple[Array, Array]:
     r"""Division-free `(rho(s, s), <s | H rho | s>)` summing analytically over all eigenlabels."""
-    ref, U, L, n_dn, n_up = _unwrap_fock_state(state)
+    ref, U, L, n_dn, n_up = unwrap_fock_state(state)
     _, edges_arr, t_edge, onsite, U_int = _extract_hubbard_parts(H, L, edges)
     E = int(edges_arr.shape[0])
 
@@ -423,14 +418,14 @@ def _run_maybe_jit(fn, tracer_probe, *args):
 def _state_amplitude(
     state, sd: Array, su: Array, ad: Array | None = None, au: Array | None = None
 ) -> Array:
-    ref, U, _, _, _ = _unwrap_fock_state(state)
+    ref, U, _, _, _ = unwrap_fock_state(state)
     return U.amplitude(ref, sd, su, ad, au)
 
 
 def _state_collapsed_density(
     state, sd1: Array, su1: Array, sd2: Array, su2: Array
 ) -> Array:
-    ref, U, _, _, _ = _unwrap_fock_state(state)
+    ref, U, _, _, _ = unwrap_fock_state(state)
     return U.collapsed_density_element(ref, sd1, su1, sd2, su2)
 
 
@@ -463,7 +458,7 @@ def _eval_batch_psi_Hpsi_and_grads(
                 theta,
             )
             lp0, dlp0 = _value_and_grad_scalar_real_theta(
-                lambda th: _canonical_label_log_prob(_unwrap_fock_state(state_fn(restore(th)))[0], ad, au),
+                lambda th: _canonical_label_log_prob(unwrap_fock_state(state_fn(restore(th)))[0], ad, au),
                 theta,
             )
             return psi, Hpsi, dpsi, dHpsi, lp0, dlp0
@@ -517,7 +512,7 @@ def fock_covariance_force(
     """
     theta, restore = _prepare_real_chart(params)
     state0 = state_fn(params)
-    ref0, _, _, _, _ = _unwrap_fock_state(state0)
+    ref0, _, _, _, _ = unwrap_fock_state(state0)
     is_canonical = isinstance(ref0, CanonicalSpinSlater)
     samp = _unpack_samples(samples)
 
@@ -549,7 +544,7 @@ def fock_covariance_force(
                 )
                 _, dlp0 = _value_and_grad_scalar_real_theta(
                     lambda t: _canonical_label_log_prob(
-                        _unwrap_fock_state(state_fn(restore(t)))[0], ad, au
+                        unwrap_fock_state(state_fn(restore(t)))[0], ad, au
                     ),
                     th,
                 )
@@ -649,7 +644,7 @@ def fock_connected_ket_force(
 
     theta, restore = _prepare_real_chart(params)
     state0 = state_fn(params)
-    ref0, _, _, _, _ = _unwrap_fock_state(state0)
+    ref0, _, _, _, _ = unwrap_fock_state(state0)
     is_canonical = isinstance(ref0, CanonicalSpinSlater)
     samp = _unpack_samples(samples_or_support)
 
@@ -787,7 +782,7 @@ def fock_collapsed_kernel_force(
 
     theta, restore = _prepare_real_chart(params)
     state0 = state_fn(params)
-    _, _, L, n_dn, _ = _unwrap_fock_state(state0)
+    _, _, L, n_dn, _ = unwrap_fock_state(state0)
 
     if kernel == "full_fock":
         samp = _unpack_samples(physical_samples)
@@ -881,7 +876,7 @@ def fock_collapsed_kernel_force(
         def _one_down(db: Array, di: Array):
             def _pair(t):
                 st = state_fn(restore(t))
-                ref, _, _, _, _ = _unwrap_fock_state(st)
+                ref, _, _, _, _ = unwrap_fock_state(st)
                 p_d = _down_marginal_prob(ref, di)
                 e_m = down_marginal_energy(
                     H, st, db, stale_control=stale_control, edges=edges
@@ -962,7 +957,7 @@ def fock_importance_force(
     """
     theta, restore = _prepare_real_chart(params)
     state0 = state_fn(params)
-    ref0, _, _, _, _ = _unwrap_fock_state(state0)
+    ref0, _, _, _, _ = unwrap_fock_state(state0)
     is_canonical = isinstance(ref0, CanonicalSpinSlater)
     samp = _unpack_samples(proposal_samples)
     M = int(samp.s_dn_idx.shape[0])
@@ -1166,7 +1161,7 @@ def fock_lift_gram(
 
     theta, restore = _prepare_real_chart(params)
     state0 = state_fn(params)
-    ref0, _, _, n_dn, n_up = _unwrap_fock_state(state0)
+    ref0, _, _, n_dn, n_up = unwrap_fock_state(state0)
     is_canonical = isinstance(ref0, CanonicalSpinSlater)
     samp = _unpack_samples(samples)
 
@@ -1201,7 +1196,7 @@ def fock_lift_gram(
                     )
                     lp0, dlp0 = _value_and_grad_scalar_real_theta(
                         lambda t: _canonical_label_log_prob(
-                            _unwrap_fock_state(state_fn(restore(t)))[0], ad, au
+                            unwrap_fock_state(state_fn(restore(t)))[0], ad, au
                         ),
                         th,
                     )
@@ -1263,7 +1258,7 @@ def fock_lift_gram(
                 u2 = jnp.broadcast_to(s_up[None, :, :], (D, D, n_up))
 
                 def _rho_norm(t: Array) -> Array:
-                    ref, U, _, _, _ = _unwrap_fock_state(state_fn(restore(t)))
+                    ref, U, _, _, _ = unwrap_fock_state(state_fn(restore(t)))
                     rho = U.collapsed_density_element(ref, s1, u1, s2, u2)
                     tr = jnp.sum(jnp.diagonal(rho).real)
                     return rho / tr
@@ -1378,7 +1373,7 @@ def qualify_node_support(
 
     theta, restore = _prepare_real_chart(params)
     state0 = state_fn(params)
-    ref0, _, L, n_dn, n_up = _unwrap_fock_state(state0)
+    ref0, _, L, n_dn, n_up = unwrap_fock_state(state0)
     is_canonical = isinstance(ref0, CanonicalSpinSlater)
     samp = _unpack_samples(samples)
     use_collapsed = is_canonical and (samp.a_dn_idx is None)
@@ -1410,7 +1405,7 @@ def qualify_node_support(
 
         # Per-sample amplitudes via diagonal density element
         rho_s = jax.vmap(
-            lambda sd, su: _unwrap_fock_state(state0)[1].collapsed_density_element(
+            lambda sd, su: unwrap_fock_state(state0)[1].collapsed_density_element(
                 ref0, sd, su, sd, su
             ).real
         )(samp.s_dn_idx, samp.s_up_idx)

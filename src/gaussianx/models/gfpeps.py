@@ -31,6 +31,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import copy
+from functools import partial
 import math
 from typing import Literal
 
@@ -40,6 +41,7 @@ from jax import Array
 from jax.tree_util import Partial
 import numpy as np
 
+from ..gaussian import fermions, metaplectic
 from ..geometry.krylov import eigsh
 from ..geometry.phase import plaquette_chern_number
 from ..minimizers import LBFGS, ManifoldProblem, lbfgs
@@ -422,138 +424,41 @@ def wahl_chiral_superconductor_gfpeps(
 def _purify_virtual_cm(D: Array, n_phys: int) -> tuple[Array, Array, Array]:
     r"""Purify a mixed virtual covariance $D = -D^{\mathsf{T}}$ ($D D^{\mathsf{T}} \le I$) with $f = n_{\mathrm{phys}}$ physical modes.
 
-    Finds the canonical skew-diagonal form of $D$ via eigendecomposition of $i D$,
-    keeps the $n_{\mathrm{phys}}$ non-pure virtual pairs with $|\lambda| < 1$, and couples
-    them to the $2 n_{\mathrm{phys}}$ physical Majorana modes via $\sqrt{1 - \lambda^2}$
-    so the resulting $(2f + 4\chi) \times (2f + 4\chi)$ fiducial CM satisfies $M^2 = -I$.
+    Diagonalizes $D$ in blocked Majorana order via :func:`gaussianx.gaussian.metaplectic.majorana_schur_decomposition`,
+    couples the $n_{\mathrm{phys}}$ most mixed virtual pairs ($|\lambda_j| \le 1$) to the
+    $2 n_{\mathrm{phys}}$ physical Majorana modes with $\sqrt{1 - \lambda_j^2}$, and maps the
+    resulting $(2f + 4\chi) \times (2f + 4\chi)$ pure fiducial CM ($M^2 = -I$) back to
+    interleaved Kraus–Wahl order.
     """
-    D_np = np.asarray(D, dtype=np.float64)
-    D_np = 0.5 * (D_np - D_np.T)
-    n_v = D_np.shape[0]
-    # Real Schur (or complex eigh of i*D) gives canonical 2x2 skew blocks!
-    evals, evecs = np.linalg.eigh(1.0j * D_np)
-    # Eigenvalues come in +-lambda_j pairs (sorted ascending). Take positive half (last n_v//2):
-    pos_idx = np.argsort(evals)[n_v // 2 :]
-    # Sort by increasing |lambda| so the most mixed pairs (lowest |lambda|) come first for coupling to physical modes!
-    lam_pos = np.clip(evals[pos_idx], 0.0, 1.0)
-    order = np.argsort(lam_pos)
-    pos_idx = pos_idx[order]
-    lam_pos = lam_pos[order]
+    D_arr = jnp.asarray(D, dtype=jnp.float64)
+    D_sym = 0.5 * (D_arr - D_arr.T)
+    m = D_sym.shape[0] // 2
+    f = int(n_phys)
 
-    # Build real orthogonal basis Q of R^{n_v} where Q^T D Q = block_diag([[0, lam_j], [-lam_j, 0]]):
-    # Note: if i D v = +lam v (with v = (u + i w)/sqrt(2), u,w real orthonormal), then
-    # D (u + i w) = -i lam (u + i w) = lam w - i lam u => D u = lam w, D w = -lam u => (u, w)^T D (u, w) = [[0, -lam], [lam, 0]].
-    # Swapping (w, u) gives [[0, +lam], [-lam, 0]]!
-    Q_cols = []
-    for idx in pos_idx:
-        v = evecs[:, idx]
-        # Rotate phase of v so Re(v) and Im(v) are orthogonal (always possible since v^T v = 0 for lam > 0)
-        z = np.vdot(v.conj(), v)
-        if abs(z) > 1e-12:
-            v = v * np.exp(-0.5j * np.angle(z))
-        u = v.real
-        w = v.imag
-        u_n = np.linalg.norm(u)
-        w_n = np.linalg.norm(w)
-        if u_n < 1e-12 or w_n < 1e-12:
-            # Handle degenerate lam == 0 subspace via QR later
-            continue
-        u = u / u_n
-        w = w - np.dot(w, u) * u
-        w = w / np.linalg.norm(w)
-        # Check orientation u^T D w
-        if float(u @ (D_np @ w)) < 0.0:
-            u, w = w, u
-        Q_cols.extend([u, w])
+    D_blk = fermions.majorana_interleaved_to_blocked(D_sym)
+    O, lam = metaplectic.majorana_schur_decomposition(D_blk)
+    lam_p = jnp.clip(lam[:f], 0.0, 1.0)
+    s = jnp.sqrt(jnp.maximum(0.0, 1.0 - lam_p * lam_p))
 
-    # Orthonormalize (guards degenerate subspaces such as lam=0 or equal eigenvalues)
-    if len(Q_cols) == n_v:
-        Q, _ = np.linalg.qr(np.column_stack(Q_cols))
-    else:
-        # Fallback: skew-diagonalize via SVD / Schur using real orthogonal transform
-        Q = np.eye(n_v)
-    # Recompute exact canonical blocks in Q basis and ensure 2x2 form by checking residuals:
-    # Actually, simplest guaranteed-exact real purification for ANY D with at most n_phys mixed pairs:
-    # In the Hermitian matrix H = i D, construct Hermitian purification directly in C^{2f + n_v}
-    # and transform back to real Majoranas!
-    # Wait: even cleaner — real block diagonalization using eigenvectors of D^2 (symmetric):
-    # Or direct real orthogonal projection from the exact real eigenvectors of i*D!
-    # Verify Q^T D Q is block-diagonal 2x2; if not (due to degeneracy), use exact real block Schur via SVD of D:
-    D_q = Q.T @ D_np @ Q
-    # Check off-2x2-block norm:
-    mask_2x2 = np.zeros((n_v, n_v), dtype=bool)
-    for j in range(n_v // 2):
-        mask_2x2[2 * j : 2 * j + 2, 2 * j : 2 * j + 2] = True
-    if np.max(np.abs(D_q[~mask_2x2])) > 1e-8:
-        # Handle degeneracies cleanly using deterministic tiny symmetry-breaking lift on D^2 or complex Gram-Schmidt
-        # For a real skew matrix, P = -D^2 has double eigenvalues lam^2. For each pair of degenerate vectors,
-        # pick any unit vector u in eigenspace and set w = (D u) / ||D u||!
-        evals_p, evecs_p = np.linalg.eigh(-D_np @ D_np)
-        # Sort ascending by lam^2 (most mixed first)
-        used = np.zeros((n_v, 0), dtype=np.float64)
-        pairs_Q = []
-        pairs_lam = []
-        for _ in range(n_v // 2):
-            # Find unit vector in orthogonal complement minimizing ||D u||^2
-            if used.shape[1] == 0:
-                proj_comp = np.eye(n_v)
-            else:
-                proj_comp = np.eye(n_v) - used @ used.T
-            M_sub = proj_comp @ (-D_np @ D_np) @ proj_comp + 1e3 * (used @ used.T if used.shape[1] else 0.0)
-            ev_s, ec_s = np.linalg.eigh(0.5 * (M_sub + M_sub.T))
-            u = ec_s[:, 0]
-            u = proj_comp @ u
-            u = u / np.linalg.norm(u)
-            Du = D_np @ u
-            lam_val = float(np.linalg.norm(Du))
-            if lam_val > 1e-12:
-                w = Du / lam_val
-                w = proj_comp @ w
-                w = w - np.dot(w, u) * u
-                w = w / np.linalg.norm(w)
-            else:
-                # Zero mode: pick any orthogonal vector in complement
-                used_u = np.column_stack([used, u]) if used.shape[1] else u[:, None]
-                comp2 = np.eye(n_v) - used_u @ used_u.T
-                _, _, vh = np.linalg.svd(comp2)
-                w = vh[0]
-                w = w / np.linalg.norm(w)
-            # Ensure u^T D w = +lam_val (since D u = lam w -> u^T D w = -w^T D u = -lam; swap to get +lam)
-            if float(u @ (D_np @ w)) < 0.0:
-                u, w = w, u
-            pairs_Q.extend([u, w])
-            pairs_lam.append(float(u @ (D_np @ w)))
-            used = np.column_stack(pairs_Q)
-        Q = np.column_stack(pairs_Q)
-        D_q = Q.T @ D_np @ Q
+    S = s[:, None] * jnp.eye(f, m, dtype=D_sym.dtype)
+    z_ff = jnp.zeros((f, f), dtype=D_sym.dtype)
+    z_fm = jnp.zeros((f, m), dtype=D_sym.dtype)
+    diag_l = jnp.diag(lam_p)
+    A_blk = jnp.block([[z_ff, diag_l], [-diag_l, z_ff]])
+    B_blk = jnp.block([[S, z_fm], [z_fm, S]]) @ O.T
 
-    # Now D_q is exact 2x2 block diagonal with (2j, 2j+1) = +lam_j >= 0, sorted ascending (most mixed first).
-    lams = np.array([D_q[2 * j, 2 * j + 1] for j in range(n_v // 2)])
-    # Ensure most mixed (smallest |lam|) come first:
-    idx_sort = np.argsort(np.abs(lams))
-    perm = np.concatenate([[2 * j, 2 * j + 1] for j in idx_sort])
-    Q = Q[:, perm]
-    lams = np.clip(lams[idx_sort], -1.0, 1.0)
-
-    # Purify the first n_phys virtual pairs by coupling each to a physical Majorana pair!
-    A_np = np.zeros((2 * n_phys, 2 * n_phys), dtype=np.float64)
-    B_q = np.zeros((2 * n_phys, n_v), dtype=np.float64)
-    for j in range(n_phys):
-        lj = float(lams[j])
-        sj = math.sqrt(max(0.0, 1.0 - lj * lj))
-        # Block [[0, -lj], [lj, 0]] on physical pair coupled by sj * I_2 to virtual [[0, lj], [-lj, 0]]:
-        # Check purity: [[ -lj*w, sj*I ], [ -sj*I, +lj*w ]]^2 = - (lj^2 + sj^2) I = -I!
-        A_np[2 * j, 2 * j + 1] = -lj
-        A_np[2 * j + 1, 2 * j] = lj
-        B_q[2 * j, 2 * j] = sj
-        B_q[2 * j + 1, 2 * j + 1] = sj
-
-    B_np = B_q @ Q.T
-    return (
-        jnp.asarray(A_np, dtype=jnp.float64),
-        jnp.asarray(B_np, dtype=jnp.float64),
-        jnp.asarray(D_np, dtype=jnp.float64),
+    # Reorder from separate (a1_p, a2_p, a1_v, a2_v) blocks to unified (a1_p, a1_v, a2_p, a2_v).
+    idx = jnp.concatenate(
+        [
+            jnp.arange(f),
+            jnp.arange(2 * f, 2 * f + m),
+            jnp.arange(f, 2 * f),
+            jnp.arange(2 * f + m, 2 * f + 2 * m),
+        ]
     )
+    M_sep = jnp.block([[A_blk, B_blk], [-B_blk.T, D_blk]])
+    M_int = fermions.majorana_blocked_to_interleaved(M_sep[idx, :][:, idx])
+    return M_int[: 2 * f, : 2 * f], M_int[: 2 * f, 2 * f :], D_sym
 
 
 def wahl_trivial_gfpeps(mu: float = 0.5, *, reg: float = 1e-12) -> GaussianFPEPS:
@@ -1019,6 +924,112 @@ def _quaternion_projection(state):
     return copy.replace(state, M=0.25 * assemble(coeffs))
 
 
+def _exponential_chart_init(
+    init_state: GaussianFPEPS,
+    *,
+    pure: bool,
+    symmetry: Literal["none", "quaternion"],
+):
+    """Build initial coordinates for pure or mixed exponential GfPEPS charts."""
+    if symmetry == "quaternion":
+        return _quaternion_chart_from_state(init_state, pure=pure)
+    M0 = init_state.M.astype(jnp.float64)
+    K0 = jnp.zeros_like(M0)
+    if pure:
+        return K0
+    n2 = M0.shape[0]
+    evals, _ = np.linalg.eigh(1.0j * np.asarray(M0))
+    w_init = np.clip(evals[n2 // 2 :], 1e-4, 1.0 - 1e-4)
+    theta0 = jnp.arctanh(jnp.asarray(w_init, dtype=jnp.float64))
+    return (K0, theta0)
+
+
+def _exponential_chart_decode(
+    params,
+    M0: Array,
+    *,
+    n_phys: int,
+    chi: int,
+    dim: int,
+    pure: bool,
+    symmetry: Literal["none", "quaternion"],
+    reg: float,
+) -> GaussianFPEPS:
+    """Decode pure or mixed exponential-chart coordinates into a `GaussianFPEPS`."""
+    if symmetry == "quaternion":
+        return quaternion_gfpeps_from_chart(params, dim=dim, pure=pure, reg=reg)
+    if pure:
+        O = jax.scipy.linalg.expm(0.5 * (params - params.mT))
+        M = O @ M0 @ O.mT
+        return GaussianFPEPS(
+            M=0.5 * (M - M.mT), n_phys=n_phys, chi=chi, dim=dim, pure=True, reg=reg
+        )
+    K, th = params
+    M = fiducial_cm_from_generator(K, spectral_angles=th)
+    return GaussianFPEPS(M=M, n_phys=n_phys, chi=chi, dim=dim, pure=False, reg=reg)
+
+
+def _gfpeps_pure_exp_energy(
+    params,
+    M0: Array,
+    h_maj_k: Array,
+    kx: Array,
+    ky: Array | None,
+    *,
+    n_phys: int,
+    chi: int,
+    dim: int,
+    symmetry: Literal["none", "quaternion"],
+    reg: float,
+    interaction_energy_fn: Callable[[Array], Array] | None,
+) -> Array:
+    st = _exponential_chart_decode(
+        params,
+        M0,
+        n_phys=n_phys,
+        chi=chi,
+        dim=dim,
+        pure=True,
+        symmetry=symmetry,
+        reg=reg,
+    )
+    return st.bloch_free_energy(
+        h_maj_k, kx, ky, reg=reg, interaction_energy_fn=interaction_energy_fn
+    )
+
+
+def _gfpeps_cov_dist_loss(
+    params,
+    M0: Array,
+    target: Array,
+    kx: Array,
+    ky: Array,
+    p_exp: Array,
+    *,
+    n_phys: int,
+    chi: int,
+    dim: int,
+    pure: bool,
+    symmetry: Literal["none", "quaternion"],
+    reg: float,
+) -> Array:
+    st = _exponential_chart_decode(
+        params,
+        M0,
+        n_phys=n_phys,
+        chi=chi,
+        dim=dim,
+        pure=pure,
+        symmetry=symmetry,
+        reg=reg,
+    )
+    G_k = st.bloch_covariance(kx, ky, reg=reg)
+    diff = target - G_k
+    frob_sq = jnp.sum(diff.real**2 + diff.imag**2, axis=(-2, -1))
+    d_k = 2.0 * jnp.sqrt(frob_sq + 1e-24)
+    return jnp.mean(d_k**p_exp) ** (1.0 / p_exp)
+
+
 @jax.jit(static_argnames=("chart", "symmetry", "memory", "interaction"))
 def _minimize_mixed(st0, h, kx, ky, T, gtol, max_steps, memory, chart, symmetry, interaction):
     r"""Vary the full mixed covariance, including its eigenvectors and occupations."""
@@ -1146,25 +1157,38 @@ def optimize_gfpeps_ground(
             )
         opt_state = res.value
     else:
-        if symmetry == "quaternion":
-            initial = _quaternion_chart_from_state(init_state, pure=True)
-
-            def decode(params):
-                return quaternion_gfpeps_from_chart(params, dim=init_state.dim, pure=True, reg=reg)
-        else:
-            M0 = init_state.M.astype(jnp.float64)
-            initial = jnp.zeros_like(M0)
-
-            def decode(K):
-                O = jax.scipy.linalg.expm(0.5 * (K - K.mT))
-                M = O @ M0 @ O.mT
-                return copy.replace(init_state, M=0.5 * (M - M.mT), pure=True, reg=reg)
-
-        res = lbfgs(
-            lambda k: pure_energy(decode(k)), initial,
-            gtol=gtol, max_steps=max_steps, memory=memory,
+        M0 = init_state.M.astype(jnp.float64)
+        initial = _exponential_chart_init(init_state, pure=True, symmetry=symmetry)
+        loss_fn = partial(
+            _gfpeps_pure_exp_energy,
+            n_phys=init_state.n_phys,
+            chi=init_state.chi,
+            dim=init_state.dim,
+            symmetry=symmetry,
+            reg=reg,
+            interaction_energy_fn=interaction_energy_fn,
         )
-        opt_state = copy.replace(decode(res.value), reg=init_state.reg)
+        res = lbfgs(
+            loss_fn,
+            initial,
+            M0,
+            h_maj_k,
+            kx,
+            ky,
+            gtol=gtol,
+            max_steps=max_steps,
+            memory=memory,
+        )
+        opt_state = _exponential_chart_decode(
+            res.value,
+            M0,
+            n_phys=init_state.n_phys,
+            chi=init_state.chi,
+            dim=init_state.dim,
+            pure=True,
+            symmetry=symmetry,
+            reg=init_state.reg,
+        )
 
     G_opt = opt_state.bloch_covariance(kx, ky, reg=reg)
     E_opt = GaussianFPEPS.energy_from_bloch(h_maj_k, G_opt, interaction_energy_fn)
@@ -1209,65 +1233,47 @@ def fit_gfpeps_covariance(
     kx, ky = jnp.meshgrid(kx_1d, ky_1d, indexing="ij")
     target = jnp.asarray(target_G_k, dtype=jnp.complex128)
 
-    def _dist_loss(st: GaussianFPEPS, p_val: float) -> Array:
-        G_k = st.bloch_covariance(kx, ky, reg=reg)
-        diff = target - G_k
-        frob_sq = jnp.sum(diff.real ** 2 + diff.imag ** 2, axis=(-2, -1))
-        d_k = 2.0 * jnp.sqrt(frob_sq + 1e-24)
-        p_exp = jnp.asarray(p_val, dtype=jnp.float64)
-        return jnp.mean(d_k ** p_exp) ** (1.0 / p_exp)
-
-    if symmetry == "quaternion":
-        p0 = _quaternion_chart_from_state(init_state, pure=pure)
-
-        def _make_loss_q(pv: float):
-            def _loss_q(params):
-                return _dist_loss(
-                    quaternion_gfpeps_from_chart(params, dim=init_state.dim, pure=pure, reg=reg),
-                    pv,
-                )
-            return _loss_q
-
-        # Two-stage L2 warm-start followed by L_p minimax refinement via minimizers.lbfgs
-        stages = (2.0, float(p_norm)) if float(p_norm) > 2.5 else (float(p_norm),)
-        p_cur = p0
-        for pv in stages:
-            sol = jax.jit(
-                lambda x, fn=_make_loss_q(pv): lbfgs(fn, x, gtol=gtol, max_steps=max_steps, memory=memory)
-            )(p_cur)
-            p_cur = sol.value
-        opt_state = quaternion_gfpeps_from_chart(
-            p_cur, dim=init_state.dim, pure=pure, reg=init_state.reg
+    M0 = init_state.M.astype(jnp.float64)
+    p_cur = _exponential_chart_init(init_state, pure=pure, symmetry=symmetry)
+    loss_fn = partial(
+        _gfpeps_cov_dist_loss,
+        n_phys=init_state.n_phys,
+        chi=init_state.chi,
+        dim=init_state.dim,
+        pure=pure,
+        symmetry=symmetry,
+        reg=reg,
+    )
+    # Two-stage L2 warm-start followed by L_p minimax refinement for quaternionic charts
+    stages = (
+        (2.0, float(p_norm))
+        if symmetry == "quaternion" and float(p_norm) > 2.5
+        else (float(p_norm),)
+    )
+    for pv in stages:
+        sol = lbfgs(
+            loss_fn,
+            p_cur,
+            M0,
+            target,
+            kx,
+            ky,
+            jnp.asarray(pv, dtype=jnp.float64),
+            gtol=gtol,
+            max_steps=max_steps,
+            memory=memory,
         )
-    else:
-        n2 = init_state.n_total_majoranas
-        K0 = jnp.zeros((n2, n2), dtype=jnp.float64)
-        M0 = init_state.M.astype(jnp.float64)
-        if pure:
-            def _st(K):
-                S = 0.5 * (K - K.T)
-                O = jax.scipy.linalg.expm(S)
-                M = 0.5 * (O @ M0 @ O.T - (O @ M0 @ O.T).T)
-                return GaussianFPEPS(M=M, n_phys=init_state.n_phys, chi=init_state.chi, dim=init_state.dim, pure=True, reg=reg)
-
-            sol = jax.jit(
-                lambda x: lbfgs(lambda k: _dist_loss(_st(k), float(p_norm)), x, gtol=gtol, max_steps=max_steps, memory=memory)
-            )(K0)
-            opt_state = _st(sol.value)
-        else:
-            evals, _ = np.linalg.eigh(1.0j * np.asarray(M0))
-            w_init = np.clip(evals[n2 // 2 :], 1e-4, 1.0 - 1e-4)
-            theta0 = jnp.arctanh(jnp.asarray(w_init, dtype=jnp.float64))
-
-            def _st_m(kt):
-                K, th = kt
-                M = fiducial_cm_from_generator(K, spectral_angles=th)
-                return GaussianFPEPS(M=M, n_phys=init_state.n_phys, chi=init_state.chi, dim=init_state.dim, pure=False, reg=reg)
-
-            sol = jax.jit(
-                lambda x: lbfgs(lambda kt: _dist_loss(_st_m(kt), float(p_norm)), x, gtol=gtol, max_steps=max_steps, memory=memory)
-            )((K0, theta0))
-            opt_state = _st_m(sol.value)
+        p_cur = sol.value
+    opt_state = _exponential_chart_decode(
+        p_cur,
+        M0,
+        n_phys=init_state.n_phys,
+        chi=init_state.chi,
+        dim=init_state.dim,
+        pure=pure,
+        symmetry=symmetry,
+        reg=init_state.reg,
+    )
 
     # Exact max_k trace norm distance
     G_opt = opt_state.bloch_covariance(kx, ky, reg=reg)

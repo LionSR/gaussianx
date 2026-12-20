@@ -890,9 +890,9 @@ def _save(fig, pdf_name: str) -> None:
     savefig(fig, HERE / pdf_name, webp=ASSETS_DIR / f"repro_{stem}.webp")
 
 
+@style()
 def plot_all_figures(ed: Spectrum, mv: dict, kr: dict, cn: dict):
     """Render all 14 standalone 1-to-1 PDFs matching published arXiv:2611.19313 layouts."""
-    style()
     cmap_mag = plt.cm.magma_r
 
     # --- Fig. 1: Variance before/after minimization (a) and system-size collapse (b) ---
