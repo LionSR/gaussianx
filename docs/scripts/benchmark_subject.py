@@ -111,7 +111,7 @@ class Published(Record):
     alt: Text
     ref: Text
     source: Text
-    caption: Text
+    caption: Text | UnsetType = UNSET
     panels: Names | UnsetType = UNSET
 
 
@@ -166,29 +166,56 @@ class Prediction(Record):
     details: list[Detail] | UnsetType = UNSET
 
 
+class Diagnostic(Record):
+    """Identify which part of the comparison prevents a conclusion."""
+
+    label: Text
+    source: Literal["experiment", "prediction"]
+
+
+Spacing = Annotated[float, msgspec.Meta(gt=0)]
+
+
 class ObservablePlot(Record):
     """One coordinate for a profile, two for a map. Fix the others in the reader."""
 
     axes: Annotated[list[Text], msgspec.Meta(min_length=1, max_length=2)]
     by: list[Text] | UnsetType = UNSET
+    mark: Literal["point", "cell"] | UnsetType = UNSET
+    cell_size: tuple[Spacing, Spacing] | UnsetType = UNSET
+    color_domain: Literal["signed", "nonnegative"] | UnsetType = UNSET
+    symlog: Spacing | UnsetType = UNSET
     reverse_y: bool = False
     inversion: bool = False
     observables: Annotated[list[Text], msgspec.Meta(min_length=1)] | UnsetType = UNSET
 
 
 class TheoryTask(Record):
-    """A fixed experimental target with one or more theoretical predictions."""
+    """A fixed experimental target, compared visually or on measured points."""
 
     id: Key
     observation: Text
     compare: Text
     target: Annotated[dict[Parameter, Scalar], msgspec.Meta(min_length=1)]
-    data: Text
     theories: Annotated[dict[Key, Prediction], msgspec.Meta(min_length=1)]
+    evidence: Literal["measurements", "visual"] = "measurements"
+    data: Text | UnsetType = UNSET
+    observables: Annotated[Names, msgspec.Meta(min_length=1)] | UnsetType = UNSET
     coordinates: dict[Text, Text] | UnsetType = UNSET
     plots: list[ObservablePlot] | UnsetType = UNSET
+    diagnostics: dict[Text, Diagnostic] | UnsetType = UNSET
     resources: dict[Text, Text] | UnsetType = UNSET
     needs: Literal["compute", "source", "data"] = "compute"
+
+    def __post_init__(self):
+        if self.evidence == "visual":
+            if self.observables is UNSET:
+                raise ValueError(f"{self.id}: name the observables for visual comparison")
+            numeric = (self.data, self.coordinates, self.plots, self.diagnostics)
+            if any(x is not UNSET for x in numeric) or "measurements" in self.target:
+                raise ValueError(f"{self.id}: visual comparison cannot declare measured points")
+        elif self.data is UNSET or self.observables is not UNSET:
+            raise ValueError(f"{self.id}: supply data and read observables from its rows")
 
 
 class Figure(Record):
@@ -300,6 +327,10 @@ class Subject(Record):
         if self.experiment_group is not UNSET:
             if any(field is not UNSET for field in (self.method, self.modules, self.compute, self.method_label)):
                 raise ValueError("attach numerical methods to each experimental result, not the page")
+            for block in self.content:
+                figure = block.figure
+                if figure is not UNSET and figure.paper is not UNSET and figure.calculation is not UNSET:
+                    raise ValueError("attach each experimental comparison to figure.task.theories")
         elif self.method_label is UNSET or self.modules is UNSET:
             raise ValueError("a paper needs a method label and modules")
 
