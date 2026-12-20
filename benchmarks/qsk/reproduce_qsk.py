@@ -65,7 +65,7 @@ if str(_THIS_DIR) not in sys.path:
     sys.path.insert(0, str(_THIS_DIR))
 
 import entanglement_mc as emc  # noqa: E402
-from gaussianx import plotting, solvers  # noqa: E402
+from gaussianx import minimizers, plotting, solvers  # noqa: E402
 from gaussianx.geometry import spin_cartan  # noqa: E402
 from gaussianx.models import qsk  # noqa: E402
 from gaussianx.operator import SpinHamiltonian  # noqa: E402
@@ -76,77 +76,11 @@ GOLD = "#C48B28"
 PLUM = "#7A4988"
 
 
-# ---------------------------------------------------------------------------
-# Multi-device CPU/GPU sharded execution helper
-# ---------------------------------------------------------------------------
-
-
 def _make_sharded_executor(single_fn):
-    """Wrap `single_fn(*args)` for parallel execution across all local devices.
-
-    On multi-device CPU (`n_dev > 1`), uses `pmap(lax.map)` so each realization's
-    `while_loop` exits immediately upon its own convergence. On single-device GPU/CPU,
-    uses `jit(vmap)` for full SIMD throughput.
-    """
-    n_dev = jax.local_device_count()
-    platform = jax.devices()[0].platform
-
-    if n_dev > 1 and platform == "cpu":
-        @jax.pmap
-        def _run_pmap(*sharded_args):
-            return jax.lax.map(lambda xs: single_fn(*xs), sharded_args)
-
-        def execute(*batch_args):
-            np_args = jax.tree.map(np.asarray, batch_args)
-            B = jax.tree.leaves(np_args)[0].shape[0]
-            pad = (-B) % n_dev
-            if pad > 0:
-                padded = jax.tree.map(
-                    lambda a: np.concatenate([a, np.repeat(a[:1], pad, axis=0)], axis=0),
-                    np_args,
-                )
-            else:
-                padded = np_args
-            B_pad = B + pad
-            chunk = B_pad // n_dev
-            sharded = jax.tree.map(
-                lambda a: a.reshape((n_dev, chunk) + a.shape[1:]), padded
-            )
-            out_sharded = _run_pmap(*sharded)
-            return jax.tree.map(
-                lambda a: jnp.asarray(np.asarray(a).reshape((B_pad,) + a.shape[2:])[:B]),
-                out_sharded,
-            )
-
-        return execute
-
-    _run_vmap = jax.jit(jax.vmap(single_fn))
-
-    def execute_vmap(*batch_args):
-        B = batch_args[0].shape[0]
-        max_b = (
-            int(os.environ.get("GAUSSIANX_GPU_BATCH", "64"))
-            if jax.default_backend() == "gpu"
-            else B
-        )
-        if B <= max_b:
-            return _run_vmap(*batch_args)
-        parts = []
-        for start in range(0, B, max_b):
-            end = min(start + max_b, B)
-            n_cur = end - start
-            sliced = jax.tree.map(lambda a: a[start:end], batch_args)
-            if n_cur < max_b:
-                pad = max_b - n_cur
-                sliced = jax.tree.map(
-                    lambda a: jnp.concatenate([a, jnp.repeat(a[:1], pad, axis=0)], axis=0),
-                    sliced,
-                )
-            out = _run_vmap(*sliced)
-            parts.append(jax.tree.map(lambda a: np.asarray(a)[:n_cur], out))
-        return jax.tree.map(lambda *xs: jnp.asarray(np.concatenate(xs, axis=0)), *parts)
-
-    return execute_vmap
+    """Run `single_fn(*args)` over a batch: across the host devices on CPU, in vmapped chunks on GPU."""
+    batch = int(os.environ.get("GAUSSIANX_GPU_BATCH", "64"))
+    run = jax.jit(lambda args: minimizers.over_starts(lambda xs: single_fn(*xs), args, batch_size=batch))
+    return lambda *args: run(args)
 
 
 # ---------------------------------------------------------------------------
