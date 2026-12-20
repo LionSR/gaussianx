@@ -118,6 +118,8 @@ nav:
       - Short examples: user_guide/examples.md
       - Architecture: user_guide/architecture.md
       - Writing a new model: user_guide/new_model.ipynb
+      - A Gaussian energy bound: user_guide/hubbard_minimum.ipynb
+      - Gaussian minima in a Hubbard trap: user_guide/hubbard_trap.ipynb
       - Non-Gaussian states: user_guide/non_gaussian.ipynb
       - Gaussian superpositions (LCGS): user_guide/lcgs.ipynb
       - Non-Gaussian MPS ([tn]): user_guide/ngsmps.ipynb

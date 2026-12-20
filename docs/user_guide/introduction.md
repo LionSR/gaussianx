@@ -144,7 +144,21 @@ $$
 
 Average over the phonons to get the electronic Hamiltonian. Use the resulting electron correlations to update the phonons.
 
+For attractive interactions, the [periodic ring](hubbard_minimum.ipynb)
+gives an example of a global Gaussian energy bound at fixed mean number.
+For a [Hubbard trap](hubbard_trap.ipynb) the potential is held fixed and
+the particle number is free. Both notebooks check the bounds numerically.
+
 For the repulsive Hubbard model, `QuartetGaussian` ($\mathrm{FSBS}_4$) entangles blocks of four fermionic modes. An orthogonal matrix $O \in \mathrm{O}(2M)$ mixes the Majorana operators of $M$ modes. Energy evaluation stays polynomial in $M$.
+
+With fixed and equal spin populations, `CollinearGeminals` gives a smaller family.
+Each occupied four-mode space contains a superposition of two doubly occupied
+orbitals, with real amplitudes $\cos\beta$ and $-\sin\beta$. The down and up
+orbitals may differ. The spin frames are real orthogonal matrices. Their
+embedding into the Majorana frame preserves both the Hubbard energy and the
+length of tangent vectors when each spin frame has twice the Frobenius metric.
+For a real spin-conserving Hubbard Hamiltonian the alternating descent in these
+coordinates agrees with that in the full frame from the same collinear start.
 
 </details>
 

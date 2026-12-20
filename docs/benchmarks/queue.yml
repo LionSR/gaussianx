@@ -44,7 +44,12 @@ runs:
       lattice: 10 × 10
       convergence: step-capped solves from an exactly symmetric seed
     observables: [trap-center density, pairing per particle, ramp energy]
-    compare: The Fig. 15 and Fig. 17 maps are converged (1,763 of 1,764 points). Rerun the slow Fig. 21 ramps, record where they stop being reproducible, and compare the late ramp with the paper.
+    compare: All 1,764 points have converged and the slow ramps reached their endpoints. Test the original plotting coordinates and potential offsets against the saved states in Figs. 15 and 17. Check the initial interaction and sweep rate of Fig. 21 against the original time grid.
+    result:
+      outcome: open
+      evidence: https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_sector_minima.csv
+      finding: The $21\times21$ grids converged at all four curvatures. Exchanging the axes of Fig. 17 accounts for all 187 nonzero particle contour vertices and 434 of 484 pairing intervals. The ramps reach their endpoints. A rate of $20/T_f$ accounts for all 377 energy readings in the sweeps and insets.
+      limits: The stated ramp rate leaves discrepancies. At two attractive points the minimum gives a central density below the Fig. 15 interval. None of 24 additional descents explains both density and pairing. Two inferred pairing values at zero interaction are incompatible with stationarity.
 
   kraus-table1-rerun:
     group: resolution
@@ -59,7 +64,12 @@ runs:
       lattice: 10 × 10
       fsbs4: one fixed-N and one Bogoliubov start, converged within 20,000 steps
     observables: [gHFT energy, FSBS₄ energy, pairing witness, spin correlations]
-    compare: The converged FSBS₄ lies below the published energy at (3, −0.5) and (6, −1.5) and 0.42 above it at (5, −1). Try more fixed-N starts at (5, −1), and compare S(π,π) at (6, −1.5), 48.1 here against the published 8.0.
+    compare: The fixed-number search accounts for the quartet energy at (5, −1). At (6, −1.5) check whether the original correlation profiles in Fig. 2 use the same origin, displacement convention and spin axis as one another.
+    result:
+      outcome: open
+      evidence: https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_table1.csv
+      finding: All 96 Gaussian and 72 quartet minimizations converged. At the printed population and $U=5$, the quartet energy agrees to four decimals. Explicit states lower the published quartet energies by at least $0.09052t$ at $U=3$ and $0.55907t$ at $U=6$.
+      limits: At $U=6$, $N=98$ the primary search gives $-209.92783t$. A separate search at fixed spin populations gives $-209.92822t$. Neither state accounts for the complete spin profiles in Fig. 2.
 
   guo-dicke-echo:
     group: electron-phonon
@@ -476,8 +486,13 @@ runs:
       lattice: 10 × 10
       neel_axis: along z, perpendicular to z and averaged over directions
     observables: [equal-time spin correlations, local moment, magnetic structure factor]
-    compare: Compare the profile along the published path, returning along the diagonal. The per-u Néel axis fit to the digitized Figs. 10 and 11 is stored in 1005_5284_fig10_axis_fit.csv; the paper's own axis choice remains unknown.
+    compare: Use the original spin directions or states, if available, to test the directions inferred from the sixteen readings per coupling in Fig. 10. Compare the resulting structure factors with the Fig. 11 path, including the peak at (π,π).
     tags: [convention]
+    result:
+      outcome: inferred
+      evidence: https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig10_11_comparison.csv
+      finding: Fitting a single spin direction per coupling to the 16 points of Fig. 10 predicts all 159 readable ordinates in Fig. 11 to within 0.035.
+      limits: The paper does not specify these axes. The peak for $u=10$ is above the displayed range.
 
   wahl-bulk:
     group: resolution

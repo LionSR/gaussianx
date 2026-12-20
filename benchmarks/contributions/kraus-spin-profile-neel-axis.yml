@@ -1,24 +1,26 @@
 task: kraus-spin-profile
 evidence: benchmarks/kraus_hubbard/1005_5284_fig10_spin_axis.csv#L2-L11
 comparison: >-
-  arXiv:1005.5284v2 Fig. 10 is computed on the paper's own 10 x 10 lattice (Sec. IV: "all calculations
-  are performed for a 10 x 10 lattice"; the path ends at (5,5)). The 24 x 24 lattice in the caption
-  belongs to the QMC comparison of Varney et al., so the saved 10 x 10 profile already uses the paper's
-  lattice. Command: python benchmarks/kraus_hubbard/reproduce_1005_5284.py (stage fig10_spin_axis).
-  The half-filled gHFT state is a Néel antiferromagnet. Rotating its axis from z into the xy plane leaves
-  the energy unchanged (at most 6e-14 out of 160 to 290) and keeps C(0,0), while C(5,5) falls from the
-  z value (0.060 at u = 1, 0.597 at u = 5, 0.861 at u = 10) to at most 0.009. The orientation average
-  is 0.026, 0.199 and 0.287. Read by eye, the published C(0,0) agrees with ours (0.535 at u = 1, 0.930
-  at u = 10), while the published diagonal plateau is about 0.02 at u = 1 (close to the orientation
-  average) and about 0.80 at u = 10 (close to the z axis). Fig. 11 shows the same effect: S(pi, pi) is 7.7
-  (z), 1.0 (in plane) and 3.2 (average) at u = 1 and 83.5 along z at u = 9, against published peaks of
-  about 3 and 77; the published u = 10 peak is cut off at the plot limit of 80. A fit to Figs. 10 and 11 digitized from the arXiv vector PDFs
-  (published_1005_5284_fig10_11.csv; fit in 1005_5284_fig10_axis_fit.csv) takes one cos^2(theta) per u from the 16 points of each
-  Fig. 10 curve (max residual 7e-4) and predicts the published Fig. 11 peaks for u = 1-9 to within 0.035
-  with no further fitting. cos^2(theta) is one free parameter per u, the paper does not state the axis and
-  c does not vary smoothly with u, so the outcome stays inferred. Every gHFT solve reaches the
-  gradient tolerance 1e-11 in 10 to 40 of 800 steps.
+  The half-filled 10 × 10 lattice in Sec. IV of arXiv:1005.5284v2 gives a
+  Néel state. The 24 × 24 size in the caption refers to the comparison
+  with Varney et al. Rotating the staggered moment from the z direction
+  into the plane changes the total energy by at most 2.3e-13 in hopping units.
+  The local correlation C(0,0) stays fixed. At u = 10 the correlation C(5,5)
+  falls from 0.861 to below 0.009. In benchmarks/kraus_hubbard/uniform.py
+  the two initial states converge at each of ten couplings, with residuals
+  at most 1.1e-10. A least squares fit to the 16 ordinates of Fig. 10 at
+  each coupling gives the coefficient cos²θ of the longitudinal component.
+  The largest absolute deviation in the fitted correlation is 0.000686.
+  The same directions predict all 159 readable ordinates in Fig. 11 to
+  within 0.035. The values and predictions at each separation appear in
+  1005_5284_fig10_11_comparison.csv. Conversely, determining the
+  direction from the height of the Fig. 11 peak alone accounts for all
+  160 positions in Fig. 10 within the reading intervals. The joint
+  bounds in 1005_5284_spin_intervals.csv exclude exactly equal spin
+  populations in the measured basis at all ten couplings. Equal mean
+  populations are compatible.
 limits: >-
-  The digitized curves and the cos^2(theta) fit are committed
-  (benchmarks/kraus_hubbard/published_1005_5284_fig10_11.csv and 1005_5284_fig10_axis_fit.csv). The
-  paper does not state the Néel axis, and no single axis reproduces the published plateaus for all u.
+  Each coupling has its own direction. The paper does not specify these
+  directions and no single direction accounts for every plateau. The
+  peak for u = 10 exceeds the range of Fig. 11. Its interval comes
+  from the two line segments at the top of the frame.

@@ -20,8 +20,16 @@ from ..vqs.gaussian import FermionGaussian
 from ._base import ManifoldProblem, _tree_all_finite
 
 
-def _normal_fermion_problem(energy) -> ManifoldProblem:
-    r"""Restrict a pure-state energy to the unitary orbit of the one-body projector $C$."""
+def projector_problem(energy) -> ManifoldProblem:
+    r"""Minimize a scalar energy on a product of unitary orbits.
+
+    Each trailing square matrix $C$ is transformed by $C\mapsto UCU^\dagger$.
+    The input may be a single projector or a stack with a common matrix
+    size and different ranks, for example two spin populations. The
+    energy couples the blocks, while the Cayley rotations preserve the
+    spectrum of each block separately. For a projector the residual is
+    the largest absolute entry of the tangent gradient $[C,[C,h]]$.
+    """
 
     def chart(C):
         return lambda v: fermions.normal_cayley_step(C, 0.5 * (v - v.conj().mT), 1.0)
@@ -31,7 +39,11 @@ def _normal_fermion_problem(energy) -> ManifoldProblem:
         k = C @ h - h @ C
         return dynamics.max_abs(k @ C - C @ k)
 
-    return ManifoldProblem(lambda C: energy(FermionGaussian.from_density(C)), chart, norm)
+    return ManifoldProblem(energy, chart, norm)
+
+
+def _normal_fermion_problem(energy) -> ManifoldProblem:
+    return projector_problem(lambda C: energy(FermionGaussian.from_density(C)))
 
 
 @eqx.filter_jit

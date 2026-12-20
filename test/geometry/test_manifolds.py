@@ -15,10 +15,40 @@ from gaussianx.geometry.manifolds import (
     EuclideanManifold,
     GrassmannManifold,
     Manifold,
+    polar_retract,
     retract_bloch,
     retract_hfb_uv,
     retract_orthonormal,
 )
+
+
+def test_complete_polar_with_complex_rotations_and_repeated_values():
+    """Compare two independent formulas away from rank loss, then remove a column."""
+    with jax.enable_x64():
+        rng = np.random.default_rng(515)
+
+        def sample():
+            return jnp.asarray(rng.normal(size=(2, 4, 4)) + 1j * rng.normal(size=(2, 4, 4)))
+
+        def unitary(a):
+            return polar_retract(a, complete=True)
+
+        W = jnp.linalg.qr(sample())[0] * jnp.array([2., 2., 1., 0.25])
+        dW = sample()
+        Q, dQ = jax.jvp(unitary, (W,), (dW,))
+        expected, delta = jax.jvp(polar_retract, (W,), (dW,))
+        assert_allclose(Q, expected, rtol=0, atol=1e-13)
+        assert_allclose(dQ, delta, rtol=0, atol=1e-12)
+        h = 1e-5
+        secant = (unitary(W + h * dW) - unitary(W - h * dW)) / (2 * h)
+        assert_allclose(dQ, secant, rtol=2e-7, atol=2e-8)
+
+        W = W.at[..., :, -1].set(0.)
+        Q = unitary(W)
+        assert_allclose(Q.conj().mT @ Q, jnp.broadcast_to(jnp.eye(4), Q.shape), atol=1e-14)
+        assert_allclose(Q[..., :3], expected[..., :3], rtol=0, atol=1e-13)
+        with pytest.raises(ValueError, match="square"):
+            unitary(W[..., :3])
 
 
 def test_layer0_manifolds_and_retractions():
