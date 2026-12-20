@@ -37,26 +37,10 @@ papers:
       fig3: page=4
       figs1: page=8
       figs2: page=12
-method_label: Ashida, İmamoğlu & Demler (2021) · Method and code
 
 citation: |-
   Y. Ashida, A. İmamoğlu, and E. Demler, *Cavity quantum electrodynamics at arbitrary light-matter coupling strengths*, Phys. Rev. Lett. **126**, 153603 (2021), [arXiv:2010.03583](https://arxiv.org/abs/2010.03583).
 
-method: |-
-  One particle of mass $m$ couples to a cavity mode of frequency $\omega_c$ with strength $g$. After a Bogoliubov transformation of the photon, the Coulomb-gauge Hamiltonian is $\hat p^2/2m + V(x) - g x_\Omega\,\hat p\,(\hat b + \hat b^\dagger) + \hbar\Omega\,\hat b^\dagger\hat b$ with $\Omega=\sqrt{\omega_c^2+2g^2}$ and $x_\Omega=\sqrt{\hbar/m\Omega}$ ([Eq. (2)][eq2]). The transformation $\hat U=\exp(-i\xi_g\hat p\hat\pi/\hbar)$ with $\hat\pi=i(\hat b^\dagger-\hat b)$ and $\xi_g=g x_\Omega/\Omega$ ([Eq. (3)][eq3]) gives the asymptotically decoupled (AD) Hamiltonian of [Eq. (5)][eq5],
-
-  $$
-  \hat H_U = \frac{\hat p^2}{2m_{\mathrm{eff}}} + V(x+\xi_g\hat\pi) + \hbar\Omega\,\hat b^\dagger\hat b,
-  \qquad m_{\mathrm{eff}} = m\left[1+2(g/\omega_c)^2\right].
-  $$
-
-  The paper diagonalizes $\hat H_U$ numerically, and so do we. For the lattice $V=v[1+\cos(2\pi x/d)]$ we use plane waves at fixed crystal momentum and the photon Fock states. For the double well $V=-\lambda x^2/2+\mu x^4/4$ we use the lowest eigenstates of the matter part on a sine grid. The Coulomb gauge and the Power–Zienau–Woolley (PZW) frame of [Eq. (S31)][eqs31] are implemented independently, and their converged spectra agree with the AD frame. A product of a Bloch state and a squeezed photon vacuum (`BosonGaussian`) gives a variational upper bound on the lowest band.
-
-  Numerical values use $\omega_c=\hbar=m=1$.
-
-modules: |-
-  `gaussianx.models.cavity_qed`, `gaussianx.vqs.BosonGaussian` · **Benchmark script:** [reproduce_2010_03583.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/cavity_qed/reproduce_2010_03583.py)
-compute: Eight Cascade Lake cores of a CPU cluster, `2422 s` for all stages (`440 s` Fig. 1, `251 s` and `194 s` Fig. 2 at the two depths, `1099 s` Fig. 3, `435 s` Fig. S2). The stored Fig. 3 and Fig. S2 data come from repeats of those stages on one V100 GPU, `375 s` and `144 s`. Plotting takes `7 s`.
 notes:
   - id: note-lattice-depth-in-figs-1-and-2
     note: Lattice depth in Figs. 1 and 2
@@ -97,7 +81,23 @@ notes:
 
       Each benchmark stage repeats part of its grid at larger cutoffs and stores the largest change in [`data/convergence_*.csv`](https://github.com/LionSR/gaussianx/tree/main/benchmarks/cavity_qed/data).
 
-content:
+methods:
+  - name: Ashida, İmamoğlu & Demler (2021) · Method and code
+    settings: |-
+      One particle of mass $m$ couples to a cavity mode of frequency $\omega_c$ with strength $g$. After a Bogoliubov transformation of the photon, the Coulomb-gauge Hamiltonian is $\hat p^2/2m + V(x) - g x_\Omega\,\hat p\,(\hat b + \hat b^\dagger) + \hbar\Omega\,\hat b^\dagger\hat b$ with $\Omega=\sqrt{\omega_c^2+2g^2}$ and $x_\Omega=\sqrt{\hbar/m\Omega}$ ([Eq. (2)][eq2]). The transformation $\hat U=\exp(-i\xi_g\hat p\hat\pi/\hbar)$ with $\hat\pi=i(\hat b^\dagger-\hat b)$ and $\xi_g=g x_\Omega/\Omega$ ([Eq. (3)][eq3]) gives the asymptotically decoupled (AD) Hamiltonian of [Eq. (5)][eq5],
+
+      $$
+      \hat H_U = \frac{\hat p^2}{2m_{\mathrm{eff}}} + V(x+\xi_g\hat\pi) + \hbar\Omega\,\hat b^\dagger\hat b,
+      \qquad m_{\mathrm{eff}} = m\left[1+2(g/\omega_c)^2\right].
+      $$
+
+      The paper diagonalizes $\hat H_U$ numerically, and so do we. For the lattice $V=v[1+\cos(2\pi x/d)]$ we use plane waves at fixed crystal momentum and the photon Fock states. For the double well $V=-\lambda x^2/2+\mu x^4/4$ we use the lowest eigenstates of the matter part on a sine grid. The Coulomb gauge and the Power–Zienau–Woolley (PZW) frame of [Eq. (S31)][eqs31] are implemented independently, and their converged spectra agree with the AD frame. A product of a Bloch state and a squeezed photon vacuum (`BosonGaussian`) gives a variational upper bound on the lowest band.
+
+      Numerical values use $\omega_c=\hbar=m=1$.
+    modules: |-
+      `gaussianx.models.cavity_qed`, `gaussianx.vqs.BosonGaussian` · **Benchmark script:** [reproduce_2010_03583.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/cavity_qed/reproduce_2010_03583.py)
+    compute: Eight Cascade Lake cores of a CPU cluster, `2422 s` for all stages (`440 s` Fig. 1, `251 s` and `194 s` Fig. 2 at the two depths, `1099 s` Fig. 3, `435 s` Fig. S2). The stored Fig. 3 and Fig. S2 data come from repeats of those stages on one V100 GPU, `375 s` and `144 s`. Plotting takes `7 s`.
+
   - ledger:
       rows:
         - item: Fig. 1
@@ -126,6 +126,7 @@ content:
           tags: [compared]
           detail: Published cutoffs and couplings.
 
+results:
   - divider: true
 
   - section: Fig. 1 · Displacement length and spectrum against coupling

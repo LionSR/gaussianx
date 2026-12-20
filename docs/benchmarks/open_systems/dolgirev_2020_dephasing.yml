@@ -25,21 +25,9 @@ papers:
       figs1: S1.F1
       figs2: S1.F2
       figs3: S5.F3
-method_label: Dolgirev, Marino, Sels & Demler (2020) · Method and code
 
 citation: |-
   P. E. Dolgirev, J. Marino, D. Sels, and E. Demler, *Non-Gaussian correlations imprinted by local dephasing in fermionic wires*, Phys. Rev. B **102**, 100301(R) (2020), [arXiv:2004.07797](https://arxiv.org/abs/2004.07797).
-
-method: |-
-  Spinless fermions hop on a ring, $\hat H_0=\sum_k \xi_k \hat c_k^\dagger \hat c_k$ with $\xi_k=-2J\cos k$, and one site is dephased by the jump operator $\sqrt{\gamma}\,\hat n_0$. The two-point function $C_{ij}=\langle \hat c_i^\dagger \hat c_j\rangle$ obeys a closed linear equation, [Eq. (3)][eq3]. The connected four-point function obeys a linear equation driven by $C$, [Eq. (S25)][eqs25]. `gaussianx.models.dephasing_wire` integrates both. It also averages the stochastic Schrödinger equation, in which each noise realization stays a Slater determinant, so the averaged state is a mixture of Gaussian states.
-
-  `gaussianx.observable.non_gaussianity` returns the connected four-point function and the relative entropy $S(\rho\Vert\rho_G)$ to the Gaussian state with the same two-point function.
-
-modules: |-
-  `gaussianx.observable.non_gaussianity` (`wick_four_point_cumulant`, `fock_non_gaussianity_diagnostics`), `gaussianx.models.dephasing_wire` (`DephasingWireParams`, `solve_two_point_ness`, `evolve_four_point_cumulant`, `solve_four_point_cumulant_ness`, `evolve_local_dephasing_chain_two_point`, `evolve_local_dephasing_chain_four_point`, `evolve_local_dephasing_momentum_strang`, `evolve_local_dephasing_sse`, `local_dephasing_retarded_greens`, `local_dephasing_keldysh_greens`), `gaussianx.fock.FermionFock`, QuTiP for the exact master equation · **Benchmark script:** [reproduce_2004_07797.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/dephasing_wire/reproduce_2004_07797.py)
-
-compute: |-
-  One CPU job with 8 cores in JAX `float64` for Figs. 2, 3, 5 and S3 · 6,347 s of wall time (Fig. 2 812 s, Fig. 3 2,368 s, Fig. 5 2,538 s, Fig. S3 629 s) · About two cores busy on average · Peak memory 1.0 GB. The additional checks took 73 s in an earlier run on a 20-core Apple Silicon workstation.
 
 notes:
   - id: note-check-the-evaluation-time-in-fig-3a
@@ -89,7 +77,17 @@ notes:
       **Inferred.** The norm and the window of 11 sites, which is not stated either, were chosen to reproduce the published peak. The height of the peak is therefore not evidence of agreement. The value at $t=8$ matches as well.
     next_check: Confirm the norm and the window of sites used for the published curve.
 
-content:
+methods:
+  - name: Dolgirev, Marino, Sels & Demler (2020) · Method and code
+    settings: |-
+      Spinless fermions hop on a ring, $\hat H_0=\sum_k \xi_k \hat c_k^\dagger \hat c_k$ with $\xi_k=-2J\cos k$, and one site is dephased by the jump operator $\sqrt{\gamma}\,\hat n_0$. The two-point function $C_{ij}=\langle \hat c_i^\dagger \hat c_j\rangle$ obeys a closed linear equation, [Eq. (3)][eq3]. The connected four-point function obeys a linear equation driven by $C$, [Eq. (S25)][eqs25]. `gaussianx.models.dephasing_wire` integrates both. It also averages the stochastic Schrödinger equation, in which each noise realization stays a Slater determinant, so the averaged state is a mixture of Gaussian states.
+
+      `gaussianx.observable.non_gaussianity` returns the connected four-point function and the relative entropy $S(\rho\Vert\rho_G)$ to the Gaussian state with the same two-point function.
+    modules: |-
+      `gaussianx.observable.non_gaussianity` (`wick_four_point_cumulant`, `fock_non_gaussianity_diagnostics`), `gaussianx.models.dephasing_wire` (`DephasingWireParams`, `solve_two_point_ness`, `evolve_four_point_cumulant`, `solve_four_point_cumulant_ness`, `evolve_local_dephasing_chain_two_point`, `evolve_local_dephasing_chain_four_point`, `evolve_local_dephasing_momentum_strang`, `evolve_local_dephasing_sse`, `local_dephasing_retarded_greens`, `local_dephasing_keldysh_greens`), `gaussianx.fock.FermionFock`, QuTiP for the exact master equation · **Benchmark script:** [reproduce_2004_07797.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/dephasing_wire/reproduce_2004_07797.py)
+    compute: |-
+      One CPU job with 8 cores in JAX `float64` for Figs. 2, 3, 5 and S3 · 6,347 s of wall time (Fig. 2 812 s, Fig. 3 2,368 s, Fig. 5 2,538 s, Fig. S3 629 s) · About two cores busy on average · Peak memory 1.0 GB. The additional checks took 73 s in an earlier run on a 20-core Apple Silicon workstation.
+
   - ledger:
       rows:
         - refs: [fig1]
@@ -121,6 +119,7 @@ content:
           description: Four-site comparison with the Fock-space master equation and the current through a boundary-driven wire up to 48 sites
           tags: [compared]
 
+results:
   - divider: true
 
   - section: Fig. 2 · Density front and relaxation

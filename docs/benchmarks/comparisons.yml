@@ -7,7 +7,7 @@ intro: |-
 
   The [reproduction protocol](https://sirui-lu.com/gaussianx/benchmarks/protocol/) explains how to compare one result, test a plausible alternative and report what remains **Open**. The two optional scores describe **severity** (how much changes) and **confidence** (how clear the difference is). Both run from 1 to 5.
 
-  {tag:partial} means that some part of the calculation differs from the paper. Check the system size, basis and sampling before comparing curves. A small residual tells you the solver found a nearly stationary state. It may still miss the ground state.
+  Check the system size, basis and sampling before comparing curves. A small residual tells you the solver found a nearly stationary state. It may still miss the ground state.
 
   [Browse findings](https://sirui-lu.com/gaussianx/benchmarks/#findings), see the [reproduction queue](https://sirui-lu.com/gaussianx/benchmarks/queue/) or run `python benchmarks/methods/check_reproduction.py` to try the examples.
 

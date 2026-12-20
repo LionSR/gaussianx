@@ -1,10 +1,8 @@
 # Views select whole groups or individual tags in display order.
 views:
   summary: [partial, theory]
-  comparisons: [partial, theory, open, inferred]
   figure: [partial, theory, inferred]
   ledger: [coverage, inferred]
-  action: [work]
   inherit: [evidence]
   explore: [partial, theory, schematic, reference, matched, inferred, severity, confidence, work]
   queue_context: [partial, theory, evidence, reason]

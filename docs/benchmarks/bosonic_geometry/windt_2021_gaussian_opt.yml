@@ -23,19 +23,10 @@ papers:
       tableiv: S5.T4
       tablev: S6.T5
       tablevi: S6.T6
-method_label: Windt et al. (2021) · Method and code
 
 citation: |-
   B. Windt, A. Jahn, J. Eisert, and L. Hackl, *Local optimization on pure Gaussian state manifolds*, SciPost Phys. **10**, 066 (2021), [arXiv:2009.11884](https://arxiv.org/abs/2009.11884).
 
-method: |-
-  The comparison covers Conjecture 1 (Table V), all 90 entries for Conjecture 2 (Table VI) and four examples of entanglement and complexity of purification from `anc/GaussianOptimizationExamples.nb`.
-
-  `gaussianx.observable.purification` uses canonical Williamson and Schur purifications, smooth `@jax.custom_vjp` derivatives of entropy and circuit complexity, and Optax L-BFGS from multiple starts on `SymplecticGroupManifold` and `OrthogonalGroupManifold`. `gaussianx.models.gaussian_purification` supplies Klein–Gordon and XY/Ising ring covariances and uses `gaussianx.fock` for exact non-Gaussian entanglement of purification.
-
-modules: |-
-  `gaussianx.observable.purification`, `gaussianx.models.gaussian_purification`, `gaussianx.minimizers.LBFGS`, `gaussianx.gaussian.metaplectic`, `gaussianx.fock` · **Benchmark script:** [reproduce_2009_11884.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gaussian_purification/reproduce_2009_11884.py)
-compute: Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`), `94.3 s` total (`86.1 s` compute + `8.2 s` plotting and PDF table crops).
 measurements:
   gradient: { metric: gtol, local: 1e-10 to 1e-11 }
   energy: { metric: etol, paper: '1e-8' }
@@ -87,7 +78,16 @@ notes:
         body: |-
           The reported `gaussianx` runs used degeneracy-free analytical `@jax.custom_vjp` gradients and multi-start conjugate gradients with exact symplectic/orthogonal Cayley retractions, whereas `GOOptimize` uses normalized-step gradient descent. The stopping tests measure different quantities. In the reported runs, `gaussianx` converges to strictly equal or lower values across all 45 Ising entries of [Table VI][tablevi] and preserves exact $A \leftrightarrow B$ symmetry between `2+2 -> 1+3` and `2+2 -> 3+1` to all 8 decimal places.
 
-content:
+methods:
+  - name: Windt et al. (2021) · Method and code
+    settings: |-
+      The comparison covers Conjecture 1 (Table V), all 90 entries for Conjecture 2 (Table VI) and four examples of entanglement and complexity of purification from `anc/GaussianOptimizationExamples.nb`.
+
+      `gaussianx.observable.purification` uses canonical Williamson and Schur purifications, smooth `@jax.custom_vjp` derivatives of entropy and circuit complexity, and Optax L-BFGS from multiple starts on `SymplecticGroupManifold` and `OrthogonalGroupManifold`. `gaussianx.models.gaussian_purification` supplies Klein–Gordon and XY/Ising ring covariances and uses `gaussianx.fock` for exact non-Gaussian entanglement of purification.
+    modules: |-
+      `gaussianx.observable.purification`, `gaussianx.models.gaussian_purification`, `gaussianx.minimizers.LBFGS`, `gaussianx.gaussian.metaplectic`, `gaussianx.fock` · **Benchmark script:** [reproduce_2009_11884.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gaussian_purification/reproduce_2009_11884.py)
+    compute: Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`), `94.3 s` total (`86.1 s` compute + `8.2 s` plotting and PDF table crops).
+
   - ledger:
       guide: Figures and tables
       rows:
@@ -140,6 +140,7 @@ content:
   - text: |-
       This benchmark reproduces both numerical tables of Windt, Jahn, Eisert, and Hackl (2021) — Conjecture 1 (Table V) and all 90 entries of Conjecture 2 (Table VI) — together with all four EoP and CoP reference examples from the authors' Mathematica notebook `anc/GaussianOptimizationExamples.nb`. The recorded calculations used the Layer-3 module `gaussianx.observable.purification` (canonical Williamson/Schur purifications, smooth `@jax.custom_vjp` entropy and circuit complexity functionals, `SymplecticGroupManifold`, `OrthogonalGroupManifold`, and compiled multi-start conjugate gradients) and the Layer-4 module `gaussianx.models.gaussian_purification` (Klein–Gordon and XY/Ising ring covariances plus exact `gaussianx.fock` non-Gaussian EoP).
 
+results:
   - divider: true
 
   - section: |-

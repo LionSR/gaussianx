@@ -1,8 +1,3 @@
-/* Guide diagrams and benchmark gallery controls:
-   1. Stacks comparisons initially on narrow screens.
-   2. Switches comparisons between columns and rows.
-   3. Opens a full-resolution lightbox on image click (Esc or click to close). */
-
 (function () {
   function ensureLightbox() {
     let box = document.getElementById("fig-lightbox");
@@ -55,8 +50,8 @@
     box.showModal();
   }
 
-  function chooseTheory(pair, grid) {
-    const choices = [...grid.querySelectorAll(".fig-pane[data-choice]")].filter(
+  function chooseTheory(pair) {
+    const choices = [...pair.querySelectorAll(".fig-pane[data-choice]")].filter(
       (pane) => pane.dataset.choice !== "published",
     );
     const slot = choices[0];
@@ -66,7 +61,7 @@
     const select = document.createElement("select");
     select.id = "theory-" + pair.dataset.task;
     select.className = "fig-theory";
-    const source = grid.querySelector('[data-choice="published"]').dataset.label;
+    const source = pair.querySelector('[data-choice="published"]').dataset.label;
     select.setAttribute("aria-label", "Theory for " + source);
     const status = document.createElement("span");
     status.className = "fig-announcement";
@@ -94,7 +89,6 @@
       }
     }
     if (choices.length > 1) {
-      header.classList.add("fig-choice");
       header.replaceChildren(select, ...Array.from(options.values(), (o) => o.method), status);
     }
 
@@ -160,38 +154,7 @@
       });
     });
 
-    const grid = pair.querySelector(".fig-pair-grid");
-    if (!grid || grid.classList.contains("single")) return;
-
-    if (pair.dataset.task) chooseTheory(pair, grid);
-
-    // Stack and Split only rearrange the plots. Both notes stay below the grid.
-    const label = grid.querySelector(".fig-pane-label");
-    if (!label) return;
-    const toolbar = document.createElement("div");
-    toolbar.className = "fig-pair-toolbar";
-    const toggle = document.createElement("button");
-    toggle.type = "button";
-    toggle.className = "fig-layout-btn";
-
-    label.before(toolbar);
-    toolbar.append(label, toggle);
-
-    // Follow the container until the reader chooses a layout.
-    const isStacked = () => getComputedStyle(grid).getPropertyValue("--panes").trim() === "1";
-    function updateLabel() {
-      const stacked = isStacked();
-      toggle.textContent = stacked ? "Split" : "Stack";
-      toggle.title = stacked ? "Split into two columns" : "Stack plots vertically";
-      toggle.setAttribute("aria-label", toggle.title);
-    }
-    const observer = new ResizeObserver(updateLabel);
-    observer.observe(grid);
-    toggle.addEventListener("click", () => {
-      observer.disconnect();
-      grid.dataset.layout = isStacked() ? "split" : "stack";
-      updateLabel();
-    });
+    if (pair.dataset.task) chooseTheory(pair);
   }
 
   function filterPapers() {

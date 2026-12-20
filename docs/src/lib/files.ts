@@ -104,7 +104,16 @@ function auditJson(x: unknown): string {
   );
 }
 
-export function auditDigest({ audit, ...record }: Subject) {
+export function auditDigest({ audit, methods, results: findings, ...rest }: Subject) {
+  // Retain the record format used by existing independent reviews.
+  const content = [...methods, ...findings];
+  const record = { ...rest, content };
+  const first = methods[0];
+  if (first && "name" in first) {
+    const { name, settings, ...setup } = first;
+    Object.assign(record, setup, { method_label: name }, settings && { method: settings });
+    content.shift();
+  }
   const paths = unique(
     Array.from(
       JSON.stringify(record).matchAll(/[\w./+-]+\.(?:csv(?:\.gz)?|json|nc|npy|npz)\b/g),
