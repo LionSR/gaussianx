@@ -874,16 +874,19 @@ def solve_imbalanced_ph_hubbard_fgs(
     mapping the attractive problem $(N_\uparrow, N_\downarrow = V - N_\uparrow, U \le 0)$
     onto the spin-balanced repulsive problem $(\tilde{N}_\uparrow = \tilde{N}_\downarrow = N_\uparrow, \tilde{U} = -U \ge 0)$:
 
-    - `ansatz="fflo"` (default): optimizes a general spin-mixed normal `FermionGaussian`
-      in the repulsive frame via `minimize` (`normal_only=True`,
-      `n_occ = 2 * n_up`), rotates the lowest-energy solution to $\langle\tilde{S}_z\rangle = 0$
-      via `align_spin_sz_zero`, and maps back via `partial_particle_hole_state`.
-      Transverse spin textures in the repulsive frame correspond directly to spatially
-      modulated FFLO singlet pairing $\langle c_{\mathbf{i}\uparrow}^\dagger c_{\mathbf{j}\downarrow}^\dagger \rangle$
-      in the attractive frame.
-    - `ansatz="collinear"`: optimizes a collinear `SpinSlater` (`n_dn = n_up = N_up`)
-      in the repulsive frame via `minimizers.minimize_multistart` with `LBFGS`,
-      corresponding to zero-pairing CDW/SDW stripes in the attractive frame.
+    The two choices of `ansatz` specify the orbital search in the
+    repulsive frame.
+
+    - `"fflo"` allows a general spin-mixed determinant with $2N_\uparrow$
+      particles. The name does not assert finite-momentum pairing.
+    - `"collinear"` minimizes over separate up and down Slater frames
+      with $N_\uparrow$ particles of each spin.
+
+    In both cases `align_spin_sz_zero` rotates the result to
+    $\langle\tilde S_z\rangle=0$ before `partial_particle_hole_state`
+    maps it back. A transverse spin component becomes an anomalous
+    expectation. Even the collinear search can therefore give a nonzero
+    pair amplitude. At $U=0$ the two searches share a free determinant.
     """
     t_val = float(t)
     u_val = float(U)
