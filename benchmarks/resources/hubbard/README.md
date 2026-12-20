@@ -37,6 +37,17 @@ locate separate numerical tables for the plotted series used here.
 This leaves open the possibility of further releases. A later source
 should be compared against the readings at the same parameters.
 
+For [Fig. 7](https://arxiv.org/abs/1005.5284v2) the three energies
+quoted by Hirsch concern $u/t=2,4,8$. The other citation,
+[Giamarchi and Lhuillier](https://journals.aps.org/prb/abstract/10.1103/PhysRevB.43.12943),
+identifies a variational Monte Carlo study at $u/t=10$. The abstract
+does not supply the energy used in Fig. 7. That denominator has not
+been verified from a numerical source. A
+comparison of size ratios
+eliminates the common denominator under an explicit hypothesis. It
+provides no additional reference energy. The independent projection
+data are kept separate from these historical values.
+
 For example, to check the file behind the contours in
 Fig. 20 of Kraus and Cirac, save the [source archive](https://arxiv.org/src/1005.5284v2)
 as `1005.5284v2.tar.gz`. Run the following in the directory containing
@@ -93,10 +104,75 @@ solver call excludes work outside that call and is recorded separately.
 
 ## What made the calculations expensive
 
-- [Kraus and Cirac](https://arxiv.org/abs/1005.5284v2) minimize a Gaussian energy in a trap. The calculation compares 1,764 grid points at four curvatures. Repulsive states in different particle and spin sectors can have different stationary energies. The fixed-number searches and the independent imaginary-time trajectories are therefore separate entries.
-- [Y.-R. Shi et al.](https://arxiv.org/abs/2308.06700v1) compare Gaussian states with matrix product states and Monte Carlo results. The MPS data in the comparison are published references. The cost table retains the time spent on a separate attempt to calculate MPS values with block2, including the 22 tasks cancelled on 19 December at 22:36 UTC. These costs do not enter the estimate for a Gaussian calculation. The Gaussian values and the projector calculations have separate entries. At half filling the particle–hole transformation on one spin relates attractive and repulsive calculations. Some of the same projector runs therefore also enter Figs. 7 and 9 of Kraus and Cirac. Mixed arrays are grouped as a single shared expense. The additional runs confined to the 12 × 12 square are identified separately.
+- [Kraus and Cirac](https://arxiv.org/abs/1005.5284v2) minimize a Gaussian energy in a trap. The calculation compares 1,764 grid points at four curvatures. Repulsive states in different particle and spin sectors can have different stationary energies. The fixed-number searches and the independent imaginary-time trajectories are therefore separate entries. For attractive interactions, interval calculations bound the minimum at 120 choices of potential in Fig. 18 and 30 points on a line selected from Fig. 15. The same 30 states test the pairing map in Fig. 17. A further six potentials bound the sensitivity of the weakest attractive point in the tightest trap. For the four repulsive readings above zero in Fig. 18 the open boundary permits an analytic exclusion of pairing throughout a potential interval. The cost of the exploratory search over orbital supports is included with the tests for repulsion. The final proof uses only small integer matrices and a trial determinant.
+- [Y.-R. Shi et al.](https://arxiv.org/abs/2308.06700v1) compare Gaussian states with matrix product states and Monte Carlo results. The Gaussian calculations used 0.097 core-hours at equal spin populations and 31.751 at unequal populations. A real-space check and exact diagonalization used another 5.759 core-hours. The MPS values come from the published figures. An earlier attempt to compute them used 1,183.412 core-hours, including five quimb trials on the 20-site ring and the block2 runs with 22 tasks cancelled on 19 December at 22:36 UTC. The cost table lists these trials separately and the comparison excludes their results. At half filling the particle–hole transformation on one spin relates attractive and repulsive calculations. Some of the same projector runs therefore also enter Figs. 7 and 9 of Kraus and Cirac. Mixed arrays are grouped as a single shared expense. The additional runs confined to the 12 × 12 square are identified separately.
 - [Rodríguez-Guzmán et al.](https://arxiv.org/abs/1408.2567v1) project nonorthogonal Slater determinants onto spatial and spin symmetries. On the half-filled 10 × 10 square an unrestricted collinear determinant requires 800 spatial images and 26 polar angles for the exact singlet quadrature. A variation of the last determinant in a basis of size $n$ requires $20{,}800n$ pairs of images and their derivatives per energy evaluation. The original task concerned Tables I and II on 4 × 4. The extra applications in Sec. III A have their own entry. The table comparison and further optimizations are deferred. When the remaining 15 tasks were cancelled at 01:04 UTC on 20 December, they held 416 cores. The total allocation for this paper was 4,445 core-hours, including the cancelled jobs and excluding separate software timing tests. The last saved determinants are checkpoints. A calculation that stopped at a checkpoint has no implied convergence guarantee.
 - Timings and software checks include tests of the common code, comparisons with other solvers, and hardware measurements. Only the numerical predictions and the independent reference runs belong to the scientific comparisons.
+
+## Time spent in the solvers
+
+In both timing tables `allocation` refers to [the cost table](allocations.csv)
+and `run` identifies the calculation. The clock measures elapsed seconds.
+The parameters are the linear size `L`, particle count `n` **per spin**,
+and interaction `U` in units of the hopping. For a projector chain, `dim`
+is the spatial dimension, `length` and `dt` give the projection length
+and step in inverse hopping units, and `warmup` and `samples` count discarded
+and retained sweeps. For diagonalization, `dimension` is the number of basis
+states in the selected symmetry sector.
+
+### Auxiliary-field projection
+
+The [timings](projector_timings.csv) link each of the 4,080 saved chains
+to one allocation. Use its columns
+to select a size, filling, coupling, step, projection length or seed.
+The timer starts before the first
+update and stops after the block averages and profiles have been computed.
+It includes compilation on a cache miss. Each chain ran on one core.
+The following sums include all parameter checks and refinements.
+
+| System | Chains | Core-hours in saved chains |
+| --- | ---: | ---: |
+| Two sites | 8 | 0.016 |
+| Four-site ring | 8 | 0.014 |
+| 4 × 4 | 1,004 | 26.096 |
+| 6 × 6 | 980 | 76.780 |
+| 8 × 8 | 1,004 | 178.156 |
+| 10 × 10 | 980 | 545.562 |
+| 12 × 12 | 96 | 75.611 |
+
+The 10 × 10 square accounts for 60% of the 902.235 core-hours in these
+chains. Half filling alone cost 374.068 core-hours on that square.
+The 12 × 12 runs cover a smaller set of parameters, so the two totals
+cannot be used to infer how the cost of a single run grows with size.
+
+The 1,232 allocations in `mc-check`, `projection` and `tail` total
+909.831 core-hours, **including** the solver times above. The difference
+includes startup, output and interrupted work. Of the 38 allocations that
+ran out of memory, 20 saved a total of 56 complete chains before stopping.
+The remaining 18 and a further 66 successful allocations produced no new
+chain. Each saved chain was matched to its log and checked against its
+parameters and trace error. Only complete chains enter the averages.
+
+### Exact diagonalization
+
+The [solver times](square_timings.csv) refer to the 24 eigenstates
+on the periodic 4 × 4 square. Each value is in elapsed seconds on two
+cores. The first call at a filling builds the symmetric basis and sparse
+operators. Later calls in the same process reuse them. The timer includes
+the lowest-eigenvalue solve, residual and double occupancy.
+
+| Particles per spin | Sector dimension | First call in the scan (s) | Additional calls | Sum of additional times (s) |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 13,382 | 81.44 | 9 | 3.11 |
+| 8 | 650,759 | 5,942.02 | 10 | 86.41 |
+
+The scan omitted both fillings at $U/t=-4$ and the four-particle-per-spin
+case at $U/t=-1$, which were already saved. Including these three calls
+gives 4.582 core-hours in the symmetric sectors. The 5.684 core-hours
+in `ed-square` also include process startup and the separate inversion
+check. At half filling the inversion sector alone has 2,593,773 basis
+states. Its largest recorded resident set was 4,172,972 KiB, compared
+with 1,254,824 KiB for the scan with all square symmetries.
 
 ## Recalculate the total
 

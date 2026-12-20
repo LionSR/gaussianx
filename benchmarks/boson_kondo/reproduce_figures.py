@@ -6,7 +6,7 @@ Figs. 2, 3, 5(a) and 1905.09615 Fig. 2 and App. Fig. 1 read the `N_b = 80` CSV t
 
 - `points`: integrate one shard of `trajectory_points()` for a basis (`--n-modes`, `--n-grid`)
   and time-step scale; each trajectory is saved under `--points-dir`.
-- `merge`: write `boson_kondo_extra.npz` from the target basis (default `N_b = 160`, 4,800 grid points,
+- `merge`: write `boson_kondo_extra.nc` from the target basis (default `N_b = 160`, 4,800 grid points,
   the converged basis; the papers used `N_b = 80`), the
   static m -> inf Monte Carlo, `convergence.csv` across all complete bases and `metrics.json`.
 - `plot`: render the 10 PDFs and WebPs from the saved files.
@@ -32,12 +32,12 @@ from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
 from gaussianx import plotting
 from gaussianx.models import boson_kondo as bk
-from gaussianx.experiment import read_rows, write_rows
+from gaussianx.experiment import read_arrays, read_rows, write_arrays, write_rows
 
 OUT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = OUT_DIR.parents[1]
 ASSET_DIR = REPO_ROOT / "docs/assets/benchmarks/ashida_2019_boson_kondo"
-CACHE_PATH = OUT_DIR / "boson_kondo_extra.npz"
+CACHE_PATH = OUT_DIR / "boson_kondo_extra.nc"
 
 INK = plotting.INK
 BLUE = plotting.BLUE
@@ -175,8 +175,13 @@ def run_points(
             data = dict(t=np.asarray(tr.t), mz=np.asarray(tr.mz), drift=np.max(np.abs(np.asarray(tr.S_tot_z) - 1.0)))
             if p["ket"]:
                 data.update(S=np.asarray(tr.S), dmf=np.asarray(float(bk.mean_field_ramsey(bath, p["rho"], tr.t[:2])[1])))
-            np.savez_compressed(path := out / f"{p['name']}.npz", **data)
+            write_arrays(path := out / f"{p['name']}.nc", data, {"t": ("t",), "mz": ("t",), "S": ("t",)})
             print(f"{path}: T={data['t'][-1]:.3f} ms, drift={float(data['drift']):.3g}, {time.perf_counter() - t0:.1f}s", flush=True)
+
+
+def _trajectory_dims(data: dict) -> dict[str, tuple[str, ...]]:
+    """Each trajectory `<name>_mz`, `<name>_S` lies along its own times `<name>_t`; other arrays are scalars."""
+    return {name: (re.sub(r"_(mz|S)$", "_t", name),) for name in data if name.endswith(("_t", "_mz", "_S"))}
 
 
 def _static_mc() -> dict:
@@ -259,7 +264,7 @@ def merge(points_dir: Path, *, n_modes: int, n_grid: int) -> None:
     for d in sorted(points_dir.glob("nb*")):
         nb, grid, dt, lam, lam_fixed, pert = CONFIG_RE.fullmatch(d.name).groups()
         key = (int(nb), int(grid), float(dt), float(lam), float(lam_fixed or 0), float(pert or 0))
-        configs[key] = {n: dict(np.load(d / f"{n}.npz")) for n in names if (d / f"{n}.npz").exists()}
+        configs[key] = {n: read_arrays(d / f"{n}.nc", as_dict=True) for n in names if (d / f"{n}.nc").exists()}
     key = (n_modes, n_grid, 1.0, 1.0, 0.0, 0.0)
     if len(configs.get(key, {})) < len(names):
         raise SystemExit(f"target configuration {key} is incomplete")
@@ -274,7 +279,10 @@ def merge(points_dir: Path, *, n_modes: int, n_grid: int) -> None:
     bases = {f"nb{nb}_grid{grid}": _bath_summary(nb, grid) for nb, grid in sorted({k[:2] for k in configs})}
     mean_field = bases[f"nb{n_modes}_grid{n_grid}"]["mean_field"]
     data |= {f"xxz_{rho:.1e}_dmf": np.asarray(mean_field[f"drop0_{rho:.1e}"]["dmf"]) for rho in XXZ_RHOS}
-    np.savez_compressed(CACHE_PATH, **data, **_static_mc())
+    data |= _static_mc()
+    dims = dict(iso_wf_rhos=("iso_wf_rhos",), iso_hz_vals=("iso_hz_vals",), xxz_hz_vals=("xxz_hz_vals",))
+    dims |= dict(mc_xxz6_om=("mc_xxz6_om",), mc_xxz6_A=("mc_xxz6_om",), mc_xxz6_traces=("mc_xxz6_trace", "mc_xxz6_t"))
+    write_arrays(CACHE_PATH, data, dims | _trajectory_dims(data))
 
     columns = ["n_modes", "n_grid", "dt_scale", "lam_scale", "lam_fixed", "perturb", "point", "omega_khz", "mz_min", "drift"]
     rows = []
@@ -290,17 +298,15 @@ def merge(points_dir: Path, *, n_modes: int, n_grid: int) -> None:
     for k in configs:
         if k[2:] == (1.0, 1.0, 0.0, 0.0) and (k[0] not in base or (len(configs[k]), k[1]) > (len(configs[base[k[0]]]), base[k[0]][1])):
             base[k[0]] = k
-    np.savez_compressed(
-        OUT_DIR / "convergence.npz",
-        **{
-            f"nb{k[0]}_{name}_{field}": configs[k][name][field]
-            for k in sorted(base.values())
-            for name in CONVERGENCE_POINTS
-            if name in configs[k]
-            for field in ("t", "mz", "S")
-            if field in configs[k][name]
-        },
-    )
+    conv = {
+        f"nb{k[0]}_{name}_{field}": configs[k][name][field]
+        for k in sorted(base.values())
+        for name in CONVERGENCE_POINTS
+        if name in configs[k]
+        for field in ("t", "mz", "S")
+        if field in configs[k][name]
+    }
+    write_arrays(OUT_DIR / "convergence.nc", conv, _trajectory_dims(conv))
     metrics = dict(
         n_modes=n_modes, n_grid=n_grid, **bases[f"nb{n_modes}_grid{n_grid}"], bases=bases,
         configurations=[dict(zip(columns[:6], k), **_slopes(s)) for k, s in summary.items()],
@@ -317,7 +323,7 @@ def render_all_1to1():
     rows1 = read_rows(OUT_DIR / "fig1_ramsey.csv")
     rows2 = read_rows(OUT_DIR / "fig2_mobile_vs_static.csv")
     rows3 = read_rows(OUT_DIR / "fig3_scaling.csv")
-    extra = dict(np.load(CACHE_PATH))
+    extra = read_arrays(CACHE_PATH, as_dict=True)
 
     with plotting.style():
         # =====================================================================
@@ -935,15 +941,15 @@ def render_all_1to1():
 
 def render_basis_convergence():
     """Ramsey revivals and spin precession of the same trajectories for every radial basis size."""
-    conv = np.load(OUT_DIR / "convergence.npz")
-    sizes = sorted({int(k.split("_")[0][2:]) for k in conv.files})
+    conv = read_arrays(OUT_DIR / "convergence.nc", as_dict=True)
+    sizes = sorted({int(k.split("_")[0][2:]) for k in conv})
     colors = plt.cm.viridis(np.linspace(0.0, 0.9, len(sizes)))
     with plotting.style():
         fig, axes = plt.subplots(3, 1, figsize=(7.0, 8.4), layout="constrained")
         panels = [(axes[0], "xxz_6.0e+11", "S"), (axes[1], "xxz_1.2e+12", "mz"), (axes[2], "iso_wf_2", "mz")]
         for nb, col in zip(sizes, colors):
             for ax, name, field in panels:
-                if f"nb{nb}_{name}_t" in conv.files:
+                if f"nb{nb}_{name}_t" in conv:
                     y = conv[f"nb{nb}_{name}_{field}"]
                     ax.plot(conv[f"nb{nb}_{name}_t"], np.abs(y) if field == "S" else y, color=col, lw=0.9, label=rf"$N_b = {nb}$")
         axes[0].set_yscale("log")

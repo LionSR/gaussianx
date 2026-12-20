@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import msgspec
 import numpy as np
+import pytest
 from benchmark_audit import audit_digest, resolve_audit
 from benchmark_data import (
     check_tags,
@@ -28,6 +29,7 @@ from benchmark_data import (
     notes,
     observations,
     paper_badges,
+    public_page,
     read,
     row_anchor,
     rows,
@@ -86,7 +88,7 @@ class BenchmarkPagesTest(unittest.TestCase):
                 if question:
                     note["question"] = {}
                 check_page({"path": "example.md", "notes": [note], "content": []})
-                self.assertEqual(visible_tags(note, "note"), expected)
+                assert visible_tags(note, "note") == expected
 
     def test_scores_and_titles(self):
         def check(*items):
@@ -116,16 +118,16 @@ class BenchmarkPagesTest(unittest.TestCase):
             [True],
             "s1",
         ):
-            with self.subTest(tags=tags), self.assertRaises(ValueError):
+            with self.subTest(tags=tags), pytest.raises(ValueError):
                 check({"tags": tags})
         for field in ("severity", "confidence", "status"):
-            with self.subTest(field=field), self.assertRaises(ValueError):
+            with self.subTest(field=field), pytest.raises(ValueError):
                 check({field: 2})
-        with self.assertRaisesRegex(ValueError, "duplicate anchor"):
+        with pytest.raises(ValueError, match="duplicate anchor"):
             check({}, {"note": "Peak widths!"})
-        with self.assertRaisesRegex(ValueError, "invalid reference"):
+        with pytest.raises(ValueError, match="invalid reference"):
             check({"refs": ["fig5"]})
-        with self.assertRaisesRegex(ValueError, "page notes"):
+        with pytest.raises(ValueError, match="page notes"):
             check_page({"path": "duplicate.md", "content": [{"figure": {"notes": []}}]})
 
     def test_open_notes_have_one_destination(self):
@@ -136,15 +138,13 @@ class BenchmarkPagesTest(unittest.TestCase):
             .split("## Open questions", 1)[1]
             .split("\n## ", 1)[0]
         )
-        self.assertEqual(len(questions), text.count('class="queue-task"'))
+        assert len(questions) == text.count('class="queue-task"')
         for page in pages.values():
             for note in notes(page):
                 url = f"{page['path']}#{anchor(note)}"
-                self.assertEqual(
-                    text.count(f"]({url})"),
-                    int("question" in note and not resolved(note["question"])),
-                    url,
-                )
+                assert text.count(f"[Current comparison]({url})") == \
+                    int("question" in note and not resolved(note["question"])), \
+                    url
 
     def test_paper_sections_nest_under_one_title(self):
         for page in catalog().values():
@@ -153,10 +153,10 @@ class BenchmarkPagesTest(unittest.TestCase):
                     page, "https://example.org/", "https://example.org/repo"
                 )
                 headings = re.findall(r"^(#+) ", text, flags=re.MULTILINE)
-                self.assertEqual(headings.count("#"), 1)
-                self.assertEqual(headings[0], "#")
+                assert headings.count("#") == 1
+                assert headings[0] == "#"
                 for parent, child in pairwise(headings):
-                    self.assertLessEqual(len(child), len(parent) + 1)
+                    assert len(child) <= len(parent) + 1
 
     def test_versioned_sources_and_pdf_fallback(self):
         page = {
@@ -166,15 +166,13 @@ class BenchmarkPagesTest(unittest.TestCase):
                 {"arxiv": "2103.05530v1", "references": {"tablei": "page=22"}},
             ],
         }
-        self.assertEqual(
-            sources(page),
+        assert sources(page) == \
             {
                 "eq13": "https://arxiv.org/html/2404.14148v1#S2.E13",
                 "tablei": "https://arxiv.org/pdf/2103.05530v1#page=22",
-            },
-        )
+            }
         page["papers"][1]["references"]["eq13"] = "page=4"
-        with self.assertRaisesRegex(ValueError, "duplicate reference"):
+        with pytest.raises(ValueError, match="duplicate reference"):
             sources(page)
 
     def test_comparisons_follow_the_papers(self):
@@ -184,17 +182,13 @@ class BenchmarkPagesTest(unittest.TestCase):
             figure = block.get("figure", {})
             if "paper" in figure and "calculation" in figure:
                 refs.append(figure["paper"]["ref"])
-        self.assertEqual(
-            refs,
-            ["0904-fig3", "1308-fig2", "1308-fig3"]
-            + [f"1405-fig{i}" for i in (2, 3, 4, 5, 7, 8, 9, 10, 12, 12, 12, 13)],
-        )
+        assert refs == \
+            ["0904-fig3", "1308-fig2", "1308-fig3"] \
+            + [f"1405-fig{i}" for i in (2, 3, 4, 5, 7, 8, 9, 10, 12, 12, 12, 13)]
         text = paper_page(page, "https://example.org/", "https://example.org/repo")
-        self.assertIn("### Fig. 4 · Phase diagram { #wahl-2014-fig-4 }", text)
-        self.assertIn("#### Top · Boundary spectrum { #wahl-2014-fig-12-top }", text)
-        self.assertIn(
-            '<a id="fig-1-critical-correlations-and-the-gapped-crossover">', text
-        )
+        assert "### Fig. 4 · Phase diagram { #wahl-2014-fig-4 }" in text
+        assert "#### Top · Boundary spectrum { #wahl-2014-fig-12-top }" in text
+        assert '<a id="fig-1-critical-correlations-and-the-gapped-crossover">' in text
 
     def test_a_schematic_has_no_calculation_and_a_check_has_no_paper(self):
         page = catalog()["dispersion"]
@@ -202,13 +196,13 @@ class BenchmarkPagesTest(unittest.TestCase):
         blocks = text.split('<div class="fig-pair"')[1:]
         figures = [entry["figure"] for entry in page["content"] if "figure" in entry]
         kinds = [("paper" in fig, "calculation" in fig) for fig in figures]
-        self.assertEqual(set(kinds), {(True, False), (False, True), (True, True)})
+        assert set(kinds) == {(True, False), (False, True), (True, True)}
         for (paper, calculation), block in zip(kinds, blocks, strict=True):
-            self.assertEqual("fig-paper" in block, paper)
-            self.assertEqual("fig-calculation" in block, paper and calculation)
-            self.assertEqual("fig-pair-caption" in block, calculation and not paper)
-            self.assertEqual("fig-pair-grid single" in block, paper != calculation)
-        with self.assertRaisesRegex(ValueError, "single paper image"):
+            assert ("fig-paper" in block) == paper
+            assert ("fig-calculation" in block) == (paper and calculation)
+            assert ("fig-pair-caption" in block) == (calculation and not paper)
+            assert ("fig-pair-grid single" in block) == (paper != calculation)
+        with pytest.raises(ValueError, match="single paper image"):
             check_page(
                 {
                     "path": "example.md",
@@ -225,7 +219,7 @@ class BenchmarkPagesTest(unittest.TestCase):
                         url = page["urls"][paper["ref"]]
                         arxiv = re.search(r"arXiv:(\d{4}\.\d{4,5})", paper["source"])
                         if arxiv:
-                            self.assertIn(f"/{arxiv[1]}v", url)
+                            assert f"/{arxiv[1]}v" in url
 
     def test_units_links_use_the_verified_equation_groups(self):
         # The PDF's A17 is displayed as 46 in HTML. Its first row contains the term.
@@ -236,10 +230,8 @@ class BenchmarkPagesTest(unittest.TestCase):
             ("13", "eq13", "S2.E13"),
             ("A17", "eqa17", "A1.EGx34"),
         ):
-            self.assertIn(f"[({label})][{key}]", html)
-            self.assertIn(
-                f"[{key}]: https://arxiv.org/html/2404.14148v1#{target}", html
-            )
+            assert f"[({label})][{key}]" in html
+            assert f"[{key}]: https://arxiv.org/html/2404.14148v1#{target}" in html
 
     def test_duplicate_keys_cannot_silently_replace_a_source(self):
         with TemporaryDirectory() as directory:
@@ -247,13 +239,13 @@ class BenchmarkPagesTest(unittest.TestCase):
             path.write_text(
                 "references:\n  eq13: S2.E13\n  eq13: S2.E14\n", encoding="utf-8"
             )
-            with self.assertRaisesRegex(ValueError, "duplicate key"):
+            with pytest.raises(ValueError, match="duplicate key"):
                 read(path)
 
     def test_comparison_table_shares_the_paper_links(self):
         url = catalog()["spins"]["urls"]["2204-eq21"]
-        self.assertIn(f"[spins.2204-eq21]: {url}", comparisons(site=True))
-        with self.assertRaisesRegex(ValueError, "missing arXiv reference"):
+        assert f"[spins.2204-eq21]: {url}" in comparisons(site=True)
+        with pytest.raises(ValueError, match="missing arXiv reference"):
             link_sources("[Eq. (99)][missing]", {}, "example.yml")
 
     def test_comparison_table_links_to_files_directories_and_local_panels(self):
@@ -262,9 +254,9 @@ class BenchmarkPagesTest(unittest.TestCase):
         guide = _rewrite_links(
             comparisons(site=True), "benchmarks/README.md", "benchmarks/table.md"
         )
-        self.assertIn("/tree/main/benchmarks/impurity/quench)", guide)
-        self.assertIn("/blob/main/benchmarks/impurity/quench.py)", guide)
-        self.assertIn("(gaussian_tn/kraus_wahl_gfpeps.md#wahl-2014-fig-4)", guide)
+        assert "/tree/main/benchmarks/impurity/quench)" in guide
+        assert "/blob/main/benchmarks/impurity/quench.py)" in guide
+        assert "(gaussian_tn/kraus_wahl_gfpeps.md#wahl-2014-fig-4)" in guide
 
 
 class CatalogueTest(unittest.TestCase):
@@ -301,7 +293,7 @@ class CatalogueTest(unittest.TestCase):
             change(page)
             with (
                 self.subTest(change=change),
-                self.assertRaisesRegex(ValueError, "dicke.yml"),
+                pytest.raises(ValueError, match="dicke.yml"),
             ):
                 validate_subject(page, "dicke.yml")
 
@@ -310,13 +302,13 @@ class CatalogueTest(unittest.TestCase):
         note = page["notes"][0]
         original = anchor(note)
         note["note"] = "Reworded title"
-        self.assertEqual(anchor(note), original)
+        assert anchor(note) == original
         row = next(row for row in rows(page) if not targets(row))
         existing = row_anchor(row)
         next(block["ledger"] for block in page["content"] if "ledger" in block)[
             "rows"
         ].reverse()
-        self.assertEqual(row_anchor(row), existing)
+        assert row_anchor(row) == existing
         page = deepcopy(self.pages["hubbard"])
         before = positions(page)["1005-tablei"]
         extra = {
@@ -327,7 +319,7 @@ class CatalogueTest(unittest.TestCase):
         }
         page["content"].insert(before, {"table": extra})
         check_page(page)
-        self.assertEqual(positions(page)["1005-tablei"], before + 1)
+        assert positions(page)["1005-tablei"] == before + 1
 
     def test_reserved_names_and_invalid_table_rows(self):
         for change in (
@@ -344,25 +336,23 @@ class CatalogueTest(unittest.TestCase):
             change(
                 page["notes"][0], table, next(r for r in rows(page) if not targets(r))
             )
-            with self.subTest(change=change), self.assertRaises(ValueError):
+            with self.subTest(change=change), pytest.raises(ValueError):
                 check_page(page)
 
     def test_extended_data_figure_labels(self):
-        self.assertEqual(target_label("2502-figed6(g,h)"), "Extended Data Fig. 6(g,h)")
-        self.assertEqual(target_label("figed12"), "Extended Data Fig. 12")
-        self.assertEqual(target_label("figs6"), "Fig. S6")
+        assert target_label("2502-figed6(g,h)") == "Extended Data Fig. 6(g,h)"
+        assert target_label("figed12") == "Extended Data Fig. 12"
+        assert target_label("figs6") == "Fig. S6"
 
     def test_panels_match_individually_and_in_groups(self):
         page = self.pages["thermal-pairing"]
         for label in ("fig1", "fig1(a,b)", "fig1(a-b)", "fig1(a–b)"):
-            self.assertEqual(
-                [targets(row) for row in matching_rows(page, [label])],
-                [["fig1(a)"], ["fig1(b)"]],
-            )
-        self.assertEqual(len(matching_rows(page, ["fig1(b)"])), 1)
-        self.assertEqual(matching_rows(page, ["fig1(c)"]), [])
+            assert [targets(row) for row in matching_rows(page, [label])] == \
+                [["fig1(a)"], ["fig1(b)"]]
+        assert len(matching_rows(page, ["fig1(b)"])) == 1
+        assert matching_rows(page, ["fig1(c)"]) == []
         for bad in ("fig1(a,a)", "fig1(b-a)", "fig1(,a)"):
-            with self.assertRaises(ValueError):
+            with pytest.raises(ValueError):
                 matching_rows(page, [bad])
 
     def test_grouped_panel_links_reach_the_correct_plots(self):
@@ -370,48 +360,45 @@ class CatalogueTest(unittest.TestCase):
         note = page["notes"][0]
         note["refs"] = ["fig3(c–d)"]
         view = layout(page)
-        self.assertEqual(view["links"]["fig3(c–d)"]["url"], "#comparison-fig3-c")
+        assert view["links"]["fig3(c–d)"]["url"] == "#comparison-fig3-c"
         note["refs"] = ["fig3(b,c)"]
         view = layout(page)
         second = next(b for b in view["blocks"] if "comparison-fig3-c" in b["ids"])
-        self.assertIn(note["id"], [item["entry"]["id"] for item in second["related"]])
+        assert note["id"] in [item["entry"]["id"] for item in second["related"]]
 
     def test_each_relationship_has_two_directions_and_one_visible_link(self):
         keys = {(r["system"], r["id"]): r for r in self.data["records"]}
-        self.assertEqual(len(keys), len(self.data["records"]))
+        assert len(keys) == len(self.data["records"])
         for (system, key), record in keys.items():
             if record["kind"] == "comparison":
                 for finding in record["findings"]:
-                    self.assertIn(key, keys[system, finding]["comparisons"])
+                    assert key in keys[system, finding]["comparisons"]
                 for table in record["tables"]:
-                    self.assertIn(table, self.data["tables"][system])
+                    assert table in self.data["tables"][system]
             if record["kind"] == "note":
                 for row in record["comparisons"]:
-                    self.assertIn(key, keys[system, row]["findings"])
+                    assert key in keys[system, row]["findings"]
         for system, page in self.pages.items():
             text = paper_page(
                 page, "https://example.org/", "https://example.org/repo", self.tasks
             )
-            self.assertNotIn("Compare values", text)
+            assert "Compare values" not in text
             for row in rows(page):
                 anchor = row_anchor(row)
                 line = next(
                     line for line in text.splitlines() if f'id="{anchor}"' in line
                 )
                 with self.subTest(system=system, anchor=anchor):
-                    self.assertCountEqual(
-                        re.findall(r'class="finding-link" href="#([^"]+)"', line),
-                        keys[system, anchor]["findings"],
-                    )
+                    assert sorted(
+                        re.findall(r'class="finding-link" href="#([^"]+)"', line)
+                    ) == sorted(keys[system, anchor]["findings"])
 
     def test_performance_is_searchable_and_independent_of_review(self):
         view = explorer(self.data)
-        self.assertTrue(any("0.54234375" in item["search"] for item in view["records"]))
+        assert any("0.54234375" in item["search"] for item in view["records"])
         tables = [r for r in view["records"] if r["kind"] == "table"]
-        self.assertEqual(len(tables), sum(map(len, self.data["tables"].values())))
-        self.assertTrue(
-            any(r["system"] == "gauge" and "-64.255949" in r["search"] for r in tables)
-        )
+        assert len(tables) == sum(map(len, self.data["tables"].values()))
+        assert any(r["system"] == "gauge" and "-64.255949" in r["search"] for r in tables)
         # A standalone table can be indexed without a paper target.
         standalone = {
             (system, key)
@@ -419,9 +406,9 @@ class CatalogueTest(unittest.TestCase):
             for key, table in group.items()
             if not targets(table)
         }
-        self.assertTrue(standalone)
-        self.assertCountEqual(
-            standalone, [(r["system"], r["id"]) for r in tables if not r["targets"]]
+        assert standalone
+        assert sorted(standalone) == sorted(
+            (r["system"], r["id"]) for r in tables if not r["targets"]
         )
         page = deepcopy(self.pages["bose-hubbard"])
         [record] = [
@@ -429,10 +416,10 @@ class CatalogueTest(unittest.TestCase):
             for r in view["records"]
             if r["system"] == "bose-hubbard" and r["id"] == "note-dispersion-size"
         ]
-        self.assertIn("68,921", record["search"])
-        self.assertEqual(record["fields"]["performance"], ["problem-size"])
-        self.assertEqual(record["sources"][0]["measurement"], "dispersion-sites")
-        self.assertFalse(visible_tags(coverage(page)["fig2"], "performance"))
+        assert "68,921" in record["search"]
+        assert record["fields"]["performance"] == ["problem-size"]
+        assert record["sources"][0]["measurement"] == "dispersion-sites"
+        assert not visible_tags(coverage(page)["fig2"], "performance")
         note = next(n for n in notes(page) if n["id"] == record["id"])
         for tags in (
             ["runtime", "algorithm"],
@@ -441,13 +428,13 @@ class CatalogueTest(unittest.TestCase):
             ["saved-output"],
         ):
             note["tags"] = tags
-            with self.assertRaisesRegex(ValueError, "performance"):
+            with pytest.raises(ValueError, match="performance"):
                 check_page(page)
         note["tags"] = ["problem-size", "saved-output"]
         note["sources"] = [
             {"file": "benchmarks/bose_hubbard/dispersion_and_spectra.py"}
         ]
-        with self.assertRaisesRegex(ValueError, "saved measurement"):
+        with pytest.raises(ValueError, match="saved measurement"):
             check_page(page)
 
     def test_timing_and_memory_share_a_file_but_require_distinct_metrics(self):
@@ -456,25 +443,23 @@ class CatalogueTest(unittest.TestCase):
             r for r in self.data["records"] if r["id"] == "note-dipolar-profile"
         )
         for value in ("0.04517 s", "0.9621 s", "1.366 GiB", "5.72 GiB"):
-            self.assertIn(value, profile["evidence"])
-        self.assertEqual(sum("measurement" in s for s in profile["sources"]), 4)
+            assert value in profile["evidence"]
+        assert sum("measurement" in s for s in profile["sources"]) == 4
         text = paper_page(
             page, "https://example.org/", "https://example.org/repo", self.tasks
         )
-        self.assertEqual(
-            text.count(
+        assert text.count(
                 'href="https://example.org/repo/blob/main/benchmarks/ions/profile.csv"'
-            ),
-            1,
-        )
-        self.assertIn('profile.py#L28-L75">profile.py, lines 28–75</a>', text)
+            ) == \
+            1
+        assert 'profile.py#L28-L75">profile.py, lines 28–75</a>' in text
         finding = next(n for n in notes(page) if n["id"] == profile["id"])
         finding["sources"] = [{"measurement": "gradient-48"}]
-        with self.assertRaisesRegex(ValueError, "saved measurement.*memory"):
+        with pytest.raises(ValueError, match="saved measurement.*memory"):
             check_page(page)
         finding["tags"] = ["runtime", "saved-output"]
         finding["limits"] = [page["measurements"]["gradient-48"]]
-        with self.assertRaisesRegex(ValueError, "invalid comparison limit"):
+        with pytest.raises(ValueError, match="invalid comparison limit"):
             check_page(page)
 
     def test_measurement_selector_must_identify_exactly_one_row(self):
@@ -482,20 +467,18 @@ class CatalogueTest(unittest.TestCase):
             root = Path(directory)
             (root / "values.csv").write_text("n,q,x\n8,0,1\n8,1,1\n")
             source = {"file": "values.csv", "field": "x", "where": {"n": 8, "q": 0}}
-            self.assertEqual(scalar(source, root), 1)
+            assert scalar(source, root) == 1
             for where in ({"n": 8}, {"q": 2}, {"missing": "1"}, {}, {"n": True}):
-                with self.subTest(where=where), self.assertRaises(ValueError):
+                with self.subTest(where=where), pytest.raises(ValueError):
                     scalar(dict(source, where=where), root)
 
     def test_difference_types_are_shared_and_values_stay_on_records(self):
         view = explorer(self.data)
         filters = {field["name"]: dict(field["options"]) for field in view["filters"]}
-        self.assertNotIn("limits", filters)
-        self.assertNotIn("metric", filters)
-        self.assertLessEqual(
-            filters["reason"].keys(), tag_config()["groups"]["reason"]["tags"].keys()
-        )
-        self.assertNotIn("8 vs 16 sites", filters["reason"].values())
+        assert "limits" not in filters
+        assert "metric" not in filters
+        assert filters["reason"].keys() <= tag_config()["groups"]["reason"]["tags"].keys()
+        assert "8 vs 16 sites" not in filters["reason"].values()
         row = next(
             r
             for r in view["records"]
@@ -503,12 +486,12 @@ class CatalogueTest(unittest.TestCase):
             and r["kind"] == "comparison"
             and "1910-fig2" in r["targets"]
         )
-        self.assertIn("size", row["fields"]["reason"])
-        self.assertIn("partial", row["fields"]["coverage"])
-        self.assertEqual(limit_label(row["limits"][0]), "8 vs 16 sites")
+        assert "size" in row["fields"]["reason"]
+        assert "partial" in row["fields"]["coverage"]
+        assert limit_label(row["limits"][0]) == "8 vs 16 sites"
         for item in view["records"]:
             for name, values in item["fields"].items():
-                self.assertLessEqual(set(values), filters[name].keys())
+                assert set(values) <= filters[name].keys()
 
     def test_each_task_has_one_index_entry_and_links_from_its_comparisons(self):
         records = self.data["records"]
@@ -518,21 +501,19 @@ class CatalogueTest(unittest.TestCase):
             if entry["kind"] != "comparison"
             for key in entry.get("tasks", [])
         ]
-        self.assertCountEqual(ids, list(self.tasks))
+        assert sorted(ids) == sorted(self.tasks)
         for key, task in self.tasks.items():
             with self.subTest(task=key):
                 page = self.pages[task["page"]]
                 links = linked_tasks(page, self.tasks)
-                self.assertTrue(any(key in tasks for tasks in links.values()))
-                self.assertTrue(
-                    any(
+                assert any(key in tasks for tasks in links.values())
+                assert any(
                         key in r.get("tasks", [])
                         for r in records
                         if r["kind"] == "comparison"
                     )
-                )
                 for source in task["sources"].values():
-                    self.assertIn(source["url"], page["urls"].values())
+                    assert source["url"] in page["urls"].values()
 
     def test_notes_and_individual_parts_follow_their_targets(self):
         for page in self.pages.values():
@@ -540,20 +521,20 @@ class CatalogueTest(unittest.TestCase):
             for note in notes(page):
                 for entry in observations(note):
                     with self.subTest(note=entry["id"]):
-                        self.assertTrue(set(targets(entry)) <= rendered["links"].keys())
+                        assert set(targets(entry)) <= rendered["links"].keys()
                         matches = [
                             r
                             for r in self.data["records"]
                             if r["system"] == page["illustration"]
                             and r["url"].endswith("#" + entry["id"])
                         ]
-                        self.assertEqual(len(matches), 1)
-                        self.assertEqual(matches[0]["targets"], targets(entry))
+                        assert len(matches) == 1
+                        assert matches[0]["targets"] == targets(entry)
         dicke = layout(self.pages["dicke"])
         fig2 = next(b for b in dicke["blocks"] if "comparison-fig2" in b["ids"])
         photon = next(n for n in fig2["attached"] if "fig2(b)" in targets(n))
-        self.assertEqual(visible_tags(photon, "scores"), ["s3", "c5"])
-        self.assertIn("eqa2", targets(photon))
+        assert visible_tags(photon, "scores") == ["s3", "c5"]
+        assert "eqa2" in targets(photon)
         windt = layout(self.pages["purification"])
         for ref in ("tableiv", "tablev", "tablevi"):
             block = next(
@@ -566,24 +547,20 @@ class CatalogueTest(unittest.TestCase):
                 )
             )
             attached = block["attached"] + [link["entry"] for link in block["related"]]
-            self.assertTrue(
-                any(
+            assert any(
                     ref in targets(n) and visible_tags(n, "scores") == ["s4", "c4"]
                     for n in attached
                 )
-            )
-        self.assertTrue(
-            windt["links"]["tableiv"]["url"].startswith("https://arxiv.org/")
-        )
+        assert windt["links"]["tableiv"]["url"].startswith("https://arxiv.org/")
 
     def test_paper_assessments_are_reviewed_separately(self):
         page = deepcopy(self.pages["dicke"])
-        self.assertEqual(coverage_counts(self.pages).total, len(self.data["papers"]))
+        assert coverage_counts(self.pages).total == len(self.data["papers"])
         page["papers"][0]["tags"] = ["full"]
-        with self.assertRaisesRegex(ValueError, "conflicts"):
+        with pytest.raises(ValueError, match="conflicts"):
             coverage_counts({"dicke": page})
         page["papers"][0]["tags"] = []
-        with self.assertRaisesRegex(ValueError, "reviewed"):
+        with pytest.raises(ValueError, match="reviewed"):
             check_page(page)
 
     def test_reference_provenance_is_independent_of_coverage(self):
@@ -593,10 +570,10 @@ class CatalogueTest(unittest.TestCase):
             page["papers"][0]["tags"] = [assessment]
             row["tags"] = ["matched", "published"]
             check_page(page)
-            self.assertEqual(coverage_counts({"test": page}).by_tag[assessment], 1)
-            self.assertEqual(visible_tags(row, "ledger"), ["matched", "published"])
+            assert coverage_counts({"test": page}).by_tag[assessment] == 1
+            assert visible_tags(row, "ledger") == ["matched", "published"]
             row["tags"] = ["partial", "published"]
-            with self.assertRaisesRegex(ValueError, "conflicts"):
+            with pytest.raises(ValueError, match="conflicts"):
                 coverage_counts({"test": page})
 
     def test_complete_match_requires_comparisons_at_the_stated_settings(self):
@@ -604,17 +581,17 @@ class CatalogueTest(unittest.TestCase):
         row = next(r for r in rows(page) if r.get("refs"))
         for tags in (["compared", "published"], ["reference"], ["theory"]):
             row["tags"] = tags
-            with self.assertRaises(ValueError):
+            with pytest.raises(ValueError):
                 coverage_counts({"test": page})
         row["tags"] = ["matched", "published"]
         row["refs"] = [row["refs"][0] + "(a)"]
-        self.assertEqual(coverage_counts({"test": page}).by_tag["full"], 1)
+        assert coverage_counts({"test": page}).by_tag["full"] == 1
         row["tags"] = ["reference", "published"]
-        with self.assertRaisesRegex(ValueError, "beside a calculation"):
+        with pytest.raises(ValueError, match="beside a calculation"):
             check_tags(row, "row", "test")
         row["tags"] = ["matched"]
         page["content"].append({"ledger": {"rows": [{"tags": ["partial"]}]}})
-        with self.assertRaisesRegex(ValueError, "conflicts"):
+        with pytest.raises(ValueError, match="conflicts"):
             coverage_counts({"test": page})
 
     def test_a_panel_cannot_classify_another_paper(self):
@@ -642,10 +619,10 @@ class CatalogueTest(unittest.TestCase):
                 }
             ],
         }
-        self.assertEqual(paper_badges(page), [])
-        self.assertEqual(coverage_counts({"test": page}).by_tag["calculated"], 1)
+        assert paper_badges(page) == []
+        assert coverage_counts({"test": page}).by_tag["calculated"] == 1
         page["papers"][1]["tags"] = ["partial"]
-        self.assertEqual(paper_badges(page), ["partial"])
+        assert paper_badges(page) == ["partial"]
 
     def test_bad_ledger_declarations_cannot_be_silently_rendered(self):
         for changes in (
@@ -659,7 +636,7 @@ class CatalogueTest(unittest.TestCase):
             page = deepcopy(self.pages["charge-order"])
             row = coverage(page)["1910-fig2"]
             row.update(changes)
-            with self.subTest(changes=changes), self.assertRaises(ValueError):
+            with self.subTest(changes=changes), pytest.raises(ValueError):
                 check_page(page)
 
     def test_artifacts_must_give_one_unambiguous_value(self):
@@ -688,7 +665,7 @@ class CatalogueTest(unittest.TestCase):
                 *({"file": name, "field": "L"} for name in ("times.npz", "times.nc")),
             ):
                 with self.subTest(source=spec):
-                    self.assertEqual(scalar(spec, root), 8)
+                    assert scalar(spec, root) == 8
             for spec in (
                 {"file": "../other.json", "field": "x"},
                 {"file": "table.csv", "field": "x"},
@@ -707,7 +684,7 @@ class CatalogueTest(unittest.TestCase):
                     )
                 ),
             ):
-                with self.subTest(source=spec), self.assertRaises(ValueError):
+                with self.subTest(source=spec), pytest.raises(ValueError):
                     scalar(spec, root)
 
 
@@ -729,9 +706,9 @@ class AuditTest(unittest.TestCase):
         work = queue(pages)["tasks"]
         audited = dict(pages, gauge=dict(pages["gauge"], audit=base["audit"]))
         data = explore_data(audited, work)
-        self.assertEqual(data["audits"]["gauge"]["state"], "findings")
-        self.assertNotIn("digest", data["audits"]["gauge"])
-        self.assertEqual(data["records"], explore_data(pages, work)["records"])
+        assert data["audits"]["gauge"]["state"] == "findings"
+        assert "digest" not in data["audits"]["gauge"]
+        assert data["records"] == explore_data(pages, work)["records"]
 
     def test_claims_and_cited_data_outdate_an_audit_but_code_does_not(self):
         root = Path(self.enterContext(TemporaryDirectory()))
@@ -740,7 +717,7 @@ class AuditTest(unittest.TestCase):
         base = "https://example.org/blob/main/benchmarks/"
         record = {"result": f"Gap 0.12 in [data]({base}gap.csv), [code]({base}run.py)"}
         resolve_audit(record, root)
-        self.assertNotIn("audit", record)
+        assert "audit" not in record
         audit = {
             "date": "2026-12-19",
             "by": "A. Reader",
@@ -754,12 +731,12 @@ class AuditTest(unittest.TestCase):
             resolve_audit(page, root)
             return page["audit"]["state"]
 
-        self.assertEqual(state(), "findings")
+        assert state() == "findings"
         (root / "run.py").write_text("N = 10\n")
-        self.assertEqual(state(), "findings")
-        self.assertEqual(state(result=record["result"] + "."), "changed")
+        assert state() == "findings"
+        assert state(result=record["result"] + ".") == "changed"
         (root / "gap.csv").write_text("N,gap\n8,0.13\n")
-        self.assertEqual(state(), "changed")
+        assert state() == "changed"
 
     def test_compressed_table_has_its_own_audit_digest(self):
         root = Path(self.enterContext(TemporaryDirectory()))
@@ -768,9 +745,9 @@ class AuditTest(unittest.TestCase):
         record = {"result": "[Evidence](benchmarks/data.csv.gz)"}
         digest = audit_digest(record, root)
         (root / "data.csv").write_text("Different table")
-        self.assertEqual(audit_digest(record, root), digest)
+        assert audit_digest(record, root) == digest
         path.write_bytes(b"second")
-        self.assertNotEqual(audit_digest(record, root), digest)
+        assert audit_digest(record, root) != digest
 
 
 class NewPaperTest(unittest.TestCase):
@@ -787,7 +764,7 @@ class NewPaperTest(unittest.TestCase):
             ("arxiv: 2404.14148v1\n", "arxiv: 2404.99999v1\n"),
             ("label: Cavity Kondo effect\norder: 180\n", "label: New paper\n"),
         ):
-            self.assertEqual(record.count(old), 1)
+            assert record.count(old) == 1
             record = record.replace(old, new)
         with TemporaryDirectory() as root:
             data = Path(root) / "benchmarks"
@@ -808,25 +785,23 @@ class NewPaperTest(unittest.TestCase):
                 counts = coverage_counts(pages)
 
         # A record without `order` follows the existing ones.
-        self.assertEqual(list(pages), [*before, "new-paper"])
-        self.assertEqual(
-            sidebar[list(read(DATA / "index.yml")["groups"]).index("impurities")][
+        assert list(pages) == [*before, "new-paper"]
+        assert sidebar[list(read(DATA / "index.yml")["groups"]).index("impurities")][
                 "Spin impurities"
-            ][-2:],
+            ][-2:] == \
             [
                 {
                     "Cavity Kondo effect": "benchmarks/impurities/mochida_2024_cavity_kondo.md"
                 },
                 {"New paper": "benchmarks/impurities/new_2099_paper.md"},
-            ],
-        )
-        self.assertIn("**New paper**", index)
-        self.assertIn("](impurities/new_2099_paper.md)", index)
-        self.assertEqual(counts.total, total + 1)
-        self.assertIn(f"**{total + 1} papers**", index)
+            ]
+        assert "**New paper**" in index
+        assert "](impurities/new_2099_paper.md)" in index
+        assert counts.total == total + 1
+        assert f"**{total + 1} papers**" in index
         # Its rows join the section named by `comparison.section`.
-        self.assertEqual(table.count("| Cavity-enhanced Kondo (`2404.14148`) |"), 2)
-        self.assertEqual(table.count("\n## "), comparisons(site=True).count("\n## "))
+        assert table.count("| Cavity-enhanced Kondo (`2404.14148`) |") == 2
+        assert table.count("\n## ") == comparisons(site=True).count("\n## ")
 
 
 class QueueTest(unittest.TestCase):
@@ -890,16 +865,16 @@ class QueueTest(unittest.TestCase):
         for sites in (20, 40):
             self.page["measurements"]["chain"]["local"] = sites
             task = self.tasks()["chain-gap"]
-            self.assertEqual(task["baseline"]["sites"], sites)
-            self.assertEqual(task["target"]["sites"], 100)
-            self.assertIn("size", task["tags"])
-            self.assertEqual(limit_label(row["limits"][0]), f"{sites} vs 120 sites")
+            assert task["baseline"]["sites"] == sites
+            assert task["target"]["sites"] == 100
+            assert "size" in task["tags"]
+            assert limit_label(row["limits"][0]) == f"{sites} vs 120 sites"
             [entry, _] = explore_data({"chain": self.page}, {"chain-gap": task})[
                 "records"
             ]
-            self.assertEqual(entry["limits"][0]["local"], sites)
+            assert entry["limits"][0]["local"] == sites
         self.run["baseline"]["sites"]["measurement"] = "unknown"
-        with self.assertRaisesRegex(ValueError, "unknown measurement"):
+        with pytest.raises(ValueError, match="unknown measurement"):
             self.tasks()
 
     def test_completed_run_does_not_change_the_original_comparison(self):
@@ -907,14 +882,14 @@ class QueueTest(unittest.TestCase):
         self.page["papers"][0]["tags"] = ["partial"]
         self.page["content"].append({"ledger": {"rows": [row]}})
         check_page(self.page)
-        self.assertEqual(row["item"], "Fig. 2")
-        self.assertIn("partial", self.tasks()["chain-gap"]["tags"])
+        assert row["item"] == "Fig. 2"
+        assert "partial" in self.tasks()["chain-gap"]["tags"]
         self.run["result"] = {**self.result, "outcome": "matched"}
         after = self.tasks()["chain-gap"]
-        self.assertIn("done", after["tags"])
-        self.assertIn("matched", after["tags"])
-        self.assertNotIn("partial", after["tags"])
-        self.assertEqual(row["tags"], ["partial", "size"])
+        assert "done" in after["tags"]
+        assert "matched" in after["tags"]
+        assert "partial" not in after["tags"]
+        assert row["tags"] == ["partial", "size"]
 
     def test_equal_measurements_on_other_targets_cannot_supply_a_task(self):
         self.page["measurements"] = {
@@ -932,7 +907,7 @@ class QueueTest(unittest.TestCase):
         )
         resolve_measurements(self.page, DATA)
         self.run["baseline"] = {"sites": {"measurement": "different", "side": "local"}}
-        with self.assertRaisesRegex(ValueError, "unknown measurement"):
+        with pytest.raises(ValueError, match="unknown measurement"):
             self.tasks()
 
     def test_deferred_run_preserves_evidence_without_requesting_work(self):
@@ -944,22 +919,22 @@ class QueueTest(unittest.TestCase):
         }
         data = build_queue({"chain": self.page}, self.spec, self.protocol)
         task = data["tasks"]["chain-gap"]
-        self.assertEqual(task["status"], "deferred")
-        self.assertEqual(task["target"], self.run["target"])
-        self.assertIn("deferred", task["tags"])
-        self.assertIn("partial", task["tags"])
-        self.assertTrue({"run", "done"}.isdisjoint(task["tags"]))
+        assert task["status"] == "deferred"
+        assert task["target"] == self.run["target"]
+        assert "deferred" in task["tags"]
+        assert "partial" in task["tags"]
+        assert {"run", "done"}.isdisjoint(task["tags"])
         html = checklist(data)
-        self.assertIn('id="task-chain-gap"', html)
-        self.assertIn(self.run["deferred"], html)
-        self.assertIn(self.result["evidence"], html)
-        self.assertNotIn('id="prompt-chain-gap"', html)
-        self.assertNotIn("chain-gap", checklist(data, site=False))
+        assert 'id="task-chain-gap"' in html
+        assert self.run["deferred"] in html
+        assert self.result["evidence"] in html
+        assert 'id="prompt-chain-gap"' not in html
+        assert "chain-gap" not in checklist(data, site=False)
         self.run["result"]["outcome"] = "matched"
-        with self.assertRaisesRegex(ValueError, "completed run"):
+        with pytest.raises(ValueError, match="completed run"):
             self.tasks()
         del self.run["deferred"]
-        self.assertEqual(self.tasks()["chain-gap"]["status"], "done")
+        assert self.tasks()["chain-gap"]["status"] == "done"
 
     def test_validate_instead_of_silently_dropping_an_entry(self):
         original = deepcopy(self.run)
@@ -986,7 +961,7 @@ class QueueTest(unittest.TestCase):
         ):
             with (
                 self.subTest(key=key, value=value),
-                self.assertRaisesRegex(ValueError, "chain-gap"),
+                pytest.raises(ValueError, match="chain-gap"),
             ):
                 self.spec["runs"]["chain-gap"] = {**original, key: value}
                 self.tasks()
@@ -994,7 +969,7 @@ class QueueTest(unittest.TestCase):
         self.spec["checks"]["chain-gap"] = {
             k: v for k, v in original.items() if k != "group"
         }
-        with self.assertRaisesRegex(ValueError, "duplicate task ID"):
+        with pytest.raises(ValueError, match="duplicate task ID"):
             self.tasks()
 
     def test_classification_requires_evidence_and_respects_the_scope(self):
@@ -1004,7 +979,7 @@ class QueueTest(unittest.TestCase):
             {**self.result, "outcome": "partial"},
             {**self.result, "outcome": "matched", "evidence": "later"},
         ):
-            with self.subTest(result=result), self.assertRaises(ValueError):
+            with self.subTest(result=result), pytest.raises(ValueError):
                 self.run["result"] = result
                 self.tasks()
         for outcome in ("partial", "inferred", "open", "matched"):
@@ -1014,10 +989,24 @@ class QueueTest(unittest.TestCase):
                     "outcome": outcome,
                     "limits": "This panel only.",
                 }
-                self.assertEqual(
-                    self.tasks()["chain-gap"]["status"],
-                    "done" if outcome == "matched" else "open",
-                )
+                assert self.tasks()["chain-gap"]["status"] == \
+                    ("done" if outcome == "matched" else "open")
+
+    def test_queue_links_back_to_the_source_of_a_question(self):
+        self.page["notes"] = [{
+            "id": "note-gap",
+            "note": "The gap",
+            "refs": ["fig2"],
+            "question": {"id": "check-gap", "needs": "source",
+                         "target": {"sites": 100}, "observables": ["gap"]},
+            "next_check": "Check the [chain](#chain-result) and [paper](https://example.org/#a).",
+        }]
+        data = build_queue({"chain": self.page}, self.spec, self.protocol)
+        for site, dest in [(True, "demo/chain.md"), (False, "https://sirui-lu.com/gaussianx/benchmarks/demo/chain/")]:
+            page = checklist(data, site=site)
+            assert f"[chain]({dest}#chain-result)" in page
+            assert "[paper](https://example.org/#a)" in page
+        assert "](#chain-result)" in data["tasks"]["check-gap"]["compare"]
 
     def test_question_follows_its_note_through_review(self):
         question = {
@@ -1033,45 +1022,70 @@ class QueueTest(unittest.TestCase):
             "refs": ["fig2"],
         }
         self.page["notes"] = [note]
-        with self.assertRaisesRegex(ValueError, "The gap"):
+        with pytest.raises(ValueError, match="The gap"):
             self.tasks()
         note["next_check"] = "Find the plotted lattice size."
-        self.assertEqual(self.tasks()["check-gap"]["compare"], note["next_check"])
-        self.assertIn("open", item_tags(note))
+        assert self.tasks()["check-gap"]["compare"] == note["next_check"]
+        assert "open" in item_tags(note)
         question["result"] = {**self.result, "outcome": "verified"}
-        self.assertEqual(self.tasks()["check-gap"]["status"], "done")
-        self.assertNotIn("open", item_tags(note))
+        assert self.tasks()["check-gap"]["status"] == "done"
+        assert "open" not in item_tags(note)
         question["result"]["outcome"] = "matched"
-        with self.assertRaisesRegex(ValueError, "verified"):
+        with pytest.raises(ValueError, match="verified"):
             self.tasks()
+
+    def test_paper_links_in_questions_survive_copying_to_prompts_and_reports(self):
+        note = {
+            "id": "note-gap",
+            "note": "The gap",
+            "refs": ["fig2"],
+            "question": {
+                "id": "check-gap",
+                "needs": "source",
+                "target": {"sites": 100},
+                "observables": ["gap"],
+            },
+            "next_check": "Read the [data](#chain-result) and [paper](https://arxiv.org/abs/2404.14148v1).",
+        }
+        self.page["notes"] = [note]
+        data = build_queue({"chain": self.page}, self.spec, self.protocol)
+        task = data["tasks"]["check-gap"]
+        for text in (
+            contribution_prompt("check-gap", task, data["protocol"]),
+            report_fields("check-gap", task, data["protocol"])["Claim"],
+        ):
+            assert "](https://sirui-lu.com/gaussianx/benchmarks/demo/chain/#chain-result)" in text
+            assert "](https://arxiv.org/abs/2404.14148v1)" in text
+        assert task["compare"] == note["next_check"]
+        assert "](#chain-result)" in note["next_check"]
 
     def test_panel_ranges_keep_gaps_and_panel_letters(self):
         names = ["Fig. " + i for i in ["2", "3", "4", "6", "7", "8", "10(b)"]]
-        self.assertEqual(panels(names), "Figs. 2–4, 6–8, 10(b)")
-        self.assertEqual(panels(["Table I", "Table II"]), "Table I, Table II")
+        assert panels(names) == "Figs. 2–4, 6–8, 10(b)"
+        assert panels(["Table I", "Table II"]) == "Table I, Table II"
 
     def test_contributor_report_matches_the_protocol(self):
         data = queue(catalog())
         spec = data["protocol"]
         form = report_form(spec)
         inputs = {b["id"]: b for b in form["body"] if "id" in b}
-        self.assertEqual(set(inputs), {"claim", "evidence", "comparison", "limits"})
+        assert set(inputs) == {"claim", "evidence", "comparison", "limits"}
         for name, hint in spec["fields"].items():
             field = inputs[name.lower()]
-            self.assertTrue(field["validations"]["required"])
-            self.assertEqual(field["attributes"]["description"], hint)
+            assert field["validations"]["required"]
+            assert field["attributes"]["description"] == hint
         for key, task in data["tasks"].items():
             with self.subTest(task=key):
                 fields = report_fields(key, task, spec)
                 claim = fields["Claim"]
                 query = parse_qs(urlsplit(report_link(key, task, claim)).query)
-                self.assertEqual(query["template"], ["reproduction.yml"])
-                self.assertEqual(query["claim"], [claim])
-                self.assertIn(key, query["title"][0])
+                assert query["template"] == ["reproduction.yml"]
+                assert query["claim"] == [claim]
+                assert key in query["title"][0]
                 for source in task["sources"].values():
-                    self.assertIn(source["arxiv"], claim)
-                    self.assertIn(source["panel"], claim)
-                    self.assertIn("/" + source["arxiv"] + "#", source["url"])
+                    assert source["arxiv"] in claim
+                    assert source["panel"] in claim
+                    assert "/" + source["arxiv"] + "#" in source["url"]
 
     def test_prompts_follow_open_tasks_and_their_sources(self):
         data = queue(catalog())
@@ -1084,23 +1098,20 @@ class QueueTest(unittest.TestCase):
         for key, task in data["tasks"].items():
             with self.subTest(key=key):
                 if task["status"] != "open":
-                    self.assertNotIn(key, prompts)
+                    assert key not in prompts
                     continue
                 prompt = prompts[key]
-                self.assertEqual(
-                    prompt, contribution_prompt(key, task, data["protocol"])
-                )
-                self.assertIn(task["compare"], prompt)
-                self.assertIn(settings(task["target"]), prompt)
+                assert prompt == contribution_prompt(key, task, data["protocol"])
+                expected = task["compare"].replace("](#", f"]({public_page(task['path'])}#")
+                assert expected in prompt
+                assert settings(task["target"]) in prompt
                 if "baseline" in task:
-                    self.assertIn(settings(task["baseline"]), prompt)
+                    assert settings(task["baseline"]) in prompt
                 for source in task["sources"].values():
-                    self.assertIn("/abs/" + source["arxiv"], prompt)
-                self.assertIn(
-                    data["protocol"]["needs"][task["needs"]]["evidence"], prompt
-                )
-                self.assertIn(f"benchmarks/contributions/{key}-", prompt)
-                self.assertIn("benchmark_pages.py --check", prompt)
+                    assert "/abs/" + source["arxiv"] in prompt
+                assert data["protocol"]["needs"][task["needs"]]["evidence"] in prompt
+                assert f"benchmarks/contributions/{key}-" in prompt
+                assert "benchmark_pages.py --check" in prompt
 
     def test_evidence_keeps_credit_and_review_separate(self):
         self.run["proposed_by"] = [{"name": "A & B"}]
@@ -1120,11 +1131,11 @@ class QueueTest(unittest.TestCase):
             ),
         ):
             after = queue({"chain": self.page})
-        self.assertEqual(checklist(before, site=False), checklist(after, site=False))
+        assert checklist(before, site=False) == checklist(after, site=False)
         task = after["tasks"]["chain-gap"]
-        self.assertEqual(task["status"], "open")
-        self.assertNotIn("result", task)
-        self.assertEqual(task["contributions"], [item])
+        assert task["status"] == "open"
+        assert "result" not in task
+        assert task["contributions"] == [item]
         html = checklist(after)
         for text in (
             "Proposed by",
@@ -1134,11 +1145,11 @@ class QueueTest(unittest.TestCase):
             "gap is &lt; 0.1.",
             "Only 20 sites.",
         ):
-            self.assertIn(text, html)
+            assert text in html
 
         self.run["result"] = {**self.result, "outcome": "matched"}
         closed = build_queue({"chain": self.page}, self.spec, self.protocol)
-        self.assertNotIn('id="prompt-chain-gap"', checklist(closed))
+        assert 'id="prompt-chain-gap"' not in checklist(closed)
 
     def test_protocol_must_describe_all_outcomes_and_evidence_types(self):
         for group, key in (
@@ -1148,9 +1159,6 @@ class QueueTest(unittest.TestCase):
         ):
             spec = deepcopy(report_spec(self.protocol))
             spec[group].pop(key)
-            with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
+            with self.subTest(key=key), pytest.raises(ValueError, match=key):
                 msgspec.convert(spec, type=Report)
 
-
-if __name__ == "__main__":
-    unittest.main()

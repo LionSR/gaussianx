@@ -6,7 +6,6 @@ together. The renderer only maps coordinates. No fitting or smoothing.
 
 from __future__ import annotations
 
-import csv
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from math import pi
@@ -15,6 +14,7 @@ from typing import Literal
 
 import numpy as np
 from benchmark_data import catalog, coverage, visible_tags, vocabulary
+from benchmark_measurements import saved
 
 ROOT = Path(__file__).resolve().parents[2]
 BENCH = ROOT / "benchmarks"
@@ -31,33 +31,12 @@ def wrap(sentence: str, limit: int) -> list[str]:
     return [sentence[:split], sentence[split + 1 :]]
 
 
-def arrays(path: Path) -> dict[str, np.ndarray]:
-    """Read every array of a NetCDF file of a local benchmark."""
-    from gaussianx.experiment import read_arrays  # imports JAX: only when a figure needs it
-
-    return read_arrays(path, as_dict=True)
-
-
 def columns(source: str, names: str, **where: str | float) -> np.ndarray:
     """Read just the selected columns of a local benchmark. Return one row per variable."""
-    path = BENCH / source
-    if path.suffix == ".npz":
-        with np.load(path, allow_pickle=False) as data:
-            return np.stack([data[key] for key in names.split()])
-    if path.suffix == ".nc":
-        data = arrays(path)
+    data = saved(BENCH / source, where)
+    if isinstance(data, dict):
         return np.stack([data[key] for key in names.split()])
-    with path.open(newline="") as stream:
-        return np.array(
-            [
-                [float(row[key]) for key in names.split()]
-                for row in csv.DictReader(stream)
-                if all(
-                    (row[k] if isinstance(v, str) else float(row[k])) == v
-                    for k, v in where.items()
-                )
-            ]
-        ).T
+    return np.array([[float(row[key]) for key in names.split()] for row in data]).T
 
 
 @dataclass(frozen=True)
@@ -429,7 +408,7 @@ def systems() -> Iterator[Illustration]:
         note="The model groups the ions into two clusters with different couplings. We divide ⟨S²⟩ by its maximum, 30 × 31. Values below one show that part of the state has left the fully symmetric spin sector. This curve shows the model prediction for one of the two initial states in Fig. 1g.",
     )
     source = "dicke_ising/data/fig2_dicke.nc"
-    data = arrays(BENCH / source)
+    data = saved(BENCH / source)
     sizes = data["sizes"].tolist()
     photons = np.vstack(
         [data["g_grid"], data["n_ref"][[sizes.index(100), sizes.index(10)]]]
@@ -458,11 +437,9 @@ def systems() -> Iterator[Illustration]:
         explanation="Counting photons per spin reveals how the onset sharpens as the number of spins grows.",
         note="All spins couple to one light mode with no direct spin interaction. The photon count rises near g = 0.5. At g = 0.8 the ground state of 100 spins holds about 54 photons.",
     )
-    source = "cavity_qed/data/fig2.npz"
-    with np.load(BENCH / source, allow_pickle=False) as data:
-        bands = np.vstack(
-            [data["k"] * 4 / pi, data["tb_0.1"][0], data["tb_2"][0]]
-        )
+    source = "cavity_qed/data/fig2.nc"
+    data = saved(BENCH / source)
+    bands = np.vstack([data["k"] * 4 / pi, data["tb_0.1"][0], data["tb_2"][0]])
     yield Illustration(
         "polariton",
         "Electron in a cavity",
@@ -832,7 +809,7 @@ def systems() -> Iterator[Illustration]:
         explanation="The curve starts near half the phonon frequency and levels off at three quarters, where the mode is bound to the two surfaces.",
         note="The slab is one phonon wavelength thick (d = c/Ω) with coupling g = 3.5 Ω and plasma frequency 5 Ω. Phonon interactions, which decide whether the mode reaches zero, are not included in this curve.",
     )
-    source = "lcgs_impurity/data_2105/fig4_L60_W20_R10.npz"
+    source = "lcgs_impurity/data_2105/fig4_L60_W20_R10.nc"
     yield Illustration(
         "screening",
         "Kondo cloud",
@@ -859,7 +836,7 @@ def systems() -> Iterator[Illustration]:
         explanation="GaussianX fits the spin correlations over the uniform part of the chain and extrapolates longer lengths.",
         note="The fit uses 60 sites with constant hopping and 20 more with decreasing hopping. The paper uses 1,000 plus 20. Lengths beyond the uniform chain are extrapolations.",
     )
-    source = "parity_impurity/data_1904/fig6.npz"
+    source = "parity_impurity/data_1904/fig6.nc"
     yield Illustration(
         "junction",
         "Molecular junctions",
@@ -965,7 +942,7 @@ def systems() -> Iterator[Illustration]:
         explanation="Squaring each correlation before averaging keeps aligned and oppositely aligned pairs from canceling.",
         note="The calculation averages over 1,000 random coupling patterns for 200 spins. Each spin also correlates with itself, leaving a small background even at high field.",
     )
-    source = "lcgs_fermion/data_2611/minvar_figs1_2.npz"
+    source = "lcgs_fermion/data_2611/minvar_figs1_2.nc"
     initial, final = columns(source, "V4_init V4_opt")
     # Compare quantiles. The state at a given rank may change after optimization.
     ranks = np.arange(1, initial.size + 1)
@@ -994,7 +971,7 @@ def systems() -> Iterator[Illustration]:
         note="The median variance falls from 6.63 to 1.15 in units of hopping squared. We rank the same 126 trial states independently before and after optimization, so a given rank can refer to different states.",
     )
 
-    source = "lcgs_fermion/data_1408/fig3_kappa_6x6_8x8.npz"
+    source = "lcgs_fermion/data_1408/fig3_kappa_6x6_8x8.nc"
     (fraction,) = columns(source, "kappa_L6")
     yield Illustration(
         "symmetry",
@@ -1074,6 +1051,29 @@ def systems() -> Iterator[Illustration]:
         motivation="A small displacement moves the peaks off the grid, making the error detectable.",
         explanation="The finite energy of the oscillator suppresses the outer peaks, so most readings lie near the center.",
         note="The grid encodes a qubit in one oscillator. The curve is the position density in units of √π for the finite-width grid state.",
+    )
+    source = "vmg_trajectories/data_2609/fig2cd_dimer_sweep.nc"
+    yield Illustration(
+        "trajectories",
+        "Monitored cavities",
+        "Can six wave packets follow two monitored cavities?",
+        "Six Gaussians track the exact photon count at every drive.",
+        "Two cavities · six Gaussians",
+        source,
+        Plot(
+            columns(source, "F_grid npi_svmg npi_exact"),
+            "Drive strength (loss-rate units)",
+            "Photons in the antisymmetric mode",
+            (1.5, 2.5, 3.5, 4.5),
+            (0, 0.2, 0.4, 0.6),
+            ("Six Gaussians", "Exact"),
+        ),
+        (("Cavities", 28, 6), ("Detector", 106, 50)),
+        "2609.30225",
+        result=Result("Fig. 2c", "fig-2"),
+        motivation="Measuring the escaping light keeps each run in a pure state.",
+        explanation="The antisymmetric mode fills when the two cavities hold different fields, and the count peaks at intermediate drive.",
+        note="Each run follows one pure state of two coupled lossy cavities whose escaping light is measured. The six-Gaussian curve averages 24 runs per drive and the exact curve 1024. The largest difference is 0.014 photons, within the sampling error.",
     )
     source = "lcgs_boson/data_2507/fig2_fig3_1mode.nc"
     time, number = columns(source, "ts3 n_NG12")
@@ -1243,7 +1243,7 @@ def systems() -> Iterator[Illustration]:
     )
 
     source = "topological_wqed/data/fig2.nc"
-    data = arrays(BENCH / source)
+    data = saved(BENCH / source)
     decay = np.vstack([data["t"], data["pop"][[1, 4]]])[:, ::5]
     yield Illustration(
         "waveguide",

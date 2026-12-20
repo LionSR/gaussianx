@@ -34,6 +34,12 @@ JAX_PLATFORMS=cpu .venv/bin/python -u benchmarks/parity_impurity/reproduce_2501_
 
 # arXiv:1904.00932 (Figs. 3-11)
 JAX_PLATFORMS=cpu .venv/bin/python -u benchmarks/parity_impurity/reproduce_1904_00932.py
+# Figs. 8-11 at the published 100 sites per lead: one cached run per (row, amplitude), indices 0-15 for
+# --figs 10,11 (about 0.8 h per double-occupation task and 1.5 h per Kondo task on 2 cores, checkpointed); then assemble
+python benchmarks/parity_impurity/reproduce_1904_00932.py --figs 10,11 --profile full --pulse-task 0
+python benchmarks/parity_impurity/reproduce_1904_00932.py --figs 10,11 --profile full --compute-only  # runs -> data_1904/
+# Published curves of Figs. 4 and 6-12 from the vector figures of the arXiv source (needs .[digitize])
+python -m benchmarks.parity_impurity.digitize_1904_00932 <unpacked arXiv source>  # -> data_1904/published_1904_00932.csv
 
 # arXiv:1801.05825 Figs. 1-4 at the published sizes (L = 400 chains, L = 200 leads): one cached
 # run per parameter point, about 1,000 core-hours in single-thread processes on a cluster
@@ -59,6 +65,7 @@ Tested on an Apple Silicon CPU with JAX 0.12.1 (`jax.enable_x64()`), NumPy 2, an
 |---|---|---|
 | [fig1_kondo_qpt_and_bethe.pdf](fig1_kondo_qpt_and_bethe.pdf) | [fig1_kondo_qpt.csv](fig1_kondo_qpt.csv) | `1802` Figs. 3 and 5, `1801` Fig. 2 |
 | [fig2_kondo_quench.pdf](fig2_kondo_quench.pdf) | [fig2_kondo_quench.csv](fig2_kondo_quench.csv) | `1802` Fig. 4, `1801` Fig. 1(b, c) |
+| [fig_1801_1_aniso.pdf](fig_1801_1_aniso.pdf), [fig_1801_2_cloud.pdf](fig_1801_2_cloud.pdf), [fig_1801_3_dy.pdf](fig_1801_3_dy.pdf), [fig_1801_4_trans.pdf](fig_1801_4_trans.pdf) | [data_1801/](data_1801/) (CSV tables, NetCDF arrays, `summary.json`) | `1801` Figs. 1–4 at the published sizes |
 | [fig3_sc_kondo_ysr.pdf](fig3_sc_kondo_ysr.pdf) | [fig3_sc_kondo_ysr.csv](fig3_sc_kondo_ysr.csv) | `2501` Figs. 1(d), 2(a), 5(b) |
 | [fig4_anderson_parity.pdf](fig4_anderson_parity.pdf) | [fig4_anderson_parity.csv](fig4_anderson_parity.csv) | `1904` Figs. 3 and 4 |
 | [fig5_2d_sc_kondo.pdf](fig5_2d_sc_kondo.pdf) | [fig5_2d_sc_kondo.csv](fig5_2d_sc_kondo.csv) | `2501` Figs. 1(e), 2(b, c) |

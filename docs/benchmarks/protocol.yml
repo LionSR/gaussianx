@@ -50,6 +50,8 @@ resources: |-
 
   For allocations $j$ of $c_j$ CPU cores and $g_j$ accelerators lasting $t_j$ seconds, report $\sum_j c_j t_j/3600$ and $\sum_j g_j t_j/3600$ separately. For instance, four simultaneous jobs of eight cores lasting fifteen minutes each use eight core-hours in fifteen minutes. If one supplies two papers, the total remains eight. A solver timer and the CPU time accumulated by all threads answer different questions. Neither should be added to the allocation.
 
+  When several couplings share the same basis or compiled program, give the time for the first point and the time for subsequent points separately. State how many points were read from an earlier calculation. In [one measured scan](https://github.com/LionSR/gaussianx/blob/main/benchmarks/resources/hubbard/square_timings.csv) on a periodic $4\times4$ Hubbard lattice at half filling, building the symmetric sector and solving for its first eigenstate took 5,942 seconds on two cores. The next ten couplings took 86 seconds in total on the same cores. A twelfth eigenstate was already available. Multiplying the first time by the number of couplings would overstate the cost of the scan.
+
   The cost and the reason for selecting a paper do not determine the [classification](#classifying-a-reproduction) or the [audit](#independent-audit).
 
 classification: |-

@@ -113,17 +113,32 @@
       slot.dataset.choice = select.value;
       slot.dataset.label = current.label;
       if (current.tag && choices.length > 1) header.append(current.tag);
-      scores.querySelectorAll("[data-score]").forEach((cell) => {
+      scores?.querySelectorAll("[data-score]").forEach((cell) => {
         cell.classList.toggle("is-selected", cell.dataset.score === select.value);
       });
+    }
+
+    const viewport = scores?.querySelector(".table-data");
+    function revealScore() {
+      if (!viewport || viewport.scrollWidth <= viewport.clientWidth) return;
+      const column = viewport.querySelector("thead th[data-score].is-selected");
+      if (!column) return;
+      const bounds = viewport.getBoundingClientRect();
+      const labels = column.parentElement.cells[0].getBoundingClientRect();
+      const value = column.getBoundingClientRect();
+      // Keep the observable beside the selected result without moving the page.
+      if (value.right > bounds.right) viewport.scrollLeft += Math.ceil(value.right - bounds.right);
+      else if (value.left < labels.right) viewport.scrollLeft -= Math.ceil(labels.right - value.left);
     }
 
     const initial = select.value;
     const requested = new URL(location.href).searchParams.get(key)?.split(",").pop();
     if (options.has(requested)) select.value = requested;
     display();
+    if (viewport) new ResizeObserver(revealScore).observe(viewport);
     select.addEventListener("change", () => {
       display();
+      revealScore();
       const url = new URL(location.href);
       if (select.value === initial) url.searchParams.delete(key);
       else url.searchParams.set(key, select.value);
@@ -182,7 +197,9 @@
     label.before(toolbar);
     toolbar.append(label, toggle);
 
-    const narrow = matchMedia("(max-width: 900px)").matches;
+    // Experiment grids adapt to their container. Do not turn a narrow first
+    // visit into a permanent choice to stack the two panels.
+    const narrow = !pair.dataset.task && matchMedia("(max-width: 900px)").matches;
     setMode(grid.classList.contains("stacked") || narrow);
   }
 

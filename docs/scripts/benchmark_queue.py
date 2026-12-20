@@ -221,11 +221,12 @@ def _requests(spec: Queue, pages: dict):
                 refs=panel_refs(figure["paper"]), anchor=task["anchor"],
                 page=page["illustration"], needs=task.get("needs","compute"),
                 compare=task["compare"], target=task["target"],
-                observables=[item["observable"] for item in task["scores"]],
+                observables=task["observables"],
             ), type=Check)
             yield task["id"], "check", dict(
                 msgspec.to_builtins(check),
-                data=task["data"],
+                evidence=task["evidence"],
+                **({"data": task["data"]} if "data" in task else {}),
                 theories=list(task["theories"]),
                 implementations={
                     name: result["implementation"] for name, result in task["theories"].items()
