@@ -3,21 +3,24 @@ illustration: hubbard
 label: Fermi–Hubbard
 order: 100
 nav_title: Hubbard phases
-scope_note: The 2010 study's figures use the lattice sizes reported in that paper. The long-range spin correlations in Fig. 10 depend on the direction of the Néel axis, which the paper does not state.
+scope_note: The figures distinguish the published settings from alternatives suggested by other panels. Two density readings in Fig. 12 are incompatible with any Gaussian ground state.
 
 intro: |-
-  GaussianX compares single Gaussian states with states built from entangled groups of four fermionic modes. A separate four-site calculation checks spin-flip dynamics against exact evolution.
+  Three papers study the ordering of Gaussian states as the interaction changes sign, the energy gained by entangling four modes, and the evolution of spin correlations in a dissipative system.
 
 papers:
   - arxiv: 1005.5284v2
-    tags: [unconfirmed]
+    tags:
+      - unconfirmed
     anchor: part-i-kraus-cirac-arxiv10055284-2d-hubbard-ghft
     authors: Kraus & Cirac (2010)
     comparison: Figs. 2–24, Table I
     coverage: |-
-      All figures on the published lattices. The long-range amplitudes in Figs. 10 and 11 depend on the unstated Néel axis. Figs. 15 and 17 wait for a converged rerun.
+      The calculations cover Figs. 2–24 and Table I on the published lattices. Several curves require an inferred spin direction, potential or ramp rate. The density in Fig. 12 must be one at every site for $|x|\le1.5$, in conflict with two markers. Some trapped densities and pair amplitudes disagree even at a certified Gaussian minimum.
     references:
       1005-eq27: S4.E27
+      1005-eq28: S4.E28
+      1005-eq29: S4.E29
       1005-eq30: S5.E30
       1005-eq31: S5.E31
       1005-fig2: S3.F2
@@ -46,163 +49,184 @@ papers:
       1005-secvia: S6.SS1
       1005-tablei: S4.T1
   - arxiv: 1305.4577v2
-    tags: [unconfirmed]
+    tags:
+      - unconfirmed
     anchor: part-ii-kraus-lewenstein-cirac-arxiv13054577-beyond-gaussian-mathrmfsbs_4
     authors: Kraus, Lewenstein & Cirac (2013)
     comparison: Fig. 2, Table I
-    coverage: Beyond-Gaussian states on a 10 × 10 lattice. The FSBS₄ runs converge. At (3, −0.5) and (6, −1.5) they lie below the published energies at the same particle number and Hamiltonian; at (5, −1) they lie above.
+    coverage: All 168 primary minimizations converged. At the printed populations, explicit trial states lower four of the six energies in Table I. The structure factor in Fig. 2 remains unexplained.
     references:
+      1305-eq76: S4.E76
+      1305-eq77: S4.E77
       1305-eq84: S4.E84
       1305-fig2: S4.F2
       1305-tablei: S4.T1
   - arxiv: 1206.3102v2
-    tags: [unconfirmed]
+    tags:
+      - unconfirmed
     anchor: part-iii-kraus-osborne-arxiv12063102-dissipative-lindblad-tdvp
     authors: Kraus & Osborne (2012)
     comparison: Fig. 2
-    coverage: Dissipation on a four-site ring. We infer the initial Gaussian state from the curves in Fig. 2.
+    coverage: The exact dynamics agrees at all 77 readings. A finite Gaussian projection interval accounts for all 1,017 Gaussian readings at positive times. Its value is inferred, and five initial values remain unexplained.
     references:
       1206-fig2: S4.F2
-
 citation: |-
   C. V. Kraus and J. I. Cirac, *Generalized Hartree–Fock theory for interacting fermions in lattices: numerical methods*, New J. Phys. **12**, 113004 (2010), [arXiv:1005.5284](https://arxiv.org/abs/1005.5284); C. V. Kraus, M. Lewenstein, and J. I. Cirac, *Ground states of fermionic lattice Hamiltonians with permutation symmetry*, Phys. Rev. A **88**, 022335 (2013), [arXiv:1305.4577](https://arxiv.org/abs/1305.4577); C. V. Kraus and T. J. Osborne, *Time-dependent variational principle for dissipative dynamics*, Phys. Rev. A **86**, 062115 (2012), [arXiv:1206.3102](https://arxiv.org/abs/1206.3102).
 
 notes:
   - id: note-check-the-energy-offset-interaction-sign-and-contour-labels-in-figs-4-14-and-17
-    note: Check the energy offset, interaction sign and contour labels in Figs. 4, 14 and 17
-    tags: [s3, c4, labels, convention]
-    refs: [1005-fig4, 1005-fig14, 1005-fig17, 1005-fig9]
-    parts:
-      - title: "[Fig. 4][1005-fig4] free-energy offset"
-        body: |-
-          Published Fig. 4 omits the constant term $+u N_{\mathrm{sites}} / 4$ from [Eq. (27)][1005-eq27], which places $u = -10$ above $u = -1$ inside $[-400, 0]$. Subtracting this offset and plotting $F(\beta) - 25u$ matches the published curves to $1.04\times 10^{-9}$.
-      - title: "[Fig. 14][1005-fig14] caption sign error"
-        body: |-
-          The caption calls $u = 25, 50, 75, 100$ "the attractive Hubbard model," whereas positive couplings $u > 0$ define the repulsive Hubbard model that hosts antiferromagnetic order $A_{1,2}$ and charge suppression $O_M \to 0$.
-      - title: "[Fig. 17][1005-fig17] contour inversion vs. [Fig. 6][1005-fig6]"
-        body: |-
-          In published Fig. 17 ($V_t = 0$), the $N = 150$ contour sits above $N = 100$ and $N = 0$ sits below it, whereas published Fig. 6 plots the same homogeneous model with $N = 50$ above $N = 100$ and $N = 150$ below. Thus Fig. 17 reflects the chemical potential across half-filling ($\mu \mapsto -u - \mu$). Our Fig. 17 retains the Hamiltonian and local chemical potential of Eqs. [(30)][1005-eq30] and [(31)][1005-eq31] so that Figs. 6, [15][1005-fig15], and 17 remain consistent.
-      - title: "[Fig. 9][1005-fig9] caption and [Sec. VI.A][1005-secvia] text"
-        body: |-
-          The caption of Fig. 9 refers to "blue triangles," whereas the plot and text use blue diamonds, and the legend prints "gFT" instead of "gHFT." In Sec. VI.A, the text states that ramping from $u = 2$ to "positive values of $u$" remains unpaired, whereas the caption and plot ramp to negative $u$.
-
-  - id: note-match-chemical-potentials-momentum-grids-and-pairing-conventions
-    note: Match chemical potentials, momentum grids and pairing conventions
-    tags: [convention, parameters]
+    note: Energy offsets, signs and axes
+    tags:
+      - convention
+      - labels
     refs:
-      [
-        1005-eq27,
-        1005-fig3,
-        1005-fig6,
-        1005-fig8,
-        1005-fig12,
-        1005-fig18,
-        1005-fig22,
-      ]
-    parts:
-      - title: Chemical-potential conventions
-        body: |-
-          [Eq. (27)][1005-eq27] uses the shifted interaction with half-filling at $\mu = 0$, whereas Figs. [3][1005-fig3] and [6][1005-fig6] use the unshifted chemical potential (half-filling at $\mu = -u/2$), with Fig. 3 retaining the $+25u$ offset. [Fig. 12][1005-fig12] reverses the sign to $-\mu\sum_x n_x$ to match Paiva–Trivedi Fig. 2(a), and [Fig. 23][1005-fig23] evaluates the traceless Majorana energy $E_{\mathrm{unsh}} - (150 + 1650 V_t)$.
-      - title: Fig. [7][1005-fig7] and Fig. 9 QMC anchors
-        body: |-
-          Fig. 7 compares unshifted gHFT energy per site on $8\times 8$, $10\times 10$, and $12\times 12$ lattices against the QMC energies of Hirsch (1985) and Giamarchi–Lhuillier (1991). Our anchors `-1.170`, `-0.880`, `-0.480`, and `-0.401` at $u = 2, 4, 8, 10$ are untraced: one value per $u$ serves all three sizes, and no table in either paper has been checked. [Fig. 9][1005-fig9] overlays Varney–Scalettar (2009) QMC local moments (`0.57` to `0.91` for $u = 1\dots 8$).
-      - title: "[Fig. 8][1005-fig8] off-grid Fourier evaluation"
-        body: |-
-          The sum $n(\mathbf{k}) = \frac{1}{N}\sum_{\mathbf{x},\mathbf{y}} e^{i\mathbf{k}\cdot(\mathbf{x}-\mathbf{y})} C_{\mathbf{x},\mathbf{y}}$ uses 10 steps per Brillouin-zone segment ($\Delta k = \pi/10$), so even steps fall on exact $10\times 10$ lattice momenta while odd steps fall on off-grid half-integer momenta. Dirichlet leakage at the odd steps produces oscillations that also appear in the published curves when compared by eye.
-      - title: Fig. 12 metastable doped basin
-        body: |-
-          At $u = 6$, the global gHFT minimum remains the half-filled antiferromagnet ($n = 1$) up to $|\mu| = 2$ ($E = -9.27$ at $\mu = -2$). Random Gaussian seeds instead enter a metastable doped basin ($E = -7.96$ at $\mu = -2$) that reproduces the published densities `[0.73, 0.93, 1.00, ..., 1.06, 1.26]`.
-      - title: "[Figs. 13][1005-fig13] vs. 14 origin averaging"
-        body: |-
-          Fig. 13 evaluates $A(d, \beta) = \langle n_{x_0\uparrow} n_{x_0+d,\downarrow}\rangle$ from a single spin-$\uparrow$ origin site, so at low temperature $A$ approaches `0.95` at odd $d$ and `0.05` at even $d$. By contrast, [Fig. 14][1005-fig14] averages $A_{1,2}$ over both sublattices, giving $A_{1,2} \to 0.50$.
-      - title: Figs. [17][1005-fig17]–[19][1005-fig19], [22][1005-fig22], [24][1005-fig24] pairing normalization and pseudospin gauge
-        body: |-
-          The trapped figures plot pairing per particle without defining it in the paper; from the published values, we infer $P_{\mathrm{pp}} = \frac{1}{N_{\mathrm{tot}}}\sum_{kl}|\langle a^\dagger_k a^\dagger_l\rangle|^2$, which is half of `gaussian_pairing_per_particle` and equals $P = \frac{2}{M}\sum_{kl}|\langle a^\dagger_k a^\dagger_l\rangle|^2$ at half-filling ($N_{\mathrm{tot}} = 100$). For $V_t = 0$ at half-filling, pseudospin $\mathrm{SU}(2)$ symmetry mixes BCS pairing with CDW order at constant energy: our pure-BCS seed reaches the upper envelope $P_{\max}$ (`0.1348` at $u = -2$), whereas published Figs. [18][1005-fig18] and 22 sample a rotated gauge (`0.0093`, factor $\cos^2\theta \approx 0.069$) with the same ramp ratio ($P(0)/P(-2) = 0.67$ vs. `0.68`).
+      - 1005-eq27
+      - 1005-fig3
+      - 1005-fig4
+      - 1005-fig14
+      - 1005-fig17
+    body: |-
+      Let $V$ count sites. In [Eq. (27)][1005-eq27] the interaction is $u\sum_i(n_{i\uparrow}-1/2)(n_{i\downarrow}-1/2)$. Expanding it contributes $-uN/2+uV/4$. The abscissa $m$ in [Fig. 3][1005-fig3] gives agreement at $\mu=m+u/2$. For [Fig. 4][1005-fig4] subtract the constant $uV/4$ from the free energy. The original conventions are evaluated alongside both alternatives.
 
+      Positive $u$ in [Fig. 14][1005-fig14] is repulsive, although the caption says attractive. The axes of [Fig. 17][1005-fig17] can be tested using the particle-number contours alone. Interchanging the two normalized coordinates sends $(u,\mu)$ to $(-2\mu,-u/2)$. This accounts for all 187 sampled contour vertices, up from nine. A reflection $\mu\mapsto-u-\mu$ instead leaves 136 readings inside the grid. At most 66 of those agree even after enlarging each transformed reading interval to a rectangle. The 49 samples on the zero contour constrain only the boundary of the vacuum.
+  - id: note-match-chemical-potentials-momentum-grids-and-pairing-conventions
+    note: Pairing at half filling and the choice of initial state
+    tags:
+      - convention
+      - parameters
+    refs:
+      - 1005-eq28
+      - 1005-fig5
+      - 1005-fig6
+      - 1005-fig9
+      - 1005-fig15
+      - 1005-fig17
+      - 1005-fig18
+      - 1005-fig19
+      - 1005-fig22
+    body: |-
+      Put $B=\sum_{kl}|\langle c_k c_l\rangle|^2$. There are $2V$ modes, so [Eq. (28)][1005-eq28] gives $P=B/V$. For the trapped curves labelled per particle we infer $B/\langle N\rangle$, which agrees with Eq. (28) at half filling. For $u<0$ at the fixed potential $-u/2$ in [Fig. 18][1005-fig18], this choice gives 27 of 30 readings. Both $B/V$ and $2B/\langle N\rangle$ give two.
+
+      The drawings themselves test the normalization. With $n=\langle N\rangle/V$ from [Fig. 15][1005-fig15] and exchanged axes in [Fig. 17][1005-fig17], the identity $P_6=nP_{17}$ is consistent with the three uniform panels at 98 of 100 common points. Keeping the printed axes gives 56. Using $P_6=P_{17}$ after exchange gives 62. This test assumes a central density equal to the spatial mean.
+
+      For each nonzero trap, solve the problem at $\mu=-u/2$, at $\mu=-u/2\pm0.1$ and at a potential giving central density one. The [interval proof](https://sirui-lu.com/gaussianx/user_guide/hubbard_trap/) encloses the global Gaussian minimum at all 120 specified potentials. All 90 independent imaginary-time runs at $\mu=-u/2$ reached stationarity. Five ended at higher energies. At each point the lowest of the three agrees with the self-consistent energy to $7\times10^{-13}t$.
+
+      The text suggests reading the potential from [Fig. 15][1005-fig15]. We tried a change by one tenth of the hopping if this gives the only central density rounding to $1.00$. The rule was inferred after inspecting [Fig. 18][1005-fig18]. It changes only the two points at $V_t=0.25$ and $u=-4,-3$. Their respective potentials $1.9,1.4$ give densities $0.995743,1.003419$. Both pairing readings now agree. At $u=-1$ even the lower edge of the remaining reading requires an excess total energy of at least $7.57\times10^{-5}t$ at $V_t=0.25$, $\mu=0.5$. The potentials and stopping test used in the paper remain unknown.
+
+      The weakest attraction in the tightest trap is sensitive to the potential. At $u=-1$ and $V_t=0.25$, the same normal determinant minimizes the Gaussian energy throughout $0.4000\le\mu\le0.5088$. A second normal determinant does so on $[0.5333,0.6000]$. At $\mu=0.5090$ the minimum gives $P=0.00134232$ and central density $1.08356$. Both pairing readings and the density colour allow these values. At $\mu=0.5331$ only the pairing in [Fig. 17][1005-fig17] agrees. These potentials were selected after inspecting the discrepancy. Neither gives unit central density.
+
+      For repulsion four trapped readings in [Fig. 18][1005-fig18] exclude zero. At each of these four points **every Gaussian minimum has zero pairing** throughout $|\mu+u/2|\le0.1$. This holds even with noncollinear spin and arbitrary pair symmetry. An [open square](https://sirui-lu.com/gaussianx/user_guide/hubbard_trap/#repulsion-on-an-open-square) has a useful property. Two fractional orbitals in a minimizing state force a common spin direction to be empty or filled on a triangle at each corner. The [four interval tests](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/README.md#absence-of-pairing-on-a-whole-interval-of-potentials) exclude both alternatives. These tests hold the potential fixed during minimization. The paper specifies unit central density without tabulating the potentials, so it remains unknown whether the adjustments lie in these intervals. At $u=1$, $V_t=0.05$ and $\mu=-0.5$ the lower edge of the reading costs at least $0.001704t$ in total energy.
+
+      On a bipartite lattice the attractive model at half filling has a family of ground states related by rotations between pairing and staggered charge order. If $\theta$ is the tilt from pure pairing, $P=P_{\mathrm{BCS}}\cos^2\theta$. Infer one weight per coupling from the homogeneous zero-temperature points of [Fig. 18][1005-fig18]. Their reading uncertainties propagate to the predicted curves. No temperature-dependent adjustment is made.
+
+      The free case has an additional degeneracy. Of the 100 orbitals per spin, 18 have zero energy. Put $r=18/100$. For their Gaussian ground states $P\le r/2$ and the site-averaged moment obeys $\overline C\le 1/2+r(r/2-P)$. At the homogeneous reading $P=0.030287$ the upper bound is $0.510748$. An [explicit state](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/README.md#the-free-point-in-figs-9-and-18) realizes this pairing and the moment $0.506736$ at every site. The construction uses both readings. It preserves zero spin imbalance but allows the total number to fluctuate.
+
+      The direction weights fitted at negative interaction give independent checks in [Figs. 5][1005-fig5], [6][1005-fig6], [19][1005-fig19] and [22][1005-fig22]. A fit to the initial point of Fig. 22 alone is also recorded, separately. A harmonic trap breaks this degeneracy. The local density used here averages the four central sites.
   - id: note-choose-the-neel-axis-before-comparing-the-correlations-in-fig-10
-    note: Choose the Néel axis before comparing the correlations in Fig. 10
-    tags: [s3, c3, convention, missing]
-    refs: [1005-fig10, 1005-fig11]
+    note: The spin direction in the two magnetic panels
+    tags:
+      - convention
+      - parameters
+    refs:
+      - 1005-fig10
+      - 1005-fig11
+      - 1005-fig13
     body: |-
-      At half filling, the gHFT ground state is a Néel antiferromagnet whose axis can point in any direction at the same energy. [Fig. 10][1005-fig10] plots $C(\mathbf{y}) = \langle (n_{\mathbf{x}+\mathbf{y},\uparrow} - n_{\mathbf{x}+\mathbf{y},\downarrow})(n_{\mathbf{x}\uparrow} - n_{\mathbf{x}\downarrow})\rangle$, which measures only the $z$ components of the spins. Although the text calls this definition rotationally invariant, rotational invariance holds only for the local moment $C(0,0)$ and not for $\mathbf{y} \neq 0$: for an axis at angle $\theta$ to $\hat z$, the correlation is $\cos^2\theta\, C_{\hat z} + \sin^2\theta\, C_{\perp}$, and only the first term carries the long-range order. The [Fock-space test](https://github.com/LionSR/gaussianx/blob/main/test/variational/test_kraus_hubbard.py) verifies both this angular dependence and the invariance of the energy.
+      At half filling the [equality condition](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/README.md#the-plateau-without-any-spin-hypothesis) for the variational bound fixes every Gaussian ground state up to a common spin rotation. The local moment is independent of the direction of the Néel vector. At distinct sites, the observable in [Fig. 10][1005-fig10] measures the $z$ components of the spins. If the Néel vector makes an angle $\theta$ with $\hat z$, then $C=C_\perp+(C_\parallel-C_\perp)\cos^2\theta$. The isotropic average replaces $\cos^2\theta$ by $1/3$.
 
-      Our curves keep the axis along $\hat z$, where the diagonal plateau lies close to $2[C(0,0) - \tfrac12]$. In the published figure (read by eye), the plateau lies far below that value at $u = 1$ and approaches it for $u \ge 5$, while $C(0,0)$ matches our calculation. Because no single axis reproduces this trend across all $u$ and the paper does not state how the axis was fixed, each published curve may come from an independently converged state with its own axis, analogous to the pseudospin gauge in Figs. [18][1005-fig18] and [22][1005-fig22].
+      Two starts at each of ten couplings converge to energies differing by less than $10^{-11}$. Fit one projection per coupling to the real-space data and Fourier transform the entire correlation matrix. This leaves [Fig. 11][1005-fig11] and the temperature dependence at $u=10$ in [Fig. 13][1005-fig13] as tests. The projection is not specified in the paper.
 
-      [Fig. 11][1005-fig11] is the Fourier transform of the same $C(\mathbf{y})$, so its peak $S(\pi,\pi)$ inherits the axis dependence. With the axis along $\hat z$, the peak is `7.7` at $u = 1$ and `83.5` at $u = 9$; in the plane it is `1.0`.
+      | $u$ | $\cos^2\theta$ | Maximum $\lvert\Delta C\rvert$ | Published $S(\pi,\pi)$ | Predicted $S(\pi,\pi)$ |
+      |---:|---:|---:|---:|---:|
+      | 1 | 0.31720 | 0.000295 | 3.108 | 3.136 |
+      | 2 | 0.52150 | 0.000462 | 9.572 | 9.588 |
+      | 3 | 0.62955 | 0.000501 | 21.130 | 21.153 |
+      | 4 | 0.65851 | 0.000214 | 32.099 | 32.079 |
+      | 5 | 0.90958 | 0.000565 | 54.659 | 54.693 |
+      | 6 | 0.90621 | 0.000336 | 62.429 | 62.397 |
+      | 7 | 0.95229 | 0.000456 | 71.603 | 71.611 |
+      | 8 | 0.93603 | 0.000154 | 74.835 | 74.846 |
+      | 9 | 0.92486 | 0.000173 | 77.284 | 77.270 |
+      | 10 | 0.93705 | 0.000685 | Clipped | 80.842 |
 
-      Figs. 10 and 11 are digitized from the arXiv vector PDFs ([published_1005_5284_fig10_11.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/published_1005_5284_fig10_11.csv), read by [digitize_1005_5284.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/digitize_1005_5284.py)). `fit_fig10_axis` in the reproduction script fits $C = c\, C_{\hat z} + (1 - c)\, C_{\perp}$ to the 16 points of each published Fig. 10 curve, with one free $c = \cos^2\theta$ per $u$ and our saved $C_{\hat z}$ and $C_{\perp}$. Without additional fitting, the same $c$ also reproduces the published Fig. 11 peak (a consistency check, since Fig. 11 transforms the same $C$):
-
-      | $u$ | $\cos^2\theta$ | max Fig. 10 residual | published $S(\pi,\pi)$ | predicted $S(\pi,\pi)$ |
-      |---|---|---|---|---|
-      | 1 | 0.317 | 3e-4 | 3.11 | 3.14 |
-      | 2 | 0.521 | 5e-4 | 9.57 | 9.59 |
-      | 3 | 0.630 | 5e-4 | 21.13 | 21.15 |
-      | 4 | 0.659 | 2e-4 | 32.10 | 32.08 |
-      | 5 | 0.910 | 6e-4 | 54.66 | 54.69 |
-      | 6 | 0.906 | 3e-4 | 62.43 | 62.40 |
-      | 7 | 0.952 | 5e-4 | 71.60 | 71.61 |
-      | 8 | 0.936 | 2e-4 | 74.84 | 74.85 |
-      | 9 | 0.925 | 2e-4 | 77.28 | 77.27 |
-      | 10 | 0.937 | 7e-4 | off the plot | 80.84 |
-
-      $C(0,0)$, which does not depend on the axis, agrees within $4\times 10^{-4}$ at every $u$. The $\hat z$ axis alone misses Fig. 10 by `0.036`–`0.163`; the orientation average misses by `0.03`–`0.52` for $u \ge 2$ and agrees within `0.0013` at $u = 1$, where $\cos^2\theta \approx 1/3$. The fit is stored in [1005_5284_fig10_axis_fit.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig10_axis_fit.csv); because the axis introduces one fitted parameter per $u$ that the paper does not state and $c$ does not vary smoothly with $u$, this match remains inferred.
-
-      Every gHFT solve behind these curves converges to the gradient tolerance $10^{-11}$ within 10 to 40 of the 800 allowed steps. Each $u$ is also checked from an initial state displaced by `1e-6`, retaining the collinear state unless the displaced start reaches an energy lower by more than `1e-9` (which fixes the spin axis along $\hat z$; at $u = 4$ the displaced start ends `2.4e-13` higher). The [saved data](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig10_spin_axis.csv) list $C(0,0)$, $C(5,5)$, and $S(\pi,\pi)$ for each axis, together with the step count and final gradient at each $u$.
-
+      [Digitized profiles](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/published_1005_5284_fig10_11.csv) · [Predictions](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig10_spin_axis.csv)
   - id: note-which-lattices-and-grids-were-used-for-the-thermal-calculations
-    note: Lattices and grids in the thermal calculations
-    tags: [size]
-    refs: [1005-fig10, 1005-fig7, 1005-tablei, 1005-fig15, 1005-fig17]
+    note: Lattice sizes and numerical resolution
+    tags:
+      - size
+      - convergence
+    refs:
+      - 1005-fig7
+      - 1005-tablei
+      - 1005-fig15
+      - 1005-fig17
     body: |-
-      The calculations use the published lattice sizes of $10\times 10$ PBC/OBC, including the spin correlations of [Fig. 10][1005-fig10], plus $8\times 8$ and $12\times 12$ for Fig. [7][1005-fig7] and Table I. Figs. [15][1005-fig15] and [17][1005-fig17] run on the full $21\times 21$ `(u, mu)` grids. All arrays are cached in `benchmarks/kraus_hubbard/data_1005/`, so `--plot-only` re-renders all 23 figures in ~10 seconds.
+      The homogeneous calculation uses periodic boundaries. It repeats [Fig. 7][1005-fig7] and the critical fits in [Table I][1005-tablei] for $L=8,10,12$. For each of four curvatures, [Figs. 15][1005-fig15] and [17][1005-fig17] use $21$ values of $u$ and $21$ potentials. The point at zero curvature is common to the uniform and trapped problems only for the same boundaries.
+
+      For digitized curves the intervals express coordinate and drawing resolution. At an uncertain abscissa compare the full range of the interpolated prediction there with the ordinate interval. Neighbouring vertices of a path and pixels of a line are correlated. Counts of overlapping intervals measure agreement at drawing precision. They have no statistical interpretation.
+
+      For the independent references in [Figs. 7][1005-fig7] and [9][1005-fig9], the square-lattice calculations share a set of projection runs with the study of attractive fermions. A particle–hole transformation on one spin suffices. At half filling the unshifted energies per site obey $e(u)=e(-u)+u/2$ and the repulsive local moment equals twice the attractive double occupancy. The [chain index](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_chains.csv) identifies the runs in the archive. The rings provide a direct check on sampling.
+
+      | Lattice | Discarded sweeps | Retained sweeps | Blocks of 32 sweeps |
+      | --- | ---: | ---: | --- |
+      | Rings | 256 | 4,096 | [L = 2](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/1d_L2_w256_n4096.nc) · [L = 4](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/1d_L4_w256_n4096.nc) |
+      | Squares | 256 | 1,024 | [L = 4](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/2d_L4_w256_n1024.nc) · [L = 6](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/2d_L6_w256_n1024.nc) · [L = 8](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/2d_L8_w256_n1024.nc) · [L = 10](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/2d_L10_w256_n1024.nc) · [L = 12](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/2d_L12_w256_n1024.nc) |
+      | Squares | 512 | 2,048 | [L = 4](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/2d_L4_w512_n2048.nc) · [L = 6](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/2d_L6_w512_n2048.nc) · [L = 8](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/2d_L8_w512_n2048.nc) · [L = 10](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/2d_L10_w512_n2048.nc) · [L = 12](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/2d_L12_w512_n2048.nc) |
+      | Squares | 2,048 | 16,384 | [L = 4](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/2d_L4_w2048_n16384.nc) · [L = 6](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/2d_L6_w2048_n16384.nc) · [L = 8](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/2d_L8_w2048_n16384.nc) · [L = 10](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/2d_L10_w2048_n16384.nc) |
 
   - id: note-use-the-unshifted-interaction-to-match-table-i-of-the-quartet-study
-    note: Use the unshifted interaction to match Table I of the quartet study
-    tags: [s3, c4, convention]
+    note: The energy in the quartet table
+    tags:
+      - convention
     refs: [1305-tablei, 1305-eq84]
-    parts:
-      - role: observation
-        body: |-
-          [Eq. (84)][1305-eq84] prints the shifted interaction $U\sum_x(n_{x\uparrow}-\tfrac12)(n_{x\downarrow}-\tfrac12) + \mu\sum_{x,\sigma} n_{x\sigma}$.
-      - role: verification
-        body: |-
-          At $(U, \mu) = (3, -0.5)$, the unshifted form $U\sum_x n_{x\uparrow}n_{x\downarrow} + \mu\sum_{x,\sigma} n_{x\sigma}$ yields $N_{\mathrm{tot}} = 74$ and $E_{\mathrm{gHFT}} = -152.428447$, matching published [Table I][1305-tablei] (`-152.4284`) to all 7 printed digits, whereas shifted Eq. (84) gives neither $N_{\mathrm{tot}} = 74$ nor `-152.4284`.
+    body: |-
+      Write $H_0=K+U\sum_i n_{i\uparrow}n_{i\downarrow}+\mu N$. Then [Eq. (84)][1305-eq84] gives $H_0-UN/2+25U$ on 100 sites. At fixed $N$ this changes only the energy zero. A minimization over $N$ also changes the preferred population.
 
+      For each entry of [Table I][1305-tablei] the files give the value with both conventions, the lowest energies found without fixing the population, and the states selected at the reported $N$. The entries near $-152.4284$ and $-172.1345$ favour $H_0$. This interpretation does not resolve the other differences.
+
+      For a trial at $j$ particles let $B_j$ be an upper bound on the energy without $\mu N$. If $j<n<k$, the lesser of $B_j+\mu j$ and $B_k+\mu k$ is at most $[(k-n)B_j+(n-j)B_k]/(k-j)+\mu n$. This tests whether the printed state can minimize the energy with variable particle number for any $\mu$. It says nothing about optimality at fixed $n$.
+
+      Take $n$ to be the particle number of both entries. With the unshifted interaction and half a unit of uncertainty in the last printed place, the Gaussian result at $U=5,n=80$ lies at least $0.00289t$ above the line joining determinants at 78 and 82. At $U=6,n=98$ the Gaussian and quartet results lie at least $1.47075t$ and $0.70376t$ above their respective lines from 80 to 100. In all three cases only the explicitly given trials enter the argument.
   - id: note-compare-the-doped-branch-at-fixed-filling-and-check-convergence
-    note: Compare the doped branch at fixed filling and check convergence
-    tags: [convergence]
+    note: What the quartet minimization determines
+    tags:
+      - convergence
+      - parameters
     refs: [1305-tablei, 1305-fig2]
-    parts:
-      - title: Grand-canonical vs. doped gHFT
-        body: |-
-          Under the unshifted Hamiltonian at $(5, -1)$ and $(6, -1.5)$, the global grand-canonical gHFT minimum is half-filled ($N = 100$) with energies `-168.1973` and `-209.2695`, whereas [Table I][1305-tablei] reports the doped branches at $N = 80$ and $N = 98$.
-      - title: Riemannian convergence and AFM amplitude
-        body: |-
-          The `QuartetGaussian` (`dimer_tiling`) runs use Barzilai–Borwein descent over $\mathrm{O}(400)\times\mathbb{R}^{50}$ with a cap of 20,000 steps, and all three fixed-$N$ runs converge in 1,776, 3,926, and 1,201 steps. At $(3, -0.5)$ and $(6, -1.5)$, they reach energies `0.067` and `0.506` below the published $\mathrm{FSBS}_4$ values at the published fillings $N = 74$ and $98$; because the 7-digit gHFT match at $(3, -0.5)$ fixes the Hamiltonian convention, these represent lower variational energies rather than a model mismatch. At $(6, -1.5)$, our matched-$N$ gHFT energy (`-208.0502`, $N = 98$) likewise lies `1.25` below the published gHFT value (`-206.8040`), and the converged $N = 98$ state has a Néel peak of $S(\pi, \pi) = 48.1$ compared with the published `8.0` (panel (c) evaluates $A(\vec{y})$ from origin `(0, 0)` on the minority-$\uparrow$ sublattice). At $(5, -1)$, the run ends `0.42` above the published energy and therefore provides an upper bound only.
+    body: |-
+      Check the variance of $N$ and the smallest eigenvalue of the symmetrized second moment matrix of $2\mathbf S$. A vanishing eigenvalue means that some spin axis has exactly equal populations, a stronger condition than $\langle S_z\rangle=0$. Rank the eligible states by energy before examining [Fig. 2][1305-fig2].
 
+      There is a direct test of the spin constraint. Let $m_x=n_{x\uparrow}-n_{x\downarrow}$ and $D=\sum_x m_x$. Then $S_x(0)=\langle m_xD\rangle$ and $|S_x(0)|^2\le C_x(0)\langle D^2\rangle$. The readings $S(0)=0.47708\pm0.00653$ and $C(0)=0.84027\pm0.00123$ imply $\langle D^2\rangle\ge 0.2631$ for a common origin. For an average over origins, $\langle D^2\rangle=100\,S(0)\ge 47.0554$. Thus the spin populations cannot be exactly equal along the measurement axis. They may be equal in the mean or fixed along another axis.
+
+      For each selected state the code reconstructs a product of two-particle geminals on disjoint quartets. In their natural basis the pairing witness is $\mathcal M=1+\sum_j|\sin 2\beta_j|/(N/2)$. The upper bound follows by dephasing the two alternatives of each geminal and applying Cauchy–Schwarz to each remaining coherence. The optimizing basis attains the bound. The energy of the reconstructed state differs by less than $6\times10^{-11}t$.
   - id: note-start-the-gaussian-curve-in-fig-2-from-the-maximally-mixed-state
-    note: Start the Gaussian curve in Fig. 2 from the maximally mixed state
-    tags: [s4, c4, parameters]
+    note: Time of the first Gaussian projection
+    tags:
+      - parameters
     refs: [1206-fig2]
-    parts:
-      - role: observation
-        body: |-
-          The exact trajectory starts from the pure interacting ground state $\rho_0$. In published [Fig. 2(b)][1206-fig2]–(c), the Gaussified curve starts at $p_{\rho_G}(0) \approx 0$, $d\Gamma(0) \approx 2.30$, and $d\rho(0) \approx 1.00$.
-      - role: verification
-        body: |-
-          Initializing `evolve_dissipative_fgs` from the maximally mixed Gaussian state $\Gamma_G(0) = 0$ ($\rho_G(0) = \mathbb{I}/256$) matches all three initial values, yielding $d\Gamma(0) = 2.2995$, $d\rho(0) = 0.9980$, and $p_{\rho_G}(0) = 0.0039$, as well as the full $t \in [0, 400]$ curves.
+    body: |-
+      Let $\mathcal G$ replace a state by the Gaussian with the same covariance. Starting with the interacting ground state, iterate $\rho_{j+1}=\mathcal G(e^{h\mathcal L}\rho_j)$. The first step acts on the correlated state. Translation and axial spin symmetry make each subsequent Gaussian diagonal in momentum and spin. The calculation evolves all eight occupation operators by the adjoint channel and averages their diagonal elements with the independent occupation probabilities. This sums over every particle sector.
 
+      For each of 15 choices of $h$ the calculation also tests projecting at time zero. Among these 30 possibilities, $h=1/20$ and first projection at $h$ minimize the root mean square deviation in $d_\Gamma$ for $1\le t\le29$, giving $0.000445$ against $0.00506$ for the next choice. Several intervals agree within the line width. The paper does not specify $h$. The continuous projected equation from the exact covariance gives $d_\Gamma(1)=1.02136$ against a reading near $1.00041$. Halving the integration step changes the covariances by at most $5.1\times10^{-8}$.
+
+      The spin populations explain the sensitivity to the first step. Put $q=\langle N_\downarrow\rangle/L$ and let $d$ denote the double occupancy per site. Then $\dot q=-\kappa(q-d)$. For the exact ground state $d=0.0718313$. For a homogeneous normal Gaussian state without spin coherence at half filling $d=q(1-q)$, giving $q(t)=1/(2+\kappa t)$ from a balanced start. At $\kappa t=1$ the corresponding spin count is $4/3$. Delaying the first projection until $h=0.05$ gives $1.31780$.
+
+      The first point of [Fig. 2][1206-fig2] is exceptional. The tracial Gaussian $I/256$ gives the two displayed initial distances and agrees with the small initial purity. It gives $d_\Gamma(1)=1.75652$. At the first two common abscissae, adding the published Gaussian spin populations gives $3.32410\pm0.04428$ and $4.00000\pm0.04428$. These intervals are disjoint. All 127 positive-time sums contain four. The jump and the Gaussian projection each conserve the mean total number.
 methods:
   - name: Kraus and collaborators · Methods and code
     settings: |-
-      These three spin-$1/2$ Fermi–Hubbard studies cover 25 numerical figures and two tables: `1005.5284` applies generalized Hartree–Fock theory (gHFT) to homogeneous, thermal, trapped, and ramped $10\times 10$ systems; `1305.4577` applies deterministic quartet states (`QuartetGaussian`, $\mathrm{FSBS}_4$) on the doped repulsive $10\times 10$ lattice; and `1206.3102` tests mixed-state Lindblad TDVP under spin-flip dissipation on a 1D $L = 4$ chain.
+      For equilibrium Gaussian states we compare imaginary-time descent with the gap and number equations, and repeat the calculation in a trap. For the quartet states we fix the particle and spin populations before comparing total energies. The four-site ring admits a direct comparison of projected and exact evolution.
     modules: |-
-      `gaussianx.vqs.FermionGaussian`, `gaussianx.vqs.QuartetGaussian`, `gaussianx.gaussian.lindblad`, `gaussianx.observable.pairing`, `gaussianx.minimizers.fermion_gibbs_fixed_point`, `gaussianx.models.kraus_hubbard` · **Benchmark scripts:** [reproduce_1005_5284.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/reproduce_1005_5284.py), [reproduce_1305_4577.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/reproduce_1305_4577.py), [reproduce_1206_3102.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/reproduce_1206_3102.py)
+      `gaussianx.models.hubbard_equilibrium`, `gaussianx.models.hubbard_evolution`, `gaussianx.models.kraus_hubbard`, `gaussianx.vqs.QuartetGaussian`, `gaussianx.observable.pairing`, `gaussianx.gaussian.lindblad`, `gaussianx.fock.normal_sector_density`
     compute: |-
-      Single CPU workstation (float64) · $10 \times 10$ PBC/OBC (plus $8 \times 8$, $12 \times 12$, and $21 \times 21$ grids) for `1005.5284` gHFT, $10 \times 10$ PBC + $2 \times 2$ Fock ED for `1305.4577` $\mathrm{FSBS}_4$, and $L = 4$ ($2^8$-dim Lindblad, $t \in [0, 400]$) for `1206.3102` · cached arrays re-render in ~10 s (`--plot-only`).
+      Double precision on CPUs and V100 GPUs. The square has $10\times10$ sites, with $8\times8$ and $12\times12$ checks. The trap diagrams use all four $21\times21$ grids. The dissipative calculation retains the full four-particle Hilbert space accessible from the initial state.
 
   - text: |-
-      **Coverage (`arXiv:1005.5284`):** **25** total items · **23 / 23** numerical figures (Figs. 2–24) + **1 / 1** numerical table (Table I) compared · **1** schematic figure excluded (Fig. 1: algorithm diagrams).
+      The comparison covers the 23 numerical figures and Table I. Fig. 1 is a schematic. Readings are taken directly from the source drawings. Every alternative described below is tested alongside the stated settings.
+
+      [Uniform states](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/data_1005/stage1_homogeneous.nc) · [Trap maps](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/data_1005/stage2_trap_maps.nc) · [Trapped states](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/data_1005/stage3_trapped.nc) · [Real time](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/data_1005/stage4_ramps.nc)
+
+      [Energy and order readings](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/published_1005_5284_equilibrium.csv) · [Comparison at each point](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_equilibrium_comparison.csv) · [Direction weights](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_directions.csv) · [Time series from the paper](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/published_1005_5284_ramps.csv) · [Ramp comparison](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_ramp_comparison.csv)
 
   - ledger:
       guide: Figures and tables · Kraus & Cirac (2010)
@@ -213,84 +237,145 @@ methods:
           tags: [schematic]
         - refs: [1005-fig2]
           description: Half-filled ground-state energy $E_0(u)$ for $u \in [-10, 10]$ on $10\times 10$ PBC
-          tags: [compared]
+          tags:
+            - compared
         - refs: [1005-fig3]
           description: Doped attractive energy $E(\mu)$ for $u \in \{-2, -6, -10\}$ over $\mu \in [0, 5]$
-          tags: [compared]
+          tags:
+            - compared
+            - convention
+          detail: The horizontal variable differs from the potential in Eq. (27) by a constant shift.
         - refs: [1005-fig4]
           description: Half-filled thermal free energy $F(\beta)$ for $u = -1, \dots, -10$ over $\beta \in [0.4, 1.6]$
-          tags: [compared]
+          tags:
+            - compared
+            - convention
+          detail: The temperature-independent interaction constant changes the vertical scale.
         - refs: [1005-fig5]
           description: Thermal pairing $P(\beta)$ and critical points $\beta_c$ for $u = -5, \dots, -10$
-          tags: [compared]
+          tags:
+            - compared
+            - convention
+          detail: The direction of the order parameter is inferred from Fig. 18.
         - refs: [1005-tablei]
           description: Pairing critical exponent $\gamma$ in $P = a(T_c - T)^\gamma$ across $u = -5, \dots, -10$
-          tags: [compared]
+          tags:
+            - compared
+          detail: Test the fitting interval, stopping rule and rounding of the critical point.
         - refs: [1005-fig6]
           description: Ground-state pairing map $P(u, \mu)$ with contours $N = 50, 100, 150$
-          tags: [compared]
+          tags:
+            - compared
+          detail: Test the particle contours independently of the pairing intensity.
         - refs: [1005-fig7]
           description: Relative energy error $e(u)$ vs. QMC on $8\times 8$, $10\times 10$, $12\times 12$ ($u = 2, 4, 8, 10$)
-          tags: [partial, missing]
-          detail: Untraced QMC anchors, one per $u$ for all sizes
+          tags:
+            - compared
+            - published
+          detail: The original comparison energy at $u=10$ is unidentified. A new projector estimate is given at each size.
         - refs: [1005-fig8]
           description: Repulsive half-filled momentum distribution $n(\mathbf{k})$ for $u = 1, \dots, 10$
-          tags: [compared]
+          tags:
+            - compared
         - refs: [1005-fig9]
           description: Repulsive local moment $C(0,0)$ for $u = 0, \dots, 10$ vs. QMC
-          tags: [compared]
+          tags:
+            - compared
+            - published
+          detail: Published Monte Carlo results and the zero-temperature control are distinguished.
         - refs: [1005-fig10]
           description: Equal-time spin–spin correlation $C(\mathbf{y})$ along $(0,0)\to(5,0)\to(5,5)\to(0,0)$
-          tags: [compared, convention]
-          detail: Néel axis along $\hat z$
+          tags:
+            - compared
+            - convention
+          detail: One spin direction per coupling is fitted here.
         - refs: [1005-fig11]
           description: Magnetic structure factor $S(\mathbf{k})$ along $(0,0)\to(\pi,0)\to(\pi,\pi)\to(0,0)$
-          tags: [compared, convention]
-          detail: Néel axis along $\hat z$
+          tags:
+            - compared
+            - convention
+          detail: The spin directions are fixed by Fig. 10.
         - refs: [1005-fig12]
           description: Local density $n(\mu)$ for repulsive $u = 6$ over $\mu \in [-2, 2]$
-          tags: [compared]
+          tags:
+            - compared
+          detail: A diagonal wall beats every spin pattern covariant under translations up to global rotations at the two endpoints.
         - refs: [1005-fig13]
           description: 3D thermal antiferromagnetic correlation $A(d, \beta)$ at $u = 10$ ($d = 1\dots 10$, $\beta \in [0, 1]$)
-          tags: [compared]
+          tags:
+            - compared
+            - convention
+          detail: A single update per temperature fits the surface but leaves a large gap residual.
         - refs: [1005-fig14]
           description: Nearest-neighbor AFM order $A_{1,2}$ and Mott fluctuation $O_M$ at $u = 25, 50, 75, 100$
-          tags: [compared]
+          tags:
+            - compared
+            - convention
+          detail: The charge fluctuation is independent of the spin axis.
         - refs: [1005-fig15]
           description: Trap-center density maps $n_{\mathrm{center}}(u, \mu)$ for $V_t = 0, 0.05, 0.1, 0.25$
-          tags: [compared]
+          tags:
+            - compared
+          detail: Every point was recalculated. Some colour boundaries differ.
         - refs: [1005-fig16]
-          description: 3D trapped density profiles $n(h, v)$ at $u = -5$ for $V_t = 0.01, 0.05, 0.1, 0.25$
-          tags: [compared]
+          description: Density at all 100 sites for each of four trap curvatures at $u=-5$
+          tags:
+            - compared
+            - convention
+          detail: The profiles favour a fixed potential.
         - refs: [1005-fig17]
           description: Trapped pairing-per-particle maps over $u \in [-10, 0]$, $\mu \in [0, 5]$ with $N$ contours
-          tags: [partial]
-          detail: The published strong-attraction dilute edge maps to $\mu > 5$ under the reflected chemical potential, outside our grid, so the maps are compared by feature
+          tags:
+            - compared
+            - convention
+          detail: Exchanging the scaled axes accounts for all 187 particle contour vertices. Some pairing contours still disagree, even at zero interaction.
         - refs: [1005-fig18]
           description: Trapped ground-state pairing per particle vs. $u \in [-10, 10]$ at center half-filling
-          tags: [compared]
+          tags:
+            - compared
+            - convention
+          detail: The homogeneous points determine the pairing direction. The largest trap leaves discrepancies.
         - refs: [1005-fig19]
           description: Finite-temperature trapped pairing vs. $\beta \in [0, 2]$ at $u = -10$ and $u = -5$
-          tags: [compared]
+          tags:
+            - compared
+            - convention
+          detail: The trapped curves favour half the stated curvature.
         - refs: [1005-fig20]
           description: Momentum-space pair wavefunction $\lvert \phi(k_x, k_y)\rvert^2$ at $u = -6$ for $V_t = 0, 0.05, 0.1, 0.25$
-          tags: [compared]
+          tags:
+            - compared
+            - convention
+          detail: Only contour shapes are identifiable.
         - refs: [1005-fig21]
-          description: BEC–BCS linear ramp energy $E(u)$ ($u = -7 \to +7$) with insets $u = -2 \leftrightarrow +2$
-          tags: [partial]
-          detail: The late repulsive part of the slow ramps is pending; roundoff breaks the symmetry there
+          description: Energy in the forward ramp and the two shorter sweeps
+          tags:
+            - compared
+            - convention
+          detail: The rate inferred from the grid also predicts the two insets.
         - refs: [1005-fig22]
           description: Pairing survival during linear ramps $u = -2 \to +2$ and $u = +2 \to -2$ ($T_f = 100, 250$)
-          tags: [compared]
+          tags:
+            - compared
+            - convention
+          detail: The curves use the rate from Fig. 21 and initial direction from Fig. 18.
         - refs: [1005-fig23]
           description: Reversible harmonic-trap squeeze energy $E(V_t)$ ($V_t = 0.1 \leftrightarrow 0.25$, $T = 100, 200$)
-          tags: [compared]
+          tags:
+            - compared
         - refs: [1005-fig24]
           description: Reversible harmonic-trap squeeze pairing $P(V_t)$ ($V_t = 0.1 \leftrightarrow 0.25$, $T = 100, 200$)
-          tags: [compared]
+          tags:
+            - compared
 
   - text: |-
-      **Coverage (`arXiv:1305.4577`):** **4** total items · **1** numerical figure (Fig. 2) and **1** numerical table (Table I) compared in part, from converged $\mathrm{FSBS}_4$ runs · **2** schematic figures excluded (Fig. 1: operator diagram $\bar{A}_{\vec{\mu}}^{(k)}$; Fig. 3: mean-energy derivation sketch for $H_d$).
+      Figs. 1 and 3 are diagrams. The numerical targets are Table I and Fig. 2. At each coupling the search includes gHFT states, which also give a variational bound within the larger family.
+
+      As a check, set $t=0$ in [Eq. (76)][1305-eq76]. On each quartet the interaction couples only the vacuum and the fully occupied state, giving a least energy $-|U|$. This ground state belongs to the family (75b). Both signs of [Eq. (77)][1305-eq77] give a two-particle state of energy zero. These statements can be checked in dimension 16.
+
+      [Primary states](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_states.nc) · [Minimization records](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_starts.csv) · [Energies and witnesses](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_table1.csv) · [Small systems](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_controls.csv) · [Alternating steps](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_alternating.csv) · [Continued descents](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_continuation.csv) · [Final frames](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_continuation.nc)
+
+      [Trial bounds](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_population_bounds.csv) · [Determinant calculations](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_determinant_trials.csv) · [Determinant energies](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_determinant_bounds.csv) · [Determinants](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_determinants.nc) · [Primary energy intervals](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_collinear.csv) · [Fixed populations](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_populations.csv) · [Paired orbitals at U = 3](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_populations_U3.nc) · [Paired orbitals at U = 5](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_populations_U5.nc) · [Paired orbitals at U = 6](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_populations_U6.nc) · [Interval calculation](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/population_bounds.py)
 
   - ledger:
       guide: Figures and tables · Kraus, Lewenstein & Cirac (2013)
@@ -301,19 +386,24 @@ methods:
           tags: [schematic]
         - refs: [1305-tablei]
           description: Variational energies ($E_{\mathrm{gHFT}}$, $E_{\mathrm{FSBS}_4}$) and pairing witness $\mathcal{M}(\rho)$ on $10\times 10$ PBC
-          tags: [partial]
-          detail: Converged $\mathrm{FSBS}_4$ lies below the published energy at $(3,-0.5)$ and $(6,-1.5)$ and above it at $(5,-1)$
+          tags:
+            - compared
+            - convention
+          detail: Four of the six entries admit lower energies at the same particle numbers.
         - refs: [1305-fig2]
           description: Correlation functions $C(\vec{y})$, $S(\vec{k})$, and $A(\vec{y})$ at $(U, \mu) = (6, -1.5)$
-          tags: [partial]
-          detail: Converged $N = 98$ state, with $S(\pi,\pi) = 48.1$ compared with the published 8.0
+          tags:
+            - compared
+          detail: Choose the state by its energy. Fit only the real-space spin data.
         - id: coverage-2-4
           item: Fig. 3
           description: Sketch illustrating minimal mean energy of symmetric Hamiltonian $H_d$
           tags: [schematic]
 
   - text: |-
-      **Coverage (`arXiv:1206.3102`):** **2** total items · **1 / 1** numerical figure (Fig. 2) compared · **0** numerical tables · **1** schematic figure excluded (Fig. 1: mixed-state TDVP projection cone).
+      Fig. 1 illustrates the projection principle. Fig. 2 compares dynamics. The independent small-system check varies the metric parameter $\alpha$ in Theorem 1.
+
+      [Metric test](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1206_3102_alpha.csv) · [States and observables](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1206_3102_fig2_data.nc) · [Time evolution](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1206_3102_dissipative_tdvp.csv) · [Numerical checks](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1206_3102_diagnostics.csv)
 
   - ledger:
       guide: Figures and tables · Kraus & Osborne (2012)
@@ -323,8 +413,11 @@ methods:
           description: Geometric schematic of mixed-state TDVP projection onto variational manifold $\mathcal{V}$
           tags: [schematic]
         - refs: [1206-fig2]
-          description: Exact vs. Gaussified Lindblad dynamics on 1D $L = 4$ PBC Hubbard chain ($t \in [0, 400]$)
-          tags: [compared]
+          description: Exact and Gaussian Lindblad evolution on four sites, including the last visible samples
+          tags:
+            - compared
+            - convention
+          detail: A finite interval between Gaussian projections accounts for the positive-time data.
 
 results:
   - divider: true
@@ -348,7 +441,9 @@ results:
         image: kraus_hubbard/repro_1005_fig2.webp
         alt: gaussianx 1005.5284 Fig. 2
       result: |-
-        On the half-filled $10\times 10$ periodic lattice ($\mu = 0$), `solve_ghft_ground_state` matches exact Bach–Lieb–Solovej energies across all 21 integer couplings $u \in [-10, +10]$ with a maximum relative error of `2.35e-15`, well below the paper's `< 2e-8` tolerance. Particle-hole symmetry enforces $E_0(-u) = E_0(+u)$, spanning `-159.554` at $u = 0$ to `-288.171` at $u = \pm 10$.
+        At half filling a particle–hole transformation on one spin interchanges $u$ and $-u$. All 21 energy readings overlap the imaginary-time results. The total energies agree with the independent gap equation to $6\times10^{-14}t$.
+
+        [Energies and local moments](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_half_filling_gs.csv)
 
   - divider: true
 
@@ -367,7 +462,9 @@ results:
         image: kraus_hubbard/repro_1005_fig3.webp
         alt: gaussianx 1005.5284 Fig. 3
       result: |-
-        Using the unshifted chemical potential $\mu \in [0, 5]$ with the constant offset $+25u$ (equivalently $\mu_{\mathrm{eff}} = \mu + u/2$), `solve_ghft_ground_state` agrees with our exact gHFT solution across $u = -2, -6, -10$ to a maximum relative error of `1.17e-9` (an internal check of the solver rather than of the paper). Energies span `[-294.37, -50.00]` at $u = -2$, `[-750.00, -150.00]` at $u = -6$, and `[-1250.00, -288.17]` at $u = -10$.
+        The literal potential in Eq. (27) accounts for five of 29 visible points. With $m=\mu-u/2$ on the horizontal axis, all 29 agree within the coordinate intervals. The calculations cover all 30 parameters, including $u=-10$, $m=5$ where no separate marker could be read.
+
+        [Number and gap solutions](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_doped_attractive.csv)
 
   - divider: true
 
@@ -386,7 +483,9 @@ results:
         image: kraus_hubbard/repro_1005_fig4.webp
         alt: gaussianx 1005.5284 Fig. 4
       result: |-
-        Across all 10 couplings $u = -1, \dots, -10$ and 13 inverse temperatures $\beta \in [0.4, 1.6]$, `fermion_gibbs_fixed_point` agrees with our exact thermal gHFT free energy to a maximum relative error of `1.04e-9` (an internal solver check rather than a check against the paper). Subtracting $+25u$ recovers the published `[-400, 0]` range, giving `-38.2` for $u = -10$ and `-161.3` for $u = -1$ at $\beta = 1.6$.
+        At the displayed abscissae all 130 readings agree with $F(\beta)-25u$. None agrees with the unmodified free energy of Eq. (27). The subtraction is independent of temperature.
+
+        [Free energies](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_thermal_free_energy.csv)
 
   - divider: true
 
@@ -405,7 +504,9 @@ results:
         image: kraus_hubbard/repro_1005_fig5.webp
         alt: gaussianx 1005.5284 Fig. 5
       result: |-
-        Fixed-point thermal states (dots) and exact BCS gap bisection (solid lines) track $P = \frac{2}{M}\sum_{kl}|\langle a^\dagger_k a^\dagger_l\rangle|^2$ across $\beta \in [0, 1.2]$ for $u = -5, \dots, -10$. Transition points match the analytical circles at $\beta_c = 0.9782, 0.7688, 0.6353, 0.5426, 0.4742, 0.4216$.
+        The pure pairing direction accounts for 432 of 600 ordinates. Using the directions from Fig. 18 gives 600 of 600 within the width of the line. A stricter test reads the 359 actual vertices of the vector paths on the stated mesh. The equilibrium solution accounts for 346. All 13 discrepancies are within one mesh step of a marked point. Taking 100 Gibbs updates per temperature accounts for all 359 but leaves a gap residual as large as $0.00252$. All constant counts from 95 to 110 work for these vertices. At $u=-10$ and $\beta=0.42$, 94 updates give too much pairing and 111 give too little. Monotonicity then excludes all smaller and larger constant counts for this schedule. Each of the six abscissae marked by a circle agrees with the critical inverse temperature rounded to the nearest $0.01$. The continuous critical points are given below.
+
+        [Thermal pairing](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_pairing_vs_T.csv) · [Published vertices](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/published_1005_5284_fig5_vertices.csv) · [Predictions at the vertices](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig5_vertices.csv) · [Slopes from the drawing](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig5_slopes.csv)
 
   - section: Table I (`1005.5284`) — Pairing Critical Exponent $\gamma$ ($P = a(T_c - T)^\gamma$)
     level: 4
@@ -421,14 +522,12 @@ results:
       guide: Pairing exponent and critical temperature
       refs: [1005-tablei]
       columns:
-        - Coupling $u$
-        - Exact $\beta_c$ ($10\times 10$)
-        - Exact $T_c$ ($10\times 10$)
-        - Published Table I $\gamma$
-        - |-
-          `gaussianx` finite-window $\gamma$ ($\Delta\beta \in [0.01, 0.15]$)
-        - |-
-          `gaussianx` asymptotic $\gamma$ ($8\times 8$ / $10\times 10$ / $12\times 12$)
+        - $u$
+        - $\beta_c$ ($L=10$)
+        - Published $\gamma$
+        - Converged, 15 points
+        - 100 updates, 9 points
+        - Near $T_c$
       align:
         - center
         - right
@@ -437,45 +536,50 @@ results:
         - right
         - right
       rows:
-        - - $-5$
-          - "`0.9782`"
-          - "`1.0223`"
-          - "`0.87`"
-          - "`0.958`"
-          - "`1.000` / `1.000` / `1.000`"
-        - - $-6$
-          - "`0.7688`"
-          - "`1.3007`"
-          - "`0.90`"
-          - "`0.946`"
-          - "`1.000` / `1.000` / `1.000`"
-        - - $-7$
-          - "`0.6353`"
-          - "`1.5740`"
-          - "`0.80`"
-          - "`0.935`"
-          - "`1.000` / `1.000` / `1.000`"
-        - - $-8$
-          - "`0.5426`"
-          - "`1.8431`"
-          - "`1.04`"
-          - "`0.925`"
-          - "`1.000` / `1.000` / `1.000`"
-        - - $-9$
-          - "`0.4742`"
-          - "`2.1087`"
-          - "`1.14`"
-          - "`0.915`"
-          - "`1.000` / `1.000` / `1.000`"
-        - - $-10$
-          - "`0.4216`"
-          - "`2.3717`"
-          - "`1.00`"
-          - "`0.906`"
-          - "`1.000` / `1.000` / `1.000`"
-
+        -   - '-5'
+            - '0.978159'
+            - '0.87'
+            - '0.9575'
+            - '0.8728'
+            - '0.99986'
+        -   - '-6'
+            - '0.768821'
+            - '0.90'
+            - '0.9461'
+            - '0.9000'
+            - '0.99986'
+        -   - '-7'
+            - '0.635308'
+            - '0.80'
+            - '0.9354'
+            - '0.7993'
+            - '0.99985'
+        -   - '-8'
+            - '0.542570'
+            - '1.04'
+            - '0.9252'
+            - '1.0472'
+            - '0.99985'
+        -   - '-9'
+            - '0.474225'
+            - '1.14'
+            - '0.9154'
+            - '1.1364'
+            - '0.99986'
+        -   - '-10'
+            - '0.421645'
+            - '1.00'
+            - '0.9060'
+            - '1.0019'
+            - '0.99986'
   - text: |-
-      In mean-field BCS theory, the gap scales as $\Delta(T) \propto (T_c - T)^{1/2}$; because the pairing measure obeys $P \propto \Delta^2$, its exact asymptotic exponent is $\gamma = 1$ on $8\times 8$, $10\times 10$, and $12\times 12$ lattices. Fitting over a finite window $\Delta\beta \in [0.01, 0.15]$ yields apparent exponents of `0.906`–`0.958` due to saturation, while critical slowing down near $\beta_c$ accounts for the `±0.15` scatter in published Table I.
+      The linearized gap equation determines $T_c$. In the limit $T\uparrow T_c$ the squared gap, and hence $P$, vanish linearly. A fit at the first 15 offsets $\beta-\beta_c=0.01,\ldots,0.15$ gives smaller slopes.
+
+      The circles in Fig. 5 suggest rounding $\beta_c$ to two decimal places. Descend from $\beta=1.20$ on a mesh of width $0.01$, starting with the ground-state gap. After 100 updates per temperature, fit $\log P$ against $\log(T_c-T)$ at the first nine mesh points above the rounded $\beta_c$. Five slopes round to the printed values. The difference at $u=-8$ is about $0.0072$. This choice was found by varying the number of updates and the window. None of the constant counts allowed by Fig. 5 reproduces the six rounded slopes with this fit. Only 95 gives $1.04$ at $u=-8$, and at least 98 are required for $1.14$ at $u=-9$. The table alone does not determine the algorithm or the asymptotic exponent.
+
+      To check consistency between Fig. 5 and Table I, use only the nine vertices of the plotted curve at the same temperatures. The slope is a linear combination of the nine logarithms of $P$. Bounding each by its coordinate interval gives a range containing the printed slope at all six couplings. At $u=-8$ the range is $[1.03930,1.06150]$. It includes both the printed $1.04$ and the 100-step result $1.04716$.
+
+      [Slopes from Fig. 5](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig5_slopes.csv) · [Critical points and exponents](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_table1.csv) · [Fit windows](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_critical_windows.csv) · [All tests](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_critical_fits.csv)
 
   - divider: true
 
@@ -494,7 +598,9 @@ results:
         image: kraus_hubbard/repro_1005_fig6.webp
         alt: gaussianx 1005.5284 Fig. 6
       result: |-
-        Evaluated with `exact_homogeneous_ghft_2d` on a $37\times 41$ grid over $u \in [-10, -1]$ and unshifted chemical potential $\mu \in [0, 5]$, the pairing ridge peaks at $P = 0.433$ along half-filling $\mu = -u/2$ ($N = 100$) and is framed symmetrically by the $N = 50$ and $N = 150$ contours.
+        The pure BCS calculation agrees with 98 of 110 colour samples. Using the direction from Fig. 18 at half filling gives 106. As a separate test, draw contours in inferred steps of $0.0025$ before assigning the 64 colours. This accounts for 71,955 of 72,801 colour boundaries within 1.5 pixels, compared with 69,691 for direct colour thresholds. Both procedures predict the same total of 2,261 of 2,490 readable pixels near the grid points. The particle-number contours of the coarse grid pass within 1.5 pixels of all 1,282 sampled white pixels outside the labels. Refining the grid moves the contours, particularly at small $|u|$.
+
+        [Published geometry](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/published_1005_5284_fig6.csv) · [Comparison](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig6_comparison.csv) · [Particle contours](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/published_1005_5284_fig6_particles.csv) · [Contour test](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig6_particles_comparison.csv) · [Colour indices](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/published_1005_5284_fig6_palette.nc) · [Colour boundaries](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig6_bands_comparison.csv) · [Pixels near the mesh](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig6_patches_comparison.csv) · [Normalization in Figs. 6 and 17](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig6_17.csv)
 
   - divider: true
 
@@ -513,7 +619,9 @@ results:
         image: kraus_hubbard/repro_1005_fig7.webp
         alt: gaussianx 1005.5284 Fig. 7
       result: |-
-        On the $10\times 10$ lattice, exact unshifted gHFT energies per site are `-1.1354`, `-0.7970`, `-0.4659`, and `-0.3817` at $u = 2, 4, 8, 10$. Relative to the QMC anchors (`-1.170`, `-0.880`, `-0.480`, `-0.401`), the $L = 8 / 10 / 12$ errors are `0.0332 / 0.0296 / 0.0280` at $u = 2$, and `0.0943`, `0.0294`, and `0.0481` at $u = 4, 8, 10$. Because the QMC anchors are untraced, these errors do not confirm the published markers.
+        The comparison uses the unshifted energy per site at each size. [Hirsch, p. 4410](https://people.smp.uq.edu.au/JoelCorney/biborb/bibs/Hubbard/papers/Hirsch1985a.pdf#page=8) quotes extrapolations $-1.17(2),-0.88(3),-0.48(5)$ at $u=2,4,8$. Using each central value at all three sizes accounts for eight of nine ratios before allowing for extrapolation error. [Giamarchi and Lhuillier](https://doi.org/10.1103/PhysRevB.43.12943), Ref. [30] of the paper, study $u=10$ by variational Monte Carlo. The precise denominator at that coupling remains unidentified. If the negative reference energy is common to the three sizes and below the Gaussian energies, then $g_i/g_j=(1-r_i)/(1-r_j)$ for the Gaussian energies per site $g_L$ and printed errors $r_L$. All twelve pairs of sizes and couplings pass this check. At $u=8,10$ the drawing also permits the opposite sign. This identity supplies no absolute reference energy. The new projector estimates use the corresponding lattice at all twelve points. None of their twelve 95% sampling intervals for the ratio intersects the corresponding reading interval. The bars in the figure give one standard error. These estimates have finite projection length and time step.
+
+        [Projector comparison](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_projector.csv) · [Ratios between sizes](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig7_ratios.csv) · [Finite products and exact energies](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_checks.csv) · [Monte Carlo estimates](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_estimates.csv) · [Comparison runs](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_production.csv) · [Chain diagnostics](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_chains.csv) · [Binned samples](https://github.com/LionSR/gaussianx/tree/main/benchmarks/hubbard_fgs/projector_blocks/)
 
   - divider: true
 
@@ -532,7 +640,9 @@ results:
         image: kraus_hubbard/repro_1005_fig8.webp
         alt: gaussianx 1005.5284 Fig. 8
       result: |-
-        We evaluate $n(\mathbf{k})$ across $u = 1, \dots, 10$ along the 31-point path $(0,0)\to(\pi,\pi)\to(\pi,0)\to(0,0)$ ($\Delta k = \pi/10$). Increasing $u$ broadens the Fermi step while $n(\pi/2,\pi/2)$ and $n(\pi,0)$ remain pinned at `0.50`, and the off-grid oscillations appear at the same points in the published curves when compared by eye.
+        The finite Fourier sum is evaluated in steps of $\pi/10$ along the three segments. Only alternate points lie on the periodic momentum grid. All 310 readings, including the intervening oscillations, agree within drawing precision.
+
+        [Momentum distributions](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_repulsive_nk.csv)
 
   - divider: true
 
@@ -551,7 +661,9 @@ results:
         image: kraus_hubbard/repro_1005_fig9.webp
         alt: gaussianx 1005.5284 Fig. 9
       result: |-
-        On $10\times 10$ PBC, the local moment $C(0,0)$ rises monotonically from `0.516` at $u = 0$ (where lifting the nested Fermi-surface degeneracy introduces a small offset) and `0.535` at $u = 1$ to `0.930` at $u = 10$, tracking the Varney–Scalettar QMC diamonds (`0.57` to `0.91` for $u = 1\dots 8$).
+        Ten of eleven Gaussian local moments agree. At $u=0$ the equal mixture on the zero modes gives $1/2$, as in the paper’s text and caption. The marker is at $0.506736\pm0.000319$. A different free ground state can realize this value. [Varney et al., Fig. 4](https://web.cs.ucdavis.edu/%7Ebai/publications/varneyleebai09.pdf#page=4) give several temperatures on the $10\times10$ lattice. At the resolution of the drawing no single temperature accounts for the eight reference markers. The separate projector calculation tests the zero-temperature limit. Its eight 95% sampling intervals miss the published Monte Carlo markers. At $u=4$ the marker is at $0.77$ and the finite projection gives $0.74934$ with standard error $0.00022$. The bars give one standard error and omit systematic projection errors.
+
+        [Projector comparison](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_projector.csv) · [Published temperature series](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig9_references.csv) · [Free ground states](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_free_shell.csv)
 
   - divider: true
 
@@ -570,15 +682,17 @@ results:
         image: kraus_hubbard/repro_1005_fig10.webp
         alt: gaussianx 1005.5284 Fig. 10
       result: |-
-        Both calculations use the $10\times 10$ lattice of Sec. IV (the $24\times 24$ lattice in the caption refers to the QMC benchmark). Collinear $S^z$ Néel initialization fixes the gauge with the spin axis along $\hat{z}$, leaving only $C(0,0)$ independent of that choice. Along $(0,0)\to(5,0)\to(5,5)$, $C(\mathbf{y})$ alternates in sign and then remains positive along the diagonal $(5,5)\to(0,0)$. Read by eye, the values at $(0,0)$ agree with the published curves, whereas along the diagonal the published plateaus lie below ours at every $u$, by a large factor at small $u$ (see the note on the [Néel axis](#note-choose-the-neel-axis-before-comparing-the-correlations-in-fig-10)). The [saved profiles](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig10_spin_axis.csv) list $C(0,0)$ and $C(5,5)$ for each $u$.
+        Fit the squared direction cosine to the 16 points at each coupling. Across all 160 readings the largest remaining absolute difference is below $6.9\times10^{-4}$. The fitted directions describe these data, so an independent test is needed.
+
+        [Spin directions](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig10_spin_axis.csv) · [Spin comparisons](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig10_11_comparison.csv) · [Published spin data](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/published_1005_5284_fig10_11.csv) · [Clipped peak](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/published_1005_5284_spin_axes.csv) · [Direction intervals](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_spin_intervals.csv) · [Reverse prediction](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_spin_predictions.csv) · [Rotated states](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/data_1005/fig10_spin_axis.nc)
 
   - figure:
       calculation:
-        label: Néel axis and orientation average on the Fig. 10 path
+        label: Spin directions and fluctuations of the spin populations
         image: kraus_hubbard/repro_1005_fig10_axis.webp
-        alt: Spin correlation along the Fig. 10 path averaged over Néel axes, and the long-range value against u for three axes
+        alt: Spin correlations, fitted directions and bounds on the variance of the spin imbalance
       result: |-
-        Left: $C(\mathbf{y})$ averaged over all directions of the Néel axis, $\tfrac13 C_{\hat z} + \tfrac23 C_{\perp}$, which equals the rotation-invariant $\tfrac43\langle \mathbf{S}_{\mathbf{x}}\cdot\mathbf{S}_{\mathbf{x}+\mathbf{y}}\rangle$. Right: the diagonal value $C(5,5)$ for the axis along $\hat z$, perpendicular to it, and averaged, alongside $C(0,0)$. The $\hat z$ and perpendicular curves fix the gauge (the collinear seed puts the axis along $\hat z$, and an exact rotation moves it into the $xy$ plane), whereas the orientation average and $C(0,0)$ are invariants. Rotating the converged state leaves both its energy and $C(0,0)$ unchanged, with the energy difference recorded in the [saved data](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig10_spin_axis.csv).
+        Put $D=N_\uparrow-N_\downarrow$ in the measured basis. All these ground states have $\langle D\rangle=0$. The [joint reading intervals](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/README.md#spin-populations-in-figs-10-and-11) exclude $\langle D^2\rangle=0$ at all ten couplings. At $u=6$ they require a variance between $6.553$ and $6.660$. Equal numbers in every measurement are possible along the Néel vector. Neither that axis nor an isotropic average gives both published profiles in the measured basis.
 
   - divider: true
 
@@ -597,7 +711,9 @@ results:
         image: kraus_hubbard/repro_1005_fig11.webp
         alt: gaussianx 1005.5284 Fig. 11
       result: |-
-        The Fourier transform of $C(\mathbf{y})$ produces a sharp Bragg peak at $(\pi, \pi)$ whose height grows monotonically across $u = 1, \dots, 10$ when the Néel axis is fixed along $\hat z$: `7.72`, `17.46`, `33.01`, `48.19`, `60.03`, `68.75`, `75.15`, `79.89`, `83.47`, and `86.21`. The digitized published peaks are lower, rising from $3.11$ at $u = 1$ to $77.28$ at $u = 9$ (the $u = 10$ peak is clipped at the plot's upper limit of 80). As detailed in the [note on the Néel axis](#note-choose-the-neel-axis-before-comparing-the-correlations-in-fig-10), the per-$u$ axis fit to digitized Fig. 10 ([1005_5284_fig10_axis_fit.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig10_axis_fit.csv)) also reproduces the published peaks for $u = 1$–$9$ within $0.035$; this serves as an internal consistency check because Fig. 11 transforms the same $C$, and the agreement remains inferred because the axis is fitted.
+        Without refitting the directions, the largest difference at the 159 readable ordinates is below $0.035$. The predicted peak at $u=10$ is $80.84$. It lies above the frame. Extrapolating the two straight segments to the peak tick gives $80.864$ with a range from $80.3578$ to $81.3764$. The readings in Fig. 10 alone give $80.7832$ to $80.9549$. Conversely, using only the ten peak heights to set the directions accounts for all 160 positions in Fig. 10 and all 150 other positions in Fig. 11. Each path includes the return to the origin.
+
+        [Peak estimates](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_spin_intervals.csv) · [Predictions](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_spin_predictions.csv)
 
   - divider: true
 
@@ -614,9 +730,17 @@ results:
           Local density $n_x = n_{x\uparrow} + n_{x\downarrow}$ as a function of the chemical potential for the ground state at $u = 6$. (Compare with Fig. 2a of Paiva–Trivedi.)
       calculation:
         image: kraus_hubbard/repro_1005_fig12.webp
-        alt: gaussianx 1005.5284 Fig. 12
+        alt: Three comparisons of the density, stationary states at several fillings, and a diagonal wall below the energy bound for rotating spin patterns.
       result: |-
-        Under $-\mu\sum_x n_x$ with grand-canonical flow from random Gaussian seeds (`normal_only=False`), the local density remains flat at $n = 1.00$ across $\mu \in [-1, 1]$ and moves off the plateau to `0.73` ($\mu = -2$), `0.93` ($\mu = -1.5$), `1.06` ($\mu = +1.5$), and `1.26` ($\mu = +2$), within `0.01` of every published point. The dashed line marks the true global gHFT half-filled state (`-9.27` vs. `-7.96` at $\mu = -2$).
+        With $-xN$ in units of $t$, an [energy bound](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/README.md#the-charge-plateau-in-fig-12) fixes the density to one at every site for $|x|\le1.5$. The five central readings agree. The intervals at $x=-1.5$ and $1.5$ exclude one. At the nominal abscissae, even a single site in these intervals would raise the total energy by at least $0.00070t$ and $0.00285t$, respectively. For a spatial mean the lower bounds are $0.070t$ and $0.285t$. The proof allows arbitrary spins and pairing. Integer particle numbers in the determinant decomposition give a plateau at least up to $|x|=1.504537$, including both horizontal reading intervals. All minimizers on this plateau are Néel determinants up to a common spin rotation.
+
+        At $x=-2$ the triangles bound the energy from below when each translation of the spin pattern can be undone by a single global spin rotation. The diamond is a trial with a diagonal wall at $N=80$. It lies at least $0.05722t$ below the minimum over the whole rotation class. By particle–hole symmetry and the linear dependence on $x$, the entire class is excluded for $1.997139\le |x|\le2.05$. At $x=\pm2$ the root mean square deviation of the spin pattern from this class is at least $0.01953$ in the Pauli convention. Only at $x=\pm2$ does the unrestricted ground-state density remain open.
+
+        At $x=-2$ the computed wall has site densities $0.545$, $0.797$ and $0.930$. Their mean is $0.80$ and the paper gives $0.74$. Circle area in the middle panel indicates the frequency of each filling. At $x=\pm1.5,\pm2$ there are 394 converged trajectories with fixed equal populations. The spatial mean falls in the published interval in 48 cases. Allowing the choice of any site gives 86 cases. None agrees at site $(4,4)$. Every state in the first two sets has total grand potential at least $1.21t$ above an available trial state at the same $x$. This rules out these particular states as minimizers. One of 621 starts required an increased step limit to reach a residual below $10^{-8}$.
+
+        As an independent check on the convention, take the published densities at abscissae $x$ and read the uniform column of Fig. 15 at $m=-x-3$. All nine points agree with those colour intervals, compared with five at $m=x-3$. At $x=\pm1.5$ the two published densities sum to $2.04007\pm0.00089$. A pair of particle–hole conjugate states has sum two even at a single site. This check of particle–hole symmetry uses only the two readings. The energy bound above treats the two points separately.
+
+        [Energies at fixed number](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig12_sectors.csv) · [Random starts](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig12_flow.csv) · [Stationary states and competing energies](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig12_stationary.csv) · [Axes of Figs. 12 and 15](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_density_axes.csv) · [Conjugate intervals](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_density_partners.csv) · [Abscissae](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/published_1005_5284_fig12_abscissae.csv) · [Charge bounds](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig12_bounds.csv) · [Spin rotations](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig12_symmetry.csv) · [Interval calculation](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/density_bounds.py) · [Wall energy](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_determinant_bounds.csv) · [Wall orbitals](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_determinants.nc) · [Density modulations](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/data_1005/modulations.nc) · [Densities after evolution](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/data_1005/doped.nc)
 
   - divider: true
 
@@ -635,7 +759,9 @@ results:
         image: kraus_hubbard/repro_1005_fig13.webp
         alt: gaussianx 1005.5284 Fig. 13
       result: |-
-        Evaluated with `solve_ghft_thermal` from a spin-$\uparrow$ origin site across 32 inverse temperatures $\beta \in [0.02, 1.0]$, $A(d, \beta)$ is held flat at `0.25` by thermal fluctuations for $\beta < \beta_c \approx 0.42$, and splits above $\beta_c$ into Néel crests near `0.95` at odd $d$ and troughs near `0.05` at even $d$.
+        For $u=10$ use the direction inferred from Fig. 10. The converged Gibbs states agree with 258 of 1,000 vertices when $d$ is the separation and 456 when it is a site index with separation $d-1$. Starting from the ground state at $\beta=1$ and applying just one Gibbs update per decrement of $0.01$ gives all 1,000 vertices in the latter convention. The gap residual reaches $0.158t$. Taking the direction from the peak alone in Fig. 11 also gives all 1,000 vertices. The [local readings](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/README.md#magnetization-and-temperature-steps-in-fig-13) exclude a self-consistent solution at 46 temperatures. With a common spin direction this increases to 55. Under undamped continuation, at least 45 temperatures require exactly one update. The text after [Eq. (29)][1005-eq29] reports a critical exponent of $1.3$ to $1.4$. The nearest-neighbour product tends to $1/4$. After subtracting this background, fits near the transition on both $8\times8$ and $10\times10$ squares give $0.50458$ for a majority-spin origin and $0.99985$ after averaging over origins. The limiting powers are $1/2$ and $1$, respectively.
+
+        [Thermal magnetic observables](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_repulsive_thermal.csv) · [Temperature steps](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig13_updates.csv) · [Critical exponents](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_magnetic_exponents.csv) · [Fitting intervals](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_critical_windows.csv) · [Published geometry](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/published_1005_5284_fig13.csv) · [Comparison](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig13_comparison.csv)
 
   - divider: true
 
@@ -654,7 +780,11 @@ results:
         image: kraus_hubbard/repro_1005_fig14.webp
         alt: gaussianx 1005.5284 Fig. 14
       result: |-
-        For all four repulsive couplings ($u = 25, 50, 75, 100$), the lattice-averaged antiferromagnetic order $A_{1,2}$ rises from `0.25` toward `0.50` at $\beta_c \approx 4/u$, reaching `0.487` ($u = 25$) and `0.498` ($u = 50$) at $\beta = 0.4$. Local charge fluctuations $O_M$ drop simultaneously from `0.50` toward `0` at the same $\beta_c$, confirming the absence of a paramagnetic Mott phase in gHFT.
+        At the width of the lines the stationary state accounts for all 400 charge fluctuations $O_M$. For $A_{1,2}$, averaging over origins with the spin axis fixed along the measurement direction gives 100 of 400 readings. A single origin with its spin projection fixed at $\beta t=0.4$ gives 397, including the four calibration points. The two observables independently constrain that projection at 492 common abscissae.
+
+        At the precision of the vertices, the stationary state agrees with 618 of 664 magnetic readings and 667 of 683 charge fluctuations. The insets enlarge the warm side of the transition. Take 200 Gibbs steps per temperature. For $u/t=50,75,100$ take just one step after reaching the first temperature at or above $T_c$. This choice, inferred from the magnetic readings, accounts for all 1,347 vertices. The largest gap residual at a vertex is $0.332t$. With the directions fixed at $\beta=0.4$, every count from 184 to 218 before the switch gives agreement. The [inequalities for the measured moments](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/README.md#bounds-on-the-change-of-iteration-count) rule out using a single positive count throughout at $u/t=50,75,100$.
+
+        [Consecutive temperatures](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig14_updates.csv) · [Bounds on the warm side](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig14_counts.csv) · [Test of the update count](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig14_limits.csv) · [Published vertices](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/published_1005_5284_fig14_vertices.csv) · [Paired readings and spin directions](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig14_directions.csv) · [Iteration and residuals](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig14_vertices.csv)
 
   - divider: true
 
@@ -673,7 +803,9 @@ results:
         image: kraus_hubbard/repro_1005_fig15.webp
         alt: gaussianx 1005.5284 Fig. 15
       result: |-
-        The panels show $21\times 21$ grids ($u \in [-10, 10]$, $\mu \in [-5, 5]$) on $10\times 10$ PBC ($V_t = 0$) and OBC ($V_t = 0.05, 0.1, 0.25$). Each solved point retains the lowest energy among its initial seed (the staggered-spin seed for $u > 0$; for $u < 0$, both the converged neighbor in $\mu$ warm-started outward from $\mu = -u/2$ and the cold seed), three copies displaced by $10^{-6}$, and the empty state, while the translation-invariant attractive and non-interacting columns use the exact solutions. In total, 1,763 of the 1,764 points converge (the exception is $V_t = 0$, $u = 7$, $\mu = 1.5$), and the empty state has the lowest energy at two points. Because the published panels are drawn with `pcolor`, each cell displays the value at its lower-left corner and the $u = 10$ column is omitted. Read accordingly, the published cells agree with ours by eye almost everywhere, including the filled attractive center, the empty center at large $\mu$, and the density above the plateau ($V_t = 0$, $u = 9$: about $0.50$ at $\mu = 0$ and $0.20$ at $\mu = 2$, compared with our $0.50$ and $0.18$). The one systematic difference lies at the upper edge of the Mott plateau for $u \ge 5$, where the published center leaves $n_{\mathrm{center}} = 1$ about $0.5$–$1$ earlier in $\mu$ (at $V_t = 0$, $u = 9$, the last published plateau point is $\mu = -2.0$ versus our $-0.5$).
+        Of 38,740 descents in fixed-number sectors, including repeated trials, 38,590 met the tolerance. The selected states converged at all 1,764 grid points. Each of the 1,600 flat colour cells is compared with all four choices of corner. At the lower left, the calculation with equal spin populations agrees in 1,410 cells, including 798 of the 800 at $u<0$. Roundoff at a colour boundary is allowed up to $64$ times the double precision machine epsilon. Allowing equality of spin populations in the mean gives 1,438, direct minimization at fixed potential gives 1,452 and averaging over the central four sites gives 1,437. Imaginary-time evolution gives 535 of the 717 cells for which the comparison is available. Completing the remaining descents by orbital minimization gives 539 of 720. In the uniform repulsive system, the spatial mean $N/100$ accounts for 150 of 180 cells. Differences persist near changes of filling. The two attractive exceptions lie on $\mu=-u/2-1$. On this line the global Gaussian minima give central densities $1.925530$ and $1.946549$ at $(u,V_t)=(-8,0.05)$ and $(-9,0.10)$. Both colours require at least $1.96875$. The line was selected after inspecting the figure. All 24 additional imaginary-time descents at the two points reached the tolerance. Eleven account for the mean density of the central four sites. None accounts for both density and the pairing contours in Fig. 17.
+
+        [Direct minimizations](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_trap_starts.csv) · [Particle sectors](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_sector_minima.csv) · [Imaginary-time endpoints](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_trap_flow.csv) · [Published geometry](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/published_1005_5284_fig15.csv) · [Comparison](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig15_comparison.csv) · [Bounds on density and pairing](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_map_bounds.csv) · [Trial fields along the line](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/data_1005/map_fields.nc) · [Interval calculation](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/trap_bounds.py) · [Density and pairing for each start](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig17_starts.csv) · [Normalization in Figs. 6 and 17](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig6_17.csv) · [Sensitivity to the potential](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_trap_sensitivity.csv) · [Fields near the transition](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/data_1005/fig18_sensitivity.nc) · [Number and spin diagnostics](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/data_1005/number_sectors.csv)
 
   - divider: true
 
@@ -692,7 +824,9 @@ results:
         image: kraus_hubbard/repro_1005_fig16.webp
         alt: gaussianx 1005.5284 Fig. 16
       result: |-
-        Ground states of the $10\times 10$ OBC trapped Hamiltonian at $u = -5$ and $\mu = 2.5$ reproduce all four 3D domes: open-boundary corner dips appear clearly at $V_t = 0.01$, and raising $V_t$ from `0.05` to `0.25` compresses the cloud away from the edges while keeping $n_{\mathrm{center}} \approx 1$.
+        The fixed potential $\mu=2.5$ accounts for all 400 density readings at $u=-5$ with maximum absolute discrepancy below $0.0012$. Enforcing unit mean density on the central four sites accounts for 176. The two conditions differ in a finite trap.
+
+        [Density profiles](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_trap_density_u5.csv) · [Published geometry](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/published_1005_5284_fig16.csv) · [Comparison](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig16_comparison.csv)
 
   - divider: true
 
@@ -709,9 +843,15 @@ results:
           Pairing of the ground state ($T = 0$) of the attractive Hubbard model with an external confinement $V_t = 0.05, 0.1, 0.25$, as well as for the translationally invariant case ($V_t = 0$), for an interaction range of $u \in [-10, 0]$ and for a chemical potential $\mu \in [0, 5]$.
       calculation:
         image: kraus_hubbard/repro_1005_fig17.webp
-        alt: gaussianx 1005.5284 Fig. 17
+        alt: Pairing maps for four trap curvatures with contours of total number and crosses at the discrepancies after exchanging axes
       result: |-
-        Pairing per particle $P_{\mathrm{pp}} = \frac{1}{N_{\mathrm{tot}}}\sum_{kl}|\langle a^\dagger_k a^\dagger_l\rangle|^2$ is evaluated for the converged ground states of [Fig. 15][1005-fig15] (Eqs. [(30)][1005-eq30] and [(31)][1005-eq31]). Our panels keep the chemical potential of Eqs. (30)–(31), as in Fig. 15, while the published panels reflect $\mu$ across half-filling ($\mu \mapsto -u - \mu$; see the [note on Figs. 4, 14 and 17](#note-check-the-energy-offset-interaction-sign-and-contour-labels-in-figs-4-14-and-17)). Under that map our $N$ contours fall within about $0.5$ in $\mu$ of the published ones, but the published strong-attraction dilute edge lies at $\mu > 5$ in our convention, outside our grid, so Fig. 17 is compared on features. In both, $P_{\mathrm{pp}}$ is largest along the dilute edge of the cloud at strong attraction (our maxima, $0.83$–$0.97$, sit at $N \le 3$) and vanishes where the trap is filled.
+        The printed axes give 229 of 484 colours. Reflection about half filling gives 178 of 364 readings inside the grid. Exchanging the scaled axes gives 465 of 484. Using the directions from Fig. 18 at uniform half filling raises the count to 473. The remaining eleven colours agree if pairing is displayed as zero below two particles on average. This cutoff was inferred from the figure.
+
+        The contour positions give a stricter test. The palette and the order of consecutive crossings determine all 482 levels. Interpolation gives 208, 434, 443 and 454 agreements in 484 mesh intervals for the printed axes, exchanged axes, additional rotation and additional cutoff respectively. Crosses mark the 50 exceptions after exchanging the axes alone. Of 5,792 contour vertices, 80 agree at the printed coordinates and 4,203 after the exchange. Rotation and the inferred cutoff together raise this to 5,501.
+
+        Along the line selected in Fig. 15 the Gaussian minima agree with 4 of 27 colours at the printed coordinates and all 27 after exchange. Only 23 of the latter agree with the mesh intervals. At $u=0$ the contour heights at $(V_t,\mu)=(0.10,1),(0.25,0.5)$ imply $P\ge0.0220,0.0309$ respectively, assuming the exchange and linear interpolation. Neither free Hamiltonian admits a stationary state with nonzero pairing. The total energy cost is at least $0.00438t$ and $0.00672t$ respectively.
+
+        [Published geometry](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/published_1005_5284_fig17.csv) · [Comparison](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig17_comparison.csv) · [Particle contours](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/published_1005_5284_fig17_particles.csv) · [Contour test](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig17_particles_comparison.csv) · [Bounds on density and pairing](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_map_bounds.csv) · [Trial fields along the line](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/data_1005/map_fields.nc) · [Interval calculation](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/trap_bounds.py) · [Density and pairing for each start](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig17_starts.csv) · [Normalization in Figs. 6 and 17](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig6_17.csv) · [Readings on the common line](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig17_18.csv) · [Contour vertices](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/published_1005_5284_fig17_boundaries.csv) · [Comparison at each level](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig17_boundaries_comparison.csv) · [Mesh intervals](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/published_1005_5284_fig17_mesh.csv) · [Mesh comparison](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig17_mesh_comparison.csv) · [Free traps](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig17_free.csv) · [Free spectra and states](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/free_shell.py) · [Sensitivity to the potential](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_trap_sensitivity.csv) · [Fields near the transition](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/data_1005/fig18_sensitivity.nc)
 
   - divider: true
 
@@ -730,7 +870,9 @@ results:
         image: kraus_hubbard/repro_1005_fig18.webp
         alt: gaussianx 1005.5284 Fig. 18
       result: |-
-        All three trapped curves follow the published curves by eye across $u \in [-10, +10]$, with $P_{\mathrm{pp}}$ at $u = -10$ equal to `0.589` ($V_t = 0.05$), `0.571` ($V_t = 0.1$), and `0.459` ($V_t = 0.25$), and the strongest trap ($V_t = 0.25$) turning over near $u = -7$. For $V_t = 0$, the pure-BCS gauge tracks the exact upper envelope (`0.433` at $u = -10$ and `0` for $u \ge 0$).
+        For negative $u$ in a trap, the fixed potential $-u/2$ gives 27 of 30 readings. Adjusting to unit density in the centre gives two. A potential change inferred from the central density gives 29. The line $\mu=-u/2$ is fixed by the axis exchange of Fig. 17. Along this line the two drawings agree at 28 of the 30 points. The only exceptions are the two at which the potential adjustment improves Fig. 18 and worsens Fig. 17. At $u=-1$ in the tightest trap, $P\le10^{-14}$ at all three tested potentials $0.4,0.5,0.6$, compared with $0.001225\pm0.000382$. At $u\geq0$, zero pairing agrees at 39 of 44 markers. The four misses at positive coupling have $u=1,3$ at $V_t=0.05$ and $u=4,10$ at $V_t=0.1$. Every Gaussian minimum gives zero at these points even if the potential changes by up to one tenth. The homogeneous point at $u=0$ lies within the degeneracy of the free ground states. The ten homogeneous attractive values determine the direction weights used in the other figures.
+
+        [Pairing at zero temperature](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_trap_pairing.csv) · [Imaginary-time comparisons](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig18_comparison.csv) · [Pairing trajectories](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_pairing_flow.csv) · [Attractive minima](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_trap_bounds.csv) · [Repulsive tests](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_repulsive_bounds.csv) · [Intervals without pairing](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_open_square.csv) · [Energy cost of pairing](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_pairing_cost.csv) · [Free ground states](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_free_shell.csv) · [Readings on the common line](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig17_18.csv) · [Sensitivity to the potential](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_trap_sensitivity.csv) · [Fields near the transition](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/data_1005/fig18_sensitivity.nc) · [Trial fields](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/data_1005/fig18_fields.nc) · [Interval calculation](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/trap_bounds.py) · [Normal trials](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/data_1005/fig18_normal.nc) · [Tests for repulsion](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/repulsive_bounds.py) · [Corner argument](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/open_square.py)
 
   - divider: true
 
@@ -749,7 +891,9 @@ results:
         image: kraus_hubbard/repro_1005_fig19.webp
         alt: gaussianx 1005.5284 Fig. 19
       result: |-
-        Fixed-point thermal sweeps over $\beta \in [0.05, 2.0]$ at $u = -10$ and $u = -5$ show all four curves turning on at the same $\beta_c$ (`0.42` for $u = -10$ and `1.0` for $u = -5$), while at large $\beta$ the dilute trap wings lift $P_{\mathrm{pp}}$ above the homogeneous dotted curve.
+        For the three nonzero curvatures, at fixed potential, the printed values give 235 of 600 readings. Replacing each $V_t$ by $V_t/2$ gives 600 with maximum difference below $0.00085$. This factor is particular to this comparison. The homogeneous curves agree at all 200 readings with the directions from Fig. 18.
+
+        [Thermal states](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_trap_thermal.csv)
 
   - divider: true
 
@@ -768,7 +912,11 @@ results:
         image: kraus_hubbard/repro_1005_fig20.webp
         alt: gaussianx 1005.5284 Fig. 20
       result: |-
-        We extract the exact BCS pair matrix $\phi = (I - C_\downarrow)^{-1} F_{\downarrow\uparrow}$ from $|\Psi\rangle = \mathcal{N}\exp(\sum \phi_{\sigma\sigma'} a^\dagger_\sigma a^\dagger_{\sigma'})|0\rangle$. Its 2D Fourier intensity forms a symmetric $s$-wave peak at $(k_x, k_y) = (6, 6)$ ($\mathbf{k} = 0$) for all four traps $V_t = 0, 0.05, 0.1, 0.25$.
+        The signed down–up block $Z$ of the Thouless matrix has $s$-wave symmetry on this lattice. Averaging over the eight symmetries of the square gives $\|Z-P_{A_1}Z\|/\|Z\|<3.1\times10^{-15}$ in all seven primary states. A nearest-neighbour $d$ wave and a chiral $p$ wave have equally symmetric intensities but give relative residual one. The fraction of the squared norm at opposite momenta falls from one to $0.138$.
+
+        The paper does not specify the reduction to one vector momentum in a trap. The top row sums over the second momentum at the stated curvature. The middle row first averages the covariance over translations and uses the half curvature inferred from Fig. 19. The two observables agree in the uniform state. The latter is a weighted projection in a trap. At the bottom a negative overlap excludes a common intensity on that contour. With the full coordinate uncertainty the marginal accounts for 23 of 31 contours and the projected amplitude accounts for all 31. Requiring intersections with momentum-grid lines gives 21 and 28. No intensity scale is printed.
+
+        [Published geometry](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/published_1005_5284_fig20.csv) · [Comparison](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig20_comparison.csv) · [Weighted projection](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig20_projection.csv) · [Resolved momenta](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig20_momenta.csv) · [Intensity scales](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig20_scales.csv) · [Pair symmetry and momentum weights](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig20_symmetry.csv) · [Other symmetry classes](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig20_controls.csv)
 
   - divider: true
 
@@ -787,7 +935,9 @@ results:
         image: kraus_hubbard/repro_1005_fig21.webp
         alt: gaussianx 1005.5284 Fig. 21
       result: |-
-        RK4 TDVP (`evolve_ghft_ramp`) computes the main $u = -7 \to +7$ ramps ($T_f = 1, 10, 100$) and both $u = -2 \leftrightarrow +2$ insets ($T_f = 100, 250$). At $T_f = 100$, the state tracks $E_0(u)$ adiabatically across $u < 0$, and past $u = 0$ the energy flattens near `E = -158` because unitary Gaussian flow cannot enter the AFM phase. Whereas the faster ramps ($T_f = 1, 10$) reproduce bit for bit, the late repulsive segment of the slow ramps is not reproducible because roundoff seeds a symmetry-breaking instability that causes repeated runs of the same code to diverge; those values await queue run `kraus-trap-maps`.
+        The prescribed $-7$ to $7$ sweep agrees at 91 of 213 sampled points. The two insets give 152 of 164. The spacing of early samples suggests a rate $20/T_f$. Starting at $-10$ and showing the part between $-7$ and $7$, with the insets traversing four units in $T_f/5$, gives 213 and 164 respectively. The 24 ground-state symbols agree separately. All ramps extend through the repulsive interval.
+
+        [Main sweep](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_ramp_bec_bcs.csv) · [Rate comparison](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_ramp_rate.csv)
 
   - divider: true
 
@@ -806,7 +956,9 @@ results:
         image: kraus_hubbard/repro_1005_fig22.webp
         alt: gaussianx 1005.5284 Fig. 22
       result: |-
-        Starting from the pure-BCS ground state at $u = -2$ ($P = 0.1348$), pairing drops to `0.090` at $u = 0$ and persists at `0.095` through $u = +2$ for both $T_f = 100$ and $250$, giving a relative dip $P(0)/P(-2) = 0.67$ that matches the published ratio (`0.0063 / 0.0093 = 0.68`). Starting from the unpaired AFM state at $u = +2$, pairing remains below `4.3e-22` throughout the reverse ramp.
+        Pure pairing starts at $P=0.13480$, compared with about $0.00936$ in the figure. The weight $0.06844\pm0.00284$ from Fig. 18 and the rate from Fig. 21 account for all 82 forward readings without using a point of Fig. 22. The reverse ramp stays unpaired at all 82 readings. A separate fit to the initial point is included in the data.
+
+        [Short sweeps](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_ramp_pairing_u2.csv)
 
   - divider: true
 
@@ -826,7 +978,9 @@ results:
         image: kraus_hubbard/repro_1005_fig23.webp
         alt: gaussianx 1005.5284 Fig. 23
       result: |-
-        On $10\times 10$ OBC, the traceless Majorana energy $E_{\mathrm{unsh}} - 150 - 1650 V_t$ swings from `-322.76` at $V_t = 0.1$ to `-561.81` at $V_t = 0.25$ and returns to `-322.76`, with roundtrip hysteresis shrinking from `2.91e-3` at $T = 100$ (`4000` RK4 steps) to `4.89e-4` at $T = 200$ (`8000` steps).
+        The trap has open boundaries and $u=-6$. For both traversal times, all 244 readings agree with the total energy referred to the infinite-temperature trace, $E-150-1650V_t$. The energy changes by less than $2.2\times10^{-5}t$ in the final step refinement.
+
+        [Trap sweeps](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_ramp_trap.csv)
 
   - divider: true
 
@@ -846,7 +1000,9 @@ results:
         image: kraus_hubbard/repro_1005_fig24.webp
         alt: gaussianx 1005.5284 Fig. 24
       result: |-
-        Pairing per particle $P_{\mathrm{pp}}$ drops from `0.491` at $V_t = 0.1$ to `0.269` ($T = 100$) and `0.271` ($T = 200$) at $V_t = 0.25$, while the roundtrip deviation shrinks from `2.83e-3` ($T = 100$) to `1.85e-3` ($T = 200$). Both the breathing-oscillation frequency and its smoothing at $T = 200$ match the published panels.
+        The same states as in Fig. 23 determine pairing per particle on both paths through the trap. All 244 readings agree within their coordinate intervals. The diagnostics give the changes on refining the time step, the departure from purity and the drift of the particle number.
+
+        [Step refinements](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_ramp_checks.csv)
 
   - divider: true
 
@@ -867,14 +1023,14 @@ results:
       guide: Total energies and pairing witness
       refs: [1305-tablei]
       columns:
-        - $(U, \mu)$
-        - $N_{\mathrm{tot}}$
-        - Published $E_{\mathrm{gHFT}}$
-        - '`gaussianx` $E_{\mathrm{gHFT}}$ (matched $N$ / GC)'
-        - Published $E_{\mathrm{FSBS}_4}$
-        - '`gaussianx` $E_{\mathrm{FSBS}_4}$ (matched $N$ / lower of the two starts, converged)'
-        - Published $\mathcal{M}(\rho)$
-        - '`gaussianx` $\mathcal{M}(\rho)$'
+        - $(U,\mu)$
+        - $N$
+        - Published gHFT
+        - Primary gHFT
+        - Published $\mathrm{FSBS}_4$
+        - Primary $\mathrm{FSBS}_4$
+        - Published $\mathcal M$
+        - Computed $\mathcal M$
       align:
         - center
         - right
@@ -885,33 +1041,38 @@ results:
         - right
         - right
       rows:
-        - - $(3, -0.5)$
-          - "`74`"
-          - "`-152.4284`"
-          - "`-152.4284` / `-152.4284`"
-          - "`-155.0148`"
-          - "`-155.0821` / `-155.0821`"
-          - "`1.2`"
-          - "`1.198`"
-        - - $(5, -1.0)$
-          - "`80`"
-          - "`-166.9931`"
-          - "`-166.9940` (not converged) / `-168.1973` ($N=100$)"
-          - "`-172.1345`"
-          - "`-171.7170` / `-171.7170` (upper bounds)"
-          - "`1.3`"
-          - "`1.265`"
-        - - $(6, -1.5)$
-          - "`98`"
-          - "`-206.8040`"
-          - "`-208.0502` / `-209.2695` ($N=100$)"
-          - "`-209.3691`"
-          - "`-209.8747` / `-210.7956` ($N=100$, not a Table I point)"
-          - "`1.1`"
-          - "`1.222`"
-
+        -   - $(3,-0.5)$
+            - '74'
+            - '-152.4284'
+            - '-152.4284'
+            - '-155.0148'
+            - '-155.1054'
+            - '1.2'
+            - '1.19888'
+        -   - $(5,-1.0)$
+            - '80'
+            - '-166.9931'
+            - '-166.9950'
+            - '-172.1345'
+            - '-172.1345'
+            - '1.3'
+            - '1.27502'
+        -   - $(6,-1.5)$
+            - '98'
+            - '-206.804'
+            - '-208.0882'
+            - '-209.3691'
+            - '-209.9278'
+            - '1.1'
+            - '1.21675'
   - text: |-
-      Control checks pass as well: the exact $H_4$ limit (Eq. (76)) matches to `0.00e+00` ($t = 0$) and `3.55e-15` ($U = 0$), and on $2\times 2$ PBC at $(6, -1.5)$ exact diagonalization yields $E_{\mathrm{ED}} = -7.6346 \le E_{\mathrm{FSBS}_4} = -7.4154 < E_{\mathrm{gHFT}} = -7.2601$, with pairing witnesses $\mathcal{M}(\rho_{\mathrm{gHFT}}) = 1.0000$ and $\mathcal{M}(\rho_{\mathrm{FSBS}_4}) = 1.4854$.
+      All 96 Gaussian and 72 quartet starts satisfied the stopping criterion. The table gives total energies in units of $t$ at equal spin populations. At $U=5$ several Gaussian runs give $-166.99313$, which rounds to the printed result. The minimum over starts is lower. The same row gives a quartet energy within the printed precision. At $U=6$ the lowest quartet energy in this search is lower by $0.55873t$.
+
+      A separate search uses 243 products of pairs, with three starts for each even $n=48,\ldots,100$ at each coupling. All full quartet gradients have maximum component below $10^{-8}$. Evaluating these and the determinant trials with interval arithmetic gives a second test. At the printed $n$ one can lower the Gaussian entries by at least $0.00268t$ and $1.28367t$ at $U=5,6$ and the quartet entries by at least $0.09052t$ and $0.55907t$ at $U=3,6$, respectively. These lower bounds include the rounding allowance and use the unshifted interaction. With Eq. (84) all six entries admit lower energies.
+
+      To test the iteration count, take three starts at each coupling and two choices of step lengths. Alternate the orbital and angle steps in Eqs. (82) and (83). After 50,000 iterations the largest gradient component ranges from $5.8\times10^{-7}$ to $2.2\times10^{-3}$. None of the 18 endpoints meets the $10^{-7}$ tolerance. Continuing the minimization brings all 18 residuals below $10^{-8}$. At $U=6$ these stationary energies range from $-209.89209t$ to $-207.88912t$. The stopping time alone does not select a state.
+
+      On the $2\times2$ control, exact diagonalization gives $-7.634603t$, the quartet calculation $-7.415375t$ and gHFT $-7.260142t$.
 
   - divider: true
 
@@ -927,11 +1088,12 @@ results:
         caption: |-
           Numerical results of various correlation functions for $(U, \mu) = (6, -1.5)$. a) Equal-time spin-spin correlation function $C(\vec{y}) = \langle (n_{(\vec{x}+\vec{y})\uparrow} - n_{(\vec{x}+\vec{y})\downarrow})(n_{\vec{x}\uparrow} - n_{\vec{x}\downarrow})\rangle$. b) Magnetic structure factor $S(\vec{k}) = \sum_{\vec{x}} e^{i\vec{k}\cdot\vec{x}} C(\vec{x})$. The sharp peak at $(\pi, \pi)$ is an indicator for the anti-ferromagnetic order inherent in the system. c) Order parameter for anti-ferromagnetic order, $A(\vec{y}) = \langle n_{\vec{x}\uparrow} n_{(\vec{x}+\vec{y})\downarrow}\rangle$.
       calculation:
-        label: converged
         image: kraus_hubbard/repro_1305_fig2.webp
         alt: gaussianx 1305.4577 Fig. 2
       result: |-
-        Panels (a)–(c) are evaluated on the converged $N = 98$ `QuartetGaussian` state ($E = -209.8747$, $\mathcal{M} = 1.222$). Panel (a) shows staggered spin–spin correlations with local moment $C(0,0) = 0.6956$, panel (b) exhibits a sharp $(\pi, \pi)$ peak at $S(\pi, \pi) = 48.1$ compared with the published `8.0`, and panel (c) shows alternating antiferromagnetic order $A(\vec{y})$ along $(1,2)$–$(1,10)$. Because this state lies `0.506` below the published energy at the same $N$, its stronger Néel order reflects a lower-energy variational state rather than an unconverged solve.
+        At $U=6$, $N=98$ the primary spin-balanced quartet state gives $S(\pi,\pi)=58.71674$ along its ordering axis. Fit the origin, lattice symmetry and spin direction to $C$ alone. The resulting prediction is $7.84392$ against $8.00054\pm0.00653$. The root mean square differences are $0.00356$ for $C$ and $0.1912$ for $S$. The two signs of the axis give different opposite-spin correlations $A$. Neither accounts for the full panel. At five origins a single angle gives both $S(0)$ and $S(\pi,\pi)$ within the reading intervals. For this state, no choice of origin, lattice symmetry and angle gives all of $C$ or all of $\mathrm{Re}\,S$. The lower fixed-population trial gives $7.94157$ for the peak using the same fitting rule. Again neither full panel fits. A test independent of the trial state excludes a common average over origins. Reading panel (c) as the nine other sites on a line, the mean square line population summed over ten lines and divided by 100 is at most $7.18525$. At $N=98$ the integer line populations give a lower bound of $9.62$. A single origin in a state with broken translation symmetry remains possible.
+
+        [Second trial correlations](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_fixed_fig2_corr.csv) · [Second trial on all sites](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_fixed_corr6.nc) · [Second trial at zero momentum](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_fixed_zero_mode.csv) · [Readings](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/published_1305_4577_fig2.csv) · [Correlations](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_fig2_corr.csv) · [Full lattice](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_corr6.nc) · [Comparison](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_fig2_comparison.csv) · [Uniform mode](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_zero_mode.csv) · [Spin angles](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_axis_intervals.csv) · [Other stationary states](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_fig2_sectors.csv) · [Pointwise predictions](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_fig2_alternatives.csv) · [Second trial](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_fixed_fig2_comparison.csv) · [Second spin intervals](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_fixed_axis_intervals.csv) · [Origin averages](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_correlation_bounds.csv) · [Charge inequalities](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/correlation_bounds.py)
 
   - divider: true
 
@@ -952,11 +1114,13 @@ results:
         caption: |-
           a) Anti-ferromagnetic order (AF) in the ground state $\rho_0$ of the Hubbard model for $u = 4, \mu = -2$. The steady state $\rho_s$ shows a ferromagnetic order (FM). b) Comparison of the real-time evolution (time $t$ in units of $1/\kappa$) of the dissipative process with the Gaussified version. We present the difference of the CM and the two states $d\Gamma(t) = \|\Gamma_{\rho_G(t)} - \Gamma_{\rho(t)}\|_2$, $d\rho(t) = \|\rho_G(t) - \rho(t)\|_2$. c) Purity, $p_\rho = \mathrm{tr}[\rho^2]$, for the exact (solid) and the Gaussified (dashed) evolution, $\rho_G$. d) Evolution of the particle number $n$ for the two spin states $\sigma_s = \uparrow, \downarrow$ for the real ($\rho$) and Gaussified ($\rho_G$) process.
       calculation:
-        label: inferred initial Gaussian state
+        label: First Gaussian projection at h = 0.05 (inferred)
         image: kraus_hubbard/repro_1206_fig2.webp
         alt: gaussianx 1206.3102 Fig. 2
       result: |-
-        Theorem 1 ($\alpha$-metric independence for $\alpha \in \{0.0, 0.25, 0.5\}$) holds on $L = 2$ to `2.11e-15`, `5.55e-16`, and `4.44e-16`. On the $L = 4$ chain ($J = 1, u = 4, \mu = -2, \kappa = 1$), exact $2^8$-dimensional Lindblad evolution relaxes the AF order `[0.0718, 0.3705, 0.1871, 0.3705]` to `[1, 1, 1, 1]`, and `evolve_dissipative_fgs` reaches the same pure steady state (`dGamma: 2.300 -> 0.020`, `drho: 0.998 -> 0.021`, `p_FGS: 0.004 -> 0.961`, `N_up(400) = 3.990`), with Wick factorization producing the algebraic $1/(2 + \kappa t)$ relaxation tail.
+        The eight static spin correlations agree. Of the 69 time-dependent readings of the exact evolution, all 69 agree for $t=x-1$ and 47 for $t=x$. At the inferred interval $h=0.05$, all 197 covariance distances, 198 density-operator distances, 368 purities and 254 spin populations for $t>0$ lie within their reading intervals. Five initial Gaussian values differ. Open symbols show the published values. Dashed distance and purity curves give the continuous limit from the exact covariance.
+
+        [Published paths](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/published_1206_3102_fig2.csv) · [Distances and spin counts](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1206_3102_fig2_comparison.csv) · [Intervals between projections](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1206_3102_projection_intervals.csv) · [Spin populations and total number](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1206_3102_spin_counts.csv)
 
 comparison:
   order: 200
@@ -972,53 +1136,26 @@ comparison:
         theory. [Reproduction script](kraus_hubbard/reproduce_1005_5284.py)
       coverage: hubbard.1005-fig10
       limits: >-
-        **The long-range spin correlations in [Figs. 10](kraus_hubbard/figs_1005/repro_1005_fig10.pdf) and
-        [11](kraus_hubbard/figs_1005/repro_1005_fig11.pdf) depend on the Néel axis, which the paper does not state.** The half-filled energies in Fig. 2 agree with the
-        exact gHFT solution to `2.35e-15`. The late part of the
-        slow Fig. 21 ramps is pending queue run `kraus-trap-maps`. Apart from the Fig. 10 axis data and the Fig. 15/17 maps, the stored
-        stage data predate the convergence flags the script now records; the flags are stored when each stage is
-        regenerated (queue run `kraus-trap-maps`).
+        All curves and maps are evaluated. The spin direction, ramp speed and several potential conventions are inferred. Some density and pairing values remain outside the reading intervals.
     - target: "2D Hubbard dispersion (`1205.5113`, Figs. 2–3 and Tables I–IV)"
       calculation: >-
-        [$31\times 31$ gHFT per-$\mathbf{k}$ $\mathfrak{so}(8)$ dispersion and exact $\mathcal{O}(N)$
-        Woodbury generalized RPA](kraus_dispersion/README.md) via `observable.fermion_rpa`,
-        `observable.tangent`, and `models.kraus_dispersion`. [Fig. 1][dispersion.fig1] is a schematic;
-        [Fig. 2](kraus_dispersion/fig2_uneg_31x31.pdf) and [Fig. 3](kraus_dispersion/fig3_upos_31x31.pdf)
-        compare dispersions, while the [TDVP check](kraus_dispersion/fig1_tdvp_rpa_validation.pdf) and
-        [momentum-coupled RPA extension](kraus_dispersion/fig4_full_rpa_collective.pdf) are independent calculations.
+        [Frequencies on a $31\times31$ square](kraus_dispersion/README.md) from independent momentum blocks. [Fig. 1][dispersion.fig1] is a schematic. [Fig. 2](kraus_dispersion/fig2_uneg_31x31.pdf) and [Fig. 3](kraus_dispersion/fig3_upos_31x31.pdf) compare dispersions. A second calculation couples different momenta. It gives a [small-system check](kraus_dispersion/fig1_tdvp_rpa_validation.pdf) and [collective modes](kraus_dispersion/fig4_full_rpa_collective.pdf). At fixed momentum and frequency, evaluating the response matrix takes time linear in the number of sites.
       limits: >-
-        Matches dense `tangent.linearize` to `1.5e-14` ($2\times 2$), `1.9e-6` ($2\times 3$ superfluid
-        Goldstone $\lvert\det K_4\rvert=7.0\times 10^{-15}$), and `3.5e-14` ($2\times 4$ AFM
-        spin-wave); reproduces Table I fillings (`0.828, 0.241, 0.172`), Table II `(1, 2, 3)`
-        channels, and Fig. 2 slices. Restoring cross-momentum RPA coupling and the $4\times$ TDVP
-        factor recovers the gapless Anderson–Bogoliubov sound mode ($c_s = 1.007\,t$ at $u=-4$) and
-        Néel AFM magnons converging to $2J = 8t^2/u$. For `1205.5113v1`, the notes document the
-        frequency scale in Eqs. [(2)][dispersion.eq2]–[(3)][dispersion.eq3] and the bare-$T$ sea
-        fillings in [Table III][dispersion.tableiii], while the [Table I][dispersion.tablei] pairing
-        average remains open.
+        The frequency normalization and the filling of split shells matter. See the [separate comparison](kraus_dispersion/README.md) for the mode counts and the unresolved pairing observable in [Table I][dispersion.tablei].
     - target: 'Beyond-Gaussian $\mathrm{FSBS}_4$ (`1305.4577`, Fig. 2 & Table I)'
       calculation: >-
-        [$10\times 10$ doped repulsive Hubbard Table I & Fig. 2, $2\times 2$ Fock ED check, and exact
-        $H_4$ control limits](kraus_hubbard/README.md) ([Fig. 2](kraus_hubbard/repro_1305_fig2.pdf),
-        [Table I CSV](kraus_hubbard/1305_4577_table1.csv)) via `vqs.QuartetGaussian`,
-        `minimizers.minimize`, and `observable.pairing_witness`
+        [Stationary states at each particle number](kraus_hubbard/README.md), [energies](kraus_hubbard/1305_4577_table1.csv) and [correlations](kraus_hubbard/repro_1305_fig2.pdf).
       limits: >-
-        Exact $H_4$ limits hold to `< 3.6e-15`. On the $10\times 10$ lattice, our gHFT matches
-        published Table I at $(3,-0.5)$ to all printed digits, lies `1.25` below the published gHFT
-        at $(6,-1.5)$ ($N = 98$), and encounters multiple local minima at $(5,-1.0)$, where the stored
-        matched-$N$ gHFT run is not converged. At the published fillings $N$, converged $\mathrm{FSBS}_4$
-        energies lie below the published values by `0.067` at $(3,-0.5)$ and `0.506` at $(6,-1.5)$
-        (lower variational energies of the same Hamiltonian) and above the published value by `0.42`
-        at $(5,-1.0)$ (an upper bound), with $\mathcal{M}(\rho) > 1$ in all three cases (`1.20`–`1.27`).
-        [Table I][hubbard.1305-tablei] matches the unshifted interaction $U\sum n_\uparrow n_\downarrow + \mu\sum n$,
-        whereas [Eq. (84)][hubbard.1305-eq84] writes a shifted interaction.
+        Convergence is checked for each start. At the printed populations four of the six energies can be lowered. The correlations exclude a common average over origins.
     - target: "Dissipative FGS TDVP (`1206.3102`, Fig. 2)"
       calculation: >-
-        [Theorem 1 $\alpha$-metric independence ($L=2$) and $L=4$ PBC Hubbard spin-flip relaxation
-        over $0 \le t \le 400$ vs exact $2^8$-dim Lindblad](kraus_hubbard/README.md) ([Fig.
-        2](kraus_hubbard/repro_1206_fig2.pdf)) via `gaussian.lindblad` and `models.kraus_hubbard`
+        [Exact and projected evolution](kraus_hubbard/repro_1206_fig2.pdf) and a [metric test](kraus_hubbard/1206_3102_alpha.csv).
       limits: >-
-        Theorem 1 is verified across $\alpha \in \{0.0, 0.25, 0.5\}$ to `2.11e-15`, and the $L=4$
-        evolution reproduces the AF ground state $[0.0718, 0.3705, 0.1871, 0.3705]$ relaxing to the
-        pure FM steady state $[1,1,1,1]$ from $\Gamma_G(0) = 0$ ($d\Gamma: 2.300 \to 0.020$,
-        $d\rho: 0.998 \to 0.021$, $p_G: 0.004 \to 0.961$, $N_\uparrow \to 3.990$).
+        All positive-time readings agree at an inferred projection interval $h=0.05$. The first Gaussian spin counts sum to less than four.
+
+audit:
+  date: 2026-12-20
+  by: OpenAI Codex (GPT-6)
+  verdict: passed
+  report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/kraus_hubbard.md
+  digest: sha256:1b7f889a4ac93b0d

@@ -118,6 +118,64 @@ def occupancy_markers(page, top, bottom, *, chain=False, left=77.084, right=170.
         yield L, round(i) - 12, y
 
 
+def binding_points(page, panel, left, axis):
+    """Thermodynamic circles and the two ends of each inset line.
+
+    The square has no open circle at -0.5. Its last segment is clipped
+    against the plot frame. Read circle centres independently of that
+    segment. Use L=0 for an infinite lattice.
+    """
+    square = panel == "1b"
+    right = left + 98.03
+    colour = (0.748047, 0.0, 0.748047) if square else (1.0, 0.0, 1.0)
+    x0 = 227.043 if square else 110.262
+    ticks = sorted(
+        [
+            line["top"]
+            for line in page.lines
+            if abs(line["x0"] - x0) < 0.004
+            and 67 < line["top"] < 92
+            and 0.2 < line["width"] < 0.3
+        ],
+        reverse=True,
+    )
+    inset = calibrate(ticks, [3.5, 3.6] if square else [6.70, 6.75])
+
+    def point(cal, method, L, u, y):
+        return dict(
+            panel=panel,
+            method=method,
+            L=L,
+            rho="",
+            U=u,
+            published=f"{cal(y):.8f}",
+            reading=f"{abs(cal.coef[1]) * 0.003:.8f}",
+        )
+
+    for a in page.curves:
+        if not (60 < a["top"] and a["bottom"] < 140):
+            continue
+        mid = (a["x0"] + a["x1"]) / 2
+        if (
+            len(a["pts"]) == 6
+            and a["fill"]
+            and 3.1 < a["width"] < 3.3
+            and a["stroking_color"] == colour
+            and left - 0.01 <= mid <= right + 0.01
+        ):
+            u = (mid - right) * 10 / (right - left)
+            if abs(u * 2 - round(u * 2)) < 0.003:
+                yield point(
+                    axis, "infinite", 0, round(u * 2) / 2, (a["top"] + a["bottom"]) / 2
+                )
+        if len(a["pts"]) == 3 and abs(a["x0"] - x0) < 0.005 and 26 < a["width"] < 28:
+            _, L, _ = series(panel, a)
+            for x, (_, y) in zip(
+                [-10, -9.9 if square else -9.95], a["pts"][1:], strict=True
+            ):
+                yield point(inset, "inset", L, x, y)
+
+
 def digitize(pdf):
     rows = []
     with pdfplumber.open(pdf) as paper:
@@ -140,6 +198,9 @@ def digitize(pdf):
             if misfit(axis, ticks, labels) > 0.001:
                 raise ValueError(f"{panel}: inconsistent tick spacing")
 
+            if panel[0] == "1":
+                rows.extend(binding_points(page, panel, left, axis))
+
             def add(method, L, rho, u, y, uncertainty=0.002):
                 rows.append(
                     dict(
@@ -161,7 +222,7 @@ def digitize(pdf):
                     continue
                 pts = c["pts"]
                 if panel[0] == "1":
-                    if len(pts) != 12:  # omit the thermodynamic reference
+                    if len(pts) != 12:  # open circles read separately
                         continue
                     pts = pts[1:]  # clipping adds one vertex left of the frame
                 u = np.arange(
@@ -189,8 +250,8 @@ def digitize(pdf):
     if len(set(keys)) != len(keys):
         raise ValueError("Duplicate published point")
     expected = [
-        33,
-        44,
+        60,
+        72,
         26,
         26,
         39,
