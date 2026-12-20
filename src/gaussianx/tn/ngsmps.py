@@ -33,7 +33,7 @@ Key components:
   non-Kähler McLachlan natural-gradient $\mathcal{C}^{-1}$ / Riccati-$\Gamma_{pp}$
   phonon flow (`2607.08176` App. A.2).
 - `solve_ngsmps_ground`: backend-agnostic spinful NGSMPS working with any
-  `MatterBackend` (`QuimbMPSBackend`, `QuSpinEDBackend`, `NetKetEDBackend`). The pure-JAX
+  `MatterBackend` (`QuimbMPSBackend`, `QuSpinEDBackend`). The pure-JAX
   phonon and pullback paths run with zero `quimb` imports; `quimb` is only loaded lazily
   when invoking `QuimbMPSBackend`,
   `init_slater`, or `solve_spinless_holstein_ngsmps`.
@@ -1481,8 +1481,8 @@ def solve_ngsmps_ground(
 ) -> SolveResult:
     r"""Solve equilibrium generalized Hubbard–Holstein NGSMPS ground state on any `MatterBackend`.
 
-    Alternates correlated electronic solves (`QuimbMPSBackend` / `QuSpinEDBackend` /
-    `NetKetEDBackend`) with polaron + squeezing optimization
+    Alternates correlated electronic solves (`QuimbMPSBackend` / `QuSpinEDBackend`)
+    with polaron + squeezing optimization
     (`phonon_solver='lbfgs'` or Jiang & Shi non-Kähler `'natural_gradient'`).
     Supports the two-stage anti-local-minima protocol (`arXiv:2607.08176` Sec. II.B):
 

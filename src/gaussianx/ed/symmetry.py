@@ -7,8 +7,9 @@ for the quarter turn $r$. The conditions $r^2=-1$ and $s=+1$ for a mirror $s$
 select one real row of $E$. Since $srs=r^{-1}$, the quarter turn carries this
 row to the other mirror parity, with the same spectrum.
 
-NetKet supplies the characters and the signed fermion traces. Before omitting
-any sector by a ground-state theorem, check that the block dimensions satisfy
+NetKet supplies the space groups of regular grids, the characters and the signed
+fermion traces. Before omitting any sector by a ground-state theorem, check that
+the block dimensions satisfy
 $\sum_b m_b d_b = \binom{L}{N_\downarrow}\binom{L}{N_\uparrow}$.
 """
 
@@ -24,7 +25,6 @@ import numpy as np
 
 from ..lattice import PeriodicLattice, space_group_perms, translation_perms
 from ..vqs.matter_backend import EffectiveHubbardHamiltonian
-from .netket_bridge import _require_netket, build_netket_hilbert
 from .sectors import (
     SymmetrySector,
     _generators,
@@ -33,6 +33,18 @@ from .sectors import (
     _signed_order,
     _spin_sectors,
 )
+
+
+def _require_netket():
+    """Import `netket`, which `plan` uses for group tables, or raise an install instruction."""
+    try:
+        import netket as nk
+    except ImportError as exc:
+        raise ImportError(
+            "netket is required for gaussianx.ed.plan; install the optional 'quspin' extra "
+            "(`uv pip install -e '.[quspin]'`), which includes it."
+        ) from exc
+    return nk
 
 
 def _lattice_maps(lattice: PeriodicLattice) -> np.ndarray:
@@ -191,7 +203,8 @@ def _dimensions(sectors, n_sites, n_particles):
     from netket.operator.permutation import PermutationOperatorFermion
     from netket.utils.group import Permutation
 
-    hilbert = build_netket_hilbert(kind="fermion", n_sites=n_sites, n_particles=n_particles)
+    # NetKet orders the spin -1/2 orbitals first, as gaussianx does.
+    hilbert = _require_netket().hilbert.SpinOrbitalFermions(n_sites, s=0.5, n_fermions_per_spin=n_particles)
 
     @cache
     def trace(p):

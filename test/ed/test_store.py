@@ -8,11 +8,11 @@ import numpy as np
 import pytest
 
 from gaussianx import fock, operator
-from gaussianx.ed import Ground, Heisenberg, Hubbard, Lattice, Problem, Sector, exact, has_netket, has_quspin, import_result
+from gaussianx.ed import Ground, Heisenberg, Hubbard, Lattice, Problem, Sector, exact, has_quspin, import_result
 from gaussianx.ed import store
 from gaussianx.experiment import digest, identity
 
-needs_quspin = pytest.mark.skipif(not (has_netket() and has_quspin()), reason="requires the quspin extra")
+needs_quspin = pytest.mark.skipif(not has_quspin(), reason="requires the quspin extra")
 
 
 def test_key_ignores_number_types_defaults_and_sequence_kinds():

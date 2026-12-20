@@ -135,6 +135,6 @@
   <text class="muted small" transform="translate(19 138) rotate(-90)" text-anchor="middle">Imports</text>
   <path class="line rule" d="M9 279H829"/>
   <text x="213" y="305" class="heading">Optional adapters</text>
-  <text x="551" y="305"><tspan class="code blue">tn</tspan> · quimb<tspan class="code blue" dx="24">ed</tspan> · NetKet, QuSpin</text>
+  <text x="551" y="305"><tspan class="code blue">tn</tspan> · quimb<tspan class="code blue" dx="24">ed</tspan> · QuSpin</text>
   </g>
 </svg>
