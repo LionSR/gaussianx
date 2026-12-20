@@ -51,21 +51,21 @@ The cost and the reason for selecting a paper do not determine the [classificati
 
 ### Fermi–Hubbard calculations
 
-Through 2026-12-20 10:20 UTC, 4163 allocations, 0 still running at the observation time. The CPU total includes unsuccessful attempts. The separate Monte Carlo row includes shared runs.
+Through 2026-12-20 11:00 UTC, 4213 allocations, 0 still running at the observation time. The CPU total includes unsuccessful attempts. The separate Monte Carlo row includes shared runs.
 
 | Calculation | CPU core-hours | Of which unsuccessful | V100 hours |
 | --- | ---: | ---: | ---: |
 | Timings and software checks | 11.48 | 1.33 | 0.041 |
 | Kraus, Lewenstein and Cirac | 3.42 | 0.42 | 0.378 |
 | Kraus and Cirac | 122.44 | 5.23 | 0.394 |
-| Validation tests | 130.91 | 0.24 | 0.000 |
+| Validation tests | 139.56 | 0.24 | 0.000 |
 | Projector Monte Carlo | 909.83 | 8.42 | 0.000 |
 | Y.-R. Shi et al. | 37.61 | 0.98 | 0.000 |
 | Earlier MPS trials (excluded) | 1183.41 | 444.30 | 0.000 |
 | Kraus and Osborne, collective modes | 0.32 | 0.10 | 0.000 |
 | Rodríguez-Guzmán et al. | 4444.99 | 1114.91 | 0.000 |
 | Shi, Demler and Cirac | 0.03 | 0.00 | 0.000 |
-| **Total** | **6844.43** | **1575.93** | **0.814** |
+| **Total** | **6853.07** | **1575.93** | **0.814** |
 
 [Scope and timing method](https://github.com/LionSR/gaussianx/tree/main/benchmarks/resources/hubbard) · [Paper and figure assignments](https://github.com/LionSR/gaussianx/blob/main/benchmarks/resources/hubbard/record.yml) · [Individual allocations](https://github.com/LionSR/gaussianx/blob/main/benchmarks/resources/hubbard/allocations.csv)
 
