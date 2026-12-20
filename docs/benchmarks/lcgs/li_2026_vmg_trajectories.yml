@@ -303,7 +303,7 @@ results:
 
 audit:
   date: 2026-12-20
-  by: Claude (independent audit agent)
-  verdict: passed
-  report: https://github.com/LionSR/gaussianx/pull/171#issuecomment-7880353583
-  digest: sha256:6823a391ab0591dd
+  by: Antigravity (independent subagent)
+  verdict: findings
+  report: https://github.com/LionSR/gaussianx/pull/414
+  digest: sha256:8df8e1efce2652f9

@@ -348,7 +348,7 @@ comparison:
 
 audit:
   date: 2026-12-20
-  by: OpenAI Codex (GPT-6, independent auditor)
-  verdict: passed
-  report: https://github.com/LionSR/gaussianx/pull/349
-  digest: sha256:3e388be1a05a2e00
+  by: Antigravity (independent subagent)
+  verdict: findings
+  report: https://github.com/LionSR/gaussianx/pull/414
+  digest: sha256:5e266ae0bac09722
