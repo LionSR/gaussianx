@@ -36,7 +36,13 @@ from .mean_field import bcs_at_potential, thermal_gap
 
 
 class HubbardBCSState(NamedTuple):
-    """Homogeneous spin-$1/2$ Hubbard BCS or paramagnetic gHFT fixed point."""
+    r"""Homogeneous Hubbard BCS or spin-balanced normal reference.
+
+    In a determinant, `E_k` is the energy of the quasiparticle with
+    respect to the selected vacuum. It is $-\xi_k$ on occupied levels
+    and $\xi_k$ on empty levels. These energies can have either sign
+    when the occupation minimizes the energy over discrete fillings.
+    """
 
     shape: tuple[int, ...]
     eps_k: Array
@@ -138,6 +144,8 @@ def solve_hubbard_bcs(
         vk_fin = np.zeros_like(eps)
         vk_fin.flat[order[:i_best]] = 1.0
         uk_fin = 1.0 - vk_fin
+        # An occupied momentum creates a hole, even if xi_k is positive.
+        E_fin = (uk_fin - vk_fin) * xi_fin
     return HubbardBCSState(
         shape=tuple(shape),
         eps_k=jnp.asarray(eps),

@@ -14,7 +14,7 @@ from gaussianx.models.kraus_dispersion import (
     _channel_projections,
     hubbard_rpa_path,
     kraus_osborne_k_block_modes,
-    verify_tdvp_rpa_equivalence,
+    tdvp_rpa_spectra,
 )
 from gaussianx.models.kraus_hubbard import (
     exact_homogeneous_ghft_2d,
@@ -25,6 +25,7 @@ from gaussianx.observable.fermion_rpa import (
     afm_rpa_woodbury,
     afm_spinwave_mode,
     bcs_rpa_collective_mode,
+    bcs_rpa_sector_spectrum,
     bcs_rpa_two_qp_edge,
     bcs_rpa_woodbury,
     fermion_majorana_linearized_generator,
@@ -107,7 +108,10 @@ def test_majorana_tdvp_matches_fock_wick_and_fermions_rhs():
 @pytest.mark.slow
 def test_bcs_rpa_matches_exact_tangent_linearize():
     """Momentum-space RPA frequencies of a paired 2x3 cluster equal those of the dense linearized flow."""
-    report = verify_tdvp_rpa_equivalence((2, 3), u=-4.0, mu=1.0)
+    tangent, rpa, report = tdvp_rpa_spectra((2, 3), u=-4.0, mu=1.0)
+    assert tangent.shape == rpa.shape == (66,)
+    np.testing.assert_allclose(tangent, rpa, rtol=0, atol=5e-5)
+    assert report["max_freq_diff"] == np.max(abs(tangent - rpa))
     assert report["energy_diff"] < 1.0e-12
     assert report["kahler_defect"] < 1.0e-13
     # The Goldstone mode is a nilpotent block, so its frequency is as small as the square root of the residual.
@@ -330,6 +334,51 @@ def test_partial_shell_occupations_and_purity_constraint(mu, rank):
             i, j = np.asarray(pts[:31]).T
             np.testing.assert_allclose(spec.tangent_defect[i, j, :4], 2., atol=2e-13, rtol=0)
             np.testing.assert_allclose(spec.tangent_defect[i, j, 4:], 0., atol=2e-13, rtol=0)
+
+
+def test_response_of_discrete_spin_balanced_determinant():
+    r"""A hole on the last occupied level can have negative Hartree energy."""
+    eps = np.array([-1.0, 1.0])
+    state = solve_hubbard_bcs((2,), u=3.0, mu=0.0, eps_k=eps)
+    np.testing.assert_array_equal(state.v_k**2, [1.0, 0.0])
+    np.testing.assert_array_equal(state.xi_k, [0.5, 2.5])
+    np.testing.assert_array_equal(state.E_k, [-0.5, 2.5])
+    assert bcs_rpa_two_qp_edge(state, (0,)) == -1.0
+    assert np.isnan(bcs_rpa_collective_mode(state, (0,)))
+    # At zero frequency the bare amplitude response is (1/(-1) + 1/5)/2.
+    _, bubble = bcs_rpa_woodbury(state, (0,), 0.0)
+    assert bubble[0, 0] == pytest.approx(-0.4)
+    # Opposite pair sectors have the roots of w² + 6w - 1 and its reflection.
+    modes, _ = bcs_rpa_sector_spectrum(state, (0,))
+    np.testing.assert_allclose(modes, np.sqrt(10) + np.array([-3.0, 3.0]), atol=1e-13)
+    # Particle-hole conjugation gives an empty level with negative energy.
+    conjugate = solve_hubbard_bcs((2,), u=3.0, mu=-3.0, eps_k=eps)
+    np.testing.assert_array_equal(conjugate.E_k, state.E_k[::-1])
+    # At weaker repulsion the discrete occupations agree with the sign test.
+    ordinary = solve_hubbard_bcs((2,), u=1.0, mu=0.0, eps_k=eps)
+    np.testing.assert_array_equal(ordinary.E_k, abs(ordinary.xi_k))
+
+
+def test_balanced_determinant_with_asymmetric_momentum_occupations():
+    r"""In this block the six tangent modes interlace four other roots."""
+    occupation = np.zeros((2, 3, 3))
+    occupation[:, 1, 0] = 1
+    modes = kraus_osborne_k_block_modes(
+        (3, 3), u=4.0, mu=10.0, spin_occupations=occupation,
+        k_indices=[(1, 0), (0, 0)], eigenspace_weights=True,
+    )
+    # xi/2 = (-1 + 10 + 4/9)/2. The exchange splitting is u/(4V).
+    centre, shift = 85 / 18, 1 / 9
+    expected = [shift] * 4 + [centre - shift] + [centre] * 4 + [centre + shift]
+    np.testing.assert_allclose(modes.omegas[1, 0], expected, atol=1e-13, rtol=0)
+    np.testing.assert_allclose(
+        modes.tangent_defect[1, 0], [0.0]*5 + [2.0]*4 + [0.0], atol=1e-13, rtol=0
+    )
+    np.testing.assert_allclose(modes.channel_weights["Delta_S"][1, 0, 5:9], 1, atol=1e-13)
+    assert np.count_nonzero(modes.omegas[0, 0]) == 6
+    for data in [modes.omegas, modes.tangent_defect, *modes.channel_weights.values()]:
+        np.testing.assert_array_equal(data[0, 0, 6:], 0)
+        np.testing.assert_array_equal(data[0, 1], 0)
 
 
 def test_rpa_path_starts_and_ends_at_goldstone_modes():

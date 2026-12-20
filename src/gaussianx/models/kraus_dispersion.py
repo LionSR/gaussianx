@@ -249,6 +249,12 @@ def kraus_osborne_k_block_modes(
     of this anticommutator divided by that of $X$. Interpret this test
     only on populated branches at a pure reference. The defect is
     evaluated per eigenvector, even for an eigenspace projection.
+
+    Frequencies are in increasing order with trailing zeros for
+    missing modes. The last axis holds all positive frequencies on
+    the requested momenta, with room for at least six branches (ten
+    at nonzero magnetization in the normal phase). Equal total spin
+    populations do not imply equal occupations at $k$ and $-k$.
     """
     lx, ly = shape
     n_sites = lx * ly
@@ -319,12 +325,6 @@ def kraus_osborne_k_block_modes(
         if k_indices is None
         else list(k_indices)
     )
-    omegas_out = np.zeros((lx, ly, n_branches), dtype=np.float64)
-    defects = np.zeros_like(omegas_out)
-    weights_out = {
-        name: np.zeros((lx, ly, n_branches), dtype=np.float64) for name in obs_mats
-    }
-
     n_up = n_spin + m_z
     n_dn = n_spin - m_z
 
@@ -344,6 +344,15 @@ def kraus_osborne_k_block_modes(
         Y = scale * (h @ basis_X - basis_X @ h + dH_basis @ g - g @ dH_basis)
         evals, evecs = np.linalg.eig(Y[..., idx_i, idx_j].swapaxes(-1, -2))
         pos = np.where(evals.imag > 1e-9, evals.imag, np.inf)
+        n_branches = max(n_branches, int(np.isfinite(pos).sum(axis=1).max()))
+
+    omegas_out = np.zeros((lx, ly, n_branches), dtype=np.float64)
+    defects = np.zeros_like(omegas_out)
+    weights_out = {
+        name: np.zeros((lx, ly, n_branches), dtype=np.float64) for name in obs_mats
+    }
+
+    if pts:
         order = np.argsort(pos, axis=1, stable=True)[:, :n_branches]
         freqs = np.take_along_axis(pos, order, axis=1)
         valid = np.isfinite(freqs)
@@ -500,15 +509,22 @@ def hubbard_rpa_path(
     )
 
 
-def verify_tdvp_rpa_equivalence(
+def tdvp_rpa_spectra(
     shape: tuple[int, int] = (2, 3),
     *,
     u: float = -4.0,
     mu: float = 1.0,
-) -> dict[str, float]:
-    r"""Verify exact equivalence of `observable.tangent.linearize` and `observable.fermion_rpa` on small lattices."""
+) -> tuple[np.ndarray, np.ndarray, dict[str, float]]:
+    r"""Compare a full Gaussian linearization with all momentum sectors.
+
+    For a periodic attractive Hubbard lattice, return the sorted frequencies
+    of the dense tangent calculation, the sorted RPA frequencies, and the
+    diagnostics of `verify_tdvp_rpa_equivalence`. The two arrays each have
+    $V(2V-1)$ entries on $V$ sites, counting zero modes. This small-system
+    check includes momenta along length-two axes with a single bond.
+    """
     H, _ = kraus_hubbard_hamiltonian(shape, u=u, mu=mu, shifted_interaction=False)
-    res = solve_ghft_ground_state(H, shape, u=u, tol=1.0e-12, max_steps=1200)
+    res = solve_ghft_ground_state(H, shape, u=u, tol=1.0e-12, max_steps=1200).checked()
     lin = linearize(H, res.value)
     modes = lin.modes(zero_rtol=1.0e-7)
 
@@ -530,13 +546,24 @@ def verify_tdvp_rpa_equivalence(
         np.concatenate([np.zeros(n_zero, dtype=np.float64), np.asarray(modes.frequencies.real)])
     )
     K4_0, _ = bcs_rpa_woodbury(state, (0, 0), 0.0)
-    return {
+    diagnostics = {
         "stationarity": float(lin.stationarity),
         "kahler_defect": float(lin.kahler_defect),
         "energy_diff": float(abs(float(res.objective) - n_sites * state.energy_per_site)),
         "max_freq_diff": float(np.max(np.abs(exact_sorted - rpa_sorted))),
         "goldstone_det": float(abs(jnp.linalg.det(K4_0[:3, :3]))),
     }
+    return exact_sorted, rpa_sorted, diagnostics
+
+
+def verify_tdvp_rpa_equivalence(
+    shape: tuple[int, int] = (2, 3),
+    *,
+    u: float = -4.0,
+    mu: float = 1.0,
+) -> dict[str, float]:
+    r"""Return the errors and stationarity diagnostics of `tdvp_rpa_spectra`."""
+    return tdvp_rpa_spectra(shape, u=u, mu=mu)[2]
 
 
 __all__ = [
@@ -556,5 +583,6 @@ __all__ = [
     "kraus_osborne_k_block_modes",
     "solve_hubbard_afm",
     "solve_hubbard_bcs",
+    "tdvp_rpa_spectra",
     "verify_tdvp_rpa_equivalence",
 ]

@@ -16,7 +16,6 @@ Usage:
 
 from __future__ import annotations
 
-import argparse
 from pathlib import Path
 
 import jax
@@ -37,8 +36,7 @@ from matplotlib.colors import LinearSegmentedColormap
 from gaussianx import plotting
 from gaussianx.models.kraus_dispersion import (
     hubbard_rpa_path,
-    kraus_osborne_k_block_modes,
-    verify_tdvp_rpa_equivalence,
+    tdvp_rpa_spectra,
 )
 from gaussianx.models.kraus_hubbard import (
     kraus_hubbard_hamiltonian,
@@ -46,61 +44,53 @@ from gaussianx.models.kraus_hubbard import (
 )
 from gaussianx.observable.fermion_rpa import (
     afm_spinwave_mode,
-    bcs_rpa_sector_spectrum,
     solve_hubbard_afm,
-    solve_hubbard_bcs,
 )
 from gaussianx.observable.tangent import linearize
-from gaussianx.experiment import read_rows, write_rows
+from gaussianx.experiment import Config, Run, read_rows, records, run_cli, sweep, write_rows
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 ASSETS = ROOT / "docs" / "assets" / "benchmarks" / "kraus_osborne_2012_dispersion"
 
 
-def attractive_cuts():
-    """Tabulate frequency multiplets and the norm of each projected channel."""
-    print("[2/4] Computing attractive 31x31 Hubbard Table I-II & Fig. 2...")
-    L = 31
-    slice_k = [(ix, 0) for ix in range(L)]
-    uneg_params = [(-4.0, 1.0), (-2.0, 2.0), (-4.0, 3.0)]
+def attractive_cuts(attractive):
+    """Use the same full momentum calculation as the comparison of the drawings."""
     table1_rows = []
     uneg_slice_rows = []
     uneg_surfaces = {}
-    for u_val, mu_val in uneg_params:
-        res_sl = kraus_osborne_k_block_modes(
-            (L, L), u=u_val, mu=mu_val, factor4=False, eigenspace_weights=True, k_indices=slice_k
-        )
-        st = solve_hubbard_bcs((L, L), u=u_val, mu=mu_val, shifted_interaction=False)
-        Ek_half = 0.5 * np.asarray(st.E_k)
+    for row, data in attractive:
+        L = row["side"]
+        u_val, mu_val = row["u"], row["mu"]
+        Ek_half = 0.5 * data["E_k"]
         uneg_surfaces[f"u{int(u_val)}_mu{int(mu_val)}"] = Ek_half
         # Record six branches at the sample nearest pi (ix=15, iy=0).
-        w_pi = res_sl.omegas[15, 0]
+        w_pi = data['plus'][15, 0]
         table1_rows.append(
             {
                 "u": f"{u_val:.1f}",
                 "mu": f"{mu_val:.1f}",
-                "n_per_spin": f"{res_sl.n_per_spin:.6f}",
-                "gap_Delta": f"{res_sl.gap:.6f}",
-                "p_full": f"{res_sl.pairing_full:.6f}",
-                "p_onsite": f"{res_sl.pairing_onsite:.6f}",
+                "n_per_spin": f"{row['n_plus']:.6f}",
+                "gap_Delta": f"{row['gap']:.6f}",
+                "p_full": f"{row['p_full']:.6f}",
+                "p_onsite": f"{row['p_onsite_single']:.6f}",
                 "w1_pi0": f"{w_pi[0]:.6f}",
                 "w2_pi0": f"{w_pi[1]:.6f}",
                 "w4_pi0": f"{w_pi[3]:.6f}",
-                "C_group1": f"{res_sl.channel_weights['C'][15, 0, 0]:.4f}",
-                "Dk0_group1": f"{res_sl.channel_weights['Delta_k0'][15, 0, 0]:.4f}",
-                "Dk_group2_3": f"{res_sl.channel_weights['Delta_k'][15, 0, 1]:.4f}",
-                "DS_group4_6": f"{res_sl.channel_weights['Delta_S'][15, 0, 3]:.4f}",
+                "C_group1": f"{data['plus_C'][15, 0, 0]:.4f}",
+                "Dk0_group1": f"{data['plus_Delta_k0'][15, 0, 0]:.4f}",
+                "Dk_group2_3": f"{data['plus_Delta_k'][15, 0, 1]:.4f}",
+                "DS_group4_6": f"{data['plus_Delta_S'][15, 0, 3]:.4f}",
             }
         )
         for ix in range(L):
-            w = res_sl.omegas[ix, 0]
+            w = data['plus'][ix, 0]
             uneg_slice_rows.append(
                 {
                     "u": f"{u_val:.1f}",
                     "mu": f"{mu_val:.1f}",
                     "k_idx": ix + 1,
-                    "kx": f"{res_sl.kx[ix]:.8f}",
+                    "kx": f"{data['kx'][ix]:.8f}",
                     "w1": f"{w[0]:.8f}",
                     "w2": f"{w[1]:.8f}",
                     "w4": f"{w[3]:.8f}",
@@ -110,32 +100,96 @@ def attractive_cuts():
     write_rows(HERE / "fig2_uneg_table1_2.csv", table1_rows, list(table1_rows[0].keys()))
     write_rows(HERE / "fig2_uneg_slices.csv", uneg_slice_rows, ["u", "mu", "k_idx", "kx", "w1", "w2", "w4", "Ek_half"])
     dispersion_data.frequencies(HERE / "fig2_uneg_surfaces.nc", uneg_surfaces)
-    return uneg_params
 
 
-def compute_all_data() -> None:
-    """Compute all benchmark datasets and write CSV/NetCDF records under benchmarks/kraus_dispersion/."""
-    # ------------------------------------------------------------------
-    # 1. Exact TDVP = RPA validation on (2, 3) BCS & (2, 4) AFM + Heisenberg limit
-    # ------------------------------------------------------------------
-    print("[1/4] Checking the momentum-sector RPA modes against TDVP and the Heisenberg limit...")
-    rep_23 = verify_tdvp_rpa_equivalence((2, 3), u=-4.0, mu=1.0)
-    H23, _ = kraus_hubbard_hamiltonian((2, 3), u=-4.0, mu=1.0, shifted_interaction=False)
-    res23 = solve_ghft_ground_state(H23, (2, 3), u=-4.0, tol=1.0e-12, max_steps=1200).checked()
-    lin23 = linearize(H23, res23.value)
-    modes23 = lin23.modes(zero_rtol=1.0e-7)
-    eps23 = np.fft.fft2(np.asarray(H23.hopping[0]).reshape((2, 3))).real - 1.0
-    st23 = solve_hubbard_bcs((2, 3), u=-4.0, mu=1.0, eps_k=eps23)
-    rpa23 = []
-    for qx in range(2):
-        for qy in range(3):
-            sf, tf = bcs_rpa_sector_spectrum(st23, (qx, qy))
-            rpa23.extend(np.asarray(sf).tolist())
-            rpa23.extend(np.asarray(tf).tolist())
-    rpa23_s = np.sort(np.asarray(rpa23))
-    n_zero23 = 66 - len(modes23.frequencies)
-    ex23_s = np.sort(np.concatenate([np.zeros(n_zero23), np.asarray(modes23.frequencies.real)]))
+class Control(Config):
+    """Specify the finite calculation, independently of any plotted values."""
 
+    kind: str
+    shape: tuple[int, int]
+    u: float
+    mu: float
+    # The frequency grid is used only for the collective response.
+    samples: int = 0
+    omega_min: float = 0.02
+    omega_max: float = 5.5
+    eta: float = 0.05
+
+
+class Options(comparison.Options):
+    """Compute spectra, collect saved results or draw the figures."""
+
+    data_only: bool = False
+    plot_only: bool = False
+
+
+def controls():
+    small = [
+        Control(kind="tangent", shape=(2, 3), u=-4.0, mu=1.0),
+        Control(kind="tangent", shape=(2, 4), u=4.0, mu=-2.0),
+    ]
+    scaling = [
+        Control(kind="scaling", shape=(24, 24), u=float(u), mu=-u/2)
+        for u in (2, 3, 4, 6, 8, 12, 16, 20, 24)
+    ]
+    paired = [
+        Control(kind="bcs", shape=(p.side, p.side), u=float(p.u), mu=float(p.mu), samples=220)
+        for p in comparison.grid() if p.u < 0
+    ]
+    magnetic = [
+        Control(kind="afm", shape=(32, 32), u=float(u), mu=-u/2, samples=220 if u==4 else 0)
+        for u in (3, 4, 8, 16)
+    ]
+    return small + scaling + paired + magnetic
+
+
+def compute_control(c: Control, run: Run):
+    """Each point stores the predictions needed to repeat its comparison."""
+    if c.kind == "tangent":
+        if c.u < 0:
+            exact, rpa, metrics = tdvp_rpa_spectra(c.shape, u=c.u, mu=c.mu)
+            return metrics, dict(tangent=exact, rpa=rpa)
+        h, _ = kraus_hubbard_hamiltonian(c.shape, u=c.u, mu=c.mu, shifted_interaction=False)
+        sol = solve_ghft_ground_state(h, c.shape, u=c.u, tol=1e-12, max_steps=1200).checked()
+        modes = linearize(h, sol.value).modes(zero_rtol=1e-7)
+        band = np.fft.fft2(np.asarray(h.hopping[0]).reshape(c.shape)).real - c.mu
+        state = solve_hubbard_afm(c.shape, u=c.u, eps_k=band)
+        return dict(tangent=float(modes.frequencies.real[0]), rpa=float(afm_spinwave_mode(state,(0,1))))
+    if c.kind == "scaling":
+        state = solve_hubbard_afm(c.shape, u=c.u)
+        return dict(
+            gap=float(state.gap),
+            w_X=float(afm_spinwave_mode(state, (c.shape[0]//2, 0))),
+            w_halfX=float(afm_spinwave_mode(state, (c.shape[0]//4, 0))),
+        )
+    if c.kind not in ("afm", "bcs"):
+        raise ValueError(f"Unknown control {c.kind}.")
+    path = hubbard_rpa_path(
+        c.shape, u=c.u, mu=c.mu, phase=c.kind,
+        omegas_grid=np.linspace(c.omega_min, c.omega_max, c.samples), eta=c.eta,
+    )
+    # Three magnetic controls require only a single pole per momentum.
+    arrays = dict(coll=path.omega_collective)
+    metrics = {}
+    if c.samples:
+        arrays.update(
+            q=path.q_coords, path=path.path_s, ticks=np.asarray(path.tick_positions),
+            edge=path.omega_2qp_edge, spec=path.spectral_phase, grid=path.omegas_grid,
+        )
+    if c.kind == "bcs":
+        metrics.update(n_per_spin=float(path.state.n_per_spin), gap=float(path.state.gap))
+    return metrics, arrays
+
+
+def collect_controls(runs):
+    """Read the checks and the response curves from their individual runs."""
+    rows = records(runs)
+    checks = {r["u"]:(r, run) for r, run in zip(rows,runs,strict=True) if r["kind"]=="tangent"}
+    rep_23, bcs = checks[-4]
+    data = bcs.load_arrays()
+    ex23_s, rpa23_s = data["tangent"],data["rpa"]
+    magnetic, _ = checks[4]
+    w_sw_24_exact, w_sw_24_rpa = magnetic["tangent"], magnetic["rpa"]
     write_rows(
         HERE / "fig1_bcs_2x3_validation.csv",
         [
@@ -150,26 +204,17 @@ def compute_all_data() -> None:
         ["mode_idx", "omega_tangent_linearize", "omega_fermion_rpa", "abs_diff"], lineterminator="\n",
     )
 
-    # (2, 4) AFM dense check + 24x24 Heisenberg u-scaling
-    H24, _ = kraus_hubbard_hamiltonian((2, 4), u=4.0, mu=-2.0, shifted_interaction=False)
-    res24 = solve_ghft_ground_state(H24, (2, 4), u=4.0, tol=1.0e-12, max_steps=1200).checked()
-    lin24 = linearize(H24, res24.value)
-    modes24 = lin24.modes(zero_rtol=1.0e-7)
-    eps24 = np.fft.fft2(np.asarray(H24.hopping[0]).reshape((2, 4))).real - (-2.0)
-    st24 = solve_hubbard_afm((2, 4), u=4.0, eps_k=eps24)
-    w_sw_24_rpa = afm_spinwave_mode(st24, (0, 1))
-    w_sw_24_exact = float(modes24.frequencies.real[0])
-
     heis_rows = []
-    for u_val in [2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0, 20.0, 24.0]:
-        st_af = solve_hubbard_afm((24, 24), u=u_val)
-        w_zone = afm_spinwave_mode(st_af, (6, 0))  # Q = (pi/2, 0), gamma_Q = 1/2 -> sqrt(3)/2 * 2J
-        w_X = afm_spinwave_mode(st_af, (12, 0))  # Q = (pi, 0), gamma_Q = 0 -> 2J
+    for row in rows:
+        if row["kind"] != "scaling":
+            continue
+        u_val = row["u"]
+        w_X, w_zone = row["w_X"], row["w_halfX"]
         J_eff = 4.0 / u_val
         heis_rows.append(
             {
                 "u": f"{u_val:.1f}",
-                "Delta_af": f"{st_af.gap:.8f}",
+                "Delta_af": f"{row['gap']:.8f}",
                 "w_sw_X": f"{w_X:.8f}",
                 "w_heis_X": f"{2.0 * J_eff:.8f}",
                 "w_sw_halfX": f"{w_zone:.8f}",
@@ -196,83 +241,60 @@ def compute_all_data() -> None:
         ["check", "value"], lineterminator="\n",
     )
 
-    # ------------------------------------------------------------------
-    # 2. Attractive 31x31 (Tables I-II & Fig. 2)
-    # ------------------------------------------------------------------
-    uneg_params = attractive_cuts()
-
-    # ------------------------------------------------------------------
-    # 3. Full comparison of the two signs of mu, references and vertex
-    # ------------------------------------------------------------------
-    print("[3/4] Comparing all preprint markers and surfaces and the revised Hubbard cuts...")
-    comparison.main()
-
-    # ------------------------------------------------------------------
-    # 4. Full Momentum-Coupled Generalized RPA (31x31 BCS Goldstone & 32x32 AFM Magnon)
-    # ------------------------------------------------------------------
-    print("[4/4] Solving the Woodbury response equation along Gamma -> X -> M -> Gamma...")
-    w_grid_bcs = np.linspace(0.02, 5.5, 220)
-    bcs_paths = {}
+    bcs_paths, afm = {}, {}
     bcs_summary_rows = []
-    for u_val, mu_val in uneg_params:
+    for row, run in zip(rows, runs, strict=True):
+        if row["kind"] == "afm":
+            afm[row["u"]] = run.load_arrays()
+            continue
+        if row["kind"] != "bcs":
+            continue
+        u_val, mu_val = row["u"], row["mu"]
         tag = f"u{int(u_val)}_mu{int(mu_val)}"
-        pr = hubbard_rpa_path((31, 31), u=u_val, mu=mu_val, phase="bcs", omegas_grid=w_grid_bcs, eta=0.05)
+        pr = run.load_arrays()
         bcs_paths[tag] = pr
-        # Estimate acoustic sound speed c_s = omega(Q1) / |Q1|
-        c_s = float(pr.omega_collective[1] / pr.path_s[1]) if np.isfinite(pr.omega_collective[1]) else float("nan")
+        speed = pr["coll"][1] / pr["path"][1]
         bcs_summary_rows.append(
             {
                 "u": f"{u_val:.1f}",
                 "mu": f"{mu_val:.1f}",
-                "n_per_spin": f"{pr.state.n_per_spin:.6f}",
-                "gap_Delta": f"{pr.state.gap:.6f}",
-                "two_Delta": f"{2.0 * pr.state.gap:.6f}",
-                "w_AB_Gamma": f"{pr.omega_collective[0]:.8f}",
-                "sound_speed_cs": f"{c_s:.6f}",
-                "w_AB_X": f"{pr.omega_collective[15]:.6f}",
-                "w_2qp_X": f"{pr.omega_2qp_edge[15]:.6f}",
+                "n_per_spin": f"{row['n_per_spin']:.6f}",
+                "gap_Delta": f"{row['gap']:.6f}",
+                "two_Delta": f"{2*row['gap']:.6f}",
+                "w_AB_Gamma": f"{pr['coll'][0]:.8f}",
+                "sound_speed_cs": f"{speed:.6f}",
+                "w_AB_X": f"{pr['coll'][15]:.6f}",
+                "w_2qp_X": f"{pr['edge'][15]:.6f}",
             }
         )
-    write_rows(HERE / "fig4_bcs_rpa_summary.csv", bcs_summary_rows, list(bcs_summary_rows[0].keys()))
-
-    # AFM 32x32 spin-wave path for u = 3, 4, 8, 16 (all strictly below the 2*Delta_AF continuum)
-    w_grid_afm = np.linspace(0.02, 5.5, 220)
-    afm_u4 = hubbard_rpa_path((32, 32), u=4.0, mu=-2.0, phase="afm", omegas_grid=w_grid_afm, eta=0.05)
-    afm_curves = {}
-    for u_val in [3.0, 4.0, 8.0, 16.0]:
-        st_af = solve_hubbard_afm((32, 32), u=u_val)
-        afm_curves[f"u{int(u_val)}"] = np.array(
-            [afm_spinwave_mode(st_af, q) for q in afm_u4.q_indices], dtype=np.float64
-        )
-    # Heisenberg analytical reference for u = 16
-    J16 = 4.0 / 16.0
-    gam_path = 0.5 * (np.cos(afm_u4.q_coords[:, 0]) + np.cos(afm_u4.q_coords[:, 1]))
-    w_heis16 = 2.0 * J16 * np.sqrt(np.maximum(1.0 - gam_path * gam_path, 0.0))
-
+    write_rows(HERE / "fig4_bcs_rpa_summary.csv", bcs_summary_rows)
+    q = afm[4]["q"]
+    gamma = 0.5 * (np.cos(q[:, 0]) + np.cos(q[:, 1]))
+    w_heis16 = 2 * (4 / 16) * np.sqrt(np.maximum(1 - gamma**2, 0))
+    ref = bcs_paths["u-4_mu1"]
     dispersion_data.collective(
         HERE / "fig4_rpa_paths.nc",
-        bcs_path_s=bcs_paths["u-4_mu1"].path_s,
-        bcs_ticks=np.asarray(bcs_paths["u-4_mu1"].tick_positions),
-        bcs_w_grid=w_grid_bcs,
-        bcs_u4m1_spec=bcs_paths["u-4_mu1"].spectral_phase,
-        bcs_u4m1_coll=bcs_paths["u-4_mu1"].omega_collective,
-        bcs_u4m1_edge=bcs_paths["u-4_mu1"].omega_2qp_edge,
-        bcs_u2m2_coll=bcs_paths["u-2_mu2"].omega_collective,
-        bcs_u2m2_edge=bcs_paths["u-2_mu2"].omega_2qp_edge,
-        bcs_u4m3_coll=bcs_paths["u-4_mu3"].omega_collective,
-        bcs_u4m3_edge=bcs_paths["u-4_mu3"].omega_2qp_edge,
-        afm_path_s=afm_u4.path_s,
-        afm_ticks=np.asarray(afm_u4.tick_positions),
-        afm_w_grid=w_grid_afm,
-        afm_u4_spec=afm_u4.spectral_phase,
-        afm_u4_coll=afm_u4.omega_collective,
-        afm_u4_edge=afm_u4.omega_2qp_edge,
-        afm_u3_coll=afm_curves["u3"],
-        afm_u8_coll=afm_curves["u8"],
-        afm_u16_coll=afm_curves["u16"],
+        bcs_path_s=ref["path"],
+        bcs_ticks=ref["ticks"],
+        bcs_w_grid=ref["grid"],
+        bcs_u4m1_spec=ref["spec"],
+        bcs_u4m1_coll=ref["coll"],
+        bcs_u4m1_edge=ref["edge"],
+        bcs_u2m2_coll=bcs_paths["u-2_mu2"]["coll"],
+        bcs_u2m2_edge=bcs_paths["u-2_mu2"]["edge"],
+        bcs_u4m3_coll=bcs_paths["u-4_mu3"]["coll"],
+        bcs_u4m3_edge=bcs_paths["u-4_mu3"]["edge"],
+        afm_path_s=afm[4]["path"],
+        afm_ticks=afm[4]["ticks"],
+        afm_w_grid=afm[4]["grid"],
+        afm_u4_spec=afm[4]["spec"],
+        afm_u4_coll=afm[4]["coll"],
+        afm_u4_edge=afm[4]["edge"],
+        afm_u3_coll=afm[3]["coll"],
+        afm_u8_coll=afm[8]["coll"],
+        afm_u16_coll=afm[16]["coll"],
         afm_heis16=w_heis16,
     )
-    print("All datasets computed and saved cleanly.")
 
 
 def export(fig, name):
@@ -599,17 +621,19 @@ def plot_all_figures() -> None:
 
 
 @jax.enable_x64()
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--plot-only", action="store_true", help="Re-plot figures from saved CSV/NetCDF data.")
-    modes.add_argument("--data-only", action="store_true", help="Recompute all data without invoking pdftoppm.")
-    args = parser.parse_args()
-    if not args.plot_only:
-        compute_all_data()
-    if not args.data_only:
+def main(opts: Options) -> None:
+    if opts.plot_only and (opts.data_only or opts.shard is not None):
+        raise ValueError("Use --plot-only on its own.")
+    if not opts.plot_only:
+        blocks = comparison.main(comparison.Options(root=opts.root, shard=opts.shard))
+        runs = sweep(controls(), compute_control, root=opts.root, shard=opts.shard)
+        if opts.shard is not None:
+            return
+        attractive_cuts(blocks)
+        collect_controls(runs)
+    if not opts.data_only:
         plot_all_figures()
 
 
 if __name__ == "__main__":
-    main()
+    run_cli(Options, main)

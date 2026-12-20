@@ -141,6 +141,8 @@ The **free-energy operator** is $F(\rho) = H + T\ln\rho$. The **scalar free ener
 
 The **projected thermal fields** $\Omega_{\mathrm{MF}} = \Omega_0 - T\Omega_b$ and $\mathcal{F}_f = \mathcal{H}_f - T\Omega_f$ follow SM37–45 of Shi, Demler & Cirac (2020). In code, `Omega_MF` is the bosonic field. The fermionic `H_f` and `F_f` are $(2N_f, 2N_f)$ Nambu matrices $\mathcal{H}_f$ and $\mathcal{F}_f$. The [BCS benchmark](benchmarks/shi_bcs/README.md) defines its reduced Pauli coordinates locally.
 
+The homogeneous Hubbard response uses the quasiparticle energies `HubbardBCSState.E_k` measured from the selected reference state. A paired BCS ground state has $E_k=\sqrt{\xi_k^2+\Delta^2}$. In a normal determinant with occupations $n_k\in\{0,1\}$, $E_k=(1-2n_k)\xi_k$ is the energy of a particle on an empty level or a hole on an occupied one. This equals $|\xi_k|$ when the levels are filled by the sign of $\xi_k$. Minimizing over discrete spin-balanced fillings can give a different occupation at the last shell.
+
 The **electron–phonon coupling** $\lambda_{ln}$ is `lam` in Python because `lambda` is reserved. Hopping renormalization uses the difference $w_{l,nm} = \lambda_{ln} - \lambda_{lm}$. Pairing uses the sum. The [Holstein displacement benchmark](benchmarks/holstein/README.md) fixes the sign of $G$ across models.
 
 Keep the bosonic displacement $\Delta_R$ distinct from the superconducting gap $\Delta$. Name the trapped-ion stiffness `beta_trap` to distinguish it from inverse temperature $\beta$.

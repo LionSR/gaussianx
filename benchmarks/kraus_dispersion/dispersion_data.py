@@ -22,7 +22,7 @@ def _write(path, fields, coords, description):
             unit = "1/a"
         elif key.endswith("_spec"):
             unit = "1/t"
-        elif key in ("vertex", "rank6", "rank10"):
+        elif key == "vertex" or key.startswith("rank"):
             unit = "1"
         dataset[key].attrs["units"] = unit
     write_arrays(path, dataset)

@@ -42,7 +42,7 @@ modules: |-
   [Calculation, extraction scripts and data](https://github.com/LionSR/gaussianx/tree/main/benchmarks/kraus_dispersion) · `gaussianx.models.kraus_dispersion` · `gaussianx.observable.fermion_rpa` · `gaussianx.observable.tangent`
 
 compute: |-
-  The calculation uses double precision on CPU. The gap and density residuals at the three attractive points are below $10^{-12}$. At fixed spin populations the occupied kinetic levels give the minimum in the collinear translation-invariant class. We diagonalize the independent momentum blocks directly. In the coupled calculation we locate collective modes at zeros of the response determinant, of order three for the paired state and two for the antiferromagnet. We group equal frequencies to $10^{-9}t$ when comparing channels.
+  The calculation uses double precision on CPU. The gap and density residuals at the three attractive points are below $10^{-12}$. At fixed spin populations the occupied kinetic levels give the minimum in the collinear translation-invariant class. We diagonalize the independent momentum blocks directly. In the coupled calculation we locate collective modes at zeros of the response determinant, of order three for the paired state and two for the antiferromagnet. We group equal frequencies to $10^{-9}t$ when comparing channels. The [state table](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/1205_5113_states.csv) identifies the saved run for each $(u,\mu)$, the side of the square and the threshold used for the split shell. The comparison uses all positive frequencies above $10^{-9}t$ before checking whether the variations are tangent to the pure-state manifold.
 
 notes:
   - id: note-check-the-factor-of-four-in-the-frequencies-in-figs-23
@@ -256,4 +256,4 @@ audit:
   by: OpenAI Codex (GPT-6)
   verdict: passed
   report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/kraus_osborne_2012_dispersion.md
-  digest: sha256:83b67c4511f5ccab
+  digest: sha256:ed96281c10e88ce2

@@ -18,6 +18,17 @@ python benchmarks/kraus_dispersion/compare_1205_5113.py
 python benchmarks/kraus_dispersion/reproduce_1205_5113.py --plot-only
 ```
 
+Both calculation commands use `gaussianx.experiment.sweep` and share
+`--root runs/kraus_dispersion` by default. Each of the six pairs $(u,\mu)$
+in Tables I and III specifies one run. Its record includes the side and
+the threshold used to split the last shell. The full command also
+evaluates eighteen controls, two small lattices, nine spin-wave tests
+and seven paths in momentum space. Run either command with
+`--shard i n` for $0\le i<n$ to divide the grid over $n$ processes
+sharing the same directory. Shards write only their own runs. Omit
+`--shard` to finish any missing runs and collect the tables. The
+published coordinates enter the comparison only at this last step.
+
 To recover the two published datasets from the originals, unpack the
 [TeX source](https://arxiv.org/src/1205.5113v1) and download the journal
 PDF linked above. Pass the directory containing `Excitations_uneg.pdf`
@@ -88,6 +99,18 @@ The last test is individual. For a normalized variation $X$, the column
 `tangent_defect` gives $\|\Gamma X+X\Gamma\|_F$. The flat sector
 has value two on both spin-split cuts. These directions leave the
 pure-state manifold at first order.
+
+Equal spin populations do not imply equal occupations at $k$ and $-k$.
+For a normal determinant the energy of the corresponding particle or
+hole is $(1-2n_k)\xi_k$. This sign matters when a discrete minimum
+partly fills a shell. We retain all positive frequencies of the
+covariance equation before testing tangency. For instance, on a
+$3\times3$ square, fill the momentum $(1,0)2\pi/3$ for each spin and
+leave all other momenta empty. At $(u,\mu)=(4,10)$, with $+\mu N$,
+that block has ten positive frequencies in the units of the preprint.
+Four at $85/18$ have defect two. The other six have defect zero,
+including the highest at $85/18+1/9$. Keeping the six lowest
+frequencies would lose a tangent direction.
 
 ## Further checks
 
