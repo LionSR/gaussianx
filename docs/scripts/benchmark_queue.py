@@ -22,6 +22,7 @@ from benchmark_data import (
     notes,
     observations,
     panel_refs,
+    public_page,
     queue_tags,
     read,
     reference,
@@ -252,7 +253,8 @@ def _requests(spec: Queue, pages: dict):
                     "page": page["illustration"],
                     "anchor": anchor(note),
                     "title": note["note"],
-                    "compare": compare,
+                    # A note's local links still refer to the paper on other pages.
+                    "compare": compare.replace("](#", f"]({public_page(page['path'])}#"),
                     "tags": item_tags(note),
                     **{
                         vocabulary()[code]["kind"]: int(code[1:])

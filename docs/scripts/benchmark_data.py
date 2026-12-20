@@ -13,6 +13,12 @@ from benchmark_theories import resolve_theories
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "docs/benchmarks"
+PUBLIC = "https://sirui-lu.com/gaussianx/"
+
+
+def public_page(path: str) -> str:
+    """Absolute address of a paper shared by the queue and GitHub reports."""
+    return PUBLIC + "benchmarks/" + path.removesuffix(".md") + "/"
 
 
 class Loader(yaml.SafeLoader):
