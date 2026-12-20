@@ -6,6 +6,7 @@ unstable at degenerate eigenvectors; `entropy` instead carries its own first
 derivative, which is free of eigenvector terms and set to zero on pure modes.
 """
 
+from functools import partial
 import math
 
 import jax
@@ -13,6 +14,51 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array, nn
 from jax.scipy.special import xlogy
+
+from .. import dynamics
+
+
+def slater_norm_step(energy_and_field, state, dt):
+    r"""One imaginary-time TDVP step for a Slater projector and log squared norm.
+
+    For a pure one-body projector $P$ (or a stack of spin blocks), the callback
+    returns the total energy $E$ and its Hermitian one-body field $h$. Integrate
+    $\dot P=-(I-P)hP-Ph(I-P)$ and $\dot\ell=-2E$ with the same Runge–Kutta
+    stages. A McWeeny polynomial removes the leading idempotence defect at the
+    end of the step. The input pair is $(P,\ell)$. Use only with pure states.
+    """
+    def rhs(pair):
+        P, _ = pair
+        energy, h = energy_and_field(P)
+        hP = h @ P
+        tangent = P @ hP - hP
+        return tangent + tangent.conj().mT, -2 * energy
+
+    P, log_norm = dynamics.rk4_step(rhs, state, dt)
+    P = (P + P.conj().mT) * 0.5
+    P2 = P @ P
+    return 3 * P2 - 2 * (P2 @ P), log_norm
+
+
+@partial(jax.jit, static_argnames=("energy_and_field", "observe"))
+def slater_norm_path(energy_and_field, P: Array, steps: Array, *, observe=None, counts=None):
+    r"""Propagate a pure Slater projector and integrate its log squared norm.
+
+    The callback `energy_and_field(P)` supplies the total energy and
+    one-body field, with any model parameters bound in the calling
+    function. `steps` and `counts` follow `dynamics.record_steps`.
+    Return the final pair $(P,\ell)$ and the history of $(\ell,A(P))$
+    including time zero, for `observe=A`. Without `observe` no history
+    is stored. Use intervals ending at $\beta/2$ for a thermal trace.
+    """
+    def step(state, dt):
+        return slater_norm_step(energy_and_field, state, dt)
+
+    def record(state):
+        return () if observe is None else (state[1], observe(state[0]))
+
+    initial = P, jnp.zeros((), dtype=P.real.dtype)
+    return dynamics.record_steps(step, initial, steps, record, counts=counts)
 
 
 def entropy_unit_scale(units: str = "nats") -> float:
@@ -525,6 +571,8 @@ __all__ = [
     "paired_cayley_retract",
     "project_pure",
     "real_time_rhs",
+    "slater_norm_path",
+    "slater_norm_step",
     "small_unitary_rotation",
     "spin_block_orbitals",
     "spin_exchange_wick",

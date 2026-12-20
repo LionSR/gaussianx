@@ -51,20 +51,36 @@ def _safe_inverse(x: Array, eps: float = DEFAULT_SVD_EPS) -> Array:
 
 
 @partial(jax.custom_jvp, nondiff_argnums=(1,))
+@jax.jit
 def safe_svd(A: Array, epsilon: float = DEFAULT_SVD_EPS) -> tuple[Array, Array, Array]:
     r"""Degeneracy-safe SVD with linear-in-tangent `custom_jvp` (forward- and reverse-AD safe).
 
     Avoids NaN derivatives on paired skew-symmetric singular values and zero
     singular values by replacing $1/(s_j - s_i)$ and $1/s_i$ with safe reciprocals.
+
+    For a nonfinite decomposition retry the same input with QR iteration.
+    Pass any leading batch axes directly so this test runs once per batch.
+    In particular, equal singular values in Slater overlaps can defeat
+    divide-and-conquer iteration even for a nonsingular matrix.
     """
-    U, S, Vh = jnp.linalg.svd(A, full_matrices=False)
-    return U, S, Vh
+    factors = tuple(jnp.linalg.svd(A, full_matrices=False))
+    u, s, vh = factors
+    finite = jnp.isfinite(s).all() & jnp.isfinite(u).all() & jnp.isfinite(vh).all()
+
+    def retry(x):
+        return jax.lax.linalg.svd(
+            x, full_matrices=False, algorithm=jax.lax.linalg.SvdAlgorithm.QR
+        )
+
+    return jax.lax.cond(finite, lambda _: factors, retry, A)
 
 
 def svd_tangent(
     A: Array, dA: Array, factors: tuple[Array, Array, Array], epsilon: float = DEFAULT_SVD_EPS
 ) -> tuple[Array, Array, Array]:
     r"""First-order SVD tangent `(dU, dS, dVh)`, linear in $\mathrm{d}A$ for reverse-mode transposition."""
+    if A.ndim > 2:
+        return jax.vmap(partial(svd_tangent, epsilon=epsilon))(A, dA, factors)
     U, S, Vh = factors
     Uh = U.conj().T
     V = Vh.conj().T

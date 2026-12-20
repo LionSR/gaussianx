@@ -242,6 +242,35 @@ GL4_COEFFS = GL4Coeffs(
 )
 
 
+def cf4_step(state, first, second, dt, step_pair):
+    r"""Fourth-order commutator-free Magnus step using two exponentials.
+
+    Parameters
+    ----------
+    state
+        Initial state at time $t$.
+    first, second
+        Hamiltonians $H_1,H_2$ at the two Gauss–Legendre nodes
+        $t+(1/2\mp\sqrt{3}/6)\,\mathrm{d}t$, in chronological order.
+    dt
+        Full step length $\mathrm{d}t$.
+    step_pair
+        Callable `step_pair(y, a, H1, b, H2, dt)` that applies
+        $\exp[-i\,\mathrm{d}t\,(a H_1+b H_2)]$ to $y$. It can combine
+        couplings before constructing an operator or applying a matrix.
+        Each pair of coefficients sums to $1/2$.
+
+    Returns
+    -------
+    state
+        State at $t+\mathrm{d}t$. For exact exponential actions and a smooth
+        Hamiltonian the local error is $O(\mathrm{d}t^5)$.
+    """
+    gl4 = GL4_COEFFS
+    half = step_pair(state, gl4.a21, first, gl4.a12, second, dt)
+    return step_pair(half, gl4.a12, first, gl4.a21, second, dt)
+
+
 def gl4_step_t(
     rhs, state, t, dt, *args, k1=None, tol=1e-12, max_iter=12, fixed_iters=None
 ):
