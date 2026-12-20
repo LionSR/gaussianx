@@ -268,6 +268,7 @@ def chain_tol(n_sites: int) -> float:
 
 
 CONTROL_HZ = 0.05  # impurity field of the C_y = C_z control (m_z != 0)
+RESIDUAL_NOTE = "final stationarity residual and accepted steps of each solve (tolerance chain_tol)"
 
 
 def compute_fig3_and_fig4(data_dir: Path, *, N_bath: int = 101) -> tuple[dict, dict]:
@@ -276,6 +277,7 @@ def compute_fig3_and_fig4(data_dir: Path, *, N_bath: int = 101) -> tuple[dict, d
     t0 = time.perf_counter()
     gamma = 1.0 if ((N_bath - 1) // 2) % 2 == 0 else -1.0
     eps_d = -0.5
+    tol = chain_tol(N_bath)
 
     cases = [
         ("a", 1.00, 0.16, 0.0, False),
@@ -298,11 +300,11 @@ def compute_fig3_and_fig4(data_dir: Path, *, N_bath: int = 101) -> tuple[dict, d
                 H_m = kp.anderson_chain(
                     N_bath, eps_d=eps_d, U=U, V=math.sqrt(g_mid), t_0=1.0, gamma=gamma, two_leads=True
                 )
-                cur = kp.solve_parity_ground(H_m, cur, dt=0.05, tol=chain_tol(N_bath), max_steps=4000).checked().value
-            res = kp.solve_parity_ground(H, cur, dt=0.05, tol=chain_tol(N_bath), max_steps=4000).checked()
+                cur = kp.solve_parity_ground(H_m, cur, dt=0.05, tol=tol, max_steps=4000).checked().value
+            res = kp.solve_parity_ground(H, cur, dt=0.05, tol=tol, max_steps=4000).checked()
         else:
             sd = kp.anderson_seed(H.h_bath, f_occ=f_occ, gamma=gamma, mix_eps=0.03)
-            res = kp.solve_parity_ground(H, sd, dt=0.05, tol=chain_tol(N_bath), max_steps=4000).checked()
+            res = kp.solve_parity_ground(H, sd, dt=0.05, tol=tol, max_steps=4000).checked()
             if tag == "a":
                 state_a = res.value
         nd = float(H.impurity_occupancy(res.value))
@@ -331,17 +333,20 @@ def compute_fig3_and_fig4(data_dir: Path, *, N_bath: int = 101) -> tuple[dict, d
             )
 
     # Control for C_y = C_z: the chain of panel (a) in a field h_z, where m_z != 0 and the identity must fail
-    H_h = kp.anderson_chain(N_bath, eps_d=eps_d, U=1.0, V=math.sqrt(0.16), t_0=1.0, gamma=gamma, two_leads=True, hz=CONTROL_HZ)
+    H_h = kp.anderson_chain(
+        N_bath, eps_d=eps_d, U=1.0, V=math.sqrt(0.16), t_0=1.0, gamma=gamma, two_leads=True, hz=CONTROL_HZ
+    )
     sd = kp.anderson_seed(H_h.h_bath, f_occ=0.0, gamma=gamma, mix_eps=0.03)
-    res = kp.solve_parity_ground(H_h, sd, dt=0.05, tol=chain_tol(N_bath), max_steps=4000).checked()
+    res = kp.solve_parity_ground(H_h, sd, dt=0.05, tol=tol, max_steps=4000).checked()
     sc = H_h.spin_correlations(res.value)
     d3["control_cy"], d3["control_cz"] = 0.5 * np.asarray(sc.chi_y), 0.5 * np.asarray(sc.chi_z)
     d3["control_hz"], d3["control_mz"] = CONTROL_HZ, float(H_h.impurity_mz(res.value))
     d3["control_residual"], d3["control_steps"] = res.residual, res.steps
     print(f"  [Fig3 control h_z={CONTROL_HZ}] mz={d3['control_mz']:+.4f}, max|Cy-Cz|={np.max(np.abs(d3['control_cy'] - d3['control_cz'])):.2e}")
 
-    meta = "U, Gamma, n_d, m_z"
-    write_fig(data_dir, 3, d3, dict.fromkeys([k for k in d3 if k.endswith(("_cx", "_cy", "_cz"))] + ["sites"], ("site",)) | dict.fromkeys([k for k in d3 if k.endswith("_meta")], ("meta",)), meta=meta, residual="final stationarity residual and accepted steps of each solve (tolerance chain_tol: 4e-8 sqrt(N_bath))")
+    site_keys = ["sites", *(k for k in d3 if k.endswith(("_cx", "_cy", "_cz")))]
+    dims = dict.fromkeys(site_keys, ("site",)) | dict.fromkeys([k for k in d3 if k.endswith("_meta")], ("meta",))
+    write_fig(data_dir, 3, d3, dims, meta="U, Gamma, n_d, m_z", residual=RESIDUAL_NOTE)
     write_fig(data_dir, 4, d4, {"omega": ("omega",), "a_Aw": ("omega",), "b_Aw": ("omega",), "a_meta": ("meta",), "b_meta": ("meta",)}, meta="U, Gamma, n_d, integral of A over omega")
     print(f"Saved fig3.nc & fig4.nc in {time.perf_counter()-t0:.1f}s")
     return d3, d4
@@ -521,7 +526,7 @@ def compute_fig5(data_dir: Path) -> dict:
     dims |= dict.fromkeys(["g_do", "nd_do", "x_do", "residual_do", "steps_do"], ("g_do",))
     dims |= dict.fromkeys(["sites", "k_c_01", "k_c_05", "k_c_09", "d_c_01", "d_c_05", "d_c_09"], ("site",))
     dims |= dict.fromkeys(["g_corr"] + [f"{k}_corr_{q}" for k in "kd" for q in ("mz", "residual", "steps")], ("g_corr",))
-    write_fig(data_dir, 5, d5, dims, residual="final stationarity residual and accepted steps of each solve (tolerance chain_tol: 4e-8 sqrt(N_bath))")
+    write_fig(data_dir, 5, d5, dims, residual=RESIDUAL_NOTE)
     print(f"Saved fig5.nc in {time.perf_counter()-t0:.1f}s")
     return d5
 
@@ -597,6 +602,7 @@ def compute_fig6(data_dir: Path, *, N_bath: int = 101) -> dict:
     gamma = 1.0 if ((N_bath - 1) // 2) % 2 == 0 else -1.0
     eps_d, Gamma, omega_b = -0.5, 0.04, 1.0
     V = math.sqrt(Gamma)
+    tol = chain_tol(N_bath)
     w_grid = np.linspace(-4.0, 4.0, 1601)
 
     d6: dict[str, np.ndarray] = {"N_bath": np.array(N_bath, dtype=np.int32), "omega": w_grid}
@@ -612,21 +618,21 @@ def compute_fig6(data_dir: Path, *, N_bath: int = 101) -> dict:
             N_bath, eps_d=eps_d, U=U, V=V, omega_b=omega_b, g=g_val, n_0=2.0, gamma=gamma, two_leads_folded=True
         )
         if g_val > 0.6:
-            res = ah.solve_anderson_holstein_ground(H, ah.anderson_holstein_empty_seed(H), tol=chain_tol(N_bath), max_steps=600).checked()
+            res = ah.solve_anderson_holstein_ground(H, ah.anderson_holstein_empty_seed(H), tol=tol, max_steps=600).checked()
         elif U > 0.5:
             # Adiabatic continuation from Gamma=0.16 to 0.04 to guarantee pure Kondo singlet
             H_hi = ah.anderson_holstein_chain(
                 N_bath, eps_d=eps_d, U=U, V=math.sqrt(0.16), omega_b=omega_b, g=g_val, n_0=2.0, gamma=gamma, two_leads_folded=True
             )
-            cur = ah.solve_anderson_holstein_ground(H_hi, ah.anderson_holstein_seed(H_hi, f_occ=0.0), tol=chain_tol(N_bath), max_steps=600).checked().value
+            cur = ah.solve_anderson_holstein_ground(H_hi, ah.anderson_holstein_seed(H_hi, f_occ=0.0), tol=tol, max_steps=600).checked().value
             for gm in (0.10, 0.065):
                 H_m = ah.anderson_holstein_chain(
                     N_bath, eps_d=eps_d, U=U, V=math.sqrt(gm), omega_b=omega_b, g=g_val, n_0=2.0, gamma=gamma, two_leads_folded=True
                 )
-                cur = ah.solve_anderson_holstein_ground(H_m, cur, tol=chain_tol(N_bath), max_steps=600).checked().value
-            res = ah.solve_anderson_holstein_ground(H, cur, tol=chain_tol(N_bath), max_steps=600).checked()
+                cur = ah.solve_anderson_holstein_ground(H_m, cur, tol=tol, max_steps=600).checked().value
+            res = ah.solve_anderson_holstein_ground(H, cur, tol=tol, max_steps=600).checked()
         else:
-            res = ah.solve_anderson_holstein_best_ground(H, branch="occ", tol=chain_tol(N_bath), max_steps=600).checked()
+            res = ah.solve_anderson_holstein_best_ground(H, branch="occ", tol=tol, max_steps=600).checked()
         obs = H.observables(res.value)
         Aw, w_re, alpha = H.spectral_function(
             res.value, w_grid, delta=0.01, t_max=300.0, n_t=3000, return_phonon_params=True
@@ -652,7 +658,7 @@ def compute_fig6(data_dir: Path, *, N_bath: int = 101) -> dict:
         data_dir, 6, d6, dims,
         meta="U, g, n_d, m_z, x_0, omega_re, alpha, integral of A over omega",
         control="*_norm_n0: integral of A with the n = 0 term of Eq. (45) only, which must equal exp(-alpha)",
-        residual="final stationarity residual and accepted steps of each solve (tolerance chain_tol: 4e-8 sqrt(N_bath))",
+        residual=RESIDUAL_NOTE,
     )
     print(f"Saved fig6.nc in {time.perf_counter()-t0:.1f}s")
     return d6
@@ -897,14 +903,18 @@ def _pulse_dims(name: str, value: np.ndarray) -> tuple[str, ...]:
     return ("V0_all",) if name == "V0" or name.startswith("Ntr_") else ("V0_scan",)
 
 
-def save_pulse_fig(data_dir: Path, fnum: int, data: dict) -> Path:
-    """Write the Figs. 8-11 data as `fig<fnum>.nc` with named dimensions."""
+def write_fig(data_dir: Path, fnum: int, data: dict, dims: dict[str, tuple[str, ...]], **attrs: str) -> Path:
+    """Write the data of one figure as `fig<fnum>.nc`; `dims` names the axes of every non-scalar array."""
     import xarray as xr
 
-    attrs = {
-        "source": f"arXiv:1904.00932 Fig. {fnum}, reproduce_1904_00932.py",
-        "units": "hbar = 1, lead hopping = 1; charges in electrons; currents are the paper's I = -I_L",
-    }
+    variables = {k: (dims.get(k, ()), np.asarray(v)) for k, v in data.items()}
+    source = {"source": f"arXiv:1904.00932 Fig. {fnum}, reproduce_1904_00932.py"}
+    return write_arrays(data_dir / f"fig{fnum}.nc", xr.Dataset(variables, attrs=source | attrs))
+
+
+def save_pulse_fig(data_dir: Path, fnum: int, data: dict) -> Path:
+    """Write the Figs. 8-11 data as `fig<fnum>.nc` with named dimensions."""
+    attrs = {"units": "hbar = 1, lead hopping = 1; charges in electrons; currents are the paper's I = -I_L"}
     if "V0_scan" in data:
         attrs["quality"] = (
             "dN_*, pre_pulse_I_*, E_drift_after_pulse_*: per amplitude V0_scan (number drift, max |I_L| for t < 3, "
@@ -917,17 +927,7 @@ def save_pulse_fig(data_dir: Path, fnum: int, data: dict) -> Path:
             "Ntr_*_avg: mean N_tran(t) over the three phonon periods ending at t = 44 (plotted); "
             "Ntr_*_avg_end: over the three periods ending at the last time"
         )
-    dataset = xr.Dataset({k: (_pulse_dims(k, np.asarray(v)), np.asarray(v)) for k, v in data.items()}, attrs=attrs)
-    return write_arrays(data_dir / f"fig{fnum}.nc", dataset)
-
-
-def write_fig(data_dir: Path, fnum: int, data: dict, dims: dict[str, tuple[str, ...]], **attrs: str) -> Path:
-    """Write the data of one figure as `fig<fnum>.nc`; `dims` names the axes of every non-scalar array."""
-    import xarray as xr
-
-    variables = {k: (dims.get(k, ()), np.asarray(v)) for k, v in data.items()}
-    source = {"source": f"arXiv:1904.00932 Fig. {fnum}, reproduce_1904_00932.py"}
-    return write_arrays(data_dir / f"fig{fnum}.nc", xr.Dataset(variables, attrs=source | attrs))
+    return write_fig(data_dir, fnum, data, {k: _pulse_dims(k, np.asarray(v)) for k, v in data.items()}, **attrs)
 
 
 def load_fig(data_dir: Path, fnum: int) -> dict:
@@ -1355,20 +1355,14 @@ def compute_fig12(data_dir: Path, *, L_lead: int = 100) -> dict:
         "Ntr_0": Ntr_0,
         "Ntr_0_empty": Ntr_0_empty,
     }
-    import xarray as xr
-
-    dims = {"L_lead": (), "t": ("t",), "V0_traces": ("trace",), "I_m05": ("trace", "t"), "I_0": ("trace", "t")}
+    dims = {"t": ("t",), "V0_traces": ("trace",), "I_m05": ("trace", "t"), "I_0": ("trace", "t")}
     dims |= dict.fromkeys(("V0_sweep", "Ntr_m05", "Ntr_0", "Ntr_0_empty"), ("V0",))
-    dataset = xr.Dataset(
-        {k: (dims[k], v) for k, v in d12.items()},
-        attrs={
-            "source": "arXiv:1904.00932 Fig. 12, reproduce_1904_00932.py",
-            "units": "lead hopping = 1; currents are the paper's I = -I_L; N_tran in electrons",
-            "zero_mode": "Ntr_0 fills the zero-energy level at eps_d = 0, chosen to match the published curve; "
-            "Ntr_0_empty leaves it empty; an equal mixture gives their mean",
-        },
+    write_fig(
+        data_dir, 12, d12, dims,
+        units="lead hopping = 1; currents are the paper's I = -I_L; N_tran in electrons",
+        zero_mode="Ntr_0 fills the zero-energy level at eps_d = 0, chosen to match the published curve; "
+        "Ntr_0_empty leaves it empty; an equal mixture gives their mean",
     )
-    write_arrays(data_dir / "fig12.nc", dataset)
     return d12
 
 
