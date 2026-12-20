@@ -568,15 +568,15 @@
     let data;
     const task = section.dataset.task;
     const url = section.dataset.points;
-    const columns = table.hasAttribute("data-theory-rows");
     const rows = [...table.tBodies[0].rows];
     table.querySelectorAll("[data-observable]").forEach((row, i) => {
+      const columns = row.tagName === "TH";
       const heading = row.querySelector(columns ? "span" : "th");
       const cells = columns ? rows.map((tr) => tr.cells[row.cellIndex]) : [...row.cells];
       const button = element("button", row.dataset.observable, "fig-observable");
       button.type = "button";
       button.setAttribute("aria-expanded", "false");
-      const id = task + "-points-" + i;
+      const id = task + "-points-" + (row.dataset.pointIndex ?? i);
       button.setAttribute("aria-controls", id);
       heading.replaceChildren(button);
       const extra = element("tr", undefined, "fig-points");
