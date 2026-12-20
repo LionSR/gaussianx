@@ -864,9 +864,9 @@ checks:
     needs: data
     target:
       panels: Fig. 4(a–d)
-      source: AFQMC energies digitized from Fig. 4(a, b), or the authors' data
+      source: published projector Monte Carlo energies in Fig. 4(a, b), or the authors' data
     observables: [ground-state energy, systematic error]
-    compare: Compute the FGS error against the digitized AFQMC energies and compare with panels (c, d).
+    compare: Compute the Gaussian relative error using the published projector energies and compare with panels (c, d).
     result:
       outcome: verified
       evidence: https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_comparison.csv

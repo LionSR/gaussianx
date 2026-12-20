@@ -33,7 +33,7 @@ import jax.numpy as jnp
 import numpy as np
 
 import gaussianx as ng
-from gaussianx.experiment import write_rows
+from gaussianx.experiment import read_arrays, write_arrays, write_rows
 from gaussianx.models import gaussian_purification as gp
 from gaussianx.observable import purification as pur
 
@@ -759,21 +759,40 @@ def print_summary(t5: dict[str, np.ndarray], t6: dict[str, np.ndarray], nb: dict
     print(json.dumps(timings, indent=2))
 
 
+def cache_dims(packed: dict[str, np.ndarray]) -> dict[str, tuple[str, ...]]:
+    """Dimension names of the cached arrays; scalars are left out.
+
+    "distance" runs over DISTANCES and "partition" over TABLE6_PARTITIONS. Each optimizer
+    trace has its own length, shared by its values ("_v") and gradient norms ("_g").
+    """
+    dims: dict[str, tuple[str, ...]] = {}
+    for name, value in packed.items():
+        if name.startswith("nb_tr_"):
+            dims[name] = (f"{name[:-2]}_step",)
+        elif name.startswith("nb_cop_"):
+            dims[name] = ("nb_cop_dists",)
+        elif np.ndim(value) == 2:
+            dims[name] = ("distance", "partition")
+        elif np.ndim(value) == 1:
+            dims[name] = ("distance",)
+    return dims
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Reproduce arXiv:2009.11884 (Windt et al., 2021)")
-    parser.add_argument("--plot-only", action="store_true", help="Load cached .npz data and regenerate figures only.")
+    parser.add_argument("--plot-only", action="store_true", help="Load cached .nc data and regenerate figures only.")
     parser.add_argument("--pdf", type=Path, default=DEFAULT_PDF, help="Path to 2009.11884.pdf for cropping published tables.")
     args = parser.parse_args()
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    cache_path = DATA_DIR / "results_2009_11884.npz"
+    cache_path = DATA_DIR / "results_2009_11884.nc"
     timing_path = DATA_DIR / "timings.json"
 
     if args.plot_only and cache_path.exists():
-        raw = np.load(cache_path)
-        t5 = {k[3:]: raw[k] for k in raw.files if k.startswith("t5_")}
-        t6 = {k[3:]: raw[k] for k in raw.files if k.startswith("t6_")}
-        nb = {k[3:]: raw[k] for k in raw.files if k.startswith("nb_")}
+        raw = read_arrays(cache_path, as_dict=True)
+        t5 = {k[3:]: v for k, v in raw.items() if k.startswith("t5_")}
+        t6 = {k[3:]: v for k, v in raw.items() if k.startswith("t6_")}
+        nb = {k[3:]: v for k, v in raw.items() if k.startswith("nb_")}
         timings = json.loads(timing_path.read_text(encoding="utf-8")) if timing_path.exists() else {}
     else:
         with jax.enable_x64():
@@ -800,7 +819,7 @@ def main() -> None:
             packed[f"t6_{k}"] = v
         for k, v in nb.items():
             packed[f"nb_{k}"] = v
-        np.savez(cache_path, **packed)
+        write_arrays(cache_path, packed, cache_dims(packed))
         save_csvs(t5, t6, nb)
 
         t0 = time.perf_counter()

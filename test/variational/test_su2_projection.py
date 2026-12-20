@@ -7,6 +7,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from gaussianx import fock
+from gaussianx.lattice import space_group_irrep
 from gaussianx.models.hubbard_fed import (
     HubbardFEDSpec,
     exact_su2_grid,
@@ -15,7 +16,7 @@ from gaussianx.models.hubbard_fed import (
     slater_s2_expectation,
 )
 from gaussianx.operator import fermion_quadratic_word
-from gaussianx.vqs import SlaterKet, SpinSlater, project_su2_spin, space_group_irrep
+from gaussianx.vqs import SlaterKet, SpinSlater, project_su2_spin
 import pytest
 
 

@@ -3,13 +3,17 @@
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pytest
 
 import gaussianx as ng
 from gaussianx.models import hubbard_fgs as hf
 
 
 def _fock_hubbard_ground_state(shape: tuple[int, ...], n_up: int, n_dn: int, U: float):
-    """Exact small-cluster ground-state energy and double occupancy via `ExactMatterBackend`."""
+    """Exact small-cluster ground-state energy and double occupancy via `gaussianx.ed.QuSpinEDBackend`."""
+    pytest.importorskip("quspin")
+    from gaussianx.ed import QuSpinEDBackend
+
     h0 = ng.lattice.rectangular_hopping(shape, pbc=True)
     n_sites = int(h0.shape[0])
     H_eff = ng.vqs.matter_backend.EffectiveHubbardHamiltonian(
@@ -19,9 +23,7 @@ def _fock_hubbard_ground_state(shape: tuple[int, ...], n_up: int, n_dn: int, U: 
         V_nn=jnp.zeros((n_sites, n_sites), dtype=jnp.float64),
         const_shift=jnp.asarray(0.0, dtype=jnp.float64),
     )
-    be = ng.vqs.matter_backend.ExactMatterBackend.from_sector(
-        n_sites, n_dn=n_dn, n_up=n_up
-    )
+    be = QuSpinEDBackend(n_sites, n_dn, n_up)
     _, mom = be.solve_ground(H_eff)
     return float(mom.energy), float(np.mean(np.diag(np.asarray(mom.nn_du))))
 

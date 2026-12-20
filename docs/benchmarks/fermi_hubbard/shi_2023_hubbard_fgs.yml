@@ -34,7 +34,7 @@ method: |-
   The hopping is $-t$ on nearest-neighbour bonds with periodic boundary conditions. The on-site interaction is $U n_{i\uparrow}n_{i\downarrow}$. We write $V$ for the number of sites and $\rho_\sigma=\langle N_\sigma\rangle/V$ for the density of each spin. In the balanced case both densities equal $\rho$. The Gaussian calculation imposes the densities in expectation. A particle–hole transformation on one spin maps $U<0$, $\rho_\downarrow=1-\rho_\uparrow$ to a balanced repulsive model. The transformation is exact. The energy minimization in the transformed frame is variational.
 
 modules: |-
-  `gaussianx.models.hubbard_fgs`, `gaussianx.vqs.FermionGaussian`, `gaussianx.vqs.SpinSlater`, `gaussianx.operator.Hubbard`, `gaussianx.minimizers.minimize`, `gaussianx.solvers.bisect` · **Benchmark script:** [reproduce_2308_06700.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/reproduce_2308_06700.py)
+  `gaussianx.models.hubbard_fgs`, `gaussianx.vqs.FermionGaussian`, `gaussianx.vqs.SpinSlater`, `gaussianx.operator.Hubbard`, `gaussianx.minimizers.minimize`, `gaussianx.solvers.bracketed` · **Benchmark script:** [reproduce_2308_06700.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/reproduce_2308_06700.py)
 
 compute: |-
   The saved CPU calculations used double precision. The four stages took 20.3, 187.7, 7.7 and 112.3 seconds. The historical time for the second stage includes 186.4 seconds for five matrix product state checks. These are excluded from the comparison. The script now uses published MPS data only. The archives store observables, with no residual or stopping flag for each variational point. The imbalanced chain calculations keep the lowest of two spin-mixed starts and a separate collinear solution. The squares use one spin-mixed start at each imbalance. The other endpoints of the chain descents were not saved.
@@ -81,16 +81,16 @@ content:
           detail: Only the 60-site ring has the two energy curves needed to test the published ratios. On 20 and 40 sites the denominator in the calculation comes from the Bethe ansatz.
         - refs: [fig3]
           description: 1D double occupancy $d$ at $\rho = 1/4, 1/2$ ($L = 20, 40, 60$) with finite-ring Bethe values and published MPS data in the original panel
-          tags: [compared, method]
+          tags: [compared, published, method]
           detail: All 78 Gaussian double occupancies agree within the coordinate precision of the published curves.
         - refs: [fig4]
           description: 2D ground-state energy per site $E/L^2$ ($L = 4, 6, 8, 10$) at $\rho = 1/4, 1/2$
           tags: [compared, published, missing]
           detail: All four sizes were computed. The paper gives the Monte Carlo energies used in (c–d) only for $L=10$, where both errors can be checked independently.
         - refs: [fig5]
-          description: 2D double occupancy $d$ at $\rho = 1/4, 1/2$ vs. AFQMC, plus $L = 10$ sweep ($\rho = 0.05\text{–}0.40$) against the published Gaussian values
+          description: 2D double occupancy $d$ at $\rho = 1/4, 1/2$ vs. published projector Monte Carlo, plus $L = 10$ sweep ($\rho = 0.05\text{–}0.40$) against the published Gaussian values
           tags: [compared, published]
-          detail: Three Gaussian values lie outside the precision of the plotted paths. The panel distinguishes published markers from analytic limits.
+          detail: Three Gaussian values lie outside the precision of the plotted paths. The open symbols show the strong-coupling limit and a free Slater determinant.
         - refs: [fig6]
           description: Spin-imbalanced 1D ($L = 40, 60$) and 2D ($L = 10$) energies at $\rho_\downarrow = 1 - \rho_\uparrow$ plus 2D repulsive $\tilde{d}$ vs. the Gaussian curve in (d)
           tags: [compared, published, method]
@@ -184,7 +184,7 @@ content:
         image: shi_2023_hubbard_fgs/repro_2308_fig5.webp
         alt: gaussianx 2308.06700 Fig. 5
       result: |-
-        In (a,b) the Gaussian values are compared separately with the published Gaussian curves and the Monte Carlo markers. Of the 104 comparisons with the Gaussian curves, only one exceeds the coordinate allowance. At $L=10$, $\rho=1/4$ and $U/t=-12$ we obtain $0.23034$ and the curve in (a) gives $0.22908$. Panel (c) gives the same discrepancy at that point. At $\rho=0.10$, $U/t=-2$, the other discrepancy in (c) is $0.01168$ here against $0.01077$ in the paper. The local crosses in (c) identify the published Gaussian values. The original crosses denote measurements, excluded from the comparison. The open squares and circles in the local figure are the analytic limits $d=\rho$ and $d=\rho^2$. They are distinct from the filled experimental symbols in the original panel.
+        In (a,b) the Gaussian values are compared separately with the published Gaussian curves and the Monte Carlo markers. Of the 104 comparisons with the Gaussian curves, only one exceeds the coordinate allowance. At $L=10$, $\rho=1/4$ and $U/t=-12$ we obtain $0.23034$ and the curve in (a) gives $0.22908$. Panel (c) gives the same discrepancy at that point. At $\rho=0.10$, $U/t=-2$, the other discrepancy in (c) is $0.01168$ here against $0.01077$ in the paper. The local crosses in (c) identify the published Gaussian values. The original crosses denote measurements, excluded from the comparison. Open squares show the strong-attraction limit $d=\rho$. Open circles give $d=\rho^2$ for the free Slater determinant at $U=0$. On a partially filled shell the paired limit as $U\to0^-$ can differ. If $m$ of $g$ degenerate orbitals are occupied per spin, the anomalous density tends to $\sqrt{m(g-m)}/V$ and $d$ tends to $\rho^2+m(g-m)/V^2$. At $\rho=0.10$, $m=1$, $g=4$ and $V=100$, this gives $0.0103$ instead of $0.0100$.
 
   - divider: true
 
@@ -228,4 +228,4 @@ audit:
   by: OpenAI Codex (GPT-6)
   verdict: findings
   report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/shi_2023_hubbard_fgs.md
-  digest: sha256:b88c387b2c989bde
+  digest: sha256:21f9af9793017e5c

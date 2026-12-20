@@ -35,6 +35,15 @@ Choose a task to see what the paper reports and what still needs checking. You c
 - [ ] **[Bello, Platero, Cirac & González-Tudela (2019) · Fig. S5(a-c)](https://sirui-lu.com/gaussianx/benchmarks/waveguide_qed/bello_2019_topological_wqed/#bello-2019-fig-s5)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-bello-emitter-position)<br>
      Identify the site meant by the middle of the bath and compare the oscillation period.
 
+- [ ] **[Guo et al. (2026) · Figs. 1(c), 1(d), 1(e), 1(f)](https://sirui-lu.com/gaussianx/benchmarks/experiments/guo_2026_dicke/#guo-fig1cf)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-guo-fig1cf)<br>
+    **Partial** **Method** Compare all three Pauli components and the prefix means for both preparations.
+
+- [ ] **[Guo et al. (2026) · Fig. 1(g)](https://sirui-lu.com/gaussianx/benchmarks/experiments/guo_2026_dicke/#guo-fig1)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-guo-fig1g)<br>
+     Compare the normalized total spin from both preparations at all 17 times.
+
+- [ ] **[Guo et al. (2026) · Fig. 8](https://sirui-lu.com/gaussianx/benchmarks/experiments/guo_2026_dicke/#guo-fig8)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-guo-fig8)<br>
+    **Partial** **Method** Compare the three magnetization components for each initial state without fitting the input phases.
+
 
 ## To reproduce
 
@@ -321,4 +330,4 @@ Each open question links to the comparison and the evidence needed to resolve it
 ## Reviewed results
 
 - [x] **[Shi, He, Liu & Zhang (2023) · Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/shi_2023_hubbard_fgs/#fig-4-2d-ground-state-energy-per-site)** · [Evidence](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-shi-2d-qmc-energies)<br>
-    **Verified** **Missing input** Compute the FGS error against the digitized AFQMC energies and compare with panels (c, d). [**Verified**](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_comparison.csv)
+    **Verified** **Missing input** Compute the Gaussian relative error using the published projector energies and compare with panels (c, d). [**Verified**](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_comparison.csv)

@@ -11,7 +11,7 @@ Run these commands from the repository root with the `docs` extra installed.
 
 The first command updates the diagrams that appear on GitHub and in Jupyter, including the badge that counts notebooks in `docs/user_guide`. The paper badge counts distinct papers in the [benchmark records](../benchmarks/). It changes with every paper, so the site build writes it and the repository README shows the published copy. For each paper, check its figures and tables, then record its reviewed classification in `papers[].tags` and explain the scope in `coverage`. `--check` catches duplicate papers, missing labels and a stale notebook count.
 
-MkDocs builds the [gallery](../illustrations.md) and the figures in the methods guide from [illustrations.py](illustrations.py). Use **View** to preview a shareable figure with its question, answer and citation. **PNG** uses the selected theme. Only the author export writes the points sampled for drawing curves. Readers can follow **Source data** to the original results.
+MkDocs builds the [gallery](../illustrations.md) and the figures in the methods guide from [illustrations.py](illustrations.py). Use **View** to preview a shareable figure with its title, result and citation. **PNG** uses the selected theme. Only the author export writes the points sampled for drawing curves. Readers can follow **Source data** to the original results.
 
 ## Publish the media pack
 
@@ -27,7 +27,7 @@ Open `stories/index.html` for the articles and `methods/index.html` for the five
 
 ## Add a physics example
 
-Show the physical change first. Keep exact values and parameters in the calculation. In `motivation`, explain the physics behind the plot in a sentence. For example, a small MPS bond can miss electronic correlations. Ask a question the plot answers and describe the trend in `answer`. Use `explanation` to show how to read the plot. Keep the conditions and caveats in `note`.
+Show the physical change first. Keep exact values and parameters in the calculation. In `motivation`, explain the physics behind the plot in a sentence. For example, a small MPS bond can miss electronic correlations. Use a plain title in `question` (for example, “Spin correlations with distance”) and state the trend in `answer`. Use `explanation` to show how to read the plot. Keep the conditions and caveats in `note`.
 
 Choose a second illustration for the article in [related_figures.py](related_figures.py). Explain what the reader can learn by putting the two graphs together. Identify any change of model or regime.
 
