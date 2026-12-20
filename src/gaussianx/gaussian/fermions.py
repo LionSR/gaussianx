@@ -307,3 +307,58 @@ __all__ = [
     "small_unitary_rotation",
     "thermal_covariance",
 ]
+
+
+def paired_fock_return(
+    occupations: Array, dispersion: Array, pairing: Array, partners: Array, times: Array
+) -> Array:
+    r"""Phase-resolved $\langle n|e^{-iHt}|n\rangle$ for independent momentum pairs.
+
+    Binary occupations have shape (..., N); the other mode vectors have shape
+    (N,). The involution partners maps $q$ to $-q$. The even dispersion multiplies
+    $n_q-1/2$, and the antisymmetric pairing is the off-diagonal matrix element
+    between empty and doubly occupied states. Singly occupied pairs have zero
+    energy. Fixed points of the involution contribute only their normal phase.
+    Returns shape (..., T) for a vector of times. No covariance phase recovery.
+    """
+    if dispersion.ndim != 1 or any(
+        shape != dispersion.shape for shape in (occupations.shape[-1:], pairing.shape, partners.shape)
+    ) or times.ndim != 1:
+        raise ValueError("expected common mode dimension and a vector of times")
+    n = occupations.astype(dispersion.dtype)
+    fixed = partners == jnp.arange(partners.size)
+    offset = jnp.sum((n - 0.5) * dispersion * fixed, axis=-1)
+    sign = n + n[..., partners] - 1
+    active = (partners > jnp.arange(partners.size)) & (sign != 0)
+    z2 = dispersion**2 + pairing.real**2 + pairing.imag**2
+    z = jnp.sqrt(jnp.where(z2 > 0, z2, 1))
+    angle = times[:, None] * z
+    cosine = jnp.where(z2 > 0, jnp.cos(angle), 1)
+    sine_over_z = jnp.where(z2 > 0, jnp.sin(angle) / z, times[:, None])
+    block = cosine - 1j * sign[..., None, :] * dispersion * sine_over_z
+    factors = jnp.where(active[..., None, :], block, 1)
+    return jnp.exp(-1j * offset[..., None] * times) * jnp.prod(factors, axis=-1)
+
+
+def fock_pair_table(dispersion: Array, pairing: Array, partners, times: Array) -> tuple[Array, Array]:
+    r"""Independent two-bit return tables of shape (blocks, 4, times).
+
+    Returns the mode pairs and their amplitudes, including fixed points
+    grouped two at a time. In each pair the first mode is the low bit.
+    Supply a static involution and an even number of modes.
+    """
+    import numpy as np
+
+    p = np.asarray(partners)
+    idx = np.arange(len(p))
+    if (p.shape != dispersion.shape or pairing.shape != p.shape or len(p) % 2
+        or not np.array_equal(np.sort(p), idx) or not np.array_equal(p[p], idx)):
+        raise ValueError('expected an involution on an even number of modes')
+    pairs = np.stack((idx[idx < p], p[idx < p]), axis=1)
+    modes = jnp.asarray(np.concatenate((pairs, idx[p == idx].reshape(-1, 2))))
+    local = jnp.where(modes[:, :1] == jnp.asarray(p)[modes[:, :1]],
+                      jnp.array([0, 1]), jnp.array([1, 0]))
+    bits = jnp.array([[0, 0], [1, 0], [0, 1], [1, 1]])
+    table = jax.vmap(paired_fock_return, in_axes=(None, 0, 0, 0, None))(
+        bits, dispersion[modes], pairing[modes], local, times)
+    return modes, table
