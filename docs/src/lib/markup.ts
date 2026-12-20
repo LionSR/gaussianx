@@ -83,8 +83,7 @@ export function markup(content: string, source: Page | string = "docs/README.md"
     .replace(/\{tag:([\w-]+)\}/g, (_, k) => badge(k))
     .replace(/\]\[([\w.-]+)\]/g, (s, key) =>
       page ? `](${required(page.urls[key.toLowerCase()], `${src}: missing reference ${key}`)})` : s,
-    )
-    .replace(/ markdown="(?:1|block|span)"/g, "");
+    );
   return inline ? md.renderInline(text, { src }) : md.render(text, { src });
 }
 

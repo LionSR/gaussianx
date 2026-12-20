@@ -1,20 +1,33 @@
+import { escape } from "../lib/math.ts";
 import { pages } from "../lib/site.ts";
 import { url } from "../lib/markup.ts";
 import { gallery, type Plate } from "./plots.ts";
-import { render } from "./templates.ts";
+import { methodsHtml, transformationsHtml } from "./templates.ts";
 
 export const collection = await gallery(pages);
-export const picture = (plate: Plate, describe = false) =>
-  render("physics_picture", { plate, describe, url });
 
-// Keep the fallback diagrams and links readable on GitHub.
+export function picture(plate: Plate, describe = false) {
+  const root = url(`assets/physics/inline/${plate.key}`);
+  const alt = escape(`${describe ? plate.motivation + " " : ""}${plate.chart_description}`);
+  const themes = ["light", "dark"]
+    .map(
+      (theme) => `<picture>
+    <source media="(max-width: 700px)" srcset="${root}-portrait.svg#only-${theme}">
+    <img alt="${alt}" src="${root}-wide.svg#only-${theme}" loading="lazy" decoding="async">
+  </picture>`,
+    )
+    .join("\n  ");
+  return `<a class="physics-image" href="${url(`assets/physics/${plate.key}-wide.svg`)}">
+  ${themes}
+</a>\n`;
+}
+
+// Keep the static fallback diagrams readable on GitHub while using interactive HTML on the site.
 export function introduction(body: string) {
   return body
-    .replace(/<p><img src="[^"]+\/(methods|transformations)\.svg"[^>]*><\/p>/g, (_, name) =>
-      render(name + ".html", { url }),
-    )
-    .replace(/<p><a href="[^"]+#what-problems-can-gaussianx-solve">[^<]*<\/a><\/p>/, () =>
-      render("questions.html", { url, questions: collection.groups.Questions }),
+    .replace(/<p><img src="[^"]+\/methods\.svg"[^>]*><\/p>/g, () => methodsHtml(url))
+    .replace(/<p><img src="[^"]+\/transformations\.svg"[^>]*><\/p>/g, () =>
+      transformationsHtml(url),
     )
     .replace(
       /(<h3 [^>]*data-figure="([\w-]+)"[^>]*>.*?<\/h3>)\s*(<p>.*?<\/p>)/gs,

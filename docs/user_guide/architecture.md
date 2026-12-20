@@ -4,11 +4,11 @@ To [add a model](new_model.ipynb), change the terms in [`operator`](../reference
 
 ## Package layers { #five-layer-dependency-dag }
 
-<figure class="doc-figure" markdown="1">
+<figure class="doc-figure">
 
 [![Five layers, from models and experiments at the top to solvers, operators, states and mathematical kernels below. The tn and ed adapters sit outside the core.](../assets/architecture/layers_dag.svg)](../assets/architecture/layers_dag.svg)
 
-<figcaption markdown="1">
+<figcaption>
 
 Internal imports point downward only; optional tensor-network and exact-diagonalization adapters require explicit imports of `gaussianx.tn` or `gaussianx.ed`.
 
@@ -16,7 +16,7 @@ Internal imports point downward only; optional tensor-network and exact-diagonal
 
 </figure>
 
-<details id="package-responsibilities-and-boundaries" markdown="1">
+<details id="package-responsibilities-and-boundaries">
 <summary>Import rules</summary>
 
 `operator.Holstein` may import the state it acts on, whereas importing the driver that optimizes that state would invert the layer hierarchy.
@@ -31,11 +31,11 @@ Internal imports point downward only; optional tensor-network and exact-diagonal
 
 For a Gaussian state $|\Phi\rangle$ dressed by a unitary $U$, evaluate $\tilde H = U^\dagger H U$ in $|\Phi\rangle$ using Wick’s theorem.
 
-<figure class="doc-figure" markdown="1">
+<figure class="doc-figure">
 
 [![Start with a trial state, transform the operator, evaluate the energy and its derivatives, then move to a new point on the state manifold. Repeat with the updated state.](../assets/architecture/execution_pipeline.svg)](../assets/architecture/execution_pipeline.svg)
 
-<figcaption markdown="1">
+<figcaption>
 
 The [minimizer](../reference/gaussianx/minimizers/index.md) computes gradients with JAX and applies a manifold retraction to map each tangent step back onto the state manifold.
 
@@ -45,7 +45,7 @@ The [minimizer](../reference/gaussianx/minimizers/index.md) computes gradients w
 
 Averaging over the [phonons](ngsmps.ipynb) leaves an electronic Hamiltonian for exact diagonalization or a matrix product state solver.
 
-<details markdown="1">
+<details>
 <summary>Derivatives and constraints</summary>
 
 Each state defines its tangent projection and inner product. Special derivative rules handle [repeated eigenvalues](../reference/gaussianx/geometry/tangent.md) and [vanishing overlaps](../reference/gaussianx/gaussian/transition.md).
@@ -56,11 +56,11 @@ Each state defines its tangent projection and inner product. Special derivative 
 
 In the [two-site example](https://github.com/LionSR/gaussianx#more-examples), `NonGaussian` pairs a product state with a Lang–Firsov transformation.
 
-<figure class="doc-figure" markdown="1">
+<figure class="doc-figure">
 
 [![The ProductGaussian branch contains Delta_R, Gamma_b and Gamma_f. The LangFirsov branch contains lam and the static flag fixed_number.](../assets/architecture/pytree_manifolds.svg)](../assets/architecture/pytree_manifolds.svg)
 
-<figcaption markdown="1">
+<figcaption>
 
 The displacement, both covariance matrices, and the coupling array are JAX array leaves, while `fixed_number` is static metadata.
 

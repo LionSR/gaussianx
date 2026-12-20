@@ -67,4 +67,4 @@ Paste the completed `audit` block from the auditor’s report into the record. I
 
 ## Figures
 
-Edit static guide diagrams in [assets](assets/), updating the `.compact.svg` version where present. The [gallery](gallery.yml) selects saved benchmark data for the [figure templates](src/media/), and the site build renders all SVGs, standalone pages, and downloadable archives from that single definition.
+Edit static guide diagrams in [assets](assets/), updating the `.compact.svg` version where present. The [gallery](gallery.yml) selects saved benchmark data for the [figure templates](src/media/), and the site build renders all gallery SVGs from that single definition.
