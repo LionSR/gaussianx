@@ -121,7 +121,7 @@
     cursor: zoom-in;
     object-fit: contain;
   }
-  & :where(.fig-pane-label, .fig-calculation) {
+  & :where(.fig-pane-label) {
     overflow-wrap: anywhere;
   }
 }

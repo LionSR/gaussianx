@@ -1,11 +1,8 @@
 ---
 import type { Figure } from "../lib/schema.ts";
 import { visible, type Page } from "../lib/catalog.ts";
-import { repo } from "../lib/files.ts";
 import { markup, url } from "../lib/markup.ts";
-import Method from "./Method.astro";
 import Tags from "./Tags.astro";
-import Scores from "./Scores.astro";
 interface Props {
   page: Page;
   figure: Figure;
@@ -78,7 +75,15 @@ const methods = Object.entries(task?.theories ?? {}).map(([key, result]) => ({
     {task &&
       methods.map(({ key, result, theory }) => (
         <div class="fig-pane" data-choice={key} data-label={theory.label}>
-          <div class="fig-pane-label repro">{theory.label}</div>
+          <div class="fig-pane-label repro">
+            {theory.label}
+            <a
+              href={"#" + task.id + "--" + key + "-method"}
+              aria-label={"Methods for " + theory.label}
+            >
+              Methods
+            </a>
+          </div>
           <div class="fig-pane-canvas">
             <a href={image(result.image)}>
               <img loading="lazy" src={image(result.image)} alt={result.alt} />
@@ -89,57 +94,5 @@ const methods = Object.entries(task?.theories ?? {}).map(([key, result]) => ({
       ))}
   </div>
   {calculation && <div class="fig-pair-caption" set:html={md(figure.result!)} />}
-  {task?.evidence === "measurements" && <Scores page={page} task={task} />}
-  {task && (
-    <details class="fig-calculation">
-      <summary>Methods and limits</summary>
-      {methods.map(({ key, result, theory }) => (
-        <section
-          id={task.id + "--" + key + "-method"}
-          data-theory={key}
-          data-label={theory.label}
-          aria-label={theory.label + " method"}
-        >
-          <p>
-            <Tags codes={[result.coverage]} /> <strong>{theory.label}.</strong> {theory.model}.{" "}
-            <Fragment set:html={markup(theory.method, page, true)} />
-          </p>
-          <Fragment set:html={md(result.settings)} />
-          {result.limits && <Fragment set:html={md("**Limits.** " + result.limits)} />}
-          <Method page={page} id={result.implementation} />
-          {result.details?.map((d) => (
-            <>
-              <strong>{d.title}</strong>
-              <Fragment set:html={md(d.body)} />
-            </>
-          ))}
-          {!task.scores.length && (
-            <span class="fig-code">
-              {Object.entries(task.resources ?? {}).map(([label, file]) => (
-                <a href={repo + "/blob/main/benchmarks/" + file}>{label}</a>
-              ))}
-            </span>
-          )}
-        </section>
-      ))}
-    </details>
-  )}
-  {calculation?.implementation && (
-    <details>
-      <summary>Method and settings</summary>
-      <Method page={page} id={calculation.implementation} />
-    </details>
-  )}
-  {figure.details?.map((d) => (
-    <details>
-      <summary>{d.title}</summary>
-      <Fragment set:html={md(d.body)} />
-    </details>
-  ))}
-  {paper?.caption && (
-    <details>
-      <summary>Original caption</summary>
-      <Fragment set:html={md(paper.caption)} />
-    </details>
-  )}
+  {paper?.caption && !calculation && !task && <Fragment set:html={md(paper.caption)} />}
 </div>
