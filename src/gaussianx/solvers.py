@@ -501,21 +501,24 @@ def lowest(results) -> SolveResult:
 
 
 def lowest_start(
-    starts: Mapping[str, Callable[[], SolveResult]], *, prefer_converged: bool = False
+    starts: Mapping[str, Callable[[], SolveResult]],
+    *,
+    prefer_converged: bool = False,
+    catch: type[Exception] | tuple[type[Exception], ...] = (NotConverged,),
 ) -> SolveResult:
     """Run the solve of every start and return the result of lowest objective.
 
-    A start whose solve raises `NotConverged` is dropped, so it cannot abort the others.
-    `aux["failed_starts"]` of the result maps the name of each dropped start to its
-    message; `aux` must be a dictionary or `None`. With `prefer_converged=True`, a
-    converged start is chosen over an unconverged one whenever at least one converged.
-    Raises `NotConverged` if every start fails.
+    A start whose solve raises an exception matching `catch` (by default `NotConverged`)
+    is dropped, so it cannot abort the others. `aux["failed_starts"]` of the result maps
+    the name of each dropped start to its message; `aux` must be a dictionary or `None`.
+    With `prefer_converged=True`, a converged start is chosen over an unconverged one
+    whenever at least one converged. Raises `NotConverged` if every start fails.
     """
     results, failed = [], {}
     for name, solve in starts.items():
         try:
             results.append(solve())
-        except NotConverged as error:
+        except catch as error:
             failed[name] = str(error)
     if not results:
         raise NotConverged(f"Every start failed: {failed}")
