@@ -602,7 +602,7 @@ def make_dicke_ising_dmrg_spin_solver(
             seed=call_seed,
             verbosity=verbosity,
         )
-        return replace(dicke_ising_mps_moments(res.mps, pbc=bool(pbc), energy=res.energy), converged=res.converged)
+        return replace(dicke_ising_mps_moments(res.value, pbc=bool(pbc), energy=res.objective), converged=res.converged)
 
     return solver
 
@@ -655,21 +655,21 @@ def solve_dicke_ising_reference_dmrg(
         seed=seed,
         verbosity=verbosity,
     )
-    n_ph, mz, ms2, tail = _spin_boson_mps_observables(res.mps, N)
+    n_ph, mz, ms2, tail = _spin_boson_mps_observables(res.value, N)
     wall = time.perf_counter() - t0
     return ReferenceSpinBosonDMRGResult(
-        energy=res.energy,
-        energy_per_spin=res.energy / float(N),
+        energy=res.objective,
+        energy_per_spin=res.objective / float(N),
         n_photons=float(n_ph),
         n_per_spin=float(n_ph) / float(N),
         mz=float(mz),
         ms2=float(ms2),
-        max_bond=res.max_bond,
+        max_bond=res.aux["max_bond"],
         n_max=int(n_max),
         cutoff_tail=float(tail),
         wall_time=float(wall),
         converged=res.converged,
-        mps=res.mps if return_mps else None,
+        mps=res.value if return_mps else None,
     )
 
 
@@ -709,16 +709,16 @@ def solve_ising_mixed_field_dmrg(
         p0=p0,
         seed=seed,
     )
-    mom = dicke_ising_mps_moments(res.mps, pbc=pbc, energy=res.energy)
+    mom = dicke_ising_mps_moments(res.value, pbc=pbc, energy=res.objective)
     return MixedFieldIsingDMRGResult(
-        energy=float(res.energy),
-        energy_per_spin=float(res.energy) / float(N),
+        energy=float(res.objective),
+        energy_per_spin=float(res.objective) / float(N),
         mx=float(mom.Sx) / float(N),
         mz=float(mom.Sz) / float(N),
         ms2=float(mom.ms2_z),
-        max_bond=int(res.max_bond),
+        max_bond=int(res.aux["max_bond"]),
         converged=res.converged,
-        mps=res.mps if return_mps else None,
+        mps=res.value if return_mps else None,
     )
 
 

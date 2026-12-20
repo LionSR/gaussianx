@@ -17,12 +17,14 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+import math
 from typing import Any
 
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
+from ..results import SolveResult
 from ..vqs.matter_backend import (
     EffectiveHubbardHamiltonian,
     MatterMoments,
@@ -48,16 +50,6 @@ from .sites import LocalSite
 from .tdvp import tdvp2_step
 
 
-@dataclass(frozen=True)
-class DMRGResult:
-    """Result container returned by `solve_dmrg2` (`quimb.tensor.DMRG2`)."""
-
-    energy: float
-    mps: Any
-    max_bond: int
-    converged: bool  # the last two sweeps together changed the energy by less than `tol`
-
-
 def solve_dmrg2(
     op_or_mpo: Any,
     sites: Sequence[LocalSite] | None = None,
@@ -77,7 +69,7 @@ def solve_dmrg2(
     seed: int = 42,
     verbosity: int = 0,
     threads: int | None = 1,
-) -> DMRGResult:
+) -> SolveResult:
     r"""Solve the ground state of any gaussianx operator or `quimb` MPO via `quimb.tensor.DMRG2`.
 
     Works uniformly for Bose–Hubbard, Spinless/Spinful Holstein, Spin chains,
@@ -121,6 +113,15 @@ def solve_dmrg2(
         8 cores took 10.3, 10.7 and 10.8 s with 1, 2 and 4 threads at bond dimension 32,
         272, 236 and 196 s at 128, and 1822, 1217 and 993 s at 256. Pass `threads=4` from bond
         dimension about 128. `None` leaves the thread pools as they are.
+
+    Returns
+    -------
+    SolveResult
+        The normalized MPS in `value`, the energy in `objective`, the number of sweeps in
+        `steps`, and in `residual` the energy change over the last two sweeps (infinite
+        before three sweeps), which `converged` compares with `tol`. `aux["max_bond"]` is the
+        largest bond dimension of the MPS. Chains of one and two sites are diagonalized
+        exactly, in zero sweeps.
     """
     qtn = _require_quimb()
 
@@ -141,7 +142,7 @@ def solve_dmrg2(
         H_mat = 0.5 * (H_mat + H_mat.conj().T)
         evals, evecs = np.linalg.eigh(H_mat)
         psi1 = qtn.MatrixProductState([evecs[:, 0]], shape="lrp")
-        return DMRGResult(energy=float(np.real(evals[0])), mps=psi1, max_bond=1, converged=True)
+        return SolveResult(psi1, 0.0, 0, True, float(np.real(evals[0])), {"max_bond": 1})
     if N == 2:
         dims = [int(H_mpo.phys_dim(i)) for i in range(2)]
         H_mat = np.asarray(H_mpo.to_dense())
@@ -154,11 +155,8 @@ def solve_dmrg2(
         nrm = float(np.real(psi2.norm()))
         if nrm > 0.0:
             psi2[0].modify(data=psi2[0].data / nrm)
-        return DMRGResult(
-            energy=float(np.real(evals[0])),
-            mps=psi2,
-            max_bond=int(psi2.max_bond()),
-            converged=True,
+        return SolveResult(
+            psi2, 0.0, 0, True, float(np.real(evals[0])), {"max_bond": int(psi2.max_bond())}
         )
 
     is_cplx = any(np.iscomplexobj(t.data) for t in H_mpo.tensors)
@@ -206,8 +204,12 @@ def solve_dmrg2(
         order = "LR" if len(dmrg.energies) % 2 else "RL"  # quimb restarts the order at every call
         dmrg.solve(tol=0.0, max_sweeps=count, sweep_sequence=order, verbosity=int(verbosity), suppress_warnings=True)
 
+    def change():
+        """Energy change over the last two sweeps, one in each direction."""
+        return abs(dmrg.energies[-1] - dmrg.energies[-3]) if len(dmrg.energies) > 2 else math.inf
+
     def settled():
-        return len(dmrg.energies) > 2 and abs(dmrg.energies[-1] - dmrg.energies[-3]) < float(tol)
+        return change() < float(tol)
 
     from threadpoolctl import threadpool_limits
 
@@ -222,11 +224,13 @@ def solve_dmrg2(
     if nrm > 0.0:
         psi[0].modify(data=psi[0].data / nrm)
 
-    return DMRGResult(
-        energy=float(np.real(dmrg.energy)),
-        mps=psi,
-        max_bond=int(psi.max_bond()),
+    return SolveResult(
+        value=psi,
+        residual=float(change()),
+        steps=len(dmrg.energies),
         converged=bool(settled()),
+        objective=float(np.real(dmrg.energy)),
+        aux={"max_bond": int(psi.max_bond())},
     )
 
 
@@ -423,7 +427,7 @@ class QuimbMPSBackend:
             local_eig_ncv=self.config.local_eig_ncv,
             verbosity=self.config.verbosity,
         )
-        psi = res.mps
+        psi = res.value
 
         # Always compute UNPENALIZED <H_eff> and assert particle-number conservation!
         mom = self.moments(psi, H_eff=H_eff)
@@ -549,7 +553,6 @@ class QuimbMPSBackend:
 
 
 __all__ = [
-    "DMRGResult",
     "QuimbMPSBackend",
     "QuimbMPSConfig",
     "solve_dmrg2",

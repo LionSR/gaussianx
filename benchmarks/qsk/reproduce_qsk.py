@@ -150,7 +150,7 @@ def make_cs_solver(N: int, n_restarts: int = 8, max_steps: int = 600, tol: float
             res = qsk.optimize_product_spin(
                 H, qsk.bloch_to_spinors(m), max_steps=max_steps, tol=tol
             )
-            return res.phi, res.energy
+            return res.value, res.objective
 
         phis, energies = jax.vmap(run_one)(ks)
         best = jnp.argmin(energies)
@@ -191,10 +191,11 @@ def make_gcs_solver(
             lam_local=lam_local,
             adaptive=True,
         )
-        m_lab, C_lab = res.state.moments()
+        st = res.value
+        m_lab, C_lab = st.moments()
         chi_sg = qsk.spin_glass_susceptibility(C_lab)
         M_x = jnp.sum(m_lab[:, 0])
-        return res.state.phi, res.state.w, res.state.M, res.energy, chi_sg, M_x, res.steps
+        return st.phi, st.w, st.M, res.objective, chi_sg, M_x, res.steps
 
     ex = _make_sharded_executor(single)
     _SOLVER_CACHE[cache_key] = ex
@@ -493,15 +494,16 @@ def make_thermal_chart_b_solver(N: int, max_steps: int = 200, tol: float = 1e-7)
         res = qsk.optimize_thermal_chart_b(
             H, st0, T_val, max_steps=max_steps, tol=tol, dt=0.25, eps_v=1e-4, lam_local=1e-4
         )
-        S_val = res.state.entropy()
-        _, C_lab = res.state.moments()
+        st = res.value
+        S_val = st.entropy()
+        _, C_lab = st.moments()
         chi_sg = qsk.spin_glass_susceptibility(C_lab)
         return (
-            res.state.u,
-            res.state.lam,
-            res.state.w,
-            res.state.M,
-            res.free_energy,
+            st.u,
+            st.lam,
+            st.w,
+            st.M,
+            res.objective,
             S_val,
             chi_sg,
             res.steps,

@@ -66,18 +66,18 @@ def sweep_density_map(
                     tol=1e-7,
                     init=prev_state,
                 )
-                Z_mf_map[i, j] = res["Z_MF"]
-                N_mf_map[i, j] = res["N_MF"]
-                E_mf_map[i, j] = res["E_MF"]
-                if res["stable"]:
+                Z_mf_map[i, j] = res.aux["Z_MF"]
+                N_mf_map[i, j] = res.aux["N_MF"]
+                E_mf_map[i, j] = res.aux["E_MF"]
+                if res.converged:
                     stable_map[i, j] = True
-                    Z_map[i, j] = res["Z"]
-                    dE_map[i, j] = res["rel_dE"]
-                    N_ex_map[i, j] = res["N_ex"]
-                    E_p_map[i, j] = res["E_p"]
-                    prev_state = res["state"]
+                    Z_map[i, j] = res.aux["Z"]
+                    dE_map[i, j] = res.aux["rel_dE"]
+                    N_ex_map[i, j] = res.aux["N_ex"]
+                    E_p_map[i, j] = res.objective
+                    prev_state = res.value
                     last_ok_a = float(a_val)
-                    last_ok_state = res["state"]
+                    last_ok_state = res.value
                 else:
                     collapsed = True
             else:
@@ -98,9 +98,9 @@ def sweep_density_map(
                 res_m = bp.solve_bose_polaron(
                     M_over_m, mid, n0, a_B, grid, l_max=l_max, max_iter=max_iter, tol=1e-7, init=st_hi
                 )
-                if res_m["stable"]:
+                if res_m.converged:
                     hi = mid
-                    st_hi = res_m["state"]
+                    st_hi = res_m.value
                 else:
                     lo = mid
             a_star[j] = hi
@@ -208,15 +208,15 @@ def main() -> None:
                         res = bp.solve_bose_polaron(
                             M_lics, float(a_val), n0, a_B_val, grid_pol, l_max=9, max_iter=450, tol=1e-7, init=prev_st
                         )
-                        n_mf_all.append(res["N_MF"])
-                        if res["stable"]:
-                            prev_st = res["state"]
+                        n_mf_all.append(res.aux["N_MF"])
+                        if res.converged:
+                            prev_st = res.value
                             last_ok_a = float(a_val)
-                            last_ok_st = res["state"]
+                            last_ok_st = res.value
                             a_ok.append(float(a_val))
-                            n_gs.append(res["N_ex"])
-                            z_gs.append(res["Z"])
-                            de_gs.append(res["rel_dE"])
+                            n_gs.append(res.aux["N_ex"])
+                            z_gs.append(res.aux["Z"])
+                            de_gs.append(res.aux["rel_dE"])
                         else:
                             collapsed = True
                     else:
@@ -234,9 +234,9 @@ def main() -> None:
                         rm = bp.solve_bose_polaron(
                             M_lics, mid, n0, a_B_val, grid_pol, l_max=9, max_iter=500, tol=1e-7, init=st_hi
                         )
-                        if rm["stable"]:
+                        if rm.converged:
                             hi = mid
-                            st_hi = rm["state"]
+                            st_hi = rm.value
                             res_hi = rm
                         else:
                             lo = mid

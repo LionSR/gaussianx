@@ -95,10 +95,10 @@ def compute_fig2a() -> tuple[dict[str, np.ndarray], float]:
                 n_cut, N_e, jv, ev, L=L_ring, sigma_x_imp=sx, include_momentum_exchange=False
             )
             gs = ck.solve_cavity_kondo_ground(H, U_cur, gtol=1e-11, max_steps=600)
-            U_cur = gs.orbitals
+            U_cur = gs.value
             sus = ck.extract_kondo_temperature(H, U_cur, gtol=1e-12, max_steps=400)
             tk_eq9[ij, ie] = sus.T_K
-            max_mz = max(max_mz, abs(gs.mz))
+            max_mz = max(max_mz, abs(gs.aux["impurity_mz"]))
             max_res = max(max_res, gs.residual)
 
         # Appendix A Eq. (A12) (J_{kk'} = (1 - 0.5*xi_g^2*(k - k')^2) J_0)
@@ -108,10 +108,10 @@ def compute_fig2a() -> tuple[dict[str, np.ndarray], float]:
                 n_cut, N_e, jv, ev, L=L_ring, sigma_x_imp=sx, include_momentum_exchange=True
             )
             gs = ck.solve_cavity_kondo_ground(H, U_cur, gtol=1e-11, max_steps=600)
-            U_cur = gs.orbitals
+            U_cur = gs.value
             sus = ck.extract_kondo_temperature(H, U_cur, gtol=1e-12, max_steps=400)
             tk_a12[ij, ie] = sus.T_K
-            max_mz = max(max_mz, abs(gs.mz))
+            max_mz = max(max_mz, abs(gs.aux["impurity_mz"]))
             max_res = max(max_res, gs.residual)
 
     dt = time.perf_counter() - t0
@@ -168,10 +168,10 @@ def compute_fig2c_fig4() -> tuple[dict[str, np.ndarray], float]:
                 n_cut, N_e, jv, ev, L=L_ring, sigma_x_imp=sx, include_momentum_exchange=False
             )
             gs = ck.solve_cavity_kondo_ground(H, U_cur, gtol=1e-11, max_steps=600)
-            U_cur = gs.orbitals
+            U_cur = gs.value
             sus = ck.extract_kondo_temperature(H, U_cur, gtol=1e-12, max_steps=400)
             tk_mat[ij, ie] = sus.T_K
-            max_mz = max(max_mz, abs(gs.mz))
+            max_mz = max(max_mz, abs(gs.aux["impurity_mz"]))
             max_res = max(max_res, gs.residual)
 
     dt = time.perf_counter() - t0
@@ -228,8 +228,8 @@ def compute_fig2bd() -> tuple[dict[str, np.ndarray], float]:
                 n_cut, N_e, jv, ev, L=L_ring, sigma_x_imp=sx, include_momentum_exchange=False
             )
             gs = ck.solve_cavity_kondo_ground(H, U_cur, gtol=1e-10, max_steps=600)
-            U_cur = gs.orbitals
-            max_mz = max(max_mz, abs(gs.mz))
+            U_cur = gs.value
+            max_mz = max(max_mz, abs(gs.aux["impurity_mz"]))
             if ie == 0:
                 tk0_vals[ij] = ck.extract_kondo_temperature(H, U_cur, gtol=1e-11, max_steps=400).T_K
             chi_kk = np.asarray(H.momentum_spin_correlations_orbitals(U_cur))
@@ -293,15 +293,15 @@ def compute_fig3() -> tuple[dict[str, np.ndarray], float]:
     for ij, jv in enumerate(j_3a):
         H0 = ck.CavityKondoHamiltonian.from_ring(n_cut, N_e, jv, 0.0, L=L_3a, sigma_x_imp=sx)
         gs0 = ck.solve_cavity_kondo_ground(H0, U0, gtol=1e-10, max_steps=600)
-        tk0 = ck.extract_kondo_temperature(H0, gs0.orbitals, gtol=1e-11, max_steps=400).T_K
+        tk0 = ck.extract_kondo_temperature(H0, gs0.value, gtol=1e-11, max_steps=400).T_K
         tk0_3a[ij] = tk0
-        U_cur = gs0.orbitals
+        U_cur = gs0.value
         for ie, ev in enumerate(etas_3a):
             H = ck.CavityKondoHamiltonian.from_ring(n_cut, N_e, jv, ev, L=L_3a, sigma_x_imp=sx)
             gs = ck.solve_cavity_kondo_ground(H, U_cur, gtol=1e-10, max_steps=600)
-            U_cur = gs.orbitals
-            p2_3a[ij, ie] = gs.P2_expect
-            dNph_over_tk0[ij, ie] = float(ck.kondo_induced_photons(gs.P2_expect, ev, N_e)) / tk0
+            U_cur = gs.value
+            p2_3a[ij, ie] = gs.aux["momentum_squared"]
+            dNph_over_tk0[ij, ie] = float(ck.kondo_induced_photons(gs.aux["momentum_squared"], ev, N_e)) / tk0
 
     # Fig. 3(b): j = 0.70, 0.80, 0.90, 1.00 over eta in [0.0, 3.0]
     j_3b = np.array([0.70, 0.80, 0.90, 1.00], dtype=np.float64)
@@ -317,9 +317,9 @@ def compute_fig3() -> tuple[dict[str, np.ndarray], float]:
         for ie, ev in enumerate(etas_3b):
             H = ck.CavityKondoHamiltonian.from_ring(n_cut, N_e, jv, ev, L=L_3b, sigma_x_imp=sx)
             gs = ck.solve_cavity_kondo_ground(H, U_cur, gtol=1e-10, max_steps=600)
-            U_cur = gs.orbitals
-            p2_3b[ij, ie] = gs.P2_expect
-            see_3b[ij, ie] = float(ck.photon_electron_entanglement(gs.P2_expect, ev, N_e))
+            U_cur = gs.value
+            p2_3b[ij, ie] = gs.aux["momentum_squared"]
+            see_3b[ij, ie] = float(ck.photon_electron_entanglement(gs.aux["momentum_squared"], ev, N_e))
 
     dt = time.perf_counter() - t0
     data = {

@@ -57,6 +57,7 @@ from gaussianx.experiment import read_arrays, write_arrays
 from gaussianx.minimizers import minimize_gaussian_sum
 from gaussianx.models import lcgs_impurity
 from gaussianx.observable.entanglement import gaussian_sum_renyi2_profile
+from gaussianx.results import SolveResult
 from gaussianx.operator import (
     Hubbard,
     contraction,
@@ -381,7 +382,7 @@ def _siam_unfolded_mpo(t_mat: np.ndarray, U: float) -> Any:
 
 def _dmrg_sweep(
     mps: Any, H_mpo: Any, max_bond: int, n_sweeps: int, eig_tol: float, tol: float
-) -> tn.DMRGResult:
+) -> SolveResult:
     """Warm-started DMRG2 at fixed bond dimension; one sweep is a right-then-left pass."""
     return tn.solve_dmrg2(
         H_mpo,
@@ -765,7 +766,7 @@ def dmrg_scan(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
         t_d = time.perf_counter()
         eig_tol = 1.0e-10 if m_bond == cfg.dmrg_ref_bond else 1.0e-9
         res = _dmrg_sweep(state["mps"], W_mpo, m_bond, cfg.dmrg_sweeps, eig_tol, cfg.dmrg_tol)
-        E_m, mps, conv = res.energy, res.mps, res.converged
+        E_m, mps, conv = res.objective, res.value, res.converged
         msg = f"  DMRG m={m_bond:4d}: E={E_m:.10f}{'' if conv else ' (sweep cap reached)'}"
         if m_bond in cfg.dmrg_plot_bonds:
             C_m = _mps_siam_correlations(mps, L)

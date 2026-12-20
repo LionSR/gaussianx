@@ -13,7 +13,6 @@ import jax
 import jax.numpy as jnp
 
 from .. import minimizers
-from .._compat import replace
 from ..results import SolveResult
 from ..geometry.phase import PhasedState, berry_phase_rhs
 from ..geometry.projection import project_flow
@@ -642,7 +641,7 @@ class _Relaxation[S](_Driver[S]):
     def _solve_with_minimizer(self, *, tol: float, max_steps: int) -> SolveResult:
         state = self._initial_state()
         args = self._args()
-        res = minimizers.minimize(
+        return minimizers.minimize(
             self.hamiltonian,
             state,
             solver=self.solver,
@@ -650,13 +649,7 @@ class _Relaxation[S](_Driver[S]):
             normal_only=isinstance(self, GroundState) and self.normal_only,
             tol=tol,
             max_steps=max_steps,
-        )
-        steps, residual, converged = jax.device_get(
-            (res.steps, res.residual, res.converged)
-        )
-        return replace(
-            res, steps=int(steps), residual=float(residual), converged=bool(converged)
-        )
+        ).to_host()
 
     def solve(self, *, tol: float, max_steps: int) -> SolveResult:
         r"""Find a stationary point via flow integration (`solver='flow'`) or a pluggable minimizer.
@@ -680,8 +673,7 @@ class _Relaxation[S](_Driver[S]):
             retract_every=self.retract_every,
             retract_fn=self.retract_fn,
         )
-        i, residual = jax.device_get((i, residual))
-        return SolveResult(result, float(residual), int(i), bool(residual <= tol))
+        return SolveResult(result, residual, i, residual <= tol).to_host()
 
 
 @dataclass(frozen=True, slots=True, eq=False)
