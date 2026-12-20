@@ -19,7 +19,7 @@ mode and the impurity spin:
    $\hat{P}_{\mathrm{e}}$ and disentangles the impurity spin into fixed sectors
    $\sigma^x_{\mathrm{imp}} \in \{+1, -1\}$, leaving a particle-number-conserving
    fermionic Gaussian variational problem solved via L-BFGS on the Grassmann manifold or
-   `driver.GroundState`.
+   `minimizers.minimize` with `normal_only=True`.
 
 Conventions follow `NOTATION.md`: $\hbar = k_{\mathrm{B}} = 1$, spin-down modes
 $0, \dots, M - 1$ precede spin-up modes $M, \dots, 2M - 1$ before Nambu doubling, and
@@ -214,7 +214,7 @@ class CavityKondoHamiltonian:
     (set `xi_g2 = 0` for the main-text Eq. (13) effective Hamiltonian, or `xi_g2 = xi_g**2`
     for Appendix A Eq. (A18)).
 
-    Compatible with both general `FermionGaussian` drivers (`driver.GroundState`,
+    Compatible with the general `FermionGaussian` solvers (`minimizers.minimize`,
     `driver.RealTime`, `kondo_parity.solve_parity_ground`) and the fast $O(M^3)$
     real-Slater Grassmann solver `solve_cavity_kondo_ground`.
     """

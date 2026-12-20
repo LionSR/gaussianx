@@ -2,6 +2,7 @@ r"""Spin–boson, Holstein, and electron–phonon Hamiltonians and their transfo
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import NamedTuple
 
 import jax
@@ -156,6 +157,62 @@ class Holstein(NamedTuple):
     sector = "lang_firsov"
 
     nearest_neighbor = staticmethod(_holstein_nearest_neighbor)
+
+
+@dataclass(frozen=True)
+class SpinBosonSystem:
+    r"""Spin-1/2 sites coupled linearly to bosonic modes through $\sigma^x$.
+
+    $$
+    H = \sum_{j=1}^{N} \frac{\omega_{0,j}}{2}\sigma_j^z
+      + \sum_{l,m=1}^{N_b} \Omega_{lm} a_l^\dagger a_m
+      + \sum_{l=1}^{N_b}\sum_{j=1}^{N} g_{lj} \sigma_j^x (a_l + a_l^\dagger).
+    $$
+
+    `Omega` is symmetrized. `g` is a scalar or a vector of length $N_b$ when every
+    spin has its own mode ($N = N_b$, $g_{lj} = g_l\delta_{lj}$), or an $(N_b, N)$
+    matrix. A scalar `omega_0` is broadcast to all $N$ spins. The Dicke model is
+    $N_b = 1$; the Rabi–Hubbard model has one mode per spin.
+    """
+
+    omega_0: Array
+    Omega: Array
+    g: Array
+
+    def __post_init__(self) -> None:
+        Om = jnp.asarray(self.Omega, dtype=jnp.float64)
+        if Om.ndim != 2 or Om.shape[0] != Om.shape[1] or Om.shape[0] < 1:
+            raise ValueError(f"Omega must be square (N_b, N_b), got shape {Om.shape}.")
+        n_b = Om.shape[0]
+        g = jnp.asarray(self.g, dtype=jnp.float64)
+        if g.ndim == 0:
+            g = jnp.full((n_b,), g)
+        if g.shape[0] != n_b or g.ndim > 2:
+            raise ValueError(f"g must be scalar, ({n_b},) or ({n_b}, N), got shape {g.shape}.")
+        n = n_b if g.ndim == 1 else g.shape[1]
+        w0 = jnp.asarray(self.omega_0, dtype=jnp.float64)
+        if w0.ndim == 0:
+            w0 = jnp.full((n,), w0)
+        if w0.shape != (n,):
+            raise ValueError(f"omega_0 must be scalar or shape ({n},), got {w0.shape}.")
+        object.__setattr__(self, "omega_0", w0)
+        object.__setattr__(self, "Omega", (Om + Om.T) / 2)
+        object.__setattr__(self, "g", g)
+
+    @property
+    def coupling(self) -> Array:
+        r"""Coupling matrix $g_{lj}$ of shape $(N_b, N)$."""
+        return jnp.diag(self.g) if self.g.ndim == 1 else self.g
+
+    @property
+    def n_sites(self) -> int:
+        """Number of spins $N$."""
+        return int(self.omega_0.shape[0])
+
+    @property
+    def n_modes(self) -> int:
+        """Number of bosonic modes $N_b$."""
+        return int(self.Omega.shape[0])
 
 
 class SpinBoson(NamedTuple):

@@ -35,12 +35,12 @@ Exact Baker–Campbell–Hausdorff pullback yields:
   and $\Phi_j = \frac{1}{2}\sum_{k \ne j} \omega_{jk}\sigma_k^x$ with skew symplectic area
   $\omega = \lambda_x^{\mathsf{T}}\lambda_p - \lambda_p^{\mathsf{T}}\lambda_x$,
 - Moving-frame gauge connection
-  $-i U_S^\dagger \dot{U}_S = \frac{1}{2} R^{\mathsf{T}} \sigma \dot{\Lambda} \sigma^x
-  + \frac{1}{4}(\sigma^x)^{\mathsf{T}}(\lambda_x^{\mathsf{T}}\dot{\lambda}_p - \lambda_p^{\mathsf{T}}\dot{\lambda}_x)\sigma^x$.
+  $-i U_S^\dagger \dot{U}_S = \frac{1}{2} R^{\mathsf{T}} \sigma \dot{\Lambda} \sigma^x +
+  \frac{1}{4}(\sigma^x)^{\mathsf{T}}(\lambda_x^{\mathsf{T}}\dot{\lambda}_p - \lambda_p^{\mathsf{T}}\dot{\lambda}_x)\sigma^x$.
 
-All `quimb` imports are strictly deferred to call sites via `_require_quimb()`,
-and this module has zero imports from `gaussianx.models`, `gaussianx.driver`,
-`gaussianx.observable`, or `gaussianx.ed`.
+The system is a `gaussianx.operator.SpinBosonSystem`. The pullback is an
+`OperatorSum` compiled by `build_mpo`; spins move with `solve_dmrg2` and
+`tdvp2_step`, bosons with `dynamics.rk4_step`.
 """
 
 from __future__ import annotations
@@ -57,20 +57,15 @@ import numpy as np
 
 from .. import solvers
 from .._compat import replace
+from ..dynamics import rk4_step
 from ..gaussian import bosons as _bosons
 from ..minimizers import lbfgs as _lbfgs
-from ..operator.spin import SpinHamiltonian
-from ..operator.terms import OperatorSum
+from ..operator.coupled import SpinBosonSystem
+from ..operator.terms import OperatorSum, local_spin_word
 from ..results import SolveResult
 from ..vqs.gaussian import BosonGaussian
-from .mpo_builder import _require_quimb, build_mpo, product_state_mps
-from .observables import (
-    MPSTransfer,
-    mps_entanglement_entropy,
-    mps_expect_local,
-    mps_expect_mpo,
-    mps_expect_two_site,
-)
+from .mpo_builder import build_mpo, product_state_mps
+from .observables import MPSTransfer, mps_entanglement_entropy, mps_expect_mpo
 from .quimb_backend import solve_dmrg2
 from .sites import SpinSite
 from .tdvp import tdvp2_step
@@ -82,9 +77,8 @@ _SY = np.array([[0.0, -1j], [1j, 0.0]], dtype=np.complex128)
 _SZ = np.array([[1.0, 0.0], [0.0, -1.0]], dtype=np.complex128)
 _SX_REAL = np.array([[0.0, 1.0], [1.0, 0.0]], dtype=np.float64)
 _SZ_REAL = np.array([[1.0, 0.0], [0.0, -1.0]], dtype=np.float64)
-# O_local = 0.5 * (sz - i sy), O_local^\dag = 0.5 * (sz + i sy)
+# O_local = 0.5 * (sz - i sy)
 _O_PLUS = 0.5 * (_SZ - 1j * _SY)
-_O_MINUS = 0.5 * (_SZ + 1j * _SY)
 
 
 # ---------------------------------------------------------------------------
@@ -92,60 +86,11 @@ _O_MINUS = 0.5 * (_SZ + 1j * _SY)
 # ---------------------------------------------------------------------------
 
 
-def _extract_spin_boson_params(
-    system_or_omega_0: Any,
-    Omega: Any = None,
-    g: Any = None,
-) -> tuple[Array, Array, Array]:
-    r"""Normalize duck-typed system or `(omega_0, Omega, g)` into `(w0 (N,), Om (N_b, N_b), G (N_b, N))`."""
-    if Omega is None and g is None and hasattr(system_or_omega_0, "Omega"):
-        w0_in = system_or_omega_0.omega_0
-        Om_in = system_or_omega_0.Omega
-        g_in = system_or_omega_0.g
-    else:
-        if Omega is None or g is None:
-            raise ValueError(
-                "Pass either a system object with `.omega_0`, `.Omega`, `.g` attributes "
-                "or explicit `(omega_0, Omega, g)` arrays."
-            )
-        w0_in, Om_in, g_in = system_or_omega_0, Omega, g
-
-    Om_arr = jnp.asarray(Om_in, dtype=jnp.float64)
-    if Om_arr.ndim != 2 or Om_arr.shape[0] != Om_arr.shape[1] or Om_arr.shape[0] < 1:
-        raise ValueError(f"Omega must be square (N_b, N_b), got shape {Om_arr.shape}.")
-    N_b = int(Om_arr.shape[0])
-    Om_sym = 0.5 * (Om_arr + Om_arr.T)
-
-    g_arr = jnp.asarray(g_in, dtype=jnp.float64)
-    if g_arr.ndim == 0:
-        G_mat = g_arr * jnp.eye(N_b, dtype=jnp.float64)
-        N = N_b
-    elif g_arr.ndim == 1:
-        if g_arr.shape[0] != N_b:
-            raise ValueError(
-                f"1D coupling vector g has length {g_arr.shape[0]}, expected N_b={N_b}."
-            )
-        G_mat = jnp.diag(g_arr)
-        N = N_b
-    elif g_arr.ndim == 2:
-        if g_arr.shape[0] != N_b:
-            raise ValueError(
-                f"2D coupling matrix g has {g_arr.shape[0]} rows, expected N_b={N_b}."
-            )
-        G_mat = g_arr
-        N = int(g_arr.shape[1])
-    else:
-        raise ValueError(f"Expected scalar, 1D, or 2D g, got shape {g_arr.shape}.")
-
-    w0_arr = jnp.asarray(w0_in, dtype=jnp.float64)
-    if w0_arr.ndim == 0:
-        w0_vec = jnp.full((N,), w0_arr, dtype=jnp.float64)
-    elif w0_arr.shape == (N,):
-        w0_vec = w0_arr
-    else:
-        raise ValueError(f"omega_0 must be scalar or shape ({N},), got {w0_arr.shape}.")
-
-    return w0_vec, Om_sym, G_mat
+def _arrays(system: SpinBosonSystem) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """`(omega_0 (N,), Omega (N_b, N_b), g (N_b, N))` as float64 NumPy arrays."""
+    return tuple(
+        np.asarray(a, dtype=np.float64) for a in (system.omega_0, system.Omega, system.coupling)
+    )
 
 
 @dataclass(frozen=True)
@@ -219,111 +164,35 @@ class SpinBosonTDResult:
 # ---------------------------------------------------------------------------
 
 
-def _build_spin_z_nonlocal_mpo(
-    w0_np: np.ndarray,
-    z_vec: np.ndarray,
-    omega_sk: np.ndarray,
-) -> Any:
-    r"""Build exact compressed `quimb` MPO for $\sum_j \frac{\omega_{0,j}}{2}\mathrm{Re}[z_j P_j (\sigma_j^z - i\sigma_j^y)]$."""
-    qtn = _require_quimb()
-    N = int(w0_np.shape[0])
-    n_ch = 2 * N
-    if N == 1:
-        c0 = 0.5 * w0_np[0] * (z_vec[0] * _O_PLUS + np.conj(z_vec[0]) * _O_MINUS)
-        return qtn.MatrixProductOperator([c0], shape="lrud")
-
-    arrays: list[np.ndarray] = []
-    for k in range(N):
-        if k == 0:
-            W = np.zeros((n_ch, 2, 2), dtype=np.complex128)
-        elif k == N - 1:
-            W = np.zeros((n_ch, 2, 2), dtype=np.complex128)
-        else:
-            W = np.zeros((n_ch, n_ch, 2, 2), dtype=np.complex128)
-
-        for j in range(N):
-            ch_p = 2 * j
-            ch_m = 2 * j + 1
-            if k == j:
-                op_p = _O_PLUS
-                op_m = _O_MINUS
-            else:
-                half_om = 0.5 * float(omega_sk[j, k])
-                c_v, s_v = math.cos(half_om), math.sin(half_om)
-                op_p = c_v * _I2 + (1j * s_v) * _SX
-                op_m = c_v * _I2 - (1j * s_v) * _SX
-
-            if k == 0:
-                fac_p = 0.5 * float(w0_np[j]) * complex(z_vec[j])
-                fac_m = 0.5 * float(w0_np[j]) * complex(np.conj(z_vec[j]))
-                W[ch_p] = fac_p * op_p
-                W[ch_m] = fac_m * op_m
-            elif k == N - 1:
-                W[ch_p] = op_p
-                W[ch_m] = op_m
-            else:
-                W[ch_p, ch_p] = op_p
-                W[ch_m, ch_m] = op_m
-
-        arrays.append(W)
-
-    return qtn.MatrixProductOperator(arrays, shape="lrud")
-
-
-def _build_z2_parity_penalty_mpo(n_sites: int, strength: float) -> Any:
-    r"""Build exact bond-2 MPO for $\Lambda_{\mathbb{Z}_2}\frac{1}{2}\bigl(I - \prod_k (-\sigma_k^z)\bigr)$."""
-    qtn = _require_quimb()
-    N = int(n_sites)
-    half_pen = 0.5 * float(strength)
-    i2_r = np.eye(2, dtype=np.float64)
-    msz_r = -_SZ_REAL
-    if N == 1:
-        return qtn.MatrixProductOperator([half_pen * (i2_r - msz_r)], shape="lrud")
-
-    arrays: list[np.ndarray] = []
-    for k in range(N):
-        if k == 0:
-            W = np.zeros((2, 2, 2), dtype=np.float64)
-            W[0] = half_pen * i2_r
-            W[1] = -half_pen * msz_r
-        elif k == N - 1:
-            W = np.zeros((2, 2, 2), dtype=np.float64)
-            W[0] = i2_r
-            W[1] = msz_r
-        else:
-            W = np.zeros((2, 2, 2, 2), dtype=np.float64)
-            W[0, 0] = i2_r
-            W[1, 1] = msz_r
-        arrays.append(W)
-    return qtn.MatrixProductOperator(arrays, shape="lrud")
+def _weyl_overlaps(DR: np.ndarray, Gb: np.ndarray, lx: np.ndarray, lp: np.ndarray) -> np.ndarray:
+    r"""Phonon Weyl factors $z_j = \exp(-\frac{1}{2}\eta_j^{\mathsf{T}}\Gamma_b\eta_j + i\eta_j^{\mathsf{T}}\Delta_R)$, $\eta_j = (-\lambda_{p,:,j}, \lambda_{x,:,j})$."""
+    eta = np.vstack([-lp, lx])
+    return np.exp(-0.5 * np.einsum("ai,ab,bi->i", eta, Gb, eta) + 1j * (DR @ eta))
 
 
 def pullback_spin_hamiltonian_mpo(
-    system_or_omega_0: Any,
+    system: SpinBosonSystem,
     Delta_R: Array,
     Gamma_b: Array,
     lam_x: Array,
     lam_p: Array,
     *,
-    Omega: Any = None,
-    g: Any = None,
     dlam_x: Array | None = None,
     dlam_p: Array | None = None,
     mpo_cutoff: float = 1e-12,
     max_bond: int | None = None,
     z2_penalty: float = 0.0,
 ) -> Any:
-    r"""Compile exact conditional-Weyl pullback $H_{\mathrm{eff}}^{\mathrm{spin}}$ (or $H_{\mathrm{rot}}^{\mathrm{spin}}$) into a compressed `quimb` MPO.
+    r"""Compile the exact conditional-Weyl pullback $H_{\mathrm{eff}}^{\mathrm{spin}}$ (or $H_{\mathrm{rot}}^{\mathrm{spin}}$) into a compressed `quimb` MPO.
 
-    Uses `[SpinSite(pauli=True)] * N` and `build_mpo` for the quadratic $\sigma_i^x\sigma_j^x$
-    and local spin fields, plus exact $P_j = \prod_{k\ne j}\exp(\frac{i}{2}\omega_{jk}\sigma_k^x)$
-    dressing whenever the skew polaron area $\omega = \lambda_x^{\mathsf{T}}\lambda_p - \lambda_p^{\mathsf{T}}\lambda_x$
-    is nonzero.
+    The pullback is a sum of local fields, $\sigma_i^x\sigma_j^x$ pairs and, when the
+    skew polaron area $\omega = \lambda_x^{\mathsf{T}}\lambda_p - \lambda_p^{\mathsf{T}}\lambda_x$
+    is nonzero, the strings $O_j P_j$ with $O_j = \frac{1}{2}(\sigma_j^z - i\sigma_j^y)$
+    and $P_j = \prod_{k\ne j}\exp(\frac{i}{2}\omega_{jk}\sigma_k^x)$. A positive
+    `z2_penalty` $\Lambda$ adds $\frac{\Lambda}{2}(I - \prod_k(-\sigma_k^z))$. All
+    terms are `local_spin_word`s compiled by `build_mpo`.
     """
-    w0_j, Om_j, G_j = _extract_spin_boson_params(system_or_omega_0, Omega=Omega, g=g)
-    w0_np = np.asarray(w0_j, dtype=np.float64)
-    Om_np = np.asarray(Om_j, dtype=np.float64)
-    G_np = np.asarray(G_j, dtype=np.float64)
+    w0_np, Om_np, G_np = _arrays(system)
     N_b, N = G_np.shape
 
     DR_np = np.asarray(Delta_R, dtype=np.float64).reshape(2 * N_b)
@@ -361,56 +230,41 @@ def pullback_spin_hamiltonian_mpo(
         M_xx = M_xx + 0.5 * (A_g + A_g.T)
     M_xx = 0.5 * (M_xx + M_xx.T)
 
-    # Diagonal M_jj * (sigma_j^x)^2 = M_jj * I goes into scalar constant
-    E_const = E_b + float(np.trace(M_xx))
-    M_off = M_xx.copy()
-    np.fill_diagonal(M_off, 0.0)
-
-    # Phonon Weyl dressing z_j = exp(-0.5 eta_j^T Gamma_b eta_j + i eta_j^T Delta_R)
-    eta = np.vstack([-lp_np, lx_np])  # (2*N_b, N)
-    quad_eta = np.einsum("ai,ab,bi->i", eta, Gb_np, eta)
-    phase_eta = DR_np @ eta
-    z_vec = np.exp(-0.5 * quad_eta + 1j * phase_eta)
-
+    z_vec = _weyl_overlaps(DR_np, Gb_np, lx_np, lp_np)
     omega_sk = lx_np.T @ lp_np - lp_np.T @ lx_np
     has_nonlocal_phase = N > 1 and float(np.max(np.abs(omega_sk))) > 1e-14
 
-    # Build SpinHamiltonian J (convention H = -0.5 sum_{i!=j} J_{ij} s_i s_j - sum_i h_i s_i)
-    J_spin = np.zeros((N, N, 3, 3), dtype=np.float64)
-    J_spin[:, :, 0, 0] = -2.0 * M_off
-    h_spin = np.zeros((N, 3), dtype=np.float64)
-    h_spin[:, 0] = -h_x
+    # (sigma_j^x)^2 = I puts the diagonal of M_xx into the constant.
+    constant = E_b + float(np.trace(M_xx))
+    local = h_x[:, None, None] * _SX
     if not has_nonlocal_phase:
-        # Local spin-z and spin-y terms: +0.5 * w0_j * (Re(z_j) sz_j + Im(z_j) sy_j)
-        h_spin[:, 2] = -0.5 * w0_np * np.real(z_vec)
-        h_spin[:, 1] = -0.5 * w0_np * np.imag(z_vec)
-
-    sites = [SpinSite(pauli=True)] * N
-    H_spin_op = SpinHamiltonian(
-        J=jnp.asarray(J_spin, dtype=jnp.float64),
-        h=jnp.asarray(h_spin, dtype=jnp.float64),
-        pauli=True,
-    )
-    need_add = (abs(E_const) > 1e-15) or has_nonlocal_phase or (abs(float(z2_penalty)) > 1e-15)
-    mpo = build_mpo(
-        H_spin_op,
-        sites,
-        mpo_cutoff=0.0 if need_add else float(mpo_cutoff),
-        max_bond=None if need_add else max_bond,
-    )
-    if abs(E_const) > 1e-15:
-        mpo = mpo + build_mpo(OperatorSum(terms=(), constant=jnp.asarray(E_const)), sites, mpo_cutoff=0.0)
+        # 0.5 w0_j (Re z_j sz_j + Im z_j sy_j)
+        local = local + 0.5 * w0_np[:, None, None] * (
+            np.real(z_vec)[:, None, None] * _SZ + np.imag(z_vec)[:, None, None] * _SY
+        )
+    i, j = np.triu_indices(N, 1)
+    groups = [
+        (np.arange(N)[:, None], local[:, None], np.ones(N)),
+        (np.stack([i, j], axis=1), np.broadcast_to(_SX, (len(i), 2, 2, 2)), 2.0 * M_xx[i, j]),
+    ]
     if has_nonlocal_phase:
-        mpo = mpo + _build_spin_z_nonlocal_mpo(w0_np, z_vec, omega_sk)
-    if abs(float(z2_penalty)) > 1e-15:
-        mpo = mpo + _build_z2_parity_penalty_mpo(N, float(z2_penalty))
-
-    if need_add and N > 1 and (float(mpo_cutoff) > 0.0 or max_bond is not None):
-        comp_opts: dict[str, Any] = {"cutoff": float(mpo_cutoff)}
-        if max_bond is not None:
-            comp_opts["max_bond"] = int(max_bond)
-        mpo.compress(**comp_opts)
-    return mpo
+        # O_j P_j with coefficient w0_j z_j / 2 and its Hermitian conjugate
+        half = 0.5 * omega_sk[..., None, None]
+        dressing = np.cos(half) * _I2 + (1j * np.sin(half)) * _SX
+        dressing[np.arange(N), np.arange(N)] = _O_PLUS
+        groups.append(
+            (
+                np.tile(np.arange(N), (2 * N, 1)),
+                np.concatenate([dressing, np.conj(np.swapaxes(dressing, -1, -2))]),
+                0.5 * np.concatenate([w0_np * z_vec, w0_np * np.conj(z_vec)]),
+            )
+        )
+    if z2_penalty:
+        constant += 0.5 * float(z2_penalty)
+        groups.append((np.arange(N)[None], np.broadcast_to(-_SZ, (1, N, 2, 2)), [-0.5 * float(z2_penalty)]))
+    with jax.enable_x64():
+        op = OperatorSum(tuple(local_spin_word(*g) for g in groups), constant)
+    return build_mpo(op, [SpinSite(pauli=True)] * N, mpo_cutoff=mpo_cutoff, max_bond=max_bond)
 
 
 # ---------------------------------------------------------------------------
@@ -418,39 +272,33 @@ def pullback_spin_hamiltonian_mpo(
 # ---------------------------------------------------------------------------
 
 
-def _mps_spin_moments_and_phase_corrs(
-    mps: Any,
-    omega_sk: np.ndarray,
-    *,
-    need_Y: bool = True,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray | None]:
-    r"""Compute `(mx, Sxx, o_exp, o_sx_exp)` on a spin-1/2 `quimb` MPS in $O(N^2 \chi^3)$.
-
-    Returns
-    -------
-    mx : `(N,)` real array, $\langle \sigma_j^x \rangle_s$.
-    Sxx : `(N, N)` real symmetric array, $\langle \sigma_j^x \sigma_k^x \rangle_s$.
-    o_exp : `(N,)` complex array, $\langle O_j \rangle_s$ with $O_j = \frac{1}{2} P_j(\sigma_j^z - i\sigma_j^y)$.
-    o_sx_exp : `(N, N)` complex array (or `None` when `need_Y=False`),
-        $\langle O_j \sigma_k^x \rangle_s$ for $k \ne j$ (diagonal set to `0`).
-
-    With a nonzero skew phase $\omega$, $P_j = \prod_{k \ne j} e^{i \omega_{jk} \sigma_k^x / 2}$
-    is the background of one `MPSTransfer` per $j$.
-    """
-    N = int(mps.L)
+def _x_moments(mps: Any) -> tuple[MPSTransfer, np.ndarray, np.ndarray]:
+    r"""`(T, mx, Sxx)`: the transfer of a spin-1/2 MPS, $\langle\sigma_j^x\rangle$ and $\langle\sigma_j^x\sigma_k^x\rangle$."""
     T = MPSTransfer.from_mps(mps)
     mx = np.real(T.local([_SX_REAL])[0])
     xx = np.real(T.pairs([_SX_REAL], [_SX_REAL])[0, 0])
-    Sxx = xx + xx.T + np.eye(N)
+    return T, mx, xx + xx.T + np.eye(len(mx))
 
-    has_phase = N > 1 and float(np.max(np.abs(omega_sk))) > 1e-14
-    if not has_phase:
+
+def _dressed_lowering(
+    T: MPSTransfer, omega_sk: np.ndarray, *, need_Y: bool = True
+) -> tuple[np.ndarray, np.ndarray | None]:
+    r"""`(o_exp, o_sx_exp)` in $O(N^2 \chi^3)$.
+
+    `o_exp[j]` is $\langle O_j \rangle_s$ with $O_j = \frac{1}{2} P_j(\sigma_j^z - i\sigma_j^y)$, and
+    `o_sx_exp[j, k]` is $\langle O_j \sigma_k^x \rangle_s$ for $k \ne j$ (zero diagonal; `None`
+    when `need_Y=False`). With a nonzero skew phase $\omega$,
+    $P_j = \prod_{k \ne j} e^{i \omega_{jk} \sigma_k^x / 2}$ is the background of one
+    `MPSTransfer` per $j$.
+    """
+    N = len(T.bra)
+    if not (N > 1 and float(np.max(np.abs(omega_sk))) > 1e-14):
         o_exp = T.local([_O_PLUS])[0]
         if not need_Y:
-            return mx, Sxx, o_exp, None
+            return o_exp, None
         # For k != j, O_j and sx_k commute: <O_j sx_k> is ordered by MPS position.
         U = T.pairs([_O_PLUS, _SX], [_SX, _O_PLUS])
-        return mx, Sxx, o_exp, U[0, 0] + U[1, 1].T
+        return o_exp, U[0, 0] + U[1, 1].T
 
     o_exp = np.zeros((N,), dtype=np.complex128)
     o_sx = np.zeros((N, N), dtype=np.complex128) if need_Y else None
@@ -464,22 +312,14 @@ def _mps_spin_moments_and_phase_corrs(
             row: list[np.ndarray | None] = [op @ _SX for op in dressing]
             row[j] = None
             o_sx[j] = Tj.local([row])[0]
-
-    return mx, Sxx, o_exp, o_sx
+    return o_exp, o_sx
 
 
 def spin_boson_observables(
-    state: SpinBosonNGSMPSState,
-    system_or_omega_0: Any,
-    *,
-    Omega: Any = None,
-    g: Any = None,
+    state: SpinBosonNGSMPSState, system: SpinBosonSystem
 ) -> SpinBosonObservables:
     r"""Compute exact dressed spin and bosonic observables for a `SpinBosonNGSMPSState`."""
-    w0_j, Om_j, G_j = _extract_spin_boson_params(system_or_omega_0, Omega=Omega, g=g)
-    w0_np = np.asarray(w0_j, dtype=np.float64)
-    Om_np = np.asarray(Om_j, dtype=np.float64)
-    G_np = np.asarray(G_j, dtype=np.float64)
+    w0_np, Om_np, G_np = _arrays(system)
     N_b, N = G_np.shape
 
     DR_np = np.asarray(state.Delta_R, dtype=np.float64).reshape(2 * N_b)
@@ -488,15 +328,9 @@ def spin_boson_observables(
     lp_np = np.asarray(state.lam_p, dtype=np.float64).reshape(N_b, N)
     omega_sk = lx_np.T @ lp_np - lp_np.T @ lx_np
 
-    mx, Sxx, o_exp, _ = _mps_spin_moments_and_phase_corrs(
-        state.spin_mps, omega_sk, need_Y=False
-    )
-
-    eta = np.vstack([-lp_np, lx_np])
-    quad_eta = np.einsum("ai,ab,bi->i", eta, Gb_np, eta)
-    phase_eta = DR_np @ eta
-    z_vec = np.exp(-0.5 * quad_eta + 1j * phase_eta)
-    q_vec = z_vec * o_exp
+    T, mx, Sxx = _x_moments(state.spin_mps)
+    o_exp, _ = _dressed_lowering(T, omega_sk, need_Y=False)
+    q_vec = _weyl_overlaps(DR_np, Gb_np, lx_np, lp_np) * o_exp
 
     sigma_z = 2.0 * np.real(q_vec)
     sigma_y = -2.0 * np.imag(q_vec)
@@ -556,63 +390,39 @@ def _even_parity_initial_mps(n_sites: int, *, seed: int = 42) -> Any:
     Superposes $|\downarrow\rangle^{\otimes N}$, the even-parity staggered $\sigma^x$ cat state
     $\frac{1}{\sqrt{2}}(|+-\cdots\rangle_x + |-+\cdots\rangle_x)$, the uniform $\sigma^x$ cat state,
     and random even-parity double-flip configurations so DMRG2 has large overlap across
-    both incoherent and coherent phases.
+    both incoherent and coherent phases. Each term is a sum of `quimb` product states.
     """
-    qtn = _require_quimb()
     N = int(n_sites)
+    sites = [SpinSite(pauli=True)] * N
     if N == 1:
-        return product_state_mps([SpinSite(pauli=True)], [1])
+        return product_state_mps(sites, [1])
 
-    # 1. |down>^N (basis index 1 on each site)
-    sites_n = [SpinSite(pauli=True)] * N
-    psi_dn = product_state_mps(sites_n, [1] * N)
+    # P |s_1 ... s_N>_x = (-1)^N |-s_1 ... -s_N>_x, so |s>_x + (-1)^N |-s>_x has P = +1.
+    p_x = np.array([1.0, 1.0]) / math.sqrt(2.0)
+    m_x = np.array([1.0, -1.0]) / math.sqrt(2.0)
+    sign = 1.0 if N % 2 == 0 else -1.0
 
-    # 2. Even-parity staggered cat state: 0.5*(|+-...>_x + |-...>_x) + (-1)^N ...
-    # Note: (-sz) |+>_x = -|->_x, (-sz) |->_x = -|+>_x => P |s1, ..., sN>_x = (-1)^N |-s1, ..., -sN>_x!
-    # So |s>_x + (-1)^N |-s>_x ALWAYS has exact P = +1!
-    p_x = np.array([1.0, 1.0], dtype=np.float64) / math.sqrt(2.0)
-    m_x = np.array([1.0, -1.0], dtype=np.float64) / math.sqrt(2.0)
-    stag_a = [p_x if (k % 2 == 0) else m_x for k in range(N)]
-    stag_b = [m_x if (k % 2 == 0) else p_x for k in range(N)]
-    par_sgn = 1.0 if (N % 2 == 0) else -1.0
+    def cat(a: list[np.ndarray], b: list[np.ndarray]) -> Any:
+        psi = product_state_mps(sites, a) + product_state_mps(sites, [sign * b[0], *b[1:]])
+        psi.normalize()
+        return psi
 
-    def _cat_mps(va: list[np.ndarray], vb: list[np.ndarray]) -> Any:
-        arrs: list[np.ndarray] = []
-        for k in range(N):
-            if k == 0:
-                W = np.stack([va[0], par_sgn * vb[0]], axis=0)  # (2, 2)
-            elif k == N - 1:
-                W = np.stack([va[k], vb[k]], axis=0)  # (2, 2)
-            else:
-                W = np.zeros((2, 2, 2), dtype=np.float64)
-                W[0, 0] = va[k]
-                W[1, 1] = vb[k]
-            arrs.append(W)
-        m = qtn.MatrixProductState(arrs, shape="lrp")
-        nrm = float(np.real(m.norm()))
-        if nrm > 0.0:
-            m[0].modify(data=m[0].data / nrm)
-        return m
-
-    psi_stag = _cat_mps(stag_a, stag_b)
-    psi_unif = _cat_mps([p_x] * N, [m_x] * N)
-
-    # Superpose with deterministic weights and renormalize
+    stag = [p_x if k % 2 == 0 else m_x for k in range(N)]
+    psi = (
+        product_state_mps(sites, [1] * N)
+        + 0.4 * cat(stag, [m_x if k % 2 == 0 else p_x for k in range(N)])
+        + 0.15 * cat([p_x] * N, [m_x] * N)
+    )
     rng = np.random.default_rng(seed)
-    psi = psi_dn + (0.4 * psi_stag) + (0.15 * psi_unif)
-    # Add two random even-parity double-flip product states
     for _ in range(min(3, N)):
         occ = [1] * N
-        i, j = rng.choice(N, size=2, replace=False)
-        occ[int(i)] = 0
-        occ[int(j)] = 0
-        psi = psi + (0.08 * product_state_mps(sites_n, occ))
+        for k in rng.choice(N, size=2, replace=False):
+            occ[int(k)] = 0
+        psi = psi + 0.08 * product_state_mps(sites, occ)
 
     psi.compress(cutoff=1e-12, max_bond=12)
     psi.canonicalize(0, inplace=True)
-    nrm = float(np.real(psi.norm()))
-    if nrm > 0.0:
-        psi[0].modify(data=psi[0].data / nrm)
+    psi.normalize()
     return psi
 
 
@@ -740,50 +550,41 @@ def _optimize_trs_bosons_lbfgs(
         return kernel(w0, Om_sym, G, mx, Sxx, mz, lam_x_init, dx_init, g_init)
 
 
-def _mean_field_broken_seed(
-    w0_j: Array,
-    Om_j: Array,
-    G_j: Array,
-) -> tuple[Any, Array, Array]:
-    r"""Build mean-field broken-$\mathbb{Z}_2$ seed `(spin_mps, Delta_x, lam_x)` from `SM Sec. V.A` (`Eq. (S14)`)."""
-    w0_np = np.asarray(w0_j, dtype=np.float64)
-    Om_np = np.asarray(Om_j, dtype=np.float64)
-    G_np = np.asarray(G_j, dtype=np.float64)
+def _mean_field_gap(b0: Array, w0: Array, g0: Array, d0: Array) -> Array:
+    """Mean-field self-consistency residual `sum_i 4 g0_i^2 / (d0 sqrt(w0_i^2 + 16 g0_i^2 b0^2)) - 1`."""
+    return jnp.sum(4.0 * g0**2 / (d0 * jnp.sqrt(w0**2 + 16.0 * g0**2 * b0**2))) - 1.0
+
+
+def _mean_field_broken_seed(system: SpinBosonSystem) -> tuple[Any, Array, Array]:
+    r"""Build mean-field broken-$\mathbb{Z}_2$ seed `(spin_mps, Delta_x, lam_x)` from `SM Sec. V.A` (`Eq. (S14)`).
+
+    The soft-mode amplitude $b_0$ solves the mean-field gap equation in mode 0; below
+    threshold, or for $b_0 < 1/4$, a small symmetry-breaking amplitude $b_0 = 1/4$ is used.
+    """
+    w0_np, Om_np, G_np = _arrays(system)
     N_b, N = G_np.shape
 
     evals, V = np.linalg.eigh(Om_np)
     d0 = max(float(evals[0]), 1e-6)
-    v0 = V[:, 0]
-    # Coupling of mode 0 to each spin: g0_i = (v0^T G)_i
-    g0 = v0 @ G_np
+    g0 = V[:, 0] @ G_np  # coupling of mode 0 to each spin
+    b0 = 0.25
+    with jax.enable_x64():
+        if _mean_field_gap(0.0, w0_np, g0, d0) > 0.0:
+            # The residual decreases in b0 and is negative at sum_i |g0_i| / d0.
+            root, *_ = solvers.zero(
+                _mean_field_gap, 0.0, float(np.sum(np.abs(g0))) / d0, w0_np, g0, d0, xtol=1e-12
+            )
+            b0 = max(b0, root)
 
-    # Solve fixed point: b0 = sum_i (4 g0_i^2 / d0) * b0 / sqrt(w0_i^2 + 16 g0_i^2 b0^2)
-    b0 = 1.0
-    for _ in range(40):
-        denom = np.sqrt(w0_np**2 + 16.0 * (g0**2) * (b0**2))
-        rhs_fac = float(np.sum(4.0 * (g0**2) / (d0 * denom)))
-        if rhs_fac <= 1.0:
-            # Slightly above threshold or weak coupling: small symmetry-breaking seed
-            b0 = 0.25
-            break
-        b0 = max(0.25, b0 * math.sqrt(rhs_fac))
-
-    # Full multi-mode mean-field displacement: x_mf = -2 Omega^{-1} G <sigma_x>
-    # Spin angle in xz plane: H_i = (w0_i/2) sz_i + (g0_i * 2*b0) sx_i
+    # Spin ground states of hz_i sz_i + hx_i sx_i, with <sx_i> = -hx_i / r_i
     hx_i = 2.0 * g0 * b0
     hz_i = 0.5 * w0_np
-    r_i = np.sqrt(hx_i**2 + hz_i**2)
-    # Ground state of hx sx + hz sz: |psi_i> with <sx> = -hx/r, <sz> = -hz/r
-    vecs: list[np.ndarray] = []
-    sx_mf = -hx_i / np.maximum(r_i, 1e-12)
-    for i in range(N):
-        # Eigenvector of [[hz, hx], [hx, -hz]] with eigenvalue -r_i
-        mat = np.array([[hz_i[i], hx_i[i]], [hx_i[i], -hz_i[i]]], dtype=np.float64)
-        _, ev = np.linalg.eigh(mat)
-        vecs.append(ev[:, 0])
+    sx_mf = -hx_i / np.maximum(np.hypot(hx_i, hz_i), 1e-12)
+    vecs = [np.linalg.eigh(np.array([[hz, hx], [hx, -hz]]))[1][:, 0] for hz, hx in zip(hz_i, hx_i)]
 
+    # Multi-mode mean-field displacement x_mf = -2 Omega^{-1} G <sigma_x>, and a small
+    # polaron dressing that does not quench the transverse field.
     Delta_x = -2.0 * np.linalg.solve(Om_np, G_np @ sx_mf)
-    # Small residual polaron dressing (keep small so transverse field isn't exponentially quenched!)
     w0_bar = float(np.mean(np.abs(w0_np)))
     lam_x = -0.15 * 2.0 * np.linalg.solve(Om_np + w0_bar * np.eye(N_b), G_np)
     mps = product_state_mps([SpinSite(pauli=True)] * N, vecs, dtype=np.float64)
@@ -791,11 +592,7 @@ def _mean_field_broken_seed(
 
 
 def z2_projected_observables(
-    state: SpinBosonNGSMPSState,
-    system_or_omega_0: Any,
-    *,
-    Omega: Any = None,
-    g: Any = None,
+    state: SpinBosonNGSMPSState, system: SpinBosonSystem
 ) -> tuple[SpinBosonObservables, float]:
     r"""Evaluate exact $\mathbb{Z}_2$-even parity-projected observables for a TRS `SpinBosonNGSMPSState`.
 
@@ -808,10 +605,7 @@ def z2_projected_observables(
 
     Returns `(observables_even, parity_overlap)`.
     """
-    w0_j, Om_j, G_j = _extract_spin_boson_params(system_or_omega_0, Omega=Omega, g=g)
-    w0_np = np.asarray(w0_j, dtype=np.float64)
-    Om_np = np.asarray(Om_j, dtype=np.float64)
-    G_np = np.asarray(G_j, dtype=np.float64)
+    w0_np, Om_np, G_np = _arrays(system)
     N_b, N = G_np.shape
 
     lp_np = np.asarray(state.lam_p, dtype=np.float64)
@@ -826,7 +620,7 @@ def z2_projected_observables(
             "z2_projected_observables requires a TRS state (lam_p == 0, Delta_p == 0, Gamma_xp == 0)."
         )
 
-    obs_sb = spin_boson_observables(state, w0_j, Omega=Om_j, g=G_j)
+    obs_sb = spin_boson_observables(state, system)
     dx_np = np.asarray(state.Delta_R[:N_b], dtype=np.float64)
     Gxx_np = np.asarray(state.Gamma_b[:N_b, :N_b], dtype=np.float64)
     Gpp_np = np.asarray(state.Gamma_b[N_b:, N_b:], dtype=np.float64)
@@ -904,10 +698,8 @@ def z2_projected_observables(
 
 
 def solve_spin_boson_ngsmps_ground(
-    system_or_omega_0: Any,
+    system: SpinBosonSystem,
     *,
-    Omega: Any = None,
-    g: Any = None,
     max_bond: int = 32,
     dmrg_sweeps: int = 12,
     dmrg_tol: float = 1e-10,
@@ -943,8 +735,8 @@ def solve_spin_boson_ngsmps_ground(
     if squeezing not in ("full", "diagonal", "none"):
         raise ValueError(f"squeezing must be 'full', 'diagonal', or 'none', got {squeezing!r}.")
 
-    w0_j, Om_j, G_j = _extract_spin_boson_params(system_or_omega_0, Omega=Omega, g=g)
-    N_b, N = int(G_j.shape[0]), int(G_j.shape[1])
+    w0_j, Om_j, G_j = system.omega_0, system.Omega, system.coupling
+    N_b, N = system.n_modes, system.n_sites
 
     eig_min = float(jnp.min(jnp.linalg.eigvalsh(Om_j)))
     if eig_min <= 0.0:
@@ -983,7 +775,7 @@ def solve_spin_boson_ngsmps_ground(
             lx, dx, G_pp = x
             DR, Gb = _pack_boson(dx, G_xx, G_pp)
             return pullback_spin_hamiltonian_mpo(
-                w0_j, DR, Gb, lx, zeros_lp, Omega=Om_j, g=G_j, mpo_cutoff=mpo_cutoff, z2_penalty=penalty
+                system, DR, Gb, lx, zeros_lp, mpo_cutoff=mpo_cutoff, z2_penalty=penalty
             )
 
         def step(x, state):
@@ -1001,21 +793,10 @@ def solve_spin_boson_ngsmps_ground(
             H = mpo(x, G_xx, 0.0) if pen_val else H_penalized
             energy = float(mps_expect_mpo(mps, H))
 
-            mx = jnp.asarray(np.real(np.asarray(mps_expect_local(mps, _SX_REAL))), dtype=jnp.float64)
-            mz = jnp.asarray(np.real(np.asarray(mps_expect_local(mps, _SZ_REAL))), dtype=jnp.float64)
-            Sxx = jnp.asarray(
-                np.real(
-                    np.asarray(
-                        mps_expect_two_site(
-                            mps, _SX_REAL, _SX_REAL, diag_op=np.ones(2, dtype=np.float64)
-                        )
-                    )
-                ),
-                dtype=jnp.float64,
-            )
-            Sxx = 0.5 * (Sxx + Sxx.T)
+            T, mx, Sxx = _x_moments(mps)
+            mz = np.real(T.local([_SZ_REAL])[0])
             if z2_symmetric:
-                mx = jnp.zeros((N,), dtype=jnp.float64)
+                mx = np.zeros((N,))
 
             lx, dx, G_pp = x
             lx, dx, G_pp, G_xx = _optimize_trs_bosons_lbfgs(
@@ -1071,7 +852,7 @@ def solve_spin_boson_ngsmps_ground(
         return cand_sym
 
     # Also test mean-field coherent symmetry-broken seed when g is near/above critical coupling
-    mps_mf, dx_mf, lx_mf = _mean_field_broken_seed(w0_j, Om_j, G_j)
+    mps_mf, dx_mf, lx_mf = _mean_field_broken_seed(system)
     cand_sb = _run_branch(mps_mf, lx_mf, dx_mf, eye_b, eye_b)
     return solvers.lowest((cand_sym, cand_sb))
 
@@ -1081,35 +862,33 @@ def solve_spin_boson_ngsmps_ground(
 # ---------------------------------------------------------------------------
 
 
-def _boson_tdvp_rhs_np(
-    w0_np: np.ndarray,
-    Om_np: np.ndarray,
-    G_np: np.ndarray,
-    DR_np: np.ndarray,
-    Gb_np: np.ndarray,
-    Lam_np: np.ndarray,
-    mx: np.ndarray,
-    Sxx: np.ndarray,
-    o_exp: np.ndarray,
-    o_sx_exp: np.ndarray,
-    *,
-    cx_reg: float = 1e-8,
-    squeezing: bool = True,
-    z2_symmetric: bool = False,
+def _boson_rhs(
+    y: tuple[np.ndarray, np.ndarray, np.ndarray],
+    arrays: tuple[np.ndarray, np.ndarray, np.ndarray],
+    spin: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray],
+    cx_reg: float,
+    squeezing: bool,
+    z2_symmetric: bool,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    r"""Evaluate exact Lagrangian moving-frame derivatives $(\dot{\Delta}_R, \dot{\Gamma}_b, \dot{\Lambda})$.
+    r"""Exact Lagrangian moving-frame derivatives $(\dot{\Delta}_R, \dot{\Gamma}_b, \dot{\Lambda})$ of `y`.
+
+    `arrays` is `_arrays(system)`, and `spin` holds the frozen spin moments
+    `(mx, Sxx, o_exp, o_sx_exp)` of `_x_moments` and `_dressed_lowering`.
 
     Exact symplectic equations (conserving total energy identically in continuous time):
 
-    - $F_{\mathrm{hor}} = \bigl(\frac{1}{2}H_\Omega \Lambda + \binom{G}{0}\bigr) C^x
-      - (\sigma\Gamma_b \eta)\mathrm{diag}(\omega_0 \odot \mathrm{Re}\,q)
-      + \bigl(\eta(\omega_0\odot\mathrm{Im}\,q)\bigr) m_x^{\mathsf{T}}
-      + \frac{1}{2}\sigma\Lambda Y$,
+    - $F_{\mathrm{hor}} = \bigl(\frac{1}{2}H_\Omega \Lambda + \binom{G}{0}\bigr) C^x -
+      (\sigma\Gamma_b \eta)\mathrm{diag}(\omega_0 \odot \mathrm{Re}\,q) +
+      \bigl(\eta(\omega_0\odot\mathrm{Im}\,q)\bigr) m_x^{\mathsf{T}} +
+      \frac{1}{2}\sigma\Lambda Y$,
     - $\dot{\Lambda} = 2(\sigma F_{\mathrm{hor}})(C^x)^{-1}$,
     - $\dot{\Delta}_R = 2\sigma g_{\Delta_R} - \dot{\Lambda} m_x$,
     - $\dot{\Gamma}_b = \sigma h_b^{\mathrm{eff}}\Gamma_b - \Gamma_b h_b^{\mathrm{eff}}\sigma$,
       with $h_b^{\mathrm{eff}} = H_\Omega - 2\eta\,\mathrm{diag}(\omega_0\odot\mathrm{Re}\,q)\,\eta^{\mathsf{T}}$.
     """
+    DR_np, Gb_np, Lam_np = y
+    w0_np, Om_np, G_np = arrays
+    mx, Sxx, o_exp, o_sx_exp = spin
     N_b, N = G_np.shape
     lx = Lam_np[:N_b]
     lp = Lam_np[N_b:]
@@ -1134,9 +913,7 @@ def _boson_tdvp_rhs_np(
     Cx = 0.5 * (Cx + Cx.T)
 
     eta = np.vstack([-lp, lx])  # -sig @ Lam, shape (2*N_b, N)
-    quad_eta = np.einsum("ai,ab,bi->i", eta, Gb_np, eta)
-    phase_eta = DR_use @ eta
-    z_vec = np.exp(-0.5 * quad_eta + 1j * phase_eta)
+    z_vec = _weyl_overlaps(DR_use, Gb_np, lx, lp)
     q_vec = z_vec * o_exp
     w0_req = w0_np * np.real(q_vec)
     w0_imq = w0_np * np.imag(q_vec)
@@ -1197,72 +974,30 @@ def _retract_gamma_np(Gb_np: np.ndarray) -> np.ndarray:
     return np.asarray(ret, dtype=np.float64)
 
 
-def _advance_boson_rk4(
-    w0_np: np.ndarray,
-    Om_np: np.ndarray,
-    G_np: np.ndarray,
-    mps: Any,
-    DR_in: np.ndarray,
-    Gb_in: np.ndarray,
-    Lam_in: np.ndarray,
-    dt_total: float,
-    *,
+def _advance_bosons(
+    arrays: tuple[np.ndarray, np.ndarray, np.ndarray],
+    T: MPSTransfer,
+    y: tuple[np.ndarray, np.ndarray, np.ndarray],
+    dt: float,
     mx: np.ndarray,
     Sxx: np.ndarray,
-    n_sub: int = 4,
-    cx_reg: float = 1e-8,
-    squeezing: bool = True,
-    z2_symmetric: bool = False,
-    recompute_phase_in_substep: bool = False,
+    n_sub: int,
+    cx_reg: float,
+    squeezing: bool,
+    z2_symmetric: bool,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Sub-stepped RK4 propagation of `(Delta_R, Gamma_b, Lambda)` with pure symplectic retraction."""
-    N_b = int(G_np.shape[0])
-    h = float(dt_total) / int(n_sub)
-    DR, Gb, Lam = DR_in.copy(), Gb_in.copy(), Lam_in.copy()
-
-    def _eval_phase(L_cur: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        lx_c, lp_c = L_cur[:N_b], L_cur[N_b:]
-        om_c = lx_c.T @ lp_c - lp_c.T @ lx_c
-        _, _, o_e, o_sx = _mps_spin_moments_and_phase_corrs(mps, om_c, need_Y=True)
-        assert o_sx is not None
-        return o_e, o_sx
-
-    o_e_cached, o_sx_cached = _eval_phase(Lam)
-
-    for sub in range(int(n_sub)):
-        if recompute_phase_in_substep and sub > 0:
-            o_e_cached, o_sx_cached = _eval_phase(Lam)
-
-        k1 = _boson_tdvp_rhs_np(
-            w0_np, Om_np, G_np, DR, Gb, Lam, mx, Sxx, o_e_cached, o_sx_cached,
-            cx_reg=cx_reg, squeezing=squeezing, z2_symmetric=z2_symmetric,
+    """`n_sub` `dynamics.rk4_step`s of `(Delta_R, Gamma_b, Lambda)` at the frozen spin state `T`, then a purity retraction."""
+    N_b = arrays[2].shape[0]
+    lx, lp = y[2][:N_b], y[2][N_b:]
+    spin = (mx, Sxx, *_dressed_lowering(T, lx.T @ lp - lp.T @ lx))
+    for _ in range(int(n_sub)):
+        DR, Gb, Lam = rk4_step(
+            _boson_rhs, y, float(dt) / int(n_sub), arrays, spin, cx_reg, squeezing, z2_symmetric
         )
-        k2 = _boson_tdvp_rhs_np(
-            w0_np, Om_np, G_np,
-            DR + 0.5 * h * k1[0], Gb + 0.5 * h * k1[1], Lam + 0.5 * h * k1[2],
-            mx, Sxx, o_e_cached, o_sx_cached,
-            cx_reg=cx_reg, squeezing=squeezing, z2_symmetric=z2_symmetric,
-        )
-        k3 = _boson_tdvp_rhs_np(
-            w0_np, Om_np, G_np,
-            DR + 0.5 * h * k2[0], Gb + 0.5 * h * k2[1], Lam + 0.5 * h * k2[2],
-            mx, Sxx, o_e_cached, o_sx_cached,
-            cx_reg=cx_reg, squeezing=squeezing, z2_symmetric=z2_symmetric,
-        )
-        k4 = _boson_tdvp_rhs_np(
-            w0_np, Om_np, G_np,
-            DR + h * k3[0], Gb + h * k3[1], Lam + h * k3[2],
-            mx, Sxx, o_e_cached, o_sx_cached,
-            cx_reg=cx_reg, squeezing=squeezing, z2_symmetric=z2_symmetric,
-        )
-        DR = DR + (h / 6.0) * (k1[0] + 2.0 * k2[0] + 2.0 * k3[0] + k4[0])
-        Gb = Gb + (h / 6.0) * (k1[1] + 2.0 * k2[1] + 2.0 * k3[1] + k4[1])
-        Lam = Lam + (h / 6.0) * (k1[2] + 2.0 * k2[2] + 2.0 * k3[2] + k4[2])
-        Gb = 0.5 * (Gb + Gb.T)
-
+        y = (DR, 0.5 * (Gb + Gb.T), Lam)
     if squeezing:
-        Gb = _retract_gamma_np(Gb)
-    return DR, Gb, Lam
+        y = (y[0], _retract_gamma_np(y[1]), y[2])
+    return y
 
 
 def make_product_spin_boson_state(
@@ -1289,10 +1024,8 @@ def make_product_spin_boson_state(
 
 
 def evolve_spin_boson_td_ngsmps(
-    system_or_omega_0: Any,
+    system: SpinBosonSystem,
     *,
-    Omega: Any = None,
-    g: Any = None,
     state0: SpinBosonNGSMPSState | None = None,
     initial_spin: str = "up",
     t_max: float = 0.4,
@@ -1321,10 +1054,8 @@ def evolve_spin_boson_td_ngsmps(
 
     Parameters
     ----------
-    system_or_omega_0 : duck-typed system or Array
-        System with `.omega_0`, `.Omega`, `.g` attributes, or `omega_0` array.
-    Omega, g : Array or None, optional
-        Required when passing raw `omega_0` instead of a system object.
+    system : SpinBosonSystem
+        Spin frequencies, mode matrix and couplings.
     state0 : SpinBosonNGSMPSState or None, optional
         Initial state (defaults to $|\uparrow, 0\rangle^{\otimes N}$ or $|\downarrow, 0\rangle^{\otimes N}$).
     initial_spin : {"up", "down"}, optional
@@ -1336,7 +1067,7 @@ def evolve_spin_boson_td_ngsmps(
     max_bond : int, optional
         Maximum spin MPS bond dimension $\chi$ (default `32`).
     boson_substeps : int, optional
-        Number of RK4 bosonic substeps per half-step (default `4`).
+        Number of `dynamics.rk4_step` bosonic substeps per half-step (default `4`).
     integrator : {"strang", "midpoint"}, optional
         - `"strang"` (default): symmetric $\mathrm{Bos}(\mathrm{d}t/2) \circ \mathrm{TDVP}_2(\mathrm{d}t) \circ \mathrm{Bos}(\mathrm{d}t/2)$.
         - `"midpoint"`: predictor-corrector midpoint spin step inside the symmetric Strang split.
@@ -1354,190 +1085,81 @@ def evolve_spin_boson_td_ngsmps(
     if stride < 1:
         raise ValueError(f"stride must be >= 1, got {stride}.")
 
-    w0_j, Om_j, G_j = _extract_spin_boson_params(system_or_omega_0, Omega=Omega, g=g)
-    w0_np = np.asarray(w0_j, dtype=np.float64)
-    Om_np = np.asarray(Om_j, dtype=np.float64)
-    G_np = np.asarray(G_j, dtype=np.float64)
-    N_b, N = G_np.shape
-
+    arrays = _arrays(system)
+    N_b, N = arrays[2].shape
     if state0 is None:
-        st_cur = make_product_spin_boson_state(N, n_bosons=N_b, initial_spin=initial_spin)
+        state0 = make_product_spin_boson_state(N, n_bosons=N_b, initial_spin=initial_spin)
         use_z2 = True if z2_symmetric is None else bool(z2_symmetric)
     else:
-        st_cur = state0
         use_z2 = False if z2_symmetric is None else bool(z2_symmetric)
+    options = (boson_substeps, cx_reg, squeezing, use_z2)
+    tdvp = dict(max_bond=int(max_bond), cutoff=float(tdvp_cutoff), krylov_m=int(tdvp_krylov_m))
 
-    mps = st_cur.spin_mps.copy()
-    DR = np.asarray(st_cur.Delta_R, dtype=np.float64).reshape(2 * N_b).copy()
-    Gb = np.asarray(st_cur.Gamma_b, dtype=np.float64).reshape(2 * N_b, 2 * N_b).copy()
-    Lam = np.vstack([
-        np.asarray(st_cur.lam_x, dtype=np.float64).reshape(N_b, N),
-        np.asarray(st_cur.lam_p, dtype=np.float64).reshape(N_b, N),
-    ])
+    def pack(m_cur: Any, y: tuple[np.ndarray, ...], energy: float) -> SpinBosonNGSMPSState:
+        DR, Gb, Lam = (jnp.asarray(a, dtype=jnp.float64) for a in y)
+        return SpinBosonNGSMPSState(m_cur, DR, Gb, Lam[:N_b], Lam[N_b:], energy)
 
-    dt = float(t_max) / int(n_steps)
-    times_list: list[float] = []
-    sz_list: list[np.ndarray] = []
-    sx_list: list[np.ndarray] = []
-    nloc_list: list[np.ndarray] = []
-    ncol_list: list[np.ndarray] = []
-    e_list: list[float] = []
-    ent_list: list[float] = []
-    bond_list: list[int] = []
-    pur_list: list[float] = []
-
-    def _pack_state(m_cur: Any, dr_c: np.ndarray, gb_c: np.ndarray, lam_c: np.ndarray, e_val: float) -> SpinBosonNGSMPSState:
-        return SpinBosonNGSMPSState(
-            spin_mps=m_cur,
-            Delta_R=jnp.asarray(dr_c, dtype=jnp.float64),
-            Gamma_b=jnp.asarray(gb_c, dtype=jnp.float64),
-            lam_x=jnp.asarray(lam_c[:N_b], dtype=jnp.float64),
-            lam_p=jnp.asarray(lam_c[N_b:], dtype=jnp.float64),
-            energy=e_val,
+    def rotating_mpo(T: MPSTransfer, mx: np.ndarray, Sxx: np.ndarray, y: tuple[np.ndarray, ...]) -> Any:
+        """Moving-frame spin MPO at the boson state `y`, with the polaron velocity at spin state `T`."""
+        lx, lp = y[2][:N_b], y[2][N_b:]
+        spin = (mx, Sxx, *_dressed_lowering(T, lx.T @ lp - lp.T @ lx))
+        dLam = _boson_rhs(y, arrays, spin, cx_reg, squeezing, use_z2)[2]
+        return pullback_spin_hamiltonian_mpo(
+            system, *y[:2], lx, lp, dlam_x=dLam[:N_b], dlam_p=dLam[N_b:],
+            mpo_cutoff=mpo_cutoff, max_bond=mpo_max_bond,
         )
 
-    def _record(t_val: float, m_cur: Any, dr_c: np.ndarray, gb_c: np.ndarray, lam_c: np.ndarray) -> float:
-        st = _pack_state(m_cur, dr_c, gb_c, lam_c, 0.0)
-        obs = spin_boson_observables(st, w0_j, Omega=Om_j, g=G_j)
+    records: list[tuple[Any, ...]] = []
+
+    def record(t_val: float, m_cur: Any, y: tuple[np.ndarray, ...]) -> float:
+        obs = spin_boson_observables(pack(m_cur, y, 0.0), system)
         with jax.enable_x64():
-            pdef = float(_purity_defect_jit(jnp.asarray(gb_c, dtype=jnp.float64)))
-        times_list.append(t_val)
-        sz_list.append(np.asarray(obs.sigma_z, dtype=np.float64))
-        sx_list.append(np.asarray(obs.sigma_x, dtype=np.float64))
-        nloc_list.append(np.asarray(obs.n_local, dtype=np.float64))
-        ncol_list.append(np.asarray(obs.n_collective, dtype=np.float64))
-        e_list.append(float(obs.energy))
-        ent_list.append(float(obs.entanglement_spin_bits))
-        bond_list.append(int(m_cur.max_bond()) if N > 1 else 1)
-        pur_list.append(pdef)
+            pdef = float(_purity_defect_jit(jnp.asarray(y[1], dtype=jnp.float64)))
+        bond = int(m_cur.max_bond()) if N > 1 else 1
+        records.append(
+            (t_val, obs.sigma_z, obs.sigma_x, obs.n_local, obs.n_collective, obs.energy,
+             obs.entanglement_spin_bits, bond, pdef)
+        )
         return float(obs.energy)
 
-    last_e = _record(0.0, mps, DR, Gb, Lam)
-
-    # Precompute spin moments at start of step (reused across consecutive steps!)
-    mx_cur = np.real(np.asarray(mps_expect_local(mps, _SX_REAL))).astype(np.float64)
-    Sxx_cur = np.real(
-        np.asarray(
-            mps_expect_two_site(mps, _SX_REAL, _SX_REAL, diag_op=np.ones(2, dtype=np.float64))
-        )
-    ).astype(np.float64)
-    Sxx_cur = 0.5 * (Sxx_cur + Sxx_cur.T)
-    np.fill_diagonal(Sxx_cur, 1.0)
-
-    for step in range(int(n_steps)):
-        # 1. Boson + Polaron half-step dt/2
-        DR_mid, Gb_mid, Lam_mid = _advance_boson_rk4(
-            w0_np, Om_np, G_np, mps, DR, Gb, Lam, 0.5 * dt,
-            mx=mx_cur, Sxx=Sxx_cur, n_sub=boson_substeps,
-            cx_reg=cx_reg, squeezing=squeezing, z2_symmetric=use_z2,
-        )
-
-        # 2. Spin MPS step dt under moving-frame H_rot(bos_mid, dLam_mid)
-        lx_m, lp_m = Lam_mid[:N_b], Lam_mid[N_b:]
-        om_m = lx_m.T @ lp_m - lp_m.T @ lx_m
-        _, _, o_e_m, o_sx_m = _mps_spin_moments_and_phase_corrs(mps, om_m, need_Y=True)
-        assert o_sx_m is not None
-        _, _, dLam_m = _boson_tdvp_rhs_np(
-            w0_np, Om_np, G_np, DR_mid, Gb_mid, Lam_mid, mx_cur, Sxx_cur, o_e_m, o_sx_m,
-            cx_reg=cx_reg, squeezing=squeezing, z2_symmetric=use_z2,
-        )
-        H_rot_m = pullback_spin_hamiltonian_mpo(
-            w0_j,
-            jnp.asarray(DR_mid),
-            jnp.asarray(Gb_mid),
-            jnp.asarray(lx_m),
-            jnp.asarray(lp_m),
-            Omega=Om_j,
-            g=G_j,
-            dlam_x=jnp.asarray(dLam_m[:N_b]),
-            dlam_p=jnp.asarray(dLam_m[N_b:]),
-            mpo_cutoff=mpo_cutoff,
-            max_bond=mpo_max_bond,
-        )
-
-        if integrator == "midpoint":
-            mps_half = tdvp2_step(
-                mps,
-                H_rot_m,
-                0.5 * dt,
-                max_bond=int(max_bond),
-                cutoff=float(tdvp_cutoff),
-                krylov_m=int(tdvp_krylov_m),
-                imag_time=False,
-            )
-            mx_h, Sxx_h, o_e_h, o_sx_h = _mps_spin_moments_and_phase_corrs(
-                mps_half, om_m, need_Y=True
-            )
-            assert o_sx_h is not None
-            _, _, dLam_h = _boson_tdvp_rhs_np(
-                w0_np, Om_np, G_np, DR_mid, Gb_mid, Lam_mid, mx_h, Sxx_h, o_e_h, o_sx_h,
-                cx_reg=cx_reg, squeezing=squeezing, z2_symmetric=use_z2,
-            )
-            H_rot_use = pullback_spin_hamiltonian_mpo(
-                w0_j,
-                jnp.asarray(DR_mid),
-                jnp.asarray(Gb_mid),
-                jnp.asarray(lx_m),
-                jnp.asarray(lp_m),
-                Omega=Om_j,
-                g=G_j,
-                dlam_x=jnp.asarray(dLam_h[:N_b]),
-                dlam_p=jnp.asarray(dLam_h[N_b:]),
-                mpo_cutoff=mpo_cutoff,
-                max_bond=mpo_max_bond,
-            )
-            mps = tdvp2_step(
-                mps,
-                H_rot_use,
-                dt,
-                max_bond=int(max_bond),
-                cutoff=float(tdvp_cutoff),
-                krylov_m=int(tdvp_krylov_m),
-                imag_time=False,
-            )
-        else:
-            mps = tdvp2_step(
-                mps,
-                H_rot_m,
-                dt,
-                max_bond=int(max_bond),
-                cutoff=float(tdvp_cutoff),
-                krylov_m=int(tdvp_krylov_m),
-                imag_time=False,
-            )
-
-        # Update spin moments for second boson half-step & next step
-        mx_cur = np.real(np.asarray(mps_expect_local(mps, _SX_REAL))).astype(np.float64)
-        Sxx_cur = np.real(
-            np.asarray(
-                mps_expect_two_site(mps, _SX_REAL, _SX_REAL, diag_op=np.ones(2, dtype=np.float64))
-            )
-        ).astype(np.float64)
-        Sxx_cur = 0.5 * (Sxx_cur + Sxx_cur.T)
-        np.fill_diagonal(Sxx_cur, 1.0)
-
-        # 3. Boson + Polaron second half-step dt/2
-        DR, Gb, Lam = _advance_boson_rk4(
-            w0_np, Om_np, G_np, mps, DR_mid, Gb_mid, Lam_mid, 0.5 * dt,
-            mx=mx_cur, Sxx=Sxx_cur, n_sub=boson_substeps,
-            cx_reg=cx_reg, squeezing=squeezing, z2_symmetric=use_z2,
-        )
-
-        if ((step + 1) % int(stride) == 0) or (step + 1 == int(n_steps)):
-            last_e = _record((step + 1) * dt, mps, DR, Gb, Lam)
-
-    return SpinBosonTDResult(
-        times=jnp.asarray(times_list, dtype=jnp.float64),
-        state_final=_pack_state(mps, DR, Gb, Lam, last_e),
-        sigma_z=jnp.asarray(np.stack(sz_list, axis=0), dtype=jnp.float64),
-        sigma_x=jnp.asarray(np.stack(sx_list, axis=0), dtype=jnp.float64),
-        n_local=jnp.asarray(np.stack(nloc_list, axis=0), dtype=jnp.float64),
-        n_collective=jnp.asarray(np.stack(ncol_list, axis=0), dtype=jnp.float64),
-        energy=jnp.asarray(e_list, dtype=jnp.float64),
-        spin_entropy_bits=jnp.asarray(ent_list, dtype=jnp.float64),
-        max_bond=jnp.asarray(bond_list, dtype=jnp.int32),
-        purity_defect=jnp.asarray(pur_list, dtype=jnp.float64),
+    mps = state0.spin_mps.copy()
+    y = (
+        np.asarray(state0.Delta_R, dtype=np.float64).reshape(2 * N_b),
+        np.asarray(state0.Gamma_b, dtype=np.float64).reshape(2 * N_b, 2 * N_b),
+        np.vstack([np.asarray(state0.lam_x, dtype=np.float64), np.asarray(state0.lam_p, dtype=np.float64)]),
     )
+    last_e = record(0.0, mps, y)
+    # Spin moments of the current MPS, shared by the second half of a step and the next step.
+    T, mx, Sxx = _x_moments(mps)
+    dt = float(t_max) / int(n_steps)
+    for step in range(int(n_steps)):
+        # Strang: bosons dt/2, spins dt in the moving frame at the midpoint bosons, bosons dt/2.
+        y_mid = _advance_bosons(arrays, T, y, 0.5 * dt, mx, Sxx, *options)
+        H_rot = rotating_mpo(T, mx, Sxx, y_mid)
+        if integrator == "midpoint":
+            # Predict the spin state at dt/2 for the polaron velocity of the moving frame.
+            half = _x_moments(tdvp2_step(mps, H_rot, 0.5 * dt, imag_time=False, **tdvp))
+            H_rot = rotating_mpo(*half, y_mid)
+        mps = tdvp2_step(mps, H_rot, dt, imag_time=False, **tdvp)
+        T, mx, Sxx = _x_moments(mps)
+        y = _advance_bosons(arrays, T, y_mid, 0.5 * dt, mx, Sxx, *options)
+        if (step + 1) % int(stride) == 0 or step + 1 == int(n_steps):
+            last_e = record((step + 1) * dt, mps, y)
+
+    t, sz, sx, nloc, ncol, e, ent, bond, pur = zip(*records, strict=True)
+    with jax.enable_x64():
+        return SpinBosonTDResult(
+            times=jnp.asarray(t, dtype=jnp.float64),
+            state_final=pack(mps, y, last_e),
+            sigma_z=jnp.stack(sz),
+            sigma_x=jnp.stack(sx),
+            n_local=jnp.stack(nloc),
+            n_collective=jnp.stack(ncol),
+            energy=jnp.asarray(e, dtype=jnp.float64),
+            spin_entropy_bits=jnp.asarray(ent, dtype=jnp.float64),
+            max_bond=jnp.asarray(bond, dtype=jnp.int32),
+            purity_defect=jnp.asarray(pur, dtype=jnp.float64),
+        )
 
 
 __all__ = [

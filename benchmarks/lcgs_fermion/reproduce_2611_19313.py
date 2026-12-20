@@ -65,7 +65,8 @@ from gaussianx.models.tv_beyond_mf import (
     tv_subsystem_entropy,
     tv_variance_pure,
 )
-from gaussianx.experiment import Config, read_arrays, runs, sweep, write_arrays
+from gaussianx.experiment import Config, read_arrays, read_rows, runs, sweep, write_arrays
+from gaussianx.observable import spectra
 from gaussianx.plotting import savefig, style
 from gaussianx.vqs import SlaterKet
 
@@ -297,8 +298,13 @@ T_MC = {
           np.array([0.65, 0.78, 0.88, 0.94, 0.97, 1.00, 1.08, 1.20, 1.35])),
 }
 IGA_RHAT_MAX = 1.05
-# The paper's iGasampling T_c/J from the L = 16, 18 crossings (Figs. 6 and 14), drawn when our data resolve none.
-PAPER_TC = {"V1": 0.36, "V2": 0.955}
+# The paper's T_c/J from its text and figure legends: sampling and mean-field crossings and the QMC references it draws.
+PUBLISHED_TC = read_rows(DATA_DIR / "published_tc.csv", types={"V_over_J": float, "Tc_over_J": float})
+
+
+def published_tc(method: str, tag: str, observable: str = "combined") -> list[float]:
+    """The paper's T_c/J values for `method` at the interaction of `tag` ("V1" or "V2")."""
+    return [r["Tc_over_J"] for r in PUBLISHED_TC if (r["method"], r["V_over_J"], r["observable"]) == (method, float(tag[1:]), observable)]
 # Up to L = 12 a shard is 8 chains on one CPU core; from L = 14 it is 64 chains batched on one GPU.
 IGA_CHAINS = {L: 8 if L <= 12 else 64 for L in range(4, 20, 2)}
 IGA_SHARDS = {L: (8, 2) if L <= 12 else (1, 1) for L in range(4, 20, 2)}
@@ -702,6 +708,35 @@ def compute_krylov_figs(ed: Spectrum, force: bool = False, cluster: bool = False
     return out
 
 
+# Mean-field U4 and L^{2} M2 crossings of the two largest sides on a 0.001 grid around both transitions. The
+# iteration cap is raised so that every point reaches the solver tolerance; residual and iteration count are stored.
+MF_CROSS_SIDES = (16, 18)
+MF_CROSS_GRID = {"V1": np.round(np.arange(0.640, 0.7005, 0.001), 3), "V2": np.round(np.arange(1.700, 1.8005, 0.001), 3)}
+MF_CROSS_MAX_ITER = 1_000_000
+MF_TOL = 1e-12
+
+
+def compute_mf_crossing_grid(force: bool = False) -> dict:
+    """Thermal mean field at `MF_CROSS_SIDES` on `MF_CROSS_GRID`, saved with residuals and iteration counts."""
+    path = DATA_DIR / "mf_crossing_grid.nc"
+    if not force and path.exists():
+        return read_arrays(path, as_dict=True)
+    data = {"L": np.asarray(MF_CROSS_SIDES)}
+    for tag, T in MF_CROSS_GRID.items():
+        runs = [[thermal_mf_tv(TVLatticeSpec(L, L, J=1.0, V=float(tag[1:])), 1.0 / float(t), max_iter=MF_CROSS_MAX_ITER, tol=MF_TOL)
+                 for t in T] for L in MF_CROSS_SIDES]
+        data[f"T_{tag}"] = T
+        for key in ("M2", "U4", "residual", "n_iter"):
+            data[f"{key}_{tag}"] = np.array([[r[key] for r in row] for row in runs])
+        data[f"converged_{tag}"] = data[f"residual_{tag}"] <= MF_TOL
+    dims = {"L": ("L",)}
+    for tag in MF_CROSS_GRID:
+        dims |= {f"T_{tag}": (f"T_{tag}",)} | {f"{key}_{tag}": ("L", f"T_{tag}") for key in ("M2", "U4", "residual", "n_iter", "converged")}
+    data |= {"max_iter": MF_CROSS_MAX_ITER, "tol": MF_TOL}
+    write_arrays(path, data, dims)
+    return data
+
+
 def compute_canonical_figs(ed: Spectrum, force: bool = False, cluster: bool = False):
     """Compute thermal MF, iGasampling, and rGasampling data for Figs. 5, 6, 7, 11, 12, 13, 14."""
     c_path = DATA_DIR / "canonical_figs5_6_7_11_12_13_14.nc"
@@ -802,48 +837,49 @@ def compute_canonical_figs(ed: Spectrum, force: bool = False, cluster: bool = Fa
     return out
 
 
-def _crossing(T: np.ndarray, ya: np.ndarray, yb: np.ndarray, ea=None, eb=None, n_boot: int = 4000) -> tuple[float, float]:
-    """Temperature where two curves cross, linear between the bracketing grid points, and its bootstrap error.
+def _crossing(T: np.ndarray, ya: np.ndarray, yb: np.ndarray, ea=None, eb=None, n_boot: int = 4000) -> dict | None:
+    """Temperature where the curve `yb` of the larger side falls below the curve `ya`, with its bootstrap error.
 
-    The bracket is the sign change of `yb - ya` with the largest jump. Bootstrap draws perturb both curves
-    by their standard errors and keep the bracket; the error is half the 16-84 percentile range of the draws.
+    In the paper's Figs. 6, 11, 13 and 14 the curve of the larger side lies above the other below T_c and under it
+    above T_c, so the crossing is the first downward zero of `yb - ya`. Bootstrap draws perturb both curves at every temperature by their
+    standard errors and apply the same rule; the error is half the 16-84 percentile range of the draws that cross,
+    and `found` is the fraction of draws that cross at all. None if the curves do not cross this way.
     """
     d = yb - ya
-    i = np.flatnonzero(np.sign(d[:-1]) != np.sign(d[1:]))
-    if i.size == 0:
-        return float("nan"), float("nan")
-    i = int(i[np.argmax(np.abs(d[i + 1] - d[i]))])
-    tc = lambda d0, d1: T[i] - d0 * (T[i + 1] - T[i]) / (d1 - d0)
+    tc = spectra.first_downward_zero(T, d)
+    if np.isnan(tc):
+        return None
     if ea is None:
-        return float(tc(d[i], d[i + 1])), 0.0
-    rng = np.random.default_rng(0)
-    e = np.hypot(ea, eb)[[i, i + 1]]
-    draws = d[[i, i + 1]] + e * rng.standard_normal((n_boot, 2))
-    lo, hi = np.percentile(tc(draws[:, 0], draws[:, 1]), [16, 84])
-    return float(tc(d[i], d[i + 1])), float(0.5 * (hi - lo))
+        return {"Tc": round(tc, 4)}
+    draws = d + np.hypot(ea, eb) * np.random.default_rng(0).standard_normal((n_boot, d.size))
+    tcs = np.array([spectra.first_downward_zero(T, row) for row in draws])
+    lo, hi = np.nanpercentile(tcs, [16, 84])
+    return {"Tc": round(tc, 4), "err": round(0.5 * (hi - lo), 4), "found": round(float(np.isfinite(tcs).mean()), 3)}
 
 
-def compute_crossings(cn: dict, converged: bool) -> dict:
+def compute_crossings(cn: dict, mf: dict, converged: bool) -> dict:
     """Crossings of L^{2 beta/nu} M2 and U4 between the two largest sides (Figs. 6, 11, 13, 14), saved as JSON.
 
-    `converged` records whether the sampling data passed the equilibration check (only the pooled cluster shards do).
+    Mean field uses the fine grid `mf` (`compute_mf_crossing_grid`), whose step is the stated resolution; sampling
+    uses the critical window of `cn`. `converged` records whether the sampling data passed the equilibration check
+    (only the pooled cluster shards do).
     """
     out = {}
     L_mc = [int(x) for x in cn["L_mc_list"]]
     for tag in ("V1", "V2"):
-        out[tag] = {}
-        for mode, (La, Lb), power in (("mean_field", (16, 18), 2.0), ("sampling", tuple(L_mc[-2:]), 0.25)):
-            key = "mf" if mode == "mean_field" else "mc"
-            T = cn[f"T_{key}_crit_{tag}"]
-            entry = {"L": [La, Lb]}
-            for obs, scale in (("scaled_M2", lambda L: L**power), ("U4", lambda L: 1.0)):
-                name = "M2" if obs == "scaled_M2" else "U4"
-                y = [scale(L) * cn[f"{key}_{name}_crit_{tag}_L{L}"] for L in (La, Lb)]
-                errs = [scale(L) * cn[f"mc_{name}e_crit_{tag}_L{L}"] for L in (La, Lb)] if key == "mc" else [None, None]
-                tc, err = _crossing(T, *y, *errs)
-                entry[obs] = None if np.isnan(tc) else {"Tc": round(tc, 4), "err": round(err, 4)}
-            out[tag][mode] = entry
-        out[tag]["sampling"]["converged"] = converged
+        T_mf = mf[f"T_{tag}"]
+        if not np.all(mf[f"converged_{tag}"]):
+            raise RuntimeError(f"Mean-field grid {tag} has points above the solver tolerance; raise MF_CROSS_MAX_ITER.")
+        mean_field = {"L": list(MF_CROSS_SIDES), "resolution": round(float(np.max(np.diff(T_mf))), 4)}
+        for obs, name, scale in (("scaled_M2", "M2", lambda L: L**2.0), ("U4", "U4", lambda L: 1.0)):
+            mean_field[obs] = _crossing(T_mf, *(scale(L) * mf[f"{name}_{tag}"][i] for i, L in enumerate(MF_CROSS_SIDES)))
+        La, Lb = L_mc[-2:]
+        sampling = {"L": [La, Lb]}
+        for obs, name, scale in (("scaled_M2", "M2", lambda L: L**0.25), ("U4", "U4", lambda L: 1.0)):
+            y = [scale(L) * cn[f"mc_{name}_crit_{tag}_L{L}"] for L in (La, Lb)]
+            errs = [scale(L) * cn[f"mc_{name}e_crit_{tag}_L{L}"] for L in (La, Lb)]
+            sampling[obs] = _crossing(cn[f"T_mc_crit_{tag}"], *y, *errs)
+        out[tag] = {"mean_field": mean_field, "sampling": sampling | {"converged": converged}}
     (DATA_DIR / "crossings.json").write_text(json.dumps(out, indent=2) + "\n")
     return out
 
@@ -1056,10 +1092,11 @@ def plot_all_figures(ed: Spectrum, mv: dict, kr: dict, cn: dict):
         if c["converged"] and len(est) == 2 and abs(est[0]["Tc"] - est[1]["Tc"]) < 2 * np.hypot(est[0]["err"], est[1]["err"]):
             t = 0.5 * (est[0]["Tc"] + est[1]["Tc"])
             return t, rf"ours ($L={c['L'][0]},{c['L'][1]}$): $T_c/J={t:.3f}$"
-        return PAPER_TC[tag], rf"paper ($L=16,18$): $T_c/J={PAPER_TC[tag]:.3f}$"
+        (t,) = published_tc("sampling", tag)
+        return t, rf"paper: $T_c/J \approx {t:.2f}$"
 
-    _plot_mf_vs_mc("V1", [0.42], tc_mf("V1"), *tc_sampling("V1"), (0.18, 1.28), (-0.004, 0.128), "fig_2611_5_igasampling_v1.pdf")
-    _plot_mf_vs_mc("V2", [1.05, 1.11], tc_mf("V2"), *tc_sampling("V2"), (0.48, 2.06), (-0.005, 0.20), "fig_2611_12_igasampling_v2.pdf")
+    _plot_mf_vs_mc("V1", published_tc("qmc", "V1", "reference"), tc_mf("V1"), *tc_sampling("V1"), (0.18, 1.28), (-0.004, 0.128), "fig_2611_5_igasampling_v1.pdf")
+    _plot_mf_vs_mc("V2", published_tc("qmc", "V2", "reference"), tc_mf("V2"), *tc_sampling("V2"), (0.48, 2.06), (-0.005, 0.20), "fig_2611_12_igasampling_v2.pdf")
 
     # --- Helper for Figs. 6, 11, 13, 14 (Crossings & scaling collapse) ---
     def _plot_crossing(
@@ -1191,6 +1228,7 @@ def main():
     parser.add_argument("--iga-point", nargs=3, type=float, action="append", metavar=("V", "L", "T"), help="Restrict --iga-shard to these points (repeatable).")
     parser.add_argument("--iga-summary", action="store_true", help="Save the equilibration check of the stored iGasampling shards.")
     parser.add_argument("--krylov-only", action="store_true", help="Recompute only the Krylov figures (3, 4, 8-10) and skip plotting.")
+    parser.add_argument("--mf-crossings", action="store_true", help="Recompute the fine mean-field crossing grid and crossings.json from the stored sampling data, then stop.")
     parser.add_argument("--refresh-krylov-rga", action="store_true", help="Recompute only Krylov figs and Fig. 7 rGasampling while preserving cached iGasampling.")
     args = parser.parse_args()
 
@@ -1206,6 +1244,11 @@ def main():
             return
         if args.iga_summary:
             print(json.dumps(igasampling_equilibration(), indent=2))
+            return
+        if args.mf_crossings:
+            cn = read_arrays(DATA_DIR / "canonical_figs5_6_7_11_12_13_14.nc", as_dict=True)
+            converged = json.loads((DATA_DIR / "crossings.json").read_text())["V1"]["sampling"]["converged"]
+            print(json.dumps(compute_crossings(cn, compute_mf_crossing_grid(force=True), converged), indent=2))
             return
         if args.krylov_only:
             compute_krylov_figs(exact_spectrum(TVLatticeSpec(4, 4, J=1.0, V=1.0)), force=True, cluster=args.cluster)
@@ -1240,7 +1283,7 @@ def main():
             ed, mv = compute_ed_and_minvar(force=args.force)
             kr = compute_krylov_figs(ed, force=args.force, cluster=args.cluster)
             cn = compute_canonical_figs(ed, force=args.force, cluster=args.cluster)
-            compute_crossings(cn, converged=args.cluster)
+            compute_crossings(cn, compute_mf_crossing_grid(force=args.force), converged=args.cluster)
         plot_all_figures(ed, mv, kr, cn)
 
 

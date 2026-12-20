@@ -542,8 +542,10 @@ def verify_alpha_metric_independence(
     the interacting Hubbard chain with spin-flip jumps is projected onto $\mathrm{span}\{T_a\}$
     with the metric
 
-    $$\langle A, B\rangle_\alpha = \tfrac{1}{2}\,\mathrm{tr}\!\left[A^\dagger \rho^{-\alpha} B \rho^{\alpha-1}
-    + A^\dagger \rho^{\alpha-1} B \rho^{-\alpha}\right],$$
+    $$
+    \langle A, B\rangle_\alpha = \tfrac{1}{2}\,\mathrm{tr}\!\left[A^\dagger \rho^{-\alpha} B \rho^{\alpha-1}
+    + A^\dagger \rho^{\alpha-1} B \rho^{-\alpha}\right],
+    $$
 
     and the covariance derivative of the projection, $\mathrm{tr}[Q_k \sum_a v_a T_a]$, is compared
     with the Gaussification value $\mathrm{tr}[Q_k \dot\rho]$. The theorem states that the two
@@ -552,15 +554,22 @@ def verify_alpha_metric_independence(
     exponent (``non_gaussian != 0``) leaves the Gaussian manifold and gives an $\alpha$-dependent
     residual.
 
-    Args:
-        L: Number of sites; the Fock space has dimension $4^L$.
-        alphas: Metric parameters $\alpha \in [0, 1/2]$.
-        seed: Seed of the random quadratic exponent $K_0$.
-        non_gaussian: Strength of the on-site quartic term
-            $\sum_x n_{x\uparrow} n_{x\downarrow}$ added to the exponent. Zero tests the theorem;
-            a nonzero value is a control outside its premise.
+    Parameters
+    ----------
+    L : int
+        Number of sites. The Fock space has dimension $4^L$.
+    alphas : tuple[float, ...]
+        Metric parameters $\alpha \in [0, 1/2]$.
+    seed : int
+        Seed of the random quadratic exponent $K_0$.
+    non_gaussian : float
+        Strength of the on-site quartic term
+        $\sum_x n_{x\uparrow} n_{x\downarrow}$ added to the exponent. Zero tests the theorem.
+        A nonzero value is a control outside its premise.
 
-    Returns:
+    Returns
+    -------
+    dict[float, float]
         For each $\alpha$, $\max_k |\mathrm{tr}[Q_k P_\alpha \dot\rho] - \mathrm{tr}[Q_k \dot\rho]|$.
     """
     m_modes = 2 * L

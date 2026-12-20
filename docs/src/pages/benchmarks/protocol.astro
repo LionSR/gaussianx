@@ -1,0 +1,223 @@
+---
+import Page from "../../components/Page.astro";
+import Tags from "../../components/Tags.astro";
+import { config, repo, required } from "../../lib/files.ts";
+import { registry, tags, visible } from "../../lib/catalog.ts";
+import { pages } from "../../lib/site.ts";
+import { protocol } from "../../lib/tasks.ts";
+import { markup, slug, destination } from "../../lib/markup.ts";
+const p = config<{
+  title: string;
+  intro: string;
+  philosophy: { title: string; principles: { title: string; body: string }[] };
+  example: string;
+  proposal: string;
+  when_different: string;
+  review: string;
+  audit: { intro: string; checklist: string[]; record: string };
+  scoring: string;
+  scales: string[];
+  examples: { label: string; link: string }[];
+  legend: string[];
+  run: string;
+}>("protocol");
+const src = "docs/benchmarks/protocol.md";
+const md = (s: string, inline = false) => markup(s, src, inline);
+const headings = [
+  p.philosophy.title,
+  "What to report",
+  "Propose a task",
+  "When results differ",
+  "Review a result",
+  "Independent audit",
+  "Scoring criteria",
+  "Benchmark tags",
+].map((text) => ({ text, slug: slug(text), depth: 2 }));
+const scales = p.scales.map((key) => registry.groups[key]);
+const levels = scales.map((s) => Object.keys(s.tags));
+const examples = p.examples.map((example) => {
+  const [path, id] = example.link.split("#");
+  const page = required(
+    Object.values(pages).find((p) => p.path === path),
+    path,
+  );
+  const note = required(
+    page.notes.find((n) => n.id === id),
+    id,
+  );
+  return { ...example, codes: visible(page.codes(note), "scores") };
+});
+const audit = `Audit one reproduction in ${repo}. Ask which record under docs/benchmarks/ to audit. If you wrote its code or text, stop and tell me.
+
+Start from the cited paper version, the repository and the saved data. Read the record, the scripts and the figures. Give a yes, no or cannot tell for each question.
+
+${p.audit.checklist.map((q, i) => `${i + 1}. ${q}`).join("\n")}
+
+For each no, cite the file and line, the claim, what the evidence shows and the smallest correction. For each cannot tell, name what is missing.
+
+Change nothing in the repository. Write test output to a temporary directory. Rerun a point that takes under a minute and ask before a longer run.
+
+End with the audited commit and the output of npm --prefix docs run audit -- docs/benchmarks/TOPIC/RECORD.yml. Fill in the auditor, report and verdict. Use passed if every answer is yes, otherwise findings.`;
+---
+
+<Page title={p.title} headings={headings}>
+  <Fragment set:html={md(p.intro)} />
+  <h2 id={headings[0].slug}>{p.philosophy.title}</h2>
+  <ul>
+    {p.philosophy.principles.map((point) => (
+      <li>
+        <strong>{point.title}.</strong> <Fragment set:html={md(point.body, true)} />
+      </li>
+    ))}
+  </ul>
+  <h2 id="what-to-report">What to report</h2>
+  <p>
+    Choose <strong>Report a finding on GitHub</strong> on a <a href="../queue/">task</a>. The issue
+    form identifies the paper and the claim. If a discussion exists, add your evidence there.
+  </p>
+  <p>
+    To contribute a record, choose <strong>Prepare a pull request</strong>. Describe one comparison
+    and its limits, link the evidence and credit anyone who wants to be named. Review the file, copy
+    it into GitHub and open a pull request.
+  </p>
+  <p>
+    Each task also offers a prompt under <strong>Use a coding assistant</strong>. Review the
+    evidence and any proposed changes before submitting.
+  </p>
+  <p>
+    <a href={repo + "/tree/main/benchmarks/contributions"}>File format and example</a> ·{" "}
+    <a href={repo + "/issues/new?template=reproduction.yml"}>Discuss a discrepancy</a>
+  </p>
+  <span id="what-counts-as-evidence"></span>
+  <h3 id="evidence-requirements">Evidence requirements</h3>
+  <ul>
+    {Object.entries(protocol.needs).map(([k, need]) => (
+      <li>
+        <Tags codes={[k]} /> {need.evidence}
+      </li>
+    ))}
+  </ul>
+  {Object.entries(protocol.fields).map(
+    ([k, hint]) =>
+      !["Claim", "Evidence"].includes(k) && (
+        <p>
+          <strong>{k}.</strong> {hint}
+        </p>
+      ),
+  )}
+  <details id="example">
+    <summary>Example · Check a Holstein peak without running code</summary>
+    <Fragment set:html={md(p.example)} />
+  </details>
+  <h2 id="propose-a-task">Propose a task</h2>
+  <p>
+    Name one figure or table, the target settings and what a contributor should compare. Use the{" "}
+    <a href={repo + "/blob/main/docs/CONTRIBUTING.md#update-the-queue-and-criteria"}>
+      YAML example
+    </a>{" "}
+    or the prompt below. Submit a pull request. An issue is optional.
+  </p>
+  <details id="proposal-prompt">
+    <summary>Copy a prompt for proposing a task</summary>
+    <pre><code>{p.proposal}</code></pre>
+  </details>
+  <h2 id="when-results-differ">When results differ</h2>
+  <Fragment set:html={md(p.when_different)} />
+  <h2 id="review-a-result">Review a result</h2>
+  <Fragment set:html={md(p.review)} />
+  <table>
+    <thead>
+      <tr>
+        <th>Outcome</th>
+        <th>Evidence</th>
+      </tr>
+    </thead>
+    <tbody>
+      {Object.entries(protocol.outcomes).map(([k, rule]) => (
+        <tr>
+          <td>
+            <Tags codes={[k]} />
+          </td>
+          <td>{rule}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+  <h2 id="independent-audit">Independent audit</h2>
+  <Fragment set:html={md(p.audit.intro)} />
+  <ol>
+    {p.audit.checklist.map((q) => (
+      <li set:html={md(q, true)} />
+    ))}
+  </ol>
+  <Fragment set:html={md(p.audit.record)} />
+  <details id="audit-prompt">
+    <summary>Copy a prompt for an audit</summary>
+    <pre><code>{audit}</code></pre>
+  </details>
+  <h2 id="scoring-criteria">Scoring criteria</h2>
+  <Fragment set:html={md(p.scoring)} />
+  <table>
+    <thead>
+      <tr>
+        {scales.map((scale) => (
+          <th>{scale.title}</th>
+        ))}
+      </tr>
+    </thead>
+    <tbody>
+      {levels[0].map((_, i) => (
+        <tr>
+          {levels.map((scale) => (
+            <td>
+              <Tags codes={[scale[i]]} /> {tags[scale[i]].meaning}
+            </td>
+          ))}
+        </tr>
+      ))}
+    </tbody>
+  </table>
+  <ul>
+    {examples.map((e) => (
+      <li>
+        <Tags codes={e.codes} /> <a href={destination(e.link, src)}>{e.label}</a>
+      </li>
+    ))}
+  </ul>
+  <p>
+    <a href="../#findings">Browse findings</a> · <a href="../queue/">Reproduction queue</a> ·{" "}
+    <a href="../explore/">Filter results</a>
+  </p>
+  <h2 id="benchmark-tags">Benchmark tags</h2>
+  {p.legend.map((key) => {
+    const g = registry.groups[key];
+    return (
+      <details>
+        <summary>{g.title}</summary>
+        {g.intro && <Fragment set:html={md(g.intro)} />}
+        <table>
+          <thead>
+            <tr>
+              <th>Tag</th>
+              <th>Meaning</th>
+            </tr>
+          </thead>
+          <tbody>
+            {Object.entries(g.tags).map(([k, v]) => (
+              <tr>
+                <td>
+                  <Tags codes={[k]} />
+                </td>
+                <td>{v.meaning}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </details>
+    );
+  })}
+  <details>
+    <summary>Run the examples</summary>
+    <Fragment set:html={md(p.run)} />
+  </details>
+</Page>

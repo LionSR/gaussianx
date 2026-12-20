@@ -1,10 +1,11 @@
 title: Benchmarks
+featured: [charge-order, gauge, bose-polaron]
 
 intro: |-
-  [Explore comparisons and findings](explore.md), choose a system from the [gallery](../illustrations.md), [check the evidence by paper](#paper-coverage) or [help reproduce a figure](queue.md).
+  [Search comparisons](explore.md) · [Choose an experiment](experiments/index.md) · [Reproduce a figure](queue.md)
 
 notes: |-
-  The [reproduction protocol and scoring criteria](protocol.md) apply to individual results. **S** is severity and **C** is confidence in the observed difference. Both run from 1 (low) to 5 (high). {tag:open} questions can have any score or none. See the [reproduction queue](queue.md) for what to run or check next.
+  [Browse findings by paper or type of difference](explore.md?kind=note). The [reproduction protocol](protocol.md) explains how we rate severity (S) and confidence (C).
 
 running: |-
   Run the benchmark scripts from the repository root. See the [full comparison table](table.md) for commands, data and numerical limits.
@@ -13,6 +14,13 @@ running: |-
   uv pip install -e '.[benchmarks]'
   ```
 
+# Incoming links to earlier versions of the paper index.
+coverage_aliases:
+  - master-32-paper-coverage-rollup
+  - master-33-paper-coverage-rollup
+  - master-34-paper-coverage-rollup
+  - master-35-paper-coverage-rollup
+  - master-36-paper-coverage-rollup
 coverage: |-
   We count each paper once. A {tag:partial} comparison uses a different size, basis, sample or input, omits a result or reuses published reference data.
 
