@@ -77,14 +77,14 @@ def series(panel, curve):
     return "FGS", 10, 0.5
 
 
-def occupancy_markers(page, top, bottom):
-    """Centres of the red disks, green crosses, blue pluses and black squares."""
+def occupancy_markers(page, top, bottom, *, chain=False, left=77.084, right=170.073):
+    """Locate disks, crosses, pluses and squares using their path geometry."""
     for item in page.curves + page.lines + page.rects:
         x = (item["x0"] + item["x1"]) / 2
         y = (item["top"] + item["bottom"]) / 2
-        if not (76 < x < 171 and top < y < bottom):
+        if not (left - 0.1 < x < right + 0.1 and top < y < bottom):
             continue
-        i = (x - 77.084) / (170.073 - 77.084) * 12
+        i = (x - left) / (right - left) * 12
         if abs(i - round(i)) > 0.005:  # legend
             continue
         if (
@@ -111,6 +111,10 @@ def occupancy_markers(page, top, bottom):
             L = 10
         else:
             continue
+        if chain:
+            if L == 6:
+                continue
+            L = {4: 20, 8: 40, 10: 60}[L]
         yield L, round(i) - 12, y
 
 
@@ -171,6 +175,12 @@ def digitize(pdf):
                 key = series(panel, c)
                 for interaction, y in zip(u, ys, strict=True):
                     add(*key, interaction, y)
+            if panel in ("3a", "3b"):
+                right = 176.766 if panel == "3a" else 295.010
+                for L, u, y in occupancy_markers(
+                    page, top, bottom, chain=True, left=left, right=right
+                ):
+                    add("MPS", L, 0.25 if panel == "3a" else 0.5, u, y, 0.03)
             if panel in ("5a", "5b"):
                 for L, u, y in occupancy_markers(page, top, bottom):
                     add("QMC", L, 0.25 if panel == "5a" else 0.5, u, y, 0.03)
@@ -185,8 +195,8 @@ def digitize(pdf):
         26,
         39,
         39,
-        39,
-        39,
+        78,
+        78,
         26,
         26,
         52,

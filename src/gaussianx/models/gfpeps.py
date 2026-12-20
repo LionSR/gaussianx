@@ -42,6 +42,7 @@ from jax.tree_util import Partial
 import numpy as np
 
 from ..geometry.krylov import eigsh
+from ..geometry.phase import plaquette_chern_number
 from ..minimizers import LBFGS, ManifoldProblem, lbfgs
 from ..vqs.gaussian import FermionGaussian
 from ..vqs.gaussian_peps import (
@@ -340,20 +341,7 @@ def qwz_exact_observables(
     # Hall conductivity using gauge-invariant FHS plaquettes on the occupied band of d(k).sigma weighted by amp
     h_k, _ = qwz_chern_hamiltonian_k(kx, ky, e_S=e_S)
     _, vecs = jnp.linalg.eigh(h_k)
-    U = vecs[..., :, :1]
-    Ux = jnp.roll(U, -1, axis=0)
-    Uy = jnp.roll(U, -1, axis=1)
-    Uxy = jnp.roll(Ux, -1, axis=1)
-
-    def _lk(A: Array, B: Array) -> Array:
-        z = jnp.einsum("...ai,...aj->...ij", A.conj(), B)[..., 0, 0]
-        mag = jnp.abs(z)
-        return jnp.where(mag > 0.0, z / jnp.where(mag > 0.0, mag, 1.0), 1.0)
-
-    amp_plaq = 0.25 * (
-        amp + jnp.roll(amp, -1, axis=0) + jnp.roll(amp, -1, axis=1) + jnp.roll(jnp.roll(amp, -1, axis=0), -1, axis=1)
-    )
-    sigma_xy = -jnp.sum(amp_plaq * jnp.angle(_lk(U, Ux) * _lk(Ux, Uxy) * _lk(Uxy, Uy) * _lk(Uy, U))) / (2.0 * jnp.pi)
+    sigma_xy = plaquette_chern_number(vecs[..., :, :1], amp)
 
     return {
         "kx": kx,
@@ -1353,13 +1341,10 @@ def fock_project_gfpeps(
         ]
     )
     # Convert Kraus-Wahl interleaved -> NOTATION.md blocked Majorana (a1 = +c1, a2 = -c2) -> FermionGaussian!
-    g11 = Gamma_kw_tot[0::2, 0::2]
-    g12 = -Gamma_kw_tot[0::2, 1::2]
-    g21 = -Gamma_kw_tot[1::2, 0::2]
-    g22 = Gamma_kw_tot[1::2, 1::2]
-    Gamma_m = jnp.asarray(np.block([[g11, g12], [g21, g22]]), dtype=jnp.float64)
     from ..fock import FermionFock, state_vector
-    from ..gaussian.fermions import nambu_covariance
+    from ..gaussian.fermions import majorana_interleaved_to_blocked, nambu_covariance
+
+    Gamma_m = jnp.asarray(majorana_interleaved_to_blocked(Gamma_kw_tot), dtype=jnp.float64)
 
     fg_tot = FermionGaussian(nambu_covariance(Gamma_m))
     space = FermionFock(n_tot)

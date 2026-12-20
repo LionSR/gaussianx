@@ -33,6 +33,7 @@ from benchmark_data import (
     rows,
     sources,
     tag_config,
+    target_label,
     targets,
     visible_tags,
 )
@@ -132,7 +133,7 @@ class BenchmarkPagesTest(unittest.TestCase):
         text = (
             checklist(queue(pages))
             .split("## Open questions", 1)[1]
-            .split("## Reviewed results", 1)[0]
+            .split("\n## ", 1)[0]
         )
         self.assertEqual(len(questions), text.count('class="queue-task"'))
         for page in pages.values():
@@ -343,6 +344,11 @@ class CatalogueTest(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 check_page(page)
 
+    def test_extended_data_figure_labels(self):
+        self.assertEqual(target_label("2502-figed6(g,h)"), "Extended Data Fig. 6(g,h)")
+        self.assertEqual(target_label("figed12"), "Extended Data Fig. 12")
+        self.assertEqual(target_label("figs6"), "Fig. S6")
+
     def test_panels_match_individually_and_in_groups(self):
         page = self.pages["thermal-pairing"]
         for label in ("fig1", "fig1(a,b)", "fig1(a-b)", "fig1(a–b)"):
@@ -403,8 +409,16 @@ class CatalogueTest(unittest.TestCase):
         self.assertTrue(
             any(r["system"] == "gauge" and "-64.255949" in r["search"] for r in tables)
         )
-        self.assertTrue(
-            any(r["system"] == "binding" and not r["targets"] for r in tables)
+        # A standalone table can be indexed without a paper target.
+        standalone = {
+            (system, key)
+            for system, group in self.data["tables"].items()
+            for key, table in group.items()
+            if not targets(table)
+        }
+        self.assertTrue(standalone)
+        self.assertCountEqual(
+            standalone, [(r["system"], r["id"]) for r in tables if not r["targets"]]
         )
         page = deepcopy(self.pages["bose-hubbard"])
         [record] = [
@@ -733,6 +747,17 @@ class AuditTest(unittest.TestCase):
         (root / "gap.csv").write_text("N,gap\n8,0.13\n")
         self.assertEqual(state(), "changed")
 
+    def test_compressed_table_has_its_own_audit_digest(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        path = root / "data.csv.gz"
+        path.write_bytes(b"first")
+        record = {"result": "[Evidence](benchmarks/data.csv.gz)"}
+        digest = audit_digest(record, root)
+        (root / "data.csv").write_text("Different table")
+        self.assertEqual(audit_digest(record, root), digest)
+        path.write_bytes(b"second")
+        self.assertNotEqual(audit_digest(record, root), digest)
+
 
 class NewPaperTest(unittest.TestCase):
     """A paper arrives as one record. No list, sidebar entry or table names it."""
@@ -896,6 +921,32 @@ class QueueTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unknown measurement"):
             self.tasks()
 
+    def test_deferred_run_preserves_evidence_without_requesting_work(self):
+        self.run["deferred"] = "Revisit if a longer chain is needed."
+        self.run["result"] = {
+            **self.result,
+            "outcome": "partial",
+            "limits": "The chain has only 20 sites.",
+        }
+        data = build_queue({"chain": self.page}, self.spec, self.protocol)
+        task = data["tasks"]["chain-gap"]
+        self.assertEqual(task["status"], "deferred")
+        self.assertEqual(task["target"], self.run["target"])
+        self.assertIn("deferred", task["tags"])
+        self.assertIn("partial", task["tags"])
+        self.assertTrue({"run", "done"}.isdisjoint(task["tags"]))
+        html = checklist(data)
+        self.assertIn('id="task-chain-gap"', html)
+        self.assertIn(self.run["deferred"], html)
+        self.assertIn(self.result["evidence"], html)
+        self.assertNotIn('id="prompt-chain-gap"', html)
+        self.assertNotIn("chain-gap", checklist(data, site=False))
+        self.run["result"]["outcome"] = "matched"
+        with self.assertRaisesRegex(ValueError, "completed run"):
+            self.tasks()
+        del self.run["deferred"]
+        self.assertEqual(self.tasks()["chain-gap"]["status"], "done")
+
     def test_validate_instead_of_silently_dropping_an_entry(self):
         original = deepcopy(self.run)
         for key, value in (
@@ -914,6 +965,7 @@ class QueueTest(unittest.TestCase):
             ("issue", True),
             ("proposed_by", []),
             ("proposed_by", [{"name": "Pat", "github": "pat"}] * 2),
+            ("deferred", " "),
             ("done", True),
             ("status", "closed"),
             ("compare", ""),

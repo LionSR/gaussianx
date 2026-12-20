@@ -185,9 +185,10 @@ def plot_1811_fig2() -> None:
         ax_r.set_ylim(-1.05, 1.05)
         ax_r.set_yticks([-1, -0.5, 0, 0.5, 1])
         ax_r.tick_params(axis="y", colors=plotting.RUST)
+        ax_r.set_ylabel(r"Selected $s_1, s_2$", color=plotting.RUST, fontsize=8)
 
         # Inset: C_2(L)
-        ins = ax.inset_axes([0.39, 0.15, 0.58, 0.54])
+        ins = ax.inset_axes([0.405, 0.235, 0.565, 0.455])
         ins.set_facecolor("white")
         for sp in ("top", "right"):
             ins.spines[sp].set_visible(True)
@@ -242,7 +243,11 @@ def plot_1811_fig2() -> None:
         ax.set_ylabel(r"$C_2(t)$")
         ax.set_title(r"(d) External-charge $C_2(t)$", fontsize=8.5)
 
-        plotting.savepdf(fig, OUT_DIR / "fig2_1811_su2.pdf")
+        plotting.savefig(
+            fig,
+            OUT_DIR / "fig2_1811_su2.pdf",
+            webp=OUT_DIR.parents[1] / "docs/assets/benchmarks/sala_2018_lgt/repro_1811_fig2.webp",
+        )
         plt.close(fig)
 
 

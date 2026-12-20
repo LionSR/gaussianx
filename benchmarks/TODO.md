@@ -88,9 +88,6 @@ Choose a task to see what the paper reports and what still needs checking. You c
 
 ### Bath resolution and lattice size
 
-- [ ] **[Kraus & Cirac (2010) · Figs. 10–11](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/kraus_hubbard/#note-choose-the-neel-axis-before-comparing-the-correlations-in-fig-10)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-kraus-axis-digitized)<br>
-    **Convention** The digitized curves arrive with PR
-
 - [ ] **[Kraus & Cirac (2010) · Figs. 15, 17, 21](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/kraus_hubbard/#fig-15-10055284-trap-center-density-phase-maps-n_mathrmcenteru-mu)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-kraus-trap-maps)<br>
      The Fig. 15 and Fig. 17 maps are converged (1,763 of 1,764 points). Rerun the slow Fig. 21 ramps, record where they stop being reproducible, and compare the late ramp with the paper.
 
@@ -110,7 +107,7 @@ Choose a task to see what the paper reports and what still needs checking. You c
     **Partial** **Inferred** **Basis cutoff** Rerun the Q* bisection and the DOS ground states to convergence, refuse capped solves, and check whether the equal-mass collective peak settles at 0.690 or 0.720 against the paper's 0.71.
 
 - [ ] **[Kraus & Cirac (2010) · Figs. 10–11](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/kraus_hubbard/#fig-10-10055284-equal-time-spinspin-correlation-function-cmathbfy)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-kraus-spin-profile)<br>
-    **Convention** Compare the profile along the published path, returning along the diagonal. The per-u Néel axis fit to the digitized Figs. 10 and 11 is tracked by kraus-axis-digitized; once its data and script are committed, check the axial points and the Fig. 11 peak S(π,π) against them.
+    **Convention** Compare the profile along the published path, returning along the diagonal. The per-u Néel axis fit to the digitized Figs. 10 and 11 is stored in 1005_5284_fig10_axis_fit.csv; the paper's own axis choice remains unknown.
 
 - [ ] **[Wahl, Haßler, Tu, Cirac & Schuch (2014) · Fig. 2](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-2)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wahl-bulk)<br>
      Compare the axial and diagonal slopes with the paper's exponent and check them against the other grid sizes.
@@ -136,12 +133,6 @@ Choose a task to see what the paper reports and what still needs checking. You c
 
 ### Basis size, sampling and timing
 
-- [ ] **[Rodríguez-Guzmán et al. (2014) · Table I, Table II](https://sirui-lu.com/gaussianx/benchmarks/lcgs/rodriguez_guzman_2014_fed/#arxiv14082567-table-i-4times-4-ground-state-energies-per-site-en-in-t-units)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-rodriguez-projection)<br>
-    **Partial** **Basis cutoff** Match each published basis. Compare energy per site in Table I and total energy in Table II after symmetry projection.
-
-- [ ] **[Rodríguez-Guzmán et al. (2014) · Table I, Fig. 2, Fig. 6, Fig. 7](https://sirui-lu.com/gaussianx/benchmarks/lcgs/rodriguez_guzman_2014_fed/#arxiv14082567-table-i-4times-4-ground-state-energies-per-site-en-in-t-units)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-rodriguez-uncapped)<br>
-    **Partial** **Basis cutoff** Rerun the 4 × 4 tables and figures without the iteration cap, keep the lowest of the starts and store its convergence flag.
-
 - [ ] **[Cruz, Cirac & Wild (2026) · Figs. 5(b), 6, 12(b), 14](https://sirui-lu.com/gaussianx/benchmarks/lcgs/cruz_2026_beyond_mf/#figure-6-finite-size-scaling-crossings-2d-ising-collapse-igasampling-vj-1)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-cruz-sampling)<br>
     **Partial** **System size** **Convergence** Blocked on method. Single-fermion Metropolis chains do not equilibrate near T_c at L ≥ 8 (split R-hat 1.06–1.38 after up to 312 sweeps; 3 GPU-hours leave L = 18 far from equilibrium), so the published grid would need of order 10^3 GPU-hours. Add parallel tempering or cluster moves, then extend the sampling runs and compare both interactions with the published Ising scaling.
 
@@ -153,9 +144,6 @@ Choose a task to see what the paper reports and what still needs checking. You c
 
 - [ ] **[Tosca et al. (2025) · Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/lcgs/tosca_2025_vmg/#figure-4-three-mode-nonlocal-dissipative-kerr-ring-n-and-g1_12)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-tosca-ring)<br>
     **Partial** **Basis cutoff** Compare the Gaussian and Fock predictions across drive strengths and dissipation rates.
-
-- [ ] **[Tosca et al. (2025) · Figs. 6–8](https://sirui-lu.com/gaussianx/benchmarks/lcgs/tosca_2025_vmg/#figure-6-2d-driven-dissipative-bosehubbard-steady-state-parity-and-finite-size-scaling)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-tosca-lattice)<br>
-    **Partial** **System size** Check the finite-size scaling of both quantities and the relaxation trace at the largest size.
 
 - [ ] **[Schindler et al. (2022) · Figs. 1–2, 6](https://sirui-lu.com/gaussianx/benchmarks/spin_glasses/schindler_2022_qsk/#figure-1-ground-state-energy-accuracy-and-extensive-gcs-energy-gain)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-schindler-exact)<br>
     **Sampling** Check energy and magnetization against exact diagonalization. Average susceptibility over disorder.

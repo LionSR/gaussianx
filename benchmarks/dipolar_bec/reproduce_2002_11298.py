@@ -22,7 +22,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import os
 from pathlib import Path
@@ -37,13 +36,33 @@ import numpy as np
 from PIL import Image, ImageChops
 
 import gaussianx as ng
+from gaussianx.experiment import read_arrays, write_arrays, write_rows
 from gaussianx.models import dipolar_bec as db
 
 
 BENCH_DIR = Path(__file__).resolve().parent
 REPO_ROOT = BENCH_DIR.parents[1]
 ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "wang_2020_dipolar_bec"
-CACHE_PATH = BENCH_DIR / "data_2002_11298.npz"
+CACHE_PATH = BENCH_DIR / "data_2002_11298.nc"
+
+# Dimension names of the cached arrays; each grid is the coordinate of the dimension it names.
+# Arrays left out (the Fig. 1 point and compute_s) are scalars.
+CACHE_DIMS = (
+    {name: ("fig1_bin_centers",) for name in ("fig1_bin_centers", "fig1_gk_binned", "fig1_exact_binned", "fig1_orth_binned")}
+    | {
+        name: ("cut_eps",)
+        for name in ("cut_eps", "cut_eps_converged", "cut_eps_fc", "cut_eps_ekin", "cut_eps_e2b", "cut_eps_e3b", "cut_eps_etot")
+    }
+    | {name: ("cut_N",) for name in ("cut_N", "cut_N_fc", "cut_N_converged")}
+    | {"pd_eps": ("pd_eps",), "pd_N": ("pd_N",)}
+    | {name: ("pd_N", "pd_eps") for name in ("pd_fc", "pd_Etot", "pd_logn", "pd_sigr", "pd_npsm", "pd_converged")}
+    | {name: ("dy162_as_gst",) for name in ("dy162_as_gst", "dy162_Nc_gst", "dy162_gst_converged")}
+    | {name: ("dy162_as_egpe",) for name in ("dy162_as_egpe", "dy162_Nc_egpe_mu", "dy162_Nc_egpe_E0", "dy162_egpe_converged")}
+    | {"fig6_r": ("fig6_r",), "fig6_z": ("fig6_z",)}
+    | {name: ("fig6_eps",) for name in ("fig6_eps", "fig6_fc", "fig6_npsm", "fig6_converged")}
+    | {name: ("fig6_eps", "fig6_r") for name in ("fig6_nc_r", "fig6_ns_r")}
+    | {name: ("fig6_eps", "fig6_z") for name in ("fig6_nc_z", "fig6_ns_z")}
+)
 META_PATH = BENCH_DIR / "timing_2002_11298.json"
 ORIG_SRC_DIR = (
     Path(os.environ["GAUSSIANX_PAPERS_DIR"]) / "2002.11298"
@@ -500,19 +519,21 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
         "fig6_converged": fig6_converged,
         "compute_s": np.array(compute_s),
     }
-    np.savez(CACHE_PATH, **data)
+    write_arrays(CACHE_PATH, data, CACHE_DIMS)
 
     # Export key summary CSVs for reproducibility audits
-    with open(BENCH_DIR / "dy162_critical_number.csv", "w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f, lineterminator="\n")
-        w.writerow(["a_s_aB", "N_crit_GST_129aB", "converged"])
-        for a_s, nc, converged in zip(dy162_as_gst, dy162_Nc_gst, dy162_gst_converged):
-            w.writerow([f"{a_s:.2f}", f"{nc:.1f}", bool(converged)])
-    with open(BENCH_DIR / "fig6_peak_densities.csv", "w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f, lineterminator="\n")
-        w.writerow(["eps_dd", "f_c", "NPSM", "nc_0_m3", "ns_0_m3", "max_ns_z_m3", "converged"])
-        for idx, eps in enumerate(fig6_eps):
-            w.writerow([
+    write_rows(
+        BENCH_DIR / "dy162_critical_number.csv",
+        (
+            [f"{a_s:.2f}", f"{nc:.1f}", bool(converged)]
+            for a_s, nc, converged in zip(dy162_as_gst, dy162_Nc_gst, dy162_gst_converged)
+        ),
+        ["a_s_aB", "N_crit_GST_129aB", "converged"],
+    )
+    write_rows(
+        BENCH_DIR / "fig6_peak_densities.csv",
+        (
+            [
                 f"{eps:.2f}",
                 f"{fig6_fc[idx]:.4f}",
                 int(fig6_npsm[idx]),
@@ -520,7 +541,11 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
                 f"{fig6_ns_r[idx, 0]:.4e}",
                 f"{np.max(fig6_ns_z[idx]):.4e}",
                 bool(fig6_converged[idx]),
-            ])
+            ]
+            for idx, eps in enumerate(fig6_eps)
+        ),
+        ["eps_dd", "f_c", "NPSM", "nc_0_m3", "ns_0_m3", "max_ns_z_m3", "converged"],
+    )
 
     print(f"Total compute time: {compute_s:.1f}s (cached to {CACHE_PATH})")
     return data
@@ -846,12 +871,12 @@ def plot_all_figures(data: dict[str, np.ndarray]) -> float:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Reproduce all 6 figures of arXiv:2002.11298.")
-    parser.add_argument("--plot-only", action="store_true", help="Skip compute and re-plot from cached npz.")
+    parser.add_argument("--plot-only", action="store_true", help="Skip compute and re-plot from the cached NetCDF file.")
     args = parser.parse_args()
 
     with jax.enable_x64():
         if args.plot_only and CACHE_PATH.exists():
-            data = dict(np.load(CACHE_PATH))
+            data = read_arrays(CACHE_PATH, as_dict=True)
             compute_s = float(data["compute_s"])
             print(f"Loaded cached dataset from {CACHE_PATH} (recorded compute_s={compute_s:.1f}s)")
         else:

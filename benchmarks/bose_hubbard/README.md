@@ -21,7 +21,7 @@ PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/bose_hubbard/plo
 PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B -m pytest test/variational/test_bose_hubbard.py -v
 ~~~
 
-**Files without a generating script in this repository.** `fig9_bogoliubov.csv`, `fig9_bogoliubov.pdf`, `fig11_iterated_bogoliubov.csv`, `fig11_iterated_bogoliubov.pdf`, and the single-figure PDFs `fig2_dispersion.pdf`, `fig5_spectral_functions.pdf`, `fig6_density_vs_modulation.pdf` and `fig7_continuum_merge.pdf` are committed outputs that no script here writes. The same holds for the web images `repro_fig1_ground_energy.webp`, `repro_fig4_higgs_gap.webp`, `repro_fig9_bogoliubov.webp`, `repro_fig11_iterated_bogoliubov.webp` and `repro_thermal_extension.webp`. They cannot be regenerated or checked from the committed code. `plot_gallery_figures.py` writes the web images for Figs. 2, 3, 5, 6, 7 and 8, and the PDFs `fig3_continuum_zoom.pdf` and `fig8_beliaev_time.pdf`.
+**Files without a generating script in this repository.** `fig9_bogoliubov.csv`, `fig9_bogoliubov.pdf`, `fig11_iterated_bogoliubov.csv`, `fig11_iterated_bogoliubov.pdf`, and the single-figure PDFs `fig2_dispersion.pdf`, `fig5_spectral_functions.pdf`, `fig6_density_vs_modulation.pdf` and `fig7_continuum_merge.pdf` are committed outputs that no script here writes. The same holds for the web images `repro_fig4_higgs_gap.webp`, `repro_fig9_bogoliubov.webp` and `repro_fig11_iterated_bogoliubov.webp`. They cannot be regenerated or checked from the committed code. `plot_gallery_figures.py` writes the web images for Figs. 2, 3, 5, 6, 7 and 8, and the PDFs `fig3_continuum_zoom.pdf` and `fig8_beliaev_time.pdf`.
 
 ## Reusable library routines
 
@@ -63,7 +63,7 @@ Data: [`fig2_dispersion.csv`](fig2_dispersion.csv), [`fig3_merge_zoom.csv`](fig3
 | 3D ($41^3$) | `68,921` | `0.1` | `1.7701` | `34.0119` | `34.0119` | `0.86 s` (21 $k$-pts) |
 | 3D ($41^3$) | `68,921` | `1.0` | `5.3589` | `34.8998` | `34.9000` | `0.68 s` (21 $k$-pts) |
 
-At $N=501$, $\mu=0$ and $U=0.01$ (Fig. 3), the sampled two-particle continuum at $k=0$ spans $0.4462$ to $11.3294$. At the sampled momenta from about $0.271\pi$ to $0.711\pi$ its lower edge is below the bare Bogoliubov dispersion $E_k^c$. This criterion alone cannot locate a TDVP mode merging into the continuum.
+The upper edge of the bare pair band in the right panel of Fig. 3 is missing. At $N=501$, $\mu=0$ and $U=0.01$ (Fig. 3), the sampled two-particle continuum at $k=0$ spans $0.4462$ to $11.3294$. At the sampled momenta from about $0.271\pi$ to $0.711\pi$ its lower edge is below the bare Bogoliubov dispersion $E_k^c$. This criterion alone cannot locate a TDVP mode merging into the continuum.
 
 ---
 
@@ -118,7 +118,7 @@ At 1D $N = 501, \mu = 0, U = 0.01$:
   - $k = 2\ (0.008\pi)$: sharp Goldstone peak at $\omega = 0.0502$, continuum $[0.4490, 11.3291]$, doublon at $\omega_D = 11.3292$.
   - $k = 30\ (0.120\pi)$: sharp Goldstone peak at $\omega = 0.7612$, continuum $[0.8775, 11.2546]$, doublon at $\omega_D = 11.2547$.
   - $k = 60\ (0.240\pi)$: sharp Goldstone peak at $\omega = 1.5644$ just below continuum $[1.5878, 11.0324]$, doublon at $\omega_D = 11.0325$.
-  - $k = 90\ (0.359\pi)$: Goldstone merged into continuum $[2.3576, 10.6697]$, broadening into a finite-width Beliaev resonance at $\omega \approx 2.431$, plus isolated doublon at $\omega_D = 10.6698$.
+  - At $k=90$ the largest sampled weight occurs at $\omega=2.4243$. Only two samples exceed half this height. The data do not determine the intrinsic width.
 - **Fig. 8 (real-time 1-particle survival $W_k(t)$, $t \in [0, 500]$ via $O(N)$ `bh_beliaev_survival`):**
   At $k=68$ the TDVP mode is still below the continuum edge ($1.78448$ versus $1.78880$), even though the bare dispersion has crossed it. The table gives the six trajectories in [the saved data](fig8_beliaev_survival.csv).
 

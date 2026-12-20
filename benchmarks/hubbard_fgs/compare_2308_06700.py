@@ -14,9 +14,70 @@ from pathlib import Path
 
 import numpy as np
 
-from gaussianx.experiment import write_rows
+from gaussianx.experiment import read_arrays, write_arrays, write_rows
 
 OUT = Path(__file__).parent
+
+
+def load_stage(path):
+    """Read the NetCDF file or an earlier archive for a stage not yet rerun."""
+    if path.exists():
+        return read_arrays(path, as_dict=True)
+    with np.load(path.with_suffix(".npz")) as data:
+        return {k: data[k] for k in data if not k.startswith("dmrg_")}
+
+
+def save_stage(path, data):
+    """Save each curve with the actual grid used in the calculation."""
+    import xarray as xr
+
+    grids = {
+        "U",
+        "u_dense",
+        "u_exact_pts",
+        "u_zoom_1d",
+        "u_zoom_2d",
+        "rhos_5c",
+        "u_5c",
+        "u_rep_6d",
+    }
+    fields = {}
+    axes = {k: v for k, v in data.items() if k in grids}
+    for key, values in data.items():
+        if key in grids:
+            continue
+        if key in ("wall_s", "riemannian_max_diff"):
+            axes["run"] = [0]
+            dims = ("run",)
+        elif key == "d_5c":
+            dims = ("rhos_5c", "u_5c")
+        elif key == "d_rep_half_6d":
+            dims = ("u_rep_6d",)
+        elif key.startswith("eb_"):
+            if "zoom" in key:
+                dims = ("u_zoom_1d" if "_1d_" in key else "u_zoom_2d",)
+            else:
+                dims = ("u_exact_pts" if key.endswith("_pts") else "u_dense",)
+        else:
+            dims = ("U",)
+        fields[key] = (dims, values)
+    ds = xr.Dataset(
+        fields,
+        coords=axes,
+        attrs={
+            "source": "Gaussian calculations and published comparisons for arXiv:2308.06700v1",
+            "description": "Many-body energies and occupancies per site. Binding energies per pair. "
+            "The QMC values are published points. Wall times are in seconds.",
+        },
+    )
+    for name in ds.variables:
+        energy = (
+            name.startswith(("eb_", "e_", "e1d_", "e2d_"))
+            or name in (grids - {"rhos_5c"})
+            or name == "riemannian_max_diff"
+        )
+        ds[name].attrs["units"] = "s" if name == "wall_s" else "t" if energy else "1"
+    write_arrays(path, ds)
 
 
 def published():
@@ -41,8 +102,65 @@ def error_vs_publication(energy, reference, reading):
     return ratio, uncertainty
 
 
+def check_published_ratios(curves):
+    r"""Compare separately drawn energies and relative errors in the article alone.
+
+    For $r=|1-a/b|$, the change in $r$ under perturbations of $a,b$
+    bounded by $d_a,d_b$ is at most $(d_a+|a/b|d_b)/(|b|-d_b)$.
+    The reading interval of the plotted error supplies another term.
+    No local solution enters this consistency check.
+    """
+    sources = {"2c": "2a", "2d": "2b", "4c": "4a", "4d": "4b", "6b": "6a"}
+    rows = []
+    for (panel, kind, L, rho), (grid, ratios, dr) in curves.items():
+        if kind != "error":
+            continue
+        energy_panel = sources[panel]
+        method = "QMC" if panel.startswith("4") else "MPS"
+        energies = curves.get((energy_panel, "FGS", L, rho))
+        references = curves.get((energy_panel, method, L, rho))
+        known = energies is not None and references is not None
+        if known:
+            np.testing.assert_array_equal(grid, energies[0])
+            np.testing.assert_array_equal(grid, references[0])
+            a, da = energies[1:]
+            b, db = references[1:]
+            ratio, reference_bound = error_vs_publication(a, b, db)
+            allowance = dr + reference_bound + da / (np.abs(b) - db)
+        for i, u in enumerate(grid):
+            delta = ratio[i] - ratios[i] if known else None
+            rows.append(
+                dict(
+                    panel=panel,
+                    energy_panel=energy_panel,
+                    L=L,
+                    rho=rho,
+                    U=u,
+                    method=method,
+                    published_ratio=ratios[i],
+                    ratio_reading=dr[i],
+                    gaussian=a[i] if known else None,
+                    gaussian_reading=da[i] if known else None,
+                    reference=b[i] if known else None,
+                    reference_reading=db[i] if known else None,
+                    from_energies=ratio[i] if known else None,
+                    difference=delta,
+                    allowance=allowance[i] if known else None,
+                    status=(
+                        "unavailable"
+                        if not known
+                        else "overlap"
+                        if abs(delta) <= allowance[i]
+                        else "separated"
+                    ),
+                )
+            )
+    write_rows(OUT / "2308_06700_published_ratios.csv", rows)
+
+
 def compare(s1, s2, s3, s4):
     p = published()
+    check_published_ratios(p)
     rows = []
     for (panel, method, L, rho), (u, reference, reading) in p.items():
         tail = ("qtr" if rho == 0.25 else "half") + f"_L{L}"
@@ -56,11 +174,15 @@ def compare(s1, s2, s3, s4):
             ):
                 if not np.isfinite(v):
                     raise ValueError(f"{panel}: nonfinite value for U = {x}")
+                if x == 0 and calc.startswith("collinear"):
+                    # Both orbital searches use one and the same free determinant.
+                    continue
+                label = calc.replace("spin mixed", "free") if x == 0 else calc
                 rows.append(
                     dict(
                         panel=panel,
                         paper=method,
-                        calculation=calc,
+                        calculation=label,
                         L=L,
                         rho=rho or "",
                         U=int(x),
@@ -87,7 +209,10 @@ def compare(s1, s2, s3, s4):
                     *error_vs_publication(s2["e_gs_" + tail], ref, eps),
                 )
         elif panel[0] == "3":
-            add("FGS", s2["d_gs_" + tail])
+            if method == "MPS":
+                add("Bethe", s2["d_ba_" + tail])
+            else:
+                add("FGS", s2["d_gs_" + tail])
         elif panel in ("4a", "4b"):
             grid = s3["U"]
             add("FGS", s3["e_gs_" + tail])
@@ -111,22 +236,32 @@ def compare(s1, s2, s3, s4):
             if method == "MPS":
                 add("Bethe", s4["e1d_ba_" + tag])
             else:
-                for ansatz in ("col", "fflo"):
+                for ansatz in ("fflo",) if rho == 0.5 else ("col", "fflo"):
+                    label = (
+                        "balanced"
+                        if rho == 0.5
+                        else "spin mixed"
+                        if ansatz == "fflo"
+                        else "collinear"
+                    )
                     prefix = "e1d" if panel == "6a" else "err1d"
                     add(
-                        ansatz if panel == "6a" else ansatz + " / Bethe",
+                        label if panel == "6a" else label + " / Bethe",
                         s4[f"{prefix}_{ansatz}_{tag}"],
                     )
                     if panel == "6b":
                         ref_grid, ref, eps = p["6a", "MPS", L, rho]
                         np.testing.assert_array_equal(grid, ref_grid)
                         add(
-                            ansatz + " / published MPS",
+                            label + " / published MPS",
                             *error_vs_publication(s4[f"e1d_{ansatz}_{tag}"], ref, eps),
                         )
         elif panel == "6c":
             grid = s4["U"]
-            add("fflo", s4[f"e2d_{round(rho * 100):03d}"])
+            add(
+                "balanced" if rho == 0.5 else "spin mixed",
+                s4[f"e2d_{round(rho * 100):03d}"],
+            )
         elif panel == "6d":
             grid = s4["u_rep_6d"]
             add("FGS", s4["d_rep_half_6d"])
@@ -135,6 +270,4 @@ def compare(s1, s2, s3, s4):
 
 if __name__ == "__main__":
     stages = ("1_two_body", "2_1d", "3_2d", "4_imbalanced")
-    compare(
-        *(dict(np.load(OUT / "data_2308" / f"stage{stage}.npz")) for stage in stages)
-    )
+    compare(*(load_stage(OUT / "data_2308" / f"stage{stage}.nc") for stage in stages))

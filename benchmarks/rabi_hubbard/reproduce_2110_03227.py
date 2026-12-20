@@ -47,7 +47,6 @@ Run from the repository root::
 
 from __future__ import annotations
 
-import csv
 import json
 from pathlib import Path
 import time
@@ -65,7 +64,7 @@ RUNS_ROOT = BENCH_DIR / "runs"
 from calibrated_chains import rabi_hubbard_dynamics_experiment, rabi_hubbard_qpt_experiment
 
 from gaussianx import fock, plotting
-from gaussianx.experiment import Choice, Config, Resources, cache_or_run, run_cli, write_rows
+from gaussianx.experiment import Choice, Config, Resources, cache_or_run, read_rows, run_cli, write_rows
 from gaussianx.models import rabi_hubbard as rh
 from gaussianx.observable.spectra import first_downward_zero
 from gaussianx.tn import (
@@ -285,8 +284,7 @@ def _read_csv(path: Path) -> list[dict[str, Any]]:
             return float("nan")
         return int(v) if v.lstrip("-").isdigit() else float(v)
 
-    with path.open("r", newline="", encoding="utf-8") as fh:
-        rows = list(csv.DictReader(fh))
+    rows = read_rows(path)
     numeric = set(rows[0]) if rows else set()
     for row in rows:
         for k in list(numeric):

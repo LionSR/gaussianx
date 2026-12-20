@@ -1,9 +1,10 @@
 """One charge per allocation, including references used by several papers."""
 
+import csv
 from unittest import TestCase
 
 from benchmark_costs import account, costs_for, reports
-from benchmark_data import catalog
+from benchmark_data import ROOT, catalog
 from benchmark_pages import protocol
 
 
@@ -67,3 +68,36 @@ class ComputationalCost(TestCase):
             self.assertTrue(
                 any("projection" in ids for _, ids in costs_for(pages[key]))
             )
+
+    def test_hubbard_sources_identify_version_and_member(self):
+        path = ROOT / "benchmarks/resources/hubbard/sources.csv"
+        with path.open(newline="", encoding="utf-8") as f:
+            entries = list(csv.DictReader(f))
+        known = {
+            paper.get("arxiv")
+            for page in catalog().values()
+            for paper in page["papers"]
+        }
+        seen = set()
+        for row in entries:
+            revision = row["revision"]
+            with self.subTest(revision=revision, target=row["target"]):
+                self.assertIn(revision, known)
+                self.assertTrue(row["target"])
+                self.assertGreater(int(row["bytes"]), 0)
+                self.assertRegex(row["sha256"], r"^[a-f0-9]{64}$")
+                self.assertTrue(row["url"].startswith("https://"))
+                key = row["url"], row["member"]
+                self.assertNotIn(key, seen)
+                seen.add(key)
+                if row["member"]:
+                    self.assertEqual(row["url"], f"https://arxiv.org/src/{revision}")
+                elif row["form"] == "Article PDF":
+                    self.assertEqual(row["url"], f"https://arxiv.org/pdf/{revision}")
+        for revision in {row["revision"] for row in entries}:
+            self.assertIn((f"https://arxiv.org/pdf/{revision}", ""), seen)
+        revisions = {row["revision"] for row in entries}
+        for report in reports():
+            if report["folder"].endswith("/hubbard"):
+                for stage in report["stages"].values():
+                    self.assertTrue(set(stage["papers"]) <= revisions)

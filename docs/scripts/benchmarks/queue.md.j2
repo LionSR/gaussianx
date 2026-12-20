@@ -6,8 +6,14 @@
 {% set outcome = item.result.outcome if item.result is defined else "" %}
 {% if site %}
 <details class="queue-task" id="task-{{ key }}" data-needs="{{ item.needs }}" data-status="{{ item.status }}" markdown="1">
-<summary><span class="queue-name">{{ item.subject|e }} · {{ name|e }}</span><span class="bench-tags">{{ tag(item.needs if item.status=="open" else "done",false) }}</span></summary>
+<summary><span class="queue-name">{{ item.subject|e }} · {{ name|e }}</span><span class="bench-tags">{{ tag(item.needs if item.status=="open" else item.status,false) }}</span></summary>
 
+{% if item.status == "deferred" %}
+{{ item.deferred }}
+
+**Original question**
+
+{% endif %}
 {{ item.compare }}
 
 <div class="queue-fields" markdown="1">
@@ -105,6 +111,13 @@
 
 {{ rows("question") }}
 {% endcall %}
+{% if site and tasks.values()|selectattr("status","eq","deferred")|list %}
+{% call section("Deferred calculations") %}
+{% for key, item in tasks.items() if item.status == "deferred" %}
+{{ row(key,item) }}
+{% endfor %}
+{% endcall %}
+{% endif %}
 {% if tasks.values()|selectattr("status","eq","done")|list %}
 {% call section("Reviewed results") %}
 {% for key, item in tasks.items() if item.status == "done" %}

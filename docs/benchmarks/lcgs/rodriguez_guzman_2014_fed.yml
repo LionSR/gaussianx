@@ -5,7 +5,7 @@ label: Symmetry restoration
 order: 250
 nav_title: Projected determinants
 nav_order: 30
-scope_note: The lattice sizes match. The local calculation uses 1–6 collinear determinants, compared with 10–160 determinants in the paper.
+scope_note: The lattice sizes match. Tables I–II grow each published basis ({measurement:tables.local} determinants). Figures 2–9 use 1–6 collinear determinants, compared with 10–40 in the paper.
 
 intro: |-
   GaussianX combines symmetry-related copies of each Slater determinant to restore total spin zero and the lattice symmetries of the Hubbard model.
@@ -16,7 +16,7 @@ papers:
     authors: Rodríguez-Guzmán et al. (2014)
     comparison: Figs. 2–9, Tables I–II
     coverage: |-
-      1–6 determinants vs 10–160 on the same lattices
+      Tables I–II with {measurement:tables.local} determinants. Figures 2–9 with 1–6 vs 10–40
     references:
       fig2: S1.F2
       fig3: S3.F3
@@ -34,18 +34,21 @@ citation: |-
   R. Rodríguez-Guzmán, C. A. Jiménez-Hoyos, and G. E. Scuseria, *Variational description of the ground state of the repulsive two-dimensional Hubbard model in terms of nonorthogonal symmetry-projected Slater determinants*, Phys. Rev. B **90**, 195110 (2014), [arXiv:1408.2567](https://arxiv.org/abs/1408.2567).
 
 method: |-
-  `gaussianx.models.hubbard_fed` covers all eight numerical figures (Figs. 2–9) and Tables I–II of [arXiv:1408.2567](https://arxiv.org/abs/1408.2567). Each few-determinant (FED) state uses exact Gauss–Legendre $\mathrm{SU}(2)$ $\beta$-quadrature for spin projection ($S=0$). Space-group projection uses $T_{\mathbf{r}} \times D_4$ on square lattices and $T_{\mathbf{r}} \times D_2$ on $16\times4$ cylinders.
+  `gaussianx.models.hubbard_fed` covers all eight numerical figures (Figs. 2–9) and Tables I–II of [arXiv:1408.2567](https://arxiv.org/abs/1408.2567). Each few-determinant (FED) state is projected onto $S=0$ with Gauss–Legendre nodes in $\beta$ and, for GHF determinants, uniform grids in $\alpha$ and $\gamma$. For Tables I–II, `exact_su2_grid` chooses the smallest grids that are exact for $N_e$ electrons, for example $8\times4\times8$ points at $N_e=14$; the $4\times 4$ figure runs use $n_\beta = 6$, at least the exact value, while the $6\times 6$, $8\times 8$ and $16\times 4$ figure runs use $n_\beta = 6$ or $8$, below the exact 10, 17 and 15. Each new determinant is optimized with the earlier ones fixed, as in Sec. II of the paper. Space-group projection uses $T_{\mathbf{r}} \times D_4$ on square lattices and $T_{\mathbf{r}} \times D_2$ on $16\times4$ cylinders.
 
   Orbital updates use smooth reduced-QR retractions and batch-hoisted $O(N N_e^2)$ biorthogonal or division-free SVD cofactors. `fed_projected_observables` evaluates exact translation-averaged observables for all pairs in $O(N^2)$ time.
 
 modules: |-
-  `gaussianx.models.hubbard_fed` (`optimize_hubbard_fed`, `fed_projected_observables`), `gaussianx.vqs.gaussian_sum` (`SlaterKet`, `GaussianSum`), `gaussianx.gaussian.pfaffian` (division-free $O(NN_e^2)$ SVD cofactors), `gaussianx.group` ($\mathrm{SU}(2)$ Wigner-$D$ Gauss–Legendre quadrature & $T_{\mathbf{r}} \times D_4$ space-group projectors) · **Benchmark script:** [reproduce_1408_2567.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/reproduce_1408_2567.py)
+  `gaussianx.models.hubbard_fed` (`greedy_fed_hubbard`, `exact_su2_grid`, `fed_projected_observables`), `gaussianx.vqs.gaussian_sum` (`SlaterKet`, `GaussianSum`), `gaussianx.gaussian.pfaffian` (division-free $O(NN_e^2)$ SVD cofactors), `gaussianx.group` ($\mathrm{SU}(2)$ Wigner-$D$ Gauss–Legendre quadrature & $T_{\mathbf{r}} \times D_4$ space-group projectors) · **Benchmark script:** [reproduce_1408_2567.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/reproduce_1408_2567.py)
 
 compute: |-
-  Single CPU workstation (float64, 4 CPU threads) · local UHF-FED (1D $\beta$-quadrature) on $4 \times 4$ ($n \le 6$), $6 \times 6$ ($n = 4$), $8 \times 8$ ($n = 3$), and $16 \times 4$ ($N = 64, n = 3$) · pass `--cluster` for $n = 10\text{–}40$ and GHF-FED.
+  Tables I–II: one resumable job per row (`--basis-row 0..21`), float64, on one P100 or V100 GPU, with one CPU core for the smallest GHF rows; about 15 GPU-hours and 30 CPU core-hours in all, including runs cancelled when rows moved to GPUs; regrowing six bases and re-solving all 22 at tighter overlap cuts took 2.5 V100-hours · Figs. 2–9: single CPU workstation (float64, 4 CPU threads), UHF-FED (1D $\beta$-quadrature) on $4 \times 4$ ($n \le 6$), $6 \times 6$ ($n = 4$), $8 \times 8$ ($n = 3$), and $16 \times 4$ ($N = 64, n = 3$); `--cluster` raises the UHF counts to $n = 10\text{–}20$.
 
 measurements:
-  tables: { metric: determinants, local: ≤6 }
+  tables:
+    metric: determinants
+    local: { file: lcgs_fermion/data_1408/published_basis.json, field: determinants }
+    paper: GHF ≤40, UHF ≤160
   energy: { metric: determinants, local: 1 and 6 }
   projection: { metric: determinants, local: ≤4 }
   states: { metric: determinants, local: 3 }
@@ -53,7 +56,7 @@ measurements:
 
 notes:
   - id: note-how-the-local-basis-and-spin-projection-differ-from-the-large-runs
-    note: How the local basis and spin projection differ from the large runs
+    note: How the local bases differ from the published runs
     tags: [basis, method]
     refs: [tablei, tableii, fig2, fig3, fig4, fig5, fig6, fig7, fig8, fig9]
     parts:
@@ -62,24 +65,46 @@ notes:
           arXiv:1408.2567 Tables [I][tablei]–[II][tableii] and Figs. 2–9. The published calculations ran on ORNL Titan (up to 65,536 cores) using $n = 10\text{–}160$ symmetry-projected GHF/UHF determinants and full 3-angle $(\alpha, \beta, \gamma)$ $\mathrm{SU}(2)$ quadrature.
       - role: observation
         body: |-
-          Running $n = 40\text{–}160$ GHF-FED determinants with 3D Euler-angle quadrature exceeds a single-node CPU budget. Local defaults instead use collinear $S_z = 0$ UHF-FED with exact 1D $\beta$-quadrature. Local runs use $n = 1\text{–}6$ on $4\times 4$ (Tables I–II, Figs. 2, 6, 7) and $n = 4, 3$ on $6\times 6, 8\times 8$ ([Fig. 3][fig3]). On $16\times 4$ ($N = 64, N_e = 56$, Figs. [4][fig4], [5][fig5], [8][fig8], [9][fig9]), they use $n = 3$.
+          Tables I–II grow every printed basis with the printed $n$, symmetry and determinant type: GHF-FED with complex orbitals and the exact $(\alpha, \beta, \gamma)$ grid for the 18 rows of Table I, and UHF-FED with the exact $\beta$ grid for the four UHF rows of Table II. Figs. 2–9 still use collinear UHF-FED with $n = 1\text{–}6$ on $4\times 4$ ([Fig. 2][fig2], [6][fig6], [7][fig7]), $n = 4, 3$ on $6\times 6, 8\times 8$ ([Fig. 3][fig3]) and $n = 3$ on $16\times 4$ ($N = 64, N_e = 56$, Figs. [4][fig4], [5][fig5], [8][fig8], [9][fig9]). Their L-BFGS steps were capped at 35–45 iterations and were not checked for convergence.
       - role: verification
         body: |-
-          Even at $n \le 6$, local UHF-FED reaches high accuracy. On half-filled $4\times 4$, `UHF-FED[n=6]` gives **`0.075%` error at $U = 4t$** (`-0.85073` vs. ED `-0.85137`), **`0.422%` at $U = 8t$** (`-0.52707` vs. `-0.52930`), and **`0.387%` at $U = 16t$**. It beats CPS-Pfaffian VMC at all three couplings ($U = 4, 8, 16t$). On $6\times 6$ ($U = 4t$), `UHF-FED[n=4]` recovers **`96.02%`** of the correlation energy. On $4\times 4$ ($N_e = 14$), $n(\mathbf{q})$ and $S(\mathbf{q})$ closely track published ED, with $S(0,0) = 0$ to $10^{-16}$ and $S(\pi,\pi) = 2.21$ vs. ED $2.18$ at $U = 4t$. On $16\times 4$ ($n = 3$), $D(0,0) = 0$ holds and $D(\mathbf{q})$ drops from $0.75$ ($U = 2t$) to $0.19$ ($U = 12t$). Vertex-corrected and uncorrected $M_{2s}, M_{2d}$ match Fig. 9; the smaller count $n = 3$ leaves a slightly higher AFM peak in $S(\pi, \pi)$ than $n = 40$.
+          Every basis reaches the published $n$. The six bases that contained unoptimized steps were regrown from their first such step with the corrected greedy step (see the note on unoptimized determinants). All 18 rows of Table I agree with the printed GHF-FED energy within its rounding: the largest excess is $4.1\times10^{-5}\,t$ per site ($U = 8t$, $N_e = 8$, $n = 20$, printed to four decimals), and eight rows end below the printed value, by at most $4.9\times10^{-5}$ ($U = 12t$, $N_e = 4$, $n = 1$). The closest call is $U = 4t$, $N_e = 10$, $n = 20$, which ends $4.98\times10^{-6}$ above the printed $-1.22380$, just inside its rounding of $5\times10^{-6}$ (a margin of $2.4\times10^{-8}$ per site, below the $1.2\times10^{-6}$ seed-to-seed spread, so this row sits at the rounding edge). Of the four UHF bases of Table II, $U = 4t$, $N_e = 12$ ends $2.2\times10^{-5}$ per site above the printed energy, and the other three end below it, by $5.0\times10^{-6}$ ($U = 8t$, $N_e = 14$, $n = 130$) to $1.7\times10^{-5}$ ($U = 4t$, $N_e = 14$). Solving every grown basis again at overlap cuts $10^{-11}$ and $10^{-13}$ leaves all final energies unchanged except $U = 8t$, $N_e = 14$, which drops by $1.2\times10^{-6}$ per site at either cut.
       - role: resolution
         body: |-
-          Pass `--cluster` to [reproduce_1408_2567.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/reproduce_1408_2567.py) to run $n = 10\text{–}40$ and GHF-FED on multi-core or GPU nodes.
-  - id: note-do-the-stored-4x4-numbers-depend-on-the-optimization-path
-    note: Do the stored $4\times 4$ numbers depend on the optimization path?
+          Figs. 2–9 at the published $n = 10\text{–}40$ remain to be run, with GHF determinants where the paper uses them.
+  - id: note-check-what-the-l-bfgs-iteration-cap-costs-in-tables-i-ii
+    note: Check what the L-BFGS iteration cap costs in Tables I–II
     tags: [convergence]
-    refs: [tablei, fig2]
+    refs: [tablei, tableii]
     parts:
       - role: observation
         body: |-
-          Yes. The local runs stop each determinant's L-BFGS after 45 iterations, and on $4\times 4$ ($N_e = 14$, $U = 8t$) every determinant hits that cap, ending up to $0.06\,t$ per site above the value reached with 2000 iterations. Without the cap, seeds 814 and 815 still end in different minima, $0.07\,t$ apart in $E/N$ for the first determinant. A regeneration in December 2026 accordingly moved the stored [Fig. 2][fig2] FED errors by up to 1.7 percentage points and the $S(\mathbf{q})$ values by up to $0.006$, so the [Table I][tablei] and Fig. 2 numbers above are one optimization path, not converged values.
+          Each new determinant's L-BFGS stops after 200 iterations. Of the 798 grown steps, 408 converged after at least one iteration, 44 stopped at that cap, 2 stopped early without converging (UHF $U = 8t$, $N_e = 12$ step 54; $U = 8t$, $N_e = 14$ step 51), 10 took zero iterations (see the next note), and 44 stopped below the cap before the success flag was recorded (UHF $U = 4t$, $N_e = 12$ steps 12–52; GHF $U = 4t$, $N_e = 16$ steps 4, 7, 9); the other 290 were saved before the iteration count was recorded.
+      - role: verification
+        body: |-
+          Replaying the last step of seven bases with a cap of 1,000 changes no energy by more than $1.4\times10^{-8}$ per site; those steps converge after 76–335 iterations. One further replay (GHF $U = 4t$, $N_e = 12$) took zero iterations and tests nothing. The replay of the regrown UHF $U = 4t$, $N_e = 12$ basis remains unverified. The stored replay predates the regrowth and was dropped. Regrowing GHF $U = 4t$, $N_e = 8$ with another seed and a cap of 1,000 ends $1.2\times10^{-6}$ per site lower at $n = 10$. For the seven successful replays, the effect of raising the cap is smaller than the printed precision.
+  - id: note-which-greedy-steps-added-an-unoptimized-determinant
+    note: Which greedy steps added an unoptimized determinant?
+    tags: [convergence]
+    refs: [tablei, tableii]
+    parts:
+      - role: observation
+        body: |-
+          A step that takes zero L-BFGS iterations added its random starting determinant unoptimized. In the first growth two causes were seen. Once two or more directions of the projected overlap fall below the cut of the generalized eigenproblem they are exactly degenerate, reverse-mode differentiation through `eigh` returns NaN, and the objective then reported a large value with zero gradient, so L-BFGS-B stopped at once (UHF $U = 8t$, $N_e = 14$, step 101). Alternatively the new start falls under the relative overlap cut itself, so the energy equals that of the previous step and the gradient is below the tolerance (UHF $U = 4t$, $N_e = 12$, step 53: gradient $2.6\times10^{-8}$). This happened in six bases: GHF $U = 12t$, $N_e = 16$ (from step 7); GHF $U = 4t$, $N_e = 10$ (from step 10); GHF $U = 8t$, $N_e = 16$ (step 10); UHF $U = 4t$, $N_e = 12$ (from step 53); UHF $U = 8t$, $N_e = 12$ (from step 119); and UHF $U = 8t$, $N_e = 14$ (from step 86, with an energy that rose at step 101).
       - role: resolution
         body: |-
-          Queue run `rodriguez-uncapped` reruns this page without the iteration cap, from several starts per point, keeping the lowest energy and its convergence flag.
+          `greedy_fed_hubbard` now differentiates the Rayleigh–Ritz energy at fixed coefficients (Hellmann–Feynman), which stays finite at degenerate overlap directions, raises on a non-finite value, redraws a start that lies within the span of the earlier determinants up to four times, and solves a step whose energy rises again with cuts $10^{-11}$ and $10^{-13}$, recording the cut used. The six bases were regrown from the steps above with `--from-step`. No energy now rises with $n$. The cut was tightened to $10^{-11}$ at 11 steps of UHF $U = 8t$, $N_e = 14$ (92–94, 104–107, 112–115) and nowhere else. Ten steps still take zero iterations after the redraws: GHF $U = 8t$, $N_e = 16$ (step 10), GHF $U = 12t$, $N_e = 16$ (step 7) and UHF $U = 4t$, $N_e = 12$ (steps 92, 106, 117, 121, 122, 124, 126, 128). Either the earlier determinants already span the projected ground state there, or every start fell within their span; these steps lower no energy. Steps saved before iteration counts were recorded (290) cannot be checked this way.
+  - id: note-do-the-stored-4x4-numbers-depend-on-the-optimization-path
+    note: Do the stored $4\times 4$ numbers depend on the optimization path?
+    tags: [convergence]
+    refs: [fig2]
+    parts:
+      - role: observation
+        body: |-
+          Yes. The local runs stop each determinant's L-BFGS after 45 iterations, and on $4\times 4$ ($N_e = 14$, $U = 8t$) every determinant hits that cap, ending up to $0.06\,t$ per site above the value reached with 2000 iterations. Without the cap, seeds 814 and 815 still end in different minima, $0.07\,t$ apart in $E/N$ for the first determinant. A regeneration in December 2026 accordingly moved the stored [Fig. 2][fig2] FED errors by up to 1.7 percentage points and the $S(\mathbf{q})$ values by up to $0.006$, so the Fig. 2 numbers above are one optimization path, not converged values. Tables I–II come from the separately grown published bases (see the notes above), not from these local runs.
+      - role: resolution
+        body: |-
+          The proposed comparison from several starts without the iteration cap (`rodriguez-uncapped`) is deferred. Its original settings remain in the queue.
 
 content:
   - ledger:
@@ -92,11 +117,11 @@ content:
           detail: Hardware scaling
         - refs: [tablei]
           description: Ground-state energies per site ($E/N$) on $4\times 4$ for $N_e = 4, 8, 10, 12, 14, 16$ at $U = 4, 8, 12t$
-          tags: [partial]
+          tags: [compared, convergence]
           limits: [tables]
         - refs: [tableii]
           description: Total ground-state energies ($E/t$) on $4\times 4$ for $N_e = 12, 14$ at $U = 4, 8t$ (UHF vs. GHF FED)
-          tags: [partial]
+          tags: [compared, convergence]
           limits: [tables]
         - refs: [fig2]
           description: Half-filled $4\times 4$ relative energy errors vs. $U = 2, 4, 8, 12, 16t$ (VMC vs. SR vs. FED)
@@ -136,10 +161,10 @@ content:
   - section: arXiv:1408.2567 Table I — $4\times 4$ Ground-State Energies per Site ($E/N$ in $t$ units)
 
   - coverage: tablei
-    text: The local basis has at most six determinants.
+    text: Each local GHF-FED basis has the published number of determinants $n$.
 
   - text: |-
-      All 18 $(U/t, N_e, \Theta)$ sectors of Table I are compared below at momentum $\mathbf{k} = (0, 0)$. Published GHF-FED[$n$], CPQMC, RCQMC, and ED energies come verbatim from `arXiv:1408.2567` Table I. The last two columns report local CPU symmetry-projected `UHF-SR` ($n = 1$) and `UHF-FED` ($n = 1, 4, 6$) from `gaussianx`.
+      All 18 $(U/t, N_e, \Theta)$ sectors of Table I at momentum $\mathbf{k} = (0, 0)$, as printed. The [calculation after Table II](#calculation-tables-i-ii) grows a GHF-FED basis with the printed $n$ and symmetry for every row.
 
   - table:
       id: values-ground-state-per-site
@@ -153,15 +178,13 @@ content:
         - Published CPQMC
         - Published RCQMC
         - Published GHF-FED[$n$]
+        - "`gaussianx` GHF-FED[$n$]"
         - Exact ED
-        - "`gaussianx` UHF-SR ($n=1$)"
-        - "`gaussianx` UHF-FED[$n$]"
       align:
         - right
         - right
+        - right
         - left
-        - right
-        - right
         - right
         - right
         - right
@@ -173,170 +196,152 @@ content:
           - $-0.72094(1)$
           - $-0.72063(1)$
           - $-0.72064\;[n=1]$
+          - $-0.72064\;[n=1]$
           - $-0.72064$
-          - $-0.72050$
-          - $-0.72050\;[n=1]$
         - - "8"
           - "4"
           - $^1B_1$
           - $-0.7082(1)$
           - $-0.7075(2)$
           - $-0.7076\;[n=1]$
+          - $-0.70759\;[n=1]$
           - $-0.7076$
-          - $-0.70754$
-          - $-0.70754\;[n=1]$
         - - "12"
           - "4"
           - $^1B_1$
           - $-0.7010(1)$
           - $-0.7002(3)$
           - $-0.7003\;[n=1]$
+          - $-0.70035\;[n=1]$
           - $-0.7003$
-          - $-0.70019$
-          - $-0.70019\;[n=1]$
         - - "4"
           - "8"
           - $^1B_1$
           - $-1.09693(2)$
           - $-1.09597(6)$
           - $-1.09591\;[n=10]$
+          - $-1.09591\;[n=10]$
           - $-1.09593$
-          - $-1.09338$
-          - $-1.09538\;[n=4]$
         - - "8"
           - "8"
           - $^1B_1$
           - $-1.0307(1)$
           - $-1.0282(2)$
           - $-1.0288\;[n=20]$
+          - $-1.02876\;[n=20]$
           - $-1.0288$
-          - $-1.01967$
-          - $-1.02686\;[n=4]$
         - - "12"
           - "8"
           - $^1B_1$
           - $-0.9962(1)$
           - $-0.9940(3)$
           - $-0.9939\;[n=10]$
+          - $-0.99391\;[n=10]$
           - $-0.9941$
-          - $-0.97757$
-          - $-0.99054\;[n=4]$
         - - "4"
           - "10"
           - $^1A_1$
           - $-1.22368(2)$
           - $-1.22380(4)$
           - $-1.22380\;[n=20]$
+          - $-1.22380\;[n=20]$
           - $-1.22381$
-          - $-1.22133$
-          - $-1.22308\;[n=4]$
         - - "8"
           - "10"
           - $^1A_1$
           - $-1.0948(1)$
           - $-1.0942(2)$
           - $-1.0942\;[n=10]$
+          - $-1.09420\;[n=10]$
           - $-1.0944$
-          - $-1.08084$
-          - $-1.09025\;[n=4]$
         - - "12"
           - "10"
           - $^1A_1$
           - $-1.0292(1)$
           - $-1.0278(4)$
           - $-1.0283\;[n=40]$
+          - $-1.02835\;[n=40]$
           - $-1.0284$
-          - $-1.00319$
-          - $-1.02116\;[n=4]$
         - - "4"
           - "12"
           - $^1B_1$
           - $-1.1104(1)$
           - $-1.1084(2)$
           - $-1.1081\;[n=30]$
+          - $-1.10806\;[n=30]$
           - $-1.1081$
-          - $-1.10056$
-          - $-1.10529\;[n=4]$
         - - "8"
           - "12"
           - $^1A_1$
           - $-0.9376(1)$
           - $-0.9329(5)$
           - $-0.9327\;[n=35]$
+          - $-0.93267\;[n=35]$
           - $-0.9328$
-          - $-0.79517$
-          - $-0.89124\;[n=4]$
         - - "12"
           - "12"
           - $^1A_1$
           - $-0.8557(1)$
           - $-0.8507(6)$
           - $-0.8509\;[n=30]$
+          - $-0.85092\;[n=30]$
           - $-0.8512$
-          - $-0.69184$
-          - $-0.74549\;[n=4]$
         - - "4"
           - "14"
           - $^1B_1$
           - $-0.9863(1)$
           - $-0.9840(1)$
           - $-0.9840\;[n=20]$
+          - $-0.98397\;[n=20]$
           - $-0.9840$
-          - $-0.97573$
-          - $-0.98124\;[n=4]$
         - - "8"
           - "14"
           - $^1B_1$
           - $-0.7461(1)$
           - $-0.7417(8)$
           - $-0.7417\;[n=40]$
+          - $-0.74172\;[n=40]$
           - $-0.7418$
-          - $-0.71281$
-          - $-0.73142\;[n=4]$
         - - "12"
           - "14"
           - $^1B_1$
           - $-0.6296(2)$
           - $-0.627(4)$
           - $-0.6281\;[n=30]$
+          - $-0.62808\;[n=30]$
           - $-0.6282$
-          - $-0.58531$
-          - $-0.61454\;[n=4]$
         - - "4"
           - "16"
           - $^1A_1$
           - $-0.85140(6)$
           - $-0.85133(6)$
           - $-0.85134\;[n=10]$
+          - $-0.85134\;[n=10]$
           - $-0.85137$
-          - $-0.84770$
-          - $-0.85073\;[n=6]$
         - - "8"
           - "16"
           - $^1A_1$
           - $-0.5293(2)$
           - $-0.5291(2)$
           - $-0.5293\;[n=10]$
+          - $-0.52929\;[n=10]$
           - $-0.5293$
-          - $-0.52514$
-          - $-0.52707\;[n=6]$
         - - "12"
           - "16"
           - $^1A_1$
           - $-0.3741(2)$
           - $-0.3739(4)$
           - $-0.3745\;[n=10]$
+          - $-0.37451\;[n=10]$
           - $-0.3745$
-          - $-0.36094$
-          - $-0.36597\;[n=6]$
 
   - section: arXiv:1408.2567 Table II — Total Energies ($E$ in $t$ units) on $4\times 4$ ($N_e = 12, 14$)
 
   - coverage: tableii
-    text: The local basis has at most six determinants.
+    text: Each local UHF-FED basis has the published number of determinants $n$. The GHF-FED rows repeat Table I.
 
   - text: |-
-      Total ground-state energies $E = 16 \times (E/N)$ are compared against published UHF-CPQMC, UHF-FED[$n$], GHF-CPQMC, GHF-FED[$n$], and ED from `arXiv:1408.2567` Table II:
+      Total ground-state energies $E = 16 \times (E/N)$ as printed in Table II.
 
   - table:
       id: values-energy-total
@@ -349,15 +354,15 @@ content:
         - $\Theta$
         - Published UHF-CPQMC
         - Published UHF-FED[$n$]
+        - "`gaussianx` UHF-FED[$n$]"
         - Published GHF-CPQMC
         - Published GHF-FED[$n$]
         - Exact ED
-        - "`gaussianx` UHF-FED[$n=4$]"
       align:
         - right
         - right
-        - left
         - right
+        - left
         - right
         - right
         - right
@@ -369,37 +374,50 @@ content:
           - $^1B_1$
           - $-17.7327(8)$
           - $-17.7293\;[n=130]$
+          - $-17.7289\;[n=130]$
           - $-17.7301(1)$
           - $-17.7296\;[n=30]$
           - $-17.7296$
-          - $-17.6846\;[n=4]$
         - - "8"
           - "12"
           - $^1A_1$
           - $-14.914(3)$
           - $-14.9227\;[n=160]$
+          - $-14.9229\;[n=160]$
           - $-14.920(1)$
           - $-14.9232\;[n=35]$
           - $-14.925$
-          - $-14.2599\;[n=4]$
         - - "4"
           - "14"
           - $^1B_1$
           - $-15.7482(5)$
           - $-15.7422\;[n=50]$
+          - $-15.7425\;[n=50]$
           - $-15.7455(2)$
           - $-15.7440\;[n=20]$
           - $-15.7446$
-          - $-15.6998\;[n=4]$
         - - "8"
           - "14"
           - $^1B_1$
           - $-11.872(3)$
           - $-11.8665\;[n=130]$
+          - $-11.8666\;[n=130]$
           - $-11.847(3)$
           - $-11.8672\;[n=40]$
           - $-11.8688$
-          - $-11.7028\;[n=4]$
+
+  - section: Calculation · Tables I–II grown to the published bases
+    aliases: [calculation-tables-i-ii]
+
+  - figure:
+      calculation:
+        label: Tables I–II, each basis grown to the published size
+        image: rodriguez_guzman_2014_fed/repro_1408_tables_basis.webp
+        alt: Left, the gaussianx GHF-FED energy minus the published one for every Table I row with rounding bars; right, the energy above ED against the number of determinants for the four Table II systems, with the published bases as stars
+      result: |-
+        Left: all 18 Table I rows lie within the rounding of the printed GHF-FED energy, eight of them below it; $U = 4t$, $N_e = 10$ ends $4.98\times10^{-6}$ above the printed value, just inside its $5\times10^{-6}$ bar (a margin of $2.4\times10^{-8}$ per site, below the $1.2\times10^{-6}$ seed-to-seed spread, so this row sits at the rounding edge). Right: the UHF bases of Table II approach ED as $n$ grows. At the published $n$ they end $+3.5\times10^{-4}$ ($U = 4t$, $N_e = 12$), $-1.5\times10^{-4}$ ($U = 8t$, $N_e = 12$), $-2.7\times10^{-4}$ ($U = 4t$, $N_e = 14$) and $-8\times10^{-5}$ ($U = 8t$, $N_e = 14$) from the printed total energies.
+
+        The six bases with unoptimized steps in their first growth were regrown with the corrected greedy step; no energy rises with $n$ (see the note on unoptimized determinants). The dashed curves are the GHF bases of Table I for the same systems.
 
   - divider: true
 
@@ -417,7 +435,7 @@ content:
         image: rodriguez_guzman_2014_fed/repro_1408_fig2_4x4_err.webp
         alt: gaussianx 1408.2567 Fig. 2
       result: |-
-        We run local `UHF-SR` ($n = 1$) and `UHF-FED` ($n = 6$) with exact $\mathrm{SU}(2) \times T_{\mathbf{r}} \times D_4$ projection onto $^1A_1$ (`k = (0, 0)`). With only $n = 6$ collinear determinants, `UHF-FED` beats published CPS-Pfaffian VMC at $U = 4t$ (`0.075%` vs. `0.69%`), $U = 8t$ (`0.422%` vs. `0.93%`), and $U = 16t$ (`0.387%` vs. `0.41%`). Larger $n$ and non-collinear GHF determinants push the $U = 2t$ (`3.64%`) and $U = 12t$ (`2.28%`) errors toward `< 0.01%`.
+        We run local `UHF-SR` ($n = 1$) and `UHF-FED` ($n = 6$) with exact $\mathrm{SU}(2) \times T_{\mathbf{r}} \times D_4$ projection onto $^1A_1$ (`k = (0, 0)`). With only $n = 6$ collinear determinants, `UHF-FED` beats published CPS-Pfaffian VMC at $U = 4t$ (`0.075%` vs. `0.69%`), $U = 8t$ (`0.422%` vs. `0.93%`), and $U = 16t$ (`0.387%` vs. `0.41%`). At $U = 2t$ (`3.64%`) and $U = 12t$ (`2.28%`) it stays far above the published GHF-FED[$n=10$] errors. GHF-FED with $n = 10$ was not run for this figure.
 
   - section: arXiv:1408.2567 Fig. 3 — Correlation Energy Recovery $\kappa(1/n)$ on $6\times 6$ and $8\times 8$
 

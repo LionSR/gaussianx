@@ -11,11 +11,24 @@ tables, :func:`write_arrays` and :func:`read_arrays` for NetCDF arrays,
 
 Inspect a ``runs/`` directory from the terminal with
 ``python -m gaussianx.experiment {list,show,table}``.
+
+Results that several scripts or users reuse live under one data root given by
+the environment variable ``GAUSSIANX_DATA``; when it is unset the root is
+:data:`ROOT` (``runs`` in the working directory). :func:`data_root` returns
+``$GAUSSIANX_DATA/<name>`` for one kind of data, so every program that reads
+or writes it agrees on the location. Exact-diagonalization results from
+:func:`gaussianx.ed.exact`, for example, are ordinary runs under
+``data_root("ed")``:
+
+```sh
+export GAUSSIANX_DATA=/shared/gaussianx-data
+python -m gaussianx.experiment list --root "$GAUSSIANX_DATA/ed"
+```
 """
 
 from .cli import run_cli, subcommand_cli
 from .config import Choice, Config, Resources, digest, dump, identity, load, replace
-from .store import ROOT, Run, cache_or_run, records, runs, sweep, table
+from .store import ROOT, Run, cache_or_run, data_root, records, runs, sweep, table
 from .harness import parse_floats, read_arrays, read_rows, timed, write_arrays, write_rows
 
 __all__ = [
@@ -25,6 +38,7 @@ __all__ = [
     "Resources",
     "Run",
     "cache_or_run",
+    "data_root",
     "digest",
     "dump",
     "identity",

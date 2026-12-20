@@ -13,6 +13,7 @@ from optax._src.linesearch import zoom_linesearch
 
 from .. import dynamics
 from ..geometry.tangent import real_chart
+from ._base import over_starts
 from ..solvers import SolveResult
 from ._base import AbstractMinimizer, ManifoldProblem, _tree_all_finite
 
@@ -41,7 +42,14 @@ def lbfgs(fun, x0, *args, gtol: float, max_steps: int, memory: int = 10) -> Solv
 
 
 def lbfgs_screened(
-    fun, candidates, *args, n_starts: int, gtol: float, max_steps: int, memory: int = 10
+    fun,
+    candidates,
+    *args,
+    n_starts: int,
+    gtol: float,
+    max_steps: int,
+    memory: int = 10,
+    vectorize: bool | None = None,
 ) -> SolveResult:
     """Global search for a few parameters: screen `candidates`, then run `lbfgs` from the best.
 
@@ -49,7 +57,7 @@ def lbfgs_screened(
     the `n_starts` rows of lowest value, and the run with the lowest finite value is
     returned; `n_starts` is static, and with `n_starts` equal to the number of candidates
     the screening is skipped. One evaluation per candidate costs far less than one L-BFGS
-    run per candidate, whose batch runs until its slowest member stops. Pure: usable
+    run per candidate. The runs are vectorized on a GPU only, as in `over_starts`. Pure: usable
     under jit and vmap. The result is a local minimum; the screening grid decides which basins
     are seen.
     """
@@ -58,9 +66,9 @@ def lbfgs_screened(
         values = jax.vmap(lambda x: fun(x, *args))(candidates)
         _, lowest = jax.lax.top_k(-jnp.where(jnp.isfinite(values), values, jnp.inf), n_starts)
         starts = candidates[lowest]
-    runs = jax.vmap(
-        lambda x0: lbfgs(fun, x0, *args, gtol=gtol, max_steps=max_steps, memory=memory)
-    )(starts)
+    runs = over_starts(
+        lambda x0: lbfgs(fun, x0, *args, gtol=gtol, max_steps=max_steps, memory=memory), starts, vectorize
+    )
     best = jnp.argmin(jnp.where(jnp.isfinite(runs.objective), runs.objective, jnp.inf))
     return jax.tree.map(lambda leaf: leaf[best], runs)
 

@@ -105,8 +105,8 @@ def test_balanced_fgs_double_occupancy_limits():
             assert abs(float(r0.observables.double_occupancy) - 0.25) < 1.0e-12
 
 
-def test_imbalanced_ph_fgs_hits_target_densities_and_obeys_variational_bound():
-    """Spin-imbalanced PH-dual FGS hits exact (rho_up, 1 - rho_up), obeys E_FGS >= E_ED, and matches PH duality."""
+def test_imbalanced_densities_energies_and_particle_hole_duality():
+    """Check densities, fixed-sector comparisons and transformed expectation values."""
     with jax.enable_x64():
         for shape, n_up, U in [((4,), 1, -4.0), ((2, 2), 1, -5.0)]:
             V = int(np.prod(shape))
@@ -128,21 +128,66 @@ def test_imbalanced_ph_fgs_hits_target_densities_and_obeys_variational_bound():
             assert abs(float(res_col.observables.rho_up) - rho_up) < 1.0e-10
             assert abs(float(res_col.observables.rho_dn) - rho_dn) < 1.0e-10
 
-            # Variational bound and FFLO <= collinear (within restart tolerance)
+            # Compare with the fixed-sector energies for these two examples.
             assert float(res_fflo.observables.energy_total) >= e_ed - 1.0e-10
             assert float(res_col.observables.energy_total) >= e_ed - 1.0e-10
 
-            # Exact PH duality identities: E_rep = E_att - U * N_up and d_rep = rho_up - d_att
-            np.testing.assert_allclose(
-                res_fflo.repulsive_energy_per_site,
-                float(res_fflo.observables.energy_per_site) - U * rho_up,
-                atol=1.0e-12,
-            )
-            np.testing.assert_allclose(
-                res_fflo.repulsive_double_occupancy,
-                rho_up - float(res_fflo.observables.double_occupancy),
-                atol=1.0e-12,
-            )
+            # Evaluate the repulsive observables directly on the transformed
+            # orbitals, independently of the reported energy shift.
+            hopping = ng.lattice.rectangular_hopping(shape, pbc=True)
+            for trial in (res_fflo, res_col):
+                rep = hf.partial_particle_hole_state(trial.state, shape)
+                observables = hf.hubbard_fgs_observables(rep, hopping, -U)
+                np.testing.assert_allclose(
+                    trial.repulsive_energy_per_site,
+                    observables.energy_per_site,
+                    atol=1e-12,
+                    rtol=0.0,
+                )
+                np.testing.assert_allclose(
+                    trial.repulsive_double_occupancy,
+                    observables.double_occupancy,
+                    atol=1e-12,
+                    rtol=0.0,
+                )
+
+
+def test_partial_particle_hole_observables_and_staggered_sign():
+    """Contract both Hamiltonians independently and test the sign in the partial map."""
+    with jax.enable_x64():
+        shape = (4,)
+        h = ng.lattice.rectangular_hopping(shape, pbc=True)
+        a = hf.solve_balanced_hubbard_fgs(shape, rho=0.5, U=-4.0).state
+        b = hf.partial_particle_hole_state(a, shape)
+        att = hf.hubbard_fgs_observables(a, h, -4.0)
+        rep = hf.hubbard_fgs_observables(b, h, 4.0)
+        e = att.energy_per_site + 4.0 * att.rho_up
+        d = att.rho_up - att.double_occupancy
+        np.testing.assert_allclose(rep.energy_per_site, e, atol=1e-12, rtol=0.0)
+        np.testing.assert_allclose(rep.double_occupancy, d, atol=1e-12, rtol=0.0)
+
+        # Removing the alternating sign preserves the occupation but reverses
+        # the hopping of the down spin. Omitting the map changes the occupancy.
+        phase = jnp.tile(jnp.array([1.0, -1.0, 1.0, -1.0, 1.0, 1.0, 1.0, 1.0]), 2)
+        wrong = ng.vqs.FermionGaussian(b.Gamma_f * phase[:, None] * phase[None, :])
+        bare = hf.hubbard_fgs_observables(wrong, h, 4.0)
+        assert abs(bare.energy_per_site - e) > 0.1
+        np.testing.assert_allclose(bare.double_occupancy, d, atol=1e-12, rtol=0.0)
+        assert abs(att.double_occupancy - d) > 0.1
+
+
+def test_collinear_spin_rotation_can_induce_pairing_after_particle_hole_map():
+    """For a Néel determinant the initial quantization axis matters."""
+    with jax.enable_x64():
+        staggered = jnp.array([-1.0, 1.0, -1.0, 1.0])
+        h = jnp.diag(jnp.concatenate([staggered, -staggered]))
+        neel = ng.vqs.FermionGaussian.fermi_sea(h, 4)
+        aligned = hf.align_spin_sz_zero(neel)
+        normal = hf.partial_particle_hole_state(neel, (4,))
+        paired = hf.partial_particle_hole_state(aligned, (4,))
+        np.testing.assert_allclose(normal.pairing_matrix, 0.0, atol=1e-14)
+        onsite = jnp.diag(paired.pairing_matrix[:4, 4:])
+        np.testing.assert_allclose(jnp.abs(onsite), 0.5, atol=1e-14, rtol=0.0)
 
 
 def test_exact_1d_lieb_wu_bethe_ansatz_matches_fock_ed():

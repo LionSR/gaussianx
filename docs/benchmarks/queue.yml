@@ -29,19 +29,6 @@ runs:
     observables: [phase boundaries, RMS domain-wall width]
     compare: Compare both phase diagrams and extend the wall fit using the square root of the second moment.
 
-  kraus-axis-digitized:
-    group: resolution
-    page: hubbard
-    anchor: note-choose-the-neel-axis-before-comparing-the-correlations-in-fig-10
-    refs: [1005-fig10, 1005-fig11]
-    needs: data
-    target:
-      source: Figs. 10 and 11 digitized from the arXiv vector PDFs
-    baseline:
-      source: fit table in the record, without committed data or script
-    observables: [equal-time spin correlations, magnetic structure factor]
-    compare: The digitized curves arrive with PR #275 (digitize_1005_5284.py and published_1005_5284_fig10_11.csv). Once it is on main, cite its CSV in the note, regenerate the cos²θ table from it and check that it matches.
-
   kraus-trap-maps:
     group: resolution
     page: hubbard
@@ -221,7 +208,7 @@ runs:
       outcome: partial
       evidence: https://github.com/LionSR/gaussianx/pull/246
       finding: >-
-        Regenerated on tqo with the iteration caps removed and the converged flag, residual and steps
+        Regenerated on a cluster with the iteration caps removed and the converged flag, residual and steps
         stored per solve: Fig. 1 120 of 120, Fig. 3 152 of 152, Fig. 9 33 of 33 (three starts per doped
         point), Fig. 11 27 of 27 converged. Against a rerun of the code that made the earlier files (not
         stored), no energy rises.
@@ -439,7 +426,7 @@ runs:
       lattice: 10 × 10
       neel_axis: along z, perpendicular to z and averaged over directions
     observables: [equal-time spin correlations, local moment, magnetic structure factor]
-    compare: Compare the profile along the published path, returning along the diagonal. The per-u Néel axis fit to the digitized Figs. 10 and 11 is tracked by kraus-axis-digitized; once its data and script are committed, check the axial points and the Fig. 11 peak S(π,π) against them.
+    compare: Compare the profile along the published path, returning along the diagonal. The per-u Néel axis fit to the digitized Figs. 10 and 11 is stored in 1005_5284_fig10_axis_fit.csv; the paper's own axis choice remains unknown.
     tags: [convention]
 
   wahl-bulk:
@@ -502,6 +489,9 @@ runs:
 
   rodriguez-projection:
     group: basis
+    deferred: >-
+      The saved bases already test spin and lattice projection on a 4 × 4 square. Revisit the remaining
+      convergence questions if a prediction requires more accurate projected energies.
     page: symmetry
     anchor: arxiv14082567-table-i-4times-4-ground-state-energies-per-site-en-in-t-units
     refs: [tablei, tableii]
@@ -510,15 +500,18 @@ runs:
       lattice: 4 × 4
       determinants: 1–160 by table row
     baseline:
-      determinants: 1, 4, 6 (collinear)
+      determinants: as published (GHF ≤40, UHF ≤160)
     observables: [projected ground-state energy]
     compare: Match each published basis. Compare energy per site in Table I and total energy in Table II after symmetry projection.
 
   rodriguez-uncapped:
     group: basis
+    deferred: >-
+      The existing calculations establish the dependence on the starting determinant and the iteration cap.
+      Reopen this comparison only if a prediction requires converged projected correlations.
     page: symmetry
     anchor: arxiv14082567-table-i-4times-4-ground-state-energies-per-site-en-in-t-units
-    refs: [tablei, fig2, fig6, fig7]
+    refs: [fig2, fig6, fig7]
     needs: compute
     target:
       starts: several per point
@@ -527,7 +520,7 @@ runs:
       starts: 1
       iteration_cap: 45 per determinant
     observables: [projected ground-state energy, structure factors]
-    compare: Rerun the 4 × 4 tables and figures without the iteration cap, keep the lowest of the starts and store its convergence flag.
+    compare: Rerun the 4 × 4 figures (Figs. 2, 6, 7) without the iteration cap, keep the lowest of the starts and store its convergence flag. Tables I–II are grown separately from the published bases.
 
   cruz-sampling:
     group: basis
@@ -600,6 +593,10 @@ runs:
 
   tosca-lattice:
     group: basis
+    deferred: >-
+      The small lattices test the time evolution and parity observable. Resume the larger squares
+      when the finite-size dependence of the relaxation gap or parity is itself the question.
+      Keep the comparison on the three-mode ring separate.
     page: cavity
     anchor: figure-6-2d-driven-dissipative-bosehubbard-steady-state-parity-and-finite-size-scaling
     refs: [fig6, fig7, fig8]
