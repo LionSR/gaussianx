@@ -31,7 +31,6 @@ from .config import _atomic_open, digest, dump, identity, load
 
 if TYPE_CHECKING:
     import numpy as np
-    import pandas as pd
 
 T = TypeVar("T")
 
@@ -366,6 +365,36 @@ class Run:
         return eqx.tree_deserialise_leaves(target, like)
 
 
+    def checkpointed(self, init: T, advance: Callable[[T], T], finished: Callable[[T], Any], name: str = "checkpoint.eqx") -> T:
+        r"""Iterate `state = advance(state)` until `finished(state)`, saving each state, and resume after a stop.
+
+        A long solve or evolution split into chunks: `advance` runs one chunk and
+        must be a deterministic function of the state it is given, so a resumed run
+        equals an uninterrupted one. The first state is the checkpoint
+        ``<run>/<name>`` if it exists, otherwise `init`, which is also the template
+        it is loaded with; every later state is written atomically before
+        `finished` is evaluated, so `finished` may also stop the process (for a time
+        limit) without losing the chunk. The checkpoint is deleted at the end.
+
+        Examples
+        --------
+        A long L-BFGS solve in chunks of 500 steps, with the curvature memory kept::
+
+            init = minimizers.lbfgs(f, x0, gtol=tol, max_steps=0, keep_state=True)
+            result = run.checkpointed(
+                init,
+                lambda r: minimizers.lbfgs(f, r.aux["state"], gtol=tol, max_steps=r.steps + 500),
+                lambda r: r.converged | ~r.aux["state"].active | (r.steps >= total),
+            )
+        """
+        state = self.load_state(init, name) if self.state_path(name).is_file() else init
+        while not bool(finished(state)):
+            state = advance(state)
+            self.save_state(state, name)
+        self.state_path(name).unlink(missing_ok=True)
+        return state
+
+
 def cache_or_run(
     config: Any,
     compute_fn: Callable[[Run], Any],
@@ -546,8 +575,9 @@ def records(
 ) -> list[dict[str, Any]]:
     r"""Aggregate runs into flat dictionaries with dot-separated keys.
 
-    Requires no ``pandas`` dependency. Each dictionary contains ``"run"`` (the
-    hash id), followed by flattened keys from ``config.json`` and ``metrics.json``.
+    Each dictionary contains ``"run"`` (the hash id), followed by flattened
+    keys from ``config.json`` and ``metrics.json``. For a DataFrame, pass the
+    result to ``pandas.DataFrame``.
 
     Parameters
     ----------
@@ -569,38 +599,6 @@ def records(
     return rows
 
 
-def table(
-    selection: Iterable[Run] | None = None,
-    *,
-    root: str | Path = ROOT,
-) -> pd.DataFrame:
-    r"""Aggregate runs into a ``pandas.DataFrame`` via :func:`records`.
-
-    Imports ``pandas`` lazily so the core wheel stays free of a ``pandas``
-    dependency. Install ``gaussianx[benchmarks]`` to enable this helper.
-
-    Parameters
-    ----------
-    selection : Iterable[Run] or None, optional
-        Explicit runs to aggregate. Defaults to all runs under ``root``.
-    root : str or Path, optional
-        Root directory scanned when ``selection`` is ``None``.
-
-    Returns
-    -------
-    pandas.DataFrame
-        Tabular view with one row per run and dot-separated columns.
-    """
-    try:
-        import pandas as pd
-    except ImportError as exc:
-        raise ImportError(
-            "pandas is required for gaussianx.experiment.table(); install "
-            "gaussianx[benchmarks] or use gaussianx.experiment.records()."
-        ) from exc
-    return pd.DataFrame(records(selection, root=root))
-
-
 __all__ = [
     "ROOT",
     "Run",
@@ -609,5 +607,4 @@ __all__ = [
     "records",
     "runs",
     "sweep",
-    "table",
 ]

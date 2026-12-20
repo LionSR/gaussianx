@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import msgspec
+import pytest
 import yaml
 from benchmark_contributions import Credits, finding_sources, load_contributions
 
@@ -23,7 +24,7 @@ class CreditTest(unittest.TestCase):
             {"name": "李明", "orcid": "0000-0002-1694-233X"},
         ]
         credits = msgspec.convert(authors, type=Credits)
-        self.assertEqual(msgspec.to_builtins(credits), authors)
+        assert msgspec.to_builtins(credits) == authors
 
     def test_credit_fields(self):
         for bad in (
@@ -46,7 +47,7 @@ class CreditTest(unittest.TestCase):
                 )
             ),
         ):
-            with self.subTest(bad=bad), self.assertRaises(msgspec.ValidationError):
+            with self.subTest(bad=bad), pytest.raises(msgspec.ValidationError):
                 msgspec.convert(bad, type=Credits)
 
 
@@ -73,14 +74,13 @@ class SubmissionTest(unittest.TestCase):
         return load_contributions(self.tasks, self.directory)
 
     def test_order_and_anonymous_submission(self):
-        self.assertEqual(self.load(), {})
+        assert self.load() == {}
         self.write("second.yml")
         person = [{"name": "Maya", "github": "mai-y"}]
         source = "benchmarks/data.csv"
         (self.root / source).write_text("n,E\n2,0.2\n4,0.1\n")
         self.write("first.yml", contributors=person, evidence=source + "#L2-L3")
-        self.assertEqual(
-            self.load(),
+        assert self.load() == \
             {
                 "check-gap": [
                     {
@@ -91,17 +91,16 @@ class SubmissionTest(unittest.TestCase):
                     },
                     {**self.record, "file": "benchmarks/contributions/second.yml"},
                 ]
-            },
-        )
-        self.assertEqual(self.tasks, {"check-gap": {"status": "open"}})
+            }
+        assert self.tasks == {"check-gap": {"status": "open"}}
 
     def test_invalid_slug_and_linked_submission(self):
         source = self.write("Bad Name.yml")
-        with self.assertRaisesRegex(ValueError, "filename"):
+        with pytest.raises(ValueError, match="filename"):
             self.load()
         moved = source.rename(self.root / "other.yml")
         (self.directory / "linked.yml").symlink_to(moved)
-        with self.assertRaisesRegex(ValueError, "regular contribution"):
+        with pytest.raises(ValueError, match="regular contribution"):
             self.load()
 
     def test_existing_file_requires_a_real_row(self):
@@ -109,7 +108,7 @@ class SubmissionTest(unittest.TestCase):
         source.write_text("N,gap\n2,0.12\n")
         for line in ("#L3", "#L1-L3"):
             self.write("gap.yaml", evidence=source.name + line)
-            with self.assertRaisesRegex(ValueError, "table.csv has no line 3"):
+            with pytest.raises(ValueError, match="table.csv has no line 3"):
                 self.load()
 
     def test_unknown_or_missing_fields(self):
@@ -137,7 +136,7 @@ class SubmissionTest(unittest.TestCase):
         ):
             with (
                 self.subTest(change=change),
-                self.assertRaisesRegex(ValueError, "gap.yml"),
+                pytest.raises(ValueError, match="gap.yml"),
             ):
                 self.write(**change)
                 self.load()
@@ -161,7 +160,7 @@ class SubmissionTest(unittest.TestCase):
         ):
             with (
                 self.subTest(value=value),
-                self.assertRaisesRegex(ValueError, "gap.yml"),
+                pytest.raises(ValueError, match="gap.yml"),
             ):
                 self.write(evidence=value)
                 self.load()
@@ -171,7 +170,7 @@ class SubmissionTest(unittest.TestCase):
         outside.write_text("external")
         (self.root / "data.csv").symlink_to(outside)
         self.write(evidence="data.csv")
-        with self.assertRaises(ValueError):
+        with pytest.raises(ValueError):
             self.load()
 
     def test_invalid_yaml_and_duplicate_keys(self):
@@ -179,7 +178,7 @@ class SubmissionTest(unittest.TestCase):
         for content in ("[", "task: a\ntask: b\n", "task: check-gap\n"):
             with (
                 self.subTest(content=content),
-                self.assertRaisesRegex(ValueError, "gap.yml"),
+                pytest.raises(ValueError, match="gap.yml"),
             ):
                 path.write_text(content)
                 self.load()
@@ -187,13 +186,13 @@ class SubmissionTest(unittest.TestCase):
     def test_duplicate_files(self):
         self.write()
         self.write("new.yml")
-        with self.assertRaisesRegex(ValueError, "duplicate contribution"):
+        with pytest.raises(ValueError, match="duplicate contribution"):
             self.load()
 
     def test_submission_id_does_not_depend_on_yaml_extension(self):
         self.write()
         self.write("gap.yaml", limits="A different limit")
-        with self.assertRaisesRegex(ValueError, "duplicate submission id"):
+        with pytest.raises(ValueError, match="duplicate submission id"):
             self.load()
 
     def test_only_the_selected_submission_supplies_public_credit(self):
@@ -216,26 +215,26 @@ class SubmissionTest(unittest.TestCase):
         def linked():
             return finding_sources(page, self.tasks)["note-gap"][0]
 
-        self.assertEqual(linked()["contributors"], person)
-        self.assertEqual(linked()["file"], "benchmarks/contributions/named.yaml")
-        self.assertEqual(task["status"], "open")
+        assert linked()["contributors"] == person
+        assert linked()["file"] == "benchmarks/contributions/named.yaml"
+        assert task["status"] == "open"
         entry["sources"] = [{"submission": "anon"}]
-        self.assertNotIn("contributors", linked())
+        assert "contributors" not in linked()
         entry["refs"] = ["fig2(b)"]
-        with self.assertRaisesRegex(ValueError, "different target"):
+        with pytest.raises(ValueError, match="different target"):
             linked()
         entry.update(refs=["fig2"], question={"id": "another-task"})
-        with self.assertRaisesRegex(ValueError, "different target or task"):
+        with pytest.raises(ValueError, match="different target or task"):
             linked()
         page["illustration"] = "other"
-        with self.assertRaisesRegex(ValueError, "unknown submission"):
+        with pytest.raises(ValueError, match="unknown submission"):
             linked()
 
     def test_original_commit_is_a_citation_even_for_a_retired_file(self):
         commit = {"commit": "a" * 40, "file": "old/report.md#L7-L9"}
         note = {"id": "note-example", "sources": [commit]}
         page = {"path": "chain.md", "illustration": "chain", "notes": [note]}
-        self.assertEqual(finding_sources(page, {}), {"note-example": [commit]})
+        assert finding_sources(page, {}) == {"note-example": [commit]}
         for sources in (
             [dict(commit, commit="a" * 7)],
             [dict(commit, file="../x")],
@@ -250,11 +249,8 @@ class SubmissionTest(unittest.TestCase):
         ):
             with (
                 self.subTest(sources=sources),
-                self.assertRaisesRegex(ValueError, "chain.md#note-example"),
+                pytest.raises(ValueError, match="chain.md#note-example"),
             ):
                 note["sources"] = sources
                 finding_sources(page, {})
 
-
-if __name__ == "__main__":
-    unittest.main()

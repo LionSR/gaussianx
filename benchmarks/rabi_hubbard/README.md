@@ -19,13 +19,17 @@ $$
 
 The spin at site $j$ controls how much the oscillator at $l$ moves in phase space. A Gaussian describes that motion without a cutoff on the phonon number. To find the ground state, alternate a DMRG update of the spins with an L-BFGS update of the phonon parameters. The moving-frame calculation evolves both after a quench.
 
+The [short-chain Fock table](exact_qpt_n2_n4.csv) stores the magnitude of the raw central spin product in `C_center_fock`. The experimental correlation subtracts the product of the one-spin means. The subtraction vanishes in the parity-even variational state. It can be appreciable for the unprojected Fock iterates, which missed the solver tolerance at and above the mean-field coupling.
+
 ## Reproducing all calculations and figures
 
-To redraw the nine figures from the saved CSVs, install `.[benchmarks,tn]` and run the plot command from the repository root.
+To redraw the nine figures and the alternative calculations from the saved CSVs, install `.[benchmarks,tn]` and run the plot command from the repository root.
 
 ```sh
 python benchmarks/rabi_hubbard/reproduce_2110_03227.py --suite plot
 ```
+
+The [figure comparisons](../../docs/benchmarks/experiments/mei_2022_rabi_hubbard.yml) include four additional WebPs. In Fig. 3 the [Fock](../../docs/assets/benchmarks/mei_2022_rabi_hubbard/repro_2110_fig3_fock.webp) and [TD-NGSMPS](../../docs/assets/benchmarks/mei_2022_rabi_hubbard/repro_2110_fig3_td.webp) views use the same axes and mark unavailable observables. The [symmetric branch of Fig. S5](../../docs/assets/benchmarks/mei_2022_rabi_hubbard/repro_2110_figS5_symmetric.webp) keeps the crossing guides fixed. The [local cutoffs in Fig. S9](../../docs/assets/benchmarks/mei_2022_rabi_hubbard/repro_2110_figS9_local.webp) use the four-ion trajectories from Fig. S8.
 
 <details>
 <summary>Recompute the data and figures</summary>
