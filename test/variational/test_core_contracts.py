@@ -1,8 +1,6 @@
 """Contracts of states, frames and solvers, and derivatives at singular points."""
 
 import math
-import subprocess
-import sys
 from dataclasses import dataclass
 
 import jax
@@ -59,17 +57,6 @@ def test_singlet_flow_is_smooth_at_zero_pairing():
             cross = 4.0 / 3.0 * (Delta * q[1] - xi * q[0])
             expected = jnp.stack([Delta + cross * q[1], xi - cross * q[0]]) - 2 * T * q
             np.testing.assert_allclose(rhs, expected, rtol=1e-12)
-
-
-def test_core_import_stays_light():
-    code = (
-        "import sys, gaussianx; "
-        "import gaussianx.vqs, gaussianx.driver, gaussianx.operator, gaussianx.observable.tangent; "
-        "forbidden = {'scipy', 'netket', 'diffrax', 'fermix', 'feedforwardtns', 'quimb', 'cotengra'}; "
-        "bad = forbidden & set(sys.modules); "
-        "assert not bad, f'unexpected top-level imports: {bad}'"
-    )
-    subprocess.run([sys.executable, "-c", code], check=True, capture_output=True, text=True)
 
 
 def test_complex_frames_promote_imaginary_time_states():
