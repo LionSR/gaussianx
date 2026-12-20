@@ -126,5 +126,5 @@ audit:
   date: 2026-12-20
   by: Antigravity (independent subagent)
   verdict: passed
-  report: https://github.com/LionSR/gaussianx/pull/414
+  report: https://github.com/LionSR/gaussianx/pull/414#issuecomment-7893654950
   digest: sha256:a613bb624da192d3
