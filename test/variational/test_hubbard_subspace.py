@@ -453,7 +453,7 @@ def test_translated_slater_lifts_keep_the_fermionic_signs():
 
         H = ng.operator.Hubbard.triangular(lat, U=6.5, t_prime=0.57)
         orbits = ht.FockOrbits.create(lat, H)
-        images, signs = hs.orbit_action(space, orbits)
+        images, signs = space.site_permutations(orbits.permutations)
         ket = ng.fock.state_vector(state, space)
         direct = jax.vmap(lambda p: ng.fock.state_vector(ng.vqs.SpinSlater(down[p], up[p]), space))
         np.testing.assert_allclose(signs * ket[images], direct(orbits.permutations), atol=1e-13)

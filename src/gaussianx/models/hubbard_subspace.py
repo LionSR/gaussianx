@@ -490,19 +490,6 @@ def _blocks(matrix, sectors):
         yield _transform(matrix, sector.project)
 
 
-def orbit_action(space: SpinSectorSpace, orbits: FockOrbits) -> tuple[Array, Array]:
-    r"""Lift each site permutation to a signed permutation of a spinful Fock basis.
-
-    For a pair of rows $p,s$ in the two returned arrays, the group action
-    sends $|i\rangle$ to $s_i |p_i\rangle$. Its adjoint therefore acts on
-    a ket as `s * psi[p]`. Each array has shape $(|G|, \dim \mathcal H)$.
-    """
-    if space.n_sites != orbits.n_sites:
-        raise ValueError("The spin sector and group must act on the same number of sites.")
-
-    return space.site_permutations(orbits.permutations)
-
-
 def translation_sectors(space: SpinSectorSpace, lattice: PeriodicLattice, orbits: FockOrbits):
     r"""Split a magnetic space by one lattice translation for dense entropy calculations.
 
@@ -572,7 +559,7 @@ class FilteredKets(NamedTuple):
         weights = jax.nn.softmax(self.log_weights, axis=None)
         probabilities = weights.reshape(-1, projectors.spins.size).sum(axis=0)
         v = (self.vectors * jnp.sqrt(weights[..., None])).reshape(-1, space.dim)
-        rho = _average_permutations(v.T @ v.conj(), *orbit_action(space, orbits))
+        rho = _average_permutations(v.T @ v.conj(), *space.site_permutations(orbits.permutations))
         return SpinMixture(log_z, rho, projectors.spins, probabilities)
 
     def symmetrized_operator(self, other: FilteredKets, space: SpinSectorSpace, orbits: FockOrbits):
@@ -603,7 +590,7 @@ class FilteredKets(NamedTuple):
         hermitian = (matrix + matrix.conj().T) / (2 * mass)
         origin = self.log_scale / 2 + other.log_scale / 2
         log_z = origin + (shift + jnp.log(mass))
-        return log_z, _average_permutations(hermitian, *orbit_action(space, orbits))
+        return log_z, _average_permutations(hermitian, *space.site_permutations(orbits.permutations))
 
 
 class MomentumProjectors(NamedTuple):
