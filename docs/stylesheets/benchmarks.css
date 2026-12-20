@@ -35,25 +35,21 @@
   text-wrap: balance;
 }
 .bench-tags,
-.bench-targets,
-.finding-meta,
-.finding-sources {
+.bench-targets {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0.25rem 0.4rem;
 }
 .bench-meta,
-.experiment-sources,
-.finding-meta,
-.finding-sources,
+.reproduction,
+.fig-scores,
 .bench-limit {
   font-size: var(--sl-text-sm);
   color: var(--muted);
   overflow-wrap: anywhere;
 }
 .bench-meta p,
-.note-index details,
 .paper-topic,
 .queue-task {
   margin-block: 0.35rem;
@@ -61,24 +57,6 @@
 .paper-topic summary h3 {
   display: inline;
   font-size: inherit;
-}
-.note-count {
-  float: right;
-  font-variant-numeric: tabular-nums;
-}
-.note-meaning {
-  margin-inline-start: 0.5rem;
-}
-.reproduction {
-  border-inline-start: 0.2rem solid var(--tone);
-  padding-inline-start: 1rem;
-  font-size: var(--sl-text-sm);
-  & .note-title {
-    color: var(--tone);
-  }
-}
-.finding-meta {
-  margin-block-start: 0.5rem;
 }
 .note-title:target,
 .comparison-table:target,
@@ -106,14 +84,6 @@
 }
 
 /* Observation results and interactive plots */
-.fig-scores {
-  border-block-start: var(--border);
-  padding-block: 1rem;
-}
-.fig-score-heading {
-  font-weight: 600;
-  margin-block-end: 0.5rem;
-}
 .fig-scores :is(th, td) {
   font-size: var(--sl-text-sm);
 }
@@ -162,9 +132,6 @@
 .fig-point-chart {
   margin-block: 0.75rem;
   overflow: auto;
-}
-.fig-resources {
-  margin-block-start: 1rem;
 }
 
 .comparison-table {

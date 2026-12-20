@@ -25,14 +25,10 @@ const lines = transpose
 const format = new Intl.NumberFormat("en-US", { useGrouping: false, maximumSignificantDigits: 4 });
 ---
 
-<section
-  class="fig-scores"
-  aria-label="Theory comparison"
-  data-points={url("benchmarks/" + task.point_file)}
->
-  <div class="fig-score-heading">
-    <span>{available ? "Mean absolute error" : "Measurements"}</span>
-  </div>
+<details class="fig-scores" data-points={url("benchmarks/" + task.point_file)}>
+  <summary>
+    {available ? "Measurements and mean absolute errors" : "Measurements and predictions"}
+  </summary>
   <div class="table-data" role="region" aria-label="Comparison with experiment" tabindex="0">
     <table data-theory-rows={transpose ? "" : undefined}>
       <thead hidden={!available}>
@@ -136,9 +132,8 @@ const format = new Intl.NumberFormat("en-US", { useGrouping: false, maximumSigni
       Parentheses give the number of measurements used for the calibration curve.
     </div>
   )}
-  <details class="fig-resources">
-    <summary>Data and reproduction</summary>
-    <Fragment set:html={markup(task.compare, page)} />
+  <Fragment set:html={markup(task.compare, page)} />
+  <p>
     <a href={repo + "/blob/main/benchmarks/" + task.data}>
       {groups.reduce((n, g) => n + g.total, 0)} measurements with predictions and diagnostics
     </a>{" "}
@@ -149,6 +144,6 @@ const format = new Intl.NumberFormat("en-US", { useGrouping: false, maximumSigni
         · <a href={repo + "/blob/main/benchmarks/" + file}>{label}</a>
       </>
     ))}
-  </details>
-</section>
+  </p>
+</details>
 <script src="../../javascripts/experiments.js"></script>
