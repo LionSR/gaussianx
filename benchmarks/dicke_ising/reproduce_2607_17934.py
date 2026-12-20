@@ -207,11 +207,11 @@ def run_stage1_fig2(*, force: bool = False) -> dict[str, Any]:
                     m, spin_solver, mode="ngs", multi_start=True, tol=1e-12, max_iter=80
                 )
                 r_ex = di.solve_dicke_exact(N, float(g), omega=1.0, eps=1.0, n_max=n_max)
-                e_ngs[iN, ig] = r_ngs.energy_per_spin
-                n_ngs[iN, ig] = r_ngs.n_per_spin
-                mz_ngs[iN, ig] = r_ngs.mz
-                lam_ngs[iN, ig] = r_ngs.lam
-                xi_ngs[iN, ig] = r_ngs.xi
+                e_ngs[iN, ig] = r_ngs.aux["energy_per_spin"]
+                n_ngs[iN, ig] = r_ngs.aux["n_per_spin"]
+                mz_ngs[iN, ig] = r_ngs.aux["mz"]
+                lam_ngs[iN, ig] = r_ngs.value["lam"]
+                xi_ngs[iN, ig] = r_ngs.value["xi"]
                 e_ref[iN, ig] = r_ex.energy_per_spin
                 n_ref[iN, ig] = r_ex.n_per_spin
                 mz_ref[iN, ig] = r_ex.mz
@@ -230,7 +230,7 @@ def run_stage1_fig2(*, force: bool = False) -> dict[str, Any]:
             10, g=0.6, J=0.0, n_max=40, pbc=True, max_bond=64, cutoff=1e-11, tol=1e-10
         )
         ig06 = int(np.argmin(np.abs(g_grid - 0.6)))
-        dmrg_check_ngs_diff = abs(dmrg_ngs10.energy_per_spin - e_ngs[0, ig06])
+        dmrg_check_ngs_diff = abs(dmrg_ngs10.aux["energy_per_spin"] - e_ngs[0, ig06])
         dmrg_check_ref_diff = abs(dmrg_ref10.energy_per_spin - e_ref[0, ig06])
 
     wall = time.perf_counter() - t0
@@ -501,15 +501,15 @@ def _run_regime_size_worker(task: tuple[str, int]) -> tuple[str, int, dict[str, 
                 tol=1e-8,
                 max_iter=15,
             )
-            psi_up, lam_up, xi_up, sx_up = r.spin_state, r.lam, r.xi, r.Sx_s
-            if r.energy_per_spin < e_ngs[ig]:
-                e_ngs[ig] = r.energy_per_spin
-                n_ngs[ig] = r.n_per_spin
-                mz_ngs[ig] = r.mz
-                ms2_ngs[ig] = r.ms2
-                chi_ngs[ig] = r.max_bond
-                lam_ngs[ig] = r.lam
-                xi_ngs[ig] = r.xi
+            psi_up, lam_up, xi_up, sx_up = r.value["spin_state"], r.value["lam"], r.value["xi"], r.aux["Sx_s"]
+            if r.aux["energy_per_spin"] < e_ngs[ig]:
+                e_ngs[ig] = r.aux["energy_per_spin"]
+                n_ngs[ig] = r.aux["n_per_spin"]
+                mz_ngs[ig] = r.aux["mz"]
+                ms2_ngs[ig] = r.aux["ms2"]
+                chi_ngs[ig] = r.aux["max_bond"]
+                lam_ngs[ig] = r.value["lam"]
+                xi_ngs[ig] = r.value["xi"]
 
         # Downward branch covers g >= w_lo
         psi_dn = tn_di.make_spin_seed_mps(N, "sx_plus")
@@ -533,15 +533,15 @@ def _run_regime_size_worker(task: tuple[str, int]) -> tuple[str, int, dict[str, 
                 tol=1e-8,
                 max_iter=15,
             )
-            psi_dn, lam_dn, xi_dn, sx_dn = r.spin_state, r.lam, r.xi, r.Sx_s
-            if r.energy_per_spin < e_ngs[ig]:
-                e_ngs[ig] = r.energy_per_spin
-                n_ngs[ig] = r.n_per_spin
-                mz_ngs[ig] = r.mz
-                ms2_ngs[ig] = r.ms2
-                chi_ngs[ig] = r.max_bond
-                lam_ngs[ig] = r.lam
-                xi_ngs[ig] = r.xi
+            psi_dn, lam_dn, xi_dn, sx_dn = r.value["spin_state"], r.value["lam"], r.value["xi"], r.aux["Sx_s"]
+            if r.aux["energy_per_spin"] < e_ngs[ig]:
+                e_ngs[ig] = r.aux["energy_per_spin"]
+                n_ngs[ig] = r.aux["n_per_spin"]
+                mz_ngs[ig] = r.aux["mz"]
+                ms2_ngs[ig] = r.aux["ms2"]
+                chi_ngs[ig] = r.aux["max_bond"]
+                lam_ngs[ig] = r.value["lam"]
+                xi_ngs[ig] = r.value["xi"]
 
         # --- 2. Reference Spin-Boson DMRG: upward + downward across transition window ---
         p_sb_up = tn_di.make_spin_boson_seed_mps(N, n_max, kind=norm_seed)
@@ -745,8 +745,8 @@ def _fig5_ngs_trial(ig: int, tr: int, l0: float, sx0: float, n_sites: int = FIG5
     )
     t_ngs = time.perf_counter() - t_ngs0
     return (
-        t_ngs, r_ngs.energy_per_spin, r_ngs.max_bond, _flag(r_ngs.converged),
-        _flag(r_ngs.spin_solves_converged), r_ngs.n_iters,
+        t_ngs, r_ngs.aux["energy_per_spin"], r_ngs.aux["max_bond"], _flag(r_ngs.converged),
+        _flag(r_ngs.aux["spin_solves_converged"]), r_ngs.steps,
     )
 
 
@@ -834,7 +834,7 @@ def _fig5_convergence_traces() -> dict[str, np.ndarray]:
                 m, solver_tr, mode="ngs", lam_init=init_lam, xi_init=0.0, Sx_init=init_sx,
                 init_spin_state=init_psi, tol=1e-9, max_iter=22,
             )
-            traces[_trace_key(g)] = np.array(res_tr.delta_energy_history, dtype=np.float64)
+            traces[_trace_key(g)] = np.array(res_tr.aux["delta_energy_history"], dtype=np.float64)
     return traces
 
 

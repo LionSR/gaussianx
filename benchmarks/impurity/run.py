@@ -142,7 +142,7 @@ def plot(alphas, gaps, data, squeezing, profiles):
         )
     for ax in axes[1, 2:]:
         ax.legend(loc="lower right")
-    plotting.savepdf(fig, OUT / "equilibrium.pdf")
+    plotting.savefig(fig, OUT / "equilibrium.pdf")
 
 
 if __name__ == "__main__":

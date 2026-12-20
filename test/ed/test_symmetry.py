@@ -8,13 +8,11 @@ import numpy as np
 import pytest
 
 from gaussianx import fock
-from gaussianx.ed import QuSpinEDBackend, SymmetrySector, has_netket, has_quspin, plan
+from gaussianx.ed import QuSpinEDBackend, SymmetrySector, has_quspin, plan
 from gaussianx.lattice import PeriodicLattice, translation_perms
 from gaussianx.vqs.matter_backend import EffectiveHubbardHamiltonian
 
-pytestmark = pytest.mark.skipif(
-    not (has_netket() and has_quspin()), reason="requires the ed and quspin extras"
-)
+pytestmark = pytest.mark.skipif(not has_quspin(), reason="requires the quspin extra")
 
 
 def _hubbard(lattice):

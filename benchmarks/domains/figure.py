@@ -67,7 +67,7 @@ def plot(best, sites):
     top.legend(title=r"$\nu$")
     bottom.set_title("Below the uniform state")
     bottom.set(xlim=(0, None), ylim=(0, None), xlabel=r"$1/L$", ylabel=r"$f_u-f$")
-    plotting.savepdf(fig, HERE / "domains.pdf")
+    plotting.savefig(fig, HERE / "domains.pdf")
 
 
 if __name__ == "__main__":
