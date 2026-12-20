@@ -20,6 +20,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import csv
 import time
 from pathlib import Path
 
@@ -32,7 +33,7 @@ matplotlib.use("Agg")
 from matplotlib.gridspec import GridSpec
 import matplotlib.pyplot as plt
 
-from gaussianx import lattice, plotting
+from gaussianx import lattice, plotting, solvers
 from gaussianx.models import kraus_hubbard as kh
 from gaussianx.observable.mean_field import critical_beta, thermal_gap
 from gaussianx.operator.hubbard import Hubbard
@@ -505,6 +506,33 @@ def compute_fig10_spin_axis(force: bool = False) -> dict[str, np.ndarray]:
     return out
 
 
+def fit_fig10_axis(s10: dict[str, np.ndarray]) -> None:
+    """Fit one cos^2(theta) per u to the digitized Fig. 10 and predict the Fig. 11 peak with it.
+
+    C = c C_z + (1 - c) C_xy is fitted by least squares to the 16 digitized points of each published curve
+    (published_1005_5284_fig10_11.csv, from digitize_1005_5284.py); c S_z + (1 - c) S_xy is then compared with the
+    digitized S(pi, pi), with no further fitting. The published u = 10 peak lies above the plot and was not read.
+    """
+    curves: dict[tuple[str, int], list[float]] = {}  # path order, as the digitizer writes it
+    peaks: dict[int, float] = {}
+    with open(OUT_DIR / "published_1005_5284_fig10_11.csv", newline="") as f:
+        for row in csv.DictReader(f):
+            curves.setdefault((row["figure"], int(row["u"])), []).append(float(row["value"]))
+            if row["figure"] == "11" and (int(row["x"]), int(row["y"])) == (5, 5):
+                peaks[int(row["u"])] = float(row["value"])
+    rows = []
+    for i, u in enumerate(s10["u"]):
+        C = np.array(curves["10", int(u)])
+        assert len(C) == len(PATH_Y16), f"u = {u}: {len(C)} digitized Fig. 10 points"
+        z, xy = s10["C_z"][i], s10["C_xy"][i]
+        c = float(np.dot(C - xy, z - xy) / np.dot(z - xy, z - xy))
+        S = peaks.get(int(u), np.nan)
+        rows.append([int(u), c, float(np.max(np.abs(c * z + (1 - c) * xy - C))), S,
+                     c * s10["S_pipi_z"][i] + (1 - c) * s10["S_pipi_xy"][i], abs(C[0] - z[0])])
+    write_rows(OUT_DIR / "1005_5284_fig10_axis_fit.csv", rows,
+               ["u", "cos2_theta", "max_residual_fig10", "Spipi_published", "Spipi_predicted", "C00_difference"])
+
+
 def plot_fig10_spin_axis(s10: dict[str, np.ndarray]) -> None:
     """Long-range C(5,5) against u for three Néel axes, beside the rotation-invariant C(0,0)."""
     with plotting.style():
@@ -568,7 +596,7 @@ def _trap_point(
     """Lowest gHFT minimum from `init`, seeded 1e-6 displacements of it and `extra` starts; every start's energy and flag."""
     starts = [init, *(init.perturb(jax.random.PRNGKey(k), 1e-6) for k in range(n_displaced)), *extra]
     sols = [kh.solve_ghft_ground_state(H, SHAPE, u=u, init=s, tol=tol, max_steps=max_steps) for s in starts]
-    return min(sols, key=lambda sol: float(sol.objective)), [[float(r.objective), bool(r.converged)] for r in sols]
+    return solvers.lowest(sols), [[float(r.objective), bool(r.converged)] for r in sols]
 
 
 def trap_column(cfg: TrapColumn, run) -> tuple[dict, dict]:
@@ -1407,6 +1435,7 @@ def main() -> None:
             s10 = compute_fig10_spin_axis(force=args.force)
         plot_all_figures(s1, s2, s3, s4)
         plot_fig10_spin_axis(s10)
+        fit_fig10_axis(s10)
 
 
 if __name__ == "__main__":

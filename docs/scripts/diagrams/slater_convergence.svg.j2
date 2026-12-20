@@ -1,7 +1,7 @@
 {% extends "figure.svg.j2" %}
 {% set height = 385 if compact else 223 %}
 {% set samples = slater_data() %}
-{% block title %}What changes when we superpose Slater determinants?{% endblock %}
+{% block title %}Energy and variance of Slater determinant sums{% endblock %}
 {% block description %}Four fermions can hop around a ring and repel their neighbors. With one, two and four Slater determinants, the mean energy barely moves as the spread of measured energies narrows. Each bar spans one standard deviation on either side of the mean.{% endblock %}
 {% block drawing %}
   <style>svg:root { max-width: 100%; height: auto }</style>

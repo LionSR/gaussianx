@@ -1,0 +1,13 @@
+# Choose an experiment
+
+[Reproduction protocol](../protocol.md#compare-several-methods-with-an-experiment)
+
+{% for page in experiments %}
+{% set path = page.path.split("/")[-1] %}
+## [{% if page.experiment_group is defined %}{{ page.experiment_group }} · {% endif %}{{ page.title }}]({{ path }})
+
+{% for block in page.content if block.section is defined and block.id is defined and block.level|default(2) == 2 %}
+- [{{ block.section }}]({{ path }}#{{ block.id }})
+{% endfor %}
+
+{% endfor %}

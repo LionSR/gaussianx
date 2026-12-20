@@ -13,6 +13,7 @@ from numpy.testing import assert_allclose
 
 import gaussianx as ng
 from gaussianx import fock
+from gaussianx.lattice import space_group_perms, square_d4_perms, translation_perms
 from gaussianx.minimizers import (
     BoutinBauer,
     minimize_gaussian_sum,
@@ -45,9 +46,6 @@ from gaussianx.vqs import (
     SpinSlater,
     project_symmetry,
     project_translation,
-    space_group_perms,
-    square_d4_perms,
-    translation_perms,
 )
 
 

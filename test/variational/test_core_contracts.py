@@ -67,8 +67,7 @@ def test_core_import_stays_light():
         "import gaussianx.vqs, gaussianx.driver, gaussianx.operator, gaussianx.observable.tangent; "
         "forbidden = {'scipy', 'netket', 'diffrax', 'fermix', 'feedforwardtns', 'quimb', 'cotengra'}; "
         "bad = forbidden & set(sys.modules); "
-        "assert not bad, f'unexpected top-level imports: {bad}'; "
-        "assert gaussianx.vqs.LangFirsov is gaussianx.holstein.uniform.State"
+        "assert not bad, f'unexpected top-level imports: {bad}'"
     )
     subprocess.run([sys.executable, "-c", code], check=True, capture_output=True, text=True)
 

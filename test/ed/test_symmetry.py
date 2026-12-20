@@ -9,8 +9,7 @@ import pytest
 
 from gaussianx import fock
 from gaussianx.ed import QuSpinEDBackend, SymmetrySector, has_netket, has_quspin, plan
-from gaussianx.lattice import PeriodicLattice
-from gaussianx.vqs import translation_perms
+from gaussianx.lattice import PeriodicLattice, translation_perms
 from gaussianx.vqs.matter_backend import EffectiveHubbardHamiltonian
 
 pytestmark = pytest.mark.skipif(

@@ -1,7 +1,7 @@
 {% extends "figure.svg.j2" %}
 {% set height = 490 if compact else 280 %}
 {% set series = bond_data() %}
-{% block title %}How large a bond does this ladder need?{% endblock %}
+{% block title %}Bond dimension convergence on the ladder{% endblock %}
 {% block description %}A matrix product state winds along a two-leg ladder. The energy per site approaches the large-bond reference faster for charge order than for spin order.{% endblock %}
 {% block drawing %}
   <style>svg:root { max-width: 100%; height: auto }</style>

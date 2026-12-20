@@ -59,3 +59,30 @@ class PhasedState[S]:
         else:
             s = jax.tree.map(lambda y, dy: y + h * dy, self.state, tangent.state)
         return PhasedState(s, self.phase + h * tangent.phase)
+
+
+def plaquette_chern_number(frames: Array, weights: Array | None = None) -> Array:
+    r"""Fukui–Hatsugai–Suzuki plaquette sum $-\frac{1}{2\pi}\sum_{\Box} w_{\Box} \arg(L_1 L_2 L_3 L_4)$ on a periodic 2D grid.
+
+    `frames` has shape `(nkx, nky, n, n_occ)` and holds a basis of the occupied
+    subspace at each grid point; the links are the unit-modulus determinants of
+    the overlaps between neighbouring frames, so the result does not depend on
+    the gauge of each frame. With `weights=None` every plaquette has unit weight
+    and the sum is the Chern number in the sign convention of `1308.0316` Eq. (13)
+    and `1405.0447` Eq. (24). Otherwise `weights` has shape `(nkx, nky)` and
+    $w_{\Box}$ is its mean over the four corners of the plaquette.
+    """
+    U_x = jnp.roll(frames, -1, axis=0)
+    U_y = jnp.roll(frames, -1, axis=1)
+    U_xy = jnp.roll(U_x, -1, axis=1)
+
+    def link(A: Array, B: Array) -> Array:
+        det = jnp.linalg.det(jnp.einsum("...ai,...aj->...ij", A.conj(), B))
+        mag = jnp.abs(det)
+        return jnp.where(mag > 0, det / jnp.where(mag > 0, mag, 1.0), jnp.ones_like(det))
+
+    flux = jnp.angle(link(frames, U_x) * link(U_x, U_xy) * link(U_xy, U_y) * link(U_y, frames))
+    if weights is not None:
+        w_x = jnp.roll(weights, -1, axis=0)
+        flux = 0.25 * (weights + w_x + jnp.roll(weights, -1, axis=1) + jnp.roll(w_x, -1, axis=1)) * flux
+    return -jnp.sum(flux) / (2.0 * jnp.pi)

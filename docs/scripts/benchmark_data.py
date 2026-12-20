@@ -9,6 +9,7 @@ import yaml
 from benchmark_audit import resolve_audit
 from benchmark_measurements import resolve_measurements
 from benchmark_subject import validate_subject
+from benchmark_theories import resolve_theories
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "docs/benchmarks"
@@ -117,6 +118,8 @@ def target_label(target: str) -> str:
     """Format the printed number. The actual destination always comes from sources()."""
     key = reference(target).split("-")[-1]
     panel = target[len(reference(target)) :]
+    if key.startswith("figed") and key[5:].isdigit():
+        return "Extended Data Fig. " + key[5:] + panel
     if key.startswith("fig"):
         return "Fig. " + key[3:].upper() + panel
     if key.startswith("table"):
@@ -578,6 +581,7 @@ def catalog() -> dict[str, dict]:
         page["path"] = path.relative_to(DATA).with_suffix(".md").as_posix()
         page["urls"] = sources(page)
         resolve_measurements(page, ROOT / "benchmarks")
+        resolve_theories(page, ROOT / "benchmarks")
         check_page(page)
         for note in notes(page):
             for entry in observations(note):

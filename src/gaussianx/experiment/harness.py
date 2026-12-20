@@ -120,16 +120,20 @@ def read_rows(
     return [{k: types.get(k, default)(v) for k, v in row.items()} for row in rows]
 
 
-_COMPRESS_FROM = 1 << 16  # bytes; below this a compressed chunk costs more than it saves
+_COMPRESS_FROM = 4096  # bytes; below this the chunk index outweighs the saving
 
 
-def write_arrays(path: str | Path, dataset: Any) -> Path:
-    r"""Write an ``xarray.Dataset`` as a NetCDF4 file, atomically.
+def write_arrays(
+    path: str | Path,
+    dataset: Any,
+    dims: Mapping[str, Sequence[str]] | None = None,
+) -> Path:
+    r"""Write an ``xarray.Dataset``, or a mapping of arrays, as a NetCDF4 file, atomically.
 
     NetCDF has no complex type, so a complex variable ``name`` is stored as
     the two real variables ``name_re`` and ``name_im``; :func:`read_arrays`
     joins them again, and any other language reads two ordinary arrays.
-    Variables of 64 kB or more are compressed (zlib with byte shuffling).
+    Variables of 4 kB or more are compressed (zlib with byte shuffling).
 
     Name every dimension, give coordinates their values, and put units,
     conventions (total or per site) and provenance in ``attrs``: the file
@@ -140,14 +144,26 @@ def write_arrays(path: str | Path, dataset: Any) -> Path:
     path : str or Path
         Destination file, by convention with the suffix ``.nc``. Parent
         directories are created.
-    dataset : xarray.Dataset
-        Variables with named dimensions. Coordinates must be real.
+    dataset : xarray.Dataset or mapping from str to array
+        Variables with named dimensions; coordinates must be real. A plain
+        mapping of arrays needs ``dims``.
+    dims : mapping from str to sequence of str, optional
+        For a mapping of arrays: the dimension names of each array. An array
+        left out must be a scalar.
 
     Returns
     -------
     Path
         The written path.
     """
+    if not hasattr(dataset, "data_vars"):  # a plain mapping; a Dataset is a Mapping too
+        import numpy as np
+        import xarray as xr
+
+        dims = {} if dims is None else dims
+        dataset = xr.Dataset({name: (tuple(dims.get(name, ())), np.asarray(value)) for name, value in dataset.items()})
+    elif dims is not None:
+        raise ValueError("dims applies to a mapping of arrays; a Dataset names its own dimensions.")
     complex_names = [name for name, v in dataset.variables.items() if v.dtype.kind == "c"]
     if any("complex_part" in v.attrs for name, v in dataset.variables.items() if name not in complex_names):
         raise ValueError("The attribute 'complex_part' is reserved for the parts of complex variables.")
@@ -179,17 +195,20 @@ def write_arrays(path: str | Path, dataset: Any) -> Path:
     return path
 
 
-def read_arrays(path: str | Path) -> Any:
+def read_arrays(path: str | Path, *, as_dict: bool = False) -> Any:
     r"""Read a NetCDF4 file written by :func:`write_arrays` into memory.
 
     Parameters
     ----------
     path : str or Path
         Source file.
+    as_dict : bool, optional
+        Return a dictionary of NumPy arrays, coordinates included, in place of
+        the dataset. Dimension names and attributes are dropped.
 
     Returns
     -------
-    xarray.Dataset
+    xarray.Dataset or dict
         The stored variables, with each ``name_re``, ``name_im`` pair joined
         into the complex variable ``name``.
     """
@@ -203,7 +222,10 @@ def read_arrays(path: str | Path) -> Any:
             attrs = {k: v for k, v in real.attrs.items() if k != "complex_part"}
             joined[base] = (real + 1j * stored[imag_name]).assign_attrs(attrs)
             parts += [name, imag_name]
-    return stored.drop_vars(parts).assign(joined)
+    dataset = stored.drop_vars(parts).assign(joined)
+    if as_dict:
+        return {name: variable.values for name, variable in dataset.variables.items()}
+    return dataset
 
 
 def parse_floats(raw: Iterable[str] | None, default: Iterable[float]) -> list[float]:

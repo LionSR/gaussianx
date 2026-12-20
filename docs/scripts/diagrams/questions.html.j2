@@ -1,6 +1,6 @@
 {% from "physics_picture.j2" import picture with context %}
 <div class="question-examples">
-<div class="physics-questions" role="group" aria-label="Choose a physical question">
+<div class="physics-questions" role="group" aria-label="Select an application">
   {% for plate in questions %}
   <input type="radio" name="question" id="choose-{{ plate.key }}" aria-controls="example-{{ plate.key }}"{% if loop.first %} checked{% endif %}>
   <label for="choose-{{ plate.key }}">
