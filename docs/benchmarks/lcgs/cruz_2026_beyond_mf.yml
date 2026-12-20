@@ -496,6 +496,6 @@ content:
 audit:
   date: 2026-12-20
   by: Claude (independent audit agent)
-  verdict: findings
+  verdict: passed
   report: https://github.com/LionSR/gaussianx/pull/390
-  digest: sha256:9acc469b1b5c96bc
+  digest: sha256:cb797821b5a6e8eb
