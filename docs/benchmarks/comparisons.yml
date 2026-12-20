@@ -1,19 +1,19 @@
 title: Reproducing the papers
 
 intro: |-
-  The [paper index](https://sirui-lu.com/gaussianx/benchmarks/#paper-coverage) lists each paper once with its coverage. Figure and table numbers follow the cited arXiv version. Some linked plots combine several published panels or include independent checks.
+  The [paper index](https://sirui-lu.com/gaussianx/benchmarks/#paper-coverage) lists each paper once with its comparison coverage. Figure and table numbers follow the cited arXiv version, even when a local plot combines several published panels or adds independent checks.
 
   ## Reproduction criteria
 
-  The [reproduction protocol](https://sirui-lu.com/gaussianx/benchmarks/protocol/) explains how to compare one result, test a plausible alternative and report what remains **Open**. The two optional scores describe **severity** (how much changes) and **confidence** (how clear the difference is). Both run from 1 to 5.
+  The [reproduction protocol](https://sirui-lu.com/gaussianx/benchmarks/protocol/) specifies how to compare a result, test plausible alternatives, and record items that remain **Open**, with optional 1–5 scores for **severity** (impact on the claim) and **confidence** (strength of the evidence).
 
-  {tag:partial} means that some part of the calculation differs from the paper. Check the system size, basis and sampling before comparing curves. A small residual tells you the solver found a nearly stationary state. It may still miss the ground state.
+  Verify the system size, basis, and sampling before comparing curves; a small residual indicates a nearly stationary state, not necessarily the global ground state.
 
-  [Browse findings](https://sirui-lu.com/gaussianx/benchmarks/#findings), see the [reproduction queue](https://sirui-lu.com/gaussianx/benchmarks/queue/) or run `python benchmarks/methods/check_reproduction.py` to try the examples.
+  [Browse findings](https://sirui-lu.com/gaussianx/benchmarks/#findings), see the [reproduction queue](https://sirui-lu.com/gaussianx/benchmarks/queue/), or run `python benchmarks/methods/check_reproduction.py` to execute the quick checks.
 
   ## Run a benchmark
 
-  For a first check, follow [one state in imaginary and real time](methods/compare.py). The energy should fall in imaginary time and stay constant in real time. Run from the repository root with Python 3.14.
+  As an initial sanity check, run [imaginary- and real-time evolution](methods/compare.py) from the repository root with Python 3.14; the energy should decrease in imaginary time and remain conserved in real time.
 
   ```sh
   uv pip install -e '.[benchmarks]'
@@ -21,13 +21,13 @@ intro: |-
   ```
 
 verification:
-  title: How can I check a result independently?
+  title: Independent verification
   body: |-
-    To extract points from a published plot, install `.[digitize]`. Read a vector figure with [pdfplumber](https://github.com/jsvine/pdfplumber) and a bitmap with `gaussianx.experiment.digitize`. If the source already provides numbers, compare directly. The [repulsive Hubbard example](hubbard/README.md) distinguishes replaying six published NeuralHubbard measurements from optimizing a new trial state.
+    To digitize points from a published plot, install `.[digitize]` and extract vector figures with [pdfplumber](https://github.com/jsvine/pdfplumber) or bitmaps with `gaussianx.experiment.digitize`. When numerical tables are already available, compare against them directly; for example, the [repulsive Hubbard benchmark](hubbard/README.md) separates replaying six published NeuralHubbard values from optimizing a new trial state.
 
-    You can also [carry one calculation across models](reuse/README.md). Follow a [Holstein state](reuse/study_a_holstein.pdf) into a response calculation, or apply the same transformation to [different spin systems](reuse/study_b_spins.pdf). The [comparison plots](reuse/comparisons.pdf) show where independent calculations agree.
+    Calculations can also be [reused across models](reuse/README.md), such as passing a [Holstein state](reuse/study_a_holstein.pdf) into a response calculation or applying the same transformation across [different spin systems](reuse/study_b_spins.pdf); the [comparison plots](reuse/comparisons.pdf) document where independent calculations agree.
 
-    To isolate a discrepancy in a transformed state, check the [conditional displacement](moving_frame/README.md) on its own. For a fermionic overlap, [compare Fermix with PFAPACK](pfaffian/README.md) before testing [local determinant and Pfaffian updates](pfaffian/UPDATES.md).
+    To isolate a discrepancy in a transformed state, test the [conditional displacement](moving_frame/README.md) separately. For fermionic overlaps, [compare Fermix with PFAPACK](pfaffian/README.md) before testing [local determinant and Pfaffian updates](pfaffian/UPDATES.md).
 
 conclusion: |-
   ## Coordinate transformations

@@ -216,7 +216,7 @@
   }
 
   // Draw measured cells only. Neither a missing position nor a missing
-  // calculation specifies a zero. The same colour represents the same value.
+  // calculation specifies a zero. The same color represents the same value.
   function plane(values, titles, residual, { ink, blue, rust }, chart) {
     const peak = Math.max(...values.map((v) => Math.abs(v.estimate ?? 0))) || 1;
     const positive = !residual && chart.color_domain === "nonnegative";
@@ -460,7 +460,7 @@
       }
     }
 
-    const theory = host.closest("[data-task]").querySelector("select.fig-theory");
+    const theory = document.getElementById("theory-" + host.closest("[data-task]").dataset.task);
 
     function numbers() {
       series.select.hidden = true;
@@ -564,15 +564,9 @@
   function enable(section) {
     const table = section.querySelector("table");
     // A method can have predictions but no score for any observable.
-    const pair = section.closest("[data-task]");
-    const methods = new Map(
-      [...pair.querySelectorAll("[data-theory]")].map((note) => [
-        note.dataset.theory,
-        note.dataset.label,
-      ]),
-    );
+    const methods = new Map(JSON.parse(section.dataset.methods));
     let data;
-    const task = pair.dataset.task;
+    const task = section.dataset.task;
     const url = section.dataset.points;
     const columns = table.hasAttribute("data-theory-rows");
     const rows = [...table.tBodies[0].rows];
@@ -637,7 +631,7 @@
           );
         } catch {
           data = null;
-          host.textContent = "Cannot load these points. The source table is linked below.";
+          host.textContent = "Unable to load point data. Use the source table linked below.";
         }
       });
       if (location.hash === "#" + id) {

@@ -45,7 +45,7 @@
   }
 }
 .physics-example figcaption {
-  text-align: center;
+  text-align: start;
 }
 @media (max-width: 700px) {
   .doc-figure picture {
@@ -107,7 +107,7 @@
 /* Both panes share label, chart and caption rows even when their labels wrap. */
 .fig-pair {
   container-type: inline-size;
-  border-block: var(--border);
+  border-block-start: var(--border);
   font-size: var(--sl-text-sm);
   & :where(p) {
     margin-block: 0.5rem;
@@ -121,23 +121,19 @@
     cursor: zoom-in;
     object-fit: contain;
   }
-  & :where(.fig-pane-label, .fig-calculation) {
+  & :where(.fig-pane-label) {
     overflow-wrap: anywhere;
   }
 }
 .fig-pair-grid {
   display: grid;
-  --panes: 2;
-  grid-template-columns: repeat(var(--panes), minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem 1rem;
   padding-block: 0.75rem;
 }
-.fig-pair-grid:is(.single, [data-layout="stack"]) {
-  --panes: 1;
-}
-@container (width < 36rem) {
-  .fig-pair-grid:not([data-layout]) {
-    --panes: 1;
+@container (width >= 36rem) {
+  .fig-pair-grid:has(> :nth-child(2)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 .fig-pane {
@@ -151,22 +147,17 @@
   width: 100%;
   margin: 0;
 }
-.fig-pane-label,
-.fig-pair-toolbar {
+.fig-pane-label {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 0.4rem;
   font-weight: 600;
 }
-.fig-pair-toolbar {
-  justify-content: space-between;
-}
 .fig-theory {
   flex: 1;
   min-width: 8rem;
 }
-.fig-layout-btn,
 .fig-observable {
   color: var(--blue);
   background: none;

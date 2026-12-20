@@ -27,16 +27,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{ first.question if first else "Figure stories" }} · gaussianx</title>
+  <title>{{ first.question if first else "Figure notes" }} · gaussianx</title>
   {% if first %}<meta name="description" content="{{ first.motivation }} {{ first.answer }}">{% endif %}
   <link rel="stylesheet" href="story.css">
   {% if first %}<script defer src="story.js"></script>{% endif %}
 </head>
 <body>
 <header>
-  <nav aria-label="Figure stories">
+  <nav aria-label="Figure notes">
     <a class="brand" href="{{ site }}"><span aria-hidden="true">{% include "mark.svg" %}</span>gaussianx</a>
-    {% if first %}<a href="index.html">All stories</a>{% else %}<a href="../methods/index.html">Method slides</a>{% endif %}
+    {% if first %}<a href="index.html">All figure notes</a>{% else %}<a href="../methods/index.html">Method overview</a>{% endif %}
     <a href="{{ site }}illustrations/{% if first %}#{{ first.key }}{% endif %}">Gallery</a>
   </nav>
 </header>
@@ -52,20 +52,20 @@
   {{ example(second) }}
 </article>
 <details class="share">
-  <summary>Share this story</summary>
+  <summary>Export</summary>
   <div class="tools" hidden>
     <label for="format">Copy as</label>
     <select id="format">
-      <option value="post">Short post</option>
+      <option value="post">Summary</option>
       <option value="alt">Image description</option>
-      <option value="article">Blog article (Markdown)</option>
+      <option value="article">Markdown</option>
     </select>
     <button type="button">Copy</button>
     <span role="status"></span>
   </div>
-  <textarea id="post" readonly aria-label="Short post" rows="5">{{ post }}</textarea>
+  <textarea id="post" readonly aria-label="Summary" rows="5">{{ post }}</textarea>
   <textarea id="alt" readonly aria-label="Image description" rows="5">{{ first.alt }}</textarea>
-  <textarea id="article" readonly aria-label="Blog article in Markdown" rows="10">{{ markdown }}</textarea>
+  <textarea id="article" readonly aria-label="Markdown" rows="10">{{ markdown }}</textarea>
   <div class="links">
     {% for layout in ["wide","square","portrait"] %}
     <a href="../{{ first.key }}-{{ layout }}.svg" download>{{ layout|capitalize }} SVG</a>
@@ -73,10 +73,10 @@
   </div>
 </details>
 <footer>
-  <a href="{{ second.key }}.html">{{ second.topic }} · Read on →</a>
+  <a href="{{ second.key }}.html">Related: {{ second.topic }} →</a>
 </footer>
 {% else %}
-<h1>Figure stories</h1>
+<h1>Figure notes</h1>
 {% for group, items in groups %}
 <section>
   <h2>{{ group }}</h2>

@@ -54,10 +54,10 @@
 {% block drawing %}
   <style>
     .drawing svg { --paper: inherit; --ink: inherit; --blue: inherit; --rust: inherit }
-    .headline { font-size: {{ 38 if portrait else 51 }}px; font-weight: 650; letter-spacing: -1.6px }
+    .headline { font-size: {{ 36 if portrait else 48 }}px; font-weight: 650; letter-spacing: -.5px }
     .brand { font-size: 27px; font-weight: 700; letter-spacing: -.9px }
     .axis { font-size: {{ 28 if portrait else 23 }}px; font-weight: 550; letter-spacing: -.25px }
-    .answer { font: 32px Georgia, "Times New Roman", serif; letter-spacing: -.35px }
+    .answer { font-size: 29px; font-weight: 450; letter-spacing: -.15px }
     .system { font-size: {{ 34 if portrait else 41 }}px; font-weight: 635; letter-spacing: -1px }
     .choices { font-size: 30px; letter-spacing: -.35px }
     .choices .code { font-size: 30px }

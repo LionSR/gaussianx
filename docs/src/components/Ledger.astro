@@ -1,5 +1,5 @@
 ---
-import { baseRef, rowId, targets, visible, type Page } from "../lib/catalog.ts";
+import { baseRef, rowId, tags, targets, visible, type Page } from "../lib/catalog.ts";
 import type { Block } from "../lib/schema.ts";
 import { tasks } from "../lib/site.ts";
 import { linkedWork } from "../lib/search.ts";
@@ -59,15 +59,19 @@ const md = (s: string) => markup(s, page, true);
                     </th>
                   );
                 if (key !== "status") return <td set:html={md(String(row[key] ?? ""))} />;
+                const status = visible(page.codes(row), "ledger").map((k) => tags[k].label);
+                const description = [...status, row.detail].filter(Boolean).join(" · ");
+                const limits = page.limits(row);
                 return (
                   <td>
-                    <Tags codes={visible(page.codes(row), "ledger")} limits={page.limits(row)} />
-                    {row.detail && <span set:html={md(row.detail)} />}
+                    <Fragment set:html={md(description)} />
+                    {description && limits.length > 0 && " · "}
+                    <Tags limits={limits} />
                     {linked[id]?.map((k) => (
                       <>
                         <br />
                         <a href={url("benchmarks/queue/#task-" + k)} title={tasks[k].compare}>
-                          <Tags codes={[tasks[k].tags[0]]} link={false} />
+                          {tags[tasks[k].tags[0]].label}
                         </a>
                       </>
                     ))}

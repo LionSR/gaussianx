@@ -1,6 +1,6 @@
 # gaussianx notation
 
-For one oscillator, `Delta_R[0]` gives the mean position and `Gamma_b[0, 0]` gives its variance. Both shape the position density $P(x)$.
+For a single bosonic mode, `Delta_R[0]` stores the mean position quadrature and `Gamma_b[0, 0]` stores its variance, which together determine the marginal position density $P(x)$.
 
 <figure class="doc-figure" markdown="1">
 
@@ -8,13 +8,13 @@ For one oscillator, `Delta_R[0]` gives the mean position and `Gamma_b[0, 0]` giv
 
 <figcaption markdown="1">
 
-[Displacement](https://sirui-lu.com/gaussianx/illustrations/#dressing) moves the peak. [Squeezing](https://sirui-lu.com/gaussianx/illustrations/#squeezing) narrows it. The dashed curve is the vacuum, with zero mean and unit variance.
+Relative to the vacuum reference (dashed curve, zero mean and unit variance), [displacement](https://sirui-lu.com/gaussianx/illustrations/#dressing) shifts the peak and [squeezing](https://sirui-lu.com/gaussianx/illustrations/#squeezing) narrows its width.
 
 </figcaption>
 
 </figure>
 
-Python names follow the symbols, including case. The Nambu covariance $\Gamma_f$ is `Gamma_f`. Each model defines any reduced coordinates it uses.
+Python identifiers match the mathematical symbols including case (for example, `Gamma_f` for $\Gamma_f$), while model-specific reduced coordinates are defined within each model module.
 
 <details markdown="1">
 <summary>Sources for these conventions</summary>
@@ -29,7 +29,7 @@ Python names follow the symbols, including case. The Nambu covariance $\Gamma_f$
 
 ## Shared operation names
 
-These operations share their names with `FeedforwardTNS`. Mode axes come last. Leading batch axes pass through unchanged.
+These operations use the same names as `FeedforwardTNS`, with mode axes trailing and any leading batch axes preserved unchanged.
 
 | Operation | Bosons | Fermions |
 |---|---|---|
@@ -41,19 +41,19 @@ These operations share their names with `FeedforwardTNS`. Mode axes come last. L
 | Imaginary time, pure state | `bosons.imaginary_time_rhs(Gamma_b, h_b)` | `fermions.imaginary_time_rhs(Gamma_f, h_f)` |
 | Fixed temperature | `bosons.imaginary_time_rhs(Gamma_b, Omega_MF)` | `fermions.imaginary_time_rhs(Gamma_f, F_f)` |
 
-$D_b$ and $E_f$ give the dimensionless **normal-mode spectra** of $\Omega_b$ and $\Omega_f$. Pass one scalar per bosonic mode or Nambu pair to `mode_entropy`. Sum the results for total entropy.
+$D_b$ and $E_f$ are the dimensionless **normal-mode spectra** of $\Omega_b$ and $\Omega_f$; passing one scalar per bosonic mode or Nambu pair to `mode_entropy` and summing yields the total von Neumann entropy.
 
-The pure energy fields $h_b, h_f$ and thermal fields $\Omega_{\mathrm{MF}}, \mathcal{F}_f$ have **energy units**. The covariance derivatives assume a fixed frame. For a moving frame, add the connection $O = U_S^{-1}\partial U_S$.
+The pure energy fields $h_b, h_f$ and thermal fields $\Omega_{\mathrm{MF}}, \mathcal{F}_f$ are in **energy units**. The covariance derivatives assume a fixed frame; in a moving frame, include the connection $O = U_S^{-1}\partial U_S$.
 
-**Purity** is $\mathcal{P} = \mathrm{tr}\,\rho^2$. **Rényi-2 entropy** is $S_2 = -\ln\mathcal{P}$ in nats. Spin VMC `state.entropy()` estimates $S_2$ and $\mathcal{P}$. Gaussian states compute von Neumann entropy $S$ separately.
+**Purity** is defined as $\mathcal{P} = \mathrm{tr}\,\rho^2$ and **Rényi-2 entropy** as $S_2 = -\ln\mathcal{P}$ in nats. Spin VMC `state.entropy()` estimates $S_2$ and $\mathcal{P}$, whereas Gaussian states compute the von Neumann entropy $S$ directly.
 
 Reserve $\tilde{\rho} = \Psi\Psi^\dagger$ for an unnormalized spin kernel, $R$ for bosonic quadratures, and $K$ for the Gaussian generator.
 
 ## Operators and basis
 
-Use $\hbar = k_B = 1$. The integers $N_b$ and $N_f$ count physical modes. Each spin orbital counts once. Doubled vectors have length $2N_b$ and $2N_f$, with batch axes first.
+We set $\hbar = k_B = 1$. The integers $N_b$ and $N_f$ count physical modes (each spin orbital counts once), and doubled vectors have trailing lengths $2N_b$ and $2N_f$ after any batch axes.
 
-Doubled vectors use **blocked order**. All first components precede all second components.
+Doubled vectors use **blocked order**, placing all first components before all second components:
 
 $$
 B = \begin{pmatrix}b\\b^\dagger\end{pmatrix},\qquad
@@ -75,7 +75,7 @@ $$
 
 The **quadratures** are $x = b + b^\dagger$ and $p = i(b^\dagger - b)$, with $[R_i, R_j] = 2i\sigma_{ij}$. The **Majorana operators** are $a_1 = c + c^\dagger$ and $a_2 = i(c^\dagger - c)$, with $\{A_i, A_j\} = 2\delta_{ij}$.
 
-In blocked order, $\Sigma^y = -i\sigma = \sigma^y \otimes I$. Interleaved sources use $I \otimes \sigma^y$. **Permute both axes** when importing interleaved data. A single-mode test cannot detect the mismatch.
+In blocked order, $\Sigma^y = -i\sigma = \sigma^y \otimes I$, whereas interleaved conventions use $I \otimes \sigma^y$. Always **permute both axes** when importing interleaved matrices, because a single-mode test cannot detect this ordering mismatch.
 
 ## Gaussian reference
 
@@ -96,11 +96,11 @@ $$
 \Gamma_m = i(W_m \Gamma_f W_m^\dagger - I).
 $$
 
-The **upper normal block** of $\Gamma_f$ is $\langle c_i c_j^\dagger\rangle_G$. The **lower normal block** is $\langle c_i^\dagger c_j\rangle_G$.
+The **upper normal block** of $\Gamma_f$ is $\langle c_i c_j^\dagger\rangle_G$ and the **lower normal block** is $\langle c_i^\dagger c_j\rangle_G$.
 
 The **vacuum** has $\Delta_R = 0$, $\Gamma_b = I$, $\Gamma_m = -\sigma$, and $\Gamma_f = \mathrm{diag}(I, 0)$.
 
-**Pure Gaussian states** satisfy $\Gamma_b \sigma \Gamma_b = \sigma$ and $\Gamma_m^2 = -I$. Never enforce purity on a thermal physical block. Convert external sign or order conventions only at the import boundary.
+**Pure Gaussian states** satisfy $\Gamma_b \sigma \Gamma_b = \sigma$ and $\Gamma_m^2 = -I$; never enforce purity on a thermal physical block, and convert external sign or ordering conventions only at the import boundary.
 
 For fermions write $F_{ij}=\langle c_i c_j\rangle$ and include both orders of the indices in $\|F\|_F^2$. The measure `gaussian_pairing` in [Kraus and Cirac, Eq. (28)](https://arxiv.org/abs/1005.5284v2) is $2\|F\|_F^2/N_f$, where $N_f$ counts physical modes. The function `gaussian_pairing_per_particle` gives $2\|F\|_F^2/\langle N\rangle$ for $\langle N\rangle\geq10^{-12}$ and uses a denominator of $10^{-12}$ below this threshold. For the trap plots the benchmark divides this last value by two. This yields the normalization of Eq. (28) at one particle per site on a spinful lattice.
 
@@ -114,7 +114,7 @@ K = \tfrac{1}{4}\tilde{R}^T \Omega_b \tilde{R} + \tfrac{i}{4}A^T \Omega_m A
   = \tfrac{1}{4}\tilde{R}^T \Omega_b \tilde{R} + \tfrac{1}{2}C^\dagger \Omega_f C.
 $$
 
-Use **dimensionless generators** `Omega_b`, `Omega_m`, and `Omega_f`. Do not pass single-particle energy matrices directly. The fermionic relations are $\Omega_f = i W_m^\dagger \Omega_m W_m / 2$ and $\Gamma_f = (I + e^{-\Omega_f})^{-1}$.
+Use **dimensionless generators** `Omega_b`, `Omega_m`, and `Omega_f` rather than passing single-particle energy matrices directly; the fermionic relations are $\Omega_f = i W_m^\dagger \Omega_m W_m / 2$ and $\Gamma_f = (I + e^{-\Omega_f})^{-1}$.
 
 For **one fermion mode** of energy $\epsilon > 0$, $\Omega_f = \mathrm{diag}(\beta\epsilon, -\beta\epsilon)$ gives occupation $1/(1 + e^{\beta\epsilon})$.
 
@@ -135,7 +135,7 @@ $$
 |\Psi_v(\xi)\rangle = [U(\xi_u) \otimes I]\,|\Psi_G(\xi_g)\rangle,
 $$
 
-where $|\Psi_G\rangle$ purifies $\rho_G$. Unitary $U(\xi_u)$ preserves von Neumann entropy, $S(\rho_v) = S(\rho_G)$. **Nonunitary parity filters** do not preserve entropy.
+where $|\Psi_G\rangle$ purifies $\rho_G$. A unitary transformation $U(\xi_u)$ preserves von Neumann entropy ($S(\rho_v) = S(\rho_G)$), whereas **nonunitary parity filters** do not.
 
 For fermions alone, use the **full Nambu trace** for $S = -\mathrm{tr}(\Gamma_f \ln\Gamma_f)$ and $\ln\mathrm{tr}\,\rho_G^2 = \tfrac{1}{2}\mathrm{tr}\,\ln[\Gamma_f^2 + (I - \Gamma_f)^2]$. One maximally mixed fermion mode has $S = \ln 2$ and purity $\mathcal{P} = 1/2$.
 
@@ -147,11 +147,11 @@ For the unperturbed **Gaussian PEPS parent** in [Wahl et al., Fig. 3](https://ar
 
 The **pure-state energy fields** $h_\Delta, h_b, h_m, h_f$ follow Shi, Demler & Cirac (2018). The gauge connection $O = U_S^{-1}\partial U_S$ adds moving-frame terms.
 
-The **free-energy operator** is $F(\rho) = H + T\ln\rho$. The **scalar free energy** is $f(\rho) = \mathrm{tr}(\rho F) = E - TS$. Unprojected flow obeys $\partial_\tau \rho = -\{F - f, \rho\}$.
+The **free-energy operator** is $F(\rho) = H + T\ln\rho$, the **scalar free energy** is $f(\rho) = \mathrm{tr}(\rho F) = E - TS$, and unprojected imaginary-time flow obeys $\partial_\tau \rho = -\{F - f, \rho\}$.
 
-The **projected thermal fields** $\Omega_{\mathrm{MF}} = \Omega_0 - T\Omega_b$ and $\mathcal{F}_f = \mathcal{H}_f - T\Omega_f$ follow SM37–45 of Shi, Demler & Cirac (2020). In code, `Omega_MF` is the bosonic field. The fermionic `H_f` and `F_f` are $(2N_f, 2N_f)$ Nambu matrices $\mathcal{H}_f$ and $\mathcal{F}_f$. The [BCS benchmark](benchmarks/shi_bcs/README.md) defines its reduced Pauli coordinates locally.
+The **projected thermal fields** $\Omega_{\mathrm{MF}} = \Omega_0 - T\Omega_b$ and $\mathcal{F}_f = \mathcal{H}_f - T\Omega_f$ follow SM37–45 of Shi, Demler & Cirac (2020). In code, `Omega_MF` is the bosonic field, while `H_f` and `F_f` are the $(2N_f, 2N_f)$ Nambu matrices $\mathcal{H}_f$ and $\mathcal{F}_f$; the [BCS benchmark](benchmarks/shi_bcs/README.md) defines its reduced Pauli coordinates locally.
 
-The **electron–phonon coupling** $\lambda_{ln}$ is `lam` in Python because `lambda` is reserved. Hopping renormalization uses the difference $w_{l,nm} = \lambda_{ln} - \lambda_{lm}$. Pairing uses the sum. The [Holstein displacement benchmark](benchmarks/holstein/README.md) fixes the sign of $G$ across models.
+The **electron–phonon coupling** $\lambda_{ln}$ is named `lam` in Python because `lambda` is a reserved keyword. Hopping renormalization uses the difference $w_{l,nm} = \lambda_{ln} - \lambda_{lm}$, whereas pairing uses the sum; the [Holstein displacement benchmark](benchmarks/holstein/README.md) fixes the sign of $G$ across models.
 
 Keep the bosonic displacement $\Delta_R$ distinct from the superconducting gap $\Delta$. Name the trapped-ion stiffness `beta_trap` to distinguish it from inverse temperature $\beta$.
 
