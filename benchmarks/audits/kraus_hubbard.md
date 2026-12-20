@@ -1,5 +1,34 @@
 # Independent audit of the Kraus Hubbard benchmarks
 
+## Independent review at `d815837c` of the three Hubbard studies
+
+20 December 2026 · OpenAI Codex (GPT-6) · **Passed**
+
+All three papers remain unconfirmed. Relative to `4758ccfb`, the [record](https://github.com/LionSR/gaussianx/blob/d815837c355e8670e79c77e8b8827acf56d3227f/docs/benchmarks/fermi_hubbard/kraus_hubbard.yml) lost its former identifier. The cited data and benchmark scripts are unchanged. The review included the revised time integrators and trajectory recorder. Independent computation of the digest over the record, 127 CSV files and 37 NetCDF files agreed with `npm --prefix docs run audit -- docs/benchmarks/fermi_hubbard/kraus_hubbard.yml`.
+
+1. **Yes.** The numerical targets are Figs. 2–24 and Table I of [Kraus and Cirac](https://arxiv.org/abs/1005.5284v2), Fig. 2 and Table I of [Kraus, Lewenstein and Cirac](https://arxiv.org/abs/1305.4577v2), and Fig. 2 of [Kraus and Osborne](https://arxiv.org/abs/1206.3102v2). The record distinguishes diagrams and external Monte Carlo results. The original energy denominator at $u=10$ remains unidentified.
+2. **Yes.** Both printed tables, Hirsch’s three extrapolations on p. 4410 and Varney et al.’s Fig. 4 agree with the recorded references. The ratio test in Fig. 7 eliminates the common denominator without reconstructing it. The figures and tables distinguish published and calculated quantities.
+3. **Yes.** The half-filled gap equation and imaginary-time descent are independent calculations. Exact Lindblad evolution and repeated Gaussian projection are distinct. Identities, finite iteration tests and fits to the published drawings are identified as consistency checks or inferences.
+4. **Yes.** All 33 source checksums agree. Re-extraction from the original drawings reproduced the 19 published CSV files and the Varney comparison byte for byte, and the Fig. 6 palette exactly. The coordinate intervals measure drawing precision. The record identifies the disagreement between Eqs. (76) and (77) in the quartet paper.
+5. **Yes.** The cited data support the comparisons, including the disagreements. Reanalysis of 4,080 projector chains reproduced the 584 estimates and all 20 comparisons. None of their 95% sampling intervals overlaps the corresponding marker. Independent diagonalization using all 156 archived attractive-trap fields placed energies, particle numbers and pairings inside the recorded intervals. Repeating the interval tests confirmed both Fig. 15 density discrepancies and the four open-square exclusions in Fig. 18.
+6. **Yes.** Spin directions, changes of potential and curvature, iteration counts, ramp rate and projection schedule are disclosed. Reapplying the sector and energy criteria recovered all six primary selections and all 20 eligible quartet alternatives at $U=6$. The fitted peak is $7.84392$ against $8.00054\pm0.00653$. Among 30 schedules, first projection at $h=0.05$ minimizes the discrepancy at 29 early covariance readings. All 1,017 positive-time Gaussian readings then agree. Five initial values disagree.
+7. **Yes.** The archive retains 150 unsuccessful fixed-number descents among 38,740 attempts, 93 unsuccessful imaginary-time trials in the trap scan and 21 capped normal-state trials. All 1,764 selected grid points passed their stated checks. The 294 free or uniform evaluations have zero descent steps. All 168 primary minimizations converged. The 18 alternating runs missed tolerance at 50,000 steps. Continuation reduced every residual below $10^{-8}$.
+8. **Yes.** Omitting the sublattice sign violates the charge identity. A single Néel origin violates the inequalities for origin averages. The non-Gaussian metric test and the $d$- and $p$-wave controls distinguish the excluded cases. In the atomic quartet, the least energy is $-|U|$, while both signs in Eq. (77) give zero.
+9. **Yes.** Fresh double-precision CPU calculations gave a total energy of $-209.2695300213839t$ at half filling and $u=-6$. The $T_f=1$ ramp from $-7$ to $7$ reproduced all 401 energies within $5.7\times10^{-14}t$. Independent diagonalization of the four-site ring gave $E_0/t=-10.10274848346208$, gap $0.296324631639t$ and double occupancy $0.0718313431725$ per site. The four ring trajectories agreed through $t=2$ within $9\times10^{-16}$.
+
+The review used archived trajectories for the full sweeps. It repeated the interval energy evaluations for 12 determinants and 81 quartet trials, and the trap certificates at the two disputed Fig. 15 points and at $u=-1,V_t=0.25,\mu=0.5$. It did not repeat every trap certificate or the full minimizations.
+
+```yaml
+audit:
+  date: 2026-12-20
+  by: OpenAI Codex (GPT-6)
+  verdict: passed
+  report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/kraus_hubbard.md
+  digest: sha256:1b7f889a4ac93b0d
+```
+
+## Previous review
+
 The revised record `docs/benchmarks/fermi_hubbard/kraus_hubbard.yml` passes all twelve checks. The discrepancies with the papers remain documented. The audit covers the accuracy of that account. File names below are relative to `benchmarks/kraus_hubbard/` unless otherwise indicated.
 
 1. **Yes.** The record classifies all three papers as unconfirmed. It identifies the numerical targets in [1005.5284v2](https://arxiv.org/abs/1005.5284v2), [1305.4577v2](https://arxiv.org/abs/1305.4577v2) and [1206.3102v2](https://arxiv.org/abs/1206.3102v2), distinguishes schematics and external Monte Carlo references, and identifies the unresolved energy denominator at \(u=10\) and the unexplained quartet structure factor.

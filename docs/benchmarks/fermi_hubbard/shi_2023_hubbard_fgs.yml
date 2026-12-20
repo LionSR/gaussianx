@@ -348,7 +348,7 @@ comparison:
 
 audit:
   date: 2026-12-20
-  by: GPT-6 (Codex)
+  by: OpenAI Codex (GPT-6)
   verdict: passed
   report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/shi_2023_hubbard_fgs.md
-  digest: sha256:4fb5e9357bdcdefa
+  digest: sha256:5538f0c37e358f5f

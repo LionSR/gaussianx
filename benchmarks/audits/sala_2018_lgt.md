@@ -1,5 +1,32 @@
 # Independent audit of string breaking in the U(1) and SU(2) chains
 
+## Independent review at `ff1d5df6`
+
+20 December 2026 · OpenAI Codex (GPT-6) · **Passed**
+
+Relative to `0720624e`, the [record](https://github.com/LionSR/gaussianx/blob/ff1d5df64f9a0b6d0037296f872b0db809771f6e/docs/benchmarks/lgt/sala_2018_lgt.yml) loses the page identifier and two aliases. The mass note retains `note-breaking-mass`. All scientific claims and eight CSV files are unchanged. Both papers retain partial coverage. Line numbers below refer to this record. Short filenames refer to `benchmarks/lgt/`.
+
+1. **Yes.** The record distinguishes variational predictions from MPS references. The local calculation searches one or two of the [four parity sectors](https://arxiv.org/pdf/1805.05190v2#page=10) and omits the [proceedings Fig. 1(c–d)](https://arxiv.org/pdf/1811.04899v1#page=4) baseline at $g=0.1$ (11–37, 98–160).
+2. **Yes.** The twelve reference energies and six published percentages agree with [Table I](https://arxiv.org/pdf/1805.05190v2#page=10). The driver independently computes the local energy and its relative difference from the MPS value (`reproduce_su2_static.py`, lines 27–35 and 71–92).
+3. **Yes.** The original parity symbols give MPS expectations. The local symbols identify the chosen sector. The proceedings panels reuse the existing calculations (297, 346, 363).
+4. **Yes.** Neither [source archive](https://arxiv.org/src/1805.05190v2) nor the [proceedings archive](https://arxiv.org/src/1811.04899v1) contains numerical curve tables. The Gaussian paths in `fig1.pdf` give minima $(5.10,9.46\times10^{-4})$ and $(6.65,3.07\times10^{-4})$. Lines 248 and 297 give the graphical uncertainties, conflicting lattice settings and contradictory flux labels.
+5. **Yes.** Checking all eight CSVs confirms two vacuum energies rounding to the published values, the Fig. 3(d) peak $1.349288$, the Fig. 5(b) sum $-0.74999968$ and the largest reflected flux difference $0.001002$. The discrepancies in Figs. 1(a) and 4(l) remain explicit (248, 297).
+6. **Yes.** Lines 50, 60, 72 and 329 disclose the inferred coupling and mass, energy selection and breaking threshold. All 36 stored pairs select the lower sector energy. The discarded starts within each sector remain unavailable.
+7. **Yes, by disclosure.** Residuals exceed tolerance for 5 of 6 vacuum rows, 3 of 77, 1 of 222 and 1 of 78 points in Fig. 1, and 37 of 72 points in Fig. 4. Lines 72, 166, 264, 280, 313 and 329 identify missing diagnostics, the absence of time-step refinement and Fig. 6 energy increases of $0.55510,1.78931,1.38384$ in units of $\varepsilon$.
+8. **Yes.** The retained controls reverse $s_1$ to turn the singlet into a triplet, attempt a forbidden second annihilation or creation, and test the indefinite Coulomb kernel (`test/variational/test_lgt.py`, lines 193–205 and 232–245, and `test/variational/test_extensions.py`, lines 345–349).
+9. **Yes.** Two fresh CPU checks used scoped 64-bit arithmetic. For $N=40$, $\varepsilon=m=g=1$, open boundaries, `normal_only=True`, tolerance $10^{-10}$ and 600 steps allowed, L-BFGS from the bare vacuum gave $E/\varepsilon=-64.25594866483983$ in 31 steps with residual $6.31\times10^{-12}$. For Fig. 3(d), the revised integrator evolved the $N=100$, $m=g=0$ bare string on sites 40 and 59 for 50 RK4 steps of $\Delta t\,\varepsilon=0.02$. All 594 flux samples through $t\varepsilon=1$ agreed to the six decimals saved in `fig2_3_u1_dynamics.csv`, lines 2–595. This short check leaves long-time integration error unresolved.
+
+An independent calculation from the parsed record and all eight CSV files reproduced the digest from `npm --prefix docs run audit -- docs/benchmarks/lgt/sala_2018_lgt.yml`.
+
+```yaml
+audit:
+  date: 2026-12-20
+  by: OpenAI Codex (GPT-6)
+  verdict: passed
+  report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/sala_2018_lgt.md
+  digest: sha256:4383fa21bd2b5ad2
+```
+
 ## Independent review at `dc7728f8`
 
 **20 December 2026 · OpenAI Codex (GPT-6) · Passed under the nine current questions**

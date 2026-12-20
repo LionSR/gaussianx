@@ -1158,4 +1158,4 @@ audit:
   by: OpenAI Codex (GPT-6)
   verdict: passed
   report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/kraus_hubbard.md
-  digest: sha256:0a34bd66c3eabd51
+  digest: sha256:1b7f889a4ac93b0d
