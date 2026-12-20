@@ -135,7 +135,7 @@ def test_trajectory_records_only_observables():
         flow.trajectory(10, lambda y, _, __: y.Delta_R, stride=3)
 
 
-@pytest.mark.parametrize("integrator", ["rk4", "midpoint", "gl4"])
+@pytest.mark.parametrize("integrator", ["heun", "rk4", "midpoint", "gl4"])
 def test_non_autonomous_realtime_driven_oscillator(integrator):
     """driver.RealTime(H_of_t, state0, dt=...) matches exact analytical driven harmonic oscillator."""
     with jax.enable_x64():
@@ -171,7 +171,7 @@ def test_non_autonomous_realtime_driven_oscillator(integrator):
 
         drv = driver.RealTime(H_of_t, c0, dt=dt, integrator=integrator)
         end = drv.run(n_steps)
-        tol = 5e-5 if integrator == "midpoint" else 1e-9
+        tol = {"heun": 1e-4, "midpoint": 5e-5}.get(integrator, 1e-9)
         assert_allclose(end.Delta_R, exact_xp(T_end), atol=tol)
 
         # Trajectory with 3-arg observe(state, H_t, initial) AND 4-arg observe(state, t, H_t, initial).
@@ -215,3 +215,104 @@ def test_recorder_samples_custom_steps_at_irregular_times():
         assert_allclose(
             dynamics.rk4_step_t(f, y0, 0.3, 0.1, scan_stages=True), dynamics.rk4_step_t(f, y0, 0.3, 0.1), rtol=1e-15
         )
+
+
+def test_heun_stepper_order_and_consistency():
+    """`dynamics.heun_step_t` / `heun_step` is registered in `STEPPERS` and converges at order 2."""
+    with jax.enable_x64():
+        assert dynamics.stepper("heun") is dynamics.heun_step_t
+
+        def rhs(y, t):
+            return -1j * (1.0 + 0.4 * jnp.cos(t)) * y
+
+        y0 = jnp.array(1.0 + 0.0j)
+        k1 = rhs(y0, 0.25)
+        assert_allclose(
+            dynamics.heun_step_t(rhs, y0, 0.25, 0.05, k1=k1),
+            dynamics.heun_step_t(rhs, y0, 0.25, 0.05),
+            atol=1e-15,
+        )
+        # Autonomous wrapper matches explicit non-autonomous step.
+        rhs_auto = lambda y: -0.7j * y  # noqa: E731
+        assert_allclose(
+            dynamics.heun_step(rhs_auto, y0, 0.05),
+            dynamics.heun_step_t(lambda y, _t: rhs_auto(y), y0, 0.0, 0.05),
+            atol=1e-15,
+        )
+
+        # Verify O(dt^2) global convergence against exact exp(-i (t + 0.4 sin t)).
+        T = 2.0
+        exact = np.exp(-1j * (T + 0.4 * np.sin(T)))
+        errs = []
+        for dt in (0.1, 0.05):
+            n = int(round(T / dt))
+            xs, _ = dynamics.strided(n, n)
+            last, _ = dynamics.record_steps(
+                lambda y, i, _dt=dt: dynamics.heun_step_t(rhs, y, i * _dt, _dt), y0, xs, lambda y: y
+            )
+            errs.append(float(jnp.abs(last - exact)))
+        order = np.log2(errs[0] / errs[1])
+        assert abs(order - 2.0) < 0.05
+
+
+def test_yoshida4_weights_and_model_splitting():
+    """`dynamics.yoshida4_weights` satisfies the 4th-order order conditions and drives impurity & Fermi-polaron splitting."""
+    from gaussianx.models import fermi_polaron as fp, impurity
+
+    with jax.enable_x64():
+        w1, w0, w2 = dynamics.yoshida4_weights()
+        assert w1 == w2
+        assert_allclose(2.0 * w1 + w0, 1.0, atol=1e-15, rtol=0.0)
+        assert_allclose(2.0 * w1**3 + w0**3, 0.0, atol=1e-15, rtol=0.0)
+
+        # Scaling with float and traced JAX scalar dt.
+        dt = 0.07
+        a, b, c = dynamics.yoshida4_weights(dt)
+        assert a == c
+        assert_allclose(a + b + c, dt, atol=1e-15, rtol=0.0)
+        assert_allclose(2.0 * a**3 + b**3, 0.0, atol=1e-15, rtol=0.0)
+        a_j, b_j, c_j = jax.jit(dynamics.yoshida4_weights)(jnp.asarray(dt))
+        assert_allclose([float(a_j), float(b_j), float(c_j)], [a, b, c], atol=1e-15, rtol=0.0)
+
+        # Order-4 convergence composing a non-commuting 2nd-order Strang split exp(-i h A/2) exp(-i h B) exp(-i h A/2).
+        A = jnp.array([[0.7, 0.0], [0.0, -0.7]], dtype=jnp.complex128)
+        B = jnp.array([[0.0, 0.9], [0.9, 0.0]], dtype=jnp.complex128)
+
+        def strang2(h):
+            ea = jax.scipy.linalg.expm(-0.5j * h * A)
+            eb = jax.scipy.linalg.expm(-1j * h * B)
+            return ea @ eb @ ea
+
+        errs = []
+        for h in (0.2, 0.1):
+            u_exact = jax.scipy.linalg.expm(-1j * h * (A + B))
+            h1, h0, h2 = dynamics.yoshida4_weights(h)
+            u_y4 = strang2(h2) @ strang2(h0) @ strang2(h1)
+            errs.append(float(jnp.linalg.norm(u_y4 - u_exact)))
+        # Single-step local error is O(h^5) -> ratio ~ 2^5 = 32.
+        assert abs(np.log2(errs[0] / errs[1]) - 5.0) < 0.05
+
+        # Impurity rotating_step matches explicit 3-stage Yoshida composition to machine roundoff.
+        k, g = impurity.ohmic(8, alpha=0.25, omega_c=1.0)
+        st0 = (jnp.linspace(-0.2, 0.2, 16), jnp.eye(16))
+        st_lib = impurity.rotating_step(st0, k, g, 0.4, 0.3, dt)
+        # Reference: three symmetric Strang substeps (tunnel h/2, shift h, tunnel h/2) with w1*dt, w0*dt, w1*dt.
+        shift = lambda tv: jnp.concatenate((g / k * jnp.cos(tv * k), g / k * jnp.sin(tv * k)))  # noqa: E731
+        st_ref, t_cur = st0, 0.3
+        for sub_h in (w1 * dt, w0 * dt, w1 * dt):
+            st_ref = impurity._tunnel(st_ref, 0.4, 0.5 * sub_h)
+            st_ref = (st_ref[0] + (shift(t_cur + sub_h) - shift(t_cur)), st_ref[1])
+            st_ref = impurity._tunnel(st_ref, 0.4, 0.5 * sub_h)
+            t_cur += sub_h
+        assert_allclose(st_lib[0], st_ref[0], atol=1e-14, rtol=1e-14)
+        assert_allclose(st_lib[1], st_ref[1], atol=1e-14, rtol=1e-14)
+
+        # Fermi-polaron 1D order=4 matches three sequential order=2 Yoshida substeps to machine roundoff.
+        H1d = fp.FermiPolaron1D.ring(N=3, gamma=4.0, M=1.2, lam_mult=2.0, Q=0.7)
+        X0 = H1d.fermi_sea_orbitals()
+        dt_fp = 0.01 * H1d.t_F
+        r4 = fp.evolve_1d_ramsey(H1d, X0, dt_fp, n_steps=1, order=4, n_fp=8)
+        X_ref = X0
+        for sub_h in (w1 * dt_fp, w0 * dt_fp, w1 * dt_fp):
+            X_ref = fp.evolve_1d_ramsey(H1d, X_ref, sub_h, n_steps=1, order=2, n_fp=8).X_final
+        assert_allclose(r4.X_final, X_ref, atol=1e-14, rtol=1e-14)

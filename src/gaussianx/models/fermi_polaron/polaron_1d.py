@@ -15,8 +15,6 @@ from ... import dynamics, solvers
 from ...gaussian import fermion_overlap, fermions
 from ...vqs.gaussian import FermionGaussian
 from ._common import (
-    _YOSHIDA_W0,
-    _YOSHIDA_W1,
     _as_orbitals_or_density,
     _llp_contact_apply_hartree_fock,
     _llp_contact_energy,
@@ -619,9 +617,7 @@ def evolve_1d_ramsey(
     diag_stat_j = jnp.asarray(diag_stat, dtype=jnp.float64)
 
     if order == 4:
-        sub_dts = jnp.asarray(
-            [_YOSHIDA_W1 * dt, _YOSHIDA_W0 * dt, _YOSHIDA_W1 * dt], dtype=jnp.float64
-        )
+        sub_dts = jnp.asarray(dynamics.yoshida4_weights(dt), dtype=jnp.float64)
     elif order == 2:
         sub_dts = jnp.asarray([dt], dtype=jnp.float64)
     else:

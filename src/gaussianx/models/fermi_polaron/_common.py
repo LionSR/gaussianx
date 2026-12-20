@@ -1,4 +1,4 @@
-"""Shared Slater-orbital, LLP contact-recoil, DOS, Ramsey spectrum, and Yoshida utilities for `fermi_polaron`."""
+"""Shared Slater-orbital, LLP contact-recoil, DOS, and Ramsey spectrum helpers for `fermi_polaron`."""
 
 from functools import partial
 
@@ -12,10 +12,6 @@ from ...gaussian import bosons, fermion_overlap, fermions
 from ...geometry.manifolds import GrassmannManifold
 from ...observable import spectra
 from ...vqs.gaussian import FermionGaussian
-
-# Yoshida 4th-order symmetric composition weights for time-reversible 2nd-order steps.
-_YOSHIDA_W1 = 1.0 / (2.0 - 2.0 ** (1.0 / 3.0))
-_YOSHIDA_W0 = 1.0 - 2.0 * _YOSHIDA_W1
 
 
 # ---------------------------------------------------------------------------
