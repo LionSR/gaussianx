@@ -5,7 +5,7 @@
 {% set count = guide.systems|map(attribute=2)|map("length")|sum %}
 {% set rows_height = row_height*guide.systems|length + (pitch*count if compact else 0) %}
 {% set height = 50 + rows_height + (265 if compact else 120) %}
-{% block title %}Which method should I pick?{% endblock %}
+{% block title %}Method selection{% endblock %}
 {% block description %}{% for icon, system, routes in guide.systems %}{{ system }}. {% for route in routes %}{{ route[0] }} → {{ route[1] }}. {% endfor %}{% endfor %}{% for icon, title, action, links in guide.tools %}{{ title }}. {{ action }} {% endfor %}{% endblock %}
 {% macro sketch(icon, x, y, size) %}
     <svg x="{{ x }}" y="{{ y }}" width="{{ size }}" height="{{ (size*88/144)|round(1) }}">
@@ -20,7 +20,7 @@
     .branch { stroke-width: 1.3; opacity: .58 }
     .example { font-size: 14px }
   </style>
-  <text class="heading" x="{{ 8 if compact else 16 }}" y="31">Which method should I pick?</text>
+  <text class="heading" x="{{ 8 if compact else 16 }}" y="31">Method selection</text>
   {% set row = namespace(y=50) %}
   {% for icon, system, routes in guide.systems %}
   <g transform="translate(0 {{ row.y }})">
