@@ -1043,6 +1043,25 @@ class QueueTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "verified"):
             self.tasks()
 
+    def test_paper_links_in_a_question_survive_copying_to_the_queue(self):
+        note = {
+            "id": "note-gap",
+            "note": "The gap",
+            "refs": ["fig2"],
+            "question": {
+                "id": "check-gap",
+                "needs": "source",
+                "target": {"sites": 100},
+                "observables": ["gap"],
+            },
+            "next_check": "Read the [data](#chain-result) and [paper](https://arxiv.org/abs/2404.14148v1).",
+        }
+        self.page["notes"] = [note]
+        task = self.tasks()["check-gap"]
+        self.assertIn("](https://sirui-lu.com/gaussianx/benchmarks/demo/chain/#chain-result)", task["compare"])
+        self.assertIn("](https://arxiv.org/abs/2404.14148v1)", task["compare"])
+        self.assertIn("](#chain-result)", note["next_check"])
+
     def test_panel_ranges_keep_gaps_and_panel_letters(self):
         names = ["Fig. " + i for i in ["2", "3", "4", "6", "7", "8", "10(b)"]]
         self.assertEqual(panels(names), "Figs. 2–4, 6–8, 10(b)")

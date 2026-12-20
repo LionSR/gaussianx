@@ -14,6 +14,7 @@ from benchmark_contributions import finding_sources
 from benchmark_data import (
     DATA,
     DEFAULT_COLUMNS,
+    PUBLIC,
     ROOT,
     anchor,
     catalog,
@@ -23,6 +24,7 @@ from benchmark_data import (
     observations,
     panel_refs,
     position,
+    public_page,
     read,
     reference,
     row_anchor,
@@ -46,8 +48,6 @@ from benchmark_views import (
 )
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from paper_coverage import coverage_counts
-
-PUBLIC = "https://sirui-lu.com/gaussianx/"
 
 TEMPLATES = Environment(
     loader=FileSystemLoader(Path(__file__).with_name("benchmarks")),
@@ -382,7 +382,7 @@ def checklist(data: dict, site: bool = True) -> str:
     def link(item: dict) -> str:
         path = item["path"]
         if not site:
-            path = PUBLIC + "benchmarks/" + path.removesuffix(".md") + "/"
+            path = public_page(path)
         return f"{path}#{item['anchor']}"
 
     return render(

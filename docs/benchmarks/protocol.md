@@ -45,20 +45,27 @@ Record the cost of substantial calculations alongside the results. A reader shou
 
 For allocations $j$ of $c_j$ CPU cores and $g_j$ accelerators lasting $t_j$ seconds, report $\sum_j c_j t_j/3600$ and $\sum_j g_j t_j/3600$ separately. For instance, four simultaneous jobs of eight cores lasting fifteen minutes each use eight core-hours in fifteen minutes. If one supplies two papers, the total remains eight. A solver timer and the CPU time accumulated by all threads answer different questions. Neither should be added to the allocation.
 
+When several couplings share the same basis or compiled program, give the time for the first point and the time for subsequent points separately. State how many points were read from an earlier calculation. In [one measured scan](https://github.com/LionSR/gaussianx/blob/main/benchmarks/resources/hubbard/square_timings.csv) on a periodic $4\times4$ Hubbard lattice at half filling, building the symmetric sector and solving for its first eigenstate took 5,942 seconds on two cores. The next ten couplings took 86 seconds in total on the same cores. A twelfth eigenstate was already available. Multiplying the first time by the number of couplings would overstate the cost of the scan.
+
 The cost and the reason for selecting a paper do not determine the [classification](#classifying-a-reproduction) or the [audit](#independent-audit).
 
 ### Fermi–Hubbard calculations
 
-Through 2026-12-20 01:09 UTC, 3730 allocations, 11 still running at the observation time. The CPU total includes unsuccessful attempts. The separate Monte Carlo row includes shared runs.
+Through 2026-12-20 10:20 UTC, 4163 allocations, 0 still running at the observation time. The CPU total includes unsuccessful attempts. The separate Monte Carlo row includes shared runs.
 
 | Calculation | CPU core-hours | Of which unsuccessful | V100 hours |
 | --- | ---: | ---: | ---: |
-| Timings and software checks | 90.28 | 1.50 | 0.041 |
-| Kraus and coauthors | 123.07 | 5.36 | 0.773 |
-| Projector Monte Carlo | 886.39 | 8.42 | 0.000 |
-| Y.-R. Shi et al. | 1216.42 | 445.28 | 0.000 |
+| Timings and software checks | 11.48 | 1.33 | 0.041 |
+| Kraus, Lewenstein and Cirac | 3.42 | 0.42 | 0.378 |
+| Kraus and Cirac | 122.44 | 5.23 | 0.394 |
+| Validation tests | 130.91 | 0.24 | 0.000 |
+| Projector Monte Carlo | 909.83 | 8.42 | 0.000 |
+| Y.-R. Shi et al. | 37.61 | 0.98 | 0.000 |
+| Earlier MPS trials (excluded) | 1183.41 | 444.30 | 0.000 |
+| Kraus and Osborne, collective modes | 0.32 | 0.10 | 0.000 |
 | Rodríguez-Guzmán et al. | 4444.99 | 1114.91 | 0.000 |
-| **Total** | **6761.16** | **1575.47** | **0.814** |
+| Shi, Demler and Cirac | 0.03 | 0.00 | 0.000 |
+| **Total** | **6844.43** | **1575.93** | **0.814** |
 
 [Scope and timing method](https://github.com/LionSR/gaussianx/tree/main/benchmarks/resources/hubbard) · [Paper and figure assignments](https://github.com/LionSR/gaussianx/blob/main/benchmarks/resources/hubbard/record.yml) · [Individual allocations](https://github.com/LionSR/gaussianx/blob/main/benchmarks/resources/hubbard/allocations.csv)
 
