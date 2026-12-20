@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from gaussianx import driver, fermions, operator, transformations, vqs
+from gaussianx import driver, fermions, minimizers, operator, transformations, vqs
 from gaussianx.observable import tangent
 
 
@@ -31,7 +31,7 @@ def _bond(hop, g, a=1.0):
 
 
 def _minimum(H, state):
-    found = driver.GroundState(H, state, dt=0.02).solve(tol=1e-11, max_steps=200_000).checked()
+    found = minimizers.minimize(H, state, "flow", dt=0.02, tol=1e-11, max_steps=200_000).checked()
     return tangent.linearize(H, found.value)
 
 

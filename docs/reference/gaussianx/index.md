@@ -6,7 +6,7 @@ Follow the [Bose–Hubbard example](../../user_guide/new_model.ipynb#bose-hubbar
 
 - [:physics-bose-hubbard: **Hamiltonian** `operator.OperatorSum`](operator/index.md#gaussianx.operator.OperatorSum)
 - [:physics-squeezing: **Trial state** `vqs.BosonGaussian`](vqs/index.md#gaussianx.vqs.BosonGaussian)
-- [:physics-ground: **Energy minimum** `driver.GroundState`](driver/index.md#gaussianx.driver.GroundState)
+- [:physics-ground: **Energy minimum** `minimizers.minimize`](minimizers/index.md#gaussianx.minimizers.minimize)
 
 </div>
 

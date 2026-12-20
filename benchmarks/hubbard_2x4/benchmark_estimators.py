@@ -15,7 +15,7 @@ Stages
      sectors of the two reflections and the spin flip, giving exact `T = 0` and
      `T = 1` energies, free energies, entropies, doublon densities, and
      spin/density correlations.
-   - Gaussian `SpinSlater` (`T = 0`, via `driver.GroundState`) and
+   - Gaussian `SpinSlater` (`T = 0`, via `minimizers.minimize`) and
      `CanonicalSpinSlater` (`T = 1`, via `minimizers.lbfgs`) baselines.
 2. Paired frozen-snapshot agreement across all three exact-entropy estimators:
    - Joint physical/eigenlabel samples (`fock_covariance_force` & division-free
@@ -67,7 +67,7 @@ from jax import Array
 from jax.scipy.linalg import expm
 from scipy.special import entr, softmax
 
-from gaussianx import driver, minimizers, operator, vqs
+from gaussianx import minimizers, operator, vqs
 from gaussianx.ed import basis_occupations, build_quspin_basis, to_quspin_hamiltonian
 from gaussianx.experiment import Config, Resources, Run, cache_or_run, run_cli
 from gaussianx.geometry.tangent import real_chart
@@ -571,9 +571,7 @@ def solve_gaussian_baseline(
             down=jnp.linalg.eigh(h_dn)[1][:, :N_DN],
             up=jnp.linalg.eigh(h_up)[1][:, :N_UP],
         )
-        sol = driver.GroundState(H, sl0, solver="lbfgs", dt=0.2).solve(
-            tol=1e-10, max_steps=600
-        ).checked()
+        sol = minimizers.minimize(H, sl0, tol=1e-10, max_steps=600).checked()
         out = (sol.value, _gaussian_reference_observables(sol.value, H, 0.0))
         _GAUSSIAN_BASELINE_CACHE[cache_key] = out
         return out

@@ -1295,13 +1295,13 @@ def unfold_even_to_two_leads(
 
 
 # ---------------------------------------------------------------------------
-# Ground-State Optimization (Optax L-BFGS and RK4 imaginary-time TDVP)
+# Ground-State Optimization (L-BFGS or imaginary-time flow)
 # ---------------------------------------------------------------------------
 
 
 @jax.jit
-def _minimize_equilibrium(H, state0, tol, max_steps):
-    r"""Use the coupled imaginary-time velocity as the physical stationarity test.
+def _minimize_equilibrium(H, state0, solver):
+    r"""Minimize with `solver`, using the coupled imaginary-time velocity as flow and stationarity test.
 
     The conditional Weyl displacement is $2\sigma\,d\lambda$. In the real
     equilibrium subspace its horizontal lift changes the phonon mean by
@@ -1346,8 +1346,9 @@ def _minimize_equilibrium(H, state0, tol, max_steps):
         chart,
         lambda st, grad: dynamics.max_abs(st.imaginary_time_rhs(H)),
         prepare,
+        lambda st: st.imaginary_time_rhs(H),
     )
-    return minimizers.minimize(problem, state0, tol=tol, max_steps=max_steps)
+    return minimizers.minimize(problem, state0, solver)
 
 
 def solve_anderson_holstein_ground(
@@ -1376,8 +1377,10 @@ def solve_anderson_holstein_ground(
     to skip the redundant moving-frame connection pass.
 
     Returns an unchecked `SolveResult` whose `value` is the relaxed state and whose
-    `converged` flag records `residual <= tol`; call `checked()` to raise otherwise.
+    `objective` is the energy; call `checked()` to raise unless it converged.
     """
+    if method not in ("lbfgs", "rk4"):
+        raise ValueError(f"Unknown method {method!r}; expected 'lbfgs' or 'rk4'.")
     if real_equilibrium is None:
         is_real = (
             not jnp.iscomplexobj(init.Gamma_f)
@@ -1401,26 +1404,16 @@ def solve_anderson_holstein_ground(
         H_run = H_run.with_static_frame(True)
     state0 = init.evolution_state(H_run, real_time=False)
 
-    if method == "lbfgs":
-        sol = _minimize_equilibrium(H_run, state0, tol, max_steps)
-        st_f, steps_f, res_f = sol.value, sol.steps, sol.residual
-    elif method == "rk4":
-        st_f, steps_f, res_f = driver.relax_stationary(
-            AndersonHolsteinState.imaginary_time_rhs,
-            state0,
-            H_run,
-            dt,
-            tol,
-            max_steps,
-            retract_every=retract_every,
-        )
-        if retract_every <= 0:
-            st_f = st_f.retract()
-    else:
-        raise ValueError(f"Unknown method {method!r}; expected 'lbfgs' or 'rk4'.")
-
-    steps_i, res_val = jax.device_get((steps_f, res_f))
-    return SolveResult(st_f, float(res_val), int(steps_i), bool(res_val <= tol))
+    solver = (
+        minimizers.LBFGS(gtol=tol, max_steps=max_steps)
+        if method == "lbfgs"
+        else minimizers.ImaginaryTimeFlow(dt, tol, max_steps, retract_every=max(retract_every, 0))
+    )
+    sol = _minimize_equilibrium(H_run, state0, solver)
+    if method == "rk4" and retract_every <= 0:
+        sol = replace(sol, value=sol.value.retract())
+    steps, residual, converged = jax.device_get((sol.steps, sol.residual, sol.converged))
+    return replace(sol, steps=int(steps), residual=float(residual), converged=bool(converged))
 
 
 def solve_anderson_holstein_best_ground(

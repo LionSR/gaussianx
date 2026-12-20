@@ -56,8 +56,7 @@ def solve_parity_ground(
     the exact $O(m^3)$ SVD fast path and real BLAS GEMMs.
 
     Returns an unchecked `SolveResult` whose `value` is the relaxed state and whose
-    `converged` flag records `residual <= tol`; call `checked()` to raise otherwise.
-    `"lbfgs"` also records the energy as `objective`.
+    `objective` is the energy; call `checked()` to raise unless it converged.
     """
     if isinstance(H, D4SCKondoHamiltonian):
         return solve_d4_ground(
@@ -74,29 +73,19 @@ def solve_parity_ground(
     state = init if is_real_problem else init.evolution_state(H, real_time=False)
 
     if method == "lbfgs":
-        res = minimizers.minimize(H_run, state, tol=tol, max_steps=max_steps)
-        steps, residual = int(res.steps), float(res.residual)
-        return replace(res, steps=steps, residual=residual, converged=residual <= tol)
-
-    if method != "rk4":
+        solver = minimizers.LBFGS(gtol=tol, max_steps=max_steps)
+    elif method == "rk4":
+        ret_period = retract_every if (0 < retract_every < max_steps) else 0
+        solver = minimizers.ImaginaryTimeFlow(
+            dt, tol, max_steps, retract_every=ret_period, retract_fn=project_pure_fermion
+        )
+    else:
         raise ValueError(f"Unknown method {method!r}; expected 'lbfgs' or 'rk4'.")
-
-    rhs = type(state).imaginary_time_rhs
-    ret_period = retract_every if (0 < retract_every < max_steps) else 0
-    res_state, steps, residual = driver.relax_stationary(
-        rhs,
-        state,
-        H_run,
-        dt,
-        tol,
-        max_steps,
-        retract_every=ret_period,
-        retract_fn=project_pure_fermion,
-    )
-    if ret_period == 0:
-        res_state = project_pure_fermion(res_state)
-    steps, residual = jax.device_get((steps, residual))
-    return SolveResult(res_state, float(residual), int(steps), bool(residual <= tol))
+    res = minimizers.minimize(H_run, state, solver)
+    if method == "rk4" and solver.retract_every == 0:
+        res = replace(res, value=project_pure_fermion(res.value))
+    steps, residual, converged = jax.device_get((res.steps, res.residual, res.converged))
+    return replace(res, steps=int(steps), residual=float(residual), converged=bool(converged))
 
 
 def evolve_parity_quench[O](
