@@ -14,6 +14,7 @@ from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 
 from ...transformations.fock_unitary import SpinSymmetricControlLayer
@@ -389,7 +390,7 @@ def _prelayer_hubbard_core(
     if edges is not None:
         if isinstance(edges, jax.core.Tracer):
             raise ValueError("edges must be a concrete static array for prelayer_hubbard_expectation.")
-        edges_np = jax.device_get(jnp.asarray(edges, dtype=jnp.int32))
+        edges_np = np.asarray(edges, dtype=np.int32)
         if edges_np.ndim != 2 or edges_np.shape[1] != 2:
             raise ValueError(f"edges must have shape (E, 2), got {edges_np.shape}.")
         touching_edges = [

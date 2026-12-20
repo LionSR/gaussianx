@@ -591,3 +591,17 @@ def test_fast_path_certificate():
         assert cert_opp.preserves_spin_exchange is True
         assert cert_opp.preserves_su2_spin is False
         assert cert_opp.post_layer_is_single_determinant is False
+
+
+def test_prelayer_energy_compiles_with_an_edge_list():
+    """A static edge list restricts the control-changing hops also inside a compiled function."""
+    with jax.enable_x64():
+        H = _peierls_hubbard(0.58)
+        layer = _random_layer(np.random.default_rng(7), (2, 0), (3, 1), "charge")
+        state = vqs.NonGaussian(_references(2, 2)["thermal"], layer)
+        edges = np.array([[0, 1], [1, 2], [2, 3], [3, 0]])
+
+        def energy(H, state):
+            return fock_hubbard.prelayer_hubbard_expectation(H, state, edges=edges)
+
+        assert_allclose(jax.jit(energy)(H, state), energy(H, state), atol=1e-12)
