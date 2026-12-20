@@ -104,46 +104,7 @@ def _det4_laplace(M: Array) -> Array:
 
 def nambu_to_interleaved_majorana(Gamma_f: Array) -> Array:
     r"""Convert `gaussianx` Nambu covariance $\Gamma_f = \langle C C^\dagger \rangle$ to real skew-symmetric interleaved Majorana covariance $G_{ab} = \frac{i}{2}\langle [c_a, c_b]\rangle$."""
-    n_modes = Gamma_f.shape[-1] // 2
-    c_cd = Gamma_f[:n_modes, :n_modes]
-    c_c = Gamma_f[:n_modes, n_modes:]
-    cd_cd = Gamma_f[n_modes:, :n_modes]
-    cd_c = Gamma_f[n_modes:, n_modes:]
-
-    m00 = c_cd + cd_c + c_c + cd_cd
-    m01 = -1j * (cd_cd - cd_c + c_cd - c_c)
-    m10 = -1j * (cd_cd + cd_c - c_cd - c_c)
-    m11 = -(cd_cd - cd_c - c_cd + c_c)
-
-    dtype = Gamma_f.real.dtype
-    G = jnp.zeros((2 * n_modes, 2 * n_modes), dtype=dtype)
-    G = G.at[0::2, 0::2].set(-jnp.imag(m00))
-    G = G.at[0::2, 1::2].set(-jnp.imag(m01))
-    G = G.at[1::2, 0::2].set(-jnp.imag(m10))
-    G = G.at[1::2, 1::2].set(-jnp.imag(m11))
-    return 0.5 * (G - G.T)
-
-
-def interleaved_majorana_to_nambu(G: Array) -> Array:
-    r"""Convert real skew-symmetric interleaved Majorana covariance $G_{ab} = \frac{i}{2}\langle [c_a, c_b]\rangle$ to `gaussianx` Nambu covariance $\Gamma_f = \langle C C^\dagger \rangle$."""
-    n_modes = G.shape[-1] // 2
-    g00 = G[0::2, 0::2]
-    g01 = G[0::2, 1::2]
-    g10 = G[1::2, 0::2]
-    g11 = G[1::2, 1::2]
-    eye = jnp.eye(n_modes, dtype=G.dtype)
-
-    m00 = eye - 1j * g00
-    m01 = -1j * g01
-    m10 = -1j * g10
-    m11 = eye - 1j * g11
-
-    c_cd = 0.25 * (m00 + 1j * m01 - 1j * m10 + m11)
-    c_c = 0.25 * (m00 - 1j * m01 - 1j * m10 - m11)
-    cd_cd = 0.25 * (m00 + 1j * m01 + 1j * m10 - m11)
-    cd_c = 0.25 * (m00 - 1j * m01 + 1j * m10 + m11)
-    Gamma_f = jnp.block([[c_cd, c_c], [cd_cd, cd_c]])
-    return 0.5 * (Gamma_f + Gamma_f.conj().T)
+    return fermions.majorana_blocked_to_interleaved(fermions.majorana_covariance(Gamma_f))
 
 
 def passive_unitary_to_majorana_orthogonal(U_passive: Array) -> Array:
@@ -368,7 +329,7 @@ class QuartetGaussian(VariationalState):
 
     def nambu_covariance(self) -> Array:
         """Return the exact 1-body Nambu covariance $\\Gamma_f = \\langle C C^\\dagger \\rangle$."""
-        return interleaved_majorana_to_nambu(self.majorana_covariance())
+        return fermions.nambu_covariance(fermions.majorana_interleaved_to_blocked(self.majorana_covariance()))
 
     def n_particles(self) -> Array:
         """Total particle number $\\sum_r \\langle a^\\dagger_r a_r \\rangle$."""
@@ -508,7 +469,7 @@ class QuartetGaussian(VariationalState):
             O_tot[:, 1::2] * w[None, :]
         ) @ O_tot[:, 0::2].T
         G_rot = 0.5 * (G_rot - G_rot.T)
-        Gamma_f = interleaved_majorana_to_nambu(G_rot)
+        Gamma_f = fermions.nambu_covariance(fermions.majorana_interleaved_to_blocked(G_rot))
         C = Gamma_f[m_modes:, m_modes:]
         F = Gamma_f[:m_modes, m_modes:]
         Fd = Gamma_f[m_modes:, :m_modes]
@@ -726,7 +687,6 @@ class CollinearGeminals(VariationalState):
 __all__ = [
     "CollinearGeminals",
     "QuartetGaussian",
-    "interleaved_majorana_to_nambu",
     "nambu_to_interleaved_majorana",
     "passive_unitary_to_majorana_orthogonal",
 ]

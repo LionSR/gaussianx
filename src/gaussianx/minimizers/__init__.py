@@ -19,7 +19,7 @@ from ..geometry.manifolds import retract_orthonormal
 from ..solvers import SolveResult
 from ..vqs.gaussian import FermionGaussian
 from ..vqs.gaussian_sum import GaussianSum
-from ._base import AbstractMinimizer, ManifoldProblem, _tree_all_finite
+from ._base import AbstractMinimizer, ManifoldProblem, _tree_all_finite, over_starts
 from .lbfgs import LBFGS, lbfgs, lbfgs_screened
 from .lcgs import (
     BoutinBauer,
@@ -30,6 +30,7 @@ from .lcgs import (
     minimize_gaussian_sum,
     minimize_projected_gaussian_sum,
     perturb_sites,
+    rayleigh_ritz_energy,
     solve_generalized_eigen,
     spin_flip_pair,
 )
@@ -189,10 +190,8 @@ def minimize_multistart(
     solver : str, AbstractMinimizer, or None, optional
         Minimizer, as for `minimize`.
     vectorize : bool or None, optional
-        Run all starts together under `jax.vmap`, where each `while_loop` continues until the
-        slowest start stops, or one after another in a compiled `jax.lax.map`. By default
-        vectorize on a GPU only: on a CPU the batched linear algebra rarely repays the steps
-        spent on starts that have already stopped.
+        Run all starts together under `jax.vmap`, or one after another in a compiled
+        `jax.lax.map`; by default on a GPU only (see `over_starts`).
     **kwargs
         Remaining keyword arguments of `minimize` (`T`, `tol`, `max_steps`, solver options).
 
@@ -202,14 +201,10 @@ def minimize_multistart(
         Result of the winning start. Its `aux` holds the final objective of every start, with
         NaN for discarded ones.
     """
-    if vectorize is None:
-        vectorize = jax.default_backend() == "gpu"
-
     def solve(x0):
         return minimize(problem_or_H, x0, solver, **kwargs)
 
-    run_all = jax.vmap(solve) if vectorize else partial(jax.lax.map, solve)
-    runs = run_all(starts)
+    runs = over_starts(solve, starts, vectorize)
     usable = jnp.isfinite(runs.objective) & jax.vmap(_tree_all_finite)(runs.value)
     winner = jnp.argmin(jnp.where(usable, runs.objective, jnp.inf))
     best = jax.tree.map(lambda leaf: leaf[winner], replace(runs, aux=None))
@@ -243,6 +238,7 @@ __all__ = [
     "perturb_sites",
     "projector_problem",
     "retract_orthonormal",
+    "rayleigh_ritz_energy",
     "riemannian_armijo",
     "solve_generalized_eigen",
     "spin_flip_pair",

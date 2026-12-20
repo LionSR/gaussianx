@@ -13,7 +13,7 @@ from .._state import VariationalState
 from ..gaussian import canonical, fermions
 from ..geometry.manifolds import _wirtinger_to_euc, project_grassmann, retract_orthonormal
 from ..geometry.tangent import qr_orthonormalize
-from ._base import _EnergyState
+from ._base import _EnergyState, _ProjectedFlow, _PureState
 
 
 def _project_unitary(V: Array, Z: Array) -> Array:
@@ -74,7 +74,7 @@ def _rotate_frame_unitary(X: Array, key: Array, scale: float) -> Array:
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class SpinSlater(_EnergyState):
+class SpinSlater(_PureState, _ProjectedFlow):
     r"""Two independent occupied orbital frames at fixed $(N_\downarrow, N_\uparrow)$ without pairing.
 
     Each real or complex matrix has shape `(n_sites, n_spin)` with orthonormal
@@ -98,15 +98,9 @@ class SpinSlater(_EnergyState):
         P = jnp.block([[D @ D.conj().T, Z], [Z.T, U @ U.conj().T]])
         return fermions.normal_covariance(P.T)
 
-    def is_pure(self):
-        return True
-
     def entropy(self):
         """A normalized Slater state is pure at every fixed particle count."""
         return jnp.zeros((), self.down.real.dtype)
-
-    def is_mixed_interior(self):
-        return False
 
     def evolution_state(self, H, *, real_time):
         need_complex = real_time or getattr(H, "complex_frame", False)
@@ -168,12 +162,6 @@ class SpinSlater(_EnergyState):
 
         return jax.tree.map(descend, self, grad)
 
-    def project_tangent(
-        self, euc_grad: "SpinSlater", *, real_time: bool = False
-    ) -> "SpinSlater":
-        """Project JAX gradient onto imaginary-time ITE or real-time TDHF tangent in parallel-transport gauge."""
-        return self._project(euc_grad, real_time=real_time)
-
     def perturb(
         self, key: Array, scale: float = 0.25, *, unitary: bool = False
     ) -> "SpinSlater":
@@ -192,11 +180,6 @@ class SpinSlater(_EnergyState):
             raise TypeError("SpinSlater is a pure fixed-number manifold (T=None only).")
         state = self.evolution_state(H, real_time=False)
         return state._project(jax.grad(H.energy)(state), real_time=False)
-
-    def real_time_rhs(self, H):
-        """Time-dependent Hartree–Fock in the parallel transport gauge."""
-        state = self.evolution_state(H, real_time=True)
-        return state._project(jax.grad(H.energy)(state), real_time=True)
 
 
 def _complete_unitary(X: Array) -> Array:

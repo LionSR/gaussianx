@@ -11,7 +11,7 @@ from ..gaussian import boson_twist, bosons, fermion_twist, fermions, metaplectic
 from ..gaussian.position import PositionKernel
 from ..geometry import TangentGeometry
 from ..geometry.tangent import symmetric_function
-from ._base import _EnergyState, _gradient, boson_fields, fermion_field
+from ._base import _gradient, _ProjectedFlow, _PureState, boson_fields, fermion_field
 
 
 def _interior_margin(G):
@@ -260,7 +260,7 @@ def _contract_fermion_word(Gamma_f: Array, word) -> Array:
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class Coherent(_EnergyState):
+class Coherent(_PureState, _ProjectedFlow):
     """Pure displacement-only bosonic Gaussian state with fixed identity covariance (no squeezing)."""
 
     sector = "boson"
@@ -270,14 +270,8 @@ class Coherent(_EnergyState):
     def Gamma_b(self):
         return jnp.eye(self.Delta_R.size, dtype=self.Delta_R.dtype)
 
-    def is_pure(self):
-        return True
-
     def entropy(self):
         return jnp.zeros((), self.Delta_R.dtype)
-
-    def is_mixed_interior(self):
-        return False
 
     def _energy_and_velocity(self, H):
         value, grad = jax.value_and_grad(H.energy)(self)
@@ -289,9 +283,6 @@ class Coherent(_EnergyState):
             x, p = jnp.split(grad.Delta_R, 2, axis=-1)
             return Coherent(2 * jnp.concatenate((p, -x), axis=-1))
         return Coherent(-2 * grad.Delta_R)
-
-    def project_tangent(self, euc_grad, *, real_time: bool = False):
-        return self._project(euc_grad, real_time=real_time)
 
     def perturb(self, key, scale: float = 0.25):
         noise = jax.random.normal(key, self.Delta_R.shape, dtype=self.Delta_R.dtype) * scale
@@ -324,7 +315,7 @@ class Coherent(_EnergyState):
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class BosonGaussian(_EnergyState):
+class BosonGaussian(_ProjectedFlow):
     r"""First moments $\Delta_R$ and centered covariance $\Gamma_b$ in blocked $(x, p)$ order."""
 
     sector = "boson"
@@ -493,9 +484,6 @@ class BosonGaussian(_EnergyState):
             jnp.real(g_Gamma).astype(self.Gamma_b.dtype),
         )
 
-    def project_tangent(self, euc_grad, *, real_time: bool = False):
-        return self._project(euc_grad, real_time=real_time)
-
     def perturb(self, key, scale: float = 0.25):
         kr, kg = jax.random.split(key)
         dR = jax.random.normal(kr, self.Delta_R.shape, dtype=self.Delta_R.dtype) * scale
@@ -522,7 +510,7 @@ class BosonGaussian(_EnergyState):
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class FermionGaussian(_EnergyState):
+class FermionGaussian(_ProjectedFlow):
     r"""Nambu covariance $\Gamma_f = \langle C C^\dagger \rangle$. Independent coordinates obey particle–hole symmetry."""
 
     sector = "fermion"
@@ -781,9 +769,6 @@ class FermionGaussian(_EnergyState):
         h_f = fermion_field(euc_grad)
         v_desc = fermions.imaginary_time_rhs(self.Gamma_f, h_f)
         return FermionGaussian((-v_desc).astype(self.Gamma_f.dtype))
-
-    def project_tangent(self, euc_grad, *, real_time: bool = False):
-        return self._project(euc_grad, real_time=real_time)
 
     def perturb(self, key, scale: float = 0.25):
         """Apply a random particle–hole even Bogoliubov Cayley rotation preserving purity/spectrum."""

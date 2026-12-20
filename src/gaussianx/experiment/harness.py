@@ -120,7 +120,7 @@ def read_rows(
     return [{k: types.get(k, default)(v) for k, v in row.items()} for row in rows]
 
 
-_COMPRESS_FROM = 1 << 16  # bytes; below this a compressed chunk costs more than it saves
+_COMPRESS_FROM = 4096  # bytes; below this the chunk index outweighs the saving
 
 
 def write_arrays(
@@ -133,7 +133,7 @@ def write_arrays(
     NetCDF has no complex type, so a complex variable ``name`` is stored as
     the two real variables ``name_re`` and ``name_im``; :func:`read_arrays`
     joins them again, and any other language reads two ordinary arrays.
-    Variables of 64 kB or more are compressed (zlib with byte shuffling).
+    Variables of 4 kB or more are compressed (zlib with byte shuffling).
 
     Name every dimension, give coordinates their values, and put units,
     conventions (total or per site) and provenance in ``attrs``: the file

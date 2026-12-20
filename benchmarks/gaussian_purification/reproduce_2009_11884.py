@@ -20,7 +20,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import math
 import os
@@ -34,6 +33,7 @@ import jax.numpy as jnp
 import numpy as np
 
 import gaussianx as ng
+from gaussianx.experiment import write_rows
 from gaussianx.models import gaussian_purification as gp
 from gaussianx.observable import purification as pur
 
@@ -441,16 +441,10 @@ def run_notebook_and_diagnostics() -> dict[str, np.ndarray]:
 
 def save_csvs(t5: dict[str, np.ndarray], t6: dict[str, np.ndarray], nb: dict[str, np.ndarray]) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    with (DATA_DIR / "table5_conjecture1.csv").open("w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f, lineterminator="\n")
-        w.writerow([
-            "d",
-            "pub_ng", "pub_g",
-            "gx_odd_gauss", "gx_odd_ng_parity", "gx_odd_ng_u4_pinched", "gx_odd_ng_u4_qubit", "gx_odd_mi_half",
-            "gx_even_gauss", "gx_even_ng_parity", "gx_even_ng_u4_pinched", "gx_even_ng_u4_qubit", "gx_even_mi_half",
-        ])
-        for i, d in enumerate(DISTANCES):
-            w.writerow([
+    write_rows(
+        DATA_DIR / "table5_conjecture1.csv",
+        (
+            [
                 d,
                 f"{PUBLISHED_TABLE5_NG[d]:.8f}",
                 f"{PUBLISHED_TABLE5_G[d]:.8f}",
@@ -464,35 +458,49 @@ def save_csvs(t5: dict[str, np.ndarray], t6: dict[str, np.ndarray], nb: dict[str
                 f"{t5['even_ng_u4_pinched'][i]:.10f}",
                 f"{t5['even_ng_u4_qubit'][i]:.10f}",
                 f"{t5['even_mi_half'][i]:.10f}",
-            ])
+            ]
+            for i, d in enumerate(DISTANCES)
+        ),
+        [
+            "d",
+            "pub_ng", "pub_g",
+            "gx_odd_gauss", "gx_odd_ng_parity", "gx_odd_ng_u4_pinched", "gx_odd_ng_u4_qubit", "gx_odd_mi_half",
+            "gx_even_gauss", "gx_even_ng_parity", "gx_even_ng_u4_pinched", "gx_even_ng_u4_qubit", "gx_even_mi_half",
+        ],
+    )
 
-    with (DATA_DIR / "table6_conjecture2.csv").open("w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f, lineterminator="\n")
-        w.writerow(["model", "d", "n_A", "n_B", "n_Ap", "n_Bp", "published", "gaussianx", "diff", "residual"])
-        for model_name, pub_mat, gx_mat, res_mat in (
-            ("klein_gordon", PUBLISHED_TABLE6_KG, t6["kg_vals"], t6["kg_res"]),
-            ("critical_ising", PUBLISHED_TABLE6_ISING, t6["ising_vals"], t6["ising_res"]),
-        ):
-            for i, d in enumerate(DISTANCES):
-                for j, (n_A, n_B, n_Ap, n_Bp) in enumerate(TABLE6_PARTITIONS):
-                    pub_v = float(pub_mat[i, j])
-                    gx_v = float(gx_mat[i, j])
-                    w.writerow([
-                        model_name, d, n_A, n_B, n_Ap, n_Bp,
-                        f"{pub_v:.8f}", f"{gx_v:.10f}", f"{gx_v - pub_v:+.3e}", f"{float(res_mat[i, j]):.2e}",
-                    ])
+    write_rows(
+        DATA_DIR / "table6_conjecture2.csv",
+        (
+            [
+                model_name, d, n_A, n_B, n_Ap, n_Bp,
+                f"{pub_v:.8f}", f"{gx_v:.10f}", f"{gx_v - pub_v:+.3e}", f"{float(res_mat[i, j]):.2e}",
+            ]
+            for model_name, pub_mat, gx_mat, res_mat in (
+                ("klein_gordon", PUBLISHED_TABLE6_KG, t6["kg_vals"], t6["kg_res"]),
+                ("critical_ising", PUBLISHED_TABLE6_ISING, t6["ising_vals"], t6["ising_res"]),
+            )
+            for i, d in enumerate(DISTANCES)
+            for j, (n_A, n_B, n_Ap, n_Bp) in enumerate(TABLE6_PARTITIONS)
+            for pub_v, gx_v in [(float(pub_mat[i, j]), float(gx_mat[i, j]))]
+        ),
+        ["model", "d", "n_A", "n_B", "n_Ap", "n_Bp", "published", "gaussianx", "diff", "residual"],
+    )
 
-    with (DATA_DIR / "notebook_cop_eop.csv").open("w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f, lineterminator="\n")
-        w.writerow(["benchmark", "published_notebook", "gaussianx_exact", "gaussianx_erratum_equiv", "diff"])
-        rows = [
-            ("Bosonic EoP (KG 1+3, d=5)", PUBLISHED_NOTEBOOK["boson_eop"], float(nb["nb_boson_eop"]), float(nb["nb_boson_eop"])),
-            ("Bosonic CoP (KG 1+3, d=5)", PUBLISHED_NOTEBOOK["boson_cop"], float(nb["nb_boson_cop"]), float(nb["nb_boson_cop"])),
-            ("Fermionic EoP (XY J=1.7,h=1, 1+3, d=1)", PUBLISHED_NOTEBOOK["fermion_eop"], float(nb["nb_fermion_eop"]), float(nb["nb_fermion_eop"])),
-            ("Fermionic CoP (XY J=2.5,h=2, 1+3, d=5)", PUBLISHED_NOTEBOOK["fermion_cop_nb_erratum"], float(nb["nb_fermion_cop"]), float(nb["nb_fermion_cop_div_sqrt2"])),
-        ]
-        for label, pub_v, gx_v, eq_v in rows:
-            w.writerow([label, f"{pub_v:.10f}", f"{gx_v:.10f}", f"{eq_v:.10f}", f"{eq_v - pub_v:+.3e}"])
+    notebook = [
+        ("Bosonic EoP (KG 1+3, d=5)", PUBLISHED_NOTEBOOK["boson_eop"], float(nb["nb_boson_eop"]), float(nb["nb_boson_eop"])),
+        ("Bosonic CoP (KG 1+3, d=5)", PUBLISHED_NOTEBOOK["boson_cop"], float(nb["nb_boson_cop"]), float(nb["nb_boson_cop"])),
+        ("Fermionic EoP (XY J=1.7,h=1, 1+3, d=1)", PUBLISHED_NOTEBOOK["fermion_eop"], float(nb["nb_fermion_eop"]), float(nb["nb_fermion_eop"])),
+        ("Fermionic CoP (XY J=2.5,h=2, 1+3, d=5)", PUBLISHED_NOTEBOOK["fermion_cop_nb_erratum"], float(nb["nb_fermion_cop"]), float(nb["nb_fermion_cop_div_sqrt2"])),
+    ]
+    write_rows(
+        DATA_DIR / "notebook_cop_eop.csv",
+        (
+            [label, f"{pub_v:.10f}", f"{gx_v:.10f}", f"{eq_v:.10f}", f"{eq_v - pub_v:+.3e}"]
+            for label, pub_v, gx_v, eq_v in notebook
+        ),
+        ["benchmark", "published_notebook", "gaussianx_exact", "gaussianx_erratum_equiv", "diff"],
+    )
 
 
 def render_published_table_snapshots(pdf_path: Path | None) -> None:
