@@ -1,6 +1,6 @@
 import { read, required } from "../lib/files.ts";
 
-// Use the plotting module's colour literals without importing JAX for the site.
+// Use the plotting module's color literals without importing JAX for the site.
 const source = read("../src/gaussianx/plotting.py");
 const colors = new Map(
   Array.from(source.matchAll(/^(\w+)\s*=\s*["'](#[0-9a-f]{6})["']/gim), (m) => [
@@ -8,7 +8,7 @@ const colors = new Map(
     m[2].toLowerCase(),
   ]),
 );
-const ink = (name: string) => required(colors.get(name), `Missing plotting colour ${name}`);
+const ink = (name: string) => required(colors.get(name), `Missing plotting color ${name}`);
 export const light = {
   ink: ink("INK"),
   blue: ink("BLUE"),
@@ -30,6 +30,3 @@ export function variables(palette: typeof light) {
     .map(([name, value]) => `--${name}:${value};`)
     .join("");
 }
-export const storyCSS =
-  `:root{${variables(light)}}@media(prefers-color-scheme:dark){:root{${variables(dark)}}}\n` +
-  read("src/media/story.css");

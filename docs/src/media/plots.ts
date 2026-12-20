@@ -27,8 +27,6 @@ type Illustration = {
   result?: { label: string; anchor: string; refs?: string[]; page?: string };
   paper?: string;
   note: string;
-  companion: string;
-  bridge: string;
 };
 const grid = (start: number, end: number, n: number) =>
   Array.from({ length: n }, (_, i) => start + i * ((end - start) / (n - 1)));
