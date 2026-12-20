@@ -35,11 +35,6 @@ from .gaussian_sum import (
     project_symmetry,
     project_translation,
     project_u1_number,
-    space_group_irrep,
-    space_group_perms,
-    square_d4_perms,
-    translation_perms,
-    wigner_small_d,
 )
 from .matter_backend import (
     EffectiveHubbardHamiltonian,
@@ -102,11 +97,6 @@ __all__ = [
     "project_translation",
     "project_u1_number",
     "quaternion_to_complex_matrix",
-    "space_group_irrep",
-    "space_group_perms",
-    "square_d4_perms",
     "symmetrized_boundary_cm",
-    "translation_perms",
     "virtual_bond_covariance_k",
-    "wigner_small_d",
 ]

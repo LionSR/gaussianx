@@ -8,7 +8,7 @@ Two-level emitters couple with strength $g$ to single sites of a photonic Su–S
 
 ## Running the reproduction
 
-Compute all figures and render the PDFs and WebP documentation images (data cached in `data/*.npz`, quoted numbers in `data/summary.json`):
+Compute all figures and render the PDFs and WebP documentation images (data cached in `data/*.nc`, quoted numbers in `data/summary.json`):
 
 ```sh
 python benchmarks/topological_wqed/reproduce_1811_04390.py

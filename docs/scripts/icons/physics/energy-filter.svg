@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="gx-art" aria-hidden="true" viewBox="0 0 144 88" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <ellipse cx="33" cy="44" rx="25" ry="19"/>
+  <g fill="currentColor">
+    <circle cx="8" cy="44" r="3"/><circle cx="33" cy="25" r="3"/>
+    <circle cx="51" cy="57" r="3"/><circle cx="15" cy="57" r="3"/>
+  </g>
+  <g fill="var(--paper, white)">
+    <circle cx="15" cy="31" r="3"/><circle cx="51" cy="31" r="3"/>
+    <circle cx="58" cy="44" r="3"/><circle cx="33" cy="63" r="3"/>
+  </g>
+  <path d="M67 44h12m-5-5 5 5-5 5"/>
+  <path d="M88 12h20M88 21h20M88 27h20M88 61h20M88 67h20M88 76h20" opacity=".55"/>
+  <g class="warm">
+    <path d="M84 33h28v22H84z" fill="currentColor" fill-opacity=".1" stroke-dasharray="3 3"/>
+    <path d="M88 40h20M88 48h20" stroke-width="3"/>
+    <path d="M116 12c0 25 20 20 20 32s-20 7-20 32"/>
+  </g>
+</svg>

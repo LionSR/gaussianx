@@ -4,7 +4,7 @@ r"""Reproduce the numerical figures of Zohar, Burrello, Wahl & Cirac (`arXiv:150
 E. Zohar, M. Burrello, T. B. Wahl, and J. I. Cirac, *Fermionic projected entangled pair
 states and local U(1) gauge theories*, Ann. Phys. **363**, 385 (2015).
 
-Stages (each cached in `data/<stage>.npz`, except `degeneracy` and `refine`, which correct
+Stages (each cached in `data/<stage>.nc`, except `degeneracy` and `refine`, which correct
 the gap maps in place):
 
 - `matter`: Figs. 4–6, the globally invariant Gaussian state.
@@ -40,6 +40,7 @@ import jax.numpy as jnp  # noqa: E402
 import numpy as np  # noqa: E402
 
 from gaussianx import plotting  # noqa: E402
+from gaussianx.experiment import read_arrays, write_arrays  # noqa: E402
 from gaussianx.models import gauged_gfpeps as gpeps  # noqa: E402
 
 BENCH_DIR = Path(__file__).resolve().parent
@@ -59,6 +60,50 @@ DEGENERACY_TOL = 1e-6  # two-start deficit above which the leading eigenvalue co
 # Codes of the `correction` array of a gap map, saved with it as `correction_reasons`
 CORRECTIONS = ("first pass", "refined", "degenerate")
 REFINED, DEGENERATE = 1, 2
+
+# Dimension names of the arrays of each data/<stage>.nc; an array left out is a scalar.
+# `fig4_kx` and `fig4_ky` both run over the momenta `fig4_k`, `fig5_sample` over the sampled points
+# $(y, z)$, `fig6_x1` and `fig6_x2` over the two components of the separation, `correction_code` over
+# CORRECTIONS, and the loop sizes `l1` (around the cylinder) and `l2` (along it) and the string
+# length `l` over the values stored under the same names.
+_GAP_MAP_DIMS = {
+    "y": ("y",),
+    "z": ("z",),
+    **{key: ("y", "z") for key in ("gap", "residual", "correction", "first_pass_gap", "first_pass_residual", "deficit")},
+    "correction_reasons": ("correction_code",),
+}
+DIMS = {
+    "matter": {
+        "fig4_k": ("fig4_k",),
+        **{f"fig4_{key}": ("fig4_kx", "fig4_ky") for key in ("R", "I", "P", "R_rot", "I_rot", "P_rot")},
+        **{f"fig5_{key}": ("fig5_sample",) for key in ("label", "y", "z", "chern")},
+        "fig6_normal": ("fig6_x1", "fig6_x2"),
+        "fig6_pair": ("fig6_x1", "fig6_x2"),
+    },
+    **dict.fromkeys(GAP_PANELS, _GAP_MAP_DIMS),
+    "pure_gauge": {
+        "fig10_l2": ("fig10_l2",),
+        "fig12_l1": ("fig12_l1",),
+        "fig12_l2": ("fig12_l2",),
+        **{f"fig10_corr_L{L1}_{phase}": ("fig10_l2",) for L1 in (4, 6) for phase in PHASES_FIG10},
+        **{f"fig12_W_{phase}": ("fig12_l1", "fig12_l2") for phase in "BCD"},
+    },
+    **{
+        stage: {"t": ("t",), **{f"{key}_{phase}": ("t",) for key in ("gap", "residual") for phase in points}}
+        for stage, points in FIG13_POINTS.items()
+    },
+    "matter_gauge": {
+        "l": ("l",),
+        "l1": ("l1",),
+        "l2": ("l2",),
+        **{f"W_{phase}": ("l1", "l2") for phase in PHASES},
+        **{f"{key}_{phase}": ("l",) for key in ("meson", "half", "rect", "rho") for phase in PHASES},
+    },
+    "cuts": {
+        **{f"fig18_{key}": ("fig18_y",) for key in ("y", "wilson", "thooft", "meson", "gap", "residual")},
+        **{f"fig19_{key}": ("fig19_y",) for key in ("y", "wilson_L6", "wilson_L8")},
+    },
+}
 
 
 def _pmap(fn, tasks, workers: int, label: str, checkpoint: Path | None = None) -> list:
@@ -355,7 +400,7 @@ def run_stage(stage: str, *, force: bool, **options) -> None:
         # These update the cached gap maps and skip the points they have already corrected
         GAP_CORRECTIONS[stage](**options)
         return
-    if (DATA_DIR / f"{stage}.npz").exists() and not force:
+    if (DATA_DIR / f"{stage}.nc").exists() and not force:
         print(f"[{stage}] cached", flush=True)
         return
     t0 = time.perf_counter()
@@ -377,8 +422,7 @@ def run_stage(stage: str, *, force: bool, **options) -> None:
 
 
 def _write(stage: str, data: dict) -> None:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(DATA_DIR / f"{stage}.npz", **{key: np.asarray(val) for key, val in data.items()})
+    write_arrays(DATA_DIR / f"{stage}.nc", data, DIMS[stage])
 
 
 # ---------------------------------------------------------------------------
@@ -392,8 +436,8 @@ def _save(fig, stem: str) -> None:
 
 
 def _load(stage: str) -> dict[str, np.ndarray] | None:
-    path = DATA_DIR / f"{stage}.npz"
-    return dict(np.load(path)) if path.exists() else None
+    path = DATA_DIR / f"{stage}.nc"
+    return read_arrays(path, as_dict=True) if path.exists() else None
 
 
 def _drawn_gap(d: dict[str, np.ndarray]) -> np.ndarray:

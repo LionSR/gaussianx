@@ -20,8 +20,6 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from itertools import permutations as _itertools_permutations
-from itertools import product as _itertools_product
 import math
 from typing import Any
 
@@ -41,9 +39,9 @@ from ..geometry.manifolds import (
     retract_hfb_uv,
 )
 from ..geometry.tangent import qr_orthonormalize as _qr_orthonormalize
-from ..lattice import PeriodicLattice
-from ..quadrature import QuadratureGrid
-from ._base import _EnergyState
+from ..lattice import PeriodicLattice, translation_perms
+from ..quadrature import QuadratureGrid, su2_spin_grid
+from ._base import _EnergyState, _PureState
 from .gaussian import BosonGaussian, BosonKet, Coherent
 from .slater import SpinSlater
 
@@ -564,7 +562,7 @@ def gaussian_sum_tdvp_rhs(
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class SlaterKet(_EnergyState):
+class SlaterKet(_PureState):
     r"""Oriented fixed-particle-number spinless Slater determinant ket.
 
     Encodes the normalized ket
@@ -643,19 +641,13 @@ class SlaterKet(_EnergyState):
         r"""Exact signed overlap $\langle \mathrm{self} | \mathrm{other} \rangle = \det(U_a^\dagger U_b)$."""
         return transition.slater_transition(self.orbitals, other.orbitals).overlap
 
-    def is_pure(self) -> bool:
-        return True
-
     def entropy(self) -> Array:
         return jnp.zeros((), dtype=self.orbitals.real.dtype)
-
-    def is_mixed_interior(self) -> bool:
-        return False
 
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class HFBKet(_EnergyState):
+class HFBKet(_PureState):
     r"""Oriented paired HFB / Bogoliubov fermionic Gaussian ket in canonical Robledo gauge.
 
     Stores Bogoliubov blocks `U` and `V` of shape `(..., N, N)` forming the unitary
@@ -751,14 +743,8 @@ class HFBKet(_EnergyState):
         r"""Exact signed Robledo Pfaffian overlap $\langle \mathrm{self} | \mathrm{other} \rangle$."""
         return transition.hfb_transition(self.U, self.V, other.U, other.V).overlap
 
-    def is_pure(self) -> bool:
-        return True
-
     def entropy(self) -> Array:
         return jnp.zeros((), dtype=self.U.real.dtype)
-
-    def is_mixed_interior(self) -> bool:
-        return False
 
 
 # ---------------------------------------------------------------------------
@@ -808,7 +794,7 @@ def branch_overlap(a: Any, b: Any) -> Array:
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class GaussianSum(_EnergyState):
+class GaussianSum(_PureState):
     r"""Linear combination of non-orthogonal Gaussian branches $|\Psi\rangle = \sum_{a=1}^M c_a |\psi_a\rangle$.
 
     Attributes
@@ -873,14 +859,8 @@ class GaussianSum(_EnergyState):
         s_max = jnp.maximum(jnp.max(evals), jnp.asarray(0.0, dtype=evals.dtype))
         return jnp.sum(evals > jnp.asarray(rtol, dtype=evals.dtype) * s_max)
 
-    def is_pure(self) -> bool:
-        return True
-
     def entropy(self) -> Array:
         return jnp.zeros((), dtype=self.coeffs.real.dtype)
-
-    def is_mixed_interior(self) -> bool:
-        return False
 
     @property
     def needs_retraction(self) -> bool:
@@ -1138,7 +1118,7 @@ class GaussianMixture(_EnergyState):
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class SymmetryProjectedState(_EnergyState):
+class SymmetryProjectedState(_PureState):
     r"""Symmetry-projected pure Gaussian state $\hat{P}_G |\psi\rangle = \sum_{q=1}^Q w_q \chi_q^* \hat{U}(g_q) |\psi\rangle$.
 
     Exploiting idempotency $\hat{P}_G^2 = \hat{P}_G$ and left-invariance $[H, \hat{U}(g_q)] = 0$,
@@ -1187,14 +1167,8 @@ class SymmetryProjectedState(_EnergyState):
         r"""Return projected squared norm $\langle \psi | \hat{P}_G | \psi \rangle = \mathrm{Re}\,\sum_q \tilde{w}_q s_q$."""
         return jnp.real(jnp.sum(self.weights * self.overlaps(chunk_size=chunk_size)))
 
-    def is_pure(self) -> Array:
-        return jnp.asarray(True)
-
     def entropy(self) -> Array:
         return jnp.zeros((), dtype=self.weights.real.dtype)
-
-    def is_mixed_interior(self) -> Array:
-        return jnp.asarray(False)
 
 
 def project_u1_number(
@@ -1274,163 +1248,6 @@ def project_parity(
     raise TypeError(
         f"project_parity expects BosonKet or HFBKet, got {type(ket).__name__}."
     )
-
-
-def _translation_inverse_perms(lattice: PeriodicLattice) -> np.ndarray:
-    r"""Return `(N, N)` integer table `inv_perm[a, i]` such that $(P_a v)_i = v_{\mathrm{inv\_perm}[a, i]}$.
-
-    Uses `lattice.F_qr`, `lattice.q_grid`, and `lattice.coords` so it works identically on
-    1D chains, 2D rectangular/Betts tilted supercells, and arbitrary $d$-D hypercubes.
-    """
-    N = lattice.n_sites
-    F = np.asarray(lattice.F_qr, dtype=np.complex128)  # F[q, j] = exp(-i q · r_j) / sqrt(N)
-    # P^{(a)}_{i, j} = (F^\dagger diag(exp(-i q · r_a)) F)_{i, j} = delta(r_i, r_j + r_a mod T)
-    phases = np.exp(-1j * (lattice.q_grid @ lattice.coords.T))  # (N_q, N_a)
-    inv_perm = np.zeros((N, N), dtype=np.int32)
-    for a in range(N):
-        P_a = (F.conj().T * phases[:, a][None, :]) @ F
-        # Column j has a 1 at i = pi_a(j); row i has a 1 at j = pi_a^{-1}(i).
-        inv_perm[a] = np.argmax(P_a.real, axis=1).astype(np.int32)
-    return inv_perm
-
-
-def _deduplicate_perms(perms_list: list[np.ndarray]) -> np.ndarray:
-    """Return unique permutation rows in order, keeping the identity row first if present."""
-    seen: set[tuple[int, ...]] = set()
-    unique: list[np.ndarray] = []
-    n = int(perms_list[0].shape[0])
-    ident = tuple(range(n))
-    for p in perms_list:
-        key = tuple(int(x) for x in p)
-        if key not in seen:
-            seen.add(key)
-            unique.append(np.asarray(p, dtype=np.int32))
-    # Place identity first if present
-    for idx, p in enumerate(unique):
-        if tuple(int(x) for x in p) == ident:
-            if idx != 0:
-                unique[0], unique[idx] = unique[idx], unique[0]
-            break
-    return np.stack(unique, axis=0)
-
-
-def translation_perms(lattice: PeriodicLattice) -> Array:
-    r"""Return the `(N, N)` translation inverse-permutation table for `lattice`.
-
-    Row `a` satisfies $(P_a v)_i = v_{\mathrm{perms}[a, i]}$ for lattice shift $\mathbf{r}_a$.
-    """
-    return jnp.asarray(_translation_inverse_perms(lattice), dtype=jnp.int32)
-
-
-def square_d4_perms(Lx: int, Ly: int, *, unique: bool = True) -> Array:
-    r"""Return point-group site inverse-permutations for a periodic $L_x \times L_y$ lattice.
-
-    Uses row-major site indexing `site(x, y) = (x % Lx) * Ly + (y % Ly)` matching
-    `PeriodicLattice.hypercube((Lx, Ly))` and `operator.Hubbard.square((Lx, Ly))`.
-
-    - When `Lx == Ly`: generates the full 8-element dihedral group $D_4$
-      ($E, C_4, C_2, C_4^3, \sigma_x, \sigma_y, \sigma_d, \sigma_{d'}$).
-    - When `Lx != Ly`: generates the 4-element rectangular point group $D_2$
-      ($E, C_2, \sigma_x, \sigma_y$).
-    - When `unique=True` (default), removes redundant permutations that act identically on
-      small periodic grids (e.g. $-x \equiv x \pmod 2$ when $L_x = 2$), keeping the identity
-      at row 0.
-    """
-    lx, ly = int(Lx), int(Ly)
-    if lx < 1 or ly < 1:
-        raise ValueError(f"Expected positive grid dimensions (Lx, Ly), got ({Lx}, {Ly}).")
-    n = lx * ly
-
-    def _make_inv_perm(fn) -> np.ndarray:
-        inv_p = np.empty(n, dtype=np.int32)
-        for x in range(lx):
-            for y in range(ly):
-                nx, ny = fn(x, y)
-                src = x * ly + y
-                dst = (nx % lx) * ly + (ny % ly)
-                inv_p[dst] = src
-        return inv_p
-
-    if lx == ly:
-        ops = [
-            lambda x, y: (x, y),
-            lambda x, y: (-y, x),
-            lambda x, y: (-x, -y),
-            lambda x, y: (y, -x),
-            lambda x, y: (-x, y),
-            lambda x, y: (x, -y),
-            lambda x, y: (y, x),
-            lambda x, y: (-y, -x),
-        ]
-    else:
-        ops = [
-            lambda x, y: (x, y),
-            lambda x, y: (-x, -y),
-            lambda x, y: (-x, y),
-            lambda x, y: (x, -y),
-        ]
-
-    raw = [_make_inv_perm(op) for op in ops]
-    arr = _deduplicate_perms(raw) if unique else np.stack(raw, axis=0)
-    return jnp.asarray(arr, dtype=jnp.int32)
-
-
-def _point_group_inverse_perms(lattice: PeriodicLattice) -> np.ndarray:
-    r"""Enumerate all exact orthogonal integer point-group inverse permutations of `lattice`."""
-    n = lattice.n_sites
-    d = lattice.dim
-    coords = np.asarray(lattice.coords, dtype=np.float64)
-    q_grid = np.asarray(lattice.q_grid, dtype=np.float64)
-    adj = np.asarray(lattice.adjacency_matrix(), dtype=np.float64)
-
-    # Precompute E[j, q] = exp(-i q · r_j) / sqrt(N); E @ E^\dagger = I_N.
-    E = np.exp(-1j * (coords @ q_grid.T)) / math.sqrt(n)  # (N, N)
-    E_H = E.conj().T  # (N, N)
-
-    pg_perms: list[np.ndarray] = [np.arange(n, dtype=np.int32)]
-    if d <= 3:
-        for perm in _itertools_permutations(range(d)):
-            for signs in _itertools_product((-1, 1), repeat=d):
-                R = np.zeros((d, d), dtype=np.float64)
-                for row_i, (col_j, sgn) in enumerate(zip(perm, signs, strict=True)):
-                    R[row_i, col_j] = float(sgn)
-                r_rot = coords @ R.T  # (N, d)
-                E_rot = np.exp(-1j * (r_rot @ q_grid.T)) / math.sqrt(n)
-                # Overlap M[j, i] = (1/N) sum_q exp(-i q · (R r_j - r_i))
-                M = (E_rot @ E_H).real
-                dst = np.argmax(M, axis=1)
-                scores = M[np.arange(n), dst]
-                if not np.all(scores > 1.0 - 1.0e-7):
-                    continue
-                if len(set(int(x) for x in dst)) != n:
-                    continue
-                inv_p = np.empty(n, dtype=np.int32)
-                inv_p[dst] = np.arange(n, dtype=np.int32)
-                # Verify exact lattice bond preservation P_R A P_R^T == A
-                if not np.allclose(adj[inv_p[:, None], inv_p[None, :]], adj, atol=1.0e-8):
-                    continue
-                pg_perms.append(inv_p)
-    return _deduplicate_perms(pg_perms)
-
-
-def space_group_perms(
-    lattice: PeriodicLattice,
-    *,
-    point_group: bool = True,
-) -> Array:
-    r"""Return the faithful space-group site inverse-permutation table `(Q, N)` for `lattice`.
-
-    Combines all $N$ lattice translations $T_{\mathbf{r}}$ with all exact lattice-preserving
-    point-group operations ($D_1$ in 1D, $D_4$/$D_2$ in 2D, $O_h$ subgroups in 3D, including
-    Betts-tilted supercells such as `tilted_8` and `tilted_10`). Set `point_group=False`
-    to return translations only.
-    """
-    trans = _translation_inverse_perms(lattice)
-    if not point_group:
-        return jnp.asarray(_deduplicate_perms(list(trans)), dtype=jnp.int32)
-    pg = _point_group_inverse_perms(lattice)
-    composed = [p[t] for t in trans for p in pg]
-    return jnp.asarray(_deduplicate_perms(composed), dtype=jnp.int32)
 
 
 def _apply_symmetry_perms(
@@ -1598,163 +1415,6 @@ def project_translation(
     return project_symmetry(ref, inv_perm, weights=w_base.astype(cdtype), spin_flip=False)
 
 
-def wigner_small_d(S: float, M: float, K: float, beta: np.ndarray | float) -> np.ndarray:
-    r"""Evaluate Wigner small-$d$ matrix element $d^S_{M K}(\beta)$ for spin $S$ and projections $M, K$.
-
-    Uses the exact finite Wigner polynomial expansion with zero external dependencies.
-    """
-    two_s = int(round(2.0 * S))
-    two_m = int(round(2.0 * M))
-    two_k = int(round(2.0 * K))
-    if abs(two_m) > two_s or abs(two_k) > two_s or (two_s - two_m) % 2 != 0 or (two_s - two_k) % 2 != 0:
-        raise ValueError(f"Invalid spin quantum numbers S={S}, M={M}, K={K}.")
-    sp_m = (two_s + two_m) // 2
-    sm_m = (two_s - two_m) // 2
-    sp_k = (two_s + two_k) // 2
-    sm_k = (two_s - two_k) // 2
-    m_minus_k = (two_m - two_k) // 2
-
-    beta_arr = np.asarray(beta, dtype=np.float64)
-    cb = np.cos(0.5 * beta_arr)
-    sb = np.sin(0.5 * beta_arr)
-    pref = math.sqrt(math.factorial(sp_m) * math.factorial(sm_m) * math.factorial(sp_k) * math.factorial(sm_k))
-
-    t_min = max(0, -m_minus_k)
-    t_max = min(sp_k, sm_m)
-    out = np.zeros_like(beta_arr, dtype=np.float64)
-    for t in range(t_min, t_max + 1):
-        denom = (
-            math.factorial(sp_k - t)
-            * math.factorial(t)
-            * math.factorial(m_minus_k + t)
-            * math.factorial(sm_m - t)
-        )
-        sgn = -1.0 if ((m_minus_k + t) % 2 != 0) else 1.0
-        p_c = sp_k + sm_m - 2 * t
-        p_s = m_minus_k + 2 * t
-        out = out + (sgn * pref / denom) * (cb**p_c) * (sb**p_s)
-    return out
-
-
-def space_group_irrep(
-    Lx: int,
-    Ly: int,
-    *,
-    irrep: str = "A1",
-    kx: int = 0,
-    ky: int = 0,
-    point_group: bool = True,
-) -> tuple[Array, Array]:
-    r"""Build `(perms, weights)` for a 2D periodic lattice space-group irrep $(T_{\mathbf{r}} \times D_4 \text{ or } D_2)$.
-
-    Supports $D_4$ 1D irreps (`"A1"`, `"A2"`, `"B1"`, `"B2"`) when `Lx == Ly` and
-    $D_2$ 1D irreps (`"A1"`, `"A2"`, `"B1"`, `"B2"`) when `Lx != Ly` (with
-    $k_x, k_y \in \{0, L/2\}$ for non-trivial point-group stars).
-    """
-    N = Lx * Ly
-    if point_group and Lx == Ly:
-        pg_ops = [
-            (lambda x, y: (x, y), {"A1": 1.0, "A2": 1.0, "B1": 1.0, "B2": 1.0}),
-            (lambda x, y: ((-y) % Lx, x), {"A1": 1.0, "A2": 1.0, "B1": -1.0, "B2": -1.0}),
-            (lambda x, y: ((-x) % Lx, (-y) % Ly), {"A1": 1.0, "A2": 1.0, "B1": 1.0, "B2": 1.0}),
-            (lambda x, y: (y, (-x) % Ly), {"A1": 1.0, "A2": 1.0, "B1": -1.0, "B2": -1.0}),
-            (lambda x, y: (x, (-y) % Ly), {"A1": 1.0, "A2": -1.0, "B1": 1.0, "B2": -1.0}),
-            (lambda x, y: ((-x) % Lx, y), {"A1": 1.0, "A2": -1.0, "B1": 1.0, "B2": -1.0}),
-            (lambda x, y: (y, x), {"A1": 1.0, "A2": -1.0, "B1": -1.0, "B2": 1.0}),
-            (lambda x, y: ((-y) % Lx, (-x) % Ly), {"A1": 1.0, "A2": -1.0, "B1": -1.0, "B2": 1.0}),
-        ]
-    elif point_group:
-        pg_ops = [
-            (lambda x, y: (x, y), {"A1": 1.0, "A2": 1.0, "B1": 1.0, "B2": 1.0}),
-            (lambda x, y: ((-x) % Lx, (-y) % Ly), {"A1": 1.0, "A2": 1.0, "B1": -1.0, "B2": -1.0}),
-            (lambda x, y: (x, (-y) % Ly), {"A1": 1.0, "A2": -1.0, "B1": 1.0, "B2": -1.0}),
-            (lambda x, y: ((-x) % Lx, y), {"A1": 1.0, "A2": -1.0, "B1": -1.0, "B2": 1.0}),
-        ]
-    else:
-        pg_ops = [(lambda x, y: (x, y), {"A1": 1.0, "A2": 1.0, "B1": 1.0, "B2": 1.0})]
-
-    if irrep not in pg_ops[0][1]:
-        raise ValueError(f"Unknown irrep {irrep!r}; expected one of 'A1', 'A2', 'B1', 'B2'.")
-
-    # Deduplicate permutations while accumulating their character weights
-    perm_map: dict[tuple[int, ...], complex] = {}
-    total_g = Lx * Ly * len(pg_ops)
-    for rx in range(Lx):
-        for ry in range(Ly):
-            t_char = complex(
-                math.cos(2.0 * math.pi * (kx * rx / Lx + ky * ry / Ly)),
-                math.sin(2.0 * math.pi * (kx * rx / Lx + ky * ry / Ly)),
-            )
-            for pg_fn, chars in pg_ops:
-                chi_pg = chars[irrep]
-                # Inverse permutation inv_p[dst] = src so U_rot[dst] = U[inv_p[dst]] represents g |U>
-                inv_p = [0] * N
-                for x in range(Lx):
-                    for y in range(Ly):
-                        gx, gy = pg_fn(x, y)
-                        dx, dy = (gx + rx) % Lx, (gy + ry) % Ly
-                        inv_p[dx * Ly + dy] = x * Ly + y
-                key = tuple(inv_p)
-                perm_map[key] = perm_map.get(key, 0.0 + 0.0j) + (t_char * chi_pg) / float(total_g)
-
-    perms_arr = np.asarray(list(perm_map.keys()), dtype=np.int32)
-    weights_raw = np.asarray(list(perm_map.values()), dtype=np.complex128)
-    if np.max(np.abs(weights_raw.imag)) < 1e-13:
-        weights_out = jnp.asarray(weights_raw.real, dtype=jnp.float64)
-    else:
-        weights_out = jnp.asarray(weights_raw, dtype=jnp.complex128)
-    return jnp.asarray(perms_arr, dtype=jnp.int32), weights_out
-
-
-def su2_spin_grid(
-    S: float, M: float, K: float, *, n_beta: int, n_alpha: int = 1, n_gamma: int = 1
-) -> tuple[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray], np.ndarray]:
-    r"""Euler-angle quadrature of the spin projector $\hat{P}^S_{MK}$ with its spin-$1/2$ rotation matrices.
-
-    Returns `((r_dd, r_du, r_ud, r_uu), weights)` over the flattened
-    $(\alpha, \beta, \gamma)$ grid, in $(\downarrow, \uparrow)$ order: Gauss–Legendre in
-    $\cos\beta$ and uniform midpoints in $\alpha$ and $\gamma$. A single node in
-    $\alpha$ or $\gamma$ sits at zero with unit weight, as suits an $\hat{S}_z$ eigenstate.
-    """
-    # Gauss-Legendre in x = cos(beta) in [-1, 1] -> int_0^pi sin(beta) d(beta) f(beta) = sum_b w_b f(arccos x_b)
-    gl = QuadratureGrid.gauss_legendre(int(n_beta), -1.0, 1.0)
-    betas = np.arccos(np.clip(gl.nodes, -1.0, 1.0))
-    d_mk = wigner_small_d(float(S), float(M), float(K), betas)
-    wb = 0.5 * (2.0 * float(S) + 1.0) * gl.weights * d_mk
-
-    if n_alpha == 1:
-        alphas = np.array([0.0], dtype=np.float64)
-        wa = np.array([1.0 + 0.0j], dtype=np.complex128)
-    else:
-        ga = QuadratureGrid.uniform_midpoint(int(n_alpha), 0.0, 2.0 * math.pi)
-        alphas = ga.nodes
-        wa = (ga.weights / (2.0 * math.pi)) * np.exp(1j * float(M) * alphas)
-
-    if n_gamma == 1:
-        gammas = np.array([0.0], dtype=np.float64)
-        wg = np.array([1.0 + 0.0j], dtype=np.complex128)
-    else:
-        gg = QuadratureGrid.uniform_midpoint(int(n_gamma), 0.0, 2.0 * math.pi)
-        gammas = gg.nodes
-        wg = (gg.weights / (2.0 * math.pi)) * np.exp(1j * float(K) * gammas)
-
-    # Build 2x2 SU(2) spin rotation matrices in (down, up) convention for all (alpha, beta, gamma) nodes
-    a_g, b_g, g_g = np.meshgrid(alphas, betas, gammas, indexing="ij")
-    wa_g, wb_g, wg_g = np.meshgrid(wa, wb, wg, indexing="ij")
-    a_flat, b_flat, g_flat = a_g.ravel(), b_g.ravel(), g_g.ravel()
-    w_spin = (wa_g * wb_g * wg_g).ravel()
-
-    cb = np.cos(0.5 * b_flat)
-    sb = np.sin(0.5 * b_flat)
-    r = (
-        np.exp(0.5j * (a_flat + g_flat)) * cb,
-        np.exp(0.5j * (a_flat - g_flat)) * sb,
-        -np.exp(-0.5j * (a_flat - g_flat)) * sb,
-        np.exp(-0.5j * (a_flat + g_flat)) * cb,
-    )
-    return r, w_spin
-
-
 def project_su2_spin(
     ket: SlaterKet | SpinSlater,
     *,
@@ -1875,10 +1535,4 @@ __all__ = [
     "project_symmetry",
     "project_translation",
     "project_u1_number",
-    "space_group_irrep",
-    "space_group_perms",
-    "square_d4_perms",
-    "su2_spin_grid",
-    "translation_perms",
-    "wigner_small_d",
 ]

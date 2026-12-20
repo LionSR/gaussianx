@@ -120,40 +120,51 @@ def spin_matrices(S: float) -> tuple[Array, Array, Array, Array, Array]:
     return Sx, Sy, Sz, Sp, Sm
 
 
+def su2_to_spin_S_element(u2: Array, S: float, row: int, col: int) -> Array:
+    r"""Entry `(row, col)` of the spin-$S$ lift of `(..., 2, 2)` matrices, a polynomial of degree $2S$ in their entries.
+
+    Rows and columns run over $|S, +S\rangle, \dots, |S, -S\rangle$, so with
+    `u2 = euler_to_su2(beta, 0)` the real part of entry $(S - M, S - K)$ is
+    the Wigner small-$d$ element $d^S_{MK}(\beta)$.
+    """
+    n2s = int(round(2 * S))
+    p, q = int(row), int(col)
+    if not (0 <= p <= n2s and 0 <= q <= n2s):
+        raise ValueError(f"Entry ({row}, {col}) is outside the spin-{S} representation.")
+    u2_c = jnp.asarray(u2, dtype=jnp.result_type(u2, 1j))
+    u00, u01, u10, u11 = u2_c[..., 0, 0], u2_c[..., 0, 1], u2_c[..., 1, 0], u2_c[..., 1, 1]
+    pref = math.sqrt(
+        math.factorial(n2s - p) * math.factorial(p) * math.factorial(n2s - q) * math.factorial(q)
+    )
+    val = jnp.zeros_like(u00)
+    for j in range(max(0, q - p), min(n2s - p, q) + 1):
+        denom = (
+            math.factorial(n2s - p - j)
+            * math.factorial(j)
+            * math.factorial(p - q + j)
+            * math.factorial(q - j)
+        )
+        val = val + (pref / denom) * (
+            _pow_int(u00, n2s - p - j)
+            * _pow_int(u01, j)
+            * _pow_int(u10, p - q + j)
+            * _pow_int(u11, q - j)
+        )
+    return val
+
+
 def su2_to_spin_S(u2: Array, S: float) -> Array:
     r"""$C^\infty$ polynomial Wigner $D$-matrix lifting `(..., 2, 2)` $\mathrm{SU}(2)$ matrices to the $(2S + 1)$-dimensional spin-$S$ unitary representation."""
     n2s = int(round(2 * S))
-    u2_c = jnp.asarray(u2, dtype=jnp.result_type(u2, 1j))
     if n2s == 1:
-        return u2_c
-    u00, u01, u10, u11 = u2_c[..., 0, 0], u2_c[..., 0, 1], u2_c[..., 1, 0], u2_c[..., 1, 1]
-    rows = []
-    for p in range(n2s + 1):
-        row = []
-        for q in range(n2s + 1):
-            pref = math.sqrt(
-                math.factorial(n2s - p)
-                * math.factorial(p)
-                * math.factorial(n2s - q)
-                * math.factorial(q)
-            )
-            val = jnp.zeros_like(u00)
-            for j in range(max(0, q - p), min(n2s - p, q) + 1):
-                denom = (
-                    math.factorial(n2s - p - j)
-                    * math.factorial(j)
-                    * math.factorial(p - q + j)
-                    * math.factorial(q - j)
-                )
-                val = val + (pref / denom) * (
-                    _pow_int(u00, n2s - p - j)
-                    * _pow_int(u01, j)
-                    * _pow_int(u10, p - q + j)
-                    * _pow_int(u11, q - j)
-                )
-            row.append(val)
-        rows.append(jnp.stack(row, axis=-1))
-    return jnp.stack(rows, axis=-2)
+        return jnp.asarray(u2, dtype=jnp.result_type(u2, 1j))
+    return jnp.stack(
+        [
+            jnp.stack([su2_to_spin_S_element(u2, S, p, q) for q in range(n2s + 1)], axis=-1)
+            for p in range(n2s + 1)
+        ],
+        axis=-2,
+    )
 
 
 def chebyshev_U_and_derivs(n: int, x: Array) -> tuple[Array, Array, Array]:

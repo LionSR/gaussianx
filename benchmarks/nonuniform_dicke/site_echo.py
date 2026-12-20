@@ -1,6 +1,5 @@
 """Site-resolved sensitivity runs, not a reconstruction of missing per-ion phases."""
 
-import csv
 from pathlib import Path
 from time import perf_counter
 from typing import Literal
@@ -9,7 +8,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from gaussianx.experiment import Config, cache_or_run, replace, run_cli
+from gaussianx.experiment import Config, cache_or_run, replace, run_cli, write_rows
 from gaussianx.tn import SiteDicke
 
 HERE = Path(__file__).resolve().parent
@@ -118,19 +117,14 @@ def main(cfg):
     name = f"{cfg.pattern}_{cfg.initial}_b{cfg.bond}_s{cfg.steps}_k{cfg.krylov}_n{cfg.samples}_dt{cfg.spacing:g}"
     dest = HERE / "individual"
     dest.mkdir(exist_ok=True)
-    with (dest / (name + ".csv")).open("w", newline="") as stream:
-        out = csv.writer(stream, lineterminator=chr(10))
-        out.writerow("time_ms x y z s2 photons run".split())
-        for i in range(cfg.samples):
-            out.writerow(
-                [
-                    i * cfg.spacing,
-                    *data["xyz"][i],
-                    data["s2"][i],
-                    data["photons"][i],
-                    run.id,
-                ]
-            )
+    write_rows(
+        dest / (name + ".csv"),
+        (
+            [i * cfg.spacing, *data["xyz"][i], data["s2"][i], data["photons"][i], run.id]
+            for i in range(cfg.samples)
+        ),
+        "time_ms x y z s2 photons run".split(),
+    )
     print(name, run.id, data["xyz"][-1], data["s2"][-1], flush=True)
 
 

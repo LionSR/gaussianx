@@ -6,7 +6,7 @@ Reproduction of the 7 numerical figures (Figs. 2–8; Fig. 1 is a schematic) in:
 
 ## Running the reproduction
 
-Run all 5 compute stages and render Figs. 2–8 (cached in `data/*.npz` and `data/summary.json`):
+Run all 5 compute stages and render Figs. 2–8 (cached in `data/*.nc`, `data/fig5_conv_runtime.npz` and `data/summary.json`):
 
 ```sh
 OMP_NUM_THREADS=2 python benchmarks/dicke_ising/reproduce_2607_17934.py --workers 8

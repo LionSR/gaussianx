@@ -43,6 +43,7 @@ import jax
 import numpy as np
 
 import gaussianx as ng
+from gaussianx.experiment import read_arrays, write_arrays
 from gaussianx.models import dicke_ising as di
 from gaussianx.tn import dicke_ising as tn_di
 
@@ -125,6 +126,44 @@ def _make_regime_g_grid(spec: dict[str, Any]) -> np.ndarray:
     return grid
 
 
+# Cached stage files. The Fig. 5 file stays NumPy: the benchmark record reads its trial count.
+CACHE_FILES = (
+    "fig2_dicke.nc",
+    "fig3a_phase_diagram.nc",
+    "cuts_multi_N.nc",
+    "fig5_conv_runtime.npz",
+    "fig6_truncation.nc",
+)
+# N = 100 Gaussian-limit cuts of Fig. 3(b-e), by the name of their saved arrays
+FIG3_CUTS = {"cut_Jp0d4": 0.4, "cut_Jp0d8": 0.8, "cut_Jm0d8": -0.8, "cut_Jm0d3": -0.3}
+REGIME_FIELDS = (
+    "e_ngs", "n_ngs", "mz_ngs", "ms2_ngs", "chi_ngs", "lam_ngs", "xi_ngs",
+    "e_ref", "n_ref", "mz_ref", "ms2_ref", "chi_ref", "tail_ref",
+)  # fmt: skip
+# Dimension names of the cached arrays; each grid is the coordinate of the dimension it names.
+# Arrays left out (wall times, N_pd and the DMRG cross-checks) are scalars.
+FIG2_DIMS = (
+    {"sizes": ("sizes",)}
+    | {name: ("g_grid",) for name in ("g_grid", "e_gs", "n_gs", "mz_gs")}
+    | {
+        name: ("sizes", "g_grid")
+        for name in ("e_ngs", "n_ngs", "mz_ngs", "lam_ngs", "xi_ngs", "e_ref", "n_ref", "mz_ref", "tail_ref")
+    }
+)
+FIG3A_DIMS = (
+    {name: ("J_fm_fo",) for name in ("J_fm_fo", "gc_fm_fo")}
+    | {name: ("J_afm_coarse",) for name in ("J_afm_coarse", "gc_afm_coarse")}
+    | {name: ("J_inset",) for name in ("J_inset", "inset_g_low", "inset_g_high")}
+    | {f"{cut}_{field}": (f"{cut}_hx",) for cut in FIG3_CUTS for field in ("hx", "e", "mz", "ms2")}
+)
+MULTI_N_DIMS = (
+    {"sizes": ("sizes",)}
+    | {f"{rk}_g": (f"{rk}_g",) for rk in REGIME_SPECS}
+    | {f"{rk}_{field}": ("sizes", f"{rk}_g") for rk in REGIME_SPECS for field in REGIME_FIELDS}
+)
+FIG6_DIMS = {"nmax_list": ("nmax_list",), "g_grid": ("g_grid",), "energies": ("nmax_list", "g_grid")}
+
+
 # ---------------------------------------------------------------------------
 # Stage 1: Fig. 2 — Pure Dicke model (N = 10..100, J = 0)
 # ---------------------------------------------------------------------------
@@ -132,9 +171,9 @@ def _make_regime_g_grid(spec: dict[str, Any]) -> np.ndarray:
 
 def run_stage1_fig2(*, force: bool = False) -> dict[str, Any]:
     """Compute Stage 1 (Fig. 2: pure Dicke model, exact S=N/2 NGS + Exact + MFT + DMRG check)."""
-    out_path = DATA_DIR / "fig2_dicke.npz"
+    out_path = DATA_DIR / "fig2_dicke.nc"
     if out_path.exists() and not force:
-        d = np.load(out_path)
+        d = read_arrays(out_path, as_dict=True)
         return {"wall_time": float(d["wall_time"]), "cached": True}
 
     t0 = time.perf_counter()
@@ -195,9 +234,7 @@ def run_stage1_fig2(*, force: bool = False) -> dict[str, Any]:
         dmrg_check_ref_diff = abs(dmrg_ref10.energy_per_spin - e_ref[0, ig06])
 
     wall = time.perf_counter() - t0
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    np.savez(
-        out_path,
+    data = dict(
         sizes=np.array(SIZES, dtype=np.int64),
         g_grid=g_grid,
         e_gs=e_gs,
@@ -216,6 +253,7 @@ def run_stage1_fig2(*, force: bool = False) -> dict[str, Any]:
         dmrg_check_ref_diff=np.array(dmrg_check_ref_diff),
         wall_time=np.array(wall),
     )
+    write_arrays(out_path, data, FIG2_DIMS)
     print(
         f"[Stage 1: Fig. 2 Dicke] done in {wall:.2f}s | max tail={np.max(tail_ref):.2e} | "
         f"N=10 g=0.6 quimb-vs-sym diff: NGS={dmrg_check_ngs_diff:.2e}, Ref={dmrg_check_ref_diff:.2e}",
@@ -289,9 +327,9 @@ def _solve_phase_slice_worker(task: tuple[float, int, np.ndarray]) -> tuple[floa
 
 def run_stage2_phase_diagram(*, workers: int = 4, force: bool = False) -> dict[str, Any]:
     """Compute Stage 2 (Fig. 3a Gaussian-limit phase diagram + AFM-SP inset + N=100 GS cuts)."""
-    out_path = DATA_DIR / "fig3a_phase_diagram.npz"
+    out_path = DATA_DIR / "fig3a_phase_diagram.nc"
     if out_path.exists() and not force:
-        d = np.load(out_path)
+        d = read_arrays(out_path, as_dict=True)
         return {"wall_time": float(d["wall_time"]), "cached": True}
 
     t0 = time.perf_counter()
@@ -310,7 +348,7 @@ def run_stage2_phase_diagram(*, workers: int = 4, force: bool = False) -> dict[s
     hx_inset = np.concatenate([np.linspace(0.0, 0.24, 25), np.linspace(0.28, 0.88, 13)])
 
     # 4. Also compute high-resolution N=100 GS mixed-field curves for the 4 Fig. 3(b-e) cuts!
-    J_cuts = [0.4, 0.8, -0.8, -0.3]
+    J_cuts = list(FIG3_CUTS.values())
     hx_cuts = {
         0.4: np.concatenate([np.linspace(0.0, 0.30, 13), np.linspace(0.35, 3.00, 28)]),
         0.8: np.concatenate([np.linspace(0.0, 0.25, 8), np.linspace(0.35, 3.00, 28)]),
@@ -347,7 +385,7 @@ def run_stage2_phase_diagram(*, workers: int = 4, force: bool = False) -> dict[s
 
         for (tag, Jv, _, hxs), (_, es, mzs, ms2s) in zip(tasks, results):
             if tag == "cut100":
-                key = f"J{Jv:+.1f}"
+                key = next(name for name, J in FIG3_CUTS.items() if J == Jv)
                 cut_data[key] = {"hx": hxs, "e": es, "mz": mzs, "ms2": ms2s}
                 continue
 
@@ -377,7 +415,6 @@ def run_stage2_phase_diagram(*, workers: int = 4, force: bool = False) -> dict[s
                 inset_g_high.append(g_pm)
 
     wall = time.perf_counter() - t0
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
     save_dict: dict[str, Any] = {
         "N_pd": np.array(N_pd),
         "J_fm_fo": J_fm_fo,
@@ -390,12 +427,9 @@ def run_stage2_phase_diagram(*, workers: int = 4, force: bool = False) -> dict[s
         "wall_time": np.array(wall),
     }
     for key, sub in cut_data.items():
-        clean = key.replace("+", "p").replace("-", "m").replace(".", "d")
-        save_dict[f"cut_{clean}_hx"] = sub["hx"]
-        save_dict[f"cut_{clean}_e"] = sub["e"]
-        save_dict[f"cut_{clean}_mz"] = sub["mz"]
-        save_dict[f"cut_{clean}_ms2"] = sub["ms2"]
-    np.savez(out_path, **save_dict)
+        for field in ("hx", "e", "mz", "ms2"):
+            save_dict[f"{key}_{field}"] = sub[field]
+    write_arrays(out_path, save_dict, FIG3A_DIMS)
     print(
         f"[Stage 2: Fig. 3a Phase Diagram] done in {wall:.2f}s | "
         f"J=+0.8 gc={fm_fo_gc[6]:.4f}, J=-0.8 gc={afm_c_gc[2]:.4f}, "
@@ -593,9 +627,9 @@ def _run_regime_size_worker(task: tuple[str, int]) -> tuple[str, int, dict[str, 
 
 def run_stage3_multi_N(*, workers: int = 4, force: bool = False) -> dict[str, Any]:
     """Compute Stage 3: Unified multi-N Dicke–Ising sweep across all 4 regimes & 7 sizes."""
-    out_path = DATA_DIR / "cuts_multi_N.npz"
+    out_path = DATA_DIR / "cuts_multi_N.nc"
     if out_path.exists() and not force:
-        d = np.load(out_path)
+        d = read_arrays(out_path, as_dict=True)
         return {"wall_time": float(d["wall_time"]), "cached": True}
 
     t0 = time.perf_counter()
@@ -614,21 +648,7 @@ def run_stage3_multi_N(*, workers: int = 4, force: bool = False) -> dict[str, An
     for rk in REGIME_SPECS:
         g_grid = _make_regime_g_grid(REGIME_SPECS[rk])
         save_dict[f"{rk}_g"] = g_grid
-        for field in (
-            "e_ngs",
-            "n_ngs",
-            "mz_ngs",
-            "ms2_ngs",
-            "chi_ngs",
-            "lam_ngs",
-            "xi_ngs",
-            "e_ref",
-            "n_ref",
-            "mz_ref",
-            "ms2_ref",
-            "chi_ref",
-            "tail_ref",
-        ):
+        for field in REGIME_FIELDS:
             arr = np.stack([by_key[(rk, N)][field] for N in SIZES], axis=0)
             save_dict[f"{rk}_{field}"] = arr
             if field == "tail_ref":
@@ -636,8 +656,7 @@ def run_stage3_multi_N(*, workers: int = 4, force: bool = False) -> dict[str, An
 
     wall = time.perf_counter() - t0
     save_dict["wall_time"] = np.array(wall)
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    np.savez(out_path, **save_dict)
+    write_arrays(out_path, save_dict, MULTI_N_DIMS)
     print(
         f"[Stage 3: Multi-N 4-Regime Sweep] done in {wall:.2f}s | max Fock tail={max_tail_all:.2e}",
         flush=True,
@@ -911,9 +930,9 @@ def _run_truncation_worker(n_max: int) -> tuple[int, np.ndarray]:
 
 def run_stage5_fig6_truncation(*, workers: int = 4, force: bool = False) -> dict[str, Any]:
     """Compute Stage 5: Fig. 6 boson cutoff convergence at N = 40, J = 0.8."""
-    out_path = DATA_DIR / "fig6_truncation.npz"
+    out_path = DATA_DIR / "fig6_truncation.nc"
     if out_path.exists() and not force:
-        d = np.load(out_path)
+        d = read_arrays(out_path, as_dict=True)
         return {"wall_time": float(d["wall_time"]), "cached": True}
 
     t0 = time.perf_counter()
@@ -929,14 +948,13 @@ def run_stage5_fig6_truncation(*, workers: int = 4, force: bool = False) -> dict
     by_nm = dict(results)
     energies = np.stack([by_nm[nm] for nm in nmax_list], axis=0)
     wall = time.perf_counter() - t0
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    np.savez(
-        out_path,
+    data = dict(
         nmax_list=np.array(nmax_list, dtype=np.int64),
         g_grid=g_grid,
         energies=energies,
         wall_time=np.array(wall),
     )
+    write_arrays(out_path, data, FIG6_DIMS)
     print(
         f"[Stage 5: Fig. 6 Truncation] done in {wall:.2f}s | "
         f"|E40-E60|(g=1.2)={abs(energies[0,-1]-energies[1,-1]):.3e}, "
@@ -973,11 +991,11 @@ def plot_all_figures() -> dict[str, Any]:
     t0 = time.perf_counter()
     _export_original_webps()
 
-    d2 = np.load(DATA_DIR / "fig2_dicke.npz")
-    d3 = np.load(DATA_DIR / "fig3a_phase_diagram.npz")
-    dm = np.load(DATA_DIR / "cuts_multi_N.npz")
+    d2 = read_arrays(DATA_DIR / "fig2_dicke.nc", as_dict=True)
+    d3 = read_arrays(DATA_DIR / "fig3a_phase_diagram.nc", as_dict=True)
+    dm = read_arrays(DATA_DIR / "cuts_multi_N.nc", as_dict=True)
     d5 = np.load(DATA_DIR / "fig5_conv_runtime.npz")
-    d6 = np.load(DATA_DIR / "fig6_truncation.npz")
+    d6 = read_arrays(DATA_DIR / "fig6_truncation.nc", as_dict=True)
 
     sizes = [int(s) for s in d2["sizes"]]
     ms_sizes = np.linspace(3.0, 8.2, len(sizes))
@@ -1641,11 +1659,11 @@ def _mean_and_se(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 def write_summary(stage_stats: dict[str, Any]) -> None:
     """Compute quantitative verification summary across all datasets and save JSON."""
-    d2 = np.load(DATA_DIR / "fig2_dicke.npz")
-    d3 = np.load(DATA_DIR / "fig3a_phase_diagram.npz")
-    dm = np.load(DATA_DIR / "cuts_multi_N.npz")
+    d2 = read_arrays(DATA_DIR / "fig2_dicke.nc", as_dict=True)
+    d3 = read_arrays(DATA_DIR / "fig3a_phase_diagram.nc", as_dict=True)
+    dm = read_arrays(DATA_DIR / "cuts_multi_N.nc", as_dict=True)
     d5 = np.load(DATA_DIR / "fig5_conv_runtime.npz")
-    d6 = np.load(DATA_DIR / "fig6_truncation.npz")
+    d6 = read_arrays(DATA_DIR / "fig6_truncation.nc", as_dict=True)
 
     with jax.enable_x64():
         gc_j0p4_exact = float(di.dicke_ising_fm_critical_g(0.4))
@@ -1734,16 +1752,7 @@ def write_summary(stage_stats: dict[str, Any]) -> None:
             "max_tail": float(np.max(dm[f"{rk}_tail_ref"])),
         }
 
-    total_compute = sum(
-        float(np.load(DATA_DIR / fn)["wall_time"])
-        for fn in (
-            "fig2_dicke.npz",
-            "fig3a_phase_diagram.npz",
-            "cuts_multi_N.npz",
-            "fig5_conv_runtime.npz",
-            "fig6_truncation.npz",
-        )
-    )
+    total_compute = sum(float(d["wall_time"]) for d in (d2, d3, dm, d5, d6))
     summary["total_compute_wall_s"] = total_compute
     summary["plot_wall_s"] = float(stage_stats.get("plot", {}).get("plot_wall_time", 0.0))
     summary["total_wall_s"] = total_compute + summary["plot_wall_s"]
@@ -1754,10 +1763,10 @@ def write_summary(stage_stats: dict[str, Any]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Reproduce arXiv:2607.17934 (Figs. 2-8).")
-    parser.add_argument("--plot-only", action="store_true", help="Skip compute and re-render figures from cached .npz.")
+    parser.add_argument("--plot-only", action="store_true", help="Skip compute and re-render figures from the cached data files.")
     parser.add_argument("--stages", type=str, default="1,2,3,4,5", help="Comma-separated stages to run (1..5).")
     parser.add_argument("--workers", type=int, default=4, help="Parallel worker processes for Stages 2, 3, 5.")
-    parser.add_argument("--force", action="store_true", help="Recompute even if cached .npz exists.")
+    parser.add_argument("--force", action="store_true", help="Recompute even if the cached data file exists.")
     parser.add_argument("--fig5-runs", choices=FIG5_RUNS, default="uniform", help="Kind of Fig. 5(c) timing run.")
     parser.add_argument("--fig5-shard", type=int, help="Only time this shard of --fig5-runs (for a job array), then exit.")
     args = parser.parse_args()
@@ -1779,16 +1788,7 @@ def main() -> None:
         if 5 in chosen:
             stage_stats["stage5_fig6"] = run_stage5_fig6_truncation(workers=args.workers, force=args.force)
 
-    all_cached = all(
-        (DATA_DIR / fn).exists()
-        for fn in (
-            "fig2_dicke.npz",
-            "fig3a_phase_diagram.npz",
-            "cuts_multi_N.npz",
-            "fig5_conv_runtime.npz",
-            "fig6_truncation.npz",
-        )
-    )
+    all_cached = all((DATA_DIR / fn).exists() for fn in CACHE_FILES)
     if all_cached:
         stage_stats["plot"] = plot_all_figures()
         write_summary(stage_stats)
