@@ -30,6 +30,58 @@ def _frames(rng, dtype):
     return (a[:, :8] @ unitary(8)).astype(dtype), (b @ unitary(8)).astype(dtype)
 
 
+def test_repeated_spin_transitions():
+    r"""A pair of opposite spins has a regular diagonal and a singular spin flip."""
+    from gaussianx.observable.microscope import SpinProductPolynomials
+
+    a, b = jnp.eye(4)[:, [0, 3]], jnp.eye(4)[:, [1, 2]]
+    kets = jnp.stack([a, b])
+
+    def occupied(rho):
+        return rho[0, 0] * rho[3, 3] - rho[0, 3] * rho[3, 0]
+
+    # Reversing the orientation of a ket changes all matrix elements by a sign.
+    # Neither that change nor new polynomial coefficients require another trace.
+    kernels = (transition._compiled_slater_wick, transition.slater_spin_exchange_matrix,
+               SpinProductPolynomials.between)
+    for sign in (1, -1):
+        t = transition.slater_transition(a, kets[:, :, ::sign])
+        assert_allclose(transition.slater_wick(t, occupied), [sign, 0], atol=1e-12)
+        exchange = transition.slater_spin_exchange_matrix(t)[:, 0, 1]
+        assert_allclose(exchange, [-.25*sign, -.5*sign], atol=1e-12)
+        scaled = SpinProductPolynomials.create(2, [[(sign, None, (0, 1))]])
+        assert_allclose(scaled.between(t)[:, 0], [-1/3, -2/3], atol=1e-12)
+        if sign == 1:
+            compiled = [f._cache_size() for f in kernels]
+            assert min(compiled) > 0
+        else:
+            assert [f._cache_size() for f in kernels] == compiled
+
+
+def test_wick_coefficients():
+    r"""A fixed transition can multiply a variable coefficient in the Wick polynomial."""
+    a = jnp.eye(4, 2)
+    tr = transition.slater_transition(a, a)
+
+    def number(x, rho):
+        return x * rho[0, 0]
+
+    def dynamic(x):
+        return transition.slater_wick(tr, jax.tree_util.Partial(number, x))
+
+    assert_allclose(dynamic(jnp.array(2.)), 2.)
+    count = transition._compiled_slater_wick._cache_size()
+    assert_allclose(dynamic(jnp.array(-3.)), -3.)
+    assert transition._compiled_slater_wick._cache_size() == count
+
+    def f(x):
+        return transition.slater_wick(tr, lambda rho: number(x, rho))
+
+    with jax.checking_leaks():
+        assert_allclose(jax.grad(f)(2.), 1.)
+        assert_allclose(jax.jit(f)(-3.), -3.)
+
+
 @pytest.mark.parametrize("x64", [True, False])
 def test_arbitrary_minors_at_all_nullities(x64):
     rng = np.random.default_rng(202612)

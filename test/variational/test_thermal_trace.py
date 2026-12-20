@@ -257,6 +257,31 @@ def test_streaming_trace_with_void_blocks_and_nonuniform_measure():
         assert_allclose(invalid.moments, [3.])
 
 
+def test_nested_traces_keep_multiplicities_and_log_mass_gradients():
+    logs = jnp.full((3,), 1.e8, jnp.float32)
+    values = jnp.array([[0.], [0.], [1.]], jnp.float32)
+    weights = np.array([3., 1., 2.], np.float32)
+
+    def term(log, val, w):
+        return th.ScaledTrace.from_trace(th.Trace(log, val), w)
+
+    def batch(x, w, n):
+        a = term(x[0][0], x[1][0], w[0])
+        b = term(x[0][1], x[1][1], w[1])
+        return a.add(b)
+
+    ref = th.host_trace(batch, (logs, values), weights, batch_size=2)
+    assert_allclose(ref.moments, [1/3], atol=1e-7)
+    shifted = jax.vmap(term)(logs, values, weights)
+    assert_allclose(th.stream_trace(lambda x: x, shifted).moments, [1/3], atol=1e-7)
+
+    def log_mass(ls):
+        a, b, c = [term(ls[i], values[i], weights[i]) for i in range(3)]
+        return a.add(b.add(c)).normalize().log_z
+
+    assert_allclose(jax.grad(log_mass)(logs), weights/weights.sum(), atol=1e-7)
+
+
 def test_streaming_and_multiplicities_at_large_log_mass():
     def evaluate(x):
         return th.Trace(*x)
@@ -613,6 +638,30 @@ def test_ratio_of_chain_means_with_signed_denominator():
     with pytest.raises(ValueError):
         ratio_chains(x,w[:3])
 
+
+
+def test_square_filter_reuses_an_unweighting_map_with_dynamic_parameters():
+    traces = []
+
+    def divide(weights, b):
+        traces.append(b.shape)
+        return b/weights[:, None]
+
+    for k in (2., 4.):
+        w = jnp.array([1., k])
+        unweight = jax.tree_util.Partial(divide, w)
+        _, rho = th.square_filter(jnp.diag(w), squarings=2, unweight=unweight)
+        assert_allclose(rho, jnp.diag(w/w.sum()), atol=1e-7)
+    if not jax.config.jax_disable_jit:
+        assert len(traces) == 1
+
+    def compose(w):
+        scale, _ = th.square_filter(jnp.diag(w), squarings=2, unweight=lambda b: b/w[:, None])
+        return scale
+
+    with jax.checking_leaks():
+        derivative = jax.jit(jax.grad(compose))(jnp.array([2., 3.]))
+    assert_allclose(derivative, [.2, .2], atol=2.e-7)
 
 
 def test_square_filter_with_complex_amplitudes_and_multiplicities():

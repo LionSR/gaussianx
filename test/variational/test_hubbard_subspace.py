@@ -298,6 +298,25 @@ def test_triangular_particle_hole_map_reverses_the_diagonal_hopping():
         assert abs(float(holes.moments[-1, 1] - holes.moments[-1, 2])) > 1e-4
 
 
+def test_padded_spin_batches_match_the_dimer_partition_function():
+    with jax.enable_x64():
+        lat = ng.lattice.PeriodicLattice.dimer()
+        H = ng.operator.Hubbard.from_lattice(lat, U=4.)
+        masks, weights = ht.FockOrbits.create(lat, H).sector(1, 1)
+        # Split one orbit across two batches. Only the last batch is padded.
+        masses = [weights[0]/2, weights[1], weights[0]/2]
+        beta = jnp.array([0., .3, 10.])
+        tr, rank, check = hs.transition_batches(
+            H, masks[[0, 1, 0]], masses, ng.lattice.translation_perms(lat), beta,
+            batch_size=2, particles=2, grids=(hs.SnapshotGrid(0),),
+        )
+        log_z = jnp.log(4 + 2*jnp.exp(-4*beta))
+        np.testing.assert_allclose(tr.log_z[0], log_z, atol=1e-12)
+        np.testing.assert_allclose(tr.moments[0, :, -1], 8*jnp.exp(-4*beta-log_z), atol=1e-12)
+        np.testing.assert_allclose(rank, [1.5])
+        assert check < 1e-12
+
+
 def test_spin_resolved_dimer_uses_the_projected_seed_mass():
     r"""Two singlet charge states and the singlet and triplet on different sites."""
     with jax.enable_x64():
@@ -469,6 +488,25 @@ def test_three_particles_on_a_periodic_plaquette():
         np.testing.assert_allclose(state.trace_distance(reference), 0, rtol=0, atol=1e-12)
         np.testing.assert_allclose(state.entropy(), exact.log_z[1]+beta[1]*exact.moments[1, -1],
                                    rtol=0, atol=1e-12)
+
+
+def test_spin_mixture_is_normalized_after_a_large_energy_shift():
+    lat = ng.lattice.PeriodicLattice.dimer()
+    H = ng.operator.Hubbard.from_lattice(lat, U=4.)
+    space = ng.vqs.SpinSectorSpace.create(2, 1, 1)
+    projectors = hs.SpinProjectors.create(space)
+    orbits = ht.FockOrbits.create(lat, H)
+    # Two equal-weight doubly occupied singlets, with empty triplet blocks.
+    ket = jnp.eye(4, dtype=jnp.float32)[jnp.array([0, 3])]
+    vectors = jnp.stack([ket, jnp.zeros_like(ket)], axis=1)
+    logs = jnp.tile(jnp.array([1.e8, -jnp.inf], jnp.float32), (2, 1))
+    kets = hs.FilteredKets(logs, vectors)
+    mix = kets.mixture(space, projectors, orbits)
+    np.testing.assert_allclose(mix.probabilities, [1., 0.])
+    np.testing.assert_allclose(mix.rho, np.diag([.5, 0., 0., .5]), atol=1e-7)
+    scale, rho = kets.symmetrized_operator(kets, space, orbits)
+    np.testing.assert_allclose(scale, mix.log_z)
+    np.testing.assert_allclose(rho, mix.rho, atol=1e-7)
 
 
 def test_entropy_of_the_spin_mixture_is_distinct_from_the_log_weight_proxy():

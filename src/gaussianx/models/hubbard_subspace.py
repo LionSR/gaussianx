@@ -30,7 +30,8 @@ from ..geometry import safe_svd
 from ..lattice import PeriodicLattice, translation_perms
 from ..observable.microscope import SpinProductPolynomials, SpinProductRows, SpinScalar
 from ..observable.thermal import (
-    Trace, filter_amplitudes, host_trace, linear_amplitudes, log_boltzmann, square_filter, trajectory_basis,
+    ScaledTrace, Trace, filter_amplitudes, host_trace, linear_amplitudes, log_boltzmann, square_filter,
+    trajectory_basis,
     weighted_trace,
 )
 from ..operator.contraction import spin_projected_fock_rows, spin_projected_matrices
@@ -346,6 +347,10 @@ class SpinProjectors(NamedTuple):
         return jnp.concatenate(parts, axis=0)[self.order]
 
 
+def _unweight(projectors, matrix):
+    return projectors.weight_multiplets(matrix, inverse=True)
+
+
 class SpinMixture(NamedTuple):
     r"""A rotationally invariant ensemble stored in the space of multiplets.
 
@@ -374,7 +379,7 @@ class SpinMixture(NamedTuple):
         """
         scale, rho = square_filter(
             matrix, log_scale, squarings=squarings,
-            unweight=partial(projectors.weight_multiplets, inverse=True),
+            unweight=jax.tree_util.Partial(_unweight, projectors),
         )
         return cls(scale, rho, projectors.spins, projectors.traces(rho).real)
 
@@ -572,7 +577,9 @@ class FilteredKets(NamedTuple):
         if self.vectors.shape != (*self.log_weights.shape, space.dim) or orbits.n_sites != space.n_sites:
             raise ValueError("The spin sector, group and filtered kets must use the same space.")
         log_z = jax.scipy.special.logsumexp(self.log_weights)
-        weights = jnp.exp(self.log_weights - log_z)
+        # A common energy offset can make log_z round to the largest
+        # log weight. Normalize before putting the offset back.
+        weights = jax.nn.softmax(self.log_weights, axis=None)
         probabilities = weights.reshape(-1, projectors.spins.size).sum(axis=0)
         v = (self.vectors * jnp.sqrt(weights[..., None])).reshape(-1, space.dim)
         rho = _orbit_average(v.T @ v.conj(), space, orbits)
@@ -596,8 +603,8 @@ class FilteredKets(NamedTuple):
                 or self.vectors.shape != (*self.log_weights.shape, space.dim)
                 or orbits.n_sites != space.n_sites):
             raise ValueError("Both inputs require the same seeds, blocks, group and magnetic sector.")
-        logs = (self.log_weights + other.log_weights) / 2
-        shift = jax.scipy.special.logsumexp(logs)
+        logs = self.log_weights / 2 + other.log_weights / 2
+        shift = jax.lax.stop_gradient(jnp.max(logs))
         scale = jnp.exp((logs - shift) / 2)[..., None]
         u = (self.vectors * scale).reshape(-1, space.dim)
         v = (other.vectors * scale).reshape(-1, space.dim)
@@ -966,7 +973,7 @@ def transition_term(
 
 
 @partial(jax.jit, static_argnames=("particles", "grids", "real_dt", "imag_dt", "substeps",
-                                  "exchange_steps", "rtol", "chunk_size", "evaluate_spectrum"))
+                                  "exchange_steps", "rtol", "chunk_size", "evaluate_spectrum", "scaled"))
 def transition_trace(
     H: Hubbard, masks: Array, multiplicities: Array, translations: Array, betas: Array, *,
     particles: int, grids: tuple[SnapshotGrid, ...], exchange_bonds: Array | None = None,
@@ -974,8 +981,8 @@ def transition_trace(
     linear_rows: SpinProductRows | None = None,
     extra: SpinScalar | None = None,
     real_dt: float = .05, imag_dt: float = .1, substeps: int = 4, exchange_steps: int | tuple[int, ...] = 5,
-    rtol: float = 1e-10, chunk_size: int | None = None, evaluate_spectrum=None,
-) -> tuple[Trace, Array, Array]:
+    rtol: float = 1e-10, chunk_size: int | None = None, evaluate_spectrum=None, scaled: bool = False,
+) -> tuple[Trace | ScaledTrace, Array, Array]:
     r"""Stream the terms of a spin-resolved trace at fixed particle number.
 
     Pass one pair of bit masks or two rows of binary occupations per
@@ -987,6 +994,7 @@ def transition_trace(
     total rank across seeds weighted by multiplicity, and the maximum
     spin sum rule error. See `transition_term` for the order of moments
     and the optional extra observables `extra` or `linear_rows`.
+    With `scaled=True` return a `ScaledTrace` for further summation.
     """
     shape = (multiplicities.size, 2)
     if (masks.shape not in (shape, (*shape, H.hopping.shape[0])) or multiplicities.ndim != 1
@@ -1006,17 +1014,16 @@ def transition_trace(
             evaluate_spectrum=evaluate_spectrum, characters=characters, linear_rows=linear_rows, extra=extra,
         )
         w = multiplicities[i].astype(term.log_z.dtype)
-        return Trace(term.log_z + jnp.log(w), term.moments), ranks.sum(axis=1)*w, check
+        return ScaledTrace.from_trace(term, w), ranks.sum(axis=1)*w, check
 
     def combine(i, previous):
         old, counts, check = previous
         term, ranks, error = evaluate(i)
-        pair = jax.tree.map(lambda a, b: jnp.stack((a, b)), old, term)
-        return weighted_trace(*pair), counts + ranks, jnp.maximum(check, error)
+        return old.add(term), counts + ranks, jnp.maximum(check, error)
 
     size = jnp.count_nonzero(multiplicities)
     tr, ranks, error = jax.lax.fori_loop(1, size, combine, evaluate(0))
-    return tr, ranks / multiplicities.sum(), error
+    return tr if scaled else tr.normalize(), ranks / multiplicities.sum(), error
 
 
 def transition_batches(
@@ -1032,7 +1039,7 @@ def transition_batches(
     with the original multiplicities, independently of temperature.
     """
     def evaluate(samples, weights, count):
-        trace, rank, error = transition_trace(H, samples, weights, translations, betas, **kwargs)
+        trace, rank, error = transition_trace(H, samples, weights, translations, betas, scaled=True, **kwargs)
         return trace, (rank * weights.sum(), error)
 
     def combine(a, b):
@@ -1305,7 +1312,7 @@ def projected_trace(
             logs, vectors = output
             return logs + jnp.log(mass), vectors
         logs, values, rank, size, error = output
-        trace = weighted_trace(logs + jnp.log(mass)[:, None, None], values)
+        trace = weighted_trace(logs, values, log_measure=jnp.log(mass)[:, None, None])
         return (trace.log_z, trace.moments, present @ rank, present @ size,
                 jnp.max(jnp.where(present[:, None], error, 0), axis=0))
 
@@ -1316,7 +1323,7 @@ def projected_trace(
         return FilteredKets(logs + jnp.log(multiplicities.astype(logs.dtype))[:, None], vectors)
     logs, moments, rank, size, error = result
     mult = multiplicities.astype(logs.dtype)
-    trace = weighted_trace(logs + jnp.log(mult)[:, None, None], moments)
+    trace = weighted_trace(logs, moments, log_measure=jnp.log(mult)[:, None, None])
     return Projection(
         trace, rank.min(axis=0), rank.max(axis=0),
         mult @ rank / mult.sum(), mult @ size / mult.sum(), error.max(axis=0),

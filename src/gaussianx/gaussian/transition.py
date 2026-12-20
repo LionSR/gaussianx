@@ -30,6 +30,7 @@ from jax import Array, lax
 import jax.numpy as jnp
 import numpy as np
 
+from .._jit import kernel_callback
 from ..geometry.tangent import safe_svd, symmetric_function
 from . import overlap, pfaffian
 
@@ -586,7 +587,16 @@ def slater_wick(tr: SlaterTransition, wick) -> Array:
     at most $p$, irrespective of the degree of the Wick polynomial.
     Interpolation requires at most $p+2$ nonsingular evaluations. The
     returned array has the batch axes of `tr` followed by those of `wick`.
+
+    Reuse the same function for repeated evaluations. To vary numerical
+    coefficients without recompiling, pass a callable PyTree such as
+    `jax.tree_util.Partial` with the coefficients as array leaves.
     """
+    compile_call, wick = kernel_callback(wick)
+    return (_compiled_slater_wick if compile_call else _slater_wick)(tr, wick)
+
+
+def _slater_wick(tr: SlaterTransition, wick) -> Array:
     n = tr.U_a_bio.shape[-1]
     batch = tr.overlap.shape
 
@@ -610,6 +620,9 @@ def slater_wick(tr: SlaterTransition, wick) -> Array:
     flat = jax.tree.map(lambda a: a.reshape((count, *a.shape[len(batch):])), tr)
     result = lax.map(one, flat)
     return result.reshape((*batch, *result.shape[1:]))
+
+
+_compiled_slater_wick = jax.jit(_slater_wick)
 
 
 def _slater_density_primal_w2(Ua: Array, Ub: Array, V_sym: Array, w2: Array) -> Array:
@@ -1359,7 +1372,7 @@ def _spin_exchange_singular_matrix(tr: SlaterTransition) -> Array:
     return _slater_wick_quadratic(tr, quadratic) + .75 * jnp.diag(diag[:n] + diag[n:])
 
 
-@jax.custom_jvp
+@jax.jit
 def slater_spin_exchange_matrix(tr: SlaterTransition) -> Array:
     r"""All $\langle a|\mathbf S_i\cdot\mathbf S_j|b\rangle$ on the spinful site basis.
 
@@ -1369,6 +1382,11 @@ def slater_spin_exchange_matrix(tr: SlaterTransition) -> Array:
     quadratic Wick polynomial after separating the last two singular
     vectors takes cubic work and quadratic memory per transition.
     """
+    return _slater_spin_exchange_matrix(tr)
+
+
+@jax.custom_jvp
+def _slater_spin_exchange_matrix(tr: SlaterTransition) -> Array:
     modes, particles = tr.U_a_bio.shape[-2:]
     sites = jnp.arange(modes // 2)
 
@@ -1392,7 +1410,7 @@ def slater_spin_exchange_matrix(tr: SlaterTransition) -> Array:
     )
 
 
-@slater_spin_exchange_matrix.defjvp
+@_slater_spin_exchange_matrix.defjvp
 def _spin_exchange_matrix_jvp(primals, tangents):
     r"""Differentiate the scalar contraction first, then extract its coefficients in $J$."""
     (tr,) = primals
@@ -1411,7 +1429,7 @@ def _spin_exchange_matrix_jvp(primals, tangents):
         _, derivative = jax.jvp(batch, primals, tangents)
         return 2 * derivative.sum().real
 
-    return slater_spin_exchange_matrix(tr), jax.grad(variation)(J)
+    return _slater_spin_exchange_matrix(tr), jax.grad(variation)(J)
 
 
 # ---------------------------------------------------------------------------

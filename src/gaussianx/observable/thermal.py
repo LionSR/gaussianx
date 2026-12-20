@@ -35,6 +35,7 @@ from jax import Array
 import numpy as np
 
 from .. import driver
+from .._jit import kernel_callback
 from ..geometry.projection import generalized_eigh
 from ..operator.contraction import hamiltonian_matrix, hamiltonian_squared_matrix
 from ..quadrature import pchip_interpolate
@@ -84,7 +85,12 @@ def square_filter(
         raise ValueError("The logarithmic scale is a real scalar.")
     a = a.astype(jnp.result_type(a, 1.))
     scale = jnp.asarray(log_scale, dtype=a.real.dtype)
+    compile_call, unweight = kernel_callback(unweight)
+    apply = _compiled_square_filter if compile_call else _square_filter
+    return apply(a, scale, squarings=squarings, unweight=unweight)
 
+
+def _square_filter(a, scale, *, squarings, unweight):
     def square(i, pair):
         shift, b = pair
         product = b.conj().T @ (b if unweight is None else unweight(b))
@@ -92,6 +98,9 @@ def square_filter(
         return 2*shift+jnp.log(mass), (product+product.conj().T)/(2*mass)
 
     return jax.lax.fori_loop(0,squarings,square,(scale,a))
+
+
+_compiled_square_filter = jax.jit(_square_filter, static_argnames=("squarings",))
 
 
 def extrapolate_filter(filters, *, unweight=None) -> tuple[Array, Array]:
@@ -273,47 +282,59 @@ def sum_trace(evaluate, seeds, log_measure: Array | None = None) -> Trace:
     return weighted_trace(logs, moments, log_measure=log_measure)
 
 
-class _PartialTrace(NamedTuple):
-    """Mass and numerator in units of exp(origin) for a set of batches."""
+class ScaledTrace(NamedTuple):
+    r"""Accumulate traces without rounding away differences in their masses.
+
+    The unnormalized mass and numerator are `mass` and `numerator`
+    in units of $e^{\mathrm{origin}}$. For each term first call
+    `from_trace` with its multiplicity. Use `add` for successive
+    reductions and `normalize` once at the end. In particular two
+    partial sums can have very different masses even when their
+    logarithms round to the same floating-point number.
+    """
 
     origin: Array
     mass: Array
     numerator: Array
 
+    @staticmethod
+    @jax.jit
+    def from_trace(trace: Trace, measure: Array = 1.) -> ScaledTrace:
+        r"""Include a nonnegative multiplicity before adding this term to the sum."""
+        logs, moments = trace
+        logs = jnp.asarray(logs, dtype=jnp.result_type(logs, measure, 1.0))
+        present = ~jnp.isneginf(logs) & (jnp.asarray(measure) != 0)
+        values = jnp.asarray(moments, dtype=jnp.result_type(logs, moments))
+        mass = jnp.where(present, jnp.asarray(measure, dtype=logs.dtype), 0)
+        origin = jnp.where(present, logs, -jnp.inf)
+        return ScaledTrace(origin, mass, mass[..., None] * jnp.where(present[..., None], values, 0))
 
-@jax.jit
+    @jax.jit
+    def add(self, other: ScaledTrace) -> ScaledTrace:
+        r"""Sum the two masses and their numerators in a common unit."""
+        origin = jax.lax.stop_gradient(jnp.maximum(self.origin, other.origin))
+        shift = jnp.where(jnp.isneginf(origin), 0, origin)
+        a = jnp.exp(self.origin - shift)
+        b = jnp.exp(other.origin - shift)
+        return ScaledTrace(origin, a * self.mass + b * other.mass,
+                           a[..., None] * self.numerator + b[..., None] * other.numerator)
+
+    @jax.jit
+    def normalize(self) -> Trace:
+        r"""Recover the log total mass and the normalized expectation values."""
+        mass = jnp.where(self.mass == 0, 1, self.mass)
+        return Trace(self.origin + jnp.log(mass), self.numerator / mass[..., None])
+
+
 def _partial_trace(trace):
-    logs, moments = trace
-    logs = jnp.asarray(logs, dtype=jnp.result_type(logs, 1.0))
-    present = ~jnp.isneginf(logs)
-    values = jnp.asarray(moments, dtype=jnp.result_type(logs, moments))
-    return _PartialTrace(logs, present.astype(logs.dtype),
-                         jnp.where(present[..., None], values, 0))
-
-
-@jax.jit
-def _merge(left, right):
-    # Restoring a large log Z at each addition would eventually round
-    # log(1 + 1/n) to zero even for batches of identical mass.
-    origin = jax.lax.stop_gradient(jnp.maximum(left.origin, right.origin))
-    shift = jnp.where(jnp.isneginf(origin), 0, origin)
-    a = jnp.exp(left.origin - shift)
-    b = jnp.exp(right.origin - shift)
-    return _PartialTrace(origin, a * left.mass + b * right.mass,
-                         a[..., None] * left.numerator + b[..., None] * right.numerator)
-
-
-@jax.jit
-def _finish(partial):
-    mass = jnp.where(partial.mass == 0, 1, partial.mass)
-    return Trace(partial.origin + jnp.log(mass), partial.numerator / mass[..., None])
+    return trace if isinstance(trace, ScaledTrace) else ScaledTrace.from_trace(trace)
 
 
 @partial(jax.jit, static_argnames=("evaluate_batch",))
 def stream_trace(evaluate_batch, batches, count: Array | None = None) -> Trace:
     r"""Sum nonempty or zero-padded batches using constant accumulator memory.
 
-    `evaluate_batch(batch)` returns a `Trace`, `batches` is a PyTree of
+    `evaluate_batch(batch)` returns a `Trace` or `ScaledTrace`. Supply a PyTree of
     arrays with a common leading batch axis. Use `count` for a dynamic
     prefix of length at least one, up to the number of stored batches.
     """
@@ -325,9 +346,9 @@ def stream_trace(evaluate_batch, batches, count: Array | None = None) -> Trace:
         return _partial_trace(evaluate_batch(jax.tree.map(lambda a: a[i], batches)))
 
     def add(i, previous):
-        return _merge(previous, evaluate(i))
+        return previous.add(evaluate(i))
 
-    return _finish(jax.lax.fori_loop(1, size if count is None else count, add, evaluate(0)))
+    return jax.lax.fori_loop(1, size if count is None else count, add, evaluate(0)).normalize()
 
 
 def host_trace(evaluate_batch, seeds, weights, *, batch_size: int, combine_aux=None):
@@ -336,7 +357,7 @@ def host_trace(evaluate_batch, seeds, weights, *, batch_size: int, combine_aux=N
     The seed arrays reside on the host. Each call to
     `evaluate_batch(seeds, weights, count)` receives one batch padded
     with zeros up to `batch_size`. The scalar `count` gives its active
-    length. Return a `Trace` including the supplied weights, e.g. by
+    length. Return a `Trace` or `ScaledTrace` including the supplied weights, e.g. by
     passing their logarithms to `sum_trace`. Optional diagnostics can be
     accumulated by returning `(trace, aux)` and providing an associative
     `combine_aux(left, right)` such as addition or the maximum.
@@ -357,8 +378,8 @@ def host_trace(evaluate_batch, seeds, weights, *, batch_size: int, combine_aux=N
 
     def merge(left, right):
         if combine_aux is None:
-            return _merge(left, right)
-        return _merge(left[0], right[0]), combine_aux(left[1], right[1])
+            return left.add(right)
+        return left[0].add(right[0]), combine_aux(left[1], right[1])
 
     levels = {}
     for start in range(0, weights.size, batch_size):
@@ -383,7 +404,7 @@ def host_trace(evaluate_batch, seeds, weights, *, batch_size: int, combine_aux=N
     result = levels.pop(min(levels))
     for level in sorted(levels):
         result = merge(levels[level], result)
-    return _finish(result) if combine_aux is None else (_finish(result[0]), result[1])
+    return result.normalize() if combine_aux is None else (result[0].normalize(), result[1])
 
 
 def _normalized_filter(amplitudes, log_weights, *, linear):

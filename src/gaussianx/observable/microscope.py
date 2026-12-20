@@ -797,6 +797,7 @@ class SpinProductPolynomials(NamedTuple):
         r"""Evaluate on a single normalized transition density in down, up mode order."""
         return sum(block(rho) for block in self.blocks)
 
+    @jax.jit
     def between(self, tr: transition.SlaterTransition) -> Array:
         r"""Unnormalized matrix elements, including orthogonal kets."""
         return transition.slater_wick(tr, self.wick)
