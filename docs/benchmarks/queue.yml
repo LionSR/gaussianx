@@ -273,25 +273,61 @@ runs:
     refs: [fig7, fig8, fig9, fig10, fig11]
     needs: compute
     target:
-      sites_per_lead: { measurement: polaron, side: paper }
+      sites_per_lead: 100
     baseline:
-      sites_per_lead: { measurement: polaron, side: local }
+      sites_per_lead: 100
     observables: [conductance, transient current, transferred charge]
     compare: Repeat the bias and pulse scans. Compare the traces at the published phonon couplings.
     result:
       outcome: partial
-      evidence: https://github.com/LionSR/gaussianx/pull/219
+      evidence: https://github.com/LionSR/gaussianx/pull/360
       finding: >-
-        Figs. 7–9 were rerun at the published 100 sites per lead. Fig. 8 matches the published traces (double
+        Figs. 7–11 were rerun at the published 100 sites per lead. Fig. 8 matches the published traces (double
         occupation I_min = -4.55e-3, n_d dips to 1.8558; Kondo I in [-0.0205, 0.0116], n_d(0) = 1.017). Fig. 9(a)
-        gives N_tran(2) = 17.10e-3 against about 17.2e-3. The runs that produced the data reported equilibria
-        converged below 1e-8 (their logs, not stored in the repository).
+        gives N_tran(2) = 17.10e-3 against about 17.2e-3. Fig. 10 (g = 0.2) matches the published traces: double
+        occupation n_d dips to 1.8456 (about 1.846), Kondo n_d(0) = 0.9676 (about 0.968; 0.9807 at 60 sites per lead)
+        and I in [-0.0201, 0.0095]. The Fig. 10-11 runs store their quality numbers: number drift at most 7.5e-5 and
+        pre-pulse current at most 1.4e-6.
       limits: >-
-        Figs. 10–11 at 100 sites per lead are still running and go into a follow-up PR; they stay at 60 here. Fig. 9(b)
-        depends on where N_tran is integrated (4.39e-3 at t = 42, 3.86e-3 at t = 100 for V_e0 = 2, published about
-        3.8e-3); the paper does not state the cutoff. In Fig. 7(a) the Kondo current falls between
-        |V_e| = 0.4 and 0.5, so the conductance turns negative there instead of returning to about 1.0; the cause is
-        not known.
+        Fig. 9(b) depends on where N_tran is integrated (4.39e-3 at t = 42, 3.86e-3 at t = 100 for V_e0 = 2,
+        published about 3.8e-3). Fig. 11(d) depends on its averaging window in the same way: 4.36e-3 for the
+        three periods ending at t = 44, and 3.13e-3 to 3.51e-3 for windows ending at t = 60 to 100, against about
+        3.55e-3. The paper states neither cutoff. In Fig. 7(a) the Kondo current falls between |V_e| = 0.4 and 0.5,
+        so the conductance turns negative there instead of returning to about 1.0; the cause is not known. The
+        Fig. 8-9 data come from an earlier batched run and store no dt, Lambda or per-amplitude quality numbers
+        (rerun queued as shi-pulses-g0-rerun).
+
+  shi-pulses-g0-rerun:
+    group: impurities
+    page: junction
+    anchor: figure-8-pure-anderson-thz-pulse-transient-current-and-occupation-g-0
+    refs: [fig8, fig9]
+    needs: compute
+    target:
+      sites_per_lead: 100
+      runs: one cached, checkpointed run per row and amplitude, nine amplitudes per row, to t = 100
+    observables: [transient current, transferred charge]
+    compare: >-
+      Rerun Figs. 8-9 the way Figs. 10-11 are run, storing dt, Lambda and the quality numbers with each
+      amplitude, and integrate all nine amplitudes to t = 100. About 40 core-hours on CPU nodes.
+    tags: [convergence]
+
+  shi-rlm-zero-mode:
+    group: impurities
+    page: junction
+    anchor: figure-12-appendix-e-tight-binding-resonant-level-model-under-a-thz-pulse
+    refs: [fig12]
+    needs: source
+    target:
+      sites_per_lead: not stated in Appendix E
+      zero_mode: occupation of the zero-energy level at eps_d = 0
+    observables: [transferred charge]
+    compare: >-
+      Find the lead length and the initial occupation of the zero-energy level at eps_d = 0 behind Appendix E.
+      Filling the level, chosen to match, gives N_tran(2) = 3.41e-3 (published 3.46e-3) but negative values for
+      V_0 between 0.1 and 0.5, where the published curve is non-negative; leaving it empty gives 2.24e-3.
+      Panel (c) is also 2-11% below the published curve.
+    tags: [convention]
 
   wei-transitions:
     group: impurities
