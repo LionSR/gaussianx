@@ -175,16 +175,11 @@ class WeylLangFirsov(Unitary):
             + p @ K_p @ p
             + jnp.trace(K_p @ G_pp)
         )
-        # Shifted x -> x - 2 W_x n, p -> p - 2 W_p n:
-        # Linear in n: xᵀ (B_x - K_x W_x) n + pᵀ (B_p - K_p W_p) n
-        G_x = B_x - K_x @ self.W_x
-        G_p = B_p_eff - K_p @ self.W_p
+        # Shifted x -> x - 2 W_x n, p -> p - 2 W_p n via lang_firsov on each quadrature block.
+        G_x, V_x = lang_firsov(K_x, B_x, self.W_x)
+        G_p, V_p = lang_firsov(K_p, B_p_eff, self.W_p)
         h_n = x @ G_x + p @ G_p
-        # Quadratic in n: ½ nᵀ V_nn n where
-        # (x-2W_x n)ᵀ K_x (x-2W_x n)/4 + (x-2W_x n)ᵀ B_x n gives nᵀ (W_xᵀ K_x W_x - 2 W_xᵀ B_x) n
-        # = ½ nᵀ (2 W_xᵀ K_x W_x - 2 W_xᵀ B_x - 2 B_xᵀ W_x) n = ½ nᵀ (-2 W_xᵀ G_x - 2 B_xᵀ W_x) n
-        V_x = -2.0 * (self.W_x.T @ G_x + B_x.T @ self.W_x)
-        V_p = -2.0 * (self.W_p.T @ G_p + B_p_eff.T @ self.W_p)
-        V_nn = 0.5 * ((V_x + V_p) + (V_x + V_p).T)
+        V_sum = V_x + V_p
+        V_nn = 0.5 * (V_sum + V_sum.T)
         return E_const, h_n, V_nn
 

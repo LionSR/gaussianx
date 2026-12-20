@@ -11,6 +11,14 @@ from jax import Array
 
 from ..gaussian import bosons, overlap
 from ..vqs import Coherent, TransformedState
+from .terms import (
+    OperatorSum,
+    bose_fermi_density_word,
+    boson_quadratic_word,
+    factor_word,
+    fermion_density_density_word,
+    fermion_quadratic_word,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -29,7 +37,7 @@ def _spin_boson_energy_terms(
     if Gamma_b is None:
         s, occupation = d @ d, d**2
     else:
-        u = bosons._apply_sigma(d, axis=-1)
+        u = bosons.apply_sigma(d, axis=-1)
         s, occupation = u @ Gamma_b @ u, d**2 + Gamma_b.diagonal() - 1
     mx = jnp.exp(-s / 2)
     E = w @ occupation / 4 - (force @ d + Delta * mx) / 2
@@ -274,6 +282,40 @@ class DensityPhonon(NamedTuple):
         E += (jnp.sum(self.K_x * m.xx) + jnp.sum(self.K_p * m.pp)) / 4
         E += jnp.sum(self.B_x * m.xn)
         return E if self.V is None else E + jnp.sum(self.V * m.nn) / 2
+
+    def to_operator_sum(
+        self,
+        boson_factor: int = 0,
+        fermion_factor: int = 1,
+    ) -> OperatorSum:
+        r"""Convert this electron–phonon Hamiltonian into a Layer-2 `OperatorSum`."""
+        K_x = jnp.asarray(self.K_x)
+        K_p = jnp.asarray(self.K_p)
+        n_b = K_x.shape[0]
+        z_b = jnp.zeros((n_b, n_b), dtype=jnp.result_type(K_x, K_p))
+        h_b = jnp.block([[K_x, z_b], [z_b, K_p]])
+        terms = [
+            factor_word(
+                boson_factor,
+                boson_quadratic_word(h_b, kind="boson_quadrature", sector="boson"),
+                sector="bose_fermi",
+            ),
+            factor_word(
+                fermion_factor,
+                fermion_quadratic_word(self.hopping, kind="fermion_hopping", sector="fermion"),
+                sector="bose_fermi",
+            ),
+            bose_fermi_density_word(self.B_x, sector="bose_fermi"),
+        ]
+        if self.V is not None:
+            terms.append(
+                factor_word(
+                    fermion_factor,
+                    fermion_density_density_word(self.V, sector="fermion"),
+                    sector="bose_fermi",
+                )
+            )
+        return OperatorSum(tuple(terms), constant=self.constant, sector="bose_fermi")
 
 
 class InFrame(NamedTuple):

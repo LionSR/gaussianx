@@ -1,9 +1,10 @@
 r"""Layer-0 Riemannian manifold protocols and pure-JAX array retractions.
 
-Provides stateless manifold descriptors (`EuclideanManifold`, `GrassmannManifold`, `UnitaryGroupManifold`)
+Provides stateless manifold descriptors (`EuclideanManifold`, `GrassmannManifold`,
+`UnitaryGroupManifold`, `SymplecticGroupManifold`, `OrthogonalGroupManifold`)
 and pure-JAX array retractions (`retract_orthonormal`, `retract_hfb_uv`,
 `retract_bloch`) shared by Layer-1 variational states and Layer-3 Riemannian
-minimizers.
+minimizers and observables.
 """
 
 from __future__ import annotations
@@ -14,17 +15,19 @@ from typing import Any, Protocol, runtime_checkable
 import jax
 import jax.numpy as jnp
 from jax import Array
+from jax.scipy.linalg import expm
 
+from ..gaussian.bosons import symplectic_inverse
 from ..gaussian.fermions import cayley_unitary
 from .tangent import qr_orthonormalize, symmetric_function
 
 
-def _wirtinger_to_euc(x: Array, g: Array) -> Array:
+def wirtinger_to_euc(x: Array, g: Array) -> Array:
     """Convert a JAX Wirtinger gradient leaf `g` to the Euclidean gradient w.r.t. Re<a, b>."""
     return (g.conj() if jnp.iscomplexobj(x) else jnp.real(g)).astype(x.dtype)
 
 
-def _tree_frob_inner(u: Any, v: Any) -> Array:
+def tree_frob_inner(u: Any, v: Any) -> Array:
     """Real Frobenius inner product Re sum(a* b) across all PyTree leaves."""
     lu = jax.tree.leaves(u)
     lv = jax.tree.leaves(v)
@@ -175,7 +178,7 @@ class EuclideanManifold:
         )
 
     def riemannian_grad(self, x: Any, euc_grad: Any) -> Any:
-        return jax.tree.map(_wirtinger_to_euc, x, euc_grad)
+        return jax.tree.map(wirtinger_to_euc, x, euc_grad)
 
 
 @dataclass(frozen=True, slots=True)
@@ -242,7 +245,7 @@ class GrassmannManifold:
     def riemannian_grad(self, x: Any, euc_grad: Any) -> Any:
         w_leaves, treedef, _ = self._weight_leaves(x)
         gr_leaves = [
-            project_grassmann(u_l, _wirtinger_to_euc(u_l, g_l)) / w_l
+            project_grassmann(u_l, wirtinger_to_euc(u_l, g_l)) / w_l
             for u_l, g_l, w_l in zip(
                 jax.tree.leaves(x), jax.tree.leaves(euc_grad), w_leaves, strict=True
             )
@@ -264,7 +267,7 @@ class UnitaryGroupManifold:
         return K
 
     def riemannian_grad(self, U: Array, euc_grad: Array) -> Array:
-        A = U.conj().mT @ _wirtinger_to_euc(U, euc_grad)
+        A = U.conj().mT @ wirtinger_to_euc(U, euc_grad)
         return self.project_algebra(A).astype(U.dtype)
 
     def retract_step(self, U: Array, K: Array, step: float | Array) -> Array:
@@ -272,10 +275,118 @@ class UnitaryGroupManifold:
         return U @ cayley_unitary(K_u, step)
 
 
+@dataclass(frozen=True, slots=True)
+class SymplecticGroupManifold:
+    r"""Real symplectic Lie group $\mathrm{Sp}(2m, \mathbb{R})$ in blocked $(x, p)$ order.
+
+    Points are matrices $M \in \mathbb{R}^{2m \times 2m}$ satisfying
+    $M \sigma M^{\mathsf{T}} = \sigma$. Tangent vectors at $M$ are represented in
+    left-trivialized Lie-algebra form $K = M^{-1} \delta M \in \mathfrak{sp}(2m, \mathbb{R})$
+    ($(\sigma K)^{\mathsf{T}} = \sigma K$), equipped with the left-invariant Frobenius
+    metric $\langle K_1, K_2 \rangle = \mathrm{tr}(K_1^{\mathsf{T}} K_2)$.
+
+    Retraction uses the exact symplectic Cayley map (Windt et al., `2009.11884`, Eq. 153):
+
+    $$
+    R_M(\alpha\,M K) = M \left(I - \tfrac{\alpha}{2} K\right)^{-1}\left(I + \tfrac{\alpha}{2} K\right)
+    \in \mathrm{Sp}(2m, \mathbb{R}),
+    $$
+
+    with optional step-norm clipping (`max_step_norm`) to keep $I - \tfrac{\alpha}{2} K$
+    strictly nonsingular and well-conditioned.
+    """
+
+    max_step_norm: float = 4.0
+    use_expm: bool = False
+
+    @staticmethod
+    def project_algebra(A: Array) -> Array:
+        r"""Orthogonal projection of $A$ onto $\mathfrak{sp}(2m, \mathbb{R})$: $\frac{1}{2}(A + \sigma A^{\mathsf{T}} \sigma)$."""
+        return 0.5 * (A - symplectic_inverse(A))
+
+    @staticmethod
+    def _inv(M: Array) -> Array:
+        r"""Exact symplectic inverse $M^{-1} = -\sigma M^{\mathsf{T}} \sigma$."""
+        return symplectic_inverse(M)
+
+    def retract(self, M: Array) -> Array:
+        r"""One Newton–Schulz symplectic polish step $M \mapsto \frac{1}{2}(M - \sigma M^{-\mathsf{T}} \sigma)$ onto $\mathrm{Sp}(2m, \mathbb{R})$."""
+        return 0.5 * (M + symplectic_inverse(jnp.linalg.inv(M)))
+
+    def riemannian_grad(self, M: Array, euc_grad: Array) -> Array:
+        r"""Return Lie-algebra gradient $K \in \mathfrak{sp}(2m, \mathbb{R})$ (tangent stored as left-trivialized $K$)."""
+        A = M.mT @ jnp.real(euc_grad)
+        return self.project_algebra(A).astype(M.dtype)
+
+    def inner(self, M: Array, K1: Array, K2: Array) -> Array:
+        del M
+        return jnp.real(jnp.sum(K1 * K2))
+
+    def retract_step(self, M: Array, K: Array, step: float | Array) -> Array:
+        r"""Advance $M \mapsto M\,\mathrm{cayley}(\alpha K)$ (or $M\exp(\alpha K)$) inside $\mathrm{Sp}(2m, \mathbb{R})$."""
+        dtype = M.dtype
+        K_sp = self.project_algebra(K)
+        alpha = jnp.asarray(step, dtype=dtype)
+        scaled = alpha * K_sp
+        # Bound the Cayley denominator away from zero. The squared norm
+        # keeps the derivative at the origin finite.
+        cap = self.max_step_norm if self.use_expm else min(self.max_step_norm, 1.5)
+        scaled *= cap * jax.lax.rsqrt(jnp.maximum(jnp.sum(scaled**2), cap**2))
+        if self.use_expm:
+            return M @ expm(scaled)
+        return M @ cayley_unitary(scaled)
+
+
+@dataclass(frozen=True, slots=True)
+class OrthogonalGroupManifold:
+    r"""Real orthogonal Lie group $\mathrm{O}(2m)$ in blocked $(a_1, a_2)$ order.
+
+    Points are real orthogonal matrices $M \in \mathrm{O}(2m)$ ($M M^{\mathsf{T}} = I$).
+    Left-trivialized tangents $K = M^{\mathsf{T}} \delta M \in \mathfrak{so}(2m)$ are real
+    skew-symmetric ($K^{\mathsf{T}} = -K$) with left-invariant metric
+    $\langle K_1, K_2 \rangle = \mathrm{tr}(K_1^{\mathsf{T}} K_2)$.
+
+    Retraction uses the exact orthogonal Cayley transform
+    $M \mapsto M (I - \tfrac{\alpha}{2} K)^{-1}(I + \tfrac{\alpha}{2} K)$ (which is
+    unconditionally nonsingular for every real skew-symmetric $K$ and preserves
+    $M M^{\mathsf{T}} = I$ and $\det M = \pm 1$ to machine precision).
+    """
+
+    use_expm: bool = False
+
+    @staticmethod
+    def project_algebra(A: Array) -> Array:
+        r"""Skew-symmetric projection $\frac{1}{2}(A - A^{\mathsf{T}}) \in \mathfrak{so}(2m)$."""
+        return 0.5 * (A - A.mT)
+
+    def retract(self, M: Array) -> Array:
+        r"""Polar orthogonal projection $M (M^{\mathsf{T}} M)^{-1/2}$."""
+        return polar_retract(M)
+
+    def riemannian_grad(self, M: Array, euc_grad: Array) -> Array:
+        r"""Return left-trivialized Riemannian gradient $K = \frac{1}{2}(M^{\mathsf{T}} G - G^{\mathsf{T}} M)$."""
+        A = M.mT @ jnp.real(euc_grad)
+        return self.project_algebra(A).astype(M.dtype)
+
+    def inner(self, M: Array, K1: Array, K2: Array) -> Array:
+        del M
+        return jnp.real(jnp.sum(K1 * K2))
+
+    def retract_step(self, M: Array, K: Array, step: float | Array) -> Array:
+        r"""Advance $M \mapsto M\,\mathrm{cayley}(\alpha K)$ inside the connected component of $\mathrm{O}(2m)$."""
+        K_so = self.project_algebra(K)
+        alpha = jnp.asarray(step, dtype=M.dtype)
+        if self.use_expm:
+            return M @ expm(alpha * K_so)
+        return M @ cayley_unitary(K_so, alpha)
+
+
 __all__ = [
     "EuclideanManifold",
     "GrassmannManifold",
     "Manifold",
+    "OrthogonalGroupManifold",
+    "SymplecticGroupManifold",
     "UnitaryGroupManifold",
     "polar_retract",
     "project_grassmann",
@@ -284,4 +395,6 @@ __all__ = [
     "retract_bloch",
     "retract_hfb_uv",
     "retract_orthonormal",
+    "tree_frob_inner",
+    "wirtinger_to_euc",
 ]

@@ -22,7 +22,7 @@ def test_symplectic_preservation_and_overflow_free_log_svd_to_large_lambda_t():
         delta = 1.5
         _, K = bi.two_site_bose_hubbard_quadratic(delta)
         lam = math.sqrt(delta * delta - 1.0)
-        sigma = bosons._apply_sigma(jnp.eye(4, dtype=jnp.float64))
+        sigma = bosons.apply_sigma(jnp.eye(4, dtype=jnp.float64))
 
         # 1. Exact symplectic preservation S(t) Omega S(t)^T = Omega at moderate t
         for t_val in (0.0, 0.35, 1.0, 2.0):
@@ -207,7 +207,7 @@ def test_multimode_chain_and_nongeneric_decoupled_subsystem():
 
         # 2. Non-generic decoupled system: mode 0 harmonic, mode 1 inverted -> neither subsystem entangles
         h_dec = jnp.diag(jnp.array([1.0, -1.0, 1.0, 1.0], dtype=jnp.float64))
-        K_dec = bosons._apply_sigma(h_dec)
+        K_dec = bosons.apply_sigma(h_dec)
         for sub in ([0], [1]):
             r_dec = ent.subsystem_lyapunov_rate(K_dec, sub)
             assert r_dec.lambda_A == 0.0

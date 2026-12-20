@@ -2,29 +2,27 @@
 
 Compute ground states, thermal equilibrium properties, and real-time dynamics with Gaussian and non-Gaussian variational states in JAX.
 
-[Quickstart](user_guide/quickstart.ipynb) · [Methods](user_guide/introduction.md) · [API reference](https://sirui-lu.com/gaussianx/reference/gaussianx/)
-
 <figure class="doc-figure">
 
 [![The mean position of a Kerr oscillator collapses and revives. A superposition of six coherent states follows the Fock-space reference while one coherent state keeps oscillating.](assets/overview/kerr_revival.svg)](assets/overview/kerr_revival.svg)
 
 <figcaption>
 
-In the [Kerr oscillator notebook](user_guide/lcgs.ipynb#collapse-and-revival-in-a-kerr-oscillator), [`RealTime`](reference/gaussianx/driver/index.md#gaussianx.driver.RealTime) evolves a [`GaussianSum`](reference/gaussianx/vqs/index.md#gaussianx.vqs.GaussianSum) of six coherent states whose interference reproduces the [collapse and revival](benchmarks/lcgs/gaussian_superpositions.md#3-bosonic-multi-gaussian-ad-tdvp-cat-revivals-and-bosehubbard-tunneling) missed by a single Gaussian.
+A `GaussianSum` of six coherent states evolved under `RealTime` reproduces the collapse and revival of a Kerr oscillator missed by a single coherent state ([Kerr oscillator notebook](user_guide/lcgs.ipynb#collapse-and-revival-in-a-kerr-oscillator)).
 
 </figcaption>
 
 </figure>
 
+Representative benchmarks:
+
 - [**Hubbard–Holstein**](benchmarks/electron_phonon/wang_2020_ngsed.md) (Wang et al., 2020)
 - [**Lattice gauge fields**](benchmarks/lgt/sala_2018_lgt.md): string breaking
 - [**Bose polarons**](benchmarks/polarons/christianen_bose_polaron.md) (Christianen et al., 2022)
 
-[Benchmark sizes and limits](benchmarks/index.md) · [Help reproduce a figure](benchmarks/queue.md) · [Notation and units](notation.md) · [Figure gallery](illustrations.md)
-
 ## Energy variance in Slater determinant expansions
 
-An exact eigenstate has zero energy variance. The examples illustrate this on a [two-site Hubbard dimer](user_guide/examples.md) and an [eight-site fermion ring](user_guide/quickstart.ipynb) with hopping $t$ and nearest-neighbor repulsion $V$.
+An exact eigenstate has zero energy variance. The tutorials illustrate this on a two-site Hubbard dimer and an eight-site fermion ring with hopping $t$ and nearest-neighbor repulsion $V$.
 
 <figure class="doc-figure">
 
@@ -32,13 +30,13 @@ An exact eigenstate has zero energy variance. The examples illustrate this on a 
 
 <figcaption>
 
-[Superposing additional Slater determinants](user_guide/lcgs.ipynb#adding-determinants-on-the-ring) narrows the energy spread while barely shifting the mean energy; see the [experiments guide](user_guide/experiments.ipynb) for parameter sweeps over the repulsion $V$.
+Superposing additional Slater determinants narrows the energy spread while barely shifting the mean energy ([LCGS notebook](user_guide/lcgs.ipynb#adding-determinants-on-the-ring)).
 
 </figcaption>
 
 </figure>
 
-For electron–phonon systems, a [conditional displacement](user_guide/non_gaussian.ipynb) couples each electron to its local oscillator; on an open [two-leg ladder](user_guide/ngsmps.ipynb), the resulting lattice distortion is largest at the edge.
+For electron–phonon systems, a conditional displacement couples each electron to its local oscillator ([non-Gaussian states](user_guide/non_gaussian.ipynb)); on an open two-leg ladder, hybrid MPS–Gaussian phonons capture the edge lattice distortion ([non-Gaussian MPS](user_guide/ngsmps.ipynb)).
 
 ## Package architecture
 
@@ -48,7 +46,7 @@ For electron–phonon systems, a [conditional displacement](user_guide/non_gauss
 
 <figcaption>
 
-[Custom Hamiltonians](user_guide/new_model.ipynb) reuse the same solvers; see the [architecture guide](user_guide/architecture.md#one-optimization-step) for the full optimization dataflow.
+Custom Hamiltonians reuse the same solvers; see the [architecture guide](user_guide/architecture.md) for the optimization dataflow.
 
 </figcaption>
 

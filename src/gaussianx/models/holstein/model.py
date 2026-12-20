@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import jax.numpy as jnp
 
-from ...operator.coupled import (
-    Holstein as Model,
-    _holstein_nearest_neighbor as nearest_neighbor,
-)
+from ...operator.coupled import Holstein as Model
+
+nearest_neighbor = Model.nearest_neighbor
 
 
 def _check_mu(mu, sites):

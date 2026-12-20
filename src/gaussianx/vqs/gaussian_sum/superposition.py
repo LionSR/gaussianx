@@ -16,6 +16,7 @@ from jax import Array
 import jax.numpy as jnp
 import numpy as np
 
+from ..._state import gaussian_noise_like
 from ...gaussian import bosons, overlap
 from ...geometry import TangentGeometry, project_flow
 from .._base import _PureState
@@ -26,7 +27,6 @@ from .siegel import (
     _boson_inner_kind,
     _extract_pure_boson_lk,
     _fast_squeezed_overlap,
-    _pure_boson_cov_from_xk,
     _smooth_tikhonov_filter,
     _sym_from_triu,
 )
@@ -162,7 +162,7 @@ def _boson_gaussian_sum_qgt_and_chart(state: GaussianSum):
             dK = blk[:, 2 + n2 + nsym :]
             X_new = L0 @ (eye_batch + _sym_from_triu(dX, n)) @ L0.mT
             K_new = K0 + Linv0.mT @ _sym_from_triu(dK, n) @ Linv0
-            G_new = _pure_boson_cov_from_xk(X_new, K_new)
+            G_new = bosons.pure_covariance_from_xk(X_new, K_new)
             inner = BosonGaussian(R_new, G_new)
         br = BosonKet(inner, phase_raw) if is_ket else inner
         return GaussianSum(c_new, br)
@@ -471,15 +471,7 @@ class GaussianSum(_PureState):
     def perturb(self, key: Array, scale: float = 0.25) -> GaussianSum:
         r"""Perturb superposition coefficients and branches while staying on the branch manifold."""
         kc, kb = jax.random.split(key)
-        if jnp.iscomplexobj(self.coeffs):
-            kr, ki = jax.random.split(kc)
-            rdtype = self.coeffs.real.dtype
-            dc = (
-                jax.random.normal(kr, self.coeffs.shape, dtype=rdtype)
-                + 1j * jax.random.normal(ki, self.coeffs.shape, dtype=rdtype)
-            ) * (scale / jnp.sqrt(2.0))
-        else:
-            dc = jax.random.normal(kc, self.coeffs.shape, dtype=self.coeffs.dtype) * scale
+        dc = gaussian_noise_like(self.coeffs, kc, scale)
         return GaussianSum(
             coeffs=(self.coeffs + dc).astype(self.coeffs.dtype),
             branches=self.branches.perturb(kb, scale=scale),

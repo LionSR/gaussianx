@@ -63,7 +63,7 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
-from .. import fock, solvers
+from .. import fock, lattice, solvers
 from ..minimizers import lbfgs as _lbfgs
 from ..operator import SpinHamiltonian
 from ..operator.terms import OperatorSum, boson_linear_word, boson_quadratic_word, product_word
@@ -468,6 +468,34 @@ def effective_spin_parameters(
     )
 
 
+def _variational_energy_scalar(
+    lam: Array,
+    xi: Array,
+    N: Array | float,
+    w: Array,
+    e: Array,
+    g: Array,
+    J: Array,
+    sx_s: Array,
+    sz_s: Array,
+    sx2_s: Array,
+    nn_zz: Array,
+    nn_yy: Array,
+) -> Array:
+    r"""Pure-JAX scalar evaluation of $\mathcal{E}(\lambda, \xi)$ from raw parameters and spin moments."""
+    g2_nw = 4.0 * (g**2) / (N * w)
+    v = (g2_nw / w) * (lam**2) * jnp.exp(-2.0 * xi)
+    alpha1 = jnp.exp(-0.5 * v)
+    alpha4 = alpha1**4
+    return (
+        w * (jnp.sinh(xi) ** 2)
+        + e * alpha1 * sz_s
+        - g2_nw * ((1.0 - lam) ** 2) * (sx_s**2)
+        + g2_nw * (lam**2 - 2.0 * lam) * sx2_s
+        - J * (0.5 * (1.0 + alpha4) * nn_zz + 0.5 * (1.0 - alpha4) * nn_yy)
+    )
+
+
 def variational_energy(
     model: DickeIsingModel,
     lam: Array | float,
@@ -477,30 +505,20 @@ def variational_energy(
     break_z2: bool = True,
 ) -> Array:
     r"""Evaluate exact NGS variational energy functional $\mathcal{E}(\lambda, \xi)$ (`Eq. (15)` + dressed Ising)."""
-    N = float(model.n_sites)
-    w = jnp.asarray(model.omega, dtype=jnp.float64)
-    e = jnp.asarray(model.eps, dtype=jnp.float64)
-    g = jnp.asarray(model.g, dtype=jnp.float64)
-    J = jnp.asarray(model.J, dtype=jnp.float64)
-    l_v = jnp.asarray(lam, dtype=jnp.float64)
-    x_v = jnp.asarray(xi, dtype=jnp.float64)
-
-    sx_s = jnp.asarray(moments.Sx if break_z2 else 0.0, dtype=jnp.float64)
-    sz_s = jnp.asarray(moments.Sz, dtype=jnp.float64)
-    sx2_s = jnp.asarray(moments.Sx2, dtype=jnp.float64)
-    nn_zz = jnp.asarray(moments.nn_zz, dtype=jnp.float64)
-    nn_yy = jnp.asarray(moments.nn_yy, dtype=jnp.float64)
-
-    v = (4.0 * (l_v**2) * (g**2) / (N * (w**2))) * jnp.exp(-2.0 * x_v)
-    alpha1 = jnp.exp(-0.5 * v)
-    alpha4 = alpha1**4
-
-    e_bos = w * (jnp.sinh(x_v) ** 2)
-    e_sz = e * alpha1 * sz_s
-    e_disp = -(4.0 * (g**2) / (N * w)) * ((1.0 - l_v) ** 2) * (sx_s**2)
-    e_quad = (4.0 * (g**2) / (N * w)) * (l_v**2 - 2.0 * l_v) * sx2_s
-    e_ising = -J * (0.5 * (1.0 + alpha4) * nn_zz + 0.5 * (1.0 - alpha4) * nn_yy)
-    return e_bos + e_sz + e_disp + e_quad + e_ising
+    return _variational_energy_scalar(
+        jnp.asarray(lam, dtype=jnp.float64),
+        jnp.asarray(xi, dtype=jnp.float64),
+        float(model.n_sites),
+        jnp.asarray(model.omega, dtype=jnp.float64),
+        jnp.asarray(model.eps, dtype=jnp.float64),
+        jnp.asarray(model.g, dtype=jnp.float64),
+        jnp.asarray(model.J, dtype=jnp.float64),
+        jnp.asarray(moments.Sx if break_z2 else 0.0, dtype=jnp.float64),
+        jnp.asarray(moments.Sz, dtype=jnp.float64),
+        jnp.asarray(moments.Sx2, dtype=jnp.float64),
+        jnp.asarray(moments.nn_zz, dtype=jnp.float64),
+        jnp.asarray(moments.nn_yy, dtype=jnp.float64),
+    )
 
 
 @lru_cache(maxsize=16)
@@ -522,21 +540,21 @@ def _get_boson_lbfgs_kernel(break_z2: bool, max_steps: int, gtol: float):
         nn_yy: Array,
     ) -> SolveResult:
         sx_use = sx_s if break_z2 else jnp.asarray(0.0, dtype=jnp.float64)
-        g2_nw = 4.0 * (g**2) / (N * w)
-        g2_nw2 = 4.0 * (g**2) / (N * (w**2))
 
         def loss(p: Array) -> Array:
-            l_v = p[0]
-            x_v = jnp.clip(p[1], -6.0, 6.0)
-            v = g2_nw2 * (l_v**2) * jnp.exp(-2.0 * x_v)
-            a1 = jnp.exp(-0.5 * v)
-            a4 = a1**4
-            return (
-                w * (jnp.sinh(x_v) ** 2)
-                + e * a1 * sz_s
-                - g2_nw * ((1.0 - l_v) ** 2) * (sx_use**2)
-                + g2_nw * (l_v**2 - 2.0 * l_v) * sx2_s
-                - J * (0.5 * (1.0 + a4) * nn_zz + 0.5 * (1.0 - a4) * nn_yy)
+            return _variational_energy_scalar(
+                p[0],
+                jnp.clip(p[1], -6.0, 6.0),
+                N,
+                w,
+                e,
+                g,
+                J,
+                sx_use,
+                sz_s,
+                sx2_s,
+                nn_zz,
+                nn_yy,
             )
 
         sol = _lbfgs(loss, p_init, gtol=gtol, max_steps=max_steps)
@@ -885,10 +903,11 @@ def _pauli_sum(
 
 def _adjacency(model: DickeIsingModel) -> np.ndarray:
     """Symmetric matrix with entry 1 for every bond."""
-    matrix = np.zeros((model.n_sites, model.n_sites))
-    for i, j in model.bonds:
-        matrix[i, j] = matrix[j, i] = 1.0
-    return matrix
+    if model.pbc and model.n_sites >= 3:
+        adj = lattice.PeriodicLattice.chain(model.n_sites).adjacency_matrix(double_bonds=False)
+    else:
+        adj = -lattice.open_chain_hopping(model.n_sites, t=1.0)
+    return np.asarray(adj, dtype=np.float64)
 
 
 def _exact_spin_solver(moments: dict[str, fock.FockOperator], dense_threshold: int = 1024) -> SpinSolverCallback:

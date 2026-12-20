@@ -40,8 +40,9 @@ proposal: |-
 when_different: |-
   Use {tag:inferred} when an unconfirmed alternative setting reproduces the published result, and {tag:open} when multiple explanations fit or required inputs are missing (stating what evidence would distinguish them; a discrepancy alone does not imply an error in the paper).
 
-  ### Comparing methods with experiments
+  For comparisons against laboratory measurements, see the [experimental comparison protocol](experiments/index.md#comparison-protocol).
 
+experiments: |-
   **Numerical versus model error.** Distinguish solver error for a given Hamiltonian (discretization, basis cutoff, sampling) from model error against experiment (unmodeled terms, calibration, noise), and cite experimental measurements separately from published theory curves.
 
   **Primary data and workflow.** Prefer released numerical tables (recording version, source, units, uncertainties, and checksums) over digitized figures; mark digitized values with extraction uncertainty, and mark figure–table conflicts inconclusive until resolved. Fix the observable, units, baseline, and comparison points before testing alternatives. Vary one assumption or numerical parameter at a time, validate any calibrated parameter on an independent observable without retuning, retain failed or disagreeing runs, and never stitch a composite curve from the closest method at each point. Keep experimental, sampling, discretization, and model-parameter uncertainties distinct.

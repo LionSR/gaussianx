@@ -69,7 +69,7 @@ def single_mode_prototype(
         raise ValueError(
             f"Unknown prototype kind {kind!r}; expected 'unstable', 'stable', or 'metastable'."
         )
-    return h_b, bosons._apply_sigma(h_b)
+    return h_b, bosons.apply_sigma(h_b)
 
 
 def two_site_bose_hubbard_quadratic(delta: float) -> tuple[Array, Array]:
@@ -100,7 +100,7 @@ def two_site_bose_hubbard_quadratic(delta: float) -> tuple[Array, Array]:
         ],
         dtype=jnp.float64,
     )
-    return h_b, bosons._apply_sigma(h_b)
+    return h_b, bosons.apply_sigma(h_b)
 
 
 def two_site_bose_hubbard_operator(delta: float, U: float = 0.0) -> OperatorSum:
@@ -180,7 +180,7 @@ def coupled_inverted_oscillators(
     h_p = np.eye(n, dtype=np.float64)
     zeros = np.zeros((n, n), dtype=np.float64)
     h_b = jnp.asarray(np.block([[h_q, zeros], [zeros, h_p]]), dtype=jnp.float64)
-    return h_b, bosons._apply_sigma(h_b)
+    return h_b, bosons.apply_sigma(h_b)
 
 
 def jordan_metastable_chain(
@@ -229,7 +229,7 @@ def jordan_metastable_chain(
     h_p = np.eye(n, dtype=np.float64)
     zeros = np.zeros((n, n), dtype=np.float64)
     h_b = jnp.asarray(np.block([[h_q, zeros], [zeros, h_p]]), dtype=jnp.float64)
-    return h_b, bosons._apply_sigma(h_b)
+    return h_b, bosons.apply_sigma(h_b)
 
 
 # ---------------------------------------------------------------------------

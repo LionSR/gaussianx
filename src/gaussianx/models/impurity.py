@@ -19,7 +19,6 @@ from ..gaussian import bosons
 from ..operator.coupled import (
     _spin_boson_energy_terms as _energy_terms,
     _spin_boson_fields as fields,
-    _spin_boson_free as _free,
 )
 
 State = tuple[Array, Array]
@@ -131,7 +130,7 @@ def _tunnel(state, Delta, dt):
     # Exact parity subflow. M=Γ+ddᵀ and s=dᵀΓ⁻¹d are constant,
     # d' = D M σ d and (M σ)² d = −(1+s)d.
     d, Gamma_b = state
-    u = bosons._apply_sigma(d, axis=-1)
+    u = bosons.apply_sigma(d, axis=-1)
     v = Gamma_b @ u
     s = u @ v
     freq = jnp.sqrt(1 + s)

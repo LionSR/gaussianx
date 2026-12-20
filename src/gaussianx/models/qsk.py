@@ -32,14 +32,14 @@ from ..vqs._base import _EnergyState
 
 def _su2_tangent(w: Array, omega: Array) -> Array:
     r"""Map `(N, 2)` or `(N, 3)` Lie-algebra vector $\omega$ to tangent $w (-i/2\,\omega\cdot\sigma)$."""
-    paulis = jnp.stack(su2._paulis(w.dtype), axis=0)[: omega.shape[-1]]
+    paulis = jnp.stack(su2.paulis(w.dtype), axis=0)[: omega.shape[-1]]
     gen = -0.5j * jnp.einsum("na,aij->nij", omega, paulis)
     return w @ gen
 
 
 def _su2_omega(w: Array, dw: Array, *, components: int = 3) -> Array:
     r"""Extract `(N, components)` Lie-algebra vector $\omega$ from $w^\dagger \mathrm{d}w = -i/2\,\omega\cdot\sigma$."""
-    paulis = jnp.stack(su2._paulis(w.dtype), axis=0)[:components]
+    paulis = jnp.stack(su2.paulis(w.dtype), axis=0)[:components]
     gen = jnp.swapaxes(w.conj(), -1, -2) @ dw
     return (1j * jnp.einsum("nij,aji->na", gen, paulis)).real
 
