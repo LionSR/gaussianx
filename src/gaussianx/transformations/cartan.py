@@ -21,7 +21,6 @@ $$
 """
 
 import itertools
-import math
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -30,44 +29,9 @@ import jax.numpy as jnp
 from jax import Array
 
 from ..gaussian import boson_twist, fermion_twist, fermions
+from ..geometry.tangent import qr_orthonormalize
 from ..group import su2, sun
-from ..group.su2 import _pow_int
 from .base import Filter, Unitary
-
-
-def _su2_wigner_matrix(u2: Array, S: float) -> Array:
-    r"""$C^\infty$ polynomial Wigner $D$-matrix lifting $2 \times 2$ $\mathrm{SU}(2)$ to the $(2S+1) \times (2S+1)$ representation."""
-    n2s = int(round(2 * S))
-    if n2s == 1:
-        return u2
-    u00, u01, u10, u11 = u2[..., 0, 0], u2[..., 0, 1], u2[..., 1, 0], u2[..., 1, 1]
-    rows = []
-    for p in range(n2s + 1):
-        row = []
-        for q in range(n2s + 1):
-            pref = math.sqrt(
-                math.factorial(n2s - p)
-                * math.factorial(p)
-                * math.factorial(n2s - q)
-                * math.factorial(q)
-            )
-            val = jnp.zeros_like(u00)
-            for j in range(max(0, q - p), min(n2s - p, q) + 1):
-                denom = (
-                    math.factorial(n2s - p - j)
-                    * math.factorial(j)
-                    * math.factorial(p - q + j)
-                    * math.factorial(q - j)
-                )
-                val = val + (pref / denom) * (
-                    _pow_int(u00, n2s - p - j)
-                    * _pow_int(u01, j)
-                    * _pow_int(u10, p - q + j)
-                    * _pow_int(u11, q - j)
-                )
-            row.append(val)
-        rows.append(jnp.stack(row, axis=-1))
-    return jnp.stack(rows, axis=-2)
 
 
 def _as_operator_sum(operator):
@@ -76,16 +40,6 @@ def _as_operator_sum(operator):
     if isinstance(operator, OperatorSum):
         return operator
     return OperatorSum((operator,), complex_frame=getattr(operator, "complex_frame", False))
-
-
-def _qr_unitary(u: Array) -> Array:
-    r"""QR retraction onto $\mathrm{U}(d)$ with positive diagonal $R$ (AD-safe double-where)."""
-    q, r = jnp.linalg.qr(u)
-    d = jnp.diagonal(r, axis1=-2, axis2=-1)
-    mag = jnp.abs(d)
-    safe = jnp.where(mag > 0, mag, 1.0)
-    phase = jnp.where(mag > 0, d / safe, 1.0)
-    return q * phase[..., None, :]
 
 
 @jax.tree_util.register_dataclass
@@ -122,14 +76,12 @@ class LocalRotation(Unitary):
             safe = jnp.where(nrm > 0, nrm, 1.0)
             return LocalRotation(self.params / safe, group=self.group)
         if self.group in ("sun", "cluster", "su2", "so2n"):
-            return LocalRotation(_qr_unitary(self.params), group=self.group)
+            return LocalRotation(qr_orthonormalize(self.params), group=self.group)
         return self
 
     def retract_step(self, tangent, h):
         updated = LocalRotation(self.params + h * tangent.params, group=self.group)
         return updated.retract()
-
-    _pull_terms_accepts_reference = True
 
     def pull_terms(self, operator, *, reference=None):
         r"""Pull a structured `OperatorSum` back through $U_{\mathrm{outer}} = \bigotimes_k u_k$: $O \mapsto U_{\mathrm{outer}}^\dagger O U_{\mathrm{outer}}$."""
@@ -149,7 +101,7 @@ class LocalRotation(Unitary):
             if word.kind == "local_product" and self.group in ("su2", "sun", "cluster"):
                 d = word.ops.shape[-1]
                 if self.group == "su2":
-                    U_loc = _su2_wigner_matrix(self.su2_matrices(), 0.5 * (d - 1))
+                    U_loc = su2.su2_to_spin_S(self.su2_matrices(), 0.5 * (d - 1))
                 else:
                     U_loc = self.params
                 cdtype = jnp.result_type(U_loc, word.ops, 1j)
@@ -248,7 +200,6 @@ class NumberTwist(Unitary):
 
     alpha: Array
     complex_frame = True
-    _pull_terms_accepts_reference = True
 
     def pull_terms(self, operator, *, reference=None):
         r"""Pull back through $U = \exp(i \boldsymbol{\alpha}^{\mathsf{T}} Q) = V(M = 0, \boldsymbol{\ell} = -\boldsymbol{\alpha})$."""
@@ -336,8 +287,6 @@ class CartanPhase(Unitary):
         if self.ell is not None:
             arg = arg + jnp.sum(etas * self.ell, axis=-1)
         return theta, jnp.exp(1j * arg)
-
-    _pull_terms_accepts_reference = True
 
     def _pull_local_spin(self, word):
         from ..operator.terms import OperatorWord

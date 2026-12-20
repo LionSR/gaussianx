@@ -104,6 +104,7 @@ extra_css:
 extra_javascript:
   - javascripts/mathjax.js
   - javascripts/gallery.js
+  - javascripts/experiments.js
   - javascripts/benchmarks.js
   - javascripts/physics.js
   - javascripts/queue.js
@@ -132,4 +133,6 @@ nav:
       # listing the records it finds in docs/benchmarks/<topic>/.
       - benchmarks/*/
       - Full comparison table: benchmarks/table.md
+  - Experiments:
+      - benchmarks/experiments/
   - API reference: reference/

@@ -17,14 +17,14 @@ modules: |-
   `gaussianx.gaussian.transition`, `gaussianx.gaussian.wigner`, `gaussianx.vqs.gaussian_sum`, `gaussianx.vqs.wigner_sum`, `gaussianx.operator.contraction`, `gaussianx.observable.entanglement`, `gaussianx.models.{tv_beyond_mf,hubbard_fed,wigner_vmg}` · **Benchmark scripts:** [benchmarks/lcgs_fermion](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lcgs_fermion), [benchmarks/lcgs_impurity](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lcgs_impurity), [benchmarks/lcgs_boson](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lcgs_boson)
 
 compute: |-
-  Single CPU workstation (float64) & GPU (float64) · CPU diagnostic suites: 128.3 s fermionic $t\text{--}V$ / 2D Hubbard (96 runs), ~60 s Boutin–Bauer impurity (26 runs), 185.9 s bosonic GL4 AD-TDVP (8 runs) · GPU scaling suites: 1,122.5 s (18.7 min) for $4 \times 4$ Hubbard $|G| = 256$ VAP ($M \le 16$) and 14,853 s (4 h 8 m) for $L \le 100$ SIAM / $2L \le 100$ 2CK.
+  Single CPU workstation (float64) & GPU (float64) · fermionic $t\text{--}V$ / 2D Hubbard suite: 66 chains (22 M-chains × 3 starts, `--starts 3 --max_steps 20000`) on two CPU cores each, about 70 allocated core-hours, the longest chain 81 min · ~60 s Boutin–Bauer impurity (26 runs), 185.9 s bosonic GL4 AD-TDVP (8 runs) · GPU scaling suite: 14,853 s (4 h 8 m) for $L \le 100$ SIAM / $2L \le 100$ 2CK.
 
 notes:
   - id: note-check-the-entropy-bound-when-increasing-temperature
     note: Check the entropy bound when increasing temperature
     tags: [method]
     body: |-
-      A fixed rank $M = 8$ caps the mixture entropy at $S(\rho) \le \ln M$ for $T/t \gtrsim 1.5$. Full $\mathrm{SU}(2)\times T_{\mathbf{r}}\times D_4$ UHF/GHF-FED benchmarks up to $6\times 6$ appear on [Rodríguez-Guzmán et al. (1408.2567)](rodriguez_guzman_2014_fed.md). For 2D $t\text{--}V$ Krylov, `iGasampling`, and `rGasampling` benchmarks, see [Cruz, Cirac & Wild (2611.19313)](cruz_2026_beyond_mf.md).
+      At rank $M = 8$ the converged mixtures stay below $\ln M$ ($S_{\mathrm{vN}} = 1.75$ at $T/t = 1.5$, $1.88$ at $2.0$) and $7\text{--}11\times10^{-3}\,t$ per site above the exact rank-8 bound, so the remaining gap comes from restricting branches to Slater determinants, not from the rank. Full $\mathrm{SU}(2)\times T_{\mathbf{r}}\times D_4$ UHF/GHF-FED benchmarks up to $6\times 6$ appear on [Rodríguez-Guzmán et al. (1408.2567)](rodriguez_guzman_2014_fed.md). For 2D $t\text{--}V$ Krylov, `iGasampling`, and `rGasampling` benchmarks, see [Cruz, Cirac & Wild (2611.19313)](cruz_2026_beyond_mf.md).
 
   - id: note-check-the-effect-of-regularization-on-the-dimer-phase
     note: Check the effect of regularization on the dimer phase
@@ -89,8 +89,8 @@ content:
         image: lcgs/repro_fig1_fermion_lcgs.webp
         alt: gaussianx Fermionic LCGS Diagnostics
       result: |-
-        - **Setup:** Panel (a) tests half-filled periodic 1D spinless $t\text{--}V$ chains ($L = 8, 10$; $V/t = 1.5, 2.5$). We grow `SlaterKet` superpositions of rank $M = 1\text{–}8$ with `greedy_fed` + `varpro` and evaluate `energy_variance` without a Fock basis. Panel (b) computes canonical free energies $F_{\mathrm{vN}}(T)$ and $F_2(T)$ from `GaussianMixture` at $L = 8, V/t = 1.5$. Panels (c, d) compare unprojected and $\hat{P}_{\mathbf{k}=0}$ translation-projected (`project_translation`) VAP `SpinSlater` superpositions on half-filled periodic $2\times 4$ and $4\times 4$ repulsive 2D Hubbard clusters ($U/t = 4, 8$).
-        - **Verification:** On $L = 8, V/t = 2.5$, raising the rank from $M = 1$ to $8$ cuts the per-site energy error from $9.98\times 10^{-3}\,t$ to $1.40\times 10^{-6}\,t$. The energy variance drops from $4.85\times 10^{-2}\,t^2$ to $1.27\times 10^{-5}\,t^2$. Every canonical mixture satisfies $F_{\mathrm{ED}}(T) \le F_{\mathrm{vN}}(\rho; T) \le F_2(\rho; T)$. On the $2\times 4$ Hubbard cluster ($U/t = 4$), $\hat{P}_{\mathbf{k}=0}$ VAP at $M = 8$ recovers $94.8\%$ of the correlation energy. On $4\times 4$, GPU full-symmetry projection ($T_{\mathbf{r}}\times D_4\times\mathbb{Z}_2$, $|G| = 256$, $M = 16$) recovers $92.65\%$ at $U/t = 4$ and $77.27\%$ at $U/t = 8$.
+        - **Setup:** Panel (a) tests half-filled periodic 1D spinless $t\text{--}V$ chains ($L = 8, 10$; $V/t = 1.5, 2.5$). We grow `SlaterKet` superpositions of rank $M = 1\text{–}8$ with `greedy_fed` + `varpro` and evaluate `energy_variance` without a Fock basis. Panel (b) computes canonical free energies $F_{\mathrm{vN}}(T)$ and $F_2(T)$ from `GaussianMixture` at $L = 8, V/t = 1.5$. Panels (c, d) compare unprojected and $\hat{P}_{\mathbf{k}=0}$ translation-projected (`project_translation`) VAP `SpinSlater` superpositions on half-filled periodic $2\times 4$ and $4\times 4$ repulsive 2D Hubbard clusters ($U/t = 4, 8$). Panel (a) draws errors and variances below $10^{-12}$ at $10^{-12}$.
+        - **Verification:** Each point keeps the lowest of three starts. Every point, converged or not, is polished again from two copies displaced by $10^{-3}$ and the lowest is kept: a start grown from the converged rank-$M/2$ sum can stop on a saddle (at $L = 8, V/t = 2.5$, $M = 4$ it stopped $4.2\times 10^{-4}\,t$ per site above the exact energy, reproducible with `n_displaced = 0`). On $L = 8$, rank $M = 4$ reaches the exact energy at both $V/t = 1.5$ and $2.5$ (error below $10^{-14}\,t$ per site, variance below $10^{-13}\,t^2$ per site), and $M = 8$ stays there. On $L = 10$, $M = 8$ reaches $8.4\times 10^{-7}\,t$ ($V/t = 1.5$) and $3.5\times 10^{-7}\,t$ ($V/t = 2.5$) per site but has not converged: the start and both displaced restarts each hit the 20,000-step cap. Every canonical mixture satisfies $F_{\mathrm{ED}}(T) \le F_{\mathrm{vN}}(\rho; T) \le F_2(\rho; T)$. For $T/t \le 0.7$ the Rényi-2 mixtures with $M = 4$ and $8$ stay at the equal-weight rank-2 mixture, a local minimum $7.0\times 10^{-3}\,t$ per site above the exact $F_2^*$; displaced restarts, and restarts with the idle branches raised to weight $0.1$, return to it. With $\hat{P}_{\mathbf{k}=0}$ VAP at $M = 8$, the $2\times 4$ cluster recovers $99.54\%$ of the correlation energy at $U/t = 4$ and at least $88.99\%$ at $U/t = 8$ (not converged; the kept start stopped early with residual $2\times10^{2}$), and $4\times 4$ recovers $73.07\%$ and $61.53\%$. Greedy projected UHF-FED on $4\times 4$ ($S = 0$, $A_1$, $\mathbf{k} = 0$, `models.hubbard_fed`) with 16 determinants recovers $99.82\%$ at $U/t = 4$ and $99.83\%$ at $U/t = 8$. These FED runs predate the fix for greedy steps that add an unoptimized determinant (#282): their energies are variational upper bounds that a rerun may lower (the recoveries are lower bounds), and their per-determinant convergence flags are unreliable.
 
   - section: |-
       2. Quantum Impurities: Boutin–Bauer Optimization, Rényi-2 Entropy, and 2CK
@@ -136,18 +136,19 @@ comparison:
         `minimizers.minimize_gaussian_sum`, and `gaussianx.experiment`
       limits: >-
         Zero-Fock-basis `energy_variance` matches dense Fock ED to $10^{-15}$ through rank-1..4
-        orthogonal pairs. On $L=8, V/t=2.5$ $t\text{--}V$, $M=8$ reaches $\Delta E/L = 1.40\times
-        10^{-6}\,t$, $\mathrm{Var}(H)/L = 1.27\times 10^{-5}\,t^2$; canonical `GaussianMixture` obeys
-        $F_{\mathrm{ED}} \le F_{\mathrm{vN}} \le F_2$. On repulsive 2D Hubbard ($U/t=4$),
-        $\hat{P}_{\mathbf{k}=0}$ VAP at $M=8$ recovers $94.8\%$ ($2\times 4$) and $67.3\%$ ($4\times
-        4$); full space-group + spin-flip projection ($\lvert G\rvert = 256$, GPU) at $M=16$ reaches
-        $92.65\%$ ($U/t=4$) and $77.27\%$ ($U/t=8$) on $4\times 4$ with zero sign problem.
+        orthogonal pairs. On $L=8$ $t\text{--}V$, $M=4$ reaches the exact energy to $10^{-14}\,t$ per
+        site; on $L=10$, $M=8$ stays $3.5\text{--}8.4\times 10^{-7}\,t$ per site above it, unconverged.
+        Canonical `GaussianMixture` obeys $F_{\mathrm{ED}} \le F_{\mathrm{vN}} \le F_2$; the Rényi-2
+        mixtures at $T/t\le 0.7$ stop at a rank-2 local minimum. On repulsive 2D Hubbard ($U/t=4$),
+        $\hat{P}_{\mathbf{k}=0}$ VAP at $M=8$ recovers $99.54\%$ ($2\times 4$) and $73.07\%$ ($4\times
+        4$); greedy projected UHF-FED with 16 determinants recovers $99.82\%$ ($U/t=4$) and $99.83\%$
+        ($U/t=8$) on $4\times 4$, lower bounds from runs that predate #282.
     - target: "Quantum impurities: SIAM & symmetric 2CK (`2105.01088`)"
       calculation: >-
         [Boutin–Bauer LCGS optimization, exact two-copy Rényi-2 entropy, and symmetric 2CK fixed
         point](lcgs_impurity/README.md) ([Impurity checks](lcgs_impurity/fig1_boutin_bauer_impurity.pdf)) via
         `minimizers.minimize_gaussian_sum(..., strategy="boutin_bauer")`,
-        `operator.fermion_spin_exchange_word`, and `observable.gaussian_sum_renyi2_entropy`
+        `operator.fermion_spin_exchange_word`, and `observable.entanglement.gaussian_sum_renyi2_entropy`
       coverage: screening.fig1
       limits: >-
         **The impurity gallery uses 40 vs 500 sites in Figs. 1–3.** On $L=16$ SIAM ($U/\Gamma=5,

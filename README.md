@@ -11,7 +11,7 @@
 
 [Quickstart](docs/user_guide/quickstart.ipynb) · [Non-Gaussian states](docs/user_guide/non_gaussian.ipynb) · [Examples](examples/README.md) · [Benchmarks](https://sirui-lu.com/gaussianx/benchmarks/) · [Docs](https://sirui-lu.com/gaussianx/)
 
-**🐈 Can Gaussians make a Schrödinger cat?** In a Kerr oscillator, one packet splits into two and comes back together. Use [`RealTime`](https://sirui-lu.com/gaussianx/reference/gaussianx/driver/#gaussianx.driver.RealTime) to follow the motion with a [`GaussianSum`](https://sirui-lu.com/gaussianx/reference/gaussianx/vqs/#gaussianx.vqs.GaussianSum).
+**Kerr oscillator.** A wave packet splits in two and later recombines. Use [`RealTime`](https://sirui-lu.com/gaussianx/reference/gaussianx/driver/#gaussianx.driver.RealTime) to follow the motion with a [`GaussianSum`](https://sirui-lu.com/gaussianx/reference/gaussianx/vqs/#gaussianx.vqs.GaussianSum).
 
 <picture>
   <source media="(max-width: 700px)" srcset="docs/assets/overview/kerr_snapshots.compact.svg">
@@ -21,7 +21,7 @@
 The dashed blue contours mark where the Wigner function goes negative. One Gaussian can’t do that. Interference between packets can.
 
 <details>
-<summary>Why one packet fails</summary>
+<summary>Single-packet approximation</summary>
 
 <picture>
   <source media="(max-width: 700px)" srcset="docs/assets/overview/kerr_revival.compact.svg">
@@ -57,7 +57,7 @@ uv pip install -e .
 source .venv/bin/activate
 ```
 
-Two electrons share a bonding orbital. Is this an eigenstate?
+The energy variance tests whether two electrons in the bonding orbital form an eigenstate.
 
 ```python
 import jax
@@ -74,10 +74,10 @@ with jax.enable_x64():
     print(f"Variance {variance:.4f}")
 ```
 
-🔬 The variance is positive, so this state can give different energies on repeated measurements. Set `U=0.0` and the bonding state becomes an eigenstate.
+The positive variance rules out an eigenstate. Set `U=0.0` and the bonding state becomes an eigenstate.
 
 <details>
-<summary>Why the variance is U²/4</summary>
+<summary>Energy variance of the bonding state</summary>
 
 <picture>
   <source media="(max-width: 700px)" srcset="docs/assets/user_guide/dimer_variance.compact.svg">
@@ -109,13 +109,13 @@ with jax.enable_x64():
     init = ng.vqs.FermionGaussian.fermi_sea(t_mat, n_occ=4)
     gs = ng.driver.GroundState(
         H, init, dt=0.25, solver="lbfgs", normal_only=True
-    ).solve(tol=1e-10, max_steps=400)
-    modes = ng.observable.tangent.linearize(H, gs.state).modes()
-    print(f"Ground-state energy {gs.state.expect(H):.8f}")
+    ).solve(tol=1e-10, max_steps=400).checked()
+    modes = ng.observable.tangent.linearize(H, gs.value).modes()
+    print(f"Ground-state energy {gs.value.expect(H):.8f}")
     print("Lowest excitation frequencies:", modes.frequencies[:4])
 
     dynamics = ng.driver.RealTime(
-        hopping, gs.state, dt=0.05, integrator="gl4"
+        hopping, gs.value, dt=0.05, integrator="gl4"
     )
     final, energies = dynamics.trajectory(
         100, lambda state, op, _: state.expect(op), stride=5
@@ -162,8 +162,8 @@ with jax.enable_x64():
     T = 0.5
     thermal = ng.driver.FreeEnergy(H, state, dt=0.02, T=T).solve(
         tol=1e-8, max_steps=5000
-    )
-    for label, trial in [("Initial", state), ("Final", thermal.state)]:
+    ).checked()
+    for label, trial in [("Initial", state), ("Final", thermal.value)]:
         F = trial.expect(H) - T * trial.entropy()
         print(f"{label} free energy {F:.6f}")
 ```

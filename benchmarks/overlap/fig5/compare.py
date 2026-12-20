@@ -11,6 +11,7 @@ from numpy.testing import assert_allclose
 
 from benchmarks.overlap import spectrum
 from gaussianx import operator, plotting
+from gaussianx.observable import spectra
 
 HERE = Path(__file__).parent
 CASES = {
@@ -25,15 +26,12 @@ def fwhm(w, A):
     """Nearest crossings of half the tallest bin, measured from zero."""
     i = A.argmax()
     half = A[i] / 2
-
-    def crossing(step):
-        for j in range(i + step, len(A) if step > 0 else -1, step):
-            if A[j] <= half:
-                k = j - step
-                return np.interp(half, [A[j], A[k]], [w[j], w[k]])
+    right = spectra.first_downward_zero(w[i:], A[i:], half)
+    left = spectra.first_downward_zero(w[i::-1], A[i::-1], half)
+    width = right - left
+    if np.isnan(width):
         raise ValueError("Unbracketed half height")
-
-    return crossing(1) - crossing(-1)
+    return width
 
 
 def compare(peak, w, A):

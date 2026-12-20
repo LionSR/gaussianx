@@ -11,6 +11,7 @@ from benchmark_pages import (
     checklist,
     comparisons,
     grouped_notes,
+    nav_position,
     navigation,
     overview,
     paper_page,
@@ -19,6 +20,7 @@ from benchmark_pages import (
 )
 from benchmark_queue import json_text, queue
 from benchmark_subject import Subject
+from benchmark_theories import observations
 from benchmark_views import explore_data, explorer
 from mkdocs.structure.files import File
 
@@ -67,7 +69,16 @@ def on_config(config, **kwargs):
         if isinstance(entry, dict) and "Benchmarks" in entry
     )
     at = section.index(PAPERS)
-    section[at : at + 1] = navigation(catalog())
+    [experiments] = (entry["Experiments"] for entry in config.nav if "Experiments" in entry)
+    [prefix] = experiments
+    topics = []
+    for group in navigation(catalog()):
+        [records] = group.values()
+        if next(iter(records[0].values())).startswith(prefix):
+            experiments[:] = [{"Choose an experiment": prefix + "index.md"}, *records]
+        else:
+            topics.append(group)
+    section[at : at + 1] = topics
     return config
 
 
@@ -108,6 +119,15 @@ def on_files(files, config, **kwargs):
         )
 
     benchmark("index.md", overview(pages, groups))
+    experiments = sorted(
+        (p for p in pages.values() if p["path"].startswith("experiments/")),
+        key=nav_position,
+    )
+    publish(
+        "benchmarks/experiments/index.md",
+        render("experiments", experiments=experiments),
+        "docs/scripts/benchmarks/experiments.md.j2",
+    )
     benchmark("protocol.md", protocol())
     data = queue(pages)
     benchmark("queue.md", checklist(data))
@@ -124,6 +144,12 @@ def on_files(files, config, **kwargs):
     records = explore_data(pages, data["tasks"])
     benchmark("explore.md", render("explore", explore="./", **explorer(records)))
     publish("benchmarks/data.json", json_text(records), "docs/benchmarks/explore.yml")
+    for task in records["theory_tasks"].values():
+        publish(
+            "benchmarks/" + task["point_file"],
+            json_text(observations(task, ROOT / "benchmarks")),
+            "benchmarks/" + task["data"],
+        )
     for page in pages.values():
         benchmark(
             page["path"],

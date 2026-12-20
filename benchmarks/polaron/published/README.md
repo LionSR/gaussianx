@@ -96,11 +96,10 @@ The printed residue ($Z_0=0.025\pm0.005$) falls between the two branches, while 
 
 ## Reproduce
 
-From the repository root, with the panels extracted into an empty directory `$img`:
+From the repository root, with the arXiv source extracted into `$src`:
 
 ```sh
-for f in H1DEZ H1DRG S1DEZ S1DRG; do pdfimages -png "$src/$f.pdf" "$img/$f"; done
-python -B -m benchmarks.polaron.published.digitize --source "$img" --write
+python -B -m benchmarks.polaron.published.digitize --source "$src" --write   # needs the digitize extra
 python -B -m benchmarks.polaron.published.grid --output benchmarks/polaron/published          # N=50, 91 minutes on 16 cores
 python -B -m benchmarks.polaron.published.grid --output benchmarks/polaron/published --n 25   # 7 minutes
 python -B -m benchmarks.polaron.published.grid --output benchmarks/polaron/published --n 100 --no-newton   # 65 minutes

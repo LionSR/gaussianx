@@ -35,6 +35,6 @@ The scan of Fig. 2 saves each chain under the run directory when it finishes and
 
 - [reproduce_1609_00735.py](reproduce_1609_00735.py): the stages and plots.
 - [check_compressed_bath.py](check_compressed_bath.py): energies from NumPy and QuSpin only, written to `compressed_bath_bounds.csv`.
-- `data_1609/`: saved arrays and `summary_metrics.json`.
+- `data_1609/`: saved arrays (`fig1_zolotarev.nc`, `fig2_variational.nc`, `fig3_bath_and_rank.nc`, NetCDF with named dimensions) and `summary_metrics.json`.
 - `table_energies_1609_00735.csv`, `bath_compression_siam.csv`: tables.
 - `fig1_zolotarev.pdf`, `fig2_variational.pdf`, `fig3_bath_compression_and_rank.pdf`: figures.

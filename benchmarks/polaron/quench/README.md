@@ -7,12 +7,11 @@
 - **Two unstated properties of the published figures:**
   - **Mean panels plot half of $\langle x_i\rangle$ and $\langle p_i\rangle$**, using $x = b + b^\dagger$ as in Figs. 2 and 4 and the variance panels. All eight printed limits of Fig. 6 are $1.85$–$2.08$ times smaller than our calculated values; the seven limits exceeding $0.5$ in magnitude give ratios $1.98$–$2.08$.
   - **Fig. 7(a), labeled $k = 0$, plots the $k = 0.88$ data from Fig. 7(d).** The two printed panels correlate at $0.989$ and share the same color limits. At $k = 0$, reflection oddness of the SSH displacement forces $\langle x_0\rangle = 0$ at all times and symmetric limits ($\pm 2.245$ here); the printed panel reaches $|\langle x_0\rangle|/2 \le 0.12$ with limits $[-0.98, 1.07]$, half of our $k = 0.88$ limits $[-1.98, 2.12]$. Panels 7(b) and 7(c) correspond to $k = 0$.
-- **Run:** Extract the embedded panels from the [arXiv source](https://arxiv.org/e-print/1707.05902v1) into `"$img"`, then run from the repository root:
+- **Run:** Extract the [arXiv source](https://arxiv.org/e-print/1707.05902v1) into `"$src"`, then run from the repository root (reading the panels needs the `digitize` extra):
 
 ```sh
-pdfimages -png RGtH1D.pdf "$img/RGtH1D"; pdfimages -png RGtS1D.pdf "$img/RGtS1D"
 python -B -m benchmarks.polaron.quench.maps --output "$run" --spacing 0.05   # four cases, two steps
-python -B -m benchmarks.polaron.quench.compare --source "$img" --maps "$run" --write
+python -B -m benchmarks.polaron.quench.compare --source "$src" --maps "$run" --write
 ```
 
 ## What is evolved

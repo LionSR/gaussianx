@@ -203,6 +203,16 @@ def test_spin_precession_is_independent_of_the_spin(S):
     np.testing.assert_allclose(dn_dt, -jnp.cross(h[0], n), atol=1e-13)
 
 
+def test_spin_lift_entries_are_wigner_small_d():
+    beta = jnp.linspace(0.0, math.pi, 7)
+    u = su2.euler_to_su2(beta, 0.0)
+    # d^1_{00} = cos β, d^1_{10} = -sin β / √2, d^{3/2}_{3/2,-3/2} = -sin³(β/2).
+    np.testing.assert_allclose(su2.su2_to_spin_S_element(u, 1.0, 1, 1), jnp.cos(beta), atol=1e-14)
+    np.testing.assert_allclose(su2.su2_to_spin_S_element(u, 1.0, 0, 1), -jnp.sin(beta) / math.sqrt(2), atol=1e-14)
+    np.testing.assert_allclose(su2.su2_to_spin_S_element(u, 1.5, 0, 3), -jnp.sin(beta / 2) ** 3, atol=1e-14)
+    np.testing.assert_allclose(su2.su2_to_spin_S(u, 1.5)[:, 0, 3], -jnp.sin(beta / 2) ** 3, atol=1e-14)
+
+
 def test_su3_cartan_phase_expectations():
     """Two thermal SU(3) sites after a Cartan phase: a two-site moment and the entropy match dense matrices."""
     rng = np.random.default_rng(7)
@@ -543,3 +553,26 @@ def test_entropy_velocity_descends_to_the_gibbs_state():
     lam_cur, f_vals = _run_entropy_velocity_descent(jnp.array([2.5, -0.3]))
     assert bool(np.all(np.diff(np.asarray(f_vals)) <= 1e-14))
     np.testing.assert_allclose(lam_cur, -h_g / T_g, rtol=1e-12, atol=1e-13)
+
+
+def test_thermal_cs_cooling_sweep_leaves_the_paramagnet():
+    """Cooling from the previous solution alone keeps an N = 8 sample on the paramagnet; the restarts find the lower F."""
+    import importlib.util
+    from pathlib import Path
+
+    script = Path(__file__).parents[2] / "benchmarks" / "qsk" / "reproduce_qsk.py"
+    if not script.exists():
+        pytest.skip("benchmarks/ is not checked out")
+    spec = importlib.util.spec_from_file_location("reproduce_qsk", script)
+    rq = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rq)
+
+    with jax.enable_x64():
+        J, h = (np.asarray(a) for a in qsk.sample_qsk_couplings(jax.random.PRNGKey(11), 8, J=1.0, h=0.0))
+    old = new = None
+    for ti, T in enumerate((3.0, 2.0, 1.4, 1.0, 0.8, 0.6, 0.4)):
+        old = rq.solve_thermal_cs_single(J, h, 0.5, T, None if old is None else old.value)
+        new = rq.solve_thermal_cs(J, h, 0.5, T, None if new is None else new.value, seed=(2204, ti, 11))
+    assert old.converged and new.converged
+    assert np.max(np.abs(old.value[:, 2])) < 1e-6 < np.max(np.abs(new.value[:, 2]))
+    assert new.objective < old.objective - 0.3

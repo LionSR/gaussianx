@@ -56,7 +56,7 @@ method: |-
 
 modules: |-
   `gaussianx.models.cavity_qed`, `gaussianx.vqs.BosonGaussian` · **Benchmark script:** [reproduce_2010_03583.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/cavity_qed/reproduce_2010_03583.py)
-compute: Eight Cascade Lake cores of the TQO cluster, `2422 s` for all stages (`440 s` Fig. 1, `251 s` and `194 s` Fig. 2 at the two depths, `1099 s` Fig. 3, `435 s` Fig. S2). The stored Fig. 3 and Fig. S2 data come from repeats of those stages on one V100 GPU, `375 s` and `144 s`. Plotting takes `7 s`.
+compute: Eight Cascade Lake cores of a CPU cluster, `2422 s` for all stages (`440 s` Fig. 1, `251 s` and `194 s` Fig. 2 at the two depths, `1099 s` Fig. 3, `435 s` Fig. S2). The stored Fig. 3 and Fig. S2 data come from repeats of those stages on one V100 GPU, `375 s` and `144 s`. Plotting takes `7 s`.
 notes:
   - id: note-lattice-depth-in-figs-1-and-2
     note: Lattice depth in Figs. 1 and 2

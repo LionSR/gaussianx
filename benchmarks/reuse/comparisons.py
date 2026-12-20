@@ -511,7 +511,12 @@ def run_part2_matter_and_moving_orbit():
     ng_slater = vqs.NonGaussian(ref_slater_pg, lf_bond)
     E_slater_bond = float(H_dp_bond.energy(ng_slater))
 
-    # Pair transfer operator A = |D_L⟩⟨D_R| + |D_R⟩⟨D_L| acquires Weyl factor a = exp(-2 α²):
+    # Pair transfer operator A = |D_L⟩⟨D_R| + |D_R⟩⟨D_L| acquires Weyl factor a = exp(-2 α²).
+    # NOTE: a_pair is inserted analytically on both the SpinSlater side (here) and the ExactKet side
+    # (eval_ket below), so the pair-transfer agreement between the two tests only the electronic Wick
+    # factor against the amplitude product, not the phonon dressing. The energy agreement is the test
+    # of the dressing; the factor a itself is checked independently only through the full-variance
+    # formula 2 j² (1 - a) against Fock ED.
     # On SpinSlater (Wick): ⟨c_{L↓}† c_{L↑}† c_{R↑} c_{R↓}⟩ = ⟨c_{L↓}† c_{R↓}⟩⟨c_{L↑}† c_{R↑}⟩
     rho_dn_sl = slater_bond.down @ slater_bond.down.conj().T
     rho_up_sl = slater_bond.up @ slater_bond.up.conj().T
@@ -629,7 +634,10 @@ def run_part2_matter_and_moving_orbit():
             dtype=np.complex128,
         )
         C_weyl_t = np.asarray(ket_cur.psi) * np.exp(1j * 0.5 * omega * t_cur)
-        C_weyl_t = C_weyl_t * (C_ed_t[0, 1] / C_weyl_t[0, 1])
+        # Fix the undetermined global phase only (unit-modulus factor). The modulus of this ratio
+        # deviates from 1 by < 1e-14 over the orbit, so no amplitude is fitted to the ED reference.
+        _gauge = C_ed_t[0, 1] / C_weyl_t[0, 1]
+        C_weyl_t = C_weyl_t * (_gauge / abs(_gauge))
         max_C_err_orb = max(max_C_err_orb, float(np.max(np.abs(C_weyl_t - C_ed_t))))
 
         if k_idx < n_steps:
@@ -655,7 +663,8 @@ def run_part2_matter_and_moving_orbit():
                 ket_cur = ket_cur.krylov_step(mv_t, 0.5 * dt_orb, m=4)
 
     C_final = np.asarray(ket_cur.psi) * np.exp(1j * 0.5 * omega * T_orb)
-    C_final = C_final * (0.5 / C_final[0, 1])
+    _gauge_f = 0.5 / C_final[0, 1]
+    C_final = C_final * (_gauge_f / abs(_gauge_f))  # global phase only
     C_exact = 0.5 * np.array([[1j, 1.0], [1.0, 1j]], dtype=np.complex128)
     np.testing.assert_allclose(C_final, C_exact, atol=1e-10)
     np.testing.assert_allclose(purity_weyl, purity_exact, atol=1e-10)
