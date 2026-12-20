@@ -987,13 +987,19 @@ def waveguide_single_photon_scattering(
 class WaveguideQuench(NamedTuple):
     r"""Sudden quench of the waveguide QED parameters in the $\mathbb{Z}_2$-even sector.
 
-    Attributes:
-        hamiltonian: AD-frame Hamiltonian after the quench.
-        psi0: Normalized initial state, for `fock.evolve` and `fock.spectral_weights`.
-        initial_norm: Norm of the initial state after projection onto the retained final
-            emitter levels. A value below one signals that `alpha_cutoff` is too small.
-        x_sites: Positions of the $L = 2 M_e - 1$ cavities.
-        occupations: Map from a state to the Coulomb-gauge photon occupations of all cavities.
+    Attributes
+    ----------
+    hamiltonian : fock.FockOperator
+        AD-frame Hamiltonian after the quench.
+    psi0 : Array
+        Normalized initial state, for `fock.evolve` and `fock.spectral_weights`.
+    initial_norm : Array
+        Norm of the initial state after projection onto the retained final
+        emitter levels. A value below one signals that `alpha_cutoff` is too small.
+    x_sites : Array
+        Positions of the $L = 2 M_e - 1$ cavities.
+    occupations : Callable[[Array], Array]
+        Map from a state to the Coulomb-gauge photon occupations of all cavities.
     """
 
     hamiltonian: fock.FockOperator

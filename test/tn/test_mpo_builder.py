@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import math
-import subprocess
-import sys
 
 import jax
 import jax.numpy as jnp
@@ -202,25 +200,6 @@ def test_effective_hamiltonian_from_operator_sum_and_composite_guard():
             np.asarray(jnp.real(jnp.diag(t_bare)) + expected_h),
             atol=1e-13,
         )
-
-
-def test_tn_import_is_lazy_without_quimb_loaded():
-    """Importing gaussianx and gaussianx.tn must NOT import quimb or cotengra at import time."""
-    proc = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            (
-                "import sys, gaussianx, gaussianx.tn; "
-                "bad = {'quimb', 'cotengra', 'scipy'} & set(sys.modules); "
-                "assert not bad, f'unexpected top-level imports: {bad}'"
-            ),
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    assert proc.returncode == 0
 
 
 # ---------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 
 Compute ground states, thermal properties and real-time dynamics of quantum many-body systems in JAX.
 
-[Quickstart](user_guide/quickstart.ipynb) · [Methods](user_guide/introduction.md) · [API reference](reference/gaussianx/index.md)
+[Quickstart](user_guide/quickstart.ipynb) · [Methods](user_guide/introduction.md) · [API reference](https://sirui-lu.com/gaussianx/reference/gaussianx/)
 
 <figure class="doc-figure" markdown="1">
 
@@ -16,13 +16,7 @@ In the [Kerr oscillator notebook](user_guide/lcgs.ipynb#kerr), [`RealTime`](refe
 
 </figure>
 
-<div class="problem-grid questions" markdown="1">
-
-- [:physics-charge-order: **Hubbard–Holstein** Spin and charge order](benchmarks/electron_phonon/wang_2020_ngsed.md)
-- [:physics-gauge: **Lattice gauge fields** String breaking](benchmarks/lgt/sala_2018_lgt.md)
-- [:physics-bose-polaron: **Bose polarons** Density near the impurity](benchmarks/polarons/christianen_bose_polaron.md)
-
-</div>
+<!-- featured -->
 
 [Benchmark sizes and limits](benchmarks/index.md) · [Help reproduce a figure](benchmarks/queue.md) · [Notation and units](notation.md) · [Figure gallery](illustrations.md)
 
@@ -61,14 +55,15 @@ For electrons coupled to phonons, let each electron [shift its local oscillator]
 <details id="building-the-documentation-locally" markdown="1">
 <summary>Build the documentation locally</summary>
 
-Start the preview server from the repository root.
+From the repository root, install the site dependencies and start the preview with Node.js 24 or later and uv.
 
 ```sh
-uv pip install -e '.[docs]'
-.venv/bin/mkdocs serve --watch src
+cd docs
+npm ci
+npm run dev
 ```
 
-To update diagrams and badges, run `.venv/bin/python docs/scripts/render_diagrams.py`. See the [illustration guide](https://github.com/LionSR/gaussianx/blob/main/docs/scripts/README.md) for checks and exports.
+[Writing a benchmark record](https://github.com/LionSR/gaussianx/blob/main/docs/CONTRIBUTING.md)
 
 </details>
 

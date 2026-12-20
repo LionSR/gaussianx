@@ -1,0 +1,154 @@
+---
+import type { Experiment } from "../lib/experiments.ts";
+import type { Page } from "../lib/catalog.ts";
+import { unique, repo } from "../lib/files.ts";
+import { markup, url } from "../lib/markup.ts";
+interface Props {
+  task: Extract<Experiment, { evidence: "measurements" }>;
+  page: Page;
+}
+const { task, page } = Astro.props;
+const groups = task.scores;
+const columns = Object.keys(task.theories).filter((k) => !(k in task.column_notes));
+const available = groups.filter((g) => !g.exclusion).length;
+const transpose = columns.length > Math.max(4, groups.length) && available === groups.length;
+const label = (k: string) => page.theories![k].label;
+const sample = (g: (typeof groups)[number]) =>
+  g.methods
+    ? g.common +
+      (g.common === g.total ? "" : "/" + g.total) +
+      (g.methods > 1 ? " shared" : " usable")
+    : "—";
+const lines = transpose
+  ? columns.map((k) => ({ key: k, cells: groups.map((g) => ({ g, k })) }))
+  : groups.map((g) => ({ key: g.observable, cells: columns.map((k) => ({ g, k })) }));
+const format = new Intl.NumberFormat("en-US", { useGrouping: false, maximumSignificantDigits: 4 });
+---
+
+<section
+  class="fig-scores"
+  aria-label="Theory comparison"
+  data-points={url("benchmarks/" + task.point_file)}
+>
+  <div class="fig-score-heading">
+    <span>{available ? "Mean absolute error" : "Measurements"}</span>
+  </div>
+  <div class="table-data" role="region" aria-label="Comparison with experiment" tabindex="0">
+    <table data-theory-rows={transpose ? "" : undefined}>
+      <thead hidden={!available}>
+        <tr>
+          {transpose ? (
+            <>
+              <th scope="col">Theory</th>
+              {groups.map((g) => (
+                <th scope="col" data-observable={g.observable}>
+                  <span>{g.observable}</span>
+                  <small>{sample(g)}</small>
+                </th>
+              ))}
+            </>
+          ) : (
+            <>
+              <th scope="col">Observable</th>
+              <th scope="col">Points</th>
+              {columns.map((k) => (
+                <th scope="col" data-score={k}>
+                  {label(k)}
+                </th>
+              ))}
+            </>
+          )}
+        </tr>
+      </thead>
+      <tbody>
+        {lines.map(({ key, cells }, i) => {
+          const group = groups[i];
+          return (
+            <tr data-observable={transpose ? undefined : key}>
+              <th scope="row" data-score={transpose ? key : undefined}>
+                {transpose ? label(key) : key}
+              </th>
+              {!transpose && group.exclusion ? (
+                <td class="fig-excluded" colspan={columns.length + 1}>
+                  {group.exclusion}
+                  {group.total > 1 && " · " + group.total + " points"}
+                </td>
+              ) : (
+                <>
+                  {!transpose && <td class="fig-common">{sample(group)}</td>}
+                  {cells.map(({ k, g }) => {
+                    const s = g.scores[k];
+                    return (
+                      <td
+                        data-score={k}
+                        data-label={transpose ? g.observable : label(k)}
+                        data-within={s.count ? s.within + "/" + s.count : undefined}
+                      >
+                        {s.mae !== null ? (
+                          <>
+                            <span class="fig-error">{format.format(s.mae)}</span>
+                            {s.reference && (
+                              <span class="fig-fit-count">
+                                ({s.count}/{g.total})
+                              </span>
+                            )}
+                          </>
+                        ) : s.missing === g.total ? (
+                          <span
+                            class="fig-unresolved"
+                            title="No prediction"
+                            role="img"
+                            aria-label="No prediction"
+                          >
+                            —
+                          </span>
+                        ) : (
+                          <span class="fig-unresolved">
+                            {s.usable ? "No shared points" : "Inconclusive"}
+                          </span>
+                        )}
+                      </td>
+                    );
+                  })}
+                </>
+              )}
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  </div>
+  {unique(Object.values(task.column_notes)).map((reason) => (
+    <div class="fig-key">
+      {reason} · No score for{" "}
+      {Object.entries(task.column_notes)
+        .filter(([, v]) => v === reason)
+        .map(([k], i) => (
+          <>
+            {i > 0 && ", "}
+            <span data-score={k}>{label(k)}</span>
+          </>
+        ))}
+    </div>
+  ))}
+  {!!available && Object.values(task.theories).some((t) => t.coverage === "reference") && (
+    <div class="fig-key">
+      Parentheses give the number of measurements used for the calibration curve.
+    </div>
+  )}
+  <details class="fig-resources">
+    <summary>Data and reproduction</summary>
+    <Fragment set:html={markup(task.compare, page)} />
+    <a href={repo + "/blob/main/benchmarks/" + task.data}>
+      {groups.reduce((n, g) => n + g.total, 0)} measurements with predictions and diagnostics
+    </a>{" "}
+    ·<a href={url("benchmarks/queue/#task-" + task.id)}>Task record</a>
+    {Object.entries(task.resources ?? {}).map(([label, file]) => (
+      <>
+        {" "}
+        · <a href={repo + "/blob/main/benchmarks/" + file}>{label}</a>
+      </>
+    ))}
+  </details>
+</section>
+<script src="../../javascripts/experiments.js"></script>

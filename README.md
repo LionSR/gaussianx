@@ -198,7 +198,7 @@ For the tensor-network notebook, run `uv pip install -e '.[tn]'`.
 | `figures` or `digitize` | Plotting or extracting data from figures        |
 | `benchmarks`            | [Compare with the papers](benchmarks/README.md) |
 
-Run tests with `uv pip install -e '.[test]'` and `python -m pytest -q`. To [preview the docs](docs/README.md#building-the-documentation-locally), run `uv pip install -e '.[docs]'` and `mkdocs serve --watch src`. See the [contributor guide](AGENTS.md) for the full checks.
+Run tests with `uv pip install -e '.[test]'` and `python -m pytest -q`. To [preview the docs](docs/README.md#building-the-documentation-locally), run `npm ci --prefix docs` and `npm --prefix docs run dev` with Node.js 24 and uv installed. See the [contributor guide](AGENTS.md) for the full checks.
 
 </details>
 

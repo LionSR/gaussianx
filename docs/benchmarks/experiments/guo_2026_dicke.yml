@@ -346,7 +346,7 @@ comparison:
         Two clusters improve both initial states. The new prediction for Fig. 1(g) misses the late-time total spin from negative y. No distribution or subsystem entropy comparison.
 
 audit:
-  date: 2026-12-20
+  date: '2026-12-20'
   by: OpenAI Codex (GPT-6, independent auditor)
   verdict: passed
   report: https://github.com/LionSR/gaussianx/pull/349

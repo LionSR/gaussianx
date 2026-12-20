@@ -347,7 +347,7 @@ comparison:
         The thermal scan’s last finite superfluid sample leaves the spinodal unresolved.
 
 audit:
-  date: 2026-12-19
+  date: '2026-12-19'
   by: OpenAI Codex (GPT-6)
   verdict: findings
   report: https://github.com/LionSR/gaussianx/pull/237

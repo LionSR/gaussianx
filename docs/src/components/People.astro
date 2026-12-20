@@ -1,0 +1,31 @@
+---
+import type { Submission } from "../lib/schema.ts";
+interface Props {
+  people: Submission["contributors"];
+}
+const { people } = Astro.props;
+---
+
+{people?.map((p, i) => (
+  <>
+    {i > 0 && " · "}
+    <span class="queue-person">
+      {p.name}
+      {p.affiliation && ", " + p.affiliation}
+      {p.github && (
+        <>
+          {" "}
+          <a href={"https://github.com/" + p.github}>@{p.github}</a>
+        </>
+      )}
+      {p.orcid && (
+        <>
+          {" "}
+          <a href={"https://orcid.org/" + p.orcid} aria-label={"ORCID for " + p.name}>
+            ORCID
+          </a>
+        </>
+      )}
+    </span>
+  </>
+))}

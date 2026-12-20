@@ -1,0 +1,19 @@
+---
+import Content from "@astrojs/starlight/components/MarkdownContent.astro";
+import math from "../../javascripts/mathjax.js?raw";
+const api = Astro.url.pathname.split("/reference/")[1]?.replace(/\/$/, "").replaceAll("/", ".");
+---
+
+<Content>
+  <article>
+    {api && (
+      <>
+        <span id={api}></span>
+        <span id={api === "gaussianx" ? "gaussianx_1" : api.replaceAll(".", "")}></span>
+      </>
+    )}
+    <slot />
+  </article>
+</Content>
+<script is:inline set:html={math} />
+<script is:inline defer src="https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js"></script>

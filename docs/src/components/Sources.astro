@@ -1,0 +1,42 @@
+---
+import { citations } from "../lib/tasks.ts";
+import { tasks } from "../lib/site.ts";
+import type { Page, Observation } from "../lib/catalog.ts";
+import { repo } from "../lib/files.ts";
+import People from "./People.astro";
+interface Props {
+  page: Page;
+  entry: Observation;
+}
+const { page, entry } = Astro.props;
+const sources = citations(page, tasks, entry);
+const compact = page.experiment_group && sources.length === 1;
+---
+
+{sources.length > 0 && (
+  <span class="finding-sources">
+    {sources.map((s) => {
+      const file = s.file!;
+      const label = file.split("/").pop();
+      return (
+        <>
+          <a href={repo + "/blob/" + (s.commit ?? "main") + "/" + file} title={file}>
+            {s.commit
+              ? "Original commit " + s.commit.slice(0, 7)
+              : s.submission
+                ? "Submission " + s.submission
+                : compact
+                  ? "Source"
+                  : label}
+          </a>
+          {"contributors" in s && s.contributors && (
+            <>
+              {" "}
+              by <People people={s.contributors} />
+            </>
+          )}
+        </>
+      );
+    })}
+  </span>
+)}
