@@ -50,7 +50,10 @@ VD=\sum_x(\rho_x^2-|\mathbf s_x|^2+|F_x|^2)
 \tag{2}
 $$
 
-Use $c_{x\sigma}=V^{-1/2}\sum_k e^{ikx}c_{k\sigma}$. For
+Label the plane waves by
+$c_{x\sigma}=V^{-1/2}\sum_k e^{-ikx}c_{k\sigma}$. Thus the density
+matrix of a translation-invariant state is the inverse transform
+$V^{-1}\sum_k e^{ik(x-y)}n_{k\sigma}$ at sites $x,y$. For
 $\alpha=(k,\sigma)$ define a vector indexed by $q$ with two entries at each
 momentum,
 
@@ -168,6 +171,29 @@ $E_k=\sqrt{(\epsilon_k-\nu)^2+\Delta^2}$. For $g>0$, a positive gap
 requires $(g/2V)\sum_k 1/E_k=1$. At zero gap one checks that the left
 side is at most one and that the number of levels below $\nu$ gives
 the prescribed filling. The reported residual includes both tests.
+
+Near a partially occupied shell of energy $\epsilon_0$, the displacement
+$\nu-\epsilon_0$ can be much smaller than $\epsilon_0$. Subtract
+$\epsilon_0$ from every energy before solving for the displacement.
+For example, on a flat band the equations have the exact solution
+
+$$
+ \nu-\epsilon_0=g(\rho-1/2),\qquad \Delta=g\sqrt{\rho(1-\rho)}.
+$$
+
+Replacing all small positive $E_k$ by a numerical cutoff would destroy
+this limit. At zero temperature the factor $1/E_k$ is used for every
+$E_k>0$. At positive temperature the value of
+$\tanh(\beta E_k/2)/E_k$ at zero is $\beta/2$.
+
+To recover the state in real space, take the inverse discrete Fourier
+transforms of the occupations and anomalous amplitudes. Each matrix
+element depends only on the displacement of its two sites. The paired
+momentum blocks have trace one and determinant zero. At $g=0$ the
+unpaired determinant is also a projector, even if its occupied set is
+not invariant under inversion. Its density matrix can be complex.
+The unitary change of basis preserves purity. Thus constructing the full
+covariance takes $O(V^2)$ operations and requires no eigendecomposition.
 
 For comparison, the exact two-body equation on a finite lattice has
 a pole at the band minimum. Let $\epsilon_*$ denote this minimum and

@@ -158,23 +158,27 @@ def filling_modes(eps: Array, u: float | Array, rho: float | Array) -> FillingMo
     """
     u = jnp.asarray(u, dtype=eps.dtype)
     rho = jnp.asarray(rho, dtype=eps.dtype)
+    # Resolve displacements much smaller than the absolute Fermi energy.
+    # Subtract a level before solving and restore it only for the output.
+    e = eps.reshape(-1)
+    order = jnp.argsort(e)
+    count = rho * e.size
+    level = e[order[jnp.floor(count).astype(jnp.int32)]]
+    origin = jnp.where(u < 0, level, 0)
+    shifted = eps - origin
     gap, nu = jax.lax.cond(
         u < 0,
-        lambda: bcs_at_filling(eps.reshape(-1), u, rho),
+        lambda: bcs_at_filling(shifted.reshape(-1), u, rho),
         lambda: (jnp.zeros_like(u), jnp.zeros_like(u)),
     )
 
     def paired():
-        n, f, _ = _occupations(eps - nu, gap, jnp.inf)
+        n, f, _ = _occupations(shifted - nu, gap, jnp.inf)
         return n, f, nu
 
     def sea():
-        e = eps.reshape(-1)
-        order = jnp.argsort(e)
-        count = rho * e.size
         k = jnp.rint(count).astype(jnp.int32)
         integer = abs(count - k) < 32 * jnp.finfo(e.dtype).eps * e.size
-        level = e[order[jnp.floor(count).astype(jnp.int32)]]
         full = jnp.zeros_like(e).at[order].set((jnp.arange(e.size) < k).astype(e.dtype))
         shell = abs(e - level) < 64 * jnp.finfo(e.dtype).eps * jnp.maximum(
             1, abs(e).max()
@@ -190,16 +194,16 @@ def filling_modes(eps: Array, u: float | Array, rho: float | Array) -> FillingMo
         )
 
     n, f, nu = jax.lax.cond(gap > 0, paired, sea)
-    energy = jnp.hypot(eps - nu, gap)
+    energy = jnp.hypot(shifted - nu, gap)
     # The free determinant can occupy only part of a degenerate shell.
     # An attractive normal state at such a level is unstable.
     denom = jnp.where(u < 0, energy, 1)
     r = (-u / 2) * jnp.mean(1 / denom) - 1
     gap_error = jnp.where(gap > 0, abs(r), jnp.maximum(r, 0))
-    count = jnp.where((gap == 0) & (u < 0), (eps < nu).astype(eps.dtype), n)
-    residual = jnp.maximum(abs(count.mean() - rho), gap_error)
+    occupied = jnp.where((gap == 0) & (u < 0), (shifted < nu).astype(eps.dtype), n)
+    residual = jnp.maximum(abs(occupied.mean() - rho), gap_error)
     finite = jnp.isfinite(nu) & jnp.isfinite(gap) & (gap >= 0)
-    return FillingModes(n, f, nu, gap, jnp.where(finite, residual, jnp.inf))
+    return FillingModes(n, f, nu + origin, gap, jnp.where(finite, residual, jnp.inf))
 
 
 @jax.jit

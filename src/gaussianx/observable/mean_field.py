@@ -36,8 +36,10 @@ def _fermi_tanh(E: Array, beta: Array) -> Array:
 def _gap_residual(gap_squared: Array, beta: Array, eps_k: Array, coupling: Array) -> Array:
     r"""$1 - 1/(g\langle\tanh(\beta E_k/2)/E_k\rangle_k)$: positive below the gap, finite even where the mean diverges."""
     E = jnp.sqrt(eps_k * eps_k + gap_squared)
-    tiny = E < 1.0e-12
-    ratio = jnp.where(tiny, 0.5 * beta, _fermi_tanh(E, beta) / jnp.where(tiny, 1.0, E))
+    # The limiting value at E = 0 applies only at the zero mode. A
+    # positive energy of any size contributes 1/E at zero temperature.
+    zero = E == 0
+    ratio = jnp.where(zero, 0.5 * beta, _fermi_tanh(E, beta) / jnp.where(zero, 1.0, E))
     return 1.0 - 1.0 / (coupling * jnp.mean(ratio))
 
 
@@ -91,7 +93,7 @@ def _bcs_density(nu: Array, eps_k: Array, g: Array, beta: Array) -> tuple[Array,
     xi = eps_k - nu
     gap = thermal_gap(xi, g, beta)
     E = jnp.hypot(xi, gap)
-    return 0.5 * jnp.mean(1.0 - xi / jnp.maximum(E, 1.0e-12) * _fermi_tanh(E, beta)), gap
+    return 0.5 * jnp.mean(1.0 - xi / jnp.where(E == 0, 1.0, E) * _fermi_tanh(E, beta)), gap
 
 
 @jax.jit

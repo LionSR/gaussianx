@@ -43,7 +43,7 @@ from ..gaussian import fermions
 from ..geometry.manifolds import project_grassmann, retract_orthonormal
 from ..geometry.tangent import qr_orthonormalize
 from ..results import SolveResult
-from ..lattice import PeriodicLattice, dispersion_cubic, rectangular_hopping
+from ..lattice import PeriodicLattice, circulant_matrix, dispersion_cubic, rectangular_hopping
 from ..minimizers import minimize, minimize_multistart
 from ..operator.hubbard import Hubbard
 from ..vqs.gaussian import FermionGaussian
@@ -505,60 +505,31 @@ class BalancedHubbardFGSResult(NamedTuple):
     converged: bool
 
 
-def _bcs_realspace_state(
-    shape: tuple[int, ...],
-    v2_k: np.ndarray,
-    uv_k: np.ndarray,
-) -> FermionGaussian:
-    """Build exact real-space `4V x 4V` pure `FermionGaussian` from momentum-space BCS `(v_k^2, u_k v_k)`."""
-    if len(shape) == 1:
-        L = int(shape[0])
-        xs = np.arange(L, dtype=np.float64)
-        U_ft = np.exp(1j * np.outer(xs, 2.0 * np.pi * xs / L)) / np.sqrt(float(L))
-    elif len(shape) == 2:
-        Lx, Ly = int(shape[0]), int(shape[1])
-        xs = np.arange(Lx, dtype=np.float64)
-        ys = np.arange(Ly, dtype=np.float64)
-        Ux = np.exp(1j * np.outer(xs, 2.0 * np.pi * xs / Lx)) / np.sqrt(float(Lx))
-        Uy = np.exp(1j * np.outer(ys, 2.0 * np.pi * ys / Ly)) / np.sqrt(float(Ly))
-        U_ft = np.kron(Ux, Uy)
-    else:
-        raise ValueError(f"Expected 1D or 2D shape, got {shape!r}.")
+@partial(jax.jit, static_argnames=("complex_density",))
+def _bcs_realspace(
+    n: Array, f: Array, h: Array, u: Array, *, complex_density: bool
+) -> tuple[FermionGaussian, HubbardFGSObservables]:
+    r"""Transform the pure momentum blocks to sites in row-major order.
 
-    # Real-space C_{ij} = sum_k U_{ik} v_k^2 U^*_{jk}, F_{ij} = <c_{i,up}^dag c_{j,dn}^dag>
-    # Preserve complex dtype if an open-shell U=0 momentum subset breaks k <-> -k symmetry
-    # so C^2 = C and uniform n_i = rho hold to machine precision.
-    C_full = (U_ft * v2_k[None, :]) @ U_ft.conj().T
-    F_full = (U_ft * uv_k[None, :]) @ U_ft.conj().T
-    is_cplx = (
-        float(np.max(np.abs(np.imag(C_full)))) > 1.0e-12
-        or float(np.max(np.abs(np.imag(F_full)))) > 1.0e-12
-    )
-    if is_cplx:
-        C_spin = C_full.astype(np.complex128)
-        F_pair = F_full.astype(np.complex128)
-        dtype_np = np.complex128
-        dtype_j = jnp.complex128
-    else:
-        C_spin = np.real(C_full).astype(np.float64)
-        F_pair = np.real(F_full).astype(np.float64)
-        dtype_np = np.float64
-        dtype_j = jnp.float64
-
-    V = C_spin.shape[0]
-    Z = np.zeros((V, V), dtype=dtype_np)
-    I = np.eye(V, dtype=dtype_np)
-
-    # Blocked down-before-up Nambu covariance Gamma_f = <C C^dag>:
-    # cd_c = diag(C_spin, C_spin), c_cd = I - cd_c^T
-    # cd_cd[dn, up] = <c_dn^dag c_up^dag> = -F_pair, cd_cd[up, dn] = +F_pair
-    # c_c[dn, up] = <c_dn c_up> = +F_pair^*, c_c[up, dn] = -F_pair^*
-    cd_c = np.block([[C_spin, Z], [Z, C_spin]])
-    c_cd = np.block([[I - C_spin.T, Z], [Z, I - C_spin.T]])
-    cd_cd = np.block([[Z, -F_pair], [F_pair, Z]])
-    c_c = np.block([[Z, F_pair.conj()], [-F_pair.conj(), Z]])
-    G = np.block([[c_cd, c_c], [cd_cd, cd_c]])
-    return FermionGaussian(fermions.project_pure(jnp.asarray(G, dtype=dtype_j)))
+    Each block has trace one and determinant $n_k(1-n_k)-f_k^2=0$.
+    The Fourier transform is unitary, so no projection by a second
+    eigendecomposition is needed. A free determinant can occupy only
+    one of $k$ and $-k$. Its site density matrix is then complex.
+    """
+    kernel = jnp.fft.ifftn(n)
+    c = circulant_matrix(kernel if complex_density else kernel.real)
+    pair = circulant_matrix(jnp.fft.ifftn(f).real)
+    # Down precedes up. The top right block is <c_i c_j>, with
+    # <c_{i,down} c_{j,up}> = pair[i,j] in this real pairing gauge.
+    z = jnp.zeros_like(c)
+    density = jnp.block([[c, z], [z, c]])
+    anomalous = jnp.block([[z, pair], [-pair.T, z]])
+    g = jnp.block([
+        [jnp.eye(2 * n.size, dtype=c.dtype) - density.T, anomalous],
+        [anomalous.T.conj(), density],
+    ])
+    state = FermionGaussian(g)
+    return state, hubbard_fgs_observables(state, h, u)
 
 
 def solve_balanced_hubbard_fgs(
@@ -579,6 +550,8 @@ def solve_balanced_hubbard_fgs(
     - `method="bcs"` (default for translationally invariant PBC lattices): solves the
       exact momentum-space BCS gap and number equations via `observable.mean_field.bcs_at_filling`
       and returns the full pure `FermionGaussian` state in real space.
+      An inverse Fourier transform followed by expansion from
+      displacements to site pairs takes $O(V^2)$ work for the covariance.
       The convergence flag checks the number and gap residuals of
       `hubbard_equilibrium.filling_modes` against `tol`, including the
       stability inequality for the normal state.
@@ -600,10 +573,21 @@ def solve_balanced_hubbard_fgs(
     if method == "bcs":
         if not pbc:
             raise ValueError("method='bcs' requires periodic boundary conditions (pbc=True).")
-        eps = dispersion_cubic(shape, J=t_val, double_bonds=False)
-        modes = jax.device_get(filling_modes(eps, u_val, rho_val))
-        state = _bcs_realspace_state(shape, modes.occupation, modes.pair)
-        obs = hubbard_fgs_observables(state, h0, u_val)
+        eps = dispersion_cubic(shape, J=t_val, double_bonds=False).reshape(shape)
+        # Match inversion partners exactly before solving at a small gap.
+        # Leave the ordering of a partially occupied free shell unchanged.
+        axes = tuple(range(eps.ndim))
+        if u_val < 0:
+            eps = (eps + jnp.roll(jnp.flip(eps, axis=axes), 1, axis=axes)) / 2
+        modes = filling_modes(eps, u_val, rho_val)
+        complex_density = False
+        if u_val == 0:
+            occ = np.asarray(modes.occupation)
+            complex_density = not np.array_equal(occ, np.roll(np.flip(occ), 1, axis=axes))
+        state, obs = _bcs_realspace(
+            modes.occupation, modes.pair, h0, jnp.asarray(u_val, dtype=eps.dtype),
+            complex_density=complex_density,
+        )
         return BalancedHubbardFGSResult(
             state, obs, float(modes.nu) + u_val * rho_val, float(modes.gap),
             "bcs", bool(modes.residual <= tol),

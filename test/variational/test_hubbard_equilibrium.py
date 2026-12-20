@@ -31,6 +31,54 @@ def test_fixed_filling_open_shell_limit():
         assert abs(weak.double_occupancy - free.double_occupancy) > 2.9e-4
 
 
+def test_fixed_filling_resolves_a_gap_below_the_energy_origin():
+    """Moving a flat band cannot change its fixed-density gap."""
+    from gaussianx.observable.mean_field import thermal_gap
+
+    with jax.enable_x64():
+        rho, g = 0.25, 1.e-14
+        for offset in (0., -3., 25.):
+            a = eq.filling_modes(jnp.full(6, offset), -g, rho)
+            assert a.residual < 1.e-14
+            np.testing.assert_allclose(a.occupation, rho, atol=1.e-14, rtol=0.)
+            np.testing.assert_allclose(a.gap / g, np.sqrt(rho * (1 - rho)), rtol=1.e-13)
+        # With one energy level at distance 3g the critical coupling
+        # of thermal_gap at zero temperature is 3g, not zero.
+        level = jnp.array([3 * g])
+        assert thermal_gap(level, 2 * g) == 0
+        np.testing.assert_allclose(thermal_gap(level, 5 * g) / g, 4., rtol=1.e-13)
+        assert thermal_gap(level, 5 * g, 0.1 / g) == 0
+
+
+@pytest.mark.parametrize("shape,n,g", [((6,), 2, 0.), ((3, 4), 2, 4.), ((6,), 2.5, 0.)])
+def test_bcs_site_covariance_from_plane_waves(shape, n, g):
+    """Check all four Nambu blocks, with an inversion-breaking free shell."""
+    from gaussianx.models import hubbard_fgs as hf
+
+    with jax.enable_x64():
+        v = int(np.prod(shape))
+        result = hf.solve_balanced_hubbard_fgs(shape, n / v, -g)
+        assert result.converged
+        G = np.asarray(result.state.Gamma_f)
+        modes = eq.filling_modes(dispersion_cubic(shape, double_bonds=False), -g, n / v)
+        coords = np.array(list(np.ndindex(shape)))
+        wave = np.exp(2j * np.pi * (coords / np.array(shape)) @ coords.T) / np.sqrt(v)
+        c = (wave * np.asarray(modes.occupation)) @ wave.conj().T
+        f = (wave * np.asarray(modes.pair)) @ wave.conj().T
+        normal = np.kron(np.eye(2), c)
+        pair = np.kron([[0., 1.], [-1., 0.]], f)
+        expected = np.block([[np.eye(2 * v) - normal.T, pair], [pair.T.conj(), normal]])
+        np.testing.assert_allclose(G, expected, rtol=0., atol=2.e-14)
+        np.testing.assert_allclose(G @ G, G, atol=2.e-14, rtol=0.)
+        opposite = np.roll(G.conj(), (2 * v, 2 * v), axis=(0, 1))
+        np.testing.assert_allclose(G + opposite, np.eye(4 * v), atol=2.e-14, rtol=0.)
+        if g == 0 and n == 2:
+            assert np.max(abs(G.imag)) > 0.1
+            assert np.max(abs(G.real @ G.real - G.real)) > 0.01
+        else:
+            assert np.isrealobj(G)
+
+
 def test_filling_modes_reject_spurious_roots(monkeypatch):
     """A number solution can violate the gap test, including when the gap vanishes."""
     from gaussianx.models import hubbard_fgs as hf
