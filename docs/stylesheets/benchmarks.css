@@ -609,23 +609,38 @@
   line-height: 1.5;
 }
 
-.md-typeset .fig-source,
+.md-typeset a.fig-source,
 .md-typeset .fig-method {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   min-height: 1.45rem;
   color: var(--blue);
 }
 
-.md-typeset .fig-source p {
-  margin: 0;
+.md-typeset details.fig-source {
+  margin: auto 0 0;
+  padding: 0;
+  border: none;
+  color: var(--md-default-fg-color--light);
+  font-size: var(--guide-small-size);
 }
 
+.fig-pair-grid:has(.fig-source[open]) .fig-reading p:has(> .fig-method) {
+  margin-block-start: 0;
+}
+
+.fig-source > summary > span,
 .fig-method {
   gap: 0.3rem;
   cursor: pointer;
 }
 
+.fig-source > summary > span {
+  display: inline-flex;
+  align-items: center;
+}
+
+.fig-source > summary > span::after,
 .fig-method::after {
   content: "";
   width: 0.34rem;
@@ -635,10 +650,12 @@
   transform: translateY(-0.09rem) rotate(45deg);
 }
 
+.fig-source[open] > summary > span::after,
 .fig-method[aria-expanded="true"]::after {
   transform: translateY(0.09rem) rotate(225deg);
 }
 
+.md-typeset .fig-source > summary:is(:hover, :focus-visible),
 .md-typeset .fig-method:is(:hover, :focus-visible) {
   color: var(--rust);
 }
@@ -755,7 +772,7 @@
   border-block-start: var(--guide-rule);
 }
 
-.md-typeset details.fig-resources > summary {
+.md-typeset details:is(.fig-source, .fig-resources) > summary {
   display: inline-flex;
   align-items: center;
   margin: 0;
@@ -766,12 +783,12 @@
   background: none;
 }
 
-.md-typeset details.fig-resources > summary::before,
-.md-typeset details.fig-resources > summary::after {
+.md-typeset details:is(.fig-source, .fig-resources) > summary::before,
+.md-typeset details:is(.fig-source, .fig-resources) > summary::after {
   display: none;
 }
 
-.fig-resources > summary::marker {
+:is(.fig-source, .fig-resources) > summary::marker {
   content: "";
 }
 
@@ -1033,6 +1050,10 @@
     grid-row: auto;
   }
 
+  .fig-pair-grid.side .fig-pane > :is(.fig-pair-toolbar, .fig-pane-label) {
+    align-self: stretch;
+  }
+
   .fig-pair[data-task] .fig-pair-grid.side .fig-pane + .fig-pane {
     border-block-start: var(--guide-rule);
   }
@@ -1046,7 +1067,7 @@
   }
 
   .fig-choice .fig-theory {
-    flex-basis: 13.8rem;
+    flex-basis: 11rem;
   }
 }
 

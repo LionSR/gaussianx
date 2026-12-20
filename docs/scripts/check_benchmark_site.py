@@ -119,8 +119,9 @@ def check_explorer(page, site):
     assert rows.locator('a[href$="#note-dispersion-size"]').count() == 1
 
 
-def check_experiments(page):
-    """The experiment index links to the main sections of each comparison."""
+def check_experiments(page, site):
+    """Every experimental comparison follows its task, with or without a score."""
+    tasks = json.loads((site / "benchmarks/data.json").read_text())["theory_tasks"]
     page.goto("https://guide.test/benchmarks/experiments/")
     systems = page.locator("article h2 a:not(.headerlink)")
     targets = systems.evaluate_all("links => links.map(a => a.href)")
@@ -134,16 +135,37 @@ def check_experiments(page):
         citation = page.locator("article .experiment-citation")
         assert citation.is_visible() and not citation.locator("xpath=ancestor::details").count()
         assert not page.locator(".experiment-meta [data-implementation]").count()
-        # A figure with one calculation has no selector. Its implementation
-        # belongs to that figure and remains readable without JavaScript.
-        single = page.locator("article .fig-pair:not([data-task]):has(.repro)")
-        for pair in single.all():
-            assert not pair.locator("select").count()
-            method = pair.locator("[data-implementation]")
-            if method.count():
-                assert method.count() == 1
-                assert method.get_attribute("data-implementation")
-                assert method.locator("xpath=ancestor::details").count()
+        pairs = page.locator("article .fig-pair:has(.repro):has(.fig-pair-grid:not(.single))")
+        # All choices remain readable with scripts disabled.
+        for pair in pairs.all():
+            task = tasks[pair.get_attribute("data-task")]
+            assert pair.locator("[data-theory]").count() == len(task["theories"])
+            assert pair.locator(".fig-scores").count() == int("data" in task)
+        page.add_style_tag(path=site / "stylesheets/benchmarks.css")
+        page.add_script_tag(path=site / "javascripts/gallery.js")
+        for pair in pairs.all():
+            task = tasks[pair.get_attribute("data-task")]
+            left = pair.locator('[data-choice="published"]')
+            assert not left.locator("select").count()
+            source = left.locator("img").get_attribute("src")
+            assert source.endswith(task["published"]["image"])
+            picker = pair.locator("select.fig-theory")
+            assert picker.count() == int(len(task["theories"]) > 1)
+            method = pair.locator(".fig-method:visible")
+            method.click()
+            for name, result in task["theories"].items():
+                if picker.count():
+                    picker.select_option(value=name)
+                assert left.locator("img").get_attribute("src") == source
+                assert pair.locator(".fig-pane-canvas:visible img").last.get_attribute(
+                    "src"
+                ).endswith(result["image"])
+                note = pair.locator("[data-theory]:visible")
+                assert note.get_attribute("data-theory") == name
+                assert note.locator("[data-implementation]").get_attribute(
+                    "data-implementation"
+                ) == result["implementation"]
+            method.click()
         ids = page.locator("article h2").evaluate_all("els => els.map(h => h.id)")
         assert ids and all(ids), url
         headings.extend(f"{url}#{anchor}" for anchor in ids)
@@ -233,10 +255,14 @@ def check_theories(page, site):
     assert not note.count()
 
     scores = pair.locator(".fig-scores")
-    assert scores.locator("th.is-selected").get_attribute("data-score") == second
+    header = ".fig-key span" if second in task["column_notes"] else "th"
+    assert scores.locator(header + ".is-selected").get_attribute("data-score") == second
     assert scores.locator("td.is-selected").evaluate_all(
         "cells => cells.map(c => c.dataset.score)"
-    ) == [second for score in task["scores"] if not score["exclusion"]]
+    ) == [
+        second for score in task["scores"]
+        if not score["exclusion"] and second not in task["column_notes"]
+    ]
     check_scores(page, scores, task, group)
 
     page.set_viewport_size({"width": 1280, "height": 800})
@@ -350,7 +376,7 @@ def check(site: Path) -> None:
         page.on("pageerror", lambda e: errors.append(str(e)))
         check_queue(page, site)
         check_explorer(page, site)
-        check_experiments(page)
+        check_experiments(page, site)
         check_destinations(page, site)
         check_theories(page, site)
         assert not errors, errors

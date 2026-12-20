@@ -38,12 +38,15 @@ GaussianX{% if panel.label is defined %} · {{ panel.label|e }}{% endif %}
 
 {% if reproduction %}
 <button class="fig-method" type="button" aria-controls="{{ task.id }}-{{ key }}-method" aria-expanded="false" hidden>Method and limits</button>
-{% else %}
-<div class="fig-source" markdown="1">
+{% elif panel.caption is defined %}
+<details class="fig-source" markdown="1">
+<summary><span>Original caption</span></summary>
 
 {{ panel.caption }}
 
-</div>
+</details>
+{% else %}
+<a class="fig-source" href="{{ page.urls[panel.ref]|e }}">Original caption</a>
 {% endif %}
 </div>
 {% endif %}
@@ -84,7 +87,7 @@ GaussianX{% if panel.label is defined %} · {{ panel.label|e }}{% endif %}
 
 {% macro theory_caption(task, key, result) %}
 {% set definition = page.theories[key] %}
-<section class="fig-calculation" id="{{ task.id }}-{{ key }}-method" data-theory="{{ key|e }}" aria-label="{{ definition.label|e }} method" markdown="1">
+<section class="fig-calculation" id="{{ task.id }}-{{ key }}-method" data-theory="{{ key|e }}" data-label="{{ definition.label|e }}" aria-label="{{ definition.label|e }} method" markdown="1">
 
 **{{ definition.label|e }}.** {{ definition.model|e }}. {{ definition.method }}
 
@@ -101,12 +104,16 @@ GaussianX{% if panel.label is defined %} · {{ panel.label|e }}{% endif %}
 {{ measurement_text(detail.body, page) }}
 
 {% endfor %}
+{% if task.resources is defined and not task.scores %}
+<span class="fig-code">{% for label, file in task.resources.items() %}<a href="{{ repo }}/blob/main/benchmarks/{{ file|e }}">{{ label|e }}</a>{% endfor %}</span>
+{% endif %}
 </section>
 {% endmacro %}
 
 {% macro theory_table(task) %}
 {% set total = task.scores|sum(attribute='total') %}
 {% set available = task.scores|rejectattr('exclusion')|list|length %}
+{% set columns = task.theories|reject("in", task.column_notes)|list %}
 {% set has_reference = task.theories.values()|selectattr("coverage", "equalto", "reference")|list|length %}
 <section class="fig-scores" aria-label="Theory comparison" data-points="../../{{ task.point_file|e }}" markdown="1">
 <div class="fig-score-heading">
@@ -119,7 +126,7 @@ GaussianX{% if panel.label is defined %} · {{ panel.label|e }}{% endif %}
 <div class="table-data" role="region" aria-label="Comparison with experiment" tabindex="0">
 <table>
 <thead{% if not available %} hidden{% endif %}><tr><th scope="col">Observable</th><th scope="col">Points</th>
-{% for key in task.theories %}
+{% for key in columns %}
 <th scope="col" data-score="{{ key|e }}">{{ page.theories[key].label|e }}</th>
 {% endfor %}
 </tr></thead>
@@ -128,10 +135,11 @@ GaussianX{% if panel.label is defined %} · {{ panel.label|e }}{% endif %}
 <tr data-observable="{{ group.observable|e }}">
 <th scope="row">{{ group.observable|e }}</th>
 {% if group.exclusion %}
-<td class="fig-excluded" colspan="{{ task.theories|length + 1 }}">{{ group.exclusion|e }}{% if group.total > 1 %} · {{ group.total }} points{% endif %}</td>
+<td class="fig-excluded" colspan="{{ columns|length + 1 }}">{{ group.exclusion|e }}{% if group.total > 1 %} · {{ group.total }} points{% endif %}</td>
 {% else %}
 <td class="fig-common">{% if group.methods %}{{ group.common }}{% if group.common != group.total %}/{{ group.total }}{% endif %} {{ "shared" if group.methods > 1 else "usable" }}{% else %}—{% endif %}</td>
-{% for key, score in group.scores.items() %}
+{% for key in columns %}
+{% set score = group.scores[key] %}
 <td data-score="{{ key|e }}" data-label="{{ page.theories[key].label|e }}"{% if score.count %} data-within="{{ score.within }}/{{ score.count }}"{% endif %}>
 {% if score.mae is not none %}
 <span class="fig-error">{{ "%.4g"|format(score.mae) }}</span>
@@ -148,6 +156,11 @@ GaussianX{% if panel.label is defined %} · {{ panel.label|e }}{% endif %}
 </table>
 </div>
 
+{% for reason in task.column_notes.values()|unique %}
+<div class="fig-key">
+{{ reason|e }} · No score for {% for key in task.column_notes if task.column_notes[key] == reason %}<span data-score="{{ key|e }}">{{ page.theories[key].label|e }}</span>{% if not loop.last %}, {% endif %}{% endfor %}
+</div>
+{% endfor %}
 {% if available and has_reference %}
 <div class="fig-key" markdown="span">
 Parentheses give the number of measurements used for the calibration curve.
@@ -167,7 +180,7 @@ Parentheses give the number of measurements used for the calibration curve.
 </section>
 {% endmacro %}
 
-{% macro alternatives(figure, id) %}
+{% macro experiment(figure, id) %}
 {% set task = figure.task %}
 <div class="fig-pair" data-task="{{ task.id|e }}"{% if id %} id="{{ id|e }}"{% endif %} markdown="1">
 <div class="fig-pair-grid" markdown="1">
@@ -179,7 +192,9 @@ Parentheses give the number of measurements used for the calibration curve.
 {% for key, item in task.theories.items() %}
 {{ theory_caption(task,key,item) }}
 {% endfor %}
+{% if task.scores %}
 {{ theory_table(task) }}
+{% endif %}
 </div>
 {% endmacro %}
 

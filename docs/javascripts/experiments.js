@@ -394,10 +394,12 @@
     if (section.dataset.ready) return;
     section.dataset.ready = "1";
     const table = section.querySelector("table");
-    const methods = new Map([...table.querySelectorAll("th[data-score]")]
-      .map(th => [th.dataset.score, th.textContent.trim()]));
+    // A method can have predictions but no score for any observable.
+    const pair = section.closest("[data-task]");
+    const methods = new Map([...pair.querySelectorAll("[data-theory]")]
+      .map(note => [note.dataset.theory, note.dataset.label]));
     let data;
-    const task = section.closest("[data-task]").dataset.task;
+    const task = pair.dataset.task;
     const url = section.dataset.points;
     const rows = [...table.querySelectorAll("tr[data-observable]")];
     rows.forEach((row, i) => {

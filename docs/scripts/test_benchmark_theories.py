@@ -110,6 +110,15 @@ def subject():
     }
 
 
+def work_queue(pages):
+    queue = dict(
+        title="Checks", intro="Compare gaps.", runs={}, checks={}, groups={},
+        questions="Questions",
+    )
+    fields = {k: k for k in ("Claim", "Evidence", "Comparison", "Limits")}
+    return build_queue(pages, queue, {"report": dict(version=1, fields=fields)})["tasks"]
+
+
 class TheoryTest(unittest.TestCase):
     def setUp(self):
         directory = TemporaryDirectory()
@@ -398,24 +407,15 @@ class TheoryTest(unittest.TestCase):
         resolve_theories(page, self.root)
         check_page(page)
         pages = {"chain": page}
-        queue = dict(
-            title="Checks",
-            intro="Compare gaps.",
-            runs={},
-            checks={},
-            groups={},
-            questions="Questions",
-        )
-        fields = {k: k for k in ("Claim", "Evidence", "Comparison", "Limits")}
-        protocol = {"report": dict(version=1, fields=fields)}
-        work = build_queue(pages, queue, protocol)["tasks"]
+        work = work_queue(pages)
         self.assertEqual(list(work), ["chain-gap"])
+        self.assertEqual(work["chain-gap"]["evidence"], "measurements")
         self.assertEqual(work["chain-gap"]["observables"], ["Gap"])
         self.assertEqual(work["chain-gap"]["theories"], ["a", "b"])
         self.assertEqual(work["chain-gap"]["implementations"], {"a": "solve-a", "b": "solve-b"})
         duplicate = dict(page, illustration="ladder", path="experiments/ladder.md")
         with self.assertRaisesRegex(ValueError, "duplicate task ID"):
-            build_queue(dict(pages, ladder=duplicate), queue, protocol)
+            work_queue(dict(pages, ladder=duplicate))
         export = explore_data(pages, work)
         self.assertEqual(export["experiment_groups"], {"chain": "Spins"})
         self.assertEqual(export["source_data"], {"chain": page["source_data"]})
@@ -444,6 +444,7 @@ class TheoryTest(unittest.TestCase):
         self.assertNotIn('class="fig-error"><strong>', text)
         left, right = text.split('data-choice="a"')
         self.assertIn("Measured excitation gap.", left)
+        self.assertIn('<details class="fig-source"', left)
         self.assertIn('title="Example · Fig. 1">Published · Spins group</a>', left)
         self.assertNotIn(">Published · Fig. 1</a>", left)
         self.assertNotIn("fig-method", left)
@@ -461,7 +462,76 @@ class TheoryTest(unittest.TestCase):
             self.assertIn(f'data-theory="{key}"', right)
             self.assertIn(f'data-score="{key}"', right)
 
+    def test_visual_comparison_does_not_invent_observations(self):
+        page = subject()
+        figure = page["content"][-1]["figure"]
+        del figure["paper"]["caption"]
+        target = figure["task"]
+        del target["data"], target["coordinates"]
+        target.update(
+            evidence="visual", target={"sites": 4}, observables=["Gap"], needs="data"
+        )
+        for change in (
+            dict(data="gap.csv"), dict(plots=[]), dict(coordinates={}),
+            dict(target={"measurements": 1}), dict(observables=[]),
+            dict(evidence="measurements"),
+        ):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "chain.yml"):
+                copy = deepcopy(page)
+                copy["content"][-1]["figure"]["task"].update(change)
+                validate_subject(copy, "chain.yml")
+        validate_subject(page, "chain.yml")
+        page.update(path="experiments/chain.md", urls=sources(page))
+        resolve_theories(page, self.root)
+        check_page(page)
+        work = work_queue({"chain": page})
+        item = work["chain-gap"]
+        self.assertEqual(item["evidence"], "visual")
+        self.assertEqual(item["observables"], ["Gap"])
+        self.assertEqual(item["theories"], ["a", "b"])
+        self.assertNotIn("data", item)
+        self.assertNotIn("point_file", target)
+        self.assertEqual(target["scores"], [])
+        text = paper_page(page, "https://example.org/", "https://example.org/repo", work)
+        self.assertEqual(text.count('data-choice="published"'), 1)
+        self.assertIn('href="' + page["urls"]["fig1"] + '">Original caption</a>', text)
+        self.assertEqual(text.count('class="fig-method"'), 2)
+        self.assertNotIn("fig-scores", text)
+        self.assertNotIn("Mean absolute error", text)
+
+    def test_unscored_predictions_stay_in_the_point_view(self):
+        page = subject()
+        page.update(path="experiments/chain.md", urls=sources(page))
+        target = page["content"][-1]["figure"]["task"]
+        target["target"]["measurements"] = 2
+        rows = [
+            row("a"), row("b", finding="inconclusive", reason="Missing calibration"),
+            row("a", "q", observable="Width"),
+            row("b", "q", 8, "inconclusive", observable="Width", reason="Missing calibration"),
+        ]
+        self.write(rows)
+        resolved = deepcopy(page)
+        resolve_theories(resolved, self.root)
+        task = resolved["content"][-1]["figure"]["task"]
+        self.assertEqual(task["column_notes"], {"b": "Missing calibration"})
+        data = observations(task, self.root)
+        self.assertEqual(data["groups"]["Width"][0]["predictions"]["b"]["residual"], -2)
+        text = paper_page(resolved, "https://example.org/", "https://example.org/repo", {})
+        self.assertEqual(text.count("Missing calibration"), 1)
+        self.assertIn('data-theory="b" data-label="B"', text)
+        self.assertNotIn('scope="col" data-score="b"', text)
+        rows[-1]["reason"] = "Sampling error"
+        self.write(rows)
+        resolve_theories(page, self.root)
+        self.assertFalse(target["column_notes"])
+
     def test_experimental_methods_belong_to_results(self):
+        page = subject()
+        figure = page["content"][-1]["figure"]
+        del figure["task"]
+        figure.update(calculation={"image": "a.png", "alt": "Gap A."}, result="Finite.")
+        with self.assertRaisesRegex(ValueError, "figure.task.theories"):
+            validate_subject(page, "chain.yml")
         for field in ("method", "modules", "compute", "method_label"):
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, "attach numerical"):
                 validate_subject(dict(subject(), **{field: "All methods."}), "chain.yml")

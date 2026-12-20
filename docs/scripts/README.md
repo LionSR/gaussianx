@@ -77,9 +77,9 @@ Pair the paper with a `figure.calculation` containing `image` and `alt`. Use `la
 
 ### Experiments and competing theories
 
-See [spin correlations on the square lattice](../benchmarks/experiments/hubbard_microscope.yml) for a complete record. Name the experimental group in `experiment_group` and give a short `nav_title`. The page shows the paper's `citation` and the named HTTPS links in `source_data` immediately below the title. Give the data version where available. Reserve `conventions` for quantities common to the experiment, such as the sign of the doping and the normalization of a spin product. A reader should reach the first figure without reading a second account of the experiment.
+Name the experimental group in `experiment_group` and give a short `nav_title`. The page shows the paper's `citation` and the named HTTPS links in `source_data` immediately below the title. Give the data version where available. Reserve `conventions` for quantities common to the experiment, such as a unit or a normalization.
 
-The choice of theory belongs to a figure. Its `paper` fixes the original image, source link and caption. Use `figure.task` to identify the measurements and give one result for each theory. The first theory appears on the right when the reader opens the page. A different choice changes the calculation, its caption, its coverage and its method together. A single calculation with no alternatives can use `figure.calculation.implementation`.
+Use a `figure.paper` and a `figure.task` for each comparison. The paper fixes the left panel. Give its original `caption` to display the text under that panel, or omit it to link directly to the caption at `ref`. On the right, the first theory supplies the initial calculation. If there are several, a selector changes the image, result, coverage and method together. A single calculation has the same layout without a selector.
 
 Three entries specify a numerical prediction.
 
@@ -89,27 +89,38 @@ Three entries specify a numerical prediction.
 | `implementations.<name>` | The numerical procedure. Use `method` for a numerical detail, `compute` for the discretization or measured cost, `modules` for a list of packages and `code` for named scripts relative to `benchmarks/`. Share this entry only when the procedure is the same. |
 | `figure.task.theories.<name>` | The result for this figure. Select its `implementation`, state the `settings`, and supply `image`, `alt`, `coverage` and a short `result`. Record a discrepancy in `limits` and further checks in `details`. |
 
-For instance, the rotation average in Fig. 2 estimates a spatial profile by sampling Slater trajectories. In Fig. 5 the same spin average enters a sum over all occupations of a smaller cell. These two results share a theory and refer to different implementations. The following excerpt shows the structure of Fig. 2. Add further theories as siblings of `rotated`.
+The [Rabi–Hubbard record](../benchmarks/experiments/mei_2022_rabi_hubbard.yml) compares spin correlations with a published figure. Here is the structure of its first task.
 
 ```yaml
 task:
-  id: chalopin-fig2
-  observation: The measured staggered correlation decreases with distance.
-  compare: Compare the radial profiles at the reported temperatures and densities.
-  target: {profiles: 9, measurements: 234}
-  data: hubbard_microscope/theory_chalopin_fig2.csv
-  coordinates: {dist: Distance (sites)}
+  id: mei-fig2
+  evidence: visual
+  needs: data
+  target: {ion_pairs: 5, chain_lengths: "2, 6, 10, 14, 16"}
+  observables: [connected spin correlation, scaled central correlation]
+  observation: Correlations increase with the coupling.
+  compare: Compare the five pairs at fixed trap calibration.
   theories:
-    rotated:
-      implementation: profiles
-      image: hubbard_microscope/chalopin_fig2_rotated.webp
-      alt: Staggered spin products and the corresponding residuals.
-      settings: Periodic 16 × 16 lattice with the nearest integer particle number.
-      coverage: partial
-      result: Near half filling the long-distance tail is too large at T/t = 0.288.
+    projected:
+      implementation: calibrated-ground
+      image: mei_2022_rabi_hubbard/repro_2110_fig2.webp
+      alt: Spin correlations and the scaled central correlation.
+      coverage: compared
+      settings: The calculation uses the ten-ion calibration of Sec. V.C.
+      result: The correlations decrease with separation at 6 kHz.
 ```
 
-Use a globally unique `task.id` and put a heading with a stable `id` before the figure. The task becomes a check in [the queue](../benchmarks/queue.yml) automatically. The queue exports its theory and implementation keys. The full definitions are in `benchmarks/data.json`, indexed by system. Link to a particular choice with `?view-chalopin-fig2=rotated#hubbard-2412-fig2`. Use `resources` for optional files needed to reproduce the comparison.
+Use a globally unique `task.id` and put a heading with a stable `id` before the figure. The task becomes a check in [the queue](../benchmarks/queue.yml) automatically. The queue exports its observables, evidence, theories and implementations. The full definitions are in `benchmarks/data.json`, indexed by system. Link to a particular choice with `?view-mei-fig3=fock#rabi-dynamics`. Use `resources` for optional files needed to reproduce the comparison.
+
+**Visual comparisons.** When only a printed figure is available, set `evidence: visual` and name the `observables`. Omit `data`, `coordinates`, `plots` and `target.measurements`. The comparison retains its methods and limits without a numerical score. If the measured values are available but the uncertainty is missing, keep the values in the table and mark the comparison `inconclusive`.
+
+**Numerical comparisons.** The [nonuniform Dicke record](../benchmarks/experiments/guo_2026_dicke.yml) uses the same theories for echoes and total spin. With the default `evidence: measurements`, the table supplies the observable names. For instance, Fig. 1(g) declares the following fields in place of `evidence: visual` and `observables`.
+
+```yaml
+data: nonuniform_dicke/guo-fig1g.csv
+coordinates: {time_ms: Echo time (ms)}
+plots: [{axes: [time_ms]}]
+```
 
 **Measurements.** The CSV or gzipped CSV in `data` has one row per `(task, theory, id)`. Every theory must account for the same measurement IDs. Repeated panels may share an ID. The columns `observable`, `value`, `err_lo`, `err_hi` and the coordinates must agree across theories. The two errors are nonnegative distances from the measured value. Put a numerical estimate in `prediction`, its sampling error if applicable in `mc_se`, and the outcome in `finding`. The four outcomes are `within`, `outside`, `inconclusive` and `no_prediction`. Give a `reason` for the last two. An inconclusive estimate keeps its value. Leave both numerical fields empty for `no_prediction`. The [protocol](../benchmarks/protocol.md#compare-several-methods-with-an-experiment) defines the common subset. Use `coverage: reference` for a calibration shown separately.
 

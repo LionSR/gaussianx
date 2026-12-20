@@ -6,7 +6,7 @@ order: 40
 experiment_group: Duan
 nav_title: Rabi–Hubbard ion chains
 nav_order: 70
-scope_note: Fig. S7 shows predictions only. The experimental values were unavailable as a data table.
+scope_note: The comparisons are visual. The experimental traces were unavailable as numerical tables. Fig. 3(h,i) and Fig. S7 add predictions to the published measurements.
 
 papers:
   - arxiv: 2110.03227v3
@@ -14,7 +14,7 @@ papers:
     authors: Mei et al. (2022)
     comparison: Figs. 2–3, S2, S5–S10
     coverage: |-
-      S5 at the published chain lengths. S7 adds predictions for the measured ramp
+      Nine visual comparisons, including every chain length in Fig. S5 and predictions for Fig. 3(h,i) and Fig. S7
     references:
       fig2: S0.F2
       fig3: S0.F3
@@ -42,10 +42,67 @@ conventions: |-
   + \sum_{i=1}^N g\,\sigma_i^x (a_i + a_i^\dagger).
   $$
 
+theories:
+  projected:
+    label: Even-parity NGSMPS
+    origin: gaussianx
+    model: Rabi–Hubbard ground states on the calibrated ion chains
+    method: A spin matrix product state controls the displacement of Gaussian phonons. The correlations are evaluated after projection onto even parity.
+  quench:
+    label: Fock and TD-NGSMPS
+    origin: gaussianx
+    model: Unitary Rabi–Hubbard dynamics after a sudden quench
+    method: Compare a truncated Fock calculation with time-dependent variational evolution of a spin matrix product state coupled to Gaussian phonons.
+  fock:
+    label: Truncated Fock basis
+    origin: gaussianx
+    model: Unitary Rabi–Hubbard dynamics of two and four ions
+    method: Integrate the Schrödinger equation in a finite phonon basis. A local basis permits a spatial cut through both the spins and phonons.
+  td:
+    label: TD-NGSMPS
+    origin: gaussianx
+    model: Variational dynamics of two, four and sixteen ions
+    method: Evolve a spin matrix product state together with its conditional Gaussian displacements, including the moving-frame connection. There is no phonon number cutoff.
+  modes:
+    label: Normal modes
+    origin: gaussianx
+    model: Transverse motion of six ions
+    method: Use the fitted ion spacings in Eq. (S3) to reconstruct the collective frequencies.
+  uniform:
+    label: Lower-energy state
+    origin: gaussianx
+    model: Rabi–Hubbard ground states on uniformly spaced chains
+    method: At each coupling take the lower energy of a parity-symmetric variational state and an unrestricted state projected onto even parity.
+  symmetric:
+    label: Symmetric state alone
+    origin: gaussianx
+    model: The same uniform chains with the variational state restricted to the symmetric branch
+    method: Impose parity during the spin optimization and set the unconditional phonon displacement to zero. This removes changes of branch as a source of crossings.
+  ramp:
+    label: Ground states and two-ion ramp
+    origin: gaussianx
+    model: Forward and reverse ramps of the spin–phonon coupling
+    method: Compare the instantaneous ground states with unitary evolution on the two-ion chain.
+  cutoff:
+    label: Phonon cutoffs
+    origin: gaussianx
+    model: Four-ion Rabi–Hubbard dynamics
+    method: Truncate the phonon Hilbert space in the local or collective basis and integrate the Schrödinger equation.
+  local:
+    label: Local Fock basis
+    origin: gaussianx
+    model: Four-ion dynamics with the local phonon basis of the paper
+    method: Truncate the phonon number on each site and evaluate the occupations of the collective modes.
+  linearized:
+    label: Linearized and full spins
+    origin: gaussianx
+    model: Four-ion Rabi–Hubbard dynamics near the initially polarized state
+    method: Compare the Holstein–Primakoff approximation with two calculations that retain the spin degrees of freedom.
+
 implementations:
   calibrated-ground:
     method: |-
-      A matrix product state describes the spins. Each spin displaces a [Gaussian phonon cloud](../../user_guide/ngsmps.ipynb) without a phonon cutoff on the displacement. We start from the symmetry-preserving state and a mean-field state, keep the lower energy before projection and evaluate correlations in the even-parity projection.
+      The [Gaussian phonon state](../../user_guide/ngsmps.ipynb) has no occupation cutoff. Start from a symmetry-preserving state and a mean-field state and retain the lower energy before projection.
     modules: [gaussianx.models.rabi_hubbard, gaussianx.tn.spin_boson, gaussianx.tn.quimb_backend]
     compute: |-
       For the calibrated chains the bond dimension is at most 24. The frequency bands use shifts of $\pm300\,\mathrm{Hz}$ at fixed $g$. The archive for Figs. 2 and S6 omits per-run stopping flags and energies of the discarded starts. Convergence remains unverified.
@@ -54,12 +111,25 @@ implementations:
       Trap parameters: rabi_hubbard/calibrated_chains.py
   quench:
     method: |-
-      The calibrated chains start in $|\uparrow,0\rangle^{\otimes N}$ with $\omega_0/2\pi=2\,\mathrm{kHz}$ ([Sec. VI.A][secvia]). For two and four ions we compare evolution in a truncated Fock basis with time-dependent NGSMPS. The latter evolves both the spin matrix product state and its conditional Gaussian displacements. Only the variational calculation extends to 16 ions.
+      The calibrated chains start in $|\uparrow,0\rangle^{\otimes N}$ with $\omega_0/2\pi=2\,\mathrm{kHz}$ ([Sec. VI.A][secvia]). The two-ion Fock bases have 8 and 12 local levels for weak and strong coupling, respectively. The four-ion collective dimensions are $(4,8,5,4)$ and $(5,28,7,5)$. TD-NGSMPS evolves both the spin matrix product state and its conditional Gaussian displacements.
     modules: [gaussianx.models.rabi_hubbard, gaussianx.fock, gaussianx.tn.spin_boson, gaussianx.tn.tdvp]
-    compute: |-
-      Each $400\,\mu\mathrm{s}$ variational trajectory uses 200 steps and four phonon substeps. The two- and four-ion runs use the midpoint method with bond caps 8 and 16. The 16-ion runs use Strang splitting with a cap of 16 at $g/2\pi=1\,\mathrm{kHz}$ and 24 at $6\,\mathrm{kHz}$.
+    compute: &quench-steps |-
+      Each $400\,\mu\mathrm{s}$ variational trajectory uses 200 steps of $2\,\mu\mathrm{s}$. Each half-step advances the phonons by four RK4 increments of $0.25\,\mu\mathrm{s}$. The two- and four-ion runs use the midpoint method with bond caps 8 and 16. The 16-ion runs use Strang splitting with a cap of 16 at $g/2\pi=1\,\mathrm{kHz}$ and 24 at $6\,\mathrm{kHz}$.
     code:
       Quench calculation: rabi_hubbard/reproduce_2110_03227.py
+      Trap parameters: rabi_hubbard/calibrated_chains.py
+  fock-quench:
+    compute: |-
+      In 200 steps of $2\,\mu\mathrm{s}$ each, the two-ion calculation uses 8 and 12 local levels at $g/2\pi=2$ and $7\,\mathrm{kHz}$. For four ions the collective dimensions are $(4,8,5,4)$ at $1\,\mathrm{kHz}$ and $(5,28,7,5)$ at $6\,\mathrm{kHz}$. The local four-ion calculations in (f,g) use the trajectories of Fig. S8 up to $400\,\mu\mathrm{s}$ and a separate weak-coupling run.
+    modules: [gaussianx.models.rabi_hubbard, gaussianx.fock]
+    code:
+      Quench calculation: rabi_hubbard/reproduce_2110_03227.py
+      Trap parameters: rabi_hubbard/calibrated_chains.py
+  variational-quench:
+    compute: *quench-steps
+    modules: [gaussianx.models.rabi_hubbard, gaussianx.tn.spin_boson, gaussianx.tn.tdvp]
+    code:
+      Variational evolution: rabi_hubbard/reproduce_2110_03227.py
       Trap parameters: rabi_hubbard/calibrated_chains.py
   modes:
     method: |-
@@ -69,15 +139,21 @@ implementations:
       Mode frequencies: rabi_hubbard/reproduce_2110_03227.py
   uniform-ground:
     method: |-
-      For the uniform chain, compare a parity-symmetric variational state with the even projection of a symmetry-broken state. Retain the lower energy at each coupling.
+      Alternate DMRG updates of the spin state with optimization of the phonon parameters. The Gaussian phonons have no occupation cutoff.
     modules: [gaussianx.models.rabi_hubbard, gaussianx.tn.spin_boson, gaussianx.tn.quimb_backend]
     compute: |-
       The baseline uses bond dimension 24 for up to 30 ions. The largest chain was repeated at bond dimensions 32 and 48 near the transition.
     code:
       Uniform chains: rabi_hubbard/reproduce_2110_03227.py
+  symmetric-ground:
+    compute: |-
+      Continue the symmetric state along the 20 couplings at bond dimension 24 and seed 42. The archived runs report convergence of the alternating DMRG and phonon optimization at all 200 points. Interpolate the logarithm of each scaled correlation linearly in the coupling, as for the comparison of both branches.
+    modules: [gaussianx.models.rabi_hubbard, gaussianx.tn.spin_boson, gaussianx.tn.quimb_backend]
+    code:
+      Uniform chains: rabi_hubbard/reproduce_2110_03227.py
   ramp:
     method: |-
-      The variational curve follows the instantaneous even-parity ground state along both halves of the ramp. For two ions we also evolve the initial state with the time-dependent Hamiltonian in a truncated Fock basis.
+      Reflect the even-parity ground-state curve about the reversal time. For two ions evolve the initial state under the time-dependent Hamiltonian in a truncated Fock basis.
     modules: [gaussianx.models.rabi_hubbard, gaussianx.tn.spin_boson, gaussianx.fock]
     compute: |-
       The ground-state calculation uses 14 forward-ramp settings and a bond cap of 24. The saved ground states omit stopping flags and the energies of alternative starts. The two-ion evolution uses 200 steps over $2\,\mathrm{ms}$ with collective mode dimensions $(48,8)$.
@@ -99,6 +175,12 @@ implementations:
       The four normal modes have Fock dimensions $(5,28,7,5)$ in order of increasing frequency. The spin bond dimension is at most 16. The solid curves show the Fock calculation and the dashed curves show TD-NGSMPS.
     code:
       Collective occupations: rabi_hubbard/reproduce_2110_03227.py
+  local-modes:
+    compute: |-
+      The four-ion runs of Fig. S8 use $n_{\mathrm{cut}}+1$ levels per site and a time step of $2\,\mu\mathrm{s}$. The first 201 samples span the interval of Fig. S9.
+    modules: [gaussianx.models.rabi_hubbard, gaussianx.fock]
+    code:
+      Local occupations: rabi_hubbard/reproduce_2110_03227.py
   linearized:
     method: |-
       Linearize the spins about the polarized initial state with the Holstein–Primakoff approximation (Supplement, Eqs. S20–S23). Compare the matrix exponential of the linear evolution generator with collective Fock evolution and time-dependent NGSMPS.
@@ -130,7 +212,9 @@ notes:
     parts:
       - title: Equilibrium DMRG cutoff (`Fig. 2`, `SM Figs. S5 & S6`)
         body: |-
-          The published DMRG calculation truncates the local phonon basis at $n_{\mathrm{cut}}=10$ ([Supplementary Sec. V.B][secvb]). At $N=2$ and $g/g_c^{\mathrm{mf}}=1.4$, the [archived collective-mode Fock and variational calculations](https://github.com/LionSR/gaussianx/blob/main/benchmarks/rabi_hubbard/exact_qpt_n2_n4.csv) both give $N^{1/4}|C_{\mathrm{center}}|=0.851$ to three decimal places. Neither calculation uses that local cutoff. The [original solver](https://github.com/LionSR/gaussianx/blob/5cc0fce3bcbb5dafb2f62805102e5d437f51f11f/src/gaussianx/fock/solve.py#L123-L137) returned the last iterate at its restart limit. All ten archived two- and four-ion Fock results at or above $g_c^{\mathrm{mf}}$ missed the original absolute residual tolerance of $10^{-11}$. The rounded agreement at $1.4$ does not establish accuracy. The difference from the published curves in [Fig. 2(f)][fig2] and [Fig. S6(a)][figs6] cannot be attributed to the cutoff alone.
+          The published DMRG calculation for Fig. S5 truncates the local phonon basis at $n_{\mathrm{cut}}=10$ ([Supplementary Sec. V.B][secvb]). The [archived two- and four-ion checks](https://github.com/LionSR/gaussianx/blob/main/benchmarks/rabi_hubbard/exact_qpt_n2_n4.csv) use collective phonons. For $N=2$ at $g/g_c^{\mathrm{mf}}=1.4$, the scaled **raw** moment $N^{1/4}|\langle\sigma_x^1\sigma_x^2\rangle|$ rounds to $0.851$ in both calculations. Even parity forces the one-spin means to vanish in the projected variational state. The archived Fock iterate had no such projection. Its raw moment cannot be substituted for the connected correlation in the paper.
+
+          The [original solver](https://github.com/LionSR/gaussianx/blob/5cc0fce3bcbb5dafb2f62805102e5d437f51f11f/src/gaussianx/fock/solve.py#L123-L137) returned the last iterate at its restart limit. All ten archived two- and four-ion Fock results at or above $g_c^{\mathrm{mf}}$ missed the original absolute residual tolerance of $10^{-11}$. The rounded agreement at $1.4$ does not establish accuracy. The difference from the published curves in [Fig. 2(f)][fig2] and [Fig. S6(a)][figs6] cannot be attributed to the cutoff alone.
 
       - title: Dynamics local cutoff (`Fig. 3(f, g)` & `SM Fig. S8`)
         body: |-
@@ -236,16 +320,38 @@ content:
         source: arXiv:2110.03227 Fig. 2
         ref: fig2
         image: mei_2022_rabi_hubbard/orig_2110_fig2.webp
-        alt: Published 2110.03227 Fig. 2
+        alt: Ten-ion spin correlations versus coupling and scaled central correlations for five chain lengths, with measurements and DMRG curves.
         caption: |-
-          Quantum phase transition under slow quench. We start from the ground state $|\Psi_0\rangle \equiv |\downarrow, 0\rangle^{\otimes N}$ with the on-site spin–phonon coupling $g = 0$, and then slowly tune up the coupling across the predicted critical point. (a)–(e) Spin–spin correlations $C_{ij} \equiv \langle\sigma_x^i \sigma_x^j\rangle - \langle\sigma_x^i\rangle\langle\sigma_x^j\rangle$ for various ion pairs in an $N = 10$ chain versus the coupling $g$ after slow quench. For small $g$, the correlation remains close to zero apart from small detection errors; once $g$ is tuned across a critical point (indicated by the vertical dashed line as the numerically computed value $g_c \approx 1.03\,g_c^{\mathrm{mf}}$), the spin–spin correlation increases rapidly, which indicates a quantum phase transition. The solid line is the theoretical ground-state value from the DMRG calculation, and the shaded region between the dashed lines represents the theoretical results under a shift of $\pm 300\,\mathrm{Hz}$ in the trap frequency. (f) The nearest-neighbor spin–spin correlation for two central ions in a chain of $2\text{–}16$ ions (dots with error bars representing one standard deviation) and the corresponding theoretical ground-state values from the DMRG calculation (solid lines). Here we normalize the horizontal axis by the mean-field transition point $g_c^{\mathrm{mf}}$, and scale the vertical axis by $N^{2\beta/\nu}$ where $\beta = 1/8$ and $\nu = 1$ are two critical exponents. Theoretically, the rise of the curves becomes sharper near the predicted transition point as $N$ increases. Although this is less clear from the experimental data due to the noise and errors including the violation of adiabaticity and decoherence, the overall tendency between the theoretical and the experimental results still agree with each other for different system sizes (see Supplementary Materials for individual plots of each ion number $N$).
-      calculation:
-        implementation: calibrated-ground
-        label: '[tn] · NGSMPS + $\mathbb{Z}_2$ projection'
-        image: mei_2022_rabi_hubbard/repro_2110_fig2.webp
-        alt: gaussianx 2110.03227 Fig. 2
-      result: |-
-        For ten ions the reconstructed critical coupling is $g_c^{\mathrm{mf}}/2\pi=4.754\,\mathrm{kHz}$. The paper quotes $4.6\,\mathrm{kHz}$. The red guides at $1.03\,g_c^{\mathrm{mf}}$ come from the paper. At $6\,\mathrm{kHz}$ the [five correlations](https://github.com/LionSR/gaussianx/blob/main/benchmarks/rabi_hubbard/qpt_exp_n10_pairs.csv) for distances one through five are $0.654$, $0.513$, $0.403$, $0.190$ and $0.089$. In **a** the trap-shift band reaches $0.763$, above the plotted range. For two ions at $1.1\,g_c^{\mathrm{mf}}$ the variational and truncated Fock calculations give $0.136$ and $0.176$ for the central correlation.
+          Quantum phase transition under slow quench. We start from the ground state $|\Psi_0\rangle \equiv |\downarrow, 0\rangle^{\otimes N}$ with the on-site spin–phonon coupling $g = 0$, and then slowly tune up the coupling across the predicted critical point. (a)–(e) Spin–spin correlations $C_{ij} \equiv \langle\sigma_x^i \sigma_x^j\rangle - \langle\sigma_x^i\rangle\langle\sigma_x^j\rangle$ for various ion pairs in an $N = 10$ chain versus the coupling $g$ after slow quench. For small $g$, the correlation remains close to zero apart from small detection errors; once $g$ is tuned across a critical point (indicated by the vertical dashed line as the numerically computed value $g_c \approx 1.03\,g_c^{\mathrm{mf}}$), the spin–spin correlation increases rapidly, which indicates a quantum phase transition. The solid line is the theoretical ground-state value from the DMRG calculation, and the shaded region between the dashed lines represent the theoretical results under a shift of $\pm 300\,\mathrm{Hz}$ in the trap frequency. (f) The nearest-neighbor spin–spin correlation for two central ions in a chain of $2\text{–}16$ ions (dots with error bars representing one standard deviation) and the corresponding theoretical ground-state values from the DMRG calculation (solid lines). Here we normalize the horizontal axis by the mean-field transition point $g_c^{\mathrm{mf}}$, and scale the vertical axis by $N^{2\beta/\nu}$ where $\beta = 1/8$ and $\nu = 1$ are two critical exponents. Theoretically, the rise of the curves becomes sharper near the predicted transition point as $N$ increases. Although this is less clear from the experimental data due to the noise and errors including the violation of adiabaticity and decoherence, the overall tendency between the theoretical and the experimental results still agree with each other for different system sizes (see Supplementary Materials for individual plots of each ion number $N$ [26]).
+      task:
+        id: mei-fig2
+        evidence: visual
+        needs: data
+        target: {ion_pairs: 5, chain_lengths: "2, 6, 10, 14, 16"}
+        observables: [connected spin correlation, scaled central correlation]
+        observation: |-
+          The measured correlations grow as the coupling increases. The rise sharpens with chain length in the published DMRG curves, less clearly in the measurements.
+        compare: Compare the five pair correlations for ten ions and the scaled central correlation for each chain, keeping the trap calibration fixed.
+        resources:
+          Ten-ion pairs: rabi_hubbard/qpt_exp_n10_pairs.csv
+          Five chain lengths: rabi_hubbard/qpt_exp_sizes_bands.csv
+          Short-chain checks: rabi_hubbard/exact_qpt_n2_n4.csv
+        theories:
+          projected:
+            implementation: calibrated-ground
+            image: mei_2022_rabi_hubbard/repro_2110_fig2.webp
+            alt: Five ten-ion correlations rise with coupling and decrease with separation. The scaled central correlations rise more sharply for longer chains.
+            coverage: compared
+            result: |-
+              At $g/2\pi=6\,\mathrm{kHz}$ the ten-ion correlations fall from $0.654$ to $0.089$ over separations one to five. The reconstructed $g_c^{\mathrm{mf}}/2\pi$ is $4.754\,\mathrm{kHz}$, compared with $4.6\,\mathrm{kHz}$ in the paper.
+            settings: |-
+              Panels (a–e) use the ten-ion spacings and detunings of [Sec. V.C][secvc]. The red lines use the paper’s factor $1.03$ times the reconstructed $g_c^{\mathrm{mf}}$. Panel (f) shows $N^{1/4}|C_{\mathrm{center}}|$ at the nominal trap frequency.
+            limits: |-
+              The equilibrium calculation omits the finite ramp and decoherence. At $6\,\mathrm{kHz}$ the upper edge of the frequency band in (a) reaches $0.763$, beyond the plotted range.
+            details:
+              - title: Correlations at fixed coupling
+                body: |-
+                  At $6\,\mathrm{kHz}$ the five nominal magnitudes are $0.654$, $0.513$, $0.403$, $0.190$ and $0.089$. In a separate two-ion check at $1.1\,g_c^{\mathrm{mf}}$, the projected variational and unprojected Fock estimates of the unscaled raw moment are $0.136$ and $0.176$. The Fock solve missed its residual tolerance.
 
   - section: Spin dynamics in 2, 4 and 16 ions · Fig. 3
     id: rabi-dynamics
@@ -257,26 +363,70 @@ content:
         source: arXiv:2110.03227 Fig. 3
         ref: fig3
         image: mei_2022_rabi_hubbard/orig_2110_fig3.webp
-        alt: Published 2110.03227 Fig. 3
+        alt: Spin measurements and theoretical dynamics for two and four ions, with measured edge and central magnetization for sixteen ions.
         caption: |-
-          Generic spin dynamics. We initialize the system in $|\uparrow, 0\rangle^{\otimes N}$, immediately turn on the RH Hamiltonian to evolve the system and measure $\langle\sigma_z^i(t)\rangle$ of individual spins. (a) Measured data (dots with error bars representing one standard deviation) and theoretical results from numerically integrating the Schrödinger equation (solid lines) for $N = 2$ at $g = 2\pi \times 2\,\mathrm{kHz}$ (red) and $2\pi \times 7\,\mathrm{kHz}$ (blue). The two ions are symmetric and hence only one is plotted. (d), (e) Similar results for $N = 4$ at $g = 2\pi \times 1\,\mathrm{kHz}$ (red) and $2\pi \times 6\,\mathrm{kHz}$ (blue) for an ion on the edge and in the center, respectively. (b), (f) The corresponding evolution of entanglement entropy $S(t)$ for $N = 2$ and $N = 4$ between the left and the right halves of the chain (with both spin and phonon states included) under the two coupling strengths. (c), (g) Corresponding theoretical results for local phonon numbers $\langle a_i^\dagger(t) a_i(t)\rangle$. For $N = 4$ the solid and the dashed lines are for the central and the edge sites, respectively. (h), (i) The measured dynamics for the edge and the central spins of an $N = 16$ chain at $g = 2\pi \times 1\,\mathrm{kHz}$ (red) and $2\pi \times 6\,\mathrm{kHz}$ (blue).
-      calculation:
-        implementation: quench
-        label: Exact Fock & zero-cutoff TD-NGSMPS
-        image: mei_2022_rabi_hubbard/repro_2110_fig3.webp
-        alt: gaussianx 2110.03227 Fig. 3
-      result: |-
-        For 16 ions at $g/2\pi=6\,\mathrm{kHz}$, the predicted central magnetization falls to $0.018$ by $60\,\mu\mathrm{s}$. At $400\,\mu\mathrm{s}$ it is $0.005$, while the edge magnetization is $0.666$. Convergence in the bond dimension at late times remains open. For four ions the entropy in panel (f) is sensitive to the local phonon cutoff. The cutoff of 8 was chosen to reproduce the published endpoint.
-      details:
-        - title: Two and four ions
-          body: |-
-            The comparison with panels (a–f) is visual. The two-ion entanglement peaks at 1.46 bits. In the four-ion local basis the entropy reaches 0.366 bits at $1\,\mathrm{kHz}$ with $n_{\mathrm{cut}}=6$. At $6\,\mathrm{kHz}$ and $400\,\mu\mathrm{s}$ it is 5.55 bits with that cutoff and 5.13 bits with $n_{\mathrm{cut}}=8$. In panel (g) at $300\,\mu\mathrm{s}$ the central occupation is 1.62 at cutoff 8, 2.11 in the collective Fock basis with dimensions $(5,28,7,5)$ and 2.17 in TD-NGSMPS.
+          Generic spin dynamics. We initialize the system in $|\uparrow, 0\rangle^{\otimes N}$, immediately turn on the RH Hamiltonian to evolve the system and measure $\langle\sigma_z^i(t)\rangle$ of individual spins. (a) Measured data (dots with error bars representing one standard deviation) and theoretical results from numerically integrating the Schrodinger equation (solid lines) for $N = 2$ at $g = 2\pi \times 2\,\mathrm{kHz}$ (red) and $2\pi \times 7\,\mathrm{kHz}$ (blue). The two ions are symmetric and hence only one is plotted. (d), (e) Similar results for $N = 4$ at $g = 2\pi \times 1\,\mathrm{kHz}$ (red) and $2\pi \times 6\,\mathrm{kHz}$ (blue) for an ion on the edge and in the center, respectively. (b), (f) The corresponding evolution of entanglement entropy $S(t)$ for $N = 2$ and $N = 4$ between the left and the right halves of the chain (with both spin and phonon states included) under the two coupling strengths. (c), (g) Corresponding theoretical results for local phonon numbers $\langle a_i^\dagger(t) a_i(t)\rangle$. For $N = 4$ the solid and the dashed lines are for the central and the edge sites, respectively. (h), (i) The measured dynamics for the edge and the central spins of an $N = 16$ chain at $g = 2\pi \times 1\,\mathrm{kHz}$ (red) and $2\pi \times 6\,\mathrm{kHz}$ (blue).
+      task:
+        id: mei-fig3
+        evidence: visual
+        needs: data
+        target: {ions: "2, 4, 16", duration_us: 400}
+        observables: [local magnetization, half-chain spin–phonon entropy in bits, local phonon number]
+        observation: |-
+          At strong coupling the central spin of the 16-ion chain loses most of its polarization while the edge stays polarized. Panels (h,i) show measurements alone. The entropies and phonon numbers in (b,c,f,g) are theory curves.
+        compare: Compare the site magnetizations at both couplings. Check the entropy and phonon number separately against the published calculations, recording the basis and cutoff.
+        resources:
+          Two-ion Fock: rabi_hubbard/exact_dynamics_n2.csv
+          Four-ion Fock: rabi_hubbard/exact_dynamics_n4.csv
+          Local cutoffs: rabi_hubbard/exact_dynamics_n4_cutoff_s8.csv
+          Two-ion TD-NGSMPS: rabi_hubbard/td_ngsmps_n2.csv
+          Four-ion TD-NGSMPS: rabi_hubbard/td_ngsmps_n4.csv
+          Sixteen-ion TD-NGSMPS: rabi_hubbard/td_ngsmps_n16.csv
+          Sixteen-ion modes: rabi_hubbard/td_ngsmps_n16_collective.csv
+        theories:
+          quench:
+            implementation: quench
+            image: mei_2022_rabi_hubbard/repro_2110_fig3.webp
+            alt: Truncated Fock and variational spin and phonon trajectories for short chains, Fock entropies and predictions for the edge and centre of a 16-ion chain.
+            coverage: compared
+            result: |-
+              The methods give nearly identical spin traces at weak coupling. At $6\,\mathrm{kHz}$ the four-ion traces separate at late times. For 16 ions the predicted edge and central magnetizations at $400\,\mu\mathrm{s}$ are $0.666$ and $0.005$.
+            settings: |-
+              Red and blue denote $g/2\pi=2$ and $7\,\mathrm{kHz}$ for two ions, $1$ and $6\,\mathrm{kHz}$ otherwise. In (a,c–e) solid and dashed lines denote Fock and TD-NGSMPS evolution. In (g) solid and dashed lines distinguish the centre and edge in the collective Fock basis. The additional central traces at $6\,\mathrm{kHz}$ use a local cutoff of 8 and TD-NGSMPS.
+            limits: |-
+              Panels (b,f) use only Fock states. The choice $n_{\mathrm{cut}}=8$ in (f,g) was calibrated to the published entropy at $400\,\mu\mathrm{s}$. Panels (h,i) are predictions. At strong coupling the 16-ion energy drifts by up to 3.25%, and convergence in bond dimension remains open.
+            details:
+              - title: Comparison between methods
+                body: |-
+                  Over 201 times the root mean square differences in magnetization for two ions are $5.07\times10^{-5}$ and $0.0437$ at 2 and 7 kHz. At four ions the edge and centre differences are $2.22\times10^{-4}$ and $1.29\times10^{-4}$ at 1 kHz, then $0.0680$ and $0.106$ at 6 kHz. After the symplectic retraction the largest bosonic purity defect on these short chains is $3.11\times10^{-15}$. This checks the retraction. It does not bound the time integration error.
 
-            Over the 201 saved times, the root mean square differences in $\langle\sigma_z\rangle$ between TD-NGSMPS and Fock evolution are $5.07\times10^{-5}$ and $0.0437$ for two ions at 2 and 7 kHz. For four ions the edge and centre values are $2.22\times10^{-4}$ and $1.29\times10^{-4}$ at 1 kHz, and $0.0680$ and $0.106$ at 6 kHz. The maximum bosonic purity defect in these variational trajectories is $3.11\times10^{-15}$ to three significant figures.
-        - title: Sixteen ions
-          body: |-
-            At $1\,\mathrm{kHz}$, the edge and centre magnetizations remain in $[0.997,1.000]$ and $[0.951,1.000]$, respectively, to three decimal places. At $6\,\mathrm{kHz}$, the centre ranges from $-0.008$ to $0.067$ over the saved times from $60$ to $400\,\mu\mathrm{s}$. The largest total phonon number is $15.70$. The separate maxima for modes 5 and 6 are $11.18$ and $3.94$.
-
+                  At $6\,\mathrm{kHz}$ and $300\,\mu\mathrm{s}$ the four-ion central phonon number is $1.62$ at local cutoff 8, $2.11$ in the collective Fock basis with dimensions $(5,28,7,5)$ and $2.17$ in TD-NGSMPS.
+          fock:
+            implementation: fock-quench
+            image: mei_2022_rabi_hubbard/repro_2110_fig3_fock.webp
+            alt: Two- and four-ion spin, entropy and phonon curves. The two 16-ion panels are marked as unavailable.
+            coverage: partial
+            result: |-
+              The two-ion entropy peaks at $1.46$ bits. For four ions at $6\,\mathrm{kHz}$ the final entropy decreases from $5.55$ to $5.13$ bits as the local cutoff increases from 6 to 8. The latter was chosen to reproduce the published endpoint.
+            settings: |-
+              Start from $|\uparrow,0\rangle^{\otimes N}$ with $\omega_0/2\pi=2\,\mathrm{kHz}$ ([Sec. VI.A][secvia]). The spins in (d,e) and the red and blue lines in (g) use collective modes. In (f), the weak-coupling entropy peaks at $0.366$ bits with local cutoff 6.
+            limits: |-
+              The published cutoff for (f,g) is unspecified. The local run at cutoff 10 omits the entropy, so the endpoint remains unverified. No Fock calculation is available for (h,i).
+          td:
+            implementation: variational-quench
+            image: mei_2022_rabi_hubbard/repro_2110_fig3_td.webp
+            alt: Variational spin and local phonon traces, with the two half-chain entropy panels marked as unavailable and the 16-ion traces identified as predictions.
+            coverage: partial
+            result: |-
+              At $6\,\mathrm{kHz}$ the 16-ion central magnetization falls to $0.018$ by $60\,\mu\mathrm{s}$. It stays close to zero through $400\,\mu\mathrm{s}$, below much of the measured trace. Late-time convergence remains open.
+            settings: |-
+              Start from $|\uparrow,0\rangle^{\otimes N}$ with $\omega_0/2\pi=2\,\mathrm{kHz}$. In (g) solid and dashed curves denote central and edge sites. The 16-ion magnetizations in (h,i) are predictions.
+            limits: |-
+              The saved spin matrix product state entropy omits the phonons. Panels (b,f) require the entropy of the complete chain across a spatial cut. For 16 ions at strong coupling the maximum relative energy drift is 3.25% and the spin entropy reaches 4.33 bits, close to $\log_2 24\simeq4.585$.
+            details:
+              - title: Sixteen ions
+                body: |-
+                  At $1\,\mathrm{kHz}$ the edge and centre magnetizations remain in $[0.997,1.000]$ and $[0.951,1.000]$ to three decimal places. At $6\,\mathrm{kHz}$ the centre ranges from $-0.008$ to $0.067$ over the saved times from $60$ to $400\,\mu\mathrm{s}$. The largest total phonon number is $15.70$. The separate maxima for modes 5 and 6 are $11.18$ and $3.94$.
 
   - section: Calibration and finite-size effects
     id: rabi-calibration
@@ -291,16 +441,36 @@ content:
         source: arXiv:2110.03227 SM Fig. S2
         ref: figs2
         image: mei_2022_rabi_hubbard/orig_2110_figS2.webp
-        alt: Published 2110.03227 SM Fig. S2
+        alt: Six measured transverse resonances with fitted frequencies and two enlarged views of the outermost peaks.
         caption: |-
           (a) Measured collective mode frequencies in the $x$ direction (blue) and the theoretical values computed from the fitted ion spacings (red dashed lines). This gives us a fitting result of $\Delta z = (5.910, 5.142, 4.983, 5.142, 5.910)\,\mu\mathrm{m}$ for $N = 6$ ions. (b) Fine spectrum of the lowest mode. (c) Fine spectrum of the highest mode.
-      calculation:
-        implementation: modes
-        label: Eq. S3 2nd-order RWA normal modes
-        image: mei_2022_rabi_hubbard/repro_2110_figS2.webp
-        alt: gaussianx 2110.03227 SM Fig. S2
-      result: |-
-        For [Fig. S2][figs2] the six-ion spacings start at $5.910$, $5.142$ and $4.983\,\mu\mathrm{m}$. We read the centre-of-mass frequency $2.47244\,\mathrm{MHz}$ from the plotted peak, with a reading uncertainty of about $0.00004\,\mathrm{MHz}$ from the line width. [Supplementary Sec. V.C][secvc] uses a different calibration for Fig. 2, starting at $5.847$, $5.164$ and $4.990\,\mu\mathrm{m}$ with a centre-of-mass frequency of $2.4732\,\mathrm{MHz}$. Those spacings were inferred from measured frequencies. Agreement of the [six reconstructed modes](https://github.com/LionSR/gaussianx/blob/main/benchmarks/rabi_hubbard/mode_calibration_s2.csv) with the calibration to within $0.50\,\mathrm{kHz}$ is therefore a consistency check. In the Fig. S2 calibration, the second-order correction shifts the lowest and highest modes by $-0.52$ and $-0.64\,\mathrm{kHz}$. The line widths and heights are illustrative.
+      task:
+        id: mei-figs2
+        evidence: visual
+        needs: data
+        target: {ions: 6, modes: 6}
+        observables: [transverse mode frequencies, second-order frequency shifts]
+        observation: |-
+          Six resonances appear in the transverse spectrum. The authors fit the ion spacings to these frequencies and resolve the lowest and highest resonances separately.
+        compare: Keep the fitted spacings of Fig. S2 separate from those of the phase-transition experiment. Check the peak positions separately from the schematic line shapes.
+        resources:
+          Mode frequencies: rabi_hubbard/mode_calibration_s2.csv
+        theories:
+          modes:
+            implementation: modes
+            image: mei_2022_rabi_hubbard/repro_2110_figS2.webp
+            alt: Six reconstructed mode frequencies and close views of the second-order shifts of the two outermost resonances.
+            coverage: reference
+            result: |-
+              The second-order correction shifts the lowest and highest frequencies by $-0.52$ and $-0.64\,\mathrm{kHz}$. The fitted spacings make this a consistency check.
+            settings: |-
+              The first three spacings in Fig. S2 are $5.910$, $5.142$ and $4.983\,\mu\mathrm{m}$. The centre-of-mass frequency read from (c) is $2.47244\,\mathrm{MHz}$ with a reading uncertainty of about $0.00004\,\mathrm{MHz}$ from the line width.
+            limits: |-
+              Only the peak positions enter the check. The widths and heights are illustrative.
+            details:
+              - title: A separate calibration for Fig. 2
+                body: |-
+                  In [Sec. V.C][secvc] the six-ion spacings start at $5.847$, $5.164$ and $4.990\,\mu\mathrm{m}$ and the centre-of-mass frequency is $2.4732\,\mathrm{MHz}$. The six reconstructed frequencies differ from those used to infer these spacings by at most $0.50\,\mathrm{kHz}$.
 
   - section: Finite-size scaling in uniform chains · Fig. S5
     id: rabi-scaling
@@ -312,16 +482,72 @@ content:
         source: arXiv:2110.03227 SM Fig. S5
         ref: figs5
         image: mei_2022_rabi_hubbard/orig_2110_figS5.webp
-        alt: Published 2110.03227 SM Fig. S5
+        alt: DMRG correlations in uniform chains, with crossings of the scaled half-chain and nearest-neighbour correlations.
         caption: |-
           Numerical results from DMRG for the quantum phase transition. (a) Spin–spin correlation over half a chain $C_{N/4,3N/4} \equiv \langle\sigma_x^{N/4}\sigma_x^{3N/4}\rangle - \langle\sigma_x^{N/4}\rangle\langle\sigma_x^{3N/4}\rangle$ vs. spin–phonon coupling $g$ for 2–30 ions with uniform spacing. We normalize $g$ by the mean-field critical point $g_c^{\mathrm{mf}}$ and scale the correlation by $N^{2\beta/\nu}$. (b) Semi-log plot for (a). We can extract a critical point $g_c \approx 1.03\,g_c^{\mathrm{mf}}$. (c) We further present the horizontal axis as $N^{1/\nu}(g - g_c)/g_c^{\mathrm{mf}}$. Curves for different system sizes overlap near the transition point. (d, e) Similar plot as (a, b) using the nearest-neighbor correlation. We extract the same transition point as before.
-      calculation:
-        implementation: uniform-ground
-        label: "[tn]"
-        image: mei_2022_rabi_hubbard/repro_2110_figS5.webp
-        alt: gaussianx 2110.03227 SM Fig. S5
-      result: |-
-        `solve_spin_boson_ngsmps_ground(..., max_bond=24)` solves the [uniform inverse-cube chain](https://github.com/LionSR/gaussianx/blob/main/benchmarks/rabi_hubbard/qpt_uniform_scaling.csv) (`rabi_hubbard_uniform_chain`, $t_{ij}/2\pi = 26/|i - j|^3\,\mathrm{kHz}$, $\delta_0/2\pi = 2\,\mathrm{kHz}$, $\omega_0 = \omega_{N/2}$) for $N \in \{2, 4, 6, 8, 10, 12, 16, 20, 24, 30\}$ over $g/g_c^{\mathrm{mf}} \in [0.2, 1.6]$, which includes every published size. Every point is solved in two frames, the $\mathbb{Z}_2$-symmetric one (warm-started along $g$) and the symmetry-broken multi-start one projected onto the $\mathbb{Z}_2$-even sector (`z2_symmetric=False`, `multi_start=True`, then `z2_projected_observables`), and the lower energy is kept. Using a relative energy advantage of $10^{-9}$ to identify the onset, the projected frame is lower from $g/g_c^{\mathrm{mf}} = 1.20$ ($N = 2$), $1.12$ ($N = 4$), $1.08$ ($N = 6$), $1.06$ ($N = 8, 10$), $1.05$ ($N = 12, 16$) and $1.04$ ($N = 20, 24, 30$) on, by up to 110 rad/ms ($N = 30$, $g/g_c^{\mathrm{mf}} = 1.6$); below these couplings the two frames agree. The [crossings of consecutive sizes](https://github.com/LionSR/gaussianx/blob/main/benchmarks/rabi_hubbard/qpt_uniform_crossings.csv) use linear interpolation of log correlations between grid couplings. Panel (c) displays four values below $10^{-7}$ at that floor. For the scaled central correlation $|C_{\mathrm{center}}|\,N^{1/4}$ they fall from $1.0425$ ($N = 6, 8$) to $1.0364$ ($N = 12, 16$). From $(16, 20)$ on, every crossing lies between $g/g_c^{\mathrm{mf}} = 1.03$, where the two variational energies agree to numerical precision, and $1.04$, where the larger chain is already in the projected frame; the jump there pins the interpolated crossing just above $1.03$ ($1.0302$–$1.0304$), so the grid resolves only $1.03 < g_c/g_c^{\mathrm{mf}} < 1.04$, consistent with $g_c \approx 1.03\,g_c^{\mathrm{mf}}$ in the paper. With the symmetric frame alone the interpolated central crossings for $(16, 20)$ to $(24, 30)$ are $1.0343$, $1.0327$ and $1.0311$, still falling by about $0.0016$ per size step, so the crossings have not saturated with $N$. The half-chain correlation $|C_{N/4, 3N/4}|\,N^{1/4}$ does not give a monotone sequence: $N = 6$ and $10$ use a different quarter-point pair because $N$ is not divisible by 4, and the pairs $(6, 8)$ and $(10, 12)$ cross ($1.0531$, $1.0414$) only because of the frame step at $1.06$ and $1.05$; with the symmetric frame alone they do not cross inside $0.995 \le g/g_c^{\mathrm{mf}} \le 1.065$. The pair $(8, 10)$ crosses at $1.0261$ and $(12, 16)$ at $1.0407$; from $(16, 20)$ on the crossings again lie between $1.03$ and $1.04$ (interpolated $1.0310$, $1.0320$, $1.0324$; symmetric frame alone $1.0420$, $1.0401$, $1.0375$). The onsets above are resolved only to the grid, so the projected frame may already be lower inside $(1.03, 1.04)$; couplings inside that interval are needed to locate the crossings more finely. Panel (c) collapses the half-chain curves with the interpolated $g_c = 1.0324\,g_c^{\mathrm{mf}}$ and 2D-Ising exponents $\beta = 1/8, \nu = 1$. The 30-ion chain lies on the same curve near the transition and fans out below it like the shorter chains, as in the paper. Repeating the 30-ion chain in both frames at bond dimensions 32 and 48 for $0.9 \le g/g_c^{\mathrm{mf}} \le 1.12$ changes the scaled central correlation by at most $9.3 \times 10^{-9}$ relative, and a second random start (seed 7) at bond dimension 24 by at most $1.1 \times 10^{-5}$ (half-chain: $1.3 \times 10^{-4}$) ([bond check](https://github.com/LionSR/gaussianx/blob/main/benchmarks/rabi_hubbard/qpt_uniform_bond_check.csv)). Every point met the $10^{-7}$ stopping tolerance of the alternating DMRG/phonon loop ([summary](https://github.com/LionSR/gaussianx/blob/main/benchmarks/rabi_hubbard/qpt_uniform_summary.json)). Two projected points, $N = 20$ and $24$ at $g/g_c^{\mathrm{mf}} = 1.04$, stopped at the default cap of 200 outer iterations and were solved again with a cap of 1000; they converged after 290 and 208 iterations, which moved the last three crossings by less than $10^{-5}$. 80 of the 400 runs (56 projected, 24 symmetric) needed more than 30 iterations, the earlier library default. For $N=4$ the central correlations lie 4% and 11% below the archived Fock estimates at $1.0$ and $1.04\,g_c^{\mathrm{mf}}$, respectively. Both reference solves missed their residual tolerance. Above the transition our scaled correlations exceed the published ones in panels (a) and (d): at $g/g_c^{\mathrm{mf}} = 1.6$ the 30-ion chain reaches about 1.9 (half-chain) and 2.0 (central), against about $1.45\pm0.05$ read from the published plot, and in panel (e) each curve steps up where the projected frame takes over. The two calculations differ in both the variational states and the treatment of phonons. The cause of the discrepancy remains open. On uniform $N = 4$ at $g/g_c^{\mathrm{mf}} = 1.4$ ($\bar{n}_0 = 18.86$), zero-cutoff NGSMPS achieves variational energy `-541.84 rad/ms`, compared with the unconverged Fock estimate of `-538.15 rad/ms` with collective-mode dimensions $(24,4,4,4)$.
+      task:
+        id: mei-figs5
+        evidence: visual
+        needs: compute
+        target: {largest_chain: 30, transition_window: "1.03–1.04"}
+        observables: [scaled half-chain correlation, scaled central correlation, crossing coupling]
+        observation: |-
+          These panels show DMRG calculations alone. The paper places both correlation crossings near $1.03\,g_c^{\mathrm{mf}}$ and finds that the half-chain curves collapse near the transition.
+        compare: Refine the coupling grid between 1.03 and 1.04 times the mean-field value. Compare crossings from each variational branch and check the large-coupling correlations at the published phonon cutoff.
+        resources:
+          Both branches: rabi_hubbard/qpt_uniform_scaling.csv
+          Crossings: rabi_hubbard/qpt_uniform_crossings.csv
+          Bond and seed checks: rabi_hubbard/qpt_uniform_bond_check.csv
+          Convergence: rabi_hubbard/qpt_uniform_summary.json
+          Four-ion checks: rabi_hubbard/exact_qpt_n2_n4.csv
+        theories:
+          uniform:
+            implementation: uniform-ground
+            image: mei_2022_rabi_hubbard/repro_2110_figS5.webp
+            alt: Scaled half-chain and central correlations, their crossings and the collapse of the half-chain curves for ten chain lengths.
+            coverage: compared
+            result: |-
+              For consecutive sizes from 16 ions on, both crossings lie between $1.03$ and $1.04$ times the mean-field coupling. At $g/g_c^{\mathrm{mf}}=1.6$ both scaled correlations for 30 ions exceed the published curves.
+            settings: |-
+              Set $t_{ij}/2\pi=26/|i-j|^3\,\mathrm{kHz}$, $\delta_0/2\pi=2\,\mathrm{kHz}$ and $\omega_0=\omega_{N/2}$. The 20 couplings span $0.2\le g/g_c^{\mathrm{mf}}\le1.6$ for $N=2,4,6,8,10,12,16,20,24,30$. This includes every published size and adds 4 and 12 ions.
+            limits: |-
+              At $g/g_c^{\mathrm{mf}}=1.6$ the 30-ion half-chain and central correlations, scaled by $N^{1/4}$, are about $1.9$ and $2.0$. Both published curves reach about $1.45\pm0.05$ by visual reading. The paper uses DMRG with local phonon cutoff 10 and bond dimension up to 30. The variational states and phonon bases differ, leaving the discrepancy open.
+            details:
+              - title: When the energy ordering changes
+                body: |-
+                  Continue the symmetric state along the coupling grid. For the unrestricted calculation start from both a symmetric and a mean-field state, keep the lower energy before projection and then project onto even parity. Compare the projected energy to that of the symmetric branch at each coupling.
+
+                  With a relative energy advantage of $10^{-9}$ as the threshold, the projected state first has lower energy at $g/g_c^{\mathrm{mf}}=1.20$ for 2 ions, $1.12$ for 4, $1.08$ for 6, $1.06$ for 8 and 10, $1.05$ for 12 and 16, and $1.04$ for 20, 24 and 30. Below these grid points the energies agree to that tolerance. The largest energy difference is about $110\,\mathrm{rad/ms}$ for 30 ions at $1.6$.
+              - title: Central and half-chain crossings
+                body: |-
+                  Interpolate the logarithm of each scaled correlation linearly between successive couplings. The central crossing falls from $1.0425$ for $(6,8)$ to $1.0364$ for $(12,16)$ in units of $g_c^{\mathrm{mf}}$. For $(16,20)$, $(20,24)$ and $(24,30)$ the two energies agree at $1.03$, while the larger chain favours the projected state at $1.04$. The resulting step in (e) places the interpolated crossings at $1.0302$–$1.0304$. Only the interval $(1.03,1.04)$ is resolved.
+
+                  The half-chain sequence is nonmonotone. For 6 and 10 ions the quarter points are between sites, so the calculation uses a symmetric pair separated by $N/2$. For $(6,8)$ and $(10,12)$ the crossings at $1.0531$ and $1.0414$ arise only when the branch changes at $1.06$ and $1.05$. For $(8,10)$ and $(12,16)$ the crossings are $1.0261$ and $1.0407$. The last three pairs give $1.0310$, $1.0320$ and $1.0324$.
+
+                  Panel (c) uses the last of these values and the two-dimensional Ising exponents $\beta=1/8$ and $\nu=1$. The 30-ion curve joins the shorter chains near the transition and separates from them below it. Four values below $10^{-7}$ are displayed at that floor.
+              - title: Convergence and initial states
+                body: |-
+                  All 400 retained branch results met the alternating solver’s stopping criterion with relative energy tolerance $10^{-7}$. The projected calculation kept the lower-energy start before projection. The archive omits the other start and its diagnostics. Of the retained runs, 56 projected and 24 symmetric runs needed more than the earlier default of 30 iterations. The projected states at $1.04$ for 20 and 24 ions reached the cap of 200. With a cap of 1000 they converged in 290 and 208 iterations. The last three crossings moved by less than $10^{-5}$.
+
+                  For 30 ions and $0.9\le g/g_c^{\mathrm{mf}}\le1.12$, select the lower-energy solution at each coupling. With this choice, increasing the bond dimension to 32 and 48 changes the scaled central correlation by at most $9.3\times10^{-9}$ relative to dimension 24. At dimension 24, changing the initial seed from 42 to 7 changes the central and half-chain correlations by at most $1.1\times10^{-5}$ and $1.3\times10^{-4}$ in relative terms.
+              - title: Four-ion comparison
+                body: |-
+                  At $g/g_c^{\mathrm{mf}}=1$ and $1.04$ the projected central spin products lie 4% and 11% below the archived unprojected Fock values of the raw moment. At $1.4$ the variational state has $\bar n_0=18.86$ and total energy $-541.84\,\mathrm{rad/ms}$. The Fock estimate is $-538.15\,\mathrm{rad/ms}$ with collective dimensions $(24,4,4,4)$. All three Fock solves missed their residual tolerance.
+          symmetric:
+            implementation: symmetric-ground
+            image: mei_2022_rabi_hubbard/repro_2110_figS5_symmetric.webp
+            alt: The same ten chain lengths restricted to the symmetric branch. The steps in the central correlation disappear and the crossings shift.
+            coverage: compared
+            result: |-
+              On the symmetric branch the central crossing continues to drift. For the last three size pairs it falls from $1.0343$ to $1.0327$ to $1.0311$ in units of $g_c^{\mathrm{mf}}$.
+            settings: |-
+              Use the same uniform chains and couplings. To isolate the effect of the branch choice, keep the guides in (b,e) at $1.0324$ and $1.0302$ and the origin of the collapse in (c) at $1.0324$, all taken from the lower-energy comparison.
+            limits: |-
+              The drift of about $0.0016$ per size step leaves the large-$N$ limit unresolved. The projected state has lower energy at large coupling. For the symmetric branch alone at $N=30$ and $g/g_c^{\mathrm{mf}}=0.9$, the scaled central correlations at bond dimensions 24 and 32 differ by $4.30\times10^{-6}$ in relative terms. The two continuations start at different couplings.
+            details:
+              - title: Half-chain crossings
+                body: |-
+                  For $(6,8)$ and $(10,12)$ there is no crossing in $0.995\le g/g_c^{\mathrm{mf}}\le1.065$. For $(16,20)$, $(20,24)$ and $(24,30)$ the interpolated crossings occur at $1.0420$, $1.0401$ and $1.0375$. Panel (c) displays four values below $10^{-7}$ at that floor.
 
   - section: Transition curves for 2–16 trapped ions · Fig. S6
     id: rabi-sizes
@@ -333,17 +559,36 @@ content:
         source: arXiv:2110.03227 SM Fig. S6
         ref: figs6
         image: mei_2022_rabi_hubbard/orig_2110_figS6.webp
-        alt: Published 2110.03227 SM Fig. S6
+        alt: Measured and calculated central spin correlations with trap-frequency bands for five chain lengths.
         caption: |-
           Individual plots for the experimental data and the corresponding theoretical curves in Fig. 2(f) of the main text. The shaded region between the dashed curves represents a shift of $\pm 300\,\mathrm{Hz}$ in the trap frequency.
-      calculation:
-        implementation: calibrated-ground
-        label: |-
-          [tn] · $\mathbb{Z}_2$-projected NGSMPS + $\pm 300\,\mathrm{Hz}$ bands
-        image: mei_2022_rabi_hubbard/repro_2110_figS6.webp
-        alt: gaussianx 2110.03227 SM Fig. S6
-      result: |-
-        For each calibrated chain $N \in \{2, 6, 10, 14, 16\}$ (`rabi_hubbard_qpt_experiment`), we evaluate the nominal ground state and both $\pm 300\,\mathrm{Hz}$ trap-shifted curves (`trap_shift_khz = -0.3, 0.0, +0.3`) at fixed physical coupling $g$ plotted against $g/g_{c,\mathrm{nom}}^{\mathrm{mf}}$. At selected couplings, nominal $|C_{\mathrm{center}}|\,N^{1/4}$ and its $\pm 300\,\mathrm{Hz}$ bracket equal `0.851 [0.733, 0.948]` ($N = 2$ at `1.4`), `1.220 [1.093, 1.322]` ($N = 6$ at `1.4`), `1.246 [1.032, 1.412]` ($N = 10$ at `1.3`), `0.949 [0.512, 1.268]` ($N = 14$ at `1.16`), and `0.984 [0.527, 1.316]` ($N = 16$ at `1.16`). The [three curves](https://github.com/LionSR/gaussianx/blob/main/benchmarks/rabi_hubbard/qpt_exp_sizes_bands.csv) measure sensitivity to the trap calibration. They do not determine the effect of the phonon cutoff.
+      task:
+        id: mei-figs6
+        evidence: visual
+        needs: data
+        target: {ions: "2, 6, 10, 14, 16", trap_shift_hz: 300}
+        observables: [scaled central correlation, sensitivity to trap frequency]
+        observation: |-
+          The paper separates Fig. 2(f) by chain length. Each panel shows the measured central correlation and the change in the DMRG curve under a trap shift of $\pm300\,\mathrm{Hz}$.
+        compare: Compare the nominal and shifted curves at fixed physical coupling for each chain. Recover the measured points and uncertainties before testing the bands against experiment.
+        resources:
+          Correlations and bands: rabi_hubbard/qpt_exp_sizes_bands.csv
+        theories:
+          projected:
+            implementation: calibrated-ground
+            image: mei_2022_rabi_hubbard/repro_2110_figS6.webp
+            alt: The five projected central correlations and their trap-frequency bands, with a large spread near the transition for 14 and 16 ions.
+            coverage: compared
+            result: |-
+              For 16 ions at $g/g_c^{\mathrm{mf}}=1.16$ the nominal scaled correlation is $0.984$. A shift of $\pm300\,\mathrm{Hz}$ changes it to $0.527$ or $1.316$.
+            settings: |-
+              Plot $N^{1/4}|C_{\mathrm{center}}|$ against $g/g_{c,\mathrm{nom}}^{\mathrm{mf}}$. Use the same physical $g$ for the nominal chain and for each shifted chain. The vertical ranges extend above one to include the larger predictions.
+            limits: |-
+              The bands measure sensitivity to the trap calibration. They give no estimate of the error due to the phonon cutoff.
+            details:
+              - title: Nominal correlations and ranges
+                body: |-
+                  At $g/g_{c,\mathrm{nom}}^{\mathrm{mf}}=1.4$, the two-ion result is $0.851$ with range $[0.733,0.948]$ and the six-ion result is $1.220$ with range $[1.093,1.322]$. At $1.3$ the ten-ion result is $1.246$ with range $[1.032,1.412]$. At $1.16$ the 14-ion result is $0.949$ with range $[0.512,1.268]$.
 
   - section: Magnetization on the forward and reverse ramps · Fig. S7
     id: rabi-ramp
@@ -355,17 +600,37 @@ content:
         source: arXiv:2110.03227 SM Fig. S7
         ref: figs7
         image: mei_2022_rabi_hubbard/orig_2110_figS7.webp
-        alt: Published 2110.03227 SM Fig. S7
+        alt: Measured mean magnetization on forward and reverse ramps for two, six, ten and sixteen ions.
         caption: |-
           We follow the sequence in the main text to slowly tune the spin–phonon coupling to the highest value, and then reverse the sequence to tune it back to zero. The four subplots are the average magnetization $\langle\overline{\sigma_z}\rangle$ for 2, 6, 10, 16 ions, respectively. Initially the ions are prepared in $|\downarrow\rangle^{\otimes N}$ with $\langle\overline{\sigma_z}\rangle = -1$. As the system approaches the critical point, the magnetization increases as the orientations of the spins move away from the $z$ axis to acquire $\sigma_x$-$\sigma_x$ correlations. If the system stays in the instantaneous ground state, the average magnetization will finally go back to $-1$. Deviation can be caused by nonadiabatic excitations to higher levels and decoherence during the slow quench.
-      calculation:
-        implementation: ramp
-        label: Instantaneous GS ($\pm 300\,\mathrm{Hz}$) & Exact $N = 2$ Fock Ramp
-        image: mei_2022_rabi_hubbard/repro_2110_figS7.webp
-        alt: gaussianx 2110.03227 SM Fig. S7
-      result: |-
-        [Fig. S7][figs7] gives measurements. The [instantaneous ground states](https://github.com/LionSR/gaussianx/blob/main/benchmarks/rabi_hubbard/adiabatic_quench_s7.csv) retrace the same path by construction. The shaded band uses trap frequency shifts of $\pm300\,\mathrm{Hz}$. For two ions at the nominal trap frequency the [unitary Fock calculation](https://github.com/LionSR/gaussianx/blob/main/benchmarks/rabi_hubbard/adiabatic_quench_n2_fock.csv) gives $\langle\overline{\sigma_z}\rangle=-0.525$ at the reversal, $-0.454$ at $1.1\,\mathrm{ms}$ and $-0.99996$ at $2\,\mathrm{ms}$. The mode cutoffs are $(48,8)$ and the largest recorded boundary probability is $6.85\times10^{-11}$. With a $-300\,\mathrm{Hz}$ shift the largest boundary probability is $1.02\times10^{-5}$. No experimental point enters a score here.
-
+      task:
+        id: mei-figs7
+        evidence: visual
+        needs: data
+        target: {ions: "2, 6, 10, 16", ramp_duration_ms: 2}
+        observables: [mean longitudinal magnetization, return magnetization]
+        observation: |-
+          The published panels show measurements alone. On reversing the ramp the magnetization does not retrace its outward path. The asymmetry is especially clear for 16 ions.
+        compare: Compare the forward and reverse magnetizations at the same coupling and the final return to the polarized state, retaining the measured uncertainties.
+        resources:
+          Instantaneous ground states: rabi_hubbard/adiabatic_quench_s7.csv
+          Two-ion ramps: rabi_hubbard/adiabatic_quench_n2_fock.csv
+        theories:
+          ramp:
+            implementation: ramp
+            image: mei_2022_rabi_hubbard/repro_2110_figS7.webp
+            alt: Symmetric instantaneous ground-state magnetizations for four chain lengths and a two-ion unitary ramp with its maximum after the reversal.
+            coverage: theory
+            result: |-
+              The instantaneous ground states retrace the same path by construction. The two-ion unitary prediction peaks after the reversal and returns to $-0.99996$ at $2\,\mathrm{ms}$.
+            settings: |-
+              The exponential ramp reverses at $1\,\mathrm{ms}$. The peak values of $g/2\pi$ are $5.40$, $5.20$, $5.18$ and $5.06\,\mathrm{kHz}$ in order of increasing chain length. The shaded regions use trap shifts of $\pm300\,\mathrm{Hz}$. The dashed two-ion trajectory uses the nominal frequency.
+            limits: |-
+              These are predictions. The vertical scales are enlarged to show the ground-state variation, particularly in (d). The calculation omits decoherence and treats finite ramp speed only for two ions.
+            details:
+              - title: Unitary two-ion evolution
+                body: |-
+                  The nominal mean magnetization is $-0.525$ at the reversal and $-0.454$ at $1.1\,\mathrm{ms}$. The maximum recorded boundary probability is $6.85\times10^{-11}$ at the nominal frequency and $1.02\times10^{-5}$ for a $-300\,\mathrm{Hz}$ shift.
 
   - section: Phonon cutoff and spin dynamics
     id: rabi-phonons
@@ -380,17 +645,36 @@ content:
         source: arXiv:2110.03227 SM Fig. S8
         ref: figs8
         image: mei_2022_rabi_hubbard/orig_2110_figS8.webp
-        alt: Published 2110.03227 SM Fig. S8
+        alt: Computed edge and central magnetizations for four ions at three local phonon cutoffs.
         caption: |-
-          Spin dynamics by integrating the Schrödinger equation for $N = 4$ ions with a local phonon cutoff of $n_{\mathrm{cut}} = 6$ (blue), $n_{\mathrm{cut}} = 8$ (red) and $n_{\mathrm{cut}} = 10$ (black). (a) The ion on the edge. (b) The ion in the center.
-      calculation:
-        implementation: cutoff
-        label: Exact Fock $n_{\mathrm{cut}} = 6, 8, 10$ vs. collective
-        image: mei_2022_rabi_hubbard/repro_2110_figS8.webp
-        alt: gaussianx 2110.03227 SM Fig. S8
-      result: |-
-        The [four-ion trajectories](https://github.com/LionSR/gaussianx/blob/main/benchmarks/rabi_hubbard/exact_dynamics_n4_cutoff_s8.csv) differ visibly from [Fig. S8][figs8]. At $220\,\mu\mathrm{s}$ the edge magnetization is negative in the published plot. We obtain $+0.106$ at local cutoff ten. At $200\,\mu\mathrm{s}$ the central magnetization is $+0.117$, $+0.181$ and $+0.258$ at local cutoffs six, eight and ten. The collective-mode truncation labelled “Conv.” in the plot $(5,28,7,5)$ gives $+0.320$. The calculations have not established convergence in either basis.
-
+          Spin dynamics by integrating the Schrodinger equation for $N = 4$ ions with a local phonon cutoff of $n_{\mathrm{cut}} = 6$ (blue), $n_{\mathrm{cut}} = 8$ (red) and $n_{\mathrm{cut}} = 10$ (black). (a) The ion on the edge. (b) The ion in the center.
+      task:
+        id: mei-figs8
+        evidence: visual
+        needs: source
+        target: {ions: 4, local_cutoffs: "6, 8, 10", duration_us: 500}
+        observables: [edge magnetization, central magnetization]
+        observation: |-
+          The published Schrödinger evolution depends visibly on the local phonon cutoff. Near $220\,\mu\mathrm{s}$ the edge magnetization is negative for all three cutoffs.
+        compare: Check the published four-ion detunings and the edge magnetization at 220 μs for all three cutoffs. Test convergence separately in each basis.
+        resources:
+          Four-ion trajectories: rabi_hubbard/exact_dynamics_n4_cutoff_s8.csv
+        theories:
+          cutoff:
+            implementation: cutoff
+            image: mei_2022_rabi_hubbard/repro_2110_figS8.webp
+            alt: Local and collective Fock calculations for the edge and central ions. The edge magnetization stays positive near 220 microseconds.
+            coverage: compared
+            result: |-
+              At $220\,\mu\mathrm{s}$ the calculated edge magnetization is positive, reaching $+0.106$ at local cutoff 10. The difference in sign from the published curve remains unexplained.
+            settings: |-
+              The blue, red and black curves use the published local cutoffs. The dashed curve uses collective modes reconstructed from the spacings and detunings in [Sec. VI.A][secvia].
+            limits: |-
+              Neither basis has established convergence. The reconstructed lowest detuning is $-29.30\,\mathrm{kHz}$ against the reported $-29.4\,\mathrm{kHz}$. Its contribution to the discrepancy is unresolved.
+            details:
+              - title: Central ion
+                body: |-
+                  At $200\,\mu\mathrm{s}$ the central magnetization is $+0.117$, $+0.181$ and $+0.258$ at local cutoffs 6, 8 and 10. The collective basis gives $+0.320$.
 
   - section: Occupations of the four collective modes · Fig. S9
     id: rabi-occupations
@@ -402,20 +686,45 @@ content:
         source: arXiv:2110.03227 SM Fig. S9
         ref: figs9
         image: mei_2022_rabi_hubbard/orig_2110_figS9.webp
-        alt: Published 2110.03227 SM Fig. S9
+        alt: Calculated occupations of four collective modes, with the largest peaks in the orange curve.
         caption: |-
-          Evolution of phonon numbers in each collective phonon mode by integrating the Schrödinger equation for $N = 4$ ions with a local phonon cutoff of $n_{\mathrm{cut}} = 14$. The blue, orange, green and red curves are for the collective modes in ascending order in their frequencies.
-      calculation:
-        implementation: collective
-        label: Exact Fock & zero-cutoff TD-NGSMPS
-        image: mei_2022_rabi_hubbard/repro_2110_figS9.webp
-        alt: gaussianx 2110.03227 SM Fig. S9
-      result: |-
-        Mode 1 dominates at $g/2\pi=6\,\mathrm{kHz}$. At $100$ and $300\,\mu\mathrm{s}$ its mean occupations are $5.85$ and $8.04$ in the collective Fock calculation, compared with $5.95$ and $8.27$ in TD-NGSMPS.
-      details:
-        - title: Mode frequencies and occupations
-          body: |-
-            The detunings $\delta_k/2\pi$ in ascending order are $(-29.3,-5.1,15.2,29.3)\,\mathrm{kHz}$. For mode 1, $\delta_1/2\pi=-5.06\,\mathrm{kHz}$ gives a period $2\pi/|\delta_1|\simeq198\,\mu\mathrm{s}$. The published peaks at $n_{\mathrm{cut}}=14$ read approximately 5.9 and 7.8, with a line width corresponding to about 0.1 phonon. For mode 2 the maximum occupations are $0.704$ (Fock) and $0.765$ (TD-NGSMPS). Modes 0 and 3 stay below $0.19$ in both calculations.
+          Evolution of phonon numbers in each collective phonon mode by integrating the Schrodinger equation for $N = 4$ ions with a local phonon cutoff of $n_{\mathrm{cut}} = 14$. The blue, orange, green and red curves are for the collective modes in ascending order in their frequencies.
+      task:
+        id: mei-figs9
+        evidence: visual
+        needs: compute
+        target: {ions: 4, local_cutoff: 14, duration_us: 400}
+        observables: [collective phonon occupations, peak times]
+        observation: |-
+          In the published calculation the second-lowest mode dominates. Its two peaks near $100$ and $300\,\mu\mathrm{s}$ reach about $5.9$ and $7.8$ phonons, with a reading uncertainty of about $0.1$ from the line width.
+        compare: Check both peaks and the three weaker modes against the published evolution with local cutoff 14. Vary the local and collective truncations independently.
+        resources:
+          Collective Fock: rabi_hubbard/exact_dynamics_n4.csv
+          TD-NGSMPS: rabi_hubbard/td_ngsmps_n4.csv
+          Local cutoffs: rabi_hubbard/exact_dynamics_n4_cutoff_s8.csv
+        theories:
+          quench:
+            implementation: collective
+            image: mei_2022_rabi_hubbard/repro_2110_figS9.webp
+            alt: The second-lowest mode has two large maxima. Both the collective Fock and TD-NGSMPS calculations put its second maximum above eight phonons.
+            coverage: compared
+            result: |-
+              At $100$ and $300\,\mu\mathrm{s}$ the dominant mode has $5.85$ and $8.04$ phonons in the collective Fock calculation and $5.95$ and $8.27$ in TD-NGSMPS. Both second values exceed the published peak.
+            settings: |-
+              At $g/2\pi=6\,\mathrm{kHz}$ order the modes from $k=0$ to $3$ by increasing frequency. The detunings $\delta_k/2\pi$ are $(-29.3,-5.1,15.2,29.3)\,\mathrm{kHz}$. For mode 1, $\delta_1/2\pi=-5.06\,\mathrm{kHz}$ gives a period of about $198\,\mu\mathrm{s}$.
+            limits: |-
+              Neither calculation uses the paper’s local cutoff of 14. Mode 2 reaches $0.704$ phonons in the Fock calculation and $0.765$ in TD-NGSMPS. Modes 0 and 3 stay below $0.19$ in both.
+          local:
+            implementation: local-modes
+            image: mei_2022_rabi_hubbard/repro_2110_figS9_local.webp
+            alt: Collective mode occupations at three local cutoffs. The second peak of the orange mode grows strongly as the cutoff increases.
+            coverage: partial
+            result: |-
+              At $300\,\mu\mathrm{s}$ the occupation of mode 1 increases from $2.73$ to $3.48$ to $6.41$ as the local cutoff rises from 6 to 8 to 10. The second peak remains sensitive to this truncation.
+            settings: |-
+              Use the calibrated chain at $g/2\pi=6\,\mathrm{kHz}$ and order the four modes by increasing frequency. Dotted, dashed and solid lines give the three cutoffs.
+            limits: |-
+              The saved trajectories stop at local cutoff 10. No value at the paper’s cutoff of 14 is available.
 
   - section: Breakdown of the Holstein–Primakoff approximation · Fig. S10
     id: rabi-hp
@@ -427,20 +736,38 @@ content:
         source: arXiv:2110.03227 SM Fig. S10
         ref: figs10
         image: mei_2022_rabi_hubbard/orig_2110_figS10.webp
-        alt: Published 2110.03227 SM Fig. S10
+        alt: Published spin dynamics and the Holstein–Primakoff approximation at weak and strong coupling.
         caption: |-
-          Spin dynamics for the edge (blue) and the central (red) ions at $N = 4$. Solid curves are exact solutions by integrating the Schrödinger equation, while the dashed curves are from the HP approximation. (a) Weak spin–phonon coupling $g = 2\pi \times 1\,\mathrm{kHz}$ (red curves in Fig. 2(d) and 2(e) *[see Fig. 3(d) and 3(e)]* of the main text). (b) Strong spin–phonon coupling $g = 2\pi \times 6\,\mathrm{kHz}$ (blue curves in Fig. 2(d) and 2(e) *[see Fig. 3(d) and 3(e)]* of the main text).
-      calculation:
-        implementation: linearized
-        label: HP, Exact Fock & TD-NGSMPS
-        image: mei_2022_rabi_hubbard/repro_2110_figS10.webp
-        alt: gaussianx 2110.03227 SM Fig. S10
-      result: |-
-        At $g/2\pi=1\,\mathrm{kHz}$ the linear spin approximation follows the oscillations over $400\,\mu\mathrm{s}$. At $6\,\mathrm{kHz}$ it predicts an edge magnetization below $-1$ by $30\,\mu\mathrm{s}$. Both calculations that keep the spin degrees of freedom give values within the physical range.
-      details:
-        - title: Linear stability
-          body: |-
-            On four ions the largest real part of an eigenvalue of the $4N\times4N$ generator is below $10^{-12}\,\mathrm{ms}^{-1}$ at weak coupling. The root mean square differences between TD-NGSMPS and collective Fock evolution are $2.22\times10^{-4}$ at the edge and $1.29\times10^{-4}$ at the centre, over 201 times. At strong coupling the largest real part rises to $31.34\,\mathrm{ms}^{-1}$. A separate calculation on 16 ions gives $31.04\,\mathrm{ms}^{-1}$.
+          Spin dynamics for the edge (blue) and the central (red) ions at $N = 4$. Solid curves are exact solutions by integrating the Schrodinger equation, while the dashed curves are from the HP approximation. (a) Weak spin–phonon coupling $g = 2\pi \times 1\,\mathrm{kHz}$ (red curves in Fig. 2(d) and 2(e) of the main text). (b) Strong spin–phonon coupling $g = 2\pi \times 6\,\mathrm{kHz}$ (blue curves in Fig. 2(d) and 2(e) of the main text).
+      task:
+        id: mei-figs10
+        evidence: visual
+        needs: data
+        target: {ions: 4, couplings_khz: "1, 6"}
+        observables: [edge magnetization, central magnetization, linear growth rate]
+        observation: |-
+          The paper compares two theoretical calculations. At weak coupling the linearized spins follow the oscillations. At strong coupling they quickly depart from the Schrödinger solution.
+        compare: Check the edge and central traces against the published curves. Compare the first violation of the spin bound with the stability of the linear evolution.
+        resources:
+          Linearized spins: rabi_hubbard/hp_dynamics_n4_n16.csv
+          Collective Fock: rabi_hubbard/exact_dynamics_n4.csv
+          TD-NGSMPS: rabi_hubbard/td_ngsmps_n4.csv
+        theories:
+          linearized:
+            implementation: linearized
+            image: mei_2022_rabi_hubbard/repro_2110_figS10.webp
+            alt: At weak coupling the three calculations oscillate near unit polarization. At strong coupling the linearized edge spin falls below minus one.
+            coverage: compared
+            result: |-
+              At $1\,\mathrm{kHz}$ the linearized spins follow the oscillations over $400\,\mu\mathrm{s}$. At $6\,\mathrm{kHz}$ the edge magnetization falls below $-1$ by $30\,\mu\mathrm{s}$. Both calculations retaining the spins stay in the physical range.
+            settings: |-
+              As in the paper, panel (a) spans $400\,\mu\mathrm{s}$ and (b) spans $100\,\mu\mathrm{s}$. Panel (b) shows only the first $34\,\mu\mathrm{s}$ of the unstable linearized evolution. The full trajectories are available in the saved data.
+            limits: |-
+              The Holstein–Primakoff approximation assumes small departures from the polarized state. At strong coupling the linear instability invalidates this assumption.
+            details:
+              - title: Linear stability
+                body: |-
+                  The largest real part of an eigenvalue of the $4N\times4N$ generator is below $10^{-12}\,\mathrm{ms}^{-1}$ at weak coupling. Over 201 times the root mean square differences between TD-NGSMPS and collective Fock evolution are $2.22\times10^{-4}$ at the edge and $1.29\times10^{-4}$ at the centre. At strong coupling the largest real part rises to $31.34\,\mathrm{ms}^{-1}$. A separate calculation on 16 ions gives $31.04\,\mathrm{ms}^{-1}$.
 
 comparison:
   order: 160
@@ -459,11 +786,11 @@ comparison:
         Fig. S5 covers the published chain lengths, keeping the lower of the Z2-symmetric and
         projected frames at every point. From 16 ions on, the crossings of consecutive sizes lie
         between 1.03 and 1.04 times the mean-field coupling, consistent with about 1.03 in the
-        paper; the grid does not resolve them further, the symmetric frame alone shows them still
-        drifting with size, and the shorter pairs are not monotone. Above the transition our scaled
-        correlations exceed the published ones. [Fig.
-        S7](rabi_hubbard/fig_s7_adiabatic_quench.pdf) adds instantaneous ground states and an exact
-        two-ion ramp; the measured quenches are not available as data, so nothing is compared.
+        paper. The grid does not resolve them further. In the symmetric frame the crossings still
+        drift with size. For shorter chains they vary nonmonotonically. At 1.6 times the mean-field
+        coupling both scaled correlations for 30 ions exceed the published ones. [Fig.
+        S7](rabi_hubbard/fig_s7_adiabatic_quench.pdf) adds instantaneous ground states and a unitary
+        two-ion ramp. The measured traces were unavailable as a numerical table.
     - target: "3, S8–S10"
       calculation: >-
         [Spin dynamics](rabi_hubbard/fig_main3_dynamics.pdf) on 2, 4 and 16 ions. Check the [phonon
@@ -473,10 +800,3 @@ comparison:
       limits: >-
         The 16-ion curves are predictions for experimental panels 3(h–i). At strong coupling, the
         energy drifts by 3.25% over 400 μs. Convergence in the bond dimension is unresolved.
-
-audit:
-  date: 2026-12-20
-  by: GPT-6 (Codex, independent reviewer)
-  verdict: findings
-  report: https://github.com/LionSR/gaussianx/pull/342
-  digest: sha256:5a90cf7fd3646a13

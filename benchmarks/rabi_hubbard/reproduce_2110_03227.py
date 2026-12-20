@@ -30,7 +30,7 @@ SM Figs. S2, S5–S10) with strict 1-to-1 published-vs-reproduced layout:
   adiabatic forward-and-reverse slow quench ($\langle\overline{\sigma_z}\rangle$
   instantaneous GS + exact $N=2$ Fock ramp), and `Fig. 3(f)` + `SM Fig. S8`
   exact local-basis $N=4$ bipartite entropy $S(t)$ and cutoff convergence
-  ($n_{\mathrm{cut}} = 6, 8, 10$ plus converged collective reference over
+  ($n_{\mathrm{cut}} = 6, 8, 10$ plus a collective-mode truncation over
   $t \in [0, 500]\,\mu\mathrm{s}$).
 - `plot`: Render all 9 dedicated 1-to-1 publication PDFs in
   `benchmarks/rabi_hubbard/` and 240-DPI WebPs in
@@ -334,6 +334,8 @@ def _run_exact_qpt(task: ExactQPTCheckTask) -> dict[str, Any]:
                 "E_ngsmps_sb": float(st_ng.energy),
                 "E_ngsmps_even": float(obs_ev.energy),
                 "rel_err_E": float(abs(obs_ev.energy - ex.energy) / abs(ex.energy)),
+                # The archive records the raw pair moment. Only the even
+                # variational state is guaranteed to have vanishing one-point means.
                 "C_center_fock": float(
                     abs(ex.corr_xx[mid_l, mid_r] + ex.sigma_x[mid_l] * ex.sigma_x[mid_r])
                 ),
@@ -810,7 +812,7 @@ def _build_mode_calibration_s2() -> list[dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
-# Strict 1-to-1 Publication Figure Rendering (9 PDFs + 9 240-DPI WebPs)
+# Published figures and supplementary comparisons from the saved trajectories
 # ---------------------------------------------------------------------------
 
 
@@ -849,8 +851,240 @@ def _save_pdf_and_webp(fig: Any, pdf_name: str, webp_name: str) -> None:
     print(f"  saved {pdf_name} + {webp_path.relative_to(REPO_ROOT)}", flush=True)
 
 
+def _save_alternative(fig: Any, name: str) -> None:
+    """Save an alternative view at the same resolution as the main comparison."""
+    plotting.savefig(fig, webp=ASSETS_DIR / name, dpi=240, max_width=1500, close=True)
+
+
+def _plot_quench(
+    view: Literal["both", "fock", "td"],
+    ex2_rows: list[dict[str, Any]],
+    ex4_rows: list[dict[str, Any]],
+    ex4_cut_rows: list[dict[str, Any]],
+    td2_rows: list[dict[str, Any]],
+    td4_rows: list[dict[str, Any]],
+    td16_rows: list[dict[str, Any]],
+) -> None:
+    """Keep the axes and the observables of Fig. 3 fixed across the three views."""
+    import matplotlib.pyplot as plt
+
+    def trace(ax, rows, key, color, ls="-", label=None, *, lw=1.35):
+        ax.plot([r["t_us"] for r in rows], [r[key] for r in rows], ls, color=color, lw=lw, label=label)
+
+    def unavailable(ax, explanation):
+        ax.text(
+            0.5, 0.5, explanation, transform=ax.transAxes, ha="center", va="center",
+            fontsize=9, linespacing=1.5, color=plotting.GRAY,
+        )
+
+    red, blue = "#C0392B", "#1F4E9E"
+    with plotting.style():
+        fig, axes = plt.subplots(3, 3, figsize=(11.2, 8.2))
+        (a, b, c), (d, e, f), (g, h, i) = axes
+        for ax, title in (
+            (a, r"(a) $N=2$ spin dynamics"),
+            (b, r"(b) $N=2$ entanglement entropy $S(t)$"),
+            (c, r"(c) $N=2$ local phonon number"),
+            (d, r"(d) $N=4$ edge spin ($i=1$)"),
+            (e, r"(e) $N=4$ central spin ($i=2$)"),
+            (f, r"(f) $N=4$ entanglement entropy $S(t)$"),
+            (g, r"(g) $N=4$ local phonon number"),
+            (h, r"(h) $N=16$ edge spin ($i=1$)"),
+            (i, r"(i) $N=16$ central spin ($i=8$)"),
+        ):
+            ax.set_title(title, fontsize=8.8)
+            ax.set_xlim(0, 400)
+            ax.set_xlabel(r"$t\;(\mu\mathrm{s})$")
+        for ax in (a, d, e, h, i):
+            ax.set_ylim(-1.05, 1.08)
+            ax.set_ylabel(r"$\langle\sigma_z\rangle$")
+        for ax, ymax in ((b, 1.72), (f, 5.85)):
+            ax.set_ylim(0, ymax)
+            ax.set_ylabel(r"$S$ [bits]")
+        for ax, ymax in ((c, 0.255), (g, 2.55)):
+            ax.set_ylim(0, ymax)
+            ax.set_ylabel(r"$\langle a_i^\dagger a_i\rangle$")
+
+        _draw_ion_chain_badge(a, 2, (0,), x0=0.06, x1=0.17, y=0.14, ms=6.2)
+        _draw_ion_chain_badge(d, 4, (0,), x0=0.05, x1=0.25, y=0.14, ms=5.2)
+        _draw_ion_chain_badge(e, 4, (1,), x0=0.24, x1=0.48, y=0.14, ms=5.5)
+
+        for method, two, four in (("Fock", ex2_rows, ex4_rows), ("TD-NGSMPS", td2_rows, td4_rows)):
+            if (method == "Fock" and view == "td") or (method == "TD-NGSMPS" and view == "fock"):
+                continue
+            ls = "--" if method == "TD-NGSMPS" and view == "both" else "-"
+            for freq, color in ((2, red), (7, blue)):
+                rows = [r for r in two if r["g_khz"] == freq]
+                trace(a, rows, "sz_edge", color, ls, f"{method} {freq} kHz")
+                trace(c, rows, "n_loc_edge", color, ls)
+                if method == "Fock":
+                    trace(b, rows, "S_bits", color)
+            for freq, color in ((1, red), (6, blue)):
+                rows = [r for r in four if r["g_khz"] == freq]
+                trace(d, rows, "sz_edge", color, ls, f"{method} {freq} kHz")
+                trace(e, rows, "sz_mid", color, ls)
+                if view == "both" and method == "TD-NGSMPS":
+                    if freq == 6:
+                        trace(g, rows, "n_loc_mid", plotting.TEAL, "-.", "TD-NGSMPS center", lw=1.1)
+                    continue
+                trace(g, rows, "n_loc_mid", color, "-", f"{freq} kHz center")
+                trace(g, rows, "n_loc_edge", color, "--", f"{freq} kHz edge", lw=1.15)
+
+        for ax in (a, d):
+            ax.legend(loc="lower right", fontsize=6.1, ncol=2, columnspacing=0.5, handlelength=1.25)
+        if view == "td":
+            # The spin MPS entropy omits the phonons on both sides of the cut.
+            for ax in (b, f):
+                unavailable(ax, "Spin–phonon entropy unavailable\nOnly the spin MPS entropy was saved")
+        else:
+            b.axhline(1, color=plotting.GRAY, ls=":", lw=0.85)
+            f.axhline(2, color=plotting.GRAY, ls=":", lw=0.85)
+            for freq, cutoff, color, ls in ((1, 6, red, "-"), (6, 8, blue, "-"), (6, 6, blue, ":")):
+                rows = [
+                    r for r in ex4_cut_rows
+                    if r["g_khz"] == freq and r["n_cut"] == cutoff and r["t_us"] <= 400
+                ]
+                trace(f, rows, "S_bits", color, ls, rf"{freq} kHz ($n_{{\mathrm{{cut}}}}={cutoff}$)")
+                if cutoff == 8:
+                    trace(g, rows, "n_loc_mid", plotting.INK, ":", r"Local $n_{\mathrm{cut}}=8$ center", lw=1.15)
+            f.legend(loc="center right", bbox_to_anchor=(1, 0.50), fontsize=6.7)
+        g.legend(loc="upper left", fontsize=6.0, ncol=2, columnspacing=0.5, handlelength=1.35)
+
+        if view == "fock":
+            for ax in (h, i):
+                unavailable(ax, "No Fock calculation for 16 ions")
+        else:
+            for freq, color in ((1, red), (6, blue)):
+                rows = [r for r in td16_rows if r["g_khz"] == freq]
+                trace(h, rows, "sz_edge", color, "-", f"TD-NGSMPS {freq} kHz")
+                trace(i, rows, "sz_mid", color)
+            for ax, ion in ((h, 0), (i, 7)):
+                _draw_ion_chain_badge(ax, 16, (ion,), x0=0.06, x1=0.92, y=0.14, ms=3.5)
+                ax.text(0.06, 0.23, "Prediction", transform=ax.transAxes, fontsize=7.6, color=plotting.GRAY)
+            h.legend(loc="center left", bbox_to_anchor=(0.03, 0.41), fontsize=6.8)
+
+        if view == "both":
+            _save_pdf_and_webp(fig, "fig_main3_dynamics.pdf", "repro_2110_fig3.webp")
+        else:
+            _save_alternative(fig, f"repro_2110_fig3_{view}.webp")
+
+
+def _plot_uniform_scaling(unif_rows: list[dict[str, Any]], *, symmetric_only: bool) -> None:
+    """Isolate in Fig. S5 the effect of allowing the projected variational state."""
+    import matplotlib.pyplot as plt
+
+    with plotting.style():
+        fig, axes = plt.subplots(2, 3, figsize=(11.2, 6.2))
+        ax_a, ax_b, ax_c, ax_d, ax_e, ax_leg = axes.ravel()
+        sizes_u = sorted({int(r["n_sites"]) for r in unif_rows if r["branch"] == "z2_sym"})
+        # Match published FigS_DMRG colors where sizes coincide
+        palette_s5 = {
+            2: "#1C1C1C",
+            4: "#7F8C8D",
+            6: "#1F4E9E",
+            8: "#F39C12",
+            10: "#8E44AD",
+            12: "#2E8B57",
+            16: "#E74C3C",
+            20: "#17A2B8",
+            24: "#8B0000",
+            30: "#A0522D",
+        }
+        summary = json.loads((BENCH_DIR / "qpt_uniform_summary.json").read_text())
+        gc_half, gc_center = summary["crossing_half"], summary["crossing_center"]
+        # Fix both guides and the collapse origin when changing the variational state.
+        if symmetric_only:
+            unif_rows = [r for r in unif_rows if r["branch"] == "z2_sym"]
+            variant = r"($\mathbb{Z}_2$-symmetric NGSMPS only, $\chi=24$)"
+        else:
+            unif_rows = _lowest(unif_rows)
+            variant = r"(lower of $\mathbb{Z}_2$-sym. and projected NGSMPS, $\chi=24$)"
+        handles_s5 = []
+        labels_s5 = []
+        for N_u in sizes_u:
+            col = palette_s5.get(N_u, plotting.BLUE)
+            sub = sorted(
+                [r for r in unif_rows if int(r["n_sites"]) == N_u],
+                key=lambda r: r["g_over_gc"],
+            )
+            xs = [r["g_over_gc"] for r in sub]
+            yh = [r["C_half_scaled"] for r in sub]
+            yc = [r["C_center_scaled"] for r in sub]
+
+            (line_h,) = ax_a.plot(xs, yh, "o-", color=col, ms=2.6, lw=1.15, label=rf"$N={N_u}$")
+            handles_s5.append(line_h)
+            labels_s5.append(rf"$N={N_u}$")
+            ax_d.plot(xs, yc, "o-", color=col, ms=2.6, lw=1.15)
+
+            sub_z = [r for r in sub if 0.995 <= r["g_over_gc"] <= 1.065]
+            ax_b.semilogy([r["g_over_gc"] for r in sub_z], [max(r["C_half_scaled"], 1e-6) for r in sub_z], "o-", color=col, ms=2.8, lw=1.2)
+            ax_e.semilogy([r["g_over_gc"] for r in sub_z], [max(r["C_center_scaled"], 1e-6) for r in sub_z], "o-", color=col, ms=2.8, lw=1.2)
+
+            x_col = [N_u * (r["g_over_gc"] - gc_half) for r in sub]
+            ax_c.semilogy(x_col, [max(r["C_half_scaled"], 1e-7) for r in sub], "o-", color=col, ms=2.5, lw=1.1)
+
+        ax_a.set_xlim(0.18, 1.62)
+        ax_a.set_ylim(-0.04, 2.0)
+        ax_a.set_xlabel(r"$g / g_c^{\mathrm{mf}}$")
+        ax_a.set_ylabel(r"$|C_{N/4,\,3N/4}|\,N^{2\beta/\nu}$")
+        ax_a.set_title(r"(a) Half-chain correlation", fontsize=8.6)
+
+        ax_b.axvline(gc_half, color=plotting.INK, ls="--", lw=0.85, alpha=0.75)
+        ax_b.set_xlim(0.998, 1.062)
+        ax_b.set_ylim(0.005, 0.28)
+        ax_b.set_xlabel(r"$g / g_c^{\mathrm{mf}}$")
+        ax_b.set_ylabel(r"$|C_{N/4,\,3N/4}|\,N^{2\beta/\nu}$")
+        if symmetric_only:
+            ax_b.set_title(rf"(b) Fixed guide at $g / g_c^{{\mathrm{{mf}}}} = {gc_half:.4f}$", fontsize=8.6)
+        else:
+            ax_b.set_title(rf"(b) Semi-log crossing ($g_c \approx {gc_half:.3f}\,g_c^{{\mathrm{{mf}}}}$)", fontsize=8.6)
+
+        ax_c.axvline(0.0, color=plotting.INK, ls="--", lw=0.8, alpha=0.7)
+        ax_c.set_xlim(-26.0, 18.0)
+        ax_c.set_ylim(1e-7, 3.0)
+        ax_c.set_xlabel(r"$N^{1/\nu}(g - g_c) / g_c^{\mathrm{mf}}$")
+        ax_c.set_ylabel(r"$|C_{N/4,\,3N/4}|\,N^{2\beta/\nu}$")
+        ax_c.set_title(r"(c) Scaling collapse ($\beta=1/8,\;\nu=1$)", fontsize=8.6)
+
+        ax_d.set_xlim(0.18, 1.62)
+        ax_d.set_ylim(-0.04, 2.2)
+        ax_d.set_xlabel(r"$g / g_c^{\mathrm{mf}}$")
+        ax_d.set_ylabel(r"$|C_{\mathrm{center}}|\,N^{2\beta/\nu}$")
+        ax_d.set_title(r"(d) Central NN correlation", fontsize=8.6)
+
+        ax_e.axvline(gc_center, color=plotting.INK, ls="--", lw=0.85, alpha=0.75)
+        ax_e.set_xlim(0.998, 1.062)
+        ax_e.set_ylim(0.04, 0.55)
+        ax_e.set_xlabel(r"$g / g_c^{\mathrm{mf}}$")
+        ax_e.set_ylabel(r"$|C_{\mathrm{center}}|\,N^{2\beta/\nu}$")
+        ax_e.set_title(r"(e) Semi-log central crossing", fontsize=8.6)
+
+        ax_leg.axis("off")
+        leg = ax_leg.legend(
+            handles_s5,
+            labels_s5,
+            loc="center",
+            ncol=3,
+            fontsize=8.2,
+            frameon=True,
+            fancybox=True,
+            edgecolor=plotting.INK,
+            facecolor="white",
+            title=r"Uniform chain size $N$" + "\n" + variant,
+            title_fontsize=8.4,
+            columnspacing=1.0,
+            handlelength=1.8,
+        )
+        leg.get_frame().set_linewidth(1.1)
+
+        if symmetric_only:
+            _save_alternative(fig, "repro_2110_figS5_symmetric.webp")
+        else:
+            _save_pdf_and_webp(fig, "fig_s5_dmrg_scaling.pdf", "repro_2110_figS5.webp")
+
+
 def plot_all_figures() -> None:
-    """Render all 9 dedicated 1-to-1 publication PDFs and 240-DPI gallery WebPs."""
+    """Render the nine figure comparisons and the individual methods from saved data."""
     import matplotlib.gridspec as gridspec
     import matplotlib.pyplot as plt
 
@@ -971,118 +1205,8 @@ def plot_all_figures() -> None:
     # ------------------------------------------------------------------
     # 2. Main Fig. 3 — 3x3 Real-time dynamics (a-c: N=2, d-g: N=4, h-i: N=16)
     # ------------------------------------------------------------------
-    with plotting.style():
-        fig, axes = plt.subplots(3, 3, figsize=(11.2, 8.2))
-        (a0, a1, a2), (b0, b1, b2), (c0, c1, c2) = axes
-
-        # Row 1: N = 2 (g = 2 kHz red, g = 7 kHz blue)
-        for g_val, col, lbl in (
-            (2.0, "#C0392B", r"$2\,\mathrm{kHz}$"),
-            (7.0, "#1F4E9E", r"$7\,\mathrm{kHz}$"),
-        ):
-            ex = [r for r in ex2_rows if abs(r["g_khz"] - g_val) < 0.05]
-            td = [r for r in td2_rows if abs(r["g_khz"] - g_val) < 0.05]
-            a0.plot([r["t_us"] for r in ex], [r["sz_edge"] for r in ex], "-", color=col, lw=1.35, label=f"Fock {lbl}")
-            a0.plot([r["t_us"] for r in td], [r["sz_edge"] for r in td], "--", color=col, lw=1.05, alpha=0.85, label=f"TD-NGSMPS {lbl}")
-            a1.plot([r["t_us"] for r in ex], [r["S_bits"] for r in ex], "-", color=col, lw=1.35, label=lbl)
-            a2.plot([r["t_us"] for r in ex], [r["n_loc_edge"] for r in ex], "-", color=col, lw=1.35, label=f"Fock {lbl}")
-            a2.plot([r["t_us"] for r in td], [r["n_loc_edge"] for r in td], "--", color=col, lw=1.05, alpha=0.85)
-        _draw_ion_chain_badge(a0, 2, (0,), x0=0.06, x1=0.17, y=0.14, ms=6.2)
-        a0.set_ylim(-1.05, 1.08)
-        a0.set_ylabel(r"$\langle\sigma_z\rangle$")
-        a0.set_title(r"(a) $N=2$ spin dynamics", fontsize=8.8)
-        a0.legend(loc="lower right", fontsize=5.9, ncol=2, columnspacing=0.45, handlelength=1.2, frameon=True, framealpha=0.88, edgecolor="none")
-        a1.axhline(1.0, color=plotting.GRAY, ls=":", lw=0.85)
-        a1.set_ylim(0.0, 1.72)
-        a1.set_ylabel(r"$S$ [bits]")
-        a1.set_title(r"(b) $N=2$ entanglement entropy $S(t)$", fontsize=8.8)
-        a1.legend(loc="upper right", ncol=2, fontsize=6.8, frameon=True, framealpha=0.85, edgecolor="none")
-        a2.set_ylim(0.0, 0.255)
-        a2.set_ylabel(r"$\langle a_i^\dagger a_i\rangle$")
-        a2.set_title(r"(c) $N=2$ local phonon number", fontsize=8.8)
-
-        # Row 2: N = 4 (g = 1 kHz red, g = 6 kHz blue) — (d) edge, (e) center, (f) EXACT S(t)!
-        for g_val, col, lbl in (
-            (1.0, "#C0392B", r"$1\,\mathrm{kHz}$"),
-            (6.0, "#1F4E9E", r"$6\,\mathrm{kHz}$"),
-        ):
-            ex_c = [r for r in ex4_rows if abs(r["g_khz"] - g_val) < 0.05 and r["mode_basis"] == "collective"]
-            td = [r for r in td4_rows if abs(r["g_khz"] - g_val) < 0.05]
-            b0.plot([r["t_us"] for r in ex_c], [r["sz_edge"] for r in ex_c], "-", color=col, lw=1.35, label=f"Fock {lbl}")
-            b0.plot([r["t_us"] for r in td], [r["sz_edge"] for r in td], "--", color=col, lw=1.05, alpha=0.85, label=f"TD-NGSMPS {lbl}")
-            b1.plot([r["t_us"] for r in ex_c], [r["sz_mid"] for r in ex_c], "-", color=col, lw=1.35, label=f"Fock {lbl}")
-            b1.plot([r["t_us"] for r in td], [r["sz_mid"] for r in td], "--", color=col, lw=1.05, alpha=0.85)
-        # Panel (f): Exact local-basis bipartite spin+phonon entropy S(t) for N=4!
-        s4_ent_1 = [
-            r for r in ex4_cut_rows
-            if abs(r["g_khz"] - 1.0) < 0.05 and r["mode_basis"] == "local" and r["t_us"] <= 400.5
-        ]
-        s4_ent_6_c8 = [
-            r for r in ex4_cut_rows
-            if abs(r["g_khz"] - 6.0) < 0.05 and int(r["n_cut"]) == 8 and r["t_us"] <= 400.5
-        ]
-        s4_ent_6_c6 = [
-            r for r in ex4_cut_rows
-            if abs(r["g_khz"] - 6.0) < 0.05 and int(r["n_cut"]) == 6 and r["t_us"] <= 400.5
-        ]
-        b2.plot([r["t_us"] for r in s4_ent_1], [r["S_bits"] for r in s4_ent_1], "-", color="#C0392B", lw=1.35, label=r"$1\,\mathrm{kHz}$ ($n_{\mathrm{cut}}=6$)")
-        b2.plot([r["t_us"] for r in s4_ent_6_c8], [r["S_bits"] for r in s4_ent_6_c8], "-", color="#1F4E9E", lw=1.40, label=r"$6\,\mathrm{kHz}$ ($n_{\mathrm{cut}}=8$)")
-        b2.plot([r["t_us"] for r in s4_ent_6_c6], [r["S_bits"] for r in s4_ent_6_c6], ":", color="#1F4E9E", lw=1.05, alpha=0.8, label=r"$6\,\mathrm{kHz}$ ($n_{\mathrm{cut}}=6$)")
-        b2.axhline(2.0, color=plotting.GRAY, ls=":", lw=0.85)
-        _draw_ion_chain_badge(b0, 4, (0,), x0=0.05, x1=0.25, y=0.14, ms=5.2)
-        _draw_ion_chain_badge(b1, 4, (1,), x0=0.24, x1=0.48, y=0.14, ms=5.5)
-        b0.set_ylim(-1.05, 1.08)
-        b0.set_ylabel(r"$\langle\sigma_z\rangle$")
-        b0.set_title(r"(d) $N=4$ edge spin ($i=1$)", fontsize=8.8)
-        b0.legend(loc="lower right", fontsize=5.8, ncol=2, columnspacing=0.4, handlelength=1.2, frameon=True, framealpha=0.88, edgecolor="none")
-        b1.set_ylim(-1.05, 1.08)
-        b1.set_ylabel(r"$\langle\sigma_z\rangle$")
-        b1.set_title(r"(e) $N=4$ central spin ($i=2$)", fontsize=8.8)
-        b2.set_ylim(0.0, 5.85)
-        b2.set_ylabel(r"$S$ [bits]")
-        b2.set_title(r"(f) $N=4$ entanglement entropy $S(t)$", fontsize=8.8)
-        b2.legend(loc="lower right", fontsize=6.4, frameon=True, framealpha=0.88, edgecolor="none")
-
-        # Row 3: (g) N=4 local phonons (solid=center, dashed=edge; converged vs n_cut=8!)
-        #        (h) N=16 edge spin TD-NGSMPS prediction
-        #        (i) N=16 central spin TD-NGSMPS prediction
-        ex4_1 = [r for r in ex4_rows if abs(r["g_khz"] - 1.0) < 0.05 and r["mode_basis"] == "collective"]
-        ex4_6 = [r for r in ex4_rows if abs(r["g_khz"] - 6.0) < 0.05 and r["mode_basis"] == "collective"]
-        td4_6 = [r for r in td4_rows if abs(r["g_khz"] - 6.0) < 0.05]
-        c0.plot([r["t_us"] for r in ex4_1], [r["n_loc_mid"] for r in ex4_1], "-", color="#C0392B", lw=1.2, label=r"$1\,\mathrm{kHz}$")
-        c0.plot([r["t_us"] for r in ex4_1], [r["n_loc_edge"] for r in ex4_1], "--", color="#C0392B", lw=1.0)
-        c0.plot([r["t_us"] for r in ex4_6], [r["n_loc_mid"] for r in ex4_6], "-", color="#1F4E9E", lw=1.4, label=r"$6\,\mathrm{kHz}$ conv. ctr")
-        c0.plot([r["t_us"] for r in ex4_6], [r["n_loc_edge"] for r in ex4_6], "--", color="#1F4E9E", lw=1.25, label=r"$6\,\mathrm{kHz}$ conv. edge")
-        c0.plot([r["t_us"] for r in td4_6], [r["n_loc_mid"] for r in td4_6], "-.", color=plotting.TEAL, lw=1.05, alpha=0.9, label=r"TD-NGSMPS ctr")
-        c0.plot([r["t_us"] for r in s4_ent_6_c8], [r["n_loc_mid"] for r in s4_ent_6_c8], ":", color=plotting.INK, lw=1.15, label=r"Local $n_{\mathrm{cut}}=8$")
-        c0.set_ylim(0.0, 2.55)
-        c0.set_ylabel(r"$\langle a_i^\dagger a_i\rangle$")
-        c0.set_title(r"(g) $N=4$ local phonon number", fontsize=8.8)
-        c0.legend(loc="upper left", fontsize=6.0, ncol=2, columnspacing=0.45, handlelength=1.25, frameon=True, framealpha=0.88, edgecolor="none")
-
-        for g_val, col, lbl in (
-            (1.0, "#C0392B", r"TD-NGSMPS $1\,\mathrm{kHz}$"),
-            (6.0, "#1F4E9E", r"TD-NGSMPS $6\,\mathrm{kHz}$"),
-        ):
-            td = [r for r in td16_rows if abs(r["g_khz"] - g_val) < 0.05]
-            c1.plot([r["t_us"] for r in td], [r["sz_edge"] for r in td], "-", color=col, lw=1.45, label=lbl)
-            c2.plot([r["t_us"] for r in td], [r["sz_mid"] for r in td], "-", color=col, lw=1.45, label=lbl)
-        _draw_ion_chain_badge(c1, 16, (0,), x0=0.06, x1=0.92, y=0.14, ms=3.5)
-        _draw_ion_chain_badge(c2, 16, (7,), x0=0.06, x1=0.92, y=0.14, ms=3.5)
-        c1.set_ylim(-1.05, 1.08)
-        c1.set_ylabel(r"$\langle\sigma_z\rangle$")
-        c1.set_title(r"(h) $N=16$ edge spin prediction ($i=1$)", fontsize=8.8)
-        c1.legend(loc="center left", bbox_to_anchor=(0.02, 0.36), fontsize=6.6, frameon=True, framealpha=0.88, edgecolor="none")
-        c2.set_ylim(-1.05, 1.08)
-        c2.set_ylabel(r"$\langle\sigma_z\rangle$")
-        c2.set_title(r"(i) $N=16$ central spin prediction ($i=8$)", fontsize=8.8)
-        c2.legend(loc="upper right", fontsize=6.6, frameon=True, framealpha=0.88, edgecolor="none")
-
-        for ax in axes.ravel():
-            ax.set_xlim(0.0, 400.0)
-            ax.set_xlabel(r"$t\;(\mu\mathrm{s})$")
-
-        _save_pdf_and_webp(fig, "fig_main3_dynamics.pdf", "repro_2110_fig3.webp")
+    for view in ("both", "fock", "td"):
+        _plot_quench(view, ex2_rows, ex4_rows, ex4_cut_rows, td2_rows, td4_rows, td16_rows)
 
     # ------------------------------------------------------------------
     # 3. SM Fig. S2 — Collective x-mode calibration (N=6)
@@ -1102,7 +1226,7 @@ def plot_all_figures() -> None:
         spec = np.zeros_like(f_grid)
         for fk in f2:
             spec += 1.0 / (1.0 + ((f_grid - fk) / gamma) ** 2)
-        ax_top.plot(f_grid, spec, "-", color=plotting.BLUE, lw=1.2, label=r"Eq. (S3) normal-mode spectrum (2nd-order RWA)")
+        ax_top.plot(f_grid, spec, "-", color=plotting.BLUE, lw=1.2, label=r"Schematic guide at computed Eq. (S3) mode frequencies")
         for idx, (fk2, fk1) in enumerate(zip(f2, f1, strict=True)):
             ax_top.axvline(
                 fk2,
@@ -1124,7 +1248,7 @@ def plot_all_figures() -> None:
         ax_top.set_xlim(2.340, 2.482)
         ax_top.set_ylim(0.0, 1.38)
         ax_top.set_xlabel(r"$f\;(\mathrm{MHz})$")
-        ax_top.set_ylabel(r"Normalized mode weight")
+        ax_top.set_ylabel(r"Schematic guide (arb.)")
         ax_top.set_title(
             r"(a) $N=6$ collective $x$-modes from $\Delta z = (5.910, 5.142, 4.983, 5.142, 5.910)\,\mu\mathrm{m}$",
             fontsize=8.8,
@@ -1140,7 +1264,7 @@ def plot_all_figures() -> None:
         ax_bl.set_xlim(2.3490, 2.3530)
         ax_bl.set_ylim(0.0, 0.86)
         ax_bl.set_xlabel(r"$f\;(\mathrm{MHz})$")
-        ax_bl.set_ylabel(r"Rabi lineshape (arb.)")
+        ax_bl.set_ylabel(r"Schematic guide (arb.)")
         ax_bl.set_title(r"(b) Lowest mode $k=0$ zoom ($\Delta_{\mathrm{RWA}} = -0.52\,\mathrm{kHz}$)", fontsize=8.2)
         ax_bl.legend(loc="upper right", fontsize=6.6, frameon=True, framealpha=0.92)
 
@@ -1163,7 +1287,7 @@ def plot_all_figures() -> None:
         ax_br.set_xlim(2.4700, 2.4750)
         ax_br.set_ylim(0.0, 0.72)
         ax_br.set_xlabel(r"$f\;(\mathrm{MHz})$")
-        ax_br.set_ylabel(r"Rabi lineshape (arb.)")
+        ax_br.set_ylabel(r"Schematic guide (arb.)")
         ax_br.set_title(r"(c) Highest mode $k=5$ zoom ($\Delta_{\mathrm{RWA}} = -0.64\,\mathrm{kHz}$)", fontsize=8.2)
         ax_br.legend(loc="upper right", fontsize=6.5, frameon=True, framealpha=0.92)
 
@@ -1172,102 +1296,8 @@ def plot_all_figures() -> None:
     # ------------------------------------------------------------------
     # 4. SM Fig. S5 — Uniform inverse-cube chain DMRG/NGSMPS scaling (2x3)
     # ------------------------------------------------------------------
-    with plotting.style():
-        fig, axes = plt.subplots(2, 3, figsize=(11.2, 6.2))
-        ax_a, ax_b, ax_c, ax_d, ax_e, ax_leg = axes.ravel()
-        sizes_u = sorted({int(r["n_sites"]) for r in unif_rows if r["branch"] == "z2_sym"})
-        # Match published FigS_DMRG colors where sizes coincide
-        palette_s5 = {
-            2: "#1C1C1C",
-            4: "#7F8C8D",
-            6: "#1F4E9E",
-            8: "#F39C12",
-            10: "#8E44AD",
-            12: "#2E8B57",
-            16: "#E74C3C",
-            20: "#17A2B8",
-            24: "#8B0000",
-            30: "#A0522D",
-        }
-        summary = json.loads((BENCH_DIR / "qpt_uniform_summary.json").read_text())
-        gc_half, gc_center = summary["crossing_half"], summary["crossing_center"]
-        unif_rows = _lowest(unif_rows)
-        handles_s5 = []
-        labels_s5 = []
-        for N_u in sizes_u:
-            col = palette_s5.get(N_u, plotting.BLUE)
-            sub = sorted(
-                [r for r in unif_rows if int(r["n_sites"]) == N_u],
-                key=lambda r: r["g_over_gc"],
-            )
-            xs = [r["g_over_gc"] for r in sub]
-            yh = [r["C_half_scaled"] for r in sub]
-            yc = [r["C_center_scaled"] for r in sub]
-
-            (line_h,) = ax_a.plot(xs, yh, "o-", color=col, ms=2.6, lw=1.15, label=rf"$N={N_u}$")
-            handles_s5.append(line_h)
-            labels_s5.append(rf"$N={N_u}$")
-            ax_d.plot(xs, yc, "o-", color=col, ms=2.6, lw=1.15)
-
-            sub_z = [r for r in sub if 0.995 <= r["g_over_gc"] <= 1.065]
-            ax_b.semilogy([r["g_over_gc"] for r in sub_z], [max(r["C_half_scaled"], 1e-6) for r in sub_z], "o-", color=col, ms=2.8, lw=1.2)
-            ax_e.semilogy([r["g_over_gc"] for r in sub_z], [max(r["C_center_scaled"], 1e-6) for r in sub_z], "o-", color=col, ms=2.8, lw=1.2)
-
-            x_col = [N_u * (r["g_over_gc"] - gc_half) for r in sub]
-            ax_c.semilogy(x_col, [max(r["C_half_scaled"], 1e-7) for r in sub], "o-", color=col, ms=2.5, lw=1.1)
-
-        ax_a.set_xlim(0.18, 1.62)
-        ax_a.set_ylim(-0.04, 2.0)
-        ax_a.set_xlabel(r"$g / g_c^{\mathrm{mf}}$")
-        ax_a.set_ylabel(r"$|C_{N/4,\,3N/4}|\,N^{2\beta/\nu}$")
-        ax_a.set_title(r"(a) Half-chain correlation", fontsize=8.6)
-
-        ax_b.axvline(gc_half, color=plotting.INK, ls="--", lw=0.85, alpha=0.75)
-        ax_b.set_xlim(0.998, 1.062)
-        ax_b.set_ylim(0.005, 0.28)
-        ax_b.set_xlabel(r"$g / g_c^{\mathrm{mf}}$")
-        ax_b.set_ylabel(r"$|C_{N/4,\,3N/4}|\,N^{2\beta/\nu}$")
-        ax_b.set_title(rf"(b) Semi-log crossing ($g_c \approx {gc_half:.3f}\,g_c^{{\mathrm{{mf}}}}$)", fontsize=8.6)
-
-        ax_c.axvline(0.0, color=plotting.INK, ls="--", lw=0.8, alpha=0.7)
-        ax_c.set_xlim(-26.0, 18.0)
-        ax_c.set_ylim(1e-7, 3.0)
-        ax_c.set_xlabel(r"$N^{1/\nu}(g - g_c) / g_c^{\mathrm{mf}}$")
-        ax_c.set_ylabel(r"$|C_{N/4,\,3N/4}|\,N^{2\beta/\nu}$")
-        ax_c.set_title(r"(c) Scaling collapse ($\beta=1/8,\;\nu=1$)", fontsize=8.6)
-
-        ax_d.set_xlim(0.18, 1.62)
-        ax_d.set_ylim(-0.04, 2.2)
-        ax_d.set_xlabel(r"$g / g_c^{\mathrm{mf}}$")
-        ax_d.set_ylabel(r"$|C_{\mathrm{center}}|\,N^{2\beta/\nu}$")
-        ax_d.set_title(r"(d) Central NN correlation", fontsize=8.6)
-
-        ax_e.axvline(gc_center, color=plotting.INK, ls="--", lw=0.85, alpha=0.75)
-        ax_e.set_xlim(0.998, 1.062)
-        ax_e.set_ylim(0.04, 0.55)
-        ax_e.set_xlabel(r"$g / g_c^{\mathrm{mf}}$")
-        ax_e.set_ylabel(r"$|C_{\mathrm{center}}|\,N^{2\beta/\nu}$")
-        ax_e.set_title(r"(e) Semi-log central crossing", fontsize=8.6)
-
-        ax_leg.axis("off")
-        leg = ax_leg.legend(
-            handles_s5,
-            labels_s5,
-            loc="center",
-            ncol=3,
-            fontsize=8.2,
-            frameon=True,
-            fancybox=True,
-            edgecolor=plotting.INK,
-            facecolor="white",
-            title=r"Uniform chain size $N$" + "\n" + r"(lower of $\mathbb{Z}_2$-sym. and projected NGSMPS, $\chi=24$)",
-            title_fontsize=8.4,
-            columnspacing=1.0,
-            handlelength=1.8,
-        )
-        leg.get_frame().set_linewidth(1.1)
-
-        _save_pdf_and_webp(fig, "fig_s5_dmrg_scaling.pdf", "repro_2110_figS5.webp")
+    _plot_uniform_scaling(unif_rows, symmetric_only=False)
+    _plot_uniform_scaling(unif_rows, symmetric_only=True)
 
     # ------------------------------------------------------------------
     # 5. SM Fig. S6 — Individual Fig. 2(f) curves with ±300 Hz bands (3+2)
@@ -1406,7 +1436,7 @@ def plot_all_figures() -> None:
             ax.text(
                 0.03,
                 0.88,
-                rf"{tag} $N={N_s}$ ($g_{{\mathrm{{peak}}}}={gp:.2f}\,\mathrm{{kHz}}$)",
+                rf"{tag} $N={N_s}$ ($g_{{\mathrm{{peak}}}}/2\pi={gp:.2f}\,\mathrm{{kHz}}$)",
                 transform=ax.transAxes,
                 fontsize=8.2,
                 fontweight="bold",
@@ -1425,7 +1455,7 @@ def plot_all_figures() -> None:
             ("local", 6, "#1F4E9E", "-", 1.30, r"Local $n_{\mathrm{cut}}=6$ ($d_b=7$)"),
             ("local", 8, "#D62728", "-", 1.35, r"Local $n_{\mathrm{cut}}=8$ ($d_b=9$)"),
             ("local", 10, "#1C1C1C", "-", 1.40, r"Local $n_{\mathrm{cut}}=10$ ($d_b=11$)"),
-            ("collective", -1, plotting.TEAL, "--", 1.25, r"Conv. collective $(5,28,7,5)$"),
+            ("collective", -1, plotting.TEAL, "--", 1.25, r"Collective $(5,28,7,5)$"),
         ]
         for basis, ncut, col, ls, lw, lbl in cut_styles:
             sub = [
@@ -1479,6 +1509,29 @@ def plot_all_figures() -> None:
         ax.set_title(r"$N=4$ collective phonon occupations ($g/2\pi = 6\,\mathrm{kHz}$)", fontsize=9.2)
         ax.legend(loc="upper left", fontsize=7.2, frameon=True, framealpha=0.9)
         _save_pdf_and_webp(fig, "fig_s9_collective_modes.pdf", "repro_2110_figS9.webp")
+
+        # Match the basis used in the paper. All saved local cutoffs are below its cutoff of 14.
+        fig, ax = plt.subplots(figsize=(6.4, 4.4))
+        cutoffs = ((6, ":", 1.15), (8, "--", 1.25), (10, "-", 1.65))
+        for cutoff, ls, lw in cutoffs:
+            local = [
+                r for r in ex4_cut_rows
+                if r["g_khz"] == 6 and r["n_cut"] == cutoff and r["t_us"] <= 400
+            ]
+            for k, color in enumerate(cols_s9):
+                ax.plot(
+                    [r["t_us"] for r in local], [r[f"n_col_{k}"] for r in local],
+                    ls=ls, color=color, lw=lw, label=rf"$k={k}$" if cutoff == 10 else None,
+                )
+        for cutoff, ls, lw in cutoffs:
+            ax.plot([], [], ls=ls, color=plotting.INK, lw=lw, label=rf"Local $n_{{\mathrm{{cut}}}}={cutoff}$")
+        ax.set_xlim(0, 400)
+        ax.set_ylim(-0.25, 8.8)
+        ax.set_xlabel(r"$t\;(\mu\mathrm{s})$")
+        ax.set_ylabel(r"$\langle b_k^\dagger b_k\rangle$")
+        ax.set_title(r"$N=4$ collective phonon occupations ($g/2\pi = 6\,\mathrm{kHz}$)", fontsize=9.2)
+        ax.legend(loc="upper left", ncol=2, fontsize=7.6, columnspacing=1.2)
+        _save_alternative(fig, "repro_2110_figS9_local.webp")
 
     # ------------------------------------------------------------------
     # 9. SM Fig. S10 — Holstein–Primakoff approximation vs exact (N=4)

@@ -113,7 +113,7 @@
       slot.dataset.choice = select.value;
       slot.dataset.label = current.label;
       if (current.tag && choices.length > 1) header.append(current.tag);
-      scores.querySelectorAll("[data-score]").forEach((cell) => {
+      scores?.querySelectorAll("[data-score]").forEach((cell) => {
         cell.classList.toggle("is-selected", cell.dataset.score === select.value);
       });
     }
@@ -182,7 +182,9 @@
     label.before(toolbar);
     toolbar.append(label, toggle);
 
-    const narrow = matchMedia("(max-width: 900px)").matches;
+    // Experiment grids adapt to their container. Do not turn a narrow first
+    // visit into a permanent choice to stack the two panels.
+    const narrow = !pair.dataset.task && matchMedia("(max-width: 900px)").matches;
     setMode(grid.classList.contains("stacked") || narrow);
   }
 

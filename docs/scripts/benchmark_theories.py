@@ -204,6 +204,9 @@ def score(task: dict, root: Path) -> list[dict]:
                 count=len(used), reference=key in references,
                 mae=fmean(map(abs, errors)) if used else None,
             )
+            reasons = {a["reason"] for a in series}
+            if not used and len(reasons) == 1 and len(n) == 1 and not scores[key]["usable"]:
+                scores[key]["reason"] = next(iter(reasons))
         comparable = [s["mae"] for s in scores.values() if s["count"] and not s["reference"]]
         for s in scores.values():
             s["lowest_mae"] = (
@@ -214,6 +217,19 @@ def score(task: dict, root: Path) -> list[dict]:
         results.append(dict(observable=label, total=len(points), common=common,
                             methods=len(available), scores=scores, exclusion=_exclusion(points, scores)))
     return results
+
+
+def _column_notes(rows):
+    """State a common exclusion once, retaining the theory in the point views."""
+    compared = [row["scores"] for row in rows if not row["exclusion"]]
+    notes = {}
+    if len(compared) > 1:
+        for key in compared[0]:
+            reasons = {row[key].get("reason") for row in compared}
+            if len(reasons) == 1 and None not in reasons:
+                reason = next(iter(reasons)).replace("_", " ")
+                notes[key] = reason[0].upper() + reason[1:]
+    return notes
 
 
 def resolve_theories(page: dict, root: Path) -> None:
@@ -254,8 +270,13 @@ def resolve_theories(page: dict, root: Path) -> None:
             raise ValueError(f"{key}: theory labels must distinguish the choices")
         for name, result in task["theories"].items():
             bind(result, f"{key}/{name}")
-        task["point_file"] = f"points/{key}.json"
-        task["scores"] = score(task, root)
+        if task.setdefault("evidence", "measurements") == "visual":
+            task["scores"] = []
+        else:
+            task["point_file"] = f"points/{key}.json"
+            task["scores"] = score(task, root)
+            task["column_notes"] = _column_notes(task["scores"])
+            task["observables"] = [s["observable"] for s in task["scores"]]
     if extra := set(definitions) - used:
         raise ValueError(f"{page['path']}: theories without a task {sorted(extra)}")
     if extra := set(implementations) - procedures:
