@@ -528,7 +528,7 @@ class NetKetEDBackend:
         if _has_nonzero_peierls(H_eff):
             raise NotImplementedError(
                 "NetKetEDBackend does not support nonzero density-dependent peierls_omega; "
-                "use ExactMatterBackend or gaussianx.tn.QuimbMPSBackend."
+                "use gaussianx.fock or gaussianx.tn.QuimbMPSBackend."
             )
         if H_eff.n_sites != self._n_sites:
             raise ValueError(
