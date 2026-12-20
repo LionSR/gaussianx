@@ -975,7 +975,7 @@ def find_polaron_instability_a(
     coarse_step: float = 0.2,
     refine_steps: int = 6,
 ) -> dict[str, float | dict]:
-    r"""Locate the polaronic instability $a^*(n_0)$ by warm-started continuation + `solvers.bisect` refinement."""
+    r"""Locate the polaronic instability $a^*(n_0)$ by warm-started continuation + `solvers.bracketed` refinement."""
     a_cur, prev_state, last_ok, last_a = float(a_start), None, None, float(a_start)
     while a_cur >= a_min:
         res = solve_bose_polaron(M_over_m, a_cur, n0, a_B, grid, l_max=l_max, m=m, init=prev_state)
@@ -1002,7 +1002,7 @@ def find_polaron_instability_a(
             return 1.0
         return -1.0
 
-    solvers.bisect(
+    solvers.bracketed(
         solvers.host(_stable_sign),
         lo,
         hi,

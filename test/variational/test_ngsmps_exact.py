@@ -112,7 +112,10 @@ def test_phonon_natural_gradient_matches_lbfgs():
     with jax.enable_x64():
         L, n_dn, n_up = 4, 2, 2
         sys_nl = ElectronPhononSystem.chain_1d(L, t=1.0, U=4.0, omega=1.0, g0=0.65, r_g=2)
-        ed_be = vqs.ExactMatterBackend.from_sector(L, n_dn, n_up)
+        pytest.importorskip("quspin")
+        from gaussianx.ed import QuSpinEDBackend
+
+        ed_be = QuSpinEDBackend(L, n_dn, n_up)
 
         res_lbfgs = solve_ngsmps_ground(
             sys_nl,
@@ -221,7 +224,10 @@ def test_translation_invariant_phonons_agree_between_solvers():
     """Natural gradient and L-BFGS reach one energy, and a spin-resolved gradient step lowers it."""
     with jax.enable_x64():
         sys4 = ElectronPhononSystem.chain_1d(4, t=1.0, U=4.0, omega=1.0, g0=0.65, r_g=2)
-        ed4 = vqs.ExactMatterBackend.from_sector(4, 2, 2)
+        pytest.importorskip("quspin")
+        from gaussianx.ed import QuSpinEDBackend
+
+        ed4 = QuSpinEDBackend(4, 2, 2)
         res_star_lbfgs = solve_ngsmps_ground(
             sys4, ed4, max_iter=25, tol=1e-9, translation_invariant=True, phonon_solver="lbfgs"
         ).checked().value
@@ -261,6 +267,16 @@ def _random_dressed_pair(seed: int, L: int, *, momentum: bool = False):
     return ket, weyl, vqs.BosonGaussian(jnp.asarray(Delta), jnp.asarray(Gamma))
 
 
+def _bare_pairs(ket, bonds) -> vqs.PairCorrelations:
+    """Pair correlations of one down and one up electron, whose amplitudes are indexed by their two sites."""
+    psi = np.asarray(ket.psi)
+    on_site = np.diag(psi)
+    bond = np.array([(psi[i, j] + psi[j, i]) / math.sqrt(2.0) for i, j in bonds])
+    return vqs.PairCorrelations(
+        P_s_ij=jnp.asarray(np.outer(on_site.conj(), on_site)), P_bond=jnp.asarray(np.outer(bond.conj(), bond))
+    )
+
+
 def _fock_bond_correlations(ket, weyl, bosons, bonds) -> np.ndarray:
     """<B_a^dag B_b> of the singlet bond operators in the dressed state, on a truncated phonon space."""
     L = ket.space.shape[0]
@@ -279,7 +295,7 @@ def test_dressed_pairs_of_a_dimer_match_fock():
         ket, weyl, bosons = _random_dressed_pair(777, 2, momentum=True)
         bonds = [(0, 0), (1, 1), (0, 1)]
         exact = _fock_bond_correlations(ket, weyl, bosons, bonds)
-        bare = vqs.ExactMatterBackend(ket.space).pair_correlations(ket, bonds=bonds)
+        bare = _bare_pairs(ket, bonds)
         np.testing.assert_allclose(dressed_pair_correlations(weyl, bosons, bare, bonds=bonds).P_bond, exact, atol=1e-6)
         s_wave = dressed_cooper_pair_correlations(weyl, bosons, bare, channel="s")
         np.testing.assert_allclose(2.0 * s_wave, exact[:2, :2], atol=1e-6)
@@ -296,7 +312,7 @@ def test_dressed_cooper_channels_match_fock(shape, channel):
         ket, weyl, bosons = _random_dressed_pair(778, math.prod(shape))
         geometry = dict(shape=shape, pbc_x=False, pbc_y=True)
         _, bonds, form = cooper_channel_bonds(channel, **geometry)
-        bare = vqs.ExactMatterBackend(ket.space).pair_correlations(ket, bonds=bonds)
+        bare = _bare_pairs(ket, bonds)
         dressed = dressed_cooper_pair_correlations(weyl, bosons, bare, bonds=bonds, channel=channel, **geometry)
         exact = np.asarray(form) @ _fock_bond_correlations(ket, weyl, bosons, bonds) @ np.asarray(form).T
         assert np.max(np.abs(exact)) > 1e-2

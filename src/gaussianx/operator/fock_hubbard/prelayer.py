@@ -27,6 +27,7 @@ from .conditional import (
     _make_spin_reps,
     _unconditioned_unitary_trace,
 )
+from .sampling import _reference_shape
 
 
 class PrelayerHubbardBreakdown(NamedTuple):
@@ -82,18 +83,7 @@ def _unwrap_symmetric_state(
             f"CanonicalSpinSlater, got {type(state).__name__}."
         )
 
-    if isinstance(ref, CanonicalSpinSlater):
-        L, n_dn, n_up = ref.n_sites, ref.n_dn, ref.n_up
-    elif isinstance(ref, SpinSlater):
-        L_dn, n_dn = ref.down.shape
-        L_up, n_up = ref.up.shape
-        if L_dn != L_up:
-            raise ValueError(f"SpinSlater down/up site counts mismatch: {L_dn} vs {L_up}.")
-        L, n_dn, n_up = int(L_dn), int(n_dn), int(n_up)
-    else:
-        raise TypeError(
-            f"Expected SpinSlater or CanonicalSpinSlater reference, got {type(ref).__name__}."
-        )
+    L, n_dn, n_up = _reference_shape(ref)
 
     if U.n_sites != L:
         raise ValueError(

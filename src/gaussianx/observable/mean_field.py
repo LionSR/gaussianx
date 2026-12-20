@@ -82,7 +82,7 @@ def critical_beta(eps_k: Array, coupling: Array) -> Array:
         return _gap_residual(zero, beta, eps_k, g)
 
     lower, upper, found = solvers.expand_bracket(residual, 2.0 / g, 4.0 / g, direction="right")
-    beta_c, _, _ = solvers.bisect(residual, lower, upper)
+    beta_c, _, _ = solvers.bracketed(residual, lower, upper)
     return jnp.where(found, beta_c, jnp.inf)
 
 

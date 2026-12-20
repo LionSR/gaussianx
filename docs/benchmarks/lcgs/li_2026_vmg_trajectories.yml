@@ -72,13 +72,13 @@ measurements:
     paper: up to 4
   trajectories:
     metric: samples
-    local: { file: vmg_trajectories/data_2609/fig3cd_2d_4x4.nc, field: per_traj, dim: traj }
+    local: { file: vmg_trajectories/data_2609/fig3cd_2d_4x4.nc, field: per_traj, axis: 1 }
   ring:
     metric: samples
-    local: { file: vmg_trajectories/data_2609/figA1_1d_32x1_nc1.nc, field: per_traj, dim: traj }
+    local: { file: vmg_trajectories/data_2609/figA1_1d_32x1_nc1.nc, field: per_traj, axis: 1 }
   square:
     metric: samples
-    local: { file: vmg_trajectories/data_2609/figA1_2d_6x6_nc1.nc, field: per_traj, dim: traj }
+    local: { file: vmg_trajectories/data_2609/figA1_2d_6x6_nc1.nc, field: per_traj, axis: 1 }
   rescaled: { metric: gaussians, local: 2, paper: 4 }
 
 notes:

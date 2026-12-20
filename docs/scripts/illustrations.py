@@ -1048,7 +1048,7 @@ def systems() -> Iterator[Illustration]:
         explanation="Halfway through the cycle, opposite lobes nearly cancel in the mean position even though the wave packet still has structure.",
         note="The Kerr oscillator starts in a coherent state of amplitude 1.2. The six-packet solution stays above 99.9% fidelity with exact Fock-space evolution at every recorded time.",
     )
-    source = "lcgs_boson/data_2103/fig10_homodyne_sampling.npz"
+    source = "lcgs_boson/data_2103/fig10_homodyne_sampling.nc"
     yield Illustration(
         "bosonic-code",
         "Bosonic qubits",
@@ -1098,7 +1098,7 @@ def systems() -> Iterator[Illustration]:
         explanation="The antisymmetric mode fills when the two cavities hold different fields, and the count peaks at intermediate drive.",
         note="Each run follows one pure state of two coupled lossy cavities whose escaping light is measured. The six-Gaussian curve averages 24 runs per drive and the exact curve 1024. The largest difference is 0.014 photons, within the sampling error.",
     )
-    source = "lcgs_boson/data_2507/fig2_fig3_1mode.npz"
+    source = "lcgs_boson/data_2507/fig2_fig3_1mode.nc"
     time, number = columns(source, "ts3 n_NG12")
     window = time <= 20
     yield Illustration(
@@ -1203,7 +1203,7 @@ def systems() -> Iterator[Illustration]:
         explanation="Halfway through the first turn only the real part vanishes, so the two states still overlap.",
         note="This two-mode control calculation tracks the sign of a fermionic state relative to the starting state. Its covariance alone cannot reveal the sign.",
     )
-    source = "gaussian_purification/data/results_2009_11884.npz"
+    source = "gaussian_purification/data/results_2009_11884.nc"
     # Table VI, first column. Physical sites 0 and d+1 each get one auxiliary mode.
     (table,) = columns(source, "t6_ising_vals")
     yield Illustration(
@@ -1562,7 +1562,7 @@ def methods() -> Iterator[Illustration]:
         explanation="A mixture adds probabilities, so its smooth curve fills the gaps between bright fringes.",
         note="The two unit-width packets sit at positions ±2.5. For equal, in-phase amplitudes, multiply the mixture’s standard normal density by (1 + cos(2.5p)) / (1 + exp(−2.5²/2)).",
     )
-    source = "lcgs_boson/data_2507/fig2_fig3_1mode.npz"
+    source = "lcgs_boson/data_2507/fig2_fig3_1mode.nc"
     errors = columns(source, "err_NG6 err_NG12 err_NG24")
     yield Illustration(
         "wigner",

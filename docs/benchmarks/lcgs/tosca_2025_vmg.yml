@@ -41,7 +41,7 @@ method: |-
   The solver computes the Gaussian geometric tensor $T$ and Lindblad force vector $\mathbf{V}$ analytically from parity-even Gaussian pairs with complex centers, without Fock truncation or Monte Carlo sampling. Trace-retracted RK4 supports block-diagonal squeezed covariances (`cov_kind="squeezed_cartesian"`) and full multimode Cholesky covariances (`cov_kind="cholesky"`).
 
 modules: |-
-  `gaussianx.gaussian.wigner` (`WignerPhaseSpace`, `WignerGaussianPair`, `wigner_expectation_n`, `wigner_expectation_parity`, `wigner_two_mode_coherence`, `wigner_eval_1mode`, `wigner_lindblad_rhs`), `gaussianx.vqs.wigner_sum` (`WignerGaussianSum`), `gaussianx.models.wigner_vmg` (`KerrLatticeSpec`, `evolve_wigner_vmg`), QuTiP for the exact master equation · **Benchmark script:** [reproduce_2507_14076.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_boson/reproduce_2507_14076.py)
+  `gaussianx.gaussian.wigner` (`pair_overlap_block`, `pair_overlap_dense`, `liouvillian_pair_holomorphic_block`, `liouvillian_pair_holomorphic_dense`, `squeezed_covariance_cartesian`, `cholesky_covariance`, `wigner_eval`, `wigner_observables`), `gaussianx.vqs.wigner_sum` (`WignerGaussianSum`), `gaussianx.models.wigner_vmg` (`KerrLatticeSpec`, `evolve_wigner_vmg`), QuTiP for the exact master equation · **Benchmark script:** [reproduce_2507_14076.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_boson/reproduce_2507_14076.py)
 
 compute: |-
   Single CPU workstation (float64, 4 CPU threads) · local Wigner VMG AD-TDVP across 1-mode Kerr cats, 3-mode nonlocal ring ($N_G = 12$ + 286-dim Fock ED), and 2D Bose–Hubbard $L = 2, 3, 4$ ($M \le 16, N_G = 8$) · pass `--cluster` on GPU for $L = 5\text{–}12$ ($M \le 144, N_G = 16$) and $N_G = 128$.

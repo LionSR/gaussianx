@@ -373,8 +373,8 @@ def canonicalize_fermion(
         if _has_nonzero_peierls(op):
             raise NotImplementedError(
                 "Nonzero density-dependent peierls_omega in EffectiveHubbardHamiltonian is not "
-                "supported by external polynomial ED bridges (gaussianx.ed); use ExactMatterBackend, "
-                "gaussianx.fock, or gaussianx.tn.QuimbMPSBackend."
+                "supported by external polynomial ED bridges (gaussianx.ed); use "
+                "gaussianx.fock or gaussianx.tn.QuimbMPSBackend."
             )
         L = op.n_sites
         if n_sites is not None and int(n_sites) != L:

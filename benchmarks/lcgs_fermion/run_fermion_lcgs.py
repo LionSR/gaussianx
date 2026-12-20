@@ -50,7 +50,7 @@ import jax.numpy as jnp
 import numpy as np
 
 import gaussianx as ng
-from gaussianx import fock
+from gaussianx import ed
 from gaussianx.lattice import translation_perms
 from gaussianx.experiment import (
     Choice,
@@ -78,7 +78,6 @@ from gaussianx.operator import (
     fermion_quadratic_word,
 )
 from gaussianx.vqs import (
-    EffectiveHubbardHamiltonian,
     GaussianMixture,
     GaussianSum,
     SlaterKet,
@@ -195,21 +194,15 @@ class SuiteConfig(Config):
 
 
 # ---------------------------------------------------------------------------
-# Exact Fock-space ED references (spinless t-V and 2x4 Hubbard)
+# Exact ED references (spinless t-V and 2x4 Hubbard), from the ED store
 # ---------------------------------------------------------------------------
 
-_TV_ED_CACHE: dict[tuple[int, float], np.ndarray] = {}
-_HUBBARD_2X4_ED_CACHE: dict[float, float] = {}
-
-
 def tv_exact_spectrum(L: int, V: float) -> np.ndarray:
-    """Exact sorted eigenvalues of the half-filled periodic 1D spinless t-V chain."""
-    key = (int(L), float(V))
-    if key not in _TV_ED_CACHE:
-        H, _ = _build_tv_hamiltonian(L, V)
-        H_fock = fock.compile_operator(H, fock.FermionFock(L, L // 2), mode="dense")
-        _TV_ED_CACHE[key] = np.asarray(fock.eigh(H_fock)[0])
-    return _TV_ED_CACHE[key]
+    """Exact sorted eigenvalues of the half-filled periodic 1D spinless t-V chain, from the ED store."""
+    problem = ed.Problem(
+        model=ed.SpinlessTV(V=V), lattice=ed.Lattice.chain(L), sector=ed.Sector(n=L // 2), target=ed.Spectrum()
+    )
+    return np.sort(ed.exact(problem).energies)
 
 
 def tv_exact_thermal(evals: np.ndarray, T: float, M: int) -> dict[str, float]:
@@ -267,13 +260,9 @@ def tv_exact_thermal(evals: np.ndarray, T: float, M: int) -> dict[str, float]:
 
 
 def hubbard_2x4_exact_ed(U: float) -> float:
-    """Exact total ground-state energy of the half-filled 2x4 periodic Hubbard model (Lanczos)."""
-    key = float(U)
-    if key not in _HUBBARD_2X4_ED_CACHE:
-        H = Hubbard.square((2, 4), U=key, t=1.0, pbc=True)
-        E0, _ = fock.ground_state(fock.compile_operator(H, fock.FermionFock(16, (4, 4))))
-        _HUBBARD_2X4_ED_CACHE[key] = float(E0)
-    return _HUBBARD_2X4_ED_CACHE[key]
+    """Exact total ground-state energy of the half-filled 2x4 periodic Hubbard model, from the ED store."""
+    problem = ed.Problem(model=ed.Hubbard(U=U), lattice=ed.Lattice.square(2, 4), sector=ed.Sector(n_dn=4, n_up=4))
+    return ed.exact(problem).energy
 
 
 # ---------------------------------------------------------------------------

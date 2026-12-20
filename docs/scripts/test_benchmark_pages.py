@@ -14,7 +14,6 @@ from urllib.parse import parse_qs, urlsplit
 
 import msgspec
 import numpy as np
-import xarray as xr
 from benchmark_audit import audit_digest, resolve_audit
 from benchmark_data import (
     DATA,
@@ -62,6 +61,7 @@ from benchmark_views import (
     linked_tasks,
     positions,
 )
+from gaussianx.experiment import write_arrays
 from paper_coverage import coverage_counts
 
 
@@ -598,40 +598,41 @@ class CatalogueTest(unittest.TestCase):
             )
             (root / "table.csv").write_text("n,x\n8,1\n8,2\n", encoding="utf-8")
             (root.parent / "other.json").write_text('{"x":100}', encoding="utf-8")
-            np.savez(
-                root / "times.npz",
-                runs=np.zeros((3, 8)),
-                L=np.array(8, dtype=np.int32),
-                flag=np.array(True),
-            )
-            xr.Dataset(
-                {"runs": (("drive", "traj"), np.zeros((3, 8))), "L": 8, "x": 0.5}
-            ).to_netcdf(root / "times.nc", engine="netcdf4")
+            times = {
+                "runs": np.zeros((3, 8)),
+                "L": np.array(8, dtype=np.int32),
+                "flag": np.array(True),
+            }
+            np.savez(root / "times.npz", **times)
+            write_arrays(root / "times.nc", times, {"runs": ("g", "run")})
             for spec in (
                 {"file": "summary.json", "field": "run/count"},
                 {"file": "table.csv", "field": "n"},
-                {"file": "times.npz", "field": "runs", "axis": 1},
-                {"file": "times.npz", "field": "L"},
-                {"file": "times.nc", "field": "runs", "dim": "traj"},
-                {"file": "times.nc", "field": "L"},
+                *(
+                    {"file": name, "field": "runs", "axis": 1}
+                    for name in ("times.npz", "times.nc")
+                ),
+                *({"file": name, "field": "L"} for name in ("times.npz", "times.nc")),
             ):
                 with self.subTest(source=spec):
                     self.assertEqual(scalar(spec, root), 8)
-            self.assertEqual(scalar({"file": "times.nc", "field": "x"}, root), 0.5)
             for spec in (
                 {"file": "../other.json", "field": "x"},
                 {"file": "table.csv", "field": "x"},
                 {"file": "table.csv", "field": "missing"},
                 {"file": "summary.json", "field": "run"},
                 {"file": "summary.json", "field": "run/flag"},
-                {"file": "times.npz", "field": "runs", "axis": 2},
-                {"file": "times.npz", "field": "runs"},
-                {"file": "times.npz", "field": "flag"},
-                {"file": "times.npz", "field": "L", "axis": 0},
-                {"file": "times.nc", "field": "runs"},
-                {"file": "times.nc", "field": "runs", "dim": "time"},
-                {"file": "times.nc", "field": "runs", "axis": 1},
-                {"file": "times.nc", "field": "missing"},
+                *(
+                    {"file": name, **selector}
+                    for name in ("times.npz", "times.nc")
+                    for selector in (
+                        {"field": "runs", "axis": 2},
+                        {"field": "runs"},
+                        {"field": "flag"},
+                        {"field": "missing"},
+                        {"field": "L", "axis": 0},
+                    )
+                ),
             ):
                 with self.subTest(source=spec), self.assertRaises(ValueError):
                     scalar(spec, root)
