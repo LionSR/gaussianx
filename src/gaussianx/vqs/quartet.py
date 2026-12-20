@@ -26,6 +26,7 @@ from jax import Array
 
 from .._state import VariationalState
 from ..gaussian import fermions
+from ..geometry.manifolds import polar_retract
 from .gaussian import FermionGaussian
 
 # Fixed 6 diagonal and 8 off-diagonal 4-Majorana index tuples inside one 8-Majorana quartet.
@@ -152,9 +153,8 @@ class QuartetGaussian(VariationalState):
     # --- Layer-1 Riemannian manifold protocol on O(2M) x R^m ---
 
     def retract(self) -> "QuartetGaussian":
-        """Project `O` onto the exact orthogonal manifold via polar factor."""
-        u_p, _, vh_p = jnp.linalg.svd(self.O, full_matrices=False)
-        return QuartetGaussian(O=u_p @ vh_p, beta=self.beta)
+        r"""Return the orthogonal polar factor of the full-rank frame `O`."""
+        return QuartetGaussian(O=polar_retract(self.O), beta=self.beta)
 
     def riemannian_grad(self, euc_grad: "QuartetGaussian") -> "QuartetGaussian":
         r"""Riemannian gradient on $\mathrm{O}(2M) \times \mathbb{R}^m$: $\mathrm{grad}_O f = \frac{1}{2}(g_O O^\top - O g_O^\top) O$."""
@@ -663,9 +663,8 @@ class CollinearGeminals(VariationalState):
         return kinetic + xp.sum(doublon * U)
 
     def retract(self) -> "CollinearGeminals":
-        r"""Return the orthogonal polar factors and the unchanged angles."""
-        u, _, vh = jnp.linalg.svd(self.orbitals, full_matrices=False)
-        return CollinearGeminals(u @ vh, self.beta, self.occupied)
+        r"""Return the polar factors of the two full-rank frames and the same angles."""
+        return CollinearGeminals(polar_retract(self.orbitals), self.beta, self.occupied)
 
     def riemannian_grad(self, grad: "CollinearGeminals") -> "CollinearGeminals":
         r"""Use the metric induced by the embedding into the Majorana frame.

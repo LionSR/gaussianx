@@ -338,6 +338,36 @@ def test_quartet_frame_and_angle_steps():
 
 
 
+def test_quartet_polar_derivatives_at_orthogonal_frames():
+    """The differential of the real polar factor at I is the skew projection."""
+    from gaussianx.vqs import CollinearGeminals
+
+    with jax.enable_x64():
+        beta = jnp.array([0.123])
+
+        def collinear(x):
+            return CollinearGeminals(x, beta, (True, False)).retract().orbitals
+
+        def full(x):
+            return QuartetGaussian(x, beta).retract().O
+
+        rng = np.random.default_rng(16)
+        frames = jnp.broadcast_to(jnp.eye(4), (2, 4, 4))
+        for retract, identity in ((collinear, frames), (full, jnp.eye(8))):
+            direction = jnp.array(rng.standard_normal(identity.shape))
+            expected = 0.5 * (direction - direction.mT)
+            value, tangent = jax.jvp(retract, (identity,), (direction,))
+            _, pullback = jax.vjp(retract, identity)
+            np.testing.assert_allclose(value, identity, atol=1e-14)
+            np.testing.assert_allclose(tangent, expected, rtol=0, atol=1e-14)
+            np.testing.assert_allclose(pullback(direction)[0], expected, rtol=0, atol=1e-14)
+
+            # Away from the manifold, compare to the SVD definition.
+            x = identity + 0.1 * direction
+            u, _, vh = np.linalg.svd(x, full_matrices=False)
+            np.testing.assert_allclose(retract(x), u @ vh, rtol=0, atol=1e-13)
+
+
 def test_collinear_geminal_embedding():
     """Compare energy, induced metric and both coordinate updates to the full frame."""
     from gaussianx.vqs import CollinearGeminals

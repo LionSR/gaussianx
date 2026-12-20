@@ -347,6 +347,7 @@ def singlet_fields(block: Array) -> Array:
     return jnp.stack([jnp.diag(block[V:, V:]), jnp.diag(block[:V, V:])])
 
 
+@jax.jit
 def singlet_block(
     h: Array, u: float | Array, fields: Array, beta: float | Array = jnp.inf
 ) -> Array:
