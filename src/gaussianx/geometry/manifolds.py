@@ -424,9 +424,9 @@ def so_matrix_log(O: Array) -> Array:
     is paired via $\pi \sum_r (q_{2r} q_{2r+1}^{\mathsf{T}} - q_{2r+1} q_{2r}^{\mathsf{T}})$.
     Pure JAX, batch-capable over `(..., n, n)`, and safe across CPU, CUDA, and ROCm.
     """
-    O_arr = jnp.asarray(O)
+    dtype = jnp.result_type(O, 0.0)
+    O_arr = jnp.asarray(O, dtype=dtype)
     n = O_arr.shape[-1]
-    dtype = O_arr.dtype
     if n <= 1:
         return jnp.zeros_like(O_arr)
 

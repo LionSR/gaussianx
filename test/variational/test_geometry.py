@@ -370,3 +370,8 @@ def test_so_matrix_log_preserves_near_pi_and_mixed_pi_rotations():
     L6 = so_matrix_log(O6)
     np.testing.assert_allclose(L6 + L6.T, 0.0, atol=1e-14)
     np.testing.assert_allclose(expm(L6), O6, atol=1e-13)
+
+    # Integer rotation matrix promotes to floating point instead of truncating pi to 3.
+    L_int = so_matrix_log(jnp.array([[-1, 0], [0, -1]], dtype=jnp.int32))
+    assert jnp.issubdtype(L_int.dtype, jnp.floating)
+    np.testing.assert_allclose(expm(L_int), -jnp.eye(2), atol=1e-14)
