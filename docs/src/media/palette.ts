@@ -1,4 +1,3 @@
-// Synchronized with src/gaussianx/plotting.py (verified in src/palette.test.ts).
 export const light = {
   ink: "#202c35",
   blue: "#176597",

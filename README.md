@@ -1,7 +1,7 @@
 # gaussianx
 
 [![Papers covered and full numerical matches](https://sirui-lu.com/gaussianx/assets/overview/papers.svg)](https://sirui-lu.com/gaussianx/benchmarks/#paper-coverage)
-[![Runnable notebooks](docs/assets/overview/notebooks.svg)](https://sirui-lu.com/gaussianx/#navigation)
+[![Runnable notebooks](docs/assets/overview/notebooks.svg)](https://sirui-lu.com/gaussianx/#energy-variance-in-slater-determinant-expansions)
 [![Tests on main](https://img.shields.io/github/actions/workflow/status/LionSR/gaussianx/test.yml?branch=main&label=tests)](https://github.com/LionSR/gaussianx/actions/workflows/test.yml)
 [![Docs on main](https://img.shields.io/github/actions/workflow/status/LionSR/gaussianx/docs.yml?branch=main&label=docs)](https://sirui-lu.com/gaussianx/)
 [![Python 3.14](https://img.shields.io/badge/Python-3.14-176597?logo=python&logoColor=white)](#try-a-hubbard-dimer)
@@ -28,7 +28,7 @@ The dashed blue contours mark negative regions of the Wigner function. A single 
   <img src="docs/assets/overview/kerr_revival.svg" alt="Mean position in a Kerr oscillator. Six coherent states track the Fock-space reference through collapse and revival. One coherent state keeps oscillating at full amplitude.">
 </picture>
 
-A single coherent state continues oscillating at full amplitude while the exact mean position collapses and revives; see the [six-packet comparison](docs/user_guide/lcgs.ipynb#kerr) and the [fidelity benchmark](benchmarks/lcgs_boson/README.md#1-kerr-oscillator-cat-state-collapse-and-revival) against the [Fock-space reference](benchmarks/lcgs_boson/kerr_trajectories.csv).
+A single coherent state continues oscillating at full amplitude while the exact mean position collapses and revives; see the [six-packet comparison](docs/user_guide/lcgs.ipynb#collapse-and-revival-in-a-kerr-oscillator) and the [fidelity benchmark](benchmarks/lcgs_boson/README.md#1-kerr-oscillator-cat-state-collapse-and-revival) against the [Fock-space reference](benchmarks/lcgs_boson/kerr_trajectories.csv).
 
 </details>
 
@@ -123,7 +123,7 @@ with jax.enable_x64():
     print("Maximum energy drift", abs(energies - energies[0]).max())
 ```
 
-The [quickstart notebook](docs/user_guide/quickstart.ipynb) plots the density oscillations and energy drift. For the pre-quench ground state, [superposing Slater determinants](docs/user_guide/lcgs.ipynb#slater-branches) reduces the energy variance while leaving the mean energy nearly unchanged.
+The [quickstart notebook](docs/user_guide/quickstart.ipynb) plots the density oscillations and energy drift. For the pre-quench ground state, [superposing Slater determinants](docs/user_guide/lcgs.ipynb#adding-determinants-on-the-ring) reduces the energy variance while leaving the mean energy nearly unchanged.
 
 <picture>
   <source media="(max-width: 700px)" srcset="docs/assets/user_guide/slater_convergence.compact.svg">
@@ -174,14 +174,14 @@ The imaginary-time flow lowers the free energy, and the unitary [Lang–Firsov d
 
 ## Package architecture
 
-[Build a model](docs/user_guide/new_model.ipynb) · [Optimization step](https://sirui-lu.com/gaussianx/user_guide/architecture/#variational-execution-and-automatic-differentiation-dataflow) · [Bose–Hubbard spectrum](examples/bose_hubbard_spectra.py)
+[Build a model](docs/user_guide/new_model.ipynb) · [Optimization step](https://sirui-lu.com/gaussianx/user_guide/architecture/#one-optimization-step) · [Bose–Hubbard spectrum](examples/bose_hubbard_spectra.py)
 
 <picture>
   <source media="(max-width: 700px)" srcset="docs/assets/architecture/layers_dag.compact.svg">
   <img src="docs/assets/architecture/layers_dag.svg" alt="Imports run from models and experiments down through solvers, operators and states to mathematical kernels. Tensor-network and exact-diagonalization adapters are optional.">
 </picture>
 
-[Methods](https://sirui-lu.com/gaussianx/user_guide/introduction/#which-method-should-i-pick) · [API reference](https://sirui-lu.com/gaussianx/reference/gaussianx/) · [Notation](NOTATION.md) · [Reproducible sweeps](docs/user_guide/experiments.ipynb)
+[Methods](https://sirui-lu.com/gaussianx/user_guide/introduction/#method-selection) · [API reference](https://sirui-lu.com/gaussianx/reference/gaussianx/) · [Notation](NOTATION.md) · [Reproducible sweeps](docs/user_guide/experiments.ipynb)
 
 <details>
 <summary>Extras, tests and docs</summary>

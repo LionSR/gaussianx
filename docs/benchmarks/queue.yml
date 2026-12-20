@@ -91,7 +91,7 @@ runs:
   mei-uniform-chain:
     group: electron-phonon
     page: rabi
-    anchor: arxiv211003227-sm-fig-s5-uniform-chain-dmrgngsmps-finite-size-scaling
+    anchor: rabi-scaling
     refs: [figs5]
     needs: compute
     target:

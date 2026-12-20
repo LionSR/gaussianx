@@ -1,5 +1,4 @@
 title: Electrons and dipoles in a cavity at any coupling
-id: cavity-qed-at-arbitrary-light-matter-coupling-strengths-arxiv201003583
 illustration: polariton
 label: Electron–polariton bands
 order: 55
@@ -131,7 +130,6 @@ results:
 
   - section: Fig. 1 · Displacement length and spectrum against coupling
     id: ashida-2021-fig-1
-    aliases: [figure-1-effective-coupling-xi_gg-and-periodic-electron-polariton-spectrum]
 
   - figure:
       paper:
@@ -153,7 +151,6 @@ results:
 
   - section: Fig. 2 · Bands and tight-binding models
     id: ashida-2021-fig-2
-    aliases: [figure-2-electron-polariton-band-structures-and-ad-vs-coulomb-tight-binding]
 
   - figure:
       paper:
@@ -187,7 +184,6 @@ results:
 
   - section: Fig. 3 · Double-well spectra in two frames
     id: ashida-2021-fig-3
-    aliases: [figure-3-double-well-dipole-spectra-at-n_c-100-ad-frame-vs-pzw-frame]
 
   - figure:
       paper:
@@ -208,7 +204,6 @@ results:
 
   - section: Fig. S1 · Polarization dependence of the displacement length
     id: ashida-2021-fig-s1
-    aliases: [figure-s1-polarization-dependence-of-the-effective-length-scale-xi_gg]
 
   - figure:
       paper:
@@ -227,7 +222,6 @@ results:
 
   - section: Fig. S2 · Convergence with the photon cutoff
     id: ashida-2021-fig-s2
-    aliases: [figure-s2-photon-number-cutoff-n_c-convergence-ad-frame-vs-pzw-frame]
 
   - figure:
       paper:

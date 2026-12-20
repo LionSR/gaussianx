@@ -27,6 +27,7 @@ with $\tilde{E} = E - U N_\uparrow$ and $\tilde{d} = \rho_\uparrow - d$.
 
 from __future__ import annotations
 
+from copy import replace
 from dataclasses import dataclass
 from functools import partial
 import math
@@ -38,7 +39,6 @@ import numpy as np
 from jax import Array
 
 from .. import solvers
-from .._compat import replace
 from ..gaussian import fermions
 from ..geometry.manifolds import project_grassmann, retract_orthonormal
 from ..geometry.tangent import qr_orthonormalize

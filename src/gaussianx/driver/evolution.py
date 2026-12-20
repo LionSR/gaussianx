@@ -5,6 +5,7 @@ the integration loop queries.
 """
 
 from collections.abc import Callable
+from copy import replace
 from dataclasses import dataclass, field
 from functools import partial
 import inspect
@@ -14,7 +15,6 @@ import jax
 import jax.numpy as jnp
 
 from .. import dynamics, minimizers
-from .._compat import replace
 from ..geometry.phase import PhasedState, berry_phase_rhs, needs_retraction
 from ..geometry.projection import project_flow
 from ..geometry.tangent import real_chart

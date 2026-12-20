@@ -33,10 +33,9 @@ export const overview = config<{
   title: string;
   intro: string;
   coverage: string;
-  coverage_aliases: string[];
   running: string;
   notes: string;
-  groups: Record<string, { title: string; id?: string; intro?: string }>;
+  groups: Record<string, { title: string; intro?: string }>;
 }>("index");
 
 export function visible(selected: string[], view: string) {

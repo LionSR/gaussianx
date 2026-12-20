@@ -9,6 +9,7 @@ solution to the Néel solution for repulsion on a bipartite lattice.
 
 from __future__ import annotations
 
+from copy import replace
 from decimal import Decimal
 from itertools import product
 from math import prod
@@ -19,7 +20,6 @@ import jax.numpy as jnp
 from jax import Array
 
 from .. import minimizers, solvers
-from .._compat import replace
 from ..gaussian import fermions
 from ..geometry.tangent import symmetric_function
 from ..observable.mean_field import bcs_at_filling, bcs_at_potential, bcs_occupations, thermal_gap

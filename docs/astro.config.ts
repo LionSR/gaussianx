@@ -71,6 +71,7 @@ export default defineConfig({
       customCss: [
         "./stylesheets/site.css",
         "./stylesheets/guide.css",
+        "./stylesheets/notebook.css",
         "./stylesheets/figures.css",
         "./stylesheets/benchmarks.css",
         "./stylesheets/reproduction.css",

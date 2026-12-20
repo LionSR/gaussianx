@@ -13,7 +13,7 @@ import optimistix as optx
 from jax import Array
 
 from . import dynamics
-from ._compat import replace
+from copy import replace
 from .geometry.tangent import real_chart
 from .results import NotConverged, SolveResult
 

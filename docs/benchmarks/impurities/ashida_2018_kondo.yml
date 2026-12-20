@@ -1,5 +1,4 @@
 title: Kondo screening and transport
-id: parity-decoupled-kondo-impurity-benchmarks-arxiv180105825-180203861
 illustration: kondo
 label: Kondo impurities
 order: 170
@@ -392,7 +391,6 @@ comparison:
     ([1801.05825](https://arxiv.org/abs/1801.05825), [1802.03861](https://arxiv.org/abs/1802.03861),
     [2501.05562](https://arxiv.org/abs/2501.05562), [1904.00932](https://arxiv.org/abs/1904.00932),
     [2404.14148](https://arxiv.org/abs/2404.14148))
-  anchor: ashida-wei-shi-et-al-parity-decoupled-quantum-impurities-180105825-180203861-250105562-190400932
   rows:
     - target: "Kondo transition and quench (`1801`, `1802`), Anderson correlations (`1904`)"
       calculation: >-

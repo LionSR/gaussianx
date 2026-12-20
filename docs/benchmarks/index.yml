@@ -13,13 +13,6 @@ running: |-
   uv pip install -e '.[benchmarks]'
   ```
 
-# Incoming links to earlier versions of the paper index.
-coverage_aliases:
-  - master-32-paper-coverage-rollup
-  - master-33-paper-coverage-rollup
-  - master-34-paper-coverage-rollup
-  - master-35-paper-coverage-rollup
-  - master-36-paper-coverage-rollup
 coverage: |-
   Each paper is counted once. The [classification protocol](protocol.md#classifying-a-reproduction) distinguishes the scope of the calculation, its agreement with published results, and the independent audit.
 
@@ -67,7 +60,5 @@ groups:
   fermi_hubbard:
     title: Fermi–Hubbard
     nav_title: Fermi–Hubbard models
-    id: fermihubbard-gaussian-quartet-non-gaussian-and-dissipative-tdvp
   gaussian_tn:
     title: Gaussian tensor networks
-    id: gaussian-tensor-networks-gfpeps-and-chiral-topological-states

@@ -9,12 +9,7 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 
-from .._compat import replace
-from ..gaussian.bosons import symplectic_geodesic_retract as symplectic_boson_retract
-from ..gaussian.fermions import (
-    cayley_unitary as _cayley_unitary,
-    paired_cayley_retract as fermion_paired_cayley_retract,
-)
+from copy import replace
 from ..geometry.manifolds import retract_orthonormal
 from ..solvers import SolveResult
 from ..vqs.gaussian import FermionGaussian
@@ -26,7 +21,6 @@ from .lcgs import (
     BoutinBauer,
     GreedyFED,
     VarPro,
-    _border_hermitian,
     minimize_gaussian_mixture,
     minimize_gaussian_sum,
     minimize_projected_gaussian_sum,
@@ -232,10 +226,7 @@ __all__ = [
     "ManifoldProblem",
     "SolveResult",
     "VarPro",
-    "_border_hermitian",
-    "_cayley_unitary",
     "fermion_gibbs_fixed_point",
-    "fermion_paired_cayley_retract",
     "float_floor_tol",
     "lbfgs",
     "lbfgs_screened",
@@ -252,5 +243,4 @@ __all__ = [
     "riemannian_armijo",
     "solve_generalized_eigen",
     "spin_flip_pair",
-    "symplectic_boson_retract",
 ]
