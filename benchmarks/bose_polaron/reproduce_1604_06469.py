@@ -28,14 +28,40 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from gaussianx import plotting
-from gaussianx.experiment import write_rows
+from gaussianx.experiment import read_arrays, write_arrays, write_rows
 from gaussianx.models.bose_polaron import quench_dynamics as qd
 from gaussianx.observable import spectra
 
 HERE = Path(__file__).resolve().parent
 ASSETS = HERE.parents[1] / "docs/assets/benchmarks/shchadilova_2016_bose_polaron_dynamics"
-DATA = HERE / "data_1604_06469.npz"
-TMATRIX = HERE / "data_1604_06469_tmatrix.npz"
+DATA = HERE / "data_1604_06469.nc"
+TMATRIX = HERE / "data_1604_06469_tmatrix.nc"
+# Dimension names of the stored arrays. "line" runs over the polaron energy, the bound-state
+# spacing and the dimer energy; "radial_coarse" over the radial grids below the finest.
+_MAP, _NUMBER = ("inv_a", "omega_map"), ("shift", "quench", "time")
+DIMS = {
+    "inv_a": ("inv_a",),
+    "omega_map": ("omega_map",),
+    "omega_cut": ("omega_cut",),
+    "times": ("time",),
+    "shifts": ("shift",),
+    "map_bec": _MAP,
+    "map_ideal": _MAP,
+    "map_ideal_single": _MAP,
+    "lines_bec": ("line", "inv_a"),
+    "lines_ideal": ("line", "inv_a"),
+    "cuts": ("shift", "cut", "omega_cut"),
+    "coherent": _NUMBER,
+    "single": _NUMBER,
+}
+TMATRIX_DIMS = {
+    "inv_a": ("inv_a",),
+    "omega": ("omega",),
+    "radial": ("radial",),
+    "sct": ("inv_a", "omega"),
+    "sct_change": ("radial_coarse",),
+    "nsct": ("inv_a", "omega"),
+}
 
 ETA = 0.25
 T_MAX, DT = 40.0, 0.005  # exp(-ETA T_MAX) = 5e-5; the Nyquist frequency exceeds the largest mode frequency
@@ -80,22 +106,25 @@ def compute() -> None:
     quenched = jnp.asarray(np.add.outer(SHIFTS, np.asarray(QUENCHES)).ravel())
     coherent = jax.vmap(lambda x: qd.coherent_quench(model, x, t_max=QUENCH_T, n_steps=QUENCH_STEPS).phonon_number)
     single = jax.vmap(lambda x: qd.chevy_quench(model, x, times).phonon_number)
-    np.savez_compressed(
+    write_arrays(
         DATA,
-        inv_a=inv_a,
-        omega_map=omega_map,
-        omega_cut=omega_cut,
-        times=times,
-        shifts=SHIFTS,
-        a0_inv=model.a0_inv(),
-        map_bec=_spectra(model, inv_a, omega_map).astype(np.float32),
-        map_ideal=_spectra(ideal, inv_a, omega_map).astype(np.float32),
-        map_ideal_single=_single_excitation_spectra(ideal, inv_a, omega_map).astype(np.float32),
-        lines_bec=_lines(model, inv_a),
-        lines_ideal=_lines(ideal, inv_a),
-        cuts=_spectra(model, shifted, omega_cut).reshape(len(SHIFTS), len(CUTS), -1),
-        coherent=np.asarray(coherent(quenched)).reshape(len(SHIFTS), len(QUENCHES), -1),
-        single=np.asarray(single(quenched)).reshape(len(SHIFTS), len(QUENCHES), -1),
+        dict(
+            inv_a=inv_a,
+            omega_map=omega_map,
+            omega_cut=omega_cut,
+            times=times,
+            shifts=SHIFTS,
+            a0_inv=model.a0_inv(),
+            map_bec=_spectra(model, inv_a, omega_map).astype(np.float32),
+            map_ideal=_spectra(ideal, inv_a, omega_map).astype(np.float32),
+            map_ideal_single=_single_excitation_spectra(ideal, inv_a, omega_map).astype(np.float32),
+            lines_bec=_lines(model, inv_a),
+            lines_ideal=_lines(ideal, inv_a),
+            cuts=_spectra(model, shifted, omega_cut).reshape(len(SHIFTS), len(CUTS), -1),
+            coherent=np.asarray(coherent(quenched)).reshape(len(SHIFTS), len(QUENCHES), -1),
+            single=np.asarray(single(quenched)).reshape(len(SHIFTS), len(QUENCHES), -1),
+        ),
+        DIMS,
     )
 
 
@@ -107,14 +136,17 @@ def compute_tmatrix() -> None:
     for n_k in RADIAL:
         ideal = qd.BosePolaronQuenchModel.build(a_bb=0.0, cutoff=20.0, n_k=n_k)
         maps.append(np.asarray(qd.tmatrix_spectra(ideal, inv_a, omega, eta=ETA, self_consistent=True, batch_size=8)))
-    np.savez_compressed(
+    write_arrays(
         TMATRIX,
-        inv_a=inv_a,
-        omega=omega,
-        radial=np.array(RADIAL),
-        sct=maps[-1].astype(np.float32),
-        sct_change=np.array([np.abs(m - maps[-1]).max() for m in maps[:-1]]),
-        nsct=np.asarray(qd.tmatrix_spectra(ideal, inv_a, omega, eta=ETA)).astype(np.float32),
+        dict(
+            inv_a=inv_a,
+            omega=omega,
+            radial=np.array(RADIAL),
+            sct=maps[-1].astype(np.float32),
+            sct_change=np.array([np.abs(m - maps[-1]).max() for m in maps[:-1]]),
+            nsct=np.asarray(qd.tmatrix_spectra(ideal, inv_a, omega, eta=ETA)).astype(np.float32),
+        ),
+        TMATRIX_DIMS,
     )
 
 
@@ -168,15 +200,15 @@ def _map(ax, data, inv_a, omega, lines, *, bound: bool, published=None):
 
 
 def plot() -> None:
-    data = np.load(DATA)
-    published = np.load(HERE / "published_1604_06469.npz")
+    data = read_arrays(DATA, as_dict=True)
+    published = read_arrays(HERE / "published_1604_06469.nc", as_dict=True)
     inv_a, omega_map, omega_cut, times, shifts = (data[k] for k in ("inv_a", "omega_map", "omega_cut", "times", "shifts"))
     polaron, shift, dimer = data["lines_bec"]
 
     # Lines of Fig. 1 against the published vector paths, inside the frame.
     rows = []
     for name, ours in (("polaron", polaron), ("dimer", dimer), *((f"bound{m}", polaron + (m + 1) * shift) for m in range(3))):
-        for key in sorted(k for k in published.files if k.startswith(f"fig1_{name}")):
+        for key in sorted(k for k in published if k.startswith(f"fig1_{name}")):
             line = published[key][np.abs(published[key][:, 1]) < 19.0]
             inside = np.isfinite(np.interp(line[:, 0], inv_a, ours)) & (np.abs(line[:, 0] - data["a0_inv"]) > 0.05)
             rows.append([key, int(inside.sum()), f"{np.abs(np.interp(line[inside, 0], inv_a, ours) - line[inside, 1]).max():.4f}"])
@@ -185,7 +217,7 @@ def plot() -> None:
 
     with plotting.style():
         fig, ax = plt.subplots(figsize=(6.8, 4.6), layout="constrained")
-        _map(ax, data["map_bec"], inv_a, omega_map, data["lines_bec"], bound=True, published=[published[k] for k in published.files if k.startswith("fig1_")])
+        _map(ax, data["map_bec"], inv_a, omega_map, data["lines_bec"], bound=True, published=[published[k] for k in published if k.startswith("fig1_")])
         ax.set_ylabel(r"$\omega\,n^{-2/3}$")
         ax.legend(loc="lower left", fontsize=8, framealpha=0.85)
         _save(fig, "repro_1604_fig1_spectrum_map")
@@ -234,7 +266,7 @@ def plot() -> None:
         _write("shift_1604_scan.csv", ["shift", *(f"fig2{c}_rms_over_max" for c in "abcd"), *(f"fig3{c}_{k}_rms" for k in ("coherent", "single") for c in "abc")], [[s, *(f"{v:.4f}" for v in cut_rms[i]), *(f"{v:.4f}" for v in number_rms[i].ravel())] for i, s in enumerate(shifts)])
 
         # Fig. 4 (supplement): three approximations at a_BB = 0.
-        tmatrix = np.load(TMATRIX)
+        tmatrix = read_arrays(TMATRIX, as_dict=True)
         maps = {"single": data["map_ideal_single"], "bare_tmatrix": tmatrix["nsct"], "sct_first_iteration": tmatrix["sct"], "coherent": data["map_ideal"]}
         fig, axes = plt.subplots(1, 3, figsize=(12.6, 3.8), sharey=True, layout="constrained")
         for ax, title, key in zip(axes, ("(a) Single excitation", "(b) Self-consistent T-matrix, first iteration", "(c) Coherent state"), ("single", "sct_first_iteration", "coherent"), strict=True):
