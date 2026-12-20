@@ -27,14 +27,6 @@ from ..gaussian import boson_twist, fermion_twist, fermions
 from .base import Unitary
 
 
-def _nambu_majorana_rows(n_modes: int, dtype=jnp.complex128) -> tuple[Array, Array]:
-    r"""Return `(rows_C, rows_Cdag)` of shape `(2n, 2n)` mapping Majorana $A$ to $C = (c, c^\dagger)$ and $C^\dagger = (c^\dagger, c)$."""
-    eye = jnp.eye(n_modes, dtype=dtype)
-    rows_C = jnp.block([[0.5 * eye, 0.5j * eye], [0.5 * eye, -0.5j * eye]])
-    rows_Cdag = jnp.conj(rows_C)
-    return rows_C, rows_Cdag
-
-
 def twisted_nambu_moments(Gamma_f: Array, theta: Array) -> tuple[Array, Array]:
     r"""Return root-free, division-free $\left(\langle \exp(i \boldsymbol{\theta} \cdot n) \rangle_G,\, \langle \exp(i \boldsymbol{\theta} \cdot n)\, C C^\dagger \rangle_G\right)$.
 
@@ -46,7 +38,9 @@ def twisted_nambu_moments(Gamma_f: Array, theta: Array) -> tuple[Array, Array]:
     cdtype = jnp.result_type(Gamma_f, theta, 1j)
     Gamma_m = fermions.majorana_covariance(Gamma_f)
     p_val = fermion_twist.fermion_twisted_expect(Gamma_m, theta, is_majorana=True)
-    rows_C, rows_Cdag = _nambu_majorana_rows(n_modes, dtype=cdtype)
+    rows_C, rows_Cdag = fermion_twist.nambu_majorana_rows(
+        n_modes, dtype=cdtype, doubled=True
+    )
     G_P = fermion_twist.fermion_twisted_2pt(
         Gamma_m, theta, rows_C, rows_Cdag, is_majorana=True
     )
@@ -164,7 +158,9 @@ class SpinParityDecoupling(Unitary):
         r"""Return $\left(\langle P_{\mathrm{bath}} \rangle_G,\, \langle P_{\mathrm{bath}} C C^\dagger \rangle_G\right)$ for `Gamma_f` in gaussianx $(\downarrow, \uparrow)$ ordering."""
         n_modes = Gamma_f.shape[-1] // 2
         cdtype = jnp.result_type(Gamma_f, 1j)
-        rows_C, rows_Cdag = _nambu_majorana_rows(n_modes, dtype=cdtype)
+        rows_C, rows_Cdag = fermion_twist.nambu_majorana_rows(
+            n_modes, dtype=cdtype, doubled=True
+        )
         return self.parity_moments_rows(Gamma_f, rows_C, rows_Cdag)
 
     def kondo_energy(

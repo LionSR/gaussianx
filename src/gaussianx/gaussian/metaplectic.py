@@ -37,16 +37,6 @@ from . import bosons, fermions, overlap, pfaffian
 # ---------------------------------------------------------------------------
 
 
-def _sigma(n_modes: int, dtype) -> Array:
-    r"""Standard symplectic / complex-structure matrix $J_0 = \sigma = \begin{pmatrix} 0 & I \\ -I & 0 \end{pmatrix}$."""
-    return bosons._apply_sigma(jnp.eye(2 * n_modes, dtype=dtype))
-
-
-def _symplectic_inv(M: Array) -> Array:
-    r"""Exact inverse $M^{-1} = -\sigma M^{\mathsf{T}} \sigma$ for $M \in \mathrm{Sp}(2N, \mathbb{R})$."""
-    return -bosons._apply_sigma(bosons._apply_sigma(M.mT), axis=-1)
-
-
 def _cd_complex_blocks(M: Array) -> tuple[Array, Array]:
     r"""Complex $N \times N$ representations $(C_M, D_M)$ of $C_M = \tfrac{1}{2}(M - J_0 M J_0)$ and $D_M = \tfrac{1}{2}(M + J_0 M J_0)$.
 
@@ -115,7 +105,7 @@ def restrict_boson_covariance(
     Gaussian state $\rho_A = \mathrm{Tr}_B |J, z\rangle\langle J, z|$ has moments
     $(\Delta_A, \Gamma_A)$ given by the $(x_A, p_A)$ subblocks. Leading batch axes are preserved.
     """
-    idx2 = bosons._blocked_indices(Gamma_b.shape[-1] // 2, sites)
+    idx2 = bosons.blocked_indices(Gamma_b.shape[-1] // 2, sites)
     return Delta_R[..., idx2], Gamma_b[..., idx2, :][..., :, idx2]
 
 
@@ -148,7 +138,7 @@ def williamson_decomposition(Gamma_b: Array) -> tuple[Array, Array]:
     """
     G = 0.5 * (Gamma_b + Gamma_b.mT)
     L = jnp.linalg.cholesky(G)
-    sigma_L = bosons._apply_sigma(L)
+    sigma_L = bosons.apply_sigma(L)
     H = 1j * (L.mT @ sigma_L)
     evals, evecs = jnp.linalg.eigh(H)
     n = G.shape[-1] // 2
@@ -374,7 +364,7 @@ def boson_cocycle(M1: Array, M2: Array) -> Array:
     Z1 = jnp.linalg.solve(C1, D1)
     Z1 = 0.5 * (Z1 + Z1.T)
 
-    M2_inv = _symplectic_inv(M2)
+    M2_inv = bosons.symplectic_inverse(M2)
     C2i, D2i = _cd_complex_blocks(M2_inv)
     Z2 = jnp.linalg.solve(C2i, D2i)
     Z2 = 0.5 * (Z2 + Z2.T)
@@ -473,7 +463,7 @@ class MetaplecticElement:
 
 def metaplectic_inverse(g: MetaplecticElement) -> MetaplecticElement:
     r"""Exact group inverse $g^{-1}$ in $H(2N) \rtimes \mathrm{Mp}(2N)$ corresponding to $U^\dagger$."""
-    M_inv = _symplectic_inv(g.M)
+    M_inv = bosons.symplectic_inverse(g.M)
     d_inv = -(M_inv @ g.d)
     return MetaplecticElement(M=M_inv, d=d_inv, phase=jnp.conj(g.phase))
 
@@ -487,7 +477,7 @@ def metaplectic_compose(g1: MetaplecticElement, g2: MetaplecticElement) -> Metap
     M12 = g1.M @ g2.M
     M1_d2 = g1.M @ g2.d
     d12 = g1.d + M1_d2
-    weyl_angle = -0.25 * jnp.dot(g1.d, bosons._apply_sigma(M1_d2, axis=-1))
+    weyl_angle = -0.25 * jnp.dot(g1.d, bosons.apply_sigma(M1_d2, axis=-1))
     eta = boson_cocycle(g1.M, g2.M)
     phase12 = g1.phase * g2.phase * jnp.exp(1j * (weyl_angle - 0.5 * eta))
     phase12 = phase12 / jnp.abs(phase12)
@@ -536,13 +526,13 @@ def metaplectic_from_generator(
     t_arr = jnp.asarray(t, dtype=rdtype)
     c_arr = jnp.asarray(constant, dtype=rdtype)
 
-    K = bosons._apply_sigma(h_q)  # K = sigma h_quad in sp(2N, R)
+    K = bosons.apply_sigma(h_q)  # K = sigma h_quad in sp(2N, R)
 
     # Exact closed-form (M(t), d(t), theta(t) = int_0^t d_lin^T d(s) ds):
     A_aug = jnp.zeros((n2 + 2, n2 + 2), dtype=rdtype)
     A_aug = A_aug.at[0, 1 : n2 + 1].set(d_l)
     A_aug = A_aug.at[1 : n2 + 1, 1 : n2 + 1].set(K)
-    A_aug = A_aug.at[1 : n2 + 1, n2 + 1].set(2.0 * bosons._apply_sigma(d_l, axis=-1))
+    A_aug = A_aug.at[1 : n2 + 1, n2 + 1].set(2.0 * bosons.apply_sigma(d_l, axis=-1))
     # Choose number of squarings k so ||(t / 2^k) K||_F <= 0.25 (strictly on identity sheet
     # and well inside Padé accuracy radius of jax.scipy.linalg.expm).
     if n_steps is not None:
@@ -710,7 +700,7 @@ class SpinGroupElement:
 
     def majorana_covariance(self) -> Array:
         r"""Majorana covariance $\Gamma_m = M (-\sigma) M^{\mathsf{T}}$ of $U |0\rangle$."""
-        return self.M @ (-bosons._apply_sigma(jnp.eye(self.M.shape[-1], dtype=self.M.dtype))) @ self.M.T
+        return self.M @ (-bosons.symplectic_matrix(self.n_modes, dtype=self.M.dtype)) @ self.M.T
 
     def nambu_covariance(self) -> Array:
         r"""Nambu covariance $\Gamma_f = \langle C C^\dagger \rangle$ of $U |0\rangle$."""

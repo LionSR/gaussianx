@@ -419,8 +419,81 @@ def su2_spin_grid(
     return r, w_spin
 
 
+_DETOUR_POLE_OFFSETS = np.array(
+    [-100.0, -30.0, -10.0, -3.0, -1.0, 0.0, 1.0, 3.0, 10.0, 30.0, 100.0]
+)
+
+
+def branch_cut_detour_rule(
+    n_panel: int,
+    scale: float | Array = 1.0,
+    *,
+    breakpoints: Sequence[float] | Array | None = None,
+    singularities: Sequence[tuple[float | Array, Array]] = (),
+) -> tuple[Array, Array]:
+    r"""Composite Gauss–Legendre rule for vertical branch-cut integrals $\int_0^\infty f(y)\,dy$.
+
+    Maps $u \in [0, 1)$ onto $y \in [0, \infty)$ via $y(u) = \mathrm{scale}\cdot(u / (1 - u))^2$
+    with Jacobian $dy/du = 2\,\mathrm{scale}\,u / (1 - u)^3$, removing square-root band-edge
+    singularities at $y = 0$ and resolving algebraic tails as $y \to \infty$.
+
+    Parameters
+    ----------
+    n_panel : int
+        Number of Gauss–Legendre nodes placed on each panel of $u \in [0, 1]$.
+    scale : float or Array, default=1.0
+        Characteristic energy scale multiplying $(u / (1 - u))^2$ (for instance a bath
+        bandwidth $J$, or $L^2$ for $s = L u / (1 - u)$, $y = s^2$).
+    breakpoints : sequence of float or Array, optional
+        Panel breakpoints in $[0, 1]$ (defaults to 8 uniform panels `linspace(0, 1, 9)`).
+    singularities : sequence of `(edge, z_p)`, optional
+        Nearby poles or bound states $z_p$ relative to branch-point real parts `edge`.
+        Each finite $z_p$ inserts extra breakpoints around $y_p = -\mathrm{Im}\,z_p$ spaced by
+        $|\mathrm{Re}\,z_p - \mathrm{edge}| \cdot \{0, \pm 1, \pm 3, \pm 10, \pm 30, \pm 100\}$
+        to resolve sharp Lorentzian peaks along the vertical cut. Non-finite $z_p$ are ignored.
+
+    Returns
+    -------
+    tuple[Array, Array]
+        `(y, w)` JAX arrays of nodes and integration weights such that
+        $\int_0^\infty f(y)\,dy \approx \sum_k w_k f(y_k)$. Compatible with `jax.jit`.
+    """
+    n_int = int(n_panel)
+    if n_int < 1:
+        raise ValueError(f"Require n_panel >= 1, got {n_panel}.")
+    scale_arr = jnp.asarray(scale)
+    dtype = jnp.result_type(scale_arr, 0.0)
+    scale_arr = scale_arr.astype(dtype)
+
+    u_gl, w_gl = np.polynomial.legendre.leggauss(n_int)
+    u_gl_j = jnp.asarray(u_gl, dtype=dtype)
+    w_gl_j = jnp.asarray(w_gl, dtype=dtype)
+
+    if breakpoints is None:
+        base_breaks = jnp.linspace(0.0, 1.0, 9, dtype=dtype)
+    else:
+        base_breaks = jnp.asarray(breakpoints, dtype=dtype)
+    breaks = [base_breaks]
+    offsets = jnp.asarray(_DETOUR_POLE_OFFSETS, dtype=dtype)
+    for edge, z_p in singularities:
+        width = jnp.abs(jnp.real(z_p) - edge)
+        y_brk = jnp.maximum(-jnp.imag(z_p) + width * offsets, jnp.asarray(0.0, dtype=dtype))
+        root = jnp.sqrt(y_brk / scale_arr)
+        breaks.append(
+            jnp.where(jnp.isfinite(root), root / (1.0 + root), jnp.asarray(0.0, dtype=dtype))
+        )
+
+    s_brk = jnp.sort(jnp.concatenate(breaks))
+    half = 0.5 * jnp.diff(s_brk)[:, None]
+    u = (s_brk[:-1, None] + half * (1.0 + u_gl_j)).ravel()
+    y = scale_arr * (u / (1.0 - u)) ** 2
+    w = (half * w_gl_j).ravel() * 2.0 * scale_arr * u / (1.0 - u) ** 3
+    return y, w
+
+
 __all__ = [
     "QuadratureGrid",
+    "branch_cut_detour_rule",
     "filon_cosine",
     "parity_bases",
     "parity_eigh",

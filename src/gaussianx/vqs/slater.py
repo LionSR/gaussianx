@@ -1,6 +1,6 @@
 """Fixed-particle-number spin Slater and canonical thermal spin-Slater states."""
 
-import math
+from copy import replace
 from dataclasses import dataclass, field
 from typing import Literal, NamedTuple
 
@@ -8,10 +8,9 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from copy import replace
-from .._state import VariationalState
+from .._state import VariationalState, gaussian_noise_like
 from ..gaussian import canonical, fermions
-from ..geometry.manifolds import _wirtinger_to_euc, project_grassmann, retract_orthonormal
+from ..geometry.manifolds import project_grassmann, retract_orthonormal, wirtinger_to_euc
 from ..geometry.tangent import qr_orthonormalize
 from ._base import _EnergyState, _ProjectedFlow, _PureState
 
@@ -49,19 +48,6 @@ def _canonical_cost_rgrad(x: Array, n_occ: int, euc_grad: Array) -> Array:
     raw = inv_w * g
     shift = jnp.sum(raw, axis=-1, keepdims=True) / jnp.sum(inv_w, axis=-1, keepdims=True)
     return raw - shift * inv_w
-
-
-def _random_like(arr: Array, key: Array, scale: float) -> Array:
-    """Draw isotropic real or complex Gaussian noise matching `arr`'s shape and dtype."""
-    rdtype = arr.real.dtype
-    if jnp.iscomplexobj(arr):
-        kr, ki = jax.random.split(key)
-        noise = (
-            jax.random.normal(kr, arr.shape, dtype=rdtype)
-            + 1j * jax.random.normal(ki, arr.shape, dtype=rdtype)
-        ) * (scale / jnp.sqrt(2.0))
-        return noise.astype(arr.dtype)
-    return (jax.random.normal(key, arr.shape, dtype=rdtype) * scale).astype(arr.dtype)
 
 
 def _rotate_frame_unitary(X: Array, key: Array, scale: float) -> Array:
@@ -141,7 +127,7 @@ class SpinSlater(_PureState, _ProjectedFlow):
     def riemannian_grad(self, euc_grad: "SpinSlater") -> "SpinSlater":
         r"""Grassmann horizontal Riemannian gradient $G_\sigma - X_\sigma (X_\sigma^\dagger G_\sigma)$."""
         return jax.tree.map(
-            lambda X, g: project_grassmann(X, _wirtinger_to_euc(X, g)).astype(X.dtype),
+            lambda X, g: project_grassmann(X, wirtinger_to_euc(X, g)).astype(X.dtype),
             self,
             euc_grad,
         )
@@ -154,7 +140,7 @@ class SpinSlater(_PureState, _ProjectedFlow):
 
     def _project(self, grad: "SpinSlater", *, real_time: bool) -> "SpinSlater":
         def descend(X, g):
-            hX = 0.5 * _wirtinger_to_euc(X, g)
+            hX = 0.5 * wirtinger_to_euc(X, g)
             v = -project_grassmann(X, hX)
             return (1j * v) if real_time else v.astype(X.dtype)
 
@@ -280,14 +266,11 @@ class CanonicalSpinSlater(_EnergyState):
 
     def entropy(self, units: Literal["nats", "bits"] = "nats") -> Array:
         r"""Exact canonical von Neumann entropy $S_{\mathrm{can}}(x_\downarrow, n_\downarrow) + S_{\mathrm{can}}(x_\uparrow, n_\uparrow)$."""
+        scale = fermions.entropy_unit_scale(units)
         S = canonical.canonical_entropy(self.x_dn, self.n_dn) + canonical.canonical_entropy(
             self.x_up, self.n_up
         )
-        if units == "nats":
-            return S
-        if units == "bits":
-            return S / jnp.asarray(math.log(2.0), dtype=S.dtype)
-        raise ValueError(f"Unknown entropy units {units!r}; expected 'nats' or 'bits'.")
+        return S if scale == 1.0 else S * jnp.asarray(scale, dtype=S.dtype)
 
     def free_energy(self, H, T: float | Array) -> Array:
         r"""Variational Helmholtz free energy $F = \langle H \rangle - T S$."""
@@ -356,8 +339,8 @@ class CanonicalSpinSlater(_EnergyState):
         self, euc_grad: "CanonicalSpinSlater"
     ) -> "CanonicalSpinSlater":
         r"""Product-manifold Riemannian gradient on $\mathrm{U}(N)^2 \times (\mathbb{R}_0^N)^2$ (diagonal Fisher metric on costs)."""
-        g_Vdn = _project_unitary(self.V_dn, _wirtinger_to_euc(self.V_dn, euc_grad.V_dn))
-        g_Vup = _project_unitary(self.V_up, _wirtinger_to_euc(self.V_up, euc_grad.V_up))
+        g_Vdn = _project_unitary(self.V_dn, wirtinger_to_euc(self.V_dn, euc_grad.V_dn))
+        g_Vup = _project_unitary(self.V_up, wirtinger_to_euc(self.V_up, euc_grad.V_up))
         g_xdn = _canonical_cost_rgrad(self.x_dn, self.n_dn, euc_grad.x_dn)
         g_xup = _canonical_cost_rgrad(self.x_up, self.n_up, euc_grad.x_up)
         return CanonicalSpinSlater(
@@ -410,13 +393,13 @@ class CanonicalSpinSlater(_EnergyState):
             V_up = _rotate_frame_unitary(self.V_up, kv_up, scale)
         else:
             V_dn = qr_orthonormalize(
-                self.V_dn + _random_like(self.V_dn, kv_dn, scale)
+                self.V_dn + gaussian_noise_like(self.V_dn, kv_dn, scale)
             ).astype(self.V_dn.dtype)
             V_up = qr_orthonormalize(
-                self.V_up + _random_like(self.V_up, kv_up, scale)
+                self.V_up + gaussian_noise_like(self.V_up, kv_up, scale)
             ).astype(self.V_up.dtype)
-        x_dn = _center_costs(self.x_dn + _random_like(self.x_dn, kx_dn, scale))
-        x_up = _center_costs(self.x_up + _random_like(self.x_up, kx_up, scale))
+        x_dn = _center_costs(self.x_dn + gaussian_noise_like(self.x_dn, kx_dn, scale))
+        x_up = _center_costs(self.x_up + gaussian_noise_like(self.x_up, kx_up, scale))
         return CanonicalSpinSlater(
             V_dn=V_dn,
             V_up=V_up,

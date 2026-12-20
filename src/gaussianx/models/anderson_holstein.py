@@ -307,7 +307,7 @@ class AndersonHolsteinState(_EnergyState):
         h_f = fermion_field(FermionGaussian(g_Gf))
 
         if real_time:
-            dDR = 2.0 * bosons._apply_sigma(g_DR, axis=0)
+            dDR = 2.0 * bosons.apply_sigma(g_DR, axis=0)
             dGb = bosons.real_time_rhs(Gb, h_b)
             dGf = fermions.real_time_rhs(Gf, h_f)
         else:
@@ -328,7 +328,7 @@ class AndersonHolsteinState(_EnergyState):
 
         c0 = H.n_0 - 1.0
         q0 = c0 - H.gamma * p_f
-        r_c = DR - 2.0 * c0 * bosons._apply_sigma(lm, axis=0)
+        r_c = DR - 2.0 * c0 * bosons.apply_sigma(lm, axis=0)
 
         # Horizontal lift L(dlm) = (+2 q0 sigma dlm, +i [K_conn(dlm), Gamma_f]):
         # When Gamma_f is purely real (equilibrium real_equilibrium=True with Delta_p=0, lam_x=0),
@@ -343,8 +343,8 @@ class AndersonHolsteinState(_EnergyState):
             )
 
             def _lift(dlm: Array) -> tuple[Array, Array]:
-                dDR_l = 2.0 * q0 * bosons._apply_sigma(dlm, axis=0)
-                lam_sig_dlm = jnp.dot(lm, bosons._apply_sigma(dlm, axis=0))
+                dDR_l = 2.0 * q0 * bosons.apply_sigma(dlm, axis=0)
+                lam_sig_dlm = jnp.dot(lm, bosons.apply_sigma(dlm, axis=0))
                 K_conn = -lam_sig_dlm * sz_f + H.gamma * jnp.dot(r_c, dlm) * O_P
                 dGf_l = 1j * (K_conn @ Gf - Gf @ K_conn)
                 return dDR_l, dGf_l
@@ -354,7 +354,7 @@ class AndersonHolsteinState(_EnergyState):
         else:
             # Real equilibrium frame: dGf_lift is identically zero on (Delta_p = 0, lam_x = 0).
             # Pullback of dDR_lift = +2 q0 sigma dlm is (-2 q0 sigma g_DR).
-            f_perp = g_lm - 2.0 * q0 * bosons._apply_sigma(g_DR, axis=0)
+            f_perp = g_lm - 2.0 * q0 * bosons.apply_sigma(g_DR, axis=0)
 
         reg = H.reg
         if real_time:
@@ -362,7 +362,7 @@ class AndersonHolsteinState(_EnergyState):
             # with Im G = <P_c^2> sigma -> dlam/dt = sigma f_perp / (2 <P_c^2>).
             # Smooth Tikhonov weight preserves exact energy conservation f_perp^T dlam/dt == 0!
             inv_2pc2 = pc2 / (2.0 * (pc2 * pc2 + reg * reg))
-            dlm = inv_2pc2 * bosons._apply_sigma(f_perp, axis=0)
+            dlm = inv_2pc2 * bosons.apply_sigma(f_perp, axis=0)
         else:
             # Exact Riemannian metric Re G = <P_c^2> Gamma_b + <P_h^2> r_c r_c^T:
             eye_f = jnp.eye(2 * n_m, dtype=Gf.dtype)
@@ -378,7 +378,7 @@ class AndersonHolsteinState(_EnergyState):
             )
 
         # In real equilibrium mode, enforce time-reversal symmetry on (Delta_p, lam_x, Gamma_b_xp):
-        dDR_l = 2.0 * q0 * bosons._apply_sigma(dlm, axis=0)
+        dDR_l = 2.0 * q0 * bosons.apply_sigma(dlm, axis=0)
         dDR_tot = (dDR + dDR_l).at[1].set(0.0)
         dlm_tot = dlm.at[0].set(0.0)
         dGb_tot = dGb.at[0, 1].set(0.0).at[1, 0].set(0.0)
@@ -597,12 +597,6 @@ class AndersonHolsteinHamiltonian:
         i_up_L = 1 + L + j_L
 
         idx_up = jnp.arange(1 + L, 1 + 2 * L, dtype=jnp.int32)
-        idx_2 = jnp.concatenate([idx_up, idx_up + n_m])
-        A_S = Gamma_m[idx_2][:, idx_2]
-        pf_S, G_S = fermion_twist._fast_pf_and_adjugate(A_S)
-        sign_S = -1.0 if ((L * (L + 1)) // 2) % 2 else 1.0
-        p_z = sign_S * pf_S
-
         rows_r = jnp.concatenate(
             [
                 fermion_twist.mode_majorana_rows(n_m, (0,), dagger=False, dtype=cdtype),
@@ -610,8 +604,6 @@ class AndersonHolsteinHamiltonian:
             ],
             axis=0,
         )
-        I_m_iG = jnp.eye(2 * n_m, dtype=cdtype) - 1j * jnp.asarray(Gamma_m, dtype=cdtype)
-        P2 = (I_m_iG @ rows_r.T)[idx_2, :]
 
         if self.has_right_lead:
             j_R = self.right_contact
@@ -620,8 +612,9 @@ class AndersonHolsteinHamiltonian:
             rows_l = fermion_twist.mode_majorana_rows(
                 n_m, (0, i_dn_L, i_dn_R, i_up_L, i_up_R), dagger=True, dtype=cdtype
             )
-            P1 = (I_m_iG @ rows_l.T)[idx_2, :]
-            M_p = sign_S * ((rows_l @ I_m_iG @ rows_r.T) * pf_S + 1j * (P1.T @ G_S.astype(cdtype) @ P2))
+            p_z, M_p, G_S, sign_S = fermion_twist.fermion_parity_2pt(
+                Gamma_m, idx_up, rows_l, rows_r, is_majorana=True, return_adjugate=True
+            )
             p_z_nf = M_p[0, 0]
 
             Z_L = (
@@ -635,9 +628,12 @@ class AndersonHolsteinHamiltonian:
                 - (g_sec * (M_p[4, 1] + M_p[4, 0]) + (M_p[2, 1] + M_p[2, 0]))
             )
         else:
-            rows_l = fermion_twist.mode_majorana_rows(n_m, (0, i_dn_L, i_up_L), dagger=True, dtype=cdtype)
-            P1 = (I_m_iG @ rows_l.T)[idx_2, :]
-            M_p = sign_S * ((rows_l @ I_m_iG @ rows_r.T) * pf_S + 1j * (P1.T @ G_S.astype(cdtype) @ P2))
+            rows_l = fermion_twist.mode_majorana_rows(
+                n_m, (0, i_dn_L, i_up_L), dagger=True, dtype=cdtype
+            )
+            p_z, M_p, G_S, sign_S = fermion_twist.fermion_parity_2pt(
+                Gamma_m, idx_up, rows_l, rows_r, is_majorana=True, return_adjugate=True
+            )
             p_z_nf = M_p[0, 0]
 
             Z_L = (
@@ -724,12 +720,11 @@ class AndersonHolsteinHamiltonian:
         idx_dn = jnp.arange(1, 1 + L, dtype=jnp.int32)
         idx_up = jnp.arange(1 + L, 1 + 2 * L, dtype=jnp.int32)
         idx_up_f = jnp.concatenate([jnp.array([0], dtype=jnp.int32), idx_up])
-        idx_2f = jnp.concatenate([idx_up_f, idx_up_f + n_m])
-        A_Sf = Gamma_m[idx_2f][:, idx_2f]
-        pf_Sf, G_Sf = fermion_twist._fast_pf_and_adjugate(A_Sf)
-        sf = L + 1
-        sign_Sf = -1.0 if ((sf * (sf + 1)) // 2) % 2 else 1.0
-        pzf_re = sign_Sf * pf_Sf
+        idx_2f = bosons.blocked_indices(n_m, idx_up_f)
+        empty_rows = jnp.zeros((0, 2 * n_m), dtype=Gamma_m.dtype)
+        pzf_re, _, G_Sf, sign_Sf = fermion_twist.fermion_parity_2pt(
+            Gamma_m, idx_up_f, empty_rows, empty_rows, is_majorana=True, return_adjugate=True
+        )
         B1 = Gamma_m[idx_dn][:, idx_2f]
         B2 = Gamma_m[idx_dn + n_m][:, idx_2f]
         pzf_Nb_dn = pzf_re * Nb_dn + 0.5 * sign_Sf * jnp.sum((B1 @ G_Sf) * B2)
@@ -792,7 +787,7 @@ class AndersonHolsteinHamiltonian:
         r"""Exact lab-frame phonon quadratures $(\langle x \rangle, \langle p \rangle)^{\mathsf{T}} = \Delta_R - 2(n_0 - \langle n_d \rangle)\sigma\boldsymbol{\lambda}$."""
         p_f = self._pf_expect_from_gamma(state.Gamma_f)
         q0 = (self.n_0 - 1.0) - self.gamma * p_f
-        return state.Delta_R - 2.0 * q0 * bosons._apply_sigma(state.lam, axis=0)
+        return state.Delta_R - 2.0 * q0 * bosons.apply_sigma(state.lam, axis=0)
 
     def phonon_displacement(self, state: AndersonHolsteinState) -> Array:
         r"""Exact lab-frame phonon displacement $\langle X \rangle = \langle b^\dagger + b \rangle$."""
@@ -809,7 +804,7 @@ class AndersonHolsteinHamiltonian:
         n_f = jnp.real(state.Gamma_f[n_m, n_m])
         pc2 = jnp.maximum(n_f - p_f * p_f, jnp.asarray(0.0, dtype=state.Delta_R.dtype))
         q0 = (self.n_0 - 1.0) - self.gamma * p_f
-        R_lab = state.Delta_R - 2.0 * q0 * bosons._apply_sigma(state.lam, axis=0)
+        R_lab = state.Delta_R - 2.0 * q0 * bosons.apply_sigma(state.lam, axis=0)
         return (
             0.25 * (jnp.dot(R_lab, R_lab) + jnp.trace(state.Gamma_b))
             - 0.5
@@ -884,7 +879,7 @@ class AndersonHolsteinHamiltonian:
         n_d = 1.0 + self.gamma * p_f_re
         docc = 0.5 * (n_f + self.gamma * p_f_re)
         m_z = self.gamma * (p_z_re - p_f_re)
-        R_lab = state.Delta_R - 2.0 * q0 * bosons._apply_sigma(state.lam, axis=0)
+        R_lab = state.Delta_R - 2.0 * q0 * bosons.apply_sigma(state.lam, axis=0)
         pc2 = jnp.maximum(n_f - p_f_re * p_f_re, jnp.asarray(0.0, dtype=state.Delta_R.dtype))
         n_b = (
             0.25 * (jnp.dot(R_lab, R_lab) + jnp.trace(state.Gamma_b))
@@ -1320,7 +1315,7 @@ def _minimize_equilibrium(H, state0, solver):
             dl = 0.5 * v.lam
             b = boson(v.bosons)
             if H.real_equilibrium and not H.static_frame:
-                shift = 2.0 * charge * bosons._apply_sigma(dl, axis=0)
+                shift = 2.0 * charge * bosons.apply_sigma(dl, axis=0)
                 b = replace(b, Delta_R=b.Delta_R + shift)
             return AndersonHolsteinState.from_gaussian(b, fermion(v.fermions), state.lam + dl)
 
