@@ -365,6 +365,36 @@ class Run:
         return eqx.tree_deserialise_leaves(target, like)
 
 
+    def checkpointed(self, init: T, advance: Callable[[T], T], finished: Callable[[T], Any], name: str = "checkpoint.eqx") -> T:
+        r"""Iterate `state = advance(state)` until `finished(state)`, saving each state, and resume after a stop.
+
+        A long solve or evolution split into chunks: `advance` runs one chunk and
+        must be a deterministic function of the state it is given, so a resumed run
+        equals an uninterrupted one. The first state is the checkpoint
+        ``<run>/<name>`` if it exists, otherwise `init`, which is also the template
+        it is loaded with; every later state is written atomically before
+        `finished` is evaluated, so `finished` may also stop the process (for a time
+        limit) without losing the chunk. The checkpoint is deleted at the end.
+
+        Examples
+        --------
+        A long L-BFGS solve in chunks of 500 steps, with the curvature memory kept::
+
+            init = minimizers.lbfgs(f, x0, gtol=tol, max_steps=0, keep_state=True)
+            result = run.checkpointed(
+                init,
+                lambda r: minimizers.lbfgs(f, r.aux["state"], gtol=tol, max_steps=r.steps + 500),
+                lambda r: r.converged | ~r.aux["state"].active | (r.steps >= total),
+            )
+        """
+        state = self.load_state(init, name) if self.state_path(name).is_file() else init
+        while not bool(finished(state)):
+            state = advance(state)
+            self.save_state(state, name)
+        self.state_path(name).unlink(missing_ok=True)
+        return state
+
+
 def cache_or_run(
     config: Any,
     compute_fn: Callable[[Run], Any],
