@@ -1,0 +1,70 @@
+---
+import { visible, type Page } from "../lib/catalog.ts";
+import type { Item } from "../lib/layout.ts";
+import { markup, slug, destination, url } from "../lib/markup.ts";
+import { pages } from "../lib/site.ts";
+import Tags from "./Tags.astro";
+import Figure from "./Figure.astro";
+import Values from "./Values.astro";
+import Ledger from "./Ledger.astro";
+
+interface Props {
+  page: Page;
+  blocks: Item[];
+}
+const { page, blocks } = Astro.props;
+const md = (s: string) => markup(s, page);
+const inline = (s: string) => markup(s, page, true);
+---
+
+{blocks.map(({ block, ids }) => {
+  const { section, ledger, table, figure, gallery, caption, text, coverage } = block;
+  const H = `h${(block.level ?? 2) + 1}` as "h3" | "h4" | "h5";
+  const row = coverage ? page.byRef[coverage] : undefined;
+  return (
+    <>
+      {ids.slice(table ? 0 : 1).map((id) => (
+        <span id={id} data-display={table?.id ?? ids[0]}></span>
+      ))}
+      {block.aliases?.map((id) => (
+        <span id={id}></span>
+      ))}
+      {section && <H id={block.id ?? slug(section)} set:html={inline(section)} />}
+      {figure && <Figure page={page} figure={figure} id={ids[0]} />}
+      {ledger && <Ledger page={page} ledger={ledger} />}
+      {table && <Values page={page} table={table} />}
+      {caption && (
+        <details class="fig-note fig-paper">
+          <summary>
+            <a href={page.urls[caption.ref]}>{caption.source}</a> · Original caption
+          </summary>
+          <Fragment set:html={md(caption.text)} />
+        </details>
+      )}
+      {gallery && (
+        <div class="doc-gallery grid-3">
+          {gallery.map((card) => {
+            const src = url("assets/benchmarks/" + card.path);
+            return (
+              <div class="doc-card">
+                <div class="doc-card-img">
+                  <a
+                    href={card.link ? destination(card.link, "docs/benchmarks/" + page.path) : src}
+                  >
+                    <img src={src} loading="lazy" alt={card.alt} />
+                  </a>
+                </div>
+                <div class="doc-card-body">
+                  <Fragment set:html={md(card.description)} />
+                  {card.coverage && <Tags codes={pages[card.coverage].summary()} />}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {row && <Tags codes={visible(page.codes(row), "figure")} limits={page.limits(row)} />}
+      {text && <Fragment set:html={md(text)} />}
+    </>
+  );
+})}

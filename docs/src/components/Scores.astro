@@ -6,8 +6,9 @@ import { markup, url } from "../lib/markup.ts";
 interface Props {
   task: Extract<Experiment, { evidence: "measurements" }>;
   page: Page;
+  title: string;
 }
-const { task, page } = Astro.props;
+const { task, page, title } = Astro.props;
 const groups = task.scores;
 const columns = Object.keys(task.theories).filter((k) => !(k in task.column_notes));
 const available = groups.filter((g) => !g.exclusion).length;
@@ -25,10 +26,15 @@ const lines = transpose
 const format = new Intl.NumberFormat("en-US", { useGrouping: false, maximumSignificantDigits: 4 });
 ---
 
-<details class="fig-scores" data-points={url("benchmarks/" + task.point_file)}>
-  <summary>
-    {available ? "Measurements and mean absolute errors" : "Measurements and predictions"}
-  </summary>
+<details
+  id={"scores-" + task.id}
+  class="fig-scores"
+  data-task={task.id}
+  data-methods={JSON.stringify(Object.keys(task.theories).map((key) => [key, label(key)]))}
+  data-points={url("benchmarks/" + task.point_file)}
+>
+  <summary set:html={markup(title, page, true)} />
+  {available > 0 && <p>Mean absolute errors</p>}
   <div class="table-data" role="region" aria-label="Comparison with experiment" tabindex="0">
     <table data-theory-rows={transpose ? "" : undefined}>
       <thead hidden={!available}>
