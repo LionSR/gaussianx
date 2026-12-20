@@ -402,8 +402,8 @@ export function transformationsHtml(url: (route: string) => string) {
       <g class="gx-art" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" text-anchor="middle">
         <g transform="translate(66 34)">${transformationView(key, false)}</g>
         <g transform="translate(234 34)">${transformationView(key, true)}</g>
-        <path d="M136 34H164m-6 -5 6 5-6 5" style="color:var(--muted,var(--md-default-fg-color--light))"/>
-        <g fill="currentColor" stroke="none" font-size="14" style="color:var(--muted,var(--md-default-fg-color--light))">
+        <path d="M136 34H164m-6 -5 6 5-6 5" style="color:var(--muted)"/>
+        <g fill="currentColor" stroke="none" font-size="14" style="color:var(--muted)">
           <text x="66" y="84">${escape(left)}</text>
           <text x="234" y="84">${escape(right)}</text>
         </g>

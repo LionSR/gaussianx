@@ -1,12 +1,11 @@
 import { existsSync } from "node:fs";
 import MarkdownIt from "markdown-it";
-import attrs from "markdown-it-attrs";
 import anchor from "markdown-it-anchor";
 import { tex } from "@mdit/plugin-tex";
 import shiki from "@shikijs/markdown-it";
 import { posix } from "node:path";
 import { tags, type Page } from "./catalog.ts";
-import { published, read, repo, required } from "./files.ts";
+import { published, repo, required } from "./files.ts";
 
 import { escape, renderMath } from "./math.ts";
 
@@ -29,7 +28,7 @@ export const slug = (s: string) =>
     .replace(/[-\s]+/g, "-");
 const md = new MarkdownIt({ html: true });
 
-md.use(attrs, { allowedAttributes: ["id", "class", "data-figure"] }).use(anchor, {
+md.use(anchor, {
   slugify: slug,
   tabIndex: false,
 });
@@ -87,84 +86,47 @@ export function markup(content: string, source: Page | string = "docs/README.md"
   return inline ? md.renderInline(text, { src }) : md.render(text, { src });
 }
 
-export function guide(source: string, src: string) {
-  const [, heading = "", id] = source.match(/^# (.+?)(?: \{ #([\w-]+) \})?\s*$/m) ?? [];
-  const title = heading.replaceAll("\x60", "");
-  const body = markup(source.replace(/^# .+\n/m, ""), src).replace(
-    /<figure class="doc-figure">[\s\S]*?<\/figure>/g,
-    (figure) =>
-      figure.replace(/<img [^>]*src="([^"]+)\.svg"[^>]*>/g, (image, stem) => {
-        const compact = stem + ".compact.svg";
-        if (!stem.startsWith(base) || !existsSync(compact.slice(base.length))) return image;
-        return ["light", "dark"]
-          .map((theme) => {
-            const hash = "#only-" + theme;
-            return (
-              '<picture><source media="(max-width: 700px)" srcset="' +
-              compact +
-              hash +
-              '">' +
-              image.replace(stem + ".svg", stem + ".svg" + hash) +
-              "</picture>"
-            );
-          })
-          .join("");
-      }),
-  );
-  const headings = [...body.matchAll(/<h([234])[^>]* id="([^"]+)"[^>]*>(.*?)<\/h\1>/gs)].map(
-    ([, level, slug, html]) => ({
-      depth: Number(level),
-      slug,
-      text: html.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&"),
-    }),
-  );
-  return { title, id: id ?? slug(title), headings, body };
+export function highlight(code: string, lang = "python") {
+  const longest = Math.max(2, ...Array.from(code.matchAll(/`+/g), (m) => m[0].length));
+  const fence = "`".repeat(longest + 1);
+  return md.render(`${fence}${lang}\n${code.replace(/\n$/, "")}\n${fence}`);
 }
 
-export function notebook(file: string) {
-  type Cell = {
-    cell_type: string;
-    source: string[];
-    outputs?: { data?: Record<string, string | string[]>; text?: string[] }[];
-  };
-  const { cells }: { cells: Cell[] } = JSON.parse(read(file));
-  const fence = "\x60\x60\x60";
-  let section = file;
-  return cells
-    .map((c) => {
-      const code = c.source.join("");
-      if (c.cell_type !== "code") {
-        const heading = Array.from(code.matchAll(/^#+ (.+?)(?: \{[^}]+\})?$/gm)).at(-1);
-        if (heading) section = escape(heading[1]);
-        return code;
-      }
-      const logs: string[] = [],
-        plots: string[] = [];
-      for (const out of c.outputs ?? []) {
-        const image = out.data?.["image/png"];
-        if (image) {
-          const png = Array.isArray(image) ? image.join("") : image;
-          plots.push(
-            '<button type="button" class="notebook-plot" aria-haspopup="dialog" aria-label="Enlarge plot"><img loading="lazy" alt="' +
-              section +
-              '" src="data:image/png;base64,' +
-              png.trim() +
-              '"></button>',
+export function enhanceFigures(html: string) {
+  return html.replace(/<figure class="doc-figure">[\s\S]*?<\/figure>/g, (figure) =>
+    figure.replace(/<img [^>]*src="([^"]+)\.svg"[^>]*>/g, (image, stem) => {
+      const compact = stem + ".compact.svg";
+      if (!stem.startsWith(base) || !existsSync(compact.slice(base.length))) return image;
+      return ["light", "dark"]
+        .map((theme) => {
+          const hash = "#only-" + theme;
+          return (
+            '<picture><source media="(max-width: 700px)" srcset="' +
+            compact +
+            hash +
+            '">' +
+            image.replace(stem + ".svg", stem + ".svg" + hash) +
+            "</picture>"
           );
-          continue;
-        }
-        const lines = out.text ?? out.data?.["text/plain"];
-        if (lines)
-          logs.push(
-            fence + "text\n" + (Array.isArray(lines) ? lines.join("") : lines) + "\n" + fence,
-          );
-      }
-      const input = [fence + "python\n" + code + "\n" + fence, ...logs].join("\n\n");
-      if (!plots.length && code.split("\n").length <= 30) return input;
-      const label = logs.length ? "Python code and run log" : "Python code";
-      return ["<details><summary>" + label + "</summary>", input, "</details>", ...plots].join(
-        "\n\n",
-      );
-    })
-    .join("\n\n");
+        })
+        .join("");
+    }),
+  );
+}
+
+export function extractHeadings(html: string) {
+  return [...html.matchAll(/<h([234])[^>]* id="([^"]+)"[^>]*>(.*?)<\/h\1>/gs)].map(
+    ([, level, id, inner]) => ({
+      depth: Number(level),
+      slug: id,
+      text: inner.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&"),
+    }),
+  );
+}
+
+export function guide(source: string, src: string) {
+  const [, heading = ""] = source.match(/^# (.+?)\s*$/m) ?? [];
+  const title = heading.replaceAll("`", "");
+  const body = enhanceFigures(markup(source.replace(/^# .+\n/m, ""), src));
+  return { title, headings: extractHeadings(body), body };
 }

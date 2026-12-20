@@ -17,7 +17,7 @@ const topics = Object.entries(overview.groups)
   .filter((t) => t.items.length);
 const headings = [
   { text: "Paper coverage", slug: "paper-coverage", depth: 2 },
-  ...topics.map((t) => ({ text: t.title, slug: t.id ?? slug(t.title), depth: 3 })),
+  ...topics.map((t) => ({ text: t.title, slug: slug(t.title), depth: 3 })),
   { text: "Findings", slug: "findings", depth: 2 },
   { text: "Running benchmarks locally", slug: "running-benchmarks-locally", depth: 2 },
 ];
@@ -25,9 +25,6 @@ const headings = [
 
 <Page title={overview.title} headings={headings}>
   <Fragment set:html={md(overview.intro)} />
-  {overview.coverage_aliases.map((id) => (
-    <span id={id}></span>
-  ))}
   <h2 id="paper-coverage">Paper coverage</h2>
   <Fragment set:html={md(overview.coverage)} />
   <div class="paper-controls toolbar" hidden>
@@ -45,7 +42,7 @@ const headings = [
   </div>
   {topics.map((topic) => (
     <section class="paper-topic">
-      <h3 id={topic.id ?? slug(topic.title)}>{topic.title}</h3>
+      <h3 id={slug(topic.title)}>{topic.title}</h3>
       {topic.intro && <Fragment set:html={md(topic.intro)} />}
       <table>
         <thead>
@@ -78,7 +75,6 @@ const headings = [
       </table>
     </section>
   ))}
-  <span id="reproduction-notes"></span>
   <h2 id="findings">Findings</h2>
   <Fragment set:html={md(overview.notes)} />
   <h2 id="running-benchmarks-locally">Running benchmarks locally</h2>
