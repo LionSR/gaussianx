@@ -256,6 +256,17 @@ def run_pulse(
 # ============================================================================
 
 
+def chain_tol(n_sites: int) -> float:
+    """Stationarity tolerance of the equilibrium chain solves (Figs. 3-6), just above the float64 floor.
+
+    The energy is about 2.5 per site, float64 resolves energy changes of about 5.5e-16 n_sites, and a step
+    at residual r changes the energy by about r**2, so no line search reaches a residual below about
+    2.4e-8 sqrt(n_sites) on every machine; a fixed 1e-8 converges or not depending on the CPU's rounding.
+    The same bound sets the lead tolerance of bench_fig7_anderson_holstein.py.
+    """
+    return 4e-8 * math.sqrt(n_sites)
+
+
 CONTROL_HZ = 0.05  # impurity field of the C_y = C_z control (m_z != 0)
 
 
@@ -287,11 +298,11 @@ def compute_fig3_and_fig4(data_dir: Path, *, N_bath: int = 101) -> tuple[dict, d
                 H_m = kp.anderson_chain(
                     N_bath, eps_d=eps_d, U=U, V=math.sqrt(g_mid), t_0=1.0, gamma=gamma, two_leads=True
                 )
-                cur = kp.solve_parity_ground(H_m, cur, dt=0.05, tol=1e-8, max_steps=4000).checked().value
-            res = kp.solve_parity_ground(H, cur, dt=0.05, tol=1e-8, max_steps=4000).checked()
+                cur = kp.solve_parity_ground(H_m, cur, dt=0.05, tol=chain_tol(N_bath), max_steps=4000).checked().value
+            res = kp.solve_parity_ground(H, cur, dt=0.05, tol=chain_tol(N_bath), max_steps=4000).checked()
         else:
             sd = kp.anderson_seed(H.h_bath, f_occ=f_occ, gamma=gamma, mix_eps=0.03)
-            res = kp.solve_parity_ground(H, sd, dt=0.05, tol=1e-8, max_steps=4000).checked()
+            res = kp.solve_parity_ground(H, sd, dt=0.05, tol=chain_tol(N_bath), max_steps=4000).checked()
             if tag == "a":
                 state_a = res.value
         nd = float(H.impurity_occupancy(res.value))
@@ -322,7 +333,7 @@ def compute_fig3_and_fig4(data_dir: Path, *, N_bath: int = 101) -> tuple[dict, d
     # Control for C_y = C_z: the chain of panel (a) in a field h_z, where m_z != 0 and the identity must fail
     H_h = kp.anderson_chain(N_bath, eps_d=eps_d, U=1.0, V=math.sqrt(0.16), t_0=1.0, gamma=gamma, two_leads=True, hz=CONTROL_HZ)
     sd = kp.anderson_seed(H_h.h_bath, f_occ=0.0, gamma=gamma, mix_eps=0.03)
-    res = kp.solve_parity_ground(H_h, sd, dt=0.05, tol=1e-8, max_steps=4000).checked()
+    res = kp.solve_parity_ground(H_h, sd, dt=0.05, tol=chain_tol(N_bath), max_steps=4000).checked()
     sc = H_h.spin_correlations(res.value)
     d3["control_cy"], d3["control_cz"] = 0.5 * np.asarray(sc.chi_y), 0.5 * np.asarray(sc.chi_z)
     d3["control_hz"], d3["control_mz"] = CONTROL_HZ, float(H_h.impurity_mz(res.value))
@@ -330,7 +341,7 @@ def compute_fig3_and_fig4(data_dir: Path, *, N_bath: int = 101) -> tuple[dict, d
     print(f"  [Fig3 control h_z={CONTROL_HZ}] mz={d3['control_mz']:+.4f}, max|Cy-Cz|={np.max(np.abs(d3['control_cy'] - d3['control_cz'])):.2e}")
 
     meta = "U, Gamma, n_d, m_z"
-    write_fig(data_dir, 3, d3, dict.fromkeys([k for k in d3 if k.endswith(("_cx", "_cy", "_cz"))] + ["sites"], ("site",)) | dict.fromkeys([k for k in d3 if k.endswith("_meta")], ("meta",)), meta=meta, residual="final stationarity residual and accepted steps of each solve (tol 1e-8)")
+    write_fig(data_dir, 3, d3, dict.fromkeys([k for k in d3 if k.endswith(("_cx", "_cy", "_cz"))] + ["sites"], ("site",)) | dict.fromkeys([k for k in d3 if k.endswith("_meta")], ("meta",)), meta=meta, residual="final stationarity residual and accepted steps of each solve (tolerance chain_tol: 4e-8 sqrt(N_bath))")
     write_fig(data_dir, 4, d4, {"omega": ("omega",), "a_Aw": ("omega",), "b_Aw": ("omega",), "a_meta": ("meta",), "b_meta": ("meta",)}, meta="U, Gamma, n_d, integral of A over omega")
     print(f"Saved fig3.nc & fig4.nc in {time.perf_counter()-t0:.1f}s")
     return d3, d4
@@ -411,6 +422,7 @@ def compute_fig5(data_dir: Path) -> dict:
         )
     )
     g_corr_list = [0.1, 0.5, 0.9]
+    tol = chain_tol(101)
 
     # (a)-(b) Kondo regime: U=1, Gamma=0.16, N_bath=101 (exact odd-chain m_z=0 singlet)
     N_k = 101
@@ -424,7 +436,7 @@ def compute_fig5(data_dir: Path) -> dict:
             N_k, eps_d=eps_d, U=1.0, V=V_k, omega_b=omega_b, g=float(gv), n_0=2.0, gamma=gam_k, two_leads_folded=True
         )
         sd = ah.anderson_holstein_seed(H, f_occ=0.0) if cur_st is None else cur_st
-        res = ah.solve_anderson_holstein_ground(H, sd, tol=1e-8, max_steps=600).checked()
+        res = ah.solve_anderson_holstein_ground(H, sd, tol=tol, max_steps=600).checked()
         cur_st = res.value
         obs = H.observables(cur_st)
         nd_k[i], x_k[i], mz_k[i] = float(obs.n_d), float(obs.x), float(obs.m_z)
@@ -437,7 +449,7 @@ def compute_fig5(data_dir: Path) -> dict:
             N_k, eps_d=eps_d, U=1.0, V=V_k, omega_b=omega_b, g=gv, n_0=2.0, gamma=gam_k, two_leads_folded=True
         )
         sd = ah.anderson_holstein_empty_seed(H) if gv > 0.7 else ah.anderson_holstein_seed(H, f_occ=0.0)
-        res = ah.solve_anderson_holstein_ground(H, sd, tol=1e-8, max_steps=600).checked()
+        res = ah.solve_anderson_holstein_ground(H, sd, tol=tol, max_steps=600).checked()
         sc = H_kp_k.spin_correlations(res.value.fermions)
         cx = 0.5 * np.asarray(sc.chi_x)[:100]
         corr_k[gv] = cx
@@ -457,11 +469,11 @@ def compute_fig5(data_dir: Path) -> dict:
             N_d, eps_d=eps_d, U=0.05, V=V_d, omega_b=omega_b, g=float(gv), n_0=2.0, gamma=gam_d, two_leads_folded=True
         )
         if 0.46 <= gv <= 0.56:
-            res = ah.solve_anderson_holstein_best_ground(H, branch="both", tol=1e-8, max_steps=600).checked()
+            res = ah.solve_anderson_holstein_best_ground(H, branch="both", tol=tol, max_steps=600).checked()
         elif cur_st is not None:
-            res = ah.solve_anderson_holstein_ground(H, cur_st, tol=1e-8, max_steps=600).checked()
+            res = ah.solve_anderson_holstein_ground(H, cur_st, tol=tol, max_steps=600).checked()
         else:
-            res = ah.solve_anderson_holstein_best_ground(H, branch="occ", tol=1e-8, max_steps=600).checked()
+            res = ah.solve_anderson_holstein_best_ground(H, branch="occ", tol=tol, max_steps=600).checked()
         cur_st = res.value
         obs = H.observables(cur_st)
         nd_d[i] = float(obs.n_d)
@@ -475,7 +487,7 @@ def compute_fig5(data_dir: Path) -> dict:
             N_d, eps_d=eps_d, U=0.05, V=V_d, omega_b=omega_b, g=gv, n_0=2.0, gamma=gam_d, two_leads_folded=True
         )
         branch = "both" if 0.45 <= gv <= 0.56 else ("empty" if gv > 0.56 else "occ")
-        res = ah.solve_anderson_holstein_best_ground(H, branch=branch, tol=1e-8, max_steps=600).checked()
+        res = ah.solve_anderson_holstein_best_ground(H, branch=branch, tol=tol, max_steps=600).checked()
         sc = H_kp_d.spin_correlations(res.value.fermions)
         cx = 0.5 * np.asarray(sc.chi_x)[:100]
         corr_d[gv] = cx
@@ -509,7 +521,7 @@ def compute_fig5(data_dir: Path) -> dict:
     dims |= dict.fromkeys(["g_do", "nd_do", "x_do", "residual_do", "steps_do"], ("g_do",))
     dims |= dict.fromkeys(["sites", "k_c_01", "k_c_05", "k_c_09", "d_c_01", "d_c_05", "d_c_09"], ("site",))
     dims |= dict.fromkeys(["g_corr"] + [f"{k}_corr_{q}" for k in "kd" for q in ("mz", "residual", "steps")], ("g_corr",))
-    write_fig(data_dir, 5, d5, dims, residual="final stationarity residual and accepted steps of each solve (tol 1e-8)")
+    write_fig(data_dir, 5, d5, dims, residual="final stationarity residual and accepted steps of each solve (tolerance chain_tol: 4e-8 sqrt(N_bath))")
     print(f"Saved fig5.nc in {time.perf_counter()-t0:.1f}s")
     return d5
 
@@ -600,21 +612,21 @@ def compute_fig6(data_dir: Path, *, N_bath: int = 101) -> dict:
             N_bath, eps_d=eps_d, U=U, V=V, omega_b=omega_b, g=g_val, n_0=2.0, gamma=gamma, two_leads_folded=True
         )
         if g_val > 0.6:
-            res = ah.solve_anderson_holstein_ground(H, ah.anderson_holstein_empty_seed(H), tol=1e-8, max_steps=600).checked()
+            res = ah.solve_anderson_holstein_ground(H, ah.anderson_holstein_empty_seed(H), tol=chain_tol(N_bath), max_steps=600).checked()
         elif U > 0.5:
             # Adiabatic continuation from Gamma=0.16 to 0.04 to guarantee pure Kondo singlet
             H_hi = ah.anderson_holstein_chain(
                 N_bath, eps_d=eps_d, U=U, V=math.sqrt(0.16), omega_b=omega_b, g=g_val, n_0=2.0, gamma=gamma, two_leads_folded=True
             )
-            cur = ah.solve_anderson_holstein_ground(H_hi, ah.anderson_holstein_seed(H_hi, f_occ=0.0), tol=1e-8, max_steps=600).checked().value
+            cur = ah.solve_anderson_holstein_ground(H_hi, ah.anderson_holstein_seed(H_hi, f_occ=0.0), tol=chain_tol(N_bath), max_steps=600).checked().value
             for gm in (0.10, 0.065):
                 H_m = ah.anderson_holstein_chain(
                     N_bath, eps_d=eps_d, U=U, V=math.sqrt(gm), omega_b=omega_b, g=g_val, n_0=2.0, gamma=gamma, two_leads_folded=True
                 )
-                cur = ah.solve_anderson_holstein_ground(H_m, cur, tol=1e-8, max_steps=600).checked().value
-            res = ah.solve_anderson_holstein_ground(H, cur, tol=1e-8, max_steps=600).checked()
+                cur = ah.solve_anderson_holstein_ground(H_m, cur, tol=chain_tol(N_bath), max_steps=600).checked().value
+            res = ah.solve_anderson_holstein_ground(H, cur, tol=chain_tol(N_bath), max_steps=600).checked()
         else:
-            res = ah.solve_anderson_holstein_best_ground(H, branch="occ", tol=1e-8, max_steps=600).checked()
+            res = ah.solve_anderson_holstein_best_ground(H, branch="occ", tol=chain_tol(N_bath), max_steps=600).checked()
         obs = H.observables(res.value)
         Aw, w_re, alpha = H.spectral_function(
             res.value, w_grid, delta=0.01, t_max=300.0, n_t=3000, return_phonon_params=True
@@ -640,7 +652,7 @@ def compute_fig6(data_dir: Path, *, N_bath: int = 101) -> dict:
         data_dir, 6, d6, dims,
         meta="U, g, n_d, m_z, x_0, omega_re, alpha, integral of A over omega",
         control="*_norm_n0: integral of A with the n = 0 term of Eq. (45) only, which must equal exp(-alpha)",
-        residual="final stationarity residual and accepted steps of each solve (tol 1e-8)",
+        residual="final stationarity residual and accepted steps of each solve (tolerance chain_tol: 4e-8 sqrt(N_bath))",
     )
     print(f"Saved fig6.nc in {time.perf_counter()-t0:.1f}s")
     return d6
