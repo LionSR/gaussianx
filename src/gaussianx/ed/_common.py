@@ -12,13 +12,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+import jax
 import numpy as np
 
 from ..operator.hubbard import Hubbard
 from ..operator.quadratic import QuadraticFermion
 from ..operator.schwinger import Schwinger1D
 from ..operator.spin import SpinHamiltonian
-from ..operator.terms import OperatorSum, OperatorWord
+from ..operator.terms import OperatorSum, OperatorWord, to_operator_sum
 from ..vqs.matter_backend import EffectiveHubbardHamiltonian
 
 _FERMION_KINDS = frozenset(
@@ -321,69 +322,30 @@ def canonicalize_fermion(
     tol: float = 1e-14,
 ) -> FermionCanonical:
     """Reduce any supported fermionic gaussianx operator to `FermionCanonical`."""
-    if isinstance(op, Schwinger1D):
-        op = op.to_operator_sum()
-
-    if isinstance(op, Hubbard):
-        if spinful is False:
-            raise ValueError("Hubbard is inherently spinful; cannot set spinful=False.")
-        t_arr = np.asarray(op.hopping)
-        if t_arr.ndim != 2 or t_arr.shape[0] != t_arr.shape[1]:
-            raise ValueError(f"Hubbard.hopping must be square (L, L), got {t_arr.shape}.")
-        L = int(t_arr.shape[0])
-        if n_sites is not None and int(n_sites) != L:
-            raise ValueError(f"Hubbard has {L} sites, got n_sites={n_sites}.")
-        if n_modes is not None and int(n_modes) != 2 * L:
-            raise ValueError(f"Hubbard has {2 * L} spin-orbitals, got n_modes={n_modes}.")
-        op_sum = OperatorSum(
-            (
-                OperatorWord(kind="fermion_hopping", sector="fermion", coeff=op.hopping),
-                OperatorWord(kind="hubbard_onsite", sector="fermion", coeff=op.U),
-            ),
-            constant=0.0,
-            sector="fermion",
-        )
-        return canonicalize_fermion(op_sum, spinful=True, n_modes=2 * L, n_sites=L, tol=tol)
-
-    if isinstance(op, QuadraticFermion):
-        op_sum = OperatorSum(
-            (OperatorWord(kind="fermion_nambu", sector="fermion", coeff=op.H_f),),
-            constant=op.constant,
-            sector="fermion",
-        )
-        return canonicalize_fermion(op_sum, spinful=spinful, n_modes=n_modes, n_sites=n_sites, tol=tol)
-
-    if isinstance(op, EffectiveHubbardHamiltonian):
-        if spinful is False:
-            raise ValueError("EffectiveHubbardHamiltonian is spinful; cannot set spinful=False.")
-        if _has_nonzero_peierls(op):
-            raise NotImplementedError(
-                "Nonzero density-dependent peierls_omega in EffectiveHubbardHamiltonian is not "
-                "supported by external polynomial ED bridges (gaussianx.ed); use "
-                "gaussianx.fock or gaussianx.tn.QuimbMPSBackend."
-            )
-        L = op.n_sites
-        if n_sites is not None and int(n_sites) != L:
-            raise ValueError(f"EffectiveHubbardHamiltonian has {L} sites, got n_sites={n_sites}.")
-        if n_modes is not None and int(n_modes) != 2 * L:
-            raise ValueError(
-                f"EffectiveHubbardHamiltonian has {2 * L} spin-orbitals, got n_modes={n_modes}."
-            )
-        t_eff = np.asarray(op.t_mat) + np.diag(np.asarray(op.h_n, dtype=np.float64))
-        V_sym = 0.5 * (np.asarray(op.V_nn, dtype=np.float64) + np.asarray(op.V_nn, dtype=np.float64).T)
-        op_sum = OperatorSum(
-            (
-                OperatorWord(kind="fermion_hopping", sector="fermion", coeff=t_eff),
-                OperatorWord(kind="hubbard_onsite", sector="fermion", coeff=op.U_vec),
-                OperatorWord(kind="fermion_density_density", sector="fermion", coeff=V_sym),
-            ),
-            constant=op.const_shift,
-            sector="fermion",
-        )
-        return canonicalize_fermion(op_sum, spinful=True, n_modes=2 * L, n_sites=L, tol=tol)
-
     if not isinstance(op, (OperatorSum, OperatorWord)):
-        raise TypeError(f"Expected fermionic operator, got {type(op).__name__}.")
+        if isinstance(op, (Hubbard, EffectiveHubbardHamiltonian)):
+            if spinful is False:
+                raise ValueError(
+                    f"{type(op).__name__} is inherently spinful; cannot set spinful=False."
+                )
+            if isinstance(op, Hubbard):
+                t_arr = np.asarray(op.hopping)
+                if t_arr.ndim != 2 or t_arr.shape[0] != t_arr.shape[1]:
+                    raise ValueError(f"Hubbard.hopping must be square (L, L), got {t_arr.shape}.")
+                L = int(t_arr.shape[0])
+            else:
+                L = op.n_sites
+            if n_sites is not None and int(n_sites) != L:
+                raise ValueError(f"{type(op).__name__} has {L} sites, got n_sites={n_sites}.")
+            if n_modes is not None and int(n_modes) != 2 * L:
+                raise ValueError(
+                    f"{type(op).__name__} has {2 * L} spin-orbitals, got n_modes={n_modes}."
+                )
+            spinful, n_modes, n_sites = True, 2 * L, L
+        elif not isinstance(op, (QuadraticFermion, Schwinger1D)):
+            raise TypeError(f"Expected fermionic operator, got {type(op).__name__}.")
+        with jax.enable_x64():
+            op = to_operator_sum(op)
 
     words, constant = _flatten_words(op)
     eff_modes, is_spinful = _infer_fermion_dims(

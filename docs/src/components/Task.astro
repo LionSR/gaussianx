@@ -25,7 +25,7 @@ const open = t.status === "open";
       {t.subject} · {t.title ?? t.observables.join(", ")}
     </span>
     <span class="bench-tags">
-      <Tags codes={[open ? t.needs : "done"]} link={false} />
+      <Tags codes={[open ? t.needs : "done"]} />
     </span>
   </summary>
   <Fragment set:html={markup(compare, page)} />
@@ -65,10 +65,7 @@ const open = t.status === "open";
     </p>
     <p>
       <a href={path + "#" + t.anchor}>Current comparison</a>{" "}
-      <Tags codes={visible(t.tags, "queue")} /> ·{" "}
-      <a href={"#task-" + id}>
-        <code>{id}</code>
-      </a>
+      <Tags codes={visible(t.tags, "queue")} /> · <code>{id}</code>
       {!open && t.issue && (
         <>
           {" "}
@@ -116,7 +113,7 @@ const open = t.status === "open";
   {t.result && (
     <p>
       <a href={t.result.evidence}>
-        <Tags codes={[t.result.outcome]} link={false} />
+        <Tags codes={[t.result.outcome]} />
       </a>{" "}
       · <Fragment set:html={markup([t.result.finding, t.result.limits].join(" "), page, true)} />
     </p>

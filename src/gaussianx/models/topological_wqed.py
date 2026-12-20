@@ -17,7 +17,7 @@ numbers follow `arXiv:1811.04390v2`.
 - **Bound states, contour decomposition, and finite-bath dynamics:** Exact single- and
   two-emitter bound states via `gaussianx.solvers.bracketed`, complex-plane contour
   decomposition into bound states, second-sheet unstable poles, and four branch-cut
-  detours via `gaussianx.quadrature.QuadratureGrid`, exact single-excitation SSH+QE
+  detours via `gaussianx.quadrature.branch_cut_detour_rule`, exact single-excitation SSH+QE
   real-time propagation and disorder analysis, and finite-bath extended Green-function
   edge-state poles.
 - **Effective topological dipolar spin chain ($N_e \le 20$):** Bipartite chiral XY
@@ -44,7 +44,7 @@ import numpy as np
 
 from .. import fock
 from ..operator import SpinHamiltonian, local_spin_word
-from ..quadrature import QuadratureGrid
+from ..quadrature import branch_cut_detour_rule
 from ..solvers import bracketed, newton, scan_roots
 from ..vqs import FermionGaussian
 
@@ -543,7 +543,7 @@ def single_qe_contour_decomposition(
     - Complex second-sheet unstable poles $z_{\mathrm{UP}}$ with $\mathrm{Im}(z_{\mathrm{UP}}) < 0$
       and $\mathrm{Re}(z_{\mathrm{UP}}) \in (-2J, -2|\delta|J) \cup (2|\delta|J, 2J)$,
     - Four vertical branch-cut detour integrals at $x_j \in \{-2J, -2|\delta|J, +2|\delta|J, +2J\}$,
-      evaluated with `gaussianx.quadrature.QuadratureGrid.gauss_legendre` under the
+      evaluated with `gaussianx.quadrature.branch_cut_detour_rule` under the
       square-root-desingularizing substitution $y = [L u / (1 - u)]^2$.
 
     The $t = 0$ sum rule $C_e(0) = 1$ measures the quadrature error; raise `n_quad`
@@ -589,16 +589,14 @@ def single_qe_contour_decomposition(
 
     # 3. Four vertical branch-cut detours with y = s^2, s = L u / (1 - u)
     # Composite grid resolves both small-y band-edge physics and sharp peaks near unstable poles.
-    gl = QuadratureGrid.composite_gauss_legendre(
-        [0.0, 0.08, 0.35, 0.75, 1.0],
-        [max(n_quad // 4, 24)] * 4,
-    )
-    u = gl.nodes
-    w = gl.weights
-    s = quad_scale * u / (1.0 - u)
-    ds_du = quad_scale / ((1.0 - u) ** 2)
-    y = s**2
-    dy_du = 2.0 * s * ds_du
+    with jax.enable_x64():
+        y_j, w_y_j = branch_cut_detour_rule(
+            max(n_quad // 4, 24),
+            quad_scale**2,
+            breakpoints=(0.0, 0.08, 0.35, 0.75, 1.0),
+        )
+    y = np.asarray(y_j, dtype=np.float64)
+    w_y = np.asarray(w_y_j, dtype=np.float64)
 
     edges = np.array([-2.0 * J_f, -2.0 * ad * J_f, 2.0 * ad * J_f, 2.0 * J_f], dtype=np.float64)
     signs = np.array([-1.0, 1.0, -1.0, 1.0], dtype=np.float64)
@@ -609,7 +607,7 @@ def single_qe_contour_decomposition(
         g1 = 1.0 / (z_ray - Delta - s1)
         g2 = 1.0 / (z_ray - Delta + s1)
         integrand = (g1 - g2) * np.exp(-1j * z_ray * t)
-        bc_contribs[idx] = (sgn / (2.0 * math.pi)) * np.sum(w * dy_du * integrand)
+        bc_contribs[idx] = (sgn / (2.0 * math.pi)) * np.sum(w_y * integrand)
 
     bs_contribs = bs_residues * np.exp(-1j * bs_poles * t)
     up_contribs = up_residues * np.exp(-1j * up_poles * t) if up_poles.size else np.zeros(0, dtype=np.complex128)

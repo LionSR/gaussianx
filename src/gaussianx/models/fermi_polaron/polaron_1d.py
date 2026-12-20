@@ -11,15 +11,18 @@ import numpy as np
 
 from copy import replace
 
-from ... import dynamics, minimizers, solvers
+from ... import dynamics, solvers
 from ...gaussian import fermion_overlap, fermions
-from ...geometry.manifolds import GrassmannManifold
 from ...vqs.gaussian import FermionGaussian
 from ._common import (
-    _orbital_scaling,
     _YOSHIDA_W0,
     _YOSHIDA_W1,
     _as_orbitals_or_density,
+    _llp_contact_apply_hartree_fock,
+    _llp_contact_energy,
+    _llp_contact_energy_orbitals,
+    _llp_contact_hartree_fock,
+    _solve_llp_contact,
     ramsey_spectrum,
     residue,
     rpa_frequencies,
@@ -92,16 +95,6 @@ def _mcguire_dispersion_att(q_fold: Array, c: Array, E0: Array) -> Array:
     return jax.vmap(_one)(q_fold)
 
 
-def _mcguire_I1(lam: float, c: float) -> float:
-    r"""$\frac{2}{\pi} \int_{-1}^{1} k \arctan\!\big((k - \lambda)/c\big)\,\mathrm{d}k$."""
-
-    def G(u: float) -> float:
-        f = u * math.atan(u) - 0.5 * math.log1p(u * u)
-        return lam * f + 0.5 * c * ((u * u + 1.0) * math.atan(u) - u)
-
-    return (2.0 * c / math.pi) * (G((1.0 - lam) / c) - G((-1.0 - lam) / c))
-
-
 def mcguire_1d_ground_energy(gamma: float) -> float:
     r"""Exact McGuire (1965, 1966) 1D ground-state energy $(E_{\mathrm{GS}}(0) - E_{\mathrm{FS}})/E_F$ at $M = m$.
 
@@ -110,9 +103,16 @@ def mcguire_1d_ground_energy(gamma: float) -> float:
     if abs(gamma) < 1e-14:
         return 0.0
     c = abs(gamma) / (2.0 * math.pi)
+    with jax.enable_x64():
+        i1 = float(
+            _mcguire_I1_jax(
+                jnp.asarray(0.0, dtype=jnp.float64),
+                jnp.asarray(c, dtype=jnp.float64),
+            )
+        )
     if gamma > 0.0:
-        return 1.0 - _mcguire_I1(0.0, c)
-    return -2.0 * c * c - 1.0 + _mcguire_I1(0.0, c)
+        return 1.0 - i1
+    return -2.0 * c * c - 1.0 + i1
 
 
 def mcguire_1d_dispersion(
@@ -255,6 +255,15 @@ class FermiPolaron1D:
         k_fs = np.asarray(self.k)[self.fermi_sea_indices]
         return float(np.sum(k_fs**2 / (2.0 * float(self.m))))
 
+    def _llp_params(self) -> tuple[Array, Array, Array | float, Array | float, Array | float]:
+        return (
+            self.k[None, :],
+            jnp.stack((jnp.asarray(self.Q, dtype=self.k.dtype),)),
+            self.m,
+            self.inv_M,
+            self.g / self.L,
+        )
+
     def energy(self, state_or_Gamma) -> Array:
         r"""Exact Wick expectation value $\langle H_Q\rangle$ on `FermionGaussian` or $\Gamma$.
 
@@ -262,74 +271,19 @@ class FermiPolaron1D:
         anomalous pairing terms (if present) are included exactly and JAX AD
         yields the exact particle–hole odd Nambu field $h_f$.
         """
-        if isinstance(state_or_Gamma, FermionGaussian):
-            G = state_or_Gamma.Gamma_f
-            rho = state_or_Gamma.density_matrix
-            n, D = fermions.density_correlations(G)
-            Pf = jnp.dot(self.k, n)
-            E_kin = jnp.sum((self.k**2 / (2.0 * self.m)) * n)
-            E_int = (self.g / self.L) * jnp.sum(rho).real
-            E_rec = 0.5 * self.inv_M * ((self.Q - Pf) ** 2 + self.k @ D @ self.k)
-            return E_kin + E_int + E_rec
-
-        Gamma = jnp.asarray(state_or_Gamma)
-        n = jnp.diag(Gamma).real
-        Pf = jnp.dot(self.k, n)
-        diag_e = (
-            self.k**2 / (2.0 * self.m)
-            + 0.5 * self.inv_M * self.k**2
-            - self.inv_M * self.Q * self.k
-        )
-        E_one = jnp.sum(diag_e * n) + (self.g / self.L) * jnp.sum(Gamma).real
-        kk = self.k[:, None] * self.k[None, :]
-        # Exact Wick exchange: - (1/2M) ∑ kk' Γ_{kk'} Γ_{k'k} (real on Hermitian Γ)
-        E_ex = -0.5 * self.inv_M * jnp.sum(kk * Gamma * Gamma.T).real
-        return E_one + E_ex + 0.5 * self.inv_M * (Pf**2 + self.Q**2)
+        return _llp_contact_energy(state_or_Gamma, *self._llp_params())
 
     def energy_orbitals(self, X: Array) -> Array:
         r"""$O(N_{\mathrm{sp}} N^2)$ energy $E[\Gamma = X^* X^{\mathsf{T}}]$ on orthonormal orbitals $X$."""
-        n = jnp.sum((X.conj() * X).real, axis=1)
-        Pf = jnp.dot(self.k, n)
-        sumX = jnp.sum(X, axis=0)
-        diag_e = (
-            self.k**2 / (2.0 * self.m)
-            + 0.5 * self.inv_M * self.k**2
-            - self.inv_M * self.Q * self.k
-        )
-        E_kin = jnp.sum(diag_e * n)
-        E_int = (self.g / self.L) * jnp.sum((sumX.conj() * sumX).real)
-        M_k = X.conj().T @ (self.k[:, None] * X)
-        E_ex = -0.5 * self.inv_M * jnp.sum((M_k.conj() * M_k).real)
-        return (E_kin + E_int + E_ex + 0.5 * self.inv_M * (Pf**2 + self.Q**2)).real
+        return _llp_contact_energy_orbitals(X, *self._llp_params())
 
     def hartree_fock(self, Gamma: Array) -> Array:
         r"""Mean-field matrix $h_{kk'} = \partial E / \partial \Gamma_{k'k}$ (`arXiv:2008.02416`, Eq. 4)."""
-        n = jnp.diag(Gamma).real
-        Pf = jnp.dot(self.k, n)
-        diag = (
-            self.k**2 / (2.0 * self.m)
-            + 0.5 * self.inv_M * self.k**2
-            + self.inv_M * self.k * (Pf - self.Q)
-        )
-        kk = self.k[:, None] * self.k[None, :]
-        return jnp.diag(diag) + (self.g / self.L) - self.inv_M * kk * Gamma
+        return _llp_contact_hartree_fock(Gamma, *self._llp_params())
 
     def apply_hartree_fock(self, X: Array) -> Array:
         r"""$O(N_{\mathrm{sp}} N^2)$ action $h^*[\Gamma] X$ where $\Gamma = X^* X^{\mathsf{T}}$."""
-        n = jnp.sum(jnp.abs(X) ** 2, axis=1)
-        Pf = jnp.dot(self.k, n)
-        diag = (
-            self.k**2 / (2.0 * self.m)
-            + 0.5 * self.inv_M * self.k**2
-            + self.inv_M * self.k * (Pf - self.Q)
-        )
-        sumX = jnp.sum(X, axis=0)
-        M_k = X.conj().T @ (self.k[:, None] * X)
-        return (
-            diag[:, None] * X
-            + (self.g / self.L) * sumX[None, :]
-            - self.inv_M * self.k[:, None] * (X @ M_k)
-        )
+        return _llp_contact_apply_hartree_fock(X, *self._llp_params())
 
     def imaginary_time_rhs(self, Gamma: Array) -> Array:
         r"""Imaginary-time EOM $\partial_\tau \Gamma = 2\Gamma h \Gamma - \{h, \Gamma\}$ (Eq. 3)."""
@@ -356,46 +310,6 @@ class Polaron1DSolution(NamedTuple):
     iters: int
 
 
-def _energy_1d_polaron(U: Array, H: FermiPolaron1D) -> Array:
-    return H.energy_orbitals(U)
-
-
-def _precond_1d_polaron(U: Array, H: FermiPolaron1D):
-    """Canonical orbital scaling for 1D LLP polaron."""
-    k = H.k
-    d_kin = k**2 / (2.0 * H.m) + 0.5 * H.inv_M * k**2
-    kF_est = math.pi * U.shape[-1] / H.L
-    EF_est = kF_est**2 / (2.0 * H.m)
-    n = jnp.sum((U.conj() * U).real, axis=-1)
-    Pf = jnp.dot(k, n)
-    sumU = jnp.sum(U, axis=-2)
-    d_eff = d_kin + H.inv_M * k * (Pf - H.Q)
-    M_k = U.conj().mT @ (k[:, None] * U)
-    S = (
-        U.conj().mT @ (d_eff[:, None] * U)
-        + (H.g / H.L) * jnp.outer(sumU.conj(), sumU)
-        - H.inv_M * (M_k @ M_k)
-    )
-    return _orbital_scaling(d_eff, S, 0.25 * EF_est)
-
-
-@jax.jit
-def _solve_1d_kernel(
-    H: FermiPolaron1D,
-    X0: Array,
-    tol: float,
-    max_iter: int,
-) -> minimizers.SolveResult:
-    """Minimize on the Grassmann manifold in scaled orbital coordinates."""
-    problem = minimizers.ManifoldProblem.from_manifold(
-        GrassmannManifold(), _energy_1d_polaron, H
-    )
-    solver = minimizers.LBFGS(
-        gtol=2.0 * tol, max_steps=max_iter, preconditioner=lambda U: _precond_1d_polaron(U, H)
-    )
-    return solver.minimize(problem, X0)
-
-
 def solve_1d_polaron(
     H: FermiPolaron1D,
     *,
@@ -406,7 +320,11 @@ def solve_1d_polaron(
     """Solve for the 1D LLP Fermi polaron ground state at momentum `H.Q`."""
     X_fs = H.fermi_sea_orbitals(dtype=jnp.float64)
     X0 = X_fs if X_init is None else jnp.asarray(X_init, dtype=jnp.float64)
-    sol = _solve_1d_kernel(H, X0, float(tol), int(max_iter))
+    kF_est = math.pi * X0.shape[-1] / H.L
+    floor = 0.25 * (kF_est**2 / (2.0 * H.m))
+    sol = _solve_llp_contact(
+        H, X0, float(tol), int(max_iter), floor, multistart=False, shifted_diag=True
+    )
     Xs, E_val = sol.value, float(sol.objective)
     Gamma = Xs @ Xs.T
     P_f = float(jnp.dot(H.k, jnp.sum(Xs * Xs, axis=1)))

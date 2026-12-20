@@ -37,10 +37,9 @@ const headings = sections.flatMap((s) => [
 
 <Page title={title} headings={headings}>
   <Fragment set:html={markup(intro, "docs/benchmarks/queue.md")} />
-  <p>
+  <p class="bench-meta">
     <a href="../protocol/#what-to-report">Reporting guidelines</a> ·{" "}
-    <a href="../protocol/#propose-a-task">Propose a task</a> ·{" "}
-    <a href="../explore/">Filter comparisons</a> · <a href="../queue.json">Queue JSON</a>
+    <a href="../queue.json">Queue JSON</a>
   </p>
   <ContributionForm />
   <div class="queue-tools toolbar not-content" hidden>

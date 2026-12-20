@@ -40,30 +40,8 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 
 # ---------------------------------------------------------------------------
-# Helpers: Yosida correlation, RG phase schematic inset, parallel worker
+# Helpers: RG phase schematic inset, parallel worker
 # ---------------------------------------------------------------------------
-
-
-def yosida_spin_correlation_z(h_bath: np.ndarray, J_perp: float, J_par: float) -> tuple[np.ndarray, float]:
-    """Exact folded-basis chi^z_l = <sigma^z_imp sigma^z_l> / 4 for the anisotropic Yosida ansatz (Eqs. 42-45)."""
-    evals, evecs = np.linalg.eigh(0.5 * (h_bath + h_bath.T))
-    N_s = h_bath.shape[0]
-    n_F = N_s // 2
-    eps_pos = evals[n_F:]
-    psi_pos = evecs[:, n_F:]  # (N_s, n_pos)
-    psi0 = psi_pos[0, :]
-    if -J_par <= J_perp:
-        J_eff = 2.0 * J_perp + J_par
-        sign = -1.0  # singlet: <sigma^z_imp sigma^z_l> = -|phi_l|^2
-    else:
-        J_eff = -J_par
-        sign = +1.0  # triplet FM: <sigma^z_imp sigma^z_l> = +|phi_l|^2
-    H_y = np.diag(eps_pos) - 0.25 * J_eff * np.outer(psi0, psi0)
-    w, v = np.linalg.eigh(0.5 * (H_y + H_y.T))
-    d_vec = v[:, 0]
-    phi_l = psi_pos @ d_vec
-    chi_z = 0.25 * sign * (phi_l**2)
-    return chi_z, float(w[0])
 
 
 def _draw_rg_inset(ax_in, *, mode: str = "points") -> None:
@@ -204,7 +182,7 @@ def run_fig2(L: int = 100) -> None:
         sc = H.spin_correlations(best_res.value)
         chiz_fold = np.asarray(sc.chi_z, dtype=np.float64)
         chiz_phys = np.asarray(kp.unfold_spin_correlations(sc.chi_z), dtype=np.float64)
-        chiz_yos, ey = yosida_spin_correlation_z(h_np, J_perp, J_par)
+        chiz_yos, ey = kp.yosida_spin_correlation_z(h_np, J_perp, J_par)
         out[f"{tag}_chiz_fold"] = chiz_fold
         out[f"{tag}_chiz_phys"] = chiz_phys
         out[f"{tag}_chiz_yos"] = chiz_yos

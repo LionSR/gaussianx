@@ -1,13 +1,15 @@
-"""Shared Slater-orbital, DOS, Ramsey spectrum, and Yoshida constants for `fermi_polaron`."""
+"""Shared Slater-orbital, LLP contact-recoil, DOS, Ramsey spectrum, and Yoshida utilities for `fermi_polaron`."""
 
-import math
+from functools import partial
 
 import jax
 import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
-from ...gaussian import bosons, fermion_overlap
+from ... import minimizers
+from ...gaussian import bosons, fermion_overlap, fermions
+from ...geometry.manifolds import GrassmannManifold
 from ...observable import spectra
 from ...vqs.gaussian import FermionGaussian
 
@@ -89,17 +91,11 @@ def broadened_dos(
     width: float = 0.03,
     kind: str = "gaussian",
 ) -> Array:
-    r"""Evaluate broadened density of states $\nu(\omega) = \sum_i \delta_\eta(\omega - \omega_i)$."""
-    w = jnp.asarray(omegas)
-    g = jnp.asarray(grid)
-    diff = g[:, None] - w[None, :]
-    if kind == "gaussian":
-        return jnp.sum(jnp.exp(-0.5 * (diff / width) ** 2), axis=1) / (
-            math.sqrt(2.0 * math.pi) * width
-        )
-    if kind == "lorentzian":
-        return jnp.sum(width / (diff**2 + width**2), axis=1) / math.pi
-    raise ValueError(f"Unknown broadening kind {kind!r}; use 'gaussian' or 'lorentzian'.")
+    r"""Evaluate broadened density of states $\nu(\omega) = \sum_i \delta_\eta(\omega - \omega_i)$.
+
+    Delegates directly to `gaussianx.observable.spectra.broadened_dos`.
+    """
+    return spectra.broadened_dos(omegas, grid, width=width, kind=kind)
 
 
 def ramsey_spectrum(
@@ -115,4 +111,159 @@ def ramsey_spectrum(
     Delegates directly to `gaussianx.observable.spectra.absorption`.
     """
     return spectra.absorption(S, dt, eta=eta, omega_grid=omega_grid, n_fft=n_fft, pi_norm=True)
+
+
+# ---------------------------------------------------------------------------
+# Shared D-dimensional contact + recoil LLP Fermi polaron kernels
+# ---------------------------------------------------------------------------
+
+
+def _llp_contact_energy(
+    state_or_Gamma,
+    k_vecs: Array,
+    K_vec: Array,
+    m: Array | float,
+    inv_M: Array | float,
+    g_over_vol: Array | float,
+) -> Array:
+    r"""Exact Wick energy $\langle H_{\mathrm{LLP}}\rangle$ in $D$ dimensions on `FermionGaussian` or $\Gamma$."""
+    k2 = jnp.sum(k_vecs * k_vecs, axis=0)
+    if isinstance(state_or_Gamma, FermionGaussian):
+        G = state_or_Gamma.Gamma_f
+        rho = state_or_Gamma.density_matrix
+        n, D_corr = fermions.density_correlations(G)
+        Pf = k_vecs @ n
+        E_kin = jnp.sum((k2 / (2.0 * m)) * n)
+        E_int = g_over_vol * jnp.sum(rho).real
+        E_rec = 0.5 * inv_M * (
+            jnp.sum((K_vec - Pf) ** 2) + jnp.sum((k_vecs @ D_corr) * k_vecs)
+        )
+        return E_kin + E_int + E_rec
+
+    Gamma = jnp.asarray(state_or_Gamma)
+    n = jnp.diag(Gamma).real
+    Pf = k_vecs @ n
+    diag_e = k2 / (2.0 * m) + 0.5 * inv_M * k2 - inv_M * (K_vec @ k_vecs)
+    E_one = jnp.sum(diag_e * n) + g_over_vol * jnp.sum(Gamma).real
+    kdot = k_vecs.T @ k_vecs
+    E_ex = -0.5 * inv_M * jnp.sum(kdot * Gamma * Gamma.T).real
+    return E_one + E_ex + 0.5 * inv_M * (jnp.sum(Pf**2) + jnp.sum(K_vec**2))
+
+
+def _llp_contact_energy_orbitals(
+    X: Array,
+    k_vecs: Array,
+    K_vec: Array,
+    m: Array | float,
+    inv_M: Array | float,
+    g_over_vol: Array | float,
+) -> Array:
+    r"""$O(D N_{\mathrm{modes}} N_{\mathrm{occ}}^2)$ LLP energy on orthonormal orbitals $X$."""
+    k2 = jnp.sum(k_vecs * k_vecs, axis=0)
+    n = jnp.sum((X.conj() * X).real, axis=1)
+    Pf = k_vecs @ n
+    sumX = jnp.sum(X, axis=0)
+    diag_e = k2 / (2.0 * m) + 0.5 * inv_M * k2 - inv_M * (K_vec @ k_vecs)
+    M_k = X.conj().mT @ (k_vecs[:, :, None] * X[None, :, :])
+    E_ex = -0.5 * inv_M * jnp.sum((M_k.conj() * M_k).real)
+    return (
+        jnp.sum(diag_e * n)
+        + g_over_vol * jnp.sum((sumX.conj() * sumX).real)
+        + E_ex
+        + 0.5 * inv_M * (jnp.sum(Pf**2) + jnp.sum(K_vec**2))
+    ).real
+
+
+def _llp_contact_hartree_fock(
+    Gamma: Array,
+    k_vecs: Array,
+    K_vec: Array,
+    m: Array | float,
+    inv_M: Array | float,
+    g_over_vol: Array | float,
+) -> Array:
+    r"""Mean-field matrix $h_{kk'} = \partial E / \partial \Gamma_{k'k}$ in $D$ dimensions."""
+    k2 = jnp.sum(k_vecs * k_vecs, axis=0)
+    n = jnp.diag(Gamma).real
+    Pf = k_vecs @ n
+    diag = k2 / (2.0 * m) + 0.5 * inv_M * k2 + inv_M * ((Pf - K_vec) @ k_vecs)
+    kdot = k_vecs.T @ k_vecs
+    return jnp.diag(diag) + g_over_vol - inv_M * kdot * Gamma
+
+
+def _llp_contact_apply_hartree_fock(
+    X: Array,
+    k_vecs: Array,
+    K_vec: Array,
+    m: Array | float,
+    inv_M: Array | float,
+    g_over_vol: Array | float,
+) -> Array:
+    r"""$O(D N_{\mathrm{modes}} N_{\mathrm{occ}}^2)$ action $h^*[\Gamma] X$ for $\Gamma = X^* X^{\mathsf{T}}$."""
+    k2 = jnp.sum(k_vecs * k_vecs, axis=0)
+    n = jnp.sum((X.conj() * X).real, axis=1)
+    Pf = k_vecs @ n
+    diag = k2 / (2.0 * m) + 0.5 * inv_M * k2 + inv_M * ((Pf - K_vec) @ k_vecs)
+    sumX = jnp.sum(X, axis=0)
+    M_k = X.conj().mT @ (k_vecs[:, :, None] * X[None, :, :])
+    ex_X = jnp.sum(k_vecs[:, :, None] * (X[None, :, :] @ M_k), axis=0)
+    return diag[:, None] * X + g_over_vol * sumX[None, :] - inv_M * ex_X
+
+
+def _llp_contact_preconditioner(
+    U: Array,
+    k_vecs: Array,
+    K_vec: Array,
+    m: Array | float,
+    inv_M: Array | float,
+    g_over_vol: Array | float,
+    floor: Array | float,
+    *,
+    shifted_diag: bool = True,
+):
+    """Canonical orbital scaling for a $D$-dimensional contact+recoil LLP polaron."""
+    k2 = jnp.sum(k_vecs * k_vecs, axis=0)
+    d_kin = 0.5 * (1.0 / m + inv_M) * k2
+    n = jnp.sum((U.conj() * U).real, axis=-1)
+    Pf = k_vecs @ n
+    sumU = jnp.sum(U, axis=-2)
+    diag_h = d_kin + inv_M * ((Pf - K_vec) @ k_vecs)
+    M_k = U.conj().mT @ (k_vecs[:, :, None] * U[None, :, :])
+    S = (
+        U.conj().mT @ (diag_h[:, None] * U)
+        + g_over_vol * jnp.outer(sumU.conj(), sumU)
+        - inv_M * jnp.sum(M_k @ M_k, axis=0)
+    )
+    return _orbital_scaling(diag_h if shifted_diag else d_kin, S, floor)
+
+
+def _llp_orbital_energy(U: Array, H) -> Array:
+    return H.energy_orbitals(U)
+
+
+@partial(jax.jit, static_argnames=("multistart", "shifted_diag"))
+def _solve_llp_contact(
+    H,
+    starts: Array,
+    tol: float,
+    max_iter: int,
+    floor: Array | float,
+    *,
+    multistart: bool = False,
+    shifted_diag: bool = True,
+) -> minimizers.SolveResult:
+    """Minimize a $D$-dimensional contact+recoil LLP polaron on the Grassmann manifold."""
+    problem = minimizers.ManifoldProblem.from_manifold(
+        GrassmannManifold(), _llp_orbital_energy, H
+    )
+    solver = minimizers.LBFGS(
+        gtol=2.0 * tol,
+        max_steps=max_iter,
+        preconditioner=lambda U: _llp_contact_preconditioner(
+            U, *H._llp_params(), floor, shifted_diag=shifted_diag
+        ),
+    )
+    if multistart:
+        return minimizers.minimize_multistart(problem, starts, solver)
+    return solver.minimize(problem, starts)
 
