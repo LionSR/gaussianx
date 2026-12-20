@@ -113,6 +113,8 @@ A [second run](https://github.com/LionSR/gaussianx/blob/main/benchmarks/methods/
 
 The [script](https://github.com/LionSR/gaussianx/blob/main/benchmarks/methods/hubbard_hf.py) and [individual timings](https://github.com/LionSR/gaussianx/blob/main/benchmarks/methods/hubbard_hf_cpu.csv) include two more calls on each input. A repeated call can reuse compiled functions. These timings concern complete solves from one start at a time. They say little about the cost per iteration or about batched searches on an accelerator.
 
+To repeat the timing comparison, run `python benchmarks/methods/hubbard_hf.py --shard i 10` in a fresh process for each integer $i$ from 0 to 9. With these eight inputs the run identifiers occupy distinct residue classes modulo 10, leaving two processes idle. All processes use the same `--root`. Run the script once without `--shard` to collect the saved times. Collection requires no installation of AutoHF.
+
 ## Related software
 
 The following projects have separate maintainers. Only the packages discussed in the two checks above were exercised for this page.

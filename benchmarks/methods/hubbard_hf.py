@@ -1,8 +1,9 @@
 """Time collinear Hartree–Fock calculations from identical initial orbitals.
 
-Run each point in a fresh process on one CPU with the persistent compilation
-cache disabled. To reproduce the table, run --point 0 through --point 7, then
-call without --point to read the saved results. AutoHF is optional.
+Run one shard per fresh process on one CPU with the persistent compilation
+cache disabled. With ten shards the eight cases occupy distinct shards.
+Run --shard i 10 for i from 0 to 9, then omit --shard to write the table
+from completed runs. Only new measurements require AutoHF.
 """
 
 from pathlib import Path
@@ -31,7 +32,7 @@ class Options(Config):
     """Time one pair of solvers or collect all eight completed comparisons."""
 
     root: Path = Path("runs/hubbard_hf")
-    point: int | None = None
+    shard: tuple[int, int] | None = None
     output: Path = Path("hubbard_hf_cpu.csv")
 
 
@@ -119,18 +120,18 @@ def measure(c: Square, run: Run):
     return dict(initial_energy=initial_energy, rows=rows)
 
 
+def missing_timing(c: Square, run: Run):
+    """Keep the first-call measurements in separate processes."""
+    raise FileNotFoundError(f"Missing timing for L={c.L}, seed={c.seed} in {run.path}.")
+
+
 def main(opts: Options):
-    cases = [Square(L, seed) for L in (4, 10) for seed in range(43, 47)]
-    if opts.point is not None:
-        if not 0 <= opts.point < len(cases):
-            raise ValueError("Choose a point from 0 to 7.")
-        with jax.enable_x64():
-            sweep([cases[opts.point]], measure, root=opts.root)
+    cases = [Square(L=L, seed=seed) for L in (4, 10) for seed in range(43, 47)]
+    compute = measure if opts.shard is not None else missing_timing
+    with jax.enable_x64():
+        finished = sweep(cases, compute, root=opts.root, shard=opts.shard)
+    if opts.shard is not None:
         return
-    finished = [Run.of(c, root=opts.root) for c in cases]
-    for run in finished:
-        if not run.complete:
-            raise FileNotFoundError(run.path)
     rows = [row for item in records(finished) for row in item["rows"]]
     write_rows(
         opts.output,
