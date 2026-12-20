@@ -1,6 +1,6 @@
 ---
 import { registry, type Page } from "../lib/catalog.ts";
-import type { Note } from "../lib/layout.ts";
+import type { Finding } from "../lib/schema.ts";
 import { tasks } from "../lib/site.ts";
 import { markup, url } from "../lib/markup.ts";
 import { repo } from "../lib/files.ts";
@@ -9,7 +9,7 @@ import Refs from "./Refs.astro";
 import Sources from "./Sources.astro";
 interface Props {
   page: Page;
-  note: Note;
+  note: Finding;
 }
 const { page, note } = Astro.props;
 const { id, collapsed, question } = note;
@@ -22,19 +22,21 @@ const md = (s: string) => markup(s, page);
 ))}
 <details class="reproduction" open={collapsed === false}>
   <summary id={id} class="note-title" set:html={markup(note.note, page, true)} />
-  {note.refs && note.refs.length > 1 && <Refs page={page} refs={note.refs} />}
+  <Refs page={page} refs={note.refs} />
   {note.body && <Fragment set:html={md(note.body)} />}
   {note.parts?.map((p) => {
     const title = p.title ?? registry.roles[p.role!];
+    const partId = p.key && id + "-" + p.key;
     return (
       <>
         <p>
-          <strong class="note-title" id={p.id} set:html={markup(title, page, true)} />{" "}
+          {partId && <span id={partId + "-group"} data-finding={partId} />}
+          <strong class="note-title" id={partId} set:html={markup(title, page, true)} />{" "}
           <Refs page={page} refs={p.refs} />
           <Tags limits={page.limits(p)} />
         </p>
         <Fragment set:html={md(p.body)} />
-        {p.id && <Sources page={page} entry={{ ...p, id: p.id }} />}
+        {partId && <Sources page={page} entry={{ ...p, id: partId }} />}
       </>
     );
   })}
