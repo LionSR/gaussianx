@@ -1,0 +1,141 @@
+/* Jupyter notebook cells (nbformat v4 / JupyterLab layout) */
+.jp-CodeCell {
+  container-type: inline-size;
+  margin-block: 1.25rem;
+}
+
+.jp-InputArea,
+.jp-OutputArea-child {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  column-gap: 0.65rem;
+  align-items: start;
+}
+
+.jp-Prompt {
+  font-family: var(--sl-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  text-align: end;
+  white-space: nowrap;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.jp-InputPrompt {
+  color: var(--blue);
+  padding-block-start: 0.72rem;
+}
+
+.jp-OutputPrompt {
+  color: var(--rust);
+  padding-block-start: 0.45rem;
+}
+
+.jp-InputArea-editor {
+  min-width: 0;
+  border: 1px solid var(--sl-color-hairline-light);
+  border-radius: var(--radius);
+  overflow: hidden;
+  & pre {
+    margin: 0;
+    padding: 0.72rem 0.9rem;
+    overflow-x: auto;
+    font-size: 0.85rem;
+    line-height: 1.5;
+    border: none;
+    border-radius: 0;
+    background: light-dark(#f7f8fa, #181c24) !important;
+  }
+  & code {
+    font-family: var(--sl-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    font-size: inherit;
+    background: none;
+    padding: 0;
+  }
+}
+
+.jp-OutputArea {
+  display: grid;
+  row-gap: 0.35rem;
+  margin-block-start: 0.4rem;
+}
+
+.jp-OutputArea-output {
+  min-width: 0;
+  margin: 0;
+}
+
+.jp-stream,
+.jp-plain,
+.jp-error,
+.jp-RawCell {
+  font-family: var(--sl-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 0.83rem;
+  line-height: 1.45;
+  padding: 0.45rem 0.9rem;
+  border: none;
+  border-radius: 0;
+  overflow-x: auto;
+  color: var(--ink);
+}
+
+.jp-stdout,
+.jp-plain {
+  white-space: pre;
+  background: transparent;
+  border-inline-start: 2px solid var(--sl-color-hairline-light);
+}
+
+.jp-stderr,
+.jp-error {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: color-mix(in srgb, var(--rust) 10%, transparent);
+  border-inline-start: 2px solid var(--rust);
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+.jp-image {
+  padding-block: 0.25rem;
+  & img,
+  & svg {
+    display: block;
+    max-inline-size: 100%;
+    block-size: auto;
+    background: #fff;
+    border-radius: var(--radius);
+  }
+}
+
+:root[data-theme="dark"] .jp-image img {
+  padding: 0.4rem;
+}
+
+.jp-html {
+  overflow-x: auto;
+  font-size: var(--sl-text-sm);
+}
+
+.jp-RawCell {
+  margin-block: 1rem;
+  white-space: pre-wrap;
+  border: 1px solid var(--sl-color-hairline-light);
+  border-radius: var(--radius);
+}
+
+@container (width < 40rem) {
+  .jp-InputArea,
+  .jp-OutputArea-child {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0.2rem;
+  }
+  .jp-Prompt {
+    text-align: start;
+    padding-block-start: 0;
+    font-size: 0.72rem;
+  }
+  .jp-OutputPrompt:empty {
+    display: none;
+  }
+}

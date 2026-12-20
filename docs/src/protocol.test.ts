@@ -29,6 +29,14 @@ function comparison(label: string, tags: string[]): Subject {
   };
 }
 
+test("a note identifier is a single HTML fragment", () => {
+  const page = comparison("calculated", ["compared"]);
+  const note = { id: "note-breaking-mass", note: "String breaking" };
+  subject.parse({ ...page, notes: [note] });
+  const invalid = { ...note, id: "note-breaking-mass [ old-anchor ]" };
+  assert.equal(subject.safeParse({ ...page, notes: [invalid] }).success, false);
+});
+
 test("a published reference does not change the coverage of a calculated curve", async () => {
   for (const label of ["full", "calculated"]) {
     const page = await pageModel(comparison(label, ["matched", "published"]), "test");

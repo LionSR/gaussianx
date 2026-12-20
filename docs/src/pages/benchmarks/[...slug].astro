@@ -6,7 +6,6 @@ import Method from "../../components/Method.astro";
 import Costs from "../../components/Costs.astro";
 import Tags from "../../components/Tags.astro";
 import Finding from "../../components/Finding.astro";
-import { collection, picture } from "../../media/gallery.ts";
 import { pages } from "../../lib/site.ts";
 import { visible } from "../../lib/catalog.ts";
 import { plain } from "../../lib/search.ts";
@@ -19,7 +18,6 @@ export function getStaticPaths() {
   }));
 }
 const page = pages[Astro.props.key];
-const plate = collection.plates[page.illustration];
 const { audit, experiment_group: group, results, methods } = page;
 const md = (s: string) => markup(s, page);
 const inline = (s: string) => markup(s, page, true);
@@ -38,7 +36,7 @@ const headings = [
 ];
 ---
 
-<Page title={plain(page.title)} headings={headings} id={page.id ?? slug(page.title)}>
+<Page title={plain(page.title)} headings={headings}>
   {group && (
     <p>
       <strong>{group} group</strong> · <Fragment set:html={inline(page.citation)} />
@@ -75,16 +73,6 @@ const headings = [
     <Costs page={page} />
   </div>
   <h2 id="results">Results</h2>
-  {plate && (
-    <figure class="doc-figure physics-example">
-      <Fragment set:html={picture(plate)} />
-      <figcaption>
-        <p class="physics-result">
-          {plate.motivation} {plate.answer} <a href={url(plate.link)}>{plate.result!.label}</a>
-        </p>
-      </figcaption>
-    </figure>
-  )}
   <BenchmarkContent page={page} blocks={results} />
 
   <h2 id="methods">Methods</h2>

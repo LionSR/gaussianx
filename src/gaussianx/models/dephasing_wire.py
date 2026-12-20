@@ -34,7 +34,7 @@ from jax import Array
 import lineax as lx
 import numpy as np
 
-from .. import driver, dynamics, lattice, quadrature
+from .. import dynamics, lattice, quadrature
 
 
 @jax.tree_util.register_dataclass
@@ -211,24 +211,35 @@ def two_point_rhs(C: Array, params: DephasingWireParams) -> Array:
 
 
 def _evolve(rhs, state, H, dt, n_steps, observe, *args, integrator: str, stride: int):
-    """`driver.sample_path` with its sample times: `(times, samples, last)`, dropping an incomplete final stride."""
+    """Integrate `rhs(state, H, *args)`, returning `(times, samples, last)` every `stride` steps.
+
+    An incomplete final stride is dropped.
+    """
     stride = max(1, int(stride))
     n_out = int(n_steps) // stride
-    last, samples = driver.sample_path(
-        rhs, state, H, dt, n_out * stride, observe, *args, stride=stride, integrator=integrator
+    last, samples = _evolve_path(
+        state, H, dt, args, rhs=rhs, observe=observe, n_out=n_out, stride=stride, integrator=integrator
     )
     return jnp.arange(n_out + 1) * (jnp.asarray(dt, dtype=jnp.float64) * stride), samples, last
 
 
-def _observe_state(state, _H, _initial):
+@partial(jax.jit, static_argnames=("rhs", "observe", "n_out", "stride", "integrator"))
+def _evolve_path(state, H, dt, args, *, rhs, observe, n_out, stride, integrator):
+    def step(y, _):
+        return dynamics.step(integrator, lambda z, _t, *a: rhs(z, *a), y, 0.0, dt, H, *args)
+
+    return dynamics.record_steps(step, state, dynamics.strided(n_out * stride, stride)[0], observe)
+
+
+def _observe_state(state):
     return state
 
 
-def _observe_density(C, _H, _initial):
+def _observe_density(C):
     return jnp.real(jnp.diagonal(C))
 
 
-def _observe_density_cumulant(pair, _H, _initial):
+def _observe_density_cumulant(pair):
     i = jnp.arange(pair[0].shape[0])
     return jnp.real(pair[1][i[:, None], i, i, i[:, None]])
 

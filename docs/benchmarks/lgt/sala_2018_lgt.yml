@@ -1,5 +1,4 @@
 title: String breaking in U(1) and SU(2) gauge theories
-id: 11d-mathrmu1-and-mathrmsu2-lattice-gauge-theories-arxiv180505190-181104899
 illustration: gauge
 label: Lattice gauge fields
 order: 220
@@ -41,7 +40,6 @@ citation: |-
 
 notes:
   - id: note-flux-coupling
-    aliases: [note-use-unit-gauge-coupling-for-fig-1cd-of-arxiv181104899]
     note: Gauge coupling in the flux dynamics
     tags: [s3, c3, inferred, parameters]
     refs: [1811-fig1(c–d)]
@@ -52,10 +50,6 @@ notes:
       Although the caption of [Fig. 1(c)][1811-fig1] states $g=0.1$, the proceedings text defines $g=g_0^2 a$ where the longer paper uses $g^2=g_0^2 a$. Comparing panels (c) and (d) with [Fig. 3(b,e)][1805-fig3] at $m=0.1$ suggests $g=1$; however, the saved runs omit the caption setting, and visual agreement at the inferred value does not establish $g$.
 
   - id: note-breaking-mass
-    aliases:
-      [
-        note-compare-the-two-masses-at-the-transition-in-fig-2a-of-arxiv181104899,
-      ]
     note: Mass dependence of string breaking
     tags: [s5, c4, inferred, parameters]
     refs: [1811-fig2(a)]

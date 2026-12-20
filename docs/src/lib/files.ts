@@ -43,26 +43,16 @@ export function selectedRows(file: string, where?: Saved["where"]) {
 }
 
 export async function array(file: string, field: string, axis?: number) {
-  if (file.endsWith(".nc")) {
-    const { File, Dataset, ready } = await import("h5wasm/node");
-    await ready;
-    const source = new File(resultPath(file), "r");
-    try {
-      const fieldData = source.get(field);
-      if (!(fieldData instanceof Dataset)) throw new Error(`${file}: unknown array ${field}`);
-      return axis === undefined ? fieldData.value : fieldData.shape?.[axis];
-    } finally {
-      source.close();
-    }
+  const { File, Dataset, ready } = await import("h5wasm/node");
+  await ready;
+  const source = new File(resultPath(file), "r");
+  try {
+    const fieldData = source.get(field);
+    if (!(fieldData instanceof Dataset)) throw new Error(`${file}: unknown array ${field}`);
+    return axis === undefined ? fieldData.value : fieldData.shape?.[axis];
+  } finally {
+    source.close();
   }
-  const { unzipSync } = await import("fflate");
-  const { load } = await import("npyjs");
-  const name = field + ".npy";
-  const data = await load(
-    unzipSync(readFileSync(resultPath(file)), { filter: (entry) => entry.name === name })[name],
-  );
-  if (axis !== undefined) return data.shape[axis];
-  return data.shape.length ? data.data : (data.data as unknown as ArrayLike<number>)[0];
 }
 
 export async function scalar({ file, field, axis, where }: Saved): Promise<number | string> {
@@ -75,7 +65,7 @@ export async function scalar({ file, field, axis, where }: Saved): Promise<numbe
     if ((where && selected.length !== 1) || values.length !== 1 || !values[0])
       throw new Error(`${file}: ambiguous ${field}`);
     value = JSON.parse(values[0]);
-  } else if (/\.(nc|npz)$/.test(file)) {
+  } else if (file.endsWith(".nc")) {
     value = await array(file, field, axis);
     if (typeof value === "bigint") value = Number(value);
   }
@@ -85,35 +75,23 @@ export async function scalar({ file, field, axis, where }: Saved): Promise<numbe
 }
 
 const hash = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
-// Preserve the sorted, ASCII-escaped JSON used by existing independent audits.
-function auditJson(x: unknown): string {
-  if (Array.isArray(x)) return "[" + x.map(auditJson).join(", ") + "]";
+
+function canonicalJson(x: unknown): string {
+  if (Array.isArray(x)) return "[" + x.map(canonicalJson).join(",") + "]";
   if (x && typeof x === "object") {
     return (
       "{" +
       Object.entries(x)
         .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-        .map(([k, v]) => auditJson(k) + ": " + auditJson(v))
-        .join(", ") +
+        .map(([k, v]) => JSON.stringify(k) + ":" + canonicalJson(v))
+        .join(",") +
       "}"
     );
   }
-  return JSON.stringify(x).replace(
-    /[\u007f-\uffff]/g,
-    (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"),
-  );
+  return JSON.stringify(x);
 }
 
-export function auditDigest({ audit, methods, results: findings, ...rest }: Subject) {
-  // Retain the record format used by existing independent reviews.
-  const content = [...methods, ...findings];
-  const record = { ...rest, content };
-  const first = methods[0];
-  if (first && "name" in first) {
-    const { name, settings, ...setup } = first;
-    Object.assign(record, setup, { method_label: name }, settings && { method: settings });
-    content.shift();
-  }
+export function auditDigest({ audit, ...record }: Subject) {
   const paths = unique(
     Array.from(
       JSON.stringify(record).matchAll(/[\w./+-]+\.(?:csv(?:\.gz)?|json|nc|npy|npz)\b/g),
@@ -125,5 +103,5 @@ export function auditDigest({ audit, methods, results: findings, ...rest }: Subj
   const data = Object.fromEntries(
     paths.map((name) => [name, hash(readFileSync(resultPath(name)))]),
   );
-  return { digest: "sha256:" + hash(auditJson([record, data])).slice(0, 16), paths };
+  return { digest: "sha256:" + hash(canonicalJson([record, data])).slice(0, 16), paths };
 }

@@ -30,7 +30,7 @@ from jax import Array
 import numpy as np
 
 from ... import lattice, minimizers, solvers
-from ..._compat import replace
+from copy import replace
 from ...gaussian import fermion_twist, fermions
 from ...observable.mean_field import bdg_gap_step
 from ...results import SolveResult

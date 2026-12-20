@@ -8,7 +8,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from .._compat import replace
+from copy import replace
 from ..geometry.krylov import _build_tridiag, _lanczos_reorth
 from ..geometry.tangent import real_chart
 from ..solvers import SolveResult

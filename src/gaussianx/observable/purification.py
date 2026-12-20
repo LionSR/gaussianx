@@ -27,7 +27,7 @@ import jax.numpy as jnp
 from jax import Array
 from jax.scipy.linalg import expm, solve_triangular
 
-from .._compat import replace
+from copy import replace
 from ..gaussian import bosons, fermions, metaplectic
 from ..geometry.manifolds import polar_retract
 from ..minimizers import LBFGS, ManifoldProblem, minimize_multistart
