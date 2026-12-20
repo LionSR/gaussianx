@@ -5,10 +5,10 @@
         16,
         18
       ],
+      "resolution": 0.001,
       "scaled_M2": null,
       "U4": {
-        "Tc": 0.6698,
-        "err": 0.0
+        "Tc": 0.6686
       }
     },
     "sampling": {
@@ -31,10 +31,10 @@
         16,
         18
       ],
+      "resolution": 0.001,
       "scaled_M2": null,
       "U4": {
-        "Tc": 1.7741,
-        "err": 0.0
+        "Tc": 1.7564
       }
     },
     "sampling": {

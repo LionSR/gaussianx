@@ -708,6 +708,35 @@ def compute_krylov_figs(ed: Spectrum, force: bool = False, cluster: bool = False
     return out
 
 
+# Mean-field U4 and L^{2} M2 crossings of the two largest sides on a 0.001 grid around both transitions. The
+# iteration cap is raised so that every point reaches the solver tolerance; residual and iteration count are stored.
+MF_CROSS_SIDES = (16, 18)
+MF_CROSS_GRID = {"V1": np.round(np.arange(0.640, 0.7005, 0.001), 3), "V2": np.round(np.arange(1.700, 1.8005, 0.001), 3)}
+MF_CROSS_MAX_ITER = 1_000_000
+MF_TOL = 1e-12
+
+
+def compute_mf_crossing_grid(force: bool = False) -> dict:
+    """Thermal mean field at `MF_CROSS_SIDES` on `MF_CROSS_GRID`, saved with residuals and iteration counts."""
+    path = DATA_DIR / "mf_crossing_grid.nc"
+    if not force and path.exists():
+        return read_arrays(path, as_dict=True)
+    data = {"L": np.asarray(MF_CROSS_SIDES)}
+    for tag, T in MF_CROSS_GRID.items():
+        runs = [[thermal_mf_tv(TVLatticeSpec(L, L, J=1.0, V=float(tag[1:])), 1.0 / float(t), max_iter=MF_CROSS_MAX_ITER, tol=MF_TOL)
+                 for t in T] for L in MF_CROSS_SIDES]
+        data[f"T_{tag}"] = T
+        for key in ("M2", "U4", "residual", "n_iter"):
+            data[f"{key}_{tag}"] = np.array([[r[key] for r in row] for row in runs])
+        data[f"converged_{tag}"] = data[f"residual_{tag}"] <= MF_TOL
+    dims = {"L": ("L",)}
+    for tag in MF_CROSS_GRID:
+        dims |= {f"T_{tag}": (f"T_{tag}",)} | {f"{key}_{tag}": ("L", f"T_{tag}") for key in ("M2", "U4", "residual", "n_iter", "converged")}
+    data |= {"max_iter": MF_CROSS_MAX_ITER, "tol": MF_TOL}
+    write_arrays(path, data, dims)
+    return data
+
+
 def compute_canonical_figs(ed: Spectrum, force: bool = False, cluster: bool = False):
     """Compute thermal MF, iGasampling, and rGasampling data for Figs. 5, 6, 7, 11, 12, 13, 14."""
     c_path = DATA_DIR / "canonical_figs5_6_7_11_12_13_14.nc"
@@ -821,33 +850,36 @@ def _crossing(T: np.ndarray, ya: np.ndarray, yb: np.ndarray, ea=None, eb=None, n
     if np.isnan(tc):
         return None
     if ea is None:
-        return {"Tc": round(tc, 4), "err": 0.0}
+        return {"Tc": round(tc, 4)}
     draws = d + np.hypot(ea, eb) * np.random.default_rng(0).standard_normal((n_boot, d.size))
     tcs = np.array([spectra.first_downward_zero(T, row) for row in draws])
     lo, hi = np.nanpercentile(tcs, [16, 84])
     return {"Tc": round(tc, 4), "err": round(0.5 * (hi - lo), 4), "found": round(float(np.isfinite(tcs).mean()), 3)}
 
 
-def compute_crossings(cn: dict, converged: bool) -> dict:
+def compute_crossings(cn: dict, mf: dict, converged: bool) -> dict:
     """Crossings of L^{2 beta/nu} M2 and U4 between the two largest sides (Figs. 6, 11, 13, 14), saved as JSON.
 
-    `converged` records whether the sampling data passed the equilibration check (only the pooled cluster shards do).
+    Mean field uses the fine grid `mf` (`compute_mf_crossing_grid`), whose step is the stated resolution; sampling
+    uses the critical window of `cn`. `converged` records whether the sampling data passed the equilibration check
+    (only the pooled cluster shards do).
     """
     out = {}
     L_mc = [int(x) for x in cn["L_mc_list"]]
     for tag in ("V1", "V2"):
-        out[tag] = {}
-        for mode, (La, Lb), power in (("mean_field", (16, 18), 2.0), ("sampling", tuple(L_mc[-2:]), 0.25)):
-            key = "mf" if mode == "mean_field" else "mc"
-            T = cn[f"T_{key}_crit_{tag}"]
-            entry = {"L": [La, Lb]}
-            for obs, scale in (("scaled_M2", lambda L: L**power), ("U4", lambda L: 1.0)):
-                name = "M2" if obs == "scaled_M2" else "U4"
-                y = [scale(L) * cn[f"{key}_{name}_crit_{tag}_L{L}"] for L in (La, Lb)]
-                errs = [scale(L) * cn[f"mc_{name}e_crit_{tag}_L{L}"] for L in (La, Lb)] if key == "mc" else [None, None]
-                entry[obs] = _crossing(T, *y, *errs)
-            out[tag][mode] = entry
-        out[tag]["sampling"]["converged"] = converged
+        T_mf = mf[f"T_{tag}"]
+        if not np.all(mf[f"converged_{tag}"]):
+            raise RuntimeError(f"Mean-field grid {tag} has points above the solver tolerance; raise MF_CROSS_MAX_ITER.")
+        mean_field = {"L": list(MF_CROSS_SIDES), "resolution": round(float(np.max(np.diff(T_mf))), 4)}
+        for obs, name, scale in (("scaled_M2", "M2", lambda L: L**2.0), ("U4", "U4", lambda L: 1.0)):
+            mean_field[obs] = _crossing(T_mf, *(scale(L) * mf[f"{name}_{tag}"][i] for i, L in enumerate(MF_CROSS_SIDES)))
+        La, Lb = L_mc[-2:]
+        sampling = {"L": [La, Lb]}
+        for obs, name, scale in (("scaled_M2", "M2", lambda L: L**0.25), ("U4", "U4", lambda L: 1.0)):
+            y = [scale(L) * cn[f"mc_{name}_crit_{tag}_L{L}"] for L in (La, Lb)]
+            errs = [scale(L) * cn[f"mc_{name}e_crit_{tag}_L{L}"] for L in (La, Lb)]
+            sampling[obs] = _crossing(cn[f"T_mc_crit_{tag}"], *y, *errs)
+        out[tag] = {"mean_field": mean_field, "sampling": sampling | {"converged": converged}}
     (DATA_DIR / "crossings.json").write_text(json.dumps(out, indent=2) + "\n")
     return out
 
@@ -1196,6 +1228,7 @@ def main():
     parser.add_argument("--iga-point", nargs=3, type=float, action="append", metavar=("V", "L", "T"), help="Restrict --iga-shard to these points (repeatable).")
     parser.add_argument("--iga-summary", action="store_true", help="Save the equilibration check of the stored iGasampling shards.")
     parser.add_argument("--krylov-only", action="store_true", help="Recompute only the Krylov figures (3, 4, 8-10) and skip plotting.")
+    parser.add_argument("--mf-crossings", action="store_true", help="Recompute the fine mean-field crossing grid and crossings.json from the stored sampling data, then stop.")
     parser.add_argument("--refresh-krylov-rga", action="store_true", help="Recompute only Krylov figs and Fig. 7 rGasampling while preserving cached iGasampling.")
     args = parser.parse_args()
 
@@ -1211,6 +1244,11 @@ def main():
             return
         if args.iga_summary:
             print(json.dumps(igasampling_equilibration(), indent=2))
+            return
+        if args.mf_crossings:
+            cn = read_arrays(DATA_DIR / "canonical_figs5_6_7_11_12_13_14.nc", as_dict=True)
+            converged = json.loads((DATA_DIR / "crossings.json").read_text())["V1"]["sampling"]["converged"]
+            print(json.dumps(compute_crossings(cn, compute_mf_crossing_grid(force=True), converged), indent=2))
             return
         if args.krylov_only:
             compute_krylov_figs(exact_spectrum(TVLatticeSpec(4, 4, J=1.0, V=1.0)), force=True, cluster=args.cluster)
@@ -1245,7 +1283,7 @@ def main():
             ed, mv = compute_ed_and_minvar(force=args.force)
             kr = compute_krylov_figs(ed, force=args.force, cluster=args.cluster)
             cn = compute_canonical_figs(ed, force=args.force, cluster=args.cluster)
-            compute_crossings(cn, converged=args.cluster)
+            compute_crossings(cn, compute_mf_crossing_grid(force=args.force), converged=args.cluster)
         plot_all_figures(ed, mv, kr, cn)
 
 
