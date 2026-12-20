@@ -16,7 +16,7 @@ from jax import Array
 import jax.numpy as jnp
 
 from ...lattice import PeriodicLattice, translation_perms
-from ...quadrature import QuadratureGrid, su2_spin_grid
+from ...quadrature import QuadratureGrid, exact_su2_grid, su2_spin_grid
 from .._base import _PureState
 from ..gaussian import BosonGaussian, BosonKet, Coherent
 from ..slater import SpinSlater
@@ -329,7 +329,7 @@ def project_su2_spin(
     S: float = 0.0,
     M: float = 0.0,
     K: float | None = None,
-    n_beta: int = 8,
+    n_beta: int | None = None,
     n_alpha: int | None = None,
     n_gamma: int | None = None,
     perms: Array | None = None,
@@ -344,9 +344,11 @@ def project_su2_spin(
 
     - For `SpinSlater` (UHF, exact $\hat{S}_z$ eigenstate with $M = K = (K_\uparrow - K_\downarrow)/2$):
       embeds into a $2N$-mode `SlaterKet` and performs 1D $\beta$-only quadrature
-      ($Q_{\mathrm{spin}} = n_\beta$, exact to machine precision for $n_\beta > N_e / 2$).
+      ($Q_{\mathrm{spin}} = n_\beta$).
     - For $2N$-mode `SlaterKet` (GHF, general non-collinear spinor orbitals):
-      performs full 3D $(\alpha, \beta, \gamma)$ quadrature (defaulting `n_alpha = n_gamma = n_beta`).
+      performs full 3D $(\alpha, \beta, \gamma)$ quadrature.
+    - Grid sizes left as `None` take the smallest exact values of
+      `gaussianx.quadrature.exact_su2_grid` for the determinant's $N$ sites and $N_e$ electrons.
     - When `perms` (shape `(Q_space, N)`) is provided, forms the exact tensor-product
       projector $\hat{P}^S_{M K} \hat{P}_{\mathrm{space}}$ with $Q = Q_{\mathrm{spin}} \cdot Q_{\mathrm{space}}$
       images, returning a Layer-1 `SymmetryProjectedState` compatible with
@@ -375,6 +377,7 @@ def project_su2_spin(
                 f"SpinSlater has fixed S_z = {sz_uhf}; continuous beta-only projection requires M == K == S_z "
                 f"(got M={M}, K={K}). Convert to a 2N-mode SlaterKet for general M != K."
             )
+        n_electrons = k_dn + k_up
         na = 1 if n_alpha is None else int(n_alpha)
         ng = 1 if n_gamma is None else int(n_gamma)
     elif isinstance(ket, SlaterKet):
@@ -385,12 +388,14 @@ def project_su2_spin(
         ref_ket = SlaterKet(orbitals=ket.orbitals.astype(cdtype))
         if K is None:
             K = M
-        na = int(n_beta) if n_alpha is None else int(n_alpha)
-        ng = int(n_beta) if n_gamma is None else int(n_gamma)
+        n_electrons = int(ket.orbitals.shape[-1])
+        na = exact_su2_grid(n_sites, n_electrons, S=S, M=M)[0] if n_alpha is None else int(n_alpha)
+        ng = exact_su2_grid(n_sites, n_electrons, S=S, M=K)[0] if n_gamma is None else int(n_gamma)
     else:
         raise TypeError(f"project_su2_spin expects SpinSlater or 2N-mode SlaterKet, got {type(ket).__name__}.")
 
-    (r_dd, r_du, r_ud, r_uu), w_spin = su2_spin_grid(S, M, K, n_beta=n_beta, n_alpha=na, n_gamma=ng)
+    nb = exact_su2_grid(n_sites, n_electrons, S=S)[1] if n_beta is None else int(n_beta)
+    (r_dd, r_du, r_ud, r_uu), w_spin = su2_spin_grid(S, M, K, n_beta=nb, n_alpha=na, n_gamma=ng)
     r_dd_j = jnp.asarray(r_dd, dtype=cdtype)
     r_du_j = jnp.asarray(r_du, dtype=cdtype)
     r_ud_j = jnp.asarray(r_ud, dtype=cdtype)

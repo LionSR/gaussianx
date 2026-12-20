@@ -6,17 +6,15 @@ Evaluates `Hubbard` matrix elements and exact conditional traces on both:
   density covariance), and
 - `NonGaussian(ref, SpinSymmetricControlLayer)` (disjoint occupation-controlled
   spin-symmetric unitary with exact pre-layer pullback contractions,
-  conditional-vs-independent comparators, post-layer 1-RDMs, density
-  covariances, and exact total spin $\langle S^2 \rangle$).
+  post-layer 1-RDMs, density covariances, and exact total spin
+  $\langle S^2 \rangle$).
 
 Supports both pure `SpinSlater` and thermal `CanonicalSpinSlater` reference states.
 """
 
 from .prelayer import (
-    ContractionComparison,
     PrelayerHubbardBreakdown,
     SpinBalanceDiagnostics,
-    compare_conditional_vs_independent,
     prelayer_density_correlations,
     prelayer_hubbard_expectation,
     prelayer_one_body_density,

@@ -2,12 +2,11 @@ r"""Exact pre-layer pullback contractions for `SpinSymmetricControlLayer`.
 
 Holds the evaluators of $\mathrm{Tr}(\rho_0 U^\dagger O U)$ that sum over the
 occupations of the control sites: the Hubbard energy
-(`prelayer_hubbard_expectation`) and its comparison with the
-independent-control approximation (`compare_conditional_vs_independent`), the
-post-layer one-body density matrices (`prelayer_one_body_density`), density
-covariances (`prelayer_density_correlations`), total spin
-(`total_spin_squared`) and `spin_balance_diagnostics`, with their result
-tuples. The single-spin traces come from `conditional`.
+(`prelayer_hubbard_expectation`), the post-layer one-body density matrices
+(`prelayer_one_body_density`), density covariances
+(`prelayer_density_correlations`), total spin (`total_spin_squared`) and
+`spin_balance_diagnostics`, with their result tuples. The single-spin traces
+come from `conditional`.
 """
 
 import itertools
@@ -15,6 +14,7 @@ from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 
 from ...transformations.fock_unitary import SpinSymmetricControlLayer
@@ -25,7 +25,6 @@ from .conditional import (
     _conditional_generalized_trace,
     _conditional_prob_and_1rdm,
     _make_spin_reps,
-    _unconditioned_unitary_trace,
 )
 from .sampling import _reference_shape
 
@@ -40,14 +39,6 @@ class PrelayerHubbardBreakdown(NamedTuple):
     control_target_hops: Array
     doublons_control: Array
     doublons_target: Array
-
-
-class ContractionComparison(NamedTuple):
-    r"""Side-by-side exact conditional vs independent pre-layer Hubbard contractions (identical JW signs)."""
-
-    conditional: PrelayerHubbardBreakdown
-    independent: PrelayerHubbardBreakdown
-    difference: PrelayerHubbardBreakdown
 
 
 class SpinBalanceDiagnostics(NamedTuple):
@@ -214,10 +205,8 @@ def _evaluate_control_changing_hop(
     p: int,
     q: int,
     spin: str,
-    *,
-    include_independent: bool = False,
-) -> tuple[Array, Array | None]:
-    r"""Exact (and optionally independent) pre-layer expectation $\langle U^\dagger c_{p\sigma}^\dagger c_{q\sigma} U \rangle$."""
+) -> Array:
+    r"""Exact pre-layer expectation $\langle U^\dagger c_{p\sigma}^\dagger c_{q\sigma} U \rangle$."""
     L = U.n_sites
     ctrl_sites = U.control_sites
     non_ctrl_sites = U.non_control_sites
@@ -231,11 +220,9 @@ def _evaluate_control_changing_hop(
     if spin == "dn":
         act_rep = tables["dn_rep"]
         spec_rep = tables["up_rep"]
-        p0_spec = tables["p0_up"]
     else:
         act_rep = tables["up_rep"]
         spec_rep = tables["dn_rep"]
-        p0_spec = tables["p0_dn"]
 
     base_dt = jnp.result_type(act_rep[1], spec_rep[1], R_dn_grid, R_up_grid)
     if chi_grid is not None:
@@ -244,7 +231,6 @@ def _evaluate_control_changing_hop(
 
     pairs = _control_hop_pairs(p, q, ctrl_sites, all_bits, bit_to_idx)
     total_cond = jnp.asarray(0.0, dtype=base_dt)
-    total_ind = jnp.asarray(0.0, dtype=base_dt) if include_independent else None
     n_cfg = len(all_bits)
 
     # Pre-group spectator indices by occupied control count m1 for batched F_spec evaluation.
@@ -309,27 +295,16 @@ def _evaluate_control_changing_hop(
 
         total_cond = total_cond + jnp.sum(phase_fac * T_act * F_spec)
 
-        if include_independent:
-            T_hop_only = _conditional_generalized_trace(
-                act_rep, non_ctrl_sites, E_ket, E_bra, eye_L
-            )
-            ov_act = _unconditioned_unitary_trace(act_rep, M_act)
-            ov_spec = _unconditioned_unitary_trace(spec_rep, M_spec)
-            total_ind = total_ind + jnp.sum(
-                phase_fac * (T_hop_only * ov_act) * (p0_spec * ov_spec)
-            )
-
-    return total_cond, total_ind
+    return total_cond
 
 
 def _prelayer_hubbard_core(
     H: Hubbard,
     state: NonGaussian | SpinSlater | CanonicalSpinSlater,
     *,
-    include_independent: bool,
     edges: Array | None,
     max_exact_control_sites: int,
-) -> tuple[PrelayerHubbardBreakdown, PrelayerHubbardBreakdown | None]:
+) -> PrelayerHubbardBreakdown:
     ref, U, L, n_dn, n_up = _unwrap_symmetric_state(state)
     h = jnp.asarray(H.hopping)
     if h.shape != (L, L):
@@ -397,32 +372,9 @@ def _prelayer_hubbard_core(
             doub_t_cond = jnp.sum(U_site[targ_idx] * jnp.sum(diag_dn_t * diag_up_t, axis=(0, 1))).astype(rdtype)
         else:
             doub_t_cond = zero_r
-
-        if include_independent:
-            P0_dn_bar = P0_dn[nc_idx[:, None], nc_idx[None, :]]
-            P0_up_bar = P0_up[nc_idx[:, None], nc_idx[None, :]]
-            P_dn_ind_rot = jnp.einsum("duij,jk,dulk->duil", R_dn_bar, P0_dn_bar, R_dn_bar.conj())
-            P_up_ind_rot = jnp.einsum("duij,jk,dulk->duil", R_up_bar, P0_up_bar, R_up_bar.conj())
-            w_du = p0_dn[:, None] * p0_up[None, :]
-            P_dn_bar_ind = jnp.einsum("du,duij->ij", w_du, P_dn_ind_rot)
-            P_up_bar_ind = jnp.einsum("du,duij->ij", w_du, P_up_ind_rot)
-            target_hops_ind = jnp.sum(h_bar * (P_dn_bar_ind + P_up_bar_ind).mT).real.astype(rdtype)
-            if target_sites:
-                diag_dn_ti = jnp.diagonal(P_dn_ind_rot, axis1=-2, axis2=-1).real[..., targ_in_bar]
-                diag_up_ti = jnp.diagonal(P_up_ind_rot, axis1=-2, axis2=-1).real[..., targ_in_bar]
-                doub_t_ind = jnp.sum(
-                    U_site[targ_idx] * jnp.sum(w_du[:, :, None] * diag_dn_ti * diag_up_ti, axis=(0, 1))
-                ).astype(rdtype)
-            else:
-                doub_t_ind = zero_r
-        else:
-            target_hops_ind = None
-            doub_t_ind = None
     else:
         target_hops_cond = zero_r
         doub_t_cond = zero_r
-        target_hops_ind = zero_r if include_independent else None
-        doub_t_ind = zero_r if include_independent else None
 
     # 3. Control & spectator doublons (invariant under U: i in A union C).
     inv_doub_sites = tuple(i for i in range(L) if i not in set(target_sites))
@@ -438,7 +390,7 @@ def _prelayer_hubbard_core(
     if edges is not None:
         if isinstance(edges, jax.core.Tracer):
             raise ValueError("edges must be a concrete static array for prelayer_hubbard_expectation.")
-        edges_np = jax.device_get(jnp.asarray(edges, dtype=jnp.int32))
+        edges_np = np.asarray(edges, dtype=np.int32)
         if edges_np.ndim != 2 or edges_np.shape[1] != 2:
             raise ValueError(f"edges must have shape (E, 2), got {edges_np.shape}.")
         touching_edges = [
@@ -460,17 +412,11 @@ def _prelayer_hubbard_core(
 
     cc_cond = zero_r
     ct_cond = zero_r
-    cc_ind = zero_r if include_independent else None
-    ct_ind = zero_r if include_independent else None
 
     for i, j in touching_edges:
         t_ij = h[i, j]
-        val_dn, ind_dn = _evaluate_control_changing_hop(
-            U, tables, i, j, "dn", include_independent=include_independent
-        )
-        val_up, ind_up = _evaluate_control_changing_hop(
-            U, tables, i, j, "up", include_independent=include_independent
-        )
+        val_dn = _evaluate_control_changing_hop(U, tables, i, j, "dn")
+        val_up = _evaluate_control_changing_hop(U, tables, i, j, "up")
         # Hermitian pair h_{ij} c_i^dag c_j + h_{ji} c_j^dag c_i = 2 Re(h_{ij} <c_i^dag c_j>).
         contrib_c = (2.0 * (t_ij * (val_dn + val_up)).real).astype(rdtype)
         is_cc = (i in ctrl_set) and (j in ctrl_set)
@@ -478,14 +424,8 @@ def _prelayer_hubbard_core(
             cc_cond = cc_cond + contrib_c
         else:
             ct_cond = ct_cond + contrib_c
-        if include_independent:
-            contrib_i = (2.0 * (t_ij * (ind_dn + ind_up)).real).astype(rdtype)
-            if is_cc:
-                cc_ind = cc_ind + contrib_i
-            else:
-                ct_ind = ct_ind + contrib_i
 
-    cond_bd = PrelayerHubbardBreakdown(
+    return PrelayerHubbardBreakdown(
         total=onsite_ctrl + target_hops_cond + cc_cond + ct_cond + doub_ctrl + doub_t_cond,
         onsite_control=onsite_ctrl,
         target_hops_and_onsite=target_hops_cond,
@@ -494,19 +434,6 @@ def _prelayer_hubbard_core(
         doublons_control=doub_ctrl,
         doublons_target=doub_t_cond,
     )
-    if not include_independent:
-        return cond_bd, None
-
-    ind_bd = PrelayerHubbardBreakdown(
-        total=onsite_ctrl + target_hops_ind + cc_ind + ct_ind + doub_ctrl + doub_t_ind,
-        onsite_control=onsite_ctrl,
-        target_hops_and_onsite=target_hops_ind,
-        control_control_hops=cc_ind,
-        control_target_hops=ct_ind,
-        doublons_control=doub_ctrl,
-        doublons_target=doub_t_ind,
-    )
-    return cond_bd, ind_bd
 
 
 def prelayer_hubbard_expectation(
@@ -526,40 +453,13 @@ def prelayer_hubbard_expectation(
     `CanonicalSpinSlater`. Scales as $O(4^{|A|} \mathrm{poly}(L))$ with
     zero dense Fock allocation on the target block $B$.
     """
-    cond_bd, _ = _prelayer_hubbard_core(
+    cond_bd = _prelayer_hubbard_core(
         H,
         state,
-        include_independent=False,
         edges=edges,
         max_exact_control_sites=max_exact_control_sites,
     )
     return cond_bd if return_breakdown else cond_bd.total
-
-
-def compare_conditional_vs_independent(
-    H: Hubbard,
-    state: NonGaussian | SpinSlater | CanonicalSpinSlater,
-    *,
-    edges: Array | None = None,
-    max_exact_control_sites: int = 6,
-) -> ContractionComparison:
-    r"""Compare exact conditional vs independent pre-layer Hubbard contractions with identical JW signs.
-
-    Returns `ContractionComparison(conditional, independent, difference)` where
-    `independent` factorizes control-sector projectors and control-change overlap
-    unitaries from the fermion bilinears ($\langle O_A O_B \rangle \approx \langle O_A \rangle \langle O_B \rangle$)
-    while keeping identical Jordan–Wigner signs and Hermiticity. Agrees identically
-    with `conditional` whenever $R_B$ is independent of $n_A$ (null control).
-    """
-    cond_bd, ind_bd = _prelayer_hubbard_core(
-        H,
-        state,
-        include_independent=True,
-        edges=edges,
-        max_exact_control_sites=max_exact_control_sites,
-    )
-    diff_bd = jax.tree.map(lambda a, b: a - b, ind_bd, cond_bd)
-    return ContractionComparison(conditional=cond_bd, independent=ind_bd, difference=diff_bd)
 
 
 def prelayer_one_body_density(
@@ -618,8 +518,8 @@ def prelayer_one_body_density(
     # Off-diagonal A-A entries: P[j, i] = <c_i^dag c_j>, P[i, j] = P[j, i]*.
     for idx_a, i in enumerate(ctrl_sites):
         for j in ctrl_sites[idx_a + 1 :]:
-            val_dn, _ = _evaluate_control_changing_hop(U, tables, i, j, "dn")
-            val_up, _ = _evaluate_control_changing_hop(U, tables, i, j, "up")
+            val_dn = _evaluate_control_changing_hop(U, tables, i, j, "dn")
+            val_up = _evaluate_control_changing_hop(U, tables, i, j, "up")
             P_dn = P_dn.at[j, i].set(val_dn.astype(dt)).at[i, j].set(jnp.conj(val_dn).astype(dt))
             P_up = P_up.at[j, i].set(val_up.astype(dt)).at[i, j].set(jnp.conj(val_up).astype(dt))
 
