@@ -158,18 +158,9 @@ def build_d4_square_geometry(
     w_orb = np.array([len(o[2]) for o in orbits_raw], dtype=np.float64)
     r2_orb = np.array([float(o[0] ** 2 + o[1] ** 2) for o in orbits_raw], dtype=np.float64)
 
-    if periodic:
-        if N == 1:
-            H_full = np.zeros((1, 1), dtype=np.float64)
-        else:
-            H_full = np.asarray(
-                lattice.PeriodicLattice.hypercube((L, L)).hopping_matrix(t=t_h, dtype=jnp.float64)
-            )
-    else:
-        hx = np.asarray(lattice.open_chain_hopping(L, t=t_h, dtype=jnp.float64))
-        H_full = np.kron(hx, np.eye(L, dtype=np.float64)) + np.kron(
-            np.eye(L, dtype=np.float64), hx
-        )
+    H_full = np.asarray(
+        lattice.rectangular_hopping((L, L), t=t_h, pbc=periodic, dtype=jnp.float64)
+    )
 
     all_keys = ("A1", "A2", "B1", "B2", "Ex")
     irrep_cols: dict[str, list[np.ndarray]] = {k: [] for k in all_keys}

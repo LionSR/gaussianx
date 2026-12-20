@@ -6,7 +6,20 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from .geometry.manifolds import _tree_frob_inner, _wirtinger_to_euc
+from .geometry.manifolds import tree_frob_inner, wirtinger_to_euc
+
+
+def gaussian_noise_like(arr: Array, key: Array, scale: float) -> Array:
+    """Draw isotropic real or complex Gaussian noise matching `arr`'s shape and dtype."""
+    rdtype = arr.real.dtype
+    if jnp.iscomplexobj(arr):
+        kr, ki = jax.random.split(key)
+        noise = (
+            jax.random.normal(kr, arr.shape, dtype=rdtype)
+            + 1j * jax.random.normal(ki, arr.shape, dtype=rdtype)
+        ) * (scale / jnp.sqrt(2.0))
+        return noise.astype(arr.dtype)
+    return (jax.random.normal(key, arr.shape, dtype=rdtype) * scale).astype(arr.dtype)
 
 
 class VariationalState:
@@ -54,11 +67,11 @@ class VariationalState:
 
     def riemannian_grad(self, euc_grad):
         """Convert a JAX Wirtinger gradient `euc_grad` to the Riemannian gradient in $T_x M$."""
-        return jax.tree.map(_wirtinger_to_euc, self, euc_grad)
+        return jax.tree.map(wirtinger_to_euc, self, euc_grad)
 
     def tangent_inner(self, u, v) -> Array:
         """Real Riemannian inner product $\\mathrm{Re}\\langle u, v \\rangle$ on $T_x M$."""
-        return _tree_frob_inner(u, v)
+        return tree_frob_inner(u, v)
 
     def project_tangent(self, euc_grad, *, real_time: bool = False):
         """Project JAX gradient `euc_grad` onto an imaginary-time (descent) or real-time flow tangent."""
@@ -74,17 +87,9 @@ class VariationalState:
         if not leaves:
             return self
         keys = jax.random.split(key, len(leaves))
-        perturbed = []
-        for leaf, k in zip(leaves, keys, strict=True):
-            if jnp.iscomplexobj(leaf):
-                kr, ki = jax.random.split(k)
-                rdtype = leaf.real.dtype
-                noise = (
-                    jax.random.normal(kr, leaf.shape, dtype=rdtype)
-                    + 1j * jax.random.normal(ki, leaf.shape, dtype=rdtype)
-                ) * (scale / jnp.sqrt(2.0))
-            else:
-                noise = jax.random.normal(k, leaf.shape, dtype=leaf.dtype) * scale
-            perturbed.append(leaf + noise.astype(leaf.dtype))
+        perturbed = [
+            (leaf + gaussian_noise_like(leaf, k, scale)).astype(leaf.dtype)
+            for leaf, k in zip(leaves, keys, strict=True)
+        ]
         cand = jax.tree.unflatten(treedef, perturbed)
         return cand.retract()

@@ -36,6 +36,7 @@ from jax import Array
 from jax.tree_util import Partial
 import numpy as np
 
+from .. import fock
 from ..geometry.krylov import eigsh
 from ..vqs.gaussian_peps import GaussianFPEPS, fhs_chern_number
 
@@ -424,17 +425,9 @@ def _pair_creators() -> tuple[np.ndarray, np.ndarray]:
     a basis state is the creation string
     $\mathcal{L}^\dagger (\psi^\dagger)^p \mathcal{D}^\dagger \mathcal{U}^\dagger \mathcal{R}^\dagger |\Omega\rangle$.
     """
-    n_modes = 9
-    dim = 1 << n_modes
-    cdags = []
-    for m in range(n_modes):
-        mat = np.zeros((dim, dim))
-        bit = 1 << (n_modes - 1 - m)
-        mask_before = ((1 << m) - 1) << (n_modes - m)
-        for s in range(dim):
-            if not (s & bit):
-                mat[s | bit, s] = -1.0 if (bin(s & mask_before).count("1") % 2) else 1.0
-        cdags.append(mat)
+    with jax.enable_x64():
+        _, cdags_j = fock.FermionFock(9).fermion_ops(bit_order="msb")
+    cdags = [np.asarray(cd.real, dtype=np.float64) for cd in cdags_j]
     l_p, l_m, psi, d_p, d_m, u_p, u_m, r_p, r_m = cdags
     negative, positive = (l_p, r_m, u_m, d_p), (l_m, r_p, u_p, d_m)
     ops_even = np.stack([[a @ b for b in positive] for a in (psi, *negative)])

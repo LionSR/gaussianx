@@ -28,7 +28,8 @@ def _pow_int(x: Array, n: int) -> Array:
     return out
 
 
-def _paulis(dtype=jnp.complex128) -> tuple[Array, Array, Array]:
+def paulis(dtype=jnp.complex128) -> tuple[Array, Array, Array]:
+    r"""Return the $2 \times 2$ Pauli matrices $(\sigma_x, \sigma_y, \sigma_z)$ with the requested `dtype`."""
     sx = jnp.array([[0.0, 1.0], [1.0, 0.0]], dtype=dtype)
     sy = jnp.array([[0.0, -1.0j], [1.0j, 0.0]], dtype=dtype)
     sz = jnp.array([[1.0, 0.0], [0.0, -1.0]], dtype=dtype)
@@ -62,12 +63,12 @@ def su2_to_quat(u: Array) -> Array:
 
 def su2_to_so3(u: Array) -> Array:
     r"""Return $R \in \mathrm{SO}(3)$ such that $u^{\dagger} S_a u = \sum_b R_{ab} S_b$ (supports batch axes)."""
-    sx, sy, sz = _paulis(jnp.result_type(u, 1j))
-    paulis = jnp.stack([sx, sy, sz], axis=0)  # (3, 2, 2)
+    sx, sy, sz = paulis(jnp.result_type(u, 1j))
+    mats = jnp.stack([sx, sy, sz], axis=0)  # (3, 2, 2)
     uh = jnp.swapaxes(u.conj(), -1, -2)
     # rot[..., a, i, j] = (u† σ_a u)_{ij}
-    rot = jnp.einsum("...ij,ajk,...kl->...ail", uh, paulis, u)
-    return 0.5 * jnp.einsum("...aij,bji->...ab", rot, paulis).real
+    rot = jnp.einsum("...ij,ajk,...kl->...ail", uh, mats, u)
+    return 0.5 * jnp.einsum("...aij,bji->...ab", rot, mats).real
 
 
 def quat_to_so3(q: Array) -> Array:
@@ -191,7 +192,7 @@ def chebyshev_U_and_derivs(n: int, x: Array) -> tuple[Array, Array, Array]:
 def _op_pauli_2x2(op: str | Array, dtype) -> Array:
     if not isinstance(op, str):
         return jnp.asarray(op, dtype=dtype)
-    sx, sy, sz = _paulis(dtype)
+    sx, sy, sz = paulis(dtype)
     if op == "x":
         return sx
     if op == "y":

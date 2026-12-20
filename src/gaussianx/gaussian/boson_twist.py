@@ -18,7 +18,7 @@ import jax.numpy as jnp
 from jax import Array
 from jax.scipy.linalg import solve_triangular
 
-from .bosons import _apply_sigma, _blocked_indices
+from .bosons import blocked_indices, symplectic_matrix
 from .overlap import continuous_logdet
 from .wick import boson_moment
 
@@ -40,7 +40,7 @@ def _slice_boson_state(
 ):
     """Exact Gaussian marginalization onto active bosonic mode indices."""
     idx_m = jnp.asarray(active, dtype=jnp.int32)
-    idx_2 = _blocked_indices(Gamma_b.shape[-1] // 2, idx_m)
+    idx_2 = blocked_indices(Gamma_b.shape[-1] // 2, idx_m)
     Delta_s = Delta_R[..., idx_2]
     Gamma_s = Gamma_b[..., idx_2, :][..., :, idx_2]
     beta_s = beta[..., idx_m]
@@ -68,7 +68,7 @@ def _boson_twisted_core(
     beta = jnp.asarray(beta, dtype=real_dtype)
 
     I2 = jnp.eye(2 * N, dtype=cdtype)
-    sigma_r = _apply_sigma(jnp.eye(2 * N, dtype=real_dtype))
+    sigma_r = symplectic_matrix(N, dtype=real_dtype)
     sigma = sigma_r.astype(cdtype)
     P_plus = 0.5 * (I2 + 1j * sigma)
 
@@ -186,7 +186,7 @@ def boson_parity_moments(
     if subset is None:
         subset = tuple(range(N))
     idx_m = jnp.asarray(subset, dtype=jnp.int32)
-    idx_2 = _blocked_indices(N, idx_m)
+    idx_2 = blocked_indices(N, idx_m)
     # Exact marginalization onto S if rows is None (or supported only on S):
     # Check directly: if rows is None, only the S-marginal enters!
     if rows is None:
@@ -247,7 +247,7 @@ def boson_parity_2pt(
         I_N = jnp.eye(N, dtype=cdtype)
         left = jnp.concatenate([I_N, -1j * I_N], axis=1)
         right = jnp.concatenate([I_N, 1j * I_N], axis=0)
-        sigma_r = _apply_sigma(jnp.eye(2 * N, dtype=real_dtype)).astype(cdtype)
+        sigma_r = symplectic_matrix(N, dtype=real_dtype).astype(cdtype)
         sec = Gamma_b.astype(cdtype) + 1j * sigma_r + jnp.outer(Delta_R, Delta_R).astype(cdtype)
         return p_val, 0.25 * (left @ sec @ right)
 
