@@ -991,8 +991,16 @@ def slater_quadratic_transition(U_a: Array, U_b: Array, f) -> tuple[Array, objec
     $S_{ab} f(G_{ab}) = \langle a | \hat{O} | b \rangle$ stays finite as $S_{ab} \to 0$. A batch whose overlap
     matrices all have condition number below $10^5$ evaluates `f` once per pair; otherwise each pair is
     expanded in its biorthogonal frame with leave-two-out products, at $N_{\mathrm{occ}} + 3$ evaluations
-    of `f`. Intended for observables: the singular branch has no derivative rule.
+    of `f`. The singular branch has no derivative rule. As in `slater_wick`,
+    pass numerical coefficients as leaves of a callable PyTree to vary them
+    without recompiling the contraction.
     """
+    compile_call, f = kernel_callback(f)
+    apply = _compiled_quadratic_transition if compile_call else _quadratic_transition
+    return apply(U_a, U_b, f)
+
+
+def _quadratic_transition(U_a: Array, U_b: Array, f) -> tuple[Array, object]:
     dtype = jnp.result_type(U_a, U_b)
     n, n_occ = U_a.shape[-2:]
     batch = jnp.broadcast_shapes(U_a.shape[:-2], U_b.shape[:-2])
@@ -1019,6 +1027,9 @@ def slater_quadratic_transition(U_a: Array, U_b: Array, f) -> tuple[Array, objec
 
     S, out = lax.cond(all_ok, _fast, _singular, (Ua, Ub, S0, Minv0))
     return S.reshape(batch), jax.tree.map(lambda v: v.reshape((*batch, *v.shape[1:])), out)
+
+
+_compiled_quadratic_transition = jax.jit(_quadratic_transition)
 
 
 def _spinor_hubbard_fast(Ua: Array, Ub: Array, M: Array, S0: Array, Minv0: Array, h: Array, U: Array):

@@ -78,6 +78,35 @@ def test_repeated_spin_transitions():
             assert [f._cache_size() for f in kernels] == compiled
 
 
+def test_quadratic_transition_reuses_the_kernel_with_new_coefficients():
+    r"""A pair transfer connects orthogonal determinants whose one-body matrix elements vanish."""
+    a, b = jnp.eye(4)[:, :2], jnp.eye(4)[:, 2:]
+    kets = jnp.stack([a, b])
+    traces = []
+
+    def observe(c, rho):
+        traces.append(rho.shape)
+        pair = rho[2, 0] * rho[3, 1] - rho[2, 1] * rho[3, 0]
+        return {"number": rho[0, 0], "transfer": c * pair}
+
+    counts = []
+    for c in (2., -3.):
+        measure = jax.tree_util.Partial(observe, jnp.asarray(c))
+        overlap, values = transition.slater_quadratic_transition(a, kets, measure)
+        assert_allclose(overlap, [1., 0.], atol=1e-7)
+        assert_allclose(values["number"], [1., 0.], atol=1e-7)
+        assert_allclose(values["transfer"], [0., c], atol=1e-7)
+        counts.append(len(traces))
+    if not jax.config.jax_disable_jit:
+        assert counts[0] == counts[1] > 0
+
+    def close_over_coefficient(c):
+        return transition.slater_quadratic_transition(a, kets, lambda g: observe(c, g))[1]["transfer"]
+
+    with jax.checking_leaks():
+        assert_allclose(jax.jit(close_over_coefficient)(4.), [0., 4.], atol=1e-7)
+
+
 def test_wick_coefficients():
     r"""A fixed transition can multiply a variable coefficient in the Wick polynomial."""
     a = jnp.eye(4, 2)
