@@ -310,6 +310,41 @@ def test_lowest_start_drops_a_start_that_does_not_converge():
     assert solvers.lowest_start(unconv, prefer_converged=True).objective == 1.0
 
 
+def test_lowest_start_catch_handles_backend_runtime_errors():
+    def fail(exc):
+        def _run():
+            raise exc
+
+        return _run
+
+    starts = {
+        "sector": fail(RuntimeError("violated particle-number conservation")),
+        "unconv": fail(NotConverged("residual=0.2")),
+        "slow": lambda: SolveResult(1.0, 0.5, 10, False, 1.0),
+        "good": lambda: SolveResult(2.0, 0.0, 4, True, 2.0),
+    }
+    # Default catch=(NotConverged,) lets plain RuntimeError propagate.
+    with pytest.raises(RuntimeError, match="particle-number"):
+        solvers.lowest_start(starts)
+
+    # Widening catch to RuntimeError drops both plain RuntimeError and NotConverged,
+    # preserves failed_starts, and still respects prefer_converged.
+    best = solvers.lowest_start(starts, prefer_converged=True, catch=RuntimeError)
+    assert best.objective == 2.0
+    assert best.aux["failed_starts"] == {
+        "sector": "violated particle-number conservation",
+        "unconv": "residual=0.2",
+    }
+
+    # Tuple form works identically and raises NotConverged when every start fails.
+    with pytest.raises(NotConverged, match="particle-number"):
+        solvers.lowest_start({"sector": starts["sector"]}, catch=(NotConverged, RuntimeError))
+
+    # Exceptions outside `catch` still propagate.
+    with pytest.raises(ValueError, match="bad shape"):
+        solvers.lowest_start({"bad": fail(ValueError("bad shape")), "good": starts["good"]}, catch=RuntimeError)
+
+
 def test_start_sensitivity_exposes_degenerate_minima():
     """E = (m₀² − 1)² + m₁² has minima at m₀ = ±1: the start picks the sign, not the energy."""
 
