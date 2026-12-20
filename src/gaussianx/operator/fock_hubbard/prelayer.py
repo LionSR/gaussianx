@@ -21,16 +21,16 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
-from ..gaussian import canonical, fock_slater, pfaffian
-from ..transformations.fock_unitary import (
+from ...gaussian import canonical, fock_slater, pfaffian
+from ...transformations.fock_unitary import (
     SpinControlledRotation,
     SpinSymmetricControlLayer,
     _gather_submatrix_2d,
     _scaled_canonical_matrix,
 )
-from ..vqs.composite import NonGaussian
-from ..vqs.slater import CanonicalSpinSlater, SpinSlater
-from .hubbard import Hubbard
+from ...vqs.composite import NonGaussian
+from ...vqs.slater import CanonicalSpinSlater, SpinSlater
+from ..hubbard import Hubbard
 
 
 class PrelayerHubbardBreakdown(NamedTuple):
