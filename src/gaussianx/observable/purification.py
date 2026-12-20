@@ -12,9 +12,9 @@ Implements the geometric Lie-group optimization framework of Windt, Jahn, Eisert
   vacuum $\Gamma_m = -\sigma$, pure states satisfying $\Gamma_m^2 = -I$, and purifying
   orthogonal group $\mathrm{O}(2N_{\mathrm{anc}})$ (both $\det = \pm 1$ connected components).
 
-All spectral objectives (`boson_gaussian_entropy`, `fermion_gaussian_entropy`,
-`boson_gaussian_complexity`, `fermion_gaussian_complexity`) carry degeneracy-free analytical
-gradients via `@jax.custom_vjp`. The minima are computed by Optax L-BFGS with
+All spectral objectives (`boson_gaussian_entropy`, `boson_gaussian_complexity`,
+`fermion_gaussian_complexity`, and the fermionic entropy `gaussian.fermions.entropy`)
+carry degeneracy-free analytical derivatives. The minima are computed by Optax L-BFGS with
 Cayley retractions on $\mathrm{Sp}(2m, \mathbb{R})$ and $\mathrm{O}(2m)$.
 """
 
@@ -440,57 +440,6 @@ boson_gaussian_entropy.defvjp(_boson_entropy_fwd, _boson_entropy_bwd)
 
 
 @jax.custom_vjp
-def fermion_gaussian_entropy(Gamma_m: Array) -> Array:
-    r"""Degeneracy-free fermionic Gaussian von Neumann entropy $S(\Gamma_m)$ in nats.
-
-    Evaluates $S = -\mathrm{tr}(D \ln D)$ for $D = \frac{1}{2}(I + i \Gamma_m)$
-    (Windt et al., Eq. 170), with exact degeneracy-free reverse-mode gradient
-    $dS = -\mathrm{tr}(dD \ln D)$ (Eq. 171).
-    """
-    G = 0.5 * (Gamma_m - Gamma_m.mT)
-    n2 = G.shape[-1]
-    D = 0.5 * (jnp.eye(n2, dtype=G.dtype) + 1j * G)
-    p = jnp.linalg.eigvalsh(D)
-    eps = jnp.asarray(1.0e-15 if G.dtype == jnp.float64 else 1.0e-7, dtype=G.dtype)
-    p_c = jnp.clip(p, jnp.asarray(0.0, dtype=G.dtype), jnp.asarray(1.0, dtype=G.dtype))
-    safe_p = jnp.where(p_c > eps, p_c, jnp.asarray(1.0, dtype=G.dtype))
-    return -jnp.sum(jnp.where(p_c > eps, p_c * jnp.log(safe_p), 0.0), axis=-1)
-
-
-def _fermion_entropy_fwd(Gamma_m: Array):
-    G = 0.5 * (Gamma_m - Gamma_m.mT)
-    n2 = G.shape[-1]
-    D = 0.5 * (jnp.eye(n2, dtype=G.dtype) + 1j * G)
-    p, U = jnp.linalg.eigh(D)
-    eps = jnp.asarray(1.0e-15 if G.dtype == jnp.float64 else 1.0e-7, dtype=G.dtype)
-    p_c = jnp.clip(p, jnp.asarray(0.0, dtype=G.dtype), jnp.asarray(1.0, dtype=G.dtype))
-    safe_p = jnp.where(p_c > eps, p_c, jnp.asarray(1.0, dtype=G.dtype))
-    val = -jnp.sum(jnp.where(p_c > eps, p_c * jnp.log(safe_p), 0.0), axis=-1)
-    return val, (p_c, U)
-
-
-def _fermion_entropy_bwd(res, g_out: Array):
-    p_c, U = res
-    dtype = p_c.dtype
-    eps = jnp.asarray(1.0e-14 if dtype == jnp.float64 else 1.0e-6, dtype=dtype)
-    p_safe = jnp.clip(p_c, eps, jnp.asarray(1.0, dtype=dtype) - eps)
-    # dS = -Tr(dD log D) = -(i/2) Tr(dGamma_m log D) = (1/2) Tr(dGamma_m Im(log D))
-    # Since Tr(G_grad^T dGamma_m) = -Tr(G_grad dGamma_m) for skew-symmetric dGamma_m:
-    # Let logD = U diag(log p) U^H (Hermitian, so Im(logD) is real skew-symmetric).
-    # Then dS = -(i/2) sum_{ab} dG_{ab} (logD)_{ba} = (1/2) sum_{ab} dG_{ab} Im(logD)_{ba}
-    #         = -(1/2) sum_{ab} dG_{ab} Im(logD)_{ab} => grad_G = -(1/2) Im(logD)!
-    w = jnp.where((p_c > 0.5 * eps) & (p_c < 1.0 - 0.5 * eps), jnp.log(p_safe), 0.0)
-    logD = (U * w[..., None, :]) @ U.conj().mT
-    grad_G = -0.5 * jnp.imag(logD)
-    grad_G = 0.5 * (grad_G - grad_G.mT)
-    g_scale = g_out[..., None, None] if g_out.ndim > 0 else g_out
-    return (g_scale * grad_G,)
-
-
-fermion_gaussian_entropy.defvjp(_fermion_entropy_fwd, _fermion_entropy_bwd)
-
-
-@jax.custom_vjp
 def boson_gaussian_complexity_sq(Gamma_b_T: Array, Gamma_b_R: Array) -> Array:
     r"""Squared bosonic Nielsen circuit complexity $\mathcal{C}^2 = \frac{1}{8}\mathrm{tr}\log^2(\Delta)$ (Eq. 180).
 
@@ -857,7 +806,7 @@ def gaussian_eop_fermion(
     def obj_fn(M_anc: Array) -> Array:
         G_full = transform_ancilla(G_pure0, M_anc, n_phys, n_anc)
         G_aa = G_full[idx_aa, :][:, idx_aa]
-        return fermion_gaussian_entropy(G_aa)
+        return fermions.entropy(fermions.nambu_covariance(G_aa))
 
     manifold = OrthogonalGroupManifold(use_expm=use_expm)
     M_starts = _sample_o_starts(
@@ -1041,16 +990,16 @@ def eop_analytical_bounds_fermion(
     n_phys = n_A + n_B
     idx_A = bosons._blocked_indices(n_phys, tuple(range(n_A)))
     idx_B = bosons._blocked_indices(n_phys, tuple(range(n_A, n_phys)))
-    S_AB = fermion_gaussian_entropy(Gamma_m_AB)
-    S_A = fermion_gaussian_entropy(Gamma_m_AB[idx_A, :][:, idx_A])
-    S_B = fermion_gaussian_entropy(Gamma_m_AB[idx_B, :][:, idx_B])
+    S_AB = fermions.entropy(fermions.nambu_covariance(Gamma_m_AB))
+    S_A = fermions.entropy(fermions.nambu_covariance(Gamma_m_AB[idx_A, :][:, idx_A]))
+    S_B = fermions.entropy(fermions.nambu_covariance(Gamma_m_AB[idx_B, :][:, idx_B]))
 
     G_can, O_ab, _ = fermion_canonical_purification(Gamma_m_AB, n_anc=n_phys)
     idx_aa = _subblock_aa_indices(n_A, n_B, n_A, n_B)
-    can_upper = fermion_gaussian_entropy(G_can[idx_aa, :][:, idx_aa])
+    can_upper = fermions.entropy(fermions.nambu_covariance(G_can[idx_aa, :][:, idx_aa]))
 
     G_sym = transform_ancilla(G_can, O_ab, n_phys, n_phys)
-    sym_upper = fermion_gaussian_entropy(G_sym[idx_aa, :][:, idx_aa])
+    sym_upper = fermions.entropy(fermions.nambu_covariance(G_sym[idx_aa, :][:, idx_aa]))
 
     zero = jnp.asarray(0.0, dtype=Gamma_m_AB.dtype)
     return {
@@ -1077,7 +1026,6 @@ __all__ = [
     "fermion_canonical_purification",
     "fermion_gaussian_complexity",
     "fermion_gaussian_complexity_sq",
-    "fermion_gaussian_entropy",
     "gaussian_cop_boson",
     "gaussian_cop_fermion",
     "gaussian_eop_boson",
