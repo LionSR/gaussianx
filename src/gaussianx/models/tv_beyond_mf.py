@@ -40,7 +40,7 @@ from jax import Array
 import numpy as np
 
 from .. import dynamics, solvers
-from .._compat import replace
+from copy import replace
 from ..driver.mcmc import metropolis_scan
 from ..gaussian import fermions, transition
 from ..gaussian.fermion_overlap import slater_gram

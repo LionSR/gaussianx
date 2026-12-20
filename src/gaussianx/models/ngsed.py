@@ -45,7 +45,7 @@ import numpy as np
 from jax import Array
 
 from .. import dynamics, fock, solvers
-from .._compat import replace
+from copy import replace
 from ..gaussian import bosons
 from ..geometry.krylov import krylov_expm_multiply
 from ..lattice import PeriodicLattice

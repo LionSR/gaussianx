@@ -13,7 +13,7 @@ from jax import Array
 from jax.scipy.special import gammainc
 
 from .. import driver, dynamics, solvers
-from .._compat import replace
+from copy import replace
 from ..gaussian import bosons
 from ..operator.coupled import (
     _spin_boson_energy_terms as _energy_terms,

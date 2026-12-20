@@ -68,7 +68,7 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
-from .._compat import replace
+from copy import replace
 from .. import driver, dynamics, fock, lattice, minimizers
 from ..gaussian import bosons, fermion_twist, fermions
 from ..observable import spectra
@@ -502,11 +502,6 @@ class AndersonHolsteinHamiltonian:
             static_frame=static_frame,
             real_equilibrium=real_equilibrium,
         )
-
-    @property
-    def omega_0(self) -> Array:
-        r"""Alias for phonon frequency $\omega_b$ (`omega_b`)."""
-        return self.omega_b
 
     @property
     def complex_frame(self) -> bool:
