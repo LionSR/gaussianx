@@ -9,7 +9,7 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
-from ... import minimizers, solvers
+from ... import dynamics, minimizers, solvers
 from ..._compat import replace
 from ...gaussian import fermion_overlap, fermions
 from ...geometry.manifolds import GrassmannManifold
@@ -583,8 +583,8 @@ def _evolve_1d_ramsey_kernel(
 ):
     """Module-level JIT kernel for 1D average-density Woodbury Ramsey evolution.
 
-    Steps are scanned in blocks of `observer_stride`; `observer(X, t)` is sampled at $t = 0$
-    and after every block (a single block and no samples without an observer).
+    The phase and overlap are recorded after every step and `observer(X, t)` at $t = 0$
+    and after every `observer_stride` steps (no samples without an observer).
     """
     n_modes, N_occ = X_init.shape
     ones_j = jnp.ones((n_modes, 1), dtype=jnp.complex128)
@@ -615,40 +615,39 @@ def _evolve_1d_ramsey_kernel(
         Pf_a = jnp.dot(k_j, na)
         kX_a = k_j[:, None] * X
 
-        def fp_body(_, X_b):
+        def update(X_b):
             nb = jnp.sum(jnp.abs(X_b) ** 2, axis=1)
             Pf = 0.5 * (Pf_a + jnp.dot(k_j, nb))
             d = diag_stat_j + inv_M * Pf * k_j
             W = jnp.concatenate([ones_j, kX_a, k_j[:, None] * X_b], axis=1)
             return fermions.cayley_woodbury(d, W, weights, h, X)
 
-        X_n = jax.lax.fori_loop(0, n_fp + 1, fp_body, X)
+        X_n = dynamics.fixed_point_step(update, X, fixed_iters=n_fp + 1)
         _, dth_0 = energy_and_dth(X)
         _, dth_1 = energy_and_dth(X_n)
         return X_n, th + 0.5 * h * (dth_0 + dth_1)
 
-    def scan_step(carry, _):
-        def sub_body(j, st):
-            return substep(st[0], st[1], sub_dts[j])
+    def step(carry, _):
+        X, th = jax.lax.fori_loop(
+            0, sub_dts.shape[0], lambda j, st: substep(*st, sub_dts[j]), carry[:2]
+        )
+        return X, th, carry[2] + 1
 
-        X, th = jax.lax.fori_loop(0, sub_dts.shape[0], sub_body, carry)
-        det_ov = fermion_overlap.slater_overlap(X_init, X)
-        return (X, th), (th, det_ov)
+    def sample(carry):
+        X, th, k = carry
+        ramsey = th, fermion_overlap.slater_overlap(X_init, X)
+        if observer is None:
+            return ramsey, None
+        t = k * jnp.sum(sub_dts)
+        skip = jax.tree.map(lambda a: jnp.zeros(a.shape, a.dtype), jax.eval_shape(observer, X, t))
+        return ramsey, jax.lax.cond(k % observer_stride == 0, observer, lambda *_: skip, X, t)
 
-    stride = max(n_steps, 1) if observer is None else observer_stride
-    n_blocks, rem = divmod(n_steps, stride)
-    t0 = jnp.asarray(0.0, dtype=jnp.float64)
-
-    def block_step(carry, t_end):
-        carry, out = jax.lax.scan(scan_step, carry, None, length=stride)
-        return carry, (out, None if observer is None else observer(carry[0], t_end))
-
-    t_ends = stride * jnp.sum(sub_dts) * jnp.arange(1, n_blocks + 1, dtype=jnp.float64)
-    carry, (out, observed) = jax.lax.scan(block_step, (X_init, t0), t_ends)
-    (Xf, thf), tail = jax.lax.scan(scan_step, carry, None, length=rem)
-    ths, dets = (jnp.concatenate([a.reshape((-1,)), b]) for a, b in zip(out, tail))
+    start = (X_init, jnp.asarray(0.0, dtype=jnp.float64), jnp.zeros((), jnp.int32))
+    xs = dynamics.strided(n_steps)[0]
+    (Xf, thf, _), ((ths, dets), observed) = dynamics.record_steps(step, start, xs, sample)
+    ths, dets = ths[1:], dets[1:]
     if observer is not None:
-        observed = jax.tree.map(lambda a, b: jnp.concatenate([a[None], b]), observer(X_init, t0), observed)
+        observed = jax.tree.map(lambda a: a[::observer_stride], observed)
     E_s, _ = energy_and_dth(X_init)
     E_e, _ = energy_and_dth(Xf)
     u_err = jnp.max(jnp.abs(Xf.conj().T @ Xf - eye_N))

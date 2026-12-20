@@ -58,7 +58,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-import functools
 import math
 from typing import Any, NamedTuple
 
@@ -1496,37 +1495,31 @@ def _observe_autonomous(
     return H_rt.observables(st)
 
 
-@functools.lru_cache(maxsize=64)
-def _driven_callbacks(V_bias_fn: Callable, bias_mode: str, has_params: bool = False):
-    """Build cached JAX-traceable `(rhs_t, observe_t)` callbacks for `driver.sample_path_t`."""
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True, slots=True, eq=False)
+class _BiasSchedule:
+    r"""Time-dependent Hamiltonian $t \mapsto H(V_{\mathrm{bias}}(t))$ for `driver.RealTime`."""
 
-    def _H_at(H_bundle, t: Array, dtype):
-        if has_params:
-            H_rt, b_params = H_bundle
-            vb = jnp.asarray(V_bias_fn(t, b_params), dtype=dtype)
-        else:
-            H_rt = H_bundle
-            vb = jnp.asarray(V_bias_fn(t), dtype=dtype)
-        if bias_mode == "right":
-            return H_rt.with_bias(0.0, vb), vb
-        return H_rt.with_bias(-0.5 * vb, 0.5 * vb), vb
+    H: AndersonHolsteinHamiltonian
+    params: Any
+    V_bias_fn: Callable = field(metadata={"static": True})
+    bias_mode: str = field(metadata={"static": True})
 
-    def _rhs_t(
-        st: AndersonHolsteinState, t: Array, H_bundle
-    ) -> AndersonHolsteinState:
-        H_t, _ = _H_at(H_bundle, t, st.Delta_R.dtype)
-        return st.real_time_rhs(H_t)
+    def bias(self, t: Array) -> Array:
+        vb = self.V_bias_fn(t) if self.params is None else self.V_bias_fn(t, self.params)
+        return jnp.asarray(vb, dtype=self.H.h_bath.dtype)
 
-    def _obs_t(
-        st: AndersonHolsteinState,
-        t: Array,
-        H_bundle,
-        _init: AndersonHolsteinState,
-    ):
-        H_t, vb = _H_at(H_bundle, t, st.Delta_R.dtype)
-        return t, vb, H_t.observables(st)
+    def __call__(self, t: Array) -> AndersonHolsteinHamiltonian:
+        vb = self.bias(t)
+        if self.bias_mode == "right":
+            return self.H.with_bias(0.0, vb)
+        return self.H.with_bias(-0.5 * vb, 0.5 * vb)
 
-    return _rhs_t, _obs_t
+
+def _observe_driven(
+    st: AndersonHolsteinState, t: Array, H_t: AndersonHolsteinHamiltonian, _init: AndersonHolsteinState
+):
+    return t, H_t.observables(st)
 
 
 def evolve_anderson_holstein(
@@ -1603,20 +1596,11 @@ def evolve_anderson_holstein(
         t_full = jnp.arange(n_samples + 1, dtype=st0.Delta_R.dtype) * (stride * dt)
         vb_full = jnp.zeros_like(t_full)
     else:
-        has_params = bias_params is not None
-        rhs_t, obs_t = _driven_callbacks(V_bias_fn, bias_mode, has_params)
-        H_bundle = (H_rt, bias_params) if has_params else H_rt
-        st_end, (t_full, vb_full, obs) = driver.sample_path_t(
-            rhs_t,
-            st0,
-            H_bundle,
-            dt,
-            n_steps,
-            obs_t,
-            stride=stride,
-            integrator=integrator,
-            retract_every=retract_every,
+        schedule = _BiasSchedule(H_rt, bias_params, V_bias_fn, bias_mode)
+        st_end, (t_full, obs) = driver.RealTime(schedule, st0, dt=dt, integrator=integrator).trajectory(
+            n_steps, _observe_driven, stride=stride, retract_every=retract_every
         )
+        vb_full = jax.vmap(schedule.bias)(t_full)
 
     dt_sample = stride * dt
     I_avg = 0.5 * (obs.I_L + obs.I_R) if H0.has_right_lead else obs.I_L

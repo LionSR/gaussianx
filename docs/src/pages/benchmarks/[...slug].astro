@@ -4,7 +4,6 @@ import BenchmarkContent from "../../components/BenchmarkContent.astro";
 import ExperimentalMethods from "../../components/ExperimentalMethods.astro";
 import Method from "../../components/Method.astro";
 import Finding from "../../components/Finding.astro";
-import { collection, picture } from "../../media/gallery.ts";
 import { pages } from "../../lib/site.ts";
 import { plain } from "../../lib/search.ts";
 import { markup, slug, url } from "../../lib/markup.ts";
@@ -16,7 +15,6 @@ export function getStaticPaths() {
   }));
 }
 const page = pages[Astro.props.key];
-const plate = collection.plates[page.illustration];
 const { audit, experiment_group: group, results, methods } = page;
 const md = (s: string) => markup(s, page);
 const inline = (s: string) => markup(s, page, true);
@@ -55,16 +53,6 @@ const headings = [
   {page.intro && <Fragment set:html={md(page.intro)} />}
   {page.scope_note && <p class="bench-meta" set:html={inline(page.scope_note)} />}
   <h2 id="results">Results</h2>
-  {plate && (
-    <figure class="doc-figure physics-example">
-      <Fragment set:html={picture(plate)} />
-      <figcaption>
-        <p class="physics-result">
-          {plate.motivation} {plate.answer} <a href={url(plate.link)}>{plate.result!.label}</a>
-        </p>
-      </figcaption>
-    </figure>
-  )}
   <BenchmarkContent page={page} blocks={results} />
 
   <h2 id="methods">Methods</h2>

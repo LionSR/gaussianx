@@ -285,14 +285,12 @@ def test_symplectic_gl4_and_midpoint_conservation_and_vmap():
         assert float(jnp.abs(psi_gl4.expect(H) - E0)) < 1e-13
         assert float(jnp.abs(psi_gl4.expect(H) - E0)) < 1e-5 * float(jnp.abs(psi_rk4.expect(H) - E0))
 
-        # Pure evolve under jit(vmap) over initial displacements
+        # RealTime.run under jit(vmap) over initial displacements
         deltas = jnp.array([[0.3, -0.2], [0.8, 0.4], [-0.5, 0.9]])
         states = jax.vmap(lambda d: ng.vqs.BosonGaussian(d, psi0.Gamma_b))(deltas)
         evolved = jax.jit(
             jax.vmap(
-                lambda st: ng.driver.evolve(
-                    ng.vqs.BosonGaussian.real_time_rhs, st, H, 0.05, 50, integrator="gl4"
-                )
+                lambda st: ng.driver.RealTime(H, st, dt=0.05, integrator="gl4").run(50)
             )
         )(states)
         E_init = jax.vmap(H.energy)(states)
