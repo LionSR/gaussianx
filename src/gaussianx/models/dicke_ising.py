@@ -216,40 +216,6 @@ class SpinExpectations:
 
 
 @dataclass(frozen=True)
-class DickeIsingNGSResult:
-    """Result container returned by `solve_dicke_ising_ngs`."""
-
-    energy: float
-    energy_per_spin: float
-    lam: float
-    xi: float
-    Delta_x: float
-    n_photons: float
-    n_per_spin: float
-    mz: float
-    ms2: float
-    Sx_s: float
-    Sz_s: float
-    Sx2_s: float
-    max_bond: int
-    n_iters: int
-    energy_history: tuple[float, ...]
-    delta_energy_history: tuple[float, ...]
-    converged: bool
-    spin_state: Any = None
-    # True if every spin solve reported convergence, False if any stopped at its sweep cap,
-    # None if the spin solver does not report convergence.
-    spin_solves_converged: bool | None = None
-    # The same for the bosonic L-BFGS solves (None in "gs" mode, which has none).
-    boson_solves_converged: bool | None = None
-
-    @property
-    def objective(self) -> float:
-        """The variational energy, under the name `solvers.lowest` ranks results by."""
-        return self.energy
-
-
-@dataclass(frozen=True)
 class ExactDickeResult:
     """Result container for exact collective-spin or Fock Dicke/Dicke–Ising ED."""
 
@@ -674,7 +640,7 @@ def _run_single_ngs_loop(
     init_spin_state: Any,
     boson_gtol: float,
     boson_max_steps: int,
-) -> DickeIsingNGSResult:
+) -> SolveResult:
     lam = 0.0 if mode == "gs" else float(lam_init)
     xi = 0.0 if mode == "gs" else float(xi_init)
     sx_s = float(Sx_init) if break_z2 else 0.0
@@ -744,27 +710,28 @@ def _run_single_ngs_loop(
     assert moments is not None
     eff_final = effective_spin_parameters(model, lam, xi, sx_s, break_z2=break_z2)
     n_ph, mz, ms2 = dressed_observables(model, lam, xi, moments, break_z2=break_z2)
-    return DickeIsingNGSResult(
-        energy=float(E_cur),
-        energy_per_spin=float(E_cur) / float(model.n_sites),
-        lam=float(lam),
-        xi=float(xi),
-        Delta_x=float(eff_final.Delta_x),
-        n_photons=float(n_ph),
-        n_per_spin=float(n_ph) / float(model.n_sites),
-        mz=float(mz),
-        ms2=float(ms2),
-        Sx_s=float(moments.Sx),
-        Sz_s=float(moments.Sz),
-        Sx2_s=float(moments.Sx2),
-        max_bond=int(moments.max_bond),
-        n_iters=len(energy_history),
-        energy_history=tuple(energy_history),
-        delta_energy_history=tuple(delta_history),
+    return SolveResult(
+        value={"lam": float(lam), "xi": float(xi), "spin_state": spin_state},
+        residual=delta_history[-1] if delta_history else math.inf,
+        steps=len(energy_history),
         converged=converged,
-        spin_state=spin_state,
-        spin_solves_converged=_all_converged(spin_flags),
-        boson_solves_converged=_all_converged(boson_flags or [None]),
+        objective=float(E_cur),
+        aux={
+            "energy_per_spin": float(E_cur) / float(model.n_sites),
+            "Delta_x": float(eff_final.Delta_x),
+            "n_photons": float(n_ph),
+            "n_per_spin": float(n_ph) / float(model.n_sites),
+            "mz": float(mz),
+            "ms2": float(ms2),
+            "Sx_s": float(moments.Sx),
+            "Sz_s": float(moments.Sz),
+            "Sx2_s": float(moments.Sx2),
+            "max_bond": int(moments.max_bond),
+            "energy_history": tuple(energy_history),
+            "delta_energy_history": tuple(delta_history),
+            "spin_solves_converged": _all_converged(spin_flags),
+            "boson_solves_converged": _all_converged(boson_flags or [None]),
+        },
     )
 
 
@@ -793,7 +760,7 @@ def solve_dicke_ising_ngs(
     init_spin_state: Any = None,
     boson_gtol: float = 1e-13,
     boson_max_steps: int = 200,
-) -> DickeIsingNGSResult:
+) -> SolveResult:
     r"""Solve the Dicke or Dicke–Ising ground state by self-consistent NGS (or GS) optimization (`Sec. III.C`).
 
     Alternates solving the effective spin Hamiltonian $H_{\mathrm{eff}}$ via the
@@ -835,6 +802,20 @@ def solve_dicke_ising_ngs(
         Optional linear mixing fraction in `[0, 1)` for outer parameter updates.
     init_spin_state : Any, optional
         Optional initial spin state forwarded to `spin_solver`.
+
+    Returns
+    -------
+    SolveResult
+        `value` holds the boson parameters `"lam"`, `"xi"` and the final `"spin_state"`,
+        `objective` the total variational energy, `residual` the last outer energy change
+        (infinite after one iteration) and `steps` the number of outer iterations. `aux`
+        holds the observables `"energy_per_spin"`, `"Delta_x"`, `"n_photons"`,
+        `"n_per_spin"`, `"mz"`, `"ms2"`, the bare spin moments `"Sx_s"`, `"Sz_s"`,
+        `"Sx2_s"`, the bond dimension `"max_bond"`, the `"energy_history"` and
+        `"delta_energy_history"` of the outer loop, and `"spin_solves_converged"` and
+        `"boson_solves_converged"`: true if every inner solve converged, false if any
+        stopped at its cap, `None` if the solver does not report convergence (the spin
+        solver), or in `"gs"` mode, which has no boson solves.
     """
     if mode not in ("ngs", "gs"):
         raise ValueError(f"mode must be 'ngs' or 'gs', got {mode!r}.")
@@ -1087,7 +1068,6 @@ def solve_dicke_ising_fock_exact(
 
 __all__ = [
     "DickeIsingModel",
-    "DickeIsingNGSResult",
     "EffectiveSpinParameters",
     "ExactDickeResult",
     "SpinExpectations",
