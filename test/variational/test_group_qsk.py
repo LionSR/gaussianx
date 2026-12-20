@@ -287,6 +287,34 @@ def _make_spinors(thetas, phis):
     return np.stack([np.cos(0.5 * thetas), np.exp(1j * phis) * np.sin(0.5 * thetas)], axis=-1)
 
 
+def test_spin_one_cartan_energy_compiles_with_a_traced_hamiltonian():
+    """The spin-1 Cartan energy under `jax.jit`, with the couplings traced, matches the eager and the dense values."""
+    rng = np.random.default_rng(11)
+    N = 3
+    space = fock.SpinFock(N, spin=1.0)
+    J = rng.normal(scale=0.5, size=(N, N, 3, 3))
+    J = 0.5 * (J + J.transpose(1, 0, 3, 2))
+    J[np.arange(N), np.arange(N)] = 0.0
+    J[0, 1, 0, 2] = J[1, 0, 2, 0] = 0.0
+    H = SpinHamiltonian(jnp.asarray(J), jnp.asarray(rng.normal(scale=0.4, size=(N, 3))), pauli=False)
+    q_in, q_out = rng.normal(size=(2, N, 4))
+    q_in /= np.linalg.norm(q_in, axis=-1, keepdims=True)
+    q_out /= np.linalg.norm(q_out, axis=-1, keepdims=True)
+    M = rng.normal(scale=0.6, size=(N, N))
+    M = 0.5 * (M + M.T)
+    np.fill_diagonal(M, 0.0)
+    state = NonGaussian(
+        SpinCoherent(jnp.asarray(q_in), spin=1.0),
+        CartanPhase(jnp.asarray(M), outer=LocalRotation(jnp.asarray(q_out), group="su2")),
+    )
+
+    compiled = _eval_spin_energy(H, state)
+    np.testing.assert_allclose(compiled, H.energy(state), rtol=1e-12, atol=1e-13)
+    psi = fock.state_vector(state, space)
+    dense = fock.expect(fock.compile_operator(H, space), psi).real
+    np.testing.assert_allclose(compiled, dense, rtol=1e-12, atol=1e-13)
+
+
 def test_chart_b_tangent_solvers_match_dense_projections():
     """Energy, gradient, metric flow, and real-time velocity match dense tangent vectors, also at chart singularities.
 
