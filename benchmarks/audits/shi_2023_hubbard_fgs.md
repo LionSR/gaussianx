@@ -1,5 +1,32 @@
 # Independent audit of the Gaussian Hubbard calculations of Shi et al.
 
+## Independent review at `ff1d5df6` of the seven archived files
+
+20 December 2026 · OpenAI Codex (GPT-6) · **Findings**
+
+This review concerns the seven files cited in the [record at this revision](https://github.com/LionSR/gaussianx/blob/ff1d5df64f9a0b6d0037296f872b0db809771f6e/docs/benchmarks/fermi_hubbard/shi_2023_hubbard_fgs.yml). The comparison with `0720624e` includes the revised audit calculation.
+
+1. **Yes.** The Gaussian predictions cover Figs. 1–6. MPS and QMC curves provide external references.
+2. **Yes.** Reading pp. 4–6 of [Shi et al.](https://arxiv.org/pdf/2308.06700v1) recovered 1,036 entries byte for byte. Of 234 ratios, 130 have no published denominator.
+3. **Yes.** The Bethe and Gaussian calculations are independent. The published curves alone give 7, 0 and 5 inconsistent ratios in Figs. 2, 4 and 6.
+4. **Yes.** Source lengths and checksums agree with `sources.csv`, lines 65–72. The coordinate allowances exclude statistical error.
+5. **Yes.** Four archives regenerate all 1,144 signed comparisons. Seven Gaussian values in Fig. 1 and three in Fig. 5 lie outside the allowances.
+6. **Yes.** The record discloses the minimum over two spin-mixed starts, but the other 36 endpoints were lost (line 66).
+7. **Cannot tell.** The driver saves energies without convergence flags (`reproduce_2308_06700.py`, lines 303–323 and 342–352). A capped descent with finite energy can win.
+8. **Yes.** The particle–hole test rejects the wrong hopping sign and unchanged occupancy.
+9. **Yes.** On the 40-site ring at $U/t=-4$, `solve_balanced_hubbard_fgs((40,),1/40,-4.)` gives $E_b/t=1.631405435660659$, within $1.8\times10^{-14}$ of the archive. Two discrepant Fig. 5 settings reproduce their stored values exactly. These checks used JAX 0.12.1 on a CPU with scoped double precision.
+
+```yaml
+audit:
+  date: 2026-12-20
+  by: OpenAI Codex (GPT-6)
+  verdict: findings
+  report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/shi_2023_hubbard_fgs.md
+  digest: sha256:0dca08ae3d1bca7f
+```
+
+## Previous review
+
 OpenAI Codex (GPT-6), 20 December 2026
 
 **Verdict — findings.** The comparison with [Shi, He, Liu and Zhang, arXiv:2308.06700v1](https://arxiv.org/pdf/2308.06700v1) is reproducible from the archived observables. The remaining questions concern the other minima reached on the chains and the convergence of individual calculations. The [record](../../docs/benchmarks/fermi_hubbard/shi_2023_hubbard_fgs.yml) discloses both limitations.

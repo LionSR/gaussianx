@@ -1,5 +1,30 @@
 # Independent audit of the Bose–Hubbard calculation of Guaita et al.
 
+## Independent review at `ff1d5df6`
+
+20 December 2026 · OpenAI Codex (GPT-6) · **Findings**
+
+Relative to `0720624e`, the [record](https://github.com/LionSR/gaussianx/blob/ff1d5df64f9a0b6d0037296f872b0db809771f6e/docs/benchmarks/bosonic_geometry/guaita_2019_bose_hubbard.yml) lost its `id` field. The audit now uses the representation in `docs/src/lib/files.ts`, lines 77–106. The Bose–Hubbard tests import `response` directly. The numerical routines, figures and 13 cited tables are unchanged. Short filenames refer to `benchmarks/bose_hubbard/`.
+
+1. **Yes.** Lines 11–15 and 99–143 distinguish the Gaussian predictions, the external DMRG curve and the thermal extension. The missing bare upper edge in Fig. 3 and unavailable $U=1$ spectra in Fig. 5 justify partial coverage.
+2. **Yes.** [Fig. 1](https://arxiv.org/pdf/1907.04837v2#page=3) gives the energy ordering and specifies the DMRG extrapolation. Line 161 identifies the six-digit values from `fig1_ground.csv`, line 32, as local energies per site.
+3. **Yes.** Lines 193, 290 and 306 distinguish formula checks and the imposed Goldstone zero from independent calculations. The two continuum bounds in Fig. 11 coincide by construction at all 51 momenta.
+4. **Yes, within graphical precision.** The [source archive](https://arxiv.org/src/1907.04837v2) contains no numerical tables. [Fig. 4](https://arxiv.org/pdf/1907.04837v2#page=6) gives approximately $0.78\pm0.02$ for the normalized gap. The calculation is lower by about $0.11$. With the inferred momenta on line 274, the two middle [Fig. 8](https://arxiv.org/pdf/1907.04837v2#page=9) endpoints differ by approximately $-0.85$ and $-0.21$, with reading uncertainty $0.01$.
+5. **Yes.** The 9,761 rows support the stated comparisons. All 120 samples with $\mu>-2$ have $E_{\mathrm{coh}}>E_g>E_{\mathrm{Bog}}$. Both vacuum rows give equality. The six dispersion series, eight gap series and six survival endpoints agree with lines 177, 209 and 274. The record makes no claim of quantitative agreement with the paper.
+6. **Yes.** Lines 226, 242, 274 and 316 disclose the spectral conventions, broadenings, momentum assignments and branch selection. All 1,920 thermal spectral samples use the lowest recorded free energy at their respective settings (`fig_thermal_selection.csv`, lines 2–14).
+7. **Cannot tell.** Lines 91 and 193 acknowledge the missing diagnostics. The code in `src/gaussianx/observable/low_rank.py`, lines 363–424, discards refinement status and can return a midpoint. The 19 missing roots in `fig3_merge_zoom.csv`, lines 42–60, lack bracket histories and residuals. The normal branch lacks stored convergence status (`src/gaussianx/models/bose_hubbard.py`, lines 111–115), and the 501-site trajectories lack refinement estimates.
+8. **Yes.** A fresh evaluation of `test/variational/test_bose_hubbard.py`, lines 269–279, through `response.linearize` gave $\max|\chi_{nn}|=3.55\times10^{-14}$ at zero momentum and $3.64$ at the first nonzero momentum on the $5^3$ lattice at $U=2$, $T=0.5$.
+9. **Yes.** With JAX 0.12.1 and scoped 64-bit arithmetic on a CPU, the calculation in `ground_and_gap.py`, lines 178–182, at $N=101$, $n=1$, $1/U=5000$ returned $2E_0/U=0.5406273645812982$ and $\omega_1/U=0.6693194536227152$. The latter exceeds the value in `fig4_higgs.csv`, line 45, by $1.28\times10^{-10}$. Both round to $0.669319$.
+
+```yaml
+audit:
+  date: 2026-12-20
+  by: OpenAI Codex (GPT-6)
+  verdict: findings
+  report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/guaita_2019_bose_hubbard.md
+  digest: sha256:06664275fcac41de
+```
+
 ## Independent review at `dc7728f8`
 
 **20 December 2026 · OpenAI Codex (GPT-6) · Findings**

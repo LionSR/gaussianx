@@ -388,7 +388,7 @@ audit:
   by: OpenAI Codex (GPT-6)
   verdict: passed
   report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/sala_2018_lgt.md
-  digest: sha256:eb55d0c4991175d5
+  digest: sha256:4383fa21bd2b5ad2
 # The digest covers the record and these data files:
 #   benchmarks/lgt/fig1_u1_potential.csv
 #   benchmarks/lgt/fig2_3_u1_dynamics.csv
