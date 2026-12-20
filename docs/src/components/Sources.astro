@@ -1,0 +1,27 @@
+---
+import { citations } from "../lib/tasks.ts";
+import { tasks } from "../lib/site.ts";
+import type { Page, Observation } from "../lib/catalog.ts";
+import { repo } from "../lib/files.ts";
+import People from "./People.astro";
+interface Props {
+  page: Page;
+  entry: Observation;
+}
+const { page, entry } = Astro.props;
+const credits = citations(page, tasks, entry).filter((s) => s.commit || s.submission);
+---
+
+{credits.map((s) => (
+  <span>
+    <a href={repo + "/blob/" + (s.commit ?? "main") + "/" + s.file}>
+      {s.commit ? "Original commit " + s.commit.slice(0, 7) : "Submission " + s.submission}
+    </a>
+    {"contributors" in s && s.contributors && (
+      <>
+        {" "}
+        by <People people={s.contributors} />
+      </>
+    )}
+  </span>
+))}

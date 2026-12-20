@@ -1,0 +1,29 @@
+---
+import { globSync } from "node:fs";
+import { basename, extname } from "node:path";
+import Page from "../../components/Page.astro";
+import { guide, notebook, url } from "../../lib/markup.ts";
+import { introduction } from "../../media/gallery.ts";
+import { read } from "../../lib/files.ts";
+export function getStaticPaths() {
+  return [...globSync("user_guide/*.{ipynb,md}"), "../examples/README.md"].map((file) => ({
+    params: { id: file.startsWith("..") ? "examples" : basename(file, extname(file)) },
+    props: { file },
+  }));
+}
+const { file } = Astro.props;
+const book = file.endsWith(".ipynb");
+const { body, ...props } = guide(
+  book ? notebook(file) : read(file),
+  file.startsWith("../") ? file.slice(3) : "docs/" + file,
+);
+---
+
+<Page {...props}>
+  {book && (
+    <a href={url(file)} download>
+      Download notebook
+    </a>
+  )}
+  <Fragment set:html={file.endsWith("/introduction.md") ? introduction(body) : body} />
+</Page>

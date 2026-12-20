@@ -210,3 +210,20 @@ def test_realtime_td_ngsmps_n2_n4_and_n16_smoke():
         assert float(jnp.max(td16.purity_defect)) < 1e-12
         # Central ions depolarize faster than strongly detuned edge ions
         assert float(td16.sigma_z[-1, 7]) < float(td16.sigma_z[-1, 0])
+
+
+def test_dicke_pullback_mpo_matches_dressed_energy():
+    """One shared mode (N_b = 1): the pullback MPO and the dressed observables give one energy."""
+    with jax.enable_x64():
+        system = ng.operator.SpinBosonSystem(
+            jnp.array([1.0, 0.8, 1.2]), jnp.array([[0.9]]), jnp.array([[0.3, -0.2, 0.5]])
+        )
+        rng = np.random.default_rng(5)
+        psi = rng.normal(size=8) + 1j * rng.normal(size=8)
+        mps = qtn.MatrixProductState.from_dense(psi / np.linalg.norm(psi), dims=[2, 2, 2])
+        DR = jnp.array([0.2, -0.1])
+        Gb = jnp.array([[1.3, 0.2], [0.2, (1 + 0.2**2) / 1.3]])
+        lx, lp = jnp.array([[0.3, -0.4, 0.1]]), jnp.array([[0.2, 0.1, -0.3]])
+        state = SpinBosonNGSMPSState(mps, DR, Gb, lx, lp, 0.0)
+        energy = mps_expect_mpo(mps, pullback_spin_hamiltonian_mpo(system, DR, Gb, lx, lp))
+        np.testing.assert_allclose(energy, spin_boson_observables(state, system).energy, atol=1e-12)

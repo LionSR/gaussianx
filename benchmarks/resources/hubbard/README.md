@@ -1,6 +1,6 @@
 # Computational cost of the Fermi–Hubbard comparisons
 
-The [reproduction protocol](../../../docs/benchmarks/protocol.md#computational-cost)
+The [reproduction protocol](https://sirui-lu.com/gaussianx/benchmarks/protocol/#computational-cost)
 and the cost tables on the paper pages use the same [measurements](allocations.csv).
 The [assignments](record.yml) give the observation time, paper revisions, methods,
 figures and roles. This is a measurement of one set of computations. It includes
@@ -189,6 +189,6 @@ for field in ("cores", "accelerators"):
 PY
 ```
 
-[The renderer](../../../docs/scripts/benchmark_costs.py) sums integer seconds
-before rounding the displayed numbers. The [authoring guide](../../../docs/scripts/README.md#record-computational-cost)
+[The renderer](../../../docs/src/lib/costs.ts) sums integer seconds
+before rounding the displayed numbers. The [authoring guide](../../../docs/CONTRIBUTING.md#record-computational-cost)
 describes the format for adding another measurement.

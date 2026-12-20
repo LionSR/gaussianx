@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=./queue.schema.json
+# yaml-language-server: $schema=https://sirui-lu.com/gaussianx/benchmarks/queue.schema.json
 title: Reproduction queue
 
 intro: |-

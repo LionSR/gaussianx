@@ -35,18 +35,6 @@ digitize = ["gaussianx[figures]", "pdfplumber>=0.11", "scipy>=1.14"]
 arrays = ["xarray>=2025.1", "netCDF4>=1.7"]
 certify = ["python-flint>=0.9"]
 benchmarks = ["gaussianx[arrays,figures,solvers]", "pandas>=3.1", "tyro>=1.0"]
-docs = [
-    "gaussianx[arrays]",
-    "pytest>=8",
-    "contourpy>=1.3.2",
-    "qutip>=5.2",
-    "mkdocs>=1.6,<2",
-    "mkdocs-material>=9.5",
-    "mkdocstrings[python]>=0.27",
-    "mkdocs-gen-files>=0.5",
-    "mkdocs-literate-nav>=0.6",
-    "mkdocs-jupyter>=0.27",
-]
 
 [project.urls]
 Homepage = "https://sirui-lu.com/gaussianx/"
