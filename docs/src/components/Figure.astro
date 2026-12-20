@@ -89,7 +89,9 @@ const methods = Object.entries(task?.theories ?? {}).map(([key, result]) => ({
               <img loading="lazy" src={image(result.image)} alt={result.alt} />
             </a>
           </div>
-          <div class="fig-reading" set:html={md(result.result)} />
+          <div class="fig-reading">
+            <Tags codes={[result.coverage]} /> <Fragment set:html={md(result.result)} />
+          </div>
         </div>
       ))}
   </div>
