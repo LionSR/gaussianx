@@ -44,6 +44,33 @@ Choose a task to see what the paper reports and what still needs checking. You c
 - [ ] **[Guo et al. (2026) · Fig. 8](https://sirui-lu.com/gaussianx/benchmarks/experiments/guo_2026_dicke/#guo-fig8)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-guo-fig8)<br>
     **Partial** **Method** Compare the three magnetization components for each initial state without fitting the input phases.
 
+- [ ] **[Mei et al. (2022) · Fig. 2](https://sirui-lu.com/gaussianx/benchmarks/experiments/mei_2022_rabi_hubbard/#rabi-transition)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-mei-fig2)<br>
+    **Inferred** Compare the five pair correlations for ten ions and the scaled central correlation for each chain, keeping the trap calibration fixed.
+
+- [ ] **[Mei et al. (2022) · Fig. 3](https://sirui-lu.com/gaussianx/benchmarks/experiments/mei_2022_rabi_hubbard/#rabi-dynamics)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-mei-fig3)<br>
+    **Inferred** Compare the site magnetizations at both couplings. Check the entropy and phonon number separately against the published calculations, recording the basis and cutoff.
+
+- [ ] **[Mei et al. (2022) · Fig. S2](https://sirui-lu.com/gaussianx/benchmarks/experiments/mei_2022_rabi_hubbard/#rabi-modes)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-mei-figs2)<br>
+     Keep the fitted spacings of Fig. S2 separate from those of the phase-transition experiment. Check the peak positions separately from the schematic line shapes.
+
+- [ ] **[Mei et al. (2022) · Fig. S5](https://sirui-lu.com/gaussianx/benchmarks/experiments/mei_2022_rabi_hubbard/#rabi-scaling)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-mei-figs5)<br>
+     Refine the coupling grid between 1.03 and 1.04 times the mean-field value. Compare crossings from each variational branch and check the large-coupling correlations at the published phonon cutoff.
+
+- [ ] **[Mei et al. (2022) · Fig. S6](https://sirui-lu.com/gaussianx/benchmarks/experiments/mei_2022_rabi_hubbard/#rabi-sizes)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-mei-figs6)<br>
+    **Inferred** Compare the nominal and shifted curves at fixed physical coupling for each chain. Recover the measured points and uncertainties before testing the bands against experiment.
+
+- [ ] **[Mei et al. (2022) · Fig. S7](https://sirui-lu.com/gaussianx/benchmarks/experiments/mei_2022_rabi_hubbard/#rabi-ramp)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-mei-figs7)<br>
+    **Theory calculated** **Inferred** Compare the forward and reverse magnetizations at the same coupling and the final return to the polarized state, retaining the measured uncertainties.
+
+- [ ] **[Mei et al. (2022) · Fig. S8](https://sirui-lu.com/gaussianx/benchmarks/experiments/mei_2022_rabi_hubbard/#rabi-cutoff)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-mei-figs8)<br>
+    **Inferred** Check the published four-ion detunings and the edge magnetization at 220 μs for all three cutoffs. Test convergence separately in each basis.
+
+- [ ] **[Mei et al. (2022) · Fig. S9](https://sirui-lu.com/gaussianx/benchmarks/experiments/mei_2022_rabi_hubbard/#rabi-occupations)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-mei-figs9)<br>
+    **Inferred** Check both peaks and the three weaker modes against the published evolution with local cutoff 14. Vary the local and collective truncations independently.
+
+- [ ] **[Mei et al. (2022) · Fig. S10](https://sirui-lu.com/gaussianx/benchmarks/experiments/mei_2022_rabi_hubbard/#rabi-hp)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-mei-figs10)<br>
+     Check the edge and central traces against the published curves. Compare the first violation of the spin bound with the stability of the linear evolution.
+
 
 ## To reproduce
 

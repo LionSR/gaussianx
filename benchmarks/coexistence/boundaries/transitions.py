@@ -5,11 +5,12 @@ from pathlib import Path
 
 import jax
 import jax.numpy as jnp
+import pandas as pd
 import tyro
 
 from benchmarks.coexistence.boundaries.criteria import NU, checkerboard, write
 from gaussianx import solvers
-from gaussianx.experiment import Config, sweep, table
+from gaussianx.experiment import Config, records, sweep
 from gaussianx.models import holstein
 from gaussianx.models.holstein import branch
 from gaussianx.models.holstein import two_sublattice as two
@@ -99,7 +100,7 @@ def main(shard: tuple[int, int] | None = None, root: Path = HERE / "runs"):
     """
     runs = sweep(GRID, heat, shard=shard, root=root)
     if shard is None:
-        write(HERE / "transitions.csv", table(runs).sort_values("g")[COLUMNS])
+        write(HERE / "transitions.csv", pd.DataFrame(records(runs)).sort_values("g")[COLUMNS])
 
 
 if __name__ == "__main__":

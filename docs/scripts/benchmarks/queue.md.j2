@@ -14,7 +14,7 @@
 **Original question**
 
 {% endif %}
-{{ item.compare }}
+{{ comparison(item) }}
 
 <div class="queue-fields" markdown="1">
 
@@ -52,7 +52,7 @@
 {% else %}
 {% set reference = item.subject ~ " · " ~ name if item.title is defined else (item.sources.values()|first).authors ~ " · " ~ panels(item.sources.values()|map(attribute="panel")|list) %}
 - [{{ "x" if item.status == "done" else " " }}] **[{{ reference }}]({{ link(item) }})** · [{{ help.label if item.status == "open" else "Evidence" }}]({{ public }}benchmarks/queue/#task-{{ key }})<br>
-    {{ tags(visible_tags(item, "queue")) }} {{ item.compare }}{% if outcome %} [{{ tag(outcome,false) }}]({{ item.result.evidence }}){% endif %}{{ "\n" -}}
+    {{ tags(visible_tags(item, "queue")) }} {{ comparison(item) }}{% if outcome %} [{{ tag(outcome,false) }}]({{ item.result.evidence }}){% endif %}{{ "\n" -}}
 {% endif %}
 {% endmacro -%}
 {% macro section(heading, level=2) %}

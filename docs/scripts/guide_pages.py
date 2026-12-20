@@ -145,6 +145,8 @@ def on_files(files, config, **kwargs):
     benchmark("explore.md", render("explore", explore="./", **explorer(records)))
     publish("benchmarks/data.json", json_text(records), "docs/benchmarks/explore.yml")
     for task in records["theory_tasks"].values():
+        if "point_file" not in task:
+            continue
         publish(
             "benchmarks/" + task["point_file"],
             json_text(observations(task, ROOT / "benchmarks")),

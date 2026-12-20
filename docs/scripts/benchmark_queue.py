@@ -22,7 +22,6 @@ from benchmark_data import (
     notes,
     observations,
     panel_refs,
-    public_page,
     queue_tags,
     read,
     reference,
@@ -222,11 +221,12 @@ def _requests(spec: Queue, pages: dict):
                 refs=panel_refs(figure["paper"]), anchor=task["anchor"],
                 page=page["illustration"], needs=task.get("needs","compute"),
                 compare=task["compare"], target=task["target"],
-                observables=[item["observable"] for item in task["scores"]],
+                observables=task["observables"],
             ), type=Check)
             yield task["id"], "check", dict(
                 msgspec.to_builtins(check),
-                data=task["data"],
+                evidence=task["evidence"],
+                **({"data": task["data"]} if "data" in task else {}),
                 theories=list(task["theories"]),
                 implementations={
                     name: result["implementation"] for name, result in task["theories"].items()
@@ -253,8 +253,7 @@ def _requests(spec: Queue, pages: dict):
                     "page": page["illustration"],
                     "anchor": anchor(note),
                     "title": note["note"],
-                    # A note's local links still refer to the paper on other pages.
-                    "compare": compare.replace("](#", f"]({public_page(page['path'])}#"),
+                    "compare": compare,
                     "tags": item_tags(note),
                     **{
                         vocabulary()[code]["kind"]: int(code[1:])

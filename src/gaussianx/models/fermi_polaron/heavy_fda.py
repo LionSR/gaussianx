@@ -85,6 +85,17 @@ def scattering_phase_shift(
     return delta
 
 
+def _pole_equation(kappa, inv_a, r_star, rho):
+    r"""Pole of Eq. (A.4) at $k = i\kappa$: zero at the bound state, negative at $\kappa = 0$."""
+    kr2 = (kappa * rho) ** 2
+    return (
+        (1.0 - kr2) ** 2 * (-inv_a + r_star * kappa**2)
+        - 1.5 * rho * kappa**2
+        + 0.5 * rho**3 * kappa**4
+        + kappa
+    )
+
+
 def bound_state_energy(
     inv_a: float,
     r_star: float = 0.0,
@@ -92,7 +103,7 @@ def bound_state_energy(
 ) -> float | None:
     """Exact single-particle molecular bound-state energy $\\epsilon_B = -\\kappa^2 < 0$ for $a > 0$.
 
-    Returns `None` for $a \\le 0$. Raises `ValueError` if $\\rho > 0$ leaves no pole with $\\kappa < 1/\\rho$.
+    Returns `None` for $a \\le 0$. Raises `RuntimeError` if $\\rho > 0$ leaves no pole with $\\kappa < 1/\\rho$.
     """
     if inv_a <= 0.0:
         return None
@@ -103,19 +114,11 @@ def bound_state_energy(
             kappa = (-1.0 + math.sqrt(1.0 + 4.0 * r_star * inv_a)) / (2.0 * r_star)
         return -(kappa * kappa)
 
-    from scipy.optimize import brentq
-
-    # Exact pole of Eq. (A.4) at k = i * kappa:
-    # (1 - kappa^2 rho^2)^2 (-inv_a + r* kappa^2) - 1.5 rho kappa^2 + 0.5 rho^3 kappa^4 + kappa = 0
-    def pole_eq(kap: float) -> float:
-        kr2 = (kap * rho) ** 2
-        return ((1.0 - kr2) ** 2) * (-inv_a + r_star * kap * kap) - 1.5 * rho * kap * kap + 0.5 * (rho**3) * (kap**4) + kap
-
-    lo = 0.0
     hi = max(inv_a, 1.0)
-    while pole_eq(hi) < 0.0 and hi < 0.99 / rho:
+    while _pole_equation(hi, inv_a, r_star, rho) < 0.0 and hi < 0.99 / rho:
         hi = min(2.0 * hi, 0.99 / rho)
-    kappa = brentq(pole_eq, lo, hi, xtol=1e-15)
+    with jax.enable_x64():
+        kappa = float(solvers.zero(_pole_equation, 0.0, hi, inv_a, r_star, rho, xtol=1e-15)[0])
     return -(kappa * kappa)
 
 

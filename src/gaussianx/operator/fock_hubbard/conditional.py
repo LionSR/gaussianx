@@ -2,10 +2,9 @@ r"""Single-spin trace kernels conditioned on the occupations of a set of control
 
 Holds the jit-compiled traces over one spin species of a `SpinSlater` or
 `CanonicalSpinSlater` reference that the pre-layer contractions in
-`prelayer` are assembled from: the unconditioned trace of a one-body
-unitary, the probability and one-body density matrix at fixed control
-occupations, and the generalized trace of a one-body unitary with projectors
-and a hopping insertion on the control sites.
+`prelayer` are assembled from: the probability and one-body density matrix
+at fixed control occupations, and the generalized trace of a one-body unitary
+with projectors and a hopping insertion on the control sites.
 """
 
 import functools
@@ -34,25 +33,6 @@ def _make_spin_reps(
         return ("canonical", _scaled_canonical_matrix(V, x, n), n, L)
 
     return _can_rep(ref.V_dn, ref.x_dn, n_dn), _can_rep(ref.V_up, ref.x_up, n_up)
-
-
-@functools.partial(jax.jit, static_argnums=(0, 2, 3))
-def _unconditioned_unitary_trace_jit(kind: str, obj: Array, n: int, L: int, M: Array) -> Array:
-    dt = jnp.result_type(obj, M)
-    if n == 0:
-        return jnp.ones(M.shape[:-2], dtype=dt)
-    if kind == "slater":
-        W = obj.astype(dt)
-        return pfaffian.det_smooth(jnp.matmul(jnp.matmul(W.conj().T, M.astype(dt)), W))
-    if n == L:
-        return pfaffian.det_smooth(M.astype(dt))
-    return canonical.exterior_trace_fourier(jnp.matmul(M.astype(dt), obj.astype(dt)), n)
-
-
-def _unconditioned_unitary_trace(spin_rep: tuple[str, Array, int, int], M: Array) -> Array:
-    r"""Exact $\mathrm{Tr}_\sigma[\rho_{0\sigma} \mathcal{D}(M)]$ without control conditioning."""
-    kind, obj, n, L = spin_rep
-    return _unconditioned_unitary_trace_jit(kind, obj, n, L, M)
 
 
 @functools.partial(jax.jit, static_argnums=(0, 2, 3, 4))
