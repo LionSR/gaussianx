@@ -575,6 +575,21 @@ def test_entropy_of_the_spin_mixture_is_distinct_from_the_log_weight_proxy():
                                    state.trace_distance(exact), rtol=0, atol=1e-12)
 
 
+def test_entropy_of_a_nearly_empty_symmetry_block():
+    r"""An eigenvalue of roundoff size is measured on the scale of the whole ensemble."""
+    with jax.enable_x64():
+        space = ng.vqs.SpinSectorSpace.create(4, 1, 0)
+        sectors = tuple(ng.fock.SymmetrySector.from_permutation(
+            space, np.arange(4), sign, phases=np.array([1., 1., -1., -1.]),
+        ) for sign in (1, -1))
+        eps = jnp.finfo(jnp.float64).eps
+        rho = jnp.diag(jnp.array([.5, .5 - 1e-10, 1e-10, -eps]))
+        state = hs.SpinMixture(0., rho, jnp.array([.5]), jnp.ones(1))
+        np.testing.assert_allclose(state.entropy(sectors=sectors), state.entropy(), atol=1e-14, rtol=0)
+        bad = state._replace(rho=rho.at[3, 3].set(-1e-6))
+        assert jnp.isnan(bad.entropy(sectors=sectors))
+
+
 def test_neel_stabilizer_and_spin_multiplicities():
     r"""Four singles have two singlets, three triplets and one quintet at zero magnetization."""
     with jax.enable_x64():

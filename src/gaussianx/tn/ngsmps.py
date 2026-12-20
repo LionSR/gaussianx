@@ -77,7 +77,7 @@ from ..vqs.matter_backend import (
 from ..vqs.slater import SpinSlater
 from .gaussian_init import spin_slater_to_mps
 from .mpo_builder import build_mpo, mps_to_exact_ket, random_spinless_sector_mps
-from .observables import mps_expect_two_site
+from .observables import mps_fermion_correlations
 from .quimb_backend import solve_dmrg2
 from .sites import SpinlessFermionSite
 
@@ -1644,7 +1644,7 @@ def solve_spinless_holstein_ngsmps(
 ) -> SolveResult:
     r"""Non-Gaussian MPS ground-state solver for spinless fermion + boson Holstein models via `quimb.tensor.DMRG2`.
 
-    Uses `SpinlessFermionSite`, `build_mpo`, `solve_dmrg2`, `mps_expect_two_site`,
+    Uses `SpinlessFermionSite`, `build_mpo`, `solve_dmrg2`, `mps_fermion_correlations`,
     and the exact same `WeylLangFirsov` + `BosonGaussian` polaron optimizer as
     spinful Hubbard–Holstein NGSMPS. Returns the `SolveResult` of `solvers.alternate` with an
     `NGSMPSState` as `value`.
@@ -1658,11 +1658,6 @@ def solve_spinless_holstein_ngsmps(
         )
 
     sites = tuple(SpinlessFermionSite() for _ in range(N))
-    sf = sites[0]
-    c_dag_F = sf.op("c_dag_F")
-    c_op = sf.op("c")
-    F_diag = jnp.diag(sf.op("F"))
-    n_diag = jnp.diag(sf.op("n"))
 
     W_lf = jnp.linalg.solve(system.omega, system.g_eph)
     eye_b = jnp.eye(N_b, dtype=jnp.float64)
@@ -1700,10 +1695,8 @@ def solve_spinless_holstein_ngsmps(
         return build_mpo(op_sum, sites, mpo_cutoff=mpo_cutoff, penalty_terms=pen_terms)
 
     def _measure_spinless(mps: Any, H_eff: EffectiveHubbardHamiltonian):
-        one_rdm = mps_expect_two_site(
-            mps, c_dag_F, c_op, jw_string=F_diag, diag_op=n_diag, hermitian=True
-        )
-        nn_mat = jnp.real(mps_expect_two_site(mps, n_diag, n_diag, diag_op=n_diag, hermitian=True))
+        one_rdm, nn = mps_fermion_correlations(mps, site=sites[0])
+        one_rdm, nn_mat = one_rdm[0], nn[0, 0]
         dens = jnp.real(jnp.diag(one_rdm))
         V_sym = 0.5 * (H_eff.V_nn + H_eff.V_nn.T)
         energy = float(

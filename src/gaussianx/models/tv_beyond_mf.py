@@ -43,7 +43,7 @@ from .. import dynamics, solvers
 from .._compat import replace
 from ..driver.mcmc import metropolis_scan
 from ..gaussian import fermions, transition
-from ..gaussian.fermion_overlap import slater_overlap
+from ..gaussian.fermion_overlap import slater_gram
 from ..geometry.manifolds import GrassmannManifold, polar_retract, project_grassmann
 from ..lattice import PeriodicLattice, dispersion_cubic
 from ..minimizers import ManifoldProblem, SolveResult, minimize
@@ -421,16 +421,6 @@ def select_krylov_orbitals(
     return jnp.asarray(U_np[idx], dtype=jnp.complex128), idx
 
 
-@jax.jit
-def _slater_gram_matrix_jit(U_stack: Array) -> Array:
-    r"""Compute exact Slater overlap Gram matrix $S_{ab} = \det(U_a^\dagger U_b)$ in blocks of rows.
-
-    Blocks of 16 rows bound the intermediate overlap matrices to $16 K N_e^2$ entries, so trajectories of
-    thousands of snapshots fit in memory.
-    """
-    return jax.lax.map(lambda U_a: slater_overlap(U_a, U_stack), U_stack, batch_size=16)
-
-
 def krylov_subspace_dimension(
     U_traj: Array,
     snap_indices: list[int] | np.ndarray,
@@ -440,7 +430,7 @@ def krylov_subspace_dimension(
     r"""Compute exact linear-independence rank $\dim V_\Psi(t_{\max})$ at each prefix snapshot index."""
     snaps = [min(int(k), int(U_traj.shape[0]) - 1) for k in snap_indices]
     k_max = max(snaps)
-    S_full = np.asarray(_slater_gram_matrix_jit(jnp.asarray(U_traj[: k_max + 1], dtype=jnp.complex128)))
+    S_full = np.asarray(slater_gram(jnp.asarray(U_traj[: k_max + 1], dtype=jnp.complex128), batch_size=16))
     S_full = 0.5 * (S_full + S_full.conj().T)
     dims = np.zeros(len(snaps), dtype=np.int32)
     for i, k in enumerate(snaps):

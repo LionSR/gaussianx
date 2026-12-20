@@ -25,6 +25,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from .. import driver, fock
+from ..gaussian import fermions
 from ..gaussian.fock_slater import relabel_fock_sign
 from ..geometry import safe_svd
 from ..lattice import PeriodicLattice, translation_perms
@@ -418,8 +419,9 @@ class SpinMixture(NamedTuple):
         if not sectors:
             return fock.vn_entropy(self.rho) + entropy
         for block in _blocks(self.rho, sectors):
-            mass = jnp.maximum(jnp.trace(block).real, 0)
-            entropy += mass * fock.vn_entropy(block) - jax.scipy.special.xlogy(mass, mass)
+            # The eigenvalues of each block already carry its full probability.
+            # Normalizing a nearly empty block would amplify roundoff in its null space.
+            entropy += fermions.entropy(block)
         return entropy
 
     def trace_distance(self, other: SpinMixture, *, sectors=()):
