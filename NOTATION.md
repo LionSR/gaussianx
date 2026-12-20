@@ -145,4 +145,13 @@ The **electron–phonon coupling** $\lambda_{ln}$ is `lam` in Python because `la
 
 Keep the bosonic displacement $\Delta_R$ distinct from the superconducting gap $\Delta$. Name the trapped-ion stiffness `beta_trap` to distinguish it from inverse temperature $\beta$.
 
+For a **quartet** the interleaved Majoranas in `QuartetGaussian` are $c_{2j}=a_j^\dagger+a_j$ and $c_{2j+1}=-i(a_j^\dagger-a_j)$, with indices starting at zero. In the dimer basis the bonding orbitals precede the antibonding orbitals and the down spin precedes the up spin within each pair. A particle–hole transformation of both bonding orbitals maps the reference quartet to
+
+$$
+\left(\cos\beta\, b_\downarrow^\dagger b_\uparrow^\dagger
+-\sin\beta\, d_\downarrow^\dagger d_\uparrow^\dagger\right)|0\rangle .
+$$
+
+Indeed $b_\downarrow b_\uparrow b_\downarrow^\dagger b_\uparrow^\dagger|0\rangle=-|0\rangle$. An occupied dimer has total double occupancy $(1-\sin(2\beta))/2$. This fixes the sign in the description of `dimer_tiling` and leaves the stored states unchanged.
+
 Changing any mode order, normalization, unit, or sign breaks the scientific API. Record any change here and add a test checking both conventions first.

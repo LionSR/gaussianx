@@ -28,6 +28,7 @@ with $\tilde{E} = E - U N_\uparrow$ and $\tilde{d} = \rho_\uparrow - d$.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 import math
 from typing import NamedTuple
 
@@ -37,7 +38,11 @@ import numpy as np
 from jax import Array
 
 from .. import solvers
+from ..driver import relax_stationary
 from ..gaussian import fermions
+from ..geometry.manifolds import project_grassmann, retract_orthonormal
+from ..geometry.tangent import qr_orthonormalize
+from ..results import SolveResult
 from ..lattice import PeriodicLattice, dispersion_cubic, rectangular_hopping
 from ..minimizers import minimize, minimize_multistart
 from ..observable.mean_field import bcs_at_filling
@@ -186,7 +191,7 @@ def hubbard_fgs_observables(
 
 @jax.jit
 def _exact_eb_bisect_jit(eps_p: Array, target: Array, eb_hi: Array) -> Array:
-    """Compiled pure-JAX bisection for Eq. (16) two-body binding energy."""
+    """Compiled pure-JAX bisection for Eq. (23) two-body binding energy."""
 
     def _residual(eb: Array) -> Array:
         return jnp.sum(1.0 / (2.0 * eps_p + eb)) - target
@@ -202,9 +207,9 @@ def exact_two_body_binding_energy_1d(
     t: float = 1.0,
     L: int | None = None,
 ) -> float:
-    r"""Exact 1D two-body binding energy $E_b = -E^{(2)}$ solving Eq. (16) of `arXiv:2308.06700`.
+    r"""Exact 1D two-body binding energy $E_b = -E^{(2)}$ solving Eq. (23) of `arXiv:2308.06700`.
 
-    In the thermodynamic limit (`L=None`), Eq. (16) integrates in closed form to
+    In the thermodynamic limit (`L=None`), Eq. (23) integrates in closed form to
     $E_b = \sqrt{U^2 + (4t)^2} - 4t$. For finite periodic chain length `L`, solves
     $-L/U = \sum_k (2\varepsilon_k' + E_b)^{-1}$ with $\varepsilon_k' = 2t(1 - \cos k)$
     using `gaussianx.solvers.bisect`.
@@ -214,7 +219,7 @@ def exact_two_body_binding_energy_1d(
     if u_val >= 0.0:
         return 0.0
     if L is None:
-        return float(np.sqrt(u_val * u_val + (4.0 * t_val) ** 2) - 4.0 * t_val)
+        return float(u_val**2 / (np.hypot(u_val, 4.0 * t_val) + 4.0 * t_val))
 
     eps_p = 2.0 * t_val + dispersion_cubic((int(L),), J=t_val, double_bonds=False)
     target = jnp.asarray(-float(L) / u_val, dtype=jnp.float64)
@@ -227,19 +232,49 @@ def exact_two_body_binding_energy_2d(
     *,
     t: float = 1.0,
     L: int | None = None,
-    n_quad: int = 256,
+    n_quad: int | None = None,
 ) -> float:
-    r"""Exact 2D two-body binding energy $E_b = -E^{(2)}$ solving Eq. (16) of `arXiv:2308.06700`.
+    r"""Exact 2D two-body binding energy $E_b = -E^{(2)}$ solving Eq. (23) of `arXiv:2308.06700`.
 
     Solves $-V/U = \sum_{\mathbf{k}} (2\varepsilon_{\mathbf{k}}' + E_b)^{-1}$
     with $\varepsilon_{\mathbf{k}}' = 2t(2 - \cos k_x - \cos k_y)$ using
-    `gaussianx.solvers.bisect` on either an $L \times L$ periodic lattice (`L` int)
-    or a fine $n_{\mathrm{quad}} \times n_{\mathrm{quad}}$ Brillouin-zone grid (`L=None`).
+    a periodic square of side `L`. An explicit `n_quad` when
+    `L=None` selects the corresponding uniform quadrature.
+
+    With neither size specified, integrate over the Brillouin zone.
+    Put $w=E_b+8t$. Integration of the lattice resolvent gives
+    $2K((8t/w)^2)/(\pi w)$, with the parameter convention for the
+    complete elliptic integral. Gauss's identity thus gives
+
+    $$
+        |U| = \mathrm{AGM}\big(w,\sqrt{E_b(E_b+16t)}\big).
+    $$
+
+    Solve for $\log E_b$ to retain relative accuracy at weak attraction.
+    There $E_b\sim64t\exp(-8\pi t/|U|)$, whereas the lowest mode of any
+    fixed quadrature contributes a pole at zero.
     """
     u_val = float(U)
     t_val = float(t)
     if u_val >= 0.0:
         return 0.0
+    if t_val < 0:
+        raise ValueError("Expected nonnegative hopping.")
+    if t_val == 0:
+        return -u_val
+    if L is None and n_quad is None:
+        from scipy.optimize import brentq
+        from scipy.special import agm
+
+        def residual(log_e):
+            e = np.exp(log_e)
+            return agm(e + 8*t_val, np.sqrt(e)*np.sqrt(e + 16*t_val)) + u_val
+
+        lower = np.log(np.nextafter(0.0, 1.0))
+        if residual(lower) >= 0:
+            return 0.0
+        upper = np.log(-u_val) + 1.0
+        return float(np.exp(brentq(residual, lower, upper, xtol=2e-14)))
     grid_n = int(n_quad) if L is None else int(L)
     eps_p = 4.0 * t_val + dispersion_cubic((grid_n, grid_n), J=t_val, double_bonds=False)
     target = jnp.asarray(-float(grid_n * grid_n) / u_val, dtype=jnp.float64)
@@ -406,18 +441,12 @@ def partial_particle_hole_state(
     n_sites = int(signs.shape[0])
     G = state.Gamma_f
     dtype = G.dtype
-    S = jnp.diag(signs.astype(dtype))
-    I = jnp.eye(n_sites, dtype=dtype)
-    Z = jnp.zeros((n_sites, n_sites), dtype=dtype)
-    W = jnp.block(
-        [
-            [Z, Z, S, Z],
-            [Z, I, Z, Z],
-            [S, Z, Z, Z],
-            [Z, Z, Z, I],
-        ]
-    )
-    return FermionGaussian(W @ G @ W.T)
+    # The unitary is a signed permutation. Applying it to both indices costs
+    # only as much as reading the covariance, even in a variational derivative.
+    indices = jnp.arange(4 * n_sites).reshape(4, n_sites)
+    order = indices[jnp.asarray([2, 1, 0, 3])].ravel()
+    phase = jnp.tile(jnp.concatenate([signs, jnp.ones_like(signs)]), 2).astype(dtype)
+    return FermionGaussian(G[..., order[:, None], order] * phase[:, None] * phase)
 
 
 def align_spin_sz_zero(state: FermionGaussian) -> FermionGaussian:
@@ -592,7 +621,9 @@ def solve_balanced_hubbard_fgs(
             E = np.sqrt(xi * xi + gap * gap)
             v2, uv = 0.5 * (1.0 - xi / E), 0.5 * gap / E
         else:
-            v2, uv, mu_eff = _normal_occupations(eps, n_target)
+            v2, uv, shell_midpoint = _normal_occupations(eps, n_target)
+            if u_val == 0:
+                mu_eff = shell_midpoint
         state = _bcs_realspace_state(shape, v2, uv)
         obs = hubbard_fgs_observables(state, h0, u_val)
         return BalancedHubbardFGSResult(state, obs, mu_eff + u_val * rho_val, gap, "bcs", True)
@@ -669,6 +700,150 @@ def two_body_fgs_binding_energy(
 # ---------------------------------------------------------------------------
 
 
+def orbital_imaginary_time_rhs(orbitals: Array, H: Hubbard, *, up_holes: bool = False) -> Array:
+    r"""Imaginary-time derivative of occupied Hubbard spin orbitals.
+
+    For $P=XX^\dagger$, $\dot X=-(1-P)h_{\rm HF}X$ gives the normal
+    Gaussian equation $\dot P=2Ph_{\rm HF}P-\{P,h_{\rm HF}\}$.
+    The factor $1/2$ converts the real energy gradient to $h_{\rm HF}X$.
+    The columns are in the parallel transport gauge. The option `up_holes`
+    applies the same flow to the variables $(c_\downarrow,c_\uparrow^\dagger)$.
+    """
+    hx = 0.5 * jax.grad(H.orbital_energy)(orbitals,up_holes=up_holes).conj()
+    return -project_grassmann(orbitals, hx)
+
+
+_hole_velocity = partial(orbital_imaginary_time_rhs, up_holes=True)
+
+
+def relax_hubbard_determinant(
+    H: Hubbard,
+    trial: Array | SpinSlater,
+    *,
+    dt: float | Array,
+    tol: float | Array = 1e-8,
+    max_steps: int = 25000,
+    up_holes: bool = False,
+) -> SolveResult:
+    r"""Relax a determinant at fixed rank by fourth-order imaginary-time flow.
+
+    An orthonormal array with $2V$ rows admits arbitrary spin mixing.
+    A spin-separated Slater state instead keeps both spin ranks fixed.
+    QR retraction restores orthonormality after each full step.
+    The residual is the largest absolute orbital velocity at the
+    final frame. The objective is the total energy of the returned
+    Gaussian state. A stationary point can be local.
+
+    For `up_holes=True`, use orthonormal columns $X$ in the basis of down
+    particles and up holes. The state can pair. Its spin block is
+    $I-XX^\dagger$ and $N_\downarrow-N_\uparrow=\mathrm{rank}(X)-V$.
+    In this basis the retraction uses Cholesky QR.
+    """
+    separated = isinstance(trial, SpinSlater)
+    if separated:
+        if up_holes:
+            raise ValueError("Supply a matrix of particle and hole orbitals.")
+        trial = trial.evolution_state(H, real_time=False)
+        velocity = SpinSlater.imaginary_time_rhs
+        retract = SpinSlater.retract
+    else:
+        trial = jnp.asarray(trial, dtype=jnp.result_type(H.hopping, trial, 1.0))
+        velocity = _hole_velocity if up_holes else orbital_imaginary_time_rhs
+        retract = retract_orthonormal if up_holes else qr_orthonormalize
+    x, steps, _ = relax_stationary(
+        velocity, trial, H, dt, tol, max_steps,
+        retract_every=1, retract_fn=retract,
+    )
+    residual = jnp.max(jnp.stack([
+        jnp.max(abs(v), initial=0.0) for v in jax.tree.leaves(velocity(x, H))
+    ]))
+    if separated:
+        state = FermionGaussian(x.Gamma_f)
+    elif up_holes:
+        state = FermionGaussian.from_spin_block(jnp.eye(len(x),dtype=x.dtype)-x @ x.conj().T)
+    else:
+        state = FermionGaussian.from_density(x.conj() @ x.mT)
+    energy = H.energy(state)
+    return SolveResult(
+        state, residual, steps,
+        (residual <= tol) & jnp.isfinite(energy), energy,
+    )
+
+
+def spin_spiral_determinant(
+    hopping: Array, n_occ: int | Array, phase: Array, field: float | Array
+) -> FermionGaussian:
+    r"""Fill a one-body Hamiltonian in a planar spin field.
+
+    At site $i$ the diagonal blocks acquire opposite potentials
+    $\pm B\cos(\phi_i)$ and the off-diagonal blocks acquire
+    $B\sin(\phi_i)$. A phase $\phi_i=q\cdot r_i$ gives a spin spiral.
+    The particle number is fixed. The two spins can mix.
+    """
+    if phase.shape != (hopping.shape[0],):
+        raise ValueError("Expected one spin angle per site.")
+    z = field * jnp.diag(jnp.cos(phase))
+    x = field * jnp.diag(jnp.sin(phase))
+    return FermionGaussian.fermi_sea(
+        jnp.block([[hopping + z, x], [x, hopping - z]]), n_occ
+    )
+
+
+def repulsive_hubbard_trial(
+    hopping: Array,
+    shape: tuple[int, ...],
+    n_per_spin: int,
+    g: float | Array,
+    index: int | Array,
+    *,
+    seed: int | Array = 0,
+    ansatz: str = "fflo",
+    offset: float | Array = 0.0,
+) -> FermionGaussian | SpinSlater:
+    r"""Make one trial determinant for a partial particle–hole calculation.
+
+    Here $g=-U\geq 0$ is the repulsive interaction. The spin-mixed
+    determinant (`fflo`) has total rank $2n$ with $n=$ `n_per_spin`.
+    Its first two starts favour a Néel state at half filling. Its later
+    starts use dense random perturbations. The `collinear` determinant
+    fixes the two ranks separately to $n$ and starts with a spin density
+    wave or two independent random potentials. On a chain the wave
+    peaks at `offset` in lattice units. Thus offsets of zero and one half
+    give site- and bond-centred starts, respectively. The arguments `index`,
+    `seed` and `g` can be mapped over with JAX.
+    """
+    n = int(n_per_spin)
+    signs = _bipartite_signs(shape)
+    V = signs.size
+    if hopping.shape != (V, V) or not 0 < n <= V // 2:
+        raise ValueError("Check the hopping dimensions and the filling.")
+    r = jnp.asarray(index)
+    if ansatz == "fflo":
+        key = jax.random.PRNGKey(seed + 97 * r + 13 * n)
+        noise = jax.random.normal(key, (2 * V, 2 * V), dtype=hopping.dtype)
+        bias0 = jnp.maximum(0.35 * g, 0.4) if n == V // 2 else 0.0
+        width0 = 0.0 if n == V // 2 else 0.5
+        width = jnp.where(r == 0, width0, jnp.where(r == 1, 0.35, 0.8))
+        bias = jnp.where(r == 0, bias0, jnp.where(r == 1, jnp.maximum(0.25 * g, 0.5), 0.0))
+        field = bias * jnp.diag(signs)
+        h = jax.scipy.linalg.block_diag(hopping + field, hopping - field)
+        return FermionGaussian.fermi_sea(h + width * (0.5 * (noise + noise.T)), 2 * n)
+    if ansatz != "collinear":
+        raise ValueError(f"Unknown ansatz {ansatz!r}.")
+    if len(shape) == 1:
+        x = jnp.arange(V, dtype=hopping.dtype)
+        signs = jnp.cos(2.0 * jnp.pi * n / V * (x - offset))
+    field = jnp.maximum(0.35 * g, 0.6) * jnp.diag(signs)
+    kd, ku = jax.random.split(jax.random.PRNGKey(seed + 101 * r + 7 * n))
+
+    def orbitals(key, bias):
+        noise = jax.random.normal(key, (V, V), dtype=hopping.dtype)
+        h = hopping + jnp.where(r == 0, bias, 0.3 * (noise + noise.T))
+        return jnp.linalg.eigh(h)[1][:, :n]
+
+    return SpinSlater(down=orbitals(kd, field), up=orbitals(ku, -field))
+
+
 class SpinImbalancedHubbardFGSResult(NamedTuple):
     r"""Spin-imbalanced attractive Hubbard FGS solution (and repulsive particle–hole dual)."""
 
@@ -701,11 +876,11 @@ def solve_imbalanced_ph_hubbard_fgs(
 
     - `ansatz="fflo"` (default): optimizes a general spin-mixed normal `FermionGaussian`
       in the repulsive frame via `minimize` (`normal_only=True`,
-      `n_occ = 2 * n_up`), rotates the lowest-energy solution to exact $\tilde{S}_z = 0$
+      `n_occ = 2 * n_up`), rotates the lowest-energy solution to $\langle\tilde{S}_z\rangle = 0$
       via `align_spin_sz_zero`, and maps back via `partial_particle_hole_state`.
       Transverse spin textures in the repulsive frame correspond directly to spatially
       modulated FFLO singlet pairing $\langle c_{\mathbf{i}\uparrow}^\dagger c_{\mathbf{j}\downarrow}^\dagger \rangle$
-      in the attractive frame!
+      in the attractive frame.
     - `ansatz="collinear"`: optimizes a collinear `SpinSlater` (`n_dn = n_up = N_up`)
       in the repulsive frame via `minimizers.minimize_multistart` with `LBFGS`,
       corresponding to zero-pairing CDW/SDW stripes in the attractive frame.
@@ -739,57 +914,15 @@ def solve_imbalanced_ph_hubbard_fgs(
 
     u_rep = -u_val
     H_rep = Hubbard(h0, jnp.asarray(u_rep, dtype=jnp.float64))
-    stag = _bipartite_signs(shape)
-
-    indices = jnp.arange(max(1, int(n_restarts)))
-    if ansatz == "fflo":
-        # At half filling start from an exact Néel determinant. The second
-        # start has staggered order and noise. Later starts mix the spins.
-        bias0 = max(0.35 * u_rep, 0.4) if nu == V // 2 else 0.0
-        width0 = 0.0 if nu == V // 2 else 0.5
-        bias1 = max(0.25 * u_rep, 0.5)
-
-        def spin_mixed(r):
-            key = jax.random.PRNGKey(seed + 97 * r + 13 * nu)
-            R = jax.random.normal(key, (2 * V, 2 * V), dtype=h0.dtype)
-            width = jnp.where(r == 0, width0, jnp.where(r == 1, 0.35, 0.8))
-            bias = jnp.where(r == 0, bias0, jnp.where(r == 1, bias1, 0.0))
-            field = bias * jnp.diag(stag)
-            h = jax.scipy.linalg.block_diag(h0 + field, h0 - field)
-            return FermionGaussian.fermi_sea(h + width * (0.5 * (R + R.T)), n_occ=2 * nu)
-
-        starts = jax.vmap(spin_mixed)(indices)
-        sol = minimize_multistart(
-            H_rep, starts, normal_only=True, tol=tol, max_steps=max_steps
+    def start(index):
+        return repulsive_hubbard_trial(
+            h0, shape, nu, u_rep, index, seed=seed, ansatz=ansatz
         )
-        best_st_rep = sol.value
 
-    elif ansatz == "collinear":
-        # The two spin populations are separately fixed in the repulsive frame.
-        if len(shape) == 1:
-            xs = jnp.arange(V, dtype=h0.dtype)
-            mod = jnp.cos(2.0 * jnp.pi * float(nu) / float(V) * xs)
-        else:
-            mod = stag
-        field = max(0.35 * u_rep, 0.6) * jnp.diag(mod)
-
-        def collinear(r):
-            kd, ku = jax.random.split(jax.random.PRNGKey(seed + 101 * r + 7 * nu))
-
-            def orbitals(key, bias):
-                R = jax.random.normal(key, (V, V), dtype=h0.dtype)
-                h = h0 + jnp.where(r == 0, bias, 0.3 * (R + R.T))
-                return jnp.linalg.eigh(h)[1][:, :nu]
-
-            return SpinSlater(down=orbitals(kd, field), up=orbitals(ku, -field))
-
-        starts = jax.vmap(collinear)(indices)
-        sol = minimize_multistart(H_rep, starts, tol=tol, max_steps=max_steps)
-        Cd = sol.value.down @ sol.value.down.conj().T
-        Cu = sol.value.up @ sol.value.up.conj().T
-        best_st_rep = FermionGaussian.from_density(jax.scipy.linalg.block_diag(Cd, Cu))
-    else:
-        raise ValueError(f"Unknown ansatz {ansatz!r}; expected 'fflo' or 'collinear'.")
+    starts = jax.vmap(start)(jnp.arange(max(1, int(n_restarts))))
+    options = dict(normal_only=True) if ansatz == "fflo" else {}
+    sol = minimize_multistart(H_rep, starts, tol=tol, max_steps=max_steps, **options)
+    best_st_rep = FermionGaussian(sol.value.Gamma_f)
 
     # Record net repulsive spin norm before rotating to Sz = 0
     C_rep = best_st_rep.density_matrix
@@ -799,7 +932,9 @@ def solve_imbalanced_ph_hubbard_fgs(
     spin_norm = float(np.sqrt(sx * sx + sy * sy + sz * sz))
 
     # Align repulsive total spin to Sz = 0 so N_up_rep = N_dn_rep = nu identically
-    st_rep_aligned = align_spin_sz_zero(best_st_rep)
+    st_rep_aligned = (
+        align_spin_sz_zero(best_st_rep) if ansatz == "fflo" else best_st_rep
+    )
     st_att = partial_particle_hole_state(st_rep_aligned, shape)
     obs_att = hubbard_fgs_observables(st_att, h0, u_val)
     e_rep_per_site = float(obs_att.energy_per_site) - u_val * (nu / float(V))
@@ -828,7 +963,11 @@ __all__ = [
     "exact_two_body_binding_energy_2d",
     "hubbard_fgs_observables",
     "partial_particle_hole_state",
+    "repulsive_hubbard_trial",
+    "spin_spiral_determinant",
     "solve_balanced_hubbard_fgs",
+    "orbital_imaginary_time_rhs",
+    "relax_hubbard_determinant",
     "solve_imbalanced_ph_hubbard_fgs",
     "two_body_fgs_binding_energy",
 ]

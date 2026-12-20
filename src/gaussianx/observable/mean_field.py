@@ -128,8 +128,11 @@ def bcs_at_filling(
     Returns `(gap, nu)`, with $\nu$ the effective chemical potential of
     `bcs_at_potential`; the chemical potential itself is $\mu = \nu + u\,n$.
     Requires $u < 0$ and $0 < n < 1$. A closed shell below its critical coupling
-    has zero gap, and $\nu$ is then some point between its highest occupied and lowest
-    empty levels.
+    has zero gap at zero temperature. In that case choose the point $\nu$ in the
+    shell gap minimizing $\sum_k|\epsilon_k-\nu|^{-1}$. This is the limit of
+    the fixed-density chemical potential as the pairing field tends to zero.
+    The midpoint of the shell can already be unstable to pairing at fixed
+    potential when the density-constrained normal state is still stable.
     """
     eps_k = jnp.asarray(eps_k)
     u, filling, beta = (jnp.asarray(v, eps_k.dtype) for v in (u, filling, beta))
@@ -143,7 +146,23 @@ def bcs_at_filling(
     nu, _, _, gap = solvers.bracketed(
         residual, jnp.min(eps_k) - margin, jnp.max(eps_k) + margin, xtol=0.0, max_steps=200, has_aux=True
     )
-    return gap, nu
+    def closed_shell():
+        # The O(gap**2) terms in the number equation at fixed filling
+        # cancel precisely when the derivative of the susceptibility is zero.
+        lo = jnp.max(jnp.where(eps_k < nu, eps_k, -jnp.inf))
+        hi = jnp.min(jnp.where(eps_k > nu, eps_k, jnp.inf))
+        # Moving inwards by this amount keeps opposite signs even with
+        # the entire remaining band degenerate at the opposite edge.
+        d = (hi - lo) / (2 + 2 * jnp.sqrt(float(eps_k.size)))
+
+        def derivative(x):
+            z = eps_k - x
+            return jnp.sum(jnp.sign(z) / z**2)
+
+        return solvers.bracketed(derivative, lo + d, hi - d, xtol=0.0, max_steps=200)[0]
+
+    at_plateau = (gap == 0) & jnp.isposinf(beta) & (u < 0)
+    return gap, jax.lax.cond(at_plateau, closed_shell, lambda: nu)
 
 
 @jax.jit

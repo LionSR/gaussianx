@@ -93,6 +93,40 @@ def density_correlations(Gamma_f: Array) -> tuple[Array, Array]:
     return n, D
 
 
+def spin_moments(Gamma_f: Array) -> tuple[Array, Array]:
+    r"""Mean and symmetrized second moment of twice the total spin.
+
+    In the $(\downarrow,\uparrow)$ basis put
+    $M_a=\sum_{x,s,t}(\sigma_a)_{st}c^\dagger_{xs}c_{xt}$, so
+    $M_z=N_\uparrow-N_\downarrow$. The outputs have final shapes
+    $(3,)$ and $(3,3)$, in Cartesian order. The latter is
+    $Q_{ab}=\langle M_a M_b+M_b M_a\rangle/2$. Its least eigenvalue
+    vanishes precisely when some global axis has sharp zero imbalance.
+
+    Wick's rule gives the connected product of two matrix units as
+    $C_{il}\langle c_j c_k^\dagger\rangle+F^*_{ik}F_{jl}$, where
+    $C_{ij}=\langle c_i^\dagger c_j\rangle$ and
+    $F_{ij}=\langle c_i c_j\rangle$. Contract the spatial indices
+    first so that the work is quadratic in the number of sites.
+    """
+    if Gamma_f.ndim < 2 or Gamma_f.shape[-2] != Gamma_f.shape[-1] or Gamma_f.shape[-1] % 4:
+        raise ValueError("Expected a square spinful Nambu covariance of size 4V.")
+    v = Gamma_f.shape[-1] // 4
+    shape = Gamma_f.shape[:-2] + (2, v, 2, v)
+    c, cd = jnp.split(Gamma_f, 2, axis=-2)
+    holes, pairs = (x.reshape(shape) for x in jnp.split(c, 2, axis=-1))
+    normal = cd[..., 2 * v:].reshape(shape)
+    sigma = jnp.asarray(
+        [[[0, 1], [1, 0]], [[0, 1j], [-1j, 0]], [[-1, 0], [0, 1]]],
+        dtype=jnp.result_type(Gamma_f, 1j),
+    )
+    mean = jnp.einsum("aij,...ixjx->...a", sigma, normal).real
+    connected = jnp.einsum("...ixly,...jxky->...ijkl", normal, holes)
+    connected += jnp.einsum("...ixky,...jxly->...ijkl", pairs.conj(), pairs)
+    cov = jnp.einsum("aij,bkl,...ijkl->...ab", sigma, sigma, connected).real
+    return mean, (cov + cov.mT) * 0.5 + mean[..., :, None] * mean[..., None, :]
+
+
 def imaginary_time_rhs(Gamma_f: Array, F_f: Array) -> Array:
     r"""Fixed-frame $\partial_\tau \Gamma_f = \{\Gamma_f, \mathcal{F}_f\} - 2 \Gamma_f \mathcal{F}_f \Gamma_f$ (`1912.11907`, SM45).
 
@@ -270,6 +304,7 @@ __all__ = [
     "cayley_unitary",
     "cayley_woodbury",
     "density_correlations",
+    "spin_moments",
     "entropy",
     "imaginary_time_rhs",
     "log_purity",

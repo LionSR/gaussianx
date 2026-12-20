@@ -7,7 +7,7 @@ from jax import Array
 
 from ..gaussian import fermions
 from ..lattice import PeriodicLattice, open_chain_hopping
-from ..vqs import CanonicalSpinSlater, QuartetGaussian, SpinSlater
+from ..vqs import CanonicalSpinSlater, CollinearGeminals, QuartetGaussian, SpinSlater
 
 
 class SlaterVariance(NamedTuple):
@@ -80,7 +80,7 @@ class Hubbard(NamedTuple):
             from .contraction import evaluate
 
             return evaluate(self, state)
-        if isinstance(state, QuartetGaussian):
+        if isinstance(state, (QuartetGaussian, CollinearGeminals)):
             return state.expect_hubbard(self.hopping, self.U)
         if isinstance(state, CanonicalSpinSlater):
             P_dn, P_up = state.one_body_density()
@@ -90,10 +90,7 @@ class Hubbard(NamedTuple):
                     f"Hubbard hopping shape {self.hopping.shape} does not match "
                     f"CanonicalSpinSlater site count {state.n_sites}."
                 )
-            e_kin = jnp.sum(self.hopping * (P_dn + P_up).mT, axis=(-2, -1)).real
-            n_dn = jnp.diagonal(P_dn, axis1=-2, axis2=-1).real
-            n_up = jnp.diagonal(P_up, axis1=-2, axis2=-1).real
-            return e_kin + jnp.sum(self.U * n_dn * n_up, axis=-1)
+            return self.collinear_energy(jnp.stack([P_dn.mT, P_up.mT], axis=-3))
         if isinstance(state, SpinSlater):
             down, up = state.down, state.up
 
@@ -120,6 +117,71 @@ class Hubbard(NamedTuple):
         return jnp.sum(self.hopping * (rho[:N, :N] + rho[N:, N:])).real + jnp.sum(
             self.U * doublons
         )
+
+    def collinear_energy(self, blocks: Array) -> Array:
+        r"""Total energy of spin-separated one-body density matrices.
+
+        Each block has entries $C_{ij}=\langle c_i^\dagger c_j\rangle$.
+        Supply a stack of shape $(\ldots,2,V,V)$, down before up. The spin
+        sectors are statistically independent, so the double occupancy
+        at site $i$ is $C^\downarrow_{ii} C^\uparrow_{ii}$.
+        """
+        V = self.hopping.shape[0]
+        if blocks.shape[-3:] != (2, V, V):
+            raise ValueError("Expected two spin blocks of shape (V,V).")
+        down, up = blocks[..., 0, :, :], blocks[..., 1, :, :]
+        kinetic = jnp.sum(self.hopping * (down + up), axis=(-2, -1)).real
+        nd = jnp.diagonal(down, axis1=-2, axis2=-1).real
+        nu = jnp.diagonal(up, axis1=-2, axis2=-1).real
+        return kinetic + jnp.sum(self.U * nd * nu, axis=-1)
+
+    def real_block_energy(self, R: Array) -> Array:
+        r"""Total energy of a real Gaussian state from its Majorana block.
+
+        For $R=(\Gamma_m)_{12}$, $n_i=(1+R_{ii})/2$. At each site the
+        exchange and pairing corrections to the double occupancy combine
+        into $-R_{\downarrow\uparrow}R_{\uparrow\downarrow}/4$.
+        """
+        N = self.hopping.shape[-1]
+        if R.shape[-2:] != (2*N,2*N) or jnp.iscomplexobj(R) or jnp.iscomplexobj(self.hopping):
+            raise ValueError("Expected real hopping and a real (2V,2V) Majorana block.")
+        dd, uu = R[..., :N,:N], R[..., N:,N:]
+        def diagonal(x):
+            return jnp.diagonal(x,axis1=-2,axis2=-1)
+        n = (1 + diagonal(dd))*(1 + diagonal(uu))
+        exchange = diagonal(R[..., :N,N:])*diagonal(R[..., N:,:N])
+        t = jnp.trace(self.hopping) + 0.5*jnp.sum((dd+uu)*self.hopping, axis=(-2,-1))
+        return t + 0.25*jnp.sum(self.U*(n-exchange), axis=-1)
+
+    def orbital_energy(self, orbitals: Array, *, up_holes: bool = False) -> Array:
+        r"""Total energy of a determinant with possibly spin-mixed columns.
+
+        The rows of $X$ are ordered by spin, with down before up.
+        For the occupied orbitals $X$, $C_{ij}=\sum_a X^*_{ia}X_{ja}$.
+        The local double occupancy is the determinant of the $2\times2$
+        spin block of $C$. Its evaluation and differentiation require
+        just the occupied columns, even away from half filling.
+
+        With `up_holes=True` the last $V$ rows describe up-spin holes.
+        This permits a paired state at fixed spin imbalance. The kinetic
+        energy of the up spin is $\mathrm{tr}\,K-\mathrm{tr}(X_u^\dagger K^T X_u)$,
+        and the double occupancy is $n_d(1-n_h)+|\langle c_d^\dagger c_u^\dagger\rangle|^2$.
+        """
+        if orbitals.ndim != 2 or orbitals.shape[0] != 2 * self.hopping.shape[0]:
+            raise ValueError("Expected a spin-orbital frame of shape (2V, N).")
+        down, up = jnp.split(orbitals, 2, axis=0)
+        nd = jnp.sum((down.conj() * down).real, axis=-1)
+        nu = jnp.sum((up.conj() * up).real, axis=-1)
+        transverse = jnp.sum(down.conj() * up, axis=-1)
+        mix = transverse.real**2 + transverse.imag**2
+        kinetic = jnp.vdot(down, self.hopping @ down)
+        if up_holes:
+            double = nd * (1 - nu) + mix
+            kinetic += jnp.trace(self.hopping) - jnp.vdot(up,self.hopping.T @ up)
+        else:
+            double = nd * nu - mix
+            kinetic += jnp.vdot(up, self.hopping @ up)
+        return kinetic.real + jnp.sum(self.U * double)
 
     def slater_variance(self, state: SpinSlater) -> Array:
         r"""Return the physical energy variance $\mathrm{Var}(H)$ of a spin-separated Slater ket."""

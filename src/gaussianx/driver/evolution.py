@@ -167,6 +167,73 @@ def relax_stationary(
     )
 
 
+def _real_velocity(R, H):
+    def energy(x):
+        return H.energy(FermionGaussian.from_real_majorana_block(x))
+    A = -2 * jax.grad(getattr(H, "real_block_energy", energy))(R)
+    return A - (R @ A.T) @ R
+
+
+def _real_polish(R):
+    # Two Newton-Schulz steps. The error in orthogonality is squared
+    # at each step when R is close to the orthogonal group.
+    def step(x):
+        return 1.5*x - 0.5*(x @ x.T) @ x
+    return step(step(R))
+
+
+def _real_spin_polish(R):
+    S = jnp.repeat(jnp.array([1, -1], dtype=R.dtype), len(R) // 2)
+    x = _real_polish(R)
+    return (x + S[:, None] * x.T * S[None, :]) / 2
+
+
+def relax_real_fermions(
+    state: FermionGaussian, H, *, dt: float, tol: float, max_steps: int,
+    conserve_imbalance: bool = False,
+):
+    r"""Imaginary-time relaxation on real pure Gaussian states.
+
+    The energy must be invariant under complex conjugation. In a real
+    Majorana block $R$ the full covariance equation reduces to
+    $\dot R=A-RA^T R$, $A=-2\nabla_R E$. The second term accounts for
+    the orthogonality constraint. Integrate with fourth-order Runge–Kutta
+    and restore orthogonality by two Newton–Schulz steps at each update.
+
+    When both the input covariance and the Hamiltonian commute with the
+    spin imbalance, set `conserve_imbalance=True` to retain the symmetry
+    even at unstable stationary points. In this sector $R=S R^T S$, where
+    $S$ is $+1$ on down spins and $-1$ on up spins.
+
+    Return the final state, total energy and maximum absolute entry of
+    the Majorana velocity in a SolveResult. A large step can take the
+    matrix outside the convergence region of the polar iteration. Check
+    both the residual and the final orthogonality defect.
+    """
+    R0 = state.real_majorana_block
+    if R0.ndim != 2:
+        raise ValueError("Pass one pure state or vmap the solver.")
+    if conserve_imbalance and len(R0) % 2:
+        raise ValueError("An even number of spin orbitals is required.")
+    R, steps, _ = relax_stationary(
+        _real_velocity, R0, H, dt, tol, max_steps,
+        retract_every=1, retract_fn=_real_spin_polish if conserve_imbalance else _real_polish,
+    )
+    out = FermionGaussian.from_real_majorana_block(R)
+    velocity = jnp.max(jnp.abs(_real_velocity(R, H)))
+    identity = jnp.eye(len(R), dtype=R.dtype)
+    defect = jnp.max(jnp.abs(R @ R.T - identity))
+    energy = H.energy(out)
+    ok = state.is_pure() & (velocity <= tol) & jnp.isfinite(energy)
+    threshold = 100 * jnp.finfo(R.dtype).eps * len(R)
+    ok &= defect <= threshold
+    if conserve_imbalance:
+        block = FermionGaussian.from_spin_block(state.spin_block)
+        ok &= jnp.max(jnp.abs(state.Gamma_f - block.Gamma_f)) <= threshold
+        ok &= jnp.abs(jnp.trace(state.spin_block - out.spin_block)) <= threshold * len(R)
+    return SolveResult(out, velocity, steps, ok, energy, aux={"orthogonality":defect})
+
+
 @dataclass(frozen=True, slots=True)
 class _GeometricRhs:
     """Hashable static callable descriptor for geometric/phased TDVP RHS.
