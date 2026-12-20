@@ -8,7 +8,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from ... import dynamics, solvers
-from ..._compat import replace
+from copy import replace
 from . import _iteration
 from . import uniform as h
 from ._displacement import _stationary_displacement

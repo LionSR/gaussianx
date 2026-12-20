@@ -18,12 +18,8 @@ import jax.numpy as jnp
 
 from ...gaussian import fermions, transition
 from ...vqs.gaussian import BosonGaussian, BosonKet, Coherent
-from ...vqs.gaussian_sum import (
-    HFBKet,
-    SlaterKet,
-    _coherent_eye_like,
-    _extract_boson_moments,
-)
+from ...vqs.gaussian_sum import HFBKet, SlaterKet
+from ...vqs.gaussian_sum.branches import _coherent_eye_like, _extract_boson_moments
 from ...vqs.slater import SpinSlater
 from ..bose_hubbard import BoseHubbard, BosePolaronRecoil
 from ..hubbard import Hubbard
@@ -59,7 +55,7 @@ def _contract_boson_word_transition(
             f"Twisted bosonic OperatorWord ({word.kind!r}) is not supported in transition matrix elements."
         )
     kind = word.kind
-    if kind in ("boson_quadrature_linear", "boson_linear"):
+    if kind == "boson_quadrature_linear":
         return S_ab * jnp.sum(jnp.asarray(word.coeff) * Delta_ab)
 
     if kind == "boson_creation":
@@ -67,7 +63,7 @@ def _contract_boson_word_transition(
         dx, dp = jnp.split(Delta_ab, 2, axis=-1)
         return S_ab * jnp.sum(jnp.real(g) * dx + jnp.imag(g) * dp)
 
-    if kind in ("boson_quadrature", "boson_quadratic"):
+    if kind == "boson_quadrature":
         return S_ab * transition.boson_transition_quadratic(Delta_ab, Gamma_ab, word.coeff)
 
     if kind == "boson_hopping":
@@ -128,13 +124,13 @@ def _contract_slater_word_transition(tr: transition.SlaterTransition, word: Oper
             f"Twisted fermionic OperatorWord ({word.kind!r}) is not supported in transition matrix elements."
         )
     kind = word.kind
-    if kind in ("fermion_hopping", "fermion_quadratic"):
+    if kind == "fermion_hopping":
         return transition.slater_1body(tr, word.coeff)
 
     if kind == "fermion_pairing":
         return jnp.zeros(tr.overlap.shape, dtype=jnp.result_type(tr.overlap, word.coeff))
 
-    if kind in ("fermion_nambu", "fermion_bdg"):
+    if kind == "fermion_nambu":
         const, h_eff, _ = fermions.nambu_normal_form(jnp.asarray(word.coeff))
         return tr.overlap * const + transition.slater_1body(tr, h_eff)
 
@@ -170,7 +166,7 @@ def _contract_spin_slater_word_transition(
     if kind == "hubbard_onsite":
         return transition.slater_hubbard_interaction(tr_dn, tr_up, word.coeff)
 
-    if kind in ("fermion_hopping", "fermion_quadratic"):
+    if kind == "fermion_hopping":
         M = jnp.asarray(word.coeff)
         if M.shape[-1] == 2 * n_sites:
             return (
@@ -189,7 +185,7 @@ def _contract_spin_slater_word_transition(
     if kind == "fermion_pairing":
         return jnp.zeros(S_ab.shape, dtype=jnp.result_type(S_ab, word.coeff))
 
-    if kind in ("fermion_nambu", "fermion_bdg"):
+    if kind == "fermion_nambu":
         h_f = jnp.asarray(word.coeff)
         m = h_f.shape[-1] // 2
         if m != 2 * n_sites:
@@ -290,7 +286,7 @@ def _contract_hfb_word_transition(tr: transition.HFBTransition, word: OperatorWo
     kind = word.kind
     n = tr.W1.shape[-1] // 2
 
-    if kind in ("fermion_hopping", "fermion_quadratic"):
+    if kind == "fermion_hopping":
         return jnp.sum(jnp.asarray(word.coeff) * tr.W1[..., n:, n:])
 
     if kind == "fermion_pairing":
@@ -300,7 +296,7 @@ def _contract_hfb_word_transition(tr: transition.HFBTransition, word: OperatorWo
             + jnp.sum(jnp.conj(Delta) * tr.W1[..., :n, n:].mT)
         )
 
-    if kind in ("fermion_nambu", "fermion_bdg"):
+    if kind == "fermion_nambu":
         return transition.hfb_1body(tr, word.coeff)
 
     if kind == "fermion_density_density":

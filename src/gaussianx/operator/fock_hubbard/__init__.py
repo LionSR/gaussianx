@@ -22,8 +22,6 @@ from .prelayer import (
     total_spin_squared,
 )
 from .sampling import (
-    _extract_hubbard_parts,
-    _unwrap_fock_state,
     down_marginal_energy,
     exact_density_correlations_down,
     hamiltonian_action,

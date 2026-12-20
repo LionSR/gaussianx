@@ -9,8 +9,9 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
+from copy import replace
+
 from ... import dynamics, minimizers
-from ..._compat import replace
 from ...gaussian import fermion_overlap, fermions
 from ...geometry.manifolds import GrassmannManifold
 from ._common import _YOSHIDA_W0, _YOSHIDA_W1, _orbital_scaling, ramsey_spectrum, residue, rpa_frequencies

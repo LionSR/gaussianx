@@ -29,7 +29,7 @@ from jax import Array
 from jax.scipy.linalg import expm
 
 from .. import dynamics, fock
-from .._compat import replace
+from copy import replace
 from ..gaussian import fermions, lindblad
 from ..lattice import PeriodicLattice, dispersion_cubic
 from ..minimizers import SolveResult, fermion_gibbs_fixed_point, minimize
@@ -635,10 +635,6 @@ def gaussian_density_matrix_fock(Gamma_f: Array) -> np.ndarray:
     return np.asarray(fock.density_matrix(FermionGaussian(Gamma_f), fock.FermionFock(m_modes)))
 
 
-# Re-export Layer-3 pairing helpers cleanly for backward-compatible model callers
-gaussian_pairing_measure = gaussian_pairing
-pairing_witness_M = pairing_witness
-
 __all__ = [
     "DissipativeFGSTrajectory",
     "ExactGHFTResult",
@@ -651,7 +647,6 @@ __all__ = [
     "exact_homogeneous_ghft_2d",
     "gaussian_density_matrix_fock",
     "gaussian_pairing",
-    "gaussian_pairing_measure",
     "gaussian_pairing_per_particle",
     "hubbard_ghft_observables",
     "kraus_hubbard_hamiltonian",
@@ -660,7 +655,6 @@ __all__ = [
     "optimize_quartet_hubbard",
     "pair_wavefunction_momentum",
     "pairing_witness",
-    "pairing_witness_M",
     "rotate_spin_axis",
     "solve_ghft_ground_state",
     "solve_ghft_thermal",

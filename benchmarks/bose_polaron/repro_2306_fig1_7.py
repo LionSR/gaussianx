@@ -30,8 +30,7 @@ def _worker_row(args: tuple[str, float, int, float, np.ndarray, np.ndarray]) -> 
     import jax
 
     # Import locally inside spawned worker:
-    sys.path.insert(0, str(OUT))
-    from repro_2306_part2 import _FastBBWorkspace, _hysteresis_sweep
+    from benchmarks.bose_polaron.repro_2306_part2 import _FastBBWorkspace, _hysteresis_sweep
 
     tag, n0, row_i, mass_r, ab_grid, ia_scan = args
     with jax.enable_x64():
@@ -72,8 +71,7 @@ def _worker_fig1a(_: int) -> dict[str, np.ndarray]:
     import jax
     from gaussianx.models import bose_polaron as bp
 
-    sys.path.insert(0, str(OUT))
-    from repro_2306_part2 import _FastBBWorkspace, _hysteresis_sweep
+    from benchmarks.bose_polaron.repro_2306_part2 import _FastBBWorkspace, _hysteresis_sweep
 
     with jax.enable_x64():
         lvdw_a_grid = np.linspace(-0.20, 0.10, 31)
@@ -127,7 +125,6 @@ def _worker_fig1a(_: int) -> dict[str, np.ndarray]:
 
 def main() -> None:
     t0 = time.perf_counter()
-    sys.path.insert(0, str(OUT))
     if "--plot-only" in sys.argv and CACHE.exists():
         from gaussianx.experiment import read_arrays
 
@@ -165,14 +162,14 @@ def main() -> None:
         for tag, _ in dens_specs:
             data[f"ac_map_{tag}"] = maps[tag]
             data[f"ab_bound_{tag}"] = bounds[tag]
-        from repro_2306_part2 import DIMS  # imported after the pool, which starts its workers before JAX loads here
+        from benchmarks.bose_polaron.repro_2306_part2 import DIMS  # imported after the pool, which starts its workers before JAX loads here
 
         from gaussianx.experiment import write_arrays
 
         write_arrays(CACHE, data, DIMS["fig1_7"])
         print(f"=== Figs. 1 & 7 parallel compute done in {time.perf_counter() - t0:.2f} s ===", flush=True)
 
-    from repro_2306_part2 import render_fig1_and_7
+    from benchmarks.bose_polaron.repro_2306_part2 import render_fig1_and_7
 
     render_fig1_and_7(data)
     print("Rendered fig_2306_1_overview.pdf and fig_2306_7_stab_diag.pdf.")

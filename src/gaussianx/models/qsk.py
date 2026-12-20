@@ -22,7 +22,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from .. import dynamics, minimizers
-from .._compat import replace
+from copy import replace
 from ..geometry import spin_cartan
 from ..geometry.manifolds import retract_bloch
 from ..group import su2

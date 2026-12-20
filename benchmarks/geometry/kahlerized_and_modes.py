@@ -23,7 +23,7 @@ Part B (2004.01015 Sec. IV.B–C: spectra & linear response):
     3. Frozen mean-field quasiparticles `tangent.quasiparticle_energies(H, state)`
     4. Retarded linear response χ_xx(ω + iη) at g = 0.45 via `lin.susceptibility`,
        spectral sum from `lin.response_weights` (exact f-sum rule ∑ ω_n W_n = ω),
-       `linear_response.flow_susceptibility`, and direct real-time weak-kick
+       `response.flow_susceptibility`, and direct real-time weak-kick
        simulation through `driver.RealTime`.
 """
 
@@ -39,7 +39,7 @@ from jax import Array
 
 from gaussianx import driver, fock, minimizers, operator, plotting, vqs
 from gaussianx.geometry import TangentGeometry, kahler_defect, project_flow
-from gaussianx.observable import linear_response, tangent
+from gaussianx.observable import response, tangent
 
 from fig4_principles import Ex20State
 
@@ -359,7 +359,7 @@ def compute_linear_response_crosscheck(
     err_spec = float(jnp.max(jnp.abs(chi_lin - chi_spec)))
     assert err_spec < 1e-12
 
-    # 3. General `linear_response.flow_susceptibility`
+    # 3. General `response.flow_susceptibility`
     class _PerturbedDimer:
         sector = "mixed"
 
@@ -370,7 +370,7 @@ def compute_linear_response_crosscheck(
         def energy(self, st):
             return self.base.energy(st) + self.h_field * st.bosons.Delta_R[0]
 
-    chi_flow = linear_response.flow_susceptibility(
+    chi_flow = response.flow_susceptibility(
         lambda st, h_f: st.real_time_rhs(_PerturbedDimer(H, h_f)),
         lambda st, _h_f: st.bosons.Delta_R[0],
         lin.state,
