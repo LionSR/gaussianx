@@ -917,17 +917,22 @@ def random_quaternion_gfpeps(
         raise ValueError(f"Quaternionic GfPEPS requires even chi >= 2, got {chi}.")
     m = 1 + dim * (chi // 2)
     params = _pack_quaternion_params(m, key, pure=pure, scale=scale)
-    return _quaternion_gfpeps_from_chart(params, dim=dim, pure=pure, reg=reg)
+    return quaternion_gfpeps_from_chart(params, dim=dim, pure=pure, reg=reg)
 
 
-def _quaternion_gfpeps_from_chart(
+def quaternion_gfpeps_from_chart(
     params: tuple[Array, Array, Array, Array] | tuple[Array, Array, Array, Array, Array],
     *,
     dim: int = 2,
     pure: bool = True,
     reg: float = 1e-10,
 ) -> GaussianFPEPS:
-    """Map unconstrained Sp(m) Lie-algebra parameters to a valid quaternionic `GaussianFPEPS`."""
+    r"""Map unconstrained $\mathrm{Sp}(m)$ Lie-algebra parameters to a valid quaternionic `GaussianFPEPS`.
+
+    `params` is `(X_r, X_i, X_j, X_k)` for a pure state, with a further vector of $m$ angles
+    `theta` for a mixed one; only the skew part of `X_r` and the symmetric parts of the others
+    enter. This is the chart `fit_gfpeps_covariance` optimizes in.
+    """
     if pure:
         X_r, X_i, X_j, X_k = params  # type: ignore[misc]
         theta = None
@@ -1151,7 +1156,7 @@ def optimize_gfpeps_ground(
             initial = _quaternion_chart_from_state(init_state, pure=True)
 
             def decode(params):
-                return _quaternion_gfpeps_from_chart(params, dim=init_state.dim, pure=True, reg=reg)
+                return quaternion_gfpeps_from_chart(params, dim=init_state.dim, pure=True, reg=reg)
         else:
             M0 = init_state.M.astype(jnp.float64)
             initial = jnp.zeros_like(M0)
@@ -1228,7 +1233,7 @@ def fit_gfpeps_covariance(
         def _make_loss_q(pv: float):
             def _loss_q(params):
                 return _dist_loss(
-                    _quaternion_gfpeps_from_chart(params, dim=init_state.dim, pure=pure, reg=reg),
+                    quaternion_gfpeps_from_chart(params, dim=init_state.dim, pure=pure, reg=reg),
                     pv,
                 )
             return _loss_q
@@ -1241,7 +1246,7 @@ def fit_gfpeps_covariance(
                 lambda x, fn=_make_loss_q(pv): lbfgs(fn, x, gtol=gtol, max_steps=max_steps, memory=memory)
             )(p_cur)
             p_cur = sol.value
-        opt_state = _quaternion_gfpeps_from_chart(
+        opt_state = quaternion_gfpeps_from_chart(
             p_cur, dim=init_state.dim, pure=pure, reg=init_state.reg
         )
     else:
@@ -1466,6 +1471,7 @@ __all__ = [
     "optimize_gfpeps_ground",
     "qwz_chern_hamiltonian_k",
     "qwz_exact_observables",
+    "quaternion_gfpeps_from_chart",
     "random_quaternion_gfpeps",
     "wahl_analytical_chiral_gfpeps",
     "wahl_chern2_gfpeps",
