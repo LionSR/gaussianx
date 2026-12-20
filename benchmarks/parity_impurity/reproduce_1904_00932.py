@@ -55,7 +55,7 @@ import numpy as np
 from scipy.integrate import cumulative_trapezoid
 
 from gaussianx import driver, plotting
-from gaussianx.experiment import Config, Run, cache_or_run, read_arrays, write_arrays
+from gaussianx.experiment import Config, Run, cache_or_run, read_arrays, read_rows, write_arrays
 from gaussianx.models import anderson_holstein as ah
 from gaussianx.models import kondo_parity as kp
 
@@ -855,6 +855,11 @@ def save_pulse_fig(data_dir: Path, fnum: int, data: dict) -> Path:
         )
     elif "dN_k" in data:
         attrs["quality"] = "dN_k: largest Kondo number drift over the amplitudes (earlier batched run)"
+    if any(k.endswith("_avg_end") for k in data):
+        attrs["averages"] = (
+            "Ntr_*_avg: mean N_tran(t) over the three phonon periods ending at t = 44 (plotted); "
+            "Ntr_*_avg_end: over the three periods ending at the last time"
+        )
     dataset = xr.Dataset({k: (_pulse_dims(k, np.asarray(v)), np.asarray(v)) for k, v in data.items()}, attrs=attrs)
     return write_arrays(data_dir / f"fig{fnum}.nc", dataset)
 
@@ -988,9 +993,9 @@ def compute_fig10_and_fig11(
     t0 = time.perf_counter()
     t_max_ntr = min(t_max, 44.0)
 
-    def _avg_over_osc(t_arr: np.ndarray, Q_arr: np.ndarray) -> np.ndarray:
-        """Average N_tran(t) over identical pre-reflection 3-period phonon window ending at t_max_ntr."""
-        t_hi = min(float(t_arr[-1]), t_max_ntr)
+    def _avg_over_osc(t_arr: np.ndarray, Q_arr: np.ndarray, t_end: float = t_max_ntr) -> np.ndarray:
+        """Average N_tran(t) over the three phonon periods ending at t_end (the figure uses t_max_ntr)."""
+        t_hi = min(float(t_arr[-1]), t_end)
         t_lo = max(20.0, t_hi - 3.0 * 2.0 * math.pi)
         m = (t_arr >= t_lo) & (t_arr <= t_hi)
         return np.mean(Q_arr[..., m], axis=-1)
@@ -1008,6 +1013,8 @@ def compute_fig10_and_fig11(
         d10 |= {f"t_{key}": t, f"nd_{key}": tr[:, :, 0], f"x_{key}": tr[:, :, 1], f"p_{key}": tr[:, :, 2], f"I_{key}": -tr[:, :, 3]}
         d10 |= _quality(key, quality)
         d11 |= {f"t_{key}": t, f"Q_{key}_t": Q[TRACE_ROWS], f"Ntr_{key}_avg": np.concatenate([[0.0], _avg_over_osc(t, Q)])}
+        # the same average over the last three periods of the run, for comparison only (not plotted)
+        d11[f"Ntr_{key}_avg_end"] = np.concatenate([[0.0], _avg_over_osc(t, Q, t_end=float(t[-1]))])
         print(f"  [Fig11 avg N_tran {row}]: {np.round(d11[f'Ntr_{key}_avg'] * 1e3, 3)} x10^-3, max dN={quality['dN'].max():.2e}")
     save_pulse_fig(data_dir, 10, d10)
     save_pulse_fig(data_dir, 11, d11)
@@ -1186,8 +1193,13 @@ def _rlm_tb_pulse(
     t_c: float = 5.0,
     alpha: float = 1.0,
     omega_d: float = 1.0,
+    fill_zero_mode: bool = True,
 ) -> tuple[np.ndarray, np.ndarray, float]:
-    """Exact non-interacting spinless tight-binding RLM under pulse Eq. (54)."""
+    """Exact non-interacting spinless tight-binding RLM under pulse Eq. (54).
+
+    At eps_d = 0 the chain has a single-particle level at zero energy. Filling it reproduces the
+    published Fig. 12(d), which is how it was chosen; `fill_zero_mode=False` leaves it empty.
+    """
     V = math.sqrt(Gamma)
     N = 2 * L_lead + 1
     H0 = np.zeros((N, N), dtype=np.complex128)
@@ -1200,8 +1212,7 @@ def _rlm_tb_pulse(
     H0[L_lead + 1, L_lead] = H0[L_lead, L_lead + 1] = V
 
     evals, evecs = np.linalg.eigh(H0)
-    # Match paper's L=100 half-filling convention (including the zero mode at eps_d=0)
-    occ = evals <= 1e-12
+    occ = evals <= 1e-12 if fill_zero_mode else evals < -1e-12
     U_occ = evecs[:, occ].astype(np.complex128)
 
     n_steps = (int(round(t_max / dt)) // stride) * stride
@@ -1252,13 +1263,14 @@ def compute_fig12(data_dir: Path, *, L_lead: int = 100) -> dict:
     I_m05 = np.stack(I_m05, axis=0)
     I_0 = np.stack(I_0, axis=0)
 
-    Ntr_m05 = np.zeros_like(V0_sweep)
-    Ntr_0 = np.zeros_like(V0_sweep)
+    Ntr_m05, Ntr_0, Ntr_0_empty = (np.zeros_like(V0_sweep) for _ in range(3))
     for idx, v0 in enumerate(V0_sweep):
         if v0 == 0.0:
             continue
-        _, _, Ntr_m05[idx] = _rlm_tb_pulse(L_lead, -0.5, 0.25, float(v0), t_max=100.0, dt=0.04, stride=5)
-        _, _, Ntr_0[idx] = _rlm_tb_pulse(L_lead, 0.0, 0.25, float(v0), t_max=100.0, dt=0.04, stride=5)
+        def n_tran(eps_d, **kw):
+            return _rlm_tb_pulse(L_lead, eps_d, 0.25, float(v0), t_max=100.0, dt=0.04, stride=5, **kw)[2]
+
+        Ntr_m05[idx], Ntr_0[idx], Ntr_0_empty[idx] = n_tran(-0.5), n_tran(0.0), n_tran(0.0, fill_zero_mode=False)
 
     print(
         f"  [Fig12 done in {time.perf_counter()-t0:.1f}s] "
@@ -1274,9 +1286,37 @@ def compute_fig12(data_dir: Path, *, L_lead: int = 100) -> dict:
         "V0_sweep": V0_sweep,
         "Ntr_m05": Ntr_m05,
         "Ntr_0": Ntr_0,
+        "Ntr_0_empty": Ntr_0_empty,
     }
-    np.savez(data_dir / "fig12.npz", **d12)
+    import xarray as xr
+
+    dims = {"L_lead": (), "t": ("t",), "V0_traces": ("trace",), "I_m05": ("trace", "t"), "I_0": ("trace", "t")}
+    dims |= dict.fromkeys(("V0_sweep", "Ntr_m05", "Ntr_0", "Ntr_0_empty"), ("V0",))
+    dataset = xr.Dataset(
+        {k: (dims[k], v) for k, v in d12.items()},
+        attrs={
+            "source": "arXiv:1904.00932 Fig. 12, reproduce_1904_00932.py",
+            "units": "lead hopping = 1; currents are the paper's I = -I_L; N_tran in electrons",
+            "zero_mode": "Ntr_0 fills the zero-energy level at eps_d = 0, chosen to match the published curve; "
+            "Ntr_0_empty leaves it empty; an equal mixture gives their mean",
+        },
+    )
+    write_arrays(data_dir / "fig12.nc", dataset)
     return d12
+
+
+def published(figure: str, panel: str, quantity: str, V0: float | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """A published curve from `data_1904/published_1904_00932.csv` (see digitize_1904_00932.py), sorted by x."""
+    table = read_rows(DEFAULT_DATA_DIR / "published_1904_00932.csv", types={"x": float, "value": float})
+    rows = [
+        (r["x"], r["value"])
+        for r in table
+        if (r["figure"], r["panel"], r["quantity"]) == (figure, panel, quantity) and (V0 is None or float(r["V0"]) == V0)
+    ]
+    if not rows:
+        raise KeyError(f"no published curve {figure}({panel}) {quantity}")
+    x, value = np.array(sorted(rows)).T
+    return x, value
 
 
 def plot_fig12(d12: dict, pdf_path: Path, webp_path: Path | None = None) -> None:
@@ -1313,22 +1353,42 @@ def plot_fig12(d12: dict, pdf_path: Path, webp_path: Path | None = None) -> None
         ax.text(0.84, 0.86, "(b)", transform=ax.transAxes, fontsize=13, fontweight="bold")
         ax.legend(loc="lower right", bbox_to_anchor=(0.95, 0.14), frameon=True, edgecolor="black", fontsize=8.0)
 
-        # (c) eps_d = -0.5 N_tran vs V_0 (correctly labeled V_0, fixing paper's MATLAB index erratum!)
+        # (c, d) N_tran against V_0; the published curves are plotted against the grid index
+        # 1..101 of V_0 in [0, 2] (see the note in the record), so V_0 = (index - 1) / 50
+        pub = {}
+        for key in "cd":
+            index, value = published("12", key, "N_tran")
+            pub[key] = ((index - 1) / 50, value)
         ax = axes[1, 0]
-        ax.plot(V0_sw, d12["Ntr_m05"], "-", color="#0072BD", lw=1.45)
+        ax.plot(V0_sw, d12["Ntr_m05"], "-", color="#0072BD", lw=1.45, label="gaussianx")
+        ax.plot(*pub["c"], ":", color="0.35", lw=1.3, label="published")
         ax.set_xlim(0.0, 2.0); ax.set_xticks([0, 0.5, 1, 1.5, 2])
         ax.set_ylim(0.0, 0.035); ax.set_yticks([0.0, 0.01, 0.02, 0.03])
         ax.set_xlabel(r"$V_0$"); ax.set_ylabel(r"$N_{\mathrm{tran}}$")
-        ax.text(0.84, 0.86, "(c)", transform=ax.transAxes, fontsize=13, fontweight="bold")
+        ax.text(0.04, 0.86, "(c)", transform=ax.transAxes, fontsize=13, fontweight="bold")
+        ax.legend(loc="lower right", frameon=True, edgecolor="black", fontsize=8.0)
 
-        # (d) eps_d = 0 N_tran vs V_0
         ax = axes[1, 1]
-        ax.plot(V0_sw, np.asarray(d12["Ntr_0"]) * 1e3, "-", color="#0072BD", lw=1.45)
+        curves = (
+            (V0_sw, np.asarray(d12["Ntr_0"]), "-", "#0072BD", "zero mode filled"),
+            (V0_sw, np.asarray(d12["Ntr_0_empty"]), "--", "#D95319", "zero mode empty"),
+            (*pub["d"], ":", "0.35", "published"),
+        )
+        for x, y, ls, color, label in curves:
+            ax.plot(x, y * 1e3, ls, color=color, lw=1.4, label=label)
+        ax.axhline(0.0, color="0.6", lw=0.6)
         ax.set_xlim(0.0, 2.0); ax.set_xticks([0, 0.5, 1, 1.5, 2])
-        ax.set_ylim(0.0, 4.0); ax.set_yticks([0, 2, 4])
+        ax.set_ylim(-0.25, 4.0); ax.set_yticks([0, 2, 4])  # keeps the negative values at small V_0 in view
         ax.set_xlabel(r"$V_0$")
         ax.text(0.01, 1.02, r"$\times 10^{-3}$", transform=ax.transAxes, fontsize=8.5)
-        ax.text(0.84, 0.86, "(d)", transform=ax.transAxes, fontsize=13, fontweight="bold")
+        ax.text(0.58, 0.86, "(d)", transform=ax.transAxes, fontsize=13, fontweight="bold")
+        ax.legend(loc="upper left", frameon=True, edgecolor="black", fontsize=8.0)
+        inset = ax.inset_axes([0.13, 0.33, 0.36, 0.3])
+        for x, y, ls, color, _ in curves:
+            m = x <= 1.0 + 1e-9
+            inset.plot(x[m], y[m] * 1e3, ls, color=color, lw=1.1)
+        inset.axhline(0.0, color="0.6", lw=0.6)
+        inset.set_xlim(0.0, 1.0); inset.set_xticks([0, 0.5, 1]); inset.tick_params(labelsize=7)
 
         plotting.savefig(fig, pdf_path, webp=webp_path)
         plt.close(fig)

@@ -85,6 +85,12 @@ Choose a task to see what the paper reports and what still needs checking. You c
 - [ ] **[Shi, Cirac & Demler (2019) · Figs. 7–11](https://sirui-lu.com/gaussianx/benchmarks/impurities/shi_2019_anderson_holstein/#figure-7-pure-anderson-nonlinear-dc-differential-conductance-g-0)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-shi-pulses)<br>
     **Partial** Repeat the bias and pulse scans. Compare the traces at the published phonon couplings. [**Partial**](https://github.com/LionSR/gaussianx/pull/360)
 
+- [ ] **[Shi, Cirac & Demler (2019) · Figs. 8–9](https://sirui-lu.com/gaussianx/benchmarks/impurities/shi_2019_anderson_holstein/#figure-8-pure-anderson-thz-pulse-transient-current-and-occupation-g-0)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-shi-pulses-g0-rerun)<br>
+    **Inferred** **Convergence** Rerun Figs. 8-9 the way Figs. 10-11 are run, storing dt, Lambda and the quality numbers with each amplitude, and integrate all nine amplitudes to t = 100. About 40 core-hours on CPU nodes.
+
+- [ ] **[Shi, Cirac & Demler (2019) · Fig. 12](https://sirui-lu.com/gaussianx/benchmarks/impurities/shi_2019_anderson_holstein/#figure-12-appendix-e-tight-binding-resonant-level-model-under-a-thz-pulse)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-shi-rlm-zero-mode)<br>
+    **Partial** **Convention** Find the lead length and the initial occupation of the zero-energy level at eps_d = 0 behind Appendix E. Filling the level, chosen to match, gives N_tran(2) = 3.41e-3 (published 3.46e-3) but negative values for V_0 between 0.1 and 0.5, where the published curve is non-negative; leaving it empty gives 2.24e-3. Panel (c) is also 2-11% below the published curve.
+
 - [ ] **[Wei, Shi et al. (2025) · Figs. 1–10](https://sirui-lu.com/gaussianx/benchmarks/impurities/wei_2025_sc_kondo/#fig-1d-e-1d-and-2d-ysr-singletdoublet-transitions-and-phase-boundaries)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wei-transitions)<br>
     **Partial** **System size** Run the chain scan and compare the reported GPU traces before filling any gaps.
 

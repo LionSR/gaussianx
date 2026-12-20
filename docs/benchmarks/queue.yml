@@ -279,7 +279,41 @@ runs:
         published about 3.8e-3). Fig. 11(d) depends on its averaging window in the same way: 4.36e-3 for the
         three periods ending at t = 44, and 3.13e-3 to 3.51e-3 for windows ending at t = 60 to 100, against about
         3.55e-3. The paper states neither cutoff. In Fig. 7(a) the Kondo current falls between |V_e| = 0.4 and 0.5,
-        so the conductance turns negative there instead of returning to about 1.0; the cause is not known.
+        so the conductance turns negative there instead of returning to about 1.0; the cause is not known. The
+        Fig. 8-9 data come from an earlier batched run and store no dt, Lambda or per-amplitude quality numbers
+        (rerun queued as shi-pulses-g0-rerun).
+
+  shi-pulses-g0-rerun:
+    group: impurities
+    page: junction
+    anchor: figure-8-pure-anderson-thz-pulse-transient-current-and-occupation-g-0
+    refs: [fig8, fig9]
+    needs: compute
+    target:
+      sites_per_lead: 100
+      runs: one cached, checkpointed run per row and amplitude, nine amplitudes per row, to t = 100
+    observables: [transient current, transferred charge]
+    compare: >-
+      Rerun Figs. 8-9 the way Figs. 10-11 are run, storing dt, Lambda and the quality numbers with each
+      amplitude, and integrate all nine amplitudes to t = 100. About 40 core-hours on CPU nodes.
+    tags: [convergence]
+
+  shi-rlm-zero-mode:
+    group: impurities
+    page: junction
+    anchor: figure-12-appendix-e-tight-binding-resonant-level-model-under-a-thz-pulse
+    refs: [fig12]
+    needs: source
+    target:
+      sites_per_lead: not stated in Appendix E
+      zero_mode: occupation of the zero-energy level at eps_d = 0
+    observables: [transferred charge]
+    compare: >-
+      Find the lead length and the initial occupation of the zero-energy level at eps_d = 0 behind Appendix E.
+      Filling the level, chosen to match, gives N_tran(2) = 3.41e-3 (published 3.46e-3) but negative values for
+      V_0 between 0.1 and 0.5, where the published curve is non-negative; leaving it empty gives 2.24e-3.
+      Panel (c) is also 2-11% below the published curve.
+    tags: [convention]
 
   wei-transitions:
     group: impurities
