@@ -335,7 +335,7 @@ def plot_figure(rows: list[dict], out_pdf: Path) -> None:
         ax_d.patch.set_visible(False)
         ax_d.legend(loc="lower left", fontsize=6.5, frameon=True, facecolor="white", framealpha=0.97, edgecolor="none")
 
-        plotting.savepdf(fig, out_pdf)
+        plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
 

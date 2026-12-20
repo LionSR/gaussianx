@@ -40,7 +40,7 @@ from scipy.special import comb
 
 from gaussianx.experiment import read_arrays, write_arrays
 from gaussianx.gaussian import wigner as gx_wigner
-from gaussianx.plotting import savepdf
+from gaussianx.plotting import savefig
 
 HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_2103"
@@ -669,7 +669,7 @@ def run_fig5(force: bool = False):
         ax.tick_params(which="both", direction="out", top=True, right=True, length=4.5)
         ax.tick_params(which="minor", length=2.8)
         ax.legend(loc="upper left", frameon=True, framealpha=0.95, edgecolor="#cccccc", fontsize=10.5)
-        savepdf(fig, HERE / "fig5_2103_fock_infidelity.pdf")
+        savefig(fig, HERE / "fig5_2103_fock_infidelity.pdf")
         plt.close(fig)
     print(
         f"  Fig. 5: 1-F(r=0.01) = ({data['n1'][0]:.2e}, {data['n2'][0]:.2e}, {data['n3'][0]:.2e}), "
@@ -759,7 +759,7 @@ def run_fig7(force: bool = False):
         cax_bot = fig.add_axes([0.925, 0.11, 0.014, 0.345])
         cb_bot = fig.colorbar(im_bot, cax=cax_bot)
         cb_bot.set_label("Wigner, Linear combination\nof Gaussians", fontsize=11.5, labelpad=8)
-        savepdf(fig, HERE / "fig7_2103_cat_bs_fock50.pdf")
+        savefig(fig, HERE / "fig7_2103_cat_bs_fock50.pdf")
         plt.close(fig)
     print(
         "  Fig. 7: Fock-50 Tr = "
@@ -863,7 +863,7 @@ def run_fig8(force: bool = False):
         axes[1].set_ylabel(r"p (units of $\sqrt{\hbar\pi}$)", fontsize=11.5)
         cb1 = fig.colorbar(im_bot, ax=axes[1], fraction=0.046, pad=0.04)
         cb1.set_label("Wigner, Linear combination\nof Gaussians", fontsize=11.5, labelpad=8)
-        savepdf(fig, HERE / "fig8_2103_gkp_teleport_fock50.pdf")
+        savefig(fig, HERE / "fig8_2103_gkp_teleport_fock50.pdf")
         plt.close(fig)
     print(f"  Fig. 8: pi*W_lcg(0,0) = {float(data['W_lcg'][100, 100]):.4f}, pi*W_fock(0,0) = {float(data['W_fock'][100, 100]):.4f}")
 
@@ -915,7 +915,7 @@ def run_fig9(force: bool = False):
         cax = fig.add_axes([0.92, 0.145, 0.014, 0.715])
         cb = fig.colorbar(im, cax=cax)
         cb.set_label("Wigner function", fontsize=11, labelpad=8)
-        savepdf(fig, HERE / "fig9_2103_wigner_states.pdf")
+        savefig(fig, HERE / "fig9_2103_wigner_states.pdf")
         plt.close(fig)
     print(
         f"  Fig. 9: W_gkp(0,0)={float(data['W_gkp'][100,100]):.4f}, "
@@ -994,7 +994,7 @@ def run_fig10(force: bool = False):
 
         fig.text(0.50, 0.945, r"$|0^\alpha\rangle_{cat}$, $\alpha = 2$", ha="center", va="center", fontsize=13.5)
         fig.text(0.50, 0.468, r"$|0^\epsilon\rangle_{GKP}$, $\epsilon = 0.1$ (10 dB)", ha="center", va="center", fontsize=13.5)
-        savepdf(fig, HERE / "fig10_2103_homodyne_sampling.pdf")
+        savefig(fig, HERE / "fig10_2103_homodyne_sampling.pdf")
         plt.close(fig)
     print(
         f"  Fig. 10: cat peak pdf(q)={float(data['cat_q_pdf'].max()):.3f}, pdf(p)={float(data['cat_p_pdf'].max()):.3f} | "
@@ -1109,7 +1109,7 @@ def run_fig11(force: bool = False):
             mpatches.Patch(facecolor="none", edgecolor="#6495ED", ls="-", lw=1.6, label="Single shot"),
         ]
         fig.legend(handles=handles, loc="lower center", ncol=3, bbox_to_anchor=(0.5, -0.05), frameon=True, edgecolor="#cccccc")
-        savepdf(fig, HERE / "fig11_2103_mb_squeezing.pdf")
+        savefig(fig, HERE / "fig11_2103_mb_squeezing.pdf")
         plt.close(fig)
     print(
         "  Fig. 11: total-variance identity max err = "
@@ -1227,7 +1227,7 @@ def run_fig12_fig13_table1(force: bool = False):
         cax = fig.add_axes([0.92, 0.155, 0.012, 0.69])
         cb = fig.colorbar(im, cax=cax)
         cb.set_label("Wigner function", fontsize=10.5, labelpad=6)
-        savepdf(fig, HERE / "fig12_2103_pgate_wigner.pdf")
+        savefig(fig, HERE / "fig12_2103_pgate_wigner.pdf")
         plt.close(fig)
 
     # Plot Fig. 13 (2x1 stacked marginals along q-p and q+p)
@@ -1253,7 +1253,7 @@ def run_fig12_fig13_table1(force: bool = False):
         axes[1].set_xlim(-7.4, 7.4)
         axes[1].set_ylim(-0.025, 0.51)
         axes[1].legend(loc="upper right", frameon=True, edgecolor="#cccccc", fontsize=9.5)
-        savepdf(fig, HERE / "fig13_2103_pgate_marginals.pdf")
+        savefig(fig, HERE / "fig13_2103_pgate_marginals.pdf")
         plt.close(fig)
 
     print("  Table I (Pauli Y readout):")
@@ -1383,7 +1383,7 @@ def run_fig14(force: bool = False, cluster: bool = False):
             ax.set_ylabel("Ancilla squeezing value (dB)", fontsize=11)
             ax.set_xticks([0.02, 0.04, 0.06, 0.08, 0.10])
             ax.set_yticks(np.arange(6, 16, 1))
-        savepdf(fig, HERE / "fig14_2103_gkp_teleport_contours.pdf")
+        savefig(fig, HERE / "fig14_2103_gkp_teleport_contours.pdf")
         plt.close(fig)
     print(
         f"  Fig. 14: mean_X range [{data['mean_x'].min():.3f}, {data['mean_x'].max():.4f}], "
@@ -1460,7 +1460,7 @@ def run_fig15(force: bool = False):
         cax = fig.add_axes([0.92, 0.145, 0.014, 0.71])
         cb = fig.colorbar(im, cax=cax)
         cb.set_label("Wigner function", fontsize=11, labelpad=8)
-        savepdf(fig, HERE / "fig15_2103_tgate_wigner.pdf")
+        savefig(fig, HERE / "fig15_2103_tgate_wigner.pdf")
         plt.close(fig)
     print(
         f"  Fig. 15: pi*W(0,0) = (a) {float(data['W_a'][80,80]):.3f}, "
@@ -1512,7 +1512,7 @@ def _plot_tgate_pauli(x_vals, data, xlabel, xlim, out_pdf, *, xticks=None):
             fontsize=10,
             columnspacing=1.2,
         )
-        savepdf(fig, out_pdf)
+        savefig(fig, out_pdf)
         plt.close(fig)
 
 

@@ -557,7 +557,7 @@ def plot_figure(rows: list[dict], pdf_path: Path) -> None:
         ax_d_bot.set_xlim(float(t_ref[0]), float(t_ref[-1]))
         ax_d_bot.legend(loc="upper right", fontsize=7.0, ncol=2, columnspacing=0.7, handlelength=1.4)
 
-        plotting.savepdf(fig, pdf_path)
+        plotting.savefig(fig, pdf_path)
         plt.close(fig)
 
 

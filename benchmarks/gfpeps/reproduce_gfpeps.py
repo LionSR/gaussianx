@@ -1101,7 +1101,7 @@ def _plot_overviews() -> None:
         ax.legend(loc="upper right", fontsize=7.8)
 
         fig1_pdf = BENCH_DIR / "fig1_kraus_0904_gfpeps.pdf"
-        plotting.savepdf(fig, fig1_pdf)
+        plotting.savefig(fig, fig1_pdf)
         plt.close(fig)
 
     # ---- Figure 2: Wahl et al. (1308.0316) ----
@@ -1205,7 +1205,7 @@ def _plot_overviews() -> None:
         ax.legend(loc="upper right", fontsize=7.5)
 
         fig2_pdf = BENCH_DIR / "fig2_wahl_1308_chiral.pdf"
-        plotting.savepdf(fig, fig2_pdf)
+        plotting.savefig(fig, fig2_pdf)
         plt.close(fig)
 
     # ---- Figure 3: Wahl et al. (1405.0447) ----
@@ -1405,7 +1405,7 @@ def _plot_overviews() -> None:
         ax_in.tick_params(labelsize=6.0)
 
         fig3_pdf = BENCH_DIR / "fig3_wahl_1405_boundary.pdf"
-        plotting.savepdf(fig, fig3_pdf)
+        plotting.savefig(fig, fig3_pdf)
         plt.close(fig)
 
 

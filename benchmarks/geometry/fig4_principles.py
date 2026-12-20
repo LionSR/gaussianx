@@ -670,7 +670,7 @@ def plot_fig4_principles(df: pd.DataFrame, path: Path):
         columnspacing=1.8,
         handlelength=2.2,
     )
-    plotting.savepdf(fig, path)
+    plotting.savefig(fig, path)
 
 
 @plotting.style()
@@ -791,7 +791,7 @@ def plot_fig4_diagnostics(df: pd.DataFrame, path: Path):
         columnspacing=1.5,
         handlelength=2.1,
     )
-    plotting.savepdf(fig, path)
+    plotting.savefig(fig, path)
 
 
 def main(

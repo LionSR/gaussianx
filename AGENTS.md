@@ -91,7 +91,7 @@ Use plain titles in the README, guides, tutorials and figures. Name the subject 
 
 ### Figures (`gaussianx.plotting`)
 
-- Wrap Matplotlib calls in `with ng.plotting.style():`, use `ng.plotting.signed_colors()` for signed fields, and export timestamp-free PDFs with `ng.plotting.savepdf(fig, path)`.
+- Wrap Matplotlib calls in `with ng.plotting.style():`, use `ng.plotting.signed_colors()` for signed fields, and export every figure with `ng.plotting.savefig(fig, path, webp=...)`, which writes a timestamp-free PDF and, when `webp` is given, the WebP asset for the docs. Do not call `fig.savefig` or `render_webp` directly for a PDF or WebP figure.
 - Render every new or modified PDF to PNG (`pdftoppm -png -r 150`) and visually inspect legends, insets, axis limits, labels, and overlaps before committing.
 
 ### Experiments and HPC sweeps (`gaussianx.experiment`)

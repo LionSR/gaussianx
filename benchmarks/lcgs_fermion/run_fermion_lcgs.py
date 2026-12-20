@@ -1215,7 +1215,7 @@ def render_figure(
         ax_d.legend(handles=proj_handles, loc="lower right", fontsize=7.3, handlelength=1.8, frameon=False)
         ax_d.add_artist(leg_d1)
 
-        ng.plotting.savepdf(fig, out_path)
+        ng.plotting.savefig(fig, out_path)
         plt.close(fig)
 
 

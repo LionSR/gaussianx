@@ -139,7 +139,7 @@ def figure(rows):
     for p in ax:
         p.set(xlabel=r"$\nu$ per spin", xticks=[0.5, 0.55, 0.60, 0.65, 0.70])
         p.axvline(end, c=plotting.GRAY, ls=":", lw=0.7)
-    plotting.savepdf(fig, HERE / "profile.pdf")
+    plotting.savefig(fig, HERE / "profile.pdf")
     plt.close(fig)
 
 
