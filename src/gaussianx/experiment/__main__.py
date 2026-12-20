@@ -79,7 +79,7 @@ def main(argv: Sequence[str] | None = None) -> None:
                 print(f"  {name}")
         if run.arrays_path.is_file():
             arrays = run.load_arrays()
-            print("\n[arrays.npz]")
+            print("\n[arrays.nc]")
             for key, arr in arrays.items():
                 print(f"  {key}: shape={arr.shape}, dtype={arr.dtype}")
 

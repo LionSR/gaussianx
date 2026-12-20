@@ -76,13 +76,27 @@
 # {{ page.title }}{% if page.id is defined %} { #{{ page.id }} }{% endif %}
 
 
+{% set experiment = page.experiment_group is defined %}
+{% if experiment %}
+<div class="experiment-citation" markdown="1">
+
+**{{ page.experiment_group|e }} group** · {{ page.citation }}
+{% if page.source_data is defined %}
+
+<span class="experiment-sources">Source data{% for name, url in page.source_data.items() %} · <a href="{{ url|e }}">{{ name|e }}</a>{% endfor %}</span>
+{% endif %}
+
+</div>
+
+{% endif %}
 <!-- illustration: {{ page.illustration }} -->
 
 {% if page.intro is defined %}
 {{ page.intro }}
 
 {% endif %}
-<div class="bench-meta" markdown="1">
+{% set first_ledger = experiment and blocks and blocks[0].ledger is defined %}
+<div class="bench-meta{% if experiment %} experiment-meta{% endif %}" markdown="1">
 {% if page.scope_note is defined %}
 {{ measurement_text(page.scope_note, page) }}
 
@@ -114,6 +128,19 @@ A shared entry appears on each relevant page and counts once in the [total](../p
 </details>
 
 {% endfor %}
+{% if experiment %}
+<div class="experiment-tools" markdown="1">
+{% endif %}
+{% if experiment %}
+{% if page.conventions is defined %}
+<details markdown="1">
+<summary>Experimental parameters and notation</summary>
+
+{{ page.conventions }}
+
+</details>
+{% endif %}
+{% else %}
 <details markdown="1">
 <summary>{{ page.method_label|e }}</summary>
 
@@ -130,12 +157,19 @@ A shared entry appears on each relevant page and counts once in the [total](../p
 {% endif %}
 
 </details>
+{% endif %}
 
 {% if findings %}
 {{ notes.directory("Findings", findings, draft) }}
 {% endif %}
 {% if performance %}
 {{ notes.directory("Performance", performance) }}
+{% endif %}
+{% if first_ledger %}
+{{ table(blocks[0].ledger) }}
+{% endif %}
+{% if experiment %}
+</div>
 {% endif %}
 </div>
 
@@ -147,10 +181,14 @@ A shared entry appears on each relevant page and counts once in the [total](../p
 <a id="{{ id|e }}" data-display="{{ (block.table.id if block.table is defined else block.ids[0])|e }}"></a>
 
 {% endfor %}
-{% if block.figure is defined %}
+{% if block.figure is defined and block.figure.task is defined %}
+{{ figures.alternatives(block.figure, block.ids|first|default("")) }}
+{% elif block.figure is defined %}
 {{ figures.comparison(block.figure, block.ids|first|default("")) }}
 {% elif block.ledger is defined %}
+{% if not (loop.first and first_ledger) %}
 {{ table(block.ledger) }}
+{% endif %}
 {% elif block.table is defined %}
 {{ table(block.table) }}
 {% elif block.caption is defined %}

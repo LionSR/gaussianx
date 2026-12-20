@@ -115,10 +115,27 @@ class Published(Record):
     panels: Names | UnsetType = UNSET
 
 
+Key = Annotated[str, msgspec.Meta(pattern=r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")]
+
+
+class Implementation(Record):
+    """A numerical procedure shared only by the results that explicitly cite it."""
+
+    method: Text | UnsetType = UNSET
+    modules: Annotated[Names, msgspec.Meta(min_length=1)] | UnsetType = UNSET
+    compute: Text | UnsetType = UNSET
+    code: Annotated[dict[Text, Text], msgspec.Meta(min_length=1)] | UnsetType = UNSET
+
+    def __post_init__(self):
+        if self.method is self.modules is self.compute is self.code is UNSET:
+            raise ValueError("give the procedure, modules, numerical settings or code")
+
+
 class Calculation(Record):
     image: Text
     alt: Text
     label: Text | UnsetType = UNSET
+    implementation: Key | UnsetType = UNSET
 
 
 class Detail(Record):
@@ -126,9 +143,58 @@ class Detail(Record):
     body: Text
 
 
+Parameter = Annotated[str, msgspec.Meta(pattern=r"^[a-z][a-z0-9_]*$")]
+
+
+class Theory(Record):
+    """Reusable definition. A task supplies the settings and evidence for a run."""
+
+    label: Text
+    model: Text
+    method: Text
+    origin: Literal["gaussianx", "authors", "independent"]
+
+
+class Prediction(Record):
+    implementation: Key
+    image: Text
+    alt: Text
+    settings: Text
+    result: Text
+    coverage: Literal["compared", "partial", "reference", "theory"]
+    limits: Text | UnsetType = UNSET
+    details: list[Detail] | UnsetType = UNSET
+
+
+class ObservablePlot(Record):
+    """One coordinate for a profile, two for a map. Fix the others in the reader."""
+
+    axes: Annotated[list[Text], msgspec.Meta(min_length=1, max_length=2)]
+    by: list[Text] | UnsetType = UNSET
+    reverse_y: bool = False
+    inversion: bool = False
+    observables: Annotated[list[Text], msgspec.Meta(min_length=1)] | UnsetType = UNSET
+
+
+class TheoryTask(Record):
+    """A fixed experimental target with one or more theoretical predictions."""
+
+    id: Key
+    observation: Text
+    compare: Text
+    target: Annotated[dict[Parameter, Scalar], msgspec.Meta(min_length=1)]
+    data: Text
+    theories: Annotated[dict[Key, Prediction], msgspec.Meta(min_length=1)]
+    coordinates: dict[Text, Text] | UnsetType = UNSET
+    plots: list[ObservablePlot] | UnsetType = UNSET
+    resources: dict[Text, Text] | UnsetType = UNSET
+    needs: Literal["compute", "source", "data"] = "compute"
+
+
 class Figure(Record):
     paper: Published | UnsetType = UNSET
     calculation: Calculation | UnsetType = UNSET
+    task: TheoryTask | UnsetType = UNSET
     result: Text | UnsetType = UNSET
     details: list[Detail] | UnsetType = UNSET
 
@@ -207,12 +273,17 @@ class Subject(Record):
     illustration: Text
     label: Text
     citation: Text
-    method_label: Text
-    modules: Text
     papers: list[Paper]
     content: list[Block]
     id: Text | UnsetType = UNSET
     nav_title: Text | UnsetType = UNSET
+    experiment_group: Text | UnsetType = UNSET
+    conventions: Text | UnsetType = UNSET
+    implementations: dict[Key, Implementation] | UnsetType = UNSET
+    method_label: Text | UnsetType = UNSET
+    modules: Text | UnsetType = UNSET
+    source_data: dict[Text, Annotated[str, msgspec.Meta(pattern=r"^https://\S+$")]] | UnsetType = UNSET
+    theories: dict[Key, Theory] | UnsetType = UNSET
     nav_order: float | UnsetType = UNSET
     order: float | UnsetType = UNSET
     intro: Text | UnsetType = UNSET
@@ -224,6 +295,13 @@ class Subject(Record):
     measurements: dict[Text, MetricValue] | UnsetType = UNSET
     notes: list[Finding] | UnsetType = UNSET
     comparison: Comparison | UnsetType = UNSET
+
+    def __post_init__(self):
+        if self.experiment_group is not UNSET:
+            if any(field is not UNSET for field in (self.method, self.modules, self.compute, self.method_label)):
+                raise ValueError("attach numerical methods to each experimental result, not the page")
+        elif self.method_label is UNSET or self.modules is UNSET:
+            raise ValueError("a paper needs a method label and modules")
 
 
 def validate_subject(data: dict, path: str) -> None:

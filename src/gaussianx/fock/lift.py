@@ -29,7 +29,6 @@ from ..transformations.cartan import (
     LocalRotation,
     NumberTwist,
     ParityFilter,
-    _su2_wigner_matrix,
 )
 from ..transformations.composition import ComposedTransformation
 from ..transformations.conditional_weyl import ConditionalWeyl
@@ -848,7 +847,7 @@ def apply_transformation(
                     f"LocalRotation(group={U.group!r}) requires a full SpinFock, got {type(fspace).__name__}."
                 )
             U_loc = (
-                _su2_wigner_matrix(U.su2_matrices(), fspace.spin)
+                su2.su2_to_spin_S(U.su2_matrices(), fspace.spin)
                 if U.group == "su2"
                 else jnp.asarray(U.params)
             )

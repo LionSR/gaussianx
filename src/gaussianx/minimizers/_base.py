@@ -25,6 +25,19 @@ def _tree_all_finite(tree: Any) -> Array:
     )
 
 
+def over_starts(solve: Callable, starts: Any, vectorize: bool | None = None) -> Any:
+    """Apply `solve` to every start stacked along the leading axis.
+
+    Under `jax.vmap` every `while_loop` runs until the slowest start stops and batched CPU
+    linear algebra is slower than single calls: 40 L-BFGS steps on 8 starts took 3.8 times
+    longer vmapped than one after another on a laptop CPU. So by default the starts are
+    vectorized on a GPU only and run in a compiled `jax.lax.map` elsewhere.
+    """
+    if vectorize is None:
+        vectorize = jax.default_backend() == "gpu"
+    return jax.vmap(solve)(starts) if vectorize else jax.lax.map(solve, starts)
+
+
 def _state_gradient(state, grad):
     if hasattr(state, "riemannian_grad"):
         return state.riemannian_grad(grad)

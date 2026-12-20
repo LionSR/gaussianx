@@ -172,18 +172,22 @@ def _expm_h1(
     return np.asarray(out[:chi_L, :, :chi_R], dtype=np_dtype)
 
 
-def _advance_left_env(L_np: np.ndarray, A_np: np.ndarray, W_np: np.ndarray) -> np.ndarray:
+def _advance_left_env(
+    L_np: np.ndarray, A_np: np.ndarray, W_np: np.ndarray, *, einsum=np.einsum
+) -> np.ndarray:
     """Contract one left-isometric site tensor `(chi_L, d, chi_R)` into `L_np(bL, wL, kL)`."""
-    t = np.einsum("awk,ksr->awsr", L_np, A_np)
-    t = np.einsum("awsr,wmus->amur", t, W_np)
-    return np.einsum("aub,amur->bmr", A_np.conj(), t)
+    t = einsum("awk,ksr->awsr", L_np, A_np)
+    t = einsum("awsr,wmus->amur", t, W_np)
+    return einsum("aub,amur->bmr", A_np.conj(), t)
 
 
-def _advance_right_env(R_np: np.ndarray, B_np: np.ndarray, W_np: np.ndarray) -> np.ndarray:
+def _advance_right_env(
+    R_np: np.ndarray, B_np: np.ndarray, W_np: np.ndarray, *, einsum=np.einsum
+) -> np.ndarray:
     """Contract one right-isometric site tensor `(chi_L, d, chi_R)` into `R_np(bR, wR, kR)`."""
-    t = np.einsum("ksr,bvr->ksbv", B_np, R_np)
-    t = np.einsum("ksbv,mvus->kmbu", t, W_np)
-    return np.einsum("aub,kmbu->amk", B_np.conj(), t)
+    t = einsum("ksr,bvr->ksbv", B_np, R_np)
+    t = einsum("ksbv,mvus->kmbu", t, W_np)
+    return einsum("aub,kmbu->amk", B_np.conj(), t)
 
 
 def _svd_split_2site(
@@ -209,6 +213,110 @@ def _svd_split_2site(
         np.asarray(t_l.transpose("l", "d1", "m").data),
         np.asarray(t_r.transpose("m", "d2", "r").data),
     )
+
+
+@partial(jax.jit, static_argnames=("krylov_m",))
+def _tdvp2_scan(A, W, dt, krylov_m: int):
+    r"""Symmetric real-time TDVP on a fixed-width, zero-padded open chain.
+
+    A has shape (N, chi, 2, chi) and is right canonical about site zero;
+    inactive bond sectors are zero. Both open state indices are zero.
+    W has shape (N, D, D, 2, 2) with local (bra, ket) order, entering at
+    zero and exiting at D-1. Return the normalized state in the same gauge.
+    Only the Krylov dimension and array shapes are static.
+    """
+    n, chi, d, _ = A.shape
+    D = W.shape[1]
+    if (
+        n < 1
+        or chi < 1
+        or D < 1
+        or d != 2
+        or A.shape[-1] != chi
+        or W.shape != (n, D, D, d, d)
+    ):
+        raise ValueError("Expected (N, chi, 2, chi) and (N, D, D, 2, 2) padded chains")
+    if krylov_m < 1:
+        raise ValueError("krylov_m must be positive")
+    dtype = jnp.result_type(A, W, 1j)
+    A = jnp.asarray(A, dtype=dtype)
+    W = jnp.asarray(W, dtype=dtype)
+    dt = jnp.asarray(dt, dtype=A.real.dtype)
+    edge = jnp.arange(chi) == 0
+    empty = jnp.zeros((chi, D, chi), dtype=dtype)
+    left = (empty.at[0, 0, 0].set(1), edge)
+    right = (empty.at[0, -1, 0].set(1), edge)
+    m1 = min(krylov_m, d * chi**2)
+    m2 = min(krylov_m, d**2 * chi**2)
+    if n == 1:
+        center = _expm_h1_jit(left[0], W[0], right[0], A[0], dt, m1, False)
+        return (center / jnp.linalg.norm(center))[None]
+
+    qtn = _require_quimb()
+    tau = dt / 2
+
+    def build_right(env, site):
+        b, w = site
+        env = _advance_right_env(env, b, w, einsum=jnp.einsum)
+        return env, env
+
+    # Right bases outside bonds (i, i+1) include sites i+2 through n-1.
+    _, envs = jax.lax.scan(build_right, right[0], (A[2:], W[2:]), reverse=True)
+    bases = (
+        jnp.concatenate((envs, right[0][None])),
+        jnp.concatenate((jnp.any(A[2:] != 0, axis=(2, 3)), edge[None])),
+    )
+
+    def bond(carry, site, *, reverse):
+        near, center = carry
+        neighbor, w1, w2, far, last = site
+        (L, lmask), (R, rmask) = (far, near) if reverse else (near, far)
+        a, b = (neighbor, center) if reverse else (center, neighbor)
+        theta = jnp.einsum("lsa,atr->lstr", a, b)
+        theta = _expm_h2_jit(L, w1, w2, R, theta, tau, m2, False)
+        tensor = qtn.Tensor(theta, inds=("l", "s", "t", "r"))
+        u, s, vh = qtn.tensor_split(
+            tensor,
+            ("l", "s"),
+            get="arrays",
+            method="svd",
+            absorb=None,
+            cutoff=0.0,
+            max_bond=chi,
+        )
+        # A padded SVD can complete its null space with vectors outside the
+        # physical chain. Neither those vectors nor padding on the outer legs
+        # may be projected into the next effective Hamiltonian.
+        active = s > s[0] * (2 * chi * jnp.finfo(s.dtype).eps)
+        u = jnp.where(lmask[:, None, None] & active[None, None, :], u, 0)
+        vh = jnp.where(active[:, None, None] & rmask[None, None, :], vh, 0)
+        if reverse:
+            iso, center = vh, u * s
+            env = _advance_right_env(R, iso, w2, einsum=jnp.einsum)
+            args = L, w1, env
+        else:
+            iso, center = u, s[:, None, None] * vh
+            env = _advance_left_env(L, iso, w1, einsum=jnp.einsum)
+            args = env, w2, R
+        center = jax.lax.cond(
+            last, lambda c: c, lambda c: _expm_h1_jit(*args, c, -tau, m1, False), center
+        )
+        # Retain the environment *before* this split for the opposite pass.
+        return ((env, active), center), (near, iso)
+
+    i = jnp.arange(n - 1)
+    (_, center), (bases, sites) = jax.lax.scan(
+        partial(bond, reverse=False),
+        (left, A[0]),
+        (A[1:], W[:-1], W[1:], bases, i == n - 2),
+    )
+    (_, center), (_, sites) = jax.lax.scan(
+        partial(bond, reverse=True),
+        (right, center),
+        (sites, W[:-1], W[1:], bases, i == 0),
+        reverse=True,
+    )
+    return jnp.concatenate(((center / jnp.linalg.norm(center))[None], sites))
 
 
 def tdvp2_step(

@@ -17,9 +17,10 @@ from gaussianx.observable.fermion_rpa import solve_hubbard_bcs
 from gaussianx.experiment import write_rows
 
 if __package__:
-    from . import dispersion_data
+    from . import dispersion_data, journal_surfaces
 else:
     import dispersion_data
+    import journal_surfaces
 
 
 HERE = Path(__file__).parent
@@ -238,6 +239,7 @@ def main():
     save("1205_5113_channels", projections)
     save("prb_88_195126_comparison", all_journal)
     dispersion_data.frequencies(HERE / "1205_5113_spectra.nc", spectra)
+    save("prb_88_195126_outlines", journal_surfaces.compare(spectra))
     print(all_rows.groupby("figure")[[c for c in all_rows if c.endswith("_within")]].sum().to_string())
     print(all_journal.groupby("panel")[[c for c in all_journal if c.endswith("_within")]].sum().to_string())
 

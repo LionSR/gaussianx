@@ -4,7 +4,7 @@ The journal and preprint have different axes and figure numbers.
 Use the centre of each marker and the vertices of the lines in Fig. 4c.
 Calibration from the adjacent ticks contributes to the 0.06 pt bound,
 about three coordinate increments in the original PDF. On polylines
-include half the line width. The two rendered surfaces are not sampled.
+include half the line width. The surfaces have a separate table of visible outlines.
 """
 
 from pathlib import Path
@@ -13,6 +13,11 @@ import sys
 import pdfplumber
 
 from gaussianx.experiment import write_rows
+
+if __package__:
+    from .journal_surfaces import outlines
+else:
+    from journal_surfaces import outlines
 
 
 def journal(page):
@@ -64,3 +69,4 @@ if __name__ == "__main__":
     assert len(data) == 5 * 31 + 6 * 15
     assert len({(r["panel"], r["quantity"], r["i"]) for r in data}) == len(data)
     write_rows(Path(__file__).with_name("published_prb_88_195126.csv"), data, list(data[0]), lineterminator="\n")
+    write_rows(Path(__file__).with_name("published_prb_88_195126_outlines.csv"), outlines(sys.argv[1]), lineterminator="\n")

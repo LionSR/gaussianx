@@ -1,0 +1,117 @@
+{
+  "model": "hubbard",
+  "lattice": "square 4x4",
+  "boundary": "periodic",
+  "n_sites": 16,
+  "n_particles": [
+    8,
+    8
+  ],
+  "t": 1.0,
+  "U": 4.0,
+  "hamiltonian": "EffectiveHubbardHamiltonian.from_hopping(PeriodicLattice.square(4, 4).hopping_matrix(), U=U) under jax.enable_x64(): H = -t sum_<ij>,s c+_is c_js + U sum_i n_i,dn n_i,up, t = 1, no constant",
+  "units": "total energy in units of t",
+  "E0": -13.621854821162657,
+  "E0_per_site": -0.8513659263226661,
+  "ground_multiplicity": 1,
+  "ground_sector": "k=(0,0)pi r=+ s=+ S even",
+  "ground_block_dimension": 650759,
+  "blocks": [
+    {
+      "basis_s": 63.92904853634536,
+      "cold_energy": -13.621854821162657,
+      "cold_s": 16.184603791683912,
+      "dimension": 650759,
+      "matrices_s": 432.6300701890141,
+      "multiplicity": 1,
+      "sector": "k=(0,0)pi r=+ s=+ S even",
+      "warm_energy": -13.62185482116264,
+      "warm_s": 3.3149917088449
+    },
+    {
+      "basis_s": 63.04265111126006,
+      "cold_energy": -12.494756414071041,
+      "cold_s": 16.717280589044094,
+      "dimension": 649434,
+      "matrices_s": 430.6969111803919,
+      "multiplicity": 1,
+      "sector": "k=(0,0)pi r=- s=+ S even",
+      "warm_energy": -12.494756414071025,
+      "warm_s": 2.9445831812918186
+    },
+    {
+      "basis_s": 62.88007736578584,
+      "cold_energy": -12.041284433095552,
+      "cold_s": 16.7844973243773,
+      "dimension": 647446,
+      "matrices_s": 429.1776019819081,
+      "multiplicity": 1,
+      "sector": "k=(0,0)pi r=- s=- S even",
+      "warm_energy": -12.041284433095562,
+      "warm_s": 2.664129825308919
+    },
+    {
+      "basis_s": 62.71874753385782,
+      "cold_energy": -11.276483192224413,
+      "cold_s": 17.544310681521893,
+      "dimension": 646134,
+      "matrices_s": 428.2238499186933,
+      "multiplicity": 1,
+      "sector": "k=(0,0)pi r=+ s=- S even",
+      "warm_energy": -11.276483192224427,
+      "warm_s": 2.9829366859048605
+    },
+    {
+      "basis_s": 62.789095651358366,
+      "cold_energy": -11.81759902538552,
+      "cold_s": 22.136375833302736,
+      "dimension": 648510,
+      "matrices_s": 429.82050306908786,
+      "multiplicity": 1,
+      "sector": "k=(1,1)pi r=+ s=+ S even",
+      "warm_energy": -11.817599025385507,
+      "warm_s": 3.364110440015793
+    },
+    {
+      "basis_s": 62.707223603501916,
+      "cold_energy": -11.744588411404465,
+      "cold_s": 18.01643993332982,
+      "dimension": 647214,
+      "matrices_s": 428.60219217836857,
+      "multiplicity": 1,
+      "sector": "k=(1,1)pi r=- s=+ S even",
+      "warm_energy": -11.744588411404461,
+      "warm_s": 2.912194227799773
+    },
+    {
+      "basis_s": 62.7681357357651,
+      "cold_energy": -12.044868826176769,
+      "cold_s": 19.062453040853143,
+      "dimension": 647458,
+      "matrices_s": 429.1035361159593,
+      "multiplicity": 1,
+      "sector": "k=(1,1)pi r=- s=- S even",
+      "warm_energy": -12.044868826176776,
+      "warm_s": 2.8769337814301252
+    },
+    {
+      "basis_s": 64.93454831466079,
+      "cold_energy": -11.28393883472823,
+      "cold_s": 17.93069137632847,
+      "dimension": 646122,
+      "matrices_s": 428.57649479061365,
+      "multiplicity": 1,
+      "sector": "k=(1,1)pi r=+ s=- S even",
+      "warm_energy": -11.283938834728225,
+      "warm_s": 3.3314951062202454
+    }
+  ],
+  "block_count": 8,
+  "setup_s": 3946.4564295765013,
+  "solve_s": 144.37665257044137,
+  "peak_rss_bytes": 1403592704,
+  "cores": 8,
+  "library_rev": "not recorded",
+  "source": "benchmarks/methods/symmetry_ed.py at U=4, plan(..., unique_ground=True), QuSpin",
+  "date": "2026-12-19"
+}

@@ -115,6 +115,42 @@ def test_bcs_rpa_matches_exact_tangent_linearize():
     assert report["goldstone_det"] < 1.0e-13
 
 
+@pytest.mark.parametrize(("u", "mu"), [(-4.0, 1.0), (-2.0, 2.0), (-4.0, 3.0)])
+def test_bcs_pairing_identity_requires_purity(u, mu):
+    """Contracting a pure covariance by one half leaves a defect of 3/16."""
+    st = solve_hubbard_bcs((31, 31), u=u, mu=mu, shifted_interaction=False)
+    n = np.asarray(st.v_k) ** 2
+    f = st.gap / (2 * np.asarray(st.E_k))
+    np.testing.assert_allclose(n * (1 - n), abs(f) ** 2, rtol=0, atol=1e-13)
+    # Both ordered spin pairs at equal sites already contribute this much.
+    onsite = (st.gap / u) ** 2 / n.mean()
+    full = np.mean(abs(f) ** 2) / n.mean()
+    np.testing.assert_allclose(onsite, abs(np.fft.ifft2(f)[0, 0]) ** 2 / n.mean(), rtol=0, atol=1e-13)
+    assert onsite <= full <= 1 - n.mean()
+    # Dropping one spin order even from the full sum violates this bound
+    # at both strong-coupling points. The weaker bound at u = -2 misses it.
+    one_order = np.sum(abs(np.fft.ifft2(f)) ** 2) / (2 * n.mean())
+    assert (one_order < onsite) == (u == -4)
+    mixed = (n + 0.5) / 2
+    defect = mixed * (1 - mixed) - abs(f / 2) ** 2
+    np.testing.assert_allclose(defect, 3 / 16, rtol=0, atol=1e-13)
+
+
+def test_afm_response_changes_when_only_one_side_counts_the_short_bond_twice():
+    """The length-two direction has a single distinct nearest neighbor."""
+    shape = (2, 4)
+    H, _ = kraus_hubbard_hamiltonian(shape, u=4.0, mu=-2.0, shifted_interaction=False)
+    eps = np.fft.fft2(np.asarray(H.hopping[0]).reshape(shape)).real + 2.0
+    single = solve_hubbard_afm(shape, u=4.0, eps_k=eps)
+    double = solve_hubbard_afm(shape, u=4.0)
+    q = (0, 1)
+    w = afm_spinwave_mode(single, q)
+    matched, _ = afm_rpa_woodbury(single, q, w)
+    changed, _ = afm_rpa_woodbury(double, q, w)
+    assert abs(float(jnp.linalg.det(matched))) < 1e-9
+    assert abs(float(jnp.linalg.det(changed))) > 0.05
+
+
 def test_bcs_goldstone_sound_mode_on_31x31():
     """Verify exact gapless Anderson-Bogoliubov mode below 2*Delta on 31x31."""
     st = solve_hubbard_bcs((31, 31), u=-4.0, mu=1.0, shifted_interaction=False)

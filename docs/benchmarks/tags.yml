@@ -116,6 +116,10 @@ groups:
         tone: violet
         meaning: Evidence is missing, several choices fit or the difference persists. The note records the next check.
         group_label: Questions to revisit
+      deferred:
+        label: Deferred
+        tone: neutral
+        meaning: No further calculation is planned. The original target and available evidence remain on record.
       done:
         label: Done
         tone: teal

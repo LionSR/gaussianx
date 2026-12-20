@@ -477,28 +477,20 @@ def render_fig7_continuum_merge() -> Path:
     ax.set_ylim(2e-6, 5e5)
     ax.set_xlabel(r"$\omega$")
     ax.set_ylabel(r"$Z_k^{\mathrm{density}}(\omega)$")
-    ax.set_title(r"Peak merging into continuum (1D $N=501,\ \mu=0,\ U=0.01$)")
+    ax.set_title(r"Density response near the continuum (1D $N=501,\ \mu=0,\ U=0.01$)")
     ax.legend(
-        loc="lower right",
+        loc="upper center",
         ncol=2,
         fontsize=7.6,
         columnspacing=0.9,
         handlelength=1.4,
-        bbox_to_anchor=(0.98, 0.02),
+        bbox_to_anchor=(0.50, -0.15),
     )
     ax.annotate(
-        "Broadened Beliaev\nresonance ($k=90$)",
+        "Density peak\n($k=90$)",
         xy=(2.43, 2.8e3),
         xytext=(3.2, 4.5e4),
         arrowprops={"arrowstyle": "->", "color": PURPLE, "lw": 0.85},
-        fontsize=7.6,
-        color=PURPLE,
-    )
-    ax.annotate(
-        "Doublon spikes",
-        xy=(10.67, 8e-3),
-        xytext=(7.3, 9e-2),
-        arrowprops={"arrowstyle": "->", "color": PURPLE, "lw": 0.8},
         fontsize=7.6,
         color=PURPLE,
     )

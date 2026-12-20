@@ -96,6 +96,17 @@ def test_arrays_round_trip(tmp_path):
     assert {"G_re", "G_im"} <= set(raw) and "G" not in raw and raw.G_im.dtype == np.float64
     assert path.stat().st_size < dataset.big.nbytes
 
+    # A plain mapping of arrays with a table of dimension names, as scripts keep their caches.
+    plain = {"x": np.arange(3.0), "M": np.eye(3) * 1j, "ok": np.array([True, False, True]), "n": np.asarray(4)}
+    experiment.write_arrays(path, plain, {"x": ("i",), "M": ("i", "j"), "ok": ("i",)})
+    back = experiment.read_arrays(path, as_dict=True)
+    assert set(back) == set(plain)
+    assert all(back[k].dtype == v.dtype and np.array_equal(back[k], v) for k, v in plain.items())
+    assert experiment.read_arrays(path).M.dims == ("i", "j")
+    with pytest.raises(ValueError):
+        experiment.write_arrays(path, dataset, {"E": ("u",)})
+    experiment.write_arrays(path, dataset)
+
     again = tmp_path / "again.nc"
     experiment.write_arrays(again, dataset)
     assert again.read_bytes() == path.read_bytes()

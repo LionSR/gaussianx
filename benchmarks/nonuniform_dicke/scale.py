@@ -7,7 +7,6 @@ compiled kernel and the identical input. There is no bond to split for M=1.
 The linear coupling grid is a workload, not a four-cluster calibration.
 """
 
-import csv
 from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
@@ -18,7 +17,7 @@ import jax.numpy as jnp
 import numpy as np
 import quimb.tensor  # Load the optional dependency outside the timed region.
 
-from gaussianx.experiment import Config, cache_or_run, run_cli
+from gaussianx.experiment import Config, cache_or_run, run_cli, write_rows
 from gaussianx.tn import ClusteredDicke
 
 HERE = Path(__file__).resolve().parent
@@ -99,10 +98,7 @@ def main(cfg: Sweep):
                 )
             )
             print(rows[-1], flush=True)
-    with (HERE / "scaling.csv").open("w", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=rows[0], lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(rows)
+    write_rows(HERE / "scaling.csv", rows)
 
 
 if __name__ == "__main__":

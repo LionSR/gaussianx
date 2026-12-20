@@ -46,6 +46,7 @@ from gaussianx.models.ngsed import (
     solve_ngsmps_realspace_ground,
 )
 from gaussianx.ed import QuSpinEDBackend, plan
+from gaussianx.experiment import read_arrays, write_arrays
 from gaussianx.results import SolveResult
 from gaussianx.vqs import EffectiveHubbardHamiltonian, ExactMatterBackend
 
@@ -214,6 +215,8 @@ def _solve_2d_multi(t_mat, U, g, omega, backend, *, tol: float = 1e-7) -> SolveR
 class SolveLog:
     """Converged flag, residual, step count and energy of each solve of a sweep, saved beside its observables."""
 
+    FIELDS = ("converged", "residual", "steps", "energy")
+
     def __init__(self, prefix: str, shape: tuple[int, ...] = ()):
         self.prefix = prefix
         self.converged = np.zeros(shape, dtype=bool)
@@ -228,7 +231,54 @@ class SolveLog:
         self.energy[idx] = float(result.objective)
 
     def arrays(self) -> dict[str, np.ndarray]:
-        return {f"{self.prefix}_{name}": getattr(self, name) for name in ("converged", "residual", "steps", "energy")}
+        return {f"{self.prefix}_{name}": getattr(self, name) for name in self.FIELDS}
+
+
+def _named(dims: tuple[str, ...], *names: str) -> dict[str, tuple[str, ...]]:
+    return dict.fromkeys(names, dims)
+
+
+def _log_dims(prefix: str, dims: tuple[str, ...]) -> dict[str, tuple[str, ...]]:
+    """Dimension names of the four arrays of ``SolveLog(prefix, ...)``."""
+    return _named(dims, *(f"{prefix}_{name}" for name in SolveLog.FIELDS))
+
+
+# Dimension names of the arrays in each cache file; an array left out is a scalar.
+_SCAN1 = ("doping", "r_g", "lambda")
+DIMS = {
+    "fig1": {"rgs": ("r_g",), "lams": ("lambda",)}
+    | _named(_SCAN1, "V_pbc", "V_obc", "nstd_pbc", "nstd_obc", "obc_failed_starts")
+    | _log_dims("pbc", _SCAN1)
+    | _log_dims("obc", _SCAN1),
+    "fig2": {"n_prof": ("site",)} | _named(("r",), "rs", "Fc", "Frho", "Fsig", "Fsstar"),
+    "fig3": {"us": ("u",), "lams": ("lambda",)}
+    | _named(("lambda", "u"), "N_pi", "S_pi", "n_d")
+    | _log_dims("solve", ("lambda", "u")),
+    "fig4_tables": _named(("r",), "rs", "Fc", "Frho", "Fs", "Fsig", "Fd_plaq")
+    | _named(("u",), "us_e", "K_rho_e", "K_sig_e", "K_d_e")
+    | _named(("table1_point",), "t1_Kr", "t1_Ks", "t1_Kd")
+    | _named(("table2_point",), "t2_tx", "t2_ty", "t2_torus"),
+    "fig5_7": {"rs": ("r",), "kx_grid": ("kx",), "F_sig_r": ("case", "r"), "S_kx_pi": ("case", "kx")}
+    | _named(("case", "x"), "n_ax", "nd_ax", "nd_est_ax")
+    | _named(("case", "x_bond"), "P_sing_ax", "t_over_dE", "t2_over_dE"),
+    "fig6": _named(("x", "y"), "n_map", "V_map"),
+    "fig8": _named(("delta_ext",), "deltas_ext", "ehole_ext") | _named(("delta_loc",), "deltas_loc", "ehole_loc"),
+    "fig9": {"us_a": ("u_a",), "us_b": ("u_b",), "us_c": ("u_c",), "seeds_c": ("seed",)}
+    | _named(("u_a",), *(f"{obs}_a_{method}" for obs in ("Srho", "Ssig", "P0") for method in ("ed", "mps")))
+    | _named(("u_b",), *(f"{obs}_b_{method}" for obs in ("Srho", "Ssig", "P0") for method in ("ed", "mps")))
+    | _named(("u_c",), "E_c_ed", "mz2_c_ed", "E_c_mps", "mz2_c_mps", "E_c_low", "mz2_c_low", "nstd_c_low")
+    | _named(("u_c", "seed"), "mz2_c_seeds", "nstd_c_seeds")
+    | _log_dims("a", ("u_a",))
+    | _log_dims("b", ("u_b",))
+    | _log_dims("c", ("u_c", "seed")),
+    "fig10": _named(("r_bond",), "rs_bond", "Fxx", "Fxy") | {"n_lad": ("x", "y")},
+    "fig11": _named(("lambda",), "lams_scan", "nd_3", "nd_4")
+    | _log_dims("scan3", ("lambda",))
+    | _log_dims("scan4", ("lambda",))
+    | {"Qx_vals": ("Qx",), "Qy_vals": ("Qy",), "S_3d": ("Qy", "Qx")}
+    | _named(("r",), "rs", "Fsig", "Frho")
+    | _named(("r_bond",), "rs_bond", "Fxy", "Fxx"),
+}
 
 
 # ---------------------------------------------------------------------------
@@ -238,9 +288,9 @@ class SolveLog:
 
 def compute_fig1(cluster: bool = False, force: bool = False) -> dict:
     """Fig. 1: 1D generalized HH nearest-neighbor attraction |V_nn/t| vs lambda (r_g=0..4)."""
-    cache = DATA_DIR / ("fig1_cluster.npz" if cluster else "fig1_local.npz")
+    cache = DATA_DIR / ("fig1_cluster.nc" if cluster else "fig1_local.nc")
     if cache.exists() and not force:
-        return dict(np.load(cache))
+        return read_arrays(cache, as_dict=True)
 
     t0 = time.perf_counter()
     om, U = 0.12, 8.0
@@ -330,16 +380,16 @@ def compute_fig1(cluster: bool = False, force: bool = False) -> dict:
         **log_obc.arrays(),
         "obc_failed_starts": failed_obc,
     }
-    np.savez(cache, **data)
+    write_arrays(cache, data, DIMS["fig1"])
     print(f"[2607] Saved {cache.name} in {time.perf_counter()-t0:.1f}s", flush=True)
     return data
 
 
 def compute_fig2(cluster: bool = False, force: bool = False) -> dict:
     """Fig. 2: 1D generalized HH phase separation density profile + homogeneous Luttinger correlations."""
-    cache = DATA_DIR / ("fig2_cluster.npz" if cluster else "fig2_local.npz")
+    cache = DATA_DIR / ("fig2_cluster.nc" if cluster else "fig2_local.nc")
     if cache.exists() and not force:
-        return dict(np.load(cache))
+        return read_arrays(cache, as_dict=True)
 
     t0 = time.perf_counter()
     om, U = 0.2, 8.0
@@ -412,16 +462,16 @@ def compute_fig2(cluster: bool = False, force: bool = False) -> dict:
         "Fsig": Fsig,
         "Fsstar": Fsstar,
     }
-    np.savez(cache, **data)
+    write_arrays(cache, data, DIMS["fig2"])
     print(f"[2607] Saved {cache.name} in {time.perf_counter()-t0:.1f}s (E_ps/N={E_ps:.4f})", flush=True)
     return data
 
 
 def compute_fig3(cluster: bool = False, force: bool = False) -> dict:
     """Fig. 3: Half-filled 2D HH phase diagram at omega=5t in (u, lambda) plane."""
-    cache = DATA_DIR / ("fig3_cluster.npz" if cluster else "fig3_local.npz")
+    cache = DATA_DIR / ("fig3_cluster.nc" if cluster else "fig3_local.nc")
     if cache.exists() and not force:
-        return dict(np.load(cache))
+        return read_arrays(cache, as_dict=True)
 
     t0 = time.perf_counter()
     om = 5.0
@@ -455,7 +505,7 @@ def compute_fig3(cluster: bool = False, force: bool = False) -> dict:
         "Lx": np.asarray(Lx), "Ly": np.asarray(Ly), "us": us, "lams": lams, "N_pi": N_pi, "S_pi": S_pi, "n_d": n_d,
         **log.arrays(),
     }
-    np.savez(cache, **data)
+    write_arrays(cache, data, DIMS["fig3"])
     print(f"[2607] Saved {cache.name} in {time.perf_counter()-t0:.1f}s", flush=True)
     return data
 
@@ -550,9 +600,9 @@ def _cylinder_axial_corrs(Lx: int, Ly: int, res, backend) -> dict[str, np.ndarra
 
 def compute_fig4_and_tables(cluster: bool = False, force: bool = False) -> dict:
     """Compute Fig. 4, Table I (Luttinger exponents), and Table II (bulk dressed hopping t_eff)."""
-    cache = DATA_DIR / ("fig4_tables_cluster.npz" if cluster else "fig4_tables_local.npz")
+    cache = DATA_DIR / ("fig4_tables_cluster.nc" if cluster else "fig4_tables_local.nc")
     if cache.exists() and not force:
-        return dict(np.load(cache))
+        return read_arrays(cache, as_dict=True)
 
     t0 = time.perf_counter()
     om = 5.0
@@ -637,16 +687,16 @@ def compute_fig4_and_tables(cluster: bool = False, force: bool = False) -> dict:
         "t2_ty": np.asarray(t2_ty),
         "t2_torus": np.asarray(t2_torus),
     }
-    np.savez(cache, **data)
+    write_arrays(cache, data, DIMS["fig4_tables"])
     print(f"[2607] Saved {cache.name} & Table I/II CSVs in {time.perf_counter()-t0:.1f}s", flush=True)
     return data
 
 
 def compute_fig5_and_7(cluster: bool = False, force: bool = False) -> dict:
     """Compute Fig. 5 (doped AFM stripe) & Fig. 7 (microscopic double-occupancy decomposition)."""
-    cache = DATA_DIR / ("fig5_7_cluster.npz" if cluster else "fig5_7_local.npz")
+    cache = DATA_DIR / ("fig5_7_cluster.nc" if cluster else "fig5_7_local.nc")
     if cache.exists() and not force:
-        return dict(np.load(cache))
+        return read_arrays(cache, as_dict=True)
 
     t0 = time.perf_counter()
     U = 8.0
@@ -756,16 +806,16 @@ def compute_fig5_and_7(cluster: bool = False, force: bool = False) -> dict:
         "kx_grid": kx_grid,
         "S_kx_pi": S_kx_pi,
     }
-    np.savez(cache, **data)
+    write_arrays(cache, data, DIMS["fig5_7"])
     print(f"[2607] Saved {cache.name} in {time.perf_counter()-t0:.1f}s", flush=True)
     return data
 
 
 def compute_fig6(cluster: bool = False, force: bool = False) -> dict:
     """Fig. 6: Doped CDW bipolaronic modulation & non-local effective interaction V_{i_c, i}."""
-    cache = DATA_DIR / ("fig6_cluster.npz" if cluster else "fig6_local.npz")
+    cache = DATA_DIR / ("fig6_cluster.nc" if cluster else "fig6_local.nc")
     if cache.exists() and not force:
-        return dict(np.load(cache))
+        return read_arrays(cache, as_dict=True)
 
     t0 = time.perf_counter()
     U, lam, om = 2.0, 2.0, 1.0
@@ -804,7 +854,7 @@ def compute_fig6(cluster: bool = False, force: bool = False) -> dict:
         "ic_x": np.asarray(ic_x),
         "ic_y": np.asarray(ic_y),
     }
-    np.savez(cache, **data)
+    write_arrays(cache, data, DIMS["fig6"])
     print(f"[2607] Saved {cache.name} in {time.perf_counter()-t0:.1f}s", flush=True)
     return data
 
@@ -816,9 +866,9 @@ def compute_fig8(cluster: bool = False, force: bool = False) -> dict:
     (matching published y-axis 1.74–1.83) AND the literal caption value (onsite lambda=1)
     to document the printed caption erratum.
     """
-    cache = DATA_DIR / ("fig8_cluster.npz" if cluster else "fig8_local.npz")
+    cache = DATA_DIR / ("fig8_cluster.nc" if cluster else "fig8_local.nc")
     if cache.exists() and not force:
-        return dict(np.load(cache))
+        return read_arrays(cache, as_dict=True)
 
     t0 = time.perf_counter()
     U, om = 8.0, 0.2
@@ -900,16 +950,16 @@ def compute_fig8(cluster: bool = False, force: bool = False) -> dict:
         "deltas_loc": np.asarray(deltas_loc),
         "ehole_loc": np.asarray(ehole_loc),
     }
-    np.savez(cache, **data)
+    write_arrays(cache, data, DIMS["fig8"])
     print(f"[2607] Saved {cache.name} in {time.perf_counter()-t0:.1f}s", flush=True)
     return data
 
 
 def compute_fig9(cluster: bool = False, force: bool = False) -> dict:
     """Fig. 9: Real-space NGSMPS vs momentum-space NGSED benchmark on 2D torus."""
-    cache = DATA_DIR / ("fig9_cluster.npz" if cluster else "fig9_local.npz")
+    cache = DATA_DIR / ("fig9_cluster.nc" if cluster else "fig9_local.nc")
     if cache.exists() and not force:
-        return dict(np.load(cache))
+        return read_arrays(cache, as_dict=True)
 
     t0 = time.perf_counter()
     lat = PeriodicLattice.square(4, 4) if cluster else PeriodicLattice.tilted_8()
@@ -1006,16 +1056,16 @@ def compute_fig9(cluster: bool = False, force: bool = False) -> dict:
         "seeds_c": np.asarray(seed_names), "mz2_c_seeds": mz2_c, "nstd_c_seeds": nstd_c,
         **log_a.arrays(), **log_b.arrays(), **log_c.arrays(),
     }
-    np.savez(cache, **data)
+    write_arrays(cache, data, DIMS["fig9"])
     print(f"[2607] Saved {cache.name} in {time.perf_counter()-t0:.1f}s", flush=True)
     return data
 
 
 def compute_fig10(cluster: bool = False, force: bool = False) -> dict:
     """Fig. 10: (a) F_xx, F_xy exponential decay at (lam=4, u=8, om=5); (b) ladder CDW density at (u=0, lam=0.4)."""
-    cache = DATA_DIR / ("fig10_cluster.npz" if cluster else "fig10_local.npz")
+    cache = DATA_DIR / ("fig10_cluster.nc" if cluster else "fig10_local.nc")
     if cache.exists() and not force:
-        return dict(np.load(cache))
+        return read_arrays(cache, as_dict=True)
 
     t0 = time.perf_counter()
     om = 5.0
@@ -1052,16 +1102,16 @@ def compute_fig10(cluster: bool = False, force: bool = False) -> dict:
         "n_lad": n_lad,
         "Npi_lad": np.asarray(Npi_lad),
     }
-    np.savez(cache, **data)
+    write_arrays(cache, data, DIMS["fig10"])
     print(f"[2607] Saved {cache.name} in {time.perf_counter()-t0:.1f}s (Npi_lad={Npi_lad:.3f})", flush=True)
     return data
 
 
 def compute_fig11(cluster: bool = False, force: bool = False) -> dict:
     """Fig. 11: Geometric frustration on 3-leg cylinder vs 4-leg cylinder at u=10, omega=5t."""
-    cache = DATA_DIR / ("fig11_cluster.npz" if cluster else "fig11_local.npz")
+    cache = DATA_DIR / ("fig11_cluster.nc" if cluster else "fig11_local.nc")
     if cache.exists() and not force:
-        return dict(np.load(cache))
+        return read_arrays(cache, as_dict=True)
 
     t0 = time.perf_counter()
     U, om = 10.0, 5.0
@@ -1128,7 +1178,7 @@ def compute_fig11(cluster: bool = False, force: bool = False) -> dict:
         "Frho": corrs3["Frho"],
         **log_3.arrays(), **log_4.arrays(), **log_cyl.arrays(),
     }
-    np.savez(cache, **data)
+    write_arrays(cache, data, DIMS["fig11"])
     print(f"[2607] Saved {cache.name} in {time.perf_counter()-t0:.1f}s", flush=True)
     return data
 

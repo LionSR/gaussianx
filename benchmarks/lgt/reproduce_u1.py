@@ -171,7 +171,7 @@ def compute_fig1() -> list[dict]:
                 }
             )
         print(
-            f"[Fig 1b] m/g={m_g:5.3f} (N={N_b}): plateau V(14.9)/g = {rows[-1]['V_over_g']:.5f} "
+            f"[Fig 1b] m/g={m_g:5.3f} (N={N_b}): V({rows[-1]['Lg']:g})/g = {rows[-1]['V_over_g']:.5f} "
             f"({time.perf_counter() - t0:.1f}s)",
             flush=True,
         )
@@ -214,7 +214,7 @@ def compute_fig1() -> list[dict]:
                 }
             )
         print(
-            f"[Fig 1c] Q/g={Q_g:4.2f}: V(10.5)/g = {rows[-1]['V_over_g']:.5f} "
+            f"[Fig 1c] Q/g={Q_g:4.2f}: V({rows[-1]['Lg']:g})/g = {rows[-1]['V_over_g']:.5f} "
             f"({time.perf_counter() - t0:.1f}s)",
             flush=True,
         )
@@ -366,12 +366,12 @@ def plot_fig1() -> None:
             lg = np.array([float(r["Lg"]) for r in sub])
             dl = np.array([float(r["Delta"]) for r in sub])
             ax.semilogy(lg, dl, color=col, lw=1.25, label=lbl)
-        ax.set_xlim(0, 15)
-        ax.set_ylim(1e-4, 1.2)
+        ax.set_xlim(0, 15.1)
+        ax.set_ylim(1e-5, 1.2)
         ax.set_xlabel(r"$L \cdot g$")
         ax.set_ylabel(r"$\Delta = |V_Q(\infty) - V_Q(L)| / g$")
         ax.set_title(r"(a) Massless $m/g=0,\; Q/g=1$")
-        ax.legend(loc="lower left", fontsize=7.5)
+        ax.legend(loc="lower right", fontsize=7.5)
 
         # Panel (b): massive Q/g = 1, x = 100
         ax = axes[1]
@@ -403,7 +403,11 @@ def plot_fig1() -> None:
         ax.set_title(r"(c) Partial breaking $m/g=1,\; x=100$")
         ax.legend(loc="lower right", fontsize=7.5)
 
-        plotting.savepdf(fig, OUT_DIR / "fig1_u1_potential.pdf")
+        plotting.savefig(
+            fig,
+            OUT_DIR / "fig1_u1_potential.pdf",
+            webp=OUT_DIR.parents[1] / "docs/assets/benchmarks/sala_2018_lgt/repro_fig1_u1_potential.webp",
+        )
         plt.close(fig)
 
 

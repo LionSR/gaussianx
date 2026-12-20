@@ -89,7 +89,9 @@ notes:
         averaging_rule: original
       observables: [pairing measure p]
     body: |-
-      If $f_k=\Delta/(2E_k)$, Parseval's identity gives the printed sum over sites and both spin orders as $p=\sum_k |f_k|^2/(Mn)$. The real-space sum and the normal occupation identity $|f_k|^2=v_k^2(1-v_k^2)$ give the same numbers to $10^{-12}$. The three [results](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/1205_5113_states.csv) are $0.07572,0.05808,0.36462$. The table gives $0.028,0.045,0.13$. Even restricting the sum to one spin order at the same site gives $0.02814,0.01154,0.13552$. Only the first rounds to the printed value. The journal gives $0.45$ for the middle case on p. 195126-4.
+      If $f_k=\Delta/(2E_k)$, Parseval's identity gives the printed sum over sites and both spin orders as $p=\sum_k |f_k|^2/(Mn)$. The real-space sum and the normal occupation identity $|f_k|^2=v_k^2(1-v_k^2)$ give the same numbers to $10^{-12}$. As a negative control the [purity test](https://github.com/LionSR/gaussianx/blob/main/test/variational/test_kraus_dispersion.py) halves the covariance. The transformed occupations and anomalous amplitudes give $n'_k(1-n'_k)-|f'_k|^2=3/16$ at every momentum. The three [results](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/1205_5113_states.csv) are $0.07572,0.05808,0.36462$. The table gives $0.028,0.045,0.13$. Even restricting the sum to one spin order at the same site gives $0.02814,0.01154,0.13552$. Only the first rounds to the printed value. The journal gives $0.45$ for the middle case on p. 195126-4.
+
+      There is a lower bound that requires no sum over distinct sites. At each site the two spin orders contribute $2|\Delta/u|^2$. Dividing by $N=2Mn$ gives $p\geq|\Delta/u|^2/n$. For the three calculated uniform states these lower bounds are $0.05629,0.02309,0.27103$. Thus in columns one and three the equal-site terms alone exceed the printed totals. This rules out the printed sum for these states. It leaves open which quantity the authors tabulated.
     next_check: |-
       Evaluate all three columns from the original pairing matrix and averaging code.
 
@@ -186,9 +188,19 @@ content:
         image: kraus_osborne_2012_dispersion/repro_prb_88_195126.webp
         alt: Half the inferred preprint frequency follows the revised energy points. The spin and pairing observables differ.
       result: |-
-        The [journal article, p. 195126-4](https://d-nb.info/1211083179/34#page=4), uses new figure numbers. We read [245 values](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/published_prb_88_195126.csv) independently. In Figs. 2a,b and 4a,c all 155 energy readings agree with half the inferred preprint frequency, taking the negative branch in 4c. This scale is inferred. The [comparisons](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/prb_88_195126_comparison.csv) use a 0.06 point bound plus half the stroke for the curves in 4c. For $\mu=-3$ the article gives $n=0.81$ in the text and $0.7$ in the caption of Fig. 4. Only the latter agrees with our inferred occupations. The journal's two rasterized surfaces are outside this additional check.
+        The [journal article, p. 195126-4](https://d-nb.info/1211083179/34#page=4), uses new figure numbers. We read [245 values](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/published_prb_88_195126.csv) independently. In Figs. 2a,b and 4a,c all 155 energy readings agree with half the inferred preprint frequency, taking the negative branch in 4c. This scale is inferred. The [comparisons](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/prb_88_195126_comparison.csv) use a 0.06 point bound plus half the stroke for the curves in 4c. For $\mu=-3$ the article gives $n=0.81$ in the text and $0.7$ in the caption of Fig. 4. Only the latter agrees with our inferred occupations.
 
         The journal uses an equal mixture of six excitations in Fig. 3. In an equal mixture of the six two-quasiparticle states each of four quasiparticle modes has occupation $1/2$. The covariance is zero, so $\Delta(k), S_s(k),S_z(k)$ vanish. None of the 90 readings agrees with this interpretation. If one instead averages the squared pair amplitudes of unit Frobenius norm tangent modes over the six pairs, summing both frequency signs, the result is $(u_k^4+v_k^4)/8$. Of the 30 pair measurements, five agree on the cut $(i,1)2\pi/31$ for $1\le i\le15$ in each panel. Four agree if one takes $(i,0)2\pi/31$. A linearized eigenvector has an arbitrary phase and normalization. We do not infer a coherent superposition from these ordinates.
+
+  - figure:
+      calculation:
+        label: Journal Figs. 2c and 4b
+        image: kraus_osborne_2012_dispersion/repro_prb_88_195126_outlines.webp
+        alt: The lower outlines agree closely. The largest displacement is on the upper edge of Fig. 2c.
+      result: |-
+        Project the calculated mesh onto the two views using the axes of the embedded images. Read the [upper and lower outlines](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/published_prb_88_195126_outlines.csv) at 519 columns. Eleven upper readings are clipped. At the scale inferred from the cuts, the mesh passes within two pixels in each coordinate of 517 of 519 lower readings and 418 of 508 upper readings. The preprint scale gives 107 of 1,027 in total. The [row differences](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/prb_88_195126_outlines.csv) are calculated minus measured, positive downwards.
+
+        The largest vertical displacement is 17 pixels on the upper edge of Fig. 2c. This suggested testing the edges of the momentum grid. Including $k_x=2\pi$ gives 1,009 of 1,027, including $k_y=2\pi$ alone gives 770, and including both gives 841. These are [tests of the projection](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/README.md#further-checks) made after seeing the outlines. The images cannot determine the energies at hidden vertices.
 
   - section: Linearized dynamics and the Heisenberg limit
     id: tdvp-rpa-check
@@ -199,7 +211,7 @@ content:
         image: kraus_osborne_2012_dispersion/repro_fig1_tdvp_rpa_validation.webp
         alt: Frequencies from the dense linearized flow and the random-phase approximation
       result: |-
-        On a $2\times3$ cluster at $(u,\mu)=(-4,1)$ we compare [all 66 modes](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/fig1_bcs_2x3_validation.csv) with the full linearization. The [largest absolute difference](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/fig1_validation_summary.csv) is below $3\times10^{-6}t$. For the $2\times4$ antiferromagnet at $(4,-2)$ the spin-wave frequency $1.03290t$ agrees to $10^{-10}t$. These checks use physical time and count the bond along a length-two direction once. The second panel compares the [large-$u$ limit](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/fig1_afm_heisenberg_scaling.csv) with $J=4t^2/u$.
+        On a $2\times3$ cluster at $(u,\mu)=(-4,1)$ we compare [all 66 modes](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/fig1_bcs_2x3_validation.csv) with the full linearization. The [largest absolute difference](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/fig1_validation_summary.csv) is below $3\times10^{-6}t$. For the $2\times4$ antiferromagnet at $(4,-2)$ the spin-wave frequency $1.03290t$ agrees to $10^{-10}t$. These checks use physical time and count the bond along a length-two direction once. Counting that bond twice on the response side alone makes the determinant at the original spin-wave frequency exceed $0.05$ in magnitude. The momentum-sector calculation diagonalizes dense matrices. Only the small response matrix at fixed momentum and frequency costs linear time in the number of sites. The second panel compares the [large-$u$ limit](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/fig1_afm_heisenberg_scaling.csv) with $J=4t^2/u$.
 
   - section: Coupled momenta
     id: figure-4-full-momentum-coupled-generalized-rpa-andersonbogoliubov-sound-neel-afm-magnons
@@ -244,4 +256,4 @@ audit:
   by: OpenAI Codex (GPT-6)
   verdict: passed
   report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/kraus_osborne_2012_dispersion.md
-  digest: sha256:a016e69662e89508
+  digest: sha256:83b67c4511f5ccab

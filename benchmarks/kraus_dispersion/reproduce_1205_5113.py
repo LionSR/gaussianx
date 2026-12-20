@@ -1,7 +1,7 @@
 """Reproduce Kraus & Osborne (arXiv:1205.5113 / PRB 88, 195126, 2013) + exact generalized RPA.
 
 Computes and saves CSV tables and publication figures for:
-1. Exact Gaussification = TDVP and dense `observable.tangent.linearize` vs. O(N) `observable.fermion_rpa`
+1. Dense TDVP linearization and momentum-sector RPA
    validation on (2, 3) attractive BCS and (2, 4) repulsive half-filling Néel AFM + Heisenberg scaling.
 2. Attractive 2D Hubbard (31x31, u < 0): Tables I-II and Fig. 2 (Excitations_uneg).
 3. Repulsive 2D Hubbard (31x31, u > 0): Tables III-IV and Fig. 3 (Excitations_upos), contrasting exact
@@ -118,7 +118,7 @@ def compute_all_data() -> None:
     # ------------------------------------------------------------------
     # 1. Exact TDVP = RPA validation on (2, 3) BCS & (2, 4) AFM + Heisenberg limit
     # ------------------------------------------------------------------
-    print("[1/4] Computing TDVP vs. O(N) RPA validation & Heisenberg scaling...")
+    print("[1/4] Checking the momentum-sector RPA modes against TDVP and the Heisenberg limit...")
     rep_23 = verify_tdvp_rpa_equivalence((2, 3), u=-4.0, mu=1.0)
     H23, _ = kraus_hubbard_hamiltonian((2, 3), u=-4.0, mu=1.0, shifted_interaction=False)
     res23 = solve_ghft_ground_state(H23, (2, 3), u=-4.0, tol=1.0e-12, max_steps=1200).checked()
@@ -210,7 +210,7 @@ def compute_all_data() -> None:
     # ------------------------------------------------------------------
     # 4. Full Momentum-Coupled Generalized RPA (31x31 BCS Goldstone & 32x32 AFM Magnon)
     # ------------------------------------------------------------------
-    print("[4/4] Computing full O(N) Woodbury generalized RPA along Gamma -> X -> M -> Gamma...")
+    print("[4/4] Solving the Woodbury response equation along Gamma -> X -> M -> Gamma...")
     w_grid_bcs = np.linspace(0.02, 5.5, 220)
     bcs_paths = {}
     bcs_summary_rows = []
@@ -376,6 +376,39 @@ def plot_journal(data):
         export(fig, "prb_88_195126")
 
 
+def plot_outlines(points):
+    """Compare visible edges in the native coordinate system of each bitmap."""
+    with plotting.style():
+        fig, axes = plt.subplots(2, 2, figsize=(7.8, 5.3), sharex="col",
+                                 gridspec_kw={"height_ratios": [2, 1]}, layout="constrained")
+        for col, (panel, params, width, height) in enumerate((
+            ("2c", "-4,\\ \\mu=1", 297, 254), ("4b", "4,\\ \\mu=0", 283, 238),
+        )):
+            top, bottom = axes[:, col]
+            top.set_title(fr"Fig. {panel}    $u={params}$", fontsize=10)
+            for edge, ink in (("upper", plotting.RUST), ("lower", plotting.BLUE)):
+                sample = points[(points.panel == panel) & (points.edge == edge)]
+                x = sample.column
+                label = edge == "upper"
+                top.plot(x, sample.row.where(~sample.clipped), color=plotting.INK, lw=1.9,
+                         label="Journal" if label else None)
+                top.plot(x, sample.journal, color=ink, ls=(0, (3, 1.7)), lw=1.3,
+                         label="Projected" if label else None)
+                bottom.plot(x, sample.journal_error, color=ink, lw=1.1, label=edge.capitalize())
+                if label:
+                    bottom.plot(x, sample.close_x_error, color=plotting.TEAL, lw=1,
+                                ls="--", label=r"Upper, with $k_x=2\pi$")
+            top.set(xlim=(0, width-1), ylim=(height-1, 0))
+            bottom.axhline(0, color=plotting.INK, lw=.65, zorder=-1)
+            bottom.set(xlabel="Column (pixels)", ylim=(-8, 20))
+            top.set_ylabel("Row (pixels)")
+            bottom.set_ylabel("Row difference\n(pixels)")
+            if col == 0:
+                top.legend(loc="lower right", fontsize=7.6, frameon=False)
+                bottom.legend(loc="upper right", fontsize=7.2, frameon=False)
+        export(fig, "prb_88_195126_outlines")
+
+
 def plot_all_figures() -> None:
     """Render the modes, independent checks and journal comparisons."""
     ASSETS.mkdir(parents=True, exist_ok=True)
@@ -413,7 +446,7 @@ def plot_all_figures() -> None:
             mfc="none",
             mec=plotting.BLUE,
             mew=1.0,
-            label=r"$\mathcal{O}(N)$ fermion_rpa (singlet + triplet)",
+            label=r"Momentum-sector RPA (singlet and triplet)",
         )
         ax.scatter([0], [0.0], color=plotting.RUST, s=36, zorder=5)
         ax.annotate(
@@ -453,6 +486,7 @@ def plot_all_figures() -> None:
     for number in [2, 3]:
         plot_spectrum(data[data.figure == number], number, surf_cmap)
     plot_journal(pd.read_csv(HERE / "prb_88_195126_comparison.csv"))
+    plot_outlines(pd.read_csv(HERE / "prb_88_195126_outlines.csv"))
 
     # ------------------------------------------------------------------
     # Fig. 4: Full Momentum-Coupled Generalized RPA (Goldstone Sound & AFM Magnon)

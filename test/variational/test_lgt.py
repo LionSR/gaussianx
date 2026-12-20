@@ -194,10 +194,15 @@ def test_su2_iN_sign_of_the_bare_string():
     """On the bare vacuum the string singlet has C2 = -3/4; its sector carries the sign i^N, opposite for N=2 and 4."""
     for N, sector in ((2, (1.0, -1.0)), (4, (-1.0, -1.0))):
         H = _su2(N, 1.0, 1.0, 1.0, charges=(0, N - 1), sector=sector)
-        _, total, components, _, _, flux = _su2_charge_observables(H, lgt.su2_bare_vacuum(N, dtype=jnp.complex128))
+        vacuum = lgt.su2_bare_vacuum(N, dtype=jnp.complex128)
+        _, total, components, _, _, flux = _su2_charge_observables(H, vacuum)
         np.testing.assert_allclose(components, -0.25, atol=1e-12)
         np.testing.assert_allclose(total, -0.75, atol=1e-12)
         np.testing.assert_allclose(flux, 0.75, atol=1e-12)
+        # Reversing only the first parity selects a triplet on the same vacuum.
+        triplet = _su2(N, 1.0, 1.0, 1.0, charges=(0, N - 1), sector=(-sector[0], sector[1]))
+        _, product, *_ = _su2_charge_observables(triplet, vacuum)
+        np.testing.assert_allclose(product, 0.25, atol=1e-12)
 
 
 def test_su2_broken_string_seed():
@@ -233,6 +238,11 @@ def test_u1_string_seed_and_solvers():
     st_str = lgt.u1_string_seed(st_vac, n1, n2)
     np.testing.assert_allclose(st_str.density_matrix, C_ed, atol=1e-13)
     assert bool(st_str.is_pure())
+    # A second annihilation at n2 or creation at n1 would give a zero vector.
+    with np.testing.assert_raises_regex(ValueError, "is empty"):
+        lgt.u1_string_seed(st_str, n1, n2)
+    with np.testing.assert_raises_regex(ValueError, "already full"):
+        lgt.u1_string_seed(st_str, n1, 0)
 
     # Solve U(1) ground state and evolve dynamical string — check energy conservation & purity!
     H_u1 = Schwinger1D(N, jnp.asarray(1.0), jnp.asarray(0.5), jnp.asarray(1.0), kernel="obc")

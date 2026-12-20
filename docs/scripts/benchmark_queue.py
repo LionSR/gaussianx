@@ -21,6 +21,7 @@ from benchmark_data import (
     matching_rows,
     notes,
     observations,
+    panel_refs,
     queue_tags,
     read,
     reference,
@@ -33,11 +34,11 @@ from benchmark_data import (
     visible_tags,
     vocabulary,
 )
+from benchmark_subject import Key as Slug
+from benchmark_subject import Parameter
 from markdown.extensions.toc import slugify
 
 Text = Annotated[str, msgspec.Meta(pattern=r"\S")]
-Slug = Annotated[str, msgspec.Meta(pattern=r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")]
-Parameter = Annotated[str, msgspec.Meta(pattern=r"^[a-z][a-z0-9_]*$")]
 
 
 class Measurement(msgspec.Struct, forbid_unknown_fields=True):
@@ -130,6 +131,7 @@ class Check(Request, kw_only=True):
 
 class Run(Check, kw_only=True):
     group: Slug
+    deferred: Text | None = None
 
 
 class Queue(Record):
@@ -210,6 +212,25 @@ def _requests(spec: Queue, pages: dict):
             raise ValueError(f"{key}: unknown group {run.group}")
         yield key, "run", msgspec.to_builtins(run)
     for page in sorted(pages.values(), key=lambda p: p["label"]):
+        for block in page["content"]:
+            figure = block.get("figure", {})
+            if "task" not in figure:
+                continue
+            task = figure["task"]
+            check = msgspec.convert(dict(
+                refs=panel_refs(figure["paper"]), anchor=task["anchor"],
+                page=page["illustration"], needs=task.get("needs","compute"),
+                compare=task["compare"], target=task["target"],
+                observables=[item["observable"] for item in task["scores"]],
+            ), type=Check)
+            yield task["id"], "check", dict(
+                msgspec.to_builtins(check),
+                data=task["data"],
+                theories=list(task["theories"]),
+                implementations={
+                    name: result["implementation"] for name, result in task["theories"].items()
+                },
+            )
         for note in notes(page):
             if "question" not in note:
                 continue
@@ -302,7 +323,12 @@ def build_queue(pages: dict, data: dict, protocol: dict) -> dict:
                     raise ValueError(f"{key}: only {expected} closes a {kind}")
             elif not result.get("limits"):
                 raise ValueError(f"{key}: explain the limits of an unresolved result")
-        action = "done" if resolved(task) else "open" if kind == "question" else kind
+        status = "done" if resolved(task) else "open"
+        if task.get("deferred"):
+            if resolved(task):
+                raise ValueError(f"{key}: a completed run cannot be deferred")
+            status = "deferred"
+        action = kind if status == "open" and kind != "question" else status
         details = queue_tags(affected if kind != "question" else [], task)
         if result:
             outcome = result["outcome"]
@@ -318,7 +344,7 @@ def build_queue(pages: dict, data: dict, protocol: dict) -> dict:
         task["tags"] = list(dict.fromkeys([action, task["needs"], *details]))
         tasks[key] = {
             "kind": kind,
-            "status": "done" if resolved(task) else "open",
+            "status": status,
             **task,
             "subject": page["label"],
             "path": page["path"],
