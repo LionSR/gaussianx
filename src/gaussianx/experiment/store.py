@@ -461,6 +461,7 @@ def sweep(
     shard: tuple[int, int] | None = None,
     root: str | Path = ROOT,
     force: bool = False,
+    workers: int = 1,
 ) -> list[Run]:
     r"""Run every configuration of a parameter scan once via :func:`cache_or_run`.
 
@@ -484,6 +485,11 @@ def sweep(
         Root directory for runs. Defaults to ``Path("runs")``.
     force : bool, optional
         Recompute points that are already complete.
+    workers : int, optional
+        Split this shard further into ``workers`` shards, each run in its own
+        spawned process with one XLA and BLAS thread, as suits a scan of small
+        problems on one node. ``compute_fn`` and the configurations must then
+        be picklable: a module-level function, not a closure.
 
     Returns
     -------
@@ -494,12 +500,32 @@ def sweep(
     index, count = shard or (0, 1)
     if not 0 <= index < count:
         raise ValueError(f"shard must satisfy 0 <= index < count, got {shard}.")
+    if workers < 1:
+        raise ValueError(f"workers must be >= 1, got {workers}.")
     points = {Run.of(config, root).id: config for config in configs}
-    return [
-        cache_or_run(config, partial(compute_fn, config), root=root, force=force)
-        for tag, config in points.items()
-        if int(tag, 16) % count == index
-    ]
+    mine = [config for tag, config in points.items() if int(tag, 16) % count == index]
+    if workers == 1:
+        return [cache_or_run(config, partial(compute_fn, config), root=root, force=force) for config in mine]
+    from concurrent.futures import ProcessPoolExecutor
+    from multiprocessing import get_context
+
+    # A point in residue class index + j * count modulo count * workers is in class index modulo count.
+    with ProcessPoolExecutor(workers, get_context("spawn"), initializer=_single_thread) as pool:
+        parts = [
+            pool.submit(sweep, mine, compute_fn, shard=(index + j * count, count * workers), root=root, force=force)
+            for j in range(workers)
+        ]
+        done = {run.id: run for part in parts for run in part.result()}
+    return [done[Run.of(config, root).id] for config in mine]
+
+
+def _single_thread() -> None:
+    """Give a sweep worker one XLA and BLAS thread before JAX starts its backend."""
+    flags = os.environ.get("XLA_FLAGS", "")
+    if "intra_op_parallelism_threads" not in flags:
+        os.environ["XLA_FLAGS"] = f"{flags} --xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1".strip()
+    for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+        os.environ.setdefault(name, "1")
 
 
 def runs(root: str | Path = ROOT) -> Iterator[Run]:

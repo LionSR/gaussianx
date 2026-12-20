@@ -24,12 +24,9 @@ Use `with jax.enable_x64():` for continuum radial quadratures and high-precision
 """
 
 from . import beyond_bogoliubov, landau, quench_dynamics, spherical
+from ._numerov import gaussian_scattering_length
 from .beyond_bogoliubov import (
     BeyondBogoliubovBosePolaron,
-    _cluster_spectral_weights,
-    _inv_a_over_Lg_numerov,
-    _scaled_mod_sph_bessel,
-    _wigner3j_000_sq,
     gaussian_attraction_mug,
     spherical_bessel_j,
     spherical_bessel_transform_alias_free,
@@ -37,7 +34,6 @@ from .beyond_bogoliubov import (
 )
 from .landau import (
     LandauBosePolaron,
-    _aB_over_LU_numerov,
     gaussian_repulsion_mU,
 )
 from .quench_dynamics import (
@@ -51,9 +47,6 @@ from .quench_dynamics import (
 from .spherical import (
     SphericalBosePolaron,
     SphericalMomentumGrid,
-    _batched_harmonic_xi_svd,
-    _faddeev_G00,
-    _rescale_xi_to_N,
     efimov_trimer_energy,
     efimov_trimer_threshold,
     find_polaron_instability_a,
@@ -78,6 +71,7 @@ __all__ = [
     "efimov_trimer_threshold",
     "find_polaron_instability_a",
     "gaussian_attraction_mug",
+    "gaussian_scattering_length",
     "gaussian_repulsion_mU",
     "landau",
     "quench_dynamics",
