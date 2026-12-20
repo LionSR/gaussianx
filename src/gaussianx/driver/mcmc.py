@@ -6,6 +6,25 @@ import jax
 import jax.numpy as jnp
 
 
+def metropolis_step(state, trial, log_ratio, log_uniform):
+    r"""Accept a trial and all its cached observables together on each chain.
+
+    The log ratio includes the reverse-to-forward proposal correction.
+    Supply a fresh log uniform variate per chain. The acceptance mask has
+    the leading chain dimensions shared by all leaves of the two states.
+    Return the selected state and this mask.
+    """
+    accepted = log_uniform < jnp.minimum(0, log_ratio)
+
+    def select(new, old):
+        if old.shape[: accepted.ndim] != accepted.shape:
+            raise ValueError("chain axes must be a prefix of each state leaf")
+        mask = accepted.reshape(accepted.shape + (1,) * (old.ndim - accepted.ndim))
+        return jnp.where(mask, new, old)
+
+    return jax.tree.map(select, trial, state), accepted
+
+
 @partial(jax.jit, static_argnames=("propose", "measure"))
 def metropolis_scan(initial, inputs, *, propose, measure):
     r"""Advance chains, returning the last state and a time-major measurement tree.
@@ -34,15 +53,7 @@ def metropolis_scan(initial, inputs, *, propose, measure):
 
     def step(state, item):
         trial, ratio, log_u, aux = propose(state, item)
-        accepted = log_u < jnp.minimum(0, ratio)
-
-        def select(new, old):
-            if old.shape[: accepted.ndim] != accepted.shape:
-                raise ValueError("chain axes must be a prefix of each state leaf")
-            mask = accepted.reshape(accepted.shape + (1,) * (old.ndim - accepted.ndim))
-            return jnp.where(mask, new, old)
-
-        state = jax.tree.map(select, trial, state)
+        state, accepted = metropolis_step(state, trial, ratio, log_u)
         return state, measure(state, accepted, aux)
 
     return jax.lax.scan(step, initial, inputs)

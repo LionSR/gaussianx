@@ -116,6 +116,30 @@ $$
 
 </details>
 
+#### A thermal trace from pure states
+
+Let $\sum_x \nu_x |x\rangle\langle x|=I$ with $\nu_x>0$. Occupation states with unit weights give one example. Choose a nonnegative function $f$ of the energy. For a Gibbs state take $f(E)=e^{-\beta E}$. For an energy window take a narrow peak around the desired energy. Set
+
+$$
+v_x=\sqrt{f(H)}\,|x\rangle,\qquad
+w_x=\|v_x\|^2,\qquad a_x=\frac{\langle v_x|A|v_x\rangle}{w_x}.
+$$
+
+Then $\mathrm{tr}(A f(H))/\mathrm{tr}(f(H))$ is the mean of $a_x$ with weights $\nu_x w_x$. Seeds with zero weight drop out. This identity holds for any Hamiltonian. For interacting fermions, replacing each $v_x$ by a single Slater determinant makes the result approximate.
+
+The [thermal trace functions](../reference/gaussianx/observable/thermal.md) separate the choice of initial states, the filter and the observable. For a uniform discrete measure, the same function `evaluate(x)` returning `(log_weight, moments)` suffices for both sums and sampling.
+
+```python
+from gaussianx.observable import sampling, thermal
+
+trace = thermal.sum_trace(evaluate, seeds)
+chains = sampling.metropolis(key, starts, evaluate, propose, burn=100, half=1000)
+```
+
+For a nonuniform measure include $\log \nu_x$ in the sampled log weight or pass it as `log_measure` to `sum_trace`. The [four-spin example](https://github.com/LionSR/gaussianx/blob/main/examples/thermal_filters.py) checks the sum, a Markov chain and integration over energy windows. Check convergence of independent chains separately from the approximation to $v_x$.
+
+One can enlarge the variational space for each $x$ with `trajectory_basis` and diagonalize with `ProjectedSpectrum.from_branches`. Use `term` to evaluate one seed in its own space. Use `trace` to count each orthogonal state in a **common** space once. Adding traces over overlapping spaces would count some directions more than once.
+
 ### Photon loss { #4-phase-space-open-quantum-systems-wignergaussiansum-gaussianlindblad data-figure="wigner" }
 
 Losing one photon flips parity. Adding terms to `WignerGaussianSum` brings the difference between even and odd photon probabilities closer to the [exact result](../benchmarks/lcgs/tosca_2025_vmg.md#figure-3-single-mode-observable-dynamics-and-exponential-n_g-convergence).

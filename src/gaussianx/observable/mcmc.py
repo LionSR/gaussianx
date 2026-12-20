@@ -1,6 +1,29 @@
-"""NumPy diagnostics for scalar Markov chain samples."""
+"""NumPy diagnostics for individual draws or block summaries of Markov chains."""
 
 import numpy as np
+
+
+def split_rhat(mean: np.ndarray, variance: np.ndarray, half: int) -> np.ndarray:
+    r"""Classical split $\widehat R$ from per-half means and sample variances.
+
+    Pool independent chains along the first axis before applying this
+    function. A constant common value has diagnostic 1, whereas distinct
+    constant chains cannot establish equilibration.
+    """
+    mean = np.asarray(mean, dtype=np.float64)
+    variance = np.asarray(variance, dtype=np.float64)
+    if (half < 2 or mean.shape != variance.shape or mean.ndim != 3
+            or not len(mean) or mean.shape[1] != 2):
+        raise ValueError("Expected per-chain, per-half moments with at least two draws per half.")
+    within = variance.mean(axis=(0, 1))
+    # Subtract a common origin before averaging. This matters when all
+    # chains have the same energy up to a few floating-point spacings.
+    between = (mean - mean[0, 0]).var(axis=(0, 1), ddof=1)
+    ratio = np.divide(between, within, out=np.zeros_like(between), where=within > 0)
+    ok = np.isfinite(mean) & np.isfinite(variance) & (variance >= 0)
+    result = np.where(within > 0, np.sqrt(1 - 1 / half + ratio),
+                      np.where(np.ptp(mean, axis=(0, 1)) == 0, 1, np.inf))
+    return np.where(ok.all(axis=(0, 1)), result, np.inf)
 
 
 def diagnostics(values) -> dict[str, float]:
@@ -38,9 +61,13 @@ def diagnostics(values) -> dict[str, float]:
 
     means = split.mean(axis=1, keepdims=True)
     centered = split - means
-    within = np.sum(centered**2) / (split.shape[0] * (n - 1))
-    variance = (n - 1) / n * within + means.var(ddof=1)
-    rhat = float(np.sqrt(variance / within))
+    variances = np.sum(centered**2, axis=1) / (n - 1)
+    within = variances.mean()
+    # The frozen-chain checks above also reject a constant observable.
+    paired = (2, len(x), 1)
+    rhat = float(split_rhat(means.reshape(paired).swapaxes(0, 1),
+                           variances.reshape(paired).swapaxes(0, 1), n)[0])
+    variance = within * rhat**2
 
     # Zero padding prevents wraparound. Pool power before the inverse FFT.
     power = np.abs(np.fft.rfft(centered, n=2 * n)) ** 2

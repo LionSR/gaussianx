@@ -4,16 +4,21 @@ Holds the pairwise matrices $S_{ab}$ and $H_{ab}$ (`hamiltonian_matrix`), the
 row of elements against one new branch (`row_matrix_elements`), and their
 symmetry-projected variants summed over permutation images and an optional
 spin flip (`projected_hamiltonian_matrix`, `projected_row_matrix_elements`).
+For spin scalars the same rotation grid serves several total-spin sectors
+(`spin_projected_matrices`, `spin_projected_fock_rows`).
 """
 
 from __future__ import annotations
 
+from functools import partial
 from typing import Any
 
 import jax
 from jax import Array, lax
 import jax.numpy as jnp
 
+from ...gaussian import transition
+from ...gaussian.fock_slater import slater_fock_amplitude
 from ...vqs.gaussian import BosonKet
 from ...vqs.gaussian_sum import (
     GaussianSum,
@@ -23,6 +28,8 @@ from ...vqs.gaussian_sum import (
     _normalize_symmetry_weights,
     _pairwise_batched,
     _pairwise_map,
+    project_su2_spin,
+    su2_spin_grid,
 )
 from ...vqs.slater import SpinSlater
 from .words import _overlap_and_matrix_element
@@ -68,6 +75,165 @@ def row_matrix_elements(
         nb_b = jax.tree.map(lambda x: x[None, ...], nb)
         return _overlap_and_matrix_element(operator, state.branches, nb_b)
     return jax.vmap(lambda a: _overlap_and_matrix_element(operator, a, nb))(state.branches)
+
+
+def _spin_rotations(branches, spins, n_beta, permutations, characters):
+    """Common quadrature for matrix elements and Fock rows of spin scalars."""
+    if branches.down.ndim != 3 or not spins:
+        raise ValueError("Supply a stack of SpinSlater kets and a nonempty tuple of spins.")
+    if (permutations is None) != (characters is None):
+        raise ValueError("Supply both lattice permutations and their normalized characters.")
+    if permutations is not None and (
+        permutations.ndim != 2 or permutations.shape[1] != branches.down.shape[-2]
+        or characters.ndim != 2 or characters.shape[1] != permutations.shape[0]
+    ):
+        raise ValueError("Lattice permutations and characters have incompatible axes.")
+    nd, nu = branches.down.shape[-1], branches.up.shape[-1]
+    M = (nu - nd) / 2
+    max_spin = min(nd + nu, 2 * branches.down.shape[-2] - nd - nu) / 2
+    if any(s < abs(M) or s > max_spin or not float(s - M).is_integer() for s in spins):
+        raise ValueError("Requested total spin is incompatible with the spin populations.")
+    order = int((max_spin + max(spins)) // 2 + 1) if n_beta is None else n_beta
+    weights = jnp.stack([jnp.asarray(su2_spin_grid(s, M, M, n_beta=order)[1].real)
+                         for s in spins])
+    real = not (jnp.iscomplexobj(branches.down) or jnp.iscomplexobj(branches.up))
+
+    def rotate(ket):
+        p = project_su2_spin(ket, S=spins[0], M=M, n_beta=order)
+        a, b = p.reference.orbitals, p.transformed.orbitals
+        return (a.real, b.real) if real else (a, b)
+
+    return rotate, weights
+
+
+@partial(jax.jit, static_argnames=("measure", "spins", "n_beta", "chunk_size"))
+def spin_projected_matrices(
+    branches: SpinSlater, measure, *, spins: tuple[float, ...],
+    n_beta: int | None = None, chunk_size: int | None = None,
+    permutations: Array | None = None, characters: Array | None = None,
+    active: Array | None = None,
+):
+    r"""Project a family of spin scalars onto several total-spin sectors at once.
+
+    All `branches` have the same $S_z=M$. For $K$ such Slater kets,
+    `measure(tr)` accepts batched `SlaterTransition` data on the full
+    spin-orbital space and returns unnormalized transition elements
+    of Hermitian, rotation-invariant observables. Each output of shape
+    `(pairs, angles, ...)` yields matrices of shape `(len(spins), ..., K, K)`
+    with entries $\langle a|A P^S_{MM}|b\rangle$. Include `tr.overlap`
+    to obtain the corresponding Gram matrices.
+
+    Rotation nodes and pair contractions are shared across $S$. Only the
+    weights depend on $S$. By default the Gauss–Legendre rule integrates
+    all products of the rotation polynomials exactly. `chunk_size` bounds
+    the number of simultaneous branch pairs. An optional boolean vector
+    `active` specifies which branches to retain. Inactive rows and columns
+    are zero and entirely inactive chunks need no Slater contractions.
+
+    To project also onto lattice momenta, pass inverse site `permutations`
+    of shape `(translations, sites)` and `characters` of shape
+    `(momenta, translations)` including the group normalization. For
+    example use `vqs.translation_perms(lattice)` and
+    `lattice.F_qr.conj()/sqrt(lattice.n_sites)`. The results then have an
+    extra leading momentum axis. Each weighted sum of permutations must
+    be Hermitian and commute with the observables. One can thus sum over
+    inverse-closed sets of translations separately. To resolve sectors,
+    combine their matrix elements into the full projectors before
+    diagonalizing or normalizing.
+    """
+    rotate, weights = _spin_rotations(branches, spins, n_beta, permutations, characters)
+
+    def pair(a, b):
+        # Form only the active images. In particular no array of shape
+        # (all branches, all angles, 2 * sites, particles) is stored.
+        left, _ = jax.vmap(rotate)(a)
+        _, right = jax.vmap(rotate)(b)
+
+        def elements(images):
+            tr = transition.slater_transition(left[:, None], images)
+            return jax.tree.map(lambda x: jnp.einsum("sq,pq...->ps...", weights, x), measure(tr))
+
+        if permutations is None:
+            return elements(right)
+        sites = left.shape[-2] // 2
+        indices = jnp.concatenate((permutations, permutations + sites), axis=-1)
+        translated = jax.lax.map(lambda perm: elements(right[..., perm, :]), indices)
+        return jax.tree.map(lambda x: jnp.einsum("ka,aps...->pks...", characters, x), translated)
+
+    matrices = _pairwise_batched(pair, branches, chunk_size=chunk_size, hermitian=True, active=active)
+    return jax.tree.map(lambda x: jnp.moveaxis(x, (0, 1), (-2, -1)), matrices)
+
+
+@partial(jax.jit, static_argnames=("spins", "n_beta", "chunk_size"))
+def spin_projected_fock_rows(
+    branches: SpinSlater, indices: Array, coefficients: Array, *, spins: tuple[float, ...],
+    n_beta: int | None = None, chunk_size: int = 16, permutations: Array | None = None,
+    characters: Array | None = None, active: Array | None = None,
+) -> Array:
+    r"""One or more sparse Fock bras against a family of projected Slater kets.
+
+    Suppose $\langle x|A_o=\sum_p c_{op}\langle I_p|$, with all $I_p$
+    in the same magnetic sector as the kets. Supply `indices[p]` in
+    fermion creation order and `coefficients[o,p]` equal to $c_{op}$.
+    The result has axes `(spin, observable, branch)` and entries
+    $\langle x|A_o P^S_{MM}|b\rangle$. Supplying translation projectors
+    as in `spin_projected_matrices` adds a leading momentum axis.
+
+    The cost depends on the number of Fock indices reached from $x$,
+    even when the Hilbert space is too large to list. Entirely absent
+    indices and inactive branches need no determinants. The integer
+    `chunk_size` bounds the number of Fock configurations held at once
+    per quadrature node.
+    """
+    rotate, weights = _spin_rotations(branches, spins, n_beta, permutations, characters)
+    n = branches.down.shape[-1] + branches.up.shape[-1]
+    k, sites = branches.down.shape[:2]
+    p = indices.shape[0]
+    if indices.ndim != 2 or not p or indices.shape[1] != n or chunk_size < 1:
+        raise ValueError("Check occupied indices, particle number and chunk size.")
+    if coefficients.ndim != 2 or coefficients.shape[1] != p:
+        raise ValueError("Supply one column per Fock bra.")
+    if active is not None and active.shape != (k,):
+        raise ValueError("Supply a boolean for each branch.")
+    size = min(chunk_size, p)
+    total = ((p+size-1)//size)*size
+    nz = jnp.nonzero(jnp.any(coefficients != 0, axis=0), size=total, fill_value=p)[0]
+    labels = nz.reshape(-1, size)
+    dtype = jnp.result_type(weights, coefficients, branches.down, branches.up)
+    shape = (len(spins), coefficients.shape[0])
+
+    def elements(orbitals):
+        def block(i):
+            ids = jnp.minimum(i, p-1)
+            c = coefficients[:, ids] * (i < p)
+            psi = slater_fock_amplitude(orbitals[:, None], indices[None, ids])
+            return (weights @ psi @ c.T).astype(dtype)
+
+        zero = jnp.zeros(shape, dtype=dtype)
+
+        def step(value, i):
+            return lax.cond(i[0] < p, lambda: value + block(i), lambda: value), None
+
+        return lax.scan(step, zero, labels)[0]
+
+    def evaluate(i):
+        _, ket = rotate(jax.tree.map(lambda x: x[i], branches))
+        if permutations is None:
+            return elements(ket)
+        orbit = jnp.concatenate((permutations, permutations + sites), axis=-1)
+        translated = lax.map(lambda perm: elements(ket[:, perm, :]), orbit)
+        return jnp.einsum("ka,aso->kso", characters, translated)
+
+    def column(i):
+        if active is None:
+            return evaluate(i)
+        if characters is None:
+            zero = jnp.zeros(shape, dtype=dtype)
+        else:
+            zero = jnp.zeros((characters.shape[0], *shape), dtype=jnp.result_type(dtype, characters))
+        return lax.cond(active[i], evaluate, lambda _: zero, i)
+
+    return jnp.moveaxis(lax.map(column, jnp.arange(k)), 0, -1)
 
 
 def projected_hamiltonian_matrix(

@@ -13,6 +13,7 @@ import numpy as np
 from jax import Array
 
 from .._compat import replace
+from ..geometry.projection import generalized_eigh
 from ..solvers import SolveResult
 from ..vqs.gaussian_sum import GaussianMixture, GaussianSum, HFBKet, SlaterKet
 from ..vqs.slater import SpinSlater
@@ -43,30 +44,9 @@ def solve_generalized_eigen(
     H = 0.5 * (H + H.conj().mT)
     S = 0.5 * (S + S.conj().mT)
 
-    m = H.shape[-1]
-    s_vals, U = jnp.linalg.eigh(S)
-    tiny = jnp.asarray(1.0e-300 if rdtype == jnp.float64 else 1.0e-30, dtype=rdtype)
-    s_max = jnp.maximum(s_vals[..., -1], tiny)
-    keep = (s_vals > jnp.asarray(rtol, dtype=rdtype) * s_max[..., None]) | (
-        jnp.arange(m) == (m - 1)
-    )
-    safe_s = jnp.where(keep, jnp.maximum(s_vals, tiny), jnp.ones_like(s_vals))
-    inv_sqrt_s = jnp.where(keep, jax.lax.rsqrt(safe_s), jnp.zeros_like(s_vals))
-
-    X = U * inv_sqrt_s[..., None, :]
-    A = X.conj().mT @ H @ X
-    A = 0.5 * (A + A.conj().mT)
-
-    # Push discarded null-space directions strictly above the entire kept spectrum.
-    a_frob = jnp.sqrt(jnp.sum(A.real * A.real + A.imag * A.imag, axis=(-2, -1)))
-    shift = a_frob + jnp.asarray(10.0, dtype=rdtype)
-    penalty = jnp.where(keep, jnp.zeros_like(s_vals), shift[..., None])
-    eye = jnp.eye(m, dtype=dtype)
-    A_shifted = A + penalty[..., :, None] * eye
-
-    _, Y = jnp.linalg.eigh(A_shifted)
-    y0 = Y[..., :, 0]
-    c_raw = jnp.einsum("...ij,...j->...i", X, y0)
+    _, columns, _ = generalized_eigh(H, S, rtol=rtol)
+    c_raw = columns[..., :, 0]
+    tiny = jnp.finfo(rdtype).tiny
     Sc = jnp.einsum("...ij,...j->...i", S, c_raw)
     n2 = jnp.real(jnp.sum(c_raw.conj() * Sc, axis=-1))
     safe_n2 = jnp.where(n2 > tiny, n2, jnp.ones_like(n2))

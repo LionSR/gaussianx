@@ -15,6 +15,8 @@ from .matrices import (
     projected_hamiltonian_matrix,
     projected_row_matrix_elements,
     row_matrix_elements,
+    spin_projected_fock_rows,
+    spin_projected_matrices,
 )
 from .pullback import _evaluate_pulled, evaluate, unwrap_transformations
 from .variance import (
@@ -40,6 +42,8 @@ __all__ = [
     "projected_row_matrix_elements",
     "row_matrix_elements",
     "slater_tv_variance",
+    "spin_projected_fock_rows",
+    "spin_projected_matrices",
     "spin_spin_correlations",
     "unwrap_transformations",
 ]

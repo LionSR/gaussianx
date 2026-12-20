@@ -46,6 +46,8 @@ Let an electron [shift a thermal oscillator](moving_frame.py). The position and 
 
 On a uniform [Bose–Hubbard ring](bose_hubbard_spectra.py), solve one momentum at a time. Compare the low-frequency mode with the real-space result at the same chemical potential.
 
+On a [four-spin Ising ring](thermal_filters.py), compute the same energy by summing product states, integrating cosine windows and sampling a Markov chain. A real-time return amplitude provides a separate check of the filter.
+
 ## What stays fixed after a quench?
 
 For [six sites](operator_sum_and_drivers.py), check that `OperatorSum` and `BoseHubbard` give the same energy. Switch off the interaction and track the new Hamiltonian’s energy. It should stay constant.

@@ -90,19 +90,27 @@ def _pair_matrices(flat: Any, m: int, ia: np.ndarray, ib: np.ndarray, hermitian:
     return jax.tree.map(place, flat)
 
 
-def _pairwise_batched(fn, branches: Any, *, chunk_size: int | None = None, hermitian: bool = False):
+def _pairwise_batched(
+    fn, branches: Any, *, chunk_size: int | None = None, hermitian: bool = False,
+    active: Array | None = None,
+):
     r"""Evaluate batch-capable `fn(a_batch, b_batch)` over branch pairs without wrapping `lax.cond` in `vmap`.
 
     With `hermitian=True` every output satisfies $X_{ba} = X_{ab}^*$, so only the pairs
-    $a \le b$ are evaluated.
+    $a \le b$ are evaluated. If `active` is supplied, set rows and
+    columns of inactive branches to zero, skipping fully masked chunks.
     """
     m, ia, ib = _pair_indices(branches, hermitian)
     total = ia.shape[0]
-    if chunk_size is None or int(chunk_size) >= total:
+    if active is not None:
+        active = jnp.asarray(active, dtype=bool)
+        if active.shape != (m,):
+            raise ValueError("Supply a boolean for each branch.")
+    if active is None and (chunk_size is None or int(chunk_size) >= total):
         a_all = jax.tree.map(lambda x: x[ia], branches)
         b_all = jax.tree.map(lambda x: x[ib], branches)
         return _pair_matrices(fn(a_all, b_all), m, ia, ib, hermitian)
-    cs = int(chunk_size)
+    cs = total if chunk_size is None else min(int(chunk_size), total)
     if cs < 1:
         raise ValueError(f"chunk_size must be >= 1, got {chunk_size}.")
     n_chunks = -(-total // cs)
@@ -110,11 +118,29 @@ def _pairwise_batched(fn, branches: Any, *, chunk_size: int | None = None, hermi
     ia_c = np.pad(ia, (0, pad)).reshape((n_chunks, cs))
     ib_c = np.pad(ib, (0, pad)).reshape((n_chunks, cs))
 
-    @jax.checkpoint  # reverse mode keeps one chunk's residuals, not all of them
-    def _step(_, pair_idx):
+    def evaluate(pair_idx):
         a_c = jax.tree.map(lambda x: x[pair_idx[0]], branches)
         b_c = jax.tree.map(lambda x: x[pair_idx[1]], branches)
-        return None, fn(a_c, b_c)
+        return fn(a_c, b_c)
+
+    if active is not None:
+        shape = jax.eval_shape(evaluate, (ia_c[0], ib_c[0]))
+
+    @jax.checkpoint  # reverse mode keeps one chunk's residuals, not all of them
+    def _step(_, pair_idx):
+        if active is None:
+            return None, evaluate(pair_idx)
+        keep = active[pair_idx[0]] & active[pair_idx[1]]
+
+        def nonempty(idx):
+            def restrict(x):
+                return jnp.where(keep.reshape((cs,) + (1,) * (x.ndim-1)), x, 0)
+            return jax.tree.map(restrict, evaluate(idx))
+
+        def empty(_):
+            return jax.tree.map(lambda x: jnp.zeros(x.shape, x.dtype), shape)
+
+        return None, jax.lax.cond(jnp.any(keep), nonempty, empty, pair_idx)
 
     _, chunks = jax.lax.scan(_step, None, (ia_c, ib_c))
     flat = jax.tree.map(lambda arr: arr.reshape((n_chunks * cs, *arr.shape[2:]))[:total], chunks)
