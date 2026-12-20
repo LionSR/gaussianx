@@ -133,8 +133,9 @@ def hubbard_fgs_observables(
 ) -> HubbardFGSObservables:
     r"""Compute canonical energy, double occupancy $d$, densities, and pairing correlation $C_p$.
 
-    Follows Eqs. (10)–(11) of `arXiv:2308.06700` and the blocked down-before-up
-    Nambu convention of `NOTATION.md`:
+    Equations (16)–(18) of `arXiv:2308.06700v1` give Wick's rule, the particle
+    number and the double occupancy. We also evaluate the pair correlation
+    defined below. The Nambu basis follows `NOTATION.md`, with down spins first.
 
     - $E = \langle \hat{H}_0 \rangle$ without chemical-potential terms $-\mu_\sigma \hat{N}_\sigma$,
     - $d = \frac{1}{V}\sum_i \langle \hat{n}_{i\uparrow}\hat{n}_{i\downarrow} \rangle$,
@@ -733,21 +734,27 @@ def relax_hubbard_determinant(
 
 
 def spin_spiral_determinant(
-    hopping: Array, n_occ: int | Array, phase: Array, field: float | Array
+    hopping: Array, n_occ: int | Array, phase: Array, field: float | Array,
+    *, axial: float | Array | None = None,
 ) -> FermionGaussian:
-    r"""Fill a one-body Hamiltonian in a planar spin field.
+    r"""Fill a one-body Hamiltonian in a planar or conical spin field.
 
     At site $i$ the diagonal blocks acquire opposite potentials
     $\pm B\cos(\phi_i)$ and the off-diagonal blocks acquire
     $B\sin(\phi_i)$. A phase $\phi_i=q\cdot r_i$ gives a spin spiral.
+    The optional uniform component $A$ along the axis normal to this
+    plane adds $+iA$ to the down-up block and $-iA$ to the up-down
+    block. Omitting `axial` preserves real arithmetic for real input.
     The particle number is fixed. The two spins can mix.
     """
     if phase.shape != (hopping.shape[0],):
         raise ValueError("Expected one spin angle per site.")
     z = field * jnp.diag(jnp.cos(phase))
     x = field * jnp.diag(jnp.sin(phase))
+    if axial is not None:
+        x = x + 1j * axial * jnp.eye(phase.size, dtype=x.dtype)
     return FermionGaussian.fermi_sea(
-        jnp.block([[hopping + z, x], [x, hopping - z]]), n_occ
+        jnp.block([[hopping + z, x], [x.conj().T, hopping - z]]), n_occ
     )
 
 
