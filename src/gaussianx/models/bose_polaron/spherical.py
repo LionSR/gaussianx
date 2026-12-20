@@ -23,8 +23,9 @@ from jax import Array
 from jax.scipy.linalg import cho_solve, lu_factor, lu_solve
 
 from ... import minimizers, solvers
-from ..._compat import replace
+from copy import replace
 from ...quadrature import QuadratureGrid
+from ...results import SolveResult
 
 
 # ---------------------------------------------------------------------------
@@ -511,7 +512,7 @@ def _rescale_xi_to_N_jax(xi: Array, target_N: Array, mult: Array) -> Array:
 @jax.jit
 def _solve_vacuum_cluster_jit(
     model: SphericalBosePolaron, xi_init: Array, target_N: Array, tol: Array, max_iter: Array
-) -> dict[str, Array]:
+) -> SolveResult:
     """Compiled fixed-<N> vacuum cluster minimizer delegating to `minimizers.riemannian_armijo`."""
     phi0 = jnp.zeros((model.grid.size,), dtype=jnp.float64)
     mult = 2.0 * jnp.arange(model.l_max + 1, dtype=jnp.float64) + 1.0
@@ -559,21 +560,17 @@ def _solve_vacuum_cluster_jit(
     xi_fin = sol.value
     G, F, _, _ = SphericalBosePolaron.xi_to_GFX(xi_fin)
     comps = model.energy_components(phi0, G, F)
-    return {
-        "E": comps["E_total"],
+    aux = {
         "E_kin_bos": comps["E_kin_bos"],
         "E_kin_imp": comps["E_kin_imp"],
         "E_int": comps["E_int"],
         "R": model.cluster_radius(phi0, G),
         "mu_N": obj_and_grad(xi_fin)[1][1],
         "N": model.excitation_number(phi0, G),
-        "gnorm": sol.residual,
-        "iters": sol.steps,
-        "converged": sol.converged,
-        "xi": xi_fin,
         "G": G,
         "F": F,
     }
+    return replace(sol, objective=comps["E_total"], aux=aux)
 
 
 def solve_vacuum_cluster(
@@ -587,10 +584,16 @@ def solve_vacuum_cluster(
     max_iter: int = 2000,
     tol: float = 1e-8,
     init_xi: np.ndarray | None = None,
-) -> dict[str, float | bool | int | np.ndarray]:
+) -> SolveResult:
     r"""Solve the $n_0 = 0, a_B = 0$ fixed-$\langle N \rangle$ many-body Efimov cluster problem (`2108.03175` Figs. 2–4).
 
-    Raises `RuntimeError` when the largest gradient component is still above $10^{-5}$ after `max_iter` steps.
+    Returns a checked host `SolveResult` with the pair amplitudes $\xi_l$ in `value`, the total
+    energy in `objective` and the largest gradient component in `residual`. `aux` holds the
+    energy parts `"E_kin_bos"`, `"E_kin_imp"`, `"E_int"`, the radius `"R"`, the multiplier
+    `"mu_N"`, the excitation number `"N"`, the blocks `"G"` and `"F"`, `"E_per_N"`, the same in
+    units of $\Lambda^2 / M$ as `"E_per_N_in_invM"`, and whether the cluster is `"bound"`.
+
+    Raises `NotConverged` when the largest gradient component is still above $10^{-5}$ after `max_iter` steps.
     """
     if grid is None:
         grid = SphericalMomentumGrid.piecewise_gauss_legendre(
@@ -607,33 +610,25 @@ def solve_vacuum_cluster(
     else:
         xi0 = jnp.asarray(init_xi, dtype=jnp.float64)
 
-    raw = _solve_vacuum_cluster_jit(
+    res = _solve_vacuum_cluster_jit(
         model,
         xi0,
         jnp.asarray(float(target_N), dtype=jnp.float64),
         jnp.asarray(float(tol), dtype=jnp.float64),
         jnp.asarray(int(max_iter), dtype=jnp.int32),
     )
-    E_f, N_f, gn_f = float(raw["E"]), float(raw["N"]), float(raw["gnorm"])
     # Rounding of the energy can stop the descent before `tol`; the energy error is quadratic in the gradient.
-    solvers.SolveResult(None, raw["gnorm"], raw["iters"], raw["converged"] | (raw["gnorm"] < 1e-5)).checked()
-    return {
-        "E": E_f,
-        "E_per_N": E_f / N_f,
-        "E_per_N_in_invM": (E_f / N_f) * M / (Lambda * Lambda),
-        "E_kin_bos": float(raw["E_kin_bos"]),
-        "E_kin_imp": float(raw["E_kin_imp"]),
-        "E_int": float(raw["E_int"]),
-        "R": float(raw["R"]),
-        "mu_N": float(raw["mu_N"]),
-        "N": N_f,
-        "bound": bool(E_f < -1e-9 * (Lambda * Lambda / M) * target_N),
-        "iters": int(raw["iters"]),
-        "gnorm": gn_f,
-        "xi": np.asarray(raw["xi"], dtype=np.float64),
-        "G": np.asarray(raw["G"], dtype=np.float64),
-        "F": np.asarray(raw["F"], dtype=np.float64),
-    }
+    res = replace(res, converged=res.converged | (res.residual < 1e-5)).to_host().checked()
+    E_f, N_f = res.objective, res.aux["N"]
+    return replace(
+        res,
+        aux={
+            **res.aux,
+            "E_per_N": E_f / N_f,
+            "E_per_N_in_invM": (E_f / N_f) * M / (Lambda * Lambda),
+            "bound": bool(E_f < -1e-9 * (Lambda * Lambda / M) * target_N),
+        },
+    )
 
 
 def vacuum_cluster_critical_a(
@@ -662,10 +657,10 @@ def vacuum_cluster_critical_a(
         res = solve_vacuum_cluster(
             M_over_m, a_c, target_N, grid, l_max=l_max, m=m, tol=1e-6, init_xi=xi
         )
-        if not res["E"] < 0.0:
+        if not res.objective < 0.0:
             return (float("nan"), None) if xi is init_xi else (a_c, xi)
-        xi = res["xi"]
-        ratio = abs(res["E_int"]) / (res["E_kin_bos"] + res["E_kin_imp"])
+        xi = res.value
+        ratio = abs(res.aux["E_int"]) / (res.aux["E_kin_bos"] + res.aux["E_kin_imp"])
         # 1/g is proportional to 1/a - 2 cutoff / pi.
         a_next = 1.0 / (ratio * (1.0 / a_c - 2.0 * cutoff / math.pi) + 2.0 * cutoff / math.pi)
         if abs(a_next - a_c) <= tol:
@@ -899,8 +894,16 @@ def solve_bose_polaron(
     max_iter: int = 500,
     tol: float = 1e-8,
     init: tuple[np.ndarray, np.ndarray] | None = None,
-) -> dict[str, float | bool | int | str | tuple[np.ndarray, np.ndarray] | np.ndarray]:
-    r"""Solve the metastable spherical-wave Bogoliubov + LLP Bose polaron (`2108.03175` Figs. 6–9)."""
+) -> SolveResult:
+    r"""Solve the metastable spherical-wave Bogoliubov + LLP Bose polaron (`2108.03175` Figs. 6–9).
+
+    Returns a host `SolveResult`. A polaron is stable when it converged: then `value` is the
+    state `(phi, xi)`, a warm start for `init`, and `objective` its energy $E_p$; otherwise
+    `value` is `None` and $E_p$ is NaN. `residual` is NaN, since the fixed-point iterations
+    test the change of the state without returning it. `aux` holds the solver `"mode"`
+    (`"faddeev"`, `"bogoliubov"` or `"unstable"`), `"rel_dE"`, `"Z"`, `"N_ex"`, the mean-field
+    `"E_MF"`, `"Z_MF"`, `"N_MF"`, `"a0_inv"`, and for a stable polaron the blocks `"G"`, `"F"`.
+    """
     if grid is None:
         grid = SphericalMomentumGrid.piecewise_gauss_legendre(
             cutoff=1.0, breakpoints=(0.0, 1e-5, 1e-4, 1e-3, 1e-2, 0.05, 0.2, 0.5, 1.0), n_per_segment=5
@@ -919,12 +922,8 @@ def solve_bose_polaron(
     )
     converged = bool(raw["converged"])
     E_MF = float(raw["E_MF"])
-    out: dict[str, float | bool | int | str | tuple[np.ndarray, np.ndarray] | np.ndarray] = {
-        "stable": converged,
-        "converged": converged,
+    aux: dict[str, float | str | np.ndarray] = {
         "mode": ("faddeev" if bool(raw["used_faddeev"]) else "bogoliubov") if converged else "unstable",
-        "iters": int(raw["iters"]),
-        "E_p": float(raw["E_p"]) if converged else float("nan"),
         "E_MF": E_MF,
         "rel_dE": ((float(raw["E_p"]) - E_MF) / E_MF if E_MF != 0.0 else 0.0) if converged else float("nan"),
         "Z": float(raw["Z"]) if converged else 0.0,
@@ -932,12 +931,18 @@ def solve_bose_polaron(
         "N_ex": float(raw["N_ex"]) if converged else float("nan"),
         "N_MF": float(raw["N_MF"]),
         "a0_inv": float(raw["a0_inv"]),
-        "state": (np.asarray(raw["phi"], dtype=np.float64), np.asarray(raw["xi"], dtype=np.float64)) if converged else None,
     }
     if converged:
-        out["G"] = np.asarray(raw["G"], dtype=np.float64)
-        out["F"] = np.asarray(raw["F"], dtype=np.float64)
-    return out
+        aux["G"] = np.asarray(raw["G"], dtype=np.float64)
+        aux["F"] = np.asarray(raw["F"], dtype=np.float64)
+    return SolveResult(
+        value=(np.asarray(raw["phi"], dtype=np.float64), np.asarray(raw["xi"], dtype=np.float64)) if converged else None,
+        residual=math.nan,
+        steps=int(raw["iters"]),
+        converged=converged,
+        objective=float(raw["E_p"]) if converged else float("nan"),
+        aux=aux,
+    )
 
 
 def find_polaron_instability_a(
@@ -957,9 +962,9 @@ def find_polaron_instability_a(
     a_cur, prev_state, last_ok, last_a = float(a_start), None, None, float(a_start)
     while a_cur >= a_min:
         res = solve_bose_polaron(M_over_m, a_cur, n0, a_B, grid, l_max=l_max, m=m, init=prev_state)
-        if not res["stable"]:
+        if not res.converged:
             break
-        prev_state, last_ok, last_a = res["state"], res, a_cur
+        prev_state, last_ok, last_a = res.value, res, a_cur
         a_cur -= coarse_step
     if last_ok is None:
         return {"a_star": float("nan"), "last_stable": None}
@@ -973,8 +978,8 @@ def find_polaron_instability_a(
     def _stable_sign(a_val: float) -> float:
         nonlocal best_a, prev_state, last_ok
         res = solve_bose_polaron(M_over_m, a_val, n0, a_B, grid, l_max=l_max, m=m, init=prev_state)
-        if res["stable"]:
-            prev_state = res["state"]
+        if res.converged:
+            prev_state = res.value
             if a_val < best_a:
                 best_a, last_ok = a_val, res
             return 1.0

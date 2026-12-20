@@ -1,0 +1,56 @@
+---
+import { registry, type Page } from "../lib/catalog.ts";
+import type { Finding } from "../lib/schema.ts";
+import { tasks } from "../lib/site.ts";
+import { markup, url } from "../lib/markup.ts";
+import { repo } from "../lib/files.ts";
+import Tags from "./Tags.astro";
+import Refs from "./Refs.astro";
+import Sources from "./Sources.astro";
+interface Props {
+  page: Page;
+  note: Finding;
+}
+const { page, note } = Astro.props;
+const { id, collapsed, question } = note;
+const closed = question && tasks[question.id].status === "done";
+const md = (s: string) => markup(s, page);
+---
+
+<details class="reproduction" open={collapsed === false}>
+  <summary id={id} class="note-title" set:html={markup(note.note, page, true)} />
+  <Refs page={page} refs={note.refs} />
+  {note.body && <Fragment set:html={md(note.body)} />}
+  {note.parts?.map((p) => {
+    const title = p.title ?? registry.roles[p.role!];
+    const partId = p.key && id + "-" + p.key;
+    return (
+      <>
+        <p>
+          <strong class="note-title" id={partId} set:html={markup(title, page, true)} />{" "}
+          <Refs page={page} refs={p.refs} />
+          <Tags limits={page.limits(p)} />
+        </p>
+        <Fragment set:html={md(p.body)} />
+        {partId && <Sources page={page} entry={{ ...p, id: partId }} />}
+      </>
+    );
+  })}
+  {note.next_check && !closed && <Fragment set:html={md("**Next check.** " + note.next_check)} />}
+  {question && (
+    <p>
+      <a href={url("benchmarks/queue/#task-" + question.id)}>
+        {closed ? "See the evidence" : "Help with this check"}
+      </a>
+      {question.issue && (
+        <>
+          {" "}
+          · <a href={repo + "/issues/" + question.issue}>Issue #{question.issue}</a>
+        </>
+      )}
+    </p>
+  )}
+  {note.followup && <Fragment set:html={md(note.followup)} />}
+  <Tags limits={page.limits(note)} />
+  <Sources page={page} entry={note} />
+</details>

@@ -29,7 +29,7 @@ from jax import Array
 from jax.scipy.linalg import expm
 
 from .. import dynamics, fock
-from .._compat import replace
+from copy import replace
 from ..gaussian import fermions, lindblad
 from ..lattice import PeriodicLattice, dispersion_cubic
 from ..minimizers import SolveResult, fermion_gibbs_fixed_point, minimize
@@ -377,7 +377,12 @@ def evolve_ghft_ramp(
     record_every: int = 1,
     method: str = "rk4",
 ) -> RampTrajectory:
-    r"""Real-time gHFT TDVP under a time-dependent Hubbard Hamiltonian $H(t)$ (`1005.5284` Sec. 6)."""
+    r"""Real-time gHFT TDVP under a time-dependent Hubbard Hamiltonian $H(t)$ (`1005.5284` Sec. 6).
+
+    `method` names an integrator of `dynamics.STEPPERS` (`"rk4"`, `"midpoint"` or `"gl4"`).
+    Observables are recorded every `record_every` steps; remaining steps still enter the final state.
+    """
+    dynamics.stepper(method)
     dt = jnp.asarray(t_final / float(n_steps), dtype=jnp.float64)
     G_fin, samples = _ramp_path(
         state0.Gamma_f.astype(jnp.complex128), dt, hamiltonian_of_t, n_steps, max(1, record_every), method
@@ -387,7 +392,7 @@ def evolve_ghft_ramp(
 
 @partial(jax.jit, static_argnames=("hamiltonian_of_t", "n_steps", "record_every", "method"))
 def _ramp_path(G0, dt, hamiltonian_of_t, n_steps, record_every, method):
-    step_fn = dynamics.gl4_step_t if method == "gl4" else dynamics.rk4_step_t
+    step_fn = dynamics.stepper(method)
 
     def rhs(G, t):
         H_t, _ = hamiltonian_of_t(t)
@@ -410,11 +415,8 @@ def _ramp_path(G0, dt, hamiltonian_of_t, n_steps, record_every, method):
             jnp.real(jnp.trace(st.density_matrix)),
         )
 
-    recorded = n_steps - n_steps % record_every
-    indices = jnp.arange(recorded).reshape(-1, record_every)
-    last, samples = dynamics.record_steps(step, (G0, jnp.zeros_like(dt)), indices, observe)
-    # Steps beyond the last sample still enter the final state.
-    (G_fin, _), _ = jax.lax.scan(lambda c, i: (step(c, i), None), last, jnp.arange(recorded, n_steps))
+    xs, tail = dynamics.strided(n_steps, record_every)
+    (G_fin, _), samples = dynamics.record_steps(step, (G0, jnp.zeros_like(dt)), xs, observe, tail=tail)
     return G_fin, samples
 
 
@@ -528,8 +530,10 @@ def verify_alpha_metric_independence(
     the interacting Hubbard chain with spin-flip jumps is projected onto $\mathrm{span}\{T_a\}$
     with the metric
 
-    $$\langle A, B\rangle_\alpha = \tfrac{1}{2}\,\mathrm{tr}\!\left[A^\dagger \rho^{-\alpha} B \rho^{\alpha-1}
-    + A^\dagger \rho^{\alpha-1} B \rho^{-\alpha}\right],$$
+    $$
+    \langle A, B\rangle_\alpha = \tfrac{1}{2}\,\mathrm{tr}\!\left[A^\dagger \rho^{-\alpha} B \rho^{\alpha-1}
+    + A^\dagger \rho^{\alpha-1} B \rho^{-\alpha}\right],
+    $$
 
     and the covariance derivative of the projection, $\mathrm{tr}[Q_k \sum_a v_a T_a]$, is compared
     with the Gaussification value $\mathrm{tr}[Q_k \dot\rho]$. The theorem states that the two
@@ -538,15 +542,22 @@ def verify_alpha_metric_independence(
     exponent (``non_gaussian != 0``) leaves the Gaussian manifold and gives an $\alpha$-dependent
     residual.
 
-    Args:
-        L: Number of sites; the Fock space has dimension $4^L$.
-        alphas: Metric parameters $\alpha \in [0, 1/2]$.
-        seed: Seed of the random quadratic exponent $K_0$.
-        non_gaussian: Strength of the on-site quartic term
-            $\sum_x n_{x\uparrow} n_{x\downarrow}$ added to the exponent. Zero tests the theorem;
-            a nonzero value is a control outside its premise.
+    Parameters
+    ----------
+    L : int
+        Number of sites. The Fock space has dimension $4^L$.
+    alphas : tuple[float, ...]
+        Metric parameters $\alpha \in [0, 1/2]$.
+    seed : int
+        Seed of the random quadratic exponent $K_0$.
+    non_gaussian : float
+        Strength of the on-site quartic term
+        $\sum_x n_{x\uparrow} n_{x\downarrow}$ added to the exponent. Zero tests the theorem.
+        A nonzero value is a control outside its premise.
 
-    Returns:
+    Returns
+    -------
+    dict[float, float]
         For each $\alpha$, $\max_k |\mathrm{tr}[Q_k P_\alpha \dot\rho] - \mathrm{tr}[Q_k \dot\rho]|$.
     """
     m_modes = 2 * L
@@ -624,10 +635,6 @@ def gaussian_density_matrix_fock(Gamma_f: Array) -> np.ndarray:
     return np.asarray(fock.density_matrix(FermionGaussian(Gamma_f), fock.FermionFock(m_modes)))
 
 
-# Re-export Layer-3 pairing helpers cleanly for backward-compatible model callers
-gaussian_pairing_measure = gaussian_pairing
-pairing_witness_M = pairing_witness
-
 __all__ = [
     "DissipativeFGSTrajectory",
     "ExactGHFTResult",
@@ -640,7 +647,6 @@ __all__ = [
     "exact_homogeneous_ghft_2d",
     "gaussian_density_matrix_fock",
     "gaussian_pairing",
-    "gaussian_pairing_measure",
     "gaussian_pairing_per_particle",
     "hubbard_ghft_observables",
     "kraus_hubbard_hamiltonian",
@@ -649,7 +655,6 @@ __all__ = [
     "optimize_quartet_hubbard",
     "pair_wavefunction_momentum",
     "pairing_witness",
-    "pairing_witness_M",
     "rotate_spin_axis",
     "solve_ghft_ground_state",
     "solve_ghft_thermal",

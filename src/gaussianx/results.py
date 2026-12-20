@@ -8,7 +8,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
-from ._compat import replace
+from copy import replace
 
 
 class NotConverged(RuntimeError):
@@ -44,6 +44,20 @@ class SolveResult:
     converged: Array
     objective: Array | None = None
     aux: Any = None
+
+    def to_host(self) -> "SolveResult":
+        """Return this result with `residual`, `steps`, `converged`, `objective` and `aux` on the host.
+
+        Scalars become Python numbers and arrays NumPy arrays. `value` stays on its device,
+        so it can seed a further solve.
+        """
+        residual, steps, converged, objective, aux = jax.tree.map(
+            lambda x: np.asarray(x).item() if np.ndim(x) == 0 else np.asarray(x),
+            jax.device_get((self.residual, self.steps, self.converged, self.objective, self.aux)),
+        )
+        return replace(
+            self, residual=residual, steps=steps, converged=converged, objective=objective, aux=aux
+        )
 
     def checked(self) -> "SolveResult":
         """Return this result with Python `residual` and `steps`, or raise `NotConverged` if it did not converge.

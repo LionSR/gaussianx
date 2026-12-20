@@ -1,4 +1,4 @@
-r"""Shared canonical operator normalization for optional external ED bridges (`gaussianx.ed`).
+r"""Canonical operator normalization for the QuSpin bridge (`gaussianx.ed`).
 
 Pure Python + NumPy + JAX only (zero optional dependencies). Translates gaussianx
 operators (`OperatorSum`, `OperatorWord`, `Hubbard`, `QuadraticFermion`,
@@ -24,10 +24,8 @@ from ..vqs.matter_backend import EffectiveHubbardHamiltonian
 _FERMION_KINDS = frozenset(
     {
         "fermion_hopping",
-        "fermion_quadratic",
         "fermion_pairing",
         "fermion_nambu",
-        "fermion_bdg",
         "fermion_density_density",
         "hubbard_onsite",
         "fermion_spin_exchange",
@@ -82,13 +80,6 @@ def _local_spin_matrices(spin: float, *, pauli: bool) -> tuple[np.ndarray, np.nd
     sy = -0.5j * (sp - sm)
     scale = 2.0 if pauli else 1.0
     return scale * sx, scale * sy, scale * sz
-
-
-def _kron_list_np(mats: list[np.ndarray]) -> np.ndarray:
-    out = mats[0]
-    for m in mats[1:]:
-        out = np.kron(out, m)
-    return out
 
 
 def _flatten_words(op: Any) -> tuple[list[tuple[OperatorWord, complex]], complex]:
@@ -157,22 +148,17 @@ class FermionCanonical:
 
 @dataclass(frozen=True)
 class SpinCanonical:
-    """Canonical spin operator representation for NetKet and QuSpin bridges."""
+    """Canonical spin operator representation for the QuSpin bridge."""
 
     n_sites: int
     spin: float
     pauli: bool
     constant: float | complex
-    local_terms: tuple[tuple[tuple[int, ...], np.ndarray, float | complex], ...]
-    # Optional per-site un-Kroneckered factors for local_product words
+    # Per-site factors of local_product words
     factor_terms: tuple[tuple[tuple[int, ...], tuple[np.ndarray, ...], float | complex], ...] | None = None
     # Optional direct SpinHamiltonian couplings (already symmetrized, zero diagonal in J)
     h_field: np.ndarray | None = None
     j_coupling: np.ndarray | None = None
-
-    @property
-    def local_dim(self) -> int:
-        return round(2.0 * self.spin + 1.0)
 
 
 def classify_operator(op: Any) -> str:
@@ -242,7 +228,7 @@ def _infer_fermion_dims(
             if arr.ndim != 2 or arr.shape[0] != arr.shape[1]:
                 raise ValueError(f"fermion_spin_exchange expects (L, L) matrix, got {arr.shape}.")
             site_dims.add(int(arr.shape[0]))
-        elif kind in ("fermion_nambu", "fermion_bdg"):
+        elif kind == "fermion_nambu":
             if arr.ndim != 2 or arr.shape[0] != arr.shape[1] or arr.shape[0] % 2 != 0:
                 raise ValueError(f"fermion_nambu expects (2N, 2N) matrix, got {arr.shape}.")
             mode_dims.add(int(arr.shape[0] // 2))
@@ -254,7 +240,7 @@ def _infer_fermion_dims(
             if arr.ndim != 4 or len(set(arr.shape)) != 1:
                 raise ValueError(f"fermion_2body_general expects (N, N, N, N) tensor, got {arr.shape}.")
             mode_dims.add(int(arr.shape[0]))
-        elif kind in ("fermion_hopping", "fermion_quadratic", "fermion_density_density"):
+        elif kind in ("fermion_hopping", "fermion_density_density"):
             if arr.ndim != 2 or arr.shape[0] != arr.shape[1]:
                 raise ValueError(f"{kind} expects square 2D matrix, got {arr.shape}.")
             ambig_dims.add(int(arr.shape[0]))
@@ -449,7 +435,7 @@ def canonicalize_fermion(
             )
         kind = word.kind
 
-        if kind in ("fermion_hopping", "fermion_quadratic"):
+        if kind == "fermion_hopping":
             _accum_hopping(np.asarray(word.coeff), scale)
             continue
 
@@ -469,7 +455,7 @@ def canonicalize_fermion(
                     _add_term(pair_annihilate, (i, j), -scale * np.conj(a_ij), tol)
             continue
 
-        if kind in ("fermion_nambu", "fermion_bdg"):
+        if kind == "fermion_nambu":
             h_f = np.asarray(word.coeff, dtype=np.complex128)
             if h_f.shape != (2 * eff_modes, 2 * eff_modes):
                 raise ValueError(
@@ -628,27 +614,10 @@ def canonicalize_spin(
         eff_pauli = op.pauli if pauli is None else bool(pauli)
         # Scale factor if requested pauli differs from op.pauli
         # Physical operator is O_phys^a = (2 if op.pauli else 1) S^a.
-        ops_phys = _local_spin_matrices(eff_spin, pauli=op.pauli)
         J_sym = 0.5 * (J_arr + np.swapaxes(np.swapaxes(J_arr, 0, 1), 2, 3))
         J_sym = J_sym.copy()
         for i in range(N):
             J_sym[i, i, :, :] = 0.0
-
-        local_terms: list[tuple[tuple[int, ...], np.ndarray, float | complex]] = []
-        for i in range(N):
-            for a in range(3):
-                c1 = -complex(h_arr[i, a])
-                if abs(c1) > tol:
-                    local_terms.append(((i,), ops_phys[a].copy(), _to_scalar(c1)))
-        for i in range(N):
-            for j in range(i + 1, N):
-                for a in range(3):
-                    for b in range(3):
-                        c2 = -complex(J_sym[i, j, a, b])
-                        if abs(c2) > tol:
-                            local_terms.append(
-                                ((i, j), np.kron(ops_phys[a], ops_phys[b]), _to_scalar(c2))
-                            )
         # Store couplings rescaled to `eff_pauli` normalization for QuSpin
         scale_ratio = (2.0 if op.pauli else 1.0) / (2.0 if eff_pauli else 1.0)
         return SpinCanonical(
@@ -656,7 +625,6 @@ def canonicalize_spin(
             spin=eff_spin,
             pauli=eff_pauli,
             constant=0.0,
-            local_terms=tuple(local_terms),
             h_field=h_arr * scale_ratio,
             j_coupling=J_sym * (scale_ratio * scale_ratio),
         )
@@ -665,7 +633,6 @@ def canonicalize_spin(
         raise TypeError(f"Expected spin operator, got {type(op).__name__}.")
 
     words, constant = _flatten_words(op)
-    local_terms_list: list[tuple[tuple[int, ...], np.ndarray, float | complex]] = []
     factor_terms_list: list[tuple[tuple[int, ...], tuple[np.ndarray, ...], float | complex]] = []
     inferred_d: int | None = None
     max_site = -1
@@ -708,11 +675,9 @@ def canonicalize_spin(
                 site_mats[s_idx] = m if s_idx not in site_mats else (site_mats[s_idx] @ m)
             sorted_sites = tuple(sorted(site_mats))
             per_site = tuple(site_mats[s] for s in sorted_sites)
-            mat_kron = _kron_list_np(list(per_site))
-            if float(np.max(np.abs(mat_kron))) <= tol:
+            if np.prod([np.max(np.abs(m)) for m in per_site]) <= tol:  # the largest entry of their product
                 continue
             c_clean = _to_scalar(c_b)
-            local_terms_list.append((sorted_sites, mat_kron, c_clean))
             factor_terms_list.append((sorted_sites, per_site, c_clean))
 
     if inferred_d is None:
@@ -741,7 +706,6 @@ def canonicalize_spin(
         spin=eff_spin,
         pauli=eff_pauli,
         constant=const_clean,
-        local_terms=tuple(local_terms_list),
         factor_terms=tuple(factor_terms_list),
         h_field=None,
         j_coupling=None,

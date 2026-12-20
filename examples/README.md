@@ -1,6 +1,6 @@
 # gaussianx examples
 
-The Hubbard dimer shows why a converged optimizer can still give you a state with fluctuating energy.
+The Hubbard dimer shows that a stationary variational state can still have nonzero energy variance.
 
 ## Running the scripts
 
@@ -18,7 +18,7 @@ Swap the filename to run another example.
 
 ## A stationary state with fluctuating energy
 
-Put two electrons with opposite spins in the bonding orbital. They pay the repulsion $U$ only when they share a site.
+Placing two opposite-spin electrons in the bonding orbital gives repulsion $U$ only when both electrons occupy the same site.
 
 <figure class="doc-figure" markdown="1">
 
@@ -26,32 +26,32 @@ Put two electrons with opposite spins in the bonding orbital. They pay the repul
 
 <figcaption markdown="1">
 
-The electrons share a site half the time. The hopping energy is fixed at $-2t$, so the total variance is $U^2/4$.
+The electrons occupy the same site half the time, while the hopping energy is fixed at $-2t$, giving an energy variance of $U^2/4$.
 
 </figcaption>
 
 </figure>
 
-Moving either orbital alone leaves the energy unchanged to first order. The projected speed is zero, yet the interaction can scatter **both** electrons. The nonzero energy variance rules out an eigenstate.
+Varying either orbital alone leaves the energy unchanged to first order, so the projected gradient vanishes; however, the interaction scatters **both** electrons simultaneously, and the nonzero energy variance shows that the state is not an eigenstate.
 
-On the [six-spin glass](spin_cartan_qsk.py), pairwise phases lower the product-state energy. Compare with the exact ground state across all 64 configurations.
+On a [six-spin glass](spin_cartan_qsk.py), pairwise phases lower the product-state energy toward the exact ground state computed across all 64 spin configurations.
 
 <a id="composable-library-workflows"></a>
 
 ## From one oscillator to a lattice
 
-Check units with a [harmonic oscillator](oscillator.py). Its Gaussian ground state has $\langle x^2\rangle=1/(2m\omega)=1/6$.
+The [harmonic oscillator](oscillator.py) verifies the quadrature units against the exact Gaussian ground state, $\langle x^2\rangle=1/(2m\omega)=1/6$.
 
-Let an electron [shift a thermal oscillator](moving_frame.py). The position and occupation become correlated while the total entropy stays fixed.
+In the [moving-frame example](moving_frame.py), an electron conditionally displaces a thermal oscillator, correlating position and occupation while keeping the total von Neumann entropy fixed.
 
-On a uniform [Bose–Hubbard ring](bose_hubbard_spectra.py), solve one momentum at a time. Compare the low-frequency mode with the real-space result at the same chemical potential.
+On a uniform [Bose–Hubbard ring](bose_hubbard_spectra.py), solving one momentum block at a time reproduces the low-frequency excitation mode from the real-space solver at the same chemical potential.
 
 <a id="what-stays-fixed-after-a-quench"></a>
 
 ## Conservation laws after a quench
 
-For [six sites](operator_sum_and_drivers.py), check that `OperatorSum` and `BoseHubbard` give the same energy. Switch off the interaction and track the new Hamiltonian’s energy. It should stay constant.
+For [six sites](operator_sum_and_drivers.py), verify that `OperatorSum` and `BoseHubbard` yield the same energy, then switch off the interaction and verify energy conservation under the post-quench Hamiltonian.
 
-[Two oscillator tests](non_kahler_tdvp.py) distinguish integration error from projection error. Switching from RK4 to GL4 can reduce the first. Restricting the motion can introduce the second.
+[Two oscillator tests](non_kahler_tdvp.py) separate integration error from projection error: switching from RK4 to GL4 reduces integration error, whereas restricting the state manifold introduces projection error.
 
-In a [Kondo chain](parity_and_lgt.py), conserved parity lets you remove the impurity spin. Halve its transverse coupling and check energy conservation and purity, $\Gamma_f^2=\Gamma_f$.
+In a [Kondo chain](parity_and_lgt.py), conserved parity eliminates the impurity spin; halving the transverse coupling tests energy conservation and Gaussian purity ($\Gamma_f^2=\Gamma_f$).

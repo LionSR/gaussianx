@@ -10,7 +10,7 @@ Long-time ($Tt_0=40$) vacuum-injection spectral functions $A(\omega)=-\mathrm{Im
 
 [Figure](spectrum.pdf) · [Six run summaries](spectrum.csv) · [Benchmark](spectrum.py) · [Causal transform](../../src/gaussianx/observable/spectra.py) · [Tests](../../test/variational/test_spectra.py) · [$N=50$ Fig. 5 comparison](fig5/README.md) ([aligned plots](fig5/comparison.pdf))
 
-## What was injected?
+## Injected state
 
 Following [Shi, Demler & Cirac, arXiv:1707.05902v1](https://arxiv.org/abs/1707.05902v1) (Sec. III B, Eqs. 66–75, Fig. 5), one bare electron is added to the electron and **phonon vacuum**. In the fixed LLP sector, the phonons start at $\Delta_R=0$, $\Gamma_b=I$, and scalar phase zero, with zero pre-injection energy. The [LLP Hamiltonian](../polaron/README.md) subtracts phonon zero-point energy, uses hopping $-t_0$, and yields bare post-injection expectation $-2t_0\cos k$ directly (with zero phase subtraction, ground-state pre-optimization, or chemical-potential shift).
 

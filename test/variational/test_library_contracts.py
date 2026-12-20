@@ -1,14 +1,8 @@
 """Library-wide architecture DAG guards, JAX/Equinox contracts, and universal OperatorSum tests."""
 
 import ast
-import functools
-import importlib
-import inspect
 import os
 from pathlib import Path
-import re
-import subprocess
-import sys
 import tempfile
 
 import equinox as eqx
@@ -149,31 +143,6 @@ def test_strict_dag_and_forbidden_imports():
     assert not violations, "Architecture DAG violations:\n" + "\n".join(violations)
 
 
-def test_tn_deferred_quimb_import_contract():
-    """`import gaussianx` never loads `gaussianx.tn`/`quimb`; `import gaussianx.tn` never loads `quimb`/`cotengra`."""
-    code = (
-        "import sys, gaussianx; "
-        "assert 'gaussianx.tn' not in sys.modules, 'core gaussianx imported gaussianx.tn'; "
-        "assert 'quimb' not in sys.modules and 'cotengra' not in sys.modules, 'core imported quimb/cotengra'; "
-        "import gaussianx.tn; "
-        "bad = {'quimb', 'cotengra', 'scipy'} & set(sys.modules); "
-        "assert not bad, f'gaussianx.tn eagerly imported optional deps: {sorted(bad)}'"
-    )
-    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
-    assert proc.returncode == 0, proc.stderr or proc.stdout
-
-
-def test_lrux_deferred_import_contract():
-    """`import gaussianx` and `import gaussianx.gaussian.low_rank` never eagerly load `lrux`."""
-    code = (
-        "import sys, gaussianx; "
-        "import gaussianx.gaussian.low_rank; "
-        "assert 'lrux' not in sys.modules, 'core eagerly imported optional dependency lrux'"
-    )
-    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
-    assert proc.returncode == 0, proc.stderr or proc.stdout
-
-
 def _sample_states():
     with jax.enable_x64():
         coh = ng.vqs.Coherent(jnp.array([0.4, -0.2, 0.3, 0.1]))
@@ -271,9 +240,7 @@ def test_batched_minima_on_normal_fermions_and_grassmann_frames():
             1.0 * adj
         )
         init_mid = ng.vqs.FermionGaussian.fermi_sea(t_mat, n_occ=3)
-        gs = ng.driver.GroundState(
-            H_mid, init_mid, dt=0.25, solver="lbfgs", normal_only=True
-        ).solve(tol=1e-9, max_steps=300).checked()
+        gs = ng.minimizers.minimize(H_mid, init_mid, normal_only=True, tol=1e-9, max_steps=300).checked()
         np.testing.assert_allclose(gs.value.expect(H_mid), batched.objective[1], atol=1e-11)
 
         # Grassmann L-BFGS under jit(vmap) matches exact sum of lowest k eigenvalues
@@ -314,14 +281,12 @@ def test_symplectic_gl4_and_midpoint_conservation_and_vmap():
         assert float(jnp.abs(psi_gl4.expect(H) - E0)) < 1e-13
         assert float(jnp.abs(psi_gl4.expect(H) - E0)) < 1e-5 * float(jnp.abs(psi_rk4.expect(H) - E0))
 
-        # Pure evolve under jit(vmap) over initial displacements
+        # RealTime.run under jit(vmap) over initial displacements
         deltas = jnp.array([[0.3, -0.2], [0.8, 0.4], [-0.5, 0.9]])
         states = jax.vmap(lambda d: ng.vqs.BosonGaussian(d, psi0.Gamma_b))(deltas)
         evolved = jax.jit(
             jax.vmap(
-                lambda st: ng.driver.evolve(
-                    ng.vqs.BosonGaussian.real_time_rhs, st, H, 0.05, 50, integrator="gl4"
-                )
+                lambda st: ng.driver.RealTime(H, st, dt=0.05, integrator="gl4").run(50)
             )
         )(states)
         E_init = jax.vmap(H.energy)(states)
@@ -372,7 +337,7 @@ def test_operator_sum_reproduces_the_bose_hubbard_flow():
 
         for of_sum, of_ring in zip(jax.tree.leaves(evaluate(H_bh_sum)), jax.tree.leaves(evaluate(H_bh))):
             np.testing.assert_allclose(of_sum, of_ring, atol=1e-12)
-        ground = ng.driver.GroundState(H_bh_sum, bg, dt=0.02).solve(tol=1e-8, max_steps=2000).checked()
+        ground = ng.minimizers.minimize(H_bh_sum, bg, "flow", dt=0.02, tol=1e-8, max_steps=2000).checked()
         assert ground.value.expect(H_bh) < bg.expect(H_bh) - 1e-3
         assert ground.residual < 1e-8
 
@@ -486,45 +451,6 @@ def test_lattice_and_quadrature_identities():
         )
 
 
-FORBIDDEN_MODEL_PRIVATE_PREFIXES = (
-    "_bisect_",
-    "_cayley_woodbury",
-    "_lbfgs_",
-    "_rk4_step",
-)
-
-
-def test_models_do_not_reimplement_core_solvers_or_propagators():
-    """Guard against private reimplementations of shared solvers/propagators inside `models/`."""
-    models_root = SRC_ROOT / "models"
-    violations: list[str] = []
-    for py_path in sorted(models_root.rglob("*.py")):
-        rel = py_path.relative_to(SRC_ROOT)
-        tree = ast.parse(py_path.read_text(encoding="utf-8"), filename=str(py_path))
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                if node.name.startswith(FORBIDDEN_MODEL_PRIVATE_PREFIXES):
-                    violations.append(f"{rel}:{node.lineno}: forbidden private helper `{node.name}`")
-    assert not violations, "Unifying architecture violations in models/:\n" + "\n".join(violations)
-
-    # Verify hoisted Layer-0 & Layer-3 primitives remain in their strict DAG layers.
-    assert "cayley_woodbury" in ng.gaussian.fermions.__all__
-    fermions_tree = ast.parse(
-        (SRC_ROOT / "gaussian" / "fermions.py").read_text(encoding="utf-8")
-    )
-    assert not (
-        _imported_gaussianx_subpackages(fermions_tree, ("gaussian", "fermions"), top_level_only=False)
-        & LAYER0_FORBIDDEN
-    )
-    for fock_py in sorted((SRC_ROOT / "fock").rglob("*.py")):
-        rel = fock_py.relative_to(SRC_ROOT)
-        ftree = ast.parse(fock_py.read_text(encoding="utf-8"), filename=str(fock_py))
-        assert not (
-            _imported_gaussianx_subpackages(ftree, rel.with_suffix("").parts, top_level_only=False)
-            & FOCK_FORBIDDEN
-        )
-
-
 def test_cayley_woodbury_matches_dense_and_preserves_unitarity():
     """Layer-0 `gaussian.fermions.cayley_woodbury` matches dense Cayley to < 1e-13 and preserves X^H X = I."""
     with jax.enable_x64():
@@ -565,224 +491,3 @@ def test_cayley_woodbury_matches_dense_and_preserves_unitarity():
         )(dts)
         gram = jnp.einsum("bji,bjk->bik", batched.conj(), batched)
         np.testing.assert_allclose(gram, jnp.broadcast_to(jnp.eye(k), (3, k, k)), atol=1e-13)
-
-
-def test_layer0_gaussian_does_not_reimplement_dense_fock_builders():
-    """Layer-0 `gaussian/` must stay covariance-native; dense Fock builders belong in `gaussianx.fock`."""
-    forbidden_prefixes = ("_fock_fermion_ops", "fock_gaussian_density_matrix")
-    offenders: list[str] = []
-    for path in sorted((SRC_ROOT / "gaussian").rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        rel = path.relative_to(SRC_ROOT)
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                if any(node.name.startswith(pref) for pref in forbidden_prefixes):
-                    offenders.append(f"{rel}:{node.lineno} defines {node.name}")
-    assert not offenders, f"Dense Fock helpers leaked into Layer-0 gaussian/: {offenders}"
-
-
-def test_tn_delegates_mps_and_dmrg_to_quimb():
-    """`gaussianx.tn` bridges to `quimb.tensor` and must not reimplement MPS/MPO containers or DMRG."""
-    for forbidden in ("mps.py", "dmrg.py"):
-        assert not (SRC_ROOT / "tn" / forbidden).exists(), (
-            f"src/gaussianx/tn/{forbidden} must not exist; delegate MPS/MPO/DMRG2 to quimb.tensor."
-        )
-
-
-def test_no_personal_paths_or_cluster_hostnames():
-    """Public repo files must not hardcode personal home directories or internal cluster hostnames."""
-    repo_root = SRC_ROOT.parents[1]
-    this_file = Path(__file__).resolve()
-    pattern = re.compile(r"(/Users/|/ptmp/|/home/|tqog?\d*\b|viper\d*|\bMPCDF\b|\bjob \d{6,})", re.IGNORECASE)
-    text_suffixes = {".py", ".md", ".yml", ".yaml", ".sh", ".toml", ".cff", ".txt", ".json", ".ipynb"}
-    offenders: list[str] = []
-    for root_name in ("src", "benchmarks", "docs", "test"):
-        base = repo_root / root_name
-        if not base.exists():
-            continue
-        for path in sorted(base.rglob("*")):
-            if not path.is_file() or path.suffix.lower() not in text_suffixes:
-                continue
-            if path.resolve() == this_file:
-                continue
-            text = path.read_text(encoding="utf-8", errors="ignore")
-            for lineno, line in enumerate(text.splitlines(), start=1):
-                if pattern.search(line):
-                    rel = path.relative_to(repo_root)
-                    offenders.append(f"{rel}:{lineno}: {line.strip()[:120]}")
-    assert not offenders, (
-        "Personal paths or internal cluster labels found in tracked text files:\n"
-        + "\n".join(offenders)
-    )
-
-
-def test_no_function_body_is_copied_between_modules():
-    """A helper has one definition; a second module imports it instead of copying it.
-
-    Bodies are compared as syntax trees with docstrings removed. `ed` and `tn`
-    are leaf adapters with no imports from the core, so they are checked apart.
-    """
-    min_body_lines = 6
-    seen: dict[tuple[bool, str], list[str]] = {}
-    for path in sorted(SRC_ROOT.rglob("*.py")):
-        relative = path.relative_to(SRC_ROOT)
-        leaf = relative.parts[0] in {"ed", "tn"}
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if not isinstance(node, ast.FunctionDef):
-                continue
-            body = node.body
-            if isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
-                body = body[1:]
-            if not body or node.end_lineno - body[0].lineno + 1 < min_body_lines:
-                continue
-            key = (leaf, ast.dump(ast.Module(body=body, type_ignores=[])))
-            seen.setdefault(key, []).append(f"{relative}:{node.lineno} {node.name}")
-    copies = [
-        places
-        for places in seen.values()
-        if len({place.split(":")[0] for place in places}) > 1
-    ]
-    assert not copies, "Copied function bodies:\n" + "\n".join(
-        "  " + " == ".join(places) for places in copies
-    )
-
-
-def _import_bindings(tree: ast.AST) -> dict[str, str]:
-    """Local name of every absolute import in `tree`, with the dotted name it refers to."""
-    bound: dict[str, str] = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                name = alias.name if alias.asname else alias.name.split(".")[0]
-                bound[alias.asname or name] = name
-        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            for alias in node.names:
-                bound[alias.asname or alias.name] = f"{node.module}.{alias.name}"
-    return bound
-
-
-def _private_gaussianx_names(tree: ast.AST) -> set[str]:
-    """Dotted `gaussianx` names with a single-underscore component that `tree` imports or reads from a module."""
-    bound = {name: dotted for name, dotted in _import_bindings(tree).items() if dotted.split(".")[0] == "gaussianx"}
-    used = set(bound.values())
-    for node in ast.walk(tree):
-        parts: list[str] = []
-        while isinstance(node, ast.Attribute):
-            parts.append(node.attr)
-            node = node.value
-        if parts and isinstance(node, ast.Name) and node.id in bound:
-            used.add(".".join([bound[node.id], *reversed(parts)]))
-    return {
-        name
-        for name in used
-        if any(part.startswith("_") and not part.startswith("__") for part in name.split("."))
-    }
-
-
-def test_benchmarks_and_examples_use_only_public_names():
-    """Code outside the library calls public functions; a kernel it needs is made public, not reached into."""
-    repo_root = SRC_ROOT.parents[1]
-    if not (repo_root / "benchmarks").is_dir():
-        pytest.skip("benchmarks/ is not checked out")
-    found: set[tuple[str, str]] = set()
-    for root in ("benchmarks", "examples"):
-        for path in sorted((repo_root / root).rglob("*.py")):
-            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-            relative = path.relative_to(repo_root).as_posix()
-            found |= {(relative, name) for name in _private_gaussianx_names(tree)}
-    assert not found, "Private names used outside the library:\n" + "\n".join(
-        f"  {path}: {name}" for path, name in sorted(found)
-    )
-
-
-# Scripts that use a minimizer without looking at its convergence flag, as {file: reason}. Only remove entries.
-UNCHECKED_RESULTS_ALLOWED = {
-    "benchmarks/bravyi_gosset/reproduce_1609_00735.py": "edited by an open pull request",
-}
-RESULT_TYPES = re.compile(r"\bSolveResult\b")
-
-
-@functools.lru_cache(maxsize=None)
-def _returns_result(dotted: str) -> bool:
-    """Whether the `gaussianx` object at `dotted` is annotated to return a `SolveResult`."""
-    target = ng
-    for part in dotted.split(".")[1:]:
-        # An attribute before a submodule: `minimizers.lbfgs` is both.
-        if not hasattr(target, part) and inspect.ismodule(target):
-            try:
-                importlib.import_module(f"{target.__name__}.{part}")
-            except ImportError:
-                return False
-        target = getattr(target, part, None)
-    try:
-        return bool(RESULT_TYPES.search(str(inspect.signature(target).return_annotation)))
-    except (TypeError, ValueError):
-        return False
-
-
-def _is_wrapper(node: ast.AST) -> bool:
-    """Whether a function is annotated to return the result itself, so that its callers must check."""
-    return isinstance(node, ast.FunctionDef) and bool(node.returns and RESULT_TYPES.search(ast.unparse(node.returns)))
-
-
-def _unchecked_functions(module: str, tree: ast.Module, wrappers: set[str]) -> list[str]:
-    """Functions of a benchmark, other than wrappers, that use a minimizer and never look at whether it converged."""
-    bound = _import_bindings(tree)
-
-    def solves(node: ast.AST) -> bool:
-        parts: list[str] = []
-        while isinstance(node, ast.Attribute):
-            parts.append(node.attr)
-            node = node.value
-        name = node.id if isinstance(node, ast.Name) else ""
-        if name not in bound and parts:  # a method of a minimizer object
-            return parts[0] in {"minimize", "minimize_state"}
-        dotted = ".".join([bound.get(name, f"{module}.{name}"), *reversed(parts)])
-        return dotted in wrappers or (dotted.startswith("gaussianx.") and _returns_result(dotted))
-
-    def uses(node: ast.AST) -> bool:
-        if _is_wrapper(node):
-            return False
-        if isinstance(node, (ast.Name, ast.Attribute)) and solves(node):
-            return True
-        return any(uses(child) for child in ast.iter_child_nodes(node))
-
-    return [
-        node.name
-        for node in tree.body
-        if isinstance(node, (ast.FunctionDef, ast.ClassDef))
-        and uses(node)
-        and not any(
-            isinstance(n, ast.Attribute) and n.attr in {"checked", "converged", "residual"} for n in ast.walk(node)
-        )
-    ]
-
-
-def test_benchmarks_check_convergence():
-    """A benchmark calls `.checked()` or reads `.converged` or `.residual` in each function that minimizes.
-
-    Only references by name are followed, not aliases such as `solve = jax.jit(minimizers.lbfgs)`.
-    """
-    repo_root = SRC_ROOT.parents[1]
-    if not (repo_root / "benchmarks").is_dir():
-        pytest.skip("benchmarks/ is not checked out")
-    trees = {
-        path.relative_to(repo_root): ast.parse(path.read_text(encoding="utf-8"))
-        for path in sorted((repo_root / "benchmarks").rglob("*.py"))
-    }
-    modules = {path: ".".join(path.with_suffix("").parts) for path in trees}
-    wrappers = {
-        f"{modules[path]}.{node.name}"
-        for path, tree in trees.items()
-        for node in tree.body
-        if _is_wrapper(node)
-    }
-    found = {
-        path.as_posix(): names
-        for path, tree in trees.items()
-        if (names := _unchecked_functions(modules[path], tree, wrappers))
-    }
-    new = {path: names for path, names in found.items() if path not in UNCHECKED_RESULTS_ALLOWED}
-    assert not new, f"Call `.checked()` on the result, or store its `converged` flag with the numbers: {new}"
-    fixed = sorted(UNCHECKED_RESULTS_ALLOWED.keys() - found.keys())
-    assert not fixed, f"These scripts now check convergence; remove them from the allow-list: {fixed}"

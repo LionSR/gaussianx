@@ -266,7 +266,7 @@ def plot(scan, low, traced, edges, maps):
         fig.colorbar(mesh, ax=ax)
         ax.set_title(f"13({panel}) {title}")
         ax.set(xlabel=labels[0], ylabel=labels[1], aspect="equal")
-    plotting.savepdf(fig, HERE / "fig12_13.pdf")
+    plotting.savefig(fig, HERE / "fig12_13.pdf")
 
 
 if __name__ == "__main__":

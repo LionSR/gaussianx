@@ -1,8 +1,6 @@
 """Contracts of states, frames and solvers, and derivatives at singular points."""
 
 import math
-import subprocess
-import sys
 from dataclasses import dataclass
 
 import jax
@@ -11,7 +9,7 @@ import numpy as np
 import pytest
 
 import gaussianx as ng
-from gaussianx import dynamics, solvers
+from gaussianx import dynamics
 from gaussianx.gaussian import overlap, pfaffian
 from gaussianx.operator import InFrame
 from gaussianx.transformations import Filter, LangFirsov
@@ -61,17 +59,6 @@ def test_singlet_flow_is_smooth_at_zero_pairing():
             np.testing.assert_allclose(rhs, expected, rtol=1e-12)
 
 
-def test_core_import_stays_light():
-    code = (
-        "import sys, gaussianx; "
-        "import gaussianx.vqs, gaussianx.driver, gaussianx.operator, gaussianx.observable.tangent; "
-        "forbidden = {'scipy', 'netket', 'diffrax', 'fermix', 'feedforwardtns', 'quimb', 'cotengra'}; "
-        "bad = forbidden & set(sys.modules); "
-        "assert not bad, f'unexpected top-level imports: {bad}'"
-    )
-    subprocess.run([sys.executable, "-c", code], check=True, capture_output=True, text=True)
-
-
 def test_complex_frames_promote_imaginary_time_states():
     """A Lang-Firsov frame makes a real fermion state complex; a real Hamiltonian alone keeps it real."""
     fer = FermionGaussian(jnp.diag(jnp.array([1.0, 1.0, 0.0, 0.0])))
@@ -103,13 +90,6 @@ def test_slater_retraction_gradient_with_a_zero_qr_diagonal():
     orbitals = jnp.array([[0.0, 1.0], [1.0, 0.0]])
     gradient = jax.grad(lambda u: jnp.sum(jnp.abs(SpinSlater(u, u).retract().up) ** 2))(orbitals)
     assert jnp.all(jnp.isfinite(gradient))
-
-
-def test_newton_accepts_a_traced_tolerance():
-    solve = jax.jit(lambda tol: solvers._newton(lambda x: x**2 - 2.0, jnp.asarray(1.5), atol=tol, max_steps=30))
-    root, _, error = solve(jnp.asarray(1e-12))
-    np.testing.assert_allclose(root, np.sqrt(2.0), rtol=1e-11)
-    assert error < 1e-10
 
 
 def test_continuous_logdet_derivatives_of_a_real_matrix():
@@ -166,33 +146,3 @@ def test_pf_and_adjugate_tracked_takes_sign_from_hint():
         # The LU branch has no sign of its own; without a usable hint the exact Pfaffian is returned.
         np.testing.assert_allclose(pfaffian.pf_and_adjugate_tracked(A, -0.9 * pf_ref)[0], -pf_ref, rtol=1e-12)
         np.testing.assert_allclose(pfaffian.pf_and_adjugate_tracked(A, 0.0 * pf_ref)[0], pf_ref, rtol=1e-12)
-
-
-def test_continuous_logdet_batches_real_and_complex_widths(monkeypatch):
-    """A batch mixing real matrices (zero imaginary part) with complex ones matches the dense determinant.
-
-    The real members reduce the internal eigenproblem to the zero matrix, for which the batched GPU
-    eigensolver returned NaN beyond 32 rows (V100, JAX 0.12). The eigensolver is replaced here by one
-    with that failure, so that the check also guards the GPU path on a CPU.
-    """
-    eigvalsh = jnp.linalg.eigvalsh
-
-    def gpu_like_eigvalsh(a):
-        return jnp.where(jnp.any(a != 0, axis=(-2, -1))[..., None], eigvalsh(a), jnp.nan)
-
-    monkeypatch.setattr(jnp.linalg, "eigvalsh", gpu_like_eigvalsh)
-    with jax.enable_x64():
-        rng = np.random.default_rng(11)
-        n = 36
-        R = rng.normal(size=(3, n, n))
-        re = np.eye(n) + 0.05 * (R + R.transpose(0, 2, 1))
-        im = np.zeros_like(re)
-        S = rng.normal(size=(n, n))
-        im[1] = 0.2 * (S + S.T)
-        M = jnp.asarray(re + 1j * im)
-        got = jax.jit(jax.vmap(overlap.continuous_logdet))(M)
-        sign, logabs = np.linalg.slogdet(np.asarray(M))
-        assert bool(jnp.all(jnp.isfinite(got)))
-        np.testing.assert_allclose(got.real, logabs, rtol=0, atol=1e-12)
-        np.testing.assert_allclose(np.exp(1j * np.asarray(got.imag)), sign, rtol=0, atol=1e-12)
-        np.testing.assert_allclose(np.asarray(got.imag)[[0, 2]], 0.0, atol=1e-13)

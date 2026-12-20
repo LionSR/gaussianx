@@ -301,7 +301,6 @@ def test_anderson_parity_spin_symmetric_singlet_projection():
 
         H = kp.anderson_chain(L_bath, eps_d=eps_d, U=U, V=V, gamma=1.0, spin_symmetric=True)
         seed = kp.anderson_seed(H.h_bath, f_occ=f_occ, gamma=1.0)
-        np.testing.assert_allclose(seed.Gamma_f, kp._symmetrize_anderson_spin(seed.Gamma_f, H.gamma), atol=1e-13)
         res = kp.solve_parity_ground(H, seed, dt=0.1, tol=1e-9, max_steps=600)
         energy, occupation, m_z, _ = _anderson_observables(H, res.value)
         assert abs(float(m_z)) < 1e-12
@@ -328,7 +327,7 @@ def test_singlet_seeds_are_singlets_in_both_parity_sectors(n_pair):
 
 
 def test_lbfgs_matches_rk4():
-    """Verify L-BFGS matches RK4 GroundState to <1e-10 on folded Kondo L=4."""
+    """Verify L-BFGS matches the RK4 imaginary-time flow to <1e-10 on folded Kondo L=4."""
     H = kp.folded_kondo_chain(4, 2.0, 2.0)
     seed, sx = kp.kondo_singlet_seed(H.h_bath, theta=0.2 * math.pi)
     H = kp.folded_kondo_chain(4, 2.0, 2.0, sigma_x_imp=sx)

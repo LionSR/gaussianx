@@ -237,8 +237,8 @@ def test_u1_string_seed_and_solvers():
     # Solve U(1) ground state and evolve dynamical string — check energy conservation & purity!
     H_u1 = Schwinger1D(N, jnp.asarray(1.0), jnp.asarray(0.5), jnp.asarray(1.0), kernel="obc")
     gs = lgt.solve_u1_ground(H_u1, tol=1e-10)
-    assert gs.residual <= 1e-10 and gs.purity_error < 1e-13
-    st0 = lgt.u1_string_seed(gs.state, 1, 4)
+    assert gs.residual <= 1e-10 and gs.aux["purity_error"] < 1e-13
+    st0 = lgt.u1_string_seed(gs.value, 1, 4)
     _, obs = lgt.evolve_lgt(
         H_u1, st0, dt=0.02, n_steps=50,
         observe=lambda s, h, _: (h.energy(s), h.electric_flux(s)),

@@ -282,12 +282,12 @@ def test_optimized_gfpeps_of_a_chern_insulator():
         )
         ex = gfpeps.qwz_exact_observables(10, e_S=1.0, T=0.0)
         E_ex = float(ex["energy_per_site"])
-        assert res_ci.energy_per_site < E_init - 0.05
-        assert res_ci.energy_per_site >= E_ex - 1e-12
-        rel_err = (res_ci.energy_per_site - E_ex) / abs(E_ex)
+        assert res_ci.aux["energy_per_site"] < E_init - 0.05
+        assert res_ci.aux["energy_per_site"] >= E_ex - 1e-12
+        rel_err = (res_ci.aux["energy_per_site"] - E_ex) / abs(E_ex)
         assert rel_err < 0.043
-        assert float(res_ci.state.purity_error()) < 1e-12
-        assert abs(float(res_ci.state.chern_number(20, particle_conserving=True)) - (-1.0)) < 1e-6
+        assert float(res_ci.value.purity_error()) < 1e-12
+        assert abs(float(res_ci.value.chern_number(20, particle_conserving=True)) - (-1.0)) < 1e-6
 
 
 def test_optimized_gfpeps_of_a_chiral_superconductor():
@@ -308,5 +308,5 @@ def test_optimized_gfpeps_of_a_chiral_superconductor():
             chart="cayley",
             max_steps=80,
         )
-        assert res_sc.energy_per_site < E_sc_init
-        assert float(res_sc.state.purity_error()) < 1e-12
+        assert res_sc.aux["energy_per_site"] < E_sc_init
+        assert float(res_sc.value.purity_error()) < 1e-12

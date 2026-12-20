@@ -50,7 +50,9 @@ from jax.scipy.linalg import solve_triangular
 import numpy as np
 
 from .. import fock, lattice, minimizers, solvers
+from copy import replace
 from ..geometry.krylov import eigsh
+from ..results import SolveResult
 
 
 @jax.tree_util.register_dataclass
@@ -86,7 +88,7 @@ class BosonImpurityModel:
 
     @classmethod
     def folded_chain(cls, Delta, Omega, half_width: int, *, J=1.0) -> BosonImpurityModel:
-        r"""Open chain of $2M + 1$ sites with the impurity at the centre, folded to $M + 1$ even modes.
+        r"""Open chain of $2M + 1$ sites with the impurity at the center, folded to $M + 1$ even modes.
 
         The odd modes $(a_r - a_{-r})/\sqrt{2}$ decouple from the impurity and are empty in
         every bound state, so the even modes $c_0 = a_0$, $c_r = (a_r + a_{-r})/\sqrt{2}$
@@ -235,43 +237,6 @@ def frohlich_bound_state_energy(model: BosonImpurityModel, N) -> Array:
 # ---------------------------------------------------------------------------
 
 
-class VariationalBoundState(NamedTuple):
-    r"""Optimized ansatz $|B_N\rangle$.
-
-    Attributes
-    ----------
-    energy : Array
-        $E_N = (N - 1) h_{AA} + \lambda_0$ (Eq. C1), an upper bound on the exact energy.
-    amplitudes : Array
-        $(\alpha, \beta, \gamma)$ with $\alpha \ge 0$ and unit norm.
-    poles : Array
-        $(e_1, e_2)$, both negative.
-    mode_coefficients : Array
-        `C[mu, M]` expands $\varphi_M = \sum_\mu C_{\mu M} \phi_\mu$, $M \in (A, B)$, in
-        $\phi_\mu = (e_\mu - h)^{-1}\eta / G(e_\mu)$, which is $x_\mu^{|j|}$ on the chain.
-    xi_g, xi_e : Array
-        Localization lengths of the bath in the $|g\rangle$ and $|e\rangle$ components
-        (Eq. 15); $\xi_e$ is zero for $N = 1$.
-    correlation_eigenvalues : Array
-        Eigenvalues, descending, of $\langle a_j^\dagger a_m \rangle$ over the bath and the
-        hard-core impurity (Eq. 16). Their sum is $N$; the ansatz has at most three.
-    gradient : Array
-        Largest energy-gradient component at the returned parameters.
-    converged : Array
-        Whether the selected L-BFGS run reached `gtol`.
-    """
-
-    energy: Array
-    amplitudes: Array
-    poles: Array
-    mode_coefficients: Array
-    xi_g: Array
-    xi_e: Array
-    correlation_eigenvalues: Array
-    gradient: Array
-    converged: Array
-
-
 def _pole_basis(model: BosonImpurityModel, bath, e):
     r"""Overlap, bath-energy and $r^2$ matrices of $\phi_\mu = (e_\mu - h)^{-1}\eta / G(e_\mu)$.
 
@@ -342,13 +307,32 @@ def variational_bound_state(
     n_starts: int = 4,
     gtol: float = 1e-13,
     max_steps: int = 300,
-) -> VariationalBoundState:
+) -> SolveResult:
     r"""Minimize the ansatz energy over $(e_1, e_2)$ and the mode mixing angle.
 
     `gaussianx.minimizers.lbfgs_screened` evaluates the energy on a fixed grid of 2772
     parameter points and runs L-BFGS from the `n_starts` lowest of them. Passing `starts`
     (shape `(n, 3)`, rows $(\ln|e_1|, \ln|e_2|, \theta)$) replaces the grid and runs from
     every row. Pure, so `jax.vmap` over the leaves of `model` gives a parameter sweep.
+
+    Returns
+    -------
+    SolveResult
+        The selected L-BFGS run: parameters $(\ln|e_1|, \ln|e_2|, \theta)$ in `value`,
+        $E_N = (N - 1) h_{AA} + \lambda_0$ (Eq. C1), an upper bound on the exact energy, in
+        `objective`, and the largest energy-gradient component in `residual`. `aux` holds,
+        besides the evaluation count of `lbfgs_screened`:
+
+        - `"amplitudes"`: $(\alpha, \beta, \gamma)$ with $\alpha \ge 0$ and unit norm.
+        - `"poles"`: $(e_1, e_2)$, both negative.
+        - `"mode_coefficients"`: `C[mu, M]` expands $\varphi_M = \sum_\mu C_{\mu M} \phi_\mu$,
+          $M \in (A, B)$, in $\phi_\mu = (e_\mu - h)^{-1}\eta / G(e_\mu)$, which is
+          $x_\mu^{|j|}$ on the chain.
+        - `"xi_g"`, `"xi_e"`: localization lengths of the bath in the $|g\rangle$ and
+          $|e\rangle$ components (Eq. 15); $\xi_e$ is zero for $N = 1$.
+        - `"correlation_eigenvalues"`: eigenvalues, descending, of
+          $\langle a_j^\dagger a_m \rangle$ over the bath and the hard-core impurity (Eq. 16).
+          Their sum is $N$; the ansatz has at most three.
     """
     bath = _bath(model)
     scale = model.J if bath is None else 0.25 * bath[0][-1]
@@ -377,16 +361,18 @@ def variational_bound_state(
     correlation = correlation.at[1, 1].add((N - 1.0) * alpha**2).at[0, 0].set(alpha**2)
     cross = alpha * jnp.stack([root_N * beta, gamma])
     correlation = correlation.at[0, 1:].set(cross).at[1:, 0].set(cross)
-    return VariationalBoundState(
-        energy=value,
-        amplitudes=jnp.stack([alpha, beta, gamma]),
-        poles=-jnp.exp(params[:2]),
-        mode_coefficients=C,
-        xi_g=jnp.sqrt(jnp.sum(n_g * X) / jnp.trace(n_g)),
-        xi_e=jnp.sqrt(jnp.where(N > 1, X[0, 0], 0.0)),
-        correlation_eigenvalues=jnp.linalg.eigvalsh(correlation)[::-1],
-        gradient=run.residual,
-        converged=run.converged,
+    return replace(
+        run,
+        objective=value,
+        aux={
+            **run.aux,
+            "amplitudes": jnp.stack([alpha, beta, gamma]),
+            "poles": -jnp.exp(params[:2]),
+            "mode_coefficients": C,
+            "xi_g": jnp.sqrt(jnp.sum(n_g * X) / jnp.trace(n_g)),
+            "xi_e": jnp.sqrt(jnp.where(N > 1, X[0, 0], 0.0)),
+            "correlation_eigenvalues": jnp.linalg.eigvalsh(correlation)[::-1],
+        },
     )
 
 
@@ -569,7 +555,6 @@ __all__ = [
     "BosonImpurityModel",
     "ExactBoundState",
     "SingleExcitationBoundState",
-    "VariationalBoundState",
     "chain_decay_factor",
     "exact_fock_bound_state",
     "exact_three_excitation_energy",

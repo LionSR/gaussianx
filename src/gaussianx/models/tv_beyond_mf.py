@@ -40,10 +40,10 @@ from jax import Array
 import numpy as np
 
 from .. import dynamics, solvers
-from .._compat import replace
+from copy import replace
 from ..driver.mcmc import metropolis_scan
 from ..gaussian import fermions, transition
-from ..gaussian.fermion_overlap import slater_overlap
+from ..gaussian.fermion_overlap import slater_gram
 from ..geometry.manifolds import GrassmannManifold, polar_retract, project_grassmann
 from ..lattice import PeriodicLattice, dispersion_cubic
 from ..minimizers import ManifoldProblem, SolveResult, minimize
@@ -331,7 +331,8 @@ def tdvp_imag_time_1rdm(
 
     Returns final 1-RDM `P(tau_final)` and exact TDVP log-squared-norm
     $\ln\|\Psi_G(\tau_{\mathrm{final}})\|^2 = -2 \int_0^{\tau_{\mathrm{final}}} E(P(\tau))\,\mathrm{d}\tau$
-    integrated via RK4.
+    integrated via RK4. This is a fixed-time evolution: the log-norm depends on
+    `tau_final`, so no residual stops it early.
     """
     dt = tau_final / float(int(n_steps))
 
@@ -344,16 +345,18 @@ def tdvp_imag_time_1rdm(
         dP = 0.5 * (dP + dP.conj().T)
         return dP, -2.0 * E
 
-    def _step(carry: tuple[Array, Array], _: None):
+    def _step(carry: tuple[Array, Array], _) -> tuple[Array, Array]:
         P_new, log_w_new = dynamics.rk4_step(_deriv, carry, dt)
         P_new = 0.5 * (P_new + P_new.conj().T)
         # McWeeny purification P <- 3 P^2 - 2 P^3 keeps P^2 = P to machine precision
         P2 = P_new @ P_new
         P_new = 3.0 * P2 - 2.0 * (P2 @ P_new)
-        return (P_new, log_w_new), None
+        return P_new, log_w_new
 
-    (P_fin, log_w_fin), _ = jax.lax.scan(_step, (P0, jnp.asarray(0.0, dtype=jnp.float64)), None, length=n_steps)
-    return P_fin, log_w_fin
+    start = (P0, jnp.asarray(0.0, dtype=jnp.float64))
+    n_steps = int(n_steps)
+    xs = dynamics.strided(n_steps, max(n_steps, 1))[0]
+    return dynamics.record_steps(_step, start, xs, lambda _: None)[0]
 
 
 def orbitals_from_1rdm(P: Array, n_occ: int) -> Array:
@@ -436,16 +439,6 @@ def select_krylov_orbitals(
     return jnp.asarray(U_np[idx], dtype=jnp.complex128), idx
 
 
-@jax.jit
-def _slater_gram_matrix_jit(U_stack: Array) -> Array:
-    r"""Compute exact Slater overlap Gram matrix $S_{ab} = \det(U_a^\dagger U_b)$ in blocks of rows.
-
-    Blocks of 16 rows bound the intermediate overlap matrices to $16 K N_e^2$ entries, so trajectories of
-    thousands of snapshots fit in memory.
-    """
-    return jax.lax.map(lambda U_a: slater_overlap(U_a, U_stack), U_stack, batch_size=16)
-
-
 def krylov_subspace_dimension(
     U_traj: Array,
     snap_indices: list[int] | np.ndarray,
@@ -455,7 +448,7 @@ def krylov_subspace_dimension(
     r"""Compute exact linear-independence rank $\dim V_\Psi(t_{\max})$ at each prefix snapshot index."""
     snaps = [min(int(k), int(U_traj.shape[0]) - 1) for k in snap_indices]
     k_max = max(snaps)
-    S_full = np.asarray(_slater_gram_matrix_jit(jnp.asarray(U_traj[: k_max + 1], dtype=jnp.complex128)))
+    S_full = np.asarray(slater_gram(jnp.asarray(U_traj[: k_max + 1], dtype=jnp.complex128), batch_size=16))
     S_full = 0.5 * (S_full + S_full.conj().T)
     dims = np.zeros(len(snaps), dtype=np.int32)
     for i, k in enumerate(snaps):

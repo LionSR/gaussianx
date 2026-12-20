@@ -9,7 +9,7 @@ import pytest
 from numpy.testing import assert_allclose
 
 import gaussianx as ng
-from gaussianx import driver, dynamics, minimizers, operator, vqs
+from gaussianx import dynamics, minimizers, operator, vqs
 from gaussianx.gaussian import bosons, canonical
 from gaussianx.geometry.manifolds import (
     EuclideanManifold,
@@ -185,7 +185,7 @@ def test_ket_manifold_steps_preserve_frames_and_norms():
 
 
 def test_spin_slater_manifold_protocol_and_hubbard_ground_state():
-    """SpinSlater Manifold protocol preserves orthonormal frames and converges on Hubbard with L-BFGS/GroundState."""
+    """SpinSlater Manifold protocol preserves orthonormal frames and converges on Hubbard with L-BFGS."""
     with jax.enable_x64():
         rng = np.random.default_rng(101)
         N = 4
@@ -232,7 +232,7 @@ def test_spin_slater_manifold_protocol_and_hubbard_ground_state():
         assert empty_p.up.shape == (N, 0)
         assert_allclose(empty_p.down.T @ empty_p.down, jnp.eye(2), atol=1e-13)
 
-        # Convergence on a 4-site Hubbard model, directly and through driver.GroundState.
+        # Convergence on a 4-site Hubbard model.
         H_hub = operator.Hubbard(h_real, 2.5)
         _, U_r = jnp.linalg.eigh(h_real)
         sl0 = vqs.SpinSlater(down=U_r[:, :2], up=U_r[:, :2]).perturb(
@@ -241,16 +241,13 @@ def test_spin_slater_manifold_protocol_and_hubbard_ground_state():
         E_init = float(sl0.expect(H_hub))
 
         solver = minimizers.LBFGS(gtol=1e-9, max_steps=400)
-        res = minimizers.minimize(H_hub, sl0, solver=solver)
-        gs = driver.GroundState(H_hub, sl0, solver=solver).solve(tol=1e-9, max_steps=400).checked()
+        res = minimizers.minimize(H_hub, sl0, solver=solver).checked()
 
-        assert res.converged
         assert float(res.objective) < E_init - 0.1
-        assert_allclose(gs.value.expect(H_hub), res.objective, atol=1e-10)
-        for state in (res.value, gs.value):
-            assert_allclose(state.down.T @ state.down, jnp.eye(2), atol=1e-12)
-            assert_allclose(state.up.T @ state.up, jnp.eye(2), atol=1e-12)
-        assert float(H_hub.variance_components(gs.value).singles) < 1e-14
+        assert_allclose(res.value.expect(H_hub), res.objective, atol=1e-10)
+        assert_allclose(res.value.down.T @ res.value.down, jnp.eye(2), atol=1e-12)
+        assert_allclose(res.value.up.T @ res.value.up, jnp.eye(2), atol=1e-12)
+        assert float(H_hub.variance_components(res.value).singles) < 1e-14
 
 
 def test_canonical_spin_slater_manifold_protocol():

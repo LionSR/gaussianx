@@ -224,15 +224,15 @@ def run_pulse(
     def biased(H_b, t):
         return H_b.with_bias(0.0, ah.thz_voltage_pulse(t, V0=V0, t_c=5.0, alpha=1.0, omega_d=1.0))
 
-    def rhs_t(s, t, H_b):
-        return s.real_time_rhs(biased(H_b, t))
-
-    def obs_t(s, t, H_b, _):
-        o = biased(H_b, t).observables(s)
+    def obs_t(s, t, H_t, _):
+        o = H_t.observables(s)
         return jnp.array([o.n_d, o.x, o.p, o.I_L, o.I_R, o.N_tot, o.N_L, o.energy])
 
     chunk = jax.jit(
-        lambda s, H_b, t0, k: driver.sample_path_t(rhs_t, s, H_b, dt, k, obs_t, stride=stride, t0=t0), static_argnums=3
+        lambda s, H_b, t0, k: driver.RealTime(lambda t: biased(H_b, t), s, dt=dt, t0=t0).trajectory(
+            k, obs_t, stride=stride
+        ),
+        static_argnums=3,
     )
     samples, done, name = jnp.zeros((t_grid.size, len(PULSE_COLUMNS))), 0, "pulse.eqx"
     if run.state_path(name).is_file():

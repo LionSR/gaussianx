@@ -221,7 +221,7 @@ def figure(results: Path, table: pd.DataFrame):
             ylabel="$S(q)/4$",
             title=rf"S5({panel})   ·   $F_z={F_z}$, $\xi={xi}$",
         )
-    plotting.savepdf(fig, HERE / "ground.pdf")
+    plotting.savefig(fig, HERE / "ground.pdf")
 
 
 def main(results: Path):

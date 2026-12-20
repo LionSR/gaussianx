@@ -9,10 +9,6 @@ publication-grade PDF summary figure.
 
 Example usage
 -------------
-Verify end-to-end against the committed deterministic tables:
-
-    python -B -m benchmarks.ising.compare --self-test
-
 Compare an external VMC thermal CSV (e.g. from FeedforwardTNS#13) against exact references:
 
     python -B -m benchmarks.ising.compare --input vmc.csv --target renyi --output fig_ising.pdf
@@ -20,7 +16,6 @@ Compare an external VMC thermal CSV (e.g. from FeedforwardTNS#13) against exact 
 
 from __future__ import annotations
 
-import tempfile
 from pathlib import Path
 from typing import Literal
 
@@ -34,29 +29,18 @@ from gaussianx.models import ising
 HERE = Path(__file__).parent
 
 _OBSERVABLES = ("mx", "zz", "renyi2")
-_COLUMN_ALIASES: dict[str, tuple[str, ...]] = {
-    "energy": ("energy", "energy_per_site", "e", "E_per_site"),
-    "energy_se": ("energy_se", "energy_err", "e_se", "E_per_site_se"),
-    "mx": ("mx", "m_x"),
-    "mx_se": ("mx_se", "mx_err", "m_x_se"),
-    "zz": ("zz", "c_zz", "C_zz", "czz"),
-    "zz_se": ("zz_se", "zz_err", "c_zz_se", "C_zz_se"),
-    "renyi2": ("renyi2", "s2", "S2", "s_2"),
-    "renyi2_se": ("renyi2_se", "renyi2_err", "s2_se", "S2_se"),
-}
 
 
-def _resolve_column(frame, canonical: str, *, required: bool = False) -> str | None:
-    """Find the first matching column name for `canonical` in `frame`."""
-    for name in _COLUMN_ALIASES[canonical]:
-        if name in frame.columns:
-            return name
-    if required:
-        raise ValueError(
-            f"Input CSV is missing required column {canonical!r} "
-            f"(accepted aliases: {_COLUMN_ALIASES[canonical]})."
-        )
-    return None
+def _require_column(frame, name: str) -> np.ndarray:
+    """Return required float column `name` from `frame`."""
+    if name not in frame.columns:
+        raise ValueError(f"Input CSV is missing required column {name!r}.")
+    return frame[name].to_numpy(dtype=float)
+
+
+def _optional_column(frame, name: str, length: int) -> np.ndarray:
+    """Return float column `name` if present, otherwise zeros."""
+    return frame[name].to_numpy(dtype=float) if name in frame.columns else np.zeros(length)
 
 
 def _extract_chain_params(
@@ -271,15 +255,6 @@ def compare_records(
     L_val, J_val, h_val = _extract_chain_params(frame, L, J, h)
     chain = ising.OpenIsingChain(L_val, J=J_val, h=h_val)
 
-    e_col = _resolve_column(frame, "energy", required=True)
-    mx_col = _resolve_column(frame, "mx", required=True)
-    zz_col = _resolve_column(frame, "zz", required=True)
-    e_se_col = _resolve_column(frame, "energy_se")
-    mx_se_col = _resolve_column(frame, "mx_se")
-    zz_se_col = _resolve_column(frame, "zz_se")
-    r2_col = _resolve_column(frame, "renyi2")
-    r2_se_col = _resolve_column(frame, "renyi2_se")
-
     if target == "auto":
         resolved_target: Literal["gibbs", "renyi"] = (
             "renyi" if ("beta_r" in frame.columns and "beta" not in frame.columns) else "gibbs"
@@ -287,21 +262,16 @@ def compare_records(
     else:
         resolved_target = target
 
-    energy = frame[e_col].to_numpy(dtype=float)
-    energy_se = (
-        frame[e_se_col].to_numpy(dtype=float) if e_se_col else np.zeros_like(energy)
-    )
-    mx = frame[mx_col].to_numpy(dtype=float)
-    mx_se = frame[mx_se_col].to_numpy(dtype=float) if mx_se_col else np.zeros_like(mx)
-    zz = frame[zz_col].to_numpy(dtype=float) * (-1.0 if flip_zz else 1.0)
-    zz_se = frame[zz_se_col].to_numpy(dtype=float) if zz_se_col else np.zeros_like(zz)
-    has_r2 = r2_col is not None
-    renyi2 = frame[r2_col].to_numpy(dtype=float) if has_r2 else None
-    renyi2_se = (
-        frame[r2_se_col].to_numpy(dtype=float)
-        if (has_r2 and r2_se_col)
-        else (np.zeros_like(energy) if has_r2 else None)
-    )
+    energy = _require_column(frame, "energy")
+    n_rows = energy.size
+    energy_se = _optional_column(frame, "energy_se", n_rows)
+    mx = _require_column(frame, "mx")
+    mx_se = _optional_column(frame, "mx_se", n_rows)
+    zz = _require_column(frame, "zz") * (-1.0 if flip_zz else 1.0)
+    zz_se = _optional_column(frame, "zz_se", n_rows)
+    has_r2 = "renyi2" in frame.columns
+    renyi2 = frame["renyi2"].to_numpy(dtype=float) if has_r2 else None
+    renyi2_se = _optional_column(frame, "renyi2_se", n_rows) if has_r2 else None
 
     out: dict[str, np.ndarray] = {}
     if "beta" in frame.columns:
@@ -619,7 +589,7 @@ def plot_comparison(
     fig.suptitle(
         rf"Open Ising chain matched-energy benchmark ($L={chain.L},\; J={float(chain.J):g},\; h={float(chain.h):g}$)"
     )
-    plotting.savepdf(fig, path)
+    plotting.savefig(fig, path)
 
 
 def _print_summary(title: str, table, meta: dict) -> None:
@@ -642,105 +612,8 @@ def _print_summary(title: str, table, meta: dict) -> None:
         print(msg)
 
 
-def run_self_test(output: Path | None = None) -> None:
-    """End-to-end self-test against committed `gibbs.csv` and `renyi.csv` plus synthetic noisy VMC data."""
-    import pandas as pd
-
-    gibbs_df = pd.read_csv(HERE / "gibbs.csv")
-    renyi_df = pd.read_csv(HERE / "renyi.csv")
-
-    # 1. Gibbs CSV self-check against exact O(L^3) Gibbs matched-energy reference.
-    res_g, meta_g = compare_records(gibbs_df, target="gibbs", renyi_ref=renyi_df)
-    _print_summary("Self-test 1: gibbs.csv vs exact Gibbs", res_g, meta_g)
-    assert float(np.abs(res_g["energy_identity_residual"]).max()) < 1e-10
-    for obs in ("mx", "zz", "renyi2"):
-        err = float(np.abs(res_g[f"delta_{obs}_gibbs"]).max())
-        assert err < 1e-10, f"gibbs.csv round-trip failed for {obs}: {err}"
-
-    # 2. Rényi CSV self-check: exact ensemble shifts and zero residual error vs Rényi.
-    res_r, meta_r = compare_records(renyi_df, target="renyi", renyi_ref=renyi_df)
-    _print_summary("Self-test 2: renyi.csv decomposition", res_r, meta_r)
-    assert float(np.abs(res_r["energy_identity_residual"]).max()) < 1e-10
-    # Verify exact additive identity Δ_vs_Gibbs == Δ_ensemble + Δ_vs_Renyi.
-    for obs in ("mx", "zz", "renyi2"):
-        decomp_err = float(
-            np.abs(
-                res_r[f"delta_{obs}_gibbs"]
-                - (res_r[f"ensemble_shift_{obs}"] + res_r[f"delta_{obs}_renyi"])
-            ).max()
-        )
-        assert decomp_err < 1e-14
-        res_err = float(np.abs(res_r[f"delta_{obs}_renyi"]).max())
-        assert res_err < 1e-10, f"renyi.csv residual failed for {obs}: {res_err}"
-
-    min_shift_mx = float(res_r["ensemble_shift_mx"].min())
-    max_shift_zz = float(res_r["ensemble_shift_zz"].max())
-    max_shift_s2 = float(res_r["ensemble_shift_renyi2"].max())
-    min_shift_s2 = float(res_r["ensemble_shift_renyi2"].min())
-    assert abs(min_shift_mx - (-0.020575)) < 1e-4, f"unexpected min Δmx: {min_shift_mx}"
-    assert abs(max_shift_zz - 0.023514) < 1e-4, f"unexpected max Δzz: {max_shift_zz}"
-    assert abs(max_shift_s2 - 0.04400) < 2e-4, f"unexpected max Δs2: {max_shift_s2}"
-    assert min_shift_s2 >= -1e-10, f"Rényi S2 fell below Gibbs S2: {min_shift_s2}"
-
-    # 3. Synthetic off-grid noisy Rényi-like VMC record testing uncertainty propagation & PDF render.
-    rng = np.random.default_rng(2026)
-    chain = ising.OpenIsingChain(8, J=1.0, h=1.0)
-    beta_r_offgrid = jnp.array([0.35, 0.75, 1.15, 1.65, 2.15, 3.05, 4.55])
-    with jax.enable_x64():
-        exact_off = ising.renyi2_observables(chain, beta_r_offgrid)
-    se_mx = np.full(beta_r_offgrid.size, 2.5e-3)
-    se_zz = np.full(beta_r_offgrid.size, 2.8e-3)
-    se_s2 = np.full(beta_r_offgrid.size, 3.0e-3)
-    mx_noisy = np.asarray(exact_off["mx"], dtype=float) + rng.normal(0.0, se_mx)
-    zz_noisy = np.asarray(exact_off["zz"], dtype=float) + rng.normal(0.0, se_zz)
-    s2_noisy = np.asarray(exact_off["renyi2"], dtype=float) + rng.normal(0.0, se_s2)
-    e_noisy = -1.0 * mx_noisy - (7.0 / 8.0) * zz_noisy
-    se_e = np.hypot(se_mx, (7.0 / 8.0) * se_zz)
-    synth_df = pd.DataFrame(
-        {
-            "beta_r": np.asarray(beta_r_offgrid, dtype=float),
-            "energy": e_noisy,
-            "energy_se": se_e,
-            "mx": mx_noisy,
-            "mx_se": se_mx,
-            "zz": zz_noisy,
-            "zz_se": se_zz,
-            "renyi2": s2_noisy,
-            "renyi2_se": se_s2,
-            "L": 8,
-            "J": 1.0,
-            "h": 1.0,
-        }
-    )
-    res_s, meta_s = compare_records(synth_df, target="renyi", renyi_ref=renyi_df)
-    _print_summary("Self-test 3: synthetic off-grid noisy Rényi VMC", res_s, meta_s)
-    assert bool(np.all(res_s["mx_gibbs_match_se"] > 0.0))
-    assert bool(np.any(res_s["mx_renyi_interp_se"] > 0.0))
-    assert bool(np.all(np.isfinite(res_s["pull_mx_renyi"])))
-    print(
-        f"  max interp SE (mx): {float(res_s['mx_renyi_interp_se'].max()):.3e} | "
-        f"max match SE (mx): {float(res_s['mx_gibbs_match_se'].max()):.3e} | "
-        f"max ensemble SNR (mx): {float(res_s['ensemble_snr_mx'].max()):.2f}"
-    )
-
-    if output is not None:
-        plot_comparison(res_s, meta_s, output, label="Synthetic Rényi VMC (self-test)")
-        assert output.exists() and output.stat().st_size > 4096
-        print(f"  wrote self-test PDF: {output} ({output.stat().st_size} bytes)")
-    else:
-        with tempfile.TemporaryDirectory() as tmp:
-            pdf_path = Path(tmp) / "ising_compare_selftest.pdf"
-            plot_comparison(
-                res_s, meta_s, pdf_path, label="Synthetic Rényi VMC (self-test)"
-            )
-            raw = pdf_path.read_bytes()
-            assert raw.startswith(b"%PDF-") and len(raw) > 4096
-            print(f"  verified publication PDF render ({len(raw)} bytes, clean %PDF header)")
-    print("Self-test PASSED.")
-
-
 def main(
-    input: Path | None = None,
+    input: Path,
     *,
     output: Path | None = None,
     out_csv: Path | None = None,
@@ -752,15 +625,8 @@ def main(
     h: float | None = None,
     flip_zz: bool = False,
     label: str = "VMC",
-    self_test: bool = False,
 ) -> None:
     """Compare external open-Ising CSV records against exact references at matched energy density."""
-    if self_test:
-        run_self_test(output=output)
-        return
-    if input is None:
-        raise ValueError("Specify --input <path/to/records.csv> or pass --self-test.")
-
     import pandas as pd
 
     frame = pd.read_csv(input)

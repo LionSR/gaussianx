@@ -146,7 +146,7 @@ def figure(rows, path):
         ax.set_xlabel("$t\\,t_0$")
     for ax in axes[:, 0]:
         ax.set_ylabel("site")
-    plotting.savepdf(fig, path)
+    plotting.savefig(fig, path)
 
 
 def main(source: Path, maps: Path, write: bool = False):

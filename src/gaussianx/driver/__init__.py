@@ -1,23 +1,5 @@
-"""Projected dynamics, ground-state search and free-energy relaxation."""
+"""Projected dynamics in real and imaginary time and free-energy descent."""
 
-from .evolution import (
-    FreeEnergy,
-    GroundState,
-    ImaginaryTime,
-    RealTime,
-    evolve,
-    relax_stationary,
-    sample_path,
-    sample_path_t,
-)
+from .evolution import FreeEnergy, ImaginaryTime, RealTime
 
-__all__ = [
-    "FreeEnergy",
-    "GroundState",
-    "ImaginaryTime",
-    "RealTime",
-    "evolve",
-    "relax_stationary",
-    "sample_path",
-    "sample_path_t",
-]
+__all__ = ["FreeEnergy", "ImaginaryTime", "RealTime"]

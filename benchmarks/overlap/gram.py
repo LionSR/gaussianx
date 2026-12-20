@@ -263,7 +263,7 @@ def figure(curves, n, duration, path):
         "     dotted: printed Fig. 5 features",
         fontsize=9,
     )
-    plotting.savepdf(fig, path)
+    plotting.savefig(fig, path)
 
 
 def main(

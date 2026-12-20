@@ -100,7 +100,7 @@ def _plot_cloud_figure(
         cb.locator = plt.MaxNLocator(nbins=5)
         cb.update_ticks()
 
-    plotting.savepdf(fig, out_path)
+    plotting.savefig(fig, out_path)
     plt.close(fig)
 
 
@@ -173,7 +173,7 @@ def main() -> None:
         axes[1, 1].set_xlim(0.0, 8.0)
         axes[1, 1].set_ylim(0.0, 1.0)
 
-        plotting.savepdf(fig1, ROOT / "fig1_holstein.pdf")
+        plotting.savefig(fig1, ROOT / "fig1_holstein.pdf")
         plt.close(fig1)
 
         # --- Fig. 3: 1x2 SSH polaron dispersion and residue ---
@@ -206,7 +206,7 @@ def main() -> None:
         axes3[1].set_ylim(0.0, 1.0)
         axes3[1].legend(loc="upper right")
 
-        plotting.savepdf(fig3, ROOT / "fig3_ssh.pdf")
+        plotting.savefig(fig3, ROOT / "fig3_ssh.pdf")
         plt.close(fig3)
 
         # --- Fig. 2: 2x2 Holstein polaron phonon cloud (g = 1; k = 0 and k = pi/2) ---

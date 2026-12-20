@@ -32,7 +32,7 @@ import jax.numpy as jnp
 from jax import Array, lax
 from jax.scipy.linalg import expm
 
-from ..gaussian import canonical, fock_slater, pfaffian
+from ..gaussian import canonical, fermion_overlap, fock_slater, pfaffian
 from .base import Unitary
 
 
@@ -46,34 +46,6 @@ class JointFockSample(NamedTuple):
     a_dn_idx: Array | None
     a_up_idx: Array | None
     log_prob: Array
-
-
-class FastPathCertificate(NamedTuple):
-    r"""Explicit structural assumptions justifying pre-layer and Fock fast paths.
-
-    Documents disjoint control/target supports, generator ranks, exact symmetry
-    invariants, and explicitly flags `post_layer_is_single_determinant = False`
-    so downstream evaluators never assume post-layer Wick factorization.
-    """
-
-    control_sites: tuple[int, ...]
-    target_sites: tuple[int, ...]
-    spectator_sites: tuple[int, ...]
-    disjoint_supports: bool
-    control_mode: str
-    n_sites: int
-    n_control: int
-    n_target: int
-    generator_rank: int
-    control_coupling_rank: int
-    is_unitary: bool
-    preserves_entropy: bool
-    preserves_particle_numbers: bool
-    preserves_spin_exchange: bool
-    preserves_su2_spin: bool
-    post_layer_is_single_determinant: bool
-    supports_exact_prelayer_pullback: bool
-    supports_exact_joint_sampling: bool
 
 
 def _classify_ref(ref) -> Literal["slater", "canonical"]:
@@ -482,7 +454,7 @@ class SpinControlledRotation(Unitary):
     ) -> Array:
         r"""Exact spin-$\uparrow$ trace overlap factor $\mathrm{Tr}_\uparrow[\rho_{0\uparrow}\,\mathcal{D}(R_\uparrow(d_{\text{bra}})^\dagger R_\uparrow(d_{\text{ket}}))]$.
 
-        Uses $\det_{\mathrm{smooth}}(W_\uparrow^\dagger M W_\uparrow)$ for pure
+        Uses the Slater overlap $\langle W_\uparrow | M W_\uparrow \rangle$ for pure
         `SpinSlater` and `canonical.exterior_trace_fourier` on the normalized
         one-body weight matrix $\tilde{A}_\uparrow M$ for `CanonicalSpinSlater`.
         """
@@ -493,13 +465,7 @@ class SpinControlledRotation(Unitary):
         batch = M.shape[:-2]
 
         if kind == "slater":
-            W_up = ref.up
-            n_up = int(W_up.shape[-1])
-            dt = jnp.result_type(M, W_up)
-            if n_up == 0:
-                return jnp.ones(batch, dtype=dt)
-            ov = W_up.conj().mT @ M @ W_up
-            return pfaffian.det_smooth(ov)
+            return fermion_overlap.slater_overlap(ref.up, M @ ref.up)
 
         L = ref.n_sites
         n_up = ref.n_up
@@ -820,62 +786,6 @@ class SpinSymmetricControlLayer(Unitary):
             target_sites=targ,
             n_sites=n_sites,
             control_mode=control_mode,
-        )
-
-    def fast_path_certificate(self) -> FastPathCertificate:
-        r"""Return an explicit certificate of disjoint-support, rank, and symmetry assumptions."""
-        ctrl_rank = 0
-        orb_rank = 0
-        n_c = self.n_control
-        n_t = self.n_target
-
-        traced = any(
-            isinstance(x, jax.core.Tracer)
-            for x in (self.B_k, self.B_0)
-            if x is not None
-        )
-        if traced:
-            ctrl_rank = 0 if self.B_k is None else min(n_c, n_t * n_t)
-            orb_rank = 0 if (self.B_k is None and self.B_0 is None) else n_t
-        else:
-            if self.B_k is not None and n_c > 0 and n_t > 0:
-                A_k = 0.5 * (self.B_k - self.B_k.conj().mT)
-                if A_k.ndim == 3:
-                    flat = A_k.reshape((n_c, n_t * n_t))
-                    ctrl_rank = int(jnp.linalg.matrix_rank(flat))
-                    orb_rank = max(
-                        (int(jnp.linalg.matrix_rank(A_k[r])) for r in range(n_c)),
-                        default=0,
-                    )
-                else:
-                    ctrl_rank = min(n_c, n_t * n_t)
-                    orb_rank = n_t
-            if self.B_0 is not None and n_t > 0:
-                A_0 = 0.5 * (self.B_0 - self.B_0.conj().mT)
-                if A_0.ndim == 2:
-                    orb_rank = max(orb_rank, int(jnp.linalg.matrix_rank(A_0)))
-                else:
-                    orb_rank = n_t
-
-        return FastPathCertificate(
-            control_sites=self.control_sites,
-            target_sites=self.target_sites,
-            spectator_sites=self.spectator_sites,
-            disjoint_supports=set(self.control_sites).isdisjoint(set(self.target_sites)),
-            control_mode=self.control_mode,
-            n_sites=self.n_sites,
-            n_control=n_c,
-            n_target=n_t,
-            generator_rank=orb_rank,
-            control_coupling_rank=ctrl_rank,
-            is_unitary=True,
-            preserves_entropy=True,
-            preserves_particle_numbers=True,
-            preserves_spin_exchange=True,
-            preserves_su2_spin=(self.control_mode == "charge"),
-            post_layer_is_single_determinant=False,
-            supports_exact_prelayer_pullback=True,
-            supports_exact_joint_sampling=True,
         )
 
     def target_rotation_matrix(self, ctrl_vals: Array) -> Array:

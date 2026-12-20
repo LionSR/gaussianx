@@ -1,0 +1,31 @@
+---
+import { limitText, registry, tags, type Measurement } from "../lib/catalog.ts";
+import { badge, url } from "../lib/markup.ts";
+interface Props {
+  codes?: string[];
+  limits?: Measurement[];
+  link?: boolean;
+}
+const { codes = [], limits = [], link = true } = Astro.props;
+---
+
+<Fragment set:html={codes.map((k) => badge(k, link)).join(" ")} />
+{limits.map((limit, i) => {
+  const reason = registry.metrics[limit.metric].reason;
+  return (
+    <>
+      {i > 0 && " · "}
+      {reason ? (
+        <a
+          class="bench-limit"
+          title={"Filter by " + tags[reason].label.toLowerCase()}
+          href={url("benchmarks/explore/?reason=" + reason)}
+        >
+          {limitText(limit)}
+        </a>
+      ) : (
+        <span class="bench-limit">{limitText(limit)}</span>
+      )}
+    </>
+  );
+})}

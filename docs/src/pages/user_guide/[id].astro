@@ -1,0 +1,31 @@
+---
+import { globSync } from "node:fs";
+import { basename, extname } from "node:path";
+import Notebook from "../../components/Notebook.astro";
+import Page from "../../components/Page.astro";
+import { read } from "../../lib/files.ts";
+import { guide } from "../../lib/markup.ts";
+import { loadNotebook } from "../../lib/notebook.ts";
+import { introduction } from "../../media/gallery.ts";
+
+export function getStaticPaths() {
+  return [...globSync("user_guide/*.{ipynb,md}"), "../examples/README.md"].map((file) => ({
+    params: { id: file.startsWith("..") ? "examples" : basename(file, extname(file)) },
+    props: { file },
+  }));
+}
+
+const { file } = Astro.props;
+const src = file.startsWith("../") ? file.slice(3) : "docs/" + file;
+const book = file.endsWith(".ipynb") ? loadNotebook(file, src) : undefined;
+const doc = book ? undefined : guide(read(file), src);
+const { title, headings } = book ?? doc!;
+---
+
+<Page title={title} headings={headings}>
+  {book ? (
+    <Notebook cells={book.cells} />
+  ) : (
+    <Fragment set:html={file.endsWith("/introduction.md") ? introduction(doc!.body) : doc!.body} />
+  )}
+</Page>

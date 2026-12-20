@@ -85,11 +85,11 @@ def test_smooth_custom_vjp_gradients_and_degeneracies():
         for Gm in (Gm_gen, -0.5 * sig2):
             dG = rng.normal(size=Gm.shape)
             dG = jnp.asarray(0.5 * (dG - dG.T))
-            val, grad = jax.jit(jax.value_and_grad(pur.fermion_gaussian_entropy))(Gm)
-            fd = float(
-                (pur.fermion_gaussian_entropy(Gm + eps * dG) - pur.fermion_gaussian_entropy(Gm - eps * dG))
-                / (2.0 * eps)
-            )
+            def entropy(G):
+                return fermions.entropy(fermions.nambu_covariance(G))
+
+            val, grad = jax.jit(jax.value_and_grad(entropy))(Gm)
+            fd = float((entropy(Gm + eps * dG) - entropy(Gm - eps * dG)) / (2.0 * eps))
             an = float(jnp.sum(grad * dG))
             assert jnp.isfinite(val)
             np.testing.assert_allclose(an, fd, rtol=1e-6, atol=1e-8)
@@ -165,7 +165,7 @@ def test_lattice_model_covariances_match_notebook_references():
 def _ising_interval_eop(sector):
     """Covariance and Gaussian entanglement of purification of two sites at distance 10 in the critical Ising ring."""
     Gm = gp.xy_interval_covariance(100, 1, 1, 10, J=1.0, h=1.0, sector=sector)
-    return Gm, pur.gaussian_eop_fermion(Gm, 1, 1, 1, 1, n_restarts=2, tol=1e-10, max_steps=300, seed=1).value
+    return Gm, pur.gaussian_eop_fermion(Gm, 1, 1, 1, 1, n_restarts=2, tol=1e-10, max_steps=300, seed=1).objective
 
 
 @pytest.mark.parametrize(
@@ -182,7 +182,7 @@ def test_non_gaussian_purifications_do_not_beat_gaussian_ones(sector, mode, publ
         Gm, gaussian = _ising_interval_eop(sector)
         exact = gp.exact_fermion_nongaussian_eop(Gm, mode=mode, n_restarts=2, tol=1e-10, max_steps=300, seed=2)
         np.testing.assert_allclose(gaussian, published, atol=5e-8)
-        np.testing.assert_allclose(exact.value, gaussian, atol=1e-8)
+        np.testing.assert_allclose(exact.objective, gaussian, atol=1e-8)
 
 
 def test_boson_entanglement_of_purification():
@@ -190,7 +190,7 @@ def test_boson_entanglement_of_purification():
     with jax.enable_x64():
         Gb = gp.klein_gordon_interval_covariance(100, 1, 2, 10, mass=0.1, spacing=1.0)
         best, swapped = (
-            pur.gaussian_eop_boson(Gb, 1, 2, *split, n_restarts=2, tol=1e-10, max_steps=400, seed=1).value
+            pur.gaussian_eop_boson(Gb, 1, 2, *split, n_restarts=2, tol=1e-10, max_steps=400, seed=1).objective
             for split in ((1, 2), (2, 1))
         )
         np.testing.assert_allclose([best, swapped], [0.02073452, 0.11482986], atol=5e-7)
@@ -209,7 +209,7 @@ def test_boson_entanglement_of_purification_is_locally_invariant():
             S = S.at[jnp.ix_(modes, modes)].set(expm(generator))
         Gb = gp.klein_gordon_interval_covariance(100, 1, 1, 4, mass=0.1, spacing=1.0)
         values = [
-            pur.gaussian_eop_boson(G, 1, 1, 1, 1, n_restarts=2, tol=1e-10, max_steps=400, seed=1).value
+            pur.gaussian_eop_boson(G, 1, 1, 1, 1, n_restarts=2, tol=1e-10, max_steps=400, seed=1).objective
             for G in (Gb, S @ Gb @ S.T)
         ]
         assert values[0] > 1e-3
@@ -221,7 +221,7 @@ def test_boson_complexity_of_purification():
     with jax.enable_x64():
         Gb = gp.klein_gordon_interval_covariance(100, 1, 3, 5, mass=0.1, spacing=1.0)
         result = pur.gaussian_cop_boson(Gb, n_anc=4, n_restarts=1, tol=1e-10, max_steps=400, seed=7)
-        np.testing.assert_allclose(result.value, 0.9804720651, atol=5e-7)
+        np.testing.assert_allclose(result.objective, 0.9804720651, atol=5e-7)
 
 
 def test_fermion_complexity_of_purification():
@@ -229,4 +229,4 @@ def test_fermion_complexity_of_purification():
     with jax.enable_x64():
         Gm = gp.xy_interval_covariance(100, 1, 3, 5, J=2.5, h=2.0, gamma=1.0, sector="even")
         result = pur.gaussian_cop_fermion(Gm, n_anc=4, n_restarts=2, tol=1e-10, max_steps=400, seed=8)
-        np.testing.assert_allclose(result.value / math.sqrt(2.0), 1.0433954041, atol=5e-6)
+        np.testing.assert_allclose(result.objective / math.sqrt(2.0), 1.0433954041, atol=5e-6)

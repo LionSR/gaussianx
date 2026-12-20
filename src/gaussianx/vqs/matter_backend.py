@@ -1,9 +1,8 @@
 r"""Backend-agnostic effective electronic Hamiltonian and `MatterBackend` contract.
 
 Connects gaussianx's Gaussian partial-contraction and moving-frame pullback engine
-to pluggable correlated matter solvers — exact diagonalization (`gaussianx.ed.QuSpinEDBackend`,
-`gaussianx.ed.NetKetEDBackend`), matrix product states (`gaussianx.tn.QuimbMPSBackend`), or
-future tensor-network solvers — through a pure-JAX Layer-1 interface with zero tensor-network dependencies.
+to pluggable correlated matter solvers — exact diagonalization (`gaussianx.ed.QuSpinEDBackend`),
+matrix product states (`gaussianx.tn.QuimbMPSBackend`), or future tensor-network solvers — through a pure-JAX Layer-1 interface with zero tensor-network dependencies.
 """
 
 from __future__ import annotations
@@ -245,7 +244,7 @@ class EffectiveHubbardHamiltonian:
                 const_shift = const_shift + jnp.real(scale * jnp.asarray(word.coeff))
                 return
 
-            if kind in ("fermion_hopping", "fermion_quadratic"):
+            if kind == "fermion_hopping":
                 M = jnp.asarray(word.coeff) * scale
                 if M.shape == (N, N):
                     M_site = M
@@ -514,7 +513,7 @@ def moments_from_terms(values: Array, averages: Array, energy: Array) -> MatterM
 
 @runtime_checkable
 class MatterBackend(Protocol):
-    r"""Protocol for pluggable correlated electronic matter solvers (QuSpin or NetKet exact diagonalization, `quimb` MPS, etc.)."""
+    r"""Protocol for pluggable correlated electronic matter solvers (QuSpin exact diagonalization, `quimb` MPS, etc.)."""
 
     @property
     def n_sites(self) -> int: ...

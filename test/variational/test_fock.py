@@ -247,18 +247,16 @@ def test_fermion_words_match_gaussian_contractions():
         for word, matrix, value in zip(words, _compiled(words, space), expected):
             np.testing.assert_allclose(jnp.trace(rho @ matrix), value, atol=1e-11, err_msg=word.kind)
 
-        # Constants, and the aliases of the hopping and Nambu kinds
-        constant, alias, twisted_bdg, untwisted = _compiled(
+        # Constants and zero-twist Nambu form
+        constant, twisted_bdg, untwisted = _compiled(
             [
                 OperatorWord("constant", "fermion", jnp.asarray(1.25)),
-                OperatorWord("fermion_quadratic", "fermion", hopping),
-                OperatorWord("fermion_bdg", "fermion", H_bdg, twist=0.0 * twist),
+                OperatorWord("fermion_nambu", "fermion", H_bdg, twist=0.0 * twist),
                 words[5],
             ],
             space,
         )
         np.testing.assert_allclose(constant, 1.25 * np.eye(space.dim), atol=1e-13)
-        np.testing.assert_allclose(jnp.trace(rho @ alias), expected[0], atol=1e-11)
         np.testing.assert_allclose(twisted_bdg, untwisted, atol=1e-13)
 
 
@@ -349,20 +347,11 @@ def test_boson_words_and_hamiltonians_match_gaussian_contractions():
         values = [jnp.vdot(psi, matrix @ psi) for matrix in _compiled(words + hamiltonians, space)]
         np.testing.assert_allclose(values, expected, atol=1e-5)
 
-        # Aliases of the quadrature kinds, the diagonal quartic word, and a cutoff on the total number
+        # Diagonal quartic word and a cutoff on the total number
         quartic = jnp.array([0.8, 1.3])
-        aliases = [
-            OperatorWord("boson_linear", "boson", linear),
-            OperatorWord("boson_quadratic", "boson", quadratic),
-            OperatorWord("boson_quartic_diag", "boson", quartic),
-            words[0],
-            words[4],
-        ]
         space = fock.BosonFock(M, 2, total_cutoff=True)
-        a, b, c, a_exact, b_exact, _ = _compiled([*aliases, hamiltonians[2]], space)
+        c, _ = _compiled([OperatorWord("boson_quartic_diag", "boson", quartic), hamiltonians[2]], space)
         n = space.occupations
-        np.testing.assert_allclose(a, a_exact, atol=1e-13)
-        np.testing.assert_allclose(b, b_exact, atol=1e-13)
         np.testing.assert_allclose(jnp.diagonal(c), 0.5 * (n * (n - 1)) @ quartic, atol=1e-13)
 
 

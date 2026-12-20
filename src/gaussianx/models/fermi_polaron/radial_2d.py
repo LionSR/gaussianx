@@ -9,9 +9,10 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
-from ... import minimizers
-from ..._compat import replace
-from ...gaussian import fermions
+from copy import replace
+
+from ... import dynamics, minimizers
+from ...gaussian import fermion_overlap, fermions
 from ...geometry.manifolds import GrassmannManifold
 from ._common import _YOSHIDA_W0, _YOSHIDA_W1, _orbital_scaling, ramsey_spectrum, residue, rpa_frequencies
 
@@ -350,9 +351,7 @@ def residue_radial(X0: Array, Xr: Array, X0_ref: Array, Xr_ref: Array) -> float:
     r"""Overlap squared $|\langle\mathrm{ref}|\mathrm{state}\rangle|^2$ across all radial channels $|n| \le n_\Lambda$."""
     z0 = residue(X0, X0_ref)
     # Channels n = 1..n_lam each appear twice (±n)
-    zr = jnp.prod(
-        jax.vmap(lambda a, b: jnp.abs(jnp.linalg.det(b.conj().T @ a)) ** 4)(Xr, Xr_ref)
-    )
+    zr = jnp.prod(jnp.abs(fermion_overlap.slater_overlap(Xr_ref, Xr)) ** 4)
     return float(z0 * zr)
 
 
@@ -497,7 +496,11 @@ def _evolve_2d_radial_ramsey_kernel(
     n_lam: int,
     compute_rho: bool,
 ):
-    """Module-level JIT kernel for 2D radial average-density Woodbury evolution."""
+    """Module-level JIT kernel for 2D radial average-density Woodbury evolution.
+
+    Records the phase, the overlap and (with `compute_rho`) the density at $t = 0$ and
+    after every step.
+    """
     N0 = X0_i.shape[1]
     N_F = Xr_i.shape[2]
     eye_N0 = jnp.eye(N0, dtype=jnp.complex128)
@@ -521,7 +524,7 @@ def _evolve_2d_radial_ramsey_kernel(
         Q1_a = U0_j.T @ pXr_a[0]
         pX0_a = pU0_j @ X0
 
-        def fp_body(_, pair):
+        def update(pair):
             X0_b, Xr_b = pair
             pXr_b = p_j[None, :, None] * Xr_b
             Q1 = jnp.concatenate([Q1_a, U0_j.T @ pXr_b[0]], axis=1)
@@ -549,20 +552,18 @@ def _evolve_2d_radial_ramsey_kernel(
             Xr_new = jnp.concatenate([X1_new[None], X_mid_new, X_last_new[None]], axis=0)
             return X0_new, Xr_new
 
-        X0_n, Xr_n = jax.lax.fori_loop(0, n_fp + 1, fp_body, (X0, Xr))
+        X0_n, Xr_n = dynamics.fixed_point_step(update, (X0, Xr), fixed_iters=n_fp + 1)
         dth_0, _ = dth_and_energy(X0, Xr)
         dth_1, _ = dth_and_energy(X0_n, Xr_n)
         return X0_n, Xr_n, th + 0.5 * h * (dth_0 + dth_1)
 
-    def scan_step(carry, _):
-        def sub_body(j, st):
-            return substep(st[0], st[1], st[2], sub_dts[j])
+    def step(carry, _):
+        return jax.lax.fori_loop(0, sub_dts.shape[0], lambda j, st: substep(*st, sub_dts[j]), carry)
 
-        X0, Xr, th = jax.lax.fori_loop(0, sub_dts.shape[0], sub_body, carry)
-        d0 = jnp.linalg.det(X0_i.conj().T @ X0)
-        dr = jnp.prod(
-            jax.vmap(lambda a, b: jnp.linalg.det(a.conj().T @ b) ** 2)(Xr_i, Xr)
-        )
+    def sample(carry):
+        X0, Xr, th = carry
+        d0 = fermion_overlap.slater_overlap(X0_i, X0)
+        dr = jnp.prod(fermion_overlap.slater_overlap(Xr_i, Xr) ** 2)
         if compute_rho:
             amp0 = J0_eig @ X0
             ampr = jnp.einsum("nrp,npa->nra", Jr_j, Xr)
@@ -571,13 +572,13 @@ def _evolve_2d_radial_ramsey_kernel(
             )
         else:
             rho = jnp.zeros((), dtype=jnp.float64)
-        return (X0, Xr, th), (th, d0 * dr, rho)
+        return th, d0 * dr, rho
 
-    (X0f, Xrf, _), (ths, dets, rhos) = jax.lax.scan(
-        scan_step,
+    (X0f, Xrf, _), (ths, dets, rhos) = dynamics.record_steps(
+        step,
         (X0_i, Xr_i, jnp.asarray(0.0, dtype=jnp.float64)),
-        None,
-        length=n_steps,
+        dynamics.strided(n_steps)[0],
+        sample,
     )
     _, Es = dth_and_energy(X0_i, Xr_i)
     _, Ee = dth_and_energy(X0f, Xrf)
@@ -679,20 +680,11 @@ def evolve_2d_radial_ramsey(
     )
     E_ref = H.E_FS_ref + extra_n0 * H.E_F
     ts = np.arange(1, n_steps + 1, dtype=np.float64) * dt
-    S_pos = np.exp(-1j * (np.asarray(ths) - E_ref * ts)) * np.asarray(dets)
+    S_pos = np.exp(-1j * (np.asarray(ths[1:]) - E_ref * ts)) * np.asarray(dets[1:])
     S = np.concatenate([[1.0 + 0.0j], S_pos])
     t_full = np.concatenate([[0.0], ts])
 
-    density_out = None
-    if compute_rho:
-        amp0 = J0_eig @ X0_e_init
-        ampr = jnp.einsum("nrp,npa->nra", Jr_j, Xr_c_init)
-        rho0 = np.asarray(
-            jnp.sum(jnp.abs(amp0) ** 2, axis=1)
-            + 2.0 * jnp.sum(jnp.abs(ampr) ** 2, axis=(0, 2))
-        )
-        rho_all = np.vstack([rho0[None, :], np.asarray(rhos)])
-        density_out = rho_all[::density_stride]
+    density_out = np.asarray(rhos)[::density_stride] if compute_rho else None
 
     return Ramsey2DRadialResult(
         t=t_full,

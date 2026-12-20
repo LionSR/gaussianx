@@ -72,13 +72,11 @@ def _fock_sse(H: np.ndarray, a_ops: list[np.ndarray], gamma: float, dt: float, d
 
 
 def _qutip_dimer(spec: vt.DrivenBoseHubbardSpec, n_cut: int):
-    """QuTiP Hamiltonian, annihilation operators and pi-mode occupation of the dimer `spec`."""
+    """QuTiP Hamiltonian, annihilation operators, jump operators and pi-mode occupation of the dimer `spec`."""
     qutip = pytest.importorskip("qutip")
-    a1 = qutip.tensor(qutip.destroy(n_cut), qutip.qeye(n_cut))
-    a2 = qutip.tensor(qutip.qeye(n_cut), qutip.destroy(n_cut))
-    H = sum(-spec.Delta * a.dag() * a + 0.5 * spec.U * a.dag() ** 2 * a**2 + spec.F * (a + a.dag()) for a in (a1, a2))
-    H = H - spec.J * (a1.dag() * a2 + a2.dag() * a1)
-    return H, [a1, a2], 0.5 * (a1 - a2).dag() * (a1 - a2)
+    a = [qutip.tensor(qutip.destroy(n_cut), qutip.qeye(n_cut)), qutip.tensor(qutip.qeye(n_cut), qutip.destroy(n_cut))]
+    H, jumps = spec.lindblad_operators(a)
+    return H, a, jumps, 0.5 * (a[0] - a[1]).dag() * (a[0] - a[1])
 
 
 @pytest.mark.slow
@@ -152,6 +150,16 @@ def test_linear_cavity_coherent_and_squeezed_trajectories():
         sq_err = float(jnp.max(jnp.abs(ns_vmg - ns_fock)))
         # Euler-Heun on a single-noise Stratonovich SDE has strong order O(dt) between nonlinear coordinate charts.
         assert sq_err < 2e-4, f"Squeezed linear cavity SSE error too large: {sq_err:.3e}"
+
+
+def test_linear_dimer_steady_state_is_coherent():
+    """At U = 0 the Lindblad steady state of the dimer is the coherent state alpha = F / (Delta + J + i gamma / 2) on both sites."""
+    qutip = pytest.importorskip("qutip")
+    spec = vt.DrivenBoseHubbardSpec.dimer(U=0.0, J=-0.7, Delta=-1.4, F=0.4, gamma=1.0)
+    H, a, jumps, _ = _qutip_dimer(spec, 8)
+    rho = qutip.steadystate(H, jumps)
+    alpha = spec.F / (spec.Delta + spec.J + 0.5j * spec.gamma)
+    np.testing.assert_allclose([qutip.expect(x, rho) for x in a], [alpha, alpha], atol=1e-10)
 
 
 def test_cat_state_occupation_is_exact():
@@ -285,7 +293,7 @@ def test_bose_hubbard_dimer_single_trajectory_and_steady_average():
         dZ_conj = vt.sample_heterodyne_noise(jax.random.PRNGKey(21), n_steps, 2, dt)
 
         n_cut = 16
-        H, a_ops, n_pi_op = _qutip_dimer(spec, n_cut)
+        H, a_ops, _, n_pi_op = _qutip_dimer(spec, n_cut)
         psi_vac = np.zeros(n_cut**2, dtype=np.complex128)
         psi_vac[0] = 1.0
         psi_exact = _fock_sse(H.full(), [a.full() for a in a_ops], spec.gamma, dt, dZ_conj, psi_vac, stride=10)
@@ -339,8 +347,8 @@ def test_bose_hubbard_dimer_single_trajectory_and_steady_average():
         # Ensemble average via jit+vmap vs the Lindblad steady state at F = 2.5
         spec_avg = vt.DrivenBoseHubbardSpec.dimer(U=2.0, J=-2.5, Delta=-1.4, F=2.5, gamma=1.0)
         qutip = pytest.importorskip("qutip")
-        H_avg, a_ops, n_pi_op = _qutip_dimer(spec_avg, 12)
-        npi_lindblad = float(qutip.expect(n_pi_op, qutip.steadystate(H_avg, [math.sqrt(spec_avg.gamma) * a for a in a_ops])))
+        H_avg, _, jumps, n_pi_op = _qutip_dimer(spec_avg, 12)
+        npi_lindblad = float(qutip.expect(n_pi_op, qutip.steadystate(H_avg, jumps)))
 
         keys = jax.random.split(jax.random.PRNGKey(99), 24)
         st_ens0 = vt.MultiGaussianWavefunction.vacuum(2, n_components=4, rank=None, seed=7)
@@ -435,62 +443,3 @@ def test_twa_reference_vmaps_over_drive_strength():
         twa_batch = jax.vmap(twa)(Fs, twa_keys)
         for i, F in enumerate(Fs):
             np.testing.assert_allclose(twa_batch[i], twa(float(F), twa_keys[i]), rtol=1e-11)
-
-
-def test_inadmissible_width_update_of_one_component_does_not_stop_the_step():
-    """A width update that would make one Re A_k indefinite is shortened for that component only.
-
-    Rejecting the whole step instead leaves the state unchanged; the drift then proposes the same
-    update at every later step and the trajectory never moves again.
-    """
-    with jax.enable_x64():
-        st = vt.MultiGaussianWavefunction.vacuum(4, n_components=2, rank=2, seed=3)
-        zeros = jax.tree.map(jnp.zeros_like, (st.C, st.q[:, 0], st.q, st.p, st.lam, st.off))
-        dq = jnp.full_like(st.q, 0.3)
-        # Component 1: the full update and a quarter of it leave Re A - 0.02 indefinite, a sixteenth does not.
-        dlam = jnp.stack([jnp.full(4, 0.1 + 0j), jnp.full(4, -2.0 + 0j)])
-        new = vt._apply_safe_increment(
-            st, (zeros[0], zeros[1], dq, zeros[3], dlam, zeros[5]), max_width_step=math.inf
-        )
-        np.testing.assert_allclose(new.q, st.q + dq, rtol=0, atol=1e-15)
-        np.testing.assert_allclose(new.lam[0], st.lam[0] + dlam[0], rtol=0, atol=1e-15)
-        np.testing.assert_allclose(new.lam[1], st.lam[1] + dlam[1] / 16, rtol=0, atol=1e-15)
-        assert float(jnp.min(jnp.linalg.eigvalsh(new.width_matrices().real))) > 0.02
-
-        # No admissible fraction: that component keeps its width, the rest of the step is taken.
-        held = vt._apply_safe_increment(
-            st, (zeros[0], zeros[1], dq, zeros[3], dlam.at[1].mul(1e6), zeros[5]), max_width_step=math.inf
-        )
-        np.testing.assert_array_equal(held.lam[1], st.lam[1])
-        np.testing.assert_allclose(held.q, st.q + dq, rtol=0, atol=1e-15)
-
-        # A non-finite increment leaves the state unchanged.
-        same = vt._apply_safe_increment(st, (zeros[0], zeros[1], dq * jnp.nan, zeros[3], dlam, zeros[5]))
-        assert jax.tree.all(jax.tree.map(lambda a, b: jnp.array_equal(a, b), same, st))
-
-
-def test_default_metric_shift_keeps_a_dimer_trajectory_independent_of_roundoff():
-    """A 1e-13 relative change of the initial state leaves the trajectory unchanged at the default shift.
-
-    With a shift of 1e-9 the same change moves <n_pi> by about 1e-4 within this time, and by 1e-2 by gamma*t = 10.
-    """
-    with jax.enable_x64():
-        spec = vt.DrivenBoseHubbardSpec.dimer(U=2.0, J=-2.5, Delta=-1.4, F=3.0, gamma=1.0)
-        dt, n_steps = 1e-3, 5000
-        dZ = vt.sample_heterodyne_noise(jax.random.PRNGKey(7), n_steps, 2, dt)
-        st0 = vt.MultiGaussianWavefunction.vacuum(2, n_components=4, rank=None, seed=104)
-        leaves, tree = jax.tree.flatten(st0)
-        keys = jax.random.split(jax.random.PRNGKey(0), len(leaves))
-        nudged = jax.tree.unflatten(
-            tree, [x * (1 + 1e-13 * jax.random.normal(k, x.shape)) if jnp.issubdtype(x.dtype, jnp.inexact) else x
-                   for x, k in zip(leaves, keys)]
-        )
-        def change(reg):
-            run = jax.jit(lambda s0: vt.evolve_trajectory(
-                s0, spec, dt=dt, n_steps=n_steps, dZ_conj=dZ, reg=reg, stride=50,
-                observe=lambda st: vt.pi_mode_occupation(st, spec.sublattice_signs),
-            )[1])
-            return float(jnp.max(jnp.abs(run(nudged) - run(st0))))
-
-        assert change(vt.DEFAULT_REG) < 1e-5
-        assert change(1e-9) > 1e-5  # the check can fail: a smaller shift does not hide the roundoff

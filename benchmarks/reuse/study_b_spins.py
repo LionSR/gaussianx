@@ -37,7 +37,7 @@ from matplotlib.figure import Figure
 from gaussianx import fock, minimizers, plotting
 from gaussianx.gaussian import boson_twist, fermion_twist, fermions
 from gaussianx.group import su2
-from gaussianx.observable.linear_response import branch_derivative
+from gaussianx.observable.response import branch_derivative
 from gaussianx.operator import SpinHamiltonian
 from gaussianx.transformations import CartanPhase, LocalRotation
 from gaussianx.vqs import ClusterState, NonGaussian, SpinCoherent
@@ -664,7 +664,7 @@ def make_figure(mat_rows, cl_summary, us, E_vals, B_vals, Y3_pos, Y3_neg, phis, 
     ax3.set_ylim(-0.42, 0.85)
     ax3.legend(loc="upper center", fontsize=6.6)
 
-    plotting.savepdf(fig, HERE / "study_b_spins.pdf")
+    plotting.savefig(fig, HERE / "study_b_spins.pdf")
 
 
 def main():

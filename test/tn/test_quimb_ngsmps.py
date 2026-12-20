@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from gaussianx import fock
-from gaussianx._compat import replace
+from copy import replace
 from gaussianx.lattice import PeriodicLattice, rectangular_hopping
 from gaussianx.models.ngsed import (
     effective_hamiltonian_params,
@@ -173,8 +173,7 @@ def test_quimb_tdvp_and_td_ngsmps_2x2():
     """Real-time TD-NGSMPS matches exact diagonalization on 2x2 to < 1e-6 with energy drift < 1e-7 and |det Gamma - 1| < 1e-12."""
     pytest.importorskip("quimb")
     pytest.importorskip("quspin")
-    pytest.importorskip("netket")
-    from gaussianx.ed import NetKetEDBackend, QuSpinEDBackend
+    from gaussianx.ed import QuSpinEDBackend
     from gaussianx.tn import QuimbMPSBackend, QuimbMPSConfig, exact_ket_to_mps, mps_to_exact_ket
 
     with jax.enable_x64():
@@ -257,12 +256,18 @@ def test_quimb_tdvp_and_td_ngsmps_2x2():
         assert float(jnp.max(jnp.abs(fin_mps.u_q[1:]))) > 0.005
         np.testing.assert_allclose(np.asarray(fin_mps.u_q), np.asarray(fin_ed.u_q), atol=1e-6)
 
-        # 3. Also verify Strang-split TD-NGSMPS matches the Strang steps of NetKet to < 1e-11
-        nk_be = NetKetEDBackend(lat.n_sites, 2, 2)
-        st_hub_nk = solve_ngsed_ground(lat, 2, 2, U=U_val, omega=om_val, g=0.0, tol=1e-12, backend=nk_be).checked().value
+        # 3. Also verify Strang-split TD-NGSMPS matches the Strang steps of exact diagonalization to < 1e-11
+        class SteppedED(QuSpinEDBackend):
+            """Without `sector_matrices`, `evolve_td_ngsed` steps this backend from Python."""
+
+            @property
+            def sector_matrices(self):
+                raise AttributeError("sector_matrices")
+
+        stepped = SteppedED(lat.n_sites, 2, 2)
         fin_str_ed, _, _ = evolve_td_ngsed(
-            lat, st_hub_nk, U=U_val, omega=om_val, g=g_val, dt=0.005, n_steps=10,
-            integrator="strang", backend=nk_be,
+            lat, st_hub_ed, U=U_val, omega=om_val, g=g_val, dt=0.005, n_steps=10,
+            integrator="strang", backend=stepped,
         )
         fin_str_mps, _, _ = evolve_td_ngsed(
             lat, st_mps0, U=U_val, omega=om_val, g=g_val, dt=0.005, n_steps=10,

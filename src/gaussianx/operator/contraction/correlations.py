@@ -16,11 +16,8 @@ import jax.numpy as jnp
 
 from ...gaussian import transition
 from ...vqs.gaussian import FermionGaussian
-from ...vqs.gaussian_sum import (
-    GaussianSum,
-    SlaterKet,
-    _pairwise_batched,
-)
+from ...vqs.gaussian_sum import GaussianSum, SlaterKet
+from ...vqs.gaussian_sum.branches import _pairwise_batched
 from ...vqs.slater import SpinSlater
 
 

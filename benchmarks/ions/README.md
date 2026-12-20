@@ -8,7 +8,7 @@ From the repository root with gaussianx and its `benchmarks` extra installed:
 MPLBACKEND=Agg .venv/bin/python -B benchmarks/ions/reproduce.py
 ~~~
 
-## What matches the figures?
+## Figure comparisons
 
 We use 48 sites, open ends, $β=10^ξ$, $ω_z=1$ and $2m=1$. The last choice reports g in oscillator length units, consistent with the color scales, not a measured mass. For the graph Laplacian L with weights $1/r^3$, S13 gives $K=I+2βL$. Its center of mass has frequency one throughout. The opposite longitudinal sign in S4 gives a negative squared frequency at ξ = 3 (about −8400). The largest absolute eigen-equation residual was 4.55e−12.
 

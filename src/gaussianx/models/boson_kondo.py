@@ -46,8 +46,8 @@ import numpy as np
 from jax import Array
 from jax.scipy.linalg import eigh_tridiagonal, solve_triangular
 
-from .. import driver, dynamics, fock, solvers
-from ..driver import GroundState, RealTime
+from .. import fock, minimizers, solvers
+from ..driver import RealTime
 from ..observable import spectra
 from ..quadrature import pchip_interpolate
 from ..results import SolveResult
@@ -395,7 +395,7 @@ class BosonicKondoHamiltonian:
     r"""Parity-decoupled Bosonic Kondo / Rydberg Central Spin Hamiltonian (`1905.09615`).
 
     Works directly with `BosonGaussian`, `Coherent`, `BosonKet`, `driver.RealTime`,
-    `driver.ImaginaryTime`, and `driver.GroundState`.
+    `driver.ImaginaryTime`, and `minimizers.minimize`.
 
     Attributes
     ----------
@@ -720,61 +720,6 @@ def _observe_gaussian(st: BosonGaussian, ham: BosonicKondoHamiltonian, init_st: 
     return mz, E_val, S_tot_z, N_up
 
 
-def _ket_rhs_with_ref(ket: BosonKet, hr: tuple[BosonicKondoHamiltonian, BosonKet]):
-    return BosonKet.real_time_rhs(ket, hr[0])
-
-
-def _observe_ket_with_ref(
-    ket: BosonKet, hr: tuple[BosonicKondoHamiltonian, BosonKet], _init_ket: BosonKet
-):
-    return _observe_ket(ket, hr[0], hr[1])
-
-
-@jax.jit
-def _solve_ground_state_ftol_jit(
-    H: BosonicKondoHamiltonian,
-    state0: BosonGaussian,
-    dt: Array,
-    tol: Array,
-    ftol: Array,
-    max_steps: Array,
-):
-    """Compiled RK4 imaginary-time relaxation supporting both gradient `tol` and energy-change `ftol`."""
-
-    def rhs(st, ham):
-        return BosonGaussian.imaginary_time_rhs(st, ham)
-
-    v0 = rhs(state0, H)
-    r0 = dynamics.max_abs(v0)
-    E0 = H.energy(state0)
-    zero_i = jnp.asarray(0, dtype=jnp.int32)
-    inf_f = jnp.asarray(jnp.inf, dtype=E0.dtype)
-
-    def cond_fn(carry):
-        _, _, _, r, dE, E_cur, step = carry
-        scale = jnp.maximum(jnp.asarray(1.0, dtype=E_cur.dtype), jnp.abs(E_cur))
-        grad_ok = r <= tol
-        e_ok = (step >= 1) & (dE <= ftol * scale)
-        return (step < max_steps) & (~grad_ok) & (~e_ok) & jnp.isfinite(r) & jnp.isfinite(E_cur)
-
-    def body_fn(carry):
-        st, v, _, _, _, E_prev, step = carry
-        st_n = dynamics.rk4_step(rhs, st, dt, H, k1=v)
-        v_n = rhs(st_n, H)
-        r_n = dynamics.max_abs(v_n)
-        E_n = H.energy(st_n)
-        return st_n, v_n, E_prev, r_n, jnp.abs(E_n - E_prev), E_n, step + 1
-
-    st_f, _, _, r_f, dE_f, E_f, steps_f = jax.lax.while_loop(
-        cond_fn, body_fn, (state0, v0, E0, r0, inf_f, E0, zero_i)
-    )
-    scale_f = jnp.maximum(jnp.asarray(1.0, dtype=E_f.dtype), jnp.abs(E_f))
-    converged = jnp.isfinite(r_f) & jnp.isfinite(E_f) & (
-        (r_f <= tol) | ((steps_f >= 1) & (dE_f <= ftol * scale_f))
-    )
-    return st_f, steps_f, r_f, converged
-
-
 def _as_ket(state: BosonKet | BosonGaussian) -> BosonKet:
     return state if isinstance(state, BosonKet) else BosonKet(state, jnp.zeros((), dtype=state.Delta_R.dtype))
 
@@ -800,13 +745,10 @@ def evolve_bosonic_kondo(
     Returns `BosonicKondoTrajectory(t, mz, S, E, S_tot_z, N_up, final_ket)`.
     """
     if track_overlap:
-        ket0 = _as_ket(state0)
-        if ref_ket is None:
-            final_ket, obs = RealTime(H, ket0, dt=dt).trajectory(n_steps, _observe_ket, stride=stride)
-        else:
-            final_ket, obs = driver.sample_path(
-                _ket_rhs_with_ref, ket0, (H, _as_ket(ref_ket)), dt, n_steps, _observe_ket_with_ref, stride=stride
-            )
+        ref = None if ref_ket is None else _as_ket(ref_ket)
+        final_ket, obs = RealTime(H, _as_ket(state0), dt=dt).trajectory(
+            n_steps, _observe_ket, stride=stride, reference=ref
+        )
         mz_t, S_t, E_t, S_tot_z_t, N_up_t = obs
     else:
         st0 = state0.state if isinstance(state0, BosonKet) else state0
@@ -838,21 +780,15 @@ def solve_ground_state(
     ftol: float | None = None,
     max_steps: int = 5000,
 ) -> SolveResult:
-    r"""Imaginary-time ground-state solver (`1905.09615` App. A) via `driver.GroundState`.
+    r"""Imaginary-time ground-state solver (`1905.09615` App. A) via `minimizers.ImaginaryTimeFlow`.
 
     The result is unchecked: call `.checked()` or read `.converged`. Pass a converged `.value`
     as `state0` to warm-start a parameter continuation. With `ftol`, relaxation also stops once
     $|E_{k+1} - E_k| \le \mathrm{ftol} \cdot \max(1, |E_{k+1}|)$ between consecutive RK4 steps,
     before the residual reaches `tol`.
     """
-    if ftol is None:
-        return GroundState(H, state0, dt=dt).solve(tol=tol, max_steps=max_steps)
-
-    dtype = state0.Delta_R.dtype
-    st_f, steps, residual, converged = _solve_ground_state_ftol_jit(
-        H, state0, *(jnp.asarray(v, dtype=dtype) for v in (dt, tol, ftol)), jnp.asarray(max_steps, dtype=jnp.int32)
-    )
-    return SolveResult(st_f, residual, steps, converged)
+    flow = minimizers.ImaginaryTimeFlow(dt, tol, max_steps, ftol=ftol)
+    return minimizers.minimize(H, state0, flow).to_host()
 
 
 def mean_field_ramsey(

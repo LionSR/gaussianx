@@ -58,7 +58,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-import functools
 import math
 from typing import Any, NamedTuple
 
@@ -68,7 +67,7 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
-from .._compat import replace
+from copy import replace
 from .. import driver, dynamics, fock, lattice, minimizers
 from ..gaussian import bosons, fermion_twist, fermions
 from ..observable import spectra
@@ -502,11 +501,6 @@ class AndersonHolsteinHamiltonian:
             static_frame=static_frame,
             real_equilibrium=real_equilibrium,
         )
-
-    @property
-    def omega_0(self) -> Array:
-        r"""Alias for phonon frequency $\omega_b$ (`omega_b`)."""
-        return self.omega_b
 
     @property
     def complex_frame(self) -> bool:
@@ -1295,13 +1289,13 @@ def unfold_even_to_two_leads(
 
 
 # ---------------------------------------------------------------------------
-# Ground-State Optimization (Optax L-BFGS and RK4 imaginary-time TDVP)
+# Ground-State Optimization (L-BFGS or imaginary-time flow)
 # ---------------------------------------------------------------------------
 
 
 @jax.jit
-def _minimize_equilibrium(H, state0, tol, max_steps):
-    r"""Use the coupled imaginary-time velocity as the physical stationarity test.
+def _minimize_equilibrium(H, state0, solver):
+    r"""Minimize with `solver`, using the coupled imaginary-time velocity as flow and stationarity test.
 
     The conditional Weyl displacement is $2\sigma\,d\lambda$. In the real
     equilibrium subspace its horizontal lift changes the phonon mean by
@@ -1346,8 +1340,9 @@ def _minimize_equilibrium(H, state0, tol, max_steps):
         chart,
         lambda st, grad: dynamics.max_abs(st.imaginary_time_rhs(H)),
         prepare,
+        lambda st: st.imaginary_time_rhs(H),
     )
-    return minimizers.minimize(problem, state0, tol=tol, max_steps=max_steps)
+    return minimizers.minimize(problem, state0, solver)
 
 
 def solve_anderson_holstein_ground(
@@ -1376,8 +1371,10 @@ def solve_anderson_holstein_ground(
     to skip the redundant moving-frame connection pass.
 
     Returns an unchecked `SolveResult` whose `value` is the relaxed state and whose
-    `converged` flag records `residual <= tol`; call `checked()` to raise otherwise.
+    `objective` is the energy; call `checked()` to raise unless it converged.
     """
+    if method not in ("lbfgs", "rk4"):
+        raise ValueError(f"Unknown method {method!r}; expected 'lbfgs' or 'rk4'.")
     if real_equilibrium is None:
         is_real = (
             not jnp.iscomplexobj(init.Gamma_f)
@@ -1401,26 +1398,15 @@ def solve_anderson_holstein_ground(
         H_run = H_run.with_static_frame(True)
     state0 = init.evolution_state(H_run, real_time=False)
 
-    if method == "lbfgs":
-        sol = _minimize_equilibrium(H_run, state0, tol, max_steps)
-        st_f, steps_f, res_f = sol.value, sol.steps, sol.residual
-    elif method == "rk4":
-        st_f, steps_f, res_f = driver.relax_stationary(
-            AndersonHolsteinState.imaginary_time_rhs,
-            state0,
-            H_run,
-            dt,
-            tol,
-            max_steps,
-            retract_every=retract_every,
-        )
-        if retract_every <= 0:
-            st_f = st_f.retract()
-    else:
-        raise ValueError(f"Unknown method {method!r}; expected 'lbfgs' or 'rk4'.")
-
-    steps_i, res_val = jax.device_get((steps_f, res_f))
-    return SolveResult(st_f, float(res_val), int(steps_i), bool(res_val <= tol))
+    solver = (
+        minimizers.LBFGS(gtol=tol, max_steps=max_steps)
+        if method == "lbfgs"
+        else minimizers.ImaginaryTimeFlow(dt, tol, max_steps, retract_every=max(retract_every, 0))
+    )
+    sol = _minimize_equilibrium(H_run, state0, solver)
+    if method == "rk4" and retract_every <= 0:
+        sol = replace(sol, value=sol.value.retract())
+    return sol.to_host()
 
 
 def solve_anderson_holstein_best_ground(
@@ -1504,37 +1490,31 @@ def _observe_autonomous(
     return H_rt.observables(st)
 
 
-@functools.lru_cache(maxsize=64)
-def _driven_callbacks(V_bias_fn: Callable, bias_mode: str, has_params: bool = False):
-    """Build cached JAX-traceable `(rhs_t, observe_t)` callbacks for `driver.sample_path_t`."""
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True, slots=True, eq=False)
+class _BiasSchedule:
+    r"""Time-dependent Hamiltonian $t \mapsto H(V_{\mathrm{bias}}(t))$ for `driver.RealTime`."""
 
-    def _H_at(H_bundle, t: Array, dtype):
-        if has_params:
-            H_rt, b_params = H_bundle
-            vb = jnp.asarray(V_bias_fn(t, b_params), dtype=dtype)
-        else:
-            H_rt = H_bundle
-            vb = jnp.asarray(V_bias_fn(t), dtype=dtype)
-        if bias_mode == "right":
-            return H_rt.with_bias(0.0, vb), vb
-        return H_rt.with_bias(-0.5 * vb, 0.5 * vb), vb
+    H: AndersonHolsteinHamiltonian
+    params: Any
+    V_bias_fn: Callable = field(metadata={"static": True})
+    bias_mode: str = field(metadata={"static": True})
 
-    def _rhs_t(
-        st: AndersonHolsteinState, t: Array, H_bundle
-    ) -> AndersonHolsteinState:
-        H_t, _ = _H_at(H_bundle, t, st.Delta_R.dtype)
-        return st.real_time_rhs(H_t)
+    def bias(self, t: Array) -> Array:
+        vb = self.V_bias_fn(t) if self.params is None else self.V_bias_fn(t, self.params)
+        return jnp.asarray(vb, dtype=self.H.h_bath.dtype)
 
-    def _obs_t(
-        st: AndersonHolsteinState,
-        t: Array,
-        H_bundle,
-        _init: AndersonHolsteinState,
-    ):
-        H_t, vb = _H_at(H_bundle, t, st.Delta_R.dtype)
-        return t, vb, H_t.observables(st)
+    def __call__(self, t: Array) -> AndersonHolsteinHamiltonian:
+        vb = self.bias(t)
+        if self.bias_mode == "right":
+            return self.H.with_bias(0.0, vb)
+        return self.H.with_bias(-0.5 * vb, 0.5 * vb)
 
-    return _rhs_t, _obs_t
+
+def _observe_driven(
+    st: AndersonHolsteinState, t: Array, H_t: AndersonHolsteinHamiltonian, _init: AndersonHolsteinState
+):
+    return t, H_t.observables(st)
 
 
 def evolve_anderson_holstein(
@@ -1611,20 +1591,11 @@ def evolve_anderson_holstein(
         t_full = jnp.arange(n_samples + 1, dtype=st0.Delta_R.dtype) * (stride * dt)
         vb_full = jnp.zeros_like(t_full)
     else:
-        has_params = bias_params is not None
-        rhs_t, obs_t = _driven_callbacks(V_bias_fn, bias_mode, has_params)
-        H_bundle = (H_rt, bias_params) if has_params else H_rt
-        st_end, (t_full, vb_full, obs) = driver.sample_path_t(
-            rhs_t,
-            st0,
-            H_bundle,
-            dt,
-            n_steps,
-            obs_t,
-            stride=stride,
-            integrator=integrator,
-            retract_every=retract_every,
+        schedule = _BiasSchedule(H_rt, bias_params, V_bias_fn, bias_mode)
+        st_end, (t_full, obs) = driver.RealTime(schedule, st0, dt=dt, integrator=integrator).trajectory(
+            n_steps, _observe_driven, stride=stride, retract_every=retract_every
         )
+        vb_full = jax.vmap(schedule.bias)(t_full)
 
     dt_sample = stride * dt
     I_avg = 0.5 * (obs.I_L + obs.I_R) if H0.has_right_lead else obs.I_L

@@ -6,14 +6,14 @@ arrays use FFT order. Energies include the polaron shift, exclude phonon
 zero-point energy, and omit any chemical-potential term.
 """
 
-from ..._compat import replace
+from copy import replace
 from dataclasses import dataclass
 
 import jax
 import jax.numpy as jnp
 from jax import Array
 
-from ... import driver
+from ... import minimizers
 from ..._state import VariationalState
 from ...results import SolveResult
 from ...dynamics import singlet_covariance, singlet_rhs
@@ -203,12 +203,10 @@ def relax(
     state = initial_state(model, T, pairing)
     if tol is None:
         tol = 1e-9 if state.q.dtype == jnp.float64 else 1e-4
-    flow = (
-        driver.GroundState(model, state, dt)
-        if T == 0
-        else driver.FreeEnergy(model, state, dt, T)
-    )
-    point = flow.solve(tol=tol, max_steps=max_steps)
+    # An array temperature is traced: a sweep over T compiles once.
+    point = minimizers.minimize(
+        model, state, "flow", T=jnp.asarray(T) if T else None, dt=dt, tol=tol, max_steps=max_steps
+    ).to_host()
     if T > 0 and point.converged and not point.value.is_mixed_interior():
         raise RuntimeError("Invalid boson spectrum; reduce the integration step.")
     return point

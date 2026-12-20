@@ -6,6 +6,8 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from ..gaussian import fermion_overlap
+
 
 def needs_retraction(state) -> bool:
     """Return whether `state` requires a manifold retraction after each integration step."""
@@ -66,7 +68,7 @@ def plaquette_chern_number(frames: Array, weights: Array | None = None) -> Array
 
     `frames` has shape `(nkx, nky, n, n_occ)` and holds a basis of the occupied
     subspace at each grid point; the links are the unit-modulus determinants of
-    the overlaps between neighbouring frames, so the result does not depend on
+    the overlaps between neighboring frames, so the result does not depend on
     the gauge of each frame. With `weights=None` every plaquette has unit weight
     and the sum is the Chern number in the sign convention of `1308.0316` Eq. (13)
     and `1405.0447` Eq. (24). Otherwise `weights` has shape `(nkx, nky)` and
@@ -77,7 +79,7 @@ def plaquette_chern_number(frames: Array, weights: Array | None = None) -> Array
     U_xy = jnp.roll(U_x, -1, axis=1)
 
     def link(A: Array, B: Array) -> Array:
-        det = jnp.linalg.det(jnp.einsum("...ai,...aj->...ij", A.conj(), B))
+        det = fermion_overlap.slater_overlap(A, B)
         mag = jnp.abs(det)
         return jnp.where(mag > 0, det / jnp.where(mag > 0, mag, 1.0), jnp.ones_like(det))
 

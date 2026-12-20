@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from gaussianx import driver, dynamics, operator, vqs
+from gaussianx import driver, dynamics, minimizers, operator, vqs
 
 
 @pytest.fixture(params=[driver.RealTime, driver.ImaginaryTime])
@@ -102,14 +102,14 @@ def test_oscillator_scalar_phase():
         assert_allclose(ket.overlap(out), sign, atol=1.0e-13)
 
 
-def test_stationary_driver():
+def test_imaginary_time_flow_minimum():
     H = operator.Harmonic(jnp.diag(jnp.array([2.0, 1.0])))
     initial = vqs.BosonGaussian.vacuum(1)
-    point = driver.GroundState(H, initial, 0.02).solve(tol=1.0e-9, max_steps=1000).checked()
+    point = minimizers.minimize(H, initial, "flow", dt=0.02, tol=1.0e-9, max_steps=1000).checked()
     assert point.residual <= 1.0e-9
     assert_allclose(point.value.expect(H), np.sqrt(2) / 2, atol=1.0e-9, rtol=0.0)
     mixed = vqs.BosonGaussian(jnp.zeros(2), 2 * jnp.eye(2))
-    point = driver.FreeEnergy(H, mixed, 0.02, 0.8).solve(tol=1.0e-9, max_steps=1000).checked()
+    point = minimizers.minimize(H, mixed, "flow", T=0.8, dt=0.02, tol=1.0e-9, max_steps=1000).checked()
     assert_allclose(
         point.value.expect(H),
         np.sqrt(2) / 2 / np.tanh(np.sqrt(2) / 1.6),
@@ -184,17 +184,6 @@ def test_non_autonomous_realtime_driven_oscillator(integrator):
         for k, tk in enumerate(np.asarray(ts4)):
             assert_allclose(xs4[k], exact_xp(float(tk)), atol=tol)
 
-        # Public autonomous driver.sample_path matches driver.RealTime.trajectory.
-        H0 = operator.Harmonic(h_b)
-        end_sp, traj_sp = driver.sample_path(
-            vqs.Coherent.real_time_rhs, c0, H0, dt, 20, lambda s, H, _: s.Delta_R, stride=5, integrator="gl4"
-        )
-        end_tr, traj_tr = driver.RealTime(H0, c0, dt=dt, integrator="gl4").trajectory(
-            20, lambda s, H, _: s.Delta_R, stride=5
-        )
-        assert_allclose(end_sp.Delta_R, end_tr.Delta_R, atol=1e-15)
-        assert_allclose(traj_sp, traj_tr, atol=1e-15)
-
 
 def test_recorder_samples_custom_steps_at_irregular_times():
     """A linear chirp is sampled on an irregular grid, and per-step increments accumulate in order."""
@@ -216,3 +205,13 @@ def test_recorder_samples_custom_steps_at_irregular_times():
         noise = jax.random.normal(jax.random.key(0), (4, 3))
         _, walk = dynamics.record_steps(lambda w, dw: w + dw, jnp.zeros(()), noise, lambda w: w)
         assert_allclose(walk[1:], jnp.cumsum(noise.ravel())[2::3], atol=1e-14)
+
+        # Steps after the last sample enter the final state only; scanned RK4 stages match unrolled ones.
+        xs, tail = dynamics.strided(10, 4)
+        last, sums = dynamics.record_steps(lambda w, i: w + i, 0, xs, lambda w: w, tail=tail)
+        assert sums.tolist() == [0, 6, 28] and int(last) == 45
+        f = lambda y, t: jnp.tanh(y) * jnp.cos(t)  # noqa: E731
+        y0 = jnp.linspace(-1.0, 1.0, 5)
+        assert_allclose(
+            dynamics.rk4_step_t(f, y0, 0.3, 0.1, scan_stages=True), dynamics.rk4_step_t(f, y0, 0.3, 0.1), rtol=1e-15
+        )

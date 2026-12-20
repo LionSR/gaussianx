@@ -1,21 +1,30 @@
-r"""Canonical $O(N^2 \chi^3 d)$ `quimb` MPS observable sweeps (`gaussianx.tn.observables`).
+r"""MPS expectation values from one transfer-matrix kernel (`gaussianx.tn.observables`).
 
-Computes generic local ($\langle O_i \rangle$) and two-site
-($\langle O^{(1)}_i (\prod_{i<k<j} S_k) O^{(2)}_j \rangle$) correlators on
-arbitrary homogeneous or heterogeneous `quimb.tensor.MatrixProductState`
-objects, plus spinful-fermion `MatterMoments`, vector spin–spin correlations
-($\langle \mathbf{S}_i \cdot \mathbf{S}_j \rangle$), bare $s$-wave and
-singlet-bond pairing matrices (`P_s_ij`, `P_bond`), von Neumann entanglement
-entropy (in nats), exact MPO expectation values, and transition density–density
-time derivatives $2\operatorname{Im}\,\langle\psi | n_i n_j | T_{\mathrm{eff}} \psi\rangle$.
+`MPSTransfer` holds the left and right environments of
+$\langle \mathrm{bra} | \prod_k B_k | \mathrm{ket} \rangle$ on an open `quimb`
+MPS with any local dimensions. It evaluates one-site insertions, ordered
+two-site insertions with a string operator between them (Jordan–Wigner parity
+for fermions), weighted sums of two-site insertions, and products over a window.
+The correlators below are operator tables of a `LocalSite` evaluated by it:
+
+- `mps_expect_local`, `mps_expect_two_site`: arbitrary local operators,
+- `mps_fermion_correlations`: one-body density matrices and density–density
+  correlators of `SpinfulFermionSite` and `SpinlessFermionSite` chains,
+- `mps_spin_correlations`: $\langle \mathbf{S}_i \cdot \mathbf{S}_j \rangle$ on
+  `SpinfulFermionSite` and `SpinSite` chains,
+- `mps_moments`, `mps_pair_correlations`, `mps_density_density_time_derivative`:
+  the spinful-fermion quantities consumed by `QuimbMPSBackend`.
+
+`mps_expect_mpo` and `mps_entanglement_entropy` delegate to `quimb`.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 import math
 from typing import Any
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
@@ -26,29 +35,18 @@ from ..vqs.matter_backend import (
     PairCorrelations,
 )
 from .mpo_builder import (
-    C_DN,
-    C_DN_DAG_F,
-    C_DN_F,
-    C_UP,
-    C_UP_DAG_F,
-    C_UP_F,
-    PAIR_S,
-    PAIR_S_DAG,
+    _inverse_order,
     _require_quimb,
     build_effective_hubbard_mpo,
     normalize_site_order,
 )
-from .sites import _SPINFUL_OPS
+from .sites import LocalSite, SpinfulFermionSite
 
-_N_DIAG = np.array([0.0, 1.0, 1.0, 2.0], dtype=np.float64)
-_N2_DIAG = np.array([0.0, 1.0, 1.0, 4.0], dtype=np.float64)
-_F_DIAG = np.array([1.0, -1.0, -1.0, 1.0], dtype=np.float64)
-_N_UP_DIAG = np.array([0.0, 1.0, 0.0, 1.0], dtype=np.float64)
-_N_DN_DIAG = np.array([0.0, 0.0, 1.0, 1.0], dtype=np.float64)
-_SZ_DIAG = np.diag(_SPINFUL_OPS["Sz"]).astype(np.float64)
-_S2_DIAG = np.array([0.0, 0.75, 0.75, 0.0], dtype=np.float64)
-_SP_OP = _SPINFUL_OPS["Sp"]
-_SM_OP = _SPINFUL_OPS["Sm"]
+# Upper bound on the bytes held by the open left chains of one `MPSTransfer.pairs` block.
+_PAIR_BLOCK_BYTES = 1 << 28
+
+# Flavor suffixes of the fermion operator tables: `c{f}`, `c{f}_dag_F`, `n{f}`.
+_FERMION_FLAVORS = {"spinful_fermion": ("_dn", "_up"), "spinless_fermion": ("",)}
 
 
 def extract_mps_arrays(
@@ -104,74 +102,229 @@ def extract_mpo_arrays(mpo: Any) -> list[np.ndarray]:
     return arrays
 
 
-def _apply_local_op(op: np.ndarray | None, A: np.ndarray) -> np.ndarray:
-    """Apply a `(d, d)` matrix or `(d,)` diagonal vector to axis 1 of `(chi_L, d, chi_R)`."""
+def _site_ops(site: LocalSite, *names: str) -> list[np.ndarray]:
+    """Return named operators of `site` as 64-bit NumPy matrices."""
+    with jax.enable_x64():
+        return [np.asarray(site.op(name)) for name in names]
+
+
+def _as_matrix(op: Any) -> np.ndarray:
+    arr = np.asarray(op)
+    return np.diag(arr) if arr.ndim == 1 else arr
+
+
+def _per_site(op: Any, n_sites: int) -> list[np.ndarray | None]:
+    """Broadcast `None`, a `(d, d)` matrix, a `(d,)` diagonal, or a length-`n_sites` sequence of them."""
     if op is None:
-        return A
-    if op.ndim == 1:
-        return A * op[None, :, None]
-    return np.einsum("ij,ljr->lir", op, A)
+        return [None] * n_sites
+    if isinstance(op, (list, tuple)):
+        if len(op) != n_sites:
+            raise ValueError(f"Expected {n_sites} site operators, got {len(op)}.")
+        return [None if o is None else _as_matrix(o) for o in op]
+    return [_as_matrix(op)] * n_sites
 
 
-def _transfer_step(
-    E: np.ndarray,
-    A_bra: np.ndarray,
-    op: np.ndarray | None,
-    A_ket: np.ndarray,
-) -> np.ndarray:
-    """Advance left transfer matrix `E[chi_Lb, chi_Lk]` across one site via two BLAS matmuls."""
-    B = _apply_local_op(op, A_ket)
-    chi_Lb, d, chi_Rb = A_bra.shape
-    chi_Lk, _, chi_Rk = B.shape
-    EB = (E @ B.reshape(chi_Lk, d * chi_Rk)).reshape(chi_Lb * d, chi_Rk)
-    return A_bra.reshape(chi_Lb * d, chi_Rb).conj().T @ EB
+class MPSTransfer:
+    r"""Transfer environments of $\langle \mathrm{bra} | \prod_k B_k | \mathrm{ket} \rangle$ on an open MPS.
 
+    Site tensors have axes `(chi_L, d, chi_R)` in MPS order, and the local
+    dimension may change from site to site. The background operators $B_k$
+    (default identity) act on every site that carries no insertion. Operators
+    are `(d, d)` matrices, `(d,)` diagonals, or length-`N` sequences of them
+    indexed by MPS position. An insertion entry `None` gives zero at that site;
+    a string or background entry `None` is the identity. Values are not divided
+    by $\langle \mathrm{bra} | \mathrm{ket} \rangle$.
 
-def _close_right_identity(
-    E: np.ndarray,
-    A_bra: np.ndarray,
-    op: np.ndarray | None,
-    A_ket: np.ndarray,
-) -> complex:
-    """Close transfer matrix `E` at a site whose right environment is the identity."""
-    B = _apply_local_op(op, A_ket)
-    chi_Lb, d, chi_Rb = A_bra.shape
-    chi_Lk, _, chi_Rk = B.shape
-    EB = (E @ B.reshape(chi_Lk, d * chi_Rk)).reshape(chi_Lb, d, chi_Rk)
-    return complex(np.sum(A_bra.conj() * EB))
+    Building the environments costs $O(N \chi^3 d)$, `local` and `product` cost
+    $O(N \chi^3 d)$, and `pairs` costs $O(N^2 \chi^3 d)$ per left operator, or
+    $O(K N \chi^3 d)$ for `K` weight rows.
+    """
 
+    def __init__(
+        self,
+        bra: Sequence[np.ndarray],
+        ket: Sequence[np.ndarray] | None = None,
+        *,
+        background: Any = None,
+    ) -> None:
+        self.bra = [np.asarray(a) for a in bra]
+        self.ket = self.bra if ket is None else [np.asarray(a) for a in ket]
+        N = len(self.bra)
+        if len(self.ket) != N:
+            raise ValueError(f"bra has {N} sites but ket has {len(self.ket)}.")
+        self.n_sites = N
+        self.background = _per_site(background, N)
+        conj = [a.conj() for a in self.bra]
+        self._bra_h = [c.reshape(-1, c.shape[2]).T for c in conj]
+        self._bra_c = [c.reshape(c.shape[0], -1) for c in conj]
+        self.dtype = np.result_type(
+            *self.bra, *self.ket, *(b for b in self.background if b is not None)
+        )
+        self.left = [np.ones((1, 1), self.dtype)]
+        for k in range(N):
+            self.left.append(self._step(self.left[k], k, self.background[k]))
+        self.right = [np.ones((1, 1), self.dtype)] * (N + 1)
+        for k in range(N - 1, -1, -1):
+            self.right[k] = self._close(k, self.background[k])
 
-def _unpermute_matrix(mat_mps: np.ndarray, order: tuple[int, ...]) -> np.ndarray:
-    """Map an `(N, N)` matrix from MPS order back to physical lattice order."""
-    N = len(order)
-    inv = np.empty(N, dtype=np.int64)
-    for p, site in enumerate(order):
-        inv[site] = p
-    return mat_mps[np.ix_(inv, inv)]
+    @classmethod
+    def from_mps(cls, mps: Any, *, ket: Any = None, background: Any = None) -> MPSTransfer:
+        """Use `mps` canonicalized and normalized, or, with `ket`, both `quimb` MPS as given."""
+        if ket is None:
+            arrays = extract_mps_arrays(mps, canonicalize_left_end=True, normalize=True)
+            return cls(arrays, background=background)
+        return cls(extract_mps_arrays(mps), extract_mps_arrays(ket), background=background)
 
+    @property
+    def total(self) -> Any:
+        r"""Return $\langle \mathrm{bra} | \prod_k B_k | \mathrm{ket} \rangle$."""
+        return self.left[-1][0, 0]
 
-def _normalize_site_ops(
-    ops: Any, n_sites: int, *, allow_none: bool = False
-) -> list[np.ndarray | None]:
-    """Normalize a single local operator or length-`n_sites` sequence into NumPy arrays."""
-    if ops is None:
-        if allow_none:
-            return [None] * n_sites
-        raise ValueError("Expected local operator or sequence of operators, got None.")
-    if isinstance(ops, (list, tuple)):
-        if len(ops) != n_sites:
-            raise ValueError(f"Expected {n_sites} site operators, got {len(ops)}.")
-        out: list[np.ndarray | None] = []
-        for o in ops:
-            if o is None:
-                if not allow_none:
-                    raise ValueError("None operator entry is not allowed here.")
-                out.append(None)
-            else:
-                out.append(np.asarray(o))
+    def _step(self, E: np.ndarray, k: int, op: np.ndarray | None) -> np.ndarray:
+        """Advance left environments `E[..., chi_bra, chi_ket]` across site `k`, `op` acting on the ket."""
+        K = self.ket[k] if op is None else op @ self.ket[k]
+        chi_k, d, chi_r = K.shape
+        EK = (E.reshape(-1, chi_k) @ K.reshape(chi_k, d * chi_r)).reshape(
+            *E.shape[:-2], E.shape[-2] * d, chi_r
+        )
+        return self._bra_h[k] @ EK
+
+    def _close(self, k: int, op: np.ndarray | None) -> np.ndarray:
+        """Right environment `(chi_bra, chi_ket)` of sites `k..N-1`, `op` acting on the ket at `k`."""
+        K = self.ket[k] if op is None else op @ self.ket[k]
+        chi_k, d, chi_r = K.shape
+        KR = (K.reshape(chi_k * d, chi_r) @ self.right[k + 1].T).reshape(chi_k, -1)
+        return self._bra_c[k] @ KR.T
+
+    def _zeros(self, k: int) -> np.ndarray:
+        return np.zeros((self.bra[k].shape[0], self.ket[k].shape[0]), self.dtype)
+
+    def _result_type(self, tables: Sequence[Sequence[np.ndarray | None]], *extra: Any) -> Any:
+        ops = (o for t in tables for o in t if o is not None)
+        return np.result_type(self.dtype, *ops, *extra)
+
+    def local(self, ops: Sequence[Any]) -> np.ndarray:
+        r"""Return `(n_ops, N)` values $\langle \cdots B_{k-1} O_k B_{k+1} \cdots \rangle$."""
+        N = self.n_sites
+        tables = [_per_site(op, N) for op in ops]
+        out = np.zeros((len(tables), N), self._result_type(tables))
+        for k in range(N):
+            for i, table in enumerate(tables):
+                if table[k] is not None:
+                    out[i, k] = np.sum(self.left[k] * self._close(k, table[k]))
         return out
-    arr = np.asarray(ops)
-    return [arr] * n_sites
+
+    def pairs(
+        self,
+        left: Sequence[Any],
+        right: Sequence[Any],
+        *,
+        string: Any = None,
+        weights: Any = None,
+    ) -> np.ndarray:
+        r"""Return ordered two-site values with `string` $S$ between the insertions.
+
+        Without `weights`, returns `out[l, r, p, q]`
+        $= \langle \cdots X^{(l)}_p S_{p+1} \cdots S_{q-1} Y^{(r)}_q \cdots \rangle$
+        for $p < q$ and zero for $p \ge q$. With `weights` of shape `(K, N)`,
+        returns `out[k, l, r, q]` $= \sum_{p<q} w_{kp} \langle \cdots \rangle$.
+        The right operators add no transfer steps, so every pair of `left` and
+        `right` costs the same as the left operators alone.
+        """
+        N = self.n_sites
+        X = [_per_site(op, N) for op in left]
+        Y = [_per_site(op, N) for op in right]
+        S = _per_site(string, N)
+        if weights is not None:
+            W = np.asarray(weights)
+            if W.ndim != 2 or W.shape[1] != N:
+                raise ValueError(f"weights must have shape (K, {N}), got {W.shape}.")
+            out = np.zeros((W.shape[0], len(X), len(Y), N), self._result_type(X + Y + [S], W))
+            self._sweep(X, Y, S, 0, N, W, out)
+            return out
+        out = np.zeros((N, len(X), len(Y), N), self._result_type(X + Y + [S]))
+        chi = max(max(a.shape[0], a.shape[2]) for a in (*self.bra, *self.ket))
+        block = max(1, _PAIR_BLOCK_BYTES // (max(1, len(X)) * chi * chi * out.itemsize))
+        for p0 in range(0, N, block):
+            self._sweep(X, Y, S, p0, min(N, p0 + block), None, out[p0 : p0 + block])
+        return out.transpose(1, 2, 0, 3)
+
+    def _sweep(
+        self,
+        X: list[list[np.ndarray | None]],
+        Y: list[list[np.ndarray | None]],
+        S: list[np.ndarray | None],
+        start: int,
+        stop: int,
+        W: np.ndarray | None,
+        out: np.ndarray,
+    ) -> None:
+        """Open left chains at sites `start..stop-1` (or weighted by `W`) and close them at every later site."""
+        N = self.n_sites
+        E: np.ndarray | None = None
+        for q in range(start, N):
+            if E is not None:
+                C = np.stack([self._zeros(q) if y[q] is None else self._close(q, y[q]) for y in Y])
+                n = E.shape[0]
+                vals = E.reshape(n * len(X), -1) @ C.reshape(len(Y), -1).T
+                out[:n, :, :, q] = vals.reshape(n, len(X), len(Y))
+            if q == N - 1:
+                break
+            if E is not None:
+                E = self._step(E, q, S[q])
+            if W is None and q >= stop:
+                continue
+            new = np.stack(
+                [
+                    self._zeros(q + 1) if x[q] is None else self._step(self.left[q], q, x[q])
+                    for x in X
+                ]
+            )
+            if W is None:
+                E = new[None] if E is None else np.concatenate([E, new[None]])
+            else:
+                new = W[:, q, None, None, None] * new[None]
+                E = new if E is None else E + new
+
+    def product(self, ops: Mapping[int, Any]) -> Any:
+        r"""Return $\langle \prod_k O_k \rangle$ with `ops[k]` at MPS position `k` and the background elsewhere."""
+        lo, hi = min(ops), max(ops)
+
+        def op_at(k: int) -> np.ndarray | None:
+            op = ops.get(k, self.background[k])
+            return None if op is None else _as_matrix(op)
+
+        E = self.left[lo]
+        for k in range(lo, hi):
+            E = self._step(E, k, op_at(k))
+        return np.sum(E * self._close(hi, op_at(hi)))
+
+
+def _inverse(order: Sequence[int]) -> np.ndarray:
+    return np.asarray(_inverse_order(tuple(order)), dtype=np.int64)
+
+
+def _in_mps_order(op: Any, order: Sequence[int]) -> Any:
+    """Reorder a per-site operator sequence from physical to MPS order."""
+    if isinstance(op, (list, tuple)):
+        return [op[site] for site in order]
+    return op
+
+
+def _physical(mat: np.ndarray, order: Sequence[int]) -> np.ndarray:
+    """Map trailing `(N, N)` axes from MPS order back to physical lattice order."""
+    inv = _inverse(order)
+    return mat[..., inv[:, None], inv[None, :]]
+
+
+def _symmetric(upper: np.ndarray, lower: np.ndarray, diag: np.ndarray) -> np.ndarray:
+    """Assemble `upper + lower.T` with `diag` on the diagonal (trailing two axes)."""
+    out = (upper + np.swapaxes(lower, -1, -2)).astype(
+        np.result_type(upper, lower, diag), copy=False
+    )
+    idx = np.arange(out.shape[-1])
+    out[..., idx, idx] = diag
+    return out
 
 
 def mps_expect_mpo(mps: Any, mpo: Any) -> float:
@@ -211,34 +364,14 @@ def mps_expect_local(
     r"""Compute local expectation values $\langle \psi | O_k | \psi \rangle$ for all sites in one $O(N \chi^3 d)$ sweep.
 
     Accepts either a single `(d, d)` matrix / `(d,)` diagonal vector broadcast to all
-    sites, or a length-`N` sequence of per-site operators (supporting heterogeneous sites).
+    sites, or a length-`N` sequence of per-site operators in physical order
+    (supporting heterogeneous sites).
     """
-    N = mps.L
-    order = normalize_site_order(N, site_order)
-    op_phys = _normalize_site_ops(ops, N, allow_none=False)
-    op_mps = [op_phys[p] for p in order]
-
-    As = extract_mps_arrays(mps, canonicalize_left_end=True, normalize=True)
-    is_cplx = any(np.iscomplexobj(a) for a in As) or any(
-        o is not None and np.iscomplexobj(o) for o in op_mps
-    )
-    out_mps = np.zeros((N,), dtype=np.complex128 if is_cplx else np.float64)
-
-    A_cur = As[0]
-    for k in range(N):
-        B = _apply_local_op(op_mps[k], A_cur)
-        val = complex(np.sum(A_cur.conj() * B))
-        out_mps[k] = val if is_cplx else float(val.real)
-        if k < N - 1:
-            chi_L, d, chi_R = A_cur.shape
-            _, R = np.linalg.qr(A_cur.reshape(chi_L * d, chi_R), mode="reduced")
-            An = As[k + 1]
-            A_cur = (R @ An.reshape(An.shape[0], -1)).reshape(R.shape[0], An.shape[1], An.shape[2])
-
-    inv = np.empty(N, dtype=np.int64)
-    for p, site in enumerate(order):
-        inv[site] = p
-    return jnp.asarray(out_mps[inv])
+    if ops is None:
+        raise ValueError("Expected local operator or sequence of operators, got None.")
+    order = normalize_site_order(mps.L, site_order)
+    vals = MPSTransfer.from_mps(mps).local([_in_mps_order(ops, order)])[0]
+    return jnp.asarray(vals[_inverse(order)])
 
 
 def mps_expect_two_site(
@@ -253,7 +386,7 @@ def mps_expect_two_site(
     hermitian: bool = True,
     site_order: Sequence[int] | None = None,
 ) -> Array:
-    r"""Compute `(N, N)` two-site expectation matrix in one $O(N^2 \chi^3 d)$ canonical sweep on a `quimb` MPS.
+    r"""Compute the `(N, N)` two-site expectation matrix on a `quimb` MPS in $O(N^2 \chi^3 d)$.
 
     For MPS positions $a < b$, evaluates
     $M_{ab} = \langle \psi | O^{(i)}_a \bigl(\prod_{a < k < b} S_k\bigr) O^{(j)}_b | \psi \rangle$,
@@ -266,82 +399,61 @@ def mps_expect_two_site(
     """
     N = mps.L
     order = normalize_site_order(N, site_order)
-    left_phys = _normalize_site_ops(op_i, N, allow_none=False)
-    right_phys = _normalize_site_ops(op_j, N, allow_none=False)
-    str_phys = _normalize_site_ops(jw_string, N, allow_none=True)
-    diag_phys = _normalize_site_ops(diag_op, N, allow_none=False) if diag_op is not None else None
-
-    left_ops = [left_phys[p] for p in order]
-    right_ops = [right_phys[p] for p in order]
-    str_ops = [str_phys[p] for p in order]
-    diag_ops = [diag_phys[p] for p in order] if diag_phys is not None else None
-
-    compute_rev = (not hermitian) or (reverse_op_i is not None)
-    if compute_rev:
-        rl_phys = _normalize_site_ops(op_j if reverse_op_i is None else reverse_op_i, N)
-        rr_phys = _normalize_site_ops(op_i if reverse_op_j is None else reverse_op_j, N)
-        rev_left: list[np.ndarray | None] | None = [rl_phys[p] for p in order]
-        rev_right: list[np.ndarray | None] | None = [rr_phys[p] for p in order]
+    left = [_in_mps_order(op_i, order)]
+    right = [_in_mps_order(op_j, order)]
+    reverse = (not hermitian) or (reverse_op_i is not None)
+    if reverse:
+        left.append(_in_mps_order(op_j if reverse_op_i is None else reverse_op_i, order))
+        right.append(_in_mps_order(op_i if reverse_op_j is None else reverse_op_j, order))
+    T = MPSTransfer.from_mps(mps)
+    U = T.pairs(left, right, string=_in_mps_order(jw_string, order))
+    if diag_op is None:
+        diag_op = [a @ b for a, b in zip(_per_site(left[0], N), _per_site(right[0], N))]
     else:
-        rev_left = rev_right = None
+        diag_op = _in_mps_order(diag_op, order)
+    lower = U[1, 1] if reverse else U[0, 0].conj()
+    M = _symmetric(U[0, 0], lower, T.local([diag_op])[0])
+    return jnp.asarray(_physical(M, order))
 
-    As = extract_mps_arrays(mps, canonicalize_left_end=True, normalize=True)
-    all_arrs: list[np.ndarray] = list(As)
-    for lst in (left_ops, right_ops, str_ops, diag_ops or [], rev_left or [], rev_right or []):
-        for o in lst:
-            if o is not None:
-                all_arrs.append(o)
-    is_cplx = any(np.iscomplexobj(a) for a in all_arrs)
-    out_mps = np.zeros((N, N), dtype=np.complex128 if is_cplx else np.float64)
 
-    A_cur = As[0]
-    for a in range(N):
-        chi_L, d, chi_R = A_cur.shape
-        if diag_ops is not None:
-            d_op = diag_ops[a]
-        else:
-            lo_a, ro_a = left_ops[a], right_ops[a]
-            assert lo_a is not None and ro_a is not None
-            if lo_a.ndim == 1 and ro_a.ndim == 1:
-                d_op = lo_a * ro_a
-            else:
-                lo_m = np.diag(lo_a) if lo_a.ndim == 1 else lo_a
-                ro_m = np.diag(ro_a) if ro_a.ndim == 1 else ro_a
-                d_op = lo_m @ ro_m
-        v_aa = complex(np.sum(A_cur.conj() * _apply_local_op(d_op, A_cur)))
-        out_mps[a, a] = v_aa if is_cplx else float(v_aa.real)
+def _fermion_correlations(
+    T: MPSTransfer, site: LocalSite
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return `one_rdm[f, a, b]` and `nn[f, g, a, b]` in MPS order."""
+    flavors = _FERMION_FLAVORS.get(site.kind)
+    if flavors is None:
+        raise ValueError(f"Expected a fermion site, got kind {site.kind!r}.")
+    n_f = len(flavors)
+    c_dag_F = _site_ops(site, *(f"c{f}_dag_F" for f in flavors))
+    c = _site_ops(site, *(f"c{f}" for f in flavors))
+    n = _site_ops(site, *(f"n{f}" for f in flavors))
+    (F,) = _site_ops(site, "F")
+    f = np.arange(n_f)
+    hop = T.pairs(c_dag_F, c, string=F)[f, f]
+    dens = np.real(T.pairs(n, n))
+    on_site = np.real(T.local([a @ b for a in n for b in n])).reshape(n_f, n_f, -1)
+    one_rdm = _symmetric(hop, hop.conj(), on_site[f, f])
+    nn = _symmetric(dens, dens.transpose(1, 0, 2, 3), on_site)
+    return one_rdm, nn
 
-        if a < N - 1:
-            A_flat_conj = A_cur.reshape(chi_L * d, chi_R).conj().T
-            E_fwd = A_flat_conj @ _apply_local_op(left_ops[a], A_cur).reshape(chi_L * d, chi_R)
-            E_rev = (
-                A_flat_conj @ _apply_local_op(rev_left[a], A_cur).reshape(chi_L * d, chi_R)
-                if compute_rev and rev_left is not None
-                else None
-            )
-            for b in range(a + 1, N):
-                Ab = As[b]
-                v_ab = _close_right_identity(E_fwd, Ab, right_ops[b], Ab)
-                if is_cplx:
-                    out_mps[a, b] = v_ab
-                else:
-                    out_mps[a, b] = float(v_ab.real)
-                if compute_rev and E_rev is not None and rev_right is not None:
-                    v_ba = _close_right_identity(E_rev, Ab, rev_right[b], Ab)
-                    out_mps[b, a] = v_ba if is_cplx else float(v_ba.real)
-                else:
-                    out_mps[b, a] = np.conj(v_ab) if is_cplx else float(v_ab.real)
 
-                if b < N - 1:
-                    E_fwd = _transfer_step(E_fwd, Ab, str_ops[b], Ab)
-                    if E_rev is not None:
-                        E_rev = _transfer_step(E_rev, Ab, str_ops[b], Ab)
+def mps_fermion_correlations(
+    mps: Any,
+    *,
+    site: LocalSite = SpinfulFermionSite(),
+    site_order: Sequence[int] | None = None,
+) -> tuple[Array, Array]:
+    r"""Compute one-body density matrices and density–density correlators of a fermion MPS.
 
-            _, R = np.linalg.qr(A_cur.reshape(chi_L * d, chi_R), mode="reduced")
-            An = As[a + 1]
-            A_cur = (R @ An.reshape(An.shape[0], -1)).reshape(R.shape[0], An.shape[1], An.shape[2])
-
-    return jnp.asarray(_unpermute_matrix(out_mps, order))
+    For flavors $f$ ($\downarrow, \uparrow$ for `SpinfulFermionSite`, a single
+    flavor for `SpinlessFermionSite`) returns `one_rdm[f, i, j]`
+    $= \langle c_{if}^\dagger c_{jf} \rangle$ and `nn[f, g, i, j]`
+    $= \langle n_{if} n_{jg} \rangle$ in physical site order, from two
+    $O(N^2 \chi^3 d)$ sweeps whose cost is set by $2 n_f$ left operators.
+    """
+    order = normalize_site_order(mps.L, site_order)
+    one_rdm, nn = _fermion_correlations(MPSTransfer.from_mps(mps), site)
+    return jnp.asarray(_physical(one_rdm, order)), jnp.asarray(_physical(nn, order))
 
 
 def mps_moments(
@@ -351,88 +463,21 @@ def mps_moments(
     H_eff: EffectiveHubbardHamiltonian | None = None,
     mpo_cutoff: float = 1e-12,
 ) -> MatterMoments:
-    r"""Compute exact `MatterMoments` in a single $O(N^2 \chi^3 d)$ canonical sweep."""
-    N = mps.L
-    order = normalize_site_order(N, site_order)
-    As = extract_mps_arrays(mps, canonicalize_left_end=True, normalize=True)
-    is_cplx = any(np.iscomplexobj(A) for A in As)
-    rdm_dtype = np.complex128 if is_cplx else np.float64
-
-    one_rdm_dn = np.zeros((N, N), dtype=rdm_dtype)
-    one_rdm_up = np.zeros((N, N), dtype=rdm_dtype)
-    nn_dd = np.zeros((N, N), dtype=np.float64)
-    nn_uu = np.zeros((N, N), dtype=np.float64)
-    nn_du = np.zeros((N, N), dtype=np.float64)
-
-    A_cur = As[0]
-    for a in range(N):
-        chi_L, d, chi_R = A_cur.shape
-        p_s = np.sum(np.abs(A_cur) ** 2, axis=(0, 2))
-        n_up_a = float(p_s[1] + p_s[3])
-        n_dn_a = float(p_s[2] + p_s[3])
-        n_dbl_a = float(p_s[3])
-
-        one_rdm_dn[a, a] = n_dn_a
-        one_rdm_up[a, a] = n_up_a
-        nn_dd[a, a] = n_dn_a
-        nn_uu[a, a] = n_up_a
-        nn_du[a, a] = n_dbl_a
-
-        if a < N - 1:
-            A_flat_conj = A_cur.reshape(chi_L * d, chi_R).conj().T
-            E_dn = A_flat_conj @ _apply_local_op(C_DN_DAG_F, A_cur).reshape(chi_L * d, chi_R)
-            E_up = A_flat_conj @ _apply_local_op(C_UP_DAG_F, A_cur).reshape(chi_L * d, chi_R)
-            E_nd = A_flat_conj @ _apply_local_op(_N_DN_DIAG, A_cur).reshape(chi_L * d, chi_R)
-            E_nu = A_flat_conj @ _apply_local_op(_N_UP_DIAG, A_cur).reshape(chi_L * d, chi_R)
-
-            for b in range(a + 1, N):
-                Ab = As[b]
-                v_dn = _close_right_identity(E_dn, Ab, C_DN, Ab)
-                v_up = _close_right_identity(E_up, Ab, C_UP, Ab)
-                v_dd = float(np.real(_close_right_identity(E_nd, Ab, _N_DN_DIAG, Ab)))
-                v_uu = float(np.real(_close_right_identity(E_nu, Ab, _N_UP_DIAG, Ab)))
-                v_du = float(np.real(_close_right_identity(E_nd, Ab, _N_UP_DIAG, Ab)))
-                v_ud = float(np.real(_close_right_identity(E_nu, Ab, _N_DN_DIAG, Ab)))
-
-                if is_cplx:
-                    one_rdm_dn[a, b] = v_dn
-                    one_rdm_dn[b, a] = np.conj(v_dn)
-                    one_rdm_up[a, b] = v_up
-                    one_rdm_up[b, a] = np.conj(v_up)
-                else:
-                    one_rdm_dn[a, b] = one_rdm_dn[b, a] = float(np.real(v_dn))
-                    one_rdm_up[a, b] = one_rdm_up[b, a] = float(np.real(v_up))
-
-                nn_dd[a, b] = nn_dd[b, a] = v_dd
-                nn_uu[a, b] = nn_uu[b, a] = v_uu
-                nn_du[a, b] = v_du
-                nn_du[b, a] = v_ud
-
-                if b < N - 1:
-                    E_dn = _transfer_step(E_dn, Ab, _F_DIAG, Ab)
-                    E_up = _transfer_step(E_up, Ab, _F_DIAG, Ab)
-                    E_nd = _transfer_step(E_nd, Ab, None, Ab)
-                    E_nu = _transfer_step(E_nu, Ab, None, Ab)
-
-            _, R = np.linalg.qr(A_cur.reshape(chi_L * d, chi_R), mode="reduced")
-            An = As[a + 1]
-            A_cur = (R @ An.reshape(An.shape[0], -1)).reshape(R.shape[0], d, An.shape[2])
-
-    one_rdm_dn_p = _unpermute_matrix(one_rdm_dn, order)
-    one_rdm_up_p = _unpermute_matrix(one_rdm_up, order)
-    nn_dd_p = _unpermute_matrix(nn_dd, order)
-    nn_uu_p = _unpermute_matrix(nn_uu, order)
-    nn_du_p = _unpermute_matrix(nn_du, order)
-    density_p = np.real(np.diag(one_rdm_dn_p) + np.diag(one_rdm_up_p))
+    r"""Compute exact spinful-fermion `MatterMoments` with `mps_fermion_correlations`."""
+    order = normalize_site_order(mps.L, site_order)
+    one_rdm, nn = _fermion_correlations(MPSTransfer.from_mps(mps), SpinfulFermionSite())
+    one_rdm = _physical(one_rdm, order)
+    nn = _physical(nn, order)
+    density = np.real(np.einsum("fii->i", one_rdm))
 
     mom_zero_e = MatterMoments(
         energy=jnp.asarray(0.0, dtype=jnp.float64),
-        one_rdm_dn=jnp.asarray(one_rdm_dn_p),
-        one_rdm_up=jnp.asarray(one_rdm_up_p),
-        density=jnp.asarray(density_p, dtype=jnp.float64),
-        nn_dd=jnp.asarray(nn_dd_p, dtype=jnp.float64),
-        nn_uu=jnp.asarray(nn_uu_p, dtype=jnp.float64),
-        nn_du=jnp.asarray(nn_du_p, dtype=jnp.float64),
+        one_rdm_dn=jnp.asarray(one_rdm[0]),
+        one_rdm_up=jnp.asarray(one_rdm[1]),
+        density=jnp.asarray(density, dtype=jnp.float64),
+        nn_dd=jnp.asarray(nn[0, 0], dtype=jnp.float64),
+        nn_uu=jnp.asarray(nn[1, 1], dtype=jnp.float64),
+        nn_du=jnp.asarray(nn[0, 1], dtype=jnp.float64),
     )
 
     if H_eff is None:
@@ -456,45 +501,24 @@ def mps_moments(
 def mps_spin_correlations(
     mps: Any,
     *,
+    site: LocalSite = SpinfulFermionSite(),
     site_order: Sequence[int] | None = None,
 ) -> Array:
-    r"""Compute exact vector spin–spin correlation matrix $\langle \mathbf{S}_i \cdot \mathbf{S}_j \rangle$.
+    r"""Compute the vector spin–spin correlation matrix $\langle \mathbf{S}_i \cdot \mathbf{S}_j \rangle$.
 
     Evaluates
     $\langle \mathbf{S}_i \cdot \mathbf{S}_j \rangle
     = \langle S_i^z S_j^z \rangle + \tfrac{1}{2}\bigl(\langle S_i^+ S_j^- \rangle + \langle S_i^- S_j^+ \rangle\bigr)$
-    in a single $O(N^2 \chi^3 d)$ canonical sweep on a 4-dim spinful fermion `quimb` MPS.
+    from the `Sz`, `Sp`, `Sm` operators of `site` (`SpinfulFermionSite` or
+    `SpinSite`, in that site's units) in one $O(N^2 \chi^3 d)$ sweep.
     """
-    N = mps.L
-    order = normalize_site_order(N, site_order)
-    As = extract_mps_arrays(mps, canonicalize_left_end=True, normalize=True)
-
-    S_mps = np.zeros((N, N), dtype=np.float64)
-    A_cur = As[0]
-    for a in range(N):
-        chi_L, d, chi_R = A_cur.shape
-        S_mps[a, a] = float(np.real(np.sum(A_cur.conj() * _apply_local_op(_S2_DIAG, A_cur))))
-        if a < N - 1:
-            A_flat_conj = A_cur.reshape(chi_L * d, chi_R).conj().T
-            E_zz = A_flat_conj @ _apply_local_op(_SZ_DIAG, A_cur).reshape(chi_L * d, chi_R)
-            E_pm = A_flat_conj @ _apply_local_op(_SP_OP, A_cur).reshape(chi_L * d, chi_R)
-            E_mp = A_flat_conj @ _apply_local_op(_SM_OP, A_cur).reshape(chi_L * d, chi_R)
-            for b in range(a + 1, N):
-                Ab = As[b]
-                v_zz = float(np.real(_close_right_identity(E_zz, Ab, _SZ_DIAG, Ab)))
-                v_pm = float(np.real(_close_right_identity(E_pm, Ab, _SM_OP, Ab)))
-                v_mp = float(np.real(_close_right_identity(E_mp, Ab, _SP_OP, Ab)))
-                val = v_zz + 0.5 * (v_pm + v_mp)
-                S_mps[a, b] = S_mps[b, a] = val
-                if b < N - 1:
-                    E_zz = _transfer_step(E_zz, Ab, None, Ab)
-                    E_pm = _transfer_step(E_pm, Ab, None, Ab)
-                    E_mp = _transfer_step(E_mp, Ab, None, Ab)
-            _, R = np.linalg.qr(A_cur.reshape(chi_L * d, chi_R), mode="reduced")
-            An = As[a + 1]
-            A_cur = (R @ An.reshape(An.shape[0], -1)).reshape(R.shape[0], d, An.shape[2])
-
-    return jnp.asarray(_unpermute_matrix(S_mps, order), dtype=jnp.float64)
+    order = normalize_site_order(mps.L, site_order)
+    Sz, Sp, Sm = _site_ops(site, "Sz", "Sp", "Sm")
+    T = MPSTransfer.from_mps(mps)
+    U = T.pairs([Sz, Sp, Sm], [Sz, Sm, Sp])
+    upper = np.real(U[0, 0] + 0.5 * (U[1, 1] + U[2, 2]))
+    diag = np.real(T.local([Sz @ Sz + 0.5 * (Sp @ Sm + Sm @ Sp)])[0])
+    return jnp.asarray(_physical(_symmetric(upper, upper, diag), order), dtype=jnp.float64)
 
 
 def mps_pair_correlations(
@@ -503,36 +527,18 @@ def mps_pair_correlations(
     site_order: Sequence[int] | None = None,
     bonds: Sequence[tuple[int, int]] | Array | None = None,
 ) -> PairCorrelations:
-    r"""Compute exact bare $s$-wave `P_s_ij` and singlet-bond `P_bond` correlations on a `quimb` MPS."""
+    r"""Compute exact bare $s$-wave `P_s_ij` and singlet-bond `P_bond` correlations on a spinful `quimb` MPS."""
     N = mps.L
     order = normalize_site_order(N, site_order)
-    inv_order = np.empty(N, dtype=np.int64)
-    for p, site in enumerate(order):
-        inv_order[site] = p
+    inv_order = _inverse(order)
+    pair_dag, pair, c_dn_F, c_up_F, c_dn, c_up, F, eye = _site_ops(
+        SpinfulFermionSite(), "pair_s_dag", "pair_s", "c_dn_F", "c_up_F", "c_dn", "c_up", "F", "I"
+    )
+    T = MPSTransfer.from_mps(mps)
 
-    As_R = extract_mps_arrays(mps, canonicalize_left_end=True, normalize=True)
-
-    # 1. Onsite s-wave pairing P_s_ij via O(N^2 chi^3 d) right-canonical sweep
-    P_s_mps = np.zeros((N, N), dtype=np.complex128)
-    A_cur = As_R[0]
-    for a in range(N):
-        chi_L, d, chi_R = A_cur.shape
-        P_s_mps[a, a] = float(np.sum(np.abs(A_cur[:, 3, :]) ** 2))
-        if a < N - 1:
-            A_flat_conj = A_cur.reshape(chi_L * d, chi_R).conj().T
-            E_s = A_flat_conj @ _apply_local_op(PAIR_S_DAG, A_cur).reshape(chi_L * d, chi_R)
-            for b in range(a + 1, N):
-                Ab = As_R[b]
-                val = _close_right_identity(E_s, Ab, PAIR_S, Ab)
-                P_s_mps[a, b] = val
-                P_s_mps[b, a] = np.conj(val)
-                if b < N - 1:
-                    E_s = _transfer_step(E_s, Ab, None, Ab)
-            _, R = np.linalg.qr(A_cur.reshape(chi_L * d, chi_R), mode="reduced")
-            An = As_R[a + 1]
-            A_cur = (R @ An.reshape(An.shape[0], -1)).reshape(R.shape[0], d, An.shape[2])
-
-    P_s_phys = _unpermute_matrix(P_s_mps, order)
+    P_s = T.pairs([pair_dag], [pair])[0, 0]
+    P_s = _symmetric(P_s, P_s.conj(), T.local([pair_dag @ pair])[0])
+    P_s_phys = _physical(P_s, order)
 
     bonds_arr = (
         np.zeros((0, 2), dtype=np.int64)
@@ -540,67 +546,37 @@ def mps_pair_correlations(
         else np.asarray(bonds, dtype=np.int64).reshape(-1, 2)
     )
     M_bonds = bonds_arr.shape[0]
-    if M_bonds == 0:
-        return PairCorrelations(
-            P_s_ij=jnp.asarray(P_s_phys, dtype=jnp.complex128),
-            P_bond=jnp.zeros((0, 0), dtype=jnp.complex128),
-        )
 
-    # 2. Exact singlet-bond correlations P_bond[alpha, beta] = <b_alpha psi | b_beta psi>
-    L_env: list[np.ndarray] = [np.ones((1, 1), dtype=As_R[0].dtype)]
-    for k in range(N):
-        L_env.append(_transfer_step(L_env[-1], As_R[k], None, As_R[k]))
-
-    bond_specs: list[list[tuple[float, int, int, np.ndarray, np.ndarray | None]]] = []
-    bond_spans: list[tuple[int, int]] = []
+    # b_(i, j) as signed products of position-ordered fermion operators with JW strings.
     inv_sqrt2 = 1.0 / math.sqrt(2.0)
+    bond_terms: list[list[tuple[float, dict[int, np.ndarray]]]] = []
     for bi, bj in bonds_arr:
         pi, pj = int(inv_order[int(bi)]), int(inv_order[int(bj)])
         if pi == pj:
-            bond_specs.append([(math.sqrt(2.0), pi, pi, PAIR_S, None)])
-            bond_spans.append((pi, pi))
-        else:
-            a, b = (pi, pj) if pi < pj else (pj, pi)
-            bond_specs.append(
-                [
-                    (inv_sqrt2, a, b, C_DN_F, C_UP),
-                    (-inv_sqrt2, a, b, C_UP_F, C_DN),
-                ]
-            )
-            bond_spans.append((a, b))
-
-    def _op_at(spec: tuple[float, int, int, np.ndarray, np.ndarray | None], k: int):
-        _, a, b, op_a, op_b = spec
-        if k == a:
-            return op_a
-        if op_b is not None and k == b:
-            return op_b
-        if a < k < b:
-            return _F_DIAG
-        return None
+            bond_terms.append([(math.sqrt(2.0), {pi: pair})])
+            continue
+        a, b = min(pi, pj), max(pi, pj)
+        string = {k: F for k in range(a + 1, b)}
+        bond_terms.append(
+            [
+                (inv_sqrt2, {a: c_dn_F, **string, b: c_up}),
+                (-inv_sqrt2, {a: c_up_F, **string, b: c_dn}),
+            ]
+        )
 
     P_bond = np.zeros((M_bonds, M_bonds), dtype=np.complex128)
-    for idx1 in range(M_bonds):
-        a1, b1 = bond_spans[idx1]
-        for idx2 in range(idx1, M_bonds):
-            a2, b2 = bond_spans[idx2]
-            s_min = min(a1, a2)
-            s_max = max(b1, b2)
+    for i1 in range(M_bonds):
+        for i2 in range(i1, M_bonds):
             total = 0.0 + 0.0j
-            for sp1 in bond_specs[idx1]:
-                for sp2 in bond_specs[idx2]:
-                    E = L_env[s_min]
-                    for k in range(s_min, s_max + 1):
-                        A1_k = _apply_local_op(_op_at(sp1, k), As_R[k])
-                        A2_k = _apply_local_op(_op_at(sp2, k), As_R[k])
-                        if k < s_max:
-                            E = _transfer_step(E, A1_k, None, A2_k)
-                        else:
-                            total += (sp1[0] * sp2[0]) * _close_right_identity(
-                                E, A1_k, None, A2_k
-                            )
-            P_bond[idx1, idx2] = total
-            P_bond[idx2, idx1] = np.conj(total)
+            for w1, ops1 in bond_terms[i1]:
+                for w2, ops2 in bond_terms[i2]:
+                    ops = {
+                        k: ops1.get(k, eye).conj().T @ ops2.get(k, eye)
+                        for k in ops1.keys() | ops2.keys()
+                    }
+                    total += w1 * w2 * T.product(ops)
+            P_bond[i1, i2] = total
+            P_bond[i2, i1] = np.conj(total)
 
     return PairCorrelations(
         P_s_ij=jnp.asarray(P_s_phys, dtype=jnp.complex128),
@@ -616,9 +592,8 @@ def mps_density_density_time_derivative(
     mpo_cutoff: float = 1e-12,
     apply_max_bond: int = 256,
 ) -> Array:
-    r"""Compute exact real `(N, N)` matrix $2\operatorname{Im}\,\langle\psi | n_i n_j | T_{\mathrm{eff}} \psi\rangle$ via transition transfer sweep."""
-    N = mps.L
-    order = normalize_site_order(N, site_order)
+    r"""Compute the real `(N, N)` matrix $2\,\mathrm{Im}\,\langle\psi | n_i n_j | T_{\mathrm{eff}} \psi\rangle$ from transition environments."""
+    order = normalize_site_order(mps.L, site_order)
 
     mps_n = mps.copy()
     nrm = float(np.real(mps_n.norm()))
@@ -636,40 +611,15 @@ def mps_density_density_time_derivative(
         mps_n, compress=True, cutoff=min(mpo_cutoff, 1e-13), max_bond=apply_max_bond
     )
 
-    As = extract_mps_arrays(mps_n, canonicalize_left_end=False, normalize=False)
-    Bs = extract_mps_arrays(phi, canonicalize_left_end=False, normalize=False)
-
-    dtype = np.result_type(*(a.dtype for a in As), *(b.dtype for b in Bs))
-    L_ov: list[np.ndarray] = [np.ones((1, 1), dtype=dtype)]
-    for k in range(N):
-        L_ov.append(_transfer_step(L_ov[-1], As[k], None, Bs[k]))
-
-    R_ov: list[np.ndarray] = [np.ones((1, 1), dtype=dtype)] * (N + 1)
-    for k in range(N - 1, -1, -1):
-        Ak, Bk = As[k], Bs[k]
-        BR = np.einsum("lsr,qr->lsq", Bk, R_ov[k + 1])
-        R_ov[k] = np.einsum("asr,bsr->ab", Ak.conj(), BR)
-
-    M_mps = np.zeros((N, N), dtype=np.complex128)
-    for a in range(N):
-        E_aa = _transfer_step(L_ov[a], As[a], _N2_DIAG, Bs[a])
-        M_mps[a, a] = complex(np.sum(E_aa * R_ov[a + 1]))
-
-        if a < N - 1:
-            E = _transfer_step(L_ov[a], As[a], _N_DIAG, Bs[a])
-            for b in range(a + 1, N):
-                E_close = _transfer_step(E, As[b], _N_DIAG, Bs[b])
-                val = complex(np.sum(E_close * R_ov[b + 1]))
-                M_mps[a, b] = val
-                M_mps[b, a] = val
-                if b < N - 1:
-                    E = _transfer_step(E, As[b], None, Bs[b])
-
-    M_phys = _unpermute_matrix(M_mps, order)
-    return jnp.asarray(2.0 * np.imag(M_phys), dtype=jnp.float64)
+    (n,) = _site_ops(SpinfulFermionSite(), "n_tot")
+    T = MPSTransfer.from_mps(mps_n, ket=phi)
+    U = T.pairs([n], [n])[0, 0]
+    M = _symmetric(U, U, T.local([n @ n])[0])
+    return jnp.asarray(2.0 * np.imag(_physical(M, order)), dtype=jnp.float64)
 
 
 __all__ = [
+    "MPSTransfer",
     "extract_mpo_arrays",
     "extract_mps_arrays",
     "mps_density_density_time_derivative",
@@ -677,6 +627,7 @@ __all__ = [
     "mps_expect_local",
     "mps_expect_mpo",
     "mps_expect_two_site",
+    "mps_fermion_correlations",
     "mps_moments",
     "mps_pair_correlations",
     "mps_spin_correlations",

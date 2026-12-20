@@ -1,0 +1,1320 @@
+# Each chart reads saved benchmark columns or a closed form in src/media/plots.ts.
+
+Physical systems:
+
+  phonon:
+    topic: Electron–phonon coupling
+    question: Lattice distortion around an electron
+    answer: The distortion fades within a few lattice sites.
+    setup: Holstein polaron
+    source: polaron/published/profiles_N50.csv
+    plot:
+      columns: [i, x]
+      where:
+        model: Holstein
+        k: 0
+        g: 1
+      range: [-6, 6]
+      xlabel: Site relative to electron
+      ylabel: Shift in vacuum widths
+      xticks: [-6, -3, 0, 3, 6]
+      yticks: [-2, -1, 0]
+      kind: stems
+    drawing: [[Electron, 64, 15], [Atom, 125, 38]]
+    motivation: A mobile electron carries a cloud of lattice vibrations.
+    result:
+      label: Fig. 2a
+      anchor: figure-2-holstein-phonon-quadrature-profiles-and-squeezing-correlations
+      refs: [fig2]
+    paper: '1707.05902'
+    note: On a 50-site ring at zero momentum and unit coupling, the shift three sites away is below 6% of its peak. Negative
+      values give the direction of displacement.
+
+  bose-polaron:
+    topic: Bose polarons
+    question: Boson density near an impurity
+    answer: Bosons form a dense cloud around the impurity.
+    setup: Fixed impurity · 3D gas
+    source: bose_polaron/fig5_beyond_bogoliubov_profiles.csv
+    plot:
+      columns: [r_Lg, rho_n0_GS]
+      where:
+        profile: heavy_Minf
+      range: [null, 10]
+      xlabel: Distance / interaction range
+      ylabel: Density / bulk density
+      xticks: [0, 2, 4, 6, 8, 10]
+      yticks: [0, 100, 200, 300, 400]
+      kind: area
+    drawing: [[Impurity, 66, 39], [Bosons, 104, 57]]
+    motivation: An attractive impurity pulls bosons out of the surrounding gas.
+    result:
+      label: Finer grid in Fig. 2b
+      anchor: arxiv230609075-fig-2-infinitely-heavy-impurity-hybrid-born-renormalization-benchmark
+    paper: '2306.09075'
+    note: The density is measured relative to the bulk gas (background level 1) for a fixed impurity, and Fig. 2b uses
+      a finer grid.
+
+  fermi-polaron:
+    topic: Fermi polarons
+    question: Polaron–molecule energy crossing
+    answer: Past the crossing, a bound molecule has lower energy.
+    setup: 2D gas · radial cut
+    source: fermi_polaron/fig3_2d_polaron_molecule.csv
+    plot:
+      columns: [x, y1, y2]
+      where:
+        section: radial_energy
+      range: [0.35, null]
+      xlabel: 1 / (Fermi momentum × scattering length)
+      ylabel: Shifted energy / Fermi energy
+      xticks: [0, 1, 2, 3, 4]
+      yticks: [-0.8, -0.4, 0, 0.4]
+      labels: [Polaron, Molecule]
+      kind: points
+    drawing: [[Fermi sea, 39, 38], [Bound pair, 108, 27]]
+    motivation: An impurity can disturb the Fermi sea or bind a fermion into a molecule.
+    result:
+      label: Fig. 2a
+      anchor: 2209-fig2
+      refs: [2209-fig2]
+    paper: '2209.10998'
+    note: This equal-mass radial cut covers only Fig. 2a, with the binding offset included in both energies; the export
+      labels it kF/20 regardless of grid, and all four spot checks agree with the kF/40 values within 10⁻⁷ in Fermi
+      energy units.
+
+  ramsey:
+    topic: Heavy impurities
+    question: Impurity coherence decay
+    answer: The decay rate rises with temperature, then levels off.
+    setup: Fixed impurity · Fermi gas
+    source: fermi_polaron/fig13_high_t_decoherence.csv
+    plot:
+      columns: [T_over_TF, gamma_fda, gamma_bosonization]
+      where:
+        inv_kFa: -1.5
+      xlabel: Temperature / Fermi temperature
+      ylabel: Decay rate / Fermi energy
+      xticks: [0, 0.2, 0.4, 0.6, 0.8]
+      yticks: [0, 0.05, 0.1, 0.15, 0.2, 0.25]
+      labels: [Ramsey, Low T]
+      kind: points
+    drawing: [[Impurity, 10, 37], [Fading signal, 109, 50]]
+    motivation: The gas scatters differently from the two impurity spin states, reducing their coherence.
+    result:
+      label: Fig. 13
+      anchor: figure-13-high-temperature-decoherence-rate-fda-vs-toeplitz-vs-bosonization
+      refs: [fig13]
+    paper: '1702.08587'
+    note: At the highest temperature the low-temperature estimate from bosonization is nearly twice the fitted rate,
+      evaluated at 1/(kF a) = −1.5, kF r* = 0.8, and ℏ = 1.
+
+  charge-order:
+    topic: Hubbard–Holstein model
+    question: Charge and spin order
+    answer: Repulsion tips the balance from charge order to spin order.
+    setup: 8 sites vs 16 published
+    source: ngsed/data_1910/fig5_6_8_17_cuts_w5.csv
+    plot:
+      columns: [u, N_pi, S_pi]
+      where:
+        lambda: 2
+      xlabel: Repulsion / hopping energy
+      ylabel: Alternating correlations
+      xticks: [0, 2, 4, 6, 8, 10]
+      yticks: [0, 2, 4, 6, 8]
+      labels: [Charge, Spin]
+      kind: points
+    drawing: [[More charge, 17, 7], [Less charge, 105, 78]]
+    motivation: Phonons favor pairs on the same site, while repulsion pushes electrons apart.
+    result:
+      label: Fig. 5a
+      anchor: arxiv191001792-fig-5-structure-factors-phase-maps-and-excitation-gap-omega-5t
+      refs: [1910-fig5]
+    paper: '1910.01792'
+    note: Alternating charge and spin correlations are computed at phonon coupling 2 on 8 sites, compared with 16 sites
+      in the paper.
+
+  thermal-pairing:
+    topic: Superconductivity
+    question: Pairing at finite temperature
+    answer: Uniform pairing weakens and then disappears.
+    setup: Uniform Holstein phase
+    source: temperature/cuts.csv
+    plot:
+      columns: [T, Delta_0]
+      where:
+        g: 4.3
+      xlabel: Temperature / hopping energy
+      ylabel: Pair amplitude / hopping energy
+      xticks: [0, 0.3, 0.6, 0.9, 1.2]
+      yticks: [0, 0.5, 1, 1.5]
+      kind: area
+    drawing: [[Spin pair, 47, 17], [Lattice, 112, 63]]
+    motivation: Heating disrupts the collective order of electron pairs.
+    result:
+      label: Fig. 3a
+      anchor: figure-3ab-temperature-cuts-of-gaps-and-filling-response
+      refs: [fig3]
+    paper: '1912.11907'
+    note: The uniform pairing amplitude vanishes near T/t = 0.65 while the excitation gap remains finite. The 50 × 50
+      lattice has filling 0.60 per spin and electron–phonon coupling 4.3 times the hopping energy.
+
+  trapped-ions:
+    topic: Trapped ions
+    question: Spin domain wall width
+    answer: A stronger force narrows the wall below one ion spacing.
+    setup: 48 ions · finite chain
+    source: ions/s6_domain_wall.csv
+    plot:
+      columns: [F_z, W_z_rms]
+      where:
+        N: 48
+      xlabel: Spin-dependent force (model units)
+      ylabel: RMS wall width (sites)
+      xticks: [4, 6, 8, 10]
+      yticks: [0, 5, 10, 15, 20]
+      kind: points
+    drawing: [[Laser, 28, 22], [Ion, 98, 46]]
+    motivation: A spin-dependent force separates the ions into domains of opposite spin.
+    result:
+      label: Fig. S6b
+      anchor: figure-s6-phase-separated-domain-wall-width-w_z
+      refs: [figs6]
+    paper: '2108.13730'
+    note: On the 48-ion branch, the root-mean-square width (the square root of the second moment in Eq. S46) falls from
+      about 18 sites to less than one; the weakest force shown samples a metastable domain wall.
+
+  rabi:
+    topic: Rabi–Hubbard model
+    question: Spin polarization reversal
+    answer: Only the stronger coupling reverses the spin polarization.
+    setup: Two ions · exact dynamics
+    source: rabi_hubbard/exact_dynamics_n2.csv
+    plot:
+      columns: [t_us, sz_edge]
+      where:
+        g_khz: 2
+      compare:
+        g_khz: 7
+      xlabel: Time (microseconds)
+      ylabel: Edge spin polarization
+      xticks: [0, 100, 200, 300, 400]
+      yticks: [-1, 0, 1]
+      labels: [2 kHz, 7 kHz]
+    drawing: [[Spin, 12, 16], [Vibration, 115, 59]]
+    motivation: The motion of the ions can transfer population between spin states.
+    result:
+      label: Fig. 3a
+      anchor: rabi-dynamics
+      refs: [fig3]
+    paper: '2110.03227'
+    note: The two frequencies, 2 and 7 kHz, label the coupling between a spin and its ion’s motion. Both ions start with
+      polarization +1 and no phonons. The calculation uses a finite phonon cutoff.
+
+  nonuniform-dicke:
+    topic: Nonuniform Dicke model
+    question: Total spin under unequal couplings
+    answer: Unequal couplings reduce the total spin.
+    setup: 60 ions · two clusters
+    source: nonuniform_dicke/echo.csv
+    plot:
+      columns: [time_ms, s2]
+      where:
+        initial: x
+        clusters: 2
+      xlabel: Time (ms)
+      ylabel: Normalized total spin ⟨S²⟩
+      xticks: [0, 1, 2, 3, 4]
+      yticks: [0, 0.25, 0.5, 0.75, 1]
+    drawing: [[Spins, 26, 15], [Shared mode, 116, 71]]
+    motivation: All 60 spins start aligned along −x.
+    result:
+      label: Fig. 1g
+      anchor: guo-fig1
+    paper: '2603.27627'
+    note: The model groups the ions into two clusters with different couplings. We divide ⟨S²⟩ by its maximum, 30 × 31.
+      Values below one show that part of the state has left the fully symmetric spin sector. This curve shows the model
+      prediction for one of the two initial states in Fig. 1g.
+
+  dicke:
+    topic: Dicke model
+    question: Ground-state photon number
+    answer: Strong coupling puts photons in the ground state.
+    setup: One mode · resonant spins
+    source: dicke_ising/data/fig2_dicke.nc
+    plot:
+      columns: [g_grid, n_ref]
+      select_rows: { column: sizes, values: [100, 10] }
+      xlabel: Coupling g (cavity frequency units)
+      ylabel: Mean photons per spin
+      xticks: [0.2, 0.4, 0.6, 0.8]
+      yticks: [0, 0.2, 0.4, 0.6]
+      labels: [100 spins, 10 spins]
+    drawing: [[Cavity mode, 45, 22], [Spin, 110, 53]]
+    motivation: Many spins acting together can populate a cavity without an external drive.
+    result:
+      label: Fig. 2b
+      anchor: fig-2-pure-dicke-model-j-0-n-10text100
+      refs: [fig2]
+    paper: '2607.17934'
+    note: All spins couple to a single light mode with no direct spin interaction; the photon count rises near g = 0.5
+      and reaches about 54 photons in the ground state of 100 spins at g = 0.8.
+
+  polariton:
+    topic: Electron in a cavity
+    question: Band flattening in a cavity
+    answer: Strong coupling flattens the lowest band.
+    setup: One electron · one mode
+    source: cavity_qed/data/fig2.nc
+    plot:
+      columns: [k, tb_0.1, tb_2]
+      row: 0
+      scale_x: 1.2732395447351628
+      xlabel: Crystal momentum (π/d)
+      ylabel: Energy (cavity frequency units)
+      xticks: [-1, -0.5, 0, 0.5, 1]
+      yticks: [0.1, 0.2, 0.3, 0.4, 0.5]
+      labels: [Coupling 0.1, Coupling 2]
+    drawing: [[Cavity mode, 45, 14], [Electron, 100, 58]]
+    motivation: Coupling to the cavity field makes the electron heavier, so it tunnels less between lattice sites.
+    result:
+      label: Fig. 2e
+      anchor: ashida-2021-fig-2
+    paper: '2010.03583'
+    note: One electron moves in a cosine lattice coupled to one cavity mode; the lattice depth 5/16 is inferred from
+      the published curves (the caption states 5), and between couplings 0.1 and 2 the bandwidth falls from 0.177 to
+      0.001 cavity frequencies.
+
+  cylinder:
+    topic: Electrons on a cylinder
+    question: Phonon effects on electron hopping
+    answer: Vibrations reduce hopping on both cylinders.
+    setup: 5 × 2 vs 48 × 4 published
+    source: ngsmps/data_2607/table2_teff.csv
+    plot:
+      columns: [lambda, t_eff_x_cyl, t_eff_x_pub]
+      xlabel: Electron–phonon coupling
+      ylabel: Fraction of bare hopping
+      xticks: [0, 1, 2, 3, 4]
+      yticks: [0.7, 0.8, 0.9, 1]
+      labels: [5 × 2, 48 × 4]
+      kind: points
+    drawing: [[Cylinder, 25, 10], [Sites, 108, 61]]
+    motivation: An electron has to rearrange the lattice when it hops.
+    result:
+      label: Table II
+      anchor: arxiv260708176-table-ii-bulk-polaronic-hopping-renormalization-along-u-2lambda
+      refs: [tableii]
+    paper: '2607.08176'
+    note: We compare hopping along a 5 × 2 cylinder with the published 48 × 4 result. Repulsion rises with the phonon
+      coupling so the static attraction and repulsion cancel.
+
+  bose-hubbard:
+    topic: Bose–Hubbard chain
+    question: Excitation decay and momentum
+    answer: The lower-momentum excitation largely survives.
+    setup: Two lattice momenta
+    source: bose_hubbard/fig8_beliaev_survival.csv
+    plot:
+      columns: [t, W_k50, W_k88]
+      xlabel: Time in hopping units
+      ylabel: Survival probability
+      xticks: [0, 100, 200, 300, 400, 500]
+      yticks: [0, 0.5, 1]
+      labels: [0.20π, 0.35π]
+    drawing: [[Boson, 18, 44], [Lattice well, 88, 67]]
+    motivation: Interactions can split a collective excitation into a pair.
+    result:
+      label: Fig. 8
+      anchor: figure-8-real-time-1-particle-survival-weight-and-beliaev-damping
+      refs: [fig8]
+    paper: '1907.04837'
+    note: On a ring of 501 sites the momenta are 2π times 50/501 and 88/501. At a repulsion of 0.01 times the hopping,
+      only the second enters the two-particle continuum.
+
+  droplet:
+    topic: Dipolar droplets
+    question: Critical atom number for a droplet
+    answer: Stronger repulsion raises the atom count needed for a liquid.
+    setup: Dysprosium-162 · 3D
+    source: dipolar_bec/dy162_critical_number.csv
+    plot:
+      columns: [a_s_aB, N_crit_GST_129aB]
+      xlabel: Scattering length (Bohr radii)
+      ylabel: Critical atom count
+      xticks: [80, 85, 90, 95, 100, 106]
+      yticks: [0, 3000, 6000, 9000, 12000]
+      kind: points
+    drawing: [[Dilute gas, 20, 25], [Liquid drop, 116, 68]]
+    motivation: Contact repulsion competes with the attraction between aligned magnetic dipoles.
+    result:
+      label: Fig. 4
+      anchor: fig-4-critical-atom-number-of-self-bound-liquid-droplets-in-dysprosium-162
+      refs: [fig4]
+    paper: '2002.11298'
+    note: At a dipolar length of 129 Bohr radii, the self-bound threshold rises from 1,869 to 11,218 atoms as the
+      scattering length increases from 80 to 106 Bohr radii (compared with 1,621 atoms reported in the paper at 80 Bohr
+      radii).
+
+  hubbard:
+    topic: Fermi–Hubbard model
+    question: Double occupancy
+    answer: Attraction favors pairs and repulsion favors single electrons.
+    setup: 10 × 10 lattice · half filled
+    source: kraus_hubbard/1005_5284_half_filling_gs.csv
+    plot:
+      columns: [u, C00]
+      xlabel: On-site interaction / hopping energy
+      ylabel: Chance of single occupancy
+      xticks: [-10, -5, 0, 5, 10]
+      yticks: [0, 0.25, 0.5, 0.75, 1]
+      kind: points
+    drawing: [[Spin up, 16, 39], [Spin down, 122, 59]]
+    motivation: At half filling, empty and doubly occupied sites are equally common on average.
+    result:
+      label: Repulsive case in Fig. 9
+      anchor: fig-9-10055284-repulsive-local-magnetic-moment-c00
+    paper: '1005.5284'
+    note: On the 10 × 10 lattice, single occupancy reaches 93% at a repulsion of ten times the hopping energy; whereas
+      Fig. 9 covers only the repulsive side, this curve also shows attraction.
+
+  binding:
+    topic: Hubbard pairs
+    question: Pair binding energy and geometry
+    answer: At equal attraction, pairs bind more tightly on the chain.
+    setup: 60 sites · 10 × 10 lattice
+    source: hubbard_fgs/2308_06700_fig1_two_body.csv
+    plot:
+      columns: [U, Eb_1D_L60, Eb_2D_L10]
+      scale_x: -1
+      sort_x: true
+      xlabel: Attraction / hopping energy
+      ylabel: Binding energy / hopping
+      xticks: [0, 2, 4, 6, 8, 10]
+      yticks: [0, 2, 4, 6, 8]
+      labels: [Chain, Square]
+      kind: points
+    drawing: [[1D chain, 33, 15], [2D lattice, 104, 79]]
+    motivation: A square lattice gives each fermion more directions to hop away from its partner.
+    result:
+      label: Fig. 1
+      anchor: fig-1-two-body-binding-energy-in-1d-and-2d
+      refs: [fig1]
+    paper: '2308.06700'
+    note: For two opposite-spin fermions on a periodic 60-site ring or a 10 × 10 square lattice, the binding energy is
+      the energy required to separate the pair.
+
+  dispersion:
+    topic: Hubbard excitations
+    question: Minimum excitation energy
+    answer: This branch has its minimum near momentum π.
+    setup: 31 × 31 lattice · attraction
+    source: kraus_dispersion/fig2_uneg_slices.csv
+    plot:
+      columns: [kx, w1]
+      where:
+        u: -4
+        mu: 1
+      scale_x: 0.3183098861837907
+      xlabel: Momentum along the row (units of π)
+      ylabel: Frequency (paper units)
+      xticks: [0, 0.5, 1, 1.5, 2]
+      yticks: [1, 2, 3, 4]
+      kind: points
+    drawing: [[Higher modes, 36, 16], [Lowest mode, 99, 52]]
+    motivation: At momentum π, neighboring sites oscillate exactly out of phase.
+    result:
+      label: Fig. 2
+      anchor: figure-2-attractive-2d-hubbard-dispersion-on-31-times-31-12055113-fig-2-tables-iii
+      refs: [fig2]
+    paper: '1205.5113'
+    note: At zero transverse momentum, the paper’s frequency is a quarter of the physical two-particle frequency. Treating
+      momentum blocks independently omits the gapless sound mode. With hopping set to one, the interaction is −4 and
+      the chemical potential is 1.
+
+  rydberg:
+    topic: Rydberg impurities
+    question: Central spin precession
+    answer: The spin precesses faster in a denser gas.
+    setup: Anisotropic spin coupling
+    source: boson_kondo/fig3_scaling.csv
+    plot:
+      columns: [x, y]
+      where:
+        kind: freq_xxz
+      scale_x: 1.0e-12
+      xlabel: Gas density (10¹² atoms per cm³)
+      ylabel: Precession frequency (kHz)
+      xticks: [0, 1, 2, 3]
+      yticks: [0, 200, 400, 600, 800]
+      kind: points
+    drawing: [[Gas atom, 16, 23], [Orbit, 102, 62]]
+    motivation: A denser gas brings more atoms within reach of the central spin.
+    result:
+      label: Fig. 5a
+      anchor: 1905-fig5
+      refs: [1905a-fig5]
+    paper: '1905.08523'
+    note: As in Fig. 5a, the transverse spin coupling is √2 times the longitudinal coupling. The calculation uses 80
+      bath modes and zero magnetic field.
+
+  kondo:
+    topic: Kondo screening
+    question: Impurity spin in a magnetic field
+    answer: The field only partly aligns the screened spin here.
+    setup: Zero temperature · L = 200
+    source: parity_impurity/data_1802/fig5_bethe.csv
+    plot:
+      columns: [h_over_tk, m]
+      where:
+        j: 0.35
+      xlabel: Field energy / Kondo temperature
+      ylabel: Impurity magnetization
+      xticks: [0, 1, 2, 3]
+      yticks: [0, 0.25, 0.5]
+      kind: points
+    drawing: [[Bath spin, 29, 34], [Impurity, 81, 52]]
+    motivation: A magnetic field competes with the cloud of electrons screening an impurity spin.
+    result:
+      label: Fig. 5
+      anchor: arxiv180203861-fig-5-zero-temperature-magnetization-vs-bethe-ansatz
+      refs: [1802-fig5]
+    paper: '1802.03861'
+    note: The zero-temperature calculation uses exchange 0.35 and chain parameter L = 200. The magnetization reaches
+      about 0.35, below the fully polarized value of ½.
+
+  structured-bath:
+    topic: Emitter in a photonic lattice
+    question: Nonexponential decay
+    answer: The excitation partially recovers before decaying slowly.
+    setup: One emitter · square lattice
+    source: structured_bath/data/van_hove_decay_2d.csv
+    plot:
+      columns: [tJ, pop_g0.1, pop_g0.2]
+      range: [10, 400]
+      xlabel: Time (inverse hopping rate)
+      ylabel: Excited-state population
+      xticks: [10, 100, 200, 300, 400]
+      yticks: [1.0e-06, 0.0001, 0.01, 1]
+      labels: [coupling 0.1, coupling 0.2]
+      log_y: true
+    drawing: [[Emitter, 84, 40], [Lattice of modes, 30, 86]]
+    motivation: At the center of the band the density of lattice modes diverges.
+    result:
+      label: Fig. 2a inset
+      anchor: prl-fig-2
+    paper: '1705.06673'
+    note: The emitter is resonant with the center of the band of a square lattice in the thermodynamic limit. Couplings
+      are in units of the hopping rate. The curves come from a contour integral of the resolvent.
+
+  cavity-kondo:
+    topic: Cavity Kondo effect
+    question: Screening length in a cavity
+    answer: The screening cloud contracts slightly as coupling grows.
+    setup: 122 electrons · one mode
+    source: cavity_kondo/data/fig2bd_kondo_length.csv
+    plot:
+      columns: [eta, xi_over_xi0]
+      where:
+        j: 0.75
+      scale_y: 100
+      xlabel: Light–matter coupling
+      ylabel: Cloud length (% of uncoupled)
+      xticks: [0, 0.7, 1.4, 2.1, 2.8]
+      yticks: [97, 98, 99, 100]
+      kind: points
+    drawing: [[Cavity field, 33, 14], [Spin cloud, 96, 71]]
+    motivation: The cavity changes how far electrons spread out to screen a magnetic impurity.
+    result:
+      label: Fig. 2b
+      anchor: fig-2-240414148-cavity-enhanced-kondo-temperature-screening-length-and-universal-scaling
+      refs: [fig2]
+    paper: '2404.14148'
+    note: With 122 electrons and exchange 0.75, the cloud contracts by 2.7% relative to the uncoupled case at the strongest
+      coupling. The published discrete grid gives a larger change than the continuous integral used here.
+
+  decoupling:
+    topic: Emitter in a waveguide
+    question: Bare and dressed photons
+    answer: The bare photon number increases as the dressed photon number approaches zero.
+    setup: 19 cavities · up to two photons
+    source: waveguide_qed/fig_xi_photons.csv
+    plot:
+      columns: [g, n_ad_gs, n_coul_gs]
+      range: [0.1, 5]
+      xlabel: Light–matter coupling / cavity frequency
+      ylabel: Ground-state photon number
+      xticks: [0, 1, 2, 3, 4, 5]
+      yticks: [0.0001, 0.001, 0.01, 0.1, 1, 10]
+      labels: [Decoupled frame, Coulomb gauge]
+      log_y: true
+    drawing: [[Bound photons, 72, 10], [Emitter, 72, 82]]
+    motivation: Strong coupling binds photons to an emitter even in its ground state.
+    result:
+      label: Fig. 2c
+      anchor: fig-2-renormalized-frequencies-displacements-and-photon-numbers
+    paper: '2105.08833'
+    note: The emitter moves in a double well with barrier 0.5 and minima at ±1.2, coupled to 19 cavities with hopping
+      0.2. The photon cutoff is two in the decoupled frame.
+
+  bound-state:
+    topic: Bound bosons
+    question: Size of the bound boson cloud
+    answer: The bound cloud widens as the coupling weakens.
+    setup: Infinite chain · resonant impurity
+    source: boson_impurity_bound/data/variational.csv
+    plot:
+      columns: [Omega, xi_g]
+      where:
+        N: 5
+        Delta: 0
+      compare:
+        N: 2
+        Delta: 0
+      xlabel: Coupling Ω (hopping units)
+      ylabel: Cloud size (sites)
+      xticks: [0, 0.25, 0.5, 0.75, 1, 1.25]
+      yticks: [1, 10, 100]
+      labels: [5 excitations, 2 excitations]
+      log_y: true
+    drawing: [[Impurity, 100, 17], [Bound bosons, 36, 44]]
+    motivation: An impurity can trap several lattice bosons in a cloud around itself.
+    result:
+      label: Fig. 3a
+      anchor: shi-2016-fig-3
+    paper: '1512.07238'
+    note: The curves use the two-mode ansatz of the paper on an infinite chain with the impurity resonant with the band
+      edge. Both follow Ω to the power −2/3. Exact diagonalization on finite chains gives sizes 1% to 2% larger.
+
+  ferroelectric:
+    topic: Cavity ferroelectric
+    question: Phonon softening in a cavity
+    answer: The lowest mixed mode lies below the phonon frequency at every momentum.
+    setup: Slab between metal mirrors
+    source: cavity_ferroelectric/fig6_cavity_bands.csv
+    plot:
+      columns: [q, rtm0]
+      xlabel: In-plane momentum (Ω/c)
+      ylabel: Mode frequency / phonon frequency
+      xticks: [0, 1.75, 3.5, 5.25, 7]
+      yticks: [0.5, 0.6, 0.7, 0.8]
+    drawing: [[Metal mirror, 72, 5], [Polarized slab, 72, 68]]
+    motivation: Light between two mirrors mixes with the vibration behind ferroelectricity.
+    result:
+      label: Fig. 6d
+      anchor: ashida-2020-fig-6
+    paper: '2003.13695'
+    note: The slab is one phonon wavelength thick (d = c/Ω) with coupling g = 3.5 Ω and plasma frequency 5 Ω. Phonon
+      interactions, which decide whether the mode reaches zero, are not included in this curve.
+
+  screening:
+    topic: Kondo cloud
+    question: Kondo screening length
+    answer: The fitted length exceeds the uniform part of the chain.
+    setup: 60 vs 1,000 uniform sites
+    source: lcgs_impurity/data_2105/fig4_L60_W20_R10.nc
+    plot:
+      columns: [ug_list, xi_K]
+      xlabel: Repulsion / hybridization width
+      ylabel: Fitted cloud length (sites)
+      xticks: [1, 4, 7, 10]
+      yticks: [0, 200, 400, 600, 800]
+      kind: points
+    drawing: [[Cloud, 36, 41], [Impurity, 79, 73]]
+    motivation: Weakening the link between an impurity and its neighbors can extend its influence.
+    result:
+      label: Fig. 4
+      anchor: figure-4-siam-screening-cloud-collapse-and-exponential-kondo-length-scaling
+      refs: [fig4]
+    paper: '2105.01088'
+    note: The fit uses 60 uniform sites and 20 sites with decreasing hopping (compared with 1,000 plus 20 in the paper),
+      so lengths beyond the uniform chain are extrapolations.
+
+  junction:
+    topic: Molecular junctions
+    question: Kondo and polaron resonances
+    answer: A polaron peak replaces the Kondo resonance.
+    setup: 101 vs 100 bath sites
+    source: parity_impurity/data_1904/fig6.nc
+    plot:
+      columns: [omega, a_Aw, c_Aw]
+      xlabel: Energy / hopping energy
+      ylabel: Spectral density (scaled)
+      xticks: [-4, -2, 0, 2, 4]
+      yticks: [-1, 0, 4, 8]
+      labels: [Weaker, Stronger]
+    drawing: [[Lead, 16, 36], [Vibration, 76, 63]]
+    motivation: Adding an electron to a molecule can also excite a vibration.
+    result:
+      label: Fig. 6a and 6c
+      anchor: figure-6-andersonholstein-phonon-dressed-spectral-function
+      refs: [fig6]
+    paper: '1904.00932'
+    note: At coupling 0.3, the Kondo resonance lies near zero energy. At 0.8, the polaron peak and its sideband lie near
+      1.8 and 2.8 in hopping units. The slight negative dip in the calculated spectrum is unphysical. We use 101 bath
+      sites versus 100 in the paper.
+
+  josephson:
+    topic: Josephson junctions
+    question: Current oscillations under bias
+    answer: Doubling the bias doubles the oscillation frequency.
+    setup: 32 vs 100 sites per lead
+    source: parity_impurity/data_2501/fig6_b_Vscan.csv
+    plot:
+      columns: [V, omega]
+      xlabel: Bias energy / hopping energy
+      ylabel: Angular frequency in hopping units
+      xticks: [0, 1, 2, 3, 4]
+      yticks: [0, 2, 4, 6, 8]
+      kind: points
+    drawing: [[Lead, 20, 36], [Spin, 81, 55]]
+    motivation: A voltage makes the phase difference between two superconductors change steadily.
+    result:
+      label: Fig. 6b
+      anchor: fig-6-regime-i-ac-josephson-effect-and-quasiparticle-threshold
+      refs: [fig6]
+    paper: '2501.05562'
+    note: The angular frequency is extracted from the oscillating current between two 32-site superconducting leads (the
+      reference calculation uses 100 sites per lead).
+
+  gauge:
+    topic: Lattice gauge fields
+    question: String breaking by pair creation
+    answer: A new pair of charges screens the ends of the string.
+    setup: 220 sites · unit charges
+    source: lgt/fig1_u1_potential.csv
+    plot:
+      columns: [Lg, V_over_g]
+      where:
+        panel: b
+        m_over_g: 0.5
+      xlabel: Separation × gauge coupling
+      ylabel: Potential energy / gauge coupling
+      xticks: [0, 5, 10, 15]
+      yticks: [0, 0.5, 1, 1.5, 2]
+      kind: points
+    drawing: [[String, 61, 21], [New pair, 86, 73]]
+    motivation: Separating opposite charges stretches a string of electric flux that costs energy.
+    result:
+      label: Fig. 1b
+      anchor: figure-1-mathrmu1-schwinger-static-potential-and-partial-string-breaking
+      refs: [1805-fig1]
+    paper: '1805.05190'
+    note: In this one-dimensional gauge theory, the flux between opposite charges costs energy. Once a pair forms, two
+      short strings take the place of the long one.
+
+  spins:
+    topic: Spin glasses
+    question: Spin order in a transverse field
+    answer: A strong transverse field weakens frozen spin order.
+    setup: 200 spins · 1,000 samples
+    source: qsk/fig2_chi_sg.csv
+    plot:
+      columns: [g, chi_sg_per_N]
+      where:
+        N: 200
+        method: GCS
+      xlabel: Transverse field / exchange scale
+      ylabel: Mean squared spin correlation
+      xticks: [1, 1.5, 2, 2.5]
+      yticks: [0, 0.05, 0.1, 0.15]
+      kind: points
+    drawing: [[Spin, 27, 18], [Coupling, 87, 67]]
+    motivation: Random couplings can freeze spins into a pattern even when their average magnetization vanishes.
+    result:
+      label: Fig. 2
+      anchor: figure-2-spin-glass-susceptibility-and-transition-shift
+    paper: '2204.02923'
+    note: The calculation averages over 1,000 random coupling patterns for 200 spins. Each spin also correlates with
+      itself, leaving a small background even at high field.
+
+  fermions:
+    topic: Interacting fermions
+    question: Energy variance after optimization
+    answer: Optimization reduces the energy variance.
+    setup: 4 × 4 lattice · 126 states
+    source: lcgs_fermion/data_2611/minvar_figs1_2.nc
+    plot:
+      columns: [V4_init, V4_opt]
+      index_x: true
+      sort_series: true
+      xlabel: Rank by variance within each set
+      ylabel: Energy variance / hopping²
+      xticks: [1, 32, 64, 96, 126]
+      yticks: [0, 5, 10, 15, 20, 25]
+      labels: [Before, After]
+    drawing: [[Fermion, 18, 19], [Empty site, 98, 48]]
+    motivation: A true eigenstate gives the same energy on every measurement.
+    result:
+      label: Fig. 1a
+      anchor: figure-1-constrained-variance-minimization-flow-vj-1
+    paper: '2611.19313'
+    note: The median variance falls from 6.63 to 1.15 in units of hopping squared. We rank the same 126 trial states
+      independently before and after optimization, so a given rank can refer to different states.
+
+  symmetry:
+    topic: Symmetry restoration
+    question: Energy gain per determinant
+    answer: Each extra determinant recovers a little less energy.
+    setup: 6 × 6 lattice · small basis
+    source: lcgs_fermion/data_1408/fig3_kappa_6x6_8x8.nc
+    plot:
+      columns: [kappa_L6]
+      index_x: true
+      xlabel: Number of projected determinants
+      ylabel: Correlation energy recovered (%)
+      xticks: [1, 2, 3, 4]
+      yticks: [95.4, 95.6, 95.8, 96, 96.2]
+      kind: points
+    drawing: [[Spin pattern, 10, 17], [Rotated copy, 115, 64]]
+    motivation: Projection restores spin and lattice symmetries in a Slater state.
+    result:
+      label: Fig. 3
+      anchor: arxiv14082567-fig-3-correlation-energy-recovery-kappa1n-on-6times-6-and-8times-8
+      refs: [fig3]
+    paper: '1408.2567'
+    note: One projected determinant recovers 95.5% of the correlation energy on the half-filled 6 × 6 lattice. We stop
+      at four determinants, a smaller basis than in the paper.
+
+  superposition:
+    topic: Kerr oscillator
+    question: Collapse and revival
+    answer: The oscillation revives when the phases line up again.
+    setup: Coherent wave packets
+    source: lcgs_boson/kerr_trajectories.csv
+    plot:
+      columns: [t, x_M1_coh, x_M6_coh]
+      scale_x: 0.07957747154594767
+      xlabel: Fraction of a revival period
+      ylabel: Position in vacuum widths
+      xticks: [0, 0.25, 0.5, 0.75, 1]
+      yticks: [-2.5, 0, 2.5]
+      labels: [One, Six]
+    drawing: [[Packet, 32, 19], [Second packet, 111, 54]]
+    motivation: A single Gaussian misses the collapse and revival that six packets capture.
+    result:
+      label: Kerr benchmark
+      anchor: 3-bosonic-multi-gaussian-ad-tdvp-cat-revivals-and-bosehubbard-tunneling
+    note: The Kerr oscillator starts in a coherent state of amplitude 1.2. The six-packet solution stays above 99.9%
+      fidelity with exact Fock-space evolution at every recorded time.
+
+  bosonic-code:
+    topic: Bosonic qubits
+    question: Grid state position distribution
+    answer: Position measurements cluster at evenly spaced peaks.
+    setup: One oscillator · grid code
+    source: lcgs_boson/data_2103/fig10_homodyne_sampling.nc
+    plot:
+      columns: [xs, gkp_q_pdf]
+      xlabel: Position / √π
+      ylabel: Probability density
+      xticks: [-6, -4, -2, 0, 2, 4, 6]
+      yticks: [0, 0.5, 1, 1.5, 2]
+      kind: area
+    drawing: [[Grid point, 34, 29], [Peak weight, 92, 63]]
+    motivation: A small displacement moves the peaks off the grid, making the error detectable.
+    result:
+      label: Fig. 10
+      anchor: figure-10-homodyne-measurement-rejection-sampling-for-cat-and-gkp-states
+      refs: [fig10]
+    paper: '2103.05530'
+    note: The grid encodes a qubit in one oscillator. The curve is the position density in units of √π for the finite-width
+      grid state.
+
+  trajectories:
+    topic: Monitored cavities
+    question: Photon count in two monitored cavities
+    answer: Six Gaussians track the exact photon count at every drive.
+    setup: Two cavities · six Gaussians
+    source: vmg_trajectories/data_2609/fig2cd_dimer_sweep.nc
+    plot:
+      columns: [F_grid, npi_svmg, npi_exact]
+      xlabel: Drive strength (loss-rate units)
+      ylabel: Photons in the antisymmetric mode
+      xticks: [1.5, 2.5, 3.5, 4.5]
+      yticks: [0, 0.2, 0.4, 0.6]
+      labels: [Six Gaussians, Exact]
+    drawing: [[Cavities, 28, 6], [Detector, 106, 50]]
+    motivation: Measuring the escaping light keeps each run in a pure state.
+    result:
+      label: Fig. 2c
+      anchor: fig-2
+    paper: '2609.30225'
+    note: Each run follows one pure state of two coupled lossy cavities whose escaping light is measured. The six-Gaussian
+      curve averages 24 runs per drive and the exact curve 1024. The largest difference is 0.014 photons, within the
+      sampling error.
+
+  cavity:
+    topic: Driven cavity
+    question: Steady-state photon number
+    answer: The cavity settles below one photon on average.
+    setup: One mode · 12 Gaussians
+    source: lcgs_boson/data_2507/fig2_fig3_1mode.nc
+    plot:
+      columns: [ts3, n_NG12]
+      range: [null, 20]
+      xlabel: Time in photon lifetimes
+      ylabel: Mean photon number
+      xticks: [0, 5, 10, 15, 20]
+      yticks: [0, 0.2, 0.4, 0.6]
+      kind: points
+    drawing: [[Mirror, 22, 32], [Photon, 123, 32]]
+    motivation: The photon count levels off when the drive replaces photons as fast as they escape.
+    result:
+      label: Fig. 3a
+      anchor: figure-3-single-mode-observable-dynamics-and-exponential-n_g-convergence
+      refs: [fig3]
+    paper: '2507.14076'
+    note: We use the same 12 Gaussians as Fig. 3a. The plot shows the first 20 photon lifetimes, with time in units of
+      the cavity lifetime.
+
+  geometry:
+    topic: Variational geometry
+    question: Energy conservation under projection
+    answer: Only the Lagrangian projection conserves energy here.
+    setup: Two modes · two rules
+    source: geometry/fig4_trajectories.csv
+    plot:
+      columns: [t, E_lagrangian, E_mclachlan]
+      where:
+        panel: a
+      xlabel: Time (model units)
+      ylabel: Energy
+      xticks: [0, 1.5, 3, 4.5]
+      yticks: [0.5, 0.6, 0.7, 0.8]
+      labels: [Lagrangian, McLachlan]
+    drawing: [[State space, 29, 22], [Tangent plane, 96, 42]]
+    motivation: Both approximations start from the same state and use the same fixed Hamiltonian.
+    result:
+      label: Energy check
+      anchor: figure-4-diagnostics-conservation-laws-schrodinger-residual-and-berry-phase
+      refs: [fig4]
+    paper: '2004.01015'
+    note: The two modes have a mixing angle of 0.3 radians and the trial states have a squeezing parameter of 0.3. We
+      use McLachlan evolution without an energy constraint.
+
+  instability:
+    topic: Entanglement growth
+    question: Maximum entanglement entropy
+    answer: A weaker interaction lets the entropy climb higher before it turns over.
+    setup: Two unstable modes · weak repulsion
+    source: bosonic_entanglement/data/fig5_smax_vs_U.csv
+    plot:
+      columns: [U, S_A_max]
+      where:
+        delta: 1.5
+      log_x: true
+      xlabel: Interaction strength (powers of ten)
+      ylabel: First entropy maximum (nats)
+      xticks: [-4, -3, -2, -1]
+      yticks: [2, 4, 6, 8, 10]
+    drawing: [[Mode 1, 34, 38], [Shared pairs, 72, 19]]
+    motivation: An unstable pair of modes creates bosons two at a time, one in each mode.
+    result:
+      label: Fig. 5a inset
+      anchor: hackl-2018-fig-5
+    paper: '1710.04279'
+    note: Both modes start empty with a pair-creation amplitude of 1.5 times the mode frequency. Without the interaction
+      the entropy grows linearly forever.
+
+  phase-space:
+    topic: Gaussian rotations
+    question: Phase change under a full rotation
+    answer: A full rotation flips the sign of the state, and two restore it.
+    setup: Two fermion modes
+    source: foundations/fig1_metaplectic_rotation.csv
+    plot:
+      columns: [theta_over_pi, re_ov_fermion]
+      scale_x: 0.5
+      xlabel: Number of full rotations
+      ylabel: Real overlap with the initial state
+      xticks: [0, 0.5, 1, 1.5, 2]
+      yticks: [-1, -0.5, 0, 0.5, 1]
+    drawing: [[Orbit, 39, 38], [Rotated state, 92, 37]]
+    motivation: Interference reveals a change in sign that the covariance matrix misses.
+    result:
+      label: Rotation check
+      anchor: diagnostics-kahler-bipartitions-4pi-double-cover-and-u3-parity-filter
+    paper: '2409.11628'
+    note: This two-mode control calculation tracks the sign of a fermionic state relative to the starting state. Its
+      covariance alone cannot reveal the sign.
+
+  purification:
+    topic: Gaussian purification
+    question: Entanglement of purification
+    answer: The cost is lowest for sites nearly half a ring apart.
+    setup: 100-site Ising ring
+    source: gaussian_purification/data/results_2009_11884.nc
+    plot:
+      columns: [t6_ising_vals]
+      x_values: [10, 30, 50, 70, 90]
+      stride: 9
+      scale_y: 1000
+      xlabel: Sites in the gap around the ring
+      ylabel: Entanglement of purification (10⁻³ nats)
+      xticks: [10, 30, 50, 70, 90]
+      yticks: [0, 1, 2, 3, 4, 5]
+      kind: points
+    drawing: [[Physical modes, 25, 21], [Added modes, 99, 67]]
+    motivation: Adding one auxiliary mode per site lets us represent the two sites’ mixed state in a pure state.
+    result:
+      label: Table VI
+      anchor: critical-transverse-field-ising-model-n-100-j-h-1-gaussianx-vs-published-table-vi
+      refs: [tablevi]
+    paper: '2009.11884'
+    note: Each side contains one physical site and one auxiliary mode, and GaussianX minimizes the entanglement between
+      them (points from the first column of Table VI).
+
+  chiral:
+    topic: Chiral tensor networks
+    question: Edge hopping and bulk correlations
+    answer: Edge hopping decays more slowly than bulk correlations.
+    setup: Published edge and bulk grids
+    source: gfpeps/wahl_1405_boundary_hopping.csv
+    plot:
+      columns: [y, bulk_axis, hop_amp]
+      range: [null, 100]
+      normalize_y: true
+      xlabel: Separation (sites)
+      ylabel: Relative magnitude
+      xticks: [1, 25, 50, 75, 100]
+      yticks: [1.0e-06, 0.0001, 0.01, 1]
+      labels: [Bulk, Edge]
+      log_y: true
+    drawing: [[Edge hopping, 51, 10], [Bulk pair, 93, 65]]
+    motivation: Cutting a two-dimensional state reveals how distant sites interact along the boundary.
+    result:
+      label: Figs. 2 and 10
+      anchor: wahl-2014-fig-2
+      refs: [1405-fig2, 1405-fig10]
+    paper: '1405.0447'
+    note: We compare hopping along the edge with correlations along an axis in the bulk. The bulk grid is 2,000 × 2,000
+      and the edge has 20,000 sites, as in the paper.
+
+  waveguide:
+    topic: Topological waveguide
+    question: Residual excitation in a band gap
+    answer: The atom keeps about 86% of its excitation with a wide gap and 31% with a narrow one.
+    setup: One emitter · dimerized chain
+    source: topological_wqed/data/fig2.nc
+    plot:
+      columns: [t, pop]
+      rows: [1, 4]
+      stride: 5
+      xlabel: Time (inverse hopping)
+      ylabel: Excited-state probability
+      xticks: [0, 25, 50, 75, 100]
+      yticks: [0, 0.25, 0.5, 0.75, 1]
+      labels: [Gap 2 J, Gap 0.2 J]
+    drawing: [[Emitter, 48, 22], [Trapped photon, 88, 54]]
+    motivation: A photon that cannot propagate stays bound to the atom.
+    result:
+      label: Fig. 2
+      anchor: bello-2019-fig-2
+    paper: '1811.04390'
+    note: The emitter sits in the middle of the gap of a chain with alternating hopping J(1 ± δ) and couples to one site
+      with strength 0.4 J. The curves are for δ = 0.5 and δ = 0.05 on a ring of 512 unit cells. The long-time probability
+      is (1 + g²/(4J²δ))⁻².
+
+  confinement:
+    topic: Gauged tensor networks
+    question: Static charge screening
+    answer: The order parameter levels off in one phase and falls in another.
+    setup: Cylinder of circumference 8
+    source: gauged_gfpeps/data/matter_gauge.nc
+    plot:
+      columns: [l, rho_C, rho_B]
+      xlabel: Length of the string (sites)
+      ylabel: Horseshoe order parameter
+      xticks: [1, 6, 11, 16, 21]
+      yticks: [0.0001, 0.001, 0.01, 0.1, 1]
+      labels: [Phase C, Phase B]
+      log_y: true
+    drawing: [[Wilson loop, 72, 28], [Matter, 72, 84]]
+    motivation: Dynamical charges can bind to a static charge and screen it.
+    result:
+      label: Fig. 17
+      anchor: zohar-2015-fig-17
+    paper: '1507.08837'
+    note: The order parameter divides the expectation value of a half loop ending on two matter fermions by the square
+      root of the full Wilson loop. Phases B and C are the points (1.32, 1.77) and (0.1, 0.1) of the paper at matter
+      coupling t = 1.
+
+Questions:
+
+  ground:
+    topic: Ground states
+    question: Ground-state energy error
+    answer: More determinants bring the energy closer to the exact value.
+    setup: Ten sites · half filled
+    source: lcgs_fermion/tv_ground_state.csv
+    plot:
+      columns: [task.M, err_per_site]
+      where:
+        task.L: 10
+        task.V: 2.5
+      xlabel: Number of Slater determinants
+      ylabel: Energy error per site / hopping
+      xticks: [1, 2, 4, 8]
+      yticks: [1.0e-07, 1.0e-06, 1.0e-05, 0.0001, 0.001, 0.01, 0.1]
+      kind: points
+      log_y: true
+    drawing: [[Energy, 13, 14], [Minimum, 57, 75]]
+    motivation: A single Slater determinant misses correlations between repelling fermions.
+    result:
+      label: Ground-state errors
+      anchor: 1-fermionic-superpositions-exact-variance-and-repulsive-2d-hubbard
+      page: superposition
+    note: At half filling the repulsion is 2.5 times the hopping energy. Increasing the basis from one determinant to
+      eight reduces the error per site by a factor of about 106,000 against exact diagonalization.
+
+  thermal:
+    topic: Thermal states
+    question: Entropy of a two-state mixture
+    answer: A mixture of two pure states has at most one bit of entropy.
+    setup: Eight sites · four particles
+    source: lcgs_fermion/tv_thermal.csv
+    plot:
+      columns: [task.T, S_vn]
+      where:
+        task.M: 2
+        task.objective: vn
+      compare:
+        task.M: 8
+        task.objective: vn
+      scale_y: 1.4426950408889634
+      xlabel: Temperature / hopping energy
+      ylabel: Entropy (bits)
+      xticks: [0, 0.5, 1, 1.5, 2]
+      yticks: [0, 1, 2, 3]
+      labels: [2 states, 8 states]
+      kind: points
+    drawing: [[Cold, 27, 24], [Warm, 119, 71]]
+    motivation: Heating spreads probability over more states, so a small mixture soon hits its limit.
+    result:
+      label: Thermal mixtures
+      anchor: 1-fermionic-superpositions-exact-variance-and-repulsive-2d-hubbard
+      page: superposition
+    note: GaussianX minimizes the free energy for four fermions on eight sites at a repulsion of 1.5 times the hopping
+      energy. The eight-state mixture can hold up to three bits. The linked comparison shows the free energy for the
+      same runs.
+
+  quench:
+    topic: Real-time dynamics
+    question: Spin dynamics after a field quench
+    answer: The spin reverses and returns to its initial orientation.
+    setup: One spin · sudden quench
+    link: reference/gaussianx/vqs/
+    plot:
+      formula: cosine
+      xlabel: Time in precession periods
+      ylabel: Vertical spin polarization
+      xticks: [0, 0.5, 1, 1.5, 2]
+      yticks: [-1, -0.5, 0, 0.5, 1]
+    drawing: [[Initial field, 9, 15], [Turning spin, 106, 60]]
+    motivation: A sudden sideways field makes the spin precess about a new axis.
+    result:
+      label: Spin precession
+      anchor: gaussianx.vqs.SpinCoherent
+    note: For an initially up spin precessing about a horizontal field, the vertical polarization is cos(2πt) with t
+      in periods.
+
+  open:
+    topic: Open systems
+    question: Photon emission times
+    answer: Short waits are more common than long ones.
+    setup: One atom · no driving
+    link: reference/gaussianx/models/wigner_vmg/
+    plot:
+      formula: decay
+      xlabel: Time in lifetimes
+      ylabel: Probability
+      xticks: [0, 1, 2, 3, 4, 5]
+      yticks: [0, 0.25, 0.5, 0.75, 1]
+      labels: [Excited, Emitted]
+    drawing: [[Excited atom, 56, 23], [Photon, 117, 51]]
+    motivation: An undriven atom emits only once, and the waiting time varies from run to run.
+    result:
+      label: Photon loss
+      anchor: gaussianx.models.wigner_vmg.KerrLatticeSpec
+    note: In units of the lifetime the excited fraction is exp(−t), so about 63% of atoms have emitted by one lifetime.
+      A cavity initially holding one photon and losing it at a constant rate follows the same law.
+
+  spectrum:
+    topic: Excitations
+    question: Two-particle decay threshold
+    answer: The mode has too little energy to split into two.
+    setup: 501 sites · weak repulsion
+    source: bose_hubbard/fig2_dispersion.csv
+    plot:
+      columns: [theta, omega_G, continuum_min]
+      where:
+        dim: 1
+        U: 0.1
+      scale_x: 0.3183098861837907
+      xlabel: Momentum (units of π)
+      ylabel: Energy / hopping
+      xticks: [0, 0.25, 0.5, 0.75, 1]
+      yticks: [0, 2, 4, 6, 8]
+      labels: [Mode, Pair edge]
+    drawing: [[Mode, 52, 58], [Pair states, 115, 32]]
+    motivation: The two excitations would have to share both the original energy and momentum.
+    result:
+      label: 1D spectrum in Fig. 2
+      anchor: figure-2-excitation-spectra-in-1d-2d-and-3d
+      refs: [fig2]
+      page: bose-hubbard
+    paper: '1907.04837'
+    note: This 501-site Bose–Hubbard calculation has repulsion 0.1 times the hopping. For each momentum the dashed curve
+      gives the lowest energy available to two excitations.
+
+  entanglement:
+    topic: Entanglement
+    question: Entropy versus subsystem size
+    answer: The entropy peaks when the two subsystems have equal size.
+    setup: Spin glass · 200 spins
+    source: qsk/fig3_entropy.csv
+    plot:
+      columns: [L, S2_bits]
+      where:
+        N: 200
+        ensemble: QSK_GCS_g1
+      xlabel: Spins on one side of the cut
+      ylabel: Rényi-2 entropy (bits)
+      xticks: [0, 50, 100, 150, 200]
+      yticks: [0, 1, 2, 3]
+      kind: points
+    drawing: [[Linked spins, 42, 26], [Cut, 74, 73]]
+    motivation: Cutting a spin glass into two groups exposes correlations across the cut.
+    result:
+      label: Fig. 3
+      anchor: figure-3-subsystem-renyi-2-entanglement-entropy-and-random-wgs-variance-audit
+      refs: [2204-fig3]
+      page: spins
+    paper: '2204.02923'
+    note: The exchange and transverse field have equal strength. We average the second Rényi entropy over 1,000 sets
+      of random spin couplings.
+
+Methods:
+
+  squeezing:
+    topic: Gaussian states
+    link: user_guide/introduction/#displacement-and-covariance
+    question: Position and momentum widths
+    answer: The packet narrows in position and spreads in momentum.
+    setup: One mode · minimum uncertainty
+    plot:
+      formula: squeezing
+      xlabel: Position in vacuum widths
+      ylabel: Probability density
+      xticks: [-4, -2, 0, 2, 4]
+      yticks: [0, 0.2, 0.4, 0.6, 0.8]
+      labels: [Vacuum, Squeezed]
+    drawing: [[Vacuum, 26, 27], [Squeezed, 117, 72]]
+    motivation: The two widths trade off because the packet saturates the uncertainty bound.
+    note: Both densities are normalized Gaussians. The position standard deviation changes from 1 to ½, while its conjugate
+      momentum spread changes from 1 to 2.
+
+  dressing:
+    topic: Phonon dressing
+    link: user_guide/introduction/#an-electron-and-its-phonon-cloud
+    question: Displacement by an occupied site
+    answer: An electron shifts the oscillator when it occupies the site.
+    setup: Half occupancy · one oscillator
+    plot:
+      formula: bimodal
+      xlabel: Position in vacuum widths
+      ylabel: Probability density
+      xticks: [-4, -2, 0, 2, 4, 6, 8]
+      yticks: [0, 0.1, 0.2, 0.3, 0.4]
+      labels: [No shift, Shift 4]
+    drawing: [[Empty site, 32, 15], [Occupied site, 110, 47]]
+    motivation: The oscillator’s position carries information about whether the site is occupied.
+    note: As in the non-Gaussian guide, the empty and occupied position distributions (each of unit width, with centers
+      separated by 0 or 4) are averaged with equal probability.
+
+  interference:
+    topic: Gaussian superpositions
+    link: user_guide/introduction/#coherent-superpositions-and-statistical-mixtures
+    question: Interference in momentum space
+    answer: A coherent superposition leaves dark fringes in momentum.
+    setup: Packets centered at ±2.5
+    plot:
+      formula: interference
+      xlabel: Momentum in vacuum widths
+      ylabel: Probability density
+      xticks: [-4, -2, 0, 2, 4]
+      yticks: [0, 0.2, 0.4, 0.6, 0.8]
+      labels: [Sum, Mixture]
+    drawing: [[Packet, 22, 16], [Fringes, 78, 64]]
+    motivation: The two amplitudes cancel at momenta where their phases differ by half a turn.
+    note: For two unit-width packets at ±2.5 with equal, in-phase amplitudes, the momentum density equals the mixture’s
+      standard normal density multiplied by (1 + cos(2.5p)) / (1 + exp(−2.5²/2)).
+
+  wigner:
+    topic: Wigner functions
+    link: user_guide/introduction/#photon-loss
+    question: Photon parity error
+    answer: Adding Gaussians sharply reduces the parity error.
+    setup: One driven, lossy mode
+    source: lcgs_boson/data_2507/fig2_fig3_1mode.nc
+    plot:
+      columns: [err_NG6, err_NG12, err_NG24]
+      x_values: [6, 12, 24]
+      last: true
+      xlabel: Gaussian terms in phase space
+      ylabel: Relative parity error vs exact
+      xticks: [6, 12, 18, 24]
+      yticks: [1.0e-05, 0.0001, 0.001, 0.01, 0.1]
+      kind: points
+      log_y: true
+    drawing: [[Gaussian, 29, 42], [Inversion, 97, 72]]
+    motivation: Photon parity measures the imbalance between even and odd photon counts.
+    paper: '2507.14076'
+    note: Compared with a Fock-space calculation at 50 photon lifetimes, the relative parity error drops from 7.3 × 10⁻³
+      with 6 Gaussian terms to 4.2 × 10⁻⁷ with 24.
+
+  hybrid:
+    topic: Matrix product states
+    link: user_guide/introduction/#strongly-correlated-electrons
+    question: Energy versus bond dimension
+    answer: The energy gain shrinks at larger bond dimensions.
+    setup: 2 × 6 ladder · phonons
+    source: ngsmps/bond_convergence_2x6.csv
+    plot:
+      columns: [max_bond, E_per_site]
+      where:
+        lam: 0.8
+        ansatz: ngsmps
+      xlabel: Maximum bond dimension
+      ylabel: Energy per site / hopping
+      xticks: [16, 32, 48, 64, 80, 96]
+      yticks: [-1.66, -1.64, -1.62, -1.6]
+      kind: points
+    drawing: [[Phonons, 47, 19], [Electron bond, 74, 65]]
+    motivation: A larger bond lets the electron state capture more correlations across a cut.
+    note: The bond dimension limits the number of states that can be shared across a cut in the electron chain. This
+      comparison uses electron–phonon coupling λ = 0.8 on a 2 × 6 ladder.
+
+  tdvp:
+    topic: Variational dynamics
+    link: user_guide/introduction/#time-evolution-and-response
+    question: Phase error in projected dynamics
+    answer: The projected motion runs ahead of the exact trajectory.
+    setup: Two modes · Lagrangian flow
+    source: geometry/fig4_trajectories.csv
+    plot:
+      columns: [t, q_exact, q_lagrangian]
+      where:
+        panel: a
+      xlabel: Time (model units)
+      ylabel: Position (model units)
+      xticks: [0, 1.5, 3, 4.5]
+      yticks: [-1, -0.5, 0, 0.5, 1]
+      labels: [Exact, Projected]
+    drawing: [[Exact step, 78, 22], [Projected step, 97, 43]]
+    motivation: Even an energy-conserving approximation can give the wrong oscillation frequency.
+    paper: '2004.01015'
+    note: Projecting a time step onto the tangent plane keeps the state in the chosen family. The plot tracks position
+      on the same two-mode trajectory as the energy comparison.
