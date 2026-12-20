@@ -1246,7 +1246,7 @@ def plot_fig1(data: dict, out_pdf: Path) -> None:
         ]
         fig.legend(handles=handles_m + handles_l, loc="center left", bbox_to_anchor=(0.81, 0.5), fontsize=7.0, frameon=False)
         fig.subplots_adjust(left=0.08, right=0.79, top=0.95, bottom=0.11)
-        plotting.savepdf(fig, out_pdf)
+        plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
 
@@ -1300,7 +1300,7 @@ def plot_fig2(data: dict, out_pdf: Path) -> None:
                 ax.spines["right"].set_visible(True)
                 ax.spines["left"].set_visible(False)
 
-        plotting.savepdf(fig, out_pdf)
+        plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
 
@@ -1345,7 +1345,7 @@ def plot_fig3(data: dict, out_pdf: Path) -> None:
         ax.set_xlabel(r"$u = U / t$")
         ax.set_ylabel(r"$\lambda = g^2 / (\omega t)$")
         ax.set_title(rf"Half-filled HH ($\omega=5t$, ${Lx}\times{Ly}$ cylinder)", fontsize=8.5)
-        plotting.savepdf(fig, out_pdf)
+        plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
 
@@ -1429,7 +1429,7 @@ def plot_fig4(data: dict, out_pdf: Path) -> None:
         ax_e.text(0.05, 0.07, rf"(e) $\lambda=1$ (${int(data['Lx'])}\times{int(data['Ly'])}$)", transform=ax_e.transAxes, fontsize=8.0, fontweight="bold")
         ax_e.legend(loc="upper center", ncol=3, fontsize=7.0, frameon=False)
 
-        plotting.savepdf(fig, out_pdf)
+        plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
 
@@ -1497,7 +1497,7 @@ def plot_fig5(data: dict, out_pdf: Path) -> None:
         handles = [plt.Line2D([0], [0], color=styles[i][1], marker=styles[i][0], mfc="white", ms=5, lw=1.4, label=leg_labels[i]) for i in range(3)]
         fig.legend(handles=handles, loc="upper center", ncol=3, bbox_to_anchor=(0.5, 0.99), fontsize=7.6, frameon=False)
         fig.subplots_adjust(left=0.10, right=0.89, top=0.90, bottom=0.10)
-        plotting.savepdf(fig, out_pdf)
+        plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
 
@@ -1535,7 +1535,7 @@ def plot_fig6(data: dict, out_pdf: Path) -> None:
         ax2.set_ylabel(r"$i_y$")
         ax2.text(-0.14, 0.88, "(b)", transform=ax2.transAxes, fontsize=9.5, fontweight="bold")
 
-        plotting.savepdf(fig, out_pdf)
+        plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
 
@@ -1592,7 +1592,7 @@ def plot_fig7(data: dict, out_pdf: Path) -> None:
         handles = [plt.Line2D([0], [0], color=styles[i][1], marker=styles[i][0], mfc="white", ms=5, lw=1.4, label=styles[i][2]) for i in range(3)]
         fig.legend(handles=handles, loc="upper center", ncol=3, bbox_to_anchor=(0.5, 0.99), fontsize=7.6, frameon=False)
         fig.subplots_adjust(left=0.10, right=0.89, top=0.90, bottom=0.10)
-        plotting.savepdf(fig, out_pdf)
+        plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
 
@@ -1635,7 +1635,7 @@ def plot_fig8(data: dict, out_pdf: Path) -> None:
             ins.set_ylabel(r"$\mathcal{E}$", fontsize=6.2, labelpad=1)
             ins.tick_params(labelsize=6.0)
 
-        plotting.savepdf(fig, out_pdf)
+        plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
 
@@ -1696,7 +1696,7 @@ def plot_fig9(data: dict, out_pdf: Path) -> None:
         fig.legend(handles=h_m, loc="upper center", ncol=2, bbox_to_anchor=(0.5, 0.99), fontsize=7.6, frameon=False)
         fig.legend(handles=h_c, loc="upper center", ncol=4, bbox_to_anchor=(0.5, 0.945), fontsize=7.2, frameon=False, handlelength=1.2)
         fig.subplots_adjust(left=0.13, right=0.87, top=0.89, bottom=0.07)
-        plotting.savepdf(fig, out_pdf)
+        plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
 
@@ -1746,7 +1746,7 @@ def plot_fig10(data: dict, out_pdf: Path) -> None:
         ax2.text(-0.10, 0.90, "(b)", transform=ax2.transAxes, fontsize=9.5, fontweight="bold")
         ax2.set_title(rf"Open ${Lx}\times{Ly}$ ladder ($u=0,\ \lambda=0.4,\ N(\pi,\pi)={float(data['Npi_lad']):.2f}$)", fontsize=8.0, pad=3)
 
-        plotting.savepdf(fig, out_pdf)
+        plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
 
@@ -1849,7 +1849,7 @@ def plot_fig11(data: dict, out_pdf: Path) -> None:
             else:
                 ax.set_xlabel(r"$r_x$")
 
-        plotting.savepdf(fig, out_pdf)
+        plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
 

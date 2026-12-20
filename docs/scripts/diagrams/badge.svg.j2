@@ -7,7 +7,7 @@
   {% if papers %}
   <desc>{{ counts.by_tag.calculated }} calculated, {{ counts.by_tag.partial }} partial comparisons, {{ counts.by_tag.unconfirmed }} unconfirmed, {{ counts.by_tag['theory-paper'] }} theory papers. See the paper coverage criteria.</desc>
   {% endif %}
-  <rect width="{{ width }}" height="20" rx="3" fill="{{ '#176597' if papers else '#b54d22' }}"/>
+  <rect width="{{ width }}" height="20" rx="3" fill="{{ palette.blue if papers else palette.rust }}"/>
   <path d="M3 0H{{ split }}V20H3Q0 20 0 17V3Q0 0 3 0" fill="#263e4d"/>
   <g stroke="white" fill="none" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
     {% if papers %}

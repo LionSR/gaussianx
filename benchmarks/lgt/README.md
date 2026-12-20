@@ -26,7 +26,7 @@ JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/lgt/reproduce_su2_dynamics.py -
 MPLBACKEND=Agg .venv/bin/python -B benchmarks/lgt/reproduce_1811.py
 ~~~
 
-Tested with JAX (CPU, scoped `with jax.enable_x64():`), NumPy, and Matplotlib using `gaussianx.plotting.style()` and `gaussianx.plotting.savepdf()`.
+Tested with JAX (CPU, scoped `with jax.enable_x64():`), NumPy, and Matplotlib using `gaussianx.plotting.style()` and `gaussianx.plotting.savefig()`.
 
 ## Outputs
 

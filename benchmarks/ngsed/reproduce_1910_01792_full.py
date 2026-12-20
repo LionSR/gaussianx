@@ -516,7 +516,7 @@ def plot_all() -> None:
             ax.set(xlim=(-0.4, 18.6), ylim=(-0.2, 7.6), ylabel="Structure factor", title=tag)
         ax_b.legend(loc="upper right", fontsize=8.0)
         ax_c.set_xlabel("# iteration")
-        plotting.savepdf(fig, HERE / "fig2_1910_convergence.pdf")
+        plotting.savefig(fig, HERE / "fig2_1910_convergence.pdf")
         plt.close(fig)
 
     # --- Fig. 3 ---
@@ -542,7 +542,7 @@ def plot_all() -> None:
         ax_a.legend(loc="lower right", fontsize=7.6, ncol=2)
         ax_b.set(ylim=(-11.5, 0.0), xlabel=r"$\lambda = g^2/(t\omega)$", ylabel=r"$E / N\;[t]$", title=r"(b) Average ground-state energy ($u=0$)")
         ax_b.legend(loc="lower left", fontsize=7.6)
-        plotting.savepdf(fig, HERE / "fig3_1910_holstein.pdf")
+        plotting.savefig(fig, HERE / "fig3_1910_holstein.pdf")
         plt.close(fig)
 
     # --- Fig. 4 ---
@@ -585,7 +585,7 @@ def plot_all() -> None:
             ax.set_zlabel(zlbl, fontsize=8.5, labelpad=2)
             ax.set_title(ttl, fontsize=9.0, pad=2)
             ax.view_init(elev=25, azim=-52)
-        plotting.savepdf(fig, HERE / "fig4_1910_nqsq_bz.pdf")
+        plotting.savefig(fig, HERE / "fig4_1910_nqsq_bz.pdf")
         plt.close(fig)
 
     # --- Fig. 5 ---
@@ -646,7 +646,7 @@ def plot_all() -> None:
                 ax_m.set_xlabel(r"$\lambda$")
             cb = fig.colorbar(im, ax=ax_m, pad=0.03, fraction=0.06)
             cb.ax.tick_params(labelsize=7.0)
-        plotting.savepdf(fig, HERE / "fig5_1910_phase_full.pdf")
+        plotting.savefig(fig, HERE / "fig5_1910_phase_full.pdf")
         plt.close(fig)
 
     # --- Fig. 6 ---
@@ -692,7 +692,7 @@ def plot_all() -> None:
         ax_c.plot([], [], "-", color=blue_cdw, lw=1.5, label=r"$U_{\mathbf{q}}^{(\mathrm{eff})} < 0$")
         ax_c.set(xlim=(-0.4, 10.4), ylim=(-9.2, 5.2), xlabel=r"$u$", ylabel=r"$U_{\mathbf{q}}^{(\mathrm{eff})}\;[t]$", title=r"(c) Momentum distribution of $U_{\mathbf{q}}^{(\mathrm{eff})}$ ($\lambda=4, \omega=5t$)")
         ax_c.legend(loc="upper left", fontsize=8.0)
-        plotting.savepdf(fig, HERE / "fig6_1910_vq_w5.pdf")
+        plotting.savefig(fig, HERE / "fig6_1910_vq_w5.pdf")
         plt.close(fig)
 
     # --- Fig. 7 ---
@@ -711,7 +711,7 @@ def plot_all() -> None:
         ax_a.plot([], [], "s", color=red_afm, label="AFM regime")
         ax_a.legend(loc="lower right", fontsize=8.0)
         ax_b.set_xlabel(r"$u$")
-        plotting.savepdf(fig, HERE / "fig7_1910_binding.pdf")
+        plotting.savefig(fig, HERE / "fig7_1910_binding.pdf")
         plt.close(fig)
 
     # --- Fig. 8 ---
@@ -752,7 +752,7 @@ def plot_all() -> None:
         ax_e.legend(loc="upper left", fontsize=8.0)
         cb = fig.colorbar(im, ax=ax_e, pad=0.02, shrink=0.92)
         cb.set_label(r"$[N(\pi,\pi)-S(\pi,\pi)]/N$", fontsize=8.0)
-        plotting.savepdf(fig, HERE / "fig8_1910_pairing_phase.pdf")
+        plotting.savefig(fig, HERE / "fig8_1910_pairing_phase.pdf")
         plt.close(fig)
 
     # --- Fig. 9 ---
@@ -785,7 +785,7 @@ def plot_all() -> None:
             ax.set(xlim=(0.25, 5.25), ylim=(-0.5, 10.5), ylabel=r"$u$", title=tag)
             fig.colorbar(im, ax=ax, pad=0.03, fraction=0.06).ax.tick_params(labelsize=7.0)
         ax_d.set_xlabel(r"$\lambda$")
-        plotting.savepdf(fig, HERE / "fig9_1910_other_freq.pdf")
+        plotting.savefig(fig, HERE / "fig9_1910_other_freq.pdf")
         plt.close(fig)
 
     # --- Fig. 10 ---
@@ -799,7 +799,7 @@ def plot_all() -> None:
             ax.set(xlim=(0, 10), ylim=(-0.1, 5.8), xlabel=r"$u$", title=tag)
         ax_a.set_ylabel(r"$N(\pi,\pi)$ or $S(\pi,\pi)$")
         ax_b.legend(loc="upper right", fontsize=8.0)
-        plotting.savepdf(fig, HERE / "fig10_1910_doping.pdf")
+        plotting.savefig(fig, HERE / "fig10_1910_doping.pdf")
         plt.close(fig)
 
     # --- Fig. 11 ---
@@ -817,7 +817,7 @@ def plot_all() -> None:
         ax_a.set(xlim=(0, 30), ylim=(-3.2, -0.4), xlabel=r"$\beta\;[t^{-1}]$", ylabel=r"$E/N\;[t]$", title=r"(a) Finite-$T$ FEFVM energy ($4\times 4, \lambda=1$)")
         ax_b.set(xlim=(0, 30), ylim=(0, 16.0), xlabel=r"$\beta\;[t^{-1}]$", ylabel=r"$N(\pi,\pi)$", title=r"(b) Finite-$T$ FEFVM $N(\pi,\pi)$ ($4\times 4, \lambda=1$)")
         ax_a.legend(loc="upper right", fontsize=7.6)
-        plotting.savepdf(fig, HERE / "fig11_1910_T0_extrap.pdf")
+        plotting.savefig(fig, HERE / "fig11_1910_T0_extrap.pdf")
         plt.close(fig)
 
     # --- Fig. 12 ---
@@ -828,7 +828,7 @@ def plot_all() -> None:
         ax.plot(df12["lambda"], df12["Delta_tdl"], "--", color=plotting.BLUE, lw=1.2, label=r"$64\times 64$ (TDL)")
         ax.set(xlim=(0.0, 1.4), ylim=(0.0, 2.05), xlabel=r"$\lambda$", ylabel=r"$\Delta\;[t]$", title=r"Adiabatic ($\omega=0$) MFT CDW gap — Eq. (B7)")
         ax.legend(loc="upper left", fontsize=8.2)
-        plotting.savepdf(fig, HERE / "fig12_1910_adiabatic_gap.pdf")
+        plotting.savefig(fig, HERE / "fig12_1910_adiabatic_gap.pdf")
         plt.close(fig)
 
     # --- Fig. 13 ---
@@ -853,7 +853,7 @@ def plot_all() -> None:
             if col_i == 0:
                 ax_b.set_ylabel(r"$N(\pi,\pi)$ or $S(\pi,\pi)$")
                 ax_b.legend(loc="upper right", fontsize=6.6)
-        plotting.savepdf(fig, HERE / "fig13_1910_relaxation_w1.pdf")
+        plotting.savefig(fig, HERE / "fig13_1910_relaxation_w1.pdf")
         plt.close(fig)
 
     # --- Fig. 14 ---
@@ -873,7 +873,7 @@ def plot_all() -> None:
         ax_a.plot([], [], "-", color=plotting.INK, lw=1.5, label=r"$U_{\mathbf{q}}^{(\mathrm{eff})}=0$")
         ax_a.plot([], [], "-", color=blue_cdw, lw=1.5, label=r"$U_{\mathbf{q}}^{(\mathrm{eff})}<0$")
         ax_a.legend(loc="lower right", fontsize=7.6)
-        plotting.savepdf(fig, HERE / "fig14_1910_vq_w1.pdf")
+        plotting.savefig(fig, HERE / "fig14_1910_vq_w1.pdf")
         plt.close(fig)
 
     # --- Fig. 15 ---
@@ -890,7 +890,7 @@ def plot_all() -> None:
         axes[1, 0].set_ylabel(r"$E/N\;[t]$")
         axes[1, 0].set_xlabel(r"$\lambda$")
         axes[1, 1].set_xlabel(r"$\lambda$")
-        plotting.savepdf(fig, HERE / "fig15_1910_ngs_vs_ngsed.pdf")
+        plotting.savefig(fig, HERE / "fig15_1910_ngs_vs_ngsed.pdf")
         plt.close(fig)
 
     # --- Fig. 16 ---
@@ -938,7 +938,7 @@ def plot_all() -> None:
                 ax2.set_ylabel(r"(b) $\Delta r_y$", fontsize=8.0)
         fig.colorbar(im1, ax=fig.axes[0:8:2], pad=0.02, shrink=0.85).ax.tick_params(labelsize=7.0)
         fig.colorbar(sc, ax=fig.axes[1:8:2], pad=0.02, shrink=0.85).ax.tick_params(labelsize=7.0)
-        plotting.savepdf(fig, HERE / "fig16_1910_fflo_pair.pdf")
+        plotting.savefig(fig, HERE / "fig16_1910_fflo_pair.pdf")
         plt.close(fig)
 
     # --- Fig. 17 ---
@@ -959,7 +959,7 @@ def plot_all() -> None:
                     ax.set_xlabel(r"$u$")
         axes[0, 0].set_ylabel(r"$d$-wave pairing $P_d$")
         axes[1, 0].set_ylabel(r"ex-$s$-wave pairing $P_{s^*}$")
-        plotting.savepdf(fig, HERE / "fig17_1910_d_exs_pairing.pdf")
+        plotting.savefig(fig, HERE / "fig17_1910_d_exs_pairing.pdf")
         plt.close(fig)
     print("All 16 standalone PDFs for arXiv:1910.01792 generated.")
 

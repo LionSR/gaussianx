@@ -1381,7 +1381,7 @@ def plot_fig1(d123: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
         ax_b.legend(loc="lower right", frameon=False, fontsize=7.6)
         fig.subplots_adjust(left=0.20, right=0.96, top=0.93, bottom=0.11)
 
-        ng.plotting.savepdf(fig, out_pdf)
+        ng.plotting.savefig(fig, out_pdf)
         plt.close(fig)
     return {
         "L": L,
@@ -1440,7 +1440,7 @@ def plot_fig2(d123: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
         y_min = min(float(np.min(dE_grid[dE_grid > 0])), best_dmrg_dE) * 0.4
         ax_a.set_ylim(max(y_min, 5.0e-7), 0.12)
 
-        ng.plotting.savepdf(fig, out_pdf)
+        ng.plotting.savefig(fig, out_pdf)
         plt.close(fig)
     return {
         "best_dmrg_bond": int(dmrg_bonds[-1]),
@@ -1525,7 +1525,7 @@ def plot_fig3(d123: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
             handlelength=1.8,
         )
         fig.subplots_adjust(top=0.86, left=0.16, right=0.97, bottom=0.08)
-        ng.plotting.savepdf(fig, out_pdf)
+        ng.plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
     C_r1 = d123["C_sgs_R1"]
@@ -1686,7 +1686,7 @@ def plot_fig4(d4: dict[str, Any], d5: dict[str, Any] | None, out_pdf: Path) -> d
         ax_c.text(0.05, 0.84, "(c)", transform=ax_c.transAxes, fontsize=10.5)
         fig.subplots_adjust(left=0.17, right=0.96, top=0.96, bottom=0.07)
 
-        ng.plotting.savepdf(fig, out_pdf)
+        ng.plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
     return {
@@ -1806,7 +1806,7 @@ def plot_fig5(d5: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
         ax_c.text(0.02, 1.04, "(c)", transform=ax_c.transAxes, fontsize=10.5)
         fig.subplots_adjust(left=0.16, right=0.96, top=0.95, bottom=0.07)
 
-        ng.plotting.savepdf(fig, out_pdf)
+        ng.plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
     idx_12 = int(np.argmin(np.abs(ug_list - 12.0)))
@@ -1882,7 +1882,7 @@ def plot_fig6(d67: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
             handlelength=1.4,
         )
         fig.subplots_adjust(top=0.80, left=0.16, right=0.97, bottom=0.13)
-        ng.plotting.savepdf(fig, out_pdf)
+        ng.plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
     idx_mid_r = min(5, len(r_vals) - 1)  # r = 6
@@ -1994,7 +1994,7 @@ def plot_fig7(d67: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
         )
         fig.subplots_adjust(left=0.16, right=0.96, top=0.94, bottom=0.10)
 
-        ng.plotting.savepdf(fig, out_pdf)
+        ng.plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
     return {

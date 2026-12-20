@@ -297,7 +297,7 @@ def render_standalone_figs(
         cbar.set_ticks([-0.06, -0.03, 0.0])
         cbar.ax.set_xlabel(r"$E/\langle N\rangle$", fontsize=9.5, labelpad=6)
         cbar.ax.set_ylabel(r"$\Lambda^2/M$", fontsize=8.5, labelpad=4)
-        plotting.savepdf(fig2, OUT / "fig_2108_2_coopbind.pdf")
+        plotting.savefig(fig2, OUT / "fig_2108_2_coopbind.pdf")
         plt.close(fig2)
 
         # ------------------------------------------------------------------
@@ -315,7 +315,7 @@ def render_standalone_figs(
         ax3.set_xlabel(r"$\langle N \rangle$", fontsize=10)
         ax3.set_ylabel(r"$R\Lambda$", fontsize=10)
         ax3.legend(loc="upper right", frameon=True, facecolor="white", edgecolor="#CBD2D9", fontsize=8.8)
-        plotting.savepdf(fig3, OUT / "fig_2108_3_clustersize.pdf")
+        plotting.savefig(fig3, OUT / "fig_2108_3_clustersize.pdf")
         plt.close(fig3)
 
         # ------------------------------------------------------------------
@@ -346,7 +346,7 @@ def render_standalone_figs(
             fontsize=8.2,
             columnspacing=1.0,
         )
-        plotting.savepdf(fig4, OUT / "fig_2108_4_coopekin.pdf")
+        plotting.savefig(fig4, OUT / "fig_2108_4_coopekin.pdf")
         plt.close(fig4)
 
 

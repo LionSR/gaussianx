@@ -483,7 +483,7 @@ def _plot_figure(
             handlelength=1.45,
         )
 
-        plotting.savepdf(fig, out_pdf)
+        plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
 

@@ -126,7 +126,7 @@ def _plot_fig3(
         )
         ax.legend(loc="upper left", fontsize=6.8)
 
-        plotting.savepdf(fig, outdir / "fig3_2d_polaron_molecule.pdf")
+        plotting.savefig(fig, outdir / "fig3_2d_polaron_molecule.pdf")
         plt.close(fig)
 
 
@@ -648,7 +648,7 @@ def run_fig4() -> dict:
         ax.set_ylabel(r"$\mathcal{A}_B(\omega) E_F$")
         ax.set_title(r"(h) Mol. spectrum: $x=4$")
 
-        plotting.savepdf(fig, OUT_DIR / "fig4_2d_ramsey_rf.pdf")
+        plotting.savefig(fig, OUT_DIR / "fig4_2d_ramsey_rf.pdf")
         plt.close(fig)
 
     elapsed = time.perf_counter() - t0

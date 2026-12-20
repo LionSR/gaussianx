@@ -280,7 +280,7 @@ def plot_fig4(rows: list[dict[str, float]]) -> None:
     ax2.set_xticklabels(["5", "10", "50", "100", "500", "1000", "5000"])
     ax2.set_xlabel(r"$1 / U$")
 
-    plotting.savepdf(fig, HERE / "fig4_higgs_gap.pdf")
+    plotting.savefig(fig, HERE / "fig4_higgs_gap.pdf")
 
 
 def main() -> None:

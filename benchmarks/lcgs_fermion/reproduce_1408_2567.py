@@ -42,7 +42,7 @@ from gaussianx.models.hubbard_fed import (
     fed_projected_observables,
     greedy_fed_hubbard,
 )
-from gaussianx.plotting import savepdf, style
+from gaussianx.plotting import savefig, style
 
 HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_1408"
@@ -489,7 +489,7 @@ def plot_all_figures(d4: dict, d3: dict, d16: dict):
     ax.set_xlim(1.2, 16.8); ax.set_ylim(-0.04 * ymax2, ymax2)
     ax.legend(frameon=False, loc="upper left", fontsize=8.5)
     fig.tight_layout()
-    savepdf(fig, HERE / "fig_1408_2_4x4_err.pdf")
+    savefig(fig, HERE / "fig_1408_2_4x4_err.pdf")
     plt.close(fig)
 
     # --- Fig. 3: Correlation energy kappa(%) vs 1/n for 6x6 and 8x8 at U=4t ---
@@ -504,7 +504,7 @@ def plot_all_figures(d4: dict, d3: dict, d16: dict):
     ax.text(0.08, 0.12, r"$U = 4t$", transform=ax.transAxes, bbox=dict(facecolor="white", edgecolor="k", lw=0.8), fontsize=9.5)
     ax.legend(frameon=False, loc="center right", fontsize=8.5)
     fig.tight_layout()
-    savepdf(fig, HERE / "fig_1408_3_kappa.pdf")
+    savefig(fig, HERE / "fig_1408_3_kappa.pdf")
     plt.close(fig)
 
     # --- Figs. 4 & 5: 16x4 intrinsic determinant spin (a-c) and charge (d-f) densities ---
@@ -538,7 +538,7 @@ def plot_all_figures(d4: dict, d3: dict, d16: dict):
             ax_c.set_ylabel(r"$i_y$"); ax_c.set_xlabel(r"$i_x$")
             ax_c.text(0.02, -0.34, f"({chr(100 + r)})", transform=ax_c.transAxes, fontsize=9.5)
         fig.tight_layout()
-        savepdf(fig, HERE / fname)
+        savefig(fig, HERE / fname)
         plt.close(fig)
 
     _plot_stripes(8, "fig_1408_4_stripes_u8.pdf")
@@ -558,7 +558,7 @@ def plot_all_figures(d4: dict, d3: dict, d16: dict):
     ax.text(0.60, 0.88, r"$U = 8t$", transform=ax.transAxes, bbox=dict(facecolor="white", edgecolor="k", lw=0.8), fontsize=10)
     ax.legend(frameon=False, loc="center", fontsize=9)
     fig.tight_layout()
-    savepdf(fig, HERE / "fig_1408_6_nk_4x4.pdf")
+    savefig(fig, HERE / "fig_1408_6_nk_4x4.pdf")
     plt.close(fig)
 
     # --- Fig. 7: 4x4 (Ne=14, U=4, 8, 12t) spin structure factor S(qx, qy) (3-panel stack: c, b, a) ---
@@ -579,7 +579,7 @@ def plot_all_figures(d4: dict, d3: dict, d16: dict):
     axes[-1].set_xticks(range(len(path7))); axes[-1].set_xticklabels(lbls7)
     axes[-1].set_xlabel(r"$q_x, q_y$ (in $\pi/2$ units)")
     fig.tight_layout()
-    savepdf(fig, HERE / "fig_1408_7_sq_4x4.pdf")
+    savefig(fig, HERE / "fig_1408_7_sq_4x4.pdf")
     plt.close(fig)
 
     # --- Fig. 8: 16x4 (Ne=56) 3-panel 3D bar plot of n(q), S(q), D(q) for U=2, 4, 8, 12t ---
@@ -597,7 +597,7 @@ def plot_all_figures(d4: dict, d3: dict, d16: dict):
         sm = _plot_3d_bars(ax, blocks, zlbl, zmax)
         fig.colorbar(sm, ax=ax, shrink=0.65, pad=0.08)
     fig.tight_layout()
-    savepdf(fig, HERE / "fig_1408_8_16x4_corr.pdf")
+    savefig(fig, HERE / "fig_1408_8_16x4_corr.pdf")
     plt.close(fig)
 
     # --- Fig. 9: 16x4 (Ne=56, U=12t) 2-panel 3D bar plot of M_2s and M_2d (v.c. vs non v.c.) ---
@@ -625,7 +625,7 @@ def plot_all_figures(d4: dict, d3: dict, d16: dict):
             )
         fig.colorbar(sm, ax=ax, shrink=0.68, pad=0.08)
     fig.tight_layout()
-    savepdf(fig, HERE / "fig_1408_9_16x4_pair.pdf")
+    savefig(fig, HERE / "fig_1408_9_16x4_pair.pdf")
     plt.close(fig)
     print("[1408] All 8 standalone PDFs saved under benchmarks/lcgs_fermion/fig_1408_*.pdf")
 
