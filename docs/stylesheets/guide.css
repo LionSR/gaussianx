@@ -3,40 +3,8 @@
   color: var(--blue);
   fill: none;
 }
-.gx-art .warm,
-.secondary {
+.gx-art .warm {
   color: var(--rust);
-}
-.problem-grid ul,
-.physics-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
-  gap: 1rem;
-  padding: 0;
-  list-style: none;
-  text-align: center;
-}
-.problem-grid a,
-.physics-list a {
-  display: block;
-  height: 100%;
-  color: var(--muted);
-  font-size: var(--sl-text-sm);
-  line-height: 1.45;
-  text-wrap: balance;
-  & strong {
-    display: block;
-    font-size: 1rem;
-    color: var(--blue);
-  }
-  & svg {
-    display: block;
-    width: 8rem;
-    margin: 0 auto 0.5rem;
-  }
-  &:hover strong {
-    color: var(--rust);
-  }
 }
 
 .method-guide,
@@ -115,73 +83,8 @@
   }
 }
 
-.physics-questions {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
-  & input {
-    position: absolute;
-    clip-path: inset(50%);
-    width: 1px;
-    height: 1px;
-  }
-  & label {
-    text-align: center;
-    font-size: var(--sl-text-sm);
-    color: var(--muted);
-    padding: 0.5rem;
-    border-bottom: 2px solid transparent;
-    cursor: pointer;
-  }
-  & svg {
-    width: 5rem;
-    display: block;
-    margin: auto;
-  }
-  & figure {
-    grid-column: 1/-1;
-    order: 1;
-  }
-  & input:checked + label {
-    border-color: currentColor;
-    color: var(--blue);
-  }
-  & input:focus-visible + label {
-    outline: 2px solid var(--blue);
-  }
-  & input:not(:checked) + label + figure {
-    display: none;
-  }
-}
-.question-prompt {
-  display: block;
-  text-align: center;
-}
 .physics-image img {
   aspect-ratio: 1200/350;
-}
-.physics-bundle,
-.physics-export,
-.physics-switcher,
-.physics-result {
-  text-align: center;
-  justify-content: center;
-  font-size: var(--sl-text-sm);
-}
-.physics-result {
-  display: block;
-  max-width: 75ch;
-  margin: 0.5rem auto;
-  text-wrap: balance;
-}
-.physics-result a {
-  white-space: nowrap;
-}
-.physics-number {
-  font-variant-numeric: tabular-nums;
-}
-.physics-list a[aria-current] {
-  color: var(--blue);
-  font-weight: 600;
 }
 @media (max-width: 700px) {
   .physics-image img {

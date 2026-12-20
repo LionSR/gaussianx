@@ -13,7 +13,6 @@ from .coordinates import (
 )
 from .displacement import LangFirsov, WeylLangFirsov, lang_firsov
 from .fock_unitary import (
-    FastPathCertificate,
     JointFockSample,
     SpinControlledRotation,
     SpinSymmetricControlLayer,
@@ -33,7 +32,6 @@ __all__ = [
     "CartanPhase",
     "ComposedTransformation",
     "ConditionalWeyl",
-    "FastPathCertificate",
     "Filter",
     "GaussLawElimination1D",
     "JointFockSample",

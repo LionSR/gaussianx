@@ -8,7 +8,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from ... import driver, minimizers
-from ..._compat import replace
+from copy import replace
 from ...results import SolveResult
 from ...gaussian import fermions
 from ...vqs import FermionGaussian

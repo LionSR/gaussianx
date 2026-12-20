@@ -50,7 +50,7 @@ from jax.scipy.linalg import solve_triangular
 import numpy as np
 
 from .. import fock, lattice, minimizers, solvers
-from .._compat import replace
+from copy import replace
 from ..geometry.krylov import eigsh
 from ..results import SolveResult
 
@@ -88,7 +88,7 @@ class BosonImpurityModel:
 
     @classmethod
     def folded_chain(cls, Delta, Omega, half_width: int, *, J=1.0) -> BosonImpurityModel:
-        r"""Open chain of $2M + 1$ sites with the impurity at the centre, folded to $M + 1$ even modes.
+        r"""Open chain of $2M + 1$ sites with the impurity at the center, folded to $M + 1$ even modes.
 
         The odd modes $(a_r - a_{-r})/\sqrt{2}$ decouple from the impurity and are empty in
         every bound state, so the even modes $c_0 = a_0$, $c_r = (a_r + a_{-r})/\sqrt{2}$

@@ -1,0 +1,76 @@
+---
+import { refId, type Page } from "../lib/catalog.ts";
+import type { Block, Setup } from "../lib/schema.ts";
+import { markup, slug, destination, url } from "../lib/markup.ts";
+import Tags from "./Tags.astro";
+import Figure from "./Figure.astro";
+import Values from "./Values.astro";
+import Ledger from "./Ledger.astro";
+
+interface Props {
+  page: Page;
+  blocks: (Block | Setup)[];
+}
+const { page, blocks } = Astro.props;
+const anchors = Map.groupBy(page.locations, ([, block]) => block);
+const md = (s: string) => markup(s, page);
+const inline = (s: string) => markup(s, page, true);
+---
+
+{blocks.map((block) => {
+  if ("name" in block)
+    return (
+      <details class="fig-calculation">
+        <summary set:html={inline(block.name)} />
+        {block.settings && <Fragment set:html={md(block.settings)} />}
+        {block.modules && <Fragment set:html={md("**gaussianx modules** · " + block.modules)} />}
+        {block.compute && <Fragment set:html={md("**Compute** · " + block.compute)} />}
+      </details>
+    );
+  const ids = anchors.get(block)?.map(([ref]) => refId(ref)) ?? [];
+  const { section, ledger, table, figure, gallery, caption, text, coverage } = block;
+  const H = `h${(block.level ?? 2) + 1}` as "h3" | "h4" | "h5";
+  const row = coverage ? page.byRef[coverage] : undefined;
+  return (
+    <>
+      {ids.slice(table ? 0 : 1).map((id) => (
+        <span id={id} data-display={table?.id ?? ids[0]}></span>
+      ))}
+      {section && <H id={block.id ?? slug(section)} set:html={inline(section)} />}
+      {figure && <Figure page={page} figure={figure} id={ids[0]} />}
+      {ledger && <Ledger page={page} ledger={ledger} />}
+      {table && <Values page={page} table={table} />}
+      {caption && (
+        <details class="fig-note fig-paper">
+          <summary>
+            <a href={page.urls[caption.ref]}>{caption.source}</a> · Original caption
+          </summary>
+          <Fragment set:html={md(caption.text)} />
+        </details>
+      )}
+      {gallery && (
+        <div class="doc-gallery grid-3">
+          {gallery.map((card) => {
+            const src = url("assets/benchmarks/" + card.path);
+            return (
+              <div class="doc-card">
+                <div class="doc-card-img">
+                  <a
+                    href={card.link ? destination(card.link, "docs/benchmarks/" + page.path) : src}
+                  >
+                    <img src={src} loading="lazy" alt={card.alt} />
+                  </a>
+                </div>
+                <div class="doc-card-body">
+                  <Fragment set:html={md(card.description)} />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {row && <Tags limits={page.limits(row)} />}
+      {text && <Fragment set:html={md(text)} />}
+    </>
+  );
+})}

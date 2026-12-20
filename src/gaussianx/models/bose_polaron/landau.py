@@ -21,7 +21,7 @@ import numpy as np
 from jax import Array
 
 from ... import solvers
-from ..._compat import replace
+from copy import replace
 from ._numerov import gaussian_scattering_length
 
 

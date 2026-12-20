@@ -15,14 +15,15 @@ from jax import Array
 import jax.numpy as jnp
 
 from ...vqs.gaussian import BosonKet
-from ...vqs.gaussian_sum import (
-    GaussianSum,
-    SlaterKet,
-    _apply_symmetry_perms,
+from ...vqs.gaussian_sum import GaussianSum, SlaterKet
+from ...vqs.gaussian_sum.branches import (
     _normalize_boson_ket,
-    _normalize_symmetry_weights,
     _pairwise_batched,
     _pairwise_map,
+)
+from ...vqs.gaussian_sum.projection import (
+    _apply_symmetry_perms,
+    _normalize_symmetry_weights,
 )
 from ...vqs.slater import SpinSlater
 from .words import _overlap_and_matrix_element

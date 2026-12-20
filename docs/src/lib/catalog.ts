@@ -30,14 +30,12 @@ export const views = Object.fromEntries(
   ]),
 );
 export const overview = config<{
-  featured: string[];
   title: string;
   intro: string;
   coverage: string;
-  coverage_aliases: string[];
   running: string;
   notes: string;
-  groups: Record<string, { title: string; id?: string; intro?: string }>;
+  groups: Record<string, { title: string; intro?: string }>;
 }>("index");
 
 export function visible(selected: string[], view: string) {
@@ -57,7 +55,7 @@ export function limitText({ metric, local, paper }: Measurement) {
   const value =
     local === undefined
       ? `paper ${fmt(paper!)}`
-      : paper === undefined
+      : paper === undefined || local === paper
         ? fmt(local)
         : `${fmt(local)} vs ${fmt(paper)}`;
   return format.replace("{label}", label).replace("{value}", value);
@@ -146,7 +144,8 @@ export async function pageModel(record: Subject, slug: string) {
         `https://arxiv.org/${target.startsWith("page=") ? "pdf" : "html"}/${paper.arxiv}#${target}`;
       papers[ref] = paper;
     }
-  const rows = record.content.flatMap((b) => b.ledger?.rows ?? []);
+  const content = [...source.results, ...source.methods.filter((b): b is Block => !("name" in b))];
+  const rows = content.flatMap((b) => b.ledger?.rows ?? []);
   const byRef: Record<string, Row> = {};
   for (const row of rows) {
     if (row.refs?.length === 1) row.item ??= label(row.refs[0]);
@@ -203,7 +202,7 @@ export async function pageModel(record: Subject, slug: string) {
   const experiments = new Map<string, Experiment>();
   const locations = new Map<string, Block>();
   let section: string | undefined;
-  for (const block of source.content) {
+  for (const block of content) {
     if (block.section) section = block.id;
     const { paper, task } = block.figure ?? {};
     if (paper)
@@ -224,16 +223,14 @@ export async function pageModel(record: Subject, slug: string) {
       );
     }
   }
-  const tables = source.content.flatMap((b) => (b.table ? [b.table] : []));
-  for (const table of tables) {
+  const tables = [];
+  for (const block of content) {
+    const { table } = block;
+    if (!table) continue;
+    tables.push(table);
     if (table.rows.some((r) => r.length !== table.columns.length))
       throw new Error(`${path}: inconsistent columns in ${table.id}`);
-    for (const ref of targets(table))
-      if (!locations.has(ref))
-        locations.set(
-          ref,
-          source.content.find((b) => b.table === table)!,
-        );
+    for (const ref of targets(table)) if (!locations.has(ref)) locations.set(ref, block);
   }
   function display(ref: string) {
     if (locations.has(ref)) return [ref];
@@ -241,14 +238,9 @@ export async function pageModel(record: Subject, slug: string) {
     const split = [...locations.keys()].filter((k) => k !== base && baseRef(k) === base);
     return split.length ? split.filter((k) => overlaps(k, ref)) : locations.has(base) ? [base] : [];
   }
-  const summary = (paper?: Subject["papers"][number]) =>
-    unique(
-      Object.entries(byRef)
-        .filter(([ref]) => !paper || baseRef(ref) in (paper.references ?? {}))
-        .flatMap(([, r]) => visible(codes(r), "summary")),
-    );
   return {
     ...source,
+    content,
     slug,
     path,
     audit,
@@ -264,7 +256,6 @@ export async function pageModel(record: Subject, slug: string) {
     expand,
     matches,
     codes,
-    summary,
     observations,
     attached,
     locations,

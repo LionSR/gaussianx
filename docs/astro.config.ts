@@ -71,6 +71,7 @@ export default defineConfig({
       customCss: [
         "./stylesheets/site.css",
         "./stylesheets/guide.css",
+        "./stylesheets/notebook.css",
         "./stylesheets/figures.css",
         "./stylesheets/benchmarks.css",
         "./stylesheets/reproduction.css",
@@ -110,7 +111,7 @@ export default defineConfig({
           label: "Experiments",
           collapsed: true,
           items: [
-            { label: "Choose an experiment", link: "/benchmarks/experiments/" },
+            { label: "Overview", link: "/benchmarks/experiments/" },
             ...(experiments?.items ?? []),
           ],
         },
@@ -145,5 +146,5 @@ export default defineConfig({
       },
     },
   ],
-  vite: { ssr: { external: ["h5wasm/node", "sharp", "nunjucks"] } },
+  vite: { ssr: { external: ["h5wasm/node"] } },
 });

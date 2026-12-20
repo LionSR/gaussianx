@@ -1,24 +1,24 @@
 # gaussianx
 
 [![Papers covered and full numerical matches](https://sirui-lu.com/gaussianx/assets/overview/papers.svg)](https://sirui-lu.com/gaussianx/benchmarks/#paper-coverage)
-[![Runnable notebooks](docs/assets/overview/notebooks.svg)](https://sirui-lu.com/gaussianx/#navigation)
+[![Runnable notebooks](docs/assets/overview/notebooks.svg)](https://sirui-lu.com/gaussianx/#energy-variance-in-slater-determinant-expansions)
 [![Tests on main](https://img.shields.io/github/actions/workflow/status/LionSR/gaussianx/test.yml?branch=main&label=tests)](https://github.com/LionSR/gaussianx/actions/workflows/test.yml)
 [![Docs on main](https://img.shields.io/github/actions/workflow/status/LionSR/gaussianx/docs.yml?branch=main&label=docs)](https://sirui-lu.com/gaussianx/)
 [![Python 3.14](https://img.shields.io/badge/Python-3.14-176597?logo=python&logoColor=white)](#try-a-hubbard-dimer)
 [![Apache 2.0 license](https://img.shields.io/badge/license-Apache_2.0-526574)](LICENSE)
 
-**gaussianx** is a JAX library for quantum many-body physics. Find ground states, study thermal equilibrium and simulate dynamics with Gaussian states and their extensions.
+**gaussianx** is a JAX library for quantum many-body physics that computes ground states, thermal equilibrium properties, and real-time dynamics with Gaussian and non-Gaussian variational states.
 
 [Quickstart](docs/user_guide/quickstart.ipynb) · [Non-Gaussian states](docs/user_guide/non_gaussian.ipynb) · [Examples](examples/README.md) · [Benchmarks](https://sirui-lu.com/gaussianx/benchmarks/) · [Docs](https://sirui-lu.com/gaussianx/)
 
-**Kerr oscillator.** A wave packet splits in two and later recombines. Use [`RealTime`](https://sirui-lu.com/gaussianx/reference/gaussianx/driver/#gaussianx.driver.RealTime) to follow the motion with a [`GaussianSum`](https://sirui-lu.com/gaussianx/reference/gaussianx/vqs/#gaussianx.vqs.GaussianSum).
+**Kerr oscillator.** Under Kerr nonlinearity, an initial coherent wave packet splits into two lobes and later recombines; [`RealTime`](https://sirui-lu.com/gaussianx/reference/gaussianx/driver/#gaussianx.driver.RealTime) evolves this state as a [`GaussianSum`](https://sirui-lu.com/gaussianx/reference/gaussianx/vqs/#gaussianx.vqs.GaussianSum).
 
 <picture>
   <source media="(max-width: 700px)" srcset="docs/assets/overview/kerr_snapshots.compact.svg">
   <img src="docs/assets/overview/kerr_snapshots.svg" alt="Fock-space reference for a Kerr oscillator. A single peak splits into two lobes with interference fringes between them at half a period. The original peak returns after one period.">
 </picture>
 
-The dashed blue contours mark where the Wigner function goes negative. One Gaussian can’t do that. Interference between packets can.
+The dashed blue contours mark negative regions of the Wigner function. A single Gaussian Wigner function is nonnegative everywhere; interference between superposed packets produces the negative regions.
 
 <details>
 <summary>Single-packet approximation</summary>
@@ -28,15 +28,15 @@ The dashed blue contours mark where the Wigner function goes negative. One Gauss
   <img src="docs/assets/overview/kerr_revival.svg" alt="Mean position in a Kerr oscillator. Six coherent states track the Fock-space reference through collapse and revival. One coherent state keeps oscillating at full amplitude.">
 </picture>
 
-One packet keeps oscillating while the exact signal fades. [Compare it with six packets](docs/user_guide/lcgs.ipynb#kerr) and check the [fidelity](benchmarks/lcgs_boson/README.md#1-kerr-oscillator-cat-state-collapse-and-revival) against the [Fock-space reference](benchmarks/lcgs_boson/kerr_trajectories.csv).
+A single coherent state continues oscillating at full amplitude while the exact mean position collapses and revives; see the [six-packet comparison](docs/user_guide/lcgs.ipynb#collapse-and-revival-in-a-kerr-oscillator) and the [fidelity benchmark](benchmarks/lcgs_boson/README.md#1-kerr-oscillator-cat-state-collapse-and-revival) against the [Fock-space reference](benchmarks/lcgs_boson/kerr_trajectories.csv).
 
 </details>
 
-## How it works
+## Overview
 
-For a fermionic Gaussian state, the **covariance matrix** stores the pair correlations. Its size grows quadratically with the number of modes, even as the number of occupation patterns grows exponentially.
+For a fermionic Gaussian state, the **covariance matrix** stores all pair correlations in $O(N^2)$ entries even though the underlying Hilbert-space dimension grows exponentially with the number of modes $N$.
 
-An electron [displaces an atom](docs/user_guide/non_gaussian.ipynb). In that shifted frame, pair Gaussian phonons with an [electronic matrix product state](docs/user_guide/ngsmps.ipynb).
+When an electron [displaces a local oscillator](docs/user_guide/non_gaussian.ipynb), transforming to the shifted frame allows Gaussian phonons to be paired with an [electronic matrix product state](docs/user_guide/ngsmps.ipynb).
 
 <a href="https://sirui-lu.com/gaussianx/illustrations/">
   <picture>
@@ -74,7 +74,7 @@ with jax.enable_x64():
     print(f"Variance {variance:.4f}")
 ```
 
-The positive variance rules out an eigenstate. Set `U=0.0` and the bonding state becomes an eigenstate.
+The positive variance shows that this state is not an eigenstate; setting `U=0.0` makes the bonding state an eigenstate.
 
 <details>
 <summary>Energy variance of the bonding state</summary>
@@ -84,7 +84,7 @@ The positive variance rules out an eigenstate. Set `U=0.0` and the bonding state
   <img src="docs/assets/user_guide/dimer_variance.svg" alt="Two electrons are equally likely to share a site or sit apart. The interaction costs U or zero, giving energy variance U²/4.">
 </picture>
 
-The hopping energy is fixed. The electrons share a site half the time, so the interaction costs zero or `U` with equal probability. Its variance is `U²/4`. [See what a single determinant misses](examples/hubbard.py).
+Because the hopping energy is fixed and the two electrons occupy the same site with probability $1/2$, the interaction energy takes values $0$ or `U` with equal probability, giving variance `U²/4`. See [examples/hubbard.py](examples/hubbard.py) for the full comparison.
 
 </details>
 
@@ -93,7 +93,7 @@ The hopping energy is fixed. The electrons share a site half the time, so the in
 <details>
 <summary>Quench an eight-site ring</summary>
 
-Switch off the repulsion and the density oscillates. The new Hamiltonian is constant, so energy drift measures numerical error.
+Switching off the repulsion causes the density to oscillate under a time-independent Hamiltonian, so energy drift measures numerical error.
 
 ```python
 import jax
@@ -123,7 +123,7 @@ with jax.enable_x64():
     print("Maximum energy drift", abs(energies - energies[0]).max())
 ```
 
-[Plot the oscillations and energy drift](docs/user_guide/quickstart.ipynb). Before the quench, [superposing Slater determinants](docs/user_guide/lcgs.ipynb#slater-branches) narrows the energy spread while the mean barely changes.
+The [quickstart notebook](docs/user_guide/quickstart.ipynb) plots the density oscillations and energy drift. For the pre-quench ground state, [superposing Slater determinants](docs/user_guide/lcgs.ipynb#adding-determinants-on-the-ring) reduces the energy variance while leaving the mean energy nearly unchanged.
 
 <picture>
   <source media="(max-width: 700px)" srcset="docs/assets/user_guide/slater_convergence.compact.svg">
@@ -135,7 +135,7 @@ with jax.enable_x64():
 <details>
 <summary>Thermal equilibrium with phonons</summary>
 
-At finite temperature, entropy can outweigh an energy cost. On two sites, `minimizers.minimize` with `T` minimizes `E − TS` while a Lang–Firsov transformation lets each electron displace the lattice.
+At finite temperature, `minimizers.minimize` with `T` minimizes the free energy `E − TS` on two sites while a Lang–Firsov transformation couples electron occupation to lattice displacement.
 
 ```python
 import jax
@@ -168,20 +168,20 @@ with jax.enable_x64():
         print(f"{label} free energy {F:.6f}")
 ```
 
-Watch the free energy fall. The [displacement alone](examples/moving_frame.py) changes electron–phonon correlations while preserving the joint entropy.
+The imaginary-time flow lowers the free energy, and the unitary [Lang–Firsov displacement](examples/moving_frame.py) introduces electron–phonon correlations while preserving the joint von Neumann entropy.
 
 </details>
 
 ## Package architecture
 
-[Build a model](docs/user_guide/new_model.ipynb) · [Follow one optimization step](https://sirui-lu.com/gaussianx/user_guide/architecture/#variational-execution-and-automatic-differentiation-dataflow) · [Compute a spectrum](examples/bose_hubbard_spectra.py)
+[Build a model](docs/user_guide/new_model.ipynb) · [Optimization step](https://sirui-lu.com/gaussianx/user_guide/architecture/#one-optimization-step) · [Bose–Hubbard spectrum](examples/bose_hubbard_spectra.py)
 
 <picture>
   <source media="(max-width: 700px)" srcset="docs/assets/architecture/layers_dag.compact.svg">
   <img src="docs/assets/architecture/layers_dag.svg" alt="Imports run from models and experiments down through solvers, operators and states to mathematical kernels. Tensor-network and exact-diagonalization adapters are optional.">
 </picture>
 
-[Methods](https://sirui-lu.com/gaussianx/user_guide/introduction/#which-method-should-i-pick) · [API reference](https://sirui-lu.com/gaussianx/reference/gaussianx/) · [Notation](NOTATION.md) · [Reproducible sweeps](docs/user_guide/experiments.ipynb)
+[Methods](https://sirui-lu.com/gaussianx/user_guide/introduction/#method-selection) · [API reference](https://sirui-lu.com/gaussianx/reference/gaussianx/) · [Notation](NOTATION.md) · [Reproducible sweeps](docs/user_guide/experiments.ipynb)
 
 <details>
 <summary>Extras, tests and docs</summary>

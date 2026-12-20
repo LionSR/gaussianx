@@ -14,7 +14,7 @@ from numpy.testing import assert_allclose
 
 import gaussianx as ng
 from gaussianx import fock
-from gaussianx.minimizers import _border_hermitian, minimize_gaussian_sum, rayleigh_ritz_energy, solve_generalized_eigen
+from gaussianx.minimizers import minimize_gaussian_sum, rayleigh_ritz_energy, solve_generalized_eigen
 from gaussianx.operator import (
     BoseHubbard,
     Harmonic,
@@ -42,7 +42,6 @@ from gaussianx.vqs import (
     project_translation,
     project_u1_number,
 )
-from gaussianx.vqs.gaussian_sum import _pairwise_map
 import pytest
 
 
@@ -559,76 +558,18 @@ def test_incremental_row_update_and_generalized_eigen():
 
         @jax.jit
         def check_inc(s3, s4, nb):
-            S_3, H_3 = contraction.hamiltonian_matrix(H_tv, s3)
             s_vec, h_vec = contraction.row_matrix_elements(H_tv, s3, nb)
             s_diag = branch_overlap(nb, nb)
             h_diag = contraction.matrix_element(H_tv, nb, nb)
-            S_inc = _border_hermitian(S_3, s_vec, s_diag)
-            H_inc = _border_hermitian(H_3, h_vec, h_diag)
             S_full, H_full = contraction.hamiltonian_matrix(H_tv, s4)
-            return S_inc, H_inc, S_full, H_full, s3.row_overlap(nb), s_vec
+            return s_vec, h_vec, s_diag, h_diag, S_full, H_full, s3.row_overlap(nb)
 
-        S_inc, H_inc, S_full, H_full, row_ov, s_vec = check_inc(st_3, st_4, b_list[3])
-        assert_allclose(S_inc, S_full, atol=1e-14)
-        assert_allclose(H_inc, H_full, atol=1e-14)
+        s_vec, h_vec, s_diag, h_diag, S_full, H_full, row_ov = check_inc(st_3, st_4, b_list[3])
+        assert_allclose(s_vec, S_full[:3, 3], atol=1e-14)
+        assert_allclose(h_vec, H_full[:3, 3], atol=1e-14)
+        assert_allclose(s_diag, S_full[3, 3], atol=1e-14)
+        assert_allclose(h_diag, H_full[3, 3], atol=1e-14)
         assert_allclose(row_ov, s_vec, atol=1e-14)
-
-
-def test_chunked_hamiltonian_matrix_gradient_memory():
-    """Chunked pair evaluation keeps the gradient and bounds reverse-mode memory by the chunk."""
-    with jax.enable_x64():
-        N, K, M = 40, 20, 8
-        H_op = Hubbard(jnp.asarray(ng.lattice.PeriodicLattice.chain(N).hopping_matrix(t=1.0)), 2.0)
-        rng = np.random.default_rng(5)
-        st = GaussianSum.from_branches(
-            jnp.ones((M,), dtype=jnp.complex128),
-            [SpinSlater(*(jnp.asarray(_random_unitary(rng, N)[:, :K]) for _ in range(2))) for _ in range(M)],
-        )
-
-        def compiled(chunk_size):
-            def f(s):
-                S_m, H_m = contraction.hamiltonian_matrix(H_op, s, chunk_size=chunk_size)
-                return jnp.sum(H_m.real) + jnp.sum(S_m.real)
-
-            return jax.jit(jax.grad(f)).lower(st).compile()
-
-        full, chunked = compiled(None), compiled(4)
-        jax.tree.map(functools.partial(assert_allclose, rtol=1e-11, atol=1e-11), chunked(st), full(st))
-        temp = [c.memory_analysis().temp_size_in_bytes for c in (full, chunked)]
-        assert temp[1] < 0.2 * temp[0], temp
-
-
-@pytest.mark.slow
-def test_hermitian_pair_matrices_match_full_evaluation():
-    """Upper-triangle evaluation of Hermitian pair matrices equals the full one, with gradients."""
-    with jax.enable_x64():
-        N, K, M = 8, 4, 5
-        H_op = Hubbard(jnp.asarray(ng.lattice.PeriodicLattice.chain(N).hopping_matrix(t=1.0)), 2.0)
-        rng = np.random.default_rng(11)
-        st = GaussianSum.from_branches(
-            jnp.asarray(rng.normal(size=M) + 1j * rng.normal(size=M)),
-            [SpinSlater(*(jnp.asarray(_random_unitary(rng, N)[:, :K]) for _ in range(2))) for _ in range(M)],
-        )
-        close = functools.partial(assert_allclose, atol=1e-12)
-
-        for chunk in (None, 4):
-            jax.tree.map(
-                close,
-                contraction.hamiltonian_matrix(H_op, st, chunk_size=chunk, hermitian=True),
-                contraction.hamiltonian_matrix(H_op, st, chunk_size=chunk),
-            )
-            ref = _pairwise_map(
-                lambda a, b: contraction._overlap_h_h2_pair(H_op, a, b), st.branches, chunk_size=chunk
-            )
-            jax.tree.map(close, contraction.hamiltonian_squared_matrix(H_op, st, chunk_size=chunk), ref)
-
-        def energy(b, hermitian):
-            S_m, H_m = contraction.hamiltonian_matrix(
-                H_op, GaussianSum(coeffs=st.coeffs, branches=b), chunk_size=4, hermitian=hermitian
-            )
-            return jnp.real(jnp.vdot(st.coeffs, H_m @ st.coeffs) / jnp.vdot(st.coeffs, S_m @ st.coeffs))
-
-        jax.tree.map(close, jax.grad(energy)(st.branches, True), jax.grad(energy)(st.branches, False))
 
 
 def test_boson_varpro_approaches_the_vacuum():

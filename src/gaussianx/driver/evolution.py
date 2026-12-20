@@ -12,124 +12,67 @@ from typing import Any, ClassVar
 import jax
 import jax.numpy as jnp
 
-from ..geometry.phase import PhasedState, berry_phase_rhs
+from .. import dynamics
+from ..geometry.phase import PhasedState, berry_phase_rhs, needs_retraction
 from ..geometry.projection import project_flow
 from ..geometry.tangent import real_chart
-from ._loops import (
-    _needs_retraction,
-    _run,
-    _run_donating,
-    _run_t,
-    _run_t_donating,
-    _sample_path,
-    _sample_path_t,
-    _validate_integrator,
-    _validate_integrator_t,
-)
 
 
-def evolve(
-    rhs,
+def _path(
     state,
     H,
+    t0,
     dt,
-    n_iter: int,
-    *args,
-    integrator: str = "rk4",
-    retract_every: int = 0,
-    retract_fn=None,
-):
-    """Pure vmap/jit-safe autonomous evolution entry point (no host syncs)."""
-    _validate_integrator(integrator)
-    return _run(
-        state,
-        rhs,
-        H,
-        dt,
-        n_iter,
-        *args,
-        integrator=integrator,
-        retract_every=retract_every,
-        retract_fn=retract_fn,
-    )
-
-
-def sample_path(
+    counts,
+    stride,
+    reference,
+    args,
+    *,
     rhs,
-    state,
-    H,
-    dt,
-    n_iter: int,
     observe,
-    *args,
-    stride: int = 1,
-    integrator: str = "rk4",
-    retract_every: int = 0,
-    retract_fn=None,
+    timed: bool,
+    integrator: str,
+    retract_every: int,
+    retract_fn,
 ):
-    """Pure vmap/jit-safe autonomous trajectory scan for `rhs(state, H, *args)`.
+    """Run `len(counts)` intervals of `counts[i]` steps through `dynamics.record_steps`.
 
-    Evaluates `observe(state, H, initial)` at `n_iter // stride + 1` sample steps
-    `0, stride, ..., n_iter`.
+    `rhs(y, t, H, *args)` when `timed`, else `rhs(y, H, *args)`. Step `k` starts at
+    `t0 + k dt`. With `retract_every > 0`, `retract_fn` (default `state.retract()`) runs
+    after every `retract_every * stride` steps. `observe` is `None` (no samples),
+    `observe(y, t, H, reference)` when `timed`, or `observe(y, H, reference)`.
     """
-    if stride < 1 or n_iter < 0 or n_iter % stride:
-        raise ValueError(
-            "n_iter must be a nonnegative multiple of positive stride."
-        )
-    _validate_integrator(integrator)
-    return _sample_path(
-        state,
-        rhs,
-        H,
-        dt,
-        n_iter // stride,
-        stride,
-        observe,
-        *args,
-        integrator=integrator,
-        retract_every=retract_every,
-        retract_fn=retract_fn,
-    )
+    if retract_fn is None and hasattr(state, "retract"):
+        retract_fn = type(state).retract
+    periodic = retract_every > 0 and retract_fn is not None
+    rhs_t = rhs if timed else (lambda y, _t, *a: rhs(y, *a))
+
+    def step(carry, _):
+        y, k = carry
+        y = dynamics.step(integrator, rhs_t, y, t0 + k * dt, dt, H, *args)
+        if periodic:
+            y = jax.lax.cond((k + 1) % (retract_every * stride) == 0, retract_fn, lambda x: x, y)
+        return y, k + 1
+
+    def sample(carry):
+        y, k = carry
+        if observe is None:
+            return None
+        if timed:
+            return observe(y, t0 + k * dt, H, reference)
+        return observe(y, H, reference)
+
+    start = (state, jnp.zeros((), jnp.int32))
+    (last, _), samples = dynamics.record_steps(step, start, None, sample, counts=counts)
+    return last, samples
 
 
-def sample_path_t(
-    rhs,
-    state,
-    H,
-    dt,
-    n_iter: int,
-    observe,
-    *args,
-    stride: int = 1,
-    t0: float = 0.0,
-    integrator: str = "rk4",
-    retract_every: int = 0,
-    retract_fn=None,
-):
-    """Pure vmap/jit-safe non-autonomous trajectory scan for `rhs(state, t, H, *args)`.
-
-    Evaluates `observe(state, t, H, initial)` at `n_iter // stride + 1` sample
-    times `t0, t0 + stride * dt, ..., t0 + n_iter * dt`.
-    """
-    if stride < 1 or n_iter < 0 or n_iter % stride:
-        raise ValueError(
-            "n_iter must be a nonnegative multiple of positive stride."
-        )
-    _validate_integrator_t(integrator)
-    return _sample_path_t(
-        state,
-        rhs,
-        H,
-        t0,
-        dt,
-        n_iter // stride,
-        stride,
-        observe,
-        *args,
-        integrator=integrator,
-        retract_every=retract_every,
-        retract_fn=retract_fn,
-    )
+# Only the unbound tangent method or hashable RHS descriptor, observer and integrator options
+# are static. A bound method would capture the initial state, embedding arrays in the
+# executable and defeating reuse; the number of steps per interval is traced.
+_STATIC = ("rhs", "observe", "timed", "integrator", "retract_every", "retract_fn")
+_run = jax.jit(_path, static_argnames=_STATIC)
+_run_donating = jax.jit(_path, static_argnames=_STATIC, donate_argnums=0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -296,9 +239,7 @@ class _Driver[S]:
                 raise TypeError(
                     "Time-dependent callable hamiltonian H(t) is only supported for RealTime drivers."
                 )
-            _validate_integrator_t(self.integrator)
-        else:
-            _validate_integrator(self.integrator)
+        dynamics.stepper(self.integrator)
         H = self._probe_hamiltonian()
         if not _sectors_compatible(raw_state.sector, H.sector):
             raise TypeError(f"{type(H).__name__} requires the {H.sector} sector.")
@@ -356,6 +297,37 @@ class _Driver[S]:
             return _PyTreeTimeRhs(base_rhs), self.hamiltonian, None
         return _CallableTimeRhs(base_rhs, self.hamiltonian), None, self.hamiltonian
 
+    def _record(
+        self, counts, stride, observe, *, reference=None, donate=False, retract_every=0, retract_fn=None
+    ):
+        state = self._initial_state()
+        if self._is_time_dependent:
+            rhs, H, H_static_fn = self._time_dispatch(state)
+            if observe is not None:
+                observe = _TimeObserve(
+                    observe=observe,
+                    hamiltonian_fn=H_static_fn,
+                    pass_t=_observe_accepts_time(observe),
+                )
+        else:
+            rhs, H = self._rhs(state), self.hamiltonian
+        return (_run_donating if donate else _run)(
+            state,
+            H,
+            self.t0,
+            self.dt,
+            counts,
+            stride,
+            state if reference is None else reference,
+            self._dynamic_args(),
+            rhs=rhs,
+            observe=observe,
+            timed=self._is_time_dependent,
+            integrator=self.integrator,
+            retract_every=retract_every,
+            retract_fn=retract_fn,
+        )
+
     def run(
         self,
         n_iter: int,
@@ -368,40 +340,17 @@ class _Driver[S]:
 
         Only donate uniquely owned state buffers. Do not reuse the driver,
         initial state or any other references to its leaves after donation.
-        Hamiltonian buffers are never marked for donation.
+        Hamiltonian buffers are never marked for donation. The number of steps is
+        traced, so runs of different lengths share one executable.
         """
         if n_iter < 0:
             raise ValueError("n_iter must be nonnegative.")
         if n_iter == 0:
             return self.variational_state
-        state = self._initial_state()
-        if self._is_time_dependent:
-            rhs_t, H_dyn, _ = self._time_dispatch(state)
-            run_t = _run_t_donating if donate else _run_t
-            return run_t(
-                state,
-                rhs_t,
-                H_dyn,
-                self.t0,
-                self.dt,
-                n_iter,
-                *self._dynamic_args(),
-                integrator=self.integrator,
-                retract_every=retract_every,
-                retract_fn=retract_fn,
-            )
-        run = _run_donating if donate else _run
-        return run(
-            state,
-            self._rhs(state),
-            self.hamiltonian,
-            self.dt,
-            n_iter,
-            *self._dynamic_args(),
-            integrator=self.integrator,
-            retract_every=retract_every,
-            retract_fn=retract_fn,
-        )
+        counts = jnp.full((1,), n_iter, jnp.int32)
+        return self._record(
+            counts, 1, None, donate=donate, retract_every=retract_every, retract_fn=retract_fn
+        )[0]
 
     def trajectory[O](
         self,
@@ -409,6 +358,7 @@ class _Driver[S]:
         observe: Callable[..., O],
         *,
         stride: int = 1,
+        reference=None,
         retract_every: int = 0,
         retract_fn=None,
     ) -> tuple[S, O]:
@@ -417,45 +367,21 @@ class _Driver[S]:
         Pass a pure JAX function `observe(state, H, initial)` (or
         `observe(state, t, H_t, initial)` for time-dependent `RealTime(H_of_t, ...)`)
         returning arrays. The callback is static; use its arguments instead of
-        capturing large device arrays. Only observations acquire a leading time
-        axis. A single compiled scan runs `n_iter / stride` intervals.
+        capturing large device arrays. `reference`, by default the initial state, is
+        passed as `initial`; pass the original initial state to continue an overlap
+        across chunks. Only observations acquire a leading time axis. A single compiled
+        scan runs `n_iter / stride` intervals; `retract_every` counts intervals.
         """
         if stride < 1 or n_iter < 0 or n_iter % stride:
             raise ValueError(
                 "n_iter must be a nonnegative multiple of positive stride."
             )
-        state = self._initial_state()
-        if self._is_time_dependent:
-            rhs_t, H_dyn, H_static_fn = self._time_dispatch(state)
-            obs_adapter = _TimeObserve(
-                observe=observe,
-                hamiltonian_fn=H_static_fn,
-                pass_t=_observe_accepts_time(observe),
-            )
-            return _sample_path_t(
-                state,
-                rhs_t,
-                H_dyn,
-                self.t0,
-                self.dt,
-                n_iter // stride,
-                stride,
-                obs_adapter,
-                *self._dynamic_args(),
-                integrator=self.integrator,
-                retract_every=retract_every,
-                retract_fn=retract_fn,
-            )
-        return _sample_path(
-            state,
-            self._rhs(state),
-            self.hamiltonian,
-            self.dt,
-            n_iter // stride,
+        counts = jnp.full((n_iter // stride,), stride, jnp.int32)
+        return self._record(
+            counts,
             stride,
             observe,
-            *self._dynamic_args(),
-            integrator=self.integrator,
+            reference=reference,
             retract_every=retract_every,
             retract_fn=retract_fn,
         )
@@ -463,54 +389,43 @@ class _Driver[S]:
     def diffeqsolve(self, solver, *, t1, **options):
         """Integrate from `t0` (default `0.0`) to `t1` with Diffrax, returning its native `Solution`.
 
-        Uses the driver's `dt` as `dt0`. Supply the Diffrax solver, step-size
-        controller, `SaveAt`, and other options directly. For `SaveAt.fn`, the
-        dynamic `args` tuple is `(H, initial_state[, T])`; use `initial_state`
-        from `args` for overlap calculations instead of capturing large arrays
-        in closures.
+        Uses the driver's `dt` as `dt0` and `dynamics.diffeqsolve`. Supply the Diffrax
+        solver, step-size controller, `SaveAt`, and other options directly. For
+        `SaveAt.fn`, the dynamic `args` tuple is `(H, initial_state[, T])`; use
+        `initial_state` from `args` for overlap calculations instead of capturing large
+        arrays in closures.
 
         Requires the `solvers` optional dependency. Variational charts that
         require a per-step manifold retraction are unsupported because Diffrax
         dense output interpolates in ambient Euclidean coordinates without
         applying retractions.
         """
-        try:
-            import diffrax
-        except ImportError as exc:
-            raise ImportError(
-                "diffeqsolve requires Diffrax; install with `pip install 'gaussianx[solvers]'`."
-            ) from exc
-
         state = self._initial_state()
-        if _needs_retraction(state):
+        if needs_retraction(state):
             raise TypeError(
                 "This chart requires a per-step retraction; use run or trajectory."
             )
         if self._is_time_dependent:
-            rhs_t, H_dyn, _ = self._time_dispatch(state)
-
-            def field(t, y, args):
-                H, _, *params = args
-                return rhs_t(y, t, H, *params)
-
-            args_val = (H_dyn, state, *self._dynamic_args())
+            rhs, H, _ = self._time_dispatch(state)
         else:
-            rhs = self._rhs(state)
+            base, H = self._rhs(state), self.hamiltonian
 
-            def field(t, y, args):
-                H, _, *params = args
-                return rhs(y, H, *params)
+            def rhs(y, _t, H, *params):
+                return base(y, H, *params)
 
-            args_val = (self.hamiltonian, state, *self._dynamic_args())
+        def field(y, t, H, _initial, *params):
+            return rhs(y, t, H, *params)
 
-        return diffrax.diffeqsolve(
-            diffrax.ODETerm(field),
-            solver,
-            t0=self.t0,
-            t1=t1,
-            dt0=self.dt,
-            y0=state,
-            args=args_val,
+        return dynamics.diffeqsolve(
+            field,
+            state,
+            self.t0,
+            t1,
+            self.dt,
+            H,
+            state,
+            *self._dynamic_args(),
+            solver=solver,
             **options,
         )
 
