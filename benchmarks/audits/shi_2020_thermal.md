@@ -1,5 +1,30 @@
 # Independent audit of pairing and charge order at finite temperature
 
+## Independent review at `d69d6de1`
+
+20 December 2026 · OpenAI Codex (GPT-6) · **Passed**
+
+The review covered [Shi et al.](https://arxiv.org/pdf/1912.11907v1), the three source figures, the calculations, the displayed panels and all 30 cited tables at `d69d6de18a0a2ab028b45e6bc408f66be894587e`. Relative to `b79dbe1a`, only the page identifier was removed from the record. The tables are byte-identical. The Holstein modules now import `copy.replace` directly. The BCS calculation retains the original four Runge–Kutta stages. The audit command and a separate SHA-256 calculation agreed.
+
+1. **Yes.** The unconfirmed classification fits the Holstein boundaries and domains, the Hubbard flow and both imaginary-time insets, and the four panels of Fig. 3. The domain comparison is qualitative. The stiffness study is an extension.
+2. **Yes.** The original drawings reproduce all 1,972 Fig. 2 readings and 101 filling rows with their tolerances, byte for byte. The legends distinguish published symbols from the new computations.
+3. **Yes.** The covariance flow and the scalar gap equation are distinct calculations. Reflection of the mixed branch supplies no new solve. The published curves alone give outer tangent estimates 0.313783 and 0.686216.
+4. **Yes.** Independent tick calibration recovered the 778 Fig. 3(a,b) ordinates within $5.0\times10^{-9}$ for vertices and $1.3\times10^{-5}$ for marker centres. The 600 dpi pairing estimate 0.42232 lies within $0.4225\pm0.0011$. This assumes equally spaced contours and a shared colour scale. The normalization remains open.
+5. **Yes.** Equilibrium describes 53 of 61 lattice gap readings and 35 of 42 bulk readings. All 114 main-panel free energies and 1,755 inset readings pass. The 295 response signs agree with the increment. The derivative misses 38. All 34 mixed states lie above the tangent. The missing staggered gap at $g/t=4.3$ and the discrepancy at $\nu=0.61$ remain visible.
+6. **Yes.** The eight fitted circles select $q(0)=(0.2125,0)$ and $\tau=200$ from 630 choices. This fit cannot establish the authors’ schedule. The record discloses the energy shifts and checkerboard origin. Minimizing over 64 states recovered all eleven domain minima.
+7. **Yes.** All twelve tangent endpoints have residuals below $10^{-11}$. The record and linked notes disclose 35 stalls on 23 cuts, two capped probes and 28 of 61 finite-time flows above the stationary tolerance. All 61 stationary flows passed.
+8. **Yes.** The program `temperature/compare.py` accepted the stored data and rejected three separate changes in memory, omitting the spin factor, substituting a response from the other branch and reversing one staggered sign.
+9. **Yes.** At $T/t=0.205$ on the $50\times50$ lattice, `benchmarks.shi_bcs.bcs.relax` reproduced $\Delta/t=0.034964188089808$ at $\tau=7910.2$. The fitted flow gave $0.053950083473642$ at $\tau=200$. A separate sum over 2,500 momenta with `scipy.optimize.brentq` gave $0.034964187908035$ and $f/t=-2.154864680204305$ per site (`shi_bcs/fig2.csv`, lines 43, 104 and 1308). These checks used JAX 0.12.1 on a CPU with scoped double precision. No full Holstein sweep was repeated.
+
+```yaml
+audit:
+  date: 2026-12-20
+  by: OpenAI Codex (GPT-6)
+  verdict: passed
+  report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/shi_2020_thermal.md
+  digest: sha256:6a279b5952dd9a2c
+```
+
 ## Independent review at `4072be03`
 
 **20 December 2026 · OpenAI Codex (GPT-6) · Passed**

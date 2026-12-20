@@ -350,4 +350,4 @@ audit:
   by: OpenAI Codex (GPT-6)
   verdict: findings
   report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/guaita_2019_bose_hubbard.md
-  digest: sha256:48cdd0c06cfb6bb1
+  digest: sha256:06664275fcac41de

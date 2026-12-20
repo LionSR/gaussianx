@@ -1,5 +1,32 @@
 # Independent audit of the one- and two-dimensional Fermi polarons
 
+## Independent review at `ff1d5df6`
+
+20 December 2026 · OpenAI Codex (GPT-6) · **Findings**
+
+The [record](https://github.com/LionSR/gaussianx/blob/ff1d5df64f9a0b6d0037296f872b0db809771f6e/docs/benchmarks/polarons/dolgirev_qu_fermi_polaron.yml) retains the scientific claims and six cited files of `0720624e`. The one-dimensional and radial Ramsey routines now share the evolution code.
+
+1. **Yes.** Both papers retain partial coverage. [Dolgirev et al.](https://arxiv.org/pdf/2008.02416v5) have ten numerical figures and [Qu et al.](https://arxiv.org/pdf/2209.10998v1) six. The record distinguishes external Bethe-ansatz, Monte Carlo and Chevy curves and identifies the reduced response bases, shifted quench, altered sizes, shorter trace and coarser radial dynamics.
+2. **Yes.** The source archives match the checksums above. The original paths in `BA_cmp_dynamics.pdf` give initial momenta $1.00,1.24,1.60$ in units of $k_F$ with reading allowance $0.012$. The middle local input is $1.25$.
+3. **Yes.** The McGuire dispersion and variational minima are distinct calculations. The free limits are assigned analytically. The recoil derivative and momentum sum rules are consistency checks.
+4. **Yes.** The original drawings give $\omega t_F=0.714\pm0.018$ for the one-dimensional response peak, against $0.690$ locally. The heights in `Combined.pdf` are $24.10,1.204,1.179$. Qu Fig. 2 gives about $-0.722$ and $-0.499$ in units of $E_F$. The allowances concern the drawing. Neither source archive contains numerical tables.
+5. **Yes.** All 71 and 66 archived arrays are finite. Independent quadrature of the 2,801 rounded Ramsey samples reproduces both spectra to $5.4\times10^{-7}$ over 1,126 frequencies. The four radial spectra agree to $2.5\times10^{-15}$. The radial crossings are $2.23208$ and $2.30727$ for discrete and continuum subtraction. The older compact table at $x=0.1,0.2$ gives the unoptimized Fermi sea. Fresh minima agree with the principal archive to $2.3\times10^{-10}E_F$.
+6. **Cannot tell.** The record discloses the peak intervals, widths, hand-set momentum, extra point at $1.37$, subtraction, molecular length and lower-energy selection. The chronology of several choices is unavailable. The discarded branches and labels are missing for Dolgirev Fig. 4 and Qu Fig. 1(a) (`benchmarks/fermi_polaron/reproduce_1d_figures.py`, lines 164–189, and `reproduce_2d_figures.py`, lines 126–178). The three saved Ramsey starts give a relative residue spread of $5.08\times10^{-8}$.
+7. **No.** The 1,051 one-dimensional residuals are at most $3.83\times10^{-11}$, and the ten Ramsey ground-state residuals are below $10^{-10}$. For Qu Figs. 1–3 and 7, `reproduce_2d_figures.py`, lines 131–178, 186–187, 232–251 and 376–381, does not preserve individual stopping outcomes. The record acknowledges this at line 244. The energy bounds in `src/gaussianx/models/fermi_polaron/polaron_1d.py`, lines 674–675, and `radial_2d.py`, lines 611–612, do not apply to these second-order runs. The measured endpoint changes reach $4.24\times10^{-4}$ for the principal one-dimensional traces and $2.08\times10^{-4}$ in two dimensions. Endpoint diagnostics do not establish uniform accuracy.
+8. **Yes.** The tests in `test/variational/test_fermi_polaron.py`, lines 96–118, 121–157 and 176–238, passed, including a duplicated mode, omitted peak, translated grid, rescaled correlator, perturbed coupling and reversed exchange sign.
+9. **Yes.** CPU JAX 0.12.1 in scoped double precision gave $R=0.7650987128642486$ at $N=25,\gamma=5,M=m,\Lambda=5k_F,Q=0$, with residual $8.11\times10^{-12}$ in 51 iterations. With the revised routines the first three steps of both $N=251$ traces agree within $5.8\times10^{-8}$ in complex amplitude. The first twelve quench steps and eight steps of each flutter curve agree within $2.5\times10^{-12}$ and $4.6\times10^{-15}$ respectively. Six radial steps in Fig. 5 at $x=1$ and Fig. 6 at $x=4$ reproduce overlaps and density differences within $1.8\times10^{-15}$. These short checks leave historical convergence unresolved.
+
+```yaml
+audit:
+  date: 2026-12-20
+  by: OpenAI Codex (GPT-6)
+  verdict: findings
+  report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/dolgirev_qu_fermi_polaron.md
+  digest: sha256:3ef75784df4e82b0
+```
+
+## Previous review
+
 OpenAI Codex (GPT-6), 20 December 2026
 
 **Verdict — Findings.** Both reproductions merit the classification **Partial**. The principal numerical results follow from the saved arrays. The one-dimensional ground-state calculations have small recorded residuals. The two-dimensional archive does not establish convergence of each minimization. Neither archive retains all competing continuations. The revised comparison distinguishes published settings from local choices, identifies the discrepancy in the older radial calculation and uses the principal radial data throughout.
