@@ -252,12 +252,18 @@ def nav_position(page: dict) -> tuple[float, str]:
     return position(page, field), page["path"]
 
 
+def navigation_label(page: dict) -> str:
+    label = page.get("nav_title", page["label"])
+    group = page.get("experiment_group")
+    return f"{group} · {label}" if group else label
+
+
 def navigation(pages: dict) -> list[dict]:
     """The sidebar lists each topic directory and the records found in it."""
     return [
         {
             group.get("nav_title", group["title"]): [
-                {page.get("nav_title", page["label"]): "benchmarks/" + page["path"]}
+                {navigation_label(page): "benchmarks/" + page["path"]}
                 for page in sorted(
                     (p for p in pages.values() if p["path"].startswith(topic + "/")),
                     key=nav_position,
@@ -344,6 +350,11 @@ def paper_page(
     text = render(
         "paper",
         page=page,
+        experiment_sources={
+            ref: paper["authors"]
+            for paper in page.get("papers", []) if page.get("experiment_group")
+            for ref in paper.get("references", {})
+        },
         repo=repo_url.rstrip("/"),
         explore="../../explore/",
         **layout(page),

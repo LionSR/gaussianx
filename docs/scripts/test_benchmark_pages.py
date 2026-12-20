@@ -31,6 +31,7 @@ from benchmark_data import (
     rows,
     sources,
     tag_config,
+    target_label,
     targets,
     visible_tags,
 )
@@ -340,6 +341,11 @@ class CatalogueTest(unittest.TestCase):
             )
             with self.subTest(change=change), self.assertRaises(ValueError):
                 check_page(page)
+
+    def test_extended_data_figure_labels(self):
+        self.assertEqual(target_label("2502-figed6(g,h)"), "Extended Data Fig. 6(g,h)")
+        self.assertEqual(target_label("figed12"), "Extended Data Fig. 12")
+        self.assertEqual(target_label("figs6"), "Fig. S6")
 
     def test_panels_match_individually_and_in_groups(self):
         page = self.pages["thermal-pairing"]
@@ -669,6 +675,17 @@ class AuditTest(unittest.TestCase):
         self.assertEqual(state(result=record["result"] + "."), "changed")
         (root / "gap.csv").write_text("N,gap\n8,0.13\n")
         self.assertEqual(state(), "changed")
+
+    def test_compressed_table_has_its_own_audit_digest(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        path = root / "data.csv.gz"
+        path.write_bytes(b"first")
+        record = {"result": "[Evidence](benchmarks/data.csv.gz)"}
+        digest = audit_digest(record, root)
+        (root / "data.csv").write_text("Different table")
+        self.assertEqual(audit_digest(record, root), digest)
+        path.write_bytes(b"second")
+        self.assertNotEqual(audit_digest(record, root), digest)
 
 
 class NewPaperTest(unittest.TestCase):
