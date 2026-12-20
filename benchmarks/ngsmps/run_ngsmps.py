@@ -7,7 +7,7 @@ zero ``argparse``) targeting the real-space NGSMPS methodology of Jiang & Shi
 
 1. **Exact $2\times 4$ cross-check ($N = 8$, half-filled $(4, 4)$, $D = 4{,}900$):**
    Real-space ``WeylLangFirsov`` + ``BosonGaussian`` NGSMPS (``QuimbMPSBackend``,
-   ``snake_order_2d(4, 2)``) benchmarked point-by-point against ``ExactMatterBackend``
+   ``snake_order_2d(4, 2)``) benchmarked point-by-point against ``QuSpinEDBackend``
    across $\lambda = g^2 / (t\omega_0) \in [0, 2.4]$ at $U/t = 3.0$, $\omega_0/t = 2.0$.
 
 2. **Beyond-ED $2\times 6$ cylinder crossover ($N = 12$, half-filled $(6, 6)$,
@@ -51,9 +51,10 @@ from gaussianx.experiment import (
     run_cli,
     write_rows,
 )
+from gaussianx.ed import QuSpinEDBackend
 from gaussianx.models.ngsed import solve_ngsmps_realspace_ground
 from gaussianx.transformations.displacement import WeylLangFirsov
-from gaussianx.vqs import EffectiveHubbardHamiltonian, ExactMatterBackend
+from gaussianx.vqs import EffectiveHubbardHamiltonian
 
 BENCH_DIR = Path(__file__).resolve().parent
 
@@ -68,7 +69,7 @@ class NGSMPSBenchmarkTask(Choice):
 
 
 class ExactCheck2x4(NGSMPSBenchmarkTask):
-    """Exact 2x4 (N=8, half-filled) cross-check: QuimbMPSBackend vs ExactMatterBackend."""
+    """Exact 2x4 (N=8, half-filled) cross-check: QuimbMPSBackend vs QuSpinEDBackend."""
 
     Lx: int = 4
     Ly: int = 2
@@ -228,7 +229,7 @@ def _run_exact_check_2x4(cfg: ExactCheck2x4) -> dict[str, Any]:
         order = snake_order_2d(cfg.Lx, cfg.Ly)
 
         t0 = time.perf_counter()
-        ed_be = ExactMatterBackend.from_sector(N, n_half, n_half)
+        ed_be = QuSpinEDBackend(N, n_half, n_half)
         res_ed_run = solve_ngsmps_realspace_ground(
             t_bare, cfg.U, g, cfg.omega, ed_be, tol=1e-10, squeezing="diagonal"
         ).checked()
@@ -542,7 +543,7 @@ def plot_figure(
     with style():
         fig, axes = plt.subplots(2, 2, figsize=(7.8, 5.9))
 
-        # --- Panel (a): 2x4 exact cross-check vs ExactMatterBackend ---
+        # --- Panel (a): 2x4 exact cross-check vs QuSpinEDBackend ---
         ax = axes[0, 0]
         if exact_rows:
             lams = np.array([r["lam"] for r in exact_rows])

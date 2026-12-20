@@ -13,6 +13,12 @@ from benchmark_theories import resolve_theories
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "docs/benchmarks"
+PUBLIC = "https://sirui-lu.com/gaussianx/"
+
+
+def public_page(path: str) -> str:
+    """Absolute address of a paper shared by the queue and GitHub reports."""
+    return PUBLIC + "benchmarks/" + path.removesuffix(".md") + "/"
 
 
 class Loader(yaml.SafeLoader):
@@ -534,7 +540,7 @@ def check_page(page: dict) -> None:
             for side in ("paper", "calculation"):
                 if side in figure and not isinstance(figure[side].get("image"), str):
                     raise ValueError(f"{page['path']}: expected a single {side} image")
-            if "paper" in figure and not figure["paper"].get("caption"):
+            if "paper" in figure and "task" not in figure and not figure["paper"].get("caption"):
                 raise ValueError(f"{page['path']}: missing original caption")
             if "paper" in figure:
                 check_refs(page, {"refs": panel_refs(figure["paper"])})

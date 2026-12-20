@@ -14,6 +14,7 @@ from benchmark_contributions import finding_sources
 from benchmark_data import (
     DATA,
     DEFAULT_COLUMNS,
+    PUBLIC,
     ROOT,
     anchor,
     catalog,
@@ -23,6 +24,7 @@ from benchmark_data import (
     observations,
     panel_refs,
     position,
+    public_page,
     read,
     reference,
     row_anchor,
@@ -46,8 +48,6 @@ from benchmark_views import (
 )
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from paper_coverage import coverage_counts
-
-PUBLIC = "https://sirui-lu.com/gaussianx/"
 
 TEMPLATES = Environment(
     loader=FileSystemLoader(Path(__file__).with_name("benchmarks")),
@@ -126,6 +126,23 @@ def report_form(report: dict) -> dict:
     }
 
 
+def task_page(task: dict, site: bool) -> str:
+    """Address of the source paper from the site or from an external document."""
+    path = task["path"]
+    return path if site else public_page(path)
+
+
+def comparison_text(task: dict, *, site: bool = False) -> str:
+    """Resolve links to the paper when quoting a question or figure elsewhere."""
+    if task["kind"] not in ("question", "check"):
+        return task["compare"]
+    return re.sub(
+        r"\]\((#[\w.-]+)\)",
+        lambda match: f"]({task_page(task, site)}{match[1]})",
+        task["compare"],
+    )
+
+
 def report_fields(key: str, task: dict, protocol: dict) -> dict:
     """Keep the original paper revision in a discussion draft."""
     by_revision = defaultdict(list)
@@ -137,7 +154,7 @@ def report_fields(key: str, task: dict, protocol: dict) -> dict:
     )
     return {
         **protocol["fields"],
-        "Claim": f"[{key}]({PUBLIC}benchmarks/queue/#task-{key}) · {refs}\n\n{task['compare']}\n\nTarget: {settings(task['target'])}\nObserve: {', '.join(task['observables'])}",
+        "Claim": f"[{key}]({PUBLIC}benchmarks/queue/#task-{key}) · {refs}\n\n{comparison_text(task)}\n\nTarget: {settings(task['target'])}\nObserve: {', '.join(task['observables'])}",
         "Evidence": protocol["needs"][task["needs"]]["evidence"],
     }
 
@@ -156,7 +173,11 @@ def contribution_prompt(key: str, task: dict, protocol: dict) -> str:
     return (
         TEMPLATES.get_template("contribution.txt.j2")
         .render(
-            key=key, task=task, need=protocol["needs"][task["needs"]], public=PUBLIC
+            key=key,
+            task=task,
+            comparison=comparison_text(task),
+            need=protocol["needs"][task["needs"]],
+            public=PUBLIC,
         )
         .strip()
     )
@@ -379,16 +400,11 @@ def paper_page(
 
 
 def checklist(data: dict, site: bool = True) -> str:
-    def link(item: dict) -> str:
-        path = item["path"]
-        if not site:
-            path = PUBLIC + "benchmarks/" + path.removesuffix(".md") + "/"
-        return f"{path}#{item['anchor']}"
-
     return render(
         "queue",
         **data,
-        link=link,
+        link=lambda item: f"{task_page(item, site)}#{item['anchor']}",
+        comparison=lambda item: comparison_text(item, site=site),
         protocol_path="protocol.md" if site else "../docs/benchmarks/protocol.md",
         public=PUBLIC,
         site=site,

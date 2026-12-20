@@ -7,6 +7,7 @@ Pick one claim in the [queue](https://sirui-lu.com/gaussianx/benchmarks/queue/).
 ## Reproduction philosophy
 
 - **Start with the published claim.** Follow the cited version’s figure, panel, table or equation numbers. Put the evidence beside the result it concerns, even when one local plot combines several figures.
+- **Plain titles.** Name the system, observable or method in page, section and figure titles. Use “Energy variance after a quench” rather than a rhetorical question. State the result directly and omit prompts or explanations that repeat the title.
 - **Record each fact once.** Link saved measurements, observations and tasks to the same comparison. The guide, coverage ledger, queue and downloads are views of those records. New results should fit the shared data format and rendering code.
 - **Use categories that work across papers.** In [the Hubbard–Holstein example](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/wang_2020_ngsed/#arxiv191001792-fig-2-ngsed-iteration-convergence), **Partial** describes coverage and **System size** explains what differs. The actual site counts belong beside the figure and remain searchable.
 - **Make sure the comparison can fail.** Take the reference from the paper’s printed or digitized values, an exact solution or a different method. A reference rebuilt from our own result, or a second evaluation of the same formula, agrees by construction. Label it a consistency check and keep it out of **Matched**.
@@ -15,7 +16,7 @@ Pick one claim in the [queue](https://sirui-lu.com/gaussianx/benchmarks/queue/).
 
 ## Choosing a paper and its targets { #choosing-a-paper }
 
-**Which result warrants a calculation?** Start with the scientific question. Identify the paper, its revision, the proposed calculation and the part of gaussianx it tests. Explain why this paper is informative. A shared Hamiltonian makes two results comparable only after checking the state, regime and observable. It gives no reason by itself to reproduce every figure.
+**Scientific scope.** Start with the scientific question. Identify the paper, its revision, the proposed calculation and the part of gaussianx it tests. Explain why this paper is informative. A shared Hamiltonian makes two results comparable only after checking the state, regime and observable. It gives no reason by itself to reproduce every figure.
 
 For the Gaussian variational methods developed by Cirac and collaborators, give priority to papers that develop the method or test a specific extension. Establish the connection from the authors and the argument of the paper. A citation alone does not establish a collaboration. Independent work that makes a distinct prediction can be an important test of the same method.
 
@@ -44,20 +45,27 @@ Record the cost of substantial calculations alongside the results. A reader shou
 
 For allocations $j$ of $c_j$ CPU cores and $g_j$ accelerators lasting $t_j$ seconds, report $\sum_j c_j t_j/3600$ and $\sum_j g_j t_j/3600$ separately. For instance, four simultaneous jobs of eight cores lasting fifteen minutes each use eight core-hours in fifteen minutes. If one supplies two papers, the total remains eight. A solver timer and the CPU time accumulated by all threads answer different questions. Neither should be added to the allocation.
 
+When several couplings share the same basis or compiled program, give the time for the first point and the time for subsequent points separately. State how many points were read from an earlier calculation. In [one measured scan](https://github.com/LionSR/gaussianx/blob/main/benchmarks/resources/hubbard/square_timings.csv) on a periodic $4\times4$ Hubbard lattice at half filling, building the symmetric sector and solving for its first eigenstate took 5,942 seconds on two cores. The next ten couplings took 86 seconds in total on the same cores. A twelfth eigenstate was already available. Multiplying the first time by the number of couplings would overstate the cost of the scan.
+
 The cost and the reason for selecting a paper do not determine the [classification](#classifying-a-reproduction) or the [audit](#independent-audit).
 
 ### Fermi–Hubbard calculations
 
-Through 2026-12-20 01:09 UTC, 3730 allocations, 11 still running at the observation time. The CPU total includes unsuccessful attempts. The separate Monte Carlo row includes shared runs.
+Through 2026-12-20 11:00 UTC, 4213 allocations, 0 still running at the observation time. The CPU total includes unsuccessful attempts. The separate Monte Carlo row includes shared runs.
 
 | Calculation | CPU core-hours | Of which unsuccessful | V100 hours |
 | --- | ---: | ---: | ---: |
-| Timings and software checks | 90.28 | 1.50 | 0.041 |
-| Kraus and coauthors | 123.07 | 5.36 | 0.773 |
-| Projector Monte Carlo | 886.39 | 8.42 | 0.000 |
-| Y.-R. Shi et al. | 1216.42 | 445.28 | 0.000 |
+| Timings and software checks | 11.48 | 1.33 | 0.041 |
+| Kraus, Lewenstein and Cirac | 3.42 | 0.42 | 0.378 |
+| Kraus and Cirac | 122.44 | 5.23 | 0.394 |
+| Validation tests | 139.56 | 0.24 | 0.000 |
+| Projector Monte Carlo | 909.83 | 8.42 | 0.000 |
+| Y.-R. Shi et al. | 37.61 | 0.98 | 0.000 |
+| Earlier MPS trials (excluded) | 1183.41 | 444.30 | 0.000 |
+| Kraus and Osborne, collective modes | 0.32 | 0.10 | 0.000 |
 | Rodríguez-Guzmán et al. | 4444.99 | 1114.91 | 0.000 |
-| **Total** | **6761.16** | **1575.47** | **0.814** |
+| Shi, Demler and Cirac | 0.03 | 0.00 | 0.000 |
+| **Total** | **6853.07** | **1575.93** | **0.814** |
 
 [Scope and timing method](https://github.com/LionSR/gaussianx/tree/main/benchmarks/resources/hubbard) · [Paper and figure assignments](https://github.com/LionSR/gaussianx/blob/main/benchmarks/resources/hubbard/record.yml) · [Individual allocations](https://github.com/LionSR/gaussianx/blob/main/benchmarks/resources/hubbard/allocations.csv)
 
@@ -69,10 +77,10 @@ First identify the theoretical claims in the cited revision, figure by figure an
 
 **Separate calibration from prediction.** Fix the physical parameters, stopping rule, comparison points and error criterion before comparing the predictions. If a choice came from inspecting the results, say so and keep the original calculation visible. For each observable report the signed difference (calculation minus reference) in the stated units. When comparing methods use their common set of resolved points. Report missing values, failed convergence tests and ambiguous inputs separately. A count of overlapping intervals describes the drawing or the estimates. It does not test a joint hypothesis about correlated points.
 
-1. **What was calculated?** Use **Compared** for an independent calculation and comparison. Use **Partial** when a target is missing, stops before the required time or accuracy, or uses a smaller lattice, basis or sample in place of the stated one. Identify the affected quantity and give both settings. An alternative calculation can be useful evidence even if it leaves the original target open.
-2. **Where did the comparison data come from?** Mark an accompanying curve or measurement **Published reference** and cite its source. Give the panel and reading uncertainty for digitized values. A measurement, calibration or external solution shown only for context is **Reference only**. Neither case reduces the scope of the theoretical calculation. If a paper presents the Monte Carlo or tensor network calculation itself as a target, copying that curve leaves the target outstanding.
-3. **Did the values agree?** Use **Matched** only when the calculation at the stated settings passes the convergence checks and agrees within justified numerical and reading uncertainties. Record the differences, including negative results. A parameter inferred from the same ordinate cannot establish agreement there. Check another observable without retuning. A discrepancy in one panel does not change the calculation performed in another.
-4. **What was checked independently?** Report the [audit](#independent-audit) separately. It concerns the accuracy of the record. An audit can pass when a calculation disagrees with a paper.
+1. **Theoretical coverage.** Use **Compared** for an independent calculation and comparison. Use **Partial** when a target is missing, stops before the required time or accuracy, or uses a smaller lattice, basis or sample in place of the stated one. Identify the affected quantity and give both settings. An alternative calculation can be useful evidence even if it leaves the original target open.
+2. **Comparison data.** Mark an accompanying curve or measurement **Published reference** and cite its source. Give the panel and reading uncertainty for digitized values. A measurement, calibration or external solution shown only for context is **Reference only**. Neither case reduces the scope of the theoretical calculation. If a paper presents the Monte Carlo or tensor network calculation itself as a target, copying that curve leaves the target outstanding.
+3. **Numerical agreement.** Use **Matched** only when the calculation at the stated settings passes the convergence checks and agrees within justified numerical and reading uncertainties. Record the differences, including negative results. A parameter inferred from the same ordinate cannot establish agreement there. Check another observable without retuning. A discrepancy in one panel does not change the calculation performed in another.
+4. **Independent audit.** Report the [audit](#independent-audit) separately. It concerns the accuracy of the record. An audit can pass when a calculation disagrees with a paper.
 
 **Example.** Suppose a paper plots a variational energy $E$ against a published Monte Carlo energy $E_{\mathrm{MC}}$. Compute $E$ independently. If the paper also plots $|E-E_{\mathrm{MC}}|/|E_{\mathrm{MC}}|$, read the reference energy directly and propagate its reading uncertainty into this ratio. Compare with the separately read error. When only the error is published, show it as reference data and identify the unavailable check. Never solve for a reference energy using the error and the local result.
 
@@ -88,7 +96,9 @@ The optional **Use a coding assistant** section includes the paper, settings and
 
 [File format and example](https://github.com/LionSR/gaussianx/tree/main/benchmarks/contributions) · [Discuss a discrepancy](https://github.com/LionSR/gaussianx/issues/new?template=reproduction.yml)
 
-### What counts as evidence?
+<a id="what-counts-as-evidence"></a>
+
+### Evidence requirements
 
 - **Check a source** Link the paper, code or author clarification. Name the page, equation or line that settles the convention.
 - **Share data** Link the original or saved data. Identify the row, column or trace and say how it was obtained.

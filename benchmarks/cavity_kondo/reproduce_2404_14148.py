@@ -26,13 +26,41 @@ import jax
 import numpy as np
 
 import gaussianx as ng
-from gaussianx.experiment import write_rows
+from gaussianx.experiment import read_arrays, write_arrays, write_rows
 from gaussianx.models import cavity_kondo as ck
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
 REPO_ROOT = ROOT.parents[1]
 ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "mochida_2024_cavity_kondo"
+
+# Dimension names of the cached arrays: Kondo couplings j and light-matter couplings eta
+# (g = eta / sqrt(N_e) shares the eta axis). Arrays left out are scalars.
+_J_ETA = ("j_vals", "etas")
+DIMS = {
+    "fig2a": {"j_vals": ("j_vals",), "etas": ("etas",), "tk_eq9": _J_ETA, "tk_a12": _J_ETA},
+    "fig2c_fig4": {"j_vals": ("j_vals",), "etas": ("etas",), "g_vals": ("etas",), "tk_mat": _J_ETA},
+    "fig2bd": {
+        "j_vals": ("j_vals",),
+        "tk0_vals": ("j_vals",),
+        "etas": ("etas",),
+        "g_vals": ("etas",),
+        "xi_over_L": _J_ETA,
+        "sum_chi": _J_ETA,
+    },
+    "fig3": {
+        "j_3a": ("j_3a",),
+        "tk0_3a": ("j_3a",),
+        "etas_3a": ("etas_3a",),
+        "g_3a": ("etas_3a",),
+        "p2_3a": ("j_3a", "etas_3a"),
+        "dNph_over_tk0": ("j_3a", "etas_3a"),
+        "j_3b": ("j_3b",),
+        "etas_3b": ("etas_3b",),
+        "p2_3b": ("j_3b", "etas_3b"),
+        "see_3b": ("j_3b", "etas_3b"),
+    },
+}
 
 
 # ---------------------------------------------------------------------------
@@ -99,7 +127,7 @@ def compute_fig2a() -> tuple[dict[str, np.ndarray], float]:
         "max_res": np.array(max_res),
         "wall_s": np.array(dt),
     }
-    np.savez(DATA_DIR / "fig2a.npz", **data)
+    write_arrays(DATA_DIR / "fig2a.nc", data, DIMS["fig2a"])
     print(f"[Stage 1: Fig. 2a] done in {dt:.2f}s (max |mz|={max_mz:.2e}, max res={max_res:.2e})")
     for ij, jv in enumerate(j_vals):
         r1_a = tk_a12[ij, 10] / tk_a12[ij, 0]
@@ -160,7 +188,7 @@ def compute_fig2c_fig4() -> tuple[dict[str, np.ndarray], float]:
         "max_res": np.array(max_res),
         "wall_s": np.array(dt),
     }
-    np.savez(DATA_DIR / "fig2c_fig4.npz", **data)
+    write_arrays(DATA_DIR / "fig2c_fig4.nc", data, DIMS["fig2c_fig4"])
     print(f"[Stage 2: Fig. 2c & Fig. 4] done in {dt:.2f}s (max |mz|={max_mz:.2e}, max res={max_res:.2e})")
     for ij, jv in enumerate(j_vals):
         tk0 = tk_mat[ij, 0]
@@ -224,7 +252,7 @@ def compute_fig2bd() -> tuple[dict[str, np.ndarray], float]:
         "max_mz": np.array(max_mz),
         "wall_s": np.array(dt),
     }
-    np.savez(DATA_DIR / "fig2bd.npz", **data)
+    write_arrays(DATA_DIR / "fig2bd.nc", data, DIMS["fig2bd"])
     print(f"[Stage 3: Fig. 2b & 2d] done in {dt:.2f}s (max |mz|={max_mz:.2e})")
     for ij, jv in enumerate(j_vals):
         print(
@@ -311,7 +339,7 @@ def compute_fig3() -> tuple[dict[str, np.ndarray], float]:
         "n_cut": np.array(n_cut),
         "wall_s": np.array(dt),
     }
-    np.savez(DATA_DIR / "fig3.npz", **data)
+    write_arrays(DATA_DIR / "fig3.nc", data, DIMS["fig3"])
     print(f"[Stage 4: Fig. 3a & 3b] done in {dt:.2f}s")
     for ij, jv in enumerate(j_3a):
         print(
@@ -666,15 +694,15 @@ def plot_all(d2a: dict, d2c: dict, d2bd: dict, d3: dict) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Reproduce Mochida & Ashida (arXiv:2404.14148) Figs. 2–4.")
-    parser.add_argument("--plot-only", action="store_true", help="Re-render plots from cached .npz files.")
+    parser.add_argument("--plot-only", action="store_true", help="Re-render plots from cached .nc files.")
     args = parser.parse_args()
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     if args.plot_only:
-        d2a = dict(np.load(DATA_DIR / "fig2a.npz"))
-        d2c = dict(np.load(DATA_DIR / "fig2c_fig4.npz"))
-        d2bd = dict(np.load(DATA_DIR / "fig2bd.npz"))
-        d3 = dict(np.load(DATA_DIR / "fig3.npz"))
+        d2a = read_arrays(DATA_DIR / "fig2a.nc", as_dict=True)
+        d2c = read_arrays(DATA_DIR / "fig2c_fig4.nc", as_dict=True)
+        d2bd = read_arrays(DATA_DIR / "fig2bd.nc", as_dict=True)
+        d3 = read_arrays(DATA_DIR / "fig3.nc", as_dict=True)
         plot_all(d2a, d2c, d2bd, d3)
         return
 

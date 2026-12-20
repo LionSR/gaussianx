@@ -2,11 +2,11 @@
 {% import "transformation_rows.svg.j2" as guide %}
 {% set step = 256 if compact else 126 %}
 {% set height = step*guide.rows|length + 54 %}
-{% block title %}Which transformation fits my system?{% endblock %}
+{% block title %}Transformations by physical system{% endblock %}
 {% block description %}{% for key, title, left, right, action, entries in guide.rows %}{{ title }}. {{ action }} {{ entries|join(", ") }}. {% endfor %}{% endblock %}
 {% block drawing %}
   <style>svg:root { max-width: 100%; height: auto }</style>
-  <text class="heading" x="{{ 8 if compact else 16 }}" y="31"{% if compact %} style="font-size:16.5px"{% endif %}>Which transformation fits my system?</text>
+  <text class="heading" x="{{ 8 if compact else 16 }}" y="31"{% if compact %} style="font-size:16.5px"{% endif %}>Transformations by physical system</text>
   {% for key, title, left, right, action, entries in guide.rows %}
   <g transform="translate(0 {{ 51 + loop.index0*step }})">
     <path d="M8 0H{{ width-8 }}" stroke="currentColor" class="rule"/>

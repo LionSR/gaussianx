@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -30,7 +31,6 @@ from gaussianx.experiment import (
     runs,
     subcommand_cli,
     sweep,
-    table,
 )
 from gaussianx.experiment.__main__ import main as cli_main
 
@@ -273,8 +273,6 @@ def test_run_lifecycle_find_record_guard_metrics_arrays_and_equinox_state(
         np.testing.assert_allclose(arr_out["times"], np.linspace(0.0, 1.0, 5))
         np.testing.assert_allclose(arr_out["obs"], arr_in["obs"])
         np.testing.assert_array_equal(arr_out["amp"], arr_in["amp"])
-        with pytest.raises(ValueError, match="also dimension names"):
-            run.save_arrays({"t": np.zeros(3), "obs": np.zeros(3)}, dims={"obs": ("t",)})
 
         # Save & load a real gaussianx PyTree (BosonGaussian) via Equinox
         state = ng.vqs.BosonGaussian.coherent(
@@ -383,8 +381,8 @@ def test_cache_or_run_idempotency_force_and_return_modes(tmp_path: Path):
         assert r_manual.complete and r_manual.metrics["energy"] == -1.25
 
 
-def test_runs_records_and_table_aggregation(tmp_path: Path):
-    """runs, records, and table aggregate sweeps with dot-separated flattened keys."""
+def test_runs_and_records_aggregation(tmp_path: Path):
+    """runs and records aggregate sweeps with dot-separated flattened keys."""
     cfgs = [
         SweepConfig(N=4, J=0.5, solver=CayleyBB(dt=0.2)),
         SweepConfig(N=8, J=1.0, solver=LBFGS(history=15)),
@@ -420,14 +418,6 @@ def test_runs_records_and_table_aggregation(tmp_path: Path):
     subset_rows = records(created[:2])
     assert len(subset_rows) == 2
 
-    # Optional pandas DataFrame via table()
-    pytest.importorskip("pandas")
-    df = table(root=tmp_path)
-    assert len(df) == 3
-    assert {"run", "N", "J", "solver.type", "energy", "diag.iter"}.issubset(
-        df.columns
-    )
-    assert set(df["N"].tolist()) == {4, 8, 12}
 
 
 def test_sweep_shards_partition_cache_force_and_deduplicate(tmp_path: Path):
@@ -459,6 +449,20 @@ def test_sweep_shards_partition_cache_force_and_deduplicate(tmp_path: Path):
 
     with pytest.raises(ValueError, match="shard"):
         sweep(grid, compute, shard=(3, 3), root=tmp_path)
+
+
+def _energy_and_process(cfg: SweepConfig, run: Run):
+    import os
+
+    return {"energy": -cfg.J * cfg.N, "pid": os.getpid()}
+
+
+def test_sweep_workers_split_the_shard_over_processes(tmp_path: Path):
+    grid = [SweepConfig(N=n, J=j) for n in (4, 6) for j in (0.5, 1.0, 1.5)]
+    runs = sweep(grid, _energy_and_process, shard=(1, 2), root=tmp_path, workers=2)
+    assert [r.id for r in runs] == [r.id for r in sweep(grid, _energy_and_process, shard=(1, 2), root=tmp_path)]
+    assert runs and all(r.metrics["energy"] == -c.J * c.N for r, c in zip(runs, [r.load_config(SweepConfig) for r in runs]))
+    assert os.getpid() not in {r.metrics["pid"] for r in runs}
 
 
 def test_run_cli_subcommand_cli_and_module_inspector(
@@ -552,3 +556,40 @@ def test_data_root_follows_the_environment(monkeypatch: pytest.MonkeyPatch, tmp_
     assert data_root() == tmp_path and data_root("ed") == tmp_path / "ed"
     with pytest.raises(ValueError):
         data_root("../elsewhere")
+
+
+def test_checkpointed_lbfgs_resumes_bit_for_bit(tmp_path: Path):
+    """A chunked L-BFGS solve stopped after its first chunk and resumed equals the uncut solve."""
+
+    def rosenbrock(x):
+        return jnp.sum(100.0 * (x[1:] - x[:-1] ** 2) ** 2 + (1.0 - x[:-1]) ** 2)
+
+    with jax.enable_x64():
+        x0 = jnp.linspace(-1.2, 0.8, 6)
+        whole = ng.minimizers.lbfgs(rosenbrock, x0, gtol=1e-10, max_steps=400)
+        init = ng.minimizers.lbfgs(rosenbrock, x0, gtol=1e-10, max_steps=0, keep_state=True)
+
+        def advance(r):
+            return ng.minimizers.lbfgs(rosenbrock, r.aux["state"], gtol=1e-10, max_steps=r.steps + 7)
+
+        def finished(r):
+            return r.converged | ~r.aux["state"].active | (r.steps >= 400)
+
+        class Stop(Exception):
+            pass
+
+        def stop_after_first(r):
+            if r.steps > 0:
+                raise Stop
+            return False
+
+        run = Run(tmp_path / "solve")
+        with pytest.raises(Stop):
+            run.checkpointed(init, advance, stop_after_first)
+        assert run.state_path("checkpoint.eqx").is_file()
+        resumed = run.checkpointed(init, advance, finished)
+        assert not run.state_path("checkpoint.eqx").exists()
+
+    assert bool(whole.converged) and int(resumed.steps) == int(whole.steps) > 7
+    np.testing.assert_array_equal(resumed.value, whole.value)
+    assert int(resumed.aux["evaluations"]) == int(whole.aux["evaluations"])

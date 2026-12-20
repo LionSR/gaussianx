@@ -6,7 +6,7 @@ import jax
 import numpy as np
 import pandas as pd
 
-from gaussianx.experiment import Config, run_cli, sweep, table
+from gaussianx.experiment import Config, records, run_cli, sweep
 from gaussianx.models.ising_filter import quasiparticle_modes
 from gaussianx.observable.mcmc import importance_statistics
 from gaussianx.observable.tilted_filter import spectral_draws
@@ -60,7 +60,7 @@ def main(cfg: Settings):
         if r.figure in cfg.figures
     ]
     with jax.enable_x64():
-        df = table(sweep(points, compute, root=HERE / "runs"))
+        df = pd.DataFrame(records(sweep(points, compute, root=HERE / "runs")))
     for fig, rows in df.groupby("figure"):
         rows.to_csv(HERE / f"positive{fig}.csv", index=False, float_format="%.12g")
         print(fig, len(rows), rows.ess.min())

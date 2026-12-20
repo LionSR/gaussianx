@@ -42,6 +42,21 @@ def bare_coulomb_kernel(N: int, dtype=jnp.float64) -> Array:
     return -0.5 * jnp.abs(idx[:, None] - idx[None, :])
 
 
+def electric_kernel(kind: str, N: int, dtype=jnp.float64) -> Array:
+    r"""Return the $N \times N$ electric kernel named `kind`.
+
+    `"obc"` is `obc_electric_kernel`, `"neutral_sym"` is `neutral_symmetric_kernel`
+    and `"bare_coulomb"` is `bare_coulomb_kernel`; any other name raises `ValueError`.
+    """
+    if kind == "obc":
+        return obc_electric_kernel(N, dtype=dtype)
+    if kind == "neutral_sym":
+        return neutral_symmetric_kernel(N, dtype=dtype)
+    if kind == "bare_coulomb":
+        return bare_coulomb_kernel(N, dtype=dtype)
+    raise ValueError(f"Unknown electric kernel {kind!r}.")
+
+
 def electric_flux_obc(charges: Array, E0: float | Array = 0.0) -> Array:
     r"""Exact OBC link electric fluxes $E_\ell = E_0 + \sum_{j \le \ell} Q_j$ for $\ell = 0, \dots, N-2$."""
     return jnp.asarray(E0) + jnp.cumsum(charges[:-1], axis=0)
@@ -84,13 +99,7 @@ class GaussLawElimination1D(Unitary):
     complex_frame = False
 
     def electric_kernel(self, N: int, dtype=jnp.float64) -> Array:
-        if self.kernel_kind == "obc":
-            return obc_electric_kernel(N, dtype=dtype)
-        if self.kernel_kind == "neutral_sym":
-            return neutral_symmetric_kernel(N, dtype=dtype)
-        if self.kernel_kind == "bare_coulomb":
-            return bare_coulomb_kernel(N, dtype=dtype)
-        raise ValueError(f"Unknown kernel_kind {self.kernel_kind!r}.")
+        return electric_kernel(self.kernel_kind, N, dtype=dtype)
 
 
 def su2_static_self_energy(K: Array, g: float | Array, n1: int, n2: int) -> Array:

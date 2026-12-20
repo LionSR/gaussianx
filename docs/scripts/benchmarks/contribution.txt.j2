@@ -2,7 +2,7 @@ Prepare a draft pull request for {{ repo }}.
 Task {{ key }} · {{ task.subject }} · {{ task.observables|join(", ") }}
 {{ public }}benchmarks/queue/#task-{{ key }}
 
-{{ task.compare }}
+{{ comparison }}
 {% for revision, refs in task.sources.values()|groupby("arxiv") %}
 {{ panels(refs|map(attribute="panel")|list) }} · https://arxiv.org/abs/{{ revision }}
 {% endfor %}

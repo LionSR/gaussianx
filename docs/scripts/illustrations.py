@@ -6,7 +6,6 @@ together. The renderer only maps coordinates. No fitting or smoothing.
 
 from __future__ import annotations
 
-import csv
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from math import pi
@@ -15,6 +14,7 @@ from typing import Literal
 
 import numpy as np
 from benchmark_data import catalog, coverage, visible_tags, vocabulary
+from benchmark_measurements import saved
 
 ROOT = Path(__file__).resolve().parents[2]
 BENCH = ROOT / "benchmarks"
@@ -31,33 +31,12 @@ def wrap(sentence: str, limit: int) -> list[str]:
     return [sentence[:split], sentence[split + 1 :]]
 
 
-def arrays(path: Path) -> dict[str, np.ndarray]:
-    """Read every array of a NetCDF file of a local benchmark."""
-    from gaussianx.experiment import read_arrays  # imports JAX: only when a figure needs it
-
-    return read_arrays(path, as_dict=True)
-
-
 def columns(source: str, names: str, **where: str | float) -> np.ndarray:
     """Read just the selected columns of a local benchmark. Return one row per variable."""
-    path = BENCH / source
-    if path.suffix == ".npz":
-        with np.load(path, allow_pickle=False) as data:
-            return np.stack([data[key] for key in names.split()])
-    if path.suffix == ".nc":
-        data = arrays(path)
+    data = saved(BENCH / source, where)
+    if isinstance(data, dict):
         return np.stack([data[key] for key in names.split()])
-    with path.open(newline="") as stream:
-        return np.array(
-            [
-                [float(row[key]) for key in names.split()]
-                for row in csv.DictReader(stream)
-                if all(
-                    (row[k] if isinstance(v, str) else float(row[k])) == v
-                    for k, v in where.items()
-                )
-            ]
-        ).T
+    return np.array([[float(row[key]) for key in names.split()] for row in data]).T
 
 
 @dataclass(frozen=True)
@@ -178,7 +157,7 @@ class Illustration:
 
     @property
     def alt(self) -> str:
-        return f"{self.topic}. {self.question} {self.description}"
+        return f"{self.topic}. {self.question}. {self.description}"
 
 
 def systems() -> Iterator[Illustration]:
@@ -188,7 +167,7 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "phonon",
         "Electron–phonon coupling",
-        "How far does the lattice distortion reach?",
+        "Lattice distortion around an electron",
         "The distortion fades within a few lattice sites.",
         "Holstein polaron",
         source,
@@ -217,7 +196,7 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "bose-polaron",
         "Bose polarons",
-        "What gathers around an impurity?",
+        "Boson density near an impurity",
         "Bosons form a dense cloud around the impurity.",
         "Fixed impurity · 3D gas",
         source,
@@ -244,7 +223,7 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "fermi-polaron",
         "Fermi polarons",
-        "When does a molecule win?",
+        "Polaron–molecule energy crossing",
         "Past the crossing, a bound molecule has lower energy.",
         "2D gas · radial cut",
         source,
@@ -268,7 +247,7 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "ramsey",
         "Heavy impurities",
-        "How fast does an impurity lose coherence?",
+        "Impurity coherence decay",
         "The decay rate rises with temperature, then levels off.",
         "Fixed impurity · Fermi gas",
         source,
@@ -296,7 +275,7 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "charge-order",
         "Hubbard–Holstein model",
-        "Do charges or spins alternate?",
+        "Charge and spin order",
         "Repulsion tips the balance from charge order to spin order.",
         "8 sites vs 16 published",
         source,
@@ -325,7 +304,7 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "thermal-pairing",
         "Superconductivity",
-        "What happens to pairs as the lattice heats up?",
+        "Pairing at finite temperature",
         "Uniform pairing weakens and then disappears.",
         "Uniform Holstein phase",
         source,
@@ -352,7 +331,7 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "trapped-ions",
         "Trapped ions",
-        "How sharp is a spin boundary?",
+        "Spin domain wall width",
         "A stronger force narrows the wall below one ion spacing.",
         "48 ions · finite chain",
         source,
@@ -383,7 +362,7 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "rabi",
         "Rabi–Hubbard model",
-        "Can vibrations flip a spin?",
+        "Spin polarization reversal",
         "Only the stronger coupling reverses the spin polarization.",
         "Two ions · exact dynamics",
         source,
@@ -410,7 +389,7 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "nonuniform-dicke",
         "Nonuniform Dicke model",
-        "Does the total spin stay maximal?",
+        "Total spin under unequal couplings",
         "Unequal couplings reduce the total spin.",
         "60 ions · two clusters",
         source,
@@ -429,7 +408,7 @@ def systems() -> Iterator[Illustration]:
         note="The model groups the ions into two clusters with different couplings. We divide ⟨S²⟩ by its maximum, 30 × 31. Values below one show that part of the state has left the fully symmetric spin sector. This curve shows the model prediction for one of the two initial states in Fig. 1g.",
     )
     source = "dicke_ising/data/fig2_dicke.nc"
-    data = arrays(BENCH / source)
+    data = saved(BENCH / source)
     sizes = data["sizes"].tolist()
     photons = np.vstack(
         [data["g_grid"], data["n_ref"][[sizes.index(100), sizes.index(10)]]]
@@ -437,7 +416,7 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "dicke",
         "Dicke model",
-        "Can an undriven cavity hold light?",
+        "Ground-state photon number",
         "Strong coupling puts photons in the ground state.",
         "One mode · resonant spins",
         source,
@@ -458,15 +437,13 @@ def systems() -> Iterator[Illustration]:
         explanation="Counting photons per spin reveals how the onset sharpens as the number of spins grows.",
         note="All spins couple to one light mode with no direct spin interaction. The photon count rises near g = 0.5. At g = 0.8 the ground state of 100 spins holds about 54 photons.",
     )
-    source = "cavity_qed/data/fig2.npz"
-    with np.load(BENCH / source, allow_pickle=False) as data:
-        bands = np.vstack(
-            [data["k"] * 4 / pi, data["tb_0.1"][0], data["tb_2"][0]]
-        )
+    source = "cavity_qed/data/fig2.nc"
+    data = saved(BENCH / source)
+    bands = np.vstack([data["k"] * 4 / pi, data["tb_0.1"][0], data["tb_2"][0]])
     yield Illustration(
         "polariton",
         "Electron in a cavity",
-        "Can light stop an electron from hopping?",
+        "Band flattening in a cavity",
         "Strong coupling flattens the lowest band.",
         "One electron · one mode",
         source,
@@ -489,7 +466,7 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "cylinder",
         "Electrons on a cylinder",
-        "Do vibrations slow electrons down?",
+        "Phonon effects on electron hopping",
         "Vibrations reduce hopping on both cylinders.",
         "5 × 2 vs 48 × 4 published",
         source,
@@ -517,7 +494,7 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "bose-hubbard",
         "Bose–Hubbard chain",
-        "Which excitation survives?",
+        "Excitation decay and momentum",
         "The lower-momentum excitation largely survives.",
         "Two lattice momenta",
         source,
@@ -544,7 +521,7 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "droplet",
         "Dipolar droplets",
-        "When does the gas become a liquid?",
+        "Critical atom number for a droplet",
         "Stronger repulsion raises the atom count needed for a liquid.",
         "Dysprosium-162 · 3D",
         source,
@@ -571,7 +548,7 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "hubbard",
         "Fermi–Hubbard model",
-        "Will two electrons share a site?",
+        "Double occupancy",
         "Attraction favors pairs and repulsion favors single electrons.",
         "10 × 10 lattice · half filled",
         source,
@@ -599,7 +576,7 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "binding",
         "Hubbard pairs",
-        "Where do two fermions bind more tightly?",
+        "Pair binding energy and geometry",
         "At equal attraction, pairs bind more tightly on the chain.",
         "60 sites · 10 × 10 lattice",
         source,
@@ -626,7 +603,7 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "dispersion",
         "Hubbard excitations",
-        "Which waves oscillate most slowly?",
+        "Minimum excitation energy",
         "This branch has its minimum near momentum π.",
         "31 × 31 lattice · attraction",
         source,
@@ -655,7 +632,7 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "rydberg",
         "Rydberg impurities",
-        "How fast does the central spin turn?",
+        "Central spin precession",
         "The spin precesses faster in a denser gas.",
         "Anisotropic spin coupling",
         source,
@@ -678,7 +655,7 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "kondo",
         "Kondo screening",
-        "Can a magnetic field free a screened spin?",
+        "Impurity spin in a magnetic field",
         "The field only partly aligns the screened spin here.",
         "Zero temperature · L = 200",
         source,
@@ -707,8 +684,8 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "structured-bath",
         "Emitter in a photonic lattice",
-        "Does an emitter always decay exponentially?",
-        "The decay then dips, revives and leaves a slow tail.",
+        "Nonexponential decay",
+        "The excitation partially recovers before decaying slowly.",
         "One emitter · square lattice",
         source,
         Plot(
@@ -732,7 +709,7 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "cavity-kondo",
         "Cavity Kondo effect",
-        "Can light shrink a screening cloud?",
+        "Screening length in a cavity",
         "The screening cloud contracts slightly as coupling grows.",
         "122 electrons · one mode",
         source,
@@ -761,8 +738,8 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "decoupling",
         "Emitter in a waveguide",
-        "Does a strongly coupled emitter carry photons?",
-        "Bare photons multiply while dressed photons vanish.",
+        "Bare and dressed photons",
+        "The bare photon number increases as the dressed photon number approaches zero.",
         "19 cavities · up to two photons",
         source,
         Plot(
@@ -790,7 +767,7 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "bound-state",
         "Bound bosons",
-        "How far do bound bosons spread?",
+        "Size of the bound boson cloud",
         "The bound cloud widens as the coupling weakens.",
         "Infinite chain · resonant impurity",
         source,
@@ -814,7 +791,7 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "ferroelectric",
         "Cavity ferroelectric",
-        "Can mirrors soften a phonon?",
+        "Phonon softening in a cavity",
         "The lowest mixed mode lies below the phonon frequency at every momentum.",
         "Slab between metal mirrors",
         source,
@@ -832,11 +809,11 @@ def systems() -> Iterator[Illustration]:
         explanation="The curve starts near half the phonon frequency and levels off at three quarters, where the mode is bound to the two surfaces.",
         note="The slab is one phonon wavelength thick (d = c/Ω) with coupling g = 3.5 Ω and plasma frequency 5 Ω. Phonon interactions, which decide whether the mode reaches zero, are not included in this curve.",
     )
-    source = "lcgs_impurity/data_2105/fig4_L60_W20_R10.npz"
+    source = "lcgs_impurity/data_2105/fig4_L60_W20_R10.nc"
     yield Illustration(
         "screening",
         "Kondo cloud",
-        "How far does a spin reach?",
+        "Kondo screening length",
         "The fitted length exceeds the uniform part of the chain.",
         "60 vs 1,000 uniform sites",
         source,
@@ -859,11 +836,11 @@ def systems() -> Iterator[Illustration]:
         explanation="GaussianX fits the spin correlations over the uniform part of the chain and extrapolates longer lengths.",
         note="The fit uses 60 sites with constant hopping and 20 more with decreasing hopping. The paper uses 1,000 plus 20. Lengths beyond the uniform chain are extrapolations.",
     )
-    source = "parity_impurity/data_1904/fig6.npz"
+    source = "parity_impurity/data_1904/fig6.nc"
     yield Illustration(
         "junction",
         "Molecular junctions",
-        "What replaces the low-energy resonance?",
+        "Kondo and polaron resonances",
         "A polaron peak replaces the Kondo resonance.",
         "101 vs 100 bath sites",
         source,
@@ -890,7 +867,7 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "josephson",
         "Josephson junctions",
-        "What sets the rhythm of the current?",
+        "Current oscillations under bias",
         "Doubling the bias doubles the oscillation frequency.",
         "32 vs 100 sites per lead",
         source,
@@ -917,7 +894,7 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "gauge",
         "Lattice gauge fields",
-        "What breaks a string between charges?",
+        "String breaking by pair creation",
         "A new pair of charges screens the ends of the string.",
         "220 sites · unit charges",
         source,
@@ -944,7 +921,7 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "spins",
         "Spin glasses",
-        "Can a field disrupt frozen spins?",
+        "Spin order in a transverse field",
         "A strong transverse field weakens frozen spin order.",
         "200 spins · 1,000 samples",
         source,
@@ -965,15 +942,15 @@ def systems() -> Iterator[Illustration]:
         explanation="Squaring each correlation before averaging keeps aligned and oppositely aligned pairs from canceling.",
         note="The calculation averages over 1,000 random coupling patterns for 200 spins. Each spin also correlates with itself, leaving a small background even at high field.",
     )
-    source = "lcgs_fermion/data_2611/minvar_figs1_2.npz"
+    source = "lcgs_fermion/data_2611/minvar_figs1_2.nc"
     initial, final = columns(source, "V4_init V4_opt")
     # Compare quantiles. The state at a given rank may change after optimization.
     ranks = np.arange(1, initial.size + 1)
     yield Illustration(
         "fermions",
         "Interacting fermions",
-        "Can we make a state’s energy more precise?",
-        "After optimization, energy measurements vary less.",
+        "Energy variance after optimization",
+        "Optimization reduces the energy variance.",
         "4 × 4 lattice · 126 states",
         source,
         Plot(
@@ -994,12 +971,12 @@ def systems() -> Iterator[Illustration]:
         note="The median variance falls from 6.63 to 1.15 in units of hopping squared. We rank the same 126 trial states independently before and after optimization, so a given rank can refer to different states.",
     )
 
-    source = "lcgs_fermion/data_1408/fig3_kappa_6x6_8x8.npz"
+    source = "lcgs_fermion/data_1408/fig3_kappa_6x6_8x8.nc"
     (fraction,) = columns(source, "kappa_L6")
     yield Illustration(
         "symmetry",
         "Symmetry restoration",
-        "How much does one more determinant help?",
+        "Energy gain per determinant",
         "Each extra determinant recovers a little less energy.",
         "6 × 6 lattice · small basis",
         source,
@@ -1027,7 +1004,7 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "superposition",
         "Kerr oscillator",
-        "Why does the oscillation return?",
+        "Collapse and revival",
         "The oscillation revives when the phases line up again.",
         "Coherent wave packets",
         source,
@@ -1048,11 +1025,11 @@ def systems() -> Iterator[Illustration]:
         explanation="Halfway through the cycle, opposite lobes nearly cancel in the mean position even though the wave packet still has structure.",
         note="The Kerr oscillator starts in a coherent state of amplitude 1.2. The six-packet solution stays above 99.9% fidelity with exact Fock-space evolution at every recorded time.",
     )
-    source = "lcgs_boson/data_2103/fig10_homodyne_sampling.npz"
+    source = "lcgs_boson/data_2103/fig10_homodyne_sampling.nc"
     yield Illustration(
         "bosonic-code",
         "Bosonic qubits",
-        "Where does a grid state show up?",
+        "Grid state position distribution",
         "Position measurements cluster at evenly spaced peaks.",
         "One oscillator · grid code",
         source,
@@ -1075,13 +1052,36 @@ def systems() -> Iterator[Illustration]:
         explanation="The finite energy of the oscillator suppresses the outer peaks, so most readings lie near the center.",
         note="The grid encodes a qubit in one oscillator. The curve is the position density in units of √π for the finite-width grid state.",
     )
-    source = "lcgs_boson/data_2507/fig2_fig3_1mode.npz"
+    source = "vmg_trajectories/data_2609/fig2cd_dimer_sweep.nc"
+    yield Illustration(
+        "trajectories",
+        "Monitored cavities",
+        "Can six wave packets follow two monitored cavities?",
+        "Six Gaussians track the exact photon count at every drive.",
+        "Two cavities · six Gaussians",
+        source,
+        Plot(
+            columns(source, "F_grid npi_svmg npi_exact"),
+            "Drive strength (loss-rate units)",
+            "Photons in the antisymmetric mode",
+            (1.5, 2.5, 3.5, 4.5),
+            (0, 0.2, 0.4, 0.6),
+            ("Six Gaussians", "Exact"),
+        ),
+        (("Cavities", 28, 6), ("Detector", 106, 50)),
+        "2609.30225",
+        result=Result("Fig. 2c", "fig-2"),
+        motivation="Measuring the escaping light keeps each run in a pure state.",
+        explanation="The antisymmetric mode fills when the two cavities hold different fields, and the count peaks at intermediate drive.",
+        note="Each run follows one pure state of two coupled lossy cavities whose escaping light is measured. The six-Gaussian curve averages 24 runs per drive and the exact curve 1024. The largest difference is 0.014 photons, within the sampling error.",
+    )
+    source = "lcgs_boson/data_2507/fig2_fig3_1mode.nc"
     time, number = columns(source, "ts3 n_NG12")
     window = time <= 20
     yield Illustration(
         "cavity",
         "Driven cavity",
-        "How full can a leaky cavity get?",
+        "Steady-state photon number",
         "The cavity settles below one photon on average.",
         "One mode · 12 Gaussians",
         source,
@@ -1108,7 +1108,7 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "geometry",
         "Variational geometry",
-        "Does approximate motion conserve energy?",
+        "Energy conservation under projection",
         "Only the Lagrangian projection conserves energy here.",
         "Two modes · two rules",
         source,
@@ -1136,7 +1136,7 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "instability",
         "Entanglement growth",
-        "What stops entanglement from growing?",
+        "Maximum entanglement entropy",
         "A weaker interaction lets the entropy climb higher before it turns over.",
         "Two unstable modes · weak repulsion",
         source,
@@ -1159,8 +1159,8 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "phase-space",
         "Gaussian rotations",
-        "Why does it take two turns?",
-        "One full turn flips the state’s sign. A second restores it.",
+        "Phase change under a full rotation",
+        "A full rotation changes the sign of the state. Two rotations restore it.",
         "Two fermion modes",
         source,
         Plot(
@@ -1180,13 +1180,13 @@ def systems() -> Iterator[Illustration]:
         explanation="Halfway through the first turn only the real part vanishes, so the two states still overlap.",
         note="This two-mode control calculation tracks the sign of a fermionic state relative to the starting state. Its covariance alone cannot reveal the sign.",
     )
-    source = "gaussian_purification/data/results_2009_11884.npz"
+    source = "gaussian_purification/data/results_2009_11884.nc"
     # Table VI, first column. Physical sites 0 and d+1 each get one auxiliary mode.
     (table,) = columns(source, "t6_ising_vals")
     yield Illustration(
         "purification",
         "Gaussian purification",
-        "How much entanglement do two sites need?",
+        "Entanglement of purification",
         "The cost is lowest for sites nearly half a ring apart.",
         "100-site Ising ring",
         source,
@@ -1217,7 +1217,7 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "chiral",
         "Chiral tensor networks",
-        "What makes the edge different?",
+        "Edge hopping and bulk correlations",
         "Edge hopping decays more slowly than bulk correlations.",
         "Published edge and bulk grids",
         source,
@@ -1243,12 +1243,12 @@ def systems() -> Iterator[Illustration]:
     )
 
     source = "topological_wqed/data/fig2.nc"
-    data = arrays(BENCH / source)
+    data = saved(BENCH / source)
     decay = np.vstack([data["t"], data["pop"][[1, 4]]])[:, ::5]
     yield Illustration(
         "waveguide",
         "Topological waveguide",
-        "Can a band gap keep an atom excited?",
+        "Residual excitation in a band gap",
         "The atom keeps about 86% of its excitation with a wide gap and 31% with a narrow one.",
         "One emitter · dimerized chain",
         source,
@@ -1272,7 +1272,7 @@ def systems() -> Iterator[Illustration]:
     yield Illustration(
         "confinement",
         "Gauged tensor networks",
-        "Can matter screen a static charge?",
+        "Static charge screening",
         "The order parameter levels off in one phase and falls in another.",
         "Cylinder of circumference 8",
         source,
@@ -1299,7 +1299,7 @@ def problems() -> Iterator[Illustration]:
     yield Illustration(
         "ground",
         "Ground states",
-        "How close are we to the lowest energy?",
+        "Ground-state energy error",
         "More determinants bring the energy closer to the exact value.",
         "Ten sites · half filled",
         source,
@@ -1332,8 +1332,8 @@ def problems() -> Iterator[Illustration]:
     yield Illustration(
         "thermal",
         "Thermal states",
-        "How much entropy fits in a mixture?",
-        "Two pure states can hold at most one bit of entropy.",
+        "Entropy of a two-state mixture",
+        "A mixture of two pure states has at most one bit of entropy.",
         "Eight sites · four particles",
         source,
         Plot(
@@ -1359,8 +1359,8 @@ def problems() -> Iterator[Illustration]:
     yield Illustration(
         "quench",
         "Real-time dynamics",
-        "What happens when the field turns?",
-        "The spin turns upside down and back again.",
+        "Spin dynamics after a field quench",
+        "The spin reverses and returns to its initial orientation.",
         "One spin · sudden quench",
         "",
         Plot(
@@ -1381,7 +1381,7 @@ def problems() -> Iterator[Illustration]:
     yield Illustration(
         "open",
         "Open systems",
-        "When does an atom emit a photon?",
+        "Photon emission times",
         "Short waits are more common than long ones.",
         "One atom · no driving",
         "",
@@ -1406,7 +1406,7 @@ def problems() -> Iterator[Illustration]:
     yield Illustration(
         "spectrum",
         "Excitations",
-        "Can one mode decay into two?",
+        "Two-particle decay threshold",
         "The mode has too little energy to split into two.",
         "501 sites · weak repulsion",
         source,
@@ -1434,8 +1434,8 @@ def problems() -> Iterator[Illustration]:
     yield Illustration(
         "entanglement",
         "Entanglement",
-        "Where does a cut reveal the most?",
-        "The two sides share the most entanglement at an even split.",
+        "Entropy versus subsystem size",
+        "The entropy peaks when the two subsystems have equal size.",
         "Spin glass · 200 spins",
         source,
         Plot(
@@ -1475,7 +1475,7 @@ def methods() -> Iterator[Illustration]:
     yield Illustration(
         "squeezing",
         "Gaussian states",
-        "What does squeezing change?",
+        "Position and momentum widths",
         "The packet narrows in position and spreads in momentum.",
         "One mode · minimum uncertainty",
         "",
@@ -1496,7 +1496,7 @@ def methods() -> Iterator[Illustration]:
     yield Illustration(
         "dressing",
         "Phonon dressing",
-        "Why does one peak split in two?",
+        "Displacement by an occupied site",
         "An electron shifts the oscillator when it occupies the site.",
         "Half occupancy · one oscillator",
         "",
@@ -1522,7 +1522,7 @@ def methods() -> Iterator[Illustration]:
     yield Illustration(
         "interference",
         "Gaussian superpositions",
-        "Can two packets cancel each other?",
+        "Interference in momentum space",
         "A coherent superposition leaves dark fringes in momentum.",
         "Packets centered at ±2.5",
         "",
@@ -1539,12 +1539,12 @@ def methods() -> Iterator[Illustration]:
         explanation="A mixture adds probabilities, so its smooth curve fills the gaps between bright fringes.",
         note="The two unit-width packets sit at positions ±2.5. For equal, in-phase amplitudes, multiply the mixture’s standard normal density by (1 + cos(2.5p)) / (1 + exp(−2.5²/2)).",
     )
-    source = "lcgs_boson/data_2507/fig2_fig3_1mode.npz"
+    source = "lcgs_boson/data_2507/fig2_fig3_1mode.nc"
     errors = columns(source, "err_NG6 err_NG12 err_NG24")
     yield Illustration(
         "wigner",
         "Wigner functions",
-        "How well can we predict photon parity?",
+        "Photon parity error",
         "Adding Gaussians sharply reduces the parity error.",
         "One driven, lossy mode",
         source,
@@ -1567,7 +1567,7 @@ def methods() -> Iterator[Illustration]:
     yield Illustration(
         "hybrid",
         "Matrix product states",
-        "Does a larger bond lower the energy?",
+        "Energy versus bond dimension",
         "The energy gain shrinks at larger bond dimensions.",
         "2 × 6 ladder · phonons",
         source,
@@ -1588,7 +1588,7 @@ def methods() -> Iterator[Illustration]:
     yield Illustration(
         "tdvp",
         "Variational dynamics",
-        "Is conserving energy enough?",
+        "Phase error in projected dynamics",
         "The projected motion runs ahead of the exact trajectory.",
         "Two modes · Lagrangian flow",
         source,

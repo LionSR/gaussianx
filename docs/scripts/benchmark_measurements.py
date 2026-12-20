@@ -1,13 +1,72 @@
-"""Read declared scalar settings from saved benchmark outputs without running JAX."""
+"""Read saved benchmark outputs, and the scalar settings records declare from them."""
 
 import csv
+import gzip
 import json
 import math
+from collections.abc import Mapping
 from pathlib import Path
 
 
+def _equal(cell: str, wanted: str | int | float) -> bool:
+    if isinstance(wanted, str):
+        return cell == wanted
+    try:
+        return float(cell) == wanted
+    except ValueError:
+        return False
+
+
+def saved(path: Path, where: Mapping[str, str | int | float] | None = None):
+    """Read one saved benchmark output without running the driver that wrote it.
+
+    A CSV table, gzipped or not, gives one dictionary of strings per row,
+    keeping the rows whose columns equal every value in ``where``; a number is
+    compared as a number. A repeated column, a row of another length than the
+    header, or a ``where`` column that is not in the header is an error. A
+    NetCDF or NPZ file gives a dictionary of NumPy arrays, and a JSON file its
+    document. Only NetCDF imports JAX, through ``gaussianx.experiment``.
+    """
+    path = Path(path)
+    is_csv = path.name.endswith((".csv", ".csv.gz"))
+    if where and not is_csv:
+        raise ValueError(f"{path.name}: only a CSV table selects rows")
+    if path.suffix == ".json":
+        return json.loads(path.read_text(encoding="utf-8"))
+    if path.suffix == ".nc":
+        from gaussianx.experiment import read_arrays
+
+        return read_arrays(path, as_dict=True)
+    if path.suffix == ".npz":
+        import numpy as np
+
+        with np.load(path, allow_pickle=False) as stored:
+            return dict(stored)
+    if not is_csv:
+        raise ValueError(f"Unsupported benchmark file {path.name}")
+    where = where or {}
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rt", encoding="utf-8-sig", newline="") as stream:
+        reader = csv.reader(stream)
+        header = next(reader, [])
+        if len(set(header)) != len(header):
+            raise ValueError(f"{path.name}: duplicate column")
+        if missing := where.keys() - set(header):
+            raise ValueError(f"{path.name}: missing columns {sorted(missing)}")
+        rows = []
+        for line, cells in enumerate(reader, 2):
+            if not cells:  # a blank line, as csv.DictReader skips it
+                continue
+            if len(cells) != len(header):
+                raise ValueError(f"{path.name}:{line}: row length differs from the header")
+            row = dict(zip(header, cells, strict=True))
+            if all(_equal(row[k], v) for k, v in where.items()):
+                rows.append(row)
+    return rows
+
+
 def scalar(source: dict, root: Path) -> int | float | str:
-    """Read a JSON field, CSV column or row, or an NPZ scalar or dimension."""
+    """Read a JSON field, CSV column or row, or a scalar or dimension of an NPZ or NetCDF array."""
     if not all(
         isinstance(source.get(k), str) and source[k].strip() for k in ("file", "field")
     ):
@@ -17,74 +76,54 @@ def scalar(source: dict, root: Path) -> int | float | str:
         raise ValueError(f"Missing file under benchmarks/: {source['file']}")
     field = source["field"]
     keys = {"file", "field"}
-    if path.suffix == ".npz" and "axis" in source:
+    if path.suffix in (".npz", ".nc") and "axis" in source:
         keys.add("axis")
     if path.suffix == ".csv" and "where" in source:
         keys.add("where")
     if set(source) != keys:
         raise ValueError(f"{path.name}: expected {sorted(keys)}")
+    where = source.get("where")
+    if "where" in source and (
+        not isinstance(where, dict)
+        or not where
+        or any(
+            type(v) not in (str, int, float)
+            or (type(v) is float and not math.isfinite(v))
+            or not str(v).strip()
+            for v in where.values()
+        )
+    ):
+        raise ValueError(f"{path.name}: invalid CSV selector")
+    data = saved(path, where)
     if path.suffix == ".json":
-        value = json.loads(path.read_text(encoding="utf-8"))
+        value = data
         for key in field.split("/"):
             if not isinstance(value, dict) or key not in value:
                 raise ValueError(f"{path.name}: missing field {field}")
             value = value[key]
     elif path.suffix == ".csv":
-        with path.open(encoding="utf-8", newline="") as stream:
-            reader = csv.DictReader(stream)
-            if (reader.fieldnames or []).count(field) != 1:
-                raise ValueError(f"{path.name}: expected one column named {field}")
-            if "where" in source:
-                where = source["where"]
-                if (
-                    not isinstance(where, dict)
-                    or not where
-                    or any(
-                        (reader.fieldnames or []).count(k) != 1
-                        or type(v) not in (str, int, float)
-                        or (type(v) is float and not math.isfinite(v))
-                        or not str(v).strip()
-                        for k, v in where.items()
-                    )
-                ):
-                    raise ValueError(f"{path.name}: invalid CSV selector")
-                matches = (
-                    row
-                    for row in reader
-                    if all(row[k] == str(v) for k, v in where.items())
-                )
-                match = next(matches, None)
-                if match is None or next(matches, None) is not None:
-                    raise ValueError(
-                        f"{path.name}: selector must match exactly one row"
-                    )
-                values = {match[field]}
-            else:
-                values = {row[field] for row in reader}
-        if len(values) != 1 or not values.isdisjoint({"", None}):
+        if "where" in source and len(data) != 1:
+            raise ValueError(f"{path.name}: selector must match exactly one row")
+        if not data or field not in data[0]:
+            raise ValueError(f"{path.name}: expected one column named {field}")
+        values = {row[field] for row in data}
+        if len(values) != 1 or not values.isdisjoint({""}):
             raise ValueError(f"{path.name}: {field} must have one consistent value")
         value = json.loads(values.pop())
-    elif path.suffix == ".npz":
-        import numpy as np
-
-        axis = source.get("axis")
-        with np.load(path, allow_pickle=False) as arrays:
-            if field not in arrays:
-                raise ValueError(f"{path.name}: missing array {field}")
-            array = arrays[field]
-            if axis is None:
-                # A zero-dimensional array stores a setting such as a lead length
-                if array.ndim:
-                    raise ValueError(
-                        f"{path.name}: {field} is not a scalar; give an axis"
-                    )
-                value = array.item()
-            elif type(axis) is not int or not 0 <= axis < array.ndim:
-                raise ValueError(f"{path.name}: invalid dimension {field}[{axis}]")
-            else:
-                value = array.shape[axis]
     else:
-        raise ValueError(f"Unsupported benchmark file {path.name}")
+        axis = source.get("axis")
+        if field not in data:
+            raise ValueError(f"{path.name}: missing array {field}")
+        array = data[field]
+        if axis is None:
+            # A zero-dimensional array stores a setting such as a lead length
+            if array.ndim:
+                raise ValueError(f"{path.name}: {field} is not a scalar; give an axis")
+            value = array.item()
+        elif type(axis) is not int or not 0 <= axis < array.ndim:
+            raise ValueError(f"{path.name}: invalid dimension {field}[{axis}]")
+        else:
+            value = array.shape[axis]
     if (
         type(value) not in (int, float, str)
         or (isinstance(value, str) and not value.strip())

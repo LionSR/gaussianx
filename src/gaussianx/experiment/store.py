@@ -31,7 +31,6 @@ from .config import _atomic_open, digest, dump, identity, load
 
 if TYPE_CHECKING:
     import numpy as np
-    import pandas as pd
 
 T = TypeVar("T")
 
@@ -310,28 +309,14 @@ class Run:
             Array mapping; JAX or NumPy arrays are converted via ``np.asarray``.
         dims : Mapping[str, Sequence[str]] or None, optional
             Dimension names per array. Arrays without an entry get
-            ``<name>_0, <name>_1, ...``. A dimension name may not equal an
-            array name.
+            ``<name>_0, <name>_1, ...``.
         """
         import numpy as np
-        import xarray as xr
 
         from .harness import write_arrays
 
-        dims = dims or {}
-        if unknown := set(dims) - set(arrays):
-            raise ValueError(f"dims names no stored array: {sorted(unknown)}")
-        variables = {}
-        for key, value in arrays.items():
-            data = np.asarray(value)
-            names = tuple(dims.get(key, (f"{key}_{axis}" for axis in range(data.ndim))))
-            if len(names) != data.ndim:
-                raise ValueError(f"{key!r} has {data.ndim} axes but dims gives {names}")
-            variables[str(key)] = (names, data)
-        # xarray would store such an array as a coordinate, and load_arrays would drop it.
-        if clash := {n for names, _ in variables.values() for n in names} & set(variables):
-            raise ValueError(f"array names {sorted(clash)} are also dimension names")
-        write_arrays(self.arrays_path, xr.Dataset(variables))
+        defaults = {key: [f"{key}_{axis}" for axis in range(np.ndim(value))] for key, value in arrays.items()}
+        write_arrays(self.arrays_path, arrays, {**defaults, **(dims or {})})
 
     def load_arrays(self) -> dict[str, np.ndarray]:
         r"""Load all arrays stored in ``arrays.nc`` into a plain dictionary."""
@@ -339,7 +324,7 @@ class Run:
 
         if not self.arrays_path.is_file():
             raise FileNotFoundError(f"{self.arrays_path} does not exist.")
-        return {str(key): value.values for key, value in read_arrays(self.arrays_path).data_vars.items()}
+        return read_arrays(self.arrays_path, as_dict=True)
 
     def save_state(self, pytree: Any, name: str = "state.eqx") -> None:
         r"""Atomically serialize a JAX/Equinox PyTree to ``<run>/<name>``.
@@ -378,6 +363,36 @@ class Run:
         if not target.is_file():
             raise FileNotFoundError(f"{target} does not exist.")
         return eqx.tree_deserialise_leaves(target, like)
+
+
+    def checkpointed(self, init: T, advance: Callable[[T], T], finished: Callable[[T], Any], name: str = "checkpoint.eqx") -> T:
+        r"""Iterate `state = advance(state)` until `finished(state)`, saving each state, and resume after a stop.
+
+        A long solve or evolution split into chunks: `advance` runs one chunk and
+        must be a deterministic function of the state it is given, so a resumed run
+        equals an uninterrupted one. The first state is the checkpoint
+        ``<run>/<name>`` if it exists, otherwise `init`, which is also the template
+        it is loaded with; every later state is written atomically before
+        `finished` is evaluated, so `finished` may also stop the process (for a time
+        limit) without losing the chunk. The checkpoint is deleted at the end.
+
+        Examples
+        --------
+        A long L-BFGS solve in chunks of 500 steps, with the curvature memory kept::
+
+            init = minimizers.lbfgs(f, x0, gtol=tol, max_steps=0, keep_state=True)
+            result = run.checkpointed(
+                init,
+                lambda r: minimizers.lbfgs(f, r.aux["state"], gtol=tol, max_steps=r.steps + 500),
+                lambda r: r.converged | ~r.aux["state"].active | (r.steps >= total),
+            )
+        """
+        state = self.load_state(init, name) if self.state_path(name).is_file() else init
+        while not bool(finished(state)):
+            state = advance(state)
+            self.save_state(state, name)
+        self.state_path(name).unlink(missing_ok=True)
+        return state
 
 
 def cache_or_run(
@@ -475,6 +490,7 @@ def sweep(
     shard: tuple[int, int] | None = None,
     root: str | Path = ROOT,
     force: bool = False,
+    workers: int = 1,
 ) -> list[Run]:
     r"""Run every configuration of a parameter scan once via :func:`cache_or_run`.
 
@@ -498,6 +514,11 @@ def sweep(
         Root directory for runs. Defaults to ``Path("runs")``.
     force : bool, optional
         Recompute points that are already complete.
+    workers : int, optional
+        Split this shard further into ``workers`` shards, each run in its own
+        spawned process with one XLA and BLAS thread, as suits a scan of small
+        problems on one node. ``compute_fn`` and the configurations must then
+        be picklable: a module-level function, not a closure.
 
     Returns
     -------
@@ -508,12 +529,32 @@ def sweep(
     index, count = shard or (0, 1)
     if not 0 <= index < count:
         raise ValueError(f"shard must satisfy 0 <= index < count, got {shard}.")
+    if workers < 1:
+        raise ValueError(f"workers must be >= 1, got {workers}.")
     points = {Run.of(config, root).id: config for config in configs}
-    return [
-        cache_or_run(config, partial(compute_fn, config), root=root, force=force)
-        for tag, config in points.items()
-        if int(tag, 16) % count == index
-    ]
+    mine = [config for tag, config in points.items() if int(tag, 16) % count == index]
+    if workers == 1:
+        return [cache_or_run(config, partial(compute_fn, config), root=root, force=force) for config in mine]
+    from concurrent.futures import ProcessPoolExecutor
+    from multiprocessing import get_context
+
+    # A point in residue class index + j * count modulo count * workers is in class index modulo count.
+    with ProcessPoolExecutor(workers, get_context("spawn"), initializer=_single_thread) as pool:
+        parts = [
+            pool.submit(sweep, mine, compute_fn, shard=(index + j * count, count * workers), root=root, force=force)
+            for j in range(workers)
+        ]
+        done = {run.id: run for part in parts for run in part.result()}
+    return [done[Run.of(config, root).id] for config in mine]
+
+
+def _single_thread() -> None:
+    """Give a sweep worker one XLA and BLAS thread before JAX starts its backend."""
+    flags = os.environ.get("XLA_FLAGS", "")
+    if "intra_op_parallelism_threads" not in flags:
+        os.environ["XLA_FLAGS"] = f"{flags} --xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1".strip()
+    for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+        os.environ.setdefault(name, "1")
 
 
 def runs(root: str | Path = ROOT) -> Iterator[Run]:
@@ -529,8 +570,9 @@ def records(
 ) -> list[dict[str, Any]]:
     r"""Aggregate runs into flat dictionaries with dot-separated keys.
 
-    Requires no ``pandas`` dependency. Each dictionary contains ``"run"`` (the
-    hash id), followed by flattened keys from ``config.json`` and ``metrics.json``.
+    Each dictionary contains ``"run"`` (the hash id), followed by flattened
+    keys from ``config.json`` and ``metrics.json``. For a DataFrame, pass the
+    result to ``pandas.DataFrame``.
 
     Parameters
     ----------
@@ -552,38 +594,6 @@ def records(
     return rows
 
 
-def table(
-    selection: Iterable[Run] | None = None,
-    *,
-    root: str | Path = ROOT,
-) -> pd.DataFrame:
-    r"""Aggregate runs into a ``pandas.DataFrame`` via :func:`records`.
-
-    Imports ``pandas`` lazily so the core wheel stays free of a ``pandas``
-    dependency. Install ``gaussianx[benchmarks]`` to enable this helper.
-
-    Parameters
-    ----------
-    selection : Iterable[Run] or None, optional
-        Explicit runs to aggregate. Defaults to all runs under ``root``.
-    root : str or Path, optional
-        Root directory scanned when ``selection`` is ``None``.
-
-    Returns
-    -------
-    pandas.DataFrame
-        Tabular view with one row per run and dot-separated columns.
-    """
-    try:
-        import pandas as pd
-    except ImportError as exc:
-        raise ImportError(
-            "pandas is required for gaussianx.experiment.table(); install "
-            "gaussianx[benchmarks] or use gaussianx.experiment.records()."
-        ) from exc
-    return pd.DataFrame(records(selection, root=root))
-
-
 __all__ = [
     "ROOT",
     "Run",
@@ -592,5 +602,4 @@ __all__ = [
     "records",
     "runs",
     "sweep",
-    "table",
 ]

@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import gc
 import json
-import resource
 import sys
 from math import isclose
 from time import perf_counter
@@ -23,7 +22,7 @@ from time import perf_counter
 import jax
 
 from gaussianx.ed import QuSpinEDBackend, SymmetrySector, plan
-from gaussianx.experiment import Config, cache_or_run, run_cli
+from gaussianx.experiment import Config, cache_or_run, run_cli, peak_rss_bytes
 from gaussianx.lattice import PeriodicLattice
 from gaussianx.vqs.matter_backend import EffectiveHubbardHamiltonian
 
@@ -92,7 +91,7 @@ def measure(cfg: SymmetryED) -> dict:
             blocks.append(measure_block(H, sector))
             gc.collect()
 
-    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    peak = peak_rss_bytes()
     energy = min(b["cold_energy"] for b in blocks)
     # Uniqueness for the repulsive half-filled square rules out a second ground
     # state inside one block. Count all symmetry partners of each minimum.
@@ -102,7 +101,7 @@ def measure(cfg: SymmetryED) -> dict:
         setup_s=planning + sum(b["basis_s"] + b["matrices_s"] for b in blocks),
         cold_s=sum(b["cold_s"] for b in blocks),
         warm_s=sum(b["warm_s"] for b in blocks),
-        peak_rss_bytes=peak if sys.platform == "darwin" else peak * 1024,
+        peak_rss_bytes=peak,
         block_count=len(blocks),
         max_coupling_change=sectors[0].max_coupling_change,
         ground_energy=energy,
