@@ -27,7 +27,7 @@ OMP_NUM_THREADS=2 python benchmarks/dicke_ising/reproduce_2607_17934.py --stages
 ## Reusable library modules
 
 - `gaussianx.models.dicke_ising` (Layer 4, pure JAX/NumPy, zero `tn`/`quimb` imports): `DickeIsingModel`, exact MFT and analytical phase-boundary formulas (`dicke_mft_observables`, `dicke_ising_fm_critical_g`, `dicke_ising_tricritical_point`, `dicke_ising_afm_spinodal_g`, `gaussian_effective_energy_curve`), compiled JAX `minimizers.lbfgs` bosonic optimizer, backend-agnostic `solve_dicke_ising_ngs`, symmetric-$S$ Dicke solvers (`exact_dicke_spin_solver`, `solve_dicke_exact`), and small-$N$ Fock ED (`solve_dicke_ising_fock_exact`).
-- `gaussianx.tn.dicke_ising` (optional `[tn]` adapter): exact real `float64` FSA MPOs (`build_dicke_ising_effective_mpo` with $D_{\mathrm{MPO}} \le 7$; `build_dicke_ising_spin_boson_mpo` with $D_{\mathrm{MPO}} \le 5$), single-pass $O(N \chi^3)$ canonical MPS moment sweeps (`dicke_ising_mps_moments`), `make_dicke_ising_dmrg_spin_solver`, `solve_dicke_ising_reference_dmrg`, and `solve_ising_mixed_field_dmrg`.
+- `gaussianx.tn.dicke_ising` (optional `[tn]` adapter): real `float64` MPOs compiled by `tn.build_mpo` (`build_dicke_ising_effective_mpo` with $D_{\mathrm{MPO}} \le 7$; `build_dicke_ising_spin_boson_mpo` with $D_{\mathrm{MPO}} \le 5$), single-pass $O(N \chi^3)$ canonical MPS moment sweeps (`dicke_ising_mps_moments`), `make_dicke_ising_dmrg_spin_solver`, `solve_dicke_ising_reference_dmrg`, and `solve_ising_mixed_field_dmrg`.
 
 ## Measured compute & key numbers
 

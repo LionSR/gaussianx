@@ -2,7 +2,7 @@
 
 from . import contraction, fock_hubbard, terms
 from .bose_hubbard import BoseHubbard, BosePolaronRecoil
-from .coupled import DensityPhonon, Holstein, InFrame, Polaron, SpinBoson
+from .coupled import DensityPhonon, Holstein, InFrame, Polaron, SpinBoson, SpinBosonSystem
 from .hubbard import Hubbard, SlaterVariance
 from .quadratic import Harmonic, QuadraticFermion
 from .schwinger import SU2Gauge1D, Schwinger1D
@@ -38,6 +38,7 @@ __all__ = [
     "Schwinger1D",
     "SlaterVariance",
     "SpinBoson",
+    "SpinBosonSystem",
     "SpinHamiltonian",
     "bose_fermi_density_word",
     "boson_density_density_word",
