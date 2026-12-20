@@ -13,75 +13,14 @@ from scipy.optimize import curve_fit
 
 from gaussianx.observable.entanglement import (
     renyi2_entropy,
-    renyi2_mc as _lib_renyi2_mc,
-    renyi2_profile_mc as _lib_renyi2_profile_mc,
+    renyi2_mc,
     renyi2_purity_exact,
-    renyi2_purity_profile_mc_jit as _mc_purity_profile_jit,
-    renyi2_single_spin_exact as _lib_single_spin,
-    spin_variance,
 )
 
 __all__ = [
-    "_mc_purity_profile_jit",
     "eq6_entropy_model",
     "fit_entropy_profile",
-    "renyi2_mc",
-    "renyi2_profile_mc",
-    "renyi2_single_spin_exact",
-    "spin_variance",
 ]
-
-
-def renyi2_mc(
-    key: Array,
-    phi: Array,
-    M: Array,
-    subsystem_A: Array | Sequence[int],
-    *,
-    n_samples: int = 16384,
-    batch_size: int = 4096,
-    warn_rel_se: float = 0.05,
-) -> tuple[float, float, float, float]:
-    """Spin-1 MC Rényi-2 entropy in bits (delegates to `gaussianx.observable.entanglement.renyi2_mc`)."""
-    return _lib_renyi2_mc(
-        key,
-        phi,
-        M,
-        subsystem_A,
-        n_samples=n_samples,
-        batch_size=batch_size,
-        units="bits",
-        warn_rel_se=warn_rel_se,
-    )
-
-
-def renyi2_single_spin_exact(phi: Array, M: Array, site: int = 0) -> tuple[float, float]:
-    """Exact O(N) single-spin Rényi-2 entropy in bits and purity."""
-    s, q = _lib_single_spin(phi, M, site=site, units="bits")
-    return float(s), float(q)
-
-
-def renyi2_profile_mc(
-    key: Array,
-    phi: Array,
-    M: Array,
-    L_values: Sequence[int],
-    *,
-    n_samples: int = 16384,
-    batch_size: int = 4096,
-    warn_rel_se: float = 0.05,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Contiguous subsystem Rényi-2 profile in bits (delegates to `gaussianx.observable.entanglement`)."""
-    return _lib_renyi2_profile_mc(
-        key,
-        phi,
-        M,
-        L_values,
-        n_samples=n_samples,
-        batch_size=batch_size,
-        units="bits",
-        warn_rel_se=warn_rel_se,
-    )
 
 
 def eq6_entropy_model(L: np.ndarray | Sequence[float] | Array, C: float, B: float, N: int) -> np.ndarray:
@@ -193,7 +132,7 @@ def validate_against_exact() -> None:
                 s_ex = float(renyi2_entropy(phi, M, subA, units="bits"))
                 key, kmc = jax.random.split(key)
                 s_mc, se_s, q_mc, se_q = renyi2_mc(
-                    kmc, phi, M, subA, n_samples=524288, batch_size=16384
+                    kmc, phi, M, subA, n_samples=524288, batch_size=16384, units="bits"
                 )
                 q_err = abs(q_mc - q_ex)
                 s_err = abs(s_mc - s_ex)

@@ -740,7 +740,7 @@ def _draw_plus_grid(ax, grid_5x5: np.ndarray, vmin: float = -0.2, vmax: float = 
     return cmap, norm
 
 
-def plot_fig2(eq_data: dict, sweep: dict, out_pdf: Path) -> None:
+def plot_fig2(eq_data: dict, sweep: dict, out_pdf: Path, *, webp: Path | None = None) -> None:
     """Plot 1-to-1 reproduction of 2101.03495 Fig. 2."""
     with plotting.style():
         fig = plt.figure(figsize=(10.2, 5.5))
@@ -860,7 +860,7 @@ def plot_fig2(eq_data: dict, sweep: dict, out_pdf: Path) -> None:
                         sp.set_linewidth(0.6)
                         sp.set_color("#334155")
 
-        plotting.savefig(fig, out_pdf)
+        plotting.savefig(fig, out_pdf, webp=webp, dpi=200, max_width=1650)
         plt.close(fig)
 
 
@@ -895,7 +895,7 @@ def plot_pump_start(cdw: dict, lowest: dict, out_pdf: Path) -> None:
     print(f"[2101] wrote {out_pdf}", flush=True)
 
 
-def plot_fig3(lattice: PeriodicLattice, sweep: dict, out_pdf: Path) -> None:
+def plot_fig3(lattice: PeriodicLattice, sweep: dict, out_pdf: Path, *, webp: Path | None = None) -> None:
     """Plot 1-to-1 reproduction of 2101.03495 Fig. 3 (correlation length + 5x5 real-space maps)."""
     with plotting.style():
         fig = plt.figure(figsize=(10.6, 5.8))
@@ -981,11 +981,11 @@ def plot_fig3(lattice: PeriodicLattice, sweep: dict, out_pdf: Path) -> None:
                 cb = fig.colorbar(sm, cax=cax, orientation="horizontal", ticks=[-vmax, 0.0, vmax])
                 cb.ax.tick_params(labelsize=6.5, pad=1)
 
-        plotting.savefig(fig, out_pdf)
+        plotting.savefig(fig, out_pdf, webp=webp, dpi=200, max_width=1650)
         plt.close(fig)
 
 
-def plot_fig4(freq_data: dict, out_pdf: Path) -> None:
+def plot_fig4(freq_data: dict, out_pdf: Path, *, webp: Path | None = None) -> None:
     """Plot 1-to-1 reproduction of 2101.03495 Fig. 4 (frequency dependence)."""
     with plotting.style():
         fig = plt.figure(figsize=(10.2, 5.1))
@@ -1081,11 +1081,11 @@ def plot_fig4(freq_data: dict, out_pdf: Path) -> None:
         handles = [plt.Line2D([0], [0], color=om_cols[i], ls=om_ls[i], lw=1.4, marker="s", ms=3.5, label=rf"$\Omega={int(Omegas[i])}t_h$") for i in range(len(Omegas))]
         ax_e.legend(handles=handles, loc="lower right", ncol=2, fontsize=6.0, handlelength=1.4, columnspacing=0.6, frameon=True, facecolor="white")
 
-        plotting.savefig(fig, out_pdf)
+        plotting.savefig(fig, out_pdf, webp=webp, dpi=200, max_width=1650)
         plt.close(fig)
 
 
-def plot_fig5(ed_data: dict, out_pdf: Path) -> None:
+def plot_fig5(ed_data: dict, out_pdf: Path, *, webp: Path | None = None) -> None:
     """Plot the eight-site Fig. 5 baseline with a separate 2x2 Fock ED check."""
     with plotting.style():
         fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(5.8, 5.8), sharex=True, gridspec_kw={"hspace": 0.20})
@@ -1152,11 +1152,11 @@ def plot_fig5(ed_data: dict, out_pdf: Path) -> None:
         ins.set_xlabel(r"$t$", fontsize=5.9, labelpad=1)
         ins.legend(loc="lower right", fontsize=5.6, handlelength=1.0, frameon=True, facecolor="white", framealpha=0.95)
 
-        plotting.savefig(fig, out_pdf)
+        plotting.savefig(fig, out_pdf, webp=webp, dpi=200, max_width=1650)
         plt.close(fig)
 
 
-def plot_fig6(lattice: PeriodicLattice, sweep: dict, out_pdf: Path) -> None:
+def plot_fig6(lattice: PeriodicLattice, sweep: dict, out_pdf: Path, *, webp: Path | None = None) -> None:
     """Plot 1-to-1 reproduction of 2101.03495 Fig. 6 (other momenta N_q and S_q, 4x4 grid)."""
     with plotting.style():
         fig, axes = plt.subplots(4, 4, figsize=(10.5, 6.8), sharex=True, sharey=True, gridspec_kw={"hspace": 0.10, "wspace": 0.08})
@@ -1229,11 +1229,11 @@ def plot_fig6(lattice: PeriodicLattice, sweep: dict, out_pdf: Path) -> None:
                         sp.set_linewidth(0.6)
                         sp.set_color("#334155")
 
-        plotting.savefig(fig, out_pdf)
+        plotting.savefig(fig, out_pdf, webp=webp, dpi=200, max_width=1650)
         plt.close(fig)
 
 
-def plot_fig7(sweep: dict, out_pdf: Path) -> None:
+def plot_fig7(sweep: dict, out_pdf: Path, *, webp: Path | None = None) -> None:
     """Plot 1-to-1 reproduction of 2101.03495 Fig. 7 (charge correlation length xi_CDW / xi_0)."""
     with plotting.style():
         fig, axes = plt.subplots(2, 1, figsize=(6.0, 4.7), sharex=True, gridspec_kw={"hspace": 0.10})
@@ -1273,11 +1273,11 @@ def plot_fig7(sweep: dict, out_pdf: Path) -> None:
                     sp.set_linewidth(0.6)
                     sp.set_color("#334155")
 
-        plotting.savefig(fig, out_pdf)
+        plotting.savefig(fig, out_pdf, webp=webp, dpi=200, max_width=1650)
         plt.close(fig)
 
 
-def plot_fig8(sweep: dict, out_pdf: Path) -> None:
+def plot_fig8(sweep: dict, out_pdf: Path, *, webp: Path | None = None) -> None:
     """Plot 1-to-1 reproduction of 2101.03495 Fig. 8 (Fourier spectra of N(pi,pi) and S(pi,pi))."""
     with plotting.style():
         fig = plt.figure(figsize=(6.4, 4.6))
@@ -1352,7 +1352,7 @@ def plot_fig8(sweep: dict, out_pdf: Path) -> None:
         )
         ax_mid.text(0.68, 0.12, "phonon", color="#15803d", rotation=90, va="center", ha="center", fontsize=8.5, fontweight="bold", transform=ax_mid.transAxes)
 
-        plotting.savefig(fig, out_pdf)
+        plotting.savefig(fig, out_pdf, webp=webp, dpi=200, max_width=1650)
         plt.close(fig)
 
 
@@ -1452,26 +1452,21 @@ def main() -> None:
         if 5 in figs:
             ed_data = compute_fig5_ed_benchmark(force=args.force and not args.only_plot)
 
+        webp_for = (lambda fnum: ASSETS_DIR / f"repro_2101_fig{fnum}.webp") if args.render_webp else (lambda _fnum: None)
         if 2 in figs:
-            plot_fig2(eq_data, sweep_data, out_pdfs[2])
+            plot_fig2(eq_data, sweep_data, out_pdfs[2], webp=webp_for(2))
         if 3 in figs:
-            plot_fig3(lattice, sweep_data, out_pdfs[3])
+            plot_fig3(lattice, sweep_data, out_pdfs[3], webp=webp_for(3))
         if 4 in figs:
-            plot_fig4(freq_data, out_pdfs[4])
+            plot_fig4(freq_data, out_pdfs[4], webp=webp_for(4))
         if 5 in figs:
-            plot_fig5(ed_data, out_pdfs[5])
+            plot_fig5(ed_data, out_pdfs[5], webp=webp_for(5))
         if 6 in figs:
-            plot_fig6(lattice, sweep_data, out_pdfs[6])
+            plot_fig6(lattice, sweep_data, out_pdfs[6], webp=webp_for(6))
         if 7 in figs:
-            plot_fig7(sweep_data, out_pdfs[7])
+            plot_fig7(sweep_data, out_pdfs[7], webp=webp_for(7))
         if 8 in figs:
-            plot_fig8(sweep_data, out_pdfs[8])
-
-    if args.render_webp:
-        for fnum in sorted(figs):
-            dst = ASSETS_DIR / f"repro_2101_fig{fnum}.webp"
-            plotting.render_webp(out_pdfs[fnum], dst, dpi=200, max_width=1650)
-            print(f"[2101] Rendered {dst.name} ({dst.stat().st_size // 1024} KB)", flush=True)
+            plot_fig8(sweep_data, out_pdfs[8], webp=webp_for(8))
 
 
 if __name__ == "__main__":

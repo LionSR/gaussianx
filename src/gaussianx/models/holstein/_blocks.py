@@ -3,7 +3,6 @@
 import jax.numpy as jnp
 
 from ...gaussian import bosons
-from ...geometry.tangent import _eigh_fast as _eigh
 from ...geometry.tangent import symmetric_function as _function
 
 
@@ -29,4 +28,4 @@ def _variances(k, beta, omega, T):
     return nu * scale, nu / scale
 
 
-__all__ = ["_eigh", "_function", "_modes", "_occupation", "_symmetric", "_variances"]
+__all__ = ["_function", "_modes", "_occupation", "_symmetric", "_variances"]

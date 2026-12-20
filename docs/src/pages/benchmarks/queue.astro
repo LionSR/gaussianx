@@ -4,6 +4,7 @@ import Task from "../../components/Task.astro";
 import ContributionForm from "../../components/ContributionForm.astro";
 import { queueData, tasks } from "../../lib/site.ts";
 import { tags } from "../../lib/catalog.ts";
+import { repo } from "../../lib/files.ts";
 import { markup, slug } from "../../lib/markup.ts";
 const { title, intro, groups, questions, protocol } = queueData;
 const open = Object.keys(tasks).filter((id) => tasks[id].status === "open");
@@ -41,11 +42,16 @@ const headings = sections.flatMap((s) => [
 
 <Page title={title} headings={headings}>
   <Fragment set:html={markup(intro, "docs/benchmarks/queue.md")} />
-  <p>
+  <p class="bench-meta">
     <a href="../protocol/#what-to-report">Reporting guidelines</a> ·{" "}
-    <a href="../protocol/#propose-a-task">Propose a task</a> ·{" "}
-    <a href="../explore/">Filter comparisons</a> · <a href="../queue.json">Queue JSON</a>
+    <a href="../queue.json">Queue JSON</a>
   </p>
+  <noscript>
+    <p class="bench-meta">
+      Without JavaScript, submit a YAML file directly under{" "}
+      <a href={repo + "/tree/main/benchmarks/contributions"}>benchmarks/contributions</a>.
+    </p>
+  </noscript>
   <ContributionForm />
   <div class="queue-tools toolbar not-content" hidden>
     <fieldset>

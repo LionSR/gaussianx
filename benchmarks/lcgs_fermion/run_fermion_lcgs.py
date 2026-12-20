@@ -42,7 +42,6 @@ import math
 import time
 from itertools import combinations
 from pathlib import Path
-from collections.abc import Callable
 from typing import Any
 
 import jax
@@ -96,9 +95,6 @@ HUBBARD_4X4_PUBLISHED_ED_PER_SITE: dict[float, float] = {
     4.0: -0.85137,
     8.0: -0.52931,
 }
-
-# Displacement of the restarts that test a converged point for a saddle (see `_escape_saddles`).
-SADDLE_SCALE = 1.0e-3
 
 
 # ---------------------------------------------------------------------------
@@ -158,7 +154,7 @@ class RunSpec(Config):
     task: AnyTask
     max_steps: int = 240
     tol: float = 1.0e-8
-    n_displaced: int = 2  # displaced restarts of every point, converged or not; the lowest is kept
+    saddle_checks: int = 2  # endpoint curvature tests (`minimize_past_saddles`); leaves saddles along lowest curvature
     resources: Resources = Resources()
 
     @property
@@ -270,23 +266,6 @@ def hubbard_2x4_exact_ed(U: float) -> float:
 # ---------------------------------------------------------------------------
 
 
-def _escape_saddles(
-    polish: Callable[[Any], SolveResult], sol: SolveResult, seed: int, n: int
-) -> tuple[SolveResult, int]:
-    """Re-polish `n` displaced copies of the best point so far and keep the lowest.
-
-    Warm starts built from a converged smaller sum can stop on a saddle; a displacement of
-    `SADDLE_SCALE` leaves it. Returns the kept result and the steps of `sol` and the restarts.
-    """
-    best, steps = sol, int(sol.steps)
-    for key in jax.random.split(jax.random.PRNGKey(seed), n):
-        cand = polish(best.value.perturb(key, SADDLE_SCALE))
-        steps += int(cand.steps)
-        if float(cand.objective) < float(best.objective):
-            best = cand
-    return best, steps
-
-
 def _build_tv_hamiltonian(L: int, V: float):
     lat = ng.lattice.PeriodicLattice.chain(L)
     t_mat = lat.hopping_matrix(t=1.0)
@@ -312,7 +291,13 @@ def _run_tv_ground_state(
 
     varpro = jax.jit(
         lambda st: minimize_gaussian_sum(
-            H, st, strategy="varpro", tol=spec.tol, max_steps=spec.max_steps, lr=0.2
+            H,
+            st,
+            strategy="varpro",
+            tol=spec.tol,
+            max_steps=spec.max_steps,
+            lr=0.2,
+            saddle_checks=spec.saddle_checks,
         )
     )
 
@@ -348,8 +333,7 @@ def _run_tv_ground_state(
                 )
             )(prev_state)
             sol, steps = varpro(fed.value), int(fed.steps)
-        sol, polish_steps = _escape_saddles(varpro, sol, t.seed + 100 * M, spec.n_displaced)
-        state_opt, E_opt, steps = sol.value, float(sol.objective), steps + polish_steps
+        state_opt, E_opt, steps = sol.value, float(sol.objective), steps + int(sol.steps)
 
         var_tot = float(jax.jit(lambda s: contraction.energy_variance(H, s))(state_opt))
         var_tot = max(var_tot, 0.0)
@@ -390,15 +374,24 @@ def _run_tv_ground_state(
 _THERMAL_OPT_CACHE: dict[tuple, Any] = {}
 
 
-def _get_thermal_opt_fn(L: int, V: float, M: int, objective: str, tol: float, max_steps: int):
-    key = (int(L), float(V), int(M), str(objective), float(tol), int(max_steps))
+def _get_thermal_opt_fn(
+    L: int, V: float, M: int, objective: str, tol: float, max_steps: int, saddle_checks: int
+):
+    key = (int(L), float(V), int(M), str(objective), float(tol), int(max_steps), int(saddle_checks))
     if key not in _THERMAL_OPT_CACHE:
         H, _ = _build_tv_hamiltonian(L, V)
 
         @jax.jit
         def _opt(init_mix: GaussianMixture, T_arr: jax.Array) -> SolveResult:
             return minimize_gaussian_mixture(
-                H, init_mix, T_arr, objective=objective, tol=tol, max_steps=max_steps, lr=0.25
+                H,
+                init_mix,
+                T_arr,
+                objective=objective,
+                tol=tol,
+                max_steps=max_steps,
+                lr=0.25,
+                saddle_checks=saddle_checks,
             )
 
         _THERMAL_OPT_CACHE[key] = _opt
@@ -445,7 +438,7 @@ def _run_tv_thermal(
             branches=GaussianMixture.from_weights(np.ones(M) / M, seed_kets[:M]).branches,
         )
 
-        opt_fn = _get_thermal_opt_fn(L, V, M, obj, spec.tol, spec.max_steps)
+        opt_fn = _get_thermal_opt_fn(L, V, M, obj, spec.tol, spec.max_steps, spec.saddle_checks)
         T_arr = jnp.asarray(T, dtype=jnp.float64)
         sol_best = opt_fn(cand_fresh, T_arr)
 
@@ -467,9 +460,7 @@ def _run_tv_thermal(
                 sol_warm = opt_fn(cand_warm, T_arr)
                 if float(sol_warm.objective) < float(sol_best.objective):
                     sol_best = sol_warm
-        sol_best, steps = _escape_saddles(
-            lambda mix: opt_fn(mix, T_arr), sol_best, t.seed + 100 * M, spec.n_displaced
-        )
+        steps = int(sol_best.steps)
 
         mix_opt = sol_best.value
         E_val = float(mix_opt.expect(H))
@@ -652,10 +643,17 @@ def _run_hubbard_2d(
 
             varpro = jax.jit(
                 lambda st: minimize_gaussian_sum(
-                    H, st, strategy="varpro", tol=spec.tol, max_steps=spec.max_steps, lr=0.2
+                    H,
+                    st,
+                    strategy="varpro",
+                    tol=spec.tol,
+                    max_steps=spec.max_steps,
+                    lr=0.2,
+                    saddle_checks=spec.saddle_checks,
                 )
             )
-            sol, steps = _escape_saddles(varpro, varpro(init), restart_seed, spec.n_displaced)
+            sol = varpro(init)
+            steps = int(sol.steps)
             state_opt = sol.value
             E_opt = float(sol.objective)
             var_tot = max(
@@ -676,13 +674,15 @@ def _run_hubbard_2d(
                     tol=spec.tol if M == 1 else max(spec.tol, 1.0e-6),
                     max_steps=spec.max_steps,
                     lr=0.2,
+                    saddle_checks=spec.saddle_checks,
                 )
             )
             if M == 1:
                 init_p = GaussianSum.from_branches(
                     jnp.array([1.0], dtype=jnp.float64), [uhf_branch]
                 )
-                sol, steps = _escape_saddles(vap, vap(init_p), restart_seed, spec.n_displaced)
+                sol = vap(init_p)
+                steps = int(sol.steps)
                 proj_opt = project_translation(sol.value.branch(0), lat, k_index=0)
                 E_opt = float(sol.objective)
                 var_tot = max(
@@ -709,7 +709,8 @@ def _run_hubbard_2d(
                 init_p = GaussianSum.from_branches(
                     jnp.ones((M,), dtype=jnp.float64), existing + extra
                 )
-                sol, steps = _escape_saddles(vap, vap(init_p), restart_seed, spec.n_displaced)
+                sol = vap(init_p)
+                steps = int(sol.steps)
                 state_opt = GaussianSum(coeffs=jnp.real(sol.value.coeffs), branches=sol.value.branches)
                 E_opt = float(sol.objective)
                 var_tot = max(

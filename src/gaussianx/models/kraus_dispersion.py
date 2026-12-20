@@ -86,11 +86,17 @@ def _perm_sign(perm: tuple[int, ...]) -> float:
 @lru_cache(maxsize=1)
 def _four_mode_majorana_tensors() -> tuple[np.ndarray, dict[str, np.ndarray], list[tuple[int, int]]]:
     """Build exact 4-mode (k_up, -k_up, k_dn, -k_dn) Majorana interaction tensor & channel matrices."""
-    c_ops_f, cd_ops_f = fock.FermionFock(4).fermion_ops()
+    space = fock.FermionFock(4)
+    c_ops_f, cd_ops_f = space.fermion_ops()
+    a1_ops_f, a2_ops_f = space.majorana_ops()
+    n_ops_f = space.number_ops(dtype=jnp.complex128)
     a = [np.asarray(op, dtype=np.complex128) for op in c_ops_f]
     ad = [np.asarray(op, dtype=np.complex128) for op in cd_ops_f]
-    maj = [ad[j] + a[j] for j in range(4)] + [-1j * (ad[j] - a[j]) for j in range(4)]
-    n_op = [ad[j] @ a[j] for j in range(4)]
+    # Kraus & Osborne use c_{j+4} = -i(a_j^dag - a_j) = -a_{2,j} relative to NOTATION.md.
+    maj = [np.asarray(op, dtype=np.complex128) for op in a1_ops_f] + [
+        -np.asarray(op, dtype=np.complex128) for op in a2_ops_f
+    ]
+    n_op = [np.asarray(op, dtype=np.complex128) for op in n_ops_f]
 
     # On-site Hubbard interaction projected onto the {k, -k} 4-mode block (factor u/N applied per call).
     H_int = (

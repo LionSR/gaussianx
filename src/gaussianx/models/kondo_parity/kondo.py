@@ -1,6 +1,5 @@
 """Single-impurity, two-impurity, two-lead, and superconducting parity-Kondo models."""
 
-import math
 from dataclasses import dataclass, field
 
 import jax
@@ -12,14 +11,7 @@ from ... import lattice
 from ...gaussian import fermion_twist, fermions
 from ...transformations.parity import SpinParityDecoupling, TwoSpinParityDecoupling
 from ...vqs import FermionGaussian
-from ...vqs._base import _gradient, fermion_field
-from ._common import (
-    LeadProfiles,
-    SpinCorrelations,
-    _bath_spin_squared,
-    _eval_g4_l4_block,
-    _eval_g4_l4_gen,
-)
+from ._common import LeadProfiles, SpinCorrelations, _bath_spin_squared
 
 
 
@@ -602,27 +594,17 @@ def sc_kondo_square_2d(
 ) -> ParityKondoHamiltonian:
     r"""2D $L_x \times L_y$ attractive Fermi–Hubbard SC bath with Kondo impurity at center $(\lfloor L_x/2 \rfloor, \lfloor L_y/2 \rfloor)$ (`2501.05562` Eq. 13).
 
-    Uses row-major site indexing `idx(ix, iy) = ix * Ly + iy`, built via `gaussianx.lattice`
-    (`open_chain_hopping` Kronecker sum for OBC or `PeriodicLattice.hypercube` for PBC).
+    Uses row-major site indexing `idx(ix, iy) = ix * Ly + iy`, built via
+    `gaussianx.lattice.rectangular_hopping`.
     At half-filling, particle–hole symmetry fixes $\mu = -U / 2$ ($h_{jj} = +U / 2$), or
     $\mu = 0$ when `bcs_only=True`.
     """
     if Lx < 1 or Ly < 1:
         raise ValueError(f"Require Lx >= 1 and Ly >= 1, got ({Lx}, {Ly}).")
     N = Lx * Ly
-    if periodic:
-        if N == 1:
-            h_hop = jnp.zeros((1, 1), dtype=jnp.float64)
-        else:
-            h_hop = lattice.PeriodicLattice.hypercube((Lx, Ly)).hopping_matrix(
-                t=t_h, dtype=jnp.float64
-            )
-    else:
-        hx = lattice.open_chain_hopping(Lx, t=t_h, dtype=jnp.float64)
-        hy = lattice.open_chain_hopping(Ly, t=t_h, dtype=jnp.float64)
-        h_hop = jnp.kron(hx, jnp.eye(Ly, dtype=jnp.float64)) + jnp.kron(
-            jnp.eye(Lx, dtype=jnp.float64), hy
-        )
+    h_hop = lattice.rectangular_hopping(
+        (Lx, Ly), t=t_h, pbc=periodic, double_bonds=True, dtype=jnp.float64
+    )
 
     mu_val = (0.0 if bcs_only else -0.5 * U) if mu is None else mu
     h = h_hop - mu_val * jnp.eye(N, dtype=jnp.float64)

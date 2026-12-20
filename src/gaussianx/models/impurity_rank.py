@@ -224,6 +224,24 @@ def newman_sqrt_eval(x: Array, degree: int) -> Array:
 # ---------------------------------------------------------------------------
 
 
+def _critical_majorana_chain_blocks(
+    n_modes: int, *, diag_shift: float = 0.0
+) -> tuple[np.ndarray, np.ndarray]:
+    r"""Build periodic Majorana-chain Dirac blocks `(h_hop, Delta)` of $H_0 = i\sum_{j=1}^{2n} c_j c_{j+1}$."""
+    n = int(n_modes)
+    if n < 2:
+        raise ValueError(f"n_modes must be >= 2, got {n_modes}.")
+    h_hop = (2.0 + float(diag_shift)) * np.eye(n, dtype=np.float64)
+    Delta = np.zeros((n, n), dtype=np.float64)
+    for r in range(n):
+        rn = (r + 1) % n
+        h_hop[r, rn] -= 1.0
+        h_hop[rn, r] -= 1.0
+        Delta[r, rn] -= 1.0
+        Delta[rn, r] += 1.0
+    return h_hop, Delta
+
+
 def critical_majorana_impurity_hamiltonian(
     n_modes: int,
     U: float,
@@ -248,16 +266,7 @@ def critical_majorana_impurity_hamiltonian(
     `GaussianSum[HFBKet]`, `minimize_gaussian_sum`, and `gaussianx.fock`.
     """
     n = int(n_modes)
-    if n < 2:
-        raise ValueError(f"n_modes must be >= 2, got {n_modes}.")
-    h_hop = 2.0 * np.eye(n, dtype=np.float64)
-    Delta = np.zeros((n, n), dtype=np.float64)
-    for r in range(n):
-        rn = (r + 1) % n
-        h_hop[r, rn] -= 1.0
-        h_hop[rn, r] -= 1.0
-        Delta[r, rn] -= 1.0
-        Delta[rn, r] += 1.0
+    h_hop, Delta = _critical_majorana_chain_blocks(n)
 
     V_int = np.zeros((n, n), dtype=np.float64)
     V_int[0, 1] = float(U)
@@ -276,14 +285,7 @@ def critical_majorana_free_hfb_ket(n_modes: int, *, dtype=jnp.float64) -> vqs.HF
     n = int(n_modes)
     # Infinitesimal +1e-12 chemical potential breaks the k=0 Majorana zero-mode degeneracy
     # deterministically into the unique even-parity (P = +1) ground state.
-    h_hop = (2.0 + 1.0e-12) * np.eye(n, dtype=np.float64)
-    Delta = np.zeros((n, n), dtype=np.float64)
-    for r in range(n):
-        rn = (r + 1) % n
-        h_hop[r, rn] -= 1.0
-        h_hop[rn, r] -= 1.0
-        Delta[r, rn] -= 1.0
-        Delta[rn, r] += 1.0
+    h_hop, Delta = _critical_majorana_chain_blocks(n, diag_shift=1.0e-12)
 
     H_bdg = np.block([[h_hop, Delta], [-Delta.conj(), -h_hop.T]])
     H_bdg = 0.5 * (H_bdg + H_bdg.conj().T)

@@ -58,7 +58,7 @@ const headings = [
     {page.scope_note && (
       <p>
         {page.papers.length === 1 && (
-          <Tags codes={visible(page.papers[0].tags, "papers")} link={false} />
+          <Tags codes={visible(page.papers[0].tags, "papers")} />
         )}{" "}
         <Fragment set:html={inline(page.scope_note)} />
       </p>
@@ -66,7 +66,7 @@ const headings = [
     {(page.papers.length > 1 || !page.scope_note) &&
       page.papers.map((paper) => (
         <p>
-          <Tags codes={visible(paper.tags, "papers")} link={false} />{" "}
+          <Tags codes={visible(paper.tags, "papers")} />{" "}
           <a href={"https://arxiv.org/abs/" + paper.arxiv}>{paper.authors}</a> · {paper.comparison}
         </p>
       ))}
@@ -115,8 +115,6 @@ const headings = [
   <p class="bench-meta">
     <a href={url("benchmarks/protocol/#classifying-a-reproduction")}>Classification criteria</a> ·{" "}
     <a href={repo + "/blob/main/docs/benchmarks/" + page.slug + ".yml"}>Benchmark record</a>
-    {" · "}
-    <a href={url("benchmarks/explore/?system=" + page.illustration)}>Explore this system</a>
     {audit && (
       <>
         {" · "}

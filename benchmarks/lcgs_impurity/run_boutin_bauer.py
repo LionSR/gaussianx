@@ -59,7 +59,7 @@ from gaussianx.experiment import (
 )
 from gaussianx.minimizers import minimize_gaussian_sum
 from gaussianx.models import lcgs_impurity
-from gaussianx.observable.entanglement import gaussian_sum_renyi2_entropy
+from gaussianx.observable.entanglement import gaussian_sum_renyi2_profile
 from gaussianx.operator import (
     Hubbard,
     contraction,
@@ -453,8 +453,8 @@ def _run_siam_task(
         if task.compute_entropy:
             # Subsystem A(l) = {0, 1, ..., l} (impurity + l bath sites, l = 0..L-2)
             l_vals = np.arange(0, L - 1, dtype=np.int32)
-            s2_imp = np.array(
-                [float(gaussian_sum_renyi2_entropy(state_opt, list(range(int(lv) + 1)))) for lv in l_vals],
+            s2_imp = np.asarray(
+                jax.jit(gaussian_sum_renyi2_profile)(state_opt, jnp.asarray(l_vals + 1)),
                 dtype=np.float64,
             )
             # Free bath open chain of L sites at half filling (l = 0..L-2 sites)
@@ -463,9 +463,8 @@ def _run_siam_task(
                 t_free[r - 1, r] = t_free[r, r - 1] = -task.t
             U_free = np.linalg.eigh(t_free)[1][:, :K]
             free_state = SpinSlater(jnp.asarray(U_free), jnp.asarray(U_free))
-            s2_free = np.array(
-                [0.0]
-                + [float(gaussian_sum_renyi2_entropy(free_state, list(range(int(lv))))) for lv in l_vals[1:]],
+            s2_free = np.asarray(
+                jax.jit(gaussian_sum_renyi2_profile)(free_state, jnp.asarray(l_vals)),
                 dtype=np.float64,
             )
             s_imp_u = _uniform_filter(s2_imp[1:]) - _uniform_filter(s2_free[1:])

@@ -17,15 +17,16 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 
 from ..operator.bose_hubbard import BoseHubbard, BosePolaronRecoil
 from ..operator.coupled import DensityPhonon
 from ..operator.hubbard import Hubbard
-from ..operator.quadratic import Harmonic, QuadraticFermion
+from ..operator.quadratic import Harmonic
 from ..operator.spin import SpinHamiltonian
-from ..operator.terms import OperatorSum, OperatorWord
+from ..operator.terms import OperatorSum, OperatorWord, to_operator_sum
 from ..vqs.exact_sector import ExactKet, SpinSectorSpace
 from ..vqs.matter_backend import EffectiveHubbardHamiltonian
 from .sites import (
@@ -1489,55 +1490,7 @@ def build_mpo(
 
     builder = _FSMBuilder(sites_mps)
 
-    if isinstance(op, Hubbard):
-        if not all(isinstance(s, SpinfulFermionSite) for s in sites_mps):
-            raise TypeError("Hubbard requires SpinfulFermionSite sites.")
-        _add_fermion_hopping_matrix(builder, op.hopping, physical_sites, inv_order)
-        u_vec = np.broadcast_to(np.asarray(op.U, dtype=np.float64), (N,))
-        for p in range(N):
-            mp = inv_order[p]
-            builder.add_local(mp, u_vec[p], builder.sites[mp].op("n_dbl"))
-
-    elif isinstance(op, QuadraticFermion):
-        builder.add_constant(op.constant)
-        _add_fermion_nambu(builder, op.H_f, physical_sites, inv_order)
-
-    elif isinstance(op, BoseHubbard):
-        b_pos = [inv_order[i] for i, s in enumerate(physical_sites) if isinstance(s, BosonSite)]
-        if len(b_pos) != N:
-            raise TypeError("BoseHubbard requires all sites to be BosonSite.")
-        _add_boson_hopping(builder, op.t, b_pos)
-        u_vec = np.broadcast_to(np.asarray(op.U, dtype=np.float64), (N,))
-        for idx, mp in enumerate(b_pos):
-            builder.add_local(mp, 0.5 * u_vec[idx], builder.sites[mp].op("n_pair"))
-
-    elif isinstance(op, Harmonic):
-        b_pos = [inv_order[i] for i, s in enumerate(physical_sites) if isinstance(s, BosonSite)]
-        if len(b_pos) != N:
-            raise TypeError("Harmonic requires all sites to be BosonSite.")
-        builder.add_constant(op.constant)
-        _add_boson_quadrature(builder, op.h_b, b_pos)
-        lin = np.asarray(op.linear)
-        if _is_nonzero(lin, tol=1e-14):
-            f = np.broadcast_to(lin, (2 * N,))
-            for a, pa in enumerate(b_pos):
-                builder.add_local(pa, f[a], builder.sites[pa].op("x"))
-                builder.add_local(pa, f[N + a], builder.sites[pa].op("p"))
-
-    elif isinstance(op, BosePolaronRecoil):
-        b_pos = [inv_order[i] for i, s in enumerate(physical_sites) if isinstance(s, BosonSite)]
-        if len(b_pos) != N:
-            raise TypeError("BosePolaronRecoil requires all sites to be BosonSite.")
-        H1 = np.diag(np.asarray(op.omega)) + np.asarray(op.V)
-        _add_boson_hopping(builder, H1, b_pos)
-        W_np = np.asarray(op.W)
-        W_sym = 0.5 * (W_np + W_np.T)
-        n_ops = [np.asarray(builder.sites[pa].op("n")) for pa in b_pos]
-        builder.add_symmetric_bilinear(W_sym, b_pos, n_ops, include_diag=True)
-        for a, pa in enumerate(b_pos):
-            builder.add_local(pa, -0.5 * W_sym[a, a], n_ops[a])
-
-    elif isinstance(op, SpinHamiltonian):
+    if isinstance(op, SpinHamiltonian):
         if not all(isinstance(s, SpinSite) for s in sites_mps):
             raise TypeError("SpinHamiltonian requires all sites to be SpinSite.")
         J_arr = np.asarray(op.J)
@@ -1583,35 +1536,29 @@ def build_mpo(
                                 left_tag=f"spin_{b_idx}",
                             )
 
-    elif isinstance(op, DensityPhonon):
-        b_pos = [inv_order[i] for i, s in enumerate(physical_sites) if s.kind == "boson"]
-        f_phys = [i for i, s in enumerate(physical_sites) if s.fermionic]
-        if not b_pos or not f_phys:
-            raise TypeError("DensityPhonon requires both fermionic and bosonic LocalSite entries.")
-        builder.add_constant(op.constant)
-        _add_fermion_hopping_matrix(builder, op.hopping, physical_sites, inv_order)
-        N_b = len(b_pos)
-        Kx, Kp = np.asarray(op.K_x), np.asarray(op.K_p)
-        z_b = np.zeros((N_b, N_b), dtype=np.result_type(Kx, Kp))
-        h_b = np.block([[Kx, z_b], [z_b, Kp]])
-        _add_boson_quadrature(builder, h_b, b_pos)
-        _add_bose_fermi_density(builder, op.B_x, physical_sites, inv_order)
-        if op.V is not None:
-            V_word = OperatorWord(
-                kind="fermion_density_density", sector="fermion", coeff=jnp.asarray(op.V)
-            )
-            _add_operator_word(builder, V_word, physical_sites, inv_order)
-
-    elif isinstance(op, OperatorSum):
-        builder.add_constant(op.constant)
-        for term in op.terms:
-            _add_operator_word(builder, term, physical_sites, inv_order)
-
-    elif isinstance(op, OperatorWord):
-        _add_operator_word(builder, op, physical_sites, inv_order)
-
     else:
-        raise TypeError(f"Unsupported operator type {type(op).__name__} in build_mpo.")
+        if isinstance(op, Hubbard):
+            if not all(isinstance(s, SpinfulFermionSite) for s in sites_mps):
+                raise TypeError("Hubbard requires SpinfulFermionSite sites.")
+        elif isinstance(op, (BoseHubbard, Harmonic, BosePolaronRecoil)):
+            if not all(isinstance(s, BosonSite) for s in sites_mps):
+                raise TypeError(f"{type(op).__name__} requires all sites to be BosonSite.")
+        elif isinstance(op, DensityPhonon):
+            has_b = any(s.kind == "boson" for s in physical_sites)
+            has_f = any(s.fermionic for s in physical_sites)
+            if not has_b or not has_f:
+                raise TypeError(
+                    "DensityPhonon requires both fermionic and bosonic LocalSite entries."
+                )
+
+        if not (isinstance(op, (OperatorSum, OperatorWord)) or hasattr(op, "to_operator_sum")):
+            raise TypeError(f"Unsupported operator type {type(op).__name__} in build_mpo.")
+
+        with jax.enable_x64():
+            op_sum = to_operator_sum(op)
+        builder.add_constant(op_sum.constant)
+        for term in op_sum.terms:
+            _add_operator_word(builder, term, physical_sites, inv_order)
 
     if penalty_terms:
         for pt in penalty_terms:

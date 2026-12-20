@@ -12,7 +12,6 @@ Pass `--plot-only` to re-render all four PDFs instantly from the cached file.
 
 from __future__ import annotations
 
-import csv
 from pathlib import Path
 import sys
 import time
@@ -25,7 +24,7 @@ from matplotlib.gridspec import GridSpec
 import numpy as np
 
 from gaussianx import plotting
-from gaussianx.experiment import read_arrays, write_arrays
+from gaussianx.experiment import read_arrays, write_arrays, write_rows
 from gaussianx.models import bose_polaron as bp
 
 OUT = Path(__file__).resolve().parent
@@ -203,23 +202,21 @@ def compute_all() -> dict[str, np.ndarray]:
             idx = int(np.argmin(np.abs(mass_grid - target_m)))
             print(f"  M/m = {mass_grid[idx]:.4f}: (a_B/L_U)_crit = {ab_crit_boundary[idx]:.4f}")
 
-    with open(OUT / "fig4_beyond_bogoliubov.csv", "w", newline="") as fh:
-        writer = csv.DictWriter(
-            fh,
-            fieldnames=[
-                "panel",
-                "M_over_m",
-                "aB_over_LU",
-                "a_eff",
-                "inv_a_eff",
-                "phi_norm",
-                "E_scaled",
-                "E_aux",
-                "aux_flag",
-            ],
-        )
-        writer.writeheader()
-        writer.writerows(rows)
+    write_rows(
+        OUT / "fig4_beyond_bogoliubov.csv",
+        rows,
+        [
+            "panel",
+            "M_over_m",
+            "aB_over_LU",
+            "a_eff",
+            "inv_a_eff",
+            "phi_norm",
+            "E_scaled",
+            "E_aux",
+            "aux_flag",
+        ],
+    )
 
     data = {
         "x_9": x_9,

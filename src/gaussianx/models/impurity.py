@@ -19,7 +19,6 @@ from ..gaussian import bosons
 from ..operator.coupled import (
     _spin_boson_energy_terms as _energy_terms,
     _spin_boson_fields as fields,
-    _spin_boson_free as _free,
 )
 
 State = tuple[Array, Array]
@@ -131,7 +130,7 @@ def _tunnel(state, Delta, dt):
     # Exact parity subflow. M=Γ+ddᵀ and s=dᵀΓ⁻¹d are constant,
     # d' = D M σ d and (M σ)² d = −(1+s)d.
     d, Gamma_b = state
-    u = bosons._apply_sigma(d, axis=-1)
+    u = bosons.apply_sigma(d, axis=-1)
     v = Gamma_b @ u
     s = u @ v
     freq = jnp.sqrt(1 + s)
@@ -153,8 +152,7 @@ def rotating_step(
     def shift(time):
         return jnp.concatenate((g / k * jnp.cos(time * k), g / k * jnp.sin(time * k)))
 
-    a = dt / (2 - 2 ** (1 / 3))
-    b = dt - 2 * a
+    a, b, _ = dynamics.yoshida4_weights(dt)
     state = _tunnel(state, Delta, a / 2)
     center = shift(t)
     for time, h in ((t + a, (a + b) / 2), (t + a + b, (a + b) / 2), (t + dt, a / 2)):

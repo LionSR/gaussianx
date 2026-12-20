@@ -6,8 +6,15 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from ..gaussian import bosons
 from ..lattice import PeriodicLattice
 from ..vqs import BosonKet
+from .terms import (
+    OperatorSum,
+    OperatorWord,
+    boson_density_density_word,
+    boson_quadratic_word,
+)
 
 
 def hopping_to_h0(t_mat: Array) -> Array:
@@ -115,6 +122,17 @@ class BoseHubbard:
         h_b = h_b.at[N + idx, idx].add(U_arr * pi_i)
         return h_Delta, h_b
 
+    def to_operator_sum(self) -> OperatorSum:
+        r"""Convert this Bose–Hubbard Hamiltonian into a Layer-2 `OperatorSum`."""
+        return OperatorSum(
+            (
+                boson_quadratic_word(self.t, kind="boson_hopping", sector="boson"),
+                OperatorWord(kind="boson_quartic_diag", sector="boson", coeff=jnp.asarray(self.U)),
+            ),
+            constant=0.0,
+            sector="boson",
+        )
+
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
@@ -147,19 +165,20 @@ class BosePolaronRecoil:
         Delta_R = state.Delta_R
         Gamma_b = getattr(state, "Gamma_b", jnp.eye(2 * M, dtype=Delta_R.dtype))
         H1 = jnp.diag(self.omega) + self.V
-        h1 = hopping_to_h0(H1)
-        E1 = 0.25 * (Delta_R @ h1 @ Delta_R + jnp.sum(h1 * Gamma_b)) - 0.5 * jnp.trace(H1).real
-
-        dx, dp = Delta_R[:M], Delta_R[M:]
-        alpha = 0.5 * (dx + 1j * dp)
-        Gxx, Gpp = Gamma_b[:M, :M], Gamma_b[M:, M:]
-        Gxp, Gpx = Gamma_b[:M, M:], Gamma_b[M:, :M]
-        rho = 0.25 * (Gxx + Gpp + 1j * (Gxp - Gpx)) - 0.5 * jnp.eye(M, dtype=Gamma_b.dtype) + jnp.outer(jnp.conj(alpha), alpha)
-        kap = 0.25 * (Gxx - Gpp + 1j * (Gxp + Gpx)) + jnp.outer(alpha, alpha)
-        n_vec = jnp.real(jnp.diagonal(rho))
-        a2 = alpha.real**2 + alpha.imag**2
-        abs2_rho = rho.real**2 + rho.imag**2
-        abs2_kap = kap.real**2 + kap.imag**2
-        q_kq = jnp.outer(n_vec, n_vec) + abs2_rho + abs2_kap - 2.0 * jnp.outer(a2, a2)
+        _, rho, _ = bosons.normal_moments(Delta_R, Gamma_b)
+        q_kq = bosons.quartic_normal_matrix(Delta_R, Gamma_b)
+        E1 = jnp.sum(H1 * rho)
         E2 = 0.5 * jnp.sum(self.W * q_kq)
         return jnp.real(E1 + E2)
+
+    def to_operator_sum(self) -> OperatorSum:
+        r"""Convert this bosonic impurity-frame recoil Hamiltonian into a Layer-2 `OperatorSum`."""
+        H1 = jnp.diag(jnp.asarray(self.omega)) + jnp.asarray(self.V)
+        return OperatorSum(
+            (
+                boson_quadratic_word(H1, kind="boson_hopping", sector="boson"),
+                boson_density_density_word(self.W, normal_ordered=True, sector="boson"),
+            ),
+            constant=0.0,
+            sector="boson",
+        )

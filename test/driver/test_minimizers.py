@@ -318,3 +318,21 @@ def test_lbfgs_screened_finds_the_lowest_basin_and_batches():
     assert batch.converged.all()
     assert_allclose(batch.value[1], -batch.value[0], atol=1e-8)
     assert_allclose(batch.objective[1], batch.objective[0], atol=1e-12)
+
+
+def test_varpro_saddle_checks_escapes_duplicate_branch_saddle():
+    """Two identical determinants form a rank-2 VarPro saddle; `saddle_checks` splits them to a strictly lower minimum."""
+    with jax.enable_x64():
+        lat = ng.lattice.PeriodicLattice.chain(6)
+        hopping = lat.hopping_matrix(t=1.0)
+        H = operator.fermion_quadratic_word(hopping) + operator.fermion_density_density_word(2.5 * lat.adjacency_matrix())
+        stagger = jnp.array([(-1.0) ** i for i in range(6)])
+        sea = vqs.SlaterKet.fermi_sea(hopping + 0.3 * jnp.diag(stagger), n_occ=3)
+        dup = vqs.GaussianSum.from_branches(jnp.array([1.0, 1.0]), [sea, sea])
+
+        stuck = minimizers.minimize(H, dup, solver="varpro", tol=1e-8, max_steps=200, lr=0.2)
+        escaped = minimizers.minimize(H, dup, solver="varpro", tol=1e-8, max_steps=200, lr=0.2, saddle_checks=2)
+        assert bool(stuck.converged) and bool(escaped.converged)
+        assert int(escaped.aux["saddles"]) >= 1
+        assert float(escaped.objective) < float(stuck.objective) - 0.3
+        assert int(escaped.value.effective_rank()) == 2

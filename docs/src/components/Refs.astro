@@ -1,5 +1,5 @@
 ---
-import { baseRef, label, refId, type Page } from "../lib/catalog.ts";
+import { baseRef, label, type Page } from "../lib/catalog.ts";
 interface Props {
   page: Page;
   refs?: string[];
@@ -14,7 +14,7 @@ const { page, refs } = Astro.props;
       return (
         <>
           {i > 0 && " · "}
-          <a href={local ? "#" + refId(local) : page.urls[baseRef(ref)]}>{label(ref)}</a>
+          {local ? <span>{label(ref)}</span> : <a href={page.urls[baseRef(ref)]}>{label(ref)}</a>}
         </>
       );
     })}

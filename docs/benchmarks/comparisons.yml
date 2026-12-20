@@ -1,15 +1,7 @@
 title: Reproducing the papers
 
 intro: |-
-  The [paper index](https://sirui-lu.com/gaussianx/benchmarks/#paper-coverage) lists each paper once with its comparison coverage. Figure and table numbers follow the cited arXiv version, even when a local plot combines several published panels or adds independent checks.
-
-  ## Reproduction criteria
-
-  The [reproduction protocol](https://sirui-lu.com/gaussianx/benchmarks/protocol/) specifies how to compare a result, test plausible alternatives, and record items that remain **Open**, with optional 1–5 scores for **severity** (impact on the claim) and **confidence** (strength of the evidence).
-
-  Verify the system size, basis, and sampling before comparing curves; a small residual indicates a nearly stationary state, not necessarily the global ground state.
-
-  [Browse findings](https://sirui-lu.com/gaussianx/benchmarks/#findings), see the [reproduction queue](https://sirui-lu.com/gaussianx/benchmarks/queue/), or run `python benchmarks/methods/check_reproduction.py` to execute the quick checks.
+  Figure and table numbers follow the cited arXiv version, even when a local plot combines several published panels or adds independent checks. Verify the system size, basis, and sampling before comparing curves; a small residual indicates a nearly stationary state, not necessarily the global ground state.
 
   ## Run a benchmark
 
