@@ -17,7 +17,7 @@ We verify this against full-chart minimization at N = 24 and N = 48.
 
 from __future__ import annotations
 
-import argparse
+from collections.abc import Sequence
 from functools import lru_cache, partial
 import time
 from pathlib import Path
@@ -31,7 +31,7 @@ from scipy.optimize import minimize
 from gaussianx.gaussian import fermions
 from gaussianx.models import ions
 from gaussianx.observable.spectra import first_downward_zero
-from gaussianx.experiment import Config, Run, cache_or_run, read_rows, records, runs, sweep, write_rows
+from gaussianx.experiment import Config, Run, cache_or_run, read_rows, records, run_cli, runs, sweep, write_rows
 
 from . import ground, solve
 
@@ -134,18 +134,8 @@ S6_POINTS = tuple(
 )
 S6_RUNS = HERE / "runs" / "s6"
 S6_COLUMNS = (
-    "N",
-    "F_z",
-    "E_2N",
-    "contrast",
-    "W_z_s46",
-    "W_z_rms",
-    "W_z_l1",
-    "z_c",
-    "grad",
-    "iterations",
-    "converged",
-    "seconds",
+    "N", "F_z", "E_2N", "contrast", "W_z_s46", "W_z_rms",
+    "W_z_l1", "z_c", "grad", "iterations", "converged", "seconds",
 )
 
 
@@ -166,11 +156,14 @@ class S6Point(Config):
         return f"N{self.N}_F{self.F_z:g}"
 
 
+_S6_DEFAULT = S6Point(N=0, F_z=0.0)
+
+
 def s6_points(
     *,
-    maxiter: int = 20000,
-    gtol: float = 1e-5,
-    ftol: float = 1e-11,
+    maxiter: int = _S6_DEFAULT.maxiter,
+    gtol: float = _S6_DEFAULT.gtol,
+    ftol: float = _S6_DEFAULT.ftol,
 ) -> list[S6Point]:
     """Every point of the Fig. S6 scan as a typed Config."""
     return [
@@ -221,9 +214,9 @@ def solve_s6_point(config: S6Point, run: Run) -> dict:
 
 def run_s6_point(
     index: int,
-    maxiter: int = 20000,
-    gtol: float = 1e-5,
-    ftol: float = 1e-11,
+    maxiter: int = _S6_DEFAULT.maxiter,
+    gtol: float = _S6_DEFAULT.gtol,
+    ftol: float = _S6_DEFAULT.ftol,
     *,
     root: Path = S6_RUNS,
 ) -> Run:
@@ -291,10 +284,21 @@ class Fig2Start(Config):
         return f"nu{self.nu:g}_xi{self.xi:+.1f}_F{self.F_z:.3f}_{self.seed}{self.fraction:g}"
 
 
-def fig2_starts() -> list[Fig2Start]:
+_FIG2_DEFAULT = Fig2Start(nu=0.5, xi=0.0, F_z=1.0, seed="free", fraction=1.0)
+
+
+def fig2_starts(
+    *,
+    N: int = _FIG2_DEFAULT.N,
+    gtol: float = _FIG2_DEFAULT.gtol,
+    maxiter: int = _FIG2_DEFAULT.maxiter,
+) -> list[Fig2Start]:
     """Every start of the scan: filling, xi, F_z, then the seeds and fractions in the order they are drawn."""
     return [
-        Fig2Start(nu=nu, xi=xi, F_z=F_z, seed=seed, fraction=fraction)
+        Fig2Start(
+            nu=nu, xi=xi, F_z=F_z, seed=seed, fraction=fraction,
+            N=int(N), gtol=float(gtol), maxiter=int(maxiter),
+        )
         for nu in (0.5, 0.25)
         for xi in FIG2_XI
         for F_z in FIG2_FZ
@@ -337,18 +341,20 @@ def solve_fig2_start(config: Fig2Start, run: Run) -> dict:
     return row
 
 
-def fig2_records(root: Path = FIG2_RUNS) -> pd.DataFrame:
-    """One row per completed start under `root`; of several settings for one start, the tightest/largest."""
+def fig2_records(root: Path = FIG2_RUNS, *, N: int = FIG2_N) -> pd.DataFrame:
+    """One row per completed start of size `N` under `root`; of several settings, the tightest/largest."""
     completed = [r for r in runs(root) if r.complete]
     rows = pd.DataFrame(records(completed))
-    start = ["nu", "xi", "F_z", "seed", "fraction"]
+    start = ["N", "nu", "xi", "F_z", "seed", "fraction"]
+    empty_cols = [
+        "run", *start, "gtol", "maxiter", "energy", "gradient",
+        "iterations", "converged", "stop", "adjacency", "contrast", "cdw", "seconds",
+    ]
     if rows.empty:
-        return pd.DataFrame(
-            columns=[
-                "run", *start, "N", "gtol", "maxiter", "energy", "gradient",
-                "iterations", "converged", "stop", "adjacency", "contrast", "cdw", "seconds",
-            ]
-        )
+        return pd.DataFrame(columns=empty_cols)
+    rows = rows[rows["N"] == N]
+    if rows.empty:
+        return pd.DataFrame(columns=empty_cols)
     return (
         rows.sort_values(["gtol", "maxiter"], ascending=[False, True])
         .drop_duplicates(start, keep="last")
@@ -363,7 +369,7 @@ def _branch(adjacency: float, contrast: float) -> str:
     return "pCDW" if contrast > 0.3 else "uniform"
 
 
-def merge_fig2(root: Path = FIG2_RUNS, out_dir: Path = HERE) -> None:
+def merge_fig2(root: Path = FIG2_RUNS, out_dir: Path = HERE, *, N: int = FIG2_N) -> None:
     """Tables of the Fig. 2 scan from the stored runs.
 
     fig2_starts.csv: every start with its stop reason. fig2_points.csv: per grid point the number
@@ -372,7 +378,7 @@ def merge_fig2(root: Path = FIG2_RUNS, out_dir: Path = HERE) -> None:
     pair of complete grid points between which the label changes, with the interpolated crossing
     of the converged branch energies where both branches exist at both points.
     """
-    rows = fig2_records(root)
+    rows = fig2_records(root, N=N)
     rows["branch"] = [_branch(a, c) for a, c in zip(rows["adjacency"], rows["contrast"])]
     start_columns = ["nu", "xi", "F_z", "seed", "fraction", "N", "maxiter", "energy", "gradient", "iterations",
                      "converged", "stop", "branch", "adjacency", "contrast", "cdw", "seconds"]
@@ -390,7 +396,7 @@ def merge_fig2(root: Path = FIG2_RUNS, out_dir: Path = HERE) -> None:
         ps = converged[converged["branch"] == "PS"]["energy"].min()
         other = converged[converged["branch"] != "PS"]
         points.append({
-            "nu": nu, "xi": xi, "F_z": F_z, "N": FIG2_N, "starts": len(point),
+            "nu": nu, "xi": xi, "F_z": F_z, "N": N, "starts": len(point),
             "complete": len(point) == FIG2_STARTS, "branch": lowest["branch"], "energy": lowest["energy"],
             "gradient": lowest["gradient"], "iterations": lowest["iterations"], "stop": lowest["stop"],
             "seed": lowest["seed"], "fraction": lowest["fraction"],
@@ -403,7 +409,7 @@ def merge_fig2(root: Path = FIG2_RUNS, out_dir: Path = HERE) -> None:
     )
     points_df = pd.DataFrame(points, columns=point_columns)
     points = scan.merge(points_df, how="left", on=["nu", "xi", "F_z"])  # points without a start stay listed
-    points["N"] = points["N"].fillna(FIG2_N).astype(int)
+    points["N"] = points["N"].fillna(N).astype(int)
     points["starts"] = points["starts"].fillna(0).astype(int)
     points["complete"] = points["complete"].map(lambda v: bool(v) if pd.notna(v) else False)
     points["unconverged_starts"] = points["unconverged_starts"].fillna(0).astype(int)
@@ -427,7 +433,7 @@ def merge_fig2(root: Path = FIG2_RUNS, out_dir: Path = HERE) -> None:
                     sign = 1.0 if b["branch"] == "PS" else -1.0
                     crossing = first_downward_zero([a["F_z"], b["F_z"]], sign * gap)
             boundaries.append({
-                "N": FIG2_N, "nu": nu, "xi": xi, "from": a["branch"], "to": b["branch"],
+                "N": N, "nu": nu, "xi": xi, "from": a["branch"], "to": b["branch"],
                 "F_z_lo": a["F_z"], "F_z_hi": b["F_z"], "F_z_c": crossing,
                 "converged": a["stop"] == "converged" and b["stop"] == "converged",
             })
@@ -438,33 +444,49 @@ def merge_fig2(root: Path = FIG2_RUNS, out_dir: Path = HERE) -> None:
         print(f"wrote {out_dir / name}", flush=True)
 
 
+class ScanCLI(Config):
+    """Typed CLI options for Fig. S6 and Fig. 2 scans (parsed via ``experiment.run_cli``)."""
+
+    s6_point: int | None = None
+    s6_shard: tuple[int, int] | None = None
+    s6_maxiter: int = _S6_DEFAULT.maxiter
+    s6_gtol: float = _S6_DEFAULT.gtol
+    s6_ftol: float = _S6_DEFAULT.ftol
+    s6_merge: bool = False
+    fig2_shard: tuple[int, int] | None = None
+    fig2_N: int = _FIG2_DEFAULT.N
+    fig2_gtol: float = _FIG2_DEFAULT.gtol
+    fig2_maxiter: int = _FIG2_DEFAULT.maxiter
+    fig2_merge: bool = False
+
+
 @jax.enable_x64()
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--s6-point", type=int, metavar="INDEX", help=f"0..{len(S6_POINTS) - 1}")
-    parser.add_argument("--s6-shard", type=int, nargs=2, metavar=("INDEX", "COUNT"))
-    parser.add_argument("--s6-maxiter", type=int, default=20000)
-    parser.add_argument("--s6-gtol", type=float, default=1e-5)
-    parser.add_argument("--s6-ftol", type=float, default=1e-11)
-    parser.add_argument("--s6-merge", action="store_true")
-    parser.add_argument("--fig2-shard", type=int, nargs=2, metavar=("INDEX", "COUNT"))
-    parser.add_argument("--fig2-merge", action="store_true")
-    args = parser.parse_args()
-    if args.s6_point is not None:
-        run_s6_point(args.s6_point, maxiter=args.s6_maxiter, gtol=args.s6_gtol, ftol=args.s6_ftol)
-    if args.s6_shard:
+def run_scan(cfg: ScanCLI) -> None:
+    """Execute the requested Fig. S6 and/or Fig. 2 sweep and merge stages."""
+    if cfg.s6_point is not None:
+        run_s6_point(cfg.s6_point, maxiter=cfg.s6_maxiter, gtol=cfg.s6_gtol, ftol=cfg.s6_ftol)
+    if cfg.s6_shard is not None:
         sweep(
-            s6_points(maxiter=args.s6_maxiter, gtol=args.s6_gtol, ftol=args.s6_ftol),
+            s6_points(maxiter=cfg.s6_maxiter, gtol=cfg.s6_gtol, ftol=cfg.s6_ftol),
             solve_s6_point,
-            shard=tuple(args.s6_shard),
+            shard=cfg.s6_shard,
             root=S6_RUNS,
         )
-    if args.s6_merge:
+    if cfg.s6_merge:
         merge_s6()
-    if args.fig2_shard:
-        sweep(fig2_starts(), solve_fig2_start, shard=tuple(args.fig2_shard), root=FIG2_RUNS)
-    if args.fig2_merge:
-        merge_fig2()
+    if cfg.fig2_shard is not None:
+        sweep(
+            fig2_starts(N=cfg.fig2_N, gtol=cfg.fig2_gtol, maxiter=cfg.fig2_maxiter),
+            solve_fig2_start,
+            shard=cfg.fig2_shard,
+            root=FIG2_RUNS,
+        )
+    if cfg.fig2_merge:
+        merge_fig2(N=cfg.fig2_N)
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    run_cli(ScanCLI, run_scan, argv=argv, prog="compute_figS6_and_fig2.py")
 
 
 if __name__ == "__main__":
