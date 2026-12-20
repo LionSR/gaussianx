@@ -30,7 +30,6 @@ export const views = Object.fromEntries(
   ]),
 );
 export const overview = config<{
-  featured: string[];
   title: string;
   intro: string;
   coverage: string;

@@ -1,27 +1,10 @@
 ---
 import Page from "../components/Page.astro";
-import { overview } from "../lib/catalog.ts";
-import { pages } from "../lib/site.ts";
-import { guide, url } from "../lib/markup.ts";
+import { guide } from "../lib/markup.ts";
 import { read } from "../lib/files.ts";
 const { body, ...props } = guide(read("README.md"), "docs/README.md");
-const [lead, rest] = body.split("<!-- featured -->");
 ---
 
 <Page {...props}>
-  <Fragment set:html={lead} />
-  <ul>
-    {overview.featured.map((key) => {
-      const p = pages[key];
-      return (
-        <li>
-          <a href={url("benchmarks/" + p.slug + "/")}>
-            <strong>{p.label}</strong>
-          </a>
-          {p.subtitle ? ": " + p.subtitle : " (" + p.papers[0].authors + ")"}
-        </li>
-      );
-    })}
-  </ul>
-  <Fragment set:html={rest} />
+  <Fragment set:html={body} />
 </Page>

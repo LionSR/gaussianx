@@ -254,7 +254,8 @@ Physical systems:
     setup: One mode · resonant spins
     source: dicke_ising/data/fig2_dicke.nc
     plot:
-      columns: [g_grid, n_ref, sizes]
+      columns: [g_grid, n_ref]
+      select_rows: { column: sizes, values: [100, 10] }
       xlabel: Coupling g (cavity frequency units)
       ylabel: Mean photons per spin
       xticks: [0.2, 0.4, 0.6, 0.8]
@@ -279,6 +280,8 @@ Physical systems:
     source: cavity_qed/data/fig2.nc
     plot:
       columns: [k, tb_0.1, tb_2]
+      row: 0
+      scale_x: 1.2732395447351628
       xlabel: Crystal momentum (π/d)
       ylabel: Energy (cavity frequency units)
       xticks: [-1, -0.5, 0, 0.5, 1]
@@ -401,6 +404,8 @@ Physical systems:
     source: hubbard_fgs/2308_06700_fig1_two_body.csv
     plot:
       columns: [U, Eb_1D_L60, Eb_2D_L10]
+      scale_x: -1
+      sort_x: true
       xlabel: Attraction / hopping energy
       ylabel: Binding energy / hopping
       xticks: [0, 2, 4, 6, 8, 10]
@@ -429,6 +434,7 @@ Physical systems:
       where:
         u: -4
         mu: 1
+      scale_x: 0.3183098861837907
       xlabel: Momentum along the row (units of π)
       ylabel: Frequency (paper units)
       xticks: [0, 0.5, 1, 1.5, 2]
@@ -456,6 +462,7 @@ Physical systems:
       columns: [x, y]
       where:
         kind: freq_xxz
+      scale_x: 1.0e-12
       xlabel: Gas density (10¹² atoms per cm³)
       ylabel: Precession frequency (kHz)
       xticks: [0, 1, 2, 3]
@@ -534,6 +541,7 @@ Physical systems:
       columns: [eta, xi_over_xi0]
       where:
         j: 0.75
+      scale_y: 100
       xlabel: Light–matter coupling
       ylabel: Cloud length (% of uncoupled)
       xticks: [0, 0.7, 1.4, 2.1, 2.8]
@@ -765,6 +773,8 @@ Physical systems:
     source: lcgs_fermion/data_2611/minvar_figs1_2.nc
     plot:
       columns: [V4_init, V4_opt]
+      index_x: true
+      sort_series: true
       xlabel: Rank by variance within each set
       ylabel: Energy variance / hopping²
       xticks: [1, 32, 64, 96, 126]
@@ -788,6 +798,7 @@ Physical systems:
     source: lcgs_fermion/data_1408/fig3_kappa_6x6_8x8.nc
     plot:
       columns: [kappa_L6]
+      index_x: true
       xlabel: Number of projected determinants
       ylabel: Correlation energy recovered (%)
       xticks: [1, 2, 3, 4]
@@ -813,6 +824,7 @@ Physical systems:
     source: lcgs_boson/kerr_trajectories.csv
     plot:
       columns: [t, x_M1_coh, x_M6_coh]
+      scale_x: 0.07957747154594767
       xlabel: Fraction of a revival period
       ylabel: Position in vacuum widths
       xticks: [0, 0.25, 0.5, 0.75, 1]
@@ -939,6 +951,7 @@ Physical systems:
       columns: [U, S_A_max]
       where:
         delta: 1.5
+      log_x: true
       xlabel: Interaction strength (powers of ten)
       ylabel: First entropy maximum (nats)
       xticks: [-4, -3, -2, -1]
@@ -961,6 +974,7 @@ Physical systems:
     source: foundations/fig1_metaplectic_rotation.csv
     plot:
       columns: [theta_over_pi, re_ov_fermion]
+      scale_x: 0.5
       xlabel: Number of full rotations
       ylabel: Real overlap with the initial state
       xticks: [0, 0.5, 1, 1.5, 2]
@@ -983,6 +997,9 @@ Physical systems:
     source: gaussian_purification/data/results_2009_11884.nc
     plot:
       columns: [t6_ising_vals]
+      x_values: [10, 30, 50, 70, 90]
+      stride: 9
+      scale_y: 1000
       xlabel: Sites in the gap around the ring
       ylabel: Entanglement of purification (10⁻³ nats)
       xticks: [10, 30, 50, 70, 90]
@@ -1006,8 +1023,9 @@ Physical systems:
     setup: Published edge and bulk grids
     source: gfpeps/wahl_1405_boundary_hopping.csv
     plot:
-      columns: [y, hop_amp, bulk_axis]
+      columns: [y, bulk_axis, hop_amp]
       range: [null, 100]
+      normalize_y: true
       xlabel: Separation (sites)
       ylabel: Relative magnitude
       xticks: [1, 25, 50, 75, 100]
@@ -1033,6 +1051,8 @@ Physical systems:
     source: topological_wqed/data/fig2.nc
     plot:
       columns: [t, pop]
+      rows: [1, 4]
+      stride: 5
       xlabel: Time (inverse hopping)
       ylabel: Excited-state probability
       xticks: [0, 25, 50, 75, 100]
@@ -1118,6 +1138,7 @@ Questions:
       compare:
         task.M: 8
         task.objective: vn
+      scale_y: 1.4426950408889634
       xlabel: Temperature / hopping energy
       ylabel: Entropy (bits)
       xticks: [0, 0.5, 1, 1.5, 2]
@@ -1140,7 +1161,9 @@ Questions:
     question: Spin dynamics after a field quench
     answer: The spin reverses and returns to its initial orientation.
     setup: One spin · sudden quench
+    link: reference/gaussianx/vqs/
     plot:
+      formula: cosine
       xlabel: Time in precession periods
       ylabel: Vertical spin polarization
       xticks: [0, 0.5, 1, 1.5, 2]
@@ -1160,7 +1183,9 @@ Questions:
     question: Photon emission times
     answer: Short waits are more common than long ones.
     setup: One atom · no driving
+    link: reference/gaussianx/models/wigner_vmg/
     plot:
+      formula: decay
       xlabel: Time in lifetimes
       ylabel: Probability
       xticks: [0, 1, 2, 3, 4, 5]
@@ -1186,6 +1211,7 @@ Questions:
       where:
         dim: 1
         U: 0.1
+      scale_x: 0.3183098861837907
       xlabel: Momentum (units of π)
       ylabel: Energy / hopping
       xticks: [0, 0.25, 0.5, 0.75, 1]
@@ -1239,6 +1265,7 @@ Methods:
     answer: The packet narrows in position and spreads in momentum.
     setup: One mode · minimum uncertainty
     plot:
+      formula: squeezing
       xlabel: Position in vacuum widths
       ylabel: Probability density
       xticks: [-4, -2, 0, 2, 4]
@@ -1256,6 +1283,7 @@ Methods:
     answer: An electron shifts the oscillator when it occupies the site.
     setup: Half occupancy · one oscillator
     plot:
+      formula: bimodal
       xlabel: Position in vacuum widths
       ylabel: Probability density
       xticks: [-4, -2, 0, 2, 4, 6, 8]
@@ -1273,6 +1301,7 @@ Methods:
     answer: A coherent superposition leaves dark fringes in momentum.
     setup: Packets centered at ±2.5
     plot:
+      formula: interference
       xlabel: Momentum in vacuum widths
       ylabel: Probability density
       xticks: [-4, -2, 0, 2, 4]
@@ -1292,6 +1321,8 @@ Methods:
     source: lcgs_boson/data_2507/fig2_fig3_1mode.nc
     plot:
       columns: [err_NG6, err_NG12, err_NG24]
+      x_values: [6, 12, 24]
+      last: true
       xlabel: Gaussian terms in phase space
       ylabel: Relative parity error vs exact
       xticks: [6, 12, 18, 24]
