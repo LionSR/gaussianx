@@ -1,0 +1,103 @@
+---
+import { baseRef, rowId, tags, targets, visible, type Page } from "../lib/catalog.ts";
+import type { Block } from "../lib/schema.ts";
+import { tasks } from "../lib/site.ts";
+import { linkedWork } from "../lib/search.ts";
+import { markup, url } from "../lib/markup.ts";
+import Tags from "./Tags.astro";
+import FindingLink from "./FindingLink.astro";
+interface Props {
+  page: Page;
+  ledger: NonNullable<Block["ledger"]>;
+}
+const { page, ledger } = Astro.props;
+const columns = ledger.columns ?? { item: "Item", description: "Description", status: "Status" };
+const ids = ledger.rows.flatMap(targets).map((ref) => baseRef(ref).split("-").at(-1)!);
+const figures = ids.some((id) => id.startsWith("fig"));
+const tables = ids.some((id) => id.startsWith("table"));
+const title =
+  ledger.guide ??
+  (tables
+    ? figures
+      ? "Figures and tables"
+      : "Table coverage"
+    : figures
+      ? "Figure coverage"
+      : "Comparison details");
+const linked = linkedWork(page, tasks);
+const values = page.tables.map((table) => ({ table, rows: page.matches(targets(table)) }));
+const md = (s: string) => markup(s, page, true);
+---
+
+<details class="guide comparison-table coverage-table">
+  <summary>{title}</summary>
+  <div class="table-data" role="region" aria-label={title} tabindex="0">
+    <table>
+      <thead>
+        <tr>
+          {Object.values(columns).map((label) => (
+            <th scope="col" set:html={md(label)} />
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {ledger.rows.map((row) => {
+          const id = rowId(row),
+            ref = row.refs?.length === 1 ? baseRef(row.refs[0]) : undefined;
+          return (
+            <tr>
+              {Object.keys(columns).map((key) => {
+                if (key === "item")
+                  return (
+                    <th scope="row">
+                      <span id={id}></span>
+                      {ref ? (
+                        <a href={page.urls[ref]} set:html={md(row.item!)} />
+                      ) : (
+                        <Fragment set:html={md(row.item!)} />
+                      )}
+                    </th>
+                  );
+                if (key !== "status") return <td set:html={md(String(row[key] ?? ""))} />;
+                const status = visible(page.codes(row), "ledger").map((k) => tags[k].label);
+                const description = [...status, row.detail].filter(Boolean).join(" · ");
+                const limits = page.limits(row);
+                return (
+                  <td>
+                    <Fragment set:html={md(description)} />
+                    {description && limits.length > 0 && " · "}
+                    <Tags limits={limits} />
+                    {linked[id]?.map((k) => (
+                      <>
+                        <br />
+                        <a href={url("benchmarks/queue/#task-" + k)} title={tasks[k].compare}>
+                          {tags[tasks[k].tags[0]].label}
+                        </a>
+                      </>
+                    ))}
+                    {page.attached.get(row)?.map((entry) => (
+                      <>
+                        <br />
+                        <FindingLink entry={entry} />
+                      </>
+                    ))}
+                    {values
+                      .filter((v) => v.rows.includes(row))
+                      .map(({ table }) => (
+                        <>
+                          <br />
+                          <a class="values-link" href={"#" + table.id}>
+                            {table.guide}
+                          </a>
+                        </>
+                      ))}
+                  </td>
+                );
+              })}
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  </div>
+</details>

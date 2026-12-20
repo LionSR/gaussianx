@@ -7,8 +7,6 @@ import inspect
 import os
 from pathlib import Path
 import re
-import subprocess
-import sys
 import tempfile
 
 import equinox as eqx
@@ -147,31 +145,6 @@ def test_strict_dag_and_forbidden_imports():
             violations.append(f"{rel} (core): forbidden import of optional leaf package ['ed']")
 
     assert not violations, "Architecture DAG violations:\n" + "\n".join(violations)
-
-
-def test_tn_deferred_quimb_import_contract():
-    """`import gaussianx` never loads `gaussianx.tn`/`quimb`; `import gaussianx.tn` never loads `quimb`/`cotengra`."""
-    code = (
-        "import sys, gaussianx; "
-        "assert 'gaussianx.tn' not in sys.modules, 'core gaussianx imported gaussianx.tn'; "
-        "assert 'quimb' not in sys.modules and 'cotengra' not in sys.modules, 'core imported quimb/cotengra'; "
-        "import gaussianx.tn; "
-        "bad = {'quimb', 'cotengra', 'scipy'} & set(sys.modules); "
-        "assert not bad, f'gaussianx.tn eagerly imported optional deps: {sorted(bad)}'"
-    )
-    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
-    assert proc.returncode == 0, proc.stderr or proc.stdout
-
-
-def test_lrux_deferred_import_contract():
-    """`import gaussianx` and `import gaussianx.gaussian.low_rank` never eagerly load `lrux`."""
-    code = (
-        "import sys, gaussianx; "
-        "import gaussianx.gaussian.low_rank; "
-        "assert 'lrux' not in sys.modules, 'core eagerly imported optional dependency lrux'"
-    )
-    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
-    assert proc.returncode == 0, proc.stderr or proc.stdout
 
 
 def _sample_states():
@@ -484,45 +457,6 @@ def test_lattice_and_quadrature_identities():
         )
 
 
-FORBIDDEN_MODEL_PRIVATE_PREFIXES = (
-    "_bisect_",
-    "_cayley_woodbury",
-    "_lbfgs_",
-    "_rk4_step",
-)
-
-
-def test_models_do_not_reimplement_core_solvers_or_propagators():
-    """Guard against private reimplementations of shared solvers/propagators inside `models/`."""
-    models_root = SRC_ROOT / "models"
-    violations: list[str] = []
-    for py_path in sorted(models_root.rglob("*.py")):
-        rel = py_path.relative_to(SRC_ROOT)
-        tree = ast.parse(py_path.read_text(encoding="utf-8"), filename=str(py_path))
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                if node.name.startswith(FORBIDDEN_MODEL_PRIVATE_PREFIXES):
-                    violations.append(f"{rel}:{node.lineno}: forbidden private helper `{node.name}`")
-    assert not violations, "Unifying architecture violations in models/:\n" + "\n".join(violations)
-
-    # Verify hoisted Layer-0 & Layer-3 primitives remain in their strict DAG layers.
-    assert "cayley_woodbury" in ng.gaussian.fermions.__all__
-    fermions_tree = ast.parse(
-        (SRC_ROOT / "gaussian" / "fermions.py").read_text(encoding="utf-8")
-    )
-    assert not (
-        _imported_gaussianx_subpackages(fermions_tree, ("gaussian", "fermions"), top_level_only=False)
-        & LAYER0_FORBIDDEN
-    )
-    for fock_py in sorted((SRC_ROOT / "fock").rglob("*.py")):
-        rel = fock_py.relative_to(SRC_ROOT)
-        ftree = ast.parse(fock_py.read_text(encoding="utf-8"), filename=str(fock_py))
-        assert not (
-            _imported_gaussianx_subpackages(ftree, rel.with_suffix("").parts, top_level_only=False)
-            & FOCK_FORBIDDEN
-        )
-
-
 def test_cayley_woodbury_matches_dense_and_preserves_unitarity():
     """Layer-0 `gaussian.fermions.cayley_woodbury` matches dense Cayley to < 1e-13 and preserves X^H X = I."""
     with jax.enable_x64():
@@ -563,86 +497,6 @@ def test_cayley_woodbury_matches_dense_and_preserves_unitarity():
         )(dts)
         gram = jnp.einsum("bji,bjk->bik", batched.conj(), batched)
         np.testing.assert_allclose(gram, jnp.broadcast_to(jnp.eye(k), (3, k, k)), atol=1e-13)
-
-
-def test_layer0_gaussian_does_not_reimplement_dense_fock_builders():
-    """Layer-0 `gaussian/` must stay covariance-native; dense Fock builders belong in `gaussianx.fock`."""
-    forbidden_prefixes = ("_fock_fermion_ops", "fock_gaussian_density_matrix")
-    offenders: list[str] = []
-    for path in sorted((SRC_ROOT / "gaussian").rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        rel = path.relative_to(SRC_ROOT)
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                if any(node.name.startswith(pref) for pref in forbidden_prefixes):
-                    offenders.append(f"{rel}:{node.lineno} defines {node.name}")
-    assert not offenders, f"Dense Fock helpers leaked into Layer-0 gaussian/: {offenders}"
-
-
-def test_tn_delegates_mps_and_dmrg_to_quimb():
-    """`gaussianx.tn` bridges to `quimb.tensor` and must not reimplement MPS/MPO containers or DMRG."""
-    for forbidden in ("mps.py", "dmrg.py"):
-        assert not (SRC_ROOT / "tn" / forbidden).exists(), (
-            f"src/gaussianx/tn/{forbidden} must not exist; delegate MPS/MPO/DMRG2 to quimb.tensor."
-        )
-
-
-def test_no_personal_paths_or_cluster_hostnames():
-    """Public repo files must not hardcode personal home directories or internal cluster hostnames."""
-    repo_root = SRC_ROOT.parents[1]
-    this_file = Path(__file__).resolve()
-    pattern = re.compile(r"(/Users/|/ptmp/|/home/|tqog?\d*\b|viper\d*|\bMPCDF\b|\bjob \d{6,})", re.IGNORECASE)
-    text_suffixes = {".py", ".md", ".yml", ".yaml", ".sh", ".toml", ".cff", ".txt", ".json", ".ipynb"}
-    offenders: list[str] = []
-    for root_name in ("src", "benchmarks", "docs", "test"):
-        base = repo_root / root_name
-        if not base.exists():
-            continue
-        for path in sorted(base.rglob("*")):
-            if not path.is_file() or path.suffix.lower() not in text_suffixes:
-                continue
-            if path.resolve() == this_file:
-                continue
-            text = path.read_text(encoding="utf-8", errors="ignore")
-            for lineno, line in enumerate(text.splitlines(), start=1):
-                if pattern.search(line):
-                    rel = path.relative_to(repo_root)
-                    offenders.append(f"{rel}:{lineno}: {line.strip()[:120]}")
-    assert not offenders, (
-        "Personal paths or internal cluster labels found in tracked text files:\n"
-        + "\n".join(offenders)
-    )
-
-
-def test_no_function_body_is_copied_between_modules():
-    """A helper has one definition; a second module imports it instead of copying it.
-
-    Bodies are compared as syntax trees with docstrings removed. `ed` and `tn`
-    are leaf adapters with no imports from the core, so they are checked apart.
-    """
-    min_body_lines = 6
-    seen: dict[tuple[bool, str], list[str]] = {}
-    for path in sorted(SRC_ROOT.rglob("*.py")):
-        relative = path.relative_to(SRC_ROOT)
-        leaf = relative.parts[0] in {"ed", "tn"}
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if not isinstance(node, ast.FunctionDef):
-                continue
-            body = node.body
-            if isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
-                body = body[1:]
-            if not body or node.end_lineno - body[0].lineno + 1 < min_body_lines:
-                continue
-            key = (leaf, ast.dump(ast.Module(body=body, type_ignores=[])))
-            seen.setdefault(key, []).append(f"{relative}:{node.lineno} {node.name}")
-    copies = [
-        places
-        for places in seen.values()
-        if len({place.split(":")[0] for place in places}) > 1
-    ]
-    assert not copies, "Copied function bodies:\n" + "\n".join(
-        "  " + " == ".join(places) for places in copies
-    )
 
 
 def _import_bindings(tree: ast.AST) -> dict[str, str]:

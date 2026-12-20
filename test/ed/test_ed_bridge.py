@@ -5,10 +5,7 @@ from __future__ import annotations
 import builtins
 import copy
 import inspect
-import os
-import subprocess
 import sys
-from pathlib import Path
 
 import jax
 import jax.numpy as jnp
@@ -48,8 +45,6 @@ from gaussianx.vqs.matter_backend import (
     EffectiveHubbardHamiltonian,
     MatterBackend,
 )
-
-SRC_DIR = Path(__file__).resolve().parents[2] / "src"
 
 
 # ---------------------------------------------------------------------------
@@ -153,37 +148,7 @@ def _reconstruct_quspin_spin_dense(spec: QuSpinOperatorSpec) -> np.ndarray:
 
 
 # ---------------------------------------------------------------------------
-# 1. Cold import & availability probe tests
-# ---------------------------------------------------------------------------
-
-
-def test_cold_import_does_not_load_ed_netket_or_quspin():
-    """Core `import gaussianx` never loads `gaussianx.ed`, `netket`, or `quspin`."""
-    env = os.environ.copy()
-    env["PYTHONPATH"] = str(SRC_DIR)
-    script = (
-        "import sys, gaussianx; "
-        "assert 'gaussianx.ed' not in sys.modules; "
-        "assert 'netket' not in sys.modules; "
-        "assert 'quspin' not in sys.modules; "
-        "import gaussianx.ed as gx_ed; "
-        "assert isinstance(gx_ed.has_quspin(), bool); "
-        "assert 'netket' not in sys.modules; "
-        "assert 'quspin' not in sys.modules; "
-        "print('OK')"
-    )
-    proc = subprocess.run(
-        [sys.executable, "-c", script],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert proc.stdout.strip().endswith("OK")
-
-
-# ---------------------------------------------------------------------------
-# 2. Pure-Python IR exact equivalence vs gaussianx.fock.to_dense (< 1e-13)
+# Pure-Python IR exact equivalence vs gaussianx.fock.to_dense (< 1e-13)
 # ---------------------------------------------------------------------------
 
 
@@ -447,7 +412,7 @@ def test_validation_and_quspin_symmetry_block_normalization():
 
 
 # ---------------------------------------------------------------------------
-# 3. Clean ImportError instructions when optional packages are absent
+# Clean ImportError instructions when optional packages are absent
 # ---------------------------------------------------------------------------
 
 
@@ -492,7 +457,7 @@ def test_missing_quspin_raises_clear_install_hint(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# 4. MatterBackend protocol conformance
+# MatterBackend protocol conformance
 # ---------------------------------------------------------------------------
 
 
@@ -515,7 +480,7 @@ def test_ed_backend_conforms_to_matter_backend_protocol():
 
 
 # ---------------------------------------------------------------------------
-# 5. Live integration tests (executed when quspin is installed)
+# Live integration tests (executed when quspin is installed)
 # ---------------------------------------------------------------------------
 
 

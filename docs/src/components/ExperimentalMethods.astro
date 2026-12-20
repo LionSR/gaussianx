@@ -1,0 +1,69 @@
+---
+import type { Page } from "../lib/catalog.ts";
+import { repo } from "../lib/files.ts";
+import { markup } from "../lib/markup.ts";
+import Method from "./Method.astro";
+
+interface Props {
+  page: Page;
+}
+const { page } = Astro.props;
+const md = (s: string) => markup(s, page);
+const titles = new Map(page.content.filter((b) => b.section).map((b) => [b.id, b.section!]));
+const tasks = Array.from(page.experiments.values());
+
+// A method can be shared by several panels, with a different setup in each.
+function setups(key: string) {
+  const uses = tasks.filter((task) => key in task.theories);
+  return Map.groupBy(uses, (task) => {
+    const { implementation, settings, limits, details } = task.theories[key];
+    return JSON.stringify([implementation, settings, limits, details]);
+  }).values();
+}
+---
+
+{Object.entries(page.theories ?? {}).map(([key, theory]) => (
+  <details class="fig-calculation" id={"method-" + key}>
+    <summary>{theory.label}</summary>
+    <p>
+      {theory.model}. <Fragment set:html={markup(theory.method, page, true)} />
+    </p>
+    {Array.from(setups(key), (uses) => {
+      const result = uses[0].theories[key];
+      return (
+        <section>
+          <p>
+            {uses.map((task, i) => (
+              <>
+                {i > 0 && " · "}
+                <a
+                  id={task.id + "--" + key + "-method"}
+                  href={"#" + task.anchor}
+                  set:html={markup(titles.get(task.anchor)!, page, true)}
+                />
+              </>
+            ))}
+          </p>
+          <Fragment set:html={md(result.settings)} />
+          {result.limits && <Fragment set:html={md("**Limits.** " + result.limits)} />}
+          <Method page={page} id={result.implementation} />
+          {result.details?.map((d) => (
+            <>
+              <strong>{d.title}</strong>
+              <Fragment set:html={md(d.body)} />
+            </>
+          ))}
+          {uses
+            .filter((t) => t.evidence === "visual")
+            .map((task) => (
+              <span class="fig-code">
+                {Object.entries(task.resources ?? {}).map(([label, file]) => (
+                  <a href={repo + "/blob/main/benchmarks/" + file}>{label}</a>
+                ))}
+              </span>
+            ))}
+        </section>
+      );
+    })}
+  </details>
+))}

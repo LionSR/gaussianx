@@ -64,7 +64,12 @@ jobs:
         run: uv venv --python 3.14
       # The bare wheel must import without the optional backends.
       - run: uv pip install .
-      - run: .venv/bin/python -c 'import gaussianx, gaussianx.solvers, gaussianx.minimizers'
+      - run: |
+          .venv/bin/python - <<'PYTHON'
+          import gaussianx, gaussianx.solvers, gaussianx.minimizers
+          import gaussianx.experiment, gaussianx.plotting, gaussianx.gaussian.low_rank
+          import gaussianx.ed, gaussianx.tn
+          PYTHON
       - run: uv pip install '.[test,quspin]' pytest-xdist
       - run: uvx ruff check src test examples benchmarks
       # Pull requests run the fast tier; main, the nightly run and manual runs include tests marked slow.

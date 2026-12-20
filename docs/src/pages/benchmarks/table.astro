@@ -1,0 +1,82 @@
+---
+import Page from "../../components/Page.astro";
+import { pages } from "../../lib/site.ts";
+import { config, required } from "../../lib/files.ts";
+import type { Subject } from "../../lib/schema.ts";
+import { plain } from "../../lib/search.ts";
+import { markup, slug } from "../../lib/markup.ts";
+const { title, intro, verification, conclusion } = config<{
+  title: string;
+  intro: string;
+  verification: { title: string; body: string };
+  conclusion: string;
+}>("comparisons");
+type Section = NonNullable<Subject["comparison"]>;
+const sections = new Map<string, Section>();
+const all = Object.values(pages).sort(
+  (a, b) =>
+    (a.comparison?.order ?? Infinity) - (b.comparison?.order ?? Infinity) ||
+    a.illustration.localeCompare(b.illustration),
+);
+for (const { comparison, illustration } of all) {
+  if (!comparison) continue;
+  const { section = illustration, rows, ...heading } = comparison;
+  const existing = sections.get(section) ?? { rows: [] };
+  sections.set(section, { ...existing, ...heading, rows: existing.rows.concat(rows) });
+}
+const entries = Array.from(sections, ([key, section]) => {
+  const heading = required(section.heading, "Missing comparison heading for " + key);
+  return { ...section, heading, text: plain(heading), slug: slug(plain(heading)) };
+});
+function md(s: string, inline = true) {
+  return markup(
+    s.replace(
+      /\]\[([\w-]+)\.([\w-]+)\]/g,
+      (_, key, ref) => "](" + required(pages[key]?.urls[ref], `Missing ${key}.${ref}`) + ")",
+    ),
+    "benchmarks/README.md",
+    inline,
+  );
+}
+const titles = (s: string) =>
+  Array.from(s.matchAll(/^## (.+)$/gm), ([, text]) => ({ depth: 2, text, slug: slug(text) }));
+const headings = [
+  ...titles(intro),
+  ...entries.map(({ text, slug }) => ({ depth: 2, text, slug })),
+  ...titles(conclusion),
+];
+---
+
+<Page title={title} headings={headings}>
+  <Fragment set:html={md(intro, false)} />
+  <details>
+    <summary>{verification.title}</summary>
+    <Fragment set:html={md(verification.body, false)} />
+  </details>
+  {entries.map((section) => (
+    <>
+      {section.anchor && section.anchor !== section.slug && <span id={section.anchor}></span>}
+      <h2 id={section.slug} set:html={md(section.heading)} />
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">{section.target_label ?? "Figures"}</th>
+            <th scope="col">Reproducible calculations</th>
+            <th scope="col">Limit of the comparison</th>
+          </tr>
+        </thead>
+        <tbody>
+          {section.rows.map((r) => (
+            <tr>
+              <td set:html={md(r.target)} />
+              <td set:html={md(r.calculation)} />
+              <td set:html={md(r.limits)} />
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {section.footer && <Fragment set:html={md(section.footer, false)} />}
+    </>
+  ))}
+  <Fragment set:html={md(conclusion, false)} />
+</Page>

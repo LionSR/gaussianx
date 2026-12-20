@@ -1,135 +1,85 @@
 title: Reproduction protocol
 
 intro: |-
-  Pick one claim in the [queue](queue.md). Search for its task ID in [existing pull requests](https://github.com/LionSR/gaussianx/pulls) and check the saved data first. A citation or a single row of data can answer a question.
+  Standards for reproducing published results, comparing methods against theory or experiment, and auditing benchmark records. Before starting new work, check the [queue](queue.md), [open pull requests](https://github.com/LionSR/gaussianx/pulls), and saved data.
 
 philosophy:
-  title: Reproduction philosophy
+  title: Principles
   principles:
-    - title: Start with the published claim
-      body: Follow the cited version’s figure, panel, table or equation numbers. Put the evidence beside the result it concerns, even when one local plot combines several figures.
-    - title: Plain titles
-      body: Name the system, observable or method in page, section and figure titles. Use “Energy variance after a quench” rather than a rhetorical question. State the result directly and omit prompts or explanations that repeat the title.
-    - title: Record each fact once
-      body: Link saved measurements, observations and tasks to the same comparison. The guide, coverage ledger, queue and downloads are views of those records. New results should fit the shared data format and rendering code.
-    - title: Use categories that work across papers
-      body: In [the Hubbard–Holstein example](electron_phonon/wang_2020_ngsed.md#arxiv191001792-fig-2-ngsed-iteration-convergence), {tag:partial} describes coverage and {tag:size} explains what differs. The actual site counts belong beside the figure and remain searchable.
-    - title: Make sure the comparison can fail
-      body: Take the reference from the paper’s printed or digitized values, an exact solution or a different method. A reference rebuilt from our own result, or a second evaluation of the same formula, agrees by construction. Label it a consistency check and keep it out of {tag:matched}.
-    - title: Give the result a fair test
-      body: Keep the published settings as a baseline. If the context suggests a physically plausible convention or parameter, explain why, try it and check an independent prediction without retuning where possible. Record both outcomes.
-    - title: Separate impact from certainty
-      body: Score the effect on this claim and the evidence for the difference independently. Either score can be left blank. If the evidence runs out, record what agreed, what remains open and the next useful check.
+    - title: Traceable claims
+      body: Tie every comparison to the cited revision (figure, panel, table, or equation) and keep primary references independent of local plots.
+    - title: Independent references
+      body: Compare against an independent source (tabulated or digitized published values, an exact solution, or a distinct method). Self-referential checks and repeated evaluations of one formula agree by construction and are labeled as consistency checks rather than {tag:matched}.
+    - title: Fixed baselines and fair alternatives
+      body: Keep published settings as the baseline. When testing a plausible alternative convention or parameter, state the rationale, verify on an independent observable without retuning where possible, and record both outcomes.
+    - title: Complete diagnostics
+      body: Report units, uncertainties, convergence status, and modified settings alongside every result, keeping runs that disagree or fail to converge.
+    - title: Separated impact and evidence
+      body: Rate how strongly a discrepancy affects a claim (**severity**) independently from the strength of evidence (**confidence**), and leave unresolved differences {tag:open} with the next discriminating check.
 
 report:
   version: 1
   fields:
-    Claim: Include the task ID or study, paper revision and figure, table or panel.
-    Evidence: Link the source line, saved data row or run output. For a new run, include the commit, command and settings.
-    Comparison: Compare your result with the paper. Include units and uncertainty where relevant.
-    Limits: Mention any settings you changed and what the evidence leaves open.
+    Claim: Task ID or study, cited revision, and figure, table, or panel.
+    Evidence: Source line, saved data row, or run output (with commit hash, command, and settings for new runs).
+    Comparison: Quantitative comparison against the source, including units and uncertainties.
+    Limits: Modified settings and what remains unresolved.
 
 example: |-
-  In [Shi et al., Fig. 5(a)](electron_phonon/shi_2018_ngs.md#note-peak-heights-and-widths-in-fig-5), does the first Holstein peak agree?
-
-  In [the saved spectrum](https://github.com/LionSR/gaussianx/blob/2c9e16c68bb2d6b5a0754147e7635ea54fb773f1/benchmarks/overlap/fig5/windows.csv#L3), use `HB`, feature 1, rectangular injection. The position differs by $0.0022\,t_0$, within the reading uncertainty of $0.012\,t_0$. The height lies outside the reading uncertainty.
-
-  {tag:open} The position agrees. The height still needs the original window and damping settings.
+  - **Claim:** Task ID, cited paper revision, and target figure/panel.
+  - **Evidence:** Link to the saved CSV row, source line, or run output with commit and settings.
+  - **Comparison:** Measured difference with physical units and reading or statistical uncertainty (distinguishing quantities that agree from those that do not).
+  - **Limits:** {tag:open} State which unconfirmed input or numerical parameter is needed to resolve the remaining discrepancy.
 
 proposal: |-
-  Help me propose a task for https://github.com/LionSR/gaussianx.
-  Ask for the paper revision, panel, comparison and optional public credit.
-  Check existing tasks and pull requests for duplicates.
-
-  Read AGENTS.md, docs/benchmarks/protocol.md and docs/scripts/README.md.
-  Use the paper page, references and section anchor. Add a run or check to
-  docs/benchmarks/queue.yml. A question about a note belongs on that note.
-  Give the target, saved settings, observables, first useful input and a
-  concrete comparison. Flag missing sources or settings. Include proposed_by
-  only with permission.
-
-  Run python docs/scripts/benchmark_pages.py and repeat with --check.
-  Show me the diff and draft PR. Wait for approval before publishing.
+  Propose a benchmark task for https://github.com/LionSR/gaussianx.
+  Ask for the cited revision, panel, comparison target, and optional public credit, and check existing tasks and pull requests for duplicates.
+  Following AGENTS.md, docs/benchmarks/protocol.yml, and docs/CONTRIBUTING.md, add the run or check to docs/benchmarks/queue.yml (or attach a question to an existing finding) with target settings, saved baseline, observables, and comparison criterion; flag missing inputs and include proposed_by only with permission.
+  Run npm --prefix docs run build, show the diff and draft PR, and wait for approval before publishing.
 
 when_different: |-
-  {tag:inferred} In [the cavity Kondo comparison](impurities/mochida_2024_cavity_kondo.md#note-check-the-electron-count-in-fig-4), neighboring figures suggested a different electron count. It predicted the other sampled points on four curves. The original input remains unconfirmed.
+  Use {tag:inferred} when an unconfirmed alternative setting reproduces the published result, and {tag:open} when multiple explanations fit or required inputs are missing (stating what evidence would distinguish them; a discrepancy alone does not imply an error in the paper).
 
-  {tag:open} If several explanations fit or a required input is missing, say what evidence would distinguish them. A discrepancy alone does not establish an error in the paper.
+  ### Comparing methods with experiments { #compare-several-methods-with-an-experiment }
 
-  ### Compare several methods with an experiment
+  **Numerical versus model error.** Distinguish solver error for a given Hamiltonian (discretization, basis cutoff, sampling) from model error against experiment (unmodeled terms, calibration, noise), and cite experimental measurements separately from published theory curves.
 
-  **Keep two questions separate.** Does the approximation solve the stated model, and does that model describe the measurements? In the [Rabi–Hubbard comparison](experiments/mei_2022_rabi_hubbard.md#note-match-the-phonon-cutoffs-and-trap-calibration), one can check the phonon cutoff against exact evolution on a short chain. The comparison with measured ion populations also depends on the ramp, calibration and detection. Cite the source of each measurement separately from the paper’s theory curves.
+  **Primary data and workflow.** Prefer released numerical tables (recording version, source, units, uncertainties, and checksums) over digitized figures; mark digitized values with extraction uncertainty, and mark figure–table conflicts inconclusive until resolved. Fix the observable, units, baseline, and comparison points before testing alternatives. Vary one assumption or numerical parameter at a time, validate any calibrated parameter on an independent observable without retuning, retain failed or disagreeing runs, and never stitch a composite curve from the closest method at each point. Keep experimental, sampling, discretization, and model-parameter uncertainties distinct.
 
-  **Use the authors’ data.** Look for the data release, supplementary tables and code for both the experiment and the published numerical calculation. When the values are available, read them directly, including uncertainties, units, masks and calibration parameters. Record the version, source, table or sheet and row or cell. Keep a checksum for each input file. A plot can check the correspondence of panels and labels. It cannot replace a released number. If the table and figure disagree, display the tabulated value, record the discrepancy separately and mark the comparison inconclusive until it is resolved. If no numerical source exists, identify any values read from the figure and give their extraction uncertainty.
-
-  1. **Fix the comparison first.** Specify the measured quantity, units, averaging window, preparation, system size and input uncertainties. Save the measured values and their errors. Name the baseline, the numerical checks, the points to be compared and the rule for judging a difference. Mark any quantity used to calibrate a parameter, including a thermometer. Test the chosen parameter on another observable without retuning.
-  2. **Try alternatives on the same points.** Keep the baseline. Compare with an independent calculation in a controlled limit where possible. If a difference persists, vary one physically motivated assumption or improve the approximation. Record the reason for each change and the outcome even when agreement worsens. Distinguish a smaller time step or larger basis from a change of Hamiltonian.
-  3. **Report each attempt.** Give the method, settings, convergence test, prediction and signed residual (prediction minus measurement) for each point. Distinguish experimental uncertainty, sampling error, changes under refinement and uncertainty in model parameters. State which enter any comparison interval. A count inside quoted error bars is descriptive. Overlapping samples, shared calibrations and fitted quantities need their covariances for a joint statistical test.
-
-  | Finding for one method | What to record |
+  | Method status | What to record |
   |---|---|
-  | Within or outside the stated interval | Give the residual and interval. For a persistent difference, mark the question {tag:open}, name the affected regime and give the next discriminating check. |
-  | Inconclusive | Record a failed convergence check, missing uncertainty or ambiguous input. Preserve the diagnostic. Exclude the point from counts of agreement and disagreement. |
-  | No prediction | Keep the measurement and give the reason for the gap, such as a distance outside the simulated lattice. |
+  | Resolved | Signed residual (prediction minus measurement) and stated uncertainty interval; if a discrepancy persists, mark {tag:open} and state the next discriminating check. |
+  | Inconclusive | Failed convergence checks, missing uncertainties, or ambiguous inputs; preserve diagnostics and exclude the point from agreement summaries. |
+  | No prediction | Retain the measurement and state why the method produces no prediction at that point. |
 
-  **Display the evidence.** Keep the paper and its data release visible. Put the original panel on the left. On the right give each theory its own rendering, brief conclusion, numerical settings and limits. Retain the panel order, ranges, units, symbols and data grouping. If the original range clips a prediction, mark it and supply its value. Select representative curves by a stated physical or numerical criterion independent of the residuals. Provide the full set of attempts, including failures. Never form a curve by choosing the closest theory at each point.
-
-  **Compare like quantities.** For one observable at a time let $I_m$ consist of the measurements for which method $m$ gives a resolved prediction. Report missing and inconclusive points separately. In the comparison table take the intersection $I$ of the nonempty $I_m$ and give its size. A method without a resolved estimate receives no score. On $I$ report the mean absolute error in the original units,
+  **Presentation and shared-set scoring.** Present published panels alongside predictions with consistent axes, units, and explicit clipping notes where needed. For each observable, score methods on the shared intersection $I$ of measurements where each compared method produces a resolved prediction, reporting $|I|$ and the mean absolute error in physical units:
 
   $$
-  \frac{1}{|I|}\sum_{i\in I}\left|p_{mi}-y_i\right|.
+  \frac{1}{|I|}\sum_{i\in I}\left|p_{mi}-y_i\right|,
   $$
 
-  Here $p_{mi}$ is the predicted value and $y_i$ the observation. An empty intersection gives no comparison. A single eligible method gives no ranking. Show a curve used to calibrate the experiment separately on its own points and exclude it from the ranking. The table summarizes the common measurements. Inspect the values with error bars and the signed residuals to locate a discrepancy. Keep interval counts with the numerical details. A smaller mean error need not give a larger count.
-
-  These findings concern individual predictions. Use {tag:partial} for a restricted comparison and {tag:inferred} for an unconfirmed setting. Reserve {tag:matched} for a complete run meeting the review criterion below. A new equilibrium calculation against an experiment is a prediction even when the paper supplies no theory curve.
+  where $p_{mi}$ is the prediction and $y_i$ is the measurement. Exclude calibration curves from rankings, report no comparison when $I$ is empty and no ranking when only one method is eligible, and inspect signed residuals alongside interval counts rather than relying on MAE alone. Predictions against measurements without a published theory curve still use the same classifications ({tag:partial}, {tag:inferred}, {tag:matched}).
 
 review: |-
-  A reviewer checks the cited evidence against the task’s target and records a finding and an evidence link. {tag:matched} closes a run. {tag:verified} closes a check or question. All other outcomes stay open. A single panel cannot establish agreement for an entire paper, and a comparison that could not have failed establishes none.
+  Reviewers verify the cited evidence against the task target and record an outcome with an evidence link: {tag:matched} closes a run, {tag:verified} closes a check or question, and all other outcomes remain open.
 
 audit:
   intro: |-
-    Tests check the code. An audit checks the record against the paper and the saved data. The auditor, a person or a model, wrote neither the code nor the record, and starts only from the paper, the repository and the saved data. Audit a reproduction before it is merged, and again when its claims or data change.
-
-    Answer each question with yes or no from the files. Every no is a finding and needs a file and line. If the files cannot settle a question, say what is missing. The auditor edits nothing.
+    An independent auditor (human or model who did not write the code or record) verifies a benchmark record against the cited paper, repository code, and saved data before merge and after any change to claims or cited data. Answer each checklist item `yes`, `no`, or `cannot tell` without modifying the repository; every `no` requires a file path and line number, and every `cannot tell` states what is missing.
   checklist:
-    - Is every reference value read from the paper or another cited source, and never computed from our own result or from the paper’s printed error?
-    - Do the two sides of every comparison come from different calculations, and is every identity, closed-form line or second call to one routine labelled as a consistency check?
-    - Is every number taken from the paper labelled as the paper’s in the figures, tables and text, and never as our estimate?
-    - Do the observations and the authors’ numerical references agree with the released data files, down to uncertainties and units? Are conflicts and any values available only as graphics identified separately?
-    - Does every stated precision, and every match, rest on published values that are saved in the repository?
-    - Does the record name every parameter, gauge, threshold, scale factor, schedule or starting point that was chosen by looking at the target, wherever it claims agreement, and not count that agreement as evidence?
-    - Is each plotted state, seed or trajectory the only candidate, or does the record say how it was chosen and what the others give?
-    - Did every run meet a convergence criterion that is stored with the data, or does the record say which runs did not?
-    - Do all the saved data the record relies on support its text, including rows and panels that the text leaves out?
-    - Does every numerical check of a theorem or an identity include an input for which it must fail?
-    - Does one cheap point, rerun from scratch, give the saved number?
+    - Is every reference value taken from the cited source rather than computed from local output or printed errors, and clearly labeled as external in figures, tables, and text?
+    - Do both sides of every comparison come from distinct calculations, with identities, closed forms, and repeated calls labeled as consistency checks?
+    - Do observations and numerical references match the released data files in values, uncertainties, and units, with conflicts and digitized-only values explicitly marked?
+    - Does every stated precision or match rest on published values saved in the repository, and do all cited data files support the record's claims (including unquoted rows and panels)?
+    - Does the record disclose any tuned parameter, gauge, threshold, scale factor, schedule, or selection criterion across multiple states/seeds without counting tuned fits as independent evidence?
+    - Did every run satisfy a stored convergence criterion, or does the record explicitly flag unconverged or capped runs?
+    - Does every numerical check of a theorem or identity include an input for which it must fail?
+    - Does rerunning one fast point from scratch reproduce the saved value?
   record: |-
-    The auditor returns the report with an `audit` block for the [record](https://github.com/LionSR/gaussianx/blob/main/docs/scripts/README.md#record-an-audit). Its digest covers the record and the data files it cites, so cite the files behind the reported numbers. A later change to either one marks the page as changed since the audit. A change to the code alone does not.
+    Paste the auditor's `audit` block into the [record](https://github.com/LionSR/gaussianx/blob/main/docs/CONTRIBUTING.md#record-an-audit). Its digest covers the record and cited data files, so subsequent edits to either mark the page as changed since audit.
 
 scoring: |-
-  **Severity** measures the impact on this result. **Confidence** describes the evidence for the difference, even when its cause is unknown. Choose each score independently. Leave either or both blank if unsure.
+  Assign **Severity** (impact on the claim) and **Confidence** (strength of evidence) independently, leaving either blank when uncertain.
 
 scales: [severity, confidence]
 legend: [coverage, evidence, work, reason, performance, support, audit]
-
-examples:
-  - label: A caption swaps two colors
-    link: impurities/wei_2025_sc_kondo.md#note-follow-the-plot-legend-for-the-colors-in-fig-9a
-  - label: A finite grid affects long-distance correlations
-    link: gaussian_tn/kraus_wahl_gfpeps.md#note-check-how-the-grid-changes-the-tail-in-fig-3b
-  - label: A sign changes whether a state is pure
-    link: gaussian_tn/kraus_wahl_gfpeps.md#note-restore-purity-in-the-appendix-b-covariance-matrix
-
-run: |-
-  From the repository root with gaussianx installed, check the [purity sign and grid size](gaussian_tn/kraus_wahl_gfpeps.md#note-restore-purity-in-the-appendix-b-covariance-matrix), ion frequencies, electron count and saved spectra.
-
-  ```sh
-  python benchmarks/methods/check_reproduction.py
-  ```
-
-  With the benchmark dependencies installed, [compare three pump widths](electron_phonon/wang_2020_ngsed.md#note-test-the-missing-pulse-width-against-all-four-curves-in-fig-5) without changing the saved results.
-
-  ```sh
-  python benchmarks/ngsed/reproduce_2101_03495.py --check-fig5-widths
-  ```

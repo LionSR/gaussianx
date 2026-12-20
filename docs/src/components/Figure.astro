@@ -1,0 +1,98 @@
+---
+import type { Figure } from "../lib/schema.ts";
+import { visible, type Page } from "../lib/catalog.ts";
+import { markup, url } from "../lib/markup.ts";
+import Scores from "./Scores.astro";
+import Tags from "./Tags.astro";
+interface Props {
+  page: Page;
+  figure: Figure;
+  id?: string;
+}
+const { page, figure, id } = Astro.props;
+const { paper, calculation } = figure;
+const task = figure.task ? page.experiments.get(figure.task.id) : undefined;
+const row = paper ? page.byRef[paper.ref] : undefined;
+const caveat = calculation && row && visible(page.codes(row), "figure").length ? row : undefined;
+const limits = caveat ? page.limits(caveat) : [];
+const md = (s: string) => markup(s, page);
+const image = (name: string) => url("assets/benchmarks/" + name);
+const methods = Object.entries(task?.theories ?? {}).map(([key, result]) => ({
+  key,
+  result,
+  theory: page.theories![key],
+}));
+---
+
+<div class="fig-pair" data-task={task?.id} id={id}>
+  <div class="fig-pair-grid not-content">
+    {paper && (
+      <div
+        class="fig-pane"
+        data-choice={task ? "published" : undefined}
+        data-label={task ? "Published · " + paper.source : undefined}
+      >
+        <div class="fig-pane-label">
+          <a
+            href={page.urls[paper.ref]}
+            title={
+              page.experiment_group
+                ? page.paperByRef[paper.ref].authors + " · " + paper.source
+                : undefined
+            }
+          >
+            Published · {page.experiment_group ? page.experiment_group + " group" : paper.source}
+          </a>
+        </div>
+        <div class="fig-pane-canvas">
+          <a href={image(paper.image)}>
+            <img loading="lazy" src={image(paper.image)} alt={paper.alt} />
+          </a>
+        </div>
+        {task && <div class="fig-reading" set:html={md(task.observation)} />}
+      </div>
+    )}
+    {calculation && (
+      <div class="fig-pane">
+        <div class="fig-pane-label">GaussianX{calculation.label && " · " + calculation.label}</div>
+        <div class="fig-pane-canvas">
+          <a href={image(calculation.image)}>
+            <img loading="lazy" src={image(calculation.image)} alt={calculation.alt} />
+          </a>
+        </div>
+      </div>
+    )}
+    {task &&
+      methods.map(({ key, result, theory }) => (
+        <div class="fig-pane" data-choice={key} data-label={theory.label}>
+          <div class="fig-pane-label">
+            {theory.label}
+            <a
+              href={"#" + task.id + "--" + key + "-method"}
+              aria-label={"Methods for " + theory.label}
+            >
+              Methods
+            </a>
+          </div>
+          <div class="fig-pane-canvas">
+            <a href={image(result.image)}>
+              <img loading="lazy" src={image(result.image)} alt={result.alt} />
+            </a>
+          </div>
+          <div class="fig-reading">
+            <Tags codes={[result.coverage]} /> <Fragment set:html={md(result.result)} />
+          </div>
+        </div>
+      ))}
+  </div>
+  {calculation && <div class="fig-pair-caption" set:html={md(figure.result!)} />}
+  {(caveat?.detail || limits.length > 0) && (
+    <p class="bench-meta">
+      {caveat?.detail && <Fragment set:html={markup(caveat.detail, page, true)} />}
+      {caveat?.detail && limits.length > 0 && " · "}
+      <Tags limits={limits} />
+    </p>
+  )}
+  {paper?.caption && !calculation && !task && <Fragment set:html={md(paper.caption)} />}
+</div>
+{task?.evidence === "measurements" && <Scores theories={page.theories!} task={task} />}

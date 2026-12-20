@@ -803,9 +803,9 @@ def solve_waveguide_two_level_models(
        eigenvalue of $\hat{H}_U^{\mathrm{JC}}$ satisfying
        $E_{\mathrm{ex}} - \Delta_g = \sum_n \tilde{g}_n^2 / (E_{\mathrm{ex}} - \Omega_n)$.
     2. **AD-frame multimode Quantum Rabi** (`Eq. 60`): exact diagonalization of
-       $\hat{H}_U^{\mathrm{Rabi}} = \frac{\Delta_g}{2}\sigma^z
-       + \sigma^x \sum_n \tilde{g}_n (\hat{b}_n^\dagger + \hat{b}_n)
-       + \sum_n \Omega_n \hat{b}_n^\dagger \hat{b}_n$ on
+       $\hat{H}_U^{\mathrm{Rabi}} = \frac{\Delta_g}{2}\sigma^z +
+       \sigma^x \sum_n \tilde{g}_n (\hat{b}_n^\dagger + \hat{b}_n) +
+       \sum_n \Omega_n \hat{b}_n^\dagger \hat{b}_n$ on
        `BosonFock(M, n_rabi_photons, total_cutoff=True)`.
     3. **Coulomb-gauge Jaynes–Cummings (RWA)** (`Eqs. 57–59`): naive bare-emitter
        two-level projection using unrenormalized $\Delta_{g=0}$ and
@@ -987,13 +987,19 @@ def waveguide_single_photon_scattering(
 class WaveguideQuench(NamedTuple):
     r"""Sudden quench of the waveguide QED parameters in the $\mathbb{Z}_2$-even sector.
 
-    Attributes:
-        hamiltonian: AD-frame Hamiltonian after the quench.
-        psi0: Normalized initial state, for `fock.evolve` and `fock.spectral_weights`.
-        initial_norm: Norm of the initial state after projection onto the retained final
-            emitter levels. A value below one signals that `alpha_cutoff` is too small.
-        x_sites: Positions of the $L = 2 M_e - 1$ cavities.
-        occupations: Map from a state to the Coulomb-gauge photon occupations of all cavities.
+    Attributes
+    ----------
+    hamiltonian : fock.FockOperator
+        AD-frame Hamiltonian after the quench.
+    psi0 : Array
+        Normalized initial state, for `fock.evolve` and `fock.spectral_weights`.
+    initial_norm : Array
+        Norm of the initial state after projection onto the retained final
+        emitter levels. A value below one signals that `alpha_cutoff` is too small.
+    x_sites : Array
+        Positions of the $L = 2 M_e - 1$ cavities.
+    occupations : Callable[[Array], Array]
+        Map from a state to the Coulomb-gauge photon occupations of all cavities.
     """
 
     hamiltonian: fock.FockOperator

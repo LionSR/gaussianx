@@ -1,0 +1,111 @@
+---
+import Page from "../../components/Page.astro";
+import BenchmarkContent from "../../components/BenchmarkContent.astro";
+import ExperimentalMethods from "../../components/ExperimentalMethods.astro";
+import Method from "../../components/Method.astro";
+import Finding from "../../components/Finding.astro";
+import { pages } from "../../lib/site.ts";
+import { plain } from "../../lib/search.ts";
+import { markup, slug, url } from "../../lib/markup.ts";
+import { repo } from "../../lib/files.ts";
+export function getStaticPaths() {
+  return Object.values(pages).map((p) => ({
+    params: { slug: p.slug },
+    props: { key: p.illustration },
+  }));
+}
+const page = pages[Astro.props.key];
+const { audit, experiment_group: group, results, methods } = page;
+const md = (s: string) => markup(s, page);
+const inline = (s: string) => markup(s, page, true);
+const figures = page.content.flatMap((b) => (b.figure ? [b.figure] : []));
+const captions = figures.flatMap(({ paper, calculation, task }) =>
+  paper?.caption && (calculation || task) ? [paper] : [],
+);
+const headings = [
+  { slug: "results", depth: 2, text: "Results" },
+  ...results.flatMap((b) =>
+    b.section && (b.level ?? 2) === 2
+      ? [{ slug: b.id ?? slug(b.section), depth: 3, text: plain(b.section) }]
+      : [],
+  ),
+  { slug: "methods", depth: 2, text: "Methods" },
+];
+---
+
+<Page title={plain(page.title)} headings={headings} id={page.id ?? slug(page.title)}>
+  {group && (
+    <p>
+      <strong>{group} group</strong> · <Fragment set:html={inline(page.citation)} />
+    </p>
+  )}
+  {page.source_data && (
+    <p class="bench-meta">
+      Source data
+      {Object.entries(page.source_data).map(([name, href]) => (
+        <>
+          {" "}
+          · <a href={href}>{name}</a>
+        </>
+      ))}
+    </p>
+  )}
+  {page.intro && <Fragment set:html={md(page.intro)} />}
+  {page.scope_note && <p class="bench-meta" set:html={inline(page.scope_note)} />}
+  <h2 id="results">Results</h2>
+  <BenchmarkContent page={page} blocks={results} />
+
+  <h2 id="methods">Methods</h2>
+  {!group && <p set:html={inline(page.citation)} />}
+  {page.conventions && <Fragment set:html={md(page.conventions)} />}
+  {page.experiments.size > 0 && <ExperimentalMethods page={page} />}
+  <BenchmarkContent page={page} blocks={methods} />
+  {figures.map(({ paper, calculation, details }) => (
+    <>
+      {calculation?.implementation && <Method page={page} id={calculation.implementation} />}
+      {details?.map((d) => (
+        <details>
+          <summary>
+            {paper?.source ?? calculation?.label} · {d.title}
+          </summary>
+          <Fragment set:html={md(d.body)} />
+        </details>
+      ))}
+    </>
+  ))}
+  {page.notes.length > 0 && (
+    <>
+      <h3>Checks</h3>
+      {page.notes.map((note) => (
+        <Finding page={page} note={note} />
+      ))}
+    </>
+  )}
+  {captions.length > 0 && (
+    <details>
+      <summary>Original captions</summary>
+      {captions.map((paper) => (
+        <>
+          <a href={page.urls[paper.ref]}>{paper.source}</a>
+          <Fragment set:html={md(paper.caption!)} />
+        </>
+      ))}
+    </details>
+  )}
+  <p class="bench-meta">
+    <a href={repo + "/blob/main/docs/benchmarks/" + page.slug + ".yml"}>Benchmark record</a>
+    {" · "}
+    <a href={url("benchmarks/explore/?system=" + page.illustration)}>Explore this system</a>
+    {audit && (
+      <>
+        {" · "}
+        <a href={audit.report}>
+          Audit by {audit.by}, {audit.date}
+        </a>
+        {audit.state === "changed"
+          ? " (changed since audit)"
+          : audit.verdict === "findings" && " (open findings)"}
+      </>
+    )}
+  </p>
+</Page>

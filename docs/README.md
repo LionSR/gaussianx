@@ -1,74 +1,71 @@
-# gaussianx documentation
+# Quantum many-body physics in JAX { #gaussianx-documentation }
 
-Compute ground states, thermal properties and real-time dynamics of quantum many-body systems in JAX.
+Compute ground states, thermal equilibrium properties, and real-time dynamics with Gaussian and non-Gaussian variational states in JAX.
 
-[Quickstart](user_guide/quickstart.ipynb) · [Methods](user_guide/introduction.md) · [API reference](reference/gaussianx/index.md)
+[Quickstart](user_guide/quickstart.ipynb) · [Methods](user_guide/introduction.md) · [API reference](https://sirui-lu.com/gaussianx/reference/gaussianx/)
 
-<figure class="doc-figure" markdown="1">
+<figure class="doc-figure">
 
 [![The mean position of a Kerr oscillator collapses and revives. A superposition of six coherent states follows the Fock-space reference while one coherent state keeps oscillating.](assets/overview/kerr_revival.svg)](assets/overview/kerr_revival.svg)
 
-<figcaption markdown="1">
+<figcaption>
 
-In the [Kerr oscillator notebook](user_guide/lcgs.ipynb#kerr), [`RealTime`](reference/gaussianx/driver/index.md#gaussianx.driver.RealTime) evolves a [`GaussianSum`](reference/gaussianx/vqs/index.md#gaussianx.vqs.GaussianSum) of six wave packets. Their interference captures the [collapse and revival](benchmarks/lcgs/gaussian_superpositions.md#3-bosonic-multi-gaussian-ad-tdvp-cat-revivals-and-bosehubbard-tunneling) one packet misses.
+In the [Kerr oscillator notebook](user_guide/lcgs.ipynb#kerr), [`RealTime`](reference/gaussianx/driver/index.md#gaussianx.driver.RealTime) evolves a [`GaussianSum`](reference/gaussianx/vqs/index.md#gaussianx.vqs.GaussianSum) of six coherent states whose interference reproduces the [collapse and revival](benchmarks/lcgs/gaussian_superpositions.md#3-bosonic-multi-gaussian-ad-tdvp-cat-revivals-and-bosehubbard-tunneling) missed by a single Gaussian.
 
 </figcaption>
 
 </figure>
 
-<div class="problem-grid questions" markdown="1">
-
-- [:physics-charge-order: **Hubbard–Holstein** Spin and charge order](benchmarks/electron_phonon/wang_2020_ngsed.md)
-- [:physics-gauge: **Lattice gauge fields** String breaking](benchmarks/lgt/sala_2018_lgt.md)
-- [:physics-bose-polaron: **Bose polarons** Density near the impurity](benchmarks/polarons/christianen_bose_polaron.md)
-
-</div>
+- [**Hubbard–Holstein**](benchmarks/electron_phonon/wang_2020_ngsed.md) (Wang et al., 2020)
+- [**Lattice gauge fields**](benchmarks/lgt/sala_2018_lgt.md): string breaking
+- [**Bose polarons**](benchmarks/polarons/christianen_bose_polaron.md) (Christianen et al., 2022)
 
 [Benchmark sizes and limits](benchmarks/index.md) · [Help reproduce a figure](benchmarks/queue.md) · [Notation and units](notation.md) · [Figure gallery](illustrations.md)
 
 ## Energy variance in Slater determinant expansions { #navigation }
 
-An eigenstate has zero energy variance. The examples compare a [two-site system](user_guide/examples.md) and an [eight-site ring](user_guide/quickstart.ipynb) with hopping $t$ and nearest-neighbor repulsion $V$.
+An exact eigenstate has zero energy variance. The examples illustrate this on a [two-site Hubbard dimer](user_guide/examples.md) and an [eight-site fermion ring](user_guide/quickstart.ipynb) with hopping $t$ and nearest-neighbor repulsion $V$.
 
-<figure class="doc-figure" markdown="1">
+<figure class="doc-figure">
 
 [![Four fermions on a ring. As more Slater determinants are superposed, the mean energy barely moves and the spread of measured energies narrows.](assets/user_guide/slater_convergence.svg)](assets/user_guide/slater_convergence.svg)
 
-<figcaption markdown="1">
+<figcaption>
 
-[Adding determinants](user_guide/lcgs.ipynb#slater-branches) narrows the energy spread while the mean barely changes. [Vary the repulsion](user_guide/experiments.ipynb).
+[Superposing additional Slater determinants](user_guide/lcgs.ipynb#slater-branches) narrows the energy spread while barely shifting the mean energy; see the [experiments guide](user_guide/experiments.ipynb) for parameter sweeps over the repulsion $V$.
 
 </figcaption>
 
 </figure>
 
-For electrons coupled to phonons, let each electron [shift its local oscillator](user_guide/non_gaussian.ipynb). On a [two-leg ladder](user_guide/ngsmps.ipynb), the distortion is strongest at the edge.
+For electron–phonon systems, a [conditional displacement](user_guide/non_gaussian.ipynb) couples each electron to its local oscillator; on an open [two-leg ladder](user_guide/ngsmps.ipynb), the resulting lattice distortion is largest at the edge.
 
 ## Package architecture
 
-<figure class="doc-figure" markdown="1">
+<figure class="doc-figure">
 
 [![Imports run from models and experiments down through solvers, operators and states to mathematical kernels. Tensor networks and external exact diagonalization are optional.](assets/architecture/layers_dag.svg)](assets/architecture/layers_dag.svg)
 
-<figcaption markdown="1">
+<figcaption>
 
-[Change the Hamiltonian](user_guide/new_model.ipynb) and keep the solver. [Follow one optimization step](user_guide/architecture.md#variational-execution-and-automatic-differentiation-dataflow).
+[Custom Hamiltonians](user_guide/new_model.ipynb) reuse the same solvers; see the [architecture guide](user_guide/architecture.md#variational-execution-and-automatic-differentiation-dataflow) for the full optimization dataflow.
 
 </figcaption>
 
 </figure>
 
-<details id="building-the-documentation-locally" markdown="1">
+<details id="building-the-documentation-locally">
 <summary>Build the documentation locally</summary>
 
-Start the preview server from the repository root.
+From the repository root, install the site dependencies and start the preview with Node.js 26 LTS and uv.
 
 ```sh
-uv pip install -e '.[docs]'
-.venv/bin/mkdocs serve --watch src
+cd docs
+npm ci
+npm run dev
 ```
 
-To update diagrams and badges, run `.venv/bin/python docs/scripts/render_diagrams.py`. See the [illustration guide](https://github.com/LionSR/gaussianx/blob/main/docs/scripts/README.md) for checks and exports.
+[Writing a benchmark record](https://github.com/LionSR/gaussianx/blob/main/docs/CONTRIBUTING.md)
 
 </details>
 
