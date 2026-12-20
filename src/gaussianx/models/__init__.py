@@ -1,8 +1,8 @@
 """Model-specific reductions and observables, separate from Hamiltonian definitions.
 
 Every public module or package in this directory is a model. Each one is
-imported here and listed in ``__all__``, so adding a model adds a file and
-edits no shared list.
+imported here and listed in ``__all__``, so adding a model requires only adding
+a file, without editing any shared list.
 """
 
 from importlib import import_module

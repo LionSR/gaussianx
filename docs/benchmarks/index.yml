@@ -8,7 +8,7 @@ notes: |-
   [Browse findings by paper or type of difference](explore.md?kind=note). The [reproduction protocol](protocol.md) explains how we rate severity (S) and confidence (C).
 
 running: |-
-  Run the benchmark scripts from the repository root. See the [full comparison table](table.md) for commands, data and numerical limits.
+  Run the benchmark scripts from the repository root. See the [full comparison table](table.md) for commands, data, and numerical limits.
 
   ```sh
   uv pip install -e '.[benchmarks]'
@@ -22,11 +22,11 @@ coverage_aliases:
   - master-35-paper-coverage-rollup
   - master-36-paper-coverage-rollup
 coverage: |-
-  We count each paper once. A {tag:partial} comparison uses a different size, basis, sample or input, omits a result or reuses published reference data.
+  Each paper is counted once. A {tag:partial} comparison uses a different size, basis, sample, or input, omits a result, or reuses published reference data.
 
-  A {tag:full} requires agreement across every numerical figure and table at the reported settings. We note any label corrections. {tag:unconfirmed} means a result differs or a setting had to be inferred. {tag:theory-paper} papers have no numerical figures or tables.
+  A {tag:full} match requires agreement across every numerical figure and table at the reported settings, with any label corrections noted. An {tag:unconfirmed} paper has a differing result or an inferred setting, while {tag:theory-paper} papers have no numerical figures or tables.
 
-  Figure and table numbers follow the cited arXiv version. Each comparison lists the calculations, independent checks and published reference curves.
+  Figure and table numbers follow the cited arXiv version, and each comparison lists its calculations, independent checks, and published reference curves.
 
 # One entry per topic directory, in the order of the sidebar and the paper index.
 # The records in each directory choose their own position with `order`.

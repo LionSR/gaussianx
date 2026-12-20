@@ -1,14 +1,14 @@
 # Trapped-Ion Long-Range Rabi–Hubbard Model (`arXiv:2110.03227`)
 
-How does a trapped ion’s spin respond when it can set the whole chain in motion? We compare nine figures from Q.-X. Mei et al., *Experimental Realization of the Rabi–Hubbard Model with Trapped Ions*, Phys. Rev. Lett. **128**, 160504 (2022) ([arXiv:2110.03227](https://arxiv.org/abs/2110.03227)).
+This benchmark reproduces nine figures for the trapped-ion long-range Rabi–Hubbard model from Q.-X. Mei et al., *Experimental Realization of the Rabi–Hubbard Model with Trapped Ions*, Phys. Rev. Lett. **128**, 160504 (2022) ([arXiv:2110.03227](https://arxiv.org/abs/2110.03227)).
 
-[Fig. S5](fig_s5_dmrg_scaling.pdf) reads the [stored uniform chains](qpt_uniform_scaling.csv), their [crossings](qpt_uniform_crossings.csv) and a [bond-dimension check](qpt_uniform_bond_check.csv); the comparison with the paper is in its [benchmark record](../../docs/benchmarks/experiments/mei_2022_rabi_hubbard.yml). The 16-ion curves in [Fig. 3(h–i)](fig_main3_dynamics.pdf) and the baselines in [Fig. S7](fig_s7_adiabatic_quench.pdf) add theory to experimental panels.
+[Fig. S5](fig_s5_dmrg_scaling.pdf) uses the [stored uniform chains](qpt_uniform_scaling.csv), their [crossings](qpt_uniform_crossings.csv), and a [bond-dimension check](qpt_uniform_bond_check.csv); the comparison with the paper is in its [benchmark record](../../docs/benchmarks/experiments/mei_2022_rabi_hubbard.yml). The 16-ion curves in [Fig. 3(h–i)](fig_main3_dynamics.pdf) and the baselines in [Fig. S7](fig_s7_adiabatic_quench.pdf) provide theoretical comparisons for the experimental panels.
 
 ## Physical model and library architecture
 
-The ion spacings determine how a disturbance spreads through the chain. `gaussianx.models.rabi_hubbard` builds the phonon matrix from these spacings. [`calibrated_chains.py`](calibrated_chains.py) lists the spacings, detunings and measured mode frequencies of each experiment. On small chains, `gaussianx.fock` can follow the spins and phonons directly.
+The ion spacings determine the phonon matrix built by `gaussianx.models.rabi_hubbard`, while [`calibrated_chains.py`](calibrated_chains.py) records the spacings, detunings, and measured mode frequencies of each experiment. On small chains, `gaussianx.fock` evolves the spins and phonons directly.
 
-For longer chains, `gaussianx.tn.spin_boson` combines a spin matrix product state with Gaussian phonons. A conditional displacement ties the two together.
+For longer chains, `gaussianx.tn.spin_boson` couples a spin matrix product state to Gaussian phonons through a conditional displacement:
 
 $$
 \begin{aligned}
@@ -17,9 +17,9 @@ U_S &= \exp\!\Bigl(-\frac{i}{2}\sum_{l,j} (p_l \lambda_{x,lj} - x_l \lambda_{p,l
 \end{aligned}
 $$
 
-The spin at site $j$ controls how much the oscillator at $l$ moves in phase space. A Gaussian describes that motion without a cutoff on the phonon number. To find the ground state, alternate a DMRG update of the spins with an L-BFGS update of the phonon parameters. The moving-frame calculation evolves both after a quench.
+In this ansatz, the spin at site $j$ controls the phase-space displacement of oscillator $l$, allowing a Gaussian state to capture large phonon occupations without a Fock cutoff. Ground states are obtained by alternating DMRG spin updates with L-BFGS phonon updates, and quench dynamics evolve both sectors in the moving frame.
 
-The [short-chain Fock table](exact_qpt_n2_n4.csv) stores the magnitude of the raw central spin product in `C_center_fock`. The experimental correlation subtracts the product of the one-spin means. The subtraction vanishes in the parity-even variational state. It can be appreciable for the unprojected Fock iterates, which missed the solver tolerance at and above the mean-field coupling.
+The [short-chain Fock table](exact_qpt_n2_n4.csv) stores the magnitude of the raw central spin product in `C_center_fock`. Although the experimental correlation subtracts the product of the one-spin means, this subtraction vanishes in the parity-even variational state; it can remain appreciable for unprojected Fock iterates that did not reach the solver tolerance at or above the mean-field coupling.
 
 ## Reproducing all calculations and figures
 
@@ -29,7 +29,7 @@ To redraw the nine figures and the alternative calculations from the saved CSVs,
 python benchmarks/rabi_hubbard/reproduce_2110_03227.py --suite plot
 ```
 
-The [figure comparisons](../../docs/benchmarks/experiments/mei_2022_rabi_hubbard.yml) include four additional WebPs. In Fig. 3 the [Fock](../../docs/assets/benchmarks/mei_2022_rabi_hubbard/repro_2110_fig3_fock.webp) and [TD-NGSMPS](../../docs/assets/benchmarks/mei_2022_rabi_hubbard/repro_2110_fig3_td.webp) views use the same axes and mark unavailable observables. The [symmetric branch of Fig. S5](../../docs/assets/benchmarks/mei_2022_rabi_hubbard/repro_2110_figS5_symmetric.webp) keeps the crossing guides fixed. The [local cutoffs in Fig. S9](../../docs/assets/benchmarks/mei_2022_rabi_hubbard/repro_2110_figS9_local.webp) use the four-ion trajectories from Fig. S8.
+The [figure comparisons](../../docs/benchmarks/experiments/mei_2022_rabi_hubbard.yml) include four additional WebPs: for Fig. 3, the [Fock](../../docs/assets/benchmarks/mei_2022_rabi_hubbard/repro_2110_fig3_fock.webp) and [TD-NGSMPS](../../docs/assets/benchmarks/mei_2022_rabi_hubbard/repro_2110_fig3_td.webp) views use the same axes and mark unavailable observables; the [symmetric branch of Fig. S5](../../docs/assets/benchmarks/mei_2022_rabi_hubbard/repro_2110_figS5_symmetric.webp) keeps the crossing guides fixed; and the [local cutoffs in Fig. S9](../../docs/assets/benchmarks/mei_2022_rabi_hubbard/repro_2110_figS9_local.webp) use the four-ion trajectories from Fig. S8.
 
 <details>
 <summary>Recompute the data and figures</summary>

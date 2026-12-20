@@ -1,4 +1,4 @@
-/* Without JavaScript the complete, linked catalogue remains available. The
+/* Without JavaScript the complete, linked catalog remains available. The
    build supplies the fields, their choices and the relations between them. */
 (() => {
   const normalize = (text) =>

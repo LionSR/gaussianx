@@ -68,7 +68,7 @@ def plaquette_chern_number(frames: Array, weights: Array | None = None) -> Array
 
     `frames` has shape `(nkx, nky, n, n_occ)` and holds a basis of the occupied
     subspace at each grid point; the links are the unit-modulus determinants of
-    the overlaps between neighbouring frames, so the result does not depend on
+    the overlaps between neighboring frames, so the result does not depend on
     the gauge of each frame. With `weights=None` every plaquette has unit weight
     and the sum is the Chern number in the sign convention of `1308.0316` Eq. (13)
     and `1405.0447` Eq. (24). Otherwise `weights` has shape `(nkx, nky)` and

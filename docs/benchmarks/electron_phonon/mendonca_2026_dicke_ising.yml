@@ -8,7 +8,7 @@ nav_order: 60
 subtitle: Spins in a cavity
 
 scope_note: |-
-  The calculations use the published chain sizes, up to 100 spins. Each Fig. 5(c) timing bar uses {measurement:runs.local} runs, as in the paper ({measurement:runs.paper}), and 100 for our phase-informed start window, on different hardware and software.
+  The calculations use the published chain sizes up to 100 spins. Each Fig. 5(c) timing bar uses {measurement:runs.local} runs, as in the paper ({measurement:runs.paper}), and 100 runs for our phase-informed start window, measured on different hardware and software.
 
 intro: |-
   With no direct interaction between spins, GaussianX treats them as one collective spin. When neighboring spins interact, a matrix product state tracks correlations along the ring.
@@ -64,18 +64,18 @@ notes:
     tags: [s3, c5, formula]
     refs: [fig2(b), eqa2]
     body: |-
-      At $g=0.8$ and $\omega=\varepsilon=1$, the printed formula in [Appendix A][appa] gives `0.27117` photons per spin. The ground-state solver gives `0.54234375`, consistent with the plotted value of about $0.542$ in [Fig. 2(b)][fig2].
+      At $g=0.8$ and $\omega=\varepsilon=1$, the printed formula in [Appendix A][appa] gives `0.27117` photons per spin, whereas the ground-state solver yields `0.54234375`, consistent with the plotted value of about $0.542$ in [Fig. 2(b)][fig2].
 
-      [Eq. (A2)][eqa2] uses the prefactor $1/(2\omega^2)$. Evaluating Eqs. [(19)][eq19], [(20)][eq20] and [(C3)][eqc3] at $\lambda=\xi=0$ with $\Delta_x^*=-(g'/\omega)\langle S^x\rangle$ gives $\langle n\rangle/N=(g^2-g_c^4/g^2)/\omega^2$. The function `gaussianx.models.dicke_ising.dicke_mft_observables` uses this expression.
+      While [Eq. (A2)][eqa2] uses the prefactor $1/(2\omega^2)$, evaluating Eqs. [(19)][eq19], [(20)][eq20], and [(C3)][eqc3] at $\lambda=\xi=0$ with $\Delta_x^*=-(g'/\omega)\langle S^x\rangle$ gives $\langle n\rangle/N=(g^2-g_c^4/g^2)/\omega^2$, which is implemented in `gaussianx.models.dicke_ising.dicke_mft_observables`.
 
   - id: note-panel-labels
     aliases: [note-locate-the-energy-and-order-parameters-in-fig-2]
-    note: Which observables are in each panel?
+    note: Observables shown in each panel
     collapsed: true
     tags: [s1, c5, labels]
     refs: [fig2]
     body: |-
-      [Sec. IV.A.2][seciva2] refers to Figs. [2(b)][fig2] and 2(c). In the figure, panel (a) shows $E_0/N$. Panel (b) shows $\langle n\rangle/N$ and $\lvert\langle m_z\rangle\rvert$.
+      [Sec. IV.A.2][seciva2] refers to Figs. [2(b)][fig2] and 2(c), whereas in the figure itself panel (a) shows $E_0/N$ and panel (b) shows $\langle n\rangle/N$ and $\lvert\langle m_z\rangle\rvert$.
 
   - id: note-energy-origin
     aliases: [note-compare-energies-with-the-same-zero-point]
@@ -122,9 +122,9 @@ notes:
     refs: [fig5(c)]
     limits: [runs]
     body: |-
-      Published Fig. 5(c) times {measurement:runs.paper} realizations per bar with `ITensors.jl` on 24 cores of PLGrid Helios. Footnote 1 states that both solvers start from a random state, use cutoff and tolerance `1e-8` and at least ten sweeps. Its bars show NGS-DMRG several times faster than Reference DMRG at all three couplings; the timings are not published as numbers.
+      Published Fig. 5(c) times {measurement:runs.paper} realizations per bar with `ITensors.jl` on 24 cores of PLGrid Helios. Footnote 1 states that both solvers start from a random state and use cutoff and tolerance `1e-8` with at least ten sweeps. Its bars show NGS-DMRG several times faster than Reference DMRG at all three couplings; the timings are not published as numbers.
 
-      We time {measurement:runs.local} realizations per bar at $N = 100$, $J = -0.8$ with `quimb` DMRG2 on two threads of an Intel Xeon Platinum 8268, with the same energy tolerance for both methods: a change of the total energy below `1e-8` (cutoff `1e-8`). For NGS-DMRG this is the change between outer iterations (at most 20), which must also move $S^x$ and $\lambda$ by less than `1e-3`; every inner DMRG solve must meet the energy tolerance per full sweep, after at least 20 half-sweeps on the first solve and 2 on later, warm-started ones (60 at most). Inner solves stop at that cap in 1, 15 and 3 of the 500 uniform-window runs at $g = 0.7, 0.8, 0.9$ and in 1 of the 300 phase-informed runs. Reference DMRG ($n_{\max} = 350$) must meet the tolerance per full sweep after at least 20 and at most 60 half-sweeps. Capped runs are included in the medians. NGS-DMRG starts from a random MPS and random $(\lambda, S^x)$, with $\lambda \in [0.15, 0.55]$. In the uniform window $S^x \in [0, N/2]$ at every $g$. The paper gives no starting values. Our phase-informed window, which uses knowledge of the phase, draws $S^x \in [0, 0.15N]$ at $g = 0.7$ and $[0.30N, 0.48N]$ at $g = 0.8, 0.9$ (100 starts per $g$). The seeded reference starts from a coherent photon state of the known superradiant amplitude, $\alpha = -\sqrt{0.48N}$ at $g = 0.8$ and $-\sqrt{0.68N}$ at $g = 0.9$ (a random MPS at $g = 0.7$). Median runtimes (interquartile range) are:
+      We time {measurement:runs.local} realizations per bar at $N = 100$, $J = -0.8$ with `quimb` DMRG2 on two threads of an Intel Xeon Platinum 8268, applying the same energy tolerance to both methods: a change in total energy below `1e-8` (cutoff `1e-8`). For NGS-DMRG, this criterion applies between outer iterations (at most 20), which must also move $S^x$ and $\lambda$ by less than `1e-3`, while every inner DMRG solve must meet the energy tolerance per full sweep after at least 20 half-sweeps on the first solve and 2 on later warm-started solves (at most 60). Inner solves stop at that cap in 1, 15, and 3 of the 500 uniform-window runs at $g = 0.7, 0.8, 0.9$ and in 1 of the 300 phase-informed runs. Reference DMRG ($n_{\max} = 350$) must meet the tolerance per full sweep after at least 20 and at most 60 half-sweeps, and capped runs are included in the medians. NGS-DMRG starts from a random MPS and random $(\lambda, S^x)$, with $\lambda \in [0.15, 0.55]$ and $S^x \in [0, N/2]$ at every $g$ in the uniform window (the paper does not specify starting values). Our phase-informed window, which uses knowledge of the phase, draws $S^x \in [0, 0.15N]$ at $g = 0.7$ and $[0.30N, 0.48N]$ at $g = 0.8, 0.9$ (100 starts per $g$). The seeded reference starts from a coherent photon state of the known superradiant amplitude, $\alpha = -\sqrt{0.48N}$ at $g = 0.8$ and $-\sqrt{0.68N}$ at $g = 0.9$ (a random MPS at $g = 0.7$). Median runtimes (interquartile range) are:
 
       | $g$ | NGS-DMRG, uniform window | NGS-DMRG, phase-informed window | Reference, symmetry-broken seed | Reference, random start |
       |---|---|---|---|---|
@@ -134,12 +134,12 @@ notes:
 
       NGS-DMRG is not faster than Reference DMRG at any $g$ in `quimb`, from either start window, so the published speed-up is not reproduced. The phase-informed window shortens NGS-DMRG by up to a factor 1.5 against the uniform one.
 
-      At $g = 0.8$, just above the first-order transition $g_c \approx 0.791$, the outcome depends on the start. Of the 500 uniform-window NGS-DMRG runs, 248 converge to the superradiant ground state, 12 stop at the 20-iteration cap already at its energy, 14 converge to the metastable normal state ($-0.802307$ per spin) and 226 stop at the cap on the normal side; with up to 60 iterations, 6 of the latter converge in 24–30 iterations to the metastable normal state. All 100 phase-informed runs converge to the superradiant state. All 500 random-start reference runs converge in the metastable normal branch, `8.9e-3` per spin above the ground state. None of the 500 seeded reference runs meets the tolerance within 60 half-sweeps, nor within 120 in six reruns. A rerun with the energy printed per sweep finds a slow descent, not a plateau: a drop of `2e-4` in the total energy near half-sweep 40, then about `6e-7` per full sweep at half-sweep 60. Its energy ($-0.8115416$ per spin at 60 half-sweeps, $-0.8115418$ at 120) is therefore an upper bound, and its time is the time to the cap. The lowest NGS-DMRG energy over all starts at $g = 0.8$ is $-0.811453$ per spin, `8.9e-5` above this bound. At $g = 0.7$ and $0.9$ it lies `1.4e-4` and `2.0e-5` per spin above the converged reference.
+      At $g = 0.8$, just above the first-order transition $g_c \approx 0.791$, the outcome depends on the start. Of the 500 uniform-window NGS-DMRG runs, 248 converge to the superradiant ground state, 12 stop at the 20-iteration cap already at its energy, 14 converge to the metastable normal state ($-0.802307$ per spin), and 226 stop at the cap on the normal side; with up to 60 iterations, 6 of the latter converge in 24–30 iterations to the metastable normal state. All 100 phase-informed runs converge to the superradiant state, whereas all 500 random-start reference runs converge in the metastable normal branch, `8.9e-3` per spin above the ground state. None of the 500 seeded reference runs meets the tolerance within 60 half-sweeps, nor within 120 in six reruns. A rerun with the energy printed per sweep finds a slow descent rather than a plateau: a drop of `2e-4` in total energy near half-sweep 40, then about `6e-7` per full sweep at half-sweep 60. Its energy ($-0.8115416$ per spin at 60 half-sweeps, $-0.8115418$ at 120) is therefore an upper bound, and its time is the time to the cap. The lowest NGS-DMRG energy over all starts at $g = 0.8$ is $-0.811453$ per spin, `8.9e-5` above this bound; at $g = 0.7$ and $0.9$, it lies `1.4e-4` and `2.0e-5` per spin above the converged reference.
 
 methods:
   - name: Mendonça, Wang & Jachymski (2026) · Method and code
     settings: |-
-      The spins couple to one light mode. The Ising coupling $J$ acts between neighbors on the ring.
+      The spins couple to one light mode, while the Ising coupling $J$ acts between neighbors on the ring:
 
       $$
       H_{\mathrm{DI}} = \omega\, a^\dagger a + \varepsilon \sum_{j=1}^N s_j^z + \frac{2g}{\sqrt{N}} \sum_{j=1}^N s_j^x (a + a^\dagger) - 4J \sum_{\langle i,j\rangle} s_i^z s_j^z,
@@ -149,7 +149,7 @@ methods:
     modules: |-
       `gaussianx.models.dicke_ising`, `gaussianx.tn.dicke_ising` (optional `[tn]`), `gaussianx.minimizers.lbfgs`, `gaussianx.group.su2`, `gaussianx.fock` · **Benchmark script:** [reproduce_2607_17934.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/dicke_ising/reproduce_2607_17934.py)
     compute: |-
-      Figs. 2–4, 5(a–b) and 6–8: Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`, 8 parallel workers for multi-$N$ sweeps), `3,222.5 s` of compute at full published $N = 10\text{–}100$. Fig. 5(c): `1,500` timed NGS-DMRG runs from a uniform start window, each paired with a seeded Reference DMRG run, `1,500` random-start Reference DMRG runs and `300` NGS-DMRG runs from a phase-informed start window, all at $N = 100$: `67.6 h` serial, split into job arrays of two-core tasks on Intel Xeon Platinum 8268 nodes (`OMP_NUM_THREADS=2`, `quimb` 1.16, JAX 0.12), about 135 core-hours. Plotting and WebP export take about `10 s`.
+      Figs. 2–4, 5(a–b), and 6–8: Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`, 8 parallel workers for multi-$N$ sweeps), `3,222.5 s` of compute at full published $N = 10\text{–}100$. Fig. 5(c): `1,500` timed NGS-DMRG runs from a uniform start window, each paired with a seeded Reference DMRG run, `1,500` random-start Reference DMRG runs, and `300` NGS-DMRG runs from a phase-informed start window, all at $N = 100$: `67.6 h` serial, split into job arrays of two-core tasks on Intel Xeon Platinum 8268 nodes (`OMP_NUM_THREADS=2`, `quimb` 1.16, JAX 0.12), about 135 core-hours. Plotting and WebP export take about `10 s`.
 
   - ledger:
       rows:
@@ -165,22 +165,22 @@ methods:
         - description: Dicke–Ising Gaussian-limit phase diagram (with AFM-SP coexistence inset) and $N = 100$ cuts at $J = 0.4, 0.8, -0.8, -0.3$
           refs: [fig3]
           tags: [compared]
-          detail: The continuous FM line, the tricritical point and the AFM spinodal are closed-form expressions. The first-order and AFM boundaries are located numerically.
+          detail: The continuous FM line, the tricritical point, and the AFM spinodal are closed-form expressions, whereas the first-order and AFM boundaries are located numerically.
         - description: |-
             NGS-DMRG accuracy at $J = -0.8$ ($N = 10\text{–}100$): per-spin energy error vs. $g$, algebraic $1/N$ decay, and $\langle n \rangle / N$
           refs: [fig4]
           tags: [compared]
-          detail: NGS-DMRG against our own reference DMRG. No published values were digitized.
+          detail: NGS-DMRG against our own reference DMRG (no published values were digitized).
         - description: |-
             Computational cost at $J = -0.8$: max bond dimension $\chi$, exponential outer-loop convergence, and $N = 100$ runtime
           refs: [fig5]
           tags: [partial]
           limits: [runs]
-          detail: Panel (c) differs, NGS-DMRG is not faster in `quimb`
+          detail: Panel (c) differs; NGS-DMRG is not faster in `quimb`
         - description: Reference spin–boson DMRG Fock truncation convergence ($N = 40, J = 0.8$, $n_{\max} = 40\text{–}160$)
           refs: [fig6]
           tags: [compared]
-          detail: Our reference DMRG at six Fock cutoffs. No published values were digitized.
+          detail: Our reference DMRG at six Fock cutoffs (no published values were digitized).
         - description: Expanded max bond dimension $\chi$ vs. $g$ across $J = 0.4, 0.8, -0.3, -0.8$ ($N = 10\text{–}100$)
           refs: [fig7]
           tags: [compared]
@@ -188,11 +188,11 @@ methods:
         - description: Expanded per-spin energy error vs. $N$ across $J = 0.4, 0.8, -0.3, -0.8$
           refs: [fig8]
           tags: [compared]
-          detail: NGS-DMRG against our own reference DMRG. No published values were digitized.
+          detail: NGS-DMRG against our own reference DMRG (no published values were digitized).
 
 results:
   - text: |-
-      The Dicke model couples all spins to one light mode. Turning on $J$ adds a direct interaction between neighboring spins on a ring, giving the Dicke–Ising Hamiltonian
+      The Dicke model couples all spins to one light mode, and turning on $J$ adds a direct interaction between neighboring spins on a ring, giving the Dicke–Ising Hamiltonian
 
   - text: |-
       $$
@@ -219,7 +219,7 @@ results:
         image: mendonca_2026_dicke_ising/repro_2607_fig2.webp
         alt: gaussianx Fig. 2 Pure Dicke
       result: |-
-        Exploits total-spin conservation $S = N/2$ ($\dim = N + 1$) via `exact_dicke_spin_solver` and `solve_dicke_exact` across all 7 sizes and exact published cutoffs (`max_tail = 1.41e-11`), cross-checked at $N = 10, g = 0.6$ against full-chain `quimb` DMRG2 (`8.68e-14` NGS diff, `1.55e-11` Ref diff). Strictly obeys $E_{\mathrm{exact}} \le E_{\mathrm{NGS}} \le E_{\mathrm{GS}}$ everywhere (`max_var_violation = -1.58e-12`). At $g = 0.8$, GS gives $E_0 / N = -0.737656$, $\langle n \rangle / N = 0.542344$ (confirming the $1/\omega^2$ prefactor vs. App. A the $1/(2\omega^2)$ factor in [Eq. A2][eqa2]), and $\lvert m_z \rvert = 0.195313$; at $N = 100$, $\max\lvert E_{\mathrm{NGS}} - E_{\mathrm{exact}}\rvert / N = 8.98 \times 10^{-5}$.
+        The pure Dicke calculation exploits total-spin conservation $S = N/2$ ($\dim = N + 1$) via `exact_dicke_spin_solver` and `solve_dicke_exact` across all 7 sizes and exact published cutoffs (`max_tail = 1.41e-11`), cross-checked at $N = 10$ and $g = 0.6$ against full-chain `quimb` DMRG2 (`8.68e-14` NGS diff, `1.55e-11` Ref diff). The variational ordering $E_{\mathrm{exact}} \le E_{\mathrm{NGS}} \le E_{\mathrm{GS}}$ holds everywhere (`max_var_violation = -1.58e-12`). At $g = 0.8$, GS gives $E_0 / N = -0.737656$, $\langle n \rangle / N = 0.542344$ (confirming the $1/\omega^2$ prefactor rather than the $1/(2\omega^2)$ factor in Appendix A, [Eq. A2][eqa2]), and $\lvert m_z \rvert = 0.195313$; at $N = 100$, $\max\lvert E_{\mathrm{NGS}} - E_{\mathrm{exact}}\rvert / N = 8.98 \times 10^{-5}$.
 
   - divider: true
 
@@ -238,7 +238,7 @@ results:
         image: mendonca_2026_dicke_ising/repro_2607_fig3.webp
         alt: gaussianx Fig. 3 Dicke-Ising Phase Diagram
       result: |-
-        Reparametrizing the Gaussian limit via $h_x = g'\Delta_x/2$ reduces the 2D $(J, g)$ minimization to exact 1D optimization $\min_{h_x} [\frac{\omega}{4g^2} h_x^2 + e_{\mathrm{spin}}(h_x; J)]$ (`gaussian_effective_energy_curve` with even-symmetric $u = h_x^2$ spline over `solve_ising_mixed_field_dmrg`). This minimization locates three boundaries numerically (solid lines with markers in panel (a)): the first-order FM boundary for $J \ge 0.52$ ($g_c(0.8) = 1.0213$, $g_c(1.0) = 1.1096$), the first-order AFM boundary for $J \le -0.40$ ($g_c(-0.8) = 0.7910$, $g_c(-1.0) = 0.8957$), and the upper edge of the AFM-SP coexistence sliver in the inset ($g = 0.3278$ at $J = -0.30$, pinching off near $J = -0.38, g = 0.462$). The dashed curves are not computed by the scan. The continuous FM boundary for $J \in [-0.25, 0.5]$ is the closed-form expression $g_c(J) = \sqrt{1/4 + J}$ (so $g_c(0.4) = 0.8062$), the tricritical point $(J_{\mathrm{tri}}, g_{\mathrm{tri}}) = (0.5, \sqrt{3}/2 = 0.8660)$ is its endpoint formula, and the lower edge of the coexistence sliver is the closed-form AFM spinodal ($g = 0.3028$ at $J = -0.30$) at 10 of the 11 inset values of $J$. These three items therefore agree with the paper's formulas by construction. Panels (b)–(e) compare the $N = 100$ GS, NGS-DMRG, and our reference DMRG cuts across all four transitions; no published curve was digitized.
+        Reparameterizing the Gaussian limit via $h_x = g'\Delta_x/2$ reduces the 2D $(J, g)$ minimization to exact 1D optimization $\min_{h_x} [\frac{\omega}{4g^2} h_x^2 + e_{\mathrm{spin}}(h_x; J)]$ (`gaussian_effective_energy_curve` with an even-symmetric $u = h_x^2$ spline over `solve_ising_mixed_field_dmrg`). This minimization locates three boundaries numerically (solid lines with markers in panel (a)): the first-order FM boundary for $J \ge 0.52$ ($g_c(0.8) = 1.0213$, $g_c(1.0) = 1.1096$), the first-order AFM boundary for $J \le -0.40$ ($g_c(-0.8) = 0.7910$, $g_c(-1.0) = 0.8957$), and the upper edge of the AFM-SP coexistence sliver in the inset ($g = 0.3278$ at $J = -0.30$, pinching off near $J = -0.38, g = 0.462$). By contrast, the dashed curves are not computed by the scan: the continuous FM boundary for $J \in [-0.25, 0.5]$ is the closed-form expression $g_c(J) = \sqrt{1/4 + J}$ (so $g_c(0.4) = 0.8062$), the tricritical point $(J_{\mathrm{tri}}, g_{\mathrm{tri}}) = (0.5, \sqrt{3}/2 = 0.8660)$ is its endpoint formula, and the lower edge of the coexistence sliver is the closed-form AFM spinodal ($g = 0.3028$ at $J = -0.30$) at 10 of the 11 inset values of $J$, so these three items agree with the paper's formulas by construction. Panels (b)–(e) compare the $N = 100$ GS, NGS-DMRG, and our reference DMRG cuts across all four transitions; no published curves were digitized.
 
   - divider: true
 
@@ -276,7 +276,7 @@ results:
         image: mendonca_2026_dicke_ising/repro_2607_fig5.webp
         alt: gaussianx Fig. 5 Cost
       result: |-
-        (a) NGS-DMRG keeps $\chi \le 25$ across all $N = 10\text{–}100$ ($\chi = 4\text{–}17$ at $N = 100$), strictly below Reference DMRG ($\chi \le 104$ peaking at $g_c$). (b) Outer-loop energy differences $\lvert E_i - E_{i+1} \rvert$ decay exponentially to `< 1e-8` in `6` steps ($g = 0.9$), `8` steps ($g = 0.8$), and `11` steps ($g = 0.7$). (c) Over {measurement:runs.local} realizations per bar (`quimb`, two Xeon threads, one stopping rule for both methods), median NGS-DMRG times are `30.6 s`, `66.9 s` and `78.7 s` at $g = 0.7, 0.8, 0.9$ from a uniform start window and `20.3 s`, `58.4 s` and `60.1 s` from our phase-informed window. Reference DMRG takes `10.4 s`, `52.3 s` and `32.2 s` from a symmetry-broken seed (at $g = 0.8$ the time to its 60-half-sweep cap) and `11.0 s`, `42.1 s` and `37.3 s` from a random start, which at $g = 0.8$ stays in the metastable normal branch. Unlike the published bars, NGS-DMRG is not faster at any $g$ (see the Fig. 5(c) note).
+        (a) NGS-DMRG keeps $\chi \le 25$ across all $N = 10\text{–}100$ ($\chi = 4\text{–}17$ at $N = 100$), strictly below Reference DMRG ($\chi \le 104$ peaking at $g_c$). (b) Outer-loop energy differences $\lvert E_i - E_{i+1} \rvert$ decay exponentially to `< 1e-8` in `6` steps ($g = 0.9$), `8` steps ($g = 0.8$), and `11` steps ($g = 0.7$). (c) Over {measurement:runs.local} realizations per bar (`quimb`, two Xeon threads, one stopping rule for both methods), median NGS-DMRG times are `30.6 s`, `66.9 s`, and `78.7 s` at $g = 0.7, 0.8, 0.9$ from a uniform start window, and `20.3 s`, `58.4 s`, and `60.1 s` from our phase-informed window. Reference DMRG takes `10.4 s`, `52.3 s`, and `32.2 s` from a symmetry-broken seed (at $g = 0.8$, the time to its 60-half-sweep cap) and `11.0 s`, `42.1 s`, and `37.3 s` from a random start, which at $g = 0.8$ stays in the metastable normal branch. Unlike the published bars, NGS-DMRG is not faster at any $g$ (see the Fig. 5(c) note).
 
   - divider: true
 
@@ -294,7 +294,7 @@ results:
         image: mendonca_2026_dicke_ising/repro_2607_fig6.webp
         alt: gaussianx Fig. 6 Truncation
       result: |-
-        Evaluates `solve_dicke_ising_reference_dmrg` at $N = 40, J = 0.8$ (`cutoff = 1e-12`, `tol = 1e-11`) across $n_{\max} \in \{40, 60, 80, 100, 120, 160\}$ over $g \in [0.8, 1.2]$. Below $g_c \approx 1.02$, all cutoffs agree to the `1e-12` DMRG floor; in the superradiant phase at $g = 1.2$, $\lvert E_{40} - E_{60} \rvert = 1.609$, $\lvert E_{60} - E_{80} \rvert = 0.155$, $\lvert E_{80} - E_{100} \rvert = 4.34 \times 10^{-4}$, $\lvert E_{100} - E_{120} \rvert = 9.57 \times 10^{-9}$, and $\lvert E_{120} - E_{160} \rvert = 2.63 \times 10^{-13}$. The same ordering of curves appears in published Fig. 6 (compared by eye).
+        We evaluate `solve_dicke_ising_reference_dmrg` at $N = 40$ and $J = 0.8$ (`cutoff = 1e-12`, `tol = 1e-11`) across $n_{\max} \in \{40, 60, 80, 100, 120, 160\}$ over $g \in [0.8, 1.2]$. Below $g_c \approx 1.02$, all cutoffs agree to the `1e-12` DMRG floor; in the superradiant phase at $g = 1.2$, $\lvert E_{40} - E_{60} \rvert = 1.609$, $\lvert E_{60} - E_{80} \rvert = 0.155$, $\lvert E_{80} - E_{100} \rvert = 4.34 \times 10^{-4}$, $\lvert E_{100} - E_{120} \rvert = 9.57 \times 10^{-9}$, and $\lvert E_{120} - E_{160} \rvert = 2.63 \times 10^{-13}$. The same ordering of curves appears in published Fig. 6 (compared by eye).
 
   - divider: true
 
@@ -412,11 +412,13 @@ comparison:
         ([reproduce_2607_17934.py](dicke_ising/reproduce_2607_17934.py)) via `models.dicke_ising` and
         `tn.dicke_ising`
       limits: >-
-        Full published sizes $N = 10\text{–}100$ on Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`, `3222.5
-        s` without the Fig. 5(c) timing runs). Pure Dicke $N=100$ matches exact to `8.98e-5`; Dicke–Ising
-        errors fall `O(10^-3) -> O(10^-4)` from $N=10 \to 100$ with `max_tail <= 7.53e-9`; peak
-        $\chi_{\mathrm{NGS}}=(18,19,69,25)$ vs $\chi_{\mathrm{ref}}=(38,43,192,104)$, where 192 is the
-        reference solver's cap. Errors are against our own reference DMRG. In Fig. 3(a) the continuous FM
-        line, the tricritical point and the AFM spinodal are closed-form expressions. At $g=0.8$, [Eq. (A2)][dicke.eqa2]
-        gives a photon density of 0.271. Doubling it recovers the 0.542 in [Fig. 2(b)][dicke.fig2].
-        Compare energies with the same $+\omega/2$ convention.
+        Full published sizes $N = 10\text{–}100$ on an Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`,
+        `3222.5 s` excluding the Fig. 5(c) timing runs). Pure Dicke at $N=100$ matches the exact
+        solution to `8.98e-5`, while Dicke–Ising errors fall `O(10^-3) -> O(10^-4)` from
+        $N=10 \to 100$ with `max_tail <= 7.53e-9`; peak bond dimensions are
+        $\chi_{\mathrm{NGS}}=(18,19,69,25)$ versus $\chi_{\mathrm{ref}}=(38,43,192,104)$, where
+        192 is the reference solver's cap, and all errors are evaluated against our own reference
+        DMRG. In Fig. 3(a), the continuous FM line, the tricritical point, and the AFM spinodal are
+        closed-form expressions. At $g=0.8$, [Eq. (A2)][dicke.eqa2] gives a photon density of 0.271,
+        which doubles to recover the 0.542 in [Fig. 2(b)][dicke.fig2]; energy comparisons require
+        the same $+\omega/2$ convention.

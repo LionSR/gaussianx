@@ -5,10 +5,10 @@ label: Trapped ions
 order: 30
 nav_title: Spin–phonon coupling in ions
 nav_order: 30
-scope_note: Figure 2 scans {measurement:phase} with checks at 48. Figure S6 covers {measurement:width}. The DMRG data come from the paper.
+scope_note: Figure 2 scans {measurement:phase} with checks at 48 ions, Figure S6 covers {measurement:width}, and the DMRG data come from the paper.
 
 intro: |-
-  A spin can displace even a distant ion. GaussianX tracks this effect by letting each ion’s equilibrium position depend on the spin configuration.
+  A spin can displace even a distant ion; GaussianX tracks this effect by letting each ion’s equilibrium position depend on the spin configuration.
 
 papers:
   - arxiv: 2108.13730v2
@@ -65,7 +65,7 @@ notes:
       - file: benchmarks/ions/profile.py#L28-L75
       - file: benchmarks/ions/README.md#L48-L59
     body: |-
-      On a shared Apple M5 CPU in float64, evaluating the dipolar hopping sum and its gradient took {measurement:gradient-48} at 48 ions and {measurement:gradient-96} at 96 ions. These are the fastest of three timed calls after compilation on a random paired state. They exclude the optimization loop. Peak resident memory reached {measurement:rss-48} and {measurement:rss-96} respectively. Both readings include earlier sizes in the same process.
+      On a shared Apple M5 CPU in float64, evaluating the dipolar hopping sum and its gradient took {measurement:gradient-48} at 48 ions and {measurement:gradient-96} at 96 ions; these timings are the fastest of three timed calls after compilation on a random paired state and exclude the optimization loop. Peak resident memory reached {measurement:rss-48} and {measurement:rss-96}, respectively, with both readings including earlier sizes in the same process.
 
   - id: note-slater-selection
     note: How the saved Slater energies were selected
@@ -78,44 +78,44 @@ notes:
       - file: benchmarks/ions/README.md#L78-L93
       - file: benchmarks/ions/plot_2108_figures.py#L177-L181
     body: |-
-      For each parameter set we selected the lowest Slater energy $E/(2N)$. Of 73 selected starts, 25 have `converged=False` in the earlier SciPy run. The [energy table](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/energies.csv) contains 46 comparisons for [Fig. S3][figs3], including alternative calibrations. Ten carry this flag. The plot uses 34 points at $N=48$, $N_e=12$, hopping 2 and stiffness coefficient 1. Eight of these carry the flag. Separately, the [paired start](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/starts.csv#L124) at $\xi=-3$, $F_z=1.9$ also has `converged=False`. The stopping status alone gives no error bound on the plotted energy.
+      For each parameter set, we selected the lowest Slater energy $E/(2N)$. Of the 73 selected starts, 25 have `converged=False` in the earlier SciPy run: ten of the 46 comparisons for [Fig. S3][figs3] in the [energy table](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/energies.csv) (which includes alternative calibrations) and eight of the 34 plotted points at $N=48$, $N_e=12$, hopping 2, and stiffness coefficient 1. Separately, the [paired start](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/starts.csv#L124) at $\xi=-3$, $F_z=1.9$ also has `converged=False`. The stopping status alone does not bound the error on the plotted energy.
 
   - id: note-compare-squared-frequencies-and-check-the-stiffness-in-fig-1b
     note: Compare squared frequencies and check the stiffness in Fig. 1(b)
     tags: [s4, c4, inferred, parameters, convention]
     refs: [fig1(b), eqs13, eqs4]
     body: |-
-      At $\xi=3$, the frequency from [Eq. (S13)][eqs13] with $K=I+2\beta L$ reaches $91.67$. The graph reaches about $4200$. Squaring that frequency gives $8403$. [Eq. (S4)][eqs4] lists $c_{x,y}=1$ and $c_z=-2$. Borrowing the transverse coefficient $c_{x,y}=1$ for this comparison gives $64.82$ for the frequency and $4202$ for its square.
+      At $\xi=3$, the frequency from [Eq. (S13)][eqs13] with $K=I+2\beta L$ reaches $91.67$, whose square is $8403$, whereas the published graph reaches about $4200$. Because [Eq. (S4)][eqs4] lists $c_{x,y}=1$ and $c_z=-2$, borrowing the transverse coefficient $c_{x,y}=1$ for this comparison gives $64.82$ for the frequency and $4202$ for its square.
 
-      Plotting the squared frequencies of $K=I+\beta L$ also gives $5.201$, $1.529$ and $1.004$ at $\xi=0,-0.9,-3$. These agree with the other three plotted endpoints near $5.2$, $1.5$ and $1.0$. This interpretation applies to panel (b). Use the frequencies themselves for the coupling in (c), and check the transverse exchange separately in [Fig. S1][figs1].
+      Plotting the squared frequencies of $K=I+\beta L$ also gives $5.201$, $1.529$, and $1.004$ at $\xi=0,-0.9,-3$, in agreement with the other three plotted endpoints near $5.2$, $1.5$, and $1.0$. This interpretation applies to panel (b), whereas panel (c) uses the frequencies themselves for the coupling, and the transverse exchange is checked separately in [Fig. S1][figs1].
 
   - id: note-how-chain-length-shifts-the-phase-boundaries-in-fig-2
     note: How chain length shifts the phase boundaries in Fig. 2
     tags: [size]
     refs: [fig2]
     body: |-
-      At $\xi=-3$, the [32-ion boundary](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/fig2_boundaries.csv) between the polarized charge-density wave and phase separation is near $F_z=2.23$. At 48 ions the [selected state](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/families.csv) changes between $2.8$ and $2.9$. The star at $2.85$ marks the midpoint. The paper’s transition appears near $3.25$. We did not repeat the DMRG calculations.
+      At $\xi=-3$, the [32-ion boundary](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/fig2_boundaries.csv) between the polarized charge-density wave and phase separation lies near $F_z=2.23$, while at 48 ions the [selected state](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/families.csv) changes between $2.8$ and $2.9$ (marked by a star at the midpoint $2.85$). For comparison, the paper’s transition appears near $3.25$; we did not repeat the DMRG calculations.
 
   - id: note-align-the-spin-and-phonon-axes-before-comparing-fig-3-with-dmrg
     note: Stripe orientation and phonon numbers in Fig. 3
     tags: [convention]
     refs: [fig3, figs4]
     body: |-
-      We used the paper’s phonon numbers to [calibrate the mass](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/README.md#L106-L111) and panel (b) to decide whether $n_s$ includes the vacuum contribution $1/2$. These numbers describe the calibration. In (d) the coherent contribution is $2.0717$ here and $2.06$ in the paper. In (c), at $(F_z,\xi)=(1.2,-2.1)$, our Slater state is more localized. We obtain $n_c=1.119$, $n_s=0.529$ versus the published $0.65$ and $0.75$. The [saved texture](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/s4_textures.npz) has a defect at sites 16–17 with $\max|\Pi|=0.6363$. The display clips the color scale at $\pm0.10$. In (a), the vertical axis is the phonon index $j$ in both plots. Our stripes run vertically and the published stripes run horizontally. The labels alone cannot explain this difference.
+      We used the paper’s phonon numbers to [calibrate the mass](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/README.md#L106-L111) and panel (b) to decide whether $n_s$ includes the vacuum contribution $1/2$, so these values reflect that calibration. In panel (d), the coherent contribution is $2.0717$ here versus $2.06$ in the paper. In panel (c) at $(F_z,\xi)=(1.2,-2.1)$, our Slater state is more localized, giving $n_c=1.119$ and $n_s=0.529$ versus the published $0.65$ and $0.75$; the [saved texture](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/s4_textures.npz) has a defect at sites 16–17 with $\max|\Pi|=0.6363$, and the display clips the color scale at $\pm0.10$. In panel (a), although the vertical axis is the phonon index $j$ in both plots, our stripes run vertically whereas the published stripes run horizontally, a difference that the axis labels alone cannot explain.
 
   - id: note-compare-both-stiffness-coefficients-for-fig-s1
     note: Compare both stiffness coefficients for Fig. S1
     tags: [s3, c3, parameters]
     refs: [figs1, eqs4]
     body: |-
-      At $\log_{10}\beta_{x,y} = -1$, literal [Eq. (S4)][eqs4] ($K = I + \beta L$) gives $J(5)/J(1) = 0.0137$ and $J(10)/J(1) = 0.00156$. Doubling the off-diagonal stiffness ($K = I + 2\beta L$) gives $J(5)/J(1) = 0.0208$ and $J(10)/J(1) = 0.00223$. That doubled curve matches the upper green dotted line in printed [Fig. S1][figs1]. `gaussianx` plots both $\beta$ and $2\beta$ curves at $\log_{10}\beta_{x,y} = -1$.
+      At $\log_{10}\beta_{x,y} = -1$, evaluating [Eq. (S4)][eqs4] literally ($K = I + \beta L$) gives $J(5)/J(1) = 0.0137$ and $J(10)/J(1) = 0.00156$, whereas doubling the off-diagonal stiffness ($K = I + 2\beta L$) gives $J(5)/J(1) = 0.0208$ and $J(10)/J(1) = 0.00223$, matching the upper green dotted line in printed [Fig. S1][figs1]. Accordingly, `gaussianx` plots both the $\beta$ and $2\beta$ curves at $\log_{10}\beta_{x,y} = -1$.
 
   - id: note-read-the-stiffness-label-in-fig-s3-as-a-logarithm
     note: Read the stiffness label in Fig. S3 as a logarithm
     tags: [s2, c4, labels]
     refs: [figs3]
     body: |-
-      The printed caption writes $\beta = \pm 3.0$ instead of $\xi = \log_{10}\beta = \pm 3.0$. Use the logarithmic values to set the stiffness.
+      The printed caption writes $\beta = \pm 3.0$ instead of $\xi = \log_{10}\beta = \pm 3.0$, so the stiffness is set from the logarithmic values.
 
   - id: note-energy-offsets-in-fig-s3
     note: Energy offsets in Fig. S3
@@ -130,16 +130,16 @@ notes:
         filling: 0.25
       observables: [ground-state energy, particle-number variance]
     body: |-
-      For the stiff chain at $\xi=-3$, $F_z\le2.8$, the selected Slater energies lie about $0.008$–$0.018$ below the digitized NGS values and $0.005$–$0.008$ below DMRG. For the soft chain at $\xi=3$, paired states at fixed mean number lie $0.027$–$0.038$ above published NGS across the 17 couplings. Their energies lie below the Slater energies while their particle-number variances range from $2.95$ to $9.54$. The source of the offsets remains open.
+      For the stiff chain at $\xi=-3$ and $F_z\le2.8$, the selected Slater energies lie about $0.008$–$0.018$ below the digitized NGS values and $0.005$–$0.008$ below DMRG. For the soft chain at $\xi=3$, paired states at fixed mean particle number lie $0.027$–$0.038$ above published NGS across the 17 couplings; their energies remain below the Slater energies while their particle-number variances range from $2.95$ to $9.54$. The source of these offsets remains open.
     next_check: |-
-      Check the exchange calibration, particle-number constraint and convergence logs before comparing absolute energies.
+      Check the exchange calibration, particle-number constraint, and convergence logs before comparing absolute energies.
 
   - id: note-check-the-normalization-and-competing-states-in-fig-s5
     note: Check the normalization and competing states in Fig. S5
     tags: [s3, c4, convention, convergence]
     refs: [figs5, eqs44]
     body: |-
-      The caption writes $\beta$ where we read $\xi=\log_{10}\beta$. We [chose the factor of four](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/README.md#L112) in $S(q)/4$ using the vertical scale of Fig. S5(b). This panel calibrates the normalization of [Eq. (S44)][eqs44]. Since $\sigma_i^z=2n_i-1$, this uses the shifted density $n_i-1/2$. Replacing it by $n_i$ can change the curve away from reciprocal lattice momenta.
+      The caption writes $\beta$ where we read $\xi=\log_{10}\beta$. We [chose the factor of four](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/README.md#L112) in $S(q)/4$ from the vertical scale of Fig. S5(b), which calibrates the normalization of [Eq. (S44)][eqs44]. Because $\sigma_i^z=2n_i-1$, this uses the shifted density $n_i-1/2$, whereas replacing it with $n_i$ can change the curve away from reciprocal-lattice momenta.
 
   - id: note-bragg-peaks-in-fig-s5ac
     note: Bragg peaks in Fig. S5(a,c)
@@ -153,7 +153,7 @@ notes:
         initial_density_profiles: original
       observables: [spin structure factor, final energy]
     body: |-
-      At half filling in (a), $\xi=-2.4$ and $F_z=2.1$, our 48-ion state has one main peak of height $11.68$ at $q=\pi$. Published [Fig. S5(a)][figs5] shows three peaks below $3$. In (c) at $F_z=1.2$, $\xi=-2.1$, our largest peaks in the displayed interval are $0.698$ at $q=31\pi/48,65\pi/48$. The published peaks appear near $2.2$. The initial density profiles could distinguish competing states.
+      At half filling in panel (a) ($\xi=-2.4$, $F_z=2.1$), our 48-ion state has one dominant peak of height $11.68$ at $q=\pi$, whereas published [Fig. S5(a)][figs5] shows three peaks below $3$. In panel (c) ($F_z=1.2$, $\xi=-2.1$), our largest peaks in the displayed interval are $0.698$ at $q=31\pi/48,65\pi/48$, compared with published peaks near $2.2$. Comparing the initial density profiles could distinguish competing states.
     next_check: |-
       Compare the initial density profiles and final energies in both panels to identify competing states.
 
@@ -162,21 +162,21 @@ notes:
     tags: [s3, c4, inferred, convention]
     refs: [figs6, eqs46]
     body: |-
-      1. **Width convention.** For $-1\le\langle\sigma_n^z\rangle\le1$, [Eq. (S46)][eqs46] simplifies to $W_{z,\mathrm{S46}}=\tfrac12\sum_{n=1}^N(z_n-z_c)^2(1-|\langle\sigma_n^z\rangle|)$ in sites squared. We inferred that [Fig. S6(b)][figs6] might show its square root in sites. The curves narrow with increasing force. At $F_z=5$ we obtain $9.51$ sites for $N=48$, while the published curve reads about $7$ by eye. The caption gives no chain length.
-      2. **Finite-size onset.** Published Fig. S6(b) starts near $F_z=3.5$. At $\xi=3$, interpolation between [the saved energies](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/sizes.csv) gives a Slater crossing near $F_z=4.62$ for $N=48$ and $2.68$ for $N=96$. The width scan includes a phase-separated solution at $F_z=4.5$ for $N=48$. The largest chain we studied has 96 ions. We did not time a 400-ion gradient or repeat the paper’s extrapolation.
+      1. **Width convention.** For $-1\le\langle\sigma_n^z\rangle\le1$, [Eq. (S46)][eqs46] simplifies to $W_{z,\mathrm{S46}}=\tfrac12\sum_{n=1}^N(z_n-z_c)^2(1-|\langle\sigma_n^z\rangle|)$ in sites squared, so we inferred that [Fig. S6(b)][figs6] may show its square root in sites. The curves narrow with increasing force: at $F_z=5$, we obtain $9.51$ sites for $N=48$, while the published curve reads about $7$ by eye, and the caption does not specify a chain length.
+      2. **Finite-size onset.** Published Fig. S6(b) starts near $F_z=3.5$, whereas at $\xi=3$ interpolating [the saved energies](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/sizes.csv) gives a Slater crossing near $F_z=4.62$ for $N=48$ and $2.68$ for $N=96$, and the width scan includes a phase-separated solution at $F_z=4.5$ for $N=48$. The largest chain we studied has 96 ions; we did not time a 400-ion gradient or repeat the paper’s extrapolation.
 
 methods:
   - name: Knörzer et al. (2021) · Method and code
     settings: |-
       The nine figures in [arXiv:2108.13730v2](https://arxiv.org/abs/2108.13730v2) (Figs. 1–3 and S1–S6) cover a spin–Holstein chain with long-range dipolar $XY$ exchange and dispersive longitudinal phonons.
 
-      The variational Lang–Firsov transform $U_S = \exp(i\,p^T \lambda n)$ acts on Slater or paired Jordan–Wigner Gaussian states. A string expectation is one Pfaffian of contractions. The [Majorana implementation](https://github.com/LionSR/gaussianx/blob/main/src/gaussianx/gaussian/strings.py#L12-L22) combines four real Pfaffians, or two for real $\Gamma_f$, without dividing by $\langle P_{ij}\rangle$.
+      The variational Lang–Firsov transformation $U_S = \exp(i\,p^T \lambda n)$ acts on Slater or paired Jordan–Wigner Gaussian states, where each string expectation reduces to a single Pfaffian of contractions. The [Majorana implementation](https://github.com/LionSR/gaussianx/blob/main/src/gaussianx/gaussian/strings.py#L12-L22) combines four real Pfaffians (or two when $\Gamma_f$ is real) without dividing by $\langle P_{ij}\rangle$.
 
-      The texture and structure-factor files for Figs. S4–S5 omit convergence diagnostics. The phase and width scans for Figs. 2 and S6 omit termination flags.
+      Convergence diagnostics are omitted from the saved texture and structure-factor files for Figs. S4–S5, and termination flags are omitted from the phase and width scans for Figs. 2 and S6.
     modules: |-
       `gaussianx.models.ions`, `gaussianx.gaussian.strings`, `gaussianx.gaussian.pfaffian`, `gaussianx.minimizers` · **Benchmark scripts:** [benchmarks/ions](https://github.com/LionSR/gaussianx/tree/main/benchmarks/ions)
     compute: |-
-      The phase scans used 8–16 CPU cores and float64. The [kernel profile](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/README.md#L48-L59) uses one shared Apple M5 CPU and measures a single calculation of the dipolar sum and gradient. A phase scan also requires optimization from multiple starts.
+      The phase scans ran in float64 on 8–16 CPU cores. By contrast, the [kernel profile](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/README.md#L48-L59) uses a single shared Apple M5 CPU and measures only one calculation of the dipolar sum and gradient, whereas a phase scan also requires optimization from multiple starts.
 
   - section: What was checked
     id: coverage-ledger
@@ -257,7 +257,7 @@ results:
         image: knoerzer_2021_ions/repro_2108_fig1.webp
         alt: gaussianx 2108.13730 Fig. 1
       result: |-
-        `benchmarks/ions/plot_2108_figures.py` solves an open $N = 48$ chain ($\omega_z = 1, 2m = 1, \beta = 10^\xi$). The eigenproblem residual stays below $4.55 \times 10^{-12}$, and $2m\,g\operatorname{diag}(\Omega)g^T = I$ holds to $10^{-13}$. Panel (b) covers all four stiffness values $\xi \in \{3.0, 0.0, -0.9, -3.0\}$. Panel (c) matches the concentric spin–phonon coupling $g_{in} = M_{in}/\sqrt{2m\Omega_n}$ at $\xi = 0$, with $\max|g_{in}| = 0.2089$ (published color scale $[-0.2, +0.2]$). Panel (a) is an experimental schematic and is not redrawn.
+        `benchmarks/ions/plot_2108_figures.py` solves an open $N = 48$ chain ($\omega_z = 1, 2m = 1, \beta = 10^\xi$) with eigenproblem residuals below $4.55 \times 10^{-12}$ and $2m\,g\operatorname{diag}(\Omega)g^T = I$ satisfied to $10^{-13}$. Panel (b) covers all four stiffness values $\xi \in \{3.0, 0.0, -0.9, -3.0\}$, while panel (c) matches the concentric spin–phonon coupling $g_{in} = M_{in}/\sqrt{2m\Omega_n}$ at $\xi = 0$, reaching $\max|g_{in}| = 0.2089$ (published color scale $[-0.2, +0.2]$). Panel (a) is an experimental schematic and is not redrawn.
 
   - section: Figure 2 — Spin–Holstein phase diagram
 
@@ -273,7 +273,7 @@ results:
         image: knoerzer_2021_ions/repro_2108_fig2.webp
         alt: gaussianx 2108.13730 Fig. 2
       result: |-
-        The [32-ion scan](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/fig2_boundaries.csv) samples $-3\le\xi\le2.5$. At $\xi=-3,0,2.5$, the phase-separation boundary is at $F_z=2.49,1.00,3.79$ for $\nu=1/2$ and $2.23,0.99,3.71$ for $\nu=1/4$. The last sampled pCDW point is at $\xi=-1.2$. The [plot](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/plot_2108_figures.py#L552-L618) extends the shading beyond the sampled grid. At 48 ions the star at $\xi=-3$ marks a bracket midpoint, while the arrow labels the interpolated $F_z=4.62$ at $\xi=3$, outside the plotted range. The scan omits per-point convergence flags.
+        The [32-ion scan](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/fig2_boundaries.csv) samples $-3\le\xi\le2.5$, placing the phase-separation boundary at $F_z=2.49,1.00,3.79$ for $\nu=1/2$ and $2.23,0.99,3.71$ for $\nu=1/4$ at $\xi=-3,0,2.5$, with the last sampled pCDW point at $\xi=-1.2$ (the [plot](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/plot_2108_figures.py#L552-L618) extends the shading beyond the sampled grid). At 48 ions, the star at $\xi=-3$ marks a bracket midpoint, whereas the arrow labels the interpolated $F_z=4.62$ at $\xi=3$, outside the plotted range; the scan omits per-point convergence flags.
 
   - section: Figure 3 — Spin–phonon correlator and spin density at quarter filling
 
@@ -290,7 +290,7 @@ results:
         image: knoerzer_2021_ions/repro_2108_fig3.webp
         alt: gaussianx 2108.13730 Fig. 3
       result: |-
-        The plots use [48-ion Slater states](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/s4_textures.npz) at quarter filling. The [phonon values](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/panels.csv) helped set $2m=1$. Panel (b) also set the vacuum offset $1/2$ in $n_s$. We use these numbers for calibration. The DMRG values come from the paper. The paired value in (a) is from a separate run.
+        These plots use [48-ion Slater states](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/s4_textures.npz) at quarter filling alongside DMRG values taken from the paper, while the paired value listed in panel (a) comes from a separate run. Because the [phonon values](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/panels.csv) helped set $2m=1$ and panel (b) fixed the vacuum offset $1/2$ in $n_s$, these numbers serve as a calibration.
 
         | $(F_z, \xi)$ | Published DMRG $n_c$ | gaussianx NGS $n_c$ | Published DMRG $n_s$ | gaussianx NGS $n_s$ | Texture |
         |---|---:|---:|---:|---:|---|
@@ -313,7 +313,7 @@ results:
         image: knoerzer_2021_ions/repro_2108_figS1.webp
         alt: gaussianx 2108.13730 Fig. S1
       result: |-
-        `ions.exchange(ions.stiffness(...))` computes the transverse spin-exchange ratio $J_{i, i+j}/J_{i, i+1}$ for $i = 24$, $j = 1\text{–}23$, and $N = 48$. Curves span $\log_{10}\beta_{x,y} \in \{-1, -2, -3\}$ alongside the $1/j^3$ law. As $\beta_{x,y} \to 0$, the ratio $J(2)/J(1)$ approaches the exact dipolar value $1/8 = 0.125$. It takes values $0.2111, 0.1352, 0.1260$ for $K = I + \beta L$, and $0.2726, 0.1450, 0.1271$ for $K = I + 2\beta L$.
+        `ions.exchange(ions.stiffness(...))` computes the transverse spin-exchange ratio $J_{i, i+j}/J_{i, i+1}$ for $i = 24$, $j = 1\text{–}23$, and $N = 48$, spanning $\log_{10}\beta_{x,y} \in \{-1, -2, -3\}$ alongside the $1/j^3$ law. As $\beta_{x,y} \to 0$, the ratio $J(2)/J(1)$ approaches the exact dipolar value $1/8 = 0.125$, taking values $0.2111, 0.1352, 0.1260$ for $K = I + \beta L$ and $0.2726, 0.1450, 0.1271$ for $K = I + 2\beta L$.
 
   - section: Figure S2 — Spin–phonon coupling matrices in soft and stiff limits
 
@@ -329,7 +329,7 @@ results:
         image: knoerzer_2021_ions/repro_2108_figS2.webp
         alt: gaussianx 2108.13730 Fig. S2
       result: |-
-        We plot $g_{in}=M_{in}/\sqrt{2m\Omega_n}$ for $N=48$, $2m=\omega_z=1$, with spin site $i$ horizontal and mode $n$ vertical. We [chose the color scales](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/plot_2108_figures.py#L147-L164) to follow the paper. The soft panel uses the minimum and maximum of the computed matrix. The stiff panel uses symmetric bounds. At $\xi=3$, the uniform mode gives $g_{i1}=1/\sqrt{48}\approx0.1443$.
+        We plot $g_{in}=M_{in}/\sqrt{2m\Omega_n}$ for $N=48$ and $2m=\omega_z=1$, with spin site $i$ horizontal and mode $n$ vertical, [choosing the color scales](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/plot_2108_figures.py#L147-L164) to follow the paper (the minimum and maximum of the computed matrix for the soft panel, and symmetric bounds for the stiff panel). At $\xi=3$, the uniform mode gives $g_{i1}=1/\sqrt{48}\approx0.1443$.
 
   - section: Figure S3 — Ground-state energies in stiff and soft limits
 
@@ -346,7 +346,7 @@ results:
         image: knoerzer_2021_ions/repro_2108_figS3.webp
         alt: gaussianx 2108.13730 Fig. S3
       result: |-
-        The plotted $N=48$, $\nu=1/4$ Slater and paired NGS energies use $E/(2N)$ including phonon zero-point energy. We overlay the [digitized NGS and DMRG markers](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/s3.csv) without rerunning DMRG. We chose the mass, stiffness, exchange, filling and energy convention using [these comparisons](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/README.md#L101-L114). For $\xi=-3$, $F_z\ge2.9$, the seven Slater energies differ from the digitized NGS values by less than $0.001$, below one pixel ($0.00249$). Those points helped calibrate the calculation. The [alternative settings](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/energies.csv) show the sensitivity of the comparison.
+        The plotted $N=48$, $\nu=1/4$ Slater and paired NGS energies report $E/(2N)$ including the phonon zero-point energy, overlaid with the [digitized NGS and DMRG markers](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/s3.csv) without rerunning DMRG. The mass, stiffness, exchange, filling, and energy conventions were chosen using [these comparisons](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/README.md#L101-L114), and the seven Slater energies at $\xi=-3$, $F_z\ge2.9$ (which differ from the digitized NGS values by less than $0.001$, below one pixel at $0.00249$) helped calibrate the calculation. The [alternative settings](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/energies.csv) show the sensitivity of the comparison.
 
   - section: Figure S4 — NGS spin–phonon correlators and site densities
 
@@ -363,7 +363,7 @@ results:
         image: knoerzer_2021_ions/repro_2108_figS4.webp
         alt: gaussianx 2108.13730 Fig. S4
       result: |-
-        At $N=48$, $\nu=1/4$, [the texture run](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/s4_textures.npz) gives $E/(2N)=3.234958,-0.235367,-0.548928,-0.912947$. For (c) the [driver](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/compute_2108_figures.py#L148-L174) compares `free` and `cdw` starts at fraction $0.5$ and saves only the lower-energy solution. The archive lacks both the selected seed and the discarded energy. The [separate panel runs](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/panels.csv) give $-0.54891065$ and $-0.91294864$ for (c) and (d). In panel (a), our Slater state gives $\max\Pi\approx0.011$. The published NGS plot reads about $0.035$ by eye. The stripes differ in orientation despite the same vertical axis label. In (c) the color scale is clipped at $\pm0.10$. Panels (c,g) show a period-four density wave with one defect at sites 16–17.
+        At $N=48$ and $\nu=1/4$, [the texture run](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/s4_textures.npz) gives $E/(2N)=3.234958,-0.235367,-0.548928,-0.912947$, compared with $-0.54891065$ and $-0.91294864$ for panels (c) and (d) in the [separate panel runs](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/panels.csv). For panel (c), the [driver](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/compute_2108_figures.py#L148-L174) compares `free` and `cdw` starts at fraction $0.5$ and saves only the lower-energy solution, leaving neither the selected seed nor the discarded energy in the archive. In panel (a), our Slater state gives $\max\Pi\approx0.011$ versus about $0.035$ read by eye from the published NGS plot, and the stripes differ in orientation despite sharing the same vertical axis label. In panel (c), the color scale is clipped at $\pm0.10$, and panels (c, g) show a period-four density wave with one defect at sites 16–17.
 
   - section: Figure S5 — Spin structure factor $S(q)$
 
@@ -380,7 +380,7 @@ results:
         image: knoerzer_2021_ions/repro_2108_figS5.webp
         alt: gaussianx 2108.13730 Fig. S5
       result: |-
-        The [implementation](https://github.com/LionSR/gaussianx/blob/main/src/gaussianx/models/ions.py#L195-L204) gives $S(q)/4 = \frac{1}{N}\sum_{i,j}\langle(n_i-1/2)(n_j-1/2)\rangle\cos(q(i-j))$ at $N=48$. In (b), at $(0.6,-2.1)$, the [saved curve](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/s5_structure.npz) reaches $0.298$ at $25\pi/48$ and $71\pi/48$. At $\pi/2$ and $3\pi/2$ it gives $0.274$. We used this panel to calibrate the vertical scale.
+        The [implementation](https://github.com/LionSR/gaussianx/blob/main/src/gaussianx/models/ions.py#L195-L204) evaluates $S(q)/4 = \frac{1}{N}\sum_{i,j}\langle(n_i-1/2)(n_j-1/2)\rangle\cos(q(i-j))$ at $N=48$. In panel (b) at $(0.6,-2.1)$, which we used to calibrate the vertical scale, the [saved curve](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/s5_structure.npz) reaches $0.298$ at $25\pi/48$ and $71\pi/48$, and $0.274$ at $\pi/2$ and $3\pi/2$.
 
   - section: Figure S6 — Phase-separated domain-wall width $W_z$
 
@@ -396,7 +396,7 @@ results:
         image: knoerzer_2021_ions/repro_2108_figS6.webp
         alt: gaussianx 2108.13730 Fig. S6
       result: |-
-        The [saved scan](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/s6_domain_wall.csv) includes $N=32,48,64,96$ at $\xi=3$, $\nu=1/2$. The [current driver](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/compute_figS6_and_fig2.py#L111-L163) retains profiles with contrast above $0.25$. Its grid omits $N=32$ and the $N=96$, $F_z=6$ point. The generating command for those rows is unknown. Of 33 stored gradient norms, 18 exceed the current $10^{-4}$ tolerance. The counts are $4/8$, $5/13$, $6/9$ and $3/3$ in order of increasing size. The archive lacks termination flags. Treat these widths as estimates with unresolved convergence. The [48-ion profile](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/s6_profile.npz) at $F_z=5$ has its center at $z_c=24.50$. At $F_z=8$, $\sqrt{W_{z,\mathrm{S46}}}=2.99,1.58,1.10,0.72$ sites for $N=32,48,64,96$, respectively. At $F_z=5$ it gives $9.51,5.53,3.20$ sites for $N=48,64,96$.
+        The [saved scan](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/s6_domain_wall.csv) covers $N=32,48,64,96$ at $\xi=3$ and $\nu=1/2$, whereas the [current driver](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/compute_figS6_and_fig2.py#L111-L163) retains profiles with contrast above $0.25$ and omits $N=32$ as well as the $N=96$, $F_z=6$ point (the command that generated those rows is unknown). Of the 33 stored gradient norms, 18 exceed the current $10^{-4}$ tolerance ($4/8$, $5/13$, $6/9$, and $3/3$ in order of increasing size); because the archive omits termination flags, these widths should be regarded as estimates with unresolved convergence. The [48-ion profile](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/s6_profile.npz) at $F_z=5$ is centered at $z_c=24.50$; at $F_z=8$, $\sqrt{W_{z,\mathrm{S46}}}=2.99,1.58,1.10,0.72$ sites for $N=32,48,64,96$, respectively, while at $F_z=5$ it yields $9.51,5.53,3.20$ sites for $N=48,64,96$.
 
 comparison:
   order: 30
@@ -405,12 +405,12 @@ comparison:
   rows:
     - target: "1, S1–S2"
       calculation: >-
-        [48-site modes, exchange and couplings](ions/README.md), [panels](ions/free.pdf)
+        [48-site modes, exchange, and couplings](ions/README.md), [panels](ions/free.pdf)
       limits: >-
-        [Eq. (S13)][trapped-ions.eqs13] gives 91.67 at $\xi=3$. The plotted endpoint is about
-        4,200. Squaring the frequencies with the transverse coefficient from
-        [Eq. (S4)][trapped-ions.eqs4] gives 4,202 and matches the other three endpoints.
-        This interpretation of Fig. 1(b) is inferred.
+        [Eq. (S13)][trapped-ions.eqs13] gives 91.67 at $\xi=3$, whereas the plotted endpoint is
+        about 4,200; squaring the frequencies with the transverse coefficient from
+        [Eq. (S4)][trapped-ions.eqs4] gives 4,202 and matches the other three endpoints, though
+        this interpretation of Fig. 1(b) is inferred.
     - target: "2, S3"
       calculation: >-
         [Paired Jordan–Wigner strings by one
@@ -418,19 +418,20 @@ comparison:
         states on 48 sites](ions/README.md#ground-states) against [digitized S3 energies](ions/s3.csv)
       coverage: trapped-ions.fig2
       limits: >-
-        **Fig. 2 uses 32 ions with checks at 48.** The strong-coupling points in Fig. S3 used for calibration lie within
-        one pixel of the digitized NGS curve. At $\xi=-3$ and $F_z\le2.8$, the selected Slater energies lie
-        below both published curves. The paired energies in the soft chain lie about $0.03$ above published NGS.
-        At $\xi=3$ and half filling, interpolating [the Slater energies](ions/sizes.csv) estimates a crossing at
-        $4.62$ for $N=48$ and $2.68$ for $N=96$. At $N=24$ the differences fluctuate around zero from
-        $F_z=10$ through $16$. This scan leaves the crossing unresolved.
+        **Fig. 2 uses 32 ions with checks at 48.** The strong-coupling points in Fig. S3 used for
+        calibration lie within one pixel of the digitized NGS curve, whereas at $\xi=-3$ and
+        $F_z\le2.8$ the selected Slater energies lie below both published curves, and the paired
+        energies in the soft chain lie about $0.03$ above published NGS. At $\xi=3$ and half
+        filling, interpolating [the Slater energies](ions/sizes.csv) estimates a crossing at
+        $4.62$ for $N=48$ and $2.68$ for $N=96$; at $N=24$, the energy differences fluctuate around
+        zero from $F_z=10$ through $16$, leaving the crossing unresolved.
     - target: "3, S4–S5"
       calculation: >-
-        [Textures, phonon numbers and structure factors of the optimized states](ions/ground.pdf)
+        [Textures, phonon numbers, and structure factors of the optimized states](ions/ground.pdf)
       limits: >-
-        The phonon numbers helped set the mass convention. Panel (b) set the vacuum offset.
-        The largest difference from DMRG is at $(F_z,\xi)=(1.2,-2.1)$. Panel S5(b) sets the vertical scale.
-        S5(a,c) differ from the paper.
+        The phonon numbers helped set the mass convention and panel (b) set the vacuum offset, with
+        the largest difference from DMRG occurring at $(F_z,\xi)=(1.2,-2.1)$. Panel S5(b) sets the
+        vertical scale, while panels S5(a, c) differ from the paper.
     - target: "S6"
       calculation: >-
         [Domain-wall widths and scaling ($N = 32, 48, 64, 96$, $\xi = 3, \nu =
@@ -438,9 +439,10 @@ comparison:
         S6](ions/figS6_2108_domain_wall.pdf))
       coverage: trapped-ions.figs6
       limits: >-
-        **The domain-wall scan stops at 96 ions.** Reports both literal $W_{z,\mathrm{S46}}$ and
-        $\sqrt{W_{z,\mathrm{S46}}}$ up to $N = 96$ ($\sqrt{W_z} = 2.99 \to 0.72$ at $F_z = 8$).
-        Eighteen of 33 saved gradient norms exceed the current tolerance, including all three at $N=96$.
+        **The domain-wall scan stops at 96 ions.** Both literal $W_{z,\mathrm{S46}}$ and
+        $\sqrt{W_{z,\mathrm{S46}}}$ are reported up to $N = 96$ ($\sqrt{W_z} = 2.99 \to 0.72$ at
+        $F_z = 8$), and eighteen of 33 saved gradient norms exceed the current tolerance, including
+        all three at $N=96$.
 
 audit:
   date: 2026-12-19

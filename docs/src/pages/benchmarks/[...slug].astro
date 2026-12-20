@@ -60,11 +60,7 @@ const headings = [
       <Fragment set:html={picture(plate)} />
       <figcaption>
         <p class="physics-result">
-          {plate.motivation} {plate.answer}
-          <a href={url(plate.link)}>
-            {plate.result!.label}
-            <span aria-hidden="true"> ↘</span>
-          </a>
+          {plate.motivation} {plate.answer} <a href={url(plate.link)}>{plate.result!.label}</a>
         </p>
       </figcaption>
     </figure>
