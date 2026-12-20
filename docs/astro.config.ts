@@ -110,7 +110,7 @@ export default defineConfig({
           label: "Experiments",
           collapsed: true,
           items: [
-            { label: "Choose an experiment", link: "/benchmarks/experiments/" },
+            { label: "Overview", link: "/benchmarks/experiments/" },
             ...(experiments?.items ?? []),
           ],
         },

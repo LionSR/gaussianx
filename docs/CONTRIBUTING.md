@@ -29,7 +29,7 @@ The [subject schema](src/lib/schema.ts) describes a record. Astro loads the YAML
 3. Put sections, figures, tables and the comparison ledger in `content`. Keep paper values independent of the run. Give the units, normalization and limitations for each comparison. See the [reproduction protocol](https://sirui-lu.com/gaussianx/benchmarks/protocol/).
 4. Store a repeated quantity in `measurements`. A `local` value can select a saved `file` relative to `benchmarks/` and a `field`. For a CSV, use `where` to select one row. Reuse it as `{measurement:key.local}` in prose or list the key in `limits`.
 
-For example, [Guo et al.](benchmarks/experiments/guo_2026_dicke.yml) ties experimental points and predictions to specific panels. Use `evidence: visual` when only images are available.
+**Results** shows the figures and their interpretation. **Methods** collects the settings, measurements and checks. For an experiment, define each method once in `theories` and list only the methods used for a given figure in its `task.theories`. Each figure keeps its own selection. Different settings for the same method stay attached to their respective figures. See [Guo et al.](benchmarks/experiments/guo_2026_dicke.yml) for measured points and [Mei et al.](benchmarks/experiments/mei_2022_rabi_hubbard.yml) for `evidence: visual`.
 
 ### Attach an observation
 
