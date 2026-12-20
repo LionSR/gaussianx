@@ -612,6 +612,23 @@ runs:
     observables: [steady-state parity, relaxation gap]
     compare: Check the finite-size scaling of both quantities and the relaxation trace at the largest size.
 
+  li-lattice-gaussians:
+    group: basis
+    page: trajectories
+    anchor: fig-3
+    refs: ['fig3(c,d)']
+    needs: compute
+    target:
+      gaussians: { measurement: gaussians, side: paper }
+      rank: 2
+      lattices: [32 × 1, 6 × 6]
+      trajectories_per_drive: 128
+    baseline:
+      gaussians: { measurement: gaussians, side: local }
+      trajectories_per_drive: { measurement: trajectories, side: local }
+    observables: [steady-state staggered population per site]
+    compare: Repeat the drive sweeps with four Gaussians once the convergence question for Fig. A1 is settled, and compare the peak heights.
+
   schindler-exact:
     group: basis
     page: spins
