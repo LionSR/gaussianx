@@ -101,7 +101,14 @@ class Heisenberg(Model):
     J2: float = 0.0
 
 
-AnyModel = Hubbard | Heisenberg
+class SpinlessTV(Model):
+    """Spinless fermions with nearest-neighbor hopping `t` and nearest-neighbor repulsion `V`."""
+
+    V: float
+    t: float = 1.0
+
+
+AnyModel = Hubbard | Heisenberg | SpinlessTV
 
 
 class Lattice(_Key):
@@ -146,11 +153,13 @@ class Lattice(_Key):
 
 
 class Sector(_Key):
-    """Fermion numbers `n_dn`, `n_up` (both or neither) or total `sz` of a spin model; `Sector()` is everything."""
+    """Fermion numbers `n_dn`, `n_up` (both or neither), spinless fermion number `n`, or total `sz`
+    of a spin model; `Sector()` is everything."""
 
     n_dn: int | None = None
     n_up: int | None = None
     sz: float | None = None
+    n: int | None = None
 
 
 class Target(Choice):
@@ -192,8 +201,10 @@ class Problem(_Key):
     target: AnyTarget = Ground()
 
     def __post_init__(self) -> None:
-        if isinstance(self.model, Hubbard) and self.sector.sz is not None:
-            raise ValueError("A Hubbard sector is fixed by n_dn and n_up, not sz.")
+        s = self.sector
+        allowed = {Hubbard: ("n_dn", "n_up"), Heisenberg: ("sz",), SpinlessTV: ("n",)}[type(self.model)]
+        if wrong := [k for k in ("n_dn", "n_up", "sz", "n") if k not in allowed and getattr(s, k) is not None]:
+            raise ValueError(f"A {type(self.model).__name__} sector is fixed by {allowed}, not {wrong}.")
 
     @property
     def identity(self) -> dict[str, Any]:
@@ -220,6 +231,8 @@ class Problem(_Key):
         n, s = self.lattice.n_sites, self.sector
         if isinstance(self.model, Hubbard):
             return 4**n if s.n_dn is None else comb(n, s.n_dn) * comb(n, s.n_up)
+        if isinstance(self.model, SpinlessTV):
+            return 2**n if s.n is None else comb(n, s.n)
         return 2**n if s.sz is None else comb(n, round(n / 2 + s.sz))
 
 
@@ -273,12 +286,16 @@ def _hamiltonian(problem: Problem) -> Any:
     from ..lattice import rectangular_hopping
     from ..operator.hubbard import Hubbard as HubbardOperator
     from ..operator.spin import SpinHamiltonian
+    from ..operator.terms import fermion_density_density_word, fermion_quadratic_word
 
     model, lattice = problem.model, problem.lattice
     with jax.enable_x64():
         if isinstance(model, Hubbard):
             hopping = rectangular_hopping(lattice.shape, model.t, pbc=lattice.periodic)
             return HubbardOperator(hopping - model.mu * jax.numpy.eye(lattice.n_sites), model.U)
+        if isinstance(model, SpinlessTV):
+            hopping = rectangular_hopping(lattice.shape, model.t, pbc=lattice.periodic)
+            return fermion_quadratic_word(hopping) + fermion_density_density_word(model.V * lattice.bonds(1))
         exchange = -(model.J * lattice.bonds(1) + model.J2 * lattice.bonds(2))
         return SpinHamiltonian.xxz_exchange(exchange, exchange, pauli=False)
 
@@ -369,11 +386,12 @@ def _solve_full(problem: Problem) -> tuple[dict, dict]:
     from .quspin_bridge import quspin_ground_state, to_quspin_hamiltonian
 
     s, target, n = problem.sector, problem.target, problem.lattice.n_sites
-    kwargs: dict[str, Any] = (
-        {"n_particles": None if s.n_dn is None else (s.n_dn, s.n_up)}
-        if isinstance(problem.model, Hubbard)
-        else {"Nup": None if s.sz is None else round(n / 2 + s.sz)}
-    )
+    if isinstance(problem.model, Hubbard):
+        kwargs: dict[str, Any] = {"n_particles": None if s.n_dn is None else (s.n_dn, s.n_up)}
+    elif isinstance(problem.model, SpinlessTV):
+        kwargs = {"spinful": False, "n_particles": s.n}
+    else:
+        kwargs = {"Nup": None if s.sz is None else round(n / 2 + s.sz)}
     H = to_quspin_hamiltonian(_hamiltonian(problem), **kwargs)
     dim = int(H.Ns)
     metrics: dict[str, Any] = {}

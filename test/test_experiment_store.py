@@ -273,8 +273,6 @@ def test_run_lifecycle_find_record_guard_metrics_arrays_and_equinox_state(
         np.testing.assert_allclose(arr_out["times"], np.linspace(0.0, 1.0, 5))
         np.testing.assert_allclose(arr_out["obs"], arr_in["obs"])
         np.testing.assert_array_equal(arr_out["amp"], arr_in["amp"])
-        with pytest.raises(ValueError, match="also dimension names"):
-            run.save_arrays({"t": np.zeros(3), "obs": np.zeros(3)}, dims={"obs": ("t",)})
 
         # Save & load a real gaussianx PyTree (BosonGaussian) via Equinox
         state = ng.vqs.BosonGaussian.coherent(

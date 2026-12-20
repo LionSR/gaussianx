@@ -8,6 +8,8 @@ philosophy:
   principles:
     - title: Start with the published claim
       body: Follow the cited version’s figure, panel, table or equation numbers. Put the evidence beside the result it concerns, even when one local plot combines several figures.
+    - title: Plain titles
+      body: Name the system, observable or method in page, section and figure titles. Use “Energy variance after a quench” rather than a rhetorical question. State the result directly and omit prompts or explanations that repeat the title.
     - title: Record each fact once
       body: Link saved measurements, observations and tasks to the same comparison. The guide, coverage ledger, queue and downloads are views of those records. New results should fit the shared data format and rendering code.
     - title: Use categories that work across papers
