@@ -164,6 +164,8 @@ def test_uniform_imaginary_time_and_gibbs():
         mu = jnp.array([0.5, 1.5, 2.0, 2.5])
         descent = jax.vmap(lambda m: eq.uniform_descent(eps, -4.0, m, 0.7))(mu)
         assert descent.converged.all()
+        np.testing.assert_array_equal(descent.aux.entropy, np.zeros(len(mu)))
+        np.testing.assert_array_equal(descent.aux.free_energy, descent.aux.energy)
         exact = jax.vmap(lambda m: eq.uniform_bcs(eps, -4.0, m))(mu)
         np.testing.assert_allclose(
             descent.aux.energy, exact.energy, atol=1.0e-9, rtol=0.0
