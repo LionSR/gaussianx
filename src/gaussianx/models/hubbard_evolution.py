@@ -18,6 +18,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from .. import dynamics
+from ..geometry.tangent import symmetric_function
 from ..observable.mean_field import thermal_gap
 
 
@@ -166,7 +167,9 @@ def spin_block_ramp(
     evolution and half a hopping step. The fourth-order composition uses
     the coefficients $w,1-2w,w$ with $w=1/(2-2^{1/3})$. Each subflow is
     unitary, so the spectrum of the input covariance is preserved for
-    both pure and mixed inputs.
+    both pure and mixed inputs. The hopping propagator is evaluated as
+    a matrix function. Its first derivative with respect to the Hermitian
+    hopping remains regular at repeated eigenvalues.
 
     Return the total energy of $h+\mathrm{diag}(v)$ with the unshifted
     interaction $u\sum_i n_{i\uparrow}n_{i\downarrow}$, the pairing
@@ -191,10 +194,12 @@ def spin_block_ramp(
     w = 1 / (2 - 2 ** (1 / 3))
     weights = jnp.array([w, 1 - 2 * w, w] if order == 4 else [1.0], G.real.dtype)
     offsets = jnp.cumsum(weights) - weights / 2
-    energies, orbitals = jnp.linalg.eigh(hopping)
+
+    def phase(energy, time):
+        return jnp.exp(-1j * time * energy)
 
     def half(weight):
-        a = (orbitals * jnp.exp(-0.5j * weight * dt * energies)) @ orbitals.conj().T
+        _, a = symmetric_function(phase, hopping, weight * dt / 2)
         return jax.scipy.linalg.block_diag(a, a.conj())
 
     propagators = jax.vmap(half)(weights)
