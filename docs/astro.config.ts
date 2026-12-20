@@ -91,6 +91,8 @@ export default defineConfig({
             { label: "Non-Gaussian MPS", link: "/user_guide/ngsmps/" },
             { label: "Reproducible experiments", link: "/user_guide/experiments/" },
             { label: "Notation and units", link: "/notation/" },
+            { label: "A Gaussian energy bound", link: "/user_guide/hubbard_minimum/" },
+            { label: "Gaussian minima in a Hubbard trap", link: "/user_guide/hubbard_trap/" },
             { label: "Figure gallery", link: "/illustrations/" },
           ],
         },
