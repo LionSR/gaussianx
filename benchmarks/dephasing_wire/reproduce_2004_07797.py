@@ -26,8 +26,6 @@ import json
 import math
 import os
 from pathlib import Path
-import platform
-import resource
 import time
 
 import jax
@@ -41,7 +39,7 @@ import matplotlib.pyplot as plt
 
 import gaussianx as ng
 from gaussianx import plotting
-from gaussianx.experiment import Config, Resources, Run, cache_or_run, read_arrays, run_cli, write_arrays, write_rows
+from gaussianx.experiment import Config, Resources, Run, cache_or_run, read_arrays, run_cli, write_arrays, write_rows, peak_rss_bytes
 from gaussianx.models import dephasing_wire as dw
 from gaussianx.observable.non_gaussianity import fock_non_gaussianity_diagnostics
 
@@ -1012,12 +1010,6 @@ def _export_csv(d3: dict, d5: dict, dext: dict) -> None:
     write_rows(HERE / "diffusive_wire_ness.csv", rows, ["gamma", "L", "current_I", "I_times_L"])
 
 
-def _peak_rss_mb() -> float:
-    """Peak resident memory. `ru_maxrss` is in bytes on macOS and in kB on Linux."""
-    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return rss / (1024.0 * 1024.0) if platform.system() == "Darwin" else rss / 1024.0
-
-
 def _run_suite(cfg: DephasingSuiteConfig, run: Run) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     files = {
@@ -1053,7 +1045,7 @@ def _run_suite(cfg: DephasingSuiteConfig, run: Run) -> None:
             prefix = stage + "_"
             metrics = {k: v for k, v in metrics.items() if not k.startswith(prefix)} | stage_metrics
             metrics |= {
-                f"{stage}_peak_rss_mb": _peak_rss_mb(),
+                f"{stage}_peak_rss_mb": peak_rss_bytes() / 2**20,
                 f"{stage}_cpu_count": len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1,
                 "backend": jax.default_backend(),
                 "precision": "float64",

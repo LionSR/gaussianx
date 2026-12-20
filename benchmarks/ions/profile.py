@@ -1,7 +1,5 @@
 """Time and memory of the all-interval Jordan–Wigner string table."""
 
-import resource
-import sys
 from pathlib import Path
 from time import perf_counter
 
@@ -11,6 +9,7 @@ import numpy as np
 import pandas as pd
 import tyro
 
+from gaussianx.experiment import peak_rss_bytes
 from gaussianx.gaussian import fermions, strings
 from gaussianx.models import ions
 
@@ -47,9 +46,7 @@ def measure(N: int, repeats: int):
     entries = 4 * (N - d) * (2 * d) ** 2
     first, value = timed(jax.jit(kinetic), Gamma_f, repeats)
     first_grad, grad = timed(jax.jit(jax.value_and_grad(kinetic)), Gamma_f, repeats)
-    # ru_maxrss is in bytes on macOS and in kibibytes on Linux.
-    unit = 1 if sys.platform == "darwin" else 1024
-    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * unit / 2**30
+    peak = peak_rss_bytes() / 2**30
     return {
         "N": N,
         "pfaffian_work": int((4 * (N - d) * (2 * d) ** 3).sum()),

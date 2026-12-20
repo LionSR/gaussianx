@@ -8,6 +8,7 @@ down-spin density covariance (`exact_density_correlations_down`), together
 with the helpers that unwrap the state and the `Hubbard` couplings.
 """
 
+import math
 from typing import NamedTuple
 
 import jax
@@ -260,13 +261,14 @@ def _map_samples(
     if not batch:
         return one(s_dn, s_up, a_dn, a_up)
 
-    s_dn_f = jnp.broadcast_to(s_dn, batch + (n_dn,)).reshape((-1, n_dn))
-    s_up_f = jnp.broadcast_to(s_up, batch + (n_up,)).reshape((-1, n_up))
+    size = math.prod(batch)  # explicit: -1 cannot be inferred when a sector is empty
+    s_dn_f = jnp.broadcast_to(s_dn, batch + (n_dn,)).reshape((size, n_dn))
+    s_up_f = jnp.broadcast_to(s_up, batch + (n_up,)).reshape((size, n_up))
     if a_dn is None:
         out = jax.vmap(lambda sd, su: one(sd, su, None, None))(s_dn_f, s_up_f)
     else:
-        a_dn_f = jnp.broadcast_to(a_dn, batch + (n_dn,)).reshape((-1, n_dn))
-        a_up_f = jnp.broadcast_to(a_up, batch + (n_up,)).reshape((-1, n_up))
+        a_dn_f = jnp.broadcast_to(a_dn, batch + (n_dn,)).reshape((size, n_dn))
+        a_up_f = jnp.broadcast_to(a_up, batch + (n_up,)).reshape((size, n_up))
         out = jax.vmap(one)(s_dn_f, s_up_f, a_dn_f, a_up_f)
     return jax.tree.map(lambda x: x.reshape(batch), out)
 
@@ -496,11 +498,12 @@ def down_marginal_energy(
     if not batch:
         return _one(d, a_dn)
 
-    d_f = jnp.broadcast_to(d, batch + (L,)).reshape((-1, L))
+    size = math.prod(batch)
+    d_f = jnp.broadcast_to(d, batch + (L,)).reshape((size, L))
     if a_dn is None:
         out = jax.vmap(lambda row: _one(row, None))(d_f)
     else:
-        a_dn_f = jnp.broadcast_to(a_dn, batch + (n_dn,)).reshape((-1, n_dn))
+        a_dn_f = jnp.broadcast_to(a_dn, batch + (n_dn,)).reshape((size, n_dn))
         out = jax.vmap(_one)(d_f, a_dn_f)
     return out.reshape(batch)
 

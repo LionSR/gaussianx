@@ -21,6 +21,7 @@ $$
 """
 
 import itertools
+import math
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -32,6 +33,21 @@ from ..gaussian import boson_twist, fermion_twist, fermions
 from ..geometry.tangent import qr_orthonormalize
 from ..group import su2, sun
 from .base import Filter, Unitary
+
+
+def _transition_table(d: int):
+    r"""Components of a $d \times d$ operator with definite level change.
+
+    Returns boolean masks of shape `(R, d, d)` with $R = 1 + d(d-1)$, the first selecting the
+    diagonal and the others one off-diagonal entry $|p\rangle\langle q|$ each, together with
+    the indices $p$ and $q$ of every mask ($p = q = 0$ for the diagonal).
+    """
+    pairs = [(p, q) for p in range(d) for q in range(d) if p != q]
+    blank = jnp.zeros((d, d), dtype=bool)
+    masks = jnp.stack([jnp.eye(d, dtype=bool)] + [blank.at[p, q].set(True) for p, q in pairs])
+    p_idx = jnp.array([0] + [p for p, _ in pairs], dtype=jnp.int32)
+    q_idx = jnp.array([0] + [q for _, q in pairs], dtype=jnp.int32)
+    return masks, p_idx, q_idx
 
 
 def _as_operator_sum(operator):
@@ -288,108 +304,57 @@ class CartanPhase(Unitary):
             arg = arg + jnp.sum(etas * self.ell, axis=-1)
         return theta, jnp.exp(1j * arg)
 
-    def _pull_local_spin(self, word):
+    def _pull_local(self, word, table):
+        r"""Pull a `local_product` word back through the Cartan phase.
+
+        Each local operator is split into components of definite charge change, and every
+        combination of components over the $k$ sites of the word becomes one output term
+        with twist $M\boldsymbol{\eta}$ and the phase of `twist_and_phase`.
+
+        `table(d)` describes the sector for local dimension $d$ and returns
+        `(masks, shape, site_eta)`: boolean `masks` of shape `(R, d, d)` selecting the
+        components, the shape `(N, ...)` of the charges with the site axis first, and
+        `site_eta(site, choice)` giving the charge change on one site of the word, for site
+        indices `site` of shape `(B,)` and component indices `choice` of shape `(C,)`, as an
+        array of shape `(B, C, *shape[1:])` or `(1, C, *shape[1:])`.
+        """
         from ..operator.terms import OperatorWord
 
-        sites = word.sites[None, :] if word.sites.ndim == 1 else word.sites
-        ops = word.ops[None, ...] if word.sites.ndim == 1 else word.ops
+        unbatched = word.sites.ndim == 1
+        sites = word.sites[None, :] if unbatched else word.sites
+        ops = word.ops[None, ...] if unbatched else word.ops
         coeff = jnp.atleast_1d(word.coeff)
         B, k = sites.shape
-        d = ops.shape[-1]
         if B == 0 or k == 0:
             return word
 
-        N = self.M.shape[0]
-        idx = jnp.arange(d)
-        deltas = jnp.arange(-(d - 1), d, dtype=self.M.dtype)  # R = 2d - 1
-        R = 2 * d - 1
-        # In basis |S,+S⟩...|S,-S⟩, |p⟩⟨q| changes S_z by (S - p) - (S - q) = q - p.
-        masks = (idx[None, None, :] - idx[None, :, None]) == jnp.arange(-(d - 1), d)[:, None, None]
+        masks, shape, site_eta = table(ops.shape[-1])
+        R, d = masks.shape[:2]
+        N, K = shape[0], math.prod(shape)
+        inner = (1,) * (len(shape) - 1)
 
         combos = jnp.array(list(itertools.product(range(R), repeat=k)), dtype=jnp.int32)
         C = combos.shape[0]
-        delta_ck = deltas[combos]  # (C, k)
-        masks_ck = masks[combos]  # (C, k, d, d)
+        ops_exp = ops[:, None, :, :, :] * masks[combos][None, :, :, :, :]  # (B, C, k, d, d)
 
-        ops_exp = ops[:, None, :, :, :] * masks_ck[None, :, :, :, :]  # (B, C, k, d, d)
-        etas = jnp.zeros((B, C, N), dtype=self.M.dtype)
+        etas = jnp.zeros((B, C, *shape), dtype=self.M.dtype)
         for r in range(k):
             one_hot_r = jax.nn.one_hot(sites[:, r], N, dtype=self.M.dtype)  # (B, N)
-            etas = etas + delta_ck[None, :, r, None] * one_hot_r[:, None, :]
+            eta_r = jnp.expand_dims(site_eta(sites[:, r], combos[:, r]), 2)
+            etas = etas + one_hot_r.reshape(B, 1, N, *inner) * eta_r
+        etas = etas.reshape(B, C, K)
 
-        theta, phase = self._twist_and_phase_batched(etas)  # (B, C, N), (B, C)
+        theta, phase = self._twist_and_phase_batched(etas)  # (B, C, K), (B, C)
         if word.twist is not None:
             tw_old = word.twist
             if tw_old.ndim == 1:
                 tw_old = tw_old[None, None, :]
-            else:
-                tw_old = tw_old[:, None, :]
-            theta = tw_old + theta
-
-        coeff_new = (coeff[:, None] * phase).reshape(B * C)
-        sites_new = jnp.broadcast_to(sites[:, None, :], (B, C, k)).reshape(B * C, k)
-        ops_new = ops_exp.reshape(B * C, k, d, d)
-        twist_new = theta.reshape(B * C, N)
-        return OperatorWord(
-            kind="local_product",
-            sector=word.sector,
-            coeff=coeff_new,
-            sites=sites_new,
-            ops=ops_new,
-            twist=twist_new,
-            charge_change=etas.reshape(B * C, N),
-            aux=word.aux,
-        )
-
-    def _pull_local_sun(self, word):
-        from ..operator.terms import OperatorWord
-
-        sites = word.sites[None, :] if word.sites.ndim == 1 else word.sites
-        ops = word.ops[None, ...] if word.sites.ndim == 1 else word.ops
-        coeff = jnp.atleast_1d(word.coeff)
-        B, k = sites.shape
-        d = ops.shape[-1]
-        if B == 0 or k == 0:
-            return word
-
-        N = self.M.shape[0] // d
-        # Component 0: full diagonal (η = 0); components 1..d(d-1): off-diagonal |p⟩⟨q| (η = e_p - e_q).
-        mask_list = [jnp.eye(d, dtype=bool)]
-        eta_list = [jnp.zeros(d, dtype=self.M.dtype)]
-        for p in range(d):
-            for q in range(d):
-                if p != q:
-                    mask_list.append(jnp.zeros((d, d), dtype=bool).at[p, q].set(True))
-                    eta_list.append(
-                        jnp.zeros(d, dtype=self.M.dtype).at[p].set(1.0).at[q].set(-1.0)
-                    )
-        masks = jnp.stack(mask_list, axis=0)  # (R, d, d)
-        local_etas = jnp.stack(eta_list, axis=0)  # (R, d)
-        R = masks.shape[0]
-
-        combos = jnp.array(list(itertools.product(range(R), repeat=k)), dtype=jnp.int32)
-        C = combos.shape[0]
-        masks_ck = masks[combos]  # (C, k, d, d)
-        ops_exp = ops[:, None, :, :, :] * masks_ck[None, :, :, :, :]
-
-        etas = jnp.zeros((B, C, N, d), dtype=self.M.dtype)
-        for r in range(k):
-            one_hot_r = jax.nn.one_hot(sites[:, r], N, dtype=self.M.dtype)  # (B, N)
-            e_r = local_etas[combos[:, r]]  # (C, d)
-            etas = etas + one_hot_r[:, None, :, None] * e_r[None, :, None, :]
-
-        etas_flat = etas.reshape(B, C, N * d)
-        theta, phase = self._twist_and_phase_batched(etas_flat)
-        if word.twist is not None:
-            tw_old = word.twist
-            if tw_old.ndim == 1:
-                tw_old = tw_old[None, None, :]
-            elif tw_old.ndim == 2 and tw_old.shape == (N, d):
-                tw_old = tw_old.reshape(1, 1, N * d)
-            elif tw_old.ndim == 2:
+            elif inner and tw_old.shape == shape:
+                tw_old = tw_old.reshape(1, 1, K)
+            elif tw_old.ndim == 2 or not inner:
                 tw_old = tw_old[:, None, :]
             else:
-                tw_old = tw_old.reshape(B, 1, N * d)
+                tw_old = tw_old.reshape(B, 1, K)
             theta = tw_old + theta
 
         return OperatorWord(
@@ -398,78 +363,51 @@ class CartanPhase(Unitary):
             coeff=(coeff[:, None] * phase).reshape(B * C),
             sites=jnp.broadcast_to(sites[:, None, :], (B, C, k)).reshape(B * C, k),
             ops=ops_exp.reshape(B * C, k, d, d),
-            twist=theta.reshape(B * C, N * d),
-            charge_change=etas_flat.reshape(B * C, N * d),
+            twist=theta.reshape(B * C, K),
+            charge_change=etas.reshape(B * C, K),
             aux=word.aux,
         )
 
-    def _pull_local_cluster(self, word, reference):
-        from ..operator.terms import OperatorWord
+    def _pull_local_spin(self, word):
+        def table(d):
+            idx = jnp.arange(d)
+            # In basis |S,+S⟩...|S,-S⟩, |p⟩⟨q| changes S_z by (S - p) - (S - q) = q - p.
+            shifts = jnp.arange(-(d - 1), d)  # R = 2d - 1
+            masks = (idx[None, None, :] - idx[None, :, None]) == shifts[:, None, None]
+            deltas = jnp.arange(-(d - 1), d, dtype=self.M.dtype)
+            return masks, (self.M.shape[0],), lambda site, choice: deltas[choice][None, :]
 
+        return self._pull_local(word, table)
+
+    def _pull_local_sun(self, word):
+        def table(d):
+            masks, p_idx, q_idx = _transition_table(d)
+            # |p⟩⟨q| changes the d weights of its site by e_p - e_q.
+            eye = jnp.eye(d, dtype=self.M.dtype)
+            local_etas = eye[p_idx] - eye[q_idx]  # (R, d)
+            return masks, (self.M.shape[0] // d, d), lambda site, choice: local_etas[choice][None]
+
+        return self._pull_local(word, table)
+
+    def _pull_local_cluster(self, word, reference):
         if reference is None or not hasattr(reference, "charges"):
             raise ValueError(
                 "CartanPhase.pull_terms for sector='cluster' requires reference=ClusterState(...)."
             )
         charges = jnp.asarray(reference.charges, dtype=self.M.dtype)  # (N_c, k_c, d_c)
         N_c, k_c, d_c = charges.shape
-        sites = word.sites[None, :] if word.sites.ndim == 1 else word.sites
-        ops = word.ops[None, ...] if word.sites.ndim == 1 else word.ops
-        coeff = jnp.atleast_1d(word.coeff)
-        B, k = sites.shape
-        if B == 0 or k == 0:
-            return word
 
-        mask_list = [jnp.eye(d_c, dtype=bool)]
-        pairs = [(0, 0)]
-        for m in range(d_c):
-            for n in range(d_c):
-                if m != n:
-                    mask_list.append(jnp.zeros((d_c, d_c), dtype=bool).at[m, n].set(True))
-                    pairs.append((m, n))
-        masks = jnp.stack(mask_list, axis=0)  # (R, d_c, d_c)
-        m_idx = jnp.array([p[0] for p in pairs], dtype=jnp.int32)
-        n_idx = jnp.array([p[1] for p in pairs], dtype=jnp.int32)
-        R = masks.shape[0]
+        def table(_d):
+            masks, m_idx, n_idx = _transition_table(d_c)
 
-        combos = jnp.array(list(itertools.product(range(R), repeat=k)), dtype=jnp.int32)
-        C = combos.shape[0]
-        masks_ck = masks[combos]  # (C, k, d_c, d_c)
-        ops_exp = ops[:, None, :, :, :] * masks_ck[None, :, :, :, :]
+            def site_eta(site, choice):
+                q_site = charges[site]  # (B, k_c, d_c)
+                # (B, C, k_c): charge of level m minus charge of level n at each site.
+                return jnp.swapaxes(q_site[:, :, m_idx[choice]] - q_site[:, :, n_idx[choice]], 1, 2)
 
-        etas = jnp.zeros((B, C, N_c, k_c), dtype=self.M.dtype)
-        for r in range(k):
-            q_site = charges[sites[:, r]]  # (B, k_c, d_c)
-            mr = m_idx[combos[:, r]]  # (C,)
-            nr = n_idx[combos[:, r]]  # (C,)
-            # q_diff[b, c, a] = charges[sites[b, r], a, mr[c]] - charges[sites[b, r], a, nr[c]]
-            q_diff = jnp.swapaxes(q_site[:, :, mr] - q_site[:, :, nr], 1, 2)  # (B, C, k_c)
-            one_hot_r = jax.nn.one_hot(sites[:, r], N_c, dtype=self.M.dtype)  # (B, N_c)
-            etas = etas + one_hot_r[:, None, :, None] * q_diff[:, :, None, :]
+            return masks, (N_c, k_c), site_eta
 
-        etas_flat = etas.reshape(B, C, N_c * k_c)
-        theta, phase = self._twist_and_phase_batched(etas_flat)
-        if word.twist is not None:
-            tw_old = word.twist
-            if tw_old.ndim == 1:
-                tw_old = tw_old[None, None, :]
-            elif tw_old.ndim == 2 and tw_old.shape == (N_c, k_c):
-                tw_old = tw_old.reshape(1, 1, N_c * k_c)
-            elif tw_old.ndim == 2:
-                tw_old = tw_old[:, None, :]
-            else:
-                tw_old = tw_old.reshape(B, 1, N_c * k_c)
-            theta = tw_old + theta
-
-        return OperatorWord(
-            kind="local_product",
-            sector=word.sector,
-            coeff=(coeff[:, None] * phase).reshape(B * C),
-            sites=jnp.broadcast_to(sites[:, None, :], (B, C, k)).reshape(B * C, k),
-            ops=ops_exp.reshape(B * C, k, d_c, d_c),
-            twist=theta.reshape(B * C, N_c * k_c),
-            charge_change=etas_flat.reshape(B * C, N_c * k_c),
-            aux=word.aux,
-        )
+        return self._pull_local(word, table)
 
     def _pull_hopping_matrix(self, word, base_kind: str):
         from ..operator.terms import OperatorWord
