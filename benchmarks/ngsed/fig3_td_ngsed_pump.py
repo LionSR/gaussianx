@@ -476,7 +476,7 @@ def plot_figure(rows: list[dict], out_pdf: Path) -> None:
         ins_d.tick_params(labelsize=6.1)
         ins_d.legend(fontsize=5.8, loc="upper left", handlelength=1.0)
 
-        plotting.savepdf(fig, out_pdf)
+        plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
 

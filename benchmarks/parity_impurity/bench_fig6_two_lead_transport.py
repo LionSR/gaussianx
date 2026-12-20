@@ -779,7 +779,7 @@ def plot_figure(npz_data: dict[str, np.ndarray], pdf_path: Path) -> None:
         )
 
         pdf_path.parent.mkdir(parents=True, exist_ok=True)
-        plotting.savepdf(fig, pdf_path)
+        plotting.savefig(fig, pdf_path)
         plt.close(fig)
 
 

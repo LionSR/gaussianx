@@ -403,7 +403,7 @@ def plot_fig1() -> None:
         ax.set_title(r"(c) Partial breaking $m/g=1,\; x=100$")
         ax.legend(loc="lower right", fontsize=7.5)
 
-        plotting.savepdf(fig, OUT_DIR / "fig1_u1_potential.pdf")
+        plotting.savefig(fig, OUT_DIR / "fig1_u1_potential.pdf")
         plt.close(fig)
 
 
@@ -456,7 +456,7 @@ def plot_figs2_3() -> None:
                     ax.set_xlabel(r"$t\varepsilon$")
         cbar = fig.colorbar(im, ax=axes.ravel().tolist(), shrink=0.55, pad=0.015)
         cbar.set_label(r"$\langle L_n \rangle$ (clamped to $[-1, 1]$)")
-        plotting.savepdf(fig, OUT_DIR / "fig2_3_u1_dynamics.pdf")
+        plotting.savefig(fig, OUT_DIR / "fig2_3_u1_dynamics.pdf")
         plt.close(fig)
 
         # Standalone Fig. 2 (1x3 static string on interacting vacuum)
@@ -487,7 +487,7 @@ def plot_figs2_3() -> None:
                 ax.set_ylabel(r"link $n$")
         cbar2 = fig2.colorbar(im2, ax=axes2.ravel().tolist(), shrink=0.85, pad=0.015)
         cbar2.set_label(r"$\langle L_n \rangle$ (clamped to $[-1, 1]$)")
-        plotting.savepdf(fig2, OUT_DIR / "fig2_u1_static_string.pdf")
+        plotting.savefig(fig2, OUT_DIR / "fig2_u1_static_string.pdf")
         plt.close(fig2)
 
         # Standalone Fig. 3 (2x3 free string on interacting vs bare vacuum)
@@ -526,7 +526,7 @@ def plot_figs2_3() -> None:
                     ax.set_xlabel(r"$t\varepsilon$")
         cbar3 = fig3.colorbar(im3, ax=axes3.ravel().tolist(), shrink=0.72, pad=0.015)
         cbar3.set_label(r"$\langle L_n \rangle$ (clamped to $[-1, 1]$)")
-        plotting.savepdf(fig3, OUT_DIR / "fig3_u1_free_string.pdf")
+        plotting.savefig(fig3, OUT_DIR / "fig3_u1_free_string.pdf")
         plt.close(fig3)
 
 

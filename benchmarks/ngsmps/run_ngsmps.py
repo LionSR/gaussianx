@@ -537,7 +537,7 @@ def plot_figure(
 ) -> Path:
     """Render publication 2x2 figure `fig1_ngsmps_cylinder.pdf` using `gaussianx.plotting.style()`."""
     import matplotlib.pyplot as plt
-    from gaussianx.plotting import BLUE, GOLD, GRAY, INK, PLUM, RUST, TEAL, savepdf, style
+    from gaussianx.plotting import BLUE, GOLD, GRAY, INK, PLUM, RUST, TEAL, savefig, style
 
     out_pdf = BENCH_DIR / "fig1_ngsmps_cylinder.pdf"
     with style():
@@ -681,7 +681,7 @@ def plot_figure(
             ax.set_title(r"(d) $2\times 6$ bond-dimension convergence ($\chi_{\max}=96$)")
             ax.legend(loc="center right", bbox_to_anchor=(0.99, 0.43), fontsize=7.2)
 
-        savepdf(fig, out_pdf)
+        savefig(fig, out_pdf)
         plt.close(fig)
     return out_pdf
 

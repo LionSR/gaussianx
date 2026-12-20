@@ -1063,7 +1063,7 @@ def make_figure(
     ax4.set_ylim(-0.92, 1.08)
     ax4.legend(loc="lower right", fontsize=6.8)
 
-    plotting.savepdf(fig, HERE / "comparisons.pdf")
+    plotting.savefig(fig, HERE / "comparisons.pdf")
 
 
 def main():

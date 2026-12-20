@@ -11,7 +11,6 @@ Writes (under docs/assets/benchmarks/shi_2018_ngs/):
 
 from __future__ import annotations
 
-import tempfile
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -84,11 +83,7 @@ def _plot_hop(csv_path: Path, dst: Path, hop_label: str) -> None:
             title=rf"(b) Tangent-space capture (${hop_label}$)",
         )
 
-        with tempfile.TemporaryDirectory() as tmpdir:
-            pdf_path = Path(tmpdir) / f"{dst.stem}.pdf"
-            plotting.savepdf(fig, pdf_path)
-            plt.close(fig)
-            plotting.render_webp(pdf_path, dst, dpi=220, max_width=1400)
+        plotting.savefig(fig, webp=dst, close=True)
 
 
 def main() -> None:

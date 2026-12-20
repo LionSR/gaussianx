@@ -478,7 +478,7 @@ def render_fig5(data: dict[str, np.ndarray]) -> None:
             columnspacing=1.0,
             handlelength=1.9,
         )
-        plotting.savepdf(fig, OUT / "fig_2306_5_cs_gs_de.pdf")
+        plotting.savefig(fig, OUT / "fig_2306_5_cs_gs_de.pdf")
         plt.close(fig)
 
 
@@ -708,7 +708,7 @@ def render_fig6(data: dict[str, np.ndarray]) -> None:
 
         cb6 = fig.colorbar(pcm, cax=cax6)
         cb6.set_label(r"$-\mathrm{Energy}\ (M^{-1} L_g^{-2})$", fontsize=9.5)
-        plotting.savepdf(fig, OUT / "fig_2306_6_lics_phase.pdf")
+        plotting.savefig(fig, OUT / "fig_2306_6_lics_phase.pdf")
         plt.close(fig)
 
 
@@ -914,7 +914,7 @@ def render_fig1_and_7(data: dict[str, np.ndarray]) -> None:
         cb1 = fig1.colorbar(pcm1, cax=cax1)
         cb1.set_ticks([-0.15, -0.10, -0.05])
         cb1.ax.set_xlabel(r"$L_{\mathrm{vdw}}/a_c$", fontsize=9.5, labelpad=6)
-        plotting.savepdf(fig1, OUT / "fig_2306_1_overview.pdf")
+        plotting.savefig(fig1, OUT / "fig_2306_1_overview.pdf")
         plt.close(fig1)
 
         # ------------------------------------------------------------------
@@ -947,7 +947,7 @@ def render_fig1_and_7(data: dict[str, np.ndarray]) -> None:
         cb7 = fig7.colorbar(pcm7, cax=cax7)
         cb7.set_ticks([-0.5, -0.4, -0.3, -0.2, -0.1])
         cb7.ax.set_xlabel(r"$L_g / a_c$", fontsize=9.5, labelpad=6)
-        plotting.savepdf(fig7, OUT / "fig_2306_7_stab_diag.pdf")
+        plotting.savefig(fig7, OUT / "fig_2306_7_stab_diag.pdf")
         plt.close(fig7)
 
 
@@ -1091,7 +1091,7 @@ def render_fig8(data: dict[str, np.ndarray]) -> None:
         cb_r.set_label(r"$E_{\mathrm{GS}} / E_{\mathrm{DE}}$", fontsize=10, labelpad=4)
         cb_r.set_ticks([0.1, 1.0, 10.0])
 
-        plotting.savepdf(fig, OUT / "fig_2306_8_gs_vs_de.pdf")
+        plotting.savefig(fig, OUT / "fig_2306_8_gs_vs_de.pdf")
         plt.close(fig)
 
 

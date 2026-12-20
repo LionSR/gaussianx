@@ -596,7 +596,7 @@ def plot_figure(
         cb_cs.ax.tick_params(labelsize=6.5)
 
         pdf_path.parent.mkdir(parents=True, exist_ok=True)
-        plotting.savepdf(fig, pdf_path)
+        plotting.savefig(fig, pdf_path)
         plt.close(fig)
 
 
