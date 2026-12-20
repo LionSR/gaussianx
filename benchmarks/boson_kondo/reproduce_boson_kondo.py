@@ -415,7 +415,7 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
         print(f"      N_b=2 RT vs Fock ED: max|Delta E|={rt_E_drift:.2e}, max|Delta S|={rt_S_err:.4f}, max|Delta mz|={rt_mz_err:.4f}")
 
         # (b) Imaginary-time ground state (1905.09615 App. A) across h_z and anisotropy g_perp / g_par
-        # Solve BOTH parity sectors (s = +1 and s = -1) via `driver.GroundState` and select the
+        # Solve BOTH parity sectors (s = +1 and s = -1) via `bk.solve_ground_state` and select the
         # global variational minimum, comparing against full-Hilbert-space exact Fock ED.
         eps_gs = np.array([0.40, 1.15, 0.85, 1.60])
         g_gs = np.array([[-1.05, 0.22], [0.22, -0.45]])
