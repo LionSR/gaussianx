@@ -4,16 +4,16 @@ import { pages } from "../../../lib/site.ts";
 import { url, markup } from "../../../lib/markup.ts";
 const experiments = Object.values(pages).filter((p) => p.experiment_group);
 const headings = experiments.map((p) => ({
-  text: p.experiment_group + " · " + p.title,
+  text: p.title,
   slug: p.illustration,
   depth: 2,
 }));
 ---
 
-<Page title="Choose an experiment" headings={headings}>
-  <a href="../protocol/#compare-several-methods-with-an-experiment">Reproduction protocol</a>
+<Page title="Experiments" headings={headings}>
   {experiments.map((page, i) => {
     const dest = url("benchmarks/" + page.slug + "/");
+    const results = new Set(Array.from(page.experiments.values(), (task) => task.anchor));
     return (
       <>
         <h2 id={page.illustration}>
@@ -24,7 +24,7 @@ const headings = experiments.map((p) => ({
             (b) =>
               b.section &&
               b.id &&
-              (b.level ?? 2) === 2 && (
+              results.has(b.id) && (
                 <li>
                   <a href={dest + "#" + b.id} set:html={markup(b.section, page, true)} />
                 </li>
