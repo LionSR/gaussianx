@@ -84,7 +84,26 @@ def minimum(
     )
 
 
+def _orbitals_objective(orbitals, H, lam, root):
+    """Dressed Gaussian energy with fixed phonon frame `(lam, root)`."""
+    return H.energy(state_of(H, {"orbitals": orbitals, "lam": lam, "root": root}, None))
+
+
+def _minimum_orbitals(H, orbitals, lam, root, gtol, maxiter) -> minimizers.SolveResult:
+    return minimizers.lbfgs(
+        _orbitals_objective,
+        orbitals,
+        H,
+        lam,
+        root,
+        gtol=gtol,
+        max_steps=maxiter,
+        memory=20,
+    )
+
+
 _minimum = jax.jit(minimum)
+_minimum_orbitals = jax.jit(_minimum_orbitals)
 _minima = jax.jit(jax.vmap(minimum, in_axes=(None, 0, None, None, None, None, None)))
 
 
@@ -130,6 +149,13 @@ def solve(
     """
     found = _minimum(H, chart, reference, target, penalty, gtol, maxiter)
     return _solution(H, found, reference)
+
+
+def solve_orbitals(H, orbitals, lam, root, *, gtol=1e-8, maxiter=20000) -> Solution:
+    """Compiled L-BFGS over Slater orbitals at fixed `(lam, root)`."""
+    found = _minimum_orbitals(H, orbitals, lam, root, gtol, maxiter)
+    chart = {"orbitals": found.value, "lam": lam, "root": root}
+    return _solution(H, replace(found, value=chart), None)
 
 
 def solve_batch(H, charts, *, gtol=1e-8, maxiter=20000) -> list[Solution]:
@@ -207,7 +233,7 @@ def recenter(solution, generator):
     return solution.state.reference.fermions.Gamma_f, chart
 
 
-def observables(H, state):
+def observables(H, state, *, pairing: bool = True):
     """Density, textures, correlators and phonon numbers of one state."""
     N = H.K.shape[-1]
     b, Gamma_f = state.reference.bosons, state.reference.fermions.Gamma_f
@@ -218,7 +244,7 @@ def observables(H, state):
         omega, M, Gamma_f, lam, b.Delta_R[:N], b.Gamma_b
     )
     q = jnp.linspace(0, 2 * jnp.pi, 2 * N + 1)
-    return {
+    out = {
         "density": fermions.density_correlations(Gamma_f)[0],
         "displacement": x,
         "cdw": cdw,
@@ -227,7 +253,9 @@ def observables(H, state):
         "n_fluctuation": fluctuation,
         "q": q,
         "structure": ions.structure_factor(Gamma_f, q),
-        "pairs": ions.pair_correlations(Gamma_f, lam, b.Gamma_b),
-        "anomalous": ions.pair_order(Gamma_f, lam, b.Gamma_b),
         "zero_point": omega.sum() / 2,
     }
+    if pairing:
+        out["pairs"] = ions.pair_correlations(Gamma_f, lam, b.Gamma_b)
+        out["anomalous"] = ions.pair_order(Gamma_f, lam, b.Gamma_b)
+    return out

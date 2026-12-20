@@ -15,97 +15,46 @@ from pathlib import Path
 
 import jax
 import jax.numpy as jnp
-from jax.flatten_util import ravel_pytree
 import numpy as np
-from scipy.optimize import minimize
 
-from gaussianx.gaussian import fermions
-from gaussianx.models import ions
 from gaussianx.experiment import write_rows
+from gaussianx.models import ions
 
 from . import ground, solve
 
 HERE = Path(__file__).resolve().parent
 
 
-def _fast_obs(H, state) -> dict:
-    N = H.K.shape[-1]
-    b, Gamma_f = state.reference.bosons, state.reference.fermions.Gamma_f
-    lam = state.transformation.lam
-    n, _ = fermions.density_correlations(Gamma_f)
-    _, cdw, _ = ions.textures(Gamma_f, lam, b.Delta_R[:N])
-    q = jnp.linspace(0.0, 2.0 * jnp.pi, 2 * N + 1)
-    S = ions.structure_factor(Gamma_f, q)
-    return {
-        "density": np.asarray(n),
-        "cdw": float(cdw),
-        "q": np.asarray(q),
-        "structure": np.asarray(S),
-    }
-
-
-def _make_orb_solver(N: int, N_e: int):
-    """Compile ONE orbitals-only value_and_grad kernel reusable across all (xi, F_z)."""
-    vg_orb = jax.jit(
-        jax.value_and_grad(
-            lambda orb, lam, root, H_: solve._objective(
-                {"orbitals": orb, "lam": lam, "root": root}, H_, None, 0.0, 0.0
-            )
-        )
+def _solve_orb(
+    N: int,
+    N_e: int,
+    xi: float,
+    F_z: float,
+    *,
+    seed: str = "ps",
+    fraction: float = 1.0,
+    orb_init: np.ndarray | None = None,
+    maxiter: int = 35,
+    gtol: float = 1e-4,
+) -> dict:
+    """Solve Slater orbitals at fixed `(lam, root)` via compiled `solve.solve_orbitals`."""
+    H = solve.model(N, float(xi), jnp.asarray(float(F_z), dtype=jnp.float64))
+    t_s = time.perf_counter()
+    orb = (
+        jnp.asarray(ground.orbitals(H, N_e, seed, np.random.default_rng(0)), dtype=jnp.float64)
+        if orb_init is None
+        else jnp.asarray(orb_init, dtype=jnp.float64)
     )
-    t0 = time.perf_counter()
-    H0 = solve.model(N, 0.0, jnp.asarray(1.0, dtype=jnp.float64))
-    orb0 = jnp.asarray(ground.orbitals(H0, N_e, "free", np.random.default_rng(0)), dtype=jnp.float64)
-    lam0 = solve.polaron(H0, 1.0)
-    root0 = solve.vacuum_root(H0)
-    v1, g1 = vg_orb(orb0, lam0, root0, H0)
-    jax.block_until_ready((v1, g1))
-    print(f"[orb compile N={N}, N_e={N_e}] {time.perf_counter() - t0:.1f}s", flush=True)
-
-    def run(
-        xi: float,
-        F_z: float,
-        *,
-        seed: str = "ps",
-        fraction: float = 1.0,
-        orb_init: np.ndarray | None = None,
-        maxiter: int = 35,
-        gtol: float = 1e-4,
-    ):
-        H = solve.model(N, float(xi), jnp.asarray(float(F_z), dtype=jnp.float64))
-        t_s = time.perf_counter()
-        if orb_init is None:
-            orb = jnp.asarray(ground.orbitals(H, N_e, seed, np.random.default_rng(0)), dtype=jnp.float64)
-        else:
-            orb = jnp.asarray(orb_init, dtype=jnp.float64)
-        lam = solve.polaron(H, fraction)
-        root = solve.vacuum_root(H)
-
-        def fg_orb(v):
-            val, gr = vg_orb(jnp.asarray(v.reshape(N, N_e), dtype=jnp.float64), lam, root, H)
-            return float(val), np.asarray(gr, dtype=np.float64).ravel()
-
-        r1 = minimize(
-            fg_orb,
-            np.asarray(orb, dtype=np.float64).ravel(),
-            jac=True,
-            method="L-BFGS-B",
-            options={"maxiter": maxiter, "gtol": gtol, "ftol": 1e-11, "maxcor": 20},
-        )
-        orb_opt = jnp.asarray(r1.x.reshape(N, N_e), dtype=jnp.float64)
-        chart = {"orbitals": orb_opt, "lam": lam, "root": root}
-        state = solve.state_of(H, chart, None)
-        obs = _fast_obs(H, state)
-        return {
-            "chart": chart,
-            "obs": obs,
-            "E_2N": float(r1.fun) / (2 * N),
-            "grad": float(np.max(np.abs(r1.jac))),
-            "nit": int(r1.nit),
-            "dt": time.perf_counter() - t_s,
-        }
-
-    return run
+    sol = solve.solve_orbitals(H, orb, solve.polaron(H, fraction), solve.vacuum_root(H), gtol=gtol, maxiter=maxiter)
+    obs = {k: np.asarray(v) for k, v in solve.observables(H, sol.state, pairing=False).items()}
+    return {
+        "chart": sol.chart,
+        "obs": obs,
+        "E_2N": sol.energy / (2 * N),
+        "grad": sol.gradient,
+        "nit": sol.iterations,
+        "dt": time.perf_counter() - t_s,
+    }
 
 
 def run_s6_all() -> None:
@@ -119,11 +68,12 @@ def run_s6_all() -> None:
         (96, [10.0, 8.0, 6.5, 5.0, 4.0, 3.5], 25),
     ]
     for N, Fz_list, maxit in configs:
-        run = _make_orb_solver(N, N // 2)
         pos = np.arange(1.0, N + 1.0)
         orb_warm = None
         for Fz in Fz_list:
-            res = run(
+            res = _solve_orb(
+                N,
+                N // 2,
                 3.0,
                 Fz,
                 seed="ps",
@@ -178,50 +128,19 @@ def run_fig2_boundaries(N: int = 32) -> None:
     out_csv = HERE / "fig2_boundaries.csv"
     rows: list[dict] = []
 
-    # Full-chart solver for Fig. 2 (need full lam relaxation at intermediate/stiff xi!)
-    def make_full(n_sites: int, n_elec: int):
-        vg_full = jax.jit(jax.value_and_grad(lambda c, H_: solve._objective(c, H_, None, 0.0, 0.0)))
-        chart_dummy = {
-            "orbitals": jnp.zeros((n_sites, n_elec), dtype=jnp.float64),
-            "lam": jnp.zeros((n_sites, n_sites), dtype=jnp.float64),
-            "root": jnp.eye(n_sites, dtype=jnp.float64),
+    # Full-chart solver for Fig. 2 via compiled `solve.solve` (pure-JAX L-BFGS)
+    def run_full(n_sites: int, n_elec: int, xi: float, F_z: float, seed: str, fraction: float, maxiter: int = 60):
+        H = solve.model(n_sites, float(xi), jnp.asarray(float(F_z), dtype=jnp.float64))
+        chart = {
+            "orbitals": jnp.asarray(ground.orbitals(H, n_elec, seed, np.random.default_rng(0)), dtype=jnp.float64),
+            "lam": solve.polaron(H, fraction),
+            "root": solve.vacuum_root(H),
         }
-        _, unpack = ravel_pytree(chart_dummy)
-
-        def pack(tree):
-            return np.array(ravel_pytree(tree)[0], dtype=np.float64)
-
-        t0 = time.perf_counter()
-        H0 = solve.model(n_sites, 0.0, jnp.asarray(1.0, dtype=jnp.float64))
-        c0 = {
-            "orbitals": jnp.asarray(ground.orbitals(H0, n_elec, "free", np.random.default_rng(0)), dtype=jnp.float64),
-            "lam": solve.polaron(H0, 1.0),
-            "root": solve.vacuum_root(H0),
-        }
-        v0, g0 = vg_full(c0, H0)
-        jax.block_until_ready((v0, g0))
-        print(f"[fig2 full compile N={n_sites}, N_e={n_elec}] {time.perf_counter()-t0:.1f}s", flush=True)
-
-        def run(xi: float, F_z: float, seed: str, fraction: float, maxiter: int = 60):
-            H = solve.model(n_sites, float(xi), jnp.asarray(float(F_z), dtype=jnp.float64))
-            c = {
-                "orbitals": jnp.asarray(ground.orbitals(H, n_elec, seed, np.random.default_rng(0)), dtype=jnp.float64),
-                "lam": solve.polaron(H, fraction),
-                "root": solve.vacuum_root(H),
-            }
-
-            def fg(v):
-                val, gr = vg_full(unpack(v), H)
-                return float(val), pack(gr)
-
-            res = minimize(fg, pack(c), jac=True, method="L-BFGS-B", options={"maxiter": maxiter, "gtol": 1e-4, "ftol": 1e-10})
-            st = solve.state_of(H, unpack(res.x), None)
-            return float(res.fun) / (2 * n_sites), _fast_obs(H, st)
-
-        return run
+        sol = solve.solve(H, chart, gtol=1e-4, maxiter=maxiter)
+        obs = {k: np.asarray(v) for k, v in solve.observables(H, sol.state, pairing=False).items()}
+        return sol.energy / (2 * n_sites), obs
 
     # 1. Half filling nu = 1/2
-    run_h = make_full(N, N // 2)
     xis = [-3.0, -2.4, -1.8, -1.2, -0.6, 0.0, 0.6, 1.2, 1.8, 2.2]
     for xi in xis:
         other_seed = "cdw" if xi <= -1.0 else "free"
@@ -234,8 +153,8 @@ def run_fig2_boundaries(N: int = 32) -> None:
             grid = [1.0, 1.2, 1.45, 1.8, 2.3]
         diffs = []
         for Fz in grid:
-            e_oth, _ = run_h(xi, Fz, other_seed, other_frac, maxiter=55)
-            e_ps, o_ps = run_h(xi, Fz, "ps", 1.0 if xi > -1.0 else 0.5, maxiter=55)
+            e_oth, _ = run_full(N, N // 2, xi, Fz, other_seed, other_frac, maxiter=55)
+            e_ps, o_ps = run_full(N, N // 2, xi, Fz, "ps", 1.0 if xi > -1.0 else 0.5, maxiter=55)
             c_ps = abs(float(o_ps["density"][: N // 2].mean() - o_ps["density"][N // 2 :].mean()))
             diffs.append((Fz, e_ps - e_oth, c_ps))
         Fc = np.nan
@@ -250,7 +169,6 @@ def run_fig2_boundaries(N: int = 32) -> None:
         write_rows(out_csv, rows, ["N", "nu", "boundary", "xi", "F_z_c"])
 
     # 2. Quarter filling nu = 1/4
-    run_q = make_full(N, N // 4)
     for xi in xis:
         if xi <= -1.2:
             grid = [1.0, 1.35, 1.8, 2.3, 2.9, 3.5]
@@ -260,12 +178,12 @@ def run_fig2_boundaries(N: int = 32) -> None:
             grid = [0.95, 1.15, 1.4, 1.75, 2.2]
         E_base, E_half, E_ps = [], [], []
         for Fz in grid:
-            eb, _ = run_q(xi, Fz, "cdw" if xi <= -1.0 else "free", 0.5 if xi <= -1.0 else 1.0, maxiter=55)
-            ep, _ = run_q(xi, Fz, "ps", 1.0 if xi > -1.0 else 0.5, maxiter=55)
+            eb, _ = run_full(N, N // 4, xi, Fz, "cdw" if xi <= -1.0 else "free", 0.5 if xi <= -1.0 else 1.0, maxiter=55)
+            ep, _ = run_full(N, N // 4, xi, Fz, "ps", 1.0 if xi > -1.0 else 0.5, maxiter=55)
             E_base.append(eb)
             E_ps.append(ep)
             if xi <= -1.2:
-                eh, _ = run_q(xi, Fz, "half", 0.5, maxiter=55)
+                eh, _ = run_full(N, N // 4, xi, Fz, "half", 0.5, maxiter=55)
                 E_half.append(eh)
             else:
                 E_half.append(np.inf)

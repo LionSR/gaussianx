@@ -54,7 +54,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from scipy.integrate import cumulative_trapezoid
 
-from gaussianx import driver, plotting
+from gaussianx import driver, dynamics, plotting
 from gaussianx.experiment import Config, Run, cache_or_run, read_arrays, read_rows, write_arrays
 from gaussianx.models import anderson_holstein as ah
 from gaussianx.models import kondo_parity as kp
@@ -1248,6 +1248,40 @@ def plot_fig11(d11: dict, pdf_path: Path, webp_path: Path | None = None) -> None
 # ============================================================================
 
 
+@jax.jit(static_argnames=("L_lead", "n_samples", "stride"))
+def _rlm_tb_pulse_kernel(
+    H0: jax.Array,
+    U_occ: jax.Array,
+    V: float,
+    V0: float,
+    dt: float,
+    t_c: float,
+    alpha: float,
+    omega_d: float,
+    *,
+    L_lead: int,
+    n_samples: int,
+    stride: int,
+) -> jax.Array:
+    """Compiled RK4 pulse evolution for the spinless tight-binding RLM (`dynamics.record_steps`)."""
+
+    def rhs(U_m, tv):
+        ve = -V0 * jnp.exp(-alpha * alpha * (tv - t_c) ** 2) * jnp.sin(omega_d * (tv - t_c))
+        HU = H0 @ U_m
+        HU = HU.at[L_lead + 1 :].add(-ve * U_m[L_lead + 1 :])
+        return -1j * HU
+
+    def step(U_m, tv):
+        return dynamics.rk4_step_t(rhs, U_m, tv, dt)
+
+    def cur(U_m):
+        return 2.0 * V * jnp.imag(jnp.vdot(U_m[L_lead - 1], U_m[L_lead]))
+
+    times = jnp.arange(n_samples * stride, dtype=jnp.float64).reshape(n_samples, stride) * dt
+    _, I_paper = dynamics.record_steps(step, U_occ, times, cur)
+    return I_paper
+
+
 def _rlm_tb_pulse(
     L_lead: int,
     eps_d: float,
@@ -1285,31 +1319,22 @@ def _rlm_tb_pulse(
     n_steps = (int(round(t_max / dt)) // stride) * stride
     n_samples = n_steps // stride
     t_arr = np.arange(n_samples + 1, dtype=np.float64) * (dt * stride)
-    I_paper = np.zeros(n_samples + 1, dtype=np.float64)
-
-    def _ve(tv: float) -> float:
-        return -V0 * math.exp(-alpha * alpha * (tv - t_c) ** 2) * math.sin(omega_d * (tv - t_c))
-
-    def _rhs(U_m: np.ndarray, tv: float) -> np.ndarray:
-        HU = H0 @ U_m
-        HU[L_lead + 1 :] -= _ve(tv) * U_m[L_lead + 1 :]
-        return -1j * HU
-
-    def _cur(U_m: np.ndarray) -> float:
-        return 2.0 * V * float(np.imag(np.vdot(U_m[L_lead - 1], U_m[L_lead])))
-
-    U = U_occ.copy()
-    I_paper[0] = _cur(U)
-    for s in range(n_samples):
-        for k in range(stride):
-            tv = (s * stride + k) * dt
-            k1 = _rhs(U, tv)
-            k2 = _rhs(U + 0.5 * dt * k1, tv + 0.5 * dt)
-            k3 = _rhs(U + 0.5 * dt * k2, tv + 0.5 * dt)
-            k4 = _rhs(U + dt * k3, tv + dt)
-            U = U + (dt / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
-        I_paper[s + 1] = _cur(U)
-
+    with jax.enable_x64():
+        I_paper = np.asarray(
+            _rlm_tb_pulse_kernel(
+                jnp.asarray(H0),
+                jnp.asarray(U_occ),
+                float(V),
+                float(V0),
+                float(dt),
+                float(t_c),
+                float(alpha),
+                float(omega_d),
+                L_lead=L_lead,
+                n_samples=n_samples,
+                stride=stride,
+            )
+        )
     N_tran = float(-np.trapezoid(I_paper, t_arr))
     return t_arr, I_paper, N_tran
 

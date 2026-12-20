@@ -22,129 +22,58 @@ from pathlib import Path
 
 import jax
 import jax.numpy as jnp
-from jax.flatten_util import ravel_pytree
 import numpy as np
-from scipy.optimize import minimize
 
-from gaussianx.gaussian import fermions
-from gaussianx.models import ions
 from gaussianx.experiment import write_rows
+from gaussianx.models import ions
 
 from . import ground, solve
 
 HERE = Path(__file__).resolve().parent
 
 
-def _fast_observables(H, state) -> dict[str, np.ndarray]:
-    """Compute density, textures, phonons, and structure factor without eager pairing Pfaffians."""
-    N = H.K.shape[-1]
-    b, Gamma_f = state.reference.bosons, state.reference.fermions.Gamma_f
-    lam = state.transformation.lam
-    omega, M, _ = ions.modes(H.K)
-    x, cdw, Pi = ions.textures(Gamma_f, lam, b.Delta_R[:N])
-    coherent, fluctuation = ions.phonons(
-        omega, M, Gamma_f, lam, b.Delta_R[:N], b.Gamma_b
-    )
-    q = jnp.linspace(0.0, 2.0 * jnp.pi, 2 * N + 1)
-    return {
-        "density": np.asarray(fermions.density_correlations(Gamma_f)[0]),
-        "displacement": np.asarray(x),
-        "cdw": float(cdw),
-        "Pi": np.asarray(Pi),
-        "n_coherent": float(coherent),
-        "n_fluctuation": float(fluctuation),
-        "q": np.asarray(q),
-        "structure": np.asarray(ions.structure_factor(Gamma_f, q)),
-    }
-
-
-def _make_slater_solver(N: int, N_e: int):
-    """Compile ONE JAX value_and_grad kernel reusable across all (xi, F_z) at fixed (N, N_e)."""
-    chart_dummy = {
-        "orbitals": jnp.zeros((N, N_e), dtype=jnp.float64),
-        "lam": jnp.zeros((N, N), dtype=jnp.float64),
-        "root": jnp.eye(N, dtype=jnp.float64),
-    }
-    _, unpack = ravel_pytree(chart_dummy)
-
-    def pack(tree) -> np.ndarray:
-        return np.array(ravel_pytree(tree)[0], dtype=np.float64)
-
-    vg = jax.jit(jax.value_and_grad(lambda c, H_: solve._objective(c, H_, None, 0.0, 0.0)))
-
-    # Trigger single XLA compile once
-    t0 = time.perf_counter()
-    H0 = solve.model(N, 0.0, jnp.asarray(1.0, dtype=jnp.float64))
-    rng0 = np.random.default_rng(0)
-    c0 = {
-        "orbitals": jnp.asarray(ground.orbitals(H0, N_e, "free", rng0), dtype=jnp.float64),
-        "lam": solve.polaron(H0, 1.0),
-        "root": solve.vacuum_root(H0),
-    }
-    v0, g0 = vg(c0, H0)
-    jax.block_until_ready((v0, g0))
-    print(f"[compile N={N}, N_e={N_e}] {time.perf_counter() - t0:.1f}s", flush=True)
-
-    def run(
-        xi: float,
-        F_z: float,
-        *,
-        seed: str = "free",
-        fraction: float = 1.0,
-        x_init: np.ndarray | None = None,
-        maxiter: int = 250,
-        gtol: float = 1e-5,
-        ftol: float = 1e-12,
-        rng_seed: int = 0,
-    ):
-        H = solve.model(N, float(xi), jnp.asarray(float(F_z), dtype=jnp.float64))
-        if x_init is None:
-            rng = np.random.default_rng(rng_seed)
-            orb = ground.orbitals(H, N_e, seed, rng)
-            chart = {
-                "orbitals": jnp.asarray(orb, dtype=jnp.float64),
-                "lam": solve.polaron(H, fraction),
-                "root": solve.vacuum_root(H),
-            }
-            x0 = pack(chart)
-        else:
-            x0 = np.asarray(x_init, dtype=np.float64).copy()
-
-        def fg(v):
-            val, gr = vg(unpack(v), H)
-            g_flat = pack(gr)
-            return float(val), g_flat
-
-        t_s = time.perf_counter()
-        res = minimize(
-            fg,
-            x0,
-            jac=True,
-            method="L-BFGS-B",
-            options={"maxiter": maxiter, "gtol": gtol, "ftol": ftol, "maxcor": 25},
-        )
-        dt = time.perf_counter() - t_s
-        chart_opt = unpack(res.x)
-        state = solve.state_of(H, chart_opt, None)
-        obs = _fast_observables(H, state)
-        return {
-            "H": H,
-            "x": res.x,
-            "chart": chart_opt,
-            "state": state,
-            "obs": obs,
-            "E_2N": float(res.fun) / (2 * N),
-            "grad": float(np.max(np.abs(res.jac))),
-            "nit": int(res.nit),
-            "dt": dt,
+def _solve_slater(
+    N: int,
+    N_e: int,
+    xi: float,
+    F_z: float,
+    *,
+    seed: str = "free",
+    fraction: float = 1.0,
+    chart_init: dict | None = None,
+    maxiter: int = 250,
+    gtol: float = 1e-5,
+    rng_seed: int = 0,
+) -> dict:
+    """Solve one Slater ground state with compiled `solve.solve` (pure-JAX L-BFGS)."""
+    H = solve.model(N, float(xi), jnp.asarray(float(F_z), dtype=jnp.float64))
+    if chart_init is None:
+        rng = np.random.default_rng(rng_seed)
+        chart = {
+            "orbitals": jnp.asarray(ground.orbitals(H, N_e, seed, rng), dtype=jnp.float64),
+            "lam": solve.polaron(H, fraction),
+            "root": solve.vacuum_root(H),
         }
-
-    return run
+    else:
+        chart = chart_init
+    t_s = time.perf_counter()
+    sol = solve.solve(H, chart, gtol=gtol, maxiter=maxiter)
+    dt = time.perf_counter() - t_s
+    obs = {k: np.asarray(v) for k, v in solve.observables(H, sol.state, pairing=False).items()}
+    return {
+        "H": H,
+        "chart": sol.chart,
+        "state": sol.state,
+        "obs": obs,
+        "E_2N": sol.energy / (2 * N),
+        "grad": sol.gradient,
+        "nit": sol.iterations,
+        "dt": dt,
+    }
 
 
 def compute_s4(maxiter: int = 350) -> None:
     """Compute the 4 quarter-filling states (N=48, N_e=12) for Fig. S4 / Fig. 3."""
-    run = _make_slater_solver(48, 12)
     specs = [
         ("a", 2.1, 1.6, [("free", 1.0)]),
         ("b", -2.1, 0.6, [("free", 1.0)]),
@@ -155,7 +84,7 @@ def compute_s4(maxiter: int = 350) -> None:
     for lbl, xi, Fz, starts in specs:
         best = None
         for seed, frac in starts:
-            res = run(xi, Fz, seed=seed, fraction=frac, maxiter=maxiter, gtol=1e-6, ftol=1e-13)
+            res = _solve_slater(48, 12, xi, Fz, seed=seed, fraction=frac, maxiter=maxiter, gtol=1e-6)
             print(
                 f"S4({lbl}) ({Fz}, {xi}) [{seed}, f={frac}]: E/2N={res['E_2N']:.6f}, "
                 f"nc={float(res['obs']['n_coherent']):.4f}, ns={float(res['obs']['n_fluctuation'])+0.5:.4f}, "
@@ -176,11 +105,9 @@ def compute_s4(maxiter: int = 350) -> None:
 
 
 def compute_s5_and_s6_n48(maxiter_s5: int = 350, maxiter_s6: int = 160) -> tuple[list[dict], dict]:
-    """Compute S5(a) and Fig. S6 at N=48, N_e=24 using ONE compiled kernel."""
-    run = _make_slater_solver(48, 24)
-
+    """Compute S5(a) and Fig. S6 at N=48, N_e=24 using compiled `solve.solve`."""
     # S5(a): nu=1/2, xi=-2.4, F_z=2.1
-    res_a = run(-2.4, 2.1, seed="cdw", fraction=0.5, maxiter=maxiter_s5, gtol=1e-6, ftol=1e-13)
+    res_a = _solve_slater(48, 24, -2.4, 2.1, seed="cdw", fraction=0.5, maxiter=maxiter_s5, gtol=1e-6)
     print(
         f"S5(a) (2.1, -2.4): E/2N={res_a['E_2N']:.6f}, cdw={float(res_a['obs']['cdw']):.4f}, "
         f"nc={float(res_a['obs']['n_coherent']):.4f}, |g|={res_a['grad']:.2e}, nit={res_a['nit']}, {res_a['dt']:.1f}s",
@@ -203,18 +130,19 @@ def compute_s5_and_s6_n48(maxiter_s5: int = 350, maxiter_s6: int = 160) -> tuple
     Fz_list = [10.0, 9.0, 8.0, 7.0, 6.5, 6.0, 5.5, 5.0, 4.75, 4.5]
     rows: list[dict] = []
     profile_data: dict[str, np.ndarray] = {}
-    x_warm = None
+    chart_warm = None
     pos = np.arange(1.0, 49.0)
     for Fz in Fz_list:
-        res = run(
+        res = _solve_slater(
+            48,
+            24,
             3.0,
             Fz,
             seed="ps",
             fraction=1.0,
-            x_init=x_warm,
+            chart_init=chart_warm,
             maxiter=maxiter_s6,
             gtol=1e-5,
-            ftol=1e-12,
         )
         n = np.asarray(res["obs"]["density"])
         # Check if still phase separated (half-chain contrast > 0.3)
@@ -231,7 +159,7 @@ def compute_s5_and_s6_n48(maxiter_s5: int = 350, maxiter_s6: int = 160) -> tuple
             flush=True,
         )
         if contrast > 0.3:
-            x_warm = res["x"]
+            chart_warm = res["chart"]
             rows.append(
                 {
                     "N": 48,
@@ -259,20 +187,20 @@ def compute_s5_and_s6_n48(maxiter_s5: int = 350, maxiter_s6: int = 160) -> tuple
 
 def compute_s6_size(N: int, Fz_list: list[float], maxiter: int = 120) -> list[dict]:
     """Compute Fig. S6 domain-wall width sweep at system size N (nu=1/2, xi=3.0)."""
-    run = _make_slater_solver(N, N // 2)
     rows: list[dict] = []
-    x_warm = None
+    chart_warm = None
     pos = np.arange(1.0, N + 1.0)
     for Fz in Fz_list:
-        res = run(
+        res = _solve_slater(
+            N,
+            N // 2,
             3.0,
             Fz,
             seed="ps",
             fraction=1.0,
-            x_init=x_warm,
+            chart_init=chart_warm,
             maxiter=maxiter,
             gtol=1e-4,
-            ftol=1e-11,
         )
         n = np.asarray(res["obs"]["density"])
         contrast = abs(float(n[: N // 2].mean() - n[N // 2 :].mean()))
@@ -288,7 +216,7 @@ def compute_s6_size(N: int, Fz_list: list[float], maxiter: int = 120) -> list[di
             flush=True,
         )
         if contrast > 0.3:
-            x_warm = res["x"]
+            chart_warm = res["chart"]
             rows.append(
                 {
                     "N": N,
@@ -320,7 +248,6 @@ def compute_fig2_phase_diagram(N: int = 32, maxiter: int = 120) -> None:
         (0.5, N // 2, [("free", 1.0), ("cdw", 0.5), ("ps", 1.0)]),
         (0.25, N // 4, [("free", 1.0), ("cdw", 0.5), ("half", 0.5), ("ps", 1.0)]),
     ]:
-        run = _make_slater_solver(N, N_e)
         for xi in xis:
             # Track branch energies across Fz to locate crossings
             for Fz in Fzs:
@@ -328,7 +255,7 @@ def compute_fig2_phase_diagram(N: int = 32, maxiter: int = 120) -> None:
                 best = None
                 best_seed = ""
                 for seed, frac in seed_set:
-                    res = run(xi, Fz, seed=seed, fraction=frac, maxiter=maxiter, gtol=1e-4, ftol=1e-10)
+                    res = _solve_slater(N, N_e, xi, Fz, seed=seed, fraction=frac, maxiter=maxiter, gtol=1e-4)
                     branch_E[seed] = res["E_2N"]
                     if best is None or res["E_2N"] < best["E_2N"]:
                         best = res
