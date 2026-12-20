@@ -29,6 +29,7 @@ from .. import solvers
 from ..geometry.krylov import g_skew_tridiagonal
 from ..lattice import dispersion_cubic
 from ..vqs.bloch_boson import BlochBosonGaussian
+from .fermion_rpa import _locate_sign_change_bracket
 
 
 @dataclass(frozen=True, slots=True)
@@ -284,31 +285,49 @@ def _prep_sector_args(state: BlochBosonGaussian, U: float | Array, k_tuple: tupl
     )
 
 
-def _secular_matrix_chunk(zc: Array, sector_args, *, is_pure: bool) -> Array:
-    r"""Evaluate batched $5 \times 5$ augmented secular matrix $M_k(z)$ for one frequency chunk."""
-    E_p, E_q, nu_p, nu_q, sp_sq, inv_sp_sq, sp_inv_sq, inv_sp_sq_cross, Uk, Vk, U_val, x0 = sector_args
+def _moment_vec_3(mat: Array) -> Array:
+    """Pack symmetric 2x2 quadrature moments `(..., 2, 2)` into `(..., 3)` `[xx, pp, (xp+px)/2]`."""
+    return jnp.stack(
+        [mat[..., 0, 0], mat[..., 1, 1], 0.5 * (mat[..., 0, 1] + mat[..., 1, 0])],
+        axis=-1,
+    )
+
+
+def _assemble_pi_k(
+    gp: Array,
+    hp: Array,
+    gm: Array,
+    hm: Array,
+    sp_sq: Array,
+    inv_sp_sq: Array,
+    sp_inv_sq: Array,
+    inv_sp_sq_cross: Array,
+    dtype,
+) -> tuple[Array, Array]:
+    r"""Evaluate `(Pi_k (M_c, 3, 3), V_basis (3, M_c, N, 2, 2))` for the 3 local moment basis elements."""
     basis_E = jnp.array(
         [
             [[1.0, 0.0], [0.0, 0.0]],
             [[0.0, 0.0], [0.0, 1.0]],
             [[0.0, 1.0], [1.0, 0.0]],
         ],
-        dtype=E_p.dtype,
+        dtype=dtype,
     )[:, None, :, :]  # (3, 1, 2, 2)
-    gp, hp, gm, hm = _pair_kernels(zc, E_p, E_q, nu_p, nu_q, is_pure=is_pure)
     V_basis = _bare_cov_action(
         basis_E, gp, hp, gm, hm, sp_sq, inv_sp_sq, sp_inv_sq, inv_sp_sq_cross
-    )  # (3, M_c, N, 2, 2)
-    V_mean = jnp.mean(V_basis, axis=2)  # (3, M_c, 2, 2)
-    Pi_k = jnp.stack(
-        [
-            V_mean[..., 0, 0],
-            V_mean[..., 1, 1],
-            0.5 * (V_mean[..., 0, 1] + V_mean[..., 1, 0]),
-        ],
-        axis=0,
-    )  # (3_out, 3_in, M_c)
-    Pi_k = jnp.transpose(Pi_k, (2, 0, 1))  # (M_c, 3, 3)
+    )  # (3_in, M_c, N, 2, 2)
+    V_mean = jnp.mean(V_basis, axis=2)  # (3_in, M_c, 2, 2)
+    Pi_k = jnp.transpose(_moment_vec_3(V_mean), (1, 2, 0))  # (M_c, 3_out, 3_in)
+    return Pi_k, V_basis
+
+
+def _secular_matrix_chunk(zc: Array, sector_args, *, is_pure: bool) -> Array:
+    r"""Evaluate batched $5 \times 5$ augmented secular matrix $M_k(z)$ for one frequency chunk."""
+    E_p, E_q, nu_p, nu_q, sp_sq, inv_sp_sq, sp_inv_sq, inv_sp_sq_cross, Uk, Vk, U_val, x0 = sector_args
+    gp, hp, gm, hm = _pair_kernels(zc, E_p, E_q, nu_p, nu_q, is_pure=is_pure)
+    Pi_k, _ = _assemble_pi_k(
+        gp, hp, gm, hm, sp_sq, inv_sp_sq, sp_inv_sq, inv_sp_sq_cross, E_p.dtype
+    )
     M_c, _, _ = _assemble_5x5_blocks(Pi_k, zc, Uk, Vk, U_val, x0)
     return M_c
 
@@ -412,16 +431,10 @@ def _find_bracket_root(
     grid, vals = grid[finite], vals[finite]
     if grid.size < 2:
         return None
-    brackets = []
-    for i in range(grid.size - 1):
-        if vals[i] == 0.0:
-            return float(grid[i])
-        if (vals[i] > 0.0) != (vals[i + 1] > 0.0):
-            brackets.append((float(grid[i]), float(grid[i + 1]), float(vals[i]), float(vals[i + 1])))
-    if not brackets:
-        return None
-    chosen = brackets[0] if pick == "first" else brackets[-1]
-    return _refine_bracket(sector_args, *chosen, tol, is_pure=is_pure)
+    found = _locate_sign_change_bracket(grid, vals, pick=pick)
+    if found is None or isinstance(found, float):
+        return found
+    return _refine_bracket(sector_args, *found, tol, is_pure=is_pure)
 
 
 def bh_isolated_modes(
@@ -496,19 +509,11 @@ def bh_isolated_modes(
         extra = np.linspace(prev_hi, hi_upper, 24)[1:]
         grid_d = np.concatenate([grid_d, extra])
         vals_d = np.concatenate([vals_d, eval_det(extra)])
-    omega_D: float | None = None
-    for i in range(grid_d.size - 1):
-        if np.isfinite(vals_d[i]) and np.isfinite(vals_d[i + 1]) and (vals_d[i] > 0.0) != (vals_d[i + 1] > 0.0):
-            omega_D = _refine_bracket(
-                sector_args,
-                float(grid_d[i]),
-                float(grid_d[i + 1]),
-                float(vals_d[i]),
-                float(vals_d[i + 1]),
-                tol,
-                is_pure=pure_flag,
-            )
-            break
+    found_d = _locate_sign_change_bracket(grid_d, vals_d, pick="first")
+    if found_d is None or isinstance(found_d, float):
+        omega_D: float | None = found_d
+    else:
+        omega_D = _refine_bracket(sector_args, *found_d, tol, is_pure=pure_flag)
 
     # 3. Lowest strictly positive collective mode (for k = 0 superfluid, avoid w^2 ~ 0 roundoff near w = 0):
     if omega_G is not None and omega_G > 0.0:
@@ -598,15 +603,6 @@ def bh_woodbury_susceptibility(
     Vk = state.V_k[k_flat]
     U_val = jnp.asarray(U, dtype=state.u_k.dtype)
 
-    basis_E = jnp.array(
-        [
-            [[1.0, 0.0], [0.0, 0.0]],
-            [[0.0, 0.0], [0.0, 1.0]],
-            [[0.0, 1.0], [1.0, 0.0]],
-        ],
-        dtype=cdtype,
-    )[:, None, :, :]  # (3, 1, 2, 2)
-
     chunks = []
     n_freq = z_1d.shape[0]
     for start in range(0, n_freq, freq_chunk):
@@ -615,33 +611,13 @@ def bh_woodbury_susceptibility(
         gp, hp, gm, hm = _pair_kernels(zc, E_p, E_q, nu_p, nu_q, is_pure=pure_flag)
 
         # 3 basis covariance responses + 1 bare probe B response in one streaming pass:
-        V_basis = _bare_cov_action(
-            basis_E, gp, hp, gm, hm, sp_sq, inv_sp_sq, sp_inv_sq, inv_sp_sq_cross
-        )  # (3, M_c, N, 2, 2)
+        Pi_k, V_basis = _assemble_pi_k(
+            gp, hp, gm, hm, sp_sq, inv_sp_sq, sp_inv_sq, inv_sp_sq_cross, cdtype
+        )
         V_B0 = _bare_cov_action(
             F_B_p, gp, hp, gm, hm, sp_sq, inv_sp_sq, sp_inv_sq, inv_sp_sq_cross
         )  # (M_c, N, 2, 2)
-
-        V_mean = jnp.mean(V_basis, axis=2)  # (3, M_c, 2, 2)
-        Pi_k = jnp.stack(
-            [
-                V_mean[..., 0, 0],
-                V_mean[..., 1, 1],
-                0.5 * (V_mean[..., 0, 1] + V_mean[..., 1, 0]),
-            ],
-            axis=0,
-        )
-        Pi_k = jnp.transpose(Pi_k, (2, 0, 1))  # (M_c, 3, 3)
-
-        VB0_mean = jnp.mean(V_B0, axis=1)  # (M_c, 2, 2)
-        vB0_3 = jnp.stack(
-            [
-                VB0_mean[:, 0, 0],
-                VB0_mean[:, 1, 1],
-                0.5 * (VB0_mean[:, 0, 1] + VB0_mean[:, 1, 0]),
-            ],
-            axis=-1,
-        )  # (M_c, 3)
+        vB0_3 = _moment_vec_3(jnp.mean(V_B0, axis=1))  # (M_c, 3)
 
         M_mat, C_u, C_V = _assemble_5x5_blocks(Pi_k, zc, Uk, Vk, U_val, x0)
         rhs = jnp.zeros((M_c, 5), dtype=cdtype)

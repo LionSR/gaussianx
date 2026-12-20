@@ -2,7 +2,14 @@
 
 from .._state import VariationalState
 from ..transformations import Unitary as Unitary
-from ._base import boson_fields, fermion_field
+from ._base import (
+    EnergyState,
+    ProjectedFlow,
+    PureState,
+    boson_fields,
+    fermion_field,
+    state_gradient,
+)
 from .bloch_boson import BlochBosonGaussian
 from .coherent import ClusterState, SpinCoherent, SUnCoherent, ThermalSpinCoherent
 from .composite import NonGaussian, ProductGaussian, ProductState, TransformedState
@@ -48,6 +55,7 @@ __all__ = [
     "ClusterState",
     "Coherent",
     "EffectiveHubbardHamiltonian",
+    "EnergyState",
     "ExactKet",
     "FermionGaussian",
     "GaussianFPEPS",
@@ -60,6 +68,8 @@ __all__ = [
     "PairCorrelations",
     "ProductGaussian",
     "ProductState",
+    "ProjectedFlow",
+    "PureState",
     "QuartetGaussian",
     "SUnCoherent",
     "SlaterKet",
@@ -85,4 +95,5 @@ __all__ = [
     "project_translation",
     "project_u1_number",
     "quaternion_to_complex_matrix",
+    "state_gradient",
 ]

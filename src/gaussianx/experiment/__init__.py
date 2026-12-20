@@ -29,7 +29,17 @@ python -m gaussianx.experiment list --root "$GAUSSIANX_DATA/ed"
 from .cli import run_cli, subcommand_cli
 from .config import Choice, Config, Resources, digest, dump, identity, load, replace
 from .store import ROOT, Run, cache_or_run, data_root, records, runs, sweep
-from .harness import parse_floats, peak_rss_bytes, read_arrays, read_rows, timed, write_arrays, write_rows
+from .harness import (
+    hardware_label,
+    hardware_summary,
+    parse_floats,
+    peak_rss_bytes,
+    read_arrays,
+    read_rows,
+    timed,
+    write_arrays,
+    write_rows,
+)
 
 __all__ = [
     "ROOT",
@@ -41,6 +51,8 @@ __all__ = [
     "data_root",
     "digest",
     "dump",
+    "hardware_label",
+    "hardware_summary",
     "identity",
     "load",
     "parse_floats",

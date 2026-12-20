@@ -232,6 +232,58 @@ def bcs_rpa_two_qp_edge(state: HubbardBCSState, q_idx: tuple[int, ...]) -> float
     return float(jnp.min(state.E_k + E_q))
 
 
+def _locate_sign_change_bracket(
+    grid: np.ndarray,
+    vals: np.ndarray,
+    *,
+    pick: str = "first",
+) -> tuple[float, float, float, float] | float | None:
+    """Return an exact grid zero, `(lo, hi, flo, fhi)` sign-change bracket, or `None`."""
+    g = np.asarray(grid, dtype=np.float64)
+    v = np.asarray(vals, dtype=np.float64)
+    brackets: list[tuple[float, float, float, float]] = []
+    for i in range(g.size - 1):
+        vi, vj = float(v[i]), float(v[i + 1])
+        if not (np.isfinite(vi) and np.isfinite(vj)):
+            continue
+        if vi == 0.0:
+            return float(g[i])
+        if (vi > 0.0) != (vj > 0.0):
+            brackets.append((float(g[i]), float(g[i + 1]), vi, vj))
+    if not brackets:
+        return None
+    return brackets[0] if pick == "first" else brackets[-1]
+
+
+def _find_secular_root(
+    eval_batch,
+    eval_scalar,
+    lo: float,
+    hi: float,
+    *,
+    n_scan: int = 256,
+    xtol: float = 1.0e-13,
+    max_steps: int = 64,
+) -> float:
+    """Scan `[lo, hi]` with `eval_batch`, bracket the first sign change, and refine via `solvers.bracketed`."""
+    ws = jnp.linspace(lo, hi, n_scan)
+    vals = np.asarray(eval_batch(ws))
+    found = _locate_sign_change_bracket(np.asarray(ws, dtype=np.float64), vals, pick="first")
+    if found is None:
+        return float("nan")
+    if isinstance(found, float):
+        return found
+    b_lo, b_hi, _, _ = found
+    root, _, _ = solvers.bracketed(
+        eval_scalar,
+        jnp.asarray(b_lo),
+        jnp.asarray(b_hi),
+        xtol=xtol,
+        max_steps=max_steps,
+    )
+    return float(root)
+
+
 def bcs_rpa_collective_mode(
     state: HubbardBCSState,
     q_idx: tuple[int, ...],
@@ -252,34 +304,18 @@ def bcs_rpa_collective_mode(
         if abs(float(jnp.linalg.det(K4_0[:3, :3]))) < 1.0e-7:
             return 0.0
 
-    hi_lim = edge * (1.0 - 1.0e-7)
-    ws = jnp.linspace(1.0e-7 * edge, hi_lim, n_scan)
-    K4s, _ = bcs_rpa_woodbury(state, q_idx, ws)
-    dets = np.asarray(jnp.linalg.det(K4s[:, :3, :3]).real)
-    # Locate the first sign change below the continuum edge.
-    bracket = None
-    for i in range(len(dets) - 1):
-        if dets[i] == 0.0:
-            return float(ws[i])
-        if dets[i] * dets[i + 1] < 0.0:
-            bracket = (float(ws[i]), float(ws[i + 1]))
-            break
-    if bracket is None:
-        return float("nan")
-
     def _det3(w):
         K4, _ = bcs_rpa_woodbury(state, q_idx, w)
         return jnp.linalg.det(K4[:3, :3]).real
 
-    lo, hi = bracket
-    root, _, _ = solvers.bracketed(
+    return _find_secular_root(
+        lambda ws: jnp.linalg.det(bcs_rpa_woodbury(state, q_idx, ws)[0][:, :3, :3]).real,
         _det3,
-        jnp.asarray(lo),
-        jnp.asarray(hi),
-        xtol=1.0e-13,
+        1.0e-7 * edge,
+        edge * (1.0 - 1.0e-7),
+        n_scan=n_scan,
         max_steps=max_steps,
     )
-    return float(root)
 
 
 def bcs_rpa_sector_spectrum(
@@ -390,32 +426,18 @@ def afm_spinwave_mode(
     if abs(float(jnp.linalg.det(K0))) < 1.0e-7:
         return 0.0
 
-    ws = jnp.linspace(1.0e-7 * edge, edge * (1.0 - 1.0e-7), n_scan)
-    Ks, _ = afm_rpa_woodbury(state, q_idx, ws)
-    dets = np.asarray(jnp.linalg.det(Ks).real)
-    bracket = None
-    for i in range(len(dets) - 1):
-        if dets[i] == 0.0:
-            return float(ws[i])
-        if dets[i] * dets[i + 1] < 0.0:
-            bracket = (float(ws[i]), float(ws[i + 1]))
-            break
-    if bracket is None:
-        return float("nan")
-
     def _det2(w):
         K2, _ = afm_rpa_woodbury(state, q_idx, w)
         return jnp.linalg.det(K2).real
 
-    lo, hi = bracket
-    root, _, _ = solvers.bracketed(
+    return _find_secular_root(
+        lambda ws: jnp.linalg.det(afm_rpa_woodbury(state, q_idx, ws)[0]).real,
         _det2,
-        jnp.asarray(lo),
-        jnp.asarray(hi),
-        xtol=1.0e-13,
+        1.0e-7 * edge,
+        edge * (1.0 - 1.0e-7),
+        n_scan=n_scan,
         max_steps=max_steps,
     )
-    return float(root)
 
 
 def fermion_majorana_tdvp_rhs(

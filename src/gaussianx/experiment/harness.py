@@ -13,6 +13,7 @@ from __future__ import annotations
 import csv
 import io
 import os
+import platform
 import tempfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
@@ -295,3 +296,43 @@ def peak_rss_bytes() -> int:
 
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     return int(peak if sys.platform == "darwin" else peak * 1024)
+
+
+def hardware_summary(*, precision: str | None = None) -> dict[str, Any]:
+    r"""Return an anonymized summary of the current compute hardware and JAX backend.
+
+    Reports only generic platform metadata (`backend`, `device_kind`, `device_count`,
+    `cpu_count`, `machine`, `system`, `python_version`, `jax_version`, and `precision`)
+    with zero hostnames, user paths, or `sysctl` queries.
+    """
+    import jax
+
+    backend = str(jax.default_backend())
+    devices = jax.devices()
+    device_kind = str(getattr(devices[0], "device_kind", backend)) if devices else backend
+    if precision is None:
+        precision = "float64" if jax.config.jax_enable_x64 else "float32"
+    return {
+        "backend": backend,
+        "device_kind": device_kind,
+        "device_count": len(devices),
+        "cpu_count": int(os.cpu_count() or 1),
+        "machine": platform.machine() or "unknown",
+        "system": platform.system() or "unknown",
+        "python_version": platform.python_version(),
+        "jax_version": str(getattr(jax, "__version__", "unknown")),
+        "precision": str(precision),
+    }
+
+
+def hardware_label(*, precision: str | None = None) -> str:
+    r"""Return a compact anonymized hardware label for benchmark logs and figures."""
+    info = hardware_summary(precision=precision)
+    backend = info["backend"]
+    if backend == "cpu":
+        hw = f"CPU ({info['machine']}, {info['cpu_count']} cores)"
+    else:
+        count = info["device_count"]
+        prefix = f"{count}x " if count > 1 else ""
+        hw = f"{backend.upper()} ({prefix}{info['device_kind']})"
+    return f"{hw}, JAX {info['jax_version']}, {info['precision']}"

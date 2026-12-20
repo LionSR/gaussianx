@@ -381,6 +381,61 @@ class OrthogonalGroupManifold:
         return M @ cayley_unitary(K_so, alpha)
 
 
+def so_matrix_log(O: Array) -> Array:
+    r"""Principal real skew-symmetric logarithm $\log(O) \in \mathfrak{so}(n)$ for $O \in \mathrm{SO}(n)$.
+
+    Diagonalizes the symmetric part $C = \frac{1}{2}(O + O^{\mathsf{T}})$, applies
+    Cayley + Hermitian `eigh` on the non-$(-1)$ eigenspace, and adds exact
+    $\pi \sum_r (u_r v_r^{\mathsf{T}} - v_r u_r^{\mathsf{T}})$ pairing on the
+    even-dimensional $-1$ eigenspace. Pure JAX, batch-capable over `(..., n, n)`,
+    and safe across CPU, CUDA, and ROCm with zero nonsymmetric complex eigensolvers.
+    """
+    O_arr = jnp.asarray(O)
+    n = O_arr.shape[-1]
+    dtype = O_arr.dtype
+    if n <= 1:
+        return jnp.zeros_like(O_arr)
+
+    C = 0.5 * (O_arr + O_arr.mT)
+    evals_c, V_c = jnp.linalg.eigh(C)
+    D_v = V_c.mT @ O_arr @ V_c
+
+    tol = 1.0e-10 if dtype == jnp.float64 else 1.0e-5
+    is_neg = evals_c < jnp.asarray(-1.0 + tol, dtype=dtype)
+    keep = ~is_neg
+    mask2 = keep[..., :, None] & keep[..., None, :]
+    eye = jnp.broadcast_to(jnp.eye(n, dtype=dtype), O_arr.shape)
+    D_reg = jnp.where(mask2, D_v, eye)
+
+    # Cayley transform Y = (D_reg - I)(D_reg + I)^{-1} is real skew-symmetric;
+    # i Y is Hermitian with eigenvalues tan(theta_k / 2).
+    Y = jnp.linalg.solve((D_reg + eye).mT, (D_reg - eye).mT).mT
+    Y = 0.5 * (Y - Y.mT)
+    t_vals, U = jnp.linalg.eigh(1j * Y)
+    theta_reg = 2.0 * jnp.arctan(t_vals)
+    L_reg = jnp.real((-1j * U * theta_reg[..., None, :]) @ U.conj().mT)
+    L_reg = 0.5 * (L_reg - L_reg.mT)
+
+    # Exact pi-rotation pairing on the -1 eigenspace (sorted first by ascending eigh).
+    n_pairs = n // 2
+    if n_pairs > 0:
+        ev_idx = jnp.arange(0, 2 * n_pairs, 2)
+        od_idx = ev_idx + 1
+        pair_ok = is_neg[..., ev_idx] & is_neg[..., od_idx]
+        pi_val = jnp.where(
+            pair_ok, jnp.asarray(jnp.pi, dtype=dtype), jnp.asarray(0.0, dtype=dtype)
+        )
+        L_neg = jnp.zeros_like(L_reg)
+        L_neg = L_neg.at[..., ev_idx, od_idx].set(pi_val)
+        L_neg = L_neg.at[..., od_idx, ev_idx].set(-pi_val)
+        L_v = L_reg + L_neg
+    else:
+        L_v = L_reg
+
+    L_full = V_c @ L_v @ V_c.mT
+    return 0.5 * (L_full - L_full.mT)
+
+
 __all__ = [
     "EuclideanManifold",
     "GrassmannManifold",
@@ -395,6 +450,7 @@ __all__ = [
     "retract_bloch",
     "retract_hfb_uv",
     "retract_orthonormal",
+    "so_matrix_log",
     "tree_frob_inner",
     "wirtinger_to_euc",
 ]

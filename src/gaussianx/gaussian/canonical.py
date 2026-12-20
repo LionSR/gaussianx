@@ -25,6 +25,7 @@ from jax import Array, lax
 from jax.scipy.special import gammaln, logsumexp
 
 from . import pfaffian
+from ._batch import run_batched
 from .fock_slater import _to_index
 
 
@@ -75,17 +76,6 @@ def _as_real_float(x: Array) -> Array:
     if not jnp.issubdtype(arr.dtype, jnp.floating):
         arr = arr.astype(jnp.asarray(0.0).dtype)
     return arr
-
-
-def _run_batched_1d(fn, x: Array, *extra):
-    """Apply `fn` across leading batch axes of 1D-trailing `x` (zero overhead when `x.ndim == 1`)."""
-    if x.ndim == 1:
-        return fn(x, *extra)
-    batch = x.shape[:-1]
-    flat_x = x.reshape((-1, x.shape[-1]))
-    flat_extra = [e.reshape((-1,) + e.shape[len(batch) :]) for e in extra]
-    out = jax.vmap(fn)(flat_x, *flat_extra)
-    return jax.tree.map(lambda y: y.reshape(batch + y.shape[1:]), out)
 
 
 def _binary_entropy_logit(delta: Array) -> Array:
@@ -184,7 +174,7 @@ def canonical_dp_tables(x: Array, n_occ: int) -> CanonicalDPTables:
         log_table = jnp.where(reachable, L_finite, neg_inf)
         return CanonicalDPTables(log_table=log_table, entropy_table=S_table, center=center)
 
-    return _run_batched_1d(_one, x)
+    return run_batched(_one, x, ndims=(1,))
 
 
 def _log_Z_and_S_1d(x: Array, n: int) -> tuple[Array, Array]:
@@ -211,7 +201,7 @@ def canonical_log_partition(x: Array, n_occ: int) -> Array:
     if x.ndim < 1:
         raise ValueError(f"Expected x with at least 1 axis, got shape {x.shape}.")
     n = _validate_count(n_occ, x.shape[-1])
-    return _run_batched_1d(lambda x1: _log_Z_and_S_1d(x1, n)[0], x)
+    return run_batched(lambda x1: _log_Z_and_S_1d(x1, n)[0], x, ndims=(1,))
 
 
 @jax.jit(static_argnames="n_occ")
@@ -233,7 +223,7 @@ def canonical_entropy(x: Array, n_occ: int) -> Array:
     if x.ndim < 1:
         raise ValueError(f"Expected x with at least 1 axis, got shape {x.shape}.")
     n = _validate_count(n_occ, x.shape[-1])
-    return _run_batched_1d(lambda x1: _log_Z_and_S_1d(x1, n)[1], x)
+    return run_batched(lambda x1: _log_Z_and_S_1d(x1, n)[1], x, ndims=(1,))
 
 
 def _marginals_1d(x: Array, n: int) -> Array:
@@ -252,7 +242,7 @@ def canonical_marginals(x: Array, n_occ: int) -> Array:
     if x.ndim < 1:
         raise ValueError(f"Expected x with at least 1 axis, got shape {x.shape}.")
     n = _validate_count(n_occ, x.shape[-1])
-    return _run_batched_1d(lambda x1: _marginals_1d(x1, n), x)
+    return run_batched(lambda x1: _marginals_1d(x1, n), x, ndims=(1,))
 
 
 @jax.jit(static_argnames="n_occ")
@@ -274,7 +264,7 @@ def canonical_stats(x: Array, n_occ: int) -> CanonicalStats:
         (log_Z, S), grad_x = jax.value_and_grad(lambda z: _log_Z_and_S_1d(z, n), has_aux=True)(x1)
         return CanonicalStats(log_partition=log_Z, marginals=-grad_x, entropy=S)
 
-    return _run_batched_1d(_one, x)
+    return run_batched(_one, x, ndims=(1,))
 
 
 def canonical_covariance_hvp(x: Array, n_occ: int, v: Array) -> Array:
@@ -301,7 +291,7 @@ def canonical_covariance_hvp(x: Array, n_occ: int, v: Array) -> Array:
         _, dm = jax.jvp(lambda z: _marginals_1d(z, n), (x1,), (v1,))
         return -dm
 
-    return _run_batched_1d(_one, x, v)
+    return run_batched(_one, x, v, ndims=(1, 1))
 
 
 @jax.jit(static_argnames="n_occ")
@@ -318,7 +308,7 @@ def canonical_covariance(x: Array, n_occ: int) -> Array:
             return jnp.zeros((M, M), dtype=x1.dtype)
         return -jax.jacfwd(lambda z: _marginals_1d(z, n))(x1)
 
-    return _run_batched_1d(_one, x)
+    return run_batched(_one, x, ndims=(1,))
 
 
 def canonical_sample(

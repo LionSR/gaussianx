@@ -24,6 +24,7 @@ from .pfaffian import (
     _fermix_pf,
     _is_well_cond,
     _pf_inv_from_precomp,
+    det_and_adjugate,
     pf,
     pf_and_adjugate,
 )
@@ -508,3 +509,58 @@ def fermion_parity_expect(
 
     alpha = jnp.zeros(N, dtype=jnp.result_type(Gamma_m, 0.0)).at[idx_m].set(jnp.pi)
     return fermion_twisted_expect(Gamma_m, alpha, rows_majorana, is_majorana=True)
+
+
+def slater_spin_parity_2pt(
+    rho_dn: Array,
+    rho_up: Array,
+    rho_ud: Array,
+    *,
+    basis: Array | None = None,
+) -> tuple[Array, Array, Array, Array, Array]:
+    r"""Division-free $M \times M$ spin-$\uparrow$ parity expectation and 2-point blocks `(p_val, G_dd, G_uu, G_ud, G_du)`.
+
+    For a normal spinful Slater determinant (or normal Gaussian state) with
+    1-RDM blocks $\rho_{\downarrow\downarrow} = \langle c_\downarrow^\dagger c_\downarrow \rangle$,
+    $\rho_{\uparrow\uparrow} = \langle c_\uparrow^\dagger c_\uparrow \rangle$,
+    $\rho_{\uparrow\downarrow} = \langle c_\uparrow^\dagger c_\downarrow \rangle$
+    (and $\rho_{\downarrow\uparrow} = \rho_{\uparrow\downarrow}^\dagger$), evaluates
+    $p = \langle P_\uparrow \rangle = \langle \exp(i\pi\sum_k n_{k\uparrow}) \rangle$
+    and $G_{\alpha\beta} = \langle P_\uparrow c_\alpha^\dagger c_\beta \rangle$ in one
+    $M \times M$ `pfaffian.det_and_adjugate(2 * rho_up - I)` pass.
+
+    When `basis` $V$ of shape `(..., M, r)` is given, evaluates the projected
+    blocks $V^\dagger G_{\alpha\beta} V$ directly in $O(M^2 r)$ without forming
+    the full $M \times M$ output blocks. Supports arbitrary leading batch axes.
+    """
+    rho_dn_a = jnp.asarray(rho_dn)
+    rho_up_a = jnp.asarray(rho_up)
+    rho_ud_a = jnp.asarray(rho_ud)
+    M = rho_up_a.shape[-1]
+    sign_M = -1.0 if (M % 2 == 1) else 1.0
+    eye_M = jnp.eye(M, dtype=rho_up_a.dtype)
+    det_K, adj_K = det_and_adjugate(2.0 * rho_up_a - eye_M)
+    p_val = sign_M * det_K
+    s_adj = sign_M * adj_K
+
+    if basis is None:
+        rho_du_a = rho_ud_a.conj().mT
+        A_ud = s_adj @ rho_ud_a
+        G_dd = p_val[..., None, None] * rho_dn_a - 2.0 * (rho_du_a @ A_ud)
+        G_uu = s_adj @ rho_up_a
+        G_ud = A_ud
+        G_du = -(rho_du_a @ s_adj)
+        return p_val, G_dd, G_uu, G_ud, G_du
+
+    dtype = jnp.result_type(rho_dn_a, rho_up_a, rho_ud_a, basis)
+    V = jnp.asarray(basis, dtype=dtype)
+    V_dag = V.conj().mT
+    R_ud = rho_ud_a.astype(dtype) @ V
+    A_ud = s_adj.astype(dtype) @ R_ud
+    G_dd = p_val[..., None, None] * (V_dag @ (rho_dn_a.astype(dtype) @ V)) - 2.0 * (
+        R_ud.conj().mT @ A_ud
+    )
+    G_uu = V_dag @ (s_adj.astype(dtype) @ (rho_up_a.astype(dtype) @ V))
+    G_ud = V_dag @ A_ud
+    G_du = -(R_ud.conj().mT @ (s_adj.astype(dtype) @ V))
+    return p_val, G_dd, G_uu, G_ud, G_du

@@ -28,6 +28,7 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
+from ..group import su2
 from ..vqs.exact_sector import SpinSectorSpace, _hop_table, _spin_sector_basis
 
 
@@ -798,19 +799,8 @@ class SpinFock:
         dtype=jnp.complex128,
     ) -> tuple[Array, Array, Array]:
         r"""Return single-site `(Ox, Oy, Oz)` matrices in highest-weight-first $|S, +S\rangle, \dots, |S, -S\rangle$ order."""
-        d = int(self.local_dim)
-        s = 0.5 * (d - 1)
-        ms = jnp.array([s - m for m in range(d)], dtype=jnp.float64)
-        sz = jnp.diag(ms).astype(dtype)
-        m_idx = jnp.arange(d - 1, dtype=jnp.float64)
-        # <S, s - m | S_+ | S, s - (m + 1)> = sqrt((m + 1)(2S - m))
-        sp_diag = jnp.sqrt((m_idx + 1.0) * (2.0 * s - m_idx))
-        sp = jnp.diag(sp_diag, k=1).astype(dtype)
-        sm = sp.conj().T
-        sx = 0.5 * (sp + sm)
-        sy = -0.5j * (sp - sm)
-        scale = 2.0 if pauli else 1.0
-        return scale * sx, scale * sy, scale * sz
+        s = 0.5 * (int(self.local_dim) - 1)
+        return su2.spin_matrices(s, pauli=pauli, dtype=dtype)[:3]
 
     def spin_ops(
         self,

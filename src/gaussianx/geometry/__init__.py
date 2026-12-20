@@ -18,6 +18,7 @@ from .manifolds import (
     retract_bloch,
     retract_hfb_uv,
     retract_orthonormal,
+    so_matrix_log,
     tree_frob_inner,
     wirtinger_to_euc,
 )
@@ -63,6 +64,7 @@ __all__ = [
     "retract_hfb_uv",
     "retract_orthonormal",
     "safe_svd",
+    "so_matrix_log",
     "spin_cartan",
     "symmetric_function",
     "tangent",

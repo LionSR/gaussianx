@@ -20,7 +20,7 @@ import jax.numpy as jnp
 
 from ..dynamics import rk4_step
 from . import tdvp
-from .clustered_dicke import _overlap
+from .clustered_dicke import _midpoint_echo, _overlap
 from .mpo_builder import _require_quimb
 
 
@@ -374,13 +374,10 @@ class SiteDicke:
         if samples < 1:
             raise ValueError("samples must be positive")
         second = replace(self, drive=-self.drive)
-
-        def block(model, y):
-            return model.evolve(y, spacing / 2, steps=steps, krylov_m=krylov_m)
-
-        def endpoint(prefix, i):
-            prefix = lax.cond(i > 0, lambda y: block(self, y), lambda y: y, prefix)
-            final = lax.fori_loop(0, i, lambda _, y: block(second, y), prefix)
-            return prefix, self.measure(final)
-
-        return lax.scan(endpoint, state, jnp.arange(samples))[1]
+        return _midpoint_echo(
+            state,
+            samples,
+            lambda y: self.evolve(y, spacing / 2, steps=steps, krylov_m=krylov_m),
+            lambda y: second.evolve(y, spacing / 2, steps=steps, krylov_m=krylov_m),
+            self.measure,
+        )

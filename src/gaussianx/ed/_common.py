@@ -15,6 +15,7 @@ from typing import Any
 import jax
 import numpy as np
 
+from ..group import su2
 from ..operator.hubbard import Hubbard
 from ..operator.quadratic import QuadraticFermion
 from ..operator.schwinger import Schwinger1D
@@ -36,9 +37,7 @@ _FERMION_KINDS = frozenset(
 
 _SPIN_KINDS = frozenset({"local_product"})
 
-_PAULI_X = np.array([[0.0, 1.0], [1.0, 0.0]], dtype=np.complex128)
-_PAULI_Y = np.array([[0.0, -1.0j], [1.0j, 0.0]], dtype=np.complex128)
-_PAULI_Z = np.array([[1.0, 0.0], [0.0, -1.0]], dtype=np.complex128)
+_PAULI_X, _PAULI_Y, _PAULI_Z = su2.spin_matrices_np(0.5, pauli=True)[:3]
 _EYE2 = np.eye(2, dtype=np.complex128)
 
 
@@ -71,16 +70,7 @@ def _local_spin_matrices(spin: float, *, pauli: bool) -> tuple[np.ndarray, np.nd
     d = round(2.0 * float(spin) + 1.0)
     if d < 2 or abs(2.0 * float(spin) - (d - 1)) > 1e-9:
         raise ValueError(f"spin must be a half-integer >= 1/2, got {spin}.")
-    s = 0.5 * (d - 1)
-    ms = np.array([s - m for m in range(d)], dtype=np.float64)
-    sz = np.diag(ms).astype(np.complex128)
-    m_idx = np.arange(d - 1, dtype=np.float64)
-    sp = np.diag(np.sqrt((m_idx + 1.0) * (2.0 * s - m_idx)), k=1).astype(np.complex128)
-    sm = sp.conj().T
-    sx = 0.5 * (sp + sm)
-    sy = -0.5j * (sp - sm)
-    scale = 2.0 if pauli else 1.0
-    return scale * sx, scale * sy, scale * sz
+    return su2.spin_matrices_np(spin, pauli=pauli)[:3]
 
 
 def _flatten_words(op: Any) -> tuple[list[tuple[OperatorWord, complex]], complex]:

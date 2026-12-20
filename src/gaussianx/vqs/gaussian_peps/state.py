@@ -14,7 +14,12 @@ from jax import Array
 import numpy as np
 
 from ..._state import VariationalState
-from ...gaussian.fermions import cayley_unitary, majorana_interleaved_to_blocked, nambu_covariance
+from ...gaussian.fermions import (
+    cayley_unitary,
+    entropy_unit_scale,
+    majorana_interleaved_to_blocked,
+    nambu_covariance,
+)
 from ...geometry.phase import plaquette_chern_number
 from ...geometry.tangent import symmetric_function
 from ..gaussian import FermionGaussian
@@ -31,6 +36,33 @@ from .fiducial import (
     quaternion_to_complex_matrix,
 )
 from .retraction import _ball_retract_mixed_cm, _polar_retract_pure_cm
+
+
+def _momentum_grid_1d(
+    n: int, bc: Literal["PBC", "APBC"], dtype, *, name: str = "bc"
+) -> Array:
+    """Build uniform 1D Brillouin-zone momentum grid for PBC or APBC."""
+    shift = 0.0 if bc == "PBC" else 0.5 if bc == "APBC" else None
+    if shift is None:
+        raise ValueError(f"Unsupported {name} {bc!r}; expected 'PBC' or 'APBC'.")
+    return 2.0 * jnp.pi * (jnp.arange(int(n), dtype=dtype) + shift) / int(n)
+
+
+def _majorana_binary_entropy(
+    ev: Array,
+    *,
+    units: Literal["nats", "bits"] = "nats",
+    straight_through: bool = False,
+) -> Array:
+    """Per-eigenvalue Majorana binary entropy $\\frac{1}{2} H_2((1 + \\nu)/2)$ scaled to `units`."""
+    raw = 0.5 * (1.0 + ev)
+    if straight_through:
+        # Clip only the primal value so boundary inward slope remains visible to AD.
+        p = raw + jax.lax.stop_gradient(jnp.clip(raw, 0.0, 1.0) - raw)
+    else:
+        p = jnp.clip(raw, 0.0, 1.0)
+    h = jax.scipy.special.entr(p) + jax.scipy.special.entr(1.0 - p)
+    return 0.5 * entropy_unit_scale(units) * h
 
 
 @jax.tree_util.register_dataclass
@@ -397,17 +429,11 @@ class GaussianFPEPS(VariationalState):
     ) -> tuple[Array, Array | None, Array]:
         r"""Evaluate $G_{\mathrm{out}}(\mathbf{k})$ on a uniform 1D or 2D Brillouin-zone grid."""
         rdtype = self.M.real.dtype
-        sx = 0.0 if bc_x == "PBC" else 0.5 if bc_x == "APBC" else None
-        if sx is None:
-            raise ValueError(f"Unsupported bc_x {bc_x!r}; expected 'PBC' or 'APBC'.")
-        kx_1d = 2.0 * jnp.pi * (jnp.arange(int(nkx), dtype=rdtype) + sx) / int(nkx)
+        kx_1d = _momentum_grid_1d(nkx, bc_x, rdtype, name="bc_x")
         if self.dim == 1:
             return kx_1d, None, self.bloch_covariance(kx_1d, reg=reg)
         ny = int(nkx if nky is None else nky)
-        sy = 0.0 if bc_y == "PBC" else 0.5 if bc_y == "APBC" else None
-        if sy is None:
-            raise ValueError(f"Unsupported bc_y {bc_y!r}; expected 'PBC' or 'APBC'.")
-        ky_1d = 2.0 * jnp.pi * (jnp.arange(ny, dtype=rdtype) + sy) / ny
+        ky_1d = _momentum_grid_1d(ny, bc_y, rdtype, name="bc_y")
         kx, ky = jnp.meshgrid(kx_1d, ky_1d, indexing="ij")
         return kx, ky, self.bloch_covariance(kx, ky, reg=reg)
 
@@ -594,15 +620,7 @@ class GaussianFPEPS(VariationalState):
         A_lat = jnp.kron(I_lat, self.A)
         B_lat = jnp.kron(I_lat, self.B)
         D_lat = jnp.kron(I_lat, self.D)
-        Z = D_lat - Gin_mat
-        if eps == 0.0:
-            X = jnp.linalg.solve(Z, B_lat.T)
-        else:
-            # Z is real skew-symmetric: Z^T Z = -Z^2 >= 0
-            gram = Z.T @ Z + jnp.asarray(eps * eps, dtype=rdtype) * jnp.eye(n_sites * v, dtype=rdtype)
-            X = jnp.linalg.solve(gram, Z.T @ B_lat.T)
-        Gamma = A_lat + B_lat @ X
-        return 0.5 * (Gamma - Gamma.T)
+        return _regularized_schur(A_lat, B_lat, D_lat - Gin_mat, eps)
 
     def realspace_covariance(
         self,
@@ -706,15 +724,10 @@ class GaussianFPEPS(VariationalState):
         H_k = -1.0j * G_k
         H_k = 0.5 * (H_k + H_k.conj().mT)
         ev = jnp.linalg.eigvalsh(H_k)  # in [-1, 1], pairs +-nu
-        # Each Dirac pair contributes the binary entropy once. Clip only
-        # the primal value. The inward slope is infinite at contact, so
-        # such a trial cannot pass the finite-gradient check.
-        raw = 0.5 * (1.0 + ev)
-        p = raw + jax.lax.stop_gradient(jnp.clip(raw, 0.0, 1.0) - raw)
-        term = jax.scipy.special.entr(p) + jax.scipy.special.entr(1 - p)
-        s_per_k = 0.5 * jnp.sum(term, axis=-1)
-        scale = 1.0 if units == "nats" else 1.0 / math.log(2.0)
-        return scale * jnp.mean(s_per_k)
+        s_per_k = jnp.sum(
+            _majorana_binary_entropy(ev, units=units, straight_through=True), axis=-1
+        )
+        return jnp.mean(s_per_k)
 
     @staticmethod
     def energy_from_bloch(h_maj_k: Array, G_k: Array, interaction_energy_fn=None) -> Array:
@@ -864,10 +877,7 @@ class GaussianFPEPS(VariationalState):
         """
         rdtype = self.M.real.dtype
         if ky_grid is None:
-            sy = 0.0 if bc_y == "PBC" else 0.5 if bc_y == "APBC" else None
-            if sy is None:
-                raise ValueError(f"Unsupported bc_y {bc_y!r}; expected 'PBC' or 'APBC'.")
-            ky = 2.0 * jnp.pi * (jnp.arange(int(Ly), dtype=rdtype) + sy) / int(Ly)
+            ky = _momentum_grid_1d(Ly, bc_y, rdtype, name="bc_y")
         else:
             ky = jnp.asarray(ky_grid, dtype=rdtype)
 
@@ -901,20 +911,13 @@ class GaussianFPEPS(VariationalState):
         is_pure_D = jnp.abs(ev_D) > (1.0 - 1e-6)
         ev_eff = jnp.where(is_pure_D, jnp.sign(ev_D), ev_full)
 
-        p = jnp.clip(0.5 * (1.0 + ev_eff), 0.0, 1.0)
-        eps = jnp.finfo(p.dtype).tiny
-        h_ev = -(
-            jnp.where(p > 0.0, p * jnp.log(jnp.maximum(p, eps)), 0.0)
-            + jnp.where(p < 1.0, (1.0 - p) * jnp.log(jnp.maximum(1.0 - p, eps)), 0.0)
-        )
-        scale = 1.0 if units == "nats" else 1.0 / math.log(2.0)
-        S_vN = scale * 0.5 * jnp.sum(h_ev)
+        S_vN = jnp.sum(_majorana_binary_entropy(ev_eff, units=units))
         # Zero Renyi entropy: each non-pure Dirac mode (2 non-pure Majorana eigenvalues) adds ln(2).
         # Exactly pure modes are already pinned to ±1 above; near k_y = 0 the others approach
         # purity as 1 - |ev| ~ k_y^2 / 2, about 1e-6 at N_v = 4600, so the rank needs a
         # tolerance near roundoff rather than the D_N purity threshold.
         n_nonpure_maj = jnp.sum(jnp.abs(ev_eff) < (1.0 - 1e-12))
-        S_0 = scale * 0.5 * n_nonpure_maj * math.log(2.0)
+        S_0 = entropy_unit_scale(units) * 0.5 * n_nonpure_maj * math.log(2.0)
 
         return {
             "ky": ky,
@@ -965,12 +968,5 @@ class GaussianFPEPS(VariationalState):
         H_R = -1.0j * Gamma_R_ky
         H_R = 0.5 * (H_R + H_R.conj().mT)
         ev = jnp.linalg.eigvalsh(H_R)
-        prob = jnp.clip(0.5 * (1.0 + ev), 0.0, 1.0)
-        eps = jnp.finfo(prob.dtype).tiny
-        h_ev = -(
-            jnp.where(prob > 0.0, prob * jnp.log(jnp.maximum(prob, eps)), 0.0)
-            + jnp.where(prob < 1.0, (1.0 - prob) * jnp.log(jnp.maximum(1.0 - prob, eps)), 0.0)
-        )
-        scale = 1.0 if units == "nats" else 1.0 / math.log(2.0)
-        S_vN = scale * 0.5 * jnp.sum(h_ev)
+        S_vN = jnp.sum(_majorana_binary_entropy(ev, units=units))
         return ev, S_vN

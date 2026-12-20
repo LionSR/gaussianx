@@ -33,6 +33,7 @@ import numpy as np
 
 from ..geometry.tangent import symmetric_function
 from . import overlap, pfaffian
+from ._batch import run_batched
 
 # ---------------------------------------------------------------------------
 # Internal utilities
@@ -343,34 +344,6 @@ class SlaterTransition(NamedTuple):
 _SLATER_NDIMS = SlaterTransition(0, 2, 2, 2, 1, 0)
 
 
-def _run_batched_tr(fn, tr, tr_ndims, *extra, extra_ndims: tuple[int, ...] = ()):
-    """Broadcast and vmap single-element `fn(tr_one, *extra_one)` across arbitrary leading batch axes."""
-    batch = jnp.broadcast_shapes(
-        tr.overlap.shape, *(a.shape[: a.ndim - nd] for a, nd in zip(extra, extra_ndims))
-    )
-    if not batch:
-        return fn(tr, *extra)
-    tr_flat = jax.tree.map(
-        lambda x, nd: jnp.broadcast_to(x, (*batch, *x.shape[x.ndim - nd :])).reshape(
-            (-1, *x.shape[x.ndim - nd :])
-        )
-        if nd > 0
-        else jnp.broadcast_to(x, batch).reshape((-1,)),
-        tr,
-        tr_ndims,
-    )
-    extra_flat = tuple(
-        jnp.broadcast_to(a, (*batch, *a.shape[a.ndim - nd :])).reshape(
-            (-1, *a.shape[a.ndim - nd :])
-        )
-        if nd > 0
-        else jnp.broadcast_to(a, batch).reshape((-1,))
-        for a, nd in zip(extra, extra_ndims)
-    )
-    out = jax.vmap(fn)(tr_flat, *extra_flat)
-    return jax.tree.map(lambda y: y.reshape((*batch, *y.shape[1:])), out)
-
-
 def _slater_transition_well_cond(tr: SlaterTransition) -> Array:
     r"""Stopped-gradient well-conditioning mask for `SlaterTransition` (supports arbitrary batch axes)."""
     n_occ = tr.U_a_bio.shape[-1]
@@ -485,7 +458,7 @@ def _slater_transition_impl(
         )
 
     def _singular_svd(args):
-        return pfaffian._run_batched(_slater_transition_svd_one, args[0], args[1], ndim_base=(2, 2))
+        return run_batched(_slater_transition_svd_one, args[0], args[1], ndims=(2, 2))
 
     return lax.cond(all_ok, _fast_fermix_lu, _singular_svd, (Ua_b, Ub_b, M, S0, Minv0))
 
@@ -640,12 +613,11 @@ def _slater_2body_density_on_support(
     return lax.cond(
         all_wc,
         lambda args: _slater_2body_density_fast(args[0], args[1], all_wc, idx),
-        lambda args: _run_batched_tr(
+        lambda args: run_batched(
             lambda t, v: _slater_2body_density_one(t, v, idx),
             args[0],
-            _SLATER_NDIMS,
             args[1],
-            extra_ndims=(2,),
+            ndims=(_SLATER_NDIMS, 2),
         ),
         (tr, V_sym),
     )
@@ -780,7 +752,7 @@ def slater_2body_general(tr: SlaterTransition, V_ijkl: Array) -> Array:
     return lax.cond(
         all_wc,
         lambda args: _slater_2body_general_fast(args[0], args[1], all_wc),
-        lambda args: _run_batched_tr(_slater_2body_general_one, args[0], _SLATER_NDIMS, args[1], extra_ndims=(4,)),
+        lambda args: run_batched(_slater_2body_general_one, args[0], args[1], ndims=(_SLATER_NDIMS, 4)),
         (tr, V_c),
     )
 
@@ -1137,12 +1109,11 @@ def slater_spin_exchange(
     val_ff = lax.cond(
         all_wc,
         lambda args: _slater_spin_exchange_ff_fast(args[0], args[1], all_wc, idx2),
-        lambda args: _run_batched_tr(
+        lambda args: run_batched(
             lambda t, js: _slater_spin_exchange_ff_one(t, js, idx2),
             args[0],
-            _SLATER_NDIMS,
             args[1],
-            extra_ndims=(2,),
+            ndims=(_SLATER_NDIMS, 2),
         ),
         (tr, J_eff),
     )
@@ -1201,7 +1172,7 @@ def slater_density_row(tr: SlaterTransition, site: int) -> Array:
     return lax.cond(
         all_wc,
         lambda tr_: _slater_density_row_fast(tr_, s_idx, all_wc),
-        lambda tr_: _run_batched_tr(lambda t: _slater_density_row_one(t, s_idx), tr_, _SLATER_NDIMS),
+        lambda tr_: run_batched(lambda t: _slater_density_row_one(t, s_idx), tr_, ndims=(_SLATER_NDIMS,)),
         tr,
     )
 
@@ -1280,8 +1251,8 @@ def slater_spin_exchange_row(tr: SlaterTransition, source_site: int) -> Array:
     ff = lax.cond(
         all_wc,
         lambda tr_: _slater_spin_exchange_row_ff_fast(tr_, s_idx, all_wc),
-        lambda tr_: _run_batched_tr(
-            lambda t: _slater_spin_exchange_row_ff_one(t, s_idx), tr_, _SLATER_NDIMS
+        lambda tr_: run_batched(
+            lambda t: _slater_spin_exchange_row_ff_one(t, s_idx), tr_, ndims=(_SLATER_NDIMS,)
         ),
         tr,
     )
@@ -1613,12 +1584,11 @@ def hfb_2body_density(tr: HFBTransition, V: Array) -> Array:
     `pfaffian._pf_adj_d1`) when near-singular, remaining exact and smoothly
     differentiable through rank-2 and rank-4 zero overlaps ($S_{ab} = 0$).
     """
-    return _run_batched_tr(
+    return run_batched(
         _hfb_2body_density_one,
         tr,
-        HFBTransition(0, 2, 2, 0, 2, 0, 2, 2),
         jnp.asarray(V),
-        extra_ndims=(2,),
+        ndims=(HFBTransition(0, 2, 2, 0, 2, 0, 2, 2), 2),
     )
 
 

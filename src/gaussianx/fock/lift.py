@@ -23,6 +23,7 @@ from jax.scipy.linalg import solve_triangular
 import numpy as np
 
 from ..gaussian import bosons, fermions, overlap, transition
+from ..geometry.manifolds import so_matrix_log
 from ..lattice import PeriodicLattice
 from ..transformations.cartan import (
     CartanPhase,
@@ -45,7 +46,6 @@ from ..vqs.coherent import (
     SpinCoherent,
     SUnCoherent,
     ThermalSpinCoherent,
-    _su2_coherent_ket,
 )
 from ..vqs.composite import ProductGaussian, ProductState, TransformedState
 from ..vqs.exact_sector import ExactKet, SpinSectorSpace
@@ -198,6 +198,17 @@ def _lift_coherent_ket(Delta_R: Array, phase: Array | float, space: BosonFock) -
     return _run_bargmann_recurrence(c0, alpha, S, levels, space.dim)
 
 
+def _bargmann_mobius(A: Array, q: Array, p: Array) -> tuple[Array, Array]:
+    r"""Convert Gaussian width matrix `A` and quadrature shift `(q, p)` to Bargmann `(mu, S)`."""
+    eye = jnp.eye(A.shape[0], dtype=jnp.complex128)
+    M0 = 0.5 * (eye + A)
+    M0_inv = jnp.linalg.solve(M0, eye)
+    S = M0_inv - eye
+    S = 0.5 * (S + S.T)
+    mu = M0_inv @ (0.5 * (A @ q) + 0.5j * p)
+    return mu, S
+
+
 def _lift_boson_pure_ket(
     Delta_R: Array, Gamma_b: Array, phase: Array | float, space: BosonFock
 ) -> Array:
@@ -220,12 +231,7 @@ def _lift_boson_pure_ket(
         )
     q, p = jnp.split(dr, 2)
     A, _ = overlap._width(gb)  # A = X^{-1} - i K (complex symmetric, Re A > 0)
-    eye = jnp.eye(m, dtype=jnp.complex128)
-    M0 = 0.5 * (eye + A)
-    M0_inv = jnp.linalg.solve(M0, eye)
-    S = M0_inv - eye
-    S = 0.5 * (S + S.T)
-    mu = M0_inv @ (0.5 * (A @ q) + 0.5j * p)
+    mu, S = _bargmann_mobius(A, q, p)
 
     c0 = overlap.amplitude(
         jnp.zeros_like(dr), jnp.eye(2 * m, dtype=dr.dtype), dr, gb, 0.0, phase
@@ -267,14 +273,7 @@ def _lift_boson_thermal_rho(Delta_R: Array, Gamma_b: Array, space: BosonFock) ->
     A_tot = jnp.block([[A11, A12], [A21, A22]])
     A_tot = 0.5 * (A_tot + A_tot.T)
 
-    Q_tot = jnp.concatenate((q, q))
-    P_tot = jnp.concatenate((p, -p))
-    eye_2m = jnp.eye(2 * m, dtype=jnp.complex128)
-    M0 = 0.5 * (eye_2m + A_tot)
-    M0_inv = jnp.linalg.solve(M0, eye_2m)
-    S = M0_inv - eye_2m
-    S = 0.5 * (S + S.T)
-    mu = M0_inv @ (0.5 * (A_tot @ Q_tot) + 0.5j * P_tot)
+    mu, S = _bargmann_mobius(A_tot, jnp.concatenate((q, q)), jnp.concatenate((p, -p)))
 
     # Exact Husimi Q-origin: <0 | rho_G | 0> = 2^M / sqrt(det(Gamma_b + I)) * exp(-0.5 dr^T (Gamma_b + I)^{-1} dr)
     G_plus = gb + jnp.eye(2 * m, dtype=jnp.float64)
@@ -525,48 +524,31 @@ def _lift_fermion_gaussian_rho(state: FermionGaussian, space: FermionFock) -> Ar
 
 
 # ---------------------------------------------------------------------------
-# Orthogonal / Symplectic generator helpers for LocalRotation(so2n / sp2n)
+# Transformation application helpers
 # ---------------------------------------------------------------------------
 
 
-def _real_skew_log_so(O_mat: np.ndarray) -> np.ndarray:
-    r"""Compute exact real skew-symmetric $K$ with $\exp(K) = O$ for $O \in \mathrm{SO}(2N)$."""
-    O = np.asarray(O_mat, dtype=np.float64)
-    n = O.shape[0]
-    evals, vecs = np.linalg.eig(O)
-    K = np.zeros((n, n), dtype=np.float64)
-    used = np.zeros(n, dtype=bool)
+def _find_spin_bath_axes(
+    space: FockSpace,
+    bath_types: type | tuple[type, ...],
+    label: str,
+) -> tuple[int, int]:
+    """Locate the unique `(spin_axis, bath_axis)` pair in a `ProductSpace`."""
+    if not isinstance(space, ProductSpace):
+        raise TypeError(f"{label} requires ProductSpace, got {type(space).__name__}.")
+    s_axes = [i for i, f in enumerate(space.factors) if isinstance(f, SpinFock)]
+    b_axes = [i for i, f in enumerate(space.factors) if isinstance(f, bath_types)]
+    if len(s_axes) != 1 or len(b_axes) != 1:
+        raise ValueError(f"{label} expects one SpinFock(1) and one bath factor.")
+    return s_axes[0], b_axes[0]
 
-    # Collect -1 eigenspace (must have even dimension for det(O) = +1)
-    neg_idx = [i for i in range(n) if (abs(evals[i].imag) < 1e-7 and evals[i].real < -1.0 + 1e-6)]
-    if neg_idx:
-        for i in neg_idx:
-            used[i] = True
-        V_neg = np.real(vecs[:, neg_idx])
-        Q_neg, _ = np.linalg.qr(V_neg)
-        m_neg = Q_neg.shape[1]
-        if m_neg % 2 != 0:
-            raise ValueError("Matrix in LocalRotation(group='so2n') must have det = +1 (SO(2N)).")
-        for r in range(0, m_neg, 2):
-            u, v = Q_neg[:, r], Q_neg[:, r + 1]
-            K += math.pi * (np.outer(u, v) - np.outer(v, u))
 
-    # Group complex eigenvalues with Im(lambda) > 0 by angle theta in (0, pi)
-    pos_idx = [i for i in range(n) if (not used[i]) and evals[i].imag > 1e-7]
-    while pos_idx:
-        i0 = pos_idx[0]
-        lam0 = evals[i0]
-        theta = math.atan2(lam0.imag, lam0.real)
-        grp = [i for i in pos_idx if abs(evals[i] - lam0) < 1e-6]
-        pos_idx = [i for i in pos_idx if i not in grp]
-        V_grp = vecs[:, grp]
-        # Orthonormalize complex eigenvectors inside degenerate eigenspace
-        Q_grp, _ = np.linalg.qr(V_grp)
-        X = math.sqrt(2.0) * np.real(Q_grp)
-        Y = math.sqrt(2.0) * np.imag(Q_grp)
-        K += theta * (X @ Y.T - Y @ X.T)
-
-    return 0.5 * (K - K.T)
+def _product_mixed_spin_rho(u_mats: Array, weights: Array, n_sites: int) -> Array:
+    r"""Build Kronecker-product density matrix $\bigotimes_k u_k \mathrm{diag}(w_k) u_k^\dagger$."""
+    rhos = [
+        (u_mats[k] * weights[k][None, :]) @ u_mats[k].conj().T for k in range(n_sites)
+    ]
+    return _kron_list(rhos)
 
 
 def _apply_ket_as_op(apply_ket, vec_or_rho: Array, dagger: bool) -> Array:
@@ -866,8 +848,11 @@ def apply_transformation(
                     f"LocalRotation(group='so2n') requires FermionFock, got {type(fspace).__name__}."
                 )
             O1 = np.asarray(U.params, dtype=np.float64)
+            if np.linalg.det(O1) < 0.0:
+                raise ValueError("Matrix in LocalRotation(group='so2n') must have det = +1 (SO(2N)).")
             n = fspace.n_modes
-            K_m = _real_skew_log_so(O1)  # exp(K_m) = O1
+            with jax.enable_x64():
+                K_m = np.asarray(so_matrix_log(jnp.asarray(O1, dtype=jnp.float64)), dtype=np.float64)
             I_n = np.eye(n, dtype=np.complex128)
             W_m = np.block([[I_n, I_n], [-1j * I_n, 1j * I_n]])
             h_nambu = 0.5j * (W_m.conj().T @ K_m @ W_m)
@@ -893,7 +878,8 @@ def apply_transformation(
             P = (V_p * np.sqrt(np.maximum(w_p, 1e-15))[None, :]) @ V_p.T
             log_P = (V_p * (0.5 * np.log(np.maximum(w_p, 1e-15)))[None, :]) @ V_p.T
             O_mat = np.linalg.solve(P, S)
-            log_O = _real_skew_log_so(O_mat)
+            with jax.enable_x64():
+                log_O = np.asarray(so_matrix_log(jnp.asarray(O_mat, dtype=jnp.float64)), dtype=np.float64)
 
             h_P = -(sigma @ log_P)
             h_P = 0.5 * (h_P + h_P.T)
@@ -975,15 +961,10 @@ def apply_transformation(
         return _apply_controlled_boson_weyl(vec_or_rho, fspace, Wx, Wp, dagger=dagger)
 
     if isinstance(U, SpinParityDecoupling):
-        if not isinstance(fspace, ProductSpace):
-            raise TypeError(
-                f"SpinParityDecoupling requires ProductSpace((SpinFock(1), FermionFock(2*L))), got {type(fspace).__name__}."
-            )
-        s_axes = [i for i, f in enumerate(fspace.factors) if isinstance(f, SpinFock)]
-        f_axes = [i for i, f in enumerate(fspace.factors) if isinstance(f, (FermionFock, SpinSectorSpace))]
-        if len(s_axes) != 1 or len(f_axes) != 1:
-            raise ValueError("SpinParityDecoupling expects one SpinFock(1) and one FermionFock factor.")
-        ferm_sp = _as_fock_space(fspace.factors[f_axes[0]])
+        s_ax, f_ax = _find_spin_bath_axes(
+            fspace, (FermionFock, SpinSectorSpace), "SpinParityDecoupling"
+        )
+        ferm_sp = _as_fock_space(fspace.factors[f_ax])
         assert isinstance(ferm_sp, FermionFock)
         L = ferm_sp.n_modes // 2
         occ = ferm_sp.occupations
@@ -998,39 +979,27 @@ def apply_transformation(
             ) * jnp.exp(-0.5j * math.pi * dn_diff)
         else:
             raise ValueError(f"Unknown SpinParityDecoupling mode {U.mode!r}.")
-        return _apply_spin_parity_unitary(vec_or_rho, fspace, s_axes[0], f_axes[0], P_diag, dagger=dagger)
+        return _apply_spin_parity_unitary(vec_or_rho, fspace, s_ax, f_ax, P_diag, dagger=dagger)
 
     if isinstance(U, BosonParityDecoupling):
-        if not isinstance(fspace, ProductSpace):
-            raise TypeError(
-                f"BosonParityDecoupling requires ProductSpace((SpinFock(1), BosonFock)), got {type(fspace).__name__}."
-            )
-        s_axes = [i for i, f in enumerate(fspace.factors) if isinstance(f, SpinFock)]
-        b_axes = [i for i, f in enumerate(fspace.factors) if isinstance(f, BosonFock)]
-        if len(s_axes) != 1 or len(b_axes) != 1:
-            raise ValueError("BosonParityDecoupling expects one SpinFock(1) and one BosonFock factor.")
-        bos_sp = fspace.factors[b_axes[0]]
+        s_ax, b_ax = _find_spin_bath_axes(fspace, BosonFock, "BosonParityDecoupling")
+        bos_sp = fspace.factors[b_ax]
         assert isinstance(bos_sp, BosonFock)
         P_diag = jnp.diagonal(bos_sp.parity_op(U.subset))
-        return _apply_spin_parity_unitary(vec_or_rho, fspace, s_axes[0], b_axes[0], P_diag, dagger=dagger)
+        return _apply_spin_parity_unitary(vec_or_rho, fspace, s_ax, b_ax, P_diag, dagger=dagger)
 
     if isinstance(U, AndersonParity):
-        if not isinstance(fspace, ProductSpace):
-            raise TypeError(
-                f"AndersonParity requires ProductSpace containing SpinFock(1) and FermionFock, got {type(fspace).__name__}."
-            )
-        s_axes = [i for i, f in enumerate(fspace.factors) if isinstance(f, SpinFock)]
-        f_axes = [i for i, f in enumerate(fspace.factors) if isinstance(f, (FermionFock, SpinSectorSpace))]
-        if len(s_axes) != 1 or len(f_axes) != 1:
-            raise ValueError("AndersonParity expects one SpinFock(1) and one FermionFock factor.")
-        ferm_sp = _as_fock_space(fspace.factors[f_axes[0]])
+        s_ax, f_ax = _find_spin_bath_axes(
+            fspace, (FermionFock, SpinSectorSpace), "AndersonParity"
+        )
+        ferm_sp = _as_fock_space(fspace.factors[f_ax])
         assert isinstance(ferm_sp, FermionFock)
         n_m = ferm_sp.n_modes
         # Ordering (f, dn_0..dn_{L-1}, up_0..up_{L-1}) when odd, else (dn_0..dn_{L-1}, up_0..up_{L-1})
         up_start = (1 + (n_m - 1) // 2) if (n_m % 2 == 1) else (n_m // 2)
         n_up = jnp.sum(ferm_sp.occupations[:, up_start:], axis=-1)
         P_diag = jnp.exp(1j * jnp.asarray(U.theta_f) * n_up)
-        return _apply_spin_parity_unitary(vec_or_rho, fspace, s_axes[0], f_axes[0], P_diag, dagger=dagger)
+        return _apply_spin_parity_unitary(vec_or_rho, fspace, s_ax, f_ax, P_diag, dagger=dagger)
 
     if isinstance(U, TwoSpinParityDecoupling):
         if not isinstance(fspace, ProductSpace):
@@ -1192,7 +1161,7 @@ def state_vector(
             raise TypeError(f"SpinCoherent requires SpinFock, got {type(fspace).__name__}.")
         if state.q.shape[0] != fspace.n_sites or int(round(2 * state.spin + 1)) != fspace.local_dim:
             raise ValueError("SpinCoherent size/spin does not match SpinFock.")
-        kets = _su2_coherent_ket(state.su2_matrices(), state.spin)  # (N, 2S+1)
+        kets = su2.su2_coherent_ket(state.su2_matrices(), state.spin)  # (N, 2S+1)
         psi = _kron_vecs([kets[k] for k in range(fspace.n_sites)])
     elif isinstance(state, ThermalSpinCoherent):
         raise ValueError(
@@ -1340,19 +1309,12 @@ def density_matrix(
         ms = jnp.array([state.spin - m for m in range(d)], dtype=state.q.dtype)
         u_s = su2.su2_to_spin_S(state.su2_matrices(), state.spin)  # (N, d, d)
         weights = jax.nn.softmax(state.lam[:, None] * ms[None, :], axis=-1)
-        rhos = [
-            (u_s[k] * weights[k][None, :]) @ u_s[k].conj().T for k in range(fspace.n_sites)
-        ]
-        rho = _kron_list(rhos)
+        rho = _product_mixed_spin_rho(u_s, weights, fspace.n_sites)
     elif isinstance(state, SUnCoherent) and state.lam is not None:
         if not isinstance(fspace, SpinFock):
             raise TypeError(f"SUnCoherent requires SpinFock, got {type(fspace).__name__}.")
         weights = jax.nn.softmax(state.lam, axis=-1)
-        rhos = [
-            (state.u[k] * weights[k][None, :]) @ state.u[k].conj().T
-            for k in range(fspace.n_sites)
-        ]
-        rho = _kron_list(rhos)
+        rho = _product_mixed_spin_rho(state.u, weights, fspace.n_sites)
     elif isinstance(state, ProductGaussian):
         if not isinstance(fspace, ProductSpace) or len(fspace.factors) != 2:
             raise TypeError("ProductGaussian requires 2-factor ProductSpace((BosonFock, FermionFock)).")

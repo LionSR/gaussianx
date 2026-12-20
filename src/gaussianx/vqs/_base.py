@@ -7,14 +7,16 @@ import numpy as np
 from .._state import VariationalState
 
 
-class _EnergyState(VariationalState):
+class EnergyState(VariationalState):
+    """Base mixin for variational states whose expectation value delegates to `operator.energy(self)`."""
+
     __slots__ = ()
 
     def expect(self, operator):
         return operator.energy(self)
 
 
-class _PureState(_EnergyState):
+class PureState(EnergyState):
     """Purity predicates of a state that is pure by construction."""
 
     __slots__ = ()
@@ -28,7 +30,7 @@ class _PureState(_EnergyState):
         return np.False_
 
 
-class _ProjectedFlow(_EnergyState):
+class ProjectedFlow(EnergyState):
     """Flows of a state whose `_project(grad, real_time=...)` maps an energy gradient to its tangent.
 
     The gradient is taken at `evolution_state(H, real_time=...)` when the state defines that hook.
@@ -43,7 +45,7 @@ class _ProjectedFlow(_EnergyState):
     def _flow(self, H, T, *, real_time):
         prepare = getattr(self, "evolution_state", None)
         state = self if prepare is None else prepare(H, real_time=real_time)
-        return state._project(_gradient(state, H, T), real_time=real_time)
+        return state._project(state_gradient(state, H, T), real_time=real_time)
 
     def real_time_rhs(self, H):
         return self._flow(H, None, real_time=True)
@@ -52,12 +54,20 @@ class _ProjectedFlow(_EnergyState):
         return self._flow(H, T, real_time=False)
 
 
-def _gradient(state, H, T):
+def state_gradient(state, H, T=None):
+    """Return the JAX gradient of `state.expect(H)` (or free energy `E - T * S` when `T` is given)."""
     def objective(y):
         E = y.expect(H)
         return E if T is None else E - T * y.entropy()
 
     return jax.grad(objective)(state)
+
+
+# Internal compatibility aliases kept for downstream modules and open PRs.
+_EnergyState = EnergyState
+_PureState = PureState
+_ProjectedFlow = ProjectedFlow
+_gradient = state_gradient
 
 
 def boson_fields(grad):

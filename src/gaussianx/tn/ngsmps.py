@@ -413,6 +413,44 @@ def pullback_effective_hamiltonian(
     return H_eff, V_inst, V_ret, weyl, bos
 
 
+def _franck_condon_real(W_x, G_pp, *, xp=jnp):
+    r"""Real momentum-only Franck–Condon matrix $\exp\bigl(W_x^{\mathsf{T}}\Gamma_{pp}W_x - \frac{1}{2}(d_i + d_j)\bigr)$."""
+    K_w = W_x.T @ G_pp @ W_x
+    d_w = xp.diag(K_w)
+    return xp.exp(K_w - 0.5 * (d_w[:, None] + d_w[None, :]))
+
+
+def _softening_from_bare_bonds(B_bare, W_x, G_pp, *, xp=jnp):
+    r"""Compute phonon softening matrix $\kappa = 4 W_x L_M W_x^{\mathsf{T}}$ and graph Laplacian $L_M$."""
+    fc = _franck_condon_real(W_x, G_pp, xp=xp)
+    M_eff = B_bare * fc
+    L_M = xp.diag(xp.sum(M_eff, axis=1)) - M_eff
+    kappa = 4.0 * (W_x @ L_M @ W_x.T)
+    return 0.5 * (kappa + kappa.T), L_M
+
+
+def _weyl_franck_condon_matrix(
+    Q_L: Array,
+    Q_R: Array,
+    Gamma_b: Array,
+    Delta_R: Array,
+    *,
+    real_if_zero_phase: bool = False,
+) -> Array:
+    r"""Evaluate general Weyl Franck–Condon matrix $\exp(Q_L^{\mathsf{T}}\Gamma_b Q_R - \frac{1}{2}(d_L + d_R) + i(\phi_L - \phi_R))$."""
+    K_LR = Q_L.T @ Gamma_b @ Q_R
+    diag_L = jnp.sum(Q_L * (Gamma_b @ Q_L), axis=0)
+    diag_R = diag_L if Q_R is Q_L else jnp.sum(Q_R * (Gamma_b @ Q_R), axis=0)
+    ph_L = Delta_R @ Q_L
+    ph_R = ph_L if Q_R is Q_L else Delta_R @ Q_R
+    expo = K_LR - 0.5 * (diag_L[:, None] + diag_R[None, :]) + 1j * (
+        ph_L[:, None] - ph_R[None, :]
+    )
+    if real_if_zero_phase and not (float(jnp.max(jnp.abs(jnp.imag(expo)))) > 1e-15):
+        return jnp.exp(jnp.real(expo))
+    return jnp.exp(expo)
+
+
 def optimal_squeezing_gamma_pp(
     omega: Array,
     t_bare: Array,
@@ -451,20 +489,14 @@ def optimal_squeezing_gamma_pp(
     rho_arr = jnp.asarray(one_rdm)
     N = int(t_arr.shape[0])
     off_mask = ~jnp.eye(N, dtype=bool)
-    B_bare = jnp.where(off_mask, 2.0 * jnp.real(t_arr * rho_arr), 0.0)
+    B_bare = jnp.where(off_mask, jnp.real(t_arr * rho_arr), 0.0)
     B_bare = 0.5 * (B_bare + B_bare.T)
 
     G_pp = eye if Gamma_pp_init is None else 0.5 * (Gamma_pp_init + Gamma_pp_init.T)
     G_xx = eye
 
     def _one_fp_step(G_cur: Array) -> tuple[Array, Array]:
-        K_w = W_x_arr.T @ G_cur @ W_x_arr
-        d_w = jnp.diag(K_w)
-        fc = jnp.exp(K_w - 0.5 * (d_w[:, None] + d_w[None, :]))
-        A = B_bare * fc
-        L_A = jnp.diag(jnp.sum(A, axis=1)) - A
-        kappa = W_x_arr @ L_A @ W_x_arr.T
-        kappa = 2.0 * 0.5 * (kappa + kappa.T)
+        kappa, _ = _softening_from_bare_bonds(B_bare, W_x_arr, G_cur)
 
         if squeezing == "diagonal":
             om_d = jnp.diag(om)
@@ -527,9 +559,7 @@ def _loss_W_full(
     B_bare: Array,
     cov_n: Array,
 ) -> Array:
-    K_w = W_mat.T @ G_pp @ W_mat
-    d_w = jnp.diag(K_w)
-    fc = jnp.exp(K_w - 0.5 * (d_w[:, None] + d_w[None, :]))
+    fc = _franck_condon_real(W_mat, G_pp)
     e_kin = jnp.sum(B_bare * fc)
     g_tilde = g - om @ W_mat
     e_ret = jnp.sum((om_inv @ g_tilde) * (g_tilde @ cov_n))
@@ -756,15 +786,10 @@ def phonon_softening_matrix(
             f"Shape mismatch: W_x={W_arr.shape}, t_bare={t_arr.shape}, one_rdm={rho_arr.shape}."
         )
 
-    K_w = W_arr.T @ G_pp @ W_arr
-    d_w = jnp.diag(K_w)
-    fc = jnp.exp(K_w - 0.5 * (d_w[:, None] + d_w[None, :]))
     off_mask = ~jnp.eye(M, dtype=bool)
-    M_eff = jnp.where(off_mask, jnp.real(t_arr * rho_arr) * fc, 0.0)
-    M_eff = 0.5 * (M_eff + M_eff.T)
-    L_M = jnp.diag(jnp.sum(M_eff, axis=1)) - M_eff
-    kappa = 4.0 * (W_arr @ L_M @ W_arr.T)
-    return 0.5 * (kappa + kappa.T)
+    B_bare = jnp.where(off_mask, jnp.real(t_arr * rho_arr), 0.0)
+    B_bare = 0.5 * (B_bare + B_bare.T)
+    return _softening_from_bare_bonds(B_bare, W_arr, G_pp)[0]
 
 
 def _phonon_variational_energy_np(
@@ -783,9 +808,7 @@ def _phonon_variational_energy_np(
         0.25 * (float(Delta_x @ om @ Delta_x) + float(np.sum(om * G_xx)) + float(np.sum(om * G_pp)))
         - 0.5 * float(np.trace(om))
     )
-    K_w = W_x.T @ G_pp @ W_x
-    d_w = np.diag(K_w)
-    fc = np.exp(K_w - 0.5 * (d_w[:, None] + d_w[None, :]))
+    fc = _franck_condon_real(W_x, G_pp, xp=np)
     e_kin = float(np.sum(B_bare * fc))
     g_tilde = g_use - om @ W_x
     e_lin = float(Delta_x @ (g_tilde @ n_vec))
@@ -823,20 +846,6 @@ def _retract_spd_squeezing_np(
     G_pp_new = G_half @ exp_p @ G_half
     G_xx_new = G_mhalf @ exp_m @ G_mhalf
     return 0.5 * (G_pp_new + G_pp_new.T), 0.5 * (G_xx_new + G_xx_new.T)
-
-
-def _kappa_np(
-    B_bare: np.ndarray,
-    W_x: np.ndarray,
-    G_pp: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray]:
-    K_w = W_x.T @ G_pp @ W_x
-    d_w = np.diag(K_w)
-    fc = np.exp(K_w - 0.5 * (d_w[:, None] + d_w[None, :]))
-    M_eff = B_bare * fc
-    L_M = np.diag(np.sum(M_eff, axis=1)) - M_eff
-    kappa = 4.0 * (W_x @ L_M @ W_x.T)
-    return 0.5 * (kappa + kappa.T), L_M
 
 
 def natural_gradient_phonon_step(
@@ -901,7 +910,7 @@ def natural_gradient_phonon_step(
     B_bare = np.where(off_mask, np.real(t_use * rho_arr), 0.0)
     B_bare = 0.5 * (B_bare + B_bare.T)
 
-    kappa, L_M = _kappa_np(B_bare, W_cur, G_pp_cur)
+    kappa, L_M = _softening_from_bare_bonds(B_bare, W_cur, G_pp_cur, xp=np)
     om_minus_k = 0.5 * ((om - kappa) + (om - kappa).T)
     min_soft_eig = float(np.linalg.eigvalsh(om_minus_k)[0])
 
@@ -990,7 +999,7 @@ def natural_gradient_phonon_step(
 
     dtau_used = alpha if accepted else 0.0
     if accepted:
-        kappa_new, _ = _kappa_np(B_bare, W_new, G_pp_new)
+        kappa_new, _ = _softening_from_bare_bonds(B_bare, W_new, G_pp_new, xp=np)
         min_soft_new = float(
             np.linalg.eigvalsh(0.5 * ((om - kappa_new) + (om - kappa_new).T))[0]
         )
@@ -1183,10 +1192,7 @@ def dressed_pair_correlations(
     Delta_R = bosons.Delta_R
 
     W_s = 2.0 * W_q
-    K_s = W_s.T @ Gamma_b @ W_s
-    ph_s = Delta_R @ W_s
-    a_s = -0.5 * jnp.diag(K_s) + 1j * ph_s
-    dress_s = jnp.exp(K_s + a_s[:, None] + a_s.conj()[None, :])
+    dress_s = _weyl_franck_condon_matrix(W_s, W_s, Gamma_b, Delta_R)
     P_s_dressed = dress_s * jnp.asarray(pairs_bare.P_s_ij)
 
     if bonds is None or pairs_bare.P_bond.size == 0:
@@ -1196,10 +1202,7 @@ def dressed_pair_correlations(
     i_idx = jnp.asarray(bonds_arr[:, 0], dtype=jnp.int32)
     j_idx = jnp.asarray(bonds_arr[:, 1], dtype=jnp.int32)
     W_bond = W_q[:, i_idx] + W_q[:, j_idx]
-    K_b = W_bond.T @ Gamma_b @ W_bond
-    ph_b = Delta_R @ W_bond
-    a_b = -0.5 * jnp.diag(K_b) + 1j * ph_b
-    dress_b = jnp.exp(K_b + a_b[:, None] + a_b.conj()[None, :])
+    dress_b = _weyl_franck_condon_matrix(W_bond, W_bond, Gamma_b, Delta_R)
     P_bond_dressed = dress_b * jnp.asarray(pairs_bare.P_bond)
     return PairCorrelations(P_s_ij=P_s_dressed, P_bond=P_bond_dressed)
 
@@ -1345,19 +1348,13 @@ def dressed_cooper_pair_correlations(
         Q_L = W_q[:, jnp.asarray(b_left[:, 0], dtype=jnp.int32)] + W_q[
             :, jnp.asarray(b_left[:, 1], dtype=jnp.int32)
         ]
-        Q_R = W_q[:, jnp.asarray(b_right[:, 0], dtype=jnp.int32)] + W_q[
-            :, jnp.asarray(b_right[:, 1], dtype=jnp.int32)
-        ]
-        K_LR = Q_L.T @ Gamma_b @ Q_R
-        diag_L = jnp.sum(Q_L * (Gamma_b @ Q_L), axis=0)
-        diag_R = jnp.sum(Q_R * (Gamma_b @ Q_R), axis=0)
-        ph_L = Delta_R @ Q_L
-        ph_R = Delta_R @ Q_R
-        expo = K_LR - 0.5 * (diag_L[:, None] + diag_R[None, :]) + 1j * (
-            ph_L[:, None] - ph_R[None, :]
+        Q_R = (
+            Q_L
+            if b_right is b_left
+            else W_q[:, jnp.asarray(b_right[:, 0], dtype=jnp.int32)]
+            + W_q[:, jnp.asarray(b_right[:, 1], dtype=jnp.int32)]
         )
-        has_imag = bool(float(jnp.max(jnp.abs(jnp.imag(expo)))) > 1e-15)
-        return jnp.exp(expo) if has_imag else jnp.exp(jnp.real(expo))
+        return _weyl_franck_condon_matrix(Q_L, Q_R, Gamma_b, Delta_R, real_if_zero_phase=True)
 
     ch = None if channel is None else channel.lower().strip()
 
@@ -1445,6 +1442,103 @@ def _min_softening(system: ElectronPhononSystem, one_rdm: Array, W_x: Array, G_p
     return float(jnp.linalg.eigvalsh(0.5 * (softened + softened.T))[0])
 
 
+def _update_ngsmps_phonons(
+    system: ElectronPhononSystem,
+    one_rdm: Array,
+    density: Array,
+    density_density: Array,
+    W_cur: Array,
+    G_pp_cur: Array,
+    Dx_cur: Array | None,
+    *,
+    phonon_solver: str,
+    squeezing: str,
+    translation_invariant: bool,
+    gauge: str,
+    lbfgs_steps: int,
+    lbfgs_gtol: float,
+    ng_steps: int = 200,
+    ng_dtau: float = 0.5,
+    ng_reg: float = 1e-8,
+    ng_tol: float = 1e-10,
+) -> tuple[Array, Array, Array, Array | None]:
+    """Dispatch one phonon frame + squeezing update for spinful or spinless NGSMPS."""
+    if phonon_solver == "lbfgs":
+        W_n, G_pp_n, G_xx_n = _optimize_polaron_frame(
+            system,
+            one_rdm,
+            density,
+            density_density,
+            W_cur,
+            G_pp_cur,
+            squeezing=squeezing,
+            translation_invariant=translation_invariant,
+            gauge=gauge,
+            lbfgs_steps=lbfgs_steps,
+            lbfgs_gtol=lbfgs_gtol,
+        )
+        return W_n, G_pp_n, G_xx_n, None
+
+    ng_res = optimize_phonons_natural_gradient(
+        system,
+        one_rdm,
+        density,
+        density_density,
+        W_x_init=W_cur,
+        Gamma_pp_init=G_pp_cur,
+        Delta_x_init=Dx_cur,
+        max_steps=ng_steps,
+        dtau=ng_dtau,
+        tol=ng_tol,
+        reg=ng_reg,
+        squeezing=squeezing,
+        translation_invariant=translation_invariant,
+        gauge=gauge,
+    )
+    v = ng_res.value
+    return v["W_x"], v["Gamma_pp"], v["Gamma_xx"], v["Delta_x"]
+
+
+def _finalize_ngsmps_result(
+    result: SolveResult,
+    system: ElectronPhononSystem,
+    W_x: Array,
+    G_pp: Array,
+    G_xx: Array,
+    Dx: Array | None,
+    matter_state: Any,
+    density: Array,
+    one_rdm: Array,
+    density_density: Array,
+    energy_fn,
+    *,
+    moments: MatterMoments | None = None,
+) -> SolveResult:
+    """Assemble final `NGSMPSState` and wrap it into `SolveResult`."""
+    H_fin, V_inst, V_ret, weyl_fin, bos_fin = pullback_effective_hamiltonian(
+        system, W_x, G_pp, density, Gamma_xx=G_xx, Delta_x=Dx
+    )
+    energy = float(energy_fn(H_fin))
+    mom_fin = (
+        None if moments is None else moments._replace(energy=jnp.asarray(energy, dtype=jnp.float64))
+    )
+    state_fin = NGSMPSState(
+        matter_state=matter_state,
+        weyl=weyl_fin,
+        bosons=bos_fin,
+        effective_hamiltonian=H_fin,
+        V_inst=V_inst,
+        V_ret=V_ret,
+        energy=energy,
+        moments=mom_fin,
+        one_rdm=one_rdm,
+        density=density,
+        density_density=density_density,
+        min_softening_eig=_min_softening(system, one_rdm, W_x, G_pp),
+    )
+    return replace(result, value=state_fin, objective=energy)
+
+
 def solve_ngsmps_ground(
     system: ElectronPhononSystem,
     backend: MatterBackend,
@@ -1517,40 +1611,25 @@ def solve_ngsmps_ground(
         G_pp_cur: Array,
         Dx_cur: Array | None,
     ) -> tuple[Array, Array, Array, Array | None]:
-        if phonon_solver == "lbfgs":
-            W_n, G_pp_n, G_xx_n = _optimize_polaron_frame(
-                system,
-                mom.one_rdm,
-                mom.density,
-                mom.density_density,
-                W_cur,
-                G_pp_cur,
-                squeezing=squeezing,
-                translation_invariant=translation_invariant,
-                gauge=gauge,
-                lbfgs_steps=lbfgs_steps,
-                lbfgs_gtol=lbfgs_gtol,
-            )
-            return W_n, G_pp_n, G_xx_n, None
-
-        ng_res = optimize_phonons_natural_gradient(
+        return _update_ngsmps_phonons(
             system,
             mom.one_rdm,
             mom.density,
             mom.density_density,
-            W_x_init=W_cur,
-            Gamma_pp_init=G_pp_cur,
-            Delta_x_init=Dx_cur,
-            max_steps=ng_steps,
-            dtau=ng_dtau,
-            tol=ng_tol,
-            reg=ng_reg,
+            W_cur,
+            G_pp_cur,
+            Dx_cur,
+            phonon_solver=phonon_solver,
             squeezing=squeezing,
             translation_invariant=translation_invariant,
             gauge=gauge,
+            lbfgs_steps=lbfgs_steps,
+            lbfgs_gtol=lbfgs_gtol,
+            ng_steps=ng_steps,
+            ng_dtau=ng_dtau,
+            ng_reg=ng_reg,
+            ng_tol=ng_tol,
         )
-        v = ng_res.value
-        return v["W_x"], v["Gamma_pp"], v["Gamma_xx"], v["Delta_x"]
 
     def _run_branch(W_start: Array, m_start: Any) -> SolveResult:
         density = jnp.full((N,), (backend.n_dn + backend.n_up) / float(N), dtype=jnp.float64)
@@ -1576,25 +1655,20 @@ def solve_ngsmps_ground(
             step, x, state, tol=tol, x_tol=max(1e-7, 10.0 * tol), max_steps=max_iter
         )
         (W_x, G_pp), (m_st, density, mom, G_xx, Dx) = result.value
-        H_fin, V_inst, V_ret, weyl_fin, bos_fin = pullback_effective_hamiltonian(
-            system, W_x, G_pp, density, Gamma_xx=G_xx, Delta_x=Dx
+        return _finalize_ngsmps_result(
+            result,
+            system,
+            W_x,
+            G_pp,
+            G_xx,
+            Dx,
+            m_st,
+            density,
+            mom.one_rdm,
+            mom.density_density,
+            lambda H_fin: H_fin.expect_from_moments(mom),
+            moments=mom,
         )
-        energy = float(H_fin.expect_from_moments(mom))
-        state_fin = NGSMPSState(
-            matter_state=m_st,
-            weyl=weyl_fin,
-            bosons=bos_fin,
-            effective_hamiltonian=H_fin,
-            V_inst=V_inst,
-            V_ret=V_ret,
-            energy=energy,
-            moments=mom._replace(energy=jnp.asarray(energy, dtype=jnp.float64)),
-            one_rdm=mom.one_rdm,
-            density=density,
-            density_density=mom.density_density,
-            min_softening_eig=_min_softening(system, mom.one_rdm, W_x, G_pp),
-        )
-        return replace(result, value=state_fin, objective=energy)
 
     if no_coupling:
         return _run_branch(jnp.zeros((N_b, N)), seed_matter)
@@ -1700,44 +1774,6 @@ def solve_spinless_holstein_ngsmps(
         )
         return energy, one_rdm, dens, nn_mat
 
-    def _update_spinless_phonons(
-        one_rdm_c: Array,
-        dens_c: Array,
-        nn_c: Array,
-        W_c: Array,
-        G_pp_c: Array,
-        Dx_c: Array | None,
-    ) -> tuple[Array, Array, Array, Array | None]:
-        if phonon_solver == "lbfgs":
-            W_n, G_pp_n, G_xx_n = _optimize_polaron_frame(
-                system,
-                one_rdm_c,
-                dens_c,
-                nn_c,
-                W_c,
-                G_pp_c,
-                squeezing=squeezing,
-                translation_invariant=translation_invariant,
-                gauge=gauge,
-                lbfgs_steps=lbfgs_steps,
-                lbfgs_gtol=lbfgs_gtol,
-            )
-            return W_n, G_pp_n, G_xx_n, None
-        ng_res = optimize_phonons_natural_gradient(
-            system,
-            one_rdm_c,
-            dens_c,
-            nn_c,
-            W_x_init=W_c,
-            Gamma_pp_init=G_pp_c,
-            Delta_x_init=Dx_c,
-            squeezing=squeezing,
-            translation_invariant=translation_invariant,
-            gauge=gauge,
-        )
-        v = ng_res.value
-        return v["W_x"], v["Gamma_pp"], v["Gamma_xx"], v["Delta_x"]
-
     def step(x, state):
         W_x, G_pp = x
         mps, density, _, G_xx, Dx = state
@@ -1752,7 +1788,21 @@ def solve_spinless_holstein_ngsmps(
         ).value
         energy, one_rdm, density, nn_mat = _measure_spinless(mps, H_eff)
         if not no_coupling:
-            W_x, G_pp, G_xx, Dx = _update_spinless_phonons(one_rdm, density, nn_mat, W_x, G_pp, Dx)
+            W_x, G_pp, G_xx, Dx = _update_ngsmps_phonons(
+                system,
+                one_rdm,
+                density,
+                nn_mat,
+                W_x,
+                G_pp,
+                Dx,
+                phonon_solver=phonon_solver,
+                squeezing=squeezing,
+                translation_invariant=translation_invariant,
+                gauge=gauge,
+                lbfgs_steps=lbfgs_steps,
+                lbfgs_gtol=lbfgs_gtol,
+            )
         return (W_x, G_pp), (mps, density, (one_rdm, nn_mat), G_xx, Dx), energy
 
     result = solvers.alternate(
@@ -1764,25 +1814,19 @@ def solve_spinless_holstein_ngsmps(
         max_steps=max_iter,
     )
     (W_x, G_pp), (mps_cur, density, (one_rdm, nn_mat), G_xx, Dx) = result.value
-    H_fin, V_inst, V_ret, weyl_fin, bos_fin = pullback_effective_hamiltonian(
-        system, W_x, G_pp, density, Gamma_xx=G_xx, Delta_x=Dx
+    return _finalize_ngsmps_result(
+        result,
+        system,
+        W_x,
+        G_pp,
+        G_xx,
+        Dx,
+        mps_cur,
+        density,
+        one_rdm,
+        nn_mat,
+        lambda H_fin: _measure_spinless(mps_cur, H_fin)[0],
     )
-    energy = _measure_spinless(mps_cur, H_fin)[0]
-    state_fin = NGSMPSState(
-        matter_state=mps_cur,
-        weyl=weyl_fin,
-        bosons=bos_fin,
-        effective_hamiltonian=H_fin,
-        V_inst=V_inst,
-        V_ret=V_ret,
-        energy=energy,
-        moments=None,
-        one_rdm=one_rdm,
-        density=density,
-        density_density=nn_mat,
-        min_softening_eig=_min_softening(system, one_rdm, W_x, G_pp),
-    )
-    return replace(result, value=state_fin, objective=energy)
 
 
 __all__ = [

@@ -1,6 +1,7 @@
 """Causal observables from uniformly sampled, phase-resolved correlations."""
 
 from math import isfinite, pi, sqrt
+from typing import Literal
 
 import jax
 import jax.numpy as jnp
@@ -355,16 +356,99 @@ def broadened_dos(
     raise ValueError(f"Unknown broadening kind {kind!r}; use 'gaussian' or 'lorentzian'.")
 
 
+def sorensen_filter(
+    vals,
+    *,
+    kind: Literal["uniform", "staggered"] = "uniform",
+    order: Literal[1, 3] = 1,
+) -> np.ndarray:
+    r"""Decompose a 1D spatial profile into uniform and alternating $(-1)^r$ parts (Sørensen–Affleck filter).
+
+    - `order=1` (default): 3-point filter with interior weights $(\frac{1}{4}, \frac{1}{2}, \frac{1}{4})$
+      and boundary two-point averages $\frac{1}{2}(v_0 + v_1)$, $\frac{1}{2}(v_{L-2} + v_{L-1})$.
+    - `order=3`: cubic opposite-parity interpolation on interior sites $3 \le r \le L - 4$
+      with weights $(-\frac{1}{32}, 0, \frac{9}{32}, \frac{1}{2}, \frac{9}{32}, 0, -\frac{1}{32})$,
+      falling back to `order=1` near the edges.
+    - `kind="staggered"` returns `vals - sorensen_filter(vals, kind="uniform", order=order)`
+      so the uniform and staggered parts sum identically to `vals`.
+    """
+    if kind not in ("uniform", "staggered"):
+        raise ValueError(f"Unknown kind {kind!r}; expected 'uniform' or 'staggered'.")
+    if order not in (1, 3):
+        raise ValueError(f"Unknown order {order!r}; expected 1 or 3.")
+    dtype = np.complex128 if np.iscomplexobj(vals) else np.float64
+    v = np.asarray(vals, dtype=dtype)
+    if v.ndim != 1:
+        raise ValueError(f"sorensen_filter expects a 1D array, got shape {v.shape}.")
+    if v.size <= 1:
+        uniform = v.copy()
+    else:
+        uniform = np.empty_like(v)
+        uniform[0] = 0.5 * (v[0] + v[1])
+        uniform[-1] = 0.5 * (v[-2] + v[-1])
+        if v.size > 2:
+            uniform[1:-1] = 0.25 * v[:-2] + 0.5 * v[1:-1] + 0.25 * v[2:]
+        if order == 3 and v.size >= 7:
+            uniform[3:-3] = (
+                -v[:-6] + 9.0 * v[2:-4] + 16.0 * v[3:-3] + 9.0 * v[4:-2] - v[6:]
+            ) / 32.0
+    return uniform if kind == "uniform" else (v - uniform)
+
+
+def extract_dos_peak(
+    omegas,
+    dos,
+    *,
+    w_lo: float | None = None,
+    w_hi: float | None = None,
+    half_window: int = 16,
+    return_prominence: bool = False,
+) -> float | tuple[float, float]:
+    r"""Find the frequency of the most locally prominent peak in a broadened DOS curve.
+
+    Inspects local maxima `dos[i] >= dos[i - 1]` and `dos[i] > dos[i + 1]`
+    inside `[w_lo, w_hi]` (defaulting to the full ascending `omegas` grid),
+    scoring each peak by prominence above the larger of the left and right
+    minima inside a window of `half_window` grid points.
+    """
+    grid = np.asarray(omegas, dtype=np.float64)
+    y = np.asarray(dos, dtype=np.float64)
+    if grid.ndim != 1 or y.ndim != 1 or grid.shape != y.shape:
+        raise ValueError(
+            f"Expected 1D omegas and dos of matching shape, got {grid.shape} and {y.shape}."
+        )
+    n = grid.size
+    if n == 0:
+        raise ValueError("omegas and dos must be nonempty.")
+    win = max(int(half_window), 1)
+    i_lo = 0 if w_lo is None else int(np.searchsorted(grid, float(w_lo)))
+    i_hi = n if w_hi is None else int(np.searchsorted(grid, float(w_hi)))
+    best_w = float(grid[min(i_lo, n - 1)])
+    best_prom = -1.0
+    for i in range(max(i_lo, win), min(i_hi, n - win)):
+        if y[i] >= y[i - 1] and y[i] > y[i + 1]:
+            base = max(float(np.min(y[i - win : i])), float(np.min(y[i + 1 : i + win + 1])))
+            prom = float(y[i]) - base
+            if prom > best_prom:
+                best_prom = prom
+                best_w = float(grid[i])
+    if return_prominence:
+        return best_w, best_prom
+    return best_w
+
+
 __all__ = [
     "absorption",
     "broadened_dos",
     "cosine_filter",
     "cosine_power",
+    "extract_dos_peak",
     "fejer",
     "filtered_moment",
     "first_downward_zero",
     "hann_amplitude",
     "lag_matrix",
     "retarded",
+    "sorensen_filter",
     "transform",
 ]

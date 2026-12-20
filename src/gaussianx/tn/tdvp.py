@@ -76,40 +76,68 @@ def _apply_h1_jax(L, W, R, c_flat, shape):
     return out.reshape(-1)
 
 
-@partial(jax.jit, static_argnums=(6, 7))
-def _expm_h2_jit(L, W1, W2, R, theta, tau, m_eff: int, imag_time: bool):
-    shape = theta.shape
-    v0 = theta.reshape(-1)
+def _krylov_expm_local(apply_fn, tensor, tau, m_eff: int, imag_time: bool):
+    """Apply real- or shifted/renormalized imaginary-time Krylov exponential to a local tensor."""
+    shape = tensor.shape
+    v0 = tensor.reshape(-1)
     if imag_time:
-        hv0 = _apply_h2_jax(L, W1, W2, R, v0, shape)
+        hv0 = apply_fn(v0, shape)
         nrm2 = jnp.real(jnp.vdot(v0, v0))
         e_shift = jnp.real(jnp.vdot(v0, hv0)) / jnp.where(nrm2 > 0.0, nrm2, 1.0)
-        mv = lambda v: _apply_h2_jax(L, W1, W2, R, v, shape) - e_shift * v  # noqa: E731
-        out = krylov_expm_multiply(mv, v0, tau, m=m_eff, imag=False, reorth=True)
+        out = krylov_expm_multiply(
+            lambda v: apply_fn(v, shape) - e_shift * v, v0, tau, m=m_eff, imag=False, reorth=True
+        )
         nrm = jnp.linalg.norm(out).real
         out = out / jnp.where(nrm > 0.0, nrm, 1.0)
     else:
-        mv = lambda v: _apply_h2_jax(L, W1, W2, R, v, shape)  # noqa: E731
-        out = krylov_expm_multiply(mv, v0, tau, m=m_eff, imag=True, reorth=True)
+        out = krylov_expm_multiply(
+            lambda v: apply_fn(v, shape), v0, tau, m=m_eff, imag=True, reorth=True
+        )
     return out.reshape(shape)
+
+
+@partial(jax.jit, static_argnums=(6, 7))
+def _expm_h2_jit(L, W1, W2, R, theta, tau, m_eff: int, imag_time: bool):
+    return _krylov_expm_local(
+        lambda v, sh: _apply_h2_jax(L, W1, W2, R, v, sh), theta, tau, m_eff, imag_time
+    )
 
 
 @partial(jax.jit, static_argnums=(5, 6))
 def _expm_h1_jit(L, W, R, c, tau, m_eff: int, imag_time: bool):
-    shape = c.shape
-    v0 = c.reshape(-1)
-    if imag_time:
-        hv0 = _apply_h1_jax(L, W, R, v0, shape)
-        nrm2 = jnp.real(jnp.vdot(v0, v0))
-        e_shift = jnp.real(jnp.vdot(v0, hv0)) / jnp.where(nrm2 > 0.0, nrm2, 1.0)
-        mv = lambda v: _apply_h1_jax(L, W, R, v, shape) - e_shift * v  # noqa: E731
-        out = krylov_expm_multiply(mv, v0, tau, m=m_eff, imag=False, reorth=True)
-        nrm = jnp.linalg.norm(out).real
-        out = out / jnp.where(nrm > 0.0, nrm, 1.0)
-    else:
-        mv = lambda v: _apply_h1_jax(L, W, R, v, shape)  # noqa: E731
-        out = krylov_expm_multiply(mv, v0, tau, m=m_eff, imag=True, reorth=True)
-    return out.reshape(shape)
+    return _krylov_expm_local(
+        lambda v, sh: _apply_h1_jax(L, W, R, v, sh), c, tau, m_eff, imag_time
+    )
+
+
+def _expm_padded(
+    L_np: np.ndarray,
+    Ws_np: tuple[np.ndarray, ...],
+    R_np: np.ndarray,
+    tensor_np: np.ndarray,
+    tau: float,
+    krylov_m: int,
+    imag_time: bool,
+) -> np.ndarray:
+    """Apply local 1-site or 2-site Krylov exponential via bucket-padded JAX kernel."""
+    chi_L, *phys_dims, chi_R = tensor_np.shape
+    pL, pR = _bond_pair_buckets(chi_L, chi_R)
+    pD = _bucket(max(max(w.shape[0], w.shape[1]) for w in Ws_np), _MPO_BUCKETS)
+    m_eff = min(int(krylov_m), pL * int(np.prod(phys_dims)) * pR)
+    np_dtype = tensor_np.dtype
+    jit_fn = _expm_h1_jit if len(Ws_np) == 1 else _expm_h2_jit
+    with jax.enable_x64():
+        out = jit_fn(
+            jnp.asarray(_pad_np(L_np, (pL, pD, pL))),
+            *(jnp.asarray(_pad_np(w, (pD, pD, d, d))) for w, d in zip(Ws_np, phys_dims, strict=True)),
+            jnp.asarray(_pad_np(R_np, (pR, pD, pR))),
+            jnp.asarray(_pad_np(tensor_np, (pL, *phys_dims, pR))),
+            jnp.asarray(tau, dtype=jnp.float64),
+            m_eff,
+            imag_time,
+        )
+    slices = (slice(0, chi_L), *(slice(None) for _ in phys_dims), slice(0, chi_R))
+    return np.asarray(out[slices], dtype=np_dtype)
 
 
 def _expm_h2(
@@ -123,24 +151,7 @@ def _expm_h2(
     imag_time: bool,
 ) -> np.ndarray:
     """Apply local 2-site real- or imaginary-time exponential via bucket-padded JAX Krylov."""
-    chi_L, d1, d2, chi_R = theta_np.shape
-    D_L, D_M, D_R = W1_np.shape[0], W1_np.shape[1], W2_np.shape[1]
-    pL, pR = _bond_pair_buckets(chi_L, chi_R)
-    pD = _bucket(max(D_L, D_M, D_R), _MPO_BUCKETS)
-    m_eff = min(int(krylov_m), pL * d1 * d2 * pR)
-    np_dtype = theta_np.dtype
-    with jax.enable_x64():
-        out = _expm_h2_jit(
-            jnp.asarray(_pad_np(L_np, (pL, pD, pL))),
-            jnp.asarray(_pad_np(W1_np, (pD, pD, d1, d1))),
-            jnp.asarray(_pad_np(W2_np, (pD, pD, d2, d2))),
-            jnp.asarray(_pad_np(R_np, (pR, pD, pR))),
-            jnp.asarray(_pad_np(theta_np, (pL, d1, d2, pR))),
-            jnp.asarray(tau, dtype=jnp.float64),
-            m_eff,
-            imag_time,
-        )
-    return np.asarray(out[:chi_L, :, :, :chi_R], dtype=np_dtype)
+    return _expm_padded(L_np, (W1_np, W2_np), R_np, theta_np, tau, krylov_m, imag_time)
 
 
 def _expm_h1(
@@ -153,23 +164,7 @@ def _expm_h1(
     imag_time: bool,
 ) -> np.ndarray:
     """Apply local 1-site real- or imaginary-time exponential via bucket-padded JAX Krylov."""
-    chi_L, d, chi_R = c_np.shape
-    D_L, D_R = W_np.shape[0], W_np.shape[1]
-    pL, pR = _bond_pair_buckets(chi_L, chi_R)
-    pD = _bucket(max(D_L, D_R), _MPO_BUCKETS)
-    m_eff = min(int(krylov_m), pL * d * pR)
-    np_dtype = c_np.dtype
-    with jax.enable_x64():
-        out = _expm_h1_jit(
-            jnp.asarray(_pad_np(L_np, (pL, pD, pL))),
-            jnp.asarray(_pad_np(W_np, (pD, pD, d, d))),
-            jnp.asarray(_pad_np(R_np, (pR, pD, pR))),
-            jnp.asarray(_pad_np(c_np, (pL, d, pR))),
-            jnp.asarray(tau, dtype=jnp.float64),
-            m_eff,
-            imag_time,
-        )
-    return np.asarray(out[:chi_L, :, :chi_R], dtype=np_dtype)
+    return _expm_padded(L_np, (W_np,), R_np, c_np, tau, krylov_m, imag_time)
 
 
 def _advance_left_env(

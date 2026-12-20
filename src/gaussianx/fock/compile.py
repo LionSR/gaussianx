@@ -481,7 +481,7 @@ def _compile_local_product(word: OperatorWord, space: SpinFock) -> Callable[[Arr
     return matvec_traced
 
 
-def _fermion_apply_twist_left(
+def _apply_occupation_twist_left(
     psi: Array, twist: Array | None, occ: Array
 ) -> Array:
     if twist is None:
@@ -587,6 +587,19 @@ def _fermion_hop_matvec_spin_sector(M: Array, sp: SpinSectorSpace) -> Callable[[
     return matvec
 
 
+def _filter_hop_table(
+    hop_table: tuple[Array, Array, Array, Array, Array], p: int, q: int
+) -> tuple[Array, Array, Array]:
+    """Select transitions matching `(i == p, j == q)` from a fermionic hop table."""
+    src, dst, sgn, i_a, j_a = hop_table
+    mask = (np.asarray(i_a) == p) & (np.asarray(j_a) == q)
+    return (
+        jnp.asarray(np.asarray(src)[mask], dtype=jnp.int32),
+        jnp.asarray(np.asarray(dst)[mask], dtype=jnp.int32),
+        jnp.asarray(np.asarray(sgn)[mask], dtype=jnp.float64),
+    )
+
+
 def _fermion_single_epq(space: FermionFock, p: int, q: int) -> Callable[[Array], Array]:
     r"""Return matrix-free action of single bilinear $c_p^\dagger c_q$ on `FermionFock`."""
     if space.is_full:
@@ -601,11 +614,7 @@ def _fermion_single_epq(space: FermionFock, p: int, q: int) -> Callable[[Array],
             col = sp.occ_dn[:, p][:, None] if p < n_s else sp.occ_up[:, p - n_s][None, :]
             return lambda psi: (psi.reshape(sp.shape) * col).reshape(-1)
         if p < n_s:
-            src, dst, sgn, i_a, j_a = sp.hop_dn
-            mask = (np.asarray(i_a) == p) & (np.asarray(j_a) == q)
-            s_m = jnp.asarray(np.asarray(src)[mask], dtype=jnp.int32)
-            d_m = jnp.asarray(np.asarray(dst)[mask], dtype=jnp.int32)
-            g_m = jnp.asarray(np.asarray(sgn)[mask], dtype=jnp.float64)
+            s_m, d_m, g_m = _filter_hop_table(sp.hop_dn, p, q)
 
             def mv_dn(psi: Array) -> Array:
                 p2 = psi.reshape(sp.shape)
@@ -615,11 +624,7 @@ def _fermion_single_epq(space: FermionFock, p: int, q: int) -> Callable[[Array],
                 return out.reshape(-1)
 
             return mv_dn
-        src, dst, sgn, i_a, j_a = sp.hop_up
-        mask = (np.asarray(i_a) == (p - n_s)) & (np.asarray(j_a) == (q - n_s))
-        s_m = jnp.asarray(np.asarray(src)[mask], dtype=jnp.int32)
-        d_m = jnp.asarray(np.asarray(dst)[mask], dtype=jnp.int32)
-        g_m = jnp.asarray(np.asarray(sgn)[mask], dtype=jnp.float64)
+        s_m, d_m, g_m = _filter_hop_table(sp.hop_up, p - n_s, q - n_s)
 
         def mv_up(psi: Array) -> Array:
             p2 = psi.reshape(sp.shape)
@@ -634,11 +639,7 @@ def _fermion_single_epq(space: FermionFock, p: int, q: int) -> Callable[[Array],
     if p == q:
         col = space.occupations[:, p]
         return lambda psi: psi * col
-    src, dst, sgn, i_a, j_a = space.hop_table
-    mask = (np.asarray(i_a) == p) & (np.asarray(j_a) == q)
-    s_m = jnp.asarray(np.asarray(src)[mask], dtype=jnp.int32)
-    d_m = jnp.asarray(np.asarray(dst)[mask], dtype=jnp.int32)
-    g_m = jnp.asarray(np.asarray(sgn)[mask], dtype=jnp.float64)
+    s_m, d_m, g_m = _filter_hop_table(space.hop_table, p, q)
 
     def mv_k(psi: Array) -> Array:
         out = jnp.zeros_like(psi)
@@ -657,7 +658,7 @@ def _compile_fermion_word(word: OperatorWord, space: FermionFock) -> Callable[[A
 
     if kind == "constant":
         c = jnp.asarray(word.coeff)
-        return lambda psi: _fermion_apply_twist_left(c * psi, word.twist, occ)
+        return lambda psi: _apply_occupation_twist_left(c * psi, word.twist, occ)
 
     if kind == "fermion_hopping":
         if space.is_spin_sector:
@@ -665,7 +666,7 @@ def _compile_fermion_word(word: OperatorWord, space: FermionFock) -> Callable[[A
         else:
             M = _fermion_expand_spin_hopping(word.coeff, n, space.spinful or (n % 2 == 0))
             base = _fermion_hop_matvec_full(M, n) if space.is_full else _fermion_hop_matvec_fixed_k(M, space)
-        return lambda psi: _fermion_apply_twist_left(base(psi), word.twist, occ)
+        return lambda psi: _apply_occupation_twist_left(base(psi), word.twist, occ)
 
     if kind == "fermion_hopping_twisted_matrix":
         M = jnp.asarray(word.coeff)
@@ -756,7 +757,7 @@ def _compile_fermion_word(word: OperatorWord, space: FermionFock) -> Callable[[A
             for i in range(n):
                 out = out + 0.5 * _fermion_full_apply_cd(d_cd[i], i, n)
                 out = out + 0.5 * _fermion_full_apply_c(dc_c[i], i, n)
-            return _fermion_apply_twist_left(out, word.twist, occ)
+            return _apply_occupation_twist_left(out, word.twist, occ)
 
         return mv_pair
 
@@ -784,7 +785,7 @@ def _compile_fermion_word(word: OperatorWord, space: FermionFock) -> Callable[[A
                 if space.is_spin_sector
                 else _fermion_hop_matvec_fixed_k(h_eff, space)
             )
-            return lambda psi: _fermion_apply_twist_left(
+            return lambda psi: _apply_occupation_twist_left(
                 const_shift * psi + hop_mv(psi), word.twist, occ
             )
 
@@ -800,7 +801,7 @@ def _compile_fermion_word(word: OperatorWord, space: FermionFock) -> Callable[[A
             for i in range(n):
                 out = out + _fermion_full_apply_cd(m_hop[i] + m_cdcd[i], i, n)
                 out = out + _fermion_full_apply_c(m_cc[i], i, n)
-            return _fermion_apply_twist_left(out, word.twist, occ)
+            return _apply_occupation_twist_left(out, word.twist, occ)
 
         return mv_nambu
 
@@ -819,7 +820,7 @@ def _compile_fermion_word(word: OperatorWord, space: FermionFock) -> Callable[[A
             raise ValueError(
                 f"Incompatible fermion_density_density shape {V.shape} for n_modes={n}."
             )
-        return lambda psi: _fermion_apply_twist_left(diag * psi, word.twist, occ)
+        return lambda psi: _apply_occupation_twist_left(diag * psi, word.twist, occ)
 
     if kind == "hubbard_onsite":
         if n % 2 != 0:
@@ -827,7 +828,7 @@ def _compile_fermion_word(word: OperatorWord, space: FermionFock) -> Callable[[A
         n_s = n // 2
         u_vec = jnp.broadcast_to(jnp.asarray(word.coeff), (n_s,))
         diag = jnp.sum(u_vec[None, :] * occ[:, :n_s] * occ[:, n_s:], axis=-1)
-        return lambda psi: _fermion_apply_twist_left(diag * psi, word.twist, occ)
+        return lambda psi: _apply_occupation_twist_left(diag * psi, word.twist, occ)
 
     if kind == "fermion_spin_exchange":
         if n % 2 != 0:
@@ -847,37 +848,15 @@ def _compile_fermion_word(word: OperatorWord, space: FermionFock) -> Callable[[A
         )
         diag_tot = diag_zz + diag_onsite
 
-        if space.is_spin_sector:
-            sp = space.as_spin_sector()
-            # Precompute non-zero (i != j) pairs
-            pairs = []
-            for i in range(n_s):
-                for j in range(n_s):
-                    if i == j:
-                        continue
-                    if not _is_traced(J_sym) and float(jnp.abs(J_sym[i, j])) == 0.0:
-                        continue
-                    pairs.append((i, j, _fermion_single_epq(space, j, i), _fermion_single_epq(space, n_s + i, n_s + j)))
-
-            def mv_ex_sp(psi: Array) -> Array:
-                dtype = jnp.result_type(psi, J_sym)
-                psi_c = psi.astype(dtype)
-                out = diag_tot.astype(dtype) * psi_c
-                for i, j, e_dn_ji, e_up_ij in pairs:
-                    out = out - 0.5 * J_sym[i, j].astype(dtype) * e_dn_ji(e_up_ij(psi_c))
-                return _fermion_apply_twist_left(out, word.twist, occ)
-
-            return mv_ex_sp
-
-        # Full or fixed-K sector: exact -0.5 * sum_{i != j} J_sym[i, j] (c_{j,dn}† c_{i,dn})(c_{i,up}† c_{j,up})
-        pairs_g = []
+        # Exact -0.5 * sum_{i != j} J_sym[i, j] (c_{j,dn}† c_{i,dn})(c_{i,up}† c_{j,up})
+        pairs = []
         for i in range(n_s):
             for j in range(n_s):
                 if i == j:
                     continue
                 if not _is_traced(J_sym) and float(jnp.abs(J_sym[i, j])) == 0.0:
                     continue
-                pairs_g.append(
+                pairs.append(
                     (i, j, _fermion_single_epq(space, j, i), _fermion_single_epq(space, n_s + i, n_s + j))
                 )
 
@@ -885,9 +864,9 @@ def _compile_fermion_word(word: OperatorWord, space: FermionFock) -> Callable[[A
             dtype = jnp.result_type(psi, J_sym)
             psi_c = psi.astype(dtype)
             out = diag_tot.astype(dtype) * psi_c
-            for i, j, e_dn_ji, e_up_ij in pairs_g:
+            for i, j, e_dn_ji, e_up_ij in pairs:
                 out = out - 0.5 * J_sym[i, j].astype(dtype) * e_dn_ji(e_up_ij(psi_c))
-            return _fermion_apply_twist_left(out, word.twist, occ)
+            return _apply_occupation_twist_left(out, word.twist, occ)
 
         return mv_ex
 
@@ -918,7 +897,7 @@ def _compile_fermion_word(word: OperatorWord, space: FermionFock) -> Callable[[A
                     for j in range(n):
                         tmp_i = tmp_i + _fermion_full_apply_cd(W[i, j], j, n)
                     out = out + _fermion_full_apply_cd(tmp_i, i, n)
-                return _fermion_apply_twist_left(out, word.twist, occ)
+                return _apply_occupation_twist_left(out, word.twist, occ)
 
             return mv_2b_full
 
@@ -983,7 +962,7 @@ def _compile_fermion_word(word: OperatorWord, space: FermionFock) -> Callable[[A
                                 V_c[i, j, j, l_i] for j in range(n) if _same_spin(i, j)
                             )
                             out = out + c_il * e_psi[(i, l_i)]
-                return _fermion_apply_twist_left(out, word.twist, occ)
+                return _apply_occupation_twist_left(out, word.twist, occ)
 
             return mv_2b_sp
 
@@ -1007,18 +986,11 @@ def _compile_fermion_word(word: OperatorWord, space: FermionFock) -> Callable[[A
             # Subtract 0.5 * sum_{i, j, l} V_{ijjl} E_{il} |psi>
             v_contract = -0.5 * jnp.einsum("ijjl->il", V_c)
             out = out + jnp.einsum("il,ild->d", v_contract, e_psi)
-            return _fermion_apply_twist_left(out, word.twist, occ)
+            return _apply_occupation_twist_left(out, word.twist, occ)
 
         return mv_2b_k
 
     raise ValueError(f"Unsupported fermionic OperatorWord kind {kind!r}.")
-
-
-def _boson_apply_twist_left(psi: Array, twist: Array | None, occ: Array) -> Array:
-    if twist is None:
-        return psi
-    ph = jnp.exp(1j * (occ @ jnp.asarray(twist)))
-    return psi * ph.astype(jnp.result_type(psi, ph))
 
 
 def _compile_boson_word(word: OperatorWord, space: BosonFock) -> Callable[[Array], Array]:
@@ -1029,7 +1001,7 @@ def _compile_boson_word(word: OperatorWord, space: BosonFock) -> Callable[[Array
 
     if kind == "constant":
         c = jnp.asarray(word.coeff)
-        return lambda psi: _boson_apply_twist_left(c * psi, word.twist, occ)
+        return lambda psi: _apply_occupation_twist_left(c * psi, word.twist, occ)
 
     if kind == "boson_quadrature_linear":
         f = jnp.asarray(word.coeff)
@@ -1046,7 +1018,7 @@ def _compile_boson_word(word: OperatorWord, space: BosonFock) -> Callable[[Array
             out = jnp.zeros_like(psi_c)
             for idx in used:
                 out = out + f_c[idx] * _boson_apply_Q(psi_c, int(idx), space)
-            return _boson_apply_twist_left(out, word.twist, occ)
+            return _apply_occupation_twist_left(out, word.twist, occ)
 
         return mv_lin
 
@@ -1062,7 +1034,7 @@ def _compile_boson_word(word: OperatorWord, space: BosonFock) -> Callable[[Array
             out = jnp.zeros_like(psi_c)
             for k in range(m_n):
                 out = out + g_c[k] * space.apply_bd(psi_c, k) + jnp.conj(g_c[k]) * space.apply_b(psi_c, k)
-            return _boson_apply_twist_left(out, word.twist, occ)
+            return _apply_occupation_twist_left(out, word.twist, occ)
 
         return mv_cr
 
@@ -1083,7 +1055,7 @@ def _compile_boson_word(word: OperatorWord, space: BosonFock) -> Callable[[Array
             out = jnp.zeros_like(psi_c)
             for a in range(2 * m_n):
                 out = out + _boson_apply_Q(hQ[a], a, space)
-            return _boson_apply_twist_left(out, word.twist, occ)
+            return _apply_occupation_twist_left(out, word.twist, occ)
 
         return mv_quad
 
@@ -1101,7 +1073,7 @@ def _compile_boson_word(word: OperatorWord, space: BosonFock) -> Callable[[Array
             out = jnp.zeros_like(psi_c)
             for i in range(m_n):
                 out = out + space.apply_bd(hb[i], i)
-            return _boson_apply_twist_left(out, word.twist, occ)
+            return _apply_occupation_twist_left(out, word.twist, occ)
 
         return mv_hop
 
@@ -1129,19 +1101,19 @@ def _compile_boson_word(word: OperatorWord, space: BosonFock) -> Callable[[Array
         if W.shape != (m_n, m_n):
             raise ValueError(f"Expected boson_quartic_normal matrix ({m_n}, {m_n}), got {W.shape}.")
         diag = 0.5 * (jnp.sum((occ @ W) * occ, axis=-1) - occ @ jnp.diagonal(W))
-        return lambda psi: _boson_apply_twist_left(diag * psi, word.twist, occ)
+        return lambda psi: _apply_occupation_twist_left(diag * psi, word.twist, occ)
 
     if kind == "boson_density_density":
         W = jnp.asarray(word.coeff)
         if W.shape != (m_n, m_n):
             raise ValueError(f"Expected boson_density_density matrix ({m_n}, {m_n}), got {W.shape}.")
         diag = 0.5 * jnp.sum((occ @ W) * occ, axis=-1)
-        return lambda psi: _boson_apply_twist_left(diag * psi, word.twist, occ)
+        return lambda psi: _apply_occupation_twist_left(diag * psi, word.twist, occ)
 
     if kind == "boson_quartic_diag":
         U = jnp.broadcast_to(jnp.asarray(word.coeff), (m_n,))
         diag = 0.5 * jnp.sum(U[None, :] * occ * (occ - 1.0), axis=-1)
-        return lambda psi: _boson_apply_twist_left(diag * psi, word.twist, occ)
+        return lambda psi: _apply_occupation_twist_left(diag * psi, word.twist, occ)
 
     raise ValueError(f"Unsupported bosonic OperatorWord kind {kind!r}.")
 
@@ -1231,6 +1203,47 @@ def _compile_sector_matvec(op: Any, sector: SymmetrySector) -> Callable[[Array],
     return lambda psi: sector.project(inner(sector.embed(psi)))
 
 
+def _resolve_product_word(
+    word: OperatorWord, space: ProductSpace
+) -> tuple[str, Any] | None:
+    """Resolve an `OperatorWord` against `ProductSpace` factors for matvec and dense compilers."""
+    kind = word.kind
+    if kind == "factor":
+        return ("factor", (int(word.aux["factor_index"]), word.aux["word"], word.coeff))
+
+    if isinstance(word.aux, dict) and "factor_index" in word.aux:
+        idx = int(word.aux["factor_index"])
+        sub_space = _as_fock_space(space.factors[idx])
+        inner = OperatorWord(
+            kind=word.kind,
+            sector=sub_space.sector,
+            coeff=word.coeff,
+            sites=word.sites,
+            ops=word.ops,
+            twist=word.twist,
+            charge_change=word.charge_change,
+            aux=word.aux.get("aux", None),
+        )
+        return ("factor", (idx, inner, None))
+
+    if kind == "product":
+        factor_words = word.aux
+        if len(factor_words) != len(space.factors):
+            raise ValueError(
+                f"product_word has {len(factor_words)} factors, expected {len(space.factors)}."
+            )
+        return ("product", (factor_words, word.coeff))
+
+    if kind == "bose_fermi_density":
+        return ("bose_fermi_density", None)
+
+    matches = [i for i, f in enumerate(space.factors) if _space_sector(f) == word.sector]
+    if len(matches) == 1:
+        return ("factor", (matches[0], word, None))
+
+    return None
+
+
 def _compile_word_matvec(
     word: OperatorWord,
     space: FockSpace,
@@ -1250,58 +1263,29 @@ def _compile_word_matvec(
         raise ValueError(f"Twisted constant not supported on {type(space).__name__}.")
 
     if isinstance(space, ProductSpace):
-        if kind == "factor":
-            idx = int(word.aux["factor_index"])
-            inner = word.aux["word"]
-            sub_mv = _compile_to_matvec(inner, _as_fock_space(space.factors[idx]))
-            scale = jnp.asarray(word.coeff)
-            return lambda psi: scale * space.apply_factor_op(idx, sub_mv, psi)
-
-        if isinstance(word.aux, dict) and "factor_index" in word.aux:
-            idx = int(word.aux["factor_index"])
-            sub_space = _as_fock_space(space.factors[idx])
-            inner = OperatorWord(
-                kind=word.kind,
-                sector=sub_space.sector,
-                coeff=word.coeff,
-                sites=word.sites,
-                ops=word.ops,
-                twist=word.twist,
-                charge_change=word.charge_change,
-                aux=word.aux.get("aux", None),
+        resolved = _resolve_product_word(word, space)
+        if resolved is None:
+            raise ValueError(
+                f"Unsupported or ambiguous OperatorWord kind={kind!r}, sector={word.sector!r} "
+                f"for ProductSpace with sectors {space.sector}."
             )
-            sub_mv = _compile_word_matvec(inner, sub_space)
-            return lambda psi: space.apply_factor_op(idx, sub_mv, psi)
-
-        if kind == "product":
-            factor_words = word.aux
-            if len(factor_words) != len(space.factors):
-                raise ValueError(
-                    f"product_word has {len(factor_words)} factors, expected {len(space.factors)}."
-                )
+        tag, payload = resolved
+        if tag == "factor":
+            idx, inner, coeff = payload
+            sub_mv = _compile_to_matvec(inner, _as_fock_space(space.factors[idx]))
+            if coeff is None:
+                return lambda psi: space.apply_factor_op(idx, sub_mv, psi)
+            scale = jnp.asarray(coeff)
+            return lambda psi: scale * space.apply_factor_op(idx, sub_mv, psi)
+        if tag == "product":
+            factor_words, coeff = payload
             sub_mvs = [
                 None if fw is None else _compile_to_matvec(fw, _as_fock_space(f_sp))
                 for f_sp, fw in zip(space.factors, factor_words, strict=True)
             ]
-            scale = jnp.asarray(word.coeff)
+            scale = jnp.asarray(coeff)
             return lambda psi: scale * space.apply_factor_ops(sub_mvs, psi)
-
-        if kind == "bose_fermi_density":
-            return _compile_bose_fermi_coupling(word.coeff, space)
-
-        # Unique sector-matched fallback on ProductSpace (mirrors vqs/composite.py)
-        matches = [
-            i for i, f in enumerate(space.factors) if _space_sector(f) == word.sector
-        ]
-        if len(matches) == 1:
-            idx = matches[0]
-            sub_mv = _compile_word_matvec(word, _as_fock_space(space.factors[idx]))
-            return lambda psi: space.apply_factor_op(idx, sub_mv, psi)
-
-        raise ValueError(
-            f"Unsupported or ambiguous OperatorWord kind={kind!r}, sector={word.sector!r} "
-            f"for ProductSpace with sectors {space.sector}."
-        )
+        return _compile_bose_fermi_coupling(word.coeff, space)
 
     if isinstance(space, SpinFock):
         if kind == "local_product":
@@ -1536,70 +1520,43 @@ def _try_compile_word_dense(word: OperatorWord, space: FockSpace, dtype: Any) ->
         return jnp.diag(diag.astype(dtype))
 
     if isinstance(space, ProductSpace):
-        if kind == "factor":
-            idx = int(word.aux["factor_index"])
-            inner = word.aux["word"]
+        resolved = _resolve_product_word(word, space)
+        if resolved is None:
+            return None
+        tag, payload = resolved
+        if tag == "factor":
+            idx, inner, coeff = payload
             sub_d = _compile_dense(inner, _as_fock_space(space.factors[idx]), dtype)
-            return jnp.asarray(word.coeff, dtype=dtype) * _embed_factor_dense(space, idx, sub_d)
-
-        if isinstance(word.aux, dict) and "factor_index" in word.aux:
-            idx = int(word.aux["factor_index"])
-            sub_space = _as_fock_space(space.factors[idx])
-            inner = OperatorWord(
-                kind=word.kind,
-                sector=sub_space.sector,
-                coeff=word.coeff,
-                sites=word.sites,
-                ops=word.ops,
-                twist=word.twist,
-                charge_change=word.charge_change,
-                aux=word.aux.get("aux", None),
-            )
-            sub_d = _compile_dense(inner, sub_space, dtype)
-            return _embed_factor_dense(space, idx, sub_d)
-
-        if kind == "product":
-            factor_words = word.aux
-            if len(factor_words) != len(space.factors):
-                raise ValueError(
-                    f"product_word has {len(factor_words)} factors, expected {len(space.factors)}."
-                )
+            mat = _embed_factor_dense(space, idx, sub_d)
+            return mat if coeff is None else jnp.asarray(coeff, dtype=dtype) * mat
+        if tag == "product":
+            factor_words, coeff = payload
             mats = [
                 jnp.eye(_space_dim(f_sp), dtype=dtype)
                 if fw is None
                 else _compile_dense(fw, _as_fock_space(f_sp), dtype)
                 for f_sp, fw in zip(space.factors, factor_words, strict=True)
             ]
-            return jnp.asarray(word.coeff, dtype=dtype) * _kron_list(mats)
-
-        if kind == "bose_fermi_density":
-            b_ax, f_ax = _find_bose_fermi_axes(space)
-            b_space = space.factors[b_ax]
-            assert isinstance(b_space, BosonFock)
-            f_space = _as_fock_space(space.factors[f_ax])
-            assert isinstance(f_space, FermionFock)
-            G = jnp.asarray(word.coeff, dtype=dtype)
-            n_occ = _fermion_density_matrix_for_coupling(f_space, int(G.shape[1])).astype(dtype)
-            y_af = G @ n_occ.T  # (N_b, D_f)
-            x_ops, _ = b_space.quadrature_ops(dtype=dtype)
-            out = jnp.zeros((dim, dim), dtype=dtype)
-            for a in range(b_space.n_modes):
-                mats = [
-                    x_ops[a]
-                    if k == b_ax
-                    else (jnp.diag(y_af[a]) if k == f_ax else jnp.eye(_space_dim(f_sp), dtype=dtype))
-                    for k, f_sp in enumerate(space.factors)
-                ]
-                out = out + _kron_list(mats)
-            return out
-
-        matches = [
-            i for i, f in enumerate(space.factors) if _space_sector(f) == word.sector
-        ]
-        if len(matches) == 1:
-            idx = matches[0]
-            sub_d = _compile_dense(word, _as_fock_space(space.factors[idx]), dtype)
-            return _embed_factor_dense(space, idx, sub_d)
+            return jnp.asarray(coeff, dtype=dtype) * _kron_list(mats)
+        b_ax, f_ax = _find_bose_fermi_axes(space)
+        b_space = space.factors[b_ax]
+        assert isinstance(b_space, BosonFock)
+        f_space = _as_fock_space(space.factors[f_ax])
+        assert isinstance(f_space, FermionFock)
+        G = jnp.asarray(word.coeff, dtype=dtype)
+        n_occ = _fermion_density_matrix_for_coupling(f_space, int(G.shape[1])).astype(dtype)
+        y_af = G @ n_occ.T  # (N_b, D_f)
+        x_ops, _ = b_space.quadrature_ops(dtype=dtype)
+        out = jnp.zeros((dim, dim), dtype=dtype)
+        for a in range(b_space.n_modes):
+            mats = [
+                x_ops[a]
+                if k == b_ax
+                else (jnp.diag(y_af[a]) if k == f_ax else jnp.eye(_space_dim(f_sp), dtype=dtype))
+                for k, f_sp in enumerate(space.factors)
+            ]
+            out = out + _kron_list(mats)
+        return out
 
     return None
 
