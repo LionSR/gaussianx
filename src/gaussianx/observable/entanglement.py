@@ -33,6 +33,7 @@ import numpy as np
 from jax import Array
 
 from ..gaussian import bosons
+from ..gaussian.fermion_overlap import slater_gram
 
 
 def spin_variance(phi: Array) -> Array:
@@ -339,30 +340,6 @@ def renyi2_profile_mc(
 # ---------------------------------------------------------------------------
 
 
-def _slater_block_overlaps(
-    orbitals: Array, a_idx: Array, b_idx: Array
-) -> tuple[Array, Array, Array]:
-    r"""Return `(A_ov, B_ov, S_ov)` of shapes `(M, M, K, K)`, `(M, M, K, K)`, `(M, M)` via BLAS-3 GEMMs.
-
-    For batched orthonormal orbital frames `orbitals` of shape `(M, N, K)`:
-    $A_{\beta\alpha} = U_{\beta, A}^\dagger U_{\alpha, A}$,
-    $B_{\beta\alpha} = U_{\beta, B}^\dagger U_{\alpha, B}$, and
-    $S_{\beta\alpha} = \det(A_{\beta\alpha} + B_{\beta\alpha}) = \langle \beta | \alpha \rangle$.
-    """
-    m, _, k = orbitals.shape
-    U_A = orbitals[:, a_idx, :]  # (M, N_A, K)
-    U_B = orbitals[:, b_idx, :]  # (M, N_B, K)
-    nA = U_A.shape[1]
-    nB = U_B.shape[1]
-
-    UA_f = U_A.transpose(1, 0, 2).reshape(nA, m * k)
-    UB_f = U_B.transpose(1, 0, 2).reshape(nB, m * k)
-    A_ov = (UA_f.conj().T @ UA_f).reshape(m, k, m, k).transpose(0, 2, 1, 3)
-    B_ov = (UB_f.conj().T @ UB_f).reshape(m, k, m, k).transpose(0, 2, 1, 3)
-    S_ov = jnp.ones((m, m), dtype=orbitals.dtype) if k == 0 else jnp.linalg.det(A_ov + B_ov)
-    return A_ov, B_ov, S_ov
-
-
 def _slater_swap_det_block(
     A_ov: Array, B_ov: Array, alpha: Array, gamma: Array
 ) -> Array:
@@ -460,17 +437,17 @@ def gaussian_sum_renyi2_purity(
     if len(a_list) == 0 or len(b_list) == 0:
         return jnp.ones((), dtype=rdtype)
 
-    a_idx = jnp.asarray(a_list, dtype=jnp.int32)
-    b_idx = jnp.asarray(b_list, dtype=jnp.int32)
+    mask_a = jnp.zeros((n_total,), dtype=bool).at[jnp.asarray(a_list, dtype=jnp.int32)].set(True)
     m = state.n_branches
 
     if not is_spin:
-        A_ov, B_ov, S_ov = _slater_block_overlaps(br.orbitals, a_idx, b_idx)
+        A_ov, B_ov = _masked_slater_block_overlaps(br.orbitals, mask_a)
+        S_ov = slater_gram(br.orbitals)
         A_dn = B_dn = A_up = B_up = None
     else:
-        A_dn, B_dn, S_dn = _slater_block_overlaps(br.down, a_idx, b_idx)
-        A_up, B_up, S_up = _slater_block_overlaps(br.up, a_idx, b_idx)
-        S_ov = S_dn * S_up
+        A_dn, B_dn = _masked_slater_block_overlaps(br.down, mask_a)
+        A_up, B_up = _masked_slater_block_overlaps(br.up, mask_a)
+        S_ov = slater_gram(br.down) * slater_gram(br.up)
         A_ov = B_ov = None
 
     dtype = jnp.result_type(state.coeffs, S_ov)
@@ -538,15 +515,6 @@ def _masked_slater_block_overlaps(
     return A_ov, B_ov
 
 
-def _slater_total_overlap(orbitals: Array) -> Array:
-    m, n_tot, k = orbitals.shape
-    if k == 0:
-        return jnp.ones((m, m), dtype=orbitals.dtype)
-    U_f = orbitals.transpose(1, 0, 2).reshape(n_tot, m * k)
-    S_mat = (U_f.conj().T @ U_f).reshape(m, k, m, k).transpose(0, 2, 1, 3)
-    return jnp.linalg.det(S_mat)
-
-
 def gaussian_sum_renyi2_profile(
     state,
     cut_sizes: Sequence[int] | Array | None = None,
@@ -584,7 +552,7 @@ def gaussian_sum_renyi2_profile(
             orb = orb[:, jnp.asarray(site_order, dtype=jnp.int32), :]
         n_total = int(orb.shape[-2])
         is_spin = False
-        S_ov = _slater_total_overlap(orb)
+        S_ov = slater_gram(orb)
         orb_dn = orb_up = None
     elif isinstance(br, SpinSlater):
         orb_dn, orb_up = br.down, br.up
@@ -594,7 +562,7 @@ def gaussian_sum_renyi2_profile(
             orb_up = orb_up[:, perm, :]
         n_total = int(orb_dn.shape[-2])
         is_spin = True
-        S_ov = _slater_total_overlap(orb_dn) * _slater_total_overlap(orb_up)
+        S_ov = slater_gram(orb_dn) * slater_gram(orb_up)
         orb = None
     else:
         raise TypeError(

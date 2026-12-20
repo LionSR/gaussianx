@@ -19,7 +19,7 @@ def main():
 
     # 2. Independent real-space BosonGaussian relaxation at the same mu
     init = ng.vqs.BosonGaussian.coherent(jnp.full(L, jnp.sqrt(n_target)))
-    gs = ng.driver.GroundState(H, init, dt=0.02).solve(tol=1e-9, max_steps=3000).checked()
+    gs = ng.minimizers.minimize(H, init, "flow", dt=0.02, tol=1e-9, max_steps=3000).checked()
 
     e_bloch = float(bloch.energy_from_dispersion(lat.dispersion(J=J, mu=mu), U)) / L
     e_real = float(gs.value.expect(H)) / L
