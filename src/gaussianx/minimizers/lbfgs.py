@@ -22,6 +22,18 @@ from ._base import AbstractMinimizer, ManifoldProblem, _tree_all_finite
 _ZOOM_STEPS = 53
 
 
+def float_floor_tol(energy: float, *, factor: float = 2.0, dtype=jnp.float64) -> float:
+    r"""Stationarity tolerance just above the floating-point floor of an objective of size `energy`.
+
+    A step at gradient residual $r$ lowers the objective by about $r^2$, which is resolved only if
+    it exceeds $\varepsilon |E|$. No line search therefore reaches a residual much below
+    $\sqrt{\varepsilon |E|}$ reliably, and whether a smaller fixed tolerance is met depends on
+    the rounding of the machine. Returns $\mathrm{factor} \cdot \sqrt{\varepsilon |E|}$, with
+    $\varepsilon$ the machine epsilon of `dtype`; for $|E| = 100$ in float64 that is $3\times 10^{-7}$.
+    """
+    return factor * float(jnp.sqrt(jnp.finfo(dtype).eps * abs(energy)))
+
+
 @jax.jit(static_argnums=0, static_argnames=("memory",))
 def lbfgs(fun, x0, *args, gtol: float, max_steps: int, memory: int = 10) -> SolveResult:
     r"""Minimize `fun(x, *args)` on a real PyTree by Optax L-BFGS.
