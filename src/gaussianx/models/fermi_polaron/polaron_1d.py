@@ -340,6 +340,91 @@ def solve_1d_polaron(
     )
 
 
+def find_zero_velocity_momentum(
+    H_base: FermiPolaron1D,
+    X_seed: Array,
+    *,
+    lo_over_kF: float = 0.98,
+    hi_over_kF: float = 1.12,
+    pre_sweep: bool = False,
+    q_tol: float | None = None,
+    n_bisect: int = 7,
+    tol: float = 1e-9,
+    max_iter: int = 350,
+    check_converged: bool = False,
+) -> tuple[float, Polaron1DSolution]:
+    r"""Locate the finite-$N$ zero-group-velocity momentum $Q^*$ where $P_f(Q^*) = Q^*$.
+
+    Bisects on the sign of $P_f(Q) - Q$ across `[lo_over_kF * k_F, hi_over_kF * k_F]`,
+    warm-starting each ground-state solve from the previous orbital frame.
+
+    Parameters
+    ----------
+    H_base : FermiPolaron1D
+        Base 1D LLP polaron model (its `Q` is varied via `H_base.with_Q(...)`).
+    X_seed : Array
+        Initial orthonormal orbital frame used to warm-start the search.
+    lo_over_kF, hi_over_kF : float, optional
+        Lower and upper bisection bracket endpoints in units of $k_F$.
+    pre_sweep : bool, optional
+        When `True`, adiabatically continues `X_seed` through $Q / k_F = (0.35, 0.70, 1.02)$
+        before entering bisection.
+    q_tol : float or None, optional
+        If `None` (default), performs `n_bisect` fixed bisection steps and returns the midpoint
+        together with the last evaluated solution. If given, bisects until
+        `hi - lo <= q_tol * k_F` and evaluates the final solution at `0.5 * (lo + hi)`.
+    n_bisect : int, optional
+        Number of fixed bisection iterations used when `q_tol is None`.
+    tol, max_iter : float, int, optional
+        Convergence tolerance and iteration limit passed to `solve_1d_polaron`.
+    check_converged : bool, optional
+        When `True`, raises `RuntimeError` if any intermediate solve fails to reach
+        `sol.residual <= tol` strictly before `max_iter`.
+    """
+    kF = H_base.k_F
+    X_cur = X_seed
+
+    def _solve(q_val: float, X_init: Array) -> Polaron1DSolution:
+        sol = solve_1d_polaron(H_base.with_Q(q_val), X_init=X_init, tol=tol, max_iter=max_iter)
+        if check_converged and not (sol.residual <= tol and sol.iters < max_iter):
+            raise RuntimeError(
+                f"Unconverged polaron at Q = {q_val / kF:.6f} k_F: "
+                f"residual {sol.residual:.1e} after {sol.iters} iterations."
+            )
+        return sol
+
+    if pre_sweep:
+        for qf in (0.35, 0.70, 1.02):
+            X_cur = _solve(qf * kF, X_cur).X
+
+    lo, hi = float(lo_over_kF) * kF, float(hi_over_kF) * kF
+    if q_tol is None:
+        sol_mid: Polaron1DSolution | None = None
+        for _ in range(int(n_bisect)):
+            mid = 0.5 * (lo + hi)
+            sol_mid = _solve(mid, X_cur)
+            X_cur = sol_mid.X
+            if sol_mid.P_f < mid:
+                lo = mid
+            else:
+                hi = mid
+        q_star = 0.5 * (lo + hi)
+        if sol_mid is None:
+            sol_mid = _solve(q_star, X_cur)
+        return q_star, sol_mid
+
+    while hi - lo > float(q_tol) * kF:
+        mid = 0.5 * (lo + hi)
+        sol_mid = _solve(mid, X_cur)
+        X_cur = sol_mid.X
+        if sol_mid.P_f < mid:
+            lo = mid
+        else:
+            hi = mid
+    q_star = 0.5 * (lo + hi)
+    return q_star, _solve(q_star, X_cur)
+
+
 def rpa_collective_modes_1d(
     H: FermiPolaron1D,
     Gamma_or_X,

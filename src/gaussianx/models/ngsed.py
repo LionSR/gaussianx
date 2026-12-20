@@ -51,6 +51,7 @@ from ..geometry.krylov import krylov_expm_multiply
 from ..geometry.tangent import symmetric_function
 from ..lattice import PeriodicLattice
 from ..minimizers import lbfgs as _lbfgs
+from ..observable import mean_field as _mean_field
 from ..operator.terms import (
     OperatorWord,
     bose_fermi_density_word,
@@ -1368,6 +1369,91 @@ def _squeezing_expm_eigvals(e: Array) -> tuple[Array, Array]:
     return jnp.exp(-e_c), jnp.exp(e_c)
 
 
+def _unpack_realspace_gamma(sq_param: Array, n_b: int, squeezing: str) -> tuple[Array, Array]:
+    if squeezing == "none":
+        eye = jnp.eye(n_b, dtype=jnp.float64)
+        return eye, eye
+    if squeezing == "diagonal":
+        s = jnp.exp(jnp.clip(sq_param, -6.0, 6.0))
+        return jnp.diag(1.0 / s), jnp.diag(s)
+    _, (G_xx, G_pp) = symmetric_function(_squeezing_expm_eigvals, sq_param)
+    return 0.5 * (G_xx + G_xx.T), 0.5 * (G_pp + G_pp.T)
+
+
+def _build_realspace_frame(
+    W_x: Array,
+    sq_param: Array,
+    n_vec: Array,
+    t_mat: Array,
+    K_x: Array,
+    K_p: Array,
+    B_x: Array,
+    U_arr: Array,
+    W_lf: Array,
+    *,
+    squeezing: str,
+):
+    n_b, n_sites = B_x.shape
+    G_xx, G_pp = _unpack_realspace_gamma(sq_param, n_b, squeezing)
+    p_zero = jnp.zeros((n_b,), dtype=jnp.float64)
+    z_zeros_bb = jnp.zeros((n_b, n_b), dtype=jnp.float64)
+    W_p_zero = jnp.zeros((n_b, n_sites), dtype=jnp.float64)
+    Delta_R = jnp.concatenate([2.0 * (W_x @ n_vec - W_lf @ n_vec), p_zero], axis=0)
+    Gamma_b = jnp.block([[G_xx, z_zeros_bb], [z_zeros_bb, G_pp]])
+    weyl = WeylLangFirsov(W_x, W_p_zero)
+    H_eff = EffectiveHubbardHamiltonian.from_weyl(
+        weyl, Delta_R, Gamma_b, t_mat, K_x, K_p, B_x, U=U_arr, subtract_zpe=True
+    )
+    # W_p == 0 so symplectic area peierls_omega is identically zero
+    H_eff = EffectiveHubbardHamiltonian(
+        t_mat=H_eff.t_mat,
+        U=H_eff.U,
+        h_n=H_eff.h_n,
+        V_nn=H_eff.V_nn,
+        const_shift=H_eff.const_shift,
+        peierls_omega=None,
+    )
+    return weyl, BosonGaussian(Delta_R, Gamma_b), H_eff
+
+
+@partial(jax.jit, static_argnames=("squeezing", "lbfgs_gtol", "lbfgs_steps"))
+def _opt_realspace_phonons_jit(
+    W_init: Array,
+    sq_init: Array,
+    mom: MatterMoments,
+    t_mat: Array,
+    K_x: Array,
+    K_p: Array,
+    B_x: Array,
+    U_arr: Array,
+    W_lf: Array,
+    lf_row_mean: Array,
+    *,
+    squeezing: str,
+    lbfgs_gtol: float,
+    lbfgs_steps: int,
+):
+    sol = _lbfgs(
+        lambda params: _build_realspace_frame(
+            params[0],
+            params[1],
+            mom.density,
+            t_mat,
+            K_x,
+            K_p,
+            B_x,
+            U_arr,
+            W_lf,
+            squeezing=squeezing,
+        )[2].expect_from_moments(mom),
+        (W_init, sq_init),
+        gtol=lbfgs_gtol,
+        max_steps=lbfgs_steps,
+    )
+    W_opt, sq_opt = sol.value
+    return W_opt - jnp.mean(W_opt, axis=1, keepdims=True) + lf_row_mean, sq_opt, sol.objective
+
+
 def solve_ngsmps_realspace_ground(
     t_bare: Array,
     U: float | Array,
@@ -1404,45 +1490,7 @@ def solve_ngsmps_realspace_ground(
     B_x, K_x, K_p = _normalize_realspace_couplings(N, g_eph, omega_0)
     N_b = int(B_x.shape[0])
     W_lf = jnp.linalg.solve(K_x, B_x)
-    W_p_zero = jnp.zeros((N_b, N), dtype=jnp.float64)
-    p_zero = jnp.zeros((N_b,), dtype=jnp.float64)
     lf_row_mean = jnp.mean(W_lf, axis=1, keepdims=True)
-    z_zeros_bb = jnp.zeros((N_b, N_b), dtype=jnp.float64)
-
-    def _unpack_gamma(sq_param: Array) -> tuple[Array, Array]:
-        if squeezing == "none":
-            eye = jnp.eye(N_b, dtype=jnp.float64)
-            return eye, eye
-        if squeezing == "diagonal":
-            s = jnp.exp(jnp.clip(sq_param, -6.0, 6.0))
-            return jnp.diag(1.0 / s), jnp.diag(s)
-        _, (G_xx, G_pp) = symmetric_function(_squeezing_expm_eigvals, sq_param)
-        return 0.5 * (G_xx + G_xx.T), 0.5 * (G_pp + G_pp.T)
-
-    def _build_frame(W_x: Array, sq_param: Array, n_vec: Array):
-        G_xx, G_pp = _unpack_gamma(sq_param)
-        Delta_R = jnp.concatenate([2.0 * (W_x @ n_vec - W_lf @ n_vec), p_zero], axis=0)
-        Gamma_b = jnp.block([[G_xx, z_zeros_bb], [z_zeros_bb, G_pp]])
-        weyl = WeylLangFirsov(W_x, W_p_zero)
-        H_eff = EffectiveHubbardHamiltonian.from_weyl(
-            weyl, Delta_R, Gamma_b, t_mat, K_x, K_p, B_x, U=U_arr, subtract_zpe=True
-        )
-        # W_p == 0 so symplectic area peierls_omega is identically zero
-        H_eff = EffectiveHubbardHamiltonian(
-            t_mat=H_eff.t_mat, U=H_eff.U, h_n=H_eff.h_n, V_nn=H_eff.V_nn, const_shift=H_eff.const_shift, peierls_omega=None
-        )
-        return weyl, BosonGaussian(Delta_R, Gamma_b), H_eff
-
-    @jax.jit
-    def _opt_phonons(W_init, sq_init, mom: MatterMoments):
-        sol = _lbfgs(
-            lambda params: _build_frame(params[0], params[1], mom.density)[2].expect_from_moments(mom),
-            (W_init, sq_init),
-            gtol=lbfgs_gtol,
-            max_steps=lbfgs_steps,
-        )
-        W_opt, sq_opt = sol.value
-        return W_opt - jnp.mean(W_opt, axis=1, keepdims=True) + lf_row_mean, sq_opt, sol.objective
 
     sq_shape = (1,) if squeezing == "none" else ((N_b,) if squeezing == "diagonal" else (N_b, N_b))
 
@@ -1457,17 +1505,34 @@ def solve_ngsmps_realspace_ground(
 
         def step(x, state):
             m_st, density, _ = state
-            _, _, H_eff = _build_frame(*x, density)
+            _, _, H_eff = _build_realspace_frame(
+                *x, density, t_mat, K_x, K_p, B_x, U_arr, W_lf, squeezing=squeezing
+            )
             m_st, mom = backend.solve_ground(H_eff, tol=tol, init_state=m_st)
             if not no_coupling:
-                x = _opt_phonons(*x, mom)[:2]
+                x = _opt_realspace_phonons_jit(
+                    *x,
+                    mom,
+                    t_mat,
+                    K_x,
+                    K_p,
+                    B_x,
+                    U_arr,
+                    W_lf,
+                    lf_row_mean,
+                    squeezing=squeezing,
+                    lbfgs_gtol=float(lbfgs_gtol),
+                    lbfgs_steps=int(lbfgs_steps),
+                )[:2]
             return x, (m_st, mom.density, mom), float(mom.energy)
 
         result = solvers.alternate(
             step, x0, (m_start, n0, None), tol=tol, x_tol=max(1e-7, 10.0 * tol), max_steps=max_iter
         )
         x, (m_st, density, mom) = result.value
-        weyl, bos, H_f = _build_frame(*x, density)
+        weyl, bos, H_f = _build_realspace_frame(
+            *x, density, t_mat, K_x, K_p, B_x, U_arr, W_lf, squeezing=squeezing
+        )
         energy = float(H_f.expect_from_moments(mom))
         return replace(result, value=RealSpaceNGSState(m_st, weyl, bos, mom, energy), objective=energy)
 
@@ -1485,11 +1550,72 @@ def solve_ngsmps_realspace_ground(
     })
 
 
+def adiabatic_mft_solve(
+    lam: float,
+    eps_k: np.ndarray,
+    beta: float = 100.0,
+) -> tuple[float, float, float]:
+    r"""Solve the exact adiabatic ($\omega_0 \to 0$) CDW mean-field equations (`1910.01792`, App. B).
+
+    Solves Eq. (B7) via `gaussianx.observable.mean_field.thermal_gap` and returns
+    `(delta, N_pi, e_site)` corresponding to the staggered CDW gap $\Delta$,
+    the $(\pi, \pi)$ charge structure factor $N(\pi, \pi)$ (Eq. B8), and the
+    energy per site $E / N$ (Eq. B4).
+    """
+    eps = np.asarray(eps_k, dtype=np.float64)
+    n_sites = len(eps)
+    delta = float(_mean_field.thermal_gap(eps, 2.0 * float(lam), float(beta))) if lam > 1e-8 else 0.0
+
+    E = np.hypot(eps, delta)
+    rho_Q = -float(np.mean((delta / np.maximum(E, 1e-14)) * np.tanh(0.5 * beta * E)))
+    x = np.clip(0.5 * beta * E, 0.0, 300.0)
+    sech2 = 1.0 / (np.cosh(x) ** 2)
+    ratio = (delta**2 * 0.5 * sech2 + (eps**2) * (1.0 - 0.5 * sech2)) / np.maximum(E**2, 1e-24)
+    ratio = np.where(E < 1e-12, 0.5, ratio)
+    N_pi = n_sites * (rho_Q**2) + float(np.mean(ratio))
+    e_elec = -float(np.mean(E * np.tanh(0.5 * beta * E)))
+    e_ph_stag = (delta**2) / (4.0 * lam) if lam > 1e-12 else 0.0
+    e_site = e_elec - float(lam) + e_ph_stag
+    return delta, N_pi, e_site
+
+
+def realspace_dwave_correlator(
+    lattice: PeriodicLattice,
+    state: HubbardHolsteinNGSState,
+    *,
+    backend: MatterBackend,
+) -> Array:
+    r"""Exact real-space phonon-dressed $d$-wave pair correlator $\langle \Delta_r^{(d)\dagger} \Delta_0^{(d)}\rangle$ (`2101.03495`, Eq. A26)."""
+    W_d = jnp.asarray(bond_form_factor(lattice))
+    _, P_bond_dr = dressed_pair_correlations(lattice, state, backend=backend)
+    P_d_ij = 0.5 * (W_d @ P_bond_dr @ W_d.T)
+    return jnp.real(P_d_ij[:, 0])
+
+
+def charge_correlation_length(lattice: PeriodicLattice, N_q: Array) -> Array:
+    r"""CDW correlation length $\xi_{\mathrm{CDW}}$ from $N(\pi, \pi)$ and its nearest momentum neighbors."""
+    qpi = lattice.q_idx_pi
+    qpi_vec = lattice.q_grid[qpi]
+    dq_list = []
+    for idx in range(lattice.n_sites):
+        if idx == qpi:
+            continue
+        diff = (lattice.q_grid[idx] - qpi_vec + np.pi) % (2.0 * np.pi) - np.pi
+        dq_list.append((float(np.linalg.norm(diff)), idx))
+    min_dq = min(d for d, _ in dq_list)
+    nb_idx = jnp.asarray([idx for d, idx in dq_list if abs(d - min_dq) < 1e-8], dtype=jnp.int32)
+    n_pi = N_q[qpi]
+    n_nb = jnp.mean(N_q[nb_idx])
+    return jnp.sqrt(jnp.maximum(n_pi / jnp.maximum(n_nb, 1e-14) - 1.0, 0.0)) / min_dq
+
+
 __all__ = [
     "HubbardHolsteinNGSState",
     "PeriodicLattice",
     "RealSpaceNGSState",
+    "adiabatic_mft_solve",
     "bond_form_factor",
+    "charge_correlation_length",
     "dressed_pair_correlations",
     "effective_hamiltonian_params",
     "effective_interaction",
@@ -1500,6 +1626,7 @@ __all__ = [
     "ngsed_observables",
     "ngsmps_realspace_seeds",
     "peierls_test_field",
+    "realspace_dwave_correlator",
     "solve_ngsed_ground",
     "solve_ngsmps_realspace_ground",
 ]

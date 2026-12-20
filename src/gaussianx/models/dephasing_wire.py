@@ -141,6 +141,12 @@ class DephasingWireParams:
         return cls(h=h_j, gamma=g_deph, gamma_plus=gp, gamma_minus=gm)
 
 
+def _periodic_chain_momenta(n: int) -> np.ndarray:
+    r"""Return quantized ring momenta $k_m = 2\pi m / N \in (-\pi, \pi]$ in FFT index order."""
+    idx = np.arange(n, dtype=np.float64)
+    return 2.0 * np.pi * ((idx + n // 2) % n - n // 2) / n
+
+
 def fermi_sea_initial_C(
     n_sites: int,
     *,
@@ -158,8 +164,7 @@ def fermi_sea_initial_C(
     n = int(n_sites)
     if periodic:
         # Quantized momenta k_m in (-pi, pi]
-        idx = np.arange(n, dtype=np.float64)
-        ks = 2.0 * np.pi * ((idx + n // 2) % n - n // 2) / n
+        ks = _periodic_chain_momenta(n)
         # Choose symmetric occupied shell matching exact discrete dispersion
         n_occ = int(round(n * k_F / math.pi))
         order = np.argsort(-np.cos(ks), kind="stable")
@@ -391,8 +396,7 @@ def evolve_local_dephasing_momentum_strang(
         is the momentum distribution $n_k(t) = \mathrm{Re}\,\Gamma_{kk}(t)$.
     """
     n = int(n_sites)
-    idx = np.arange(n, dtype=np.float64)
-    ks = 2.0 * np.pi * ((idx + n // 2) % n - n // 2) / n
+    ks = _periodic_chain_momenta(n)
     order = np.argsort(ks)
     ks_s = ks[order]
     xi_k = -2.0 * float(J) * np.cos(ks_s)
@@ -973,7 +977,7 @@ def evolve_local_dephasing_sse(
     chunk = max(1, min(int(chunk_size), n_t))
     n_chunks = -(-n_t // chunk)
 
-    ks = 2.0 * np.pi * ((np.arange(n) + n // 2) % n - n // 2) / n
+    ks = _periodic_chain_momenta(n)
     xi_k = -2.0 * float(J) * np.cos(ks)
     n_occ = int(round(n * k_F / math.pi))
     U0_np = np.zeros((n, n_occ), dtype=np.complex128)
@@ -1030,10 +1034,66 @@ def evolve_local_dephasing_sse(
     )
 
 
+def momentum_distribution(C: Array) -> tuple[np.ndarray, np.ndarray]:
+    r"""Return sorted momentum grid and occupations `(ks_sorted, nk_sorted)` for a periodic chain.
+
+    Evaluates $n_k = \frac{1}{N} \sum_{x, y} e^{i k (x - y)} C_{xy}$ from the real-space
+    two-point correlation matrix $C_{xy} = \langle c_x^\dagger c_y \rangle$.
+    """
+    C_np = np.asarray(C)
+    n = int(C_np.shape[0])
+    ks = _periodic_chain_momenta(n)
+    order = np.argsort(ks)
+    ks_s = ks[order]
+    F_mat = np.exp(-1j * np.outer(np.arange(n, dtype=np.float64), ks_s)) / math.sqrt(n)
+    nk = np.real(np.sum(F_mat.conj() * (C_np @ F_mat), axis=0))
+    return ks_s, nk
+
+
+def equilibrium_number_variance(
+    T_vals: Array,
+    *,
+    n_sites: int = 200,
+    k_F: float = math.pi / 4.0,
+    l_win: int = 5,
+) -> np.ndarray:
+    r"""Exact equilibrium thermal number-difference variance $\langle(\hat{N}_L - \hat{N}_R)^2\rangle_T$.
+
+    Evaluated on the symmetric window $[-l_{\mathrm{win}}, l_{\mathrm{win}}]$ (excluding
+    the origin $x = 0$) of a periodic tight-binding ring of `n_sites` sites with
+    $\xi_k = -2\cos k + 2\cos k_F$.
+    """
+    T_arr = np.asarray(T_vals, dtype=np.float64)
+    scalar = T_arr.ndim == 0
+    T_flat = np.atleast_1d(T_arr)
+    n = int(n_sites)
+    ks = _periodic_chain_momenta(n)
+    mu = -2.0 * math.cos(float(k_F))
+    xi = -2.0 * np.cos(ks) - mu
+    x_win = np.arange(-int(l_win), int(l_win) + 1, dtype=np.float64)
+    s_mask = np.where(x_win < 0, 1.0, np.where(x_win > 0, -1.0, 0.0))
+    s_outer = np.outer(s_mask, s_mask)
+    s_sq = s_mask**2
+    F_win = np.exp(-1j * np.outer(x_win, ks)) / math.sqrt(n)
+    out = np.empty_like(T_flat, dtype=np.float64)
+    for idx, T in enumerate(T_flat):
+        if T <= 1.0e-12:
+            fk = (xi < 0.0).astype(np.float64)
+        else:
+            z = np.clip(xi / T, -500.0, 500.0)
+            fk = 1.0 / (1.0 + np.exp(z))
+        C_w = (F_win * fk[None, :]) @ F_win.conj().T
+        n_w = np.real(np.diag(C_w))
+        Pi_w = np.outer(n_w, n_w) - np.abs(C_w) ** 2
+        out[idx] = float(np.sum(s_outer * Pi_w) + np.sum(s_sq * n_w))
+    return out.reshape(()) if scalar else out.reshape(T_arr.shape)
+
+
 __all__ = [
     "DephasingSSEResult",
     "DephasingWireParams",
     "bond_current",
+    "equilibrium_number_variance",
     "evolve_four_point_cumulant",
     "evolve_local_dephasing_chain_four_point",
     "evolve_local_dephasing_chain_two_point",
@@ -1048,6 +1108,7 @@ __all__ = [
     "local_dephasing_ness_density_origin",
     "local_dephasing_ness_density_profile",
     "local_dephasing_retarded_greens",
+    "momentum_distribution",
     "solve_four_point_cumulant_ness",
     "solve_two_point_ness",
     "two_point_linear_action",

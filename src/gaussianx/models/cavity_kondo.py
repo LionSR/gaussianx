@@ -42,7 +42,6 @@ import numpy as np
 
 from .. import minimizers
 from ..gaussian import fermion_twist
-from ..gaussian.pfaffian import det_and_adjugate
 from ..geometry.manifolds import GrassmannManifold
 from ..observable import spectra
 from ..results import SolveResult
@@ -450,12 +449,11 @@ class CavityKondoHamiltonian:
         r"""Fast pure-real $O(M^3)$ variational energy directly on orthonormal Slater orbitals `U` of shape `(2M, N_e)`.
 
         Mathematically identical to `energy(FermionGaussian.from_density(U @ U.T))`
-        for all real particle-number-conserving Slater determinants, using the
-        division-free `det_and_adjugate` on $K_{\uparrow\uparrow} = 2\rho_{\uparrow\uparrow} - I_M$.
+        for all real particle-number-conserving Slater determinants, delegating to
+        `fermion_twist.slater_spin_parity_2pt`.
         """
         M = self.n_momenta
         s = self.sigma_x_imp
-        sign_M = -1.0 if (M % 2 == 1) else 1.0
         rho = U @ U.T
         rho_dn = rho[:M, :M]
         rho_up = rho[M:, M:]
@@ -478,21 +476,9 @@ class CavityKondoHamiltonian:
         S_ud = V3.T @ rho_ud @ V3
         E_Sx = 0.5 * s * self.J_mat * jnp.sum(C3 * S_ud)
 
-        K_uu = 2.0 * rho_up - jnp.eye(M, dtype=U.dtype)
-        det_K, adj_K = det_and_adjugate(K_uu)
-        p_val = sign_M * det_K
-        s_adj = sign_M * adj_K
-
-        R_ud = rho_ud @ V3
-        R_uu = rho_up @ V3
-        R_uc = V3 - R_uu
-        A_ud = s_adj @ R_ud
-        A_uu = s_adj @ R_uu
-
-        G_dd = p_val * (V3.T @ rho_dn @ V3) - 2.0 * (R_ud.T @ A_ud)
-        G_uu = p_val * (V3.T @ rho_up @ V3) + 2.0 * (R_uc.T @ A_uu)
-        G_ud = p_val * S_ud + 2.0 * (R_uc.T @ A_ud)
-        G_du = p_val * S_ud.T - 2.0 * (R_ud.T @ A_uu)
+        p_val, G_dd, G_uu, G_ud, G_du = fermion_twist.slater_spin_parity_2pt(
+            rho_dn, rho_up, rho_ud, basis=V3
+        )
 
         E_PSy = 0.25 * self.J_mat * jnp.sum(C3 * (-G_ud + G_du))
         E_PSz = 0.25 * s * self.J_mat * jnp.sum(C3 * (G_uu - G_dd))
@@ -506,11 +492,14 @@ class CavityKondoHamiltonian:
     def impurity_mz_orbitals(self, U: Array) -> Array:
         r"""Fast impurity magnetization $\langle \hat{\sigma}^z_{\mathrm{imp}} \rangle$ from real Slater orbitals `U`."""
         M = self.n_momenta
-        sign_M = -1.0 if (M % 2 == 1) else 1.0
         U_up = U[M:, :]
-        K_uu = 2.0 * (U_up @ U_up.T) - jnp.eye(M, dtype=U.dtype)
-        det_K, _ = det_and_adjugate(K_uu)
-        return self.sigma_x_imp * sign_M * det_K
+        rho_up = U_up @ U_up.T
+        z_mat = jnp.zeros((M, M), dtype=U.dtype)
+        empty_basis = jnp.zeros((M, 0), dtype=U.dtype)
+        p_val, _, _, _, _ = fermion_twist.slater_spin_parity_2pt(
+            z_mat, rho_up, z_mat, basis=empty_basis
+        )
+        return self.sigma_x_imp * p_val
 
     def impurity_sz(self, state: FermionGaussian) -> Array:
         r"""Impurity spin $\langle \hat{S}^z_{\mathrm{imp}} \rangle = \frac{1}{2}\langle \hat{\sigma}^z_{\mathrm{imp}} \rangle \in [-\frac{1}{2}, \frac{1}{2}]$."""
@@ -540,23 +529,14 @@ class CavityKondoHamiltonian:
         r"""Fast pure-real $M \times M$ momentum-space correlation $\chi_{kk'}$ from real Slater orbitals `U`."""
         M = self.n_momenta
         s = self.sigma_x_imp
-        sign_M = -1.0 if (M % 2 == 1) else 1.0
-        eye_M = jnp.eye(M, dtype=U.dtype)
         rho = U @ U.T
         rho_dn = rho[:M, :M]
         rho_up = rho[M:, M:]
         rho_ud = rho[M:, :M]
         rho_du = rho[:M, M:]
-        det_K, adj_K = det_and_adjugate(2.0 * rho_up - eye_M)
-        p_val = sign_M * det_K
-        s_adj = sign_M * adj_K
-        A_ud = s_adj @ rho_ud
-        A_uu = s_adj @ rho_up
-        R_uc = eye_M - rho_up
-        G_dd = p_val * rho_dn - 2.0 * (rho_ud.T @ A_ud)
-        G_uu = p_val * rho_up + 2.0 * (R_uc.T @ A_uu)
-        G_ud = p_val * rho_ud + 2.0 * (R_uc.T @ A_ud)
-        G_du = p_val * rho_du - 2.0 * (rho_ud.T @ A_uu)
+        _, G_dd, G_uu, G_ud, G_du = fermion_twist.slater_spin_parity_2pt(
+            rho_dn, rho_up, rho_ud
+        )
         return 0.25 * (s * (rho_ud + rho_du) + (-G_ud + G_du) + s * (G_uu - G_dd))
 
 

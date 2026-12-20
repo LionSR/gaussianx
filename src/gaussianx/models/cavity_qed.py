@@ -43,122 +43,13 @@ from jax import Array
 
 from .. import fock, quadrature
 from ..operator.terms import OperatorSum, product_word
+from ..transformations.asymptotic_decoupling import (
+    ADFrameParams,
+    MultimodeADParams,
+    ad_frame_params,
+    multimode_ad_params,
+)
 from ..vqs.gaussian import BosonGaussian
-
-
-class ADFrameParams(NamedTuple):
-    r"""Single-mode AD-frame parameters.
-
-    Attributes
-    ----------
-    omega_dressed : Array
-        Dressed photon frequency $\Omega$.
-    x_scale : Array
-        Oscillator length ($x_\Omega$ for linear, $x_{\omega_c}$ for
-        circular polarization).
-    xi_g : Array
-        Displacement length $\xi_g$.
-    m_eff : Array
-        Effective mass $m_{\mathrm{eff}}$.
-    """
-
-    omega_dressed: Array
-    x_scale: Array
-    xi_g: Array
-    m_eff: Array
-
-
-def ad_frame_params(
-    g: Array | float,
-    *,
-    omega_c: float = 1.0,
-    mass: float = 1.0,
-    hbar: float = 1.0,
-    n_particles: int = 1,
-    polarization: Literal["linear", "circular"] = "linear",
-) -> ADFrameParams:
-    r"""Frame parameters $(\Omega, x_{\mathrm{scale}}, \xi_g, m_{\mathrm{eff}})$ of one cavity mode.
-
-    For `polarization="linear"` (Eqs. 2, 3 and S11 of `arXiv:2010.03583`)
-
-    $$
-    \Omega = \sqrt{\omega_c^2 + 2 N g^2}, \qquad
-    x_\Omega = \sqrt{\frac{\hbar}{m\Omega}}, \qquad
-    \xi_g = \frac{g x_\Omega}{\Omega}, \qquad
-    m_{\mathrm{eff}} = m\left(1 + \frac{2 N g^2}{\omega_c^2}\right).
-    $$
-
-    For `polarization="circular"` (Eqs. S3, S5 and S29)
-
-    $$
-    \Omega = \omega_c\left(1 + \frac{N g^2}{\omega_c^2}\right), \qquad
-    x_{\omega_c} = \sqrt{\frac{\hbar}{m\omega_c}}, \qquad
-    \xi_g = \frac{g x_{\omega_c}}{\Omega}, \qquad
-    m_{\mathrm{eff}} = m\left(1 + \frac{N g^2}{\omega_c^2}\right).
-    $$
-    """
-    g = jnp.asarray(g, dtype=float)
-    ratio = n_particles * (g / omega_c) ** 2
-    if polarization == "linear":
-        omega = omega_c * jnp.sqrt(1.0 + 2.0 * ratio)
-        m_eff = mass * (1.0 + 2.0 * ratio)
-        x_scale = jnp.sqrt(hbar / (mass * omega))
-    elif polarization == "circular":
-        omega = omega_c * (1.0 + ratio)
-        m_eff = mass * (1.0 + ratio)
-        x_scale = jnp.full_like(g, math.sqrt(hbar / (mass * omega_c)))
-    else:
-        raise ValueError(f"Unknown polarization {polarization!r}; expected 'linear' or 'circular'.")
-    return ADFrameParams(omega, x_scale, g * x_scale / omega, m_eff)
-
-
-class MultimodeADParams(NamedTuple):
-    r"""Normal modes and inverse mass tensor of the multimode AD frame (Eqs. S36--S42)."""
-
-    omega_dressed: Array
-    orth: Array
-    zeta: Array
-    xi: Array
-    inv_mass_tensor: Array
-
-
-def multimode_ad_params(
-    omega: Array,
-    g: Array,
-    polarizations: Array,
-    *,
-    mass: float = 1.0,
-    hbar: float = 1.0,
-) -> MultimodeADParams:
-    r"""Diagonalize the photon quadratic form of Eq. (S36) and build $\boldsymbol{\zeta}_\alpha$ and $\boldsymbol{\xi}_\alpha$.
-
-    The kinetic term of Eq. (S42) is
-    $\tfrac{1}{2}\mathbf{p}^{T} M^{-1} \mathbf{p}$ with
-    $M^{-1} = \mathbb{1}/m - 2\sum_\alpha \boldsymbol{\zeta}_\alpha
-    \boldsymbol{\zeta}_\alpha^{T}/(\hbar\Omega_\alpha)$.
-
-    Parameters
-    ----------
-    omega : Array
-        Bare mode frequencies $\omega_\mu$ of shape `(M,)`.
-    g : Array
-        Mode couplings $g_\mu$ of shape `(M,)`.
-    polarizations : Array
-        Unit polarization vectors $\boldsymbol{\epsilon}_\mu$ of shape `(M, D)`.
-    mass : float
-        Bare particle mass $m$.
-    hbar : float
-        Reduced Planck constant $\hbar$.
-    """
-    w = jnp.asarray(omega, dtype=float)
-    weighted = jnp.asarray(g, dtype=float)[:, None] * jnp.asarray(polarizations, dtype=float)
-    evals, orth = jnp.linalg.eigh(jnp.diag(w * w) + 2.0 * weighted @ weighted.T)
-    omega_d = jnp.sqrt(evals)
-    zeta = jnp.sqrt(hbar / (mass * omega_d))[:, None] * (orth.T @ weighted)
-    inv_mass = jnp.eye(weighted.shape[-1]) / mass - (2.0 / hbar) * jnp.einsum(
-        "ai,aj,a->ij", zeta, zeta, 1.0 / omega_d
-    )
-    return MultimodeADParams(omega_d, orth, zeta, zeta / omega_d[:, None], inv_mass)
 
 
 def _ladder(n_c: int) -> Array:

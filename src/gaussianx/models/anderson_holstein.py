@@ -58,6 +58,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 import math
 from typing import Any, NamedTuple
 
@@ -82,10 +83,13 @@ from ..operator.terms import (
     fermion_quadratic_word,
 )
 from ..transformations.parity import AndersonParity
-from ..vqs import BosonGaussian, FermionGaussian
-from ..vqs._base import _EnergyState, fermion_field
+from ..vqs import BosonGaussian, EnergyState, FermionGaussian, fermion_field
 from .kondo_parity import SpinCorrelations, anderson_seed
-from .kondo_parity.anderson import _mean_field_spectral_terms, _spin_correlations
+from .kondo_parity.anderson import (
+    _contact_parity_contractions,
+    _mean_field_spectral_terms,
+    _spin_correlations,
+)
 from .kondo_parity.seeds import _paired_sea_spinor_density, _tilted_anderson_slater
 
 
@@ -168,7 +172,7 @@ class FockEDResult(NamedTuple):
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class AndersonHolsteinState(_EnergyState):
+class AndersonHolsteinState(EnergyState):
     r"""Parity-decoupled Anderson–Holstein non-Gaussian variational state.
 
     Represents
@@ -590,58 +594,16 @@ class AndersonHolsteinHamiltonian:
         E_bath = jnp.sum(self.h_bath * (rho[1 : 1 + L, 1 : 1 + L] + rho[1 + L :, 1 + L :]))
         n_f = jnp.real(rho[0, 0])
 
-        cdtype = jnp.result_type(Gf, 1j)
-        Gamma_m = fermions.majorana_covariance(Gf)
-        j_L = self.left_contact
-        i_dn_L = 1 + j_L
-        i_up_L = 1 + L + j_L
-
-        idx_up = jnp.arange(1 + L, 1 + 2 * L, dtype=jnp.int32)
-        rows_r = jnp.concatenate(
-            [
-                fermion_twist.mode_majorana_rows(n_m, (0,), dagger=False, dtype=cdtype),
-                fermion_twist.mode_majorana_rows(n_m, (0,), dagger=True, dtype=cdtype),
-            ],
-            axis=0,
+        contacts = (
+            (self.left_contact, self.right_contact)
+            if self.has_right_lead
+            else (self.left_contact,)
         )
-
-        if self.has_right_lead:
-            j_R = self.right_contact
-            i_dn_R = 1 + j_R
-            i_up_R = 1 + L + j_R
-            rows_l = fermion_twist.mode_majorana_rows(
-                n_m, (0, i_dn_L, i_dn_R, i_up_L, i_up_R), dagger=True, dtype=cdtype
-            )
-            p_z, M_p, G_S, sign_S = fermion_twist.fermion_parity_2pt(
-                Gamma_m, idx_up, rows_l, rows_r, is_majorana=True, return_adjugate=True
-            )
-            p_z_nf = M_p[0, 0]
-
-            Z_L = (
-                (Gf[n_m + i_up_L, 0] + Gf[n_m + i_up_L, n_m])
-                + g_sec * (Gf[n_m + i_dn_L, 0] - Gf[n_m + i_dn_L, n_m])
-                - (g_sec * (M_p[3, 1] + M_p[3, 0]) + (M_p[1, 1] + M_p[1, 0]))
-            )
-            Z_R = (
-                (Gf[n_m + i_up_R, 0] + Gf[n_m + i_up_R, n_m])
-                + g_sec * (Gf[n_m + i_dn_R, 0] - Gf[n_m + i_dn_R, n_m])
-                - (g_sec * (M_p[4, 1] + M_p[4, 0]) + (M_p[2, 1] + M_p[2, 0]))
-            )
-        else:
-            rows_l = fermion_twist.mode_majorana_rows(
-                n_m, (0, i_dn_L, i_up_L), dagger=True, dtype=cdtype
-            )
-            p_z, M_p, G_S, sign_S = fermion_twist.fermion_parity_2pt(
-                Gamma_m, idx_up, rows_l, rows_r, is_majorana=True, return_adjugate=True
-            )
-            p_z_nf = M_p[0, 0]
-
-            Z_L = (
-                (Gf[n_m + i_up_L, 0] + Gf[n_m + i_up_L, n_m])
-                + g_sec * (Gf[n_m + i_dn_L, 0] - Gf[n_m + i_dn_L, n_m])
-                - (g_sec * (M_p[2, 1] + M_p[2, 0]) + (M_p[1, 1] + M_p[1, 0]))
-            )
-            Z_R = jnp.zeros((), dtype=cdtype)
+        p_z, p_z_nf, Zs, G_S, sign_S, Gamma_m = _contact_parity_contractions(
+            Gf, g_sec, contacts, return_adjugate=True
+        )
+        Z_L = Zs[0]
+        Z_R = Zs[1] if self.has_right_lead else jnp.zeros((), dtype=Z_L.dtype)
 
         # Polaron-renormalized molecular parameters (1904.00932 Eqs. 9 & 19, general n_0):
         kappa = self.omega_b * jnp.dot(lm, lm) - 2.0 * self.g * lm[1]
@@ -1340,6 +1302,25 @@ def _minimize_equilibrium(H, state0, solver):
     return minimizers.minimize(problem, state0, solver)
 
 
+def _maybe_static(
+    H: AndersonHolsteinHamiltonian,
+    state: AndersonHolsteinState,
+    *,
+    auto_static: bool,
+) -> AndersonHolsteinHamiltonian:
+    r"""Enable `static_frame=True` when `auto_static=True` and $g = 0, \boldsymbol{\lambda} = \mathbf{0}$."""
+    if (
+        auto_static
+        and not H.static_frame
+        and not isinstance(H.g, jax.core.Tracer)
+        and not isinstance(state.lam, jax.core.Tracer)
+        and abs(float(H.g)) == 0.0
+        and float(jnp.max(jnp.abs(state.lam))) == 0.0
+    ):
+        return H.with_static_frame(True)
+    return H
+
+
 def solve_anderson_holstein_ground(
     H: AndersonHolsteinHamiltonian,
     init: AndersonHolsteinState,
@@ -1381,16 +1362,7 @@ def solve_anderson_holstein_ground(
     else:
         is_real = real_equilibrium
 
-    H_run = H.with_real_equilibrium(is_real)
-    if (
-        auto_static
-        and not H_run.static_frame
-        and not isinstance(H_run.g, jax.core.Tracer)
-        and not isinstance(init.lam, jax.core.Tracer)
-        and abs(float(H_run.g)) == 0.0
-        and float(jnp.max(jnp.abs(init.lam))) == 0.0
-    ):
-        H_run = H_run.with_static_frame(True)
+    H_run = _maybe_static(H.with_real_equilibrium(is_real), init, auto_static=auto_static)
     state0 = init.evolution_state(H_run, real_time=False)
 
     solver = (
@@ -1425,42 +1397,21 @@ def solve_anderson_holstein_best_ground(
     """
     if branch not in ("occ", "empty", "both"):
         raise ValueError(f"Unknown branch {branch!r}; expected 'occ', 'empty', or 'both'.")
-    if branch == "occ":
-        seed = anderson_holstein_seed(H, f_occ=1.0, lam_init=lam_init, mix_eps=mix_eps)
-        return solve_anderson_holstein_ground(
-            H,
-            seed,
-            dt=dt,
-            tol=tol,
-            max_steps=max_steps,
-            method=method,
+
+    def _solve_branch(br: str) -> SolveResult:
+        seed = (
+            anderson_holstein_seed(H, f_occ=1.0, lam_init=lam_init, mix_eps=mix_eps)
+            if br == "occ"
+            else anderson_holstein_empty_seed(H, lam_init=lam_init, mix_eps=mix_eps)
         )
-    if branch == "empty":
-        seed = anderson_holstein_empty_seed(H, lam_init=lam_init, mix_eps=mix_eps)
         return solve_anderson_holstein_ground(
-            H,
-            seed,
-            dt=dt,
-            tol=tol,
-            max_steps=max_steps,
-            method=method,
+            H, seed, dt=dt, tol=tol, max_steps=max_steps, method=method
         )
-    res_occ = solve_anderson_holstein_ground(
-        H,
-        anderson_holstein_seed(H, f_occ=1.0, lam_init=lam_init, mix_eps=mix_eps),
-        dt=dt,
-        tol=tol,
-        max_steps=max_steps,
-        method=method,
-    )
-    res_emp = solve_anderson_holstein_ground(
-        H,
-        anderson_holstein_empty_seed(H, lam_init=lam_init, mix_eps=mix_eps),
-        dt=dt,
-        tol=tol,
-        max_steps=max_steps,
-        method=method,
-    )
+
+    if branch in ("occ", "empty"):
+        return _solve_branch(branch)
+    res_occ = _solve_branch("occ")
+    res_emp = _solve_branch("empty")
     E_occ, E_emp = H.energy(res_occ.value), H.energy(res_emp.value)
     best, E = (res_emp, E_emp) if float(E_emp) < float(E_occ) else (res_occ, E_occ)
     return replace(best, objective=E, converged=res_occ.converged and res_emp.converged)
@@ -1566,16 +1517,7 @@ def evolve_anderson_holstein(
     if integrator not in ("rk4", "midpoint", "gl4"):
         raise ValueError(f"Unknown integrator {integrator!r}; expected 'rk4', 'midpoint', or 'gl4'.")
 
-    H_rt = H0.with_real_equilibrium(False)
-    if (
-        auto_static
-        and not H_rt.static_frame
-        and not isinstance(H_rt.g, jax.core.Tracer)
-        and not isinstance(state0.lam, jax.core.Tracer)
-        and abs(float(H_rt.g)) == 0.0
-        and float(jnp.max(jnp.abs(state0.lam))) == 0.0
-    ):
-        H_rt = H_rt.with_static_frame(True)
+    H_rt = _maybe_static(H0.with_real_equilibrium(False), state0, auto_static=auto_static)
     st0 = state0.evolution_state(H_rt, real_time=True)
     n_samples = n_steps // stride
 
@@ -1627,6 +1569,123 @@ def evolve_anderson_holstein(
 # ---------------------------------------------------------------------------
 # Exact Small-System Fock-Space ED Reference
 # ---------------------------------------------------------------------------
+
+
+@partial(
+    jax.jit,
+    static_argnames=("L_lead", "n_ph_max", "n_particles", "bias_mode"),
+)
+def _evolve_anderson_holstein_fock_ed_jit(
+    ket0: Array,
+    stages: Array,
+    vb0: Array,
+    dt: Array,
+    h_full: Array,
+    u_vec: Array,
+    omega_b: Array,
+    g: Array,
+    n_0: Array,
+    V_L: Array,
+    v_right: Array,
+    *,
+    L_lead: int,
+    n_ph_max: int,
+    n_particles: tuple[int, int] | None,
+    bias_mode: str,
+) -> tuple[Array, ...]:
+    n_sites = 1 + 2 * L_lead
+    n_full = 2 * n_sites
+    j_L_site, j_R_site = L_lead, 1 + L_lead
+    f_space = (
+        fock.FermionFock(n_full, spinful=True)
+        if n_particles is None
+        else fock.FermionFock(n_full, n_particles)
+    )
+    b_space = fock.BosonFock(1, n_ph_max)
+    prod_space = fock.ProductSpace((f_space, b_space))
+
+    H_f_sum = OperatorSum(
+        (
+            fermion_quadratic_word(h_full, kind="fermion_hopping", sector="fermion"),
+            OperatorWord(kind="hubbard_onsite", sector="fermion", coeff=u_vec),
+        ),
+        constant=0.0,
+        sector="fermion",
+    )
+    H_b_sum = boson_quadratic_word(
+        omega_b[None, None], kind="boson_hopping"
+    ) + boson_linear_word(
+        jnp.stack([g * n_0, jnp.zeros((), dtype=g.dtype)]), kind="boson_quadrature_linear"
+    )
+    G_ep = jnp.zeros((1, n_sites), dtype=g.dtype).at[0, 0].set(-g)
+    H0_sum = (
+        factor_word(0, H_f_sum, sector=prod_space.sector)
+        + factor_word(1, H_b_sum, sector=prod_space.sector)
+        + bose_fermi_density_word(G_ep)
+    )
+    H0_op = fock.compile_operator(H0_sum, prod_space, mode="matvec")
+
+    def _factor_op(idx: int, word: OperatorWord | OperatorSum) -> fock.FockOperator:
+        return fock.compile_operator(
+            factor_word(idx, word, sector=prod_space.sector), prod_space, mode="matvec"
+        )
+
+    x_op = _factor_op(1, boson_linear_word(jnp.array([1.0, 0.0]), kind="boson_quadrature_linear"))
+    p_op = _factor_op(1, boson_linear_word(jnp.array([0.0, 1.0]), kind="boson_quadrature_linear"))
+    nb_op = _factor_op(1, boson_quadratic_word(jnp.array([[1.0]]), kind="boson_hopping"))
+
+    def _current_op(contact: int, amp: Array) -> fock.FockOperator:
+        h_c = (
+            jnp.zeros((n_sites, n_sites), dtype=jnp.complex128)
+            .at[0, contact]
+            .set(amp)
+            .at[contact, 0]
+            .set(jnp.conj(amp))
+        )
+        return _factor_op(0, fermion_quadratic_word(h_c, kind="fermion_hopping", sector="fermion"))
+
+    IL_op = _current_op(j_L_site, -1j * V_L.astype(jnp.complex128))
+    IR_op = _current_op(j_R_site, 1j * v_right.astype(jnp.complex128))
+
+    dim_f = f_space.dim
+    occ_f = f_space.occupations
+    n_d_dn, n_d_up = occ_f[:, 0], occ_f[:, n_sites]
+    n_d_f = n_d_up + n_d_dn
+    NL_f = jnp.sum(occ_f[:, 1 : 1 + L_lead] + occ_f[:, n_sites + 1 : n_sites + 1 + L_lead], axis=1)
+    NR_f = jnp.sum(occ_f[:, 1 + L_lead : n_sites] + occ_f[:, n_sites + 1 + L_lead :], axis=1)
+    diag_f_table = jnp.stack((n_d_f, n_d_up * n_d_dn, n_d_up - n_d_dn, NL_f, NR_f), axis=0)
+    bias_f = -NR_f if bias_mode == "right" else 0.5 * (NL_f - NR_f)
+    bias_diag = jnp.repeat(bias_f, n_ph_max)
+
+    def _measure(carry: tuple[Array, Array]) -> tuple[Array, ...]:
+        ket, vb = carry
+        p_f = jnp.sum(jnp.abs(ket.reshape(dim_f, n_ph_max)) ** 2, axis=1)
+        p_f = p_f / jnp.sum(p_f)
+        nd, docc, mz, NL, NR = diag_f_table @ p_f
+        E_val = jnp.real(fock.expect(H0_op, ket)) + vb * jnp.dot(p_f, bias_f)
+        return (
+            E_val,
+            nd,
+            docc,
+            mz,
+            jnp.real(fock.expect(x_op, ket)),
+            jnp.real(fock.expect(p_op, ket)),
+            jnp.real(fock.expect(nb_op, ket)),
+            jnp.real(fock.expect(IL_op, ket)),
+            jnp.real(fock.expect(IR_op, ket)),
+            NL,
+            NR,
+        )
+
+    def _rhs(ket: Array, tau: Array, vb3: Array) -> Array:
+        slot = jnp.rint(2.0 * tau / dt).astype(jnp.int32)
+        return -1j * (H0_op(ket) + vb3[slot] * (bias_diag * ket))
+
+    def _step(carry: tuple[Array, Array], vb3: Array) -> tuple[Array, Array]:
+        nxt = dynamics.rk4_step_t(_rhs, carry[0], jnp.asarray(0.0, dtype=jnp.float64), dt, vb3)
+        return nxt / jnp.linalg.norm(nxt), vb3[2]
+
+    return dynamics.record_steps(_step, (ket0, vb0), stages, _measure)[1]
 
 
 def exact_anderson_holstein_fock_ed(
@@ -1770,21 +1829,6 @@ def exact_anderson_holstein_fock_ed(
             N_tot=nd0 + NL0 + NR0,
         )
 
-    # Exact one-body current operators I_L = -i [H, N_L], I_R = +i [H, N_R] compiled via `fock`
-    def _current_op(contact: int, amp: complex) -> fock.FockOperator:
-        h_c = (
-            jnp.zeros((n_sites, n_sites), dtype=jnp.complex128)
-            .at[0, contact]
-            .set(amp)
-            .at[contact, 0]
-            .set(amp.conjugate())
-        )
-        return _factor_op(0, fermion_quadratic_word(h_c, kind="fermion_hopping", sector="fermion"))
-
-    IL_op, IR_op = _current_op(j_L_site, -1j * V_L), _current_op(j_R_site, 1j * v_right)
-
-    bias_f = -NR_f if bias_mode == "right" else 0.5 * (NL_f - NR_f)
-    bias_diag = jnp.repeat(bias_f, n_ph_max)
     n_samples = n_steps // stride
     n_eff = n_samples * stride
     vb_half = (
@@ -1795,36 +1839,27 @@ def exact_anderson_holstein_fock_ed(
     i = 2 * jnp.arange(n_eff).reshape(n_samples, stride)
     vb_stages = jnp.stack((vb_half[i], vb_half[i + 1], vb_half[i + 2]), axis=-1)
 
-    @jax.jit
-    def _evolve(ket0: Array, stages: Array) -> tuple[Array, ...]:
-        def _measure(carry: tuple[Array, Array]) -> tuple[Array, ...]:
-            ket, vb = carry
-            p_f = jnp.sum(jnp.abs(ket.reshape(dim_f, n_ph_max)) ** 2, axis=1)
-            p_f = p_f / jnp.sum(p_f)
-            nd, docc, mz, NL, NR = diag_f_table @ p_f
-            E_val = jnp.real(fock.expect(H0_op, ket)) + vb * jnp.dot(p_f, bias_f)
-            return (
-                E_val, nd, docc, mz,
-                jnp.real(fock.expect(x_op, ket)),
-                jnp.real(fock.expect(p_op, ket)),
-                jnp.real(fock.expect(nb_op, ket)),
-                jnp.real(fock.expect(IL_op, ket)),
-                jnp.real(fock.expect(IR_op, ket)),
-                NL, NR,
-            )
-
-        def _rhs(ket: Array, tau: Array, vb3: Array) -> Array:
-            slot = jnp.rint(2.0 * tau / dt).astype(jnp.int32)
-            return -1j * (H0_op(ket) + vb3[slot] * (bias_diag * ket))
-
-        def _step(carry: tuple[Array, Array], vb3: Array) -> tuple[Array, Array]:
-            nxt = dynamics.rk4_step_t(_rhs, carry[0], jnp.asarray(0.0, dtype=jnp.float64), dt, vb3)
-            return nxt / jnp.linalg.norm(nxt), vb3[2]
-
-        return dynamics.record_steps(_step, (ket0, vb_half[0]), stages, _measure)[1]
-
-    E_arr, nd_arr, docc_arr, mz_arr, x_arr, p_arr, nb_arr, IL_arr, IR_arr, NL_arr, NR_arr = _evolve(
-        psi0, vb_stages
+    n_particles_key = (
+        None if f_space.n_particles is None else tuple(int(c) for c in f_space.n_particles)
+    )
+    E_arr, nd_arr, docc_arr, mz_arr, x_arr, p_arr, nb_arr, IL_arr, IR_arr, NL_arr, NR_arr = (
+        _evolve_anderson_holstein_fock_ed_jit(
+            psi0,
+            vb_stages,
+            vb_half[0],
+            jnp.asarray(dt, dtype=jnp.float64),
+            h_full,
+            u_vec,
+            jnp.asarray(omega_b, dtype=jnp.float64),
+            jnp.asarray(g, dtype=jnp.float64),
+            jnp.asarray(n_0, dtype=jnp.float64),
+            jnp.asarray(V_L, dtype=jnp.float64),
+            jnp.asarray(v_right, dtype=jnp.float64),
+            L_lead=int(L_lead),
+            n_ph_max=int(n_ph_max),
+            n_particles=n_particles_key,
+            bias_mode=bias_mode,
+        )
     )
     dt_s = stride * dt
     return FockEDResult(

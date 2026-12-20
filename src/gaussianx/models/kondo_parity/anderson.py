@@ -12,14 +12,67 @@ from ... import lattice
 from ...gaussian import fermion_twist, fermions
 from ...observable import spectra
 from ...transformations.parity import AndersonParity
-from ...vqs import FermionGaussian
-from ...vqs._base import _gradient, fermion_field
+from ...vqs import FermionGaussian, fermion_field, state_gradient
 from ._common import (
     SpinCorrelations,
     _eval_g4_l4_block,
     _eval_g4_l4_gen,
     _symmetrize_anderson_spin,
 )
+
+
+def _contact_parity_contractions(
+    Gamma_f: Array,
+    gamma: Array,
+    contacts: tuple[int, ...],
+    *,
+    unitary: AndersonParity | None = None,
+    return_adjugate: bool = False,
+):
+    r"""Evaluate $\langle P_z \rangle$, $\langle P_z f^\dagger f \rangle$, and contact hybridization contractions $Z_c$ in one parity pass."""
+    n_m = Gamma_f.shape[-1] // 2
+    L = (n_m - 1) // 2
+    n_c = len(contacts)
+    cdtype = jnp.result_type(Gamma_f, 1j)
+    Gamma_m = fermions.majorana_covariance(Gamma_f)
+    i_dn = tuple(1 + c for c in contacts)
+    i_up = tuple(1 + L + c for c in contacts)
+    idx_up = jnp.arange(1 + L, 1 + 2 * L, dtype=jnp.int32)
+    rows_l = fermion_twist.mode_majorana_rows(
+        n_m, (0, *i_dn, *i_up), dagger=True, dtype=cdtype
+    )
+    rows_r = jnp.concatenate(
+        [
+            fermion_twist.mode_majorana_rows(n_m, (0,), dagger=False, dtype=cdtype),
+            fermion_twist.mode_majorana_rows(n_m, (0,), dagger=True, dtype=cdtype),
+        ],
+        axis=0,
+    )
+    if return_adjugate:
+        p_z, M_p, G_S, sign_S = fermion_twist.fermion_parity_2pt(
+            Gamma_m, idx_up, rows_l, rows_r, is_majorana=True, return_adjugate=True
+        )
+    elif unitary is not None:
+        p_z, M_p = unitary.parity_moments_rows(
+            Gamma_m, idx_up, rows_l, rows_r, is_majorana=True
+        )
+    else:
+        p_z, M_p = fermion_twist.fermion_parity_2pt(
+            Gamma_m, idx_up, rows_l, rows_r, is_majorana=True
+        )
+    p_z_nf = M_p[0, 0]
+    Zs = tuple(
+        (Gamma_f[n_m + iu, 0] + Gamma_f[n_m + iu, n_m])
+        + gamma * (Gamma_f[n_m + idn, 0] - Gamma_f[n_m + idn, n_m])
+        - (
+            gamma * (M_p[1 + n_c + k, 1] + M_p[1 + n_c + k, 0])
+            + (M_p[1 + k, 1] + M_p[1 + k, 0])
+        )
+        for k, (idn, iu) in enumerate(zip(i_dn, i_up, strict=True))
+    )
+    if return_adjugate:
+        return p_z, p_z_nf, Zs, G_S, sign_S, Gamma_m
+    return p_z, p_z_nf, Zs
 
 
 def _spin_correlations(Gamma_f: Array, gamma: Array) -> SpinCorrelations:
@@ -288,51 +341,19 @@ class AndersonParityHamiltonian:
         )
         n_modes = Gamma_f.shape[-1] // 2
         L = (n_modes - 1) // 2
-        j0 = self.hybrid_site
-        i_dn = 1 + j0
-        i_up = 1 + L + j0
         g = self.gamma
 
         rho = Gamma_f[n_modes:, n_modes:]
         E_bath = jnp.sum(self.h_bath * (rho[1 : 1 + L, 1 : 1 + L] + rho[1 + L :, 1 + L :]))
-
         n_f = rho[0, 0]
-        # Untwisted hybridization:
-        #   0.5 V [ c†_{0,up}(f† + f) + g c†_{0,dn}(f† - f) ] + h.c.
-        # <c†_a f> = Gamma_f[n + a, n + 0], <c†_a f†> = Gamma_f[n + a, 0]
-        up_f = Gamma_f[n_modes + i_up, n_modes]
-        up_fd = Gamma_f[n_modes + i_up, 0]
-        dn_f = Gamma_f[n_modes + i_dn, n_modes]
-        dn_fd = Gamma_f[n_modes + i_dn, 0]
-
-        # Single reduced-size parity call on bath spin-up modes:
-        #   rows_left  = [f†, c†_{0,dn}, c†_{0,up}]
-        #   rows_right = [f, f†]
-        cdtype = jnp.result_type(Gamma_f, 1j)
-        Gamma_m = fermions.majorana_covariance(Gamma_f)
-        rows_l = fermion_twist.mode_majorana_rows(n_modes, (0, i_dn, i_up), dagger=True, dtype=cdtype)
-        rows_r = jnp.concatenate(
-            [
-                fermion_twist.mode_majorana_rows(n_modes, (0,), dagger=False, dtype=cdtype),
-                fermion_twist.mode_majorana_rows(n_modes, (0,), dagger=True, dtype=cdtype),
-            ],
-            axis=0,
+        p_z, p_z_nf, (hyb_half,) = _contact_parity_contractions(
+            Gamma_f, g, (self.hybrid_site,), unitary=self.unitary
         )
-        p_z, M_p = self._bath_parity_2pt(Gamma_m, rows_l, rows_r)
-        p_z_nf = M_p[0, 0]  # <P_z f† f>
-        p_dn_f, p_dn_fd = M_p[1, 0], M_p[1, 1]
-        p_up_f, p_up_fd = M_p[2, 0], M_p[2, 1]
-
         E_A = (
             self.eps_d
             + 0.5 * self.U * n_f
             + (self.eps_d + 0.5 * self.U) * g * p_z_nf
             - self.hz * g * (p_z - p_z_nf)
-        )
-        hyb_half = (
-            (up_fd + up_f)
-            + g * (dn_fd - dn_f)
-            - (g * (p_up_fd + p_up_f) + (p_dn_fd + p_dn_f))
         )
         E_V = self.V * jnp.real(hyb_half)
         return jnp.real(E_bath + E_A) + E_V
@@ -356,7 +377,7 @@ class AndersonParityHamiltonian:
     def mean_field_nambu(self, state: FermionGaussian) -> Array:
         r"""Mean-field Nambu Hamiltonian $H_f = 2\,\partial E / \partial \Gamma_f$ ($H_{\mathrm{MF}} = \frac{1}{2} C^\dagger H_f C$)."""
         st_c = state.evolution_state(self, real_time=True)
-        return fermion_field(_gradient(st_c, self, None))
+        return fermion_field(state_gradient(st_c, self, None))
 
     def spectral_function(
         self,
