@@ -52,10 +52,15 @@ def _fermix_call(name: str, *args, **kwargs):
         if not _pallas_unsupported_gpu():
             return call(*args, **kwargs)
         # fermix chooses its kernels from the platform alone and reads it from the default
-        # device for a traced input, so tracing under a CPU default selects its generic path;
-        # the traced program still runs where its inputs live.
-        with jax.default_device(jax.devices("cpu")[0]):
-            return jax.jit(call, static_argnames=tuple(kwargs))(*args, **kwargs)
+        # device for a traced input, so naming "cpu" while tracing selects its generic path.
+        # Only the name is set, inside the trace: no CPU backend is needed (JAX_PLATFORMS=cuda
+        # works), and the program still runs where its inputs live.
+
+        def generic(*operands):
+            with jax.default_device("cpu"):
+                return call(*operands, **kwargs)
+
+        return jax.jit(generic)(*args)
 
 
 def _fermix_det(a: Array, *, return_inv: bool = False):
