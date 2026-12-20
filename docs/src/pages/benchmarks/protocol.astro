@@ -1,11 +1,10 @@
 ---
 import Page from "../../components/Page.astro";
 import Tags from "../../components/Tags.astro";
-import { config, repo, required } from "../../lib/files.ts";
-import { registry, tags, visible } from "../../lib/catalog.ts";
-import { pages } from "../../lib/site.ts";
+import { config, repo } from "../../lib/files.ts";
+import { registry, tags } from "../../lib/catalog.ts";
 import { protocol } from "../../lib/tasks.ts";
-import { markup, slug, destination } from "../../lib/markup.ts";
+import { markup, slug } from "../../lib/markup.ts";
 const p = config<{
   title: string;
   intro: string;
@@ -17,9 +16,7 @@ const p = config<{
   audit: { intro: string; checklist: string[]; record: string };
   scoring: string;
   scales: string[];
-  examples: { label: string; link: string }[];
   legend: string[];
-  run: string;
 }>("protocol");
 const src = "docs/benchmarks/protocol.md";
 const md = (s: string, inline = false) => markup(s, src, inline);
@@ -35,33 +32,20 @@ const headings = [
 ].map((text) => ({ text, slug: slug(text), depth: 2 }));
 const scales = p.scales.map((key) => registry.groups[key]);
 const levels = scales.map((s) => Object.keys(s.tags));
-const examples = p.examples.map((example) => {
-  const [path, id] = example.link.split("#");
-  const page = required(
-    Object.values(pages).find((p) => p.path === path),
-    path,
-  );
-  const note = required(
-    page.notes.find((n) => n.id === id),
-    id,
-  );
-  return { ...example, codes: visible(page.codes(note), "scores") };
-});
-const audit = `Audit one benchmark reproduction in ${repo}. Ask which record under docs/benchmarks/ to audit; if you wrote its code or text, stop and report that conflict.
+const audit = `Audit one benchmark reproduction in ${repo}. Ask which record under docs/benchmarks/ to audit; if you wrote its code or text, stop and report the conflict.
 
-Start from the cited paper version, the repository, and the saved data. Read the record, the scripts, and the figures. Answer each question with yes, no, or cannot tell.
+Read the cited paper version, the benchmark record, scripts, figures, and saved data, and answer each item below with yes, no, or cannot tell.
 
 ${p.audit.checklist.map((q, i) => `${i + 1}. ${q}`).join("\n")}
 
-For each "no" answer, cite the file path and line number, the claim, what the evidence shows, and the minimal correction. For each "cannot tell" answer, state what is missing.
+Cite file path, line number, claim, evidence, and minimal fix for every "no"; state what is missing for every "cannot tell". Do not edit repository files, write test outputs to a temporary directory, and ask before running any check taking more than a minute.
 
-Do not modify any files in the repository. Write test output to a temporary directory. Rerun a point that takes under a minute and ask before a longer run.
-
-Finish with the audited commit hash and the output of npm --prefix docs run audit -- docs/benchmarks/TOPIC/RECORD.yml, filling in auditor, report, and verdict (passed if every answer is yes; otherwise findings).`;
+Finish with the audited commit hash and the output of npm --prefix docs run audit -- docs/benchmarks/TOPIC/RECORD.yml (filling in auditor, report, and verdict: passed if all answers are yes, otherwise findings).`;
 ---
 
 <Page title={p.title} headings={headings}>
   <Fragment set:html={md(p.intro)} />
+  <span id="reproduction-philosophy"></span>
   <h2 id={headings[0].slug}>{p.philosophy.title}</h2>
   <ul>
     {p.philosophy.principles.map((point) => (
@@ -72,22 +56,11 @@ Finish with the audited commit hash and the output of npm --prefix docs run audi
   </ul>
   <h2 id="what-to-report">What to report</h2>
   <p>
-    Select <strong>Report a finding on GitHub</strong> on a <a href="../queue/">task</a> to open an
-    issue prefilled with the paper and claim, or append your evidence to an existing discussion
-    thread.
-  </p>
-  <p>
-    To contribute a structured record, select <strong>Prepare a pull request</strong>, describe one
-    comparison and its limits, link the evidence, and add any contributors who wish to be credited.
-    Review the generated YAML file, paste it into GitHub, and open a pull request.
-  </p>
-  <p>
-    Each task also provides an optional prompt under <strong>Use a coding assistant</strong>; review
-    the cited evidence and any proposed edits before submitting.
-  </p>
-  <p>
-    <a href={repo + "/tree/main/benchmarks/contributions"}>File format and example</a> ·{" "}
-    <a href={repo + "/issues/new?template=reproduction.yml"}>Discuss a discrepancy</a>
+    Use <strong>Report a finding on GitHub</strong> on a <a href="../queue/">queue task</a> to open
+    or extend an issue, or <strong>Prepare a pull request</strong> to submit a structured YAML
+    record (optional assistant prompts are available on each task; review cited evidence before
+    submitting). <a href={repo + "/tree/main/benchmarks/contributions"}>File format</a> ·{" "}
+    <a href={repo + "/issues/new?template=reproduction.yml"}>Issue template</a>
   </p>
   <span id="what-counts-as-evidence"></span>
   <h3 id="evidence-requirements">Evidence requirements</h3>
@@ -107,16 +80,14 @@ Finish with the audited commit hash and the output of npm --prefix docs run audi
       ),
   )}
   <details id="example">
-    <summary>Example · Holstein peak check without running code</summary>
+    <summary>Report format example</summary>
     <Fragment set:html={md(p.example)} />
   </details>
   <h2 id="propose-a-task">Propose a task</h2>
   <p>
-    Specify one figure or table, the target settings, and the comparison criterion using the{" "}
-    <a href={repo + "/blob/main/docs/CONTRIBUTING.md#update-the-queue-and-criteria"}>
-      YAML example
-    </a>{" "}
-    or the prompt below, then open a pull request (opening an issue is optional).
+    Add one figure or table, target settings, and comparison criterion using the{" "}
+    <a href={repo + "/blob/main/docs/CONTRIBUTING.md#update-the-queue-and-criteria"}>YAML schema</a>{" "}
+    or the prompt below, then open a pull request.
   </p>
   <details id="proposal-prompt">
     <summary>Task proposal prompt</summary>
@@ -178,23 +149,12 @@ Finish with the audited commit hash and the output of npm --prefix docs run audi
       ))}
     </tbody>
   </table>
-  <ul>
-    {examples.map((e) => (
-      <li>
-        <Tags codes={e.codes} /> <a href={destination(e.link, src)}>{e.label}</a>
-      </li>
-    ))}
-  </ul>
-  <p>
-    <a href="../#findings">Browse findings</a> · <a href="../queue/">Reproduction queue</a> ·{" "}
-    <a href="../explore/">Filter results</a>
-  </p>
   <h2 id="benchmark-tags">Benchmark tags</h2>
   {p.legend.map((key) => {
     const g = registry.groups[key];
     return (
-      <details>
-        <summary>{g.title}</summary>
+      <>
+        <h3 id={"tags-" + key}>{g.title}</h3>
         {g.intro && <Fragment set:html={md(g.intro)} />}
         <table>
           <thead>
@@ -214,11 +174,7 @@ Finish with the audited commit hash and the output of npm --prefix docs run audi
             ))}
           </tbody>
         </table>
-      </details>
+      </>
     );
   })}
-  <details>
-    <summary>Run the examples</summary>
-    <Fragment set:html={md(p.run)} />
-  </details>
 </Page>

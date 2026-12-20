@@ -45,12 +45,9 @@ const asset = (file: string) => url("assets/physics/" + file);
               · <a href={"https://arxiv.org/abs/" + plate.paper}>Paper</a>
             </>
           )}
-          · <a href={asset("stories/" + plate.key + ".html")}>Read the story</a>
+          · <a href={asset("stories/" + plate.key + ".html")}>Figure note</a>
           <details>
-            <summary>
-              {plate.source ? "Source and notes" : "Calculation"}
-              <span aria-hidden="true">⌄</span>
-            </summary>
+            <summary>{plate.source ? "Source and notes" : "Calculation"}</summary>
             <p>
               {plate.note}{" "}
               {plate.source && (
@@ -66,7 +63,7 @@ const asset = (file: string) => url("assets/physics/" + file);
     ))}
     <div class="physics-export toolbar" hidden>
       <label>
-        Share
+        Format
         <select aria-label="Figure format">
           {Object.entries(layouts).map(([value, { label, width, height }]) => (
             <option value={value} data-width={width} data-height={height}>
@@ -83,13 +80,13 @@ const asset = (file: string) => url("assets/physics/" + file);
       <span role="status"></span>
     </div>
     <p class="physics-bundle">
-      <a href={asset("stories/index.html")}>All stories</a>·{" "}
+      <a href={asset("stories/index.html")}>All figure notes</a> ·{" "}
       <a href={asset("gaussianx-figures.zip")} download>
         Figures and captions (ZIP)
       </a>
       ·{" "}
       <a href={asset("gaussianx-media.zip")} download>
-        Media pack with posts and articles (ZIP)
+        Full figure bundle (ZIP)
       </a>
     </p>
     <div class="physics-index not-content" hidden>

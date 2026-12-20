@@ -6,7 +6,7 @@ A single Gaussian state describes [four fermions on a ring](quickstart.ipynb) af
 
 ![Start with a Gaussian for weak interactions. Dress electrons with phonons, use parity or superpositions for magnetic impurities, project Slater determinants or use four-mode blocks for repulsive Hubbard models, and use Wigner sums for cavities and bosonic qubits. Check small systems by exact diagonalization.][method-guide]
 
-[Method slides](https://sirui-lu.com/gaussianx/assets/physics/methods/index.html) · [Wide diagram][method-guide] · [Portrait diagram](../assets/user_guide/methods.compact.svg) · [Find a transformation](#which-transformation-fits-my-system)
+[Method overview](https://sirui-lu.com/gaussianx/assets/physics/methods/index.html) · [Wide diagram][method-guide] · [Portrait diagram](../assets/user_guide/methods.compact.svg) · [Transformations by physical system](#which-transformation-fits-my-system)
 
 [method-guide]: ../assets/user_guide/methods.svg
 
@@ -28,7 +28,7 @@ In the [one-site model](non_gaussian.ipynb), an electron shifts the equilibrium 
 
 ## Applications { #what-problems-can-gaussianx-solve }
 
-[Examples of ground states, dynamics and entanglement][question-examples]
+[Examples of ground states, dynamics, and entanglement][question-examples]
 
 [question-examples]: https://sirui-lu.com/gaussianx/user_guide/introduction/#what-problems-can-gaussianx-solve
 
@@ -95,7 +95,7 @@ Evaluating $\tilde{H}$ in the Gaussian reference avoids constructing the full Hi
 `GaussianSum` adds complex amplitudes, which can cancel to produce dark interference fringes; `GaussianMixture` adds probabilities, producing a smooth distribution without interference. [Compare the two](lcgs.ipynb).
 
 <details markdown="1">
-<summary>Overlaps, symmetry and entropy</summary>
+<summary>Overlaps, symmetry, and entropy</summary>
 
 For $M$ states $|\phi_a\rangle$, the superposition uses complex amplitudes $c_a$ and the mixture uses probabilities $p_a$.
 
@@ -131,7 +131,7 @@ Under a quadratic Hamiltonian and linear jump operators, a fermionic Gaussian st
 
 ### Strongly correlated electrons { #5-hybrid-correlated-matter-gaussian-bosons-ngsed-ngsmps-quartetgaussian data-figure="hybrid" }
 
-Keep the phonons Gaussian and [solve for the electrons](ngsmps.ipynb) with a matrix product state (MPS). Increasing the bond dimension allows more electronic entanglement and lowers the variational energy.
+In hybrid solvers, the phonons remain Gaussian while a matrix product state (MPS) or exact diagonalization [solves for the correlated electrons](ngsmps.ipynb); increasing the bond dimension captures additional electronic entanglement and lowers the variational energy.
 
 <details markdown="1">
 <summary>Hubbard–Holstein and Hubbard states</summary>
@@ -150,7 +150,7 @@ For the repulsive Hubbard model, `QuartetGaussian` ($\mathrm{FSBS}_4$) entangles
 
 ### Time evolution and response { #6-variational-dynamics-tdvp-and-excitations-driverrealtime-observabletangent data-figure="tdvp" }
 
-`driver.RealTime` projects each time step onto the trial state’s tangent space. In the two-mode example, the projected trajectory conserves energy but runs ahead of the exact phase. [Run a quench](quickstart.ipynb) to check both energy conservation and the dynamics.
+`driver.RealTime` projects each time step onto the trial state’s tangent space; in the two-mode example, the projected trajectory conserves energy while running ahead of the exact phase (see the [quench example](quickstart.ipynb) for energy conservation and dynamics checks).
 
 <details markdown="1">
 <summary>When projections agree</summary>
