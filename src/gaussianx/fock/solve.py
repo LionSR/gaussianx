@@ -19,6 +19,7 @@ from jax.tree_util import Partial
 import numpy as np
 
 from .. import dynamics
+from ..gaussian import fermions
 from ..geometry.krylov import eigsh, krylov_expm_multiply
 from ..vqs.exact_sector import SpinSectorSpace
 from .compile import FockOperator
@@ -464,12 +465,7 @@ def vn_entropy(rho: Array, *, units: str = "nats") -> Array:
     M = jnp.asarray(rho)
     tr = jnp.trace(M)
     M_n = M / jnp.where(jnp.abs(tr) > 0.0, tr, 1.0)
-    M_h = 0.5 * (M_n + M_n.conj().T)
-    evals = jnp.linalg.eigvalsh(M_h)
-    cut = jnp.asarray(1e-15, dtype=evals.dtype)
-    safe = jnp.maximum(evals, cut)
-    ent = -jnp.sum(jnp.where(evals > cut, evals * jnp.log(safe), jnp.zeros_like(evals)))
-    return scale * ent
+    return scale * fermions.entropy(M_n)
 
 
 def renyi2_entropy(rho: Array, *, units: str = "nats") -> Array:

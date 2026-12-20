@@ -11,7 +11,7 @@ import numpy as np
 
 from ... import dynamics, minimizers
 from ..._compat import replace
-from ...gaussian import fermions
+from ...gaussian import fermion_overlap, fermions
 from ...geometry.manifolds import GrassmannManifold
 from ._common import _YOSHIDA_W0, _YOSHIDA_W1, _orbital_scaling, ramsey_spectrum, residue, rpa_frequencies
 
@@ -350,9 +350,7 @@ def residue_radial(X0: Array, Xr: Array, X0_ref: Array, Xr_ref: Array) -> float:
     r"""Overlap squared $|\langle\mathrm{ref}|\mathrm{state}\rangle|^2$ across all radial channels $|n| \le n_\Lambda$."""
     z0 = residue(X0, X0_ref)
     # Channels n = 1..n_lam each appear twice (±n)
-    zr = jnp.prod(
-        jax.vmap(lambda a, b: jnp.abs(jnp.linalg.det(b.conj().T @ a)) ** 4)(Xr, Xr_ref)
-    )
+    zr = jnp.prod(jnp.abs(fermion_overlap.slater_overlap(Xr_ref, Xr)) ** 4)
     return float(z0 * zr)
 
 
@@ -563,10 +561,8 @@ def _evolve_2d_radial_ramsey_kernel(
 
     def sample(carry):
         X0, Xr, th = carry
-        d0 = jnp.linalg.det(X0_i.conj().T @ X0)
-        dr = jnp.prod(
-            jax.vmap(lambda a, b: jnp.linalg.det(a.conj().T @ b) ** 2)(Xr_i, Xr)
-        )
+        d0 = fermion_overlap.slater_overlap(X0_i, X0)
+        dr = jnp.prod(fermion_overlap.slater_overlap(Xr_i, Xr) ** 2)
         if compute_rho:
             amp0 = J0_eig @ X0
             ampr = jnp.einsum("nrp,npa->nra", Jr_j, Xr)

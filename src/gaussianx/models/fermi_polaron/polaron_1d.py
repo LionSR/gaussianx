@@ -501,8 +501,7 @@ def _sylvester_det_curve_1d(k_j: Array, X_j: Array, x_arr: Array) -> Array:
 
     def one(x: Array) -> Array:
         eikx = jnp.exp(1j * k_j * x)
-        M = X_j.T @ (eikx[:, None] * X_j.conj())
-        return jnp.linalg.det(M)
+        return fermion_overlap.slater_overlap(X_j.conj(), eikx[:, None] * X_j.conj())
 
     return jax.vmap(one)(x_arr)
 
@@ -636,7 +635,7 @@ def _evolve_1d_ramsey_kernel(
 
     def sample(carry):
         X, th, k = carry
-        ramsey = th, jnp.linalg.det(X_init.conj().T @ X)
+        ramsey = th, fermion_overlap.slater_overlap(X_init, X)
         if observer is None:
             return ramsey, None
         t = k * jnp.sum(sub_dts)
