@@ -35,6 +35,15 @@ Choose a task to see what the paper reports and what still needs checking. You c
 - [ ] **[Bello, Platero, Cirac & González-Tudela (2019) · Fig. S5(a-c)](https://sirui-lu.com/gaussianx/benchmarks/waveguide_qed/bello_2019_topological_wqed/#bello-2019-fig-s5)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-bello-emitter-position)<br>
      Identify the site meant by the middle of the bath and compare the oscillation period.
 
+- [ ] **[Guo et al. (2026) · Figs. 1(c), 1(d), 1(e), 1(f)](https://sirui-lu.com/gaussianx/benchmarks/experiments/guo_2026_dicke/#guo-fig1cf)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-guo-fig1cf)<br>
+    **Partial** **Method** Compare all three Pauli components and the prefix means for both preparations.
+
+- [ ] **[Guo et al. (2026) · Fig. 1(g)](https://sirui-lu.com/gaussianx/benchmarks/experiments/guo_2026_dicke/#guo-fig1)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-guo-fig1g)<br>
+     Compare the normalized total spin from both preparations at all 17 times.
+
+- [ ] **[Guo et al. (2026) · Fig. 8](https://sirui-lu.com/gaussianx/benchmarks/experiments/guo_2026_dicke/#guo-fig8)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-guo-fig8)<br>
+    **Partial** **Method** Compare the three magnetization components for each initial state without fitting the input phases.
+
 
 ## To reproduce
 
