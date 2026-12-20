@@ -39,7 +39,7 @@ import numpy as np
 import qutip
 
 from gaussianx.dynamics import record_steps
-from gaussianx.experiment import read_arrays, write_arrays, write_rows
+from gaussianx.experiment import read_arrays, read_rows, write_arrays, write_rows
 from gaussianx.models import vmg_trajectories as vt
 from gaussianx.plotting import BLUE, GRAY, INK, RUST, TEAL, savefig, style
 
@@ -1119,7 +1119,11 @@ def plot_figA1_checks(lattice: dict[str, dict]) -> None:
 def write_summary_csv(d_ab: dict, d_cd: dict, d_cut: dict, d_ef: dict, d3_ab: dict, lattice: dict[str, dict]) -> None:
     """Write `summary.csv` (metric, value, standard error), `timings.json` and `metrics.json` from the cached datasets.
 
-    `metrics.json` holds the settings that the docs record quotes and that no array shape carries.
+    `metrics.json` holds the settings that the docs record quotes and that no array shape carries. Besides the means,
+    `summary.csv` holds, for every lattice run and drive, the paired change of the per-trajectory average from the
+    first to the second half of the averaging window (`half_window_drift`); a run counts as settled when that change
+    is within two standard errors. For each value read from the paper (`paper_readings.csv`, with a reading range),
+    it holds our distance from it in standard errors at the reading and at both ends of the range.
     """
     lind = np.isin(d_cd["F_grid"], d_cd["F_lindblad"])
     rows: list[tuple[str, float, float | None]] = [
@@ -1142,6 +1146,25 @@ def write_summary_csv(d_ab: dict, d_cd: dict, d_cut: dict, d_ef: dict, d3_ab: di
         if name.startswith(("figA1", "a1long")):  # how the Fig. A1 means settle in time
             for j, (m, e) in enumerate(zip(*_mean_se(np.moveaxis(unit["window_means"][0], 0, -1)))):
                 rows.append((f"{name}_window{j * T_WINDOW:g}-{(j + 1) * T_WINDOW:g}_npi_per_N", float(m), float(e)))
+        t_burn, t_tot = float(unit["t_burn"]), float(unit["t_tot"])
+        starts = T_WINDOW * np.arange(unit["window_means"].shape[-1])
+        inside = np.flatnonzero((starts >= t_burn) & (starts + T_WINDOW <= t_tot))
+        first, second = np.array_split(inside, 2)
+        drift = unit["window_means"][..., second].mean(-1) - unit["window_means"][..., first].mean(-1)
+        rows += [(f"{name}_F{F:g}_half_window_drift", float(m), float(e)) for F, m, e in zip(unit["F"], *_mean_se(drift))]
+    for reading in read_rows(DATA_DIR / "paper_readings.csv", types={k: float for k in ("value", "low", "high")}):
+        name = reading["comparison"]
+        if name.endswith("_peak"):  # the largest drive mean and its standard error
+            mean, se = _mean_se(units[name.removesuffix("_peak")]["per_traj"])
+            m, e = mean[np.argmax(mean)], se[np.argmax(mean)]
+        elif name in units:
+            m, e = (float(x[0]) for x in _mean_se(units[name]["per_traj"]))
+        else:
+            continue
+        rows += [
+            (f"{name}_minus_paper_in_se{suffix}", float((m - reading[key]) / e), None)
+            for suffix, key in (("", "value"), ("_min", "high"), ("_max", "low"))
+        ]
     for name, unit in lattice.get("a1var", {}).items():  # paired with the first trajectories of the Fig. A1 run
         ref = lattice["figA1"][name.rsplit("_", 1)[0]]
         if unit["dt"] == ref["dt"]:  # a different step draws different noise

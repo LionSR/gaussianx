@@ -485,8 +485,12 @@ def test_default_metric_shift_keeps_a_dimer_trajectory_independent_of_roundoff()
             tree, [x * (1 + 1e-13 * jax.random.normal(k, x.shape)) if jnp.issubdtype(x.dtype, jnp.inexact) else x
                    for x, k in zip(leaves, keys)]
         )
-        run = jax.jit(lambda s0: vt.evolve_trajectory(
-            s0, spec, dt=dt, n_steps=n_steps, dZ_conj=dZ, stride=50,
-            observe=lambda st: vt.pi_mode_occupation(st, spec.sublattice_signs),
-        )[1])
-        assert float(jnp.max(jnp.abs(run(nudged) - run(st0)))) < 1e-5
+        def change(reg):
+            run = jax.jit(lambda s0: vt.evolve_trajectory(
+                s0, spec, dt=dt, n_steps=n_steps, dZ_conj=dZ, reg=reg, stride=50,
+                observe=lambda st: vt.pi_mode_occupation(st, spec.sublattice_signs),
+            )[1])
+            return float(jnp.max(jnp.abs(run(nudged) - run(st0))))
+
+        assert change(vt.DEFAULT_REG) < 1e-5
+        assert change(1e-9) > 1e-5  # the check can fail: a smaller shift does not hide the roundoff
