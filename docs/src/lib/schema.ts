@@ -85,7 +85,7 @@ const tagged = { tags: words.optional(), refs: words.optional(), limits: words.o
 const cited = { ...tagged, sources: z.array(source).optional() };
 const finding = z.strictObject({
   ...cited,
-  id: text,
+  id: z.string().regex(/^\S+$/),
   note: text,
   body: text.optional(),
   collapsed: z.boolean().optional(),
