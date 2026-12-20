@@ -33,7 +33,7 @@ matplotlib.use("Agg")
 from matplotlib.gridspec import GridSpec
 import matplotlib.pyplot as plt
 
-from gaussianx import lattice, plotting
+from gaussianx import lattice, plotting, solvers
 from gaussianx.models import kraus_hubbard as kh
 from gaussianx.observable.mean_field import critical_beta, thermal_gap
 from gaussianx.operator.hubbard import Hubbard
@@ -596,7 +596,7 @@ def _trap_point(
     """Lowest gHFT minimum from `init`, seeded 1e-6 displacements of it and `extra` starts; every start's energy and flag."""
     starts = [init, *(init.perturb(jax.random.PRNGKey(k), 1e-6) for k in range(n_displaced)), *extra]
     sols = [kh.solve_ghft_ground_state(H, SHAPE, u=u, init=s, tol=tol, max_steps=max_steps) for s in starts]
-    return min(sols, key=lambda sol: float(sol.objective)), [[float(r.objective), bool(r.converged)] for r in sols]
+    return solvers.lowest(sols), [[float(r.objective), bool(r.converged)] for r in sols]
 
 
 def trap_column(cfg: TrapColumn, run) -> tuple[dict, dict]:

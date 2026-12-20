@@ -41,7 +41,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import scipy.sparse as sp
 
-from gaussianx import fock
+from gaussianx import fock, solvers
 from gaussianx.ed import to_quspin_hamiltonian
 from gaussianx.models.tv_beyond_mf import (
     TVLatticeSpec,
@@ -86,7 +86,7 @@ def _minimize_variance_starts(P0: np.ndarray, spec: TVLatticeSpec, seed: int, ma
     starts = (jnp.asarray(P0), rotation @ jnp.asarray(P0) @ rotation.conj().T)
     results = [minimize_variance(P, spec, max_steps=max_steps) for P in starts]
     per_start = np.array([[float(r.objective), int(r.steps), bool(r.converged)] for r in results])
-    return min(results, key=lambda r: float(r.objective)), per_start
+    return solvers.lowest(results), per_start
 
 
 def _sample_it_states(spec: TVLatticeSpec, n_seeds: int, taus: np.ndarray, seed0: int = 0):

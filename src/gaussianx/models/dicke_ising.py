@@ -63,7 +63,7 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
-from .. import fock
+from .. import fock, solvers
 from ..minimizers import lbfgs as _lbfgs
 from ..operator import SpinHamiltonian
 from ..operator.terms import OperatorSum, boson_linear_word, boson_quadratic_word, product_word
@@ -242,6 +242,11 @@ class DickeIsingNGSResult:
     spin_solves_converged: bool | None = None
     # The same for the bosonic L-BFGS solves (None in "gs" mode, which has none).
     boson_solves_converged: bool | None = None
+
+    @property
+    def objective(self) -> float:
+        """The variational energy, under the name `solvers.lowest` ranks results by."""
+        return self.energy
 
 
 @dataclass(frozen=True)
@@ -861,7 +866,7 @@ def solve_dicke_ising_ngs(
             )
             for l0, x0, sx0, st0 in seeds
         ]
-        return min(results, key=lambda r: r.energy)
+        return solvers.lowest(results)
 
     l0 = 0.0 if mode == "gs" else (0.3 if lam_init is None else float(lam_init))
     sx0 = (0.25 * N if Sx_init is None else float(Sx_init)) if break_z2 else 0.0
