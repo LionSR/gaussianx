@@ -20,7 +20,7 @@ from ..solvers import SolveResult
 from ..vqs.gaussian import FermionGaussian
 from ..vqs.gaussian_sum import GaussianSum
 from ._base import AbstractMinimizer, ManifoldProblem, _tree_all_finite, over_starts
-from .lbfgs import LBFGS, float_floor_tol, lbfgs, lbfgs_screened
+from .lbfgs import LBFGS, LBFGSState, float_floor_tol, lbfgs, lbfgs_screened
 from .lcgs import (
     BoutinBauer,
     GreedyFED,
@@ -219,6 +219,7 @@ __all__ = [
     "BoutinBauer",
     "GreedyFED",
     "LBFGS",
+    "LBFGSState",
     "ManifoldProblem",
     "SolveResult",
     "VarPro",

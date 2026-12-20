@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NamedTuple
 
 import equinox as eqx
 import jax
@@ -34,8 +34,22 @@ def float_floor_tol(energy: float, *, factor: float = 2.0, dtype=jnp.float64) ->
     return factor * float(jnp.sqrt(jnp.finfo(dtype).eps * abs(energy)))
 
 
-@jax.jit(static_argnums=0, static_argnames=("memory",))
-def lbfgs(fun, x0, *args, gtol: float, max_steps: int, memory: int = 10) -> SolveResult:
+class LBFGSState(NamedTuple):
+    """Complete state of a `lbfgs` run, from which it continues exactly as if it had not stopped."""
+
+    steps: Any
+    x: Any
+    memory: Any  # Optax L-BFGS state: the secant pairs
+    value: Any
+    grad: Any
+    evaluations: Any
+    active: Any  # False once a line search has failed
+
+
+@jax.jit(static_argnums=0, static_argnames=("memory", "keep_state"))
+def lbfgs(
+    fun, x0, *args, gtol: float, max_steps: int, memory: int = 10, keep_state: bool = False
+) -> SolveResult:
     r"""Minimize `fun(x, *args)` on a real PyTree by Optax L-BFGS.
 
     The zoom line search supplies the value and gradient for the next update.
@@ -43,13 +57,21 @@ def lbfgs(fun, x0, *args, gtol: float, max_steps: int, memory: int = 10) -> Solv
     decrease, or leaves the point unchanged if no such step exists. Inspect
     `converged` to distinguish a stationary point from an exhausted budget
     or a failed search. The residual is the largest absolute gradient component.
+
+    With `keep_state=True`, `aux["state"]` holds the `LBFGSState` at the end. Passed
+    back as `x0` with a larger `max_steps` (a total over all calls), it continues the
+    same iteration bit for bit, curvature memory included, which splits a long solve
+    into checkpointed pieces (`experiment.Run.checkpointed`); the result again holds
+    its state. `aux["state"].active` is false after a failed line search.
     """
 
     def loss(x):
         return fun(x, *args)
 
+    if isinstance(x0, LBFGSState):
+        return _lbfgs_impl(loss, x0.x, None, gtol, max_steps, memory, _ZOOM_STEPS, resume=x0)
     return _lbfgs_impl(
-        loss, x0, jax.value_and_grad(loss)(x0), gtol, max_steps, memory, _ZOOM_STEPS
+        loss, x0, jax.value_and_grad(loss)(x0), gtol, max_steps, memory, _ZOOM_STEPS, keep_state=keep_state
     )
 
 
@@ -85,7 +107,9 @@ def lbfgs_screened(
     return jax.tree.map(lambda leaf: leaf[best], runs)
 
 
-def _lbfgs_impl(loss, x0, initial, gtol, max_steps, memory, zoom_steps, radius=None):
+def _lbfgs_impl(
+    loss, x0, initial, gtol, max_steps, memory, zoom_steps, radius=None, *, resume=None, keep_state=False
+):
     directions = optax.lbfgs(memory_size=memory, linesearch=None)
     start_search, advance_search, searching = zoom_linesearch(zoom_steps)
     evaluate = jax.value_and_grad(loss)
@@ -139,16 +163,22 @@ def _lbfgs_impl(loss, x0, initial, gtol, max_steps, memory, zoom_steps, radius=N
         x, state, value, grad = optax.tree.where(ok, accepted, (x, state, value, grad))
         return steps + ok, x, state, value, grad, evaluations + search.count, active
 
-    start = (0, x0, directions.init(x0), *initial, 0, jnp.isfinite(initial[0]))
-    steps, x, _, value, grad, evaluations, _ = jax.lax.while_loop(running, step, start)
-    residual = dynamics.max_abs(grad)
+    if resume is None:
+        start = (0, x0, directions.init(x0), *initial, 0, jnp.isfinite(initial[0]))
+    else:
+        start = tuple(resume)
+    end = LBFGSState(*jax.lax.while_loop(running, step, start))
+    residual = dynamics.max_abs(end.grad)
+    aux = {"evaluations": end.evaluations}
+    if keep_state or resume is not None:
+        aux["state"] = end
     return SolveResult(
-        x,
+        end.x,
         residual,
-        steps,
-        (residual <= gtol) & jnp.isfinite(value),
-        value,
-        aux={"evaluations": evaluations},
+        end.steps,
+        (residual <= gtol) & jnp.isfinite(end.value),
+        end.value,
+        aux=aux,
     )
 
 
