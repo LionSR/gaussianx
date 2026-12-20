@@ -24,6 +24,7 @@ from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 from gaussianx import plotting
 from gaussianx.experiment import read_rows
 from gaussianx.models import fermi_polaron as fp
+from gaussianx.observable.spectra import extract_dos_peak
 from ramsey_1d import MAX_ITER, TOL  # one ground-state tolerance and iteration cap for all 2008 figures
 
 OUT_DIR = Path(__file__).resolve().parent
@@ -49,43 +50,13 @@ def _ground(H: fp.FermiPolaron1D, X_init: jax.Array | None = None) -> fp.Polaron
     return sol
 
 
-def _find_q_star(H_base: fp.FermiPolaron1D, X_seed: jax.Array, *, pre_sweep: bool = True) -> tuple[float, fp.Polaron1DSolution]:
-    kF = H_base.k_F
-    X_cur = X_seed
-    if pre_sweep:
-        for qf in (0.35, 0.70, 1.02):
-            X_cur = _ground(H_base.with_Q(qf * kF), X_init=X_cur).X
-    lo, hi = 0.99 * kF, 1.08 * kF
-    while hi - lo > Q_STAR_TOL * kF:
-        mid = 0.5 * (lo + hi)
-        sol_mid = _ground(H_base.with_Q(mid), X_init=X_cur)
-        X_cur = sol_mid.X
-        if sol_mid.P_f < mid:
-            lo = mid
-        else:
-            hi = mid
-    qst = 0.5 * (lo + hi)
-    sol_st = _ground(H_base.with_Q(qst), X_init=X_cur)
-    return qst, sol_st
-
-
 def _extract_rpa_peak(
     omegas_over_EF: np.ndarray, *, w_lo: float = 0.35, w_hi: float = 1.15, sigma: float = 0.035
 ) -> tuple[float, np.ndarray, np.ndarray]:
     grid = np.linspace(0.0, 3.0, 601)
     dos = np.asarray(fp.broadened_dos(omegas_over_EF, grid, width=sigma, kind="gaussian"))
-    i_lo = int(np.searchsorted(grid, w_lo))
-    i_hi = int(np.searchsorted(grid, w_hi))
-    best_w, best_prom = grid[i_lo], -1.0
-    win = 16
-    for i in range(max(i_lo, win), min(i_hi, len(grid) - win)):
-        if dos[i] >= dos[i - 1] and dos[i] > dos[i + 1]:
-            base = max(float(np.min(dos[i - win : i])), float(np.min(dos[i + 1 : i + win + 1])))
-            prom = float(dos[i]) - base
-            if prom > best_prom:
-                best_prom = prom
-                best_w = float(grid[i])
-    return best_w, grid, dos
+    best_w = extract_dos_peak(grid, dos, w_lo=w_lo, w_hi=w_hi, half_window=16)
+    return float(best_w), grid, dos
 
 
 def _compute_2d_dos_map(M_val: float, q_grid_over_kF: np.ndarray, w_grid: np.ndarray, *, N: int = 51, gamma: float = 5.0, lam_mult: float = 5.0, sigma: float = DOS_WIDTH_MAP, max_empty: int = 46):
@@ -102,7 +73,18 @@ def _compute_2d_dos_map(M_val: float, q_grid_over_kF: np.ndarray, w_grid: np.nda
         w_rpa = fp.rpa_collective_modes_1d(Hq, solq.Gamma, max_empty=max_empty) / EF
         dos_map[:, j] = np.asarray(fp.broadened_dos(w_rpa, w_grid, width=sigma, kind="gaussian"))
     # Also compute exact Q=0 and Q=Q* high-res cuts
-    q_star, sol_star = _find_q_star(H0, sol0.X)
+    q_star, sol_star = fp.find_zero_velocity_momentum(
+        H0,
+        sol0.X,
+        lo_over_kF=0.99,
+        hi_over_kF=1.08,
+        pre_sweep=True,
+        q_tol=Q_STAR_TOL,
+        tol=TOL,
+        max_iter=MAX_ITER,
+        check_converged=True,
+    )
+    SOLVES.append((sol_star.residual, sol_star.iters))
     w_q0 = fp.rpa_collective_modes_1d(H0, sol0.Gamma, max_empty=max_empty) / EF
     w_qs = fp.rpa_collective_modes_1d(H0.with_Q(q_star), sol_star.Gamma, max_empty=max_empty) / EF
     w_pk, w_cut_grid, dos_qs = _extract_rpa_peak(w_qs, w_lo=0.35, w_hi=1.15, sigma=DOS_WIDTH_CUT)
@@ -229,7 +211,18 @@ def compute_all_1d() -> dict:
         for M_val in mr_fig1e:
             Hm = fp.FermiPolaron1D.ring(N=51, gamma=5.0, M=float(M_val), lam_mult=5.0, Q=0.0)
             s0 = _ground(Hm)
-            q_st, sst = _find_q_star(Hm, s0.X)
+            q_st, sst = fp.find_zero_velocity_momentum(
+                Hm,
+                s0.X,
+                lo_over_kF=0.99,
+                hi_over_kF=1.08,
+                pre_sweep=True,
+                q_tol=Q_STAR_TOL,
+                tol=TOL,
+                max_iter=MAX_ITER,
+                check_converged=True,
+            )
+            SOLVES.append((sst.residual, sst.iters))
             wr = fp.rpa_collective_modes_1d(Hm.with_Q(q_st), sst.Gamma, max_empty=46) / Hm.E_F
             wpk, _, _ = _extract_rpa_peak(wr, w_lo=0.40, w_hi=1.05, sigma=DOS_WIDTH_CUT)
             wpk_1e.append(wpk)
@@ -241,7 +234,18 @@ def compute_all_1d() -> dict:
         for j, M_val in enumerate(mr_fig10):
             Hm = fp.FermiPolaron1D.ring(N=51, gamma=5.0, M=float(M_val), lam_mult=5.0, Q=0.0)
             s0 = _ground(Hm)
-            q_st, sst = _find_q_star(Hm, s0.X)
+            q_st, sst = fp.find_zero_velocity_momentum(
+                Hm,
+                s0.X,
+                lo_over_kF=0.99,
+                hi_over_kF=1.08,
+                pre_sweep=True,
+                q_tol=Q_STAR_TOL,
+                tol=TOL,
+                max_iter=MAX_ITER,
+                check_converged=True,
+            )
+            SOLVES.append((sst.residual, sst.iters))
             wr = fp.rpa_collective_modes_1d(Hm.with_Q(q_st), sst.Gamma, max_empty=46) / Hm.E_F
             dos_fig10[:, j] = np.asarray(fp.broadened_dos(wr, w_fig10, width=DOS_WIDTH_MAP, kind="gaussian"))
         data["dos_fig10"] = dos_fig10

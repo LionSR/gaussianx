@@ -52,5 +52,6 @@ def _with_backend(function):
 
 ngsed_observables = _with_backend(ngsed.ngsed_observables)
 dressed_pair_correlations = _with_backend(ngsed.dressed_pair_correlations)
+realspace_dwave_correlator = _with_backend(ngsed.realspace_dwave_correlator)
 evolve_td_ngsed = _with_backend(ngsed.evolve_td_ngsed)
 ngsed_excitation_gap = _with_backend(ngsed.ngsed_excitation_gap)

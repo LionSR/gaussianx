@@ -35,22 +35,14 @@ from gaussianx import plotting
 from gaussianx.models import bose_polaron as bp
 from gaussianx.experiment import read_rows, write_rows
 
+try:
+    from benchmarks.bose_polaron.polaron_phase_maps import _fill_below_a_star_for_gouraud
+except ModuleNotFoundError:
+    from polaron_phase_maps import _fill_below_a_star_for_gouraud
+
 BENCH_DIR = Path(__file__).resolve().parent
 REPO_ROOT = BENCH_DIR.parent.parent
 ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "christianen_bose_polaron"
-
-
-def _fill_below_a_star_for_gouraud(arr: np.ndarray, stable: np.ndarray) -> np.ndarray:
-    """Extend last stable value downward per density column for seam-free Gouraud shading."""
-    out = arr.copy()
-    for j in range(out.shape[1]):
-        ok = np.where(stable[:, j] & np.isfinite(out[:, j]))[0]
-        if ok.size > 0:
-            last_i = int(ok[-1])
-            out[last_i + 1 :, j] = out[last_i, j]
-        else:
-            out[:, j] = 0.0
-    return out
 
 
 def _neg_log_formatter(val: float, _pos: int) -> str:
@@ -700,18 +692,7 @@ def compute_fig5_density_sweep(csv_path: Path) -> list[dict]:
             for n0 in densities:
                 prev_gs, prev_de = None, None
                 for inv_a in grid_a:
-                    mod = bp.BeyondBogoliubovBosePolaron.create(
-                        M_lics,
-                        float(inv_a),
-                        n0,
-                        a_B,
-                        L_g=1.0,
-                        L_U=2.3,
-                        n_grid=24,
-                        l_max=3,
-                        grid=ref.grid,
-                        r_grid=ref.r_grid,
-                    )
+                    mod = ref.with_params(inv_a_IB=float(inv_a), n0=n0, a_B=a_B)
                     gs = mod.solve_gaussian(init=prev_gs, branch="polaron", tol=1e-6)
                     de = mod.solve_double_excitation(init_vec=prev_de, max_iter=95, tol=1e-8)
                     prev_gs, prev_de = gs["state"], de["vec"]
@@ -730,18 +711,7 @@ def compute_fig5_density_sweep(csv_path: Path) -> list[dict]:
             prev_p = None
             dim_vals, tri_vals = [], []
             for inv_a in grid_a:
-                mod = bp.BeyondBogoliubovBosePolaron.create(
-                    M_lics,
-                    float(inv_a),
-                    0.0,
-                    a_B,
-                    L_g=1.0,
-                    L_U=2.3,
-                    n_grid=24,
-                    l_max=3,
-                    grid=ref.grid,
-                    r_grid=ref.r_grid,
-                )
+                mod = ref.with_params(inv_a_IB=float(inv_a), n0=0.0, a_B=a_B)
                 r1 = mod.solve_double_excitation(sector="single")
                 r2 = mod.solve_double_excitation(sector="pair", init_vec=prev_p, max_iter=95, tol=1e-8)
                 prev_p = r2["vec"]
@@ -751,18 +721,7 @@ def compute_fig5_density_sweep(csv_path: Path) -> list[dict]:
             prev_c = None
             clu_vals = []
             for inv_a in grid_a[::-1]:
-                mod = bp.BeyondBogoliubovBosePolaron.create(
-                    M_lics,
-                    float(inv_a),
-                    0.0,
-                    a_B,
-                    L_g=1.0,
-                    L_U=2.3,
-                    n_grid=24,
-                    l_max=3,
-                    grid=ref.grid,
-                    r_grid=ref.r_grid,
-                )
+                mod = ref.with_params(inv_a_IB=float(inv_a), n0=0.0, a_B=a_B)
                 gc = mod.solve_gaussian(init=prev_c, branch="cluster", tol=1e-4)
                 if not (gc["E"] < -1e-4 and gc["N_ex"] > 1.0):
                     break  # weaker attraction does not bind a cluster either

@@ -79,8 +79,6 @@ def _sweep_regime(
     ref_mod = bp.BeyondBogoliubovBosePolaron.create(
         M_over_m, 0.0, n0, a_B, L_g=L_g, L_U=L_U, n_grid=n_grid, l_max=l_max
     )
-    shared_k_grid = ref_mod.grid
-    shared_r_grid = ref_mod.r_grid
 
     cs_list = []
     gs_pol_list = []
@@ -91,18 +89,7 @@ def _sweep_regime(
     prev_de_vec = None
 
     for inv_a in inv_a_grid:
-        mod = bp.BeyondBogoliubovBosePolaron.create(
-            M_over_m,
-            float(inv_a),
-            n0,
-            a_B,
-            L_g=L_g,
-            L_U=L_U,
-            n_grid=n_grid,
-            l_max=l_max,
-            grid=shared_k_grid,
-            r_grid=shared_r_grid,
-        )
+        mod = ref_mod.with_params(inv_a_IB=float(inv_a))
         cs = mod.solve_coherent(mode="CS1", init_phi=prev_cs_phi)
         prev_cs_phi = cs["phi"]
 
@@ -129,18 +116,7 @@ def _sweep_regime(
         idx_start = (jump_i + 1) if jump_i >= 0 else int(np.argmin(np.abs(inv_a_grid)))
         seed_clu = gs_pol_list[idx_start]["state"] if gs_pol_list[idx_start]["N_ex"] > 5.0 else None
         for idx in range(idx_start, -1, -1):
-            mod = bp.BeyondBogoliubovBosePolaron.create(
-                M_over_m,
-                float(inv_a_grid[idx]),
-                n0,
-                a_B,
-                L_g=L_g,
-                L_U=L_U,
-                n_grid=n_grid,
-                l_max=l_max,
-                grid=shared_k_grid,
-                r_grid=shared_r_grid,
-            )
+            mod = ref_mod.with_params(inv_a_IB=float(inv_a_grid[idx]))
             res_c = mod.solve_gaussian(init=seed_clu, branch="cluster", tol=1e-7)
             seed_clu = res_c["state"]
             if res_c["N_ex"] <= 4.0:
@@ -201,52 +177,6 @@ def _sweep_regime(
     return rows
 
 
-def _eval_smooth_profiles(
-    mod: bp.BeyondBogoliubovBosePolaron,
-    r_eval: np.ndarray,
-    cs: dict,
-    gs: dict,
-    de: dict,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Evaluate smooth radial bath densities `rho(r)` and `dN/dR` on arbitrary `r_eval` from solved states."""
-    kr = np.outer(r_eval, mod.k)
-    sinc_env = np.sinc(np.outer(r_eval, mod.w) / (2.0 * math.pi))
-    jl = bp.spherical_bessel_j(mod.l_max, kr)
-    T_ev = jl * (np.sqrt(2.0 * mod.w / math.pi) * mod.k)[None, None, :] * sinc_env[None, :, :]
-    T_phi = T_ev[0] / math.sqrt(4.0 * math.pi)
-    sn0 = math.sqrt(mod.n0)
-
-    # Coherent state:
-    phi_cs_r = T_phi @ cs["phi"]
-    rho_cs = (sn0 + phi_cs_r) ** 2
-
-    # Gaussian state:
-    phi_gs_r = T_phi @ gs["phi"]
-    TG = np.matmul(T_ev, gs["G"])
-    g_diag = np.sum(TG * T_ev, axis=2)  # (L+1, Nr_eval)
-    fluct_gs = np.sum((mod.mult[:, None] / (4.0 * math.pi)) * g_diag, axis=0)
-    rho_gs = (sn0 + phi_gs_r) ** 2 + fluct_gs
-
-    # Double-excitation state:
-    mean_k = float(de["b0"]) * de["b1"] + math.sqrt(2.0) * (de["a2"][0] @ de["b1"])
-    mean_r = T_phi @ mean_k
-    beta_r = T_phi @ de["b1"]
-    a2_sq = np.matmul(de["a2"], de["a2"])
-    Ta2 = np.matmul(T_ev, a2_sq)
-    diag_2b = np.sum(Ta2 * T_ev, axis=(0, 2)) / (2.0 * math.pi)
-    rho_de = mod.n0 + 2.0 * sn0 * mean_r + beta_r * beta_r + diag_2b
-
-    fac = 4.0 * math.pi * (r_eval**2)
-    return (
-        rho_cs,
-        rho_gs,
-        rho_de,
-        fac * (rho_cs - mod.n0),
-        fac * (rho_gs - mod.n0),
-        fac * (rho_de - mod.n0),
-    )
-
-
 def _compute_radial_profiles(
     *,
     n0: float = 1e-5,
@@ -271,7 +201,9 @@ def _compute_radial_profiles(
         cs = mod.solve_coherent(mode="CS1")
         gs = mod.solve_gaussian(branch=branch, tol=1e-7)
         de = mod.solve_double_excitation(max_iter=120, tol=1e-9)
-        rho_cs, rho_gs, rho_de, dN_cs, dN_gs, dN_de = _eval_smooth_profiles(mod, r_eval, cs, gs, de)
+        prof = mod.radial_profiles(r_eval, cs=cs, gs=gs, de=de)
+        rho_cs, rho_gs, rho_de = prof["rho_cs"], prof["rho_gs"], prof["rho_de"]
+        dN_cs, dN_gs, dN_de = prof["dNdR_cs"], prof["dNdR_gs"], prof["dNdR_de"]
         print(
             f"  [profile {label:15s}] rho(0)/n0: CS={rho_cs[0]/n0:8.1f}, "
             f"GS={rho_gs[0]/n0:10.1f}, DE={rho_de[0]/n0:8.1f} | "

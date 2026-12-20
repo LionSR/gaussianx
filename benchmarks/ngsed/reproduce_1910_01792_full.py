@@ -26,8 +26,7 @@ import pandas as pd
 from gaussianx import plotting
 from gaussianx.experiment import read_arrays, write_arrays
 from gaussianx.models import holstein
-from gaussianx.observable.mean_field import thermal_gap
-from gaussianx.models.ngsed import PeriodicLattice, bond_form_factor
+from gaussianx.models.ngsed import PeriodicLattice, adiabatic_mft_solve, bond_form_factor
 
 from clusters import dressed_pair_correlations, ngsed_excitation_gap, ngsed_observables, run_ngsed_ground, solve_ngsed_ground
 
@@ -88,34 +87,6 @@ def _solve_warmup(
     e_w = float(ngsed_observables(lattice, st, U=U, omega=omega, g=g1)["E"])
     e_m = float(ngsed_observables(lattice, st_ms, U=U, omega=omega, g=g1)["E"])
     return st_ms if e_m < e_w else st
-
-
-def _adiabatic_mft_solve(lam: float, eps_k: np.ndarray, beta: float = 100.0) -> tuple[float, float, float]:
-    """Solve Appendix B exact adiabatic (omega=0) MFT equations (B7)-(B8) for (Delta, N_pi, E/N)."""
-    N = len(eps_k)
-    # Reduced BZ sum has N/2 k-points, spin factor 2 -> sum over full BZ with factor 1/N
-    # Eq. (B7): (2*lambda / N) * sum'_{k, sigma} tanh(beta E_k / 2) / E_k = 1
-    # Reduced BZ has N/2 k-points * 2 spins = N terms -> 2 * lambda * mean_{full BZ}(...)
-    delta = float(thermal_gap(eps_k, 2.0 * lam, beta)) if lam > 1e-8 else 0.0
-
-    E = np.hypot(eps_k, delta)
-    # Eq. (B6): <rho_Q> = -(1/N) sum_{k,sigma}' (Delta/E_k) tanh(beta E_k / 2)
-    # Note: sum' over N/2 k-points * 2 spins = sum over all N k-points!
-    rho_Q = -float(np.mean((delta / np.maximum(E, 1e-14)) * np.tanh(0.5 * beta * E)))
-    # Eq. (B8): N(pi, pi) = N <rho_Q>^2 + (1/N) sum'_{k,sigma} (1/E_k^2) * (Delta^2 + eps_k^2 cosh(beta E_k)) / (1 + cosh(beta E_k))
-    # Compute 1/(1+cosh(x)) = 0.5 / cosh^2(x/2) and cosh(x)/(1+cosh(x)) = 1 - 0.5/cosh^2(x/2) stably
-    x = np.clip(0.5 * beta * E, 0.0, 300.0)
-    sech2 = 1.0 / (np.cosh(x) ** 2)
-    ratio = (delta**2 * 0.5 * sech2 + (eps_k**2) * (1.0 - 0.5 * sech2)) / np.maximum(E**2, 1e-24)
-    # Handle E=0 (eps_k=0, delta=0): limit is 0.5
-    ratio = np.where(E < 1e-12, 0.5, ratio)
-    N_pi = N * (rho_Q**2) + float(np.mean(ratio))
-    # Energy per site (Eq. B4 + uniform shift -lambda from x0=-alpha/k, half filling):
-    # E/N = -(1/N) sum'_{k,sigma} E_k tanh(beta E_k / 2) - lambda + Delta^2 / (4 lambda)
-    e_elec = -float(np.mean(E * np.tanh(0.5 * beta * E)))
-    e_ph_stag = (delta**2) / (4.0 * lam) if lam > 1e-12 else 0.0
-    e_site = e_elec - lam + e_ph_stag
-    return delta, N_pi, e_site
 
 
 def _bz_voronoi_grid(q_grid: np.ndarray, vals: np.ndarray, n_grid: int = 121) -> tuple[np.ndarray, np.ndarray]:
@@ -214,7 +185,7 @@ def compute_all(resume: bool = False) -> None:
                 })
         eps8 = -2.0 * (np.cos(lat8.q_grid[:, 0]) + np.cos(lat8.q_grid[:, 1]))
         for lf in np.linspace(0.0, 5.0, 51):
-            d8, n8, e8 = _adiabatic_mft_solve(float(lf), eps8, beta=100.0)
+            d8, n8, e8 = adiabatic_mft_solve(float(lf), eps8, beta=100.0)
             rows_f3.append({"method": "mft_8", "omega": 0.0, "lambda": float(lf), "E_per_site": e8, "N_pi": n8})
         pd.DataFrame(rows_f3).to_csv(DATA_DIR / "fig3_15_holstein.csv", index=False)
         print(f"[1910 Figs 3 & 15] done in {time.perf_counter()-t0:.1f}s", flush=True)
@@ -432,8 +403,8 @@ def compute_all(resume: bool = False) -> None:
     eps64 = (-2.0 * (np.cos(kx64) + np.cos(ky64))).ravel()
     rows_f12 = []
     for lf in np.linspace(0.0, 1.4, 71):
-        d4, _, _ = _adiabatic_mft_solve(float(lf), eps4x4, beta=100.0)
-        d64, _, _ = _adiabatic_mft_solve(float(lf), eps64, beta=200.0)
+        d4, _, _ = adiabatic_mft_solve(float(lf), eps4x4, beta=100.0)
+        d64, _, _ = adiabatic_mft_solve(float(lf), eps64, beta=200.0)
         rows_f12.append({"lambda": float(lf), "Delta_4x4": d4, "Delta_tdl": d64})
     pd.DataFrame(rows_f12).to_csv(DATA_DIR / "fig12_adiabatic_gap.csv", index=False)
     print(f"[1910 Fig 12] done in {time.perf_counter()-t0:.1f}s", flush=True)

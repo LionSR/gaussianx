@@ -15,40 +15,8 @@ import numpy as np
 from gaussianx import plotting
 from gaussianx.experiment import write_rows
 from gaussianx.models import bose_polaron as bp
-from gaussianx.results import SolveResult
 
 OUT = Path(__file__).resolve().parent
-
-
-def _refine_a_star(
-    M_over_m: float,
-    n0: float,
-    a_B: float,
-    grid: bp.SphericalMomentumGrid,
-    *,
-    hi: float,
-    lo: float,
-    init,
-    l_max: int,
-    max_iter: int,
-    refine_steps: int,
-    tol: float = 1e-7,
-) -> tuple[float, SolveResult | None]:
-    """Refine the polaron instability `a*` on `[lo, hi]` by warm-started bisection."""
-    st_hi = init
-    res_hi = None
-    for _ in range(refine_steps):
-        mid = 0.5 * (lo + hi)
-        res_m = bp.solve_bose_polaron(
-            M_over_m, mid, n0, a_B, grid, l_max=l_max, max_iter=max_iter, tol=tol, init=st_hi
-        )
-        if res_m.converged:
-            hi = mid
-            st_hi = res_m.value
-            res_hi = res_m
-        else:
-            lo = mid
-    return hi, res_hi
 
 
 def sweep_density_map(
@@ -123,7 +91,7 @@ def sweep_density_map(
 
         # Refine a*(r_n) by bisection between last_ok_a and last_ok_a - da:
         if np.isfinite(last_ok_a):
-            hi, _ = _refine_a_star(
+            hi, _ = bp.refine_polaron_instability_a(
                 M_over_m,
                 n0,
                 a_B,
@@ -256,7 +224,7 @@ def main() -> None:
                 # Refine right up to a* with fine step for crisp cross placement:
                 if np.isfinite(last_ok_a):
                     da_c = float(a_cut_grid[0] - a_cut_grid[1])
-                    hi, res_hi = _refine_a_star(
+                    hi, res_hi = bp.refine_polaron_instability_a(
                         M_lics,
                         n0,
                         a_B_val,

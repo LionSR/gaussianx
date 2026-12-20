@@ -120,10 +120,6 @@ class BravyiGossetSuiteConfig(Config):
     resources: Resources = Resources()
 
 
-def _fig_to_pdf_and_webp(fig: plt.Figure, pdf_path: Path, webp_path: Path) -> None:
-    plotting.savefig(fig, pdf_path, webp=webp_path, close=True)
-
-
 # ---------------------------------------------------------------------------
 # Compute kernels
 # ---------------------------------------------------------------------------
@@ -465,7 +461,7 @@ def plot_all(d1: dict, d2: dict, d3: dict) -> None:
         ax.set_ylabel(r"Worst-case relative error $r(\omega, d)$")
         ax.set_title(r"Zolotarev rational approximation $x P_d(x)/Q_d(x) \approx \sqrt{x}$ on $[\omega, 1]$")
         ax.legend(loc="lower left", fontsize=7.5, ncol=2)
-        _fig_to_pdf_and_webp(fig, HERE / "fig1_zolotarev.pdf", WEB_DIR / "repro_1609_fig1_zolotarev.webp")
+        plotting.savefig(fig, HERE / "fig1_zolotarev.pdf", webp=WEB_DIR / "repro_1609_fig1_zolotarev.webp", close=True)
 
         # --- Figure 2: distance of each variational energy to the lowest upper bound found ---
         fig, ax = plt.subplots(figsize=(7.0, 4.4))
@@ -507,7 +503,7 @@ def plot_all(d1: dict, d2: dict, d3: dict) -> None:
         ax.set_ylabel(r"$E_\chi - E_{\mathrm{best}}$")
         ax.set_title(r"Majorana-chain impurity: distance to the lowest upper bound found")
         ax.legend(loc="center left", bbox_to_anchor=(1.02, 0.5), fontsize=7.4, frameon=True, edgecolor=plotting.GRAY)
-        _fig_to_pdf_and_webp(fig, HERE / "fig2_variational.pdf", WEB_DIR / "repro_1609_fig2_variational.webp")
+        plotting.savefig(fig, HERE / "fig2_variational.pdf", webp=WEB_DIR / "repro_1609_fig2_variational.webp", close=True)
 
         # --- Figure 3: Bath Compression, Theorem 2 Decay, Gaussian Rank & Non-Gaussianity ---
         fig, axes = plt.subplots(2, 2, figsize=(8.2, 6.2))
@@ -593,10 +589,11 @@ def plot_all(d1: dict, d2: dict, d3: dict) -> None:
         ax3.set_title(r"(d) Impurity non-Gaussianity ($U=0$: $< 10^{-14}$)")
         ax3.legend(loc="upper left", fontsize=6.8)
 
-        _fig_to_pdf_and_webp(
+        plotting.savefig(
             fig,
             HERE / "fig3_bath_compression_and_rank.pdf",
-            WEB_DIR / "repro_1609_bath_compression_and_rank.webp",
+            webp=WEB_DIR / "repro_1609_bath_compression_and_rank.webp",
+            close=True,
         )
 
 

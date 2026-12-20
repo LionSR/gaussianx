@@ -105,47 +105,6 @@ class DephasingSuiteConfig(Config):
     resources: Resources = Resources()
 
 
-def _fig_to_pdf_and_webp(fig: plt.Figure, pdf_path: Path, webp_path: Path) -> None:
-    """Save timestamp-free PDF and matching 220-DPI WebP."""
-    plotting.savefig(fig, pdf_path, webp=webp_path, close=True)
-
-
-def _momentum_distribution(C: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Return `(ks_sorted, nk_sorted)` for a periodic 1D chain 2-point matrix `C`."""
-    n = C.shape[0]
-    idx = np.arange(n, dtype=np.float64)
-    ks = 2.0 * np.pi * ((idx + n // 2) % n - n // 2) / n
-    order = np.argsort(ks)
-    ks_s = ks[order]
-    F_mat = np.exp(-1j * np.outer(np.arange(n, dtype=np.float64), ks_s)) / math.sqrt(n)
-    nk = np.real(np.sum(F_mat.conj() * (C @ F_mat), axis=0))
-    return ks_s, nk
-
-
-def _equilibrium_delta_T(T_vals: np.ndarray, *, n_sites: int = 200, k_F: float = math.pi / 4.0, l_win: int = 5) -> np.ndarray:
-    """Exact equilibrium thermal number-difference variance <(N_L - N_R)^2>_T."""
-    ks = 2.0 * np.pi * ((np.arange(n_sites) + n_sites // 2) % n_sites - n_sites // 2) / n_sites
-    mu = -2.0 * math.cos(k_F)
-    xi = -2.0 * np.cos(ks) - mu
-    x_win = np.arange(-l_win, l_win + 1, dtype=np.float64)
-    s_mask = np.where(x_win < 0, 1.0, np.where(x_win > 0, -1.0, 0.0))
-    F_win = np.exp(-1j * np.outer(x_win, ks)) / math.sqrt(n_sites)
-    out = np.zeros_like(T_vals, dtype=np.float64)
-    for idx, T in enumerate(T_vals):
-        if T <= 1.0e-12:
-            fk = (xi < 0.0).astype(np.float64)
-        else:
-            z = np.clip(xi / T, -500.0, 500.0)
-            fk = 1.0 / (1.0 + np.exp(z))
-        C_w = (F_win * fk[None, :]) @ F_win.conj().T
-        n_w = np.real(np.diag(C_w))
-        Pi_w = np.outer(n_w, n_w) - np.abs(C_w) ** 2
-        out[idx] = float(
-            np.sum(np.outer(s_mask, s_mask) * Pi_w) + np.sum((s_mask**2) * n_w)
-        )
-    return out
-
-
 # ---------------------------------------------------------------------------
 # Compute kernels per figure
 # ---------------------------------------------------------------------------
@@ -405,7 +364,7 @@ def compute_fig5_sse(n_sse_traj: int, n_sse_sweep_traj: int) -> tuple[dict[str, 
 
     # Inset of (d): equilibrium thermal Delta(T) over T in [0, 0.8]
     T_grid = np.linspace(0.0, 0.8, 60)
-    delta_eq_T = _equilibrium_delta_T(T_grid, n_sites=200, k_F=k_F, l_win=5)
+    delta_eq_T = dw.equilibrium_number_variance(T_grid, n_sites=200, k_F=k_F, l_win=5)
 
     dlr_t = np.asarray(sse_ab.delta_lr_mean)
     dlr_gs_t = np.asarray(sse_ab.delta_lr_gauss)
@@ -718,7 +677,7 @@ def plot_all(d2: dict, d3: dict, d5: dict, ds3: dict, dext: dict) -> None:
         ax_ins_c.set_ylabel(r"$\ln(n_0 - n_0^\infty)$", fontsize=6.5, labelpad=1)
         ax_ins_c.legend(loc="lower left", fontsize=6.5, handlelength=1.1, borderpad=0.2)
 
-        _fig_to_pdf_and_webp(fig, HERE / "fig2_lindblad.pdf", WEB_DIR / "repro_2004_fig2_lindblad.webp")
+        plotting.savefig(fig, HERE / "fig2_lindblad.pdf", webp=WEB_DIR / "repro_2004_fig2_lindblad.webp", close=True)
 
         # --- Figure 3: NESS_v2.pdf ---
         fig = plt.figure(figsize=(6.8, 6.4))
@@ -779,7 +738,7 @@ def plot_all(d2: dict, d3: dict, d5: dict, ds3: dict, dext: dict) -> None:
         ax_c.legend(loc="upper right", fontsize=7.5)
         ax_c.set_title(r"(c) Local DOS at $x = 0$")
 
-        _fig_to_pdf_and_webp(fig, HERE / "fig3_ness.pdf", WEB_DIR / "repro_2004_fig3_ness.webp")
+        plotting.savefig(fig, HERE / "fig3_ness.pdf", webp=WEB_DIR / "repro_2004_fig3_ness.webp", close=True)
 
         # --- Figure 5: SSE_new.pdf ---
         fig = plt.figure(figsize=(6.8, 7.0))
@@ -849,7 +808,7 @@ def plot_all(d2: dict, d3: dict, d5: dict, ds3: dict, dext: dict) -> None:
         ax_ins_d.set_ylabel(r"$\Delta_{\mathrm{eq}}$", fontsize=7, labelpad=1)
         ax_ins_d.tick_params(labelsize=6.5)
 
-        _fig_to_pdf_and_webp(fig, HERE / "fig5_sse.pdf", WEB_DIR / "repro_2004_fig5_sse.webp")
+        plotting.savefig(fig, HERE / "fig5_sse.pdf", webp=WEB_DIR / "repro_2004_fig5_sse.webp", close=True)
 
         # --- Figure S3: NGmap.pdf ---
         fig = plt.figure(figsize=(6.4, 6.2))
@@ -898,7 +857,7 @@ def plot_all(d2: dict, d3: dict, d5: dict, ds3: dict, dext: dict) -> None:
         ax_c.set_ylabel(r"Site index $j$")
         ax_c.set_title(r"(c) Exact deterministic spatial non-Gaussianity map at $t = 10 J^{-1}$ ($N = 20$, $\gamma = J$)")
 
-        _fig_to_pdf_and_webp(fig, HERE / "figS3_ngmap.pdf", WEB_DIR / "repro_2004_figS3_ngmap.webp")
+        plotting.savefig(fig, HERE / "figS3_ngmap.pdf", webp=WEB_DIR / "repro_2004_figS3_ngmap.webp", close=True)
 
         # --- Extension figure: Exact Fock Lindblad, Boundary-Driven Diffusive Wire & Keldysh G^K ---
         fig, axes = plt.subplots(2, 2, figsize=(7.0, 5.8))
@@ -956,10 +915,11 @@ def plot_all(d2: dict, d3: dict, d5: dict, ds3: dict, dext: dict) -> None:
         ax3.set_title(r"(d) NESS Keldysh $G^K_\omega(0, 0)$ ($k_F = \pi/4$)")
         ax3.legend(loc="upper right", fontsize=7.5)
 
-        _fig_to_pdf_and_webp(
+        plotting.savefig(
             fig,
             HERE / "fig_exact_fock_and_diffusive.pdf",
-            WEB_DIR / "repro_2004_exact_fock_and_diffusive.webp",
+            webp=WEB_DIR / "repro_2004_exact_fock_and_diffusive.webp",
+            close=True,
         )
 
 

@@ -16,7 +16,6 @@ import jax
 import jax.numpy as jnp
 import matplotlib
 import numpy as np
-from scipy.linalg import cholesky, eigh
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -29,72 +28,6 @@ OUT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = OUT_DIR.parents[1]
 ASSET_DIR = REPO_ROOT / "docs/assets/benchmarks/dolgirev_qu_fermi_polaron"
 CACHE_PATH = OUT_DIR / "fermi_polaron_2d_cache.npz"
-
-
-def rpa_2d_radial_L0(H: fp.FermiPolaron2DRadial, X0: jax.Array, Xr: jax.Array, *, max_empty: int = 45) -> np.ndarray:
-    """Exact linearized collective-mode RPA spectrum in the K_0 = 0 radial sector (2209.10998 Eqs. 28-31)."""
-    p = np.asarray(H.p, dtype=np.float64)
-    n_lam = H.n_lam
-    inv_m = 1.0 / H.m_imp
-    G_list = [None] * (2 * n_lam + 1)
-    G_list[n_lam] = np.asarray(X0 @ X0.T)
-    for m in range(1, n_lam + 1):
-        Gm = np.asarray(Xr[m - 1] @ Xr[m - 1].T)
-        G_list[n_lam + m] = Gm
-        G_list[n_lam - m] = Gm
-    Hs = np.asarray(H.hartree_fock(jnp.asarray(np.stack(G_list, axis=0))))
-
-    Uos, Ues, diags = [], [], []
-    for n in range(n_lam + 1):
-        hn = 0.5 * (Hs[n_lam + n] + Hs[n_lam + n].T)
-        ev, U = np.linalg.eigh(hn)
-        occ_w = np.einsum("ij,jk,ik->i", U.T, G_list[n_lam + n], U.T)
-        occ = np.where(occ_w > 0.5)[0]
-        emp = np.where(occ_w <= 0.5)[0][:max_empty]
-        Uos.append(U[:, occ])
-        Ues.append(U[:, emp])
-        diags.append((ev[emp][:, None] - ev[occ][None, :]).ravel())
-
-    def solve_sector(n_start: int) -> np.ndarray:
-        ns = list(range(n_start, n_lam + 1))
-        offs = [0]
-        for n in ns:
-            offs.append(offs[-1] + len(diags[n]))
-        D = offs[-1]
-        A = np.zeros((D, D), dtype=np.float64)
-        B = np.zeros((D, D), dtype=np.float64)
-        for idx, n in enumerate(ns):
-            s0, s1 = offs[idx], offs[idx + 1]
-            A[s0:s1, s0:s1] = np.diag(diags[n])
-        for idx in range(len(ns) - 1):
-            n, m = ns[idx], ns[idx + 1]
-            fac = -0.5 * inv_m * (math.sqrt(2.0) if n == 0 else 1.0)
-            Ue_n, Uo_n = Ues[n], Uos[n]
-            Ue_m, Uo_m = Ues[m], Uos[m]
-            Pee = Ue_n.T @ (p[:, None] * Ue_m)
-            Poo = Uo_n.T @ (p[:, None] * Uo_m)
-            Peo = Ue_n.T @ (p[:, None] * Uo_m)
-            Poe = Uo_n.T @ (p[:, None] * Ue_m)
-            dim_n, dim_m = len(diags[n]), len(diags[m])
-            blkA = fac * np.einsum("ac,bd->abcd", Pee, Poo).reshape(dim_n, dim_m)
-            blkB = fac * np.einsum("ad,bc->abcd", Peo, Poe).reshape(dim_n, dim_m)
-            sn0, sn1 = offs[idx], offs[idx + 1]
-            sm0, sm1 = offs[idx + 1], offs[idx + 2]
-            A[sn0:sn1, sm0:sm1] = blkA
-            A[sm0:sm1, sn0:sn1] = blkA.T
-            B[sn0:sn1, sm0:sm1] = blkB
-            B[sm0:sm1, sn0:sn1] = blkB.T
-        Mp = 0.5 * ((A + B) + (A + B).T)
-        Mm = 0.5 * ((A - B) + (A - B).T)
-        L = cholesky(Mm, lower=True)
-        S = L.T @ Mp @ L
-        S = 0.5 * (S + S.T)
-        w2 = eigh(S, eigvals_only=True)
-        return np.sqrt(np.maximum(w2, 0.0))
-
-    w_even = solve_sector(0)
-    w_odd = solve_sector(1)
-    return np.sort(np.concatenate([w_even, w_odd]))
 
 
 def compute_all_2d() -> dict:
@@ -376,9 +309,9 @@ def compute_all_2d() -> dict:
         s7_1 = fp.solve_2d_radial(H7_1, extra_n0=0, tol=1e-9, max_iter=200)
         s7_4 = fp.solve_2d_radial(H7_4, extra_n0=1, tol=1e-9, max_iter=200)
 
-        w_cm_0 = rpa_2d_radial_L0(H7_0, X0_0, Xr_0, max_empty=45) / H7_1.E_F
-        w_cm_1 = rpa_2d_radial_L0(H7_1, s7_1.X0, s7_1.Xr, max_empty=45) / H7_1.E_F
-        w_cm_4 = rpa_2d_radial_L0(H7_4, s7_4.X0, s7_4.Xr, max_empty=45) / H7_1.E_F
+        w_cm_0 = fp.rpa_2d_radial_L0(H7_0, X0_0, Xr_0, max_empty=45) / H7_1.E_F
+        w_cm_1 = fp.rpa_2d_radial_L0(H7_1, s7_1.X0, s7_1.Xr, max_empty=45) / H7_1.E_F
+        w_cm_4 = fp.rpa_2d_radial_L0(H7_4, s7_4.X0, s7_4.Xr, max_empty=45) / H7_1.E_F
         w_cm_grid = np.linspace(0.0, 40.0, 801)
         data["fig7_w"] = w_cm_grid
         data["fig7_width"] = np.asarray([0.28, 0.22, 0.22])  # Gaussian width (E_F) for g = 0, x = 1, x = 4

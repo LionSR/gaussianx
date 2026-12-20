@@ -34,6 +34,11 @@ from gaussianx import plotting
 from gaussianx.models import boson_kondo as bk
 from gaussianx.experiment import read_arrays, read_rows, write_arrays, write_rows
 
+try:
+    from benchmarks.boson_kondo.reproduce_boson_kondo import _penalty_schedule, _safe_dt
+except ModuleNotFoundError:
+    from reproduce_boson_kondo import _penalty_schedule, _safe_dt
+
 OUT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = OUT_DIR.parents[1]
 ASSET_DIR = REPO_ROOT / "docs/assets/benchmarks/ashida_2019_boson_kondo"
@@ -53,18 +58,6 @@ ISO_RHOS = (0.6e12, 1.2e12, 1.8e12, 3.0e12, 4.5e12, 6.0e12)
 ISO_HZ = (-120.0, -90.0, -60.0, -30.0, 0.0, 30.0, 60.0, 90.0, 120.0)
 XXZ_HZ = (-62.0, -41.0, -21.0, 0.0, 21.0, 41.0, 62.0)
 CONVERGENCE_POINTS = ("xxz_6.0e+11", "xxz_1.2e+12", "iso_wf_2")  # trajectories kept for every basis
-
-
-# The papers give no penalty strength. This schedule is our choice. It scales lambda with g_perp * sqrt(rho), the
-# variable against which omega_mag is tested, and omega_mag grows with lambda, so the sqrt(rho) law and the
-# XXZ/SU(2) ratio measured with it are not independent of the schedule (compare the `lam_fixed` runs).
-def _penalty_schedule(rho_cm3: float, anisotropy: float, *, lam0: float = 400.0, rho0: float = 6.0e11) -> float:
-    return float(lam0 * anisotropy * math.sqrt(rho_cm3 / rho0))
-
-
-def _safe_dt(lam: float, *, cap: float) -> float:
-    """RK4 step that keeps the App. C penalty stable (lam * dt <= 0.113)."""
-    return float(min(cap, 0.113 / max(lam, 1e-6)))
 
 
 # The precession peaks are read from the first ANALYSIS_T_MAX of m_z(t), before the m_z revivals split the
