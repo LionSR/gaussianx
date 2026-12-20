@@ -287,4 +287,4 @@ audit:
   by: OpenAI Codex (GPT-6)
   verdict: passed
   report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/shi_2020_thermal.md
-  digest: sha256:0d73e6bc9a162f8e
+  digest: sha256:fdd1980c4029fdac

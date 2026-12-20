@@ -1,5 +1,25 @@
 # Independent audit of string breaking in the U(1) and SU(2) chains
 
+## Independent review at `dc7728f8`
+
+**20 December 2026 · OpenAI Codex (GPT-6) · Passed under the nine current questions**
+
+Both papers retain partial coverage. The review covered the eight changes to the record since `011e9174`, both source archives, the drivers and all eight CSV files. The missing results for competing initial states remain a limitation. The current question 6 asks whether the rule for choosing a state is disclosed. Record line 78 gives that rule and identifies the missing data. The earlier audit’s question 8 also required the alternatives themselves.
+
+Line references refer to the [record at `dc7728f8`](https://github.com/LionSR/gaussianx/blob/dc7728f892dc345ad0681d7aec24b8e9e25389b7/docs/benchmarks/lgt/sala_2018_lgt.yml). Unqualified filenames lie in `benchmarks/lgt/`.
+
+1. **Yes.** The record separates the variational targets from published MPS references. The full search in [Sec. V](https://arxiv.org/pdf/1805.05190v2#page=10) covers four parity sectors. The local search covers one at odd separations and two at even separations. The [proceedings](https://arxiv.org/pdf/1811.04899v1) lack a local run at the caption’s $g=0.1$ (record 12–38, 104–166).
+2. **Yes.** The twelve published energies and six percentages agree with [Table I](https://arxiv.org/pdf/1805.05190v2#page=10). The driver reads the two energy columns independently and computes the local percentage from the MPS energy (`reproduce_su2_static.py` 27–35, 71–92). The published peak $1.35$ appears in [Sec. IV.B](https://arxiv.org/pdf/1805.05190v2#page=5).
+3. **Yes.** The sector labels follow from the energy selection. The published parity expectations come from a separate MPS calculation. The proceedings plots reuse the longer paper’s local data (record 303, 352, 369).
+4. **Yes.** Neither [source archive](https://arxiv.org/src/1805.05190v2) nor the [proceedings archive](https://arxiv.org/src/1811.04899v1) includes numerical curve tables. Reading the Gaussian paths in `fig1.pdf` gives $(5.10,9.46\times10^{-4})$ and $(6.65,3.07\times10^{-4})$, within the stated graphical precision. Record 254 and 303 identify the $x$ conflict, the flux legend conflict and the discrepant Fig. 4(l) stars.
+5. **Yes.** All eight CSVs support the revised summaries. Two vacuum energies round to the published values. The bare quench peaks at $1.349288$, the Fig. 5(b) sum is $-0.74999968$, and the largest reflected flux difference is $0.001002$ (`fig2_3_u1_dynamics.csv` 544–546, `fig5_su2_correlations.csv` 42–81, `fig6_su2_flux.csv` 12810, 12834).
+6. **Yes.** Record 52, 66, 78 and 335 disclose the inferred coupling and mass, minimum-energy selection and local threshold $C_2>-0.1$. All 36 stored pairs select the lower energy. The files cannot establish agreement among different starts within a sector (`fig1_u1_potential.csv` 1, `fig4_su2_static.csv` 1).
+7. **Yes, by disclosure.** Above tolerance are 5 of 6 vacuum rows, 3 of 77, 1 of 222 and 1 of 78 points in Fig. 1, and 37 of 72 in Fig. 4. Record 78, 172, 270, 286, 319 and 335 identify missing diagnostics and the absence of time-step refinement. The Fig. 6 total energy increases by $0.55510,1.78931,1.38384$ in units of $\varepsilon$.
+8. **Yes.** Reversing $s_1$ changes the bare singlet correlation from $-3/4$ to $+1/4$. The U(1) test rejects a second annihilation or creation on the emptied or filled orbital. The indefinite Coulomb kernel fails positivity (`test/variational/test_lgt.py` 194–206, 247–260 and `test/variational/test_extensions.py` 345–349).
+9. **Yes.** At `dc7728f8` the first vacuum point was rerun with `PYTHONPATH=$PWD/src:$PWD JAX_PLATFORMS=cpu .venv/bin/python -B` and scoped 64-bit arithmetic. For $N=40$, $\varepsilon=m=g=1$, `kernel="obc"`, `normal_only=True`, `tol=1e-10` and `max_steps=600`, L-BFGS from the bare vacuum gave $E/\varepsilon=-64.25594866483983$ in 31 steps, residual $6.31\times10^{-12}$. This reproduces the saved Barzilai–Borwein energy to six decimals (`table1_su2_vacuum.csv` 2).
+
+## Earlier review under the twelve questions
+
 20 December 2026 · OpenAI Codex (GPT-6) · **Findings**
 
 Both papers warrant **partial** coverage. The most significant differences occur in the minima of the massless U(1) potential deviation and the SU(2) charge correlation near string breaking. A separate calculation recovers the first vacuum energy to every decimal saved. It leaves the discrepancies in the charged systems unresolved.

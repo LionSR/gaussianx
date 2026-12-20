@@ -1,5 +1,23 @@
 # Independent audit of pairing and charge order at finite temperature
 
+## Independent review at `4072be03`
+
+**20 December 2026 · OpenAI Codex (GPT-6) · Passed**
+
+The changes since `2f7f3649` preserve the numerical claims and the **Unconfirmed** classification. I checked the [Letter](https://arxiv.org/pdf/1912.11907v1), its [source figures](https://arxiv.org/src/1912.11907v1), the [revised record](https://github.com/LionSR/gaussianx/blob/4072be03c4409233815290a39041d7ce098826d7/docs/benchmarks/electron_phonon/shi_2020_thermal.yml), the plotted comparisons and all 30 cited tables. I wrote neither the code nor the record.
+
+1. **Coverage — Yes.** The ledger covers the Holstein boundaries and domains, the Hubbard flow and both imaginary-time insets, and all four panels of Fig. 3. The domain comparison is qualitative. The stiffness study is an extension.
+2. **External references — Yes.** The tables and legends distinguish the authors’ curves from the calculations. Re-extraction from the original figures recovered all 1,972 Fig. 2 coordinates and all 101 filling rows, including their reading tolerances.
+3. **Independence — Yes.** The covariance flow and scalar gap equation are distinct calculations. The three identities in `temperature/compare.py` are consistency checks. Particle–hole reflection supplies no extra independent solutions.
+4. **Source accuracy — Yes.** Independent tick calibration reproduced all 778 Fig. 3(a,b) ordinates within $5.0\times10^{-9}$ for vertices and $1.3\times10^{-5}$ for marker centers. The conditional Fig. 1(b) estimate at 600 dpi was $0.42232$, within $0.4225\pm0.0011$.
+5. **Precision — Yes.** The maximum blue-boundary difference was $0.004689$ in $g/t$. At $g/t=5$ the uniform gap differed by at most $0.00016415\,t$ through $T/t=0.99$ and by $0.024418\,t$ at $1.03$. All 295 response signs agree with the increment. All 34 mixed states lie above the tangent, and ten coincide with the upper mixed-branch filling grid.
+6. **Selection — Yes.** The eight fitted circles select $q(0)=(0.2125,0)$ and $\tau=200$ among 630 choices. The fit, checkerboard origin, shift $f_s=f+10\nu$ and finite increment are disclosed. Minimizing over all 64 domain states recovers all 11 reported minima.
+7. **Convergence — Yes.** All twelve tangent endpoints converged with residuals below $10^{-11}$. The record and linked notes identify 35 stalls on 23 cuts, two capped probes and 28 of 61 finite-time lattice flows still above the stationary tolerance.
+8. **Failure controls — Yes.** `temperature/compare.py` accepted the saved data and rejected three separate in-memory changes. Omitting the spin factor shifted $\mu$ by $4.793\,t$, mixing branches gave $\chi\kappa=-4.35154$, and keeping the staggered sign gave an error of $0.23991\,t$.
+9. **Fresh calculation — Yes.** At $T/t=0.205$ on the periodic $50\times50$ lattice, a direct sum over 2,500 momenta with `scipy.optimize.brentq` gave $\Delta/t=0.0349641879080332$ and $f/t=-2.154864680204305$ per site. The CPU double-precision flow `shi_bcs.bcs.relax` reached $0.0349641881$ at $\tau=7910.2$. The fitted flow gave $0.0539500835$ at $\tau=200$ (`shi_bcs/fig2.csv`, lines 43, 104 and 1308).
+
+## Earlier review under the twelve questions
+
 OpenAI Codex (GPT-6) · 20 December 2026
 
 **Verdict — passed.** The evidence supports the record's classification **Unconfirmed**. A finite stopping time inferred from Fig. 2 accounts for the gap tail. The converged Holstein solutions leave discrepancies in the staggered gap in Fig. 3. Both limitations are visible in the comparisons.
