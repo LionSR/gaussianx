@@ -1,5 +1,23 @@
 # Independent audit of the Bose–Hubbard calculation of Guaita et al.
 
+## Independent review at `dc7728f8`
+
+**20 December 2026 · OpenAI Codex (GPT-6) · Findings**
+
+The changes since `011e9174` affect the wording of the [record](https://github.com/LionSR/gaussianx/blob/dc7728f892dc345ad0681d7aec24b8e9e25389b7/docs/benchmarks/bosonic_geometry/guaita_2019_bose_hubbard.yml), cited below as **R**. The benchmark scripts, relevant solvers, figures and 13 tables are unchanged. The revised wording introduces no factual discrepancy. The limits on convergence remain. Short filenames refer to `benchmarks/bose_hubbard/`.
+
+1. **Yes.** R lines 12–16 and 100–144 distinguish the ten numerical figures from the diagrams, the external DMRG curve and the thermal extension. The missing bare upper edge in Fig. 3 and the missing $U=1$ spectra in Fig. 5 justify **partial** coverage.
+2. **Yes.** [Fig. 1, p. 3](https://arxiv.org/pdf/1907.04837v2#page=3) supports the ordering in R lines 331–333. The six-digit energies are local values from `fig1_ground.csv:32`. The paper extrapolates DMRG to infinite size and gives no six-digit values there.
+3. **Yes.** R lines 194, 291 and 307 identify direct formulas, the imposed zero mode and the identical continuum edges at all 51 momenta in `fig11_iterated_bogoliubov.csv` as consistency checks.
+4. **Yes, within graphical precision.** The [source archive](https://arxiv.org/src/1907.04837v2) contains no numerical tables. The readings in R lines 80 and 275 agree with [Fig. 4](https://arxiv.org/pdf/1907.04837v2#page=6) and [Fig. 8](https://arxiv.org/pdf/1907.04837v2#page=9). The respective signed differences are about $-0.11$ in gap units of $U$ and $-0.85,-0.21$ in survival probability, with reading uncertainties of $0.02$ and $0.01$. The momentum assignment remains approximate.
+5. **Yes.** The 9,761 saved rows support the stated precision. All 120 samples with $\mu>-2$ satisfy $E_{\mathrm{coh}}>E_g>E_{\mathrm{Bog}}$. Both vacuum rows give equality. The six dispersions and eight gap series support R lines 178 and 210. At $k=90$ only two saved samples exceed half the peak height, as stated in R line 259.
+6. **Yes.** R lines 227, 243, 275 and 317 disclose the normalizations, broadenings, inferred momenta and branch selection. All six trajectories remain visible. At all eight spectral settings the selected phase minimizes the recorded free energy (`fig_thermal_selection.csv:2–14`).
+7. **Cannot tell.** R lines 92 and 194 disclose missing diagnostics. `src/gaussianx/observable/low_rank.py:363–424` discards refinement status and can substitute a midpoint. For the 19 missing roots in `fig3_merge_zoom.csv:42–60`, residuals and bracket histories would distinguish a missed root from an absent mode. The normal branch lacks stored convergence status (`src/gaussianx/models/bose_hubbard.py:111–115`), and the 501-site trajectories lack a refinement estimate.
+8. **Yes.** The largest uniform density residual in `fig6_k0_ward.csv` is $4.25\times10^{-13}$. The finite-momentum spectral maxima are $0.0565,0.7656,2.1668$. `test/variational/test_bose_hubbard.py:269–279` requires a nonzero response in the control.
+9. **Yes.** A fresh CPU run with JAX 0.12.1 and 64-bit arithmetic used `PYTHONPATH=$PWD/src:$PWD JAX_PLATFORMS=cpu .venv/bin/python -B -` and the point calculations in `ground_and_gap.py:39–42,178–182`. At $(N,U,\mu)=(501,1,4)$ the Gaussian energy per site differed from `fig1_ground.csv:32` by $-7.11\times10^{-15}$. At $N=101$, $n=1$, $1/U=5000$ the run returned $2E_0/U=0.5406273645812982$ and $\omega_1/U=0.6693194536227152$, the latter $1.28\times10^{-10}$ above `fig4_higgs.csv:45`.
+
+## Earlier review under the twelve questions
+
 **20 December 2026 · OpenAI Codex (GPT-6) · Findings**
 
 **Partial** describes the coverage accurately. The archive lacks the upper edge of the bare pair band in Fig. 3 and the $U=1$ spectra in Fig. 5. The reported differences in the weak-coupling gap and the two middle survival trajectories are visible in the paper. The open audit question is whether every archived run converged. The record identifies the limits of the available evidence.
