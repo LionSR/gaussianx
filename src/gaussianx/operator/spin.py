@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 
 from ..group import su2
@@ -166,24 +167,16 @@ class SpinHamiltonian:
                 u2 = ref.su2_matrices()
                 lam = ref.lam if isinstance(ref, ThermalSpinCoherent) else None
                 N = self.h.shape[0]
-                axes = ("x", "y", "z")
-                total = jnp.zeros((), dtype=jnp.float64)
-                for i in range(N):
-                    for a in range(3):
-                        if float(jnp.abs(self.h[i, a])) > 0.0:
-                            val = tr.expect_su2(u2, ((i, axes[a]),), S=ref.spin, lam=lam).real
-                            total = total - self.h[i, a] * scale * val
-                for i in range(N):
-                    for j in range(i + 1, N):
-                        for a in range(3):
-                            for b in range(3):
-                                coeff = self.J[i, j, a, b]
-                                if float(jnp.abs(coeff)) > 0.0:
-                                    val = tr.expect_su2(
-                                        u2, ((i, axes[a]), (j, axes[b])), S=ref.spin, lam=lam
-                                    ).real
-                                    total = total - coeff * (scale * scale) * val
-                return total
+                rows, cols = np.triu_indices(N, k=1)
+                m = jax.vmap(lambda i: tr.su2_moments(u2, (i,), S=ref.spin, lam=lam))(
+                    jnp.arange(N)
+                )  # (N, 3)
+                C = jax.vmap(lambda i, j: tr.su2_moments(u2, (i, j), S=ref.spin, lam=lam))(
+                    rows, cols
+                )  # (N(N-1)/2, 3, 3)
+                E1 = -scale * jnp.sum(self.h * m.real)
+                E2 = -(scale * scale) * jnp.sum(self.J[rows, cols] * C.real)
+                return E1 + E2
 
             if isinstance(ref, ClusterState):
                 return self._energy_cluster(ref, tr)
