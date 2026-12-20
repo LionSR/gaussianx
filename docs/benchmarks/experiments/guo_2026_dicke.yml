@@ -344,3 +344,10 @@ comparison:
         [Magnetization and total spin](nonuniform_dicke/echo.csv) and [independent scores](nonuniform_dicke/scores.csv).
       limits: >-
         Two clusters improve both initial states. The new prediction for Fig. 1(g) misses the late-time total spin from negative y. No distribution or subsystem entropy comparison.
+
+audit:
+  date: 2026-12-20
+  by: OpenAI Codex (GPT-6, independent auditor)
+  verdict: passed
+  report: https://github.com/LionSR/gaussianx/pull/349
+  digest: sha256:3e388be1a05a2e00
