@@ -1,5 +1,7 @@
 """Exercise benchmark navigation, numerical tables and contribution drafts offline."""
 
+import json
+from math import isclose
 from pathlib import Path
 from sys import argv
 from urllib.parse import parse_qs, urlsplit
@@ -117,6 +119,178 @@ def check_explorer(page, site):
     assert rows.locator('a[href$="#note-dispersion-size"]').count() == 1
 
 
+def check_experiments(page):
+    """The experiment index links to the main sections of each comparison."""
+    page.goto("https://guide.test/benchmarks/experiments/")
+    systems = page.locator("article h2 a:not(.headerlink)")
+    targets = systems.evaluate_all("links => links.map(a => a.href)")
+    questions = page.locator("article li a").evaluate_all(
+        "links => links.map(a => a.href)"
+    )
+    assert targets and questions
+    headings = []
+    for url in targets:
+        page.goto(url)
+        citation = page.locator("article .experiment-citation")
+        assert citation.is_visible() and not citation.locator("xpath=ancestor::details").count()
+        assert not page.locator(".experiment-meta [data-implementation]").count()
+        # A figure with one calculation has no selector. Its implementation
+        # belongs to that figure and remains readable without JavaScript.
+        single = page.locator("article .fig-pair:not([data-task]):has(.repro)")
+        for pair in single.all():
+            assert not pair.locator("select").count()
+            method = pair.locator("[data-implementation]")
+            if method.count():
+                assert method.count() == 1
+                assert method.get_attribute("data-implementation")
+                assert method.locator("xpath=ancestor::details").count()
+        ids = page.locator("article h2").evaluate_all("els => els.map(h => h.id)")
+        assert ids and all(ids), url
+        headings.extend(f"{url}#{anchor}" for anchor in ids)
+    assert questions == headings
+
+
+def check_theories(page, site):
+    """Compare two theories on the same measurements, with the plot libraries blocked."""
+    data = json.loads((site / "benchmarks/data.json").read_text())
+    comparable = [
+        (task, group)
+        for task in data["theory_tasks"].values()
+        for group in task["scores"]
+        if group["methods"] >= 2 and group["common"]
+    ]
+    if not comparable:
+        # A catalogue of individual calculations has no paired scores.
+        assert not any(
+            score["common"] and not score["exclusion"]
+            for task in data["theory_tasks"].values()
+            for score in task["scores"]
+        )
+        return
+    task, group = comparable[0]
+    key = task["id"]
+    path = next(
+        r["url"].split("#")[0]
+        for r in data["records"]
+        if r["kind"] == "comparison" and key in r["tasks"]
+    )
+    url = "https://guide.test/benchmarks/" + path
+
+    def serve_asset(route):
+        route.fulfill(path=site / urlsplit(route.request.url).path[1:])
+
+    images = [task["published"], *task["theories"].values()]
+    for asset in (
+        "javascripts/gallery.js",
+        "javascripts/experiments.js",
+        "stylesheets/benchmarks.css",
+        "benchmarks/" + task["point_file"],
+        *("assets/benchmarks/" + panel["image"] for panel in images),
+    ):
+        page.route("https://guide.test/" + asset, serve_asset)
+    page.goto(url + "#" + task["anchor"])
+    assert page.locator("article :target").get_attribute("id") == task["anchor"]
+    pair = page.locator(f'.fig-pair[data-task="{key}"]')
+    published = pair.locator('[data-choice="published"]')
+    theory = pair.locator('.fig-pane:not([data-choice="published"])')
+    picker = theory.locator("select")
+
+    def check_panels(choice):
+        assert picker.input_value() == choice
+        assert pair.locator(".fig-pane-canvas:visible img").evaluate_all(
+            "imgs => imgs.map(i => i.naturalWidth && i.src.split('/assets/benchmarks/').pop())"
+        ) == [task["published"]["image"], task["theories"][choice]["image"]]
+
+    first, second, *_ = task["theories"]
+    assert pair.locator("select").count() == 1
+    options = picker.evaluate("s => Array.from(s.options, o => o.value)")
+    assert options == list(task["theories"])
+    check_panels(first)
+    method = theory.locator(".fig-method:visible")
+    note = pair.locator("[data-theory]:visible")
+    assert not note.count()
+    method.click()
+    assert note.get_attribute("data-theory") == first
+    assert note.locator(".fig-implementation").get_attribute("data-implementation") == (
+        task["theories"][first]["implementation"]
+    )
+    # Native selects handle the arrow keys differently on macOS and Linux.
+    label = data["theories"][task["system"]][second]["label"]
+    picker.press_sequentially(label)
+    assert picker.evaluate("s => s === document.activeElement")
+    check_panels(second)
+    assert parse_qs(urlsplit(page.url).query)["view-" + key] == [second]
+    assert note.get_attribute("data-theory") == second
+    assert note.locator(".fig-implementation").get_attribute("data-implementation") == (
+        task["theories"][second]["implementation"]
+    )
+    assert label in note.inner_text()
+    if "limits" in task["theories"][second]:
+        assert "Limits." in note.inner_text()
+    assert method.get_attribute("aria-controls") == note.get_attribute("id")
+    assert method.get_attribute("aria-expanded") == "true"
+    method.click()
+    assert not note.count()
+
+    scores = pair.locator(".fig-scores")
+    assert scores.locator("th.is-selected").get_attribute("data-score") == second
+    assert scores.locator("td.is-selected").evaluate_all(
+        "cells => cells.map(c => c.dataset.score)"
+    ) == [second for score in task["scores"] if not score["exclusion"]]
+    check_scores(page, scores, task, group)
+
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.goto(f"{url}?view-{key}=published,{second}#{task['anchor']}")
+    check_panels(second)
+    assert published.bounding_box()["x"] < theory.bounding_box()["x"]
+
+
+def check_scores(page, scores, task, group):
+    """Check the mean absolute errors and signed differences for one observable."""
+    row = scores.locator("tr[data-observable]").filter(
+        has=page.get_by_role("button", name=group["observable"], exact=True)
+    )
+    observable = row.locator(".fig-observable")
+    assert row.locator(".fig-error").all_text_contents() == [
+        f"{s['mae']:.4g}" for s in group["scores"].values() if s["count"]
+    ]
+    assert row.locator("[data-within]").evaluate_all(
+        "cells => cells.map(c => c.dataset.within)"
+    ) == [f"{s['within']}/{s['count']}" for s in group["scores"].values() if s["count"]]
+
+    collapsed = scores.locator('.fig-observable[aria-expanded="false"]')
+    assert collapsed.count() == len(task["scores"])
+    assert not scores.locator(".fig-points:visible").count()
+    points = "https://guide.test/benchmarks/" + task["point_file"]
+    with page.expect_response(points) as response:
+        observable.click()
+    measurements = response.value.json()["groups"][group["observable"]]
+    numbers = scores.locator(".fig-values")
+    numbers.wait_for()
+    assert observable.get_attribute("aria-expanded") == "true"
+    assert scores.get_by_role("button", name="Values", pressed=True).is_visible()
+    assert numbers.locator("tbody td[title]").evaluate_all(
+        "cells => cells.map(c => c.title)"
+    ) == [p["id"] for p in measurements]
+    # The numerical view prints prediction minus experiment to five significant digits.
+    actual = [
+        float(s[2:].replace("−", "-"))
+        for s in numbers.locator("small").all_text_contents()
+        if s.startswith("Δ ")
+    ]
+    expected = [
+        value - p["value"]
+        for p in measurements
+        for k in task["theories"]
+        if (value := p["predictions"][k]["prediction"]) is not None
+    ]
+    assert actual and all(
+        isclose(a, b, rel_tol=5e-5) for a, b in zip(actual, expected, strict=True)
+    )
+    observable.click()
+    assert numbers.is_hidden() and collapsed.count() == len(task["scores"])
+
+
 def check_destinations(page, site):
     # Let the browser process the fragment during initial document load.
     page.route(
@@ -164,7 +338,9 @@ def check(site: Path) -> None:
         page.on("pageerror", lambda e: errors.append(str(e)))
         check_queue(page, site)
         check_explorer(page, site)
+        check_experiments(page)
         check_destinations(page, site)
+        check_theories(page, site)
         assert not errors, errors
         browser.close()
 

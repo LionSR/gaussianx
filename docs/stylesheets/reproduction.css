@@ -317,6 +317,19 @@
   gap: 0.2rem 0.55rem;
   font-size: var(--guide-small-size);
 }
+.md-typeset .finding-meta .finding-sources {
+  margin-inline-start: auto;
+  font-size: inherit;
+}
+
+.md-typeset .finding-meta .finding-sources a {
+  color: var(--md-default-fg-color--light);
+}
+
+.md-typeset .finding-meta .finding-sources a:is(:hover, :focus-visible) {
+  color: var(--blue);
+}
+
 .md-typeset .finding-score {
   color: var(--md-default-fg-color--light);
   font-variant-numeric: tabular-nums;
