@@ -543,75 +543,49 @@ def plot_figS6(csv_path: Path, profile_npz: Path) -> None:
         plt.close(fig)
 
 
-def plot_fig2(csv_path: Path) -> None:
-    """1-to-1 match to arXiv:2108.13730v2 Fig. 2 (phase diagram at nu = 1/2 and 1/4)."""
-    df = pd.read_csv(csv_path)
-    (n_sites,) = df["N"].unique()
+FIG2_BRANCH = {
+    "uniform": (plotting.BLUE, "uniform (SC or CDW)"),
+    "pCDW": (plotting.GOLD, "pCDW"),
+    "PS": (plotting.RUST, "PS"),
+}
+
+
+def plot_fig2(points_path: Path, boundaries_path: Path) -> None:
+    """Fig. 2 of arXiv:2108.13730v2 at the scanned grid points: the label of the lowest start at every
+    complete point, the points still incomplete, and the located phase-separation boundary."""
+    points = pd.read_csv(points_path)
+    boundaries = pd.read_csv(boundaries_path)
+    (n_sites,) = points["N"].unique()
     with plotting.style():
-        fig, axes = plt.subplots(1, 2, figsize=(10.2, 4.4), sharey=True)
+        fig, axes = plt.subplots(1, 2, figsize=(10.6, 4.6), sharey=True)
         for ax, nu, title in zip(axes, (0.5, 0.25), (r"$\nu = 1/2$", r"$\nu = 1/4$")):
             for sp in ("top", "right"):
                 ax.spines[sp].set_visible(True)
-            sub = df[np.isclose(df["nu"], nu)]
-            ps = sub[(sub["boundary"] == "PS") & sub["F_z_c"].notna()].sort_values("xi")
-            if len(ps) > 1:
-                xis_ps = ps["xi"].to_numpy()
-                fzs_ps = ps["F_z_c"].to_numpy()
-                # Extend shading smoothly across the full [-3.05, 3.05] vertical axis
-                xi_top = xis_ps[-1] + (4.05 - fzs_ps[-1]) * (xis_ps[-1] - xis_ps[-2]) / max(fzs_ps[-1] - fzs_ps[-2], 1e-6)
-                xi_top = min(max(xi_top, xis_ps[-1] + 0.05), 3.05)
-                xis_fill = np.concatenate(([-3.05], xis_ps, [xi_top, 3.05]))
-                fzs_fill = np.concatenate(([fzs_ps[0]], fzs_ps, [4.05, 4.05]))
-                ax.fill_betweenx(xis_fill, 0.85, fzs_fill, color="#DBEAFE", alpha=0.65, zorder=1)
-                ax.fill_betweenx(xis_fill, fzs_fill, 4.10, color="#FEE2E2", alpha=0.65, zorder=1)
-                ax.plot(
-                    fzs_ps,
-                    xis_ps,
-                    "o--",
-                    color=plotting.BLUE,
-                    ms=4.5,
-                    lw=1.35,
-                    label=rf"NGS Slater ($N={n_sites}$)",
-                    zorder=4,
-                )
-            pcdw = sub[(sub["boundary"] == "pCDW") & sub["F_z_c"].notna()].sort_values("xi")
-            if len(pcdw) > 1:
-                xis_p = pcdw["xi"].to_numpy()
-                fzs_p = pcdw["F_z_c"].to_numpy()
-                # Match PS curve on overlapping xi to shade the pCDW wedge white/cream
-                ps_interp = np.interp(xis_p, xis_ps, fzs_ps)
-                ax.fill_betweenx(xis_p, fzs_p, ps_interp, color="#FEF9C3", alpha=0.85, zorder=2)
-                ax.plot(
-                    fzs_p,
-                    xis_p,
-                    "s-",
-                    color=plotting.GOLD,
-                    ms=4.2,
-                    lw=1.35,
-                    label=rf"CDW–pCDW ($N={n_sites}$)",
-                    zorder=4,
-                )
-
-            if nu == 0.25:
-                ax.text(1.15, 2.3, "SC", fontsize=11, fontweight="bold")
-                ax.text(2.25, 0.25, "PS", fontsize=11, fontweight="bold")
-                ax.text(0.95, -2.75, "CDW", fontsize=10, fontweight="bold")
-                ax.text(1.52, -2.75, "pCDW", fontsize=10, fontweight="bold")
-                ax.axhline(-1.0, xmin=0.0, xmax=0.14, color=plotting.GRAY, ls="--", lw=0.9)
-            else:
-                ax.text(1.25, 2.3, "SC", fontsize=11, fontweight="bold")
-                ax.text(2.65, 0.2, "PS", fontsize=11, fontweight="bold")
-                ax.text(1.15, -2.5, "CDW", fontsize=11, fontweight="bold")
-                ax.axhline(-1.0, xmin=0.0, xmax=0.16, color=plotting.GRAY, ls="--", lw=0.9)
-
-            ax.set_xlim(0.90, 4.05)
-            ax.set_ylim(-3.05, 3.05)
-            ax.set_xticks([1.0, 2.0, 3.0, 4.0])
+            sub = points[np.isclose(points["nu"], nu)]
+            done = sub[sub["complete"]]
+            for branch, (color, label) in FIG2_BRANCH.items():
+                at = done[done["branch"] == branch]
+                ax.plot(at["F_z"], at["xi"], "s", color=color, ms=5.0, mew=0, label=label, zorder=3)
+            open_ = done[done["stop"] != "converged"]
+            ax.plot(open_["F_z"], open_["xi"], "o", mfc="none", mec=plotting.INK, ms=8.0, mew=0.9,
+                    label="lowest start not converged", zorder=4)
+            missing = sub[~sub["complete"]]
+            ax.plot(missing["F_z"], missing["xi"], "x", color=plotting.GRAY, ms=4.0, mew=0.8,
+                    label="incomplete (fewer than 8 starts)", zorder=2)
+            ps = boundaries[np.isclose(boundaries["nu"], nu) & (boundaries["to"] == "PS") & boundaries["F_z_c"].notna()]
+            ps = ps.sort_values("xi")
+            ax.plot(ps["F_z_c"], ps["xi"], "k-", lw=1.1, marker="|", ms=7, label="PS boundary (interpolated)", zorder=5)
+            ax.set_xscale("log")
+            ax.set_xticks([1.0, 2.0, 3.0, 4.0, 5.0], labels=["1", "2", "3", "4", "5"])
+            ax.set_xticks([], minor=True)
+            ax.set_xlim(0.75, 5.4)
+            ax.set_ylim(-3.2, 3.2)
             ax.set_yticks([-3, -2, -1, 0, 1, 2, 3])
             ax.set_xlabel(r"Coupling strength $F_z$")
-            ax.set_title(title, loc="center", fontsize=10)
-            ax.legend(loc="center right", fontsize=7.5, frameon=True, facecolor="white", framealpha=0.92)
+            ax.set_title(f"{title}, $N = {n_sites}$: {int(sub['complete'].sum())} of {len(sub)} points complete",
+                         loc="center", fontsize=10)
         axes[0].set_ylabel(r"$\xi = \log_{10}\beta$")
+        axes[1].legend(loc="center left", bbox_to_anchor=(1.02, 0.5), fontsize=7.5, frameon=False)
         plotting.savepdf(fig, HERE / "fig2_2108_phase_diagram.pdf")
         plt.close(fig)
 
@@ -632,7 +606,7 @@ def main() -> None:
         s5_npz = HERE / "s5_structure.npz"
         s6_csv = HERE / "s6_domain_wall.csv"
         s6_npz = HERE / "s6_profile.npz"
-        f2_csv = HERE / "fig2_boundaries.csv"
+        f2_csv = HERE / "fig2_points.csv"
         if s4_npz.exists():
             plot_fig3(s4_npz)
             plot_figS4(s4_npz)
@@ -644,7 +618,7 @@ def main() -> None:
             plot_figS6(s6_csv, s6_npz)
             print("Wrote figS6_2108_domain_wall.pdf")
         if f2_csv.exists():
-            plot_fig2(f2_csv)
+            plot_fig2(f2_csv, HERE / "fig2_boundaries.csv")
             print("Wrote fig2_2108_phase_diagram.pdf")
 
 

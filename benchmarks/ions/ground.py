@@ -55,6 +55,29 @@ def initial_charts(H, N_e, seeds, fractions, rng, warm=None) -> dict:
     return starts
 
 
+def summary(solution: solve.Solution, seen: dict) -> dict:
+    """Scalars of one stationary point: energy, stopping data and phase descriptors."""
+    n = np.asarray(seen["density"])
+    N = n.size
+    return {
+        "energy": solution.energy,
+        "zero_point": float(seen["zero_point"]),
+        "gradient": solution.gradient,
+        "velocity": solution.velocity,
+        "iterations": solution.iterations,
+        "converged": solution.converged,
+        "cdw": float(seen["cdw"]),
+        # Phase descriptors: occupied neighbors per fermion (1 in a
+        # phase-separated block) and the density imbalance of the halves.
+        "adjacency": float(n[:-1] @ n[1:] / n.sum()),
+        "contrast": float(abs(n[: N // 2].mean() - n[N // 2 :].mean())),
+        "n_coherent": float(seen["n_coherent"]),
+        "n_fluctuation": float(seen["n_fluctuation"]),
+        "number_variance": solve.number_variance(solution.state),
+        "largest_anomalous": float(abs(seen["anomalous"]).max()),
+    }
+
+
 def tag(N, N_e, xi, F_z, hopping, coefficient):
     return f"N{N}_Ne{N_e}_xi{xi:+.2f}_F{F_z:.3f}_t{hopping:g}_c{coefficient:g}"
 
@@ -77,7 +100,6 @@ def main(
     maxiter: int = 20000,
     random_seed: int = 0,
     states: bool = True,
-    resume: bool = False,
 ):
     """Run every seed and keep each stationary point.
 
@@ -101,8 +123,6 @@ def main(
         maxiter: L-BFGS iterations per start.
         random_seed: seed of the symmetry-breaking noise.
         states: write the .npz of the lowest states; the .csv is always written.
-        resume: keep the starts already in <tag>.csv and run only the others
-            (the starts are drawn in the same order, so the result is the same).
     """
     H = solve.model(N, xi, F_z, hopping=hopping, coefficient=coefficient)
     rng = np.random.default_rng(random_seed)
@@ -118,39 +138,15 @@ def main(
     }
     name = tag(N, N_e, xi, F_z, hopping, coefficient)
     path = output / f"{name}.csv"
-    rows = pd.read_csv(path).to_dict("records") if resume and path.exists() else []
-    if rows and paired:
-        raise ValueError("resume does not restore the lowest state that the paired run continues")
-    finished = {(r["seed"], r["fraction"]) for r in rows}
-    starts = {key: init for key, init in starts.items() if key not in finished}
-    lowest = min((r["energy"] for r in rows), default=np.inf)
-    best = None
+    rows, best = [], None
 
     def record(seed, fraction, solution, start, **extra):
         seen = solve.observables(H, solution.state)
-        n = np.asarray(seen["density"])
         rows.append(
             parameters
-            | {
-                "seed": seed,
-                "fraction": fraction,
-                "energy": solution.energy,
-                "zero_point": float(seen["zero_point"]),
-                "gradient": solution.gradient,
-                "velocity": solution.velocity,
-                "iterations": solution.iterations,
-                "converged": solution.converged,
-                "cdw": float(seen["cdw"]),
-                # Phase descriptors: occupied neighbors per fermion (1 in a
-                # phase-separated block) and the density imbalance of the halves.
-                "adjacency": float(n[:-1] @ n[1:] / n.sum()),
-                "contrast": float(abs(n[: N // 2].mean() - n[N // 2 :].mean())),
-                "n_coherent": float(seen["n_coherent"]),
-                "n_fluctuation": float(seen["n_fluctuation"]),
-                "number_variance": solve.number_variance(solution.state),
-                "largest_anomalous": float(abs(seen["anomalous"]).max()),
-                "seconds": perf_counter() - start,
-            }
+            | {"seed": seed, "fraction": fraction}
+            | summary(solution, seen)
+            | {"seconds": perf_counter() - start}
             | extra
         )
         print(rows[-1], flush=True)
@@ -179,8 +175,8 @@ def main(
     for (seed, fraction), solution in zip(starts, solutions):
         seen = record(seed, fraction, solution, start)
         start = start if batch else perf_counter()
-        if solution.energy < lowest:
-            lowest, best = solution.energy, (solution, seen)
+        if best is None or solution.energy < best[0].energy:
+            best = solution, seen
             save("", *best)
     if paired:
         start = perf_counter()

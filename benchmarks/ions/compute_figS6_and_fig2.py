@@ -1,7 +1,7 @@
 """Fig. S6 domain walls (N <= 96) and the Fig. 2 phase boundaries of 2108.13730.
 
 Fig. 2 scans (filling, xi, F_z) at N = 48 with every Slater seed of `ground` (array tasks run
-`--fig2-block BLOCK BLOCKS`), then `--fig2-merge` keeps the lowest energy of each branch
+`--fig2-shard INDEX COUNT`, one cached run per start), then `--fig2-merge` keeps the lowest energy of each branch
 (phase separated, polarized CDW, uniform) and interpolates where the branches cross.
 
 Fig. S6 runs one (N, F_z) point per array task (`--s6-point INDEX`) from the phase-separated
@@ -28,7 +28,8 @@ from scipy.optimize import minimize
 
 from gaussianx.gaussian import fermions
 from gaussianx.models import ions
-from gaussianx.experiment import write_rows
+from gaussianx.observable.spectra import first_downward_zero
+from gaussianx.experiment import Config, Run, records, runs, sweep, write_rows
 
 from . import ground, solve
 
@@ -177,28 +178,66 @@ FIG2_FZ = tuple(float(f) for f in np.round(np.geomspace(0.8, 5.0, 16), 3))
 FIG2_SEEDS = ("free", "cdw", "ps", "half")
 FIG2_FRACTIONS = (1.0, 0.5)  # initial lambda as a fraction of the full polaron shift
 FIG2_STARTS = len(FIG2_SEEDS) * len(FIG2_FRACTIONS)
-FIG2_RUNS = HERE / "runs" / "fig2"
+FIG2_RUNS = HERE / "runs" / "fig2_starts"
 
 
-def fig2_points() -> list[tuple[float, float, float]]:
-    """(filling, xi, F_z) of the Fig. 2 scan, filling-major so that a block mostly shares one shape."""
-    return [(nu, xi, F_z) for nu in (0.5, 0.25) for xi in FIG2_XI for F_z in FIG2_FZ]
+class Fig2Start(Config):
+    """One Slater start of the Fig. 2 scan. Every field enters the run's identity."""
+
+    nu: float
+    xi: float
+    F_z: float
+    seed: str
+    fraction: float
+    N: int = FIG2_N
+    gtol: float = 1e-6
+    maxiter: int = 10000
+
+    @property
+    def slug(self) -> str:
+        return f"nu{self.nu:g}_xi{self.xi:+.1f}_F{self.F_z:.3f}_{self.seed}{self.fraction:g}"
 
 
-def run_fig2_block(block: int, blocks: int) -> None:
-    """Minimize all Slater seeds at one contiguous block of the scan, skipping points already written."""
-    points = fig2_points()
-    size = -(-len(points) // blocks)
-    for nu, xi, F_z in points[block * size : (block + 1) * size]:
-        N_e = round(nu * FIG2_N)
-        name = ground.tag(FIG2_N, N_e, xi, F_z, solve.HOPPING, solve.COEFFICIENT)
-        path = FIG2_RUNS / f"{name}.csv"
-        if path.exists() and len(pd.read_csv(path)) == FIG2_STARTS:
-            continue
-        ground.main(
-            FIG2_N, N_e, xi, F_z, FIG2_RUNS, seeds=FIG2_SEEDS, fractions=FIG2_FRACTIONS, gtol=1e-6, maxiter=10000, states=False, resume=True
-        )
-        print(f"wrote {path}", flush=True)
+def fig2_starts() -> list[Fig2Start]:
+    """Every start of the scan: filling, xi, F_z, then the seeds and fractions in the order they are drawn."""
+    return [
+        Fig2Start(nu=nu, xi=xi, F_z=F_z, seed=seed, fraction=fraction)
+        for nu in (0.5, 0.25)
+        for xi in FIG2_XI
+        for F_z in FIG2_FZ
+        for seed in FIG2_SEEDS
+        for fraction in FIG2_FRACTIONS
+    ]
+
+
+def stop_reason(converged: bool, iterations: int, maxiter: int) -> str:
+    """Why L-BFGS stopped: at the tolerance, at the step cap, or on a line search that found no step."""
+    if converged:
+        return "converged"
+    return "max_steps" if iterations >= maxiter else "line_search"
+
+
+@jax.enable_x64()
+def solve_fig2_start(config: Fig2Start, run: Run) -> dict:
+    """Minimize one start. All starts of a point are drawn from one generator in the order of
+    `fig2_starts`, so a start is the same whether its point is run whole or one start at a time."""
+    H = solve.model(config.N, config.xi, config.F_z)
+    charts = ground.initial_charts(
+        H, round(config.nu * config.N), FIG2_SEEDS, FIG2_FRACTIONS, np.random.default_rng(0)
+    )
+    start = time.perf_counter()
+    solution = solve.solve(H, charts[config.seed, config.fraction], gtol=config.gtol, maxiter=config.maxiter)
+    row = ground.summary(solution, solve.observables(H, solution.state))
+    row |= {"stop": stop_reason(row["converged"], row["iterations"], config.maxiter), "seconds": time.perf_counter() - start}
+    print(f"{run.path.name}: {row}", flush=True)
+    return row
+
+
+def fig2_records() -> pd.DataFrame:
+    """One row per start from the runs under FIG2_RUNS; of several caps for one start, the largest."""
+    rows = pd.DataFrame(records(runs(FIG2_RUNS)))
+    start = ["nu", "xi", "F_z", "seed", "fraction"]
+    return rows.sort_values("maxiter").drop_duplicates(start, keep="last").sort_values(start)
 
 
 def _branch(adjacency: float, contrast: float) -> str:
@@ -208,43 +247,68 @@ def _branch(adjacency: float, contrast: float) -> str:
     return "pCDW" if contrast > 0.3 else "uniform"
 
 
-def _crossing(F_z: np.ndarray, gap: np.ndarray) -> float:
-    """Coupling where `gap` first turns from positive to negative, linearly interpolated."""
-    k = np.flatnonzero((gap[:-1] >= 0.0) & (gap[1:] < 0.0))
-    if not k.size:
-        return float("nan")
-    k = k[0]
-    return float(F_z[k] + gap[k] * (F_z[k + 1] - F_z[k]) / (gap[k] - gap[k + 1]))
-
-
 def merge_fig2() -> None:
-    """Lowest energy per branch at every point (fig2_branches.csv) and the boundaries between them."""
-    rows = pd.concat([pd.read_csv(path) for path in sorted(FIG2_RUNS.glob("*.csv"))])
-    # A start that stopped at the iteration cap is not a stationary point and never enters a branch.
-    print(f"fig2: {int((~rows['converged']).sum())} of {len(rows)} starts unconverged, dropped", flush=True)
-    rows = rows[rows["converged"]].copy()
-    rows["nu"] = rows["N_e"] / rows["N"]
+    """Tables of the Fig. 2 scan from the stored runs.
+
+    fig2_starts.csv: every start with its stop reason. fig2_points.csv: per grid point the number
+    of starts, the lowest start (label, energy, residual, stop reason) and the lowest PS and
+    non-PS energies among converged starts. fig2_boundaries.csv: per (filling, xi) the adjacent
+    pair of complete grid points between which the label changes, with the interpolated crossing
+    of the converged branch energies where both branches exist at both points.
+    """
+    rows = fig2_records()
     rows["branch"] = [_branch(a, c) for a, c in zip(rows["adjacency"], rows["contrast"])]
-    keys = ["nu", "xi", "F_z", "branch"]
-    best = rows.loc[rows.groupby(keys)["energy"].idxmin()].sort_values(keys)
-    columns = [*keys, "N", "energy", "gradient", "converged", "seed", "fraction", "adjacency", "contrast", "cdw"]
-    write_rows(HERE / "fig2_branches.csv", best[columns].to_dict("records"))
+    start_columns = ["nu", "xi", "F_z", "seed", "fraction", "N", "maxiter", "energy", "gradient", "iterations",
+                     "converged", "stop", "branch", "adjacency", "contrast", "cdw", "seconds"]
+    write_rows(HERE / "fig2_starts.csv", rows[start_columns].to_dict("records"))
+
+    points = []
+    for (nu, xi, F_z), point in rows.groupby(["nu", "xi", "F_z"]):
+        lowest = point.loc[point["energy"].idxmin()]
+        converged = point[point["converged"]]
+        ps = converged[converged["branch"] == "PS"]["energy"].min()
+        other = converged[converged["branch"] != "PS"]
+        points.append({
+            "nu": nu, "xi": xi, "F_z": F_z, "N": FIG2_N, "starts": len(point),
+            "complete": len(point) == FIG2_STARTS, "branch": lowest["branch"], "energy": lowest["energy"],
+            "gradient": lowest["gradient"], "iterations": lowest["iterations"], "stop": lowest["stop"],
+            "seed": lowest["seed"], "fraction": lowest["fraction"],
+            "unconverged_starts": int((~point["converged"]).sum()),
+            "energy_ps": ps, "energy_other": other["energy"].min(),
+            "branch_other": other.loc[other["energy"].idxmin(), "branch"] if len(other) else "",
+        })
+    scan = pd.DataFrame(
+        [(nu, xi, F_z) for nu in (0.5, 0.25) for xi in FIG2_XI for F_z in FIG2_FZ], columns=["nu", "xi", "F_z"]
+    )
+    points = scan.merge(pd.DataFrame(points), how="left", on=["nu", "xi", "F_z"])  # points without a start stay listed
+    points = points.fillna({"N": FIG2_N, "starts": 0, "complete": False, "unconverged_starts": 0, "branch": "", "stop": ""})
+    points = points.astype({"N": int, "starts": int, "complete": bool, "unconverged_starts": int})
+    write_rows(HERE / "fig2_points.csv", points.to_dict("records"))
 
     boundaries = []
-    for (nu, xi), point in best.groupby(["nu", "xi"]):
-        E = point.pivot(index="F_z", columns="branch", values="energy")
-        others = E.drop(columns="PS", errors="ignore").min(axis=1)
-        if "PS" in E:
-            both = E["PS"].notna() & others.notna()
-            F_c = _crossing(E.index[both].to_numpy(), (E["PS"] - others)[both].to_numpy())
-            boundaries.append({"N": FIG2_N, "nu": nu, "boundary": "PS", "xi": xi, "F_z_c": F_c})
-        if nu == 0.25 and {"pCDW", "uniform"} <= set(E):
-            both = E["pCDW"].notna() & E["uniform"].notna()
-            gap = (E["pCDW"] - E["uniform"])[both]
-            F_c = _crossing(gap.index.to_numpy(), gap.to_numpy())
-            boundaries.append({"N": FIG2_N, "nu": nu, "boundary": "pCDW", "xi": xi, "F_z_c": F_c})
+    grid = {F_z: k for k, F_z in enumerate(FIG2_FZ)}
+    for (nu, xi), line in points[points["complete"]].groupby(["nu", "xi"]):
+        line = line.sort_values("F_z").reset_index(drop=True)
+        for lo, hi in zip(line.index[:-1], line.index[1:]):
+            a, b = line.loc[lo], line.loc[hi]
+            if a["branch"] == b["branch"] or grid[b["F_z"]] - grid[a["F_z"]] != 1:
+                continue
+            crossing = float("nan")
+            if "PS" in (a["branch"], b["branch"]):
+                gap = np.array([a["energy_ps"] - a["energy_other"], b["energy_ps"] - b["energy_other"]])
+                if np.isfinite(gap).all():
+                    sign = 1.0 if b["branch"] == "PS" else -1.0
+                    crossing = first_downward_zero([a["F_z"], b["F_z"]], sign * gap)
+            boundaries.append({
+                "N": FIG2_N, "nu": nu, "xi": xi, "from": a["branch"], "to": b["branch"],
+                "F_z_lo": a["F_z"], "F_z_hi": b["F_z"], "F_z_c": crossing,
+                "converged": a["stop"] == "converged" and b["stop"] == "converged",
+            })
     write_rows(HERE / "fig2_boundaries.csv", boundaries)
-    print(f"wrote {HERE / 'fig2_branches.csv'} and {HERE / 'fig2_boundaries.csv'}", flush=True)
+    done = points.groupby("nu")["complete"].agg(["sum", "size"])
+    print(f"fig2 complete points per filling:\n{done}", flush=True)
+    for name in ("fig2_starts.csv", "fig2_points.csv", "fig2_boundaries.csv"):
+        print(f"wrote {HERE / name}", flush=True)
 
 
 @jax.enable_x64()
@@ -252,15 +316,15 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--s6-point", type=int, metavar="INDEX", help=f"0..{len(S6_POINTS) - 1}")
     parser.add_argument("--s6-merge", action="store_true")
-    parser.add_argument("--fig2-block", type=int, nargs=2, metavar=("BLOCK", "BLOCKS"))
+    parser.add_argument("--fig2-shard", type=int, nargs=2, metavar=("INDEX", "COUNT"))
     parser.add_argument("--fig2-merge", action="store_true")
     args = parser.parse_args()
     if args.s6_point is not None:
         run_s6_point(args.s6_point)
     if args.s6_merge:
         merge_s6()
-    if args.fig2_block:
-        run_fig2_block(*args.fig2_block)
+    if args.fig2_shard:
+        sweep(fig2_starts(), solve_fig2_start, shard=tuple(args.fig2_shard), root=FIG2_RUNS)
     if args.fig2_merge:
         merge_fig2()
 
