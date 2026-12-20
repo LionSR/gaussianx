@@ -256,6 +256,9 @@ def run_pulse(
 # ============================================================================
 
 
+CONTROL_HZ = 0.05  # impurity field of the C_y = C_z control (m_z != 0)
+
+
 def compute_fig3_and_fig4(data_dir: Path, *, N_bath: int = 101) -> tuple[dict, dict]:
     """Compute Fig. 3 (spin correlations, 2x2) and Fig. 4 (spectral functions, 1x2) at N_bath=101."""
     print(f"=== Computing Figs. 3 & 4 (Pure Anderson g=0, N_bath={N_bath}) ===")
@@ -299,6 +302,7 @@ def compute_fig3_and_fig4(data_dir: Path, *, N_bath: int = 101) -> tuple[dict, d
         d3[f"{tag}_cy"] = cy
         d3[f"{tag}_cz"] = cz
         d3[f"{tag}_meta"] = np.array([U, Gamma, nd, mz], dtype=np.float64)
+        d3[f"{tag}_residual"], d3[f"{tag}_steps"] = res.residual, res.steps
         print(
             f"  [Fig3({tag})] ({time.perf_counter()-tc:.1f}s) U={U}, G={Gamma}: "
             f"nd={nd:.4f}, mz={mz:+.1e}, C(1)=({cx[0]:+.5f},{cy[0]:+.5f},{cz[0]:+.5f}), "
@@ -315,9 +319,20 @@ def compute_fig3_and_fig4(data_dir: Path, *, N_bath: int = 101) -> tuple[dict, d
                 f"max A={Aw.max():.3f} at w={omega_grid[int(np.argmax(Aw))]:+.3f}"
             )
 
-    np.savez(data_dir / "fig3.npz", **d3)
-    np.savez(data_dir / "fig4.npz", **d4)
-    print(f"Saved fig3.npz & fig4.npz in {time.perf_counter()-t0:.1f}s")
+    # Control for C_y = C_z: the chain of panel (a) in a field h_z, where m_z != 0 and the identity must fail
+    H_h = kp.anderson_chain(N_bath, eps_d=eps_d, U=1.0, V=math.sqrt(0.16), t_0=1.0, gamma=gamma, two_leads=True, hz=CONTROL_HZ)
+    sd = kp.anderson_seed(H_h.h_bath, f_occ=0.0, gamma=gamma, mix_eps=0.03)
+    res = kp.solve_parity_ground(H_h, sd, dt=0.05, tol=1e-8, max_steps=4000).checked()
+    sc = H_h.spin_correlations(res.value)
+    d3["control_cy"], d3["control_cz"] = 0.5 * np.asarray(sc.chi_y), 0.5 * np.asarray(sc.chi_z)
+    d3["control_hz"], d3["control_mz"] = CONTROL_HZ, float(H_h.impurity_mz(res.value))
+    d3["control_residual"], d3["control_steps"] = res.residual, res.steps
+    print(f"  [Fig3 control h_z={CONTROL_HZ}] mz={d3['control_mz']:+.4f}, max|Cy-Cz|={np.max(np.abs(d3['control_cy'] - d3['control_cz'])):.2e}")
+
+    meta = "U, Gamma, n_d, m_z"
+    write_fig(data_dir, 3, d3, dict.fromkeys([k for k in d3 if k.endswith(("_cx", "_cy", "_cz"))] + ["sites"], ("site",)) | dict.fromkeys([k for k in d3 if k.endswith("_meta")], ("meta",)), meta=meta, residual="final stationarity residual and accepted steps of each solve (tol 1e-8)")
+    write_fig(data_dir, 4, d4, {"omega": ("omega",), "a_Aw": ("omega",), "b_Aw": ("omega",), "a_meta": ("meta",), "b_meta": ("meta",)}, meta="U, Gamma, n_d, integral of A over omega")
+    print(f"Saved fig3.nc & fig4.nc in {time.perf_counter()-t0:.1f}s")
     return d3, d4
 
 
@@ -402,7 +417,7 @@ def compute_fig5(data_dir: Path) -> dict:
     gam_k = 1.0 if ((N_k - 1) // 2) % 2 == 0 else -1.0
     V_k = math.sqrt(0.16)
     H_kp_k = kp.anderson_chain(N_k, eps_d=eps_d, U=1.0, V=V_k, gamma=gam_k, two_leads=True)
-    nd_k, x_k = np.zeros_like(g_kondo), np.zeros_like(g_kondo)
+    nd_k, x_k, mz_k, res_k, steps_k = (np.zeros_like(g_kondo) for _ in range(5))
     cur_st = None
     for i, gv in enumerate(g_kondo):
         H = ah.anderson_holstein_chain(
@@ -412,11 +427,11 @@ def compute_fig5(data_dir: Path) -> dict:
         res = ah.solve_anderson_holstein_ground(H, sd, tol=1e-8, max_steps=600).checked()
         cur_st = res.value
         obs = H.observables(cur_st)
-        nd_k[i] = float(obs.n_d)
-        x_k[i] = float(obs.x)
+        nd_k[i], x_k[i], mz_k[i] = float(obs.n_d), float(obs.x), float(obs.m_z)
+        res_k[i], steps_k[i] = res.residual, res.steps
     print(f"  [Fig5a Kondo sweep] ({time.perf_counter()-t0:.1f}s) nd: {nd_k[0]:.3f}->{nd_k[-1]:.3f}, x: {x_k[0]:+.3f}->{x_k[-1]:+.3f}")
 
-    corr_k = {}
+    corr_k, solved_k = {}, []
     for gv in g_corr_list:
         H = ah.anderson_holstein_chain(
             N_k, eps_d=eps_d, U=1.0, V=V_k, omega_b=omega_b, g=gv, n_0=2.0, gamma=gam_k, two_leads_folded=True
@@ -426,6 +441,7 @@ def compute_fig5(data_dir: Path) -> dict:
         sc = H_kp_k.spin_correlations(res.value.fermions)
         cx = 0.5 * np.asarray(sc.chi_x)[:100]
         corr_k[gv] = cx
+        solved_k.append((float(H.observables(res.value).m_z), res.residual, res.steps))
         print(f"  [Fig5b Kondo g={gv:.1f}] C(1)={cx[0]:+.5f}, nd={float(H.impurity_occupancy(res.value)):.4f}")
 
     # (c)-(d) Double-occ regime: U=0.05, Gamma=0.04, N_bath=100 (exact published size, sharp step at g ~ 0.505!)
@@ -434,7 +450,7 @@ def compute_fig5(data_dir: Path) -> dict:
     gam_d = 1.0
     V_d = math.sqrt(0.04)
     H_kp_d = kp.anderson_chain(N_d, eps_d=eps_d, U=0.05, V=V_d, gamma=gam_d, two_leads=True)
-    nd_d, x_d = np.zeros_like(g_do), np.zeros_like(g_do)
+    nd_d, x_d, res_d, steps_d = (np.zeros_like(g_do) for _ in range(4))
     cur_st = None
     for i, gv in enumerate(g_do):
         H = ah.anderson_holstein_chain(
@@ -450,9 +466,10 @@ def compute_fig5(data_dir: Path) -> dict:
         obs = H.observables(cur_st)
         nd_d[i] = float(obs.n_d)
         x_d[i] = float(obs.x)
+        res_d[i], steps_d[i] = res.residual, res.steps
     print(f"  [Fig5c DO sweep] ({time.perf_counter()-t1:.1f}s) nd: {nd_d[0]:.3f}->{nd_d[-1]:.3f}, x: {x_d[0]:+.3f}->{x_d[-1]:+.3f}")
 
-    corr_d = {}
+    corr_d, solved_d = {}, []
     for gv in g_corr_list:
         H = ah.anderson_holstein_chain(
             N_d, eps_d=eps_d, U=0.05, V=V_d, omega_b=omega_b, g=gv, n_0=2.0, gamma=gam_d, two_leads_folded=True
@@ -462,6 +479,7 @@ def compute_fig5(data_dir: Path) -> dict:
         sc = H_kp_d.spin_correlations(res.value.fermions)
         cx = 0.5 * np.asarray(sc.chi_x)[:100]
         corr_d[gv] = cx
+        solved_d.append((float(H.observables(res.value).m_z), res.residual, res.steps))
         print(f"  [Fig5d DO g={gv:.1f}] C(1)={cx[0]:+.5f}, nd={float(H.impurity_occupancy(res.value)):.4f}")
 
     d5 = {
@@ -478,9 +496,21 @@ def compute_fig5(data_dir: Path) -> dict:
         "d_c_01": corr_d[0.1],
         "d_c_05": corr_d[0.5],
         "d_c_09": corr_d[0.9],
+        "mz_kondo": mz_k,
+        "residual_kondo": res_k,
+        "steps_kondo": steps_k,
+        "residual_do": res_d,
+        "steps_do": steps_d,
+        "g_corr": np.asarray(g_corr_list),
     }
-    np.savez(data_dir / "fig5.npz", **d5)
-    print(f"Saved fig5.npz in {time.perf_counter()-t0:.1f}s")
+    for key, solved in (("k", solved_k), ("d", solved_d)):
+        d5[f"{key}_corr_mz"], d5[f"{key}_corr_residual"], d5[f"{key}_corr_steps"] = map(np.asarray, zip(*solved, strict=True))
+    dims = dict.fromkeys(["g_kondo", "nd_kondo", "x_kondo", "mz_kondo", "residual_kondo", "steps_kondo"], ("g_kondo",))
+    dims |= dict.fromkeys(["g_do", "nd_do", "x_do", "residual_do", "steps_do"], ("g_do",))
+    dims |= dict.fromkeys(["sites", "k_c_01", "k_c_05", "k_c_09", "d_c_01", "d_c_05", "d_c_09"], ("site",))
+    dims |= dict.fromkeys(["g_corr"] + [f"{k}_corr_{q}" for k in "kd" for q in ("mz", "residual", "steps")], ("g_corr",))
+    write_fig(data_dir, 5, d5, dims, residual="final stationarity residual and accepted steps of each solve (tol 1e-8)")
+    print(f"Saved fig5.nc in {time.perf_counter()-t0:.1f}s")
     return d5
 
 
@@ -591,6 +621,10 @@ def compute_fig6(data_dir: Path, *, N_bath: int = 101) -> dict:
         )
         Aw = np.asarray(Aw)
         norm = float(np.trapezoid(Aw, w_grid))
+        # Control for the normalisation: Eq. (45) without the phonon sidebands (n = 0 only) must give e^{-alpha}
+        A0 = np.asarray(H.spectral_function(res.value, w_grid, delta=0.01, t_max=300.0, n_t=3000, n_ph_max=1))
+        d6[f"{tag}_norm_n0"] = float(np.trapezoid(A0, w_grid))
+        d6[f"{tag}_residual"], d6[f"{tag}_steps"] = res.residual, res.steps
         d6[f"{tag}_Aw"] = Aw
         d6[f"{tag}_meta"] = np.array(
             [U, g_val, float(obs.n_d), float(obs.m_z), float(obs.x), w_re, alpha, norm], dtype=np.float64
@@ -601,14 +635,20 @@ def compute_fig6(data_dir: Path, *, N_bath: int = 101) -> dict:
             f"norm={norm:.4f} maxA={Aw.max():.2f} at w={w_grid[int(np.argmax(Aw))]:+.2f}"
         )
 
-    np.savez(data_dir / "fig6.npz", **d6)
-    print(f"Saved fig6.npz in {time.perf_counter()-t0:.1f}s")
+    dims = {"omega": ("omega",)} | {f"{t}_Aw": ("omega",) for t in "abcd"} | {f"{t}_meta": ("meta",) for t in "abcd"}
+    write_fig(
+        data_dir, 6, d6, dims,
+        meta="U, g, n_d, m_z, x_0, omega_re, alpha, integral of A over omega",
+        control="*_norm_n0: integral of A with the n = 0 term of Eq. (45) only, which must equal exp(-alpha)",
+        residual="final stationarity residual and accepted steps of each solve (tol 1e-8)",
+    )
+    print(f"Saved fig6.nc in {time.perf_counter()-t0:.1f}s")
     return d6
 
 
 def plot_fig6(d6: dict, pdf_path: Path, webp_path: Path | None = None) -> None:
     w = np.asarray(d6["omega"])
-    # Highlight boxes matching SFwithphonon.pdf 1-phonon shake-off peaks
+    # The dotted boxes are the paper's annotation of the 1-phonon shake-off peaks, copied at its coordinates
     panel_cfg = [
         (0, 0, "a", "(a)", r"$g=0.3$", 5.7, [0, 2, 4], [(-1.30, 0.0, 0.50, 0.52), (0.85, 0.0, 0.50, 0.52)]),
         (0, 1, "b", "(b)", r"$g=0.3$", 6.9, [0, 2, 4, 6], [(-1.62, 0.0, 0.52, 0.72)]),
@@ -621,9 +661,11 @@ def plot_fig6(d6: dict, pdf_path: Path, webp_path: Path | None = None) -> None:
             ax = axes[r, c]
             Aw = np.asarray(d6[f"{tag}_Aw"])
             ax.plot(w, Aw, "-", color="#0072BD", lw=1.2)
-            for bx, by, bw, bh in boxes:
-                rect = patches.Rectangle((bx, by), bw, bh, lw=1.0, ls=":", ec="black", fc="none")
-                ax.add_patch(rect)
+            for i, (bx, by, bw, bh) in enumerate(boxes):
+                label = "boxes from the paper" if (tag, i) == ("a", 0) else None
+                ax.add_patch(patches.Rectangle((bx, by), bw, bh, lw=1.0, ls=":", ec="black", fc="none", label=label))
+            if tag == "a":
+                ax.legend(loc="center right", frameon=False, fontsize=7.5, handlelength=1.6)
             ax.set_xlim(-4.0, 4.0)
             ax.set_xticks([-4, -2, 0, 2, 4])
             ax.set_ylim(0.0, ymax)
@@ -641,6 +683,9 @@ def plot_fig6(d6: dict, pdf_path: Path, webp_path: Path | None = None) -> None:
 # ============================================================================
 # Figure 7 — Pure Anderson (g = 0) DC Conductance sigma_c and n_d vs V_e
 # ============================================================================
+
+
+FIG7_DIMS = {f"{q}_{p}": (f"Ve_{p}",) for q in ("Ve", "I", "nd", "sigma") for p in "ab"}
 
 
 def compute_fig7(data_dir: Path, *, L_lead: int = 48) -> dict:
@@ -702,8 +747,8 @@ def compute_fig7(data_dir: Path, *, L_lead: int = 48) -> dict:
         "nd_b": ndb,
         "sigma_b": sigb,
     }
-    np.savez(data_dir / "fig7.npz", **d7)
-    print(f"Saved fig7.npz in {time.perf_counter()-t0:.1f}s")
+    write_fig(data_dir, 7, d7, FIG7_DIMS, units="sigma in e^2/h, I = (I_L + I_R) / 2 averaged over the window")
+    print(f"Saved fig7.nc in {time.perf_counter()-t0:.1f}s")
     return d7
 
 
@@ -864,8 +909,17 @@ def save_pulse_fig(data_dir: Path, fnum: int, data: dict) -> Path:
     return write_arrays(data_dir / f"fig{fnum}.nc", dataset)
 
 
+def write_fig(data_dir: Path, fnum: int, data: dict, dims: dict[str, tuple[str, ...]], **attrs: str) -> Path:
+    """Write the data of one figure as `fig<fnum>.nc`; `dims` names the axes of every non-scalar array."""
+    import xarray as xr
+
+    variables = {k: (dims.get(k, ()), np.asarray(v)) for k, v in data.items()}
+    source = {"source": f"arXiv:1904.00932 Fig. {fnum}, reproduce_1904_00932.py"}
+    return write_arrays(data_dir / f"fig{fnum}.nc", xr.Dataset(variables, attrs=source | attrs))
+
+
 def load_fig(data_dir: Path, fnum: int) -> dict:
-    """Saved data of one figure: NetCDF for Figs. 8-11, NPZ for the figures not yet rerun."""
+    """Saved data of one figure (NetCDF; NPZ only for data written before the conversion)."""
     nc = data_dir / f"fig{fnum}.nc"
     if nc.exists():
         return read_arrays(nc, as_dict=True)
@@ -1144,6 +1198,7 @@ def plot_fig11(d11: dict, pdf_path: Path, webp_path: Path | None = None) -> None
         ax.plot(V0_all, d11["Ntr_do_avg"], "-o", color="#0072BD", lw=1.4, ms=3.4, mfc="white", mew=0.9)
         ax.set_xlim(0.0, 2.0); ax.set_xticks([0, 0.5, 1, 1.5, 2])
         ax.set_ylim(0.0, 0.0205); ax.set_yticks([0.0, 0.01, 0.02])
+        ax.set_ylabel(r"$\overline{N}_{\mathrm{tran}}$")
         ax.text(0.04, 0.86, "(b)", transform=ax.transAxes, fontsize=13, fontweight="bold")
 
         # (c) Kondo N_tran(t)
@@ -1168,7 +1223,7 @@ def plot_fig11(d11: dict, pdf_path: Path, webp_path: Path | None = None) -> None
         ax.plot(V0_all, yk, "-o", color="#0072BD", lw=1.4, ms=3.4, mfc="white", mew=0.9)
         ax.set_xlim(0.0, 2.0); ax.set_xticks([0, 0.5, 1, 1.5, 2])
         ax.set_ylim(0.0, ymax_k)
-        ax.set_xlabel(r"$V_{e,0}$")
+        ax.set_xlabel(r"$V_{e,0}$"); ax.set_ylabel(r"$\overline{N}_{\mathrm{tran}}$")
         ax.text(0.01, 1.02, r"$\times 10^{-3}$", transform=ax.transAxes, fontsize=8.5)
         ax.text(0.04, 0.86, "(d)", transform=ax.transAxes, fontsize=13, fontweight="bold")
 
