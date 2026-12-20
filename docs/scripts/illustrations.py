@@ -857,7 +857,7 @@ def systems() -> Iterator[Illustration]:
         explanation="GaussianX fits the spin correlations over the uniform part of the chain and extrapolates longer lengths.",
         note="The fit uses 60 sites with constant hopping and 20 more with decreasing hopping. The paper uses 1,000 plus 20. Lengths beyond the uniform chain are extrapolations.",
     )
-    source = "parity_impurity/data_1904/fig6.npz"
+    source = "parity_impurity/data_1904/fig6.nc"
     yield Illustration(
         "junction",
         "Molecular junctions",
