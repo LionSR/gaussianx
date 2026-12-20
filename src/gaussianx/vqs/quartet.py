@@ -443,7 +443,7 @@ class QuartetGaussian(VariationalState):
         return e_kin + jnp.sum(U * self.expect_hubbard_doublons())
 
     def expect_quartic_h4(self, hopping: Array, U: float) -> Array:
-        r"""Evaluate exact energy for the `1305.4577` Eq. (12) quartic control model $H_4$."""
+        r"""Evaluate $H_4$ of arXiv:1305.4577v2, Eq. (76), for a given one-body matrix."""
         G = self.majorana_covariance()
         eye = jnp.eye(self.n_modes, dtype=G.dtype)
         c_real = 0.5 * eye + 0.25 * (G[1::2, 0::2] - G[0::2, 1::2])

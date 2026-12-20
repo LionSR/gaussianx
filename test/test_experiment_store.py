@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -459,6 +460,20 @@ def test_sweep_shards_partition_cache_force_and_deduplicate(tmp_path: Path):
         sweep(grid, compute, shard=(3, 3), root=tmp_path)
 
 
+def _energy_and_process(cfg: SweepConfig, run: Run):
+    import os
+
+    return {"energy": -cfg.J * cfg.N, "pid": os.getpid()}
+
+
+def test_sweep_workers_split_the_shard_over_processes(tmp_path: Path):
+    grid = [SweepConfig(N=n, J=j) for n in (4, 6) for j in (0.5, 1.0, 1.5)]
+    runs = sweep(grid, _energy_and_process, shard=(1, 2), root=tmp_path, workers=2)
+    assert [r.id for r in runs] == [r.id for r in sweep(grid, _energy_and_process, shard=(1, 2), root=tmp_path)]
+    assert runs and all(r.metrics["energy"] == -c.J * c.N for r, c in zip(runs, [r.load_config(SweepConfig) for r in runs]))
+    assert os.getpid() not in {r.metrics["pid"] for r in runs}
+
+
 def test_run_cli_subcommand_cli_and_module_inspector(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ):
@@ -552,20 +567,26 @@ def test_data_root_follows_the_environment(monkeypatch: pytest.MonkeyPatch, tmp_
         data_root("../elsewhere")
 
 
-def test_sweep_keeps_distinct_experiments_at_identical_parameters(tmp_path: Path):
-    class Trial(Config):
-        N: int
+class Trial(Config):
+    N: int
 
-    class FixedSpin(Trial):
-        pass
 
+class FixedSpin(Trial):
+    pass
+
+
+def _spin_sector(config: Trial, run: Run):
+    return {"fixed": isinstance(config, FixedSpin)}
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_sweep_keeps_distinct_experiments_at_identical_parameters(tmp_path: Path, workers: int):
     a, b = Trial(N=6), FixedSpin(N=6)
     first, second = (Run.of(c, tmp_path) for c in (a, b))
     assert first.path != second.path and first.id == second.id
     shard = (int(first.id, 16) % 3, 3)
     results = sweep(
-        [a, b, a], lambda c, _: {"fixed": isinstance(c, FixedSpin)},
-        root=tmp_path, shard=shard,
+        [a, b, a], _spin_sector, root=tmp_path, shard=shard, workers=workers,
     )
     assert [r.path for r in results] == [first.path, second.path]
     assert [r.metrics["fixed"] for r in results] == [False, True]
