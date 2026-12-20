@@ -458,11 +458,9 @@ def systems() -> Iterator[Illustration]:
         explanation="Counting photons per spin reveals how the onset sharpens as the number of spins grows.",
         note="All spins couple to one light mode with no direct spin interaction. The photon count rises near g = 0.5. At g = 0.8 the ground state of 100 spins holds about 54 photons.",
     )
-    source = "cavity_qed/data/fig2.npz"
-    with np.load(BENCH / source, allow_pickle=False) as data:
-        bands = np.vstack(
-            [data["k"] * 4 / pi, data["tb_0.1"][0], data["tb_2"][0]]
-        )
+    source = "cavity_qed/data/fig2.nc"
+    data = arrays(BENCH / source)
+    bands = np.vstack([data["k"] * 4 / pi, data["tb_0.1"][0], data["tb_2"][0]])
     yield Illustration(
         "polariton",
         "Electron in a cavity",
