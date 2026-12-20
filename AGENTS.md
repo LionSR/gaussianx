@@ -15,7 +15,7 @@ Packages form a five-layer directed acyclic graph verified by AST inspection in 
 | Layer 2 (operators and contractions) | `operator` (`terms`, `contraction`, analytic Hamiltonians, `fock_hubbard`) | Layers 0–2. |
 | Layer 3 (solvers, drivers, exact Fock, observables) | `solvers`, `minimizers/` (`lbfgs`, `riemannian`, `lcgs`), `driver/`, `fock/` (`spaces`, `compile`, `lift`, `solve`), `observable/`, `plotting` | Layers 0–3. `driver` must never import `fock`, `observable`, `models`, `tn`, or `ed`; `fock` must never import `driver`, `observable`, `models`, `tn`, or `ed`; `observable` must never import `models`, `tn`, or `ed`. |
 | Layer 4 (specialized models and workflows) | `models.*` (including `models/ising.py`), `experiment/` | Layers 0–4. |
-| Optional leaf adapters | `tn/` (`[tn]` Quimb), `ed/` (`[ed]` NetKet, `[quspin]` QuSpin) | Explicit import only; zero imports from core `gaussianx`. `tn` must never import `driver`, `models`, `observable`, or `ed`; `ed` must never import `driver`, `observable`, `models`, or `tn`. |
+| Optional leaf adapters | `tn/` (`[tn]` Quimb), `ed/` (`[quspin]` QuSpin) | Explicit import only; zero imports from core `gaussianx`. `tn` must never import `driver`, `models`, `observable`, or `ed`; `ed` must never import `driver`, `observable`, `models`, or `tn`. |
 
 Directory roles:
 
@@ -45,8 +45,8 @@ Every convention in [NOTATION.md](NOTATION.md) is part of the scientific API. Ch
 4. **Verification of claims:**
    - Check theorem statements, parameter regimes, counts, paper titles, arXiv identifiers, and numerical results directly against source files or freshly executed runs.
    - Distinguish analytical identities from numerical or variational approximations. A thermal Gibbs state and a Rényi-2 optimum at the same inverse temperature are generally distinct states.
-   - A comparison must be able to fail: never build a reference from the run it tests, count two evaluations of one formula as agreement, or drop computed data that disagree. The [independent audit](docs/benchmarks/protocol.md#independent-audit) lists the checks.
-   - For benchmark differences, use the [reproduction protocol](docs/benchmarks/protocol.md). Keep the stated settings as a baseline, try alternatives supported by the paper where useful, and distinguish inferred settings from open questions.
+   - A comparison must be able to fail: never build a reference from the run it tests, count two evaluations of one formula as agreement, or drop computed data that disagree. The [independent audit](https://sirui-lu.com/gaussianx/benchmarks/protocol/#independent-audit) lists the checks.
+   - For benchmark differences, use the [reproduction protocol](https://sirui-lu.com/gaussianx/benchmarks/protocol/). Keep the stated settings as a baseline, try alternatives supported by the paper where useful, and distinguish inferred settings from open questions.
    - In benchmark code, call `.checked()` on every `SolveResult`, or, when a run is capped on purpose, store its `converged` flag or residual in the same row as the number.
 
 ## 3. JAX, PyTree, and numerical rules
@@ -80,14 +80,14 @@ Every convention in [NOTATION.md](NOTATION.md) is part of the scientific API. Ch
 
 Use plain titles in the README, guides, tutorials and figures. Name the subject directly. Avoid rhetorical questions, conversational prompts and repeated explanations.
 
-### API docstrings (`mkdocstrings` and MathJax v3)
+### API docstrings (`Griffe` and KaTeX)
 
 - Use raw strings (`r"""..."""`) in NumPy-style docstrings under `src/gaussianx/` with LaTeX math (`$...$` inline, `$$...$$` display) for mathematical expressions. Avoid `\operatorname{...}` and `\bm{...}` (use `\mathrm{...}` and `\mathbf{...}`), and keep `$...$` out of Markdown headings.
-- Insert a blank line before Markdown bullet lists (`- ...`) so Python-Markdown parses list blocks properly.
+- Insert a blank line before Markdown bullet lists (`- ...`) so Markdown parses list blocks properly.
 - Keep zero Python `SyntaxWarning`s: `python3 -W error -m py_compile` must pass on every source file.
-- Update `docs/` when adding public modules. A completed benchmark adds its own record under `docs/benchmarks/<topic>/` and edits no shared list ([Add a paper](docs/scripts/README.md#add-a-paper)).
-- Follow the [reproduction philosophy](docs/benchmarks/protocol.md#reproduction-philosophy) and [benchmark authoring guide](docs/scripts/README.md#benchmark-pages). Record each claim against the paper’s own references. Reuse the shared data, tags and templates for the ledger, queue and website.
-- Before a reproduction is merged, and again when its claims or data change, have it [audited](docs/benchmarks/protocol.md#independent-audit) by a person or agent that wrote neither the code nor the record. The auditor edits nothing; paste the returned `audit` block in the record and never refresh its digest without a new audit.
+- The API reference discovers public modules from `src/gaussianx/`. A completed benchmark adds its own record under `docs/benchmarks/<topic>/` and edits no shared list ([Add a paper](docs/CONTRIBUTING.md#add-a-paper)).
+- Follow the [reproduction philosophy](https://sirui-lu.com/gaussianx/benchmarks/protocol/#reproduction-philosophy) and [benchmark authoring guide](docs/CONTRIBUTING.md#benchmark-pages). Record each claim against the paper’s own references. Reuse the shared data, tags and templates for the ledger, queue and website.
+- Before a reproduction is merged, and again when its claims or data change, have it [audited](https://sirui-lu.com/gaussianx/benchmarks/protocol/#independent-audit) by a person or agent that wrote neither the code nor the record. The auditor edits nothing; paste the returned `audit` block in the record and never refresh its digest without a new audit.
 
 ### Figures (`gaussianx.plotting`)
 
@@ -128,16 +128,15 @@ uvx ruff check src test examples benchmarks
 #    nightly run execute the full suite (`pytest -q`).
 .venv/bin/python -m pytest -q -m "not slow"
 
-# 4. Adapters to quimb, NetKet and QuSpin, after a change to `tn/` or `ed/`
-#    (needs the `tn`, `ed` and `quspin` extras; CI runs these nightly, not on pull requests).
+# 4. Adapters to quimb and QuSpin, after a change to `tn/` or `ed/`
+#    (needs the `tn` and `quspin` extras; CI runs these nightly, not on pull requests).
 .venv/bin/python -m pytest -q test/tn test/ed
 
-# 5. Documentation: benchmark records, diagrams and site, as in the Docs workflow
-#    (needs the `docs` extra; the browser checks are in docs/scripts/README.md).
-.venv/bin/python -m pytest -q docs/scripts
-.venv/bin/python docs/scripts/benchmark_pages.py --check
-.venv/bin/python docs/scripts/render_diagrams.py --check
-.venv/bin/mkdocs build --strict -d /tmp/gaussianx-docs-check
+# 5. Documentation and benchmark data (Node.js 26 LTS and uv)
+npm ci --prefix docs
+npm --prefix docs test
+npm --prefix docs run check
+npm --prefix docs run build
 
 # 6. Optional: memory staging and donation check (CPU or GPU)
 .venv/bin/python benchmarks/methods/memory.py
@@ -156,5 +155,5 @@ At the end of every major wave of new models or benchmarks, run a structured cle
 ## 7. Project scope and migration history
 
 - Neural tensor networks (`FeedforwardTNS`) and Rényi VMC live in separate repositories. Cross-benchmarks compare matched Hamiltonians, boundary conditions, units, and observables without adding a runtime dependency.
-- Optional tensor-network and external exact-diagonalization adapters (`gaussianx.tn` via `gaussianx[tn]`, `gaussianx.ed` via `gaussianx[ed]` / `gaussianx[quspin]`) must remain optional extras with deferred third-party imports and zero top-level imports in the core package.
+- Optional tensor-network and external exact-diagonalization adapters (`gaussianx.tn` via `gaussianx[tn]`, `gaussianx.ed` via `gaussianx[quspin]`) must remain optional extras with deferred third-party imports and zero top-level imports in the core package.
 - The distribution name is `gaussianx`, imported as `gaussianx`. The table in [section 1](#1-package-layering-and-directory-boundaries) names the packages; the [API reference](https://sirui-lu.com/gaussianx/reference/gaussianx/) lists every module.

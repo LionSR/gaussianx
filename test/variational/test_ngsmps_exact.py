@@ -203,9 +203,9 @@ def test_phonon_natural_gradient_matches_lbfgs():
             gauge="zero_far_field",
         )
         assert ng_opt.converged
-        assert len(ng_opt.history) >= 2
-        assert np.all(np.diff(ng_opt.history) <= 0.0)
-        assert abs(ng_opt.min_softening_eig - eig_ref) < 1e-6
+        assert len(ng_opt.aux["energy_history"]) >= 2
+        assert np.all(np.diff(ng_opt.aux["energy_history"]) <= 0.0)
+        assert abs(ng_opt.aux["min_softening_eig"] - eig_ref) < 1e-6
 
         # Pullback effective Hamiltonian energy matches variational total energy
         H_pb, _, _, _, _ = pullback_effective_hamiltonian(
@@ -247,8 +247,8 @@ def test_translation_invariant_phonons_agree_between_solvers():
         step_2 = natural_gradient_phonon_step(
             sys4, jnp.zeros((4,)), jnp.eye(4), W_2, rho_2, n_2, nn_2, dtau=0.5, reg=1e-8
         )
-        assert step_2.energy < step_2.history[0]
-        assert np.all(np.isfinite(np.asarray(step_2.W_x)))
+        assert step_2.objective < step_2.aux["energy_history"][0]
+        assert np.all(np.isfinite(np.asarray(step_2.value["W_x"])))
 
 
 def _random_dressed_pair(seed: int, L: int, *, momentum: bool = False):

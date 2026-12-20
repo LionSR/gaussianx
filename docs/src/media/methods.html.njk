@@ -1,0 +1,34 @@
+<div class="method-guide not-content">
+  {% for item in systems %}
+  <figure>
+    <figcaption>{% include item.icon~".svg" %}{{ item.system }}</figcaption>
+    <ul>
+      {% for route in item.routes %}
+      <li>
+        <span>{{ route[0] }}</span>
+        <span aria-hidden="true">→</span>
+        <span>
+          <a href="{{ url(route[2]) }}"{% if route[2].startsWith("reference/") %} class="method-api"{% endif %}>{{ route[1] }}</a>
+          {% if route|length == 5 %}
+          <a class="method-example" href="{{ url(route[4]) }}">{{ route[3] }}</a>
+          {% endif %}
+        </span>
+      </li>
+      {% endfor %}
+    </ul>
+  </figure>
+  {% endfor %}
+  <div class="method-tools">
+    {% for icon, title, action, links in tools %}
+    <div>
+      <strong>{% include icon~".svg" %}{{ title }}</strong>
+      {{ action }}
+      <div>
+        {% for name, target in links %}
+        <a href="{{ url(target) }}">{{ name }}</a>
+        {% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</div>

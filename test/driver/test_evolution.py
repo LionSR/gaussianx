@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from gaussianx import driver, dynamics, operator, vqs
+from gaussianx import driver, dynamics, minimizers, operator, vqs
 
 
 @pytest.fixture(params=[driver.RealTime, driver.ImaginaryTime])
@@ -102,14 +102,14 @@ def test_oscillator_scalar_phase():
         assert_allclose(ket.overlap(out), sign, atol=1.0e-13)
 
 
-def test_stationary_driver():
+def test_imaginary_time_flow_minimum():
     H = operator.Harmonic(jnp.diag(jnp.array([2.0, 1.0])))
     initial = vqs.BosonGaussian.vacuum(1)
-    point = driver.GroundState(H, initial, 0.02).solve(tol=1.0e-9, max_steps=1000).checked()
+    point = minimizers.minimize(H, initial, "flow", dt=0.02, tol=1.0e-9, max_steps=1000).checked()
     assert point.residual <= 1.0e-9
     assert_allclose(point.value.expect(H), np.sqrt(2) / 2, atol=1.0e-9, rtol=0.0)
     mixed = vqs.BosonGaussian(jnp.zeros(2), 2 * jnp.eye(2))
-    point = driver.FreeEnergy(H, mixed, 0.02, 0.8).solve(tol=1.0e-9, max_steps=1000).checked()
+    point = minimizers.minimize(H, mixed, "flow", T=0.8, dt=0.02, tol=1.0e-9, max_steps=1000).checked()
     assert_allclose(
         point.value.expect(H),
         np.sqrt(2) / 2 / np.tanh(np.sqrt(2) / 1.6),

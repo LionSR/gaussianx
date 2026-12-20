@@ -1,6 +1,6 @@
 # Computational cost of the Fermi–Hubbard comparisons
 
-The [reproduction protocol](../../../docs/benchmarks/protocol.md#computational-cost)
+The [reproduction protocol](https://sirui-lu.com/gaussianx/benchmarks/protocol/#computational-cost)
 and the cost tables on the paper pages use the same [measurements](allocations.csv).
 The [assignments](record.yml) give the observation time, paper revisions, methods,
 figures and roles. This is a measurement of one set of computations. It includes
@@ -43,7 +43,7 @@ quoted by Hirsch concern $u/t=2,4,8$. The other citation,
 identifies a variational Monte Carlo study at $u/t=10$. The abstract
 does not supply the energy used in Fig. 7. That denominator has not
 been verified from a numerical source. A
-comparison of size ratios
+[comparison of size ratios](../../kraus_hubbard/1005_5284_fig7_ratios.csv)
 eliminates the common denominator under an explicit hypothesis. It
 provides no additional reference energy. The independent projection
 data are kept separate from these historical values.
@@ -123,9 +123,9 @@ states in the selected symmetry sector.
 ### Auxiliary-field projection
 
 The [timings](projector_timings.csv) link each of the 4,080 saved chains
-to one allocation. Use its columns
+to one allocation. Join on `run` in the [chain parameters](../../hubbard_fgs/projector_chains.csv)
 to select a size, filling, coupling, step, projection length or seed.
-The timer starts before the first
+The [timer](../../hubbard_fgs/projector.py) starts before the first
 update and stops after the block averages and profiles have been computed.
 It includes compilation on a cache miss. Each chain ran on one core.
 The following sums include all parameter checks and refinements.
@@ -155,7 +155,7 @@ parameters and trace error. Only complete chains enter the averages.
 
 ### Exact diagonalization
 
-The [solver times](square_timings.csv) refer to the 24 eigenstates
+The [solver times](square_timings.csv) refer to the 24 [eigenstates](../../hubbard_fgs/2308_06700_exact_curve.csv)
 on the periodic 4 × 4 square. Each value is in elapsed seconds on two
 cores. The first call at a filling builds the symmetric basis and sparse
 operators. Later calls in the same process reuse them. The timer includes
@@ -189,6 +189,6 @@ for field in ("cores", "accelerators"):
 PY
 ```
 
-[The renderer](../../../docs/scripts/benchmark_costs.py) sums integer seconds
-before rounding the displayed numbers. The [authoring guide](../../../docs/scripts/README.md#record-computational-cost)
+[The renderer](../../../docs/src/lib/costs.ts) sums integer seconds
+before rounding the displayed numbers. The [authoring guide](../../../docs/CONTRIBUTING.md#record-computational-cost)
 describes the format for adding another measurement.

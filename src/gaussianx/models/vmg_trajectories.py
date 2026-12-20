@@ -34,6 +34,7 @@ $\hat{O}_{\mathrm{step}} = \hat{D}\,\delta t + \sum_m \hat{M}_m\,\delta Z_m^*$.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 import dataclasses
 from dataclasses import dataclass, field
 import functools
@@ -162,6 +163,27 @@ class DrivenBoseHubbardSpec:
             edges=((0, 1),),
             sublattice_signs=(1.0, -1.0),
         )
+
+    def lindblad_operators(self, a: Sequence[Any]) -> tuple[Any, list[Any]]:
+        r"""Return the Hamiltonian and the jump operators as polynomials in the operators `a`.
+
+        `a` holds one annihilation operator per site, usually from QuTiP, which then solves the
+        master equation in a truncated Fock space:
+
+        ```python
+        a = [qutip.tensor(qutip.destroy(n), qutip.qeye(n)), qutip.tensor(qutip.qeye(n), qutip.destroy(n))]
+        H, jumps = spec.lindblad_operators(a)
+        rho = qutip.steadystate(H, jumps)
+        ```
+        """
+        ad = [x.dag() for x in a]
+        H = sum(
+            -self.Delta * y * x + 0.5 * self.U * y * y * x * x + self.F * (y + x)
+            for x, y in zip(a, ad, strict=True)
+        )
+        for i, j in self.edges:
+            H = H - self.J * (ad[i] * a[j] + ad[j] * a[i])
+        return H, [math.sqrt(self.gamma) * x for x in a]
 
     @classmethod
     def chain_1d(

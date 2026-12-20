@@ -90,14 +90,14 @@ proposal: |-
   Ask for the paper revision, panel, comparison and optional public credit.
   Check existing tasks and pull requests for duplicates.
 
-  Read AGENTS.md, docs/benchmarks/protocol.md and docs/scripts/README.md.
+  Read AGENTS.md, docs/benchmarks/protocol.yml and docs/CONTRIBUTING.md.
   Use the paper page, references and section anchor. Add a run or check to
   docs/benchmarks/queue.yml. A question about a note belongs on that note.
   Give the target, saved settings, observables, first useful input and a
   concrete comparison. Flag missing sources or settings. Include proposed_by
   only with permission.
 
-  Run python docs/scripts/benchmark_pages.py and repeat with --check.
+  Run npm --prefix docs run build.
   Show me the diff and draft PR. Wait for approval before publishing.
 
 when_different: |-
@@ -155,7 +155,7 @@ audit:
     - Does every numerical check of a theorem or an identity include an input for which it must fail?
     - Does one cheap point, rerun from scratch, give the saved number?
   record: |-
-    The auditor returns the report with an `audit` block for the [record](https://github.com/LionSR/gaussianx/blob/main/docs/scripts/README.md#record-an-audit). Its digest covers the record and the data files it cites, so cite the files behind the reported numbers. A later change to either one marks the page as changed since the audit. A change to the code alone does not.
+    The auditor returns the report with an `audit` block for the [record](https://github.com/LionSR/gaussianx/blob/main/docs/CONTRIBUTING.md#record-an-audit). Its digest covers the record and the data files it cites, so cite the files behind the reported numbers. A later change to either one marks the page as changed since the audit. A change to the code alone does not.
 
 scoring: |-
   **Severity** measures the impact on this result. **Confidence** describes the evidence for the difference, even when its cause is unknown. Choose each score independently. Leave either or both blank if unsure.

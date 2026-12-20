@@ -5,8 +5,10 @@ many-body dynamical overlaps of arbitrary quadratic fermionic Hamiltonians
 $\hat{H}_i = \sum_{ab} (h_i)_{ab} \hat{c}_a^\dagger \hat{c}_b$ and
 $\hat{H}_f = \sum_{ab} (h_f)_{ab} \hat{c}_a^\dagger \hat{c}_b$:
 
-$$\operatorname{Tr}\!\left[\hat{\rho}_i\, e^{\hat{Y}_1}\cdots e^{\hat{Y}_M}\right]
-  = \det\!\left[I - n_i + n_i\, e^{y_1}\cdots e^{y_M}\right],$$
+$$
+\mathrm{Tr}\!\left[\hat{\rho}_i\, e^{\hat{Y}_1}\cdots e^{\hat{Y}_M}\right]
+= \det\!\left[I - n_i + n_i\, e^{y_1}\cdots e^{y_M}\right],
+$$
 
 where $\hat{\rho}_i = e^{-\beta(\hat{H}_i - \mu \hat{N})} / Z_i$ and
 $n_i = (e^{\beta(h_i - \mu)} + I)^{-1}$ is the single-particle Fermi–Dirac

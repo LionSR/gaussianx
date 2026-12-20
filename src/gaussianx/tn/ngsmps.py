@@ -33,7 +33,7 @@ Key components:
   non-Kähler McLachlan natural-gradient $\mathcal{C}^{-1}$ / Riccati-$\Gamma_{pp}$
   phonon flow (`2607.08176` App. A.2).
 - `solve_ngsmps_ground`: backend-agnostic spinful NGSMPS working with any
-  `MatterBackend` (`QuimbMPSBackend`, `QuSpinEDBackend`, `NetKetEDBackend`). The pure-JAX
+  `MatterBackend` (`QuimbMPSBackend`, `QuSpinEDBackend`). The pure-JAX
   phonon and pullback paths run with zero `quimb` imports; `quimb` is only loaded lazily
   when invoking `QuimbMPSBackend`,
   `init_slater`, or `solve_spinless_holstein_ngsmps`.
@@ -77,7 +77,7 @@ from ..vqs.matter_backend import (
 from ..vqs.slater import SpinSlater
 from .gaussian_init import spin_slater_to_mps
 from .mpo_builder import build_mpo, mps_to_exact_ket, random_spinless_sector_mps
-from .observables import mps_expect_two_site
+from .observables import mps_fermion_correlations
 from .quimb_backend import solve_dmrg2
 from .sites import SpinlessFermionSite
 
@@ -712,24 +712,6 @@ def _optimize_polaron_frame(
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class NaturalGradientPhononResult:
-    r"""Result container for `natural_gradient_phonon_step` and `optimize_phonons_natural_gradient`."""
-
-    Delta_x: Array
-    Gamma_pp: Array
-    Gamma_xx: Array
-    W_x: Array
-    energy: float
-    grad_norm: float
-    min_softening_eig: float
-    kappa: Array
-    dtau_used: float
-    n_steps: int
-    history: tuple[float, ...]
-    converged: bool
-
-
 def _expand_system_for_cols(
     system: ElectronPhononSystem, n_cols: int
 ) -> tuple[Array, Array]:
@@ -876,8 +858,15 @@ def natural_gradient_phonon_step(
     line_search: bool = True,
     armijo_c: float = 1e-4,
     max_backtrack: int = 20,
-) -> NaturalGradientPhononResult:
-    r"""Perform one non-Kähler McLachlan natural-gradient imaginary-time phonon step (`2607.08176` App. A.2)."""
+) -> SolveResult:
+    r"""Perform one non-Kähler McLachlan natural-gradient imaginary-time phonon step (`2607.08176` App. A.2).
+
+    Returns a `SolveResult` whose `value` maps `"Delta_x"`, `"Gamma_pp"`, `"Gamma_xx"` and
+    `"W_x"` to the updated phonon parameters, with the energy in `objective` and the
+    natural-gradient norm in `residual`. `aux` holds the lowest eigenvalue
+    `"min_softening_eig"` of $\omega - \kappa$, the softening matrix `"kappa"`, the accepted
+    step `"dtau_used"` (zero if rejected) and the `"energy_history"` before and after.
+    """
     if squeezing not in ("full", "diagonal", "none"):
         raise ValueError(f"Unknown squeezing {squeezing!r}; expected 'full', 'diagonal', or 'none'.")
 
@@ -1018,19 +1007,23 @@ def natural_gradient_phonon_step(
         kappa_new = kappa
         min_soft_new = min_soft_eig
 
-    return NaturalGradientPhononResult(
-        Delta_x=jnp.asarray(Dx_new, dtype=jnp.float64),
-        Gamma_pp=jnp.asarray(G_pp_new, dtype=jnp.float64),
-        Gamma_xx=jnp.asarray(G_xx_new, dtype=jnp.float64),
-        W_x=jnp.asarray(W_new, dtype=jnp.float64),
-        energy=e_new,
-        grad_norm=nat_grad_norm,
-        min_softening_eig=min_soft_new,
-        kappa=jnp.asarray(kappa_new, dtype=jnp.float64),
-        dtau_used=dtau_used,
-        n_steps=1,
-        history=(e_cur, e_new),
+    return SolveResult(
+        value={
+            "Delta_x": jnp.asarray(Dx_new, dtype=jnp.float64),
+            "Gamma_pp": jnp.asarray(G_pp_new, dtype=jnp.float64),
+            "Gamma_xx": jnp.asarray(G_xx_new, dtype=jnp.float64),
+            "W_x": jnp.asarray(W_new, dtype=jnp.float64),
+        },
+        residual=nat_grad_norm,
+        steps=1,
         converged=(nat_grad_norm < 1e-10),
+        objective=e_new,
+        aux={
+            "min_softening_eig": min_soft_new,
+            "kappa": jnp.asarray(kappa_new, dtype=jnp.float64),
+            "dtau_used": dtau_used,
+            "energy_history": (e_cur, e_new),
+        },
     )
 
 
@@ -1053,8 +1046,13 @@ def optimize_phonons_natural_gradient(
     gauge: str = "zero_far_field",
     armijo_c: float = 1e-4,
     max_backtrack: int = 20,
-) -> NaturalGradientPhononResult:
-    r"""Minimize phonon energy jointly over $(\Delta_x, \Gamma_{pp}, W_x)$ via natural-gradient flow (`2607.08176` App. A.2)."""
+) -> SolveResult:
+    r"""Minimize phonon energy jointly over $(\Delta_x, \Gamma_{pp}, W_x)$ via natural-gradient flow (`2607.08176` App. A.2).
+
+    Returns a `SolveResult` laid out as that of `natural_gradient_phonon_step`, with `W_x`
+    gauged as `gauge` asks, `steps` the number of accepted steps and
+    `aux["energy_history"]` the energy before the first and after every accepted step.
+    """
     N_b, N = system.n_bosons, system.n_sites
     om = 0.5 * (system.omega + system.omega.T)
     W_lf = jnp.linalg.solve(om, system.g_eph)
@@ -1092,7 +1090,7 @@ def optimize_phonons_natural_gradient(
 
     history: list[float] = []
     dtau_cur = float(dtau)
-    last_res: NaturalGradientPhononResult | None = None
+    last_res: SolveResult | None = None
     converged = False
 
     for step_idx in range(int(max_steps)):
@@ -1112,27 +1110,28 @@ def optimize_phonons_natural_gradient(
             armijo_c=armijo_c,
             max_backtrack=max_backtrack,
         )
+        dtau_used = res.aux["dtau_used"]
         if step_idx == 0:
-            history.append(res.history[0])
-        if res.dtau_used == 0.0 or res.energy >= history[-1]:
+            history.append(res.aux["energy_history"][0])
+        if dtau_used == 0.0 or res.objective >= history[-1]:
             last_res = res if last_res is None else last_res
-            converged = res.grad_norm < max(1e-6, 1e3 * float(tol))
+            converged = res.residual < max(1e-6, 1e3 * float(tol))
             break
-        history.append(res.energy)
-        Dx_cur, G_pp_cur, W_cur = res.Delta_x, res.Gamma_pp, res.W_x
+        history.append(res.objective)
+        Dx_cur, G_pp_cur, W_cur = res.value["Delta_x"], res.value["Gamma_pp"], res.value["W_x"]
         last_res = res
 
-        if res.grad_norm < float(tol):
+        if res.residual < float(tol):
             converged = True
             break
 
-        if res.dtau_used >= 0.99 * dtau_cur:
+        if dtau_used >= 0.99 * dtau_cur:
             dtau_cur = min(float(max_dtau), 1.4 * dtau_cur)
         else:
-            dtau_cur = max(1e-6, res.dtau_used)
+            dtau_cur = max(1e-6, dtau_used)
 
     assert last_res is not None
-    G_xx_cur = last_res.Gamma_xx
+    G_xx_cur = last_res.value["Gamma_xx"]
 
     if M == N:
         W_gauged = W_cur
@@ -1151,19 +1150,18 @@ def optimize_phonons_natural_gradient(
     min_soft_fin = float(
         jnp.linalg.eigvalsh(0.5 * ((om - kappa_fin) + (om - kappa_fin).T))[0]
     )
-    return NaturalGradientPhononResult(
-        Delta_x=Dx_cur,
-        Gamma_pp=G_pp_cur,
-        Gamma_xx=G_xx_cur,
-        W_x=W_cur,
-        energy=last_res.energy,
-        grad_norm=last_res.grad_norm,
-        min_softening_eig=min_soft_fin,
-        kappa=kappa_fin,
-        dtau_used=last_res.dtau_used,
-        n_steps=len(history) - 1,
-        history=tuple(history),
+    return SolveResult(
+        value={"Delta_x": Dx_cur, "Gamma_pp": G_pp_cur, "Gamma_xx": G_xx_cur, "W_x": W_cur},
+        residual=last_res.residual,
+        steps=len(history) - 1,
         converged=converged,
+        objective=last_res.objective,
+        aux={
+            "min_softening_eig": min_soft_fin,
+            "kappa": kappa_fin,
+            "dtau_used": last_res.aux["dtau_used"],
+            "energy_history": tuple(history),
+        },
     )
 
 
@@ -1481,8 +1479,8 @@ def solve_ngsmps_ground(
 ) -> SolveResult:
     r"""Solve equilibrium generalized Hubbard–Holstein NGSMPS ground state on any `MatterBackend`.
 
-    Alternates correlated electronic solves (`QuimbMPSBackend` / `QuSpinEDBackend` /
-    `NetKetEDBackend`) with polaron + squeezing optimization
+    Alternates correlated electronic solves (`QuimbMPSBackend` / `QuSpinEDBackend`)
+    with polaron + squeezing optimization
     (`phonon_solver='lbfgs'` or Jiang & Shi non-Kähler `'natural_gradient'`).
     Supports the two-stage anti-local-minima protocol (`arXiv:2607.08176` Sec. II.B):
 
@@ -1560,7 +1558,8 @@ def solve_ngsmps_ground(
             translation_invariant=translation_invariant,
             gauge=gauge,
         )
-        return ng_res.W_x, ng_res.Gamma_pp, ng_res.Gamma_xx, ng_res.Delta_x
+        v = ng_res.value
+        return v["W_x"], v["Gamma_pp"], v["Gamma_xx"], v["Delta_x"]
 
     def _run_branch(W_start: Array, m_start: Any) -> SolveResult:
         density = jnp.full((N,), (backend.n_dn + backend.n_up) / float(N), dtype=jnp.float64)
@@ -1645,7 +1644,7 @@ def solve_spinless_holstein_ngsmps(
 ) -> SolveResult:
     r"""Non-Gaussian MPS ground-state solver for spinless fermion + boson Holstein models via `quimb.tensor.DMRG2`.
 
-    Uses `SpinlessFermionSite`, `build_mpo`, `solve_dmrg2`, `mps_expect_two_site`,
+    Uses `SpinlessFermionSite`, `build_mpo`, `solve_dmrg2`, `mps_fermion_correlations`,
     and the exact same `WeylLangFirsov` + `BosonGaussian` polaron optimizer as
     spinful Hubbard–Holstein NGSMPS. Returns the `SolveResult` of `solvers.alternate` with an
     `NGSMPSState` as `value`.
@@ -1659,11 +1658,6 @@ def solve_spinless_holstein_ngsmps(
         )
 
     sites = tuple(SpinlessFermionSite() for _ in range(N))
-    sf = sites[0]
-    c_dag_F = sf.op("c_dag_F")
-    c_op = sf.op("c")
-    F_diag = jnp.diag(sf.op("F"))
-    n_diag = jnp.diag(sf.op("n"))
 
     W_lf = jnp.linalg.solve(system.omega, system.g_eph)
     eye_b = jnp.eye(N_b, dtype=jnp.float64)
@@ -1701,10 +1695,8 @@ def solve_spinless_holstein_ngsmps(
         return build_mpo(op_sum, sites, mpo_cutoff=mpo_cutoff, penalty_terms=pen_terms)
 
     def _measure_spinless(mps: Any, H_eff: EffectiveHubbardHamiltonian):
-        one_rdm = mps_expect_two_site(
-            mps, c_dag_F, c_op, jw_string=F_diag, diag_op=n_diag, hermitian=True
-        )
-        nn_mat = jnp.real(mps_expect_two_site(mps, n_diag, n_diag, diag_op=n_diag, hermitian=True))
+        one_rdm, nn = mps_fermion_correlations(mps, site=sites[0])
+        one_rdm, nn_mat = one_rdm[0], nn[0, 0]
         dens = jnp.real(jnp.diag(one_rdm))
         V_sym = 0.5 * (H_eff.V_nn + H_eff.V_nn.T)
         energy = float(
@@ -1752,7 +1744,8 @@ def solve_spinless_holstein_ngsmps(
             translation_invariant=translation_invariant,
             gauge=gauge,
         )
-        return ng_res.W_x, ng_res.Gamma_pp, ng_res.Gamma_xx, ng_res.Delta_x
+        v = ng_res.value
+        return v["W_x"], v["Gamma_pp"], v["Gamma_xx"], v["Delta_x"]
 
     def step(x, state):
         W_x, G_pp = x
@@ -1765,7 +1758,7 @@ def solve_spinless_holstein_ngsmps(
             max_sweeps=max_sweeps,
             tol=dmrg_tol,
             p0=mps,
-        ).mps
+        ).value
         energy, one_rdm, density, nn_mat = _measure_spinless(mps, H_eff)
         if not no_coupling:
             W_x, G_pp, G_xx, Dx = _update_spinless_phonons(one_rdm, density, nn_mat, W_x, G_pp, Dx)
@@ -1805,7 +1798,6 @@ __all__ = [
     "ElectronPhononSystem",
     "GeneralizedHubbardHolstein",
     "NGSMPSState",
-    "NaturalGradientPhononResult",
     "cooper_channel_bonds",
     "dressed_cooper_pair_correlations",
     "dressed_one_rdm",

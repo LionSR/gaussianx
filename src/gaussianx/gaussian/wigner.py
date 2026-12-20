@@ -281,8 +281,8 @@ def wigner_eval(
     block_diag : bool, optional
         Whether `Sigma` is given in per-mode $2\times 2$ block form.
     even_parity : bool, optional
-        If `True`, sum $\mathrm{Re}[G(\boldsymbol{\xi}; c_i, \boldsymbol{\mu}_i, \Sigma_i)
-        + G(\boldsymbol{\xi}; c_i, -\boldsymbol{\mu}_i, \Sigma_i)]$.
+        If `True`, sum $\mathrm{Re}[G(\boldsymbol{\xi}; c_i, \boldsymbol{\mu}_i, \Sigma_i) +
+        G(\boldsymbol{\xi}; c_i, -\boldsymbol{\mu}_i, \Sigma_i)]$.
     shared_cov : bool or None, optional
         Force shared-covariance fast path (`True`) or per-component path (`False`).
         When `None` (default), auto-detected from `Sigma.ndim`.
@@ -465,8 +465,8 @@ def pair_overlap_block(
     When `hilbert_schmidt=True`, omits the $(2\pi)^{-M}$ factor to return the exact
     Hilbert–Schmidt inner product $(2\pi)^M \int \mathcal{N}_a \mathcal{N}_b\,\mathrm{d}^{2M}\boldsymbol{\xi}
     = \operatorname{Tr}(\hat{\rho}_a \hat{\rho}_b)$, which stays $O(1)$ at arbitrary mode count $M$.
-    When `peak_normalized=True`, includes $\exp(-\tfrac{1}{2}\boldsymbol{\beta}_a^{\mathsf{T}}\Sigma_a^{-1}\boldsymbol{\beta}_a
-    - \tfrac{1}{2}\boldsymbol{\beta}_b^{\mathsf{T}}\Sigma_b^{-1}\boldsymbol{\beta}_b)$ inside the log-exponent
+    When `peak_normalized=True`, includes $\exp(-\tfrac{1}{2}\boldsymbol{\beta}_a^{\mathsf{T}}\Sigma_a^{-1}\boldsymbol{\beta}_a -
+    \tfrac{1}{2}\boldsymbol{\beta}_b^{\mathsf{T}}\Sigma_b^{-1}\boldsymbol{\beta}_b)$ inside the log-exponent
     so the real part of the exponent is globally $\le 0$ for all complex centers $\boldsymbol{\mu}$.
     """
     M = S_a.shape[0]
