@@ -817,6 +817,10 @@ def pulse_task(task: PulseTask, runs_dir: Path) -> Run:
 def pulse_row(row: str, L_lead: int, t_max: float, runs_dir: Path) -> tuple[np.ndarray, np.ndarray, dict]:
     """All amplitudes of one row: times, series (n_V0, n_samples, n_columns) and the quality numbers per V0."""
     runs = [pulse_task(task, runs_dir) for task in row_tasks(row, L_lead, t_max)]
+    _, dt, stride, op_pen = PULSE_ROWS[row]
+    for r in runs:  # the cache key holds only (row, V0, L_lead, t_max): refuse runs made with other settings
+        if (r.metrics["dt"], r.metrics["stride"], r.metrics["Lambda"]) != (dt, stride, op_pen):
+            raise ValueError(f"{r.path}: cached with other dt, stride or Lambda than PULSE_ROWS[{row!r}]")
     arrays = [r.load_arrays() for r in runs]
     quality = {k: np.array([r.metrics[k] for r in runs], dtype=float) for k in ("dN", "pre_pulse_I", "E_drift_after_pulse")}
     return arrays[0]["t"], np.stack([a["series"] for a in arrays]), quality
@@ -840,15 +844,18 @@ def save_pulse_fig(data_dir: Path, fnum: int, data: dict) -> Path:
     """Write the Figs. 8-11 data as `fig<fnum>.nc` with named dimensions."""
     import xarray as xr
 
-    dataset = xr.Dataset(
-        {k: (_pulse_dims(k, np.asarray(v)), np.asarray(v)) for k, v in data.items()},
-        attrs={
-            "source": f"arXiv:1904.00932 Fig. {fnum}, reproduce_1904_00932.py",
-            "units": "hbar = 1, lead hopping = 1; charges in electrons; currents are the paper's I = -I_L",
-            "quality": "dN_*, pre_pulse_I_*, E_drift_after_pulse_*: per amplitude V0_scan (number drift, "
-            "max |I_L| for t < 3, peak-to-peak physical energy for t >= 12)",
-        },
-    )
+    attrs = {
+        "source": f"arXiv:1904.00932 Fig. {fnum}, reproduce_1904_00932.py",
+        "units": "hbar = 1, lead hopping = 1; charges in electrons; currents are the paper's I = -I_L",
+    }
+    if "V0_scan" in data:
+        attrs["quality"] = (
+            "dN_*, pre_pulse_I_*, E_drift_after_pulse_*: per amplitude V0_scan (number drift, max |I_L| for t < 3, "
+            "peak-to-peak <H> for t >= 12; under H + H_Lambda this is not a conservation check)"
+        )
+    elif "dN_k" in data:
+        attrs["quality"] = "dN_k: largest Kondo number drift over the amplitudes (earlier batched run)"
+    dataset = xr.Dataset({k: (_pulse_dims(k, np.asarray(v)), np.asarray(v)) for k, v in data.items()}, attrs=attrs)
     return write_arrays(data_dir / f"fig{fnum}.nc", dataset)
 
 
@@ -1373,7 +1380,7 @@ def main() -> None:
         "--profile",
         choices=("local", "full"),
         default="local",
-        help="local: N=101/100 eq & RLM, L_lead=48 (Fig 7), L_lead=60 t=60 (Figs 8-11); full: L_lead=100 t=100.",
+        help="local: N=101/100 eq & RLM, L_lead=48 (Fig 7), L_lead=60 t=52 (Figs 8-11); full: L_lead=100 t=100.",
     )
     parser.add_argument("--outdir", type=Path, default=DEFAULT_OUT_DIR, help="Output directory for PDFs.")
     parser.add_argument("--datadir", type=Path, default=DEFAULT_DATA_DIR, help="Directory of the saved figure data.")
@@ -1396,7 +1403,10 @@ def main() -> None:
     L_pulse = 60 if args.profile == "local" else 100
     t_pulse = 52.0 if args.profile == "local" else 100.0
     if args.pulse_task is not None:
-        pulse_task(pulse_tasks(figs, L_pulse, t_pulse)[args.pulse_task], args.runsdir)
+        tasks = pulse_tasks(figs, L_pulse, t_pulse)
+        if not 0 <= args.pulse_task < len(tasks):
+            parser.error(f"--pulse-task must be in [0, {len(tasks) - 1}] for --figs {args.figs}")
+        pulse_task(tasks[args.pulse_task], args.runsdir)
         return
     if not args.plot_only:
         L_dc = 48 if args.profile == "local" else 100
