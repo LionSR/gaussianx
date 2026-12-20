@@ -1077,3 +1077,98 @@ def test_boson_number_sector_matvec_matches_free_spectra():
     forbidden = tables.dimension - len(fermions_spectrum)  # states violating the hard core decouple at zero
     expected = np.sort([*fermions_spectrum, *np.zeros(forbidden)])
     np.testing.assert_allclose(jnp.linalg.eigvalsh(capped), expected, atol=1e-11)
+
+
+def test_normal_sector_density_lifts_probabilities_and_coherences():
+    with jax.enable_x64():
+        U = jnp.linalg.qr(jax.random.normal(
+            jax.random.PRNGKey(117), (4, 4), dtype=jnp.complex128
+        ))[0]
+        full = fock.FermionFock(4)
+        for p in (jnp.array([.13, .33, .71, .90]), jnp.array([1., 0., 0., 1.])):
+            C = (U.conj() * p) @ U.T
+            rho = fock.density_matrix(ng.vqs.FermionGaussian.from_density(C), full)
+            total = 0.0
+            for k in range(5):
+                space = fock.FermionFock(4, k)
+                rows = np.asarray([
+                    int(np.flatnonzero(np.all(np.asarray(full.occupations) == x, axis=1))[0])
+                    for x in np.asarray(space.occupations)
+                ])
+                block = fock.normal_sector_density(C, space)
+                np.testing.assert_allclose(block, np.asarray(rho)[np.ix_(rows, rows)], atol=1e-12)
+                total += jnp.trace(block)
+            np.testing.assert_allclose(total, 1, atol=1e-13)
+        with pytest.raises(ValueError):
+            fock.normal_sector_density(C, full)
+
+
+
+
+def test_normal_sector_density_derivative_at_equal_occupations():
+    """For two modes the one-particle block is C.T - det(C) I."""
+    with jax.enable_x64():
+        space = fock.FermionFock(2, 1)
+        eye = jnp.eye(2)
+        dC = jnp.array([[.4, .2+.1j], [.2-.1j, .7]])
+        weight = jnp.array([[.8, .2+.6j], [.2-.6j, -.3]])
+
+        def block(c):
+            return fock.normal_sector_density(c, space)
+
+        for p in (0., .5, 1.):
+            C = (p * eye).astype(dC.dtype)
+            expected = dC.T - p * jnp.trace(dC) * eye
+            _, tangent = jax.jvp(block, (C,), (dC,))
+            np.testing.assert_allclose(tangent, expected, rtol=0., atol=1e-14)
+            slope = jax.grad(lambda t: jnp.vdot(weight, block(C + t * dC)).real)(0.)
+            np.testing.assert_allclose(slope, jnp.vdot(weight, expected).real, atol=1e-14)
+
+
+def test_normal_sector_density_derivative_in_rotated_shells():
+    """Replacing columns of I-R by columns of R gives the sector minors."""
+    with jax.enable_x64():
+        m = 4
+        U, D = [jax.random.normal(jax.random.key(i), (m, m), dtype=jnp.complex128)
+                for i in (27, 55)]
+        U = jnp.linalg.qr(U)[0]
+        D = (D + D.conj().T) / 2
+        C = (U * jnp.array([.0, .35, .35, 1.])) @ U.conj().T
+        for k in (0, 2, 4):
+            space = fock.FermionFock(m, k)
+            occ = list(itertools.combinations(range(m), k))
+
+            def minors(c):
+                r = np.asarray(c.T)
+                out = np.empty((len(occ), len(occ)), dtype=complex)
+                for i, rows in enumerate(occ):
+                    for j, cols in enumerate(occ):
+                        matrix = np.eye(m) - r
+                        matrix[:, rows] = r[:, cols]
+                        out[i, j] = np.linalg.det(matrix)
+                return out
+
+            val, tangent = jax.jvp(lambda c: fock.normal_sector_density(c, space), (C,), (D,))
+            np.testing.assert_allclose(val, minors(C), atol=1e-13)
+            step = 1e-5
+            difference = (minors(C + step * D) - minors(C - step * D)) / (2 * step)
+            np.testing.assert_allclose(tangent, difference, rtol=0., atol=2e-9)
+
+
+def test_second_quantization_and_independent_occupation_probabilities():
+    with jax.enable_x64():
+        U, V = [jnp.linalg.qr(jax.random.normal(
+            jax.random.PRNGKey(i), (4, 4), dtype=jnp.complex128
+        ))[0] for i in (27, 55)]
+        space = fock.FermionFock(4)
+        A, B = (fock.orbital_lift(x, space) for x in (U,V))
+        np.testing.assert_allclose(A.conj().T @ A, np.eye(16), atol=1e-13)
+        np.testing.assert_allclose(A @ B, fock.orbital_lift(U @ V, space), atol=1e-13)
+        cd = jnp.stack(space.fermion_ops()[1])
+        np.testing.assert_allclose(A @ cd @ A.conj().T, jnp.einsum("ji,jab->iab",U,cd),atol=1e-13)
+        ps = jnp.array([[.15,.42,.71,.99],[0.,1.,0.,1.]])
+        prob = fock.occupation_probabilities(ps,space)
+        np.testing.assert_allclose(prob @ space.occupations, ps, atol=1e-14)
+        for p,w in zip(ps,prob,strict=True):
+            state = ng.vqs.FermionGaussian.from_density((U.conj()*p) @ U.T)
+            np.testing.assert_allclose((A*w) @ A.conj().T, fock.density_matrix(state,space), atol=1e-12)

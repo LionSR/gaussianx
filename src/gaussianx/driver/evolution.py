@@ -5,17 +5,20 @@ the integration loop queries.
 """
 
 from collections.abc import Callable
+from copy import replace
 from dataclasses import dataclass, field
+from functools import partial
 import inspect
 from typing import Any, ClassVar
 
 import jax
 import jax.numpy as jnp
 
-from .. import dynamics
+from .. import dynamics, minimizers
 from ..geometry.phase import PhasedState, berry_phase_rhs, needs_retraction
 from ..geometry.projection import project_flow
 from ..geometry.tangent import real_chart
+from ..vqs.gaussian import FermionGaussian
 
 
 def _path(
@@ -73,6 +76,89 @@ def _path(
 _STATIC = ("rhs", "observe", "timed", "integrator", "retract_every", "retract_fn")
 _run = jax.jit(_path, static_argnames=_STATIC)
 _run_donating = jax.jit(_path, static_argnames=_STATIC, donate_argnums=0)
+
+
+def _real_velocity(R, H):
+    def energy(x):
+        return H.energy(FermionGaussian.from_real_majorana_block(x))
+
+    A = -2 * jax.grad(getattr(H, "real_block_energy", energy))(R)
+    return A - (R @ A.T) @ R
+
+
+def _real_polish(R):
+    # Two Newton-Schulz steps. The error in orthogonality is squared
+    # at each step when R is close to the orthogonal group.
+    def step(x):
+        return 1.5*x - 0.5*(x @ x.T) @ x
+    return step(step(R))
+
+
+def _real_spin_polish(R):
+    S = jnp.repeat(jnp.array([1, -1], dtype=R.dtype), len(R) // 2)
+    x = _real_polish(R)
+    return (x + S[:, None] * x.T * S[None, :]) / 2
+
+
+@partial(jax.jit, static_argnames=("conserve_imbalance",))
+def relax_real_fermions(
+    state: FermionGaussian, H, *, dt: float, tol: float, max_steps: int,
+    conserve_imbalance: bool = False,
+):
+    r"""Imaginary-time relaxation on real pure Gaussian states.
+
+    The energy must be invariant under complex conjugation. In a real
+    Majorana block $R$ the full covariance equation reduces to
+    $\dot R=A-RA^T R$, $A=-2\nabla_R E$. The second term accounts for
+    the orthogonality constraint. Integrate with fourth-order Runge–Kutta
+    and restore orthogonality by two Newton–Schulz steps at each update.
+
+    When both the input covariance and the Hamiltonian commute with the
+    spin imbalance, set `conserve_imbalance=True` to retain the symmetry
+    even at unstable stationary points. In this sector $R=S R^T S$, where
+    $S$ is $+1$ on down spins and $-1$ on up spins.
+
+    Return the final state, total energy and maximum absolute entry of
+    the Majorana velocity in a SolveResult. A large step can take the
+    matrix outside the convergence region of the polar iteration. Check
+    both the residual and the final orthogonality defect. The objective
+    is undefined (`nan`) if the input is mixed, the final block has lost
+    orthogonality or the requested spin constraint fails.
+    """
+    R0 = state.real_majorana_block
+    if R0.ndim != 2:
+        raise ValueError("Pass one pure state or vmap the solver.")
+    if conserve_imbalance and len(R0) % 2:
+        raise ValueError("An even number of spin orbitals is required.")
+
+    threshold = 100 * jnp.finfo(R0.dtype).eps * len(R0)
+
+    def defect(x):
+        return jnp.max(jnp.abs(x @ x.T - jnp.eye(len(x), dtype=x.dtype)))
+
+    def energy(x):
+        out = FermionGaussian.from_real_majorana_block(x)
+        valid = state.is_pure() & (defect(x) <= threshold)
+        if conserve_imbalance:
+            block = FermionGaussian.from_spin_block(state.spin_block)
+            valid &= jnp.max(jnp.abs(state.Gamma_f - block.Gamma_f)) <= threshold
+            valid &= jnp.abs(jnp.trace(state.spin_block - out.spin_block)) <= threshold * len(x)
+        return jnp.where(valid, H.energy(out), jnp.nan)
+
+    problem = replace(
+        minimizers.ManifoldProblem.from_state(energy, R0),
+        flow_fn=lambda x: _real_velocity(x, H),
+    )
+    solver = minimizers.ImaginaryTimeFlow(
+        dt, tol, max_steps,
+        retract_every=1, retract_fn=_real_spin_polish if conserve_imbalance else _real_polish,
+    )
+    result = minimizers.minimize(problem, R0, solver)
+    return replace(
+        result,
+        value=FermionGaussian.from_real_majorana_block(result.value),
+        aux={"orthogonality": defect(result.value)},
+    )
 
 
 @dataclass(frozen=True, slots=True)

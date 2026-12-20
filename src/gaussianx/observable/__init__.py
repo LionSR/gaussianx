@@ -55,9 +55,11 @@ from .non_gaussianity import (
     wick_four_point_cumulant,
 )
 from .pairing import (
+    GeminalPairingResult,
     PairingWitnessResult,
     gaussian_pairing,
     gaussian_pairing_per_particle,
+    geminal_pairing,
     pair_wavefunction_momentum,
     pairing_witness,
 )
@@ -100,6 +102,7 @@ __all__ = [
     "MomentumSector",
     "NodeQualificationReport",
     "OrthogonalGroupManifold",
+    "GeminalPairingResult",
     "PairingWitnessResult",
     "SubsystemLyapunovRate",
     "SymplecticGroupManifold",
@@ -141,6 +144,7 @@ __all__ = [
     "low_rank",
     "majorana_bath_excitation_spectrum",
     "non_gaussianity",
+    "geminal_pairing",
     "pair_wavefunction_momentum",
     "pairing",
     "pairing_witness",

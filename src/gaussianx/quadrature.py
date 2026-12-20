@@ -17,6 +17,8 @@ diagonalizes a reflection-symmetric matrix on such a grid in its even and odd bl
 `su2_spin_grid` is the Euler-angle quadrature of the spin-projection operator, and `exact_su2_grid`
 gives the smallest grid on which it projects a determinant exactly.
 
+`complete_elliptic_ke` evaluates both complete elliptic integrals, including near the logarithmic pole.
+
 Layer-0 purity: imports only stdlib, `numpy`, `jax`, and the Layer-0 sibling `group.su2`.
 """
 
@@ -419,6 +421,56 @@ def su2_spin_grid(
     return r, w_spin
 
 
+def complete_elliptic_ke(
+    m: Array | complex | float,
+    *,
+    b0: Array | complex | float | None = None,
+    one_minus_m: Array | complex | float | None = None,
+    n_iter: int = 20,
+) -> tuple[Array, Array]:
+    r"""Pure-JAX complete elliptic integrals $K(m)$ and $E(m)$ via the AGM.
+
+    Evaluates
+
+    $$
+    K(m) = \int_0^{\pi/2} \frac{d\phi}{\sqrt{1 - m\sin^2\phi}},
+    \qquad
+    E(m) = \int_0^{\pi/2} \sqrt{1 - m\sin^2\phi}\,d\phi
+    $$
+
+    for real or complex parameter $m \in \mathbb{C} \setminus [1, \infty)$ using
+    the arithmetic–geometric mean iteration $a_{k+1} = \frac{1}{2}(a_k + b_k)$,
+    $b_{k+1} = \sqrt{a_k}\sqrt{b_k}$, initialized with $a_0 = 1$ and
+    $b_0 = \sqrt{1 - m}$ ($\mathrm{Re}\,b_0 \ge 0$). Passing `one_minus_m` avoids
+    catastrophic cancellation as $m \to 1$; passing `b0` selects a smooth analytic
+    branch across negative real $1 - m$.
+    """
+    m_c = jnp.asarray(m, dtype=jnp.complex128)
+    a0 = jnp.ones_like(m_c)
+    if b0 is not None:
+        b_init = jnp.broadcast_to(jnp.asarray(b0, dtype=jnp.complex128), m_c.shape)
+    elif one_minus_m is not None:
+        om_c = jnp.broadcast_to(jnp.asarray(one_minus_m, dtype=jnp.complex128), m_c.shape)
+        b_init = jnp.sqrt(om_c)
+    else:
+        b_init = jnp.sqrt(1.0 - m_c)
+
+    c2_sum0 = 0.5 * m_c
+
+    def body(i, carry):
+        a_c, b_c, s_c = carry
+        a_n = 0.5 * (a_c + b_c)
+        b_n = jnp.sqrt(a_c) * jnp.sqrt(b_c)
+        c_n = 0.5 * (a_c - b_c)
+        s_n = s_c + jnp.ldexp(jnp.ones((), dtype=jnp.float64), i) * (c_n * c_n)
+        return (a_n, b_n, s_n)
+
+    a_fin, _, s_fin = jax.lax.fori_loop(0, n_iter, body, (a0, b_init, c2_sum0))
+    K = (0.5 * jnp.pi) / a_fin
+    E = K * (1.0 - s_fin)
+    return K, E
+
+
 _DETOUR_POLE_OFFSETS = np.array(
     [-100.0, -30.0, -10.0, -3.0, -1.0, 0.0, 1.0, 3.0, 10.0, 30.0, 100.0]
 )
@@ -492,6 +544,7 @@ def branch_cut_detour_rule(
 
 
 __all__ = [
+    "complete_elliptic_ke",
     "QuadratureGrid",
     "branch_cut_detour_rule",
     "filon_cosine",

@@ -14,7 +14,10 @@ Pure JAX + NumPy only (zero optional dependencies).
 """
 
 from .compile import FockOperator, compile_operator, to_dense
-from .lift import apply_transformation, density_matrix, state_vector, to_fock
+from .lift import (
+    apply_transformation, density_matrix, normal_sector_density, occupation_probabilities,
+    orbital_lift, state_vector, to_fock,
+)
 from .number_sector import (
     BosonRaisingTables,
     boson_raising_tables,
@@ -50,6 +53,9 @@ __all__ = [
     "boson_sector_matvec",
     "compile_operator",
     "density_matrix",
+    "normal_sector_density",
+    "occupation_probabilities",
+    "orbital_lift",
     "eigh",
     "evolve",
     "expect",

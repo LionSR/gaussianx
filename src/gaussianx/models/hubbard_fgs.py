@@ -27,7 +27,9 @@ with $\tilde{E} = E - U N_\uparrow$ and $\tilde{d} = \rho_\uparrow - d$.
 
 from __future__ import annotations
 
+from copy import replace
 from dataclasses import dataclass
+from functools import partial
 import math
 from typing import NamedTuple
 
@@ -38,11 +40,15 @@ from jax import Array
 
 from .. import solvers
 from ..gaussian import fermions
-from ..lattice import PeriodicLattice, dispersion_cubic, rectangular_hopping
-from ..minimizers import minimize, minimize_multistart
-from ..observable.mean_field import bcs_at_filling
+from ..geometry.manifolds import project_grassmann, retract_orthonormal
+from ..geometry.tangent import qr_orthonormalize
+from ..quadrature import complete_elliptic_ke
+from ..results import SolveResult
+from ..lattice import PeriodicLattice, circulant_matrix, dispersion_cubic, rectangular_hopping
+from ..minimizers import ImaginaryTimeFlow, ManifoldProblem, minimize, minimize_multistart
 from ..operator.hubbard import Hubbard
 from ..vqs.gaussian import FermionGaussian
+from .hubbard_equilibrium import filling_modes
 from ..vqs.slater import SpinSlater
 
 
@@ -128,8 +134,9 @@ def hubbard_fgs_observables(
 ) -> HubbardFGSObservables:
     r"""Compute canonical energy, double occupancy $d$, densities, and pairing correlation $C_p$.
 
-    Follows Eqs. (10)–(11) of `arXiv:2308.06700` and the blocked down-before-up
-    Nambu convention of `NOTATION.md`:
+    Equations (16)–(18) of `arXiv:2308.06700v1` give Wick's rule, the particle
+    number and the double occupancy. We also evaluate the pair correlation
+    defined below. The Nambu basis follows `NOTATION.md`, with down spins first.
 
     - $E = \langle \hat{H}_0 \rangle$ without chemical-potential terms $-\mu_\sigma \hat{N}_\sigma$,
     - $d = \frac{1}{V}\sum_i \langle \hat{n}_{i\uparrow}\hat{n}_{i\downarrow} \rangle$,
@@ -185,15 +192,24 @@ def hubbard_fgs_observables(
 
 
 @jax.jit
-def _exact_eb_root(eps_p: Array, target: Array, eb_hi: Array) -> Array:
-    """Compiled pure-JAX bisection for Eq. (16) two-body binding energy."""
+def _exact_eb_root(eps_p: Array, g: Array) -> Array:
+    r"""Solve the finite-volume two-body equation (23) for $g=|U|>0$.
 
-    def _residual(eb: Array) -> Array:
-        return jnp.sum(1.0 / (2.0 * eps_p + eb)) - target
+    Write $b=\min_k\varepsilon'_k$ and $x=(E_b+2b)/g$. The lowest
+    orbital contributes $1/(Vx)$ to the mean and each term is at most
+    $1/x$. Thus $1/V\le x\le 1$, however weak the attraction.
+    """
+    bottom = eps_p.min()
+    offset = 2 * (eps_p - bottom)
 
-    eb_lo = jnp.asarray(1.0e-14, dtype=eps_p.dtype)
-    eb, _, _ = solvers.bracketed(_residual, eb_lo, eb_hi, xtol=1.0e-14, max_steps=120)
-    return eb
+    def residual(x: Array) -> Array:
+        return jnp.mean(g / (offset + g * x)) - 1
+
+    # Leave room for rounding on both sides, including the flat band.
+    lo = jnp.asarray(0.5 / eps_p.size, dtype=eps_p.dtype)
+    hi = jnp.asarray(2.0, dtype=eps_p.dtype)
+    x, _, _ = solvers.bracketed(residual, lo, hi, xtol=0.0, max_steps=120)
+    return g * x - 2 * bottom
 
 
 def exact_two_body_binding_energy_1d(
@@ -202,9 +218,9 @@ def exact_two_body_binding_energy_1d(
     t: float = 1.0,
     L: int | None = None,
 ) -> float:
-    r"""Exact 1D two-body binding energy $E_b = -E^{(2)}$ solving Eq. (16) of `arXiv:2308.06700`.
+    r"""Exact 1D two-body binding energy $E_b = -E^{(2)}$ solving Eq. (23) of `arXiv:2308.06700`.
 
-    In the thermodynamic limit (`L=None`), Eq. (16) integrates in closed form to
+    In the thermodynamic limit (`L=None`), Eq. (23) integrates in closed form to
     $E_b = \sqrt{U^2 + (4t)^2} - 4t$. For finite periodic chain length `L`, solves
     $-L/U = \sum_k (2\varepsilon_k' + E_b)^{-1}$ with $\varepsilon_k' = 2t(1 - \cos k)$
     using `gaussianx.solvers.bracketed`.
@@ -214,12 +230,22 @@ def exact_two_body_binding_energy_1d(
     if u_val >= 0.0:
         return 0.0
     if L is None:
-        return float(np.sqrt(u_val * u_val + (4.0 * t_val) ** 2) - 4.0 * t_val)
+        return float(u_val**2 / (np.hypot(u_val, 4.0 * t_val) + 4.0 * t_val))
 
     eps_p = 2.0 * t_val + dispersion_cubic((int(L),), J=t_val, double_bonds=False)
-    target = jnp.asarray(-float(L) / u_val, dtype=jnp.float64)
-    eb_hi = jnp.asarray(abs(u_val) + 4.0 * t_val + 1.0, dtype=jnp.float64)
-    return float(_exact_eb_root(eps_p, target, eb_hi))
+    return float(_exact_eb_root(eps_p, -u_val))
+
+
+@jax.jit
+def _square_binding_residual(log_e: Array, t: Array, u: Array) -> Array:
+    r"""The square-lattice resolvent at $E_b=\exp(\ell)$, inverted before adding $U$."""
+    e = jnp.exp(log_e)
+    w = e + 8 * t
+    # Compute the complementary modulus directly. Even when m rounds to
+    # one or exp(log_e) underflows, exp(log_e/2) is still resolved.
+    b = jnp.exp(0.5 * log_e) * jnp.sqrt(e + 16 * t) / w
+    K, _ = complete_elliptic_ke((8 * t / w) ** 2, b0=b)
+    return (0.5 * jnp.pi) * w / K.real + u
 
 
 def exact_two_body_binding_energy_2d(
@@ -227,24 +253,49 @@ def exact_two_body_binding_energy_2d(
     *,
     t: float = 1.0,
     L: int | None = None,
-    n_quad: int = 256,
+    n_quad: int | None = None,
 ) -> float:
-    r"""Exact 2D two-body binding energy $E_b = -E^{(2)}$ solving Eq. (16) of `arXiv:2308.06700`.
+    r"""Exact 2D two-body binding energy $E_b = -E^{(2)}$ solving Eq. (23) of `arXiv:2308.06700`.
 
     Solves $-V/U = \sum_{\mathbf{k}} (2\varepsilon_{\mathbf{k}}' + E_b)^{-1}$
     with $\varepsilon_{\mathbf{k}}' = 2t(2 - \cos k_x - \cos k_y)$ using
-    `gaussianx.solvers.bracketed` on either an $L \times L$ periodic lattice (`L` int)
-    or a fine $n_{\mathrm{quad}} \times n_{\mathrm{quad}}$ Brillouin-zone grid (`L=None`).
+    `gaussianx.solvers.bracketed` on a periodic square of side `L`. An explicit `n_quad` when
+    `L=None` selects the corresponding uniform quadrature.
+
+    With neither size specified, integrate over the Brillouin zone.
+    Put $w=E_b+8t$. Integration of the lattice resolvent gives
+    $2K((8t/w)^2)/(\pi w)$, with the parameter convention for the
+    complete elliptic integral. Gauss's identity thus gives
+
+    $$
+        |U| = \mathrm{AGM}\big(w,\sqrt{E_b(E_b+16t)}\big).
+    $$
+
+    Use `solvers.zero` on $\log E_b$ to retain relative accuracy at weak attraction.
+    There $E_b\sim64t\exp(-8\pi t/|U|)$, whereas the lowest mode of any
+    fixed quadrature contributes a pole at zero.
     """
     u_val = float(U)
     t_val = float(t)
     if u_val >= 0.0:
         return 0.0
+    if t_val < 0:
+        raise ValueError("Expected nonnegative hopping.")
+    if t_val == 0:
+        return -u_val
+    if L is None and n_quad is None:
+        with jax.enable_x64():
+            lower = np.log(np.nextafter(0.0, 1.0))
+            if _square_binding_residual(lower, t_val, u_val) >= 0:
+                return 0.0
+            upper = np.log(-u_val) + 1.0
+            root, _, _ = solvers.zero(
+                _square_binding_residual, lower, upper, t_val, u_val, xtol=2e-14
+            )
+            return float(np.exp(root))
     grid_n = int(n_quad) if L is None else int(L)
     eps_p = 4.0 * t_val + dispersion_cubic((grid_n, grid_n), J=t_val, double_bonds=False)
-    target = jnp.asarray(-float(grid_n * grid_n) / u_val, dtype=jnp.float64)
-    eb_hi = jnp.asarray(abs(u_val) + 8.0 * t_val + 1.0, dtype=jnp.float64)
-    return float(_exact_eb_root(eps_p, target, eb_hi))
+    return float(_exact_eb_root(eps_p, -u_val))
 
 
 # ---------------------------------------------------------------------------
@@ -406,18 +457,12 @@ def partial_particle_hole_state(
     n_sites = int(signs.shape[0])
     G = state.Gamma_f
     dtype = G.dtype
-    S = jnp.diag(signs.astype(dtype))
-    I = jnp.eye(n_sites, dtype=dtype)
-    Z = jnp.zeros((n_sites, n_sites), dtype=dtype)
-    W = jnp.block(
-        [
-            [Z, Z, S, Z],
-            [Z, I, Z, Z],
-            [S, Z, Z, Z],
-            [Z, Z, Z, I],
-        ]
-    )
-    return FermionGaussian(W @ G @ W.T)
+    # The unitary is a signed permutation. Applying it to both indices costs
+    # only as much as reading the covariance, even in a variational derivative.
+    indices = jnp.arange(4 * n_sites).reshape(4, n_sites)
+    order = indices[jnp.asarray([2, 1, 0, 3])].ravel()
+    phase = jnp.tile(jnp.concatenate([signs, jnp.ones_like(signs)]), 2).astype(dtype)
+    return FermionGaussian(G[..., order[:, None], order] * phase[:, None] * phase)
 
 
 def align_spin_sz_zero(state: FermionGaussian) -> FermionGaussian:
@@ -471,79 +516,31 @@ class BalancedHubbardFGSResult(NamedTuple):
     converged: bool
 
 
-def _bcs_realspace_state(
-    shape: tuple[int, ...],
-    v2_k: np.ndarray,
-    uv_k: np.ndarray,
-) -> FermionGaussian:
-    """Build exact real-space `4V x 4V` pure `FermionGaussian` from momentum-space BCS `(v_k^2, u_k v_k)`."""
-    if len(shape) == 1:
-        L = int(shape[0])
-        xs = np.arange(L, dtype=np.float64)
-        U_ft = np.exp(1j * np.outer(xs, 2.0 * np.pi * xs / L)) / np.sqrt(float(L))
-    elif len(shape) == 2:
-        Lx, Ly = int(shape[0]), int(shape[1])
-        xs = np.arange(Lx, dtype=np.float64)
-        ys = np.arange(Ly, dtype=np.float64)
-        Ux = np.exp(1j * np.outer(xs, 2.0 * np.pi * xs / Lx)) / np.sqrt(float(Lx))
-        Uy = np.exp(1j * np.outer(ys, 2.0 * np.pi * ys / Ly)) / np.sqrt(float(Ly))
-        U_ft = np.kron(Ux, Uy)
-    else:
-        raise ValueError(f"Expected 1D or 2D shape, got {shape!r}.")
+@partial(jax.jit, static_argnames=("complex_density",))
+def _bcs_realspace(
+    n: Array, f: Array, h: Array, u: Array, *, complex_density: bool
+) -> tuple[FermionGaussian, HubbardFGSObservables]:
+    r"""Transform the pure momentum blocks to sites in row-major order.
 
-    # Real-space C_{ij} = sum_k U_{ik} v_k^2 U^*_{jk}, F_{ij} = <c_{i,up}^dag c_{j,dn}^dag>
-    # Preserve complex dtype if an open-shell U=0 momentum subset breaks k <-> -k symmetry
-    # so C^2 = C and uniform n_i = rho hold to machine precision.
-    C_full = (U_ft * v2_k[None, :]) @ U_ft.conj().T
-    F_full = (U_ft * uv_k[None, :]) @ U_ft.conj().T
-    is_cplx = (
-        float(np.max(np.abs(np.imag(C_full)))) > 1.0e-12
-        or float(np.max(np.abs(np.imag(F_full)))) > 1.0e-12
-    )
-    if is_cplx:
-        C_spin = C_full.astype(np.complex128)
-        F_pair = F_full.astype(np.complex128)
-        dtype_np = np.complex128
-        dtype_j = jnp.complex128
-    else:
-        C_spin = np.real(C_full).astype(np.float64)
-        F_pair = np.real(F_full).astype(np.float64)
-        dtype_np = np.float64
-        dtype_j = jnp.float64
-
-    V = C_spin.shape[0]
-    Z = np.zeros((V, V), dtype=dtype_np)
-    I = np.eye(V, dtype=dtype_np)
-
-    # Blocked down-before-up Nambu covariance Gamma_f = <C C^dag>:
-    # cd_c = diag(C_spin, C_spin), c_cd = I - cd_c^T
-    # cd_cd[dn, up] = <c_dn^dag c_up^dag> = -F_pair, cd_cd[up, dn] = +F_pair
-    # c_c[dn, up] = <c_dn c_up> = +F_pair^*, c_c[up, dn] = -F_pair^*
-    cd_c = np.block([[C_spin, Z], [Z, C_spin]])
-    c_cd = np.block([[I - C_spin.T, Z], [Z, I - C_spin.T]])
-    cd_cd = np.block([[Z, -F_pair], [F_pair, Z]])
-    c_c = np.block([[Z, F_pair.conj()], [-F_pair.conj(), Z]])
-    G = np.block([[c_cd, c_c], [cd_cd, cd_c]])
-    return FermionGaussian(fermions.project_pure(jnp.asarray(G, dtype=dtype_j)))
-
-
-def _normal_occupations(eps: np.ndarray, n_target: float) -> tuple[np.ndarray, np.ndarray, float]:
-    r"""Occupations $v_k^2$, amplitudes $u_kv_k$, and Fermi level of `n_target` free fermions per spin.
-
-    An integer count fills single levels, with the Fermi level midway to the next one. Otherwise the open shell is filled evenly, which a
-    pure Gaussian state realizes with $u_kv_k \ne 0$ there: the limit $U \to 0^-$ of the paired state.
+    Each block has trace one and determinant $n_k(1-n_k)-f_k^2=0$.
+    The Fourier transform is unitary, so no projection by a second
+    eigendecomposition is needed. A free determinant can occupy only
+    one of $k$ and $-k$. Its site density matrix is then complex.
     """
-    order = np.argsort(eps)
-    n_int = int(round(n_target))
-    v2 = np.zeros_like(eps)
-    if abs(n_target - n_int) < 1e-11:
-        v2[order[:n_int]] = 1.0
-        return v2, np.zeros_like(eps), 0.5 * float(eps[order[n_int - 1]] + eps[order[n_int]])
-    e_fermi = float(eps[order[int(n_target)]])
-    shell = np.abs(eps - e_fermi) < 1e-9
-    v2[(eps < e_fermi) & ~shell] = 1.0
-    v2[shell] = (n_target - v2.sum()) / shell.sum()
-    return v2, np.sqrt(v2 * (1.0 - v2)), e_fermi
+    kernel = jnp.fft.ifftn(n)
+    c = circulant_matrix(kernel if complex_density else kernel.real)
+    pair = circulant_matrix(jnp.fft.ifftn(f).real)
+    # Down precedes up. The top right block is <c_i c_j>, with
+    # <c_{i,down} c_{j,up}> = pair[i,j] in this real pairing gauge.
+    z = jnp.zeros_like(c)
+    density = jnp.block([[c, z], [z, c]])
+    anomalous = jnp.block([[z, pair], [-pair.T, z]])
+    g = jnp.block([
+        [jnp.eye(2 * n.size, dtype=c.dtype) - density.T, anomalous],
+        [anomalous.T.conj(), density],
+    ])
+    state = FermionGaussian(g)
+    return state, hubbard_fgs_observables(state, h, u)
 
 
 def solve_balanced_hubbard_fgs(
@@ -559,13 +556,17 @@ def solve_balanced_hubbard_fgs(
 ) -> BalancedHubbardFGSResult:
     r"""Solve the spin-balanced fixed-filling attractive Fermi–Hubbard FGS ground state.
 
-    Supports both:
+    Each pair of neighbours on a periodic axis of length two is counted
+    once. The methods have the following convergence tests.
 
     - `method="bcs"` (default for translationally invariant PBC lattices): solves the
       exact momentum-space BCS gap and number equations via `observable.mean_field.bcs_at_filling`
-      (which by the Bach–Lieb–Solovej theorem is the exact global `FermionGaussian`
-      minimum for uniform $U \le 0$ at $\rho_\uparrow = \rho_\downarrow$) and returns
-      the full real-space `4V x 4V` pure `FermionGaussian` state.
+      and returns the full pure `FermionGaussian` state in real space.
+      An inverse Fourier transform followed by expansion from
+      displacements to site pairs takes $O(V^2)$ work for the covariance.
+      The convergence flag checks the number and gap residuals of
+      `hubbard_equilibrium.filling_modes` against `tol`, including the
+      stability inequality for the normal state.
     - `method="riemannian"`: directly optimizes the full real-space `FermionGaussian`
       via `minimizers.minimize` while tuning $\mu$ via `solvers.bracketed`
       to hit target filling $\rho = N_\uparrow / V = N_\downarrow / V$.
@@ -580,25 +581,32 @@ def solve_balanced_hubbard_fgs(
 
     h0 = rectangular_hopping(shape, t_val, pbc=pbc)
     V = int(h0.shape[0])
-    n_target = rho_val * float(V)
 
     if method == "bcs":
         if not pbc:
             raise ValueError("method='bcs' requires periodic boundary conditions (pbc=True).")
-        eps = np.asarray(dispersion_cubic(shape, J=t_val, double_bonds=False))
-        gap, mu_eff = map(float, bcs_at_filling(eps, u_val, rho_val)) if u_val < 0.0 else (0.0, 0.0)
-        if gap > 0.0:
-            xi = eps - mu_eff
-            E = np.sqrt(xi * xi + gap * gap)
-            v2, uv = 0.5 * (1.0 - xi / E), 0.5 * gap / E
-        else:
-            v2, uv, mu_eff = _normal_occupations(eps, n_target)
-        state = _bcs_realspace_state(shape, v2, uv)
-        obs = hubbard_fgs_observables(state, h0, u_val)
-        return BalancedHubbardFGSResult(state, obs, mu_eff + u_val * rho_val, gap, "bcs", True)
+        eps = dispersion_cubic(shape, J=t_val, double_bonds=False).reshape(shape)
+        # Match inversion partners exactly before solving at a small gap.
+        # Leave the ordering of a partially occupied free shell unchanged.
+        axes = tuple(range(eps.ndim))
+        if u_val < 0:
+            eps = (eps + jnp.roll(jnp.flip(eps, axis=axes), 1, axis=axes)) / 2
+        modes = filling_modes(eps, u_val, rho_val)
+        complex_density = False
+        if u_val == 0:
+            occ = np.asarray(modes.occupation)
+            complex_density = not np.array_equal(occ, np.roll(np.flip(occ), 1, axis=axes))
+        state, obs = _bcs_realspace(
+            modes.occupation, modes.pair, h0, jnp.asarray(u_val, dtype=eps.dtype),
+            complex_density=complex_density,
+        )
+        return BalancedHubbardFGSResult(
+            state, obs, float(modes.nu) + u_val * rho_val, float(modes.gap),
+            "bcs", bool(modes.residual <= tol),
+        )
 
     if method == "riemannian":
-        # Direct real-space L-BFGS in Cayley coordinates with bisection in mu
+        # Direct real-space L-BFGS with a bracketed search in mu
         eye_v = jnp.eye(V, dtype=jnp.float64)
         zero_v = jnp.zeros((V, V), dtype=jnp.float64)
         delta_seed = max(0.25 * abs(u_val), 0.15)
@@ -620,12 +628,9 @@ def solve_balanced_hubbard_fgs(
         bw = 2.0 * len(shape) * t_val
         mu_lo = -bw - abs(u_val) - 4.0
         mu_hi = bw + 4.0
-        last_state: FermionGaussian | None = None
 
         def _rho_res_host(mu_x: float) -> float:
-            nonlocal last_state
-            st, r_got, _ = _solve_at_mu(mu_x)
-            last_state = st
+            _, r_got, _ = _solve_at_mu(mu_x)
             return r_got - rho_val
 
         mu_star, _, _ = solvers.zero(
@@ -667,6 +672,154 @@ def two_body_fgs_binding_energy(
 # ---------------------------------------------------------------------------
 # 6. Spin-imbalanced / FFLO & repulsive Hubbard FGS solver (Sec. 4 / Fig. 6)
 # ---------------------------------------------------------------------------
+
+
+def orbital_imaginary_time_rhs(orbitals: Array, H: Hubbard, *, up_holes: bool = False) -> Array:
+    r"""Imaginary-time derivative of occupied Hubbard spin orbitals.
+
+    For $P=XX^\dagger$, $\dot X=-(1-P)h_{\rm HF}X$ gives the normal
+    Gaussian equation $\dot P=2Ph_{\rm HF}P-\{P,h_{\rm HF}\}$.
+    The factor $1/2$ converts the real energy gradient to $h_{\rm HF}X$.
+    The columns are in the parallel transport gauge. The option `up_holes`
+    applies the same flow to the variables $(c_\downarrow,c_\uparrow^\dagger)$.
+    """
+    hx = 0.5 * jax.grad(H.orbital_energy)(orbitals,up_holes=up_holes).conj()
+    return -project_grassmann(orbitals, hx)
+
+
+_hole_velocity = partial(orbital_imaginary_time_rhs, up_holes=True)
+
+
+@partial(jax.jit, static_argnames=("up_holes",))
+def relax_hubbard_determinant(
+    H: Hubbard,
+    trial: Array | SpinSlater,
+    *,
+    dt: float | Array,
+    tol: float | Array = 1e-8,
+    max_steps: int = 25000,
+    up_holes: bool = False,
+) -> SolveResult:
+    r"""Relax a determinant at fixed rank by fourth-order imaginary-time flow.
+
+    An orthonormal array with $2V$ rows admits arbitrary spin mixing.
+    A spin-separated Slater state instead keeps both spin ranks fixed.
+    QR retraction restores orthonormality after each full step.
+    The residual is the largest absolute orbital velocity at the
+    final frame. The objective is the total energy of the returned
+    Gaussian state. A stationary point can be local.
+
+    For `up_holes=True`, use orthonormal columns $X$ in the basis of down
+    particles and up holes. The state can pair. Its spin block is
+    $I-XX^\dagger$ and $N_\downarrow-N_\uparrow=\mathrm{rank}(X)-V$.
+    In this basis the retraction uses Cholesky QR.
+    """
+    separated = isinstance(trial, SpinSlater)
+    if separated:
+        if up_holes:
+            raise ValueError("Supply a matrix of particle and hole orbitals.")
+        trial = trial.evolution_state(H, real_time=False)
+        velocity = SpinSlater.imaginary_time_rhs
+        retract = SpinSlater.retract
+    else:
+        trial = jnp.asarray(trial, dtype=jnp.result_type(H.hopping, trial, 1.0))
+        velocity = _hole_velocity if up_holes else orbital_imaginary_time_rhs
+        retract = retract_orthonormal if up_holes else qr_orthonormalize
+
+    def gaussian(x):
+        if separated:
+            return FermionGaussian(x.Gamma_f)
+        if up_holes:
+            return FermionGaussian.from_spin_block(jnp.eye(len(x), dtype=x.dtype) - x @ x.conj().T)
+        return FermionGaussian.from_density(x.conj() @ x.mT)
+
+    problem = replace(
+        ManifoldProblem.from_state(lambda x: H.energy(gaussian(x)), trial),
+        flow_fn=lambda x: velocity(x, H),
+    )
+    solver = ImaginaryTimeFlow(dt, tol, max_steps, retract_every=1, retract_fn=retract)
+    result = minimize(problem, trial, solver)
+    return replace(result, value=gaussian(result.value))
+
+
+def spin_spiral_determinant(
+    hopping: Array, n_occ: int | Array, phase: Array, field: float | Array,
+    *, axial: float | Array | None = None,
+) -> FermionGaussian:
+    r"""Fill a one-body Hamiltonian in a planar or conical spin field.
+
+    At site $i$ the diagonal blocks acquire opposite potentials
+    $\pm B\cos(\phi_i)$ and the off-diagonal blocks acquire
+    $B\sin(\phi_i)$. A phase $\phi_i=q\cdot r_i$ gives a spin spiral.
+    The optional uniform component $A$ along the axis normal to this
+    plane adds $+iA$ to the down-up block and $-iA$ to the up-down
+    block. Omitting `axial` preserves real arithmetic for real input.
+    The particle number is fixed. The two spins can mix.
+    """
+    if phase.shape != (hopping.shape[0],):
+        raise ValueError("Expected one spin angle per site.")
+    z = field * jnp.diag(jnp.cos(phase))
+    x = field * jnp.diag(jnp.sin(phase))
+    if axial is not None:
+        x = x + 1j * axial * jnp.eye(phase.size, dtype=x.dtype)
+    return FermionGaussian.fermi_sea(
+        jnp.block([[hopping + z, x], [x.conj().T, hopping - z]]), n_occ
+    )
+
+
+def repulsive_hubbard_trial(
+    hopping: Array,
+    shape: tuple[int, ...],
+    n_per_spin: int,
+    g: float | Array,
+    index: int | Array,
+    *,
+    seed: int | Array = 0,
+    ansatz: str = "fflo",
+    offset: float | Array = 0.0,
+) -> FermionGaussian | SpinSlater:
+    r"""Make one trial determinant for a partial particle–hole calculation.
+
+    Here $g=-U\geq 0$ is the repulsive interaction. The spin-mixed
+    determinant (`fflo`) has total rank $2n$ with $n=$ `n_per_spin`.
+    Its first two starts favour a Néel state at half filling. Its later
+    starts use dense random perturbations. The `collinear` determinant
+    fixes the two ranks separately to $n$ and starts with a spin density
+    wave or two independent random potentials. On a chain the wave
+    peaks at `offset` in lattice units. Thus offsets of zero and one half
+    give site- and bond-centred starts, respectively. The arguments `index`,
+    `seed` and `g` can be mapped over with JAX.
+    """
+    n = int(n_per_spin)
+    signs = _bipartite_signs(shape)
+    V = signs.size
+    if hopping.shape != (V, V) or not 0 < n <= V // 2:
+        raise ValueError("Check the hopping dimensions and the filling.")
+    r = jnp.asarray(index)
+    if ansatz == "fflo":
+        key = jax.random.PRNGKey(seed + 97 * r + 13 * n)
+        noise = jax.random.normal(key, (2 * V, 2 * V), dtype=hopping.dtype)
+        bias0 = jnp.maximum(0.35 * g, 0.4) if n == V // 2 else 0.0
+        width0 = 0.0 if n == V // 2 else 0.5
+        width = jnp.where(r == 0, width0, jnp.where(r == 1, 0.35, 0.8))
+        bias = jnp.where(r == 0, bias0, jnp.where(r == 1, jnp.maximum(0.25 * g, 0.5), 0.0))
+        field = bias * jnp.diag(signs)
+        h = jax.scipy.linalg.block_diag(hopping + field, hopping - field)
+        return FermionGaussian.fermi_sea(h + width * (0.5 * (noise + noise.T)), 2 * n)
+    if ansatz != "collinear":
+        raise ValueError(f"Unknown ansatz {ansatz!r}.")
+    if len(shape) == 1:
+        x = jnp.arange(V, dtype=hopping.dtype)
+        signs = jnp.cos(2.0 * jnp.pi * n / V * (x - offset))
+    field = jnp.maximum(0.35 * g, 0.6) * jnp.diag(signs)
+    kd, ku = jax.random.split(jax.random.PRNGKey(seed + 101 * r + 7 * n))
+
+    def orbitals(key, bias):
+        noise = jax.random.normal(key, (V, V), dtype=hopping.dtype)
+        h = hopping + jnp.where(r == 0, bias, 0.3 * (noise + noise.T))
+        return jnp.linalg.eigh(h)[1][:, :n]
+
+    return SpinSlater(down=orbitals(kd, field), up=orbitals(ku, -field))
 
 
 class SpinImbalancedHubbardFGSResult(NamedTuple):
@@ -742,57 +895,15 @@ def solve_imbalanced_ph_hubbard_fgs(
 
     u_rep = -u_val
     H_rep = Hubbard(h0, jnp.asarray(u_rep, dtype=jnp.float64))
-    stag = _bipartite_signs(shape)
-
-    indices = jnp.arange(max(1, int(n_restarts)))
-    if ansatz == "fflo":
-        # At half filling start from an exact Néel determinant. The second
-        # start has staggered order and noise. Later starts mix the spins.
-        bias0 = max(0.35 * u_rep, 0.4) if nu == V // 2 else 0.0
-        width0 = 0.0 if nu == V // 2 else 0.5
-        bias1 = max(0.25 * u_rep, 0.5)
-
-        def spin_mixed(r):
-            key = jax.random.PRNGKey(seed + 97 * r + 13 * nu)
-            R = jax.random.normal(key, (2 * V, 2 * V), dtype=h0.dtype)
-            width = jnp.where(r == 0, width0, jnp.where(r == 1, 0.35, 0.8))
-            bias = jnp.where(r == 0, bias0, jnp.where(r == 1, bias1, 0.0))
-            field = bias * jnp.diag(stag)
-            h = jax.scipy.linalg.block_diag(h0 + field, h0 - field)
-            return FermionGaussian.fermi_sea(h + width * (0.5 * (R + R.T)), n_occ=2 * nu)
-
-        starts = jax.vmap(spin_mixed)(indices)
-        sol = minimize_multistart(
-            H_rep, starts, normal_only=True, tol=tol, max_steps=max_steps
+    def start(index):
+        return repulsive_hubbard_trial(
+            h0, shape, nu, u_rep, index, seed=seed, ansatz=ansatz
         )
-        best_st_rep = sol.value
 
-    elif ansatz == "collinear":
-        # The two spin populations are separately fixed in the repulsive frame.
-        if len(shape) == 1:
-            xs = jnp.arange(V, dtype=h0.dtype)
-            mod = jnp.cos(2.0 * jnp.pi * float(nu) / float(V) * xs)
-        else:
-            mod = stag
-        field = max(0.35 * u_rep, 0.6) * jnp.diag(mod)
-
-        def collinear(r):
-            kd, ku = jax.random.split(jax.random.PRNGKey(seed + 101 * r + 7 * nu))
-
-            def orbitals(key, bias):
-                R = jax.random.normal(key, (V, V), dtype=h0.dtype)
-                h = h0 + jnp.where(r == 0, bias, 0.3 * (R + R.T))
-                return jnp.linalg.eigh(h)[1][:, :nu]
-
-            return SpinSlater(down=orbitals(kd, field), up=orbitals(ku, -field))
-
-        starts = jax.vmap(collinear)(indices)
-        sol = minimize_multistart(H_rep, starts, tol=tol, max_steps=max_steps)
-        Cd = sol.value.down @ sol.value.down.conj().T
-        Cu = sol.value.up @ sol.value.up.conj().T
-        best_st_rep = FermionGaussian.from_density(jax.scipy.linalg.block_diag(Cd, Cu))
-    else:
-        raise ValueError(f"Unknown ansatz {ansatz!r}; expected 'fflo' or 'collinear'.")
+    starts = jax.vmap(start)(jnp.arange(max(1, int(n_restarts))))
+    options = dict(normal_only=True) if ansatz == "fflo" else {}
+    sol = minimize_multistart(H_rep, starts, tol=tol, max_steps=max_steps, **options)
+    best_st_rep = FermionGaussian(sol.value.Gamma_f)
 
     # Record net repulsive spin norm before rotating to Sz = 0
     C_rep = best_st_rep.density_matrix
@@ -802,7 +913,9 @@ def solve_imbalanced_ph_hubbard_fgs(
     spin_norm = float(np.sqrt(sx * sx + sy * sy + sz * sz))
 
     # Align repulsive total spin to Sz = 0 so N_up_rep = N_dn_rep = nu identically
-    st_rep_aligned = align_spin_sz_zero(best_st_rep)
+    st_rep_aligned = (
+        align_spin_sz_zero(best_st_rep) if ansatz == "fflo" else best_st_rep
+    )
     st_att = partial_particle_hole_state(st_rep_aligned, shape)
     obs_att = hubbard_fgs_observables(st_att, h0, u_val)
     e_rep_per_site = float(obs_att.energy_per_site) - u_val * (nu / float(V))
@@ -831,7 +944,11 @@ __all__ = [
     "exact_two_body_binding_energy_2d",
     "hubbard_fgs_observables",
     "partial_particle_hole_state",
+    "repulsive_hubbard_trial",
+    "spin_spiral_determinant",
     "solve_balanced_hubbard_fgs",
+    "orbital_imaginary_time_rhs",
+    "relax_hubbard_determinant",
     "solve_imbalanced_ph_hubbard_fgs",
     "two_body_fgs_binding_energy",
 ]

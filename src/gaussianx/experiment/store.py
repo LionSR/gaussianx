@@ -494,7 +494,8 @@ def sweep(
 ) -> list[Run]:
     r"""Run every configuration of a parameter scan once via :func:`cache_or_run`.
 
-    Configurations with the same identity digest are computed once. With
+    Configurations sharing the same run directory are computed once. Two
+    different experiment names may have identical parameter digests. With
     ``shard=(i, n)`` only the points whose digest falls in residue class ``i``
     modulo ``n`` are visited, so ``n`` concurrent tasks sharing ``root`` (for
     instance a Slurm job array) cover the scan without overlap. The class
@@ -531,8 +532,12 @@ def sweep(
         raise ValueError(f"shard must satisfy 0 <= index < count, got {shard}.")
     if workers < 1:
         raise ValueError(f"workers must be >= 1, got {workers}.")
-    points = {Run.of(config, root).id: config for config in configs}
-    mine = [config for tag, config in points.items() if int(tag, 16) % count == index]
+    points = {}
+    for config in configs:
+        run = Run.of(config, root)
+        if int(run.id, 16) % count == index:
+            points[run.path] = config
+    mine = list(points.values())
     if workers == 1:
         return [cache_or_run(config, partial(compute_fn, config), root=root, force=force) for config in mine]
     from concurrent.futures import ProcessPoolExecutor
@@ -544,8 +549,8 @@ def sweep(
             pool.submit(sweep, mine, compute_fn, shard=(index + j * count, count * workers), root=root, force=force)
             for j in range(workers)
         ]
-        done = {run.id: run for part in parts for run in part.result()}
-    return [done[Run.of(config, root).id] for config in mine]
+        done = {run.path: run for part in parts for run in part.result()}
+    return [done[path] for path in points]
 
 
 def _single_thread() -> None:

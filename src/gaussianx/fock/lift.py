@@ -11,7 +11,7 @@ transformation directly on Fock kets or density matrices.
 
 from __future__ import annotations
 
-from functools import lru_cache
+from functools import lru_cache, partial
 from itertools import combinations
 import math
 from typing import Any
@@ -324,6 +324,125 @@ def _slater_fixed_k_vector(orbitals: Array, n_modes: int, n_occ: int) -> Array:
     return jnp.linalg.det(sub).astype(jnp.result_type(U, jnp.complex128))
 
 
+def orbital_lift(U: Array, space: FermionFock) -> Array:
+    r"""Second quantization of an orbital matrix in the occupation basis.
+
+    If $U$ is an $M\times M$ one-particle matrix, the entry indexed by
+    occupations $I,J$ equals $\det U[I,J]$ for $|I|=|J|$ and zero otherwise.
+    The vacuum coefficient is one. Use the full Fock space or a sector
+    of fixed total number. Columns of a unitary $U$ are the new orbitals
+    in the original basis. No phase is inferred from a covariance.
+    """
+    U = jnp.asarray(U)
+    m = space.n_modes
+    if U.shape != (m, m) or space.is_spin_sector:
+        raise ValueError("Expected (M, M) orbitals in the full or fixed-number space.")
+
+    def sector(k):
+        indices = jnp.asarray(list(combinations(range(m), k)), dtype=jnp.int32)
+        return jax.vmap(lambda i: _slater_fixed_k_vector(U[:, i], m, k))(indices).mT
+
+    if space.n_particles is not None:
+        return sector(space.n_particles)
+    matrix = jnp.zeros((space.dim, space.dim), dtype=jnp.result_type(U, jnp.complex128))
+    for k in range(m + 1):
+        ids = _fixed_k_indices(m, k)
+        matrix = matrix.at[ids[:, None], ids].set(sector(k))
+    return matrix
+
+
+def _fixed_k_indices(m, k):
+    return np.array([sum(1 << (m - 1 - i) for i in c)
+                     for c in combinations(range(m), k)], dtype=np.int32)
+
+
+def occupation_probabilities(p: Array, space: FermionFock) -> Array:
+    r"""Fock probabilities of a diagonal number-conserving Gaussian.
+
+    The input has shape $(\ldots,M)$ and entries $0\leq p_i\leq 1$.
+    The entries of the result are products
+    $\prod_{i\in I}p_i\prod_{i\notin I}(1-p_i)$ in the basis of
+    `space`. In a number sector the sum gives its probability.
+    """
+    p = jnp.asarray(p)
+    if p.ndim == 0 or p.shape[-1] != space.n_modes:
+        raise ValueError("Expected one occupation probability per orbital.")
+    return jnp.prod(jnp.where(space.occupations > 0, p[..., None, :], 1 - p[..., None, :]), axis=-1)
+
+
+def _sector_basis(C: Array, space: FermionFock):
+    p, U = jnp.linalg.eigh(C.mT)
+    # The single basis ket of either extreme sector needs no phase.
+    if space.n_particles in (0, space.n_modes):
+        return p, U, jnp.ones((1, 1), dtype=U.dtype)
+    return p, U, orbital_lift(U, space)
+
+
+@partial(jax.custom_jvp, nondiff_argnums=(1,))
+def normal_sector_density(C: Array, space: FermionFock) -> Array:
+    r"""Block of a number-conserving Gaussian density matrix at fixed total number.
+
+    Parameters
+    ----------
+    C : Array
+        One-body correlations $C_{ij}=\langle c_i^\dagger c_j\rangle$,
+        with shape $(M,M)$ and spectrum in $[0,1]$.
+    space : FermionFock
+        Sector with $M$ modes and a fixed integer number $K$.
+
+    Returns
+    -------
+    Array
+        The unnormalized block $P_K\rho P_K$ in the basis of the sector.
+        Its trace is the probability of measuring $K$ particles. In
+        particular the trace need not be one.
+
+    Notes
+    -----
+    Write $C^T=U\,\mathrm{diag}(p)\,U^\dagger$. Each set $I$ of $K$
+    natural orbitals has probability
+    $\prod_{i\in I}p_i\prod_{j\notin I}(1-p_j)$. Lift those eigenvectors
+    by their Slater determinants. This construction includes zero and
+    unit eigenvalues without forming a logarithm of the density matrix.
+
+    For a first variation in the natural basis, only the diagonal and
+    single orbital substitutions contribute. For a hop $j\to i$ the
+    difference of the two weights contains a factor $p_j-p_i$. Cancelling
+    it against the orbital rotation denominator leaves the signed hopping
+    entry times the probabilities of the unchanged modes. This polynomial
+    formula also holds when occupations coincide.
+    """
+    m, k = space.n_modes, space.n_particles
+    C = jnp.asarray(C)
+    if C.shape != (m, m) or not isinstance(k, int):
+        raise ValueError("Expected (M, M) correlations and a fixed total particle number.")
+    p, _, rotation = _sector_basis(C, space)
+    return (rotation * occupation_probabilities(p, space)) @ rotation.conj().T
+
+
+@normal_sector_density.defjvp
+def _normal_sector_density_jvp(space, primals, tangents):
+    (C,), (dC,) = primals, tangents
+    p, U, rotation = _sector_basis(C, space)
+    # Match the Hermitian projection in eigh. Differentiate the density
+    # in the natural basis, without differentiating that basis itself.
+    delta = U.conj().T @ ((dC.mT + dC.conj()) / 2) @ U
+    weights, diagonal = jax.jvp(
+        lambda q: occupation_probabilities(q, space), (p,), (jnp.diag(delta).real,)
+    )
+    change = jnp.diag(diagonal).astype(delta.dtype)
+    if space.n_particles not in (0, space.n_modes):
+        src, dst, sign, i, j = space.hop_table
+        factors = jnp.where(space.occupations > 0, p, 1 - p)
+        modes = jnp.arange(space.n_modes)
+        skip = (modes == i[:, None]) | (modes == j[:, None])
+        spectators = jnp.prod(jnp.where(skip, 1, factors[src]), axis=1)
+        entry = sign.astype(p.dtype) * spectators * delta[i, j]
+        change = change.at[dst, src].set(entry, unique_indices=True)
+    value = (rotation * weights) @ rotation.conj().T
+    return value, rotation @ change @ rotation.conj().T
+
+
 def _lift_slater_ket(state: SlaterKet, space: FermionFock) -> Array:
     n = state.n_modes
     k = state.n_occ
@@ -332,8 +451,7 @@ def _lift_slater_ket(state: SlaterKet, space: FermionFock) -> Array:
     vec_k = _slater_fixed_k_vector(state.orbitals, n, k)
     if space.is_full:
         out = jnp.zeros((space.dim,), dtype=vec_k.dtype)
-        combs = list(combinations(range(n), k))
-        idx = np.array([sum(1 << (n - 1 - m) for m in c) for c in combs], dtype=np.int32)
+        idx = _fixed_k_indices(n, k)
         return out.at[jnp.asarray(idx)].set(vec_k)
     if isinstance(space.n_particles, int):
         if space.n_particles != k:
@@ -1428,6 +1546,9 @@ def _is_definitely_mixed(state: Any) -> bool:
 __all__ = [
     "apply_transformation",
     "density_matrix",
+    "normal_sector_density",
+    "orbital_lift",
+    "occupation_probabilities",
     "state_vector",
     "to_fock",
 ]
