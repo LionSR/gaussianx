@@ -19,6 +19,7 @@ from xml.etree import ElementTree
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from benchmark_data import catalog
+from benchmark_measurements import saved
 from figure_stories import SITE, stories
 from illustrations import (
     Illustration,
@@ -101,12 +102,10 @@ def slater_data() -> list[tuple[int, float, float]]:
 def bond_data() -> dict[float, list[tuple[int, float]]]:
     """Plot the distance to the largest recorded MPS bond at each coupling."""
     source = ROOT / "benchmarks/ngsmps/bond_convergence_2x6.csv"
-    with source.open(newline="") as stream:
-        energies = {
-            (float(row["lam"]), int(row["max_bond"])): float(row["E_per_site"])
-            for row in csv.DictReader(stream)
-            if row["ansatz"] == "ngsmps"
-        }
+    energies = {
+        (float(row["lam"]), int(row["max_bond"])): float(row["E_per_site"])
+        for row in saved(source, {"ansatz": "ngsmps"})
+    }
     series = {
         coupling: [
             (bond, abs(energies[coupling, bond] - energies[coupling, 96]))
@@ -122,16 +121,15 @@ def bond_data() -> dict[float, list[tuple[int, float]]]:
 def kerr_data() -> list[tuple[float, float, float, float]]:
     """Use the benchmark samples directly, with time in units of 2π/K (K = 0.5)."""
     source = ROOT / "benchmarks/lcgs_boson/kerr_trajectories.csv"
-    with source.open(newline="") as stream:
-        return [
-            (
-                float(row["t"]) / (4 * pi),
-                float(row["x_M1_coh"]),
-                float(row["x_M6_coh"]),
-                float(row["x_ed"]),
-            )
-            for row in csv.DictReader(stream)
-        ]
+    return [
+        (
+            float(row["t"]) / (4 * pi),
+            float(row["x_M1_coh"]),
+            float(row["x_M6_coh"]),
+            float(row["x_ed"]),
+        )
+        for row in saved(source)
+    ]
 
 
 @cache
