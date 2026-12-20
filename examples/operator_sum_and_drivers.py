@@ -18,9 +18,7 @@ def main():
     )
 
     init_f = ng.vqs.FermionGaussian.fermi_sea(t_mat, n_occ=3)
-    sol = ng.driver.GroundState(
-        H_ferm, init_f, dt=0.25, solver="lbfgs", normal_only=True
-    ).solve(tol=1e-10, max_steps=400).checked()
+    sol = ng.minimizers.minimize(H_ferm, init_f, normal_only=True, tol=1e-10, max_steps=400).checked()
     print(f"Interacting fermion ring (OperatorSum): E0 = {float(sol.value.expect(H_ferm)):.8f}")
 
     # 2. Bose-Hubbard ring via OperatorSum matches analytic BoseHubbard to machine precision
@@ -33,8 +31,8 @@ def main():
     psi0 = ng.vqs.BosonGaussian.coherent(jnp.full(6, 0.9))
     np.testing.assert_allclose(psi0.expect(H_bh_sum), psi0.expect(H_bh_ref), atol=1e-13)
 
-    # Relax with GroundState and compute Bogoliubov modes directly on OperatorSum
-    gs_b = ng.driver.GroundState(H_bh_sum, psi0, dt=0.02).solve(tol=1e-9, max_steps=3000).checked()
+    # Relax by imaginary-time flow and compute Bogoliubov modes directly on OperatorSum
+    gs_b = ng.minimizers.minimize(H_bh_sum, psi0, "flow", dt=0.02, tol=1e-9, max_steps=3000).checked()
     freqs = np.sort(np.real(np.asarray(ng.observable.tangent.linearize(H_bh_sum, gs_b.value).modes().frequencies)))
     print(f"Bose-Hubbard OperatorSum: E0 = {float(gs_b.value.expect(H_bh_sum)):.8f}, lowest modes = {np.round(freqs[:3], 4)}")
 

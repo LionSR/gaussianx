@@ -1,0 +1,194 @@
+---
+import Page from "../../components/Page.astro";
+import Costs from "../../components/Costs.astro";
+import Tags from "../../components/Tags.astro";
+import Finding from "../../components/Finding.astro";
+import FindingLink from "../../components/FindingLink.astro";
+import Figure from "../../components/Figure.astro";
+import Values from "../../components/Values.astro";
+import Ledger from "../../components/Ledger.astro";
+import { collection, picture } from "../../media/gallery.ts";
+import { pages } from "../../lib/site.ts";
+import { layout } from "../../lib/layout.ts";
+import { visible } from "../../lib/catalog.ts";
+import { plain } from "../../lib/search.ts";
+import { markup, slug, destination, url } from "../../lib/markup.ts";
+import { repo, published } from "../../lib/files.ts";
+export function getStaticPaths() {
+  return Object.values(pages).map((p) => ({
+    params: { slug: p.slug },
+    props: { key: p.illustration },
+  }));
+}
+const page = pages[Astro.props.key];
+const plate = collection.plates[page.illustration];
+const { blocks, general } = layout(page);
+const { audit, experiment_group: group } = page;
+const md = (s: string) => markup(s, page);
+const inline = (s: string) => markup(s, page, true);
+const draft =
+  repo +
+  "/issues/new?" +
+  new URLSearchParams({
+    title: "Reproduction question — " + page.label,
+    body:
+      published +
+      "benchmarks/" +
+      page.slug +
+      "/\n\nPaper version and panel\n\nSettings tried and observed difference\n\nWhat would help\n",
+  });
+const headings = page.content.flatMap((b) =>
+  b.section ? [{ slug: b.id ?? slug(b.section), depth: b.level ?? 2, text: plain(b.section) }] : [],
+);
+---
+
+<Page title={plain(page.title)} headings={headings} id={page.id ?? slug(page.title)}>
+  {group && (
+    <p>
+      <strong>{group} group</strong> · <Fragment set:html={inline(page.citation)} />
+    </p>
+  )}
+  {plate && (
+    <figure class="doc-figure physics-example">
+      <Fragment set:html={picture(plate)} />
+      <figcaption>
+        <p class="physics-result">
+          {plate.motivation} {plate.answer}
+          <a href={url(plate.link)}>
+            {plate.result!.label}
+            <span aria-hidden="true"> ↘</span>
+          </a>
+        </p>
+      </figcaption>
+    </figure>
+  )}
+  {page.intro && <Fragment set:html={md(page.intro)} />}
+  <div class="bench-meta">
+    {page.scope_note && (
+      <p>
+        {page.papers.length === 1 && <Tags codes={page.summary()} />}{" "}
+        <Fragment set:html={inline(page.scope_note)} />
+      </p>
+    )}
+    {(page.papers.length > 1 || !page.scope_note) &&
+      page.papers.map((paper) => (
+        <p>
+          <Tags codes={visible(paper.tags, "papers")} link={false} />{" "}
+          <a href={"https://arxiv.org/abs/" + paper.arxiv}>{paper.authors}</a> · {paper.comparison}
+        </p>
+      ))}
+    <Costs page={page} />
+  </div>
+  <details class="bench-meta">
+    <summary>
+      {page.method_label ?? "Methods and data"}
+      {audit?.state === "changed" && " · changed since the audit"}
+    </summary>
+    {!group && <p set:html={inline(page.citation)} />}
+    {page.conventions && <Fragment set:html={md(page.conventions)} />}
+    {page.method && <Fragment set:html={md(page.method)} />}
+    {page.modules && <Fragment set:html={md("**gaussianx modules** · " + page.modules)} />}
+    {page.compute && <Fragment set:html={md("**Compute** · " + page.compute)} />}
+    {page.source_data && (
+      <p>
+        Source data
+        {Object.entries(page.source_data).map(([name, href]) => (
+          <>
+            {" "}
+            · <a href={href}>{name}</a>
+          </>
+        ))}
+      </p>
+    )}
+    <p>
+      <a href={url("benchmarks/protocol/#classifying-a-reproduction")}>Classification criteria</a> ·{" "}
+      <a href={url("benchmarks/protocol/#independent-audit")}>
+        {audit ? "Audited" : "Independent audit pending"}
+      </a>
+      {audit && (
+        <>
+          {" "}
+          on {audit.date} by {audit.by} ·{" "}
+          <a href={audit.report}>{audit.verdict === "passed" ? "passed" : "open findings"}</a>
+        </>
+      )}
+    </p>
+    <p>
+      <a href={repo + "/blob/main/docs/benchmarks/" + page.slug + ".yml"}>Benchmark record</a>
+      {" · "}
+      <a href={url("benchmarks/explore/?system=" + page.illustration)}>Explore this system</a>
+      {" · "}
+      <a href={draft}>Ask on GitHub</a>
+    </p>
+  </details>
+  {general.map((note) => (
+    <Finding page={page} note={note} />
+  ))}
+  {blocks.map(({ block, ids, notes, related, tables }) => {
+    const { section, ledger, table, figure, gallery, caption, text, coverage } = block;
+    const H = `h${block.level ?? 2}` as "h2" | "h3" | "h4";
+    const row = coverage ? page.byRef[coverage] : undefined;
+    return (
+      <>
+        {ids.slice(table ? 0 : 1).map((id) => (
+          <span id={id} data-display={table?.id ?? ids[0]}></span>
+        ))}
+        {block.aliases?.map((id) => (
+          <span id={id}></span>
+        ))}
+        {section && <H id={block.id ?? slug(section)} set:html={inline(section)} />}
+        {figure && <Figure page={page} figure={figure} id={ids[0]} />}
+        {ledger && <Ledger page={page} ledger={ledger} />}
+        {table && <Values page={page} table={table} />}
+        {caption && (
+          <details class="fig-note fig-paper">
+            <summary>
+              <a href={page.urls[caption.ref]}>{caption.source}</a> · Original caption
+            </summary>
+            <Fragment set:html={md(caption.text)} />
+          </details>
+        )}
+        {gallery && (
+          <div class="doc-gallery grid-3">
+            {gallery.map((card) => {
+              const src = url("assets/benchmarks/" + card.path);
+              return (
+                <div class="doc-card">
+                  <div class="doc-card-img">
+                    <a
+                      href={
+                        card.link ? destination(card.link, "docs/benchmarks/" + page.path) : src
+                      }
+                    >
+                      <img src={src} loading="lazy" alt={card.alt} />
+                    </a>
+                  </div>
+                  <div class="doc-card-body">
+                    <Fragment set:html={md(card.description)} />
+                    {card.coverage && <Tags codes={pages[card.coverage].summary()} />}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {block.divider && <hr />}
+        {row && <Tags codes={visible(page.codes(row), "figure")} limits={page.limits(row)} />}
+        {text && <Fragment set:html={md(text)} />}
+        {tables.map((t) => (
+          <p>
+            <a href={"#" + t.id}>{t.guide}</a>
+          </p>
+        ))}
+        {notes.map((note) => (
+          <Finding page={page} note={note} />
+        ))}
+        {related.map((entry) => (
+          <p>
+            See also <FindingLink entry={entry} />
+          </p>
+        ))}
+      </>
+    );
+  })}
+</Page>

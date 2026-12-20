@@ -1,0 +1,173 @@
+---
+import Tags from "./Tags.astro";
+import People from "./People.astro";
+import { visible } from "../lib/catalog.ts";
+import { repo } from "../lib/files.ts";
+import { url, markup } from "../lib/markup.ts";
+import { tasks, pages } from "../lib/site.ts";
+import { protocol } from "../lib/tasks.ts";
+import { display, discussion, prompt } from "../lib/contribution.ts";
+interface Props {
+  taskId: string;
+}
+const { taskId: id } = Astro.props;
+const t = tasks[id];
+const page = pages[t.page],
+  path = url("benchmarks/" + page.slug + "/");
+const compare = t.compare.replace(/\]\((#[\w.-]+)\)/g, "](" + path + "$1)");
+const sources = Object.values(t.sources);
+const open = t.status === "open";
+---
+
+<details class="queue-task" id={"task-" + id} data-needs={t.needs} data-status={t.status}>
+  <summary>
+    <span class="queue-name">
+      {t.subject} · {t.title ?? t.observables.join(", ")}
+    </span>
+    <span class="bench-tags">
+      <Tags codes={[open ? t.needs : t.status]} link={false} />
+    </span>
+  </summary>
+  {t.deferred && (
+    <>
+      <p>
+        <strong>Deferred.</strong> {t.deferred}
+      </p>
+      <strong>Original question</strong>
+    </>
+  )}
+  <Fragment set:html={markup(compare, page)} />
+  <div class="queue-fields">
+    <table class="queue-settings" aria-label={"Settings for " + id}>
+      <thead>
+        <tr>
+          <th scope="col">Parameter</th>
+          {t.baseline && <th scope="col">Saved</th>}
+          <th scope="col">{t.kind === "run" ? "Target" : "To check"}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {Object.entries(t.target).map(([k, value]) => (
+          <tr>
+            <th scope="row">{k.replaceAll("_", " ")}</th>
+            {t.baseline && <td>{display(t.baseline[k] ?? "—")}</td>}
+            <td>{display(value)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    {t.title && (
+      <p>
+        <strong>Observe</strong> {t.observables.join(", ")}
+      </p>
+    )}
+    <p>
+      <strong>Source</strong>{" "}
+      {sources.map((s, i) => (
+        <>
+          {i > 0 && ", "}
+          {s.arxiv !== sources[i - 1]?.arxiv && s.authors + " "}
+          <a href={s.url}>{s.panel}</a>
+        </>
+      ))}
+    </p>
+    <p>
+      <a href={path + "#" + t.anchor}>Current comparison</a>{" "}
+      <Tags codes={visible(t.tags, "queue")} /> ·{" "}
+      <a href={"#task-" + id}>
+        <code>{id}</code>
+      </a>
+      {!open && t.issue && (
+        <>
+          {" "}
+          · <a href={discussion(id, t)}>Discussion #{t.issue}</a>
+        </>
+      )}
+    </p>
+  </div>
+  {(t.proposed_by || t.contributions) && (
+    <div class="queue-history">
+      {t.proposed_by && (
+        <p>
+          Proposed by <People people={t.proposed_by} />
+        </p>
+      )}
+      {t.contributions?.map((c) => (
+        <>
+          <p>
+            <strong>Contribution</strong>
+            {c.contributors && (
+              <>
+                {" "}
+                by <People people={c.contributors} />
+              </>
+            )}
+          </p>
+          <p>{c.comparison}</p>
+          <p>
+            <strong>Limits</strong> {c.limits}
+          </p>
+          <p>
+            <a
+              href={
+                c.evidence.startsWith("https://") ? c.evidence : repo + "/blob/main/" + c.evidence
+              }
+            >
+              Evidence
+            </a>{" "}
+            · <a href={repo + "/blob/main/" + c.file}>Submission</a>
+          </p>
+        </>
+      ))}
+    </div>
+  )}
+  {t.result && (
+    <p>
+      <a href={t.result.evidence}>
+        <Tags codes={[t.result.outcome]} link={false} />
+      </a>{" "}
+      · <Fragment set:html={markup([t.result.finding, t.result.limits].join(" "), page, true)} />
+    </p>
+  )}
+  {open && (
+    <>
+      <Fragment set:html={markup(protocol.needs[t.needs].evidence, page)} />
+      <div class="queue-contribute" data-key={id} data-pagefind-ignore>
+        <div class="queue-actions toolbar" data-search-exclude="true">
+          <a class="queue-primary button" href={discussion(id, t)}>
+            {t.issue ? "Join discussion #" + t.issue : "Report a finding on GitHub"}
+          </a>
+          <button
+            type="button"
+            aria-expanded="false"
+            aria-controls={"submit-" + id}
+            data-submit
+            hidden
+          >
+            Prepare a pull request
+          </button>
+          <noscript>
+            <a href={repo + "/tree/main/benchmarks/contributions"}>Contribute a file</a>
+          </noscript>
+        </div>
+        <div id={"submit-" + id} hidden></div>
+        <details class="queue-assistant" data-search-exclude="true">
+          <summary>Use a coding assistant</summary>
+          <button type="button" data-copy-prompt hidden>
+            Copy prompt
+          </button>
+          <span role="status" class="queue-feedback"></span>
+          <textarea
+            readonly
+            data-search-exclude="true"
+            class="queue-prompt"
+            id={"prompt-" + id}
+            aria-label={"Prompt for " + id}
+            rows="12"
+            spellcheck="false"
+          >{prompt(id,t)}</textarea>
+        </details>
+      </div>
+    </>
+  )}
+</details>

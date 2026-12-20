@@ -164,10 +164,10 @@ def run_table5() -> dict[str, np.ndarray]:
                 Gm, mode="full_u4_qubit", n_restarts=12, tol=1e-11, max_steps=400, seed=40 + i
             )
             bnds = pur.eop_analytical_bounds_fermion(Gm, 1, 1)
-            out[f"{prefix}_gauss"][i] = float(r_g.value)
-            out[f"{prefix}_ng_parity"][i] = float(r_par.value)
-            out[f"{prefix}_ng_u4_pinched"][i] = float(r_pin.value)
-            out[f"{prefix}_ng_u4_qubit"][i] = float(r_qbt.value)
+            out[f"{prefix}_gauss"][i] = float(r_g.objective)
+            out[f"{prefix}_ng_parity"][i] = float(r_par.objective)
+            out[f"{prefix}_ng_u4_pinched"][i] = float(r_pin.objective)
+            out[f"{prefix}_ng_u4_qubit"][i] = float(r_qbt.objective)
             out[f"{prefix}_mi_half"][i] = float(bnds["mutual_info_half"])
     return out
 
@@ -205,9 +205,9 @@ def run_table6() -> dict[str, np.ndarray]:
                 Gm_ab, n_A, n_B, n_Ap, n_Bp,
                 n_restarts=n_restarts, init_scale=1.0, tol=1e-10, max_steps=500, seed=200 * j + i,
             )
-            kg_vals[i, j] = float(res_b.value)
+            kg_vals[i, j] = float(res_b.objective)
             kg_res[i, j] = float(res_b.residual)
-            ising_vals[i, j] = float(res_f.value)
+            ising_vals[i, j] = float(res_f.objective)
             ising_res[i, j] = float(res_f.residual)
 
     # Also test extra-ancilla invariance (1+1 -> 2+2 vs 1+1 -> 1+1 at d=10)
@@ -215,10 +215,10 @@ def run_table6() -> dict[str, np.ndarray]:
     _, Gb_11 = ng.gaussian.metaplectic.restrict_boson_covariance(zero_r, Gb_ring, sites_11_10)
     Gm_11 = ng.gaussian.metaplectic.restrict_majorana_covariance(Gm_ring, sites_11_10)
     kg_extra = float(
-        pur.gaussian_eop_boson(Gb_11, 1, 1, 2, 2, n_restarts=8, tol=1e-10, max_steps=500, seed=77).value
+        pur.gaussian_eop_boson(Gb_11, 1, 1, 2, 2, n_restarts=8, tol=1e-10, max_steps=500, seed=77).objective
     )
     ising_extra = float(
-        pur.gaussian_eop_fermion(Gm_11, 1, 1, 2, 2, n_restarts=8, tol=1e-10, max_steps=500, seed=78).value
+        pur.gaussian_eop_fermion(Gm_11, 1, 1, 2, 2, n_restarts=8, tol=1e-10, max_steps=500, seed=78).objective
     )
 
     # Analytical bounds (Sec. VI.C) for (1+1) across all 5 distances
@@ -378,10 +378,10 @@ def run_notebook_and_diagnostics() -> dict[str, np.ndarray]:
         _, Gb_sub = ng.gaussian.metaplectic.restrict_boson_covariance(zero_r, Gb_ring, sites)
         Gm_sub = ng.gaussian.metaplectic.restrict_majorana_covariance(Gm_ring_xy, sites)
         cop_kg[idx_d] = float(
-            pur.gaussian_cop_boson(Gb_sub, n_anc=4, n_restarts=6, tol=1e-10, max_steps=400, seed=300 + idx_d).value
+            pur.gaussian_cop_boson(Gb_sub, n_anc=4, n_restarts=6, tol=1e-10, max_steps=400, seed=300 + idx_d).objective
         )
         cop_xy[idx_d] = float(
-            pur.gaussian_cop_fermion(Gm_sub, n_anc=4, n_restarts=6, tol=1e-10, max_steps=400, seed=400 + idx_d).value
+            pur.gaussian_cop_fermion(Gm_sub, n_anc=4, n_restarts=6, tol=1e-10, max_steps=400, seed=400 + idx_d).objective
         )
 
     # 6. Convergence traces: Windt Cayley GD vs RCG from identical starting points
@@ -415,11 +415,11 @@ def run_notebook_and_diagnostics() -> dict[str, np.ndarray]:
     tr_f_rcg_v, tr_f_rcg_g = _historical_descent_trace(man_o, obj_f_cop_sq, M0_f, method="rcg", max_steps=150, tol=1e-11)
 
     return {
-        "nb_boson_eop": np.asarray(float(r_b_eop.value)),
-        "nb_boson_cop": np.asarray(float(r_b_cop.value)),
-        "nb_fermion_eop": np.asarray(float(r_f_eop.value)),
-        "nb_fermion_cop": np.asarray(float(r_f_cop.value)),
-        "nb_fermion_cop_div_sqrt2": np.asarray(float(r_f_cop.value) / math.sqrt(2.0)),
+        "nb_boson_eop": np.asarray(float(r_b_eop.objective)),
+        "nb_boson_cop": np.asarray(float(r_b_cop.objective)),
+        "nb_fermion_eop": np.asarray(float(r_f_eop.objective)),
+        "nb_fermion_cop": np.asarray(float(r_f_cop.objective)),
+        "nb_fermion_cop_div_sqrt2": np.asarray(float(r_f_cop.objective) / math.sqrt(2.0)),
         "cop_dists": cop_dists,
         "cop_kg": cop_kg,
         "cop_xy": cop_xy,

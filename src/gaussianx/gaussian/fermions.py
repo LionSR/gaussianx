@@ -1,9 +1,9 @@
 r"""Gaussian fermions in blocked order; see `NOTATION.md`.
 
 Doubled matrices have shape `(..., 2*N, 2*N)`. Nambu covariances and fields are
-Hermitian. Spectral operations use native JAX derivatives: eigenvector
-gradients can be unstable at degeneracies, and entropy has singular slopes
-at occupations $0$ and $1$.
+Hermitian. Spectral operations use native JAX derivatives, which can be
+unstable at degenerate eigenvectors; `entropy` instead carries its own first
+derivative, which is free of eigenvector terms and set to zero on pure modes.
 """
 
 import jax
@@ -29,6 +29,24 @@ def normal_covariance(C: Array) -> Array:
     I = jnp.eye(C.shape[-1], dtype=C.dtype)
     O = jnp.zeros_like(C)
     return jnp.block([[I - C.mT, O], [O, C]])
+
+
+def spin_block_orbitals(down: Array, up: Array) -> Array:
+    r"""Embed spin orbitals $(U_\downarrow, U_\uparrow)$ into one spinless frame on $2N$ modes.
+
+    `down` has shape `(..., N, N_down)` and `up` has shape `(..., N, N_up)`. The
+    result is block diagonal, of shape `(..., 2*N, N_down + N_up)`, with all
+    $\downarrow$ modes and orbitals before all $\uparrow$ ones (`NOTATION.md`), so
+    the Slater determinant equals $|U_\downarrow\rangle \otimes |U_\uparrow\rangle$ without an
+    extra sign.
+    """
+    dtype = jnp.result_type(down, up)
+    batch = jnp.broadcast_shapes(down.shape[:-2], up.shape[:-2])
+    down = jnp.broadcast_to(down.astype(dtype), (*batch, *down.shape[-2:]))
+    up = jnp.broadcast_to(up.astype(dtype), (*batch, *up.shape[-2:]))
+    top = jnp.concatenate((down, jnp.zeros((*batch, down.shape[-2], up.shape[-1]), dtype)), axis=-1)
+    bottom = jnp.concatenate((jnp.zeros((*batch, up.shape[-2], down.shape[-1]), dtype), up), axis=-1)
+    return jnp.concatenate((top, bottom), axis=-2)
 
 
 def majorana_covariance(Gamma_f: Array) -> Array:
@@ -84,14 +102,46 @@ def mode_entropy(E_f: Array) -> Array:
     return nn.softplus(-E_f) + E_f * nn.sigmoid(-E_f)
 
 
-def entropy(Gamma_f: Array) -> Array:
-    r"""Total Gaussian entropy in nats per batch element, $-\mathrm{tr}(\Gamma_f \ln \Gamma_f)$, with $0 \ln 0 = 0$."""
-    p = jnp.linalg.eigvalsh(Gamma_f)
-    # Only roundoff-scale undershoots at a pure mode count as zero.
-    # Larger negative eigenvalues reach the logarithm and expose an invalid state.
+def _hermitian(A: Array) -> Array:
+    return 0.5 * (A + A.conj().mT)
+
+
+def _round_to_unit_interval(p: Array) -> Array:
+    # Only roundoff-scale excursions past 0 or 1 count as a pure mode.
+    # Larger ones reach the logarithm and expose an invalid state.
     tol = p.shape[-1] * jnp.finfo(p.dtype).eps
     p = jnp.where((p < 0) & (p >= -tol), 0, p)
+    return jnp.where((p > 1) & (p <= 1 + tol), 1, p)
+
+
+@jax.custom_jvp
+def entropy(Gamma_f: Array) -> Array:
+    r"""Return $-\mathrm{tr}(\Gamma_f \ln \Gamma_f)$ in nats per batch element, with $0 \ln 0 = 0$.
+
+    For a Nambu covariance this is the entropy of the Gaussian state; a Majorana
+    covariance enters as `entropy(nambu_covariance(Gamma_m))`. For a density
+    matrix $\rho$ it is the von Neumann entropy (`fock.vn_entropy`). Eigenvalues
+    of the Hermitian part within roundoff of $[0, 1]$ are moved onto it; larger
+    excursions give NaN, so an invalid state is not repaired. The derivative
+    $dS = -\mathrm{tr}\big(d\Gamma_f\,(\ln \Gamma_f + I)\big)$ contains no eigenvector
+    derivatives, so it stays finite at degenerate spectra. On eigenvalues within
+    roundoff of zero, where $\ln p$ diverges, it is replaced by $0$, so a pure state
+    has zero derivative along every trace-preserving direction (all directions of
+    a Nambu covariance or a normalized density matrix).
+    """
+    p = _round_to_unit_interval(jnp.linalg.eigvalsh(_hermitian(Gamma_f)))
     return -jnp.sum(xlogy(p, p), axis=-1)
+
+
+@entropy.defjvp
+def _entropy_jvp(primals, tangents):
+    (Gamma_f,), (dGamma_f,) = primals, tangents
+    p, U = jnp.linalg.eigh(_hermitian(Gamma_f))
+    p = _round_to_unit_interval(p)
+    pure = p <= p.shape[-1] * jnp.finfo(p.dtype).eps
+    slope = -(jnp.where(pure, 0, jnp.log(jnp.where(pure, 1, p))) + 1)
+    dp = jnp.einsum("...ij,...ik,...kj->...j", U.conj(), _hermitian(dGamma_f), U).real
+    return -jnp.sum(xlogy(p, p), axis=-1), jnp.sum(slope * dp, axis=-1)
 
 
 def log_purity(Gamma_f: Array) -> Array:
@@ -342,6 +392,7 @@ __all__ = [
     "project_pure",
     "real_time_rhs",
     "small_unitary_rotation",
+    "spin_block_orbitals",
     "thermal_covariance",
 ]
 

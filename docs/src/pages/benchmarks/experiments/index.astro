@@ -1,0 +1,37 @@
+---
+import Page from "../../../components/Page.astro";
+import { pages } from "../../../lib/site.ts";
+import { url, markup } from "../../../lib/markup.ts";
+const experiments = Object.values(pages).filter((p) => p.experiment_group);
+const headings = experiments.map((p) => ({
+  text: p.experiment_group + " · " + p.title,
+  slug: p.illustration,
+  depth: 2,
+}));
+---
+
+<Page title="Choose an experiment" headings={headings}>
+  <a href="../protocol/#compare-several-methods-with-an-experiment">Reproduction protocol</a>
+  {experiments.map((page, i) => {
+    const dest = url("benchmarks/" + page.slug + "/");
+    return (
+      <>
+        <h2 id={page.illustration}>
+          <a href={dest}>{headings[i].text}</a>
+        </h2>
+        <ul>
+          {page.content.map(
+            (b) =>
+              b.section &&
+              b.id &&
+              (b.level ?? 2) === 2 && (
+                <li>
+                  <a href={dest + "#" + b.id} set:html={markup(b.section, page, true)} />
+                </li>
+              ),
+          )}
+        </ul>
+      </>
+    );
+  })}
+</Page>

@@ -1,6 +1,6 @@
 # Package architecture { #architecture-and-dependency-layering }
 
-To [add a model](new_model.ipynb), change the terms in [`operator`](../reference/gaussianx/operator/index.md) or the trial state in [`vqs`](../reference/gaussianx/vqs/index.md). `GroundState` handles both Slater determinants and phonon-dressed electrons.
+To [add a model](new_model.ipynb), change the terms in [`operator`](../reference/gaussianx/operator/index.md) or the trial state in [`vqs`](../reference/gaussianx/vqs/index.md). [`minimizers.minimize`](../reference/gaussianx/minimizers/index.md#gaussianx.minimizers.minimize) handles both Slater determinants and phonon-dressed electrons.
 
 ## Package layers { #five-layer-dependency-dag }
 
@@ -23,7 +23,7 @@ Imports run downward. Optional solvers require explicit imports of `gaussianx.tn
 
 `driver` and `fock` import neither each other nor `observable`. All three keep `models` out of their imports.
 
-[API reference](../reference/gaussianx/index.md) · [Import checks](https://github.com/LionSR/gaussianx/blob/main/test/variational/test_library_contracts.py)
+[API reference](https://sirui-lu.com/gaussianx/reference/gaussianx/) · [Import checks](https://github.com/LionSR/gaussianx/blob/main/test/variational/test_library_contracts.py)
 
 </details>
 

@@ -84,19 +84,24 @@ class ManifoldProblem:
         reach $x$.
     prepare_fn : callable, optional
         Validate or move the initial state before the first evaluation.
+    flow_fn : callable, optional
+        Imaginary-time velocity at $x$, a descent direction in the state's own
+        metric, for `ImaginaryTimeFlow`.
     """
 
     energy_fn: Callable[[Any], Array]
     chart_fn: Callable[[Any], Callable[[Any], Any]]
     grad_norm_fn: Callable[[Any, Any], Array]
     prepare_fn: Callable[[Any], Any] | None = None
+    flow_fn: Callable[[Any], Any] | None = None
 
     @classmethod
     def from_state(
         cls, H: Any, state0: Any, T: float | Array | None = None
     ) -> ManifoldProblem:
-        r"""Use the state's retraction and metric for $E$ or $E-TS$."""
-        if callable(H) and not hasattr(H, "energy"):
+        r"""Use the state's retraction, metric and imaginary-time flow for $E$ or $E-TS$."""
+        function = callable(H) and not hasattr(H, "energy")
+        if function:
             objective = H
         elif hasattr(state0, "expect"):
 
@@ -137,7 +142,16 @@ class ManifoldProblem:
                 x = eqx.error_if(x, ~(jnp.asarray(T) > 0), "Use T > 0 or T=None for a pure minimum.")
             return x.interior_start()
 
-        return cls(energy, chart, norm, prepare if hasattr(state0, "interior_start") else None)
+        def flow(x):
+            return x.imaginary_time_rhs(H) if T is None else x.imaginary_time_rhs(H, T)
+
+        return cls(
+            energy,
+            chart,
+            norm,
+            prepare if hasattr(state0, "interior_start") else None,
+            None if function or not hasattr(state0, "imaginary_time_rhs") else flow,
+        )
 
     @classmethod
     def from_manifold(cls, manifold, fun: Callable, *args) -> ManifoldProblem:

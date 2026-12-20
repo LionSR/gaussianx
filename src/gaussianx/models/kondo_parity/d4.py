@@ -812,16 +812,13 @@ def solve_d4_ground(
     r"""Relax a `D4BlockFermionState` to a variational ground state of `H` by L-BFGS in block Cayley coordinates.
 
     Returns an unchecked `SolveResult` with the relaxed state as `value` and the energy as
-    `objective`; `converged` records `residual <= tol`. Call `checked()` to raise otherwise.
+    `objective`. Call `checked()` to raise unless it converged.
     """
     is_real = not any(jnp.iscomplexobj(G) for G in init.blocks) and not any(
         jnp.iscomplexobj(x) for x in jax.tree.leaves(H)
     )
     state0 = init if is_real else init.evolution_state(H, real_time=False)
-    sol = minimizers.minimize(H, state0, tol=tol, max_steps=max_steps)
-    steps_i, res_val = jax.device_get((sol.steps, sol.residual))
-    residual = float(res_val)
-    return replace(sol, steps=int(steps_i), residual=residual, converged=residual <= tol)
+    return minimizers.minimize(H, state0, tol=tol, max_steps=max_steps).to_host()
 
 
 __all__ = [

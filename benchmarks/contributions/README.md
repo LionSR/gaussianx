@@ -33,13 +33,13 @@ If a finding on the paper page cites this file, it uses the same credit. GitHub 
 
 Save the YAML in this directory as `<task-id>-<short-description>.yml`. Choose a new lowercase filename using letters, digits and hyphens. Link the evidence and state what remains uncertain even when the comparison agrees.
 
-The filename without its extension identifies your submission. Keep it stable so a [finding](../../docs/scripts/README.md#attach-an-observation) can cite your evidence. A task may have several submissions.
+The filename without its extension identifies your submission. Keep it stable so a [finding](../../docs/CONTRIBUTING.md#attach-an-observation) can cite your evidence. A task may have several submissions.
 
 From the repository root with the docs dependencies installed, you can get the same prompt and validate your file.
 
 ```sh
-python docs/scripts/benchmark_pages.py --prompt polaron-linewidths
-python docs/scripts/benchmark_pages.py --check
+npm --prefix docs run prompt -- polaron-linewidths
+npm --prefix docs run build
 ```
 
-Open a pull request with the task ID in the title. Merged evidence appears on the task. Reviewers apply the [reproduction protocol](../../docs/benchmarks/protocol.md#review-a-result) to decide whether it closes the task. To [propose a new task](../../docs/benchmarks/protocol.md#propose-a-task), start with the target instead.
+Open a pull request with the task ID in the title. Merged evidence appears on the task. Reviewers apply the [reproduction protocol](https://sirui-lu.com/gaussianx/benchmarks/protocol/#review-a-result) to decide whether it closes the task. To [propose a new task](https://sirui-lu.com/gaussianx/benchmarks/protocol/#propose-a-task), start with the target instead.

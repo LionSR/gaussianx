@@ -1,0 +1,10 @@
+---
+import Page from "../components/Page.astro";
+import { guide } from "../lib/markup.ts";
+import { read } from "../lib/files.ts";
+const { body, ...props } = guide(read("../NOTATION.md"), "NOTATION.md");
+---
+
+<Page {...props}>
+  <Fragment set:html={body} />
+</Page>

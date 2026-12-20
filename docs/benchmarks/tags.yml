@@ -4,30 +4,12 @@ views:
   calculations: [compared, matched, partial, theory]
   comparisons: [partial, theory, provenance, open, inferred]
   figure: [partial, theory, provenance, inferred]
-  ledger: [coverage, provenance, evidence, reason]
+  ledger: [coverage, provenance, inferred]
   action: [work]
   inherit: [evidence]
-  explore:
-    [
-      coverage,
-      provenance,
-      severity,
-      confidence,
-      work,
-      evidence,
-      reason,
-      need,
-      performance,
-      support,
-    ]
+  explore: [partial, theory, schematic, reference, matched, provenance, inferred, severity, confidence, work]
   queue_context: [partial, theory, evidence, reason]
   queue: [severity, confidence, partial, theory, evidence, reason, matched]
-  note: [severity, confidence, open, evidence, reason, performance, support]
-  performance: [performance]
-  support: [support]
-  directory: [evidence, open]
-  overview: [s5, s4, s3, s2, s1, open]
-  accent: [severity, open, performance]
   scores: [severity, confidence]
   papers: [full, calculated, unconfirmed, partial, theory-paper]
   review: [matched, verified, partial, inferred, open]

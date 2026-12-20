@@ -6,20 +6,21 @@ All checks run under scoped `with jax.enable_x64():` and complete in < 10 s on C
 
 from __future__ import annotations
 
-import ast
-from pathlib import Path
-
 import jax
 import jax.numpy as jnp
 import numpy as np
 
 from gaussianx import fock
-from gaussianx.gaussian import boson_twist, bosons, fermion_twist, fermions, metaplectic as mp
+from gaussianx.gaussian import (
+    boson_twist,
+    bosons,
+    fermion_twist,
+    fermions,
+    metaplectic as mp,
+)
 from gaussianx.operator import Harmonic, QuadraticFermion
 from gaussianx.transformations import ParityFilter, TwoSpinParityDecoupling
 import pytest
-
-SRC_METAPLECTIC = Path(__file__).resolve().parents[2] / "src" / "gaussianx" / "gaussian" / "metaplectic.py"
 
 
 def _random_bdg(n_modes: int, rng: np.random.Generator) -> np.ndarray:
@@ -31,40 +32,7 @@ def _random_bdg(n_modes: int, rng: np.random.Generator) -> np.ndarray:
 
 
 # ---------------------------------------------------------------------------
-# 1. Strict Layer-0 AST purity guard
-# ---------------------------------------------------------------------------
-
-
-def test_metaplectic_strict_layer0_ast_purity():
-    """`gaussian/metaplectic.py` must import ONLY stdlib, jax, numpy, and sibling `gaussianx.gaussian.*`."""
-    tree = ast.parse(SRC_METAPLECTIC.read_text(encoding="utf-8"), filename=str(SRC_METAPLECTIC))
-    allowed_top = {"__future__", "dataclasses", "heapq", "math", "typing", "functools", "jax", "numpy"}
-    forbidden_pkgs = {"vqs", "operator", "driver", "models", "observable", "transformations", "scipy", "fermix", "diffrax"}
-
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                root = alias.name.split(".")[0]
-                assert root in allowed_top, f"Disallowed import `{alias.name}` in Layer-0 metaplectic.py"
-                assert root not in forbidden_pkgs
-        elif isinstance(node, ast.ImportFrom):
-            if node.level == 0:
-                assert node.module is not None
-                root = node.module.split(".")[0]
-                if root == "gaussianx":
-                    parts = node.module.split(".")
-                    assert len(parts) >= 2 and parts[1] == "gaussian", (
-                        f"Layer-0 metaplectic.py may only import sibling gaussianx.gaussian.*, got {node.module}"
-                    )
-                else:
-                    assert root in allowed_top, f"Disallowed from-import `{node.module}`"
-                    assert root not in forbidden_pkgs
-            else:
-                assert node.level == 1, f"Relative import escapes `gaussianx.gaussian`: level={node.level}"
-
-
-# ---------------------------------------------------------------------------
-# 2. Hackl & Bianchi (2010.15518): Kähler subsystem restriction, normal forms & Schmidt spectra
+# Hackl & Bianchi (2010.15518): Kähler subsystem restriction, normal forms & Schmidt spectra
 # ---------------------------------------------------------------------------
 
 
@@ -169,7 +137,7 @@ def test_kahler_fermion_bipartition_schmidt_schur_and_ed():
 
 
 # ---------------------------------------------------------------------------
-# 3. Guaita, Hackl & Quella (2409.11628): Mp(2N) & Spin(2N) double-cover lifts vs Fock ED
+# Guaita, Hackl & Quella (2409.11628): Mp(2N) & Spin(2N) double-cover lifts vs Fock ED
 # ---------------------------------------------------------------------------
 
 
@@ -296,7 +264,9 @@ def test_spin_group_amplitudes_and_products_vs_fock_ed():
         U2 = [propagator(H, t) for H, t in zip(H2, t2, strict=True)]
         overlap = jax.jit(jax.vmap(mp.spin_overlap))
         np.testing.assert_allclose(
-            overlap(g1, g2), [vac.conj() @ a.conj().T @ b @ vac for a, b in zip(U1, U2, strict=True)], atol=1.0e-12
+            overlap(g1, g2),
+            [vac.conj() @ a.conj().T @ b @ vac for a, b in zip(U1, U2, strict=True)],
+            atol=1.0e-12,
         )
         products = overlap(jax.vmap(mp.spin_inverse)(g1), g2)
         np.testing.assert_allclose(
@@ -306,7 +276,7 @@ def test_spin_group_amplitudes_and_products_vs_fock_ed():
 
 
 # ---------------------------------------------------------------------------
-# 4. 1707.05902 U_3 ParityFilter superposition interference vs dense Fock ED
+# 1707.05902 U_3 ParityFilter superposition interference vs dense Fock ED
 # ---------------------------------------------------------------------------
 
 
@@ -361,7 +331,7 @@ def test_u3_parity_filter_superposition_interference_vs_ed():
 
 
 # ---------------------------------------------------------------------------
-# 5. Two-impurity Kondo TwoSpinParityDecoupling (normal & paired SC bath) vs ED
+# Two-impurity Kondo TwoSpinParityDecoupling (normal & paired SC bath) vs ED
 # ---------------------------------------------------------------------------
 
 

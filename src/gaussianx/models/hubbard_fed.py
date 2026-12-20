@@ -95,10 +95,10 @@ def slater_s2_expectation(proj: SymmetryProjectedState, *, chunk_size: int | Non
     r"""Compute exact total spin expectation $\langle \hat{\mathbf{S}}^2 \rangle$ on a $2N$-mode `SymmetryProjectedState`.
 
     Uses exact transition 1-RDM contraction of
-    $\hat{\mathbf{S}}^2 = \frac{3}{4}\hat{N} - \frac{3}{2}\sum_i n_{i\downarrow} n_{i\uparrow}
-    + \sum_{i \neq j} \left[ \frac{1}{4}(n_{i\uparrow} - n_{i\downarrow})(n_{j\uparrow} - n_{j\downarrow})
-    + \frac{1}{2}(c_{i\uparrow}^\dagger c_{i\downarrow} c_{j\downarrow}^\dagger c_{j\uparrow}
-    + c_{i\downarrow}^\dagger c_{i\uparrow} c_{j\uparrow}^\dagger c_{j\downarrow}) \right]$.
+    $\hat{\mathbf{S}}^2 = \frac{3}{4}\hat{N} - \frac{3}{2}\sum_i n_{i\downarrow} n_{i\uparrow} +
+    \sum_{i \neq j} \left[ \frac{1}{4}(n_{i\uparrow} - n_{i\downarrow})(n_{j\uparrow} - n_{j\downarrow}) +
+    \frac{1}{2}(c_{i\uparrow}^\dagger c_{i\downarrow} c_{j\downarrow}^\dagger c_{j\uparrow} +
+    c_{i\downarrow}^\dagger c_{i\uparrow} c_{j\uparrow}^\dagger c_{j\downarrow}) \right]$.
     """
     U_ref = proj.reference.orbitals
     U_imgs = proj.transformed.orbitals
