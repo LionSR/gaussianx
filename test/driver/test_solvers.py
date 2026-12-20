@@ -187,17 +187,17 @@ def test_solvers_newton_expand_bracket_fixed_point_and_least_squares():
         _, _, ok_no = solvers.expand_bracket(lambda x: x * x + 1.0, 0.0, 1.0, max_expansions=5)
         assert not bool(ok_no)
 
-        # 2b. solvers.bisect: 1-ULP resolution, decreasing roots, cached endpoint values, vmap & implicit AD.
+        # 2b. solvers.bracketed: decreasing roots, known endpoint values, vmap and implicit AD.
         @jax.jit
         def bisect_cube_root(shift):
-            return solvers.bisect(lambda x, s: x**3 - s, -10.0, 10.0, shift, xtol=0.0)
+            return solvers.bracketed(lambda x, s: x**3 - s, -10.0, 10.0, shift, xtol=0.0)
 
         b_roots, _, b_vals = jax.vmap(bisect_cube_root)(shifts)
         assert_allclose(b_roots, jnp.array([3.0, -4.0, 5.0]), atol=1e-13)
         assert_allclose(b_vals, 0.0, atol=1e-12)
 
         # Implicit derivative d(s^(1/3))/ds = 1 / (3 s^(2/3))
-        db_ds = jax.grad(lambda s: solvers.bisect(lambda x, sv: x**3 - sv, 0.0, 10.0, s, xtol=0.0)[0])(
+        db_ds = jax.grad(lambda s: solvers.bracketed(lambda x, sv: x**3 - sv, 0.0, 10.0, s, xtol=0.0)[0])(
             jnp.asarray(27.0)
         )
         assert_allclose(db_ds, 1.0 / 27.0, rtol=1e-12)
@@ -209,7 +209,7 @@ def test_solvers_newton_expand_bracket_fixed_point_and_least_squares():
             seen.append(x)
             return 1.0 if x < 0.37 else -1.0
 
-        r_dec, n_dec, _ = solvers.bisect(
+        r_dec, n_dec, _ = solvers.bracketed(
             solvers.host(_host_decreasing),
             0.0,
             1.0,
@@ -223,7 +223,7 @@ def test_solvers_newton_expand_bracket_fixed_point_and_least_squares():
         assert int(n_dec) == len(seen)
 
         # Non-bracketing endpoints return NaN cleanly.
-        r_bad, _, _ = solvers.bisect(lambda x: x * x + 1.0, -1.0, 1.0, xtol=1e-6)
+        r_bad, _, _ = solvers.bracketed(lambda x: x * x + 1.0, -1.0, 1.0, xtol=1e-6)
         assert bool(jnp.isnan(r_bad))
 
         # 3. fixed_point: damped map, vmap, and a budget too small to converge.
