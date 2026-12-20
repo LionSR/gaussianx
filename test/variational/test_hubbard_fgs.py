@@ -387,3 +387,25 @@ def test_collinear_wave_respects_site_and_bond_reflections():
             np.testing.assert_allclose(spin, spin[mirror], atol=2e-14)
             np.testing.assert_allclose(spin, -np.roll(spin, 2), atol=2e-14)
             assert abs(spin[0]) > 0.2
+
+
+def test_conical_spiral_projector_and_axial_sign():
+    """With zero hopping each occupied orbital opposes its local field."""
+    with jax.enable_x64():
+        phase = jnp.array([0.0, 0.3, 1.8, 3.2])
+        h = jnp.zeros((4, 4))
+        planar = hf.spin_spiral_determinant(h, 4, phase, 3.0)
+        assert not jnp.iscomplexobj(planar.Gamma_f)
+
+        @jax.jit
+        def density(axial):
+            return hf.spin_spiral_determinant(h, 4, phase, 3.0, axial=axial).density_matrix
+
+        np.testing.assert_allclose(density(0.), planar.density_matrix, atol=1e-14)
+        c = density(4.)
+        z = np.diag(3 * np.cos(phase))
+        x = np.diag(3 * np.sin(phase) + 4j)
+        # C_ij = <c_i^dagger c_j> is the transpose of the occupied projector.
+        expected = (np.eye(8) - np.block([[z, x], [x.conj(), -z]]).T / 5) / 2
+        np.testing.assert_allclose(c, expected, atol=1e-14)
+        np.testing.assert_allclose(density(-4.), c.conj(), atol=1e-14)
