@@ -24,7 +24,9 @@ def test_gibbs_trace_in_space_group_sectors(shape, counts):
         space = ng.vqs.SpinSectorSpace.create(n, *counts)
         matrix = ng.fock.compile_operator(H, space, mode="dense").to_dense()
         beta = 1.375
-        state = hs.SpinMixture.gibbs(matrix, hs.SpinProjectors.create(space), beta)
+        projectors = hs.SpinProjectors.create(space)
+        quarter = hs.SpinMixture.gibbs(matrix, projectors, beta / 4)
+        state = hs.SpinMixture.from_filter(quarter.rho, projectors, quarter.log_z, squarings=2)
 
         effective = EffectiveHubbardHamiltonian.from_hopping(H.hopping, U=H.U)
         sectors = ed.plan(effective, lattice=lattice, n_particles=counts)
@@ -58,13 +60,22 @@ def test_gibbs_trace_in_space_group_sectors(shape, counts):
 
         # Summing all magnetic sectors counts spin multiplicities independently.
         particles = sum(counts)
-        energies = np.concatenate([
-            eigvalsh(ed.to_quspin_hamiltonian(H, n_particles=(d, particles - d)).toarray())
-            for d in range(particles + 1)
-        ])
+        spectra = {
+            particles / 2 - d: eigvalsh(ed.to_quspin_hamiltonian(H, n_particles=(d, particles - d)).toarray())
+            for d in range(max(0, particles - n), min(n, particles) + 1)
+        }
+        energies = np.concatenate(list(spectra.values()))
+        log_z = logsumexp(-beta * energies)
         probabilities = softmax(-beta * energies)
-        np.testing.assert_allclose(state.log_z, logsumexp(-beta * energies), atol=1e-12, rtol=0)
+        np.testing.assert_allclose(state.log_z, log_z, atol=1e-12, rtol=0)
         np.testing.assert_allclose(np.trace(rho @ matrix), probabilities @ energies, atol=1e-12, rtol=0)
+
+        # Z(M=S) - Z(M=S+1) counts each spin-S multiplet once.
+        p_m = {m: np.exp(logsumexp(-beta * e) - log_z) for m, e in spectra.items() if m >= 0}
+        spins = sorted(p_m)
+        p_s = [(2 * s + 1) * (p_m[s] - p_m.get(s + 1, 0.0)) for s in spins]
+        np.testing.assert_array_equal(state.spins, spins)
+        np.testing.assert_allclose(state.probabilities, p_s, atol=1e-12, rtol=0)
         spin_entropy = state.probabilities @ np.log(2 * state.spins + 1)
         entropy = entr(probabilities).sum()
         np.testing.assert_allclose(entr(weights).sum() + spin_entropy, entropy, atol=1e-12, rtol=0)
