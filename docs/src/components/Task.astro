@@ -25,7 +25,7 @@ const open = t.status === "open";
       {t.subject} · {t.title ?? t.observables.join(", ")}
     </span>
     <span class="bench-tags">
-      <Tags codes={[open ? t.needs : "done"]} link={false} />
+      <Tags codes={[open ? t.needs : "done"]} />
     </span>
   </summary>
   <Fragment set:html={markup(compare, page)} />
@@ -65,10 +65,7 @@ const open = t.status === "open";
     </p>
     <p>
       <a href={path + "#" + t.anchor}>Current comparison</a>{" "}
-      <Tags codes={visible(t.tags, "queue")} /> ·{" "}
-      <a href={"#task-" + id}>
-        <code>{id}</code>
-      </a>
+      <Tags codes={visible(t.tags, "queue")} /> · <code>{id}</code>
       {!open && t.issue && (
         <>
           {" "}
@@ -116,7 +113,7 @@ const open = t.status === "open";
   {t.result && (
     <p>
       <a href={t.result.evidence}>
-        <Tags codes={[t.result.outcome]} link={false} />
+        <Tags codes={[t.result.outcome]} />
       </a>{" "}
       · <Fragment set:html={markup([t.result.finding, t.result.limits].join(" "), page, true)} />
     </p>
@@ -125,7 +122,7 @@ const open = t.status === "open";
     <>
       <Fragment set:html={markup(protocol.needs[t.needs].evidence, page)} />
       <div class="queue-contribute" data-key={id} data-pagefind-ignore>
-        <div class="queue-actions toolbar" data-search-exclude="true">
+        <div class="queue-actions toolbar">
           <a class="queue-primary button" href={discussion(id, t)}>
             {t.issue ? "Join discussion #" + t.issue : "Report a finding on GitHub"}
           </a>
@@ -138,12 +135,9 @@ const open = t.status === "open";
           >
             Prepare a pull request
           </button>
-          <noscript>
-            <a href={repo + "/tree/main/benchmarks/contributions"}>Contribute a file</a>
-          </noscript>
         </div>
         <div id={"submit-" + id} hidden></div>
-        <details class="queue-assistant" data-search-exclude="true">
+        <details class="queue-assistant">
           <summary>Use a coding assistant</summary>
           <button type="button" data-copy-prompt hidden>
             Copy prompt
@@ -151,7 +145,6 @@ const open = t.status === "open";
           <span role="status" class="queue-feedback"></span>
           <textarea
             readonly
-            data-search-exclude="true"
             class="queue-prompt"
             id={"prompt-" + id}
             aria-label={"Prompt for " + id}

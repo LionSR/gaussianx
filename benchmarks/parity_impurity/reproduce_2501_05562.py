@@ -43,7 +43,7 @@ from matplotlib.gridspec import GridSpec
 import numpy as np
 import pandas as pd
 
-from gaussianx import lattice, plotting
+from gaussianx import dynamics, lattice, plotting
 from gaussianx.experiment import read_arrays, write_arrays
 from gaussianx.gaussian import fermion_twist, fermions, pfaffian
 from gaussianx.models import kondo_parity as kp
@@ -298,7 +298,7 @@ def _d4_quench_batch_worker(batch: list[tuple]) -> list[dict]:
     os.environ["XLA_FLAGS"] = "--xla_cpu_multi_thread_eigen=true intra_op_parallelism_threads=2"
     results = []
     with jax.enable_x64():
-        jit_cache: dict[tuple[int, float, int], tuple] = {}
+        jit_cache: dict[int, object] = {}
 
         for task in batch:
             tag, L, U, J, t_max, dt, stride = task
@@ -326,7 +326,7 @@ def _d4_quench_batch_worker(batch: list[tuple]) -> list[dict]:
             rows_cd_all = fermion_twist.mode_majorana_rows(nm1, all_idx1, dagger=True, dtype=jnp.complex128)
             rows_c_all = fermion_twist.mode_majorana_rows(nm1, all_idx1, dagger=False, dtype=jnp.complex128)
 
-            jkey = (L, float(dt), int(stride))
+            jkey = L
             if jkey not in jit_cache:
                 def energy_fn(Gs, U_arr, J_arr, pf_hint):
                     E_kin = 0.0
@@ -426,30 +426,21 @@ def _d4_quench_batch_worker(batch: list[tuple]) -> list[dict]:
                     return energy_fn(Gs, U_arr, J_arr, pf1), sum_cx + sum_cyz, m_orb, jnp.real(Delta_orb)
 
                 @jax.jit
-                def step_block(Gs, pf_hint, U_arr, J_arr):
-                    def one(carry, _):
+                def run_quench(Gs_init, pf_init, U_arr, J_arr, dt_arr, xs):
+                    def step(carry, _):
                         G_cur, ph = carry
-                        k1 = rhs(G_cur, U_arr, J_arr, ph)
-                        k2 = rhs(jax.tree.map(lambda x, a: x + 0.5 * dt * a, G_cur, k1), U_arr, J_arr, ph)
-                        k3 = rhs(jax.tree.map(lambda x, a: x + 0.5 * dt * a, G_cur, k2), U_arr, J_arr, ph)
-                        k4 = rhs(jax.tree.map(lambda x, a: x + dt * a, G_cur, k3), U_arr, J_arr, ph)
-                        G_nxt = jax.tree.map(
-                            lambda x, a, b, c, d: x + (dt / 6.0) * (a + 2 * b + 2 * c + d),
-                            G_cur,
-                            k1,
-                            k2,
-                            k3,
-                            k4,
-                        )
-                        ph_nxt = get_pf1(G_nxt[0], ph)
-                        return (G_nxt, ph_nxt), None
+                        G_nxt = dynamics.rk4_step(rhs, G_cur, dt_arr, U_arr, J_arr, ph)
+                        return G_nxt, get_pf1(G_nxt[0], ph)
 
-                    (Gs_end, ph_end), _ = jax.lax.scan(one, (Gs, pf_hint), None, length=stride)
-                    return Gs_end, ph_end, measure(Gs_end, U_arr, J_arr, ph_end)
+                    def observe(carry):
+                        return measure(carry[0], U_arr, J_arr, carry[1])
 
-                jit_cache[jkey] = (step_block, jax.jit(measure))
+                    _, samples = dynamics.record_steps(step, (Gs_init, pf_init), xs, observe)
+                    return samples
 
-            step_block, meas_jit = jit_cache[jkey]
+                jit_cache[jkey] = run_quench
+
+            run_quench = jit_cache[jkey]
             seed_even, _ = kp.d4_bcs_parity_seeds(kp.sc_kondo_square_2d_d4(L, U, J))
             Gs0 = tuple(G.astype(jnp.complex128) for G in seed_even.blocks)
             Gm1_0 = fermions.majorana_covariance(Gs0[0])
@@ -457,27 +448,18 @@ def _d4_quench_batch_worker(batch: list[tuple]) -> list[dict]:
             pf0 = pfaffian.pf(B1_0)
             U_arr = jnp.asarray(U, dtype=jnp.float64)
             J_arr = jnp.asarray(J, dtype=jnp.float64)
+            dt_arr = jnp.asarray(dt, dtype=jnp.float64)
 
             n_blocks = int(round(t_max / (dt * stride)))
-            e0, sc0, m0, d0 = meas_jit(Gs0, U_arr, J_arr, pf0)
-            en_list = [float(e0)]
-            sc_list = [float(sc0)]
-            m_list = [np.asarray(m0)]
-            d_list = [np.asarray(d0)]
-            Gs_cur, ph_cur = Gs0, pf0
-            for _ in range(n_blocks):
-                Gs_cur, ph_cur, (ek, sck, mk_o, dk_o) = step_block(Gs_cur, ph_cur, U_arr, J_arr)
-                en_list.append(float(ek))
-                sc_list.append(float(sck))
-                m_list.append(np.asarray(mk_o))
-                d_list.append(np.asarray(dk_o))
-
-            ts = np.arange(len(en_list), dtype=np.float64) * (dt * stride)
-            en_arr = np.array(en_list)
+            xs, _ = dynamics.strided(n_blocks * stride, stride)
+            en_arr, sc_arr, m_arr, d_arr = jax.tree.map(
+                np.asarray, run_quench(Gs0, pf0, U_arr, J_arr, dt_arr, xs)
+            )
+            ts = np.arange(en_arr.size, dtype=np.float64) * (dt * stride)
             dE = float(np.max(np.abs(en_arr - en_arr[0])))
             print(
                 f"  [2D quench {tag}] {L}x{L} U={U} J={J} ({time.perf_counter()-t0:.1f}s): "
-                f"sum_chi(end)={sc_list[-1]:+.4f}, max|dE|={dE:.2e}"
+                f"sum_chi(end)={float(sc_arr[-1]):+.4f}, max|dE|={dE:.2e}"
             )
             results.append(
                 {
@@ -486,9 +468,9 @@ def _d4_quench_batch_worker(batch: list[tuple]) -> list[dict]:
                     "U": U,
                     "J": J,
                     "t": ts,
-                    "sum_chi": np.array(sc_list),
-                    "m_orb": np.stack(m_list, axis=0),
-                    "Delta_orb": np.stack(d_list, axis=0),
+                    "sum_chi": sc_arr,
+                    "m_orb": m_arr,
+                    "Delta_orb": d_arr,
                     "grid_oid": geom.grid_oid,
                     "diag_oids": geom.diag_oids,
                     "max_dE": dE,
@@ -637,7 +619,7 @@ def _two_lead_sc_batch_worker(batch: list[tuple]) -> list[dict]:
             Gf0 = gs_cache[gs_key]
 
             # Build or fetch compiled batched-JIT kernel for this static signature
-            jkey = (L_lead, parity_sign, bcs_only, float(dt), int(stride), bool(record_maps))
+            jkey = (L_lead, parity_sign, bcs_only, bool(record_maps))
             if jkey not in jit_cache:
                 h_bare = h_bare_cache[L_lead]
                 bias_mat = bias_diag_cache[L_lead]
@@ -721,56 +703,39 @@ def _two_lead_sc_batch_worker(batch: list[tuple]) -> list[dict]:
                     return pfaffian.pf_and_adjugate_tracked(B, pf_hint)[0]
 
                 @jax.jit
-                def step_block(Gf, pf_hint, U_arr, J_arr, V_arr):
-                    def one(carry, _):
+                def run_traj(Gf_init, pf_init, U_arr, J_arr, V_arr, dt_arr, xs):
+                    def step(carry, _):
                         G, ph = carry
-                        k1 = rhs_dyn(G, U_arr, J_arr, V_arr, ph)
-                        k2 = rhs_dyn(G + 0.5 * dt * k1, U_arr, J_arr, V_arr, ph)
-                        k3 = rhs_dyn(G + 0.5 * dt * k2, U_arr, J_arr, V_arr, ph)
-                        k4 = rhs_dyn(G + dt * k3, U_arr, J_arr, V_arr, ph)
-                        Gn = G + (dt / 6.0) * (k1 + 2 * k2 + 2 * k3 + k4)
-                        phn = get_pf(Gn, ph)
-                        return (Gn, phn), None
+                        Gn = dynamics.rk4_step(rhs_dyn, G, dt_arr, U_arr, J_arr, V_arr, ph)
+                        return Gn, get_pf(Gn, ph)
 
-                    (Gf_end, ph_end), _ = jax.lax.scan(one, (Gf, pf_hint), None, length=stride)
-                    ph_obs, out_obs = obs_dyn(Gf_end, U_arr, J_arr, V_arr, ph_end)
-                    return Gf_end, ph_obs, out_obs
+                    def observe(carry):
+                        return obs_dyn(carry[0], U_arr, J_arr, V_arr, carry[1])[1]
 
-                jit_cache[jkey] = (step_block, jax.jit(obs_dyn), th)
+                    _, samples = dynamics.record_steps(step, (Gf_init, pf_init), xs, observe)
+                    return samples
 
-            step_block, obs_jit, th = jit_cache[jkey]
+                jit_cache[jkey] = (run_traj, th)
+
+            run_traj, th = jit_cache[jkey]
             Gm0 = fermions.majorana_covariance(Gf0)
             B0, _, _ = fermion_twist.twist_matrix(Gm0, th)
             pf0 = pfaffian.pf(B0)
             U_arr = jnp.asarray(U, dtype=jnp.float64)
             J_arr = jnp.asarray(J, dtype=jnp.float64)
             V_arr = jnp.asarray(V, dtype=jnp.float64)
+            dt_arr = jnp.asarray(dt, dtype=jnp.float64)
+            xs, _ = dynamics.strided(n_steps, stride)
 
-            n_blocks = n_steps // stride
-            ph_cur, obs0 = obs_jit(Gf0, U_arr, J_arr, V_arr, pf0)
-            Gf_cur = Gf0
+            samples = run_traj(Gf0, pf0, U_arr, J_arr, V_arr, dt_arr, xs)
             if record_maps:
-                I_l = [float(obs0[0])]
-                E_l = [float(obs0[1])]
-                n_l = [np.asarray(obs0[2])]
-                m_l = [np.asarray(obs0[3])]
-                D_l = [np.asarray(obs0[4])]
-                Gf_l = [np.asarray(obs0[5])]
-                for _ in range(n_blocks):
-                    Gf_cur, ph_cur, obsk = step_block(Gf_cur, ph_cur, U_arr, J_arr, V_arr)
-                    I_l.append(float(obsk[0]))
-                    E_l.append(float(obsk[1]))
-                    n_l.append(np.asarray(obsk[2]))
-                    m_l.append(np.asarray(obsk[3]))
-                    D_l.append(np.asarray(obsk[4]))
-                    Gf_l.append(np.asarray(obsk[5]))
+                I_arr, en_arr, n_arr, m_arr, D_arr, Gf_arr = jax.tree.map(np.asarray, samples)
                 H_rt_chi = FixedParityTwoLeadSCHamiltonian.create(
                     L_lead, U, J, V=V, parity_sign=parity_sign, bcs_only=bcs_only
                 )
                 chi_idx = np.arange(0, len(t_grid), chi_stride)
                 chi_fn = jax.jit(lambda Gf: H_rt_chi.spin_correlations_all(FermionGaussian(Gf)))
-                chi_frames = [np.asarray(chi_fn(jnp.asarray(Gf_l[i]))) for i in chi_idx]
-                en_arr = np.array(E_l)
+                chi_frames = [np.asarray(chi_fn(jnp.asarray(Gf_arr[i]))) for i in chi_idx]
                 out = {
                     "tag": tag,
                     "L_lead": L_lead,
@@ -778,20 +743,16 @@ def _two_lead_sc_batch_worker(batch: list[tuple]) -> list[dict]:
                     "J": J,
                     "V": V,
                     "t": t_grid,
-                    "I": np.array(I_l),
-                    "n_site": np.stack(n_l, axis=0),
-                    "m_site": np.stack(m_l, axis=0),
-                    "Delta_site": np.stack(D_l, axis=0),
+                    "I": I_arr,
+                    "n_site": n_arr,
+                    "m_site": m_arr,
+                    "Delta_site": D_arr,
                     "t_chi": t_grid[chi_idx],
                     "chi_site": np.stack(chi_frames, axis=0),
                     "max_dE": float(np.max(np.abs(en_arr - en_arr[0]))),
                 }
             else:
-                ser_l = [np.asarray(obs0)]
-                for _ in range(n_blocks):
-                    Gf_cur, ph_cur, obsk = step_block(Gf_cur, ph_cur, U_arr, J_arr, V_arr)
-                    ser_l.append(np.asarray(obsk))
-                ser = np.stack(ser_l, axis=0)
+                ser = np.asarray(samples)
                 out = {
                     "tag": tag,
                     "L_lead": L_lead,

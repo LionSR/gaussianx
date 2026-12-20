@@ -507,48 +507,25 @@ def render_published_table_snapshots(pdf_path: Path | None) -> None:
     if pdf_path is None or not pdf_path.exists():
         print(f"[warn] Source PDF not found at {pdf_path}; skipping orig_2009_table*.webp crops.")
         return
-    import tempfile
-    from PIL import Image
-
-    ASSETS_DIR.mkdir(parents=True, exist_ok=True)
-
-    def _crop_region(page_num_1based: int, rect_frac: tuple[float, float, float, float], out_name: str):
-        with tempfile.TemporaryDirectory() as tmp:
-            prefix = Path(tmp) / "page"
-            subprocess.run(
-                ["pdftoppm", "-png", "-r", "260", "-f", str(page_num_1based), "-l", str(page_num_1based), str(pdf_path), str(prefix)],
-                check=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            pngs = sorted(Path(tmp).glob("page-*.png"))
-            if not pngs:
-                raise RuntimeError(f"pdftoppm produced no output for page {page_num_1based}")
-            img = Image.open(pngs[0]).convert("RGB")
-            w, h = img.size
-            box = (
-                int(rect_frac[0] * w),
-                int(rect_frac[1] * h),
-                int(rect_frac[2] * w),
-                int(rect_frac[3] * h),
-            )
-            img = img.crop(box)
-            arr = np.asarray(img)
-            nonwhite = np.any(arr < 248, axis=-1)
-            ys, xs = np.where(nonwhite)
-            if ys.size and xs.size:
-                pad = 18
-                y0 = max(0, int(ys.min()) - pad)
-                y1 = min(arr.shape[0], int(ys.max()) + pad)
-                x0 = max(0, int(xs.min()) - pad)
-                x1 = min(arr.shape[1], int(xs.max()) + pad)
-                img = img.crop((x0, y0, x1, y1))
-            img.save(ASSETS_DIR / out_name, format="WEBP", quality=95, method=6)
 
     # Page 27: Table V + caption only (right column top; exclude col-1 edge & Sec. VI.B below)
-    _crop_region(27, (0.520, 0.055, 0.955, 0.278), "orig_2009_table5.webp")
+    ng.plotting.render_webp(
+        pdf_path,
+        ASSETS_DIR / "orig_2009_table5.webp",
+        page=27,
+        dpi=260,
+        crop_box_frac=(0.520, 0.055, 0.955, 0.278),
+        trim=True,
+    )
     # Page 28: Table VI + caption only (full width top; exclude body text below caption)
-    _crop_region(28, (0.045, 0.055, 0.955, 0.372), "orig_2009_table6.webp")
+    ng.plotting.render_webp(
+        pdf_path,
+        ASSETS_DIR / "orig_2009_table6.webp",
+        page=28,
+        dpi=260,
+        crop_box_frac=(0.045, 0.055, 0.955, 0.372),
+        trim=True,
+    )
 
 
 def render_figures(t5: dict[str, np.ndarray], t6: dict[str, np.ndarray], nb: dict[str, np.ndarray]) -> None:

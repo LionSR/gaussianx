@@ -1,12 +1,10 @@
 # Introduction to methods
 
-A single Gaussian state describes [four fermions on a ring](quickstart.ipynb) after a quench to noninteracting hopping, whereas capturing the interference fringes of a [Kerr cat state](lcgs.ipynb#collapse-and-revival-in-a-kerr-oscillator) requires a superposition of Gaussians.
+A single Gaussian state describes four fermions on a ring after a quench to noninteracting hopping, whereas capturing the interference fringes of a Kerr cat state requires a superposition of Gaussians.
 
 ## Method selection
 
 ![Start with a Gaussian for weak interactions. Dress electrons with phonons, use parity or superpositions for magnetic impurities, project Slater determinants or use four-mode blocks for repulsive Hubbard models, and use Wigner sums for cavities and bosonic qubits. Check small systems by exact diagonalization.][method-guide]
-
-[Wide diagram][method-guide] · [Portrait diagram](../assets/user_guide/methods.compact.svg) · [Transformations by physical system](#transformations-by-physical-system)
 
 [method-guide]: ../assets/user_guide/methods.svg
 
@@ -40,9 +38,9 @@ In the [one-site model](non_gaussian.ipynb), an electron shifts the equilibrium 
 <details id="systems-and-typical-scales">
 <summary>System size and memory requirements</summary>
 
-An exact electron solver stores every allowed configuration, whereas a uniform Gaussian state needs only one small covariance block per momentum, making [Bose–Hubbard spectra](../benchmarks/bosonic_geometry/guaita_2019_bose_hubbard.md#figure-2-excitation-spectra-in-1d-2d-and-3d) feasible on much larger lattices.
+An exact electron solver stores every allowed configuration, whereas a uniform Gaussian state needs only one small covariance block per momentum, making Bose–Hubbard spectra feasible on much larger lattices.
 
-**Smaller systems:** The [Hubbard–Holstein calculation](../benchmarks/electron_phonon/wang_2020_ngsed.md#arxiv191001792-fig-5-structure-factors-phase-maps-and-excitation-gap-omega-5t) uses 8 or 10 sites versus 16 in the papers. The [impurity entropy calculation](../benchmarks/lcgs/boutin_bauer_2021_impurity.md#figure-5-siam-renyi-2-entanglement-entropy-and-impurity-scaling-collapse) uses 40 versus 400. [Check the scope by paper](../benchmarks/index.md#paper-coverage)
+Some benchmarks use smaller lattices than the published papers (for example 8–10 sites instead of 16 in Hubbard–Holstein, and 40 instead of 400 in the Anderson impurity entropy benchmark); see each benchmark page for exact sizes.
 
 </details>
 
@@ -50,7 +48,7 @@ An exact electron solver stores every allowed configuration, whereas a uniform G
 
 ### Displacement and covariance
 
-A squeezed wave packet can narrow in position without shifting its center. In `BosonGaussian`, the displacement $\Delta_R$ sets the center and the [covariance](../notation.md) $\Gamma_b$ stores widths and correlations.
+A squeezed wave packet can narrow in position without shifting its center. In `BosonGaussian`, the displacement $\Delta_R$ sets the center and the covariance $\Gamma_b$ stores widths and correlations (see [Notation and units](../notation.md)).
 
 <details>
 <summary>State representation and storage</summary>
@@ -90,8 +88,6 @@ Evaluating $\tilde{H}$ in the Gaussian reference avoids constructing the full Hi
 #### Transformations by physical system
 
 ![An electron distorts the lattice. Lee–Low–Pines follows a mobile impurity. Conserved parity separates a spin impurity from its bath. Gauss’s law couples distant charges on an open U(1) chain. Ising phases can entangle spins.][transformation-guide]
-
-[Conditional displacement notebook](non_gaussian.ipynb) · [Wide diagram][transformation-guide] · [Portrait diagram](../assets/user_guide/transformations.compact.svg)
 
 [transformation-guide]: ../assets/user_guide/transformations.svg
 
@@ -153,7 +149,7 @@ At fixed spin populations, `space.site_permutations(p)` on a `SpinSectorSpace` r
 
 ### Photon loss
 
-Single-photon loss flips photon parity; adding terms to `WignerGaussianSum` systematically reduces the parity error relative to the [exact result](../benchmarks/lcgs/tosca_2025_vmg.md#figure-3-single-mode-observable-dynamics-and-exponential-n_g-convergence).
+Single-photon loss flips photon parity; adding terms to `WignerGaussianSum` systematically reduces the parity error relative to exact master-equation evolution.
 
 <details>
 <summary>Lindblad dynamics</summary>
@@ -185,7 +181,7 @@ For the repulsive Hubbard model, `QuartetGaussian` ($\mathrm{FSBS}_4$) entangles
 
 ### Time evolution and response
 
-`driver.RealTime` projects each time step onto the trial state’s tangent space; in the two-mode example, the projected trajectory conserves energy while running ahead of the exact phase (see the [quench example](quickstart.ipynb) for energy conservation and dynamics checks).
+`driver.RealTime` projects each time step onto the trial state’s tangent space; in the two-mode example, the projected trajectory conserves energy while running ahead of the exact phase.
 
 <details>
 <summary>When projections agree</summary>
@@ -196,14 +192,14 @@ $$
 2\langle V_\mu | V_\nu \rangle = g_{\mu\nu} + i\omega_{\mu\nu}.
 $$
 
-Lagrangian and McLachlan projections agree on Kähler manifolds, but they can produce [different trajectories](../benchmarks/bosonic_geometry/hackl_2020_geometry.md) on non-Kähler manifolds. See the [model guide](new_model.ipynb#define-the-motion-of-a-new-state-family) for `tangent_geometry()`.
+Lagrangian and McLachlan projections agree on Kähler manifolds, but they can produce different trajectories on non-Kähler manifolds. See [Writing a new model](new_model.ipynb) for `tangent_geometry()`.
 
 </details>
 
-Near a stationary state, `observable.tangent.linearize` computes normal-mode frequencies and `observable.low_rank` computes [linear response functions](../benchmarks/bosonic_geometry/guaita_2019_bose_hubbard.md#figure-5-density-and-lattice-modulation-spectral-functions).
+Near a stationary state, `observable.tangent.linearize` computes normal-mode frequencies and `observable.low_rank` computes linear response functions.
 
 ## Accuracy checks
 
-A [nonzero energy variance](examples.md#a-stationary-state-with-fluctuating-energy) shows that a state is not an eigenstate, though zero variance alone does not identify the ground state. For small systems, compare with [exact diagonalization](../reference/gaussianx/fock/index.md).
+A nonzero energy variance shows that a state is not an eigenstate, though zero variance alone does not identify the ground state. For small systems, compare against exact diagonalization in `gaussianx.fock`.
 
-For larger systems, [enlarge the trial family](#method-selection) and test convergence of the target observable: on the [fermion ring](quickstart.ipynb#energy-variance-of-the-initial-state), the energy variance drops substantially even when the mean energy barely shifts, and at finite temperature the spatial [charge and pairing patterns](../benchmarks/electron_phonon/shi_2020_thermal.md#figure-1b-real-space-cdwsc-phase-separated-domains) can change significantly.
+For larger systems, enlarge the trial family and test convergence of the target observable: on the fermion ring, the energy variance drops substantially even when the mean energy barely shifts, and at finite temperature spatial charge and pairing patterns can change significantly.

@@ -1,6 +1,6 @@
 """Causal observables from uniformly sampled, phase-resolved correlations."""
 
-from math import isfinite
+from math import isfinite, pi, sqrt
 
 import jax
 import jax.numpy as jnp
@@ -336,3 +336,42 @@ def filtered_moment(signal: Array, energy: Array, times: Array, weights: Array) 
         raise ValueError("signal must end in the common time and weight dimension")
     phase = jnp.exp(1j * jnp.asarray(energy)[..., None] * times)
     return jnp.sum(weights * (phase * signal).real, axis=-1)
+
+
+def broadened_dos(
+    omegas: Array,
+    grid: Array,
+    *,
+    width: float = 0.03,
+    kind: str = "gaussian",
+) -> Array:
+    r"""Evaluate broadened density of states $\nu(\omega) = \sum_i \delta_\eta(\omega - \omega_i)$.
+
+    Supports `"gaussian"` (standard deviation `width`) and `"lorentzian"`
+    (half-width at half-maximum `width`) broadening kernels on the 1D energy `grid`.
+    """
+    w = jnp.asarray(omegas)
+    g = jnp.asarray(grid)
+    diff = g[:, None] - w[None, :]
+    if kind == "gaussian":
+        return jnp.sum(jnp.exp(-0.5 * (diff / width) ** 2), axis=1) / (
+            sqrt(2.0 * pi) * width
+        )
+    if kind == "lorentzian":
+        return jnp.sum(width / (diff**2 + width**2), axis=1) / pi
+    raise ValueError(f"Unknown broadening kind {kind!r}; use 'gaussian' or 'lorentzian'.")
+
+
+__all__ = [
+    "absorption",
+    "broadened_dos",
+    "cosine_filter",
+    "cosine_power",
+    "fejer",
+    "filtered_moment",
+    "first_downward_zero",
+    "hann_amplitude",
+    "lag_matrix",
+    "retarded",
+    "transform",
+]

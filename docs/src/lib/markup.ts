@@ -10,15 +10,8 @@ import { published, repo, required } from "./files.ts";
 import { escape, renderMath } from "./math.ts";
 
 export { escape };
-export const base = import.meta.env.BASE_URL;
+const base = import.meta.env.BASE_URL;
 export const url = (route: string) => base + route.replace(/^\/+/, "");
-const icons = import.meta.glob("../icons/*.svg", {
-  query: "?raw",
-  import: "default",
-  eager: true,
-}) as Record<string, string>;
-export const icon = (name: string) =>
-  required(icons[`../icons/${name}.svg`], `Missing illustration ${name}`);
 export const slug = (s: string) =>
   s
     .normalize("NFKD")
@@ -68,11 +61,9 @@ for (const [kind, attr] of [
       : self.renderToken(tokens, i, options);
   };
 }
-export function badge(key: string, link = true) {
+export function badge(key: string) {
   const t = required(tags[key], `Unknown tag ${key}`);
-  const href = link && !["paper", "audit"].includes(t.kind);
-  const el = href ? "a" : "span";
-  return `<${el} class="bench-tag tone-${t.tone}" data-tag="${key}" data-tone="${t.tone}" title="${escape(t.meaning)}"${href ? ` href="${url("benchmarks/explore/")}?${t.kind}=${key}"` : ""}>${escape(t.label)}</${el}>`;
+  return `<span class="bench-tag tone-${t.tone}" data-tag="${key}" data-tone="${t.tone}" title="${escape(t.meaning)}">${escape(t.label)}</span>`;
 }
 
 export function markup(content: string, source: Page | string = "docs/README.md", inline = false) {
@@ -93,7 +84,7 @@ export function highlight(code: string, lang = "python") {
 }
 
 export function enhanceFigures(html: string) {
-  return html.replace(/<figure class="doc-figure">[\s\S]*?<\/figure>/g, (figure) =>
+  return html.replace(/<figure\b[^>]*class="doc-figure"[^>]*>[\s\S]*?<\/figure>/g, (figure) =>
     figure.replace(/<img [^>]*src="([^"]+)\.svg"[^>]*>/g, (image, stem) => {
       const compact = stem + ".compact.svg";
       if (!stem.startsWith(base) || !existsSync(compact.slice(base.length))) return image;

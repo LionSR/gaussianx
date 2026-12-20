@@ -45,7 +45,7 @@ from matplotlib.figure import Figure
 from numpy.polynomial.hermite import hermgauss
 from numpy.polynomial.legendre import leggauss
 
-from gaussianx import driver, fock, minimizers, operator, plotting, transformations, vqs
+from gaussianx import driver, dynamics, fock, minimizers, operator, plotting, transformations, vqs
 from gaussianx.gaussian import bosons
 from gaussianx.observable import tangent
 from gaussianx.observable.response import branch_derivative, flow_susceptibility
@@ -592,8 +592,40 @@ def run_part2_matter_and_moving_orbit():
     psi_ep0 = np.kron(np.full(4, 0.5), vac_f)
     psi_ep = np.asarray(fock.evolve(H_ep_orb, psi_ep0, ts_orb)).reshape(-1, 4, n_fock)
 
+    def _orbit_step(ket, t_cur):
+        # 2-stage 4th-order Gauss-Legendre Krylov step (c = 1/2 ± 1/(2√3)):
+        for c_gl in (dynamics.GL4_COEFFS.c1, dynamics.GL4_COEFFS.c2):
+            t_s = t_cur + c_gl * dt_orb
+            wx_s = alpha * (1.0 - jnp.cos(omega * t_s)) * d_vec
+            wp_s = alpha * jnp.sin(omega * t_s) * d_vec
+            dwx_s = alpha * omega * jnp.sin(omega * t_s) * d_vec
+            dwp_s = alpha * omega * jnp.cos(omega * t_s) * d_vec
+            mv_t = ngsed_effective_matvec(
+                space,
+                Delta_vac,
+                Gamma_vac,
+                WeylLangFirsov(wx_s, wp_s),
+                t_zero,
+                K_b,
+                K_b,
+                B_x,
+                dW_x=dwx_s,
+                dW_p=dwp_s,
+            )
+            ket = ket.krylov_step(mv_t, 0.5 * dt_orb, m=4)
+        return ket
+
+    def _orbit_obs(ket):
+        rdm = ket.one_spin_rdm()
+        return ket.psi, jnp.real(jnp.trace(rdm @ rdm))
+
+    ket_cur, (psi_weyl_traj, purity_weyl_j) = jax.jit(
+        lambda k0, ts: dynamics.record_steps(_orbit_step, k0, ts[:, None], _orbit_obs)
+    )(ket_cur, jnp.asarray(ts_orb[:-1]))
+    psi_weyl_traj = np.asarray(psi_weyl_traj)
+    purity_weyl = np.asarray(purity_weyl_j)
+
     z_mag_weyl = np.zeros(n_steps + 1)
-    purity_weyl = np.zeros(n_steps + 1)
     purity_exact = np.zeros(n_steps + 1)
     vac_fid_ed = np.zeros(n_steps + 1)
     z_mag_ed = np.zeros(n_steps + 1)
@@ -603,10 +635,6 @@ def run_part2_matter_and_moving_orbit():
         t_cur = ts_orb[k_idx]
         z_t = alpha * (np.exp(-1j * omega * t_cur) - 1.0)
         z_mag_weyl[k_idx] = abs(z_t)
-
-        # Electronic one-spin RDM purity Tr((C C†)²) in the moving Weyl frame:
-        rdm_k = np.asarray(ket_cur.one_spin_rdm())
-        purity_weyl[k_idx] = float(np.trace(rdm_k @ rdm_k).real)
 
         # Analytic formula: φ(t) = α²(ω t - sin ω t), Tr((C C†)²) = (1 + cos² φ)/2
         phi_an = (alpha**2) * (omega * t_cur - math.sin(omega * t_cur))
@@ -633,34 +661,12 @@ def run_part2_matter_and_moving_orbit():
             ],
             dtype=np.complex128,
         )
-        C_weyl_t = np.asarray(ket_cur.psi) * np.exp(1j * 0.5 * omega * t_cur)
+        C_weyl_t = psi_weyl_traj[k_idx] * np.exp(1j * 0.5 * omega * t_cur)
         # Fix the undetermined global phase only (unit-modulus factor). The modulus of this ratio
         # deviates from 1 by < 1e-14 over the orbit, so no amplitude is fitted to the ED reference.
         _gauge = C_ed_t[0, 1] / C_weyl_t[0, 1]
         C_weyl_t = C_weyl_t * (_gauge / abs(_gauge))
         max_C_err_orb = max(max_C_err_orb, float(np.max(np.abs(C_weyl_t - C_ed_t))))
-
-        if k_idx < n_steps:
-            # 2-stage 4th-order Gauss-Legendre Krylov step (c = 1/2 ± 1/(2√3)):
-            for c_gl in (0.5 - 0.5 / math.sqrt(3.0), 0.5 + 0.5 / math.sqrt(3.0)):
-                t_s = t_cur + c_gl * dt_orb
-                wx_s = alpha * (1.0 - math.cos(omega * t_s)) * d_vec
-                wp_s = alpha * math.sin(omega * t_s) * d_vec
-                dwx_s = alpha * omega * math.sin(omega * t_s) * d_vec
-                dwp_s = alpha * omega * math.cos(omega * t_s) * d_vec
-                mv_t = ngsed_effective_matvec(
-                    space,
-                    Delta_vac,
-                    Gamma_vac,
-                    WeylLangFirsov(wx_s, wp_s),
-                    t_zero,
-                    K_b,
-                    K_b,
-                    B_x,
-                    dW_x=dwx_s,
-                    dW_p=dwp_s,
-                )
-                ket_cur = ket_cur.krylov_step(mv_t, 0.5 * dt_orb, m=4)
 
     C_final = np.asarray(ket_cur.psi) * np.exp(1j * 0.5 * omega * T_orb)
     _gauge_f = 0.5 / C_final[0, 1]
@@ -724,33 +730,16 @@ def run_part3_integrators_and_response():
 
     I2 = jnp.eye(2)
 
-    def rhs_forced(t, state, force_fn):
-        H_t = operator.Harmonic(I2, linear=jnp.array([-force_fn(t), 0.0]))
-        return state.real_time_rhs(H_t)
-
     def integrate(method: str, force_fn, dt: float):
         n_steps = int(round(T_end / dt))
         state0 = vqs.Coherent(jnp.zeros(2))
-        if method == "rk4":
-            _, xs = driver.RealTime(
-                lambda t: operator.Harmonic(I2, linear=jnp.array([-force_fn(t), 0.0])),
-                state0,
-                dt=dt,
-                integrator="rk4",
-            ).trajectory(n_steps, lambda st, *_: st.Delta_R[0])
-            return np.asarray(xs[1:])
-        if method != "heun":
-            raise ValueError(method)
-
-        def step_fn(st, idx):
-            t = idx * dt
-            k1 = rhs_forced(t, st, force_fn)
-            k2 = rhs_forced(t + dt, vqs.Coherent(st.Delta_R + dt * k1.Delta_R), force_fn)
-            st_new = vqs.Coherent(st.Delta_R + 0.5 * dt * (k1.Delta_R + k2.Delta_R))
-            return st_new, st_new.Delta_R[0]
-
-        _, xs = jax.lax.scan(step_fn, state0, jnp.arange(n_steps))
-        return np.asarray(xs)
+        _, xs = driver.RealTime(
+            lambda t: operator.Harmonic(I2, linear=jnp.array([-force_fn(t), 0.0])),
+            state0,
+            dt=dt,
+            integrator=method,
+        ).trajectory(n_steps, lambda st, *_: st.Delta_R[0])
+        return np.asarray(xs[1:])
 
     dts = (0.2, 0.1, 0.05, 0.025, 0.0125)
     int_rows = []

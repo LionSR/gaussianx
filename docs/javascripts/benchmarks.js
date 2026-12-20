@@ -15,6 +15,7 @@
     const output = root.querySelector("output");
     const search = form.querySelector('input[type="search"]');
     const toggle = form.querySelector("[aria-controls]");
+    const moreLabel = (toggle.dataset.label ||= toggle.textContent.trim());
     const extra = document.getElementById(toggle.getAttribute("aria-controls"));
     const menus = Array.from(form.querySelectorAll("select"));
     const list = root.querySelector(".bench-records");
@@ -67,7 +68,7 @@
         menu.value = value;
       }
       const advanced = active.filter((menu) => extra.contains(menu)).length;
-      toggle.dataset.active = advanced ? " (" + advanced + ")" : "";
+      toggle.textContent = moreLabel + (advanced ? " (" + advanced + ")" : "");
       const count = matches.length;
       const total = Math.ceil(count / pageSize);
       current = Number.isSafeInteger(page) ? Math.max(1, Math.min(total, page)) : 1;
@@ -134,17 +135,6 @@
         refresh(true);
       }),
     );
-    root.addEventListener("click", (event) => {
-      const link = event.target.closest("a");
-      if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button)
-        return;
-      const url = new URL(link.href);
-      if (url.pathname !== location.pathname || !url.search) return;
-      event.preventDefault();
-      apply(url.searchParams, true);
-      form.scrollIntoView({ block: "start" });
-      search.focus({ preventScroll: true });
-    });
     const params = new URLSearchParams(location.search);
     search.value = params.get(search.name) || "";
     apply(params, false);

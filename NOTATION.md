@@ -2,11 +2,11 @@
 
 For a single bosonic mode, `Delta_R[0]` stores the mean position quadrature and `Gamma_b[0, 0]` stores its variance, which together determine the marginal position density $P(x)$.
 
-<figure class="doc-figure" markdown="1">
+<figure class="doc-figure">
 
 [![The vacuum sets the reference. Displacement moves the position distribution and squeezing narrows it.](docs/assets/overview/quadratures.svg)](docs/assets/overview/quadratures.svg)
 
-<figcaption markdown="1">
+<figcaption>
 
 Relative to the vacuum reference (dashed curve, zero mean and unit variance), [displacement](https://sirui-lu.com/gaussianx/illustrations/#dressing) shifts the peak and [squeezing](https://sirui-lu.com/gaussianx/illustrations/#squeezing) narrows its width.
 
@@ -16,7 +16,7 @@ Relative to the vacuum reference (dashed curve, zero mean and unit variance), [d
 
 Python identifiers match the mathematical symbols including case (for example, `Gamma_f` for $\Gamma_f$), while model-specific reduced coordinates are defined within each model module.
 
-<details markdown="1">
+<details>
 <summary>Sources for these conventions</summary>
 
 | Reference | Conventions fixed |

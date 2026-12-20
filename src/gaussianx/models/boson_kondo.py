@@ -37,6 +37,7 @@ Use `with jax.enable_x64():` for dynamics.
 """
 
 from dataclasses import dataclass, field
+from functools import partial
 import math
 from typing import NamedTuple
 
@@ -912,8 +913,8 @@ def spectral_autocorrelation(
     return jnp.asarray(nu), jnp.asarray(C_norm), jnp.asarray(A_gauss)
 
 
-@jax.jit
-def _static_central_spin_batch(
+@partial(jax.jit, static_argnames=("batch_size", "n_traces"))
+def _static_central_spin_map(
     r_vecs: Array,
     n_actives: Array,
     r_arr: Array,
@@ -924,12 +925,16 @@ def _static_central_spin_batch(
     om_arr: Array,
     hz: Array,
     gamma: Array,
-) -> tuple[Array, Array, Array]:
+    *,
+    batch_size: int,
+    n_traces: int,
+) -> tuple[Array, Array, Array, Array]:
     r"""Compiled batched arrowhead diagonalizer for $m \to \infty$ static central-spin MC."""
     max_atoms = r_vecs.shape[-1]
     atom_idx = jnp.arange(max_atoms)
 
-    def _single_realization(r_vec: Array, n_active: Array) -> tuple[Array, Array, Array]:
+    def _single_realization(sample: tuple[Array, Array]) -> tuple[Array, Array, Array]:
+        r_vec, n_active = sample
         mask = (atom_idx < n_active).astype(jnp.float64)
         v0 = jnp.interp(r_vec, r_arr, V0_arr, left=0.0, right=0.0) * mask
         gp = jnp.interp(r_vec, r_arr, gpar_arr, left=0.0, right=0.0) * mask
@@ -960,7 +965,15 @@ def _static_central_spin_batch(
         mean_e = jnp.sum(weights * evals)
         return A_om, mz, mean_e
 
-    return jax.vmap(_single_realization)(r_vecs, n_actives)
+    A_all, mz_all, me_all = jax.lax.map(
+        _single_realization, (r_vecs, n_actives), batch_size=batch_size
+    )
+    return (
+        jnp.mean(A_all, axis=0),
+        jnp.mean(mz_all, axis=0),
+        mz_all[:n_traces],
+        jnp.mean(me_all),
+    )
 
 
 def static_central_spin_mc(
@@ -1018,37 +1031,26 @@ def static_central_spin_mc(
 
     hz_arr = jnp.asarray(hz, dtype=jnp.float64)
     gamma_arr = jnp.asarray(gamma, dtype=jnp.float64)
-    A_sum = jnp.zeros_like(om_arr)
-    mz_sum = jnp.zeros_like(t_arr)
-    mean_e_sum = jnp.zeros((), dtype=jnp.float64)
-    traces = []
-
-    for start in range(0, n_samples, batch_size):
-        end = min(start + batch_size, n_samples)
-        A_b, mz_b, me_b = _static_central_spin_batch(
-            radii[start:end],
-            counts[start:end],
-            r_arr,
-            V0_arr,
-            gpar_arr,
-            gperp_arr,
-            t_arr,
-            om_arr,
-            hz_arr,
-            gamma_arr,
-        )
-        A_sum = A_sum + jnp.sum(A_b, axis=0)
-        mz_sum = mz_sum + jnp.sum(mz_b, axis=0)
-        mean_e_sum = mean_e_sum + jnp.sum(me_b)
-        if len(traces) < n_traces:
-            need = n_traces - len(traces)
-            traces.extend(list(mz_b[:need]))
+    A_omega, mz_mean, mz_samples, mean_omega = _static_central_spin_map(
+        radii,
+        counts,
+        r_arr,
+        V0_arr,
+        gpar_arr,
+        gperp_arr,
+        t_arr,
+        om_arr,
+        hz_arr,
+        gamma_arr,
+        batch_size=int(batch_size),
+        n_traces=max(0, int(n_traces)),
+    )
 
     return StaticCentralSpinResult(
         omega=om_arr,
-        A_omega=A_sum / n_samples,
+        A_omega=A_omega,
         t=t_arr,
-        mz_mean=mz_sum / n_samples,
-        mz_samples=jnp.stack(traces, axis=0) if traces else jnp.zeros((0, t_arr.size)),
-        mean_omega=mean_e_sum / n_samples,
+        mz_mean=mz_mean,
+        mz_samples=mz_samples,
+        mean_omega=mean_omega,
     )

@@ -10,12 +10,16 @@ from .manifolds import (
     EuclideanManifold,
     GrassmannManifold,
     Manifold,
+    OrthogonalGroupManifold,
+    SymplecticGroupManifold,
     UnitaryGroupManifold,
     project_grassmann,
     project_hfb_uv,
     retract_bloch,
     retract_hfb_uv,
     retract_orthonormal,
+    tree_frob_inner,
+    wirtinger_to_euc,
 )
 from .phase import PhasedState, berry_phase_rhs, plaquette_chern_number
 from .projection import conserve_projector, entropy_velocity, project_flow
@@ -34,9 +38,11 @@ __all__ = [
     "EuclideanManifold",
     "GrassmannManifold",
     "Manifold",
-    "UnitaryGroupManifold",
+    "OrthogonalGroupManifold",
     "PhasedState",
+    "SymplecticGroupManifold",
     "TangentGeometry",
+    "UnitaryGroupManifold",
     "berry_phase_rhs",
     "conserve_projector",
     "entropy_velocity",
@@ -60,5 +66,7 @@ __all__ = [
     "spin_cartan",
     "symmetric_function",
     "tangent",
+    "tree_frob_inner",
     "whitened_decompose",
+    "wirtinger_to_euc",
 ]

@@ -10,8 +10,10 @@ interface Props {
 const { task, theories } = Astro.props;
 const groups = task.scores;
 const columns = Object.keys(task.theories).filter((k) => !(k in task.column_notes));
-const available = groups.filter((g) => !g.exclusion).length;
-const transpose = columns.length > Math.max(4, groups.length) && available === groups.length;
+const scored = groups.filter((g) => !g.exclusion);
+const available = scored.length;
+const transpose = available > 0 && columns.length > Math.max(4, available);
+const unscored = transpose ? groups.filter((g) => g.exclusion) : [];
 const label = (k: string) => theories[k].label;
 const sample = (g: (typeof groups)[number]) =>
   g.methods
@@ -20,7 +22,7 @@ const sample = (g: (typeof groups)[number]) =>
       (g.methods > 1 ? " shared" : " usable")
     : "—";
 const lines = transpose
-  ? columns.map((k) => ({ key: k, cells: groups.map((g) => ({ g, k })) }))
+  ? columns.map((k) => ({ key: k, cells: scored.map((g) => ({ g, k })) }))
   : groups.map((g) => ({ key: g.observable, cells: columns.map((k) => ({ g, k })) }));
 const format = new Intl.NumberFormat("en-US", { useGrouping: false, maximumSignificantDigits: 4 });
 ---
@@ -44,8 +46,8 @@ const format = new Intl.NumberFormat("en-US", { useGrouping: false, maximumSigni
           {transpose ? (
             <>
               <th scope="col">Theory</th>
-              {groups.map((g) => (
-                <th scope="col" data-observable={g.observable}>
+              {scored.map((g) => (
+                <th scope="col" data-observable={g.observable} data-point-index={groups.indexOf(g)}>
                   <span>{g.observable}</span>
                   <small>{sample(g)}</small>
                 </th>
@@ -120,6 +122,19 @@ const format = new Intl.NumberFormat("en-US", { useGrouping: false, maximumSigni
           );
         })}
       </tbody>
+      {unscored.length > 0 && (
+        <tbody>
+          {unscored.map((g) => (
+            <tr data-observable={g.observable} data-point-index={groups.indexOf(g)}>
+              <th scope="row">{g.observable}</th>
+              <td class="fig-excluded" colspan={available}>
+                {g.exclusion}
+                {g.total > 1 && " · " + g.total + " points"}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      )}
     </table>
   </div>
   {unique(Object.values(task.column_notes)).map((reason) => (

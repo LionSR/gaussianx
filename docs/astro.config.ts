@@ -103,6 +103,7 @@ export default defineConfig({
             { label: "Explore benchmarks", link: "/benchmarks/explore/" },
             { label: "Reproduction protocol", link: "/benchmarks/protocol/" },
             { label: "Reproduction queue", link: "/benchmarks/queue/" },
+            { label: "Hubbard reference software", link: "/benchmarks/hubbard_software/" },
             ...topics.filter((t) => t !== experiments),
             { label: "Full comparison table", link: "/benchmarks/table/" },
           ],

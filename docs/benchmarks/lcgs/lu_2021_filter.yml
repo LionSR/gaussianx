@@ -123,8 +123,8 @@ comparison:
       limits: Partial coverage with fresh random states and Monte Carlo pilots; no Fig. 6 point passes the joint mixing test.
 
 audit:
-  date: 2026-12-19
-  by: OpenAI ChatGPT
+  date: 2026-12-20
+  by: Antigravity (independent subagent)
   verdict: passed
-  report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/energy_filter/audit.md
-  digest: sha256:800879d0a3f77236
+  report: https://github.com/LionSR/gaussianx/pull/414#issuecomment-7893654950
+  digest: sha256:a613bb624da192d3

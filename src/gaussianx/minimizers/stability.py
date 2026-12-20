@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any, NamedTuple
 
 import jax
@@ -65,20 +66,30 @@ def lowest_curvature(problem: ManifoldProblem, x: Any, *, steps: int = _LANCZOS_
     return Curvature(lowest, highest, evecs[:, 0] @ V, saddle)
 
 
-def minimize_past_saddles(solver: Any, problem: ManifoldProblem, x0: Any, checks: int) -> SolveResult:
+def minimize_past_saddles(
+    solver: Any,
+    problem: ManifoldProblem,
+    x0: Any,
+    checks: int,
+    *,
+    curvature_chart_fn: Callable[[Any], Callable[[Any], Any]] | None = None,
+) -> SolveResult:
     """Minimize, and after each run leave a saddle point along its lowest curvature.
 
     A run that stalls above the tolerance is tested like a converged one, but not a run that used up
     its steps. At most `checks` endpoints are tested and left. If the last one is still a saddle point,
     `converged` is false. `aux` holds the last `curvature` and the number of `saddles` met.
-    `steps` counts all runs.
+    `steps` counts all runs. When `curvature_chart_fn` is given, the Hessian probe and step off the
+    saddle use that local chart (for instance, amplitude-balanced branch coordinates in a sum of
+    states), while `solver.minimize` keeps `problem.chart_fn`.
     """
+    curv_problem = problem if curvature_chart_fn is None else replace(problem, chart_fn=curvature_chart_fn)
 
     def leave(result, direction):
         _, restore = real_chart(jax.tree.map(jnp.zeros_like, result.value))
-        point = problem.chart_fn(result.value)
+        point = curv_problem.chart_fn(result.value)
         sizes = jnp.asarray([sign * s for s in _TRIAL_STEPS for sign in (1, -1)], direction.dtype)
-        energies = jax.lax.map(lambda s: problem.energy_fn(point(restore(s * direction))), sizes)
+        energies = jax.lax.map(lambda s: curv_problem.energy_fn(point(restore(s * direction))), sizes)
         best = jnp.argmin(jnp.where(jnp.isfinite(energies), energies, jnp.inf))
         return point(restore(sizes[best] * direction))
 
@@ -87,7 +98,7 @@ def minimize_past_saddles(solver: Any, problem: ManifoldProblem, x0: Any, checks
         # The loop holds the only copy of the solver: its first pass starts from `x0`.
         x = jax.lax.cond(saddle, leave, lambda *_: x0, result, direction)
         new = solver.minimize(problem, x)
-        curvature = lowest_curvature(problem, new.value)
+        curvature = lowest_curvature(curv_problem, new.value)
         saddle = curvature.saddle & (new.steps < solver.max_steps)
         new = replace(new, steps=new.steps + result.steps, aux={"curvature": curvature.lowest})
         saddles = saddles + saddle
@@ -95,7 +106,7 @@ def minimize_past_saddles(solver: Any, problem: ManifoldProblem, x0: Any, checks
 
     def empty(x):
         result = solver.minimize(problem, x)
-        curvature = lowest_curvature(problem, x)
+        curvature = lowest_curvature(curv_problem, x)
         return replace(result, aux={"curvature": curvature.lowest}), curvature.direction
 
     blank = jax.tree.map(lambda a: jnp.zeros(a.shape, a.dtype), jax.eval_shape(empty, x0))

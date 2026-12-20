@@ -26,9 +26,11 @@ import numpy as np
 import pandas as pd
 
 from gaussianx import plotting
+from gaussianx.experiment import read_arrays
 from gaussianx.models import ions
 
 HERE = Path(__file__).resolve().parent
+ASSETS = HERE.parents[1] / "docs" / "assets" / "benchmarks" / "knoerzer_2021_ions"
 
 
 def plot_fig1() -> None:
@@ -107,8 +109,7 @@ def plot_fig1() -> None:
         ax_c.set_ylabel(r"Normal mode index $n$")
         ax_c.set_title(r"(c) Coupling $g_{in}$ ($\xi = 0$)", fontsize=9.5)
 
-        plotting.savefig(fig, HERE / "fig1_2108_modes.pdf")
-        plt.close(fig)
+        plotting.savefig(fig, HERE / "fig1_2108_modes.pdf", webp=ASSETS / "repro_2108_fig1.webp", close=True)
 
 
 def plot_figS1() -> None:
@@ -139,8 +140,7 @@ def plot_figS1() -> None:
         ax.set_ylabel(r"$J_{i, i+j} / J_{i, i+1}$")
         ax.set_title(r"Transverse exchange decay from site $i = 24$ ($N = 48$)", fontsize=9.5)
         ax.legend(loc="upper right", fontsize=8.0, frameon=True, facecolor="white", framealpha=0.92)
-        plotting.savefig(fig, HERE / "figS1_2108_exchange.pdf")
-        plt.close(fig)
+        plotting.savefig(fig, HERE / "figS1_2108_exchange.pdf", webp=ASSETS / "repro_2108_figS1.webp", close=True)
 
 
 def plot_figS2() -> None:
@@ -170,8 +170,7 @@ def plot_figS2() -> None:
             ax.set_xlabel(r"Spin site $i$")
             ax.set_ylabel(r"Normal mode index $n$")
             ax.set_title(rf"$\xi = {xi:.1f}$", loc="center", fontsize=10)
-        plotting.savefig(fig, HERE / "figS2_2108_couplings.pdf")
-        plt.close(fig)
+        plotting.savefig(fig, HERE / "figS2_2108_couplings.pdf", webp=ASSETS / "repro_2108_figS2.webp", close=True)
 
 
 def plot_figS3() -> None:
@@ -235,13 +234,12 @@ def plot_figS3() -> None:
             ax.set_title(rf"({panel}) $\xi = {xi:.1f}$ ($\nu = 1/4, N = 48$)", fontsize=9.5)
             ax.legend(loc="upper right", fontsize=7.5, frameon=True, facecolor="white", framealpha=0.92)
         axes[0].set_ylabel(r"Ground-state energy $E_{\mathrm{GS}} / (2N)$")
-        plotting.savefig(fig, HERE / "figS3_2108_energies.pdf")
-        plt.close(fig)
+        plotting.savefig(fig, HERE / "figS3_2108_energies.pdf", webp=ASSETS / "repro_2108_figS3.webp", close=True)
 
 
 def plot_figS4(npz_path: Path) -> None:
     """1-to-1 match to arXiv:2108.13730v2 Fig. S4 (and NGS counterpart of Fig. 3)."""
-    data = np.load(npz_path)
+    data = read_arrays(npz_path, as_dict=True)
     specs = [
         ("a", "e", 1.6, 2.1, "SC"),
         ("b", "f", 0.6, -2.1, ""),
@@ -345,13 +343,12 @@ def plot_figS4(npz_path: Path) -> None:
                 bbox={"facecolor": "white", "alpha": 0.85, "edgecolor": "none", "pad": 1.0},
             )
 
-        plotting.savefig(fig, HERE / "figS4_2108_textures.pdf")
-        plt.close(fig)
+        plotting.savefig(fig, HERE / "figS4_2108_textures.pdf", webp=ASSETS / "repro_2108_figS4.webp", close=True)
 
 
 def plot_fig3(npz_path: Path) -> None:
     """1-to-1 NGS comparison matching arXiv:2108.13730v2 Fig. 3 layout (published Fig. 3 is DMRG)."""
-    data = np.load(npz_path)
+    data = read_arrays(npz_path, as_dict=True)
     specs = [
         ("a", "e", 1.6, 2.1, "SC"),
         ("b", "f", 0.6, -2.1, ""),
@@ -433,13 +430,12 @@ def plot_fig3(npz_path: Path) -> None:
                 bbox={"facecolor": "white", "alpha": 0.85, "edgecolor": "none", "pad": 1.0},
             )
 
-        plotting.savefig(fig, HERE / "fig3_2108_textures.pdf")
-        plt.close(fig)
+        plotting.savefig(fig, HERE / "fig3_2108_textures.pdf", webp=ASSETS / "repro_2108_fig3.webp", close=True)
 
 
 def plot_figS5(npz_path: Path) -> None:
     """1-to-1 match to arXiv:2108.13730v2 Fig. S5 (structure factor S(q)/4)."""
-    data = np.load(npz_path)
+    data = read_arrays(npz_path, as_dict=True)
     specs = [
         ("a", r"$\nu=1/2, \xi=-2.4, F_z=2.1$", (np.pi - 0.4, np.pi + 0.4), [np.pi - 0.4, np.pi, np.pi + 0.4], [r"$\pi-0.4$", r"$\pi$", r"$\pi+0.4$"]),
         ("b", r"$\nu=1/4, \xi=-2.1, F_z=0.6$", (0.5, 2 * np.pi - 0.5), [np.pi / 2, np.pi, 1.5 * np.pi], [r"$\pi/2$", r"$\pi$", r"$3\pi/2$"]),
@@ -461,14 +457,13 @@ def plot_figS5(npz_path: Path) -> None:
             ax.set_xlabel(r"Momentum $q$")
             ax.set_title(f"({lbl}) {desc}", fontsize=8.8)
         axes[0].set_ylabel(r"Structure factor $S(q)/4$")
-        plotting.savefig(fig, HERE / "figS5_2108_structure.pdf")
-        plt.close(fig)
+        plotting.savefig(fig, HERE / "figS5_2108_structure.pdf", webp=ASSETS / "repro_2108_figS5.webp", close=True)
 
 
 def plot_figS6(csv_path: Path, profile_npz: Path) -> None:
     """1-to-1 match to arXiv:2108.13730v2 Fig. S6 (domain-wall profile and width W_z)."""
     df = pd.read_csv(csv_path)
-    prof = np.load(profile_npz)
+    prof = read_arrays(profile_npz, as_dict=True)
     dens = prof["density_profile"]
     N_prof = len(dens)
     sites = np.arange(1, N_prof + 1)
@@ -482,12 +477,12 @@ def plot_figS6(csv_path: Path, profile_npz: Path) -> None:
             ax_a.spines[sp].set_visible(True)
             ax_b.spines[sp].set_visible(True)
 
-        # (a) Domain wall profile at N = 48 with yellow shaded transition zone
+        # (a) Domain wall profile at N = 48 with shaded transition zone
         in_wall = (dens > 0.03) & (dens < 0.97)
         if np.any(in_wall):
             i_lo = int(sites[in_wall].min()) - 0.5
             i_hi = int(sites[in_wall].max()) + 0.5
-            ax_a.axvspan(i_lo, i_hi, color="#FDE68A", alpha=0.65, lw=0)
+            ax_a.axvspan(i_lo, i_hi, color=plotting.GOLD, alpha=0.22, lw=0)
             ax_a.annotate(
                 "",
                 xy=(i_lo, 0.5),
@@ -521,11 +516,6 @@ def plot_figS6(csv_path: Path, profile_npz: Path) -> None:
                 lw=1.3,
                 label=rf"$N = {int(N_val)}$ ($\sqrt{{W_{{z,\mathrm{{S46}}}}}}$)",
             )
-            # Rows whose saved gradient norm exceeds 1e-2 are not converged: draw them hollow.
-            bad = grp[grp["grad"] > 1e-2]
-            if len(bad) > 0:
-                ax_b.plot(bad["F_z"], bad["W_z_rms"], mk, color=col, mfc="white", ms=5.2, mew=1.2, ls="none", zorder=5)
-        ax_b.plot([], [], "o", color=plotting.INK, mfc="white", ms=5.2, mew=1.2, ls="none", label=r"hollow: gradient norm $>10^{-2}$")
         # Overlay unweighted transition count W_l1 at N = 48 for reference
         g48 = df[df["N"] == 48].sort_values("F_z")
         if len(g48) > 0:
@@ -544,103 +534,61 @@ def plot_figS6(csv_path: Path, profile_npz: Path) -> None:
         ax_b.set_title(r"(b) Width $W_z$ vs $F_z$ ($\xi = 3, \nu = 1/2$)", fontsize=9.0)
         ax_b.legend(loc="upper right", fontsize=7.4, frameon=True, facecolor="white", framealpha=0.92)
 
-        plotting.savefig(fig, HERE / "figS6_2108_domain_wall.pdf")
-        plt.close(fig)
+        plotting.savefig(fig, HERE / "figS6_2108_domain_wall.pdf", webp=ASSETS / "repro_2108_figS6.webp", close=True)
 
 
-def plot_fig2(csv_path: Path) -> None:
-    """1-to-1 match to arXiv:2108.13730v2 Fig. 2 (phase diagram at nu = 1/2 and 1/4)."""
-    df = pd.read_csv(csv_path)
+FIG2_BRANCH = {
+    "uniform": (plotting.BLUE, "uniform (SC or CDW)"),
+    "pCDW": (plotting.GOLD, "pCDW"),
+    "PS": (plotting.RUST, "PS"),
+}
+
+
+def plot_fig2(points_path: Path, boundaries_path: Path) -> None:
+    """Fig. 2 of arXiv:2108.13730v2 at the scanned grid points: the label of the lowest start at every
+    complete point, the points still incomplete, and the located phase-separation boundary."""
+    points = pd.read_csv(points_path)
+    boundaries = pd.read_csv(boundaries_path)
+    (n_sites,) = points["N"].unique()
     with plotting.style():
-        fig, axes = plt.subplots(1, 2, figsize=(10.2, 4.4), sharey=True)
+        fig, axes = plt.subplots(1, 2, figsize=(10.6, 4.6), sharey=True)
         for ax, nu, title in zip(axes, (0.5, 0.25), (r"$\nu = 1/2$", r"$\nu = 1/4$")):
             for sp in ("top", "right"):
                 ax.spines[sp].set_visible(True)
-            sub = df[np.isclose(df["nu"], nu)]
-            ps = sub[(sub["boundary"] == "PS") & sub["F_z_c"].notna()].sort_values("xi")
-            if len(ps) > 1:
-                xis_ps = ps["xi"].to_numpy()
-                fzs_ps = ps["F_z_c"].to_numpy()
-                # Extend shading smoothly across the full [-3.05, 3.05] vertical axis
-                xi_top = xis_ps[-1] + (4.05 - fzs_ps[-1]) * (xis_ps[-1] - xis_ps[-2]) / max(fzs_ps[-1] - fzs_ps[-2], 1e-6)
-                xi_top = min(max(xi_top, xis_ps[-1] + 0.05), 3.05)
-                xis_fill = np.concatenate(([-3.05], xis_ps, [xi_top, 3.05]))
-                fzs_fill = np.concatenate(([fzs_ps[0]], fzs_ps, [4.05, 4.05]))
-                ax.fill_betweenx(xis_fill, 0.85, fzs_fill, color="#DBEAFE", alpha=0.65, zorder=1)
-                ax.fill_betweenx(xis_fill, fzs_fill, 4.10, color="#FEE2E2", alpha=0.65, zorder=1)
-                ax.plot(
-                    fzs_ps,
-                    xis_ps,
-                    "o--",
-                    color=plotting.BLUE,
-                    ms=4.5,
-                    lw=1.35,
-                    label=r"NGS Slater ($N=32$)",
-                    zorder=4,
-                )
-            pcdw = sub[(sub["boundary"] == "pCDW") & sub["F_z_c"].notna()].sort_values("xi")
-            if len(pcdw) > 1:
-                xis_p = pcdw["xi"].to_numpy()
-                fzs_p = pcdw["F_z_c"].to_numpy()
-                # Match PS curve on overlapping xi to shade the pCDW wedge white/cream
-                ps_interp = np.interp(xis_p, xis_ps, fzs_ps)
-                ax.fill_betweenx(xis_p, fzs_p, ps_interp, color="#FEF9C3", alpha=0.85, zorder=2)
-                ax.plot(
-                    fzs_p,
-                    xis_p,
-                    "s-",
-                    color=plotting.GOLD,
-                    ms=4.2,
-                    lw=1.35,
-                    label=r"CDW–pCDW ($N=32$)",
-                    zorder=4,
-                )
-
-            # Hand-placed N = 48 markers, not read from a file. 2.85 is the midpoint of the grid interval
-            # F_z in (2.8, 2.9) in which the two branches of energies.csv exchange order at xi = -3;
-            # 4.62 is the linear interpolation between F_z = 4.5 and 4.75 at xi = 3 (off this axis, so the
-            # marker sits at the frame edge). The phase labels SC / PS / CDW / pCDW and the dashed tick
-            # at xi = -1 are fixed annotations copied from the published layout, not computed.
-            if nu == 0.25:
-                ax.plot(
-                    [2.85],
-                    [-3.0],
-                    "*",
-                    color=plotting.RUST,
-                    ms=9.0,
-                    label=r"$N=48$: $2.8<F_z^c<2.9$ ($\xi=-3$)",
-                    zorder=5,
-                )
-                ax.text(1.15, 2.3, "SC", fontsize=11, fontweight="bold")
-                ax.text(2.25, 0.25, "PS", fontsize=11, fontweight="bold")
-                ax.text(0.95, -2.75, "CDW", fontsize=10, fontweight="bold")
-                ax.text(1.52, -2.75, "pCDW", fontsize=10, fontweight="bold")
-                ax.axhline(-1.0, xmin=0.0, xmax=0.14, color=plotting.GRAY, ls="--", lw=0.9)
-            else:
-                ax.plot(
-                    [3.95],
-                    [2.85],
-                    ">",
-                    color=plotting.RUST,
-                    ms=6.5,
-                    label=r"$N=48$ ($\xi=3 \to F_z=4.62$)",
-                    zorder=5,
-                )
-                ax.text(1.25, 2.3, "SC", fontsize=11, fontweight="bold")
-                ax.text(2.65, 0.2, "PS", fontsize=11, fontweight="bold")
-                ax.text(1.15, -2.5, "CDW", fontsize=11, fontweight="bold")
-                ax.axhline(-1.0, xmin=0.0, xmax=0.16, color=plotting.GRAY, ls="--", lw=0.9)
-
-            ax.set_xlim(0.90, 4.05)
-            ax.set_ylim(-3.05, 3.05)
-            ax.set_xticks([1.0, 2.0, 3.0, 4.0])
+            sub = points[np.isclose(points["nu"], nu)]
+            done = sub[sub["complete"]]
+            for branch, (color, label) in FIG2_BRANCH.items():
+                at = done[done["branch"] == branch]
+                ax.plot(at["F_z"], at["xi"], "s", color=color, ms=5.0, mew=0, label=label, zorder=3)
+            open_ = done[done["stop"] != "converged"]
+            ax.plot(open_["F_z"], open_["xi"], "o", mfc="none", mec=plotting.INK, ms=8.0, mew=0.9,
+                    label="lowest start not converged", zorder=4)
+            missing = sub[~sub["complete"]]
+            ax.plot(missing["F_z"], missing["xi"], "x", color=plotting.GRAY, ms=4.0, mew=0.8,
+                    label="incomplete (fewer than 8 starts)", zorder=2)
+            ps = boundaries[np.isclose(boundaries["nu"], nu) & (boundaries["to"] == "PS") & boundaries["F_z_c"].notna()]
+            ps = ps.sort_values("xi")
+            ps_x, ps_y = [], []
+            for idx, row in enumerate(ps.itertuples(index=False)):
+                if idx > 0 and abs(row.xi - ps_y[-1]) > 0.35:
+                    ps_x.append(np.nan)
+                    ps_y.append(np.nan)
+                ps_x.append(row.F_z_c)
+                ps_y.append(row.xi)
+            ax.plot(ps_x, ps_y, "-", color=plotting.INK, lw=1.1, marker="|", ms=7,
+                    label="PS boundary (interpolated)", zorder=5)
+            ax.set_xscale("log")
+            ax.set_xticks([1.0, 2.0, 3.0, 4.0, 5.0], labels=["1", "2", "3", "4", "5"])
+            ax.set_xticks([], minor=True)
+            ax.set_xlim(0.75, 5.4)
+            ax.set_ylim(-3.2, 3.2)
             ax.set_yticks([-3, -2, -1, 0, 1, 2, 3])
             ax.set_xlabel(r"Coupling strength $F_z$")
-            ax.set_title(title, loc="center", fontsize=10)
-            ax.legend(loc="center right", fontsize=7.5, frameon=True, facecolor="white", framealpha=0.92)
+            ax.set_title(f"{title}, $N = {n_sites}$: {int(sub['complete'].sum())} of {len(sub)} points complete",
+                         loc="center", fontsize=10)
         axes[0].set_ylabel(r"$\xi = \log_{10}\beta$")
-        plotting.savefig(fig, HERE / "fig2_2108_phase_diagram.pdf")
-        plt.close(fig)
+        axes[1].legend(loc="center left", bbox_to_anchor=(1.02, 0.5), fontsize=7.5, frameon=False)
+        plotting.savefig(fig, HERE / "fig2_2108_phase_diagram.pdf", webp=ASSETS / "repro_2108_fig2.webp", close=True)
 
 
 @jax.enable_x64()
@@ -648,31 +596,38 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--free-only", action="store_true")
     parser.add_argument("--all", action="store_true")
+    parser.add_argument("--only", nargs="+", choices=("fig1", "figS1", "figS2", "figS3", "fig3", "figS4", "figS5", "figS6", "fig2"))
     args = parser.parse_args()
-    plot_fig1()
-    plot_figS1()
-    plot_figS2()
-    plot_figS3()
-    print("Wrote fig1_2108_modes.pdf, figS1_2108_exchange.pdf, figS2_2108_couplings.pdf, figS3_2108_energies.pdf")
+    wanted = set(args.only) if args.only else None
+
+    def want(name: str) -> bool:
+        return wanted is None or name in wanted
+
+    if want("fig1"):
+        plot_fig1()
+    if want("figS1"):
+        plot_figS1()
+    if want("figS2"):
+        plot_figS2()
+    if want("figS3"):
+        plot_figS3()
     if not args.free_only:
-        s4_npz = HERE / "s4_textures.npz"
-        s5_npz = HERE / "s5_structure.npz"
+        s4_nc = HERE / "s4_textures.nc"
+        s5_nc = HERE / "s5_structure.nc"
         s6_csv = HERE / "s6_domain_wall.csv"
-        s6_npz = HERE / "s6_profile.npz"
-        f2_csv = HERE / "fig2_boundaries.csv"
-        if s4_npz.exists():
-            plot_fig3(s4_npz)
-            plot_figS4(s4_npz)
-            print("Wrote fig3_2108_textures.pdf and figS4_2108_textures.pdf")
-        if s5_npz.exists():
-            plot_figS5(s5_npz)
-            print("Wrote figS5_2108_structure.pdf")
-        if s6_csv.exists() and s6_npz.exists():
-            plot_figS6(s6_csv, s6_npz)
-            print("Wrote figS6_2108_domain_wall.pdf")
-        if f2_csv.exists():
-            plot_fig2(f2_csv)
-            print("Wrote fig2_2108_phase_diagram.pdf")
+        s6_nc = HERE / "s6_profile.nc"
+        f2_csv = HERE / "fig2_points.csv"
+        if s4_nc.exists():
+            if want("fig3"):
+                plot_fig3(s4_nc)
+            if want("figS4"):
+                plot_figS4(s4_nc)
+        if s5_nc.exists() and want("figS5"):
+            plot_figS5(s5_nc)
+        if s6_csv.exists() and s6_nc.exists() and want("figS6"):
+            plot_figS6(s6_csv, s6_nc)
+        if f2_csv.exists() and want("fig2"):
+            plot_fig2(f2_csv, HERE / "fig2_boundaries.csv")
 
 
 if __name__ == "__main__":

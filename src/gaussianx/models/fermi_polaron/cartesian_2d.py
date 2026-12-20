@@ -9,12 +9,15 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
-from ... import minimizers
 from copy import replace
-from ...gaussian import fermions
-from ...geometry.manifolds import GrassmannManifold
-from ...vqs.gaussian import FermionGaussian
-from ._common import _as_orbitals_or_density, _orbital_scaling, residue
+
+from ._common import (
+    _llp_contact_energy,
+    _llp_contact_energy_orbitals,
+    _llp_contact_hartree_fock,
+    _solve_llp_contact,
+    residue,
+)
 
 
 # 3. 2D LLP Fermi Polaron — Cartesian Finite-K_0 Solver (arXiv:2209.10998)
@@ -132,78 +135,31 @@ class FermiPolaron2DCartesian:
             idx, jnp.arange(self.N_F)
         ].set(1.0)
 
+    def _llp_params(self) -> tuple[Array, Array, Array | float, Array | float, Array | float]:
+        return (
+            jnp.stack((self.kx, self.ky), axis=0),
+            jnp.stack(
+                (
+                    jnp.asarray(self.K0x, dtype=self.kx.dtype),
+                    jnp.asarray(self.K0y, dtype=self.kx.dtype),
+                )
+            ),
+            self.m_b,
+            self.inv_M,
+            self.g / (self.L * self.L),
+        )
+
     def energy(self, state_or_Gamma) -> Array:
         r"""Exact Wick energy $\langle H_{\mathrm{LLP}}\rangle$ on `FermionGaussian` or density matrix $\Gamma$."""
-        k2 = self.k2
-        if isinstance(state_or_Gamma, FermionGaussian):
-            G = state_or_Gamma.Gamma_f
-            rho = state_or_Gamma.density_matrix
-            n, D = fermions.density_correlations(G)
-            Px = jnp.dot(self.kx, n)
-            Py = jnp.dot(self.ky, n)
-            E_kin = jnp.sum((k2 / (2.0 * self.m_b)) * n)
-            E_int = (self.g / (self.L * self.L)) * jnp.sum(rho).real
-            E_rec = 0.5 * self.inv_M * (
-                (self.K0x - Px) ** 2
-                + (self.K0y - Py) ** 2
-                + self.kx @ D @ self.kx
-                + self.ky @ D @ self.ky
-            )
-            return E_kin + E_int + E_rec
-
-        Gamma = jnp.asarray(state_or_Gamma)
-        n = jnp.diag(Gamma).real
-        Px = jnp.dot(self.kx, n)
-        Py = jnp.dot(self.ky, n)
-        diag_e = (
-            k2 / (2.0 * self.m_b)
-            + 0.5 * self.inv_M * k2
-            - self.inv_M * (self.K0x * self.kx + self.K0y * self.ky)
-        )
-        E_one = jnp.sum(diag_e * n) + (self.g / (self.L * self.L)) * jnp.sum(Gamma).real
-        kdot = self.kx[:, None] * self.kx[None, :] + self.ky[:, None] * self.ky[None, :]
-        E_ex = -0.5 * self.inv_M * jnp.sum(kdot * Gamma * Gamma.T).real
-        return (
-            E_one
-            + E_ex
-            + 0.5 * self.inv_M * (Px**2 + Py**2 + self.K0x**2 + self.K0y**2)
-        )
+        return _llp_contact_energy(state_or_Gamma, *self._llp_params())
 
     def energy_orbitals(self, X: Array) -> Array:
         r"""$O(N_{\mathrm{modes}} N_F^2)$ energy on orthonormal `(N_modes, N_F)` orbitals $X$."""
-        k2 = self.k2
-        n = jnp.sum((X.conj() * X).real, axis=1)
-        Px = jnp.dot(self.kx, n)
-        Py = jnp.dot(self.ky, n)
-        sumX = jnp.sum(X, axis=0)
-        diag_e = (
-            k2 / (2.0 * self.m_b)
-            + 0.5 * self.inv_M * k2
-            - self.inv_M * (self.K0x * self.kx + self.K0y * self.ky)
-        )
-        Mx = X.conj().T @ (self.kx[:, None] * X)
-        My = X.conj().T @ (self.ky[:, None] * X)
-        return (
-            jnp.sum(diag_e * n)
-            + (self.g / (self.L * self.L)) * jnp.sum((sumX.conj() * sumX).real)
-            - 0.5
-            * self.inv_M
-            * (jnp.sum((Mx.conj() * Mx).real) + jnp.sum((My.conj() * My).real))
-            + 0.5 * self.inv_M * (Px**2 + Py**2 + self.K0x**2 + self.K0y**2)
-        ).real
+        return _llp_contact_energy_orbitals(X, *self._llp_params())
 
     def hartree_fock(self, Gamma: Array) -> Array:
         r"""Mean-field Hamiltonian $h_{kk'} = \partial E / \partial \Gamma_{k'k}$."""
-        n = jnp.diag(Gamma).real
-        Px = jnp.dot(self.kx, n)
-        Py = jnp.dot(self.ky, n)
-        diag = (
-            self.k2 / (2.0 * self.m_b)
-            + 0.5 * self.inv_M * self.k2
-            + self.inv_M * ((Px - self.K0x) * self.kx + (Py - self.K0y) * self.ky)
-        )
-        kdot = self.kx[:, None] * self.kx[None, :] + self.ky[:, None] * self.ky[None, :]
-        return jnp.diag(diag) + (self.g / (self.L * self.L)) - self.inv_M * kdot * Gamma
+        return _llp_contact_hartree_fock(Gamma, *self._llp_params())
 
 
 class Polaron2DCartesianSolution(NamedTuple):
@@ -215,50 +171,6 @@ class Polaron2DCartesianSolution(NamedTuple):
     residue: float
     residual: float
     iters: int
-
-
-def _energy_2d_cart(U: Array, H: FermiPolaron2DCartesian) -> Array:
-    return H.energy_orbitals(U)
-
-
-def _precond_2d_cart(U: Array, H: FermiPolaron2DCartesian):
-    """Canonical orbital scaling for 2D Cartesian polaron."""
-    k2 = H.k2
-    inv_mr = 1.0 / H.m_b + H.inv_M
-    d_eff = 0.5 * inv_mr * k2
-    n = jnp.sum((U.conj() * U).real, axis=-1)
-    Px = jnp.dot(H.kx, n)
-    Py = jnp.dot(H.ky, n)
-    sumU = jnp.sum(U, axis=-2)
-    diag_h = d_eff + H.inv_M * ((Px - H.K0x) * H.kx + (Py - H.K0y) * H.ky)
-    Mx = U.conj().mT @ (H.kx[:, None] * U)
-    My = U.conj().mT @ (H.ky[:, None] * U)
-    g_over_L2 = H.g / (H.L * H.L)
-    S = (
-        U.conj().mT @ (diag_h[:, None] * U)
-        + g_over_L2 * jnp.outer(sumU.conj(), sumU)
-        - H.inv_M * (Mx @ Mx + My @ My)
-    )
-    return _orbital_scaling(d_eff, S, 0.15)
-
-
-@jax.jit
-def _solve_2d_cart_kernel(
-    H: FermiPolaron2DCartesian,
-    starts: Array,
-    tol: float,
-    max_iter: int,
-) -> minimizers.SolveResult:
-    """Lowest preconditioned Grassmann L-BFGS endpoint over stacked orbitals `starts`."""
-    problem = minimizers.ManifoldProblem.from_manifold(
-        GrassmannManifold(), _energy_2d_cart, H
-    )
-    solver = minimizers.LBFGS(
-        gtol=2.0 * tol,
-        max_steps=max_iter,
-        preconditioner=lambda U: _precond_2d_cart(U, H),
-    )
-    return minimizers.minimize_multistart(problem, starts, solver)
 
 
 def solve_2d_cartesian(
@@ -298,7 +210,9 @@ def solve_2d_cartesian(
         X_mol[out_idx, hole_pos] = psi_b
         seeds.append(jnp.asarray(X_mol, dtype=jnp.float64))
 
-    sol = _solve_2d_cart_kernel(H, jnp.stack(seeds), float(tol), int(max_iter))
+    sol = _solve_llp_contact(
+        H, jnp.stack(seeds), float(tol), int(max_iter), 0.15, multistart=True, shifted_diag=False
+    )
     Xs = sol.value
     n = jnp.sum(Xs * Xs, axis=1)
     Px = float(jnp.dot(H.kx, n))

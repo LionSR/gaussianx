@@ -7,7 +7,8 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from ..geometry.manifolds import _wirtinger_to_euc
+from .._state import gaussian_noise_like
+from ..geometry.manifolds import retract_bloch, wirtinger_to_euc
 from ..geometry.tangent import qr_orthonormalize as _retract_unitary
 from ..group import su2, sun
 from ._base import _EnergyState, _ProjectedFlow, _PureState
@@ -167,12 +168,6 @@ def _contract_local_product_mixed(
     return jnp.sum(coeff_c * jax.vmap(eval_twisted)(sites, ops_c, exp_th))
 
 
-def _normalize_quats(q: Array) -> Array:
-    nrm = jnp.linalg.norm(q, axis=-1, keepdims=True)
-    safe = jnp.where(nrm > 0, nrm, 1.0)
-    return q / safe
-
-
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class SpinCoherent(_PureState, _ProjectedFlow):
@@ -237,10 +232,10 @@ class SpinCoherent(_PureState, _ProjectedFlow):
         return jnp.zeros((), dtype=self.q.dtype)
 
     def retract(self) -> "SpinCoherent":
-        return SpinCoherent(_normalize_quats(self.q), spin=self.spin)
+        return SpinCoherent(retract_bloch(self.q), spin=self.spin)
 
     def retract_step(self, tangent: "SpinCoherent", h) -> "SpinCoherent":
-        return SpinCoherent(_normalize_quats(self.q + h * tangent.q), spin=self.spin)
+        return SpinCoherent(retract_bloch(self.q + h * tangent.q), spin=self.spin)
 
     def _project(self, grad: "SpinCoherent", *, real_time: bool) -> "SpinCoherent":
         r"""Exact Kähler projection on $S^2$ in unit-quaternion coordinates (mobility $1/S$).
@@ -262,7 +257,7 @@ class SpinCoherent(_PureState, _ProjectedFlow):
         """
         # Right-invariant SU(2) tangent generators R_a = d/d_eps [u(q) exp(-i eps sigma_a / 2)].
         u = su2.quat_to_su2(self.q)
-        sx, sy, _ = su2._paulis(u.dtype)
+        sx, sy, _ = su2.paulis(u.dtype)
         Rx = su2.su2_to_quat(u @ (-0.5j * sx))  # (N, 4)
         Ry = su2.su2_to_quat(u @ (-0.5j * sy))  # (N, 4)
         gx = jnp.sum(grad.q * Rx, axis=-1, keepdims=True)
@@ -280,7 +275,7 @@ class SpinCoherent(_PureState, _ProjectedFlow):
 
     def perturb(self, key, scale: float = 0.25) -> "SpinCoherent":
         noise = jax.random.normal(key, self.q.shape, dtype=self.q.dtype) * scale
-        return SpinCoherent(_normalize_quats(self.q + noise), spin=self.spin)
+        return SpinCoherent(retract_bloch(self.q + noise), spin=self.spin)
 
     def contract_terms(self, word):
         d = int(round(2 * self.spin + 1))
@@ -320,18 +315,18 @@ class ThermalSpinCoherent(_ProjectedFlow):
         return jnp.all(jnp.isfinite(self.lam))
 
     def retract(self) -> "ThermalSpinCoherent":
-        return ThermalSpinCoherent(_normalize_quats(self.q), self.lam, spin=self.spin)
+        return ThermalSpinCoherent(retract_bloch(self.q), self.lam, spin=self.spin)
 
     def retract_step(self, tangent: "ThermalSpinCoherent", h) -> "ThermalSpinCoherent":
         return ThermalSpinCoherent(
-            _normalize_quats(self.q + h * tangent.q),
+            retract_bloch(self.q + h * tangent.q),
             self.lam + h * tangent.lam,
             spin=self.spin,
         )
 
     def _project(self, grad: "ThermalSpinCoherent", *, real_time: bool) -> "ThermalSpinCoherent":
         u = su2.quat_to_su2(self.q)
-        sx, sy, _ = su2._paulis(u.dtype)
+        sx, sy, _ = su2.paulis(u.dtype)
         Rx = su2.su2_to_quat(u @ (-0.5j * sx))
         Ry = su2.su2_to_quat(u @ (-0.5j * sy))
         gx = jnp.sum(grad.q * Rx, axis=-1, keepdims=True)
@@ -358,7 +353,7 @@ class ThermalSpinCoherent(_ProjectedFlow):
         dq = jax.random.normal(kq, self.q.shape, dtype=self.q.dtype) * scale
         dlam = jax.random.normal(kl, self.lam.shape, dtype=self.lam.dtype) * scale
         return ThermalSpinCoherent(
-            _normalize_quats(self.q + dq), self.lam + dlam, spin=self.spin
+            retract_bloch(self.q + dq), self.lam + dlam, spin=self.spin
         )
 
     def contract_terms(self, word):
@@ -405,7 +400,7 @@ class SUnCoherent(_EnergyState):
         return SUnCoherent(_retract_unitary(self.u + h * tangent.u).astype(self.u.dtype), lam_new)
 
     def riemannian_grad(self, euc_grad: "SUnCoherent") -> "SUnCoherent":
-        g_u = _wirtinger_to_euc(self.u, euc_grad.u)
+        g_u = wirtinger_to_euc(self.u, euc_grad.u)
         g_u_tan = 0.5 * (g_u - self.u @ g_u.conj().mT @ self.u)
         if self.lam is None:
             g_lam = None
@@ -416,19 +411,11 @@ class SUnCoherent(_EnergyState):
 
     def perturb(self, key, scale: float = 0.25) -> "SUnCoherent":
         ku, kl = jax.random.split(key)
-        if jnp.iscomplexobj(self.u):
-            kr, ki = jax.random.split(ku)
-            rdtype = self.u.real.dtype
-            du = (
-                jax.random.normal(kr, self.u.shape, dtype=rdtype)
-                + 1j * jax.random.normal(ki, self.u.shape, dtype=rdtype)
-            ) * (scale / jnp.sqrt(2.0))
-        else:
-            du = jax.random.normal(ku, self.u.shape, dtype=self.u.dtype) * scale
+        du = gaussian_noise_like(self.u, ku, scale)
         lam_new = (
             None
             if self.lam is None
-            else self.lam + jax.random.normal(kl, self.lam.shape, dtype=self.lam.dtype) * scale
+            else self.lam + gaussian_noise_like(self.lam, kl, scale)
         )
         return SUnCoherent(_retract_unitary((self.u + du).astype(self.u.dtype)), lam_new)
 
@@ -476,9 +463,7 @@ class ClusterState(_PureState, _ProjectedFlow):
         return jnp.zeros((), dtype=self.psi.real.dtype)
 
     def retract(self) -> "ClusterState":
-        nrm = jnp.linalg.norm(self.psi, axis=-1, keepdims=True)
-        safe = jnp.where(nrm > 0, nrm, 1.0)
-        return ClusterState(self.psi / safe, self.charges)
+        return ClusterState(retract_bloch(self.psi), self.charges)
 
     def retract_step(self, tangent: "ClusterState", h) -> "ClusterState":
         updated = ClusterState(self.psi + h * tangent.psi, self.charges)
@@ -499,15 +484,7 @@ class ClusterState(_PureState, _ProjectedFlow):
         return ClusterState(-desc.psi, jnp.zeros_like(self.charges))
 
     def perturb(self, key, scale: float = 0.25) -> "ClusterState":
-        if jnp.iscomplexobj(self.psi):
-            kr, ki = jax.random.split(key)
-            rdtype = self.psi.real.dtype
-            dpsi = (
-                jax.random.normal(kr, self.psi.shape, dtype=rdtype)
-                + 1j * jax.random.normal(ki, self.psi.shape, dtype=rdtype)
-            ) * (scale / jnp.sqrt(2.0))
-        else:
-            dpsi = jax.random.normal(key, self.psi.shape, dtype=self.psi.dtype) * scale
+        dpsi = gaussian_noise_like(self.psi, key, scale)
         return ClusterState((self.psi + dpsi).astype(self.psi.dtype), self.charges).retract()
 
     def contract_terms(self, word):

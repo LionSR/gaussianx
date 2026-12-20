@@ -23,7 +23,6 @@ from gaussianx.operator import (
 )
 from gaussianx.vqs import BosonGaussian, BosonKet, Coherent, GaussianSum, branch_overlap
 from gaussianx.vqs.gaussian_sum import gaussian_sum_tdvp_rhs
-from gaussianx.vqs.gaussian_sum.siegel import _pure_boson_cov_from_xk
 from gaussianx.vqs.gaussian_sum.superposition import _boson_gaussian_sum_qgt_and_chart
 
 
@@ -104,7 +103,7 @@ def test_bosonic_gaussian_sum_qgt_and_kahler():
             X = np.eye(2) + 0.3 * (A @ A.T)
             B = rng.normal(scale=0.3, size=(2, 2))
             K = 0.5 * (B + B.T)
-            G = _pure_boson_cov_from_xk(jnp.asarray(X), jnp.asarray(K))
+            G = ng.bosons.pure_covariance_from_xk(jnp.asarray(X), jnp.asarray(K))
             sq_kets.append(BosonKet(BosonGaussian(jnp.asarray(d), G), jnp.asarray(float(rng.normal()))))
         c0 = jnp.asarray(rng.normal(size=3) + 1j * rng.normal(size=3))
         st_sq = _normalize(GaussianSum.from_branches(c0, sq_kets))

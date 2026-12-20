@@ -23,12 +23,11 @@
     const pane = anchor.closest(".fig-pane");
     const title = pane?.dataset.label ?? pane?.querySelector(".fig-pane-label")?.textContent;
     const caption = [title, img.alt].filter(Boolean).join(" — ");
-    openFigure(anchor, enlarged, diagram, diagram ? "" : caption);
+    openFigure(anchor, enlarged, diagram ? "" : caption);
   }
 
-  function openFigure(trigger, enlarged, diagram, caption = "") {
+  function openFigure(trigger, enlarged, caption = "") {
     const box = ensureLightbox();
-    box.classList.toggle("diagram", diagram);
     const footer = document.createElement("div");
     footer.className = "fig-lightbox-label";
     footer.textContent = caption;
@@ -70,12 +69,6 @@
       const method = pane.querySelector(".fig-pane-label a");
       select.add(new Option(label, choice));
       options.set(choice, { label, canvas, reading, method });
-      // The return link selects this method on its own figure only.
-      document.getElementById(method.hash.slice(1)).addEventListener("click", () => {
-        if (select.value === choice) return;
-        select.value = choice;
-        select.dispatchEvent(new Event("change"));
-      });
       if (pane !== slot) {
         slot.append(canvas, reading);
         pane.remove();

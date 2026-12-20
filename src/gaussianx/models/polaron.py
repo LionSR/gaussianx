@@ -19,7 +19,6 @@ from ..gaussian import bosons
 from ..operator.coupled import (
     _polaron_energy as _energy,
     _polaron_energy_sym as energy,
-    _polaron_logdet as _logdet,
 )
 from ..vqs import BosonGaussian
 
@@ -72,14 +71,12 @@ def stationary_state(params: Array, ssh=False) -> tuple[Array, Array]:
     i, j = jnp.tril_indices(n)
     z = params[n:]
     L = jnp.zeros((n, n)).at[i, j].set(jnp.where(i == j, jnp.exp(z), z))
-    eye = jnp.eye(n)
-    inv = jax.scipy.linalg.solve_triangular(L, eye, lower=True)
-    C, P = L @ L.T, inv.T @ inv
-    zero = jnp.zeros_like(C)
+    G_ssh = bosons.pure_covariance_from_cholesky(L)
+    G_hol = jnp.roll(G_ssh, (n, n), axis=(-2, -1))
     d = params[:n]
     return (
         jnp.concatenate([jnp.where(ssh, 0, d), jnp.where(ssh, d, 0)]),
-        jnp.block([[jnp.where(ssh, P, C), zero], [zero, jnp.where(ssh, C, P)]]),
+        jnp.where(ssh, G_ssh, G_hol),
     )
 
 

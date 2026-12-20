@@ -15,8 +15,8 @@ We use 48 sites, open ends, $β=10^ξ$, $ω_z=1$ and $2m=1$. The last choice rep
 | ξ | maximum Ω, S13 | maximum absolute g, S7 | largest eigenvalue of I + βL |
 |---:|---:|---:|---:|
 | −3 | 1.00419 | 0.22018 | 1.0042 |
-| 0 | 3.06629 | 0.20619 | 5.2006 |
-| 3 | 91.66872 | 0.14434 | 4201.6 |
+| 0 | 3.06629 | 0.20619 | 5.2011 |
+| 3 | 91.66872 | 0.14434 | 4202.1 |
 
 - **Fig. 1(b)**: the published log axis appears to end near 4000 for the soft branch and around 5 for the middle branch. The diagnostic middle panel uses the eigenvalues in the last column, **not frequencies**. This suggests a different plotting convention; neither S13 frequencies nor using natural logs (maximum Ω about 13 at β = exp(3)) explains the soft endpoint. Decimal logs are a working calibration, not proof of the original implementation.
 - **Fig. 1(c), S2**: bottom panels use $g_{in}=M_{in}/\sqrt{2mΩ_n}$, with the first site positive for each eigenvector. The arbitrary mode signs can reverse entire columns. The soft matrix is dominated by the uniform mode, $1/\sqrt{48}$. We test $2m g\operatorname{diag}(Ω)g^T=I$ and the uniform-force shift S9–11 including its scalar and field.
@@ -79,7 +79,7 @@ One 48-site point with ten starts took one to seven hours on eight cores, so the
 
 | Check | Stored (SciPy) | Compiled L-BFGS |
 |---|---|---|
-| Lowest of 15 Slater starts, all 18 rows of [exact.csv](exact.csv) | | energies within $2.5\times10^{-13}$; same number of distinct minima in every row |
+| Lowest of 15 Slater starts, all 18 rows of [exact.csv](exact.csv) | | energies within $2.5\times10^{-13}$. The number of distinct minima and the highest start depend on the machine (which start lands in which local minimum); a later cluster run of the same code differs in both |
 | Largest gradient of the lowest state, same rows | $5\times10^{-9}$ to $1.7\times10^{-6}$ | $1.4\times10^{-9}$ to $2.7\times10^{-8}$ |
 | Starts of those rows reaching $10^{-8}$ | | 267 of 270; the other three stop on rounding at $2.7$ to $7.3\times10^{-8}$ |
 | [limits.csv](limits.csv), three rows | | within $1.3\times10^{-14}$ |
@@ -88,7 +88,7 @@ One 48-site point with ten starts took one to seven hours on eight cores, so the
 | 48 sites, $\xi=-2.1$, $F_z=0.6$, `cdw` start at half shift: $E/2N$ | $-0.235367106826$ at $9.0\times10^{-8}$, 184 iterations | $-0.235367106826$ ($1.1\times10^{-14}$ lower) at $9.5\times10^{-8}$, 199 iterations |
 | Truncated exact energy, 4 sites at 24 levels, 6 sites at 10 levels (one row) | ARPACK, tolerance $10^{-10}$ | `fock.ground_state` within $9\times10^{-14}$ of the stored values |
 
-The SciPy column of the 24- and 48-site rows is that driver re-run on the same machine; it agrees with [starts.csv](starts.csv) to the stored digits, apart from the iteration count of the 24-site row (409 there). The three 24-site starts end within $10^{-12}$ of one another in $E/2N$ with either driver.
+The SciPy column of the 24- and 48-site rows is that driver re-run on the same machine; it agrees with [starts.csv](starts.csv) to the stored digits, apart from the iteration count of the 24-site row (420 there). The three 24-site starts end within $10^{-12}$ of one another in $E/2N$ with either driver.
 
 - **Stopping.** The compiled loop ends at the requested gradient, at the iteration limit, or when a line search fails in rounding, and `converged` is true only in the first case (for the paired search, also only if the number mismatch is below $10^{-6}$). SciPy's flag was also true when the energy stopped changing, which is why stored rows have `converged = True` at gradients of $10^{-5}$. Optax accepts a step on the Hager–Zhang slope test where the energies no longer differ, so it reaches gradients one to two orders below the SciPy end points; it needs up to 53 trial steps per search, since the default of 20 fails in the stiff chain where steps near $10^{-6}$ are required.
 - **Different minima.** In the glassy row $(N,\xi,F_z)=(4,-2,1.6)$ both drivers find five distinct energies and the same lowest one, but the highest start ends at $-18.5451$ instead of $-18.4492$. Individual starts are not reproducible between drivers there; the lowest state is.
@@ -215,7 +215,7 @@ The reference numbers are the DMRG values printed in the main text for the four 
 
 - The phonon numbers helped [set the mass convention](#calibration-from-the-source) and panel (b) set the vacuum offset. Three of the four pairs lie close to the printed values. In panel (d), for example, $n_c=2.0717$ versus $2.06$ in the paper.
 - **Panel (c), $F_z=1.2$, $\xi=-2.1$.** The selected Slater state has $E/(2N)=-0.5489$, $n_c=1.119$ and $n_s=0.529$. The [paired search](starts.csv#L104) from this state ended at $E/(2N)=-0.5502$ with $\operatorname{Var}N=2.40\times10^{-14}$, $n_c=1.163$ and $n_s=0.505$. It records 2,854 iterations, a gradient of $2.55\times10^{-7}$ and `converged=False`. The archive gives no termination reason. Both solutions are more localized than the published DMRG state.
-- **Fig. S5.** We calibrated the vertical scale with (b). In [the saved structure factors](s5_structure.npz), the two maxima in the displayed interval of (b) occur at $25\pi/48$ and $71\pi/48$ with height $0.298$. At $\pi/2$ and $3\pi/2$ the height is $0.274$. The largest peaks in (c) reach $0.698$ at $31\pi/48$ and $65\pi/48$. In (a) the staggered wave gives one main peak of height $11.68$ at $q=\pi$, whereas the paper shows three below $3$.
+- **Fig. S5.** We calibrated the vertical scale with (b). In [the saved structure factors](s5_structure.nc), the two maxima in the displayed interval of (b) occur at $25\pi/48$ and $71\pi/48$ with height $0.298$. At $\pi/2$ and $3\pi/2$ the height is $0.274$. The largest peaks in (c) reach $0.698$ at $31\pi/48$ and $65\pi/48$. In (a) the staggered wave gives one main peak of height $11.68$ at $q=\pi$, whereas the paper shows three below $3$.
 - **S4(a–d)** $\Pi_{ji}$ and **S4(e–h)** densities are drawn in [ground.pdf](ground.pdf) for visual comparison; no published values were digitized from them. Pairing correlations (S38–S40) are available as `ions.pair_correlations` and `ions.pair_order` and saved in each `.npz`, but were not compared with a published panel.
 
 ### Size sequence
@@ -242,12 +242,12 @@ At 48 sites the two branches cross between $F_z=4.5$ and $4.75$, giving a linear
 
 ### Standalone 1-to-1 figures, Fig. 2 boundaries, and Fig. S6 domain-wall scaling
 
-[compute_2108_figures.py](compute_2108_figures.py) · [compute_figS6_and_fig2.py](compute_figS6_and_fig2.py) · [plot_2108_figures.py](plot_2108_figures.py) · [s6_domain_wall.csv](s6_domain_wall.csv) · [fig2_boundaries.csv](fig2_boundaries.csv)
+[compute_2108_figures.py](compute_2108_figures.py) · [compute_figS6_and_fig2.py](compute_figS6_and_fig2.py) · [plot_2108_figures.py](plot_2108_figures.py) · [s6_domain_wall.csv](s6_domain_wall.csv) · [fig2_starts.csv](fig2_starts.csv) · [fig2_points.csv](fig2_points.csv) · [fig2_boundaries.csv](fig2_boundaries.csv)
 
 - **Bug fix in `solve.vacuum_root(H)`:** `vacuum_root` previously returned `(M * sqrt(sqrt(omega))) @ M.T`, which produced $\Gamma_{pp} = M \sqrt{\Omega} M^T$ instead of $M \Omega M^T$ (adding $+29.75$ per site initial error at $\xi = 3$). Fixing it to `(M * sqrt(omega)) @ M.T` cuts initial error by $>150\times$ in the soft limit.
 - **Standalone 1-to-1 PDFs:** `fig1_2108_modes.pdf`, `fig2_2108_phase_diagram.pdf`, `fig3_2108_textures.pdf`, `figS1_2108_exchange.pdf`, `figS2_2108_couplings.pdf`, `figS3_2108_energies.pdf`, `figS4_2108_textures.pdf`, `figS5_2108_structure.pdf`, and `figS6_2108_domain_wall.pdf` match the published layouts of all nine figures of arXiv:2108.13730v2.
-- **Fig. S6 domain-wall widths.** At $N=48$, $F_z=5$, the [arrow in (a)](plot_2108_figures.py#L485-L497) spans the 18-site interval from the first to the last site with $0.03<n_i<0.97$. This schematic threshold interval differs from the width in (b), $\sqrt{W_{z,\mathrm{S46}}}=9.51$ sites for the same [profile](s6_profile.npz). Taking the square root is an inferred convention. At $F_z=8$ the [saved widths](s6_domain_wall.csv) are $2.99,1.58,1.10,0.72$ for $N=32,48,64,96$. The gradients exceed the current $10^{-4}$ tolerance in 18 of 33 rows. The archive omits termination flags.
-- **Fig. 2 phase boundaries:** `fig2_boundaries.csv` maps the re-entrant SC/CDW–PS boundaries for $\nu = 1/2$ and $\nu = 1/4$ plus the stiff-limit CDW–pCDW wedge at $N = 32$ ($\xi \in [-3.0, +2.5]$). At $N=48$ the figure shows an estimated midpoint at $\xi=-3$ and an interpolated crossing at $\xi=3$. The [current grid](compute_figS6_and_fig2.py#L225) ends at $\xi=2.2$. The archive does not give the command that produced the two [additional rows at $\xi=2.5$](fig2_boundaries.csv#L26-L27).
+- **Fig. S6 domain-wall widths.** At $N=48$, $F_z=5$, the [arrow in (a)](plot_2108_figures.py#L481-L492) spans the 18-site interval from the first to the last site with $0.03<n_i<0.97$. This schematic threshold interval differs from the width in (b), $\sqrt{W_{z,\mathrm{S46}}}=9.51$ sites for the same [profile](s6_profile.nc) (`converged_profile=True`). Taking the square root is an inferred convention. Across all 34 points of `S6_POINTS` ($N=32,48,64,96$: $5,13,9,7$ points), [s6_domain_wall.csv](s6_domain_wall.csv) gives $\sqrt{W_{z,\mathrm{S46}}}=2.99,1.58,1.10,0.72$ at $F_z=8$ and $9.51,5.53,3.30$ at $F_z=5$ ($N=48,64,96$). All 34 points report SciPy `L-BFGS-B` `converged=True` in 28–128 iterations under `ftol=1e-11`, `gtol=1e-5`, but 33 of 34 stopped on `ftol` above `gtol=1e-5` and 19 of 34 exceed $10^{-4}$ (max $8.81\times10^{-4}$ at $N=96, F_z=10$).
+- **Fig. 2 phase diagram at 48 ions.** [fig2_starts.csv](fig2_starts.csv) holds $4{,}248$ Slater starts (`gtol=1e-6`, cap $10{,}000$, extended to $17{,}000$ for $22$ `ps` starts via the prototype at `423cd181`): $3{,}755$ `converged`, $476$ `max_steps`, $17$ `line_search`. [fig2_points.csv](fig2_points.csv) tabulates all $672$ grid points ($21$ $\xi\in[-3,3]$, $16$ log-spaced $F_z\in[0.8,5.0]$, $\nu\in\{1/2,1/4\}$): $415/672$ complete ($224/336$ at $\nu=1/2$, $191/336$ at $\nu=1/4$), of which $397$ have a converged lowest start and $18$ do not ($17$ `max_steps` `ps:0.5` starts already PS at their lowest converged start, plus $\nu=1/2, \xi=3.0, F_z=5.000$ where both `ps` starts exhaust the line search at $4{,}635$ and $4{,}840$ steps, with total energy $E$ $6.397$ below the six converged uniform starts ($0.06664$ in $E/(2N)$)). [fig2_boundaries.csv](fig2_boundaries.csv) records $29$ adjacent complete label changes ($28/29$ converged at both endpoints): $16$ `uniform`–`PS` lines at $\nu=1/2$ ($7$ converged linear crossings) and $11$ `uniform`–`pCDW` plus $2$ `pCDW`–`PS` lines at $\nu=1/4$.
 
 ### Still out of scope
 

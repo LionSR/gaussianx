@@ -834,7 +834,7 @@ def rgasampling_tv_exact_or_mcmc(
     N = spec.n_sites
     n_occ = spec.n_occ
     adj = spec.adjacency
-    h_kin = -float(spec.J) * adj
+    h_kin = float(spec.J) * adj
     V_int = float(spec.V) * adj
     eta = jnp.asarray(spec.lattice.sublattice_signs(), dtype=jnp.float64)
 
