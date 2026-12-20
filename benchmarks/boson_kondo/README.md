@@ -20,7 +20,7 @@ From the repository root (CPU, float64):
 # with a scaled App. C penalty (--lam-scale) or a perturbed initial state (--perturb 1e-12) to check sensitivity.
 PYTHONPATH=src python benchmarks/boson_kondo/reproduce_figures.py points --n-modes 160 --n-grid 4800 --shards 32 --shard 0
 
-# Gallery cache (boson_kondo_extra.npz), convergence.csv/.npz and metrics.json from the saved trajectories
+# Gallery cache (boson_kondo_extra.nc), convergence.csv/.nc and metrics.json from the saved trajectories
 PYTHONPATH=src python benchmarks/boson_kondo/reproduce_figures.py merge
 
 # Figures from the saved data only

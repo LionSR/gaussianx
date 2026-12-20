@@ -9,7 +9,7 @@ Run locally (M1 Ultra CPU, ~3-5 min total once the minimum-variance runs exist, 
     OMP_NUM_THREADS=4 PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_2611_19313.py
 
 The 210 minimum-variance runs of Figs. 1-2 (about 7 core-hours; stored under runs/minvar) go first, as task I of a
-job array of N, then `--minvar-collect` rebuilds their npz and replots; `--force` rebuilds it from the stored runs
+job array of N, then `--minvar-collect` rebuilds their NetCDF file and replots; `--force` rebuilds it from the stored runs
 without rerunning them:
     PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_2611_19313.py --minvar-shard I N
     PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_2611_19313.py --minvar-collect
@@ -65,7 +65,7 @@ from gaussianx.models.tv_beyond_mf import (
     tv_subsystem_entropy,
     tv_variance_pure,
 )
-from gaussianx.experiment import Config, runs, sweep
+from gaussianx.experiment import Config, read_arrays, runs, sweep, write_arrays
 from gaussianx.plotting import savefig, style
 from gaussianx.vqs import SlaterKet
 
@@ -73,6 +73,47 @@ HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_2611"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 ASSETS_DIR = HERE.parents[1] / "docs" / "assets" / "benchmarks" / "cruz_2026_beyond_mf"
+
+# Dimension names of the cached arrays. "state_L{L}" runs over the trial states of one lattice,
+# "start" over the random starts of a state and "start_field" over (variance, steps, converged);
+# "q_fig{n}" runs over the initial states of a figure, labelled by their order parameter q.
+# Arrays left out are scalars.
+ED_DIMS = {name: ("eigenstate",) for name in ("evals", "m2", "sub_entropy")}
+MINVAR_DIMS = {
+    **{name: ("state_L4",) for name in ("E4_init", "V4_init", "M2_4", "SA_4")},
+    **{f"{name}{L}_opt": (f"state_L{L}",) for name in "EV" for L in (4, 6, 8, 10)},
+    **{f"converged{L}": (f"state_L{L}",) for L in (4, 6, 8, 10)},
+    **{f"starts{L}": (f"state_L{L}", "start", "start_field") for L in (4, 6, 8, 10)},
+    "g_fock_probs": ("fock",),
+    "ed_fock_probs": ("fock",),
+}
+KRYLOV_DIMS = {
+    **{name: (name,) for name in ("e_grid", "t_max_ldos", "t_max_inset", "t_f4_list", "t_max_fig9", "t_fig8")},
+    "fig3_ldos": ("q_fig3", "t_max_ldos", "e_grid"),
+    "fig3_var_in": ("q_fig3", "t_max_inset"),
+    "fig3_E0": ("q_fig3",),
+    **{f"f4_{name}": ("t_f4_list", "state_fig4") for name in ("E", "Var", "M2", "SA")},
+    "fig9_var": ("q_fig9", "t_max_fig9"),
+    "fig9_dim": ("q_fig9", "t_max_fig9"),
+    **{f"var8_L{L}": ("q_fig8", "t_fig8") for L in (4, 6, 8)},
+    **{f"t10_L{L}": (f"t10_L{L}",) for L in (6, 8)},
+    **{f"{name}10_L{L}": ("q_fig10", f"t10_L{L}") for name in ("var", "dim") for L in (6, 8)},
+    **{f"f4_{name}_L{L}": ("q_fig4a",) for name in ("edens", "vdens") for L in (6, 8)},
+}
+
+
+def _canonical_dims(names) -> dict[str, tuple[str, ...]]:
+    """Dimension names of the thermal arrays: each curve lies on the temperature grid of its method, window and V."""
+    dims = {"L_mc_list": ("L_mc",), "t_rga_list": ("t_rga",)}
+    for name in names:
+        if name.startswith("T_"):
+            dims[name] = (name,)
+        elif name.startswith("fig7_"):
+            dims[name] = ("T_fig7",)
+        elif name.startswith(("mf_", "mc_")):
+            method, _, window, tag, _ = name.split("_")
+            dims[name] = (f"T_{method}_{window}_{tag}",)
+    return dims
 
 
 def _minimize_variance_starts(P0: np.ndarray, spec: TVLatticeSpec, seed: int, max_steps: int = 2000):
@@ -362,20 +403,15 @@ def igasampling_equilibration() -> dict:
 
 def compute_ed_and_minvar(force: bool = False):
     """Compute exact 4x4 ED and minimum-variance data for Figs. 1 & 2."""
-    ed_path = DATA_DIR / "ed_4x4_V1.npz"
+    ed_path = DATA_DIR / "ed_4x4_V1.nc"
     spec4 = TVLatticeSpec(4, 4, J=1.0, V=1.0)
     ed = exact_spectrum(spec4)
     if force or not ed_path.exists():
-        np.savez(
-            ed_path,
-            evals=ed.evals,
-            m2=ed.m2,
-            sub_entropy=ed.sub_entropy,
-        )
+        write_arrays(ed_path, dict(evals=ed.evals, m2=ed.m2, sub_entropy=ed.sub_entropy), ED_DIMS)
 
-    mv_path = DATA_DIR / "minvar_figs1_2.npz"
+    mv_path = DATA_DIR / "minvar_figs1_2.nc"
     if not force and mv_path.exists():
-        return ed, dict(np.load(mv_path, allow_pickle=True))
+        return ed, read_arrays(mv_path, as_dict=True)
 
     print("[2611] Figs. 1-2: minimum variance at fixed energy (L=4,6,8,10)...")
     t0 = time.perf_counter()
@@ -430,7 +466,7 @@ def compute_ed_and_minvar(force: bool = False):
             f"EG0_{L}": points[L][0][0]["EG0"],
         }
 
-    np.savez(mv_path, **out)
+    write_arrays(mv_path, out, MINVAR_DIMS)
     print(f"[2611] Figs. 1-2 finished in {time.perf_counter() - t0:.1f}s")
     return ed, out
 
@@ -441,9 +477,9 @@ KRYLOV_CAPS = {False: (64, 40, 32), True: (160, 80, 64)}
 
 def compute_krylov_figs(ed: Spectrum, force: bool = False, cluster: bool = False):
     """Compute Krylov Gaussian subspace data for Figs. 3, 4, 8, 9, 10."""
-    k_path = DATA_DIR / "krylov_figs3_4_8_9_10.npz"
+    k_path = DATA_DIR / "krylov_figs3_4_8_9_10.nc"
     if not force and k_path.exists():
-        return dict(np.load(k_path, allow_pickle=True))
+        return read_arrays(k_path, as_dict=True)
 
     print("[2611] Computing Figs. 3, 4, 8, 9, 10: real-time TDVP Krylov subspaces...")
     t0 = time.perf_counter()
@@ -652,7 +688,7 @@ def compute_krylov_figs(ed: Spectrum, force: bool = False, cluster: bool = False
             out[f"f4_vdens_L{L}"] = np.asarray(f4_v_l)
         print(f"  [2611] Figs. 8/10/4(a) L={L} done ({time.perf_counter()-t0:.1f}s)")
 
-    np.savez(k_path, **out)
+    write_arrays(k_path, out, KRYLOV_DIMS)
     settings = {
         "caps": f"{max_dim_l4}, {max_dim_l6}, {max_dim_l8}",
         "caps_L6_L8": f"{max_dim_l6}, {max_dim_l8}",
@@ -666,9 +702,9 @@ def compute_krylov_figs(ed: Spectrum, force: bool = False, cluster: bool = False
 
 def compute_canonical_figs(ed: Spectrum, force: bool = False, cluster: bool = False):
     """Compute thermal MF, iGasampling, and rGasampling data for Figs. 5, 6, 7, 11, 12, 13, 14."""
-    c_path = DATA_DIR / "canonical_figs5_6_7_11_12_13_14.npz"
+    c_path = DATA_DIR / "canonical_figs5_6_7_11_12_13_14.nc"
     if not force and c_path.exists():
-        return dict(np.load(c_path, allow_pickle=True))
+        return read_arrays(c_path, as_dict=True)
 
     print("[2611] Computing Figs. 5-7 & 11-14: thermal MF (L=4..18) + iGasampling + rGasampling...")
     t0 = time.perf_counter()
@@ -759,7 +795,7 @@ def compute_canonical_figs(ed: Spectrum, force: bool = False, cluster: bool = Fa
     for tm in t_rga_list:
         out[f"fig7_rga_{tm}"] = rga_res[tm]
 
-    np.savez(c_path, **out)
+    write_arrays(c_path, out, _canonical_dims(out))
     print(f"[2611] Canonical figs finished in {time.perf_counter() - t0:.1f}s")
     return out
 
@@ -1173,21 +1209,21 @@ def main():
             compute_krylov_figs(exact_spectrum(TVLatticeSpec(4, 4, J=1.0, V=1.0)), force=True, cluster=args.cluster)
             return
         if args.minvar_collect:
-            (DATA_DIR / "minvar_figs1_2.npz").unlink(missing_ok=True)
+            (DATA_DIR / "minvar_figs1_2.nc").unlink(missing_ok=True)
             ed, mv = compute_ed_and_minvar()
-            kr = dict(np.load(DATA_DIR / "krylov_figs3_4_8_9_10.npz", allow_pickle=True))
-            cn = dict(np.load(DATA_DIR / "canonical_figs5_6_7_11_12_13_14.npz", allow_pickle=True))
+            kr = read_arrays(DATA_DIR / "krylov_figs3_4_8_9_10.nc", as_dict=True)
+            cn = read_arrays(DATA_DIR / "canonical_figs5_6_7_11_12_13_14.nc", as_dict=True)
         elif args.plot_only:
-            ed = Spectrum(sectors=[], **np.load(DATA_DIR / "ed_4x4_V1.npz"))
-            mv = dict(np.load(DATA_DIR / "minvar_figs1_2.npz", allow_pickle=True))
-            kr = dict(np.load(DATA_DIR / "krylov_figs3_4_8_9_10.npz", allow_pickle=True))
-            cn = dict(np.load(DATA_DIR / "canonical_figs5_6_7_11_12_13_14.npz", allow_pickle=True))
+            ed = Spectrum(sectors=[], **read_arrays(DATA_DIR / "ed_4x4_V1.nc", as_dict=True))
+            mv = read_arrays(DATA_DIR / "minvar_figs1_2.nc", as_dict=True)
+            kr = read_arrays(DATA_DIR / "krylov_figs3_4_8_9_10.nc", as_dict=True)
+            cn = read_arrays(DATA_DIR / "canonical_figs5_6_7_11_12_13_14.nc", as_dict=True)
         elif args.refresh_krylov_rga:
             ed = exact_spectrum(TVLatticeSpec(4, 4, J=1.0, V=1.0))
-            mv = dict(np.load(DATA_DIR / "minvar_figs1_2.npz", allow_pickle=True))
+            mv = read_arrays(DATA_DIR / "minvar_figs1_2.nc", as_dict=True)
             kr = compute_krylov_figs(ed, force=True, cluster=args.cluster)
-            c_path = DATA_DIR / "canonical_figs5_6_7_11_12_13_14.npz"
-            cn = dict(np.load(c_path, allow_pickle=True))
+            c_path = DATA_DIR / "canonical_figs5_6_7_11_12_13_14.nc"
+            cn = read_arrays(c_path, as_dict=True)
             spec4 = TVLatticeSpec(4, 4, J=1.0, V=1.0)
             betas7 = 1.0 / cn["T_fig7"]
             t_rga_list = tuple(float(x) for x in cn["t_rga_list"])
@@ -1197,7 +1233,7 @@ def main():
             )
             for tm in t_rga_list:
                 cn[f"fig7_rga_{tm}"] = rga_res[tm]
-            np.savez(c_path, **cn)
+            write_arrays(c_path, cn, _canonical_dims(cn))
         else:
             ed, mv = compute_ed_and_minvar(force=args.force)
             kr = compute_krylov_figs(ed, force=args.force, cluster=args.cluster)

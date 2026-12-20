@@ -230,9 +230,11 @@ def test_tn_import_is_lazy_without_quimb_loaded():
         ((2, 4), (3, 3), True),
     ],
 )
-def test_mpo_action_and_observables_match_exact_ket(shape, sector, use_snake, quspin_state):
+def test_mpo_action_and_observables_match_exact_ket(shape, sector, use_snake):
     """MPO action (pre- and post-compression) matches `fock`, and all MPS observables match QuSpin, to < 1e-12."""
     pytest.importorskip("quimb")
+    pytest.importorskip("quspin")
+    from gaussianx.ed import QuSpinEDBackend
     from gaussianx.tn import (
         QuimbMPSBackend,
         QuimbMPSConfig,
@@ -268,7 +270,8 @@ def test_mpo_action_and_observables_match_exact_ket(shape, sector, use_snake, qu
         psi = jnp.asarray(rng.normal(size=space.shape) + 1j * rng.normal(size=space.shape))
         psi = psi / jnp.linalg.norm(psi)
         ket = ExactKet(psi, space)
-        ed_be, sector_ket = quspin_state(ket)
+        ed_be = QuSpinEDBackend(ket.space.n_sites, ket.space.n_dn, ket.space.n_up)
+        sector_ket = ed_be.sector_state(ket.psi, ket.space.occ_dn, ket.space.occ_up)
 
         mps = exact_ket_to_mps(ket, site_order=site_order, cutoff=1e-14)
         ket_rt = mps_to_exact_ket(mps, space, site_order=site_order)

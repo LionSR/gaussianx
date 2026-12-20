@@ -34,7 +34,7 @@ from mpl_toolkits.mplot3d import Axes3D  # noqa: F401
 import numpy as np
 
 from gaussianx import plotting
-from gaussianx.experiment import read_rows, write_rows
+from gaussianx.experiment import read_arrays, read_rows, write_arrays, write_rows
 from gaussianx.minimizers import solve_generalized_eigen
 from gaussianx.models.hubbard_fed import (
     HubbardFEDSpec,
@@ -49,6 +49,25 @@ DATA_DIR = HERE / "data_1408"
 BASIS_DIR = HERE / "runs" / "1408_basis"
 ASSETS = HERE.parents[1] / "docs" / "assets" / "benchmarks" / "rodriguez_guzman_2014_fed"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+# Dimension names of the cached arrays. "n_det" counts the determinants of a growing expansion,
+# "determinant" the ones whose densities are stored on the sites (x, y); momentum-space
+# observables lie on the grid (qx, qy). Arrays left out are scalars.
+_Q = ("qx", "qy")
+DIMS = {
+    "hubbard_4x4_tables_figs267": {
+        **{f"t1_{name}": ("table1_row",) for name in ("U", "Ne", "E_sr", "E_fed", "nd", "ed")},
+        **{name: ("fig2_U",) for name in ("fig2_U", "fig2_sr_err", "fig2_fed_err")},
+        **{f"{name}_U{U}": _Q for name in ("nk", "Sq") for U in (4, 8, 12)},
+    },
+    "fig3_kappa_6x6_8x8": {f"{name}_L{L}": (f"n_det_L{L}",) for name in ("E", "kappa") for L in (6, 8)},
+    "hubbard_16x4_figs4589": {
+        **{f"E_U{U}": ("n_det",) for U in (2, 4, 8, 12)},
+        **{f"{name}_U{U}": ("determinant", "x", "y") for name in ("sd", "cd") for U in (2, 8)},
+        **{f"{name}_U{U}": _Q for name in ("nk", "Sq", "Dq") for U in (2, 4, 8, 12)},
+        **{name: _Q for name in ("M2s_q", "M2d_q", "M2s_vc_q", "M2d_vc_q")},
+    },
+}
 
 # Exact published Table I benchmarks (arXiv:1408.2567, energies per site in t units)
 TABLE1_SPEC = [
@@ -109,9 +128,9 @@ def _rhf_energy(Lx: int, Ly: int, Ne: int, U: float) -> float:
 
 def compute_table1_and_fig2_fig6_fig7(force: bool = False, cluster: bool = False):
     """Compute 4x4 UHF-FED (and GHF-FED for half-filled/key rows) for Tables I-II and Figs. 2, 6, 7."""
-    p_path = DATA_DIR / "hubbard_4x4_tables_figs267.npz"
+    p_path = DATA_DIR / "hubbard_4x4_tables_figs267.nc"
     if not force and p_path.exists():
-        return dict(np.load(p_path, allow_pickle=True))
+        return read_arrays(p_path, as_dict=True)
 
     print("[1408] Computing 4x4 Hubbard SU(2)+D4 UHF-FED/GHF-FED (Tables I-II, Figs. 2, 6, 7)...")
     t0 = time.perf_counter()
@@ -180,16 +199,16 @@ def compute_table1_and_fig2_fig6_fig7(force: bool = False, cluster: bool = False
         "fig2_fed_err": fig2_fed_err,
         **obs_ne14,
     }
-    np.savez(p_path, **out)
+    write_arrays(p_path, out, DIMS["hubbard_4x4_tables_figs267"])
     print(f"[1408] 4x4 Tables & Figs 2,6,7 done in {time.perf_counter() - t0:.1f}s")
     return out
 
 
 def compute_fig3_kappa_6x6_8x8(force: bool = False, cluster: bool = False):
     """Compute Fig. 3 correlation-energy recovery kappa(1/n) on half-filled 6x6 and 8x8 at U=4t."""
-    p_path = DATA_DIR / "fig3_kappa_6x6_8x8.npz"
+    p_path = DATA_DIR / "fig3_kappa_6x6_8x8.nc"
     if not force and p_path.exists():
-        return dict(np.load(p_path, allow_pickle=True))
+        return read_arrays(p_path, as_dict=True)
 
     print("[1408] Computing Fig. 3: correlation energy kappa(1/n) on 6x6 (^1B1) and 8x8 (^1A1) at U=4t...")
     t0 = time.perf_counter()
@@ -211,16 +230,16 @@ def compute_fig3_kappa_6x6_8x8(force: bool = False, cluster: bool = False):
         out[f"e_rhf_L{L}"] = e_rhf
         print(f"  {L}x{L} U=4t: E_RHF={e_rhf:.3f}, E_FED(1..{nd})={np.round(res['energies'], 4)}, kappa={np.round(kappa, 2)}%")
 
-    np.savez(p_path, **out)
+    write_arrays(p_path, out, DIMS["fig3_kappa_6x6_8x8"])
     print(f"[1408] Fig. 3 done in {time.perf_counter() - t0:.1f}s")
     return out
 
 
 def compute_16x4_figs4_5_8_9(force: bool = False, cluster: bool = False):
     """Compute 16x4 (Ne=56, delta=1/8) UHF-FED stripes & correlations for Figs. 4, 5, 8, 9."""
-    p_path = DATA_DIR / "hubbard_16x4_figs4589.npz"
+    p_path = DATA_DIR / "hubbard_16x4_figs4589.nc"
     if not force and p_path.exists():
-        return dict(np.load(p_path, allow_pickle=True))
+        return read_arrays(p_path, as_dict=True)
 
     print("[1408] Computing 16x4 (Ne=56) UHF-FED at U=2, 4, 8, 12t (Figs. 4, 5, 8, 9)...")
     t0 = time.perf_counter()
@@ -261,7 +280,7 @@ def compute_16x4_figs4_5_8_9(force: bool = False, cluster: bool = False):
             out["M2s_vc_q"] = obs["M2s_vc_q"]
             out["M2d_vc_q"] = obs["M2d_vc_q"]
 
-    np.savez(p_path, **out)
+    write_arrays(p_path, out, DIMS["hubbard_16x4_figs4589"])
     print(f"[1408] 16x4 Figs 4,5,8,9 done in {time.perf_counter() - t0:.1f}s")
     return out
 
@@ -635,9 +654,9 @@ def main():
             plot_basis_rows()
             return
         if args.plot_only:
-            d4 = dict(np.load(DATA_DIR / "hubbard_4x4_tables_figs267.npz", allow_pickle=True))
-            d3 = dict(np.load(DATA_DIR / "fig3_kappa_6x6_8x8.npz", allow_pickle=True))
-            d16 = dict(np.load(DATA_DIR / "hubbard_16x4_figs4589.npz", allow_pickle=True))
+            d4 = read_arrays(DATA_DIR / "hubbard_4x4_tables_figs267.nc", as_dict=True)
+            d3 = read_arrays(DATA_DIR / "fig3_kappa_6x6_8x8.nc", as_dict=True)
+            d16 = read_arrays(DATA_DIR / "hubbard_16x4_figs4589.nc", as_dict=True)
         else:
             d4 = compute_table1_and_fig2_fig6_fig7(force=args.force, cluster=args.cluster)
             d3 = compute_fig3_kappa_6x6_8x8(force=args.force, cluster=args.cluster)
