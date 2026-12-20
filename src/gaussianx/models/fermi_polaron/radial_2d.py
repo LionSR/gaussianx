@@ -14,7 +14,7 @@ from copy import replace
 from ... import dynamics, minimizers
 from ...gaussian import fermion_overlap, fermions
 from ...geometry.manifolds import GrassmannManifold
-from ._common import _YOSHIDA_W0, _YOSHIDA_W1, _orbital_scaling, ramsey_spectrum, residue, rpa_frequencies
+from ._common import _orbital_scaling, ramsey_spectrum, residue, rpa_frequencies
 
 
 # 2. 2D LLP Fermi Polaron — Radial Angular-Momentum Reduction (arXiv:2209.10998)
@@ -633,9 +633,7 @@ def evolve_2d_radial_ramsey(
     Xr_c_init = jnp.asarray(Xr_init, dtype=jnp.complex128)
 
     if order == 4:
-        sub_dts = jnp.asarray(
-            [_YOSHIDA_W1 * dt, _YOSHIDA_W0 * dt, _YOSHIDA_W1 * dt], dtype=jnp.float64
-        )
+        sub_dts = jnp.asarray(dynamics.yoshida4_weights(dt), dtype=jnp.float64)
     elif order == 2:
         sub_dts = jnp.asarray([dt], dtype=jnp.float64)
     else:

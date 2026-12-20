@@ -16,7 +16,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from .bosons import _blocked_indices
+from .bosons import blocked_indices
 from .fermions import majorana_covariance
 from .pfaffian import (
     _batched_parts_congruence,
@@ -179,6 +179,31 @@ def mode_majorana_rows(
     return rows
 
 
+def nambu_majorana_rows(
+    n_modes: int,
+    dtype: jnp.dtype = jnp.complex128,
+    *,
+    doubled: bool = False,
+) -> tuple[Array, Array]:
+    r"""Return Majorana-to-Nambu row matrices `(rows_c, rows_cd)`.
+
+    When `doubled=False` (default), returns `(rows_c, rows_cd)` of shape `(n_modes, 2*n_modes)`
+    satisfying $\mathrm{rows}_c\, A = c$ and $\mathrm{rows}_{c^\dagger}\, A = c^\dagger$
+    (likewise $\mathrm{rows}_c\, R = b$ and $\mathrm{rows}_{c^\dagger}\, R = b^\dagger$ for
+    bosonic quadratures). When `doubled=True`, returns the full `(2*n_modes, 2*n_modes)`
+    Nambu pair `(rows_C, rows_Cdag)` mapping $A \mapsto (c, c^\dagger)^{\mathsf{T}}$ and
+    $A \mapsto (c^\dagger, c)^{\mathsf{T}}$.
+    """
+    eye = jnp.eye(n_modes, dtype=dtype)
+    rows_c = jnp.concatenate((0.5 * eye, 0.5j * eye), axis=-1)
+    rows_cd = jnp.concatenate((0.5 * eye, -0.5j * eye), axis=-1)
+    if doubled:
+        rows_C = jnp.concatenate((rows_c, rows_cd), axis=0)
+        rows_Cdag = jnp.concatenate((rows_cd, rows_c), axis=0)
+        return rows_C, rows_Cdag
+    return rows_c, rows_cd
+
+
 def _to_majorana(Gamma: Array, *, is_majorana: bool) -> Array:
     if is_majorana:
         return Gamma
@@ -192,7 +217,7 @@ def _slice_fermion_majorana(
     active: Array | tuple[int, ...] | list[int],
 ):
     idx_m = jnp.asarray(active, dtype=jnp.int32)
-    idx_2 = _blocked_indices(Gamma_m.shape[-1] // 2, idx_m)
+    idx_2 = blocked_indices(Gamma_m.shape[-1] // 2, idx_m)
     Gm_s = Gamma_m[..., idx_2, :][..., :, idx_2]
     alpha_s = alpha[..., idx_m]
     rows_s = None if rows is None else rows[..., idx_2]
@@ -324,7 +349,7 @@ def fermion_twisted_2pt(
     """
     Gamma_m = _to_majorana(Gamma, is_majorana=is_majorana)
     if active is not None:
-        idx_2 = _blocked_indices(Gamma_m.shape[-1] // 2, active)
+        idx_2 = blocked_indices(Gamma_m.shape[-1] // 2, active)
         Gamma_m, alpha, rows_left = _slice_fermion_majorana(Gamma_m, alpha, rows_left, active)
         rows_right = rows_right[..., idx_2]
 
@@ -358,19 +383,23 @@ def fermion_parity_2pt(
     rows_right: Array,
     *,
     is_majorana: bool = True,
-) -> tuple[Array, Array]:
+    return_adjugate: bool = False,
+) -> tuple[Array, Array] | tuple[Array, Array, Array, float]:
     r"""Exact reduced $2|S| \times 2|S|$ real-skew $(\langle P_S \rangle_G, \langle P_S L_a R_b \rangle_G)$ for $P_S = \exp(i\pi \sum_{j \in S} n_j)$.
 
     Reduces the core Pfaffian and adjugate from $4N \times 4N$ complex to $2|S| \times 2|S|$ real
     (and further to $|S| \times |S|$ real LU — with division-free SVD fallback at singular
     overlaps — whenever $\Gamma_{m, SS}$ is block-off-diagonal), exact and smooth through
     singular $\langle P_S \rangle_G = 0$ for pure and thermal states.
+
+    When `return_adjugate=True`, returns `(p_val, out, G_S, sign_S)` exposing the reduced
+    real Pfaffian adjugate `G_S` and permutation sign `sign_S` for zero-extra-Pfaffian reuse.
     """
     Gamma_m = _to_majorana(Gamma, is_majorana=is_majorana)
     N = Gamma_m.shape[-1] // 2
     idx_m = jnp.asarray(subset, dtype=jnp.int32)
     s = idx_m.shape[0]
-    idx_2 = jnp.concatenate([idx_m, idx_m + N])
+    idx_2 = blocked_indices(N, idx_m)
     A_S = Gamma_m[idx_2][:, idx_2]  # real 2|S|×2|S| skew matrix
     pf_S, G_S = _fast_pf_and_adjugate(A_S)
     sign_S = -1.0 if ((s * (s + 1)) // 2) % 2 else 1.0
@@ -390,7 +419,10 @@ def fermion_parity_2pt(
     P2 = (I_m_iG @ L2.T)[idx_2, :]  # (2|S|, m2)
     W12 = L1 @ I_m_iG @ L2.T
     out = sign_S * (W12 * pf_S + 1j * (P1.T @ G_S.astype(cdtype) @ P2))
-    return p_val, (out[0, 0] if single else out)
+    res = out[0, 0] if single else out
+    if return_adjugate:
+        return p_val, res, G_S, sign_S
+    return p_val, res
 
 
 def fermion_twisted_2pt_pair(
@@ -466,7 +498,7 @@ def fermion_parity_expect(
     idx_m = jnp.asarray(subset, dtype=jnp.int32)
     if rows_majorana is None or rows_majorana.shape[-2] == 0:
         s = idx_m.shape[0]
-        idx_2 = jnp.concatenate([idx_m, idx_m + N])
+        idx_2 = blocked_indices(N, idx_m)
         Gm_s = jnp.asarray(Gamma_m)[idx_2][:, idx_2]
         # Blocked Majorana ordering A_S = (a_{1,S}, a_{2,S}) incurs (-1)^{s(s-1)/2} swaps and
         # (-i)^s (-i)^s = (-1)^s from exp(i pi n_j) = -i a_{1j} a_{2j} and <a_p a_q> = -i Gamma_m[p, q],

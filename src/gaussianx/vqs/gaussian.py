@@ -55,23 +55,15 @@ def _contract_boson_word(Delta_R: Array, Gamma_b: Array | None, word) -> Array:
     if kind == "boson_hopping":
         H = word.coeff
         if word.twist is None:
-            dx, dp = jnp.split(Delta_R, 2)
-            alpha = 0.5 * (dx + 1j * dp)
             if is_coherent:
+                dx, dp = jnp.split(Delta_R, 2)
+                alpha = 0.5 * (dx + 1j * dp)
                 return jnp.vdot(alpha, H @ alpha)
-            Gxx, Gpp = Gamma_b[:N, :N], Gamma_b[N:, N:]
-            Gxp, Gpx = Gamma_b[:N, N:], Gamma_b[N:, :N]
-            rho = (
-                0.25 * (Gxx + Gpp + 1j * (Gxp - Gpx))
-                - 0.5 * jnp.eye(N, dtype=Gamma_b.dtype)
-                + jnp.outer(jnp.conj(alpha), alpha)
-            )
+            _, rho, _ = bosons.normal_moments(Delta_R, Gamma_b)
             return jnp.sum(H * rho)
         Gb = jnp.eye(2 * N, dtype=Delta_R.dtype) if is_coherent else Gamma_b
         cdtype = jnp.result_type(H, Delta_R, word.twist, 1j)
-        I_N = jnp.eye(N, dtype=cdtype)
-        rows_bd = jnp.concatenate([0.5 * I_N, -0.5j * I_N], axis=-1)
-        rows_b = jnp.concatenate([0.5 * I_N, 0.5j * I_N], axis=-1)
+        rows_b, rows_bd = fermion_twist.nambu_majorana_rows(N, dtype=cdtype)
         rows_Hb = jnp.asarray(H, dtype=cdtype) @ rows_b
         rows = jnp.stack([rows_bd, rows_Hb], axis=1)
         return jnp.sum(boson_twist.boson_twisted_expect(Delta_R, Gb, word.twist, rows))
@@ -79,9 +71,7 @@ def _contract_boson_word(Delta_R: Array, Gamma_b: Array | None, word) -> Array:
     if kind == "boson_hopping_twisted_matrix":
         Gb = jnp.eye(2 * N, dtype=Delta_R.dtype) if is_coherent else Gamma_b
         cdtype = jnp.result_type(word.coeff, Delta_R, word.twist, 1j)
-        I_N = jnp.eye(N, dtype=cdtype)
-        rows_bd = jnp.concatenate([0.5 * I_N, -0.5j * I_N], axis=-1)
-        rows_b = jnp.concatenate([0.5 * I_N, 0.5j * I_N], axis=-1)
+        rows_b, rows_bd = fermion_twist.nambu_majorana_rows(N, dtype=cdtype)
         idx = jnp.arange(N)
         ig, jg = jnp.meshgrid(idx, idx, indexing="ij")
 
@@ -102,22 +92,16 @@ def _contract_boson_word(Delta_R: Array, Gamma_b: Array | None, word) -> Array:
             if kind == "boson_density_density":
                 val = val + 0.5 * jnp.sum(jnp.diagonal(W) * a2)
             return val
-        alpha = 0.5 * (dx + 1j * dp)
-        Gxx, Gpp = Gamma_b[:N, :N], Gamma_b[N:, N:]
-        Gxp, Gpx = Gamma_b[:N, N:], Gamma_b[N:, :N]
-        rho = (
-            0.25 * (Gxx + Gpp + 1j * (Gxp - Gpx))
-            - 0.5 * jnp.eye(N, dtype=Gamma_b.dtype)
-            + jnp.outer(jnp.conj(alpha), alpha)
-        )
-        kap = 0.25 * (Gxx - Gpp + 1j * (Gxp + Gpx)) + jnp.outer(alpha, alpha)
-        n_vec = jnp.real(jnp.diagonal(rho))
-        a2 = alpha.real**2 + alpha.imag**2
-        abs2_rho = rho.real**2 + rho.imag**2
-        abs2_kap = kap.real**2 + kap.imag**2
-        q_ij = jnp.outer(n_vec, n_vec) + abs2_rho + abs2_kap - 2.0 * jnp.outer(a2, a2)
+        q_ij = bosons.quartic_normal_matrix(Delta_R, Gamma_b)
         val = 0.5 * jnp.sum(W * q_ij)
         if kind == "boson_density_density":
+            n_vec = 0.25 * (
+                jnp.diagonal(Gamma_b[:N, :N])
+                + jnp.diagonal(Gamma_b[N:, N:])
+                - 2.0
+                + dx * dx
+                + dp * dp
+            )
             val = val + 0.5 * jnp.sum(jnp.diagonal(W) * n_vec)
         return val
 
@@ -134,9 +118,7 @@ def _contract_fermion_word(Gamma_f: Array, word) -> Array:
         if word.twist is None:
             return jnp.sum(M * Gamma_f[N:, N:])
         cdtype = jnp.result_type(Gamma_f, M, word.twist, 1j)
-        I_N = jnp.eye(N, dtype=cdtype)
-        rows_cd = jnp.concatenate([0.5 * I_N, -0.5j * I_N], axis=-1)
-        rows_c = jnp.concatenate([0.5 * I_N, 0.5j * I_N], axis=-1)
+        rows_c, rows_cd = fermion_twist.nambu_majorana_rows(N, dtype=cdtype)
         T = fermion_twist.fermion_twisted_2pt(
             Gamma_f, word.twist, rows_cd, rows_c, is_majorana=False
         )
@@ -145,9 +127,7 @@ def _contract_fermion_word(Gamma_f: Array, word) -> Array:
     if kind == "fermion_hopping_twisted_matrix":
         Gamma_m = fermions.majorana_covariance(Gamma_f)
         cdtype = jnp.result_type(Gamma_m, word.coeff, word.twist, 1j)
-        I_N = jnp.eye(N, dtype=cdtype)
-        rows_cd = jnp.concatenate([0.5 * I_N, -0.5j * I_N], axis=-1)
-        rows_c = jnp.concatenate([0.5 * I_N, 0.5j * I_N], axis=-1)
+        rows_c, rows_cd = fermion_twist.nambu_majorana_rows(N, dtype=cdtype)
         idx = jnp.arange(N)
         ig, jg = jnp.meshgrid(idx, idx, indexing="ij")
 
@@ -167,10 +147,7 @@ def _contract_fermion_word(Gamma_f: Array, word) -> Array:
                 + jnp.sum(jnp.conj(Delta) * Gamma_f[:N, N:].T)
             )
         cdtype = jnp.result_type(Gamma_f, Delta, word.twist, 1j)
-        I_N = jnp.eye(N, dtype=cdtype)
-        rows_c = jnp.concatenate([0.5 * I_N, 0.5j * I_N], axis=-1)
-        rows_cd = jnp.concatenate([0.5 * I_N, -0.5j * I_N], axis=-1)
-        rows_all = jnp.concatenate([rows_c, rows_cd], axis=0)
+        rows_all, _ = fermion_twist.nambu_majorana_rows(N, dtype=cdtype, doubled=True)
         T_all = fermion_twist.fermion_twisted_2pt(
             Gamma_f, word.twist, rows_all, rows_all, is_majorana=False
         )
@@ -184,11 +161,9 @@ def _contract_fermion_word(Gamma_f: Array, word) -> Array:
         if word.twist is None:
             return 0.5 * (jnp.trace(h_f) - jnp.sum(h_f * Gamma_f.T))
         cdtype = jnp.result_type(Gamma_f, h_f, word.twist, 1j)
-        I_N = jnp.eye(N, dtype=cdtype)
-        rows_c = jnp.concatenate([0.5 * I_N, 0.5j * I_N], axis=-1)
-        rows_cd = jnp.concatenate([0.5 * I_N, -0.5j * I_N], axis=-1)
-        rows_left = jnp.concatenate([rows_cd, rows_c], axis=0)
-        rows_right = jnp.concatenate([rows_c, rows_cd], axis=0)
+        rows_right, rows_left = fermion_twist.nambu_majorana_rows(
+            N, dtype=cdtype, doubled=True
+        )
         T = fermion_twist.fermion_twisted_2pt(
             Gamma_f, word.twist, rows_left, rows_right, is_majorana=False
         )
@@ -208,12 +183,6 @@ def _contract_fermion_word(Gamma_f: Array, word) -> Array:
 
     if kind == "fermion_spin_exchange":
         J = jnp.asarray(word.coeff)
-        n_sites = J.shape[-1]
-        if N != 2 * n_sites:
-            raise ValueError(
-                f"fermion_spin_exchange expects 2*N={2 * n_sites} spin-orbitals, got {N}."
-            )
-        J_sym = 0.5 * (J + J.T)
         support = None
         if word.sites is not None:
             support = jnp.asarray(word.sites, dtype=jnp.int32)
@@ -222,38 +191,7 @@ def _contract_fermion_word(Gamma_f: Array, word) -> Array:
             nz = (J_np != 0).any(axis=1) | (J_np != 0).any(axis=0)
             if not bool(nz.all()):
                 support = jnp.asarray(nz.nonzero()[0], dtype=jnp.int32)
-        if support is not None:
-            m = support.shape[0]
-            if m == 0:
-                return jnp.zeros((), dtype=jnp.result_type(Gamma_f, J_sym))
-            idx2 = jnp.concatenate([support, support + n_sites])
-            J_eff = J_sym[support][:, support]
-            c_cd = Gamma_f[:N, :N][idx2][:, idx2]
-            c_c = Gamma_f[:N, N:][idx2][:, idx2]
-            cd_cd = Gamma_f[N:, :N][idx2][:, idx2]
-            cd_c = Gamma_f[N:, N:][idx2][:, idx2]
-        else:
-            m = n_sites
-            J_eff = J_sym
-            c_cd = Gamma_f[:N, :N]
-            c_c = Gamma_f[:N, N:]
-            cd_cd = Gamma_f[N:, :N]
-            cd_c = Gamma_f[N:, N:]
-        n_vec = jnp.diagonal(cd_c)
-        V_zz = 0.25 * jnp.block([[J_eff, -J_eff], [-J_eff, J_eff]])
-        QQ = jnp.outer(n_vec, n_vec) + cd_c * c_cd - cd_cd * c_c
-        val_zz = 0.5 * jnp.sum(V_zz * QQ)
-        val_diag = 0.25 * jnp.sum(
-            jnp.diagonal(J_eff) * (n_vec[:m] + n_vec[m:])
-        )
-        ff_pair = cd_cd[m:, :m] * c_c[:m, m:]
-        ff_spin = -jnp.outer(
-            jnp.diagonal(cd_c[m:, :m]),
-            jnp.diagonal(cd_c[:m, m:]),
-        )
-        ff_exch = cd_c[m:, m:] * cd_c[:m, :m].T
-        val_ff = -0.5 * jnp.sum(J_eff * (ff_pair + ff_spin + ff_exch))
-        return val_zz + val_diag + val_ff
+        return fermions.spin_exchange_wick(Gamma_f, J, active_sites=support)
 
     raise ValueError(f"Unsupported fermionic OperatorWord kind {kind!r}.")
 
@@ -288,23 +226,14 @@ class Coherent(_PureState, _ProjectedFlow):
         noise = jax.random.normal(key, self.Delta_R.shape, dtype=self.Delta_R.dtype) * scale
         return Coherent(self.Delta_R + noise)
 
-    def real_time_rhs(self, H):
-        return self._energy_and_velocity(H)[1]
-
-    def imaginary_time_rhs(self, H, T=None):
-        return Coherent(-2 * jax.grad(H.energy)(self).Delta_R)
-
     def contract_terms(self, word):
         return _contract_boson_word(self.Delta_R, None, word)
 
     def tangent_geometry(self) -> TangentGeometry:
         r"""Exact Kähler metric $g = I / 2$ and symplectic form $\omega = \sigma / 2$ in $(x, p)$ coordinates."""
         m = self.Delta_R.size
-        n = m // 2
         dtype = self.Delta_R.dtype
-        eye_n = jnp.eye(n, dtype=dtype)
-        z = jnp.zeros((n, n), dtype=dtype)
-        sigma = jnp.block([[z, eye_n], [-eye_n, z]])
+        sigma = bosons.symplectic_matrix(m // 2, dtype=dtype)
         return TangentGeometry(g=0.5 * jnp.eye(m, dtype=dtype), omega=0.5 * sigma)
 
     def berry_connection(self) -> Array:
@@ -348,10 +277,10 @@ class BosonGaussian(_ProjectedFlow):
     @jax.jit
     def is_pure(self):
         G = self.Gamma_b
-        sigma = bosons._apply_sigma(jnp.eye(len(G), dtype=G.dtype))
+        sigma = bosons.symplectic_matrix(len(G) // 2, dtype=G.dtype)
         # Strong squeezing amplifies the roundoff of the product.
         roundoff = len(G) * jnp.finfo(G.dtype).eps * jnp.max(jnp.abs(G)) ** 2
-        return jnp.allclose(G @ bosons._apply_sigma(G), sigma, atol=jnp.maximum(1.0e-6, roundoff))
+        return jnp.allclose(G @ bosons.apply_sigma(G), sigma, atol=jnp.maximum(1.0e-6, roundoff))
 
     def position_kernel(self) -> PositionKernel:
         """Factor the normalized coordinate kernel for pure or mixed states."""
@@ -404,7 +333,7 @@ class BosonGaussian(_ProjectedFlow):
 
         def point(v):
             A = 0.5 * (v.Gamma_b + v.Gamma_b.mT)
-            K = (A - bosons._apply_sigma(bosons._apply_sigma(A), axis=-1)) / jnp.sqrt(2.0)
+            K = (A - bosons.apply_sigma(bosons.apply_sigma(A), axis=-1)) / jnp.sqrt(2.0)
             _, change = symmetric_function(jnp.expm1, K)
             G = base + root @ change @ root
             dR = jnp.einsum("...ij,...j->...i", root, v.Delta_R)
@@ -441,7 +370,7 @@ class BosonGaussian(_ProjectedFlow):
         scale = 1 + _interior_margin(G)
         w = jnp.exp(0.5 * jnp.arccosh(jnp.maximum(1.0, d / scale)))
         plus = S * w
-        minus = bosons._apply_sigma(S / w, axis=-1)
+        minus = bosons.apply_sigma(S / w, axis=-1)
 
         def point(v):
             K = (v.Gamma_b + v.Gamma_b.mT) / jnp.sqrt(2.0)
@@ -671,14 +600,6 @@ class FermionGaussian(_ProjectedFlow):
         rhs = fermions.real_time_rhs if real_time else fermions.imaginary_time_rhs
         return FermionGaussian(rhs(self.Gamma_f, h_f))
 
-    @staticmethod
-    def _sym_ph(G: Array) -> Array:
-        n = G.shape[-1] // 2
-        eye = jnp.eye(2 * n, dtype=G.dtype)
-        Gs = 0.5 * (G + G.conj().mT)
-        Gs = 0.5 * (Gs + (eye - jnp.roll(Gs.conj(), (n, n), axis=(-2, -1))))
-        return Gs.real if not jnp.iscomplexobj(G) else Gs
-
     def retract(self):
         """Pure-only spectral projector retraction (preserves thermal states unchanged)."""
         G = self.Gamma_f
@@ -686,7 +607,7 @@ class FermionGaussian(_ProjectedFlow):
         G_new = jax.lax.cond(
             is_pure,
             fermions.project_pure,
-            self._sym_ph,
+            fermions.symmetrize_nambu_covariance,
             G,
         )
         return FermionGaussian(G_new.astype(G.dtype))
@@ -732,7 +653,7 @@ class FermionGaussian(_ProjectedFlow):
             d = v.Gamma_f
             K = 0.5 * (d - jnp.roll(d.conj(), (n, n), axis=(-2, -1)))
             _, cov = symmetric_function(lambda t: 0.5 * (1 + scale * jnp.sin(t)), theta + K)
-            return FermionGaussian(self._sym_ph(cov))
+            return FermionGaussian(fermions.symmetrize_nambu_covariance(cov))
 
         return point
 
@@ -747,7 +668,7 @@ class FermionGaussian(_ProjectedFlow):
 
         def _mixed_step(args):
             G0, dG, h = args
-            return self._sym_ph((G0 + h * dG).astype(G0.dtype))
+            return fermions.symmetrize_nambu_covariance((G0 + h * dG).astype(G0.dtype))
 
         G_new = jax.lax.cond(
             is_pure,
@@ -766,48 +687,18 @@ class FermionGaussian(_ProjectedFlow):
     def perturb(self, key, scale: float = 0.25):
         """Apply a random particle–hole even Bogoliubov Cayley rotation preserving purity/spectrum."""
         G = self.Gamma_f
-        n2 = G.shape[-1]
-        n = n2 // 2
-        rdtype = G.real.dtype
-        if jnp.iscomplexobj(G):
-            kr, ki = jax.random.split(key)
-            raw = (
-                jax.random.normal(kr, G.shape, dtype=rdtype)
-                + 1j * jax.random.normal(ki, G.shape, dtype=rdtype)
-            ).astype(G.dtype)
-        else:
-            raw = jax.random.normal(key, G.shape, dtype=rdtype)
-        Om = 0.5 * (raw - raw.conj().mT)
-        Om = 0.5 * (Om + jnp.roll(Om.conj(), (n, n), axis=(-2, -1)))
-        norm_o = jnp.linalg.norm(Om, axis=(-2, -1), keepdims=True)
-        safe = jnp.where(norm_o > 0, norm_o, jnp.ones_like(norm_o))
-        Om = jnp.where(norm_o > 0, (jnp.asarray(scale, dtype=rdtype) / safe) * Om, Om)
-        U = fermions.cayley_unitary(Om, jnp.asarray(1.0, dtype=rdtype))
-        G_rot = self._sym_ph((U @ G @ U.conj().mT).astype(G.dtype))
+        U = fermions.small_unitary_rotation(
+            G.shape[-1], key, G.dtype, scale, batch_shape=G.shape[:-2], particle_hole=True
+        )
+        G_rot = fermions.symmetrize_nambu_covariance((U @ G @ U.conj().mT).astype(G.dtype))
         is_pure = jnp.max(jnp.abs(G @ G - G)) < 1.0e-5
-        G_out = jax.lax.cond(
-            is_pure,
-            lambda x: fermions.apply_paired_cayley_generator(G, Om, jnp.asarray(1.0, dtype=rdtype)),
-            lambda x: x,
-            G_rot,
-        )
+
+        def _mcweeny_polish(M):
+            M2 = M @ M
+            return fermions.symmetrize_nambu_covariance(3.0 * M2 - 2.0 * (M2 @ M))
+
+        G_out = jax.lax.cond(is_pure, _mcweeny_polish, lambda x: x, G_rot)
         return FermionGaussian(G_out.astype(G.dtype))
-
-    def real_time_rhs(self, H):
-        state = self.evolution_state(H, real_time=True)
-        return FermionGaussian(
-            fermions.real_time_rhs(
-                state.Gamma_f, fermion_field(_gradient(state, H, None))
-            )
-        )
-
-    def imaginary_time_rhs(self, H, T=None):
-        state = self.evolution_state(H, real_time=False)
-        return FermionGaussian(
-            fermions.imaginary_time_rhs(
-                state.Gamma_f, fermion_field(_gradient(state, H, T))
-            )
-        )
 
     def contract_terms(self, word):
         return _contract_fermion_word(self.Gamma_f, word)

@@ -965,32 +965,12 @@ def _nearest_root(zs: Array, residuals: Array) -> Array:
     return jnp.where(jnp.any(ok), z, jnp.nan + 0.0j)
 
 
-_CUT_PANELS = np.array([-100.0, -30.0, -10.0, -3.0, -1.0, 0.0, 1.0, 3.0, 10.0, 30.0, 100.0])
-
-
 def _cut_rule(n_quad: int, J: Array, *singularities: tuple[Array | float, Array]) -> tuple[Array, Array]:
     r"""Nodes and weights for $\int_0^\infty dy$ along the vertical cuts $z = \mathrm{edge} - iy$.
 
-    Eight uniform Gauss–Legendre panels in $s$ with $y = J\,(s/(1-s))^2$ resolve the
-    branch point at $y = 0$ and the algebraic tail. A pole or bound state $z_p$ of either resolvent
-    branch at distance $w = |\mathrm{Re}\,z_p - \mathrm{edge}|$ leaves a Lorentzian of
-    width $w$ at $y_p = -\mathrm{Im}\,z_p$ in the integrand; panels at
-    $y_p + w\,\{0, \pm 1, \pm 3, \dots, \pm 100\}$ resolve it. `singularities` lists
-    `(edge, z_p)` pairs; non-finite $z_p$ are ignored. All cuts of one resolvent share
-    the rule, because for two emitters only the sum over cuts converges at large $y$.
+    Delegates to `gaussianx.quadrature.branch_cut_detour_rule`.
     """
-    u, w_gl = np.polynomial.legendre.leggauss(n_quad)
-    breaks = [jnp.linspace(0.0, 1.0, 9)]
-    for edge, z_p in singularities:
-        width = jnp.abs(jnp.real(z_p) - edge)
-        y_brk = jnp.maximum(-jnp.imag(z_p) + width * _CUT_PANELS, 0.0)
-        root = jnp.sqrt(y_brk / J)
-        breaks.append(jnp.where(jnp.isfinite(root), root / (1.0 + root), 0.0))
-    s_brk = jnp.sort(jnp.concatenate(breaks))
-    half = 0.5 * jnp.diff(s_brk)[:, None]
-    s = (s_brk[:-1, None] + half * (1.0 + u)).ravel()
-    y = J * (s / (1.0 - s)) ** 2
-    return y, (half * w_gl).ravel() * 2.0 * J * s / (1.0 - s) ** 3
+    return quadrature.branch_cut_detour_rule(n_quad, J, singularities=singularities)
 
 
 @lru_cache(maxsize=32)

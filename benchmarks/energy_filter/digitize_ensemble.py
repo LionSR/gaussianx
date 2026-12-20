@@ -1,12 +1,13 @@
 """Recover vector coordinates from the five figure PDFs of arXiv:2006.03032v3."""
 
 from collections import defaultdict
-import csv
 from pathlib import Path
 import re
 import zlib
 
 import numpy as np
+
+from gaussianx.experiment import write_rows
 
 HERE = Path(__file__).resolve().parent
 SOURCE = HERE.parents[1] / ".cache/arxiv/2006.03032v3"
@@ -164,10 +165,8 @@ def rows():
 
 
 if __name__ == "__main__":
-    result = list(rows())
-    with (HERE / "published.csv").open("w", newline="") as out:
-        writer = csv.writer(out, lineterminator="\n")
-        writer.writerow(
-            ["figure", "panel", "kind", "delta", "coordinate", "magnetization"]
-        )
-        writer.writerows(result)
+    write_rows(
+        HERE / "published.csv",
+        rows(),
+        ["figure", "panel", "kind", "delta", "coordinate", "magnetization"],
+    )

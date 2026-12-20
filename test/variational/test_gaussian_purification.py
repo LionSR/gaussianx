@@ -35,13 +35,13 @@ def test_canonical_purifications_purity_and_restriction():
             np.testing.assert_allclose(Gb_res, Gb_ab, atol=1e-12)
             assert bool(jnp.all(nu >= 1.0 - 1e-12))
             # Check Williamson reconstruction
-            sig = metaplectic._sigma(2, jnp.float64)
+            sig = bosons.symplectic_matrix(2, jnp.float64)
             np.testing.assert_allclose(S_ab @ sig @ S_ab.T, sig, atol=1e-12)
 
         # Fermions (N_AB = 2, test minimal n_anc=2 and extended n_anc=3)
         B = rng.normal(size=(4, 4))
         O, _ = np.linalg.qr(B)
-        sig2 = np.asarray(metaplectic._sigma(2, jnp.float64))
+        sig2 = np.asarray(bosons.symplectic_matrix(2, jnp.float64))
         c = np.array([0.35, 0.78])
         Gm_ab = jnp.asarray(O @ (-sig2 @ np.diag([c[0], c[1], c[0], c[1]])) @ O.T)
         for n_anc in (2, 3):
@@ -79,7 +79,7 @@ def test_smooth_custom_vjp_gradients_and_degeneracies():
             np.testing.assert_allclose(an, fd, rtol=1e-6, atol=1e-8)
 
         # 2. Fermionic entropy (generic & exact degenerate 0.5 * (-sigma))
-        sig2 = metaplectic._sigma(2, jnp.float64)
+        sig2 = bosons.symplectic_matrix(2, jnp.float64)
         O, _ = np.linalg.qr(rng.normal(size=(4, 4)))
         Gm_gen = jnp.asarray(O @ (-np.asarray(sig2) @ np.diag([0.3, 0.7, 0.3, 0.7])) @ O.T)
         for Gm in (Gm_gen, -0.5 * sig2):
@@ -111,7 +111,7 @@ def test_smooth_custom_vjp_gradients_and_degeneracies():
         # 4. Fermionic complexity squared gradient along orthogonal perturbation
         K_f = pur.OrthogonalGroupManifold.project_algebra(jnp.asarray(rng.normal(size=(6, 6)) * 0.6))
         O_f = expm(K_f)
-        Gm_R = -metaplectic._sigma(3, jnp.float64)
+        Gm_R = -bosons.symplectic_matrix(3, jnp.float64)
         H_f = pur.OrthogonalGroupManifold.project_algebra(jnp.asarray(rng.normal(size=(6, 6)) * 0.3))
 
         def f_f(M):

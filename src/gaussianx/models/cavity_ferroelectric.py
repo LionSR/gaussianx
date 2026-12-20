@@ -956,9 +956,7 @@ def cavity_loss_self_energy(
 
 def _boson_mode_free_energy(omega, beta, hbar):
     """Exact harmonic-oscillator free energy ``0.5*hbar*w + (1/beta)*ln(1 - exp(-beta*hbar*w))``."""
-    x = jnp.maximum(beta * hbar * omega, 1e-14)
-    # Use log1p(-exp(-x)) = log(-expm1(-x)) safely across all x > 0
-    return 0.5 * hbar * omega + jnp.log(jnp.maximum(-jnp.expm1(-x), 1e-300)) / beta
+    return bosons.mode_free_energy(hbar * omega, beta)
 
 
 def _bulk_f0_and_sigma2(

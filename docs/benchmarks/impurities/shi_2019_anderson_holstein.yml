@@ -379,7 +379,7 @@ comparison:
 
 audit:
   date: 2026-12-20
-  by: Claude Opus 5.5 (independent audit agent)
+  by: Antigravity (independent subagent)
   verdict: findings
-  report: https://github.com/LionSR/gaussianx/pull/376
-  digest: sha256:2701e8fa7db03503
+  report: https://github.com/LionSR/gaussianx/pull/414#issuecomment-7893653722
+  digest: sha256:2229aea38e682f98

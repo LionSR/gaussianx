@@ -24,10 +24,10 @@ runs:
       fillings: [1/2, 1/4]
       max_ions_for_wall_fit: 400
     baseline:
-      phase_diagram_ions: 32 with checks at 48
-      max_ions_for_wall_fit: 96
+      phase_diagram_ions: "48 (partial: 224/336 at ν = 1/2, 191/336 at ν = 1/4)"
+      max_ions_for_wall_fit: "96 (34 points, 19/34 gradients above 1e-4)"
     observables: [phase boundaries, RMS domain-wall width]
-    compare: Compare both phase diagrams and extend the wall fit using the square root of the second moment.
+    compare: Finish the remaining 257 incomplete points of the 48-ion Fig. 2 scan (and tighten the 18 complete points whose lowest start did not reach gtol), tighten the Fig. S6 gradient residuals below gtol, and extend the wall fit toward 400 ions using nested Pfaffian updates.
 
   kraus-trap-maps:
     group: resolution

@@ -1,6 +1,7 @@
 ---
 import type { Figure } from "../lib/schema.ts";
 import { visible, type Page } from "../lib/catalog.ts";
+import { repo } from "../lib/files.ts";
 import { markup, url } from "../lib/markup.ts";
 import Scores from "./Scores.astro";
 import Tags from "./Tags.astro";
@@ -67,10 +68,7 @@ const methods = Object.entries(task?.theories ?? {}).map(([key, result]) => ({
         <div class="fig-pane" data-choice={key} data-label={theory.label}>
           <div class="fig-pane-label">
             {theory.label}
-            <a
-              href={"#" + task.id + "--" + key + "-method"}
-              aria-label={"Methods for " + theory.label}
-            >
+            <a href={"#method-" + key} aria-label={"Methods for " + theory.label}>
               Methods
             </a>
           </div>
@@ -91,6 +89,16 @@ const methods = Object.entries(task?.theories ?? {}).map(([key, result]) => ({
       {caveat?.detail && <Fragment set:html={markup(caveat.detail, page, true)} />}
       {caveat?.detail && limits.length > 0 && " · "}
       <Tags limits={limits} />
+    </p>
+  )}
+  {task?.evidence === "visual" && task.resources && Object.keys(task.resources).length > 0 && (
+    <p class="bench-meta">
+      {Object.entries(task.resources).map(([label, file], i) => (
+        <>
+          {i > 0 && " · "}
+          <a href={repo + "/blob/main/benchmarks/" + file}>{label}</a>
+        </>
+      ))}
     </p>
   )}
   {paper?.caption && !calculation && !task && <Fragment set:html={md(paper.caption)} />}

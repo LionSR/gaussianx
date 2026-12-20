@@ -10,11 +10,14 @@ import pytest
 from gaussianx import fock
 from gaussianx.models.tv_beyond_mf import (
     TVLatticeSpec,
+    _krylov_sh_m2_matrices_jit,
     binder_chain_statistics,
+    build_krylov_gram_matrices,
     igasampling_tv,
     krylov_m2_expectation,
     minimize_variance,
     random_half_filled_slater,
+    rgasampling_tv_exact_or_mcmc,
     select_krylov_orbitals,
     solve_krylov_min_variance,
     tdvp_imag_time_1rdm,
@@ -150,3 +153,66 @@ def test_binder_chain_statistics_jackknife_and_pooling():
     halves = [binder_chain_statistics(m2[s], m4[s]) for s in (slice(0, 6), slice(6, 12))]
     pooled = binder_chain_statistics(*(np.concatenate([h[k] for h in halves]) for k in ("M2_chain", "m4_chain")))
     assert pooled["U4"] == stats["U4"] and pooled["U4_err"] == stats["U4_err"]
+
+
+def test_rgasampling_kinetic_sign_matches_tdvp_and_ed():
+    """Verify rGasampling projects the same +J Hamiltonian as TDVP and reproduces exact 4x2 canonical M2(beta)."""
+    with jax.enable_x64():
+        spec = TVLatticeSpec(Lx=4, Ly=2, J=1.0, V=1.0)
+        adj = spec.adjacency
+        eta = jnp.asarray(spec.lattice.sublattice_signs(), dtype=jnp.float64)
+
+        # 1. Consistency between tdvp_real_time_orbitals, build_krylov_gram_matrices, and rGasampling's kernel
+        U0 = np.zeros((spec.n_sites, spec.n_occ), dtype=np.complex128)
+        for col in range(spec.n_occ):
+            U0[col, col] = 1.0
+        U0_j = jnp.asarray(U0)
+        E0, _ = tv_energy_and_mf(U0_j @ U0_j.conj().T, adj, J=spec.J, V=spec.V)
+
+        # Reuse (Lx=4, Ly=2, n_steps=40, sub_steps=2) so TDVP compiles once for both checks below
+        U_traj = tdvp_real_time_orbitals(U0_j, spec, dt=0.05, n_steps=40, sub_steps=2)
+        U_sel = U_traj[:21:5]
+        S_op, H_op, _ = build_krylov_gram_matrices(U_sel, spec)
+        # Diagonal energy under spec.as_operator_sum() is conserved along the TDVP trajectory
+        diag_op = np.real(np.diag(H_op))
+        assert float(np.max(np.abs(diag_op - float(E0)))) < 1e-5
+
+        # On a regular periodic lattice at half-filling, omitting the -1/2 offset shifts H by a constant C * S
+        const_shift = -0.125 * spec.V * float(jnp.sum(adj))
+        S_pos, H_pos, _ = _krylov_sh_m2_matrices_jit(U_sel, float(spec.J) * adj, float(spec.V) * adj, eta)
+        assert float(np.max(np.abs(np.asarray(S_pos) - S_op))) < 1e-12
+        assert float(np.max(np.abs(np.asarray(H_pos) + const_shift * np.asarray(S_pos) - H_op))) < 1e-12
+
+        # Flipping the hopping sign breaks both matrix equality and energy conservation by O(1)
+        S_neg, H_neg, _ = _krylov_sh_m2_matrices_jit(U_sel, -float(spec.J) * adj, float(spec.V) * adj, eta)
+        diag_neg = np.real(np.diag(np.asarray(H_neg))) + const_shift
+        assert float(np.max(np.abs(diag_neg - float(E0)))) > 1.0
+        assert float(np.max(np.abs(np.asarray(H_neg) + const_shift * np.asarray(S_neg) - H_op))) > 1.0
+
+        # 2. End-to-end rGasampling vs exact canonical Fock ED on 4x2 (all 70 half-filled states enumerated)
+        betas = 1.0 / np.array([0.7, 1.0, 1.5])
+        space = fock.FermionFock(spec.n_sites, spec.n_occ)
+        evals, evecs = fock.eigh(fock.compile_operator(spec.as_operator_sum(), space))
+        evals_np = np.asarray(evals, dtype=np.float64)
+        evecs_np = np.asarray(evecs)
+        m_vals = np.asarray(space.occupations) @ np.asarray(eta) / spec.n_sites
+        m2_eig = np.einsum("ij,i,ij->j", evecs_np.conj(), m_vals**2, evecs_np).real
+        ed_m2 = np.array(
+            [
+                float(np.sum(np.exp(-b * (evals_np - evals_np[0])) * m2_eig) / np.sum(np.exp(-b * (evals_np - evals_np[0]))))
+                for b in betas
+            ]
+        )
+
+        # 4x2 has 4 interaction shells of sizes {2, 30, 32, 6}; n_fock_samples=128 enumerates all 70 states exactly
+        rga = rgasampling_tv_exact_or_mcmc(spec, betas, dt=0.05, t_max_list=(2.0,), n_fock_samples=128, seed=0)[2.0]
+        rel_err = np.abs(rga - ed_m2) / ed_m2
+        assert float(np.max(rel_err)) < 0.06
+        assert float(np.max(rel_err[1:])) < 0.035
+
+        # Bipartite J -> -J symmetry leaves canonical M2(beta) invariant
+        spec_neg_j = TVLatticeSpec(Lx=4, Ly=2, J=-1.0, V=1.0)
+        rga_neg_j = rgasampling_tv_exact_or_mcmc(
+            spec_neg_j, betas, dt=0.05, t_max_list=(2.0,), n_fock_samples=128, seed=0
+        )[2.0]
+        assert np.allclose(rga_neg_j, rga, atol=1e-12, rtol=1e-12)

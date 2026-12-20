@@ -32,7 +32,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from gaussianx.experiment import read_arrays, write_arrays, write_rows
+from gaussianx.experiment import Config, Run, cache_or_run, read_arrays, write_arrays, write_rows
 from gaussianx.models import cavity_qed
 
 OUT_DIR = Path(__file__).resolve().parent
@@ -196,17 +196,43 @@ def double_well_gaps(g, *, well: str, frame: str, n_m: int, n_c: int, levels: in
     return e[1:] - e[0]
 
 
-def double_well_sweep(g, *, checkpoint: bool = False, **settings) -> np.ndarray:
-    """Excitation energies on a coupling grid, compiled once. A checkpoint saves each coupling as it finishes."""
+class DoubleWellSweep(Config):
+    """Identity of one checkpointed double-well coupling sweep."""
+
+    well: str
+    frame: str
+    n_m: int
+    n_c: int
+    levels: int = 6
+    g: tuple[float, ...] = ()
+
+
+def double_well_sweep(
+    g, *, checkpoint: bool = False, checkpoint_root: Path | None = None, **settings
+) -> np.ndarray:
+    """Excitation energies on a coupling grid, compiled once; checkpoints via `experiment.Run.checkpointed`."""
+    g_arr = np.asarray(g, dtype=np.float64)
     solve = jax.jit(lambda gg: double_well_gaps(gg, **settings))
-    path = DATA_DIR / "checkpoints" / ("_".join(f"{value}" for value in settings.values()) + ".nc")
-    done = read_arrays(path, as_dict=True) if checkpoint and path.exists() else {}
-    for gg in g:
-        if (key := f"{gg:.12g}") not in done:
-            done[key] = np.asarray(solve(gg))
-            if checkpoint:
-                write_arrays(path, done, dict.fromkeys(done, ("level",)))
-    return np.stack([done[f"{gg:.12g}"] for gg in g])
+    if not checkpoint:
+        return np.stack([np.asarray(solve(gg), dtype=np.float64) for gg in g_arr])
+    levels = int(settings.get("levels", 6))
+    cfg = DoubleWellSweep(g=tuple(float(x) for x in g_arr), **settings)
+
+    def _compute(run: Run):
+        init = (np.int64(0), np.zeros((g_arr.size, levels), dtype=np.float64))
+
+        def advance(carry):
+            idx, gaps = carry
+            i = int(idx)
+            out = gaps.copy()
+            out[i] = np.asarray(solve(g_arr[i]), dtype=np.float64)
+            return np.int64(i + 1), out
+
+        _, gaps = run.checkpointed(init, advance, lambda carry: int(carry[0]) >= g_arr.size)
+        return {"n_couplings": int(g_arr.size)}, {"gaps": gaps}
+
+    root = DATA_DIR / "checkpoints" if checkpoint_root is None else checkpoint_root
+    return cache_or_run(cfg, _compute, root=root).load_arrays()["gaps"]
 
 
 def ad_sweep(g: np.ndarray, well: str, scale: float = 1.0, checkpoint: bool = False) -> np.ndarray:
@@ -247,7 +273,7 @@ def compute_fig3(quick: bool, checks: list[dict]) -> None:
         ]
     write_arrays(DATA_DIR / "fig3.nc", data, DIMS["fig3"])
     write_csv("fig3_double_well_spectra.csv", rows)
-    shutil.rmtree(DATA_DIR / "checkpoints")
+    shutil.rmtree(DATA_DIR / "checkpoints", ignore_errors=True)
 
 
 def polarization_lengths() -> tuple[np.ndarray, np.ndarray, np.ndarray]:

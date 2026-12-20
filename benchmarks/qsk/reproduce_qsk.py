@@ -62,14 +62,10 @@ from benchmarks.qsk import entanglement_mc as emc
 from gaussianx import minimizers, plotting, solvers
 from gaussianx.geometry import spin_cartan
 from gaussianx.models import qsk
+from gaussianx.observable.entanglement import renyi2_purity_profile_mc_jit, spin_variance
 from gaussianx.operator import SpinHamiltonian
 
 _THIS_DIR = Path(__file__).resolve().parent
-
-# Muted, colorblind-friendly palette extending gaussianx plotting colors.
-TEAL = "#2A8C82"
-GOLD = "#C48B28"
-PLUM = "#7A4988"
 
 
 def _make_sharded_executor(single_fn):
@@ -213,9 +209,9 @@ def make_mc_profile_solver(N: int, Ls_half: np.ndarray, n_samples: int = 8192):
     def single(key, phi, M):
         M_sym = 0.5 * (M + M.T)
         M_sym = M_sym - jnp.diag(jnp.diag(M_sym))
-        v = emc.spin_variance(phi).astype(M_sym.dtype)
+        v = spin_variance(phi).astype(M_sym.dtype)
         keys_L = jax.random.split(key, nL)
-        q_means, _ = emc._mc_purity_profile_jit(keys_L, v, M_sym, masks, n_chunks, eff_batch)
+        q_means, _ = renyi2_purity_profile_mc_jit(keys_L, v, M_sym, masks, n_chunks, eff_batch)
         return q_means
 
     ex = _make_sharded_executor(single)
@@ -1439,7 +1435,13 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
     ins = ax.inset_axes([0.52, 0.54, 0.46, 0.44])
     ins.set_facecolor("white")
     ins.patch.set_alpha(0.96)
-    g_colors = {0.1: plotting.GRAY, 1.0: TEAL, 1.5: plotting.RUST, 2.0: GOLD, 3.0: plotting.BLUE}
+    g_colors = {
+        0.1: plotting.GRAY,
+        1.0: plotting.TEAL,
+        1.5: plotting.RUST,
+        2.0: plotting.GOLD,
+        3.0: plotting.BLUE,
+    }
     g_markers = {0.1: "v", 1.0: "o", 1.5: "D", 2.0: "s", 3.0: "^"}
     for g_val in [1.5, 2.0, 1.0, 3.0, 0.1]:
         sub = df1_in[np.isclose(df1_in["g"], g_val)].sort_values("N")
@@ -1529,7 +1531,7 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
     ax_l.legend(h_l, lbl_l, loc="upper right", ncol=len(ed_sizes) // 2 or 1, fontsize=6.5, columnspacing=0.9)
 
     # Right panels: chi_sg / N zoom g in [1.0, 2.3] for GCS (top) & CS (bottom)
-    size_palette = [GOLD, TEAL, plotting.BLUE, PLUM, plotting.INK]
+    size_palette = [plotting.GOLD, plotting.TEAL, plotting.BLUE, plotting.PLUM, plotting.INK]
     size_markers = ["^", "s", "o", "D", "v"]
     z_sizes = sorted(df2_r["N"].unique())
     for ax_p, meth, gc_ref, gc_label, gc_x, gc_ha, ptitle in [
@@ -1589,7 +1591,7 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
     # Fig. 3 top: QSK GCS S_2(L; N) at g = 1.0, h = 0
     sub_qsk = df3[df3["ensemble"] == "QSK_GCS_g1"]
     qsk_Ns = sorted(sub_qsk["N"].unique())
-    qsk_cols = [GOLD, TEAL, plotting.BLUE, PLUM]
+    qsk_cols = [plotting.GOLD, plotting.TEAL, plotting.BLUE, plotting.PLUM]
     for i_n, N_val in enumerate(qsk_Ns):
         s = sub_qsk[sub_qsk["N"] == N_val].sort_values("L")
         col = qsk_cols[i_n % len(qsk_cols)]
@@ -1628,7 +1630,7 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
     sub_goe = df3[df3["ensemble"] == "WGS_GOE_1over2N"]
     sub_txt = df3[df3["ensemble"] == "WGS_text_1overN"]
     wgs_Ns = sorted(sub_goe["N"].unique())
-    wgs_cols = [GOLD, TEAL, plotting.BLUE, plotting.RUST]
+    wgs_cols = [plotting.GOLD, plotting.TEAL, plotting.BLUE, plotting.RUST]
     for i_n, N_val in enumerate(wgs_Ns):
         col = wgs_cols[i_n % len(wgs_cols)]
         sg = sub_goe[sub_goe["N"] == N_val].sort_values("L")
@@ -1714,7 +1716,7 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
     ax5a_r.spines["right"].set_color(plotting.GRAY)
     ax5a_r.spines["top"].set_visible(False)
     h_vals = sorted(sub_h["h"].unique())
-    h_cols = [plotting.BLUE, TEAL, GOLD, plotting.RUST]
+    h_cols = [plotting.BLUE, plotting.TEAL, plotting.GOLD, plotting.RUST]
     lines_a = []
     labels_a = []
     for ih, hv in enumerate(h_vals):

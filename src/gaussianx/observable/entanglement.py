@@ -24,7 +24,7 @@ import math
 import warnings
 from collections.abc import Sequence
 from functools import partial
-from typing import Literal
+from typing import Any, Literal
 
 import jax
 import jax.numpy as jnp
@@ -32,7 +32,7 @@ from jax.scipy.linalg import expm
 import numpy as np
 from jax import Array
 
-from ..gaussian import bosons
+from ..gaussian import bosons, fermions
 from ..gaussian.fermion_overlap import slater_gram
 
 
@@ -41,14 +41,6 @@ def spin_variance(phi: Array) -> Array:
     p_up = phi[..., 0].real ** 2 + phi[..., 0].imag ** 2
     p_dn = phi[..., 1].real ** 2 + phi[..., 1].imag ** 2
     return jnp.clip(4.0 * p_up * p_dn, 0.0, 1.0)
-
-
-def _unit_scale(units: Literal["nats", "bits"]) -> float:
-    if units == "nats":
-        return 1.0
-    if units == "bits":
-        return 1.0 / math.log(2.0)
-    raise ValueError(f"Unknown entropy units {units!r}; expected 'nats' or 'bits'.")
 
 
 def renyi2_purity_exact(
@@ -108,7 +100,7 @@ def renyi2_entropy(
     units: Literal["nats", "bits"] = "nats",
 ) -> Array:
     r"""Exact Rényi-2 entanglement entropy $S_2(A) = -\log \mathrm{Tr}(\rho_A^2)$ in nats or bits."""
-    scale = _unit_scale(units)
+    scale = fermions.entropy_unit_scale(units)
     q_A = renyi2_purity_exact(phi, M, subsystem_A)
     return -scale * jnp.log(jnp.maximum(q_A, jnp.finfo(q_A.dtype).tiny))
 
@@ -121,7 +113,7 @@ def renyi2_single_spin_exact(
     units: Literal["nats", "bits"] = "nats",
 ) -> tuple[Array, Array]:
     r"""Exact $O(N)$ single-spin Rényi-2 entropy and purity for $A = \{\mathrm{site}\}$."""
-    scale = _unit_scale(units)
+    scale = fermions.entropy_unit_scale(units)
     M_sym = 0.5 * (M + M.T)
     M_sym = M_sym - jnp.diag(jnp.diag(M_sym))
     v = spin_variance(phi).astype(M_sym.dtype)
@@ -235,7 +227,7 @@ def renyi2_mc(
     tuple[float, float, float, float]
         `(S2, se_S2, q_mean, se_q)` as Python floats.
     """
-    scale = _unit_scale(units)
+    scale = fermions.entropy_unit_scale(units)
     N = int(phi.shape[0])
     A_idx = tuple(int(i) for i in subsystem_A)
     A_set = set(A_idx)
@@ -297,7 +289,7 @@ def renyi2_profile_mc(
     tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
         Arrays `(S2, se_S2, q_mean, se_q)` of shape `(len(L_values),)`.
     """
-    scale = _unit_scale(units)
+    scale = fermions.entropy_unit_scale(units)
     N = int(phi.shape[0])
     L_arr = np.asarray(L_values, dtype=np.int32)
     M_sym = 0.5 * (M + M.T)
@@ -371,6 +363,104 @@ def _slater_swap_det_block(
     return jnp.linalg.det(M_mat)
 
 
+def _masked_slater_block_overlaps(
+    orbitals: Array, mask_a: Array
+) -> tuple[Array, Array]:
+    r"""Return `(A_ov, B_ov)` of shape `(M, M, K, K)` for static-shape boolean site mask `mask_a`."""
+    m, n_tot, k = orbitals.shape
+    ma = mask_a.astype(orbitals.real.dtype)
+    mb = (~mask_a).astype(orbitals.real.dtype)
+    UA_f = (orbitals * ma[None, :, None]).transpose(1, 0, 2).reshape(n_tot, m * k)
+    UB_f = (orbitals * mb[None, :, None]).transpose(1, 0, 2).reshape(n_tot, m * k)
+    A_ov = (UA_f.conj().T @ UA_f).reshape(m, k, m, k).transpose(0, 2, 1, 3)
+    B_ov = (UB_f.conj().T @ UB_f).reshape(m, k, m, k).transpose(0, 2, 1, 3)
+    return A_ov, B_ov
+
+
+def _prep_slater_swap_state(
+    state,
+    *,
+    site_order: Sequence[int] | Array | None = None,
+    caller: str = "gaussian_sum_renyi2_purity",
+) -> tuple[int, Any, tuple[Array, ...], Array, Array, Array, tuple[Array, Array, Array]]:
+    """Validate a fermionic `GaussianSum` / Slater state and precompute SWAP contraction inputs."""
+    from ..vqs.gaussian_sum import GaussianSum, SlaterKet
+    from ..vqs.slater import SpinSlater
+
+    if isinstance(state, (SlaterKet, SpinSlater)):
+        rdtype = jax.tree.leaves(state)[0].real.dtype
+        state = GaussianSum.from_branches(jnp.ones((1,), dtype=rdtype), [state])
+    if not isinstance(state, GaussianSum):
+        raise TypeError(
+            f"{caller} expects GaussianSum[SlaterKet|SpinSlater] "
+            f"(or single SlaterKet/SpinSlater), got {type(state).__name__}."
+        )
+
+    br = state.branches
+    if isinstance(br, SlaterKet):
+        orb = br.orbitals
+        if site_order is not None:
+            orb = orb[:, jnp.asarray(site_order, dtype=jnp.int32), :]
+        n_total = int(orb.shape[-2])
+        orbitals: tuple[Array, ...] = (orb,)
+        S_ov = slater_gram(orb)
+    elif isinstance(br, SpinSlater):
+        orb_dn, orb_up = br.down, br.up
+        if site_order is not None:
+            perm = jnp.asarray(site_order, dtype=jnp.int32)
+            orb_dn = orb_dn[:, perm, :]
+            orb_up = orb_up[:, perm, :]
+        n_total = int(orb_dn.shape[-2])
+        orbitals = (orb_dn, orb_up)
+        S_ov = slater_gram(orb_dn) * slater_gram(orb_up)
+    else:
+        raise TypeError(
+            f"{caller} supports SlaterKet or SpinSlater branches, got {type(br).__name__}."
+        )
+
+    rdtype = state.coeffs.real.dtype
+    m = state.n_branches
+    dtype = jnp.result_type(state.coeffs, S_ov)
+    c = jnp.asarray(state.coeffs, dtype=dtype)
+    c_conj = c.conj()
+    # S_ov[beta, alpha] = <beta | alpha>
+    norm2 = jnp.real(jnp.vdot(c, S_ov @ c))
+    w_bd = jnp.outer(c_conj, c_conj)
+    tiny_norm = jnp.asarray(1.0e-300 if rdtype == jnp.float64 else 1.0e-30, dtype=rdtype)
+    denom = jnp.maximum(norm2 * norm2, tiny_norm)
+
+    # Enumerate unique (alpha <= gamma) pairs exploiting T_{a,b,g,d} = T_{g,d,a,b}.
+    tri_a, tri_g = np.triu_indices(m)
+    a_pairs = jnp.asarray(tri_a, dtype=jnp.int32)
+    g_pairs = jnp.asarray(tri_g, dtype=jnp.int32)
+    mult = jnp.asarray(np.where(tri_a == tri_g, 1.0, 2.0), dtype=rdtype)
+    return n_total, rdtype, orbitals, c, w_bd, denom, (a_pairs, g_pairs, mult)
+
+
+def _eval_slater_swap_purity(
+    orbitals: tuple[Array, ...],
+    c: Array,
+    w_bd: Array,
+    denom: Array,
+    pairs: tuple[Array, Array, Array],
+    mask_a: Array,
+) -> Array:
+    r"""Evaluate exact division-free $\mathrm{Tr}(\rho_A^2)$ for boolean subsystem mask `mask_a`."""
+    rdtype = denom.dtype
+    overlaps = tuple(_masked_slater_block_overlaps(orb, mask_a) for orb in orbitals)
+
+    def _scan_step(acc, pair_data):
+        alpha, gamma, factor = pair_data
+        T_bd = _slater_swap_det_block(overlaps[0][0], overlaps[0][1], alpha, gamma)
+        for A_ov, B_ov in overlaps[1:]:
+            T_bd = T_bd * _slater_swap_det_block(A_ov, B_ov, alpha, gamma)
+        contrib = factor * c[alpha] * c[gamma] * jnp.sum(w_bd * T_bd)
+        return acc + jnp.real(contrib).astype(rdtype), None
+
+    num, _ = jax.lax.scan(_scan_step, jnp.zeros((), dtype=rdtype), pairs)
+    return num / denom
+
+
 def gaussian_sum_renyi2_purity(
     state,
     subsystem_sites: Array | Sequence[int],
@@ -401,84 +491,19 @@ def gaussian_sum_renyi2_purity(
     `SpinSlater`, and accumulated via a memory-bounded `jax.lax.scan` over the
     $M(M+1)/2$ symmetric $(\alpha \le \gamma)$ pairs ($O(M^2 K^2)$ peak memory).
     """
-    from ..vqs.gaussian_sum import GaussianSum, SlaterKet
-    from ..vqs.slater import SpinSlater
-
-    if isinstance(state, (SlaterKet, SpinSlater)):
-        rdtype = jax.tree.leaves(state)[0].real.dtype
-        state = GaussianSum.from_branches(jnp.ones((1,), dtype=rdtype), [state])
-    if not isinstance(state, GaussianSum):
-        raise TypeError(
-            f"gaussian_sum_renyi2_purity expects GaussianSum[SlaterKet|SpinSlater] "
-            f"(or single SlaterKet/SpinSlater), got {type(state).__name__}."
-        )
-
-    br = state.branches
-    if isinstance(br, SlaterKet):
-        n_total = int(br.orbitals.shape[-2])
-        is_spin = False
-    elif isinstance(br, SpinSlater):
-        n_total = int(br.down.shape[-2])
-        is_spin = True
-    else:
-        raise TypeError(
-            f"gaussian_sum_renyi2_purity supports SlaterKet or SpinSlater branches, "
-            f"got {type(br).__name__}."
-        )
-
+    n_total, rdtype, orbitals, c, w_bd, denom, pairs = _prep_slater_swap_state(
+        state, caller="gaussian_sum_renyi2_purity"
+    )
     a_list = sorted({int(i) for i in np.asarray(subsystem_sites).ravel().tolist()})
     if any(i < 0 or i >= n_total for i in a_list):
         raise ValueError(
             f"subsystem_sites entries must lie in [0, {n_total - 1}], got {a_list}."
         )
-    a_set = set(a_list)
-    b_list = [i for i in range(n_total) if i not in a_set]
-    rdtype = state.coeffs.real.dtype
-    if len(a_list) == 0 or len(b_list) == 0:
+    if len(a_list) == 0 or len(a_list) == n_total:
         return jnp.ones((), dtype=rdtype)
 
     mask_a = jnp.zeros((n_total,), dtype=bool).at[jnp.asarray(a_list, dtype=jnp.int32)].set(True)
-    m = state.n_branches
-
-    if not is_spin:
-        A_ov, B_ov = _masked_slater_block_overlaps(br.orbitals, mask_a)
-        S_ov = slater_gram(br.orbitals)
-        A_dn = B_dn = A_up = B_up = None
-    else:
-        A_dn, B_dn = _masked_slater_block_overlaps(br.down, mask_a)
-        A_up, B_up = _masked_slater_block_overlaps(br.up, mask_a)
-        S_ov = slater_gram(br.down) * slater_gram(br.up)
-        A_ov = B_ov = None
-
-    dtype = jnp.result_type(state.coeffs, S_ov)
-    c = jnp.asarray(state.coeffs, dtype=dtype)
-    c_conj = c.conj()
-    # S_ov[beta, alpha] = <beta | alpha>
-    norm2 = jnp.real(jnp.vdot(c, S_ov @ c))
-    w_bd = jnp.outer(c_conj, c_conj)  # (M, M) indexed by (beta, delta)
-
-    # Enumerate unique (alpha <= gamma) pairs exploiting T_{a,b,g,d} = T_{g,d,a,b}.
-    tri_a, tri_g = np.triu_indices(m)
-    a_pairs = jnp.asarray(tri_a, dtype=jnp.int32)
-    g_pairs = jnp.asarray(tri_g, dtype=jnp.int32)
-    mult = jnp.asarray(np.where(tri_a == tri_g, 1.0, 2.0), dtype=rdtype)
-
-    def _scan_step(acc, pair_data):
-        alpha, gamma, factor = pair_data
-        if not is_spin:
-            T_bd = _slater_swap_det_block(A_ov, B_ov, alpha, gamma)
-        else:
-            T_dn = _slater_swap_det_block(A_dn, B_dn, alpha, gamma)
-            T_up = _slater_swap_det_block(A_up, B_up, alpha, gamma)
-            T_bd = T_dn * T_up
-        contrib = factor * c[alpha] * c[gamma] * jnp.sum(w_bd * T_bd)
-        return acc + jnp.real(contrib).astype(rdtype), None
-
-    num, _ = jax.lax.scan(
-        _scan_step, jnp.zeros((), dtype=rdtype), (a_pairs, g_pairs, mult)
-    )
-    tiny = jnp.asarray(1.0e-300 if rdtype == jnp.float64 else 1.0e-30, dtype=rdtype)
-    return num / jnp.maximum(norm2 * norm2, tiny)
+    return _eval_slater_swap_purity(orbitals, c, w_bd, denom, pairs, mask_a)
 
 
 def gaussian_sum_renyi2_entropy(
@@ -495,24 +520,10 @@ def gaussian_sum_renyi2_entropy(
     (without forming a Fock basis), using a division-free formula that handles
     orthogonal branch pairs ($S_{\alpha\beta} = 0$) exactly.
     """
-    scale = _unit_scale(units)
+    scale = fermions.entropy_unit_scale(units)
     purity = gaussian_sum_renyi2_purity(state, subsystem_sites)
     tiny = jnp.finfo(purity.dtype).tiny
     return -scale * jnp.log(jnp.maximum(purity, tiny))
-
-
-def _masked_slater_block_overlaps(
-    orbitals: Array, mask_a: Array
-) -> tuple[Array, Array]:
-    r"""Return `(A_ov, B_ov)` of shape `(M, M, K, K)` for static-shape boolean site mask `mask_a`."""
-    m, n_tot, k = orbitals.shape
-    ma = mask_a.astype(orbitals.real.dtype)
-    mb = (~mask_a).astype(orbitals.real.dtype)
-    UA_f = (orbitals * ma[None, :, None]).transpose(1, 0, 2).reshape(n_tot, m * k)
-    UB_f = (orbitals * mb[None, :, None]).transpose(1, 0, 2).reshape(n_tot, m * k)
-    A_ov = (UA_f.conj().T @ UA_f).reshape(m, k, m, k).transpose(0, 2, 1, 3)
-    B_ov = (UB_f.conj().T @ UB_f).reshape(m, k, m, k).transpose(0, 2, 1, 3)
-    return A_ov, B_ov
 
 
 def gaussian_sum_renyi2_profile(
@@ -532,50 +543,15 @@ def gaussian_sum_renyi2_profile(
     recompilations. Works inside `jax.jit` and `jax.vmap` for `GaussianSum[SlaterKet]`,
     `GaussianSum[SpinSlater]`, and single `SlaterKet` / `SpinSlater` states.
     """
-    from ..vqs.gaussian_sum import GaussianSum, SlaterKet
-    from ..vqs.slater import SpinSlater
-
-    scale = _unit_scale(units)
-    if isinstance(state, (SlaterKet, SpinSlater)):
-        rdtype = jax.tree.leaves(state)[0].real.dtype
-        state = GaussianSum.from_branches(jnp.ones((1,), dtype=rdtype), [state])
-    if not isinstance(state, GaussianSum):
-        raise TypeError(
-            f"gaussian_sum_renyi2_profile expects GaussianSum[SlaterKet|SpinSlater] "
-            f"(or single SlaterKet/SpinSlater), got {type(state).__name__}."
-        )
-
-    br = state.branches
-    if isinstance(br, SlaterKet):
-        orb = br.orbitals
-        if site_order is not None:
-            orb = orb[:, jnp.asarray(site_order, dtype=jnp.int32), :]
-        n_total = int(orb.shape[-2])
-        is_spin = False
-        S_ov = slater_gram(orb)
-        orb_dn = orb_up = None
-    elif isinstance(br, SpinSlater):
-        orb_dn, orb_up = br.down, br.up
-        if site_order is not None:
-            perm = jnp.asarray(site_order, dtype=jnp.int32)
-            orb_dn = orb_dn[:, perm, :]
-            orb_up = orb_up[:, perm, :]
-        n_total = int(orb_dn.shape[-2])
-        is_spin = True
-        S_ov = slater_gram(orb_dn) * slater_gram(orb_up)
-        orb = None
-    else:
-        raise TypeError(
-            f"gaussian_sum_renyi2_profile supports SlaterKet or SpinSlater branches, "
-            f"got {type(br).__name__}."
-        )
-
+    scale = fermions.entropy_unit_scale(units)
+    n_total, rdtype, orbitals, c, w_bd, denom, pairs = _prep_slater_swap_state(
+        state, site_order=site_order, caller="gaussian_sum_renyi2_profile"
+    )
     cut_arr = (
         jnp.arange(1, n_total, dtype=jnp.int32)
         if cut_sizes is None
         else jnp.asarray(cut_sizes, dtype=jnp.int32).ravel()
     )
-    rdtype = state.coeffs.real.dtype
     if cut_arr.shape[0] == 0:
         empty = jnp.zeros((0,), dtype=rdtype)
         return (empty, empty) if return_purity else empty
@@ -583,45 +559,13 @@ def gaussian_sum_renyi2_profile(
     masks = jnp.arange(n_total, dtype=jnp.int32)[None, :] < cut_arr[:, None]
     trivial = (cut_arr <= 0) | (cut_arr >= n_total)
 
-    m = state.n_branches
-    dtype = jnp.result_type(state.coeffs, S_ov)
-    c = jnp.asarray(state.coeffs, dtype=dtype)
-    c_conj = c.conj()
-    norm2 = jnp.real(jnp.vdot(c, S_ov @ c))
-    w_bd = jnp.outer(c_conj, c_conj)
-    tiny_norm = jnp.asarray(1.0e-300 if rdtype == jnp.float64 else 1.0e-30, dtype=rdtype)
-    denom = jnp.maximum(norm2 * norm2, tiny_norm)
-
-    tri_a, tri_g = np.triu_indices(m)
-    a_pairs = jnp.asarray(tri_a, dtype=jnp.int32)
-    g_pairs = jnp.asarray(tri_g, dtype=jnp.int32)
-    mult = jnp.asarray(np.where(tri_a == tri_g, 1.0, 2.0), dtype=rdtype)
-
     def _eval_cut(_carry, cut_item):
         mask_a, is_triv = cut_item
-        if not is_spin:
-            A_ov, B_ov = _masked_slater_block_overlaps(orb, mask_a)
-            A_dn = B_dn = A_up = B_up = None
-        else:
-            A_dn, B_dn = _masked_slater_block_overlaps(orb_dn, mask_a)
-            A_up, B_up = _masked_slater_block_overlaps(orb_up, mask_a)
-            A_ov = B_ov = None
-
-        def _pair_step(acc, pair_data):
-            alpha, gamma, factor = pair_data
-            if not is_spin:
-                T_bd = _slater_swap_det_block(A_ov, B_ov, alpha, gamma)
-            else:
-                T_bd = _slater_swap_det_block(A_dn, B_dn, alpha, gamma) * _slater_swap_det_block(
-                    A_up, B_up, alpha, gamma
-                )
-            contrib = factor * c[alpha] * c[gamma] * jnp.sum(w_bd * T_bd)
-            return acc + jnp.real(contrib).astype(rdtype), None
-
-        num, _ = jax.lax.scan(
-            _pair_step, jnp.zeros((), dtype=rdtype), (a_pairs, g_pairs, mult)
+        q = jnp.where(
+            is_triv,
+            jnp.ones((), dtype=rdtype),
+            _eval_slater_swap_purity(orbitals, c, w_bd, denom, pairs, mask_a),
         )
-        q = jnp.where(is_triv, jnp.ones((), dtype=rdtype), num / denom)
         return None, q
 
     _, purities = jax.lax.scan(_eval_cut, None, (masks, trivial))
@@ -1108,7 +1052,7 @@ def subsystem_lyapunov_rate(
         Exact subsystem linear rate $\Lambda_A$, integer logarithmic coefficient $C_A$,
         generic Theorem 2–3 bounds, genericity flag, and underlying spectrum.
     """
-    scale = _unit_scale(units)
+    scale = fermions.entropy_unit_scale(units)
     K_np = _check_generator(K)
     n_modes = K_np.shape[0] // 2
     sub_list = tuple(sorted({int(i) for i in np.asarray(subsystem_indices).ravel().tolist()}))
@@ -1262,6 +1206,34 @@ def boson_mode_renyi_entropy_from_log_nu(
     return jnp.where(is_zero, jnp.zeros_like(ell), jnp.where(is_large, s_large, s_finite))
 
 
+def _boson_log_nu_and_singular_vals(F_A: Array) -> tuple[Array, Array]:
+    r"""Compute ascending $\ln \nu_k \ge 0$ and singular values $s$ of `F_A` from one thin SVD."""
+    F = jnp.asarray(F_A)
+    n2 = F.shape[-2]
+    if n2 % 2 != 0:
+        raise ValueError(f"Expected even row dimension 2*N_A, got shape {F.shape}.")
+    nA = n2 // 2
+    if nA == 0:
+        empty = jnp.zeros(F.shape[:-2] + (0,), dtype=F.dtype)
+        return empty, empty
+
+    U, s, _ = jnp.linalg.svd(F, full_matrices=False)
+    tiny = jnp.asarray(jnp.finfo(F.dtype).tiny, dtype=F.dtype)
+    if nA == 1:
+        log_nu = jnp.log(jnp.maximum(s[..., 0], tiny)) + jnp.log(jnp.maximum(s[..., 1], tiny))
+        return jnp.maximum(log_nu, 0.0)[..., None], s
+
+    s_max = jnp.maximum(jnp.max(s, axis=-1, keepdims=True), tiny)
+    st = s / s_max
+    # U^T sigma_A U using bosons.apply_sigma without constructing dense sigma_A.
+    A_skew = jnp.swapaxes(U, -1, -2) @ bosons.apply_sigma(U, axis=-2)
+    H_t = 1j * (st[..., :, None] * A_skew * st[..., None, :])
+    H_t = 0.5 * (H_t + jnp.swapaxes(H_t.conj(), -1, -2))
+    nu_t = jnp.linalg.eigvalsh(H_t)[..., nA:]
+    log_nu = 2.0 * jnp.log(s_max) + jnp.log(jnp.maximum(nu_t, tiny))
+    return jnp.maximum(log_nu, 0.0), s
+
+
 def boson_subsystem_log_symplectic_eigenvalues(F_A: Array) -> Array:
     r"""Compute ascending $\ln \nu_k \ge 0$ of $\Gamma_A = F_A F_A^{\mathsf{T}}$ without squaring $F_A$.
 
@@ -1275,29 +1247,7 @@ def boson_subsystem_log_symplectic_eigenvalues(F_A: Array) -> Array:
       $\tilde{H} = i\,\mathrm{diag}(\tilde{s})\,(U^{\mathsf{T}} \sigma_A U)\,\mathrm{diag}(\tilde{s})$
       with $\tilde{s} = s / s_{\max}$ and returns $2 \ln s_{\max} + \ln \tilde{\nu}_k$.
     """
-    F = jnp.asarray(F_A)
-    n2 = F.shape[-2]
-    if n2 % 2 != 0:
-        raise ValueError(f"Expected even row dimension 2*N_A, got shape {F.shape}.")
-    nA = n2 // 2
-    if nA == 0:
-        return jnp.zeros(F.shape[:-2] + (0,), dtype=F.dtype)
-
-    U, s, _ = jnp.linalg.svd(F, full_matrices=False)
-    tiny = jnp.asarray(jnp.finfo(F.dtype).tiny, dtype=F.dtype)
-    if nA == 1:
-        log_nu = jnp.log(jnp.maximum(s[..., 0], tiny)) + jnp.log(jnp.maximum(s[..., 1], tiny))
-        return jnp.maximum(log_nu, 0.0)[..., None]
-
-    s_max = jnp.maximum(jnp.max(s, axis=-1, keepdims=True), tiny)
-    st = s / s_max
-    # U^T sigma_A U using bosons._apply_sigma without constructing dense sigma_A.
-    A_skew = jnp.swapaxes(U, -1, -2) @ bosons._apply_sigma(U, axis=-2)
-    H_t = 1j * (st[..., :, None] * A_skew * st[..., None, :])
-    H_t = 0.5 * (H_t + jnp.swapaxes(H_t.conj(), -1, -2))
-    nu_t = jnp.linalg.eigvalsh(H_t)[..., nA:]
-    log_nu = 2.0 * jnp.log(s_max) + jnp.log(jnp.maximum(nu_t, tiny))
-    return jnp.maximum(log_nu, 0.0)
+    return _boson_log_nu_and_singular_vals(F_A)[0]
 
 
 def boson_gaussian_entanglement_trajectory(
@@ -1341,7 +1291,7 @@ def boson_gaussian_entanglement_trajectory(
         Times, log symplectic eigenvalues $\ln \nu_k(t)$, von Neumann entropy $S_A(t)$,
         Rényi-2 entropy $R_A(t)$, and dictionary of requested Rényi-$\alpha$ trajectories.
     """
-    scale = _unit_scale(units)
+    scale = fermions.entropy_unit_scale(units)
     G0 = jnp.asarray(Gamma0)
     K_j = jnp.asarray(K, dtype=G0.dtype)
     t_arr = jnp.asarray(times, dtype=G0.dtype)
@@ -1374,14 +1324,13 @@ def boson_gaussian_entanglement_trajectory(
 
     G0_sym = 0.5 * (G0 + G0.T)
     L0 = jnp.linalg.cholesky(G0_sym)
-    idx_A = bosons._blocked_indices(n_modes, sub_list)
+    idx_A = bosons.blocked_indices(n_modes, sub_list)
 
     def _one_time(t: Array) -> tuple[Array, Array]:
         M_t = expm(t * K_j)
         F_A = M_t[idx_A, :] @ L0
-        log_nu = boson_subsystem_log_symplectic_eigenvalues(F_A)
+        log_nu, s = _boson_log_nu_and_singular_vals(F_A)
         # Direct SVD Rényi-2: R_A = sum_j log(s_j) = 0.5 * log det(Gamma_A)
-        s = jnp.linalg.svd(F_A, compute_uv=False)
         tiny = jnp.asarray(jnp.finfo(G0.dtype).tiny, dtype=G0.dtype)
         r2 = jnp.maximum(jnp.sum(jnp.log(jnp.maximum(s, tiny))), 0.0)
         return log_nu, r2

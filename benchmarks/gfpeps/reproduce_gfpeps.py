@@ -153,16 +153,6 @@ def _hardware_summary() -> dict[str, Any]:
     }
 
 
-def _write_csv(path: Path, fieldnames: list[str], rows: list[dict[str, Any]]) -> None:
-    # Keep reruns of the existing tables free of line-ending-only changes.
-    ending = "\n"
-    if path.exists():
-        with path.open("rb") as previous:
-            if previous.readline().endswith(b"\r\n"):
-                ending = "\r\n"
-    write_rows(path, rows, fieldnames, lineterminator=ending)
-
-
 # ---------------------------------------------------------------------------
 # Suite 1: Kraus–Schuch–Verstraete–Cirac (arXiv:0904.4667)
 # ---------------------------------------------------------------------------
@@ -192,10 +182,10 @@ def _run_kraus_0904(task: Kraus0904Task, *, force: bool = False) -> dict[str, An
                         "err_fft_vs_fock": float(jnp.max(jnp.abs(G_fft - G_fk))),
                     }
                 )
-            _write_csv(
+            write_rows(
                 BENCH_DIR / "kraus_0904_fock_check.csv",
-                ["model", "bc", "proj_norm", "err_fft_vs_schur", "err_fft_vs_fock"],
                 fock_rows,
+                ["model", "bc", "proj_norm", "err_fft_vs_schur", "err_fft_vs_fock"],
             )
 
             # 2. Exact 4097x4097 odd-lattice critical correlations (0904.4667 Fig. 3b / Corr.pdf)
@@ -243,10 +233,10 @@ def _run_kraus_0904(task: Kraus0904Task, *, force: bool = False) -> dict[str, An
                             "ratio": exact_val / max(asymp_val, 1e-30),
                         }
                     )
-            _write_csv(
+            write_rows(
                 BENCH_DIR / "kraus_0904_correlations.csv",
-                ["kind", "direction", "n1", "n2", "exact", "asymptotic", "ratio"],
                 corr_rows,
+                ["kind", "direction", "n1", "n2", "exact", "asymptotic", "ratio"],
             )
 
             # 3. Critical vs gapped correlation decay on 129x129
@@ -267,10 +257,10 @@ def _run_kraus_0904(task: Kraus0904Task, *, force: bool = False) -> dict[str, An
                         "m1.0": float(tns[1.0][r, 0]),
                     }
                 )
-            _write_csv(
+            write_rows(
                 BENCH_DIR / "kraus_0904_gapped_decay.csv",
-                ["r", "m0_critical", "m0.2", "m0.5", "m1.0"],
                 gap_rows,
+                ["r", "m0_critical", "m0.2", "m0.5", "m1.0"],
             )
 
             # 4. Variational GfPEPS convergence vs chi = 1, 2, 3 on 2D spinless chiral p+ip (10x10 APBC)
@@ -321,10 +311,10 @@ def _run_kraus_0904(task: Kraus0904Task, *, force: bool = False) -> dict[str, An
                         "steps": best_res.steps,
                     }
                 )
-            _write_csv(
+            write_rows(
                 BENCH_DIR / "kraus_0904_var_chi.csv",
-                ["chi", "E_gfpeps", "E_exact", "rel_err", "chern", "purity_err", "steps"],
                 var_rows,
+                ["chi", "E_gfpeps", "E_exact", "rel_err", "chern", "purity_err", "steps"],
             )
 
         elapsed = time.perf_counter() - t0
@@ -367,10 +357,10 @@ def _run_wahl_1308(task: Wahl1308Task, *, force: bool = False) -> dict[str, Any]
                         "corr_diag": float(tn_np[d, d]),
                     }
                 )
-            _write_csv(
+            write_rows(
                 BENCH_DIR / "wahl_1308_analytical_decay.csv",
-                ["d", "r_axis", "corr_x", "corr_y", "r_diag", "corr_diag"],
                 an_rows,
+                ["d", "r_axis", "corr_x", "corr_y", "r_diag", "corr_diag"],
             )
 
             # 2. Fig. 3a: 10x10 QWZ (e_S=1, T=0) covariance fit across chi = 2, 4, 6, 8
@@ -430,10 +420,10 @@ def _run_wahl_1308(task: Wahl1308Task, *, force: bool = False) -> dict[str, Any]
                         "hall_err": abs(sig + 1.0),
                     }
                 )
-            _write_csv(
+            write_rows(
                 BENCH_DIR / "wahl_1308_chi_convergence.csv",
-                ["chi", "delta_complex_tr", "delta_majorana_tr", "S_gfpeps", "hall_cond", "hall_err"],
                 chi_rows,
+                ["chi", "delta_complex_tr", "delta_majorana_tr", "S_gfpeps", "hall_cond", "hall_err"],
             )
 
             # 3. Fig. 3b & 3c: 10x10 QWZ (e_S=1, chi=2) finite-temperature free energy sweep
@@ -485,10 +475,10 @@ def _run_wahl_1308(task: Wahl1308Task, *, force: bool = False) -> dict[str, Any]
                         "hall_gfpeps": sig_g,
                     }
                 )
-            _write_csv(
+            write_rows(
                 BENCH_DIR / "wahl_1308_thermal.csv",
-                ["T", "S_ex", "S_gfpeps", "F_ex", "F_gfpeps", "rel_F_err", "hall_ex", "hall_gfpeps"],
                 thermal_rows,
+                ["T", "S_ex", "S_gfpeps", "F_ex", "F_gfpeps", "rel_F_err", "hall_ex", "hall_gfpeps"],
             )
 
             # 4. Fig. 3d: 10x10 QWZ (T=0, chi=2) QPT scan over e_S in [-1, 1]
@@ -532,10 +522,10 @@ def _run_wahl_1308(task: Wahl1308Task, *, force: bool = False) -> dict[str, Any]
                         "chern_raw": c_val,
                     }
                 )
-            _write_csv(
+            write_rows(
                 BENCH_DIR / "wahl_1308_es_scan.csv",
-                ["e_S", "E_ex", "E_gfpeps", "rel_E_err", "chern", "chern_raw"],
                 es_rows,
+                ["e_S", "E_ex", "E_gfpeps", "rel_E_err", "chern", "chern_raw"],
             )
 
         elapsed = time.perf_counter() - t0
@@ -574,7 +564,7 @@ def _chern_insulator_boundary(task: Wahl1405Task) -> None:
         dict(zip(columns, values, strict=True))
         for values in zip(*columns.values(), strict=True)
     ]
-    _write_csv(BENCH_DIR / "wahl_1405_chern1_boundary.csv", list(columns), rows)
+    write_rows(BENCH_DIR / "wahl_1405_chern1_boundary.csv", rows, list(columns))
 
 
 def _fit_disorder_gap(nv: np.ndarray, gaps: np.ndarray, *, weighted: bool) -> dict[str, float]:
@@ -640,10 +630,10 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
                             "chern": chern,
                         }
                     )
-            _write_csv(
+            write_rows(
                 BENCH_DIR / "wahl_1405_phases.csv",
-                ["mu0", "nu0", "gap", "chern"],
                 phase_rows,
+                ["mu0", "nu0", "gap", "chern"],
             )
 
             # 2. Boundary spectra: chiral SC (Fig. 7), trivial C=0 (Fig. 8), and C=2 (Fig. 13)
@@ -682,8 +672,9 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
                         "triv_mu0.75": float(triv_curves[0.75][i]),
                     }
                 )
-            _write_csv(
+            write_rows(
                 BENCH_DIR / "wahl_1405_boundary_spectra.csv",
+                bnd_rows,
                 [
                     "ky_0_2pi",
                     "sc_lam0.25",
@@ -694,7 +685,6 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
                     "triv_mu0.50",
                     "triv_mu0.75",
                 ],
-                bnd_rows,
             )
 
             # C = 2 boundary spectrum (Fig. 13), omitting the singular momenta.
@@ -720,10 +710,10 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
                 }
                 for i in range(len(ky_c2))
             ]
-            _write_csv(
+            write_rows(
                 BENCH_DIR / "wahl_1405_chern2_spectrum.csv",
-                ["ky", "band0", "band1"],
                 c2_rows,
+                ["ky", "band0", "band1"],
             )
 
             # 3. Fig. 12: boundary dispersion, edge convergence and edge coupling.
@@ -749,8 +739,9 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
                     row[f"sigmaR_N{N_col}"] = float(conv_data[N_col][0][i])
                     row[f"DRL_N{N_col}"] = float(conv_data[N_col][1][i])
                 conv_rows.append(row)
-            _write_csv(
+            write_rows(
                 BENCH_DIR / "wahl_1405_cylinder_convergence.csv",
+                conv_rows,
                 [
                     "ky",
                     "sigmaR_N1",
@@ -762,7 +753,6 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
                     "sigmaR_N100",
                     "DRL_N100",
                 ],
-                conv_rows,
             )
 
             # 4. Cylinder entanglement entropy S_vN(N_v) & S_0(N_v) (1405 Fig. 9) + Peschel cross-check
@@ -787,10 +777,10 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
                         "S_peschel": s_peschel,
                     }
                 )
-            _write_csv(
+            write_rows(
                 BENCH_DIR / "wahl_1405_entropy.csv",
-                ["Nv", "S_vN", "S_0", "S_vN_per_Nv", "S_peschel"],
                 ent_rows,
+                ["Nv", "S_vN", "S_0", "S_vN_per_Nv", "S_peschel"],
             )
             # The paper fits 31 equally spaced circumferences from 4000 to 4600.
             fit_rows = [r for r in ent_rows if r["Nv"] >= task.entropy_fit_from]
@@ -890,10 +880,10 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
                 }
                 for y, h, h_apbc in zip(ys, hops, hops_apbc, strict=True)
             ]
-            _write_csv(
+            write_rows(
                 BENCH_DIR / "wahl_1405_boundary_hopping.csv",
-                ["y", "hop_amp", "hop_amp_apbc", "bulk_axis", "bulk_diag"],
                 hop_rows,
+                ["y", "hop_amp", "hop_amp_apbc", "bulk_axis", "bulk_diag"],
             )
 
             # 6. Flat-band disorder gap Delta(N_v): SciPy eigsh on the FFT form of H^2 (1405 Fig. 5)
@@ -921,10 +911,10 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
                 for Nv, gaps in gap_by_size.items()
                 for s_idx, gval in enumerate(gaps)
             ]
-            _write_csv(
+            write_rows(
                 BENCH_DIR / "wahl_1405_disorder_gap.csv",
-                ["Nv", "sample", "gap"],
                 dis_rows,
+                ["Nv", "sample", "gap"],
             )
             largest = task.disorder_sizes[-1]
             # Sizes above 15 x 15 use eigsh; check the smallest of them against dense eigvalsh.

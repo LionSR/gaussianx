@@ -1,6 +1,6 @@
 # Package architecture
 
-To [add a model](new_model.ipynb), change the terms in [`operator`](../reference/gaussianx/operator/index.md) or the trial state in [`vqs`](../reference/gaussianx/vqs/index.md). [`minimizers.minimize`](../reference/gaussianx/minimizers/index.md#gaussianx.minimizers.minimize) handles both Slater determinants and phonon-dressed electrons.
+To add a model, define an operator in `gaussianx.operator` or a trial state in `gaussianx.vqs` (see [Writing a new model](new_model.ipynb)). `minimizers.minimize` handles both Slater determinants and phonon-dressed electrons.
 
 ## Package layers
 
@@ -21,9 +21,7 @@ Internal imports point downward only; optional tensor-network and exact-diagonal
 
 `operator.Holstein` may import the state it acts on, whereas importing the driver that optimizes that state would invert the layer hierarchy.
 
-`driver` and `fock` do not import each other or `observable`, and none of the three imports `models`.
-
-[API reference](https://sirui-lu.com/gaussianx/reference/gaussianx/) · [Import checks](https://github.com/LionSR/gaussianx/blob/main/test/variational/test_library_contracts.py)
+`driver` and `fock` do not import each other or `observable`, and none of the three imports `models`. These boundaries are enforced by [`test_library_contracts.py`](https://github.com/LionSR/gaussianx/blob/main/test/variational/test_library_contracts.py).
 
 </details>
 
@@ -37,24 +35,24 @@ For a Gaussian state $|\Phi\rangle$ dressed by a unitary $U$, evaluate $\tilde H
 
 <figcaption>
 
-The [minimizer](../reference/gaussianx/minimizers/index.md) computes gradients with JAX and applies a manifold retraction to map each tangent step back onto the state manifold.
+The minimizer computes gradients with JAX and applies a manifold retraction to map each tangent step back onto the state manifold.
 
 </figcaption>
 
 </figure>
 
-Averaging over the [phonons](ngsmps.ipynb) leaves an electronic Hamiltonian for exact diagonalization or a matrix product state solver.
+Averaging over the phonons leaves an electronic Hamiltonian for exact diagonalization or a matrix product state solver.
 
 <details>
 <summary>Derivatives and constraints</summary>
 
-Each state defines its tangent projection and inner product. Special derivative rules handle [repeated eigenvalues](../reference/gaussianx/geometry/tangent.md) and [vanishing overlaps](../reference/gaussianx/gaussian/transition.md).
+Each state defines its tangent projection and inner product. Custom derivative rules in `geometry.tangent` and `gaussian.transition` handle repeated eigenvalues and vanishing overlaps.
 
 </details>
 
 ## A state as a JAX PyTree
 
-In the [two-site example](https://github.com/LionSR/gaussianx#more-examples), `NonGaussian` pairs a product state with a Lang–Firsov transformation.
+In the two-site Holstein example, `NonGaussian` pairs a product state with a Lang–Firsov transformation.
 
 <figure class="doc-figure">
 
@@ -72,4 +70,4 @@ The displacement, both covariance matrices, and the coupling array are JAX array
 
 Each optimization or evolution step returns updated arrays with the same PyTree structure, allowing loops to be compiled with `jax.lax.scan` or `jax.lax.while_loop` and batched with `jax.vmap`.
 
-Restore [checkpoints](experiments.ipynb) using the same PyTree structure, [mode ordering, and covariance conventions](../notation.md), since permuting modes changes the physical state without changing array shapes.
+Restore checkpoints using the same PyTree structure, mode ordering, and covariance conventions (see [Notation and units](../notation.md)), since permuting modes changes the physical state without changing array shapes.

@@ -26,7 +26,7 @@ from .conditional import (
     _conditional_prob_and_1rdm,
     _make_spin_reps,
 )
-from .sampling import _reference_shape
+from .sampling import unwrap_fock_state
 
 
 class PrelayerHubbardBreakdown(NamedTuple):
@@ -51,36 +51,6 @@ class SpinBalanceDiagnostics(NamedTuple):
     total_spin_squared: Array
     one_rdm_idempotency_defect_dn: Array
     one_rdm_idempotency_defect_up: Array
-
-
-def _unwrap_symmetric_state(
-    state: NonGaussian | SpinSlater | CanonicalSpinSlater,
-) -> tuple[SpinSlater | CanonicalSpinSlater, SpinSymmetricControlLayer, int, int, int]:
-    """Return `(ref, U_sym, n_sites, n_dn, n_up)` for pre-layer symmetric evaluators."""
-    if isinstance(state, NonGaussian):
-        ref = state.reference
-        U = state.transformation
-        if not isinstance(U, SpinSymmetricControlLayer):
-            raise TypeError(
-                f"Expected SpinSymmetricControlLayer transformation, got {type(U).__name__}."
-            )
-    elif isinstance(state, (SpinSlater, CanonicalSpinSlater)):
-        ref = state
-        L_ref = ref.n_sites if isinstance(ref, CanonicalSpinSlater) else int(ref.down.shape[0])
-        U = SpinSymmetricControlLayer(n_sites=L_ref, control_sites=(), target_sites=())
-    else:
-        raise TypeError(
-            f"Expected NonGaussian(ref, SpinSymmetricControlLayer), SpinSlater, or "
-            f"CanonicalSpinSlater, got {type(state).__name__}."
-        )
-
-    L, n_dn, n_up = _reference_shape(ref)
-
-    if U.n_sites != L:
-        raise ValueError(
-            f"SpinSymmetricControlLayer n_sites={U.n_sites} does not match reference site count {L}."
-        )
-    return ref, U, L, n_dn, n_up
 
 
 def _precompute_control_tables(
@@ -305,7 +275,7 @@ def _prelayer_hubbard_core(
     edges: Array | None,
     max_exact_control_sites: int,
 ) -> PrelayerHubbardBreakdown:
-    ref, U, L, n_dn, n_up = _unwrap_symmetric_state(state)
+    ref, U, L, n_dn, n_up = unwrap_fock_state(state, allowed=(SpinSymmetricControlLayer,))
     h = jnp.asarray(H.hopping)
     if h.shape != (L, L):
         raise ValueError(f"Hubbard hopping shape {h.shape} does not match state site count {L}.")
@@ -472,7 +442,7 @@ def prelayer_one_body_density(
     Follows the `SpinSlater` / `CanonicalSpinSlater` convention
     $P_{\sigma, ji} = \langle c_{i\sigma}^\dagger c_{j\sigma} \rangle_{U \rho_0 U^\dagger}$.
     """
-    ref, U, L, n_dn, n_up = _unwrap_symmetric_state(state)
+    ref, U, L, n_dn, n_up = unwrap_fock_state(state, allowed=(SpinSymmetricControlLayer,))
     tables = _precompute_control_tables(
         ref, U, L, n_dn, n_up, max_exact_control_sites=max_exact_control_sites
     )
@@ -692,7 +662,7 @@ def prelayer_density_correlations(
     - `cov_dn_up[i, j]` $= \mathrm{Cov}(n_{i\downarrow}, n_{j\uparrow})$,
     computed without constructing any dense Fock space on the target block $B$.
     """
-    ref, U, L, n_dn, n_up = _unwrap_symmetric_state(state)
+    ref, U, L, n_dn, n_up = unwrap_fock_state(state, allowed=(SpinSymmetricControlLayer,))
     tables = _precompute_control_tables(
         ref, U, L, n_dn, n_up, max_exact_control_sites=max_exact_control_sites
     )
@@ -851,7 +821,7 @@ def total_spin_squared(
     `'charge'` mode and measures exact spin-symmetry breaking in `'opposite_spin'`
     mode, on both small and large lattices.
     """
-    ref, U, L, n_dn, n_up = _unwrap_symmetric_state(state)
+    ref, U, L, n_dn, n_up = unwrap_fock_state(state, allowed=(SpinSymmetricControlLayer,))
     tables = _precompute_control_tables(
         ref, U, L, n_dn, n_up, max_exact_control_sites=max_exact_control_sites
     )

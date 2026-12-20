@@ -16,10 +16,10 @@ import jax.numpy as jnp
 from ..._state import VariationalState
 from ...gaussian import fermions, overlap, transition
 from ...geometry.manifolds import (
-    _wirtinger_to_euc,
     project_grassmann,
     project_hfb_uv,
     retract_hfb_uv,
+    wirtinger_to_euc,
 )
 from ...geometry.tangent import qr_orthonormalize as _qr_orthonormalize
 from .._base import _PureState
@@ -94,7 +94,7 @@ class SlaterKet(_PureState):
     def riemannian_grad(self, euc_grad: SlaterKet) -> SlaterKet:
         r"""Grassmann horizontal Riemannian gradient $G - U (U^\dagger G)$."""
         U = self.orbitals
-        g_euc = _wirtinger_to_euc(U, euc_grad.orbitals)
+        g_euc = wirtinger_to_euc(U, euc_grad.orbitals)
         return SlaterKet(orbitals=project_grassmann(U, g_euc).astype(U.dtype))
 
     def perturb(self, key: Array, scale: float = 0.25, *, unitary: bool = False) -> SlaterKet:
@@ -175,8 +175,8 @@ class HFBKet(_PureState):
 
     def riemannian_grad(self, euc_grad: HFBKet) -> HFBKet:
         r"""Riemannian gradient projected onto the unitary particle–hole symmetric tangent space."""
-        gU = _wirtinger_to_euc(self.U, euc_grad.U)
-        gV = _wirtinger_to_euc(self.V, euc_grad.V)
+        gU = wirtinger_to_euc(self.U, euc_grad.U)
+        gV = wirtinger_to_euc(self.V, euc_grad.V)
         pU, pV = project_hfb_uv(self.U, self.V, gU, gV)
         return HFBKet(U=pU.astype(self.U.dtype), V=pV.astype(self.V.dtype))
 
@@ -186,22 +186,9 @@ class HFBKet(_PureState):
             return VariationalState.perturb(self, key, scale=scale)
         U, V = self.U, self.V
         n = U.shape[-1]
-        dtype = U.dtype
-        rdtype = jnp.finfo(dtype).dtype
-        if jnp.iscomplexobj(U):
-            kr, ki = jax.random.split(key)
-            G = (
-                jax.random.normal(kr, (2 * n, 2 * n), dtype=rdtype)
-                + 1j * jax.random.normal(ki, (2 * n, 2 * n), dtype=rdtype)
-            ).astype(dtype)
-        else:
-            G = jax.random.normal(key, (2 * n, 2 * n), dtype=rdtype).astype(dtype)
-        Om = 0.5 * (G - G.conj().T)
-        Om = 0.5 * (Om + jnp.roll(Om.conj(), (n, n), axis=(-2, -1)))
-        norm_o = jnp.linalg.norm(Om)
-        safe_norm = jnp.where(norm_o > 0, norm_o, jnp.ones_like(norm_o))
-        Om = jnp.where(norm_o > 0, (jnp.asarray(scale, dtype=rdtype) / safe_norm) * Om, Om)
-        Q = fermions.cayley_unitary(Om, jnp.asarray(1.0, dtype=rdtype))
+        Q = fermions.small_unitary_rotation(
+            2 * n, key, U.dtype, scale, batch_shape=U.shape[:-2], particle_hole=True
+        )
         col = jnp.concatenate((U, V), axis=-2)
         col_new = Q @ col
         U_p, V_p = retract_hfb_uv(col_new[..., :n, :], col_new[..., n:, :])
