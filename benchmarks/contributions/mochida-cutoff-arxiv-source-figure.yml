@@ -1,7 +1,7 @@
 task: mochida-cutoff
 evidence: https://arxiv.org/e-print/2404.14148v1
 comparison: >-
-  Source checked: fig4.pdf in the arXiv v1 source package (sha256 47ba9acc…dc76b) and
+  Source checked: fig4.pdf in the arXiv v1 source package (sha256 47ba9acc…86b1e) and
   Manuscript_arxiv.tex. The figure is a PowerPoint export of MATLAB rasters and holds no plot
   data. The TeX gives N_e = 70 in the Fig. 4 caption (line 393) and T_K0 = D exp(-1/j) in
   Appendix C (line 611), with no value for D, N_Λ or L. Two readings of the file need no cutoff.
