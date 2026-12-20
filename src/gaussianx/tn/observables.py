@@ -137,7 +137,8 @@ class MPSTransfer:
 
     Building the environments costs $O(N \chi^3 d)$, `local` and `product` cost
     $O(N \chi^3 d)$, and `pairs` costs $O(N^2 \chi^3 d)$ per left operator, or
-    $O(K N \chi^3 d)$ for `K` weight rows.
+    $O(K N \chi^3 d)$ for `K` weight rows. `step_left` and `step_right` advance
+    batched left or right environments across a single site for custom sweeps.
     """
 
     def __init__(
@@ -155,17 +156,17 @@ class MPSTransfer:
         self.n_sites = N
         self.background = _per_site(background, N)
         conj = [a.conj() for a in self.bra]
-        self._bra_h = [c.reshape(-1, c.shape[2]).T for c in conj]
-        self._bra_c = [c.reshape(c.shape[0], -1) for c in conj]
+        self._bra_r = [c.reshape(-1, c.shape[2]) for c in conj]
+        self._bra_h = [b.T for b in self._bra_r]
         self.dtype = np.result_type(
             *self.bra, *self.ket, *(b for b in self.background if b is not None)
         )
         self.left = [np.ones((1, 1), self.dtype)]
         for k in range(N):
-            self.left.append(self._step(self.left[k], k, self.background[k]))
+            self.left.append(self.step_left(self.left[k], k, self.background[k]))
         self.right = [np.ones((1, 1), self.dtype)] * (N + 1)
         for k in range(N - 1, -1, -1):
-            self.right[k] = self._close(k, self.background[k])
+            self.right[k] = self.step_right(self.right[k + 1], k, self.background[k])
 
     @classmethod
     def from_mps(cls, mps: Any, *, ket: Any = None, background: Any = None) -> MPSTransfer:
@@ -180,21 +181,59 @@ class MPSTransfer:
         r"""Return $\langle \mathrm{bra} | \prod_k B_k | \mathrm{ket} \rangle$."""
         return self.left[-1][0, 0]
 
-    def _step(self, E: np.ndarray, k: int, op: np.ndarray | None) -> np.ndarray:
-        """Advance left environments `E[..., chi_bra, chi_ket]` across site `k`, `op` acting on the ket."""
-        K = self.ket[k] if op is None else op @ self.ket[k]
+    def _apply(self, k: int, op: Any) -> np.ndarray:
+        return self.ket[k] if op is None else _as_matrix(op) @ self.ket[k]
+
+    def step_left(self, E: np.ndarray, k: int, op: Any = None) -> np.ndarray:
+        r"""Advance left environments across MPS site `k`, `op` acting on the ket.
+
+        Parameters
+        ----------
+        E : np.ndarray
+            Left environments of shape `(..., chi_bra_k, chi_ket_k)` at bond `k`.
+        k : int
+            MPS site index in `0..n_sites - 1`.
+        op : array_like or None, optional
+            Local `(d, d)` matrix, `(d,)` diagonal, or `None` for the identity.
+
+        Returns
+        -------
+        np.ndarray
+            Updated left environments of shape `(..., chi_bra_{k+1}, chi_ket_{k+1})`.
+        """
+        E_arr = np.asarray(E)
+        K = self._apply(k, op)
         chi_k, d, chi_r = K.shape
-        EK = (E.reshape(-1, chi_k) @ K.reshape(chi_k, d * chi_r)).reshape(
-            *E.shape[:-2], E.shape[-2] * d, chi_r
+        EK = (E_arr.reshape(-1, chi_k) @ K.reshape(chi_k, d * chi_r)).reshape(
+            *E_arr.shape[:-2], E_arr.shape[-2] * d, chi_r
         )
         return self._bra_h[k] @ EK
 
-    def _close(self, k: int, op: np.ndarray | None) -> np.ndarray:
-        """Right environment `(chi_bra, chi_ket)` of sites `k..N-1`, `op` acting on the ket at `k`."""
-        K = self.ket[k] if op is None else op @ self.ket[k]
+    def step_right(self, R: np.ndarray, k: int, op: Any = None) -> np.ndarray:
+        r"""Advance right environments across MPS site `k`, `op` acting on the ket.
+
+        Parameters
+        ----------
+        R : np.ndarray
+            Right environments of shape `(..., chi_bra_{k+1}, chi_ket_{k+1})` at
+            bond `k + 1`.
+        k : int
+            MPS site index in `0..n_sites - 1`.
+        op : array_like or None, optional
+            Local `(d, d)` matrix, `(d,)` diagonal, or `None` for the identity.
+
+        Returns
+        -------
+        np.ndarray
+            Updated right environments of shape `(..., chi_bra_k, chi_ket_k)`.
+        """
+        R_arr = np.asarray(R)
+        K = self._apply(k, op)
         chi_k, d, chi_r = K.shape
-        KR = (K.reshape(chi_k * d, chi_r) @ self.right[k + 1].T).reshape(chi_k, -1)
-        return self._bra_c[k] @ KR.T
+        BR = self._bra_r[k] @ R_arr
+        return (BR.reshape(-1, d * chi_r) @ K.reshape(chi_k, d * chi_r).T).reshape(
+            *R_arr.shape[:-2], self.bra[k].shape[0], chi_k
+        )
 
     def _zeros(self, k: int) -> np.ndarray:
         return np.zeros((self.bra[k].shape[0], self.ket[k].shape[0]), self.dtype)
@@ -211,7 +250,7 @@ class MPSTransfer:
         for k in range(N):
             for i, table in enumerate(tables):
                 if table[k] is not None:
-                    out[i, k] = np.sum(self.left[k] * self._close(k, table[k]))
+                    out[i, k] = np.sum(self.left[k] * self.step_right(self.right[k + 1], k, table[k]))
         return out
 
     def pairs(
@@ -264,19 +303,26 @@ class MPSTransfer:
         E: np.ndarray | None = None
         for q in range(start, N):
             if E is not None:
-                C = np.stack([self._zeros(q) if y[q] is None else self._close(q, y[q]) for y in Y])
+                C = np.stack(
+                    [
+                        self._zeros(q) if y[q] is None else self.step_right(self.right[q + 1], q, y[q])
+                        for y in Y
+                    ]
+                )
                 n = E.shape[0]
                 vals = E.reshape(n * len(X), -1) @ C.reshape(len(Y), -1).T
                 out[:n, :, :, q] = vals.reshape(n, len(X), len(Y))
             if q == N - 1:
                 break
             if E is not None:
-                E = self._step(E, q, S[q])
+                E = self.step_left(E, q, S[q])
             if W is None and q >= stop:
+                continue
+            if W is not None and not np.any(W[:, q]):
                 continue
             new = np.stack(
                 [
-                    self._zeros(q + 1) if x[q] is None else self._step(self.left[q], q, x[q])
+                    self._zeros(q + 1) if x[q] is None else self.step_left(self.left[q], q, x[q])
                     for x in X
                 ]
             )
@@ -296,8 +342,8 @@ class MPSTransfer:
 
         E = self.left[lo]
         for k in range(lo, hi):
-            E = self._step(E, k, op_at(k))
-        return np.sum(E * self._close(hi, op_at(hi)))
+            E = self.step_left(E, k, op_at(k))
+        return np.sum(E * self.step_right(self.right[hi + 1], hi, op_at(hi)))
 
 
 def _in_mps_order(op: Any, order: Sequence[int]) -> Any:
