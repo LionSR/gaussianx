@@ -64,26 +64,7 @@ def projected_energy_variance(
         sq, hq, h2q = jax.vmap(lambda img: _overlap_h_h2_pair(operator, a, img))(b_imgs)
         return jnp.sum(w_q * sq), jnp.sum(w_q * hq), jnp.sum(w_q * h2q)
 
-    if chunk_size is None:
-        S_p, H_p, H2_p = jax.vmap(lambda a: jax.vmap(lambda bt: _pair_all(a, bt))(transformed))(
-            branches
-        )
-    else:
-        cs = int(chunk_size)
-        if cs < 1:
-            raise ValueError(f"chunk_size must be >= 1, got {chunk_size}.")
-        m = state.n_branches
-        idx_a, idx_b = jnp.meshgrid(jnp.arange(m), jnp.arange(m), indexing="ij")
-
-        def _eval_pair(pair):
-            ia, ib = pair
-            a = jax.tree.map(lambda x: x[ia], branches)
-            bt = jax.tree.map(lambda x: x[ib], transformed)
-            return _pair_all(a, bt)
-
-        sf, hf, h2f = jax.lax.map(_eval_pair, (idx_a.ravel(), idx_b.ravel()), batch_size=cs)
-        S_p, H_p, H2_p = sf.reshape((m, m)), hf.reshape((m, m)), h2f.reshape((m, m))
-
+    S_p, H_p, H2_p = _pairwise_map(_pair_all, branches, kets=transformed, chunk_size=chunk_size)
     S_p = 0.5 * (S_p + S_p.conj().mT)
     H_p = 0.5 * (H_p + H_p.conj().mT)
     H2_p = 0.5 * (H2_p + H2_p.conj().mT)
