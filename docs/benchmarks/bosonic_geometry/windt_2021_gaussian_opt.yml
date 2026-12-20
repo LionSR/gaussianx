@@ -38,7 +38,7 @@ modules: |-
 compute: Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`), `94.3 s` total (`86.1 s` compute + `8.2 s` plotting and PDF table crops).
 measurements:
   gradient: { metric: gtol, local: 1e-10 to 1e-11 }
-  energy: { metric: etol, paper: 1e-8 }
+  energy: { metric: etol, paper: '1e-8' }
 
 notes:
   - id: note-use-the-covariance-and-normalization-specific-to-each-table

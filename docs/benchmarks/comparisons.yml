@@ -5,11 +5,11 @@ intro: |-
 
   ## Reproduction criteria
 
-  The [reproduction protocol](../docs/benchmarks/protocol.md) explains how to compare one result, test a plausible alternative and report what remains **Open**. The two optional scores describe **severity** (how much changes) and **confidence** (how clear the difference is). Both run from 1 to 5.
+  The [reproduction protocol](https://sirui-lu.com/gaussianx/benchmarks/protocol/) explains how to compare one result, test a plausible alternative and report what remains **Open**. The two optional scores describe **severity** (how much changes) and **confidence** (how clear the difference is). Both run from 1 to 5.
 
   {tag:partial} means that some part of the calculation differs from the paper. Check the system size, basis and sampling before comparing curves. A small residual tells you the solver found a nearly stationary state. It may still miss the ground state.
 
-  [Browse findings](https://sirui-lu.com/gaussianx/benchmarks/#findings), see the [reproduction queue](TODO.md) or run `python benchmarks/methods/check_reproduction.py` to try the examples.
+  [Browse findings](https://sirui-lu.com/gaussianx/benchmarks/#findings), see the [reproduction queue](https://sirui-lu.com/gaussianx/benchmarks/queue/) or run `python benchmarks/methods/check_reproduction.py` to try the examples.
 
   ## Run a benchmark
 
@@ -28,14 +28,6 @@ verification:
     You can also [carry one calculation across models](reuse/README.md). Follow a [Holstein state](reuse/study_a_holstein.pdf) into a response calculation, or apply the same transformation to [different spin systems](reuse/study_b_spins.pdf). The [comparison plots](reuse/comparisons.pdf) show where independent calculations agree.
 
     To isolate a discrepancy in a transformed state, check the [conditional displacement](moving_frame/README.md) on its own. For a fermionic overlap, [compare Fermix with PFAPACK](pfaffian/README.md) before testing [local determinant and Pfaffian updates](pfaffian/UPDATES.md).
-
-
-# The repository copy links to the table. The site assembles it from the
-# `comparison` block of each record.
-table: |-
-  ## Comparisons by paper
-
-  The [full comparison table](https://sirui-lu.com/gaussianx/benchmarks/table/) gives the calculation, data and numerical limits for each published figure. Its rows come from the `comparison` block in each paper’s record under [docs/benchmarks](../docs/benchmarks/). Most directories here have a README with the commands and saved data.
 
 conclusion: |-
   ## Coordinate transformations

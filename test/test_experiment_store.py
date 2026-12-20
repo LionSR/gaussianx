@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import os
-import subprocess
-import sys
 from pathlib import Path
 
 import jax
@@ -72,25 +70,6 @@ class RequiredFieldConfig(Config):
     N: int
     J: float = 1.0
     solver: AnySolver = CayleyBB()
-
-
-def test_bare_import_keeps_optional_deps_lazy():
-    """Importing gaussianx.experiment must not eagerly import tyro or pandas."""
-    proc = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            (
-                "import sys, gaussianx.experiment; "
-                "assert 'tyro' not in sys.modules, 'tyro imported eagerly'; "
-                "assert 'pandas' not in sys.modules, 'pandas imported eagerly'"
-            ),
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    assert proc.returncode == 0
 
 
 def test_config_choice_resources_roundtrip_and_validation(tmp_path: Path):

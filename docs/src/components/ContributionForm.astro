@@ -1,0 +1,108 @@
+---
+import { repo } from "../lib/files.ts";
+import { protocol } from "../lib/tasks.ts";
+---
+
+<template id="queue-form" data-pagefind-ignore>
+  <form class="queue-form" autocomplete="off" data-new-file={repo + "/new/main"}>
+    <p>
+      Describe one comparison. You can review it here before sharing it on GitHub.{" "}
+      <a href="../protocol/#example" target="_blank" rel="noopener noreferrer">
+        See an example
+      </a>
+    </p>
+    <label>
+      What did you find?
+      <span class="queue-hint">{protocol.fields.Comparison}</span>
+      <textarea name="comparison" required rows="3"></textarea>
+    </label>
+    <label>
+      Where can someone check it?
+      <span class="queue-hint">Link to the paper, a saved measurement or a run log.</span>
+      <input
+        name="evidence"
+        required
+        placeholder="https://… or benchmarks/…#L3"
+        autocapitalize="off"
+        spellcheck="false"
+      />
+    </label>
+    <label>
+      What still needs checking?
+      <span class="queue-hint">{protocol.fields.Limits}</span>
+      <textarea name="limits" required rows="2"></textarea>
+    </label>
+    <div class="queue-people"></div>
+    <div class="queue-actions toolbar">
+      <button type="submit" class="queue-primary">
+        Review contribution
+      </button>
+      <button type="button" data-add>
+        Credit a contributor (optional)
+      </button>
+    </div>
+    <div class="queue-review" hidden tabindex="-1" role="region" aria-label="Contribution preview">
+      <dl>
+        <dt>Finding</dt>
+        <dd data-value="comparison"></dd>
+        <dt>Evidence</dt>
+        <dd data-value="evidence"></dd>
+        <dt>Limits</dt>
+        <dd data-value="limits"></dd>
+        <dt hidden>Contributors</dt>
+        <dd data-value="contributors" hidden></dd>
+      </dl>
+      <p>
+        Copy the file, paste it into the GitHub editor and open a pull request from your branch.
+      </p>
+      <div class="queue-actions toolbar">
+        <button type="button" class="queue-primary" data-copy-yaml>
+          Copy file
+        </button>
+        <a data-new-file target="_blank" rel="noopener noreferrer">
+          Create file on GitHub
+        </a>
+        <a data-download download>
+          Download file
+        </a>
+      </div>
+      <span class="queue-feedback" role="status"></span>
+      <details class="queue-file">
+        <summary>View YAML</summary>
+        <label>
+          <code class="queue-filename"></code>
+          <textarea rows="9" readonly spellcheck="false" name="draft"></textarea>
+        </label>
+      </details>
+    </div>
+  </form>
+</template>
+<template id="queue-person" data-pagefind-ignore>
+  <fieldset>
+    <legend>Public credit</legend>
+    <span class="queue-hint">
+      Only add details this contributor wants published. A display name is enough.
+    </span>
+    <div class="queue-person-fields fields">
+      <label>
+        Display name
+        <input name="name" required />
+      </label>
+      <label>
+        Affiliation <span>(optional)</span>
+        <input name="affiliation" />
+      </label>
+      <label>
+        GitHub <span>(optional)</span>
+        <input name="github" autocapitalize="off" spellcheck="false" placeholder="Username" />
+      </label>
+      <label>
+        ORCID <span>(optional)</span>
+        <input name="orcid" spellcheck="false" placeholder="0000-0000-0000-000X" />
+      </label>
+    </div>
+    <button type="button" data-remove>
+      Remove credit
+    </button>
+  </fieldset>
+</template>

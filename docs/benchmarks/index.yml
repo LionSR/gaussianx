@@ -1,10 +1,11 @@
 title: Benchmarks
+featured: [charge-order, gauge, bose-polaron]
 
 intro: |-
-  [Explore comparisons and findings](explore.md), choose a system from the [gallery](../illustrations.md), [check the evidence by paper](#paper-coverage) or [help reproduce a figure](queue.md).
+  [Search comparisons](explore.md) · [Experiments](experiments/index.md) · [Reproduce a figure](queue.md)
 
 notes: |-
-  The [reproduction protocol and scoring criteria](protocol.md) apply to individual results. **S** is severity and **C** is confidence in the observed difference. Both run from 1 (low) to 5 (high). {tag:open} questions can have any score or none. See the [reproduction queue](queue.md) for what to run or check next.
+  [Browse findings by paper or type of difference](explore.md?kind=note). The [reproduction protocol](protocol.md) explains how we rate severity (S) and confidence (C).
 
 running: |-
   Run the benchmark scripts from the repository root. See the [full comparison table](table.md) for commands, data and numerical limits.
@@ -13,6 +14,13 @@ running: |-
   uv pip install -e '.[benchmarks]'
   ```
 
+# Incoming links to earlier versions of the paper index.
+coverage_aliases:
+  - master-32-paper-coverage-rollup
+  - master-33-paper-coverage-rollup
+  - master-34-paper-coverage-rollup
+  - master-35-paper-coverage-rollup
+  - master-36-paper-coverage-rollup
 coverage: |-
   We count each paper once. A {tag:partial} comparison uses a different size, basis, sample or input, omits a result or reuses published reference data.
 
@@ -24,9 +32,9 @@ coverage: |-
 # The records in each directory choose their own position with `order`.
 groups:
   experiments:
-    title: New results on experiments
+    title: Experiments
     intro: |-
-      [Choose an experiment by observable](experiments/index.md) or use the papers below to find a specific figure. GaussianX adds theory curves to the 16-ion dynamics and slow quenches of Mei et al. (Figs. 3(h–i), S7) and the 60-ion total spin of Guo et al. (Fig. 1(g)).
+      [Experiments by observable](experiments/index.md) include the 16-ion dynamics and slow quenches of Mei et al. (Figs. 3(h–i), S7) and the 60-ion total spin of Guo et al. (Fig. 1(g)).
   electron_phonon:
     title: Electron–phonon and superconductivity
     nav_title: Electrons, spins and phonons

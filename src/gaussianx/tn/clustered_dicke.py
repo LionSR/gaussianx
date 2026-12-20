@@ -145,8 +145,10 @@ class ClusteredDickeObservables(NamedTuple):
 class ClusteredDicke:
     r"""A shared oscillator coupled to permutation-symmetric spin groups.
 
-    $$H=\omega a^\dagger a + B\sum_j 2S_j^x + (a^\dagger F + \mathrm{h.c.}),
-    \quad F=d+\sum_j f_j 2S_j^z.$$
+    $$
+    H=\omega a^\dagger a + B\sum_j 2S_j^x + (a^\dagger F + \mathrm{h.c.}),
+    \quad F=d+\sum_j f_j 2S_j^z.
+    $$
 
     Parameters
     ----------

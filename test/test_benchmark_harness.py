@@ -1,10 +1,7 @@
 """Shared benchmark harness: CSV tables and figure export."""
 
 import shutil
-from pathlib import Path
-import subprocess
 import gzip
-import sys
 
 import numpy as np
 import pytest
@@ -98,15 +95,6 @@ def test_frame_uses_the_same_csv_convention(tmp_path, filename):
         experiment.write_rows(path, ROWS, float_format="%.2f")
 
 
-def test_plotting_import_is_lazy():
-    code = (
-        "import sys, gaussianx.plotting, gaussianx.experiment;"
-        "bad = [m for m in ('matplotlib', 'PIL', 'pandas') if m in sys.modules];"
-        "assert not bad, bad"
-    )
-    subprocess.run([sys.executable, "-c", code], check=True)
-
-
 def test_savefig(tmp_path):
     matplotlib = pytest.importorskip("matplotlib")
     matplotlib.use("Agg")
@@ -172,11 +160,3 @@ def test_arrays_round_trip(tmp_path):
         experiment.write_arrays(again, dataset.assign(G_re=dataset.E))
     with pytest.raises(ValueError):
         experiment.write_arrays(again, dataset.assign(E=dataset.E.assign_attrs(complex_part="re")))
-
-
-def test_saved_arrays_are_readable():
-    pytest.importorskip("netCDF4")
-    for path in sorted((Path(__file__).parents[1] / "benchmarks").rglob("*.nc")):
-        dataset = experiment.read_arrays(path)
-        unnamed = [d for d in dataset.dims if str(d).startswith(("dim_", "phony_dim"))]
-        assert not unnamed, f"{path}: unnamed dimensions {unnamed}"

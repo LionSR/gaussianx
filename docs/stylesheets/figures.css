@@ -1,187 +1,196 @@
-/* Figure galleries shared by the guide and benchmark pages. */
+/* Figures and the full-resolution viewer */
 .doc-gallery {
   display: grid;
-  grid-template-columns: repeat(var(--gallery-columns, 2), minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
   gap: 1rem;
-  margin: 1.25rem 0 1.75rem;
 }
-
-@media (min-width: 1081px) {
-  .doc-gallery.grid-3 {
-    --gallery-columns: 3;
-  }
-}
-
-@media (max-width: 760px) {
-  .doc-gallery {
-    --gallery-columns: 1;
-  }
-}
-
 .doc-card {
-  display: flex;
-  flex-direction: column;
-  border: var(--guide-rule);
-  border-radius: 0.4rem;
+  border: var(--border);
+  border-radius: var(--radius);
   overflow: hidden;
-  background: var(--paper);
 }
-
-.doc-card-img {
-  padding: 0.5rem;
-  background: #fff;
-  text-align: center;
-  line-height: 0;
+.doc-card-img,
+.fig-pane-canvas {
+  display: grid;
+  place-items: center;
+  background: white;
 }
-
 .doc-card-img img {
-  max-width: 100%;
-  max-height: 240px;
+  max-height: 15rem;
   object-fit: contain;
 }
-
 .doc-card-body {
-  flex: 1;
-  padding: 0.6rem 0.85rem 0.75rem;
-  border-top: var(--guide-rule);
-  background: var(--md-code-bg-color);
-  line-height: 1.45;
+  font-size: var(--sl-text-sm);
+  padding: 0.75rem;
 }
 
-.doc-card p,
-.md-typeset .doc-figure p {
-  margin: 0;
-}
-
-/* The guide uses the same SVGs as the notebooks and GitHub README. */
-.md-typeset .doc-figure {
-  width: 100%;
-  margin: 1.5rem auto;
-  padding: 1rem 0;
-  border-block: var(--guide-rule);
+.doc-figure {
+  margin-block: 1.5rem;
+  padding-block: 1rem;
+  border-block: var(--border);
   break-inside: avoid;
+  & :is(picture, img, figcaption) {
+    display: block;
+    width: 100%;
+    max-width: 52rem;
+    height: auto;
+    margin-inline: auto;
+  }
+  & :is(picture, img) {
+    cursor: zoom-in;
+  }
+  & figcaption {
+    margin-block-start: 0.75rem;
+    color: var(--muted);
+  }
 }
-
-.doc-figure picture,
-.doc-figure img,
-.md-typeset .doc-figure figcaption {
-  max-width: 840px;
-  margin-inline: auto;
+.physics-example figcaption {
+  text-align: center;
 }
-
-.doc-figure picture,
-.doc-figure img {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-
-.doc-figure a:has(img) {
-  display: block;
-  cursor: zoom-in;
-}
-
 @media (max-width: 700px) {
   .doc-figure picture {
-    max-width: 400px;
+    max-width: 25rem;
   }
 }
 
-.md-typeset .doc-figure figcaption {
-  margin-block: 0.8rem 0;
-  color: var(--md-default-fg-color--light);
-  font-size: var(--guide-caption-size);
-  font-style: normal;
-  line-height: 1.55;
-  text-align: start;
-}
-
-/* One full-screen dialog handles paper figures, diagrams and notebook plots. */
-html:has(.fig-lightbox[open]) {
-  overflow: hidden;
-}
-
-.fig-lightbox[open] {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  width: 100%;
-  max-width: none;
-  height: 100%;
-  max-height: none;
-  border: none;
-  padding: 0;
-  background: rgb(15 20 26 / 86%);
-  color: #f1f5f9;
-  cursor: zoom-out;
-}
-
-.fig-lightbox img {
-  max-width: 95vw;
-  max-height: calc(100dvh - 5rem);
-  object-fit: contain;
-  padding: 0.75rem;
-  background: #fff;
-  border-radius: 0.3rem;
-  box-shadow: 0 12px 40px rgb(0 0 0 / 45%);
-}
-
-.fig-lightbox.diagram img {
+.notebook-plot {
   display: block;
-  width: min(1200px, 98vw);
-  max-width: 98vw;
-  max-height: calc(100dvh - 3.8rem);
-  padding: min(1.25rem, 1.5vw);
-  background: var(--paper);
+  padding: 0;
+  border: none;
+  background: white;
+  cursor: zoom-in;
+  margin-inline: auto;
 }
-
+.fig-lightbox {
+  border: 0;
+  padding: 0;
+  width: fit-content;
+  max-width: 96vw;
+  max-height: 96dvh;
+  background: var(--sl-color-bg);
+  color: var(--sl-color-text);
+  margin: auto;
+  &::backdrop {
+    background: rgb(8 20 29/0.82);
+  }
+  & img {
+    display: block;
+    max-inline-size: 96vw;
+    max-block-size: 84dvh;
+    object-fit: contain;
+    margin: auto;
+  }
+  & button {
+    color: var(--blue);
+    border: none;
+    background: none;
+    cursor: pointer;
+    font: inherit;
+  }
+  & .plot-viewport {
+    max-width: 96vw;
+    overflow: auto;
+  }
+  & .plot-viewport img {
+    max-inline-size: none;
+  }
+}
 .fig-lightbox-label {
   display: flex;
+  justify-content: space-between;
   align-items: center;
   gap: 1rem;
-  max-width: 90vw;
-  font-size: var(--guide-caption-size);
-  text-align: center;
-  overflow-wrap: anywhere;
+  padding: 0.65rem 1rem;
+  font-size: var(--sl-text-sm);
 }
 
-.fig-lightbox-label button {
-  flex-shrink: 0;
-  border: 1px solid currentColor;
-  border-radius: 0.25rem;
-  padding: 0.5rem 1rem;
-  min-height: var(--guide-disclosure-height);
-  cursor: pointer;
-}
-
-.fig-lightbox-label button:is(:hover, :focus-visible) {
-  background: #f1f5f9;
-  color: var(--gx-ink);
-}
-
-/* Keep tick labels legible on a phone by scrolling wide plots inside the dialog. */
-.fig-lightbox .plot-viewport {
-  max-width: 96vw;
-  max-height: calc(100dvh - 5rem);
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-
-.fig-lightbox .plot-viewport img {
-  display: block;
-  width: clamp(840px, 96vw, 1200px);
-  max-width: none;
-  max-height: none;
-  height: auto;
-  padding: 0.35rem;
-}
-
-@media (max-width: 875px) {
-  .plot-viewport + .fig-lightbox-label::before {
-    content: "↔  Scroll sideways";
+/* Both panes share label, chart and caption rows even when their labels wrap. */
+.fig-pair {
+  container-type: inline-size;
+  border-block: var(--border);
+  font-size: var(--sl-text-sm);
+  & :where(p) {
+    margin-block: 0.5rem;
   }
+  & :where(details) {
+    margin: 0;
+  }
+  & :where(img) {
+    display: block;
+    width: 100%;
+    cursor: zoom-in;
+    object-fit: contain;
+  }
+  & :where(.fig-pane-label) {
+    overflow-wrap: anywhere;
+  }
+}
+.fig-pair-grid {
+  display: grid;
+  --panes: 2;
+  grid-template-columns: repeat(var(--panes), minmax(0, 1fr));
+  gap: 0.5rem 1rem;
+  padding-block: 0.75rem;
+}
+.fig-pair-grid:is(.single, [data-layout="stack"]) {
+  --panes: 1;
+}
+@container (width < 36rem) {
+  .fig-pair-grid:not([data-layout]) {
+    --panes: 1;
+  }
+}
+.fig-pane {
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  min-width: 0;
+}
+.fig-pane-canvas :where(a, p) {
+  display: block;
+  width: 100%;
+  margin: 0;
+}
+.fig-pane-label,
+.fig-pair-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  font-weight: 600;
+}
+.fig-pair-toolbar {
+  justify-content: space-between;
+}
+.fig-theory {
+  flex: 1;
+  min-width: 8rem;
+}
+.fig-layout-btn,
+.fig-observable {
+  color: var(--blue);
+  background: none;
+  padding: 0.2rem 0;
+  border: none;
+  font-weight: 550;
+}
+.fig-observable::after {
+  content: " ▸";
+}
+.fig-observable[aria-expanded="true"]::after {
+  content: " ▾";
+}
+.fig-code {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+.fig-reading {
+  line-height: 1.5;
+}
+.fig-announcement {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
 }
