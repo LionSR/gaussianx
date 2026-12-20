@@ -1048,7 +1048,7 @@ def systems() -> Iterator[Illustration]:
         explanation="Halfway through the cycle, opposite lobes nearly cancel in the mean position even though the wave packet still has structure.",
         note="The Kerr oscillator starts in a coherent state of amplitude 1.2. The six-packet solution stays above 99.9% fidelity with exact Fock-space evolution at every recorded time.",
     )
-    source = "lcgs_boson/data_2103/fig10_homodyne_sampling.npz"
+    source = "lcgs_boson/data_2103/fig10_homodyne_sampling.nc"
     yield Illustration(
         "bosonic-code",
         "Bosonic qubits",
@@ -1075,7 +1075,7 @@ def systems() -> Iterator[Illustration]:
         explanation="The finite energy of the oscillator suppresses the outer peaks, so most readings lie near the center.",
         note="The grid encodes a qubit in one oscillator. The curve is the position density in units of √π for the finite-width grid state.",
     )
-    source = "lcgs_boson/data_2507/fig2_fig3_1mode.npz"
+    source = "lcgs_boson/data_2507/fig2_fig3_1mode.nc"
     time, number = columns(source, "ts3 n_NG12")
     window = time <= 20
     yield Illustration(
@@ -1539,7 +1539,7 @@ def methods() -> Iterator[Illustration]:
         explanation="A mixture adds probabilities, so its smooth curve fills the gaps between bright fringes.",
         note="The two unit-width packets sit at positions ±2.5. For equal, in-phase amplitudes, multiply the mixture’s standard normal density by (1 + cos(2.5p)) / (1 + exp(−2.5²/2)).",
     )
-    source = "lcgs_boson/data_2507/fig2_fig3_1mode.npz"
+    source = "lcgs_boson/data_2507/fig2_fig3_1mode.nc"
     errors = columns(source, "err_NG6 err_NG12 err_NG24")
     yield Illustration(
         "wigner",

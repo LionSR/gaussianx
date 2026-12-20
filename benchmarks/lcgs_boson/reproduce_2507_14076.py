@@ -27,6 +27,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import qutip
 
+from gaussianx.experiment import read_arrays, write_arrays
 from gaussianx.models.wigner_vmg import (
     KerrLatticeSpec,
     evolve_wigner_vmg,
@@ -37,6 +38,37 @@ from gaussianx.vqs import WignerGaussianSum
 HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_2507"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+# Dimension names of the cached arrays; arrays left out are scalars. W_* is W[p, q] on the grid qs
+# for both axes. The Fig. 2 curves are sampled at 51 times in [0, 5] that are not stored.
+_LATTICE_SIZES = (2, 3, 4, 5, 6, 8, 10, 12)  # every L of the default and --cluster runs
+DIMS = {
+    "fig2_fig3_1mode": {
+        "qs": ("q",),
+        "W_ed": ("p", "q"),
+        "W_vmg": ("p", "q"),
+        **{name: ("f2_t",) for name in ("f2_n_vmg", "f2_P_vmg", "f2_n_ed")},
+        "ts3": ("ts3",),
+        "ed3_n": ("ts3",),
+        "ed3_P": ("ts3",),
+        **{f"{name}_NG{n_g}": ("ts3",) for name in ("n", "P", "err") for n_g in (6, 12, 24)},
+    },
+    "fig4_nonlocal_3mode": {
+        "G_grid": ("G_grid",),
+        "kappas": ("kappas",),
+        **{f"{name}_{kind}_k{kappa}": ("G_grid",) for name in ("n", "g1") for kind in ("ed", "vmg") for kappa in (2, 4, 8)},
+    },
+    "figs6_7_8_2d_bh": {
+        "L_list": ("L_list",),
+        "G_grid": ("G_grid",),
+        **{f"ts_L{L}": (f"ts_L{L}",) for L in _LATTICE_SIZES},
+        **{f"{name}_L{L}": ("G_grid",) for name in ("P_ss", "lam") for L in _LATTICE_SIZES},
+        **{f"P_gc_L{L}": (f"ts_L{L}",) for L in _LATTICE_SIZES},
+        "G_dyn_grid": ("G_dyn_grid",),
+        "ts_dyn": ("ts_dyn",),
+        "n_dyn": ("G_dyn_grid", "ts_dyn"),
+    },
+}
 
 
 def _exact_kerr_1mode(spec: KerrLatticeSpec, cutoff: int, times: np.ndarray):
@@ -105,9 +137,9 @@ def compute_fig2_and_fig3(force: bool = False):
     (N_G = 6), 4e-5 to 6e-4 (N_G = 12) and 7e-7 to 3e-5 (N_G = 24). The error falls with N_G
     for every value tried; single N_G = 12 points deviate from the exact parity by up to 0.04.
     """
-    p_path = DATA_DIR / "fig2_fig3_1mode.npz"
+    p_path = DATA_DIR / "fig2_fig3_1mode.nc"
     if not force and p_path.exists():
-        return dict(np.load(p_path, allow_pickle=True))
+        return read_arrays(p_path, as_dict=True)
 
     print("[2507] Computing Fig. 2 (1-mode Kerr cat Wigner map, N_G=32 vs Fock ED)...")
     t0 = time.perf_counter()
@@ -168,16 +200,16 @@ def compute_fig2_and_fig3(force: bool = False):
         "ed3_P": parity_exact3,
         **res3,
     }
-    np.savez(p_path, **out)
+    write_arrays(p_path, out, DIMS["fig2_fig3_1mode"])
     print(f"[2507] Figs. 2-3 saved in {time.perf_counter()-t0:.1f}s")
     return out
 
 
 def compute_fig4_nonlocal(force: bool = False, cluster: bool = False):
     """Compute 3-mode nonlocal dissipative Kerr ring (Fig. 4): N and g^(1)_{1,2} vs G/gamma."""
-    p_path = DATA_DIR / "fig4_nonlocal_3mode.npz"
+    p_path = DATA_DIR / "fig4_nonlocal_3mode.nc"
     if not force and p_path.exists():
-        return dict(np.load(p_path, allow_pickle=True))
+        return read_arrays(p_path, as_dict=True)
 
     print("[2507] Computing Fig. 4 (3-mode nonlocal Kerr ring, kappa/gamma=2,4,8; dense Cholesky VMG + Nmax=11 ED)...")
     t0 = time.perf_counter()
@@ -219,16 +251,16 @@ def compute_fig4_nonlocal(force: bool = False, cluster: bool = False):
         out[f"n_vmg_k{int(kap)}"] = np.asarray(n_vmg_l)
         out[f"g1_vmg_k{int(kap)}"] = np.asarray(g1_vmg_l)
 
-    np.savez(p_path, **out)
+    write_arrays(p_path, out, DIMS["fig4_nonlocal_3mode"])
     print(f"[2507] Fig. 4 saved in {time.perf_counter()-t0:.1f}s")
     return out
 
 
 def compute_figs6_7_8_2d_bh(force: bool = False, cluster: bool = False):
     """Compute 2D periodic driven-dissipative Bose-Hubbard lattice (Figs. 6, 7, 8)."""
-    p_path = DATA_DIR / "figs6_7_8_2d_bh.npz"
+    p_path = DATA_DIR / "figs6_7_8_2d_bh.nc"
     if not force and p_path.exists():
-        return dict(np.load(p_path, allow_pickle=True))
+        return read_arrays(p_path, as_dict=True)
 
     print("[2507] Computing Figs. 6, 7, 8 (2D driven-dissipative Bose-Hubbard)...")
     t0 = time.perf_counter()
@@ -321,7 +353,7 @@ def compute_figs6_7_8_2d_bh(force: bool = False, cluster: bool = False):
     out["ts_dyn"] = ts_dyn
     out["n_dyn"] = n_dyn
 
-    np.savez(p_path, **out)
+    write_arrays(p_path, out, DIMS["figs6_7_8_2d_bh"])
     print(f"[2507] Figs. 6-8 saved in {time.perf_counter()-t0:.1f}s")
     return out
 
@@ -528,13 +560,13 @@ def main():
 
     with jax.enable_x64():
         if args.plot_only:
-            d23 = dict(np.load(DATA_DIR / "fig2_fig3_1mode.npz", allow_pickle=True))
-            d4 = dict(np.load(DATA_DIR / "fig4_nonlocal_3mode.npz", allow_pickle=True))
-            d678 = dict(np.load(DATA_DIR / "figs6_7_8_2d_bh.npz", allow_pickle=True))
+            d23 = read_arrays(DATA_DIR / "fig2_fig3_1mode.nc", as_dict=True)
+            d4 = read_arrays(DATA_DIR / "fig4_nonlocal_3mode.nc", as_dict=True)
+            d678 = read_arrays(DATA_DIR / "figs6_7_8_2d_bh.nc", as_dict=True)
         elif args.refresh_fig4:
-            d23 = dict(np.load(DATA_DIR / "fig2_fig3_1mode.npz", allow_pickle=True))
+            d23 = read_arrays(DATA_DIR / "fig2_fig3_1mode.nc", as_dict=True)
             d4 = compute_fig4_nonlocal(force=True, cluster=args.cluster)
-            d678 = dict(np.load(DATA_DIR / "figs6_7_8_2d_bh.npz", allow_pickle=True))
+            d678 = read_arrays(DATA_DIR / "figs6_7_8_2d_bh.nc", as_dict=True)
         else:
             d23 = compute_fig2_and_fig3(force=args.force)
             d4 = compute_fig4_nonlocal(force=args.force, cluster=args.cluster)
