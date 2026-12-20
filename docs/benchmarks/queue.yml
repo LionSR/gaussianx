@@ -227,17 +227,31 @@ runs:
     refs: [1801-fig1, 1801-fig2, 1801-fig3, 1801-fig4]
     needs: compute
     target:
-      chain_length: { measurement: quench, side: paper }
-      sites_per_lead: { measurement: current, side: paper }
+      chain_length: 400
+      sites_per_lead: 200
     baseline:
-      chain_length: [63, 80, 200]
-      sites_per_lead: { measurement: current, side: local }
+      chain_length: 400
+      sites_per_lead: 200
     observables: [screening length, relaxation times, conductance]
     compare: >-
       Check the quench and cloud curves first, then repeat the conductance scan. `reproduce_1801_05825.py`
       lists, runs and assembles the 124 points at the published sizes, including half-length, half-step and
-      second-seed checks. These published-size results are pending: they have not been assembled or compared,
-      so the page still shows the reduced sizes.
+      second-seed checks.
+    result:
+      outcome: partial
+      evidence: https://github.com/LionSR/gaussianx/pull/351
+      finding: >-
+        All 124 points ran at the published sizes (L = 400, 200 sites per lead). Ground states converged
+        (residual at most 1e-8, a second seed agrees to 1.7e-11 in energy); halving the time step changes the
+        Fig. 3 traces by at most 2.9e-6 and G(j = 0.6) by 2e-5. The Fig. 3 magnetization slope over t in [6, 40]
+        is 1.95 +- 0.13 against the published 2.11 +- 0.08.
+      limits: >-
+        The paper does not state its fit window. Over [10, 78] the magnetization slope is 2.67 +- 0.06, and the
+        correlation slope (1.39 +- 0.22 over [6, 40]) falls to 0.97 +- 0.15 only in an ill-conditioned late fit
+        (amplitude about 0.04, tau not monotonic in 1/j); the published slopes are 0.96 +- 0.05 and 2.11 +- 0.08.
+        No digitized published curves are stored. Read off the panels, the Fig. 2(a) screening lengths lie
+        3-17% above the published markers, and the ends of Fig. 4(b) and the last points of Fig. 4(c) are off
+        by 0.06-0.16 e^2/h; Figs. 1(a) and 2(b) appear to plot folded sums of the correlations.
 
   ashida-transport:
     group: impurities

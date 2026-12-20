@@ -964,3 +964,34 @@ def test_live_quspin_hubbard_and_spin_match_fock():
         np.testing.assert_allclose(e_s_qs, e_s_ref, atol=1e-10)
     with jax.enable_x64(False):  # the result does not pass through single precision
         np.testing.assert_allclose(quspin_ground_state(H_tfim)[0], e_s_ref, atol=1e-10)
+
+
+def test_sector_state_keeps_the_energy_of_an_exact_ket():
+    """Reordering into the QuSpin basis keeps every relative sign: all-to-all complex hopping gives the same energy."""
+    pytest.importorskip("quspin")
+    from gaussianx.ed import QuSpinEDBackend
+    from gaussianx.vqs import EffectiveHubbardHamiltonian, SpinSectorSpace
+
+    rng = np.random.default_rng(3)
+    for n, n_dn, n_up in [(4, 2, 1), (5, 3, 2), (6, 3, 3)]:
+        a = rng.normal(size=(n, n)) + 1j * rng.normal(size=(n, n))
+        v = rng.normal(size=(n, n))
+        v = v + v.T - 2 * np.diag(np.diag(v))
+        H = EffectiveHubbardHamiltonian(
+            t_mat=jnp.asarray(a + a.conj().T),
+            U=jnp.asarray(2.3),
+            h_n=jnp.asarray(rng.normal(size=n)),
+            V_nn=jnp.asarray(v),
+            const_shift=jnp.asarray(0.0),
+        )
+        space = SpinSectorSpace.create(n, n_dn, n_up)
+        psi = rng.normal(size=space.shape) + 1j * rng.normal(size=space.shape)
+        psi /= np.linalg.norm(psi)
+        H_psi = space.hubbard_holstein_matvec(H.t_mat, U=H.U, h_n=H.h_n, V_nn=H.V_nn)(jnp.asarray(psi))
+        backend = QuSpinEDBackend(n, n_dn, n_up)
+        state = backend.sector_state(psi, space.occ_dn, space.occ_up)
+        np.testing.assert_allclose(backend.expect_operator(state, H), np.vdot(psi, H_psi).real, atol=1e-12)
+
+    small = SpinSectorSpace.create(4, 2, 1)
+    with pytest.raises(ValueError, match="do not span"):
+        QuSpinEDBackend(4, 2, 1).sector_state(np.ones((2, 4)), small.occ_dn[:2], small.occ_up)

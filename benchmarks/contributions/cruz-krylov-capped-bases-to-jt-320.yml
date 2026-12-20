@@ -1,5 +1,5 @@
 task: cruz-krylov
-evidence: benchmarks/lcgs_fermion/data_2611/krylov_figs3_4_8_9_10.npz
+evidence: benchmarks/lcgs_fermion/data_2611/krylov_figs3_4_8_9_10.nc
 comparison: >-
   Run at the queue target: basis caps 160, 80 and 64 at L = 4, 6 and 8 (krylov_settings.json) and the
   L = 4 trace to Jt = 320. The exact Gram rank dim V_Psi at Jt = 320 is 2321, 2301 and 1862 for

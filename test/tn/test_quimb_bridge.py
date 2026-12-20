@@ -33,9 +33,11 @@ pytestmark = pytest.mark.skipif(
 # ---------------------------------------------------------------------------
 
 
-def test_build_mpo_matches_fock_across_all_statistics(quspin_state):
+def test_build_mpo_matches_fock_across_all_statistics():
     """build_mpo compiles Hubbard, QuadraticFermion (spinless + BdG), BoseHubbard, Harmonic, BosePolaronRecoil, SpinHamiltonian, DensityPhonon, and OperatorSum to < 1e-12."""
     qtn = pytest.importorskip("quimb.tensor")
+    pytest.importorskip("quspin")
+    from gaussianx.ed import QuSpinEDBackend
     from gaussianx.tn import (
         BosonSite,
         SpinSite,
@@ -184,7 +186,8 @@ def test_build_mpo_matches_fock_across_all_statistics(quspin_state):
             V_nn=jnp.zeros((N_h, N_h)),
             const_shift=jnp.asarray(0.0),
         )
-        ed_h, sector_h = quspin_state(ket_h)
+        ed_h = QuSpinEDBackend(ket_h.space.n_sites, ket_h.space.n_dn, ket_h.space.n_up)
+        sector_h = ed_h.sector_state(ket_h.psi, ket_h.space.occ_dn, ket_h.space.occ_up)
         np.testing.assert_allclose(
             mps_expect_mpo(mps_h, mpo_hub), float(ed_h.expect_operator(sector_h, H_eff_h)), atol=1e-12
         )
