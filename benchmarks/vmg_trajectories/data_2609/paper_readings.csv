@@ -7,7 +7,7 @@ figA1_1d_32x1_nc1,Fig. A1,0.094,0.091,0.097,"marker centre read from the PDF, ri
 figA1_1d_32x1_nc2,Fig. A1,0.079,0.076,0.082,"marker centre read from the PDF, ring of 32 sites, F = 3.8"
 figA1_1d_32x1_nc3,Fig. A1,0.077,0.074,0.080,"marker centre read from the PDF, ring of 32 sites, F = 3.8"
 figA1_1d_32x1_nc4,Fig. A1,0.078,0.075,0.081,"marker centre read from the PDF, ring of 32 sites, F = 3.8"
-fig3cd_1d_4x1_peak,Fig. 3(c),0.280,0.275,0.285,peak of the published curve read from the PDF
+fig3cd_1d_4x1_peak,Fig. 3(c),0.283,0.278,0.288,"peak of the published curve read from the PDF; the 4x1 and 2x2 curves coincide"
 fig3cd_1d_8x1_peak,Fig. 3(c),0.200,0.195,0.205,peak of the published curve read from the PDF
 fig3cd_1d_16x1_peak,Fig. 3(c),0.115,0.110,0.120,peak of the published curve read from the PDF
 fig3cd_1d_32x1_peak,Fig. 3(c),0.080,0.075,0.085,peak of the published curve read from the PDF
