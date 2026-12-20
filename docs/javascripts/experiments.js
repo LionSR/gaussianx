@@ -205,6 +205,20 @@
   // calculation specifies a zero. The same colour represents the same value.
   function plane(values, titles, residual, {ink, blue, rust}, chart) {
     const peak = Math.max(...values.map(v => Math.abs(v.estimate ?? 0))) || 1;
+    const positive = !residual && chart.color_domain === "nonnegative";
+    const scale = positive
+      ? {domain: [0, peak], scheme: {name: "viridis", extent: [0.07, 0.95]}}
+      : {domain: [-peak, 0, peak], range: [blue, "#fff", rust], interpolate: "rgb"};
+    // Tick labels stay in physical units, also on the signed residual map.
+    let ticks = positive ? undefined : scale.domain;
+    if (chart.symlog) {
+      scale.type = "symlog";
+      scale.constant = chart.symlog;
+      const step = Math.log1p(peak / chart.symlog) / 2;
+      const mid = Number((chart.symlog * Math.expm1(step)).toPrecision(1));
+      ticks = positive ? [0, mid, peak] : [-peak, -mid, 0, mid, peak];
+      if (positive && mid >= 4 * chart.symlog) ticks.splice(1, 0, chart.symlog);
+    }
     const sizes = chart.cell_size;
     // Include every measured location in both views, even an empty boundary cell.
     const domain = ["x", "row"].map((field, dim) => {
@@ -215,7 +229,8 @@
     });
     const position = (field, dim) => ({
       field, type: "quantitative",
-      scale: {domain: domain[dim], zero: false, nice: false, reverse: !!chart.reverse_y && dim === 1},
+      scale: {domain: domain[dim], zero: false, nice: false, padding: sizes ? 0 : 5,
+        reverse: !!chart.reverse_y && dim === 1},
       axis: {title: titles[dim], tickMinStep: sizes?.[dim], tickCount: 5, grid: false},
     });
     const extent = sizes ? {
@@ -226,17 +241,18 @@
       encoding: {x: position("x", 0), y: position("row", 1)},
       layer: [
         {mark: {type: sizes ? "rect" : "circle", stroke: ink, strokeOpacity: 0.35,
-          strokeWidth: 0.6, opacity: 1},
+          strokeWidth: 0.6, opacity: 1, ...(sizes ? {} : {size: 50})},
           transform: [{filter: "isValid(datum.estimate)"}],
           encoding: {
             ...extent,
             color: {field: "estimate", type: "quantitative",
-              scale: {domain: [-peak, 0, peak], range: [blue, "#fff", rust], interpolate: "rgb"},
+              scale,
               legend: {orient: "bottom", direction: "horizontal", labelColor: ink,
                 title: residual ? "Prediction − experiment" : null, titleColor: ink,
-                values: [-peak, 0, peak], format: ".3~g", gradientThickness: 8}},
+                values: ticks, format: ".3~g", gradientThickness: 9}},
           }},
-        {mark: {type: "point", shape: "cross", size: 18, color: "#222", strokeWidth: 1},
+        {mark: {type: "point", shape: "cross", size: 18, fill: "#111", stroke: "white",
+          opacity: 1, strokeWidth: 0.6},
           transform: [{filter: "datum.unresolved && isValid(datum.estimate)"}]},
       ],
     };
@@ -350,6 +366,7 @@
       const warnings = new Set(estimates.filter(flagged).map(diagnostic));
       const legend = [];
       if (chart.inversion) legend.push("Opposite displacements count once");
+      if (chart.symlog) legend.push("Symmetric log scale · transition at " + chart.symlog);
       if (!visible.size) legend.push("No predictions at these settings");
       else if (!map) {
         legend.push("○ Experiment");

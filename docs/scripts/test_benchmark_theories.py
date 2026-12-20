@@ -334,6 +334,30 @@ class TheoryTest(unittest.TestCase):
         del plot["cell_size"]
         self.assertNotIn("cell_size", observations(spec, self.root)["plots"]["Gap"])
 
+    def test_map_colour_domain_includes_unresolved_estimates(self):
+        spec = task("a")
+        spec["coordinates"]["time"] = "Time"
+        plot = dict(axes=["time", "distance"], color_domain="nonnegative", symlog=0.25)
+        spec["plots"] = [plot]
+        # A negative residual is compatible with a nonnegative observable.
+        self.write([row(prediction=9)])
+        data = observations(spec, self.root)
+        self.assertEqual(data["plots"]["Gap"]["color_domain"], "nonnegative")
+        self.assertEqual(data["plots"]["Gap"]["symlog"], 0.25)
+        for bad in (row(value=-2, finding="outside"),
+                    row(prediction=-1, finding="inconclusive", reason="drift")):
+            self.write([bad])
+            with self.assertRaisesRegex(ValueError, "nonnegative"):
+                observations(spec, self.root)
+        self.write([row(prediction="", finding="no_prediction", reason="omitted")])
+        observations(spec, self.root)
+        for constant in [0, -1, float("inf"), float("nan")]:
+            with self.subTest(constant=constant), self.assertRaisesRegex(ValueError, "symlog"):
+                observations(dict(spec, plots=[dict(plot, symlog=constant)]), self.root)
+        plot["axes"] = ["time"]
+        with self.assertRaisesRegex(ValueError, "requires a map"):
+            observations(spec, self.root)
+
     def test_every_method_reports_every_id_exactly_once(self):
         pair = [row("a"), row("b")]
         for rows, message in (

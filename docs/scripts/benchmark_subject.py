@@ -183,6 +183,8 @@ class ObservablePlot(Record):
     by: list[Text] | UnsetType = UNSET
     mark: Literal["point", "cell"] | UnsetType = UNSET
     cell_size: tuple[Spacing, Spacing] | UnsetType = UNSET
+    color_domain: Literal["signed", "nonnegative"] | UnsetType = UNSET
+    symlog: Spacing | UnsetType = UNSET
     reverse_y: bool = False
     inversion: bool = False
     observables: Annotated[list[Text], msgspec.Meta(min_length=1)] | UnsetType = UNSET

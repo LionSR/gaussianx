@@ -80,6 +80,10 @@ def _check_positions(points, axis, fixed, flags):
             raise ValueError(f"{point['id']}: expected numerical plot coordinates")
         if len(axis) != 2:
             continue
+        if flags.get("color_domain") == "nonnegative":
+            values = [point["value"], *(v["prediction"] for v in point["predictions"].values())]
+            if any(x is not None and x < 0 for x in values):
+                raise ValueError(f"{point['id']}: negative value on a nonnegative colour scale")
         positions = {pos}
         if "inversion" in flags:
             positions.add(tuple(-x for x in pos))
@@ -107,8 +111,11 @@ def _plots(task, groups):
             raise ValueError(f"{task['id']}: invalid plot coordinates {keys}")
         axis, fixed = ([coordinates.index(k) for k in part] for part in (axes, by))
         flags = {k: True for k in ("reverse_y", "inversion") if spec.get(k)}
+        flags.update({k: spec[k] for k in ("color_domain", "symlog") if k in spec})
         if flags and len(axis) != 2:
             raise ValueError(f"{task['id']}: {', '.join(flags)} requires a map")
+        if "symlog" in flags and not (math.isfinite(flags["symlog"]) and flags["symlog"] > 0):
+            raise ValueError(f"{task['id']}: symlog requires a positive finite constant")
         cells = spec.get("mark", "cell" if len(axis) == 2 else "point") == "cell"
         if cells and len(axis) != 2:
             raise ValueError(f"{task['id']}: cells require two coordinates")

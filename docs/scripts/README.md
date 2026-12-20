@@ -140,6 +140,8 @@ plots:
   - axes: [x, t]
     by: [run]
     cell_size: [0.1, 0.5]
+    color_domain: nonnegative
+    symlog: 0.1
     observables: [Density]
   - axes: [x, t]
     by: [run]
@@ -148,6 +150,8 @@ plots:
 ```
 
 A cell map defaults to unit spacing along each axis. Omitted cells stay empty. Use `mark: point` for irregular positions and `reverse_y: true` for a map printed with the first row at the top. When the data release repeats identical values and uncertainties at opposite displacements, keep a single row for each pair and set `inversion: true`. The chart then shows both positions. The error table and point count still refer to the distinct measurements. Verify the equality in the source tables before using this symmetry.
+
+All maps of one observable at one setting share a colour scale. The default is linear and symmetric about zero. Use `color_domain: nonnegative` when all measured and calculated values are nonnegative. Residuals always have a signed scale. For a wide range of magnitudes, `symlog: 0.1` sets the transition from approximately linear to logarithmic spacing at 0.1 in the units of the observable. The legend and the table use the original units.
 
 The site writes the points to `benchmarks/points/<task>.json`. Opening a row loads those measurements and the [Vega-Lite](https://vega.github.io/vega-lite/) renderer. The original comparison and summary table are static. Numerical values and signed residuals remain available if the chart library cannot load.
 
