@@ -46,7 +46,7 @@ from jax import Array
 import jax.numpy as jnp
 import numpy as np
 
-from ..dynamics import max_abs, record_steps, rk4_step
+from ..dynamics import max_abs, record_steps, rk4_step, strided
 from ..gaussian.overlap import continuous_logdet
 from ..lattice import PeriodicLattice
 
@@ -1373,12 +1373,13 @@ def twa_dimer_steady(
             def _step(a, dZi):
                 k1 = _drift(a) * dt_j + noise_amp * dZi
                 k2 = _drift(a + k1) * dt_j + noise_amp * dZi
-                an = a + 0.5 * (k1 + k2)
-                a_pi = _INV_SQRT2 * (an[0] - an[1])
-                return an, jnp.abs(a_pi) ** 2 - 0.5
+                return a + 0.5 * (k1 + k2)
 
-            _, n_pis = jax.lax.scan(_step, a0, dZ)
-            return jnp.mean(n_pis[burn_in:])
+            def _n_pi(a):
+                return jnp.abs(_INV_SQRT2 * (a[0] - a[1])) ** 2 - 0.5
+
+            _, n_pis = record_steps(_step, a0, dZ[:, None], _n_pi)
+            return jnp.mean(n_pis[1 + burn_in :])
 
         vals = jax.vmap(_one)(ks)
         return jnp.mean(vals), jnp.std(vals) / jnp.sqrt(ks.shape[0])
@@ -1387,8 +1388,18 @@ def twa_dimer_steady(
     return {"n_pi": mean_npi, "n_pi_se": se_npi}
 
 
+def _evolve_fixed(step, y0, n_steps: int):
+    """`n_steps` applications of `step(y)`: a fixed-time evolution with no residual stop."""
+    xs = strided(n_steps, max(n_steps, 1))[0]
+    return record_steps(lambda y, _: step(y), y0, xs, lambda _: None)[0]
+
+
 def _mf_and_riccati_solve(F_v, U_v, zJ_v, Delta_v, gamma_v, dt_j, n_steps: int):
-    """Pure-JAX two-sublattice MF + deterministic Bogoliubov Riccati fixed point."""
+    """Pure-JAX two-sublattice MF + deterministic Bogoliubov Riccati fixed point.
+
+    Both are fixed-time RK4 evolutions over `n_steps * dt_j`, whose end points
+    approximate the steady states; no residual stops them early.
+    """
     a0 = jnp.array([0.02 + 0.01j, -0.02 - 0.005j], dtype=jnp.complex128)
 
     def _mf_rhs(a):
@@ -1396,7 +1407,7 @@ def _mf_and_riccati_solve(F_v, U_v, zJ_v, Delta_v, gamma_v, dt_j, n_steps: int):
         d1 = -1j * ((-Delta_v - 0.5j * gamma_v + U_v * (a[1].real**2 + a[1].imag**2)) * a[1] - zJ_v * a[0] + F_v)
         return jnp.stack([d0, d1])
 
-    a_ss, _ = jax.lax.scan(lambda a, _: (rk4_step(_mf_rhs, a, dt_j), None), a0, None, length=n_steps)
+    a_ss = _evolve_fixed(lambda a: rk4_step(_mf_rhs, a, dt_j), a0, n_steps)
 
     w = jnp.array(
         [
@@ -1414,11 +1425,11 @@ def _mf_and_riccati_solve(F_v, U_v, zJ_v, Delta_v, gamma_v, dt_j, n_steps: int):
     def _ric_rhs(A):
         return -(M_xx - (M_xd @ A + A @ M_xd.T) + 4.0 * A @ M_dd @ A)
 
-    def _ric_step(A, _):
+    def _ric_step(A):
         An = rk4_step(_ric_rhs, A, dt_j)
-        return 0.5 * (An + An.T), None
+        return 0.5 * (An + An.T)
 
-    A_ss, _ = jax.lax.scan(_ric_step, 0.5 * jnp.eye(2, dtype=jnp.complex128), None, length=n_steps)
+    A_ss = _evolve_fixed(_ric_step, 0.5 * jnp.eye(2, dtype=jnp.complex128), n_steps)
     Ar = 0.5 * (A_ss.real + A_ss.real.T)
     Ai = 0.5 * (A_ss.imag + A_ss.imag.T)
     Ar_inv = jnp.linalg.inv(Ar)

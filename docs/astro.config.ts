@@ -147,5 +147,5 @@ export default defineConfig({
       },
     },
   ],
-  vite: { ssr: { external: ["h5wasm/node", "sharp", "nunjucks"] } },
+  vite: { ssr: { external: ["h5wasm/node"] } },
 });

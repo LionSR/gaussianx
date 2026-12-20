@@ -6,7 +6,7 @@ A single Gaussian state describes [four fermions on a ring](quickstart.ipynb) af
 
 ![Start with a Gaussian for weak interactions. Dress electrons with phonons, use parity or superpositions for magnetic impurities, project Slater determinants or use four-mode blocks for repulsive Hubbard models, and use Wigner sums for cavities and bosonic qubits. Check small systems by exact diagonalization.][method-guide]
 
-[Method overview](https://sirui-lu.com/gaussianx/assets/physics/methods/index.html) · [Wide diagram][method-guide] · [Portrait diagram](../assets/user_guide/methods.compact.svg) · [Transformations by physical system](#which-transformation-fits-my-system)
+[Wide diagram][method-guide] · [Portrait diagram](../assets/user_guide/methods.compact.svg) · [Transformations by physical system](#which-transformation-fits-my-system)
 
 [method-guide]: ../assets/user_guide/methods.svg
 
@@ -14,11 +14,11 @@ A single Gaussian state describes [four fermions on a ring](quickstart.ipynb) af
 
 A general pure state of $N$ fermionic modes requires $2^N$ amplitudes, whereas a Gaussian state requires only $O(N^2)$ parameters and Wick’s theorem determines all higher correlations from the first moments and covariance.
 
-<figure class="doc-figure" markdown="1">
+<figure class="doc-figure">
 
 [![Four extensions of a Gaussian reference. Dress a particle with a phonon cloud, superpose wave packets, expand a Wigner function, or treat correlated electrons separately from Gaussian phonons.](../assets/user_guide/methods_map.svg)](../assets/user_guide/methods_map.svg)
 
-<figcaption markdown="1">
+<figcaption>
 
 In the [one-site model](non_gaussian.ipynb), an electron shifts the equilibrium position of the oscillator while each occupation sector remains Gaussian.
 
@@ -28,11 +28,16 @@ In the [one-site model](non_gaussian.ipynb), an electron shifts the equilibrium 
 
 ## Applications { #what-problems-can-gaussianx-solve }
 
-[Examples of ground states, dynamics, and entanglement][question-examples]
+| Application | Summary | Example |
+|---|---|---|
+| **Ground states** | A single Slater determinant misses correlations between repelling fermions; adding determinants reduces the ground-state energy error. | [Ground-state errors](../benchmarks/lcgs/gaussian_superpositions.md#1-fermionic-superpositions-exact-variance-and-repulsive-2d-hubbard) |
+| **Thermal states** | Heating spreads probability over additional states, whereas a mixture of $M$ pure states has entropy bounded by $\log_2 M$ bits. | [Thermal mixtures](../benchmarks/lcgs/gaussian_superpositions.md#1-fermionic-superpositions-exact-variance-and-repulsive-2d-hubbard) |
+| **Real-time dynamics** | A sudden transverse field drives spin precession about the new axis. | [Spin precession](../reference/gaussianx/vqs/index.md#gaussianx.vqs.SpinCoherent) |
+| **Open systems** | Spontaneous emission in an undriven atom or lossy cavity follows an exponential waiting-time distribution. | [Photon loss](../reference/gaussianx/models/wigner_vmg/index.md#gaussianx.models.wigner_vmg.KerrLatticeSpec) |
+| **Excitations** | Linearized modes remain long-lived below the two-particle continuum threshold. | [1D spectrum in Fig. 2](../benchmarks/bosonic_geometry/guaita_2019_bose_hubbard.md#figure-2-excitation-spectra-in-1d-2d-and-3d) |
+| **Entanglement** | Bipartite Rényi-2 entropy in a pure state is symmetric across the cut and peaks at equal subsystem sizes. | [Fig. 3](../benchmarks/spin_glasses/schindler_2022_qsk.md#figure-3-subsystem-renyi-2-entanglement-entropy-and-random-wgs-variance-audit) |
 
-[question-examples]: https://sirui-lu.com/gaussianx/user_guide/introduction/#what-problems-can-gaussianx-solve
-
-<details id="systems-and-typical-scales" markdown="1">
+<details id="systems-and-typical-scales">
 <summary>System size and memory requirements</summary>
 
 An exact electron solver stores every allowed configuration, whereas a uniform Gaussian state needs only one small covariance block per momentum, making [Bose–Hubbard spectra](../benchmarks/bosonic_geometry/guaita_2019_bose_hubbard.md#figure-2-excitation-spectra-in-1d-2d-and-3d) feasible on much larger lattices.
@@ -47,7 +52,7 @@ An exact electron solver stores every allowed configuration, whereas a uniform G
 
 A squeezed wave packet can narrow in position without shifting its center. In `BosonGaussian`, the displacement $\Delta_R$ sets the center and the [covariance](../notation.md) $\Gamma_b$ stores widths and correlations.
 
-<details markdown="1">
+<details>
 <summary>State representation and storage</summary>
 
 For $N$ bosonic modes, $\Gamma_b$ is a $2N \times 2N$ matrix; on a uniform lattice, `BlochBosonGaussian` stores one block per momentum so storage scales linearly with the number of unit cells.
@@ -60,7 +65,7 @@ For $N$ bosonic modes, $\Gamma_b$ is a $2N \times 2N$ matrix; on a uniform latti
 
 An occupied site shifts the equilibrium position of the local oscillator; in the [shifted frame](non_gaussian.ipynb), `NonGaussian` represents both occupation peaks with a single Gaussian reference.
 
-<details markdown="1">
+<details>
 <summary>How the change of frame works</summary>
 
 A unitary $U(\xi_u)$ dresses a pure or mixed Gaussian reference with parameters $\xi_g$.
@@ -94,7 +99,7 @@ Evaluating $\tilde{H}$ in the Gaussian reference avoids constructing the full Hi
 
 `GaussianSum` adds complex amplitudes, which can cancel to produce dark interference fringes; `GaussianMixture` adds probabilities, producing a smooth distribution without interference. [Compare the two](lcgs.ipynb).
 
-<details markdown="1">
+<details>
 <summary>Overlaps, symmetry, and entropy</summary>
 
 For $M$ states $|\phi_a\rangle$, the superposition uses complex amplitudes $c_a$ and the mixture uses probabilities $p_a$.
@@ -120,7 +125,7 @@ $$
 
 Single-photon loss flips photon parity; adding terms to `WignerGaussianSum` systematically reduces the parity error relative to the [exact result](../benchmarks/lcgs/tosca_2025_vmg.md#figure-3-single-mode-observable-dynamics-and-exponential-n_g-convergence).
 
-<details markdown="1">
+<details>
 <summary>Lindblad dynamics</summary>
 
 Gaussian functions with complex centers can represent negative Wigner fringes, and `models.wigner_vmg` projects the Lindblad master equation onto this manifold.
@@ -133,7 +138,7 @@ Under a quadratic Hamiltonian and linear jump operators, a fermionic Gaussian st
 
 In hybrid solvers, the phonons remain Gaussian while a matrix product state (MPS) or exact diagonalization [solves for the correlated electrons](ngsmps.ipynb); increasing the bond dimension captures additional electronic entanglement and lowers the variational energy.
 
-<details markdown="1">
+<details>
 <summary>Hubbard–Holstein and Hubbard states</summary>
 
 The Lang–Firsov transformation dresses a correlated electron state $|\psi_e\rangle$ and Gaussian phonons $|\phi_{\mathrm{ph}}\rangle$.
@@ -166,7 +171,7 @@ coordinates agrees with that in the full frame from the same collinear start.
 
 `driver.RealTime` projects each time step onto the trial state’s tangent space; in the two-mode example, the projected trajectory conserves energy while running ahead of the exact phase (see the [quench example](quickstart.ipynb) for energy conservation and dynamics checks).
 
-<details markdown="1">
+<details>
 <summary>When projections agree</summary>
 
 The time-dependent variational principle (TDVP) uses the geometry of the trial states. For a normalized pure state, remove the component parallel to the state from each parameter derivative to obtain $|V_\mu\rangle$. These tangent vectors determine the metric $g$ and symplectic form $\omega$.

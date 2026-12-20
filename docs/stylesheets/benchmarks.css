@@ -49,13 +49,8 @@
   overflow-wrap: anywhere;
 }
 .bench-meta p,
-.paper-topic,
 .queue-task {
   margin-block: 0.35rem;
-}
-.paper-topic summary h3 {
-  display: inline;
-  font-size: inherit;
 }
 .note-title:target,
 .fig-calculation a:target,
