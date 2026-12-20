@@ -1,4 +1,4 @@
-"""Shared Slater-orbital, DOS, Ramsey spectrum, and Yoshida constants for `fermi_polaron`."""
+"""Shared Slater-orbital, DOS, and Ramsey spectrum helpers for `fermi_polaron`."""
 
 import math
 
@@ -10,10 +10,6 @@ import numpy as np
 from ...gaussian import bosons, fermion_overlap
 from ...observable import spectra
 from ...vqs.gaussian import FermionGaussian
-
-# Yoshida 4th-order symmetric composition weights for time-reversible 2nd-order steps.
-_YOSHIDA_W1 = 1.0 / (2.0 - 2.0 ** (1.0 / 3.0))
-_YOSHIDA_W0 = 1.0 - 2.0 * _YOSHIDA_W1
 
 
 # ---------------------------------------------------------------------------
