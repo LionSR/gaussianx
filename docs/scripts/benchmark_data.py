@@ -521,7 +521,7 @@ def check_page(page: dict) -> None:
             for side in ("paper", "calculation"):
                 if side in figure and not isinstance(figure[side].get("image"), str):
                     raise ValueError(f"{page['path']}: expected a single {side} image")
-            if "paper" in figure and not figure["paper"].get("caption"):
+            if "paper" in figure and "task" not in figure and not figure["paper"].get("caption"):
                 raise ValueError(f"{page['path']}: missing original caption")
             if "paper" in figure:
                 check_refs(page, {"refs": panel_refs(figure["paper"])})

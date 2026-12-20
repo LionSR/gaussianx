@@ -4,9 +4,8 @@ Run as a script with x64. PFAPACK is a benchmark-only oracle, never a JAX
 callback. All transposes are ordinary transposes, even for complex matrices.
 """
 
+from functools import partial
 from importlib.metadata import version
-from statistics import median
-from time import perf_counter
 
 import fermix
 import jax
@@ -14,6 +13,8 @@ import jax.numpy as jnp
 import numpy as np
 import tyro
 from numpy.testing import assert_allclose
+
+from gaussianx.experiment import timed
 
 
 def skew_batch(n: int, *, complex_entries: bool) -> np.ndarray:
@@ -59,17 +60,6 @@ def skew_gradient(a: jax.Array) -> jax.Array:
     return jax.grad(total, holomorphic=jnp.iscomplexobj(a))(a / 2)
 
 
-def _time_ms(call, *, repeats=9):
-    """Return median wall ms for a synchronous batch call after one warm-up."""
-    call()
-    times = []
-    for _ in range(repeats):
-        start = perf_counter()
-        call()
-        times.append(1000 * (perf_counter() - start))
-    return median(times)
-
-
 batch_pf = jax.jit(fermix.pf)
 batch_slogpf = jax.jit(fermix.slogpf)
 
@@ -86,13 +76,13 @@ def compare(a: np.ndarray, *, oracle, native=None) -> None:
     assert_allclose(ref[4:], -ref[:4], atol=0, rtol=1e-10)
     x = jax.device_put(a).block_until_ready()
     with jax.transfer_guard("disallow"):
-        ms = _time_ms(lambda: batch_pf(x).block_until_ready())
-    py_ms = _time_ms(lambda: pfapack_batch(a, pfaffian=oracle))
+        _, ms = timed(9, batch_pf, x)
+    _, py_ms = timed(9, partial(pfapack_batch, pfaffian=oracle), a)
     native_ms = "-"
     if native is not None:
         other = pfapack_batch(a, pfaffian=native)
         assert_allclose(other, ref, atol=0, rtol=1e-10)
-        native_ms = f"{_time_ms(lambda: pfapack_batch(a, pfaffian=native)):.3f}"
+        native_ms = f"{timed(9, partial(pfapack_batch, pfaffian=native), a)[1]:.3f}"
 
     value, (phase, logabs), grad = jax.device_get(
         (batch_pf(x), batch_slogpf(x), skew_gradient(x))
