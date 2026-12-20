@@ -641,7 +641,7 @@ def plot_kahlerized_and_modes(
         handlelength=1.8,
     )
 
-    plotting.savepdf(fig, path)
+    plotting.savefig(fig, path)
 
 
 def main(output: Path = HERE, plot_only: bool = False):

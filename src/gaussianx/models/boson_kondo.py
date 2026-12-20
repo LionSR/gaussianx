@@ -801,7 +801,7 @@ def solve_ground_state(
     before the residual reaches `tol`.
     """
     flow = minimizers.ImaginaryTimeFlow(dt, tol, max_steps, ftol=ftol)
-    return minimizers.minimize(H, state0, flow)
+    return minimizers.minimize(H, state0, flow).to_host()
 
 
 def mean_field_ramsey(

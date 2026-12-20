@@ -31,6 +31,7 @@ from .._compat import replace
 from ..gaussian import bosons, fermions, metaplectic
 from ..geometry.manifolds import polar_retract
 from ..minimizers import LBFGS, ManifoldProblem, minimize_multistart
+from ..results import SolveResult
 
 
 # ---------------------------------------------------------------------------
@@ -639,41 +640,6 @@ def fermion_gaussian_complexity(Gamma_m_T: Array, Gamma_m_R: Array) -> Array:
 # ---------------------------------------------------------------------------
 
 
-@jax.tree_util.register_dataclass
-@dataclass(frozen=True, slots=True, eq=False)
-class PurificationResult:
-    r"""Result of Riemannian optimization on a Gaussian purification manifold.
-
-    Attributes
-    ----------
-    value : Array
-        Best objective value (EoP in nats, or CoP $\mathcal{C}$) across all restarts.
-    M_opt : Array
-        Optimal ancillary group transformation $M_{A'B'} \in \mathrm{Sp}(2N_{\mathrm{anc}}, \mathbb{R})$
-        or $\mathrm{O}(2N_{\mathrm{anc}})$ in blocked order.
-    Gamma_pure : Array
-        Optimal purified covariance matrix $\Gamma_{b,\mathrm{pure}}$ or $\Gamma_{m,\mathrm{pure}}$
-        in global blocked order $(A, B, A', B')$.
-    residual : Array
-        Final Riemannian gradient norm at `M_opt`.
-    steps : Array
-        Iteration count of the winning restart.
-    converged : Array
-        Boolean convergence flag of the winning restart.
-    all_values : Array
-        Array of final objective values across all restarts (shape `(n_restarts,)`), NaN for a
-        restart that ended at a non-finite point.
-    """
-
-    value: Array
-    M_opt: Array
-    Gamma_pure: Array
-    residual: Array
-    steps: Array
-    converged: Array
-    all_values: Array
-
-
 def _sample_sp_starts(
     key: Array,
     n_anc: int,
@@ -733,23 +699,33 @@ def _minimize_over_ancilla(
     n_phys: int,
     *,
     transpose_sign: float,
-) -> PurificationResult:
+) -> SolveResult:
     r"""Minimize over ancillary transformations $M$ and rebuild the purified covariance.
 
     `transpose_sign` is $+1$ for symmetric $\Gamma_b$ and $-1$ for antisymmetric $\Gamma_m$.
     In the noncompact symplectic group we recenter at unit norm, before
     reaching the cap on the Cayley step.
+
+    The `SolveResult` of the winning start holds the ancillary transformation $M$ in `value`
+    and the optimum in `objective`; `aux["Gamma_pure"]` is the purified covariance in global
+    blocked order $(A, B, A', B')$ and `aux["start_objectives"]` the final objective of every
+    start, NaN for a start that ended at a non-finite point.
     """
     res = minimize_multistart(problem, M_starts, solver)
     G_opt = transform_ancilla(G_pure0, res.value, n_phys, res.value.shape[-1] // 2)
-    return PurificationResult(
-        value=res.objective,
-        M_opt=res.value,
-        Gamma_pure=0.5 * (G_opt + transpose_sign * G_opt.T),
-        residual=res.residual,
-        steps=res.steps,
-        converged=res.converged,
-        all_values=res.aux,
+    return replace(
+        res,
+        aux={"Gamma_pure": 0.5 * (G_opt + transpose_sign * G_opt.T), "start_objectives": res.aux},
+    )
+
+
+def _complexity_from_squared(res: SolveResult) -> SolveResult:
+    r"""Turn a minimum of $\mathcal{C}^2$ into one of $\mathcal{C}$, for the optimum and every start."""
+    starts = res.aux["start_objectives"]
+    return replace(
+        res,
+        objective=jnp.sqrt(jnp.maximum(res.objective, 0.0)),
+        aux={**res.aux, "start_objectives": jnp.sqrt(jnp.maximum(starts, 0.0))},
     )
 
 
@@ -771,7 +747,7 @@ def gaussian_eop_boson(
     max_steps: int = 400,
     seed: int = 0,
     use_expm: bool = False,
-) -> PurificationResult:
+) -> SolveResult:
     r"""Compute bosonic Gaussian Entanglement of Purification (EoP) on $\mathrm{Sp}(2N_{A'B'}, \mathbb{R})$.
 
     Minimizes $S(\Gamma_{b,AA'})$ over pure Gaussian purifications
@@ -803,9 +779,10 @@ def gaussian_eop_boson(
 
     Returns
     -------
-    PurificationResult
-        Optimal EoP in nats, optimal $M_{A'B'} \in \mathrm{Sp}(2N_{\mathrm{anc}}, \mathbb{R})$,
-        purified covariance $\Gamma_{b,\mathrm{pure}}$, and solver diagnostics.
+    SolveResult
+        Optimal $M_{A'B'} \in \mathrm{Sp}(2N_{\mathrm{anc}}, \mathbb{R})$ in `value`, the EoP
+        in nats in `objective`, and the purified covariance $\Gamma_{b,\mathrm{pure}}$ in
+        `aux["Gamma_pure"]`.
     """
     n_phys = n_A + n_B
     if Gamma_b_AB.shape != (2 * n_phys, 2 * n_phys):
@@ -854,7 +831,7 @@ def gaussian_eop_fermion(
     seed: int = 0,
     include_reflections: bool = True,
     use_expm: bool = False,
-) -> PurificationResult:
+) -> SolveResult:
     r"""Compute fermionic Gaussian Entanglement of Purification (EoP) on $\mathrm{O}(2N_{A'B'})$.
 
     Minimizes $S(\Gamma_{m,AA'})$ over pure fermionic Gaussian purifications
@@ -912,7 +889,7 @@ def gaussian_cop_boson(
     max_steps: int = 400,
     seed: int = 0,
     use_expm: bool = False,
-) -> PurificationResult:
+) -> SolveResult:
     r"""Compute bosonic Gaussian Complexity of Purification (CoP) Eq. (180) on $\mathrm{Sp}(2N_{\mathrm{anc}}, \mathbb{R})$.
 
     Minimizes the smooth squared circuit complexity $\mathcal{C}^2(\Gamma_{b,T}(M), \Gamma_{b,R})$
@@ -942,11 +919,7 @@ def gaussian_cop_boson(
         n_phys,
         transpose_sign=1.0,
     )
-    return replace(
-        res,
-        value=jnp.sqrt(jnp.maximum(res.value, 0.0)),
-        all_values=jnp.sqrt(jnp.maximum(res.all_values, 0.0)),
-    )
+    return _complexity_from_squared(res)
 
 
 def gaussian_cop_fermion(
@@ -961,7 +934,7 @@ def gaussian_cop_fermion(
     seed: int = 0,
     include_reflections: bool = True,
     use_expm: bool = False,
-) -> PurificationResult:
+) -> SolveResult:
     r"""Compute fermionic Gaussian Complexity of Purification (CoP) Eq. (180) on $\mathrm{O}(2N_{\mathrm{anc}})$.
 
     Minimizes the smooth squared circuit complexity $\mathcal{C}^2(\Gamma_{m,T}(M), \Gamma_{m,R})$
@@ -1004,11 +977,7 @@ def gaussian_cop_fermion(
         n_phys,
         transpose_sign=-1.0,
     )
-    return replace(
-        res,
-        value=jnp.sqrt(jnp.maximum(res.value, 0.0)),
-        all_values=jnp.sqrt(jnp.maximum(res.all_values, 0.0)),
-    )
+    return _complexity_from_squared(res)
 
 
 # ---------------------------------------------------------------------------
@@ -1098,7 +1067,6 @@ def eop_analytical_bounds_fermion(
 
 __all__ = [
     "OrthogonalGroupManifold",
-    "PurificationResult",
     "SymplecticGroupManifold",
     "boson_canonical_purification",
     "boson_gaussian_complexity",

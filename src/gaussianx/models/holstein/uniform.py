@@ -206,7 +206,7 @@ def relax(
     # An array temperature is traced: a sweep over T compiles once.
     point = minimizers.minimize(
         model, state, "flow", T=jnp.asarray(T) if T else None, dt=dt, tol=tol, max_steps=max_steps
-    )
+    ).to_host()
     if T > 0 and point.converged and not point.value.is_mixed_interior():
         raise RuntimeError("Invalid boson spectrum; reduce the integration step.")
     return point

@@ -57,7 +57,6 @@ from .ngsmps import (
     ElectronPhononSystem,
     GeneralizedHubbardHolstein,
     NGSMPSState,
-    NaturalGradientPhononResult,
     cooper_channel_bonds,
     dressed_cooper_pair_correlations,
     dressed_one_rdm,
@@ -83,7 +82,7 @@ from .observables import (
     mps_pair_correlations,
     mps_spin_correlations,
 )
-from .quimb_backend import DMRGResult, QuimbMPSBackend, QuimbMPSConfig, solve_dmrg2
+from .quimb_backend import QuimbMPSBackend, QuimbMPSConfig, solve_dmrg2
 from .site_dicke import SiteDicke, SiteDickeObservables, SiteDickeState
 from .sites import (
     BosonSite,
@@ -110,7 +109,6 @@ __all__ = [
     "ClusteredDicke",
     "ClusteredDickeObservables",
     "ClusteredDickeState",
-    "DMRGResult",
     "DickeIsingMPSMoments",
     "ElectronPhononSystem",
     "GeneralizedHubbardHolstein",
@@ -118,7 +116,6 @@ __all__ = [
     "LocalSite",
     "MixedFieldIsingDMRGResult",
     "NGSMPSState",
-    "NaturalGradientPhononResult",
     "QuimbMPSBackend",
     "QuimbMPSConfig",
     "ReferenceSpinBosonDMRGResult",

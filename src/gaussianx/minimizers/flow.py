@@ -64,7 +64,8 @@ class ImaginaryTimeFlow(AbstractMinimizer):
         `"rk4"`, `"midpoint"` or `"gl4"`.
     retract_every : int
         With a positive value, apply `retract_fn` (default `state.retract()`) every
-        `retract_every` steps and once at the end.
+        `retract_every` steps and once at the end. The residual is that of the
+        last step, before the final retraction.
     retract_fn : callable, optional
         Periodic retraction.
     ftol : float, optional
@@ -122,7 +123,6 @@ class ImaginaryTimeFlow(AbstractMinimizer):
         )
         if periodic:
             x = retract(x)
-            velocity = flow(x)
         residual = dynamics.max_abs(velocity)
         if not track or periodic:
             value = energy(x)

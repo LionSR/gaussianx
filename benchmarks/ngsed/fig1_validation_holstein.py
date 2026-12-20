@@ -442,7 +442,7 @@ def plot_figure(rows: list[dict], out_pdf: Path) -> None:
         ax_d.set_ylim(-0.03, 1.05)
         ax_d.legend(loc="lower right", fontsize=7.0, ncol=2, columnspacing=0.8)
 
-        plotting.savepdf(fig, out_pdf)
+        plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
 

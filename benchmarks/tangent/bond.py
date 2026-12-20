@@ -199,7 +199,7 @@ def plot(frame, path):
         ylabel=r"weight in span$\{\Psi,\,$tangent$\}$",
         ylim=(0, 1.02),
     )
-    plotting.savepdf(fig, path)
+    plotting.savefig(fig, path)
 
 
 def main(

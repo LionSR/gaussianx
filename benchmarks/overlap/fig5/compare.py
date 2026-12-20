@@ -125,7 +125,7 @@ def write(runs):
         rf"     gaussianx: $T={spectrum.T}$, $\eta={spectrum.ETA}$",
         fontsize=9,
     )
-    plotting.savepdf(fig, HERE / "comparison.pdf")
+    plotting.savefig(fig, HERE / "comparison.pdf")
     plt.close(fig)
 
 

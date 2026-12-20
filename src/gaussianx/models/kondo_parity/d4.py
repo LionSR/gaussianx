@@ -818,9 +818,7 @@ def solve_d4_ground(
         jnp.iscomplexobj(x) for x in jax.tree.leaves(H)
     )
     state0 = init if is_real else init.evolution_state(H, real_time=False)
-    sol = minimizers.minimize(H, state0, tol=tol, max_steps=max_steps)
-    steps, residual, converged = jax.device_get((sol.steps, sol.residual, sol.converged))
-    return replace(sol, steps=int(steps), residual=float(residual), converged=bool(converged))
+    return minimizers.minimize(H, state0, tol=tol, max_steps=max_steps).to_host()
 
 
 __all__ = [

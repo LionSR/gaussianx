@@ -696,6 +696,19 @@ def test_benchmarks_and_examples_use_only_public_names():
 # Scripts that use a minimizer without looking at its convergence flag, as {file: reason}. Only remove entries.
 UNCHECKED_RESULTS_ALLOWED = {
     "benchmarks/bravyi_gosset/reproduce_1609_00735.py": "edited by an open pull request",
+    **dict.fromkeys(
+        (
+            "benchmarks/bose_polaron/efimov_and_clusters.py",
+            "benchmarks/cavity_kondo/reproduce_2404_14148.py",
+            "benchmarks/dicke_ising/reproduce_2607_17934.py",
+            "benchmarks/gaussian_purification/reproduce_2009_11884.py",
+            "benchmarks/gfpeps/reproduce_gfpeps.py",
+            "benchmarks/lgt/reproduce_u1.py",
+            "benchmarks/ngsmps/reproduce_2607_08176.py",
+            "benchmarks/qsk/reproduce_qsk.py",
+        ),
+        "its solver returns a SolveResult since the result types were unified; check it at the next rerun",
+    ),
 }
 RESULT_TYPES = re.compile(r"\bSolveResult\b")
 

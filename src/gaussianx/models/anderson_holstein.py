@@ -1412,8 +1412,7 @@ def solve_anderson_holstein_ground(
     sol = _minimize_equilibrium(H_run, state0, solver)
     if method == "rk4" and retract_every <= 0:
         sol = replace(sol, value=sol.value.retract())
-    steps, residual, converged = jax.device_get((sol.steps, sol.residual, sol.converged))
-    return replace(sol, steps=int(steps), residual=float(residual), converged=bool(converged))
+    return sol.to_host()
 
 
 def solve_anderson_holstein_best_ground(

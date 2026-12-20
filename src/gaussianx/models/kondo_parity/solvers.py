@@ -84,8 +84,7 @@ def solve_parity_ground(
     res = minimizers.minimize(H_run, state, solver)
     if method == "rk4" and solver.retract_every == 0:
         res = replace(res, value=project_pure_fermion(res.value))
-    steps, residual, converged = jax.device_get((res.steps, res.residual, res.converged))
-    return replace(res, steps=int(steps), residual=float(residual), converged=bool(converged))
+    return res.to_host()
 
 
 def evolve_parity_quench[O](

@@ -230,7 +230,7 @@ def save(rows, curves):
         ax.set(xlim=limits, xlabel=r"$\omega/t_0$")
     axes[0].set_ylabel(r"$t_0\, A(\omega)$")
     axes[0].legend(loc="upper right")
-    plotting.savepdf(fig, Path(__file__).with_suffix(".pdf"))
+    plotting.savefig(fig, Path(__file__).with_suffix(".pdf"))
     plt.close(fig)
 
 

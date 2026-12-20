@@ -603,7 +603,7 @@ def _plot_figure(
         ax_d2.set_ylabel(r"$|\Delta A(t)|$")
         ax_d2.legend(loc="center right", fontsize=6.4, ncol=3, columnspacing=0.7, handlelength=1.2)
 
-        plotting.savepdf(fig, out_pdf)
+        plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
 

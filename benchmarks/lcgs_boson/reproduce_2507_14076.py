@@ -32,7 +32,7 @@ from gaussianx.models.wigner_vmg import (
     KerrLatticeSpec,
     evolve_wigner_vmg,
 )
-from gaussianx.plotting import savepdf, style
+from gaussianx.plotting import savefig, style
 from gaussianx.vqs import WignerGaussianSum
 
 HERE = Path(__file__).resolve().parent
@@ -380,7 +380,7 @@ def plot_all_figures(d23: dict, d4: dict, d678: dict):
     axes[2].set_xlabel(r"$q$"); axes[2].set_ylabel(r"$p$")
     fig.colorbar(im_d, ax=axes[2], fraction=0.046, pad=0.04)
     fig.tight_layout()
-    savepdf(fig, HERE / "fig_2507_2_wigner.pdf")
+    savefig(fig, HERE / "fig_2507_2_wigner.pdf")
     plt.close(fig)
 
     # --- Fig. 3: 1-mode observables (1x3: n(t), P(t), log rel err on P) ---
@@ -420,7 +420,7 @@ def plot_all_figures(d23: dict, d4: dict, d678: dict):
     axes[2].legend(frameon=False, loc="lower right", fontsize=8.5)
     axes[2].set_title("(c)", loc="left", fontsize=10)
     fig.tight_layout()
-    savepdf(fig, HERE / "fig_2507_3_obs.pdf")
+    savefig(fig, HERE / "fig_2507_3_obs.pdf")
     plt.close(fig)
 
     # --- Fig. 4: 3-mode nonlocal Kerr ring (2x1: N and g^(1)_{1,2} vs G/gamma) ---
@@ -454,7 +454,7 @@ def plot_all_figures(d23: dict, d4: dict, d678: dict):
     ax1.text(0.92, 0.08, "(a)", transform=ax1.transAxes, fontsize=11)
     ax2.text(0.92, 0.08, "(b)", transform=ax2.transAxes, fontsize=11)
     fig.tight_layout()
-    savepdf(fig, HERE / "fig_2507_4_nonlocal.pdf")
+    savefig(fig, HERE / "fig_2507_4_nonlocal.pdf")
     plt.close(fig)
 
     # --- Fig. 6: 2D Bose-Hubbard steady-state parity & 2D Ising collapse (1x3) ---
@@ -490,7 +490,7 @@ def plot_all_figures(d23: dict, d4: dict, d678: dict):
     axes[2].legend(frameon=False, loc="lower left", fontsize=8.5)
     axes[2].text(0.88, 0.92, "(c)", transform=axes[2].transAxes, fontsize=10)
     fig.tight_layout()
-    savepdf(fig, HERE / "fig_2507_6_parity.pdf")
+    savefig(fig, HERE / "fig_2507_6_parity.pdf")
     plt.close(fig)
 
     # --- Fig. 7: Critical slowing down of n(t) vs gamma t ---
@@ -516,7 +516,7 @@ def plot_all_figures(d23: dict, d4: dict, d678: dict):
         ins7.set_xlabel(r"$\gamma t$", fontsize=7.5); ins7.set_ylabel(r"$n$ (zoom)", fontsize=7.5)
         ins7.tick_params(labelsize=7)
     fig.tight_layout()
-    savepdf(fig, HERE / "fig_2507_7_dyn.pdf")
+    savefig(fig, HERE / "fig_2507_7_dyn.pdf")
     plt.close(fig)
 
     # --- Fig. 8: Liouvillian decay rate & dynamical scaling collapse z=2.0235 (1x3) ---
@@ -545,7 +545,7 @@ def plot_all_figures(d23: dict, d4: dict, d678: dict):
     axes[2].set_xlabel(r"$(G - G_c) L^{1/\nu} / \gamma$"); axes[2].set_ylabel(r"$\lambda L^z$")
     axes[2].text(0.06, 0.92, "(c)", transform=axes[2].transAxes, fontsize=10)
     fig.tight_layout()
-    savepdf(fig, HERE / "fig_2507_8_gap.pdf")
+    savefig(fig, HERE / "fig_2507_8_gap.pdf")
     plt.close(fig)
     print("[2507] All 6 standalone PDFs saved under benchmarks/lcgs_boson/fig_2507_*.pdf")
 
