@@ -349,7 +349,9 @@ def compute_fig1(cluster: bool = False, force: bool = False) -> dict:
                 }
                 if prev_Wo is not None:
                     starts["prev"] = partial(solve_o, init_W_x=prev_Wo, init_matter=prev_mo)
-                sol_o = solvers.lowest_start(starts, prefer_converged=True)
+                # Backend eigensolves (ArpackNoConvergence) and DMRG2 sector checks raise RuntimeError
+                # (of which NotConverged is a subclass); drop failed starts rather than aborting the sweep.
+                sol_o = solvers.lowest_start(starts, prefer_converged=True, catch=RuntimeError)
                 failed = sol_o.aux["failed_starts"]
                 failed_obc[idop, ir, il] = len(failed)
                 for name, err in failed.items():
