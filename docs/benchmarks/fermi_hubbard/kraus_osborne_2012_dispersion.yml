@@ -28,21 +28,8 @@ papers:
       tableii: S0.T2
       tableiii: S0.T3
       tableiv: S0.T4
-method_label: Kraus & Osborne (2012) · Method and code
-
 citation: |-
   C. V. Kraus and T. J. Osborne, [*Generalized Hartree Fock Theory for Dispersion Relations of Interacting Fermionic Lattice Systems*](https://arxiv.org/abs/1205.5113v1). The [journal article](https://d-nb.info/1211083179/34), Phys. Rev. B **88**, 195126 (2013), changes figures and numerical values. Its Hubbard cuts are compared separately. See [#124](https://github.com/LionSR/gaussianx/issues/124).
-
-method: |-
-  We take a periodic $31\times31$ square, $t=1$, and $\epsilon_k=-2(\cos k_x+\cos k_y)$. Write $M=31^2$, $n=N/(2M)$ and $H=K+u\sum_x n_{x\uparrow}n_{x\downarrow}+\lambda N$. We evaluate both $\lambda=-\mu$ as in [Eq. (4)][eq4] and $\lambda=+\mu$. In the attractive model we solve the homogeneous singlet gap and number equations. In the repulsive model we minimize the energy over all pairs of collinear spin populations, as well as over equal populations.
-
-  Each pair $k,-k$ of distinct momenta gives four fermion modes and an eight-dimensional Majorana space. We diagonalize the linearized equation on the 28 independent entries of its antisymmetric covariance. A separate calculation couples different momenta at fixed total momentum transfer.
-
-modules: |-
-  [Calculation, extraction scripts and data](https://github.com/LionSR/gaussianx/tree/main/benchmarks/kraus_dispersion) · `gaussianx.models.kraus_dispersion` · `gaussianx.observable.fermion_rpa` · `gaussianx.observable.tangent`
-
-compute: |-
-  The calculation uses double precision on CPU. The gap and density residuals at the three attractive points are below $10^{-12}$. At fixed spin populations the occupied kinetic levels give the minimum in the collinear translation-invariant class. We diagonalize the independent momentum blocks directly. In the coupled calculation we locate collective modes at zeros of the response determinant, of order three for the paired state and two for the antiferromagnet. We group equal frequencies to $10^{-9}t$ when comparing channels. The [state table](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/1205_5113_states.csv) identifies the saved run for each $(u,\mu)$, the side of the square and the threshold used for the split shell. The comparison uses all positive frequencies above $10^{-9}t$ before checking whether the variations are tangent to the pure-state manifold.
 
 notes:
   - id: note-check-the-factor-of-four-in-the-frequencies-in-figs-23
@@ -95,7 +82,17 @@ notes:
     next_check: |-
       Evaluate all three columns from the original pairing matrix and averaging code.
 
-content:
+methods:
+  - name: Kraus & Osborne (2012) · Method and code
+    settings: |-
+      We take a periodic $31\times31$ square, $t=1$, and $\epsilon_k=-2(\cos k_x+\cos k_y)$. Write $M=31^2$, $n=N/(2M)$ and $H=K+u\sum_x n_{x\uparrow}n_{x\downarrow}+\lambda N$. We evaluate both $\lambda=-\mu$ as in [Eq. (4)][eq4] and $\lambda=+\mu$. In the attractive model we solve the homogeneous singlet gap and number equations. In the repulsive model we minimize the energy over all pairs of collinear spin populations, as well as over equal populations.
+
+      Each pair $k,-k$ of distinct momenta gives four fermion modes and an eight-dimensional Majorana space. We diagonalize the linearized equation on the 28 independent entries of its antisymmetric covariance. A separate calculation couples different momenta at fixed total momentum transfer.
+    modules: |-
+      [Calculation, extraction scripts and data](https://github.com/LionSR/gaussianx/tree/main/benchmarks/kraus_dispersion) · `gaussianx.models.kraus_dispersion` · `gaussianx.observable.fermion_rpa` · `gaussianx.observable.tangent`
+    compute: |-
+      The calculation uses double precision on CPU. The gap and density residuals at the three attractive points are below $10^{-12}$. At fixed spin populations the occupied kinetic levels give the minimum in the collinear translation-invariant class. We diagonalize the independent momentum blocks directly. In the coupled calculation we locate collective modes at zeros of the response determinant, of order three for the paired state and two for the antiferromagnet. We group equal frequencies to $10^{-9}t$ when comparing channels. The [state table](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/1205_5113_states.csv) identifies the saved run for each $(u,\mu)$, the side of the square and the threshold used for the split shell. The comparison uses all positive frequencies above $10^{-9}t$ before checking whether the variations are tangent to the pure-state manifold.
+
   - ledger:
       rows:
         - refs: [fig1]
@@ -122,6 +119,7 @@ content:
           description: Coupled response in the paired and antiferromagnetic phases
           tags: [compared]
 
+results:
   - text: |-
       We read the [published points](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/published_1205_5113.csv) from the vector drawings in the [preprint source](https://arxiv.org/src/1205.5113v1). The tick marks give the scale. In the two unnumbered panels of Fig. 2 we use one unit per vertical division. The markers have a reading bound of 0.11 PDF points. On the surfaces adjacent edges determine the grid indices, and the labelled axes give the height above the base plane to 0.18 points. In the left surface of Fig. 2 the drawing clips 13 vertices. We calculate the entire mesh and compare only the readable vertices.
 

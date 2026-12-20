@@ -31,21 +31,9 @@ papers:
     authors: Guaita et al. (2021)
     comparison: Method
     coverage: Generalized coherent states
-method_label: Spin glass and coherent-state papers · Methods and code
 
 citation: |-
   P. M. Schindler, T. Guaita, T. Shi, E. Demler, and J. I. Cirac, *A Variational Ansatz for the Ground State of the Quantum Sherrington–Kirkpatrick Model*, [arXiv:2204.02923](https://arxiv.org/abs/2204.02923); T. Guaita, L. Hackl, T. Shi, E. Demler, and J. I. Cirac, *Generalization of group-theoretic coherent states for variational calculations*, Phys. Rev. Research **3**, 023090 (2021), [arXiv:2012.12162](https://arxiv.org/abs/2012.12162).
-
-method: |-
-  For the transverse-field quantum Sherrington–Kirkpatrick (QSK) model, every spin couples to every other spin. We compare Figs. 1–6 of Schindler et al. (2022, `arXiv:2204.02923`). Guaita et al. (2021, `arXiv:2012.12162`) provide the analytical framework and have no numerical figures.
-
-  We use pole-free Chart B coordinates for spin-$1/2$ generalized coherent states (GCS), $|\Psi\rangle = U(w)V(M)\bigotimes_n |\phi_n\rangle$, and add a fixed-ancilla thermal extension. The division-free Schur natural-gradient solver (`gaussianx.geometry.spin_cartan`) takes $O(N^3)$ time and $O(N^2)$ memory. To estimate subsystem Rényi-2 entropies, we sample the purity with spin-1 Monte Carlo using `16,384` samples per disorder realization.
-
-modules: |-
-  `gaussianx.models.qsk`, `gaussianx.geometry.spin_cartan`, `gaussianx.observable.entanglement`, `gaussianx.operator.SpinHamiltonian` · **Benchmark scripts:** [benchmarks/qsk](https://github.com/LionSR/gaussianx/tree/main/benchmarks/qsk)
-
-compute: |-
-  1× AMD MI300A GPU (float64) · 6,426.9 s (1 h 47 m) for full-scale production ($N \le 200$, 1,000 disorder realizations, 16,384 spin-1 MC samples, `batch=256`, $O(N^2)$ memory; 4,637.0 s for $N = 200$) · exact comparisons at $N = 8$–$22$ (`1000` realizations; the stored data used a matrix-free restarted Lanczos solve, and the script now uses QuSpin, an optional dependency) about 350 core-hours on Intel Xeon CPUs, one core per shard · local reduced-scale suite finishes in ~5.8 min on an 8-core CPU workstation (float64).
 
 measurements:
   disorder: { metric: spins, local: 50, paper: 150 }
@@ -89,7 +77,17 @@ notes:
 
       Step caps: Thermal Chart B stops at a gradient tolerance $10^{-7}$ or at 80,000 steps, thermal CS at a change below $10^{-10}$ or at 20,000 steps. At $g = 0.5$, 9, 12, 13, 7, 6, 2, 1 and 1 of 64 Thermal Chart B solves stop at the cap for $T = 0.15$ to $2$. Raising the Thermal Chart B cap from 20,000 to 80,000 steps (`thermal_qsk_lower_caps.csv` holds the 20,000-step run on the same realizations) moved the mean $F/N$ by at most $4.5 \times 10^{-4}$ and the mean $\chi_{\mathrm{sg}}$ by at most $0.04$. All chosen thermal CS solves converge at $g = 0.5$. At $g = 1.2$, 1, 1 and 2 of 64 stop at their cap for $T = 0.15$, $0.25$ and $1$ (`n_at_step_cap` in `thermal_qsk.csv`).
 
-content:
+methods:
+  - name: Spin glass and coherent-state papers · Methods and code
+    settings: |-
+      For the transverse-field quantum Sherrington–Kirkpatrick (QSK) model, every spin couples to every other spin. We compare Figs. 1–6 of Schindler et al. (2022, `arXiv:2204.02923`). Guaita et al. (2021, `arXiv:2012.12162`) provide the analytical framework and have no numerical figures.
+
+      We use pole-free Chart B coordinates for spin-$1/2$ generalized coherent states (GCS), $|\Psi\rangle = U(w)V(M)\bigotimes_n |\phi_n\rangle$, and add a fixed-ancilla thermal extension. The division-free Schur natural-gradient solver (`gaussianx.geometry.spin_cartan`) takes $O(N^3)$ time and $O(N^2)$ memory. To estimate subsystem Rényi-2 entropies, we sample the purity with spin-1 Monte Carlo using `16,384` samples per disorder realization.
+    modules: |-
+      `gaussianx.models.qsk`, `gaussianx.geometry.spin_cartan`, `gaussianx.observable.entanglement`, `gaussianx.operator.SpinHamiltonian` · **Benchmark scripts:** [benchmarks/qsk](https://github.com/LionSR/gaussianx/tree/main/benchmarks/qsk)
+    compute: |-
+      1× AMD MI300A GPU (float64) · 6,426.9 s (1 h 47 m) for full-scale production ($N \le 200$, 1,000 disorder realizations, 16,384 spin-1 MC samples, `batch=256`, $O(N^2)$ memory; 4,637.0 s for $N = 200$) · exact comparisons at $N = 8$–$22$ (`1000` realizations; the stored data used a matrix-free restarted Lanczos solve, and the script now uses QuSpin, an optional dependency) about 350 core-hours on Intel Xeon CPUs, one core per shard · local reduced-scale suite finishes in ~5.8 min on an 8-core CPU workstation (float64).
+
   - ledger:
       columns:
         item: Item
@@ -141,6 +139,7 @@ content:
   - text: |-
       `gaussianx` optimizes the state with a division-free Schur natural-gradient solver (`gaussianx.geometry.spin_cartan`) in $O(N^3)$ time and $O(N^2)$ memory. It estimates subsystem Rényi-2 entropies using a spin-1 Monte Carlo purity estimator (`16,384` samples per realization). Because arXiv:2012.12162 is purely analytical with no numerical figures, all published panels come from arXiv:2204.02923. The largest runs use $N = 200$ and $n_{\mathrm{samples}} = 1000$ disorder realizations. The QSK entropies use $N = 30, 50, 100, 200$ instead of the published $50, 100, 150, 200$, and Fig. 5 uses $N = 50$ instead of $150$. Total walltime is `6,426.9 s` on one AMD Instinct MI300A APU.
 
+results:
   - section: Figure 1 — Ground-state energy accuracy and extensive GCS energy gain
 
   - figure:

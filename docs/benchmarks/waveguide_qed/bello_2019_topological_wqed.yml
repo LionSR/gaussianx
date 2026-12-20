@@ -46,23 +46,10 @@ papers:
       secs2: S2a
       secs5: S5a
       tables1: S6.T6
-method_label: Bello et al. (2019) · Method and code
 
 citation: |-
   M. Bello, G. Platero, J. I. Cirac and A. González-Tudela, *Unconventional quantum optics in topological waveguide QED*, Sci. Adv. **5**, eaaw0297 (2019), [arXiv:1811.04390](https://arxiv.org/abs/1811.04390). Equation, figure and table numbers follow arXiv version 2.
 
-method: |-
-  An emitter with transition frequency $\Delta$ couples with strength $g$ to one site of a chain of cavities whose hoppings alternate between $J(1+\delta)$ and $J(1-\delta)$:
-
-  $$
-  H = \Delta \sum_m \sigma^m_{ee} - J \sum_j \left[(1+\delta)\, a_j^\dagger b_j + (1-\delta)\, a_{j+1}^\dagger b_j + \mathrm{H.c.}\right] + g \sum_m \left(\sigma^m_{eg} c_{x_m} + \mathrm{H.c.}\right).
-  $$
-
-  Photons propagate in two bands, $2\lvert\delta\rvert J \le \lvert\omega\rvert \le 2J$. `gaussianx.models.topological_wqed` evaluates the bath Green's functions in closed form, solves the pole equations for the bound states in the three gaps, integrates the branch-cut detours by Gauss–Legendre quadrature and diagonalizes finite chains for comparison. The effective spin chain of [Eq. (16)][eq16] is solved by Lanczos iteration in sectors of fixed magnetization.
-
-modules: |-
-  `gaussianx.models.topological_wqed`, `gaussianx.fock` (`SpinFock`, `evolve`), `gaussianx.solvers` (`newton`, `scan_roots`), `gaussianx.quadrature`, `gaussianx.geometry.krylov` · **Benchmark script:** [reproduce_1811_04390.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/topological_wqed/reproduce_1811_04390.py)
-compute: Figs. 2, 5 and S2–S5 take `75 s` on an Apple Silicon laptop. Fig. 3 took `349 s` and Fig. 4 took `932 s` on 16 cores of a CPU cluster node.
 comparison:
   order: 115
   heading: >-
@@ -182,7 +169,20 @@ notes:
     body: |-
       `test/variational/test_topological_wqed.py` compares the pole equations with diagonalization of a periodic chain of 200 cells, the closed form of [Eq. (15)][eq15] with the self-energy at $z = 0$, the transmission amplitudes with a $T$-matrix built from the bath Green's functions, the branch-cut detour with the corrected prefactor of [Eq. (S7)][eqs7], and the spin chain with dense diagonalization in `gaussianx.fock`.
 
-content:
+methods:
+  - name: Bello et al. (2019) · Method and code
+    settings: |-
+      An emitter with transition frequency $\Delta$ couples with strength $g$ to one site of a chain of cavities whose hoppings alternate between $J(1+\delta)$ and $J(1-\delta)$:
+
+      $$
+      H = \Delta \sum_m \sigma^m_{ee} - J \sum_j \left[(1+\delta)\, a_j^\dagger b_j + (1-\delta)\, a_{j+1}^\dagger b_j + \mathrm{H.c.}\right] + g \sum_m \left(\sigma^m_{eg} c_{x_m} + \mathrm{H.c.}\right).
+      $$
+
+      Photons propagate in two bands, $2\lvert\delta\rvert J \le \lvert\omega\rvert \le 2J$. `gaussianx.models.topological_wqed` evaluates the bath Green's functions in closed form, solves the pole equations for the bound states in the three gaps, integrates the branch-cut detours by Gauss–Legendre quadrature and diagonalizes finite chains for comparison. The effective spin chain of [Eq. (16)][eq16] is solved by Lanczos iteration in sectors of fixed magnetization.
+    modules: |-
+      `gaussianx.models.topological_wqed`, `gaussianx.fock` (`SpinFock`, `evolve`), `gaussianx.solvers` (`newton`, `scan_roots`), `gaussianx.quadrature`, `gaussianx.geometry.krylov` · **Benchmark script:** [reproduce_1811_04390.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/topological_wqed/reproduce_1811_04390.py)
+    compute: Figs. 2, 5 and S2–S5 take `75 s` on an Apple Silicon laptop. Fig. 3 took `349 s` and Fig. 4 took `932 s` on 16 cores of a CPU cluster node.
+
   - ledger:
       rows:
         - refs: [fig1]
@@ -228,6 +228,7 @@ content:
           tags: [partial]
           detail: SSH row only
 
+results:
   - divider: true
   - section: Fig. 2 — Spontaneous emission in the middle of the gap
     id: bello-2019-fig-2

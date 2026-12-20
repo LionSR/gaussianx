@@ -28,19 +28,10 @@ papers:
       fig2: S3.F2
       fig3: S3.F3
       fig4: S4.F4
-method_label: Mochida & Ashida (2024) · Method and code
 
 citation: |-
   J. Mochida and Y. Ashida, *Cavity-enhanced Kondo effect*, Phys. Rev. B **110**, 035158 (2024), [arXiv:2404.14148](https://arxiv.org/abs/2404.14148).
 
-method: |-
-  A single cavity mode couples the conduction electrons of a normal metal to vacuum fluctuations. A Bogoliubov squeeze and the asymptotically decoupling transformation $\hat{U}_{\mathrm{AD}}$ replace the linear light–matter coupling with $-\frac{g^2}{m\Omega^2}\hat{P}_{\mathrm{e}}^2$. The spin-parity unitary $\hat{U}_{\mathrm{K}}$ commutes with the electron momentum $\hat{P}_{\mathrm{e}}$ and separates the impurity into fixed $\sigma_{\mathrm{imp}}^x = \pm 1$ sectors.
-
-  We minimize the transformed energy over particle-number-conserving Slater determinants on the Grassmann manifold. The reported runs used conjugate gradients. The current solver uses Optax L-BFGS. The three numerical figures of Mochida and Ashida (2024) compare the Kondo temperature $T_{\mathrm{K}}$, screening length $\xi_{\mathrm{K}}$, virtual photon occupation $\delta N_{\mathrm{ph}}$, cavity–electron entanglement $S_{\mathrm{EE}}$ and poor person’s scaling.
-
-modules: |-
-  `gaussianx.models.cavity_kondo`, `gaussianx.transformations.parity` (`SpinParityDecoupling`), `gaussianx.minimizers.LBFGS` · **Benchmark script:** [reproduce_2404_14148.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/cavity_kondo/reproduce_2404_14148.py)
-compute: Apple Silicon CPU (`arm64`, `OMP_NUM_THREADS=2`), `213.4 s` total (`3.4 s` for `--plot-only`).
 notes:
   - id: note-check-the-electron-count-in-fig-4
     note: Check the electron count in Fig. 4
@@ -101,7 +92,16 @@ notes:
     body: |-
       The unit suite `test/variational/test_cavity_kondo.py` verifies `CavityKondoHamiltonian` against `ParityKondoHamiltonian` at $\eta = 0$ and against exact 128-dimensional dense Fock diagonalization (`gaussianx.fock`, $M = 3$, both $\sigma_{\mathrm{imp}}^x = \pm 1$, with and without $J_{kk'}$) across pure Slater, paired, singular $\langle P \rangle = 0$, and thermal states to `< 1e-12`, and certifies exact $L$-invariance to `< 1e-7`.
 
-content:
+methods:
+  - name: Mochida & Ashida (2024) · Method and code
+    settings: |-
+      A single cavity mode couples the conduction electrons of a normal metal to vacuum fluctuations. A Bogoliubov squeeze and the asymptotically decoupling transformation $\hat{U}_{\mathrm{AD}}$ replace the linear light–matter coupling with $-\frac{g^2}{m\Omega^2}\hat{P}_{\mathrm{e}}^2$. The spin-parity unitary $\hat{U}_{\mathrm{K}}$ commutes with the electron momentum $\hat{P}_{\mathrm{e}}$ and separates the impurity into fixed $\sigma_{\mathrm{imp}}^x = \pm 1$ sectors.
+
+      We minimize the transformed energy over particle-number-conserving Slater determinants on the Grassmann manifold. The reported runs used conjugate gradients. The current solver uses Optax L-BFGS. The three numerical figures of Mochida and Ashida (2024) compare the Kondo temperature $T_{\mathrm{K}}$, screening length $\xi_{\mathrm{K}}$, virtual photon occupation $\delta N_{\mathrm{ph}}$, cavity–electron entanglement $S_{\mathrm{EE}}$ and poor person’s scaling.
+    modules: |-
+      `gaussianx.models.cavity_kondo`, `gaussianx.transformations.parity` (`SpinParityDecoupling`), `gaussianx.minimizers.LBFGS` · **Benchmark script:** [reproduce_2404_14148.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/cavity_kondo/reproduce_2404_14148.py)
+    compute: Apple Silicon CPU (`arm64`, `OMP_NUM_THREADS=2`), `213.4 s` total (`3.4 s` for `--plot-only`).
+
   - ledger:
       rows:
         - id: coverage-1-1
@@ -123,6 +123,7 @@ content:
           tags: [compared]
           detail: Analytical settings. Variational curves use 70 electrons. Horizontal scale from fitted L = 31.
 
+results:
   - divider: true
 
   - section: Fig. 2 (`2404.14148`) — Cavity-Enhanced Kondo Temperature, Screening Length, and Universal Scaling

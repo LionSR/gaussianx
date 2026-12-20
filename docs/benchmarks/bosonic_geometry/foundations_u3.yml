@@ -35,19 +35,9 @@ papers:
       2409-fig8: S5.F8
       2409-secva: S5.SS1
       2409-secvb: S5.SS2
-method_label: Gaussian geometry and Kondo papers · Methods and code
 
 citation: |-
   L. Hackl and E. Bianchi, *Bosonic and fermionic Gaussian states from Kähler structures*, SciPost Phys. Core **4**, 025 (2021), [arXiv:2010.15518](https://arxiv.org/abs/2010.15518); T. Guaita, L. Hackl, and T. Quella, *Representation theory of Gaussian unitary transformations for bosonic and fermionic systems*, [arXiv:2409.11628](https://arxiv.org/abs/2409.11628); T. Shi, E. Demler, and J. I. Cirac, *Variational study of fermionic and bosonic systems with non-Gaussian states* ($U_3$ parity-filter family), Annals of Physics **390**, 245 (2018), [arXiv:1707.05902](https://arxiv.org/abs/1707.05902).
-
-method: |-
-  `gaussianx.gaussian.metaplectic` covers all three numerical figures in [arXiv:2409.11628](https://arxiv.org/abs/2409.11628) (Figs. 4, 6 and 8). Exact Fock diagonalization checks the Kähler bipartition identities in [arXiv:2010.15518](https://arxiv.org/abs/2010.15518) and the parity filter $U_3(\alpha) = \cosh\alpha + \sinh\alpha\,P$ in [arXiv:1707.05902](https://arxiv.org/abs/1707.05902). The two-impurity Kondo extension uses normal and superconducting chains of length $L=60$.
-
-modules: |-
-  `gaussianx.gaussian.metaplectic`, `gaussianx.transformations.ParityFilter`, `gaussianx.transformations.TwoSpinParityDecoupling`, `gaussianx.models.kondo_parity` · **Benchmark scripts:** [benchmarks/foundations](https://github.com/LionSR/gaussianx/tree/main/benchmarks/foundations)
-
-compute: |-
-  Single CPU workstation (float64) · ~60 s for `arXiv:2409.11628` Figs. 4, 6, 8 (2.8 s for the $181 \times 181$ bosonic grid) · ~96 s for Fig. 1 foundations + $L = 20$ two-impurity Kondo · full $L = 60$ ($R = 1\text{–}16$) joint sweep on a CPU node (float64).
 
 notes:
   - id: note-individual-phase-trajectories-in-fig-4
@@ -85,7 +75,15 @@ notes:
     body: |-
       In [Section V.B][2409-secvb] of arXiv:2409.11628, [Eq. (220)][2409-eq220] writes $\hat{H} = (\vec{n}\cdot\vec{\sigma}) \oplus (\vec{r}\cdot\vec{\sigma})$. It also prints $n_2 = (x_1 - x_6)/6$ instead of $(x_1 - x_6)/2$. However, Eqs. [(221)][2409-eq221]–[(222)][2409-eq222] and Fig. 8 evaluate $\cos(\theta/2) - i\sin(\theta/2)\,n_3/\theta$, which comes from $\hat{H} = \frac{1}{2}(\vec{n}\cdot\vec{\sigma}) \oplus \frac{1}{2}(\vec{r}\cdot\vec{\sigma})$ (zeros at $n_1 = \pi, 3\pi, 5\pi$). `gaussianx` uses the $\frac{1}{2}$ generator to match Eq. (222) and published [Fig. 8][2409-fig8].
 
-content:
+methods:
+  - name: Gaussian geometry and Kondo papers · Methods and code
+    settings: |-
+      `gaussianx.gaussian.metaplectic` covers all three numerical figures in [arXiv:2409.11628](https://arxiv.org/abs/2409.11628) (Figs. 4, 6 and 8). Exact Fock diagonalization checks the Kähler bipartition identities in [arXiv:2010.15518](https://arxiv.org/abs/2010.15518) and the parity filter $U_3(\alpha) = \cosh\alpha + \sinh\alpha\,P$ in [arXiv:1707.05902](https://arxiv.org/abs/1707.05902). The two-impurity Kondo extension uses normal and superconducting chains of length $L=60$.
+    modules: |-
+      `gaussianx.gaussian.metaplectic`, `gaussianx.transformations.ParityFilter`, `gaussianx.transformations.TwoSpinParityDecoupling`, `gaussianx.models.kondo_parity` · **Benchmark scripts:** [benchmarks/foundations](https://github.com/LionSR/gaussianx/tree/main/benchmarks/foundations)
+    compute: |-
+      Single CPU workstation (float64) · ~60 s for `arXiv:2409.11628` Figs. 4, 6, 8 (2.8 s for the $181 \times 181$ bosonic grid) · ~96 s for Fig. 1 foundations + $L = 20$ two-impurity Kondo · full $L = 60$ ($R = 1\text{–}16$) joint sweep on a CPU node (float64).
+
   - section: What was checked
     id: coverage-ledger
 
@@ -146,6 +144,7 @@ content:
           section: "[Figure 8](#arxiv240911628-figure-8-fermionic-spin4-overlap-map)"
           tags: [compared]
 
+results:
   - section: arXiv:2409.11628 Figure 4 — Time evolution of complex phase
 
   - figure:

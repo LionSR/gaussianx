@@ -41,25 +41,9 @@ papers:
       fig7: A6.F7
       fig8: A6.F8
       seciva2: S4.SS1.SSS2
-method_label: Mendonça, Wang & Jachymski (2026) · Method and code
 
 citation: |-
   J. P. Mendonça, Y. Wang, and K. Jachymski, *Variational non-gaussian approach to interacting spin-boson models*, [arXiv:2607.17934](https://arxiv.org/abs/2607.17934) (2026).
-
-method: |-
-  The spins couple to one light mode. The Ising coupling $J$ acts between neighbors on the ring.
-
-  $$
-  H_{\mathrm{DI}} = \omega\, a^\dagger a + \varepsilon \sum_{j=1}^N s_j^z + \frac{2g}{\sqrt{N}} \sum_{j=1}^N s_j^x (a + a^\dagger) - 4J \sum_{\langle i,j\rangle} s_i^z s_j^z,
-  $$
-
-  with $\omega = \varepsilon = 1$. The pure-JAX module `gaussianx.models.dicke_ising` computes mean-field and perturbative phase boundaries, optimizes the bosonic parameters $(\lambda, \xi)$ with compiled `minimizers.lbfgs`, and solves the symmetric-$S$ Dicke problem up to $N = 100$. Small-$N$ checks use `gaussianx.fock`. The optional `[tn]` adapter `gaussianx.tn.dicke_ising` supplies real `float64` FSA MPOs and $O(N \chi^3)$ `quimb` DMRG2 solvers.
-
-modules: |-
-  `gaussianx.models.dicke_ising`, `gaussianx.tn.dicke_ising` (optional `[tn]`), `gaussianx.minimizers.lbfgs`, `gaussianx.group.su2`, `gaussianx.fock` · **Benchmark script:** [reproduce_2607_17934.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/dicke_ising/reproduce_2607_17934.py)
-
-compute: |-
-  Figs. 2–4, 5(a–b) and 6–8: Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`, 8 parallel workers for multi-$N$ sweeps), `3,222.5 s` of compute at full published $N = 10\text{–}100$. Fig. 5(c): `1,500` timed NGS-DMRG runs from a uniform start window, each paired with a seeded Reference DMRG run, `1,500` random-start Reference DMRG runs and `300` NGS-DMRG runs from a phase-informed start window, all at $N = 100$: `67.6 h` serial, split into job arrays of two-core tasks on Intel Xeon Platinum 8268 nodes (`OMP_NUM_THREADS=2`, `quimb` 1.16, JAX 0.12), about 135 core-hours. Plotting and WebP export take about `10 s`.
 
 measurements:
   runs:
@@ -152,7 +136,21 @@ notes:
 
       At $g = 0.8$, just above the first-order transition $g_c \approx 0.791$, the outcome depends on the start. Of the 500 uniform-window NGS-DMRG runs, 248 converge to the superradiant ground state, 12 stop at the 20-iteration cap already at its energy, 14 converge to the metastable normal state ($-0.802307$ per spin) and 226 stop at the cap on the normal side; with up to 60 iterations, 6 of the latter converge in 24–30 iterations to the metastable normal state. All 100 phase-informed runs converge to the superradiant state. All 500 random-start reference runs converge in the metastable normal branch, `8.9e-3` per spin above the ground state. None of the 500 seeded reference runs meets the tolerance within 60 half-sweeps, nor within 120 in six reruns. A rerun with the energy printed per sweep finds a slow descent, not a plateau: a drop of `2e-4` in the total energy near half-sweep 40, then about `6e-7` per full sweep at half-sweep 60. Its energy ($-0.8115416$ per spin at 60 half-sweeps, $-0.8115418$ at 120) is therefore an upper bound, and its time is the time to the cap. The lowest NGS-DMRG energy over all starts at $g = 0.8$ is $-0.811453$ per spin, `8.9e-5` above this bound. At $g = 0.7$ and $0.9$ it lies `1.4e-4` and `2.0e-5` per spin above the converged reference.
 
-content:
+methods:
+  - name: Mendonça, Wang & Jachymski (2026) · Method and code
+    settings: |-
+      The spins couple to one light mode. The Ising coupling $J$ acts between neighbors on the ring.
+
+      $$
+      H_{\mathrm{DI}} = \omega\, a^\dagger a + \varepsilon \sum_{j=1}^N s_j^z + \frac{2g}{\sqrt{N}} \sum_{j=1}^N s_j^x (a + a^\dagger) - 4J \sum_{\langle i,j\rangle} s_i^z s_j^z,
+      $$
+
+      with $\omega = \varepsilon = 1$. The pure-JAX module `gaussianx.models.dicke_ising` computes mean-field and perturbative phase boundaries, optimizes the bosonic parameters $(\lambda, \xi)$ with compiled `minimizers.lbfgs`, and solves the symmetric-$S$ Dicke problem up to $N = 100$. Small-$N$ checks use `gaussianx.fock`. The optional `[tn]` adapter `gaussianx.tn.dicke_ising` supplies real `float64` FSA MPOs and $O(N \chi^3)$ `quimb` DMRG2 solvers.
+    modules: |-
+      `gaussianx.models.dicke_ising`, `gaussianx.tn.dicke_ising` (optional `[tn]`), `gaussianx.minimizers.lbfgs`, `gaussianx.group.su2`, `gaussianx.fock` · **Benchmark script:** [reproduce_2607_17934.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/dicke_ising/reproduce_2607_17934.py)
+    compute: |-
+      Figs. 2–4, 5(a–b) and 6–8: Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`, 8 parallel workers for multi-$N$ sweeps), `3,222.5 s` of compute at full published $N = 10\text{–}100$. Fig. 5(c): `1,500` timed NGS-DMRG runs from a uniform start window, each paired with a seeded Reference DMRG run, `1,500` random-start Reference DMRG runs and `300` NGS-DMRG runs from a phase-informed start window, all at $N = 100$: `67.6 h` serial, split into job arrays of two-core tasks on Intel Xeon Platinum 8268 nodes (`OMP_NUM_THREADS=2`, `quimb` 1.16, JAX 0.12), about 135 core-hours. Plotting and WebP export take about `10 s`.
+
   - ledger:
       rows:
         - id: coverage-1-1
@@ -192,6 +190,7 @@ content:
           tags: [compared]
           detail: NGS-DMRG against our own reference DMRG. No published values were digitized.
 
+results:
   - text: |-
       The Dicke model couples all spins to one light mode. Turning on $J$ adds a direct interaction between neighboring spins on a ring, giving the Dicke–Ising Hamiltonian
 
