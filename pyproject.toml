@@ -33,6 +33,7 @@ quspin = ["gaussianx[ed]", "quspin>=1.0"]
 figures = ["matplotlib>=3.9", "numpy>=2"]
 digitize = ["gaussianx[figures]", "pdfplumber>=0.11", "scipy>=1.14"]
 arrays = ["xarray>=2025.1", "netCDF4>=1.7"]
+certify = ["python-flint>=0.9"]
 benchmarks = ["gaussianx[arrays,figures,solvers]", "pandas>=3.1", "tyro>=1.0"]
 
 [project.urls]

@@ -43,7 +43,7 @@ from .matter_backend import (
     MatterMoments,
     PairCorrelations,
 )
-from .quartet import QuartetGaussian
+from .quartet import CollinearGeminals, QuartetGaussian
 from .slater import CanonicalSpinSlater, SpinSlater
 from .wigner_sum import WignerGaussianSum
 
@@ -68,6 +68,7 @@ __all__ = [
     "PairCorrelations",
     "ProductGaussian",
     "ProductState",
+    "CollinearGeminals",
     "ProjectedFlow",
     "PureState",
     "QuartetGaussian",

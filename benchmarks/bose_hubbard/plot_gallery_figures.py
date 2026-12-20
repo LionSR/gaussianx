@@ -173,14 +173,6 @@ def render_fig3_continuum_zoom() -> Path:
     ax3a.plot(th, w_G, color=TEAL, lw=1.6, label="Goldstone (TDVP)")
     ax3a.plot(th, E_c, color=plotting.RUST, lw=1.25, ls="--", label=r"Bogoliubov $E_k^c$")
     ax3a.plot(th, w_D, color=plotting.BLUE, lw=1.5, label="Doublon (TDVP)")
-    ax3a.annotate(
-        "Merge",
-        xy=(0.48 * np.pi, 3.25),
-        xytext=(0.22 * np.pi, 5.9),
-        arrowprops={"arrowstyle": "->", "color": plotting.INK, "lw": 0.85},
-        fontsize=8.2,
-        color=plotting.INK,
-    )
     _format_pi_ticks(ax3a)
     ax3a.set_ylim(0.0, 12.2)
     ax3a.set_ylabel(r"$\omega$")
@@ -210,12 +202,10 @@ def render_fig3_continuum_zoom() -> Path:
     ax3b.axhline(0.0, color=plotting.RUST, lw=1.25, ls="--", label=r"Bogoliubov $E_k^c$")
     ax3b.plot(th, wg_rel, color=TEAL, lw=1.55, label="Goldstone (TDVP)")
     ax3b.annotate(
-        r"Merge ($0.27\pi$–$0.71\pi$)",
-        xy=(0.48 * np.pi, -0.15),
-        xytext=(0.24 * np.pi, 0.48),
-        arrowprops={"arrowstyle": "->", "color": plotting.INK, "lw": 0.85},
-        fontsize=8.0,
-        color=plotting.INK,
+        r"Bare $E_k^c$ inside continuum",
+        xy=(0.48 * np.pi, 0.0), xytext=(0.5 * np.pi, 0.48),
+        arrowprops=dict(arrowstyle="->", color=plotting.INK, lw=0.8),
+        fontsize=8.0, ha="center", color=plotting.INK,
     )
     _format_pi_ticks(ax3b)
     ax3b.set_ylim(-1.05, 0.92)
@@ -230,7 +220,7 @@ def render_fig3_continuum_zoom() -> Path:
         handlelength=1.35,
     )
 
-    return plotting.savefig(fig, webp=ASSET_DIR / "repro_fig3_continuum_zoom.webp")
+    return plotting.savefig(fig, HERE / "fig3_continuum_zoom.pdf", webp=ASSET_DIR / "repro_fig3_continuum_zoom.webp")
 
 
 def _compute_fig5_data() -> tuple[dict[tuple[int, str], dict], dict[tuple[int, str], list[dict]]]:
@@ -487,28 +477,20 @@ def render_fig7_continuum_merge() -> Path:
     ax.set_ylim(2e-6, 5e5)
     ax.set_xlabel(r"$\omega$")
     ax.set_ylabel(r"$Z_k^{\mathrm{density}}(\omega)$")
-    ax.set_title(r"Peak merging into continuum (1D $N=501,\ \mu=0,\ U=0.01$)")
+    ax.set_title(r"Density response near the continuum (1D $N=501,\ \mu=0,\ U=0.01$)")
     ax.legend(
-        loc="lower right",
+        loc="upper center",
         ncol=2,
         fontsize=7.6,
         columnspacing=0.9,
         handlelength=1.4,
-        bbox_to_anchor=(0.98, 0.02),
+        bbox_to_anchor=(0.50, -0.15),
     )
     ax.annotate(
-        "Broadened Beliaev\nresonance ($k=90$)",
+        "Density peak\n($k=90$)",
         xy=(2.43, 2.8e3),
         xytext=(3.2, 4.5e4),
         arrowprops={"arrowstyle": "->", "color": PURPLE, "lw": 0.85},
-        fontsize=7.6,
-        color=PURPLE,
-    )
-    ax.annotate(
-        "Doublon spikes",
-        xy=(10.67, 8e-3),
-        xytext=(7.3, 9e-2),
-        arrowprops={"arrowstyle": "->", "color": PURPLE, "lw": 0.8},
         fontsize=7.6,
         color=PURPLE,
     )
@@ -546,14 +528,14 @@ def render_fig8_beliaev_time() -> Path:
     ax = fig.subplots(1, 1)
 
     # Paper inset momenta (1907.04837 Fig. 8): 0.20pi, 0.30pi, 0.35pi, 0.50pi -> k = 50, 75, 88, 125.
-    # k = 60 and k = 69 are additional momenta on either side of our merge point 0.271pi.
+    # k = 60 and k = 69 are additional momenta on either side of the crossing of the bare dispersion near 0.271pi.
     plot_specs8 = [
-        (50, plotting.BLUE, "-", r"$0.20\pi\ (k=50)$: isolated [paper]"),
-        (60, TEAL, "-", r"$0.24\pi\ (k=60)$: pre-merge"),
-        (69, AMBER, "-", r"$0.275\pi\ (k=69)$: merge edge"),
-        (75, OLIVE, "-.", r"$0.30\pi\ (k=75)$: merged [paper]"),
-        (88, plotting.RUST, "--", r"$0.35\pi\ (k=88)$: merged [paper]"),
-        (125, PURPLE, "-", r"$0.50\pi\ (k=125)$: Beliaev decay [paper]"),
+        (50, plotting.BLUE, "-", r"$0.20\pi\ (k=50)$ [paper]"),
+        (60, TEAL, "-", r"$0.24\pi\ (k=60)$"),
+        (69, AMBER, "-", r"$0.275\pi\ (k=69)$"),
+        (75, OLIVE, "-.", r"$0.30\pi\ (k=75)$ [paper]"),
+        (88, plotting.RUST, "--", r"$0.35\pi\ (k=88)$ [paper]"),
+        (125, PURPLE, "-", r"$0.50\pi\ (k=125)$ [paper]"),
     ]
     for k, col, ls, lab in plot_specs8:
         W = np.array([float(r[f"W_k{k}"]) for r in rows])
@@ -575,8 +557,8 @@ def render_fig8_beliaev_time() -> Path:
         columnspacing=1.0,
         handlelength=1.5,
         title=(
-            r"[paper]: momenta of the published inset. Published $0.30\pi$ stays near $0.87$ and "
-            r"$0.35\pi$ plateaus near $0.22$ (visual reading)."
+            r"[paper] marks the four inset momenta. At $t=500$ the published values near $0.30\pi$ and "
+            r"$0.35\pi$ are about $0.86$ and $0.23$."
         ),
         title_fontsize=6.6,
     )

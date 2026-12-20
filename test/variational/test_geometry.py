@@ -26,6 +26,26 @@ from gaussianx.vqs import BosonGaussian
 import pytest
 
 
+def test_svd_qr_retry_and_batched_tangent(monkeypatch):
+    """A failed member must leave a finite, oriented SVD of the whole batch."""
+    svd = jnp.linalg.svd
+
+    def failed(a, **kwargs):
+        u, s, vh = svd(a, **kwargs)
+        return u, s.at[1, 0].set(jnp.nan), vh
+
+    with jax.enable_x64():
+        a = jnp.array([[[1., 0.], [0., 1.], [0., 0.]],
+                       [[2., -1.], [.5, 1.], [0., .1]]], dtype=jnp.complex128)
+        a = a.at[1, 1, 0].add(.3j)
+        monkeypatch.setattr(jnp.linalg, "svd", failed)
+        u, s, vh = jax.jit(lambda x: safe_svd(x))(a)
+        np.testing.assert_allclose((u * s[:, None]) @ vh, a, rtol=0, atol=2.e-14)
+        # The squared Frobenius norm is smooth even at the repeated pair.
+        tangent = jax.grad(lambda x: jnp.sum(safe_svd(x)[1]**2))(a)
+        np.testing.assert_allclose(tangent, 2*a.conj(), rtol=0, atol=2.e-13)
+
+
 def test_non_kahler_signs_example6_constraints_and_berry():
     """Golden Test #2: Signs, coordinate-invariant kahler_defect, Ex. 6 Fig. 4, constraints & Berry."""
     # 1. Bloch sphere sign dictionary + coordinate invariance of kahler_defect under A ∈ GL(2).

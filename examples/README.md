@@ -46,6 +46,8 @@ In the [moving-frame example](moving_frame.py), an electron conditionally displa
 
 On a uniform [Bose–Hubbard ring](bose_hubbard_spectra.py), solving one momentum block at a time reproduces the low-frequency excitation mode from the real-space solver at the same chemical potential.
 
+On a [four-spin Ising ring](thermal_filters.py), compute the same energy by summing product states, integrating cosine windows and sampling a Markov chain. A real-time return amplitude provides a separate check of the filter.
+
 <a id="what-stays-fixed-after-a-quench"></a>
 
 ## Conservation laws after a quench

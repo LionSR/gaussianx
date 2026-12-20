@@ -311,12 +311,12 @@ def plot_fig4() -> None:
                 L_ev = Ls[even_mask]
                 V_p1 = np.array([float(r["V_p1m1"]) for r in sub if r["V_p1m1"] != ""])
                 ax.plot(L_ev, V_p1, "^", color=plotting.RUST, ms=4.0, label=r"$(s_1,s_2)=(+1,-1)$")
-                ax.plot(Ls, V_gs, "o", mfc="none", mec=plotting.INK, ms=5.0, lw=0.8, label="Global GS")
+                ax.plot(Ls, V_gs, "o", mfc="none", mec=plotting.INK, ms=5.0, lw=0.8, label="Lowest found")
                 ax2 = ax.twinx()
                 ax2.spines["right"].set_visible(True)
                 ax2.spines["right"].set_color(plotting.GRAY)
-                ax2.plot(Ls, s1_gs, "s", mfc="none", mec="#2E7D32", ms=3.5, label=r"$s_1$ (GS)")
-                ax2.plot(Ls, s2_gs, "x", color="#9C27B0", ms=3.5, label=r"$s_2$ (GS)")
+                ax2.plot(Ls, s1_gs, "s", mfc="none", mec="#2E7D32", ms=3.5, label=r"$s_1$ (selected)")
+                ax2.plot(Ls, s2_gs, "x", color="#9C27B0", ms=3.5, label=r"$s_2$ (selected)")
                 ax2.set_ylim(-1.15, 1.15)
                 ax2.set_yticks([-1, 0, 1])
                 ax2.set_ylabel(r"$s_1,\; s_2$", fontsize=8)
@@ -325,8 +325,8 @@ def plot_fig4() -> None:
                 h2, l2 = ax2.get_legend_handles_labels()
                 ax.legend(h1 + h2, l1 + l2, loc="center right", fontsize=6.5)
             else:
-                ax.plot(Ls, V_gs, "*", color=plotting.BLUE, ms=4.8, label="Non-Gaussian GS")
-                ax.set_ylim(0.5 if ci == 1 else 0.5, 2.05 if ci == 1 else 2.65)
+                ax.plot(Ls, V_gs, "*", color=plotting.BLUE, ms=4.8, label="Lowest found")
+                ax.set_ylim(0.0, 2.05 if ci == 1 else 2.65)
                 ax.legend(loc="lower right", fontsize=7.5)
             ax.set_xlim(0.5, 24.5)
             ax.set_xlabel(r"$L/a$")
@@ -370,7 +370,11 @@ def plot_fig4() -> None:
                 ax.set_ylabel(r"$C_2(L)$")
             ax.set_title(f"{panel_labels[3][ci]} Static correlation")
 
-        plotting.savefig(fig, OUT_DIR / "fig4_su2_static.pdf")
+        plotting.savefig(
+            fig,
+            OUT_DIR / "fig4_su2_static.pdf",
+            webp=OUT_DIR.parents[1] / "docs/assets/benchmarks/sala_2018_lgt/repro_fig4_su2_static.webp",
+        )
         plt.close(fig)
 
 

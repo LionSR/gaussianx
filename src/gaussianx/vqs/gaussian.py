@@ -10,7 +10,7 @@ from .._state import VariationalState
 from ..gaussian import boson_twist, bosons, fermion_twist, fermions, metaplectic, overlap
 from ..gaussian.position import PositionKernel
 from ..geometry import TangentGeometry
-from ..geometry.tangent import symmetric_function
+from ..geometry.tangent import lowest_projector, symmetric_function
 from ._base import _gradient, _ProjectedFlow, _PureState, boson_fields, fermion_field
 
 
@@ -455,16 +455,79 @@ class FermionGaussian(_ProjectedFlow):
         r"""Number-conserving Gaussian state from one-body density matrix $C_{ij} = \langle c_i^\dagger c_j \rangle$."""
         return cls(fermions.normal_covariance(C))
 
+    @property
+    def real_majorana_block(self) -> Array:
+        r"""Upper right Majorana block of a state with real Nambu covariance.
+
+        For $\Gamma_f$ real, $\Gamma_m$ has off-diagonal blocks $R,-R^T$
+        and vanishing diagonal blocks. Purity is equivalent to orthogonality
+        of $R$. This representation includes spin mixing and pairing.
+        """
+        if jnp.iscomplexobj(self.Gamma_f):
+            raise ValueError("This representation requires a real Nambu covariance.")
+        n = self.Gamma_f.shape[-1] // 2
+        return fermions.majorana_covariance(self.Gamma_f)[..., :n, n:]
+
     @classmethod
-    def fermi_sea(cls, h1: Array, n_occ: int):
-        """Ground Slater state occupying the lowest `n_occ` eigenstates of Hermitian `h1`."""
-        _, U = jnp.linalg.eigh(0.5 * (h1 + h1.conj().mT))
-        occ = U[:, :n_occ]
-        # C_ij = ⟨c_i† c_j⟩ = ∑_{k < n_occ} U_{ik}* U_{jk}
-        C = occ.conj() @ occ.T
-        if not jnp.iscomplexobj(h1):
-            C = C.real
-        return cls(fermions.normal_covariance(C))
+    def from_real_majorana_block(cls, block: Array):
+        r"""Reconstruct the real Nambu covariance from $R=(\Gamma_m)_{12}$."""
+        if block.ndim < 2 or block.shape[-1] != block.shape[-2] or jnp.iscomplexobj(block):
+            raise ValueError("Expected a square real Majorana block.")
+        eye = jnp.eye(block.shape[-1], dtype=block.dtype)
+        C = eye/2 + (block + block.mT)/4
+        F = (block - block.mT)/4
+        return cls(jnp.block([[eye-C,F],[-F,C]]))
+
+    @property
+    def spin_block(self) -> Array:
+        r"""Return the covariance in the $(c_\downarrow,c_\uparrow^\dagger)$ block.
+
+        For states invariant under spin rotations about the $z$ axis, this
+        determines the other block by particle–hole symmetry. For a state
+        with transverse spin components the omitted blocks carry information.
+        """
+        G = self.Gamma_f
+        if G.shape[-1] % 4:
+            raise ValueError("Expected a spinful Nambu covariance.")
+        V = G.shape[-1] // 4
+        indices = jnp.concatenate([jnp.arange(V), 3 * V + jnp.arange(V)])
+        return G[...,indices[:, None],indices]
+
+    @classmethod
+    def from_spin_block(cls, block: Array):
+        r"""Complete a covariance commuting with the spin imbalance.
+
+        The input is the covariance of $(c_\downarrow,c_\uparrow^\dagger)$
+        with shape $(2V,2V)$. The orthogonal spin block is determined by
+        the canonical anticommutation relations. Opposite-spin pairing and
+        unequal populations are both allowed.
+        """
+        if block.ndim < 2 or block.shape[-2] != block.shape[-1] or block.shape[-1] % 2:
+            raise ValueError("Expected an even-dimensional square spin block.")
+        V = block.shape[-1] // 2
+        a, b = block[..., :V,:V], block[..., :V,V:]
+        c, d = block[..., V:,:V], block[..., V:,V:]
+        eye = jnp.eye(V,dtype=block.dtype)
+        z = jnp.zeros_like(a)
+        return cls(jnp.block([
+            [a,z,z,b],
+            [z,eye-d.mT,-b.mT,z],
+            [z,-c.mT,eye-a.mT,z],
+            [c,z,z,d],
+        ]))
+
+    @classmethod
+    def fermi_sea(cls, h1: Array, n_occ: int | Array):
+        r"""Fill the lowest `n_occ` levels of a Hermitian one-body Hamiltonian.
+
+        A scalar array permits different particle numbers in one compiled
+        calculation. The covariance has the same shape for every rank.
+        A gap at the cut suffices for differentiability, even if the
+        occupied levels are degenerate. Splitting a degenerate eigenspace
+        at the cut makes the occupied space nonunique.
+        """
+        # C_ij = ⟨c_i† c_j⟩ is the transpose of the occupied projector.
+        return cls(fermions.normal_covariance(lowest_projector(h1, n_occ).mT))
 
     @classmethod
     def thermal(cls, Omega_f: Array):
@@ -494,6 +557,19 @@ class FermionGaussian(_ProjectedFlow):
         r"""Anomalous pairing matrix $F_{ij} = \langle c_i c_j \rangle$ (upper-right Nambu block)."""
         n = self.n_modes
         return self.Gamma_f[..., :n, n:]
+
+    def thouless_matrix(self) -> Array:
+        r"""Return the skew matrix $Z$ of a pure state with nonzero vacuum overlap.
+
+        In the chart $|Z\rangle\propto\exp(c^\dagger Z c^{\dagger T}/2)|0\rangle$,
+        the upper blocks obey $\Gamma_{12}=-\Gamma_{11}Z$. The chart is
+        singular when any natural orbital is fully occupied. Check the
+        spectrum of $\Gamma_{11}$ before solving near that boundary.
+        A covariance determines this ratio of amplitudes up to no further
+        convention and contains no overall ket phase.
+        """
+        n = self.n_modes
+        return -jnp.linalg.solve(self.Gamma_f[..., :n, :n], self.pairing_matrix)
 
     def evolution_state(self, H, *, real_time: bool):
         # A real initial covariance stays real for real imaginary-time

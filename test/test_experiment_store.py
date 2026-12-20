@@ -584,3 +584,28 @@ def test_checkpointed_lbfgs_resumes_bit_for_bit(tmp_path: Path):
     assert bool(whole.converged) and int(resumed.steps) == int(whole.steps) > 7
     np.testing.assert_array_equal(resumed.value, whole.value)
     assert int(resumed.aux["evaluations"]) == int(whole.aux["evaluations"])
+
+
+class Trial(Config):
+    N: int
+
+
+class FixedSpin(Trial):
+    pass
+
+
+def _spin_sector(config: Trial, run: Run):
+    return {"fixed": isinstance(config, FixedSpin)}
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_sweep_keeps_distinct_experiments_at_identical_parameters(tmp_path: Path, workers: int):
+    a, b = Trial(N=6), FixedSpin(N=6)
+    first, second = (Run.of(c, tmp_path) for c in (a, b))
+    assert first.path != second.path and first.id == second.id
+    shard = (int(first.id, 16) % 3, 3)
+    results = sweep(
+        [a, b, a], _spin_sector, root=tmp_path, shard=shard, workers=workers,
+    )
+    assert [r.path for r in results] == [first.path, second.path]
+    assert [r.metrics["fixed"] for r in results] == [False, True]

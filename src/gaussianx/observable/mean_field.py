@@ -33,11 +33,40 @@ def _fermi_tanh(E: Array, beta: Array) -> Array:
     return jnp.where(cold, 1.0, jnp.tanh(0.5 * jnp.where(cold, 1.0, beta) * E))
 
 
+def _tanh_over_energy(E: Array, beta: Array) -> Array:
+    r"""At zero energy the susceptibility is $\beta/2$, infinite at zero temperature."""
+    zero = E == 0
+    return jnp.where(zero, 0.5 * beta, _fermi_tanh(E, beta) / jnp.where(zero, 1.0, E))
+
+
+def bcs_occupations(
+    xi: Array, gap: Array, beta: Array = jnp.inf
+) -> tuple[Array, Array, Array]:
+    r"""Return the per-spin occupation, singlet amplitude and quasiparticle energy.
+
+    With $E=\sqrt{\xi^2+\Delta^2}$ put $r=\tanh(\beta E/2)/E$.
+    The two expectations are $(1-\xi r)/2$ and $\Delta r/2$.
+    At $E=0$ both products vanish even in the zero-temperature Gibbs
+    limit. The gap equation uses $r$ directly.
+    """
+    # The norm has no derivative at the origin. Mask its inputs there
+    # before differentiating the smooth finite-temperature expectations.
+    origin = (xi == 0) & (gap == 0)
+    E = jnp.where(origin, 0.0, jnp.hypot(jnp.where(origin, 1.0, xi), gap))
+    ratio = _tanh_over_energy(E, beta)
+    scale = jnp.where((E == 0) & jnp.isinf(beta), 0.0, ratio)
+    # A cold normal band has integer occupations away from the Fermi
+    # surface. Multiplying xi by its reciprocal can move an empty or
+    # full shell across the endpoint of the density bracket.
+    n = jnp.clip((1.0 - xi * scale) / 2, 0.0, 1.0)
+    n = jnp.where(jnp.isinf(beta) & (gap == 0), (1.0 - jnp.sign(xi)) / 2, n)
+    return n, gap * scale / 2, E
+
+
 def _gap_residual(gap_squared: Array, beta: Array, eps_k: Array, coupling: Array) -> Array:
-    r"""$1 - 1/(g\langle\tanh(\beta E_k/2)/E_k\rangle_k)$: positive below the gap, finite even where the mean diverges."""
+    r"""$1 - 1/(g\langle\tanh(\beta E_k/2)/E_k\rangle_k)$ is positive below the gap."""
     E = jnp.sqrt(eps_k * eps_k + gap_squared)
-    tiny = E < 1.0e-12
-    ratio = jnp.where(tiny, 0.5 * beta, _fermi_tanh(E, beta) / jnp.where(tiny, 1.0, E))
+    ratio = _tanh_over_energy(E, beta)
     return 1.0 - 1.0 / (coupling * jnp.mean(ratio))
 
 
@@ -86,12 +115,12 @@ def critical_beta(eps_k: Array, coupling: Array) -> Array:
     return jnp.where(found, beta_c, jnp.inf)
 
 
-def _bcs_density(nu: Array, eps_k: Array, g: Array, beta: Array) -> tuple[Array, Array]:
-    """Density per spin and gap at the effective chemical potential `nu`."""
+def _bcs_modes(nu: Array, eps_k: Array, g: Array, beta: Array) -> tuple[Array, Array]:
+    """Occupations per spin and gap at the effective chemical potential `nu`."""
     xi = eps_k - nu
     gap = thermal_gap(xi, g, beta)
-    E = jnp.hypot(xi, gap)
-    return 0.5 * jnp.mean(1.0 - xi / jnp.maximum(E, 1.0e-12) * _fermi_tanh(E, beta)), gap
+    n, _, _ = bcs_occupations(xi, gap, beta)
+    return n, gap
 
 
 @jax.jit
@@ -111,8 +140,10 @@ def bcs_at_potential(
     u, mu, beta = (jnp.asarray(v, eps_k.dtype) for v in (u, mu, beta))
 
     def residual(n):
-        density, gap = _bcs_density(mu - u * n, eps_k, 0.5 * jnp.abs(u), beta)
-        return density - n, gap
+        occupations, gap = _bcs_modes(mu - u * n, eps_k, 0.5 * jnp.abs(u), beta)
+        # Subtract at each momentum. This gives exact zeros at n=0,1
+        # even if 1/V is not representable in floating point.
+        return jnp.mean(occupations - n), gap
 
     lower, upper = jnp.zeros((), eps_k.dtype), jnp.ones((), eps_k.dtype)
     n, _, _, gap = solvers.bracketed(residual, lower, upper, xtol=0.0, max_steps=200, has_aux=True)
@@ -128,22 +159,51 @@ def bcs_at_filling(
     Returns `(gap, nu)`, with $\nu$ the effective chemical potential of
     `bcs_at_potential`; the chemical potential itself is $\mu = \nu + u\,n$.
     Requires $u < 0$ and $0 < n < 1$. A closed shell below its critical coupling
-    has zero gap, and $\nu$ is then some point between its highest occupied and lowest
-    empty levels.
+    has zero gap at zero temperature. In that case choose the point $\nu$ in the
+    shell gap minimizing $\sum_k|\epsilon_k-\nu|^{-1}$. This is the limit of
+    the fixed-density chemical potential as the pairing field tends to zero.
+    The midpoint of the shell can already be unstable to pairing at fixed
+    potential when the density-constrained normal state is still stable.
     """
     eps_k = jnp.asarray(eps_k)
     u, filling, beta = (jnp.asarray(v, eps_k.dtype) for v in (u, filling, beta))
 
     def residual(nu):
-        density, gap = _bcs_density(nu, eps_k, 0.5 * jnp.abs(u), beta)
-        return density - filling, gap
+        occupations, gap = _bcs_modes(nu, eps_k, 0.5 * jnp.abs(u), beta)
+        return occupations.mean() - filling, gap
 
     # The band is normal beyond |u|/2 from its edges, and empty or full up to exp(-beta * distance).
     margin = jnp.abs(u) + 1.0 + jnp.abs(jnp.log(filling / (1.0 - filling))) / beta
     nu, _, _, gap = solvers.bracketed(
         residual, jnp.min(eps_k) - margin, jnp.max(eps_k) + margin, xtol=0.0, max_steps=200, has_aux=True
     )
-    return gap, nu
+
+    def closed_shell():
+        # The O(gap**2) terms in the number equation at fixed filling
+        # cancel precisely when the derivative of the susceptibility is zero.
+        lo = jnp.max(jnp.where(eps_k < nu, eps_k, -jnp.inf))
+        hi = jnp.min(jnp.where(eps_k > nu, eps_k, jnp.inf))
+        # Moving inwards by this amount keeps opposite signs even with
+        # the entire remaining band degenerate at the opposite edge.
+        d = (hi - lo) / (2 + 2 * jnp.sqrt(float(eps_k.size)))
+
+        def derivative(x):
+            z = eps_k - x
+            return jnp.sum(jnp.sign(z) / z**2)
+
+        centre, _, _ = solvers.bracketed(derivative, lo + d, hi - d, xtol=0.0, max_steps=200)
+        # On the number plateau roundoff can produce a small positive
+        # gap near either end. Test stability where the zero-gap
+        # susceptibility is minimal, independently of that computed gap.
+        stable = 0.5 * jnp.abs(u) * jnp.mean(1 / jnp.abs(eps_k - centre)) <= 1
+        return jnp.where(stable, 0.0, gap), jnp.where(stable, centre, nu)
+
+    below = jnp.sum(eps_k < nu)
+    target = filling * eps_k.size
+    same_count = jnp.abs(below - target) <= 4 * jnp.finfo(eps_k.dtype).eps * target
+    between = (below > 0) & (below < eps_k.size) & jnp.all(eps_k != nu)
+    candidate = jnp.isposinf(beta) & (u < 0) & same_count & between
+    return jax.lax.cond(candidate, closed_shell, lambda: (gap, nu))
 
 
 @jax.jit
@@ -166,6 +226,7 @@ def bdg_gap_step(h: Array, gap: Array, coupling: Array) -> Array:
 __all__ = [
     "bcs_at_filling",
     "bcs_at_potential",
+    "bcs_occupations",
     "bdg_gap_step",
     "critical_beta",
     "thermal_gap",

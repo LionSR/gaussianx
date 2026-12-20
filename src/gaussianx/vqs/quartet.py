@@ -17,7 +17,7 @@ Layer-3 solver (`minimizers.minimize` with `LBFGS`) operates directly on `Quarte
 from __future__ import annotations
 
 import itertools
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import jax
 import jax.numpy as jnp
@@ -26,6 +26,7 @@ from jax import Array
 
 from .._state import VariationalState
 from ..gaussian import fermions
+from ..geometry.manifolds import polar_retract
 from .gaussian import FermionGaussian
 
 # Fixed 6 diagonal and 8 off-diagonal 4-Majorana index tuples inside one 8-Majorana quartet.
@@ -152,9 +153,8 @@ class QuartetGaussian(VariationalState):
     # --- Layer-1 Riemannian manifold protocol on O(2M) x R^m ---
 
     def retract(self) -> "QuartetGaussian":
-        """Project `O` onto the exact orthogonal manifold via polar factor."""
-        u_p, _, vh_p = jnp.linalg.svd(self.O, full_matrices=False)
-        return QuartetGaussian(O=u_p @ vh_p, beta=self.beta)
+        r"""Return the orthogonal polar factor of the full-rank frame `O`."""
+        return QuartetGaussian(O=polar_retract(self.O), beta=self.beta)
 
     def riemannian_grad(self, euc_grad: "QuartetGaussian") -> "QuartetGaussian":
         r"""Riemannian gradient on $\mathrm{O}(2M) \times \mathbb{R}^m$: $\mathrm{grad}_O f = \frac{1}{2}(g_O O^\top - O g_O^\top) O$."""
@@ -191,7 +191,12 @@ class QuartetGaussian(VariationalState):
         *,
         beta: Array | None = None,
     ) -> "QuartetGaussian":
-        r"""Embed a pure `FermionGaussian` state exactly at `beta = 0` (or perturb with `beta`)."""
+        r"""Embed a pure `FermionGaussian` exactly at `beta = 0` or perturb with `beta`.
+
+        The initial frame uses an eigenbasis of the covariance. Its
+        choice in a degenerate subspace is arbitrary. Differentiate
+        subsequent updates in the chosen frame.
+        """
         n_modes = state.n_modes
         if n_modes % 4 != 0:
             raise ValueError(
@@ -204,8 +209,7 @@ class QuartetGaussian(VariationalState):
         O_mat = jnp.zeros((2 * n_modes, 2 * n_modes), dtype=G.dtype)
         O_mat = O_mat.at[:, 0::2].set(s2 * jnp.real(v_pos))
         O_mat = O_mat.at[:, 1::2].set(-s2 * jnp.imag(v_pos))
-        u_p, _, vh_p = jnp.linalg.svd(O_mat, full_matrices=False)
-        O_mat = u_p @ vh_p
+        O_mat = polar_retract(O_mat, complete=True)
         if beta is None:
             beta_arr = jnp.zeros((n_modes // 4,), dtype=G.dtype)
         else:
@@ -229,8 +233,9 @@ class QuartetGaussian(VariationalState):
         Tiles an $L_x \times L_y$ lattice ($L_x L_y$ even) with $m = L_x L_y / 2$
         nearest-neighbor 2-site dimers (4 spin-orbitals per quartet). Each occupied
         dimer is initialized in the bonding/antibonding two-particle singlet state
-        $(\cos\beta\, b^\dagger_\downarrow b^\dagger_\uparrow + \sin\beta\, d^\dagger_\downarrow d^\dagger_\uparrow)|\Omega\rangle$,
-        providing extensive local doublon-suppression correlations right from step 0.
+        $(\cos\beta\, b^\dagger_\downarrow b^\dagger_\uparrow - \sin\beta\, d^\dagger_\downarrow d^\dagger_\uparrow)|\Omega\rangle$.
+        Flipping the first two modes of a quartet gives the relative minus
+        sign. A small positive angle suppresses double occupancy.
         Optional `bog_scale > 0` adds a small $\mathrm{SO}(2M)$ Bogoliubov rotation so
         grand-canonical particle number can relax freely.
         """
@@ -290,6 +295,36 @@ class QuartetGaussian(VariationalState):
 
     # --- Covariances & expectations ---
 
+    def geminal_product(self, occupied: Array) -> tuple["QuartetGaussian", Array]:
+        r"""Fit a product of two-electron states in disjoint four-mode spaces.
+
+        Each true entry of `occupied` specifies two particles in a quartet,
+        with the same ordering and angle as in `dimer_tiling`. Every other
+        quartet is empty. Let $D$ be the particle–hole transformation on
+        the first two modes of each occupied quartet. The polar factor of
+        the complex-linear part of $O D$ minimizes the Frobenius distance
+        to $O$ over frames $O_V D$ with $V$ unitary.
+
+        Return the fitted state and its orbital matrix $V$. This is a fit
+        to the frame, independent of the Hamiltonian. For an unrestricted
+        input the energy and observables may change. The fit is smooth
+        at full rank. At rank loss the SVD selects one of the nearest
+        unitary frames.
+        """
+        occupied = jnp.asarray(occupied, dtype=bool)
+        if occupied.shape != (self.n_quartets,):
+            raise ValueError("Expected one occupation flag per quartet.")
+        holes = occupied[:, None] & (jnp.arange(4)[None, :] < 2)
+        signs = jnp.ones(self.O.shape[-1], dtype=self.O.dtype)
+        signs = signs.at[1::2].set(jnp.where(holes.ravel(), -1.0, 1.0))
+        frame = self.O * signs
+        z = 0.5 * (frame[::2, ::2] + frame[1::2, 1::2]
+                   + 1j * (frame[::2, 1::2] - frame[1::2, ::2]))
+        unitary = polar_retract(z, complete=True)
+        beta = jnp.where(occupied, self.beta, 0)
+        fitted = passive_unitary_to_majorana_orthogonal(unitary) * signs
+        return QuartetGaussian(fitted, beta), unitary
+
     def majorana_covariance(self) -> Array:
         """Return the rotated real skew-symmetric Majorana covariance $G = O G^{(0)} O^\\top$."""
         w = jnp.repeat(jnp.cos(2.0 * self.beta), 4)
@@ -307,6 +342,33 @@ class QuartetGaussian(VariationalState):
         G = self.majorana_covariance()
         idx = jnp.arange(self.n_modes)
         return jnp.sum(0.5 * (1.0 - G[2 * idx, 2 * idx + 1]))
+
+    def number_variance(self, weights: Array | None = None) -> Array:
+        r"""Return the variance of $\sum_i w_i n_i$ in the quartet state.
+
+        Unit weights measure total particle number. A relative minus sign
+        between spin blocks gives the variance of the spin imbalance.
+        The Gaussian with the same covariance supplies the Wick part.
+        For the cumulant, pull the two Majoranas in each $n_i$ back through
+        $O$ and sum over $i$ before contracting the four indices of each
+        quartet. The two factors of $i/2$ give the coefficient $-1/4$.
+        """
+        w = jnp.ones(self.n_modes, self.O.dtype) if weights is None else jnp.asarray(weights, self.O.dtype)
+        if w.shape != (self.n_modes,):
+            raise ValueError(f"Expected one real weight per mode, got {w.shape}.")
+        _, D = fermions.density_correlations(self.nambu_covariance())
+        even = self.O[::2].reshape(self.n_modes, self.n_quartets, 8)
+        odd = self.O[1::2].reshape(even.shape)
+        block = jnp.einsum("i,inp,inq->npq", w, even, odd)
+        return w @ D @ w - 0.25 * self._cumulant_bilinear(block, block)
+
+    def _cumulant_bilinear(self, left, right):
+        """Contract two mode-pair amplitudes with the connected four-point function."""
+        t = jnp.sin(2.0 * self.beta)
+        diag = jnp.asarray(_T_DIAG_NP, dtype=self.O.dtype)
+        off = jnp.asarray(_T_OFF_NP, dtype=self.O.dtype)
+        kernel = (t*t)[:, None, None, None, None] * diag + t[:, None, None, None, None] * off
+        return jnp.einsum("...npq,npqrs,...nrs->...", left, kernel, right)
 
     def expect_four_majorana(self, indices: Array) -> Array:
         r"""Evaluate exact $\langle c_{a_1} c_{a_2} c_{a_3} c_{a_4} \rangle$ for a batch of distinct 4-tuples `(B, 4)`."""
@@ -381,7 +443,7 @@ class QuartetGaussian(VariationalState):
         return e_kin + jnp.sum(U * self.expect_hubbard_doublons())
 
     def expect_quartic_h4(self, hopping: Array, U: float) -> Array:
-        r"""Evaluate exact energy for the `1305.4577` Eq. (12) quartic control model $H_4$."""
+        r"""Evaluate $H_4$ of arXiv:1305.4577v2, Eq. (76), for a given one-body matrix."""
         G = self.majorana_covariance()
         eye = jnp.eye(self.n_modes, dtype=G.dtype)
         c_real = 0.5 * eye + 0.25 * (G[1::2, 0::2] - G[0::2, 1::2])
@@ -445,6 +507,28 @@ class QuartetGaussian(VariationalState):
         cum_val = -0.25 * jnp.sum((sin2b * sin2b) * c_diag + sin2b * c_off)
         return wick_val + cum_val
 
+    def pair_density_matrix(self, U_passive: Array | None = None) -> Array:
+        r"""Return $\langle b^\dagger_{i+m} b^\dagger_i b_j b_{j+m}\rangle$.
+
+        Here $2m$ is the number of modes and $b=U a$. The sum of the
+        entries is the pair condensate. Summing their absolute values
+        instead gives the numerator in Eq. (85) of arXiv:1305.4577v2 at
+        this choice of basis. Use the scalar contraction when individual
+        matrix entries are unnecessary.
+        """
+        O = self.O if U_passive is None else passive_unitary_to_majorana_orthogonal(U_passive) @ self.O
+        m = self.n_modes // 2
+        state = QuartetGaussian(O, self.beta)
+        C = state.nambu_covariance()
+        density = C[2*m:, 2*m:]
+        pair = jnp.diag(C[3*m:, :m])
+        wick = (pair[:, None] * pair[None, :].conj()
+                - density[m:, :m] * density[:m, m:]
+                + density[m:, m:] * density[:m, :m])
+        B = (0.5 * (O[::2] + 1j * O[1::2])).reshape(2*m, self.n_quartets, 8)
+        A = B[m:, :, :, None] * B[:m, :, None, :]
+        return wick - self._cumulant_bilinear(A[:, None], A[None, :].conj())
+
     def spin_correlations_from_origin(
         self, shape: tuple[int, int], origin: int = 0
     ) -> tuple[Array, Array, Array]:
@@ -486,7 +570,131 @@ class QuartetGaussian(VariationalState):
         return C_shifted, jnp.roll(A_map, shift=(-ox, -oy), axis=(0, 1)), S_k
 
 
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True, slots=True, eq=False)
+class CollinearGeminals(VariationalState):
+    r"""A product of two-electron states in mutually orthogonal orbital spaces.
+
+    Let $X_\sigma$ be a real orthogonal matrix of size $N$, with $N$ even.
+    Its columns occur in pairs $v_{a\sigma},w_{a\sigma}$. In each occupied
+    space take the normalized factor
+
+    $$\cos\beta_a\,v^\dagger_{a\downarrow} v^\dagger_{a\uparrow}
+    - \sin\beta_a\,w^\dagger_{a\downarrow} w^\dagger_{a\uparrow}.$$
+
+    The product acts on the vacuum. It has equal, definite spin populations
+    even when the spatial orbitals for the two spins differ. A change of
+    basis in either spin sector need not preserve total spin.
+
+    Parameters
+    ----------
+    orbitals : Array
+        Matrices of shape `(2, N, N)` with down spin first.
+    beta : Array
+        Angles of the occupied spaces, in increasing order of their indices.
+    occupied : tuple of bool
+        One flag for each of the $N/2$ spaces.
+    """
+
+    sector = "fermion"
+    needs_retraction = True
+
+    orbitals: Array
+    beta: Array
+    occupied: tuple[bool, ...] = field(metadata={"static": True})
+
+    @property
+    def _index(self):
+        return np.flatnonzero(self.occupied)
+
+    @classmethod
+    def from_quartet(
+        cls, state: QuartetGaussian, occupied, *, atol: float = 1.e-9
+    ) -> "CollinearGeminals":
+        r"""Read the real spin frames of a quartet state in the dimer convention.
+
+        This conversion checks the supplied frame and does not search for an
+        equivalent representation. The two Majoranas of a given orbital
+        transform identically, up to the two particle–hole signs in each
+        occupied space.
+        """
+        flags = tuple(bool(x) for x in occupied)
+        if len(flags) != state.n_quartets:
+            raise ValueError("Expected one occupation flag per quartet.")
+        n = state.n_modes // 2
+        x = jnp.stack([state.O[:2*n:2, ::4], state.O[2*n::2, 2::4]])
+        result = cls(x, state.beta[np.flatnonzero(flags)], flags)
+        q = result.to_quartet()
+        if not (
+            np.allclose(x.mT @ x, np.eye(n), atol=atol, rtol=0.)
+            and np.allclose(q.O, state.O, atol=atol, rtol=0.)
+            and np.allclose(q.beta, state.beta, atol=atol, rtol=0.)
+        ):
+            raise ValueError("Expected orthogonal real collinear geminals in the specified frame.")
+        return result
+
+    def to_quartet(self) -> QuartetGaussian:
+        r"""Lift the state to the interleaved Majorana frame of `QuartetGaussian`."""
+        n = 2 * len(self.occupied)
+        if (self.orbitals.shape != (2, n, n) or self.beta.shape != (sum(self.occupied),)
+                or jnp.iscomplexobj(self.orbitals) or jnp.iscomplexobj(self.beta)):
+            raise ValueError("Expected two real orthogonal frames and one real angle per occupied space.")
+        v = jnp.zeros((2*n, 2*n), self.orbitals.dtype)
+        v = v.at[:n, ::2].set(self.orbitals[0]).at[n:, 1::2].set(self.orbitals[1])
+        signs = jnp.ones(4*n, dtype=v.dtype)
+        signs = signs.at[8*self._index+1].set(-1).at[8*self._index+3].set(-1)
+        beta = jnp.zeros(len(self.occupied), self.beta.dtype).at[self._index].set(self.beta)
+        return QuartetGaussian(passive_unitary_to_majorana_orthogonal(v) * signs, beta)
+
+    def expect_hubbard(self, hopping, U):
+        r"""Total energy of the product with an unshifted on-site interaction.
+
+        Different geminals give the product of their one-site densities.
+        Within a geminal replace this product by the square of the amplitude
+        for both electrons to occupy the site. No four-index tensor is needed.
+        """
+        return self._hubbard_energy(hopping, U, jnp)
+
+    def _hubbard_energy(self, hopping, U, xp):
+        """Use the same formula for JAX arrays and host arrays of real balls."""
+        v = self.orbitals[:, :, 2 * self._index]
+        w = self.orbitals[:, :, 2 * self._index + 1]
+        a = v * xp.cos(self.beta)
+        b = w * xp.sin(self.beta)
+        d = a * a + b * b
+        down, up = d.sum(axis=2)
+        pair = a[0] * v[1] - b[0] * w[1]
+        doublon = down * up + (pair * pair - d[0] * d[1]).sum(axis=1)
+        kinetic = xp.sum(a * (hopping @ a) + b * (hopping @ b)).real
+        return kinetic + xp.sum(doublon * U)
+
+    def retract(self) -> "CollinearGeminals":
+        r"""Return the polar factors of the two full-rank frames and the same angles."""
+        return CollinearGeminals(polar_retract(self.orbitals), self.beta, self.occupied)
+
+    def riemannian_grad(self, grad: "CollinearGeminals") -> "CollinearGeminals":
+        r"""Use the metric induced by the embedding into the Majorana frame.
+
+        Each real frame occurs twice in the orthogonal Majorana matrix.
+        The gradient is therefore half the usual Frobenius gradient.
+        """
+        x = self.orbitals
+        a = grad.orbitals @ x.mT
+        return CollinearGeminals(0.25 * (a-a.mT) @ x, grad.beta, self.occupied)
+
+    def tangent_inner(self, u, v) -> Array:
+        r"""Frobenius product of the two tangent vectors in the Majorana representation."""
+        return 2 * jnp.vdot(u.orbitals, v.orbitals) + jnp.vdot(u.beta, v.beta)
+
+    def retract_step(self, tangent: "CollinearGeminals", step) -> "CollinearGeminals":
+        r"""Apply the spin-block Cayley transforms and the additive angle update."""
+        a = tangent.orbitals @ self.orbitals.mT
+        x = fermions.cayley_unitary(0.5 * (a-a.mT), step) @ self.orbitals
+        return CollinearGeminals(x, self.beta + step*tangent.beta, self.occupied)
+
+
 __all__ = [
+    "CollinearGeminals",
     "QuartetGaussian",
     "nambu_to_interleaved_majorana",
     "passive_unitary_to_majorana_orthogonal",

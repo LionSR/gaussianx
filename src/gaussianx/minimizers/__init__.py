@@ -31,6 +31,7 @@ from .lcgs import (
 )
 from .riemannian import (
     _normal_fermion_problem,
+    projector_problem,
     fermion_gibbs_fixed_point,
     riemannian_armijo,
 )
@@ -239,6 +240,7 @@ __all__ = [
     "minimize_past_saddles",
     "minimize_projected_gaussian_sum",
     "perturb_sites",
+    "projector_problem",
     "rayleigh_ritz_energy",
     "retract_orthonormal",
     "riemannian_armijo",

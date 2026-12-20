@@ -78,7 +78,7 @@ def dominant(image, channel: str, by: float) -> np.ndarray:
     """Mask where one of "red", "green", "blue" exceeds both others by more than ``by``."""
     k = ("red", "green", "blue").index(channel)
     others = np.delete(image[..., :3], k, axis=-1).max(axis=-1)
-    return image[..., k] - others > by
+    return np.subtract(image[..., k], others, dtype=np.result_type(image.dtype, np.int16)) > by
 
 
 def calibrate(positions, values) -> Polynomial:

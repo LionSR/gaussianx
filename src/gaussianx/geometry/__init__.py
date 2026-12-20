@@ -27,6 +27,7 @@ from .projection import conserve_projector, entropy_velocity, project_flow
 from .tangent import (
     TangentGeometry,
     kahler_defect,
+    lowest_projector,
     masked_symmetric_solve,
     masked_symplectic_solve,
     real_chart,
@@ -50,6 +51,7 @@ __all__ = [
     "horizontal",
     "kahler_defect",
     "krylov",
+    "lowest_projector",
     "manifolds",
     "masked_symmetric_solve",
     "masked_symplectic_solve",

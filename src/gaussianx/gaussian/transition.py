@@ -31,7 +31,8 @@ from jax import Array, lax
 import jax.numpy as jnp
 import numpy as np
 
-from ..geometry.tangent import symmetric_function
+from .._jit import kernel_callback
+from ..geometry.tangent import safe_svd, symmetric_function
 from . import overlap, pfaffian
 from ._batch import run_batched
 
@@ -362,9 +363,12 @@ def _slater_transition_well_cond(tr: SlaterTransition) -> Array:
 def _slater_transition_svd_one(U_a: Array, U_b: Array) -> SlaterTransition:
     r"""Single unbatched SVD Löwdin-biorthogonal Slater transition."""
     M = U_a.conj().T @ U_b
+    return _slater_from_svd(U_a, U_b, *safe_svd(lax.stop_gradient(M)))
+
+
+def _slater_from_svd(U_a, U_b, L, s_const, Rh):
     # Hoist SVD factors out of AD: L and R are constant unitaries at the primal point,
     # while M_hat = U_a_bio^\dagger U_b_bio preserves the exact tangent L^\dagger dM R.
-    L, s_const, Rh = lax.stop_gradient(jnp.linalg.svd(M, full_matrices=False))
     R = Rh.conj().T
     phase = lax.stop_gradient(jnp.linalg.det(L) * jnp.linalg.det(Rh)).astype(U_a.dtype)
 
@@ -458,7 +462,10 @@ def _slater_transition_impl(
         )
 
     def _singular_svd(args):
-        return run_batched(_slater_transition_svd_one, args[0], args[1], ndims=(2, 2))
+        factors = safe_svd(lax.stop_gradient(args[2]))
+        return run_batched(
+            _slater_from_svd, args[0], args[1], *factors, ndims=(2, 2, 2, 1, 2)
+        )
 
     return lax.cond(all_ok, _fast_fermix_lu, _singular_svd, (Ua_b, Ub_b, M, S0, Minv0))
 
@@ -484,6 +491,112 @@ def slater_1body(tr: SlaterTransition, h: Array) -> Array:
     Exact and smoothly differentiable even at rank-1 zero overlap ($S_{ab} = 0$).
     """
     return jnp.einsum("...ij,...ji->...", jnp.asarray(h), tr.rho_weighted)
+
+
+def _slater_wick_interpolated(tr: SlaterTransition, wick) -> Array:
+    r"""Evaluate a linear combination of minors at a singular overlap.
+
+    Shift the $p$ small singular values by the same real $z$. The even
+    part of the unnormalized expectation is a polynomial in $z^2$ of
+    degree at most $\lfloor p/2\rfloor$. Use $k=\lfloor p/2\rfloor+1$
+    Chebyshev nodes on $[0.04,0.36]$. This keeps every singular value of
+    the shifted matrix at least $0.1$. The physical point corresponds to
+    $x=-5/4$ under $z^2=0.20+0.16x$.
+    """
+    t = _ensure_slater_svd(tr)
+    a, b = t.U_a_bio, t.U_b_bio
+    s = t.singular_vals
+    small = s < .1
+    k = jnp.count_nonzero(small) // 2 + 1
+    # T_k(-5/4) = (-1)^k (2^k + 2^{-k})/2. Absorb 2^k into the
+    # determinant. Each shifted small singular value has modulus <= .7.
+    scale = jnp.where(jnp.arange(s.size) < k, 2, 1).astype(s.dtype)
+    m = a.conj().T @ b
+
+    def at(z):
+        delta = z * small
+        d = (s + delta).astype(m.dtype)
+        # The shifted matrix is diagonal at the primal point. Its
+        # variations need not be diagonal, even at exact orthogonality.
+        det, inv = pfaffian._det_inv_from_precomp(
+            m + jnp.diag(delta), jnp.prod(d * scale), jnp.diag(1 / d))
+        return det * wick((b @ inv) @ a.conj().T)
+
+    def term(j):
+        theta = jnp.pi * (j + .5) / k
+        x = jnp.cos(theta)
+        z = jnp.sqrt(.20 + .16 * x).astype(s.dtype)
+        sign = jnp.where((k + j) % 2, 1., -1.)
+        w = sign * (1 + .25**k) * jnp.sin(theta) / (2 * k * (1.25 + x))
+        return w.astype(s.dtype) * (at(z) + at(-z)) * .5
+
+    def add(j, value):
+        return lax.cond(j < k, lambda: value + term(j), lambda: value)
+
+    return t.phase * lax.fori_loop(1, s.size//2 + 1, add, term(0))
+
+
+def slater_wick(tr: SlaterTransition, wick) -> Array:
+    r"""Unnormalized Slater matrix elements of a general Wick polynomial.
+
+    `wick(rho)` acts on a **single** transition density with entries
+    $\rho_{ji}=\langle a|c_i^\dagger c_j|b\rangle/\langle a|b\rangle$.
+    It must return an array of linear combinations of minors of $\rho$,
+    including constants. For example, on distinct modes $i,j$, use
+    $\rho_{ii}\rho_{jj}-\rho_{ij}\rho_{ji}$ for $n_i n_j$.
+    Neither Hermiticity nor idempotence can be assumed in this function.
+    Sum and normalize transition elements before forming nonlinear
+    quantities such as connected correlations.
+
+    For regular overlaps this gives $\langle a|b\rangle$ times the Wick
+    polynomial. For small or zero overlaps use the polynomial extension.
+    Indeed, for $G=a^\dagger b$ and index sets $I,J$ of equal length,
+
+    $$
+    \det G \det (bG^{-1}a^\dagger)_{I,J}
+    = \det\begin{pmatrix}G & a^\dagger_{:,J}\\-b_{I,:} & 0\end{pmatrix}.
+    $$
+
+    Shifting $G$ along a matrix of rank $p$ gives a polynomial of degree
+    at most $p$, irrespective of the degree of the Wick polynomial.
+    Interpolation requires at most $p+2$ nonsingular evaluations. The
+    returned array has the batch axes of `tr` followed by those of `wick`.
+
+    Reuse the same function for repeated evaluations. To vary numerical
+    coefficients without recompiling, pass a callable PyTree such as
+    `jax.tree_util.Partial` with the coefficients as array leaves.
+    """
+    compile_call, wick = kernel_callback(wick)
+    return (_compiled_slater_wick if compile_call else _slater_wick)(tr, wick)
+
+
+def _slater_wick(tr: SlaterTransition, wick) -> Array:
+    n = tr.U_a_bio.shape[-1]
+    batch = tr.overlap.shape
+
+    def one(t):
+        if not n:
+            return t.overlap * wick(t.rho_weighted)
+        threshold = 1.e-100 if t.singular_vals.dtype == jnp.float64 else 1.e-14
+        weight = jnp.abs(t.overlap)
+        regular = lax.stop_gradient((weight > threshold) &
+                                    (jnp.max(jnp.abs(t.rho_weighted)) < 4 * weight))
+
+        def direct(t):
+            divisor = jnp.where(regular, t.overlap, 1)
+            return t.overlap * wick(t.rho_weighted / divisor)
+
+        return lax.cond(regular, direct, lambda t: _slater_wick_interpolated(t, wick), t)
+
+    if not batch:
+        return one(tr)
+    count = int(np.prod(batch))
+    flat = jax.tree.map(lambda a: a.reshape((count, *a.shape[len(batch):])), tr)
+    result = lax.map(one, flat)
+    return result.reshape((*batch, *result.shape[1:]))
+
+
+_compiled_slater_wick = jax.jit(_slater_wick)
 
 
 def _apply_V(V: Array, Y: Array) -> Array:
@@ -808,8 +921,16 @@ def slater_quadratic_transition(U_a: Array, U_b: Array, f) -> tuple[Array, objec
     $S_{ab} f(G_{ab}) = \langle a | \hat{O} | b \rangle$ stays finite as $S_{ab} \to 0$. A batch whose overlap
     matrices all have condition number below $10^5$ evaluates `f` once per pair; otherwise each pair is
     expanded in its biorthogonal frame with leave-two-out products, at $N_{\mathrm{occ}} + 3$ evaluations
-    of `f`. Intended for observables: the singular branch has no derivative rule.
+    of `f`. The singular branch has no derivative rule. As in `slater_wick`,
+    pass numerical coefficients as leaves of a callable PyTree to vary them
+    without recompiling the contraction.
     """
+    compile_call, f = kernel_callback(f)
+    apply = _compiled_quadratic_transition if compile_call else _quadratic_transition
+    return apply(U_a, U_b, f)
+
+
+def _quadratic_transition(U_a: Array, U_b: Array, f) -> tuple[Array, object]:
     dtype = jnp.result_type(U_a, U_b)
     n, n_occ = U_a.shape[-2:]
     batch = jnp.broadcast_shapes(U_a.shape[:-2], U_b.shape[:-2])
@@ -836,6 +957,9 @@ def slater_quadratic_transition(U_a: Array, U_b: Array, f) -> tuple[Array, objec
 
     S, out = lax.cond(all_ok, _fast, _singular, (Ua, Ub, S0, Minv0))
     return S.reshape(batch), jax.tree.map(lambda v: v.reshape((*batch, *v.shape[1:])), out)
+
+
+_compiled_quadratic_transition = jax.jit(_quadratic_transition)
 
 
 def _spinor_hubbard_fast(Ua: Array, Ub: Array, M: Array, S0: Array, Minv0: Array, h: Array, U: Array):
@@ -1126,7 +1250,7 @@ def _slater_density_row_fast(tr: SlaterTransition, s_idx: int, mask: Array) -> A
     R = tr.rho_weighted / safe_S[..., None, None]
     r_diag = jnp.diagonal(R, axis1=-2, axis2=-1)
     v2 = S[..., None] * (
-        r_diag[..., s_idx : s_idx + 1] * r_diag - R[..., s_idx, :] * R[..., :, s_idx]
+        r_diag[..., s_idx, None] * r_diag - R[..., s_idx, :] * R[..., :, s_idx]
     )
     return v2.at[..., s_idx].add(tr.rho_weighted[..., s_idx, s_idx])
 
@@ -1154,13 +1278,13 @@ def _slater_density_row_one(tr: SlaterTransition, s_idx: int) -> Array:
     )
 
 
-@jax.jit(static_argnames="site")
-def slater_density_row(tr: SlaterTransition, site: int) -> Array:
+@jax.jit
+def slater_density_row(tr: SlaterTransition, site: int | Array) -> Array:
     r"""Exact division-free vector $\langle a | n_{\mathrm{site}} n_r | b \rangle$ for all $r = 0, \dots, N-1$ in one pass."""
     n_modes, n_occ = tr.U_a_bio.shape[-2:]
     batch = tr.overlap.shape
     dtype = tr.overlap.dtype
-    s_idx = int(site)
+    s_idx = site
     if n_occ == 0:
         return jnp.zeros((*batch, n_modes), dtype=dtype)
     if n_occ == 1:
@@ -1188,8 +1312,8 @@ def _slater_spin_exchange_row_ff_fast(tr: SlaterTransition, s_idx: int, mask: Ar
     R_uu = R[..., n_sites:, n_sites:]
     d_du = jnp.diagonal(R_du, axis1=-2, axis2=-1)
     d_ud = jnp.diagonal(R_ud, axis1=-2, axis2=-1)
-    t1 = R_uu[..., :, s_idx] * R_dd[..., s_idx, :] - d_du[..., s_idx : s_idx + 1] * d_ud
-    t2 = R_uu[..., s_idx, :] * R_dd[..., :, s_idx] - d_du * d_ud[..., s_idx : s_idx + 1]
+    t1 = R_uu[..., :, s_idx] * R_dd[..., s_idx, :] - d_du[..., s_idx, None] * d_ud
+    t2 = R_uu[..., s_idx, :] * R_dd[..., :, s_idx] - d_du * d_ud[..., s_idx, None]
     return -0.5 * S[..., None] * (t1 + t2)
 
 
@@ -1221,15 +1345,15 @@ def _slater_spin_exchange_row_ff_one(tr: SlaterTransition, s_idx: int) -> Array:
     )
 
 
-@jax.jit(static_argnames="source_site")
-def slater_spin_exchange_row(tr: SlaterTransition, source_site: int) -> Array:
+@jax.jit
+def slater_spin_exchange_row(tr: SlaterTransition, source_site: int | Array) -> Array:
     r"""Exact division-free vector $\langle a | \mathbf{S}_{\mathrm{source}} \cdot \mathbf{S}_r | b \rangle$ for $r = 0, \dots, N-1$ on $2N$-mode `SlaterTransition`."""
     n_modes, n_occ = tr.U_a_bio.shape[-2:]
     if n_modes % 2 != 0:
         raise ValueError(f"Expected even number of spin-orbitals 2*N, got {n_modes}.")
     n_sites = n_modes // 2
     batch = tr.overlap.shape
-    s_idx = int(source_site)
+    s_idx = source_site
     dtype = tr.overlap.dtype
     W1 = tr.rho_weighted
 
@@ -1257,6 +1381,116 @@ def slater_spin_exchange_row(tr: SlaterTransition, source_site: int) -> Array:
         tr,
     )
     return zz + diag_term + ff
+
+
+def _slater_wick_quadratic(tr: SlaterTransition, quadratic) -> Array:
+    r"""Contract a normal-ordered two-body observable in a single SVD transition.
+
+    Write $W_i=b_i a_i^\dagger$ in the biorthogonal basis, with singular
+    values $s_i$ in descending order. For invertible overlap the result
+    divided by the orientation phase is
+    $\prod_i s_i\, Q(\sum_i W_i/s_i)$, where $Q$ is homogeneous quadratic
+    and vanishes on matrices of rank one. Separate the last two summands
+    $X,Y$ and scale the rest by the third smallest singular value $\sigma$.
+    By polarization only four evaluations of $Q$ are needed. All ratios
+    lie in $[0,1]$. At nullity greater than two every cofactor vanishes.
+    """
+    s = tr.singular_vals
+    a, b = tr.U_a_bio.conj(), tr.U_b_bio
+    x = b[:, -2, None] * a[None, :, -2]
+    y = b[:, -1, None] * a[None, :, -1]
+    xy = quadratic(x+y)
+    if s.size == 2:
+        return tr.phase * xy
+    scale = s[-3]
+    safe = jnp.where(scale > 0, scale, 1)
+    ratios = scale / jnp.where(s[:-2] > 0, s[:-2], 1)
+    rest = (b[:, :-2] * ratios) @ a[:, :-2].T
+    q = quadratic(rest)
+    # P = product(s[:-3]). The (X,Y) term carries P times scale,
+    # (rest,X) carries P times the last singular value, and so on.
+    value = (scale * xy + s[-1] * (quadratic(rest+x) - q)
+             + s[-2] * (quadratic(rest+y) - q) + s[-1] * (s[-2]/safe) * q)
+    return tr.phase * jnp.prod(s[:-3]) * value
+
+
+def _spin_exchange_singular_matrix(tr: SlaterTransition) -> Array:
+    n = tr.U_a_bio.shape[-2] // 2
+
+    def quadratic(rho):
+        # Use the same Wick contractions as in the one-row formula,
+        # separating off the one-body contact term.
+        t = tr._replace(overlap=jnp.ones_like(tr.overlap), rho_weighted=rho)
+
+        def row(i):
+            down = _slater_density_row_fast(t, i, True).at[i].add(-rho[i, i])
+            up = _slater_density_row_fast(t, n+i, True).at[n+i].add(-rho[n+i, n+i])
+            zz = .25 * (down[:n] + up[n:] - up[:n] - down[n:])
+            return zz + _slater_spin_exchange_row_ff_fast(t, i, True)
+        return jax.vmap(row)(jnp.arange(n))
+
+    diag = jnp.diagonal(tr.rho_weighted)
+    return _slater_wick_quadratic(tr, quadratic) + .75 * jnp.diag(diag[:n] + diag[n:])
+
+
+@jax.jit
+def slater_spin_exchange_matrix(tr: SlaterTransition) -> Array:
+    r"""All $\langle a|\mathbf S_i\cdot\mathbf S_j|b\rangle$ on the spinful site basis.
+
+    The trailing axes index physical sites. This computes *unnormalized*
+    transitions, including the on-site spin squared. Well-conditioned
+    overlaps allow the whole batch at once. For singular overlaps a
+    quadratic Wick polynomial after separating the last two singular
+    vectors takes cubic work and quadratic memory per transition.
+    """
+    return _slater_spin_exchange_matrix(tr)
+
+
+@jax.custom_jvp
+def _slater_spin_exchange_matrix(tr: SlaterTransition) -> Array:
+    modes, particles = tr.U_a_bio.shape[-2:]
+    sites = jnp.arange(modes // 2)
+
+    def rows(t):
+        return jax.vmap(lambda i: slater_spin_exchange_row(t, i), out_axes=-2)(sites)
+
+    def one(t):
+        return lax.cond(_slater_transition_well_cond(t), rows, _spin_exchange_singular_matrix, t)
+
+    def single_transitions(t):
+        shape = t.overlap.shape
+        flat = jax.tree.map(lambda x: x.reshape((-1, *x.shape[len(shape):])), t)
+        return lax.map(one, flat).reshape((*shape, modes // 2, modes // 2))
+
+    if particles < 2:
+        return rows(tr)
+    if not tr.overlap.ndim:
+        return one(tr)
+    return lax.cond(
+        jnp.all(_slater_transition_well_cond(tr)), rows, single_transitions, tr,
+    )
+
+
+@_slater_spin_exchange_matrix.defjvp
+def _spin_exchange_matrix_jvp(primals, tangents):
+    r"""Differentiate the scalar contraction first, then extract its coefficients in $J$."""
+    (tr,) = primals
+    n = tr.U_a_bio.shape[-2] // 2
+    J = jnp.zeros((*tr.overlap.shape, n, n), dtype=tr.overlap.dtype)
+
+    def variation(couplings):
+        # Map individual scalar contractions even for a single matrix.
+        # This lets the tangent and its transpose use the same branch
+        # of the singular cofactor rule at every batch index.
+        def batch(t):
+            size, axes = t.overlap.size, t.overlap.ndim
+            flat = jax.tree.map(lambda x: x.reshape((size, *x.shape[axes:])), t)
+            return jax.vmap(slater_spin_exchange)(flat, couplings.reshape((size, n, n)))
+
+        _, derivative = jax.jvp(batch, primals, tangents)
+        return 2 * derivative.sum().real
+
+    return _slater_spin_exchange_matrix(tr), jax.grad(variation)(J)
 
 
 # ---------------------------------------------------------------------------
@@ -1612,5 +1846,7 @@ __all__ = [
     "slater_hubbard_interaction",
     "slater_spin_exchange",
     "slater_spin_exchange_row",
+    "slater_spin_exchange_matrix",
+    "slater_wick",
     "slater_transition",
 ]

@@ -20,7 +20,23 @@ from gaussianx.observable import (
     pair_wavefunction_momentum,
     pairing_witness,
 )
-from gaussianx.vqs import QuartetGaussian
+from gaussianx.vqs import FermionGaussian, QuartetGaussian
+
+
+def test_pairing_normalizations():
+    """Both orders contribute to the anomalous norm of a single pair."""
+    with jax.enable_x64():
+        for p in (0.25, 0.5, 0.75):
+            amplitude = np.sqrt(p * (1 - p))
+            state = FermionGaussian.from_spin_block(
+                jnp.array([[1 - p, amplitude], [amplitude, p]])
+            )
+            np.testing.assert_allclose(gaussian_pairing(state), 2 * p * (1 - p), atol=1e-14)
+            np.testing.assert_allclose(gaussian_pairing_per_particle(state), 2 * (1 - p), atol=1e-14)
+            np.testing.assert_allclose(gaussian_pairing_per_particle(state) / 2, 1 - p, atol=1e-14)
+        vacuum = FermionGaussian.vacuum(2)
+        assert gaussian_pairing_per_particle(vacuum) == 0
+        assert gaussian_pairing(vacuum) == 0
 
 
 def _random_mixed_gaussian_fock(m_modes: int, seed: int):
@@ -169,8 +185,18 @@ def test_quartet_gaussian_exact_fock_and_h4_limits():
         P_form = float(q_state.expect_pair_condensate(jnp.asarray(U_p)))
         assert abs(P_form - P_exact) < 1e-13
 
-        # Exact H_4 control model limits (1305.4577 Eq. 12)
+        weights = rng.normal(size=m_modes)
+        number_psi = sum(weights[i] * (ad_ops[i] @ (a_ops[i] @ psi)) for i in range(m_modes))
+        var_exact = np.vdot(number_psi, number_psi).real - abs(np.vdot(psi, number_psi))**2
+        np.testing.assert_allclose(q_state.number_variance(weights), var_exact, atol=1e-13)
+        pair_vectors = np.stack([b_ops[i] @ (b_ops[i+n_sites] @ psi) for i in range(n_sites)])
+        pair_matrix = q_state.pair_density_matrix(jnp.asarray(U_p))
+        np.testing.assert_allclose(pair_matrix, pair_vectors.conj() @ pair_vectors.T, atol=1e-13)
+        np.testing.assert_allclose(pair_matrix.sum(), P_form, atol=1e-13)
+
+        # Exact H_4 control model limits (1305.4577v2 Eq. 76)
         q_t0 = QuartetGaussian(O=jnp.eye(2 * m_modes), beta=jnp.full((m_q,), -0.25 * jnp.pi))
+        np.testing.assert_allclose(q_t0.number_variance(), 4 * m_q, atol=1e-13)
         assert abs(float(q_t0.expect_quartic_h4(jnp.zeros((m_modes, m_modes)), 2.5)) - (-5.0)) < 1e-13
 
 
@@ -256,3 +282,154 @@ def test_tilting_the_neel_axis_mixes_the_spin_correlations():
         z, xy = corr[0.0], corr[0.5 * np.pi]
         assert abs(z[1, 1] - xy[1, 1]) > 0.1
         np.testing.assert_allclose(corr[0.7], np.cos(0.7) ** 2 * z + np.sin(0.7) ** 2 * xy, atol=1e-12)
+
+
+def test_geminal_product_derivative_at_a_passive_frame():
+    """Differentiate the fit along an exact family of products, including its phases."""
+    from gaussianx.observable import geminal_pairing
+    from gaussianx.vqs.quartet import passive_unitary_to_majorana_orthogonal
+
+    with jax.enable_x64():
+        q = QuartetGaussian.dimer_tiling((1, 2), beta=0.28)
+        flags = jnp.array([True])
+        h = jnp.array([[1., 1j, 0., 0.], [-1j, 0., 0., 0.],
+                       [0., 0., 0., 1.], [0., 0., 1., 0.]])
+        generator = passive_unitary_to_majorana_orthogonal(1j * h)
+        velocity = generator @ q.O
+
+        def fit(frame):
+            m = geminal_pairing(QuartetGaussian(frame, q.beta), flags)
+            return m.state.O, m.U_passive
+
+        (O, U), (dO, dU) = jax.jvp(fit, (q.O,), (velocity,))
+        np.testing.assert_allclose(O, q.O, atol=1e-14)
+        np.testing.assert_allclose(dO, velocity, rtol=0, atol=1e-13)
+        np.testing.assert_allclose(dU, -1j * U @ h, rtol=0, atol=1e-13)
+
+        def loss(frame):
+            return jnp.vdot(fit(frame)[0], velocity)
+
+        gradient = jax.grad(loss)(q.O)
+        np.testing.assert_allclose(gradient, velocity, rtol=0, atol=1e-13)
+
+
+def test_geminal_fit_can_complete_a_singular_frame():
+    """Reversing the particle-hole flags makes the first two columns vanish."""
+    with jax.enable_x64():
+        q = QuartetGaussian.dimer_tiling((1, 2), beta=0.28)
+        fitted, U = q.geminal_product(jnp.array([False]))
+        np.testing.assert_allclose(U.conj().T @ U, np.eye(4), atol=1e-13)
+        np.testing.assert_allclose(fitted.n_particles(), 0, atol=1e-13)
+        np.testing.assert_allclose(jnp.linalg.norm(q.O - fitted.O)**2, 8, atol=1e-13)
+
+
+def test_geminal_pairing_bound_and_dimer_sign():
+    """Both signs of a geminal angle and complex orbital rotations."""
+    from gaussianx.observable import geminal_pairing
+    from gaussianx.vqs.quartet import passive_unitary_to_majorana_orthogonal
+
+    rng = np.random.default_rng(42)
+    with jax.enable_x64():
+        for angle in (-0.3, 0.3):
+            q = QuartetGaussian.dimer_tiling((1, 2), beta=angle)
+            np.testing.assert_allclose(
+                q.expect_hubbard_doublons().sum(), (1 - np.sin(2*angle)) / 2, atol=1e-14
+            )
+        q = QuartetGaussian.dimer_tiling((2, 3), n_occ_dimers=2, empty_beta=0)
+        U = np.linalg.qr(rng.normal(size=(12, 12)) + 1j*rng.normal(size=(12, 12)))[0]
+        q = QuartetGaussian(
+            passive_unitary_to_majorana_orthogonal(U) @ q.O, jnp.array([0.24, 0., -0.37])
+        )
+        m = geminal_pairing(q, jnp.array([True,False,True]))
+        np.testing.assert_allclose(m.state.O, q.O, atol=1e-14)
+        np.testing.assert_allclose(m.state.n_particles(), 4, atol=1e-13)
+        np.testing.assert_allclose(m.state.number_variance(), 0, atol=1e-13)
+        expected = 1+(np.sin(0.48)+np.sin(0.74))/2
+        np.testing.assert_allclose(m.M_value, expected, atol=1e-14)
+        pairs = q.pair_density_matrix(m.U_passive)
+        np.testing.assert_allclose(pairs.sum()/2, expected, atol=1e-13)
+        np.testing.assert_allclose(abs(pairs).sum()/2, expected, atol=1e-13)
+        assert abs(q.pair_density_matrix()).sum()/2 <= expected+1e-13
+
+
+def test_quartet_frame_and_angle_steps():
+    """Each substep has the negative squared gradient as its initial slope."""
+    with jax.enable_x64():
+        h, _ = kh.kraus_hubbard_hamiltonian((2, 2), u=4., mu=-1., pbc=True)
+        q = QuartetGaussian.dimer_tiling(
+            (2, 2), n_occ_dimers=1, beta=0.15,
+            bog_scale=0.1, key=jax.random.PRNGKey(9),
+        )
+        grad = q.riemannian_grad(jax.grad(h.energy)(q))
+        assert np.linalg.norm(grad.O) > 0.1 and np.linalg.norm(grad.beta) > 0.1
+        eps = 1.e-6
+        plus, ep = kh.quartet_alternating_step(h, q, eps, 0.)
+        minus, em = kh.quartet_alternating_step(h, q, -eps, 0.)
+        np.testing.assert_array_equal(plus.beta, q.beta)
+        np.testing.assert_allclose((ep-em)/(2*eps), -np.linalg.norm(grad.O)**2, rtol=2.e-8)
+        np.testing.assert_allclose((plus.O-minus.O)/(2*eps), -grad.O, atol=1.e-9)
+        frame, energy = kh.quartet_alternating_step(h, q, 0.03, 0.)
+        final, intermediate = kh.quartet_alternating_step(h, q, 0.03, 0.01)
+        np.testing.assert_allclose(final.O.T @ final.O, np.eye(len(q.O)), atol=1.e-12)
+        np.testing.assert_allclose(intermediate, energy, atol=1.e-12)
+        np.testing.assert_allclose(final.beta, q.beta-0.01*jax.grad(h.energy)(frame).beta)
+        assert float(h.energy(final)) < float(energy) < float(h.energy(q))
+
+
+
+def test_quartet_polar_derivatives_at_orthogonal_frames():
+    """The differential of the real polar factor at I is the skew projection."""
+    from gaussianx.vqs import CollinearGeminals
+
+    with jax.enable_x64():
+        beta = jnp.array([0.123])
+
+        def collinear(x):
+            return CollinearGeminals(x, beta, (True, False)).retract().orbitals
+
+        def full(x):
+            return QuartetGaussian(x, beta).retract().O
+
+        rng = np.random.default_rng(16)
+        frames = jnp.broadcast_to(jnp.eye(4), (2, 4, 4))
+        for retract, identity in ((collinear, frames), (full, jnp.eye(8))):
+            direction = jnp.array(rng.standard_normal(identity.shape))
+            expected = 0.5 * (direction - direction.mT)
+            value, tangent = jax.jvp(retract, (identity,), (direction,))
+            _, pullback = jax.vjp(retract, identity)
+            np.testing.assert_allclose(value, identity, atol=1e-14)
+            np.testing.assert_allclose(tangent, expected, rtol=0, atol=1e-14)
+            np.testing.assert_allclose(pullback(direction)[0], expected, rtol=0, atol=1e-14)
+
+            # Away from the manifold, compare to the SVD definition.
+            x = identity + 0.1 * direction
+            u, _, vh = np.linalg.svd(x, full_matrices=False)
+            np.testing.assert_allclose(retract(x), u @ vh, rtol=0, atol=1e-13)
+
+
+def test_collinear_geminal_embedding():
+    """Compare energy, induced metric and both coordinate updates to the full frame."""
+    from gaussianx.vqs import CollinearGeminals
+
+    with jax.enable_x64():
+        h, _ = kh.kraus_hubbard_hamiltonian((2, 4), u=5., mu=-0.7, pbc=True)
+        generator = np.random.default_rng(108)
+        frames = np.linalg.qr(generator.normal(size=(2, 8, 8)))[0]
+        x = CollinearGeminals(jnp.asarray(frames), jnp.array([.22, -.31, .12]),
+                              (True, False, True, True))
+        full = x.to_quartet()
+        other = CollinearGeminals.from_quartet(full, x.occupied)
+        np.testing.assert_array_equal(other.orbitals, x.orbitals)
+        np.testing.assert_allclose(full.n_particles(), 6., atol=1.e-13)
+        np.testing.assert_allclose(full.number_variance(), 0., atol=1.e-13)
+        np.testing.assert_allclose(h.energy(full), h.energy(x), atol=1.e-13)
+        g = x.riemannian_grad(jax.grad(h.energy)(x))
+        t = full.riemannian_grad(jax.grad(h.energy)(full))
+        np.testing.assert_allclose(x.tangent_inner(g,g), full.tangent_inner(t,t), rtol=2.e-13)
+        u, e = kh.quartet_alternating_step(h,x,.07,.02)
+        v, f = kh.quartet_alternating_step(h,full,.07,.02)
+        np.testing.assert_allclose(e, f, atol=1.e-13)
+        np.testing.assert_allclose(u.to_quartet().O, v.O, atol=1.e-13)
+        np.testing.assert_allclose(u.to_quartet().beta, v.beta, atol=1.e-13)
+        with np.testing.assert_raises(ValueError):
+            CollinearGeminals.from_quartet(full, (True, True, False, True))

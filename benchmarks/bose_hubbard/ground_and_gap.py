@@ -81,13 +81,6 @@ def plot_fig1(rows: list[dict[str, float]]) -> None:
         ebog = np.array([r["E_bog_per_site"] for r in sub])
         eg = np.array([r["E_g_per_site"] for r in sub])
 
-        if U_val == 20.0:
-            ax.axvspan(1.5, 10.2, color="#E6E9EC", zorder=0)
-            ax.text(-1.6, -9.8, "superfluid", fontsize=8.5, color=plotting.INK)
-            ax.text(2.1, -9.8, "Mott insulator (exact)", fontsize=8.5, color=plotting.INK)
-        else:
-            ax.text(-1.6, -71.0, "superfluid", fontsize=8.5, color=plotting.INK)
-
         ax.plot(mu, ecoh, color=plotting.BLUE, lw=1.35, label=r"$E_{|\beta_0^c\rangle}/N$ (coherent)")
         ax.plot(mu, ebog, color=AMBER, lw=1.35, label=r"$E_{\mathrm{Bog}}/N$ (non-variational)")
         ax.plot(mu, eg, color=plotting.RUST, lw=1.15, ls="--", alpha=0.85)
@@ -151,7 +144,11 @@ def plot_fig1(rows: list[dict[str, float]]) -> None:
         arrowprops=dict(arrowstyle="->", color=plotting.GRAY, lw=0.65, shrinkA=0, shrinkB=4),
     )
 
-    plotting.savefig(fig, HERE / "fig1_ground_energy.pdf")
+    plotting.savefig(
+        fig,
+        HERE / "fig1_ground_energy.pdf",
+        webp=HERE.parents[1] / "docs/assets/benchmarks/guaita_2019_bose_hubbard/repro_fig1_ground_energy.webp",
+    )
 
 
 def run_fig4() -> list[dict[str, float]]:

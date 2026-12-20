@@ -25,6 +25,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array, lax
 
+from ..geometry.tangent import safe_svd
 from ._batch import run_batched
 
 _PERMS4: tuple[tuple[int, int, int, int], ...] = tuple(_itertools_permutations(range(4)))
@@ -557,8 +558,7 @@ def _det_and_adj_from_diag_jvp(primals, tangents):
     return _det_and_adj_from_diag(M_hat, s_const), _det_adj_d1_diag(M_hat, s_const, dM)
 
 
-def _det_and_adj_svd_one(M: Array) -> tuple[Array, Array]:
-    U, s_const, Vh = lax.stop_gradient(jnp.linalg.svd(M, full_matrices=True))
+def _det_and_adj_svd_one(M: Array, U: Array, s_const: Array, Vh: Array) -> tuple[Array, Array]:
     V = Vh.conj().T
     phase = lax.stop_gradient(jnp.linalg.det(U) * jnp.linalg.det(Vh)).astype(M.dtype)
     M_hat = U.conj().T @ M @ V
@@ -588,9 +588,11 @@ def det_and_adjugate(M: Array) -> tuple[Array, Array]:
         val, inv = _det_inv_from_precomp(m, v_s, i_s)
         return val, val[..., None, None] * inv
 
-    return lax.cond(
-        all_ok, _fast, lambda args: run_batched(_det_and_adj_svd_one, args[0], ndims=(2,)), (M, val0, inv0)
-    )
+    def _singular(args):
+        factors = safe_svd(lax.stop_gradient(args[0]))
+        return run_batched(_det_and_adj_svd_one, args[0], *factors, ndims=(2, 2, 1, 2))
+
+    return lax.cond(all_ok, _fast, _singular, (M, val0, inv0))
 
 
 @jax.custom_jvp

@@ -17,6 +17,7 @@ import numpy as np
 from jax import Array
 
 from .._state import VariationalState
+from ..gaussian.fock_slater import relabel_fock_sign
 from ..geometry.krylov import krylov_expm_multiply
 from ..transformations.displacement import WeylLangFirsov
 
@@ -128,6 +129,39 @@ class SpinSectorSpace:
     @property
     def dim(self) -> int:
         return self.shape[0] * self.shape[1]
+
+    def site_permutations(self, permutations: Array) -> tuple[Array, Array]:
+        r"""Lift site permutations to signed permutations of this Fock basis.
+
+        Construct the basis maps on the host. A row $p$ sends site $i$
+        to $p_i$, acting identically on the two spin species. For each
+        row the outputs $q,s$ specify $|j\rangle\mapsto s_j|q_j\rangle$,
+        as in `fock.SymmetrySector.from_permutation`. A single input of
+        shape `(n_sites,)` gives two arrays of shape `(dim,)`. A batch
+        preserves its leading dimensions. Only masks in the two fixed
+        populations are enumerated.
+        """
+        p = np.asarray(permutations)
+        if (p.ndim < 1 or p.shape[-1] != self.n_sites or not np.issubdtype(p.dtype, np.integer)
+                or np.any(np.sort(p, axis=-1) != np.arange(self.n_sites))):
+            raise ValueError("Each row must be a permutation of the site indices.")
+        shape = p.shape[:-1] + (self.dim,)
+        rows = p.reshape(int(np.prod(p.shape[:-1])), self.n_sites).astype(np.int64, copy=False)
+
+        def action(occ, count):
+            occ = np.asarray(occ, dtype=np.int64)
+            bits = occ @ (1 << np.arange(self.n_sites))
+            mapped = (1 << rows) @ occ.T
+            order = np.argsort(bits)
+            images = order[np.searchsorted(bits, mapped, sorter=order)]
+            indices = np.nonzero(occ)[1].reshape(len(occ), count)
+            signs = jax.vmap(relabel_fock_sign, in_axes=(None, 0))(indices, rows)
+            return images, signs
+
+        down, a = action(self.occ_dn, self.n_dn)
+        up, b = action(self.occ_up, self.n_up)
+        images = (down[:, :, None] * self.shape[1] + up[:, None]).reshape(shape)
+        return jnp.asarray(images, dtype=jnp.int32), (a[:, :, None] * b[:, None]).reshape(shape)
 
     def hubbard_holstein_matvec(
         self,

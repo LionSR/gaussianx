@@ -637,13 +637,6 @@ def _retract_boson_tuple(lattice: PeriodicLattice, bos: tuple[Array, Array, Arra
     return lattice.symmetrize_q(u_q), lattice.symmetrize_q(v_q), _retract_gamma_q(lattice, Gamma_q), Delta_R0
 
 
-def _cf4_matter_propagate(matter, H1, H2, dt, step_pair):
-    """4th-order 2-exponential commutator-free Magnus step on Gauss–Legendre stages `(H1, H2)`."""
-    gl4 = dynamics.GL4_COEFFS
-    m_half = step_pair(matter, gl4.a21, H1, gl4.a12, H2, dt)
-    return step_pair(m_half, gl4.a12, H1, gl4.a21, H2, dt)
-
-
 def _cf4_gl4_coupled_step(
     lattice: PeriodicLattice,
     matter,
@@ -681,7 +674,7 @@ def _cf4_gl4_coupled_step(
     bos_next = _retract_boson_tuple(
         lattice, jax.tree.map(lambda b, d1, d2: b + 0.5 * dt * (d1 + d2), bos, dbos1, dbos2)
     )
-    matter_next = _cf4_matter_propagate(matter, H1, H2, dt, step_pair)
+    matter_next = dynamics.cf4_step(matter, H1, H2, dt, step_pair)
     return matter_next, bos_next
 
 
@@ -1173,7 +1166,7 @@ def exact_hubbard_holstein_ed(
             A1, A2 = (None if A_fn is None else A_fn((step_idx + c) * dt) for c in (gl4.c1, gl4.c2))
             t1 = lattice.hopping_matrix(t_dirs_bare, A_vec=A1)
             t2 = lattice.hopping_matrix(t_dirs_bare, A_vec=A2)
-            v_next = _cf4_matter_propagate(
+            v_next = dynamics.cf4_step(
                 v_in,
                 t1,
                 t2,

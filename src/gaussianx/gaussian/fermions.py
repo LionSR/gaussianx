@@ -6,6 +6,7 @@ unstable at degenerate eigenvectors; `entropy` instead carries its own first
 derivative, which is free of eigenvector terms and set to zero on pure modes.
 """
 
+from functools import partial
 import math
 
 import jax
@@ -13,6 +14,51 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array, nn
 from jax.scipy.special import xlogy
+
+from .. import dynamics
+
+
+def slater_norm_step(energy_and_field, state, dt):
+    r"""One imaginary-time TDVP step for a Slater projector and log squared norm.
+
+    For a pure one-body projector $P$ (or a stack of spin blocks), the callback
+    returns the total energy $E$ and its Hermitian one-body field $h$. Integrate
+    $\dot P=-(I-P)hP-Ph(I-P)$ and $\dot\ell=-2E$ with the same Runge–Kutta
+    stages. A McWeeny polynomial removes the leading idempotence defect at the
+    end of the step. The input pair is $(P,\ell)$. Use only with pure states.
+    """
+    def rhs(pair):
+        P, _ = pair
+        energy, h = energy_and_field(P)
+        hP = h @ P
+        tangent = P @ hP - hP
+        return tangent + tangent.conj().mT, -2 * energy
+
+    P, log_norm = dynamics.rk4_step(rhs, state, dt)
+    P = (P + P.conj().mT) * 0.5
+    P2 = P @ P
+    return 3 * P2 - 2 * (P2 @ P), log_norm
+
+
+@partial(jax.jit, static_argnames=("energy_and_field", "observe"))
+def slater_norm_path(energy_and_field, P: Array, steps: Array, *, observe=None, counts=None):
+    r"""Propagate a pure Slater projector and integrate its log squared norm.
+
+    The callback `energy_and_field(P)` supplies the total energy and
+    one-body field, with any model parameters bound in the calling
+    function. `steps` and `counts` follow `dynamics.record_steps`.
+    Return the final pair $(P,\ell)$ and the history of $(\ell,A(P))$
+    including time zero, for `observe=A`. Without `observe` no history
+    is stored. Use intervals ending at $\beta/2$ for a thermal trace.
+    """
+    def step(state, dt):
+        return slater_norm_step(energy_and_field, state, dt)
+
+    def record(state):
+        return () if observe is None else (state[1], observe(state[0]))
+
+    initial = P, jnp.zeros((), dtype=P.real.dtype)
+    return dynamics.record_steps(step, initial, steps, record, counts=counts)
 
 
 def entropy_unit_scale(units: str = "nats") -> float:
@@ -173,6 +219,40 @@ def density_correlations(Gamma_f: Array) -> tuple[Array, Array]:
     n = jnp.linalg.diagonal(cd_c).real
     D = (cd_c * c_cd - cd_cd * c_c).real
     return n, D
+
+
+def spin_moments(Gamma_f: Array) -> tuple[Array, Array]:
+    r"""Mean and symmetrized second moment of twice the total spin.
+
+    In the $(\downarrow,\uparrow)$ basis put
+    $M_a=\sum_{x,s,t}(\sigma_a)_{st}c^\dagger_{xs}c_{xt}$, so
+    $M_z=N_\uparrow-N_\downarrow$. The outputs have final shapes
+    $(3,)$ and $(3,3)$, in Cartesian order. The latter is
+    $Q_{ab}=\langle M_a M_b+M_b M_a\rangle/2$. Its least eigenvalue
+    vanishes precisely when some global axis has sharp zero imbalance.
+
+    Wick's rule gives the connected product of two matrix units as
+    $C_{il}\langle c_j c_k^\dagger\rangle+F^*_{ik}F_{jl}$, where
+    $C_{ij}=\langle c_i^\dagger c_j\rangle$ and
+    $F_{ij}=\langle c_i c_j\rangle$. Contract the spatial indices
+    first so that the work is quadratic in the number of sites.
+    """
+    if Gamma_f.ndim < 2 or Gamma_f.shape[-2] != Gamma_f.shape[-1] or Gamma_f.shape[-1] % 4:
+        raise ValueError("Expected a square spinful Nambu covariance of size 4V.")
+    v = Gamma_f.shape[-1] // 4
+    shape = Gamma_f.shape[:-2] + (2, v, 2, v)
+    c, cd = jnp.split(Gamma_f, 2, axis=-2)
+    holes, pairs = (x.reshape(shape) for x in jnp.split(c, 2, axis=-1))
+    normal = cd[..., 2 * v:].reshape(shape)
+    sigma = jnp.asarray(
+        [[[0, 1], [1, 0]], [[0, 1j], [-1j, 0]], [[-1, 0], [0, 1]]],
+        dtype=jnp.result_type(Gamma_f, 1j),
+    )
+    mean = jnp.einsum("aij,...ixjx->...a", sigma, normal).real
+    connected = jnp.einsum("...ixly,...jxky->...ijkl", normal, holes)
+    connected += jnp.einsum("...ixky,...jxly->...ijkl", pairs.conj(), pairs)
+    cov = jnp.einsum("aij,bkl,...ijkl->...ab", sigma, sigma, connected).real
+    return mean, (cov + cov.mT) * 0.5 + mean[..., :, None] * mean[..., None, :]
 
 
 def spin_exchange_wick(
@@ -475,6 +555,7 @@ __all__ = [
     "cayley_unitary",
     "cayley_woodbury",
     "density_correlations",
+    "spin_moments",
     "entropy",
     "entropy_unit_scale",
     "imaginary_time_rhs",
@@ -490,6 +571,8 @@ __all__ = [
     "paired_cayley_retract",
     "project_pure",
     "real_time_rhs",
+    "slater_norm_path",
+    "slater_norm_step",
     "small_unitary_rotation",
     "spin_block_orbitals",
     "spin_exchange_wick",

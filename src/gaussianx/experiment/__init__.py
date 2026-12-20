@@ -30,6 +30,7 @@ from .cli import run_cli, subcommand_cli
 from .config import Choice, Config, Resources, digest, dump, identity, load, replace
 from .store import ROOT, Run, cache_or_run, data_root, records, runs, sweep
 from .harness import (
+    compare_intervals,
     hardware_label,
     hardware_summary,
     parse_floats,
@@ -48,6 +49,7 @@ __all__ = [
     "Resources",
     "Run",
     "cache_or_run",
+    "compare_intervals",
     "data_root",
     "digest",
     "dump",

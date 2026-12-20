@@ -63,13 +63,44 @@ def project_grassmann(U: Array, Z: Array) -> Array:
     return Z - U @ (U.conj().mT @ Z)
 
 
-def polar_retract(W: Array) -> Array:
+@jax.custom_jvp
+def _complete_polar(W):
+    """The SVD selects an orthonormal completion if W loses rank."""
+    u, _, vh = jnp.linalg.svd(W, full_matrices=False)
+    return u @ vh
+
+
+@_complete_polar.defjvp
+def _complete_polar_jvp(primals, tangents):
+    (W,), (dW,) = primals, tangents
+    u, s, vh = jnp.linalg.svd(W, full_matrices=False)
+    # Differentiate W = Q H. In the eigenbasis of H the skew part of
+    # Q* dW gives a Sylvester equation with sums of singular values.
+    a = u.conj().mT @ dW @ vh.conj().mT
+    denom = s[..., :, None] + s[..., None, :]
+    valid = denom > 0
+    omega = (a - a.conj().mT) / jnp.where(valid, denom, 1)
+    return u @ vh, u @ jnp.where(valid, omega, 0) @ vh
+
+
+def polar_retract(W: Array, *, complete: bool = False) -> Array:
     r"""Polar (Löwdin) factor $W (W^\dagger W)^{-1/2}$ of a full-column-rank frame `(..., N, K)`.
 
     The nearest matrix with orthonormal columns in Frobenius norm. Uses the
     degeneracy-safe Daleckii–Krein `symmetric_function`, so derivatives stay
     finite at $W^\dagger W = I$.
+
+    For a square frame, `complete=True` also permits singular inputs. An
+    SVD then chooses one nearest unitary, avoiding the loss of accuracy
+    from squaring the condition number. The first derivative uses
+    $s_i+s_j$ and is defined at every invertible input. At a singular
+    matrix there is no unique derivative. The rule sets the undetermined
+    rotation within the null space to zero.
     """
+    if complete:
+        if W.shape[-1] != W.shape[-2]:
+            raise ValueError("A unitary completion requires a square matrix.")
+        return _complete_polar(W)
     return W @ symmetric_function(jax.lax.rsqrt, W.conj().mT @ W)[1]
 
 

@@ -51,22 +51,20 @@ Tested with JAX (CPU, scoped `with jax.enable_x64():`), NumPy, and Matplotlib us
 | 0.50 | 2.0 | `-43.993050` | `-43.9929` | `-0.000150` | `-44.4673` | `1.067` | `1.07` | 62 |
 | 0.50 | 3.0 | `-36.113956` | `-36.1139` | `-0.000056` | `-36.8746` | `2.063` | `2.06` | 89 |
 
-The six [saved total energies](table1_su2_vacuum.csv) are 0.000036 to 0.000150 below the published Gaussian values. Two agree when rounded to four decimal places. Five residuals exceed the [requested tolerance](reproduce_su2_static.py#L76) of $10^{-10}$. The largest residual is $1.81\times10^{-6}$. A residual measures stationarity and does not bound the energy difference. Testing general paired initial states gives $|F| < 10^{-9}$ in every row.
+The six [saved total energies](table1_su2_vacuum.csv) are 0.000036 to 0.000150 below the published Gaussian values. Two agree when rounded to four decimal places. Five residuals exceed the [requested tolerance](reproduce_su2_static.py#L76) of $10^{-10}$. The largest residual is $1.81\times10^{-6}$. A residual measures stationarity and does not bound the energy difference. The driver restricts these states to the number-conserving manifold. This calculation gives no bound on pairing under more general variations. Rounding the published energy allows $0.00005$ on either side of the printed value.
 
-## Quantitative Verification Across Figs. 1–6
+## Comparisons with the drawings
 
-| Figure & quantity | Published target (`1805.05190`) | gaussianx reproduction | Notes |
-|---|---|---|---|
-| Fig. 1(a) massless dip & plateau ($x=100$) | Dip near $Lg \approx 5.1$; plateau $\Delta \approx 0.044$ | $N=320$: dip at $Lg=5.10$ ($\Delta=3.14\times 10^{-5}$); plateau $\Delta=0.0442$ ($Lg\ge 10$) | Generous OBC margin ($\ge 4.8\xi$) eliminates edge bending |
-| Fig. 1(a) massless dip & plateau ($x=400$) | Dip near $Lg \approx 6.5$; plateau $\Delta \approx 0.022$ | $N=640$: dip at $Lg=6.35$ ($\Delta=5.78\times 10^{-5}$); plateau $\Delta=0.0196$ ($Lg\ge 10$) | Converged toward continuum $V_Q(\infty)/g = \sqrt{\pi}/2$ |
-| Fig. 1(b) massive plateaus ($Q/g=1, x=100$) | Plateaus $\approx 1.16, 1.40, 1.85, 2.32, 2.79, 4.70$ | $1.1649, 1.3968, 1.8450, 2.3181, 2.7902, 4.7014$ | Multi-seed screened-meson search removes transition hysteresis |
-| Fig. 1(c) partial breaking ($m/g=1, x=100$) | $V(10.3)/g \approx 5.9, 8.8, 13.4$ with $1, 2, 3$ kinks | $5.9039, 8.8365, 13.3970$ with exact $1, 2, 3$ screening kinks | Residual slopes match $\frac{1}{2}(Q_{\mathrm{rem}}/g)^2$ |
-| Figs. 2 and 3 U(1) dynamics ($N=100, L/a=19$) | Fig. 3(d): $\max_{n,t}\lvert\langle L_n\rangle\rvert = 1.35$ at $t\approx 1$ | $\max\lvert\langle L_n\rangle\rvert = 1.34929$ at $t=1.00$, with no archived energy trace | Exact Gaussian rank-1 update for $\phi_{n_1}^\dagger \phi_{n_2}\vert\text{GS}\rangle$ |
-| Fig. 4(a,d,g,j) SU(2) $m=1, g=1$ ($N=40$) | Plateau $V_Q \approx 2.76$, sharp break at $L_c/a=8$, parity flip $s_1=-1\to+1$ on even $L\ge 8$ | $V_{\mathrm{plat}}=2.76085$, sharp break at $L/a=8$, $C_2(1)=-0.7466 \to C_2(8)=-0.00022$, alternation among the sectors searched | Saved flux maxima `0.806`, `0.202` |
-| Fig. 4(b,e,h,k) SU(2) $m=0.5, g=1$ ($N=40$) | Plateau $V_Q \approx 1.86$, smooth crossover $L/a=4\text{--}7$ | $V_{\mathrm{plat}}=1.86299$, smooth $C_2$: $-0.4446$ ($L=5$), $-0.3422$ ($L=6$), $-0.0228$ ($L=7$) | Saved flux maxima `0.631`, `0.291` |
-| Fig. 4(c,f,i,l) SU(2) $m=0.75, g=1.5$ ($N=40$) | Plateau $V_Q \approx 2.46$, break at $L_c/a=4$ | $V_{\mathrm{plat}}=2.45937$, break at $L/a=4$, $C_2(3)=-0.4407 \to C_2(4)=-0.004231$ | The Gaussian marker in Fig. 4(l) at $L/a=3$ appears near $-0.24$. Saved flux maxima `0.587`, `0.165` |
-| Fig. 5(a,b) $C_{\mathrm{dyn}}^\alpha(n_1,n)$ ($m=g=1$) | Isotropy across components, peaks near $-0.0083$ and $-0.172$ for $L=5,23$, respectively | At $L=5$, $-0.008257$ at $n=8$ and $+0.005205$ at $n=13$. At $L=23$, the peak is $-0.172108$ and the sum over sites and components is $-0.74999968$. | Maximum component spread $9.136\times10^{-5}$ |
-| Fig. 6(a–f) SU(2) real-time ($N=100, t\in[0,30]$) | Breaking times $t_{\mathrm{SB}} \approx 5, 9, 3$; revival dip in (d) at $t\approx 11$ to $C_2\approx -0.14$ | $t_{\mathrm{SB}}(C_2>-0.1) = 5.30, 9.30, 2.90$, with a local minimum of $-0.127891$ in (d) at $t=10.8$ | Total energy increases by 0.5551, 1.7893 and 1.3838 by $t=30$ |
+In [Fig. 1(a)](https://arxiv.org/pdf/1805.05190v2#page=6) let $\Delta=|\sqrt{\pi}/2-V_Q(L)/g|$. The red and blue Gaussian paths in `fig1.pdf` from the [source archive](https://arxiv.org/src/1805.05190v2) give the following readings. In the SVG produced by `pdftocairo -svg`, horizontal positions $29.469,204.355$ correspond to $Lg=0,15$. Vertical positions $-72.569,-204.342$ correspond to $\log_{10}\Delta=0,-4$. One stroke width of $0.81$ gives a reading allowance of about $0.07$ in $Lg$ and $6\%$ in $\Delta$.
+
+| $x$ | Lowest vertex in the drawing | Published $(Lg,\Delta)$ | [Sampled minimum](fig1_u1_potential.csv) | Calculated $\Delta$ at the published abscissa |
+|---|---|---|---|---|
+| 100 | $(88.932,-172.197)$ | $(5.10,9.5\times10^{-4})$ | $(5.10,3.14\times10^{-5})$ | $3.14\times10^{-5}$ |
+| 400 | $(107.003,-188.314)$ | $(6.65,3.1\times10^{-4})$ | $(6.35,5.78\times10^{-5})$ | $3.675\times10^{-3}$ |
+
+The [potential table](fig1_u1_potential.csv) ends at $Lg=14.5$ in (b) and $10.3$ in (c). In (c) the secant slopes over $9.9\le Lg\le10.3$ are $0.26827,0.11763,0.02486$. The corresponding bare-field estimates are $0.28125,0.125,0.03125$.
+
+In Figs. 4–5 the reported minima are restricted to the sectors actually searched. The sector signs label those states. See the [comparison by panel](../../docs/benchmarks/lgt/sala_2018_lgt.yml) for the residuals, the provenance of the published MPS data and the missing sectors. The reported breaking times in Fig. 6 refer to the first samples with $C_2>-0.1$.
 
 ## Conventions, Algorithm Details, and Documented Paper Discrepancies
 

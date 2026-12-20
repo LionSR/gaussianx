@@ -11,6 +11,7 @@ import pandas as pd
 from gaussianx import plotting, solvers
 from gaussianx.dynamics import rk4_step, singlet_covariance, singlet_rhs
 from gaussianx.gaussian.fermions import mode_entropy
+from gaussianx.experiment import Config, cache_or_run, run_cli
 
 OUT = Path(__file__).resolve().parent
 U = -2.0
@@ -141,10 +142,18 @@ def imaginary(temps, xi, w, eps, dt=0.05, U0=U):
 
 
 @plotting.style()
-def plot(T, flow, T_it, it, bulk):
+def plot(table, paper):
     from matplotlib.figure import Figure
 
-    fig = Figure(figsize=(9.5, 4.1))
+    def curve(name):
+        return table[table.method == name][["gap", "f"]].to_numpy()
+
+    flow, limited = curve("FEFVM"), curve("finite50")
+    it = [curve(name) for name in ("ITVM1e-8", "ITVM1e-12")]
+    T = table.loc[table.method == "FEFVM", "T"].to_numpy()
+    T_it = table.loc[table.method == "ITVM1e-8", "T"].to_numpy()
+    bulk = continuum()
+    fig = Figure(figsize=(9.5, 4.45))
     a, b = fig.subplots(1, 2)
     t = np.unique(np.r_[np.linspace(0, 0.3, 601), np.linspace(0.205, 0.206, 101)])
     ref = bcs(t, bulk)
@@ -198,30 +207,28 @@ def plot(T, flow, T_it, it, bulk):
     )
     physical.spines["right"].set_visible(True)
     physical.set(ylabel="Physical $f/t$", yticks=[-2.20, -2.18, -2.16, -2.14])
-    zoom = a.inset_axes([0.75, 0.65, 0.23, 0.31])
+    zoom = a.inset_axes([0.726, 0.61, 0.254, 0.35])
     comparison(zoom, 0)
-    # Approximate vector marker centers (source Fig. 2a), for comparison only.
+    published = paper[(paper.method == "FEFVM") & (paper.quantity == "gap")]
+    (stop,) = zoom.plot(T, limited[:, 0], color=plotting.TEAL, lw=1.35)
     (original,) = zoom.plot(
-        [0.200, 0.205, 0.210, 0.215, 0.220],
-        [0.106834, 0.053950, 0.013821, 0.002434, 0.000388],
-        "x",
-        color=plotting.INK,
-        ms=5,
+        published["T"], published.reference, "x", color=plotting.INK, ms=5
     )
     zoom.set(
         xlim=(0.198, 0.222), ylim=(-0.01, 0.118), xticks=[0.20, 0.22], yticks=[0, 0.10]
     )
     zoom.tick_params(labelsize=7, length=2, pad=2)
     fig.legend(
-        [line, markers, original, l1, l2],
+        [line, markers, stop, original, l1, l2],
         [
             r"BCS $L\to\infty$",
-            "FEFVM $L=50$",
-            "Paper (zoom)",
+            "Converged $L=50$",
+            r"Flow at $\tau=200$ (inset)",
+            "Published gap (inset)",
             r"ITVM $\epsilon=10^{-8}$",
             r"ITVM $\epsilon=10^{-12}$",
         ],
-        ncols=5,
+        ncols=3,
         loc="outside lower center",
     )
     fig.suptitle(
@@ -230,41 +237,183 @@ def plot(T, flow, T_it, it, bulk):
     plotting.savefig(fig, OUT / "fig2.pdf")
 
 
-@jax.enable_x64()
-def main():
-    grid, bulk = lattice(), continuum()
+class Calculation(Config):
+    size: int = 50
+    quadrature: int = 128
+    seed: float = 0.1
+    dt: float = 0.2
+    tol: float = 1e-12
+    max_steps: int = 200000
+    finite_seed: float = 0.2125
+    finite_steps: int = 1000
+    cooling_dt: float = 0.05
+
+
+class Options(Config):
+    root: Path = Path("runs/hubbard_bcs")
+    force: bool = False
+    report_only: bool = False
+
+
+@jax.jit
+def relax_all(temps, grid, seed, dt, tol, steps):
+    """Evolve independently at each fixed temperature."""
+    return jax.lax.map(lambda t: _relax(t, *grid, seed, dt, tol, steps), temps)
+
+
+@jax.jit
+def sensitivity(temps, grid, seeds, dt):
+    """Save gap trajectories at multiples of 50 steps from each seed."""
+    xi, w = grid
+
+    def one(s, T):
+        def advance(q, _):
+            q = jax.lax.fori_loop(0, 50, lambda _, q: rk4_step(rhs, q, dt, xi, w, T), q)
+            _, (x, _) = singlet_covariance(q)
+            return q, -U * (w @ x) / 2
+
+        q0 = jnp.stack([jnp.full_like(xi, s), jnp.zeros_like(xi)])
+        return jax.lax.scan(advance, q0, None, length=30)[1]
+
+    return jax.vmap(jax.vmap(one, in_axes=(None, 0)), in_axes=(0, None))(seeds, temps)
+
+
+def compute(c: Calculation):
+    grid, bulk = lattice(c.size), continuum(c.quadrature)
+    # Even functions suffice for the gap equation. To measure the filling
+    # during the bulk flow we restore the negative-energy partners as well.
+    x, w = bulk
+    signed = (jnp.r_[x, -x], jnp.r_[w, w] / 2)
     T = np.arange(61) / 200
-    flow = np.array([relax(t, *grid) for t in T])
-    finite, limit = (np.asarray(bcs(T, g)) for g in (grid, bulk))
     T_it = np.r_[T[T > 0.05][::-1], np.arange(500, 9, -1) / 10000]
-    it = [np.asarray(imaginary(T_it, *grid, eps)[1]) for eps in (1e-8, 1e-12)]
-    if not (np.isfinite(flow).all() and flow[:, 6].max() < 1e-13):
-        raise RuntimeError("fixed-T integration failed")
-    for name, g, zero in [("L=50", grid, finite[0]), ("bulk", bulk, limit[0])]:
-        Tc, _, _ = solvers.zero(instability, 0.01, 0.5, g, xtol=2e-12)
-        print(name, "Tc", Tc, "gap(0), f(0)", *zero)
-    print("max errors vs BCS L=50 (gap,f)", np.max(abs(flow[:, :2] - finite), axis=0))
-    print("max finite-size differences", np.max(abs(limit - finite), axis=0))
-    print("max speed, f increase", *flow[:, 5:].max(axis=0))
-    # Each method fills a leading part of these columns; the rest stay blank.
-    columns = ["gap", "f", "entropy", "density", "tau", "max_rdot", "max_df"]
+    a = dict(T=T, T_it=T_it, BCS50=bcs(T, grid), BCSbulk=bcs(T, bulk))
+    a["FEFVM"] = relax_all(T, grid, c.seed, c.dt, c.tol, c.max_steps)
+    if not np.max(a["FEFVM"][:, 5]) <= c.tol:
+        raise ArithmeticError("At least one fixed-temperature flow failed to converge.")
+
+    for name, g in (("finite50", grid), ("finiteBulk", signed)):
+        for more, factor in (("", 1), ("_refined", 2)):
+            a[name + more] = relax_all(
+                T, g, c.finite_seed, c.dt / factor, -1.0, c.finite_steps * factor
+            )
+    for name, eps in (("ITVM1e-8", 1e-8), ("ITVM1e-12", 1e-12)):
+        a[name] = imaginary(T_it, *grid, eps, c.cooling_dt)[1]
+        a[name + "_refined"] = imaginary(T_it, *grid, eps, c.cooling_dt / 2)[1]
+    a["seeds"] = np.r_[
+        0.03, 0.05, 0.1, 0.15, 0.1875, np.arange(80, 91) / 400, 0.25, 0.3, 0.5, 1.0, 2.0
+    ]
+    a["times"] = 50 * c.dt * np.arange(1, 31)
+    a["near"] = T[39:47]
+    a["trial"] = sensitivity(a["near"], grid, a["seeds"], c.dt)
+    a = {name: np.asarray(x) for name, x in a.items()}
+    for name, y in a.items():
+        if not np.isfinite(y).all():
+            raise ArithmeticError(f"Nonfinite {name} series.")
+        if y.ndim == 2 and y.shape[1] >= 4 and np.max(np.abs(y[:, 3] - 1)) > 1e-12:
+            raise ArithmeticError(f"Half filling lost for {name}.")
+        if y.ndim == 2 and y.shape[1] == 7 and y[:, 6].max() > 1e-13:
+            raise ArithmeticError(f"Free energy increased for {name}.")
+    tc = {
+        name: float(solvers.zero(instability, 0.01, 0.5, g, xtol=2e-12)[0])
+        for name, g in (("tc50", grid), ("tc_bulk", bulk))
+    }
+    return tc, a
+
+
+def export(a):
+    cols = ["gap", "f", "entropy", "density", "tau", "max_rdot", "max_df"]
+    curves = [
+        "FEFVM",
+        "BCS50",
+        "BCSbulk",
+        "ITVM1e-8",
+        "ITVM1e-12",
+        "finite50",
+        "finiteBulk",
+    ]
+    curves += [name + "_refined" for name in curves[3:]]
     table = pd.concat(
-        pd.DataFrame(result, columns=columns[: result.shape[1]]).assign(
-            method=name, T=ts
+        pd.DataFrame(a[name], columns=cols[: a[name].shape[1]]).assign(
+            method=name, T=a["T_it"] if name.startswith("ITVM") else a["T"]
         )
-        for name, ts, result in [
-            ("FEFVM", T, flow),
-            ("BCS50", T, finite),
-            ("BCSbulk", T, limit),
-            ("ITVM1e-8", T_it, it[0]),
-            ("ITVM1e-12", T_it, it[1]),
-        ]
+        for name in curves
     ).assign(f_shifted=lambda t: t["f"] - U / 4)
-    table[["method", "T", "gap", "f", "f_shifted", *columns[2:]]].to_csv(
+    table[["method", "T", "gap", "f", "f_shifted", *cols[2:]]].to_csv(
         OUT / "fig2.csv", index=False, lineterminator="\n"
     )
-    plot(T, flow, T_it, it, bulk)
+    i, j, k = np.indices(a["trial"].shape).reshape(3, -1)
+    pd.DataFrame(
+        dict(
+            seed=a["seeds"][i],
+            T=a["near"][j],
+            tau=a["times"][k],
+            gap=a["trial"].ravel(),
+        )
+    ).to_csv(OUT / "finite_time.csv", index=False)
+
+
+def compare():
+    table = pd.read_csv(OUT / "fig2.csv")
+    paper = pd.read_csv(OUT / "published_fig2.csv")
+    long = table.melt(
+        id_vars=["method", "T"],
+        value_vars=["gap", "f_shifted"],
+        var_name="quantity",
+        value_name="value",
+    )
+    key = ["method", "T", "quantity"]
+    data = paper.merge(long, on=key, how="left", validate="many_to_one")
+    alternatives = long[long.method.isin(["finite50", "finiteBulk"])].copy()
+    alternatives["method"] = alternatives.method.map(
+        {"finite50": "FEFVM", "finiteBulk": "BCSbulk"}
+    )
+    data = data.merge(
+        alternatives.rename(columns={"value": "finite"}),
+        on=key,
+        how="left",
+        validate="many_to_one",
+    )
+    if (
+        data.value.isna().any()
+        or data.loc[data.method.isin(["FEFVM", "BCSbulk"]), "finite"].isna().any()
+    ):
+        raise ValueError("Missing comparison.")
+    data["error"] = data.value - data.reference
+    data["within"] = data.error.abs() <= data.dy
+    data["finite_error"] = data.finite - data.reference
+    data["finite_within"] = (data.finite_error.abs() <= data.dy).where(
+        data.finite.notna()
+    )
+    data.to_csv(OUT / "comparison.csv", index=False)
+    print(
+        data.groupby(["method", "quantity", "shape"]).agg(
+            n=("within", "size"),
+            baseline=("within", "sum"),
+            finite=("finite_within", "sum"),
+        )
+    )
+    trials = pd.read_csv(OUT / "finite_time.csv")
+    ref = paper[(paper.method == "FEFVM") & (paper.quantity == "gap")]
+    fits = trials.merge(ref[["T", "reference", "dy"]], on="T", validate="many_to_one")
+    fits["error"] = (fits.gap - fits.reference).abs()
+    fits["inside"] = fits.error <= fits.dy
+    score = fits.groupby(["seed", "tau"]).agg(
+        max_error=("error", "max"), inside=("inside", "sum")
+    )
+    print(score.nsmallest(3, "max_error"))
+    return table, paper
+
+
+@jax.enable_x64()
+def main(opts: Options):
+    if not opts.report_only:
+        c = Calculation()
+        run = cache_or_run(c, lambda _: compute(c), root=opts.root, force=opts.force)
+        print(run.metrics)
+        export(run.load_arrays())
+    table, paper = compare()
+    plot(table, paper)
 
 
 if __name__ == "__main__":
-    main()
+    run_cli(Options, main)

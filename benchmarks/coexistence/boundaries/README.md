@@ -2,8 +2,8 @@
 
 Evaluates three phase-boundary criteria across 68 temperature cuts and 33 couplings on the periodic $50\times50$ Holstein lattice ($t=1$, $\omega_b=10$, $\nu=0.60$ **per spin**, real inversion-even spin-balanced two-sublattice ansatz (ii), energies per site in units of $t$) to identify the blue and red strokes of [Shi, Demler & Cirac](https://arxiv.org/abs/1912.11907) Fig. 1(a).
 
-- **Blue stroke:** Tracks the sign change of the finite increment $\mu(0.60)-\mu(0.59)$ within $0.0047$ in $g/t$ across all 21 digitized vertices. By contrast, the CDW–superconductor common-tangent endpoint at $\nu=0.60$ lies up to $0.53$ lower in $g/t$ at low temperature and coincides with the increment zero only above $T/t\approx0.66$. The earlier "low-temperature coupling discrepancy" ($g/t=3.815$ vs. $4.323$ at $T/t=0.2$) reflects the difference between these two criteria.
-- **Red stroke & finite-size control:** Across all 29 digitized red vertices ($g=3\text{–}6$), the red stroke lies $0.008\text{–}0.023$ (mean $0.016$) above the uniform pairing temperature. Lattice sizes $L=20\text{–}80$ shift every boundary by at most $2\times10^{-5}$ ($<10^{-7}$ for $L\ge40$).
+- **Blue stroke:** Tracks the sign change of the finite increment $\mu(0.60)-\mu(0.59)$ within $0.0047$ in $g/t$ across all 21 digitized vertices. By contrast, the CDW–superconductor common-tangent endpoint at $\nu=0.60$ lies up to $0.53$ lower in $g/t$ at low temperature and differs from the increment zero by less than $0.001$ on the sampled cuts above $T/t=0.66$. The earlier "low-temperature coupling discrepancy" ($g/t=3.815$ vs. $4.323$ at $T/t=0.2$) reflects the difference between these two criteria.
+- **Red stroke & finite-size control:** Across all 29 digitized red vertices ($g=3\text{–}6$), the red stroke lies $0.008\text{–}0.023$ (mean $0.016$) above the uniform pairing temperature. At $T/t=0.2,0.5,0.8$, the shifts relative to $L=50$ are below $2\times10^{-5}$ for $20\le L\le80$ and below $8.88\times10^{-8}$ for $L\ge40$.
 - **Run command:** `PYTHONPATH=src JAX_PLATFORMS=cpu OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 python -B -m benchmarks.coexistence.boundaries.criteria --jobs 12` (see [Reproduction](#reproduction) for all four scripts).
 
 [Figure](fig1.pdf) · [68 temperature cuts](criteria.csv) · [33 couplings](transitions.csv) · [blue vertices compared](blue.csv) · [red vertices compared](red.csv) · [size control](sizes.csv)
@@ -76,7 +76,7 @@ The same three zeros evaluated on $L\times L$ lattices at three temperatures ([s
 | 0.5 | Tangent end | 4.07508036 | 4.07508033 | 4.07508033 | 4.07508033 | 4.07508033 | 4.07508033 |
 | 0.8 | Tangent end | 4.58797830 | 4.58797830 | 4.58797830 | 4.58797830 | 4.58797830 | 4.58797830 |
 
-From $L=40$ upward, every zero (including the soft point) varies by less than $10^{-7}$ in $g$, and the largest finite-size shift is $2\times10^{-5}$ for the tangent end at $T=0.2$ on $20\times20$. **Finite-size effects are negligible relative to the offsets from the published strokes** at these temperatures. Below $T=0.2$, only $50\times50$ was run.
+From $L=40$ upward, every zero (including the soft point) lies within $8.88\times10^{-8}$ of the value at $L=50$. The largest finite-size shift is $2\times10^{-5}$ for the tangent end at $T=0.2$ on $20\times20$. **Finite-size effects are negligible relative to the offsets from the published strokes** at these temperatures. Below $T=0.2$, only $50\times50$ was run.
 
 ## Reproduction
 

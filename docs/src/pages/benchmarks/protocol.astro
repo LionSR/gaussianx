@@ -1,6 +1,7 @@
 ---
 import Page from "../../components/Page.astro";
 import Tags from "../../components/Tags.astro";
+import Costs from "../../components/Costs.astro";
 import { config, repo } from "../../lib/files.ts";
 import { registry, tags } from "../../lib/catalog.ts";
 import { protocol } from "../../lib/tasks.ts";
@@ -9,6 +10,9 @@ const p = config<{
   title: string;
   intro: string;
   philosophy: { title: string; principles: { title: string; body: string }[] };
+  selection: string;
+  resources: string;
+  classification: string;
   example: string;
   proposal: string;
   when_different: string;
@@ -22,6 +26,9 @@ const src = "docs/benchmarks/protocol.md";
 const md = (s: string, inline = false) => markup(s, src, inline);
 const headings = [
   p.philosophy.title,
+  "Choosing a paper and its targets",
+  "Computational cost",
+  "Classifying a reproduction",
   "What to report",
   "Propose a task",
   "When results differ",
@@ -29,7 +36,11 @@ const headings = [
   "Independent audit",
   "Scoring criteria",
   "Benchmark tags",
-].map((text) => ({ text, slug: slug(text), depth: 2 }));
+].map((text) => ({
+  text,
+  slug: text === "Choosing a paper and its targets" ? "choosing-a-paper" : slug(text),
+  depth: 2,
+}));
 const scales = p.scales.map((key) => registry.groups[key]);
 const levels = scales.map((s) => Object.keys(s.tags));
 const audit = `Audit one benchmark reproduction in ${repo}. Ask which record under docs/benchmarks/ to audit; if you wrote its code or text, stop and report the conflict.
@@ -53,6 +64,13 @@ Finish with the audited commit hash and the output of npm --prefix docs run audi
       </li>
     ))}
   </ul>
+  <h2 id="choosing-a-paper">Choosing a paper and its targets</h2>
+  <Fragment set:html={md(p.selection)} />
+  <h2 id="computational-cost">Computational cost</h2>
+  <Fragment set:html={md(p.resources)} />
+  <Costs />
+  <h2 id="classifying-a-reproduction">Classifying a reproduction</h2>
+  <Fragment set:html={md(p.classification)} />
   <h2 id="what-to-report">What to report</h2>
   <p>
     Use <strong>Report a finding on GitHub</strong> on a <a href="../queue/">queue task</a> to open

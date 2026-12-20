@@ -213,6 +213,38 @@ def test_spin_lift_entries_are_wigner_small_d():
     np.testing.assert_allclose(su2.su2_to_spin_S(u, 1.5)[:, 0, 3], -jnp.sin(beta / 2) ** 3, atol=1e-14)
 
 
+def test_wigner_rotation_against_spin_generator():
+    from scipy.linalg import expm
+
+    with jax.enable_x64():
+        for s in (.5, 1., 1.5, 3.):
+            levels = np.arange(s, -s-1, -1.)
+            up = np.diag(np.sqrt((s-levels[1:]) * (s+1+levels[1:])), 1)
+            for angle in (-.29, .75, 4.12):
+                expected = expm(angle*(up.T - up)/2)
+                actual = su2.su2_to_spin_S(su2.euler_to_su2(jnp.asarray(angle), 0.), s)
+                np.testing.assert_allclose(actual, expected, atol=1.e-13)
+
+
+
+def test_spin_lift_at_singular_matrix():
+    # The degree-four lift and its differential must agree with the
+    # symmetric subspace of the tensor power, even where det(u) vanishes.
+    n = 4
+    states = np.eye(n+1)[[i.bit_count() for i in range(2**n)]]
+    states /= np.linalg.norm(states, axis=0)
+
+    def symmetric_power(u):
+        two = jnp.kron(u, u)
+        return states.T @ jnp.kron(two, two) @ states
+
+    u = jnp.array([[.25j, 1.], [-.5, 2j]])
+    direction = jnp.array([[1., .4j], [.3, -.5j]])
+    exact = jax.jvp(symmetric_power, (u,), (direction,))
+    lift = jax.jvp(lambda v: su2.su2_to_spin_S(v, n/2), (u,), (direction,))
+    np.testing.assert_allclose(lift, exact, atol=1e-13)
+
+
 def test_su3_cartan_phase_expectations():
     """Two thermal SU(3) sites after a Cartan phase: a two-site moment and the entropy match dense matrices."""
     rng = np.random.default_rng(7)
