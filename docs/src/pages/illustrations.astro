@@ -5,7 +5,6 @@ import { slug, url } from "../lib/markup.ts";
 import { repo } from "../lib/files.ts";
 const { groups } = collection;
 const headings = Object.keys(groups).map((name) => ({ text: name, slug: slug(name), depth: 2 }));
-const asset = (file: string) => url("assets/physics/" + file);
 ---
 
 <Page title="Figure gallery" headings={headings}>
@@ -35,10 +34,6 @@ const asset = (file: string) => url("assets/physics/" + file);
                   · <a href={repo + "/blob/main/benchmarks/" + plate.source}>Source data</a>
                 </>
               )}
-              {" · "}
-              <a href={asset(plate.key + "-wide.svg")} download={"gaussianx-" + plate.key + ".svg"}>
-                SVG
-              </a>
             </p>
             <details>
               <summary>{plate.source ? "Source and notes" : "Calculation"}</summary>

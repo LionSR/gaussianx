@@ -1,8 +1,5 @@
 title: Benchmarks
 
-notes: |-
-  Severity (S) and confidence (C) ratings follow the [reproduction protocol](protocol.md#scoring-criteria).
-
 running: |-
   Run benchmark scripts from the repository root after installing the optional benchmark dependencies:
 
@@ -22,8 +19,6 @@ coverage: |-
 groups:
   experiments:
     title: Experiments
-    intro: |-
-      Comparisons against laboratory measurements, including the 16-ion dynamics and slow quenches of Mei et al. (Figs. 3(h–i), S7) and the 60-ion total spin of Guo et al. (Fig. 1(g)).
   electron_phonon:
     title: Electron–phonon and superconductivity
     nav_title: Electrons, spins and phonons

@@ -18,7 +18,6 @@ const topics = Object.entries(overview.groups)
 const headings = [
   { text: "Paper coverage", slug: "paper-coverage", depth: 2 },
   ...topics.map((t) => ({ text: t.title, slug: slug(t.title), depth: 3 })),
-  { text: "Findings", slug: "findings", depth: 2 },
   { text: "Running benchmarks locally", slug: "running-benchmarks-locally", depth: 2 },
 ];
 ---
@@ -74,8 +73,6 @@ const headings = [
       </table>
     </section>
   ))}
-  <h2 id="findings">Findings</h2>
-  <Fragment set:html={md(overview.notes)} />
   <h2 id="running-benchmarks-locally">Running benchmarks locally</h2>
   <Fragment set:html={md(overview.running)} />
 </Page>

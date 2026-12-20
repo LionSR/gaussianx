@@ -20,11 +20,11 @@ Swap the filename to run another example.
 
 Placing two opposite-spin electrons in the bonding orbital gives repulsion $U$ only when both electrons occupy the same site.
 
-<figure class="doc-figure" markdown="1">
+<figure class="doc-figure">
 
 [![Two electrons are equally likely to share a site or sit apart. The interaction costs U or zero, giving energy variance U²/4.](../docs/assets/user_guide/dimer_variance.svg)](../docs/assets/user_guide/dimer_variance.svg)
 
-<figcaption markdown="1">
+<figcaption>
 
 The electrons occupy the same site half the time, while the hopping energy is fixed at $-2t$, giving an energy variance of $U^2/4$.
 

@@ -33,7 +33,6 @@ export const overview = config<{
   title: string;
   coverage: string;
   running: string;
-  notes: string;
   groups: Record<string, { title: string; intro?: string }>;
 }>("index");
 
