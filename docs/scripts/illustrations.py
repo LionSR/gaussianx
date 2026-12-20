@@ -1180,7 +1180,7 @@ def systems() -> Iterator[Illustration]:
         explanation="Halfway through the first turn only the real part vanishes, so the two states still overlap.",
         note="This two-mode control calculation tracks the sign of a fermionic state relative to the starting state. Its covariance alone cannot reveal the sign.",
     )
-    source = "gaussian_purification/data/results_2009_11884.npz"
+    source = "gaussian_purification/data/results_2009_11884.nc"
     # Table VI, first column. Physical sites 0 and d+1 each get one auxiliary mode.
     (table,) = columns(source, "t6_ising_vals")
     yield Illustration(
