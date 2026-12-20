@@ -170,7 +170,9 @@
     const alias = target.dataset.display;
     const entry = alias ? document.getElementById(alias) : target;
     if (
-      entry?.closest(".reproduction, .fig-pair, .comparison-table, .fig-calculation, .fig-scores")
+      entry?.closest(
+        ".reproduction, .fig-pair, .comparison-table, .fig-calculation, .fig-scores, .bench-cite",
+      )
     ) {
       for (let box = entry.closest("details"); box; box = box.parentElement.closest("details"))
         box.open = true;
@@ -211,10 +213,39 @@
     }
   }
 
+  function enhanceCite(block) {
+    const status = block.querySelector('[role="status"]');
+    const targets = {
+      bibtex: { el: block.querySelector("[data-cite-bibtex]"), msg: "BibTeX copied." },
+      plain: { el: block.querySelector("[data-cite-plain]"), msg: "Plain-text citation copied." },
+    };
+    for (const button of block.querySelectorAll("button[data-copy]")) {
+      const target = targets[button.dataset.copy];
+      if (!target?.el) continue;
+      button.hidden = false;
+      button.addEventListener("click", async () => {
+        const text = target.el.textContent.trim();
+        if (status) status.textContent = "";
+        try {
+          await navigator.clipboard.writeText(text);
+          if (status) status.textContent = target.msg;
+        } catch {
+          const range = document.createRange();
+          range.selectNodeContents(target.el);
+          const sel = window.getSelection();
+          sel?.removeAllRanges();
+          sel?.addRange(range);
+          if (status) status.textContent = "Copy the selected text.";
+        }
+      });
+    }
+  }
+
   function enhanceAll() {
     filterPapers();
     revealComparison();
     document.querySelectorAll(".fig-pair, .doc-figure").forEach(enhanceFigure);
+    document.querySelectorAll(".cite-block").forEach(enhanceCite);
   }
 
   window.addEventListener("hashchange", revealComparison);

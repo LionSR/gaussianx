@@ -24,7 +24,7 @@ Each benchmark record conforms to the [subject schema](src/lib/schema.ts) and is
 
 ### Add a paper
 
-1. Create `docs/benchmarks/<topic>/<name>.yml` alongside a similar record (the file path determines its URL) and assign a unique `illustration` key with a matching [SVG](src/icons/). Navigation, the overview, and search pick up the new record automatically.
+1. Create `docs/benchmarks/<topic>/<name>.yml` alongside a similar record (the file path determines its URL) and assign a unique `illustration` key with a matching [SVG](src/icons/). Navigation, the overview, search, and citations pick up the new record automatically.
 2. Identify each paper by its versioned arXiv ID, map `references` to the paper’s HTML anchors or PDF pages, and reference those keys in `refs` on figures, comparison rows, and findings.
 3. List figures, numerical tables, and their interpretation under `results`, and place named setups and the comparison ledger under `methods` (both lists render in the order written). A setup declares a `name` and can include `settings`, `modules`, and `compute`. Keep published reference values independent of our runs and state the units, normalization, and limitations of each comparison as described in the [reproduction protocol](https://sirui-lu.com/gaussianx/benchmarks/protocol/).
 4. Store any repeated scalar quantity in `measurements`. A `local` entry can point to a saved `file` relative to `benchmarks/` and a `field` (with `where` to select a single CSV row), which can then be interpolated as `{measurement:key.local}` in prose or referenced in `limits`.

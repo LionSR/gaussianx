@@ -1,8 +1,9 @@
 cff-version: 1.2.0
 title: "gaussianx: Deterministic Gaussian and Non-Gaussian Variational Many-Body Physics in JAX"
-message: "If you use gaussianx in your research, please cite this repository."
+message: "If you use gaussianx or a benchmark reproduction record, cite this repository and the relevant papers."
 type: software
 version: "0.1.0"
+date-released: "2026-12-17"
 authors:
   - family-names: Lu
     given-names: Sirui
@@ -10,7 +11,12 @@ authors:
 repository-code: "https://github.com/LionSR/gaussianx"
 url: "https://sirui-lu.com/gaussianx/"
 license: Apache-2.0
-date-released: "2026-12-17"
+abstract: >-
+  JAX library for ground-state, finite-temperature, and real-time quantum
+  many-body physics using Gaussian states, non-Gaussian canonical
+  transformations, Gaussian superpositions and mixtures, and hybrid
+  Gaussian-MPS ansätze, paired with benchmark reproductions of published theory
+  and experiments.
 keywords:
   - JAX
   - quantum many-body physics
@@ -20,3 +26,5 @@ keywords:
   - TDVP
   - polarons
   - lattice gauge theory
+  - reproducibility
+  - benchmarks

@@ -55,8 +55,22 @@
 .note-title:target,
 .fig-calculation a:target,
 .comparison-table:target,
-.fig-pair:target {
+.fig-pair:target,
+.bench-cite:target > summary {
   background: var(--tint);
+}
+.bench-cite {
+  margin-block-start: 1.5rem;
+}
+.cite-block {
+  font-size: var(--sl-text-sm);
+  overflow-wrap: anywhere;
+}
+.cite-actions {
+  margin-block-start: 0.5rem;
+}
+.cite-feedback {
+  color: var(--muted);
 }
 
 .table-data {

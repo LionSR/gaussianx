@@ -1,0 +1,103 @@
+---
+import Page from "../components/Page.astro";
+import Cite from "../components/Cite.astro";
+import {
+  APP_PROTOCOL,
+  bibPath,
+  citationMeta,
+  recordCitation,
+  softwareCitation,
+} from "../lib/citation.ts";
+import { repo } from "../lib/files.ts";
+import { url } from "../lib/markup.ts";
+import { pages, tasks } from "../lib/site.ts";
+
+const software = softwareCitation();
+const allPages = Object.values(pages);
+const examplePage =
+  pages["trapped-ions"] ?? allPages.find((p) => p.papers.length > 0) ?? allPages[0];
+const example = recordCitation(examplePage, tasks);
+
+const headings = [
+  { text: "Software", slug: "software", depth: 2 },
+  { text: "Reproduction records", slug: "reproduction-records", depth: 2 },
+  { text: "Machine-readable exports and APP", slug: "exports", depth: 2 },
+];
+---
+
+<Page
+  title="Citing gaussianx"
+  headings={headings}
+  head={citationMeta(software, url(bibPath()), url("citations/index.json"))}
+>
+  <h2 id="software">Software</h2>
+  <p>
+    Citation metadata live in{" "}
+    <a href={repo + "/blob/main/CITATION.cff"}>
+      <code>CITATION.cff</code>
+    </a>{" "}
+    (CFF 1.2.0, {software.license} license), which also feeds GitHub’s citation panel and Zenodo
+    release archives.
+  </p>
+  <Cite citation={software} collapsible={false} showGuideLink={false} />
+
+  <h2 id="reproduction-records">Reproduction records</h2>
+  <p>
+    When citing a benchmark comparison or saved data, cite the original paper at its reported arXiv
+    or APP revision alongside the <a href={url("benchmarks/")}>reproduction record</a>. Each record
+    page includes a citation panel at the bottom pinning the package version, Git commit or tag, and
+    the SHA-256 digest of the record YAML and its referenced files under <code>benchmarks/</code>.
+    Contributors listed in cited{" "}
+    <a href={repo + "/tree/main/benchmarks/contributions"}>
+      <code>benchmarks/contributions/*.yml</code>
+    </a>{" "}
+    submissions are included in that record’s author list.
+  </p>
+  <p>
+    Example for <a href={url("benchmarks/" + examplePage.slug + "/#cite")}>{examplePage.title}</a>:
+  </p>
+  <Cite citation={example} collapsible={false} showGuideLink={false} />
+  <p class="bench-meta">
+    All {allPages.length + 1} entries:{" "}
+    <a href={url("citations/benchmarks.bib")} download="benchmarks.bib">
+      benchmarks.bib
+    </a>
+  </p>
+
+  <h2 id="exports">Machine-readable exports and APP</h2>
+  <p>
+    Static exports are published at{" "}
+    <a href={url("citations/gaussianx.bib")}>
+      <code>citations/gaussianx.bib</code>
+    </a>
+    ,{" "}
+    <a href={url("citations/benchmarks.bib")}>
+      <code>citations/benchmarks.bib</code>
+    </a>
+    ,{" "}
+    <a href={url("citations/index.json")}>
+      <code>citations/index.json</code>
+    </a>
+    , and per-record <code>citations/&lt;slug&gt;.bib</code> / <code>.json</code> paths (linked via{" "}
+    <code>&lt;link rel="alternate"&gt;</code> and <code>citation_*</code> meta tags). From a local
+    checkout, run <code>npm --prefix docs run cite -- [--json] [&lt;record&gt;|--all]</code>.
+  </p>
+  <p>
+    Under the{" "}
+    <a href={APP_PROTOCOL.spec_url}>
+      Agentic Publication Protocol (APP v{APP_PROTOCOL.protocol_version})
+    </a>
+    , this repository is <code>agent-readable</code> via{" "}
+    <a href={repo + "/blob/main/AGENTS.md"}>
+      <code>AGENTS.md</code>
+    </a>{" "}
+    and{" "}
+    <a href={repo + "/blob/main/CLAUDE.md"}>
+      <code>CLAUDE.md</code>
+    </a>
+    ; per-record JSON exports carry <code>(repo_url, tag, commit, tree)</code> and hashed{" "}
+    <code>data_files</code>. Benchmark records can cross-reference{" "}
+    <a href={APP_PROTOCOL.registry_url}>APP-listed papers</a> via an optional{" "}
+    <code>papers[].app</code> field.
+  </p>
+</Page>

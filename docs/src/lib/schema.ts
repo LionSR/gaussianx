@@ -104,6 +104,19 @@ const finding = z.strictObject({
   next_check: text.optional(),
   followup: text.optional(),
 });
+const appRef = z.strictObject({
+  id: z
+    .string()
+    .regex(/^APP-\d{6}-\d{4}(?:v[1-9]\d*)?$/)
+    .optional(),
+  repo_url: z.url({ protocol: /^https$/ }),
+  tag: text,
+  release_url: z.url({ protocol: /^https$/ }).optional(),
+  app_publication_id: z
+    .string()
+    .regex(/^app-v1:sha256:[0-9a-f]{64}$/)
+    .optional(),
+});
 const paper = z.strictObject({
   arxiv: z.string().regex(/^\d{4}\.\d{4,5}v[1-9]\d*$/),
   authors: text,
@@ -113,6 +126,7 @@ const paper = z.strictObject({
   anchor: text.optional(),
   references: strings.optional(),
   panels: z.record(text, words).optional(),
+  app: appRef.optional(),
 });
 const implementation = z
   .strictObject({ method: text, modules: words, compute: text, code: strings })

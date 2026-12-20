@@ -109,11 +109,12 @@ type Tagged = { tags?: string[]; limits?: string[]; question?: Finding["question
 export async function pageModel(record: Subject, slug: string) {
   const path = slug + ".md";
   const { audit: review, measurements: specs, ...source } = record;
+  const { digest, paths: dataFiles } = auditDigest(record);
   const audit =
     review &&
-    (({ digest, ...a }) => ({
+    (({ digest: audited, ...a }) => ({
       ...a,
-      state: digest === auditDigest(record).digest ? a.verdict : "changed",
+      state: audited === digest ? a.verdict : "changed",
     }))(review);
   const measurements: Record<string, Measurement> = {};
   for (const [id, { metric, paper, local }] of Object.entries(specs ?? {})) {
@@ -272,6 +273,8 @@ export async function pageModel(record: Subject, slug: string) {
     content,
     slug,
     path,
+    digest,
+    dataFiles,
     audit,
     papers: source.papers,
     paperByRef: papers,

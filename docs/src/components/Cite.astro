@@ -1,0 +1,91 @@
+---
+import { bibPath, type RecordCitation, type SoftwareCitation } from "../lib/citation.ts";
+import { repo } from "../lib/files.ts";
+import { url } from "../lib/markup.ts";
+
+interface Props {
+  citation: SoftwareCitation | RecordCitation;
+  collapsible?: boolean;
+  summary?: string;
+  showGuideLink?: boolean;
+}
+
+const {
+  citation,
+  collapsible = true,
+  summary = citation.kind === "record" ? "Cite this reproduction record" : "Cite gaussianx",
+  showGuideLink = true,
+} = Astro.props;
+
+const Wrapper = collapsible ? "details" : "div";
+const isRecord = citation.kind === "record";
+const path = bibPath(isRecord ? citation.slug : undefined);
+const bibHref = url(path);
+const bibFilename = path.split("/").at(-1)!;
+---
+
+<Wrapper
+  class={collapsible ? "bench-cite" : undefined}
+  id={collapsible ? "cite" : undefined}
+  data-pagefind-ignore={collapsible ? true : undefined}
+>
+  {collapsible && <summary>{summary}</summary>}
+  <div class="cite-block">
+    {isRecord && (
+      <p class="bench-meta">
+        {citation.papers.length > 0 ? (
+          <>
+            Cite{" "}
+            {citation.papers.map((paper, i) => (
+              <>
+                {i > 0 && ", "}
+                <a href={paper.url}>arXiv:{paper.arxiv}</a>
+                {paper.app && (
+                  <>
+                    {" / "}
+                    <a href={paper.app.registry_url ?? paper.app.release_url}>
+                      {paper.app.id ?? `APP ${paper.app.tag}`}
+                    </a>
+                  </>
+                )}
+              </>
+            ))}{" "}
+            alongside this record
+          </>
+        ) : (
+          <>Cite the papers listed in Methods alongside this record</>
+        )}
+        {citation.commit && (
+          <>
+            {" · "}
+            <a href={citation.record_url}>
+              {citation.tag ?? `commit ${citation.commit.slice(0, 7)}`}
+            </a>
+          </>
+        )}
+      </p>
+    )}
+    <p class="cite-plain" data-cite-plain>
+      {citation.text}
+    </p>
+    <pre><code data-cite-bibtex>{citation.bibtex}</code></pre>
+    <div class="toolbar cite-actions" data-pagefind-ignore>
+      <button type="button" data-copy="bibtex" hidden>
+        Copy BibTeX
+      </button>
+      <button type="button" data-copy="plain" hidden>
+        Copy text
+      </button>
+      <a class="button" href={bibHref} download={bibFilename}>
+        .bib
+      </a>
+      {!isRecord && (
+        <a class="button" href={repo + "/blob/main/CITATION.cff"}>
+          CITATION.cff
+        </a>
+      )}
+      {showGuideLink && <a href={url("citing/")}>Citing guide</a>}
+      <span class="cite-feedback" role="status"></span>
+    </div>
+  </div>
+</Wrapper>

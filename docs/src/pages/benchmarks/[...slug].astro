@@ -1,13 +1,15 @@
 ---
 import Page from "../../components/Page.astro";
 import BenchmarkContent from "../../components/BenchmarkContent.astro";
+import Cite from "../../components/Cite.astro";
 import ExperimentalMethods from "../../components/ExperimentalMethods.astro";
 import Method from "../../components/Method.astro";
 import Costs from "../../components/Costs.astro";
 import Tags from "../../components/Tags.astro";
 import Finding from "../../components/Finding.astro";
-import { pages } from "../../lib/site.ts";
+import { pages, tasks } from "../../lib/site.ts";
 import { visible } from "../../lib/catalog.ts";
+import { bibPath, citationMeta, jsonPath, recordCitation } from "../../lib/citation.ts";
 import { plain } from "../../lib/search.ts";
 import { markup, slug, url } from "../../lib/markup.ts";
 import { repo } from "../../lib/files.ts";
@@ -19,6 +21,7 @@ export function getStaticPaths() {
 }
 const page = pages[Astro.props.key];
 const { audit, experiment_group: group, results, methods } = page;
+const citation = recordCitation(page, tasks);
 const md = (s: string) => markup(s, page);
 const inline = (s: string) => markup(s, page, true);
 const figures = page.content.flatMap((b) => (b.figure ? [b.figure] : []));
@@ -36,7 +39,11 @@ const headings = [
 ];
 ---
 
-<Page title={plain(page.title)} headings={headings}>
+<Page
+  title={plain(page.title)}
+  headings={headings}
+  head={citationMeta(citation, url(bibPath(page.slug)), url(jsonPath(page.slug)))}
+>
   {group && (
     <p>
       <strong>{group} group</strong> · <Fragment set:html={inline(page.citation)} />
@@ -112,6 +119,7 @@ const headings = [
       ))}
     </details>
   )}
+  <Cite citation={citation} />
   <p class="bench-meta">
     <a href={url("benchmarks/protocol/#classifying-a-reproduction")}>Classification criteria</a> ·{" "}
     <a href={repo + "/blob/main/docs/benchmarks/" + page.slug + ".yml"}>Benchmark record</a>

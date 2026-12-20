@@ -119,6 +119,7 @@ export default defineConfig({
           ],
         },
         pydocsSidebarGroup,
+        { label: "Citing", link: "/citing/" },
       ],
       plugins: [
         pydocs({

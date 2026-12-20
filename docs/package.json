@@ -9,7 +9,8 @@
     "check": "astro check",
     "test": "node --test src/*.test.ts",
     "prompt": "node src/contribute.ts prompt",
-    "audit": "node src/contribute.ts audit"
+    "audit": "node src/contribute.ts audit",
+    "cite": "node src/contribute.ts cite"
   },
   "engines": {
     "node": ">=24.14.0"

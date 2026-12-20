@@ -10,6 +10,7 @@ import {
   type Pages,
 } from "./catalog.ts";
 import { config, unique } from "./files.ts";
+import { recordCitation, softwareCitation } from "./citation.ts";
 import { citations, type Tasks } from "./tasks.ts";
 
 export function pageTasks(page: Page, tasks: Tasks) {
@@ -131,6 +132,8 @@ export function buildIndex(pages: Pages, tasks: Tasks) {
     papers,
     sources: byPage((p) => p.urls),
     audits: byPage((p) => p.audit),
+    citation: softwareCitation(),
+    citations: byPage((p) => recordCitation(p, tasks)),
     measurements: byPage((p) => (Object.keys(p.measurements).length ? p.measurements : undefined)),
     tables: byPage((p) =>
       Object.fromEntries(p.tables.map((t) => [t.id, { ...t, url: p.slug + "/#" + t.id }])),

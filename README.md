@@ -204,7 +204,18 @@ Run tests with `uv pip install -e '.[test]'` and `python -m pytest -q`. To [prev
 
 ## Citation and license
 
-[Cite gaussianx](CITATION.cff) and the relevant [benchmark papers](benchmarks/README.md). [Apache 2.0](LICENSE).
+Cite **gaussianx** with [CITATION.cff](CITATION.cff) or the BibTeX entry below; when referencing a benchmark result, cite both the original paper and its [reproduction record](https://sirui-lu.com/gaussianx/citing/#reproduction-records). Licensed under [Apache 2.0](LICENSE).
+
+```bibtex
+@misc{lu2026gaussianx,
+  author       = {Lu, Sirui},
+  title        = {{gaussianx: Deterministic Gaussian and Non-Gaussian Variational Many-Body Physics in JAX}},
+  year         = {2026},
+  howpublished = {Software, version 0.1.0},
+  url          = {https://github.com/LionSR/gaussianx},
+  note         = {Documentation: https://sirui-lu.com/gaussianx/}
+}
+```
 
 <details>
 <summary>Method references</summary>

@@ -1,6 +1,6 @@
 # Reproducing the papers
 
-[Browse the papers](https://sirui-lu.com/gaussianx/benchmarks/) · [Compare results](https://sirui-lu.com/gaussianx/benchmarks/table/) · [Find an open task](https://sirui-lu.com/gaussianx/benchmarks/queue/)
+[Browse the papers](https://sirui-lu.com/gaussianx/benchmarks/) · [Compare results](https://sirui-lu.com/gaussianx/benchmarks/table/) · [Find an open task](https://sirui-lu.com/gaussianx/benchmarks/queue/) · [Cite records](https://sirui-lu.com/gaussianx/citing/#reproduction-records)
 
 For a quick sanity check, run [imaginary- and real-time evolution](methods/compare.py) from the repository root in an active virtual environment; the energy should decrease in imaginary time and remain conserved in real time.
 

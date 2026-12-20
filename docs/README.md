@@ -67,4 +67,4 @@ npm run dev
 
 </details>
 
-[Contributor guide](https://github.com/LionSR/gaussianx/blob/main/AGENTS.md)
+[Citing](https://sirui-lu.com/gaussianx/citing/) · [Contributor guide](https://github.com/LionSR/gaussianx/blob/main/AGENTS.md)

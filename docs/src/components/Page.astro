@@ -1,12 +1,14 @@
 ---
 import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
 import type { MarkdownHeading } from "astro";
+import type { HeadTag } from "../lib/citation.ts";
 interface Props {
   title: string;
   headings?: MarkdownHeading[];
   search?: boolean;
+  head?: HeadTag[];
 }
-const { title, headings = [], search = true } = Astro.props;
+const { title, headings = [], search = true, head } = Astro.props;
 ---
 
 <StarlightPage
@@ -14,6 +16,7 @@ const { title, headings = [], search = true } = Astro.props;
     title,
     pagefind: search,
     tableOfContents: headings.length ? { minHeadingLevel: 2, maxHeadingLevel: 4 } : false,
+    ...(head?.length ? { head } : {}),
   }}
   headings={headings}
 >

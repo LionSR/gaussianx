@@ -157,3 +157,21 @@ At the end of every major wave of new models or benchmarks, run a structured cle
 - Neural tensor networks (`FeedforwardTNS`) and Rényi VMC live in separate repositories. Cross-benchmarks compare matched Hamiltonians, boundary conditions, units, and observables without adding a runtime dependency.
 - Optional tensor-network and external exact-diagonalization adapters (`gaussianx.tn` via `gaussianx[tn]`, `gaussianx.ed` via `gaussianx[quspin]`) must remain optional extras with deferred third-party imports and zero top-level imports in the core package.
 - The distribution name is `gaussianx`, imported as `gaussianx`. The table in [section 1](#1-package-layering-and-directory-boundaries) names the packages; the [API reference](https://sirui-lu.com/gaussianx/reference/gaussianx/) lists every module.
+
+## 8. Citation and Agentic Publication Protocol
+
+Citation metadata live in [CITATION.cff](CITATION.cff) (checked against `pyproject.toml`, `README.md`, and this section by `docs/src/citation.test.ts`).
+
+```bibtex
+@misc{lu2026gaussianx,
+  author       = {Lu, Sirui},
+  title        = {{gaussianx: Deterministic Gaussian and Non-Gaussian Variational Many-Body Physics in JAX}},
+  year         = {2026},
+  howpublished = {Software, version 0.1.0},
+  url          = {https://github.com/LionSR/gaussianx},
+  note         = {Documentation: https://sirui-lu.com/gaussianx/}
+}
+```
+
+- **Reproduction records:** Cite the original paper (exact arXiv or APP revision) alongside the `gaussianx` record (`npm --prefix docs run cite -- [--json] <record>`, or `/citations/<slug>.{bib,json}` and `/citations/index.json`).
+- **APP v1.1.0:** Under the [Agentic Publication Protocol](https://github.com/LionSR/AgenticPublicationProtocol/blob/main/PROTOCOL.md), this repository is `agent-readable` (`AGENTS.md` + `CLAUDE.md` pointing to `@AGENTS.md`). Per-record JSON exports include `(repo_url, tag, commit, tree)`, `digest`, and `data_files`; records may reference APP-listed papers via `papers[].app`.

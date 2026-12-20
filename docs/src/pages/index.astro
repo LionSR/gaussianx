@@ -1,10 +1,12 @@
 ---
 import Page from "../components/Page.astro";
-import { guide } from "../lib/markup.ts";
+import { bibPath, citationMeta, jsonPath, softwareCitation } from "../lib/citation.ts";
+import { guide, url } from "../lib/markup.ts";
 import { read } from "../lib/files.ts";
 const { body, ...props } = guide(read("README.md"), "docs/README.md");
+const software = softwareCitation();
 ---
 
-<Page {...props}>
+<Page {...props} head={citationMeta(software, url(bibPath()), url(jsonPath()))}>
   <Fragment set:html={body} />
 </Page>
