@@ -80,7 +80,7 @@ Every convention in [NOTATION.md](NOTATION.md) is part of the scientific API. Ch
 
 Use plain titles in the README, guides, tutorials and figures. Name the subject directly. Avoid rhetorical questions, conversational prompts and repeated explanations.
 
-### API docstrings (`Griffe` and MathJax v3)
+### API docstrings (`Griffe` and KaTeX)
 
 - Use raw strings (`r"""..."""`) in NumPy-style docstrings under `src/gaussianx/` with LaTeX math (`$...$` inline, `$$...$$` display) for mathematical expressions. Avoid `\operatorname{...}` and `\bm{...}` (use `\mathrm{...}` and `\mathbf{...}`), and keep `$...$` out of Markdown headings.
 - Insert a blank line before Markdown bullet lists (`- ...`) so Markdown parses list blocks properly.
@@ -132,7 +132,7 @@ uvx ruff check src test examples benchmarks
 #    (needs the `tn` and `quspin` extras; CI runs these nightly, not on pull requests).
 .venv/bin/python -m pytest -q test/tn test/ed
 
-# 5. Documentation and benchmark data (Node.js 24 and uv)
+# 5. Documentation and benchmark data (Node.js 26 LTS and uv)
 npm ci --prefix docs
 npm --prefix docs test
 npm --prefix docs run check

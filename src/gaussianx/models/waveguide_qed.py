@@ -803,9 +803,9 @@ def solve_waveguide_two_level_models(
        eigenvalue of $\hat{H}_U^{\mathrm{JC}}$ satisfying
        $E_{\mathrm{ex}} - \Delta_g = \sum_n \tilde{g}_n^2 / (E_{\mathrm{ex}} - \Omega_n)$.
     2. **AD-frame multimode Quantum Rabi** (`Eq. 60`): exact diagonalization of
-       $\hat{H}_U^{\mathrm{Rabi}} = \frac{\Delta_g}{2}\sigma^z
-       + \sigma^x \sum_n \tilde{g}_n (\hat{b}_n^\dagger + \hat{b}_n)
-       + \sum_n \Omega_n \hat{b}_n^\dagger \hat{b}_n$ on
+       $\hat{H}_U^{\mathrm{Rabi}} = \frac{\Delta_g}{2}\sigma^z +
+       \sigma^x \sum_n \tilde{g}_n (\hat{b}_n^\dagger + \hat{b}_n) +
+       \sum_n \Omega_n \hat{b}_n^\dagger \hat{b}_n$ on
        `BosonFock(M, n_rabi_photons, total_cutoff=True)`.
     3. **Coulomb-gauge Jaynes–Cummings (RWA)** (`Eqs. 57–59`): naive bare-emitter
        two-level projection using unrenormalized $\Delta_{g=0}$ and

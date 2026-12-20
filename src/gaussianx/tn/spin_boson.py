@@ -35,8 +35,8 @@ Exact Baker–Campbell–Hausdorff pullback yields:
   and $\Phi_j = \frac{1}{2}\sum_{k \ne j} \omega_{jk}\sigma_k^x$ with skew symplectic area
   $\omega = \lambda_x^{\mathsf{T}}\lambda_p - \lambda_p^{\mathsf{T}}\lambda_x$,
 - Moving-frame gauge connection
-  $-i U_S^\dagger \dot{U}_S = \frac{1}{2} R^{\mathsf{T}} \sigma \dot{\Lambda} \sigma^x
-  + \frac{1}{4}(\sigma^x)^{\mathsf{T}}(\lambda_x^{\mathsf{T}}\dot{\lambda}_p - \lambda_p^{\mathsf{T}}\dot{\lambda}_x)\sigma^x$.
+  $-i U_S^\dagger \dot{U}_S = \frac{1}{2} R^{\mathsf{T}} \sigma \dot{\Lambda} \sigma^x +
+  \frac{1}{4}(\sigma^x)^{\mathsf{T}}(\lambda_x^{\mathsf{T}}\dot{\lambda}_p - \lambda_p^{\mathsf{T}}\dot{\lambda}_x)\sigma^x$.
 
 The system is a `gaussianx.operator.SpinBosonSystem`. The pullback is an
 `OperatorSum` compiled by `build_mpo`; spins move with `solve_dmrg2` and
@@ -877,10 +877,10 @@ def _boson_rhs(
 
     Exact symplectic equations (conserving total energy identically in continuous time):
 
-    - $F_{\mathrm{hor}} = \bigl(\frac{1}{2}H_\Omega \Lambda + \binom{G}{0}\bigr) C^x
-      - (\sigma\Gamma_b \eta)\mathrm{diag}(\omega_0 \odot \mathrm{Re}\,q)
-      + \bigl(\eta(\omega_0\odot\mathrm{Im}\,q)\bigr) m_x^{\mathsf{T}}
-      + \frac{1}{2}\sigma\Lambda Y$,
+    - $F_{\mathrm{hor}} = \bigl(\frac{1}{2}H_\Omega \Lambda + \binom{G}{0}\bigr) C^x -
+      (\sigma\Gamma_b \eta)\mathrm{diag}(\omega_0 \odot \mathrm{Re}\,q) +
+      \bigl(\eta(\omega_0\odot\mathrm{Im}\,q)\bigr) m_x^{\mathsf{T}} +
+      \frac{1}{2}\sigma\Lambda Y$,
     - $\dot{\Lambda} = 2(\sigma F_{\mathrm{hor}})(C^x)^{-1}$,
     - $\dot{\Delta}_R = 2\sigma g_{\Delta_R} - \dot{\Lambda} m_x$,
     - $\dot{\Gamma}_b = \sigma h_b^{\mathrm{eff}}\Gamma_b - \Gamma_b h_b^{\mathrm{eff}}\sigma$,

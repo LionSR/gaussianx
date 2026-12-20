@@ -1,6 +1,6 @@
-# gaussianx documentation
+# Quantum many-body physics in JAX { #gaussianx-documentation }
 
-Compute ground states, thermal properties and real-time dynamics of quantum many-body systems in JAX.
+Use Gaussian and non-Gaussian variational states to compute ground states, thermal properties and real-time dynamics.
 
 [Quickstart](user_guide/quickstart.ipynb) · [Methods](user_guide/introduction.md) · [API reference](https://sirui-lu.com/gaussianx/reference/gaussianx/)
 
@@ -55,7 +55,7 @@ For electrons coupled to phonons, let each electron [shift its local oscillator]
 <details id="building-the-documentation-locally" markdown="1">
 <summary>Build the documentation locally</summary>
 
-From the repository root, install the site dependencies and start the preview with Node.js 24 or later and uv.
+From the repository root, install the site dependencies and start the preview with Node.js 26 LTS and uv.
 
 ```sh
 cd docs
