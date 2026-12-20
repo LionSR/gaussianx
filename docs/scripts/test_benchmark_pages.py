@@ -139,7 +139,8 @@ class BenchmarkPagesTest(unittest.TestCase):
             for note in notes(page):
                 url = f"{page['path']}#{anchor(note)}"
                 self.assertEqual(
-                    text.count(f"]({url})"),
+                    # Cross-references between notes do not create another task.
+                    text.count(f"[Current comparison]({url})"),
                     int("question" in note and not resolved(note["question"])),
                     url,
                 )
@@ -918,6 +919,22 @@ class QueueTest(unittest.TestCase):
                     self.tasks()["chain-gap"]["status"],
                     "done" if outcome == "matched" else "open",
                 )
+
+    def test_queue_links_back_to_the_source_of_a_question(self):
+        self.page["notes"] = [{
+            "id": "note-gap",
+            "note": "The gap",
+            "refs": ["fig2"],
+            "question": {"id": "check-gap", "needs": "source",
+                         "target": {"sites": 100}, "observables": ["gap"]},
+            "next_check": "Check the [chain](#chain-result) and [paper](https://example.org/#a).",
+        }]
+        data = build_queue({"chain": self.page}, self.spec, self.protocol)
+        for site, dest in [(True, "demo/chain.md"), (False, "https://sirui-lu.com/gaussianx/benchmarks/demo/chain/")]:
+            page = checklist(data, site=site)
+            self.assertIn(f"[chain]({dest}#chain-result)", page)
+            self.assertIn("[paper](https://example.org/#a)", page)
+        self.assertIn("](#chain-result)", data["tasks"]["check-gap"]["compare"])
 
     def test_question_follows_its_note_through_review(self):
         question = {

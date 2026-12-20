@@ -59,17 +59,7 @@
   }
 
   function diagnostic(a) {
-    const reason = {
-      chain_check: "Chain check failed",
-      source_conflict: "Conflicting source values",
-      outside_release: "Outside the released data",
-      periodic_image: "Periodic image",
-      temperature_calibration: "Used for calibration",
-      mc_se: "Sampling error exceeds interval",
-      initial_state: "Sensitive to the initial state",
-      no_reported_width: "No interval reported",
-    };
-    return reason[a.reason] ?? a.reason.replaceAll("_", " ");
+    return a.diagnostic?.label ?? a.reason;
   }
 
   function finding(a) {
@@ -81,10 +71,10 @@
   }
 
   function flagged(a) {
-    return a.prediction != null && a.finding === "inconclusive" && a.reason !== "no_reported_width";
+    return a.finding === "inconclusive" && a.diagnostic?.source === "prediction";
   }
 
-  function byPoint(points, axes, methods, intervals) {
+  function byPoint(points, axes, methods, intervals, selected) {
     const table = element("table", undefined, "fig-values");
     const header = table.createTHead().insertRow();
     const used = axes.map((_, i) => i).filter(i => points.some(p => p.x[i] != null));
@@ -100,6 +90,7 @@
     for (const name of [...columns, "Experiment"]) column(name);
     for (const [key, name] of methods) {
       const th = column(name);
+      if (key === selected) th.classList.add("is-selected");
       const n = points.reduce((count, p) => {
         const state = p.predictions[key].finding;
         if (state === "inconclusive") count.unresolved++;
@@ -129,6 +120,7 @@
         const a = p.predictions[key];
         const td = tr.insertCell();
         td.dataset.label = methods.get(key);
+        if (key === selected) td.classList.add("is-selected");
         td.textContent = number(a.prediction);
         if (a.se != null) td.append(" ± " + number(a.se));
         if (a.residual != null) {
@@ -213,28 +205,56 @@
 
   // Draw measured cells only. Neither a missing position nor a missing
   // calculation specifies a zero. The same colour represents the same value.
-  function plane(values, titles, residual, {ink, blue, rust}, reverseY) {
+  function plane(values, titles, residual, {ink, blue, rust}, chart) {
     const peak = Math.max(...values.map(v => Math.abs(v.estimate ?? 0))) || 1;
+    const positive = !residual && chart.color_domain === "nonnegative";
+    const scale = positive
+      ? {domain: [0, peak], scheme: {name: "viridis", extent: [0.07, 0.95]}}
+      : {domain: [-peak, 0, peak], range: [blue, "#fff", rust], interpolate: "rgb"};
+    // Tick labels stay in physical units, also on the signed residual map.
+    let ticks = positive ? undefined : scale.domain;
+    if (chart.symlog) {
+      scale.type = "symlog";
+      scale.constant = chart.symlog;
+      const step = Math.log1p(peak / chart.symlog) / 2;
+      const mid = Number((chart.symlog * Math.expm1(step)).toPrecision(1));
+      ticks = positive ? [0, mid, peak] : [-peak, -mid, 0, mid, peak];
+      if (positive && mid >= 4 * chart.symlog) ticks.splice(1, 0, chart.symlog);
+    }
+    const sizes = chart.cell_size;
+    // Include every measured location in both views, even an empty boundary cell.
+    const domain = ["x", "row"].map((field, dim) => {
+      const positions = values.map(v => v[field]);
+      const lo = Math.min(...positions), hi = Math.max(...positions);
+      const pad = sizes ? sizes[dim] / 2 : (hi === lo ? 0.5 : 0);
+      return [lo - pad, hi + pad];
+    });
     const position = (field, dim) => ({
       field, type: "quantitative",
-      scale: {zero: false, nice: false, reverse: !!reverseY && dim === 1},
-      axis: {title: titles[dim], tickMinStep: 1, tickCount: 5, grid: false},
+      scale: {domain: domain[dim], zero: false, nice: false, padding: sizes ? 0 : 5,
+        reverse: !!chart.reverse_y && dim === 1},
+      axis: {title: titles[dim], tickMinStep: sizes?.[dim], tickCount: 5, grid: false},
     });
+    const extent = sizes ? {
+      x: position("left", 0), x2: {field: "right"},
+      y: position("bottom", 1), y2: {field: "top"},
+    } : {};
     return {
       encoding: {x: position("x", 0), y: position("row", 1)},
       layer: [
-        {mark: {type: "rect", stroke: ink, strokeOpacity: 0.16, strokeWidth: 0.6},
+        {mark: {type: sizes ? "rect" : "circle", stroke: ink, strokeOpacity: 0.35,
+          strokeWidth: 0.6, opacity: 1, ...(sizes ? {} : {size: 50})},
           transform: [{filter: "isValid(datum.estimate)"}],
           encoding: {
-            x: position("left", 0), x2: {field: "right"},
-            y: position("bottom", 1), y2: {field: "top"},
+            ...extent,
             color: {field: "estimate", type: "quantitative",
-              scale: {domain: [-peak, 0, peak], range: [blue, "#fff", rust], interpolate: "rgb"},
+              scale,
               legend: {orient: "bottom", direction: "horizontal", labelColor: ink,
                 title: residual ? "Prediction − experiment" : null, titleColor: ink,
-                values: [-peak, 0, peak], format: ".3~g", gradientThickness: 8}},
+                values: ticks, format: ".3~g", gradientThickness: 9}},
           }},
-        {mark: {type: "point", shape: "cross", size: 18, color: "#222", strokeWidth: 1},
+        {mark: {type: "point", shape: "cross", size: 18, fill: "#111", stroke: "white",
+          opacity: 1, strokeWidth: 0.6},
           transform: [{filter: "datum.unresolved && isValid(datum.estimate)"}]},
       ],
     };
@@ -263,30 +283,33 @@
       x[iy] *= -1;
       return [p, {...p, x}];
     }) : points;
-    const values = displayed.flatMap((p, i) => [...panels].map(([key, theory]) => {
+    const values = displayed.flatMap((p, i) => [...panels].map(([key, theory], panel) => {
       const a = key === null ? null : p.predictions[key];
       const estimate = a ? (residual ? a.residual : a.prediction) : (map ? p.value : null);
       const x = measuredX ? p.x[ix] : i + 1;
-      const item = {theory, x, estimate, label: observationLabel(p, axes, theory, a),
+      const item = {panel, x, estimate, label: observationLabel(p, axes, theory, a),
         unresolved: a != null && flagged(a)};
       if (map) {
         const row = p.x[iy];
-        return {...item, row, left: x - 0.5, right: x + 0.5, bottom: row - 0.5, top: row + 0.5};
+        if (!chart.cell_size) return {...item, row};
+        const [dx, dy] = chart.cell_size;
+        return {...item, row, left: x - dx/2, right: x + dx/2, bottom: row - dy/2, top: row + dy/2};
       }
       if (residual && estimate == null) return {...item, y: null, low: null, high: null};
       const y = residual ? 0 : p.value;
       return {...item, y, low: p.lo == null ? null : y - p.lo, high: p.hi == null ? null : y + p.hi};
     }));
     const spec = map
-      ? plane(values, chart.axes.map(i => axes[i]), residual, palette, chart.reverse_y)
+      ? plane(values, chart.axes.map(i => axes[i]), residual, palette, chart)
       : profile(values, measuredX ? axes[ix] : "Measurement", residual, palette);
     const w = map ? Math.min(panelWidth, 230) : panelWidth;
     const label = {field: "label", type: "nominal"};
     return {
       $schema: "https://vega.github.io/schema/vega-lite/v6.json",
       background: "transparent", padding: 2, data: {values},
-      facet: {field: "theory", type: "nominal", sort: labels,
-        header: {title: null, labelLimit: w + 18, labelFontSize: 12,
+      facet: {field: "panel", type: "ordinal",
+        header: {title: null, labelExpr: JSON.stringify(labels) + "[datum.value]",
+          labelLimit: w + 18, labelFontSize: 12,
           labelColor: ink, labelFontWeight: 550}},
       columns, spacing: 20,
       spec: {...spec, width: w, height: map ? w : 134,
@@ -323,12 +346,20 @@
       }
     }
 
+    const theory = host.closest("[data-task]").querySelector("select.fig-theory");
+
     function numbers() {
       series.select.hidden = true;
       help.textContent = chart.inversion
         ? "Opposite displacements count once. Δ is prediction minus experiment."
         : "All settings. Δ is prediction minus experiment.";
-      plot.replaceChildren(byPoint(points, axes, methods, intervals));
+      // Keep the experiment and the chosen prediction adjacent even in a wide table.
+      const key = theory?.value;
+      const order = methods.has(key) ? new Map([[key, methods.get(key)], ...methods]) : methods;
+      const top = plot.querySelector(".fig-numbers")?.scrollTop ?? 0;
+      const table = byPoint(points, axes, order, intervals, key);
+      plot.replaceChildren(table);
+      table.scrollTop = top;
     }
 
     async function draw() {
@@ -341,12 +372,16 @@
         slice.some(p => p.predictions[key].prediction != null)));
       buttons.querySelector('[value="residuals"]').disabled = !visible.size;
       if (!visible.size && mode === "residuals") selectMode("values");
-      const warnings = new Set(slice.flatMap(p => Object.values(p.predictions)
-        .filter(flagged).map(diagnostic)));
+      const estimates = slice.flatMap(p => Object.values(p.predictions)).filter(a => a.prediction != null);
+      const warnings = new Set(estimates.filter(flagged).map(diagnostic));
       const legend = [];
       if (chart.inversion) legend.push("Opposite displacements count once");
+      if (chart.symlog) legend.push("Symmetric log scale · transition at " + chart.symlog);
       if (!visible.size) legend.push("No predictions at these settings");
-      else if (!map) legend.push("○ Experiment", "◆ Theory");
+      else if (!map) {
+        legend.push("○ Experiment");
+        if (estimates.some(a => !flagged(a))) legend.push("◆ Theory");
+      }
       if (warnings.size) legend.push("+ " + (warnings.size === 1 ? [...warnings][0] : "Inconclusive"));
       if (mode === "residuals" && !map) legend.push("Prediction − experiment");
       if (slice.every(p => p.lo == null || p.hi == null)) legend.push("No experimental intervals reported");
@@ -380,12 +415,15 @@
       }
     });
     const theme = new MutationObserver(() => { if (mode !== "numbers") draw(); });
+    const follow = () => { if (mode === "numbers") numbers(); };
+    theory?.addEventListener("change", follow);
     resize.observe(host);
     theme.observe(document.body, {attributes: true, attributeFilter: ["data-md-color-scheme"]});
     return () => {
       ++version;
       resize.disconnect();
       theme.disconnect();
+      theory?.removeEventListener("change", follow);
       view?.finalize();
     };
   }
@@ -394,14 +432,18 @@
     if (section.dataset.ready) return;
     section.dataset.ready = "1";
     const table = section.querySelector("table");
-    const methods = new Map([...table.querySelectorAll("th[data-score]")]
-      .map(th => [th.dataset.score, th.textContent.trim()]));
+    // A method can have predictions but no score for any observable.
+    const pair = section.closest("[data-task]");
+    const methods = new Map([...pair.querySelectorAll("[data-theory]")]
+      .map(note => [note.dataset.theory, note.dataset.label]));
     let data;
-    const task = section.closest("[data-task]").dataset.task;
+    const task = pair.dataset.task;
     const url = section.dataset.points;
-    const rows = [...table.querySelectorAll("tr[data-observable]")];
-    rows.forEach((row, i) => {
-      const heading = row.querySelector("th");
+    const columns = table.hasAttribute("data-theory-rows");
+    const rows = [...table.tBodies[0].rows];
+    table.querySelectorAll("[data-observable]").forEach((row, i) => {
+      const heading = row.querySelector(columns ? "span" : "th");
+      const cells = columns ? rows.map(tr => tr.cells[row.cellIndex]) : [...row.cells];
       const button = element("button", row.dataset.observable, "fig-observable");
       button.type = "button";
       button.setAttribute("aria-expanded", "false");
@@ -415,7 +457,8 @@
       const host = element("div", undefined, "fig-point-view");
       host.id = id;
       cell.append(host);
-      row.after(extra);
+      if (columns) table.tBodies[0].prepend(extra);
+      else row.after(extra);
       let release;
       button.addEventListener("click", async () => {
         if (!extra.hidden) {
@@ -424,6 +467,10 @@
           button.setAttribute("aria-expanded", "false");
           extra.hidden = true;
           return;
+        }
+        // A column inspection spans the whole table just below the headings.
+        if (columns) {
+          table.tHead.querySelector(".fig-observable[aria-expanded=true]")?.click();
         }
         extra.hidden = false;
         button.setAttribute("aria-expanded", "true");
@@ -440,7 +487,7 @@
           release?.();
           const axes = [...payload.coordinates];
           if (axes.length) axes[0] = points[0].x_label || axes[0];
-          const intervals = new Map([...row.querySelectorAll("[data-within]")]
+          const intervals = new Map(cells.filter(cell => cell.hasAttribute("data-within"))
             .map(cell => [cell.dataset.score, cell.dataset.within]));
           release = inspect(host, points, axes, methods, intervals, payload.plots?.[row.dataset.observable]);
         } catch {
