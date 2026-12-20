@@ -41,15 +41,6 @@ def _vacuum_amplitude_ed(H_bdg: np.ndarray, times) -> np.ndarray:
     return np.asarray(fock.evolve(H, space.vacuum(), times))[:, 0]
 
 
-def _wrap_pi(x: np.ndarray) -> np.ndarray:
-    return (x + np.pi) % (2.0 * np.pi) - np.pi
-
-
-def _break_jumps(t: np.ndarray, y: np.ndarray, thresh: float = 2.4) -> tuple[np.ndarray, np.ndarray]:
-    """Insert NaN breaks at vertical branch-wrap jumps only if needed; here keep paper style."""
-    return t, y
-
-
 def compute_fig4(n_times: int = 501) -> dict[str, np.ndarray | float]:
     """Compute 4-mode bosonic and fermionic random quadratic Hamiltonian phase evolutions."""
     ts = np.linspace(0.0, 10.0, n_times)
@@ -97,11 +88,14 @@ def compute_fig4(n_times: int = 501) -> dict[str, np.ndarray | float]:
     H_bdg = 0.5 * (H_bdg + H_bdg.T.conj())
     H_bdg_j = jnp.asarray(H_bdg, dtype=jnp.float64)
 
-    amp_f = np.zeros(n_times, dtype=np.complex128)
+    @jax.jit
+    @jax.vmap
+    def fermion_traj(t_val):
+        g = metaplectic.spin_from_generator(H_bdg_j, t=t_val)
+        return metaplectic.spin_vacuum_amplitude(g)
+
+    amp_f = np.asarray(fermion_traj(jnp.asarray(ts)))
     amp_f_ed = _vacuum_amplitude_ed(H_bdg, ts)
-    for k, t_val in enumerate(ts):
-        g = metaplectic.spin_from_generator(H_bdg_j, t=float(t_val))
-        amp_f[k] = complex(metaplectic.spin_vacuum_amplitude(g))
 
     max_f_ed_err = float(np.max(np.abs(amp_f - amp_f_ed)))
     phase_f_exact = np.angle(amp_f)
@@ -247,23 +241,25 @@ def compute_fig8(grid_n: int = 91) -> dict[str, np.ndarray | float]:
     """Compute fermionic 2-mode <J|exp(-i H)|J> on (n1, n3) in [0, 5*pi]^2 via Spin(4)."""
     xs = np.linspace(0.0, 5.0 * np.pi, grid_n)
     N1, N3 = np.meshgrid(xs, xs)
-    amp_spin = np.zeros((grid_n, grid_n), dtype=np.complex128)
+    pts = jnp.asarray(np.stack([N1.ravel(), N3.ravel()], axis=-1), dtype=jnp.float64)
 
-    for i in range(grid_n):
-        n3 = float(xs[i])
-        for j in range(grid_n):
-            n1 = float(xs[j])
-            H_bdg = jnp.array(
-                [
-                    [-0.5 * n3, 0.0, 0.0, 0.5 * n1],
-                    [0.0, -0.5 * n3, -0.5 * n1, 0.0],
-                    [0.0, -0.5 * n1, 0.5 * n3, 0.0],
-                    [0.5 * n1, 0.0, 0.0, 0.5 * n3],
-                ],
-                dtype=jnp.float64,
-            )
-            g = metaplectic.spin_from_generator(H_bdg, t=1.0)
-            amp_spin[i, j] = complex(metaplectic.spin_vacuum_amplitude(g))
+    @jax.jit
+    @jax.vmap
+    def fermion_amp(n13):
+        n1, n3 = n13[0], n13[1]
+        H_bdg = jnp.array(
+            [
+                [-0.5 * n3, 0.0, 0.0, 0.5 * n1],
+                [0.0, -0.5 * n3, -0.5 * n1, 0.0],
+                [0.0, -0.5 * n1, 0.5 * n3, 0.0],
+                [0.5 * n1, 0.0, 0.0, 0.5 * n3],
+            ],
+            dtype=jnp.float64,
+        )
+        g = metaplectic.spin_from_generator(H_bdg, t=1.0)
+        return metaplectic.spin_vacuum_amplitude(g)
+
+    amp_spin = np.asarray(fermion_amp(pts)).reshape(grid_n, grid_n)
 
     theta = np.hypot(N1, N3)
     ratio = np.where(theta > 0.0, N3 / np.where(theta > 0.0, theta, 1.0), 0.0)

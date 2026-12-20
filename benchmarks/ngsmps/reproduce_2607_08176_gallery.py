@@ -23,7 +23,6 @@ Outputs (all cached under `benchmarks/ngsmps/data_2607/`):
 from __future__ import annotations
 
 import argparse
-import csv
 from functools import lru_cache, partial
 import math
 from pathlib import Path
@@ -46,7 +45,7 @@ from gaussianx.models.ngsed import (
     solve_ngsmps_realspace_ground,
 )
 from gaussianx.ed import QuSpinEDBackend, plan
-from gaussianx.experiment import read_arrays, write_arrays
+from gaussianx.experiment import read_arrays, write_arrays, write_rows
 from gaussianx.results import SolveResult
 from gaussianx.vqs import EffectiveHubbardHamiltonian
 
@@ -653,19 +652,25 @@ def compute_fig4_and_tables(cluster: bool = False, force: bool = False) -> dict:
         t2_torus.append(float(momentum_space_reference(lat8, 4, U=u_p, omega=om, g=g_p)["t_dirs"][0]))
 
     # Write Table I and Table II CSVs
-    with (DATA_DIR / "table1_luttinger.csv").open("w", newline="") as f:
-        w = csv.writer(f, lineterminator="\n")
-        w.writerow(["u", "lambda", "K_rho_repro", "K_sigma_repro", "K_d_repro", "K_rho_pub", "K_sigma_pub", "K_d_pub"])
-        pub_t1 = [(1.68, 1.64, 1.68), (1.75, 1.49, 1.70), (2.08, 1.02, 1.90), (1.71, 1.63, 1.72), (1.97, 1.28, 1.82)]
-        for (u_p, lam_p), kr, ks, kd, (pkr, pks, pkd) in zip(t1_pts, t1_Kr, t1_Ks, t1_Kd, pub_t1):
-            w.writerow([u_p, lam_p, f"{kr:.4f}", f"{ks:.4f}", f"{kd:.4f}", pkr, pks, pkd])
+    pub_t1 = [(1.68, 1.64, 1.68), (1.75, 1.49, 1.70), (2.08, 1.02, 1.90), (1.71, 1.63, 1.72), (1.97, 1.28, 1.82)]
+    write_rows(
+        DATA_DIR / "table1_luttinger.csv",
+        (
+            [u_p, lam_p, f"{kr:.4f}", f"{ks:.4f}", f"{kd:.4f}", pkr, pks, pkd]
+            for (u_p, lam_p), kr, ks, kd, (pkr, pks, pkd) in zip(t1_pts, t1_Kr, t1_Ks, t1_Kd, pub_t1)
+        ),
+        ["u", "lambda", "K_rho_repro", "K_sigma_repro", "K_d_repro", "K_rho_pub", "K_sigma_pub", "K_d_pub"],
+    )
 
-    with (DATA_DIR / "table2_teff.csv").open("w", newline="") as f:
-        w = csv.writer(f, lineterminator="\n")
-        w.writerow(["u", "lambda", "t_eff_x_cyl", "t_eff_y_cyl", "t_eff_torus8", "t_eff_x_pub", "t_eff_y_pub"])
-        pub_t2 = [(1.000, 1.000), (0.930, 0.929), (0.862, 0.861), (0.730, 0.730)]
-        for (u_p, lam_p), tx, ty, tt, (ptx, pty) in zip(t2_pts, t2_tx, t2_ty, t2_torus, pub_t2):
-            w.writerow([u_p, lam_p, f"{tx:.4f}", f"{ty:.4f}", f"{tt:.4f}", ptx, pty])
+    pub_t2 = [(1.000, 1.000), (0.930, 0.929), (0.862, 0.861), (0.730, 0.730)]
+    write_rows(
+        DATA_DIR / "table2_teff.csv",
+        (
+            [u_p, lam_p, f"{tx:.4f}", f"{ty:.4f}", f"{tt:.4f}", ptx, pty]
+            for (u_p, lam_p), tx, ty, tt, (ptx, pty) in zip(t2_pts, t2_tx, t2_ty, t2_torus, pub_t2)
+        ),
+        ["u", "lambda", "t_eff_x_cyl", "t_eff_y_cyl", "t_eff_torus8", "t_eff_x_pub", "t_eff_y_pub"],
+    )
 
     data = {
         "Lx": np.asarray(Lx),
@@ -1188,7 +1193,7 @@ def compute_fig11(cluster: bool = False, force: bool = False) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def plot_fig1(data: dict, out_pdf: Path) -> None:
+def plot_fig1(data: dict, out_pdf: Path, *, webp: Path | None = None) -> None:
     with plotting.style():
         fig, axes = plt.subplots(2, 2, figsize=(9.2, 5.2), sharex=True, layout="none", gridspec_kw={"hspace": 0.14, "wspace": 0.14})
         lams = data["lams"]
@@ -1246,11 +1251,11 @@ def plot_fig1(data: dict, out_pdf: Path) -> None:
         ]
         fig.legend(handles=handles_m + handles_l, loc="center left", bbox_to_anchor=(0.81, 0.5), fontsize=7.0, frameon=False)
         fig.subplots_adjust(left=0.08, right=0.79, top=0.95, bottom=0.11)
-        plotting.savefig(fig, out_pdf)
+        plotting.savefig(fig, out_pdf, webp=webp, dpi=200, max_width=1650)
         plt.close(fig)
 
 
-def plot_fig2(data: dict, out_pdf: Path) -> None:
+def plot_fig2(data: dict, out_pdf: Path, *, webp: Path | None = None) -> None:
     with plotting.style():
         fig = plt.figure(figsize=(9.8, 3.9))
         gs = GridSpec(1, 2, width_ratios=[1.0, 2.0], wspace=0.22, figure=fig)
@@ -1300,11 +1305,11 @@ def plot_fig2(data: dict, out_pdf: Path) -> None:
                 ax.spines["right"].set_visible(True)
                 ax.spines["left"].set_visible(False)
 
-        plotting.savefig(fig, out_pdf)
+        plotting.savefig(fig, out_pdf, webp=webp, dpi=200, max_width=1650)
         plt.close(fig)
 
 
-def plot_fig3(data: dict, out_pdf: Path) -> None:
+def plot_fig3(data: dict, out_pdf: Path, *, webp: Path | None = None) -> None:
     with plotting.style():
         fig, ax = plt.subplots(figsize=(5.8, 4.1))
         us = data["us"]
@@ -1345,11 +1350,11 @@ def plot_fig3(data: dict, out_pdf: Path) -> None:
         ax.set_xlabel(r"$u = U / t$")
         ax.set_ylabel(r"$\lambda = g^2 / (\omega t)$")
         ax.set_title(rf"Half-filled HH ($\omega=5t$, ${Lx}\times{Ly}$ cylinder)", fontsize=8.5)
-        plotting.savefig(fig, out_pdf)
+        plotting.savefig(fig, out_pdf, webp=webp, dpi=200, max_width=1650)
         plt.close(fig)
 
 
-def plot_fig4(data: dict, out_pdf: Path) -> None:
+def plot_fig4(data: dict, out_pdf: Path, *, webp: Path | None = None) -> None:
     with plotting.style():
         fig = plt.figure(figsize=(10.2, 4.0))
         gs = GridSpec(1, 2, width_ratios=[1.85, 1.15], wspace=0.22, figure=fig)
@@ -1429,11 +1434,11 @@ def plot_fig4(data: dict, out_pdf: Path) -> None:
         ax_e.text(0.05, 0.07, rf"(e) $\lambda=1$ (${int(data['Lx'])}\times{int(data['Ly'])}$)", transform=ax_e.transAxes, fontsize=8.0, fontweight="bold")
         ax_e.legend(loc="upper center", ncol=3, fontsize=7.0, frameon=False)
 
-        plotting.savefig(fig, out_pdf)
+        plotting.savefig(fig, out_pdf, webp=webp, dpi=200, max_width=1650)
         plt.close(fig)
 
 
-def plot_fig5(data: dict, out_pdf: Path) -> None:
+def plot_fig5(data: dict, out_pdf: Path, *, webp: Path | None = None) -> None:
     with plotting.style():
         fig, axes = plt.subplots(2, 2, figsize=(9.0, 6.2), layout="none", gridspec_kw={"hspace": 0.28, "wspace": 0.22})
         Lx = int(data["Lx"])
@@ -1497,11 +1502,11 @@ def plot_fig5(data: dict, out_pdf: Path) -> None:
         handles = [plt.Line2D([0], [0], color=styles[i][1], marker=styles[i][0], mfc="white", ms=5, lw=1.4, label=leg_labels[i]) for i in range(3)]
         fig.legend(handles=handles, loc="upper center", ncol=3, bbox_to_anchor=(0.5, 0.99), fontsize=7.6, frameon=False)
         fig.subplots_adjust(left=0.10, right=0.89, top=0.90, bottom=0.10)
-        plotting.savefig(fig, out_pdf)
+        plotting.savefig(fig, out_pdf, webp=webp, dpi=200, max_width=1650)
         plt.close(fig)
 
 
-def plot_fig6(data: dict, out_pdf: Path) -> None:
+def plot_fig6(data: dict, out_pdf: Path, *, webp: Path | None = None) -> None:
     with plotting.style():
         fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(5.8, 5.2), sharex=True, gridspec_kw={"hspace": 0.14})
         Lx, Ly = int(data["Lx"]), int(data["Ly"])
@@ -1535,11 +1540,11 @@ def plot_fig6(data: dict, out_pdf: Path) -> None:
         ax2.set_ylabel(r"$i_y$")
         ax2.text(-0.14, 0.88, "(b)", transform=ax2.transAxes, fontsize=9.5, fontweight="bold")
 
-        plotting.savefig(fig, out_pdf)
+        plotting.savefig(fig, out_pdf, webp=webp, dpi=200, max_width=1650)
         plt.close(fig)
 
 
-def plot_fig7(data: dict, out_pdf: Path) -> None:
+def plot_fig7(data: dict, out_pdf: Path, *, webp: Path | None = None) -> None:
     with plotting.style():
         fig, axes = plt.subplots(2, 2, figsize=(9.0, 6.0), layout="none", gridspec_kw={"hspace": 0.20, "wspace": 0.22})
         Lx = int(data["Lx"])
@@ -1592,11 +1597,11 @@ def plot_fig7(data: dict, out_pdf: Path) -> None:
         handles = [plt.Line2D([0], [0], color=styles[i][1], marker=styles[i][0], mfc="white", ms=5, lw=1.4, label=styles[i][2]) for i in range(3)]
         fig.legend(handles=handles, loc="upper center", ncol=3, bbox_to_anchor=(0.5, 0.99), fontsize=7.6, frameon=False)
         fig.subplots_adjust(left=0.10, right=0.89, top=0.90, bottom=0.10)
-        plotting.savefig(fig, out_pdf)
+        plotting.savefig(fig, out_pdf, webp=webp, dpi=200, max_width=1650)
         plt.close(fig)
 
 
-def plot_fig8(data: dict, out_pdf: Path) -> None:
+def plot_fig8(data: dict, out_pdf: Path, *, webp: Path | None = None) -> None:
     with plotting.style():
         fig, ax = plt.subplots(figsize=(5.8, 4.0))
         d_ext = data["deltas_ext"]
@@ -1635,11 +1640,11 @@ def plot_fig8(data: dict, out_pdf: Path) -> None:
             ins.set_ylabel(r"$\mathcal{E}$", fontsize=6.2, labelpad=1)
             ins.tick_params(labelsize=6.0)
 
-        plotting.savefig(fig, out_pdf)
+        plotting.savefig(fig, out_pdf, webp=webp, dpi=200, max_width=1650)
         plt.close(fig)
 
 
-def plot_fig9(data: dict, out_pdf: Path) -> None:
+def plot_fig9(data: dict, out_pdf: Path, *, webp: Path | None = None) -> None:
     with plotting.style():
         fig, axes = plt.subplots(3, 1, figsize=(5.4, 7.8), sharex=True, layout="none", gridspec_kw={"hspace": 0.14})
         N = int(data["N"])
@@ -1696,11 +1701,11 @@ def plot_fig9(data: dict, out_pdf: Path) -> None:
         fig.legend(handles=h_m, loc="upper center", ncol=2, bbox_to_anchor=(0.5, 0.99), fontsize=7.6, frameon=False)
         fig.legend(handles=h_c, loc="upper center", ncol=4, bbox_to_anchor=(0.5, 0.945), fontsize=7.2, frameon=False, handlelength=1.2)
         fig.subplots_adjust(left=0.13, right=0.87, top=0.89, bottom=0.07)
-        plotting.savefig(fig, out_pdf)
+        plotting.savefig(fig, out_pdf, webp=webp, dpi=200, max_width=1650)
         plt.close(fig)
 
 
-def plot_fig10(data: dict, out_pdf: Path) -> None:
+def plot_fig10(data: dict, out_pdf: Path, *, webp: Path | None = None) -> None:
     with plotting.style():
         fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(5.6, 5.4), gridspec_kw={"hspace": 0.24})
         Lx, Ly = int(data["Lx"]), int(data["Ly"])
@@ -1746,11 +1751,11 @@ def plot_fig10(data: dict, out_pdf: Path) -> None:
         ax2.text(-0.10, 0.90, "(b)", transform=ax2.transAxes, fontsize=9.5, fontweight="bold")
         ax2.set_title(rf"Open ${Lx}\times{Ly}$ ladder ($u=0,\ \lambda=0.4,\ N(\pi,\pi)={float(data['Npi_lad']):.2f}$)", fontsize=8.0, pad=3)
 
-        plotting.savefig(fig, out_pdf)
+        plotting.savefig(fig, out_pdf, webp=webp, dpi=200, max_width=1650)
         plt.close(fig)
 
 
-def plot_fig11(data: dict, out_pdf: Path) -> None:
+def plot_fig11(data: dict, out_pdf: Path, *, webp: Path | None = None) -> None:
     with plotting.style():
         fig = plt.figure(figsize=(10.4, 8.0))
         gs = GridSpec(1, 2, width_ratios=[1.20, 1.0], wspace=0.34, figure=fig)
@@ -1849,7 +1854,7 @@ def plot_fig11(data: dict, out_pdf: Path) -> None:
             else:
                 ax.set_xlabel(r"$r_x$")
 
-        plotting.savefig(fig, out_pdf)
+        plotting.savefig(fig, out_pdf, webp=webp, dpi=200, max_width=1650)
         plt.close(fig)
 
 
@@ -1888,46 +1893,41 @@ def main() -> None:
     }
 
     do_force = args.force and not args.only_plot
+    webp_for = (lambda fnum: ASSETS_DIR / f"repro_2607_fig{fnum}.webp") if args.render_webp else (lambda _fnum: None)
     with jax.enable_x64():
         if 1 in figs:
             d1 = compute_fig1(cluster=args.cluster, force=do_force)
-            plot_fig1(d1, out_pdfs[1])
+            plot_fig1(d1, out_pdfs[1], webp=webp_for(1))
         if 2 in figs:
             d2 = compute_fig2(cluster=args.cluster, force=do_force)
-            plot_fig2(d2, out_pdfs[2])
+            plot_fig2(d2, out_pdfs[2], webp=webp_for(2))
         if 3 in figs:
             d3 = compute_fig3(cluster=args.cluster, force=do_force)
-            plot_fig3(d3, out_pdfs[3])
+            plot_fig3(d3, out_pdfs[3], webp=webp_for(3))
         if 4 in figs:
             d4 = compute_fig4_and_tables(cluster=args.cluster, force=do_force)
-            plot_fig4(d4, out_pdfs[4])
+            plot_fig4(d4, out_pdfs[4], webp=webp_for(4))
         if figs & {5, 7}:
             d57 = compute_fig5_and_7(cluster=args.cluster, force=do_force)
             if 5 in figs:
-                plot_fig5(d57, out_pdfs[5])
+                plot_fig5(d57, out_pdfs[5], webp=webp_for(5))
             if 7 in figs:
-                plot_fig7(d57, out_pdfs[7])
+                plot_fig7(d57, out_pdfs[7], webp=webp_for(7))
         if 6 in figs:
             d6 = compute_fig6(cluster=args.cluster, force=do_force)
-            plot_fig6(d6, out_pdfs[6])
+            plot_fig6(d6, out_pdfs[6], webp=webp_for(6))
         if 8 in figs:
             d8 = compute_fig8(cluster=args.cluster, force=do_force)
-            plot_fig8(d8, out_pdfs[8])
+            plot_fig8(d8, out_pdfs[8], webp=webp_for(8))
         if 9 in figs:
             d9 = compute_fig9(cluster=args.cluster, force=do_force)
-            plot_fig9(d9, out_pdfs[9])
+            plot_fig9(d9, out_pdfs[9], webp=webp_for(9))
         if 10 in figs:
             d10 = compute_fig10(cluster=args.cluster, force=do_force)
-            plot_fig10(d10, out_pdfs[10])
+            plot_fig10(d10, out_pdfs[10], webp=webp_for(10))
         if 11 in figs:
             d11 = compute_fig11(cluster=args.cluster, force=do_force)
-            plot_fig11(d11, out_pdfs[11])
-
-    if args.render_webp:
-        for fnum in sorted(figs):
-            dst = ASSETS_DIR / f"repro_2607_fig{fnum}.webp"
-            plotting.render_webp(out_pdfs[fnum], dst, dpi=200, max_width=1650)
-            print(f"[2607] Rendered {dst.name} ({dst.stat().st_size // 1024} KB)", flush=True)
+            plot_fig11(d11, out_pdfs[11], webp=webp_for(11))
 
 
 if __name__ == "__main__":

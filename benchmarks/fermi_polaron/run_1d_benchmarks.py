@@ -7,7 +7,6 @@ Generates:
   - benchmarks/fermi_polaron/fig2_1d_correlations_and_ramsey.pdf
 """
 
-import csv
 import math
 from pathlib import Path
 import time
@@ -18,6 +17,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from gaussianx import plotting
+from gaussianx.experiment import write_rows
 from gaussianx.models import fermi_polaron as fp
 
 OUT_DIR = Path(__file__).resolve().parent
@@ -164,19 +164,18 @@ def run_fig1() -> dict:
 
     # Save CSV (tidy long format with dataset tag)
     csv_path = OUT_DIR / "fig1_1d_dispersion.csv"
-    with open(csv_path, "w", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["section", "param", "x", "y1", "y2"])
-        for q, bpos, bneg, pl in zip(q_ba, ba_pos, ba_neg, pl_ba):
-            w.writerow(["ba_plasmon", "inf", f"{q:.6f}", f"{bpos:.8f}", f"{bneg:.8f}"])
-            w.writerow(["plasmon", "free", f"{q:.6f}", f"{pl:.8f}", ""])
-        for (gam, N), vals in disp_data.items():
-            for q, val in zip(q_grid, vals):
-                w.writerow(["dispersion", f"gamma={gam:+.0f}_N={N}", f"{q:.6f}", f"{val:.8f}", ""])
-        for om, d0, dk in zip(dos_grid, dos_q0, dos_qkf):
-            w.writerow(["rpa_dos", "M=1_N=51_lam=5", f"{om:.6f}", f"{d0:.8f}", f"{dk:.8f}"])
-        for mr, wr, wp in zip(mass_ratios, omega_rpa, omega_pm):
-            w.writerow(["mass_scan", "gamma=5_N=51", f"{mr:.4f}", f"{wr:.8f}", f"{wp:.8f}"])
+    rows1: list[list[str]] = []
+    for q, bpos, bneg, pl in zip(q_ba, ba_pos, ba_neg, pl_ba):
+        rows1.append(["ba_plasmon", "inf", f"{q:.6f}", f"{bpos:.8f}", f"{bneg:.8f}"])
+        rows1.append(["plasmon", "free", f"{q:.6f}", f"{pl:.8f}", ""])
+    for (gam, N), vals in disp_data.items():
+        for q, val in zip(q_grid, vals):
+            rows1.append(["dispersion", f"gamma={gam:+.0f}_N={N}", f"{q:.6f}", f"{val:.8f}", ""])
+    for om, d0, dk in zip(dos_grid, dos_q0, dos_qkf):
+        rows1.append(["rpa_dos", "M=1_N=51_lam=5", f"{om:.6f}", f"{d0:.8f}", f"{dk:.8f}"])
+    for mr, wr, wp in zip(mass_ratios, omega_rpa, omega_pm):
+        rows1.append(["mass_scan", "gamma=5_N=51", f"{mr:.4f}", f"{wr:.8f}", f"{wp:.8f}"])
+    write_rows(csv_path, rows1, ["section", "param", "x", "y1", "y2"])
 
     # Plot Fig. 1 (3 crisp horizontal panels)
     with plotting.style():
@@ -423,27 +422,26 @@ def run_fig2() -> dict:
 
     # Save CSV
     csv_path = OUT_DIR / "fig2_1d_ramsey.csv"
-    with open(csv_path, "w", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["section", "series", "x", "y1", "y2"])
-        for x, g0, gk, ga in zip(xkF_grid, g2_rep0, g2_repk, g2_att0):
-            w.writerow(["G2", "rep_Q0_QkF_att_Q0", f"{x:.6f}", f"{g0:.8f}", f"{gk:.8f}"])
-            w.writerow(["G2_att", "gamma=-10_Q0", f"{x:.6f}", f"{ga:.8f}", ""])
-        mask0 = np.abs(k_nk0 / kF) <= 3.1
-        for kk, nn in zip(k_nk0[mask0] / kF, nk_rep0[mask0]):
-            w.writerow(["nk", "gamma=+10_Q=0", f"{kk:.6f}", f"{nn:.8f}", ""])
-        mask08 = np.abs(k_nk08 / kF) <= 3.1
-        for kk, nn in zip(k_nk08[mask08] / kF, nk_rep08[mask08]):
-            w.writerow(["nk", "gamma=+10_Q=0.8kF", f"{kk:.6f}", f"{nn:.8f}", ""])
-        for L_v, rm, rs in zip(Ls_oc, R_mobile, R_static):
-            w.writerow(["orthogonality", "M=m_vs_inf", f"{L_v:.4f}", f"{rm:.8f}", f"{rs:.8f}"])
-        # Subsample time trajectory by 4 for compact CSV (501 points)
-        t_tF = ram0.t / tF_r
-        for t_v, s0, sk in zip(t_tF[::4], ram0.S[::4], ramk.S[::4]):
-            w.writerow(["ramsey_S_Q0", "abs_re", f"{t_v:.5f}", f"{abs(s0):.8f}", f"{s0.real:.8f}"])
-            w.writerow(["ramsey_S_QkF", "abs_re", f"{t_v:.5f}", f"{abs(sk):.8f}", f"{sk.real:.8f}"])
-        for om, a0, ak in zip(w_shift_grid, A0_np, Ak_np):
-            w.writerow(["ramsey_A", "Q0_vs_QkF", f"{om:.5f}", f"{a0:.8f}", f"{ak:.8f}"])
+    rows2: list[list[str]] = []
+    for x, g0, gk, ga in zip(xkF_grid, g2_rep0, g2_repk, g2_att0):
+        rows2.append(["G2", "rep_Q0_QkF_att_Q0", f"{x:.6f}", f"{g0:.8f}", f"{gk:.8f}"])
+        rows2.append(["G2_att", "gamma=-10_Q0", f"{x:.6f}", f"{ga:.8f}", ""])
+    mask0 = np.abs(k_nk0 / kF) <= 3.1
+    for kk, nn in zip(k_nk0[mask0] / kF, nk_rep0[mask0]):
+        rows2.append(["nk", "gamma=+10_Q=0", f"{kk:.6f}", f"{nn:.8f}", ""])
+    mask08 = np.abs(k_nk08 / kF) <= 3.1
+    for kk, nn in zip(k_nk08[mask08] / kF, nk_rep08[mask08]):
+        rows2.append(["nk", "gamma=+10_Q=0.8kF", f"{kk:.6f}", f"{nn:.8f}", ""])
+    for L_v, rm, rs in zip(Ls_oc, R_mobile, R_static):
+        rows2.append(["orthogonality", "M=m_vs_inf", f"{L_v:.4f}", f"{rm:.8f}", f"{rs:.8f}"])
+    # Subsample time trajectory by 4 for compact CSV (501 points)
+    t_tF = ram0.t / tF_r
+    for t_v, s0, sk in zip(t_tF[::4], ram0.S[::4], ramk.S[::4]):
+        rows2.append(["ramsey_S_Q0", "abs_re", f"{t_v:.5f}", f"{abs(s0):.8f}", f"{s0.real:.8f}"])
+        rows2.append(["ramsey_S_QkF", "abs_re", f"{t_v:.5f}", f"{abs(sk):.8f}", f"{sk.real:.8f}"])
+    for om, a0, ak in zip(w_shift_grid, A0_np, Ak_np):
+        rows2.append(["ramsey_A", "Q0_vs_QkF", f"{om:.5f}", f"{a0:.8f}", f"{ak:.8f}"])
+    write_rows(csv_path, rows2, ["section", "series", "x", "y1", "y2"])
 
     # Plot Fig. 2 (2 x 3 airy layout)
     with plotting.style():

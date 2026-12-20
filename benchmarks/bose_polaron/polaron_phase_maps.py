@@ -13,9 +13,42 @@ from matplotlib.gridspec import GridSpec
 import numpy as np
 
 from gaussianx import plotting
+from gaussianx.experiment import write_rows
 from gaussianx.models import bose_polaron as bp
+from gaussianx.results import SolveResult
 
 OUT = Path(__file__).resolve().parent
+
+
+def _refine_a_star(
+    M_over_m: float,
+    n0: float,
+    a_B: float,
+    grid: bp.SphericalMomentumGrid,
+    *,
+    hi: float,
+    lo: float,
+    init,
+    l_max: int,
+    max_iter: int,
+    refine_steps: int,
+    tol: float = 1e-7,
+) -> tuple[float, SolveResult | None]:
+    """Refine the polaron instability `a*` on `[lo, hi]` by warm-started bisection."""
+    st_hi = init
+    res_hi = None
+    for _ in range(refine_steps):
+        mid = 0.5 * (lo + hi)
+        res_m = bp.solve_bose_polaron(
+            M_over_m, mid, n0, a_B, grid, l_max=l_max, max_iter=max_iter, tol=tol, init=st_hi
+        )
+        if res_m.converged:
+            hi = mid
+            st_hi = res_m.value
+            res_hi = res_m
+        else:
+            lo = mid
+    return hi, res_hi
 
 
 def sweep_density_map(
@@ -90,19 +123,18 @@ def sweep_density_map(
 
         # Refine a*(r_n) by bisection between last_ok_a and last_ok_a - da:
         if np.isfinite(last_ok_a):
-            hi = last_ok_a
-            lo = max(float(a_grid[-1]) - da, last_ok_a - da)
-            st_hi = last_ok_state
-            for _ in range(refine_steps):
-                mid = 0.5 * (lo + hi)
-                res_m = bp.solve_bose_polaron(
-                    M_over_m, mid, n0, a_B, grid, l_max=l_max, max_iter=max_iter, tol=1e-7, init=st_hi
-                )
-                if res_m.converged:
-                    hi = mid
-                    st_hi = res_m.value
-                else:
-                    lo = mid
+            hi, _ = _refine_a_star(
+                M_over_m,
+                n0,
+                a_B,
+                grid,
+                hi=last_ok_a,
+                lo=max(float(a_grid[-1]) - da, last_ok_a - da),
+                init=last_ok_state,
+                l_max=l_max,
+                max_iter=max_iter,
+                refine_steps=refine_steps,
+            )
             a_star[j] = hi
         else:
             a_star[j] = float(a_grid[0])
@@ -147,44 +179,42 @@ def main() -> None:
         print(f"  a*(r_n=2) = {map_010['a_star'][0]:.3f}, a*(r_n=400) = {map_010['a_star'][-1]:.3f}")
 
         # Save Fig. 2 CSV
-        with open(OUT / "fig2_polaron_phase_map.csv", "w", newline="") as fh:
-            writer = csv.DictWriter(
-                fh,
-                fieldnames=[
-                    "a_B_Lambda",
-                    "r_n_Lambda",
-                    "a_Lambda",
-                    "stable",
-                    "a_star_Lambda",
-                    "Z",
-                    "Z_MF",
-                    "E_p",
-                    "E_MF",
-                    "rel_dE",
-                    "N_ex",
-                    "N_MF",
-                ],
-            )
-            writer.writeheader()
-            for a_B_val, mp in [(0.01, map_001), (0.1, map_010)]:
-                for j, r_n in enumerate(r_n_lics):
-                    for i, a_val in enumerate(a_lics):
-                        writer.writerow(
-                            {
-                                "a_B_Lambda": a_B_val,
-                                "r_n_Lambda": float(r_n),
-                                "a_Lambda": float(a_val),
-                                "stable": bool(mp["stable"][i, j]),
-                                "a_star_Lambda": float(mp["a_star"][j]),
-                                "Z": float(mp["Z"][i, j]),
-                                "Z_MF": float(mp["Z_MF"][i, j]),
-                                "E_p": float(mp["E_p"][i, j]),
-                                "E_MF": float(mp["E_MF"][i, j]),
-                                "rel_dE": float(mp["rel_dE"][i, j]),
-                                "N_ex": float(mp["N_ex"][i, j]),
-                                "N_MF": float(mp["N_MF"][i, j]),
-                            }
-                        )
+        write_rows(
+            OUT / "fig2_polaron_phase_map.csv",
+            (
+                {
+                    "a_B_Lambda": a_B_val,
+                    "r_n_Lambda": float(r_n),
+                    "a_Lambda": float(a_val),
+                    "stable": bool(mp["stable"][i, j]),
+                    "a_star_Lambda": float(mp["a_star"][j]),
+                    "Z": float(mp["Z"][i, j]),
+                    "Z_MF": float(mp["Z_MF"][i, j]),
+                    "E_p": float(mp["E_p"][i, j]),
+                    "E_MF": float(mp["E_MF"][i, j]),
+                    "rel_dE": float(mp["rel_dE"][i, j]),
+                    "N_ex": float(mp["N_ex"][i, j]),
+                    "N_MF": float(mp["N_MF"][i, j]),
+                }
+                for a_B_val, mp in [(0.01, map_001), (0.1, map_010)]
+                for j, r_n in enumerate(r_n_lics)
+                for i, a_val in enumerate(a_lics)
+            ),
+            [
+                "a_B_Lambda",
+                "r_n_Lambda",
+                "a_Lambda",
+                "stable",
+                "a_star_Lambda",
+                "Z",
+                "Z_MF",
+                "E_p",
+                "E_MF",
+                "rel_dE",
+                "N_ex",
+                "N_MF",
+            ],
+        )
 
         # ------------------------------------------------------------------
         # 2. Fig. 3 left (2108 Fig. 7): High-resolution <N_ex> cuts vs a*Lambda
@@ -226,25 +256,23 @@ def main() -> None:
                 # Refine right up to a* with fine step for crisp cross placement:
                 if np.isfinite(last_ok_a):
                     da_c = float(a_cut_grid[0] - a_cut_grid[1])
-                    hi, lo = last_ok_a, last_ok_a - da_c
-                    st_hi = last_ok_st
-                    res_hi = None
-                    for _ in range(5):
-                        mid = 0.5 * (lo + hi)
-                        rm = bp.solve_bose_polaron(
-                            M_lics, mid, n0, a_B_val, grid_pol, l_max=9, max_iter=500, tol=1e-7, init=st_hi
-                        )
-                        if rm.converged:
-                            hi = mid
-                            st_hi = rm.value
-                            res_hi = rm
-                        else:
-                            lo = mid
+                    hi, res_hi = _refine_a_star(
+                        M_lics,
+                        n0,
+                        a_B_val,
+                        grid_pol,
+                        hi=last_ok_a,
+                        lo=last_ok_a - da_c,
+                        init=last_ok_st,
+                        l_max=9,
+                        max_iter=500,
+                        refine_steps=5,
+                    )
                     if res_hi is not None and hi < a_ok[-1]:
                         a_ok.append(hi)
-                        n_gs.append(res_hi["N_ex"])
-                        z_gs.append(res_hi["Z"])
-                        de_gs.append(res_hi["rel_dE"])
+                        n_gs.append(res_hi.aux["N_ex"])
+                        z_gs.append(res_hi.aux["Z"])
+                        de_gs.append(res_hi.aux["rel_dE"])
 
                 cuts_data[(a_B_val, r_n)] = {
                     "a_gs": np.array(a_ok),
@@ -314,24 +342,22 @@ def main() -> None:
                     }
                 )
 
-        with open(OUT / "fig3_polaron_cuts.csv", "w", newline="") as fh:
-            writer = csv.DictWriter(
-                fh,
-                fieldnames=[
-                    "section",
-                    "species",
-                    "a_B_Lambda",
-                    "r_n_Lambda",
-                    "a_Lambda",
-                    "a_star_Lambda",
-                    "N_ex_GS",
-                    "N_ex_MF",
-                    "Z",
-                    "rel_dE",
-                ],
-            )
-            writer.writeheader()
-            writer.writerows(fig3_rows)
+        write_rows(
+            OUT / "fig3_polaron_cuts.csv",
+            fig3_rows,
+            [
+                "section",
+                "species",
+                "a_B_Lambda",
+                "r_n_Lambda",
+                "a_Lambda",
+                "a_star_Lambda",
+                "N_ex_GS",
+                "N_ex_MF",
+                "Z",
+                "rel_dE",
+            ],
+        )
 
     render_standalone_figs(r_n_lics, a_lics, map_001, map_010, cut_densities, cuts_data, nc_a_arr, nc_N_arr, r_n_lina, a_lina, map_lina)
     print(f"Saved fig_2108_{{6,7,8,9}}_*.pdf + CSVs in {time.perf_counter() - t0:.2f} s total.")

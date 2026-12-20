@@ -12,6 +12,7 @@ from matplotlib.gridspec import GridSpec, GridSpecFromSubplotSpec
 import numpy as np
 
 from gaussianx import plotting
+from gaussianx.experiment import write_rows
 from gaussianx.models import bose_polaron as bp
 
 OUT = Path(__file__).resolve().parent
@@ -59,22 +60,20 @@ def main() -> None:
                 f"(ref {ref:7.2f}, err={100*rel_err:.2f}%), a_c,lim*L = {res_inf['a_c_lim']:.5f}"
             )
 
-        with open(OUT / "fig1_efimov_table.csv", "w", newline="") as fh:
-            writer = csv.DictWriter(
-                fh,
-                fieldnames=[
-                    "species",
-                    "M_over_m",
-                    "a_minus_Lambda",
-                    "a_minus_Lambda_lmax10",
-                    "table_I_ref",
-                    "rel_err_pct",
-                    "a_c_lim_Lambda",
-                ],
-            )
-            writer.writeheader()
-            for r in table_rows:
-                writer.writerow({k: r[k] for k in writer.fieldnames})
+        write_rows(
+            OUT / "fig1_efimov_table.csv",
+            table_rows,
+            [
+                "species",
+                "M_over_m",
+                "a_minus_Lambda",
+                "a_minus_Lambda_lmax10",
+                "table_I_ref",
+                "rel_err_pct",
+                "a_c_lim_Lambda",
+            ],
+            extras="ignore",
+        )
 
         # ------------------------------------------------------------------
         # 2. Figs. 2 & 3: Vacuum fixed-<N> clusters for Li-Cs (M/m = 6/133)
@@ -220,22 +219,20 @@ def main() -> None:
                 }
             )
 
-        with open(OUT / "fig1_clusters.csv", "w", newline="") as fh:
-            writer = csv.DictWriter(
-                fh,
-                fieldnames=[
-                    "panel",
-                    "N",
-                    "a_Lambda",
-                    "E_per_N_invM",
-                    "R_Lambda",
-                    "E_kin_bos_over_abs_Eint",
-                    "E_kin_imp_over_abs_Eint",
-                    "bound",
-                ],
-            )
-            writer.writeheader()
-            writer.writerows(cluster_rows)
+        write_rows(
+            OUT / "fig1_clusters.csv",
+            cluster_rows,
+            [
+                "panel",
+                "N",
+                "a_Lambda",
+                "E_per_N_invM",
+                "R_Lambda",
+                "E_kin_bos_over_abs_Eint",
+                "E_kin_imp_over_abs_Eint",
+                "bound",
+            ],
+        )
         print(f"=== Fig. 4 energy ratios done in {time.perf_counter() - t2:.2f} s ===")
 
     render_standalone_figs(
