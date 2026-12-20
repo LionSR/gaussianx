@@ -7,7 +7,6 @@ import pydocs, { pydocsSidebarGroup } from "starlight-pydocs";
 import { globSync, cpSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { config, published, repo, yaml } from "./src/lib/files.ts";
-import { guides } from "./src/lib/navigation.ts";
 import type { Subject } from "./src/lib/schema.ts";
 
 const site = new URL(published);
@@ -41,7 +40,7 @@ export default defineConfig({
       features: { math: true, smartPunctuation: false },
       mdastPlugins: [
         {
-          name: "mathjax",
+          name: "tex",
           inlineMath(node, ctx) {
             ctx.replaceNode(node, { type: "html", value: renderMath(node.value, false) });
           },
@@ -67,7 +66,6 @@ export default defineConfig({
       favicon: "/assets/overview/mark.svg",
       social: [{ icon: "github", label: "GitHub", href: repo }],
       components: {
-        Header: "./src/components/Header.astro",
         MarkdownContent: "./src/components/Content.astro",
       },
       customCss: [
@@ -78,17 +76,27 @@ export default defineConfig({
         "./stylesheets/reproduction.css",
       ],
       sidebar: [
-        { label: "Home", link: "/" },
+        { label: "Overview", link: "/" },
         {
           label: "User guide",
+          collapsed: true,
           items: [
-            ...guides.map(([id, label]) => ({ label, link: `/user_guide/${id}/` })),
+            { label: "Quickstart", link: "/user_guide/quickstart/" },
+            { label: "Introduction to methods", link: "/user_guide/introduction/" },
+            { label: "Short examples", link: "/user_guide/examples/" },
+            { label: "Architecture", link: "/user_guide/architecture/" },
+            { label: "Writing a new model", link: "/user_guide/new_model/" },
+            { label: "Non-Gaussian states", link: "/user_guide/non_gaussian/" },
+            { label: "Gaussian superpositions (LCGS)", link: "/user_guide/lcgs/" },
+            { label: "Non-Gaussian MPS", link: "/user_guide/ngsmps/" },
+            { label: "Reproducible experiments", link: "/user_guide/experiments/" },
             { label: "Notation and units", link: "/notation/" },
             { label: "Figure gallery", link: "/illustrations/" },
           ],
         },
         {
           label: "Benchmarks",
+          collapsed: true,
           items: [
             { label: "Overview", link: "/benchmarks/" },
             { label: "Explore benchmarks", link: "/benchmarks/explore/" },
@@ -100,8 +108,9 @@ export default defineConfig({
         },
         {
           label: "Experiments",
+          collapsed: true,
           items: [
-            { label: "Choose an experiment", link: "/benchmarks/experiments/" },
+            { label: "Overview", link: "/benchmarks/experiments/" },
             ...(experiments?.items ?? []),
           ],
         },
@@ -113,6 +122,7 @@ export default defineConfig({
             {
               name: "gaussianx",
               label: "API reference",
+              sidebar: { collapsed: true },
               base: "reference/gaussianx",
               search: ["../src"],
               docstringStyle: "numpy",
@@ -135,5 +145,5 @@ export default defineConfig({
       },
     },
   ],
-  vite: { ssr: { external: ["h5wasm/node", "sharp", "nunjucks"] } },
+  vite: { ssr: { external: ["h5wasm/node"] } },
 });

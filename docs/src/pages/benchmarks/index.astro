@@ -3,7 +3,7 @@ import Page from "../../components/Page.astro";
 import Tags from "../../components/Tags.astro";
 import { overview, tags, views, visible } from "../../lib/catalog.ts";
 import { pages, index } from "../../lib/site.ts";
-import { markup, icon, slug, url } from "../../lib/markup.ts";
+import { markup, slug, url } from "../../lib/markup.ts";
 const all = Object.values(pages);
 const papers = Object.values(index.papers);
 const scopes = views.papers.map((id) => ({
@@ -15,67 +15,16 @@ const md = (s: string, inline = false) => markup(s, "docs/benchmarks/index.md", 
 const topics = Object.entries(overview.groups)
   .map(([k, group]) => ({ ...group, items: all.filter((p) => p.slug.startsWith(k + "/")) }))
   .filter((t) => t.items.length);
-const headings = ["Findings", "Running benchmarks locally", "Paper coverage"].map((text) => ({
-  text,
-  slug: slug(text),
-  depth: 2,
-}));
+const headings = [
+  { text: "Paper coverage", slug: "paper-coverage", depth: 2 },
+  ...topics.map((t) => ({ text: t.title, slug: t.id ?? slug(t.title), depth: 3 })),
+  { text: "Findings", slug: "findings", depth: 2 },
+  { text: "Running benchmarks locally", slug: "running-benchmarks-locally", depth: 2 },
+];
 ---
 
 <Page title={overview.title} headings={headings}>
-  <p>
-    <strong>{papers.length} papers</strong>
-    {scopes.map(
-      ({ count, label, id }) =>
-        " · " + count + " " + (count === 1 ? label : (tags[id].plural ?? label)).toLowerCase(),
-    )}
-  </p>
   <Fragment set:html={md(overview.intro)} />
-  <div class="problem-grid not-content">
-    <ul>
-      {all.map((page) => (
-        <li>
-          <a href={url("benchmarks/" + page.slug + "/")}>
-            <Fragment set:html={icon(page.illustration)} />
-            <strong>{page.label}</strong>
-            {page.summary().length ? <Tags codes={page.summary()} link={false} /> : page.subtitle}
-          </a>
-        </li>
-      ))}
-    </ul>
-  </div>
-  <span id="reproduction-notes"></span>
-  <h2 id="findings">Findings</h2>
-  <Fragment set:html={md(overview.notes)} />
-  <div class="note-index">
-    {views.overview.map((id) => {
-      const notes = all.flatMap((p) =>
-        p.notes.filter((n) => p.codes(n).includes(id)).map((n) => ({ p, n })),
-      );
-      return (
-        notes.length > 0 && (
-          <details>
-            <summary class="note-group">
-              <Tags codes={[id]} link={false} />
-              <span class="note-meaning">{tags[id].group_label ?? tags[id].meaning}</span>
-              <span class="note-count">{notes.length}</span>
-            </summary>
-            <ul>
-              {notes.map(({ p, n }) => (
-                <li>
-                  <Tags codes={visible(p.codes(n), "directory").filter((k) => k !== id)} />{" "}
-                  <strong>{p.label}</strong>{" "}
-                  <a href={url("benchmarks/" + p.slug + "/#" + n.id)}>{n.note}</a>
-                </li>
-              ))}
-            </ul>
-          </details>
-        )
-      );
-    })}
-  </div>
-  <h2 id="running-benchmarks-locally">Running benchmarks locally</h2>
-  <Fragment set:html={md(overview.running)} />
   {overview.coverage_aliases.map((id) => (
     <span id={id}></span>
   ))}
@@ -93,13 +42,10 @@ const headings = ["Findings", "Running benchmarks locally", "Paper coverage"].ma
         ))}
       </select>
     </label>
-    <button type="button">Expand all</button>
   </div>
   {topics.map((topic) => (
-    <details class="guide paper-topic">
-      <summary>
-        <h3 id={topic.id ?? slug(topic.title)}>{topic.title}</h3>
-      </summary>
+    <section class="paper-topic">
+      <h3 id={topic.id ?? slug(topic.title)}>{topic.title}</h3>
       {topic.intro && <Fragment set:html={md(topic.intro)} />}
       <table>
         <thead>
@@ -115,11 +61,7 @@ const headings = ["Findings", "Running benchmarks locally", "Paper coverage"].ma
                 <td>
                   <a href={"https://arxiv.org/abs/" + paper.arxiv}>{paper.authors}</a>
                   <br />
-                  <Tags
-                    codes={[...visible(paper.tags, "papers"), page.audit?.state ?? "unaudited"]}
-                    link={false}
-                  />{" "}
-                  ·
+                  <Tags codes={visible(paper.tags, "papers")} link={false} />{" "}
                   <a
                     href={url(
                       "benchmarks/" + page.slug + "/" + (paper.anchor ? "#" + paper.anchor : ""),
@@ -134,6 +76,11 @@ const headings = ["Findings", "Running benchmarks locally", "Paper coverage"].ma
           )}
         </tbody>
       </table>
-    </details>
+    </section>
   ))}
+  <span id="reproduction-notes"></span>
+  <h2 id="findings">Findings</h2>
+  <Fragment set:html={md(overview.notes)} />
+  <h2 id="running-benchmarks-locally">Running benchmarks locally</h2>
+  <Fragment set:html={md(overview.running)} />
 </Page>

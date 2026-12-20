@@ -7,7 +7,7 @@ nav_title: U(1) and SU(2) chains
 subtitle: String breaking
 
 intro: |-
-  On an open chain, Gauss’s law determines the electric field from the charges and the field at one end. The solver replaces the gauge links with long-range interactions between charges.
+  On an open chain, Gauss’s law determines the electric field from the charges and the boundary field at one end, allowing the solver to replace the gauge links with long-range interactions between charges.
 
 papers:
   - arxiv: 1805.05190v2
@@ -36,21 +36,9 @@ papers:
     references:
       1811-fig1: S3.F1
       1811-fig2: S4.F2
-method_label: Sala et al. (2018) · Methods and code
 
 citation: |-
   P. Sala, T. Shi, S. Kühn, M. C. Bañuls, E. Demler & J. I. Cirac, *Variational study of U(1) and SU(2) lattice gauge theories with Gaussian states in 1+1 dimensions*, Phys. Rev. D **98**, 034505 (2018), [arXiv:1805.05190](https://arxiv.org/abs/1805.05190); companion proceedings *Gaussian states for the variational study of (1+1)-dimensional lattice gauge models*, PoS LATTICE2018 (2018), [arXiv:1811.04899](https://arxiv.org/abs/1811.04899).
-
-method: |-
-  In 1+1 dimensions, the interactions act on the densities or color charges of staggered Kogut–Susskind fermions. We use fermionic Gaussian states for the $\mathrm{U}(1)$ Schwinger model. For $\mathrm{SU}(2)$ with static external charges, the variational ansatz allows four parity sectors. The static driver searches $(s_1,s_2)=(-1,-1)$ at all lengths and $(+1,-1)$ at even lengths. Real-time evolution uses $(-1,-1)$.
-
-  The current solver uses Optax L-BFGS with unitary Cayley retractions. The reported data used Barzilai–Borwein descent on the same manifold. The Gauss-law kernels (`obc` and reflection-symmetric `neutral_sym`) are positive semidefinite. For real-time string breaking, we use fourth-order Runge–Kutta integration and a division-free hybrid LU and SVD calculation of the parities.
-
-modules: |-
-  `gaussianx.operator.schwinger` (`Schwinger1D`, `SU2Gauge1D`), `gaussianx.transformations.gauge_1d`, `gaussianx.models.lgt` · **Benchmark scripts:** [benchmarks/lgt](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lgt)
-
-compute: |-
-  Single CPU workstation (float64) · ~34 min end-to-end: ~14 min $\mathrm{U}(1)$ Schwinger (static up to $N = 640$; 9 $N = 100$ quenches in 356.1 s), 497.7 s (~8.3 min) $\mathrm{SU}(2)$ static (3.5 s Table I at $N = 40$), and 691.0 s (~11.5 min) $\mathrm{SU}(2)$ Fig. 6 dynamics ($N = 100, t \in [0, 30]$; ~2.9 ms/gradient).
 
 notes:
   - id: note-flux-coupling
@@ -62,7 +50,7 @@ notes:
       - commit: 4b4b553b15f08f8e7e1396931e16da7721d96bab
         file: benchmarks/lgt/README.md#L89
     body: |-
-      The caption of [Fig. 1(c)][1811-fig1] gives $g=0.1$. The text writes $g=g_0^2 a$ where the longer paper uses $g^2=g_0^2 a$. We inferred $g=1$ by comparing panels (c) and (d) with [Fig. 3(b,e)][1805-fig3] at $m=0.1$. The saved runs omit the caption setting. The visual agreement at the inferred setting cannot establish the value of $g$.
+      Although the caption of [Fig. 1(c)][1811-fig1] states $g=0.1$, the proceedings text defines $g=g_0^2 a$ where the longer paper uses $g^2=g_0^2 a$. Comparing panels (c) and (d) with [Fig. 3(b,e)][1805-fig3] at $m=0.1$ suggests $g=1$; however, the saved runs omit the caption setting, and visual agreement at the inferred value does not establish $g$.
 
   - id: note-breaking-mass
     aliases:
@@ -76,7 +64,7 @@ notes:
       - commit: 72f049649b2f48ee59b3ce2e84ec6cf9923dcc58
         file: docs/benchmarks/lgt/sala_2018_lgt.md#L286
     body: |-
-      At the caption setting $m=0.5$, $g=1$, the plateau is $V_q/\varepsilon\approx1.86$ and the crossover is smooth over $L/a=4$–$7$. Keeping $g=1$ and using $m=1$ from [Fig. 4(a,j)][1805-fig4] gives a plateau near $2.76$ and sharp breaking at $L/a=8$. We inferred the second mass from the plotted shape. Both alternatives are in the [saved potentials](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/fig4_su2_static.csv).
+      At the caption setting $m=0.5$, $g=1$, the plateau lies at $V_q/\varepsilon\approx1.86$ with a smooth crossover over $L/a=4$–$7$, whereas keeping $g=1$ and setting $m=1$ as in [Fig. 4(a,j)][1805-fig4] yields a plateau near $2.76$ and sharp breaking at $L/a=8$. The second mass was inferred from the plotted shape, and both parameter sets are included in the [saved potentials](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/fig4_su2_static.csv).
 
   - id: note-static-convergence
     note: Convergence of the selected static states
@@ -88,9 +76,19 @@ notes:
       - file: benchmarks/lgt/reproduce_u1.py#L72-L84
       - file: benchmarks/lgt/reproduce_su2_static.py#L144-L216
     body: |-
-      In Fig. 1, three of 77 residuals in (a) exceed $10^{-9}$. One of 222 in (b) and one of 78 in (c) exceed $10^{-8}$. In Fig. 4, 37 of 72 residuals exceed $10^{-8}$. These thresholds come from the drivers. When several starts compete, the drivers select the lowest energy found. The files omit the other starts’ energies and residuals. The vacuum solves also lack per-run diagnostics, so convergence across all runs remains unknown.
+      Against the driver tolerances, three of 77 residuals in Fig. 1(a) exceed $10^{-9}$, while one of 222 in Fig. 1(b), one of 78 in Fig. 1(c), and 37 of 72 in Fig. 4 exceed $10^{-8}$. When multiple initial starts compete, the drivers retain only the lowest-energy solution and omit the energies and residuals of the remaining starts; because the vacuum solves also lack per-run diagnostics, convergence across all runs remains unknown.
 
-content:
+methods:
+  - name: Sala et al. (2018) · Methods and code
+    settings: |-
+      In 1+1 dimensions, the long-range interactions act on the densities or color charges of staggered Kogut–Susskind fermions. The $\mathrm{U}(1)$ Schwinger model uses fermionic Gaussian states, whereas the $\mathrm{SU}(2)$ ansatz with static external charges spans four parity sectors: the static driver searches $(s_1,s_2)=(-1,-1)$ at all lengths and $(+1,-1)$ at even lengths, while real-time evolution uses $(-1,-1)$.
+
+      Although the current solver uses Optax L-BFGS with unitary Cayley retractions, the reported data were generated with Barzilai–Borwein descent on the same manifold using positive-semidefinite Gauss-law kernels (`obc` and reflection-symmetric `neutral_sym`). Real-time string breaking is integrated with fourth-order Runge–Kutta steps together with a division-free hybrid LU and SVD parity evaluation.
+    modules: |-
+      `gaussianx.operator.schwinger` (`Schwinger1D`, `SU2Gauge1D`), `gaussianx.transformations.gauge_1d`, `gaussianx.models.lgt` · **Benchmark scripts:** [benchmarks/lgt](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lgt)
+    compute: |-
+      Single CPU workstation (float64) · ~34 min end-to-end: ~14 min $\mathrm{U}(1)$ Schwinger (static up to $N = 640$; 9 $N = 100$ quenches in 356.1 s), 497.7 s (~8.3 min) $\mathrm{SU}(2)$ static (3.5 s Table I at $N = 40$), and 691.0 s (~11.5 min) $\mathrm{SU}(2)$ Fig. 6 dynamics ($N = 100, t \in [0, 30]$; ~2.9 ms/gradient).
+
   - section: What was checked
     id: coverage-ledger
 
@@ -165,10 +163,11 @@ content:
           tags: [compared]
           detail: Mass in (a)
 
+results:
   - section: Table I — $\mathrm{SU}(2)$ Interacting Vacuum Energies ($N = 40$, $\varepsilon = 1$)
 
   - text: |-
-      The six [saved total energies](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/table1_su2_vacuum.csv) at $N=40$ are $0.000036$ to $0.000150$ below the Gaussian values in [Table I][1805-tablei]. Two round to the same four decimal places. Five residuals exceed the [requested tolerance](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/reproduce_su2_static.py#L76) of $10^{-10}$. The largest is $1.81\times 10^{-6}$. The residual measures stationarity and does not give the uncertainty in the energy.
+      The six [saved total energies](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/table1_su2_vacuum.csv) at $N=40$ lie $0.000036$ to $0.000150$ below the Gaussian values in [Table I][1805-tablei], with two rounding to the same four decimal places. Five residuals exceed the [requested tolerance](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/reproduce_su2_static.py#L76) of $10^{-10}$, reaching a maximum of $1.81\times 10^{-6}$; this residual measures stationarity rather than energy uncertainty.
 
   - table:
       id: values-vacuum-energy
@@ -250,7 +249,7 @@ content:
         image: sala_2018_lgt/repro_fig1_u1_potential.webp
         alt: gaussianx Fig. 1
       result: |-
-        The saved Gaussian potentials use $N=320$ ($x=100$) and $N=640$ ($x=400$) in (a). The dips occur at $Lg=5.10$ and $6.35$, with plateau differences $\Delta=0.0442$ and $0.0196$. In (b), at $N=220$–$300$ and $x=100$, the six local plateaus are $1.1649,1.3968,1.8450,2.3181,2.7902,4.7014$ in order of increasing $m/g$. In (c), $N=200$ and $Q/g=1.75,2.5,3.25$ give one, two and three screening kinks and local endpoints $V(10.3)/g=5.9039,8.8365,13.3970$. We used $x=100$ from Sec. IV.A and [the companion paper’s Fig. 1(b)][1811-fig1]. The caption here gives $x=400$. The positive charge is on an even site and the negative charge on an odd site, counting from one. The comparison with published curves is visual. We did not recompute the MPS curves.
+        In panel (a), the saved Gaussian potentials use $N=320$ ($x=100$) and $N=640$ ($x=400$), producing dips at $Lg=5.10$ and $6.35$ with plateau differences $\Delta=0.0442$ and $0.0196$. In panel (b), evaluated at $N=220$–$300$ and $x=100$, the six local plateaus are $1.1649,1.3968,1.8450,2.3181,2.7902,4.7014$ in order of increasing $m/g$. In panel (c), using $N=200$ and $x=100$ following Sec. IV.A and [the companion paper’s Fig. 1(b)][1811-fig1] (whereas the caption here prints $x=400$), charges $Q/g=1.75,2.5,3.25$ yield one, two, and three screening kinks with local endpoints $V(10.3)/g=5.9039,8.8365,13.3970$. Counting sites from one, the positive charge sits on an even site and the negative charge on an odd site; the comparison with the published curves is visual, and the MPS curves were not recomputed.
 
   - section: Figure 2 — $\mathrm{U}(1)$ Real-Time Evolution of a Static Electric-Flux String
 
@@ -266,7 +265,7 @@ content:
         image: sala_2018_lgt/repro_fig2_u1_static.webp
         alt: gaussianx Fig. 2
       result: |-
-        We evolve $N=100$ sites with $\varepsilon=1$, $L/a=19$ and $Q/g=1$ to $t\varepsilon=30$. The static charges sit on sites 40 and 59 above the interacting vacuum. The [saved fluxes](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/fig2_3_u1_dynamics.csv) show a stationary profile at $m=g=0$, damped Schwinger oscillations at $m=0.1$, $g=1$, and persistent confinement at $m=3$, $g=3.5$. The file contains no energy trace to check drift.
+        On an $N=100$ chain with $\varepsilon=1$, $L/a=19$, and $Q/g=1$, static charges placed on sites 40 and 59 above the interacting vacuum are evolved to $t\varepsilon=30$. The [saved fluxes](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/fig2_3_u1_dynamics.csv) exhibit a stationary profile at $m=g=0$, damped Schwinger oscillations at $m=0.1$, $g=1$, and persistent confinement at $m=3$, $g=3.5$, although the file does not include an energy trace to check drift.
 
   - section: Figure 3 — $\mathrm{U}(1)$ Real-Time Evolution of a Free Electric-Flux String
 
@@ -282,7 +281,7 @@ content:
         image: sala_2018_lgt/repro_fig3_u1_free.webp
         alt: gaussianx Fig. 3
       result: |-
-        All six runs use $N=100$, $\varepsilon=1$, $L/a=19$, $Q/g=1$ and $t\varepsilon\in[0,30]$. Rank-one Slater projector updates build the free string $\phi_{40}^\dagger\phi_{59}|\mathrm{GS}\rangle$. The [flux traces](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/fig2_3_u1_dynamics.csv) show propagation at $m=g=0$, damped oscillations at $(m,g)=(0.1,1)$ and persistent confinement at $(3,3.5)$. In (d), the peak is $1.3493$ at $t\varepsilon=1.00$. The paper reports $1.35$ near $t=1$. The file contains no energy trace.
+        All six runs use $N=100$, $\varepsilon=1$, $L/a=19$, $Q/g=1$, and $t\varepsilon\in[0,30]$, constructing the free string $\phi_{40}^\dagger\phi_{59}|\mathrm{GS}\rangle$ via rank-one Slater projector updates. The [flux traces](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/fig2_3_u1_dynamics.csv) show propagation at $m=g=0$, damped oscillations at $(m,g)=(0.1,1)$, and persistent confinement at $(3,3.5)$; in panel (d), the peak reaches $1.3493$ at $t\varepsilon=1.00$, compared with the published value of $1.35$ near $t=1$. The archive does not include an energy trace.
 
   - section: Figure 4 — $\mathrm{SU}(2)$ Static Potential, Color Flux, and Charge Correlations
 
@@ -299,7 +298,7 @@ content:
         image: sala_2018_lgt/repro_fig4_su2_static.webp
         alt: gaussianx Fig. 4
       result: |-
-        At $N=40$, $\varepsilon=1$, $n_1=8$, the selected states give plateaus near $2.76$, $1.86$ and $2.46$ in the three columns. We keep the diagonal static self-energy $\frac{3g^2}{8}(K_{n_1 n_1}+K_{n_2 n_2})$. The [“Global GS” label](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/reproduce_su2_static.py#L314) in (a) refers only to the lowest energy among the sectors searched. The energies among the searched sectors show a sharp break at $L/a=8$ in column 1, a smooth crossover in column 2 and a break at $L/a=4$ in column 3. In (l), at $L/a=3$, [our value](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/fig4_su2_static.csv#L52-L53) is $C_2=-0.440702$ while the published Gaussian point reads about $-0.24$ by eye. The [local flux maxima](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/fig4_su2_flux.csv) for the string and broken profiles are $0.806/0.202$, $0.631/0.291$ and $0.587/0.165$. We did not rerun MPS.
+        At $N=40$, $\varepsilon=1$, and $n_1=8$ (retaining the diagonal static self-energy $\frac{3g^2}{8}(K_{n_1 n_1}+K_{n_2 n_2})$), the selected states produce plateaus near $2.76$, $1.86$, and $2.46$ across the three columns, with a sharp break at $L/a=8$ in column 1, a smooth crossover in column 2, and a break at $L/a=4$ in column 3; the [“Global GS” label](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/reproduce_su2_static.py#L314) in panel (a) denotes only the lowest energy among the searched sectors. In panel (l) at $L/a=3$, [our value](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/fig4_su2_static.csv#L52-L53) is $C_2=-0.440702$, whereas the published Gaussian point reads about $-0.24$ by eye. The [local flux maxima](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/fig4_su2_flux.csv) for the string and broken profiles are $0.806/0.202$, $0.631/0.291$, and $0.587/0.165$, and the MPS reference curves were not rerun.
 
   - section: Figure 5 — $\mathrm{SU}(2)$ Static–Dynamical Screening Correlations
 
@@ -315,7 +314,7 @@ content:
         image: sala_2018_lgt/repro_fig5_su2_correlations.webp
         alt: gaussianx Fig. 5
       result: |-
-        At $N=40$, $m=g=1$ and $n_1=8$, the largest spread among the three [saved spin components](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/fig5_su2_correlations.csv) is $9.136\times10^{-5}$. At $L/a=5$, the $x$ component has peaks of $-0.008257$ at site 8 and $+0.005205$ at site 13. At $L/a=23$, the $x$ component peaks at $-0.172108$ and the sum over sites and components is $-0.74999968$, close to the singlet value $-3/4$. The comparison with the published profiles is visual.
+        At $N=40$, $m=g=1$, and $n_1=8$, the largest spread among the three [saved spin components](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/fig5_su2_correlations.csv) is $9.136\times10^{-5}$. The $x$ component peaks at $-0.008257$ (site 8) and $+0.005205$ (site 13) for $L/a=5$, and at $-0.172108$ for $L/a=23$, where the sum over sites and components equals $-0.74999968$, close to the singlet value $-3/4$; the comparison with the published profiles is visual.
 
   - section: Figure 6 — $\mathrm{SU}(2)$ Real-Time Color-Flux String Breaking
 
@@ -331,7 +330,7 @@ content:
         image: sala_2018_lgt/repro_fig6_su2_dynamics.webp
         alt: gaussianx Fig. 6
       result: |-
-        At $N=100$ and $\varepsilon=1$, we use the reflection-symmetric kernel `neutral_sym`. The [saved fluxes](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/fig6_su2_flux.csv) differ under reflection by up to about $0.001$. Defining string breaking locally as the first sample with $C_2>-0.1$ gives $t_{\mathrm{SB}}=5.30,9.30,2.90$. In (d), [the revival](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/fig6_su2_dynamics.csv#L109-L114) reaches $-0.127891$ at $t=10.8$ and $-0.123322$ at $t=11$. From $t=0$ to $30$ the total energies increase by $0.5551,1.7893,1.3838$, respectively. The shapes and times can be compared visually, with this drift as a limitation.
+        At $N=100$ and $\varepsilon=1$ with the reflection-symmetric kernel `neutral_sym`, the [saved fluxes](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/fig6_su2_flux.csv) differ under reflection by up to about $0.001$. Defining string breaking locally as the first sample with $C_2>-0.1$ yields $t_{\mathrm{SB}}=5.30,9.30,2.90$, while [the revival](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/fig6_su2_dynamics.csv#L109-L114) in panel (d) reaches $-0.127891$ at $t=10.8$ and $-0.123322$ at $t=11$. Between $t=0$ and $t=30$, however, the total energies drift upward by $0.5551,1.7893,1.3838$, respectively, which qualifies the visual comparison of the shapes and breaking times.
 
   - section: arXiv:1811.04899 Figure 1 — $\mathrm{U}(1)$ Static Potential, Partial Breaking, and Flux Dynamics
 
@@ -348,7 +347,7 @@ content:
         image: sala_2018_lgt/repro_1811_fig1.webp
         alt: gaussianx 1811.04899 Fig. 1
       result: |-
-        Panels (a) and (b) reuse our local $x=100$ calculations for [the longer paper’s Fig. 1(b,c)][1805-fig1]. For (c) and (d), `reproduce_1811.py` uses the $N=100$, $L/a=19$, $Q/g=1$ free-string runs on the interacting and bare vacua at $m=0.1$ and inferred $g=1$. The caption’s $g=0.1$ run is missing. These panels show the consequence of that choice. We did not recompute the MPS points.
+        Panels (a) and (b) reuse the local $x=100$ calculations from [the longer paper’s Fig. 1(b,c)][1805-fig1], while panels (c) and (d) are generated by `reproduce_1811.py` from the $N=100$, $L/a=19$, $Q/g=1$ free-string runs on the interacting and bare vacua at $m=0.1$ and the inferred coupling $g=1$. Because the caption’s $g=0.1$ run is absent, these panels illustrate the inferred setting rather than the captioned one, and the MPS points were not recomputed.
 
   - section: arXiv:1811.04899 Figure 2 — $\mathrm{SU}(2)$ Static Potential and Real-Time String Breaking
 
@@ -365,7 +364,7 @@ content:
         image: sala_2018_lgt/repro_1811_fig2.webp
         alt: gaussianx 1811.04899 Fig. 2
       result: |-
-        In (a) we use the $N=40$, $m=1$, $g=1$ curve selected by its resemblance to the plot. It gives a sharp break between $L/a=7$ and $8$, where $C_2$ changes from $-0.6722$ to $-0.00022$. The caption’s $m=0.5$ run instead has a smooth crossover. Following the caption’s lettering, (c) and (d) show the $N=100$, $m=0.75$, $g=1.5$, $L/a=25$ dynamics. The local $C_2>-0.1$ threshold gives $t=9.30$. The paper’s text calls these panels (b) and (c). We did not recompute the MPS points.
+        Panel (a) displays the $N=40$, $m=1$, $g=1$ curve selected by its resemblance to the published plot, producing a sharp break between $L/a=7$ and $8$ where $C_2$ jumps from $-0.6722$ to $-0.00022$, whereas the caption’s $m=0.5$ run shows a smooth crossover. Following the caption’s lettering (the paper’s text refers to these panels as (b) and (c)), panels (c) and (d) show the $N=100$, $m=0.75$, $g=1.5$, $L/a=25$ dynamics with a local $C_2>-0.1$ breaking time of $t=9.30$; the MPS points were not recomputed.
 
 comparison:
   order: 90
@@ -380,15 +379,16 @@ comparison:
         4](lgt/fig4_su2_static.pdf), [Fig. 5](lgt/fig5_su2_correlations.pdf), [Fig.
         6](lgt/fig6_su2_dynamics.pdf)) via `Schwinger1D`, `SU2Gauge1D`, and `models.lgt`
       limits: >-
-        All six [saved SU(2) vacuum energies](lgt/table1_su2_vacuum.csv) at $N=40$ are $0.000036$ to
-        $0.000150$ below the Gaussian values in Table I. Two agree at four decimal places. U(1) static potential runs up
-        to $N=640$ ($x=400$), Figs. 2–3 & Fig. 6 run at full $N=100, t\in[0,30]$ (Fig. 3d
-        $\max\lvert\langle L_n\rangle\rvert=1.3493$ vs `1.35`). The Fig. 5 singlet sum rounds
-        to $-0.750000$. Some residuals exceed the requested tolerances and Fig. 6 shows energy drift.
-        The MPS references come from `1805.05190`.
+        All six [saved SU(2) vacuum energies](lgt/table1_su2_vacuum.csv) at $N=40$ lie $0.000036$ to
+        $0.000150$ below the Gaussian values in Table I, with two agreeing to four decimal places.
+        The U(1) static potential reaches $N=640$ ($x=400$), Figs. 2–3 and Fig. 6 run at full
+        $N=100, t\in[0,30]$ (with Fig. 3(d) peaking at $\max\lvert\langle L_n\rangle\rvert=1.3493$
+        vs. `1.35`), and the Fig. 5 singlet sum rounds to $-0.750000$. Some static residuals exceed
+        the requested tolerances, Fig. 6 exhibits energy drift, and all MPS references are taken
+        from `1805.05190`.
 
 audit:
-  date: '2026-12-19'
+  date: 2026-12-19
   by: OpenAI Codex (GPT-6)
   verdict: findings
   report: https://github.com/LionSR/gaussianx/pull/237

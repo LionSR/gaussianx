@@ -38,14 +38,14 @@ const headings = sections.flatMap((s) => [
 <Page title={title} headings={headings}>
   <Fragment set:html={markup(intro, "docs/benchmarks/queue.md")} />
   <p>
-    <a href="../protocol/#what-to-report">How to contribute</a> ·{" "}
+    <a href="../protocol/#what-to-report">Reporting guidelines</a> ·{" "}
     <a href="../protocol/#propose-a-task">Propose a task</a> ·{" "}
     <a href="../explore/">Filter comparisons</a> · <a href="../queue.json">Queue JSON</a>
   </p>
   <ContributionForm />
   <div class="queue-tools toolbar not-content" hidden>
     <fieldset>
-      <legend>How can you help?</legend>
+      <legend>Contribution type</legend>
       {Object.entries(needs).map(([value, label]) => (
         <label>
           <input type="radio" name="queue-need" value={value} checked={value === "all"} />
@@ -58,7 +58,7 @@ const headings = sections.flatMap((s) => [
       <input
         type="search"
         aria-label="Search tasks"
-        placeholder="Search by system, author or task ID"
+        placeholder="Search by system, author, or task ID"
       />
       <output aria-live="polite"></output>
     </div>

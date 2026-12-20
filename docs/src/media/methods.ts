@@ -19,8 +19,6 @@ export const systems = [
         "benchmarks/bosonic_geometry/guaita_2019_bose_hubbard/#figure-2-excitation-spectra-in-1d-2d-and-3d",
       ],
     ],
-    key: "bose-hubbard",
-    reason: "On a uniform lattice, momentum labels the excitations.",
   },
   {
     icon: "phonon",
@@ -37,8 +35,6 @@ export const systems = [
         "user_guide/ngsmps/",
       ],
     ],
-    key: "phonon",
-    reason: "Let each electron carry a cloud of displaced oscillators.",
   },
   {
     icon: "kondo",
@@ -55,8 +51,6 @@ export const systems = [
         "benchmarks/lcgs/boutin_bauer_2021_impurity/",
       ],
     ],
-    key: "kondo",
-    reason: "Conserved parity lets us infer the impurity spin from the bath.",
   },
   {
     icon: "hubbard",
@@ -73,8 +67,6 @@ export const systems = [
         "benchmarks/fermi_hubbard/kraus_hubbard/#table-i-13054577-10times-10-repulsive-hubbard-energies-and-pairing-witness-mathcalmrho",
       ],
     ],
-    key: "symmetry",
-    reason: "Projection combines symmetry-related copies of a spin pattern.",
   },
   {
     icon: "wigner",
@@ -95,8 +87,6 @@ export const systems = [
         "benchmarks/lcgs/bourassa_2021_bosonic/#figure-9-wigner-functions-for-gkp-cat-and-single-photon-fock-states",
       ],
     ],
-    key: "bosonic-code",
-    reason: "A sum of Gaussian peaks can describe a grid state.",
   },
 ];
 export const tools = [

@@ -1,6 +1,6 @@
 ---
-import { registry, tags, visible, type Page } from "../lib/catalog.ts";
-import type { Note } from "../lib/layout.ts";
+import { registry, type Page } from "../lib/catalog.ts";
+import type { Finding } from "../lib/schema.ts";
 import { tasks } from "../lib/site.ts";
 import { markup, url } from "../lib/markup.ts";
 import { repo } from "../lib/files.ts";
@@ -9,16 +9,10 @@ import Refs from "./Refs.astro";
 import Sources from "./Sources.astro";
 interface Props {
   page: Page;
-  note: Note;
+  note: Finding;
 }
 const { page, note } = Astro.props;
 const { id, collapsed, question } = note;
-const Box = collapsed ? "details" : "div",
-  Title = collapsed ? "summary" : "p";
-const codes = page.codes(note);
-const tone = tags[visible(codes, "accent")[0]]?.tone ?? "neutral";
-const scores = visible(codes, "scores");
-const labels = visible(codes, "note").filter((k) => !scores.includes(k));
 const closed = question && tasks[question.id].status === "done";
 const md = (s: string) => markup(s, page);
 ---
@@ -26,29 +20,24 @@ const md = (s: string) => markup(s, page);
 {note.aliases?.map((alias) => (
   <span id={alias} data-finding={id}></span>
 ))}
-<Box class:list={["reproduction", "tone-" + tone, { admonition: !collapsed }]}>
-  <Title class={!collapsed ? "admonition-title" : undefined}>
-    <strong id={id} class="note-title" set:html={markup(note.note, page, true)} />
-  </Title>
-  {!page.experiment_group && <Refs page={page} refs={note.refs} />}
+<details class="reproduction" open={collapsed === false}>
+  <summary id={id} class="note-title" set:html={markup(note.note, page, true)} />
+  <Refs page={page} refs={note.refs} />
   {note.body && <Fragment set:html={md(note.body)} />}
   {note.parts?.map((p) => {
     const title = p.title ?? registry.roles[p.role!];
-    return p.id ? (
+    const partId = p.key && id + "-" + p.key;
+    return (
       <>
         <p>
-          <strong class="note-title" id={p.id} set:html={markup(title, page, true)} />{" "}
-          <Tags
-            codes={visible(page.codes(p), "note").filter((k) => !codes.includes(k))}
-            limits={page.limits(p)}
-          />{" "}
+          {partId && <span id={partId + "-group"} data-finding={partId} />}
+          <strong class="note-title" id={partId} set:html={markup(title, page, true)} />{" "}
           <Refs page={page} refs={p.refs} />
+          <Tags limits={page.limits(p)} />
         </p>
         <Fragment set:html={md(p.body)} />
-        <Sources page={page} entry={{ ...p, id: p.id }} />
+        {partId && <Sources page={page} entry={{ ...p, id: partId }} />}
       </>
-    ) : (
-      <Fragment set:html={md("**" + title + "** " + p.body)} />
     );
   })}
   {note.next_check && !closed && <Fragment set:html={md("**Next check.** " + note.next_check)} />}
@@ -66,18 +55,6 @@ const md = (s: string) => markup(s, page);
     </p>
   )}
   {note.followup && <Fragment set:html={md(note.followup)} />}
-  <span class="finding-meta">
-    {page.experiment_group && <Refs page={page} refs={note.refs} />}
-    <Tags codes={labels} limits={page.limits(note)} />
-    {scores.map((k) => (
-      <a
-        class="finding-score"
-        href={url("benchmarks/explore/?" + tags[k].kind + "=" + k)}
-        title={tags[k].meaning}
-      >
-        {registry.groups[tags[k].kind].title} {tags[k].label.slice(1)}
-      </a>
-    ))}
-    <Sources page={page} entry={note} />
-  </span>
-</Box>
+  <Tags limits={page.limits(note)} />
+  <Sources page={page} entry={note} />
+</details>

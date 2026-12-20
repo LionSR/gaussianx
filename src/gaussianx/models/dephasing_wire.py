@@ -928,7 +928,7 @@ def _sse_moments(keys, weights, sigma_w, half_phase, U0, W_win, *, n_blocks: int
 
 @partial(jax.jit, static_argnames=("n_blocks", "stride"))
 def _sse_origin_density(keys, sigma_w, half_phase, U0, W_win, *, n_blocks: int, stride: int):
-    """Density at the window centre for single noise realizations, shape `(len(keys), n_blocks + 1)`."""
+    """Density at the window center for single noise realizations, shape `(len(keys), n_blocks + 1)`."""
     C, _ = jax.vmap(lambda key: _sse_trajectory(key, sigma_w, half_phase, U0, W_win, n_blocks, stride))(keys)
     centre = W_win.shape[0] // 2
     return C[:, :, centre, centre].real

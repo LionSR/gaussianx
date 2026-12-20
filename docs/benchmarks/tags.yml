@@ -1,31 +1,12 @@
 # Views select whole groups or individual tags in display order.
 views:
   summary: [partial, theory]
-  comparisons: [partial, theory, open, inferred]
   figure: [partial, theory, inferred]
-  ledger: [coverage, evidence, reason]
-  action: [work]
+  ledger: [coverage, inferred]
   inherit: [evidence]
-  explore:
-    [
-      coverage,
-      severity,
-      confidence,
-      work,
-      evidence,
-      reason,
-      need,
-      performance,
-      support,
-    ]
+  explore: [partial, theory, schematic, reference, matched, inferred, severity, confidence, work]
   queue_context: [partial, theory, evidence, reason]
   queue: [severity, confidence, partial, theory, evidence, reason, matched]
-  note: [severity, confidence, open, evidence, reason, performance, support]
-  performance: [performance]
-  support: [support]
-  directory: [evidence, open]
-  overview: [s5, s4, s3, s2, s1, open]
-  accent: [severity, open, performance]
   scores: [severity, confidence]
   papers: [full, partial, unconfirmed, theory-paper]
   review: [matched, verified, partial, inferred, open]
@@ -53,7 +34,7 @@ groups:
       compared:
         label: Compared
         tone: neutral
-        meaning: The results were compared. See the calculation for agreement and differences.
+        meaning: The results have been compared; see the calculation entry for agreement and differences.
       matched:
         label: Matched
         tone: teal
@@ -62,11 +43,11 @@ groups:
       partial:
         label: Partial
         tone: amber
-        meaning: A different size, basis, sample or input, a subset of results or reused reference data limits the comparison.
+        meaning: The comparison is limited by a different size, basis, sample, or input, a subset of results, or reused reference data.
       theory:
         label: Theory only
         tone: amber
-        meaning: The calculation covers the theoretical curves. Measurements come from the paper.
+        meaning: The calculation covers the theoretical curves, while the experimental measurements come from the paper.
       schematic:
         label: Schematic
         tone: neutral
@@ -74,7 +55,7 @@ groups:
       reference:
         label: Reference only
         tone: neutral
-        meaning: The table, calibration or measurement provides context for the calculation.
+        meaning: The table, calibration, or measurement provides context for the calculation.
 
   evidence:
     title: Evidence
@@ -96,7 +77,7 @@ groups:
       run:
         label: To reproduce
         tone: blue
-        meaning: A calculation is planned. Follow the link for its scope.
+        meaning: A calculation is planned; follow the link for its scope.
       check:
         label: To check
         tone: blue
@@ -104,42 +85,42 @@ groups:
       open:
         label: Open
         tone: violet
-        meaning: Evidence is missing, several choices fit or the difference persists. The note records the next check.
+        meaning: Evidence is missing, several choices fit, or the difference persists; the note records the next check.
         group_label: Questions to revisit
       done:
         label: Done
         tone: teal
-        meaning: The task is complete. Its comparison records the result and any limits.
+        meaning: The task is complete, and its comparison records the result and any limits.
         checked: true
 
   reason:
-    title: What limits the comparison
-    intro: These tags describe a known limit or a question worth checking. They do not assign a cause.
+    title: Comparison limits
+    intro: These tags describe a known limit or a point to check without assigning a cause.
     tags:
       size:
         label: System size
         tone: neutral
-        meaning: The lattice, grid or bath size changes the comparison.
+        meaning: The lattice, grid, or bath size changes the comparison.
       basis:
         label: Basis cutoff
         tone: neutral
-        meaning: The number of modes, basis states or determinants is limited.
+        meaning: The number of modes, basis states, or determinants is limited.
       sampling:
         label: Sampling
         tone: neutral
-        meaning: The sample count, observation window or sampling grid differs.
+        meaning: The sample count, observation window, or sampling grid differs.
       missing:
         label: Missing input
         tone: neutral
-        meaning: A parameter, seed, source dataset or implementation detail is unavailable.
+        meaning: A parameter, seed, source dataset, or implementation detail is unavailable.
       parameters:
         label: Settings
         tone: neutral
-        meaning: A coupling, initialization, cutoff or other setting needs checking.
+        meaning: A coupling, initialization, cutoff, or other setting needs checking.
       convention:
         label: Convention
         tone: neutral
-        meaning: Check units, signs, normalization or the definition of the observable.
+        meaning: Check units, signs, normalization, or the definition of the observable.
       convergence:
         label: Convergence
         tone: neutral
@@ -151,7 +132,7 @@ groups:
       labels:
         label: Plot labels
         tone: neutral
-        meaning: An axis, legend, caption or panel reference needs checking.
+        meaning: An axis, legend, caption, or panel reference needs checking.
       precision:
         label: Precision
         tone: neutral
@@ -226,7 +207,7 @@ groups:
       c1:
         label: C1
         tone: neutral
-        meaning: A hint
+        meaning: Preliminary indication
       c2:
         label: C2
         tone: neutral
@@ -252,7 +233,7 @@ groups:
         label: Full match
         plural: Full matches
         tone: teal
-        meaning: Every numerical figure and table agrees at the reported settings. Any label corrections are noted.
+        meaning: Every numerical figure and table agrees at the reported settings, with any label corrections noted.
       unconfirmed:
         label: Unconfirmed
         tone: neutral
@@ -269,11 +250,11 @@ groups:
       passed:
         label: Audited
         tone: teal
-        meaning: An independent audit found no errors. The record and its data have not changed since.
+        meaning: An independent audit found no errors, and neither the record nor its cited data has changed since.
       findings:
         label: Audit findings
         tone: amber
-        meaning: An independent audit left open findings. Its report lists them.
+        meaning: An independent audit left open findings, listed in its report.
       changed:
         label: Changed since audit
         tone: neutral
@@ -284,21 +265,21 @@ groups:
         meaning: No independent audit is recorded.
 
   need:
-    title: How to help
+    title: Contribution type
     exclusive: true
     tags:
       source:
         label: Check a source
         tone: neutral
-        meaning: Link the paper, code or author clarification. Name the page, equation or line that settles the convention.
+        meaning: Link the paper, code, or author clarification, and identify the page, equation, or line that settles the convention.
       data:
         label: Share data
         tone: neutral
-        meaning: Link the original or saved data. Identify the row, column or trace and say how it was obtained.
+        meaning: Link the original or saved data, identify the row, column, or trace, and explain how it was obtained.
       compute:
         label: Run a calculation
         tone: neutral
-        meaning: Check saved runs first. For a new run, give the commit, command, settings and output link or run ID.
+        meaning: Check saved runs first; for a new run, provide the commit, command, settings, and output link or run ID.
 
 metrics:
   sites:

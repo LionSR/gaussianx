@@ -1,8 +1,3 @@
-/* Guide diagrams and benchmark gallery controls:
-   1. Stacks comparisons initially on narrow screens.
-   2. Switches comparisons between columns and rows.
-   3. Opens a full-resolution lightbox on image click (Esc or click to close). */
-
 (function () {
   function ensureLightbox() {
     let box = document.getElementById("fig-lightbox");
@@ -55,50 +50,46 @@
     box.showModal();
   }
 
-  // Enhance the calculations only. The published panel, source link and
-  // caption are permanent, including when a reader follows a shared view.
-  function chooseTheory(pair, grid) {
-    const choices = [...grid.querySelectorAll(".fig-pane[data-choice]")].filter(
+  function chooseTheory(pair) {
+    const choices = [...pair.querySelectorAll(".fig-pane[data-choice]")].filter(
       (pane) => pane.dataset.choice !== "published",
     );
     const slot = choices[0];
     const header = slot.querySelector(".fig-pane-label");
-    const scores = pair.querySelector(".fig-scores");
+    const scores = document.getElementById("scores-" + pair.dataset.task);
     const key = "view-" + pair.dataset.task;
     const select = document.createElement("select");
+    select.id = "theory-" + pair.dataset.task;
     select.className = "fig-theory";
-    const source = grid.querySelector('[data-choice="published"]').dataset.label;
+    const source = pair.querySelector('[data-choice="published"]').dataset.label;
     select.setAttribute("aria-label", "Theory for " + source);
     const status = document.createElement("span");
     status.className = "fig-announcement";
     status.setAttribute("role", "status");
     const options = new Map();
-    let expanded = false;
 
-    // Keep every caption in the document so MathJax typesets it on first load.
+    // Keep every caption in the document so KaTeX typesets it on first load.
     // The control stays in place, retaining keyboard focus when a theory changes.
     for (const pane of choices) {
       const { choice, label } = pane.dataset;
       const canvas = pane.querySelector(".fig-pane-canvas");
       const reading = pane.querySelector(".fig-reading");
-      const button = reading.querySelector(".fig-method");
-      const note = document.getElementById(button.getAttribute("aria-controls"));
-      const tag = pane.querySelector(".bench-tag");
+      const method = pane.querySelector(".fig-pane-label a");
       select.add(new Option(label, choice));
-      options.set(choice, { label, canvas, reading, button, note, tag });
+      options.set(choice, { label, canvas, reading, method });
+      // The return link selects this method on its own figure only.
+      document.getElementById(method.hash.slice(1)).addEventListener("click", () => {
+        if (select.value === choice) return;
+        select.value = choice;
+        select.dispatchEvent(new Event("change"));
+      });
       if (pane !== slot) {
         slot.append(canvas, reading);
         pane.remove();
       }
-      button.hidden = false;
-      button.addEventListener("click", () => {
-        expanded = !expanded;
-        display();
-      });
     }
     if (choices.length > 1) {
-      header.classList.add("fig-choice");
-      header.replaceChildren(select, status);
+      header.replaceChildren(select, ...Array.from(options.values(), (o) => o.method), status);
     }
 
     function display() {
@@ -107,13 +98,10 @@
         const active = entry === current;
         entry.canvas.hidden = !active;
         entry.reading.hidden = !active;
-        entry.note.hidden = !active || !expanded;
-        entry.button.setAttribute("aria-expanded", String(!entry.note.hidden));
-        if (entry.tag && choices.length > 1) entry.tag.remove();
+        entry.method.hidden = !active;
       }
       slot.dataset.choice = select.value;
       slot.dataset.label = current.label;
-      if (current.tag && choices.length > 1) header.append(current.tag);
       scores?.querySelectorAll("[data-score]").forEach((cell) => {
         cell.classList.toggle("is-selected", cell.dataset.score === select.value);
       });
@@ -166,54 +154,14 @@
       });
     });
 
-    const grid = pair.querySelector(".fig-pair-grid");
-    if (!grid || grid.classList.contains("single")) return;
-
-    if (pair.dataset.task) chooseTheory(pair, grid);
-
-    // Stack and Split only rearrange the plots. Both notes stay below the grid.
-    const label = grid.querySelector(".fig-pane-label");
-    if (!label) return;
-    const toolbar = document.createElement("div");
-    toolbar.className = "fig-pair-toolbar";
-    const toggle = document.createElement("button");
-    toggle.type = "button";
-    toggle.className = "fig-layout-btn";
-
-    label.before(toolbar);
-    toolbar.append(label, toggle);
-
-    // Follow the container until the reader chooses a layout.
-    const isStacked = () => getComputedStyle(grid).getPropertyValue("--panes").trim() === "1";
-    function updateLabel() {
-      const stacked = isStacked();
-      toggle.textContent = stacked ? "Split" : "Stack";
-      toggle.title = stacked ? "Split into two columns" : "Stack plots vertically";
-      toggle.setAttribute("aria-label", toggle.title);
-    }
-    const observer = new ResizeObserver(updateLabel);
-    observer.observe(grid);
-    toggle.addEventListener("click", () => {
-      observer.disconnect();
-      grid.dataset.layout = isStacked() ? "split" : "stack";
-      updateLabel();
-    });
+    if (pair.dataset.task) chooseTheory(pair);
   }
 
   function filterPapers() {
     const controls = document.querySelector(".paper-controls[hidden]");
     if (!controls) return;
     const filter = controls.querySelector("select");
-    const expand = controls.querySelector("button");
     const topics = [...document.querySelectorAll(".paper-topic")];
-    function updateButton() {
-      expand.textContent = topics.some((t) => !t.hidden && !t.open) ? "Expand all" : "Collapse all";
-    }
-    expand.onclick = () => {
-      const open = topics.some((t) => !t.hidden && !t.open);
-      for (const topic of topics) topic.open = !topic.hidden && open;
-    };
-    for (const topic of topics) topic.addEventListener("toggle", updateButton);
     filter.onchange = () => {
       for (const topic of topics) {
         const rows = [...topic.querySelectorAll("tbody tr")];
@@ -222,9 +170,7 @@
           row.hidden = !!filter.value && label !== filter.value;
         }
         topic.hidden = rows.every((row) => row.hidden);
-        topic.open = !topic.hidden && !!filter.value;
       }
-      updateButton();
     };
     filter.onchange();
     controls.hidden = false;
@@ -237,13 +183,15 @@
     if (!target?.closest("article")) return;
     const alias = target.dataset.finding || target.dataset.display;
     const entry = alias ? document.getElementById(alias) : target;
-    if (entry?.matches(".note-title, .fig-pair, .comparison-table, [id^='coverage-']")) {
+    if (
+      entry?.closest(".reproduction, .fig-pair, .comparison-table, .fig-calculation, .fig-scores")
+    ) {
       for (let box = entry.closest("details"); box; box = box.parentElement.closest("details"))
         box.open = true;
       const destination =
         entry.closest("summary") ||
         (entry.matches("details") ? entry.querySelector("summary") : entry.closest("td") || entry);
-      if (!destination.matches("summary")) destination.tabIndex = -1;
+      if (!destination.matches("summary, a[href]")) destination.tabIndex = -1;
       const focus = () => {
         destination.focus({ preventScroll: true });
         destination.scrollIntoView({ block: "start" });
@@ -263,7 +211,7 @@
       }
       return;
     }
-    const heading = target.closest("h2,h3,h4");
+    const heading = target.closest("h2,h3,h4,h5");
     if (!heading) return;
     const topic = heading.closest(".paper-topic");
     if (topic) {
@@ -272,18 +220,8 @@
         filter.value = "";
         filter.onchange();
       }
-      topic.open = true;
       heading.scrollIntoView();
       return;
-    }
-    // A link to a table should land on its values even with a folded caption.
-    let node = heading.nextElementSibling;
-    while (node && !node.matches("h2,h3,h4,.fig-pair")) {
-      if (node.matches(".comparison-table")) {
-        node.open = true;
-        break;
-      }
-      node = node.nextElementSibling;
     }
   }
 
@@ -291,23 +229,6 @@
     filterPapers();
     revealComparison();
     document.querySelectorAll(".fig-pair, .doc-figure").forEach(enhanceFigure);
-    const preview = document.querySelector(".physics-preview");
-    if (preview) {
-      preview.setAttribute("aria-haspopup", "dialog");
-      preview.addEventListener("click", (ev) => {
-        if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
-        ev.preventDefault();
-        const dark = document.documentElement.dataset.theme === "dark";
-        const selected = document.querySelector(".physics-gallery figure:not([hidden])");
-        const image = new Image();
-        image.src = preview.href + (dark ? "#only-dark" : "#only-light");
-        image.alt =
-          selected.querySelector(".physics-result").textContent +
-          " " +
-          selected.querySelector("img").alt;
-        openFigure(preview, image, true);
-      });
-    }
     for (const button of document.querySelectorAll(".notebook-plot")) {
       button.addEventListener("click", () =>
         showFigure(button.querySelector("img"), button, false),
@@ -316,7 +237,7 @@
   }
 
   window.addEventListener("hashchange", revealComparison);
-  // Reopening a folded result at the current fragment emits no hashchange.
+  // Reopening a folded result at the current fragment does not emit hashchange.
   document.addEventListener("click", (event) => {
     if (
       event.defaultPrevented ||

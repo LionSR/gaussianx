@@ -1,18 +1,18 @@
 ---
 import type { Experiment } from "../lib/experiments.ts";
-import type { Page } from "../lib/catalog.ts";
+import type { Subject } from "../lib/schema.ts";
 import { unique, repo } from "../lib/files.ts";
-import { markup, url } from "../lib/markup.ts";
+import { url } from "../lib/markup.ts";
 interface Props {
   task: Extract<Experiment, { evidence: "measurements" }>;
-  page: Page;
+  theories: NonNullable<Subject["theories"]>;
 }
-const { task, page } = Astro.props;
+const { task, theories } = Astro.props;
 const groups = task.scores;
 const columns = Object.keys(task.theories).filter((k) => !(k in task.column_notes));
 const available = groups.filter((g) => !g.exclusion).length;
 const transpose = columns.length > Math.max(4, groups.length) && available === groups.length;
-const label = (k: string) => page.theories![k].label;
+const label = (k: string) => theories[k].label;
 const sample = (g: (typeof groups)[number]) =>
   g.methods
     ? g.common +
@@ -25,14 +25,18 @@ const lines = transpose
 const format = new Intl.NumberFormat("en-US", { useGrouping: false, maximumSignificantDigits: 4 });
 ---
 
-<section
+<details
+  id={"scores-" + task.id}
   class="fig-scores"
-  aria-label="Theory comparison"
+  data-task={task.id}
+  data-methods={JSON.stringify(Object.keys(task.theories).map((key) => [key, label(key)]))}
   data-points={url("benchmarks/" + task.point_file)}
 >
-  <div class="fig-score-heading">
-    <span>{available ? "Mean absolute error" : "Measurements"}</span>
-  </div>
+  <summary aria-describedby={task.anchor}>Compare predictions with measurements</summary>
+  <p>
+    {available > 0 && "The table gives mean absolute errors. "}
+    Select an observable to see individual measurements and predictions.
+  </p>
   <div class="table-data" role="region" aria-label="Comparison with experiment" tabindex="0">
     <table data-theory-rows={transpose ? "" : undefined}>
       <thead hidden={!available}>
@@ -136,19 +140,17 @@ const format = new Intl.NumberFormat("en-US", { useGrouping: false, maximumSigni
       Parentheses give the number of measurements used for the calibration curve.
     </div>
   )}
-  <details class="fig-resources">
-    <summary>Data and reproduction</summary>
-    <Fragment set:html={markup(task.compare, page)} />
+  <p>
     <a href={repo + "/blob/main/benchmarks/" + task.data}>
       {groups.reduce((n, g) => n + g.total, 0)} measurements with predictions and diagnostics
     </a>{" "}
-    ·<a href={url("benchmarks/queue/#task-" + task.id)}>Task record</a>
+    · <a href={url("benchmarks/queue/#task-" + task.id)}>Task record</a>
     {Object.entries(task.resources ?? {}).map(([label, file]) => (
       <>
         {" "}
         · <a href={repo + "/blob/main/benchmarks/" + file}>{label}</a>
       </>
     ))}
-  </details>
-</section>
+  </p>
+</details>
 <script src="../../javascripts/experiments.js"></script>

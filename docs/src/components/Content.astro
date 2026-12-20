@@ -1,6 +1,6 @@
 ---
 import Content from "@astrojs/starlight/components/MarkdownContent.astro";
-import math from "../../javascripts/mathjax.js?raw";
+import "katex/dist/katex.min.css";
 const api = Astro.url.pathname.split("/reference/")[1]?.replace(/\/$/, "").replaceAll("/", ".");
 ---
 
@@ -15,5 +15,14 @@ const api = Astro.url.pathname.split("/reference/")[1]?.replace(/\/$/, "").repla
     <slot />
   </article>
 </Content>
-<script is:inline set:html={math} />
-<script is:inline defer src="https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js"></script>
+<script>
+  import renderMathInElement from "katex/contrib/auto-render";
+
+  // The API summary tables and Starlight's two tables of contents use plain text.
+  renderMathInElement(document.body, {
+    delimiters: [
+      { left: "$$", right: "$$", display: true },
+      { left: "$", right: "$", display: false },
+    ],
+  });
+</script>

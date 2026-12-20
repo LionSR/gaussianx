@@ -22,39 +22,6 @@
     return group;
   }
 
-  // Fetch fixed releases with integrity checks, in dependency order. A failure
-  // leaves both the printed comparison and the full numerical view available.
-  function library(src, hash) {
-    return new Promise((resolve, reject) => {
-      const tag = document.createElement("script");
-      tag.src = "https://cdn.jsdelivr.net/npm/" + src;
-      tag.crossOrigin = "anonymous";
-      tag.integrity = "sha384-" + hash;
-      tag.onload = resolve;
-      tag.onerror = reject;
-      document.head.append(tag);
-    });
-  }
-
-  let graphics;
-  function loadGraphics() {
-    graphics ??= library(
-      "vega@6.4.0/build/vega.min.js",
-      "VKdcJr3ZaBIJMbVcopTAI/JEuUkSY6qnwVu9iLuw0DnQ9gQ1JjsfZJhXFQAgNi43",
-    )
-      .then(() =>
-        library(
-          "vega-lite@6.5.0/build/vega-lite.min.js",
-          "pV2l7nzmyxZh02knvUH7N8zvtyCYsYiGt+SsE/emG/dFiBI6G0YJZFZ2FzEX72P3",
-        ),
-      )
-      .catch((err) => {
-        graphics = null;
-        throw err;
-      });
-    return graphics;
-  }
-
   function number(x) {
     if (x == null) return "—";
     if (typeof x !== "number") return x;
@@ -249,7 +216,7 @@
   }
 
   // Draw measured cells only. Neither a missing position nor a missing
-  // calculation specifies a zero. The same colour represents the same value.
+  // calculation specifies a zero. The same color represents the same value.
   function plane(values, titles, residual, { ink, blue, rust }, chart) {
     const peak = Math.max(...values.map((v) => Math.abs(v.estimate ?? 0))) || 1;
     const positive = !residual && chart.color_domain === "nonnegative";
@@ -493,7 +460,7 @@
       }
     }
 
-    const theory = host.closest("[data-task]").querySelector("select.fig-theory");
+    const theory = document.getElementById("theory-" + host.closest("[data-task]").dataset.task);
 
     function numbers() {
       series.select.hidden = true;
@@ -541,7 +508,10 @@
       series.select.hidden = series.select.length < 2;
       plot.textContent = "Loading plot…";
       try {
-        await loadGraphics();
+        const [{ parse, View }, { compile }] = await Promise.all([
+          import("vega"),
+          import("vega-lite"),
+        ]);
         if (current !== version || !host.isConnected) return;
         const spec = specification(
           slice,
@@ -551,9 +521,9 @@
           host.clientWidth,
           chart,
         );
-        const runtime = window.vega.parse(window.vegaLite.compile(spec).spec);
+        const runtime = parse(compile(spec).spec);
         plot.replaceChildren();
-        view = new window.vega.View(runtime, { renderer: "svg", hover: false }).initialize(plot);
+        view = new View(runtime, { renderer: "svg", hover: false }).initialize(plot);
         await view.runAsync();
       } catch {
         if (current !== version) return;
@@ -594,15 +564,9 @@
   function enable(section) {
     const table = section.querySelector("table");
     // A method can have predictions but no score for any observable.
-    const pair = section.closest("[data-task]");
-    const methods = new Map(
-      [...pair.querySelectorAll("[data-theory]")].map((note) => [
-        note.dataset.theory,
-        note.dataset.label,
-      ]),
-    );
+    const methods = new Map(JSON.parse(section.dataset.methods));
     let data;
-    const task = pair.dataset.task;
+    const task = section.dataset.task;
     const url = section.dataset.points;
     const columns = table.hasAttribute("data-theory-rows");
     const rows = [...table.tBodies[0].rows];
@@ -667,11 +631,11 @@
           );
         } catch {
           data = null;
-          host.textContent =
-            "Cannot load these points. The source table is under Data and reproduction.";
+          host.textContent = "Unable to load point data. Use the source table linked below.";
         }
       });
       if (location.hash === "#" + id) {
+        section.open = true;
         button.click();
         requestAnimationFrame(() => row.scrollIntoView({ block: "center" }));
       }

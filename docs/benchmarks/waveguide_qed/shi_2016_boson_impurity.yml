@@ -5,7 +5,7 @@ label: Boson impurity bound states
 scope_note: Exact markers come from diagonalization on shorter chains and stop at stronger coupling than the DMRG markers of the paper for three or more excitations.
 
 intro: |-
-  A two-level impurity traps a cloud of bosons below the band of a lattice. Two bath modes and three amplitudes describe the cloud for any number of excitations.
+  A two-level impurity traps a bound cloud of bosons below the continuum band of a lattice, and two bath modes with three variational amplitudes describe this cloud for any number of excitations.
 
 papers:
   - arxiv: 1512.07238v1
@@ -19,26 +19,10 @@ papers:
       fig3: S4.F3
       fig4: S4.F4
       table1: S4.T1
-method_label: Shi et al. (2016) · Method and code
 
 citation: |-
   T. Shi, Y.-H. Wu, A. González-Tudela, and J. I. Cirac, *Bound states in boson impurity models*, Phys. Rev. X **6**, 021027 (2016), [arXiv:1512.07238](https://arxiv.org/abs/1512.07238).
 
-method: |-
-  A two-level impurity with detuning $\Delta$ exchanges excitations at rate $\Omega$ with one site of a tight-binding chain, $\varepsilon_k = 2J(1-\cos k)$:
-
-  $$H = \Delta\,\lvert e\rangle\langle e\rvert + \sum_k \varepsilon_k a_k^\dagger a_k + \Omega\left(a_0^\dagger\,\lvert g\rangle\langle e\rvert + \mathrm{h.c.}\right).$$
-
-  The number of excitations $N$ is conserved. Shi et al. show that a bound state lies below the band for every $N$, and that two bath modes $A$, $B$ and three amplitudes describe it:
-
-  $$\lvert B_N\rangle = \alpha A^{\dagger N-1}\lvert e\rangle + \left[\beta A^{\dagger N} + \gamma A^{\dagger N-1} B^\dagger\right]\lvert g\rangle .$$
-
-  The lines are this ansatz on the infinite chain, as in the paper, minimized over the two pole energies of the modes and their mixing angle. The paper's markers are DMRG on 1000 bath sites. Here the markers are exact results on finite open chains: the two-excitation T-matrix equation on 1001 sites, the three-excitation determinant where its root is isolated, and Lanczos diagonalization of the $N$-excitation sector on a chain of half-width $10\,\xi_{\mathrm{g}}$ otherwise.
-
-modules: |-
-  `gaussianx.models.boson_impurity_bound`, `gaussianx.fock.boson_sector_matvec`, `gaussianx.minimizers.lbfgs_screened`, `gaussianx.geometry.krylov` · **Benchmark script:** [reproduce_1512_07238.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/boson_impurity_bound/reproduce_1512_07238.py)
-compute: |-
-  Ansatz lines and figures on a laptop CPU (`29 s` and `3 s`). Exact markers up to $5\times10^6$ states in six cluster CPU jobs of 4 cores each (about 1.4 used), 2.4 hours in total. The 19 larger sectors on one V100 GPU each, 31 s to 3.3 hours per point and 5.4 GPU-hours in total; the largest took 3.3 hours because Lanczos needs more restarts as the gap closes at weak coupling. The Lanczos product is matrix-free (`fock.boson_sector_matvec`) and bound by memory bandwidth: for $N=4$ on 185 sites it takes 5.0 ms on a V100, against 280 ms with stored matrix elements on 8 CPU cores, and it holds about $5N$ bytes per state in place of about $70N$. JAX's `lobpcg_standard` returned NaN on the same sector and is not used.
 measurements:
   n3-below:
     metric: marker-coupling
@@ -74,7 +58,7 @@ notes:
     refs: [fig2, fig3]
     limits: [n3-below, n4-resonant, n4-above, n4-below, n5-resonant, sector, missing]
     body: |-
-      The table lists the weakest coupling $\Omega/J$ with an exact marker. The published markers are read off Figs. [2][fig2] and [3][fig3].
+      The table below lists the weakest coupling $\Omega/J$ for which an exact marker is computed, compared against the published markers read from Figs. [2][fig2] and [3][fig3].
 
       | $N$ | $\Delta/J$ | Weakest marker, here vs paper | Method |
       |---|---|---|---|
@@ -87,7 +71,7 @@ notes:
       | 4 | −0.2 | {measurement:n4-below} | Lanczos |
       | 5 | 0 | {measurement:n5-resonant} | Lanczos |
 
-      The missing markers lie at weak coupling. There the bound state is wide, and the chain of half-width $10\,\xi_{\mathrm{g}}$ needed to hold it makes the $N$-excitation sector too large for exact diagonalization: the largest sector diagonalized has {measurement:sector.local} states, on one 32 GB GPU, the next larger sectors did not fit in its memory, and the missing markers need {measurement:missing.local} states. The time per point grows faster than the sector, because the gap to the next state closes as $\Omega \to 0$ and Lanczos needs more iterations. The paper reaches these points with DMRG, which this comparison does not use. For $N=3$ at $\Delta=0.2J$ and $\Omega < 0.05J$, the binding energy is below the plotted range.
+      The missing markers all occur at weak coupling, where the bound state extends over many sites and the chain of half-width $10\,\xi_{\mathrm{g}}$ required to hold it makes the $N$-excitation sector too large for exact diagonalization. The largest sector diagonalized here contains {measurement:sector.local} states on a single 32 GB GPU; the next larger sectors exceed GPU memory, and the missing markers would require {measurement:missing.local} states. Runtime per point also grows faster than the sector dimension because the gap to the next state closes as $\Omega \to 0$, requiring additional Lanczos iterations. The paper reaches these couplings with DMRG, which is not used in this comparison. For $N=3$ at $\Delta=0.2J$ and $\Omega < 0.05J$, the binding energy lies below the plotted range.
 
 
   - id: note-perturbative-energy-shift-in-table-i
@@ -100,9 +84,9 @@ notes:
       target: {regime: PG, quantity: energy shift at second order in the coupling}
       observables: [binding energy]
     body: |-
-      [Table I][table1] prints $E_N = \Delta-\Omega^2/\sqrt{4\lvert\Delta\rvert(\lvert\Delta\rvert+4J)}$ in the PG regime. The single-excitation shift from the chain resolvent is $\Omega^2/\sqrt{\lvert\Delta\rvert(\lvert\Delta\rvert+4J)}$, twice as large.
+      In the PG regime, [Table I][table1] prints $E_N = \Delta-\Omega^2/\sqrt{4\lvert\Delta\rvert(\lvert\Delta\rvert+4J)}$, whereas the single-excitation shift obtained from the chain resolvent is $\Omega^2/\sqrt{\lvert\Delta\rvert(\lvert\Delta\rvert+4J)}$, which is twice as large.
 
-      At $\Delta=-0.2J$ and $\Omega=0.02J$ the resolvent gives $4.364\times10^{-4}J$. The ansatz gives $\widetilde{E}_3=4.379\times10^{-4}J$ and second-order perturbation theory gives the same to four digits. The printed expression gives $2.182\times10^{-4}J$. The lines of [Fig. 2][fig2] at this point read about $4\times10^{-4}J$ by eye, which favours the larger value.
+      At $\Delta=-0.2J$ and $\Omega=0.02J$, the resolvent yields $4.364\times10^{-4}J$, while both the variational ansatz and second-order perturbation theory yield $\widetilde{E}_3=4.379\times10^{-4}J$ to four digits; by contrast, the printed expression gives $2.182\times10^{-4}J$. Visual inspection of [Fig. 2][fig2] at this point gives roughly $4\times10^{-4}J$, which favors the larger value.
     next_check: Check the derivation of the PG entry of Table I or the published version of the table for the factor under the root.
 
 
@@ -110,21 +94,37 @@ notes:
     note: Where the three-excitation determinant applies
     tags: [method]
     body: |-
-      The determinant condition of Appendix B for $N=3$ also vanishes at sums of three single-particle levels that are not eigenvalues. `exact_three_excitation_energy` searches only below the lowest such level and returns NaN otherwise. On the chains used here it applies at $\Delta=0.2J$ for $\Omega\le0.25J$ and not at $\Delta\le0$, where the bound state lies above that level.
+      For $N=3$, the determinant condition of Appendix B also vanishes at sums of three single-particle levels that are not eigenvalues. Accordingly, `exact_three_excitation_energy` searches only below the lowest such threshold and returns NaN otherwise; on the chains used here, this applies at $\Delta=0.2J$ for $\Omega\le0.25J$, but not at $\Delta\le0$, where the bound state lies above that threshold.
 
 
   - id: note-independent-checks
     note: Independent checks
     tags: [method]
     body: |-
-      - **Single excitation.** The root of $E-\Delta-\Omega^2G(E)=0$ on the infinite chain equals the lowest level of a 601-site chain to $10^{-13}J$.
-      - **Two and three excitations.** The T-matrix energies equal dense or Lanczos diagonalization of the same finite bath to $10^{-10}J$ or better on 25 sites and on a $5\times5$ square lattice. At $N=3$, $\Delta=0.2J$, $\Omega=0.15J$ on 281 sites both give $-0.0083888196J$.
-      - **Chain length.** At $N=3$, $\Delta=0.2J$ and $\Omega = 0.15J$ to $0.25J$, Lanczos energies on chains of half-width $10\,\xi_{\mathrm{g}}$ differ from the T-matrix on 1001 sites by $2\times10^{-8}J$ to $8\times10^{-8}J$.
-      - **Limits.** Second-order perturbation theory and the ansatz agree to $4\times10^{-5}$ of $\widetilde{E}_3$ at $\Delta=-0.2J$, $\Omega=0.02J$, and differ by 2% at $\Omega=0.1J$, outside the perturbative range. A zero-bandwidth bath reproduces the Jaynes–Cummings energies.
+      - **Single excitation.** The infinite-chain root of $E-\Delta-\Omega^2G(E)=0$ matches the lowest eigenvalue of a 601-site chain to within $10^{-13}J$.
+      - **Two and three excitations.** The T-matrix energies match dense or Lanczos diagonalization of the same finite bath within $10^{-10}J$ on 25 sites and on a $5\times5$ square lattice, and at $N=3$, $\Delta=0.2J$, and $\Omega=0.15J$ on 281 sites both methods give $-0.0083888196J$.
+      - **Chain length.** At $N=3$, $\Delta=0.2J$, and $\Omega = 0.15J$ to $0.25J$, Lanczos energies on chains of half-width $10\,\xi_{\mathrm{g}}$ agree with the 1001-site T-matrix within $2\times10^{-8}J$ to $8\times10^{-8}J$.
+      - **Limits.** Second-order perturbation theory agrees with the variational ansatz within $4\times10^{-5}$ of $\widetilde{E}_3$ at $\Delta=-0.2J$ and $\Omega=0.02J$, diverging by 2% at $\Omega=0.1J$ outside the perturbative regime, while a zero-bandwidth bath reproduces the Jaynes–Cummings spectrum.
 
-      Lanczos residual norms $\lVert H\psi-E\psi\rVert$ are below $10^{-10}J$ at 171 of the 172 stored markers and $1.7\times10^{-10}J$ at the last ($N=3$, $\Delta=-0.2J$, $\Omega=0.05J$). The first two items and the limits are tested in `test/variational/test_boson_impurity_bound.py`. The 281-site and chain-length comparisons were run for this page.
+      Lanczos residual norms $\lVert H\psi-E\psi\rVert$ remain below $10^{-10}J$ for 171 of the 172 stored markers and reach $1.7\times10^{-10}J$ at the remaining point ($N=3$, $\Delta=-0.2J$, $\Omega=0.05J$). The first two checks and the limiting cases are covered in `test/variational/test_boson_impurity_bound.py`, while the 281-site and chain-length comparisons were run specifically for this record.
 
-content:
+methods:
+  - name: Shi et al. (2016) · Method and code
+    settings: |-
+      A two-level impurity with detuning $\Delta$ exchanges excitations at rate $\Omega$ with one site of a tight-binding chain, $\varepsilon_k = 2J(1-\cos k)$:
+
+      $$H = \Delta\,\lvert e\rangle\langle e\rvert + \sum_k \varepsilon_k a_k^\dagger a_k + \Omega\left(a_0^\dagger\,\lvert g\rangle\langle e\rvert + \mathrm{h.c.}\right).$$
+
+      The total excitation number $N$ is conserved; Shi et al. show that a bound state forms below the band for every $N$ and is described by two bath modes $A$ and $B$ with three amplitudes:
+
+      $$\lvert B_N\rangle = \alpha A^{\dagger N-1}\lvert e\rangle + \left[\beta A^{\dagger N} + \gamma A^{\dagger N-1} B^\dagger\right]\lvert g\rangle .$$
+
+      Following the paper, the solid lines evaluate this ansatz on the infinite chain by minimizing over the two mode pole energies and their mixing angle. Whereas the paper computes markers via DMRG on 1000 bath sites, our markers are exact results on finite open chains: the two-excitation T-matrix equation on 1001 sites, the three-excitation determinant wherever its root is isolated, and Lanczos diagonalization of the $N$-excitation sector on a chain of half-width $10\,\xi_{\mathrm{g}}$ elsewhere.
+    modules: |-
+      `gaussianx.models.boson_impurity_bound`, `gaussianx.fock.boson_sector_matvec`, `gaussianx.minimizers.lbfgs_screened`, `gaussianx.geometry.krylov` · **Benchmark script:** [reproduce_1512_07238.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/boson_impurity_bound/reproduce_1512_07238.py)
+    compute: |-
+      The ansatz lines and figures run on a laptop CPU in `29 s` and `3 s`, respectively. Exact markers up to $5\times10^6$ states run across six 4-core cluster CPU jobs (averaging about 1.4 active cores per job) in 2.4 hours total, while the 19 larger sectors each run on a single V100 GPU, taking between 31 s and 3.3 hours per point for a total of 5.4 GPU-hours (the largest point requires 3.3 hours because the closing gap at weak coupling demands additional Lanczos restarts). The matrix-free Lanczos operator (`fock.boson_sector_matvec`) is memory-bandwidth bound: for $N=4$ on 185 sites, one product takes 5.0 ms on a V100 versus 280 ms using stored matrix elements on 8 CPU cores, and requires roughly $5N$ bytes per state instead of about $70N$. Because JAX's `lobpcg_standard` returned NaN on the same sector, it is not used.
+
   - ledger:
       rows:
         - refs: [fig1]
@@ -134,22 +134,23 @@ content:
           description: Binding energy $\widetilde{E}_N$ against $\Omega$ for $N = 3, 4$ on three detunings
           tags: [partial, method]
           limits: [n3-below, n4-resonant, n4-above, n4-below]
-          detail: Ansatz lines over the full range. Exact markers stop at stronger coupling on four of the six curves.
+          detail: Ansatz lines cover the full range; exact markers stop at stronger coupling on four of the six curves.
         - refs: [fig3]
           description: Localization lengths $\xi_{\mathrm{g}}$, $\xi_{\mathrm{e}}$ at $\Delta = 0$ for $N = 2$–$5$
           tags: [partial, method]
           limits: [n4-resonant, n5-resonant]
-          detail: Ansatz lines over the full range. Exact markers stop at stronger coupling for four and five excitations.
+          detail: Ansatz lines cover the full range; exact markers stop at stronger coupling for four and five excitations.
         - item: Fig. 4(a)
           refs: [fig4]
           description: Eigenvalues of the one-body correlation matrix at $\Delta = 0$, $\Omega = 0.5J$
           tags: [compared]
-          detail: Exact diagonalization in place of DMRG. Panel (b) is a schematic.
+          detail: Uses exact diagonalization in place of DMRG; panel (b) is a schematic.
         - refs: [table1]
           description: Scaling laws in the weak-coupling regimes
           tags: [compared]
-          detail: Exponents checked. One printed prefactor differs.
+          detail: Scaling exponents verified; one printed prefactor differs.
 
+results:
   - divider: true
 
   - section: Fig. 2 — Binding energy on three detuning paths
@@ -168,9 +169,9 @@ content:
         image: shi_2016_boson_impurity/repro_1512_fig2.webp
         alt: gaussianx 1512.07238 Fig. 2
       result: |-
-        The lines are the ansatz on the infinite chain. At $\Omega = 0.02J$ they give $\widetilde{E}_3 = 4.3\times10^{-3}J$ at resonance and $4.4\times10^{-4}J$ at $\Delta=-0.2J$, and the fitted exponents between $\Omega=0.015J$ and $0.02J$ are 1.333, 2.005 and 4.000 on the three paths. The comparison with the published lines is by eye. The points of the paper were not digitized.
+        The solid lines plot the infinite-chain variational ansatz, which yields $\widetilde{E}_3 = 4.3\times10^{-3}J$ at resonance and $4.4\times10^{-4}J$ at $\Delta=-0.2J$ for $\Omega = 0.02J$, with fitted power-law exponents between $\Omega=0.015J$ and $0.02J$ of 1.333, 2.005, and 4.000 along the three paths. Comparison with the published lines is by visual inspection, and the published points were not digitized.
 
-        The markers are exact energies, not DMRG. They cover the published range for $N=3$ at $\Delta=0$ and $\Delta=0.2J$. The other four curves have no marker below $\Omega/J = {measurement:n3-below.local}$ ($N=3$, $\Delta=-0.2J$), ${measurement:n4-resonant.local}$ ($N=4$, $\Delta=0$), ${measurement:n4-above.local}$ ($N=4$, $\Delta=0.2J$) or ${measurement:n4-below.local}$ ($N=4$, $\Delta=-0.2J$). Where a marker exists, the ansatz lies above it by at most 0.18% of $\widetilde{E}_N$.
+        The markers represent exact diagonalization energies rather than DMRG. They cover the full published coupling range for $N=3$ at $\Delta=0$ and $\Delta=0.2J$, whereas the remaining four curves omit markers below $\Omega/J = {measurement:n3-below.local}$ ($N=3$, $\Delta=-0.2J$), ${measurement:n4-resonant.local}$ ($N=4$, $\Delta=0$), ${measurement:n4-above.local}$ ($N=4$, $\Delta=0.2J$), and ${measurement:n4-below.local}$ ($N=4$, $\Delta=-0.2J$). Wherever an exact marker is available, the variational ansatz lies above it by at most 0.18% of $\widetilde{E}_N$.
   - divider: true
 
   - section: Fig. 3 — Localization lengths at resonance
@@ -189,9 +190,9 @@ content:
         image: shi_2016_boson_impurity/repro_1512_fig3.webp
         alt: gaussianx 1512.07238 Fig. 3
       result: |-
-        The lines are the ansatz and scale as $\Omega^{-0.667}$ for all four $N$. Exact markers cover the published range for $N=2,3$, and $\Omega/J \ge {measurement:n4-resonant.local}$ for $N=4$ and $\ge {measurement:n5-resonant.local}$ for $N=5$. The published figure has DMRG markers down to $0.02J$ for all four.
+        The solid lines show the variational ansatz, which scales as $\Omega^{-0.667}$ for all four values of $N$. Exact markers cover the full published range for $N=2$ and $3$, and begin at $\Omega/J \ge {measurement:n4-resonant.local}$ for $N=4$ and $\Omega/J \ge {measurement:n5-resonant.local}$ for $N=5$, whereas the published figure shows DMRG markers down to $0.02J$ in all four sectors.
 
-        The exact $\xi_{\mathrm{g}}$ is longer than the ansatz value by 2.1–2.2% ($N=2$), 1.4–1.6% ($N=3$), 1.1–1.2% ($N=4$) and 0.9–1.0% ($N=5$). The published figure does not resolve a difference of this size. $\xi_{\mathrm{e}}$ agrees within 0.7%. Markers are drawn up to $\Omega=0.5J$, the range of the published figure; the saved data continue to $\Omega=J$. At $\Omega=0.02J$ the exact $\xi_{\mathrm{g}}$ is $24.50$ for $N=2$ and $30.88$ for $N=3$, and the ansatz gives $23.99$ and $30.46$.
+        The exact localization length $\xi_{\mathrm{g}}$ exceeds the ansatz value by 2.1–2.2% ($N=2$), 1.4–1.6% ($N=3$), 1.1–1.2% ($N=4$), and 0.9–1.0% ($N=5$) (differences too small to be resolved in the published figure), while $\xi_{\mathrm{e}}$ agrees within 0.7%. Markers are plotted up to $\Omega=0.5J$ to match the published axis range, although the saved dataset extends to $\Omega=J$. At $\Omega=0.02J$, the exact value of $\xi_{\mathrm{g}}$ is $24.50$ for $N=2$ and $30.88$ for $N=3$, compared with $23.99$ and $30.46$ from the ansatz.
   - divider: true
 
   - section: Fig. 4 — Eigenvalues of the correlation matrix
@@ -210,9 +211,9 @@ content:
         image: shi_2016_boson_impurity/repro_1512_fig4.webp
         alt: gaussianx 1512.07238 Fig. 4
       result: |-
-        Panel (b) is a schematic. In panel (a), squares, circles and triangles are exact: the T-matrix on 1001 sites for $N=2$ and Lanczos on 73 to 93 sites for $N=3,4,5$. Crosses are the ansatz, for which $p_+ + p_- = N$.
+        Panel (b) is a schematic. In panel (a), squares, circles, and triangles denote exact results obtained from the 1001-site T-matrix for $N=2$ and from Lanczos diagonalization on 73 to 93 sites for $N=3,4,5$, while crosses show the two-mode ansatz, for which $p_+ + p_- = N$.
 
-        The exact $(p_+, p_-, N-p_+-p_-)$ are (1.7360, 0.2634, $6.1\times10^{-4}$), (2.6878, 0.3111, $1.11\times10^{-3}$), (3.6767, 0.3218, $1.50\times10^{-3}$) and (4.6745, 0.3237, $1.80\times10^{-3}$) for $N=2$ to $5$. They are consistent with the published points as read by eye. The weight outside the two modes of the ansatz stays below 0.2% of one boson.
+        For $N=2$ through $5$, the exact triples $(p_+, p_-, N-p_+-p_-)$ are (1.7360, 0.2634, $6.1\times10^{-4}$), (2.6878, 0.3111, $1.11\times10^{-3}$), (3.6767, 0.3218, $1.50\times10^{-3}$), and (4.6745, 0.3237, $1.80\times10^{-3}$), consistent with the published points upon visual inspection. Across all four sectors, the occupation outside the two variational modes remains below 0.2% of a single boson.
 
 comparison:
   order: 104
@@ -222,13 +223,14 @@ comparison:
   rows:
     - target: "2–4"
       calculation: >-
-        [Binding energies, localization lengths and correlation-matrix eigenvalues of the
+        [Binding energies, localization lengths, and correlation-matrix eigenvalues of the
         $N$-excitation bound state on a chain](boson_impurity_bound/README.md)
         ([reproduce_1512_07238.py](boson_impurity_bound/reproduce_1512_07238.py)) via
-        `models.boson_impurity_bound`, `fock.boson_sector_matvec` and `minimizers.lbfgs_screened`
+        `models.boson_impurity_bound`, `fock.boson_sector_matvec`, and `minimizers.lbfgs_screened`
       limits: >-
-        **◐ The markers are exact diagonalization on shorter chains, not the DMRG of the paper, and
-        stop short of the weakest published coupling on five of the eight curves.** The ansatz lines run on the
-        infinite chain as in the paper and lie within 0.18% of the exact binding energy wherever a
-        marker exists; the ansatz $\xi_{\mathrm{g}}$ is up to 2.2% short. The perturbative energy shift
-        printed in [Table I][bound-state.table1] is half the value found here.
+        **◐ The markers come from exact diagonalization on shorter chains rather than DMRG and stop
+        at stronger couplings than the paper on five of the eight curves.** The ansatz lines run on
+        the infinite chain as in the paper and stay within 0.18% of the exact binding energy
+        wherever a marker is available, while the ansatz $\xi_{\mathrm{g}}$ underestimates the exact
+        value by up to 2.2%. The perturbative energy shift printed in
+        [Table I][bound-state.table1] is half the value found here.
