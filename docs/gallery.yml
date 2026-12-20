@@ -30,8 +30,6 @@ Physical systems:
     paper: '1707.05902'
     note: On a 50-site ring at zero momentum and unit coupling, the shift three sites away is below 6% of its peak. Negative
       values give the direction of displacement.
-    companion: cylinder
-    bridge: Hopping along a cylinder reveals how carrying that distortion affects the electron’s motion.
 
   bose-polaron:
     topic: Bose polarons
@@ -58,8 +56,6 @@ Physical systems:
     paper: '2306.09075'
     note: The density is measured relative to the bulk gas (background level 1) for a fixed impurity, and Fig. 2b uses
       a finer grid.
-    companion: droplet
-    bridge: A cloud of dipolar atoms can even hold itself together without an impurity at its center.
 
   fermi-polaron:
     topic: Fermi polarons
@@ -89,8 +85,6 @@ Physical systems:
     note: This equal-mass radial cut covers only Fig. 2a, with the binding offset included in both energies; the export
       labels it kF/20 regardless of grid, and all four spot checks agree with the kF/40 values within 10⁻⁷ in Fermi
       energy units.
-    companion: bose-polaron
-    bridge: A Bose gas changes the binding problem because many bath atoms can occupy the same orbital.
 
   ramsey:
     topic: Heavy impurities
@@ -118,8 +112,6 @@ Physical systems:
     paper: '1702.08587'
     note: At the highest temperature the low-temperature estimate from bosonization is nearly twice the fitted rate,
       evaluated at 1/(kF a) = −1.5, kF r* = 0.8, and ℏ = 1.
-    companion: open
-    bridge: A fading Ramsey signal measures lost coherence, while photon emission can remove an atom’s excitation.
 
   charge-order:
     topic: Hubbard–Holstein model
@@ -147,8 +139,6 @@ Physical systems:
     paper: '1910.01792'
     note: Alternating charge and spin correlations are computed at phonon coupling 2 on 8 sites, compared with 16 sites
       in the paper.
-    companion: hubbard
-    bridge: Counting singly occupied sites in the Hubbard model isolates the local effect of repulsion without phonons.
 
   thermal-pairing:
     topic: Superconductivity
@@ -176,8 +166,6 @@ Physical systems:
     paper: '1912.11907'
     note: The uniform pairing amplitude vanishes near T/t = 0.65 while the excitation gap remains finite. The 50 × 50
       lattice has filling 0.60 per spin and electron–phonon coupling 4.3 times the hopping energy.
-    companion: binding
-    bridge: With just two fermions on the lattice, we can measure the energy needed to break an isolated pair.
 
   trapped-ions:
     topic: Trapped ions
@@ -204,8 +192,6 @@ Physical systems:
     paper: '2108.13730'
     note: On the 48-ion branch, the root-mean-square width (the square root of the second moment in Eq. S46) falls from
       about 18 sites to less than one; the weakest force shown samples a metastable domain wall.
-    companion: spins
-    bridge: In a spin glass, competing bonds make a single domain wall a poor measure of order.
 
   rabi:
     topic: Rabi–Hubbard model
@@ -234,8 +220,6 @@ Physical systems:
     paper: '2110.03227'
     note: The two frequencies, 2 and 7 kHz, label the coupling between a spin and its ion’s motion. Both ions start with
       polarization +1 and no phonons. The calculation uses a finite phonon cutoff.
-    companion: trapped-ions
-    bridge: Coupling spin to motion also shapes the equilibrium spin pattern along a much longer ion chain.
 
   nonuniform-dicke:
     topic: Nonuniform Dicke model
@@ -262,8 +246,6 @@ Physical systems:
     note: The model groups the ions into two clusters with different couplings. We divide ⟨S²⟩ by its maximum, 30 × 31.
       Values below one show that part of the state has left the fully symmetric spin sector. This curve shows the model
       prediction for one of the two initial states in Fig. 1g.
-    companion: rabi
-    bridge: In a two-ion Rabi–Hubbard chain, we can follow a single spin as we vary its coupling to motion.
 
   dicke:
     topic: Dicke model
@@ -288,8 +270,6 @@ Physical systems:
     paper: '2607.17934'
     note: All spins couple to a single light mode with no direct spin interaction; the photon count rises near g = 0.5
       and reaches about 54 photons in the ground state of 100 spins at g = 0.8.
-    companion: rabi
-    bridge: In trapped ions, a quantized vibration can take the place of the cavity’s light mode.
 
   polariton:
     topic: Electron in a cavity
@@ -314,8 +294,6 @@ Physical systems:
     note: One electron moves in a cosine lattice coupled to one cavity mode; the lattice depth 5/16 is inferred from
       the published curves (the caption states 5), and between couplings 0.1 and 2 the bandwidth falls from 0.177 to
       0.001 cavity frequencies.
-    companion: dicke
-    bridge: Many spins sharing one mode show the opposite side of strong coupling, where the cavity fills with photons.
 
   cylinder:
     topic: Electrons on a cylinder
@@ -341,9 +319,6 @@ Physical systems:
     paper: '2607.08176'
     note: We compare hopping along a 5 × 2 cylinder with the published 48 × 4 result. Repulsion rises with the phonon
       coupling so the static attraction and repulsion cancel.
-    companion: hybrid
-    bridge: On a two-leg ladder, we can keep the coupling fixed and vary how much entanglement the electronic state can
-      carry.
 
   bose-hubbard:
     topic: Bose–Hubbard chain
@@ -368,8 +343,6 @@ Physical systems:
     paper: '1907.04837'
     note: On a ring of 501 sites the momenta are 2π times 50/501 and 88/501. At a repulsion of 0.01 times the hopping,
       only the second enters the two-particle continuum.
-    companion: gauge
-    bridge: A related threshold controls whether a gauge field can create a pair of opposite charges.
 
   droplet:
     topic: Dipolar droplets
@@ -396,8 +369,6 @@ Physical systems:
     note: At a dipolar length of 129 Bohr radii, the self-bound threshold rises from 1,869 to 11,218 atoms as the
       scattering length increases from 80 to 106 Bohr radii (compared with 1,621 atoms reported in the paper at 80 Bohr
       radii).
-    companion: squeezing
-    bridge: One squeezed mode dominates the dilute phase, and a single oscillator shows what squeezing does to its fluctuations.
 
   hubbard:
     topic: Fermi–Hubbard model
@@ -421,8 +392,6 @@ Physical systems:
     paper: '1005.5284'
     note: On the 10 × 10 lattice, single occupancy reaches 93% at a repulsion of ten times the hopping energy; whereas
       Fig. 9 covers only the repulsive side, this curve also shows attraction.
-    companion: symmetry
-    bridge: Once repulsion favors single occupancy, the energy also depends on how neighboring spins line up.
 
   binding:
     topic: Hubbard pairs
@@ -448,8 +417,6 @@ Physical systems:
     paper: '2308.06700'
     note: For two opposite-spin fermions on a periodic 60-site ring or a 10 × 10 square lattice, the binding energy is
       the energy required to separate the pair.
-    companion: fermi-polaron
-    bridge: For an impurity in a Fermi sea, filled orbitals restrict the momenta available to its binding partner.
 
   dispersion:
     topic: Hubbard excitations
@@ -478,8 +445,6 @@ Physical systems:
     note: At zero transverse momentum, the paper’s frequency is a quarter of the physical two-particle frequency. Treating
       momentum blocks independently omits the gapless sound mode. With hopping set to one, the interaction is −4 and
       the chemical potential is 1.
-    companion: spectrum
-    bridge: In a Bose–Hubbard chain, a second curve marks the lowest energy available to a pair at each momentum.
 
   rydberg:
     topic: Rydberg impurities
@@ -506,8 +471,6 @@ Physical systems:
     paper: '1905.08523'
     note: As in Fig. 5a, the transverse spin coupling is √2 times the longitudinal coupling. The calculation uses 80
       bath modes and zero magnetic field.
-    companion: ramsey
-    bridge: In a Fermi gas, scattering also affects how long an impurity spin keeps its phase.
 
   kondo:
     topic: Kondo screening
@@ -534,8 +497,6 @@ Physical systems:
     paper: '1802.03861'
     note: The zero-temperature calculation uses exchange 0.35 and chain parameter L = 200. The magnetization reaches
       about 0.35, below the fully polarized value of ½.
-    companion: screening
-    bridge: Correlations between the impurity and successive sites reveal where the compensating spin lies.
 
   structured-bath:
     topic: Emitter in a photonic lattice
@@ -562,9 +523,6 @@ Physical systems:
     paper: '1705.06673'
     note: The emitter is resonant with the center of the band of a square lattice in the thermodynamic limit. Couplings
       are in units of the hopping rate. The curves come from a contour integral of the resolvent.
-    companion: open
-    bridge: A featureless bath gives the exponential law that the structured lattice breaks, and the emitted photons
-      can then be counted one by one.
 
   cavity-kondo:
     topic: Cavity Kondo effect
@@ -591,8 +549,6 @@ Physical systems:
     paper: '2404.14148'
     note: With 122 electrons and exchange 0.75, the cloud contracts by 2.7% relative to the uncoupled case at the strongest
       coupling. The published discrete grid gives a larger change than the continuous integral used here.
-    companion: dicke
-    bridge: A cavity can reshape a screening cloud, and a collection of spins can in turn change the light inside.
 
   decoupling:
     topic: Emitter in a waveguide
@@ -619,9 +575,6 @@ Physical systems:
     paper: '2105.08833'
     note: The emitter moves in a double well with barrier 0.5 and minima at ±1.2, coupled to 19 cavities with hopping
       0.2. The photon cutoff is two in the decoupled frame.
-    companion: cavity
-    bridge: Photon numbers depend on the frame, and photon parity is one of the few cavity observables we can read out
-      directly.
 
   bound-state:
     topic: Bound bosons
@@ -653,9 +606,6 @@ Physical systems:
     paper: '1512.07238'
     note: The curves use the two-mode ansatz of the paper on an infinite chain with the impurity resonant with the band
       edge. Both follow Ω to the power −2/3. Exact diagonalization on finite chains gives sizes 1% to 2% larger.
-    companion: bose-polaron
-    bridge: In a continuum Bose gas the impurity is mobile and attracts many bath atoms through a contact potential instead
-      of exchanging excitations with them.
 
   ferroelectric:
     topic: Cavity ferroelectric
@@ -679,8 +629,6 @@ Physical systems:
     paper: '2003.13695'
     note: The slab is one phonon wavelength thick (d = c/Ω) with coupling g = 3.5 Ω and plasma frequency 5 Ω. Phonon
       interactions, which decide whether the mode reaches zero, are not included in this curve.
-    companion: dicke
-    bridge: With many spins in place of a lattice vibration, the light itself can acquire a static field.
 
   screening:
     topic: Kondo cloud
@@ -705,8 +653,6 @@ Physical systems:
     paper: '2105.01088'
     note: The fit uses 60 uniform sites and 20 sites with decreasing hopping (compared with 1,000 plus 20 in the paper),
       so lengths beyond the uniform chain are extrapolations.
-    companion: cavity-kondo
-    bridge: Coupling the electrons to a cavity offers another way to tune the cloud at fixed exchange.
 
   junction:
     topic: Molecular junctions
@@ -733,8 +679,6 @@ Physical systems:
     note: At coupling 0.3, the Kondo resonance lies near zero energy. At 0.8, the polaron peak and its sideband lie near
       1.8 and 2.8 in hopping units. The slight negative dip in the calculated spectrum is unphysical. We use 101 bath
       sites versus 100 in the paper.
-    companion: phonon
-    bridge: On a lattice, the vibrations excited by an electron also have a spatial profile.
 
   josephson:
     topic: Josephson junctions
@@ -759,8 +703,6 @@ Physical systems:
     paper: '2501.05562'
     note: The angular frequency is extracted from the oscillating current between two 32-site superconducting leads (the
       reference calculation uses 100 sites per lead).
-    companion: thermal-pairing
-    bridge: The oscillating current relies on collective order among many pairs, which we can track as a lattice warms.
 
   gauge:
     topic: Lattice gauge fields
@@ -788,8 +730,6 @@ Physical systems:
     paper: '1805.05190'
     note: In this one-dimensional gauge theory, the flux between opposite charges costs energy. Once a pair forms, two
       short strings take the place of the long one.
-    companion: kondo
-    bridge: Screening can also act on a magnetic moment, with nearby electrons supplying the compensating spin.
 
   spins:
     topic: Spin glasses
@@ -816,8 +756,6 @@ Physical systems:
     paper: '2204.02923'
     note: The calculation averages over 1,000 random coupling patterns for 200 spins. Each spin also correlates with
       itself, leaving a small background even at high field.
-    companion: entanglement
-    bridge: An average over pairs of spins leaves open how much quantum information two large groups share.
 
   fermions:
     topic: Interacting fermions
@@ -841,9 +779,6 @@ Physical systems:
     paper: '2611.19313'
     note: The median variance falls from 6.63 to 1.15 in units of hopping squared. We rank the same 126 trial states
       independently before and after optimization, so a given rank can refer to different states.
-    companion: geometry
-    bridge: A fixed mean energy is an optimization constraint here and a conservation law for evolution under a constant
-      Hamiltonian.
 
   symmetry:
     topic: Symmetry restoration
@@ -869,9 +804,6 @@ Physical systems:
     paper: '1408.2567'
     note: One projected determinant recovers 95.5% of the correlation energy on the half-filled 6 × 6 lattice. We stop
       at four determinants, a smaller basis than in the paper.
-    companion: ground
-    bridge: On eight sites, exact diagonalization gives a direct measure of the energy still missing from a determinant
-      expansion.
 
   superposition:
     topic: Kerr oscillator
@@ -895,8 +827,6 @@ Physical systems:
       anchor: 3-bosonic-multi-gaussian-ad-tdvp-cat-revivals-and-bosehubbard-tunneling
     note: The Kerr oscillator starts in a coherent state of amplitude 1.2. The six-packet solution stays above 99.9%
       fidelity with exact Fock-space evolution at every recorded time.
-    companion: interference
-    bridge: A coherent superposition and a statistical mixture of the same two packets can have identical mean positions.
 
   bosonic-code:
     topic: Bosonic qubits
@@ -921,9 +851,6 @@ Physical systems:
     paper: '2103.05530'
     note: The grid encodes a qubit in one oscillator. The curve is the position density in units of √π for the finite-width
       grid state.
-    companion: dressing
-    bridge: A single electron can split an oscillator’s position distribution into separate peaks even without a grid
-      code.
 
   trajectories:
     topic: Monitored cavities
@@ -949,8 +876,6 @@ Physical systems:
     note: Each run follows one pure state of two coupled lossy cavities whose escaping light is measured. The six-Gaussian
       curve averages 24 runs per drive and the exact curve 1024. The largest difference is 0.014 photons, within the
       sampling error.
-    companion: cavity
-    bridge: Without the measurement record, one cavity settles into a mixed state with a steady mean photon number.
 
   cavity:
     topic: Driven cavity
@@ -976,8 +901,6 @@ Physical systems:
     paper: '2507.14076'
     note: We use the same 12 Gaussians as Fig. 3a. The plot shows the first 20 photon lifetimes, with time in units of
       the cavity lifetime.
-    companion: wigner
-    bridge: A single photon and an equal mixture of zero and two photons have the same mean and opposite parities.
 
   geometry:
     topic: Variational geometry
@@ -1005,8 +928,6 @@ Physical systems:
     paper: '2004.01015'
     note: The two modes have a mixing angle of 0.3 radians and the trial states have a squeezing parameter of 0.3. We
       use McLachlan evolution without an energy constraint.
-    companion: tdvp
-    bridge: The position of the two-mode system lets us check the Lagrangian trajectory against exact evolution.
 
   instability:
     topic: Entanglement growth
@@ -1031,8 +952,6 @@ Physical systems:
     paper: '1710.04279'
     note: Both modes start empty with a pair-creation amplitude of 1.5 times the mode frequency. Without the interaction
       the entropy grows linearly forever.
-    companion: squeezing
-    bridge: Individually, each unstable mode is a squeezed oscillator whose fluctuations stretch along one direction.
 
   phase-space:
     topic: Gaussian rotations
@@ -1055,8 +974,6 @@ Physical systems:
     paper: '2409.11628'
     note: This two-mode control calculation tracks the sign of a fermionic state relative to the starting state. Its
       covariance alone cannot reveal the sign.
-    companion: josephson
-    bridge: Relative phase can also drive a measurable current across a weak link between superconductors.
 
   purification:
     topic: Gaussian purification
@@ -1081,8 +998,6 @@ Physical systems:
     paper: '2009.11884'
     note: Each side contains one physical site and one auxiliary mode, and GaussianX minimizes the entanglement between
       them (points from the first column of Table VI).
-    companion: chiral
-    bridge: In a two-dimensional tensor network, the auxiliary modes along a cut form a one-dimensional chain.
 
   chiral:
     topic: Chiral tensor networks
@@ -1109,9 +1024,6 @@ Physical systems:
     paper: '1405.0447'
     note: We compare hopping along the edge with correlations along an axis in the bulk. The bulk grid is 2,000 × 2,000
       and the edge has 20,000 sites, as in the paper.
-    companion: dispersion
-    bridge: Edge hopping sets an energy for each momentum, a relation we can also examine for excitations on a Hubbard
-      lattice.
 
   waveguide:
     topic: Topological waveguide
@@ -1137,8 +1049,6 @@ Physical systems:
     note: The emitter sits in the middle of the gap of a chain with alternating hopping J(1 ± δ) and couples to one site
       with strength 0.4 J. The curves are for δ = 0.5 and δ = 0.05 on a ring of 512 unit cells. The long-time probability
       is (1 + g²/(4J²δ))⁻².
-    companion: open
-    bridge: Without a band gap nothing holds the photon back, and the atom loses its excitation at a constant rate.
 
   confinement:
     topic: Gauged tensor networks
@@ -1164,9 +1074,6 @@ Physical systems:
     note: The order parameter divides the expectation value of a half loop ending on two matter fermions by the square
       root of the full Wilson loop. Phases B and C are the points (1.32, 1.77) and (0.1, 0.1) of the paper at matter
       coupling t = 1.
-    companion: gauge
-    bridge: In one dimension the same question becomes how much energy a string of electric flux costs before a pair
-      of charges breaks it.
 
 Questions:
 
@@ -1196,8 +1103,6 @@ Questions:
       page: superposition
     note: At half filling the repulsion is 2.5 times the hopping energy. Increasing the basis from one determinant to
       eight reduces the error per site by a factor of about 106,000 against exact diagonalization.
-    companion: fermions
-    bridge: Two trial states can have the same mean energy and very different spreads of measured energies.
 
   thermal:
     topic: Thermal states
@@ -1229,8 +1134,6 @@ Questions:
     note: GaussianX minimizes the free energy for four fermions on eight sites at a repulsion of 1.5 times the hopping
       energy. The eight-state mixture can hold up to three bits. The linked comparison shows the free energy for the
       same runs.
-    companion: purification
-    bridge: Keeping just two sites of a ring in its ground state can also give a mixed state, even at zero temperature.
 
   quench:
     topic: Real-time dynamics
@@ -1251,8 +1154,6 @@ Questions:
       anchor: gaussianx.vqs.SpinCoherent
     note: For an initially up spin precessing about a horizontal field, the vertical polarization is cos(2πt) with t
       in periods.
-    companion: rydberg
-    bridge: An external field sets the period of an isolated spin, while interactions can set the pace in a gas.
 
   open:
     topic: Open systems
@@ -1273,8 +1174,6 @@ Questions:
       anchor: gaussianx.models.wigner_vmg.KerrLatticeSpec
     note: In units of the lifetime the excited fraction is exp(−t), so about 63% of atoms have emitted by one lifetime.
       A cavity initially holding one photon and losing it at a constant rate follows the same law.
-    companion: cavity
-    bridge: A cavity holding one photon obeys the same decay law unless a drive supplies more light.
 
   spectrum:
     topic: Excitations
@@ -1303,8 +1202,6 @@ Questions:
     paper: '1907.04837'
     note: This 501-site Bose–Hubbard calculation has repulsion 0.1 times the hopping. For each momentum the dashed curve
       gives the lowest energy available to two excitations.
-    companion: bose-hubbard
-    bridge: With weaker repulsion, part of the branch enters the continuum of pairs, opening a decay channel.
 
   entanglement:
     topic: Entanglement
@@ -1333,8 +1230,6 @@ Questions:
     paper: '2204.02923'
     note: The exchange and transverse field have equal strength. We average the second Rényi entropy over 1,000 sets
       of random spin couplings.
-    companion: thermal
-    bridge: At finite temperature the whole system can carry entropy even before we divide it into parts.
 
 Methods:
 
@@ -1354,8 +1249,6 @@ Methods:
     explanation: The peak rises as the packet narrows because the total area must stay equal to one.
     note: Both densities are normalized Gaussians. The position standard deviation changes from 1 to ½, while its conjugate
       momentum spread changes from 1 to 2.
-    companion: bosonic-code
-    bridge: Narrow packets placed at regular intervals let a single oscillator encode a qubit.
 
   dressing:
     topic: Phonon dressing
@@ -1373,9 +1266,6 @@ Methods:
     explanation: The two peaks have equal area because the electron is equally likely to be present or absent.
     note: As in the non-Gaussian guide, the empty and occupied position distributions (each of unit width, with centers
       separated by 0 or 4) are averaged with equal probability.
-    companion: junction
-    bridge: In a molecular junction, shifting the oscillator’s equilibrium position changes the energy needed to add
-      an electron.
 
   interference:
     topic: Gaussian superpositions
@@ -1393,8 +1283,6 @@ Methods:
     explanation: A mixture adds probabilities, so its smooth curve fills the gaps between bright fringes.
     note: For two unit-width packets at ±2.5 with equal, in-phase amplitudes, the momentum density equals the mixture’s
       standard normal density multiplied by (1 + cos(2.5p)) / (1 + exp(−2.5²/2)).
-    companion: phase-space
-    bridge: The phase difference that produces a dark fringe can also come from rotating a fermionic state.
 
   wigner:
     topic: Wigner functions
@@ -1416,8 +1304,6 @@ Methods:
     paper: '2507.14076'
     note: Compared with a Fock-space calculation at 50 photon lifetimes, the relative parity error drops from 7.3 × 10⁻³
       with 6 Gaussian terms to 4.2 × 10⁻⁷ with 24.
-    companion: superposition
-    bridge: A closed Kerr oscillator preserves photon parity even as its wave packet changes shape.
 
   hybrid:
     topic: Matrix product states
@@ -1440,9 +1326,6 @@ Methods:
     explanation: GaussianX uses a matrix product state for the electrons and a Gaussian state for the lattice vibrations.
     note: The bond dimension limits the number of states that can be shared across a cut in the electron chain. This
       comparison uses electron–phonon coupling λ = 0.8 on a 2 × 6 ladder.
-    companion: charge-order
-    bridge: A smaller cluster lets GaussianX diagonalize the electronic Hamiltonian and compare two competing kinds of
-      order.
 
   tdvp:
     topic: Variational dynamics
@@ -1465,5 +1348,3 @@ Methods:
     paper: '2004.01015'
     note: Projecting a time step onto the tangent plane keeps the state in the chosen family. The plot tracks position
       on the same two-mode trajectory as the energy comparison.
-    companion: quench
-    bridge: A spin in a constant field offers a simple timing check because its precession period is known exactly.

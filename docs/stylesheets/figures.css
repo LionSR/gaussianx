@@ -44,9 +44,6 @@
     color: var(--muted);
   }
 }
-.physics-example figcaption {
-  text-align: start;
-}
 @media (max-width: 700px) {
   .doc-figure picture {
     max-width: 25rem;

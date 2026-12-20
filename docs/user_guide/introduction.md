@@ -6,7 +6,7 @@ A single Gaussian state describes [four fermions on a ring](quickstart.ipynb) af
 
 ![Start with a Gaussian for weak interactions. Dress electrons with phonons, use parity or superpositions for magnetic impurities, project Slater determinants or use four-mode blocks for repulsive Hubbard models, and use Wigner sums for cavities and bosonic qubits. Check small systems by exact diagonalization.][method-guide]
 
-[Method overview](https://sirui-lu.com/gaussianx/assets/physics/methods/index.html) · [Wide diagram][method-guide] · [Portrait diagram](../assets/user_guide/methods.compact.svg) · [Transformations by physical system](#which-transformation-fits-my-system)
+[Wide diagram][method-guide] · [Portrait diagram](../assets/user_guide/methods.compact.svg) · [Transformations by physical system](#which-transformation-fits-my-system)
 
 [method-guide]: ../assets/user_guide/methods.svg
 
