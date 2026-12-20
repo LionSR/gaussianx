@@ -22,7 +22,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import io
 import time
 from pathlib import Path
 
@@ -30,7 +29,6 @@ import jax
 import jax.numpy as jnp
 import matplotlib
 import numpy as np
-from PIL import Image
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -239,12 +237,9 @@ def make_figure(data: dict[str, np.ndarray]) -> None:
         ax.text(0.94, 0.92, "d)", transform=ax.transAxes, ha="right", va="top", fontsize=11, fontweight="bold")
 
         WEB_DIR.mkdir(parents=True, exist_ok=True)
-        fig.savefig(OUT_DIR / "repro_1206_fig2.pdf", bbox_inches="tight")
-        buf = io.BytesIO()
-        fig.savefig(buf, format="png", dpi=200, bbox_inches="tight", facecolor="white")
-        buf.seek(0)
-        Image.open(buf).convert("RGB").save(WEB_DIR / "repro_1206_fig2.webp", "WEBP", quality=92, method=6)
-        plt.close(fig)
+        plotting.savefig(
+            fig, OUT_DIR / "repro_1206_fig2.pdf", webp=WEB_DIR / "repro_1206_fig2.webp", dpi=200, close=True
+        )
         print("Saved 1-to-1 1206.3102 Fig. 2 PDF & WebP")
 
 

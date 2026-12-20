@@ -1483,7 +1483,7 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
     ins.yaxis.labelpad = 2.0
     ins.legend(fontsize=6.4, ncol=3, loc="upper left", handlelength=1.1, columnspacing=0.6)
 
-    plotting.savepdf(fig1, outdir / "fig1_energy.pdf")
+    plotting.savefig(fig1, outdir / "fig1_energy.pdf")
 
     # ------------------------------------------------------------------
     # Figure 2: Spin-Glass Susceptibility chi_sg (left: ED vs GCS; right: zoom GCS vs CS)
@@ -1574,7 +1574,7 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
 
     ax_rt.tick_params(labelbottom=False)
     ax_rb.set(xlabel=r"Transverse field $g / J$")
-    plotting.savepdf(fig2, outdir / "fig2_chi_sg.pdf")
+    plotting.savefig(fig2, outdir / "fig2_chi_sg.pdf")
 
     # ------------------------------------------------------------------
     # Figure 3 & 4: Subsystem Rényi-2 Entropy Profiles + Volume-Law Slope C(N)
@@ -1696,7 +1696,7 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
     )
     ax4.legend(loc="upper right", fontsize=7.6)
 
-    plotting.savepdf(fig34, outdir / "fig3_4_entropy.pdf")
+    plotting.savefig(fig34, outdir / "fig3_4_entropy.pdf")
 
     # ------------------------------------------------------------------
     # Combined plot: Fig. 5 crossover (a), Fig. 6 magnetization (b), thermal checks (c-d)
@@ -1860,7 +1860,7 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
     )
     ax5d.legend(h_d, lbl_d, loc="upper right", fontsize=7.0, ncol=1)
 
-    plotting.savepdf(fig5, outdir / "fig5_finite_h_and_thermal.pdf")
+    plotting.savefig(fig5, outdir / "fig5_finite_h_and_thermal.pdf")
 
     # Standalone 1-to-1 figures matching arXiv:2204.02923 Figs. 3–6 + Thermal Extension
     fig3_s = Figure(figsize=(6.4, 5.4))
@@ -1893,7 +1893,7 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
     ax3s_b.plot([], [], "--", color=plotting.INK, lw=0.95, label=r"Dashed: $\mathrm{Var}=1/N$ ($C=0.169$)")
     ax3s_b.set(xlabel=r"Subsystem size $L$", ylabel=r"$\overline{S}_2(L; N)$ [bits]", title=r"(b) Random WGS $V(M)|+\cdots+\rangle$: GOE $1/(2N)$ vs text $1/N$", xlim=(-2, max(wgs_Ns) + 4), ylim=(-0.2, float(sub_txt["S2_bits"].max()) * 1.48))
     ax3s_b.legend(loc="upper left", fontsize=7.0, ncol=2, columnspacing=0.8)
-    plotting.savepdf(fig3_s, outdir / "fig3_entropy.pdf")
+    plotting.savefig(fig3_s, outdir / "fig3_entropy.pdf")
 
     fig4_s = Figure(figsize=(7.0, 3.6))
     ax4s = fig4_s.add_subplot(111)
@@ -1906,7 +1906,7 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
     ax4s.text(1.54, c_ymax * 0.88, r"$g_c^{\mathrm{GCS}}\!\approx\!1.5\,J$", fontsize=8.5, ha="left", color=plotting.RUST)
     ax4s.set(xlabel=r"Transverse field $g / J$", ylabel=r"Volume-law slope $C(N)$ [bits/spin]", xlim=(-0.06, 3.06), ylim=(-0.004, c_ymax))
     ax4s.legend(loc="upper left", fontsize=8.0)
-    plotting.savepdf(fig4_s, outdir / "fig4_C_vs_g.pdf")
+    plotting.savefig(fig4_s, outdir / "fig4_C_vs_g.pdf")
 
     fig5_s = Figure(figsize=(7.0, 3.8))
     ax5s = fig5_s.add_subplot(111)
@@ -1927,7 +1927,7 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
     ax5s.set(xlabel=r"Transverse field $g / J$", ylabel=r"$\chi_{\mathrm{sg}} / N$ (solid, squares)", xlim=(-0.06, 3.06), ylim=(-0.03, 1.06), title=r"Longitudinal disorder crossover ($N = 50$, $1000$ realizations)")
     ax5s_r.set(ylabel=r"Slope $C(N)$ [bits/spin] (dashed, circles)", ylim=(-0.005, max(0.115, float(sub_h["C_bits"].max()) * 1.22)))
     ax5s.legend(l5s + [l_sol, l_das], lbl5s + [r"$\chi_{\mathrm{sg}}/N$ (left)", r"$C$ (right)"], loc="upper right", fontsize=7.6, ncol=2, columnspacing=0.9)
-    plotting.savepdf(fig5_s, outdir / "fig5_finite_h.pdf")
+    plotting.savefig(fig5_s, outdir / "fig5_finite_h.pdf")
 
     figS1_s = Figure(figsize=(7.0, 3.6))
     axS1 = figS1_s.add_subplot(111)
@@ -1943,7 +1943,7 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
         lbls1.extend([f"ED ($N={N_val}$)", f"GCS ($N={N_val}$)", f"CS ($N={N_val}$)"])
     axS1.set(xlabel=r"Transverse field $g / J$", ylabel=r"Total transverse magnetization $M_x$", xlim=(-0.06, 3.06), ylim=(-0.3, 1.05 * max(mx_sizes)))
     axS1.legend(hs1, lbls1, loc="lower right", ncol=2, fontsize=7.8, columnspacing=1.0)
-    plotting.savepdf(figS1_s, outdir / "figS1_magnetization.pdf")
+    plotting.savefig(figS1_s, outdir / "figS1_magnetization.pdf")
 
     fig_th = Figure(figsize=(10.2, 3.6))
     ax_th_l, ax_th_r = fig_th.subplots(1, 2)
@@ -1981,7 +1981,7 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
     ax_th_r.axhline(1.0, color=plotting.GRAY, lw=0.65, ls="--")
     ax_th_r.set(xlabel=r"Temperature $T / J$", ylabel=r"Thermal susceptibility $\chi_{\mathrm{sg}}(T, g)$", xlim=(0.05, 3.12), ylim=(0.8, max(4.5, float(df_th["chi_sg"].max()) * 1.12)), title=r"(b) Finite-temperature spin-glass melting ($N=8$)")
     ax_th_r.legend(htr, lbltr, loc="upper right", fontsize=7.0, ncol=1)
-    plotting.savepdf(fig_th, outdir / "fig_thermal_chart_b.pdf")
+    plotting.savefig(fig_th, outdir / "fig_thermal_chart_b.pdf")
 
     print(f"Saved all standalone and combined PDFs in {outdir}")
 

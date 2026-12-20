@@ -76,7 +76,7 @@ def main() -> None:
         )
         ax.legend(loc="upper right")
 
-        plotting.savepdf(fig, HERE / "fig5_spectra.pdf")
+        plotting.savefig(fig, HERE / "fig5_spectra.pdf")
         plt.close(fig)
 
 

@@ -18,7 +18,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import io
 import time
 from pathlib import Path
 
@@ -27,7 +26,6 @@ import jax.numpy as jnp
 import matplotlib
 import numpy as np
 from matplotlib.gridspec import GridSpec
-from PIL import Image
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -272,12 +270,9 @@ def make_figure(corr_6: dict[str, np.ndarray]) -> None:
         ax_c.text(-0.18, 1.02, "c)", transform=ax_c.transAxes, fontsize=11, fontweight="bold", va="top")
 
         WEB_DIR.mkdir(parents=True, exist_ok=True)
-        fig.savefig(OUT_DIR / "repro_1305_fig2.pdf", bbox_inches="tight")
-        buf = io.BytesIO()
-        fig.savefig(buf, format="png", dpi=200, bbox_inches="tight", facecolor="white")
-        buf.seek(0)
-        Image.open(buf).convert("RGB").save(WEB_DIR / "repro_1305_fig2.webp", "WEBP", quality=92, method=6)
-        plt.close(fig)
+        plotting.savefig(
+            fig, OUT_DIR / "repro_1305_fig2.pdf", webp=WEB_DIR / "repro_1305_fig2.webp", dpi=200, close=True
+        )
         print("Saved 1-to-1 1305.4577 Fig. 2 PDF & WebP")
 
 

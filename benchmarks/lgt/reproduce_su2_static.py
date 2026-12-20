@@ -370,7 +370,7 @@ def plot_fig4() -> None:
                 ax.set_ylabel(r"$C_2(L)$")
             ax.set_title(f"{panel_labels[3][ci]} Static correlation")
 
-        plotting.savepdf(fig, OUT_DIR / "fig4_su2_static.pdf")
+        plotting.savefig(fig, OUT_DIR / "fig4_su2_static.pdf")
         plt.close(fig)
 
 
@@ -397,7 +397,7 @@ def plot_fig5() -> None:
             ax.set_ylabel(r"$C_{\mathrm{dyn}}^\alpha(n_1, n)$")
             ax.set_title(title)
             ax.legend(loc="lower right", fontsize=8)
-        plotting.savepdf(fig, OUT_DIR / "fig5_su2_correlations.pdf")
+        plotting.savefig(fig, OUT_DIR / "fig5_su2_correlations.pdf")
         plt.close(fig)
 
 

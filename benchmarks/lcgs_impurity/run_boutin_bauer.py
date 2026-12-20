@@ -767,7 +767,7 @@ def render_figure(
     runs_root: Path,
     out_path: Path,
 ) -> None:
-    """Render publication-grade 2x2 PDF using gaussianx.plotting.style() and savepdf()."""
+    """Render publication-grade 2x2 PDF using gaussianx.plotting.style() and savefig()."""
     run_map = {r.id: r for r in runs(root=runs_root)}
     with ng.plotting.style():
         import matplotlib.pyplot as plt
@@ -974,7 +974,7 @@ def render_figure(
         ax_d.set_title(r"(d) Exact Fock-ED verification ($\dim = 400$)")
         ax_d.legend(loc="upper right", fontsize=7.6, frameon=False)
 
-        ng.plotting.savepdf(fig, out_path)
+        ng.plotting.savefig(fig, out_path)
         plt.close(fig)
 
 
