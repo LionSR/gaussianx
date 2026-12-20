@@ -34,6 +34,10 @@ JAX_PLATFORMS=cpu .venv/bin/python -u benchmarks/parity_impurity/reproduce_2501_
 
 # arXiv:1904.00932 (Figs. 3-11)
 JAX_PLATFORMS=cpu .venv/bin/python -u benchmarks/parity_impurity/reproduce_1904_00932.py
+# Figs. 8-11 at the published 100 sites per lead: one cached run per (row, amplitude), indices 0-15 for
+# --figs 10,11 (about 1.3 h per double-occupation task, 3 h per Kondo task, checkpointed); then assemble
+python benchmarks/parity_impurity/reproduce_1904_00932.py --figs 10,11 --profile full --pulse-task 0
+python benchmarks/parity_impurity/reproduce_1904_00932.py --figs 10,11 --profile full --compute-only  # runs -> data_1904/
 
 # arXiv:1801.05825 Figs. 1-4 at the published sizes (L = 400 chains, L = 200 leads): one cached
 # run per parameter point, about 1,000 core-hours in single-thread processes on a cluster

@@ -603,11 +603,18 @@ class CatalogueTest(unittest.TestCase):
                 L=np.array(8, dtype=np.int32),
                 flag=np.array(True),
             )
+            import xarray as xr
+
+            xr.Dataset({"runs": (("x", "y"), np.zeros((3, 8))), "L": ((), np.int32(8))}).to_netcdf(
+                root / "times.nc", engine="netcdf4"
+            )
             for spec in (
                 {"file": "summary.json", "field": "run/count"},
                 {"file": "table.csv", "field": "n"},
                 {"file": "times.npz", "field": "runs", "axis": 1},
                 {"file": "times.npz", "field": "L"},
+                {"file": "times.nc", "field": "runs", "axis": 1},
+                {"file": "times.nc", "field": "L"},
             ):
                 with self.subTest(source=spec):
                     self.assertEqual(scalar(spec, root), 8)
@@ -621,6 +628,9 @@ class CatalogueTest(unittest.TestCase):
                 {"file": "times.npz", "field": "runs"},
                 {"file": "times.npz", "field": "flag"},
                 {"file": "times.npz", "field": "L", "axis": 0},
+                {"file": "times.nc", "field": "runs"},
+                {"file": "times.nc", "field": "missing"},
+                {"file": "times.nc", "field": "L", "axis": 0},
             ):
                 with self.subTest(source=spec), self.assertRaises(ValueError):
                     scalar(spec, root)

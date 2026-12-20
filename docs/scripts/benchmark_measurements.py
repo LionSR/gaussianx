@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 def scalar(source: dict, root: Path) -> int | float | str:
-    """Read a JSON field, CSV column or row, or an NPZ scalar or dimension."""
+    """Read a JSON field, CSV column or row, or an NPZ or NetCDF scalar or dimension."""
     if not all(
         isinstance(source.get(k), str) and source[k].strip() for k in ("file", "field")
     ):
@@ -17,7 +17,7 @@ def scalar(source: dict, root: Path) -> int | float | str:
         raise ValueError(f"Missing file under benchmarks/: {source['file']}")
     field = source["field"]
     keys = {"file", "field"}
-    if path.suffix == ".npz" and "axis" in source:
+    if path.suffix in (".npz", ".nc") and "axis" in source:
         keys.add("axis")
     if path.suffix == ".csv" and "where" in source:
         keys.add("where")
@@ -64,25 +64,18 @@ def scalar(source: dict, root: Path) -> int | float | str:
         if len(values) != 1 or not values.isdisjoint({"", None}):
             raise ValueError(f"{path.name}: {field} must have one consistent value")
         value = json.loads(values.pop())
-    elif path.suffix == ".npz":
-        import numpy as np
-
+    elif path.suffix in (".npz", ".nc"):
+        array = _stored_array(path, field)
         axis = source.get("axis")
-        with np.load(path, allow_pickle=False) as arrays:
-            if field not in arrays:
-                raise ValueError(f"{path.name}: missing array {field}")
-            array = arrays[field]
-            if axis is None:
-                # A zero-dimensional array stores a setting such as a lead length
-                if array.ndim:
-                    raise ValueError(
-                        f"{path.name}: {field} is not a scalar; give an axis"
-                    )
-                value = array.item()
-            elif type(axis) is not int or not 0 <= axis < array.ndim:
-                raise ValueError(f"{path.name}: invalid dimension {field}[{axis}]")
-            else:
-                value = array.shape[axis]
+        if axis is None:
+            # A zero-dimensional array stores a setting such as a lead length
+            if array.ndim:
+                raise ValueError(f"{path.name}: {field} is not a scalar; give an axis")
+            value = array.item()
+        elif type(axis) is not int or not 0 <= axis < array.ndim:
+            raise ValueError(f"{path.name}: invalid dimension {field}[{axis}]")
+        else:
+            value = array.shape[axis]
     else:
         raise ValueError(f"Unsupported benchmark file {path.name}")
     if (
@@ -92,6 +85,23 @@ def scalar(source: dict, root: Path) -> int | float | str:
     ):
         raise ValueError(f"{path.name}: expected a scalar at {field}")
     return value
+
+
+def _stored_array(path: Path, field: str):
+    """One array of an NPZ archive or a NetCDF file written by `experiment.write_arrays`."""
+    if path.suffix == ".npz":
+        import numpy as np
+
+        with np.load(path, allow_pickle=False) as arrays:
+            if field not in arrays:
+                raise ValueError(f"{path.name}: missing array {field}")
+            return arrays[field]
+    import xarray as xr
+
+    with xr.open_dataset(path, engine="netcdf4") as dataset:
+        if field not in dataset.variables:
+            raise ValueError(f"{path.name}: missing array {field}")
+        return dataset[field].values
 
 
 def resolve_measurements(page: dict, root: Path) -> None:
