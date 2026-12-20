@@ -883,6 +883,11 @@ def slater_quadratic_transition(U_a: Array, U_b: Array, f) -> tuple[Array, objec
     dtype = jnp.result_type(U_a, U_b)
     n, n_occ = U_a.shape[-2:]
     batch = jnp.broadcast_shapes(U_a.shape[:-2], U_b.shape[:-2])
+    if n_occ == 0:
+        f0 = f(jnp.zeros((n, n), dtype=dtype))
+        return jnp.ones(batch, dtype=dtype), jax.tree.map(
+            lambda v: jnp.broadcast_to(jnp.asarray(v), (*batch, *jnp.asarray(v).shape)), f0
+        )
     Ua = jnp.broadcast_to(jnp.asarray(U_a, dtype=dtype), (*batch, n, n_occ)).reshape((-1, n, n_occ))
     Ub = jnp.broadcast_to(jnp.asarray(U_b, dtype=dtype), (*batch, n, n_occ)).reshape((-1, n, n_occ))
     M = Ua.conj().mT @ Ub
@@ -951,6 +956,10 @@ def slater_spinor_hubbard(U_a: Array, U_b: Array, h: Array, U: Array | float) ->
         raise ValueError(f"Spinor frames have {n2} modes, expected 2 * {h.shape[-1]}.")
     batch = jnp.broadcast_shapes(U_a.shape[:-2], U_b.shape[:-2])
     size = math.prod(batch)
+    if size == 0:
+        return jnp.zeros(batch, dtype=dtype), jnp.zeros(batch, dtype=dtype)
+    if n_occ == 0:
+        return jnp.ones(batch, dtype=dtype), jnp.zeros(batch, dtype=dtype)
     Ua = jnp.asarray(U_a, dtype=dtype)
     Ub = jnp.asarray(U_b, dtype=dtype)
     h = jnp.asarray(h, dtype=dtype)
