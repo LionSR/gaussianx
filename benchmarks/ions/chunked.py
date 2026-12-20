@@ -44,8 +44,12 @@ def main(
     chunk: int = 500,
     states: bool = False,
     random_seed: int = 0,
+    slow: float | None = None,
 ) -> None:
-    """Run the starts of one point; `only` takes "seed:fraction" items, e.g. "cdw:0.5"."""
+    """Run the starts of one point; `only` takes "seed:fraction" items, e.g. "cdw:0.5".
+
+    With `slow`, a chunk that takes more than this many seconds per step ends the run after its
+    checkpoint (exit code 75), so a job on an overloaded node can be resubmitted elsewhere."""
     H = solve.model(N, xi, F_z)
     charts = ground.initial_charts(H, N_e, seeds, fractions, np.random.default_rng(random_seed), warm)
     if only:
@@ -73,7 +77,8 @@ def main(
 
     for i, (seed, fraction) in enumerate(keys):
         while not bool(resumable.stopped(carries[i], gtol, maxiter)):
-            until = min(maxiter, (int(carries[i].steps) // chunk + 1) * chunk)
+            before = int(carries[i].steps)
+            until = min(maxiter, (before // chunk + 1) * chunk)
             t = perf_counter()
             c = carries[i] = jax.block_until_ready(
                 resumable.advance(fun, carries[i], *args, gtol=gtol, until=until, memory=30)
@@ -86,6 +91,8 @@ def main(
                    "chunk_seconds": dt, "elapsed": elapsed[i]}
             pd.DataFrame([row]).to_csv(trace_path, mode="a", header=not trace_path.exists(), index=False)
             print(f"{seed}:{fraction} until {until}: {dt:.1f} s", flush=True)
+            if slow is not None and dt > slow * max(int(c.steps) - before, 1):
+                raise SystemExit(75)
 
     rows, best = [], None
     for i, (seed, fraction) in enumerate(keys):
