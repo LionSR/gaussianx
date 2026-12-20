@@ -1,5 +1,5 @@
 task: kraus-trap-maps
-evidence: benchmarks/kraus_hubbard/data_1005/stage2_trap_maps.npz
+evidence: benchmarks/kraus_hubbard/data_1005/stage2_trap_maps.nc
 comparison: >-
   Converged rerun of the arXiv:1005.5284 Fig. 15 and Fig. 17 maps: 21 x 21 grids in (u, mu) on the
   10 x 10 lattice for V_t = 0 (PBC) and 0.05, 0.1, 0.25 (OBC), one run per (V_t, u) column

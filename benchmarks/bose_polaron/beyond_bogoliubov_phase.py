@@ -1,13 +1,13 @@
 """Reproduce arXiv:2306.09075 Figs. 9–12: Beyond-Bogoliubov analytical Landau phase diagram.
 
-Saves cached NPZ (`fig_2306_9_12_landau.npz`) and CSV (`fig4_beyond_bogoliubov.csv`),
+Saves cached NetCDF (`fig_2306_9_12_landau.nc`) and CSV (`fig4_beyond_bogoliubov.csv`),
 and renders strict 1-to-1 standalone PDFs matching the published subplot layouts:
   - fig_2306_9_landau_noU.pdf
   - fig_2306_10_landau_U.pdf
   - fig_2306_11_phasediag.pdf
   - fig_2306_12_massdiag.pdf
 
-Pass `--plot-only` to re-render all four PDFs instantly from the cached NPZ.
+Pass `--plot-only` to re-render all four PDFs instantly from the cached file.
 """
 
 from __future__ import annotations
@@ -25,10 +25,34 @@ from matplotlib.gridspec import GridSpec
 import numpy as np
 
 from gaussianx import plotting
+from gaussianx.experiment import read_arrays, write_arrays
 from gaussianx.models import bose_polaron as bp
 
 OUT = Path(__file__).resolve().parent
-CACHE_NPZ = OUT / "fig_2306_9_12_landau.npz"
+CACHE = OUT / "fig_2306_9_12_landau.nc"
+# Dimension names of the cached arrays; "x_10" indexes the points of each panel's own grid
+# `xs_10`. Arrays left out are scalars.
+DIMS = {
+    "x_9": ("x_9",),
+    "a_list_9": ("a_list_9",),
+    "E_coh_9": ("a_list_9", "x_9"),
+    "E_g_9": ("a_list_9", "x_9"),
+    "a_list_10": ("a_list_10",),
+    "ab_vals_10": ("ab_vals_10",),
+    "xmax_10": ("ab_vals_10",),
+    "xs_10": ("ab_vals_10", "x_10"),
+    "E_10": ("ab_vals_10", "a_list_10", "x_10"),
+    "ab_grid_11": ("ab_grid_11",),
+    "inva_grid_11": ("inva_grid_11",),
+    "E_map_11": ("inva_grid_11", "ab_grid_11"),
+    "inv_a_1st": ("ab_grid_11",),
+    "inv_a_inst": ("ab_grid_11",),
+    "inv_a_minus_11": ("ab_grid_11",),
+    "mass_grid": ("mass_grid",),
+    "ab_grid_12": ("ab_grid_12",),
+    "inva_c_map": ("mass_grid", "ab_grid_12"),
+    "ab_crit_boundary": ("mass_grid",),
+}
 
 
 def compute_all() -> dict[str, np.ndarray]:
@@ -220,8 +244,8 @@ def compute_all() -> dict[str, np.ndarray]:
         "inva_c_map": inva_c_map,
         "ab_crit_boundary": ab_crit_boundary,
     }
-    np.savez(CACHE_NPZ, **data)
-    print(f"Computed and cached {CACHE_NPZ.name} in {time.perf_counter() - t0:.2f} s.")
+    write_arrays(CACHE, data, DIMS)
+    print(f"Computed and cached {CACHE.name} in {time.perf_counter() - t0:.2f} s.")
     return data
 
 
@@ -392,8 +416,8 @@ def render_standalone_figs(data: dict[str, np.ndarray]) -> None:
 
 
 def main() -> None:
-    if "--plot-only" in sys.argv and CACHE_NPZ.exists():
-        data = dict(np.load(CACHE_NPZ))
+    if "--plot-only" in sys.argv and CACHE.exists():
+        data = read_arrays(CACHE, as_dict=True)
     else:
         data = compute_all()
     render_standalone_figs(data)

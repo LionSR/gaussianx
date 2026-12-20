@@ -28,7 +28,7 @@ Usage::
     python benchmarks/lcgs_impurity/reproduce_2105_01088.py --cluster --figs 4 5 6 7
 
     # Seed check of Figs. 1-3: shard k on the rotation seed of shard k + 3 (files *_seed3*), then
-    # assemble figs123_L500_seed3.npz; figures and summary_metrics.json stay on seed 0.
+    # assemble figs123_L500_seed3.nc; figures and summary_metrics.json stay on seed 0.
     python benchmarks/lcgs_impurity/reproduce_2105_01088.py --cluster --stage sgs --shard 0 --seed-shift 3
     python benchmarks/lcgs_impurity/reproduce_2105_01088.py --cluster --figs 1 2 3 --seed-shift 3
 """
@@ -53,6 +53,7 @@ import scipy.optimize as spopt
 
 import gaussianx as ng
 from gaussianx import tn
+from gaussianx.experiment import read_arrays, write_arrays
 from gaussianx.minimizers import minimize_gaussian_sum
 from gaussianx.models import lcgs_impurity
 from gaussianx.observable.entanglement import gaussian_sum_renyi2_profile
@@ -69,6 +70,50 @@ BENCH_DIR = Path(__file__).resolve().parent
 REPO_ROOT = BENCH_DIR.parents[1]
 DATA_DIR = BENCH_DIR / "data_2105"
 ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "boutin_bauer_2021_impurity"
+
+# Dimension names of the assembled figure caches. Each scan runs over its couplings (`ug_list`
+# or `g_list`); "site" is the chain site, "dmrg_run" every DMRG run including the reference,
+# and "weak" the weak couplings `weak_idx` of the two-channel collapse. Arrays left out are scalars.
+_GRID_123 = ("n_list", "R_vals")
+_UG, _G = ("ug_list",), ("g_list",)
+_RECORD = ("steps_all", "residual_all", "converged_all")
+DIMS = {
+    "figs123": {
+        "R_vals": ("R_vals",),
+        "n_list": ("n_list",),
+        **{name: _GRID_123 for name in ("E_grid", "var_grid", "sgs_wall", "steps_grid", "residual_grid", "converged_grid")},
+        "dmrg_bonds": ("dmrg_bonds",),
+        "dmrg_E": ("dmrg_bonds",),
+        **{f"dmrg_{name}": ("dmrg_run",) for name in ("wall", "max_bond", "converged")},
+        "sgs_plot_ranks": ("sgs_plot_ranks",),
+        "dmrg_plot_bonds": ("dmrg_plot_bonds",),
+    },
+    "fig4": {
+        **{name: _UG for name in ("ug_list", "E_all", "Sig_end", "xi_01", "xi_K", *_RECORD)},
+        "C_all": ("ug_list", "site"),
+        "r_odd": ("r_odd",),
+    },
+    "fig5": {
+        **{name: _UG for name in ("ug_list", "xi_KS_unit", *_RECORD)},
+        "full_ugs": ("full_ugs",),
+        **{name: ("l_all",) for name in ("l_all", "S2_free", "S2_free_U")},
+        **{name: ("ug_list", "l_all") for name in ("S2_raw", "S2_U", "S_imp_over_ln2")},
+        "l_col": ("l_col",),
+    },
+    "figs67": {
+        **{name: _G for name in ("g_list", "E_all", "n0_all", *_RECORD)},
+        "r_vals": ("r_vals",),
+        **{name: ("g_list", "r_vals") for name in ("K_all", "K_U_all", "K_2kf_all")},
+        "weak_idx": ("weak",),
+        "xi_2ck": ("weak",),
+        "r_col": ("r_col",),
+    },
+}
+
+
+def _figs123_dims(names) -> dict[str, tuple[str, ...]]:
+    """Dimension names of a Figs. 1-3 cache, whose correlation functions `C_*` depend on the plotted ranks and bonds."""
+    return DIMS["figs123"] | {name: ("site",) for name in names if name.startswith("C_")}
 
 
 # ---------------------------------------------------------------------------
@@ -750,10 +795,10 @@ def compute_figs123(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
     Missing shards (`siam_reference`, one `sgs_sequence` per n, `dmrg_scan`) are computed in-process;
     on a cluster run them as separate jobs with `--stage sgs --shard k` and `--stage dmrg` first.
     """
-    cache_path = DATA_DIR / f"figs123_L{cfg.siam_L}{_seed_tag(cfg)}.npz"
+    cache_path = DATA_DIR / f"figs123_L{cfg.siam_L}{_seed_tag(cfg)}.nc"
     if cache_path.exists() and not force:
         print(f"[Figs 1-3] Loading cached {cache_path}")
-        return dict(np.load(cache_path, allow_pickle=True))
+        return read_arrays(cache_path, as_dict=True)
 
     L, n_list = cfg.siam_L, cfg.siam_n_list
     print(f"=== [Figs 1-3] SIAM L={L}, U=t=1, U/Gamma=5, R=1..{cfg.siam_R_max}, n={n_list} ===")
@@ -821,16 +866,16 @@ def compute_figs123(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
     }
     out |= {f"C_sgs_R{r}": seqs[-1][f"C_sgs_R{r}"] for r in sgs_plot_ranks if r > 1}
     out |= {f"C_dmrg_m{m}": dm[f"C_dmrg_m{m}"] for m in cfg.dmrg_plot_bonds}
-    _savez(cache_path, **out)
+    write_arrays(cache_path, out, _figs123_dims(out))
     return out
 
 
 def compute_fig4(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
     """Compute SIAM + Wilson tail spin-spin correlations across 1/Gamma = 1..10 (Fig. 4)."""
-    cache_path = DATA_DIR / f"fig4_L{cfg.fig4_L_uni}_W{cfg.fig4_L_wilson}_R{cfg.fig4_R}.npz"
+    cache_path = DATA_DIR / f"fig4_L{cfg.fig4_L_uni}_W{cfg.fig4_L_wilson}_R{cfg.fig4_R}.nc"
     if cache_path.exists() and not force:
         print(f"[Fig 4] Loading cached {cache_path}")
-        return dict(np.load(cache_path, allow_pickle=True))
+        return read_arrays(cache_path, as_dict=True)
 
     L_uni, L_w, lam, R = cfg.fig4_L_uni, cfg.fig4_L_wilson, cfg.fig4_lambda, cfg.fig4_R
     L_tot = L_uni + L_w
@@ -945,17 +990,17 @@ def compute_fig4(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
         "converged_all": converged_all,
     }
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    np.savez(cache_path, **out)
+    write_arrays(cache_path, out, DIMS["fig4"])
     ckpt.clear()
     return out
 
 
 def compute_fig5(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
     """Compute SIAM Rényi-2 entanglement entropy S_2(l) and collapse (Fig. 5)."""
-    cache_path = DATA_DIR / f"fig5_L{cfg.fig5_L}_R{cfg.fig5_R}.npz"
+    cache_path = DATA_DIR / f"fig5_L{cfg.fig5_L}_R{cfg.fig5_R}.nc"
     if cache_path.exists() and not force:
         print(f"[Fig 5] Loading cached {cache_path}")
-        return dict(np.load(cache_path, allow_pickle=True))
+        return read_arrays(cache_path, as_dict=True)
 
     L, R = cfg.fig5_L, cfg.fig5_R
     ug_list = cfg.fig5_ug_list
@@ -1075,17 +1120,17 @@ def compute_fig5(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
         "collapse_mse": np.asarray(loss_5),
     }
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    np.savez(cache_path, **out)
+    write_arrays(cache_path, out, DIMS["fig5"])
     ckpt.clear()
     return out
 
 
 def compute_figs67(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
     """Compute symmetric 2CK correlations across all 15 g values (Figs. 6 & 7)."""
-    cache_path = DATA_DIR / f"figs67_2L{2 * cfg.tck_L_ch}_R{cfg.tck_R}.npz"
+    cache_path = DATA_DIR / f"figs67_2L{2 * cfg.tck_L_ch}_R{cfg.tck_R}.nc"
     if cache_path.exists() and not force:
         print(f"[Figs 6-7] Loading cached {cache_path}")
-        return dict(np.load(cache_path, allow_pickle=True))
+        return read_arrays(cache_path, as_dict=True)
 
     L_ch, R = cfg.tck_L_ch, cfg.tck_R
     g_list = cfg.tck_g_list
@@ -1220,7 +1265,7 @@ def compute_figs67(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
         "converged_all": converged_all,
     }
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    np.savez(cache_path, **out)
+    write_arrays(cache_path, out, DIMS["figs67"])
     ckpt.clear()
     return out
 
@@ -1999,12 +2044,12 @@ def main() -> None:
     parser.add_argument(
         "--force",
         action="store_true",
-        help="Force recomputation even if cached data_2105/*.npz exist.",
+        help="Force recomputation even if cached data_2105/*.nc exist.",
     )
     parser.add_argument(
         "--plot-only",
         action="store_true",
-        help="Skip computation and regenerate PDFs + WebP assets from cached data_2105/*.npz.",
+        help="Skip computation and regenerate PDFs + WebP assets from cached data_2105/*.nc.",
     )
     parser.add_argument(
         "--figs",
@@ -2051,38 +2096,28 @@ def run(cfg: ReproConfig, args: argparse.Namespace) -> None:
     d123 = d4 = d5 = d67 = None
     if figs & {1, 2, 3}:
         if args.plot_only:
-            d123 = dict(np.load(DATA_DIR / f"figs123_L{cfg.siam_L}.npz", allow_pickle=True))
+            d123 = read_arrays(DATA_DIR / f"figs123_L{cfg.siam_L}.nc", as_dict=True)
         else:
             d123 = compute_figs123(cfg, force=args.force)
 
     if 5 in figs or 4 in figs:
         if 5 in figs:
             if args.plot_only:
-                d5 = dict(np.load(DATA_DIR / f"fig5_L{cfg.fig5_L}_R{cfg.fig5_R}.npz", allow_pickle=True))
+                d5 = read_arrays(DATA_DIR / f"fig5_L{cfg.fig5_L}_R{cfg.fig5_R}.nc", as_dict=True)
             else:
                 d5 = compute_fig5(cfg, force=args.force)
-        elif (DATA_DIR / f"fig5_L{cfg.fig5_L}_R{cfg.fig5_R}.npz").exists():
-            d5 = dict(np.load(DATA_DIR / f"fig5_L{cfg.fig5_L}_R{cfg.fig5_R}.npz", allow_pickle=True))
+        elif (DATA_DIR / f"fig5_L{cfg.fig5_L}_R{cfg.fig5_R}.nc").exists():
+            d5 = read_arrays(DATA_DIR / f"fig5_L{cfg.fig5_L}_R{cfg.fig5_R}.nc", as_dict=True)
 
     if 4 in figs:
         if args.plot_only:
-            d4 = dict(
-                np.load(
-                    DATA_DIR / f"fig4_L{cfg.fig4_L_uni}_W{cfg.fig4_L_wilson}_R{cfg.fig4_R}.npz",
-                    allow_pickle=True,
-                )
-            )
+            d4 = read_arrays(DATA_DIR / f"fig4_L{cfg.fig4_L_uni}_W{cfg.fig4_L_wilson}_R{cfg.fig4_R}.nc", as_dict=True)
         else:
             d4 = compute_fig4(cfg, force=args.force)
 
     if figs & {6, 7}:
         if args.plot_only:
-            d67 = dict(
-                np.load(
-                    DATA_DIR / f"figs67_2L{2 * cfg.tck_L_ch}_R{cfg.tck_R}.npz",
-                    allow_pickle=True,
-                )
-            )
+            d67 = read_arrays(DATA_DIR / f"figs67_2L{2 * cfg.tck_L_ch}_R{cfg.tck_R}.nc", as_dict=True)
         else:
             d67 = compute_figs67(cfg, force=args.force)
 
