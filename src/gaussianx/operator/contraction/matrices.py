@@ -18,6 +18,7 @@ from ...vqs.gaussian import BosonKet
 from ...vqs.gaussian_sum import (
     GaussianSum,
     SlaterKet,
+    SymmetryProjector,
     _apply_symmetry_perms,
     _normalize_boson_ket,
     _normalize_symmetry_weights,
@@ -70,10 +71,21 @@ def row_matrix_elements(
     return jax.vmap(lambda a: _overlap_and_matrix_element(operator, a, nb))(state.branches)
 
 
+def _symmetry_images(symmetry: Array | SymmetryProjector, weights, spin_flip: bool, ref_dtype):
+    r"""Return `(images, w_q)`: the map from one branch to its `Q` images, and the projector weights."""
+    if isinstance(symmetry, SymmetryProjector):
+        if weights is not None or spin_flip:
+            raise ValueError("A SymmetryProjector carries its own weights; pass neither `weights` nor `spin_flip`.")
+        return symmetry.images, symmetry.weights.astype(jnp.result_type(symmetry.weights, ref_dtype))
+    p_arr = jnp.asarray(symmetry, dtype=jnp.int32)
+    w_q = _normalize_symmetry_weights(p_arr, weights, spin_flip=spin_flip, ref_dtype=ref_dtype)
+    return (lambda b: _apply_symmetry_perms(b, p_arr, spin_flip=spin_flip)), w_q
+
+
 def projected_hamiltonian_matrix(
     operator: Any,
     state: GaussianSum,
-    perms: Array,
+    perms: Array | SymmetryProjector,
     *,
     weights: Array | None = None,
     spin_flip: bool = False,
@@ -89,12 +101,14 @@ def projected_hamiltonian_matrix(
     \qquad
     H^{\mathrm{proj}}_{ab} = \sum_q \tilde{w}_q \langle a | \hat{O} \hat{U}(g_q) | b \rangle.
     $$
+
+    `perms` is an inverse site-permutation table `(Q, N)` with optional `weights` and
+    `spin_flip`, or a `SymmetryProjector` (spin rotations times permutations).
     """
-    p_arr = jnp.asarray(perms, dtype=jnp.int32)
     branches = state.branches
     ref_dtype = jnp.result_type(*(leaf.dtype for leaf in jax.tree.leaves(branches)))
-    w_q = _normalize_symmetry_weights(p_arr, weights, spin_flip=spin_flip, ref_dtype=ref_dtype)
-    transformed = jax.vmap(lambda b: _apply_symmetry_perms(b, p_arr, spin_flip=spin_flip))(branches)
+    images, w_q = _symmetry_images(perms, weights, spin_flip, ref_dtype)
+    transformed = jax.vmap(images)(branches)
 
     if isinstance(branches, (SlaterKet, SpinSlater)):
         q_n = int(w_q.shape[0])
@@ -133,40 +147,53 @@ def projected_row_matrix_elements(
     operator: Any,
     state: GaussianSum,
     new_branch: Any,
-    perms: Array,
+    perms: Array | SymmetryProjector,
     *,
     weights: Array | None = None,
     spin_flip: bool = False,
+    chunk_size: int | None = None,
 ) -> tuple[Array, Array, Array, Array]:
-    r"""Compute $O(M Q)$ symmetry-projected column `(s_vec, h_vec)` and diagonal `(s_diag, h_diag)` against `new_branch`."""
-    p_arr = jnp.asarray(perms, dtype=jnp.int32)
+    r"""Compute $O(M Q)$ symmetry-projected column `(s_vec, h_vec)` and diagonal `(s_diag, h_diag)` against `new_branch`.
+
+    `s_vec[a]` $= \sum_q \tilde{w}_q \langle a | \hat{U}(g_q) | \mathrm{new} \rangle$ and `s_diag` the same for
+    the new branch itself; `h_vec`, `h_diag` insert the operator. `perms` is as in
+    `projected_hamiltonian_matrix`. For `SlaterKet` and `SpinSlater` branches, `chunk_size` images are
+    contracted per step of a rematerialized scan, and each step picks the well-conditioned or the
+    singular contraction for itself.
+    """
     nb = _normalize_boson_ket(new_branch) if isinstance(new_branch, BosonKet) else new_branch
     ref_dtype = jnp.result_type(*(leaf.dtype for leaf in jax.tree.leaves(state.branches)))
-    w_q = _normalize_symmetry_weights(p_arr, weights, spin_flip=spin_flip, ref_dtype=ref_dtype)
-    nb_imgs = _apply_symmetry_perms(nb, p_arr, spin_flip=spin_flip)
+    images, w_q = _symmetry_images(perms, weights, spin_flip, ref_dtype)
+    nb_imgs = images(nb)
 
     if isinstance(state.branches, (SlaterKet, SpinSlater)):
         m = state.n_branches
         q_n = int(w_q.shape[0])
-        a_flat = jax.tree.map(
-            lambda x: jnp.broadcast_to(x[:, None, ...], (m, q_n, *x.shape[1:])).reshape(
-                (m * q_n, *x.shape[1:])
-            ),
-            state.branches,
-        )
-        b_flat = jax.tree.map(
-            lambda x: jnp.broadcast_to(x[None, ...], (m, q_n, *x.shape[1:])).reshape(
-                (m * q_n, *x.shape[1:])
-            ),
-            nb_imgs,
-        )
-        sq, hq = _overlap_and_matrix_element(operator, a_flat, b_flat)
-        s_vec = jnp.sum(w_q * sq.reshape((m, q_n)), axis=-1)
-        h_vec = jnp.sum(w_q * hq.reshape((m, q_n)), axis=-1)
-        sd_q, hd_q = _overlap_and_matrix_element(
-            operator, jax.tree.map(lambda x: x[None, ...], nb), nb_imgs
-        )
-        return s_vec, h_vec, jnp.sum(w_q * sd_q), jnp.sum(w_q * hd_q)
+        # Bras (M + 1, 1) against images (1, C): kernels keep per-image work out of the bra axis.
+        bras = jax.tree.map(lambda x, y: jnp.concatenate([x, y[None]], axis=0)[:, None], state.branches, nb)
+
+        def _contract(imgs, w):
+            sq, hq = _overlap_and_matrix_element(operator, bras, jax.tree.map(lambda x: x[None], imgs))
+            return sq @ w, hq @ w
+
+        if chunk_size is None or int(chunk_size) >= q_n:
+            s_all, h_all = _contract(nb_imgs, w_q)
+        else:
+            cs = int(chunk_size)
+            if cs < 1:
+                raise ValueError(f"chunk_size must be >= 1, got {chunk_size}.")
+            n_chunks = -(-q_n // cs)
+            pad = n_chunks * cs - q_n  # padded with copies of the first image at zero weight
+            chunks = jax.tree.map(
+                lambda x: jnp.concatenate([x, jnp.broadcast_to(x[:1], (pad, *x.shape[1:]))]).reshape(
+                    (n_chunks, cs, *x.shape[1:])
+                ),
+                nb_imgs,
+            )
+            w_chunks = jnp.pad(w_q, (0, pad)).reshape((n_chunks, cs))
+            s_c, h_c = jax.lax.map(jax.checkpoint(lambda x: _contract(*x)), (chunks, w_chunks))
+            s_all, h_all = jnp.sum(s_c, axis=0), jnp.sum(h_c, axis=0)
+        return s_all[:m], h_all[:m], s_all[m], h_all[m]
 
     def _pair_sh(a):
         sq, hq = jax.vmap(lambda img: _overlap_and_matrix_element(operator, a, img))(nb_imgs)

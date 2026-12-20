@@ -27,6 +27,7 @@ from .kets import HFBKet, SlaterKet, branch_overlap
 from .mixture import GaussianMixture
 from .projection import (
     SymmetryProjectedState,
+    SymmetryProjector,
     _apply_symmetry_perms,
     _normalize_symmetry_weights,
     project_parity,
@@ -44,6 +45,7 @@ __all__ = [
     "HFBKet",
     "SlaterKet",
     "SymmetryProjectedState",
+    "SymmetryProjector",
     "branch_overlap",
     "gaussian_sum_tdvp_rhs",
     "project_parity",

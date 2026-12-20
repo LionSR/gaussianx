@@ -154,7 +154,7 @@ def compute_table1_and_fig2_fig6_fig7(force: bool = False, cluster: bool = False
 
         if Ne == 14:
             obs = fed_projected_observables(
-                res["orbitals"], res["coeffs"], res["table"], 4, 4, compute_pairing=False, chunk_size=128
+                res["orbitals"], res["coeffs"], res["projector"], 4, 4, compute_pairing=False, chunk_size=128
             )
             obs_ne14[f"nk_U{U}"] = obs["nk"]
             obs_ne14[f"Sq_U{U}"] = obs["S_q"]
@@ -268,7 +268,7 @@ def compute_16x4_figs4_5_8_9(force: bool = False, cluster: bool = False):
 
         # Projected n(q), S(q), D(q) (and pairing for U=12t Fig. 9)
         obs = fed_projected_observables(
-            res["orbitals"], res["coeffs"], res["table"], 16, 4,
+            res["orbitals"], res["coeffs"], res["projector"], 16, 4,
             compute_pairing=(U == 12), chunk_size=64,
         )
         out[f"nk_U{U}"] = obs["nk"]

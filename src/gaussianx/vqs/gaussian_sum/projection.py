@@ -395,41 +395,80 @@ def project_su2_spin(
         raise TypeError(f"project_su2_spin expects SpinSlater or 2N-mode SlaterKet, got {type(ket).__name__}.")
 
     nb = exact_su2_grid(n_sites, n_electrons, S=S)[1] if n_beta is None else int(n_beta)
-    (r_dd, r_du, r_ud, r_uu), w_spin = su2_spin_grid(S, M, K, n_beta=nb, n_alpha=na, n_gamma=ng)
-    r_dd_j = jnp.asarray(r_dd, dtype=cdtype)
-    r_du_j = jnp.asarray(r_du, dtype=cdtype)
-    r_ud_j = jnp.asarray(r_ud, dtype=cdtype)
-    r_uu_j = jnp.asarray(r_uu, dtype=cdtype)
-    w_spin_j = jnp.asarray(w_spin, dtype=cdtype)
+    projector = SymmetryProjector.su2(
+        n_sites, S=S, M=M, K=K, n_beta=nb, n_alpha=na, n_gamma=ng, perms=perms, perm_weights=perm_weights,
+        dtype=cdtype,
+    )
+    return SymmetryProjectedState(reference=ref_ket, transformed=projector.images(ref_ket), weights=projector.weights)
 
-    U_dn = ref_ket.orbitals[:n_sites, :]
-    U_up = ref_ket.orbitals[n_sites:, :]
-    # Apply spin rotations: shape (Q_spin, 2*N, N_occ)
-    U_spin_dn = r_dd_j[:, None, None] * U_dn[None, :, :] + r_du_j[:, None, None] * U_up[None, :, :]
-    U_spin_up = r_ud_j[:, None, None] * U_dn[None, :, :] + r_uu_j[:, None, None] * U_up[None, :, :]
 
-    if perms is None:
-        U_all = jnp.concatenate([U_spin_dn, U_spin_up], axis=-2)
-        return SymmetryProjectedState(
-            reference=ref_ket,
-            transformed=SlaterKet(orbitals=U_all),
-            weights=w_spin_j,
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True, slots=True, eq=False)
+class SymmetryProjector:
+    r"""Images and weights of $\hat{P} = \sum_{q=1}^{Q} \tilde{w}_q \hat{R}_q \hat{T}_q$ on $2N$-mode `SlaterKet`s.
+
+    Each image composes a site permutation $\hat{T}_q$ (`perms[q]`, inverse permutation as in
+    `project_symmetry`) with a spin-$\tfrac{1}{2}$ rotation $\hat{R}_q$ that mixes the down and up
+    blocks of the orbitals, $U_\downarrow \mapsto r_{\downarrow\downarrow} U_\downarrow + r_{\downarrow\uparrow} U_\uparrow$
+    and $U_\uparrow \mapsto r_{\uparrow\downarrow} U_\downarrow + r_{\uparrow\uparrow} U_\uparrow$
+    with `spin[q] = [[r_dd, r_du], [r_ud, r_uu]]`. `SymmetryProjector.su2` builds the
+    $\mathrm{SU}(2)$ spin projector times a space-group projector (`arXiv:1408.2567`).
+    The projected matrices of `operator.contraction` accept it in place of `perms`.
+    """
+
+    perms: Array  # (Q, N) inverse site permutations
+    spin: Array  # (Q, 2, 2) spin-block rotation
+    weights: Array  # (Q,) projector weights including characters
+
+    @classmethod
+    def su2(
+        cls,
+        n_sites: int,
+        *,
+        S: float = 0.0,
+        M: float = 0.0,
+        K: float | None = None,
+        n_beta: int,
+        n_alpha: int = 1,
+        n_gamma: int = 1,
+        perms: Array | None = None,
+        perm_weights: Array | None = None,
+        dtype: Any = jnp.complex128,
+    ) -> SymmetryProjector:
+        r"""Spin projector $\hat{P}^S_{MK}$ on an $(n_\alpha, n_\beta, n_\gamma)$ grid, times the space-group projector of `perms`.
+
+        Images are ordered with the spin node outer and the permutation inner; the weights are
+        the products of the `su2_spin_grid` weights and `perm_weights` (default uniform $1/Q_{\mathrm{space}}$).
+        """
+        K = M if K is None else K
+        (r_dd, r_du, r_ud, r_uu), w_spin = su2_spin_grid(S, M, K, n_beta=n_beta, n_alpha=n_alpha, n_gamma=n_gamma)
+        rot = jnp.asarray(jnp.stack([jnp.stack([r_dd, r_du], -1), jnp.stack([r_ud, r_uu], -1)], -2), dtype=dtype)
+        if perms is None:
+            p_arr = jnp.arange(n_sites, dtype=jnp.int32)[None, :]
+            w_sp = jnp.ones((1,), dtype=dtype)
+        else:
+            p_arr = jnp.asarray(perms, dtype=jnp.int32)
+            if p_arr.ndim != 2 or int(p_arr.shape[1]) != n_sites:
+                raise ValueError(f"perms must have shape (Q_space, {n_sites}), got {p_arr.shape}.")
+            w_sp = _normalize_symmetry_weights(p_arr, perm_weights, spin_flip=False, ref_dtype=dtype).astype(dtype)
+        q_spin, q_space = rot.shape[0], p_arr.shape[0]
+        return cls(
+            perms=jnp.tile(p_arr, (q_spin, 1)),
+            spin=jnp.repeat(rot, q_space, axis=0),
+            weights=(jnp.asarray(w_spin, dtype=dtype)[:, None] * w_sp[None, :]).reshape(-1),
         )
 
-    p_arr = jnp.asarray(perms, dtype=jnp.int32)
-    if p_arr.ndim != 2 or int(p_arr.shape[1]) != n_sites:
-        raise ValueError(f"perms must have shape (Q_space, {n_sites}), got {p_arr.shape}.")
-    q_space = int(p_arr.shape[0])
-    w_sp = _normalize_symmetry_weights(p_arr, perm_weights, spin_flip=False, ref_dtype=cdtype).astype(cdtype)
-
-    # Compose spin rotations with spatial permutations (they commute!): (Q_spin, Q_space, 2*N, N_occ)
-    U_dn_sp = jax.vmap(lambda idx: U_spin_dn[:, idx, :], out_axes=1)(p_arr)
-    U_up_sp = jax.vmap(lambda idx: U_spin_up[:, idx, :], out_axes=1)(p_arr)
-    q_tot = int(w_spin_j.shape[0]) * q_space
-    U_all = jnp.concatenate([U_dn_sp, U_up_sp], axis=-2).reshape((q_tot, 2 * n_sites, ref_ket.orbitals.shape[-1]))
-    w_all = (w_spin_j[:, None] * w_sp[None, :]).reshape((q_tot,))
-    return SymmetryProjectedState(
-        reference=ref_ket,
-        transformed=SlaterKet(orbitals=U_all),
-        weights=w_all,
-    )
+    def images(self, ket: SlaterKet) -> SlaterKet:
+        r"""Return the `Q` images $\hat{R}_q \hat{T}_q |U\rangle$ of a $2N$-mode `SlaterKet` as a batched `SlaterKet`."""
+        if not isinstance(ket, SlaterKet):
+            raise TypeError(f"SymmetryProjector acts on 2N-mode SlaterKet, got {type(ket).__name__}.")
+        n = int(self.perms.shape[-1])
+        if ket.n_modes != 2 * n:
+            raise ValueError(f"SlaterKet has {ket.n_modes} modes, expected 2 * {n}.")
+        U = ket.orbitals
+        dtype = jnp.result_type(U, self.spin)
+        U_dn, U_up = U[self.perms, :], U[self.perms + n, :]  # (Q, N, N_occ)
+        r = self.spin.astype(dtype)[:, :, :, None, None]
+        out_dn = r[:, 0, 0] * U_dn + r[:, 0, 1] * U_up
+        out_up = r[:, 1, 0] * U_dn + r[:, 1, 1] * U_up
+        return SlaterKet(orbitals=jnp.concatenate([out_dn, out_up], axis=-2))

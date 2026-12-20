@@ -324,6 +324,55 @@ def test_slater_hubbard_interaction_double_zero_overlap():
     assert_allclose(pred_hub, ed_hub, atol=1e-13)
 
 
+@pytest.mark.parametrize("rank_deficiency", [0, 1, 2])
+def test_spinor_hubbard_and_wick_densities_at_zero_overlap(rank_deficiency):
+    """Spinor Hubbard elements, their derivative and pair densities match Fock space, also at S_ab = 0."""
+    n_sites, n_occ = 3, 3
+    rng = np.random.default_rng(11)
+    h = rng.normal(size=(n_sites, n_sites))
+    h = h + h.T
+    U_site = np.array([2.5, 1.0, 4.0])
+    sp_f = fock.FermionFock(2 * n_sites, n_occ)
+    n_ops = [np.asarray(x) for x in sp_f.number_ops()]
+    H_dense = np.asarray(fock.to_dense(fermion_quadratic_word(jnp.asarray(np.kron(np.eye(2), h))), sp_f)) + sum(
+        U_site[i] * n_ops[i] @ n_ops[n_sites + i] for i in range(n_sites)
+    )
+    Q, _ = np.linalg.qr(rng.normal(size=(2 * n_sites, 2 * n_sites)) + 1j * rng.normal(size=(2 * n_sites, 2 * n_sites)))
+    Ua = Q[:, :n_occ]
+    Ub = Q[:, :n_occ].copy()
+    Ub[:, :rank_deficiency] = Q[:, n_occ : n_occ + rank_deficiency]  # orthogonal to Ua: S_ab = 0
+    if rank_deficiency == 0:
+        Ub = np.linalg.qr(Ub + 0.3 * rng.normal(size=Ub.shape))[0]
+    dU = rng.normal(size=Ub.shape) + 1j * rng.normal(size=Ub.shape)
+    psi_a = np.asarray(fock.state_vector(SlaterKet(jnp.asarray(Ua)), sp_f))
+
+    def frame(t):
+        return Ub + t * dU  # not orthonormal off t = 0; both sides use the same frame
+
+    def exact(t):
+        return np.vdot(psi_a, H_dense @ np.asarray(fock.state_vector(SlaterKet(jnp.asarray(frame(t))), sp_f)))
+
+    def kernel(t):
+        _, h_ab = transition.slater_spinor_hubbard(jnp.asarray(Ua), jnp.asarray(frame(t)), jnp.asarray(h), U_site)
+        return jnp.stack([h_ab.real, h_ab.imag])
+
+    assert_allclose(complex(*kernel(0.0)), exact(0.0), atol=1e-12)
+    d_exact = (exact(1e-6) - exact(-1e-6)) / 2e-6
+    assert_allclose(complex(*jax.jacfwd(kernel)(0.0)), d_exact, atol=1e-7)
+    assert_allclose(complex(*jax.jacrev(kernel)(0.0)), d_exact, atol=1e-7)
+
+    def pair_density(G):
+        n = jnp.diagonal(G)
+        return jnp.outer(n, n) + jnp.diag(n) - G.T * G  # <n_p n_q>
+
+    psi_b = np.asarray(fock.state_vector(SlaterKet(jnp.asarray(Ub)), sp_f))
+    S, nn = transition.slater_quadratic_transition(jnp.asarray(Ua), jnp.asarray(Ub), pair_density)
+    nn_exact = np.array([[np.vdot(psi_a, n_p @ n_q @ psi_b) for n_q in n_ops] for n_p in n_ops])
+    assert_allclose(S, np.vdot(psi_a, psi_b), atol=1e-14)
+    assert np.abs(nn_exact).max() > 1e-2
+    assert_allclose(nn, nn_exact, atol=1e-13)
+
+
 # ---------------------------------------------------------------------------
 # 3. Fermionic Paired HFB / Bogoliubov Pfaffian Engine Tests (N = 4)
 # ---------------------------------------------------------------------------
