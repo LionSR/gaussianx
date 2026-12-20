@@ -19,7 +19,6 @@ Usage
 
 from __future__ import annotations
 
-import csv
 import math
 from pathlib import Path
 import time
@@ -324,11 +323,7 @@ def _export_csvs(kerr_runs: list[tuple[SingleRunConfig, Run]], bh_runs: list[tup
             data[f"{obs_label}_{tag}"] = arr["obs_tdvp"]
             data[f"fid_{tag}"] = arr["fidelity"]
             data[f"dE_{tag}"] = arr["energy_err"]
-        with path.open("w", newline="", encoding="utf-8") as fh:
-            writer = csv.writer(fh, lineterminator="\n")
-            writer.writerow(cols)
-            for i in range(len(times)):
-                writer.writerow([f"{float(data[c][i]):.10g}" for c in cols])
+        write_rows(path, ([f"{float(data[c][i]):.10g}" for c in cols] for i in range(len(times))), cols)
 
     _write_traj(HERE / "kerr_trajectories.csv", kerr_runs, "x")
     _write_traj(HERE / "bose_hubbard_trajectories.csv", bh_runs, "imbalance")
