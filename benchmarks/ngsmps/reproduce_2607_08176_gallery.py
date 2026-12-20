@@ -340,21 +340,20 @@ def compute_fig1(cluster: bool = False, force: bool = False) -> dict:
                 nstd_pbc[idop, ir, il] = float(np.std(np.asarray(res_p.moments.density)))
 
                 # OBC (unrestricted open chain): the lowest of the library's seeds and the state warm-started
-                # from the previous lambda, since continuation alone can stay on a higher branch. A start whose
-                # inner exact eigensolve fails is counted and dropped, not allowed to abort the others.
+                # from the previous lambda, since continuation alone can stay on a higher branch.
                 B_o = jnp.asarray(extended_1d_coupling(L_obc, g0, int(rg), pbc=False))
                 solve_o = partial(solve_ngsmps_realspace_ground, t_obc, U, B_o, om, be_o, tol=1e-5)
-                inits = [{"init_W_x": W, "init_density": n} for W, n in seeds_o(B_o).values()]
+                starts = {
+                    name: partial(solve_o, init_W_x=W, init_density=n)
+                    for name, (W, n) in seeds_o(B_o).items()
+                }
                 if prev_Wo is not None:
-                    inits.append({"init_W_x": prev_Wo, "init_matter": prev_mo})
-                starts = []
-                for init in inits:
-                    try:
-                        starts.append(solve_o(**init))
-                    except RuntimeError as err:
-                        failed_obc[idop, ir, il] += 1
-                        print(f"  [fig1] dop={idop}, rg={rg}, lam={lam}: start dropped ({err})", flush=True)
-                sol_o = solvers.lowest([r for r in starts if r.converged] or starts)
+                    starts["prev"] = partial(solve_o, init_W_x=prev_Wo, init_matter=prev_mo)
+                sol_o = solvers.lowest_start(starts, prefer_converged=True)
+                failed = sol_o.aux["failed_starts"]
+                failed_obc[idop, ir, il] = len(failed)
+                for name, err in failed.items():
+                    print(f"  [fig1] dop={idop}, rg={rg}, lam={lam}: start {name!r} dropped ({err})", flush=True)
                 log_obc[idop, ir, il] = sol_o
                 res_o = sol_o.value
                 prev_Wo = res_o.weyl.W_x

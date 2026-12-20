@@ -2,7 +2,6 @@
 
 import math
 from collections.abc import Callable, Mapping
-from functools import partial
 
 import equinox as eqx
 import jax
@@ -501,12 +500,16 @@ def lowest(results) -> SolveResult:
     return min(results, key=lambda r: math.inf if math.isnan(r.objective) else r.objective)
 
 
-def lowest_start(starts: Mapping[str, Callable[[], SolveResult]]) -> SolveResult:
+def lowest_start(
+    starts: Mapping[str, Callable[[], SolveResult]], *, prefer_converged: bool = False
+) -> SolveResult:
     """Run the solve of every start and return the result of lowest objective.
 
     A start whose solve raises `NotConverged` is dropped, so it cannot abort the others.
     `aux["failed_starts"]` of the result maps the name of each dropped start to its
-    message; `aux` must be a dictionary or `None`. Raises `NotConverged` if every start fails.
+    message; `aux` must be a dictionary or `None`. With `prefer_converged=True`, a
+    converged start is chosen over an unconverged one whenever at least one converged.
+    Raises `NotConverged` if every start fails.
     """
     results, failed = [], {}
     for name, solve in starts.items():
@@ -516,40 +519,9 @@ def lowest_start(starts: Mapping[str, Callable[[], SolveResult]]) -> SolveResult
             failed[name] = str(error)
     if not results:
         raise NotConverged(f"Every start failed: {failed}")
-    best = lowest(results)
+    pool = [r for r in results if r.converged] if prefer_converged else results
+    best = lowest(pool or results)
     return replace(best, aux={**(best.aux or {}), "failed_starts": failed})
-
-
-def polish_displaced(
-    solve, start, *, copies: int = 2, scale: float = 1e-3, seed: int = 0, displace=None
-) -> SolveResult:
-    """Solve from `start`, then again from displaced copies of the solution, and keep the lowest.
-
-    A descent that keeps the symmetries of its start can stop at a saddle point and report
-    convergence. `solve` maps a start to a `SolveResult` whose `value` is again a valid start;
-    the restarts go through `lowest_start`, so a failed restart is dropped and listed under
-    `"failed_starts"`.
-
-    Each of `copies` restarts begins at `displace(value, key)`. By default a variational state
-    moves by its own `perturb(key, scale)`: an absolute step `scale` on every leaf, then a
-    retraction to the manifold, so covariances stay physical. Any other PyTree has every real or
-    complex leaf moved as in `start_sensitivity`, by `scale` times that leaf's largest entry.
-    Pass `displace` for a value with custom constraints, such as a projector that must be
-    rotated by a unitary; `scale` is then unused.
-    """
-    found = solve(start)
-
-    def restart(key):
-        if displace is not None:
-            moved = displace(found.value, key)
-        elif hasattr(found.value, "perturb"):
-            moved = found.value.perturb(key, scale)
-        else:
-            moved = _displace(found.value, scale, key)
-        return solve(moved)
-
-    keys = jax.random.split(jax.random.key(seed), copies)
-    return lowest_start({"solution": lambda: found} | {f"displaced {i}": partial(restart, k) for i, k in enumerate(keys)})
 
 
 def _displace(tree, scale: float, key):

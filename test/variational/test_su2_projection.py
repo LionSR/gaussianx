@@ -139,14 +139,30 @@ def test_exact_su2_grid_projects_ghf_onto_singlet():
         assert abs(_total_spin_squared(project_su2_spin(ghf, S=0.0, M=0.0))) < 1e-12
 
 
-def test_greedy_fed_resumes_from_fixed_determinants():
-    """Resuming from the first saved determinant reproduces the energies; each step reports its L-BFGS convergence."""
+def test_greedy_fed_resumes_from_fixed_determinants(monkeypatch):
+    """Resuming from the first saved determinant reproduces the energies; each step reports convergence and monotonicity."""
+    from gaussianx.models import hubbard_fed
+
     with jax.enable_x64():
         spec = HubbardFEDSpec(Lx=2, Ly=2, n_electrons=4, t=1.0, U=4.0)
         kwargs = dict(n_det=2, ansatz="uhf", irrep="B1", max_opt_iter=20, seed=5)
         saved = []
         full = greedy_fed_hubbard(spec, **kwargs, on_step=lambda U, E, its, ok: saved.append(U))
-        assert full["converged"].all() and (full["iterations"] < 20).all() and len(saved) == 2
+        assert full["converged"].all() and full["monotone"].all() and (full["iterations"] < 20).all() and len(saved) == 2
         resumed = greedy_fed_hubbard(spec, **kwargs, fixed=saved[0])
         np.testing.assert_allclose(resumed["energies"], full["energies"], rtol=0, atol=1e-12)
         assert resumed["iterations"][0] == -1 and not resumed["converged"][0] and resumed["converged"][1]
+        assert resumed["monotone"].all()
+
+        # When a coarse overlap cut raises the energy and no tighter cut is available, `monotone` flags the step False.
+        monkeypatch.setattr(hubbard_fed, "_GEP_RTOL", 0.9999)
+        monkeypatch.setattr(hubbard_fed, "_GEP_RTOL_TIGHTER", ())
+        rng = np.random.default_rng(11)
+        u_hi_dn, _ = np.linalg.qr(rng.normal(size=(4, 2)))
+        u_hi_up, _ = np.linalg.qr(rng.normal(size=(4, 2)))
+        u_hi = np.zeros((8, 4), dtype=np.complex128)
+        u_hi[:4, :2], u_hi[4:, 2:] = u_hi_dn, u_hi_up
+        fixed_pair = np.stack([np.asarray(full["orbitals"][0]), u_hi], axis=0)
+        non_mono = greedy_fed_hubbard(spec, n_det=2, ansatz="uhf", irrep="B1", fixed=fixed_pair)
+        assert non_mono["energies"][1] > non_mono["energies"][0] + 1e-6
+        assert list(non_mono["monotone"]) == [True, False]

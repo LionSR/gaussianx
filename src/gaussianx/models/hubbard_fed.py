@@ -205,6 +205,8 @@ def greedy_fed_hubbard(
         Dictionary with `orbitals` `(n_det, 2N, Ne)`, `coeffs` `(n_det,)`,
         `energies` `(n_det,)` history, `iterations` and `converged` `(n_det,)` of each L-BFGS step,
         `overlap_cut` `(n_det,)`, the relative overlap cut each energy was solved with,
+        `monotone` `(n_det,)`, whether each step stayed at or below the previous energy (false
+        when no tighter overlap cut restored monotonicity),
         projected matrices `S_proj`, `H_proj`, and the `SymmetryProjector` `projector`.
     """
     from scipy.optimize import minimize
@@ -266,6 +268,7 @@ def greedy_fed_hubbard(
     energies: list[float] = []
     iterations: list[int] = []
     cuts: list[float] = []
+    monotone: list[bool] = []
     converged: list[bool] = []
     coeffs_cur = np.ones((1,), dtype=np.complex128)
     seed_dtype = jnp.complex128 if complex_orbitals else jnp.float64
@@ -319,18 +322,22 @@ def greedy_fed_hubbard(
         if m_prev == 0:
             e_step = float(np.real(h_nn / s_nn))
             coeffs_cur = np.array([1.0 / math.sqrt(max(float(np.real(s_nn)), 1e-30))], dtype=np.complex128)
+            is_monotone = True
         else:
             # Adding a determinant cannot raise the energy of the span. If the cut raises it, by dropping a
             # direction the previous span kept, solve again with a tighter cut.
+            is_monotone = False
             for cut in (_GEP_RTOL, *_GEP_RTOL_TIGHTER):
                 e_j, c_j = solve_generalized_eigen(H_prev, S_prev, rtol=cut)
-                if float(e_j) <= energies[-1] + 1e-12 * abs(energies[-1]):
+                is_monotone = float(e_j) <= energies[-1] + 1e-12 * abs(energies[-1])
+                if is_monotone:
                     break
             e_step = float(e_j)
             coeffs_cur = np.asarray(c_j, dtype=np.complex128)
 
         U_list.append(np.asarray(U_opt, dtype=np.complex128))
         cuts.append(cut)
+        monotone.append(is_monotone)
         energies.append(e_step)
         if on_step is not None:
             on_step(
@@ -344,6 +351,7 @@ def greedy_fed_hubbard(
         "energies": np.asarray(energies, dtype=np.float64),
         "iterations": np.asarray(iterations),
         "overlap_cut": np.asarray(cuts),
+        "monotone": np.asarray(monotone, dtype=bool),
         "converged": np.asarray(converged),
         "S_proj": np.asarray(S_prev),
         "H_proj": np.asarray(H_prev),
