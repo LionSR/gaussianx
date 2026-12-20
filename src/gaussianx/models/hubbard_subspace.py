@@ -484,8 +484,16 @@ def _blocks(matrix, sectors):
         yield _transform(matrix, sector.project)
 
 
-def _orbit_action(space: SpinSectorSpace, orbits: FockOrbits):
-    r"""Represent every site relabelling on the existing Fock basis, including its signs."""
+def orbit_action(space: SpinSectorSpace, orbits: FockOrbits) -> tuple[Array, Array]:
+    r"""Lift each site permutation to a signed permutation of a spinful Fock basis.
+
+    For a pair of rows $p,s$ in the two returned arrays, the group action
+    sends $|i\rangle$ to $s_i |p_i\rangle$. Its adjoint therefore acts on
+    a ket as `s * psi[p]`. Each array has shape $(|G|, \dim \mathcal H)$.
+    """
+    if space.n_sites != orbits.n_sites:
+        raise ValueError("The spin sector and group must act on the same number of sites.")
+
     def action(occ, count):
         occ = np.asarray(occ, dtype=int)
         bits = occ @ (1 << np.arange(space.n_sites))
@@ -515,7 +523,7 @@ def translation_sectors(space: SpinSectorSpace, lattice: PeriodicLattice, orbits
     if not len(indices):
         raise ValueError("The first translation must preserve the Hamiltonian.")
     order = lattice.translation_order(step)
-    images, signs = _orbit_action(space, orbits)
+    images, signs = orbit_action(space, orbits)
     p, phase = np.asarray(images[indices[0]]), np.asarray(signs[indices[0]])
     sectors = []
     for k in range(order):
@@ -533,7 +541,7 @@ def translation_sectors(space: SpinSectorSpace, lattice: PeriodicLattice, orbits
 
 
 def _orbit_average(matrix, space, orbits):
-    images, signs = _orbit_action(space, orbits)
+    images, signs = orbit_action(space, orbits)
 
     def add(i, acc):
         p, s = images[i], signs[i]

@@ -1,8 +1,8 @@
 # Introduction to methods { #introduction-to-methods-capabilities }
 
-One Gaussian tracks [four fermions on a ring](quickstart.ipynb) after the repulsion switches off. To capture the interference fringes of a [Kerr cat state](lcgs.ipynb#kerr), superpose several Gaussians.
+A single Gaussian describes [four fermions on a ring](quickstart.ipynb) after the repulsion switches off. To capture the interference fringes of a [Kerr cat state](lcgs.ipynb#kerr), superpose several Gaussians.
 
-## Which method should I pick?
+## Method selection { #which-method-should-i-pick }
 
 ![Start with a Gaussian for weak interactions. Dress electrons with phonons, use parity or superpositions for magnetic impurities, project Slater determinants or use four-mode blocks for repulsive Hubbard models, and use Wigner sums for cavities and bosonic qubits. Check small systems by exact diagonalization.][method-guide]
 
@@ -10,7 +10,7 @@ One Gaussian tracks [four fermions on a ring](quickstart.ipynb) after the repuls
 
 [method-guide]: ../assets/user_guide/methods.svg
 
-## Why start with a Gaussian state? { #why-variational-gaussian-and-non-gaussian-methods }
+## Gaussian states and Wick’s theorem { #why-variational-gaussian-and-non-gaussian-methods }
 
 A general pure state of $N$ fermionic modes needs $2^N$ amplitudes. A Gaussian needs only $O(N^2)$ numbers. Wick’s theorem gives every higher correlation from the first moments and covariance.
 
@@ -26,14 +26,14 @@ In the [one-site model](non_gaussian.ipynb), an electron shifts the oscillator�
 
 </figure>
 
-## What problems can `gaussianx` solve?
+## Applications { #what-problems-can-gaussianx-solve }
 
-[Explore six examples, from finding the ground state to tracking entanglement.][question-examples]
+[Examples of ground states, dynamics and entanglement][question-examples]
 
 [question-examples]: https://sirui-lu.com/gaussianx/user_guide/introduction/#what-problems-can-gaussianx-solve
 
 <details id="systems-and-typical-scales" markdown="1">
-<summary>What sets the system size?</summary>
+<summary>System size and memory requirements</summary>
 
 An exact electron solver stores every allowed configuration. A uniform Gaussian state needs just one small covariance block per momentum. That makes [Bose–Hubbard spectra](../benchmarks/bosonic_geometry/guaita_2019_bose_hubbard.md#figure-2-excitation-spectra-in-1d-2d-and-3d) feasible on much larger lattices.
 
@@ -41,14 +41,14 @@ An exact electron solver stores every allowed configuration. A uniform Gaussian 
 
 </details>
 
-## How the methods work { #entry-level-guide-to-the-six-core-methods }
+## Variational methods { #entry-level-guide-to-the-six-core-methods }
 
-### What does the covariance tell you? { #1-gaussian-states-bosongaussian-fermiongaussian-spinslater data-figure="squeezing" }
+### Displacement and covariance { #1-gaussian-states-bosongaussian-fermiongaussian-spinslater data-figure="squeezing" }
 
 A squeezed packet can narrow without moving. In `BosonGaussian`, the displacement $\Delta_R$ locates the center. The [covariance](../notation.md) $\Gamma_b$ stores widths and correlations.
 
 <details markdown="1">
-<summary>What does each state store?</summary>
+<summary>State representation and storage</summary>
 
 For $N$ bosonic modes, $\Gamma_b$ is a $2N \times 2N$ matrix. On a uniform lattice, `BlochBosonGaussian` stores one block per momentum. Storage grows linearly with the number of cells for a fixed unit cell.
 
@@ -82,7 +82,7 @@ Evaluate $\tilde H$ in the Gaussian reference. Unitarity preserves its entropy, 
 
 </details>
 
-#### Which transformation fits my system?
+#### Transformations by physical system { #which-transformation-fits-my-system }
 
 ![An electron distorts the lattice. Lee–Low–Pines follows a mobile impurity. Conserved parity separates a spin impurity from its bath. Gauss’s law couples distant charges on an open U(1) chain. Ising phases can entangle spins.][transformation-guide]
 
@@ -90,7 +90,7 @@ Evaluate $\tilde H$ in the Gaussian reference. Unitarity preserves its entropy, 
 
 [transformation-guide]: ../assets/user_guide/transformations.svg
 
-### Superposition or mixture? { #3-linear-combinations-mixtures-of-gaussians-gaussiansum-symmetryprojectedstate-gaussianmixture data-figure="interference" }
+### Coherent superpositions and statistical mixtures { #3-linear-combinations-mixtures-of-gaussians-gaussiansum-symmetryprojectedstate-gaussianmixture data-figure="interference" }
 
 `GaussianSum` adds amplitudes. They can cancel, leaving dark fringes. `GaussianMixture` adds probabilities, filling in the gaps. [Compare the two](lcgs.ipynb).
 
@@ -191,7 +191,7 @@ Lagrangian and McLachlan projections agree on Kähler manifolds. Elsewhere they 
 
 Near a stationary state, `observable.tangent.linearize` finds small oscillations. `observable.low_rank` gives [each mode’s response to a density probe](../benchmarks/bosonic_geometry/guaita_2019_bose_hubbard.md#figure-5-density-and-lattice-modulation-spectral-functions).
 
-## How can I check the answer? { #next-steps }
+## Accuracy checks { #next-steps }
 
 A [nonzero energy variance](examples.md#a-stationary-state-with-fluctuating-energy) rules out an eigenstate. Zero variance alone cannot identify the ground state. For small systems, compare with [exact diagonalization](../reference/gaussianx/fock/index.md).
 

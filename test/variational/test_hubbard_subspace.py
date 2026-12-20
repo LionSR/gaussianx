@@ -400,6 +400,13 @@ def test_translated_slater_lifts_keep_the_fermionic_signs():
             direct = ng.vqs.project_translation(state, lat, k)
             np.testing.assert_allclose(column, ng.fock.state_vector(direct, space), rtol=0, atol=1e-13)
 
+        H = ng.operator.Hubbard.triangular(lat, U=6.5, t_prime=0.57)
+        orbits = ht.FockOrbits.create(lat, H)
+        images, signs = hs.orbit_action(space, orbits)
+        ket = ng.fock.state_vector(state, space)
+        direct = jax.vmap(lambda p: ng.fock.state_vector(ng.vqs.SpinSlater(down[p], up[p]), space))
+        np.testing.assert_allclose(signs * ket[images], direct(orbits.permutations), atol=1e-13)
+
 
 def test_three_particles_on_a_periodic_plaquette():
     r"""The five branch times span all sectors reached from a seed on this plaquette."""
