@@ -647,14 +647,6 @@ def test_no_function_body_is_copied_between_modules():
     )
 
 
-# Private names still used outside the library, as {file: {name: reason}}.
-PRIVATE_USE_ALLOWED = {
-    "benchmarks/gfpeps/reproduce_gfpeps.py": {
-        "gaussianx.models.gfpeps._quaternion_gfpeps_from_chart": "directory owned by an open paper pull request",
-    },
-}
-
-
 def _import_bindings(tree: ast.AST) -> dict[str, str]:
     """Local name of every absolute import in `tree`, with the dotted name it refers to."""
     bound: dict[str, str] = {}
@@ -698,11 +690,9 @@ def test_benchmarks_and_examples_use_only_public_names():
             tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
             relative = path.relative_to(repo_root).as_posix()
             found |= {(relative, name) for name in _private_gaussianx_names(tree)}
-    allowed = {(path, name) for path, names in PRIVATE_USE_ALLOWED.items() for name in names}
-    assert not found - allowed, "Private names used outside the library:\n" + "\n".join(
-        f"  {path}: {name}" for path, name in sorted(found - allowed)
+    assert not found, "Private names used outside the library:\n" + "\n".join(
+        f"  {path}: {name}" for path, name in sorted(found)
     )
-    assert not allowed - found, f"Remove unused allowlist entries: {sorted(allowed - found)}"
 
 
 # Scripts that use a minimizer without looking at its convergence flag, as {file: reason}. Only remove entries.

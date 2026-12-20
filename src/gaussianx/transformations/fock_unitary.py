@@ -119,6 +119,108 @@ def _gather_columns(V: Array, col_idx: Array) -> Array:
     return jnp.moveaxis(V[:, idx], 0, -2)
 
 
+def _reference_frames(ref, a_dn_idx: Array | None, a_up_idx: Array | None) -> tuple[Array, Array, int]:
+    """Orbital frames of both spins and the site count; a canonical reference needs its eigenlabels."""
+    if _classify_ref(ref) == "slater":
+        return ref.down, ref.up, int(ref.down.shape[0])
+    if a_dn_idx is None or a_up_idx is None:
+        raise ValueError(
+            "CanonicalSpinSlater amplitude requires eigenlabels a_dn_idx and a_up_idx."
+        )
+    return _gather_columns(ref.V_dn, a_dn_idx), _gather_columns(ref.V_up, a_up_idx), ref.n_sites
+
+
+def _affine_phase(chi_0: Array | None, chi_1: Array | None, occupation: Array, batch: tuple[int, ...]) -> Array:
+    r"""Real phase $\chi_0 + \chi_1 \cdot n$ of occupations $n$ with shape `batch + (k,)`; zero when both are None."""
+    dt = jnp.result_type(*(x for x in (chi_0, chi_1) if x is not None), jnp.asarray(0.0).dtype)
+    out = jnp.zeros(batch, dtype=dt)
+    if chi_0 is not None:
+        if jnp.iscomplexobj(chi_0):
+            raise TypeError("Control phase offset chi_0 must be real.")
+        out = out + chi_0.astype(dt)
+    n_occ = occupation.shape[-1]
+    if chi_1 is not None and n_occ > 0:
+        if jnp.iscomplexobj(chi_1):
+            raise TypeError("Control phase coefficients chi_1 must be real.")
+        if chi_1.ndim < 1 or chi_1.shape[-1] != n_occ:
+            raise ValueError(f"chi_1 must have trailing axis {n_occ}, got {chi_1.shape}.")
+        out = out + jnp.einsum("...k,k->...", occupation.astype(dt), chi_1.astype(dt))
+    return out
+
+
+def _canonical_minor(
+    V: Array,
+    x: Array,
+    n_occ: int,
+    rows: Array,
+    cols: Array,
+    batch: tuple[int, ...],
+    dtype,
+    R_rows: Array | None = None,
+    R_cols: Array | None = None,
+) -> Array:
+    r"""Minor of $\tilde{A}$, or of $R_r \tilde{A} R_c^\dagger$ when `R_rows` and `R_cols` are given; one for an empty sector."""
+    if n_occ == 0:
+        return jnp.ones(batch, dtype=dtype)
+    A = _scaled_canonical_matrix(V, x, n_occ)
+    if R_rows is not None:
+        A = R_rows @ A @ R_cols.conj().mT
+    return pfaffian.det_smooth(_gather_submatrix_2d(A, rows, cols))
+
+
+def _sample_joint(key: Array, ref, n_samples: int | None, draw) -> JointFockSample:
+    """Return a `JointFockSample`, batched when `n_samples` is given, for a Slater or canonical reference.
+
+    `draw(key, W_dn, W_up)` returns the sorted down and up indices and the terms of
+    their log-probability; the label log-probability is added in front.
+    """
+    kind = _classify_ref(ref)
+    ns = None
+    if n_samples is not None:
+        ns = fock_slater._to_index(n_samples, "n_samples")
+        if ns < 0:
+            raise ValueError(f"n_samples must be non-negative, got {ns}.")
+
+    def assemble(
+        draw_key: Array, W_dn: Array, W_up: Array, a_dn, a_up, lp_terms: tuple[Array, ...]
+    ) -> JointFockSample:
+        s_dn, s_up, lp_fock = draw(draw_key, W_dn, W_up)
+        L = int(W_dn.shape[0])
+        log_prob, *rest = lp_terms + lp_fock
+        for term in rest:
+            log_prob = log_prob + term
+        return JointFockSample(
+            s_dn_idx=s_dn,
+            s_up_idx=s_up,
+            bits_dn=fock_slater.indices_to_bits(s_dn, L),
+            bits_up=fock_slater.indices_to_bits(s_up, L),
+            a_dn_idx=a_dn,
+            a_up_idx=a_up,
+            log_prob=log_prob,
+        )
+
+    if kind == "slater":
+
+        def sample_slater(draw_key: Array) -> JointFockSample:
+            return assemble(draw_key, ref.down, ref.up, None, None, ())
+
+        if ns is None:
+            return sample_slater(key)
+        return jax.vmap(sample_slater)(jax.random.split(key, ns))
+
+    k_lbl, k_fock = jax.random.split(key)
+    lbl = ref.sample_labels(k_lbl, n_samples=ns)
+
+    def sample_canonical(draw_key: Array, a_dn: Array, a_up: Array, lp_lbl: Array) -> JointFockSample:
+        return assemble(draw_key, ref.V_dn[:, a_dn], ref.V_up[:, a_up], a_dn, a_up, (lp_lbl,))
+
+    if ns is None:
+        return sample_canonical(k_fock, lbl.indices_dn, lbl.indices_up, lbl.log_prob)
+    return jax.vmap(sample_canonical)(
+        jax.random.split(k_fock, ns), lbl.indices_dn, lbl.indices_up, lbl.log_prob
+    )
+
+
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class SpinControlledRotation(Unitary):
@@ -245,27 +347,7 @@ class SpinControlledRotation(Unitary):
         d = jnp.asarray(d_bits)
         if d.ndim < 1:
             raise ValueError(f"Expected d_bits with shape (..., L), got {d.shape}.")
-        batch = d.shape[:-1]
-        if not self.has_phase:
-            return jnp.zeros(batch, dtype=jnp.asarray(0.0).dtype)
-        dt = jnp.result_type(
-            *(x for x in (self.chi_0, self.chi_1) if x is not None),
-            jnp.asarray(0.0).dtype,
-        )
-        out = jnp.zeros(batch, dtype=dt)
-        if self.chi_0 is not None:
-            if jnp.iscomplexobj(self.chi_0):
-                raise TypeError("Control phase offset chi_0 must be real.")
-            out = out + self.chi_0.astype(dt)
-        if self.chi_1 is not None:
-            if jnp.iscomplexobj(self.chi_1):
-                raise TypeError("Control phase coefficients chi_1 must be real.")
-            if self.chi_1.ndim < 1 or self.chi_1.shape[-1] != d.shape[-1]:
-                raise ValueError(
-                    f"chi_1 trailing axis must match L={d.shape[-1]}, got {self.chi_1.shape}."
-                )
-            out = out + jnp.einsum("...k,k->...", d.astype(dt), self.chi_1.astype(dt))
-        return out
+        return _affine_phase(self.chi_0, self.chi_1, d, d.shape[:-1])
 
     def rotation_matrix(self, d_bits: Array) -> Array:
         r"""Return the unitary $(..., L, L)$ orbital rotation $R_\uparrow(d) \in U(L)$."""
@@ -330,19 +412,7 @@ class SpinControlledRotation(Unitary):
         Supports both pure `SpinSlater` (with `a_dn_idx = a_up_idx = None`) and
         thermal `CanonicalSpinSlater` (conditioned on eigenlabels `a_dn_idx`, `a_up_idx`).
         """
-        kind = _classify_ref(ref)
-        if kind == "slater":
-            W_dn = ref.down
-            W_up = ref.up
-            L = int(W_dn.shape[0])
-        else:
-            if a_dn_idx is None or a_up_idx is None:
-                raise ValueError(
-                    "CanonicalSpinSlater amplitude requires eigenlabels a_dn_idx and a_up_idx."
-                )
-            L = ref.n_sites
-            W_dn = _gather_columns(ref.V_dn, a_dn_idx)
-            W_up = _gather_columns(ref.V_up, a_up_idx)
+        W_dn, W_up, L = _reference_frames(ref, a_dn_idx, a_up_idx)
 
         d_bits = fock_slater.indices_to_bits(s_dn_idx, L)
         W_up_rot = self.rotated_up_frame(W_up, d_bits)
@@ -396,18 +466,8 @@ class SpinControlledRotation(Unitary):
         )
         base_dt = jnp.result_type(ref.V_dn, ref.V_up, R_s, R_t)
 
-        if ref.n_dn == 0:
-            rho_dn = jnp.ones(batch, dtype=base_dt)
-        else:
-            A_dn = _scaled_canonical_matrix(ref.V_dn, ref.x_dn, ref.n_dn)
-            rho_dn = pfaffian.det_smooth(_gather_submatrix_2d(A_dn, s_dn, t_dn))
-
-        if ref.n_up == 0:
-            rho_up = jnp.ones(batch, dtype=base_dt)
-        else:
-            A_up = _scaled_canonical_matrix(ref.V_up, ref.x_up, ref.n_up)
-            A_up_rot = R_s @ A_up @ R_t.conj().mT
-            rho_up = pfaffian.det_smooth(_gather_submatrix_2d(A_up_rot, s_up, t_up))
+        rho_dn = _canonical_minor(ref.V_dn, ref.x_dn, ref.n_dn, s_dn, t_dn, batch, base_dt)
+        rho_up = _canonical_minor(ref.V_up, ref.x_up, ref.n_up, s_up, t_up, batch, base_dt, R_s, R_t)
 
         val = rho_dn * rho_up
         if self.has_phase:
@@ -462,68 +522,15 @@ class SpinControlledRotation(Unitary):
         Returns `JointFockSample(s_dn_idx, s_up_idx, bits_dn, bits_up, a_dn_idx, a_up_idx, log_prob)`
         with exact joint log-probability $\ln p_0(a) + \ln |\langle s_\downarrow, s_\uparrow | U | a \rangle|^2$.
         """
-        kind = _classify_ref(ref)
-        if n_samples is not None:
-            ns = fock_slater._to_index(n_samples, "n_samples")
-            if ns < 0:
-                raise ValueError(f"n_samples must be non-negative, got {ns}.")
-        else:
-            ns = None
 
-        if kind == "slater":
-            L = int(ref.down.shape[0])
-
-            def _draw_slater(draw_key: Array) -> JointFockSample:
-                k_dn, k_up = jax.random.split(draw_key)
-                s_dn = fock_slater.sample_slater_fock(k_dn, ref.down)
-                bits_dn = fock_slater.indices_to_bits(s_dn.sorted_indices, L)
-                W_up_rot = self.rotated_up_frame(ref.up, bits_dn)
-                s_up = fock_slater.sample_slater_fock(k_up, W_up_rot)
-                bits_up = fock_slater.indices_to_bits(s_up.sorted_indices, L)
-                return JointFockSample(
-                    s_dn_idx=s_dn.sorted_indices,
-                    s_up_idx=s_up.sorted_indices,
-                    bits_dn=bits_dn,
-                    bits_up=bits_up,
-                    a_dn_idx=None,
-                    a_up_idx=None,
-                    log_prob=s_dn.log_prob + s_up.log_prob,
-                )
-
-            if ns is None:
-                return _draw_slater(key)
-            return jax.vmap(_draw_slater)(jax.random.split(key, ns))
-
-        # CanonicalSpinSlater: draw eigenlabels first (using precomputed DP once), then Fock draws.
-        L = ref.n_sites
-        k_lbl, k_fock = jax.random.split(key)
-        lbl = ref.sample_labels(k_lbl, n_samples=ns)
-
-        def _draw_fock_given_labels(draw_key: Array, a_dn: Array, a_up: Array, lp_lbl: Array) -> JointFockSample:
+        def draw(draw_key: Array, W_dn: Array, W_up: Array):
             k_dn, k_up = jax.random.split(draw_key)
-            W_dn = ref.V_dn[:, a_dn]
-            W_up = ref.V_up[:, a_up]
             s_dn = fock_slater.sample_slater_fock(k_dn, W_dn)
-            bits_dn = fock_slater.indices_to_bits(s_dn.sorted_indices, L)
-            W_up_rot = self.rotated_up_frame(W_up, bits_dn)
-            s_up = fock_slater.sample_slater_fock(k_up, W_up_rot)
-            bits_up = fock_slater.indices_to_bits(s_up.sorted_indices, L)
-            return JointFockSample(
-                s_dn_idx=s_dn.sorted_indices,
-                s_up_idx=s_up.sorted_indices,
-                bits_dn=bits_dn,
-                bits_up=bits_up,
-                a_dn_idx=a_dn,
-                a_up_idx=a_up,
-                log_prob=lp_lbl + s_dn.log_prob + s_up.log_prob,
-            )
+            bits_dn = fock_slater.indices_to_bits(s_dn.sorted_indices, int(W_dn.shape[0]))
+            s_up = fock_slater.sample_slater_fock(k_up, self.rotated_up_frame(W_up, bits_dn))
+            return s_dn.sorted_indices, s_up.sorted_indices, (s_dn.log_prob, s_up.log_prob)
 
-        if ns is None:
-            return _draw_fock_given_labels(k_fock, lbl.indices_dn, lbl.indices_up, lbl.log_prob)
-        fock_keys = jax.random.split(k_fock, ns)
-        return jax.vmap(_draw_fock_given_labels)(
-            fock_keys, lbl.indices_dn, lbl.indices_up, lbl.log_prob
-        )
+        return _sample_joint(key, ref, n_samples, draw)
 
 
 def _condition_slater_frame_on_sites(
@@ -964,27 +971,7 @@ class SpinSymmetricControlLayer(Unitary):
                 f"got {dc.shape} and {uc.shape}."
             )
         batch = jnp.broadcast_shapes(dc.shape[:-1], uc.shape[:-1])
-        if not self.has_phase:
-            return jnp.zeros(batch, dtype=jnp.asarray(0.0).dtype)
-        dt = jnp.result_type(
-            *(x for x in (self.chi_0, self.chi_1) if x is not None),
-            jnp.asarray(0.0).dtype,
-        )
-        out = jnp.zeros(batch, dtype=dt)
-        if self.chi_0 is not None:
-            if jnp.iscomplexobj(self.chi_0):
-                raise TypeError("Control phase offset chi_0 must be real.")
-            out = out + self.chi_0.astype(dt)
-        if self.chi_1 is not None and self.n_control > 0:
-            if jnp.iscomplexobj(self.chi_1):
-                raise TypeError("Control phase coefficients chi_1 must be real.")
-            if self.chi_1.ndim < 1 or self.chi_1.shape[-1] != self.n_control:
-                raise ValueError(
-                    f"chi_1 must have trailing axis {self.n_control}, got {self.chi_1.shape}."
-                )
-            n_ctrl = (dc + uc).astype(dt)
-            out = out + jnp.einsum("...k,k->...", n_ctrl, self.chi_1.astype(dt))
-        return out
+        return _affine_phase(self.chi_0, self.chi_1, dc + uc, batch)
 
     def phase(self, d_bits: Array, u_bits: Array) -> Array:
         r"""Evaluate real scalar control phase $\chi(d_A, u_A)$ from full-site bitstrings `(..., L)`."""
@@ -1011,19 +998,7 @@ class SpinSymmetricControlLayer(Unitary):
         a_up_idx: Array | None = None,
     ) -> Array:
         r"""Exact signed Fock amplitude $\langle s_\downarrow, s_\uparrow | U_{\mathrm{sym}} | a_\downarrow, a_\uparrow \rangle$."""
-        kind = _classify_ref(ref)
-        if kind == "slater":
-            W_dn = ref.down
-            W_up = ref.up
-            L = int(W_dn.shape[0])
-        else:
-            if a_dn_idx is None or a_up_idx is None:
-                raise ValueError(
-                    "CanonicalSpinSlater amplitude requires eigenlabels a_dn_idx and a_up_idx."
-                )
-            L = ref.n_sites
-            W_dn = _gather_columns(ref.V_dn, a_dn_idx)
-            W_up = _gather_columns(ref.V_up, a_up_idx)
+        W_dn, W_up, L = _reference_frames(ref, a_dn_idx, a_up_idx)
         if L != self.n_sites:
             raise ValueError(f"Reference site count {L} does not match layer n_sites={self.n_sites}.")
 
@@ -1074,19 +1049,8 @@ class SpinSymmetricControlLayer(Unitary):
         )
         base_dt = jnp.result_type(ref.V_dn, ref.V_up, R_dn_s, R_up_s, R_dn_t, R_up_t)
 
-        if ref.n_dn == 0:
-            rho_dn = jnp.ones(batch, dtype=base_dt)
-        else:
-            A_dn = _scaled_canonical_matrix(ref.V_dn, ref.x_dn, ref.n_dn)
-            A_dn_rot = R_dn_s @ A_dn @ R_dn_t.conj().mT
-            rho_dn = pfaffian.det_smooth(_gather_submatrix_2d(A_dn_rot, s_dn, t_dn))
-
-        if ref.n_up == 0:
-            rho_up = jnp.ones(batch, dtype=base_dt)
-        else:
-            A_up = _scaled_canonical_matrix(ref.V_up, ref.x_up, ref.n_up)
-            A_up_rot = R_up_s @ A_up @ R_up_t.conj().mT
-            rho_up = pfaffian.det_smooth(_gather_submatrix_2d(A_up_rot, s_up, t_up))
+        rho_dn = _canonical_minor(ref.V_dn, ref.x_dn, ref.n_dn, s_dn, t_dn, batch, base_dt, R_dn_s, R_dn_t)
+        rho_up = _canonical_minor(ref.V_up, ref.x_up, ref.n_up, s_up, t_up, batch, base_dt, R_up_s, R_up_t)
 
         val = rho_dn * rho_up
         if self.has_phase:
@@ -1108,26 +1072,11 @@ class SpinSymmetricControlLayer(Unitary):
         with `fock_slater.sample_slater_fock` produces independent exact Born
         draws with exact joint `log_prob`.
         """
-        kind = _classify_ref(ref)
-        if n_samples is not None:
-            ns = fock_slater._to_index(n_samples, "n_samples")
-            if ns < 0:
-                raise ValueError(f"n_samples must be non-negative, got {ns}.")
-        else:
-            ns = None
-
-        L = ref.n_sites if kind == "canonical" else int(ref.down.shape[0])
+        L = ref.n_sites if _classify_ref(ref) == "canonical" else int(ref.down.shape[0])
         if L != self.n_sites:
             raise ValueError(f"Reference site count {L} does not match layer n_sites={self.n_sites}.")
 
-        def _draw_from_frames(
-            draw_key: Array,
-            W_dn: Array,
-            W_up: Array,
-            a_dn: Array | None,
-            a_up: Array | None,
-            lp_base: Array,
-        ) -> JointFockSample:
+        def draw(draw_key: Array, W_dn: Array, W_up: Array):
             k_cd, k_cu, k_sd, k_su = jax.random.split(draw_key, 4)
             d_ctrl, W_dn_cond, lp_cd = _condition_slater_frame_on_sites(
                 k_cd, W_dn, self.control_sites
@@ -1136,42 +1085,8 @@ class SpinSymmetricControlLayer(Unitary):
                 k_cu, W_up, self.control_sites
             )
             R_dn, R_up = self.spin_rotation_matrices_from_control(d_ctrl, u_ctrl)
-            W_dn_rot = R_dn @ W_dn_cond
-            W_up_rot = R_up @ W_up_cond
-            s_dn = fock_slater.sample_slater_fock(k_sd, W_dn_rot)
-            s_up = fock_slater.sample_slater_fock(k_su, W_up_rot)
-            bits_dn = fock_slater.indices_to_bits(s_dn.sorted_indices, L)
-            bits_up = fock_slater.indices_to_bits(s_up.sorted_indices, L)
-            return JointFockSample(
-                s_dn_idx=s_dn.sorted_indices,
-                s_up_idx=s_up.sorted_indices,
-                bits_dn=bits_dn,
-                bits_up=bits_up,
-                a_dn_idx=a_dn,
-                a_up_idx=a_up,
-                log_prob=lp_base + lp_cd + lp_cu + s_dn.log_prob + s_up.log_prob,
-            )
+            s_dn = fock_slater.sample_slater_fock(k_sd, R_dn @ W_dn_cond)
+            s_up = fock_slater.sample_slater_fock(k_su, R_up @ W_up_cond)
+            return s_dn.sorted_indices, s_up.sorted_indices, (lp_cd, lp_cu, s_dn.log_prob, s_up.log_prob)
 
-        if kind == "slater":
-            zero_lp = jnp.asarray(0.0, dtype=ref.down.real.dtype)
-
-            def _draw_slater(draw_key: Array) -> JointFockSample:
-                return _draw_from_frames(draw_key, ref.down, ref.up, None, None, zero_lp)
-
-            if ns is None:
-                return _draw_slater(key)
-            return jax.vmap(_draw_slater)(jax.random.split(key, ns))
-
-        k_lbl, k_fock = jax.random.split(key)
-        lbl = ref.sample_labels(k_lbl, n_samples=ns)
-
-        def _draw_can(draw_key: Array, a_dn: Array, a_up: Array, lp_lbl: Array) -> JointFockSample:
-            return _draw_from_frames(
-                draw_key, ref.V_dn[:, a_dn], ref.V_up[:, a_up], a_dn, a_up, lp_lbl
-            )
-
-        if ns is None:
-            return _draw_can(k_fock, lbl.indices_dn, lbl.indices_up, lbl.log_prob)
-        return jax.vmap(_draw_can)(
-            jax.random.split(k_fock, ns), lbl.indices_dn, lbl.indices_up, lbl.log_prob
-        )
+        return _sample_joint(key, ref, n_samples, draw)
