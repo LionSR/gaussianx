@@ -49,11 +49,11 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
-from .._state import VariationalState
-from ..gaussian.fermions import cayley_unitary, majorana_interleaved_to_blocked, nambu_covariance
-from ..geometry.phase import plaquette_chern_number
-from ..geometry.tangent import symmetric_function
-from .gaussian import FermionGaussian
+from ..._state import VariationalState
+from ...gaussian.fermions import cayley_unitary, majorana_interleaved_to_blocked, nambu_covariance
+from ...geometry.phase import plaquette_chern_number
+from ...geometry.tangent import symmetric_function
+from ..gaussian import FermionGaussian
 
 
 # ---------------------------------------------------------------------------
