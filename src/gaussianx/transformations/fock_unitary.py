@@ -24,9 +24,7 @@ Provides:
 """
 
 from dataclasses import dataclass, field
-import functools
 import math
-import operator
 from typing import Literal, NamedTuple
 
 import jax
@@ -188,6 +186,9 @@ def _sample_joint(key: Array, ref, n_samples: int | None, draw) -> JointFockSamp
     ) -> JointFockSample:
         s_dn, s_up, lp_fock = draw(draw_key, W_dn, W_up)
         L = int(W_dn.shape[0])
+        log_prob, *rest = lp_terms + lp_fock
+        for term in rest:
+            log_prob = log_prob + term
         return JointFockSample(
             s_dn_idx=s_dn,
             s_up_idx=s_up,
@@ -195,7 +196,7 @@ def _sample_joint(key: Array, ref, n_samples: int | None, draw) -> JointFockSamp
             bits_up=fock_slater.indices_to_bits(s_up, L),
             a_dn_idx=a_dn,
             a_up_idx=a_up,
-            log_prob=functools.reduce(operator.add, lp_terms + lp_fock),
+            log_prob=log_prob,
         )
 
     if kind == "slater":
