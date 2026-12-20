@@ -61,17 +61,23 @@ def _random_squeezed_gamma_q(
 
 @pytest.mark.slow
 def test_stepped_and_compiled_ngsed_agree():
-    """The Python-stepped loop (`NetKetEDBackend`) matches the compiled loop (`QuSpinEDBackend`) to < 1e-11 on 2x2."""
+    """The Python-stepped loop in the full space matches the compiled loop in symmetry sectors to < 1e-11 on 2x2."""
     pytest.importorskip("quspin")
-    pytest.importorskip("netket")
-    from gaussianx.ed import NetKetEDBackend, QuSpinEDBackend, plan
+    from gaussianx.ed import QuSpinEDBackend, plan
+
+    class SteppedED(QuSpinEDBackend):
+        """Without `sector_matrices`, `evolve_td_ngsed` steps this backend from Python."""
+
+        @property
+        def sector_matrices(self):
+            raise AttributeError("sector_matrices")
 
     with jax.enable_x64():
         lat = PeriodicLattice.square(2, 2)
         U_val, om_val, g_val = 3.0, 2.0, 1.3
         A_vec = jnp.array([0.21, -0.17], dtype=jnp.float64)
 
-        backend = NetKetEDBackend(lat.n_sites, 2, 2)
+        backend = SteppedED(lat.n_sites, 2, 2)
         H = EffectiveHubbardHamiltonian.from_hopping(lat.hopping_matrix(A_vec=A_vec), U=U_val)
         sectors = QuSpinEDBackend(lat.n_sites, 2, 2, sectors=plan(H, lattice=lat, n_particles=(2, 2)))
         assert isinstance(backend, MatterBackend) and isinstance(sectors, MatterBackend)
@@ -90,7 +96,7 @@ def test_stepped_and_compiled_ngsed_agree():
         for key in ("N_pi", "S_pi", "n_d", "m_z2", "n_ph", "P_s", "P_d", "E_kin", "E_U"):
             np.testing.assert_allclose(float(obs_be[key]), float(obs_ed[key]), atol=1e-11, err_msg=key)
 
-        # 2. Real time with the CF4-Krylov integrator; NetKet rebuilds its operators at every step, so the run is short
+        # 2. Real time with the CF4-Krylov integrator
         st_hub_ed = solve_ngsed_ground(lat, 2, 2, U=4.0, omega=2.0, g=0.0, tol=1e-12, backend=sectors).checked().value
         st_hub_be = solve_ngsed_ground(lat, 2, 2, U=4.0, omega=2.0, g=0.0, tol=1e-12, backend=backend).checked().value
 

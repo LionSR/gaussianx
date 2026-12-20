@@ -15,7 +15,7 @@ Packages form a five-layer directed acyclic graph verified by AST inspection in 
 | Layer 2 (operators and contractions) | `operator` (`terms`, `contraction`, analytic Hamiltonians, `fock_hubbard`) | Layers 0–2. |
 | Layer 3 (solvers, drivers, exact Fock, observables) | `solvers`, `minimizers/` (`lbfgs`, `riemannian`, `lcgs`), `driver/`, `fock/` (`spaces`, `compile`, `lift`, `solve`), `observable/`, `plotting` | Layers 0–3. `driver` must never import `fock`, `observable`, `models`, `tn`, or `ed`; `fock` must never import `driver`, `observable`, `models`, `tn`, or `ed`; `observable` must never import `models`, `tn`, or `ed`. |
 | Layer 4 (specialized models and workflows) | `models.*` (including `models/ising.py`), `experiment/` | Layers 0–4. |
-| Optional leaf adapters | `tn/` (`[tn]` Quimb), `ed/` (`[ed]` NetKet, `[quspin]` QuSpin) | Explicit import only; zero imports from core `gaussianx`. `tn` must never import `driver`, `models`, `observable`, or `ed`; `ed` must never import `driver`, `observable`, `models`, or `tn`. |
+| Optional leaf adapters | `tn/` (`[tn]` Quimb), `ed/` (`[quspin]` QuSpin) | Explicit import only; zero imports from core `gaussianx`. `tn` must never import `driver`, `models`, `observable`, or `ed`; `ed` must never import `driver`, `observable`, `models`, or `tn`. |
 
 Directory roles:
 
@@ -128,8 +128,8 @@ uvx ruff check src test examples benchmarks
 #    nightly run execute the full suite (`pytest -q`).
 .venv/bin/python -m pytest -q -m "not slow"
 
-# 4. Adapters to quimb, NetKet and QuSpin, after a change to `tn/` or `ed/`
-#    (needs the `tn`, `ed` and `quspin` extras; CI runs these nightly, not on pull requests).
+# 4. Adapters to quimb and QuSpin, after a change to `tn/` or `ed/`
+#    (needs the `tn` and `quspin` extras; CI runs these nightly, not on pull requests).
 .venv/bin/python -m pytest -q test/tn test/ed
 
 # 5. Documentation: benchmark records, diagrams and site, as in the Docs workflow
@@ -156,5 +156,5 @@ At the end of every major wave of new models or benchmarks, run a structured cle
 ## 7. Project scope and migration history
 
 - Neural tensor networks (`FeedforwardTNS`) and Rényi VMC live in separate repositories. Cross-benchmarks compare matched Hamiltonians, boundary conditions, units, and observables without adding a runtime dependency.
-- Optional tensor-network and external exact-diagonalization adapters (`gaussianx.tn` via `gaussianx[tn]`, `gaussianx.ed` via `gaussianx[ed]` / `gaussianx[quspin]`) must remain optional extras with deferred third-party imports and zero top-level imports in the core package.
+- Optional tensor-network and external exact-diagonalization adapters (`gaussianx.tn` via `gaussianx[tn]`, `gaussianx.ed` via `gaussianx[quspin]`) must remain optional extras with deferred third-party imports and zero top-level imports in the core package.
 - The distribution name is `gaussianx`, imported as `gaussianx`. The table in [section 1](#1-package-layering-and-directory-boundaries) names the packages; the [API reference](https://sirui-lu.com/gaussianx/reference/gaussianx/) lists every module.
