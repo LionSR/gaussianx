@@ -104,10 +104,10 @@ Choose a task to see what the paper reports and what still needs checking. You c
 ### Bath resolution and lattice size
 
 - [ ] **[Kraus & Cirac (2010) · Figs. 15, 17, 21](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/kraus_hubbard/#fig-15-10055284-trap-center-density-phase-maps-n_mathrmcenteru-mu)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-kraus-trap-maps)<br>
-     The Fig. 15 and Fig. 17 maps are converged (1,763 of 1,764 points). Rerun the slow Fig. 21 ramps, record where they stop being reproducible, and compare the late ramp with the paper.
+     All 1,764 points have converged and the slow ramps reached their endpoints. Test the original plotting coordinates and potential offsets against the saved states in Figs. 15 and 17. Check the initial interaction and sweep rate of Fig. 21 against the original time grid. [**Open**](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_sector_minima.csv)
 
 - [ ] **[Kraus, Lewenstein & Cirac (2013) · Table I, Fig. 2](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/kraus_hubbard/#table-i-13054577-10times-10-repulsive-hubbard-energies-and-pairing-witness-mathcalmrho)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-kraus-table1-rerun)<br>
-    **Partial** The converged FSBS₄ lies below the published energy at (3, −0.5) and (6, −1.5) and 0.42 above it at (5, −1). Try more fixed-N starts at (5, −1), and compare S(π,π) at (6, −1.5), 48.1 here against the published 8.0.
+     The fixed-number search accounts for the quartet energy at (5, −1). At (6, −1.5) check whether the original correlation profiles in Fig. 2 use the same origin, displacement convention and spin axis as one another. [**Open**](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1305_4577_table1.csv)
 
 - [ ] **[Ashida et al. (2019 PRL) · Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/polarons/ashida_2019_boson_kondo/#1905-fig4)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-magnetization)<br>
     **Partial** **Inferred** **Basis cutoff** **Settings** The page shows the converged basis (160 modes, 4,800 grid points; 192 and 256 modes agree to within 2 kHz). The paper used 80 modes, which put the peaks off by up to 21% against the converged result. The peaks depend on the unreported penalty strength (the density law follows its schedule), and in the field scan the peak rises slowly with the field instead of following the paper's shift. Compare again once the penalty strength and the tabulated scattering potentials are known (question rydberg-spin-traces).
@@ -122,7 +122,7 @@ Choose a task to see what the paper reports and what still needs checking. You c
     **Partial** **Inferred** **Basis cutoff** Rerun the Q* bisection and the DOS ground states to convergence, refuse capped solves, and check whether the equal-mass collective peak settles at 0.690 or 0.720 against the paper's 0.71.
 
 - [ ] **[Kraus & Cirac (2010) · Figs. 10–11](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/kraus_hubbard/#fig-10-10055284-equal-time-spinspin-correlation-function-cmathbfy)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-kraus-spin-profile)<br>
-    **Convention** Compare the profile along the published path, returning along the diagonal. The per-u Néel axis fit to the digitized Figs. 10 and 11 is stored in 1005_5284_fig10_axis_fit.csv; the paper's own axis choice remains unknown.
+    **Inferred** **Convention** Use the original spin directions or states, if available, to test the directions inferred from the sixteen readings per coupling in Fig. 10. Compare the resulting structure factors with the Fig. 11 path, including the peak at (π,π). [**Inferred**](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig10_11_comparison.csv)
 
 - [ ] **[Wahl, Haßler, Tu, Cirac & Schuch (2014) · Fig. 2](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-2)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wahl-bulk)<br>
      Compare the axial and diagonal slopes with the paper's exponent and check them against the other grid sizes.

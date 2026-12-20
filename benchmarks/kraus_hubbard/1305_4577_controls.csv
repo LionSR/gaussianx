@@ -1,0 +1,2 @@
+t0_error,U0_error,h4_ground,h4_residual,eq77_plus,eq77_minus,E_ed,E_ghft,E_fsbs4,M_ghft,M_fsbs4,witness_ghft,witness_fsbs4,residual_ghft,residual_fsbs4,converged_ghft,converged_fsbs4
+0.0,3.552713678800501e-15,-1.0,0.0,0.0,0.0,-7.634603054907388,-7.260141586660217,-7.415374681390176,0.9999999999999996,1.485395075997337,True,True,1.2054372881153504e-14,5.4173469557832114e-12,True,True

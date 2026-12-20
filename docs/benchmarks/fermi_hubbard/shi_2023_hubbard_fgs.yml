@@ -5,17 +5,19 @@ label: Hubbard pairs
 order: 120
 nav_title: Pair binding
 subtitle: Chains and squares
-scope_note: We calculated the Gaussian states in all six figures at the stated lattice sizes. The energy errors in Fig. 4 can be checked directly at $L=10$. The imbalanced energies in Fig. 6 differ from the published curves.
+scope_note: The Gaussian calculations cover all six figures. At seven points the reported binding energy exceeds the largest value attainable by a Gaussian state with the prescribed mean number. The matrix product state data are published references.
 
 intro: |-
-  The attractive Hubbard model admits pairing at arbitrarily weak attraction in the thermodynamic limit. On a finite ring or square, discrete one-particle levels can delay the onset of pairing in a Gaussian state. The observables here are the binding energy of a pair, the energy per site and the probability that a site is doubly occupied.
+  At equal mean spin populations a bound on the one-body density matrix gives the least energy attainable by any Gaussian state on the periodic attractive lattice. It distinguishes errors in the minimization from discrepancies that persist even at the minimum. For unequal populations the choice of stationary state matters, and an energy curve can also be tested by its slope.
+
+  This paper provides an independent test of the Gaussian variational method on rings and squares. It compares energies, double occupancies and errors across different fillings. The comparison below uses the figure numbers and numerical data of [arXiv:2308.06700v1](https://arxiv.org/abs/2308.06700v1).
 
 papers:
   - arxiv: 2308.06700v1
     tags: [calculated]
     authors: Shi, He, Liu & Zhang (2023)
     comparison: Figs. 1–6
-    coverage: Gaussian predictions for 20–60 sites in one dimension and squares of side 4–10. Numerical differences remain in Figs. 1, 5 and 6. The published denominators are available at $L=60$ in Fig. 2 and $L=10$ in Fig. 4.
+    coverage: Gaussian energies and double occupancies on rings of 20, 40 and 60 sites and squares of side 4, 6, 8 and 10. Several published ordinates and estimates of the relative error remain unexplained.
     references:
       eq23: S3.E25
       fig1: S2.F1
@@ -33,177 +35,309 @@ citation: |-
 method: |-
   The hopping is $-t$ on nearest-neighbour bonds with periodic boundary conditions. The on-site interaction is $U n_{i\uparrow}n_{i\downarrow}$. We write $V$ for the number of sites and $\rho_\sigma=\langle N_\sigma\rangle/V$ for the density of each spin. In the balanced case both densities equal $\rho$. The Gaussian calculation imposes the densities in expectation. A particle–hole transformation on one spin maps $U<0$, $\rho_\downarrow=1-\rho_\uparrow$ to a balanced repulsive model. The transformation is exact. The energy minimization in the transformed frame is variational.
 
+  All reported energies exclude the chemical potential. The two-body comparison shifts the bottom of the one-particle band to zero. Elsewhere energies are per site in units of $t$. A matrix product state (MPS) energy or double occupancy used for comparison is read from the paper. The one-dimensional Lieb–Wu calculation and the projector Monte Carlo estimates on squares are separate checks.
+
 modules: |-
-  `gaussianx.models.hubbard_fgs`, `gaussianx.vqs.FermionGaussian`, `gaussianx.vqs.SpinSlater`, `gaussianx.operator.Hubbard`, `gaussianx.minimizers.minimize`, `gaussianx.solvers.bracketed` · **Benchmark script:** [reproduce_2308_06700.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/reproduce_2308_06700.py)
+  `gaussianx.models.hubbard_equilibrium`, `gaussianx.models.hubbard_fgs`, `gaussianx.vqs.FermionGaussian`, `gaussianx.vqs.SpinSlater`, `gaussianx.operator.Hubbard`, `gaussianx.models.hubbard_projector`
 
 compute: |-
-  The saved CPU calculations used double precision. The four stages took 20.3, 187.7, 7.7 and 112.3 seconds. The historical time for the second stage includes 186.4 seconds for five matrix product state checks. These are excluded from the comparison. The script now uses published MPS data only. The archives store observables, with no residual or stopping flag for each variational point. The imbalanced chain calculations keep the lowest of two spin-mixed starts and a separate collinear solution. The squares use one spin-mixed start at each imbalance. The other endpoints of the chain descents were not saved.
+  The calculations use double precision on CPUs. Interval bounds use 192-bit arithmetic. At equal spin populations there are 595 interacting parameter points and 21 free limits. For unequal populations and the half-filled controls the calculations cover 2,504 starts at 96 interacting points, counting starts separately in each variational family. At half filling the first spin-mixed and collinear trials start from the same Néel determinant at $g=2,\ldots,12$. The independent projector checks use 4,080 chains at 584 settings. Exact diagonalization tests 24 interacting points on the periodic $4\times 4$ square. The timings and the numerical tests for changing the implementation are in the [calculation notes](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/README.md).
 
 notes:
+  - id: note-bound-at-fixed-mean-number
+    note: A bound on the Gaussian binding energy
+    tags: [method]
+    refs: [fig1, fig2, fig3, fig4, fig5, fig6]
+    body: |-
+      For $V$ sites and $\langle N\rangle=2m$, put $p_k=(n_{k\uparrow}+n_{-k\downarrow})/2$. Write $\epsilon_k=-2t\sum_j\cos k_j$. The [fixed-number expectation bound](../../user_guide/hubbard_minimum.ipynb) gives, for every even Gaussian state and $g=-U>0$,
+
+      $$E\ge 2\sum_k\epsilon_k p_k-\frac{gm^2}{V}-\frac{g}{V}\left(\sum_k\sqrt{p_k(1-p_k)}\right)^2.$$
+
+      A product of pairs attains the right side for any admissible occupations. A weighted quadratic lower bound and a trial product with the prescribed mean number enclose the minimum total energy to $2\times10^{-14}t$ and the mean double occupancy of any minimizer to $10^{-10}$. No translation or spin symmetry is imposed on the states in the lower bound.
+
+      Among 410 directly comparable readings at nonzero interaction and equal spin populations, 392 overlap the intervals at the precision of the PDF. Seven binding energies in [Fig. 1(a)][fig1] exceed the variational limit. Three double occupancies in [Fig. 5][fig5] and eight energies in [Fig. 6(a)][fig6] differ from the minimizing values. An individual reading outside the minimizing interval could come from a nonoptimal state. The joint test below also uses the reported energy.
+
+      [Energy and occupancy intervals](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_gaussian_bounds.csv) · [Comparison with the drawings](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_bound_comparison.csv)
   - id: note-compare-the-1d-curves-with-bethe-ansatz-and-identify-the-2d-reference-data
-    note: Compare the 1D curves with Bethe ansatz and identify the 2D reference data
+    note: Reference energies for relative errors
     tags: [method]
     refs: [fig2, fig3, fig4, fig5, fig6]
     parts:
-      - title: Independent exact 1D baseline (Figs. [2][fig2], [3][fig3], [6][fig6])
+      - title: Published matrix product states
         body: |-
-          The particle–hole transformation on an even ring preserves the boundary conditions. We use the finite-ring Lieb–Wu equations as an independent comparison for the energies and double occupancies. The authors’ matrix product state energies are available at $L=60$ in Fig. 2, and for all four fillings in Fig. 6(a). The smaller rings in Fig. 2(c,d) have only published ratios.
-      - title: Published Fig. 2(b) strong-coupling MPS curve
+          Use the MPS energy shown in [Fig. 2(a,b)][fig2] or [Fig. 6(a)][fig6] at the same size, filling and coupling. No denominator is recovered from a published error. The smaller rings in [Fig. 2(c,d)][fig2] have published errors but no separate MPS energies. Solving the finite-ring Lieb–Wu equations supplies a different comparison.
+      - title: One ring with two reported reference energies
         body: |-
-          At $L=60$, $\rho=1/2$ and $U/t=-12$, the matrix product state energies per site read from Figs. 2(b) and 6(a) are $-6.19513t$ and $-6.22269t$. The finite-ring Bethe ansatz gives $-6.22516t$. Using our Gaussian energy with the first published value gives a relative error of $0.478\%$. Fig. 2(d) gives $0.919\%$. The difference exceeds the coordinate rounding of the paths. These observations alone do not identify the cause.
-      - title: Spin-imbalanced chains in Fig. 6
-        body: |-
-          The authors report a random initial state. The local search in the repulsive frame either permits spin mixing or keeps separate spin orbitals. In both cases a global spin rotation sets $\langle S_z\rangle=0$ before the inverse particle–hole transformation. It can turn collinear order into a transverse spin texture and hence into a nonzero pair amplitude. The name `fflo` in the archive identifies the unrestricted search. It does not establish finite-momentum pairing. The collinear solution has a lower energy at $\rho_\uparrow=3/8$ and $U/t=-5,-4$. At half filling the two columns use a single balanced BCS solution. At $U=0$ the two searches also share the free state. The comparison counts each common solution once.
-      - title: A check on the three curves in each energy comparison
-        body: |-
-          The [check using only the published curves](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_published_ratios.csv) compares $|1-a/b|$ with a separately drawn error $r$, where $a$ is the published Gaussian energy and $b$ the published reference. For reading allowances $d_a,d_b,d_r$ the combined bound is $d_r+(d_a+|a/b|d_b)/(|b|-d_b)$. The difference exceeds this bound at 7 of 26 points in Fig. 2 and 5 of 52 in Fig. 6, all five at half filling. All 26 in Fig. 4 agree. These checks concern the internal consistency of the figures. They supply no independent Gaussian energies.
-      - title: Reading the comparison curves
-        body: |-
-          The [digitization script](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/digitize_2308_06700.py) reads 1,036 numerical values from the vector paths and marker centres on pages 4–6 of the v1 PDF. Labelled ticks set each vertical scale. The [published values](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/published_2308_06700.csv) include allowances of 0.002 PDF points for path coordinates and 0.03 points for marker centres. These allow for rounding in the figure. They give no estimate of Monte Carlo sampling error. The [comparison table](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_comparison.csv) reports each local value, its difference from the indicated curve and the reading allowance. Experimental points appear only in the authors’ panels, for context. The calculations do not use them.
+          At $L=60$, $\rho=1/2$ and $U/t=-12$ the MPS energies per site in [Figs. 2(b)][fig2] and [6(a)][fig6] are $-6.19513t$ and $-6.22269t$. The finite-ring Lieb–Wu result is $-6.22516t$. The Gaussian minimum is $-6.16551t$. Using the first MPS value gives an error of $0.478\%$, whereas [Fig. 2(d)][fig2] gives $0.919\%$. The difference exceeds the propagated uncertainty in the drawn coordinates.
 
+          The [check using only the published curves](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_published_ratios.csv) compares $|1-a/b|$ with a separately drawn error $r$, where $a$ is the published Gaussian energy and $b$ the published reference. For reading allowances $d_a,d_b,d_r$ the combined bound is $d_r+(d_a+|a/b|d_b)/(|b|-d_b)$. The difference exceeds this bound at 7 of 26 points in Fig. 2 and 5 of 52 in Fig. 6, all five at half filling. All 26 in Fig. 4 agree. These checks concern the internal consistency of the figures. They supply no independent Gaussian energies.
+
+          On the same half-filled $L=60$ ring all 13 pairs of errors in Figs. 2(d) and 6(b) have overlapping reading intervals. Intersect them first, then [test all choices of the two published energy curves](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_shared_ring.csv). With the Gaussian energy from Fig. 2(b), the MPS from Fig. 2(b) accounts for seven common errors, and the MPS from Fig. 6(a) for thirteen. The Gaussian energy from Fig. 6(a) gives six and eight. The computed minimum gives seven and thirteen. This identifies a consistent combination after inspection. It leaves the source of the reported errors open.
+      - title: Squares
+        body: |-
+          The Monte Carlo energies in [Fig. 4(a,b)][fig4] supply the denominators at $L=10$. For $L=4,6,8$ only the errors in (c,d) are available. The independently sampled projector results on these sizes have finite projection length and time step. The bars show sampling uncertainty only. Experimental points remain in the original [Figs. 5][fig5] and [6][fig6] only.
+      - title: Energy slopes and double occupancy
+        body: |-
+          Write $g=-U/t$, $e_g=E_g/(Vt)$ and $d_g$ for the double occupancy per site. Using the ground state at each coupling as a trial at the next gives $d_g\le e_g-e_{g+1}\le d_{g+1}$. On the $10\times10$ square at quarter filling all twelve pairs of published Monte Carlo values satisfy these inequalities. At half filling the drawings alone violate them at $g=8,9,11$. Keeping the occupancy intervals fixed, the smallest extra half-width needed for each energy interval is $0.004020805t$ per site. This measures a discrepancy between the drawings. The statistical errors of the underlying samples are unknown.
+
+          If the numerators in [Fig. 4(c,d)][fig4] are the Gaussian minima at the specified mean populations, the same test applies to all four sizes. Even allowing either sign of each error, ten of 88 adjacent pairs at nonzero coupling cannot satisfy both the plotted errors and the plotted Monte Carlo occupancies. This consistency test supplies no missing reference energies.
+
+          [Published slopes](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_qmc_slopes.csv) · [Test using both signs of the error](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_ratio_slopes.csv)
+      - title: Sampling and projection errors
+        body: |-
+          For the 100 selected projector estimates, the largest split-chain diagnostics for energy and double occupancy are $1.123$ and $1.096$, respectively, rounded up. At length 64 halving the step from $0.025$ to $0.0125$ changes the double occupancy by more than twice the standard error of the difference at 42 of 96 points. The bars in the figures omit this systematic effect. See the [time-step comparison](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_steps.csv) and [sampling diagnostics](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/README.md#sampling-checks-and-comparison-with-the-drawings).
+
+          One can sum the finite product of transfer matrices directly on the two- and four-site rings. Compare this with the sampled path for the same initial determinant, time step and cuts. Eleven of twelve pointwise 95% intervals contain the finite-product value. The exception is the two-site energy at the outer boundary. At $U/t=-4$ on a $4\times4$ square, all fourteen ground-state energy intervals contain the result of exact diagonalization. Only eight of fourteen double occupancies do. At half filling and $U/t=-4$ the length-64 calculation at step $0.0125$ gives $0.384675\pm0.000168$, compared with $0.384874$. See the [small systems](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_checks.csv) and [changes with step, length and sampling](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_production.csv).
+
+          At $U/t=-4$ and both fillings the energies per site and double occupancies from the even inversion sector and the fully symmetric sector agree to within $6.1\times10^{-15}$ in hopping units. This checks the symmetry reduction.
+
+          [Full square symmetry](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_exact_square.csv) · [Inversion symmetry](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_exact_square_inversion.csv)
+      - title: Projector measurements
+        body: |-
+          Each file records means over 32 sweeps, including equilibration. Use the chain index to identify size, coupling, step, projection length and seed for each run. The two rings test the transfer product. The squares supply the independent comparisons in [Figs. 4][fig4] and [5][fig5] and at half filling in the repulsive problem.
+
+          [Chain index](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_chains.csv) · [Estimates for every setting](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_estimates.csv) · [SAFIRE checks](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_safire.csv) · [JAX and SAFIRE timings](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_projector_timing.csv)
+
+          | Lattice | Discarded sweeps | Retained sweeps | Blocks of 32 sweeps |
+          | --- | ---: | ---: | --- |
+          | Rings | 256 | 4,096 | [L = 2](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/1d_L2_w256_n4096.nc) · [L = 4](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/1d_L4_w256_n4096.nc) |
+          | Squares | 256 | 1,024 | [L = 4](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/2d_L4_w256_n1024.nc) · [L = 6](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/2d_L6_w256_n1024.nc) · [L = 8](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/2d_L8_w256_n1024.nc) · [L = 10](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/2d_L10_w256_n1024.nc) · [L = 12](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/2d_L12_w256_n1024.nc) |
+          | Squares | 512 | 2,048 | [L = 4](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/2d_L4_w512_n2048.nc) · [L = 6](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/2d_L6_w512_n2048.nc) · [L = 8](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/2d_L8_w512_n2048.nc) · [L = 10](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/2d_L10_w512_n2048.nc) · [L = 12](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/2d_L12_w512_n2048.nc) |
+          | Squares | 2,048 | 16,384 | [L = 4](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/2d_L4_w2048_n16384.nc) · [L = 6](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/2d_L6_w2048_n16384.nc) · [L = 8](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/2d_L8_w2048_n16384.nc) · [L = 10](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/projector_blocks/2d_L10_w2048_n16384.nc) |
+      - title: Reading precision
+        body: |-
+          The vector paths and marker centres on pages 4–6 give 1,091 readings in 19 panels, including 156 MPS references. The calibration uses labelled ticks. If $|e-e_0|\le r<|e_0|$ then the contribution of the reference uncertainty to $|1-E/e|$ is bounded by $|E/e_0|\,r/(|e_0|-r)$. Add the uncertainty of the separately read ratio. Reading intervals describe the drawing, not the numerical accuracy of its source.
+
+          [Digitization](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/digitize_2308_06700.py) · [Published data](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/published_2308_06700.csv) · [Comparison at each point](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_comparison.csv)
   - id: note-lattice-sizes-and-cached-results-for-figs-26
-    note: Lattice sizes and cached results for Figs. 2–6
+    note: Lattice sizes, conventions and convergence
     tags: [size]
     refs: [fig2, fig3, fig4, fig5, fig6]
     body: |-
-      The four archives contain [two-body binding](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/data_2308/stage1_two_body.npz), [balanced rings](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/data_2308/stage2_1d.npz), [balanced squares](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/data_2308/stage3_2d.nc), [spin imbalance](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/data_2308/stage4_imbalanced.npz). The figures can be redrawn with `--plot-only`.
+      For equal spin populations solve the gap and number equations and repeat the calculation by imaginary-time evolution. At the interacting points the largest difference between methods is below $2.16\times10^{-10}t$ per site. The density discrepancy is below $3.2\times10^{-11}$. In four small systems a separate real-space optimization agrees on the binding energy within $10^{-10}t$. At $U=0$ the occupation of a degenerate shell need not be unique. A separate consistency check recomputes all 616 stationary solutions with the current root finder. The maximum change in total energy is below $4.6\times10^{-13}t$.
 
+      For spin imbalance use the transformation $c_{x\downarrow}\mapsto(-1)^{\sum_j x_j}c^\dagger_{x\downarrow}$ on the even lattice. If $U=-g$ and $\rho_\downarrow=1-\rho_\uparrow$, then $E_{\rm att}=E_{\rm rep}-gV\rho_\uparrow$ and $d_{\rm att}=\rho_\uparrow-d_{\rm rep}$. Orbital imaginary-time evolution, direct minimization and displaced starts test sensitivity to the initial state. The tables retain unsuccessful attempts as well as the continuations.
+
+      Twelve couplings on a $10\times10$ square illustrate the cost of constructing the state. The same twelve full covariances took 0.157 s with a dense projection and 0.0285 s by Fourier transform. Returning only the four observables in a single batch took 0.000257 s. These are medians after compilation on an Apple M1 Ultra. See the [earlier times](https://github.com/LionSR/gaussianx/blob/main/benchmarks/methods/hubbard_states_before_fft.csv), [measurements](https://github.com/LionSR/gaussianx/blob/main/benchmarks/methods/hubbard_states.csv) and [program](https://github.com/LionSR/gaussianx/blob/main/benchmarks/methods/hubbard_states.py).
+
+      [Balanced states](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_balanced.csv) · [Repeated roots](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_solution_checks.csv) · [Real-space checks](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_real_space.csv) · [All spin starts](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_spin_starts.csv) · [Distinct starts by family](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_spin_families.csv)
+
+  - id: note-same-state
+    note: Joint bounds on energy and double occupancy
+    tags: [method]
+    refs: [fig1, fig4, fig5]
+    body: |-
+      For a single state let $E_g$ be its total energy at $U=-g$ and $d$ its double occupancy per site. Let $B_h$ bound the Gaussian minimum from below at $U=-h$ and the same mean number. Then $E_g\ge B_h+(h-g)Vd$. The auxiliary attractions $h/t=11.6$ and $1.5$ were chosen after inspecting Fig. 5. The inequality holds at every $h$.
+
+      There are 107 pairs of energy and occupancy readings at the same parameters, including repeated panels. Two violate the bound. Both concern the $10\times10$ square at $\rho=1/4$, $U/t=-12$. Fig. 4(a) requires $E_{12}/t\le-324.519040$. With $B_{11.6}/t=-315.33823620075329$, this requires $d>0.22952009$. Fig. 5(a,c) gives $d\le0.22908403,0.22908761$. The contradiction concerns the centre lines of the vector drawings and persists for a nonstationary Gaussian state at this mean number.
+
+      If the mean number differs by $\delta$ from the target, the same lower bound changes by $-\mu\delta-h\delta^2/(4V)$ at fixed trial potential $+\mu N$. Reconciling these readings would require $|\delta|>0.00282$. At $L=40$, $U/t=-4$ in Fig. 1(a), the binding energy requires $|\delta|>0.00124$ even with a fixed energy subtraction. The number residuals in the paper are unknown.
+
+      [Auxiliary bounds](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_auxiliary_bounds.csv) · [Energy costs](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_occupancy_cost.csv) · [Joint tests](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_joint_bounds.csv) · [Particle numbers](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_binding_number.csv)
+  - id: note-stationary-states-and-slope
+    note: Stationary states and the slope of the energy curve
+    tags: [method]
+    refs: [fig6]
+    body: |-
+      In the repulsive frame a collinear wave at $2k_F$ can be centred on a site or on a bond. A global spin rotation followed by the inverse particle–hole transformation gives a pair field at momentum $Q=2\pi(L/2-N_\uparrow)/L$. For the 84 stationary waves the change in total energy under the rotation is below $3.5\times10^{-13}t$. The orientation affects the interpretation of the correlations.
+
+      On the rings at $\rho_\uparrow<1/2$, the normal Fermi sea at $U/t=0,-1,-2$ and a wave for stronger attraction account for all 39 energies. Use the site centre at $1/8$ and the bond centre at $1/4,3/8$. The half-filled control uses the site centre for all nonzero couplings. These choices were inferred from the energy curves. At half filling eight of the thirteen energies disagree. With the published MPS references, the inferred branches reproduce all 52 ratios in (b). Combining the two energy curves in (a) themselves accounts for 47 ratios after allowing for all three readings.
+
+      On the half-filled 60-site ring, a single turn of the Néel vector accounts for four of the eight exceptional energies in (a), at $U/t=-4,-8,-9,-11$. Each time it misses the corresponding ratio in (b) using the MPS denominator in (a). The untwisted solution gives the four ratios. The [spin-spiral bound](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/README.md#spin-spirals-on-the-half-filled-ring) excludes any other winding as an explanation of the eight discrepancies for determinants with uniform charge, a conical spin field and a projector commuting with the self-consistent one-body Hamiltonian.
+
+      On the square at $\rho_\uparrow=0.25$ the published energies for $U/t=-1,\ldots,-5$ lie above the energy of the normal determinant. Promoting four particles of each spin into the next kinetic shell in the repulsive frame adds $0.011672t$ per site. This reproduces the first four values. An orbital rotation towards a hole lowers the energy, so this stationary determinant is unstable.
+
+      There is one branch with two orthogonal spin waves that accounts for all twelve nonzero couplings at $\rho_\uparrow=0.25$ in (c). In the repulsive frame apply the field $h[(-1)^x\sigma_z+(-1)^y\sigma_x]/\sqrt2$. Occupy the lowest pair of bands at each folded momentum. The [self-consistency equation](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/README.md#two-orthogonal-spin-waves-in-fig-6c) gives $h=0$ up to $g=4.022416\ldots$ and a positive solution thereafter. At $g=5,6$ this gives $-2.240418t$ and $-2.449815t$ per site, both above lower trial energies. At $g=0$ the ordinary free ground state agrees. Continuing the promoted shell to zero would fail. The branch was identified after inspection.
+
+      These states minimize the Gaussian energy if one adds two constraints in the repulsive frame. Each of the 25 folded momenta has two particles in expectation, and the spin vector has mutually orthogonal coefficients of $(-1)^x,(-1)^y,(-1)^{x+y}$ only. The [proof](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/README.md#a-constrained-minimum-on-the-square) also explains why the free Fermi sea gives a lower energy at weak coupling. The paper does not impose these constraints.
+
+      An independent bound keeps the spin vector constant across the repulsive lattice and allows its length and direction to vary. Of 52 published square energies, 11 exceed the minimum under this constraint and 20 lie below it. The latter require a nonuniform spin vector in that frame. At $\rho_\uparrow=0.13$, occupy 21 and 5 plane waves along a transverse spin axis. On undoing the particle–hole transformation the mean fillings are $0.13$ and $0.87$. At $g=10,11$ this trial lies at least $0.001996t$ and $0.002904t$ per site below the respective reading intervals. The uniform-spin minima thus miss these two readings. At $\rho_\uparrow=0.05$, $g=10$ the uniform-spin minimum also improves on the lowest energy among the reported random and spiral starts by $0.0001423t$ per site.
+
+      The two exceptional points at $\rho_\uparrow=0.13$ can also be tested against excited determinants. In the repulsive frame require constant charge and spin. At $U/t=-10$ no stationary Slater determinant of this kind gives the plotted value. At $U/t=-11$ a fully polarized determinant with one promoted particle gives $-2.0939512t$ per site. This state is unstable. In the attractive model it has the required mean populations and a total particle-number variance of 26. The [argument](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/README.md#stationary-determinants-with-constant-charge-and-spin) allows for degeneracies. This separate test leaves the original counts unchanged.
+
+      Allowing a nonuniform spin resolves the remaining ordinate as a stationary-state example. At $\rho_\uparrow=0.13$, $U/t=-10$, a [conical spiral](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/README.md#a-conical-spiral-in-fig-6c) gives $-1.97529919t$ per site. The same branch misses at $U/t=-8,-9,-11$. The original searches agree at 38 of 52 square energies, the piecewise choice at 50. If one chooses the two examples above after inspecting the figure, every ordinate has a compatible stationary state to numerical precision. Several of these states admit lower-energy competitors.
+
+      At fixed populations the least energy per site in any fixed variational family is an infimum of affine functions of $U$. It is concave, with slopes between zero and $\min(\rho_\uparrow,\rho_\downarrow)$. At $\rho_\uparrow=0.13$ the energy in (c) rises by $(0.138811\pm0.000420)t$ between $U/t=-12$ and $-11$. This violates the slope bound even after accounting for the coordinate uncertainty.
+
+      [Stationary waves](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_waves.csv) · [Twisted rings](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_ring_spirals.csv) · [Two orthogonal waves](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_double_q.csv) · [Minimum at constant spin](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_uniform_spin.csv) · [Stationary excitations](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_uniform_excitations.csv) · [Alternative states and slopes](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_branches.csv) · [Ratios from both energy curves](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_ratios.csv)
 content:
   - ledger:
       rows:
         - refs: [fig1]
-          description: Two-body binding energy $E_b / t$ vs. $U/t \in [-10, 0]$ in 1D ($L = 20, 40, 60$) and 2D ($L = 4, 6, 8, 10$) against Eq. (23), with a $256\times256$ quadrature grid in two dimensions
-          tags: [compared]
-          detail: Seven points at $L=40$ in (a) differ by more than the precision of the published path.
+          description: Binding at fixed $\langle N_\uparrow\rangle=\langle N_\downarrow\rangle=1$ on finite tori and in the thermodynamic limit.
+          tags: [compared, method]
+          detail: As a consistency check, evaluating Eq. (23) in the thermodynamic limit accounts for all 41 open circles. Seven of the 77 finite-size values exceed the Gaussian upper bound on the binding energy.
         - refs: [fig2]
-          description: 1D ground-state energy per site $E/L$ ($L = 60$) and relative error ($L = 20, 40, 60$) at $\rho = 1/4, 1/2$ vs. exact finite-$L$ BA
-          tags: [compared, published, method]
-          detail: Only the 60-site ring has the two energy curves needed to test the published ratios. On 20 and 40 sites the denominator in the calculation comes from the Bethe ansatz.
-        - refs: [fig3]
-          description: 1D double occupancy $d$ at $\rho = 1/4, 1/2$ ($L = 20, 40, 60$) with finite-ring Bethe values and published MPS data in the original panel
-          tags: [compared, published, method]
-          detail: All 78 Gaussian double occupancies agree within the coordinate precision of the published curves.
-        - refs: [fig4]
-          description: 2D ground-state energy per site $E/L^2$ ($L = 4, 6, 8, 10$) at $\rho = 1/4, 1/2$
+          description: Energy per site at $L=60$ and relative errors at $L=20,40,60$ for $\rho=1/4,1/2$.
           tags: [compared, published, missing]
-          detail: All four sizes were computed. The paper gives the Monte Carlo energies used in (c–d) only for $L=10$, where both errors can be checked independently.
-        - refs: [fig5]
-          description: 2D double occupancy $d$ at $\rho = 1/4, 1/2$ vs. published projector Monte Carlo, plus $L = 10$ sweep ($\rho = 0.05\text{–}0.40$) against the published Gaussian values
+          detail: All 26 Gaussian energies agree. With the MPS energies in (a,b), 19 of 26 ratios at $L=60$ agree. Using Fig. 6(a) for the half-filled reference gives 25.
+        - refs: [fig3]
+          description: Double occupancy on rings of 20, 40 and 60 sites at $\rho=1/4,1/2$.
           tags: [compared, published]
-          detail: Three Gaussian values lie outside the precision of the plotted paths. The open symbols show the strong-coupling limit and a free Slater determinant.
+          detail: All 78 Gaussian double occupancies agree with the Gaussian curves. The MPS markers are published data.
+        - refs: [fig4]
+          description: Gaussian energy and relative error on squares of side $4,6,8,10$ at $\rho=1/4,1/2$.
+          tags: [compared, published, missing]
+          detail: All 26 Gaussian energies at $L=10$ agree, as do the 26 ratios obtained from the published Monte Carlo energies. The smaller squares have no separate published denominators.
+        - refs: [fig5]
+          description: Double occupancy at $\rho=1/4,1/2$ on the four squares and at eight fillings on the $10\times10$ square.
+          tags: [compared, published]
+          detail: Of 192 Gaussian readings, 189 agree. Two of the three discrepant readings represent the same point.
         - refs: [fig6]
-          description: Spin-imbalanced 1D ($L = 40, 60$) and 2D ($L = 10$) energies at $\rho_\downarrow = 1 - \rho_\uparrow$ plus 2D repulsive $\tilde{d}$ vs. the Gaussian curve in (d)
+          description: Energies at $\rho_\downarrow=1-\rho_\uparrow$, errors on rings and double occupancy in the repulsive model.
           tags: [compared, published, method]
-          detail: The one-dimensional errors are evaluated against both the Bethe ansatz and published matrix product state energies. The two-dimensional repulsive double occupancies agree with the Gaussian curve in (d) at its coordinate precision.
+          detail: The spin-mixed searches agree at 19 of 52 energies on rings and 38 of 52 on squares. All 13 repulsive double occupancies agree.
 
   - divider: true
 
-  - section: Fig. 1 — Two-Body Binding Energy in 1D and 2D
+  - section: Fig. 1 · Binding energy of a pair
 
+    id: fig-1-two-body-binding-energy-in-1d-and-2d
   - figure:
       paper:
         source: arXiv:2308.06700 Fig. 1
         ref: fig1
         image: shi_2023_hubbard_fgs/orig_2308_fig1.webp
-        alt: Published 2308.06700 Fig. 1
+        alt: Published Fig. 1 · Binding energy of a pair
         caption: |-
           (Color online) Two-body binding energy for (a) 1D chain of size $L=20,40,60$ and (b) 2D square lattice with linear system size $L=4,6,8,10$. Exact solutions for both cases are obtained by solving [Eq. (23)][eq23] numerically in the thermodynamic limit. The inset is a zoom in for strongly interacting limit, to show that the variational energy converges to the exact solution with increasing system size.
       calculation:
         image: shi_2023_hubbard_fgs/repro_2308_fig1.webp
-        alt: gaussianx 2308.06700 Fig. 1
+        alt: Fig. 1 · Binding energy of a pair
       result: |-
-        The infinite-lattice integral in two dimensions is approximated by a $256\times256$ momentum sum. At weak attraction this grid need not resolve the binding energy. At $U/t=-10$, the evaluation of [Eq. (23)][eq23] gives $E_b/t=6.77033$ in one dimension and $3.65323$ in two dimensions. The Gaussian values at the three chain lengths are $6.73550$, $6.75300$ and $6.75880$. On the four squares they are $3.56590$, $3.59551$, $3.61930$ and $3.63136$. Among 77 published finite-size values, seven differ by more than the allowance for coordinate rounding. All seven occur on the 40-site chain for $-8\le U/t\le-2$. At $U/t=-4$ we find $1.63141$ and the paper gives $1.63511\pm0.00022$.
+        The thermodynamic binding equation is [Eq. (23) in the PDF][eq23], numbered (25) in the HTML. At $L=40$ and $U/t=-4$ the Gaussian binding energy is at most $1.63140544t$. The curve gives $(1.635115\pm0.000224)t$. The same discrepancy in sign occurs at all seven integer couplings from $-8t$ to $-2t$. The inset helps distinguish two questions. Evaluation at the two displayed endpoints accounts for seven of fourteen readings. Interpolating the finite-size solutions at adjacent integer couplings gives all fourteen, consistent with a magnified view of the existing line segments.
+
+        [Binding energy](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_fig1_two_body.csv) · [Bounds on the Gaussian minimum](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_gaussian_bounds.csv) · [Number errors](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_binding_number.csv)
 
   - divider: true
 
-  - section: Fig. 2 — 1D Ground-State Energy per Site and Systematic Error
+  - section: Fig. 2 · Energies and relative errors on rings
 
+    id: fig-2-1d-ground-state-energy-per-site-and-systematic-error
   - figure:
       paper:
         source: arXiv:2308.06700 Fig. 2
         ref: fig2
         image: shi_2023_hubbard_fgs/orig_2308_fig2.webp
-        alt: Published 2308.06700 Fig. 2
+        alt: Published Fig. 2 · Energies and relative errors on rings
         caption: |-
           (Color online) One-dimensional ground-state energy per-site for (a) $\rho = 1/4$ and (b) $\rho = 1/2$ and system size $L=60$, from the Gaussian variational method (solid) and MPS (dotted). Panel (c) and (d) show the systematic errors defined as $|(E_{\mathrm{MPS}}-E_{\mathrm{GS}})/E_{\mathrm{MPS}}|$ for different size $L=20$ (red), $L=40$ (blue) and $L=60$ (black).
       calculation:
         image: shi_2023_hubbard_fgs/repro_2308_fig2.webp
-        alt: gaussianx 2308.06700 Fig. 2
+        alt: Fig. 2 · Energies and relative errors on rings
       result: |-
-        The 26 Gaussian energies per site in (a,b) differ from the published paths by at most $8.5\times10^{-5}t$. For $L=60$ the error relative to the Bethe ansatz peaks at $U/t=-3$, at $3.83\%$ for $\rho=1/4$ and $4.34\%$ for $\rho=1/2$. The displayed ratios use Bethe energies for all three rings. The paper uses matrix product states for its reference. Only at $L=60$ are those energies available separately, so only there can the ratio be checked with the published denominator. The distinction matters at strong coupling, as illustrated in the note on Fig. 2(b).
+        The dashed lines use a finite-ring Bethe reference. Circles in (a,b) are published MPS energies. The circles in (c,d) use those energies to calculate the relative error of the Gaussian solution. The plus signs are the published Gaussian values or errors. At $L=60$ the error intervals overlap for 12 of 13 points at quarter filling and seven at half filling. The open squares in (d) substitute the MPS energies for the same ring in Fig. 6(a) and give 13 of 13. At $L=20,40$ the plus signs give the published ratios directly.
+
+        [Ring energies and occupations](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_fig2_3_1d.csv) · [Comparison including reading errors](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_comparison.csv) · [Shared half-filled ring](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_shared_ring.csv)
 
   - divider: true
 
-  - section: Fig. 3 — Double occupancy on finite rings
+  - section: Fig. 3 · Double occupancy on rings
 
+    id: fig-3-double-occupancy-on-finite-rings
   - figure:
       paper:
         source: arXiv:2308.06700 Fig. 3
         ref: fig3
         image: shi_2023_hubbard_fgs/orig_2308_fig3.webp
-        alt: Published 2308.06700 Fig. 3
+        alt: Published Fig. 3 · Double occupancy on rings
         caption: |-
           (Color online) Double occupancy $d$ for a 1D chain with filling factor (a) $\rho = 1/4$ and (b) $\rho = 1/2$ from the Gaussian variational method (dashed lines), and MPS (symbols). The results share the same color codes with Fig. 2 as $L=20$ (red), $L=40$ (blue) and $L=60$ (black).
       calculation:
         image: shi_2023_hubbard_fgs/repro_2308_fig3.webp
-        alt: gaussianx 2308.06700 Fig. 3
+        alt: Fig. 3 · Double occupancy on rings
       result: |-
-        The largest difference between a calculated Gaussian double occupancy and a published dashed curve is $3.8\times10^{-6}$. At $\rho=1/4$ the 20- and 60-site rings have a closed shell. The Gaussian result stays near $d=\rho^2=0.0625$ for $U/t=-1$. The 40-site ring has an open shell and gives $d=0.06665$. The symbols on the calculation side are finite-ring Bethe values. We read all 78 MPS symbols separately from the original figure. At 64 points the two references differ by less than the reading allowance. The largest difference occurs at $L=60$, $\rho=1/2$ and $U/t=-5$. The MPS symbol gives $d=0.42518\pm0.00013$ and the Bethe calculation gives $0.42434$. The allowance describes the reading of the symbol alone.
+        The upper panels show the Gaussian calculation and its published values, together with the Bethe solution and published MPS data. In the lower panels the Gaussian result is compared with each reference separately. At 64 points the two references differ by less than the reading allowance. The largest difference occurs at $L=60$, $\rho=1/2$ and $U/t=-5$. The MPS symbol gives $d=0.42518\pm0.00013$ and the Bethe calculation gives $0.42434$. The allowance describes the reading of the symbol alone. The Gaussian state constrains the mean populations. At $U=0$ we take the product-density value $d=\rho^2$.
+
+        [Ring data](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_fig2_3_1d.csv)
 
   - divider: true
 
-  - section: Fig. 4 — 2D Ground-State Energy per Site
+  - section: Fig. 4 · Energies and relative errors on squares
 
+    id: fig-4-2d-ground-state-energy-per-site
   - figure:
       paper:
         source: arXiv:2308.06700 Fig. 4
         ref: fig4
         image: shi_2023_hubbard_fgs/orig_2308_fig4.webp
-        alt: Published 2308.06700 Fig. 4
+        alt: Published Fig. 4 · Energies and relative errors on squares
         caption: |-
           (Color online) Two-dimensional ground-state energy per-site for a 2D square lattice with filling (a) $\rho = 1/4$ and (b) $\rho = 1/2$ and linear system size $L=10$, obtained from the Gaussian variational method (solid line) and QMC method (dashed line). Panels (c) and (d) show the systematic error defined as $|(E_{\mathrm{QMC}}-E_{\mathrm{GS}})/E_{\mathrm{QMC}}|$ for different sizes $L=4$ (red), $L=6$ (green), $L=8$ (blue), and $L=10$ (black).
       calculation:
         image: shi_2023_hubbard_fgs/repro_2308_fig4.webp
-        alt: Local Gaussian energies and published Monte Carlo energies at side ten. Recomputed relative errors are shown as circles on the published error curves.
+        alt: Fig. 4 · Energies and relative errors on squares
       result: |-
-        We calculate $e=E/V$ for $L=4,6,8,10$. For $L=10$ we read the Monte Carlo energy $q$ from panels (a,b), form $r=|1-e/q|$, and only then compare it with panels (c,d). If the reading uncertainty of $q$ is $\delta<|q|$, its contribution to the uncertainty of $r$ is at most $|e/q|\delta/(|q|-\delta)$. We add the coordinate uncertainty of the error curve. All 26 differences lie within these allowances. The largest absolute differences in the ratios are $1.64\times10^{-5}$ and $3.46\times10^{-5}$, respectively. For the other three sizes the dashed lines are the published errors. Their underlying Monte Carlo energies cannot be read from panels (a,b).
+        At $L=10$, first read the Monte Carlo energies in (a,b) and use them with the calculated Gaussian energies. The resulting errors agree with all 26 directly read errors in (c,d). The circles use an independent projection on all four sizes and the free band at $U=0$. Sampling intervals intersect the published readings at 5 and 3 of 13 points in (a,b), and 21 and 14 of 52 in (c,d), respectively. They do not include uncertainty from the time step or projection length.
+
+        [Square data](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_fig4_5_2d.csv) · [Independent projection](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_projector.csv)
 
   - divider: true
 
-  - section: Fig. 5 — 2D Double Occupancy and Comparison with Cold-Atom Microscopy
+  - section: Fig. 5 · Double occupancy on squares
 
+    id: fig-5-2d-double-occupancy-and-comparison-with-cold-atom-microscopy
   - figure:
       paper:
         source: arXiv:2308.06700 Fig. 5
         ref: fig5
         image: shi_2023_hubbard_fgs/orig_2308_fig5.webp
-        alt: Published 2308.06700 Fig. 5
+        alt: Published Fig. 5 · Double occupancy on squares
         caption: |-
           (Color online) Double occupancy $d$ for a 2D square lattice with filling (a) $\rho = 1/4$ and (b) $\rho = 1/2$, obtained from the Gaussian variational method (dashed lines) and QMC (symbols). The results are presented with the same color code as in Fig. 4 for $L=4$ (red), $L=6$ (green), $L=8$ (blue), and $L=10$ (black). (c) Double occupancy $d$ for a 2D attractive Hubbard model of linear size $L=10$ and particle filling $\rho = 0.05 \sim 0.4$ with an interval of $0.05$ (from bottom to top). The crosses, solid rectangles, and solid circles represent experiment data given by Hartke et al. (2022) with $L=20$, and the small dots connected by dotted lines are numerical results.
       calculation:
         image: shi_2023_hubbard_fgs/repro_2308_fig5.webp
-        alt: gaussianx 2308.06700 Fig. 5
+        alt: Fig. 5 · Double occupancy on squares
       result: |-
-        In (a,b) the Gaussian values are compared separately with the published Gaussian curves and the Monte Carlo markers. Of the 104 comparisons with the Gaussian curves, only one exceeds the coordinate allowance. At $L=10$, $\rho=1/4$ and $U/t=-12$ we obtain $0.23034$ and the curve in (a) gives $0.22908$. Panel (c) gives the same discrepancy at that point. At $\rho=0.10$, $U/t=-2$, the other discrepancy in (c) is $0.01168$ here against $0.01077$ in the paper. The local crosses in (c) identify the published Gaussian values. The original crosses denote measurements, excluded from the comparison. Open squares show the strong-attraction limit $d=\rho$. Open circles give $d=\rho^2$ for the free Slater determinant at $U=0$. On a partially filled shell the paired limit as $U\to0^-$ can differ. If $m$ of $g$ degenerate orbitals are occupied per spin, the anomalous density tends to $\sqrt{m(g-m)}/V$ and $d$ tends to $\rho^2+m(g-m)/V^2$. At $\rho=0.10$, $m=1$, $g=4$ and $V=100$, this gives $0.0103$ instead of $0.0100$.
+        In (a,b) the solid curves are Gaussian calculations. Open circles with bars give independent projector estimates and the crosses mark published Monte Carlo values. The independent reference calculation gives 31 of 52 intersections with the published Monte Carlo readings in each panel when allowing for sampling error. This count includes the four free limits in each panel. At $L=10$, $\rho=0.25$ and $U/t=-12$ the Gaussian minimum has $d=0.230342$. The published Gaussian values are $0.229076$ in (a) and $0.229081$ in (c). At this filling they would require total energies at least $0.01729t$ above the interval in Fig. 4(a). At $\rho=0.10$, $U/t=-2$, the calculation gives $0.011675$ against $0.010768$ in (c). In (c) crosses mark the published Gaussian values. Open squares show the strong-attraction limit $d=\rho$. Open circles give $d=\rho^2$ for the free Slater determinant at $U=0$. On a partially filled shell the paired limit as $U\to0^-$ can differ. If $m$ of $g$ degenerate orbitals are occupied per spin, the anomalous density tends to $\sqrt{m(g-m)}/V$ and $d$ tends to $\rho^2+m(g-m)/V^2$. At $\rho=0.10$, $m=1$, $g=4$ and $V=100$, this gives $0.0103$ instead of $0.0100$. The experimental crosses in the original panel (c) are excluded from the comparison.
+
+        [Gaussian occupations](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_balanced.csv) · [Independent projection](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_projector.csv) · [Comparison with the drawings](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_bound_comparison.csv) · [Joint energy and occupancy test](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_joint_bounds.csv)
 
   - divider: true
 
-  - section: Fig. 6 — Spin-Imbalanced Attractive Hubbard and Particle–Hole Dual Repulsive Model
+  - figure:
+      calculation:
+        label: The 4 × 4 square in Figs. 4 and 5
+        image: shi_2023_hubbard_fgs/repro_2308_fig5_exact.webp
+        alt: Differences from the exact-diagonalization comparison at the two fillings. The twelve reported quarter-filled ratios are higher. Three reported half-filled ratios are lower.
+      result: |-
+        The left panel subtracts $r_{\rm ED}=\lvert1-e_{\rm G}/e_{\rm ED}\rvert$ from the relative error in Fig. 4(c,d). The Gaussian minimum uses fixed mean populations. Exact diagonalization fixes the particle counts. The right panel subtracts the double occupancy of the eigenstate from the Monte Carlo symbols in Fig. 5(a,b). The two symbols at each integer coupling are displaced horizontally for clarity. The bars measure reading precision alone. On the left they are smaller than the symbols.
 
+        None of the 24 reported error intervals contains $r_{\rm ED}$. Twelve of 24 occupancy intervals contain $d_{\rm ED}$. At half filling and $U/t=-12$ the reported error is $0.00583989\pm0.00000147$ and the calculation gives $0.00842876$. At least one energy would have to change by $0.00827t$ per site to close this gap. The paper does not give the Monte Carlo denominators or their statistical errors at this size. This comparison therefore cannot isolate the cause.
+
+        The largest eigenvector residual is below $6.6\times10^{-12}t$. An independent projection of length 64 and step 0.0125 gives 95% sampling intervals containing 24 of 24 energies and 21 of 24 occupancies. The [calculation notes](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/README.md#checking-figs-4-and-5-at-all-twelve-attractions) give the sector argument and the test for the least energy change.
+
+        [Symmetric sectors](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_exact_curve.csv) · [Reading intervals and minimum shifts](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_ed_comparison.csv)
+  - section: Fig. 6 · Unequal spin populations and repulsive double occupancy
+
+    id: fig-6-spin-imbalanced-attractive-hubbard-and-particlehole-dual-repulsive-model
   - figure:
       paper:
         source: arXiv:2308.06700 Fig. 6
         ref: fig6
         image: shi_2023_hubbard_fgs/orig_2308_fig6.webp
-        alt: Published 2308.06700 Fig. 6
+        alt: Published Fig. 6 · Unequal spin populations and repulsive double occupancy
         caption: |-
           (Color online) (a) Energy per-site of 1D attractive Hubbard model with different particle density $\rho_\uparrow = 1/8$ (red), $1/4$ (blue), $3/8$ (green), $1/2$ (black) and $\rho_\downarrow = 1-\rho_\uparrow$. Panel (b) gives the systematic errors compared to MPS results $|(E_{\mathrm{MPS}}-E_{\mathrm{GS}})/E_{\mathrm{MPS}}|$. The system size is $L=40$ for $\rho_\uparrow = 1/8, 3/8$ and $L=60$ for $\rho_\uparrow = 1/4, 1/2$. (c) Energy per-site for 2D system with $L=10$, particle density $\rho_\uparrow = 0.05, 0.13, 0.25, 0.5$ and $\rho_\downarrow = 1-\rho_\uparrow$. (d) Double occupancy $\tilde{d}$ for a 2D repulsive Hubbard model with $\rho = 1/2$ and $L=10$ (dotted lines), compared with experiments of Boll et al. (2016) (diamonds) and Cocchi et al. (2016) (dots), respectively. The color of diamonds correspond to loose (blue) and tight (red) filter cases.
       calculation:
         image: shi_2023_hubbard_fgs/repro_2308_fig6.webp
-        alt: gaussianx 2308.06700 Fig. 6
+        alt: Fig. 6 · Unequal spin populations and repulsive double occupancy
       result: |-
-        At $U/t=-12$ and $\rho_\uparrow=1/8,1/4,3/8$, the errors of the spin-mixed calculation relative to the finite-ring Bethe ansatz are $0.301\%,1.432\%,2.875\%$. The published errors relative to matrix product states in (b) are $1.470\%,3.155\%,4.011\%$. Using the published matrix product state energies of panel (a) as the common reference gives $0.301\%,1.432\%,2.874\%$ for our Gaussian states. The discrepancy persists with the same reference. Across the four fillings, 27 of the 52 differences exceed the propagated reading allowance. In (c) the largest absolute difference from the Gaussian energy curve is about $0.014t$ per site. In (d) we use $\tilde d=1/2-d$ at half filling. All 13 Gaussian values lie within the coordinate precision of the published curve. The crosses in the calculation identify the published Gaussian values. Only the original figure includes experimental points.
+        The solid curves in (a–c) allow spin mixing in the repulsive frame. The dotted curves in (a) are the published MPS references. Their use as denominators gives agreement at 27 of 52 ratios in (b) for the spin-mixed calculations. Dashed curves use the stationary states selected after inspecting the energies. They account for 44 of 52 chain energies and 50 of 52 square energies. The same choice on rings gives all 52 ratios. These agreements do not determine the authors’ initial conditions. Panel (d) tests the zero-temperature prediction against the published Gaussian curve. The measurements in the original panel are outside this comparison.
 
+        [Selected states](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_fig6_imbalanced.csv) · [Stationary branches](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_branches.csv) · [Reported errors](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_ratios.csv)
+
+  - figure:
+      calculation:
+        label: Stationary states in Fig. 6(c)
+        image: shi_2023_hubbard_fgs/repro_2308_fig6_states.webp
+        alt: Energy per site above the spin-mixed search at minority fillings 0.13 and 0.25. Two orthogonal spin waves account for all twelve interacting points at 0.25.
+      result: |-
+        The vertical scale resolves differences in (c). Each point uses the same energy origin $E_{\rm mix}$ as the corresponding solid curve there. The circles and bars are the reported Gaussian energies and reading intervals. The left curve minimizes over states with a uniform spin vector in the repulsive frame. At $U/t=-10,-11$ it already lies below the published intervals. The triangles trace a conical spiral at four couplings. The square marks the polarized excitation. These extra examples agree at $-10$ and $-11$, respectively, without accounting for the full curve.
+
+        On the right the two spin waves account for the twelve interacting points. At $U=0$ the extension of this branch occupies an excited shell. At $U/t=-5,-6$ a spin-mixed trial lowers the energy by $0.01078t$ and $0.00224t$ per site, respectively. The dotted line is the minimum over the recorded spin-mixed starts. It gives no lower bound on other states.
+
+        [Uniform spin](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_uniform_spin.csv) · [Two orthogonal waves](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_double_q.csv) · [Conical spiral](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_conical.csv) · [All branches](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_branches.csv) · [Pointwise examples](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_square_examples.csv)
 comparison:
   order: 210
   heading: >-
@@ -211,21 +345,13 @@ comparison:
   rows:
     - target: "1–6"
       calculation: >-
-        [Two-body binding energy, 1D ($L=20, 40, 60$) & 2D ($L=4, 6, 8, 10$) balanced and
-        spin-imbalanced FGS, exact finite-$L$ 1D Lieb–Wu Bethe ansatz, published reference data, and particle–hole dual repulsive Hubbard](hubbard_fgs/README.md)
-        ([reproduce_2308_06700.py](hubbard_fgs/reproduce_2308_06700.py)) via `models.hubbard_fgs` and
-        `minimizers.minimize`
+        [Gaussian binding energies, double occupancies and spin-imbalanced states](hubbard_fgs/README.md) with [bounds on the balanced minimum](hubbard_fgs/2308_06700_gaussian_bounds.csv), [finite-ring Lieb–Wu energies](hubbard_fgs/2308_06700_fig2_3_1d.csv) and [stationary branches](hubbard_fgs/2308_06700_branches.csv).
       limits: >-
-        The Gaussian states cover all six figures at the published lattice sizes. The
-        [numerical comparisons](hubbard_fgs/2308_06700_comparison.csv) separate the Gaussian curves
-        from published references. The 26 relative errors at $L=10$ in Fig. 4 agree within the
-        precision of the paths. For $L=4,6,8$ only the published errors are available.
-        Differences remain on the 40-site ring in Fig. 1(a), in three double occupancies in Fig. 5
-        and in the imbalanced energies in Fig. 6.
+        All six figures have Gaussian calculations at the published sizes. Seven binding energies in Fig. 1 exceed the fixed-mean Gaussian limit. Figs. 2, 5 and 6 have further discrepancies. MPS and experimental values are published references. The ratio checks use independently read denominators where available.
 
 audit:
   date: 2026-12-20
-  by: OpenAI Codex (GPT-6)
-  verdict: findings
+  by: GPT-6 (Codex)
+  verdict: passed
   report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/shi_2023_hubbard_fgs.md
-  digest: sha256:21f9af9793017e5c
+  digest: sha256:4fb5e9357bdcdefa

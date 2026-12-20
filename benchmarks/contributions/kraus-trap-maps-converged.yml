@@ -1,13 +1,14 @@
 task: kraus-trap-maps
-evidence: benchmarks/kraus_hubbard/data_1005/stage2_trap_maps.nc
+evidence: https://github.com/LionSR/gaussianx/blob/378eb6f18f11ee4b9d8f54b7a972d6b33918919a/benchmarks/kraus_hubbard/data_1005/stage2_trap_maps.npz
 comparison: >-
+  At revision 378eb6f1, the following calculation used the earlier set of starting states.
   Converged rerun of the arXiv:1005.5284 Fig. 15 and Fig. 17 maps: 21 x 21 grids in (u, mu) on the
   10 x 10 lattice for V_t = 0 (PBC) and 0.05, 0.1, 0.25 (OBC), one run per (V_t, u) column
   (python benchmarks/kraus_hubbard/reproduce_1005_5284.py --trap-shard I 84, then --trap-collect).
   Each solved point keeps the lowest energy of its start (the staggered-spin seed for u > 0; for u < 0
   the converged neighbour in mu, warm-started outward from mu = -u/2, and the cold seed), three copies
   of the start displaced by 1e-6, and the empty state, and stores its convergence flag and every
-  start's energy. The translation-invariant attractive and non-interacting columns are exact. 1,763 of 1,764 points converge (not V_t = 0, u = 7, mu = 1.5); the empty state
+  start's energy. The translation-invariant attractive and non-interacting columns are exact. 1,763 of 1,764 points converge (not V_t = 0, u = 7, mu = 1.5). The empty state
   wins at two points, where the warm start ends at positive energy. The published Fig. 15 panels are
   drawn with pcolor (each cell shows its lower-left corner); read that way they agree with ours by eye
   almost everywhere, including above the plateau (V_t = 0, u = 9: about 0.50 at mu = 0 and 0.20 at
@@ -16,7 +17,8 @@ comparison: >-
   point mu = -2.0, ours -0.5). Fig. 17 pairing per particle peaks along the dilute edge at strong
   attraction, as published.
 limits: >-
-  The published Fig. 17 reflects mu across half-filling (mu -> -u - mu); under that map our N contours
-  fall within about 0.5 in mu of the published ones, but the published strong-attraction dilute edge
-  lies at mu > 5 in our convention, outside our grid, so Fig. 17 is compared by feature. The published values are read by eye from the colour maps. The slow Fig. 21 ramps
-  remain to be rerun.
+  This comparison relied on visual readings. The proposed reflection about half filling
+  sends 120 of 484 colour samples outside the computed grid. A later numerical test of
+  Fig. 17 finds 178 agreements on the remaining 364 samples. Exchanging the scaled axes
+  accounts for 465 of 484 before changing any order-parameter convention.
+  The later calculation also includes the slow Fig. 21 ramps.
