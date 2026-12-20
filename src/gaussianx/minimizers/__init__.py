@@ -143,6 +143,8 @@ def minimize(
                 f"{type(solver_obj).__name__} requires a GaussianSum initial state, "
                 f"got {type(x0).__name__}."
             )
+        if saddle_checks and not solver_obj.saddle_checks:
+            solver_obj = replace(solver_obj, saddle_checks=saddle_checks)
         return solver_obj.minimize_state(problem_or_H, x0)
 
     if isinstance(problem_or_H, ManifoldProblem):
@@ -234,10 +236,11 @@ __all__ = [
     "minimize_gaussian_mixture",
     "minimize_gaussian_sum",
     "minimize_multistart",
+    "minimize_past_saddles",
     "minimize_projected_gaussian_sum",
     "perturb_sites",
-    "retract_orthonormal",
     "rayleigh_ritz_energy",
+    "retract_orthonormal",
     "riemannian_armijo",
     "solve_generalized_eigen",
     "spin_flip_pair",
