@@ -85,11 +85,11 @@ def test_smooth_custom_vjp_gradients_and_degeneracies():
         for Gm in (Gm_gen, -0.5 * sig2):
             dG = rng.normal(size=Gm.shape)
             dG = jnp.asarray(0.5 * (dG - dG.T))
-            val, grad = jax.jit(jax.value_and_grad(pur.fermion_gaussian_entropy))(Gm)
-            fd = float(
-                (pur.fermion_gaussian_entropy(Gm + eps * dG) - pur.fermion_gaussian_entropy(Gm - eps * dG))
-                / (2.0 * eps)
-            )
+            def entropy(G):
+                return fermions.entropy(fermions.nambu_covariance(G))
+
+            val, grad = jax.jit(jax.value_and_grad(entropy))(Gm)
+            fd = float((entropy(Gm + eps * dG) - entropy(Gm - eps * dG)) / (2.0 * eps))
             an = float(jnp.sum(grad * dG))
             assert jnp.isfinite(val)
             np.testing.assert_allclose(an, fd, rtol=1e-6, atol=1e-8)

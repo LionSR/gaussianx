@@ -81,6 +81,22 @@ def test_unified_minimize_solvers_and_solve_result(solver):
         assert_allclose(jnp.linalg.norm(res_s.value.q, axis=-1), 1.0, atol=1e-12)
 
 
+def test_imaginary_time_flow_reaches_the_lbfgs_minimum():
+    """The flow stops at the L-BFGS minimum of an interacting chain; `ftol` stops it early."""
+    with jax.enable_x64():
+        hop = ng.lattice.open_chain_hopping(4, t=1.0)
+        H = operator.fermion_quadratic_word(hop) + operator.fermion_density_density_word(0.8 * jnp.abs(hop))
+        x0 = vqs.FermionGaussian.fermi_sea(hop, n_occ=2).perturb(jax.random.PRNGKey(0), scale=0.3)
+        lbfgs = minimizers.minimize(H, x0, tol=1e-9, max_steps=500).checked()
+        flow = minimizers.minimize(H, x0, "flow", dt=0.1, tol=1e-9, max_steps=5000).checked()
+        assert_allclose(flow.objective, lbfgs.objective, atol=1e-11)
+        assert_allclose(flow.value.Gamma_f, lbfgs.value.Gamma_f, atol=1e-8)
+
+        early = minimizers.minimize(H, x0, minimizers.ImaginaryTimeFlow(0.1, 1e-9, 5000, ftol=1e-6)).checked()
+        assert early.steps < flow.steps and early.residual > 1e-9
+        assert 0 < early.objective - flow.objective < 1e-4
+
+
 def test_thermal_minima_are_the_quadratic_gibbs_states():
     """A pure start may heat up, and a mixed start may approach a projector."""
     with jax.enable_x64():

@@ -1,4 +1,4 @@
-"""Deterministic time-evolution and relaxation drivers.
+"""Deterministic time-evolution drivers in real and imaginary time.
 
 Each variational state defines its own tangent geometry and retraction, which
 the integration loop queries.
@@ -12,12 +12,9 @@ from typing import Any, ClassVar
 import jax
 import jax.numpy as jnp
 
-from .. import minimizers
-from ..results import SolveResult
 from ..geometry.phase import PhasedState, berry_phase_rhs
 from ..geometry.projection import project_flow
 from ..geometry.tangent import real_chart
-from ..vqs.gaussian import FermionGaussian
 from ._loops import (
     _needs_retraction,
     _run,
@@ -26,12 +23,9 @@ from ._loops import (
     _run_t_donating,
     _sample_path,
     _sample_path_t,
-    _stationary,
     _validate_integrator,
     _validate_integrator_t,
 )
-
-_VALID_RELAX_SOLVERS = ("flow", "lbfgs")
 
 
 def evolve(
@@ -131,34 +125,6 @@ def sample_path_t(
         n_iter // stride,
         stride,
         observe,
-        *args,
-        integrator=integrator,
-        retract_every=retract_every,
-        retract_fn=retract_fn,
-    )
-
-
-def relax_stationary(
-    rhs,
-    state,
-    H,
-    dt,
-    tol: float,
-    max_steps: int,
-    *args,
-    integrator: str = "rk4",
-    retract_every: int = 0,
-    retract_fn=None,
-):
-    """Pure vmap/jit-safe relaxation returning (state, steps, residual)."""
-    _validate_integrator(integrator)
-    return _stationary(
-        state,
-        rhs,
-        H,
-        dt,
-        tol,
-        max_steps,
         *args,
         integrator=integrator,
         retract_every=retract_every,
@@ -320,9 +286,6 @@ class _Driver[S]:
     def _probe_hamiltonian(self):
         return self.hamiltonian(self.t0) if self._is_time_dependent else self.hamiltonian
 
-    def _uses_flow_rhs(self) -> bool:
-        return True
-
     def __post_init__(self):
         state = self.variational_state
         raw_state = state.state if isinstance(state, PhasedState) else state
@@ -339,24 +302,23 @@ class _Driver[S]:
         H = self._probe_hamiltonian()
         if not _sectors_compatible(raw_state.sector, H.sector):
             raise TypeError(f"{type(H).__name__} requires the {H.sector} sector.")
-        if self._uses_flow_rhs():
-            if self.principle == "auto" and not self.conserve:
-                method = "real_time_rhs" if self._real_time else "imaginary_time_rhs"
-                if not hasattr(raw_state, method) or (
-                    self._real_time and not getattr(raw_state, "supports_real_time", True)
-                ):
-                    mode = "real time" if self._real_time else "imaginary time"
-                    raise TypeError(f"This variational manifold does not implement {mode}.")
-            else:
-                if not hasattr(raw_state, "tangent_geometry"):
-                    raise TypeError(
-                        f"principle={self.principle!r} / conserve requires state.tangent_geometry()."
-                    )
-                if self.principle == "mclachlan" and not hasattr(raw_state, "imaginary_force"):
-                    raise TypeError(
-                        "McLachlan TDVP requires Tier-2 state.imaginary_force(H); "
-                        "refusing to silently fall back to Lagrangian TDVP."
-                    )
+        if self.principle == "auto" and not self.conserve:
+            method = "real_time_rhs" if self._real_time else "imaginary_time_rhs"
+            if not hasattr(raw_state, method) or (
+                self._real_time and not getattr(raw_state, "supports_real_time", True)
+            ):
+                mode = "real time" if self._real_time else "imaginary time"
+                raise TypeError(f"This variational manifold does not implement {mode}.")
+        else:
+            if not hasattr(raw_state, "tangent_geometry"):
+                raise TypeError(
+                    f"principle={self.principle!r} / conserve requires state.tangent_geometry()."
+                )
+            if self.principle == "mclachlan" and not hasattr(raw_state, "imaginary_force"):
+                raise TypeError(
+                    "McLachlan TDVP requires Tier-2 state.imaginary_force(H); "
+                    "refusing to silently fall back to Lagrangian TDVP."
+                )
         if self.track_phase and not self._real_time:
             raise ValueError("track_phase=True is only supported for RealTime drivers.")
         if getattr(H, "pure_only", False) and (
@@ -606,98 +568,20 @@ class RealTime[S](_Driver[S]):
 
 
 class ImaginaryTime[S](_Driver[S]):
-    """Imaginary time on the pure variational manifold."""
+    """Imaginary time on the pure variational manifold.
+
+    For the ground state, use `minimizers.minimize(H, state, "flow")`.
+    """
 
     __slots__ = ()
 
 
-def _validate_relax_solver(solver: str | minimizers.AbstractMinimizer) -> None:
-    if isinstance(solver, minimizers.AbstractMinimizer):
-        return
-    if not isinstance(solver, str):
-        raise TypeError(
-            f"Expected solver name or AbstractMinimizer, got {type(solver).__name__}."
-        )
-    if solver not in _VALID_RELAX_SOLVERS:
-        raise ValueError(
-            f"Unknown solver {solver!r}; expected one of {_VALID_RELAX_SOLVERS} "
-            "or an AbstractMinimizer instance."
-        )
-
-
 @dataclass(frozen=True, slots=True, eq=False)
-class _Relaxation[S](_Driver[S]):
-    solver: str | minimizers.AbstractMinimizer = field(default="flow", kw_only=True)
-    retract_every: int = field(default=0, kw_only=True)
-    retract_fn: Any = field(default=None, kw_only=True)
+class FreeEnergy[S](_Driver[S]):
+    """Free-energy descent at fixed temperature, starting strictly inside the mixed manifold.
 
-    def _uses_flow_rhs(self) -> bool:
-        return self.solver == "flow"
-
-    def __post_init__(self):
-        _validate_relax_solver(self.solver)
-        _Driver.__post_init__(self)
-
-    def _solve_with_minimizer(self, *, tol: float, max_steps: int) -> SolveResult:
-        state = self._initial_state()
-        args = self._args()
-        return minimizers.minimize(
-            self.hamiltonian,
-            state,
-            solver=self.solver,
-            T=args[0] if args else None,
-            normal_only=isinstance(self, GroundState) and self.normal_only,
-            tol=tol,
-            max_steps=max_steps,
-        ).to_host()
-
-    def solve(self, *, tol: float, max_steps: int) -> SolveResult:
-        r"""Find a stationary point via flow integration (`solver='flow'`) or a pluggable minimizer.
-
-        Returns an unchecked `SolveResult` whose `value` is the final state; call
-        `checked()` to raise if it did not converge. Flow integration leaves
-        `objective` as `None`.
-        """
-        if self.solver != "flow":
-            return self._solve_with_minimizer(tol=tol, max_steps=max_steps)
-        state = self._initial_state()
-        result, i, residual = _stationary(
-            state,
-            self._rhs(state),
-            self.hamiltonian,
-            self.dt,
-            tol,
-            max_steps,
-            *self._dynamic_args(),
-            integrator=self.integrator,
-            retract_every=self.retract_every,
-            retract_fn=self.retract_fn,
-        )
-        return SolveResult(result, residual, i, residual <= tol).to_host()
-
-
-@dataclass(frozen=True, slots=True, eq=False)
-class GroundState[S](_Relaxation[S]):
-    r"""Find a stationary pure state by imaginary-time flow or minimization.
-
-    For `solver="lbfgs"`, `normal_only=True` restricts the solve to rotations
-    of the one-body density of a number-conserving fermionic state.
+    For the minimum, use `minimizers.minimize(H, state, "flow", T=T)`.
     """
-
-    normal_only: bool = field(default=False, kw_only=True)
-
-    def __post_init__(self):
-        _Relaxation.__post_init__(self)
-        if self.normal_only:
-            if self.solver != "lbfgs" and not isinstance(self.solver, minimizers.LBFGS):
-                raise ValueError("normal_only requires L-BFGS.")
-            if not isinstance(self.variational_state, FermionGaussian):
-                raise TypeError("normal_only requires a FermionGaussian state.")
-
-
-@dataclass(frozen=True, slots=True, eq=False)
-class FreeEnergy[S](_Relaxation[S]):
-    """Fixed-temperature descent or pluggable Riemannian minimization, starting strictly inside the mixed manifold."""
 
     T: float = 0.0
 
@@ -705,7 +589,7 @@ class FreeEnergy[S](_Relaxation[S]):
         return (self.T,)
 
     def __post_init__(self):
-        _Relaxation.__post_init__(self)
+        _Driver.__post_init__(self)
         if self.T <= 0:
             raise ValueError("Use ImaginaryTime for a pure state at T=0.")
         if not self.variational_state.is_mixed_interior():
