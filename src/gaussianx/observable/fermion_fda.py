@@ -28,6 +28,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from ..quadrature import QuadratureGrid
+from . import spectra
 
 
 def fermi_dirac(
@@ -179,11 +180,9 @@ def fda_rf_spectrum(
     matching Eqs. (8), (9), and (32) of Schmidt et al. (arXiv:1702.08587).
     """
     t = jnp.asarray(times, dtype=jnp.float64)
+    window = jnp.exp(-0.5 * (gaussian_sigma * t) ** 2)
     s = jnp.asarray(overlap, dtype=jnp.complex128)
-    w = jnp.asarray(omega, dtype=jnp.float64)
-    damp = jnp.exp(-eta * t - 0.5 * (gaussian_sigma * t) ** 2)
-    trapezoid = 0.5 * (jnp.diff(t, prepend=t[:1]) + jnp.diff(t, append=t[-1:]))
-    return 2.0 * jnp.real(jnp.exp(1j * w[:, None] * t) @ (trapezoid * damp * s))
+    return 2.0 * jnp.real(spectra.transform(s, t, jnp.asarray(omega, dtype=jnp.float64), eta=eta, window=window))
 
 
 __all__ = [

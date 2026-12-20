@@ -1,11 +1,11 @@
 """Reproduce arXiv:2306.09075 Figs. 1, 5, 6, 7, and 8 using `BeyondBogoliubovBosePolaron`.
 
 Supports modular execution (`--task fig5|fig6|fig1_7|fig8|all`) and instant `--plot-only`
-re-rendering from per-figure cached NPZ files:
-  - data_2306_fig5.npz   -> fig_2306_5_cs_gs_de.pdf
-  - data_2306_fig6.npz   -> fig_2306_6_lics_phase.pdf
-  - data_2306_fig1_7.npz -> fig_2306_1_overview.pdf, fig_2306_7_stab_diag.pdf
-  - data_2306_fig8.npz   -> fig_2306_8_gs_vs_de.pdf
+re-rendering from per-figure cached NetCDF files:
+  - data_2306_fig5.nc   -> fig_2306_5_cs_gs_de.pdf
+  - data_2306_fig6.nc   -> fig_2306_6_lics_phase.pdf
+  - data_2306_fig1_7.nc -> fig_2306_1_overview.pdf, fig_2306_7_stab_diag.pdf
+  - data_2306_fig8.nc   -> fig_2306_8_gs_vs_de.pdf
 """
 
 from __future__ import annotations
@@ -22,11 +22,48 @@ from matplotlib.gridspec import GridSpec
 import numpy as np
 
 from gaussianx import plotting
+from gaussianx.experiment import read_arrays, write_arrays
 from gaussianx.models import bose_polaron as bp
 from gaussianx.quadrature import QuadratureGrid
 
 
 OUT = Path(__file__).resolve().parent
+# Dimension names of the cached arrays of each figure. Arrays left out are scalars.
+_VAC_5 = ["E_dimer", *(f"E_{kind}_{tag}" for tag in ("15", "27") for kind in ("tri", "c1", "c2"))]
+DIMS = {
+    "fig5": {
+        **{name: ("n0_exps",) for name in ("n0_exps", "ac_inv_15", "E_pol_ac_15", "E_clu_ac_15")},
+        **{f"inv_a_{tag}": (f"inv_a_{tag}",) for tag in ("15", "27")},
+        **{f"E_{kind}_{tag}": ("n0_exps", f"inv_a_{tag}") for tag in ("15", "27") for kind in ("gs", "de")},
+        **{name: ("inv_a_vac",) for name in ("inv_a_vac", *_VAC_5)},
+    },
+    "fig6": {
+        **{name: ("aB_curves",) for name in ("aB_curves", "n0_end_a", "ac_end_a")},
+        "n0_grid_a": ("n0_grid_a",),
+        "ac_panel_a": ("aB_curves", "n0_grid_a"),
+        "ia_grid_bc": ("ia_grid_bc",),
+        **{name: ("n0_grid_b",) for name in ("n0_grid_b", "ac_b", "a1_b")},
+        "E_map_b": ("ia_grid_bc", "n0_grid_b"),
+        **{name: ("aB_grid_c",) for name in ("aB_grid_c", "ac_c", "a1_c")},
+        "E_map_c": ("ia_grid_bc", "aB_grid_c"),
+    },
+    "fig1_7": {
+        **{name: ("f1a_lvdw_a",) for name in ("f1a_lvdw_a", "f1a_E_gs", "f1a_E_de")},
+        "f1a_clu_lvdw": ("f1a_clu_lvdw",),
+        "f1a_clu_E": ("f1a_clu_lvdw",),
+        "mass_grid": ("mass_grid",),
+        "ab_grid": ("ab_grid",),
+        **{f"ac_map_{tag}": ("mass_grid", "ab_grid") for tag in ("1e6", "1e5", "1e4")},
+        **{f"ab_bound_{tag}": ("mass_grid",) for tag in ("1e6", "1e5", "1e4")},
+    },
+    "fig8": {
+        "inv_a_rows": ("inv_a_rows",),
+        "mass_grid": ("mass_grid",),
+        "ab_grid": ("ab_grid",),
+        "E_gs": ("inv_a_rows", "mass_grid", "ab_grid"),
+        "E_de": ("inv_a_rows", "mass_grid", "ab_grid"),
+    },
+}
 
 
 class _FastBBWorkspace:
@@ -333,7 +370,7 @@ def compute_fig5() -> dict[str, np.ndarray]:
             out["E_pol_ac_15"] = E_pol_ac_arr
             out["E_clu_ac_15"] = E_clu_ac_arr
 
-    np.savez(OUT / "data_2306_fig5.npz", **out)
+    write_arrays(OUT / "data_2306_fig5.nc", out, DIMS["fig5"])
     print(f"=== Fig. 5 computed & cached in {time.perf_counter() - t0:.2f} s ===")
     return out
 
@@ -554,7 +591,7 @@ def compute_fig6() -> dict[str, np.ndarray]:
         "aB_end_c": np.array(aB_end_c),
         "ac_end_c": np.array(ac_end_c),
     }
-    np.savez(OUT / "data_2306_fig6.npz", **out)
+    write_arrays(OUT / "data_2306_fig6.nc", out, DIMS["fig6"])
     print(f"=== Fig. 6 computed & cached in {time.perf_counter() - t0:.2f} s ===")
     return out
 
@@ -780,7 +817,7 @@ def compute_fig1_and_7() -> dict[str, np.ndarray]:
             flush=True,
         )
 
-    np.savez(OUT / "data_2306_fig1_7.npz", **out)
+    write_arrays(OUT / "data_2306_fig1_7.nc", out, DIMS["fig1_7"])
     print(f"=== Figs. 1 & 7 computed & cached in {time.perf_counter() - t0:.2f} s ===")
     return out
 
@@ -974,7 +1011,7 @@ def compute_fig8() -> dict[str, np.ndarray]:
         "E_gs": E_gs,
         "E_de": E_de,
     }
-    np.savez(OUT / "data_2306_fig8.npz", **out)
+    write_arrays(OUT / "data_2306_fig8.nc", out, DIMS["fig8"])
     print(f"=== Fig. 8 computed & cached in {time.perf_counter() - t0:.2f} s ===")
     return out
 
@@ -1068,20 +1105,20 @@ def main() -> None:
     with jax.enable_x64():
         for t in tasks:
             if t == "fig5":
-                p = OUT / "data_2306_fig5.npz"
-                d = dict(np.load(p)) if (args.plot_only and p.exists()) else compute_fig5()
+                p = OUT / "data_2306_fig5.nc"
+                d = read_arrays(p, as_dict=True) if (args.plot_only and p.exists()) else compute_fig5()
                 render_fig5(d)
             elif t == "fig6":
-                p = OUT / "data_2306_fig6.npz"
-                d = dict(np.load(p)) if (args.plot_only and p.exists()) else compute_fig6()
+                p = OUT / "data_2306_fig6.nc"
+                d = read_arrays(p, as_dict=True) if (args.plot_only and p.exists()) else compute_fig6()
                 render_fig6(d)
             elif t == "fig1_7":
-                p = OUT / "data_2306_fig1_7.npz"
-                d = dict(np.load(p)) if (args.plot_only and p.exists()) else compute_fig1_and_7()
+                p = OUT / "data_2306_fig1_7.nc"
+                d = read_arrays(p, as_dict=True) if (args.plot_only and p.exists()) else compute_fig1_and_7()
                 render_fig1_and_7(d)
             elif t == "fig8":
-                p = OUT / "data_2306_fig8.npz"
-                d = dict(np.load(p)) if (args.plot_only and p.exists()) else compute_fig8()
+                p = OUT / "data_2306_fig8.nc"
+                d = read_arrays(p, as_dict=True) if (args.plot_only and p.exists()) else compute_fig8()
                 render_fig8(d)
 
 
