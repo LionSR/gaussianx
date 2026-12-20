@@ -117,6 +117,36 @@ $$
 
 </details>
 
+#### A thermal trace from pure states
+
+Let $\sum_x \nu_x |x\rangle\langle x|=I$ with $\nu_x>0$. Occupation states with unit weights give one example. Choose a nonnegative function $f$ of the energy. For a Gibbs state take $f(E)=e^{-\beta E}$. For an energy window take a narrow peak around the desired energy. Set
+
+$$
+v_x=\sqrt{f(H)}\,|x\rangle,\qquad
+w_x=\|v_x\|^2,\qquad a_x=\frac{\langle v_x|A|v_x\rangle}{w_x}.
+$$
+
+Then $\mathrm{tr}(A f(H))/\mathrm{tr}(f(H))$ is the mean of $a_x$ with weights $\nu_x w_x$. Seeds with zero weight drop out. This identity holds for any Hamiltonian. For interacting fermions, replacing each $v_x$ by a single Slater determinant makes the result approximate.
+
+The [thermal trace functions](../reference/gaussianx/observable/thermal.md) separate the choice of initial states, the filter and the observable. For a uniform discrete measure, the same function `evaluate(x)` returning `(log_weight, moments)` suffices for both sums and sampling.
+
+```python
+from gaussianx.observable import sampling, thermal
+
+trace = thermal.sum_trace(evaluate, seeds)
+chains = sampling.metropolis(key, starts, evaluate, propose, burn=100, half=1000)
+```
+
+For a nonuniform measure pass $\log \nu_x$ as `log_measure` to `sum_trace`. If all log weights contain a large common offset, adding the two logarithms term by term can erase the multiplicities. `scaled_filter_amplitudes` separates the spectral scale from the relative log norm. `FilteredKets` keeps a single `log_scale` for all blocks. It cancels in their relative probabilities. The [four-spin example](https://github.com/LionSR/gaussianx/blob/main/examples/thermal_filters.py) checks the sum, a Markov chain and integration over energy windows. Check convergence of independent chains separately from the approximation to $v_x$.
+
+One can enlarge the variational space for each $x$ with `trajectory_basis` and diagonalize with `ProjectedSpectrum.from_branches`. Use `term` to evaluate one seed in its own space. Use `trace` to count each orthogonal state in a **common** space once. Adding traces over overlapping spaces would count some directions more than once.
+
+For a spin-invariant Hubbard Hamiltonian, each spin-$S$ multiplet contributes $2S+1$ states to the canonical trace. One can work in the sector $S_z=0$ for an even particle number or $S_z=1/2$ for an odd one and restore this multiplicity with `SpinMixture.gibbs`. The [optional QuSpin check](https://github.com/LionSR/gaussianx/blob/main/test/ed/test_quspin_thermal.py) sums over all spin populations on two small tori. For a second check, `QuSpinEDBackend.sector_embedding` gives a sparse isometry $P$ in the same occupation basis. When $\rho$ has all the symmetries used by `ed.plan`, count the eigenvalues of $P^\dagger\rho P$ with weight `sector.multiplicity`. Translation phases can make these blocks complex even for real hopping.
+
+For a long sum, `thermal.stream_trace` processes batches on the device and `thermal.host_trace` transfers one batch at a time. When each batch sums several contributions, return `thermal.ScaledTrace.from_seeds(evaluate, seeds, multiplicities)`. Supply the multiplicities themselves, including zeros for padding. Its numerator and mass share one scale until the last division. This preserves relative multiplicities when a large common energy shift would round the logarithms of two different masses to the same value.
+
+At fixed spin populations, `space.site_permutations(p)` on a `SpinSectorSpace` returns a basis permutation and its fermionic signs. Pass the signs as `phases` to `fock.SymmetrySector.from_permutation`. Omitting them gives a different action whenever two occupied orbitals exchange order.
+
 ### Photon loss
 
 Single-photon loss flips photon parity; adding terms to `WignerGaussianSum` systematically reduces the parity error relative to exact master-equation evolution.

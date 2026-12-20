@@ -36,6 +36,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
+from ..vqs.exact_sector import SpinSectorSpace
 from ..vqs.matter_backend import (
     CouplingLayer,
     EffectiveHubbardHamiltonian,
@@ -459,6 +460,70 @@ class QuSpinOperatorSpec:
     static: list[list[Any]]
 
 
+def quspin_eta_squared(
+    sublattice: Sequence[int] | Array,
+    *,
+    n_particles: tuple[int, int] | None = None,
+) -> QuSpinOperatorSpec:
+    r"""Hubbard pseudospin Casimir, with one staggered sign per site.
+
+    For $L$ sites, set $\eta_z=(N-L)/2$ and
+    $\eta^+=\sum_i \epsilon_i c^\dagger_{i\uparrow}c^\dagger_{i\downarrow}$.
+    The operator
+
+    $$
+    \boldsymbol{\eta}^2=\eta^+\eta^-+\eta_z(\eta_z-1)
+    $$
+
+    commutes with the Hubbard Hamiltonian for real hopping between opposite
+    sublattices, uniform onsite interaction and uniform chemical potential.
+    Within a given particle sector its eigenvalues are $\eta(\eta+1)$.
+
+    Parameters
+    ----------
+    sublattice
+        Signs $\epsilon_i=\pm1$, for example `lattice.sublattice_signs()`.
+    n_particles
+        Optional fixed $(N_\downarrow,N_\uparrow)$. This replaces the
+        $\eta_z$ term by a constant. Use that specification only in the
+        indicated particle sector. Omitting it gives the full operator.
+
+    Returns
+    -------
+    QuSpinOperatorSpec
+        Spinful static list for `to_quspin_hamiltonian`. At half filling
+        the fixed-sector expression consists solely of staggered pair hops.
+    """
+    signs = np.asarray(sublattice)
+    if signs.ndim != 1 or not signs.size or not np.isrealobj(signs) or not np.isin(signs, (-1, 1)).all():
+        raise ValueError("Provide a nonempty vector of sublattice signs ±1.")
+    L = signs.size
+    if n_particles is None:
+        # Expand (N-L)(N-L-2)/4 using n_i^2 = n_i for individual modes.
+        constant = L * (L + 2) / 4
+        diagonal = tuple((i, i, -(2 * L + 1) / 4) for i in range(2 * L))
+        density = tuple((i, j, 0.5) for i in range(2 * L) for j in range(i + 1, 2 * L))
+    else:
+        numbers = np.asarray(n_particles)
+        if (numbers.shape != (2,) or not np.issubdtype(numbers.dtype, np.integer)
+                or not np.all((0 <= numbers) & (numbers <= L))):
+            raise ValueError("Expected integer populations (down, up) between 0 and the site count.")
+        m = (int(numbers.sum()) - L) / 2
+        constant, diagonal, density = m * (m - 1), (), ()
+    canon = FermionCanonical(
+        n_modes=2 * L, spinful=True, constant=constant, one_body=diagonal,
+        pair_create=(), pair_annihilate=(), density_density=density, bilinear_products=(),
+        two_body_normal=tuple(
+            (L + i, i, j, L + j, float(x * y))
+            for i, x in enumerate(signs) for j, y in enumerate(signs)
+        ),
+    )
+    return QuSpinOperatorSpec(
+        kind="fermion", n_sites=L, n_modes=2 * L, spinful=True, spin=None, pauli=False,
+        static=_fermion_canonical_to_static(canon, tol=0.0),
+    )
+
+
 def operator_sum_to_quspin_spec(
     op: Any,
     *,
@@ -690,7 +755,12 @@ def to_quspin_hamiltonian(
     check_pcon: bool = False,
     tol: float = 1e-14,
 ) -> Any:
-    """Convert a gaussianx operator into a QuSpin `hamiltonian` object."""
+    r"""Convert a gaussianx operator into a QuSpin `hamiltonian` object.
+
+    A real operator can have complex matrix elements in a momentum
+    sector. With `dtype=None`, use complex double precision for symmetry
+    blocks or complex coefficients and real double precision otherwise.
+    """
     _, _, qs_operators = _require_quspin()
     spec = (
         op
@@ -716,16 +786,13 @@ def to_quspin_hamiltonian(
             zblock=zblock,
             blocks=blocks,
         )
-    eff_dtype = (
-        (np.complex128 if _static_needs_complex(spec.static) else np.float64)
-        if dtype is None
-        else dtype
-    )
+    if dtype is None:
+        dtype = np.complex128 if basis.blocks or _static_needs_complex(spec.static) else np.float64
     return qs_operators.hamiltonian(
         spec.static,
         [],
         basis=basis,
-        dtype=eff_dtype,
+        dtype=dtype,
         check_symm=check_symm,
         check_herm=check_herm,
         check_pcon=check_pcon,
@@ -1239,15 +1306,8 @@ class QuSpinEDBackend:
             self._operators[sector] = _SectorOperators(self.n_sites, self.n_dn, self.n_up, sector)
         return self._operators[sector]
 
-    def sector_state(self, psi: Any, occ_dn: Any, occ_up: Any) -> SectorState:
-        r"""Return the full-space `SectorState` of amplitudes `psi[a, b]` on product configurations.
-
-        Row `a` of `occ_dn` and row `b` of `occ_up` are the site occupations, 0 or 1, of the
-        down and up electrons, as in `vqs.SpinSectorSpace` (`ExactKet.psi` with
-        `ket.space.occ_dn` and `ket.space.occ_up`). The amplitudes are reordered into the QuSpin
-        basis with no fermionic sign: both conventions create the electrons of each spin in
-        increasing site order, so they differ at most by one sign common to every configuration.
-        """
+    def _product_indices(self, occ_dn: Any, occ_up: Any) -> tuple[np.ndarray, np.ndarray]:
+        r"""Indices of each QuSpin basis vector in the two occupation lists."""
         n_s = self.n_sites
         bits = basis_occupations(self.sector_operators(SymmetrySector()).basis)
         weights = 1 << np.arange(n_s)
@@ -1261,8 +1321,36 @@ class QuSpinEDBackend:
                 raise ValueError("The occupation tables do not span the backend's sector.")
             return found
 
-        amplitudes = np.asarray(psi)[rows(occ_dn, bits[:, :n_s]), rows(occ_up, bits[:, n_s:])]
+        return rows(occ_dn, bits[:, :n_s]), rows(occ_up, bits[:, n_s:])
+
+    def sector_state(self, psi: Any, occ_dn: Any, occ_up: Any) -> SectorState:
+        r"""Return the full-space `SectorState` of amplitudes `psi[a, b]` on product configurations.
+
+        Row `a` of `occ_dn` and row `b` of `occ_up` are the site occupations, 0 or 1, of the
+        down and up electrons, as in `vqs.SpinSectorSpace` (`ExactKet.psi` with
+        `ket.space.occ_dn` and `ket.space.occ_up`). The amplitudes are reordered into the QuSpin
+        basis with no fermionic sign: both conventions create the electrons of each spin in
+        increasing site order, so they differ at most by one sign common to every configuration.
+        """
+        amplitudes = np.asarray(psi)[self._product_indices(occ_dn, occ_up)]
         return SectorState(psi=amplitudes, sector=SymmetrySector())
+
+    def sector_embedding(self, sector: SymmetrySector, space: SpinSectorSpace):
+        r"""Return the sparse isometry $P$ from a QuSpin sector to the product basis of `space`.
+
+        For a matrix $A$ in the flattened basis of `space`, the sector block is
+        $P^\dagger A P$. If $A$ commutes with the full group used by `ed.plan`,
+        count this block's eigenvalues `sector.multiplicity` times in spectral
+        sums. One representative per momentum star need not span the full space.
+        """
+        if (space.n_sites, space.n_dn, space.n_up) != (self.n_sites, self.n_dn, self.n_up):
+            raise ValueError("The spin sector and backend must have the same sites and spin populations.")
+        indices = self._product_indices(space.occ_dn, space.occ_up)
+        order = np.ravel_multi_index(indices, space.shape)
+        basis = self.sector_operators(sector).basis
+        # With no symmetry generators QuSpin returns a diagonal sparse identity.
+        embedding = basis.get_proj(np.complex128, pcon=True).tocsr()
+        return embedding[np.argsort(order)]
 
     def solve_ground(
         self,
@@ -1473,6 +1561,7 @@ __all__ = [
     "build_quspin_basis",
     "operator_sum_to_quspin_spec",
     "operator_sum_to_quspin_static",
+    "quspin_eta_squared",
     "quspin_ground_state",
     "to_quspin_hamiltonian",
 ]

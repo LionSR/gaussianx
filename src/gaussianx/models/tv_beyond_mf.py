@@ -47,9 +47,9 @@ from ..gaussian.fermion_overlap import slater_gram
 from ..geometry.manifolds import GrassmannManifold, polar_retract, project_grassmann
 from ..lattice import PeriodicLattice, dispersion_cubic
 from ..minimizers import ManifoldProblem, SolveResult, minimize
-from ..operator.contraction import hamiltonian_squared_matrix
+from ..observable.thermal import HamiltonianMoments
 from ..operator.terms import OperatorSum, fermion_density_density_word, fermion_quadratic_word
-from ..vqs.gaussian_sum import GaussianSum, SlaterKet
+from ..vqs.gaussian_sum import SlaterKet
 
 
 # ---------------------------------------------------------------------------
@@ -318,6 +318,7 @@ def tdvp_real_time_orbitals(
     )
 
 
+@partial(jax.jit, static_argnames="n_steps")
 def tdvp_imag_time_1rdm(
     P0: Array,
     adj: Array,
@@ -334,29 +335,11 @@ def tdvp_imag_time_1rdm(
     integrated via RK4. This is a fixed-time evolution: the log-norm depends on
     `tau_final`, so no residual stops it early.
     """
-    dt = tau_final / float(int(n_steps))
+    def field(P):
+        return tv_energy_and_mf(P, adj, J=J, V=V)
 
-    def _deriv(state: tuple[Array, Array]) -> tuple[Array, Array]:
-        P, _ = state
-        E, h = tv_energy_and_mf(P, adj, J=J, V=V)
-        hP = h @ P
-        Ph = P @ h
-        dP = -(hP + Ph) + 2.0 * (P @ hP)
-        dP = 0.5 * (dP + dP.conj().T)
-        return dP, -2.0 * E
-
-    def _step(carry: tuple[Array, Array], _) -> tuple[Array, Array]:
-        P_new, log_w_new = dynamics.rk4_step(_deriv, carry, dt)
-        P_new = 0.5 * (P_new + P_new.conj().T)
-        # McWeeny purification P <- 3 P^2 - 2 P^3 keeps P^2 = P to machine precision
-        P2 = P_new @ P_new
-        P_new = 3.0 * P2 - 2.0 * (P2 @ P_new)
-        return P_new, log_w_new
-
-    start = (P0, jnp.asarray(0.0, dtype=jnp.float64))
-    n_steps = int(n_steps)
-    xs = dynamics.strided(n_steps, max(n_steps, 1))[0]
-    return dynamics.record_steps(_step, start, xs, lambda _: None)[0]
+    dts = jnp.full((1, n_steps), tau_final / n_steps, dtype=P0.real.dtype)
+    return fermions.slater_norm_path(field, P0, dts)[0]
 
 
 def orbitals_from_1rdm(P: Array, n_occ: int) -> Array:
@@ -464,10 +447,9 @@ def build_krylov_gram_matrices(
     chunk_size: int | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     r"""Build exact Hermitian `(S, H, H2)` Gram matrices on a `SlaterKet` Krylov basis `U_basis`."""
-    K = int(U_basis.shape[0])
-    op = spec.as_operator_sum()
-    gsum = GaussianSum(branches=SlaterKet(orbitals=U_basis), coeffs=jnp.ones((K,), dtype=jnp.complex128))
-    S_mat, H_mat, H2_mat = hamiltonian_squared_matrix(op, gsum, chunk_size=chunk_size)
+    S_mat, H_mat, H2_mat = HamiltonianMoments.from_branches(
+        spec.as_operator_sum(), SlaterKet(orbitals=U_basis), chunk_size=chunk_size
+    )
     S_np = np.asarray(0.5 * (S_mat + S_mat.conj().T), dtype=np.complex128)
     H_np = np.asarray(0.5 * (H_mat + H_mat.conj().T), dtype=np.complex128)
     H2_np = np.asarray(0.5 * (H2_mat + H2_mat.conj().T), dtype=np.complex128)
@@ -486,33 +468,23 @@ def solve_krylov_from_matrices(
     if E_target is None:
         E_target = float(np.real(H_np[0, 0] / S_np[0, 0]))
 
-    K_np = H2_np - 2.0 * E_target * H_np + (E_target**2) * S_np
-    K_np = 0.5 * (K_np + K_np.conj().T)
-
-    # Canonical Löwdin orthogonalization of S_np
-    s_vals, s_vecs = np.linalg.eigh(S_np)
-    keep = s_vals > s_eig_cut * max(float(s_vals[-1]), 1.0)
-    X = s_vecs[:, keep] / np.sqrt(s_vals[keep])[None, :]
-    K_orth = X.conj().T @ K_np @ X
-    K_orth = 0.5 * (K_orth + K_orth.conj().T)
-    k_vals, k_vecs = np.linalg.eigh(K_orth)
-    c = X @ k_vecs[:, 0]
-    norm = math.sqrt(max(float(np.real(np.vdot(c, S_np @ c))), 1e-30))
-    c = c / norm
-
-    E_mu = float(np.real(np.vdot(c, H_np @ c)))
-    E2_mu = float(np.real(np.vdot(c, H2_np @ c)))
-    var_mu = max(0.0, E2_mu - E_mu**2)
+    with jax.enable_x64():
+        result = HamiltonianMoments(S_np, H_np, H2_np).minimum_residual(
+            E_target, rtol=s_eig_cut, atol=s_eig_cut
+        )
+        if not int(result.rank):
+            raise ValueError("No direction survives the Gram cutoff.")
+        c = jnp.asarray(result.coefficients, dtype=jnp.complex128)
     return {
-        "coeffs": jnp.asarray(c, dtype=jnp.complex128),
+        "coeffs": c,
         "S": S_np,
         "H": H_np,
         "H2": H2_np,
         "E_target": E_target,
-        "E": E_mu,
-        "variance": var_mu,
-        "lambda_min": float(np.real(k_vals[0])),
-        "eff_dim": int(np.sum(keep)),
+        "E": float(result.energy),
+        "variance": max(0.0, float(result.variance)),
+        "lambda_min": float(result.objective),
+        "eff_dim": int(result.rank),
     }
 
 
@@ -775,7 +747,7 @@ def igasampling_tv(
     n_it_steps: int = 16,
     seed: int = 0,
 ) -> dict[str, Any]:
-    r"""Canonical `iGasampling` Metropolis–Hastings algorithm (`2611.19313` Eq. 17) in pure JAX.
+    r"""Canonical `iGasampling` Metropolis–Hastings algorithm (`2611.19313` Eq. 13) in pure JAX.
 
     Samples half-filled real-space Fock configurations $|\Psi\rangle$ with weight
     $\pi_\Psi = \|\Psi_G(\beta/2)\|^2 = \exp(-2\int_0^{\beta/2} E(\tau)\,\mathrm{d}\tau)$
@@ -851,7 +823,7 @@ def rgasampling_tv_exact_or_mcmc(
     seed: int = 0,
     s_eig_cut: float = 1e-10,
 ) -> dict[float, np.ndarray]:
-    r"""Canonical Krylov-subspace sampling (`rGasampling`, `2611.19313` Eq. 19) on small lattices.
+    r"""Canonical Krylov-subspace sampling (`rGasampling`, `2611.19313` Eq. 14) on small lattices.
 
     Draws half-filled Fock states $|\Psi\rangle$, constructs the real-time TDVP
     Krylov subspace $V_\Psi$ up to $\max t_{\max}$ once per sample, slices prefixes

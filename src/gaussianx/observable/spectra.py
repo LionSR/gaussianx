@@ -292,6 +292,19 @@ def cosine_power(scale: float, delta: float) -> int:
     return 2 * half
 
 
+def _cosine_coefficients(half: int, end: int) -> np.ndarray:
+    r"""Binomial probabilities for modes $0,\ldots,m_{\max}$ before folding."""
+    from scipy.stats import binom
+
+    # Start at the maximum. Computing the central probability by subtracting
+    # logarithms of large gamma functions loses digits for narrow windows.
+    modes = np.arange(1, end + 1, dtype=float)
+    weights = np.empty(end + 1)
+    weights[0] = binom.pmf(half, 2 * half, 0.5)
+    weights[1:] = weights[0] * np.cumprod((half + 1 - modes) / (half + modes))
+    return weights
+
+
 def cosine_filter(scale: float, delta: float, *, x: float = 3.0) -> tuple[Array, Array]:
     r"""Nonnegative times and folded binomial weights for cosine energy filtering.
 
@@ -305,16 +318,10 @@ def cosine_filter(scale: float, delta: float, *, x: float = 3.0) -> tuple[Array,
     if not isfinite(x) or x <= 0:
         raise ValueError("x must be finite and positive")
     half = cosine_power(scale, delta) // 2
-    width = scale / delta
-    m = np.arange(min(half, int(x * width)) + 1, dtype=float)
-    # Central probability via the beta function, then successive ratios.
-    # Avoid subtracting log-factorials of order M log M for narrow filters.
-    from scipy.special import betaln
-
-    center = np.exp(betaln(half + 0.5, 0.5)) / np.pi
-    weights = np.empty_like(m)
-    weights[0] = center
-    weights[1:] = 2 * center * np.cumprod((half + 1 - m[1:]) / (half + m[1:]))
+    end = min(half, int(x * (scale / delta)))
+    m = np.arange(end + 1, dtype=float)
+    weights = _cosine_coefficients(half, end)
+    weights[1:] *= 2
     return jnp.asarray(2 * m / scale), jnp.asarray(weights)
 
 

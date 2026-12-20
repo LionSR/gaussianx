@@ -76,6 +76,26 @@ class SpinSlater(_PureState, _ProjectedFlow):
     needs_retraction = True
     _retract_ode_stages = False
 
+    @classmethod
+    def from_occupations(cls, occupations: Array, down: int, up: int, *, dtype=None) -> "SpinSlater":
+        r"""The normalized Fock ket with the specified down and up occupations.
+
+        Supply a binary array of shape `(2, n_sites)`. The two static
+        populations determine the frame shapes under `jit`. Columns are
+        in increasing site order within each spin. If the rows do not
+        represent those populations the returned frames contain NaNs.
+        """
+        occ = jnp.asarray(occupations)
+        if occ.ndim != 2 or occ.shape[0] != 2 or min(down, up) < 0 or max(down, up) > occ.shape[-1]:
+            raise ValueError("Check the two occupation rows and the spin populations.")
+        eye = jnp.eye(occ.shape[1], dtype=dtype)
+        valid = jnp.all((occ == 0) | (occ == 1)) & jnp.all(occ.sum(-1) == jnp.array([down, up]))
+
+        def frame(bits, count):
+            return jnp.where(valid, eye[:, jnp.nonzero(bits, size=count)[0]], jnp.nan)
+
+        return cls(frame(occ[0], down), frame(occ[1], up))
+
     @property
     def Gamma_f(self):
         r"""Dense $\langle C C^\dagger \rangle$ in blocked down/up order, formed only on request."""

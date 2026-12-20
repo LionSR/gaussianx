@@ -145,3 +145,69 @@ def entropy_velocity(
     safe_C = jnp.where(jnp.abs(C_lam) > eps, C_lam, 1.0)
     energy_term = jnp.where(jnp.abs(C_lam) > eps, dE_lam / safe_C, 0.0)
     return -2.0 * energy_term - 2.0 * T * lam
+
+
+def generalized_eigh(
+    H: Array, S: Array, *, rtol: float = 1e-10, atol: float = 0., preserve_first: bool = False,
+) -> tuple[Array, Array, Array]:
+    r"""Canonical orthogonalization for a Hermitian pencil with a semidefinite Gram matrix.
+
+    Solve $Hc_j=E_j S c_j$ in the retained subspace. The return value
+    `(energies, columns, active)` has fixed shape, including under `vmap`.
+    Kept columns are $S$-orthonormal in increasing energy order. Padded
+    energies and columns are zero and must be masked in spectral sums.
+
+    Ordinarily keep eigenvalues $s>\max(\mathrm{atol},\mathrm{rtol}\,s_{\max})$
+    of $S$. Bound the relative cutoff below by $m\epsilon$ for a matrix
+    of order $m$ in precision $\epsilon$, so rounding a rank-deficient
+    Gram matrix cannot add directions at the scale of the eigensolver
+    error. A positive absolute cutoff discards absent symmetry sectors
+    whose projected Gram matrix vanishes up to roundoff. To
+    retain a nonzero seed exactly, set `preserve_first=True`. Normalize
+    its column first and use the same test on the orthogonal complement,
+    with a scale at least $S_{00}$. Use double precision for nearly
+    dependent vectors. As with `eigh`, derivatives of individual columns
+    need not exist at a degeneracy or at a change of rank.
+    """
+    dtype = jnp.result_type(H, S, jnp.float32)
+    H, S = jnp.asarray(H, dtype=dtype), jnp.asarray(S, dtype=dtype)
+    m = H.shape[-1]
+    if not m or H.shape[-2:] != (m, m) or S.shape[-2:] != (m, m):
+        raise ValueError("Expected two nonempty square matrices of the same order.")
+    H = 0.5 * (H + H.conj().mT)
+    S = 0.5 * (S + S.conj().mT)
+    eye = jnp.eye(m, dtype=dtype)
+    if preserve_first:
+        norm = S[..., :1, :1].real
+        safe = jnp.where(norm > 0, norm, 1)
+        seed = eye[:, :1] / jnp.sqrt(safe)
+        # Z = (I - |seed><seed|) applied to all remaining columns.
+        Z = eye[:, 1:] - eye[:, :1] * (S[..., :1, 1:] / safe)
+        gram = S[..., 1:, 1:] - S[..., 1:, :1] * (S[..., :1, 1:] / safe)
+        floor = norm[..., 0]
+    else:
+        gram, floor = S, 0
+    if preserve_first and m == 1:
+        X = seed
+        keep = norm[..., 0] > 0
+    else:
+        s, U = jnp.linalg.eigh(gram)
+        relative = jnp.maximum(rtol, m * jnp.finfo(s.dtype).eps)
+        keep = s > jnp.maximum(atol, relative * jnp.maximum(s[..., -1:], floor))
+        X = U * (keep / jnp.sqrt(jnp.where(keep, s, 1)))[..., None, :]
+        if preserve_first:
+            X = jnp.concatenate((seed, Z @ X), axis=-1)
+            keep = jnp.concatenate((norm[..., 0] > 0, keep), axis=-1)
+    X = jnp.where(keep[..., None, :], X, 0)
+    A = X.conj().mT @ H @ X
+    A = 0.5 * (A + A.conj().mT)
+    # The Frobenius norm bounds the whole retained spectrum, of either sign.
+    # Put *distinct* eigenvalues on the discarded directions. A repeated
+    # padding value can defeat divide-and-conquer eigensolvers even on a
+    # finite Hermitian matrix with a well resolved physical spectrum.
+    bound = jnp.linalg.norm(A, axis=(-2, -1), keepdims=True)
+    offsets = (2 * bound + 1) * (1 + jnp.arange(m, dtype=bound.dtype)/m)
+    shifted = A + offsets * (~keep)[..., :, None] * eye
+    energies, Y = jnp.linalg.eigh(shifted)
+    active = jnp.arange(m) < keep.sum(axis=-1, keepdims=True)
+    return jnp.where(active, energies, 0), jnp.where(active[..., None, :], X @ Y, 0), active

@@ -377,6 +377,27 @@ class PeriodicLattice:
         dots = jnp.asarray(self.bond_dirs, dtype=jnp.float64) @ A_arr
         return jnp.exp(1j * dots)
 
+    def translation_order(self, displacement: tuple[int, ...]) -> int:
+        r"""Least positive $k$ for which $k$ copies of the displacement give a period."""
+        p = self.translate(displacement)
+        i = 0
+        for k in range(1, self.n_sites + 1):
+            i = p[i]
+            if i == 0:
+                return k
+        raise ValueError("The translation must be a permutation.")
+
+    def translate(self, displacement: tuple[int, ...]) -> np.ndarray:
+        r"""Indices of $r+d$ for every site $r$, including tilted periodic cells."""
+        if len(displacement) != self.dim:
+            raise ValueError("The displacement must have one component per lattice axis.")
+        sites = np.arange(self.n_sites)
+        for axis, distance in enumerate(displacement):
+            neighbors = self.pos_neighbors if distance >= 0 else self.neg_neighbors
+            for _ in range(abs(distance)):
+                sites = neighbors[sites, axis]
+        return sites
+
     def edges(self) -> np.ndarray:
         """Distinct undirected nearest-neighbor pairs $i < j$, shape `(n_edges, 2)`.
 
@@ -401,6 +422,21 @@ class PeriodicLattice:
         """Whether `sublattice_signs` alternates across every bond, boundary bonds included."""
         signs = self.sublattice_signs()
         return bool(np.all(signs[self.neighbors] == -signs[:, None]))
+
+    def displaced_hopping(self, displacement: tuple[int, ...], t: float | Array = 1.) -> Array:
+        r"""Hermitian hopping along a displacement, including the reverse process.
+
+        For a lattice vector $d$ return $-t\sum_i |i+d\rangle\langle i|$
+        plus its adjoint. A half-period displacement counts both bonds at
+        their common endpoints. The positive displacement carries $-t$,
+        so a complex amplitude and its conjugate specify opposite phases.
+        """
+        if jnp.ndim(t):
+            raise ValueError("Supply a scalar amplitude for a displaced bond.")
+        i = jnp.arange(self.n_sites)
+        j = jnp.asarray(self.translate(displacement))
+        matrix = jnp.zeros((self.n_sites, self.n_sites), dtype=jnp.result_type(t, 1.))
+        return matrix.at[j, i].add(-t).at[i, j].add(-jnp.conj(t))
 
     def adjacency_matrix(self, dtype=jnp.float64, *, double_bonds: bool = True) -> Array:
         """Build `(N, N)` symmetric nearest-neighbor adjacency matrix.
@@ -556,6 +592,31 @@ def open_chain_hopping(N: int, t: float | Array = 1.0, *, dtype=jnp.float64) -> 
         return jnp.zeros((1, 1), dtype=dtype)
     off = jnp.full((N - 1,), -jnp.asarray(t, dtype=dtype), dtype=dtype)
     return jnp.diag(off, k=1) + jnp.diag(off, k=-1)
+
+
+def twist_vector(periods, indices, order: int) -> np.ndarray:
+    r"""Uniform Peierls vector for a mesh of twisted boundary conditions.
+
+    With integer primitive periods as rows of $P$, solve
+    $P A = 2\pi k/m$, where `indices` is the integer vector $k$
+    and `order` is $m$. Compute the numerator of $|\det P|P^{-1}k$
+    in integers before multiplying by the common phase. This preserves
+    equal and opposite components exactly, so the resulting hopping
+    has the same site permutations on different machines.
+    """
+    p, k = np.asarray(periods), np.asarray(indices)
+    if (p.ndim != 2 or not p.size or p.shape[0] != p.shape[1] or k.shape != p.shape[:1]
+            or not np.issubdtype(p.dtype, np.integer) or not np.issubdtype(k.dtype, np.integer)
+            or not isinstance(order, (int, np.integer)) or order < 1):
+        raise ValueError("Provide a square integer period matrix, integer indices and a positive order.")
+    size = int(round(abs(np.linalg.det(p))))
+    if not size:
+        raise ValueError("The period vectors must be linearly independent.")
+    target = k.astype(np.int64) * size
+    numerators = np.rint(np.linalg.solve(p, target)).astype(np.int64)
+    if not np.array_equal(p @ numerators, target):
+        raise ArithmeticError("Could not recover integer reciprocal coordinates.")
+    return numerators * (2*np.pi / (order*size))
 
 
 def rectangular_hopping(
@@ -881,5 +942,6 @@ __all__ = [
     "space_group_perms",
     "square_d4_perms",
     "translation_perms",
+    "twist_vector",
     "two_lead_hopping",
 ]
