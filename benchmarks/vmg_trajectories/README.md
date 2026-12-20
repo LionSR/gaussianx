@@ -35,5 +35,7 @@ The lattice stages run best on a GPU, where `--workers 1` (the default) makes ea
 
 - `MultiGaussianWavefunction`: superposition of $N_c$ Gaussian wave packets with full or rank-$K$ width matrices.
 - `DrivenBoseHubbardSpec`: dimer, periodic chain and periodic square lattice with one-body loss.
-- `evolve_trajectory`, `evolve_ensemble`, `evolve_parameter_batch`: Stratonovich Euler–Heun integration of the projected stochastic Schrödinger equation under heterodyne detection, vmapped over noise keys, drive and interaction.
-- `exact_fock_dimer_sse`, `exact_fock_dimer_lindblad_steady`, `twa_dimer_steady`, `mean_field_dimer_curve`: exact, truncated-Wigner and mean-field references for the dimer. The exact trajectory and truncated-Wigner references accept a traced drive, so a drive sweep is one vmapped call.
+- `evolve_trajectory`, `evolve_parameter_batch`: Stratonovich Euler–Heun integration of the projected stochastic Schrödinger equation under heterodyne detection, vmapped over noise keys, drive and interaction.
+- `twa_dimer_steady`, `mean_field_dimer_curve`: truncated-Wigner and mean-field references for the dimer. The truncated-Wigner reference accepts a traced drive, so a drive sweep is one vmapped call.
+
+The exact references live in the script: `fock_dimer_sse` integrates the Fock-space stochastic equation with the noise of the variational trajectory, and the Lindblad steady state comes from `qutip.steadystate`.

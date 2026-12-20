@@ -34,7 +34,9 @@ $\hat{O}_{\mathrm{step}} = \hat{D}\,\delta t + \sum_m \hat{M}_m\,\delta Z_m^*$.
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass, field
+import functools
 import math
 from typing import Any, Callable
 
@@ -43,7 +45,7 @@ from jax import Array
 import jax.numpy as jnp
 import numpy as np
 
-from ..dynamics import max_abs, record_steps
+from ..dynamics import max_abs, record_steps, rk4_step
 from ..gaussian.overlap import continuous_logdet
 from ..lattice import PeriodicLattice
 
@@ -172,27 +174,10 @@ class DrivenBoseHubbardSpec:
         F: float = 4.0,
         gamma: float = 1.0,
     ) -> "DrivenBoseHubbardSpec":
-        r"""Construct a periodic 1D Bose–Hubbard ring of $L$ sites ($z = 2$, $J = zJ / 2$)."""
+        r"""Construct a periodic 1D Bose–Hubbard ring of $L$ sites ($z = 2$, $J = zJ / 2$; $L = 2$ is the dimer, $J = zJ$)."""
         if L < 2:
             raise ValueError(f"1D chain length must be >= 2, got {L}.")
-        lat = PeriodicLattice.chain(L)
-        if L == 2:
-            edges: tuple[tuple[int, int], ...] = ((0, 1),)
-            J_edge = float(zJ)
-        else:
-            edges = tuple((int(i), int(lat.pos_neighbors[i, 0])) for i in range(L))
-            J_edge = float(zJ) / 2.0
-        signs = tuple(1.0 if (int(lat.coords[i, 0]) % 2 == 0) else -1.0 for i in range(L))
-        return cls(
-            n_modes=L,
-            U=float(U),
-            Delta=float(Delta),
-            F=float(F),
-            J=J_edge,
-            gamma=float(gamma),
-            edges=edges,
-            sublattice_signs=signs,
-        )
+        return cls._on_lattice(PeriodicLattice.chain(L), U=U, zJ=zJ, Delta=Delta, F=F, gamma=gamma)
 
     @classmethod
     def square_2d(
@@ -214,37 +199,23 @@ class DrivenBoseHubbardSpec:
         """
         if L < 2:
             raise ValueError(f"2D lattice side L must be >= 2, got {L}.")
-        edges_list: list[tuple[int, int]] = []
-        signs_list: list[float] = []
-        for x in range(L):
-            for y in range(L):
-                i = x * L + y
-                signs_list.append(1.0 if ((x + y) % 2 == 0) else -1.0)
-                ix = ((x + 1) % L) * L + y
-                iy = x * L + ((y + 1) % L)
-                edges_list.append((i, ix))
-                edges_list.append((i, iy))
-        if L == 2:
-            uniq = sorted({(min(a, b), max(a, b)) for a, b in edges_list})
-            return cls(
-                n_modes=4,
-                U=float(U),
-                Delta=float(Delta),
-                F=float(F),
-                J=float(zJ) / 2.0,
-                gamma=float(gamma),
-                edges=tuple(uniq),
-                sublattice_signs=tuple(signs_list),
-            )
+        return cls._on_lattice(PeriodicLattice.square(L, L), U=U, zJ=zJ, Delta=Delta, F=F, gamma=gamma)
+
+    @classmethod
+    def _on_lattice(
+        cls, lat: PeriodicLattice, *, U: float, zJ: float, Delta: float, F: float, gamma: float
+    ) -> "DrivenBoseHubbardSpec":
+        """Spec on the distinct bonds of `lat`, each carrying `zJ` divided by the number of distinct bonds per site."""
+        edges = lat.edges()
         return cls(
-            n_modes=L * L,
+            n_modes=lat.n_sites,
             U=float(U),
             Delta=float(Delta),
             F=float(F),
-            J=float(zJ) / 4.0,
+            J=float(zJ) * lat.n_sites / (2 * len(edges)),
             gamma=float(gamma),
-            edges=tuple(edges_list),
-            sublattice_signs=tuple(signs_list),
+            edges=tuple((int(i), int(j)) for i, j in edges),
+            sublattice_signs=tuple(float(s) for s in lat.sublattice_signs()),
         )
 
 
@@ -361,13 +332,7 @@ class MultiGaussianWavefunction:
 
     def norm(self) -> Array:
         r"""Return squared norm $\langle \psi | \psi \rangle$."""
-        A = self.width_matrices()
-        ld = _slogdet_2re(A)
-        ov_unit = jax.vmap(
-            lambda ql, pl, al, ldl: jax.vmap(
-                lambda qr, pr, ar, ldr: _pair_overlap_unit(ql, pl, al, ldl, qr, pr, ar, ldr)
-            )(self.q, self.p, A, ld)
-        )(self.q, self.p, A, ld)
+        ov_unit = _all_pair_intermediates(self)[2]
         ov = jnp.conj(self.C)[:, None] * self.C[None, :] * ov_unit
         return jnp.sum(ov).real
 
@@ -484,34 +449,6 @@ class MultiGaussianWavefunction:
 # ---------------------------------------------------------------------------
 # Shift-invariant complex-Gaussian pair kernels & exact observables
 # ---------------------------------------------------------------------------
-
-
-def _pair_overlap_unit(
-    ql: Array,
-    pl: Array,
-    Al: Array,
-    ld_l: Array,
-    qr: Array,
-    pr: Array,
-    Ar: Array,
-    ld_r: Array,
-) -> Array:
-    r"""Lightweight shift-invariant unit overlap $\langle \hat{\mathcal{G}}_\ell | \hat{\mathcal{G}}_k \rangle$."""
-    Al_c = jnp.conj(Al)
-    B = Al_c + Ar
-    B = 0.5 * (B + B.T)
-    dq = qr - ql
-    dp = pr - pl
-    v_tilde = (Ar - Al_c) @ dq + 1j * dp
-    Bv = jnp.linalg.solve(B, v_tilde)
-    Theta_tilde = -0.25 * jnp.dot(dq, B @ dq) - 0.5j * jnp.dot(pl + pr, dq)
-    log_ov = (
-        0.25 * (ld_l + ld_r)
-        - 0.5 * continuous_logdet(B)
-        + Theta_tilde
-        + 0.25 * jnp.dot(v_tilde, Bv)
-    )
-    return jnp.exp(log_ov)
 
 
 def _pair_intermediates(
@@ -671,40 +608,6 @@ def sublattice_stats(
     return mean_a, jnp.sqrt(jnp.maximum(var_a, 0.0)), mean_b, jnp.sqrt(jnp.maximum(var_b, 0.0))
 
 
-def g2_zero(state: MultiGaussianWavefunction, mode: int = 0) -> Array:
-    r"""Return exact zero-delay second-order coherence $g^{(2)}_m(0) = \langle \hat{a}_m^{\dagger 2}\hat{a}_m^2 \rangle / \langle \hat{n}_m \rangle^2$."""
-    A, _, ov_unit, m_l, m_r, _, B_inv = _all_pair_intermediates(state)
-    n = state.n_modes
-    eye_n = jnp.eye(n, dtype=jnp.complex128)
-    M_R = eye_n[None, :, :] - 2.0 * A
-    M_L = jnp.conj(M_R)
-    abar = _INV_SQRT2 * (jnp.einsum("kij,lkj->lki", M_R, m_r) + (state.q + 1j * state.p)[None, :, :])
-    bbar = _INV_SQRT2 * (jnp.einsum("lij,lkj->lki", M_L, m_l) + (state.q - 1j * state.p)[:, None, :])
-    c_ba = 0.25 * jnp.einsum("lia,lkab,kbi->lki", M_L, B_inv, M_R)
-    c_aa = 0.25 * jnp.einsum("kia,lkab,kbi->lki", M_R, B_inv, M_R)
-    c_bb = 0.25 * jnp.einsum("lia,lkab,lbi->lki", M_L, B_inv, M_L)
-    diag_A = jax.vmap(jnp.diag)(A)
-    g_RR = c_aa + 0.5 * (1.0 - 2.0 * diag_A)[None, :, :]
-    g_LL = c_bb + 0.5 * (1.0 - 2.0 * jnp.conj(diag_A))[:, None, :]
-
-    ab = abar[:, :, mode]
-    bb = bbar[:, :, mode]
-    cba = c_ba[:, :, mode]
-    gR = g_RR[:, :, mode]
-    gL = g_LL[:, :, mode]
-
-    ov = jnp.conj(state.C)[:, None] * state.C[None, :] * ov_unit
-    norm = jnp.sum(ov).real
-    n_m = jnp.sum(ov * (bb * ab + cba)).real / norm
-    n2_m = (
-        jnp.sum(
-            ov * ((bb * bb + gL) * (ab * ab + gR) + 4.0 * bb * ab * cba + 2.0 * cba * cba)
-        ).real
-        / norm
-    )
-    return n2_m / jnp.maximum(n_m * n_m, 1e-30)
-
-
 def bipartite_renyi2_entropy(
     state: MultiGaussianWavefunction,
     subsystem_a: tuple[int, ...] = (0,),
@@ -823,130 +726,6 @@ def bipartite_renyi2_entropy(
 # ---------------------------------------------------------------------------
 # Jump operator action (exact coherent + variational squeezed projection)
 # ---------------------------------------------------------------------------
-
-
-def apply_coherent_annihilation(
-    state: MultiGaussianWavefunction, mode: int
-) -> tuple[MultiGaussianWavefunction, Array]:
-    r"""Apply exact photon annihilation $\hat{a}_m |\psi\rangle$ to a coherent superposition ($A_k = \tfrac{1}{2} I$).
-
-    On a coherent component $|\boldsymbol{\alpha}_k\rangle$, $\hat{a}_m |\boldsymbol{\alpha}_k\rangle
-    = \alpha_{k,m} |\boldsymbol{\alpha}_k\rangle$ is exact inside the multi-Gaussian manifold.
-
-    Returns
-    -------
-    tuple[MultiGaussianWavefunction, Array]
-        Normalized post-jump state $\hat{a}_m|\psi\rangle / \|\hat{a}_m|\psi\rangle\|$
-        and exact pre-jump occupation $\langle \psi | \hat{a}_m^\dagger \hat{a}_m | \psi \rangle$.
-    """
-    n_m = site_occupations(state)[mode]
-    alpha_m = _INV_SQRT2 * (state.q[:, mode] + 1j * state.p[:, mode])
-    new_st = MultiGaussianWavefunction(
-        C=state.C * alpha_m,
-        q=state.q,
-        p=state.p,
-        lam=state.lam,
-        off=state.off,
-        rank=state.rank,
-    )
-    return new_st.normalized(), n_m
-
-
-def apply_annihilation_projected(
-    state: MultiGaussianWavefunction,
-    mode: int,
-    *,
-    reg: float = DEFAULT_REG,
-) -> tuple[MultiGaussianWavefunction, Array]:
-    r"""Apply photon annihilation $\hat{a}_m |\psi\rangle$ with exact variational projection onto the local Gaussian basis.
-
-    For coherent components ($A_k = \tfrac{1}{2} I$), agrees identically with
-    `apply_coherent_annihilation`. For general squeezed components, optimizes
-    new linear weights and first-order displacements so $\hat{a}_m|\psi\rangle$
-    is projected onto the tangent space of `state` and renormalized.
-    """
-    n_m = site_occupations(state)[mode]
-    A, ld, ov_unit, m_l, m_r, Sigma, B_inv = _all_pair_intermediates(state)
-    H = _assemble_holomorphic_metric(state, ov_unit, m_l, m_r, Sigma)
-    p_tot = H.shape[0]
-    H_reg = 0.5 * (H + H.conj().T) + reg * jnp.eye(p_tot, dtype=jnp.complex128)
-    n = state.n_modes
-    nc = state.n_components
-    p_comp = state.n_complex_per_component
-
-    def _total_a_m(z_lc: Array) -> Array:
-        dc = z_lc[:, 0]
-        dxi = z_lc[:, 1 : 1 + n]
-        dlam = z_lc[:, 1 + n : 1 + 2 * n]
-        doff = z_lc[:, 1 + 2 * n :]
-        Cl_c = jnp.conj(state.C) + dc
-        if state.rank is None:
-            Al_c = jnp.conj(A) + jax.vmap(lambda dl, do: _build_A_one(dl, do, None, n))(dlam, doff)
-        else:
-            dLam = doff.reshape((nc, n, state.rank))
-            Lc = jnp.conj(state.off)
-            Al_c = (
-                jnp.conj(A)
-                + jax.vmap(jnp.diag)(dlam)
-                + (
-                    jnp.einsum("nik,njk->nij", dLam, Lc) + jnp.einsum("nik,njk->nij", Lc, dLam)
-                    if state.rank > 0
-                    else 0.0
-                )
-            )
-        eye_n = jnp.eye(n, dtype=jnp.complex128)
-
-        def _pair(clc, ql, pl, alc, ldl, dxi_l, cr, qr, pr, ar, ldr):
-            B = 0.5 * ((alc + ar) + (alc + ar).T)
-            dq = qr - ql
-            dp = pr - pl
-            v_tilde = (ar - alc) @ dq + 1j * dp + dxi_l
-            B_inv_p = jnp.linalg.solve(B, eye_n)
-            B_inv_p = 0.5 * (B_inv_p + B_inv_p.T)
-            Bv = B_inv_p @ v_tilde
-            Theta = -0.25 * jnp.dot(dq, B @ dq) - 0.5j * jnp.dot(pl + pr, dq) + 0.5 * jnp.dot(dxi_l, dq)
-            ov = clc * cr * jnp.exp(0.25 * (ldl + ldr) - 0.5 * continuous_logdet(B) + Theta + 0.25 * jnp.dot(v_tilde, Bv))
-            mr = -0.5 * dq + 0.5 * Bv
-            MR = eye_n - 2.0 * ar
-            abar_m = _INV_SQRT2 * (jnp.dot(MR[mode], mr) + qr[mode] + 1j * pr[mode])
-            return ov * abar_m
-
-        mat = jax.vmap(
-            lambda clc, ql, pl, alc, ldl, dxi_l: jax.vmap(
-                lambda cr, qr, pr, ar, ldr: _pair(clc, ql, pl, alc, ldl, dxi_l, cr, qr, pr, ar, ldr)
-            )(state.C, state.q, state.p, A, ld)
-        )(Cl_c, state.q, state.p, Al_c, ld, dxi)
-        return jnp.sum(mat)
-
-    z0 = jnp.zeros((nc, p_comp), dtype=jnp.complex128)
-    rhs = jax.grad(_total_a_m, holomorphic=True)(z0).reshape((p_tot,))
-    # Tangent shift relative to the current state: H dz = <w | (a_m - 1) | psi>. Coherent states only shift C,
-    # so they take the exact update instead.
-    is_coherent = jnp.allclose(A, 0.5 * jnp.eye(n)[None, :, :], atol=1e-12)
-
-    def _coherent_branch(_):
-        return apply_coherent_annihilation(state, mode)[0]
-
-    def _general_branch(_):
-        # Project (a_m |psi> - <psi|a_m|psi> |psi>) onto the tangent space at the current state.
-        chol = jnp.linalg.cholesky(H_reg)
-        # Note <w_{k,0} | psi> = sum_r ov_unit[k, r] C_r; subtract current state from rhs:
-        # <w | (a_m - 1) | psi> = rhs - H @ z_identity where z_identity has dc = C, rest = 0!
-        z_id = jnp.zeros((nc, p_comp), dtype=jnp.complex128).at[:, 0].set(state.C).reshape((p_tot,))
-        dz = jax.scipy.linalg.cho_solve((chol, True), rhs - H @ z_id).reshape((nc, p_comp))
-        dC_amp, dphi, dq, dp, dlam, doff = _back_convert_holomorphic(state, A, dz)
-        cand = MultiGaussianWavefunction(
-            C=(state.C + dC_amp) * jnp.exp(1j * dphi),
-            q=state.q + dq,
-            p=state.p + dp,
-            lam=state.lam + dlam,
-            off=state.off + doff,
-            rank=state.rank,
-        )
-        return cand.normalized()
-
-    out = jax.lax.cond(is_coherent, _coherent_branch, _general_branch, operand=None)
-    return out, n_m
 
 
 # ---------------------------------------------------------------------------
@@ -1155,17 +934,12 @@ def _step_operator_force(
     ld: Array,
     mean_a: Array,
     mean_n: Array,
-    *,
-    U: float | Array,
-    Delta: float | Array,
-    F: float | Array,
-    J: float | Array,
-    gamma: float | Array,
-    edges_arr: Array | None,
+    spec: DrivenBoseHubbardSpec,
     dt: float | Array,
     dZ_conj: Array,
 ) -> Array:
     r"""Compute exact complex force vector $\mathbf{f}_{\mathrm{hol}} = \langle \mathbf{w} | \hat{O}_{\mathrm{step}} | \psi \rangle$ in one backward pass."""
+    U, Delta, F, J, gamma = spec.U, spec.Delta, spec.F, spec.J, spec.gamma
     n = state.n_modes
     nc = state.n_components
     p_comp = state.n_complex_per_component
@@ -1228,8 +1002,8 @@ def _step_operator_force(
             + coeff_ad * jnp.sum(bbar)
             + jnp.sum(coeff_a * abar)
         )
-        if edges_arr is not None:
-            ei, ej = edges_arr[:, 0], edges_arr[:, 1]
+        if spec.edges:
+            ei, ej = np.asarray(spec.edges).T
             hop = jnp.sum(
                 bbar[ei] * abar[ej] + C_ba[ei, ej] + bbar[ej] * abar[ei] + C_ba[ej, ei]
             )
@@ -1305,75 +1079,20 @@ def _back_convert_holomorphic(
     return dC_amp, dphi, dq, dp, dlam, doff
 
 
-def stdvp_metric_and_force(
+def _stdvp_increment(
     state: MultiGaussianWavefunction,
     spec: DrivenBoseHubbardSpec,
     dt: float | Array,
     dZ_conj: Array,
-) -> tuple[Array, Array]:
-    r"""Assemble exact local-holomorphic Hermitian metric $H_{\mathrm{hol}}$ and step force $\mathbf{f}_{\mathrm{hol}}$.
-
-    Returns `(H, f)` solving $H\,d\mathbf{z} = \mathbf{f}$ for the Stratonovich
-    sTDVP increment with step `dt` and conjugate complex noise increment `dZ_conj`.
-    """
-    A, ld, ov_unit, m_l, m_r, Sigma, B_inv = _all_pair_intermediates(state)
-    _, mean_a, mean_n = _diag_moments_from_intermediates(
-        state.C, state.q, state.p, A, ov_unit, m_l, m_r, B_inv
-    )
-    H = _assemble_holomorphic_metric(state, ov_unit, m_l, m_r, Sigma)
-    edges_arr = jnp.asarray(spec.edges, dtype=jnp.int32).reshape((-1, 2)) if spec.edges else None
-    f = _step_operator_force(
-        state,
-        A,
-        ld,
-        mean_a,
-        mean_n,
-        U=spec.U,
-        Delta=spec.Delta,
-        F=spec.F,
-        J=spec.J,
-        gamma=spec.gamma,
-        edges_arr=edges_arr,
-        dt=dt,
-        dZ_conj=dZ_conj,
-    )
-    return H, f
-
-
-def _stdvp_increment_dyn(
-    state: MultiGaussianWavefunction,
-    *,
-    U: float | Array,
-    Delta: float | Array,
-    F: float | Array,
-    J: float | Array,
-    gamma: float | Array,
-    edges_arr: Array | None,
-    dt: float | Array,
-    dZ_conj: Array,
-    reg: float | Array = DEFAULT_REG,
+    reg: float | Array,
 ) -> tuple[Array, Array, Array, Array, Array, Array]:
-    """Compute one Stratonovich sTDVP increment `(dC_amp, dphi, dq, dp, dlam, doff)` accepting dynamic couplings."""
+    """Compute one Stratonovich sTDVP increment `(dC_amp, dphi, dq, dp, dlam, doff)`; `spec.F` and `spec.U` may be traced."""
     A, ld, ov_unit, m_l, m_r, Sigma, B_inv = _all_pair_intermediates(state)
     _, mean_a, mean_n = _diag_moments_from_intermediates(
         state.C, state.q, state.p, A, ov_unit, m_l, m_r, B_inv
     )
     H = _assemble_holomorphic_metric(state, ov_unit, m_l, m_r, Sigma)
-    f = _step_operator_force(
-        state,
-        A,
-        ld,
-        mean_a,
-        mean_n,
-        U=U,
-        Delta=Delta,
-        F=F,
-        J=J,
-        gamma=gamma,
-        edges_arr=edges_arr,
-        dt=dt,
-        dZ_conj=dZ_conj,
-    )
+    f = _step_operator_force(state, A, ld, mean_a, mean_n, spec, dt, dZ_conj)
     p_tot = H.shape[0]
     p_comp = state.n_complex_per_component
     # Project out the extensive unphysical global phase -i <H> dt (which scales as O(N) or O(scale_N)):
@@ -1445,7 +1164,7 @@ def _apply_safe_increment(
     return jax.tree.map(lambda a, b: jnp.where(finite, a, b), cand, state)
 
 
-def euler_heun_step(
+def _euler_heun_step(
     state: MultiGaussianWavefunction,
     spec: DrivenBoseHubbardSpec,
     dt: float | Array,
@@ -1454,6 +1173,8 @@ def euler_heun_step(
     reg: float | Array = DEFAULT_REG,
     renormalize: bool = True,
     min_re_eig: float = 0.02,
+    max_width_step: float = _MAX_WIDTH_STEP,
+    max_phase_step: float = _MAX_PHASE_STEP,
 ) -> MultiGaussianWavefunction:
     r"""Advance a `MultiGaussianWavefunction` by one Stratonovich Euler–Heun step.
 
@@ -1464,53 +1185,10 @@ def euler_heun_step(
     with the same $\Delta\mathbf{Z}^*$, and updates
     $\boldsymbol{\theta}_{\mathrm{next}} = \boldsymbol{\theta} + \tfrac{1}{2}(\Delta\boldsymbol{\theta}_1 + \Delta\boldsymbol{\theta}_2)$.
     """
-    edges_arr = jnp.asarray(spec.edges, dtype=jnp.int32).reshape((-1, 2)) if spec.edges else None
-    return _euler_heun_step_dyn(
-        state,
-        U=spec.U,
-        Delta=spec.Delta,
-        F=spec.F,
-        J=spec.J,
-        gamma=spec.gamma,
-        edges_arr=edges_arr,
-        dt=dt,
-        dZ_conj=dZ_conj,
-        reg=reg,
-        renormalize=renormalize,
-        min_re_eig=min_re_eig,
-    )
-
-
-def _euler_heun_step_dyn(
-    state: MultiGaussianWavefunction,
-    *,
-    U: float | Array,
-    Delta: float | Array,
-    F: float | Array,
-    J: float | Array,
-    gamma: float | Array,
-    edges_arr: Array | None,
-    dt: float | Array,
-    dZ_conj: Array,
-    reg: float | Array = DEFAULT_REG,
-    renormalize: bool = True,
-    min_re_eig: float = 0.02,
-    max_width_step: float = _MAX_WIDTH_STEP,
-    max_phase_step: float = _MAX_PHASE_STEP,
-) -> MultiGaussianWavefunction:
-    """Dynamic-coupling Euler–Heun step suitable for `jax.vmap` over couplings and PRNG keys."""
     guard = dict(min_re_eig=min_re_eig, max_width_step=max_width_step, max_phase_step=max_phase_step)
-    inc1 = _stdvp_increment_dyn(
-        state, U=U, Delta=Delta, F=F, J=J, gamma=gamma, edges_arr=edges_arr,
-        dt=dt, dZ_conj=dZ_conj, reg=reg,
-    )
-    st_pred = _apply_safe_increment(state, inc1, **guard)
-    inc2 = _stdvp_increment_dyn(
-        st_pred, U=U, Delta=Delta, F=F, J=J, gamma=gamma, edges_arr=edges_arr,
-        dt=dt, dZ_conj=dZ_conj, reg=reg,
-    )
-    avg_inc = tuple(0.5 * (a + b) for a, b in zip(inc1, inc2))
-    st_next = _apply_safe_increment(state, avg_inc, **guard)
+    inc1 = _stdvp_increment(state, spec, dt, dZ_conj, reg)
+    inc2 = _stdvp_increment(_apply_safe_increment(state, inc1, **guard), spec, dt, dZ_conj, reg)
+    st_next = _apply_safe_increment(state, tuple(0.5 * (a + b) for a, b in zip(inc1, inc2)), **guard)
     return st_next.normalized() if renormalize else st_next
 
 
@@ -1518,15 +1196,6 @@ def sample_heterodyne_noise(key: Array, n_steps: int, n_modes: int, dt: float | 
     r"""Sample complex conjugate Wiener increments $\Delta Z_m^* = (\Delta W_{m,x} - i \Delta W_{m,y})/\sqrt{2}$ of shape `(n_steps, n_modes)`."""
     w = jax.random.normal(key, (n_steps, n_modes, 2), dtype=jnp.float64) * jnp.sqrt(0.5 * dt)
     return w[:, :, 0] - 1j * w[:, :, 1]
-
-
-def _record_blocks(step: Callable, state: Any, dZ_blocks: Array, observe: Callable | None) -> tuple[Any, Any]:
-    """Apply `step(state, dZ)` over noise blocks `(n_blocks, stride, ...)` and observe after every block.
-
-    Unlike `record_steps`, the initial state is not observed. With `observe=None` no output is stored.
-    """
-    last, samples = record_steps(step, state, dZ_blocks, observe or (lambda _: None))
-    return last, jax.tree.map(lambda a: a[1:], samples)
 
 
 def evolve_trajectory(
@@ -1541,6 +1210,8 @@ def evolve_trajectory(
     stride: int = 1,
     renormalize: bool = True,
     observe: Callable[[MultiGaussianWavefunction], Any] | None = None,
+    max_width_step: float = _MAX_WIDTH_STEP,
+    max_phase_step: float = _MAX_PHASE_STEP,
 ) -> tuple[MultiGaussianWavefunction, Any]:
     r"""Evolve a single sVMG quantum trajectory under Stratonovich Euler–Heun, recorded with `dynamics.record_steps`.
 
@@ -1574,6 +1245,9 @@ def evolve_trajectory(
     observe : callable, optional
         Pure-JAX callback `state -> PyTree` evaluated every `stride` steps (including $t = 0$
         is left to the caller; returns stacked outputs over the `n_steps // stride` blocks).
+    max_width_step, max_phase_step : float, optional
+        Caps on the largest width and displacement update of one step; a step exceeding either is scaled
+        down as a whole. Pass `math.inf` to switch a cap off when checking that a result does not depend on it.
 
     Returns
     -------
@@ -1582,68 +1256,18 @@ def evolve_trajectory(
     """
     if n_steps % stride != 0:
         raise ValueError(f"n_steps ({n_steps}) must be divisible by stride ({stride}).")
-    n_blocks = n_steps // stride
     n_modes = state0.n_modes
-    edges_arr = jnp.asarray(spec.edges, dtype=jnp.int32).reshape((-1, 2)) if spec.edges else None
-    dt_j = jnp.asarray(dt, dtype=jnp.float64)
-    reg_j = jnp.asarray(reg, dtype=jnp.float64)
-
     if dZ_conj is None:
         if key is None:
             raise ValueError("Provide either `key` or explicit `dZ_conj`.")
-        dZ_blocks = sample_heterodyne_noise(key, n_steps, n_modes, dt_j).reshape((n_blocks, stride, n_modes))
-    else:
-        dZ_blocks = jnp.asarray(dZ_conj, dtype=jnp.complex128).reshape((n_blocks, stride, n_modes))
-
-    def _inner_step(st, dZc):
-        st_n = _euler_heun_step_dyn(
-            st,
-            U=spec.U,
-            Delta=spec.Delta,
-            F=spec.F,
-            J=spec.J,
-            gamma=spec.gamma,
-            edges_arr=edges_arr,
-            dt=dt_j,
-            dZ_conj=dZc,
-            reg=reg_j,
-            renormalize=renormalize,
-        )
-        return st_n
-
-    return _record_blocks(_inner_step, state0, dZ_blocks, observe)
-
-
-def evolve_ensemble(
-    state0: MultiGaussianWavefunction,
-    spec: DrivenBoseHubbardSpec,
-    *,
-    dt: float,
-    n_steps: int,
-    keys: Array,
-    reg: float = DEFAULT_REG,
-    stride: int = 1,
-    renormalize: bool = True,
-    observe: Callable[[MultiGaussianWavefunction], Any] | None = None,
-) -> tuple[MultiGaussianWavefunction, Any]:
-    r"""Vectorized `jax.jit(jax.vmap(...))` evolution over a batch of PRNG `keys` of shape `(N_traj, 2)`."""
-    @jax.jit
-    def _run_batch(st0, ks):
-        return jax.vmap(
-            lambda k: evolve_trajectory(
-                st0,
-                spec,
-                dt=dt,
-                n_steps=n_steps,
-                key=k,
-                reg=reg,
-                stride=stride,
-                renormalize=renormalize,
-                observe=observe,
-            )
-        )(ks)
-
-    return _run_batch(state0, keys)
+        dZ_conj = sample_heterodyne_noise(key, n_steps, n_modes, dt)
+    dZ_blocks = jnp.asarray(dZ_conj, dtype=jnp.complex128).reshape((n_steps // stride, stride, n_modes))
+    step = functools.partial(
+        _euler_heun_step, spec=spec, dt=dt, reg=reg, renormalize=renormalize,
+        max_width_step=max_width_step, max_phase_step=max_phase_step,
+    )
+    last, samples = record_steps(lambda st, dZc: step(st, dZ_conj=dZc), state0, dZ_blocks, observe or (lambda _: None))
+    return last, jax.tree.map(lambda a: a[1:], samples)  # the initial state is not observed
 
 
 def evolve_parameter_batch(
@@ -1667,322 +1291,24 @@ def evolve_parameter_batch(
     Shares one XLA compilation across an entire drive sweep $F$ and/or rescaling
     sweep $\mathcal{N}$ (where $F \to F\sqrt{\mathcal{N}}$, $U \to U/\mathcal{N}$)
     and multiple Monte Carlo trajectories. All three batch arrays must share the
-    same leading batch dimension `B`.
-
-    `max_width_step` and `max_phase_step` cap the largest width and displacement
-    update of one step; a step exceeding either is scaled down as a whole. Pass
-    `math.inf` to switch a cap off when checking that a result does not depend on it.
+    same leading batch dimension `B`; `state0` may carry it too. The other arguments
+    are those of `evolve_trajectory`.
     """
-    if n_steps % stride != 0:
-        raise ValueError(f"n_steps ({n_steps}) must be divisible by stride ({stride}).")
-    n_blocks = n_steps // stride
-    batched_state0 = state0.C.ndim == 2
-    n_modes = int(state0.q.shape[-1])
-    edges_arr = (
-        jnp.asarray(base_spec.edges, dtype=jnp.int32).reshape((-1, 2))
-        if base_spec.edges
-        else None
+    run = functools.partial(
+        evolve_trajectory, dt=dt, n_steps=n_steps, reg=reg, stride=stride, renormalize=renormalize,
+        observe=observe, max_width_step=max_width_step, max_phase_step=max_phase_step,
     )
-    Delta_v = float(base_spec.Delta)
-    J_v = float(base_spec.J)
-    gamma_v = float(base_spec.gamma)
-    dt_j = jnp.asarray(dt, dtype=jnp.float64)
-    reg_j = jnp.asarray(reg, dtype=jnp.float64)
 
     @jax.jit
     def _run_param_batch(st0, Fs, Us, ks):
         def _one(st_i, F_v, U_v, key):
-            dZ_blocks = sample_heterodyne_noise(key, n_steps, n_modes, dt_j).reshape(
-                (n_blocks, stride, n_modes)
-            )
+            return run(st_i, dataclasses.replace(base_spec, F=F_v, U=U_v), key=key)
 
-            def _inner(st, dZc):
-                st_n = _euler_heun_step_dyn(
-                    st,
-                    U=U_v,
-                    Delta=Delta_v,
-                    F=F_v,
-                    J=J_v,
-                    gamma=gamma_v,
-                    edges_arr=edges_arr,
-                    dt=dt_j,
-                    dZ_conj=dZc,
-                    reg=reg_j,
-                    renormalize=renormalize,
-                    max_width_step=max_width_step,
-                    max_phase_step=max_phase_step,
-                )
-                return st_n
-
-            return _record_blocks(_inner, st_i, dZ_blocks, observe)
-
-        in_ax = (0, 0, 0, 0) if batched_state0 else (None, 0, 0, 0)
-        return jax.vmap(_one, in_axes=in_ax)(st0, Fs, Us, ks)
+        return jax.vmap(_one, in_axes=(0 if state0.C.ndim == 2 else None, 0, 0, 0))(st0, Fs, Us, ks)
 
     return _run_param_batch(
-        state0,
-        jnp.asarray(F_batch, dtype=jnp.float64),
-        jnp.asarray(U_batch, dtype=jnp.float64),
-        keys,
+        state0, jnp.asarray(F_batch, dtype=jnp.float64), jnp.asarray(U_batch, dtype=jnp.float64), keys
     )
-
-
-# ---------------------------------------------------------------------------
-# Exact Fock-space dimer, TWA, mean-field, and linear-cavity baselines
-# ---------------------------------------------------------------------------
-
-
-def exact_linear_cavity_trajectory(
-    *,
-    Delta: float,
-    F: float,
-    gamma: float,
-    alpha0: complex,
-    ts: Array | np.ndarray,
-) -> Array:
-    r"""Exact analytical coherent-state trajectory $\alpha(t)$ for a linear ($U=0$) driven-dissipative cavity.
-
-    Because $\hat{a}|\alpha\rangle = \alpha|\alpha\rangle$, the heterodyne noise
-    operator $\hat{M} = \sqrt{\gamma}(\hat{a} - \langle\hat{a}\rangle)$ vanishes
-    identically on coherent states and $\alpha(t)$ solves
-    $\dot{\alpha} = (i\Delta - \tfrac{\gamma}{2})\alpha - i F$.
-    """
-    t = jnp.asarray(ts, dtype=jnp.float64)
-    lam = 1j * float(Delta) - 0.5 * float(gamma)
-    alpha_ss = (1j * float(F)) / lam
-    return alpha_ss + (complex(alpha0) - alpha_ss) * jnp.exp(lam * t)
-
-
-def exact_fock_dimer_operators(spec: DrivenBoseHubbardSpec, n_cut: int = 16) -> dict[str, Array]:
-    r"""Construct dense Fock-space operators for the Bose–Hubbard dimer ($N=2$) with local cutoff `n_cut`."""
-    if spec.n_modes != 2:
-        raise ValueError(f"exact_fock_dimer_operators requires n_modes == 2, got {spec.n_modes}.")
-    a_1 = np.diag(np.sqrt(np.arange(1, n_cut, dtype=np.float64)), k=1).astype(np.complex128)
-    I_1 = np.eye(n_cut, dtype=np.complex128)
-    a1 = jnp.asarray(np.kron(a_1, I_1))
-    a2 = jnp.asarray(np.kron(I_1, a_1))
-    a1d, a2d = a1.conj().T, a2.conj().T
-    n1, n2 = a1d @ a1, a2d @ a2
-    a_pi = _INV_SQRT2 * (a1 - a2)
-    n_pi = a_pi.conj().T @ a_pi
-    H = (
-        -float(spec.Delta) * (n1 + n2)
-        + 0.5 * float(spec.U) * (a1d @ a1d @ a1 @ a1 + a2d @ a2d @ a2 @ a2)
-        + float(spec.F) * (a1d + a1 + a2d + a2)
-        - float(spec.J) * (a1d @ a2 + a2d @ a1)
-    )
-    return {
-        "H": H,
-        "a_ops": jnp.stack([a1, a2], axis=0),
-        "n1": n1,
-        "n2": n2,
-        "n_tot": n1 + n2,
-        "n_pi": n_pi,
-        "n_cut": n_cut,
-    }
-
-
-def _fock_dimer_s2(psi: Array, n_cut: int) -> Array:
-    """Exact bipartite Rényi-2 entropy $S_2 = -\\ln\\mathrm{Tr}(\\rho_1^2)$ of a Fock dimer ket."""
-    psi_mat = psi.reshape((n_cut, n_cut))
-    rho1 = psi_mat @ psi_mat.conj().T
-    purity = jnp.clip(jnp.real(jnp.sum(rho1 * rho1.T)), 1e-15, 1.0)
-    return -jnp.log(purity)
-
-
-def _dimer_a1(psi: Array, sq: Array) -> Array:
-    return jnp.zeros_like(psi).at[:-1, :].set(sq[:, None] * psi[1:, :])
-
-
-def _dimer_a1d(psi: Array, sq: Array) -> Array:
-    return jnp.zeros_like(psi).at[1:, :].set(sq[:, None] * psi[:-1, :])
-
-
-def _dimer_a2(psi: Array, sq: Array) -> Array:
-    return jnp.zeros_like(psi).at[:, :-1].set(sq[None, :] * psi[:, 1:])
-
-
-def _dimer_a2d(psi: Array, sq: Array) -> Array:
-    return jnp.zeros_like(psi).at[:, 1:].set(sq[None, :] * psi[:, :-1])
-
-
-def _dimer_H_apply(psi: Array, diag_H: Array, F_v: float | Array, J_v: float | Array, sq: Array) -> Array:
-    a1p = _dimer_a1(psi, sq)
-    a2p = _dimer_a2(psi, sq)
-    return (
-        diag_H * psi
-        + F_v * (a1p + _dimer_a1d(psi, sq) + a2p + _dimer_a2d(psi, sq))
-        - J_v * (_dimer_a1d(a2p, sq) + _dimer_a2d(a1p, sq))
-    )
-
-
-def exact_fock_dimer_sse(
-    spec: DrivenBoseHubbardSpec,
-    *,
-    n_cut: int = 16,
-    dt: float,
-    dZ_conj: Array,
-    psi0: Array | None = None,
-    stride: int = 1,
-) -> tuple[Array, Array, Array]:
-    r"""Integrate the exact Stratonovich Fock-space SSE on the Bose–Hubbard dimer via matrix-free $O(n_{\mathrm{cut}}^2)$ Euler–Heun.
-
-    The diagonal detuning and Kerr phases are applied exactly by Strang splitting, so the explicit step
-    only sees the drive, hopping and measurement terms and stays stable as `n_cut` grows.
-
-    Returns `(psi_final, n_pi_traj, s2_traj)` sampled every `stride` steps.
-    Composable with `jax.jit` and `jax.vmap` over batches of `dZ_conj`; `spec.F` and `spec.U`
-    may be traced scalars, so a drive or interaction sweep vmaps over `dataclasses.replace(spec, F=F)`.
-    """
-    if spec.n_modes != 2:
-        raise ValueError(f"exact_fock_dimer_sse requires n_modes == 2, got {spec.n_modes}.")
-    ns = jnp.arange(n_cut, dtype=jnp.float64)
-    sq = jnp.sqrt(jnp.arange(1, n_cut, dtype=jnp.float64))
-    n1_g, n2_g = ns[:, None], ns[None, :]
-    n_tot_g = n1_g + n2_g
-    diag_H = -float(spec.Delta) * n_tot_g + 0.5 * spec.U * (n1_g * (n1_g - 1.0) + n2_g * (n2_g - 1.0))
-    F_v = spec.F
-    J_v = float(spec.J)
-    gamma = float(spec.gamma)
-    sqrt_g = math.sqrt(gamma)
-    dt_j = jnp.asarray(dt, dtype=jnp.float64)
-
-    n_steps = int(dZ_conj.shape[0])
-    if n_steps % stride != 0:
-        raise ValueError(f"n_steps ({n_steps}) must be divisible by stride ({stride}).")
-    n_blocks = n_steps // stride
-    dZ_blocks = jnp.asarray(dZ_conj, dtype=jnp.complex128).reshape((n_blocks, stride, 2))
-
-    if psi0 is None:
-        psi_init = jnp.zeros((n_cut, n_cut), dtype=jnp.complex128).at[0, 0].set(1.0)
-    else:
-        psi_init = jnp.asarray(psi0, dtype=jnp.complex128).reshape((n_cut, n_cut))
-
-    def _inc(psi, dZc):
-        a1p = _dimer_a1(psi, sq)
-        a2p = _dimer_a2(psi, sq)
-        m1 = jnp.sum(psi.conj() * a1p)
-        m2 = jnp.sum(psi.conj() * a2p)
-        mn = jnp.sum(n_tot_g * (psi.real**2 + psi.imag**2))
-        c_shift = (
-            0.5 * gamma * dt_j * (mn - 2.0 * (m1.real**2 + m1.imag**2 + m2.real**2 + m2.imag**2))
-            - sqrt_g * (m1 * dZc[0] + m2 * dZc[1])
-        )
-        c1 = gamma * dt_j * m1.conj() + sqrt_g * dZc[0]
-        c2 = gamma * dt_j * m2.conj() + sqrt_g * dZc[1]
-        Hp = (
-            F_v * (a1p + _dimer_a1d(psi, sq) + a2p + _dimer_a2d(psi, sq))
-            - J_v * (_dimer_a1d(a2p, sq) + _dimer_a2d(a1p, sq))
-        )
-        return (-1j * dt_j) * Hp - 0.5 * gamma * dt_j * (n_tot_g * psi) + c1 * a1p + c2 * a2p + c_shift * psi
-
-    half_phase = jnp.exp(-0.5j * dt_j * diag_H)
-
-    def _inner(psi, dZc):
-        psi = half_phase * psi
-        k1 = _inc(psi, dZc)
-        k2 = _inc(psi + k1, dZc)
-        psi_n = half_phase * (psi + 0.5 * (k1 + k2))
-        return psi_n / jnp.linalg.norm(psi_n)
-
-    def _observe(psi):
-        api_p = _INV_SQRT2 * (_dimer_a1(psi, sq) - _dimer_a2(psi, sq))
-        rho1 = psi @ psi.conj().T
-        s2_val = -jnp.log(jnp.clip(jnp.real(jnp.sum(rho1 * rho1.T)), 1e-15, 1.0))
-        return jnp.sum(api_p.real**2 + api_p.imag**2), s2_val
-
-    psi_final, (n_pis, s2s) = _record_blocks(_inner, psi_init, dZ_blocks, _observe)
-    return psi_final.ravel(), n_pis, s2s
-
-
-def exact_fock_dimer_lindblad_steady(
-    spec: DrivenBoseHubbardSpec,
-    *,
-    n_cut: int = 12,
-    t_final: float = 20.0,
-    dt: float = 0.002,
-) -> dict[str, Array]:
-    r"""Integrate the Fock-space Lindblad master equation of the Bose–Hubbard dimer from the vacuum ($O(n_{\mathrm{cut}}^4)$ matrix-free RK4).
-
-    A check on trajectory averages, not a steady-state solver: the state at `t_final` is only as
-    stationary as `residual` says. Returns `n_pi`, `n1`, `n2`, `rho` and `residual`, the Frobenius
-    norm of $\mathcal{L}\rho$ at `t_final` (zero for an exact steady state of the truncated problem).
-    """
-    if spec.n_modes != 2:
-        raise ValueError(f"exact_fock_dimer_lindblad_steady requires n_modes == 2, got {spec.n_modes}.")
-    ns = jnp.arange(n_cut, dtype=jnp.float64)
-    sq = jnp.sqrt(jnp.arange(1, n_cut, dtype=jnp.float64))
-    n1_g, n2_g = ns[:, None], ns[None, :]
-    n_tot_g = n1_g + n2_g
-    diag_H = -float(spec.Delta) * n_tot_g + 0.5 * float(spec.U) * (
-        n1_g * (n1_g - 1.0) + n2_g * (n2_g - 1.0)
-    )
-    F_v = float(spec.F)
-    J_v = float(spec.J)
-    gamma = float(spec.gamma)
-    n_steps = int(round(t_final / dt))
-    dt_j = jnp.asarray(t_final / n_steps, dtype=jnp.float64)
-
-    def _apply_Heff_left(rho4):
-        # rho4 has shape (n_cut, n_cut, n_cut, n_cut); apply (-i H - 0.5 gamma n_tot) to first two axes
-        a1r = jnp.zeros_like(rho4).at[:-1, :, :, :].set(sq[:, None, None, None] * rho4[1:, :, :, :])
-        a1dr = jnp.zeros_like(rho4).at[1:, :, :, :].set(sq[:, None, None, None] * rho4[:-1, :, :, :])
-        a2r = jnp.zeros_like(rho4).at[:, :-1, :, :].set(sq[None, :, None, None] * rho4[:, 1:, :, :])
-        a2dr = jnp.zeros_like(rho4).at[:, 1:, :, :].set(sq[None, :, None, None] * rho4[:, :-1, :, :])
-        a1da2 = jnp.zeros_like(rho4).at[1:, :, :, :].set(sq[:, None, None, None] * a2r[:-1, :, :, :])
-        a2da1 = jnp.zeros_like(rho4).at[:, 1:, :, :].set(sq[None, :, None, None] * a1r[:, :-1, :, :])
-        Hr = (
-            diag_H[:, :, None, None] * rho4
-            + F_v * (a1r + a1dr + a2r + a2dr)
-            - J_v * (a1da2 + a2da1)
-        )
-        return (-1j) * Hr - 0.5 * gamma * n_tot_g[:, :, None, None] * rho4
-
-    @jax.jit
-    def _evolve():
-        rho0 = jnp.zeros((n_cut, n_cut, n_cut, n_cut), dtype=jnp.complex128).at[0, 0, 0, 0].set(1.0)
-
-        def _rhs(rho4):
-            hr = _apply_Heff_left(rho4)
-            # Hermitian conjugate swaps (0,1) <-> (2,3)
-            dr = hr + jnp.conj(hr.transpose((2, 3, 0, 1)))
-            # Jump terms: gamma * (a1 rho a1^dag + a2 rho a2^dag)
-            j1 = jnp.zeros_like(rho4).at[:-1, :, :-1, :].set(
-                (sq[:, None, None, None] * sq[None, None, :, None]) * rho4[1:, :, 1:, :]
-            )
-            j2 = jnp.zeros_like(rho4).at[:, :-1, :, :-1].set(
-                (sq[None, :, None, None] * sq[None, None, None, :]) * rho4[:, 1:, :, 1:]
-            )
-            return dr + gamma * (j1 + j2)
-
-        def _step(rho4, _):
-            k1 = _rhs(rho4)
-            k2 = _rhs(rho4 + 0.5 * dt_j * k1)
-            k3 = _rhs(rho4 + 0.5 * dt_j * k2)
-            k4 = _rhs(rho4 + dt_j * k3)
-            rn = rho4 + (dt_j / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
-            rn = 0.5 * (rn + jnp.conj(rn.transpose((2, 3, 0, 1))))
-            tr = jnp.sum(jnp.diagonal(rn.reshape((n_cut * n_cut, n_cut * n_cut)))).real
-            return rn / tr, None
-
-        rho_ss, _ = jax.lax.scan(_step, rho0, None, length=n_steps)
-        return rho_ss, jnp.linalg.norm(_rhs(rho_ss))
-
-    rho4, residual = _evolve()
-    rho_mat = rho4.reshape((n_cut * n_cut, n_cut * n_cut))
-    diag_p = jnp.real(jnp.einsum("ijij->ij", rho4))
-    n1_val = jnp.sum(n1_g * diag_p)
-    n2_val = jnp.sum(n2_g * diag_p)
-    # Tr(a1^dag a2 rho) = sum_{n1>=1, n2<=N-2} sqrt(n1) sqrt(n2+1) rho[n1-1, n2+1; n1, n2]
-    c12 = jnp.sum((sq[:, None] * sq[None, :]) * jnp.einsum("ijij->ij", rho4[:-1, 1:, 1:, :-1]))
-    n_pi_val = 0.5 * (n1_val + n2_val - 2.0 * c12.real)
-    return {
-        "n_pi": n_pi_val,
-        "n1": n1_val,
-        "n2": n2_val,
-        "rho": rho_mat,
-        "residual": residual,
-    }
 
 
 def twa_dimer_steady(
@@ -2048,14 +1374,7 @@ def _mf_and_riccati_solve(F_v, U_v, zJ_v, Delta_v, gamma_v, dt_j, n_steps: int):
         d1 = -1j * ((-Delta_v - 0.5j * gamma_v + U_v * (a[1].real**2 + a[1].imag**2)) * a[1] - zJ_v * a[0] + F_v)
         return jnp.stack([d0, d1])
 
-    def _mf_step(a, _):
-        k1 = _mf_rhs(a)
-        k2 = _mf_rhs(a + 0.5 * dt_j * k1)
-        k3 = _mf_rhs(a + 0.5 * dt_j * k2)
-        k4 = _mf_rhs(a + dt_j * k3)
-        return a + (dt_j / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4), None
-
-    a_ss, _ = jax.lax.scan(_mf_step, a0, None, length=n_steps)
+    a_ss, _ = jax.lax.scan(lambda a, _: (rk4_step(_mf_rhs, a, dt_j), None), a0, None, length=n_steps)
 
     w = jnp.array(
         [
@@ -2074,11 +1393,7 @@ def _mf_and_riccati_solve(F_v, U_v, zJ_v, Delta_v, gamma_v, dt_j, n_steps: int):
         return -(M_xx - (M_xd @ A + A @ M_xd.T) + 4.0 * A @ M_dd @ A)
 
     def _ric_step(A, _):
-        k1 = _ric_rhs(A)
-        k2 = _ric_rhs(A + 0.5 * dt_j * k1)
-        k3 = _ric_rhs(A + 0.5 * dt_j * k2)
-        k4 = _ric_rhs(A + dt_j * k3)
-        An = A + (dt_j / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
+        An = rk4_step(_ric_rhs, A, dt_j)
         return 0.5 * (An + An.T), None
 
     A_ss, _ = jax.lax.scan(_ric_step, 0.5 * jnp.eye(2, dtype=jnp.complex128), None, length=n_steps)
@@ -2134,67 +1449,18 @@ def mean_field_dimer_curve(
     }
 
 
-def mean_field_dimer_steady(
-    *,
-    F: float,
-    U: float = 2.0,
-    zJ: float = -2.5,
-    Delta: float = -1.4,
-    gamma: float = 1.0,
-    t_final: float = 200.0,
-    dt: float = 0.01,
-) -> dict[str, float]:
-    r"""Compute exact driven-dissipative Bose–Hubbard mean-field steady state and deterministic Bogoliubov trajectory entanglement $S_2^{\mathrm{MF}}$.
-
-    Integrates the two-sublattice mean-field Gross–Pitaevskii ODE from a small
-    symmetry-breaking seed to select the dynamically stable steady state
-    $(\bar{\alpha}_A, \bar{\alpha}_B)$, then solves the deterministic $2\times 2$
-    complex Gaussian Riccati equation of Li, Delmonte & Fazio (PRB 112, 104315)
-    for quadratic heterodyne fluctuations around $(\bar{\alpha}_A, \bar{\alpha}_B)$
-    to obtain the exact $\mathcal{N} \to \infty$ trajectory Rényi-2 entropy $S_2^{\mathrm{MF}}$.
-    """
-    res = mean_field_dimer_curve(
-        jnp.array([F], dtype=jnp.float64),
-        U=U,
-        zJ=zJ,
-        Delta=Delta,
-        gamma=gamma,
-        t_final=t_final,
-        dt=dt,
-    )
-    a_ss = res["alphas"][0]
-    return {
-        "alpha_A": complex(a_ss[0]),
-        "alpha_B": complex(a_ss[1]),
-        "n_pi_dimer": float(res["n_pi_dimer"][0]),
-        "n_pi_per_site": float(res["n_pi_per_site"][0]),
-        "S2_mf": float(res["S2_mf"][0]),
-    }
-
-
 __all__ = [
     "DEFAULT_REG",
     "DrivenBoseHubbardSpec",
     "MultiGaussianWavefunction",
-    "apply_annihilation_projected",
-    "apply_coherent_annihilation",
     "bipartite_renyi2_entropy",
-    "euler_heun_step",
-    "evolve_ensemble",
     "evolve_parameter_batch",
     "evolve_trajectory",
-    "exact_fock_dimer_lindblad_steady",
-    "exact_fock_dimer_operators",
-    "exact_fock_dimer_sse",
-    "exact_linear_cavity_trajectory",
-    "g2_zero",
     "mean_field_dimer_curve",
-    "mean_field_dimer_steady",
     "pi_mode_occupation",
     "sample_heterodyne_noise",
     "site_occupations",
     "state_moments",
-    "stdvp_metric_and_force",
     "sublattice_stats",
     "twa_dimer_steady",
 ]
