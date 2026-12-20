@@ -282,10 +282,7 @@ def plot_kraus_wahl(bench_dir: Path, assets_dir: Path) -> None:
         )
 
     def save(name, fig):
-        fig.savefig(
-            assets_dir / f"repro_{name}.webp",
-            pil_kwargs={"lossless": True, "method": 5},
-        )
+        plotting.savefig(fig, webp=assets_dir / f"repro_{name}.webp")
 
     assets_dir.mkdir(parents=True, exist_ok=True)
     with plotting.style():

@@ -404,7 +404,7 @@ def render_all(data: dict[str, np.ndarray]) -> None:
         plt.setp(ax2c.get_xticklabels(), visible=False)
         plt.setp(ax2d.get_xticklabels(), visible=False)
         ax2e.set_xlabel(r"$R k_n$", fontsize=10)
-        plotting.savepdf(fig2, OUT / "fig_2306_2_infmass.pdf")
+        plotting.savefig(fig2, OUT / "fig_2306_2_infmass.pdf")
         plt.close(fig2)
 
         # ------------------------------------------------------------------
@@ -423,7 +423,7 @@ def render_all(data: dict[str, np.ndarray]) -> None:
         ax13.set_xlabel(r"$R k_n$", fontsize=10)
         ax13.set_ylabel(r"$\partial N/\partial R\ (k_n)$", fontsize=10)
         ax13.legend(loc="upper left", fontsize=9.5, frameon=False, handlelength=2.2)
-        plotting.savepdf(fig13, OUT / "fig_2306_13_app_wf.pdf")
+        plotting.savefig(fig13, OUT / "fig_2306_13_app_wf.pdf")
         plt.close(fig13)
 
         # ------------------------------------------------------------------
@@ -488,7 +488,7 @@ def render_all(data: dict[str, np.ndarray]) -> None:
             columnspacing=1.2,
             handlelength=2.1,
         )
-        plotting.savepdf(fig3, OUT / "fig_2306_3_ansatz_cmp.pdf")
+        plotting.savefig(fig3, OUT / "fig_2306_3_ansatz_cmp.pdf")
         plt.close(fig3)
 
         # ------------------------------------------------------------------
@@ -511,7 +511,7 @@ def render_all(data: dict[str, np.ndarray]) -> None:
             fontsize=9.2,
             frameon=False,
         )
-        plotting.savepdf(fig4, OUT / "fig_2306_4_clusterwf.pdf")
+        plotting.savefig(fig4, OUT / "fig_2306_4_clusterwf.pdf")
         plt.close(fig4)
 
         # ------------------------------------------------------------------
@@ -550,7 +550,7 @@ def render_all(data: dict[str, np.ndarray]) -> None:
         axt2.set_xlabel(r"Time $t$", fontsize=9.5)
         axt2.set_ylabel(r"$|\Delta A(t)|$", fontsize=9.5)
         axt2.legend(loc="center right", ncol=3, fontsize=7.6, columnspacing=0.9)
-        plotting.savepdf(fig_t, OUT / "fig_zero_density_tangent.pdf")
+        plotting.savefig(fig_t, OUT / "fig_zero_density_tangent.pdf")
         plt.close(fig_t)
 
 

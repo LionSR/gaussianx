@@ -297,11 +297,11 @@ def collect_controls(runs):
     )
 
 
-def export(fig, name):
-    pdf = HERE / f"{name}.pdf"
-    plotting.savepdf(fig, pdf)
-    plt.close(fig)
-    plotting.render_webp(pdf, ASSETS / f"repro_{name}.webp", dpi=220, max_width=1500)
+def export(fig, name, *, max_width=1500):
+    plotting.savefig(
+        fig, HERE / f"{name}.pdf", webp=ASSETS / f"repro_{name}.webp",
+        max_width=max_width, close=True,
+    )
 
 
 def plot_spectrum(data, number, cmap):
@@ -497,10 +497,7 @@ def plot_all_figures() -> None:
         ax.set_ylim(0.0, 4.18)
         ax.legend(loc="upper right", fontsize=7.8)
 
-        pdf1 = HERE / "fig1_tdvp_rpa_validation.pdf"
-        plotting.savepdf(fig, pdf1)
-        plt.close(fig)
-    plotting.render_webp(pdf1, ASSETS / "repro_fig1_tdvp_rpa_validation.webp", dpi=220, max_width=1400)
+        export(fig, "fig1_tdvp_rpa_validation", max_width=1400)
 
     # ------------------------------------------------------------------
     # Paper spectra, read back directly from the two source PDFs.
@@ -613,10 +610,7 @@ def plot_all_figures() -> None:
         ax.set_title(r"(d) Half-filling AFM magnon dispersion vs. $u$")
         ax.legend(loc="upper right", fontsize=7.6)
 
-        pdf4 = HERE / "fig4_full_rpa_collective.pdf"
-        plotting.savepdf(fig, pdf4)
-        plt.close(fig)
-    plotting.render_webp(pdf4, ASSETS / "repro_fig4_full_rpa_collective.webp", dpi=220, max_width=1400)
+        export(fig, "fig4_full_rpa_collective", max_width=1400)
     print("Saved the figures as PDF and WebP.")
 
 

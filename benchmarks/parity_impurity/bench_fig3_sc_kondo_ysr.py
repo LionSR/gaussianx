@@ -417,7 +417,7 @@ def plot_figure(rows: list[dict[str, object]]) -> None:
         ax_in3.set_ylabel(r"$\chi_j$", fontsize=7, labelpad=1)
         ax_in3.tick_params(labelsize=6.5)
 
-        plotting.savepdf(fig, PDF_PATH)
+        plotting.savefig(fig, PDF_PATH)
         plt.close(fig)
 
 

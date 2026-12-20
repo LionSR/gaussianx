@@ -108,7 +108,7 @@ def plot(cuts, heated):
     error.set(xlabel=r"$T/t$", ylabel=r"$g-g_{\mathrm{blue}}$")
     error.set_yscale("symlog", linthresh=0.01)
     error.legend()
-    plotting.savepdf(fig, HERE / "fig1.pdf")
+    plotting.savefig(fig, HERE / "fig1.pdf")
 
 
 def above(t, T, g, pairing):

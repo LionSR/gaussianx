@@ -82,7 +82,7 @@ def compare():
     fig.legend(
         handles=[mark, line, slope], loc="outside lower center", ncols=3, frameon=False
     )
-    plotting.savepdf(fig, HERE / "comparison.pdf")
+    plotting.savefig(fig, HERE / "comparison.pdf")
     plt.close(fig)
 
 

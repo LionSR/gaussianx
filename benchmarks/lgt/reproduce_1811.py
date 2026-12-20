@@ -139,7 +139,7 @@ def plot_1811_fig1() -> None:
             cbar.set_ticks([-1, -0.5, 0, 0.5, 1])
             cbar.ax.set_title(r"$\langle L_n \rangle$", fontsize=8.5, pad=4)
 
-        plotting.savepdf(fig, OUT_DIR / "fig1_1811_u1.pdf")
+        plotting.savefig(fig, OUT_DIR / "fig1_1811_u1.pdf")
         plt.close(fig)
 
 

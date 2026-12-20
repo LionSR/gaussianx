@@ -186,7 +186,7 @@ def plot_fig6() -> None:
                 ax.set_ylabel(r"$C_2(t)$")
             ax.set_title(f"{bot_labels[ci]} Static-charge correlation", fontsize=9)
 
-        plotting.savepdf(fig, OUT_DIR / "fig6_su2_dynamics.pdf")
+        plotting.savefig(fig, OUT_DIR / "fig6_su2_dynamics.pdf")
         plt.close(fig)
 
 
