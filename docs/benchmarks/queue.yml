@@ -431,12 +431,14 @@ runs:
     needs: compute
     target:
       bath_fermions: 251
+      observation_time: 150 t_F in the time trace
       momenta: [Q = 0, Q = kF]
       time_step: converged
       momentum_cutoff: 5 k_F
       spectral_window: original
     baseline:
       bath_fermions: 251, with checks at 151 and 201
+      observation_time: 140 t_F
       time_step: 0.05 t_F, with a check at 0.025 t_F
       momentum_cutoff: 5 k_F, with a check at 10 k_F
       spectral_window: Lorentzian damping 0.008 E_F (not stated in the paper)
@@ -536,6 +538,9 @@ runs:
 
   rodriguez-projection:
     group: basis
+    deferred: >-
+      The saved bases already test spin and lattice projection on a 4 × 4 square. Revisit the remaining
+      convergence questions if a prediction requires more accurate projected energies.
     page: symmetry
     anchor: arxiv14082567-table-i-4times-4-ground-state-energies-per-site-en-in-t-units
     refs: [tablei, tableii]
@@ -550,6 +555,9 @@ runs:
 
   rodriguez-uncapped:
     group: basis
+    deferred: >-
+      The existing calculations establish the dependence on the starting determinant and the iteration cap.
+      Reopen this comparison only if a prediction requires converged projected correlations.
     page: symmetry
     anchor: arxiv14082567-table-i-4times-4-ground-state-energies-per-site-en-in-t-units
     refs: [fig2, fig6, fig7]
@@ -634,6 +642,10 @@ runs:
 
   tosca-lattice:
     group: basis
+    deferred: >-
+      The small lattices test the time evolution and parity observable. Resume the larger squares
+      when the finite-size dependence of the relaxation gap or parity is itself the question.
+      Keep the comparison on the three-mode ring separate.
     page: cavity
     anchor: figure-6-2d-driven-dissipative-bosehubbard-steady-state-parity-and-finite-size-scaling
     refs: [fig6, fig7, fig8]
@@ -918,9 +930,13 @@ checks:
     needs: data
     target:
       panels: Fig. 4(a–d)
-      source: AFQMC energies digitized from Fig. 4(a, b), or the authors' data
+      source: published projector Monte Carlo energies in Fig. 4(a, b), or the authors' data
     observables: [ground-state energy, systematic error]
-    compare: Compute the FGS error against the digitized AFQMC energies and compare with panels (c, d).
+    compare: Compute the Gaussian relative error using the published projector energies and compare with panels (c, d).
+    result:
+      outcome: verified
+      evidence: https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_comparison.csv
+      finding: The energies in (a,b) give all 26 ratios for $L=10$ in (c,d) within the propagated reading precision. The other three sizes have no Monte Carlo energy curve in (a,b).
 
   hackl-digitized-curves:
     page: instability

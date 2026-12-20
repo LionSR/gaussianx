@@ -1,30 +1,46 @@
-# Shi, Demler & Cirac, Fig. 2 — Gaussian BCS
+# Pairing in the half-filled attractive Hubbard model
 
-[arXiv:1912.11907v1](https://arxiv.org/abs/1912.11907v1), source figure `fig1.pdf` · [Figure](fig2.pdf) · [Data](fig2.csv)
+[Shi, Demler and Cirac, Fig. 2](https://arxiv.org/abs/1912.11907v1) · [Calculation](fig2.pdf) · [Numerical values](fig2.csv) · [Published coordinates](published_fig2.csv) · [Comparison](comparison.csv)
 
-- **Target:** Half-filled attractive Hubbard model ($U = -2$, $t = k_B = 1$) on a periodic $50\times 50$ square lattice and in the bulk limit, reproducing Fig. 2 of `arXiv:1912.11907v1` with fixed-$T$ FEFVM, independent BCS, and ITVM.
-- **Main results:** Across $T = 0, 0.005, \ldots, 0.300$, fixed-$T$ FEFVM and finite-lattice BCS agree within $1.9\times 10^{-10}$ in gap $|\Delta_s|$ and $3\times 10^{-14}$ in free energy $f$ ($T_c = 0.205587588$ on $50\times 50$, $0.205587576$ in bulk). Extracted PDF markers agree to $1.7\times 10^{-5}$ in gap through $T = 0.195$ and to $1.6\times 10^{-6}$ in shifted $f$ across all 60 markers; near $T_c$ ($T = 0.205, 0.210, 0.215$), the paper shows a residual tail ($0.05395, 0.01382, 0.00243$ vs. converged $0.034964, 0, 0$).
-- **Run** from the project root (regenerates [fig2.pdf](fig2.pdf) and [fig2.csv](fig2.csv)):
+The pairing gap in Fig. 2(a) decreases smoothly through the mean-field transition. Can the variational flow have this shape before it reaches equilibrium? On the periodic $50\times50$ lattice at $U/t=-2$, the answer is yes. We set $t=k_B=1$ throughout.
 
-~~~sh
-JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/shi_bcs/bcs.py
-~~~
+## Equilibrium and finite flow time
 
-## Results
+At each temperature $T=0,0.005,\ldots,0.300$ we first minimize the free energy until the largest covariance speed is at most $10^{-12}$. The stationary solution agrees with the independent gap equation to $1.82\times10^{-10}$ in the gap and $2.63\times10^{-14}$ in the free energy per site. The pairing scale $T_c$ is the instability of the normal Gaussian state. It does not establish long-range order in the two-dimensional system.
 
-$$
-\begin{array}{lrrrr}
-\text{BCS} & T_c & |\Delta_s(0)| & f(0) & f(0)-U/4 \\ \hline
-50\times50 & 0.205587588 & 0.376088604 & -2.138860058 & -1.638860058 \\
-\text{Bulk} & 0.205587576 & 0.376084100 & -2.138860140 & -1.638860140
-\end{array}
-$$
+| Momentum average | $T_c$ | $\lvert\Delta_s(0)\rvert$ | $f(0)$ | $f(0)-U/4$ |
+|---|---:|---:|---:|---:|
+| $50\times50$ | 0.205587588 | 0.376088604 | −2.138860058 | −1.638860058 |
+| Bulk | 0.205587576 | 0.376084100 | −2.138860140 | −1.638860140 |
 
-Across $T = 0, 0.005, \ldots, 0.300$, fixed-$T$ FEFVM and finite-lattice BCS agree within $1.9\times 10^{-10}$ in gap and $3\times 10^{-14}$ in $f$, while finite-size differences between $50\times 50$ and bulk reach $4.51\times 10^{-6}$ in gap and $8.20\times 10^{-8}$ in $f$. The largest single-step increase in $f$ during FEFVM flow is at most $1.34\times 10^{-15}$. Here $T_c$ is the Gaussian mean-field pairing scale of the variational ansatz.
+At $T=0.205$ the stationary calculation takes a flow time of $7910.2$. Already at $\tau=200$ the free energy is hard to distinguish from its final value on the scale of Fig. 2(b). The gap still changes appreciably.
 
-- **Paper comparison (main panel):** Original PDF marker centers match our results to $1.7\times 10^{-5}$ in gap through $T = 0.195$ and to $1.6\times 10^{-6}$ in shifted $f$ over all 60 markers. In the zoom near $T_c$ ($T = 0.205, 0.210, 0.215$), the paper plots about $0.05395, 0.01382, 0.00243$ against our converged values $0.034964, 0, 0$. At $T = 0.205$, relaxation requires $\tau = 7910.2$ (compared to $\tau = 151.4$ at $T = 0.100$), so slow critical relaxation is a plausible cause for the published tail, although the authors' seed and stopping rule are unspecified. All benchmark curves are computed from first principles without fitting.
-- **ITVM insets:** For the two source strengths ($\epsilon = 10^{-8}, 10^{-12}$), the ITVM gap drops to half its ground-state value near $T = 0.01121$ and $T = 0.00726$, far below $T_c$. Both inset pairs match the extracted vector vertices within $1.9\times 10^{-5}$ in gap and $9\times 10^{-7}$ in shifted $f$, reflecting vector-graphics extraction resolution. The extracted vertices are not stored, so this comparison cannot be rechecked from the repository either.
-- **PDF extraction:** The native PDF and [arXiv source](https://arxiv.org/src/1912.11907v1) share the same figure stream; extraction calibrates each panel from its axis ticks, locates markers by bounding-box centers (avoiding bias from repeated path vertices), and rounds inset temperatures to $0.0001$. An SVG conversion adds up to $6.1\times 10^{-6}$ to extracted gaps. Only the five zoom markers are transcribed in the plotting routine; the full marker extraction is not stored, so the marker comparison above cannot be rechecked from the repository.
+| $T$ | Printed circle | Stationary gap | Gap at $\tau=200$ | Maximum speed at $\tau=200$ |
+|---:|---:|---:|---:|---:|
+| 0.200 | 0.106834 | 0.106734 | 0.106832 | $5.08\times10^{-6}$ |
+| 0.205 | 0.053950 | 0.034964 | 0.053950 | $2.04\times10^{-4}$ |
+| 0.210 | 0.013821 | 0 | 0.013820 | $2.91\times10^{-4}$ |
+| 0.215 | 0.002434 | 0 | 0.002434 | $1.07\times10^{-4}$ |
+| 0.220 | 0.000388 | 0 | 0.000387 | $2.60\times10^{-5}$ |
+
+**Inference from the figure.** The paper does not specify the initial pairing or a stopping time. After inspecting the eight circles from $T=0.195$ through $0.230$, we varied both parameters. The [saved scan](finite_time.csv) compares 21 uniform seeds and 30 flow times between 10 and 300. It includes a finer spacing near the minimum. The pair $q(0)=(0.2125,0)$ and $\tau=200$ minimizes the largest absolute gap discrepancy over these circles, giving $4.2\times10^{-6}$ to two significant digits. We use the same pair at every temperature and in the bulk. It describes the plotted tail, but does not determine the authors' procedure uniquely. The bulk curve and the circles agree with one another to within $5.2\times10^{-6}$ wherever both have vertices, so they give little independent information about this inference.
+
+The finite-time and stationary calculations serve different purposes. For the finite-time calculation we integrate for 1,000 RK4 steps of length $0.2$. Halving the step changes the gap by less than $4.85\times10^{-7}$ and the free energy by less than $5.14\times10^{-11}$. At 28 of the 61 temperatures on the finite lattice the flow has yet to meet the stationarity criterion.
+
+## Comparison with the figure
+
+We retain all 1,972 symbol centres and line vertices within the stated temperature grids, including overlapping paths. These counts describe the drawing. In particular a triangle and a line vertex can represent the same calculation.
+
+| Source in Fig. 2 | Within reading tolerance at equilibrium | Within tolerance at $\tau=200$ |
+|---|---:|---:|
+| Gap, finite-lattice circles | 53 / 61 | 61 / 61 |
+| Gap, bulk line | 35 / 42 | 42 / 42 |
+| Shifted free energy, finite-lattice circles | 60 / 60 | 60 / 60 |
+| Shifted free energy, bulk line | 54 / 54 | 54 / 54 |
+
+Both imaginary-time insets use the specified source strengths. The largest discrepancies among their 1,755 readings are $1.84\times10^{-5}$ for the gap and $7.57\times10^{-7}$ for the shifted free energy, within the reading tolerance at every point. Halving the time step changes the gap by at most $1.91\times10^{-9}$ and the free energy by at most $9.07\times10^{-11}$.
+
+The [digitizer](digitize_1912_11907.py) reads `fig1.pdf` from the [arXiv source](https://arxiv.org/src/1912.11907v1). Each axis is calibrated on its own ticks. We average the distinct vertices of each circle or triangle and retain the interior vertices of the lines. We omit the clipped extensions beyond $T=0.30$ and $0.05$. We round abscissae to the inferred temperature grids with spacing $0.005$ and $0.0001$, respectively, after checking their distance from those grids. The reading tolerance is the maximum tick residual plus $0.005$ PDF point for rounding, converted to data units. The table gives the raw positions, tolerances, radii and stroke widths separately. Neither stroke widths nor radii enter the comparison.
 
 ## Conventions and evolution
 
@@ -62,8 +78,14 @@ The imaginary-time flow starts from infinite temperature ($q = 0$), shifts $UP \
 
 RK4 integrates the full SM45 right-hand side with step size at most $0.05$ to $\tau = \beta/2$, where free modes reach $q_z = \xi\tau$ and occupation $1/(1 + e^{\beta\xi})$. Integrating the half-strength generator of SM21 requires duration $\tau = \beta$ to reach inverse temperature $\beta$ (integrating SM21 only to $\beta/2$, as stated in the accompanying text, produces temperature $2T$).
 
-## Reproduction and outputs
+## Reproduction
 
-Verified with JAX 0.12.1 (CPU, float64), NumPy, Matplotlib, and pandas using the `benchmarks` extra from the [package instructions](../../README.md). The script uses scoped double precision and leaves backend selection to the caller; for interactive use, wrap both grid creation and integration in `with jax.enable_x64():`.
+From the repository root, install the `benchmarks` and `digitize` extras. The first command is needed to extract the source again. The checked-in coordinates suffice for the other two commands.
 
-The dispersion evaluates JAX `cospi` on the first quadrant with exact particle–hole partners, classifying zero modes analytically without rounding energies. Rows in [fig2.csv](fig2.csv) record method, $T$, gap, physical and shifted free energy per site, and (for the flows) entropy and density; FEFVM rows additionally store stopping time, final maximum covariance-vector speed, and largest positive single-step free-energy change. No paper data enter the dynamics.
+~~~sh
+.venv/bin/python benchmarks/shi_bcs/digitize_1912_11907.py /path/to/fig1.pdf
+.venv/bin/python benchmarks/shi_bcs/bcs.py --force
+.venv/bin/python benchmarks/shi_bcs/bcs.py --report-only
+~~~
+
+The second command recomputes all series in double precision. The last rebuilds the comparison and figure from the saved coordinates and numerical tables. The calculation records physical and shifted free energy per site, gap, entropy, filling, stopping time, maximum covariance speed and the largest single-step rise in free energy where applicable. The two finite-time series use the inferred settings above. The stationary solver and the imaginary-time calculations are independent of the digitized values.

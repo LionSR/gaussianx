@@ -6,6 +6,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from numpy.testing import assert_allclose
+from scipy.optimize import linear_sum_assignment
 
 from gaussianx import driver
 from gaussianx.gaussian import wick
@@ -103,8 +104,18 @@ def test_1d_rpa_modes_match_the_linearized_flow():
     w_tan = np.sort(np.asarray(lin.modes().frequencies.real))
     w_rpa = fp.rpa_collective_modes_1d(H, sol.Gamma)
     assert len(w_rpa) == (Nsp - N) * N
-    diffs = [float(np.min(np.abs(w_tan - wr))) for wr in w_rpa]
-    assert max(diffs) < 1e-11
+
+    def matched_error(omega):
+        # The full tangent space also contains particle-number-changing modes.
+        cost = np.abs(np.asarray(omega)[:, None] - w_tan[None, :])
+        i, j = linear_sum_assignment(cost)
+        assert len(i) == len(omega)
+        return cost[i, j].max()
+
+    assert matched_error(w_rpa) < 1e-11
+    duplicate = np.array(w_rpa, copy=True)
+    duplicate[1] = duplicate[0]
+    assert matched_error(duplicate) > 1e-3
 
 
 def test_1d_ramsey_unitarity_energy_and_observables():
@@ -129,12 +140,21 @@ def test_1d_ramsey_unitarity_energy_and_observables():
     k_lab, n_k = fp.momentum_distribution_1d(sol.X, H.k, float(H.Q), float(H.L))
     assert_allclose(np.sum(n_k), 1.0, atol=1e-11)
     assert_allclose(np.sum(k_lab * n_k), float(H.Q) - sol.P_f, atol=1e-10)
+    # A missing peak violates normalization even for a symmetric distribution.
+    incomplete = np.array(n_k, copy=True)
+    incomplete[np.argmax(incomplete)] = 0.0
+    assert abs(incomplete.sum() - 1.0) > 1e-3
+    # Translating the grid preserves the mass but spoils the first moment.
+    spacing = 2.0 * np.pi / float(H.L)
+    shifted = np.sum((k_lab + spacing) * n_k) - (float(H.Q) - sol.P_f)
+    assert abs(shifted) > 0.9 * spacing
     assert np.min(n_k) > -1e-11
 
     # Pair correlator normalization: (1/L) int_0^L G2(x) dx == 1
     xs = np.linspace(0.0, float(H.L), 256, endpoint=False)
     g2 = np.asarray(fp.pair_correlator_1d(sol.X, H.k, float(H.L), H.N, jnp.asarray(xs)))
-    assert_allclose(np.mean(g2), 1.0, atol=1e-11)
+    assert_allclose(np.mean(g2), 1.0, rtol=0, atol=1e-11)
+    assert abs(np.mean(g2 * (H.N - 1) / H.N) - 1.0) > 0.1
 
     # Residue consistency: orbital formula vs dense det formula
     assert_allclose(
@@ -173,6 +193,9 @@ def test_2d_radial_energy_gradient_bound_state_and_ramsey():
     )
     e0 = float(np.linalg.eigvalsh(H0_stat)[0])
     assert_allclose(e0, -float(H.E_B), rtol=1e-13, atol=1e-13)
+    # The same binding energy cannot solve the secular equation at a different coupling.
+    perturbed = H0_stat + 0.01 * c_g * np.outer(np.sqrt(p_np), np.sqrt(p_np))
+    assert abs(np.linalg.eigvalsh(perturbed)[0] + float(H.E_B)) > 1e-5
 
     # 2. Differentiate Eq. (24) of arXiv:2209.10998v1 on Hermitian matrices.
     # This checks the negative inter-channel exchange term in Eq. (21).
@@ -197,6 +220,13 @@ def test_2d_radial_energy_gradient_bound_state_and_ramsey():
     # jax.grad(E_herm_radial)(Gs) == H^n directly!
     grad_Zs = jax.grad(E_herm_radial)(Gs)
     assert_allclose(grad_Zs, Hn_an, rtol=1e-13, atol=1e-13)
+
+    # Reversing the recoil exchange sign adds twice its magnitude.
+    # An interior channel needs no boundary prescription for the Fermi sea.
+    k = H.n_lam
+    adjacent = Gs[k - 1] + Gs[k + 1]
+    opposite = Hn_an[k] + jnp.outer(H.p, H.p) * adjacent.T / H.m_imp
+    assert jnp.max(jnp.abs(grad_Zs[k] - opposite)) > 1e-2
 
     # 3. Verify 2D radial unitary evolution preserves unitarity & energy to < 1e-10 even at x = 4
     H_stiff = H.with_scattering(4.0)

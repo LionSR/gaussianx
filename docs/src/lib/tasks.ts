@@ -35,6 +35,7 @@ export const protocol = {
 type Request = Queue["checks"][string] & {
   kind: "run" | "check" | "question";
   group?: string;
+  deferred?: string;
   title?: string;
   severity?: number;
   confidence?: number;
@@ -46,7 +47,7 @@ type Request = Queue["checks"][string] & {
 type Value = number | string;
 type Attachment = Submission & { file: string };
 export type Task = Omit<Request, "refs" | "baseline" | "target" | "tags"> & {
-  status: "open" | "done";
+  status: "open" | "done" | "deferred";
   subject: string;
   path: string;
   tags: string[];
@@ -153,10 +154,13 @@ export function buildQueue(pages: Pages) {
         codes = codes.filter((k) => tags[k].kind !== reviewed.kind);
       codes.push(result.outcome);
     }
-    const action = done ? "done" : kind === "question" ? "open" : kind;
+    if (done && request.deferred)
+      throw new Error(`${id}: a completed calculation cannot be deferred`);
+    const status = done ? "done" : request.deferred ? "deferred" : "open";
+    const action = status === "open" && kind !== "question" ? kind : status;
     tasks[id] = {
       ...request,
-      status: done ? "done" : "open",
+      status,
       subject: page.label,
       path: page.path,
       sources,

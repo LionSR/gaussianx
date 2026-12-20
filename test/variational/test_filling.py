@@ -97,3 +97,22 @@ def test_invalid_controls(options):
     model = holstein.nearest_neighbor((4,), 10.0, 0.0)
     with pytest.raises(ValueError):
         filling.solve(model, 0.2, 0.25, **options)
+
+
+def test_mapped_fillings_and_invalid_targets():
+    with jax.enable_x64():
+        model = holstein.nearest_neighbor((4, 4), 10.0, 5.0)
+
+        def one(nu):
+            found = filling.solve(model, 0.2, nu, tol=1e-10)
+            return found.value[1], found.residual, found.converged
+
+        with pytest.raises(ValueError, match="filling"):
+            one(1.0)
+        batch = jnp.array([0.3, 0.7, 0.0, 1.0, jnp.nan])
+        mu, residual, ok = jax.jit(jax.vmap(one))(batch)
+        np.testing.assert_array_equal(ok, [True, True, False, False, False])
+        assert np.isinf(residual[2:]).all()
+        assert np.isnan(mu[2:]).all()
+        assert_allclose(mu[:2], [one(0.3)[0], one(0.7)[0]], rtol=0, atol=1e-10)
+        assert_allclose(mu[0]+mu[1], -10.0, rtol=0, atol=1e-10)

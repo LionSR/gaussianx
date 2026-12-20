@@ -29,6 +29,10 @@ const sections = [
     ids: open.filter((k) => tasks[k].kind === "question"),
   },
   { name: "Reviewed results", ids: reviewed },
+  {
+    name: "Deferred calculations",
+    ids: Object.keys(tasks).filter((id) => tasks[id].status === "deferred"),
+  },
 ].filter((s) => s.groups || s.ids.length);
 const headings = sections.flatMap((s) => [
   { text: s.name, slug: slug(s.name), depth: 2 },

@@ -25,9 +25,17 @@ const open = t.status === "open";
       {t.subject} · {t.title ?? t.observables.join(", ")}
     </span>
     <span class="bench-tags">
-      <Tags codes={[open ? t.needs : "done"]} />
+      <Tags codes={[open ? t.needs : t.status]} />
     </span>
   </summary>
+  {t.deferred && (
+    <>
+      <p>
+        <strong>Deferred.</strong> {t.deferred}
+      </p>
+      <strong>Original question</strong>
+    </>
+  )}
   <Fragment set:html={markup(compare, page)} />
   <div class="queue-fields">
     <table class="queue-settings" aria-label={"Settings for " + id}>

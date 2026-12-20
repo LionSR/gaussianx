@@ -1,0 +1,75 @@
+revision,target,form,url,member,bytes,sha256
+1005.5284v2,Article and captions,Article PDF,https://arxiv.org/pdf/1005.5284v2,,1472988,6edfa689fc6e848eb9648390d889457153448af4a3ba3d36fd4901000813a76f
+1005.5284v2,"Table I (lines 529–538). Trap potential, chemical potential and ramp conventions",TeX,https://arxiv.org/src/1005.5284v2,InteractingFermions_answer.tex,101755,4498c753cfd33d0c923a9477dbc3e1ff69c8c54cec20643de4ea17454d979334
+1005.5284v2,Fig. 2,Source drawing,https://arxiv.org/src/1005.5284v2,Plot_E_all_final.pdf,6379,6e9705e6d53515acbefadba53461904ade4d23c7df7394b5ee312cdc403b578f
+1005.5284v2,Fig. 3,Source drawing,https://arxiv.org/src/1005.5284v2,Energy_mu.pdf,9016,3d625a5f2afd471d2bcc094a3f90bf293872007e8f1909addc708da67960d450
+1005.5284v2,Fig. 4,Source drawing,https://arxiv.org/src/1005.5284v2,Free_Energy_final1.pdf,22989,251e055c559ddf510af4e196d59bcd7d05dc74aa65eb4ffe8ec1948e6db24131
+1005.5284v2,Fig. 5,Source drawing,https://arxiv.org/src/1005.5284v2,Pairing_finite_T_final.pdf,10220,33897b5866fa2245e13e317e87cd5cb4d3327968320e39c026bdd5d14d664c44
+1005.5284v2,Fig. 6,Source drawing,https://arxiv.org/src/1005.5284v2,Pairing_all.pdf,38821,f5d4391cbc60f8f2677f549ffa67913996944a955febfa2ee88d43cb13993cdf
+1005.5284v2,Fig. 7,Source drawing,https://arxiv.org/src/1005.5284v2,Compare_GS_energy_QMC.pdf,5917,6f25cc0e062ff9aace81c7d1aecb54d8cde422f724d868e27fd790a791eb9baf
+1005.5284v2,Fig. 8,Source drawing,https://arxiv.org/src/1005.5284v2,Momentum_Distribution_final.pdf,12816,c71192c4d598c06ee0e81983693b580bd57b46820e354841a6cb26150cf53d53
+1005.5284v2,Fig. 9,Source drawing,https://arxiv.org/src/1005.5284v2,Spin_Spin_C0_final.pdf,6482,d537e21064ce0efcaea0f4b3e9c43882db7ee94cf5e8e0b90de84f277518c184
+1005.5284v2,Fig. 10,Source drawing,https://arxiv.org/src/1005.5284v2,Spin_Spin_Cd_final.pdf,9001,8ad9d0c6782622fb9201fd575bcc6183acecf33c00730aea470fbe14963cb93c
+1005.5284v2,Fig. 11,Source drawing,https://arxiv.org/src/1005.5284v2,Magnetic_Structure_final.pdf,9458,ac4e7b58648fc476a24c89822dfe18867ba309f2f16696e0cc1305c8356e0ab6
+1005.5284v2,Fig. 12,Source drawing,https://arxiv.org/src/1005.5284v2,Density_mu_final.pdf,6115,d11f5f8bc21b529ae101c432b78d62112de1b4c86658a03c7ea8afc405b981b3
+1005.5284v2,Fig. 13,Source drawing,https://arxiv.org/src/1005.5284v2,Antiferro.pdf,509299,baaf2e35bc2d1fa35f595e70ac69e7e879f7b217e613af1d66288dcc86f71595
+1005.5284v2,Fig. 14,Source drawing,https://arxiv.org/src/1005.5284v2,Mott_AF.pdf,13451,53e54ac825dc4f2c5c9fca640fb721c9fbbbd3a336bb53fb95bd822b07337f54
+1005.5284v2,Fig. 15,Source drawing,https://arxiv.org/src/1005.5284v2,Density_trap_mu_u.pdf,53396,24567fc728e8707242a2d4baceb13253e3f84785fb51f08885db644fba6ee887
+1005.5284v2,Fig. 16,Source drawing,https://arxiv.org/src/1005.5284v2,Density_profile_10minusu15.pdf,86766,e6ba9f408bc0ef2fd2633a3a840547c938e44c5a67ca77a16d6a88e535c52f84
+1005.5284v2,Fig. 17,Source drawing,https://arxiv.org/src/1005.5284v2,Pairing_trap.pdf,36024,0d56ee12a8168da19dd471c6ef751b405fc7e7e9ebbfbe3be42f721cb2ec54a4
+1005.5284v2,Fig. 18,Source drawing,https://arxiv.org/src/1005.5284v2,Pairing_trap_T0_final.pdf,7172,a130544acb99449a8f9d111d923ca2e0bfa93fdbda5633c26cf959867f15f169
+1005.5284v2,Fig. 19,Source drawing,https://arxiv.org/src/1005.5284v2,Pairing_trap_therm_5_10_final.pdf,33491,f6126b44866978a974f5f2818790eac40fdd08461c5ecdf73ddc69bacdbd3baf
+1005.5284v2,Fig. 20,Source drawing,https://arxiv.org/src/1005.5284v2,Symmetry_wave.pdf,9361,c9ffe4ee866b5757f600e6280e5b828731a9f6a8188e091d543b0eba8e640315
+1005.5284v2,Fig. 21,Source drawing,https://arxiv.org/src/1005.5284v2,Crossover_inset.pdf,35579,31cb14530a35e0b8291eb6824a433acab43aed30a7b8a74f293d8ffc0d0e3192
+1005.5284v2,Fig. 22,Source drawing,https://arxiv.org/src/1005.5284v2,Crossover_Pairing_final.pdf,17706,b99873d0db552b74bab170561b37f0f15cdf708069146ef1647087e9c62d6f21
+1005.5284v2,Fig. 23,Source drawing,https://arxiv.org/src/1005.5284v2,Dynamic_trap_energy.pdf,32948,9a73f93d185bf00bd3f3d416b99e4c10da381ead4e86e02793799197b2989636
+1005.5284v2,Fig. 24,Source drawing,https://arxiv.org/src/1005.5284v2,Dynamic_trap_pairing.pdf,27699,192d0fda37ea9bdad00b44b17d26051291ae142a0c28ef308884f4ecaef6d94f
+1205.5113v1,Article and captions,Article PDF,https://arxiv.org/pdf/1205.5113v1,,3720310,381f54b406fa505f0dc58018e307ba0f9e6aa017947b8bfc06c342114fe437db
+1205.5113v1,Tables I–IV (lines 114–178). Frequencies and classification of modes,TeX,https://arxiv.org/src/1205.5113v1,Excitations_gHFT.tex,32134,21ecba14aea2806803e732998abf34f7f7678c875a38470b624692efdf2d0c99
+1205.5113v1,Fig. 2,Source drawing,https://arxiv.org/src/1205.5113v1,Excitations_uneg.pdf,1475304,68bfb9dade93f6b906c240624266e862a5ba5a124a4cda0f071b2519179147bd
+1205.5113v1,Fig. 3,Source drawing,https://arxiv.org/src/1205.5113v1,Excitations_upos.pdf,1542114,4a3b6efeb1d39aae15e4f8a78a63138a22aa9a7ead141a3a287444c28a86bb6f
+1206.3102v2,Article and captions,Article PDF,https://arxiv.org/pdf/1206.3102v2,,773119,4c301c086f163f8c48bd7a037d364ad4c4594fa854b9c3ffc6d551fb132e46b8
+1206.3102v2,"Generator, initial state and conventions of Fig. 2",TeX,https://arxiv.org/src/1206.3102v2,TDVP_dissipation_PRA_revised.tex,35785,be2bcbc8db219ecc879d834e081770b41cedaa80353ed30d518fe7ffa0e5e554
+1206.3102v2,Fig. 2,Source drawing,https://arxiv.org/src/1206.3102v2,TVDP_numerics.pdf,295658,bd34c49985154ec8c721a80c385c8b0d374b6605939e6081be6f78496966d7cf
+1305.4577v2,Article and captions,Article PDF,https://arxiv.org/pdf/1305.4577v2,,1223635,ea1436dbb1bbb98cefe5ddfc15605b485e22eaf13c8ba213c31c3d2797c5a873
+1305.4577v2,Table I (lines 673–682). Variational functional and pairing measure,TeX,https://arxiv.org/src/1305.4577v2,SymmetricFermions_reply.tex,103265,d3bc5be06fa88822e873068a5a7b0a4cd3a19475d12a4e16402b0fd079fd66e9
+1305.4577v2,Fig. 2,Source drawing,https://arxiv.org/src/1305.4577v2,deFinetti_numerics.pdf,283241,5d722771d8fc059bfb803458afc896dba190558918d5848b86053f9a6dcc8cfe
+1408.2567v1,Article and captions,Article PDF,https://arxiv.org/pdf/1408.2567v1,,473869,7db7ca394a40048e50793d64cb1d2d99326f0eb49f5e2e1a432dee9e92fd6ad7
+1408.2567v1,"Tables I–II (lines 403–447 and 531–547). Text of Sec. III, especially lines 901–939 and 1017–1088",TeX,https://arxiv.org/src/1408.2567v1,ms.tex,83643,40156ae7657e04f45356cd0ee1174b16094d8582f4ab09005e1879edf2ddb40d
+1408.2567v1,Fig. 2,Source drawing,https://arxiv.org/src/1408.2567v1,Fig2.ps,21481,ab3e67726716f284c4858fb236ecaf44101d1f4ea926d94544aefdd9e5af7c7f
+1408.2567v1,Fig. 3,Source drawing,https://arxiv.org/src/1408.2567v1,Fig3.ps,33982,4e01ad488b768ebdef5aff8dc9237649a1cfffcc7d5265b0389d281dbb89b223
+1408.2567v1,Fig. 4a,Source drawing,https://arxiv.org/src/1408.2567v1,Fig4_a.eps,17440,9c145510171876a6accaabcb16b6d467c7005486eab5a7a9774b646f58018f02
+1408.2567v1,Fig. 4d,Source drawing,https://arxiv.org/src/1408.2567v1,Fig4_d.eps,17522,c294c8ebc0abc7148a596ae6abf9b1b671b6fba79a3265f3ca976deeb286602c
+1408.2567v1,Fig. 4b,Source drawing,https://arxiv.org/src/1408.2567v1,Fig4_b.eps,17439,cec40753635bf95cc6ff2630ae6d2e2043ca80dc69d3f944d3d7304bc5466db7
+1408.2567v1,Fig. 4e,Source drawing,https://arxiv.org/src/1408.2567v1,Fig4_e.eps,17513,c619d6a5285f8d3a9d1592ca46015886b262d2ac0ee3c17a29308da23a1c91b0
+1408.2567v1,Fig. 4c,Source drawing,https://arxiv.org/src/1408.2567v1,Fig4_c.eps,17448,292e024150be84fe3357bbe03379838764662a89c65e3ad720e10bc9a0a4b898
+1408.2567v1,Fig. 4f,Source drawing,https://arxiv.org/src/1408.2567v1,Fig4_f.eps,17507,c54b8fda3aca7c19ad6de2c8f0f6ab48b13029b63255298ea5cdeee7bc44e6c3
+1408.2567v1,Fig. 5a,Source drawing,https://arxiv.org/src/1408.2567v1,Fig5_a.eps,17612,837298cb6d625fa77489a85efaaaf252f2d569150bff0901817d5c0f9abb4b83
+1408.2567v1,Fig. 5d,Source drawing,https://arxiv.org/src/1408.2567v1,Fig5_d.eps,17434,f7253c0442fa813834912ccb6f08b87acfefd4cc1f074b6a84323ae53391f8cf
+1408.2567v1,Fig. 5b,Source drawing,https://arxiv.org/src/1408.2567v1,Fig5_b.eps,17609,0a305ff23a6b3d68f564bfc37570683822b97e41013e9ceda1c20504c8fe4499
+1408.2567v1,Fig. 5e,Source drawing,https://arxiv.org/src/1408.2567v1,Fig5_e.eps,17417,7ad358b58c0accaced3856debd5cfaa0ce1e42281a63dadded33a8cb4550d13f
+1408.2567v1,Fig. 5c,Source drawing,https://arxiv.org/src/1408.2567v1,Fig5_c.eps,17590,95dc4130e4f73525a14e92dac722019b54f0e3716230647f21e03b046c5780e7
+1408.2567v1,Fig. 5f,Source drawing,https://arxiv.org/src/1408.2567v1,Fig5_f.eps,17427,5984cf47e406086e446de2b1de0c9e9f575f5fa2efb6499b94de17dcea102d82
+1408.2567v1,Fig. 6,Source drawing,https://arxiv.org/src/1408.2567v1,Fig6.ps,23272,03871adfb8be9aa98ef92c0dca9061b68ab3ef0c35c8b66545ecf716a7e1e424
+1408.2567v1,Fig. 7,Source drawing,https://arxiv.org/src/1408.2567v1,Fig7.ps,41085,7e37626294c359dc97e56ff8f7611e28d2d8001e76b62aa47e7b1f410e809e83
+1408.2567v1,Fig. 8a,Source drawing,https://arxiv.org/src/1408.2567v1,Fig8_a.eps,371875,e62e2a5706befeb9ba221add8cde21ca080c36004e483040f3471c63a9456adb
+1408.2567v1,Fig. 8b,Source drawing,https://arxiv.org/src/1408.2567v1,Fig8_b.eps,370877,a6343d517888b84179f47924ddf343e6c308b8f3ffcd86dbf429727a0927e9a4
+1408.2567v1,Fig. 8c,Source drawing,https://arxiv.org/src/1408.2567v1,Fig8_c.eps,373135,bd886dec6cc3c4ee5522caf8ab250b332c91063a16c8e9834ac0bf6bf4aa8267
+1408.2567v1,Fig. 9a,Source drawing,https://arxiv.org/src/1408.2567v1,Fig9_a.eps,243520,fa64fb895d763f07bbef633e90f0b5dcaac7ba3d412f736c1f2a2d511fe62aa2
+1408.2567v1,Fig. 9b,Source drawing,https://arxiv.org/src/1408.2567v1,Fig9_b.eps,243599,39ea78b0ef82a9182ccf49497705e92695a92d219e54e8ca15a4d5ffbbb40522
+1912.11907v1,Article and captions,Article PDF,https://arxiv.org/pdf/1912.11907v1,,669292,8ee63d511548161cee1b6bc76d0648f1bdf6d20a48966db8c404a21178275562
+1912.11907v1,Temperature flow and supplemental material (from line 587),TeX,https://arxiv.org/src/1912.11907v1,FiniteTemperatureLett.tex,55998,e850dba2408e64d6d6587ce73a469234616af7527fed7b19d5232cf3adbc1b65
+1912.11907v1,Fig. 1,Source drawing,https://arxiv.org/src/1912.11907v1,fig0.pdf,128682,3c3e574287d005001cdf6d8e35fa0aee7aa020965a283d55195947c2ddf9e846
+1912.11907v1,Fig. 2,Source drawing,https://arxiv.org/src/1912.11907v1,fig1.pdf,73670,ebd8e7b73ebb185d5fcea2fa4538be5ee12baaa41ea9ed2c3930355c1ba3e980
+1912.11907v1,Fig. 3,Source drawing,https://arxiv.org/src/1912.11907v1,fig2.pdf,73672,ab143b542c111bfbd1e2f1b2af926c0d547d1f4ecc4e2083e7a123050af9b524
+2308.06700v1,"Figs. 1–6, including the MPS and QMC points",Article PDF,https://arxiv.org/pdf/2308.06700v1,,597832,fbe53f308e0d4e21e13b4ed58f517c2126e75e09f03ad3bca13293ca09f2bcba
+2308.06700v1,"Parameter choices, boundary conditions and observable definitions",TeX,https://arxiv.org/src/2308.06700v1,Gaussian_Hubbard_arxiv.tex,53363,5803c78ba55555919545544aa33caf3d4c0e56186db4b64501d055663713f6a6
+2308.06700v1,Fig. 1,Source drawing,https://arxiv.org/src/2308.06700v1,Fig1.eps,88917,cc3c67f3767c27a2f948200f3262de82fc74eb8fd7d7f7eb93879fcc32e5f1b1
+2308.06700v1,Fig. 2,Source drawing,https://arxiv.org/src/2308.06700v1,Fig2.eps,93370,11ca1cea10676965cfc76398ecee69683dc9efcc95dd158e4b9c196599957ba6
+2308.06700v1,Fig. 3,Source drawing,https://arxiv.org/src/2308.06700v1,Fig3.eps,67134,e61662fc926b56b8e270b192b4535488a1b2294ce04a9b67a92ec09666f43a5e
+2308.06700v1,Fig. 4,Source drawing,https://arxiv.org/src/2308.06700v1,Fig4.eps,99624,fc7e2ecc73dff203deeaad480b4efd9f7207ec45ce77d358847b378d4df8d508
+2308.06700v1,Fig. 5,Source drawing,https://arxiv.org/src/2308.06700v1,Fig5.eps,103429,24eb362890aa8149a9bdf825538105962c460d2e190a7b5cf5421a5c0bdda169
+2308.06700v1,Fig. 6,Source drawing,https://arxiv.org/src/2308.06700v1,Fig6.eps,121726,a0e47c69e2b8a2e7d219e82ae2f73d62b1f023290c13c10b80a11037d6bbab77
+1005.5284v2,"Fig. 7. Hirsch (1985), p. 4410, paragraph on Fig. 9",Journal PDF,https://people.smp.uq.edu.au/JoelCorney/biborb/bibs/Hubbard/papers/Hirsch1985a.pdf,,2628035,d63b441224a85de64bf64673f84b412fc2c434c20f7daf1eafbe075fa42064ba
+1005.5284v2,"Fig. 9. Varney et al. (2009), Fig. 4",Journal PDF,https://web.cs.ucdavis.edu/~bai/publications/varneyleebai09.pdf,,547465,1e2043ff1675bb29ba6418f3c2630eb6e459f7311536f0174e4acd9897d3652c
+1205.5113v1,"Revised cuts in Phys. Rev. B 88, 195126 (2013), p. 4",Journal PDF,https://d-nb.info/1211083179/34,,793323,6a33b428cb6c3977b36f97f498e9d6635fcb0ae7f2a07073c1601029396bdeb0

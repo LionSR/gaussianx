@@ -236,6 +236,37 @@ export async function pageModel(record: Subject, slug: string) {
     const split = [...locations.keys()].filter((k) => k !== base && baseRef(k) === base);
     return split.length ? split.filter((k) => overlaps(k, ref)) : locations.has(base) ? [base] : [];
   }
+  // Classify each paper by its own theoretical targets, including individual panels.
+  const calculations = new Map(record.papers.map((p) => [p, new Set<string>()]));
+  for (const row of rows) {
+    const labels = codes(row);
+    if (
+      labels.includes("published") &&
+      (labels.includes("schematic") || labels.includes("reference"))
+    )
+      throw new Error(`${path}: published describes a reference beside a calculation`);
+    const refs = targets(row);
+    if (!refs.length && labels.includes("partial")) {
+      if (record.papers.length !== 1)
+        throw new Error(`${path}: a partial calculation needs a paper reference`);
+      calculations.get(record.papers[0])!.add("partial");
+    }
+    for (const ref of refs) {
+      const paper = required(papers[baseRef(ref)], `${path}: unknown reference ${ref}`);
+      for (const tag of visible(labels, "calculations")) calculations.get(paper)!.add(tag);
+    }
+  }
+  for (const [paper, coverage] of calculations) {
+    const labels = visible(paper.tags, "papers");
+    if (labels.length !== 1) throw new Error(`${paper.arxiv}: give one paper classification`);
+    const [label] = labels;
+    if (label === "full" || label === "calculated") {
+      if (!coverage.size || coverage.has("partial"))
+        throw new Error(`${paper.arxiv}: missing or partial calculation`);
+      if (label === "full" && (coverage.size !== 1 || !coverage.has("matched")))
+        throw new Error(`${paper.arxiv}: full match requires every calculation to be matched`);
+    }
+  }
   return {
     ...source,
     content,

@@ -15,6 +15,7 @@ kinds:
   task: Task
 filters:
   coverage: Coverage
+  provenance: Reference data
   reason: Difference type
   performance: Performance
   support: Performance evidence
@@ -26,7 +27,7 @@ filters:
   evidence: Evidence
   need: Contribution
   kind: Record
-advanced: [system, target, severity, confidence, evidence, need, kind, support]
+advanced: [system, target, severity, confidence, evidence, need, kind, support, provenance]
 requires:
   target: system
 alphabetical: [system, target]

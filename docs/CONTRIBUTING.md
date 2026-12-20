@@ -31,6 +31,16 @@ Each benchmark record conforms to the [subject schema](src/lib/schema.ts) and is
 
 For an experiment, follow the [experimental comparison protocol](https://sirui-lu.com/gaussianx/benchmarks/experiments/#comparison-protocol): keep the full paper citation in `citation`, define each method once under `theories`, and list the methods and settings used for each figure under its `task.theories`. Each figure keeps its own selection and links to the corresponding setup in **Methods**. Figures with measured points, as in [Guo et al.](benchmarks/experiments/guo_2026_dicke.yml), also show **Compare predictions with measurements**; use `evidence: visual` for visual comparisons such as [Mei et al.](benchmarks/experiments/mei_2022_rabi_hubbard.yml).
 
+Apply the [classification criteria](https://sirui-lu.com/gaussianx/benchmarks/protocol/#classifying-a-reproduction) separately to each paper. Give each entry in `papers` one classification in `tags`. A missing or reduced calculation precludes `full` and `calculated`. A `full` match requires every target calculation to be `matched`. Use `published` alongside the coverage tag for a calculation shown with a published reference, and `reference` for context alone. Audit status comes from the independent report.
+
+### Record computational cost
+
+Start with the [choice of scientific targets](https://sirui-lu.com/gaussianx/benchmarks/protocol/#choosing-a-paper) and the [cost convention](https://sirui-lu.com/gaussianx/benchmarks/protocol/#computational-cost). For a substantial calculation follow the [Hubbard example](../benchmarks/resources/hubbard/). In a folder under `benchmarks/resources/`, give the scope and observation time in `record.yml`. Identify the purpose, method, figures and paper revisions for each calculation. Use a single stage with several `papers` for shared work and an empty list for general software checks.
+
+Give each allocation one row in `allocations.csv` with a unique local identifier. Omit private machine and account details. State the measurement boundaries and missing information in a short README. Replace an interim measurement when a later one is available. Separate folders should cover disjoint allocations.
+
+A [timing table](../benchmarks/resources/hubbard/square_timings.csv) can show the difference between building a basis at the first coupling and reusing it later. The [projector calculations](../benchmarks/resources/hubbard/projector_timings.csv) illustrate how several runs share an allocation. These times are included in the allocated time. The site [checks the assignments](src/lib/costs.ts) and displays the same measurements in the protocol and on the relevant pages.
+
 ### Attach an observation
 
 Add a finding under `notes` with a stable `id`, a concise `note` title, and the relevant `refs`; for multi-part findings, give each part its own references and evidence under `parts`.
@@ -54,6 +64,8 @@ checks:
 ```
 
 The [protocol](benchmarks/protocol.yml) defines evidence requirements and [tags](benchmarks/tags.yml) describe the outcomes. To print the optional assistant prompt for a task, run `npm --prefix docs run prompt -- polaron-linewidths`.
+
+When further computation would answer a different question, a run may carry a `deferred` field. State why work stopped and what scientific need would warrant resuming it. The site retains the original target and evidence outside the active queue. Remove the field to reopen the calculation. Completion still requires a reviewed match.
 
 ### Record an audit
 

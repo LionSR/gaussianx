@@ -7,13 +7,9 @@ any ``1805.05190`` PDFs) and renders exact 1-to-1 layouts matching:
 - ``fig1_1811_u1.pdf``: 1x4 horizontal layout matching arXiv:1811.04899 Fig. 1(a-d).
 - ``fig2_1811_su2.pdf``: 1x3 horizontal layout matching arXiv:1811.04899 Fig. 2(a, c, d).
 
-Note on published source errata in arXiv:1811.04899:
-- Fig. 1(c) caption misprints ``g = 0.1`` whereas the plotted flux data are ``m = 0.1, g = 1``
-  (identical to arXiv:1805.05190 Fig. 3(b, e)).
-- Fig. 2(a) caption misprints ``m = 0.5, g = 1`` whereas the plotted static potential
-  (plateau ~ 2.76, sharp breaking at L/a = 8, C_2 jump from -0.75 to 0, even/odd s_1 flip)
-  is ``m = 1, g = 1`` (identical to arXiv:1805.05190 Fig. 4(a, j)), and the caption labels
-  the three panels ``(a)``, ``(c)``, ``(d)`` (omitting ``(b)``).
+For Fig. 1(c) the calculation uses g=1 from the longer paper. The caption
+gives g=0.1. In Fig. 2(a) the curve at m=1, g=1 is closer to the published
+plateau than the caption setting m=0.5, g=1. These choices are inferences.
 """
 
 from __future__ import annotations
@@ -189,9 +185,10 @@ def plot_1811_fig2() -> None:
         ax_r.set_ylim(-1.05, 1.05)
         ax_r.set_yticks([-1, -0.5, 0, 0.5, 1])
         ax_r.tick_params(axis="y", colors=plotting.RUST)
+        ax_r.set_ylabel(r"Selected $s_1, s_2$", color=plotting.RUST, fontsize=8)
 
         # Inset: C_2(L)
-        ins = ax.inset_axes([0.39, 0.15, 0.58, 0.54])
+        ins = ax.inset_axes([0.405, 0.235, 0.565, 0.455])
         ins.set_facecolor("white")
         for sp in ("top", "right"):
             ins.spines[sp].set_visible(True)
@@ -246,7 +243,11 @@ def plot_1811_fig2() -> None:
         ax.set_ylabel(r"$C_2(t)$")
         ax.set_title(r"(d) External-charge $C_2(t)$", fontsize=8.5)
 
-        plotting.savefig(fig, OUT_DIR / "fig2_1811_su2.pdf")
+        plotting.savefig(
+            fig,
+            OUT_DIR / "fig2_1811_su2.pdf",
+            webp=OUT_DIR.parents[1] / "docs/assets/benchmarks/sala_2018_lgt/repro_1811_fig2.webp",
+        )
         plt.close(fig)
 
 
