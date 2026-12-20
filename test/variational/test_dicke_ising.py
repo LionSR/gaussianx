@@ -80,14 +80,14 @@ def test_pure_dicke_ngs_vs_exact_fock_and_mft(n_sites, g):
         res_ngs = di.solve_dicke_ising_ngs(model, spin_sym, mode="ngs", multi_start=True, tol=1e-12)
 
         # Strict variational hierarchy: E_exact <= E_NGS <= E_GS
-        assert ex_sym.energy <= res_ngs.energy + 1e-11
-        assert res_ngs.energy <= res_gs.energy + 1e-11
+        assert ex_sym.energy <= res_ngs.objective + 1e-11
+        assert res_ngs.objective <= res_gs.objective + 1e-11
 
         # GS matches analytical MFT on energy, photon density, and magnetization
         e_mft, n_mft, mz_mft = di.dicke_mft_observables(g)
-        np.testing.assert_allclose(res_gs.energy_per_spin, float(e_mft), atol=1e-9)
-        np.testing.assert_allclose(res_gs.n_per_spin, float(n_mft), atol=1e-6)
-        np.testing.assert_allclose(res_gs.mz, float(mz_mft), atol=1e-6)
+        np.testing.assert_allclose(res_gs.aux["energy_per_spin"], float(e_mft), atol=1e-9)
+        np.testing.assert_allclose(res_gs.aux["n_per_spin"], float(n_mft), atol=1e-6)
+        np.testing.assert_allclose(res_gs.aux["mz"], float(mz_mft), atol=1e-6)
 
 
 def test_spin_solver_without_exchange_is_the_dicke_solver():
@@ -99,9 +99,9 @@ def test_spin_solver_without_exchange_is_the_dicke_solver():
         r_full = di.solve_dicke_ising_ngs(
             m_j0, di.exact_dicke_ising_spin_solver(4, pbc=True), mode="ngs", multi_start=True, tol=1e-12
         )
-        np.testing.assert_allclose(r_full.energy, r_sym.energy, atol=1e-11)
-        np.testing.assert_allclose(r_full.n_photons, r_sym.n_photons, atol=1e-10)
-        np.testing.assert_allclose(r_full.mz, r_sym.mz, atol=1e-10)
+        np.testing.assert_allclose(r_full.objective, r_sym.objective, atol=1e-11)
+        np.testing.assert_allclose(r_full.aux["n_photons"], r_sym.aux["n_photons"], atol=1e-10)
+        np.testing.assert_allclose(r_full.aux["mz"], r_sym.aux["mz"], atol=1e-10)
 
 
 def test_spin_solver_without_photons_is_a_classical_ising_ring():
@@ -115,9 +115,9 @@ def test_spin_solver_without_photons_is_a_classical_ising_ring():
             r_g0 = di.solve_dicke_ising_ngs(
                 m_g0, di.exact_dicke_ising_spin_solver(4, pbc=True), mode="ngs", tol=1e-12
             )
-            np.testing.assert_allclose(r_g0.energy_per_spin, e_exp, atol=1e-12)
-            np.testing.assert_allclose(r_g0.mz, mz_exp, atol=1e-12)
-            np.testing.assert_allclose(r_g0.ms2, ms2_exp, atol=1e-12)
+            np.testing.assert_allclose(r_g0.aux["energy_per_spin"], e_exp, atol=1e-12)
+            np.testing.assert_allclose(r_g0.aux["mz"], mz_exp, atol=1e-12)
+            np.testing.assert_allclose(r_g0.aux["ms2"], ms2_exp, atol=1e-12)
 
 
 def test_spin_solver_in_a_transverse_field_matches_free_fermions():
@@ -153,8 +153,8 @@ def test_dicke_ising_variational_bounds():
             r_gs = di.solve_dicke_ising_ngs(m, spin4, mode="gs", multi_start=True, tol=1e-11)
             r_ngs = di.solve_dicke_ising_ngs(m, spin4, mode="ngs", multi_start=True, tol=1e-11)
             assert ex.cutoff_tail < 1e-9
-            assert ex.energy <= r_ngs.energy + 1e-10
-            assert r_ngs.energy <= r_gs.energy + 1e-10
+            assert ex.energy <= r_ngs.objective + 1e-10
+            assert r_ngs.objective <= r_gs.objective + 1e-10
 
 
 def test_tn_dicke_ising_dmrg_matches_exact_fock_and_moments():
@@ -206,9 +206,9 @@ def test_tn_dicke_ising_dmrg_matches_exact_fock_and_moments():
             multi_start=True,
             tol=1e-11,
         )
-        np.testing.assert_allclose(r_tn_ngs.energy, r_ex_ngs.energy, atol=1e-9)
-        np.testing.assert_allclose(r_tn_ngs.n_photons, r_ex_ngs.n_photons, atol=1e-7)
-        np.testing.assert_allclose(r_tn_ngs.ms2, r_ex_ngs.ms2, atol=1e-7)
+        np.testing.assert_allclose(r_tn_ngs.objective, r_ex_ngs.objective, atol=1e-9)
+        np.testing.assert_allclose(r_tn_ngs.aux["n_photons"], r_ex_ngs.aux["n_photons"], atol=1e-7)
+        np.testing.assert_allclose(r_tn_ngs.aux["ms2"], r_ex_ngs.aux["ms2"], atol=1e-7)
 
         # 3. Reference spin-boson DMRG matches exact Fock ED on N=4 across FM and AFM
         for J, g in [(-0.8, 0.85), (0.4, 0.9)]:
@@ -243,6 +243,6 @@ def test_tn_dicke_ising_dmrg_reports_convergence():
         m6 = di.DickeIsingModel(n_sites=6, g=0.85, J=-0.8, omega=1.0, eps=1.0, pbc=True)
         solver = tn_di.make_dicke_ising_dmrg_spin_solver(6, max_bond=32, cutoff=1e-12, tol=1e-11, max_sweeps=30, min_sweeps=2)
         res = di.solve_dicke_ising_ngs(m6, solver, mode="ngs", tol=1e-10)
-        assert res.converged and res.spin_solves_converged is True and res.boson_solves_converged is True
+        assert res.converged and res.aux["spin_solves_converged"] is True and res.aux["boson_solves_converged"] is True
         res = di.solve_dicke_ising_ngs(m6, di.exact_dicke_ising_spin_solver(6, pbc=True), mode="ngs", tol=1e-10)
-        assert res.spin_solves_converged is None
+        assert res.aux["spin_solves_converged"] is None

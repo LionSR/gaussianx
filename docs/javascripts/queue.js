@@ -1,13 +1,11 @@
 /* Search the rendered records so the checklist also works offline and without JS. */
 (function () {
   const controls = document.querySelector(".queue-tools");
-  if (!controls) return;
   const search = controls.querySelector("input[type=search]");
   const options = controls.querySelectorAll("input[type=radio]");
   const status = controls.querySelector("output");
   const groups = document.querySelectorAll(".queue-group");
-  const normalize = (value) =>
-    value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const normalize = (value) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
   const tasks = [...document.querySelectorAll(".queue-task")].map((row) => ({
     row,
     text: normalize(
@@ -16,9 +14,7 @@
         ...[...row.children]
           .filter((child) => !child.classList.contains("queue-contribute"))
           .map((child) => child.textContent),
-        ...[...row.querySelectorAll('a[href^="https://arxiv.org/"]')].map(
-          (a) => a.href,
-        ),
+        ...[...row.querySelectorAll('a[href^="https://arxiv.org/"]')].map((a) => a.href),
       ].join(" "),
     ),
   }));
@@ -36,9 +32,7 @@
     for (const group of groups) {
       group.hidden = !group.querySelector(".queue-task:not([hidden])");
       const heading = group.querySelector("h2, h3");
-      for (const link of document.querySelectorAll(
-        '.md-nav a[href="#' + heading.id + '"]',
-      )) {
+      for (const link of document.querySelectorAll('starlight-toc a[href="#' + heading.id + '"]')) {
         link.closest("li").hidden = group.hidden;
       }
     }
@@ -111,9 +105,7 @@
       /[\p{Cc}]/u.test(field.value.replace(/[\n\t]/g, "")) ||
       /<\/?[a-zA-Z][\w-]*(?:\s+[^<>]*)?\/?>|\][[(]/u.test(field.value)
     )
-      field.setCustomValidity(
-        "Use plain text. Put links in the evidence field.",
-      );
+      field.setCustomValidity("Use plain text. Put links in the evidence field.");
   }
 
   // JSON-quoted strings are valid YAML scalars, including quotes and line breaks.
@@ -145,10 +137,7 @@
         .replace(/^https:\/\/orcid\.org\//i, "")
         .toUpperCase();
       const affiliation = fields.affiliation.value.trim();
-      if (!name)
-        fields.name.setCustomValidity(
-          "Add a display name or remove this credit.",
-        );
+      if (!name) fields.name.setCustomValidity("Add a display name or remove this credit.");
       else checkText(fields.name);
       checkText(fields.affiliation);
       if (
@@ -157,15 +146,9 @@
       )
         fields.github.setCustomValidity("Use a GitHub username.");
       if (fields.orcid.value.trim() && !validOrcid(orcid))
-        fields.orcid.setCustomValidity(
-          "Check the ORCID iD and its final check digit.",
-        );
+        fields.orcid.setCustomValidity("Check the ORCID iD and its final check digit.");
       const credit = { name, github, orcid, affiliation };
-      names.push(
-        [name, affiliation, github && "@" + github, orcid]
-          .filter(Boolean)
-          .join(" · "),
-      );
+      names.push([name, affiliation, github && "@" + github, orcid].filter(Boolean).join(" · "));
       const ids = [JSON.stringify(credit)];
       if (github) ids.push("github:" + github.toLowerCase());
       if (orcid) ids.push("orcid:" + orcid);
@@ -174,8 +157,7 @@
       for (const id of ids) seen.add(id);
       lines.push("  - name: " + JSON.stringify(name));
       for (const field of ["github", "orcid", "affiliation"]) {
-        if (credit[field])
-          lines.push("    " + field + ": " + JSON.stringify(credit[field]));
+        if (credit[field]) lines.push("    " + field + ": " + JSON.stringify(credit[field]));
       }
     }
     values.contributors = names.join("\n");
@@ -190,10 +172,7 @@
     const draft = form.elements.draft;
     const link = form.querySelector("[data-download]");
     const feedback = review.querySelector('[role="status"]');
-    const suffix = crypto
-      .getRandomValues(new Uint32Array(1))[0]
-      .toString(16)
-      .padStart(8, "0");
+    const suffix = crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8, "0");
     const filename = key + "-" + suffix + ".yml";
     const path = "benchmarks/contributions/" + filename;
     review.querySelector(".queue-filename").textContent = filename;
@@ -201,13 +180,11 @@
       form.dataset.newFile + "?filename=" + encodeURIComponent(path);
     link.download = filename;
     function invalidate() {
-      for (const field of form.querySelectorAll("input,textarea"))
-        field.setCustomValidity("");
+      for (const field of form.querySelectorAll("input,textarea")) field.setCustomValidity("");
       feedback.textContent = "";
       review.hidden = true;
       review.querySelector("details").open = false;
-      for (const field of review.querySelectorAll("[data-value]"))
-        field.textContent = "";
+      for (const field of review.querySelectorAll("[data-value]")) field.textContent = "";
       draft.value = "";
       link.removeAttribute("href");
     }
@@ -236,8 +213,7 @@
         field.previousElementSibling.hidden = field.hidden = !value;
       }
       draft.value = text;
-      link.href =
-        "data:application/yaml;charset=utf-8," + encodeURIComponent(text);
+      link.href = "data:application/yaml;charset=utf-8," + encodeURIComponent(text);
       review.hidden = false;
       review.focus();
     });
@@ -253,9 +229,7 @@
     const submit = box.querySelector("[data-submit]");
     const panel = document.getElementById(submit.getAttribute("aria-controls"));
     submit.hidden = copyPrompt.hidden = false;
-    copyPrompt.addEventListener("click", () =>
-      copy(prompt, feedback, "Prompt copied."),
-    );
+    copyPrompt.addEventListener("click", () => copy(prompt, feedback, "Prompt copied."));
     submit.addEventListener("click", () => {
       feedback.textContent = "";
       panel.hidden = !panel.hidden;

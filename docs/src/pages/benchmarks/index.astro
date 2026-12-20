@@ -1,0 +1,107 @@
+---
+import Page from "../../components/Page.astro";
+import Tags from "../../components/Tags.astro";
+import { overview, tags, views, visible } from "../../lib/catalog.ts";
+import { pages, index } from "../../lib/site.ts";
+import { markup, icon, slug, url } from "../../lib/markup.ts";
+const all = Object.values(pages);
+const papers = Object.values(index.papers);
+const scopes = views.papers.map((id) => ({
+  id,
+  label: tags[id].label,
+  count: papers.filter((p) => p.tags.includes(id)).length,
+}));
+const md = (s: string, inline = false) => markup(s, "docs/benchmarks/index.md", inline);
+const topics = Object.entries(overview.groups)
+  .map(([k, group]) => ({ ...group, items: all.filter((p) => p.slug.startsWith(k + "/")) }))
+  .filter((t) => t.items.length);
+const headings = ["Paper coverage", "Findings", "Running benchmarks locally"].map((text) => ({
+  text,
+  slug: slug(text),
+  depth: 2,
+}));
+---
+
+<Page title={overview.title} headings={headings}>
+  <Fragment set:html={md(overview.intro)} />
+  <details>
+    <summary>Browse all {all.length} systems by illustration</summary>
+    <div class="problem-grid not-content">
+      <ul>
+        {all.map((page) => (
+          <li>
+            <a href={url("benchmarks/" + page.slug + "/")}>
+              <Fragment set:html={icon(page.illustration)} />
+              <strong>{page.label}</strong>
+              {page.subtitle}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  </details>
+  {overview.coverage_aliases.map((id) => (
+    <span id={id}></span>
+  ))}
+  <h2 id="paper-coverage">Paper coverage</h2>
+  <details>
+    <summary>How to read the comparison labels</summary>
+    <Fragment set:html={md(overview.coverage)} />
+  </details>
+  <div class="paper-controls toolbar" hidden>
+    <label>
+      Show{" "}
+      <select aria-label="Filter papers by comparison status">
+        <option value="">All papers ({papers.length})</option>
+        {scopes.map(({ id, count, label }) => (
+          <option value={id}>
+            {label} ({count})
+          </option>
+        ))}
+      </select>
+    </label>
+    <button type="button">Expand all</button>
+  </div>
+  {topics.map((topic) => (
+    <details class="guide paper-topic">
+      <summary>
+        <h3 id={topic.id ?? slug(topic.title)}>{topic.title}</h3>
+      </summary>
+      {topic.intro && <Fragment set:html={md(topic.intro)} />}
+      <table>
+        <thead>
+          <tr>
+            <th>Paper</th>
+            <th>Scope</th>
+          </tr>
+        </thead>
+        <tbody>
+          {topic.items.flatMap((page) =>
+            page.papers.map((paper) => (
+              <tr>
+                <td>
+                  <a href={"https://arxiv.org/abs/" + paper.arxiv}>{paper.authors}</a>
+                  <br />
+                  <Tags codes={visible(paper.tags, "papers")} link={false} />{" "}
+                  <a
+                    href={url(
+                      "benchmarks/" + page.slug + "/" + (paper.anchor ? "#" + paper.anchor : ""),
+                    )}
+                  >
+                    {paper.comparison}
+                  </a>
+                </td>
+                <td set:html={md(page.expand(paper.coverage), true)} />
+              </tr>
+            )),
+          )}
+        </tbody>
+      </table>
+    </details>
+  ))}
+  <span id="reproduction-notes"></span>
+  <h2 id="findings">Findings</h2>
+  <Fragment set:html={md(overview.notes)} />
+  <h2 id="running-benchmarks-locally">Running benchmarks locally</h2>
+  <Fragment set:html={md(overview.running)} />
+</Page>

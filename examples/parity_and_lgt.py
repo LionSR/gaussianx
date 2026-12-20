@@ -19,10 +19,8 @@ def main():
         L=8, J_perp=1.2, J_par=1.2, sigma_x_imp=sigma_x
     )
 
-    # 2. L-BFGS in Cayley coordinates through GroundState
-    gs = ng.driver.GroundState(
-        H, seed, dt=0.25, solver="lbfgs"
-    ).solve(tol=1e-9, max_steps=400).checked()
+    # 2. L-BFGS in Cayley coordinates
+    gs = ng.minimizers.minimize(H, seed, tol=1e-9, max_steps=400).checked()
     E0 = float(gs.value.expect(H))
     chi = H.spin_correlations(gs.value)
     print(

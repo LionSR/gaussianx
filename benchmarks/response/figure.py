@@ -75,7 +75,7 @@ def plot():
         xticks=[0.50, 0.55, 0.60, 0.65, 0.70],
         ylim=(-6.7, 1.35),
     )
-    plotting.savepdf(fig, HERE / "charge.pdf")
+    plotting.savefig(fig, HERE / "charge.pdf")
 
 
 if __name__ == "__main__":

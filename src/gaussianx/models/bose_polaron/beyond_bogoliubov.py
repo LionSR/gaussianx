@@ -24,10 +24,12 @@ import numpy as np
 from jax import Array
 from jax.tree_util import Partial
 
-from ... import minimizers, solvers
+from ... import minimizers
+from ..._compat import replace
 from ...geometry.krylov import eigsh
 from ...geometry.tangent import symmetric_function, whitened_decompose
 from ...quadrature import QuadratureGrid, pchip_interpolate
+from ...results import SolveResult
 from ._numerov import gaussian_scattering_length
 from .landau import gaussian_repulsion_mU
 from .spherical import SphericalBosePolaron, SphericalMomentumGrid, _recoil_coeffs
@@ -42,11 +44,6 @@ from .spherical import SphericalBosePolaron, SphericalMomentumGrid, _recoil_coef
 _GAUSSIAN_ATTRACTION_CACHE: tuple[np.ndarray, np.ndarray] | None = None
 
 
-def _inv_a_over_Lg_numerov(mug_arr: np.ndarray, xmax: float = 7.0, nsteps: int = 500) -> np.ndarray:
-    r"""Solve $u''(x) = (\mu_r g) e^{-x^2} u(x)$ via 4th-order Numerov to extract $L_g / a_{IB}$."""
-    return gaussian_scattering_length(mug_arr, xmax=xmax, nsteps=nsteps, inverse=True)
-
-
 def gaussian_attraction_mug(inv_a_over_Lg: float | np.ndarray) -> float | np.ndarray:
     r"""Exact bare coupling $\mu_r g < 0$ reproducing $L_g / a_{IB}$ for $V_{IB}(r) = \frac{g}{2 L_g^2} e^{-r^2 / L_g^2}$."""
     global _GAUSSIAN_ATTRACTION_CACHE
@@ -54,7 +51,7 @@ def gaussian_attraction_mug(inv_a_over_Lg: float | np.ndarray) -> float | np.nda
         mug_grid = np.concatenate(
             [-np.linspace(13.8, 0.01, 2400), -np.geomspace(1e-2, 1e-7, 500)[1:]]
         )
-        inva_grid = _inv_a_over_Lg_numerov(mug_grid)
+        inva_grid = gaussian_scattering_length(mug_grid, xmax=7.0, nsteps=500, inverse=True)
         _GAUSSIAN_ATTRACTION_CACHE = (inva_grid[::-1], mug_grid[::-1])
     inva_asc, mug_asc = _GAUSSIAN_ATTRACTION_CACHE
     val = np.interp(inv_a_over_Lg, inva_asc, mug_asc)
@@ -256,8 +253,11 @@ def _gs_energy_and_fields_jit(
 @jax.jit
 def _solve_coherent_jit(
     phi0: Array, E0: Array, f_vec: Array, A0: Array, K0: Array, T_phi: Array, sn0: Array, U3: Array, U4: Array, tol: Array, max_iter: Array
-) -> dict[str, Array]:
-    """Compiled diagonally-preconditioned `minimizers.lbfgs` solver for coherent-state GPE."""
+) -> SolveResult:
+    """Compiled diagonally-preconditioned `minimizers.lbfgs` solver for coherent-state GPE.
+
+    The residual is the unpreconditioned gradient norm, and convergence compares it with `tol` relative to the energy.
+    """
     d = jnp.sqrt(jnp.maximum(jnp.diag(A0), 1e-4))
 
     def energy_phi(phi: Array) -> Array:
@@ -273,13 +273,7 @@ def _solve_coherent_jit(
     phi_opt = sol.value / d
     E_opt, grad_opt = jax.value_and_grad(energy_phi)(phi_opt)
     gnorm = jnp.linalg.norm(grad_opt)
-    return {
-        "phi": phi_opt,
-        "E": E_opt,
-        "gnorm": gnorm,
-        "iters": sol.steps,
-        "converged": gnorm < tol * jnp.maximum(1.0, jnp.abs(E_opt)),
-    }
+    return SolveResult(phi_opt, gnorm, sol.steps, gnorm < tol * jnp.maximum(1.0, jnp.abs(E_opt)), E_opt)
 
 
 def _eta_to_xiGF(eta: Array) -> tuple[Array, Array, Array]:
@@ -298,10 +292,12 @@ def _eta_to_xiGF(eta: Array) -> tuple[Array, Array, Array]:
 @partial(jax.jit, static_argnames="fix_phi_zero")
 def _solve_gaussian_jit(
     phi0: Array, xi0: Array, p: _BBParams, tol: Array, max_iter: Array, *, fix_phi_zero: bool = False
-) -> dict[str, Array]:
+) -> SolveResult:
     r"""Compiled diagonally-preconditioned `minimizers.lbfgs` solver on unconstrained $(\phi, \eta)$.
 
     `fix_phi_zero=True` masks the displacement out of the energy, which pins $\phi \equiv 0$.
+    The result holds $(\phi, \xi)$ in `value`, the largest component of the physical gradient
+    in `residual`, and $Z$, $G$, $F$ in `aux`.
     """
     free = 0.0 if fix_phi_zero else 1.0
     d_phi = jnp.sqrt(jnp.maximum(jnp.diag(p.h1[0]) + 2.0 * p.n0 * p.Vk2, 1e-2))
@@ -324,28 +320,25 @@ def _solve_gaussian_jit(
     E_cur, eta_fld, E_mat, D_mat = _gs_energy_and_fields_jit(phi, G, F, p)
     R = D_mat + jnp.matmul(E_mat, xi) + jnp.matmul(xi, E_mat) + jnp.matmul(jnp.matmul(xi, D_mat), xi)
     R = 0.5 * (R + jnp.swapaxes(R, -1, -2))
-    return {
-        "E": E_cur,
-        "Z": SphericalBosePolaron.residue_from_xi(phi, xi),
-        "phi": phi,
-        "xi": xi,
-        "G": G,
-        "F": F,
-        "gnorm": jnp.maximum(free * jnp.max(jnp.abs(eta_fld)), jnp.max(jnp.abs(R))),
-        "iters": sol.steps,
-        "converged": sol.converged,
-    }
+    return SolveResult(
+        (phi, xi),
+        jnp.maximum(free * jnp.max(jnp.abs(eta_fld)), jnp.max(jnp.abs(R))),
+        sol.steps,
+        sol.converged,
+        E_cur,
+        {"Z": SphericalBosePolaron.residue_from_xi(phi, xi), "G": G, "F": F},
+    )
 
 
-def _check_gradient(raw: dict[str, Array], rtol: float) -> None:
-    r"""Raise `RuntimeError` unless the solver met its tolerance or its gradient is below $\mathrm{rtol}\,\max(1, |E|)$.
+def _checked(res: SolveResult, rtol: float) -> SolveResult:
+    r"""Return `res` on the host, or raise `NotConverged` unless it met its tolerance or its residual is below $\mathrm{rtol}\,\max(1, |E|)$.
 
     Rounding of $E$ can end the line search before the tolerance. The energy error is quadratic in the
     gradient, but $Z$ and $\Delta N$ are linear in it along soft low-momentum modes, so a gradient of
     $10^{-5}$ can already shift them by a percent.
     """
-    rounded = raw["gnorm"] < rtol * jnp.maximum(1.0, jnp.abs(raw["E"]))
-    solvers.SolveResult(None, raw["gnorm"], raw["iters"], raw["converged"] | rounded, raw["E"]).checked()
+    rounded = res.residual < rtol * jnp.maximum(1.0, jnp.abs(res.objective))
+    return replace(res, converged=res.converged | rounded).to_host().checked()
 
 
 def _de_unpack(v: Array, p: _BBParams, pair_only: bool) -> tuple[Array, Array, Array]:
@@ -806,8 +799,8 @@ class BeyondBogoliubovBosePolaron:
             jnp.asarray(float(tol), dtype=jnp.float64),
             jnp.asarray(int(max_iter), dtype=jnp.int32),
         )
-        phi, E_cur, gnorm = np.asarray(raw["phi"], dtype=np.float64), float(raw["E"]), float(raw["gnorm"])
-        _check_gradient(raw, 1e-8)
+        res = _checked(raw, 1e-8)
+        phi, E_cur, gnorm = np.asarray(res.value, dtype=np.float64), res.objective, res.residual
         dens = self.radial_density_coherent(phi)
         N_ex = float(dens["N_ex"])
         return {
@@ -818,7 +811,7 @@ class BeyondBogoliubovBosePolaron:
             "phi": phi,
             "rho_r": dens["rho_r"],
             "dN_dR": dens["dN_dR"],
-            "iters": int(raw["iters"]),
+            "iters": res.steps,
             "gnorm": gnorm,
             "mode": mode,
         }
@@ -888,14 +881,14 @@ class BeyondBogoliubovBosePolaron:
             jnp.asarray(int(max_iter), dtype=jnp.int32),
             fix_phi_zero=fix_phi_zero,
         )
-        phi, xi = np.asarray(raw["phi"], dtype=np.float64), np.asarray(raw["xi"], dtype=np.float64)
-        G, F = np.asarray(raw["G"], dtype=np.float64), np.asarray(raw["F"], dtype=np.float64)
-        E_cur, gnorm = float(raw["E"]), float(raw["gnorm"])
-        _check_gradient(raw, 1e-7)
+        res = _checked(raw, 1e-7)
+        phi, xi = (np.asarray(v, dtype=np.float64) for v in res.value)
+        G, F = np.asarray(res.aux["G"], dtype=np.float64), np.asarray(res.aux["F"], dtype=np.float64)
+        E_cur, gnorm = res.objective, res.residual
         dens = self.radial_density_gaussian(phi, G)
         return {
             "E": E_cur,
-            "Z": float(raw["Z"]),
+            "Z": res.aux["Z"],
             "N_ex": float(dens["N_ex"]),
             "Delta_N": float(dens["Delta_N"]),
             "phi": phi,
@@ -905,7 +898,7 @@ class BeyondBogoliubovBosePolaron:
             "state": (phi, xi),
             "rho_r": dens["rho_r"],
             "dN_dR": dens["dN_dR"],
-            "iters": int(raw["iters"]),
+            "iters": res.steps,
             "gnorm": gnorm,
             "branch": branch,
             "gs_mode": gs_mode,

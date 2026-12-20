@@ -32,7 +32,7 @@ JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/foundations/reproduce_foundatio
 JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/foundations/reproduce_2409_figs.py
 ~~~
 
-Tested under scoped `with jax.enable_x64():` with JAX (CPU), NumPy, and Matplotlib using `gaussianx.plotting.style()` and `gaussianx.plotting.savepdf()`.
+Tested under scoped `with jax.enable_x64():` with JAX (CPU), NumPy, and Matplotlib using `gaussianx.plotting.style()` and `gaussianx.plotting.savefig()`.
 
 ## Outputs & Verified Quantitative Benchmarks
 

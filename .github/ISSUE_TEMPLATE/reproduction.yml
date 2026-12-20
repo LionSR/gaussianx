@@ -1,4 +1,3 @@
-# Generated from docs/benchmarks/protocol.yml by docs/scripts/benchmark_pages.py
 name: Reproduction report
 description: Check one published claim with a source, saved data or a calculation.
 body:

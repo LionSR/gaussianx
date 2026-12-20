@@ -282,10 +282,7 @@ def plot_wahl_2014(bench_dir: Path, assets_dir: Path) -> None:
         )
 
     def save(name, fig):
-        fig.savefig(
-            assets_dir / f"repro_1405_fig{name}.webp",
-            pil_kwargs={"lossless": True, "method": 5},
-        )
+        plotting.savefig(fig, webp=assets_dir / f"repro_1405_fig{name}.webp")
 
     assets_dir.mkdir(parents=True, exist_ok=True)
     fits = json.loads((bench_dir / "wahl_1405_fits.json").read_text(encoding="utf-8"))

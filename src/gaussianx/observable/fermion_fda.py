@@ -5,8 +5,10 @@ many-body dynamical overlaps of arbitrary quadratic fermionic Hamiltonians
 $\hat{H}_i = \sum_{ab} (h_i)_{ab} \hat{c}_a^\dagger \hat{c}_b$ and
 $\hat{H}_f = \sum_{ab} (h_f)_{ab} \hat{c}_a^\dagger \hat{c}_b$:
 
-$$\operatorname{Tr}\!\left[\hat{\rho}_i\, e^{\hat{Y}_1}\cdots e^{\hat{Y}_M}\right]
-  = \det\!\left[I - n_i + n_i\, e^{y_1}\cdots e^{y_M}\right],$$
+$$
+\mathrm{Tr}\!\left[\hat{\rho}_i\, e^{\hat{Y}_1}\cdots e^{\hat{Y}_M}\right]
+= \det\!\left[I - n_i + n_i\, e^{y_1}\cdots e^{y_M}\right],
+$$
 
 where $\hat{\rho}_i = e^{-\beta(\hat{H}_i - \mu \hat{N})} / Z_i$ and
 $n_i = (e^{\beta(h_i - \mu)} + I)^{-1}$ is the single-particle Fermi–Dirac
@@ -27,7 +29,9 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from .. import solvers
 from ..quadrature import QuadratureGrid
+from . import spectra
 
 
 def fermi_dirac(
@@ -44,6 +48,12 @@ def fermi_dirac(
     z = jnp.clip((e - mu_arr) / safe_t, -500.0, 500.0)
     finite_t = jax.nn.sigmoid(-z)
     return jnp.where(temp > 0.0, finite_t, zero_t)
+
+
+def _density_excess(mu, nodes, measure, target, temperature):
+    r"""Particle number at chemical potential `mu` minus its target, on the substituted grid $E = u^2$."""
+    z = jnp.clip((nodes**2 - mu) / temperature, -500.0, 500.0)
+    return jnp.sum(measure / (jnp.exp(z) + 1.0)) - target
 
 
 def chemical_potential_free_fermi(
@@ -66,22 +76,16 @@ def chemical_potential_free_fermi(
             return float(ef)
         return float(temperature * math.log(math.expm1(x)))
 
-    from scipy.optimize import brentq
-
     # Panels narrow around the Fermi edge; E = u^2 removes the 1/sqrt(E) singularity for d = 1.
     edges = ef + temperature * np.array([-40.0, -12.0, 0.0, 12.0, 45.0])
     grid = QuadratureGrid.composite_gauss_legendre(np.sqrt(np.unique([0.0, *edges.clip(0.0)])), 64)
-    measure = 2.0 * grid.nodes ** (dim - 1) * grid.weights
-    target = (2.0 / dim) * ef ** (0.5 * dim)
+    args = (grid.nodes, 2.0 * grid.nodes ** (dim - 1) * grid.weights, (2.0 / dim) * ef ** (0.5 * dim), temperature)
 
-    def excess(mu: float) -> float:
-        z = np.clip((grid.nodes**2 - mu) / temperature, -500.0, 500.0)
-        return float(np.sum(measure / (np.exp(z) + 1.0))) - target
-
-    lo = ef - 25.0 * temperature
-    while excess(lo) > 0.0:
-        lo -= 25.0 * temperature
-    return float(brentq(excess, lo, ef + 2.0 * temperature, xtol=1e-15))
+    with jax.enable_x64():
+        lo = ef - 25.0 * temperature
+        while _density_excess(lo, *args) > 0.0:
+            lo -= 25.0 * temperature
+        return float(solvers.zero(_density_excess, lo, ef + 2.0 * temperature, *args, xtol=1e-15)[0])
 
 
 @partial(jax.jit, static_argnames=("kernel", "batch_size"))
@@ -179,11 +183,9 @@ def fda_rf_spectrum(
     matching Eqs. (8), (9), and (32) of Schmidt et al. (arXiv:1702.08587).
     """
     t = jnp.asarray(times, dtype=jnp.float64)
+    window = jnp.exp(-0.5 * (gaussian_sigma * t) ** 2)
     s = jnp.asarray(overlap, dtype=jnp.complex128)
-    w = jnp.asarray(omega, dtype=jnp.float64)
-    damp = jnp.exp(-eta * t - 0.5 * (gaussian_sigma * t) ** 2)
-    trapezoid = 0.5 * (jnp.diff(t, prepend=t[:1]) + jnp.diff(t, append=t[-1:]))
-    return 2.0 * jnp.real(jnp.exp(1j * w[:, None] * t) @ (trapezoid * damp * s))
+    return 2.0 * jnp.real(spectra.transform(s, t, jnp.asarray(omega, dtype=jnp.float64), eta=eta, window=window))
 
 
 __all__ = [

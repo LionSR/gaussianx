@@ -107,9 +107,9 @@ with jax.enable_x64():
     H = hopping + ng.operator.fermion_density_density_word(V)
 
     init = ng.vqs.FermionGaussian.fermi_sea(t_mat, n_occ=4)
-    gs = ng.driver.GroundState(
-        H, init, dt=0.25, solver="lbfgs", normal_only=True
-    ).solve(tol=1e-10, max_steps=400).checked()
+    gs = ng.minimizers.minimize(
+        H, init, normal_only=True, tol=1e-10, max_steps=400
+    ).checked()
     modes = ng.observable.tangent.linearize(H, gs.value).modes()
     print(f"Ground-state energy {gs.value.expect(H):.8f}")
     print("Lowest excitation frequencies:", modes.frequencies[:4])
@@ -135,7 +135,7 @@ with jax.enable_x64():
 <details>
 <summary>Thermal equilibrium with phonons</summary>
 
-At finite temperature, entropy can outweigh an energy cost. On two sites, `FreeEnergy` minimizes `E − TS` while a Lang–Firsov transformation lets each electron displace the lattice.
+At finite temperature, entropy can outweigh an energy cost. On two sites, `minimizers.minimize` with `T` minimizes `E − TS` while a Lang–Firsov transformation lets each electron displace the lattice.
 
 ```python
 import jax
@@ -160,8 +160,8 @@ with jax.enable_x64():
         reference, ng.transformations.LangFirsov(0.2 * I)
     )
     T = 0.5
-    thermal = ng.driver.FreeEnergy(H, state, dt=0.02, T=T).solve(
-        tol=1e-8, max_steps=5000
+    thermal = ng.minimizers.minimize(
+        H, state, "flow", T=T, dt=0.02, tol=1e-8, max_steps=5000
     ).checked()
     for label, trial in [("Initial", state), ("Final", thermal.value)]:
         F = trial.expect(H) - T * trial.entropy()
@@ -192,13 +192,13 @@ For the tensor-network notebook, run `uv pip install -e '.[tn]'`.
 | ----------------------- | ----------------------------------------------- |
 | `solvers`               | Adaptive integration with Diffrax               |
 | `tn`                    | Matrix product states with quimb                |
-| `ed` or `quspin`        | Exact diagonalization with NetKet or QuSpin     |
+| `quspin`                | Exact diagonalization with QuSpin               |
 | `vmc`                   | Variational Monte Carlo updates with lrux       |
 | `reference`             | Independent checks with QuTiP and PFAPACK       |
 | `figures` or `digitize` | Plotting or extracting data from figures        |
 | `benchmarks`            | [Compare with the papers](benchmarks/README.md) |
 
-Run tests with `uv pip install -e '.[test]'` and `python -m pytest -q`. To [preview the docs](docs/README.md#building-the-documentation-locally), run `uv pip install -e '.[docs]'` and `mkdocs serve --watch src`. See the [contributor guide](AGENTS.md) for the full checks.
+Run tests with `uv pip install -e '.[test]'` and `python -m pytest -q`. To [preview the docs](docs/README.md#building-the-documentation-locally), run `npm ci --prefix docs` and `npm --prefix docs run dev` with Node.js 26 LTS and uv installed. See the [contributor guide](AGENTS.md) for the full checks.
 
 </details>
 
@@ -220,6 +220,7 @@ Run tests with `uv pip install -e '.[test]'` and `python -m pytest -q`. To [prev
 - R. Rodríguez-Guzmán, C. A. Jiménez-Hoyos, and G. E. Scuseria, *Variational description of the ground state of the repulsive two-dimensional Hubbard model in terms of nonorthogonal symmetry-projected Slater determinants*, Phys. Rev. B **90**, 195110 (2014), [arXiv:1408.2567](https://arxiv.org/abs/1408.2567).
 - Y.-R. Shi, Y.-Y. He, R. Liu, and W. Zhang, *Gaussian variational method to Fermi–Hubbard model in one and two dimensions*, New J. Phys. **25**, 093049 (2023), [arXiv:2308.06700](https://arxiv.org/abs/2308.06700).
 - J. Tosca, F. Carnazza, L. Giacomelli, and C. Ciuti, *Variational multi-Gaussian phase-space bosonic dynamics via automatic differentiation*, [arXiv:2507.14076](https://arxiv.org/abs/2507.14076).
+- Z. Li and J. Tosca, *Variational Multi-Gaussian Quantum Trajectories*, [arXiv:2609.30225](https://arxiv.org/abs/2609.30225).
 - E. Cruz, J. I. Cirac, and D. S. Wild, *Probing equilibrium properties with Gaussian states beyond mean-field*, [arXiv:2611.19313](https://arxiv.org/abs/2611.19313).
 
 </details>

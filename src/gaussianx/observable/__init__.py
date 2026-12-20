@@ -64,7 +64,6 @@ from .pairing import (
 )
 from .purification import (
     OrthogonalGroupManifold,
-    PurificationResult,
     SymplecticGroupManifold,
     boson_canonical_purification,
     boson_gaussian_complexity,
@@ -73,7 +72,6 @@ from .purification import (
     eop_analytical_bounds_fermion,
     fermion_canonical_purification,
     fermion_gaussian_complexity,
-    fermion_gaussian_entropy,
     gaussian_cop_boson,
     gaussian_cop_fermion,
     gaussian_eop_boson,
@@ -104,7 +102,6 @@ __all__ = [
     "NodeQualificationReport",
     "OrthogonalGroupManifold",
     "PairingWitnessResult",
-    "PurificationResult",
     "SubsystemLyapunovRate",
     "SymplecticGroupManifold",
     "SymplecticLyapunovSpectrum",
@@ -124,7 +121,6 @@ __all__ = [
     "eop_analytical_bounds_fermion",
     "fermion_canonical_purification",
     "fermion_gaussian_complexity",
-    "fermion_gaussian_entropy",
     "fermion_fda",
     "fermion_rpa",
     "flow_susceptibility",

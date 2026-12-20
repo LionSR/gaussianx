@@ -22,10 +22,8 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
-import platform
-import resource
 import time
+from pathlib import Path
 
 import jax
 import jax.numpy as jnp
@@ -36,7 +34,18 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 from gaussianx import fock, minimizers, plotting, vqs
-from gaussianx.experiment import Config, Resources, Run, cache_or_run, read_arrays, read_rows, run_cli, write_arrays, write_rows
+from gaussianx.experiment import (
+    Config,
+    Resources,
+    Run,
+    cache_or_run,
+    peak_rss_bytes,
+    read_arrays,
+    read_rows,
+    run_cli,
+    write_arrays,
+    write_rows,
+)
 from gaussianx.models import impurity_rank as ir
 from gaussianx.observable import non_gaussianity as ng_obs
 
@@ -334,8 +343,8 @@ def compute_fig3_bath_and_rank(cfg: BravyiGossetSuiteConfig) -> tuple[dict[str, 
             seed=70 + 13 * idx_u,
             compute_exact_fock=True,
         )
-        assert bench.exact_energy is not None
-        siam_rank_errs[idx_u] = np.maximum(np.asarray(bench.variational_energies) - bench.exact_energy, 1.0e-16)
+        assert bench.aux["exact_energy"] is not None
+        siam_rank_errs[idx_u] = np.maximum(np.asarray(bench.aux["rank_energies"]) - bench.aux["exact_energy"], 1.0e-16)
         print(f"  [SIAM L=6 U={U_val:.0f}] rank errs: {[f'{e:.2e}' for e in siam_rank_errs[idx_u]]}")
 
     maj_ranks = np.array([1, 2, 4, 8], dtype=np.int32)
@@ -352,8 +361,8 @@ def compute_fig3_bath_and_rank(cfg: BravyiGossetSuiteConfig) -> tuple[dict[str, 
             seed=90 + 13 * idx_u,
             compute_exact_fock=True,
         )
-        assert bench_m.exact_energy is not None
-        maj_rank_errs[idx_u] = np.maximum(np.asarray(bench_m.variational_energies) - bench_m.exact_energy, 1.0e-16)
+        assert bench_m.aux["exact_energy"] is not None
+        maj_rank_errs[idx_u] = np.maximum(np.asarray(bench_m.aux["rank_energies"]) - bench_m.aux["exact_energy"], 1.0e-16)
         print(f"  [Majorana n=8 U={U_val:.0f}] rank errs: {[f'{e:.2e}' for e in maj_rank_errs[idx_u]]}")
 
     # 4. Non-Gaussianity diagnostics S(rho || rho_G) & normalized 4-pt cumulant vs U on n=6 Majorana & L=4 SIAM
@@ -634,12 +643,6 @@ def _export_csvs(d1: dict, d2: dict, d3: dict) -> None:
     write_rows(HERE / "bath_compression_siam.csv", rows, ["U", "k_active", "energy_error", "corollary1_bound"])
 
 
-def _peak_rss_mb() -> float:
-    """Peak resident memory. `ru_maxrss` is in bytes on macOS and in kB on Linux."""
-    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return rss / (1024.0 * 1024.0) if platform.system() == "Darwin" else rss / 1024.0
-
-
 def _run_suite(cfg: BravyiGossetSuiteConfig, run: Run) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     files = {"fig1": "fig1_zolotarev", "fig2": "fig2_variational", "fig3": "fig3_bath_and_rank"}
@@ -674,7 +677,7 @@ def _run_suite(cfg: BravyiGossetSuiteConfig, run: Run) -> None:
             metrics |= {"backend": jax.default_backend(), "precision": "float64"}
             if stage != "fig2":  # its points may come from other processes; fig2_wall_s sums their wall times
                 metrics |= {
-                    f"{stage}_peak_rss_mb": _peak_rss_mb(),
+                    f"{stage}_peak_rss_mb": peak_rss_bytes() / 2**20,
                     f"{stage}_cpu_count": len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1,
                 }
             metrics_path.write_text(json.dumps(metrics, indent=2, sort_keys=True) + "\n", encoding="utf-8")
