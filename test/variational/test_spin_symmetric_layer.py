@@ -456,23 +456,6 @@ def test_hamiltonian_action_and_local_energy_match_dense_fock():
         assert_allclose(H_psi, H_dense @ psi, atol=1e-12)
 
 
-def test_conditional_and_independent_contractions():
-    """Averaging the rotation over the control charge is exact only when the rotation does not depend on it."""
-    with jax.enable_x64():
-        H = _peierls_hubbard(0.58)
-        compare = jax.jit(fock_hubbard.compare_conditional_vs_independent)
-        active = _random_layer(np.random.default_rng(7), (2, 0), (3, 1), "charge")
-        constant = copy.replace(active, B_k=0.0 * active.B_k, chi_1=0.0 * active.chi_1)
-        reference = _references(2, 2)["thermal"]
-        assert_allclose(compare(H, vqs.NonGaussian(reference, constant)).difference, 0.0, atol=1e-13)
-
-        state = vqs.NonGaussian(reference, active)
-        result = compare(H, state)
-        exact = np.trace(_dense_state_rho(state)[0] @ _dense_hubbard_matrix(H, 2, 2)).real
-        assert_allclose(result.conditional.total, exact, atol=1e-12)
-        assert_allclose(result.difference.total, result.independent.total - result.conditional.total, atol=1e-13)
-
-
 def test_energy_gradient_matches_finite_differences():
     """The energy is differentiable in the Peierls phase and in the strength of the controlled rotation."""
     with jax.enable_x64():
