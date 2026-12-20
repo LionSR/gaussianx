@@ -20,7 +20,7 @@ Outputs:
 from __future__ import annotations
 
 import argparse
-from dataclasses import replace
+import copy
 import math
 from pathlib import Path
 import time
@@ -212,7 +212,7 @@ def run_calculations(
             res = kp.solve_parity_ground(H, sd, dt=0.04, tol=1e-8, max_steps=4000).checked()
             # Rank by H.energy as before: the two singlet seeds reach the same energy up to roundoff,
             # so ranking by the minimizer's own objective could swap the winner.
-            found[jtag] = replace(res, objective=float(H.energy(res.value)))
+            found[jtag] = copy.replace(res, objective=float(H.energy(res.value)))
         best_res = solvers.lowest(found.values())
         best_tag = next(jtag for jtag, res in found.items() if res is best_res)
         energies_junc = {jtag: res.objective for jtag, res in found.items()}

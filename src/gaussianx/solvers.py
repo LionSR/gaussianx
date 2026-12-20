@@ -577,7 +577,10 @@ def alternate(step, x0, state0=None, *, tol: float, x_tol: float, max_steps: int
 
 
 def lowest(results) -> SolveResult:
-    """Return the result of lowest objective; one that is not a number never wins over a number."""
+    """Return the result of lowest objective; one that is not a number never wins over a number.
+
+    Ties keep the first result. Any result with a scalar `objective` works, not only `SolveResult`.
+    """
     return min(results, key=lambda r: math.inf if math.isnan(r.objective) else r.objective)
 
 

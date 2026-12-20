@@ -32,7 +32,7 @@ from PIL import Image
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-from gaussianx import fock, plotting
+from gaussianx import fock, plotting, solvers
 from gaussianx.models import kraus_hubbard as kh
 from gaussianx.observable import pairing_witness
 from gaussianx.solvers import SolveResult
@@ -128,7 +128,7 @@ def _lowest_ghft(H, U: float, seed: FermionGaussian, *, normal_only: bool, n_dis
         kh.solve_ghft_ground_state(H, SHAPE, u=U, init=s, normal_only=normal_only, tol=1e-10, max_steps=600)
         for s in seeds
     ]
-    return min(sols, key=lambda sol: float(sol.objective))
+    return solvers.lowest(sols)
 
 
 class Table1Point(Config):
@@ -169,7 +169,7 @@ def table1_point(cfg: Table1Point, run) -> tuple[dict, dict]:
         bog_scale=0.35, key=jax.random.PRNGKey(100 + cfg.index),
     )
     sol_q_bog = kh.optimize_quartet_hubbard(H, q_bog, tol=1e-7, max_steps=cfg.max_steps)
-    best_sol = min((sol_q_fixed, sol_q_bog), key=lambda sol: float(sol.objective))
+    best_sol = solvers.lowest((sol_q_fixed, sol_q_bog))
     q_doped: QuartetGaussian = sol_q_fixed.value
     C_y, A_y, S_k = q_doped.spin_correlations_from_origin(SHAPE, origin=0)
 
