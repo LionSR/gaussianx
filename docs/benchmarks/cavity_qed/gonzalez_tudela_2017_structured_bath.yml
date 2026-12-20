@@ -60,28 +60,10 @@ papers:
       pra-fig13: page=16
       pra-fig14: page=17
       pra-fig15: page=18
-method_label: González-Tudela & Cirac (2017) · Method and code
 
 citation: |-
   A. González-Tudela and J. I. Cirac, *Quantum Emitters in Two-Dimensional Structured Reservoirs in the Nonperturbative Regime*, Phys. Rev. Lett. **119**, 143602 (2017), [arXiv:1705.06673](https://arxiv.org/abs/1705.06673); A. González-Tudela and J. I. Cirac, *Markovian and non-Markovian dynamics of quantum emitters coupled to two-dimensional structured reservoirs*, Phys. Rev. A **96**, 043811 (2017), [arXiv:1705.06677](https://arxiv.org/abs/1705.06677).
 
-method: |-
-  Two-level emitters with detuning $\Delta$ couple with strength $g$ to single sites of a square lattice of bosonic modes with $\omega(\mathbf{k}) = -2J(\cos k_x + \cos k_y)$. With one excitation the state is a vector of emitter and bath amplitudes, so no variational family is involved. The emitter amplitude follows from the resolvent $G_e(z) = 1/(z - \Delta - \Sigma_e(z))$ with the self-energy of [Eq. (32)][pra-eq32],
-
-  $$
-  \Sigma_e(z) = \frac{2g^2}{\pi z}\,K\!\left(\frac{16J^2}{z^2}\right).
-  $$
-
-  Two calculations are compared throughout.
-
-  - **Contour.** Closing the Bromwich contour in the lower half plane separates bound states, unstable poles on the second and third sheets ([Eq. (34)][pra-eq34]) and integrals along the cuts at $\pm 4J$ and $0$. `decompose_resolvent_1d` and `decompose_resolvent_2d` return each part. The quadrature is refined around poles that approach a cut, and the parts sum to one at $t = 0$.
-  - **Lattice.** `evolve_emitters_2d_lattice` applies the split-step rule of [Eq. (4)][pra-eq4] on a periodic lattice with fast Fourier transforms. The step error is second order. `evolve_emitter_batch_2d` runs many emitter configurations on one lattice together.
-
-  For several emitters the coupling $\Sigma_{12}$ along the diagonal follows the recursion of [Eq. (46)][pra-eq46], and the four-emitter state uses $\Sigma_4$ of [Eq. (58)][pra-eq58].
-
-modules: |-
-  `gaussianx.models.structured_bath`, `gaussianx.quadrature` (`filon_cosine`) · **Benchmark script:** [reproduce_1705_06673.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/structured_bath/reproduce_1705_06673.py) · [notes](https://github.com/LionSR/gaussianx/blob/main/benchmarks/structured_bath/README.md)
-compute: Stages 3 and 5 on one V100 (`78.7 s`, `74.6 s`), stage 4 on 2 CPU cores (`84.9 s`), stages 1 and 2 on CPU (`2.7 s`, `9.2 s`). Peak memory `1.1 GB` on CPU. Plotting takes `16 s`.
 comparison:
   order: 215
   heading: Emitters in a square photonic lattice
@@ -184,7 +166,25 @@ notes:
       - **Single-emitter rate.** The exact pole gives $\bar\Gamma_e = 2.2840\times10^{-2}J$ at $g = 0.1J$. [Eq. (39)][pra-eq39] gives $2.303\times10^{-2}J$.
       - **Tests.** `test/variational/test_structured_bath.py` checks the self-energies against Brillouin-zone sums, the sum rule at detunings where a pole lies within $0.03J$ of a cut, an exact Fock calculation on small lattices, and the decay rate $\kappa(1 - R_4)$ of the lossy four-emitter state.
 
-content:
+methods:
+  - name: González-Tudela & Cirac (2017) · Method and code
+    settings: |-
+      Two-level emitters with detuning $\Delta$ couple with strength $g$ to single sites of a square lattice of bosonic modes with $\omega(\mathbf{k}) = -2J(\cos k_x + \cos k_y)$. With one excitation the state is a vector of emitter and bath amplitudes, so no variational family is involved. The emitter amplitude follows from the resolvent $G_e(z) = 1/(z - \Delta - \Sigma_e(z))$ with the self-energy of [Eq. (32)][pra-eq32],
+
+      $$
+      \Sigma_e(z) = \frac{2g^2}{\pi z}\,K\!\left(\frac{16J^2}{z^2}\right).
+      $$
+
+      Two calculations are compared throughout.
+
+      - **Contour.** Closing the Bromwich contour in the lower half plane separates bound states, unstable poles on the second and third sheets ([Eq. (34)][pra-eq34]) and integrals along the cuts at $\pm 4J$ and $0$. `decompose_resolvent_1d` and `decompose_resolvent_2d` return each part. The quadrature is refined around poles that approach a cut, and the parts sum to one at $t = 0$.
+      - **Lattice.** `evolve_emitters_2d_lattice` applies the split-step rule of [Eq. (4)][pra-eq4] on a periodic lattice with fast Fourier transforms. The step error is second order. `evolve_emitter_batch_2d` runs many emitter configurations on one lattice together.
+
+      For several emitters the coupling $\Sigma_{12}$ along the diagonal follows the recursion of [Eq. (46)][pra-eq46], and the four-emitter state uses $\Sigma_4$ of [Eq. (58)][pra-eq58].
+    modules: |-
+      `gaussianx.models.structured_bath`, `gaussianx.quadrature` (`filon_cosine`) · **Benchmark script:** [reproduce_1705_06673.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/structured_bath/reproduce_1705_06673.py) · [notes](https://github.com/LionSR/gaussianx/blob/main/benchmarks/structured_bath/README.md)
+    compute: Stages 3 and 5 on one V100 (`78.7 s`, `74.6 s`), stage 4 on 2 CPU cores (`84.9 s`), stages 1 and 2 on CPU (`2.7 s`, `9.2 s`). Peak memory `1.1 GB` on CPU. Plotting takes `16 s`.
+
   - ledger:
       rows:
         - item: Letter Fig. 1
@@ -255,6 +255,7 @@ content:
           tags: [compared]
           detail: Schematic in (a) redrawn
 
+results:
   - divider: true
 
   - section: Letter · Emission in the non-perturbative regime

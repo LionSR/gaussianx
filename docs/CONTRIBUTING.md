@@ -26,10 +26,10 @@ The [subject schema](src/lib/schema.ts) describes a record. Astro loads the YAML
 
 1. Add `docs/benchmarks/<topic>/<name>.yml` beside a similar record. The path determines its URL. Use a unique `illustration` key with a matching [SVG](src/icons/). Navigation, the overview and search pick up the record automatically.
 2. Identify each paper by its versioned arXiv ID. Map `references` to the paper’s HTML anchors or PDF pages. Use those keys in `refs` on figures, comparison rows and findings.
-3. Put sections, figures, tables and the comparison ledger in `content`. Keep paper values independent of the run. Give the units, normalization and limitations for each comparison. See the [reproduction protocol](https://sirui-lu.com/gaussianx/benchmarks/protocol/).
+3. List figures, numerical tables and their interpretation in `results`. Put named setups and the comparison ledger in `methods`. Both lists render in the order you write them. A setup has a `name` and can include `settings`, `modules` and `compute`. Keep paper values independent of the run and state the units, normalization and limitations of each comparison. See the [reproduction protocol](https://sirui-lu.com/gaussianx/benchmarks/protocol/).
 4. Store a repeated quantity in `measurements`. A `local` value can select a saved `file` relative to `benchmarks/` and a `field`. For a CSV, use `where` to select one row. Reuse it as `{measurement:key.local}` in prose or list the key in `limits`.
 
-**Results** shows the figures and their interpretation. **Methods** collects the settings, measurements and checks. For an experiment, define each method once in `theories` and list only the methods used for a given figure in its `task.theories`. Each figure keeps its own selection. Different settings for the same method stay attached to their respective figures. See [Guo et al.](benchmarks/experiments/guo_2026_dicke.yml) for measured points and [Mei et al.](benchmarks/experiments/mei_2022_rabi_hubbard.yml) for `evidence: visual`.
+For an experiment, keep the full paper citation in `citation`. Define each method once in `theories` and list the methods and settings used for each figure in its `task.theories`. Each figure keeps its own selection and links to the corresponding setup in **Methods**. Figures with measured points, as in [Guo et al.](benchmarks/experiments/guo_2026_dicke.yml), also show **Compare predictions with measurements**. Use `evidence: visual` for visual comparisons such as [Mei et al.](benchmarks/experiments/mei_2022_rabi_hubbard.yml).
 
 ### Attach an observation
 

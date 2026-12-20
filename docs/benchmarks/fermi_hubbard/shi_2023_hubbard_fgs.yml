@@ -25,19 +25,9 @@ papers:
       fig5: S4.F5
       fig6: S4.F6
       seciv: S4
-method_label: Shi, He, Liu & Zhang (2023) · Method and code
 
 citation: |-
   Y.-R. Shi, Y.-Y. He, R. Liu, and W. Zhang, *Gaussian variational method to Fermi–Hubbard model in one and two dimensions*, New J. Phys. **25**, 093049 (2023), [arXiv:2308.06700](https://arxiv.org/abs/2308.06700) (DOI `10.1088/1367-2630/acfbf2`).
-
-method: |-
-  The six figures of Shi, He, Liu and Zhang (`arXiv:2308.06700`) test pure fermionic Gaussian states (FGS) for the attractive spin-$1/2$ Fermi–Hubbard model on periodic chains ($L = 20, 40, 60$) and square lattices ($L = 4, 6, 8, 10$). A partial particle–hole transformation maps the spin-imbalanced attractive model ($\rho_\downarrow = 1 - \rho_\uparrow$) onto the spin-balanced repulsive model.
-
-modules: |-
-  `gaussianx.models.hubbard_fgs`, `gaussianx.vqs.FermionGaussian`, `gaussianx.vqs.SpinSlater`, `gaussianx.operator.Hubbard`, `gaussianx.minimizers.minimize`, `gaussianx.solvers.bracketed`, and optional `gaussianx.tn.QuimbMPSBackend` (benchmark verification only) · **Benchmark script:** [reproduce_2308_06700.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/reproduce_2308_06700.py)
-
-compute: |-
-  Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`), float64 · `20.3 s` Stage 1 two-body + Riemannian check, `187.7 s` Stage 2 1D including `186.4 s` for five folded-ring `quimb` DMRG2 checkpoints on $L = 20$, `9.4 s` Stage 3 2D, `112.3 s` Stage 4 spin-imbalanced 1D/2D FFLO and collinear sweeps · full published lattice sizes throughout ($L = 20, 40, 60$ in 1D; $L = 4, 6, 8, 10$ in 2D) · cached arrays re-render in `~6.9 s` (`--plot-only`).
 
 notes:
   - id: note-compare-the-1d-curves-with-bethe-ansatz-and-identify-the-2d-reference-data
@@ -65,7 +55,15 @@ notes:
     body: |-
       Every figure runs at its full published lattice size: $L = 20, 40, 60$ in 1D and $L = 4, 6, 8, 10$ in 2D. All arrays and CSV tables are cached in `benchmarks/hubbard_fgs/data_2308/`, so `--plot-only` re-renders all six figures in ~7 seconds.
 
-content:
+methods:
+  - name: Shi, He, Liu & Zhang (2023) · Method and code
+    settings: |-
+      The six figures of Shi, He, Liu and Zhang (`arXiv:2308.06700`) test pure fermionic Gaussian states (FGS) for the attractive spin-$1/2$ Fermi–Hubbard model on periodic chains ($L = 20, 40, 60$) and square lattices ($L = 4, 6, 8, 10$). A partial particle–hole transformation maps the spin-imbalanced attractive model ($\rho_\downarrow = 1 - \rho_\uparrow$) onto the spin-balanced repulsive model.
+    modules: |-
+      `gaussianx.models.hubbard_fgs`, `gaussianx.vqs.FermionGaussian`, `gaussianx.vqs.SpinSlater`, `gaussianx.operator.Hubbard`, `gaussianx.minimizers.minimize`, `gaussianx.solvers.bracketed`, and optional `gaussianx.tn.QuimbMPSBackend` (benchmark verification only) · **Benchmark script:** [reproduce_2308_06700.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/reproduce_2308_06700.py)
+    compute: |-
+      Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`), float64 · `20.3 s` Stage 1 two-body + Riemannian check, `187.7 s` Stage 2 1D including `186.4 s` for five folded-ring `quimb` DMRG2 checkpoints on $L = 20$, `9.4 s` Stage 3 2D, `112.3 s` Stage 4 spin-imbalanced 1D/2D FFLO and collinear sweeps · full published lattice sizes throughout ($L = 20, 40, 60$ in 1D; $L = 4, 6, 8, 10$ in 2D) · cached arrays re-render in `~6.9 s` (`--plot-only`).
+
   - ledger:
       rows:
         - refs: [fig1]
@@ -92,6 +90,7 @@ content:
           tags: [compared, method]
           detail: The 1D FFLO calculation improves (a–b). The 2D energies in (c) are compared by eye.
 
+results:
   - divider: true
 
   - section: Fig. 1 — Two-Body Binding Energy in 1D and 2D

@@ -40,16 +40,9 @@ papers:
       2209-fig5: S4.F5
       2209-fig6: S4.F6
       2209-fig7: A1.F7
-method_label: Dolgirev et al. (2021) and Qu et al. (2022) · Methods and code
 
 citation: |-
   P. E. Dolgirev, Y.-F. Qu, M. B. Zvonarev, T. Shi & E. Demler, *Emergence of a sharp quantum collective mode in a one-dimensional Fermi polaron*, Phys. Rev. X **11**, 041015 (2021), [arXiv:2008.02416](https://arxiv.org/abs/2008.02416); Y.-F. Qu, P. E. Dolgirev, E. Demler & T. Shi, *Efficient variational approach to the Fermi polaron problem in two dimensions, both in and out of equilibrium*, [arXiv:2209.10998](https://arxiv.org/abs/2209.10998).
-
-modules: |-
-  `gaussianx.models.fermi_polaron` (`FermiPolaron1D`, `FermiPolaron2DRadial`, `FermiPolaron2DCartesian`), `gaussianx.gaussian.fermions`, `gaussianx.observable.spectra` · **Benchmark scripts:** [benchmarks/fermi_polaron](https://github.com/LionSR/gaussianx/tree/main/benchmarks/fermi_polaron)
-
-compute: |-
-  Single CPU workstation (float64) & 1× NVIDIA V100 GPU (float64) · 1D benchmarks (`2008.02416`, $N \le 201$): 218.9 s (104.8 s + 114.1 s) on CPU · Fig. 3 Ramsey points (`ramsey_1d.py`, $N = 151$–$251$): 0.4–3.5 h each on one cluster CPU core · 2D benchmarks (`2209.10998`): 175.4 s on CPU ($\delta_p = k_F/20$) and 7 m 52 s on 1× V100 GPU at full resolution (radial $\delta_p = k_F/40$, Cartesian $k_\Lambda = 8 k_F, \delta_p = k_F/10$).
 
 notes:
   - id: note-check-the-collective-frequency-and-finite-size-momentum-shift-in-1d
@@ -95,7 +88,13 @@ notes:
     body: |-
       In the radial $N_f + 1$ molecular sector ([Fig. 2a][2209-fig2]), we subtract the discrete added Fermi-surface bin energy $\varepsilon_{N_F} = p_{N_F}^2 / (2 m_b)$ rather than continuum $E_F$. This reference is our choice. It gives $x_c = 2.232$ on the Fig. 2(a) grid ($\delta_p = k_F/40$) and $2.162$ at $\delta_p = k_F/20$, so it depends on the grid. Subtracting the continuum $E_F$ gives $x_c = 2.307$ on the $\delta_p = k_F/40$ grid (column `y3` of `fig3_2d_polaron_molecule.csv`). The published crossing is $\approx 2.2$; the discrete reference is the one closer to it. In [Fig. 1][2209-fig1], gaussianx uses a circular momentum disk $|\mathbf{k}| \le 5 k_F$ (`5013` modes, `N_F = 197`). This reproduces the heavy-impurity transition $x_c = 1.375$ (paper: $1.37$) and $(E_{k_F} - E_0)/E_F \in [-0.0148, +0.0380]$, with a $\approx 0.02$ shift in $\mathcal{Z}(0)$ relative to a square cutoff box.
 
-content:
+methods:
+  - name: Dolgirev et al. (2021) and Qu et al. (2022) · Methods and code
+    modules: |-
+      `gaussianx.models.fermi_polaron` (`FermiPolaron1D`, `FermiPolaron2DRadial`, `FermiPolaron2DCartesian`), `gaussianx.gaussian.fermions`, `gaussianx.observable.spectra` · **Benchmark scripts:** [benchmarks/fermi_polaron](https://github.com/LionSR/gaussianx/tree/main/benchmarks/fermi_polaron)
+    compute: |-
+      Single CPU workstation (float64) & 1× NVIDIA V100 GPU (float64) · 1D benchmarks (`2008.02416`, $N \le 201$): 218.9 s (104.8 s + 114.1 s) on CPU · Fig. 3 Ramsey points (`ramsey_1d.py`, $N = 151$–$251$): 0.4–3.5 h each on one cluster CPU core · 2D benchmarks (`2209.10998`): 175.4 s on CPU ($\delta_p = k_F/20$) and 7 m 52 s on 1× V100 GPU at full resolution (radial $\delta_p = k_F/40$, Cartesian $k_\Lambda = 8 k_F, \delta_p = k_F/10$).
+
   - section: Coverage Summary
 
   - table:
@@ -230,10 +229,11 @@ content:
           tags: [compared]
 
   - text: |-
-      A mobile impurity of mass $M$ (or $m_{\mathrm{imp}}$) interacts through contact attraction or repulsion with a spin-polarized Fermi sea. At fixed total momentum $\mathbf{Q}$ (or $\mathbf{K}_0$), the Lee–Low–Pines canonical transformation maps this system to an effective fermionic Hamiltonian with quartic momentum-recoil interactions. In the impurity rest frame, fermionic Slater-determinant Gaussian states already represent non-Gaussian correlated wavefunctions in the laboratory frame.
-
-  - text: |-
       gaussianx supports 1D rings (`FermiPolaron1D`), 2D radial angular-momentum channels (`FermiPolaron2DRadial`), and 2D Cartesian disks at finite momentum (`FermiPolaron2DCartesian`). The reported ground states used Riemannian conjugate gradients on the Grassmann manifold. The current solver uses Optax L-BFGS with the same orbital preconditioner expressed in local coordinates. Excitations use exact linearized RPA (verified to $< 10^{-12}$ against `tangent.linearize`), and real-time dynamics use implicit-midpoint Woodbury propagators.
+
+results:
+  - text: |-
+      A mobile impurity of mass $M$ (or $m_{\mathrm{imp}}$) interacts through contact attraction or repulsion with a spin-polarized Fermi sea. At fixed total momentum $\mathbf{Q}$ (or $\mathbf{K}_0$), the Lee–Low–Pines canonical transformation maps this system to an effective fermionic Hamiltonian with quartic momentum-recoil interactions. In the impurity rest frame, fermionic Slater-determinant Gaussian states already represent non-Gaussian correlated wavefunctions in the laboratory frame.
 
   - divider: true
 

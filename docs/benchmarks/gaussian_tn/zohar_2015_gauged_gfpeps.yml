@@ -40,29 +40,9 @@ papers:
       fig17: page=37
       fig18: page=38
       fig19: page=38
-method_label: Zohar, Burrello, Wahl & Cirac (2015) · Method and code
 
 citation: |-
   E. Zohar, M. Burrello, T. B. Wahl, and J. I. Cirac, *Fermionic projected entangled pair states and local U(1) gauge theories*, Ann. Phys. **363**, 385 (2015), [arXiv:1507.08837](https://arxiv.org/abs/1507.08837).
-
-method: |-
-  The fiducial state of each vertex is a Gaussian state of one physical fermion and four virtual fermions, fixed by the matrix $T(t,y,z)$ of [Eq. (51)][eq51]. Projecting the virtual modes on maximally entangled bonds gives a Gaussian fermionic PEPS with a global U(1) symmetry. `u1_matter_gfpeps` returns it as a `GaussianFPEPS`, so its Bloch covariance, parent dispersion and Chern number come from the Gaussian contraction.
-
-  Gauging attaches an $\ell=1$ link variable to every bond. Each virtual fermion created on a bond also raises or lowers the link, as in [Eq. (131)][eq131], and the Gauss law then holds at every vertex. The gauged state is no longer Gaussian. On an infinite cylinder of circumference $L_1$ we contract it through double-layer row transfer operators that act on $6^{L_1}$ boundary amplitudes. Rows alternate between even and odd vertices with $\mathcal{T}_{\mathrm{odd}}=\mathcal{T}_{\mathrm{even}}^\dagger$, so the two-row operator $\mathcal{T}_2=\mathcal{T}_{\mathrm{odd}}\mathcal{T}_{\mathrm{even}}$ is Hermitian and positive.
-
-  $$
-  \Delta = 1-\frac{\lambda_2}{\lambda_1}, \qquad \mathcal{T}_2 v_i=\lambda_i v_i .
-  $$
-
-  A reorthogonalized Lanczos pass of at most 40 steps gives $\lambda_1$ and $\lambda_2$ and stops once both residuals are below $10^{-10}$. Points that end with a residual above $10^{-3}$ are repeated with 160 steps. Loop and string operators enter as modified rows between the leading boundary vectors, which a power iteration converges to $10^{-13}$.
-
-  The tests build the gauged state from fermionic mode operators on $2\times2$, $2\times4$, $4\times2$ and $3\times2$ cylinders and compare norms, Wilson loops, 't Hooft loops, meson strings and the horseshoe ratio with the row contraction to $10^{-12}$. At $L_1=4$ they compare the gap and the loop correlator with dense $1296\times1296$ transfer matrices.
-
-modules: |-
-  `gaussianx.models.gauged_gfpeps`, `gaussianx.vqs.GaussianFPEPS`, `gaussianx.geometry.krylov` (`eigsh`) · **Benchmark script:** [reproduce_1507_08837.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gauged_gfpeps/reproduce_1507_08837.py) · **Data and PDFs:** [benchmarks/gauged_gfpeps](https://github.com/LionSR/gaussianx/tree/main/benchmarks/gauged_gfpeps)
-
-compute: |-
-  Double precision. A cylinder of circumference 8 needs boundary vectors of $6^8\approx1.7\times10^6$ amplitudes. One application of the two-row transfer operator at $t=1$ takes 6.9 s on one CPU core and 0.16 s on a V100 GPU. The $t=1$ gap map at $L_1=8$ took 4.0 hours on one V100. On CPU, the $L_1=6$ gap maps took 3 core-hours at $t=0$ and 29 at $t=1$, the $t=0$ map at $L_1=8$ took 113, and the 230 points of Fig. 13 took 37. The Wilson loops, meson strings and cuts of Figs. 10, 12, 14 and 16–19 took about 4 core-hours. Figs. 4–6 take 4 seconds.
 
 notes:
   - id: note-use-the-gap-of-two-rows
@@ -149,7 +129,25 @@ notes:
       The text gives the loop size and the cut but not the circumference. At $L_1=8$ the main peak is $1.66\times10^{-3}$, against $1.65\times10^{-3}$ in the plot. At $L_1=6$ it is $1.95\times10^{-3}$, shown in grey.
     next_check: Confirm the circumference used for this figure.
 
-content:
+methods:
+  - name: Zohar, Burrello, Wahl & Cirac (2015) · Method and code
+    settings: |-
+      The fiducial state of each vertex is a Gaussian state of one physical fermion and four virtual fermions, fixed by the matrix $T(t,y,z)$ of [Eq. (51)][eq51]. Projecting the virtual modes on maximally entangled bonds gives a Gaussian fermionic PEPS with a global U(1) symmetry. `u1_matter_gfpeps` returns it as a `GaussianFPEPS`, so its Bloch covariance, parent dispersion and Chern number come from the Gaussian contraction.
+
+      Gauging attaches an $\ell=1$ link variable to every bond. Each virtual fermion created on a bond also raises or lowers the link, as in [Eq. (131)][eq131], and the Gauss law then holds at every vertex. The gauged state is no longer Gaussian. On an infinite cylinder of circumference $L_1$ we contract it through double-layer row transfer operators that act on $6^{L_1}$ boundary amplitudes. Rows alternate between even and odd vertices with $\mathcal{T}_{\mathrm{odd}}=\mathcal{T}_{\mathrm{even}}^\dagger$, so the two-row operator $\mathcal{T}_2=\mathcal{T}_{\mathrm{odd}}\mathcal{T}_{\mathrm{even}}$ is Hermitian and positive.
+
+      $$
+      \Delta = 1-\frac{\lambda_2}{\lambda_1}, \qquad \mathcal{T}_2 v_i=\lambda_i v_i .
+      $$
+
+      A reorthogonalized Lanczos pass of at most 40 steps gives $\lambda_1$ and $\lambda_2$ and stops once both residuals are below $10^{-10}$. Points that end with a residual above $10^{-3}$ are repeated with 160 steps. Loop and string operators enter as modified rows between the leading boundary vectors, which a power iteration converges to $10^{-13}$.
+
+      The tests build the gauged state from fermionic mode operators on $2\times2$, $2\times4$, $4\times2$ and $3\times2$ cylinders and compare norms, Wilson loops, 't Hooft loops, meson strings and the horseshoe ratio with the row contraction to $10^{-12}$. At $L_1=4$ they compare the gap and the loop correlator with dense $1296\times1296$ transfer matrices.
+    modules: |-
+      `gaussianx.models.gauged_gfpeps`, `gaussianx.vqs.GaussianFPEPS`, `gaussianx.geometry.krylov` (`eigsh`) · **Benchmark script:** [reproduce_1507_08837.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gauged_gfpeps/reproduce_1507_08837.py) · **Data and PDFs:** [benchmarks/gauged_gfpeps](https://github.com/LionSR/gaussianx/tree/main/benchmarks/gauged_gfpeps)
+    compute: |-
+      Double precision. A cylinder of circumference 8 needs boundary vectors of $6^8\approx1.7\times10^6$ amplitudes. One application of the two-row transfer operator at $t=1$ takes 6.9 s on one CPU core and 0.16 s on a V100 GPU. The $t=1$ gap map at $L_1=8$ took 4.0 hours on one V100. On CPU, the $L_1=6$ gap maps took 3 core-hours at $t=0$ and 29 at $t=1$, the $t=0$ map at $L_1=8$ took 113, and the 230 points of Fig. 13 took 37. The Wilson loops, meson strings and cuts of Figs. 10, 12, 14 and 16–19 took about 4 core-hours. Figs. 4–6 take 4 seconds.
+
   - ledger:
       columns:
         item: Paper
@@ -209,6 +207,7 @@ content:
           tags: [compared, missing]
           detail: Agrees at $L_1=8$. The paper does not state $L_1$
 
+results:
   - divider: true
 
   - section: Globally invariant state

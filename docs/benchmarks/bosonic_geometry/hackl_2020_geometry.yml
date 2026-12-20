@@ -22,19 +22,9 @@ papers:
       eq275: S5.E319
       eq277: S5.E321
       fig4: S4.F4
-method_label: Hackl et al. (2020) · Method and code
 
 citation: |-
   L. Hackl, T. Guaita, T. Shi, J. Haegeman, E. Demler, and J. I. Cirac, *Geometry of variational methods: dynamics of closed quantum systems*, SciPost Phys. **9**, 048 (2020), [arXiv:2004.01015](https://arxiv.org/abs/2004.01015).
-
-method: |-
-  For Example 20 and Fig. 4, the 256-dimensional Fock calculation checks the projections in panel (a) on a non-Kähler family of coherent states. `gaussianx.geometry.project_flow` supports `lagrangian`, `mclachlan`, `kahlerized` and `imaginary_time`, conserved-quantity projections and Berry-phase tracking. The extensions cover a four-dimensional partially Kähler manifold and the excitation and linear-response methods of Sec. IV.B–C.
-
-modules: |-
-  `gaussianx.geometry.projection`, `gaussianx.geometry.phase`, `gaussianx.driver.evolution`, `gaussianx.observable.tangent`, `gaussianx.observable.linear_response` · **Benchmark scripts:** [benchmarks/geometry](https://github.com/LionSR/gaussianx/tree/main/benchmarks/geometry)
-
-compute: |-
-  Single CPU workstation (float64) · 2-mode Fig. 4 (4,500 RK4 steps + 256-dim Fock audit), 3-mode 4D partially Kähler trajectories, and 26-point Holstein-dimer spectra with real-time linear response ($T = 160$, 40–60-level Fock reference).
 
 notes:
   - id: note-identify-the-two-flows-in-fig-4-by-their-conserved-quantities
@@ -55,7 +45,15 @@ notes:
         body: |-
           GaussianX plots both projected flows with corrected labels. The Fock-space check uses panel (a).
 
-content:
+methods:
+  - name: Hackl et al. (2020) · Method and code
+    settings: |-
+      For Example 20 and Fig. 4, the 256-dimensional Fock calculation checks the projections in panel (a) on a non-Kähler family of coherent states. `gaussianx.geometry.project_flow` supports `lagrangian`, `mclachlan`, `kahlerized` and `imaginary_time`, conserved-quantity projections and Berry-phase tracking. The extensions cover a four-dimensional partially Kähler manifold and the excitation and linear-response methods of Sec. IV.B–C.
+    modules: |-
+      `gaussianx.geometry.projection`, `gaussianx.geometry.phase`, `gaussianx.driver.evolution`, `gaussianx.observable.tangent`, `gaussianx.observable.linear_response` · **Benchmark scripts:** [benchmarks/geometry](https://github.com/LionSR/gaussianx/tree/main/benchmarks/geometry)
+    compute: |-
+      Single CPU workstation (float64) · 2-mode Fig. 4 (4,500 RK4 steps + 256-dim Fock audit), 3-mode 4D partially Kähler trajectories, and 26-point Holstein-dimer spectra with real-time linear response ($T = 160$, 40–60-level Fock reference).
+
   - ledger:
       rows:
         - id: coverage-1-1
@@ -67,6 +65,7 @@ content:
           tags: [matched]
           detail: Flow labels identified by conservation laws
 
+results:
   - section: Figure 4 — Non-Kähler Lagrangian vs McLachlan phase portraits
 
   - figure:

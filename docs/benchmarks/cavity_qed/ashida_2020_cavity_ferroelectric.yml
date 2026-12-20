@@ -40,21 +40,10 @@ papers:
       fig11: page=21
       fig12: page=22
       fig14: page=24
-method_label: Ashida et al. (2020) · Method and code
 
 citation: |-
   Y. Ashida, A. İmamoğlu, J. Faist, D. Jaksch, A. Cavalleri, and E. Demler, *Quantum Electrodynamic Control of Matter: Cavity-Enhanced Ferroelectric Phase Transition*, Phys. Rev. X **10**, 041027 (2020), [arXiv:2003.13695](https://arxiv.org/abs/2003.13695).
 
-method: |-
-  A dipolar insulator of thickness $d$ with phonon frequency $\Omega$ and light–matter coupling $g$ sits between two semi-infinite Drude metals with plasma frequency $\omega_p$. The insulator has permittivity $\xi(\omega)=1+g^2/(\Omega^2-\omega^2)$ and the metals $\epsilon_p(\omega)=1-\omega_p^2/\omega^2$.
-
-  **Quadratic theory.** The bulk branches follow [Eq. (21)][eq21]. In the slab, each branch is a root of the boundary conditions at $z=\pm d/2$ for a given in-plane momentum $q$, polarization (TM or TE) and parity. We bracket every root and refine it by bisection. Mode functions follow [Table II][tableii]. The lossy mode solves the complex [Eq. (D1)][eqd1] by Newton iteration, continued in the loss rate $\gamma$.
-
-  **Interacting theory.** The paper replaces $\Omega^2$ by a tuning parameter $r$, adds a quartic phonon interaction $U$ and minimizes a Gaussian free energy over one effective parameter $r_{\mathrm{eff}}$. Its Appendix G sums over all cavity eigenmodes. Our calculation uses a simpler estimate instead. It evaluates the bulk branches at standing-wave wavenumbers $k_z=(n+\tfrac12)\pi/d$ and weights each by the fraction of its energy inside the insulator. Two inputs that the paper does not give are fitted to one published number (see the first note).
-
-modules: |-
-  `gaussianx.models.cavity_ferroelectric`, `gaussianx.solvers`, `gaussianx.quadrature` · **Benchmark script:** [reproduce_2003_13695.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/cavity_ferroelectric/reproduce_2003_13695.py)
-compute: Two cores of an Intel Xeon (Ice Lake) node, `61.3 s` for all stages including compilation, 1.5 GB peak memory.
 notes:
   - id: note-check-the-inputs-and-the-mode-sum-behind-figs-3c-8-and-14
     note: Check the inputs and the mode sum behind Figs. 3(c), 8 and 14
@@ -99,7 +88,18 @@ notes:
       - Without loss, [Eq. (D1)][eqd1] returns the real root. The damping rate at $\gamma=1$ falls by a factor of more than 50 between $\Omega=1$ and $\Omega=0.01$.
       - Without coupling, the bulk branches reduce to the bare photon and phonon.
 
-content:
+methods:
+  - name: Ashida et al. (2020) · Method and code
+    settings: |-
+      A dipolar insulator of thickness $d$ with phonon frequency $\Omega$ and light–matter coupling $g$ sits between two semi-infinite Drude metals with plasma frequency $\omega_p$. The insulator has permittivity $\xi(\omega)=1+g^2/(\Omega^2-\omega^2)$ and the metals $\epsilon_p(\omega)=1-\omega_p^2/\omega^2$.
+
+      **Quadratic theory.** The bulk branches follow [Eq. (21)][eq21]. In the slab, each branch is a root of the boundary conditions at $z=\pm d/2$ for a given in-plane momentum $q$, polarization (TM or TE) and parity. We bracket every root and refine it by bisection. Mode functions follow [Table II][tableii]. The lossy mode solves the complex [Eq. (D1)][eqd1] by Newton iteration, continued in the loss rate $\gamma$.
+
+      **Interacting theory.** The paper replaces $\Omega^2$ by a tuning parameter $r$, adds a quartic phonon interaction $U$ and minimizes a Gaussian free energy over one effective parameter $r_{\mathrm{eff}}$. Its Appendix G sums over all cavity eigenmodes. Our calculation uses a simpler estimate instead. It evaluates the bulk branches at standing-wave wavenumbers $k_z=(n+\tfrac12)\pi/d$ and weights each by the fraction of its energy inside the insulator. Two inputs that the paper does not give are fitted to one published number (see the first note).
+    modules: |-
+      `gaussianx.models.cavity_ferroelectric`, `gaussianx.solvers`, `gaussianx.quadrature` · **Benchmark script:** [reproduce_2003_13695.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/cavity_ferroelectric/reproduce_2003_13695.py)
+    compute: Two cores of an Intel Xeon (Ice Lake) node, `61.3 s` for all stages including compilation, 1.5 GB peak memory.
+
   - ledger:
       rows:
         - id: coverage-1-1
@@ -142,6 +142,7 @@ content:
           tags: [reference]
           detail: Used as input
 
+results:
   - divider: true
   - section: Fig. 3 · Summary of the dispersions and the phase diagram
     id: ashida-2020-fig-3

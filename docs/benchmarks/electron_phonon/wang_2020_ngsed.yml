@@ -53,23 +53,9 @@ papers:
       2101-fig6: A2.F6
       2101-fig7: A3.F7
       2101-fig8: A4.F8
-method_label: Wang et al. (2020, 2021) · Methods and code
 
 citation: |-
   Y. Wang, I. Esterlis, T. Shi, J. I. Cirac, and E. Demler, *Zero-temperature phases of the two-dimensional Hubbard–Holstein model: A non-Gaussian exact diagonalization study*, Phys. Rev. Research **2**, 043258 (2020), [arXiv:1910.01792](https://arxiv.org/abs/1910.01792); Y. Wang, T. Shi, and C.-C. Chen, *Fluctuating nature of light-enhanced $d$-wave superconductivity: A time-dependent variational non-Gaussian exact diagonalization study*, Phys. Rev. X **11**, 041028 (2021), [arXiv:2101.03495](https://arxiv.org/abs/2101.03495).
-
-method: |-
-  The papers used multi-node Arnoldi runs on $4 \times 4$ clusters. The electronic basis has $1.66 \times 10^8$ states at half filling and $1.31 \times 10^8$ at $12.5\%$ doping. Our NGSED and Kählerized TD-NGSED runs use a tilted, periodic eight-site cluster with $C_4$ symmetry and $4{,}900$ states at half filling or $3{,}136$ when doped. Selected cuts use a closed-shell ten-site cluster with $63{,}504$ states.
-
-  Each NGSED solve alternates a matter solve with a phonon step. The 1910.01792 data were computed with the earlier default cap of 120 steps; the library default is now 200. The excitation gaps stored for the 1910.01792 cuts do not depend on this cap at the points checked with `gap_steps.py`: on eight sites at $\omega = 5t$, $\lambda = 4$, $u = 10$ the solve converges after 14 steps and gives $\Delta E/N = 0.011981\,t$ with caps of 40, 120 and 400 (at $u = 8.1$: 18 steps, $0.003120\,t$ for all three), equal to the stored values. The ten-site gaps of `fig2_hh_phase_diagram.py` converge more slowly at $\omega = t$: at $\lambda = 2$, $u = 2.75$ (cold two-start solve) the cap of 40 steps gives $\Delta E/N = 0.070194\,t$, the cap of 120 stops unconverged at $0.069740\,t$, and with a cap of 400 the solve converges after 209 steps at $0.069740\,t$. The stored value, $0.069740\,t$, is unchanged at this resolution, but a cold rerun of these cuts needs a cap above the current default of 200.
-
-  The $4 \times 4$ checks cover finite-temperature free energy ([Fig. A1][1910-figa1]), adiabatic mean field ([Fig. B1][1910-figb1]) and the pure Holstein limit ([Fig. D1][1910-figd1]).
-
-modules: |-
-  `gaussianx.models.ngsed`, `gaussianx.models.holstein.cdw`, `gaussianx.ed.QuSpinEDBackend`, `gaussianx.transformations.WeylLangFirsov`, `gaussianx.geometry.krylov` · **Benchmark scripts:** [reproduce_1910_01792_full.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsed/reproduce_1910_01792_full.py), [reproduce_2101_03495.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsed/reproduce_2101_03495.py) · **Companion NGSMPS benchmark:** [Jiang & Shi (2026) — arXiv:2607.08176](jiang_2026_ngsmps.md)
-
-compute: |-
-  Single CPU workstation (float64) & 1× NVIDIA V100 GPU (float64) · local `tilted_8` ($D_e \le 4{,}900$) suites: ~120 s / 161.8 s / 58.4 s (`fig1–fig3`) and ~11 min for the full `2101.03495` gallery · closed-shell 10-site PBC ($D_e = 63{,}504$) on 1× V100 GPU · the published $4 \times 4$ clusters do not fit yet (see the queue runs).
 
 measurements:
   cluster: { metric: sites, local: 8, paper: 16 }
@@ -178,7 +164,19 @@ notes:
         body: |-
           Our Fig. 4(c) plots normalized $\xi(t) / \xi_0$ starting at $1.0$. This matches both the printed axis label and Fig. 4(e).
 
-content:
+methods:
+  - name: Wang et al. (2020, 2021) · Methods and code
+    settings: |-
+      The papers used multi-node Arnoldi runs on $4 \times 4$ clusters. The electronic basis has $1.66 \times 10^8$ states at half filling and $1.31 \times 10^8$ at $12.5\%$ doping. Our NGSED and Kählerized TD-NGSED runs use a tilted, periodic eight-site cluster with $C_4$ symmetry and $4{,}900$ states at half filling or $3{,}136$ when doped. Selected cuts use a closed-shell ten-site cluster with $63{,}504$ states.
+
+      Each NGSED solve alternates a matter solve with a phonon step. The 1910.01792 data were computed with the earlier default cap of 120 steps; the library default is now 200. The excitation gaps stored for the 1910.01792 cuts do not depend on this cap at the points checked with `gap_steps.py`: on eight sites at $\omega = 5t$, $\lambda = 4$, $u = 10$ the solve converges after 14 steps and gives $\Delta E/N = 0.011981\,t$ with caps of 40, 120 and 400 (at $u = 8.1$: 18 steps, $0.003120\,t$ for all three), equal to the stored values. The ten-site gaps of `fig2_hh_phase_diagram.py` converge more slowly at $\omega = t$: at $\lambda = 2$, $u = 2.75$ (cold two-start solve) the cap of 40 steps gives $\Delta E/N = 0.070194\,t$, the cap of 120 stops unconverged at $0.069740\,t$, and with a cap of 400 the solve converges after 209 steps at $0.069740\,t$. The stored value, $0.069740\,t$, is unchanged at this resolution, but a cold rerun of these cuts needs a cap above the current default of 200.
+
+      The $4 \times 4$ checks cover finite-temperature free energy ([Fig. A1][1910-figa1]), adiabatic mean field ([Fig. B1][1910-figb1]) and the pure Holstein limit ([Fig. D1][1910-figd1]).
+    modules: |-
+      `gaussianx.models.ngsed`, `gaussianx.models.holstein.cdw`, `gaussianx.ed.QuSpinEDBackend`, `gaussianx.transformations.WeylLangFirsov`, `gaussianx.geometry.krylov` · **Benchmark scripts:** [reproduce_1910_01792_full.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsed/reproduce_1910_01792_full.py), [reproduce_2101_03495.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsed/reproduce_2101_03495.py) · **Companion NGSMPS benchmark:** [Jiang & Shi (2026) — arXiv:2607.08176](jiang_2026_ngsmps.md)
+    compute: |-
+      Single CPU workstation (float64) & 1× NVIDIA V100 GPU (float64) · local `tilted_8` ($D_e \le 4{,}900$) suites: ~120 s / 161.8 s / 58.4 s (`fig1–fig3`) and ~11 min for the full `2101.03495` gallery · closed-shell 10-site PBC ($D_e = 63{,}504$) on 1× V100 GPU · the published $4 \times 4$ clusters do not fit yet (see the queue runs).
+
   - ledger:
       guide: Figures · Wang et al. (2020)
       rows:
@@ -296,6 +294,7 @@ content:
   - text: |-
       The original papers used multi-node Arnoldi runs on $4 \times 4$ clusters ($D_e = 1.66 \times 10^8$ half-filled; $1.31 \times 10^8$ at $12.5\%$ doping). Local CPU runs solve NGSED and Kählerized TD-NGSED on the $C_4$-symmetric 8-site tilted periodic cluster ($D_e = 4{,}900$ half-filled; $3{,}136$ doped). Some cuts also use the closed-shell 10-site tilted cluster ($D_e = 63{,}504$). Exact $4 \times 4$ runs still cover adiabatic MFT ([Fig. B1][1910-figb1]), finite-$T$ FEFVM ([Fig. A1][1910-figa1]), and pure NGS+GS Holstein tests ([Fig. D1][1910-figd1]). The published $4 \times 4$ clusters do not fit the library yet (see the queue runs). For the matrix product state extension (NGSMPS), see the [Jiang & Shi (2026) NGSMPS benchmark](jiang_2026_ngsmps.md).
 
+results:
   - section: arXiv:1910.01792 Fig. 2 — NGSED Iteration Convergence
 
   - figure:

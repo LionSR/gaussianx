@@ -247,7 +247,7 @@ notes:
       The saved trajectory does not establish convergence in the bond dimension. The discrepancy at late times remains unresolved.
 
 
-content:
+methods:
   - ledger:
       rows:
         - id: coverage-1-1
@@ -307,6 +307,7 @@ content:
           refs: [figs10]
           tags: [compared]
 
+results:
   - section: Slow and sudden quenches
     id: rabi-quench
 
