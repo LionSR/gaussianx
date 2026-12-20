@@ -10,7 +10,7 @@ from .._state import VariationalState
 from ..gaussian import boson_twist, bosons, fermion_twist, fermions, metaplectic, overlap
 from ..gaussian.position import PositionKernel
 from ..geometry import TangentGeometry
-from ..geometry.tangent import symmetric_function
+from ..geometry.tangent import lowest_projector, symmetric_function
 from ._base import _gradient, _ProjectedFlow, _PureState, boson_fields, fermion_field
 
 
@@ -593,19 +593,12 @@ class FermionGaussian(_ProjectedFlow):
 
         A scalar array permits different particle numbers in one compiled
         calculation. The covariance has the same shape for every rank.
-        A degeneracy at the Fermi level makes the occupied space nonunique.
+        A gap at the cut suffices for differentiability, even if the
+        occupied levels are degenerate. Splitting a degenerate eigenspace
+        at the cut makes the occupied space nonunique.
         """
-        _, U = jnp.linalg.eigh(0.5 * (h1 + h1.conj().mT))
-        # C_ij = ⟨c_i† c_j⟩ = ∑_{k < n_occ} U_{ik}* U_{jk}
-        if isinstance(n_occ, int):
-            occ = U[:, :n_occ]
-            C = occ.conj() @ occ.T
-        else:
-            occupied = jnp.arange(h1.shape[-1]) < n_occ
-            C = (U.conj() * occupied) @ U.T
-        if not jnp.iscomplexobj(h1):
-            C = C.real
-        return cls(fermions.normal_covariance(C))
+        # C_ij = ⟨c_i† c_j⟩ is the transpose of the occupied projector.
+        return cls(fermions.normal_covariance(lowest_projector(h1, n_occ).mT))
 
     @classmethod
     def thermal(cls, Omega_f: Array):

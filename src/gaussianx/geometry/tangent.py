@@ -129,6 +129,57 @@ def _eigh_fast(A: Array) -> tuple[Array, Array]:
     return (_rotation_2x2 if (A.shape[-1] == 2 and jnp.isrealobj(A)) else jnp.linalg.eigh)(A)
 
 
+def _divided_differences(values, gap, near, limit):
+    difference = values[..., :, None] - values[..., None, :]
+    return jnp.where(near, limit, difference / jnp.where(near, 1.0, gap))
+
+
+def lowest_projector(A: Array, rank: int | Array) -> Array:
+    r"""Orthogonal projector onto the lowest `rank` levels of a Hermitian matrix.
+
+    The rank is a scalar integer between zero and the matrix dimension.
+    Repeated eigenvalues within either subspace do not affect the derivative.
+    In an eigenbasis of $A$ the first variation has entries
+    $(p_i-p_j)\,\delta A_{ij}/(e_i-e_j)$ across the gap, where $p_i$ is
+    the occupation of level $i$. It vanishes within each subspace.
+
+    If the cut splits a degenerate eigenspace the projector is nonunique.
+    The chosen eigenbasis is held fixed within an exact tie. There is no
+    derivative of the ranked projector at such a cut.
+    """
+    # Keep the thin matrix product when the rank is known at trace time.
+    cols = rank if isinstance(rank, int) else None
+    return _lowest_projector(A, rank, cols)
+
+
+def _project_columns(U, rank, cols):
+    if cols is not None:
+        V = U[..., :cols]
+        return V @ V.conj().mT
+    occupied = jnp.arange(U.shape[-1]) < rank
+    return (U * occupied) @ U.conj().mT
+
+
+@partial(jax.custom_jvp, nondiff_argnums=(2,))
+def _lowest_projector(A, rank, cols):
+    _, U = jnp.linalg.eigh(A)
+    return _project_columns(U, rank, cols)
+
+
+@_lowest_projector.defjvp
+def _lowest_projector_jvp(cols, primals, tangents):
+    A, rank = primals
+    dA, _ = tangents
+    e, U = jnp.linalg.eigh(A)
+    p = (jnp.arange(e.shape[-1]) < rank).astype(e.dtype)
+    gap = e[..., :, None] - e[..., None, :]
+    # An arbitrarily small nonzero gap can separate the two subspaces.
+    # Only an exact tie can be dropped from the divided differences.
+    factors = _divided_differences(p, gap, gap == 0, 0.0)
+    dH = U.conj().mT @ (0.5 * (dA + dA.conj().mT)) @ U
+    return _project_columns(U, rank, cols), U @ (factors * dH) @ U.conj().mT
+
+
 @partial(jax.custom_jvp, nondiff_argnums=(0,))
 def symmetric_function(f, A: Array, *params):
     r"""Daleckii–Krein divided-difference `custom_jvp` for $f(A)$ on symmetric/Hermitian $A$.
@@ -160,8 +211,7 @@ def _symmetric_function_jvp(f, primals, tangents):
     dH = U.conj().mT @ dA_sym @ U
 
     def tangent_one(yi, dyi, lim):
-        quot = (yi[..., :, None] - yi[..., None, :]) / jnp.where(near, 1.0, a - b)
-        dY = jnp.where(near, lim, quot) * dH
+        dY = _divided_differences(yi, a - b, near, lim) * dH
         return (U @ dY + U * dyi[..., None, :]) @ U.conj().mT
 
     primal = (e, jax.tree.map(lambda yi: (U * yi[..., None, :]) @ U.conj().mT, y))

@@ -120,6 +120,8 @@ For **one fermion mode** of energy $\epsilon > 0$, $\Omega_f = \mathrm{diag}(\be
 
 In the Hubbard singlet block the Gibbs limit assigns weight $1/2$ to each zero mode. At zero temperature the derivative of the spectral projector requires a gap about zero. For the free uniform gas the numerical tolerance at the Fermi level is $32\epsilon_{\mathrm{mach}}\max_k|\varepsilon_k|$. Comparing two computed levels in a partially occupied shell uses twice this tolerance.
 
+At fixed integer particle number, `FermionGaussian.fermi_sea` fills the lowest $N$ orbitals. For $0<N<N_f$ its occupied projector is differentiable when $\varepsilon_N<\varepsilon_{N+1}$ in increasing order with indices starting at one. Degeneracies within either subspace are allowed. A degeneracy across the cut leaves the occupied subspace nonunique.
+
 For **one harmonic oscillator** of frequency $\omega$, $\Omega_b = \beta\omega I$ gives $\Gamma_b = \coth(\beta\omega / 2)\,I$.
 
 Transformed thermal states and their purifications are
