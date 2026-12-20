@@ -31,6 +31,8 @@ In [Shi et al.](https://arxiv.org/abs/2308.06700v1), the Gaussian variational en
 
 For example, [Kraus and Cirac](https://arxiv.org/abs/1005.5284v2) study Gaussian states in the Hubbard model. [Rodríguez-Guzmán, Jiménez-Hoyos and Scuseria](https://arxiv.org/abs/1408.2567v1) vary a sum of symmetry-projected determinants. The latter is a useful test of overlaps, spin projection and the generalized eigenvalue problem. Testing its two $4\times4$ tables does not require the $10\times10$ calculation discussed in the text. A task in the queue, a pull request or a common subject heading does not extend the agreed scope. Retain the original targets when reporting a calculation that stopped early.
 
+A calculation can stop because it has answered the question that justified its cost. When the remaining targets would serve a different purpose, mark the run **deferred** and state what would warrant reopening it. Preserve its evidence, costs, unresolved discrepancies and original targets. Deferral changes the work planned. It leaves the assessment of the published claim unchanged.
+
 ## Computational cost { #computational-cost }
 
 Record the cost of substantial calculations alongside the results. A reader should be able to tell **which prediction used the resources**, how much was spent on independent checks, and what another calculation would resolve. State the time interval and what was counted. Mark an unfinished calculation with an observation time. For older results with no surviving measurements leave the cost unknown.
@@ -46,22 +48,26 @@ The cost and the reason for selecting a paper do not determine the [classificati
 
 ### Fermi–Hubbard calculations
 
-Through 2026-12-19 22:36 UTC, 3470 allocations, 83 still running at the observation time. The CPU total includes unsuccessful attempts. The separate Monte Carlo row includes shared runs.
+Through 2026-12-20 01:09 UTC, 3730 allocations, 11 still running at the observation time. The CPU total includes unsuccessful attempts. The separate Monte Carlo row includes shared runs.
 
 | Calculation | CPU core-hours | Of which unsuccessful | V100 hours |
 | --- | ---: | ---: | ---: |
-| Timings and software checks | 56.63 | 1.50 | 0.027 |
+| Timings and software checks | 90.28 | 1.50 | 0.041 |
 | Kraus and coauthors | 123.07 | 5.36 | 0.773 |
-| Projector Monte Carlo | 833.77 | 8.42 | 0.000 |
+| Projector Monte Carlo | 886.39 | 8.42 | 0.000 |
 | Y.-R. Shi et al. | 1216.42 | 445.28 | 0.000 |
-| Rodríguez-Guzmán et al. | 2488.42 | 32.78 | 0.000 |
-| **Total** | **4718.31** | **493.33** | **0.799** |
+| Rodríguez-Guzmán et al. | 4444.99 | 1114.91 | 0.000 |
+| **Total** | **6761.16** | **1575.47** | **0.814** |
 
 [Scope and timing method](https://github.com/LionSR/gaussianx/tree/main/benchmarks/resources/hubbard) · [Paper and figure assignments](https://github.com/LionSR/gaussianx/blob/main/benchmarks/resources/hubbard/record.yml) · [Individual allocations](https://github.com/LionSR/gaussianx/blob/main/benchmarks/resources/hubbard/allocations.csv)
 
 ## Classifying a reproduction { #classifying-a-reproduction }
 
 First identify the theoretical claims in the cited revision, figure by figure and table by table. For each panel, specify the Hamiltonian, state or ensemble, observable, system size and other settings that define the calculation. State which curves are the authors’ predictions and which provide a comparison. Make this distinction before examining the numerical agreement.
+
+**Find the numerical source.** Look for the authors’ data release, supplementary tables and code. Use the tabulated values when available. Specify the version, file, rows, units, conventions and uncertainties. A drawing helps identify the corresponding curve. If it disagrees with the table, record the discrepancy and withhold a verdict. Where only the drawing is available, retain the coordinates, calibration and reading uncertainty. The [Hubbard source inventory](https://github.com/LionSR/gaussianx/blob/main/benchmarks/resources/hubbard/sources.csv) gives a revision, location and checksum for each input.
+
+**Separate calibration from prediction.** Fix the physical parameters, stopping rule, comparison points and error criterion before comparing the predictions. If a choice came from inspecting the results, say so and keep the original calculation visible. For each observable report the signed difference (calculation minus reference) in the stated units. When comparing methods use their common set of resolved points. Report missing values, failed convergence tests and ambiguous inputs separately. A count of overlapping intervals describes the drawing or the estimates. It does not test a joint hypothesis about correlated points.
 
 1. **What was calculated?** Use **Compared** for an independent calculation and comparison. Use **Partial** when a target is missing, stops before the required time or accuracy, or uses a smaller lattice, basis or sample in place of the stated one. Identify the affected quantity and give both settings. An alternative calculation can be useful evidence even if it leaves the original target open.
 2. **Where did the comparison data come from?** Mark an accompanying curve or measurement **Published reference** and cite its source. Give the panel and reading uncertainty for digitized values. A measurement, calibration or external solution shown only for context is **Reference only**. Neither case reduces the scope of the theoretical calculation. If a paper presents the Monte Carlo or tensor network calculation itself as a target, copying that curve leaves the target outstanding.
@@ -134,6 +140,34 @@ Show me the diff and draft PR. Wait for approval before publishing.
 
 **Open** If several explanations fit or a required input is missing, say what evidence would distinguish them. A discrepancy alone does not establish an error in the paper.
 
+### Compare several methods with an experiment
+
+**Keep two questions separate.** Does the approximation solve the stated model, and does that model describe the measurements? In the [Rabi–Hubbard comparison](https://sirui-lu.com/gaussianx/benchmarks/experiments/mei_2022_rabi_hubbard/#note-match-the-phonon-cutoffs-and-trap-calibration), one can check the phonon cutoff against exact evolution on a short chain. The comparison with measured ion populations also depends on the ramp, calibration and detection. Cite the source of each measurement separately from the paper’s theory curves.
+
+**Use the authors’ data.** Look for the data release, supplementary tables and code for both the experiment and the published numerical calculation. When the values are available, read them directly, including uncertainties, units, masks and calibration parameters. Record the version, source, table or sheet and row or cell. Keep a checksum for each input file. A plot can check the correspondence of panels and labels. It cannot replace a released number. If the table and figure disagree, display the tabulated value, record the discrepancy separately and mark the comparison inconclusive until it is resolved. If no numerical source exists, identify any values read from the figure and give their extraction uncertainty.
+
+1. **Fix the comparison first.** Specify the measured quantity, units, averaging window, preparation, system size and input uncertainties. Save the measured values and their errors. Name the baseline, the numerical checks, the points to be compared and the rule for judging a difference. Mark any quantity used to calibrate a parameter, including a thermometer. Test the chosen parameter on another observable without retuning.
+2. **Try alternatives on the same points.** Keep the baseline. Compare with an independent calculation in a controlled limit where possible. If a difference persists, vary one physically motivated assumption or improve the approximation. Record the reason for each change and the outcome even when agreement worsens. Distinguish a smaller time step or larger basis from a change of Hamiltonian.
+3. **Report each attempt.** Give the method, settings, convergence test, prediction and signed residual (prediction minus measurement) for each point. Distinguish experimental uncertainty, sampling error, changes under refinement and uncertainty in model parameters. State which enter any comparison interval. A count inside quoted error bars is descriptive. Overlapping samples, shared calibrations and fitted quantities need their covariances for a joint statistical test.
+
+| Finding for one method | What to record |
+|---|---|
+| Within or outside the stated interval | Give the residual and interval. For a persistent difference, mark the question **Open**, name the affected regime and give the next discriminating check. |
+| Inconclusive | Record a failed convergence check, missing uncertainty or ambiguous input. Preserve the diagnostic. Exclude the point from counts of agreement and disagreement. |
+| No prediction | Keep the measurement and give the reason for the gap, such as a distance outside the simulated lattice. |
+
+**Display the evidence.** Keep the paper and its data release visible. Put the original panel on the left. On the right give each theory its own rendering, brief conclusion, numerical settings and limits. Retain the panel order, ranges, units, symbols and data grouping. If the original range clips a prediction, mark it and supply its value. Select representative curves by a stated physical or numerical criterion independent of the residuals. Provide the full set of attempts, including failures. Never form a curve by choosing the closest theory at each point.
+
+**Compare like quantities.** For one observable at a time let $I_m$ consist of the measurements for which method $m$ gives a resolved prediction. Report missing and inconclusive points separately. In the comparison table take the intersection $I$ of the nonempty $I_m$ and give its size. A method without a resolved estimate receives no score. On $I$ report the mean absolute error in the original units,
+
+$$
+\frac{1}{|I|}\sum_{i\in I}\left|p_{mi}-y_i\right|.
+$$
+
+Here $p_{mi}$ is the predicted value and $y_i$ the observation. An empty intersection gives no comparison. A single eligible method gives no ranking. Show a curve used to calibrate the experiment separately on its own points and exclude it from the ranking. The table summarizes the common measurements. Inspect the values with error bars and the signed residuals to locate a discrepancy. Keep interval counts with the numerical details. A smaller mean error need not give a larger count.
+
+These findings concern individual predictions. Use **Partial** for a restricted comparison and **Inferred** for an unconfirmed setting. Reserve **Matched** for a complete run meeting the review criterion below. A new equilibrium calculation against an experiment is a prediction even when the paper supplies no theory curve.
+
 ## Review a result
 
 A reviewer checks the cited evidence against the task’s target and records a finding and an evidence link. **Matched** closes a run. **Verified** closes a check or question. All other outcomes stay open. A single panel cannot establish agreement for an entire paper, and a comparison that could not have failed establishes none.
@@ -156,13 +190,14 @@ Answer each question with yes or no from the files. Every no is a finding and ne
 2. Is every reference value read from the paper or another cited source, and never computed from our own result or from the paper’s printed error?
 3. Do the two sides of every comparison come from different calculations, and is every identity, closed-form line or second call to one routine labelled as a consistency check?
 4. Is every number taken from the paper labelled as the paper’s in the figures, tables and text, and never as our estimate?
-5. Does every stated precision, and every match, rest on published values that are saved in the repository?
-6. Does the record name every parameter, gauge, threshold, scale factor, schedule or starting point that was chosen by looking at the target, wherever it claims agreement, and not count that agreement as evidence?
-7. Is each plotted state, seed or trajectory the only candidate, or does the record say how it was chosen and what the others give?
-8. Did every run meet a convergence criterion that is stored with the data, or does the record say which runs did not?
-9. Do all the saved data the record relies on support its text, including rows and panels that the text leaves out?
-10. Does every numerical check of a theorem or an identity include an input for which it must fail?
-11. Does one cheap point, rerun from scratch, give the saved number?
+5. Do the observations and the authors’ numerical references agree with the released data files, down to uncertainties and units? Are conflicts and any values available only as graphics identified separately?
+6. Does every stated precision, and every match, rest on published values that are saved in the repository?
+7. Does the record name every parameter, gauge, threshold, scale factor, schedule or starting point that was chosen by looking at the target, wherever it claims agreement, and not count that agreement as evidence?
+8. Is each plotted state, seed or trajectory the only candidate, or does the record say how it was chosen and what the others give?
+9. Did every run meet a convergence criterion that is stored with the data, or does the record say which runs did not?
+10. Do all the saved data the record relies on support its text, including rows and panels that the text leaves out?
+11. Does every numerical check of a theorem or an identity include an input for which it must fail?
+12. Does one cheap point, rerun from scratch, give the saved number?
 
 The auditor returns the report with an `audit` block for the [record](https://github.com/LionSR/gaussianx/blob/main/docs/scripts/README.md#record-an-audit). Its digest covers the record and the data files it cites, so cite the files behind the reported numbers. A later change to either one marks the page as changed since the audit. A change to the code alone does not.
 
@@ -189,20 +224,23 @@ and is every identity, closed-form line or second call to one routine
 labelled as a consistency check?
 4. Is every number taken from the paper labelled as the paper’s in the
 figures, tables and text, and never as our estimate?
-5. Does every stated precision, and every match, rest on published values
+5. Do the observations and the authors’ numerical references agree with the
+released data files, down to uncertainties and units? Are conflicts and any
+values available only as graphics identified separately?
+6. Does every stated precision, and every match, rest on published values
 that are saved in the repository?
-6. Does the record name every parameter, gauge, threshold, scale factor,
+7. Does the record name every parameter, gauge, threshold, scale factor,
 schedule or starting point that was chosen by looking at the target,
 wherever it claims agreement, and not count that agreement as evidence?
-7. Is each plotted state, seed or trajectory the only candidate, or does the
+8. Is each plotted state, seed or trajectory the only candidate, or does the
 record say how it was chosen and what the others give?
-8. Did every run meet a convergence criterion that is stored with the data,
+9. Did every run meet a convergence criterion that is stored with the data,
 or does the record say which runs did not?
-9. Do all the saved data the record relies on support its text, including
+10. Do all the saved data the record relies on support its text, including
 rows and panels that the text leaves out?
-10. Does every numerical check of a theorem or an identity include an input
+11. Does every numerical check of a theorem or an identity include an input
 for which it must fail?
-11. Does one cheap point, rerun from scratch, give the saved number?
+12. Does one cheap point, rerun from scratch, give the saved number?
 
 For each no, give the file and line, the claim, what the code or data show,
 and the smallest correction. Open the cited lines again before you report
@@ -295,6 +333,7 @@ findings.
 | **To reproduce** | A calculation is planned. Follow the link for its scope. |
 | **To check** | An independent check is pending. |
 | **Open** | Evidence is missing, several choices fit or the difference persists. The note records the next check. |
+| **Deferred** | No further calculation is planned. The original target and available evidence remain on record. |
 | **Done** | The task is complete. Its comparison records the result and any limits. |
 
 </details>

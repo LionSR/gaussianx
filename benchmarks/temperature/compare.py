@@ -18,10 +18,41 @@ def matched(curve, points, series):
     return i, selected["value"]
 
 
+def check_identities(cuts, merger):
+    """Check spin normalization, inverse response and sublattice exchange."""
+    sampled = np.rint(100 * cuts["T"]).astype(int) % 10 == 0
+    for suffix in ("", "_uniform"):
+        mu = cuts["mu" + suffix]
+        mu_fd = cuts["mu_fd" + suffix]
+        np.testing.assert_allclose(mu_fd, mu, rtol=0, atol=1e-6, equal_nan=False)
+        chi = cuts["chi" + suffix]
+        kappa = cuts["kappa" + suffix]
+        np.testing.assert_array_equal(np.isfinite(chi), sampled)
+        np.testing.assert_allclose(chi[sampled] * kappa[sampled], 1, rtol=0, atol=1e-4)
+
+    a, b = (merger[merger["branch"] == name] for name in ("A", "B"))
+    for name in ("filling", "mu", "Delta_0", "free_energy", "gap", "rho_s", "Delta_pi"):
+        sign = -1 if name in ("rho_s", "Delta_pi") else 1
+        np.testing.assert_allclose(
+            a[name], sign * b[name], rtol=0, atol=2e-9, equal_nan=False
+        )
+
+    # A missing spin factor, a response on the other branch and an unchanged
+    # staggered gap must each fail away from the merger of the two branches.
+    (point,) = cuts[(cuts["g"] == 5) & (cuts["T"] == 0.2)]
+    assert abs(2 * point["mu_fd"] - point["mu"]) > 4
+    assert point["chi_uniform"] * point["kappa"] < -4
+    assert np.max(np.abs(a["Delta_pi"] - b["Delta_pi"])) > 0.23
+
+
 @plotting.style()
 def compare():
     """Separate the finite change of μ from its strictly local response."""
     readings = np.genfromtxt(HERE / "cuts.csv", names=True, delimiter=",")
+    merger = np.genfromtxt(
+        HERE / "merger.csv", names=True, delimiter=",", dtype=None, encoding="utf8"
+    )
+    check_identities(readings, merger)
     samples = np.genfromtxt(
         HERE / "fig3_samples.csv",
         names=True,

@@ -200,6 +200,8 @@ content:
           body: |-
             `gaussianx` computes uniform and staggered gaps $|\Delta_0|/t$ and $|\Delta_\pi|/t$, plus compressibility diagnostics, on the $50 \times 50$ lattice ($\omega_b/t = 10$, $\nu = 0.60$). Runs scan couplings $g/t = 4.3, 4.7, 5$ and overlay 778 digitized vector points.
 
+            The [consistency checks](https://github.com/LionSR/gaussianx/blob/main/benchmarks/temperature/compare.py) use $df/d\nu=2\mu$, $\chi\kappa=1$ on a single branch and exchange of the two sublattices. At $g/t=5$, $T/t=0.2$, omitting the spin factor changes the inferred $\mu$ by $4.79\,t$. Using $\chi$ from the uniform branch and $\kappa$ from the mixed branch gives $-4.35154$ in place of $1.000002$. Omitting the sign change of $\Delta_\pi$ under sublattice exchange leaves a discrepancy of $0.23991\,t$ in the first pair of solutions.
+
   - section: Figure 3(c,d) — Filling dependence and CDW–SC common tangent
 
   - figure:
@@ -215,9 +217,9 @@ content:
         image: shi_2020_thermal/repro_fig3cd_coexistence.webp
         alt: gaussianx Fig. 3(c,d)
       result: |-
-        The original overlay covers $\nu=0.51,\ldots,0.60$. On these ten fillings the largest differences are $8.3\times10^{-4}$ in $\Delta_0$, $5.1\times10^{-4}$ in $\Delta_\pi$, $2.9\times10^{-4}$ in $\mu$ and $4.0\times10^{-5}$ in $f_s$. The gap uses $V_{ii}F_{ii}$ of the Gaussian factor. Exchanging the checkerboard origins reverses the sign of $\Delta_\pi$. We use opposite origins to compare the two curves.
+        The gap symbols in the original overlay cover $\nu=0.51,\ldots,0.60$. The chemical potential and excess free energy are plotted through $\nu=0.70$. On the ten mixed-branch fillings the largest differences are $8.3\times10^{-4}$ in $\Delta_0$, $5.1\times10^{-4}$ in $\Delta_\pi$, $2.9\times10^{-4}$ in $\mu$ and $4.0\times10^{-5}$ in $f_s$. The gap uses $V_{ii}F_{ii}$ of the Gaussian factor. Exchanging the checkerboard origins reverses the sign of $\Delta_\pi$. We use opposite origins to compare the two curves.
 
-        **All fillings.** The [full comparison](https://github.com/LionSR/gaussianx/blob/main/benchmarks/coexistence/filling_curve.pdf) covers 101 fillings. It shows larger differences near the endpoints. At $\nu=0.01$ the uniform gap is $0.19983\,t$, against $0.34313\,t$ in Fig. 3(c). At $\nu=0.50$ particle–hole symmetry fixes $\mu/t=-5$, inside the horizontal segment of the Fig. 1(a) inset. The isolated vertex at the same filling in Figs. 1(a) and 3(d) gives $\mu/t=-4.1125$. The saturated limits have no finite chemical potential at $T>0$.
+        **All fillings.** The [full comparison](https://github.com/LionSR/gaussianx/blob/main/benchmarks/coexistence/filling_curve.pdf) covers 101 fillings. At $\nu=0.61$ the calculation switches to the uniform branch. It gives $\Delta_\pi=0$ where the published value is $0.039442\,t$. The differences (calculated minus published) are $(\delta\mu,\delta\Delta_0,\delta\Delta_\pi)/t=(-0.000778,+0.005446,-0.039442)$. At $\nu=0.64$ we find $\delta f_s/t=-0.00005762$. At $\nu=0.01$ the uniform gap is $0.19983\,t$, against $0.34313\,t$ in Fig. 3(c). At $\nu=0.50$ particle–hole symmetry fixes $\mu/t=-5$, inside the horizontal segment of the Fig. 1(a) inset. The isolated vertex at the same filling in Figs. 1(a) and 3(d) gives $\mu/t=-4.1125$. The saturated limits have no finite chemical potential at $T>0$.
 
         **Scope & limits:** The reoptimized two-phase common tangent joins $\nu_{\mathrm{CDW}} = 0.500005$ to $\nu_{\mathrm{SC}} = 0.686336$, with particle–hole partner $0.313664$ to $0.499995$. This is consistent with the outer endpoints from the printed vector curves ($0.314$ and $0.686 \pm 0.001$) and refines the text's rough $0.35$–$0.65$ range. The 34 computed mixed-order solutions have $d\mu/d\nu<0$ and lie above the two-phase line. The mixed saddle at the crossing has an excess grand potential of $0.0151\,t$ per site.
       details:
@@ -237,6 +239,7 @@ content:
 
         - **Setup:** On the $50 \times 50$ lattice, `gaussianx.observable.response` runs matrix-free implicit-response checks. Left: local checkerboard stiffness $(\partial b/\partial r)_\nu$ at $g/t = 4.3, \nu = 0.60$. Middle: local slope $\partial_\nu\mu$ versus finite secant $[\mu(0.60) - \mu(0.59)]/0.01$. Right: six reoptimized CDW–SC common-tangent intervals at $g/t = 4.3, 4.7, 5$ and $T/t = 0.2, 0.5$.
         - **Agreement:** At $g/t=5$, $T/t=0.2$ and $\nu=0.60$, the relative differences between the full implicit derivatives and extrapolated centered differences are $1.6\times10^{-10}$ (mixed) and $8.6\times10^{-9}$ (uniform SC). The corresponding elapsed-time ratios of a single finite-difference pair to the implicit calculation are $11.2$ and $7.75$ ([timings](https://github.com/LionSR/gaussianx/blob/main/benchmarks/response/README.md)). Along $g/t = 4.3$ and $\nu = 0.60$, the uniform state keeps positive local stiffness across $T/t \in [0.20, 0.63]$. Its minimum is $8.585 \times 10^{-4}$ near $T/t = 0.5379$. Yet the common-tangent mixture lowers free energy by $2.42 \times 10^{-3}\,t$ at $T = 0.2$ and $1.05 \times 10^{-3}\,t$ at $T = 0.5$.
+        - At all six common tangents the two endpoint solves converged. The largest absolute difference of the grand potentials per site was $3.56\times10^{-15}\,t$ or less, and the largest endpoint residual was below $10^{-11}$.
         - **Scope & limits:** This extension has no published counterpart. It separates local spinodal stability from global two-phase coexistence on the $50 \times 50$ lattice in arXiv:1912.11907.
 
 comparison:
@@ -280,9 +283,10 @@ comparison:
         points](temperature/comparison.pdf) and [implicit response](response/README.md). The small
         staggered gap at $g/t=4.3$ is absent from our converged branch, and the plotted response fits
         a finite increment more closely than a derivative.
+
 audit:
-  date: 2026-12-19
+  date: 2026-12-20
   by: OpenAI Codex (GPT-6)
   verdict: passed
   report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/shi_2020_thermal.md
-  digest: sha256:4ddc63b88bde7542
+  digest: sha256:0d73e6bc9a162f8e

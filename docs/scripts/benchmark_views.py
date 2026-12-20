@@ -310,6 +310,7 @@ def records(page: dict, work: dict):
                 {"refs": list(task["sources"]), "tags": task["tags"]},
                 tasks=[key],
                 detail=task["compare"],
+                **({"theories": task["theories"]} if "theories" in task else {}),
             )
 
 
@@ -318,6 +319,21 @@ def explore_data(pages: dict, work: dict) -> dict:
     return {
         "version": 1,
         "systems": {key: page["label"] for key, page in pages.items()},
+        "theories": {k: p["theories"] for k, p in pages.items() if "theories" in p},
+        "theory_tasks": {
+            task["id"]: dict(task, system=key, published=figure["paper"])
+            for key, page in pages.items()
+            for block in page["content"] if (figure := block.get("figure"))
+            if (task := figure.get("task"))
+        },
+        "experiment_groups": {
+            key: p["experiment_group"] for key, p in pages.items() if "experiment_group" in p
+        },
+        "implementations": {
+            k: p["implementations"] for k, p in pages.items() if "implementations" in p
+        },
+        "conventions": {k: p["conventions"] for k, p in pages.items() if "conventions" in p},
+        "source_data": {k: p["source_data"] for k, p in pages.items() if "source_data" in p},
         "papers": {
             paper["arxiv"]: {
                 "tags": item_tags(paper),

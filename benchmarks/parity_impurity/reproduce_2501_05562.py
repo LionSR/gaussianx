@@ -44,6 +44,7 @@ import numpy as np
 import pandas as pd
 
 from gaussianx import lattice, plotting
+from gaussianx.experiment import read_arrays, write_arrays
 from gaussianx.gaussian import fermion_twist, fermions, pfaffian
 from gaussianx.models import kondo_parity as kp
 from gaussianx.observable import spectra
@@ -53,6 +54,25 @@ HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_2501"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 WEB_DIR = HERE.parents[1] / "docs" / "assets" / "benchmarks" / "wei_2025_sc_kondo"
+
+
+def _array_dims(name: str, rank: int) -> tuple[str, ...]:
+    """Dimension names of a saved array: time first, then lead site or D4 orbit."""
+    if name == "grid_oid":
+        return ("x", "y")
+    if name == "diag_oids":
+        return ("diagonal",)
+    for suffix, second in (("_m_orb", "orbit"), ("_Delta_orb", "orbit"), ("_sum_chi", None), ("_t", None)):
+        if name.endswith(suffix):  # one 2D quench, e.g. U2_J1_m_orb: its own time grid
+            time = f"t_{name.removesuffix(suffix)}"
+            return (time,) if second is None else (time, second)
+    time = "t_chi" if name in ("t_chi", "chi_site") else "t"
+    return (time, "site")[:rank]
+
+
+def _save_arrays(name: str, **arrays) -> None:
+    arrays = {key: np.asarray(value) for key, value in arrays.items()}
+    write_arrays(DATA_DIR / name, arrays, {key: _array_dims(key, value.ndim) for key, value in arrays.items()})
 
 
 def _save(fig: Figure, name: str) -> None:
@@ -1166,14 +1186,14 @@ def run_fig3_and_12(size_2d: int = 25, workers: int = 4) -> None:
     ]
     print(f"[2501 Figs 3 & 12] Running {len(tasks)} exact D4 {size_2d}x{size_2d} quenches ({workers} workers)...")
     res = _run_batched_pool(_d4_quench_batch_worker, tasks, workers=workers)
-    npz_out = {"L": np.array(size_2d, dtype=np.int32), "grid_oid": res[0]["grid_oid"], "diag_oids": res[0]["diag_oids"]}
+    quench = {"L": np.array(size_2d, dtype=np.int32), "grid_oid": res[0]["grid_oid"], "diag_oids": res[0]["diag_oids"]}
     for r in res:
         tg = r["tag"]
-        npz_out[f"{tg}_t"] = r["t"]
-        npz_out[f"{tg}_sum_chi"] = r["sum_chi"]
-        npz_out[f"{tg}_m_orb"] = r["m_orb"]
-        npz_out[f"{tg}_Delta_orb"] = r["Delta_orb"]
-    np.savez_compressed(DATA_DIR / "fig3_12_2d_quench.npz", **npz_out)
+        quench[f"{tg}_t"] = r["t"]
+        quench[f"{tg}_sum_chi"] = r["sum_chi"]
+        quench[f"{tg}_m_orb"] = r["m_orb"]
+        quench[f"{tg}_Delta_orb"] = r["Delta_orb"]
+    _save_arrays("fig3_12_2d_quench.nc", **quench)
     print(f"--> 2501 Figs 3 & 12 done in {time.perf_counter()-t0:.1f}s")
 
 
@@ -1209,7 +1229,7 @@ def _extract_psp_wavefront(t: np.ndarray, m_diag_pos: np.ndarray, t_lo: float = 
 
 @plotting.style()
 def plot_fig3() -> None:
-    d = np.load(DATA_DIR / "fig3_12_2d_quench.npz")
+    d = read_arrays(DATA_DIR / "fig3_12_2d_quench.nc", as_dict=True)
     L = int(d["L"])
     c = L // 2
     grid_oid = d["grid_oid"]
@@ -1289,7 +1309,7 @@ def plot_fig3() -> None:
 
 @plotting.style()
 def plot_fig12() -> None:
-    d = np.load(DATA_DIR / "fig3_12_2d_quench.npz")
+    d = read_arrays(DATA_DIR / "fig3_12_2d_quench.nc", as_dict=True)
     L = int(d["L"])
     c = L // 2
     diag_oids = d["diag_oids"]
@@ -1359,8 +1379,8 @@ def run_figs_4_7_8(L_lead: int = 64, t_max: float = 100.0, workers: int = 4) -> 
     by_tag = {r["tag"]: r for r in res}
 
     # Save Fig 4c summary
-    np.savez_compressed(
-        DATA_DIR / "fig4c_regimes.npz",
+    _save_arrays(
+        "fig4c_regimes.nc",
         L_lead=np.array(L_lead, dtype=np.int32),
         t=by_tag["regI_J020"]["t"],
         I_regI=by_tag["regI_J020"]["I"],
@@ -1370,8 +1390,8 @@ def run_figs_4_7_8(L_lead: int = 64, t_max: float = 100.0, workers: int = 4) -> 
     )
     # Save Fig 7 (Regime II maps)
     r2 = by_tag["regII_J043"]
-    np.savez_compressed(
-        DATA_DIR / "fig7_reg2.npz",
+    _save_arrays(
+        "fig7_reg2.nc",
         L_lead=np.array(L_lead, dtype=np.int32),
         t=r2["t"],
         I=r2["I"],
@@ -1383,8 +1403,8 @@ def run_figs_4_7_8(L_lead: int = 64, t_max: float = 100.0, workers: int = 4) -> 
     )
     # Save Fig 8 (Regime III maps)
     r3 = by_tag["regIII_J065"]
-    np.savez_compressed(
-        DATA_DIR / "fig8_reg3.npz",
+    _save_arrays(
+        "fig8_reg3.nc",
         L_lead=np.array(L_lead, dtype=np.int32),
         t=r3["t"],
         I=r3["I"],
@@ -1399,7 +1419,7 @@ def run_figs_4_7_8(L_lead: int = 64, t_max: float = 100.0, workers: int = 4) -> 
 
 @plotting.style()
 def plot_fig4() -> None:
-    d = np.load(DATA_DIR / "fig4c_regimes.npz")
+    d = read_arrays(DATA_DIR / "fig4c_regimes.nc", as_dict=True)
     t = d["t"]
     L = int(d["L_lead"])
     fig = Figure(figsize=(5.8, 4.1))
@@ -1448,7 +1468,7 @@ def plot_fig4() -> None:
 
 @plotting.style()
 def plot_fig7() -> None:
-    d = np.load(DATA_DIR / "fig7_reg2.npz")
+    d = read_arrays(DATA_DIR / "fig7_reg2.nc", as_dict=True)
     L = int(d["L_lead"])
     t = d["t"]
     I = d["I"]
@@ -1553,7 +1573,7 @@ def plot_fig7() -> None:
 
 @plotting.style()
 def plot_fig8() -> None:
-    d = np.load(DATA_DIR / "fig8_reg3.npz")
+    d = read_arrays(DATA_DIR / "fig8_reg3.nc", as_dict=True)
     L = int(d["L_lead"])
     t = d["t"]
     n_site = d["n_site"]
@@ -1807,8 +1827,8 @@ def run_fig6(L_lead: int = 32, workers: int = 6) -> None:
 
     # Save (a) & (e)
     r_a1 = by_tag["a_J01_V02"]
-    np.savez_compressed(
-        DATA_DIR / "fig6_ae.npz",
+    _save_arrays(
+        "fig6_ae.nc",
         L_lead=np.array(L_lead, dtype=np.int32),
         t=r_a1["t"],
         I_J01_V02=r_a1["I"],
@@ -1821,7 +1841,7 @@ def run_fig6(L_lead: int = 32, workers: int = 6) -> None:
 
 @plotting.style()
 def plot_fig6() -> None:
-    ae = np.load(DATA_DIR / "fig6_ae.npz")
+    ae = read_arrays(DATA_DIR / "fig6_ae.nc", as_dict=True)
     dfb = pd.read_csv(DATA_DIR / "fig6_b_Vscan.csv").sort_values("V")
     dfc = pd.read_csv(DATA_DIR / "fig6_c_J2scan.csv").sort_values("J2")
     dfd = pd.read_csv(DATA_DIR / "fig6_d_Vth.csv").sort_values("U")
@@ -1920,11 +1940,11 @@ def run_fig9(L_lead: int = 26, workers: int = 5) -> None:
     by_tag = {r["tag"]: r for r in res}
 
     # Save (a) traces for V = 0.1, 0.4, 0.8 at J = 2
-    a_npz = {"L_lead": np.array(L_lead, dtype=np.int32), "t": by_tag["ab_U0_J2_V0.1"]["t"]}
+    traces = {"L_lead": np.array(L_lead, dtype=np.int32), "t": by_tag["ab_U0_J2_V0.1"]["t"]}
     for U in [0, 2]:
         for V in [0.1, 0.4, 0.8]:
-            a_npz[f"I_U{U}_V{V:.1f}"] = by_tag[f"ab_U{U}_J2_V{V:.1f}"]["I"]
-    np.savez_compressed(DATA_DIR / "fig9_a_traces.npz", **a_npz)
+            traces[f"I_U{U}_V{V:.1f}"] = by_tag[f"ab_U{U}_J2_V{V:.1f}"]["I"]
+    _save_arrays("fig9_a_traces.nc", **traces)
 
     # Save (b) G(V) for J=2 and J=3
     b_rows = []
@@ -1967,7 +1987,7 @@ def run_fig9(L_lead: int = 26, workers: int = 5) -> None:
 def plot_fig9() -> None:
     from matplotlib.ticker import NullFormatter
 
-    tr = np.load(DATA_DIR / "fig9_a_traces.npz")
+    tr = read_arrays(DATA_DIR / "fig9_a_traces.nc", as_dict=True)
     dfb = pd.read_csv(DATA_DIR / "fig9_b_GV.csv")
     dfc = pd.read_csv(DATA_DIR / "fig9_c_GU.csv").sort_values("U")
     t = tr["t"]
@@ -2067,8 +2087,8 @@ def run_fig10(L_ab: int = 36, L_c: int = 26, workers: int = 5) -> None:
         idc, iac = kp.harmonic_dc_ac(t[w], r["I"][w], 0.2)
         c_rows.append({"J": r["J"], "I_DC": idc, "I_AC": iac, "J_c": jc_u2})
     pd.DataFrame(c_rows).to_csv(DATA_DIR / "fig10_c_Jscan.csv", index=False)
-    np.savez_compressed(
-        DATA_DIR / "fig10_ab.npz",
+    _save_arrays(
+        "fig10_ab.nc",
         L_lead=np.array(L_ab, dtype=np.int32),
         t=r_ab["t"],
         Delta_site=r_ab["Delta_site"],
@@ -2078,7 +2098,7 @@ def run_fig10(L_ab: int = 36, L_c: int = 26, workers: int = 5) -> None:
 
 @plotting.style()
 def plot_fig10() -> None:
-    ab = np.load(DATA_DIR / "fig10_ab.npz")
+    ab = read_arrays(DATA_DIR / "fig10_ab.nc", as_dict=True)
     dfc = pd.read_csv(DATA_DIR / "fig10_c_Jscan.csv").sort_values("J")
     L = int(ab["L_lead"])
     t = ab["t"]
@@ -2309,8 +2329,8 @@ def run_fig13(L_lead: int = 64, t_max: float = 100.0, workers: int = 3) -> None:
     print(f"[2501 Fig 13(A3)] Running 3 biases at J=0.6, U=2.0, L_lead={L_lead}, t_max={t_max} ({workers} workers)...")
     res = _run_batched_pool(_two_lead_sc_batch_worker, tasks, workers=workers)
     by_tag = {r["tag"]: r for r in res}
-    np.savez_compressed(
-        DATA_DIR / "fig13_bias_scan.npz",
+    _save_arrays(
+        "fig13_bias_scan.nc",
         L_lead=np.array(L_lead, dtype=np.int32),
         t=by_tag["V02_I"]["t"],
         I_V02=by_tag["V02_I"]["I"],
@@ -2322,7 +2342,7 @@ def run_fig13(L_lead: int = 64, t_max: float = 100.0, workers: int = 3) -> None:
 
 @plotting.style()
 def plot_fig13() -> None:
-    d = np.load(DATA_DIR / "fig13_bias_scan.npz")
+    d = read_arrays(DATA_DIR / "fig13_bias_scan.nc", as_dict=True)
     t = d["t"]
     L = int(d["L_lead"])
     fig = Figure(figsize=(5.5, 4.2))
