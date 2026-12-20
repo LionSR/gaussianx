@@ -27,7 +27,7 @@ Open `stories/index.html` for the articles and `methods/index.html` for the five
 
 ## Add a physics example
 
-Show the physical change first. Keep exact values and parameters in the calculation. In `motivation`, explain the physics behind the plot in a sentence. For example, a small MPS bond can miss electronic correlations. Ask a question the plot answers and describe the trend in `answer`. Use `explanation` to show how to read the plot. Keep the conditions and caveats in `note`.
+Show the physical change first. Keep exact values and parameters in the calculation. In `motivation`, explain the physics behind the plot in a sentence. For example, a small MPS bond can miss electronic correlations. Use a plain title in `question` (for example, “Spin correlations with distance”) and state the trend in `answer`. Use `explanation` to show how to read the plot. Keep the conditions and caveats in `note`.
 
 Choose a second illustration for the article in [related_figures.py](related_figures.py). Explain what the reader can learn by putting the two graphs together. Identify any change of model or regime.
 

@@ -78,6 +78,8 @@ Every convention in [NOTATION.md](NOTATION.md) is part of the scientific API. Ch
 
 ## 4. Documentation, docstrings, and figures
 
+Use plain titles in the README, guides, tutorials and figures. Name the subject directly. Avoid rhetorical questions, conversational prompts and repeated explanations.
+
 ### API docstrings (`mkdocstrings` and MathJax v3)
 
 - Use raw strings (`r"""..."""`) in NumPy-style docstrings under `src/gaussianx/` with LaTeX math (`$...$` inline, `$$...$$` display) for mathematical expressions. Avoid `\operatorname{...}` and `\bm{...}` (use `\mathrm{...}` and `\mathbf{...}`), and keep `$...$` out of Markdown headings.
