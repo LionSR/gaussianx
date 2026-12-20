@@ -287,7 +287,31 @@ def _contract_hfb_word_transition(tr: transition.HFBTransition, word: OperatorWo
     n = tr.W1.shape[-1] // 2
 
     if kind == "fermion_hopping":
-        return jnp.sum(jnp.asarray(word.coeff) * tr.W1[..., n:, n:])
+        M = jnp.asarray(word.coeff)
+        rho = tr.W1[..., n:, n:]
+        if M.shape[-1] == n:
+            return jnp.sum(M * rho)
+        if n % 2 == 0 and M.shape[-1] == n // 2:
+            n_sites = n // 2
+            return jnp.sum(M * (rho[..., :n_sites, :n_sites] + rho[..., n_sites:, n_sites:]))
+        raise ValueError(
+            f"Expected hopping matrix of size {n} or {n // 2} for {n}-mode HFBKet, got {M.shape}."
+        )
+
+    if kind == "hubbard_onsite":
+        if n % 2 != 0:
+            raise ValueError(f"hubbard_onsite requires even mode count 2*N on HFBKet, got {n}.")
+        n_sites = n // 2
+        u_vec = jnp.broadcast_to(jnp.asarray(word.coeff), (n_sites,))
+        idx = jnp.arange(n_sites)
+        V = (
+            jnp.zeros((n, n), dtype=u_vec.dtype)
+            .at[idx, n_sites + idx]
+            .set(u_vec)
+            .at[n_sites + idx, idx]
+            .set(u_vec)
+        )
+        return transition.hfb_2body_density(tr, V)
 
     if kind == "fermion_pairing":
         Delta = jnp.asarray(word.coeff)
@@ -318,43 +342,10 @@ def _contract_hfb_word_transition(tr: transition.HFBTransition, word: OperatorWo
             raise ValueError(
                 f"Expected spin-exchange matrix of size {n // 2} for {n}-mode HFBKet, got {J.shape}."
             )
-        J_sym = 0.5 * (J + J.mT)
         S = tr.overlap
         safe_S = jnp.where(jnp.abs(S) > 0, S, jnp.ones_like(S))
-        support = _spin_exchange_support(word, n_sites)
-        if support is not None:
-            m = support.shape[0]
-            if m == 0:
-                return jnp.zeros(S.shape, dtype=jnp.result_type(S, J_sym))
-            idx2 = jnp.concatenate([support, support + n_sites])
-            J_eff = J_sym[support][:, support]
-            c_cd = (tr.W1[:n, :n][idx2][:, idx2]) / safe_S
-            c_c = (tr.W1[:n, n:][idx2][:, idx2]) / safe_S
-            cd_cd = (tr.W1[n:, :n][idx2][:, idx2]) / safe_S
-            cd_c = (tr.W1[n:, n:][idx2][:, idx2]) / safe_S
-        else:
-            m = n_sites
-            J_eff = J_sym
-            R = tr.W1 / safe_S
-            c_cd = R[:n, :n]
-            c_c = R[:n, n:]
-            cd_cd = R[n:, :n]
-            cd_c = R[n:, n:]
-        n_vec = jnp.diagonal(cd_c)
-        V_zz = 0.25 * jnp.block([[J_eff, -J_eff], [-J_eff, J_eff]])
-        QQ = jnp.outer(n_vec, n_vec) + cd_c * c_cd - cd_cd * c_c
-        val_zz = 0.5 * S * jnp.sum(V_zz * QQ)
-        val_diag = 0.25 * S * jnp.sum(
-            jnp.diagonal(J_eff) * (n_vec[:m] + n_vec[m:])
-        )
-        ff_pair = cd_cd[m:, :m] * c_c[:m, m:]
-        ff_spin = -jnp.outer(
-            jnp.diagonal(cd_c[m:, :m]),
-            jnp.diagonal(cd_c[:m, m:]),
-        )
-        ff_exch = cd_c[m:, m:] * cd_c[:m, :m].T
-        val_ff = -0.5 * S * jnp.sum(J_eff * (ff_pair + ff_spin + ff_exch))
-        return val_zz + val_diag + val_ff
+        active_sites = _spin_exchange_support(word, n_sites)
+        return S * fermions.spin_exchange_wick(tr.W1 / safe_S, J, active_sites=active_sites)
 
     raise ValueError(f"Unsupported HFB OperatorWord kind {kind!r} for transition contraction.")
 
@@ -474,18 +465,11 @@ def _overlap_and_matrix_element(operator: Any, branch_a: Any, branch_b: Any) -> 
                 raise ValueError(
                     f"Hubbard expects 2*N={2 * n_sites} spin orbitals on HFBKet, got {n}."
                 )
-            rho = tr.W1[..., n:, n:]
-            e_kin = jnp.sum(operator.hopping * (rho[:n_sites, :n_sites] + rho[n_sites:, n_sites:]))
-            u_vec = jnp.broadcast_to(jnp.asarray(operator.U), (n_sites,))
-            idx = jnp.arange(n_sites)
-            V = (
-                jnp.zeros((n, n), dtype=u_vec.dtype)
-                .at[idx, n_sites + idx]
-                .set(u_vec)
-                .at[n_sites + idx, idx]
-                .set(u_vec)
-            )
-            return S_ab, e_kin + transition.hfb_2body_density(tr, V)
+            op_sum = operator.to_operator_sum()
+            total = jnp.asarray(op_sum.constant) * S_ab
+            for word in op_sum.terms:
+                total = total + _contract_hfb_word_transition(tr, word)
+            return S_ab, total
         raise TypeError(
             f"Unsupported operator {type(operator).__name__} for HFBKet transition contraction."
         )

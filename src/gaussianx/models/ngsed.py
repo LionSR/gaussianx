@@ -48,6 +48,7 @@ from .. import dynamics, fock, solvers
 from copy import replace
 from ..gaussian import bosons
 from ..geometry.krylov import krylov_expm_multiply
+from ..geometry.tangent import symmetric_function
 from ..lattice import PeriodicLattice
 from ..minimizers import lbfgs as _lbfgs
 from ..operator.terms import (
@@ -1361,6 +1362,12 @@ def ngsmps_realspace_seeds(
     return seeds
 
 
+def _squeezing_expm_eigvals(e: Array) -> tuple[Array, Array]:
+    r"""Eigenvalue functions $(\exp(-\mathrm{clip}(e)), \exp(+\mathrm{clip}(e)))$ for AD-safe full squeezing."""
+    e_c = jnp.clip(e, -6.0, 6.0)
+    return jnp.exp(-e_c), jnp.exp(e_c)
+
+
 def solve_ngsmps_realspace_ground(
     t_bare: Array,
     U: float | Array,
@@ -1409,10 +1416,7 @@ def solve_ngsmps_realspace_ground(
         if squeezing == "diagonal":
             s = jnp.exp(jnp.clip(sq_param, -6.0, 6.0))
             return jnp.diag(1.0 / s), jnp.diag(s)
-        evals, evecs = jnp.linalg.eigh(0.5 * (sq_param + sq_param.T))
-        evals = jnp.clip(evals, -6.0, 6.0)
-        G_pp = (evecs * jnp.exp(evals)[None, :]) @ evecs.T
-        G_xx = (evecs * jnp.exp(-evals)[None, :]) @ evecs.T
+        _, (G_xx, G_pp) = symmetric_function(_squeezing_expm_eigvals, sq_param)
         return 0.5 * (G_xx + G_xx.T), 0.5 * (G_pp + G_pp.T)
 
     def _build_frame(W_x: Array, sq_param: Array, n_vec: Array):

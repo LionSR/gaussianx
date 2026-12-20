@@ -300,10 +300,6 @@ class MPSTransfer:
         return np.sum(E * self._close(hi, op_at(hi)))
 
 
-def _inverse(order: Sequence[int]) -> np.ndarray:
-    return np.asarray(_inverse_order(tuple(order)), dtype=np.int64)
-
-
 def _in_mps_order(op: Any, order: Sequence[int]) -> Any:
     """Reorder a per-site operator sequence from physical to MPS order."""
     if isinstance(op, (list, tuple)):
@@ -313,7 +309,7 @@ def _in_mps_order(op: Any, order: Sequence[int]) -> Any:
 
 def _physical(mat: np.ndarray, order: Sequence[int]) -> np.ndarray:
     """Map trailing `(N, N)` axes from MPS order back to physical lattice order."""
-    inv = _inverse(order)
+    inv = np.asarray(_inverse_order(tuple(order)), dtype=np.int64)
     return mat[..., inv[:, None], inv[None, :]]
 
 
@@ -371,7 +367,7 @@ def mps_expect_local(
         raise ValueError("Expected local operator or sequence of operators, got None.")
     order = normalize_site_order(mps.L, site_order)
     vals = MPSTransfer.from_mps(mps).local([_in_mps_order(ops, order)])[0]
-    return jnp.asarray(vals[_inverse(order)])
+    return jnp.asarray(vals[np.asarray(_inverse_order(order), dtype=np.int64)])
 
 
 def mps_expect_two_site(
@@ -530,7 +526,7 @@ def mps_pair_correlations(
     r"""Compute exact bare $s$-wave `P_s_ij` and singlet-bond `P_bond` correlations on a spinful `quimb` MPS."""
     N = mps.L
     order = normalize_site_order(N, site_order)
-    inv_order = _inverse(order)
+    inv_order = _inverse_order(order)
     pair_dag, pair, c_dn_F, c_up_F, c_dn, c_up, F, eye = _site_ops(
         SpinfulFermionSite(), "pair_s_dag", "pair_s", "c_dn_F", "c_up_F", "c_dn", "c_up", "F", "I"
     )

@@ -13,6 +13,7 @@ import numpy as np
 from jax import Array
 
 from copy import replace
+from ..gaussian import fermions
 from ..solvers import SolveResult
 from ..vqs.gaussian_sum import GaussianMixture, GaussianSum, HFBKet, SlaterKet
 from ..vqs.slater import SpinSlater
@@ -114,18 +115,6 @@ def _prepare_lcgs_branches(H: Any, coeffs: Array, branches: Any) -> Any:
     return branches.retract() if hasattr(branches, "retract") else branches
 
 
-def _rotate_rows(X: Array, idx: np.ndarray, key: Array, scale: float) -> Array:
-    r"""Left-multiply rows `idx` of each `(..., L, K)` frame by a Cayley rotation with $\|A\|_F = \mathrm{scale}$."""
-    m = idx.size
-    G = jax.random.normal(key, (*X.shape[:-2], m, m), dtype=X.dtype)
-    A = G - G.conj().mT
-    norm = jnp.linalg.norm(A, axis=(-2, -1), keepdims=True)
-    A = scale * A / jnp.where(norm > 0, norm, 1.0)
-    eye = jnp.eye(m, dtype=X.dtype)
-    Q = jnp.linalg.solve(eye - 0.5 * A, eye + 0.5 * A)
-    return X.at[..., idx, :].set(Q @ X[..., idx, :])
-
-
 def perturb_sites(
     state: Any,
     sites: Sequence[int] | slice | Array,
@@ -172,7 +161,10 @@ def perturb_sites(
         idx = np.arange(X.shape[-2])[sites if isinstance(sites, slice) else np.asarray(sites)]
         if idx.ndim != 1 or idx.size == 0 or np.unique(idx).size != idx.size:
             raise ValueError(f"sites must select a non-empty set of unique sites, got {sites!r}.")
-        return _rotate_rows(X, idx, k, scale)
+        Q = fermions.small_unitary_rotation(
+            idx.size, k, X.dtype, scale, batch_shape=X.shape[:-2]
+        )
+        return X.at[..., idx, :].set(Q @ X[..., idx, :])
 
     if isinstance(state, SpinSlater):
         k_down, k_up = (key, key) if spin == "same" else jax.random.split(key)

@@ -16,7 +16,7 @@ from typing import Literal
 import jax.numpy as jnp
 from jax import Array
 
-from .bosons import _apply_sigma
+from .bosons import apply_sigma
 from .pfaffian import pf
 
 
@@ -102,7 +102,7 @@ def boson_moment(Delta_R: Array, Gamma_b: Array, rows: Array) -> Array:
     if rows.shape[-2] > 8:
         raise ValueError("boson Wick expansion supports at most 8 insertions")
     columns = jnp.asarray(rows).mT
-    pairs = rows @ (Gamma_b @ columns + 1j * _apply_sigma(columns))
+    pairs = rows @ (Gamma_b @ columns + 1j * apply_sigma(columns))
     return _wick(pairs, jnp.matvec(rows, Delta_R))
 
 
@@ -129,6 +129,6 @@ def weyl_moment(
         return chi
 
     # BCH: [i qᵀ R, R] = 2σq. Only the mean shifts; never divide by χ.
-    shift = _apply_sigma(q, axis=-1)
+    shift = apply_sigma(q, axis=-1)
     mean = Delta_R + 1j * Gamma_q + (shift if side == "left" else -shift)
     return chi * boson_moment(mean, Gamma_b, rows)

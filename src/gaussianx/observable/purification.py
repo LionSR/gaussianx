@@ -20,16 +20,15 @@ Cayley retractions on $\mathrm{Sp}(2m, \mathbb{R})$ and $\mathrm{O}(2m)$.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from copy import replace
 
 import jax
 import jax.numpy as jnp
 from jax import Array
 from jax.scipy.linalg import expm, solve_triangular
 
-from copy import replace
 from ..gaussian import bosons, fermions, metaplectic
-from ..geometry.manifolds import polar_retract
+from ..geometry.manifolds import OrthogonalGroupManifold, SymplecticGroupManifold
 from ..minimizers import LBFGS, ManifoldProblem, minimize_multistart
 from ..results import SolveResult
 
@@ -37,16 +36,6 @@ from ..results import SolveResult
 # ---------------------------------------------------------------------------
 # Blocked-index embedding helpers
 # ---------------------------------------------------------------------------
-
-
-def _apply_sigma_left(M: Array) -> Array:
-    r"""Return $\sigma M$ for blocked $\sigma = \begin{pmatrix} 0 & I \\ -I & 0 \end{pmatrix}$."""
-    return bosons._apply_sigma(M, axis=-2)
-
-
-def _apply_sigma_right(M: Array) -> Array:
-    r"""Return $M \sigma = -(\sigma M^{\mathsf{T}})^{\mathsf{T}}$ without dense $\sigma$."""
-    return -bosons._apply_sigma(M, axis=-1)
 
 
 def _embed_subsystem_blocked(
@@ -100,126 +89,7 @@ def _subblock_aa_indices(n_A: int, n_B: int, n_Ap: int, n_Bp: int) -> Array:
     n_phys = n_A + n_B
     n_tot = n_phys + n_Ap + n_Bp
     sites = tuple(range(n_A)) + tuple(range(n_phys, n_phys + n_Ap))
-    return bosons._blocked_indices(n_tot, sites)
-
-
-# ---------------------------------------------------------------------------
-# Layer-3 Riemannian Lie-group manifolds: Sp(2m, R) and O(2m)
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True, slots=True)
-class SymplecticGroupManifold:
-    r"""Real symplectic Lie group $\mathrm{Sp}(2m, \mathbb{R})$ in blocked $(x, p)$ order.
-
-    Points are matrices $M \in \mathbb{R}^{2m \times 2m}$ satisfying
-    $M \sigma M^{\mathsf{T}} = \sigma$. Tangent vectors at $M$ are represented in ambient
-    right-translated form $V = M K$ with $K \in \mathfrak{sp}(2m, \mathbb{R})$
-    ($(\sigma K)^{\mathsf{T}} = \sigma K$), equipped with the left-invariant Frobenius
-    metric $\langle M K_1, M K_2 \rangle_M = \mathrm{tr}(K_1^{\mathsf{T}} K_2)$.
-
-    Retraction uses the exact symplectic Cayley map (Windt et al. Eq. 153):
-
-    $$
-    R_M(\alpha\,M K) = M \left(I - \tfrac{\alpha}{2} K\right)^{-1}\left(I + \tfrac{\alpha}{2} K\right)
-    \in \mathrm{Sp}(2m, \mathbb{R}),
-    $$
-
-    with optional step-norm clipping (`max_step_norm`) to keep $I - \tfrac{\alpha}{2} K$
-    strictly nonsingular and well-conditioned.
-    """
-
-    max_step_norm: float = 4.0
-    use_expm: bool = False
-
-    @staticmethod
-    def project_algebra(A: Array) -> Array:
-        r"""Orthogonal projection of $A$ onto $\mathfrak{sp}(2m, \mathbb{R})$: $\frac{1}{2}(A + \sigma A^{\mathsf{T}} \sigma)$."""
-        return 0.5 * (A + _apply_sigma_left(_apply_sigma_right(A.mT)))
-
-    @staticmethod
-    def _inv(M: Array) -> Array:
-        r"""Exact symplectic inverse $M^{-1} = -\sigma M^{\mathsf{T}} \sigma$."""
-        return metaplectic._symplectic_inv(M)
-
-    def retract(self, M: Array) -> Array:
-        r"""Polar symplectic projection onto $\mathrm{Sp}(2m, \mathbb{R})$."""
-        # For M close to Sp(2m), Newton-Schulz symplectic step M <- 0.5*(M + M^{-T})
-        # with M^{-T} = -sigma M sigma converges quadratically to M sigma M^T = sigma.
-        M_inv_T = -_apply_sigma_left(_apply_sigma_right(M))
-        return 0.5 * (M + M_inv_T)
-
-    def riemannian_grad(self, M: Array, euc_grad: Array) -> Array:
-        r"""Return Lie-algebra gradient $K \in \mathfrak{sp}(2m, \mathbb{R})$ (tangent stored as left-trivialized $K$)."""
-        # We store tangents directly in the left-trivialized Lie algebra K = M^{-1} dM!
-        # Directional derivative df(M)[M K] = Tr(euc_grad^T M K) = Tr((M^T euc_grad)^T K).
-        A = M.mT @ jnp.real(euc_grad)
-        return self.project_algebra(A).astype(M.dtype)
-
-    def inner(self, M: Array, K1: Array, K2: Array) -> Array:
-        del M
-        return jnp.real(jnp.sum(K1 * K2))
-
-    def retract_step(self, M: Array, K: Array, step: float | Array) -> Array:
-        r"""Advance $M \mapsto M\,\mathrm{cayley}(\alpha K)$ (or $M\exp(\alpha K)$) inside $\mathrm{Sp}(2m, \mathbb{R})$."""
-        dtype = M.dtype
-        K_sp = self.project_algebra(K)
-        alpha = jnp.asarray(step, dtype=dtype)
-        scaled = alpha * K_sp
-        # Bound the Cayley denominator away from zero. The squared norm
-        # keeps the derivative at the origin finite.
-        cap = self.max_step_norm if self.use_expm else min(self.max_step_norm, 1.5)
-        scaled *= cap * jax.lax.rsqrt(jnp.maximum(jnp.sum(scaled**2), cap**2))
-        if self.use_expm:
-            return M @ expm(scaled)
-        eye = jnp.eye(M.shape[-1], dtype=dtype)
-        half = 0.5 * scaled
-        C = jnp.linalg.solve(eye - half, eye + half)
-        return M @ C
-
-
-@dataclass(frozen=True, slots=True)
-class OrthogonalGroupManifold:
-    r"""Real orthogonal Lie group $\mathrm{O}(2m)$ in blocked $(a_1, a_2)$ order.
-
-    Points are real orthogonal matrices $M \in \mathrm{O}(2m)$ ($M M^{\mathsf{T}} = I$).
-    Left-trivialized tangents $K = M^{\mathsf{T}} \delta M \in \mathfrak{so}(2m)$ are real
-    skew-symmetric ($K^{\mathsf{T}} = -K$) with left-invariant metric
-    $\langle K_1, K_2 \rangle = \mathrm{tr}(K_1^{\mathsf{T}} K_2)$.
-
-    Retraction uses the exact orthogonal Cayley transform
-    $M \mapsto M (I - \tfrac{\alpha}{2} K)^{-1}(I + \tfrac{\alpha}{2} K)$ (which is
-    unconditionally nonsingular for every real skew-symmetric $K$ and preserves
-    $M M^{\mathsf{T}} = I$ and $\det M = \pm 1$ to machine precision).
-    """
-
-    use_expm: bool = False
-
-    @staticmethod
-    def project_algebra(A: Array) -> Array:
-        r"""Skew-symmetric projection $\frac{1}{2}(A - A^{\mathsf{T}}) \in \mathfrak{so}(2m)$."""
-        return 0.5 * (A - A.mT)
-
-    def retract(self, M: Array) -> Array:
-        r"""Polar orthogonal projection $M (M^{\mathsf{T}} M)^{-1/2}$."""
-        return polar_retract(M)
-
-    def riemannian_grad(self, M: Array, euc_grad: Array) -> Array:
-        r"""Return left-trivialized Riemannian gradient $K = \frac{1}{2}(M^{\mathsf{T}} G - G^{\mathsf{T}} M)$."""
-        A = M.mT @ jnp.real(euc_grad)
-        return self.project_algebra(A).astype(M.dtype)
-
-    def inner(self, M: Array, K1: Array, K2: Array) -> Array:
-        del M
-        return jnp.real(jnp.sum(K1 * K2))
-
-    def retract_step(self, M: Array, K: Array, step: float | Array) -> Array:
-        r"""Advance $M \mapsto M\,\mathrm{cayley}(\alpha K)$ inside the connected component of $\mathrm{O}(2m)$."""
-        K_so = self.project_algebra(K)
-        alpha = jnp.asarray(step, dtype=M.dtype)
-        if self.use_expm:
-            return M @ expm(alpha * K_so)
-        return M @ fermions.cayley_unitary(K_so, alpha)
+    return bosons.blocked_indices(n_tot, sites)
 
 
 # ---------------------------------------------------------------------------
@@ -382,7 +252,7 @@ def boson_gaussian_entropy(Gamma_b: Array) -> Array:
     G = 0.5 * (Gamma_b + Gamma_b.mT)
     n = G.shape[-1] // 2
     L = jnp.linalg.cholesky(G)
-    H = 1j * (L.mT @ _apply_sigma_left(L))
+    H = 1j * (L.mT @ bosons.apply_sigma(L))
     nu = jnp.linalg.eigvalsh(H)[..., n:]
     eps = jnp.asarray(1.0e-14 if G.dtype == jnp.float64 else 1.0e-6, dtype=G.dtype)
     occ = jnp.maximum(0.5 * (nu - 1.0), jnp.asarray(0.0, dtype=G.dtype))
@@ -399,7 +269,7 @@ def _boson_entropy_fwd(Gamma_b: Array):
     G = 0.5 * (Gamma_b + Gamma_b.mT)
     n = G.shape[-1] // 2
     L = jnp.linalg.cholesky(G)
-    H = 1j * (L.mT @ _apply_sigma_left(L))
+    H = 1j * (L.mT @ bosons.apply_sigma(L))
     evals, U = jnp.linalg.eigh(H)
     nu = evals[..., n:]
     eps = jnp.asarray(1.0e-14 if G.dtype == jnp.float64 else 1.0e-6, dtype=G.dtype)
@@ -900,7 +770,7 @@ def gaussian_cop_fermion(
     n_tot = n_phys + n_a
     G_pure0, _, _ = fermion_canonical_purification(Gamma_m_A, n_anc=n_a)
     G_R = (
-        -metaplectic._sigma(n_tot, G_pure0.dtype)
+        -bosons.symplectic_matrix(n_tot, G_pure0.dtype)
         if Gamma_m_R is None
         else Gamma_m_R
     )
@@ -954,8 +824,8 @@ def eop_analytical_bounds_boson(
       all purifying modes in $B'$ or $A'$).
     """
     n_phys = n_A + n_B
-    idx_A = bosons._blocked_indices(n_phys, tuple(range(n_A)))
-    idx_B = bosons._blocked_indices(n_phys, tuple(range(n_A, n_phys)))
+    idx_A = bosons.blocked_indices(n_phys, tuple(range(n_A)))
+    idx_B = bosons.blocked_indices(n_phys, tuple(range(n_A, n_phys)))
     S_AB = boson_gaussian_entropy(Gamma_b_AB)
     S_A = boson_gaussian_entropy(Gamma_b_AB[idx_A, :][:, idx_A])
     S_B = boson_gaussian_entropy(Gamma_b_AB[idx_B, :][:, idx_B])
@@ -988,8 +858,8 @@ def eop_analytical_bounds_fermion(
 ) -> dict[str, Array]:
     r"""Compute analytical lower and upper bounds on fermionic $E_P(\rho_{AB})$ (Sec. VI.C)."""
     n_phys = n_A + n_B
-    idx_A = bosons._blocked_indices(n_phys, tuple(range(n_A)))
-    idx_B = bosons._blocked_indices(n_phys, tuple(range(n_A, n_phys)))
+    idx_A = bosons.blocked_indices(n_phys, tuple(range(n_A)))
+    idx_B = bosons.blocked_indices(n_phys, tuple(range(n_A, n_phys)))
     S_AB = fermions.entropy(fermions.nambu_covariance(Gamma_m_AB))
     S_A = fermions.entropy(fermions.nambu_covariance(Gamma_m_AB[idx_A, :][:, idx_A]))
     S_B = fermions.entropy(fermions.nambu_covariance(Gamma_m_AB[idx_B, :][:, idx_B]))

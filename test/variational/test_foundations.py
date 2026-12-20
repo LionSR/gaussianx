@@ -63,7 +63,7 @@ def test_kahler_boson_bipartition_schmidt_and_williamson():
         for G_sub in (Gamma_A, Gamma_B):
             S, nu = mp.williamson_decomposition(G_sub)
             m = G_sub.shape[-1] // 2
-            sigma_m = mp._sigma(m, G_sub.dtype)
+            sigma_m = bosons.symplectic_matrix(m, G_sub.dtype)
             D_nu = jnp.diag(jnp.concatenate((nu, nu)))
             np.testing.assert_allclose(S @ D_nu @ S.T, G_sub, atol=1.0e-13)
             np.testing.assert_allclose(S @ sigma_m @ S.T, sigma_m, atol=1.0e-13)
@@ -118,7 +118,7 @@ def test_kahler_fermion_bipartition_schmidt_schur_and_ed():
         D_lam = jnp.diag(jnp.concatenate((lam_A, lam_A)))
         np.testing.assert_allclose(O_A @ O_A.T, jnp.eye(2 * m), atol=1.0e-13)
         np.testing.assert_allclose(jnp.linalg.det(O_A), 1.0, atol=1.0e-13)
-        np.testing.assert_allclose(O_A @ (-mp._sigma(m, Gamma_m_A.dtype) @ D_lam) @ O_A.T, Gamma_m_A, atol=1.0e-13)
+        np.testing.assert_allclose(O_A @ (-bosons.symplectic_matrix(m, Gamma_m_A.dtype) @ D_lam) @ O_A.T, Gamma_m_A, atol=1.0e-13)
 
         # Exact zero-mode Schur check (maximally entangled subsystem Gamma_m = 0)
         O_zero, lam_zero = mp.majorana_schur_decomposition(jnp.zeros((4, 4)), special_orthogonal=True)
@@ -224,6 +224,10 @@ def test_metaplectic_2pi_sign_flip_and_cocycle_vs_fock_ed():
         np.testing.assert_allclose(lhs.M, rhs.M, atol=1.0e-12)
         np.testing.assert_allclose(lhs.d, rhs.d, atol=1.0e-12)
         np.testing.assert_allclose(lhs.phase, rhs.phase, atol=1.0e-12)
+        id_check = mp.metaplectic_compose(mp.metaplectic_inverse(g1), g1)
+        np.testing.assert_allclose(id_check.M, jnp.eye(4), atol=1.0e-12)
+        np.testing.assert_allclose(id_check.d, jnp.zeros(4), atol=1.0e-12)
+        np.testing.assert_allclose(id_check.phase, 1.0 + 0.0j, atol=1.0e-12)
 
 
 @pytest.mark.slow

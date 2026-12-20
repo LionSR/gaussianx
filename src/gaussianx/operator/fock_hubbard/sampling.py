@@ -20,8 +20,9 @@ from ...gaussian import canonical, fock_slater, pfaffian
 from ...transformations.fock_unitary import (
     SpinControlledRotation,
     SpinSymmetricControlLayer,
-    _gather_submatrix_2d,
-    _scaled_canonical_matrix,
+    gather_submatrix_2d,
+    reference_frames,
+    scaled_canonical_matrix,
 )
 from ...vqs.composite import NonGaussian
 from ...vqs.slater import CanonicalSpinSlater, SpinSlater
@@ -43,10 +44,10 @@ def _reference_shape(ref: SpinSlater | CanonicalSpinSlater) -> tuple[int, int, i
     )
 
 
-def _unwrap_fock_state(
+def unwrap_fock_state(
     state: NonGaussian | SpinSlater | CanonicalSpinSlater,
     *,
-    allow_symmetric: bool = True,
+    allowed: tuple[type, ...] = (SpinControlledRotation, SpinSymmetricControlLayer),
 ) -> tuple[
     SpinSlater | CanonicalSpinSlater,
     SpinControlledRotation | SpinSymmetricControlLayer,
@@ -54,17 +55,15 @@ def _unwrap_fock_state(
     int,
     int,
 ]:
-    """Return `(ref, U, n_sites, n_dn, n_up)` and validate types."""
+    """Return `(ref, U, n_sites, n_dn, n_up)` and validate reference and transformation types."""
     if isinstance(state, NonGaussian):
         ref = state.reference
         U = state.transformation
-        allowed = (
-            (SpinControlledRotation, SpinSymmetricControlLayer)
-            if allow_symmetric
-            else (SpinControlledRotation,)
-        )
         if not isinstance(U, allowed):
-            if isinstance(U, SpinSymmetricControlLayer) and not allow_symmetric:
+            if (
+                isinstance(U, SpinSymmetricControlLayer)
+                and allowed == (SpinControlledRotation,)
+            ):
                 raise TypeError(
                     "down_marginal_energy / exact_density_correlations_down apply only to "
                     "directed SpinControlledRotation; use prelayer_hubbard_expectation or "
@@ -75,10 +74,14 @@ def _unwrap_fock_state(
     elif isinstance(state, (SpinSlater, CanonicalSpinSlater)):
         ref = state
         L_ref = ref.n_sites if isinstance(ref, CanonicalSpinSlater) else int(ref.down.shape[0])
-        U = SpinControlledRotation(mode="linear", n_sites_static=L_ref)
+        if allowed == (SpinSymmetricControlLayer,):
+            U = SpinSymmetricControlLayer(n_sites=L_ref, control_sites=(), target_sites=())
+        else:
+            U = SpinControlledRotation(mode="linear", n_sites_static=L_ref)
     else:
+        names = " | ".join(cls.__name__ for cls in allowed)
         raise TypeError(
-            "Expected NonGaussian(ref, SpinControlledRotation | SpinSymmetricControlLayer), "
+            f"Expected NonGaussian(ref, {names}), "
             f"SpinSlater, or CanonicalSpinSlater, got {type(state).__name__}."
         )
 
@@ -120,22 +123,6 @@ def _extract_hubbard_parts(
     return h, edges_arr, t_edge, onsite, U_int
 
 
-def _ref_frames(
-    ref: SpinSlater | CanonicalSpinSlater,
-    a_dn_idx: Array | None,
-    a_up_idx: Array | None,
-) -> tuple[Array, Array]:
-    if isinstance(ref, SpinSlater):
-        return ref.down, ref.up
-    if a_dn_idx is None or a_up_idx is None:
-        raise ValueError(
-            "CanonicalSpinSlater requires eigenlabels a_dn_idx and a_up_idx."
-        )
-    return ref.V_dn[:, jnp.asarray(a_dn_idx, dtype=jnp.int32)], ref.V_up[
-        :, jnp.asarray(a_up_idx, dtype=jnp.int32)
-    ]
-
-
 class _SampleFrames(NamedTuple):
     """Reference frames, rotated frames and factor amplitudes of one occupation sample."""
 
@@ -159,7 +146,7 @@ def _sample_frames(
     ad: Array | None,
     au: Array | None,
 ) -> _SampleFrames:
-    W_dn, W_up = _ref_frames(ref, ad, au)
+    W_dn, W_up, _ = reference_frames(ref, ad, au)
     bits_dn = fock_slater.indices_to_bits(sd, L)
     bits_up = fock_slater.indices_to_bits(su, L)
     if isinstance(U, SpinSymmetricControlLayer):
@@ -291,7 +278,7 @@ def hamiltonian_action(
     and $\chi(d') \leftarrow \chi(d)$ on down-spin hops strictly as a diagnostic
     negative control.
     """
-    ref, U, L, n_dn, n_up = _unwrap_fock_state(state)
+    ref, U, L, n_dn, n_up = unwrap_fock_state(state)
     _, edges_arr, t_edge, onsite, U_int = _extract_hubbard_parts(H, L, edges)
     E = int(edges_arr.shape[0])
 
@@ -355,7 +342,7 @@ def local_energy(
     Pass `stale_control=True` strictly as a negative control that freezes
     $R_\uparrow(d)$ and $\chi(d)$ across down-spin hops.
     """
-    ref, U, L, n_dn, n_up = _unwrap_fock_state(state)
+    ref, U, L, n_dn, n_up = unwrap_fock_state(state)
     _, edges_arr, t_edge, onsite, U_int = _extract_hubbard_parts(H, L, edges)
     E = int(edges_arr.shape[0])
     is_sym = isinstance(U, SpinSymmetricControlLayer)
@@ -431,7 +418,7 @@ def down_marginal_energy(
       via `U.down_hop_trace_factor` (using `canonical.exterior_trace_fourier`)
       times $e^{i(\chi(d') - \chi(d))}$.
     """
-    ref, U, L, n_dn, n_up = _unwrap_fock_state(state, allow_symmetric=False)
+    ref, U, L, n_dn, n_up = unwrap_fock_state(state, allowed=(SpinControlledRotation,))
     h, edges_arr, t_edge, onsite, U_int = _extract_hubbard_parts(H, L, edges)
     E = int(edges_arr.shape[0])
 
@@ -447,7 +434,7 @@ def down_marginal_energy(
     else:
         _, P_0_up = ref.one_body_density()
         A_dn_collapsed = (
-            _scaled_canonical_matrix(ref.V_dn, ref.x_dn, n_dn)
+            scaled_canonical_matrix(ref.V_dn, ref.x_dn, n_dn)
             if (E > 0 and a_dn is None and 0 < n_dn < L)
             else None
         )
@@ -481,8 +468,8 @@ def down_marginal_energy(
             psi_dp = fock_slater.slater_fock_amplitude(W_dn, dn_idx)
             q_dn = psi_dp / psi_d
         else:
-            rho_dd = pfaffian.det_smooth(_gather_submatrix_2d(A_dn_collapsed, d_idx, d_idx))
-            rho_dp_d = pfaffian.det_smooth(_gather_submatrix_2d(A_dn_collapsed, dn_idx, d_idx))
+            rho_dd = pfaffian.det_smooth(gather_submatrix_2d(A_dn_collapsed, d_idx, d_idx))
+            rho_dp_d = pfaffian.det_smooth(gather_submatrix_2d(A_dn_collapsed, dn_idx, d_idx))
             q_dn = rho_dp_d / rho_dd
 
         if stale_control:
@@ -531,7 +518,7 @@ def exact_density_correlations_down(
     $\mathrm{Cov}(n_{i\downarrow}, n_{j\downarrow}) \le 0$ for all $i \neq j$,
     for every possible choice of $R_\uparrow(d)$ and $\chi(d)$.
     """
-    ref, _, L, n_dn, _ = _unwrap_fock_state(state, allow_symmetric=False)
+    ref, _, L, n_dn, _ = unwrap_fock_state(state, allowed=(SpinControlledRotation,))
 
     if isinstance(ref, SpinSlater):
         P = ref.down @ ref.down.conj().T
