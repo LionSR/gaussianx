@@ -17,6 +17,29 @@ from gaussianx.vqs import FermionGaussian
 from gaussianx.vqs._base import fermion_field
 
 
+def test_zero_temperature_entropy_of_the_open_shell():
+    """Each unpaired zero mode retains log(2) nats in the equal mixture."""
+    with jax.enable_x64():
+        eps = jnp.array([-2., 0., 2., 0.])
+        n = jnp.array([1., 0.5, 0., 0.5])
+        covariance = jnp.diag(jnp.concatenate([1 - n, 1 - n, n, n]))
+        expected = 4 * np.log(2)
+        np.testing.assert_allclose(fermions.entropy(covariance), expected, atol=1e-14)
+        for sol in (
+            eq.half_filled_bcs(eps, 0.),
+            eq.uniform_bcs(eps, 0., 0.),
+            eq.half_filled_bcs(eps, 0., 100.),
+            eq.half_filled_bcs(jnp.zeros(2), 0.),
+        ):
+            np.testing.assert_allclose(sol.entropy, expected, rtol=0, atol=1e-13)
+            np.testing.assert_allclose(sol.density, 0.5, atol=1e-14)
+        free = eq.half_filled_bcs(eps, 0.)
+        np.testing.assert_allclose(free.energy, -4., atol=1e-14)
+        assert free.free_energy == free.energy
+        assert eq.half_filled_bcs(jnp.array([-2., 2.]), 0.).entropy == 0
+        assert eq.half_filled_bcs(eps, 4.).entropy == 0
+
+
 def test_fixed_filling_open_shell_limit():
     """The paired limit need not equal a free Slater value on a finite lattice."""
     with jax.enable_x64():

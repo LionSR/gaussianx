@@ -284,6 +284,45 @@ def test_tilting_the_neel_axis_mixes_the_spin_correlations():
         np.testing.assert_allclose(corr[0.7], np.cos(0.7) ** 2 * z + np.sin(0.7) ** 2 * xy, atol=1e-12)
 
 
+def test_geminal_product_derivative_at_a_passive_frame():
+    """Differentiate the fit along an exact family of products, including its phases."""
+    from gaussianx.observable import geminal_pairing
+    from gaussianx.vqs.quartet import passive_unitary_to_majorana_orthogonal
+
+    with jax.enable_x64():
+        q = QuartetGaussian.dimer_tiling((1, 2), beta=0.28)
+        flags = jnp.array([True])
+        h = jnp.array([[1., 1j, 0., 0.], [-1j, 0., 0., 0.],
+                       [0., 0., 0., 1.], [0., 0., 1., 0.]])
+        generator = passive_unitary_to_majorana_orthogonal(1j * h)
+        velocity = generator @ q.O
+
+        def fit(frame):
+            m = geminal_pairing(QuartetGaussian(frame, q.beta), flags)
+            return m.state.O, m.U_passive
+
+        (O, U), (dO, dU) = jax.jvp(fit, (q.O,), (velocity,))
+        np.testing.assert_allclose(O, q.O, atol=1e-14)
+        np.testing.assert_allclose(dO, velocity, rtol=0, atol=1e-13)
+        np.testing.assert_allclose(dU, -1j * U @ h, rtol=0, atol=1e-13)
+
+        def loss(frame):
+            return jnp.vdot(fit(frame)[0], velocity)
+
+        gradient = jax.grad(loss)(q.O)
+        np.testing.assert_allclose(gradient, velocity, rtol=0, atol=1e-13)
+
+
+def test_geminal_fit_can_complete_a_singular_frame():
+    """Reversing the particle-hole flags makes the first two columns vanish."""
+    with jax.enable_x64():
+        q = QuartetGaussian.dimer_tiling((1, 2), beta=0.28)
+        fitted, U = q.geminal_product(jnp.array([False]))
+        np.testing.assert_allclose(U.conj().T @ U, np.eye(4), atol=1e-13)
+        np.testing.assert_allclose(fitted.n_particles(), 0, atol=1e-13)
+        np.testing.assert_allclose(jnp.linalg.norm(q.O - fitted.O)**2, 8, atol=1e-13)
+
+
 def test_geminal_pairing_bound_and_dimer_sign():
     """Both signs of a geminal angle and complex orbital rotations."""
     from gaussianx.observable import geminal_pairing
