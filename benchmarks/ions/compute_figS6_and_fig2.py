@@ -29,7 +29,7 @@ from scipy.optimize import minimize
 from gaussianx.gaussian import fermions
 from gaussianx.models import ions
 from gaussianx.observable.spectra import first_downward_zero
-from gaussianx.experiment import Config, Run, records, runs, sweep, write_rows
+from gaussianx.experiment import Config, Run, read_rows, records, runs, sweep, write_rows
 
 from . import ground, solve
 
@@ -210,25 +210,36 @@ def fig2_starts() -> list[Fig2Start]:
     ]
 
 
-def stop_reason(converged: bool, iterations: int, maxiter: int) -> str:
-    """Why L-BFGS stopped: at the tolerance, at the step cap, or on a line search that found no step."""
+def stop_reason(converged: bool, exhausted: bool) -> str:
+    """Why L-BFGS stopped: at the tolerance, on a line search that found no step, or at the step cap."""
     if converged:
         return "converged"
-    return "max_steps" if iterations >= maxiter else "line_search"
+    return "line_search" if exhausted else "max_steps"
 
 
 @jax.enable_x64()
 def solve_fig2_start(config: Fig2Start, run: Run) -> dict:
-    """Minimize one start. All starts of a point are drawn from one generator in the order of
-    `fig2_starts`, so a start is the same whether its point is run whole or one start at a time."""
+    """Minimize one start in checkpointed pieces, with a trace row (steps, energy, residual) per piece.
+
+    All starts of a point are drawn from one generator in the order of `fig2_starts`, so a start
+    is the same whether its point is run whole or one start at a time."""
     H = solve.model(config.N, config.xi, config.F_z)
     charts = ground.initial_charts(
         H, round(config.nu * config.N), FIG2_SEEDS, FIG2_FRACTIONS, np.random.default_rng(0)
     )
+    trace_path = run.path / "trace.csv"
+    trace = read_rows(trace_path) if trace_path.exists() else []
+
+    def each(found):
+        trace.append({"steps": int(found.steps), "energy": float(found.objective), "residual": float(found.residual)})
+        write_rows(trace_path, trace)
+
     start = time.perf_counter()
-    solution = solve.solve(H, charts[config.seed, config.fraction], gtol=config.gtol, maxiter=config.maxiter)
+    solution, exhausted = solve.solve_checkpointed(
+        run, H, charts[config.seed, config.fraction], gtol=config.gtol, maxiter=config.maxiter, each=each
+    )
     row = ground.summary(solution, solve.observables(H, solution.state))
-    row |= {"stop": stop_reason(row["converged"], row["iterations"], config.maxiter), "seconds": time.perf_counter() - start}
+    row |= {"stop": stop_reason(row["converged"], exhausted), "seconds": time.perf_counter() - start}
     print(f"{run.path.name}: {row}", flush=True)
     return row
 
