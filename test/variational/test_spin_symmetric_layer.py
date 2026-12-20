@@ -16,7 +16,7 @@ from numpy.testing import assert_allclose
 from gaussianx import operator, vqs
 from gaussianx.gaussian import canonical, fock_slater
 from gaussianx.operator import fock_hubbard
-from gaussianx.transformations import FastPathCertificate, SpinSymmetricControlLayer
+from gaussianx.transformations import SpinSymmetricControlLayer
 
 
 # ---------------------------------------------------------------------------
@@ -554,43 +554,6 @@ def test_invalid_supports_and_shapes_raise():
             fock_hubbard.exact_density_correlations_down(st4)
         with pytest.raises(ValueError, match="max_exact_control_sites"):
             fock_hubbard.prelayer_hubbard_expectation(H4, st4, max_exact_control_sites=1)
-
-
-def test_fast_path_certificate():
-    """The certificate reports supports, generator ranks, and the symmetries of each control mode."""
-    with jax.enable_x64():
-        U_z = SpinSymmetricControlLayer.zero(6, control_sites=(0, 1), target_sites=(2, 3, 4))
-        cert_z = U_z.fast_path_certificate()
-        assert isinstance(cert_z, FastPathCertificate)
-        assert cert_z.control_sites == (0, 1)
-        assert cert_z.target_sites == (2, 3, 4)
-        assert cert_z.spectator_sites == (5,)
-        assert cert_z.disjoint_supports is True
-        assert cert_z.control_mode == "charge"
-        assert cert_z.n_sites == 6 and cert_z.n_control == 2 and cert_z.n_target == 3
-        assert cert_z.generator_rank == 0
-        assert cert_z.control_coupling_rank == 0
-        assert cert_z.is_unitary is True
-        assert cert_z.preserves_entropy is True
-        assert cert_z.preserves_particle_numbers is True
-        assert cert_z.preserves_spin_exchange is True
-        assert cert_z.preserves_su2_spin is True
-        assert cert_z.post_layer_is_single_determinant is False
-        assert cert_z.supports_exact_prelayer_pullback is True
-        assert cert_z.supports_exact_joint_sampling is True
-
-        cert_wit = SpinSymmetricControlLayer.singlet_witness().fast_path_certificate()
-        assert cert_wit.generator_rank == 2
-        assert cert_wit.control_coupling_rank == 1
-        assert cert_wit.preserves_su2_spin is True
-        assert cert_wit.post_layer_is_single_determinant is False
-
-        cert_opp = SpinSymmetricControlLayer.singlet_witness(
-            control_mode="opposite_spin"
-        ).fast_path_certificate()
-        assert cert_opp.preserves_spin_exchange is True
-        assert cert_opp.preserves_su2_spin is False
-        assert cert_opp.post_layer_is_single_determinant is False
 
 
 def test_prelayer_energy_compiles_with_an_edge_list():

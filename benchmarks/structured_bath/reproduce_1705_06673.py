@@ -21,27 +21,16 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
-import sys
 import time
 from typing import Literal
 
 import jax
-jax.config.update("jax_enable_x64", True)
-import jax.numpy as jnp  # noqa: E402
-import numpy as np  # noqa: E402
+import jax.numpy as jnp
+import numpy as np
 
-BENCH_DIR = Path(__file__).resolve().parent
-REPO_ROOT = BENCH_DIR.parents[1]
-RUNS_ROOT = BENCH_DIR / "runs"
-DATA_DIR = BENCH_DIR / "data"
-ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "gonzalez_tudela_2017_structured_bath"
-
-if str(REPO_ROOT / "src") not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT / "src"))
-
-from gaussianx import plotting  # noqa: E402
-from gaussianx.observable import spectra  # noqa: E402
-from gaussianx.experiment import (  # noqa: E402
+from gaussianx import plotting
+from gaussianx.observable import spectra
+from gaussianx.experiment import (
     Choice,
     Config,
     Resources,
@@ -52,7 +41,13 @@ from gaussianx.experiment import (  # noqa: E402
     write_rows,
     peak_rss_bytes,
 )
-from gaussianx.models import structured_bath as sb  # noqa: E402
+from gaussianx.models import structured_bath as sb
+
+BENCH_DIR = Path(__file__).resolve().parent
+REPO_ROOT = BENCH_DIR.parents[1]
+RUNS_ROOT = BENCH_DIR / "runs"
+DATA_DIR = BENCH_DIR / "data"
+ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "gonzalez_tudela_2017_structured_bath"
 
 
 # ---------------------------------------------------------------------------
@@ -1787,4 +1782,5 @@ def main(cfg: BenchmarkCLI) -> None:
 
 
 if __name__ == "__main__":
-    run_cli(BenchmarkCLI, main)
+    with jax.enable_x64():
+        run_cli(BenchmarkCLI, main)

@@ -6,7 +6,7 @@ arrays use FFT order. Energies include the polaron shift, exclude phonon
 zero-point energy, and omit any chemical-potential term.
 """
 
-from ..._compat import replace
+from copy import replace
 from dataclasses import dataclass
 
 import jax

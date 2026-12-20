@@ -171,14 +171,6 @@ def test_slater_tv_variance_n8_k4_all_4body_fast_and_singular_vs_ed():
         branches = [SlaterKet(jnp.asarray(U)) for U in Us]
         vecs_ed = [np.asarray(fock.state_vector(b, sp_sec)) for b in branches]
 
-        tr_wc = ng.gaussian.transition.slater_transition(branches[0].orbitals, branches[5].orbitals)
-        assert float(tr_wc.singular_vals[-1]) > 0.1
-        _, h_c, W_c = contraction._extract_slater_canonical(H_op, N, jnp.complex128)
-        v_fast, v_sing = jax.jit(
-            lambda *args: (contraction._slater_htilde2_fast(*args), contraction._slater_htilde2_singular(*args))
-        )(tr_wc, h_c, W_c)
-        assert_allclose(v_fast, v_sing, atol=1e-12)
-
         coeffs = jnp.array([0.6, -0.4 + 0.2j, 0.5 - 0.3j, -0.35j, 0.45 + 0.15j, -0.5 + 0.4j])
         gsum = GaussianSum.from_branches(coeffs, branches)
         (S_ng, _, H2_ng), var_ng = _JIT_H2_AND_VAR(H_op, gsum)

@@ -23,7 +23,6 @@ from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 
 from gaussianx import plotting
 from gaussianx.experiment import read_rows
-from gaussianx.gaussian import fermions
 from gaussianx.models import fermi_polaron as fp
 from ramsey_1d import MAX_ITER, TOL  # one ground-state tolerance and iteration cap for all 2008 figures
 
@@ -114,49 +113,28 @@ def _compute_2d_dos_map(M_val: float, q_grid_over_kF: np.ndarray, w_grid: np.nda
 def _evolve_1d_trajectory(H: fp.FermiPolaron1D, X0: jax.Array, dt_tF: float, n_steps: int, *, x_grid_kF: np.ndarray | None = None):
     """Unitary average-density Woodbury midpoint tracking P_imp(t), optional G_2(x, t), and final X."""
     k_j = H.k
-    L = float(H.L)
-    N = H.N
-    h = dt_tF * H.t_F
-    diag_stat = k_j**2 / (2.0 * H.m) + 0.5 * H.inv_M * k_j**2 - H.inv_M * H.Q * k_j
-    ones_j = jnp.ones((H.n_modes, 1), dtype=jnp.complex128)
-    weights = jnp.concatenate([jnp.array([H.g / L]), jnp.full((2 * N,), -0.5 * H.inv_M)])
-    has_x = x_grid_kF is not None
-    phase = jnp.exp(1j * jnp.asarray(x_grid_kF / H.k_F)[:, None] * k_j[None, :]) if has_x else jnp.zeros((1, 1), dtype=jnp.complex128)
+    N = float(H.N)
+    phase = (
+        jnp.exp(1j * jnp.asarray(x_grid_kF / H.k_F)[:, None] * k_j[None, :])
+        if x_grid_kF is not None
+        else None
+    )
 
-    @jax.jit
-    def _run(Xi):
-        def step(X, _):
-            na = jnp.sum(jnp.abs(X) ** 2, axis=1)
-            Pf_a = jnp.dot(k_j, na)
-            kX_a = k_j[:, None] * X
+    def observe(X, _t):
+        n = jnp.sum(jnp.abs(X) ** 2, axis=1)
+        p_imp = (H.Q - jnp.dot(k_j, n)) / H.k_F
+        if phase is None:
+            return p_imp
+        return p_imp, jnp.sum(jnp.abs(phase @ X) ** 2, axis=1) / N
 
-            def fp_body(_, Xb):
-                nb = jnp.sum(jnp.abs(Xb) ** 2, axis=1)
-                Pf = 0.5 * (Pf_a + jnp.dot(k_j, nb))
-                d = diag_stat + H.inv_M * Pf * k_j
-                W = jnp.concatenate([ones_j, kX_a, k_j[:, None] * Xb], axis=1)
-                return fermions.cayley_woodbury(d, W, weights, h, X)
-
-            Xn = jax.lax.fori_loop(0, 7, fp_body, X)
-            nn = jnp.sum(jnp.abs(Xn) ** 2, axis=1)
-            p_imp = (H.Q - jnp.dot(k_j, nn)) / H.k_F
-            g2 = jnp.sum(jnp.abs(phase @ Xn) ** 2, axis=1) / float(N) if has_x else jnp.zeros((), dtype=jnp.float64)
-            return Xn, (p_imp, g2)
-
-        Xf, (p_seq, g2_seq) = jax.lax.scan(step, Xi, None, length=n_steps)
-        return Xf, p_seq, g2_seq
-
-    Xi_c = jnp.asarray(X0, dtype=jnp.complex128)
-    Xf, p_seq, g2_seq = _run(Xi_c)
-    p0 = float((H.Q - jnp.dot(k_j, jnp.sum(jnp.abs(Xi_c) ** 2, axis=1))) / H.k_F)
-    P_full = np.concatenate([[p0], np.asarray(p_seq)])
-    t_full = np.arange(n_steps + 1, dtype=np.float64) * dt_tF
-    if has_x:
-        g2_0 = np.asarray(jnp.sum(jnp.abs(phase @ Xi_c) ** 2, axis=1) / float(N))
-        G2_full = np.vstack([g2_0[None, :], np.asarray(g2_seq)])
-    else:
-        G2_full = None
-    return t_full, P_full, G2_full, Xf
+    res = fp.evolve_1d_ramsey(
+        H, X0, dt_tF * H.t_F, n_steps, order=2, n_fp=6, observer=observe
+    )
+    t_full = np.asarray(res.t) / H.t_F
+    if phase is None:
+        return t_full, np.asarray(res.observed), None, res.X_final
+    p_full, g2_full = res.observed
+    return t_full, np.asarray(p_full), np.asarray(g2_full), res.X_final
 
 
 def compute_all_1d() -> dict:

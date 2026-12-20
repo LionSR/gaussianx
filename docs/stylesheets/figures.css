@@ -50,14 +50,6 @@
   }
 }
 
-.notebook-plot {
-  display: block;
-  padding: 0;
-  border: none;
-  background: white;
-  cursor: zoom-in;
-  margin-inline: auto;
-}
 .fig-lightbox {
   border: 0;
   padding: 0;
@@ -83,13 +75,6 @@
     background: none;
     cursor: pointer;
     font: inherit;
-  }
-  & .plot-viewport {
-    max-width: 96vw;
-    overflow: auto;
-  }
-  & .plot-viewport img {
-    max-inline-size: none;
   }
 }
 .fig-lightbox-label {

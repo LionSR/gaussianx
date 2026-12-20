@@ -24,14 +24,17 @@ export function picture(plate: Plate, describe = false) {
 
 // Keep the static fallback diagrams readable on GitHub while using interactive HTML on the site.
 export function introduction(body: string) {
+  const bySection = Object.fromEntries(
+    (collection.groups.Methods ?? []).map((plate) => [plate.link.split("#")[1], plate]),
+  );
   return body
     .replace(/<p><img src="[^"]+\/methods\.svg"[^>]*><\/p>/g, () => methodsHtml(url))
     .replace(/<p><img src="[^"]+\/transformations\.svg"[^>]*><\/p>/g, () =>
       transformationsHtml(url),
     )
-    .replace(
-      /(<h3 [^>]*data-figure="([\w-]+)"[^>]*>.*?<\/h3>)\s*(<p>.*?<\/p>)/gs,
-      (_, heading, key, caption) =>
-        `${heading}<figure class="doc-figure method-study"><div>${picture(collection.plates[key], true)}</div><figcaption>${caption}</figcaption></figure>`,
+    .replace(/(<h3 id="([\w-]+)">.*?<\/h3>)\s*(<p>.*?<\/p>)/gs, (match, heading, id, caption) =>
+      bySection[id]
+        ? `${heading}<figure class="doc-figure method-study"><div>${picture(bySection[id], true)}</div><figcaption>${caption}</figcaption></figure>`
+        : match,
     );
 }

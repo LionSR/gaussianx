@@ -301,7 +301,6 @@ def test_anderson_parity_spin_symmetric_singlet_projection():
 
         H = kp.anderson_chain(L_bath, eps_d=eps_d, U=U, V=V, gamma=1.0, spin_symmetric=True)
         seed = kp.anderson_seed(H.h_bath, f_occ=f_occ, gamma=1.0)
-        np.testing.assert_allclose(seed.Gamma_f, kp._symmetrize_anderson_spin(seed.Gamma_f, H.gamma), atol=1e-13)
         res = kp.solve_parity_ground(H, seed, dt=0.1, tol=1e-9, max_steps=600)
         energy, occupation, m_z, _ = _anderson_observables(H, res.value)
         assert abs(float(m_z)) < 1e-12

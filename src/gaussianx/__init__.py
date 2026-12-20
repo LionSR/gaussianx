@@ -36,7 +36,6 @@ from .vqs import GaussianFPEPS
 from .observable import (
     coexistence,
     entanglement,
-    linear_response,
     low_rank,
     response,
     spectra,
@@ -63,7 +62,6 @@ _CORE = [
     "geometry",
     "group",
     "lattice",
-    "linear_response",
     "low_rank",
     "metaplectic",
     "minimizers",

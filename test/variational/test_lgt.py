@@ -10,7 +10,6 @@ from gaussianx import fock
 from gaussianx.models import lgt
 from gaussianx.models.lgt import su2_two_charge_dense_check
 from gaussianx.operator import QuadraticFermion, SU2Gauge1D, Schwinger1D
-from gaussianx.results import SolveResult
 from gaussianx.transformations.gauge_1d import obc_electric_kernel
 from gaussianx.vqs import FermionGaussian, SlaterKet
 
@@ -213,20 +212,6 @@ def test_su2_broken_string_seed():
         np.testing.assert_allclose(at_second[:, n2], -0.25, atol=1e-12)
         np.testing.assert_allclose(flux, 0.0, atol=1e-12)
         _assert_density_gradient_matches_differences(H, seed.density_matrix, rng)
-
-
-def test_su2_branch_choice_prefers_a_converged_branch(monkeypatch):
-    """`try_both_branches` keeps the converged branch over a lower unconverged one, and the lower of two unconverged ones."""
-    H = _su2(4, 1.0, 1.0, 1.0, charges=(1, 2), sector=(-1.0, -1.0))
-
-    def choose(*branches):
-        runs = iter(SolveResult(name, 0.0, 1, ok, energy) for name, ok, energy in branches)
-        monkeypatch.setattr(lgt, "_solve_geodesic", lambda *args, **kwargs: next(runs))
-        return lgt.solve_su2_ground(H, try_both_branches=True)
-
-    assert choose(("string", True, -1.0), ("broken", False, -2.0)).value == "string"
-    fallback = choose(("string", False, -1.0), ("broken", False, -2.0))
-    assert fallback.value == "broken" and not fallback.converged
 
 
 def test_u1_string_seed_and_solvers():

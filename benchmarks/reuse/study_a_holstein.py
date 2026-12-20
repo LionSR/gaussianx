@@ -3,7 +3,7 @@
 Demonstrates two forms of reuse without re-deriving equations or re-scanning:
   1. Saved-root branch derivative reuse (50×50, g=5, ω_b=10, T=0.2, ν=0.60):
      Recover the mixed-order and uniform SC roots via `benchmarks.temperature.cuts`,
-     invoke unified `gaussianx.observable.linear_response.branch_derivative` (GMRES)
+     invoke unified `gaussianx.observable.response.branch_derivative` (GMRES)
      ONCE per root to obtain BOTH dμ/dν and the reconstructed staggered density
      slope dρ_s/dν (plus df/dν = 2μ) from the exact same 20,001-component tangent,
      verify against refined independent finite-difference solves (h and h/2) and
@@ -23,11 +23,6 @@ Demonstrates two forms of reuse without re-deriving equations or re-scanning:
 """
 
 from pathlib import Path
-import sys
-
-ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 
 import jax
 import jax.numpy as jnp
@@ -45,7 +40,7 @@ from gaussianx.models import holstein
 from gaussianx.models.holstein import sublattice as sub
 from gaussianx.models.holstein import two_sublattice as two
 from gaussianx.models.holstein import uniform as uni
-from gaussianx.observable.linear_response import branch_derivative
+from gaussianx.observable.response import branch_derivative
 
 HERE = Path(__file__).parent
 
