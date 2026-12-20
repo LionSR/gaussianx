@@ -50,7 +50,7 @@ from jax.scipy.linalg import solve_triangular
 import numpy as np
 
 from .. import fock, lattice, minimizers, solvers
-from .._compat import replace
+from copy import replace
 from ..geometry.krylov import eigsh
 from ..results import SolveResult
 

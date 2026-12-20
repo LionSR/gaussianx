@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from gaussianx import fock
-from gaussianx._compat import replace
+from copy import replace
 from gaussianx.lattice import PeriodicLattice, rectangular_hopping
 from gaussianx.models.ngsed import (
     effective_hamiltonian_params,

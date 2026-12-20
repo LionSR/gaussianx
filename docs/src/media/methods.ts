@@ -95,9 +95,9 @@ export const tools = [
     "Build a model or state",
     "Define a Hamiltonian term or a trial state.",
     [
-      ["Operators", "user_guide/new_model/#bose-hubbard-terms"],
-      ["Energy", "user_guide/new_model/#quartic-energy"],
-      ["Tangent geometry", "user_guide/new_model/#tangent-geometry"],
+      ["Operators", "user_guide/new_model/#build-a-bosehubbard-hamiltonian"],
+      ["Energy", "user_guide/new_model/#write-the-energy-of-a-quartic-oscillator"],
+      ["Tangent geometry", "user_guide/new_model/#define-the-motion-of-a-new-state-family"],
     ],
   ],
   [

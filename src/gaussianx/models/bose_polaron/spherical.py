@@ -23,7 +23,7 @@ from jax import Array
 from jax.scipy.linalg import cho_solve, lu_factor, lu_solve
 
 from ... import minimizers, solvers
-from ..._compat import replace
+from copy import replace
 from ...quadrature import QuadratureGrid
 from ...results import SolveResult
 

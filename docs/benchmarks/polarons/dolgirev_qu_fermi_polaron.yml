@@ -1,5 +1,4 @@
 title: Fermi polarons in one and two dimensions
-id: 1d-and-2d-leelowpines-fermi-polarons-arxiv200802416-220910998
 illustration: fermi-polaron
 label: Fermi polarons
 order: 140
@@ -541,7 +540,6 @@ comparison:
     Dolgirev / Qu / Schmidt et al., 1D, 2D & heavy 3D Fermi polarons
     ([2008.02416](https://arxiv.org/abs/2008.02416), [2209.10998](https://arxiv.org/abs/2209.10998),
     [1702.08587](https://arxiv.org/abs/1702.08587))
-  anchor: dolgirev-qu-et-al-1d-2d-llp-fermi-polarons-200802416-220910998
   rows:
     - target: "Figs. 1–10 (`2008`) and 1, 2(a), 3, 5–7 (`2209`)"
       calculation: >-

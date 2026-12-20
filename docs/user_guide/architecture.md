@@ -1,8 +1,8 @@
-# Package architecture { #architecture-and-dependency-layering }
+# Package architecture
 
 To [add a model](new_model.ipynb), change the terms in [`operator`](../reference/gaussianx/operator/index.md) or the trial state in [`vqs`](../reference/gaussianx/vqs/index.md). [`minimizers.minimize`](../reference/gaussianx/minimizers/index.md#gaussianx.minimizers.minimize) handles both Slater determinants and phonon-dressed electrons.
 
-## Package layers { #five-layer-dependency-dag }
+## Package layers
 
 <figure class="doc-figure">
 
@@ -27,7 +27,7 @@ Internal imports point downward only; optional tensor-network and exact-diagonal
 
 </details>
 
-## One optimization step { #variational-execution-and-automatic-differentiation-dataflow }
+## One optimization step
 
 For a Gaussian state $|\Phi\rangle$ dressed by a unitary $U$, evaluate $\tilde H = U^\dagger H U$ in $|\Phi\rangle$ using Wick’s theorem.
 
@@ -52,7 +52,7 @@ Each state defines its tangent projection and inner product. Special derivative 
 
 </details>
 
-## A state as a JAX PyTree { #variational-state-pytrees-and-ansatz-composition }
+## A state as a JAX PyTree
 
 In the [two-site example](https://github.com/LionSR/gaussianx#more-examples), `NonGaussian` pairs a product state with a Lang–Firsov transformation.
 
@@ -68,7 +68,7 @@ The displacement, both covariance matrices, and the coupling array are JAX array
 
 </figure>
 
-## Compiled loops and checkpoints { #design-invariants }
+## Compiled loops and checkpoints
 
 Each optimization or evolution step returns updated arrays with the same PyTree structure, allowing loops to be compiled with `jax.lax.scan` or `jax.lax.while_loop` and batched with `jax.vmap`.
 

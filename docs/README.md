@@ -1,4 +1,4 @@
-# Quantum many-body physics in JAX { #gaussianx-documentation }
+# Quantum many-body physics in JAX
 
 Compute ground states, thermal equilibrium properties, and real-time dynamics with Gaussian and non-Gaussian variational states in JAX.
 
@@ -10,7 +10,7 @@ Compute ground states, thermal equilibrium properties, and real-time dynamics wi
 
 <figcaption>
 
-In the [Kerr oscillator notebook](user_guide/lcgs.ipynb#kerr), [`RealTime`](reference/gaussianx/driver/index.md#gaussianx.driver.RealTime) evolves a [`GaussianSum`](reference/gaussianx/vqs/index.md#gaussianx.vqs.GaussianSum) of six coherent states whose interference reproduces the [collapse and revival](benchmarks/lcgs/gaussian_superpositions.md#3-bosonic-multi-gaussian-ad-tdvp-cat-revivals-and-bosehubbard-tunneling) missed by a single Gaussian.
+In the [Kerr oscillator notebook](user_guide/lcgs.ipynb#collapse-and-revival-in-a-kerr-oscillator), [`RealTime`](reference/gaussianx/driver/index.md#gaussianx.driver.RealTime) evolves a [`GaussianSum`](reference/gaussianx/vqs/index.md#gaussianx.vqs.GaussianSum) of six coherent states whose interference reproduces the [collapse and revival](benchmarks/lcgs/gaussian_superpositions.md#3-bosonic-multi-gaussian-ad-tdvp-cat-revivals-and-bosehubbard-tunneling) missed by a single Gaussian.
 
 </figcaption>
 
@@ -22,7 +22,7 @@ In the [Kerr oscillator notebook](user_guide/lcgs.ipynb#kerr), [`RealTime`](refe
 
 [Benchmark sizes and limits](benchmarks/index.md) · [Help reproduce a figure](benchmarks/queue.md) · [Notation and units](notation.md) · [Figure gallery](illustrations.md)
 
-## Energy variance in Slater determinant expansions { #navigation }
+## Energy variance in Slater determinant expansions
 
 An exact eigenstate has zero energy variance. The examples illustrate this on a [two-site Hubbard dimer](user_guide/examples.md) and an [eight-site fermion ring](user_guide/quickstart.ipynb) with hopping $t$ and nearest-neighbor repulsion $V$.
 
@@ -32,7 +32,7 @@ An exact eigenstate has zero energy variance. The examples illustrate this on a 
 
 <figcaption>
 
-[Superposing additional Slater determinants](user_guide/lcgs.ipynb#slater-branches) narrows the energy spread while barely shifting the mean energy; see the [experiments guide](user_guide/experiments.ipynb) for parameter sweeps over the repulsion $V$.
+[Superposing additional Slater determinants](user_guide/lcgs.ipynb#adding-determinants-on-the-ring) narrows the energy spread while barely shifting the mean energy; see the [experiments guide](user_guide/experiments.ipynb) for parameter sweeps over the repulsion $V$.
 
 </figcaption>
 
@@ -48,7 +48,7 @@ For electron–phonon systems, a [conditional displacement](user_guide/non_gauss
 
 <figcaption>
 
-[Custom Hamiltonians](user_guide/new_model.ipynb) reuse the same solvers; see the [architecture guide](user_guide/architecture.md#variational-execution-and-automatic-differentiation-dataflow) for the full optimization dataflow.
+[Custom Hamiltonians](user_guide/new_model.ipynb) reuse the same solvers; see the [architecture guide](user_guide/architecture.md#one-optimization-step) for the full optimization dataflow.
 
 </figcaption>
 

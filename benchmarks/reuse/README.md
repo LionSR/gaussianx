@@ -21,7 +21,7 @@ JAX_PLATFORMS=cpu python -B benchmarks/reuse/comparisons.py
 
 ### 1. Saved-root single-tangent reuse ($50\times50$, $t=1$, $g=5$, $\omega_b=10$, $T=0.2$, $\nu=0.60$)
 
-Both roots come from [`benchmarks.temperature.cuts.anchors()`](../temperature/cuts.py), restoring $A/B$ exchange symmetry on the uniform SC root and rechecking raw stationarity. One call to [`gaussianx.observable.linear_response.branch_derivative`](../../src/gaussianx/observable/linear_response.py) (`method="gmres"`, restart 24, up to 4 cycles, 20,001 unknowns) solves for the tangent $\delta x$ once and differentiates $\mu$, signed staggered density $\rho_s = (n_A - n_B)/4$, and free energy $f$ ($df/d\nu = 2\mu$) in the same joint direction.
+Both roots come from [`benchmarks.temperature.cuts.anchors()`](../temperature/cuts.py), restoring $A/B$ exchange symmetry on the uniform SC root and rechecking raw stationarity. One call to [`gaussianx.observable.response.branch_derivative`](../../src/gaussianx/observable/response.py) (`method="gmres"`, restart 24, up to 4 cycles, 20,001 unknowns) solves for the tangent $\delta x$ once and differentiates $\mu$, signed staggered density $\rho_s = (n_A - n_B)/4$, and free energy $f$ ($df/d\nu = 2\mu$) in the same joint direction.
 
 Both slopes are verified against refined independent finite-difference solves at $h = 2\times 10^{-5}$ and $h/2 = 10^{-5}$ (Richardson extrapolation) and against the constrained stiffness matrix $K = \partial(\mu,b)/\partial(\nu,\rho_s)$ via `two_sublattice.density_stiffness`.
 
@@ -145,7 +145,7 @@ Evaluated via `transformations.pullback_log_kernel` on `BosonGaussian.position_k
 For $H(t) = (X^2 + P^2)/4 - f(t) X$ on `vqs.Coherent` with step force $f_0 = 0.5$ and smooth pulse $f_0\sin^2(1.3 t)$ over $t \in [0, 4]$:
 
 - At $\Delta t = 0.0125$, RK4 achieves max error $6.10\times 10^{-10}$ (step) / $5.97\times 10^{-10}$ (pulse) with exact $O(\Delta t^4)$ scaling, versus Heun's $7.82\times 10^{-5}$ / $4.74\times 10^{-5}$ with exact $O(\Delta t^2)$ scaling.
-- `observable.linear_response.flow_susceptibility` matches analytic $\chi(z) = 2/(1-z^2)$ across $z = \omega + 0.15i$ to $3.22\times 10^{-15}$ and agrees with the time-domain Laplace transform of the RK4 impulse response to $6.67\times 10^{-5}$.
+- `observable.response.flow_susceptibility` matches analytic $\chi(z) = 2/(1-z^2)$ across $z = \omega + 0.15i$ to $3.22\times 10^{-15}$ and agrees with the time-domain Laplace transform of the RK4 impulse response to $6.67\times 10^{-5}$.
 
 ### 4. Bose-polaron vacuum agreement (4-mode recoil Hamiltonian)
 
@@ -161,8 +161,8 @@ At zero condensate density ($M=4$ modes, quartic LLP recoil $W_{kq} = k q / m_{\
 
 | Abstraction | Module | Reused across |
 |:--|:--|:--|
-| `branch_derivative` (GMRES & dense) | `gaussianx.observable.linear_response` | 50×50 Holstein ($\mu, \rho_s, f$), 4-spin cluster (field & constrained), 2-site thermal bond (full & 2-bit), phase-twisted hopping bond |
-| `flow_susceptibility` | `gaussianx.observable.linear_response` | Forced harmonic oscillator linear response $\chi(z)$ |
+| `branch_derivative` (GMRES & dense) | `gaussianx.observable.response` | 50×50 Holstein ($\mu, \rho_s, f$), 4-spin cluster (field & constrained), 2-site thermal bond (full & 2-bit), phase-twisted hopping bond |
+| `flow_susceptibility` | `gaussianx.observable.response` | Forced harmonic oscillator linear response $\chi(z)$ |
 | `tangent.linearize` & `response_weights` | `gaussianx.observable.tangent` | 4-mode Bose-polaron vacuum 1-boson & 2-boson spectra |
 | `SpinHamiltonian` + `CartanPhase` + `LocalRotation` | `gaussianx.operator.spin`, `gaussianx.transformations.cartan` | Local TFIM, disordered QSK, `SpinCoherent`, `ClusterState`, and cross-statistics `expect_product` |
 | `su2_single_site_twisted`, `fermion_twisted_expect`, `boson_twisted_expect` | `gaussianx.group.su2`, `gaussianx.gaussian.{fermion,boson}_twist` | Single conjugation rule across spin, fermion, and boson statistics through $\varphi=\pi$ |

@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from gaussianx import fock, lattice
-from gaussianx._compat import replace
+from copy import replace
 from gaussianx.ed import QuSpinEDBackend, plan
 from gaussianx.models import ngsed
 from gaussianx.models.ngsed import (

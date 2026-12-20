@@ -12,8 +12,9 @@ import jax.numpy as jnp
 from jax import Array
 from jax.scipy.special import gammainc
 
+from copy import replace
+
 from .. import dynamics, solvers
-from .._compat import replace
 from ..gaussian import bosons
 from ..operator.coupled import (
     _spin_boson_energy_terms as _energy_terms,
