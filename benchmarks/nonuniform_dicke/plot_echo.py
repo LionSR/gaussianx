@@ -1,7 +1,6 @@
 """Pair Guo et al. v3 panels with the archived 60-ion GaussianX echoes."""
 
 import argparse
-import csv
 import hashlib
 from io import BytesIO
 from pathlib import Path
@@ -13,6 +12,7 @@ import numpy as np
 from PIL import Image
 
 from gaussianx import plotting
+from gaussianx.experiment import write_rows
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE.parents[1] / "docs/assets/benchmarks/guo_2026_dicke"
@@ -95,51 +95,52 @@ def site_traces(echo, ref):
 
 def points(name, echo, ref, choices):
     """Export the same raw observations for each theory; prefix means aren't new shots."""
-    with (HERE / f"guo-{name}.csv").open("w", newline="") as stream:
-        writer = csv.writer(stream, lineterminator=chr(10))
-        writer.writerow(
-            "task theory id observable time_ms value err_lo err_hi prediction mc_se finding reason".split()
-        )
-        for m in choices:
-            for state in "xy":
-                exp = ref[state, 2]
-                for k in ["s2"] if name == "fig1g" else COLORS:
-                    label = "Normalized S²" if k == "s2" else "σ" + k
-                    for i, t in enumerate(exp["time_ms"]):
-                        y = exp[k][i]
-                        pred = echo[state, m][k][i]
-                        err = None if k == "s2" else exp["se_" + k][i]
-                        if err is None:
-                            finding, reason = (
-                                "inconclusive",
-                                "No error on the archived second moments",
-                            )
-                        elif m in SITE:
-                            finding, reason = (
-                                "inconclusive",
-                                "Individual phases unavailable",
-                            )
-                        else:
-                            finding = (
-                                "within" if y - err <= pred <= y + err else "outside"
-                            )
-                            reason = ""
-                        writer.writerow(
-                            [
-                                f"guo-{name}",
-                                m if m in SITE else f"m{m}",
-                                f"{state}-{k}-{i}",
-                                f"{label} from −{state}",
-                                t,
-                                y,
-                                err,
-                                err,
-                                pred,
-                                None,
-                                finding,
-                                reason,
-                            ]
+    rows = []
+    for m in choices:
+        for state in "xy":
+            exp = ref[state, 2]
+            for k in ["s2"] if name == "fig1g" else COLORS:
+                label = "Normalized S²" if k == "s2" else "σ" + k
+                for i, t in enumerate(exp["time_ms"]):
+                    y = exp[k][i]
+                    pred = echo[state, m][k][i]
+                    err = None if k == "s2" else exp["se_" + k][i]
+                    if err is None:
+                        finding, reason = (
+                            "inconclusive",
+                            "No error on the archived second moments",
                         )
+                    elif m in SITE:
+                        finding, reason = (
+                            "inconclusive",
+                            "Individual phases unavailable",
+                        )
+                    else:
+                        finding = (
+                            "within" if y - err <= pred <= y + err else "outside"
+                        )
+                        reason = ""
+                    rows.append(
+                        [
+                            f"guo-{name}",
+                            m if m in SITE else f"m{m}",
+                            f"{state}-{k}-{i}",
+                            f"{label} from −{state}",
+                            t,
+                            y,
+                            err,
+                            err,
+                            pred,
+                            None,
+                            finding,
+                            reason,
+                        ]
+                    )
+    write_rows(
+        HERE / f"guo-{name}.csv",
+        rows,
+        "task theory id observable time_ms value err_lo err_hi prediction mc_se finding reason".split(),
+    )
 
 
 def axes(fig, rect, letter, left, *, spin=False):

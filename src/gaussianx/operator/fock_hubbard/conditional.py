@@ -14,7 +14,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from ...gaussian import canonical, pfaffian
-from ...transformations.fock_unitary import _scaled_canonical_matrix
+from ...transformations.fock_unitary import scaled_canonical_matrix
 from ...vqs.slater import CanonicalSpinSlater, SpinSlater
 
 
@@ -30,7 +30,7 @@ def _make_spin_reps(
             return ("slater", jnp.zeros((L, 0), dtype=V.dtype), 0, L)
         if n == L:
             return ("slater", jnp.eye(L, dtype=V.dtype), L, L)
-        return ("canonical", _scaled_canonical_matrix(V, x, n), n, L)
+        return ("canonical", scaled_canonical_matrix(V, x, n), n, L)
 
     return _can_rep(ref.V_dn, ref.x_dn, n_dn), _can_rep(ref.V_up, ref.x_up, n_up)
 

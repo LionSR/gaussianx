@@ -197,25 +197,39 @@ def chain(L: int, j_par: float, j_perp: float, hz: float = 0.0, sx: float = 1.0)
     return kp.folded_kondo_chain(L, 2 * math.pi * j_perp, 2 * math.pi * j_par, hz=hz, sigma_x_imp=sx)
 
 
-def checkpointed(run: Run, H, state, dt: float, n: int, observe, stride: int):
-    """`evolve_parity_quench` in chunks of `CHUNK` steps; a restarted job resumes from `partial.npz`."""
-    path, done, leaves = run.path / "partial.npz", 0, None
-    if path.is_file():
-        with np.load(path) as f:
-            done, state = int(f["steps"]), copy.replace(state, Gamma_f=jnp.asarray(f["Gamma_f"]))
-            leaves = [f[f"o{i}"] for i in range(int(f["n_obs"]))]
+def checkpointed(run: Run, H, state, dt: float, n: int, observe, stride: int, *, chunk: int = CHUNK):
+    """`evolve_parity_quench` in chunks of `chunk` steps, resuming via `run.checkpointed`."""
+    state = state.evolution_state(H, real_time=True)
+    n_samples = n // stride + 1
+    obs0 = jax.tree.map(np.asarray, observe(state, H, state))
+    init_obs = jax.tree.map(
+        lambda x: np.concatenate([x[None], np.zeros((n_samples - 1, *x.shape), dtype=x.dtype)], axis=0),
+        obs0,
+    )
     step = jax.jit(lambda s, k: kp.evolve_parity_quench(H, s, dt, k, observe, stride=stride), static_argnums=1)
-    while done < n:
-        k = min(CHUNK, n - done)
-        state, obs = step(state, k)
-        new, treedef = jax.tree.flatten(obs)
-        new = [np.asarray(x) for x in new]
-        leaves = new if leaves is None else [np.concatenate([a, b[1:]]) for a, b in zip(leaves, new, strict=True)]
-        done += k
-        if done < n:
-            np.savez(path, steps=done, Gamma_f=np.asarray(state.Gamma_f), n_obs=len(leaves), **{f"o{i}": a for i, a in enumerate(leaves)})
-    path.unlink(missing_ok=True)
-    return treedef.unflatten(leaves)
+    chunk_steps = max(stride, (chunk // stride) * stride)
+
+    def advance(carry):
+        done, s, history = carry
+        done_i = int(done)
+        k = min(chunk_steps, n - done_i)
+        s_next, seg = step(s, k)
+        i0, i1 = done_i // stride, (done_i + k) // stride
+
+        def _write(buf, new):
+            out = buf.copy()
+            arr = np.asarray(new)
+            if i0 == 0:
+                out[: i1 + 1] = arr
+            else:
+                out[i0 + 1 : i1 + 1] = arr[1:]
+            return out
+
+        return np.int64(done_i + k), s_next, jax.tree.map(_write, history, seg)
+
+    init = (np.int64(0), state, init_obs)
+    _, _, history = run.checkpointed(init, advance, lambda carry: int(carry[0]) >= n)
+    return history
 
 
 def ground(_run: Run, p: Ground):

@@ -57,6 +57,23 @@ def _advance_from(state, k, h):
     return jax.tree.map(lambda y, dy: y + h * dy, state, k)
 
 
+def heun_step_t(rhs, state, t, dt, *args, k1=None):
+    """Fixed 2nd-order explicit Heun step for non-autonomous `rhs(state, t, *args)`."""
+    if k1 is None:
+        k1 = rhs(state, t, *args)
+    k2 = rhs(_advance_from(state, k1, dt), t + dt, *args)
+    return _advance_from(
+        state,
+        jax.tree.map(lambda a, b: 0.5 * (a + b), k1, k2),
+        dt,
+    )
+
+
+def heun_step(rhs, state, dt, *args, k1=None):
+    """Fixed 2nd-order explicit Heun step on an array PyTree; JIT the outer loop."""
+    return heun_step_t(lambda y, _t, *a: rhs(y, *a), state, 0.0, dt, *args, k1=k1)
+
+
 # Stage s evaluates at state + a dt k_{s-1} and time t + c dt; rows (a, b, c) with weight b.
 _RK4_STAGES = (
     (0.0, 1.0 / 6.0, 0.0),
@@ -283,8 +300,36 @@ def gl4_step(rhs, state, dt, *args, k1=None, tol=1e-12, max_iter=12):
     )
 
 
-STEPPERS = {"rk4": rk4_step_t, "midpoint": midpoint_step_t, "gl4": gl4_step_t}
+STEPPERS = {
+    "heun": heun_step_t,
+    "rk4": rk4_step_t,
+    "midpoint": midpoint_step_t,
+    "gl4": gl4_step_t,
+}
 """Non-autonomous integrators `stepper(rhs, y, t, dt, *args, k1=None)` by name."""
+
+
+_YOSHIDA4_W1 = 1.0 / (2.0 - 2.0 ** (1.0 / 3.0))
+
+
+def yoshida4_weights(dt: float | Array = 1.0) -> tuple[float | Array, float | Array, float | Array]:
+    r"""Fourth-order Yoshida symmetric splitting substeps $(w_1\,\mathrm{d}t,\, w_0\,\mathrm{d}t,\, w_1\,\mathrm{d}t)$.
+
+    Composing a time-reversible second-order step $S_2(h)$ as
+    $S_4(\mathrm{d}t) = S_2(w_1\,\mathrm{d}t)\,S_2(w_0\,\mathrm{d}t)\,S_2(w_1\,\mathrm{d}t)$
+    with
+
+    $$
+    w_1 = \frac{1}{2 - 2^{1/3}}, \qquad w_0 = 1 - 2 w_1 = -\frac{2^{1/3}}{2 - 2^{1/3}}
+    $$
+
+    cancels the $O(\mathrm{d}t^3)$ error ($2 w_1 + w_0 = 1$, $2 w_1^3 + w_0^3 = 0$) while
+    preserving time reversibility and unitarity or symplecticity. Accepts either a Python
+    float or a traced JAX scalar `dt`.
+    """
+    w1 = _YOSHIDA4_W1 * dt
+    w0 = dt - 2.0 * w1
+    return w1, w0, w1
 
 
 def stepper(integrator: str):
@@ -491,3 +536,32 @@ def tridiagonal_pade_evolve(
         return state
 
     return jax.lax.fori_loop(0, n_steps, step, psi)
+
+
+__all__ = [
+    "GL4Coeffs",
+    "GL4_COEFFS",
+    "STEPPERS",
+    "diffeqsolve",
+    "fixed_point_step",
+    "gl4_step",
+    "gl4_step_t",
+    "heun_step",
+    "heun_step_t",
+    "max_abs",
+    "midpoint_step",
+    "midpoint_step_t",
+    "pade_poles",
+    "record_path",
+    "record_steps",
+    "rk4_step",
+    "rk4_step_t",
+    "singlet_covariance",
+    "singlet_rhs",
+    "step",
+    "stepper",
+    "strided",
+    "substeps",
+    "tridiagonal_pade_evolve",
+    "yoshida4_weights",
+]

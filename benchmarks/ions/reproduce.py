@@ -23,10 +23,15 @@ def check_states():
     E = ions.energy(K, ions.dipolar(4), 0.42, C, lam, jnp.zeros(8), vacuum)
     E = E - w.sum() / 2
     assert_allclose(E, -0.7439494523, atol=1e-10, rtol=0)
+    # Negative controls: removing the Lang-Firsov shift raises E; uniform state breaks S(pi) = 4.
+    E_wrong = ions.energy(K, ions.dipolar(4), 0.42, C, jnp.zeros_like(lam), jnp.zeros(8), vacuum) - w.sum() / 2
+    assert float(E_wrong - E) > 0.1
     assert_allclose(ions.phonons(w, M, C, lam, z, vacuum)[1], 0, atol=1e-14)
     assert_allclose(
         ions.structure_factor(C, jnp.array([0.0, jnp.pi])), [0.0, 4.0], atol=1e-14
     )
+    C_uniform = fermions.normal_covariance(jnp.full((4, 4), 0.0) + 0.5 * jnp.eye(4))
+    assert float(abs(ions.structure_factor(C_uniform, jnp.array([jnp.pi]))[0] - 4.0)) > 1.0
     print("shift", float(E))
 
 
@@ -40,8 +45,12 @@ def reproduce():
     assert_allclose(
         (g * w[:, None, :]) @ g.mT, np.broadcast_to(np.eye(N), K.shape), atol=1e-13
     )
+    # Negative controls: rescaling g breaks completeness; wrong stiffness coefficient breaks K M = M w^2.
+    assert np.max(abs(((1.01 * g) * w[:, None, :]) @ (1.01 * g).mT - np.eye(N))) > 0.01
     residual = np.max(abs(K @ M - M * w[:, None, :] ** 2))
     assert residual < 1e-9
+    K_wrong = np.asarray(ions.stiffness(N, 10.0**xi, coefficient=1.0))
+    assert np.max(abs(K_wrong @ M - M * w[:, None, :] ** 2)) > 1.0
     print(
         "max mode residual",
         float(residual),
@@ -54,6 +63,8 @@ def reproduce():
     assert_allclose(offset, -N, atol=1e-9, rtol=0)
     assert_allclose(h, -2, atol=1e-10, rtol=0)
     assert_allclose(c[:, 1:], 0, atol=1e-9)
+    _, offset_wrong, _ = ions.displaced_terms(w, 1.01 * g, 1.0)
+    assert np.min(abs(offset_wrong + N)) > 0.5
     beta = np.array([0.1, 0.01, 0.001])
     transverse = ions.stiffness(N, beta, coefficient=1.0)
     J = np.asarray(ions.exchange(transverse))[:, 23, 24:]

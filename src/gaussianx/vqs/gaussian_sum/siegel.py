@@ -12,7 +12,6 @@ from typing import Any
 
 from jax import Array
 import jax.numpy as jnp
-from jax.scipy.linalg import solve_triangular
 import numpy as np
 
 from ...gaussian import bosons, overlap
@@ -32,20 +31,8 @@ def _sym_from_triu(vec: Array, n: int) -> Array:
 
 def _extract_pure_boson_lk(Gamma_b: Array) -> tuple[Array, Array, Array, Array]:
     r"""Extract Cholesky factor `L`, `L^{-1}`, symmetric chirp `K = X^{-1} Y`, and `log det X`."""
-    n = Gamma_b.shape[-1] // 2
-    X = 0.5 * (Gamma_b[..., :n, :n] + Gamma_b[..., :n, :n].mT)
-    Y = Gamma_b[..., :n, n:]
-    L = jnp.linalg.cholesky(X)
-    eye = jnp.broadcast_to(jnp.eye(n, dtype=L.dtype), L.shape)
-    Linv = solve_triangular(L, eye, lower=True)
-    P = Linv.mT @ Linv
-    K = P @ Y
-    K = 0.5 * (K + K.mT)
-    log_det_X = 2.0 * jnp.sum(jnp.log(jnp.linalg.diagonal(L)), axis=-1)
+    _, L, Linv, _, K, log_det_X = bosons.siegel_factors(Gamma_b)
     return L, Linv, K, log_det_X
-
-
-_pure_boson_cov_from_xk = bosons.pure_covariance_from_xk
 
 
 def _fast_squeezed_overlap(

@@ -39,6 +39,7 @@ import numpy as np
 
 from .. import dynamics
 from ..gaussian import wigner
+from ..lattice import PeriodicLattice
 from ..vqs.wigner_sum import WignerGaussianSum
 
 
@@ -95,41 +96,19 @@ class KerrLatticeSpec:
         eta: float = 1.0,
     ) -> "KerrLatticeSpec":
         r"""Construct a periodic $L \times L$ 2D driven-dissipative Bose–Hubbard lattice (`2507.14076` Eq. 17)."""
-        edges: list[tuple[int, int]] = []
-        for x in range(L):
-            for y in range(L):
-                i = x * L + y
-                ix = ((x + 1) % L) * L + y
-                iy = x * L + ((y + 1) % L)
-                if L > 2:
-                    edges.append((i, ix))
-                    edges.append((i, iy))
-                else:
-                    # On 2x2 periodic, each unordered pair has multiplicity 2 in sum_{<i,j>}
-                    edges.append((i, ix))
-                    edges.append((i, iy))
-        # Deduplicate unordered edges for L > 2; for L = 2 keep distinct unordered bonds with J_hop = J / 2
-        if L == 2:
-            uniq = sorted({(min(a, b), max(a, b)) for a, b in edges})
-            return cls(
-                n_modes=4,
-                U=U,
-                Delta=Delta,
-                G=G,
-                gamma=gamma,
-                eta=eta,
-                hop_edges=tuple(uniq),
-                J_hop=J / 2.0,
-            )
+        if L < 2:
+            raise ValueError(f"2D lattice side L must be >= 2, got {L}.")
+        lat = PeriodicLattice.square(L, L)
+        edges = lat.edges()
         return cls(
-            n_modes=L * L,
+            n_modes=lat.n_sites,
             U=U,
             Delta=Delta,
             G=G,
             gamma=gamma,
             eta=eta,
-            hop_edges=tuple(edges),
-            J_hop=J / 4.0,
+            hop_edges=tuple((int(i), int(j)) for i, j in edges),
+            J_hop=float(J) * lat.n_sites / (2 * len(edges)),
         )
 
     @classmethod
