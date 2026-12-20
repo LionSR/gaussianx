@@ -118,6 +118,10 @@ Use **dimensionless generators** `Omega_b`, `Omega_m`, and `Omega_f`. Do not pas
 
 For **one fermion mode** of energy $\epsilon > 0$, $\Omega_f = \mathrm{diag}(\beta\epsilon, -\beta\epsilon)$ gives occupation $1/(1 + e^{\beta\epsilon})$.
 
+For the Hubbard model, `hubbard_equilibrium` and `kraus_hubbard` write the uniform potential as $+\mu N$. The chemical potential passed to `mean_field.bcs_at_potential` has the opposite sign. With the convention $-\mu_\sigma N_\sigma$ of `SpinImbalancedHubbard`, set $\mu_\uparrow=\mu_\downarrow=-\mu$ for the same potential. Replacing $u n_\uparrow n_\downarrow$ by $u(n_\uparrow-1/2)(n_\downarrow-1/2)$ adds $-uN/2+uV/4$ on $V$ sites.
+
+The Hubbard lattice solvers and `attractive_gaussian_bounds` count one bond on a periodic axis of length two. For this convention use `dispersion_cubic(..., double_bonds=False)`. Counting the two directions separately gives levels $\pm2t$ in place of $\pm t$ on the two-site ring. Set `double_bonds=True` in both the dispersion and the bound for this convention.
+
 In the Hubbard singlet block the Gibbs limit assigns weight $1/2$ to each zero mode. At zero temperature the derivative of the spectral projector requires a gap about zero. For the free uniform gas the numerical tolerance at the Fermi level is $32\epsilon_{\mathrm{mach}}\max_k|\varepsilon_k|$. Comparing two computed levels in a partially occupied shell uses twice this tolerance.
 
 At fixed integer particle number, `FermionGaussian.fermi_sea` fills the lowest $N$ orbitals. For $0<N<N_f$ its occupied projector is differentiable when $\varepsilon_N<\varepsilon_{N+1}$ in increasing order with indices starting at one. Degeneracies within either subspace are allowed. A degeneracy across the cut leaves the occupied subspace nonunique.

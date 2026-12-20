@@ -93,10 +93,8 @@ class SpinSlater(_PureState, _ProjectedFlow):
     @property
     def Gamma_f(self):
         r"""Dense $\langle C C^\dagger \rangle$ in blocked down/up order, formed only on request."""
-        D, U = self.down, self.up
-        Z = jnp.zeros((D.shape[0], U.shape[0]), dtype=jnp.result_type(D, U))
-        P = jnp.block([[D @ D.conj().T, Z], [Z.T, U @ U.conj().T]])
-        return fermions.normal_covariance(P.T)
+        X = fermions.spin_block_orbitals(self.down, self.up)
+        return fermions.normal_covariance((X @ X.conj().mT).mT)
 
     def entropy(self):
         """A normalized Slater state is pure at every fixed particle count."""

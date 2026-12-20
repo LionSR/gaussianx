@@ -22,7 +22,7 @@ from jax import Array
 from jax.scipy.linalg import solve_triangular
 import numpy as np
 
-from ..gaussian import bosons, overlap, transition
+from ..gaussian import bosons, fermions, overlap, transition
 from ..lattice import PeriodicLattice
 from ..transformations.cartan import (
     CartanPhase,
@@ -482,11 +482,8 @@ def _lift_spin_slater(state: SpinSlater, space: FermionFock) -> Array:
         v_dn = _slater_fixed_k_vector(state.down, n_s, k_dn)
         v_up = _slater_fixed_k_vector(state.up, n_s, k_up)
         return (v_dn[:, None] * v_up[None, :]).reshape(-1)
-    # Embed into 2N-mode block-diagonal SlaterKet (down modes precede up modes -> zero extra sign!)
     cdtype = jnp.result_type(state.down, state.up, jnp.complex128)
-    z_du = jnp.zeros((n_s, k_up), dtype=cdtype)
-    z_ud = jnp.zeros((n_s, k_dn), dtype=cdtype)
-    U_full = jnp.block([[state.down.astype(cdtype), z_du], [z_ud, state.up.astype(cdtype)]])
+    U_full = fermions.spin_block_orbitals(state.down, state.up).astype(cdtype)
     return _lift_slater_ket(SlaterKet(U_full), space)
 
 

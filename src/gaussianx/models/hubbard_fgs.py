@@ -38,13 +38,14 @@ import numpy as np
 from jax import Array
 
 from .. import solvers
-from ..driver import relax_stationary
+from .._compat import replace
 from ..gaussian import fermions
 from ..geometry.manifolds import project_grassmann, retract_orthonormal
 from ..geometry.tangent import qr_orthonormalize
+from ..quadrature import complete_elliptic_ke
 from ..results import SolveResult
 from ..lattice import PeriodicLattice, circulant_matrix, dispersion_cubic, rectangular_hopping
-from ..minimizers import minimize, minimize_multistart
+from ..minimizers import ImaginaryTimeFlow, ManifoldProblem, minimize, minimize_multistart
 from ..operator.hubbard import Hubbard
 from ..vqs.gaussian import FermionGaussian
 from .hubbard_equilibrium import filling_modes
@@ -235,6 +236,18 @@ def exact_two_body_binding_energy_1d(
     return float(_exact_eb_root(eps_p, -u_val))
 
 
+@jax.jit
+def _square_binding_residual(log_e: Array, t: Array, u: Array) -> Array:
+    r"""The square-lattice resolvent at $E_b=\exp(\ell)$, inverted before adding $U$."""
+    e = jnp.exp(log_e)
+    w = e + 8 * t
+    # Compute the complementary modulus directly. Even when m rounds to
+    # one or exp(log_e) underflows, exp(log_e/2) is still resolved.
+    b = jnp.exp(0.5 * log_e) * jnp.sqrt(e + 16 * t) / w
+    K, _ = complete_elliptic_ke((8 * t / w) ** 2, b0=b)
+    return (0.5 * jnp.pi) * w / K.real + u
+
+
 def exact_two_body_binding_energy_2d(
     U: float,
     *,
@@ -258,7 +271,7 @@ def exact_two_body_binding_energy_2d(
         |U| = \mathrm{AGM}\big(w,\sqrt{E_b(E_b+16t)}\big).
     $$
 
-    Solve for $\log E_b$ to retain relative accuracy at weak attraction.
+    Use `solvers.zero` on $\log E_b$ to retain relative accuracy at weak attraction.
     There $E_b\sim64t\exp(-8\pi t/|U|)$, whereas the lowest mode of any
     fixed quadrature contributes a pole at zero.
     """
@@ -271,18 +284,15 @@ def exact_two_body_binding_energy_2d(
     if t_val == 0:
         return -u_val
     if L is None and n_quad is None:
-        from scipy.optimize import brentq
-        from scipy.special import agm
-
-        def residual(log_e):
-            e = np.exp(log_e)
-            return agm(e + 8*t_val, np.sqrt(e)*np.sqrt(e + 16*t_val)) + u_val
-
-        lower = np.log(np.nextafter(0.0, 1.0))
-        if residual(lower) >= 0:
-            return 0.0
-        upper = np.log(-u_val) + 1.0
-        return float(np.exp(brentq(residual, lower, upper, xtol=2e-14)))
+        with jax.enable_x64():
+            lower = np.log(np.nextafter(0.0, 1.0))
+            if _square_binding_residual(lower, t_val, u_val) >= 0:
+                return 0.0
+            upper = np.log(-u_val) + 1.0
+            root, _, _ = solvers.zero(
+                _square_binding_residual, lower, upper, t_val, u_val, xtol=2e-14
+            )
+            return float(np.exp(root))
     grid_n = int(n_quad) if L is None else int(L)
     eps_p = 4.0 * t_val + dispersion_cubic((grid_n, grid_n), J=t_val, double_bonds=False)
     return float(_exact_eb_root(eps_p, -u_val))
@@ -546,7 +556,8 @@ def solve_balanced_hubbard_fgs(
 ) -> BalancedHubbardFGSResult:
     r"""Solve the spin-balanced fixed-filling attractive Fermi–Hubbard FGS ground state.
 
-    The methods have the following convergence tests.
+    Each pair of neighbours on a periodic axis of length two is counted
+    once. The methods have the following convergence tests.
 
     - `method="bcs"` (default for translationally invariant PBC lattices): solves the
       exact momentum-space BCS gap and number equations via `observable.mean_field.bcs_at_filling`
@@ -679,6 +690,7 @@ def orbital_imaginary_time_rhs(orbitals: Array, H: Hubbard, *, up_holes: bool = 
 _hole_velocity = partial(orbital_imaginary_time_rhs, up_holes=True)
 
 
+@partial(jax.jit, static_argnames=("up_holes",))
 def relax_hubbard_determinant(
     H: Hubbard,
     trial: Array | SpinSlater,
@@ -713,24 +725,21 @@ def relax_hubbard_determinant(
         trial = jnp.asarray(trial, dtype=jnp.result_type(H.hopping, trial, 1.0))
         velocity = _hole_velocity if up_holes else orbital_imaginary_time_rhs
         retract = retract_orthonormal if up_holes else qr_orthonormalize
-    x, steps, _ = relax_stationary(
-        velocity, trial, H, dt, tol, max_steps,
-        retract_every=1, retract_fn=retract,
+
+    def gaussian(x):
+        if separated:
+            return FermionGaussian(x.Gamma_f)
+        if up_holes:
+            return FermionGaussian.from_spin_block(jnp.eye(len(x), dtype=x.dtype) - x @ x.conj().T)
+        return FermionGaussian.from_density(x.conj() @ x.mT)
+
+    problem = replace(
+        ManifoldProblem.from_state(lambda x: H.energy(gaussian(x)), trial),
+        flow_fn=lambda x: velocity(x, H),
     )
-    residual = jnp.max(jnp.stack([
-        jnp.max(abs(v), initial=0.0) for v in jax.tree.leaves(velocity(x, H))
-    ]))
-    if separated:
-        state = FermionGaussian(x.Gamma_f)
-    elif up_holes:
-        state = FermionGaussian.from_spin_block(jnp.eye(len(x),dtype=x.dtype)-x @ x.conj().T)
-    else:
-        state = FermionGaussian.from_density(x.conj() @ x.mT)
-    energy = H.energy(state)
-    return SolveResult(
-        state, residual, steps,
-        (residual <= tol) & jnp.isfinite(energy), energy,
-    )
+    solver = ImaginaryTimeFlow(dt, tol, max_steps, retract_every=1, retract_fn=retract)
+    result = minimize(problem, trial, solver)
+    return replace(result, value=gaussian(result.value))
 
 
 def spin_spiral_determinant(

@@ -33,10 +33,12 @@ from jax.scipy.linalg import expm
 import numpy as np
 
 from .. import fock
+from .._compat import replace
 from ..gaussian import fermions, metaplectic
 from ..geometry.manifolds import UnitaryGroupManifold
 from ..minimizers import ManifoldProblem, minimize_multistart
 from ..observable import purification as pur
+from ..results import SolveResult
 from ..vqs import FermionGaussian
 
 
@@ -278,46 +280,6 @@ def xy_interval_covariance(
 # ---------------------------------------------------------------------------
 
 
-@jax.custom_vjp
-def _fock_rho_entropy(rho: Array) -> Array:
-    r"""Degeneracy-free von Neumann entropy $-\mathrm{tr}(\rho \ln \rho)$ of a Hermitian density matrix."""
-    H = 0.5 * (rho + rho.conj().mT)
-    p = jnp.linalg.eigvalsh(H)
-    rdtype = p.dtype
-    eps = jnp.asarray(1.0e-15 if rdtype == jnp.float64 else 1.0e-7, dtype=rdtype)
-    p_c = jnp.clip(p, 0.0, 1.0)
-    safe_p = jnp.where(p_c > eps, p_c, 1.0)
-    return -jnp.sum(jnp.where(p_c > eps, p_c * jnp.log(safe_p), 0.0), axis=-1)
-
-
-def _fock_rho_entropy_fwd(rho: Array):
-    H = 0.5 * (rho + rho.conj().mT)
-    p, U = jnp.linalg.eigh(H)
-    rdtype = p.dtype
-    eps = jnp.asarray(1.0e-15 if rdtype == jnp.float64 else 1.0e-7, dtype=rdtype)
-    p_c = jnp.clip(p, 0.0, 1.0)
-    safe_p = jnp.where(p_c > eps, p_c, 1.0)
-    val = -jnp.sum(jnp.where(p_c > eps, p_c * jnp.log(safe_p), 0.0), axis=-1)
-    return val, (p_c, U)
-
-
-def _fock_rho_entropy_bwd(res, g_out: Array):
-    p_c, U = res
-    rdtype = p_c.dtype
-    eps = jnp.asarray(1.0e-14 if rdtype == jnp.float64 else 1.0e-6, dtype=rdtype)
-    p_safe = jnp.clip(p_c, eps, 1.0)
-    # dS = -Tr(d rho (log rho + I)); JAX Wirtinger grad satisfies Re sum(g * d rho) = Re Tr(g^T d rho)
-    # => g_wirtinger = (-(log rho + I))^T = (-(log rho + I))^* since log rho + I is Hermitian.
-    w = jnp.where(p_c > 0.5 * eps, -(jnp.log(p_safe) + 1.0), 0.0)
-    grad_euc = (U * w[..., None, :]) @ U.conj().mT
-    grad_euc = 0.5 * (grad_euc + grad_euc.conj().mT)
-    g_scale = g_out[..., None, None] if g_out.ndim > 0 else g_out
-    return (g_scale * grad_euc.conj(),)
-
-
-_fock_rho_entropy.defvjp(_fock_rho_entropy_fwd, _fock_rho_entropy_bwd)
-
-
 def _fermionic_swap_ba_prime(dtype=jnp.complex128) -> Array:
     r"""Build the exact graded fermionic mode-swap matrix $|n_A, n_B, n_{A'}, n_{B'}\rangle \mapsto (-1)^{n_B n_{A'}} |n_A, n_{A'}, n_B, n_{B'}\rangle$."""
     sw = np.zeros((16, 16), dtype=np.complex128)
@@ -353,7 +315,7 @@ def exact_fermion_nongaussian_eop(
     tol: float = 1.0e-10,
     max_steps: int = 400,
     seed: int = 0,
-) -> pur.PurificationResult:
+) -> SolveResult:
     r"""Exact Fock-space non-Gaussian EoP for $N_A = N_B = 1$, $N_{A'} = N_{B'} = 1$ (Conjecture 1 / Table V).
 
     Lifts the minimal canonical 4-mode fermionic Gaussian purification of $\Gamma_{m,AB}$ into
@@ -374,10 +336,10 @@ def exact_fermion_nongaussian_eop(
 
     Returns
     -------
-    PurificationResult
-        Optimal non-Gaussian EoP in nats (`value`), optimal $4 \times 4$ purifying unitary
-        (`M_opt`), lifted canonical purified covariance (`Gamma_pure`), gradient residual,
-        steps, convergence flag, and per-restart objective values.
+    SolveResult
+        Optimal $4 \times 4$ purifying unitary in `value` and the non-Gaussian EoP in nats in
+        `objective`; `aux` holds the canonical purified covariance (`"Gamma_pure"`) and the
+        final objective of every start (`"start_objectives"`).
     """
     if Gamma_m_AB.shape != (4, 4):
         raise ValueError(
@@ -405,7 +367,7 @@ def exact_fermion_nongaussian_eop(
             psi_u = (psi_mat @ U.T).reshape((16,))
             M_re = (sw @ psi_u).reshape((4, 4))
             rho_aa = M_re @ M_re.conj().T
-            return _fock_rho_entropy(rho_aa)
+            return fock.vn_entropy(rho_aa)
 
     elif mode == "full_u4_pinched":
         sw = _fermionic_swap_ba_prime(cdtype)
@@ -415,7 +377,7 @@ def exact_fermion_nongaussian_eop(
             psi_u = (psi_mat @ U.T).reshape((16,))
             M_re = (sw @ psi_u).reshape((4, 4))
             rho_aa = (M_re @ M_re.conj().T) * par_mask
-            return _fock_rho_entropy(rho_aa)
+            return fock.vn_entropy(rho_aa)
 
     elif mode == "full_u4_qubit":
         sw = _qubit_swap_ba_prime(cdtype)
@@ -425,7 +387,7 @@ def exact_fermion_nongaussian_eop(
             psi_u = (psi_mat @ U.T).reshape((16,))
             M_re = (sw @ psi_u).reshape((4, 4))
             rho_aa = M_re @ M_re.conj().T
-            return _fock_rho_entropy(rho_aa)
+            return fock.vn_entropy(rho_aa)
 
     else:
         raise ValueError(
@@ -450,15 +412,7 @@ def exact_fermion_nongaussian_eop(
 
     problem = ManifoldProblem.from_manifold(manifold, obj_fn)
     res = minimize_multistart(problem, U_starts, tol=tol, max_steps=max_steps)
-    return pur.PurificationResult(
-        value=res.objective,
-        M_opt=res.value,
-        Gamma_pure=Gm_pure,
-        residual=res.residual,
-        steps=res.steps,
-        converged=res.converged,
-        all_values=res.aux,
-    )
+    return replace(res, aux={"Gamma_pure": Gm_pure, "start_objectives": res.aux})
 
 
 __all__ = [

@@ -32,7 +32,7 @@ import jax.numpy as jnp
 from jax import Array, lax
 from jax.scipy.linalg import expm
 
-from ..gaussian import canonical, fock_slater, pfaffian
+from ..gaussian import canonical, fermion_overlap, fock_slater, pfaffian
 from .base import Unitary
 
 
@@ -482,7 +482,7 @@ class SpinControlledRotation(Unitary):
     ) -> Array:
         r"""Exact spin-$\uparrow$ trace overlap factor $\mathrm{Tr}_\uparrow[\rho_{0\uparrow}\,\mathcal{D}(R_\uparrow(d_{\text{bra}})^\dagger R_\uparrow(d_{\text{ket}}))]$.
 
-        Uses $\det_{\mathrm{smooth}}(W_\uparrow^\dagger M W_\uparrow)$ for pure
+        Uses the Slater overlap $\langle W_\uparrow | M W_\uparrow \rangle$ for pure
         `SpinSlater` and `canonical.exterior_trace_fourier` on the normalized
         one-body weight matrix $\tilde{A}_\uparrow M$ for `CanonicalSpinSlater`.
         """
@@ -493,13 +493,7 @@ class SpinControlledRotation(Unitary):
         batch = M.shape[:-2]
 
         if kind == "slater":
-            W_up = ref.up
-            n_up = int(W_up.shape[-1])
-            dt = jnp.result_type(M, W_up)
-            if n_up == 0:
-                return jnp.ones(batch, dtype=dt)
-            ov = W_up.conj().mT @ M @ W_up
-            return pfaffian.det_smooth(ov)
+            return fermion_overlap.slater_overlap(ref.up, M @ ref.up)
 
         L = ref.n_sites
         n_up = ref.n_up

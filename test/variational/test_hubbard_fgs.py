@@ -382,6 +382,10 @@ def test_square_binding_infinite_volume_and_weak_attraction():
         assert hf.exact_two_body_binding_energy_2d(-1.0, n_quad=256) > 1000*weak
         np.testing.assert_allclose(hf.exact_two_body_binding_energy_2d(-2.0, t=2.0),2*weak,rtol=2e-13,atol=0)
         assert hf.exact_two_body_binding_energy_2d(-3.0,t=0.0) == 3.0
+        # The elliptic parameter has rounded to one long before this pole.
+        deep = hf.exact_two_body_binding_energy_2d(-.04)
+        np.testing.assert_allclose(deep, 64*np.exp(-8*np.pi/.04), rtol=3e-13, atol=0)
+        assert hf.exact_two_body_binding_energy_2d(-.01) == 0.
 
 
 def test_paired_frame_flow_at_fixed_spin_imbalance():

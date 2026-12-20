@@ -15,10 +15,10 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from gaussianx.driver import relax_stationary
 from gaussianx.experiment import Config, Run, records, run_cli, sweep, write_rows
 from gaussianx.geometry.tangent import qr_orthonormalize
 from gaussianx.lattice import dispersion_cubic, rectangular_hopping
+from gaussianx.minimizers import minimize
 from gaussianx.models import hubbard_equilibrium as eq
 from gaussianx.models import hubbard_fgs as hf
 from gaussianx.operator import Hubbard
@@ -101,10 +101,8 @@ def trajectory(c):
 
     @jax.jit
     def full(state):
-        s, k, r = relax_stationary(
-            FermionGaussian.imaginary_time_rhs, state, H, 0.001, 1e-14, 30
-        )
-        return s.Gamma_f, H.energy(s), k, r
+        sol = minimize(H, state, "flow", dt=0.001, tol=1e-14, max_steps=30)
+        return sol.value.Gamma_f, sol.objective, sol.steps, sol.residual
 
     @jax.jit
     def compact(frame):

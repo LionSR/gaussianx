@@ -33,7 +33,6 @@ from .._compat import replace
 from ..gaussian import fermions, lindblad
 from ..lattice import PeriodicLattice, dispersion_cubic, rectangular_hopping
 from ..minimizers import SolveResult, fermion_gibbs_fixed_point, minimize
-from ..observable.mean_field import bcs_at_potential, thermal_gap
 from ..observable.pairing import (
     PairingWitnessResult,
     gaussian_pairing,
@@ -45,6 +44,7 @@ from ..operator.hubbard import Hubbard
 from ..vqs._base import fermion_field
 from ..vqs.gaussian import FermionGaussian
 from ..vqs.quartet import CollinearGeminals, QuartetGaussian, nambu_to_interleaved_majorana
+from .hubbard_equilibrium import ExactGHFTResult, half_filled_bcs, uniform_bcs
 
 
 # ---------------------------------------------------------------------------
@@ -65,7 +65,7 @@ def kraus_hubbard_hamiltonian(
 ) -> tuple[Hubbard, float]:
     r"""Build a 2D square-lattice spin-$1/2$ Hubbard Hamiltonian and constant shift.
 
-    When `shifted_interaction=True`, represents $u\sum_x(n_{x\uparrow}-\tfrac12)(n_{x\downarrow}-\tfrac12)$
+    The potential enters as $+\mu N$. When `shifted_interaction=True`, the model represents $u\sum_x(n_{x\uparrow}-\tfrac12)(n_{x\downarrow}-\tfrac12)$
     by absorbing $-u/2$ into the diagonal one-body matrix and returning
     `e_const = 0.25 * u * Lx * Ly`. When `V_trap != 0`, adds the harmonic confinement
     $V_t \bigl[(\tfrac{L_x+1}{2} - h)^2 + (\tfrac{L_y+1}{2} - v)^2\bigr]$ (`1005.5284` Eq. 25).
@@ -88,16 +88,6 @@ def kraus_hubbard_hamiltonian(
     return Hubbard(hopping, jnp.asarray(u, dtype=jnp.float64)), e_const
 
 
-class ExactGHFTResult(NamedTuple):
-    """Exact Bach–Lieb–Solovej analytical gHFT result for the homogeneous 2D Hubbard model."""
-
-    energy: float
-    free_energy: float
-    n_per_spin: float
-    gap: float
-    pairing: float
-
-
 def exact_homogeneous_ghft_2d(
     shape: tuple[int, int],
     *,
@@ -109,39 +99,35 @@ def exact_homogeneous_ghft_2d(
 ) -> ExactGHFTResult:
     r"""Exact 2-parameter Bach–Lieb–Solovej gHFT solution on a PBC $L_x \times L_y$ Hubbard lattice.
 
-    Attractive couplings give the uniform BCS state at chemical potential `mu`,
-    repulsive ones the half-filled Néel state. Both gaps are bracketed
-    (`observable.mean_field`), so the result stays accurate at the transition.
-    """
-    n_sites = shape[0] * shape[1]
-    b = np.inf if beta is None else float(beta)
-    mu_eff_base = mu - 0.5 * u if shifted_interaction else mu
-    with jax.enable_x64():
-        eps = np.asarray(dispersion_cubic(shape, J=t))
-        if u <= 0.0:
-            delta, ns, _ = bcs_at_potential(eps, u, -mu_eff_base, b)
-        else:
-            delta, ns = thermal_gap(eps, 0.5 * u, b), 0.5
-    delta, ns = float(delta), float(ns)
-    pair_en = n_sites * delta * delta / abs(u) if u != 0.0 else 0.0
+    The potential is $+\mu N$. For attraction use the uniform BCS
+    solution at this potential. For repulsion use the half-filled Néel
+    branch on a bipartite lattice. Its energy at fixed $N=V$ includes
+    $\mu V$. A periodic axis of length two has a single bond, as in
+    `kraus_hubbard_hamiltonian`.
 
-    if u <= 0.0:
-        xi = eps + mu_eff_base + u * ns
-        shift = float(np.sum(xi)) - u * n_sites * ns * ns + (0.25 * u * n_sites if shifted_interaction else 0.0)
-    else:
-        xi = eps
-        shift = 0.0 if shifted_interaction else (0.25 * u + mu) * n_sites
-    E = np.sqrt(xi * xi + delta * delta)
-    th = np.ones_like(E) if beta is None else np.tanh(0.5 * b * E)
-    log_term = 0.0 if beta is None else -(2.0 / b) * float(np.sum(np.logaddexp(0.0, -b * E)))
-    pairing = (2.0 / n_sites) * float(np.sum((0.5 * delta * th / np.maximum(E, 1e-15)) ** 2)) if u < 0.0 else 0.0
-    return ExactGHFTResult(
-        energy=shift + pair_en - float(np.sum(E * th)),
-        free_energy=shift + pair_en - float(np.sum(E)) + log_term,
-        n_per_spin=ns,
-        gap=delta,
-        pairing=pairing,
-    )
+    For a supplied dispersion or a batch of parameters, use
+    `hubbard_equilibrium.uniform_bcs` or `hubbard_equilibrium.half_filled_bcs`.
+    Both paths return the same thermodynamic quantities.
+    """
+    with jax.enable_x64():
+        eps = dispersion_cubic(shape, J=t, double_bonds=False)
+        b = jnp.inf if beta is None else float(beta)
+        if u <= 0.0:
+            mu_eff = mu - 0.5 * u if shifted_interaction else mu
+            state = uniform_bcs(eps, u, mu_eff, b)
+            shift = 0.25 * u if shifted_interaction else 0.0
+        else:
+            # Particle-hole conjugation of one spin maps the shifted
+            # repulsive problem to the shifted attractive one.
+            state = half_filled_bcs(eps, u, b)
+            state = replace(state, pairing=0.0)
+            shift = mu - (0.25 * u if shifted_interaction else 0.0)
+        offset = eps.size * shift
+        return replace(
+            jax.tree.map(float, state),
+            energy=float(state.energy) + offset,
+            free_energy=float(state.free_energy) + offset,
+        )
 
 
 # ---------------------------------------------------------------------------
